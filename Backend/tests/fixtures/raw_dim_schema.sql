@@ -492,6 +492,59 @@ CREATE TABLE public.t_md_process (
 
 
 --
+-- Name: t_md_production_order; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_production_order (
+    i_prod_order_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_actual_end_time timestamp without time zone,
+    i_actual_qty double precision,
+    i_actual_start_time timestamp without time zone,
+    i_bal_qty double precision,
+    i_defect_qty double precision,
+    i_plan_end_time timestamp without time zone,
+    html_content oid,
+    i_operatioin character varying(255),
+    i_plan_date character varying(255),
+    i_plan_id character varying(255),
+    i_plan_qty double precision,
+    i_prod_order_no character varying(255),
+    i_plan_start_time timestamp without time zone,
+    i_tact_time double precision,
+    i_target_qty double precision,
+    i_teco_remark character varying(255),
+    i_top_po character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    i_apr_status character varying(255) NOT NULL,
+    line_id bigint,
+    line_factory_code character varying(255),
+    model_id bigint,
+    model_id_factory_code character varying(255),
+    plant_id bigint,
+    plant_factory_code character varying(255),
+    i_po_type character varying(255) NOT NULL,
+    i_process character varying(255) NOT NULL,
+    i_prod_status character varying(255) NOT NULL,
+    i_teco character varying(255),
+    top_model_id bigint,
+    top_model_id_factory_code character varying(255),
+    i_prod_order_operation_status_id bigint,
+    i_prod_order_operation_status_factory_code character varying(255),
+    i_shipping_forecast_factory_code character varying(255),
+    i_shipping_forecast_id bigint,
+    i_manpower double precision
+);
+
+
+--
 -- Name: t_md_supplier; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -605,6 +658,44 @@ CREATE TABLE public.t_partner_code (
     approval_factory_code character varying(255),
     i_approval_status character varying(255),
     attached_file_pks character varying(255)
+);
+
+
+--
+-- Name: t_production_scan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_production_scan (
+    i_scan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_act_tt double precision,
+    i_cancel_time timestamp without time zone,
+    cancel_type character varying(255),
+    final_yn character varying(255),
+    input_yn character varying(255),
+    i_reason_cancle_detail character varying(255),
+    i_reflect character varying(255),
+    i_remark character varying(255),
+    i_scan_date character varying(255),
+    i_scan_time timestamp without time zone NOT NULL,
+    scan_type character varying(255),
+    i_serial_qty double precision,
+    box_label_id bigint,
+    box_label_factory_code character varying(255),
+    i_prod_order_id bigint,
+    i_prod_order_factory_code character varying(255),
+    i_reason_cancel_type character varying(255),
+    serial_label_id bigint,
+    serial_label_factory_code character varying(255),
+    workstation_id bigint,
+    workstation_i_factory_code character varying(255),
+    i_shift character varying(255)
 );
 
 

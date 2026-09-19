@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -67,7 +68,16 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("danh sach cot cam 18 ten", len(bc.FORBIDDEN_COLUMNS) == 18)
+check("2 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan"))
+check("9 bang tat ca", len(bc.ALL_TABLES) == 9 and len(set(bc.ALL_TABLES)) == 9)
+check("danh sach cot cam 20 ten", len(bc.FORBIDDEN_COLUMNS) == 20
+      and {"i_tax_address", "i_full_name"} <= bc.FORBIDDEN_COLUMNS)
+check("EXPECTED_TYPES chi tro bang fact co that",
+      all(k.split(".", 1)[0] in bc.FACT_TABLES for k in bc.EXPECTED_TYPES))
+check("scan qty/date bat buoc khac NULL", {"qty", "date"} <= set(bc.FACT_NOT_NULL["fact_production_scan"]))
+for m in ('ERROR:  invalid input syntax for type date: ""', 'ERROR:  date/time field value out of range: "03/04/2026"'):
+    check("nhan ra loi ngay %r" % m, bc.DATE_ERR_RX.search(m) is not None)
+check("loi khac khong gan goi y ngay", bc.DATE_ERR_RX.search('ERROR:  relation "x" does not exist') is None)
 _lt0 = os.environ.get("DW_BUILD_LOCK_TIMEOUT")
 for v, want in (("", "30s"), ("5s", "5s"), ("500ms", "500ms"), ("2min", "2min"), ("0", "30s"),
                 ("5s'; DROP SCHEMA public; --", "30s"), ("５s", "30s"), ("5s\n", "5s"), ("5 s", "30s"), ("abc", "30s")):
@@ -79,10 +89,11 @@ for bad in ("raw_tms_2026091８", "raw_tms_２０２６０９１８", "raw_djvn_
 check("newest_db khong chon ten chu so Unicode",
       lr.newest_db(["raw_tms_20260918", "raw_tms_2026091９"], "TMS") == "raw_tms_20260918")
 files = [os.path.basename(f) for f in bc.sql_files()]
-check("file SQL theo thu tu %s" % files, files == ["core_00_begin.sql", "core_10_dim.sql", "core_99_swap.sql"])
+check("file SQL theo thu tu %s" % files,
+      files == ["core_00_begin.sql", "core_10_dim.sql", "core_20_production.sql", "core_99_swap.sql"])
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 3 file", all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 4 file", all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -97,9 +108,23 @@ check("khong tu mo/dong transaction trong SQL",
       not re.search(r"^\s*(begin|commit|rollback|end|start\s+transaction)\b", code, re.M))
 created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
-      sorted(created) == sorted("mes_core_new." + t for t in bc.DIM_TABLES))
-check("moi dim co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 7)
-check("khong loc state", not re.search(r"\bwhere\b", code))
+      sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
+check("9 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 9)
+
+
+def _code_of(name):
+    with open(os.path.join(bc.SQL_DIR, name), "r", encoding="utf-8") as fh:
+        return "\n".join(ln.split("--", 1)[0] for ln in fh.read().lower().splitlines())
+
+
+check("dim khong loc state", not re.search(r"\bwhere\b", _code_of("core_10_dim.sql")))
+_prod = re.sub(r"\s+", " ", _code_of("core_20_production.sql"))
+_wheres = re.findall(r"\bwhere\b(.*?);", _prod)
+check("fact chi loc scan, dung dieu kien build_core.SCAN_FILTER %s" % _wheres,
+      len(_wheres) == 1 and re.sub(r"\bs\.", "", _wheres[0]).strip() == bc.SCAN_FILTER.lower())
+check("scan qty tu i_serial_qty (sum, khong dem dong)", "s.i_serial_qty::numeric as qty" in _prod)
+check("scan date tu i_scan_date, khong tu i_scan_time", "s.i_scan_date::date as date" in _prod
+      and not re.search(r"i_scan_time\s*::\s*date|date\s*\(\s*s\.i_scan_time", _prod))
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -245,11 +270,31 @@ def seed(db, fac):
     ins("t_md_loss_master", loss_master_id=80, loss_item="Hong may", i_state="RUNNING")
     ins("t_loss_cause", loss_cause_id=90, loss_master_id=80, loss_cause="Dut day", i_state="RUNNING")
     ins("t_loss_cause", loss_cause_id=91, loss_cause="Khac", i_state="RUNNING")
+    # Bay noi thang: PO.model_id=42 la id dong t_md_bom (vat tu cha 40 = M1); material 42 lai la M2
+    ins("t_md_bom", i_bom_id=42, material_parent_code_id=40)
+    # Hai PO trung so lenh (nhu raw that) -> giu ca hai, khoa la po_id
+    ins("t_md_production_order", i_prod_order_id=500, i_prod_order_no="PO1", line_id=1, model_id=42,
+        i_plan_date="2026-09-17", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=100,
+        i_target_qty=90, i_actual_qty=52, i_defect_qty=1, i_state="RUNNING")
+    ins("t_md_production_order", i_prod_order_id=501, i_prod_order_no="PO1", line_id=2, model_id=42,
+        i_plan_date="2026-09-18", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10,
+        i_actual_qty=0, i_state="DELETED")
+    scan = lambda sid, **kw: ins("t_production_scan", i_scan_id=sid, i_prod_order_id=500,  # noqa: E731
+                                 **dict(dict(workstation_id=100, final_yn="Y", i_state="RUNNING",
+                                             i_scan_date="2026-09-17", i_scan_time="2026-09-17 10:00",
+                                             scan_type="SERIAL", i_serial_qty=1, i_shift="DAY"), **kw))
+    # ca dem: quet luc 01:30 ngay 18 nhung ngay san xuat la 17
+    scan(1000, i_scan_time="2026-09-18 01:30", i_shift="NIGHT")
+    scan(1001, scan_type="MANUAL", i_serial_qty=50, i_shift=None)
+    scan(1002, workstation_id=102)  # quet o line 2 (ma L01 trung)
+    scan(1003, final_yn="N")
+    scan(1004, i_state="DELETED")
+    scan(1005, i_cancel_time="2026-09-17 11:00")
 
 
 def snapshot(db):
     out = {}
-    for t in bc.DIM_TABLES:
+    for t in bc.ALL_TABLES:
         out[t] = lr.psql("SELECT md5(coalesce(string_agg(row_to_json(t)::text, '|' ORDER BY row_to_json(t)::text), ''))"
                          " FROM mes_core.%s t" % t, db)[0]
     return out
@@ -309,16 +354,43 @@ def docker_part():
                   == ["-", "Hong may"])
             check("%s factory dung nha may" % db,
                   all(q("SELECT count(*) FROM mes_core.%s WHERE factory <> %s" % (t, lr._lit(fac))) == ["0"]
-                      for t in bc.DIM_TABLES))
+                      for t in bc.ALL_TABLES))
             # Canh gac: raw co chuoi CANHGAC_* trong cot cam, mes_core khong duoc co
             n_raw = int(q("SELECT count(*) FROM public.t_partner_code WHERE i_account_number LIKE %s"
                           % lr._lit(SENT + "%"))[0])
             check("%s raw co chuoi canh gac (%d)" % (db, n_raw), n_raw == 2)
-            for t in bc.DIM_TABLES:
+            for t in bc.ALL_TABLES:
                 hit = q("SELECT count(*) FROM mes_core.%s t WHERE row_to_json(t)::text LIKE %s" % (t, lr._lit("%" + SENT + "%")))
                 check("%s.%s khong lot chuoi canh gac" % (db, t), hit == ["0"])
             cols = q("SELECT column_name FROM information_schema.columns WHERE table_schema='mes_core'")
             check("%s khong cot cam" % db, cols and not set(cols) & bc.FORBIDDEN_COLUMNS)
+            # Fact
+            check("%s PO giu ca 2 dong trung so lenh" % db,
+                  q("SELECT string_agg(po_id||':'||po_no||':'||state, ',' ORDER BY po_id) FROM mes_core.fact_production_order")
+                  == ["500:PO1:RUNNING,501:PO1:DELETED"])
+            check("%s PO model_code qua bom (khong noi thang material 42=M2)" % db,
+                  q("SELECT string_agg(DISTINCT model_code, ',') FROM mes_core.fact_production_order") == ["M1"])
+            check("%s PO cot" % db, q("SELECT line_code||'|'||plan_date||'|'||plan_qty||'|'||target_qty||'|'||actual_qty"
+                                      "||'|'||defect_qty||'|'||status||'|'||po_type FROM mes_core.fact_production_order "
+                                      "WHERE po_id=500") == ["L01|2026-09-17|100|90|52|1|D019003|D020001"])
+            check("%s scan loc N/DELETED/huy -> 3 dong" % db,
+                  q("SELECT string_agg(scan_id::text, ',' ORDER BY scan_id) FROM mes_core.fact_production_scan")
+                  == ["1000,1001,1002"])
+            check("%s scan sum(qty)=52 (MANUAL 50, khong dem dong)" % db,
+                  q("SELECT sum(qty) FROM mes_core.fact_production_scan WHERE po_id=500") == ["52"])
+            check("%s scan ca dem: date tu i_scan_date" % db,
+                  q("SELECT date||'|'||scan_time::date FROM mes_core.fact_production_scan WHERE scan_id=1000")
+                  == ["2026-09-17|2026-09-18"])
+            check("%s scan line tai noi quet" % db,
+                  q("SELECT string_agg(scan_id||':'||line_id||':'||line_code||':'||workstation_code||':'||process_code, ','"
+                    " ORDER BY scan_id) FROM mes_core.fact_production_scan")
+                  == ["1000:1:L01:W1:P1,1001:1:L01:W1:P1,1002:2:L01:W1:P1"])
+            check("%s scan po_no/model_code/shift" % db,
+                  q("SELECT string_agg(po_no||':'||model_code||':'||coalesce(shift,'-'), ',' ORDER BY scan_id) "
+                    "FROM mes_core.fact_production_scan") == ["PO1:M1:NIGHT,PO1:M1:-,PO1:M1:DAY"])
+            st = {}
+            check("%s check_db fact dat" % db, bc.check_db(db, fac, st) == [])
+            check("%s po_match/shift NULL %s" % (db, st), st.get("po_match") == (1, 1) and st.get("scan_shift_null") == 1)
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())
@@ -340,6 +412,33 @@ def docker_part():
         errs = bc.check_db(tms, "FAC01")
         check("--check bat cot cam %s" % errs, any("i_phone" in e for e in errs))
         check("dung lai xoa cot la", bc.main(["--dest", tmp, "--source", "TMS"]) == 0 and bc.check_db(tms, "FAC01") == [])
+
+        # --check bat fact: kieu cot lech, mat dong, khoa noi NULL
+        lr.psql("ALTER TABLE mes_core.fact_production_scan ALTER COLUMN qty TYPE text", tms)
+        lr.psql("ALTER TABLE mes_core.fact_production_order ALTER COLUMN plan_date TYPE text", tms)
+        errs = bc.check_db(tms, "FAC01")
+        check("--check bat kieu qty/plan_date %s" % errs,
+              any("fact_production_scan.qty kieu text" in e for e in errs)
+              and any("fact_production_order.plan_date kieu text" in e for e in errs))
+        check("kieu lech -> main --check 1", bc.main(["--check", "--source", "TMS"]) == 1)
+        lr.psql("ALTER TABLE mes_core.fact_production_scan DROP COLUMN scan_time", tms)
+        check("--check bat mat cot scan_time", any("scan_time kieu <khong co cot>" in e for e in bc.check_db(tms, "FAC01")))
+        bc.main(["--dest", tmp, "--source", "TMS"])
+        lr.psql("DELETE FROM mes_core.fact_production_scan WHERE scan_id=1000", tms)
+        errs = bc.check_db(tms, "FAC01")
+        check("--check bat scan mat dong %s" % errs, any("fact_production_scan 2 dong" in e for e in errs))
+        lr.psql("DELETE FROM mes_core.fact_production_order WHERE po_id=501", tms)
+        check("--check bat PO mat dong", any("fact_production_order 1 dong" in e for e in bc.check_db(tms, "FAC01")))
+        # Scan tai workstation khong co trong danh muc: dong van vao (LEFT JOIN) nhung khoa NULL -> SAI
+        insert(tms, "t_production_scan", "FAC01", i_scan_id=1009, i_prod_order_id=500, workstation_id=999,
+               final_yn="Y", i_state="RUNNING", i_scan_date="2026-09-17", i_serial_qty=1)
+        check("scan workstation la -> dung 0", bc.main(["--dest", tmp, "--source", "TMS"]) == 0)
+        errs = bc.check_db(tms, "FAC01")
+        check("--check bat khoa NULL %s" % errs, any("line_code NULL 1" in e for e in errs)
+              and any("workstation_code NULL 1" in e for e in errs))
+        lr.psql("DELETE FROM public.t_production_scan WHERE i_scan_id=1009", tms)
+        check("don fact dung lai sach", bc.main(["--dest", tmp, "--source", "TMS"]) == 0
+              and bc.check_db(tms, "FAC01") == [])
 
         # Process mo coi (line khong ton tai): khong vao dim_org, --check van dat nhung dem ra so bi loai
         insert(tms, "t_md_process", "FAC01", process_id=13, line_id=99, i_code="P9", name="mo coi", i_state="DELETED")
@@ -384,6 +483,45 @@ def docker_part():
             reader.wait(30)
             check("lock_timeout: ban cu nguyen", snapshot(tms) == before and schemas(tms) == {"mes_core"})
 
+            # application_name dat luc ket noi: phien dung mang ten sun_build_core_* ngay khi dang cho khoa
+            os.environ["DW_BUILD_LOCK_TIMEOUT"] = "30s"
+            reader = hold_reader(6)
+            res = {}
+            th = threading.Thread(target=lambda: res.update(rc=bc.main(["--dest", tmp, "--source", "TMS"])))
+            th.start()
+            seen = []
+            for _ in range(20):
+                seen = lr.psql("SELECT application_name FROM pg_stat_activity "
+                               "WHERE application_name LIKE 'sun_build_core_%'", tms)
+                if seen:
+                    break
+                time.sleep(0.25)
+            check("application_name thay khi dang dung %s" % seen,
+                  len(seen) == 1 and re.fullmatch(r"sun_build_core_[0-9a-f]{12}", seen[0]))
+            th.join(60)
+            reader.wait(30)
+            check("dung xong sau khi phien doc nha khoa", res.get("rc") == 0)
+            before = snapshot(tms)
+
+            # --check khi mes_core bi khoa ACCESS EXCLUSIVE -> SAI nhanh (lock_timeout rieng), khong treo
+            locker = subprocess.Popen(["docker", "exec", cname, "psql", "-U", "sun_dw", "-d", tms, "-X", "-q", "-c",
+                                       "BEGIN; LOCK TABLE mes_core.dim_org IN ACCESS EXCLUSIVE MODE; "
+                                       "SELECT pg_sleep(40); COMMIT;"],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            for _ in range(40):
+                if lr.psql("SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
+                           "WHERE c.relname = 'dim_org' AND l.mode = 'AccessExclusiveLock' AND l.granted", tms) != ["0"]:
+                    break
+                time.sleep(0.25)
+            t0 = time.time()
+            rc = bc.main(["--check", "--source", "TMS"])
+            dt = time.time() - t0
+            check("--check khi mes_core bi khoa -> 1 (rc=%s)" % rc, rc == 1)
+            check("--check khi mes_core bi khoa khong treo (%.1fs < 15s)" % dt, dt < 15)
+            lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%%pg_sleep(40)%%' "
+                    "AND pid <> pg_backend_pid()", tms)
+            locker.wait(30)
+
             # Tong thoi gian qua DW_BUILD_TIMEOUT (lock_timeout dai) -> loi, phien bi giet, khong COMMIT muon
             os.environ["DW_BUILD_LOCK_TIMEOUT"] = "60s"
             os.environ["DW_BUILD_TIMEOUT"] = "3"
@@ -423,8 +561,8 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 7 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                   "WHERE table_schema='mes_core'", tms)) == 7)
+        check("sau loi van du 9 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
+                                                   "WHERE table_schema='mes_core'", tms)) == 9)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:

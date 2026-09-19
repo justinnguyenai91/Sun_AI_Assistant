@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a — Dung schema `mes_core` (bang dim_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a/B03b — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -36,6 +36,10 @@ SCHEMA_NEW = "mes_core_new"
 DEFAULT_BUILD_TIMEOUT = 1800
 DEFAULT_LOCK_TIMEOUT = "30s"
 LOCK_TIMEOUT_RX = re.compile(r"[0-9]{1,6}(ms|s|min)", re.ASCII)
+# Thong diep Postgres khi ::date gap chuoi rac -> gan them goi y de nguoi van hanh biet tim o dau
+DATE_ERR_RX = re.compile(r"invalid input syntax for type date|date/time field value out of range|datestyle",
+                         re.IGNORECASE)
+DATE_HINT = "kiem i_scan_date/i_plan_date khong dang YYYY-MM-DD"
 
 # Bang dim -> (bang raw nguon, cot id trong dim). So dong dim phai bang so dong raw.
 # dim_org rieng: moi line/workstation co mat dung mot lan (xem check_source).
@@ -49,12 +53,46 @@ DIM_SOURCE = {
 }
 DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE)
 
+# Bang fact -> (bang raw nguon, dieu kien loc). So dong fact phai bang so dong raw qua CUNG dieu
+# kien voi core_20_production.sql (sua mot ben phai sua ca hai).
+SCAN_FILTER = "final_yn = 'Y' AND i_state = 'RUNNING' AND i_cancel_time IS NULL"
+FACT_SOURCE = {
+    "fact_production_order": ("t_md_production_order", None),
+    "fact_production_scan": ("t_production_scan", SCAN_FILTER),
+}
+FACT_TABLES = tuple(FACT_SOURCE)
+ALL_TABLES = DIM_TABLES + FACT_TABLES
+# Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
+# qty/date NULL: sum()/loc theo ngay bo qua dong do am tham. plan_date cua PO KHONG o day (PO co the
+# chua co ngay ke hoach hop le).
+FACT_NOT_NULL = {"fact_production_scan": ("line_code", "workstation_code", "po_no", "model_code", "qty", "date")}
+# Lenh "hoan thanh" dung de so sum(qty) scan voi actual_qty cua PO (chi ghi log)
+PO_DONE_STATUS = "D019003"
+
+# Kieu cot ma cau hoi tinh toan dua vao: kieu lech (vd qty thanh text vi raw doi kieu) thi sum/so
+# sanh ngay se sai am tham -> --check bat. Gia tri = cac data_type chap nhan (information_schema).
+_TS = frozenset({"timestamp without time zone", "timestamp with time zone"})
+_NUM = frozenset({"double precision", "numeric"})
+EXPECTED_TYPES = {
+    "fact_production_scan.qty": frozenset({"numeric"}),
+    "fact_production_scan.date": frozenset({"date"}),
+    "fact_production_scan.scan_time": _TS,
+    "fact_production_order.plan_qty": _NUM,
+    "fact_production_order.actual_qty": _NUM,
+    "fact_production_order.defect_qty": _NUM,
+    "fact_production_order.plan_date": frozenset({"date"}),
+}
+
+# --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
+CHECK_LOCK_TIMEOUT = "10s"
+CHECK_STATEMENT_TIMEOUT = "120s"
+
 # Cot khong bao gio duoc vao mes_core (thong tin lien lac, ngan hang, thue, bi mat dang nhap)
 FORBIDDEN_COLUMNS = frozenset({
     "i_account_number", "i_account_name", "i_param", "additional_info", "i_remote_address",
     "i_tax_code", "i_phone", "i_address", "i_email", "i_representative",
     "i_business_registration_no", "i_pic", "i_fax", "password", "access_token",
-    "mobile_number", "phone_number", "birthday",
+    "mobile_number", "phone_number", "birthday", "i_tax_address", "i_full_name",
 })
 
 
@@ -104,15 +142,23 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     cat cho doi khoa; DW_BUILD_TIMEOUT chan tong thoi gian. Het gio thi giet phien cua chinh lan
     dung nay (theo application_name rieng): giet `docker exec` phia client KHONG dung psql trong
     container, phien do van co the COMMIT sau khi ta da bao loi.
+
+    application_name dat ngay luc ket noi (conninfo) chu khong SET LOCAL: phien mang ten tu dau,
+    ke ca khi dang cho khoa o cau dau tien. `db` duoc ghep vao conninfo nen phai qua guard_db
+    truoc (chi [a-z0-9_], khong co khoang trang/dau nhay de chen them tham so ket noi).
     """
     if not isinstance(factory, str) or factory not in lr.LIVE.values():
         raise CoreError("ma nha may la: %r" % (factory,))
+    guard_db(db)
     timeout = lr.env_int("DW_BUILD_TIMEOUT", DEFAULT_BUILD_TIMEOUT)
     app = "sun_build_core_%s" % secrets.token_hex(6)
-    head = ("BEGIN;\nSET LOCAL application_name = '%s';\nSET LOCAL lock_timeout = '%s';\n"
-            "SET LOCAL statement_timeout = '%ds';\n" % (app, lock_timeout(), timeout))
-    args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", db, "-X", "-q", "-v", "ON_ERROR_STOP=1",
-                                "-v", "factory=" + factory, "-f", "-"]
+    # DateStyle co dinh: i_scan_date/i_plan_date la chuoi, ::date doc theo DateStyle cua server ->
+    # cung mot chuoi '03/04/2026' ra ngay khac nhau tuy cau hinh. ISO,YMD chi nhan dang nam truoc;
+    # chuoi rac thi ca lan dung loi (ban cu giu nguyen) thay vi ra ngay sai am tham.
+    head = ("BEGIN;\nSET LOCAL DateStyle = 'ISO, YMD';\nSET LOCAL lock_timeout = '%s';\n"
+            "SET LOCAL statement_timeout = '%ds';\n" % (lock_timeout(), timeout))
+    args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
+                                "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory, "-f", "-"]
     try:
         p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
@@ -126,13 +172,18 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     except OSError as e:
         raise CoreError("khong chay duoc %s: %s" % (args[0], e))
     if p.returncode != 0:
-        raise CoreError("psql thoat %d: %s" % (p.returncode, (p.stderr or "").strip()[-lr.STDERR_KEEP:]))
+        err = (p.stderr or "").strip()
+        hint = " — loi dinh dang ngay: %s" % DATE_HINT if DATE_ERR_RX.search(err) else ""
+        raise CoreError("psql thoat %d: %s%s" % (p.returncode, err[-lr.STDERR_KEEP:], hint))
     return p.stdout or ""
 
 
 def _psql(sql: str, db: str) -> list:
+    # Chi --check goi ham nay: sun_dw de timeout = 0, mot lan dung/phien giu khoa mes_core se lam
+    # --check treo theo -> cat bang lock_timeout/statement_timeout cua rieng phien kiem
+    head = "SET lock_timeout = '%s'; SET statement_timeout = '%s'; " % (CHECK_LOCK_TIMEOUT, CHECK_STATEMENT_TIMEOUT)
     try:
-        return lr.psql(sql, db)
+        return lr.psql(head + sql, db)
     except lr.LoadError as e:
         raise CoreError(str(e))
 
@@ -165,22 +216,31 @@ def build(sources) -> dict:
 
 def check_db(db: str, factory: str, stats=None) -> list:
     """Danh sach loi cua mes_core trong `db` (rong = dat). `stats` (dict) nhan so lieu phu, vd
-    orphan_process = so process bi loai khoi dim_org vi khong noi duoc line."""
+    orphan_process = so process bi loai khoi dim_org vi khong noi duoc line, po_match = (khop, tong),
+    scan_shift_null = so luot quet khong co ca."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
-    missing = [t for t in DIM_TABLES if t not in have]
+    missing = [t for t in ALL_TABLES if t not in have]
     if missing:
         errs.append("thieu bang %s.%s" % (SCHEMA, ", ".join(missing)))
-    cols = _psql("SELECT table_name || '.' || column_name FROM information_schema.columns "
+    rows = _psql("SELECT table_name || '.' || column_name || '|' || data_type FROM information_schema.columns "
                  "WHERE table_schema=%s" % lr._lit(SCHEMA), db)
-    bad_cols = sorted(c for c in cols if c.split(".", 1)[-1] in FORBIDDEN_COLUMNS)
+    types = dict(r.split("|", 1) for r in rows)
+    bad_cols = sorted(c for c in types if c.split(".", 1)[-1] in FORBIDDEN_COLUMNS)
     if bad_cols:
         errs.append("cot cam: %s" % ", ".join(bad_cols))
+    bad_type = set()
+    for c, ok_types in sorted(EXPECTED_TYPES.items()):
+        if c.split(".", 1)[0] not in have:
+            continue
+        if types.get(c) not in ok_types:
+            bad_type.add(c.split(".", 1)[0])
+            errs.append("%s kieu %s, can %s" % (c, types.get(c, "<khong co cot>"), "|".join(sorted(ok_types))))
     if _psql("SELECT 1 FROM pg_namespace WHERE nspname=%s" % lr._lit(SCHEMA_NEW), db):
         errs.append("con sot %s" % SCHEMA_NEW)
 
-    for t in DIM_TABLES:
+    for t in ALL_TABLES:
         if t not in have:
             continue
         other = _psql("SELECT count(*) FROM %s.%s WHERE factory IS DISTINCT FROM %s"
@@ -227,6 +287,70 @@ def check_db(db: str, factory: str, stats=None) -> list:
             errs.append("dim_org lap workstation (%d dong / %d id)" % (n_ws, n_ws_d))
         if n_ws_d != raw_ws:
             errs.append("dim_org %d workstation != t_md_work_station %d" % (n_ws_d, raw_ws))
+    errs.extend(_check_facts(db, have, bad_type, stats))
+    return errs
+
+
+def _check_facts(db: str, have: set, bad_type: set, stats) -> list:
+    """Dem/NULL chay tren moi bang fact co mat; so khop PO chi khi kieu cot dung (qty text thi sum() loi)."""
+    errs = []
+    for t, (src, cond) in FACT_SOURCE.items():
+        if t not in have:
+            continue
+        n_fact = int(_psql("SELECT count(*) FROM %s.%s" % (SCHEMA, lr._q(t)), db)[0])
+        n_raw = int(_psql("SELECT count(*) FROM public.%s%s" % (lr._q(src), " WHERE " + cond if cond else ""), db)[0])
+        log.info("  %s.%s %d dong / public.%s %d dong%s", SCHEMA, t, n_fact, src, n_raw,
+                 " (loc: %s)" % cond if cond else "")
+        if n_fact != n_raw:
+            errs.append("%s %d dong != %s %d dong theo dieu kien loc" % (t, n_fact, src, n_raw))
+    for t, cols in FACT_NOT_NULL.items():
+        if t not in have:
+            continue
+        r = _psql("SELECT %s FROM %s.%s" % (", ".join("count(*) FILTER (WHERE %s IS NULL)" % lr._q(c) for c in cols),
+                                            SCHEMA, lr._q(t)), db)[0].split("|")
+        for c, n in zip(cols, r):
+            if int(n):
+                errs.append("%s.%s NULL %s dong" % (t, c, n))
+    if "fact_production_order" in have:
+        # po_id la khoa cua moi cau hoi PO: trung thi sum(plan_qty) gap doi ma dem dong van khop raw
+        r = _psql("SELECT count(*) - count(DISTINCT po_id) FROM %s.fact_production_order" % SCHEMA, db)[0]
+        if int(r):
+            errs.append("fact_production_order trung po_id: %s dong thua" % r)
+    if "fact_production_scan" in have:
+        n_shift = int(_psql("SELECT count(*) FROM %s.fact_production_scan WHERE shift IS NULL" % SCHEMA, db)[0])
+        if stats is not None:
+            stats["scan_shift_null"] = n_shift
+        if n_shift:
+            # Khong phai loi: TMS that ~44% luot quet khong ghi ca; giu NULL, chi bao so
+            log.warning("  fact_production_scan %d luot quet shift NULL", n_shift)
+    if "fact_production_scan" in have and "fact_production_scan" not in bad_type:
+        # NaN/Infinity lam sum(qty) thanh NaN/Infinity -> loi. qty am co the la dieu chinh cua MES -> chi bao so.
+        r = _psql("SELECT count(*) FILTER (WHERE qty = 'NaN' OR qty IN ('Infinity', '-Infinity')), "
+                  "count(*) FILTER (WHERE qty < 0) FROM %s.fact_production_scan" % SCHEMA, db)[0].split("|")
+        n_bad, n_neg = int(r[0]), int(r[1])
+        if stats is not None:
+            stats["scan_qty_negative"] = n_neg
+        if n_bad:
+            errs.append("fact_production_scan.qty NaN/Infinity %d dong" % n_bad)
+        if n_neg:
+            log.warning("  fact_production_scan %d luot quet qty am", n_neg)
+    if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
+        # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
+        # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
+        # Chi ghi log: lech nho la chuyen cua MES, khong phai cua kho.
+        r = _psql("WITH y AS (SELECT date_trunc('year', max(date))::date AS y0 FROM {s}.fact_production_scan), "
+                  "po AS (SELECT o.po_id, o.actual_qty FROM {s}.fact_production_order o CROSS JOIN y "
+                  "WHERE o.status = {st} AND o.plan_date >= y.y0 AND o.plan_date < y.y0 + interval '1 year'), "
+                  "sc AS (SELECT po_id, sum(qty) AS q FROM {s}.fact_production_scan GROUP BY po_id) "
+                  "SELECT count(*), count(*) FILTER (WHERE abs(coalesce(sc.q, 0) - coalesce(po.actual_qty, 0)) < 0.5) "
+                  "FROM po LEFT JOIN sc ON sc.po_id = po.po_id"
+                  .format(s=SCHEMA, st=lr._lit(PO_DONE_STATUS)), db)[0].split("|")
+        total, match = int(r[0]), int(r[1])
+        if stats is not None:
+            stats["po_match"] = (match, total)
+        pct = 100.0 * match / total if total else 100.0
+        log.log(logging.INFO if pct >= 99 else logging.WARNING,
+                "  PO %s nam moi nhat: sum(qty) scan khop actual_qty %d/%d (%.1f%%)", PO_DONE_STATUS, match, total, pct)
     return errs
 
 
@@ -247,8 +371,10 @@ def check(sources) -> bool:
         for e in errs:
             log.error("%s: %s — %s", src, db, e)
         ok = ok and not errs
-        log.info("%s: %s.%s %s, process mo coi bi loai: %s", src, db, SCHEMA,
-                 "DAT" if not errs else "SAI (%d loi)" % len(errs), stats.get("orphan_process", "?"))
+        m = stats.get("po_match")
+        log.info("%s: %s.%s %s, process mo coi bi loai: %s, scan shift NULL: %s, PO khop scan: %s", src, db, SCHEMA,
+                 "DAT" if not errs else "SAI (%d loi)" % len(errs), stats.get("orphan_process", "?"),
+                 stats.get("scan_shift_null", "?"), "%d/%d" % m if m else "?")
     return ok
 
 
