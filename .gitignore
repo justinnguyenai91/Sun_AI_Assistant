@@ -34,6 +34,9 @@ Backend/POST
 # Large model binaries
 Model/*.gguf
 
+# Backup SQL tai tu Drive khi chay drive_fetch tren may dev (G9.1)
+_data/
+
 # Local env overrides (keep Backend/.env.docker tracked but sanitized)
 .env
 .env.*
