@@ -1,5 +1,7 @@
 services:
   frontend:
+    build:
+      context: ./Frontend
     image: dthausdockerhub/aichatbox:sun-frontend
     container_name: sun_frontend
     ports:
@@ -8,6 +10,8 @@ services:
       - backend
 
   backend:
+    build:
+      context: ./Backend
     image: dthausdockerhub/aichatbox:sun-backend
     container_name: sun_backend
     ports:
@@ -16,23 +20,10 @@ services:
       - ./Backend/.env.docker
     command: uvicorn app.main:app --host 0.0.0.0 --port 9000
     depends_on:
-      - model
       - redis
       - postgres
 
-  model:
-    image: dthausdockerhub/aichatbox:sun-model
-    container_name: sun_model
-    ports:
-      - "18080:8080"
-    volumes:
-      - ./Model:/models
-    command: >
-      --server
-      -m /models/qwen2-7b-instruct-q4_k_m.gguf
-      --host 0.0.0.0
-      --port 8080
-      -c 4096
+  # `model` (llama.cpp, qwen2-7b) da bo 19/09/2026: 100% Groq. Xem LOCAL_LLM_ENABLED.
 
   redis:
     image: dthausdockerhub/aichatbox:sun-redis
@@ -53,18 +44,40 @@ services:
     container_name: sun_postgres
     ports:
       - "15432:5432"
+    env_file:
+      - ./Backend/.env.docker
     environment:
-      POSTGRES_DB: sun_mes
-      POSTGRES_USER: sun_user
-      POSTGRES_PASSWORD: sun_pass_2026
+      - POSTGRES_DB
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sun_user -d sun_mes"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
+      retries: 5
+
+  # G9.2: kho du lieu MES (mes_raw) — Postgres rieng, tach khoi sun_postgres (sun_mes/tms_review).
+  # KHONG publish cong: job load_raw goi `docker exec -i sun_dw pg_restore|psql` qua unix socket.
+  # Luon goi kem ten service: `docker compose up -d sun_dw` (khong up/down tron).
+  sun_dw:
+    image: dthausdockerhub/aichatbox:sun-postgres
+    container_name: sun_dw
+    env_file:
+      - ./Backend/.env.dw
+    volumes:
+      - dw_data:/var/lib/postgresql/data
+      - ${DW_BACKUP_HOST_DIR:-./_data/backups}:/backups:ro
+    # pg_restore -j dung shared memory; 64 MB mac dinh cua Docker khong du
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
       retries: 5
 
 volumes:
   redis_data:
   postgres_data:
+  dw_data:

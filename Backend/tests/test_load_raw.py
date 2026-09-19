@@ -1,0 +1,623 @@
+# -*- coding: utf-8 -*-
+"""Kiem thu job nap mes_raw (G9.2): ten DB, xoay vong, manifest, loc nha may.
+
+Chay:  python tests/test_load_raw.py      (tu thu muc Backend). Khong goi Groq / MES.
+Phan (b) can Docker va image sun-postgres: tao container tam `sun_test_<ngau nhien>`, dump va
+nap ben trong no, xong `docker rm -f` dung ten do. Khong dung toi sun_dw, sun_postgres hay _data.
+"""
+import io
+import json
+import logging
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import drive_fetch as df  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+
+logging.basicConfig(level=logging.WARNING, stream=sys.stdout, format="  log %(levelname)s %(message)s")
+fails = 0
+IMAGE = "dthausdockerhub/aichatbox:sun-postgres"
+ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER", "DW_BACKUP_DIR_IN_PG", "DW_RESTORE_JOBS", "DW_KEEP")
+
+
+def check(name, cond):
+    global fails
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# Moi lenh psql lot ra ngoai trong phan thuan phai roi vao container KHONG ton tai, khong bao gio
+# vao sun_dw mac dinh cua _exec_prefix()
+_ENV0 = {k: os.environ.get(k) for k in ENV_KEYS}
+NOWHERE = "sun_test_khong_ton_tai_" + secrets.token_hex(4)
+os.environ["DW_PG_EXEC"] = "docker exec -i " + NOWHERE
+
+
+def restore_env(saved):
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+# --------------------------------------------------------------------------- (a) phan thuan
+check("ten DB TMS", lr.db_name("TMS", "TMS_backup_2026-09-18_2210.sql") == "raw_tms_20260918")
+check("ten DB DJVN", lr.db_name("DJVN", "DJVN_backup_2026-09-18_2230.sql") == "raw_djvn_20260918")
+check("ngay sai -> None", lr.db_name("TMS", "TMS_backup_2026-13-40_2210.sql") is None)
+check("khong phai backup -> None", lr.db_name("TMS", "readme.sql") is None)
+check("nguon la -> None", lr.db_name("FAC02", "FAC02_backup_2026-09-18_2210.sql") is None)
+
+TRAPS = ["tms_review", "djvn_review", "raw_tms_2026091", "raw_tms_20260918_x", "sun_mes", "postgres",
+         "sun_dw", "template1", "raw_fac02_20260101", "RAW_TMS_20200101", "raw_tms_20200101 ",
+         "xraw_tms_20200101"]
+names = TRAPS + ["raw_tms_20260915", "raw_tms_20260916", "raw_tms_20260917", "raw_tms_20260918",
+                 "raw_djvn_20260917", "raw_djvn_20260918", "raw_tms_20260910_loading"]
+drop = lr.pick_drop(names, 3)
+check("pick_drop: dung ban cu + loading", sorted(drop) == ["raw_tms_20260910_loading", "raw_tms_20260915"])
+check("pick_drop: bay khong bao gio bi chon", not set(drop) & set(TRAPS))
+check("pick_drop: chi co bay -> rong", lr.pick_drop(TRAPS, 1) == [])
+drop1 = lr.pick_drop(names, 1)
+check("pick_drop keep=1", sorted(drop1) == ["raw_djvn_20260917", "raw_tms_20260910_loading", "raw_tms_20260915",
+                                              "raw_tms_20260916", "raw_tms_20260917"])
+check("pick_drop keep=0 van giu 1", "raw_tms_20260918" not in lr.pick_drop(names, 0))
+for bad in TRAPS:
+    try:
+        lr.drop_db(bad)
+        check("drop_db phai tu choi %r" % bad, False)
+    except lr.LoadError:
+        pass
+check("newest_db", lr.newest_db(names, "TMS") == "raw_tms_20260918" and lr.newest_db(TRAPS, "TMS") is None)
+
+check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
+check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
+check("CORE_TABLES 55 ten", len(lr.CORE_TABLES) == 55)
+check("CORE_TABLES khong co _history/label", not [t for t in lr.CORE_TABLES if "history" in t or "label" in t])
+
+GOOD = {"name": "TMS_backup_2026-09-18_2210.sql", "id": "1abc", "size": 10, "complete": True}
+check("manifest tot", lr.source_entry({"files": {"TMS": GOOD}}, "TMS")[0] is GOOD)
+for label, m in [
+    ("manifest rong", {}),
+    ("manifest None", None),
+    ("files la list", {"files": []}),
+    ("entry la chuoi", {"files": {"TMS": "x"}}),
+    ("incomplete", {"files": {"TMS": dict(GOOD, complete=False)}}),
+    ("complete la chuoi", {"files": {"TMS": dict(GOOD, complete="true")}}),
+    ("ten co ..", {"files": {"TMS": dict(GOOD, name="../TMS_backup_2026-09-18_2210.sql")}}),
+    ("ten co khoang trang", {"files": {"TMS": dict(GOOD, name="a b_backup_2026-09-18_2210.sql")}}),
+    ("ten khong ngay", {"files": {"TMS": dict(GOOD, name="TMS.sql")}}),
+    ("thieu id", {"files": {"TMS": dict(GOOD, id=None)}}),
+    ("nguon khac", {"files": {"DJVN": GOOD}}),
+]:
+    e, why = lr.source_entry(m, "TMS")
+    check("bo qua: " + label, e is None and why)
+
+TOC = """;
+; Archive created at 2026-09-18 22:10:00
+215; 1259 16390 TABLE public t_md_factory postgres
+216; 1259 16391 TABLE public t_md_line postgres
+217; 1259 16392 TABLE other t_md_plant postgres
+4100; 0 16390 TABLE DATA public t_md_factory postgres
+300; 1259 16400 SEQUENCE public t_md_line_id_seq postgres
+"""
+check("parse_toc", lr.parse_toc(TOC) == {"t_md_factory", "t_md_line"})
+
+tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+try:
+    check("load_manifest thieu -> rong", lr.read_load_manifest(tmp)["dbs"] == {})
+    with open(os.path.join(tmp, lr.LOAD_MANIFEST_NAME), "w", encoding="utf-8") as f:
+        f.write("{hong")
+    check("load_manifest hong -> rong", lr.read_load_manifest(tmp)["dbs"] == {})
+    lr.write_load_manifest(tmp, {"dbs": {"raw_tms_20260918": {"status": "ok"}, "x": "rac"}})
+    check("load_manifest ghi/doc", list(lr.read_load_manifest(tmp)["dbs"]) == ["raw_tms_20260918"])
+    check("khong con .tmp", not os.path.exists(os.path.join(tmp, lr.LOAD_MANIFEST_NAME + ".tmp")))
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------- (a2) ca co tinh lam hong
+# Ten bay: khong bao gio duoc DROP (ca pick_drop lan drop_db)
+TRAPS2 = ["raw_tms_20260918 ", "RAW_TMS_20260918", "raw_tms_20260918;drop database sun_mes",
+          "raw_tms_20261399", "raw_other_20260918", "raw_tms_20260918\n", "raw_tms_20260918_loading\n",
+          'raw_tms_20260918"; DROP DATABASE sun_mes; --', "raw_djvn_00000000", "raw_tms_20260230"]
+real3 = ["raw_tms_20260916", "raw_tms_20260917", "raw_tms_20260918"]
+d2 = lr.pick_drop(TRAPS2 + real3, 3)
+check("a2 pick_drop: bay khong bi chon %r" % d2, not set(d2) & set(TRAPS2))
+check("a2 pick_drop: ngay khong ton tai khong day ban that ra %r" % d2, d2 == [])
+check("a2 newest_db khong chon ngay khong ton tai: %r" % lr.newest_db(TRAPS2 + real3, "TMS"),
+      lr.newest_db(TRAPS2 + real3, "TMS") == "raw_tms_20260918")
+for bad in TRAPS2:
+    try:
+        lr.drop_db(bad)  # lot rao -> psql vao container NOWHERE -> LoadError "docker thoat"
+        check("a2 drop_db phai tu choi %r" % bad, False)
+    except lr.LoadError as e:
+        check("a2 drop_db phai tu choi bang rao ten (khong phai nho docker loi) %r" % bad, "tu choi" in str(e))
+# _q: ten co ky tu dieu khien/ngoac kep khong duoc lot vao SQL
+for bad in ("t_md_line\n", 't_md_line"', "t_md_line; drop", "T_MD_LINE", ""):
+    try:
+        lr._q(bad)
+        check("a2 _q phai tu choi %r" % bad, False)
+    except lr.LoadError:
+        pass
+# TOC doc hai: ten bang la chi bi bo qua, chi hang so CORE_TABLES di vao -t / SQL
+EVIL_TOC = ('215; 1259 16390 TABLE public t_md_line";DROP postgres\n'
+            "216; 1259 16391 TABLE public t_md_line$x postgres\n"
+            "217; 1259 16392 TABLE public t_md_factory postgres\n")
+evil = lr.parse_toc(EVIL_TOC)
+check("a2 TOC doc hai chi con bang loi hop le", [t for t in lr.CORE_TABLES if t in evil] == ["t_md_factory"])
+# Xoay vong: dung keep / it hon / keep 0, am, chu -> khong bao gio xoa het
+check("a2 dung 3 ban keep=3 -> khong xoa", lr.pick_drop(real3, 3) == [])
+check("a2 it hon keep -> khong xoa", lr.pick_drop(real3[:1], 3) == [])
+for k in (0, -1, -100):
+    check("a2 keep=%d van giu ban moi nhat" % k, lr.pick_drop(real3, k) == ["raw_tms_20260917", "raw_tms_20260916"])
+try:
+    lr.pick_drop(real3, "abc")
+    check("a2 keep='abc' phai loi truoc khi chon", False)
+except (ValueError, TypeError):
+    pass
+check("a2 qua nam 31/12 -> 01/01", lr.pick_drop(["raw_tms_20261231", "raw_tms_20270101"], 1) == ["raw_tms_20261231"])
+for v in ("0", "-2", "abc", "", "  "):
+    os.environ["DW_KEEP"] = v
+    check("a2 DW_KEEP=%r -> 3" % v, lr.env_int("DW_KEEP", 3) == 3)
+os.environ.pop("DW_KEEP", None)
+
+# (g) DW_PG_EXEC hong -> main thoat 1, khong nem exception
+tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+try:
+    with open(os.path.join(tmp, df.MANIFEST_NAME), "w", encoding="utf-8") as f:
+        json.dump({"files": {"TMS": dict(GOOD)}}, f)
+    for label, exe in (("container khong ton tai", "docker exec -i " + NOWHERE),
+                       ("chuong trinh khong ton tai", "sun_test_khong_co_lenh_nay_" + secrets.token_hex(3)),
+                       ("thieu dau nhay", 'docker exec -i "' + NOWHERE)):
+        os.environ["DW_PG_EXEC"] = exe
+        for argv in (["--dest", tmp, "--source", "TMS"], ["--dest", tmp, "--check"]):
+            try:
+                rc = lr.main(argv)
+                check("g %s %s -> thoat 1 (rc=%r)" % (label, argv[-1], rc), rc == 1)
+            except BaseException as e:  # noqa: BLE001
+                check("g %s %s -> khong duoc nem %s: %s" % (label, argv[-1], type(e).__name__, e), False)
+    check("g khong tao DB nao trong load_manifest",
+          lr.read_load_manifest(tmp)["dbs"] == {} or all(
+              v.get("status") != "ok" for v in lr.read_load_manifest(tmp)["dbs"].values()))
+finally:
+    os.environ["DW_PG_EXEC"] = "docker exec -i " + NOWHERE
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# (r4) khoa chay song song
+tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+try:
+    lock = os.path.join(tmp, lr.LOCK_NAME)
+    tok = lr.acquire_lock(tmp)
+    check("r4 lay khoa lan 1 -> token", isinstance(tok, str) and tok)
+    with open(lock, "r", encoding="utf-8") as f:
+        body = f.read()
+    check("r4 khoa ghi pid + token", ("pid=%d" % os.getpid()) in body and ("token=%s " % tok) in body)
+    check("r4 khoa dang giu -> lan 2 bi tu choi", lr.acquire_lock(tmp) is None)
+    lr.release_lock(tmp, "token-cua-nguoi-khac")
+    check("r4 release sai token -> khong go", os.path.exists(lock))
+    with open(os.path.join(tmp, df.MANIFEST_NAME), "w", encoding="utf-8") as f:
+        json.dump({"files": {"TMS": dict(GOOD)}}, f)
+    res = lr.run(tmp, sources=("TMS",))
+    check("r4 run khi co khoa -> locked, khong nap %s" % res, res.get("locked") and not res["ok"] and not res["sources"])
+    check("r4 ben thua khong go khoa cua ben kia", os.path.exists(lock))
+    check("r4 main khi co khoa -> thoat 1", lr.main(["--dest", tmp, "--source", "TMS"]) == 1)
+    lr.release_lock(tmp, tok)
+    check("r4 go khoa dung token", not os.path.exists(lock))
+    # khoa mo coi > 6 gio -> chiem lai
+    with open(lock, "w", encoding="utf-8") as f:
+        f.write("pid=1 at=2020-01-01T00:00:00\n")
+    old = time.time() - lr.LOCK_STALE_SECS - 60
+    os.utime(lock, (old, old))
+    tok = lr.acquire_lock(tmp)
+    check("r4 khoa mo coi -> chiem lai", bool(tok))
+    check("r4 khoa moi la cua minh", lr.lock_is_mine(tmp, tok))
+    check("r4 khong de lai file .stale", [n for n in os.listdir(tmp) if ".stale." in n] == [])
+    # touch_lock lam moi mtime khoa dang giu (lan nap > 6 gio khong bi coi la mo coi)
+    os.utime(lock, (old, old))
+    lr._HELD.update(dest=tmp, token=tok)
+    lr.touch_lock()
+    lr._HELD.update(dest=None, token=None)
+    check("r4 touch_lock lam moi mtime", time.time() - os.path.getmtime(lock) < 60)
+    check("r4 khoa da lam moi -> ben khac khong chiem", lr.acquire_lock(tmp) is None and lr.lock_is_mine(tmp, tok))
+    lr.release_lock(tmp, tok)
+    # run tu go khoa ca khi kho loi (container khong ton tai)
+    res = lr.run(tmp, sources=("TMS",))
+    check("r4 run loi van go khoa", not res["ok"] and not os.path.exists(lock))
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# (r5) _old: chi DROP khi ban chinh con; mo coi thi tra ve
+check("r5 _old co ban chinh -> DROP", lr.pick_drop(["raw_tms_20260918", "raw_tms_20260918_old"], 3)
+      == ["raw_tms_20260918_old"])
+check("r5 _old mo coi -> khong DROP", lr.pick_drop(["raw_tms_20260918_old"], 3) == [])
+check("r5 _old mo coi -> khoi phuc", lr.pick_restore(["raw_tms_20260918_old", "tms_review"]) == ["raw_tms_20260918_old"])
+check("r5 _old co ban chinh -> khong khoi phuc", lr.pick_restore(["raw_tms_20260918", "raw_tms_20260918_old"]) == [])
+check("r5 _old ngay gia -> bo qua", lr.pick_restore(["raw_tms_20261399_old"]) == []
+      and lr.pick_drop(["raw_tms_20261399_old", "raw_tms_20261399"], 1) == [])
+check("r5 _old khong tinh vao ban giu", lr.newest_db(["raw_tms_20260918_old", "raw_tms_20260917"], "TMS")
+      == "raw_tms_20260917")
+for a, b in (("tms_review", "raw_tms_20260918"), ("raw_tms_20260918", "tms_review"),
+             ("raw_tms_20260918\n", "raw_tms_20260918_old")):
+    try:
+        lr.rename_db(a, b)
+        check("r5 rename_db phai tu choi %r -> %r" % (a, b), False)
+    except lr.LoadError as e:
+        check("r5 rename_db tu choi bang hang rao %r" % (a,), "tu choi" in str(e))
+
+# (u) tap bang khong loc nha may: chi dung ten da xac nhan, nam trong bang loi
+check("u NO_FACTORY_FILTER chi t_user_action_log", set(lr.NO_FACTORY_FILTER) == {"t_user_action_log"})
+check("u NO_FACTORY_FILTER thuoc CORE_TABLES", set(lr.NO_FACTORY_FILTER) <= set(lr.CORE_TABLES))
+
+# (r6) muc nguon phai tro file cua chinh nguon do
+for src, nm in (("TMS", "DJVN_backup_2026-09-18_2230.sql"), ("DJVN", "TMS_backup_2026-09-18_2210.sql"),
+                ("TMS", "tms_backup_2026-09-18_2210.sql"), ("TMS", "TMSX_backup_2026-09-18_2210.sql")):
+    e, why = lr.source_entry({"files": {src: dict(GOOD, name=nm)}}, src)
+    check("r6 %s tro %s -> tu choi" % (src, nm), e is None and why)
+e, why = lr.source_entry({"files": {"DJVN": dict(GOOD, name="DJVN_backup_2026-09-18_2230.sql")}}, "DJVN")
+check("r6 DJVN dung ten -> nhan", e is not None and why is None)
+
+
+# --------------------------------------------------------------------------- (b) Docker
+def sh(args, **kw):
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          stdin=subprocess.DEVNULL, **kw)
+
+
+def docker_ok():
+    try:
+        if sh(["docker", "version", "--format", "{{.Server.Version}}"], timeout=20).returncode != 0:
+            return False
+        return sh(["docker", "image", "inspect", IMAGE], timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def start_container(cname):
+    r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw",
+            "-e", "POSTGRES_PASSWORD=" + secrets.token_hex(12), "-e", "POSTGRES_DB=sun_dw", IMAGE])
+    if r.returncode != 0:
+        check("docker run: " + r.stderr.strip(), False)
+        return False
+    # Server tam cua initdb chi nghe unix socket -> doi tcp san sang moi la server that
+    for _ in range(60):
+        if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
+            break
+        time.sleep(1)
+    os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw",
+                       "DW_BACKUP_DIR_IN_PG": "/backups", "DW_RESTORE_JOBS": "2"})
+    sh(["docker", "exec", cname, "mkdir", "-p", "/backups"])
+    return True
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    try:
+        if not start_container(cname):
+            return
+
+        # Nguon: 3 bang loi tron nha may + 1 bang ngoai danh sach + 1 bang loi khong co trong dump
+        lr.psql("CREATE DATABASE src")
+        lr.psql("CREATE DATABASE tms_review")
+        mix = "('FAC01'),('FAC01'),('FAC01'),('DJVN1'),('DJVN1'),('TEST'),(NULL)"
+        for t in ("t_md_factory", "t_md_line", "t_production_scan", "t_md_line_history"):
+            lr.psql("CREATE TABLE %s (id serial, i_factory_code varchar(20)); "
+                    "INSERT INTO %s (i_factory_code) VALUES %s" % (t, t, mix), "src")
+        for f in ("TMS_backup_2026-09-18_2210.sql", "DJVN_backup_2026-09-18_2230.sql"):
+            r = sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src", "-f", "/backups/" + f])
+            check("pg_dump " + f, r.returncode == 0)
+        # Ban ngay 20 co them bang loi thieu cot nha may -> ca nguon phai hong
+        lr.psql("CREATE TABLE t_md_team (id int)", "src")
+        sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src", "-f",
+            "/backups/TMS_backup_2026-09-20_2210.sql"])
+
+        tables = ("t_md_factory", "t_md_line", "t_production_scan", "t_md_plant", "t_md_team")
+
+        def manifest(files):
+            with open(os.path.join(tmp, df.MANIFEST_NAME), "w", encoding="utf-8") as fh:
+                json.dump({"files": files}, fh)
+
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2210.sql", "id": "id18", "complete": True},
+                  "DJVN": {"name": "DJVN_backup_2026-09-18_2230.sql", "id": "dj18", "complete": True}})
+        res = lr.run(tmp, tables=tables, keep=3)
+        check("lan 1 ok %s" % res, res["ok"] and res["sources"] == {"TMS": "nap_xong", "DJVN": "nap_xong"})
+        for db, live in (("raw_tms_20260918", "FAC01"), ("raw_djvn_20260918", "DJVN1")):
+            have = lr.public_tables(db)
+            check("%s du bang loi co trong dump" % db, have == {"t_md_factory", "t_md_line", "t_production_scan"})
+            check("%s khong co bang ngoai danh sach" % db, "t_md_line_history" not in have)
+            for t in have:
+                rows = lr.psql("SELECT coalesce(i_factory_code,'<null>') FROM %s" % t, db)
+                check("%s.%s chi con %s: %s" % (db, t, live, rows),
+                      rows and set(rows) == {live} and len(rows) == (3 if live == "FAC01" else 2))
+        lm = lr.read_load_manifest(tmp)
+        rec = lm["dbs"].get("raw_tms_20260918") or {}
+        check("manifest missing", rec.get("missing") == ["t_md_plant", "t_md_team"])
+        check("manifest so dong", rec.get("tables", {}).get("t_md_line") == {"deleted": 4, "kept": 3})
+        check("check DAT", lr.check(tmp) is True)
+        check("main --check thoat 0", lr.main(["--dest", tmp, "--check"]) == 0)
+
+        res = lr.run(tmp, tables=tables, keep=3)
+        check("chay lai -> bo qua", res["sources"] == {"TMS": "da_co", "DJVN": "da_co"})
+        check("chay lai giu started_at", lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"].get("started_at")
+              == rec.get("started_at"))
+
+        # Gia lap 4 ngay + bay: chi raw_tms_20260915 va _loading cu bi DROP
+        for d in ("raw_tms_20260915", "raw_tms_20260916", "raw_tms_20260917", "raw_tms_20260918_x",
+                  "raw_tms_20260910_loading"):
+            lr.psql('CREATE DATABASE "%s"' % d)
+        res = lr.run(tmp, tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("xoay vong DROP dung %s" % res["dropped"],
+              sorted(res["dropped"]) == ["raw_tms_20260910_loading", "raw_tms_20260915"])
+        check("DB ngoai kho van con", {"tms_review", "raw_tms_20260918_x", "src", "sun_dw", "postgres"} <= dbs)
+        check("giu 3 ban TMS", {"raw_tms_20260916", "raw_tms_20260917", "raw_tms_20260918"} <= dbs)
+
+        # Ban moi (id khac) co bang thieu cot nha may -> nguon hong, DB cu khong bi dung
+        manifest({"TMS": {"name": "TMS_backup_2026-09-20_2210.sql", "id": "id20", "complete": True}})
+        res = lr.run(tmp, sources=("TMS", "DJVN"), tables=tables, keep=3)
+        check("thieu cot -> loi, DJVN bo qua %s" % res,
+              not res["ok"] and res["sources"] == {"TMS": "loi", "DJVN": "bo_qua"})
+        dbs = set(lr.list_dbs())
+        check("khong tao raw_tms_20260920", "raw_tms_20260920" not in dbs)
+        check("_loading hong da don", "raw_tms_20260920_loading" not in dbs)
+        err = (lr.read_load_manifest(tmp)["dbs"].get("raw_tms_20260920") or {}).get("error") or ""
+        check("loi ghi ten bang: %s" % err, "t_md_team" in err)
+
+        # Them dong nha may la vao DB moi nhat -> --check phai SAI
+        # id ghi tay: pg_restore -t khong nap DEFAULT nextval (ghi chu B03)
+        lr.psql("INSERT INTO t_md_line (id, i_factory_code) VALUES (999, 'FAC02')", "raw_djvn_20260918")
+        check("check phat hien dong la", lr.check(tmp, ("DJVN",)) is False)
+        check("main --check thoat 1", lr.main(["--dest", tmp, "--check", "--source", "DJVN"]) == 1)
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def docker_adv():
+    """Ca co tinh lam hong (c)(d)(e)(f): cung ngay/khac id, ma nha may ban, nap do, --check."""
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    tables = ("t_md_factory", "t_md_line")
+    try:
+        if not start_container(cname):
+            return
+        for d in ("tms_review", "djvn_review", "sun_mes"):
+            lr.psql("CREATE DATABASE %s" % d)
+
+        def dump(src, f):
+            r = sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", src, "-f", "/backups/" + f])
+            check("pg_dump " + f, r.returncode == 0)
+
+        def manifest(files):
+            with open(os.path.join(tmp, df.MANIFEST_NAME), "w", encoding="utf-8") as fh:
+                json.dump({"files": files}, fh)
+
+        def rows(db, t, where=""):
+            return int(lr.psql("SELECT count(*) FROM %s %s" % (t, where), db)[0])
+
+        # src_a: 3 dong FAC01; src_b: 5 dong FAC01 + ma nha may ban; char(10) de xem bpchar
+        lr.psql("CREATE DATABASE src_a")
+        lr.psql("CREATE DATABASE src_b")
+        for src, n in (("src_a", 3), ("src_b", 5)):
+            lr.psql("CREATE TABLE t_md_line (id int, i_factory_code varchar(20)); "
+                    "CREATE TABLE t_md_factory (id int, i_factory_code char(10)); "
+                    "INSERT INTO t_md_line SELECT g, 'FAC01' FROM generate_series(1,%d) g; "
+                    "INSERT INTO t_md_factory SELECT g, 'FAC01' FROM generate_series(1,%d) g; "
+                    "INSERT INTO t_md_line SELECT g, 'FAC02' FROM generate_series(100, 30100) g" % (n, n), src)
+        lr.psql("INSERT INTO t_md_line VALUES (901,'FAC01 '),(902,' FAC01'),(903,'fac01'),(904,''),(905,NULL); "
+                "INSERT INTO t_md_factory VALUES (901,'FAC01 '),(904,''),(905,NULL)", "src_b")
+        dump("src_a", "TMS_backup_2026-09-18_2210.sql")
+        dump("src_b", "TMS_backup_2026-09-18_2300.sql")
+        dump("src_b", "TMS_backup_2026-09-19_2210.sql")
+        dump("src_a", "TMS_backup_2026-09-21_2210.sql")
+        # Dump bi cat cut (tai do / dia day): TOC con nguyen, du lieu thieu
+        sh(["docker", "exec", cname, "sh", "-c",
+            "head -c $(( $(stat -c %s /backups/TMS_backup_2026-09-18_2300.sql) * 6 / 10 )) "
+            "/backups/TMS_backup_2026-09-18_2300.sql > /backups/TMS_backup_2026-09-18_2330.sql"])
+
+        # (c1) nap A
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2210.sql", "id": "idA", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("c1 nap A %s" % res, res["ok"] and rows("raw_tms_20260918", "t_md_line") == 3)
+        # (c2) cung ngay, khac id (ban 23:00) -> thay ban cu
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2300.sql", "id": "idB", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("c2 cung ngay khac id -> nap lai %s" % res, res["sources"] == {"TMS": "nap_xong"})
+        n_line = rows("raw_tms_20260918", "t_md_line")
+        check("c2 DB thay bang ban B (5 dong FAC01 dung, thay %d)" % n_line, n_line == 5)
+        # (d) ghi nhan: varchar 'FAC01 ' / ' FAC01' / 'fac01' / '' / NULL bi xoa; char(10) 'FAC01 ' giu (bpchar)
+        kept_line = lr.psql("SELECT id FROM t_md_line WHERE id > 900 ORDER BY 1", "raw_tms_20260918")
+        kept_fac = lr.psql("SELECT id FROM t_md_factory WHERE id > 900 ORDER BY 1", "raw_tms_20260918")
+        print("  ghi nhan (d): varchar ban con %s; char(10) ban con %s" % (kept_line, kept_fac))
+        check("d varchar 'FAC01 '/''/NULL/'fac01' bi xoa (hanh vi hien tai)", kept_line == [])
+        check("d char(10) 'FAC01 ' giu (bpchar bo khoang trang cuoi)", kept_fac == ["901"])
+        stats = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]["tables"]["t_md_line"]
+        check("d so dong manifest khop DB %s" % stats, stats == {"deleted": 30001 + 5, "kept": 5})
+        check("d check DAT sau nap", lr.check(tmp, ("TMS",)) is True)
+
+        # (e1) cung ngay, id C, dump cat cut -> loi; DB ban B giu nguyen, _loading da don
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2330.sql", "id": "idC", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("e1 dump cat cut -> loi %s" % res, res["sources"] == {"TMS": "loi"} and not res["ok"])
+        check("e1 DB cu con nguyen 5 dong", "raw_tms_20260918" in dbs and rows("raw_tms_20260918", "t_md_line") == 5)
+        check("e1 _loading dở da don", "raw_tms_20260918_loading" not in dbs)
+        rec = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]
+        check("e1 manifest van tro ban B ok %s" % {k: rec.get(k) for k in ("id", "status")},
+              rec.get("id") == "idB" and rec.get("status") == "ok" and rec.get("last_error"))
+        check("e1 --check van DAT tren ban cu", lr.check(tmp, ("TMS",)) is True)
+
+        # (c3) khac ngay, cung id voi ban B -> van nap DB ngay moi
+        manifest({"TMS": {"name": "TMS_backup_2026-09-19_2210.sql", "id": "idB", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("c3 khac ngay cung id -> nap %s" % res, res["sources"] == {"TMS": "nap_xong"}
+              and "raw_tms_20260919" in lr.list_dbs() and "raw_tms_20260918" in lr.list_dbs())
+
+        # (e2) _loading do lan truoc chet giua chung (co rac) + manifest 'loading' -> lan sau don, nap lai sach
+        lr.psql("CREATE DATABASE raw_tms_20260921_loading")
+        lr.psql("CREATE TABLE t_md_line (id int, i_factory_code varchar(20)); "
+                "INSERT INTO t_md_line VALUES (777,'RAC')", "raw_tms_20260921_loading")
+        lm = lr.read_load_manifest(tmp)
+        lm["dbs"]["raw_tms_20260921"] = {"id": "idD", "status": "loading", "file": "TMS_backup_2026-09-21_2210.sql"}
+        lr.write_load_manifest(tmp, lm)
+        manifest({"TMS": {"name": "TMS_backup_2026-09-21_2210.sql", "id": "idD", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("e2 nap lai sau _loading do %s" % res, res["sources"] == {"TMS": "nap_xong"})
+        check("e2 khong con _loading", not [d for d in dbs if d.endswith("_loading")])
+        check("e2 khong mang rac 777 sang DB chinh",
+              rows("raw_tms_20260921", "t_md_line", "WHERE id=777") == 0 and rows("raw_tms_20260921", "t_md_line") == 3)
+        # (b) keep=3 dung 3 ban -> khong DROP gi, DB ngoai kho con nguyen
+        check("b dung 3 ban -> giu ca 3", {"raw_tms_20260918", "raw_tms_20260919", "raw_tms_20260921"} <= dbs)
+        check("b DB ngoai kho con nguyen", {"tms_review", "djvn_review", "sun_mes", "src_a", "src_b"} <= dbs)
+        # (e3) _loading mo coi cua ngay khac (khong co DB chinh) -> bi don, KHONG bi RENAME thanh DB chinh
+        lr.psql("CREATE DATABASE raw_tms_20260925_loading")
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("e3 _loading mo coi bi DROP %s" % res["dropped"], "raw_tms_20260925_loading" not in dbs)
+        check("e3 khong thanh DB chinh", "raw_tms_20260925" not in dbs)
+
+        # (f) --check phat hien: '' / NULL / 'FAC01 ' / bang bi xoa sau khi nap
+        for label, sql in (("rong ''", "INSERT INTO t_md_line VALUES (991,'')"),
+                           ("NULL", "INSERT INTO t_md_line VALUES (992,NULL)"),
+                           ("'FAC01 '", "INSERT INTO t_md_line VALUES (993,'FAC01 ')"),
+                           ("'DJVN1'", "INSERT INTO t_md_factory VALUES (994,'DJVN1')")):
+            lr.psql(sql, "raw_tms_20260921")
+            check("f --check SAI khi chen dong %s" % label, lr.check(tmp, ("TMS",)) is False)
+            lr.psql("DELETE FROM t_md_line WHERE id > 990; DELETE FROM t_md_factory WHERE id > 990",
+                    "raw_tms_20260921")
+        check("f sach lai -> DAT", lr.check(tmp, ("TMS",)) is True)
+        lr.psql("DROP TABLE t_md_factory", "raw_tms_20260921")
+        check("f --check SAI khi mat bang", lr.check(tmp, ("TMS",)) is False)
+        check("f main --check thoat 1", lr.main(["--dest", tmp, "--check", "--source", "TMS"]) == 1)
+
+        # (b) keep=1 xoay vong: chi giu raw_tms_20260921, DB ngoai kho khong bi dong
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=1)
+        dbs = set(lr.list_dbs())
+        check("b keep=1 DROP dung %s" % res["dropped"], sorted(res["dropped"]) == ["raw_tms_20260918", "raw_tms_20260919"])
+        check("b keep=1 con ban moi nhat", "raw_tms_20260921" in dbs)
+        check("b keep=1 DB ngoai kho con", {"tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres"} <= dbs)
+        check("b manifest bo ban ghi DB da DROP",
+              not {"raw_tms_20260918", "raw_tms_20260919"} & set(lr.read_load_manifest(tmp)["dbs"]))
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def docker_swap():
+    """(r5) Doi ban an toan: chet giua 2 lan RENAME -> lan sau tra _old ve; _old thua -> DROP."""
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    tables = ("t_md_line",)
+    try:
+        if not start_container(cname):
+            return
+        lr.psql("CREATE DATABASE tms_review")
+        lr.psql("CREATE DATABASE src")
+        lr.psql("CREATE TABLE t_md_line (id int, i_factory_code varchar(20)); "
+                "INSERT INTO t_md_line SELECT g, 'FAC01' FROM generate_series(1,3) g", "src")
+        sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src", "-f",
+            "/backups/TMS_backup_2026-09-18_2210.sql"])
+        lr.psql("INSERT INTO t_md_line VALUES (4, 'FAC01'), (5, 'TEST')", "src")
+        sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src", "-f",
+            "/backups/TMS_backup_2026-09-18_2300.sql"])
+
+        def manifest(name, fid):
+            with open(os.path.join(tmp, df.MANIFEST_NAME), "w", encoding="utf-8") as fh:
+                json.dump({"files": {"TMS": {"name": name, "id": fid, "complete": True}}}, fh)
+
+        def n_rows():
+            return int(lr.psql("SELECT count(*) FROM t_md_line", "raw_tms_20260918")[0])
+
+        manifest("TMS_backup_2026-09-18_2210.sql", "idA")
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("r5 nap A %s" % res, res["sources"] == {"TMS": "nap_xong"} and n_rows() == 3)
+
+        # Gia lap chet sau RENAME ban chinh -> _old, truoc khi _loading thanh ban chinh
+        lr.psql("ALTER DATABASE raw_tms_20260918 RENAME TO raw_tms_20260918_old")
+        lr.psql("CREATE DATABASE raw_tms_20260918_loading")
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("r5 _old mo coi -> khoi phuc, bo qua nap %s" % res,
+              res.get("restored") == ["raw_tms_20260918"] and res["sources"] == {"TMS": "da_co"})
+        check("r5 ban chinh ve lai du 3 dong", "raw_tms_20260918" in dbs and n_rows() == 3)
+        check("r5 khong con _old/_loading", not {"raw_tms_20260918_old", "raw_tms_20260918_loading"} & dbs)
+
+        # _old thua khi ban chinh con -> DROP khi xoay vong
+        lr.psql("CREATE DATABASE raw_tms_20260918_old")
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("r5 _old thua bi DROP %s" % res["dropped"], res["dropped"] == ["raw_tms_20260918_old"])
+
+        # Nap ban moi cung ngay: di qua _old, cuoi cung chi con ban moi
+        manifest("TMS_backup_2026-09-18_2300.sql", "idB")
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        dbs = set(lr.list_dbs())
+        check("r5 nap B thay A %s" % res, res["sources"] == {"TMS": "nap_xong"} and n_rows() == 4)
+        check("r5 sau doi ban khong con _old", "raw_tms_20260918_old" not in dbs)
+        check("r5 DB ngoai kho con", {"tms_review", "src"} <= dbs)
+        check("r5 khoa da go", not os.path.exists(os.path.join(tmp, lr.LOCK_NAME)))
+
+        # (u) t_user_action_log khong co cot nha may (nhu dump that 19/09) -> giu nguyen, khong loc
+        lr.psql("CREATE DATABASE src2")
+        lr.psql("CREATE TABLE t_md_line (id int, i_factory_code varchar(20)); "
+                "INSERT INTO t_md_line VALUES (1,'FAC01'),(2,'FAC01'),(3,'TEST'); "
+                "CREATE TABLE t_user_action_log (id int, i_user_id varchar(20), i_url text); "
+                "INSERT INTO t_user_action_log SELECT g, 'u' || g, '/p' FROM generate_series(1,4) g", "src2")
+        sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src2", "-f",
+            "/backups/TMS_backup_2026-09-22_2210.sql"])
+        manifest("TMS_backup_2026-09-22_2210.sql", "idU")
+        ut = ("t_md_line", "t_user_action_log", "t_md_team")
+        res = lr.run(tmp, sources=("TMS",), tables=ut, keep=3)
+        check("u action_log khong cot nha may -> nap ok %s" % res, res["ok"] and res["sources"] == {"TMS": "nap_xong"})
+        n_log = int(lr.psql("SELECT count(*) FROM t_user_action_log", "raw_tms_20260922")[0])
+        n_line = int(lr.psql("SELECT count(*) FROM t_md_line", "raw_tms_20260922")[0])
+        check("u action_log giu du 4 dong (%d), t_md_line van loc (%d)" % (n_log, n_line), n_log == 4 and n_line == 2)
+        st = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260922"]["tables"]
+        check("u manifest ghi khong_loc %s" % st.get("t_user_action_log"),
+              st.get("t_user_action_log") == {"filter": "khong_loc", "deleted": 0, "kept": 4})
+        check("u manifest t_md_line van loc %s" % st.get("t_md_line"), st.get("t_md_line") == {"deleted": 1, "kept": 2})
+        check("u --check DAT (bo qua dong la o action_log)", lr.check(tmp, ("TMS",)) is True)
+        lr.psql("DROP TABLE t_user_action_log", "raw_tms_20260922")
+        check("u --check van bat mat bang action_log", lr.check(tmp, ("TMS",)) is False)
+
+        # Bang KHAC thieu cot nha may -> van hong ca nguon
+        lr.psql("CREATE TABLE t_md_team (id int); INSERT INTO t_md_team VALUES (1)", "src2")
+        sh(["docker", "exec", cname, "pg_dump", "-U", "sun_dw", "-Fc", "-d", "src2", "-f",
+            "/backups/TMS_backup_2026-09-23_2210.sql"])
+        manifest("TMS_backup_2026-09-23_2210.sql", "idV")
+        res = lr.run(tmp, sources=("TMS",), tables=ut, keep=3)
+        err = (lr.read_load_manifest(tmp)["dbs"].get("raw_tms_20260923") or {}).get("error") or ""
+        check("u bang khac thieu cot -> loi %s" % res, res["sources"] == {"TMS": "loi"} and not res["ok"])
+        check("u loi chi ten t_md_team, khong ten action_log: %s" % err,
+              "t_md_team" in err and "t_user_action_log" not in err)
+        check("u khong tao raw_tms_20260923", "raw_tms_20260923" not in lr.list_dbs())
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if docker_ok():
+    docker_part()
+    docker_adv()
+    docker_swap()
+else:
+    print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
+
+restore_env(_ENV0)
+print("%s — %d loi" % ("DAT" if fails == 0 else "CO LOI", fails))
+sys.exit(1 if fails else 0)
