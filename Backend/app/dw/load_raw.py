@@ -75,10 +75,11 @@ CORE_TABLES = (
 
 # Moi regex ten deu dung fullmatch: `$` cua re khop ca truoc `\n` cuoi, "raw_tms_20260918\n" se lot.
 # Hau to: "" = ban chinh, _loading = dang nap, _old = ban cu giu tam trong luc doi ten.
-RAW_NAME_RX = re.compile(r"raw_(tms|djvn)_(\d{8})(_loading|_old)?")
+# [0-9] chu khong \d: \d cua re khop ca chu so Unicode ("raw_tms_2026091８" se lot va thanh "moi nhat").
+RAW_NAME_RX = re.compile(r"raw_(tms|djvn)_([0-9]{8})(_loading|_old)?")
 # Ten file do drive_fetch dat: <NGUON>_backup_<yyyy-mm-dd>_<hhmm>.sql
 SAFE_NAME_RX = re.compile(r"[A-Za-z0-9_.-]+")
-TOC_TABLE_RX = re.compile(r"^\d+;\s*\d+\s+\d+\s+TABLE\s+(\S+)\s+(\S+)\s")
+TOC_TABLE_RX = re.compile(r"^[0-9]+;\s*[0-9]+\s+[0-9]+\s+TABLE\s+(\S+)\s+(\S+)\s", re.ASCII)
 IDENT_RX = re.compile(r"[a-z_][a-z0-9_]*")
 
 STDERR_KEEP = 4000

@@ -39,7 +39,8 @@ DOWNLOAD_URL = "https://drive.usercontent.google.com/download?id=%s&export=downl
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0 Safari/537.36"}
 
 ENTRY_RX = re.compile(r'data-id="(1[A-Za-z0-9_-]{20,})"[^>]*?data-tooltip="([^"]+?)"')
-BACKUP_RX = re.compile(r"backup_(\d{4}-\d{2}-\d{2})_(\d{4})\.sql$")
+# [0-9] chu khong \d: ten file co chu so Unicode khong duoc thanh khoa/ngay backup
+BACKUP_RX = re.compile(r"backup_([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{4})\.sql$")
 
 CHUNK = 1 << 20
 PROGRESS_EVERY = 64 << 20
@@ -157,7 +158,7 @@ def write_manifest(dest: str, data: dict) -> None:
 # ----------------------------------------------------------------------------- tai file
 def _content_range(r: httpx.Response):
     """(start, total) tu header "bytes S-E/T"; phan nao khong doc duoc thi None."""
-    m = re.match(r"\s*bytes\s+(\d+)-\d+/(\d+|\*)", r.headers.get("content-range", ""))
+    m = re.match(r"\s*bytes\s+([0-9]+)-[0-9]+/([0-9]+|\*)", r.headers.get("content-range", ""), re.ASCII)
     if not m:
         return None, None
     return int(m.group(1)), (int(m.group(2)) if m.group(2) != "*" else None)

@@ -1,0 +1,616 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict KL2YRzFaRUmoLmaqwLU9hIggrWcLipausIWn9NiuEahoZTs71a7EeZ2aDE1Yoa7
+
+-- Dumped from database version 16.11
+-- Dumped by pg_dump version 16.11
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: t_loss_cause; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_loss_cause (
+    loss_cause_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    loss_cause character varying(255) NOT NULL,
+    productivity character varying(255),
+    classification character varying(255) NOT NULL,
+    loss_cls character varying(255) NOT NULL,
+    loss_master_id bigint,
+    loss_master_factory_code character varying(255),
+    loss_type character varying(255) NOT NULL
+);
+
+
+--
+-- Name: t_md_bom; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_bom (
+    i_bom_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_status character varying(255),
+    i_bom_version character varying(255),
+    i_bom_version_parent character varying(255),
+    i_cal_type character varying(255),
+    i_loss double precision,
+    i_remark character varying(255),
+    i_revision_drawing character varying(255),
+    i_stand_qty double precision,
+    i_state_parent character varying(255) NOT NULL,
+    supplier character varying(255),
+    i_test_qty double precision,
+    i_test_qty_parent double precision,
+    i_valid_from character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    material_child_code_id bigint,
+    child_factory_code character varying(255),
+    i_dev_status character varying(255) NOT NULL,
+    material_parent_code_id bigint,
+    parent_factory_code character varying(255),
+    i_scrap_qty double precision
+);
+
+
+--
+-- Name: t_md_defect_symptom_detail; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_defect_symptom_detail (
+    i_symptom_detail_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    name character varying(255),
+    sort_order integer,
+    symptom_class_id bigint,
+    symptom_class_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_equipment_code; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_equipment_code (
+    i_equipment_code_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    attached_file_pks character varying(255),
+    i_equipment_spec character varying(255) NOT NULL,
+    i_remark character varying(255),
+    i_equipment_group_id bigint,
+    group_i_factory_code character varying(255),
+    i_equipment_type character varying(255) NOT NULL,
+    maker_code_id bigint,
+    maker_factory_code character varying(255),
+    i_unit bigint,
+    unit_i_factory_code character varying(255),
+    vendor_code_id bigint,
+    vendor_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_equipment_group; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_equipment_group (
+    i_equipment_group_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_remark character varying(255)
+);
+
+
+--
+-- Name: t_md_equipment_id; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_equipment_id (
+    i_equipment_id_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    attached_file_pks character varying(255),
+    i_equipment_asset character varying(255),
+    i_equipment_model character varying(255),
+    i_equipment_seq_by_equip character varying(255),
+    i_equipment_seq_by_line character varying(255),
+    i_equipment_serial character varying(255),
+    i_equipment_spec character varying(255) NOT NULL,
+    i_loss_mngt boolean,
+    i_mch_mngt boolean,
+    i_name character varying(255) NOT NULL,
+    i_remark character varying(255),
+    i_rfid_code character varying(255),
+    i_equipment_code_id bigint NOT NULL,
+    code_i_factory_code character varying(255) NOT NULL,
+    i_equipment_group_id bigint,
+    group_i_factory_code character varying(255),
+    i_equipment_line_id bigint,
+    line_i_factory_code character varying(255),
+    i_equipment_part_id bigint,
+    part_i_factory_code character varying(255),
+    i_equipment_plant_id bigint,
+    plant_i_factory_code character varying(255),
+    i_equipment_process_id bigint,
+    process_i_factory_code character varying(255),
+    i_equipment_status character varying(255),
+    i_equipment_team_id bigint,
+    team_i_factory_code character varying(255),
+    i_equipment_workstation_id bigint,
+    workstation_i_factory_code character varying(255),
+    i_cavity double precision
+);
+
+
+--
+-- Name: t_md_factory; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_factory (
+    factory_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_name character varying(255),
+    i_rank integer,
+    i_address character varying(255),
+    i_email character varying(255),
+    i_fax character varying(255),
+    i_phone character varying(255),
+    i_tax_address character varying(255),
+    i_tax_code character varying(255),
+    i_full_name character varying(255)
+);
+
+
+--
+-- Name: t_md_flatting_bom; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_flatting_bom (
+    i_bom_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone,
+    i_dte_log_u timestamp without time zone,
+    i_usr_log_i character varying(255),
+    i_usr_log_u character varying(255),
+    i_version integer,
+    i_state character varying(255),
+    i_status character varying(255),
+    i_bom_version character varying(255),
+    i_bom_version_parent character varying(255),
+    i_cal_type character varying(255),
+    i_loss double precision,
+    i_remark character varying(255),
+    i_revision_drawing character varying(255),
+    i_state_parent character varying(255),
+    supplier character varying(255),
+    i_test_qty double precision,
+    i_test_qty_parent double precision,
+    i_valid_from character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    material_child_code_id bigint,
+    child_factory_code character varying(255),
+    i_dev_status character varying(255),
+    material_parent_code_id bigint,
+    parent_factory_code character varying(255) DEFAULT 'NULL::character varying'::character varying,
+    level integer,
+    material_top_model_code_id bigint,
+    top_model_factory_code character varying(255) DEFAULT 'NULL::character varying'::character varying,
+    total_qty double precision,
+    i_scrap_qty double precision
+);
+
+
+--
+-- Name: t_md_group; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_group (
+    group_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    team_id bigint,
+    team_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_line; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_line (
+    line_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    part_id bigint,
+    part_i_factory_code character varying(255),
+    process_type character varying(255),
+    prod_group character varying(255),
+    i_stock_id bigint,
+    stock_i_factory_code character varying(255),
+    fmb_yn character varying(255)
+);
+
+
+--
+-- Name: t_md_loss_master; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_loss_master (
+    loss_master_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    loss_item character varying(255) NOT NULL,
+    classification character varying(255) NOT NULL,
+    loss_cls character varying(255) NOT NULL,
+    loss_type character varying(255) NOT NULL
+);
+
+
+--
+-- Name: t_md_material_group; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_material_group (
+    i_material_group_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL
+);
+
+
+--
+-- Name: t_md_material_master; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_material_master (
+    i_material_master_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    i_change_cycle integer,
+    i_expire_day integer,
+    i_material_id character varying(255),
+    i_packing_size integer,
+    i_purchaser character varying(255),
+    i_qc_status character varying(255),
+    i_remark character varying(255),
+    i_safety_stock integer,
+    i_material_spec character varying(255),
+    i_transit_time integer,
+    i_convert_unit bigint,
+    convert_i_factory_code character varying(255),
+    i_detail_proc character varying(255),
+    i_dom_exp character varying(255) NOT NULL,
+    i_gi_unit character varying(255),
+    i_main_unit bigint,
+    main_i_factory_code character varying(255),
+    i_material_group_id bigint,
+    mg_i_factory_code character varying(255),
+    i_material_type character varying(255) NOT NULL,
+    i_mrp_controller bigint,
+    mrp_i_factory_code character varying(255),
+    i_mrp_type character varying(255) NOT NULL,
+    i_price_control character varying(255) NOT NULL,
+    i_prod_type character varying(255) NOT NULL,
+    i_qc_size character varying(255),
+    i_status character varying(255) NOT NULL,
+    i_stock_id bigint,
+    stock_i_factory_code character varying(255),
+    i_unit_id_id bigint,
+    unit_i_factory_code character varying(255),
+    i_model_code character varying(255),
+    i_max_capa_stock double precision,
+    i_moq double precision,
+    attached_file_pks character varying(255),
+    i_convert_purchase_unit double precision,
+    i_purchase_unit bigint,
+    i_purchase_unit_factory_code character varying(255),
+    i_tax_rate_id bigint,
+    i_tax_rate_factory_code character varying(255),
+    i_account_code integer,
+    i_additional_code text,
+    i_convert_rate double precision,
+    i_spare_part_type character varying(255),
+    i_product_group character varying(255),
+    i_product_type character varying(255)
+);
+
+
+--
+-- Name: t_md_part; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_part (
+    part_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    group_id bigint,
+    group_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_plant; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_plant (
+    plant_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    factory_id bigint,
+    factory_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_process; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_process (
+    process_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    barcode_yn character varying(255),
+    description character varying(255),
+    final_yn character varying(255),
+    input_yn character varying(255),
+    prod_plan character varying(255),
+    i_rank integer,
+    tack_time_yn character varying(255),
+    line_id bigint,
+    line_i_factory_code character varying(255),
+    name character varying(255) NOT NULL
+);
+
+
+--
+-- Name: t_md_supplier; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_supplier (
+    i_supplier_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer
+);
+
+
+--
+-- Name: t_md_team; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_team (
+    team_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    plant_id bigint,
+    plant_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_work_station; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_work_station (
+    workstation_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    reflect character varying(255),
+    loss_calculation character varying(255),
+    process_id bigint,
+    pr_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_partner_code; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_partner_code (
+    i_partner_code_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_address character varying(255) NOT NULL,
+    i_email character varying(255),
+    i_english_name character varying(255) NOT NULL,
+    i_fax character varying(255),
+    i_national_name character varying(255) NOT NULL,
+    i_phone character varying(255),
+    i_pic character varying(255),
+    i_representative character varying(255),
+    i_tax_address character varying(255),
+    i_tax_code character varying(255),
+    i_currency character varying(255),
+    i_incoterm character varying(255),
+    i_partner_group_id bigint,
+    i_partner_group_factory_code character varying(255),
+    i_payment character varying(255),
+    i_trade_type character varying(255) NOT NULL,
+    i_type character varying(255) NOT NULL,
+    i_vat character varying(255),
+    i_edi_type character varying(255),
+    i_intertradecode character varying(255),
+    i_business_registration_no character varying(255),
+    i_establishment_date character varying(255),
+    i_operating_period integer,
+    i_registered_business_scope text,
+    i_account_name character varying(255),
+    i_account_number character varying(255),
+    i_branch character varying(255),
+    i_site_verification_date character varying(255),
+    verified_by_pks character varying(255),
+    i_verification_notes text,
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    i_approval_status character varying(255),
+    attached_file_pks character varying(255)
+);
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict KL2YRzFaRUmoLmaqwLU9hIggrWcLipausIWn9NiuEahoZTs71a7EeZ2aDE1Yoa7
+

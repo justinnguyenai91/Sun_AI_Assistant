@@ -77,6 +77,12 @@ for bad in TRAPS:
     except lr.LoadError:
         pass
 check("newest_db", lr.newest_db(names, "TMS") == "raw_tms_20260918" and lr.newest_db(TRAPS, "TMS") is None)
+# \d cua re khop chu so Unicode: ten gia "raw_tms_2026091８" khong duoc thanh DB raw
+for bad in ("raw_tms_2026091８", "raw_tms_２０２６０９１８", "raw_djvn_20260918_loading８"):
+    check("chu so Unicode khong phai DB raw %r" % bad, lr.parse_raw(bad) is None)
+check("newest_db bo ten chu so Unicode", lr.newest_db(["raw_tms_20260917", "raw_tms_2026091８"], "TMS")
+      == "raw_tms_20260917")
+check("db_name bo ngay chu so Unicode", lr.db_name("TMS", "TMS_backup_2026-09-1８_2210.sql") is None)
 
 check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
