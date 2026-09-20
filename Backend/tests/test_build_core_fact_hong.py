@@ -168,16 +168,17 @@ def docker_part():
         only_core = lambda: q("SELECT string_agg(nspname, ',') FROM pg_namespace "  # noqa: E731
                               "WHERE nspname LIKE 'mes_core%'") == ["mes_core"]
 
-        # (f) mes_core cu cua B03a (chi dim, chua co fact) -> --check phai SAI, neu ro 2 bang fact
+        # (f) mes_core cu cua B03a (chi dim, chua co fact) -> --check phai SAI, neu ro 3 bang fact
         old_sql = os.path.join(tmp, "sql_b03a")
         os.makedirs(old_sql)
         for f in bc.sql_files():
-            if "core_20_" not in os.path.basename(f):
+            if not re.match(r"core_(20|30)_", os.path.basename(f)):
                 shutil.copy(f, old_sql)
         bc.build_db(db, "FAC01", sql_dir=old_sql)
         e = errs()
-        check("(f) mes_core B03a thieu fact -> bao thieu 2 bang %s" % e,
-              any("thieu bang" in x and "fact_production_order" in x and "fact_production_scan" in x for x in e))
+        check("(f) mes_core B03a thieu fact -> bao thieu 3 bang %s" % e,
+              any("thieu bang" in x and "fact_production_order" in x and "fact_production_scan" in x
+                  and "fact_defect" in x for x in e))
         check("(f) mes_core B03a -> --check 1", chk() == 1)
         check("(f) dung lai day du -> 0", run() == 0 and chk() == 0)
 
@@ -252,12 +253,30 @@ def docker_part():
         check("(b2) PO trung po_id -> --check 1", chk() == 1)
         q("DELETE FROM public.t_md_production_order WHERE i_prod_order_id=900")
 
-        # (g) scan tro PO cua nha may khac -> po_no/model_code NULL -> --check bat
+        # (g) scan tro PO cua nha may khac -> mat po_no/model_code. B03c: khong con la loi (PO bi
+        # DELETED cung cho ra canh nay) nhung PHAI duoc dem, khong duoc im lang.
         scan(1010, i_prod_order_factory_code="DJVN1")
         run()
-        e = errs()
-        check("(g) PO factory khac -> po_no NULL bi bat %s" % e, any("fact_production_scan.po_no NULL 1" in x for x in e))
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        check("(g) PO factory khac -> dong van o lai, --check DAT %s" % e, e == [] and chk() == 0
+              and q("SELECT coalesce(po_no,'-') FROM mes_core.fact_production_scan WHERE scan_id=1010") == ["-"])
+        check("(g) scan mat PO duoc dem (%s)" % st.get("scan_po_orphan"), st.get("scan_po_orphan") == 1)
         q("DELETE FROM public.t_production_scan WHERE i_scan_id=1010")
+        # (g2) PO bi DELETED: khong vao kho nua, luot quet cua no van con nhung mat po_no
+        ins("t_md_production_order", i_prod_order_id=930, i_prod_order_no="PO30", line_id=1, model_id=42,
+            i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=5,
+            i_state="DELETED")
+        scan(1011, i_prod_order_id=930)
+        run()
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        check("(g2) PO DELETED khong vao kho, scan van con %s" % e,
+              e == [] and n("fact_production_order") == 1 and st.get("scan_po_orphan") == 1
+              and q("SELECT coalesce(po_no,'-') FROM mes_core.fact_production_scan WHERE scan_id=1011") == ["-"])
+        q("DELETE FROM public.t_production_scan WHERE i_scan_id=1011")
+        q("DELETE FROM public.t_md_production_order WHERE i_prod_order_id=930")
+        check("sau (g2) sach", run() == 0 and chk() == 0)
 
         # (c) i_serial_qty NULL / am / cuc lon / NaN: build van xong -> --check co bat khong?
         # B03b vong 2: NULL/NaN/Infinity -> --check SAI; am -> chi canh bao (truoc ca 5 chi GHI NHAN)
@@ -357,7 +376,251 @@ def docker_part():
         check("(h) PO D019003 plan_date 2027 khong keo moc: po_match=%s" % (st.get("po_match"),),
               st.get("po_match") == (1, 1))
         q("DELETE FROM public.t_md_production_order WHERE i_prod_order_id=920")
-        check("ket thuc sach", run() == 0 and chk() == 0 and qty() == "3")
+
+        # ------------------------------------------------------------------ (i) B03c: fact_defect
+        nd = lambda: int(q("SELECT count(*) FROM mes_core.fact_defect")[0])  # noqa: E731
+        ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
+        ins("t_process_defect", process_defect_id=2000, workstation_id=100, i_prod_order_plan_id=500,
+            defect_date="2026-09-17", shift="D001001", reason="xuoc", i_state="RUNNING")
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
+        ins("t_part_defect", part_defect_id=3000, line_id=1, process_id=10, workstation_id=100, material_id=40,
+            prod_order_id=500, defect_qty=2.5, defect_date="2026-09-17", shift="D001001", defect_reason="R1",
+            defect_detail="vo", action="A1", i_state="RUNNING")
+        check("(i) co ban defect -> dung 0, --check 0 %s" % errs(), run() == 0 and chk() == 0 and nd() == 2)
+
+        mode = lambda i: q("SELECT register_mode||':'||qty FROM mes_core.fact_defect WHERE src_id=%d" % i)  # noqa: E731
+        # (i1) nhieu nhan serial cho cung mot loi -> KHONG duoc nhan dong, qty = so nhan
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=8)
+        check("(i1) 2 nhan serial -> van 1 dong, qty 2 (%s)" % mode(2000),
+              run() == 0 and nd() == 2 and mode(2000) == ["serial:2"] and chk() == 0)
+        q("DELETE FROM public.t_serial_process_defect WHERE label_id=8")
+        # (i1e) hai dong nhan serial y het nhau (raw mat khoa chinh sau pg_restore -t) -> mot san pham,
+        # qty KHONG duoc cong du
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
+        check("(i1e) nhan serial trung -> qty van 1 (%s)" % mode(2000),
+              run() == 0 and nd() == 2 and mode(2000) == ["serial:1"] and chk() == 0)
+        q("DELETE FROM public.t_serial_process_defect WHERE process_defect_id=2000")
+        # (i1f) dong serial khong co nhan: khong dem DISTINCT duoc -> lui ve dem dong, khong ra qty 0
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=None)
+        check("(i1f) nhan NULL -> lui ve dem dong, qty 1 (%s)" % mode(2000),
+              run() == 0 and nd() == 2 and mode(2000) == ["serial:1"] and chk() == 0)
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
+        check("(i1f) mot dong khong nhan + mot nhan -> qty 2 (%s)" % mode(2000),
+              run() == 0 and mode(2000) == ["serial:2"] and chk() == 0)
+        q("DELETE FROM public.t_serial_process_defect WHERE label_id IS NULL")
+        check("sau (i1f) sach", run() == 0 and mode(2000) == ["serial:1"] and chk() == 0)
+        # (i1c) vua co nhan serial vua co dong model -> serial thang, qty lay theo nhan
+        ins("t_model_process_defect", process_defect_id=2000, defect_qty=273)
+        check("(i1c) serial + model -> serial thang (%s)" % mode(2000),
+              run() == 0 and nd() == 2 and mode(2000) == ["serial:1"] and chk() == 0)
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2000")
+        # (i1d) chi co dong model -> mode model, qty = defect_qty; bo di thi ve 'none' qty 1
+        ins("t_model_process_defect", process_defect_id=2014, defect_qty=273)
+        ins("t_process_defect", process_defect_id=2014, workstation_id=100, defect_date="2026-09-17",
+            i_state="RUNNING")
+        check("(i1d) chi co model -> model:273 (%s)" % mode(2014),
+              run() == 0 and nd() == 3 and mode(2014) == ["model:273"] and chk() == 0)
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2014")
+        check("(i1d) khong con bang con -> none:1 (%s)" % mode(2014),
+              run() == 0 and nd() == 3 and mode(2014) == ["none:1"] and chk() == 0)
+        q("DELETE FROM public.t_process_defect WHERE process_defect_id=2014")
+        # (i1b) trung id nguon trong raw: tong dong van khop raw nhung khoa (source_table, src_id) trung
+        ins("t_process_defect", process_defect_id=2000, workstation_id=100, defect_date="2026-09-17",
+            reason="trung", i_state="RUNNING")
+        run()
+        e = errs()
+        check("(i1b) trung process_defect_id -> --check bat khoa nguon %s" % e,
+              any("fact_defect trung (source_table, src_id): 1 dong thua" in x for x in e) and chk() == 1)
+        q("DELETE FROM public.t_process_defect WHERE reason='trung'")
+        check("sau (i1b) sach", run() == 0 and nd() == 2 and chk() == 0)
+        # (i2) defect_date rac -> ca lan dung ROLLBACK, ban cu nguyen, loi neu ro cach tim dong hong
+        ins("t_part_defect", part_defect_id=3009, line_id=1, defect_qty=1, defect_date="18/09/2026",
+            defect_reason="R9", action="A9", i_state="RUNNING")
+        check("(i2) defect_date rac -> dung 1, ban cu nguyen", run() == 1 and nd() == 2 and only_core())
+        try:
+            bc.build_db(db, "FAC01")
+            check("(i2) defect_date rac -> build_db phai loi", False)
+        except bc.CoreError as ex:
+            check("(i2) loi neu ro cach tim dong hong (%s)" % str(ex)[-80:], bc.DATE_HINT in str(ex))
+        q("DELETE FROM public.t_part_defect WHERE part_defect_id=3009")
+        # (i3) defect_qty am / NaN / NULL (raw bo NOT NULL)
+        ins("t_part_defect", part_defect_id=3010, line_id=1, defect_qty=-5, defect_date="2026-09-17",
+            defect_reason="R1", action="A1", i_state="RUNNING")
+        check("(i3) qty am -> dung 0, --check 0 (chi ghi log)", run() == 0 and chk() == 0)
+        st = {}
+        bc.check_db(db, "FAC01", st)
+        check("(i3) qty <= 0 duoc dem vao stats %s" % st.get("defect_qty_nonpositive"),
+              st.get("defect_qty_nonpositive") == 1)
+        q("UPDATE public.t_part_defect SET defect_qty='NaN' WHERE part_defect_id=3010")
+        run()
+        e = errs()
+        check("(i3) qty NaN -> --check bat %s" % e,
+              any("fact_defect level=part qty NaN/Infinity 1 dong" in x for x in e) and chk() == 1)
+        q("ALTER TABLE public.t_part_defect ALTER COLUMN defect_qty DROP NOT NULL")
+        q("UPDATE public.t_part_defect SET defect_qty=NULL WHERE part_defect_id=3010")
+        run()
+        e = errs()
+        check("(i3) qty NULL -> --check bat %s" % e, any("fact_defect.qty NULL 1 dong" in x for x in e))
+        q("DELETE FROM public.t_part_defect WHERE part_defect_id=3010")
+        q("ALTER TABLE public.t_part_defect ALTER COLUMN defect_qty SET NOT NULL")
+        # (i4) loi tro PO cua nha may khac -> mat po_no/model_code nhung KHONG phai loi cua kho
+        ins("t_part_defect", part_defect_id=3011, line_id=1, prod_order_id=500, prod_order_factory_code="DJVN1",
+            defect_qty=1, defect_date="2026-09-17", defect_reason="R1", action="A1", i_state="RUNNING")
+        run()
+        st = {}
+        bc.check_db(db, "FAC01", st)
+        check("(i4) PO nha may khac -> po_no NULL, duoc dem, --check van 0",
+              q("SELECT coalesce(po_no,'-') FROM mes_core.fact_defect WHERE src_id=3011") == ["-"]
+              and st.get("defect_po_orphan") == 1 and chk() == 0)
+        q("DELETE FROM public.t_part_defect WHERE part_defect_id=3011")
+        # (i5) loi ghi o tram khong co trong danh muc -> line NULL, chi ghi log
+        ins("t_process_defect", process_defect_id=2012, workstation_id=999, defect_date="2026-09-17",
+            i_state="RUNNING")
+        run()
+        check("(i5) tram la -> line_code NULL, --check van 0",
+              q("SELECT coalesce(line_code,'-') FROM mes_core.fact_defect WHERE src_id=2012") == ["-"] and chk() == 0)
+        q("DELETE FROM public.t_process_defect WHERE process_defect_id=2012")
+
+        # ------------------------------------------------------------------ (j) B03c: DEM DUNG SO LOI
+        # Loi muc san pham dem qua hai bang con; moi ca duoi day nham vao "so loi ra co dung khong",
+        # khong chi "chay duoc khong": nhan dong, cong nham nha may, cong nham bang bung BOM.
+        md = lambda i: q("SELECT register_mode||':'||coalesce(qty::text,'<NULL>') "  # noqa: E731
+                         "FROM mes_core.fact_defect WHERE src_id=%d" % i)
+        # (j1) mot loi co CA nhan serial LAN dong model (MES that cho phep): serial thang -> so luong
+        # cua dong model bi bo. Phai khong nhan dong va phai thay ro con so ra la bao nhieu.
+        for lid in (8, 9):
+            ins("t_serial_process_defect", process_defect_id=2000, label_id=lid)
+        ins("t_model_process_defect", process_defect_id=2000, defect_qty=10)
+        check("(j1) 3 nhan serial + dong model qty 10 -> van 1 dong, serial:3 (%s)" % md(2000),
+              run() == 0 and nd() == 2 and md(2000) == ["serial:3"] and chk() == 0)
+        note("(j1) qty = so nhan serial = 3; defect_qty 10 cua dong model bi bo (serial thang) — dung khi "
+             "hai bang ta cung mot su kien, sai neu MES ghi bo sung so luong o dong model")
+        # (j1b) hai dong serial y het nhau (raw mat khoa chinh sau pg_restore -t): count(*) tinh ca dong lap
+        ins("t_serial_process_defect", process_defect_id=2000, label_id=9)
+        rc_b = run()
+        check("(j1b) nhan serial lap -> khong nhan dong fact", rc_b == 0 and nd() == 2)
+        note("(j1b) 2 dong trung (process_defect_id, label_id) -> %s, --check %d "
+             "(count(*) khong loai nhan trung; count(DISTINCT label_id) se chac hon)" % (md(2000), chk()))
+        q("DELETE FROM public.t_serial_process_defect WHERE label_id IN (8, 9)")
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2000")
+        check("sau (j1) sach", run() == 0 and nd() == 2 and md(2000) == ["serial:1"] and chk() == 0)
+
+        # (j2) defect_qty cua dong model: NULL / 0 / am / NaN. NULL va NaN lam hong sum() -> --check
+        # phai bat; 0 va am la "so loi vo ly" -> ghi nhan xem co lot khong.
+        ins("t_process_defect", process_defect_id=2020, workstation_id=100, defect_date="2026-09-17",
+            i_state="RUNNING")
+        want_j2 = {"NULL": "fact_defect.qty NULL 1 dong",
+                   "NaN": "fact_defect level=product qty NaN/Infinity 1 dong"}
+        for v, label in ((None, "NULL"), (0, "0"), (-3, "am"), ("NaN", "NaN")):
+            ins("t_model_process_defect", process_defect_id=2020, defect_qty=v)
+            rc_b = run()
+            got = md(2020)
+            e = errs()
+            rc_c = chk()
+            check("(j2) model defect_qty %s -> dung 0, dung 1 dong (%s)" % (label, got),
+                  rc_b == 0 and nd() == 3)
+            if label in want_j2:
+                check("(j2) model defect_qty %s -> --check phai SAI (duoc %d) %s" % (label, rc_c, e),
+                      rc_c == 1 and any(want_j2[label] in x for x in e))
+            else:
+                note("(j2) model defect_qty %s -> %s, --check %d%s" % (label, got, rc_c,
+                     " (lot: so loi 0/am khong bao loi, chi ghi log)" if rc_c == 0 else ""))
+            q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2020")
+        # (j2e) nhieu dong model cua cung mot loi: 10 + (-10) -> 0; doi mot dong thanh NaN -> ca loi NaN
+        for v in (10, -10):
+            ins("t_model_process_defect", process_defect_id=2020, defect_qty=v)
+        run()
+        note("(j2e) hai dong model 10 + (-10) -> %s, --check %d" % (md(2020), chk()))
+        q("UPDATE public.t_model_process_defect SET defect_qty='NaN' WHERE process_defect_id=2020 "
+          "AND defect_qty = -10")
+        run()
+        e = errs()
+        check("(j2f) mot dong model NaN lam ca su kien loi thanh NaN -> --check bat %s" % e,
+              any("fact_defect level=product qty NaN/Infinity 1 dong" in x for x in e) and chk() == 1)
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2020")
+
+        # (j3) dong con mo coi (process_defect_id khong co trong t_process_defect — raw TMS that co 1
+        # dong nhu vay): khong duoc them dong, khong duoc nhan dong, khong duoc doi qty cua loi khac
+        ins("t_serial_process_defect", process_defect_id=777001, label_id=11)
+        ins("t_model_process_defect", process_defect_id=777002, defect_qty=99)
+        check("(j3) dong con mo coi -> fact khong doi",
+              run() == 0 and nd() == 3 and md(2020) == ["none:1"] and md(2000) == ["serial:1"]
+              and q("SELECT count(*) FROM mes_core.fact_defect WHERE src_id IN (777001, 777002)") == ["0"]
+              and chk() == 0)
+        q("DELETE FROM public.t_serial_process_defect WHERE process_defect_id=777001")
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=777002")
+
+        # (j4) dong con mang i_factory_code cua nha may khac -> TUYET DOI khong duoc cong vao
+        ins("t_model_process_defect", process_defect_id=2020, defect_qty=50, i_factory_code="DJVN1")
+        ins("t_serial_process_defect", process_defect_id=2020, label_id=12, i_factory_code="DJVN1")
+        check("(j4) bang con cua nha may khac -> van none:1 (%s)" % md(2020),
+              run() == 0 and nd() == 3 and md(2020) == ["none:1"] and chk() == 0)
+        ins("t_model_process_defect", process_defect_id=2020, defect_qty=7)
+        check("(j4) them dong model dung nha may -> model:7, khong dinh 50 cua nha may khac (%s)" % md(2020),
+              run() == 0 and nd() == 3 and md(2020) == ["model:7"] and chk() == 0)
+        q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2020")
+        q("DELETE FROM public.t_serial_process_defect WHERE process_defect_id=2020")
+        q("DELETE FROM public.t_process_defect WHERE process_defect_id=2020")
+
+        # (j5) ban bung theo BOM (raw DJVN that co 74.569 dong): khong bao gio duoc vao fact_defect,
+        # ke ca khi part_defect_by_bom_id trung part_defect_id -> kiem bang (source_table, src_id)
+        for i in (3000, 3500):
+            ins("t_part_defect_by_bom", part_defect_by_bom_id=i, extract_from_part_defect_id=3000, line_id=1,
+                material_id=40, defect_qty=777, defect_date="2026-09-17", defect_reason="R1", action="A1",
+                i_state="RUNNING")
+        check("(j5) t_part_defect_by_bom khong vao fact_defect, qty part van 2.5",
+              run() == 0 and nd() == 2
+              and q("SELECT count(*) FROM mes_core.fact_defect WHERE source_table='t_part_defect_by_bom'") == ["0"]
+              and q("SELECT count(*)||':'||sum(qty)::text FROM mes_core.fact_defect WHERE src_id=3000") == ["1:2.5"]
+              and q("SELECT sum(qty)::text FROM mes_core.fact_defect WHERE level='part'") == ["2.5"]
+              and chk() == 0)
+        q("DELETE FROM public.t_part_defect_by_bom")
+
+        # (j6) raw nap thieu hang bang t_model_process_defect (ban nap cu, da xay ra that):
+        # phai bao loi ro ten bang va mes_core cu phai con nguyen
+        before_j6 = (nd(), n("fact_production_scan"))
+        q("ALTER TABLE public.t_model_process_defect RENAME TO t_model_process_defect_cu")
+        check("(j6) raw thieu t_model_process_defect -> dung 1, ban cu nguyen",
+              run() == 1 and (nd(), n("fact_production_scan")) == before_j6 and only_core())
+        try:
+            bc.build_db(db, "FAC01")
+            check("(j6) thieu bang -> build_db phai loi", False)
+        except bc.CoreError as ex:
+            check("(j6) loi neu ro ten bang thieu (%s)" % str(ex)[-120:],
+                  "t_model_process_defect" in str(ex) and "does not exist" in str(ex))
+        note("(j6) --check tren mes_core cu tra %d (khong biet lan dung vua that bai)" % chk())
+        q("ALTER TABLE public.t_model_process_defect_cu RENAME TO t_model_process_defect")
+        check("sau (j6) sach", run() == 0 and chk() == 0 and nd() == before_j6[0])
+
+        # (i6) t_md_shift_info rong -> luot quet thieu ca khong co gi de mac dinh -> --check SAI
+        scan(1060, i_shift=None)
+        check("(i6) thieu ca -> lay ca mac dinh D001001", run() == 0
+              and q("SELECT shift||':'||shift_defaulted FROM mes_core.fact_production_scan WHERE scan_id=1060")
+              == ["D001001:true"] and chk() == 0)
+        q("DELETE FROM public.t_md_shift_info")
+        run()
+        e = errs()
+        check("(i6) shift_info rong -> --check bat shift NULL %s" % e,
+              any("fact_production_scan.shift NULL 1" in x for x in e) and chk() == 1)
+        ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
+        q("DELETE FROM public.t_production_scan WHERE i_scan_id=1060")
+        check("sau (i6) sach", run() == 0 and chk() == 0)
+
+        # (i7) bien loc rong (ai do xoa PO_FILTER/SCAN_FILTER/DEFECT_FILTER) -> `WHERE ;` loi cu phap -> ROLLBACK
+        for name in ("PO_FILTER", "SCAN_FILTER", "DEFECT_FILTER"):
+            keep = getattr(bc, name)
+            before = (n("fact_production_scan"), nd())
+            setattr(bc, name, "")
+            try:
+                bc.build_db(db, "FAC01")
+                check("(i7) %s rong -> phai loi" % name, False)
+            except bc.CoreError as ex:
+                check("(i7) %s rong -> loi cu phap (%s)" % (name, str(ex)[-80:]), "syntax error" in str(ex))
+            finally:
+                setattr(bc, name, keep)
+            check("(i7) %s rong -> ban cu nguyen" % name,
+                  (n("fact_production_scan"), nd()) == before and only_core())
+        check("ket thuc sach", run() == 0 and chk() == 0 and qty() == "3" and nd() == 2)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

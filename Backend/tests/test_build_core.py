@@ -68,13 +68,32 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("2 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan"))
-check("9 bang tat ca", len(bc.ALL_TABLES) == 9 and len(set(bc.ALL_TABLES)) == 9)
+check("3 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_defect"))
+check("10 bang tat ca", len(bc.ALL_TABLES) == 10 and len(set(bc.ALL_TABLES)) == 10)
 check("danh sach cot cam 20 ten", len(bc.FORBIDDEN_COLUMNS) == 20
       and {"i_tax_address", "i_full_name"} <= bc.FORBIDDEN_COLUMNS)
 check("EXPECTED_TYPES chi tro bang fact co that",
       all(k.split(".", 1)[0] in bc.FACT_TABLES for k in bc.EXPECTED_TYPES))
-check("scan qty/date bat buoc khac NULL", {"qty", "date"} <= set(bc.FACT_NOT_NULL["fact_production_scan"]))
+check("scan qty/date/shift bat buoc khac NULL",
+      {"qty", "date", "shift"} <= set(bc.FACT_NOT_NULL["fact_production_scan"]))
+check("defect khoa nguon bat buoc khac NULL",
+      set(bc.FACT_NOT_NULL["fact_defect"]) == {"level", "register_mode", "qty", "source_table", "src_id"})
+check("hai nguon loi, level da chot", bc.DEFECT_SOURCE == {"t_process_defect": "product", "t_part_defect": "part"}
+      and bc.DEFECT_MODES == {"serial", "model", "none"})
+check("t_part_defect_by_bom khong phai nguon cua kho", "t_part_defect_by_bom" not in bc.DEFECT_SOURCE)
+check("dieu kien loc co bi danh (tranh cot i_state nhap nhang)",
+      bc.SCAN_FILTER.startswith("s.") and bc.DEFECT_FILTER.startswith("d.") and bc.PO_FILTER.startswith("o."))
+# HIDDEN = an de khong chon khi tao moi, du lieu qua khu van phai tinh -> chi bo DELETED
+check("bang su kien chi bo DELETED, giu HIDDEN", bc.STATE_LIVE == "i_state <> 'DELETED'"
+      and all(bc.STATE_LIVE in f for f in (bc.PO_FILTER, bc.SCAN_FILTER, bc.DEFECT_FILTER))
+      and not any("RUNNING" in f for f in (bc.PO_FILTER, bc.SCAN_FILTER, bc.DEFECT_FILTER)))
+check("scan van giu final_yn/chua huy", "final_yn = 'Y'" in bc.SCAN_FILTER and "i_cancel_time IS NULL" in bc.SCAN_FILTER)
+check("po_no/model_code khong con la khoa bat buoc cua scan",
+      not {"po_no", "model_code"} & set(bc.FACT_NOT_NULL["fact_production_scan"]))
+check("DATE_HINT la lenh dan-la-chay cho ca 4 cot ngay",
+      all(("public.%s" % t) in bc.DATE_HINT and c in bc.DATE_HINT for t, _k, c in bc.DATE_COLS)
+      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 4
+      and "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" in bc.DATE_HINT)
 for m in ('ERROR:  invalid input syntax for type date: ""', 'ERROR:  date/time field value out of range: "03/04/2026"'):
     check("nhan ra loi ngay %r" % m, bc.DATE_ERR_RX.search(m) is not None)
 check("loi khac khong gan goi y ngay", bc.DATE_ERR_RX.search('ERROR:  relation "x" does not exist') is None)
@@ -90,10 +109,11 @@ check("newest_db khong chon ten chu so Unicode",
       lr.newest_db(["raw_tms_20260918", "raw_tms_2026091９"], "TMS") == "raw_tms_20260918")
 files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
-      files == ["core_00_begin.sql", "core_10_dim.sql", "core_20_production.sql", "core_99_swap.sql"])
+      files == ["core_00_begin.sql", "core_10_dim.sql", "core_20_production.sql", "core_30_defect.sql",
+                "core_99_swap.sql"])
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 4 file", all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 5 file", all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -109,7 +129,8 @@ check("khong tu mo/dong transaction trong SQL",
 created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
-check("9 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 9)
+# fact_defect gop hai nhanh UNION ALL -> 11 lan cho 10 bang
+check("10 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 11)
 
 
 def _code_of(name):
@@ -119,12 +140,30 @@ def _code_of(name):
 
 check("dim khong loc state", not re.search(r"\bwhere\b", _code_of("core_10_dim.sql")))
 _prod = re.sub(r"\s+", " ", _code_of("core_20_production.sql"))
-_wheres = re.findall(r"\bwhere\b(.*?);", _prod)
-check("fact chi loc scan, dung dieu kien build_core.SCAN_FILTER %s" % _wheres,
-      len(_wheres) == 1 and re.sub(r"\bs\.", "", _wheres[0]).strip() == bc.SCAN_FILTER.lower())
+# WHERE cuoi cau lenh (khong tinh WHERE cua truy van con trong coalesce shift)
+_wheres = [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _prod)]
+check("PO va scan deu loc bang bien psql %s" % _wheres, _wheres == [":po_filter", ":scan_filter"])
 check("scan qty tu i_serial_qty (sum, khong dem dong)", "s.i_serial_qty::numeric as qty" in _prod)
 check("scan date tu i_scan_date, khong tu i_scan_time", "s.i_scan_date::date as date" in _prod
       and not re.search(r"i_scan_time\s*::\s*date|date\s*\(\s*s\.i_scan_time", _prod))
+check("scan shift co mac dinh tu t_md_shift_info + co cot shift_defaulted",
+      "coalesce(s.i_shift, (select min(i_code) from public.t_md_shift_info where i_state = 'running'))" in _prod
+      and "(s.i_shift is null) as shift_defaulted" in _prod)
+_def = re.sub(r"\s+", " ", _code_of("core_30_defect.sql"))
+check("defect loc bang bien psql o ca 2 nhanh", _def.count("where :defect_filter") == 2
+      and "where :defect_filter union all" in _def and "where :defect_filter; create index" in _def)
+check("defect khong dung t_part_defect_by_bom", "t_part_defect_by_bom" not in _def)
+check("defect khong lay danh tinh nguoi", not re.search(r"leader_|setter_", _def))
+check("defect qty product: dem nhan serial, cong defect_qty cua model, khong co thi 1",
+      "sp.n::numeric" in _def and "mo.defect_qty::numeric" in _def and "else 1::numeric end as qty" in _def
+      and "d.defect_qty::numeric as qty" in _def)
+check("defect dem nhan serial theo nhan KHAC NHAU, dong khong nhan thi dem dong",
+      "count(distinct label_id) + count(*) filter (where label_id is null) as n" in _def)
+check("defect gom bang con bang group by (khong nhan dong, khong exists)",
+      _def.count("group by process_defect_id, i_factory_code) ") == 2 and "exists" not in _def
+      and "public.t_serial_process_defect" in _def and "public.t_model_process_defect" in _def)
+check("defect lay line cua tram ghi loi", "public.t_process_defect d" in _def
+      and "w.workstation_id = d.workstation_id" in _def and "l.line_id = d.line_id" in _def)
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -272,17 +311,22 @@ def seed(db, fac):
     ins("t_loss_cause", loss_cause_id=91, loss_cause="Khac", i_state="RUNNING")
     # Bay noi thang: PO.model_id=42 la id dong t_md_bom (vat tu cha 40 = M1); material 42 lai la M2
     ins("t_md_bom", i_bom_id=42, material_parent_code_id=40)
-    # Hai PO trung so lenh (nhu raw that) -> giu ca hai, khoa la po_id
+    # Hai PO trung so lenh (nhu raw that) -> giu ca hai, khoa la po_id. 501 HIDDEN: lenh cu da chay
+    # that, chi bi an di de khong ai chon nua -> VAN vao kho. 502 DELETED -> KHONG vao kho.
     ins("t_md_production_order", i_prod_order_id=500, i_prod_order_no="PO1", line_id=1, model_id=42,
         i_plan_date="2026-09-17", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=100,
         i_target_qty=90, i_actual_qty=52, i_defect_qty=1, i_state="RUNNING")
     ins("t_md_production_order", i_prod_order_id=501, i_prod_order_no="PO1", line_id=2, model_id=42,
         i_plan_date="2026-09-18", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10,
+        i_actual_qty=0, i_state="HIDDEN")
+    ins("t_md_production_order", i_prod_order_id=502, i_prod_order_no="PO2", line_id=1, model_id=42,
+        i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=7,
         i_actual_qty=0, i_state="DELETED")
-    scan = lambda sid, **kw: ins("t_production_scan", i_scan_id=sid, i_prod_order_id=500,  # noqa: E731
-                                 **dict(dict(workstation_id=100, final_yn="Y", i_state="RUNNING",
-                                             i_scan_date="2026-09-17", i_scan_time="2026-09-17 10:00",
-                                             scan_type="SERIAL", i_serial_qty=1, i_shift="DAY"), **kw))
+    scan = lambda sid, **kw: ins("t_production_scan", i_scan_id=sid,  # noqa: E731
+                                 **dict(dict(i_prod_order_id=500, workstation_id=100, final_yn="Y",
+                                             i_state="RUNNING", i_scan_date="2026-09-17",
+                                             i_scan_time="2026-09-17 10:00", scan_type="SERIAL",
+                                             i_serial_qty=1, i_shift="DAY"), **kw))
     # ca dem: quet luc 01:30 ngay 18 nhung ngay san xuat la 17
     scan(1000, i_scan_time="2026-09-18 01:30", i_shift="NIGHT")
     scan(1001, scan_type="MANUAL", i_serial_qty=50, i_shift=None)
@@ -290,6 +334,46 @@ def seed(db, fac):
     scan(1003, final_yn="N")
     scan(1004, i_state="DELETED")
     scan(1005, i_cancel_time="2026-09-17 11:00")
+    scan(1006, i_prod_order_id=502)  # quet cua lenh da bi xoa: van la luot quet that, nhung mat po_no
+    # Ca lam viec: ma nho nhat (D001001) la ca mac dinh cho luot quet khong ghi ca
+    ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
+    ins("t_md_shift_info", i_shift_info_id=2, i_code="D001002", i_state="RUNNING")
+    # Loi muc san pham (ban thanh pham/thanh pham). So luong nam o hai bang con:
+    #  2000 co nhan serial -> serial, qty = so nhan; 2001 co dong model 273 -> model, khong PO,
+    #  khong defect_date (lay ngay tu defect_time), ghi o tram cua line 2;
+    #  2003 khong co dong con nao -> none, qty 1; 2004 co HAI dong model -> cong lai, khong nhan dong
+    ins("t_process_defect", process_defect_id=2000, workstation_id=100, symptom_detail_id=70,
+        symptom_detail_code=fac, i_prod_order_plan_id=500, defect_date="2026-09-17",
+        defect_time="2026-09-17 09:00", shift="D001002", reason="xuoc vo", register_type="D062001",
+        i_state="RUNNING")
+    ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
+    ins("t_process_defect", process_defect_id=2001, workstation_id=102, symptom_detail_id=70,
+        symptom_detail_code=fac, i_prod_order_plan_id=None, defect_date=None,
+        defect_time="2026-09-18 01:00", shift=None, register_type="D062002", i_state="RUNNING")
+    ins("t_model_process_defect", process_defect_id=2001, defect_qty=273)
+    ins("t_process_defect", process_defect_id=2002, workstation_id=100, defect_date="2026-09-17",
+        i_state="DELETED")
+    # 2003 tro lenh HIDDEN (van noi duoc), 2004 tro lenh DELETED (mat po_no, dem vao defect_po_orphan)
+    ins("t_process_defect", process_defect_id=2003, workstation_id=100, i_prod_order_plan_id=501,
+        defect_date="2026-09-17", shift="D001001", register_type="D062002", i_state="RUNNING")
+    ins("t_process_defect", process_defect_id=2004, workstation_id=100, i_prod_order_plan_id=502,
+        defect_date="2026-09-17", shift="D001001", register_type="D062002", i_state="RUNNING")
+    ins("t_model_process_defect", process_defect_id=2004, defect_qty=10)
+    ins("t_model_process_defect", process_defect_id=2004, defect_qty=5)
+    # Loi muc vat tu: so luong co the la phan so; 3001 thieu line/ca nhu raw that
+    ins("t_part_defect", part_defect_id=3000, line_id=1, process_id=10, workstation_id=100, material_id=40,
+        prod_order_id=500, defect_qty=2.5, i_scrap_qty=1, defect_date="2026-09-17",
+        defect_time="2026-09-17 09:30", shift="D001002", defect_reason="R1", defect_detail="vo nhua",
+        action="A1", fourmfactor="MAN", i_state="RUNNING")
+    ins("t_part_defect", part_defect_id=3001, line_id=None, material_id=40, prod_order_id=None,
+        defect_qty=1, defect_date="2026-09-18", shift=None, defect_reason="R2", defect_detail="cong",
+        action="A2", fourmfactor="MACHINE", i_state="RUNNING")
+    ins("t_part_defect", part_defect_id=3002, line_id=1, defect_qty=99, defect_date="2026-09-17",
+        defect_reason="R3", action="A3", i_state="DELETED")
+    # Ban bung theo BOM cua chinh 3000: co trong raw nhung KHONG duoc vao kho (se dem lap)
+    ins("t_part_defect_by_bom", part_defect_by_bom_id=3500, extract_from_part_defect_id=3000, line_id=1,
+        material_id=40, defect_qty=7, defect_date="2026-09-17", defect_reason="R1", action="A1",
+        i_state="RUNNING")
 
 
 def snapshot(db):
@@ -365,17 +449,21 @@ def docker_part():
             cols = q("SELECT column_name FROM information_schema.columns WHERE table_schema='mes_core'")
             check("%s khong cot cam" % db, cols and not set(cols) & bc.FORBIDDEN_COLUMNS)
             # Fact
-            check("%s PO giu ca 2 dong trung so lenh" % db,
+            check("%s PO giu ca 2 dong trung so lenh, giu HIDDEN, bo DELETED" % db,
                   q("SELECT string_agg(po_id||':'||po_no||':'||state, ',' ORDER BY po_id) FROM mes_core.fact_production_order")
-                  == ["500:PO1:RUNNING,501:PO1:DELETED"])
+                  == ["500:PO1:RUNNING,501:PO1:HIDDEN"])
+            check("%s PO DELETED co trong raw nhung khong vao kho" % db,
+                  q("SELECT count(*) FROM public.t_md_production_order WHERE i_prod_order_id=502") == ["1"]
+                  and q("SELECT count(*) FROM mes_core.fact_production_order WHERE po_id=502") == ["0"]
+                  and q("SELECT sum(plan_qty) FROM mes_core.fact_production_order") == ["110"])
             check("%s PO model_code qua bom (khong noi thang material 42=M2)" % db,
                   q("SELECT string_agg(DISTINCT model_code, ',') FROM mes_core.fact_production_order") == ["M1"])
             check("%s PO cot" % db, q("SELECT line_code||'|'||plan_date||'|'||plan_qty||'|'||target_qty||'|'||actual_qty"
                                       "||'|'||defect_qty||'|'||status||'|'||po_type FROM mes_core.fact_production_order "
                                       "WHERE po_id=500") == ["L01|2026-09-17|100|90|52|1|D019003|D020001"])
-            check("%s scan loc N/DELETED/huy -> 3 dong" % db,
+            check("%s scan loc N/DELETED/huy -> 4 dong" % db,
                   q("SELECT string_agg(scan_id::text, ',' ORDER BY scan_id) FROM mes_core.fact_production_scan")
-                  == ["1000,1001,1002"])
+                  == ["1000,1001,1002,1006"])
             check("%s scan sum(qty)=52 (MANUAL 50, khong dem dong)" % db,
                   q("SELECT sum(qty) FROM mes_core.fact_production_scan WHERE po_id=500") == ["52"])
             check("%s scan ca dem: date tu i_scan_date" % db,
@@ -384,13 +472,69 @@ def docker_part():
             check("%s scan line tai noi quet" % db,
                   q("SELECT string_agg(scan_id||':'||line_id||':'||line_code||':'||workstation_code||':'||process_code, ','"
                     " ORDER BY scan_id) FROM mes_core.fact_production_scan")
-                  == ["1000:1:L01:W1:P1,1001:1:L01:W1:P1,1002:2:L01:W1:P1"])
-            check("%s scan po_no/model_code/shift" % db,
-                  q("SELECT string_agg(po_no||':'||model_code||':'||coalesce(shift,'-'), ',' ORDER BY scan_id) "
-                    "FROM mes_core.fact_production_scan") == ["PO1:M1:NIGHT,PO1:M1:-,PO1:M1:DAY"])
+                  == ["1000:1:L01:W1:P1,1001:1:L01:W1:P1,1002:2:L01:W1:P1,1006:1:L01:W1:P1"])
+            check("%s scan po_no/model_code/shift (thieu ca -> D001001, PO da xoa -> trong)" % db,
+                  q("SELECT string_agg(coalesce(po_no,'-')||':'||coalesce(model_code,'-')||':'||coalesce(shift,'-')"
+                    "||':'||shift_defaulted, ',' ORDER BY scan_id) FROM mes_core.fact_production_scan")
+                  == ["PO1:M1:NIGHT:false,PO1:M1:D001001:true,PO1:M1:DAY:false,-:-:DAY:false"])
+            # Loi: 4 dong muc san pham + 2 dong muc vat tu, by_bom va dong DELETED khong vao
+            check("%s defect 6 dong, dung 2 nguon, cach dang ky theo bang con" % db,
+                  q("SELECT string_agg(source_table||':'||src_id||':'||level||':'||register_mode||':'||qty, ',' "
+                    "ORDER BY src_id) FROM mes_core.fact_defect")
+                  == ["t_process_defect:2000:product:serial:1,t_process_defect:2001:product:model:273,"
+                      "t_process_defect:2003:product:none:1,t_process_defect:2004:product:model:15,"
+                      "t_part_defect:3000:part:model:2.5,t_part_defect:3001:part:model:1"])
+            check("%s defect 2 dong model cua cung mot loi -> cong lai, khong nhan dong" % db,
+                  q("SELECT count(*) FROM public.t_model_process_defect WHERE process_defect_id=2004") == ["2"]
+                  and q("SELECT count(*) FROM mes_core.fact_defect WHERE src_id=2004") == ["1"])
+            check("%s defect KHONG lay t_part_defect_by_bom (raw co 1 dong)" % db,
+                  q("SELECT count(*) FROM public.t_part_defect_by_bom") == ["1"]
+                  and q("SELECT count(*) FROM mes_core.fact_defect WHERE src_id=3500") == ["0"])
+            check("%s defect qty theo level (khong cong chung)" % db,
+                  q("SELECT string_agg(level||'='||sum, ',' ORDER BY level) FROM (SELECT level, sum(qty) "
+                    "FROM mes_core.fact_defect GROUP BY level) t") == ["part=3.5,product=290"])
+            check("%s defect scrap_qty: product 0, part tu i_scrap_qty" % db,
+                  q("SELECT string_agg(coalesce(scrap_qty::text,'-'), ',' ORDER BY src_id) "
+                    "FROM mes_core.fact_defect") == ["0,0,0,0,1,-"])
+            check("%s defect line theo tram ghi loi" % db,
+                  q("SELECT string_agg(src_id||':'||coalesce(line_id::text,'-')||':'||coalesce(line_code,'-')||':'"
+                    "||coalesce(workstation_code,'-'), ',' ORDER BY src_id) FROM mes_core.fact_defect")
+                  == ["2000:1:L01:W1,2001:2:L01:W1,2003:1:L01:W1,2004:1:L01:W1,3000:1:L01:W1,3001:-:-:-"])
+            check("%s defect ngay: defect_date, thieu thi lay defect_time" % db,
+                  q("SELECT string_agg(src_id||':'||date, ',' ORDER BY src_id) FROM mes_core.fact_defect")
+                  == ["2000:2026-09-17,2001:2026-09-18,2003:2026-09-17,2004:2026-09-17,"
+                      "3000:2026-09-17,3001:2026-09-18"])
+            check("%s defect PO/model chi khi co lenh" % db,
+                  q("SELECT string_agg(src_id||':'||coalesce(po_no,'-')||':'||coalesce(model_code,'-'), ',' "
+                    "ORDER BY src_id) FROM mes_core.fact_defect")
+                  == ["2000:PO1:M1,2001:-:-,2003:PO1:M1,2004:-:-,3000:PO1:M1,3001:-:-"])
+            check("%s defect trieu chung chi o muc san pham" % db,
+                  q("SELECT string_agg(coalesce(symptom_code,'-'), ',' ORDER BY src_id) FROM mes_core.fact_defect")
+                  == ["S1,S1,-,-,-,-"])
+            check("%s defect vat tu/nguyen nhan chi o muc vat tu (linh kien)" % db,
+                  q("SELECT string_agg(coalesce(part_material_code,'-')||':'||coalesce(cause_code,'-')||':'"
+                    "||coalesce(action_code,'-')||':'||coalesce(fourm_code,'-'), ',' ORDER BY src_id) "
+                    "FROM mes_core.fact_defect")
+                  == ["-:-:-:-,-:-:-:-,-:-:-:-,-:-:-:-,M1:R1:A1:MAN,M1:R2:A2:MACHINE"])
+            check("%s defect GIU shift NULL (khong mac dinh nhu scan)" % db,
+                  q("SELECT count(*) FROM mes_core.fact_defect WHERE shift IS NULL") == ["2"])
+            check("%s fact_defect khong co cot danh tinh nguoi" % db,
+                  q("SELECT count(*) FROM information_schema.columns WHERE table_schema='mes_core' "
+                    "AND table_name='fact_defect' AND (column_name LIKE 'leader%' OR column_name LIKE 'setter%')")
+                  == ["0"])
             st = {}
             check("%s check_db fact dat" % db, bc.check_db(db, fac, st) == [])
-            check("%s po_match/shift NULL %s" % (db, st), st.get("po_match") == (1, 1) and st.get("scan_shift_null") == 1)
+            check("%s po_match/ca mac dinh/loi theo level %s" % (db, st),
+                  st.get("po_match") == (1, 1) and st.get("scan_shift_defaulted") == 1
+                  and st.get("defect_by_level") == {"product": (4, "290"), "part": (2, "3.5")}
+                  and st.get("defect_qty_nonpositive") == 0)
+            # Dong tro toi lenh DELETED: van giu dong, mat po_no, va PHAI duoc dem ra
+            check("%s dem dong tro toi PO da xoa (scan %s / loi %s)"
+                  % (db, st.get("scan_po_orphan"), st.get("defect_po_orphan")),
+                  st.get("scan_po_orphan") == 1 and st.get("defect_po_orphan") == 1)
+            # Theo cach dang ky thi gop ca hai level (don vi khac nhau) -> chi de ghi log
+            check("%s loi theo cach dang ky %s" % (db, st.get("defect_by_mode")),
+                  st.get("defect_by_mode") == {"serial": (1, "1"), "model": (4, "291.5"), "none": (1, "1")})
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())
@@ -426,7 +570,7 @@ def docker_part():
         bc.main(["--dest", tmp, "--source", "TMS"])
         lr.psql("DELETE FROM mes_core.fact_production_scan WHERE scan_id=1000", tms)
         errs = bc.check_db(tms, "FAC01")
-        check("--check bat scan mat dong %s" % errs, any("fact_production_scan 2 dong" in e for e in errs))
+        check("--check bat scan mat dong %s" % errs, any("fact_production_scan 3 dong" in e for e in errs))
         lr.psql("DELETE FROM mes_core.fact_production_order WHERE po_id=501", tms)
         check("--check bat PO mat dong", any("fact_production_order 1 dong" in e for e in bc.check_db(tms, "FAC01")))
         # Scan tai workstation khong co trong danh muc: dong van vao (LEFT JOIN) nhung khoa NULL -> SAI
@@ -561,8 +705,8 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 9 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                   "WHERE table_schema='mes_core'", tms)) == 9)
+        check("sau loi van du 10 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
+                                                    "WHERE table_schema='mes_core'", tms)) == 10)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:

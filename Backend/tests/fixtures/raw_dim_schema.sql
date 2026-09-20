@@ -700,6 +700,180 @@ CREATE TABLE public.t_production_scan (
 
 
 --
+-- Name: t_md_shift_info; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_shift_info (
+    i_shift_info_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    end_time time without time zone,
+    start_time time without time zone,
+    i_code character varying(255),
+    i_work_form_id bigint,
+    work_form_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_process_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_process_defect (
+    process_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    attached_file_pks character varying(255),
+    defect_date character varying(255),
+    reason character varying(255),
+    symptom_detail_id bigint,
+    symptom_detail_code character varying(255),
+    register_type character varying(255),
+    workstation_id bigint,
+    workstation_factory_code character varying(255),
+    input_type character varying(255),
+    i_prod_order_plan_id bigint,
+    i_prod_order_plan_factory_code character varying(255),
+    shift character varying(255),
+    defect_time timestamp without time zone,
+    i_parameter character varying(255),
+    i_value character varying(255)
+);
+
+
+--
+-- Name: t_serial_process_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_serial_process_defect (
+    process_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    label_id bigint,
+    label_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_model_process_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_model_process_defect (
+    defect_qty double precision,
+    process_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_prod_order_plan_id bigint,
+    i_prod_order_plan_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_part_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_part_defect (
+    part_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    action_detail character varying(255),
+    defect_date character varying(255) NOT NULL,
+    defect_detail character varying(255),
+    defect_qty double precision NOT NULL,
+    action character varying(255) NOT NULL,
+    defect_reason character varying(255) NOT NULL,
+    line_id bigint,
+    line_factory_code character varying(255),
+    material_id bigint,
+    material_factory_code character varying(255),
+    prod_order_id bigint,
+    prod_order_factory_code character varying(255),
+    partner_code_id bigint,
+    partner_factory_code character varying(255),
+    shift character varying(255),
+    fourmfactor character varying(255),
+    defect_time timestamp without time zone,
+    i_value character varying(255),
+    process_id bigint,
+    process_id_factory_code character varying(255),
+    workstation_id bigint,
+    workstation_id_factory_code character varying(255),
+    i_equipment_parameter bigint,
+    i_equipment_parameter_factory_code character varying(255),
+    leader_employee_id bigint,
+    leader_factory_code character varying(20),
+    setter_employee_id bigint,
+    setter_factory_code character varying(20),
+    i_parent_qty double precision,
+    i_scrap_qty double precision,
+    i_stand_qty double precision
+);
+
+
+--
+-- Name: t_part_defect_by_bom; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_part_defect_by_bom (
+    part_defect_by_bom_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    action_detail character varying(255),
+    defect_date character varying(255) NOT NULL,
+    defect_detail character varying(255),
+    defect_qty double precision NOT NULL,
+    defect_time timestamp without time zone,
+    i_parent_qty double precision,
+    i_scrap_qty double precision,
+    i_stand_qty double precision,
+    i_value character varying(255),
+    action character varying(255) NOT NULL,
+    defect_reason character varying(255) NOT NULL,
+    extract_from_part_defect_id bigint,
+    extract_from_factory_code character varying(255),
+    fourmfactor character varying(255),
+    leader_employee_id bigint,
+    leader_factory_code character varying(255),
+    setter_employee_id bigint,
+    setter_factory_code character varying(255),
+    line_id bigint,
+    line_factory_code character varying(255),
+    material_id bigint,
+    material_factory_code character varying(255),
+    i_equipment_parameter bigint,
+    i_equipment_parameter_factory_code character varying(255),
+    process_id bigint,
+    process_id_factory_code character varying(255),
+    prod_order_id bigint,
+    prod_order_factory_code character varying(255),
+    shift character varying(255),
+    partner_code_id bigint,
+    partner_factory_code character varying(255),
+    workstation_id bigint,
+    workstation_id_factory_code character varying(255),
+    i_month character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

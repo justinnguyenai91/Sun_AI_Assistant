@@ -49,6 +49,9 @@ NO_FACTORY_FILTER = frozenset({"t_user_action_log"})
 
 # Muc 2 docs/kho-du-lieu-MES.md. Tai lieu ghi "34 bang" nhung liet ke tach cac cap "+" thanh
 # 55 ten; nap du 55 ten, bang khong co trong dump thi ghi `missing`.
+# +1 (B03c): t_model_process_defect — tai lieu bo sot. Loi cong doan co hai bang con: serial (moi
+# dong mot san pham) va model (giu SO LUONG hong); thieu bang model thi so luong loi dang ky theo
+# model bi coi la 1. Co i_factory_code nen loc nha may nhu moi bang khac (DDL doc tu djvn_review).
 CORE_TABLES = (
     # danh muc
     "t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line",
@@ -60,7 +63,7 @@ CORE_TABLES = (
     "t_md_production_order", "t_production_order_detail",
     "t_production_scan",
     "t_production_report_closing",
-    "t_process_defect", "t_serial_process_defect",
+    "t_process_defect", "t_serial_process_defect", "t_model_process_defect",
     "t_part_defect", "t_part_defect_by_bom",
     "t_loss_time", "t_machine_loss", "t_production_loss",
     "t_machine_operation_status", "t_machine_transaction",

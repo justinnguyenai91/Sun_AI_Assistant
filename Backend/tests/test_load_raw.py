@@ -86,7 +86,7 @@ check("db_name bo ngay chu so Unicode", lr.db_name("TMS", "TMS_backup_2026-09-1ï
 
 check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
-check("CORE_TABLES 55 ten", len(lr.CORE_TABLES) == 55)
+check("CORE_TABLES 56 ten", len(lr.CORE_TABLES) == 56)  # 55 cua tai lieu + t_model_process_defect (B03c)
 check("CORE_TABLES khong co _history/label", not [t for t in lr.CORE_TABLES if "history" in t or "label" in t])
 
 GOOD = {"name": "TMS_backup_2026-09-18_2210.sql", "id": "1abc", "size": 10, "complete": True}
