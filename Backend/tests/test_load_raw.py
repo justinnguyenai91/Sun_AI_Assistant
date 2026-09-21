@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -86,8 +87,36 @@ check("db_name bo ngay chu so Unicode", lr.db_name("TMS", "TMS_backup_2026-09-1ï
 
 check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
-check("CORE_TABLES 56 ten", len(lr.CORE_TABLES) == 56)  # 55 cua tai lieu + t_model_process_defect (B03c)
-check("CORE_TABLES khong co _history/label", not [t for t in lr.CORE_TABLES if "history" in t or "label" in t])
+# 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t)
+check("CORE_TABLES 72 ten", len(lr.CORE_TABLES) == 72)
+# Dung muc "Khong nap o G9": cam bang nhan (tien to) va _history; t_inspection_gr_label_result
+# la ket qua kiem nhap theo nhan, khong phai bang nhan nen khong bi chan
+check("CORE_TABLES khong co _history/bang nhan", not [
+    t for t in lr.CORE_TABLES
+    if t.endswith("_history") or t.startswith(("t_label", "t_box_label", "t_serial_label"))])
+NEW_21_09 = (
+    "t_stock_closing_report_closing_qty", "t_line_stock_report_closing",
+    "t_supplier_stock_report_closing", "t_maintenance_stock_closing_report_closing_qty",
+    "t_md_good_receipt_plan", "t_md_good_issue_plan", "t_md_purchase_gr_plan",
+    "t_md_production_gr_plan", "t_md_production_gi_plan", "t_md_shipping_gi_plan", "t_md_bin",
+    "t_maintenance_equipment", "t_inspection_gr_plan_result", "t_inspection_gr_label_result",
+    "t_md_gr_planning", "t_common_code",
+)
+check("16 bang duyet 21/09", len(set(NEW_21_09)) == 16)
+check("16 bang duyet 21/09 nam trong CORE_TABLES", not [t for t in NEW_21_09 if t not in lr.CORE_TABLES])
+# (tester B03t) muc "Khong nap o G9" cua docs/kho-du-lieu-MES.md: tien to/ten cam ngoai nhan + _history
+_CAM_TIEN_TO = ("t_equipment_raw_data_", "t_interface_data", "qrtz_", "document_")
+_CAM_TEN = {"email_record", "data_directory_error_log", "t_hr_overtime", "t_key_material_price",
+            "t_material_costing", "t_md_sales_price"}
+check("CORE_TABLES khong co bang cam (raw_data/interface/qrtz/document/HR/gia)", not [
+    t for t in lr.CORE_TABLES if t.startswith(_CAM_TIEN_TO) or t in _CAM_TEN])
+check("CORE_TABLES ten thuong dang t_[a-z0-9_]", not [
+    t for t in lr.CORE_TABLES if not isinstance(t, str) or re.fullmatch(r"t_[a-z0-9_]+", t) is None])
+check("16 bang moi doi chu ky so voi 56 ten cu",
+      lr.tables_sig([t for t in lr.CORE_TABLES if t not in NEW_21_09]) != lr.tables_sig(lr.CORE_TABLES)
+      and len([t for t in lr.CORE_TABLES if t not in NEW_21_09]) == 56)
+check("chi t_common_code trong 16 bang moi la khong loc",
+      set(NEW_21_09) & set(lr.NO_FACTORY_FILTER) == {"t_common_code"})
 
 GOOD = {"name": "TMS_backup_2026-09-18_2210.sql", "id": "1abc", "size": 10, "complete": True}
 check("manifest tot", lr.source_entry({"files": {"TMS": GOOD}}, "TMS")[0] is GOOD)
@@ -260,7 +289,8 @@ for a, b in (("tms_review", "raw_tms_20260918"), ("raw_tms_20260918", "tms_revie
         check("r5 rename_db tu choi bang hang rao %r" % (a,), "tu choi" in str(e))
 
 # (u) tap bang khong loc nha may: chi dung ten da xac nhan, nam trong bang loi
-check("u NO_FACTORY_FILTER chi t_user_action_log", set(lr.NO_FACTORY_FILTER) == {"t_user_action_log"})
+check("u NO_FACTORY_FILTER chi ten da xac nhan",
+      set(lr.NO_FACTORY_FILTER) == {"t_user_action_log", "t_common_code"})
 check("u NO_FACTORY_FILTER thuoc CORE_TABLES", set(lr.NO_FACTORY_FILTER) <= set(lr.CORE_TABLES))
 
 # (r6) muc nguon phai tro file cua chinh nguon do

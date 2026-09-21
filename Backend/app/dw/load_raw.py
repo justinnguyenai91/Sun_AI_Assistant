@@ -52,10 +52,11 @@ FACTORY_COL = "i_factory_code"
 # Bang giu nguyen, khong loc nha may. t_user_action_log la nhat ky cua chinh he thong MES trong
 # ban backup (ai mo trang nao), khong co cot i_factory_code o ca TMS lan DJVN (nap that 19/09).
 # Chi them ten vao day khi da xac nhan tren dump that; bang khac thieu cot van lam hong ca nguon.
-NO_FACTORY_FILTER = frozenset({"t_user_action_log"})
+# t_common_code (B03t): bang ma dung chung cua ca he thong, DDL ca hai dump khong co i_factory_code.
+NO_FACTORY_FILTER = frozenset({"t_user_action_log", "t_common_code"})
 
 # Muc 2 docs/kho-du-lieu-MES.md. Tai lieu ghi "34 bang" nhung liet ke tach cac cap "+" thanh
-# 55 ten; nap du 55 ten, bang khong co trong dump thi ghi `missing`.
+# 55 ten, +1 (B03c), +16 (duyet 21/09) = 72 ten; bang khong co trong dump thi ghi `missing`.
 # +1 (B03c): t_model_process_defect — tai lieu bo sot. Loi cong doan co hai bang con: serial (moi
 # dong mot san pham) va model (giu SO LUONG hong); thieu bang model thi so luong loi dang ky theo
 # model bi coi la 1. Co i_factory_code nen loc nha may nhu moi bang khac (DDL doc tu djvn_review).
@@ -81,6 +82,18 @@ CORE_TABLES = (
     "t_pm_schedule", "t_pm_result", "t_md_maintenance_request",
     "t_md_work_calendar", "t_md_work_calendar_summary",
     "t_user_action_log",
+    # duyet 21/09 (chu san pham) — nap lai bang load_raw --force (B03t)
+    # B03e1: ton cuoi ky (bang con cua cac bao cao ton da co o tren)
+    "t_stock_closing_report_closing_qty", "t_line_stock_report_closing",
+    "t_supplier_stock_report_closing", "t_maintenance_stock_closing_report_closing_qty",
+    # B03e2: ke hoach nhap/xuat + vi tri kho
+    "t_md_good_receipt_plan", "t_md_good_issue_plan", "t_md_purchase_gr_plan",
+    "t_md_production_gr_plan", "t_md_production_gi_plan", "t_md_shipping_gi_plan", "t_md_bin",
+    # B03n: thiet bi bao tri + kiem nhap theo ke hoach/nhan
+    "t_maintenance_equipment", "t_inspection_gr_plan_result", "t_inspection_gr_label_result",
+    "t_md_gr_planning",
+    # B03h: bang ma dung chung (khong loc nha may, xem NO_FACTORY_FILTER)
+    "t_common_code",
 )
 
 # Moi regex ten deu dung fullmatch: `$` cua re khop ca truoc `\n` cuoi, "raw_tms_20260918\n" se lot.
