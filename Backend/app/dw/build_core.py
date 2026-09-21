@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03d — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -44,7 +44,8 @@ DATE_ERR_RX = re.compile(r"invalid input syntax for type date|date/time field va
 DATE_COLS = (("t_production_scan", "i_scan_id", "i_scan_date"),
              ("t_md_production_order", "i_prod_order_id", "i_plan_date"),
              ("t_process_defect", "process_defect_id", "defect_date"),
-             ("t_part_defect", "part_defect_id", "defect_date"))
+             ("t_part_defect", "part_defect_id", "defect_date"),
+             ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date"))
 DATE_HINT = "tim dong ngay hong (thay <db> bang ten DB raw):\n" + "\n".join(
     "  docker exec -i sun_dw psql -U sun_dw -d <db> -Atc \"SELECT %s, %s FROM public.%s "
     "WHERE %s !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' LIMIT 20\"" % (key, col, tbl, col)
@@ -78,10 +79,14 @@ SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL" % STATE_LI
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
 LOSS_FILTER = "l." + STATE_LIVE
+CAL_FILTER = "c." + STATE_LIVE
+INSP_FILTER = "i." + STATE_LIVE
 FACT_SOURCE = {
     "fact_production_order": ("t_md_production_order", "o", PO_FILTER),
     "fact_production_scan": ("t_production_scan", "s", SCAN_FILTER),
     "fact_loss_time": ("t_loss_time", "l", LOSS_FILTER),
+    "fact_work_calendar": ("t_md_work_calendar_summary", "c", CAL_FILTER),
+    "fact_inspection": ("t_inspection_gr_result", "i", INSP_FILTER),
 }
 # fact_defect gop hai bang raw (hai cach dang ky loi) nen khong nam trong FACT_SOURCE: --check dem
 # rieng tung source_table. Gia tri = level bat buoc cua nguon do.
@@ -101,6 +106,12 @@ LOSS_DIFF_SECONDS = 60
 # Ly do mot lan dung bi danh dau is_valid = false (core_40_loss.sql). Dong van nam trong bang nhung
 # bao cao phai loc: raw 20/09 TMS 144 dong nay chiem 3/4 tong thoi gian dung (55.664 gio -> 13.425).
 LOSS_INVALID_REASONS = ("minutes_am", "qua_24_gio")
+# fact_work_calendar (B03f1): mau so OEE, MUC PROCESS (khong phai line: cong moi process cua mot line
+# se nhan mau so). Cung hai ly do loai dong nhu loss — raw 20/09 DJVN 1.149 dong am + 113 dong > 24 gio.
+CAL_TABLE = "fact_work_calendar"
+CAL_INVALID_REASONS = LOSS_INVALID_REASONS
+# fact_inspection (B03f1): kiem hang truoc khi nhap kho
+INSP_TABLE = "fact_inspection"
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE,)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
@@ -120,6 +131,11 @@ FACT_NOT_NULL = {
     # is_valid o day vi moi bao cao sau nay loc `WHERE is_valid`: NULL la dong bien mat khoi bao cao
     # ma khong ai bao gio thay
     LOSS_TABLE: ("src_id", "scope", "date", "shift", "minutes", "start_time", "end_time", "is_valid"),
+    # lich: raw 20/09 0 dong thieu ngay/ca/process/so giay ca hai nguon -> thieu la MES doi cach ghi.
+    # calendar_type KHONG o day (TMS 33.105 dong lich cu NULL), line_code cung khong (mo coi chi dem).
+    CAL_TABLE: ("src_id", "date", "shift", "process_id", "minutes", "rest_minutes", "over_minutes", "is_valid"),
+    # kiem tra: chi khoa. date/qty KHONG o day: raw TMS that co 1 dong khong moc kiem, khong so luong
+    INSP_TABLE: ("src_id",),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -151,6 +167,17 @@ EXPECTED_TYPES = {
     "fact_loss_time.end_time": _TS,
     # is_valid la cai moi bao cao loc theo: thanh text thi `WHERE is_valid` se loi hoac loc nham
     "fact_loss_time.is_valid": frozenset({"boolean"}),
+    # mau so OEE: minutes thanh text thi sum() gio lam loi hoac cong theo chuoi
+    "fact_work_calendar.minutes": frozenset({"numeric"}),
+    "fact_work_calendar.rest_minutes": frozenset({"numeric"}),
+    "fact_work_calendar.over_minutes": frozenset({"numeric"}),
+    "fact_work_calendar.date": frozenset({"date"}),
+    "fact_work_calendar.is_valid": frozenset({"boolean"}),
+    "fact_inspection.qty": frozenset({"numeric"}),
+    "fact_inspection.sample_qty": frozenset({"numeric"}),
+    "fact_inspection.ng_qty": frozenset({"numeric"}),
+    "fact_inspection.date": frozenset({"date"}),
+    "fact_inspection.inspection_time": _TS,
 }
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
@@ -233,6 +260,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory,
                                 "-v", "po_filter=" + PO_FILTER, "-v", "scan_filter=" + SCAN_FILTER,
                                 "-v", "defect_filter=" + DEFECT_FILTER, "-v", "loss_filter=" + LOSS_FILTER,
+                                "-v", "cal_filter=" + CAL_FILTER, "-v", "insp_filter=" + INSP_FILTER,
                                 "-f", "-"]
     try:
         p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
@@ -297,7 +325,9 @@ def check_db(db: str, factory: str, stats=None) -> list:
     loss_minutes_by_scope = {scope: so phut cua dong hop le} (rieng tung scope, khong co tong chung),
     loss_invalid = {invalid_reason: dong}, loss_shift_defaulted = so lan dung phai gom ve ca 1,
     loss_cause = (co nguyen nhan, tong), loss_minutes = (am, bang 0, dai hon mot ngay, lech hieu hai moc),
-    loss_overlap = so lan dung chong lan tren cung mot may."""
+    loss_overlap = so lan dung chong lan tren cung mot may, calendar_* (so doan, is_valid=false theo ly
+    do, doan mo coi line, (am, qua 24 gio), line x ngay co lich, do phu line x ngay co san luong),
+    inspection_* (theo qc_result, ng_qty > qty, thieu ngay kiem)."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -431,6 +461,10 @@ def _check_facts(db: str, have: set, bad_type: set, stats) -> list:
         errs.extend(_check_defect(db, bad_type, stats))
     if LOSS_TABLE in have:
         errs.extend(_check_loss(db, bad_type, stats))
+    if CAL_TABLE in have:
+        errs.extend(_check_calendar(db, have, bad_type, stats))
+    if INSP_TABLE in have:
+        errs.extend(_check_inspection(db, bad_type, stats))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -634,6 +668,93 @@ def _check_loss(db: str, bad_type: set, stats) -> list:
     return errs
 
 
+def _check_calendar(db: str, have: set, bad_type: set, stats) -> list:
+    """fact_work_calendar. Loi cua kho: src_id trung (join nhan dong), invalid_reason la. Con lai —
+    doan mo coi line, so giay am/qua 24 gio, do phu line x ngay — la tinh trang lich MES khai, chi dem:
+    DJVN khai lich chua du va chua dung thuc te (chu san pham 20/09), so OEE phai noi ro dieu do."""
+    errs = []
+    r = _psql("SELECT count(*) - count(DISTINCT src_id) FROM %s.%s" % (SCHEMA, CAL_TABLE), db)[0]
+    if int(r):
+        errs.append("%s trung src_id: %s dong thua" % (CAL_TABLE, r))
+    if CAL_TABLE in bad_type:
+        # is_valid/minutes sai kieu thi moi phep loc/so sanh duoi day se loi -> loi kieu da duoc bao
+        return errs
+    invalid = {}
+    for row in _psql("SELECT coalesce(invalid_reason, '<NULL>') || '|' || count(*) FROM %s.%s WHERE NOT is_valid "
+                     "GROUP BY invalid_reason ORDER BY invalid_reason" % (SCHEMA, CAL_TABLE), db):
+        reason, n = row.split("|")
+        invalid[reason] = int(n)
+    odd_reason = sorted(set(invalid) - set(CAL_INVALID_REASONS))
+    if odd_reason:
+        errs.append("%s co invalid_reason la: %s" % (CAL_TABLE, ", ".join(odd_reason)))
+    if invalid:
+        log.warning("  %s %d dong is_valid=false (%s) — van giu trong bang, mau so OEE phai loc is_valid",
+                    CAL_TABLE, sum(invalid.values()), ", ".join("%s %d dong" % kv for kv in sorted(invalid.items())))
+    # Doan khong noi duoc line (process khong co trong danh muc hoac process khong tro line nao): van la
+    # gio lam that cua process do, nhung cau hoi OEE theo line se bo sot -> dem ra
+    r = _psql("SELECT count(*), count(*) FILTER (WHERE line_id IS NULL), count(*) FILTER (WHERE calendar_type IS NULL), "
+              "count(DISTINCT process_id) FROM %s.%s" % (SCHEMA, CAL_TABLE), db)[0].split("|")
+    n_all, n_orphan, n_type_null, n_proc = (int(x) for x in r)
+    if n_orphan:
+        log.warning("  %s %d/%d doan lich khong noi duoc line (process mo coi)", CAL_TABLE, n_orphan, n_all)
+    # Mot (process, ngay, ca) co nhieu doan la BINH THUONG (ca chia quanh gio nghi) — in ra de ai doc
+    # bao cao khong tuong nham la dong lap
+    n_multi = int(_psql("SELECT count(*) FROM (SELECT 1 FROM %s.%s GROUP BY process_id, date, shift, calendar_type "
+                        "HAVING count(*) > 1) t" % (SCHEMA, CAL_TABLE), db)[0])
+    r = _psql("SELECT count(*) FILTER (WHERE minutes < 0), count(*) FILTER (WHERE minutes > %d) FROM %s.%s"
+              % (LOSS_LONG_MINUTES, SCHEMA, CAL_TABLE), db)[0].split("|")
+    minutes = (int(r[0]), int(r[1]))
+    # Do phu: so line x ngay co lich hop le; va trong so line x ngay CO SAN LUONG, bao nhieu co lich.
+    # Theo line_id (khong theo line_code: ma line trung nhau giua hai line that).
+    r = _psql("SELECT count(DISTINCT (line_id, date)), count(DISTINCT line_id), min(date)::text, max(date)::text "
+              "FROM %s.%s WHERE is_valid AND line_id IS NOT NULL" % (SCHEMA, CAL_TABLE), db)[0].split("|")
+    n_line_day, n_line = int(r[0]), int(r[1])
+    d0, d1 = r[2] or "?", r[3] or "?"
+    cover = None
+    if "fact_production_scan" in have:
+        r = _psql("WITH s AS (SELECT DISTINCT line_id, date FROM {s}.fact_production_scan WHERE line_id IS NOT NULL), "
+                  "c AS (SELECT DISTINCT line_id, date FROM {s}.{t} WHERE is_valid) "
+                  "SELECT count(*), count(c.line_id) FROM s LEFT JOIN c ON c.line_id = s.line_id AND c.date = s.date"
+                  .format(s=SCHEMA, t=CAL_TABLE), db)[0].split("|")
+        cover = (int(r[1]), int(r[0]))
+    if stats is not None:
+        stats.update(calendar_rows=n_all, calendar_invalid=invalid, calendar_line_orphan=n_orphan,
+                     calendar_type_null=n_type_null, calendar_multi_segment=n_multi, calendar_minutes=minutes,
+                     calendar_line_days=n_line_day, calendar_lines=n_line, calendar_coverage=cover)
+    log.info("  %s %d doan, %d process, %d line, %d line x ngay co lich hop le (%s .. %s), %d (process, ngay, ca) "
+             "nhieu doan, loai lich NULL %d", CAL_TABLE, n_all, n_proc, n_line, n_line_day, d0, d1, n_multi, n_type_null)
+    if cover:
+        log.log(logging.INFO if cover[0] == cover[1] else logging.WARNING,
+                "  %s: %d/%d line x ngay co san luong co lich (%.1f%%)", CAL_TABLE, cover[0], cover[1],
+                100.0 * cover[0] / cover[1] if cover[1] else 100.0)
+    return errs
+
+
+def _check_inspection(db: str, bad_type: set, stats) -> list:
+    """fact_inspection. Loi cua kho: src_id trung. ng_qty > qty, thieu ngay kiem la du lieu MES -> log."""
+    errs = []
+    r = _psql("SELECT count(*) - count(DISTINCT src_id) FROM %s.%s" % (SCHEMA, INSP_TABLE), db)[0]
+    if int(r):
+        errs.append("%s trung src_id: %s dong thua" % (INSP_TABLE, r))
+    by_result = {}
+    for row in _psql("SELECT coalesce(qc_result, '<NULL>') || '|' || count(*) FROM %s.%s GROUP BY qc_result "
+                     "ORDER BY qc_result" % (SCHEMA, INSP_TABLE), db):
+        k, n = row.split("|")
+        by_result[k] = int(n)
+    n_date = int(_psql("SELECT count(*) FILTER (WHERE date IS NULL) FROM %s.%s" % (SCHEMA, INSP_TABLE), db)[0])
+    n_ng = None
+    if INSP_TABLE not in bad_type:
+        n_ng = int(_psql("SELECT count(*) FILTER (WHERE ng_qty > qty) FROM %s.%s" % (SCHEMA, INSP_TABLE), db)[0])
+        if n_ng:
+            log.warning("  %s %d lan kiem ng_qty > qty (giu nguyen so MES)", INSP_TABLE, n_ng)
+    if n_date:
+        log.warning("  %s %d lan kiem khong co inspection_time (date NULL)", INSP_TABLE, n_date)
+    if stats is not None:
+        stats.update(inspection_by_result=by_result, inspection_date_null=n_date, inspection_ng_gt_qty=n_ng)
+    log.info("  %s theo qc_result: %s", INSP_TABLE, ", ".join("%s %d" % kv for kv in sorted(by_result.items())) or "-")
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -681,6 +802,18 @@ def check(sources) -> bool:
                  ", ".join("%s %d dong" % (k, v) for k, v in sorted(iv.items())) or "0 dong" if iv is not None else "?",
                  stats.get("loss_shift_defaulted", "?"),
                  "%d/%d/%d/%d" % mn if mn else "?", stats.get("loss_overlap", "?"))
+        ci = stats.get("calendar_invalid")
+        cv = stats.get("calendar_coverage")
+        # Lich la mau so OEE o MUC PROCESS: in do phu de nguoi doc so OEE biet mau so day den dau
+        log.info("%s: %s.%s lich lam viec: %s doan, is_valid=false: %s, doan mo coi line: %s, line x ngay co lich: %s "
+                 "(%s line), line x ngay co san luong co lich: %s", src, db, SCHEMA, stats.get("calendar_rows", "?"),
+                 ", ".join("%s %d dong" % kv for kv in sorted(ci.items())) or "0 dong" if ci is not None else "?",
+                 stats.get("calendar_line_orphan", "?"), stats.get("calendar_line_days", "?"),
+                 stats.get("calendar_lines", "?"), "%d/%d" % cv if cv else "?")
+        ib = stats.get("inspection_by_result")
+        log.info("%s: %s.%s kiem tra nhap kho theo qc_result: %s, ng_qty > qty: %s, thieu ngay kiem: %s",
+                 src, db, SCHEMA, ", ".join("%s %d" % kv for kv in sorted(ib.items())) if ib else "?",
+                 stats.get("inspection_ng_gt_qty", "?"), stats.get("inspection_date_null", "?"))
     return ok
 
 

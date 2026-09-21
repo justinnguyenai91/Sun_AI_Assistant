@@ -938,6 +938,67 @@ CREATE TABLE public.t_production_loss (
 
 
 --
+-- Name: t_md_work_calendar_summary; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_work_calendar_summary (
+    i_work_calendar_summary_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    endresttime time without time zone,
+    end_time time without time zone,
+    over_time integer,
+    over_type_type character varying(255),
+    rest_time integer,
+    startresttime time without time zone,
+    start_time time without time zone,
+    work_date character varying(255),
+    work_time integer,
+    process_id bigint,
+    pr_i_factory_code character varying(255),
+    i_shift_code character varying(255),
+    i_group_code character varying(255),
+    i_end_date_time timestamp without time zone,
+    i_end_rest_date_time timestamp without time zone,
+    i_end_shift_date_time timestamp without time zone,
+    i_start_date_time timestamp without time zone,
+    i_start_rest_date_time timestamp without time zone,
+    i_start_shift_date_time timestamp without time zone,
+    i_type character varying(255)
+);
+
+
+--
+-- Name: t_inspection_gr_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_inspection_gr_result (
+    inspection_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    inspection_time timestamp without time zone,
+    last_inspection_time timestamp without time zone,
+    ng_qty double precision,
+    qty double precision,
+    remark character varying(255),
+    sample_qty double precision,
+    user_id bigint,
+    user_factory_code character varying(255),
+    qc_result character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
