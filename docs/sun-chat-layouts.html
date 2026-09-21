@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sun Chat Layouts</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: #0b0c10;
+    color: #e8edf2;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1560px; margin: 0 auto; padding: 40px 24px 80px; }
+  header { margin-bottom: 40px; }
+  h1 { font-size: 30px; margin: 0 0 8px; }
+  .sub { color: #93a2ae; margin: 0; max-width: 70ch; }
+  .board { margin-bottom: 56px; }
+  .board h2 { font-size: 20px; margin: 0 0 4px; }
+  .dim {
+    margin: 0 0 14px;
+    color: #7f8c99;
+    font-family: ui-monospace, "Cascadia Mono", monospace;
+    font-size: 13px;
+  }
+  .stage {
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    background: #000;
+  }
+  .board-inner { transform-origin: top left; }
+  .note {
+    border-left: 3px solid #6366f1;
+    background: rgba(99,102,241,0.09);
+    padding: 14px 16px;
+    border-radius: 0 6px 6px 0;
+    margin-bottom: 12px;
+    max-width: 80ch;
+  }
+  footer {
+    border-top: 1px solid rgba(255,255,255,0.12);
+    padding-top: 16px;
+    color: #7f8c99;
+    font-size: 13px;
+  }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { margin: 0; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    a { color: #a5b4fc; text-decoration: none; } a:hover { color: #c7d2fe; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { margin: 0; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    a { color: #6366f1; } a:hover { color: #4f46e5; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { margin: 0; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    a { color: #6366f1; } a:hover { color: #4f46e5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Sun Chat Layouts</h1>
+    <p class="sub">Bản thiết kế giao diện chat của Sun cho hai tình huống: widget nhúng trong MES và ứng dụng riêng. Trang này tự chứa — mở bằng trình duyệt là xem được, không cần tài khoản.</p>
+  </header>
+
+  <section class="board">
+    <h2>Case 2 — App riêng (kiểu ChatGPT)</h2>
+    <p class="dim">1440 × 900 px</p>
+    <div class="stage" data-w="1440" data-h="900" style="max-width:1440px">
+      <div class="board-inner" style="width:1440px;height:900px;">
+<div style="width: 1440px; height: 900px; display: flex; background: #0b0c10; color: #f1f5f9; overflow: hidden;">
+
+  <!-- ===== Sidebar ===== -->
+  <div style="width: 264px; flex-shrink: 0; display: flex; flex-direction: column; background: #101218; border-right: 1px solid rgba(255,255,255,0.08);">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 18px 16px 14px 16px;">
+      <svg width="30" height="30" viewBox="0 0 48 48" fill="none"><rect x="3" y="6" width="42" height="32" rx="12" fill="#6366f1"></rect><path d="M16 20h16" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path><path d="M16 26h12" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path></svg>
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-size: 15px; font-weight: 700; letter-spacing: 0.2px;">Sun</span>
+        <span style="font-size: 11px; color: rgba(241,245,249,0.55);">MES Copilot</span>
+      </div>
+    </div>
+    <div style="padding: 0 12px 12px 12px;">
+      <div style="display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #6366f1, #8b5cf6); font-size: 13.5px; font-weight: 600; color: #ffffff;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+        Cuộc trò chuyện mới
+      </div>
+    </div>
+    <div style="padding: 0 12px 10px 12px;">
+      <div style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.07);">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.45)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <span style="font-size: 12.5px; color: rgba(241,245,249,0.45);">Tìm hội thoại…</span>
+      </div>
+    </div>
+    <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 4px 12px;">
+      <span style="font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; color: rgba(241,245,249,0.4); padding: 6px 6px 4px 6px;">HÔM NAY</span>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; background: rgba(99,102,241,0.16); border: 1px solid rgba(99,102,241,0.35);">
+        <span style="font-size: 13px; font-weight: 500; color: #e0e7ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">OEE line CA01 tháng 03</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px;">
+        <span style="font-size: 13px; color: rgba(241,245,249,0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Loss time máy theo ca</span>
+      </div>
+      <span style="font-size: 10.5px; font-weight: 600; letter-spacing: 0.8px; color: rgba(241,245,249,0.4); padding: 12px 6px 4px 6px;">TUẦN NÀY</span>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px;">
+        <span style="font-size: 13px; color: rgba(241,245,249,0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Tỷ lệ lỗi theo line từ đầu năm</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px;">
+        <span style="font-size: 13px; color: rgba(241,245,249,0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Sản lượng tháng 8 theo model</span>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid rgba(255,255,255,0.08);">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <div style="width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #ffffff;">T</div>
+        <span style="font-size: 12.5px; color: rgba(241,245,249,0.75);">Tuấn Anh</span>
+      </div>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.5)" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path></svg>
+    </div>
+  </div>
+
+  <!-- ===== Main column ===== -->
+  <div style="flex: 1; display: flex; flex-direction: column; min-width: 0;">
+
+    <!-- Slim header -->
+    <div style="height: 50px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid rgba(255,255,255,0.07);">
+      <span style="font-size: 14px; font-weight: 600; color: rgba(241,245,249,0.9);">AI Manufacturing Assistant</span>
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <div style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(99,102,241,0.14); border: 1px solid rgba(99,102,241,0.35); font-size: 12px; font-weight: 600; color: #c7d2fe;">
+          FAC01
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#c7d2fe" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"></path></svg>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(241,245,249,0.6);">
+          <span style="width: 7px; height: 7px; border-radius: 50%; background: #22c55e;"></span>
+          MES kết nối
+        </div>
+      </div>
+    </div>
+
+    <!-- Chat scroll area: content centered at 860px -->
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; overflow: hidden; padding: 24px 0 0 0;">
+      <div style="width: 860px; display: flex; flex-direction: column; gap: 20px;">
+
+        <!-- User message -->
+        <div style="align-self: flex-end; max-width: 560px; padding: 11px 16px; border-radius: 16px 16px 4px 16px; background: linear-gradient(135deg, #6366f1, #8b5cf6); font-size: 14px; color: #ffffff;">OEE line CA01 tháng 03</div>
+
+        <!-- AI answer: full-width card, no bubble -->
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: rgba(241,245,249,0.45);">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.45)" stroke-width="2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"></path></svg>
+            Đã hiểu: thống kê OEE theo line CA01, tháng 3/2026, nhà máy FAC01
+          </div>
+          <div style="font-size: 14.5px; line-height: 1.6; color: rgba(241,245,249,0.92);">Line <b>CA01</b> tháng 3/2026 đạt <b>OEE 75.9%</b> — dưới mục tiêu 85%. Nguyên nhân chính là <b>OA thấp (80.5%)</b> do 2.479 phút loss time, tập trung ở Ca 2.</div>
+
+          <!-- KPI chips -->
+          <div style="display: flex; gap: 10px;">
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgba(239,68,68,0.09); border: 1px solid rgba(239,68,68,0.3);">
+              <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: rgba(241,245,249,0.55);">OA · AVAILABILITY</span>
+              <span style="font-size: 21px; font-weight: 700; color: #fca5a5;">80.5%</span>
+              <span style="font-size: 11px; color: rgba(241,245,249,0.45);">mục tiêu ≥ 90%</span>
+            </div>
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);">
+              <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: rgba(241,245,249,0.55);">OP · PERFORMANCE</span>
+              <span style="font-size: 21px; font-weight: 700; color: #f1f5f9;">94.3%</span>
+              <span style="font-size: 11px; color: rgba(241,245,249,0.45);">mục tiêu ≥ 95%</span>
+            </div>
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgba(34,197,94,0.08); border: 1px solid rgba(34,197,94,0.28);">
+              <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: rgba(241,245,249,0.55);">OQ · QUALITY</span>
+              <span style="font-size: 21px; font-weight: 700; color: #86efac;">99.9%</span>
+              <span style="font-size: 11px; color: rgba(241,245,249,0.45);">mục tiêu ≥ 99%</span>
+            </div>
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.4);">
+              <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: #c7d2fe;">OEE</span>
+              <span style="font-size: 21px; font-weight: 700; color: #e0e7ff;">75.9%</span>
+              <span style="font-size: 11px; color: rgba(241,245,249,0.45);">mục tiêu ≥ 85%</span>
+            </div>
+          </div>
+
+          <!-- Data table card with toolbar -->
+          <div style="border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: #14161d; overflow: hidden;">
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08);">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 12.5px; font-weight: 600; color: rgba(241,245,249,0.85);">OEE theo line — 03/2026</span>
+                <span style="font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.07); color: rgba(241,245,249,0.55);">1 dòng</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <div style="display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12); font-size: 11.5px; color: rgba(241,245,249,0.7);">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.7)" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18M7 14l4-4 3 3 5-6"></path></svg>
+                  Biểu đồ
+                </div>
+                <div style="display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12); font-size: 11.5px; color: rgba(241,245,249,0.7);">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.7)" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"></path></svg>
+                  Excel
+                </div>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.5)" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"></path></svg>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-size: 12.5px;">
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07);">Line</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07);">Tháng</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07); text-align: right;">Work (phút)</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07); text-align: right;">Loss (phút)</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07); text-align: right;">OA %</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07); text-align: right;">OP %</div>
+              <div style="padding: 9px 14px; font-weight: 600; color: rgba(241,245,249,0.55); background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.07); text-align: right;">OEE %</div>
+              <div style="padding: 10px 14px; color: #e0e7ff; font-weight: 600;">CA01</div>
+              <div style="padding: 10px 14px; color: rgba(241,245,249,0.8);">2026-03</div>
+              <div style="padding: 10px 14px; color: rgba(241,245,249,0.8); text-align: right;">12,720</div>
+              <div style="padding: 10px 14px; color: #fca5a5; text-align: right;">2,479</div>
+              <div style="padding: 10px 14px; color: #fca5a5; text-align: right; font-weight: 600;">80.51</div>
+              <div style="padding: 10px 14px; color: rgba(241,245,249,0.8); text-align: right;">94.30</div>
+              <div style="padding: 10px 14px; color: #e0e7ff; text-align: right; font-weight: 700;">75.89</div>
+            </div>
+          </div>
+
+          <!-- Follow-up chips -->
+          <div style="display: flex; gap: 8px;">
+            <div style="height: 30px; display: flex; align-items: center; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(99,102,241,0.4); font-size: 12px; color: #c7d2fe;">Tại sao OA thấp?</div>
+            <div style="height: 30px; display: flex; align-items: center; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(99,102,241,0.4); font-size: 12px; color: #c7d2fe;">Xem loss time theo ca</div>
+            <div style="height: 30px; display: flex; align-items: center; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(99,102,241,0.4); font-size: 12px; color: #c7d2fe;">So với tháng 2</div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Input pinned bottom, same 860px column -->
+      <div style="margin-top: auto; width: 860px; padding: 16px 0 18px 0; display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 18px; border-radius: 14px; background: #14161d; border: 1px solid rgba(255,255,255,0.12);">
+          <span style="flex: 1; font-size: 14px; color: rgba(241,245,249,0.4);">Hỏi về sản lượng, chất lượng, loss time, OEE…</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(241,245,249,0.5)" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
+          <div style="width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg>
+          </div>
+        </div>
+        <span style="font-size: 11px; color: rgba(241,245,249,0.35); text-align: center;">Sun trả lời từ dữ liệu MES thời gian thực · số liệu tính bằng công thức đã duyệt</span>
+      </div>
+    </div>
+  </div>
+</div>
+      </div>
+    </div>
+  </section>
+  <section class="board">
+    <h2>Case 1 — Widget nhúng trong MES</h2>
+    <p class="dim">1440 × 900 px</p>
+    <div class="stage" data-w="1440" data-h="900" style="max-width:1440px">
+      <div class="board-inner" style="width:1440px;height:900px;">
+<div style="width: 1440px; height: 900px; display: flex; background: #eef0f4; color: #1f2937; overflow: hidden;">
+
+  <!-- ===== Generic MES screen (dimmed backdrop) ===== -->
+  <div style="flex: 1; display: flex; flex-direction: column; min-width: 0; opacity: 0.92;">
+    <!-- MES top bar -->
+    <div style="height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; background: #263043; color: #e5e7eb;">
+      <div style="display: flex; align-items: center; gap: 24px;">
+        <span style="font-size: 14px; font-weight: 700;">MES · Sản xuất</span>
+        <div style="display: flex; gap: 18px; font-size: 12.5px; color: rgba(229,231,235,0.75);">
+          <span>Kế hoạch</span><span style="color: #ffffff; font-weight: 600;">Lệnh sản xuất</span><span>Chất lượng</span><span>Thiết bị</span><span>Báo cáo</span>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(229,231,235,0.7);">
+        <span>FAC01</span>
+        <div style="width: 26px; height: 26px; border-radius: 50%; background: #475569; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;">QC</div>
+      </div>
+    </div>
+    <!-- MES filter bar -->
+    <div style="display: flex; align-items: center; gap: 10px; padding: 12px 20px; background: #ffffff; border-bottom: 1px solid #e2e5ea;">
+      <div style="height: 30px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; border: 1px solid #d4d8df; font-size: 12px; color: #4b5563;">Từ ngày: 01/03/2026</div>
+      <div style="height: 30px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; border: 1px solid #d4d8df; font-size: 12px; color: #4b5563;">Đến ngày: 31/03/2026</div>
+      <div style="height: 30px; display: flex; align-items: center; padding: 0 12px; border-radius: 6px; border: 1px solid #d4d8df; font-size: 12px; color: #4b5563;">Line: Tất cả</div>
+      <div style="height: 30px; display: flex; align-items: center; padding: 0 14px; border-radius: 6px; background: #263043; font-size: 12px; font-weight: 600; color: #ffffff;">Tìm kiếm</div>
+    </div>
+    <!-- MES data grid (generic rows) -->
+    <div style="flex: 1; margin: 14px 20px; background: #ffffff; border: 1px solid #e2e5ea; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column;">
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: #f5f6f8; border-bottom: 1px solid #e2e5ea;">
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280;">Mã lệnh</div>
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280;">Line</div>
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280;">Model</div>
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280; text-align: right;">Kế hoạch</div>
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280; text-align: right;">Thực tế</div>
+        <div style="padding: 10px 14px; font-size: 12px; font-weight: 600; color: #6b7280;">Trạng thái</div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid #eef0f3; font-size: 12.5px; color: #374151;">
+        <div style="padding: 10px 14px;">PO-2603-0114</div><div style="padding: 10px 14px;">CA01</div><div style="padding: 10px 14px;">CM-S24</div><div style="padding: 10px 14px; text-align: right;">12,000</div><div style="padding: 10px 14px; text-align: right;">11,420</div><div style="padding: 10px 14px;"><span style="padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 11px; font-weight: 600;">Đang chạy</span></div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid #eef0f3; font-size: 12.5px; color: #374151;">
+        <div style="padding: 10px 14px;">PO-2603-0113</div><div style="padding: 10px 14px;">MO01</div><div style="padding: 10px 14px;">MB-A12</div><div style="padding: 10px 14px; text-align: right;">8,500</div><div style="padding: 10px 14px; text-align: right;">8,500</div><div style="padding: 10px 14px;"><span style="padding: 2px 8px; border-radius: 999px; background: #e0e7ff; color: #4338ca; font-size: 11px; font-weight: 600;">Hoàn tất</span></div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid #eef0f3; font-size: 12.5px; color: #374151;">
+        <div style="padding: 10px 14px;">PO-2603-0112</div><div style="padding: 10px 14px;">RA01</div><div style="padding: 10px 14px;">RD-77</div><div style="padding: 10px 14px; text-align: right;">5,200</div><div style="padding: 10px 14px; text-align: right;">4,980</div><div style="padding: 10px 14px;"><span style="padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 11px; font-weight: 600;">Đang chạy</span></div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 1px solid #eef0f3; font-size: 12.5px; color: #9ca3af;">
+        <div style="padding: 10px 14px;">PO-2603-0111</div><div style="padding: 10px 14px;">BA00</div><div style="padding: 10px 14px;">BK-03</div><div style="padding: 10px 14px; text-align: right;">3,000</div><div style="padding: 10px 14px; text-align: right;">2,940</div><div style="padding: 10px 14px;"><span style="padding: 2px 8px; border-radius: 999px; background: #f3f4f6; color: #6b7280; font-size: 11px; font-weight: 600;">Đóng</span></div>
+      </div>
+      <div style="flex: 1;"></div>
+    </div>
+  </div>
+
+  <!-- ===== Sun docked chat panel (400px) ===== -->
+  <div style="width: 400px; flex-shrink: 0; display: flex; flex-direction: column; background: #ffffff; border-left: 1px solid #dfe3ea; box-shadow: -8px 0 24px rgba(15,23,42,0.08);">
+    <!-- Panel header -->
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #eceff3;">
+      <div style="display: flex; align-items: center; gap: 9px;">
+        <svg width="24" height="24" viewBox="0 0 48 48" fill="none"><rect x="3" y="6" width="42" height="32" rx="12" fill="#6366f1"></rect><path d="M16 20h16" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path><path d="M16 26h12" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path></svg>
+        <div style="display: flex; flex-direction: column;">
+          <span style="font-size: 13.5px; font-weight: 700; color: #111827;">Sun Copilot</span>
+          <div style="display: flex; align-items: center; gap: 5px;">
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: #22c55e;"></span>
+            <span style="font-size: 10.5px; color: #6b7280;">FAC01 · màn hình Lệnh sản xuất</span>
+          </div>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 4px;">
+        <div style="width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center;" title="Mở toàn trang">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M21 3l-8 8M9 21H3v-6M3 21l8-8"></path></svg>
+        </div>
+        <div style="width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+        </div>
+        <div style="width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages (compact density) -->
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow: hidden; background: #f8f9fb;">
+      <div style="align-self: flex-end; max-width: 300px; padding: 8px 12px; border-radius: 12px 12px 3px 12px; background: linear-gradient(135deg, #6366f1, #8b5cf6); font-size: 12.5px; color: #ffffff;">Line CA01 tháng này thế nào?</div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="font-size: 12.5px; line-height: 1.55; color: #1f2937; background: #ffffff; border: 1px solid #e5e8ee; border-radius: 3px 12px 12px 12px; padding: 10px 12px;">
+          CA01 tháng 3 đạt <b>OEE 75.9%</b>, dưới mục tiêu 85%. Điểm nghẽn là loss time: <b>2.479 phút</b>, nặng nhất ở Ca 2.
+        </div>
+        <!-- Compact 2x2 KPI card instead of a wide table -->
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;">
+          <div style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 9px; background: #fef2f2; border: 1px solid #fecaca;">
+            <span style="font-size: 9.5px; font-weight: 600; letter-spacing: 0.4px; color: #9ca3af;">OA</span>
+            <span style="font-size: 16px; font-weight: 700; color: #dc2626;">80.5%</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 9px; background: #ffffff; border: 1px solid #e5e8ee;">
+            <span style="font-size: 9.5px; font-weight: 600; letter-spacing: 0.4px; color: #9ca3af;">OP</span>
+            <span style="font-size: 16px; font-weight: 700; color: #374151;">94.3%</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 9px; background: #f0fdf4; border: 1px solid #bbf7d0;">
+            <span style="font-size: 9.5px; font-weight: 600; letter-spacing: 0.4px; color: #9ca3af;">OQ</span>
+            <span style="font-size: 16px; font-weight: 700; color: #16a34a;">99.9%</span>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 9px; background: #eef2ff; border: 1px solid #c7d2fe;">
+            <span style="font-size: 9.5px; font-weight: 600; letter-spacing: 0.4px; color: #6366f1;">OEE</span>
+            <span style="font-size: 16px; font-weight: 700; color: #4338ca;">75.9%</span>
+          </div>
+        </div>
+        <a href="#" style="font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 5px;">
+          Mở bảng chi tiết toàn trang
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2.2" stroke-linecap="round"><path d="M7 17L17 7M9 7h8v8"></path></svg>
+        </a>
+      </div>
+
+      <!-- Contextual suggestion chips -->
+      <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto;">
+        <div style="height: 26px; display: flex; align-items: center; padding: 0 11px; border-radius: 999px; background: #ffffff; border: 1px solid #dfe3ea; font-size: 11px; color: #4b5563;">Loss time theo ca</div>
+        <div style="height: 26px; display: flex; align-items: center; padding: 0 11px; border-radius: 999px; background: #ffffff; border: 1px solid #dfe3ea; font-size: 11px; color: #4b5563;">Lỗi nhiều nhất line này</div>
+        <div style="height: 26px; display: flex; align-items: center; padding: 0 11px; border-radius: 999px; background: #ffffff; border: 1px solid #dfe3ea; font-size: 11px; color: #4b5563;">So với line khác</div>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div style="padding: 10px 12px 12px 12px; border-top: 1px solid #eceff3; background: #ffffff;">
+      <div style="display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 6px 0 14px; border-radius: 11px; background: #f3f4f7; border: 1px solid #e2e5ea;">
+        <span style="flex: 1; font-size: 12.5px; color: #9ca3af;">Hỏi về dữ liệu đang xem…</span>
+        <div style="width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      </div>
+    </div>
+  </section>
+  <section class="board">
+    <h2>Case 1 — 3 trạng thái widget</h2>
+    <p class="dim">980 × 400 px</p>
+    <div class="stage" data-w="980" data-h="400" style="max-width:980px">
+      <div class="board-inner" style="width:980px;height:400px;">
+<div style="width: 980px; height: 400px; background: #fafafb; color: #1f2937; display: flex; flex-direction: column; padding: 24px 28px; overflow: hidden;">
+  <span style="font-size: 15px; font-weight: 700; color: #111827;">3 trạng thái của widget nhúng — cùng một app, cùng session</span>
+  <div style="flex: 1; display: flex; align-items: center; gap: 18px; margin-top: 8px;">
+
+    <!-- State 1: FAB -->
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+      <div style="width: 240px; height: 220px; border: 1.5px dashed #cbd5e1; border-radius: 12px; position: relative; background: #ffffff;">
+        <div style="position: absolute; right: 14px; bottom: 14px; width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(99,102,241,0.4);">
+          <svg width="22" height="22" viewBox="0 0 48 48" fill="none"><rect x="3" y="6" width="42" height="32" rx="12" fill="#ffffff" fill-opacity="0.15"></rect><path d="M16 20h16" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"></path><path d="M16 26h12" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"></path></svg>
+        </div>
+        <div style="position: absolute; right: 8px; bottom: 58px; min-width: 18px; height: 18px; border-radius: 999px; background: #ef4444; color: #ffffff; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px;">1</div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 12.5px; font-weight: 700;">1 · Thu gọn (FAB)</span>
+        <span style="font-size: 11px; color: #6b7280; text-align: center; max-width: 220px;">Nút nổi góc phải; badge khi có cảnh báo KPI chủ động</span>
+      </div>
+    </div>
+
+    <svg width="26" height="18" viewBox="0 0 26 18" fill="none"><path d="M2 9h20M16 3l6 6-6 6" stroke="#9ca3af" stroke-width="2" stroke-linecap="round"></path></svg>
+
+    <!-- State 2: docked panel -->
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+      <div style="width: 240px; height: 220px; border: 1.5px dashed #cbd5e1; border-radius: 12px; position: relative; background: #ffffff; overflow: hidden;">
+        <div style="position: absolute; top: 0; right: 0; bottom: 0; width: 88px; background: #eef2ff; border-left: 2px solid #6366f1; display: flex; flex-direction: column; gap: 5px; padding: 8px 7px;">
+          <div style="height: 8px; border-radius: 3px; background: #c7d2fe;"></div>
+          <div style="height: 22px; border-radius: 5px; background: #ffffff; border: 1px solid #dbe1f0;"></div>
+          <div style="height: 22px; border-radius: 5px; background: #ffffff; border: 1px solid #dbe1f0;"></div>
+          <div style="margin-top: auto; height: 12px; border-radius: 4px; background: #ffffff; border: 1px solid #dbe1f0;"></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 12.5px; font-weight: 700;">2 · Panel dọc 400px</span>
+        <span style="font-size: 11px; color: #6b7280; text-align: center; max-width: 220px;">Dock phải, không che lưới dữ liệu MES; trả lời dạng KPI card gọn</span>
+      </div>
+    </div>
+
+    <svg width="26" height="18" viewBox="0 0 26 18" fill="none"><path d="M2 9h20M16 3l6 6-6 6" stroke="#9ca3af" stroke-width="2" stroke-linecap="round"></path></svg>
+
+    <!-- State 3: full page -->
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+      <div style="width: 240px; height: 220px; border: 1.5px dashed #cbd5e1; border-radius: 12px; position: relative; background: #101218; overflow: hidden; display: flex;">
+        <div style="width: 52px; background: #171a22; border-right: 1px solid #2a2e3a; display: flex; flex-direction: column; gap: 5px; padding: 8px 6px;">
+          <div style="height: 10px; border-radius: 3px; background: #6366f1;"></div>
+          <div style="height: 7px; border-radius: 3px; background: #2f3442;"></div>
+          <div style="height: 7px; border-radius: 3px; background: #2f3442;"></div>
+        </div>
+        <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 16px;">
+          <div style="align-self: flex-end; width: 60px; height: 10px; border-radius: 4px; background: #6366f1;"></div>
+          <div style="align-self: stretch; height: 30px; border-radius: 6px; background: #1c202b; border: 1px solid #2f3442;"></div>
+          <div style="align-self: stretch; height: 44px; border-radius: 6px; background: #1c202b; border: 1px solid #2f3442;"></div>
+          <div style="align-self: stretch; margin-top: auto; height: 14px; border-radius: 5px; background: #1c202b; border: 1px solid #3b4152;"></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 12.5px; font-weight: 700;">3 · Mở toàn trang</span>
+        <span style="font-size: 11px; color: #6b7280; text-align: center; max-width: 220px;">Nút ↗ mở app đầy đủ (Case 2) trong tab mới, giữ nguyên session_id</span>
+      </div>
+    </div>
+  </div>
+</div>
+      </div>
+    </div>
+  </section>
+  <section class="board"><h2>Ghi chú thiết kế</h2><div class="note">5 điểm chưa hợp lý trên UI hiện tại:<br>1. Không render markdown — synthesis trả bảng markdown nhưng MessageBubble hiển thị text thô, người dùng thấy nguyên ký tự ** và | (MessageBubble.jsx:391).<br>2. Chat trải full màn hình (max-width: none) — trên màn 27&quot; dòng chữ dài quá, khó đọc. Mockup dùng cột 860px căn giữa.<br>3. Bubble hover bị nhấc lên (translateY -2px) trên cả bảng dữ liệu — gây rung khi rê chuột đọc số.<br>4. .message-table nền trắng cứng (#ffffff) trong dark theme — chói và lệch tông. Mockup: bảng nền tối cùng hệ màu.<br>5. PromptChips chỉ hiện khi chưa có tin nhắn — mất luôn gợi ý follow-up. Mockup: chip gợi ý theo ngữ cảnh sau mỗi câu trả lời.</div>
+<div class="note">Case 2 (app riêng) — thay đổi chính so với hiện tại:<br>• Câu trả lời AI không còn là bubble mà là &#x27;answer card&#x27; full cột: 1 câu kết luận → hàng KPI card → bảng có toolbar (biểu đồ / Excel / thu gọn) → chip hỏi tiếp.<br>• Dòng nhỏ &#x27;Đã hiểu: …&#x27; hiển thị câu đã rewrite — người dùng biết hệ thống hiểu gì, sửa được khi hiểu sai.<br>• Header gọn còn 50px, chip FAC01 là dropdown chọn nhà máy thay vì gõ tay.</div>
+<div class="note">Case 1 (widget nhúng MES) — nguyên tắc:<br>• Panel dọc 400px dock phải (không phải cửa sổ nổi che dữ liệu); MES co lại chứ không bị đè.<br>• Biết ngữ cảnh màn hình MES đang mở (screen + factory) → câu hỏi ngắn như &#x27;line này thế nào?&#x27; tự hiểu.<br>• KHÔNG nhét bảng rộng vào panel hẹp: trả lời bằng KPI card 2×2 + 1 câu insight + link &#x27;Mở bảng chi tiết toàn trang&#x27; (nhảy sang Case 2, giữ session).<br>• Cùng 1 codebase React, thêm ?mode=widget: ẩn sidebar, density nhỏ, bảng → card.<br>Trade-off: panel hẹp không phân tích sâu được — vai trò của nó là hỏi nhanh + điều hướng.</div></section>
+  <footer>Sun MES Copilot · xuất từ design canvas để chia sẻ nội bộ</footer>
+</div>
+<script>
+  // Artboard ve o kich thuoc that (1440px); thu nho vua be ngang man hinh.
+  function fit() {
+    document.querySelectorAll(".stage").forEach(function (st) {
+      var w = parseFloat(st.dataset.w), h = parseFloat(st.dataset.h);
+      var s = Math.min(1, st.clientWidth / w);
+      var inner = st.querySelector(".board-inner");
+      inner.style.transform = "scale(" + s + ")";
+      st.style.height = (h * s) + "px";
+    });
+  }
+  addEventListener("resize", fit);
+  addEventListener("load", fit);
+  fit();
+</script>
+</body>
+</html>

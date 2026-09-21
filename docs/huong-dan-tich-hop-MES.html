@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhúng Sun vào MES</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+  :root {
+    --ground:      #FBFBFC;
+    --surface:     #F1F4F6;
+    --surface-2:   #E7ECEF;
+    --line:        #D2DAE0;
+    --ink:         #10161B;
+    --steel:       #5A6873;
+    --accent:      #0B6E99;
+    --accent-soft: #E4F0F6;
+    --stop:        #A8291F;
+    --stop-soft:   #FBE9E7;
+    --go:          #1B6B47;
+    --go-soft:     #E4F2EB;
+    --hold:        #8A5A00;
+    --hold-soft:   #FAEFDC;
+
+    --measure: 68ch;
+    --radius: 4px;
+    --step--1: 0.82rem;
+    --step-0:  1rem;
+    --step-1:  1.24rem;
+    --step-2:  1.62rem;
+    --step-3:  2.3rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:      #0D1216;
+      --surface:     #151C22;
+      --surface-2:   #1D262D;
+      --line:        #2C383F;
+      --ink:         #E6ECF0;
+      --steel:       #93A2AE;
+      --accent:      #4FB3DC;
+      --accent-soft: #0F2A36;
+      --stop:        #E8837A;
+      --stop-soft:   #2E1614;
+      --go:          #6BC79B;
+      --go-soft:     #12281E;
+      --hold:        #D9A84E;
+      --hold-soft:   #2A2113;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground:      #0D1216;
+    --surface:     #151C22;
+    --surface-2:   #1D262D;
+    --line:        #2C383F;
+    --ink:         #E6ECF0;
+    --steel:       #93A2AE;
+    --accent:      #4FB3DC;
+    --accent-soft: #0F2A36;
+    --stop:        #E8837A;
+    --stop-soft:   #2E1614;
+    --go:          #6BC79B;
+    --go-soft:     #12281E;
+    --hold:        #D9A84E;
+    --hold-soft:   #2A2113;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: var(--step-0);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: clamp(2rem, 5vw, 4.5rem) clamp(1.1rem, 4vw, 2rem) 5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3.25rem;
+  }
+
+  h1, h2, h3 {
+    font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+    font-weight: 700;
+    text-wrap: balance;
+    margin: 0;
+    line-height: 1.15;
+  }
+  h1 { font-size: var(--step-3); letter-spacing: -0.01em; }
+  h2 { font-size: var(--step-2); }
+  h3 { font-size: var(--step-1); font-weight: 600; }
+
+  p, li { max-width: var(--measure); }
+  p { margin: 0; }
+
+  a { color: var(--accent); text-underline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .eyebrow {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: var(--step--1);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--steel);
+  }
+
+  header .lede {
+    font-size: var(--step-1);
+    color: var(--steel);
+    margin-top: 0.9rem;
+  }
+
+  .facts {
+    margin-top: 1.6rem;
+    display: grid;
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  @media (min-width: 640px) { .facts { grid-template-columns: repeat(3, 1fr); } }
+  .fact {
+    background: var(--surface);
+    padding: 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .fact .k {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--steel);
+  }
+  .fact .v {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.86rem;
+    word-break: break-all;
+  }
+
+  section { display: flex; flex-direction: column; gap: 1.15rem; }
+
+  .rail { display: flex; flex-direction: column; gap: 0.9rem; }
+  .item {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--rail, var(--steel));
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 1.05rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .item.go   { --rail: var(--go); }
+  .item.hold { --rail: var(--hold); }
+
+  .item-head { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
+  .item-head h3 { flex: 1 1 auto; }
+
+  .chip {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .chip.go   { background: var(--go-soft);   color: var(--go); }
+  .chip.hold { background: var(--hold-soft); color: var(--hold); }
+  .chip.stop { background: var(--stop-soft); color: var(--stop); }
+
+  pre {
+    margin: 0;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.845rem;
+    line-height: 1.62;
+    tab-size: 2;
+  }
+  code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.9em; }
+  p code, li code, td code {
+    background: var(--surface-2);
+    padding: 0.08em 0.34em;
+    border-radius: 3px;
+  }
+  .cm { color: var(--steel); }
+  .hl { color: var(--accent); }
+
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+  th, td {
+    text-align: left;
+    padding: 0.62rem 0.9rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th {
+    font-family: "IBM Plex Sans Condensed", sans-serif;
+    font-weight: 600;
+    background: var(--surface);
+    white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td:first-child { white-space: nowrap; }
+
+  .modes { display: grid; gap: 1rem; }
+  @media (min-width: 700px) { .modes { grid-template-columns: 1fr 1fr; } }
+  .mode {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1.15rem 1.25rem;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  .mode h3 { color: var(--accent); }
+  .mode ul { margin: 0; padding-left: 1.15rem; }
+  .mode li { margin-bottom: 0.3rem; }
+
+  ul.plain { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; }
+
+  .note {
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    padding: 0.85rem 1.05rem;
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  .note p { max-width: none; }
+
+  ol.steps { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.6rem; }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding-top: 1.3rem;
+    color: var(--steel);
+    font-size: var(--step--1);
+  }
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Tài liệu tích hợp · dành cho developer của MES</div>
+    <h1>Nhúng Sun vào MES</h1>
+    <p class="lede">Sun là trợ lý AI trả lời câu hỏi về dữ liệu sản xuất bằng ngôn ngữ tự nhiên. Bạn gọi <b>một endpoint duy nhất</b> và dựng giao diện chat quanh nó — không SDK, không WebSocket, không streaming.</p>
+
+    <div class="facts">
+      <div class="fact"><span class="k">Endpoint</span><span class="v">http://113.161.32.179:18081/analyze</span></div>
+      <div class="fact"><span class="k">Origin đã mở</span><span class="v">http://192.168.1.49</span></div>
+      <div class="fact"><span class="k">Nhà máy</span><span class="v">TMS · DJVN</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="eyebrow">Trạng thái hạ tầng</div>
+    <h2>Phía Sun đã sẵn sàng</h2>
+    <p>Ba việc thường chặn tích hợp đã xử lý xong. Bạn có thể viết code ngay.</p>
+
+    <div class="rail">
+      <div class="item go">
+        <div class="item-head">
+          <h3>CORS đã mở cho <code>http://192.168.1.49</code></h3>
+          <span class="chip go">Xong</span>
+        </div>
+        <p>Đã kiểm chứng: preflight trả <code>200</code> và response kèm header <code>access-control-allow-origin</code>. Nếu sau này người dùng mở MES bằng địa chỉ khác (tên máy thay vì IP, hoặc thêm cổng), đó là <b>origin khác</b> và phải báo để mở thêm.</p>
+      </div>
+
+      <div class="item go">
+        <div class="item-head">
+          <h3>API key riêng cho MES</h3>
+          <span class="chip go">Đã cấp</span>
+        </div>
+        <p>Key được cấp riêng, gửi kèm ngoài tài liệu này. Trong code hãy đặt vào một biến cấu hình, đừng viết thẳng vào file commit lên git. Key này thu hồi được độc lập, không ảnh hưởng hệ thống khác.</p>
+      </div>
+
+      <div class="item go">
+        <div class="item-head">
+          <h3>Không vướng mixed content</h3>
+          <span class="chip go">Không cần làm gì</span>
+        </div>
+        <p>MES chạy <code>http://</code> nên gọi sang <code>http://113.161.32.179:18081</code> là hợp lệ. Trình duyệt chỉ chặn chiều trang HTTPS gọi sang HTTP, không chặn chiều này.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Bắt đầu</div>
+    <h2>Gọi thử trong 5 phút</h2>
+    <p>Dán vào console của trình duyệt <b>khi đang mở trang MES</b> (phải đúng origin đó thì CORS mới cho qua):</p>
+    <pre>await fetch("http://113.161.32.179:18081/analyze", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer <span class="hl">&lt;API_KEY&gt;</span>"
+  },
+  body: JSON.stringify({
+    input: "Thống kê sản lượng hôm nay theo line",
+    context: { factoryCode: "TMS", locale: "vi", session_id: "thu-nghiem-1" }
+  })
+}).then(r =&gt; r.json());</pre>
+    <p>Trả về có <code>chat_text</code> (câu trả lời dạng markdown) và <code>planner_result.data</code> (dữ liệu thô). Nếu thấy lỗi CORS trong console, kiểm tra lại xem trang đang mở có đúng là <code>http://192.168.1.49</code> không.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Hợp đồng API</div>
+    <h2>Một endpoint, một dạng request</h2>
+
+    <h3>Gửi lên</h3>
+    <pre>POST /analyze
+Content-Type: application/json
+Authorization: Bearer &lt;API_KEY&gt;
+
+{
+  "input": "Thống kê sản lượng tháng 3/2026 theo line",
+  "context": {
+    "factoryCode": "TMS",          <span class="cm">// TMS | DJVN — bắt buộc</span>
+    "locale": "vi",                <span class="cm">// vi | en</span>
+    "session_id": "mes-8f3c...",   <span class="cm">// giữ nguyên suốt hội thoại</span>
+    "user_id": "nv001"             <span class="cm">// tuỳ chọn, để truy vết</span>
+  }
+}</pre>
+
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Trường</th><th>Ý nghĩa</th></tr></thead>
+        <tbody>
+          <tr><td><code>input</code></td><td>Câu người dùng gõ, để nguyên văn. Không cần xử lý gì trước. Viết tắt, sai chính tả, tiếng Anh lẫn tiếng Việt đều được.</td></tr>
+          <tr><td><code>factoryCode</code></td><td>Nhà máy đang xem. Truyền theo nhà máy người dùng đang mở trong MES. Thiếu thì bot hỏi lại thay vì trả dữ liệu.</td></tr>
+          <tr><td><code>session_id</code></td><td>Sinh một lần rồi dùng lại. Đây là thứ giúp câu hỏi tiếp nối hiểu ngữ cảnh — “tháng 3 thì sao?” chỉ hoạt động khi cùng session.</td></tr>
+          <tr><td><code>locale</code></td><td>Ngôn ngữ câu trả lời.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Nhận về</h3>
+    <pre>{
+  "chat_text": "**Kết quả KPI tháng 3/2026 (TMS)**\n\n| Line | Tỷ lệ đạt | ...",
+  "planner_result": {
+    "data": [
+      { "lineCode": "RA01", "lineName": "ROTOR ASS'Y - A",
+        "totalPlanQty": 11563, "totalActualQty": 11546,
+        "Tỷ lệ đạt": "99.85%", "OEE %": 92.47 }
+    ],
+    "count": 5
+  },
+  "session_id": "mes-8f3c...",
+  "decision": { "entity": "production", "filters": { "from": "...", "to": "..." } }
+}</pre>
+
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Trường</th><th>Dùng để làm gì</th></tr></thead>
+        <tbody>
+          <tr><td><code>chat_text</code></td><td><b>Render markdown</b> rồi hiển thị. Đây là phần chính người dùng đọc — có in đậm, danh sách, bảng markdown.</td></tr>
+          <tr><td><code>planner_result.data</code></td><td>Mảng bản ghi thô. Dựng bảng riêng nếu muốn cho sắp xếp, lọc, xuất Excel. <b>Tên cột thay đổi theo loại câu hỏi</b> nên phải render động từ <code>Object.keys()</code>.</td></tr>
+          <tr><td><code>count</code></td><td><code>0</code> nghĩa là không có dữ liệu. <code>chat_text</code> đã giải thích sẵn lý do — cứ hiển thị nguyên văn, đừng tự viết thông báo khác.</td></tr>
+          <tr><td><code>needs_factory</code></td><td>Xuất hiện và bằng <code>true</code> khi chưa biết nhà máy. Nên hiện nút chọn nhà máy thay vì bắt gõ.</td></tr>
+          <tr><td><code>session_id</code></td><td>Server trả về đúng cái bạn gửi lên. Lưu lại cho lượt sau.</td></tr>
+          <tr><td><code>decision</code></td><td>Hệ thống đã hiểu câu hỏi thành truy vấn gì. Hữu ích khi gỡ lỗi, không cần hiển thị.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Code mẫu</div>
+    <h2>Lớp gọi API dùng chung</h2>
+    <p>Cả chat box lẫn trang riêng dùng chung đoạn này. Ba điểm quan trọng nằm sẵn trong code: session bền, timeout đủ dài, và thông báo lỗi nói được điều gì đã xảy ra.</p>
+    <pre>const SUN_URL = "http://113.161.32.179:18081/analyze";
+const SUN_KEY = window.SUN_API_KEY;   <span class="cm">// nạp từ cấu hình, không hardcode</span>
+
+<span class="cm">// Session giữ suốt phiên làm việc, kể cả khi chuyển trang trong MES.</span>
+function sunSession() {
+  let id = sessionStorage.getItem("sun_session");
+  if (!id) {
+    id = "mes-" + crypto.randomUUID();
+    sessionStorage.setItem("sun_session", id);
+  }
+  return id;
+}
+
+async function askSun(input, factoryCode) {
+  <span class="cm">// Câu nặng có thể mất tới 45 giây. fetch không tự timeout,</span>
+  <span class="cm">// nhưng nếu bạn dùng axios thì mặc định của nó sẽ huỷ oan.</span>
+  const ctrl = new AbortController();
+  const timer = setTimeout(() =&gt; ctrl.abort(), 90000);
+
+  try {
+    const res = await fetch(SUN_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${SUN_KEY}`
+      },
+      body: JSON.stringify({
+        input,
+        context: { factoryCode, locale: "vi", session_id: sunSession() }
+      }),
+      signal: ctrl.signal
+    });
+
+    if (res.status === 403) throw new Error("API key không hợp lệ");
+    if (res.status === 429) throw new Error("Quá nhiều yêu cầu, thử lại sau ít phút");
+    if (!res.ok)            throw new Error(`Sun trả về lỗi ${res.status}`);
+    return await res.json();
+
+  } catch (err) {
+    if (err.name === "AbortError") throw new Error("Câu hỏi xử lý quá lâu, thử thu hẹp phạm vi thời gian");
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}</pre>
+
+    <h3>Hiển thị kết quả</h3>
+    <pre>const res = await askSun(cauHoi, factoryHienTai);
+
+<span class="cm">// 1. Câu trả lời — markdown, nhớ sanitize trước khi gắn vào DOM</span>
+bubble.innerHTML = DOMPurify.sanitize(marked.parse(res.chat_text || ""));
+
+<span class="cm">// 2. Bảng dữ liệu — cột thay đổi theo câu hỏi nên phải dựng động</span>
+const rows = res.planner_result?.data ?? [];
+if (rows.length) {
+  const cols = Object.keys(rows[0]);
+  renderTable(cols, rows);       <span class="cm">// bọc trong div overflow-x: auto</span>
+}
+
+<span class="cm">// 3. Chưa biết nhà máy — hiện nút chọn thay vì bắt người dùng gõ</span>
+if (res.needs_factory) showFactoryPicker(["TMS", "DJVN"]);</pre>
+  </section>
+
+  <section>
+    <div class="eyebrow">Giao diện</div>
+    <h2>Hai chế độ, cùng một lõi</h2>
+    <p>Logic gọi API giống hệt nhau. Tách thành một component chat dùng chung, khác nhau chỉ ở lớp vỏ.</p>
+
+    <div class="modes">
+      <div class="mode">
+        <h3>Chat box trong MES</h3>
+        <ul>
+          <li>Nút tròn góc phải dưới, nổi trên mọi trang, không che thanh tác vụ.</li>
+          <li>Mở ra panel khoảng 380×560px; màn hình hẹp thì chiếm toàn màn.</li>
+          <li>Hội thoại <b>giữ nguyên khi chuyển trang</b> — lưu <code>session_id</code> và lịch sử vào <code>sessionStorage</code>.</li>
+          <li>Tự truyền <code>factoryCode</code> theo nhà máy người dùng đang mở.</li>
+          <li>Bảng dài cuộn ngang trong panel, đừng để vỡ layout trang MES.</li>
+          <li>Chừa chỗ cho câu trả lời dài — bảng markdown có thể chiếm nhiều dòng.</li>
+        </ul>
+      </div>
+      <div class="mode">
+        <h3>Trang riêng</h3>
+        <ul>
+          <li>Bố cục giữa trang, bề ngang tối đa khoảng 960px cho dễ đọc.</li>
+          <li>Sidebar lịch sử hội thoại, nút tạo hội thoại mới (sinh <code>session_id</code> mới).</li>
+          <li>Bảng đầy đủ, kèm sắp xếp cột và nút xuất Excel/CSV.</li>
+          <li>Chọn nhà máy trên thanh đầu trang, đổi lúc nào cũng được.</li>
+          <li>Vài câu hỏi gợi ý sẵn, ghi rõ phạm vi thời gian trong nhãn để người mới biết hỏi gì.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Điểm dễ làm sai</div>
+    <h2>Năm thứ nên biết trước</h2>
+    <ul class="plain">
+      <li><b>Câu trả lời có thể mất tới 45 giây.</b> Truy vấn nặng phải gọi qua tunnel tới MES production rồi qua mô hình ngôn ngữ. Đặt timeout tối thiểu <b>60 giây</b> và luôn có trạng thái đang xử lý. <code>fetch</code> không tự timeout, nhưng axios mặc định 10–30 giây và sẽ huỷ oan.</li>
+      <li><b>Không có streaming.</b> Câu trả lời về một lần. Đừng dựng SSE hay WebSocket cho phía này.</li>
+      <li><b>Giới hạn 300 request mỗi phút cho mỗi IP.</b> Đủ rộng cho dùng bình thường; nếu định gọi hàng loạt thì báo trước để nâng ngưỡng.</li>
+      <li><b>Đừng parse <code>chat_text</code> để lấy số.</b> Cấu trúc câu trả lời thay đổi theo loại câu hỏi. Cần dữ liệu có cấu trúc thì lấy từ <code>planner_result.data</code>.</li>
+      <li><b>Đừng tự sinh <code>session_id</code> mới mỗi lượt.</b> Đó là thứ duy nhất giúp câu hỏi tiếp nối hiểu ngữ cảnh. Sinh mới chỉ khi người dùng bấm “hội thoại mới”.</li>
+    </ul>
+  </section>
+
+  <section>
+    <div class="eyebrow">Kiểm thử</div>
+    <h2>Chuỗi câu hỏi nên thử</h2>
+    <p>Gõ lần lượt trong cùng một session để kiểm tra cả truy vấn lẫn khả năng hiểu ngữ cảnh:</p>
+    <ol class="steps">
+      <li><code>Thống kê sản lượng hôm nay theo line</code> — truy vấn cơ bản, phải ra bảng.</li>
+      <li><code>hôm qua thì sao ?</code> — phải giữ nhà máy và chiều nhóm, chỉ đổi ngày.</li>
+      <li><code>còn chất lượng thì sao ?</code> — phải chuyển sang dữ liệu lỗi.</li>
+      <li><code>line nào tệ nhất ?</code> — trả lời từ bảng vừa xem, không truy vấn lại.</li>
+      <li><code>bạn là ai ?</code> — phải trả lời hội thoại, không trả bảng.</li>
+    </ol>
+    <div class="note">
+      <p>Bản đầy đủ đang chạy tại <a href="http://113.161.32.179:18081">http://113.161.32.179:18081</a>. Mở lên để xem hành vi mong muốn và dùng DevTools soi đúng request/response thật.</p>
+    </div>
+  </section>
+
+  <footer>
+    Sun MES Copilot · môi trường hiện tại chạy trên 113.161.32.179 · dữ liệu nối tới MES production qua reverse tunnel · API key gửi riêng, không kèm trong tài liệu này
+  </footer>
+
+</div>
+
+</body>
+</html>
