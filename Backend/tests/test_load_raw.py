@@ -417,6 +417,283 @@ check("an2e chi bang khong loc: khong nem (%r), 0 DELETE, ANALYZE 1 lan truoc RE
       err is None and not _idx(c, lambda s, db: s.startswith("WITH d AS")) and len(i_an) == 1
       and i_ren and i_an[0] < i_ren[0])
 
+# (sig) B03l: chu ky danh sach bang
+S0 = lr.tables_sig(("t_md_line", "t_md_factory"))
+check("sig 16 hex %r" % S0, len(S0) == 16 and all(ch in "0123456789abcdef" for ch in S0))
+check("sig dao thu tu/trung/list/tuple/set -> cung",
+      {lr.tables_sig(x) for x in (["t_md_factory", "t_md_line"], ("t_md_line", "t_md_line", "t_md_factory"),
+                                  {"t_md_factory", "t_md_line"}, frozenset({"t_md_line", "t_md_factory"}))} == {S0})
+check("sig them 1 bang -> khac", lr.tables_sig(("t_md_line", "t_md_factory", "t_md_plant")) != S0)
+check("sig bot 1 bang -> khac", lr.tables_sig(("t_md_line",)) != S0)
+# On dinh giua cac phien ban Python / lan chay: tinh tay tu dinh nghia
+import hashlib  # noqa: E402
+check("sig on dinh = sha256('t_md_factory\\nt_md_line')[:16]",
+      S0 == hashlib.sha256("t_md_factory\nt_md_line".encode("utf-8")).hexdigest()[:16])
+check("sig CORE_TABLES on dinh", lr.tables_sig(lr.CORE_TABLES) == lr.tables_sig(sorted(lr.CORE_TABLES, reverse=True)))
+
+
+# (sig2) quyet dinh bo qua / nap lai cua _run_locked, gia psql/_run va load_source (khong Docker)
+def _sig_case(old_rec, force=False, tables=_AN_TABLES):
+    """Tra (trang_thai, so lan goi load_source, ban ghi manifest sau, result)."""
+    t = tempfile.mkdtemp(prefix="sun_test_lr_")
+    loads = []
+
+    def fpsql(sql, db="postgres"):
+        if sql.startswith("SELECT datname"):
+            return ["raw_tms_20260918"]
+        return []
+
+    def fload(source, entry, rec, tables=lr.CORE_TABLES):
+        loads.append(tuple(tables))
+        rec["toc_tables"] = list(tables)
+
+    saved = (lr.psql, lr._run, lr.load_source)
+    lr.psql, lr._run, lr.load_source = fpsql, _fake_run, fload
+    try:
+        with open(os.path.join(t, df.MANIFEST_NAME), "w", encoding="utf-8") as fh:
+            json.dump({"files": {"TMS": dict(GOOD)}}, fh)
+        if old_rec is not None:
+            lr.write_load_manifest(t, {"dbs": {"raw_tms_20260918": old_rec}})
+        res = lr.run(t, sources=("TMS",), tables=tables, keep=3, force=force)
+        rec = lr.read_load_manifest(t)["dbs"].get("raw_tms_20260918") or {}
+        return res["sources"].get("TMS"), len(loads), rec, res
+    finally:
+        lr.psql, lr._run, lr.load_source = saved
+        shutil.rmtree(t, ignore_errors=True)
+
+
+_OLD = {"status": "ok", "id": GOOD["id"], "started_at": "2026-01-01T00:00:00", "tables_sig": lr.tables_sig(_AN_TABLES)}
+st, n, rec, res = _sig_case(_OLD)
+check("sig2 khop -> da_co, khong nap (%s, %d)" % (st, n), st == "da_co" and n == 0 and not res["reloaded"])
+check("sig2 khop -> giu ban ghi cu", rec.get("started_at") == "2026-01-01T00:00:00")
+st, n, rec, res = _sig_case(dict(_OLD, tables_sig="0000000000000000"))
+check("sig2 lech -> nap_xong 1 lan (%s, %d)" % (st, n), st == "nap_xong" and n == 1)
+check("sig2 lech -> ghi chu ky moi + tables_n %s" % {k: rec.get(k) for k in ("tables_sig", "tables_n")},
+      rec.get("tables_sig") == lr.tables_sig(_AN_TABLES) and rec.get("tables_n") == len(_AN_TABLES))
+check("sig2 lech -> reloaded %s" % res["reloaded"], res["reloaded"] == ["raw_tms_20260918"])
+old_nosig = dict(_OLD)
+old_nosig.pop("tables_sig")
+st, n, rec, res = _sig_case(old_nosig)
+check("sig2 thieu chu ky -> nap lai (%s, %d)" % (st, n), st == "nap_xong" and n == 1
+      and rec.get("tables_sig") == lr.tables_sig(_AN_TABLES))
+st, n, rec, res = _sig_case(_OLD, force=True)
+check("sig2 force -> nap lai du khop (%s, %d)" % (st, n), st == "nap_xong" and n == 1
+      and rec.get("started_at") != "2026-01-01T00:00:00" and res["reloaded"] == ["raw_tms_20260918"])
+st, n, rec, res = _sig_case(_OLD, tables=_AN_TABLES + ("t_md_plant",))
+check("sig2 them bang vao tables -> nap lai (%s, %d)" % (st, n), st == "nap_xong" and n == 1
+      and rec.get("tables_n") == len(_AN_TABLES) + 1)
+st, n, rec, res = _sig_case(None)
+check("sig2 lan dau (khong ban ghi) -> nap, khong tinh la nap lai", st == "nap_xong" and n == 1 and not res["reloaded"])
+st, n, rec, res = _sig_case(dict(_OLD, id="id-khac"))
+check("sig2 id khac -> nap, khong tinh la nap lai", st == "nap_xong" and n == 1 and not res["reloaded"])
+# --force va --check loai tru nhau: argparse thoat 2 truoc khi dung toi kho
+try:
+    lr.main(["--force", "--check"])
+    check("sig2 --force --check phai bi tu choi", False)
+except SystemExit as e:
+    check("sig2 --force --check -> argparse thoat 2 (%r)" % e.code, e.code == 2)
+
+
+# (sig3) sun-tester B03l: ca co tinh lam hong (gia psql/_run/load_source, khong Docker)
+GOOD_DJVN = {"name": "DJVN_backup_2026-09-18_2210.sql", "id": "2def", "size": 10, "complete": True}
+_SIG_T = lr.tables_sig(_AN_TABLES)
+
+
+def _sig3(t, old_dbs, force=False, tables=_AN_TABLES, sources=("TMS",), fail=False,
+          dbs=("raw_tms_20260918", "raw_djvn_20260918")):
+    """Chay run() tren thu muc tam `t` (giu qua nhieu lan goi). Tra (result, so lan load_source, manifest dbs)."""
+    loads = []
+
+    def fpsql(sql, db="postgres"):
+        if sql.startswith("SELECT datname"):
+            return list(dbs)
+        return []
+
+    def fload(source, entry, rec, tables=lr.CORE_TABLES):
+        loads.append(source)
+        rec["toc_tables"] = list(tables)
+        if fail:
+            raise lr.LoadError("pg_restore thoat 1: gia lap dump hong")
+
+    saved = (lr.psql, lr._run, lr.load_source)
+    lr.psql, lr._run, lr.load_source = fpsql, _fake_run, fload
+    try:
+        with open(os.path.join(t, df.MANIFEST_NAME), "w", encoding="utf-8") as fh:
+            json.dump({"files": {"TMS": dict(GOOD), "DJVN": dict(GOOD_DJVN)}}, fh)
+        if old_dbs is not None:
+            lr.write_load_manifest(t, {"dbs": old_dbs})
+        res = lr.run(t, sources=sources, tables=tables, keep=3, force=force)
+        return res, len(loads), lr.read_load_manifest(t)["dbs"]
+    finally:
+        lr.psql, lr._run, lr.load_source = saved
+
+
+def _tmp3():
+    return tempfile.mkdtemp(prefix="sun_test_lr_")
+
+
+# (1) nap lai CUNG file ma load_source hong: ban ghi cu (ca chu ky cu) giu nguyen, lan sau van thu lai
+_OLD3 = {"status": "ok", "id": GOOD["id"], "started_at": "2026-01-01T00:00:00", "tables_sig": "0000000000000000",
+         "tables_n": 1, "toc_tables": ["t_md_line"]}
+t3 = _tmp3()
+try:
+    res, n, m = _sig3(t3, {"raw_tms_20260918": dict(_OLD3)}, fail=True)
+    r = m.get("raw_tms_20260918") or {}
+    check("sig3-1 lech + hong -> loi, 1 lan nap (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "loi"} and n == 1 and not res["ok"])
+    check("sig3-1 lech + hong -> giu chu ky CU %r (khong ghi chu ky moi)" % r.get("tables_sig"),
+          r.get("tables_sig") == "0000000000000000" and r.get("tables_n") == 1 and r.get("status") == "ok"
+          and r.get("started_at") == "2026-01-01T00:00:00" and r.get("last_error"))
+    check("sig3-1 lech + hong -> khong tinh reloaded %s" % res["reloaded"], res["reloaded"] == [])
+    res, n, m = _sig3(t3, None)  # lan sau, load_source da lanh, KHONG ghi lai manifest
+    check("sig3-1 lan sau van thu lai (khong da_co) (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "nap_xong"} and n == 1 and res["reloaded"] == ["raw_tms_20260918"])
+    check("sig3-1 lan sau ghi chu ky moi, bo last_error",
+          m["raw_tms_20260918"].get("tables_sig") == _SIG_T and not m["raw_tms_20260918"].get("last_error"))
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+t3 = _tmp3()
+try:
+    res, n, m = _sig3(t3, {"raw_tms_20260918": dict(_OLD3, tables_sig=_SIG_T)}, force=True, fail=True)
+    r = m.get("raw_tms_20260918") or {}
+    check("sig3-1 force + hong cung file -> loi, giu ban ghi cu (%s, %r)" % (res["sources"], r.get("started_at")),
+          res["sources"] == {"TMS": "loi"} and n == 1 and r.get("status") == "ok"
+          and r.get("started_at") == "2026-01-01T00:00:00" and r.get("tables_sig") == _SIG_T
+          and res["reloaded"] == [])
+    res, n, m = _sig3(t3, None, force=True, fail=True)
+    check("sig3-1 force + hong lan 2 -> van thu lai (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "loi"} and n == 1)
+    res, n, m = _sig3(t3, None)
+    check("sig3-1 sau force hong, khong force + chu ky khop -> da_co (DB cu con dung) %s" % res["sources"],
+          res["sources"] == {"TMS": "da_co"} and n == 0)
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+# Ban ghi cu loi (status error) + cung id + hong lan nua -> khong duoc thanh 'ok'
+t3 = _tmp3()
+try:
+    res, n, m = _sig3(t3, {"raw_tms_20260918": dict(_OLD3, status="error", tables_sig=_SIG_T)}, fail=True)
+    r = m.get("raw_tms_20260918") or {}
+    check("sig3-1 ban ghi cu status=error + hong -> van error, co chu ky moi nhung khong ok %s"
+          % {k: r.get(k) for k in ("status", "tables_sig")}, r.get("status") == "error")
+    res, n, m = _sig3(t3, None)
+    check("sig3-1 ban ghi error -> lan sau thu lai (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "nap_xong"} and n == 1)
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
+# (2) manifest hong: tables_sig khong phai chuoi -> khong crash, coi la lech, nap lai
+for bad in (None, 0, 123, 1.5, [], [_SIG_T], {"sig": _SIG_T}, True, "", _SIG_T.upper(), " " + _SIG_T):
+    t3 = _tmp3()
+    try:
+        try:
+            res, n, m = _sig3(t3, {"raw_tms_20260918": dict(_OLD3, tables_sig=bad)})
+            check("sig3-2 tables_sig=%r -> nap lai (%s, %d)" % (bad, res["sources"], n),
+                  res["sources"] == {"TMS": "nap_xong"} and n == 1 and res["reloaded"] == ["raw_tms_20260918"]
+                  and m["raw_tms_20260918"].get("tables_sig") == _SIG_T)
+        except Exception as e:  # noqa: BLE001
+            check("sig3-2 tables_sig=%r khong duoc nem %s: %s" % (bad, type(e).__name__, e), False)
+    finally:
+        shutil.rmtree(t3, ignore_errors=True)
+# tables_n lech nhung chu ky khop -> van da_co (chu ky la nguon su that)
+t3 = _tmp3()
+try:
+    res, n, m = _sig3(t3, {"raw_tms_20260918": dict(_OLD3, tables_sig=_SIG_T, tables_n="xx")})
+    check("sig3-2 tables_n rac, chu ky khop -> da_co %s" % res["sources"], res["sources"] == {"TMS": "da_co"})
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
+# (3) tables rong / trung hoa-thuong
+S_EMPTY = lr.tables_sig(())
+check("sig3-3 tables rong -> 16 hex, khac chu ky 1 bang", len(S_EMPTY) == 16 and S_EMPTY != lr.tables_sig(("t_md_line",)))
+check("sig3-3 list rong == tuple rong == set rong", lr.tables_sig([]) == lr.tables_sig(set()) == S_EMPTY)
+check("sig3-3 hoa-thuong la 2 bang khac (pg_restore -t phan biet)",
+      lr.tables_sig(("T_MD_LINE", "t_md_line")) != lr.tables_sig(("t_md_line",)))
+check("sig3-3 tables la generator -> dung 1 lan van dung",
+      lr.tables_sig(x for x in _AN_TABLES) == _SIG_T)
+t3 = _tmp3()
+try:
+    res, n, m = _sig3(t3, None, tables=())
+    r = m.get("raw_tms_20260918") or {}
+    check("sig3-3 run tables rong -> khong nem, tables_n 0 %s" % {k: r.get(k) for k in ("tables_sig", "tables_n")},
+          r.get("tables_n") == 0 and r.get("tables_sig") == S_EMPTY)
+    res, n, m = _sig3(t3, None, tables=_AN_TABLES)
+    check("sig3-3 tu rong -> du bang: nap lai %s" % res["sources"], res["sources"] == {"TMS": "nap_xong"} and n == 1)
+    dup = ("t_md_line", "t_md_factory", "t_md_line", "t_user_action_log", "t_md_factory")
+    res, n, m = _sig3(t3, None, tables=dup)
+    check("sig3-3 cung tap bang nhung trung ten -> da_co %s" % res["sources"], res["sources"] == {"TMS": "da_co"})
+    check("sig3-3 tables_n dem ten da khu trung %r" % m["raw_tms_20260918"].get("tables_n"),
+          m["raw_tms_20260918"].get("tables_n") == len(_AN_TABLES))
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
+# (4) --force chi mot nguon: nguon kia khong bi nap, lan sau van da_co
+t3 = _tmp3()
+try:
+    both = {"raw_tms_20260918": dict(_OLD3, tables_sig=_SIG_T),
+            "raw_djvn_20260918": dict(_OLD3, id=GOOD_DJVN["id"], tables_sig=_SIG_T, source="DJVN")}
+    res, n, m = _sig3(t3, both, force=True, sources=("TMS",))
+    check("sig3-4 force --source TMS -> chi TMS nap (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "nap_xong"} and n == 1 and res["reloaded"] == ["raw_tms_20260918"])
+    check("sig3-4 ban ghi DJVN khong doi", m.get("raw_djvn_20260918") == both["raw_djvn_20260918"])
+    res, n, m = _sig3(t3, None, sources=("TMS", "DJVN"))
+    check("sig3-4 lan sau khong force -> ca hai da_co (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "da_co", "DJVN": "da_co"} and n == 0)
+    res = None
+    try:
+        saved_run = lr.run
+        seen = {}
+        lr.run = lambda dest, sources=("TMS", "DJVN"), **kw: (seen.update(sources=sources, **kw)
+                                                             or {"ok": True, "sources": {}, "dropped": []})
+        rc = lr.main(["--dest", t3, "--force", "--source", "DJVN"])
+    finally:
+        lr.run = saved_run
+    check("sig3-4 main --force --source DJVN -> run(sources=['DJVN'], force=True) %s rc=%r" % (seen, rc),
+          list(seen.get("sources") or []) == ["DJVN"] and seen.get("force") is True and rc == 0)
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
+
+# (5) check() khi manifest tro DB da bi rotate / DB moi nhat khong co ban ghi
+def _check3(t, lm_dbs, dbs, tables=_AN_TABLES):
+    def fpsql(sql, db="postgres"):
+        if sql.startswith("SELECT datname"):
+            return list(dbs)
+        if "information_schema" in sql:
+            return list(_AN_TABLES)
+        if sql.startswith("SELECT count(*)"):
+            return ["0"]
+        return []
+
+    saved = lr.psql
+    lr.psql = fpsql
+    try:
+        lr.write_load_manifest(t, {"dbs": lm_dbs})
+        return lr.check(t, ("TMS",), tables)
+    except Exception as e:  # noqa: BLE001
+        return "NEM %s: %s" % (type(e).__name__, e)
+    finally:
+        lr.psql = saved
+
+
+t3 = _tmp3()
+try:
+    good_rec = dict(_OLD3, tables_sig=_SIG_T, toc_tables=list(_AN_TABLES))
+    r = _check3(t3, {"raw_tms_20260918": good_rec}, ["raw_tms_20260918"])
+    check("sig3-5 doi chung: ban ghi dung -> DAT (%r)" % r, r is True)
+    r = _check3(t3, {"raw_tms_20260918": good_rec}, ["raw_tms_20260915"])
+    check("sig3-5 manifest tro DB da rotate, DB con lai khong ban ghi -> SAI khong nem (%r)" % r, r is False)
+    r = _check3(t3, {"raw_tms_20260918": good_rec}, [])
+    check("sig3-5 khong con DB raw nao -> SAI (%r)" % r, r is False)
+    r = _check3(t3, {"raw_tms_20260918": good_rec,
+                     "raw_tms_20260915": dict(good_rec, tables_sig="0000000000000000")}, ["raw_tms_20260915"])
+    check("sig3-5 DB con lai co ban ghi chu ky cu -> SAI (%r)" % r, r is False)
+    r = _check3(t3, {"raw_tms_20260918": dict(good_rec, tables_sig=123)}, ["raw_tms_20260918"])
+    check("sig3-5 check tables_sig la so -> SAI khong nem (%r)" % r, r is False)
+    r = _check3(t3, {"raw_tms_20260918": dict(good_rec, tables_sig=None)}, ["raw_tms_20260918"])
+    check("sig3-5 check tables_sig null -> SAI (%r)" % r, r is False)
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
 
 # --------------------------------------------------------------------------- (b) Docker
 def sh(args, **kw):
@@ -448,6 +725,16 @@ def start_container(cname):
                        "DW_BACKUP_DIR_IN_PG": "/backups", "DW_RESTORE_JOBS": "2"})
     sh(["docker", "exec", cname, "mkdir", "-p", "/backups"])
     return True
+
+
+def main_tables(tables, argv):
+    """main() voi CORE_TABLES tam la `tables`: --check so chu ky voi CORE_TABLES, test nap danh sach con."""
+    saved = lr.CORE_TABLES
+    lr.CORE_TABLES = tuple(tables)
+    try:
+        return lr.main(argv)
+    finally:
+        lr.CORE_TABLES = saved
 
 
 def docker_part():
@@ -508,13 +795,70 @@ def docker_part():
                   st == ["{%s} 0" % live])
         check("B03q manifest analyze_secs >= 0 %r" % rec.get("analyze_secs"),
               isinstance(rec.get("analyze_secs"), (int, float)) and rec["analyze_secs"] >= 0)
-        check("check DAT", lr.check(tmp) is True)
-        check("main --check thoat 0", lr.main(["--dest", tmp, "--check"]) == 0)
+        check("B03l manifest co chu ky + tables_n %s" % {k: rec.get(k) for k in ("tables_sig", "tables_n")},
+              rec.get("tables_sig") == lr.tables_sig(tables) and rec.get("tables_n") == len(tables))
+        check("check DAT", lr.check(tmp, tables=tables) is True)
+        check("main --check thoat 0", main_tables(tables, ["--dest", tmp, "--check"]) == 0)
+        check("B03l check theo CORE_TABLES -> SAI (nap theo danh sach con)", lr.check(tmp) is False)
 
         res = lr.run(tmp, tables=tables, keep=3)
         check("chay lai -> bo qua", res["sources"] == {"TMS": "da_co", "DJVN": "da_co"})
         check("chay lai giu started_at", lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"].get("started_at")
               == rec.get("started_at"))
+
+        # B03l: doi danh sach bang -> tu nap lai; --force; manifest cu khong chu ky
+        def raw_dbs():
+            return sorted(d for d in lr.list_dbs() if lr.parse_raw(d))
+
+        def tms_rec():
+            return lr.read_load_manifest(tmp)["dbs"].get("raw_tms_20260918") or {}
+
+        both_ok = {"TMS": "nap_xong", "DJVN": "nap_xong"}
+        both_skip = {"TMS": "da_co", "DJVN": "da_co"}
+        res = lr.run(tmp, tables=tables, keep=3)
+        check("B03l (i) cung tables -> da_co %s" % res["sources"], res["sources"] == both_skip)
+        # t_md_line_history co trong dump nhung chua nam trong tables
+        tables2 = tables + ("t_md_line_history",)
+        res = lr.run(tmp, tables=tables2, keep=3)
+        r2 = tms_rec()
+        check("B03l (ii) them bang -> nap_xong %s" % res["sources"], res["sources"] == both_ok)
+        check("B03l (ii) chu ky moi %r" % r2.get("tables_sig"),
+              r2.get("tables_sig") == lr.tables_sig(tables2) and r2.get("tables_n") == len(tables2))
+        check("B03l (ii) toc_tables co bang moi", "t_md_line_history" in (r2.get("toc_tables") or []))
+        check("B03l (ii) DB co bang moi", "t_md_line_history" in lr.public_tables("raw_tms_20260918"))
+        check("B03l (ii) reloaded %s" % res.get("reloaded"),
+              sorted(res.get("reloaded") or []) == ["raw_djvn_20260918", "raw_tms_20260918"])
+        check("B03l check theo tables cu -> SAI", lr.check(tmp, tables=tables) is False)
+        check("B03l check theo tables moi -> DAT", lr.check(tmp, tables=tables2) is True)
+        check("B03l main --check chu ky lech -> thoat 1", main_tables(tables, ["--dest", tmp, "--check"]) == 1)
+        res = lr.run(tmp, tables=tables2, keep=3)
+        check("B03l (iii) chay lai -> da_co %s" % res["sources"], res["sources"] == both_skip)
+        before, started = raw_dbs(), tms_rec().get("started_at")
+        time.sleep(1.1)  # started_at chinh xac toi giay
+        res = lr.run(tmp, tables=tables2, keep=3, force=True)
+        after = lr.list_dbs()
+        check("B03l (iv) force -> nap_xong %s" % res["sources"], res["sources"] == both_ok)
+        check("B03l (iv) force doi started_at", tms_rec().get("started_at") != started)
+        check("B03l (iv) force khong sot _old/_loading",
+              not [d for d in after if d.endswith(("_old", "_loading"))])
+        check("B03l (iv) force giu so ban %s -> %s" % (before, raw_dbs()), raw_dbs() == before)
+        # (v) manifest cu (truoc B03l) khong co chu ky -> nap lai dung mot lan
+        lm = lr.read_load_manifest(tmp)
+        for v in lm["dbs"].values():
+            v.pop("tables_sig", None)
+        lr.write_load_manifest(tmp, lm)
+        res = lr.run(tmp, tables=tables, keep=3)
+        check("B03l (v) thieu chu ky -> nap lai %s" % res["sources"], res["sources"] == both_ok)
+        check("B03l (v) sau nap co chu ky tables", tms_rec().get("tables_sig") == lr.tables_sig(tables))
+        res = lr.run(tmp, tables=tables, keep=3)
+        check("B03l (v) lan sau -> da_co %s" % res["sources"], res["sources"] == both_skip)
+        check("B03l (v) DB tro ve danh sach cu", "t_md_line_history" not in lr.public_tables("raw_tms_20260918"))
+        # (vi) --force va --check loai tru nhau
+        try:
+            lr.main(["--dest", tmp, "--force", "--check"])
+            check("B03l (vi) --force --check phai bi tu choi", False)
+        except SystemExit as e:
+            check("B03l (vi) --force --check -> thoat 2 (%r)" % e.code, e.code == 2)
 
         # Gia lap 4 ngay + bay: chi raw_tms_20260915 va _loading cu bi DROP
         for d in ("raw_tms_20260915", "raw_tms_20260916", "raw_tms_20260917", "raw_tms_20260918_x",
@@ -541,8 +885,8 @@ def docker_part():
         # Them dong nha may la vao DB moi nhat -> --check phai SAI
         # id ghi tay: pg_restore -t khong nap DEFAULT nextval (ghi chu B03)
         lr.psql("INSERT INTO t_md_line (id, i_factory_code) VALUES (999, 'FAC02')", "raw_djvn_20260918")
-        check("check phat hien dong la", lr.check(tmp, ("DJVN",)) is False)
-        check("main --check thoat 1", lr.main(["--dest", tmp, "--check", "--source", "DJVN"]) == 1)
+        check("check phat hien dong la", lr.check(tmp, ("DJVN",), tables) is False)
+        check("main --check thoat 1", main_tables(tables, ["--dest", tmp, "--check", "--source", "DJVN"]) == 1)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
@@ -610,7 +954,7 @@ def docker_adv():
         check("d char(10) 'FAC01 ' giu (bpchar bo khoang trang cuoi)", kept_fac == ["901"])
         stats = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]["tables"]["t_md_line"]
         check("d so dong manifest khop DB %s" % stats, stats == {"deleted": 30001 + 5, "kept": 5})
-        check("d check DAT sau nap", lr.check(tmp, ("TMS",)) is True)
+        check("d check DAT sau nap", lr.check(tmp, ("TMS",), tables) is True)
 
         # (e1) cung ngay, id C, dump cat cut -> loi; DB ban B giu nguyen, _loading da don
         manifest({"TMS": {"name": "TMS_backup_2026-09-18_2330.sql", "id": "idC", "complete": True}})
@@ -622,7 +966,41 @@ def docker_adv():
         rec = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]
         check("e1 manifest van tro ban B ok %s" % {k: rec.get(k) for k in ("id", "status")},
               rec.get("id") == "idB" and rec.get("status") == "ok" and rec.get("last_error"))
-        check("e1 --check van DAT tren ban cu", lr.check(tmp, ("TMS",)) is True)
+        check("e1 nap hong giu chu ky cu cua ban B %r" % rec.get("tables_sig"),
+              rec.get("tables_sig") == lr.tables_sig(tables) and rec.get("tables_n") == len(tables))
+        # Nap lai do --force hong: van giu ban ghi cu (ca chu ky), DB cu nguyen
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3, force=True)
+        rec2 = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]
+        check("e1 force + dump cat cut -> loi, giu ban ghi cu %s" % res["sources"],
+              res["sources"] == {"TMS": "loi"} and rec2.get("id") == "idB" and rec2.get("status") == "ok"
+              and rec2.get("tables_sig") == lr.tables_sig(tables) and not res.get("reloaded")
+              and rows("raw_tms_20260918", "t_md_line") == 5)
+        # sun-tester B03l: nap lai CUNG file (id idB) nhung file tren dia da bi cat cut -> same_file that su
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2330.sql", "id": "idB", "complete": True}})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3)
+        check("e1t cung id + chu ky khop, khong force -> da_co (khong dung toi file hong) %s" % res["sources"],
+              res["sources"] == {"TMS": "da_co"})
+        res = lr.run(tmp, sources=("TMS",), tables=tables, keep=3, force=True)
+        r3 = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]
+        dbs = set(lr.list_dbs())
+        check("e1t force cung file hong -> loi, DB cu 5 dong, khong _loading/_old %s" % res["sources"],
+              res["sources"] == {"TMS": "loi"} and rows("raw_tms_20260918", "t_md_line") == 5
+              and not [d for d in dbs if d.startswith("raw_tms_20260918_")])
+        check("e1t force hong -> ban ghi cu giu nguyen chu ky %s" % {k: r3.get(k) for k in ("id", "status", "tables_sig")},
+              r3.get("id") == "idB" and r3.get("status") == "ok" and r3.get("tables_sig") == lr.tables_sig(tables)
+              and r3.get("started_at") == rec.get("started_at") and not res.get("reloaded"))
+        # Chu ky lech (doi CORE_TABLES) + cung file hong -> loi, giu chu ky cu, lan sau VAN thu lai
+        tables_x = tables + ("t_md_line_history",)
+        for k in (1, 2):
+            res = lr.run(tmp, sources=("TMS",), tables=tables_x, keep=3)
+            r3 = lr.read_load_manifest(tmp)["dbs"]["raw_tms_20260918"]
+            check("e1t lech + cung file hong lan %d -> loi (khong da_co) %s" % (k, res["sources"]),
+                  res["sources"] == {"TMS": "loi"})
+            check("e1t lech + hong lan %d -> chu ky van la cu %r" % (k, r3.get("tables_sig")),
+                  r3.get("tables_sig") == lr.tables_sig(tables) and r3.get("status") == "ok")
+        check("e1t check theo tables moi -> SAI (chua nap duoc)", lr.check(tmp, ("TMS",), tables_x) is False)
+        manifest({"TMS": {"name": "TMS_backup_2026-09-18_2330.sql", "id": "idC", "complete": True}})
+        check("e1 --check van DAT tren ban cu", lr.check(tmp, ("TMS",), tables) is True)
 
         # (c3) khac ngay, cung id voi ban B -> van nap DB ngay moi
         manifest({"TMS": {"name": "TMS_backup_2026-09-19_2210.sql", "id": "idB", "complete": True}})
@@ -660,13 +1038,13 @@ def docker_adv():
                            ("'FAC01 '", "INSERT INTO t_md_line VALUES (993,'FAC01 ')"),
                            ("'DJVN1'", "INSERT INTO t_md_factory VALUES (994,'DJVN1')")):
             lr.psql(sql, "raw_tms_20260921")
-            check("f --check SAI khi chen dong %s" % label, lr.check(tmp, ("TMS",)) is False)
+            check("f --check SAI khi chen dong %s" % label, lr.check(tmp, ("TMS",), tables) is False)
             lr.psql("DELETE FROM t_md_line WHERE id > 990; DELETE FROM t_md_factory WHERE id > 990",
                     "raw_tms_20260921")
-        check("f sach lai -> DAT", lr.check(tmp, ("TMS",)) is True)
+        check("f sach lai -> DAT", lr.check(tmp, ("TMS",), tables) is True)
         lr.psql("DROP TABLE t_md_factory", "raw_tms_20260921")
-        check("f --check SAI khi mat bang", lr.check(tmp, ("TMS",)) is False)
-        check("f main --check thoat 1", lr.main(["--dest", tmp, "--check", "--source", "TMS"]) == 1)
+        check("f --check SAI khi mat bang", lr.check(tmp, ("TMS",), tables) is False)
+        check("f main --check thoat 1", main_tables(tables, ["--dest", tmp, "--check", "--source", "TMS"]) == 1)
 
         # (b) keep=1 xoay vong: chi giu raw_tms_20260921, DB ngoai kho khong bi dong
         res = lr.run(tmp, sources=("TMS",), tables=tables, keep=1)
@@ -755,9 +1133,9 @@ def docker_swap():
         check("u manifest ghi khong_loc %s" % st.get("t_user_action_log"),
               st.get("t_user_action_log") == {"filter": "khong_loc", "deleted": 0, "kept": 4})
         check("u manifest t_md_line van loc %s" % st.get("t_md_line"), st.get("t_md_line") == {"deleted": 1, "kept": 2})
-        check("u --check DAT (bo qua dong la o action_log)", lr.check(tmp, ("TMS",)) is True)
+        check("u --check DAT (bo qua dong la o action_log)", lr.check(tmp, ("TMS",), ut) is True)
         lr.psql("DROP TABLE t_user_action_log", "raw_tms_20260922")
-        check("u --check van bat mat bang action_log", lr.check(tmp, ("TMS",)) is False)
+        check("u --check van bat mat bang action_log", lr.check(tmp, ("TMS",), ut) is False)
 
         # Bang KHAC thieu cot nha may -> van hong ca nguon
         lr.psql("CREATE TABLE t_md_team (id int); INSERT INTO t_md_team VALUES (1)", "src2")

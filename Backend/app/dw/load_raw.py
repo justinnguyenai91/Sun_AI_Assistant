@@ -4,6 +4,11 @@
   python -m app.dw.load_raw                    # nap moi nguon complete trong drive_manifest.json
   python -m app.dw.load_raw --source TMS       # chi mot nguon
   python -m app.dw.load_raw --check            # kiem DB moi nhat moi nguon (du bang, 0 dong nha may la)
+  python -m app.dw.load_raw --force            # nap lai ca khi DB da nap tu dung file va dung danh sach bang
+
+Manifest nap ghi `tables_sig` (chu ky danh sach bang da nap): doi CORE_TABLES thi lan chay sau tu
+nap lai, khong can --force. NAP LAI (--force hoac chu ky lech) thay ca DB raw -> MAT schema
+`mes_core` nam trong DB do: phai chay `python -m app.dw.build_core` ngay sau.
 
 Chi nap bang loi (CORE_TABLES, muc 2 docs/kho-du-lieu-MES.md), chi giu dong cua nha may song
 (TMS -> FAC01, DJVN -> DJVN1), giu DW_KEEP ban moi nhat moi nguon.
@@ -24,6 +29,7 @@ Doc lap voi app.settings (giong drive_fetch).
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import logging
 import os
@@ -196,6 +202,12 @@ def source_entry(manifest: dict, source: str):
     if not isinstance(fid, str) or not fid:
         return None, "thieu id file"
     return entry, None
+
+
+def tables_sig(tables) -> str:
+    """Chu ky danh sach bang: khong phu thuoc thu tu/trung lap/kieu tap hop, doi khi them/bot bang."""
+    body = "\n".join(sorted(set(tables)))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
 def parse_toc(text: str) -> set:
@@ -530,11 +542,12 @@ def touch_lock() -> None:
         log.warning("khong lam moi duoc khoa: %s", e)
 
 
-def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None) -> dict:
+def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None, force=False) -> dict:
     """Nap moi nguon. Tra {"ok": bool, "sources": {nguon: trang_thai}, "dropped": [...]}.
 
-    trang_thai: `nap_xong`, `da_co` (DB da nap tu dung file nay), `bo_qua` (manifest khong dung
-    duoc), `loi`. `bo_qua` cung tinh la khong ok: cron phai thay nguon bi thieu.
+    trang_thai: `nap_xong`, `da_co` (DB da nap tu dung file nay VA dung danh sach bang `tables`),
+    `bo_qua` (manifest khong dung duoc), `loi`. `bo_qua` cung tinh la khong ok: cron phai thay
+    nguon bi thieu. `force` nap lai ca khi da khop (van qua khoa, restore_orphans, xoay vong).
     Da co lan nap khac giu khoa -> {"ok": False, "locked": True, ...}, khong dung toi kho.
     """
     os.makedirs(dest, exist_ok=True)
@@ -543,17 +556,18 @@ def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None) -> di
         return {"ok": False, "locked": True, "sources": {}, "dropped": []}
     _HELD.update(dest=dest, token=token)
     try:
-        return _run_locked(dest, sources, tables, keep)
+        return _run_locked(dest, sources, tables, keep, force)
     finally:
         _HELD.update(dest=None, token=None)
         release_lock(dest, token)
 
 
-def _run_locked(dest: str, sources, tables, keep) -> dict:
+def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
     keep = keep or env_int("DW_KEEP", 3)
     drive = drive_fetch.read_manifest(dest)
     lm = read_load_manifest(dest)
-    result = {"ok": True, "sources": {}, "dropped": [], "restored": []}
+    sig = tables_sig(tables)
+    result = {"ok": True, "sources": {}, "dropped": [], "restored": [], "reloaded": []}
     try:
         result["restored"] = restore_orphans()
     except (LoadError, OSError) as e:
@@ -575,19 +589,32 @@ def _run_locked(dest: str, sources, tables, keep) -> dict:
             log.error("khong liet ke duoc DB trong kho: %s", e)
             result["ok"] = False
             return result
-        if db in existing and old.get("status") == "ok" and old.get("id") == entry["id"]:
+        same_file = db in existing and old.get("status") == "ok" and old.get("id") == entry["id"]
+        if same_file and not force and old.get("tables_sig") == sig:
             log.info("%s: %s da nap tu %s, bo qua", src, db, entry["name"])
             result["sources"][src] = "da_co"
             continue
+        reload_why = None
+        if same_file:
+            # Cung file nhung nap lai: DB raw bi thay ca -> mes_core ben trong mat theo
+            if force:
+                reload_why = "--force"
+            elif not old.get("tables_sig"):
+                reload_why = "manifest chua co chu ky danh sach bang"
+            else:
+                reload_why = "chu ky danh sach bang lech (%s -> %s)" % (old.get("tables_sig"), sig)
+            log.warning("%s: NAP LAI %s tu %s — %s", src, db, entry["name"], reload_why)
         rec = {"source": src, "file": entry["name"], "id": entry["id"], "live_factory": LIVE[src],
                "status": "loading", "started_at": dt.datetime.now().isoformat(timespec="seconds"),
-               "error": None}
+               "error": None, "tables_sig": sig, "tables_n": len(set(tables))}
         lm["dbs"][db] = rec
         t0 = time.time()
         try:
             load_source(src, entry, rec, tables)
             rec["status"] = "ok"
             result["sources"][src] = "nap_xong"
+            if reload_why:
+                result["reloaded"].append(db)
             log.info("%s: xong %s trong %.0fs", src, db, time.time() - t0)
         except (LoadError, OSError) as e:
             rec["status"] = "error"
@@ -610,11 +637,16 @@ def _run_locked(dest: str, sources, tables, keep) -> dict:
     for n in result["dropped"]:
         lm["dbs"].pop(n, None)
     write_load_manifest(dest, lm)
+    if result["reloaded"]:
+        log.warning("da NAP LAI %s — mes_core trong cac DB nay da mat, chay build_core ngay: "
+                    "python -m app.dw.build_core", ", ".join(result["reloaded"]))
     return result
 
 
-def check(dest: str, sources=("TMS", "DJVN")) -> bool:
-    """DB moi nhat moi nguon: du bang theo TOC luc nap, 0 dong nha may la tren moi bang loi."""
+def check(dest: str, sources=("TMS", "DJVN"), tables=None) -> bool:
+    """DB moi nhat moi nguon: du bang theo TOC luc nap, 0 dong nha may la tren moi bang loi,
+    nap theo dung danh sach `tables` (mac dinh CORE_TABLES, doc luc goi de test thay duoc)."""
+    want_sig = tables_sig(CORE_TABLES if tables is None else tables)
     lm = read_load_manifest(dest)
     names = list_dbs()
     ok = True
@@ -634,6 +666,11 @@ def check(dest: str, sources=("TMS", "DJVN")) -> bool:
             lost = [t for t in expected if t not in have]
             if lost:
                 log.error("%s: %s thieu bang %s", src, db, ", ".join(lost))
+                ok = False
+            # TOC so o tren chi la cua danh sach cu -> bang moi them vao CORE_TABLES khong bao gio duoc kiem
+            if rec.get("tables_sig") != want_sig:
+                log.error("%s: %s nap theo danh sach bang cu (chu ky %s, can %s), chay load_raw",
+                          src, db, rec.get("tables_sig") or "-", want_sig)
                 ok = False
         live = LIVE[src]
         bad_total = 0
@@ -661,7 +698,10 @@ def main(argv=None) -> int:
     ap.add_argument("--dest", default=None,
                     help="thu muc chua drive_manifest.json (mac dinh giong drive_fetch)")
     ap.add_argument("--source", action="append", choices=list(LIVE), help="chi nguon nay (lap lai duoc)")
-    ap.add_argument("--check", action="store_true", help="chi kiem DB moi nhat, khong nap")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="chi kiem DB moi nhat, khong nap")
+    mode.add_argument("--force", action="store_true",
+                      help="nap lai ca khi da nap tu dung file; mat mes_core -> chay build_core ngay sau")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -677,7 +717,7 @@ def main(argv=None) -> int:
             ok = False
         log.info("KIEM: %s", "DAT" if ok else "SAI")
         return 0 if ok else 1
-    res = run(dest, sources)
+    res = run(dest, sources, force=a.force)
     log.info("KET QUA: %s %s, DROP %s", "DU" if res["ok"] else "CO LOI", res["sources"], res["dropped"] or "-")
     return 0 if res["ok"] else 1
 
