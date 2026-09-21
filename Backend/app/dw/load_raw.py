@@ -13,7 +13,8 @@ pg_restore 15, khong doc duoc dump cua pg_dump 16. Vi vay job chay noi co Docker
 
 Nap vao `<ten>_loading` roi moi RENAME: DB `<ten>` luon la ban da loc xong, cau hoi chay giua
 chung khong bao gio thay du lieu nha may khac. Chi DROP/RENAME DB qua parse_raw — kho co the
-nam chung may voi tms_review, djvn_review, sun_mes. Khoa `load_raw.lock` chan hai lan nap chong nhau.
+nam chung may voi tms_review, djvn_review, sun_mes. ANALYZE `<ten>_loading` sau khi loc, truoc khi
+doi ten: build_core chay ngay sau nap can thong ke dung (khong cho autoanalyze). Khoa `load_raw.lock` chan hai lan nap chong nhau.
 
 Chua xu ly (B05): manifest tro file cu hon DW_KEEP ban dang giu -> van nap roi bi xoay vong DROP ngay.
 
@@ -371,6 +372,16 @@ def load_source(source: str, entry: dict, rec: dict, tables=CORE_TABLES) -> None
     rec["tables"] = stats
     log.info("%s: loc %s — xoa %d dong nha may khac, con %d dong", source, live,
              sum(s["deleted"] for s in stats.values()), sum(s["kept"] for s in stats.values()))
+
+    # ANALYZE tay SAU loc, TRUOC doi ten: pg_restore khong nap thong ke, autoanalyze chay tre va
+    # co khi chay truoc DELETE (thong ke con nha may khac) -> build_core ngay sau nap chon ke hoach
+    # sai (TMS fact_production_scan treo > 11 phut ngay 21/09, co thong ke thi 26 s). Lam truoc
+    # RENAME de DB `<db>` vua xuat hien da co thong ke dung.
+    touch_lock()  # ANALYZE TMS that mat vai phut
+    t0 = time.time()
+    psql("ANALYZE", loading)
+    rec["analyze_secs"] = round(time.time() - t0, 1)
+    log.info("%s: ANALYZE %s xong trong %.1f s", source, loading, rec["analyze_secs"])
 
     # Doi ban: cu -> _old, _loading -> ban chinh, roi moi DROP _old. Chet o bat ky buoc nao
     # thi van con it nhat mot ban da loc; restore_orphans() o lan sau tra _old ve neu can.

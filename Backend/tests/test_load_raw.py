@@ -271,6 +271,152 @@ for src, nm in (("TMS", "DJVN_backup_2026-09-18_2230.sql"), ("DJVN", "TMS_backup
 e, why = lr.source_entry({"files": {"DJVN": dict(GOOD, name="DJVN_backup_2026-09-18_2230.sql")}}, "DJVN")
 check("r6 DJVN dung ten -> nhan", e is not None and why is None)
 
+# (an) B03q: ANALYZE phai chay tren _loading SAU moi DELETE loc nha may va TRUOC RENAME.
+# Gia lr.psql/lr._run bang ham ghi loi goi: khong can Docker, bat duoc ca dat ANALYZE sai cho.
+_calls = []
+_AN_TABLES = ("t_md_factory", "t_md_line", "t_user_action_log")
+
+
+class _P:
+    returncode = 0
+    stderr = ""
+
+    def __init__(self, out=""):
+        self.stdout = out
+
+
+def _fake_psql(sql, db="postgres"):
+    _calls.append((sql, db))
+    if sql.startswith("SELECT datname"):
+        return ["raw_tms_20260918"]  # co ban cu -> di ca duong _old
+    if "information_schema" in sql:
+        return [t for t in _AN_TABLES if not (t in lr.NO_FACTORY_FILTER and "columns" in sql)]
+    if sql.startswith("WITH d AS (DELETE"):
+        return ["1"]
+    if sql.startswith("SELECT count(*)"):
+        return ["2"]
+    return []
+
+
+def _fake_run(args, check=True):
+    _calls.append((" ".join(args[:2]), None))
+    if args[:2] == ["pg_restore", "-l"]:
+        return _P("".join("%d; 1259 1 TABLE public %s postgres\n" % (i, t) for i, t in enumerate(_AN_TABLES)))
+    return _P()
+
+
+_orig = (lr.psql, lr._run)
+lr.psql, lr._run = _fake_psql, _fake_run
+an_rec = {}
+try:
+    lr.load_source("TMS", {"name": "TMS_backup_2026-09-18_2210.sql"}, an_rec, tables=_AN_TABLES)
+except Exception as e:  # noqa: BLE001
+    check("an load_source gia khong duoc nem %s: %s" % (type(e).__name__, e), False)
+finally:
+    lr.psql, lr._run = _orig
+sqls = [s for s, _ in _calls]
+i_an = [i for i, (s, db) in enumerate(_calls) if s == "ANALYZE"]
+i_del = [i for i, s in enumerate(sqls) if s.startswith("WITH d AS (DELETE")]
+i_cnt = [i for i, s in enumerate(sqls) if s.startswith("SELECT count(*)")]
+i_ren = [i for i, s in enumerate(sqls) if s.startswith("ALTER DATABASE")]
+check("an ANALYZE dung 1 lan %s" % i_an, len(i_an) == 1)
+if len(i_an) == 1 and i_del and i_ren:
+    check("an ANALYZE tren raw_tms_20260918_loading %r" % (_calls[i_an[0]],),
+          _calls[i_an[0]][1] == "raw_tms_20260918_loading")
+    check("an ANALYZE sau moi DELETE va dem dong", i_an[0] > max(i_del + i_cnt))
+    check("an ANALYZE truoc moi RENAME", i_an[0] < min(i_ren))
+check("an 2 DELETE (bang khong loc bi bo qua) %s" % i_del, len(i_del) == 2)
+check("an 2 RENAME (_old + ban chinh) %s" % i_ren, len(i_ren) == 2)
+check("an analyze_secs la so >= 0 %r" % an_rec.get("analyze_secs"),
+      isinstance(an_rec.get("analyze_secs"), (int, float)) and an_rec["analyze_secs"] >= 0)
+
+
+# (an2) sun-tester B03q: ca co tinh lam hong quanh ANALYZE (gia psql/_run nhu (an)).
+def _an_case(source, fname, dbs, deleted="1", analyze_fails=False, tables=_AN_TABLES):
+    """Chay load_source voi psql gia. Tra (calls, rec, loi_nem_ra)."""
+    calls = []
+
+    def fpsql(sql, db="postgres"):
+        calls.append((sql, db))
+        if sql.startswith("SELECT datname"):
+            return list(dbs)
+        if "information_schema" in sql:
+            return [t for t in tables if not (t in lr.NO_FACTORY_FILTER and "columns" in sql)]
+        if sql.startswith("WITH d AS (DELETE"):
+            return [deleted]
+        if sql.startswith("SELECT count(*)"):
+            return ["2"]
+        if sql == "ANALYZE" and analyze_fails:
+            raise lr.LoadError("psql thoat 2: ERROR: could not resize shared memory segment")
+        return []
+
+    def frun(args, check=True):
+        calls.append((" ".join(args[:2]), None))
+        if args[:2] == ["pg_restore", "-l"]:
+            return _P("".join("%d; 1259 1 TABLE public %s postgres\n" % (i, t) for i, t in enumerate(tables)))
+        return _P()
+
+    saved = (lr.psql, lr._run)
+    lr.psql, lr._run = fpsql, frun
+    rec, err = {}, None
+    try:
+        lr.load_source(source, {"name": fname}, rec, tables=tables)
+    except Exception as e:  # noqa: BLE001
+        err = e
+    finally:
+        lr.psql, lr._run = saved
+    return calls, rec, err
+
+
+def _idx(calls, pred):
+    return [i for i, (s, db) in enumerate(calls) if pred(s, db)]
+
+
+# an2a: ANALYZE loi -> load_source nem LoadError (run() bat duoc), KHONG RENAME/DROP nao sau do:
+# ban chinh cu con nguyen, _loading chua thong ke khong bao gio thanh ban chinh.
+c, r, err = _an_case("TMS", "TMS_backup_2026-09-18_2210.sql", ["raw_tms_20260918"], analyze_fails=True)
+i_an = _idx(c, lambda s, db: s == "ANALYZE")
+check("an2a ANALYZE loi -> nem LoadError (%r)" % (err,), isinstance(err, lr.LoadError))
+check("an2a ANALYZE loi -> khong ALTER/DROP DATABASE nao sau ANALYZE",
+      len(i_an) == 1 and not [s for s, _ in c[i_an[0] + 1:] if s.startswith(("ALTER DATABASE", "DROP DATABASE"))])
+check("an2a ANALYZE loi -> khong ghi analyze_secs %r" % r.get("analyze_secs"), "analyze_secs" not in r)
+check("an2a ANALYZE loi -> rec van co tables (loc da xong)", isinstance(r.get("tables"), dict))
+
+# an2b: nhanh KHONG co ban cu (lan nap dau): 1 RENAME duy nhat _loading -> ban chinh, ANALYZE truoc no
+c, r, err = _an_case("DJVN", "DJVN_backup_2026-09-18_2230.sql", [])
+i_an = _idx(c, lambda s, db: s == "ANALYZE")
+i_ren = _idx(c, lambda s, db: s.startswith("ALTER DATABASE"))
+check("an2b khong ban cu: khong nem (%r)" % (err,), err is None)
+check("an2b khong ban cu: 1 RENAME %s" % i_ren, len(i_ren) == 1
+      and '"raw_djvn_20260918_loading" RENAME TO "raw_djvn_20260918"' in c[i_ren[0]][0] if i_ren else False)
+check("an2b khong ban cu: ANALYZE 1 lan tren raw_djvn_20260918_loading truoc RENAME",
+      len(i_an) == 1 and c[i_an[0]][1] == "raw_djvn_20260918_loading" and i_ren and i_an[0] < i_ren[0])
+check("an2b khong DROP ban chinh/ _old nao", not _idx(c, lambda s, db: s.startswith("DROP DATABASE")))
+
+# an2c: DJVN khong co dong nha may la (DELETE xoa 0 dong) -> ANALYZE van chay (khong phu thuoc so xoa)
+c, r, err = _an_case("DJVN", "DJVN_backup_2026-09-18_2230.sql", ["raw_djvn_20260918"], deleted="0")
+i_an = _idx(c, lambda s, db: s == "ANALYZE")
+check("an2c xoa 0 dong: khong nem (%r), ANALYZE dung 1 lan %s" % (err, i_an), err is None and len(i_an) == 1)
+check("an2c xoa 0 dong: deleted=0 moi bang", all(v["deleted"] == 0 for v in r.get("tables", {}).values()))
+
+# an2d: ANALYZE KHONG bao gio chay tren DB dich/_old/postgres — chi `_loading`; va con _old
+# mo coi tu lan truoc (dbs co ca ban chinh lan _old) thi van ANALYZE truoc moi DROP/RENAME.
+c, r, err = _an_case("TMS", "TMS_backup_2026-09-18_2210.sql", ["raw_tms_20260918", "raw_tms_20260918_old"])
+i_an = _idx(c, lambda s, db: s == "ANALYZE")
+i_ddl = _idx(c, lambda s, db: s.startswith(("ALTER DATABASE", "DROP DATABASE")))
+check("an2d co _old mo coi: khong nem (%r)" % (err,), err is None)
+check("an2d moi ANALYZE deu tren _loading %s" % [c[i] for i in i_an],
+      i_an and all(c[i][1] == "raw_tms_20260918_loading" for i in i_an))
+check("an2d ANALYZE truoc DROP _old / moi RENAME", i_an and i_ddl and i_an[0] < min(i_ddl))
+
+# an2e: chi co bang khong loc (t_user_action_log) -> 0 DELETE nhung van ANALYZE truoc RENAME
+c, r, err = _an_case("TMS", "TMS_backup_2026-09-18_2210.sql", [], tables=("t_user_action_log",))
+i_an = _idx(c, lambda s, db: s == "ANALYZE")
+i_ren = _idx(c, lambda s, db: s.startswith("ALTER DATABASE"))
+check("an2e chi bang khong loc: khong nem (%r), 0 DELETE, ANALYZE 1 lan truoc RENAME" % (err,),
+      err is None and not _idx(c, lambda s, db: s.startswith("WITH d AS")) and len(i_an) == 1
+      and i_ren and i_an[0] < i_ren[0])
+
 
 # --------------------------------------------------------------------------- (b) Docker
 def sh(args, **kw):
@@ -349,6 +495,19 @@ def docker_part():
         rec = lm["dbs"].get("raw_tms_20260918") or {}
         check("manifest missing", rec.get("missing") == ["t_md_plant", "t_md_team"])
         check("manifest so dong", rec.get("tables", {}).get("t_md_line") == {"deleted": 4, "kept": 3})
+        # B03q: ANALYZE tay da chay (bang 7 dong duoi nguong autoanalyze 50 dong -> khong nham),
+        # va chay SAU DELETE: thong ke chi con nha may song, khong NULL. Truoc DELETE, MCV se co
+        # ca FAC01 lan DJVN1 (moi gia tri lap >= 2 lan) va null_frac > 0.
+        for db, live in (("raw_tms_20260918", "FAC01"), ("raw_djvn_20260918", "DJVN1")):
+            never = lr.psql("SELECT relname FROM pg_stat_user_tables WHERE last_analyze IS NULL", db)
+            check("B03q %s moi bang da ANALYZE (chua: %s)" % (db, never), never == [])
+            st = lr.psql("SELECT coalesce(most_common_vals::text,'-') || ' ' || null_frac FROM pg_stats "
+                         "WHERE schemaname='public' AND tablename='t_production_scan' "
+                         "AND attname='i_factory_code'", db)
+            check("B03q %s pg_stats chi con %s, null_frac 0: %s" % (db, live, st),
+                  st == ["{%s} 0" % live])
+        check("B03q manifest analyze_secs >= 0 %r" % rec.get("analyze_secs"),
+              isinstance(rec.get("analyze_secs"), (int, float)) and rec["analyze_secs"] >= 0)
         check("check DAT", lr.check(tmp) is True)
         check("main --check thoat 0", lr.main(["--dest", tmp, "--check"]) == 0)
 
