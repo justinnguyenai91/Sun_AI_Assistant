@@ -56,7 +56,8 @@ FACTORY_COL = "i_factory_code"
 NO_FACTORY_FILTER = frozenset({"t_user_action_log", "t_common_code"})
 
 # Muc 2 docs/kho-du-lieu-MES.md. Tai lieu ghi "34 bang" nhung liet ke tach cac cap "+" thanh
-# 55 ten, +1 (B03c), +16 (duyet 21/09) = 72 ten; bang khong co trong dump thi ghi `missing`.
+# 55 ten, +1 (B03c), +16 (duyet 21/09), +1 t_md_uom (B03y) = 73 ten; bang khong co trong dump thi
+# ghi `missing`.
 # +1 (B03c): t_model_process_defect — tai lieu bo sot. Loi cong doan co hai bang con: serial (moi
 # dong mot san pham) va model (giu SO LUONG hong); thieu bang model thi so luong loi dang ky theo
 # model bi coi la 1. Co i_factory_code nen loc nha may nhu moi bang khac (DDL doc tu djvn_review).
@@ -67,6 +68,10 @@ CORE_TABLES = (
     "t_md_equipment_id", "t_md_material_group", "t_md_material_master", "t_md_bom",
     "t_md_flatting_bom", "t_partner_code", "t_md_supplier", "t_md_shift_info", "t_md_tact_time",
     "t_md_defect_symptom_detail", "t_md_defect_cause_detail", "t_md_loss_master", "t_loss_cause",
+    # B03y (duyet 21/09): bang TEN don vi — master.i_main_unit tro vao i_uom_id, dung de suy don vi
+    # ton line rong. Khong phai t_md_unit_id (bang ID, master.i_unit_id_id). Co i_factory_code o ca
+    # hai dump nen loc nha may nhu bang thuong.
+    "t_md_uom",
     # su kien
     "t_md_production_order", "t_production_order_detail",
     "t_production_scan",

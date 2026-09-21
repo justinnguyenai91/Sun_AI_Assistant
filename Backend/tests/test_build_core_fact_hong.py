@@ -1012,7 +1012,8 @@ def docker_part():
             ("current_qty", [("k.line, %s, k.closing_qty::numeric" % unit_expr, "k.line, %s, k.current_qty::numeric" % unit_expr)],
              "scope=line lech raw o 1 thang: 2026-08 closing_qty 1554 != raw 25"),
             # bo suy don vi: 7101 tach thanh nhom '' rieng
-            ("bo_suy_don_vi", [("coalesce(lu.unit, k.unit)  AS unit", "k.unit AS unit")],
+            # (B03y: bieu thuc co them buoc danh muc cu)
+            ("bo_suy_don_vi", [("coalesce(cu.unit, lu.unit, k.unit)           AS unit", "k.unit AS unit")],
              "scope=line lech raw o 1 thang: 2026-08 2 nhom != raw 1 khoa"),
             # suy don vi ca o scope khac line: kho 7001 (rong) bi gan EA
             ("suy_khac_scope", [("LEFT JOIN lu ON k.scope = 'line' AND", "LEFT JOIN lu ON")],

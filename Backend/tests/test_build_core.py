@@ -301,12 +301,23 @@ check("stock: khoa gom co don vi da chuan hoa cach viet o ca 4 nhanh",
       "group by scope, month, material_code, location, unit )" in _stk
       and _stk.count("upper(trim(coalesce(k.unit_id, '')))") == 4
       and "upper(trim(coalesce(k.unit_id, ''))) as unit" in _stk)
-# Don vi rong o ton line -> don vi DUY NHAT cua vat tu tren cac dong line khac; noi qua bang da gom theo ma
+# Don vi rong o ton line (B03y, chu san pham 21/09): danh muc -> don vi DUY NHAT cua vat tu tren cac
+# dong line khac -> rong; ca hai deu noi qua bang da gom theo ma
 check("stock: suy don vi line tu don vi duy nhat cua vat tu",
       bc.STOCK_UNIT_FILL_SCOPES == ("line",)
       and "where scope = 'line' and unit <> '' group by material_code having count(distinct unit) = 1" in _stk
-      and "coalesce(lu.unit, k.unit) as unit" in _stk and "(lu.unit is not null) as unit_filled" in _stk
+      and "coalesce(cu.unit, lu.unit, k.unit) as unit" in _stk
+      and "(cu.unit is not null or lu.unit is not null) as unit_filled" in _stk
       and "bool_or(unit_filled) as unit_filled" in _stk)
+# Danh muc: khoa ngoai (i_main_unit, main_i_factory_code) -> t_md_uom; khong dung bang ID t_md_unit_id;
+# bo DELETED (giu HIDDEN); gom theo i_code, chi ma co MOT don vi
+check("stock: buoc danh muc noi dung khoa ngoai t_md_uom, gom theo ma",
+      "from public.t_md_material_master m join public.t_md_uom u on u.i_uom_id = m.i_main_unit "
+      "and u.i_factory_code = m.main_i_factory_code" in _stk
+      and "where m.i_state <> 'deleted' and trim(u.i_code) <> '' group by m.i_code "
+          "having count(distinct upper(trim(u.i_code))) = 1" in _stk
+      and "min(upper(trim(u.i_code))) as unit" in _stk
+      and "t_md_unit_id" not in _stk and "i_unit_id_id" not in _stk and "hidden" not in _stk)
 # Nhan kho khong the trung trong mot nha may: giu dong id nho nhat moi (thang, nhan); dong khong nhan giu het
 check("stock: khu nhan trung o kho, loc truoc khu sau",
       bc.STOCK_LABEL_SCOPES == ("warehouse",)
@@ -347,10 +358,13 @@ check("stock: thang kiem regex truoc ::date, chuoi sai -> loi",
       "case when month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then (month || '-01')::date" in _stk
       and "else ('thang-sai:' || month)::date end as month_start" in _stk)
 # Danh muc vat tu/doi tac trung ma lam phinh dong (TMS kho 156.456 -> 167.166)
-check("stock: khong join danh muc, phep noi duy nhat la lu (da gom theo ma)",
-      re.findall(r"\bjoin\b", _stk) == ["join"]
+# -> chi noi bang da gom theo ma (cu, lu); JOIN duy nhat voi danh muc nam TRONG cu (truoc GROUP BY)
+check("stock: khong join thang danh muc, chi noi cu/lu (da gom theo ma)",
+      re.findall(r"\bjoin\b", _stk) == ["join", "join", "join"]
+      and "left join cu on k.scope = 'line' and k.unit = '' and cu.material_code = k.material_code" in _stk
       and "left join lu on k.scope = 'line' and k.unit = '' and lu.material_code = k.material_code" in _stk
-      and "dim_material" not in _stk and "t_partner_code" not in _stk and "t_md_material_master" not in _stk)
+      and _stk.count("t_md_material_master") == 1 and _stk.count("join public.") == 1
+      and "dim_material" not in _stk and "t_partner_code" not in _stk)
 # lot_no / i_dte_log_i chi duoc dung lam khoa/thu tu khu trung gia cong (dung mot lan moi cot), khong ra cot.
 # Cot dau ra da kiem bang information_schema o phan Docker.
 check("stock: khong lay bin/zone/nguoi ghi; lot/gio ghi chi trong khoa khu trung gia cong",
@@ -500,6 +514,9 @@ def seed(db, fac):
     ins("t_md_material_master", i_material_master_id=41, i_material_group_id=1, i_code="M1", i_name="m1b",
         i_state="RUNNING")
     ins("t_md_material_master", i_material_master_id=42, i_code="M2", i_name="m2", i_state="HIDDEN")
+    # B03y: M5 co don vi danh muc (i_main_unit -> t_md_uom 'Kg ') -> dong ton line rong 7106 lay KG
+    ins("t_md_material_master", i_material_master_id=43, i_code="M5", i_name="m5", i_state="RUNNING", i_main_unit=1)
+    ins("t_md_uom", i_uom_id=1, i_code="Kg ", i_name="kilogram", i_state="RUNNING")
     ins("t_md_flatting_bom", i_bom_id=50, material_top_model_code_id=40, material_parent_code_id=40,
         material_child_code_id=42, level=1, total_qty=2.5, i_state="RUNNING")
     ins("t_md_flatting_bom", i_bom_id=51, material_top_model_code_id=40, material_parent_code_id=42,
@@ -663,7 +680,8 @@ def seed(db, fac):
     stk(wh, 7008, stock="WH1", month="2026-05", closing_qty=100)
     # Line: 7100 + 7101 trung Y HET (raw DJVN that co 28 nhom) -> cong ca hai, dem vao stock_dup;
     # 7102 don vi rong, M1 tren line chi co EA -> lay EA, unit_filled; ton am -> chi log;
-    # M4 co EA (08) va KG (07) -> 7105 rong KHONG doan, giu ''; M5 chi co dong rong -> giu '';
+    # M4 co EA (08) va KG (07), khong co don vi danh muc -> 7105 rong KHONG doan, giu '';
+    # M5 chi co dong rong nhung danh muc ghi 'Kg ' (B03y) -> 7106 lay KG tu danh muc;
     # 7107 don vi la 'BA' -> giu nguyen, chi dem
     stk(ln, 7100, line="L01", production_line="PL1", closing_qty=20)
     stk(ln, 7101, line="L01", production_line="PL1", closing_qty=20)
@@ -739,8 +757,8 @@ def docker_part():
             check("%s nhom thiet bi qua equipment_code" % db,
                   q("SELECT string_agg(equipment_group_code, ',' ORDER BY equipment_id) FROM mes_core.dim_equipment")
                   == ["EG5,EG5"])
-            check("%s material 3 dong, ma trung giu" % db,
-                  q("SELECT count(*), count(DISTINCT material_code) FROM mes_core.dim_material") == ["3|2"])
+            check("%s material 4 dong, ma trung giu" % db,
+                  q("SELECT count(*), count(DISTINCT material_code) FROM mes_core.dim_material") == ["4|3"])
             check("%s bom ma vat tu" % db, q("SELECT top_code||parent_code||child_code||level||'|'||total_qty "
                                              "FROM mes_core.dim_bom ORDER BY bom_id") == ["M1M1M21|2.5", "M1M2M12|5"])
             check("%s partner 2 dong" % db, q("SELECT count(*) FROM mes_core.dim_partner") == ["2"])
@@ -962,7 +980,7 @@ def docker_part():
                     "FROM mes_core.fact_stock_month")
                   == ["line:2026-07:M4:L01:KG:false:2:1:false,line:2026-08:M1:L01:EA:false:40:2:true,"
                       "line:2026-08:M1:L02:EA:true:-2:1:true,line:2026-08:M4:L01::false:3:1:true,"
-                      "line:2026-08:M4:L01:EA:false:1:1:true,line:2026-08:M5:L03::false:4:1:true,"
+                      "line:2026-08:M4:L01:EA:false:1:1:true,line:2026-08:M5:L03:KG:true:4:1:true,"
                       "line:2026-08:M6:L01:BA:false:5:1:true,"
                       "maintenance:2026-06:M3:MT1:EA:false:0:1:false,maintenance:2026-07:M3:MT1:EA:false:4:1:true,"
                       "supplier:2026-07:M1:PT60:KG:false:4:1:false,supplier:2026-08:M1:PT60:KG:false:11.25:2:true," + wh05 +
@@ -993,9 +1011,13 @@ def docker_part():
                                                  "maintenance": "2026-07"}
                   and st.get("stock_nonpositive") == {"warehouse": (0, 0), "line": (1, 0), "supplier": (0, 0),
                                                       "maintenance": (0, 1)}
-                  and st.get("stock_unit_empty") == {"warehouse": 1, "line": 2, "supplier": 0, "maintenance": 0}
-                  and st.get("stock_unit_filled_rows") == {"warehouse": 0, "line": 1, "supplier": 0, "maintenance": 0}
-                  and st.get("stock_unit_empty_rows") == {"warehouse": 1, "line": 2, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_empty") == {"warehouse": 1, "line": 1, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_filled_rows") == {"warehouse": 0, "line": 2, "supplier": 0, "maintenance": 0}
+                  # B03y: 7106 (M5) tu danh muc, 7102 (M1) tu dong line khac
+                  and st.get("stock_unit_filled_catalog") == {"warehouse": 0, "line": 1, "supplier": 0,
+                                                              "maintenance": 0}
+                  and st.get("stock_unit_filled_line") == {"warehouse": 0, "line": 1, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_empty_rows") == {"warehouse": 1, "line": 1, "supplier": 0, "maintenance": 0}
                   and st.get("stock_unit_odd") == {"line": {"BA": 1}}
                   and st.get("stock_dup") == {"line": (1, 1, "20"), "maintenance": (0, 0, "0")}
                   # gia cong: 1 nhom trung khoa (7200/7198), bo 1 dong, khac so luong (1.5 vs 9)

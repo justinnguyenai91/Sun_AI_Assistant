@@ -874,20 +874,31 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
         rows = ("(SELECT DISTINCT ON (%s) k.month, k.material_code, k.%s, k.unit_id, k.closing_qty FROM public.%s k "
                 "WHERE %s ORDER BY %s, k.i_dte_log_i DESC, k.%s DESC) k" % (dk, loc, src, cond, dk, key))
         where = "true"
-    join, fill = "", "NULL::text"
+    join, cat, fill = "", "NULL::text", "NULL::text"
     if scope in STOCK_UNIT_FILL_SCOPES:
-        # Don vi DUY NHAT cua vat tu tren cac dong khac cung scope; gom san theo ma -> noi khong nhan dong
-        join = (" LEFT JOIN (SELECT material_code AS mc, min(upper(trim(unit_id))) AS u FROM public.%s k WHERE %s "
-                "AND nullif(trim(unit_id), '') IS NOT NULL GROUP BY material_code "
-                "HAVING count(DISTINCT upper(trim(unit_id))) = 1) f ON f.mc = k.material_code" % (src, cond))
-        fill = "f.u"
+        # Buoc 1 — danh muc (B03y): cap (ma, don vi) KHAC NHAU cua danh muc khong DELETED tro duoc toi
+        # t_md_uom qua khoa ngoai (i_main_unit, main_i_factory_code); ma nao dung mot cap -> dung.
+        # core_70 dung JOIN + count(DISTINCT) + min(); o day DISTINCT roi count(*) de sai mot ben la lech.
+        join = (" LEFT JOIN (SELECT d.code AS mc, max(d.u) AS u FROM (SELECT DISTINCT m.i_code AS code, "
+                "upper(trim(uo.i_code)) AS u FROM public.t_md_material_master m, public.t_md_uom uo "
+                "WHERE uo.i_uom_id = m.i_main_unit AND uo.i_factory_code = m.main_i_factory_code "
+                "AND m.i_state IS DISTINCT FROM 'DELETED' AND nullif(trim(uo.i_code), '') IS NOT NULL) d "
+                "GROUP BY d.code HAVING count(*) = 1) c ON c.mc = k.material_code")
+        # Buoc 2 — don vi DUY NHAT cua vat tu tren cac dong khac cung scope; gom san theo ma -> noi khong
+        # nhan dong
+        join += (" LEFT JOIN (SELECT material_code AS mc, min(upper(trim(unit_id))) AS u FROM public.%s k WHERE %s "
+                 "AND nullif(trim(unit_id), '') IS NOT NULL GROUP BY material_code "
+                 "HAVING count(DISTINCT upper(trim(unit_id))) = 1) f ON f.mc = k.material_code" % (src, cond))
+        cat, fill = "c.u", "coalesce(c.u, f.u)"
     empty = "nullif(trim(k.unit_id), '') IS NULL"
+    # Cot: scope|thang|dong|tong|khoa|suy duoc (tong)|van rong|suy tu danh muc
     return ("SELECT %s || '|' || coalesce(k.month, '<NULL>') || '|' || count(*) || '|' "
             "|| coalesce(sum(k.closing_qty::numeric)::text, '<NULL>') || '|' "
             "|| count(DISTINCT (k.material_code, k.%s, coalesce(nullif(upper(trim(k.unit_id)), ''), %s, ''))) || '|' "
             "|| count(*) FILTER (WHERE %s AND %s IS NOT NULL) || '|' || count(*) FILTER (WHERE %s AND %s IS NULL) "
+            "|| '|' || count(*) FILTER (WHERE %s AND %s IS NOT NULL) "
             "FROM %s%s WHERE %s GROUP BY k.month"
-            % (lr._lit(scope), loc, fill, empty, fill, empty, fill, rows, join, where))
+            % (lr._lit(scope), loc, fill, empty, fill, empty, fill, empty, cat, rows, join, where))
 
 
 def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
@@ -918,19 +929,22 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
         errs.append("%s co scope la: %s" % (t, ", ".join(odd)))
     # Bon bang raw trong MOT lenh psql (moi lenh la mot `docker exec`, ~0,3 giay)
     raw_all = {}
-    filled, still_empty = {}, {}
+    filled, still_empty, from_cat = {}, {}, {}
     for row in _psql(" UNION ALL ".join(_raw_stock_sql(scope, cond) for scope in STOCK_SOURCE), db):
-        sc, m, n, s, n_key, n_fill, n_empty = row.split("|")
+        sc, m, n, s, n_key, n_fill, n_empty, n_cat = row.split("|")
         raw_all.setdefault(sc, {})[m] = (int(n), s, int(n_key))
         filled[sc] = filled.get(sc, 0) + int(n_fill)
         still_empty[sc] = still_empty.get(sc, 0) + int(n_empty)
+        from_cat[sc] = from_cat.get(sc, 0) + int(n_cat)
+    # Tach nguon suy (B03y): danh muc thang truoc, phan con lai la tu dong line khac cua cung vat tu
+    from_line = {sc: filled[sc] - from_cat.get(sc, 0) for sc in filled}
     for sc in sorted(filled):
         if filled[sc] or still_empty[sc]:
-            # Don vi suy tu dong khac cua chinh vat tu do (chu san pham 21/09); con rong = vat tu khong co
-            # dong nao khac hoac co hon mot don vi -> khong doan
+            # Thu tu chu san pham 21/09: danh muc -> don vi duy nhat tren line -> rong. Con rong = vat tu
+            # khong co don vi danh muc duy nhat va khong co / co hon mot don vi tren line -> khong doan
             log.log(logging.WARNING if still_empty[sc] else logging.INFO,
-                    "  %s scope=%s: %d dong raw don vi rong da lay don vi cua vat tu, %d dong van rong",
-                    t, sc, filled[sc], still_empty[sc])
+                    "  %s scope=%s: %d dong raw don vi rong da suy don vi (danh muc %d, line %d), %d dong van rong",
+                    t, sc, filled[sc], from_cat.get(sc, 0), from_line[sc], still_empty[sc])
     # Dong bi moc go-live loai (theo scope x thang): khong loi, nhung phai in ra de khong mat dau
     before = {}
     mark = GO_LIVE_MONTH.get(factory)
@@ -1064,6 +1078,7 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
     if stats is not None:
         stats.update(stock_by_scope=by_scope, stock_latest=latest, stock_nonpositive=nonpos,
                      stock_unit_empty=unit_empty, stock_unit_filled_rows=filled, stock_unit_empty_rows=still_empty,
+                     stock_unit_filled_catalog=from_cat, stock_unit_filled_line=from_line,
                      stock_unit_odd=unit_odd, stock_dup=dup, stock_before_go_live=before, stock_label_dup=label_dup,
                      stock_supplier_dup=supplier_dup)
     return errs
@@ -1134,6 +1149,8 @@ def check(sources) -> bool:
         sd = stats.get("stock_dup") or {}
         sf = stats.get("stock_unit_filled_rows") or {}
         se = stats.get("stock_unit_empty_rows") or {}
+        sfc = stats.get("stock_unit_filled_catalog") or {}
+        sfl = stats.get("stock_unit_filled_line") or {}
         bg = stats.get("stock_before_go_live") or {}
         lb = stats.get("stock_label_dup") or {}
         su = stats.get("stock_supplier_dup")
@@ -1144,7 +1161,8 @@ def check(sources) -> bool:
                  ", ".join("%s %d/%d/%d" % ((k,) + v) for k, v in sorted(lb.items())) or "?",
                  "%d/%d/%d" % su if su else "?",
                  ", ".join("%s %d nhom +%s" % (k, v[0], v[2]) for k, v in sorted(sd.items()) if v[0]) or "0",
-                 ", ".join("%s %d/%d" % (k, sf[k], se.get(k, 0)) for k in sorted(sf) if sf[k] or se.get(k)) or "0",
+                 ", ".join("%s %d/%d (danh muc %d, line %d)" % (k, sf[k], se.get(k, 0), sfc.get(k, 0), sfl.get(k, 0))
+                           for k in sorted(sf) if sf[k] or se.get(k)) or "0",
                  ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(bg.items())) or "0")
     return ok
 

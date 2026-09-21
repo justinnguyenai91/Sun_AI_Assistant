@@ -87,8 +87,12 @@ check("db_name bo ngay chu so Unicode", lr.db_name("TMS", "TMS_backup_2026-09-1ï
 
 check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
-# 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t)
-check("CORE_TABLES 72 ten", len(lr.CORE_TABLES) == 72)
+# 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t) + t_md_uom (B03y)
+check("CORE_TABLES 73 ten", len(lr.CORE_TABLES) == 73)
+# B03y: bang TEN don vi (khong phai t_md_unit_id), co i_factory_code o ca hai dump -> loc nha may
+check("t_md_uom trong CORE_TABLES", "t_md_uom" in lr.CORE_TABLES)
+check("t_md_uom khong nam trong NO_FACTORY_FILTER", "t_md_uom" not in lr.NO_FACTORY_FILTER)
+check("khong nap t_md_unit_id (bang ID, khong co ten)", "t_md_unit_id" not in lr.CORE_TABLES)
 # Dung muc "Khong nap o G9": cam bang nhan (tien to) va _history; t_inspection_gr_label_result
 # la ket qua kiem nhap theo nhan, khong phai bang nhan nen khong bi chan
 check("CORE_TABLES khong co _history/bang nhan", not [
@@ -114,7 +118,7 @@ check("CORE_TABLES ten thuong dang t_[a-z0-9_]", not [
     t for t in lr.CORE_TABLES if not isinstance(t, str) or re.fullmatch(r"t_[a-z0-9_]+", t) is None])
 check("16 bang moi doi chu ky so voi 56 ten cu",
       lr.tables_sig([t for t in lr.CORE_TABLES if t not in NEW_21_09]) != lr.tables_sig(lr.CORE_TABLES)
-      and len([t for t in lr.CORE_TABLES if t not in NEW_21_09]) == 56)
+      and len([t for t in lr.CORE_TABLES if t not in NEW_21_09 and t != "t_md_uom"]) == 56)
 check("chi t_common_code trong 16 bang moi la khong loc",
       set(NEW_21_09) & set(lr.NO_FACTORY_FILTER) == {"t_common_code"})
 

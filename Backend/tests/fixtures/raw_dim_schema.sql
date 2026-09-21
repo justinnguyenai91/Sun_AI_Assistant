@@ -1113,6 +1113,26 @@ CREATE TABLE public.t_maintenance_stock_closing_report_closing_qty (
 
 
 --
+-- Name: t_md_uom; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_uom (
+    i_uom_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_global_standard_code character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

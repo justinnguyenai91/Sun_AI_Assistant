@@ -260,6 +260,153 @@ def main():
         q("DELETE FROM public.%s WHERE %s_id BETWEEN 400 AND 421" % (sp, sp[2:]))
         bc.build_db(dj, "DJVN1")
 
+        # (s7) B03y — don vi danh muc cho ton line rong (chu san pham 21/09): danh muc -> don vi duy nhat
+        # tren line -> rong. Danh muc = master.i_main_unit -> t_md_uom (i_uom_id, i_factory_code). Dong
+        # co don vi dat o L1, dong rong o L2 de moi dong mot nhom (thay ro dong nao duoc suy gi).
+        def uom(uid, code, **kw):
+            insert(dj, "t_md_uom", "DJVN1", i_uom_id=uid, i_code=code, i_name=code, i_state="RUNNING", **kw)
+
+        def mm(mid, code, unit, **kw):
+            kw.setdefault("i_state", "RUNNING")
+            insert(dj, "t_md_material_master", "DJVN1", i_material_master_id=mid, i_code=code, i_name=code,
+                   i_main_unit=unit, **kw)
+        uom(11, "PCS")
+        uom(12, "EA")
+        uom(13, "SET", i_factory_code="FAC01")   # chi co o nha may khac
+        uom(14, "ea ")                           # khac id, cung ten voi 12 sau upper/trim
+        uom(15, "Kg")
+        # (a) danh muc PCS thang line EA; dong da co don vi (EA) giu nguyen so MES
+        mm(501, "C1", 11)
+        s(ln, 501, line="L1", material_code="C1", unit_id="EA", closing_qty=1)
+        s(ln, 502, line="L2", material_code="C1", unit_id="", closing_qty=2)
+        # (b) mot ma hai dong danh muc hai don vi -> bo danh muc, roi ve luat line (KG); khong co line -> ''
+        mm(503, "C2", 11)
+        mm(504, "C2", 12)
+        s(ln, 503, line="L1", material_code="C2", unit_id="KG", closing_qty=1)
+        s(ln, 504, line="L2", material_code="C2", unit_id=None, closing_qty=2)
+        mm(505, "C2b", 11)
+        mm(506, "C2b", 12)
+        s(ln, 505, line="L2", material_code="C2b", unit_id="", closing_qty=2)
+        # (c) danh muc DELETED (PCS) bo, HIDDEN (EA) dung; line KG thua (DELETED lot vao -> hai don vi -> KG)
+        mm(507, "C3", 11, i_state="DELETED")
+        mm(508, "C3", 12, i_state="HIDDEN")
+        s(ln, 507, line="L1", material_code="C3", unit_id="KG", closing_qty=1)
+        s(ln, 508, line="L2", material_code="C3", unit_id="", closing_qty=2)
+        # (d) uom 13 chi co o FAC01 trong khi master tro (13, DJVN1) -> khong noi -> luat line KG;
+        #     uom thieu (99) / i_main_unit NULL, khong co line -> ''
+        mm(509, "C4", 13)
+        s(ln, 509, line="L1", material_code="C4", unit_id="KG", closing_qty=1)
+        s(ln, 510, line="L2", material_code="C4", unit_id="", closing_qty=2)
+        mm(511, "C5", 99)
+        s(ln, 511, line="L2", material_code="C5", unit_id="", closing_qty=2)
+        mm(512, "C5b", None)
+        s(ln, 512, line="L2", material_code="C5b", unit_id="", closing_qty=2)
+        # (e) ba dong danh muc cung mot don vi (12 'EA', 14 'ea ') -> EA, KHONG nhan dong ton
+        mm(513, "C6", 12)
+        mm(514, "C6", 12, i_state="HIDDEN")
+        mm(515, "C6", 14)
+        s(ln, 513, line="L2", material_code="C6", unit_id="", closing_qty=2)
+        # (f) 'Kg' -> 'KG'
+        mm(516, "C7", 15)
+        s(ln, 516, line="L2", material_code="C7", unit_id=" ", closing_qty=2)
+        # (g) danh muc co don vi nhung kho/NCC/bao tri rong -> khong suy (chi line)
+        mm(517, "C8", 11)
+        s(ln, 517, line="L2", material_code="C8", unit_id="", closing_qty=2)
+        s(wh, 517, stock="WH1", material_code="C8", unit_id="", closing_qty=3)
+        s(sp, 517, supplier="P1", material_code="C8", unit_id=None, closing_qty=4)
+        s(mt, 517, stock="MT1", material_code="C8", unit_id="", closing_qty=5)
+        bc.build_db(dj, "DJVN1")
+        st = {}
+        e = stock_errs(dj, "DJVN1", st)
+        check("(s7) --check khong loi ton voi don vi danh muc %s" % e, e == [])
+        got = rows(dj, "scope='line' AND material_code LIKE 'C%'")
+        check("(s7) a/b/c/d/e/f don vi danh muc -> line -> rong %s" % got,
+              got == "line:2026-08:C1:L1:EA:false:1:1:true,line:2026-08:C1:L2:PCS:true:2:1:true,"
+                     "line:2026-08:C2:L1:KG:false:1:1:true,line:2026-08:C2:L2:KG:true:2:1:true,"
+                     "line:2026-08:C2b:L2::false:2:1:true,"
+                     "line:2026-08:C3:L1:KG:false:1:1:true,line:2026-08:C3:L2:EA:true:2:1:true,"
+                     "line:2026-08:C4:L1:KG:false:1:1:true,line:2026-08:C4:L2:KG:true:2:1:true,"
+                     "line:2026-08:C5:L2::false:2:1:true,line:2026-08:C5b:L2::false:2:1:true,"
+                     "line:2026-08:C6:L2:EA:true:2:1:true,line:2026-08:C7:L2:KG:true:2:1:true,"
+                     "line:2026-08:C8:L2:PCS:true:2:1:true")
+        got = rows(dj, "scope <> 'line' AND material_code = 'C8'")
+        check("(s7g) kho/NCC/bao tri khong lay don vi danh muc %s" % got,
+              got == "maintenance:2026-08:C8:MT1::false:5:1:true,supplier:2026-08:C8:P1::false:4:1:true,"
+                     "warehouse:2026-08:C8:WH1::false:3:1:false")
+        # line cu (s3): M7, M10 suy tu line, M8, M9 rong. Moi: danh muc C1 C3 C6 C7 C8; line C2 C4;
+        # rong C2b C5 C5b
+        check("(s7) stats nguon suy line: danh muc 5, line 4, rong 5 %s" % {
+                  k: st.get(k) for k in ("stock_unit_filled_catalog", "stock_unit_filled_line", "stock_unit_empty_rows")},
+              (st.get("stock_unit_filled_catalog") or {}).get("line") == 5
+              and (st.get("stock_unit_filled_line") or {}).get("line") == 4
+              and (st.get("stock_unit_filled_rows") or {}).get("line") == 9
+              and (st.get("stock_unit_empty_rows") or {}).get("line") == 5
+              and (st.get("stock_unit_filled_catalog") or {}).get("warehouse") == 0)
+        q("DELETE FROM public.%s WHERE %s_id BETWEEN 501 AND 517" % (ln, ln[2:]))
+        for tb in (wh, sp, mt):
+            q("DELETE FROM public.%s WHERE %s_id = 517" % (tb, tb[2:]))
+        bc.build_db(dj, "DJVN1")
+
+        # (s8) B03y — nguoi kiem thu doc lap: ten don vi chi toan khoang trang, co khoang trang cuoi/ky tu
+        # Unicode, dong suy gop vao nhom da co cung don vi, moc go-live, ma lech khoang trang, uom DELETED.
+        uom(21, "   ")                           # ten don vi chi toan khoang trang -> coi nhu khong co
+        uom(22, "Vrms/rpm ")                     # co that trong raw 20/09 (TMS 43, DJVN 101)
+        uom(23, "mΩ")                            # ky tu khong ASCII -> upper() on dinh
+        insert(dj, "t_md_uom", "DJVN1", i_uom_id=24, i_code="BOX", i_name="BOX", i_state="DELETED")  # load_raw khong bo dong DELETED cua t_md_uom
+        # (a) ten uom rong -> bo danh muc, roi ve luat line (KG)
+        mm(601, "D1", 21)
+        s(ln, 601, line="L1", material_code="D1", unit_id="KG", closing_qty=1)
+        s(ln, 602, line="L2", material_code="D1", unit_id="", closing_qty=2)
+        # (b) 'Vrms/rpm ' -> 'VRMS/RPM'; (c) 'mΩ' -> 'MΩ'
+        mm(603, "D2", 22)
+        s(ln, 603, line="L2", material_code="D2", unit_id="", closing_qty=2)
+        mm(604, "D3", 23)
+        s(ln, 604, line="L2", material_code="D3", unit_id=None, closing_qty=2)
+        # (d) dong suy PCS gop vao nhom PCS da co cung line -> MOT nhom, src_rows 2, unit_filled true
+        mm(605, "D4", 11)
+        s(ln, 605, line="L1", material_code="D4", unit_id="Pcs", closing_qty=1)
+        s(ln, 606, line="L1", material_code="D4", unit_id="", closing_qty=2)
+        # (e) moc go-live: dong KG thang 2026-05 (bi loai) KHONG duoc dung lam don vi line; dong rong 2026-05
+        #     co danh muc cung bi loai han (khong vao core)
+        s(ln, 607, line="L1", material_code="D5", month="2026-05", unit_id="KG", closing_qty=1)
+        s(ln, 608, line="L2", material_code="D5", unit_id="", closing_qty=2)
+        mm(609, "D6", 11)
+        s(ln, 609, line="L2", material_code="D6", month="2026-05", unit_id="", closing_qty=2)
+        # (f) ma ton co khoang trang cuoi ('D7 ') khong khop i_code 'D7' -> khong lay danh muc (noi dung ma)
+        mm(610, "D7", 11)
+        s(ln, 610, line="L2", material_code="D7 ", unit_id="", closing_qty=2)
+        # (g) uom DELETED: danh muc tro vao uom DELETED
+        mm(611, "D8", 24)
+        s(ln, 611, line="L2", material_code="D8", unit_id="", closing_qty=2)
+        # (h) hai thang cung rong, cung danh muc EA -> ca hai suy EA, is_latest dung
+        mm(612, "D9", 12)
+        s(ln, 612, line="L2", material_code="D9", month="2026-07", unit_id="", closing_qty=1)
+        s(ln, 613, line="L2", material_code="D9", unit_id="", closing_qty=2)
+        bc.build_db(dj, "DJVN1")
+        st = {}
+        e = stock_errs(dj, "DJVN1", st)
+        check("(s8) --check khong loi ton %s" % e, e == [])
+        got = rows(dj, "scope='line' AND material_code LIKE 'D%' AND material_code <> 'D8'")
+        check("(s8) a..f,h don vi danh muc bien %s" % got,
+              got == "line:2026-07:D9:L2:EA:true:1:1:false,"
+                     "line:2026-08:D1:L1:KG:false:1:1:true,line:2026-08:D1:L2:KG:true:2:1:true,"
+                     "line:2026-08:D2:L2:VRMS/RPM:true:2:1:true,line:2026-08:D3:L2:MΩ:true:2:1:true,"
+                     "line:2026-08:D4:L1:PCS:true:3:2:true,line:2026-08:D5:L2::false:2:1:true,"
+                     "line:2026-08:D7 :L2::false:2:1:true,line:2026-08:D9:L2:EA:true:2:1:true")
+        got = rows(dj, "scope='line' AND material_code = 'D8'")
+        if got != "line:2026-08:D8:L2::false:2:1:true":
+            note("(s8g) danh muc tro vao t_md_uom DELETED van duoc dung lam don vi: %s (raw 20/09 uom 100%% "
+                 "RUNNING -> chua anh huong)" % got)
+        # (s8i) --check co bat duoc core suy SAI don vi khong? Doi don vi mot nhom da suy sang don vi khac
+        # (khong gop nhom, khong doi tong) roi chay --check.
+        q("UPDATE mes_core.fact_stock_month SET unit = 'KG' WHERE scope = 'line' AND material_code = 'D2'")
+        e = stock_errs(dj, "DJVN1")
+        if e == []:
+            note("(s8i) core ghi sai don vi suy (D2 VRMS/RPM -> KG) nhung --check KHONG bao loi")
+        for i in range(601, 614):
+            q("DELETE FROM public.%s WHERE %s_id = %d" % (ln, ln[2:], i))
+        bc.build_db(dj, "DJVN1")
+
         # (s5) TMS khong moc: cung du lieu thang 2025-12/2026-05 van vao
         t = mk(tm, "FAC01")
         t(wh, 1, stock="WH1", month="2020-01", closing_qty=5)

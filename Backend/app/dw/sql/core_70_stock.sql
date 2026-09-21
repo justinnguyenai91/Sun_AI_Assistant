@@ -18,18 +18,24 @@
 --    cac thang -> cong khac don vi la cong kg voi cai.
 --  * Chi gom CACH VIET: unit = upper(trim()) ('Pcs'/'PCS' -> 'PCS', 'Set ' -> 'SET'). KHONG gop don vi
 --    khac nhau (Pcs != EA). Gia tri la (BA/HT/MG/PR/SA o line DJVN) giu nguyen, --check dem.
---  * Ton LINE don vi rong/NULL (DJVN 1.059 dong, phan lon ton ra theo BOM) -> lay don vi cua vat tu:
---    don vi DUY NHAT cua chinh vat tu do tren cac dong ton line khac (qua cung bo loc). Khong co, hoac
---    co hon mot -> giu '' (--check dem). unit_filled = nhom co dong da suy don vi.
---    Danh muc vat tu (t_md_material_master) chi co ID don vi (i_unit_id_id/i_main_unit), bang ten don
---    vi (t_md_unit_id) khong nam trong mes_raw -> chua dung duoc buoc "uu tien danh muc".
+--  * Ton LINE don vi rong/NULL (DJVN 1.059 dong, phan lon ton ra theo BOM) -> lay don vi cua vat tu,
+--    theo thu tu (chu san pham 21/09, B03y):
+--      1) danh muc: t_md_material_master.i_main_unit -> t_md_uom.i_uom_id (khoa ngoai kem
+--         main_i_factory_code -> i_factory_code). KHONG dung i_unit_id_id/t_md_unit_id (bang ID, khong
+--         co ten). Chi danh muc khong DELETED (HIDDEN van la vat tu that, chi an khoi man hinh). Noi qua
+--         material_code = master.i_code (material_id cua ton khong tin duoc). Mot ma co nhieu dong danh
+--         muc (TMS 106 i_code trung khi tinh moi trang thai) -> chi dung khi tat ca cung MOT don vi.
+--      2) don vi DUY NHAT cua chinh vat tu do tren cac dong ton line khac (qua cung bo loc).
+--      3) khong co -> giu '' (--check dem). unit_filled = nhom co dong da suy don vi.
+--    Dong DA co don vi thi giu nguyen so MES, ke ca khi khac danh muc (va ma la BA/HT/MG/PR/SA).
 --  * Scope khac: rong/NULL gom thanh '' (mot nhom rieng), khong suy.
 --
 -- closing_qty = so CHOT cua ky, KHONG phai current_qty (so tai luc xuat bao cao, lech o nhieu dong).
 -- Nhom trung y het trong raw van cong nguyen: la so MES ghi (chua chot), --check chi dem.
 --
--- KHONG JOIN danh muc (dim_material/t_partner_code): danh muc trung ma lam phinh dong (TMS kho 156.456
--- -> 167.166). Phep noi duy nhat la `lu`, da gom san theo material_code -> khong nhan dong.
+-- Chi noi bang DA GOM theo ma (`cu`, `lu`: moi material_code toi da mot dong) -> khong nhan dong. KHONG
+-- JOIN thang danh muc (dim_material/t_partner_code): danh muc trung ma lam phinh dong (TMS kho 156.456
+-- -> 167.166).
 -- Ten vat tu lay max(material_desc) ngay trong raw.
 -- KHONG lay label_no/lot_no/bin/zone (chi tiet duoi muc gom; label_no chi dung de khu nhan trung o kho)
 -- va i_usr_log_* (danh tinh nguoi ghi).
@@ -94,12 +100,25 @@ WITH wh AS (
     WHERE scope = 'line' AND unit <> ''
     GROUP BY material_code
     HAVING count(DISTINCT unit) = 1
+), cu AS (
+    -- Don vi theo danh muc vat tu, gom theo ma: ma nao cac dong danh muc (khong DELETED) chi ra hon mot
+    -- don vi thi khong co dong o day -> roi ve luat line, khong doan. Dong danh muc khong tro duoc toi
+    -- t_md_uom (i_main_unit NULL, lech nha may, uom thieu) bi JOIN bo -> khong tinh vao.
+    SELECT m.i_code AS material_code, min(upper(trim(u.i_code))) AS unit
+    FROM public.t_md_material_master m
+    JOIN public.t_md_uom u
+      ON u.i_uom_id = m.i_main_unit AND u.i_factory_code = m.main_i_factory_code
+    WHERE m.i_state <> 'DELETED' AND trim(u.i_code) <> ''
+    GROUP BY m.i_code
+    HAVING count(DISTINCT upper(trim(u.i_code))) = 1
 ), f AS (
     SELECT k.scope, k.month, k.material_id, k.material_code, k.material_desc, k.location,
-           coalesce(lu.unit, k.unit)  AS unit,
-           (lu.unit IS NOT NULL)      AS unit_filled,
+           -- cu/lu chi co gia tri o dong line don vi rong (dieu kien nam o ON) -> dong khac giu k.unit
+           coalesce(cu.unit, lu.unit, k.unit)           AS unit,
+           (cu.unit IS NOT NULL OR lu.unit IS NOT NULL) AS unit_filled,
            k.closing_qty
     FROM k
+    LEFT JOIN cu ON k.scope = 'line' AND k.unit = '' AND cu.material_code = k.material_code
     LEFT JOIN lu ON k.scope = 'line' AND k.unit = '' AND lu.material_code = k.material_code
 ), g AS (
     SELECT scope,
