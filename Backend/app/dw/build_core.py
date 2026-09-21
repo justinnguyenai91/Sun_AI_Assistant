@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a/B03b/B03c — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03d — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -77,9 +77,11 @@ STATE_LIVE = "i_state <> 'DELETED'"
 SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL" % STATE_LIVE
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
+LOSS_FILTER = "l." + STATE_LIVE
 FACT_SOURCE = {
     "fact_production_order": ("t_md_production_order", "o", PO_FILTER),
     "fact_production_scan": ("t_production_scan", "s", SCAN_FILTER),
+    "fact_loss_time": ("t_loss_time", "l", LOSS_FILTER),
 }
 # fact_defect gop hai bang raw (hai cach dang ky loi) nen khong nam trong FACT_SOURCE: --check dem
 # rieng tung source_table. Gia tri = level bat buoc cua nguon do.
@@ -89,6 +91,16 @@ DEFECT_LEVELS = frozenset(DEFECT_SOURCE.values())
 # 'none' = loi cong doan khong co dong nao o t_serial_process_defect lan t_model_process_defect:
 # van la mot su kien loi that, qty dem 1 (xem core_30_defect.sql)
 DEFECT_MODES = frozenset({"serial", "model", "none"})
+# fact_loss_time: mot lan dung may / dung san xuat. 'none' = khong co dong nao o t_machine_loss lan
+# t_production_loss (raw 20/09: TMS 2 dong) -> van la mot lan dung that, chi khong biet dung o dau.
+LOSS_TABLE = "fact_loss_time"
+LOSS_SCOPES = ("machine", "production", "none")
+# Nguong de log: thoi luong dai hon mot ngay, va lech so voi hieu hai moc thoi gian (giay)
+LOSS_LONG_MINUTES = 24 * 60
+LOSS_DIFF_SECONDS = 60
+# Ly do mot lan dung bi danh dau is_valid = false (core_40_loss.sql). Dong van nam trong bang nhung
+# bao cao phai loc: raw 20/09 TMS 144 dong nay chiem 3/4 tong thoi gian dung (55.664 gio -> 13.425).
+LOSS_INVALID_REASONS = ("minutes_am", "qua_24_gio")
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE,)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
@@ -101,6 +113,13 @@ ALL_TABLES = DIM_TABLES + FACT_TABLES
 FACT_NOT_NULL = {
     "fact_production_scan": ("line_code", "workstation_code", "qty", "date", "shift"),
     DEFECT_TABLE: ("level", "register_mode", "qty", "source_table", "src_id"),
+    # loss: raw that 20/09 khong co dong nao thieu ngay/ca/moc thoi gian (loss_date, loss_start_time,
+    # loss_end_time, loss_type deu NOT NULL trong raw; shift do that 0 NULL ca hai nguon) -> thieu
+    # nghia la MES doi cach ghi, phai bao ngay. equipment_code/line_code KHONG o day: dong
+    # 'production' von khong co may, dong 'machine' co 1 may mo coi ben TMS.
+    # is_valid o day vi moi bao cao sau nay loc `WHERE is_valid`: NULL la dong bien mat khoi bao cao
+    # ma khong ai bao gio thay
+    LOSS_TABLE: ("src_id", "scope", "date", "shift", "minutes", "start_time", "end_time", "is_valid"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -124,6 +143,14 @@ EXPECTED_TYPES = {
     "fact_defect.scrap_qty": frozenset({"numeric"}),
     "fact_defect.date": frozenset({"date"}),
     "fact_defect.defect_time": _TS,
+    # minutes phai la numeric: neu thanh text (raw doi kieu loss_time) thi sum() tong thoi gian dung
+    # se loi hoac cong theo chuoi ma khong ai thay
+    "fact_loss_time.minutes": frozenset({"numeric"}),
+    "fact_loss_time.date": frozenset({"date"}),
+    "fact_loss_time.start_time": _TS,
+    "fact_loss_time.end_time": _TS,
+    # is_valid la cai moi bao cao loc theo: thanh text thi `WHERE is_valid` se loi hoac loc nham
+    "fact_loss_time.is_valid": frozenset({"boolean"}),
 }
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
@@ -205,7 +232,8 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory,
                                 "-v", "po_filter=" + PO_FILTER, "-v", "scan_filter=" + SCAN_FILTER,
-                                "-v", "defect_filter=" + DEFECT_FILTER, "-f", "-"]
+                                "-v", "defect_filter=" + DEFECT_FILTER, "-v", "loss_filter=" + LOSS_FILTER,
+                                "-f", "-"]
     try:
         p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
@@ -265,7 +293,11 @@ def check_db(db: str, factory: str, stats=None) -> list:
     """Danh sach loi cua mes_core trong `db` (rong = dat). `stats` (dict) nhan so lieu phu, vd
     orphan_process = so process bi loai khoi dim_org vi khong noi duoc line, po_match = (khop, tong),
     scan_shift_defaulted = so luot quet phai lay ca mac dinh, defect_by_level = {level: (dong, sum qty)},
-    defect_qty_nonpositive = so dong loi co qty <= 0."""
+    defect_qty_nonpositive = so dong loi co qty <= 0, loss_by_scope = {scope: dong},
+    loss_minutes_by_scope = {scope: so phut cua dong hop le} (rieng tung scope, khong co tong chung),
+    loss_invalid = {invalid_reason: dong}, loss_shift_defaulted = so lan dung phai gom ve ca 1,
+    loss_cause = (co nguyen nhan, tong), loss_minutes = (am, bang 0, dai hon mot ngay, lech hieu hai moc),
+    loss_overlap = so lan dung chong lan tren cung mot may."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -397,6 +429,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats) -> list:
             log.warning("  fact_production_scan %d luot quet qty am", n_neg)
     if DEFECT_TABLE in have:
         errs.extend(_check_defect(db, bad_type, stats))
+    if LOSS_TABLE in have:
+        errs.extend(_check_loss(db, bad_type, stats))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -456,17 +490,18 @@ def _check_defect(db: str, bad_type: set, stats) -> list:
         if n_wrong:
             errs.append("%s tu %s co %d dong level khac %s" % (DEFECT_TABLE, src, n_wrong, level))
     # Khoa nguon: trung nghia la mot su kien loi bi dem hai lan (join nhan dong) du tong dong van khop
-    r = _psql("SELECT count(*) - count(DISTINCT (source_table, src_id)), "
-              "count(*) FILTER (WHERE level NOT IN (%s)), count(*) FILTER (WHERE register_mode NOT IN (%s)) "
-              "FROM %s.%s" % (", ".join(lr._lit(x) for x in sorted(DEFECT_LEVELS)),
-                              ", ".join(lr._lit(x) for x in sorted(DEFECT_MODES)), SCHEMA, DEFECT_TABLE),
-              db)[0].split("|")
-    if int(r[0]):
-        errs.append("%s trung (source_table, src_id): %s dong thua" % (DEFECT_TABLE, r[0]))
-    if int(r[1]):
-        errs.append("%s co %s dong level la" % (DEFECT_TABLE, r[1]))
-    if int(r[2]):
-        errs.append("%s co %s dong register_mode la" % (DEFECT_TABLE, r[2]))
+    r = _psql("SELECT count(*) - count(DISTINCT (source_table, src_id)) FROM %s.%s" % (SCHEMA, DEFECT_TABLE), db)[0]
+    if int(r):
+        errs.append("%s trung (source_table, src_id): %s dong thua" % (DEFECT_TABLE, r))
+    # In kem GIA TRI la, khong chi so dong: "co 3 dong level la" khong cho biet phai sua o dau,
+    # con "level la: 'assembly' (3 dong)" la doc xong biet ngay MES them muc ghi loi moi
+    for col, ok in (("level", DEFECT_LEVELS), ("register_mode", DEFECT_MODES)):
+        odd = _psql("SELECT %s || ' (' || count(*) || ' dong)' FROM %s.%s WHERE %s IS NOT NULL AND %s NOT IN (%s) "
+                    "GROUP BY %s ORDER BY %s LIMIT 10"
+                    % (lr._q(col), SCHEMA, DEFECT_TABLE, lr._q(col), lr._q(col),
+                       ", ".join(lr._lit(x) for x in sorted(ok)), lr._q(col), lr._q(col)), db)
+        if odd:
+            errs.append("%s co %s la: %s" % (DEFECT_TABLE, col, ", ".join(odd)))
     if DEFECT_TABLE not in bad_type:
         # qty product = 1, qty part la so luong vat tu (phan so) -> KHONG cong chung, in theo level
         rows = _psql("SELECT level || '|' || count(*) || '|' || coalesce(sum(qty)::text, '<NULL>') || '|' "
@@ -493,15 +528,109 @@ def _check_defect(db: str, bad_type: set, stats) -> list:
             stats["defect_by_level"] = by_level
             stats["defect_qty_nonpositive"] = n_np_all
         # Theo cach dang ky: 'none' la loi cong doan khong tim thay dong con nao -> qty dem 1, neu
-        # so nay lon len nghia la bang con chua duoc nap du hoac MES doi cach ghi
+        # so nay lon len nghia la bang con chua duoc nap du hoac MES doi cach ghi.
+        # GROUP BY ca level: qty cua 'product' dem san pham, cua 'part' la so vat tu (met/kg) -> gop
+        # hai level vao mot sum(qty) theo mode se ra con so khong co don vi, khong dung vao dau duoc.
         by_mode = {}
-        for row in _psql("SELECT register_mode || '|' || count(*) || '|' || coalesce(sum(qty)::text, '<NULL>') "
-                         "FROM %s.%s GROUP BY register_mode ORDER BY register_mode" % (SCHEMA, DEFECT_TABLE), db):
-            mode, n, s = row.split("|")
-            by_mode[mode] = (int(n), s)
-            log.info("  %s register_mode=%s: %s dong, sum(qty)=%s", DEFECT_TABLE, mode, n, s)
+        for row in _psql("SELECT level || '|' || register_mode || '|' || count(*) || '|' "
+                         "|| coalesce(sum(qty)::text, '<NULL>') FROM %s.%s GROUP BY level, register_mode "
+                         "ORDER BY level, register_mode" % (SCHEMA, DEFECT_TABLE), db):
+            lv, mode, n, s = row.split("|")
+            by_mode[(lv, mode)] = (int(n), s)
+            log.info("  %s level=%s register_mode=%s: %s dong, sum(qty)=%s", DEFECT_TABLE, lv, mode, n, s)
         if stats is not None:
             stats["defect_by_mode"] = by_mode
+    return errs
+
+
+def _check_loss(db: str, bad_type: set, stats) -> list:
+    """fact_loss_time. Chi MOT thu la loi cua kho: src_id trung (phep noi da nhan dong). Tat ca so
+    con lai — thoi luong am, bang 0, dai hon mot ngay, lech voi hieu hai moc, hai lan dung chong lan
+    tren cung mot may — deu la du lieu THAT cua MES, kho khong duoc sua va cung khong duoc giau:
+    chi ghi log de nguoi doc bao cao biet con so minh dang nhin duc den dau."""
+    errs = []
+    r = _psql("SELECT count(*) - count(DISTINCT src_id) FROM %s.%s" % (SCHEMA, LOSS_TABLE), db)[0]
+    if int(r):
+        errs.append("%s trung src_id: %s dong thua" % (LOSS_TABLE, r))
+    # So phut in RIENG theo scope, khong bao gio co mot dong "tong thoi gian dung": 'machine' la mot
+    # may dung (line van co the chay tiep), 'production' la ca line dung han — cong chung hai loai ra
+    # mot so thi con so do khong tra loi duoc cau hoi nao ca (chu san pham, 20/09).
+    by_scope, min_by_scope = {}, {}
+    # So phut cong tu dong HOP LE thoi; in kem so "ke ca dong sai" de thay khoang cach giua hai con
+    # so, chu khong de ai dung nham so thu hai
+    for row in _psql("SELECT scope || '|' || count(*) || '|' || count(equipment_code) || '|' || count(line_code) "
+                     "|| '|' || count(po_id) || '|' || coalesce(round(sum(minutes) FILTER (WHERE is_valid), 1)::text, "
+                     "'<NULL>') || '|' || coalesce(round(sum(minutes), 1)::text, '<NULL>') "
+                     "FROM %s.%s GROUP BY scope ORDER BY scope" % (SCHEMA, LOSS_TABLE), db):
+        scope, n, n_eq, n_line, n_po, mins, mins_all = row.split("|")
+        by_scope[scope] = int(n)
+        min_by_scope[scope] = mins
+        log.info("  %s scope=%s: %s dong, %s phut hop le (%s phut ke ca dong sai), co may %s, co line %s, "
+                 "co lenh %s", LOSS_TABLE, scope, n, mins, mins_all, n_eq, n_line, n_po)
+    if stats is not None:
+        stats["loss_by_scope"] = by_scope
+        stats["loss_minutes_by_scope"] = min_by_scope
+    # Dong khong hop le: KHONG phai loi cua kho (MES ghi sai), nhung phai dem ra — day la khac biet
+    # giua "13.425 gio" va "55.664 gio" cua cung mot cau hoi
+    invalid = {}
+    for row in _psql("SELECT invalid_reason || '|' || count(*) FROM %s.%s WHERE NOT is_valid "
+                     "GROUP BY invalid_reason ORDER BY invalid_reason" % (SCHEMA, LOSS_TABLE), db):
+        reason, n = row.split("|")
+        invalid[reason] = int(n)
+    if stats is not None:
+        stats["loss_invalid"] = invalid
+    odd_reason = sorted(set(invalid) - set(LOSS_INVALID_REASONS))
+    if odd_reason:
+        errs.append("%s co invalid_reason la: %s" % (LOSS_TABLE, ", ".join(odd_reason)))
+    if invalid:
+        log.warning("  %s %d dong is_valid=false (%s) — van giu trong bang, bao cao phai loc is_valid",
+                    LOSS_TABLE, sum(invalid.values()),
+                    ", ".join("%s %d dong" % (k, v) for k, v in sorted(invalid.items())))
+    # Ca gom ve ca 1: ma ca la hoac khong ghi ca -> so lieu "theo ca" duc dung bang nay
+    n_sh = int(_psql("SELECT count(*) FROM %s.%s WHERE shift_defaulted" % (SCHEMA, LOSS_TABLE), db)[0])
+    if stats is not None:
+        stats["loss_shift_defaulted"] = n_sh
+    if n_sh:
+        log.warning("  %s %d lan dung lay ca mac dinh (khong ghi ca hoac ma ca la)", LOSS_TABLE, n_sh)
+    odd = sorted(set(by_scope) - set(LOSS_SCOPES))
+    if odd:
+        errs.append("%s co scope la: %s" % (LOSS_TABLE, ", ".join(odd)))
+    # Ty le co nguyen nhan: cau hoi "dung may vi sao" chi tra loi duoc tren phan nay. Raw 20/09 TMS
+    # 3.958/31.719 (12,5%), DJVN 0/50 -> phai in ra, khong thi bao cao nguyen nhan trong ma khong ro vi sao.
+    r = _psql("SELECT count(*), count(cause_id) FROM %s.%s" % (SCHEMA, LOSS_TABLE), db)[0].split("|")
+    n_all, n_cause = int(r[0]), int(r[1])
+    if stats is not None:
+        stats["loss_cause"] = (n_cause, n_all)
+    log.info("  %s co nguyen nhan %d/%d (%.1f%%)", LOSS_TABLE, n_cause, n_all,
+             100.0 * n_cause / n_all if n_all else 100.0)
+    if LOSS_TABLE not in bad_type:
+        # minutes lay thang tu loss_time cua MES, KHONG tinh lai tu (end - start): so o day phai la
+        # so nha may tu bao. Bon con so duoi day do khoang cach giua hai cach tinh, de biet tin duoc
+        # den dau chu khong phai de "sua cho dep".
+        r = _psql("SELECT count(*) FILTER (WHERE minutes < 0), count(*) FILTER (WHERE minutes = 0), "
+                  "count(*) FILTER (WHERE minutes > %d), count(*) FILTER (WHERE abs(minutes * 60 - "
+                  "extract(epoch FROM (end_time - start_time))) > %d) FROM %s.%s"
+                  % (LOSS_LONG_MINUTES, LOSS_DIFF_SECONDS, SCHEMA, LOSS_TABLE), db)[0].split("|")
+        n_neg, n_zero, n_long, n_diff = int(r[0]), int(r[1]), int(r[2]), int(r[3])
+        if stats is not None:
+            stats["loss_minutes"] = (n_neg, n_zero, n_long, n_diff)
+        log.info("  %s so phut: am %d, bang 0 %d, dai hon %d phut %d, lech hieu hai moc qua %ds %d",
+                 LOSS_TABLE, n_neg, n_zero, LOSS_LONG_MINUTES, n_long, LOSS_DIFF_SECONDS, n_diff)
+        if n_neg or n_long or n_diff:
+            log.warning("  %s: %d dong thoi luong am, %d dong dai hon mot ngay, %d dong lech voi hieu hai moc "
+                        "— giu nguyen so cua MES", LOSS_TABLE, n_neg, n_long, n_diff)
+    # Chong lan tren cung mot may: lag() chay mot lan tren ban da sap xep. Self-join theo khoang
+    # thoi gian se la O(n^2) tren 30k dong khong index theo khoang -> hang phut moi lan --check.
+    n_ov = int(_psql("WITH s AS (SELECT equipment_code, start_time, lag(end_time) OVER (PARTITION BY equipment_code "
+                     "ORDER BY start_time, end_time) AS prev_end FROM %s.%s WHERE equipment_code IS NOT NULL "
+                     "AND start_time IS NOT NULL) SELECT count(*) FROM s WHERE prev_end > start_time"
+                     % (SCHEMA, LOSS_TABLE), db)[0])
+    if stats is not None:
+        stats["loss_overlap"] = n_ov
+    if n_ov:
+        # Khong gop lai: gop thi tong thoi gian dung khong con khop so MES bao. Raw 20/09 TMS 426 dong
+        # (1,45%) nhung phan chong chi 0,4% tong thoi gian -> dem la du.
+        log.warning("  %s %d dong chong lan thoi gian tren cung mot may (chi dem, khong gop)", LOSS_TABLE, n_ov)
     return errs
 
 
@@ -534,9 +663,24 @@ def check(sources) -> bool:
         md = stats.get("defect_by_mode") or {}
         log.info("%s: %s.%s loi theo cach dang ky: %s, loi qty <= 0: %s, tro toi PO khong co trong kho: "
                  "scan %s / loi %s", src, db, SCHEMA,
-                 ", ".join("%s %s dong sum(qty)=%s" % (k, v[0], v[1]) for k, v in sorted(md.items())) or "?",
+                 ", ".join("%s/%s %s dong sum(qty)=%s" % (k[0], k[1], v[0], v[1])
+                           for k, v in sorted(md.items())) or "?",
                  stats.get("defect_qty_nonpositive", "?"), stats.get("scan_po_orphan", "?"),
                  stats.get("defect_po_orphan", "?"))
+        sc = stats.get("loss_by_scope") or {}
+        sm = stats.get("loss_minutes_by_scope") or {}
+        mn = stats.get("loss_minutes")
+        cz = stats.get("loss_cause")
+        iv = stats.get("loss_invalid")
+        # Theo scope, KHONG co dong "tong": mot may dung khac ca line dung. So phut la cua dong hop le.
+        log.info("%s: %s.%s mat thoi gian theo scope (phut hop le): %s, co nguyen nhan: %s, dong bi loai: %s, "
+                 "ca gom ve ca 1: %s, (am, bang 0, dai hon mot ngay, lech hieu hai moc): %s, "
+                 "chong lan cung may: %s", src, db, SCHEMA,
+                 ", ".join("%s %s dong %s phut" % (k, v, sm.get(k, "?")) for k, v in sorted(sc.items())) or "?",
+                 "%d/%d" % cz if cz else "?",
+                 ", ".join("%s %d dong" % (k, v) for k, v in sorted(iv.items())) or "0 dong" if iv is not None else "?",
+                 stats.get("loss_shift_defaulted", "?"),
+                 "%d/%d/%d/%d" % mn if mn else "?", stats.get("loss_overlap", "?"))
     return ok
 
 

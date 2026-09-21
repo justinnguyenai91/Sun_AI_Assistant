@@ -874,6 +874,70 @@ CREATE TABLE public.t_part_defect_by_bom (
 
 
 --
+-- Name: t_loss_time; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_loss_time (
+    loss_time_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    attached_file_pks character varying(255),
+    countermeasure character varying(255),
+    loss_end_time timestamp without time zone NOT NULL,
+    html_content oid,
+    cm_input_time timestamp without time zone,
+    loss_date character varying(255) NOT NULL,
+    loss_time double precision NOT NULL,
+    reason character varying(255),
+    loss_start_time timestamp without time zone NOT NULL,
+    loss_cause_id bigint,
+    loss_cause_factory_code character varying(255),
+    loss_pic_id bigint,
+    loss_pic_factory_code character varying(255),
+    loss_type character varying(255) NOT NULL,
+    shift character varying(255),
+    cm_pic_id bigint,
+    cm_pic_factory_code character varying(255),
+    input_type character varying(255)
+);
+
+
+--
+-- Name: t_machine_loss; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_machine_loss (
+    loss_time_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_equipment_id bigint,
+    equipment_factory_code character varying(255),
+    material_id bigint,
+    material_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_production_loss; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_production_loss (
+    loss_time_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_prod_order_id bigint,
+    prod_order_factory_code character varying(255),
+    serial_label_id bigint,
+    serial_label_factory_code character varying(255),
+    workstation_id bigint,
+    workstation_factory_code character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

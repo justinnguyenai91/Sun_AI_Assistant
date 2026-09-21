@@ -18,6 +18,8 @@
 -- t_part_defect_by_bom KHONG vao kho: do la ban bung theo BOM cua chinh t_part_defect (moi dong
 -- part_defect sinh nhieu dong vat tu con), cong vao se dem lap so luong loi cua cung mot su kien.
 -- KHONG lay leader_employee_id/setter_employee_id: danh tinh nguoi lam, kho khong can.
+-- reason_text la chu cong nhan tu go -> di qua clean_text() (core_05_util.sql): che lien lac + cat
+-- 200 ky tu truoc khi chu nay den LLM va man hinh nguoi dung.
 -- shift giu nguyen NULL (khac fact_production_scan): du lieu loi la 2025-2026, sau cai tien ca lam
 -- nen NULL o day la thieu that su, khong phai ca cu chua ghi -> chi dem trong --check.
 CREATE TABLE mes_core_new.fact_defect AS
@@ -54,7 +56,7 @@ SELECT :'factory'::text                AS factory,
        NULL::bigint                    AS part_material_id,
        NULL::text                      AS part_material_code,
        NULL::text                      AS cause_code,
-       d.reason                        AS reason_text,
+       mes_core_new.clean_text(d.reason) AS reason_text,
        NULL::text                      AS action_code,
        NULL::text                      AS fourm_code,
        d.i_state                       AS state
@@ -114,7 +116,7 @@ SELECT :'factory'::text                AS factory,
        d.material_id                   AS part_material_id,
        m.i_code                        AS part_material_code,
        d.defect_reason                 AS cause_code,
-       d.defect_detail                 AS reason_text,
+       mes_core_new.clean_text(d.defect_detail) AS reason_text,
        d.action                        AS action_code,
        d.fourmfactor                   AS fourm_code,
        d.i_state                       AS state

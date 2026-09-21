@@ -51,7 +51,13 @@ CREATE INDEX ON mes_core_new.fact_production_order (plan_date);
 --  * po_no/model_code lay tu fact_production_order vua dung (cung mot cach noi model).
 --  * shift: ~44% luot quet TMS khong ghi ca vi truoc cai tien MES khong bat buoc nhap -> mac dinh
 --    ca dau tien cua nha may (i_code nho nhat trong t_md_shift_info dang chay, thuc te D001001),
---    kem shift_defaulted de cau hoi nao can do chinh xac con biet duong ma loai.
+--    kem shift_defaulted de cau hoi nao can do chinh xac con biet duong ma loai. Truy van con loc
+--    them i_factory_code: raw da loc mot nha may khi nap, nhung neu lan nap sau sot dong cua nha may
+--    kia thi ca "mac dinh" se la ca cua nha may khac ma khong ai thay.
+--    Ma ca LA (co ghi nhung khong co trong danh muc cua chinh nha may do: TMS 1.444 luot ma D001008,
+--    DJVN 1.083 luot ma D001003) cung gom ve ca 1 nhu truong hop khong ghi — nguoi dung dinh nghia
+--    sai chu khong phai ca that (chu san pham 20/09). Vi the shift_defaulted xet theo "tra duoc ma
+--    trong danh muc hay khong", chu khong phai "i_shift co NULL hay khong".
 CREATE TABLE mes_core_new.fact_production_scan AS
 SELECT :'factory'::text          AS factory,
        s.i_scan_id               AS scan_id,
@@ -59,9 +65,9 @@ SELECT :'factory'::text          AS factory,
        o.po_no,
        o.model_code,
        s.i_scan_date::date       AS date,
-       coalesce(s.i_shift, (SELECT min(i_code) FROM public.t_md_shift_info
-                             WHERE i_state = 'RUNNING')) AS shift,
-       (s.i_shift IS NULL)       AS shift_defaulted,
+       coalesce(sh.i_code, (SELECT min(i_code) FROM public.t_md_shift_info
+                             WHERE i_state = 'RUNNING' AND i_factory_code = :'factory')) AS shift,
+       (sh.i_code IS NULL)       AS shift_defaulted,
        s.i_scan_time             AS scan_time,
        s.scan_type,
        s.i_serial_qty::numeric   AS qty,
@@ -78,6 +84,10 @@ LEFT JOIN public.t_md_process p
        ON p.process_id = w.process_id AND p.i_factory_code = w.pr_i_factory_code
 LEFT JOIN public.t_md_line l
        ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code
+-- DISTINCT truoc khi noi: t_md_shift_info co nhieu dong cung mot ma ca (moi kieu lich lam viec mot
+-- dong, TMS ma D001001 co 10 dong) -> noi thang se nhan mot luot quet thanh 10 dong
+LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info) sh
+       ON sh.i_code = s.i_shift AND sh.i_factory_code = s.i_factory_code
 -- factory cua PO trong mes_core la hang so cua nguon; kiem them factory goc cua khoa ngoai
 LEFT JOIN mes_core_new.fact_production_order o
        ON o.po_id = s.i_prod_order_id AND s.i_prod_order_factory_code = :'factory'

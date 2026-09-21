@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Ca co tinh lam hong bang fact cua mes_core (B03b): nhan dong qua join, PO trung, qty/ngay rac,
-conninfo, --check tren mes_core cu (chi co dim).
+"""Ca co tinh lam hong bang fact cua mes_core (B03b, B03c, B03d): nhan dong qua join, PO trung,
+qty/ngay rac, dem sai so loi, thoi gian dung may bat thuong, conninfo, --check tren mes_core cu.
 
 Chay:  python tests/test_build_core_fact_hong.py   (tu thu muc Backend). Khong goi Groq / MES.
 Phan Docker tao container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do.
@@ -168,17 +168,17 @@ def docker_part():
         only_core = lambda: q("SELECT string_agg(nspname, ',') FROM pg_namespace "  # noqa: E731
                               "WHERE nspname LIKE 'mes_core%'") == ["mes_core"]
 
-        # (f) mes_core cu cua B03a (chi dim, chua co fact) -> --check phai SAI, neu ro 3 bang fact
+        # (f) mes_core cu cua B03a (chi dim, chua co fact) -> --check phai SAI, neu ro 4 bang fact
         old_sql = os.path.join(tmp, "sql_b03a")
         os.makedirs(old_sql)
         for f in bc.sql_files():
-            if not re.match(r"core_(20|30)_", os.path.basename(f)):
+            if not re.match(r"core_(20|30|40)_", os.path.basename(f)):
                 shutil.copy(f, old_sql)
         bc.build_db(db, "FAC01", sql_dir=old_sql)
         e = errs()
-        check("(f) mes_core B03a thieu fact -> bao thieu 3 bang %s" % e,
+        check("(f) mes_core B03a thieu fact -> bao thieu 4 bang %s" % e,
               any("thieu bang" in x and "fact_production_order" in x and "fact_production_scan" in x
-                  and "fact_defect" in x for x in e))
+                  and "fact_defect" in x and "fact_loss_time" in x for x in e))
         check("(f) mes_core B03a -> --check 1", chk() == 1)
         check("(f) dung lai day du -> 0", run() == 0 and chk() == 0)
 
@@ -191,11 +191,14 @@ def docker_part():
         ins("t_md_production_order", i_prod_order_id=500, i_prod_order_no="PO1", line_id=1, model_id=42,
             i_plan_date="2026-09-17", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=10,
             i_actual_qty=3, i_state="RUNNING")
+        # Danh muc ca phai co tu dau: tu B03d, ma ca khong tra duoc trong danh muc cung bi gom ve ca 1,
+        # nen danh muc rong = moi luot quet mat ca
+        ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
 
         def scan(sid, **kw):
             base = dict(i_scan_id=sid, i_prod_order_id=500, workstation_id=100, final_yn="Y", i_state="RUNNING",
                         i_scan_date="2026-09-17", i_scan_time="2026-09-17 10:00", scan_type="SERIAL",
-                        i_serial_qty=1, i_shift="DAY")
+                        i_serial_qty=1, i_shift="D001001")
             base.update(kw)
             ins("t_production_scan", **base)
         for sid in (1001, 1002, 1003):
@@ -379,7 +382,6 @@ def docker_part():
 
         # ------------------------------------------------------------------ (i) B03c: fact_defect
         nd = lambda: int(q("SELECT count(*) FROM mes_core.fact_defect")[0])  # noqa: E731
-        ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
         ins("t_process_defect", process_defect_id=2000, workstation_id=100, i_prod_order_plan_id=500,
             defect_date="2026-09-17", shift="D001001", reason="xuoc", i_state="RUNNING")
         ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
@@ -495,12 +497,12 @@ def docker_part():
               run() == 0 and nd() == 2 and md(2000) == ["serial:3"] and chk() == 0)
         note("(j1) qty = so nhan serial = 3; defect_qty 10 cua dong model bi bo (serial thang) — dung khi "
              "hai bang ta cung mot su kien, sai neu MES ghi bo sung so luong o dong model")
-        # (j1b) hai dong serial y het nhau (raw mat khoa chinh sau pg_restore -t): count(*) tinh ca dong lap
+        # (j1b) hai dong serial y het nhau (raw mat khoa chinh sau pg_restore -t) = MOT san pham hong
+        # bi ghi hai lan -> qty phai giu nguyen 3 (dem theo nhan KHAC NHAU), khong duoc thanh 4
         ins("t_serial_process_defect", process_defect_id=2000, label_id=9)
         rc_b = run()
-        check("(j1b) nhan serial lap -> khong nhan dong fact", rc_b == 0 and nd() == 2)
-        note("(j1b) 2 dong trung (process_defect_id, label_id) -> %s, --check %d "
-             "(count(*) khong loai nhan trung; count(DISTINCT label_id) se chac hon)" % (md(2000), chk()))
+        check("(j1b) nhan serial lap -> khong nhan dong fact, qty van 3 (%s)" % md(2000),
+              rc_b == 0 and nd() == 2 and md(2000) == ["serial:3"] and chk() == 0)
         q("DELETE FROM public.t_serial_process_defect WHERE label_id IN (8, 9)")
         q("DELETE FROM public.t_model_process_defect WHERE process_defect_id=2000")
         check("sau (j1) sach", run() == 0 and nd() == 2 and md(2000) == ["serial:1"] and chk() == 0)
@@ -592,22 +594,139 @@ def docker_part():
         q("ALTER TABLE public.t_model_process_defect_cu RENAME TO t_model_process_defect")
         check("sau (j6) sach", run() == 0 and chk() == 0 and nd() == before_j6[0])
 
+        # ------------------------------------------------------------------ (k) B03d: fact_loss_time
+        # Trong tam: so PHUT dung may ra co dung khong. loss_time la GIAY va la so MES tu bao —
+        # khong duoc tinh lai tu hai moc thoi gian, cung khong duoc kep bot cho "dep".
+        nl = lambda: int(q("SELECT count(*) FROM mes_core.fact_loss_time")[0])  # noqa: E731
+        scope = lambda i: q("SELECT scope FROM mes_core.fact_loss_time WHERE src_id=%d" % i)  # noqa: E731
+        mins = lambda i: q("SELECT (minutes::float8)::text FROM mes_core.fact_loss_time WHERE src_id=%d" % i)  # noqa: E731
+        iv = lambda: q("SELECT src_id||':'||is_valid||':'||coalesce(invalid_reason,'-') "  # noqa: E731
+                       "FROM mes_core.fact_loss_time WHERE src_id > 4000 ORDER BY src_id")
+
+        def lo(lid, **kw):
+            base = dict(loss_time_id=lid, loss_date="2026-09-17", loss_start_time="2026-09-17 08:00",
+                        loss_end_time="2026-09-17 08:30", loss_time=1800, loss_type="D031001",
+                        shift="D001001", input_type="MANUAL", reason="may dung", i_state="RUNNING")
+            base.update(kw)
+            ins("t_loss_time", **base)
+        ins("t_md_equipment_id", i_equipment_id_id=30, i_code="EQ30", i_name="may 30", i_state="RUNNING",
+            i_equipment_line_id=1, i_equipment_process_id=10, i_equipment_workstation_id=100)
+        lo(4000)
+        ins("t_machine_loss", loss_time_id=4000, i_equipment_id=30)
+        check("(k) co ban loss -> 1 dong machine, 30 phut %s" % errs(),
+              run() == 0 and chk() == 0 and nl() == 1 and scope(4000) == ["machine"] and mins(4000) == ["30"])
+        # (k1) bang con lap dong (raw mat khoa chinh sau pg_restore -t): TUYET DOI khong duoc nhan doi
+        # lan dung — neu nhan doi thi tong thoi gian dung bao cao len gap doi ma so dong van "khop raw"
+        ins("t_machine_loss", loss_time_id=4000, i_equipment_id=30)
+        check("(k1) t_machine_loss lap -> van 1 dong, van 30 phut",
+              run() == 0 and nl() == 1 and mins(4000) == ["30"] and chk() == 0)
+        q("DELETE FROM public.t_machine_loss WHERE loss_time_id=4000 AND ctid <> "
+          "(SELECT min(ctid) FROM public.t_machine_loss WHERE loss_time_id=4000)")
+        # (k2) mot lan dung co mat o CA HAI bang con (raw that loai tru nhau): khong duoc thanh 2 dong
+        ins("t_production_loss", loss_time_id=4000, i_prod_order_id=500, workstation_id=100)
+        check("(k2) o ca hai bang con -> van 1 dong, scope machine (%s)" % scope(4000),
+              run() == 0 and nl() == 1 and scope(4000) == ["machine"] and chk() == 0)
+        q("DELETE FROM public.t_production_loss WHERE loss_time_id=4000")
+        # (k3) trung loss_time_id trong raw: tong dong van khop raw nhung khoa nguon trung
+        lo(4000, reason="trung")
+        run()
+        e = errs()
+        check("(k3) trung loss_time_id -> --check bat trung src_id %s" % e,
+              any("fact_loss_time trung src_id: 1 dong thua" in x for x in e) and chk() == 1)
+        q("DELETE FROM public.t_loss_time WHERE reason='trung'")
+        check("sau (k3) sach", run() == 0 and nl() == 1 and chk() == 0)
+        # (k4) thoi luong bat thuong (raw that: 31 dong am, 941 dong = 0, 113 dong dai hon mot ngay,
+        # 397 dong lech so voi hieu hai moc): giu nguyen so cua MES, chi dem, --check KHONG duoc SAI
+        lo(4001, loss_time=-600)
+        lo(4002, loss_time=0, loss_end_time="2026-09-17 08:00")
+        lo(4003, loss_time=200000, loss_end_time="2026-09-19 10:00")
+        lo(4004, loss_time=1800, loss_end_time="2026-09-17 09:30")
+        run()
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        check("(k4) am/0/dai/lech chi duoc dem %s %s" % (st.get("loss_minutes"), e),
+              e == [] and chk() == 0 and st.get("loss_minutes") == (1, 1, 1, 3))
+        # Dong sai do MES VAN o lai bang (mai mot MES sua thi dung lai duoc) nhung bi danh dau;
+        # 4002 dung 0 phut la lan dung that -> VAN hop le
+        check("(k4) dong sai o lai bang, chi bi danh dau (%s)" % iv(),
+              nl() == 5 and iv() == ["4001:false:minutes_am", "4002:true:-", "4003:false:qua_24_gio",
+                                     "4004:true:-"]
+              and st.get("loss_invalid") == {"minutes_am": 1, "qua_24_gio": 1})
+        # 4001..4004 khong co bang con nao -> scope 'none'; so phut cua chung KHONG duoc cong vao
+        # so phut cua may (4000). Va chi cong dong HOP LE: none = 4002 (0) + 4004 (30) = 30, khong
+        # phai 3353,3 — day la khoang cach 4 lan giua bao cao dung va bao cao sai
+        check("(k4) so phut di rieng tung scope, chi cong dong hop le %s" % st.get("loss_minutes_by_scope"),
+              st.get("loss_minutes_by_scope") == {"machine": "30.0", "none": "30.0"})
+        check("(k4) so am giu nguyen, khong kep ve 0 (%s)" % mins(4001), mins(4001) == ["-10"])
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id IN (4001, 4002, 4003, 4004)")
+        # (k5) hai lan dung chong nhau tren CUNG mot may: chi dem, khong gop — gop lai thi tong thoi
+        # gian dung khong con khop con so nha may tu bao
+        lo(4010, loss_start_time="2026-09-17 08:15", loss_end_time="2026-09-17 08:45")
+        ins("t_machine_loss", loss_time_id=4010, i_equipment_id=30)
+        run()
+        st = {}
+        check("(k5) chong lan cung may duoc dem, --check van 0 %s" % st,
+              bc.check_db(db, "FAC01", st) == [] and st.get("loss_overlap") == 1 and nl() == 2)
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id=4010")
+        q("DELETE FROM public.t_machine_loss WHERE loss_time_id=4010")
+        # (k6) may khong co trong danh muc -> mat ma may/line nhung lan dung van con, --check van 0
+        ins("t_machine_loss", loss_time_id=4011, i_equipment_id=999)
+        lo(4011)
+        run()
+        check("(k6) may mo coi -> equipment_code/line_code NULL, --check 0",
+              q("SELECT coalesce(equipment_code,'-')||coalesce(line_code,'-') FROM mes_core.fact_loss_time "
+                "WHERE src_id=4011") == ["--"] and scope(4011) == ["machine"] and chk() == 0)
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id=4011")
+        q("DELETE FROM public.t_machine_loss WHERE loss_time_id=4011")
+        # (k7) ma ca la (D001007/D001008 nhu TMS that) va khong ghi ca: ca hai deu gom ve ca 1 va
+        # danh dau shift_defaulted — khong duoc de NULL, cung khong duoc giu ma khong co trong danh muc
+        lshift = lambda: q("SELECT shift||':'||shift_defaulted FROM mes_core.fact_loss_time "  # noqa: E731
+                           "WHERE src_id=4000")
+        q("UPDATE public.t_loss_time SET shift='D001007' WHERE loss_time_id=4000")
+        st = {}
+        run()
+        check("(k7) ma ca la -> gom ve ca 1 (%s)" % lshift(),
+              lshift() == ["D001001:true"] and bc.check_db(db, "FAC01", st) == []
+              and st.get("loss_shift_defaulted") == 1 and chk() == 0)
+        q("UPDATE public.t_loss_time SET shift=NULL WHERE loss_time_id=4000")
+        run()
+        check("(k7) khong ghi ca -> cung ca 1 (%s)" % lshift(), lshift() == ["D001001:true"] and chk() == 0)
+        q("UPDATE public.t_loss_time SET shift='D001001' WHERE loss_time_id=4000")
+        check("(k7) ca dung thi giu nguyen, khong danh dau",
+              run() == 0 and lshift() == ["D001001:false"] and chk() == 0)
+        # (k8) loss_date rac -> ca lan dung ROLLBACK, ban cu nguyen
+        lo(4012, loss_date="17/09/2026")
+        check("(k8) loss_date rac -> dung 1, ban cu nguyen", run() == 1 and nl() == 1 and only_core())
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id=4012")
+        check("sau (k) sach", run() == 0 and chk() == 0 and nl() == 1)
+
         # (i6) t_md_shift_info rong -> luot quet thieu ca khong co gi de mac dinh -> --check SAI
+        # (i6b) luot quet ghi ma ca KHONG co trong danh muc (TMS that 1.444 luot D001008, DJVN 1.083
+        # luot D001003): nguoi dung dinh nghia sai -> gom ve ca 1 y het khi khong ghi ca
+        scan(1061, i_shift="D001008")
+        check("(i6b) scan ma ca la -> gom ve ca 1", run() == 0
+              and q("SELECT shift||':'||shift_defaulted FROM mes_core.fact_production_scan WHERE scan_id=1061")
+              == ["D001001:true"] and chk() == 0)
+        q("DELETE FROM public.t_production_scan WHERE i_scan_id=1061")
         scan(1060, i_shift=None)
         check("(i6) thieu ca -> lay ca mac dinh D001001", run() == 0
               and q("SELECT shift||':'||shift_defaulted FROM mes_core.fact_production_scan WHERE scan_id=1060")
               == ["D001001:true"] and chk() == 0)
+        # Danh muc ca rong: khong con gi de gom ve -> ca luot quet lan lan dung deu mat ca. Tu B03d
+        # ca "ma ca la" cung roi vao nhanh nay, nen so dong hong la TAT CA cac dong, khong phai 1.
         q("DELETE FROM public.t_md_shift_info")
         run()
         e = errs()
         check("(i6) shift_info rong -> --check bat shift NULL %s" % e,
-              any("fact_production_scan.shift NULL 1" in x for x in e) and chk() == 1)
+              any(x.startswith("fact_production_scan.shift NULL") for x in e)
+              and any(x.startswith("fact_loss_time.shift NULL") for x in e) and chk() == 1)
         ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
         q("DELETE FROM public.t_production_scan WHERE i_scan_id=1060")
         check("sau (i6) sach", run() == 0 and chk() == 0)
 
-        # (i7) bien loc rong (ai do xoa PO_FILTER/SCAN_FILTER/DEFECT_FILTER) -> `WHERE ;` loi cu phap -> ROLLBACK
-        for name in ("PO_FILTER", "SCAN_FILTER", "DEFECT_FILTER"):
+        # (i7) bien loc rong (ai do xoa PO_FILTER/SCAN_FILTER/DEFECT_FILTER/LOSS_FILTER) -> `WHERE ;`
+        # loi cu phap -> ROLLBACK
+        for name in ("PO_FILTER", "SCAN_FILTER", "DEFECT_FILTER", "LOSS_FILTER"):
             keep = getattr(bc, name)
             before = (n("fact_production_scan"), nd())
             setattr(bc, name, "")
