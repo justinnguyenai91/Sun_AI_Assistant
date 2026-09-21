@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -13,6 +13,7 @@ con nguyen. Dung chung khoa `load_raw.lock` voi load_raw: khong dung trong luc d
 Doc lap voi app.settings (giong load_raw).
 """
 import argparse
+import decimal
 import glob
 import logging
 import os
@@ -46,10 +47,21 @@ DATE_COLS = (("t_production_scan", "i_scan_id", "i_scan_date"),
              ("t_process_defect", "process_defect_id", "defect_date"),
              ("t_part_defect", "part_defect_id", "defect_date"),
              ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date"))
+# Cot THANG 'YYYY-MM' cua bon bang ton cuoi ky (B03e1): core_70 kiem dang bang regex roi moi ::date,
+# nen lenh tim dong hong dung dung regex do (khong phai regex ngay o tren). Thang 01..12 nam trong
+# regex: '2026-13' cung phai hien trong lenh tim, khong chi nhung chuoi sai dinh dang.
+# MONTH_RX phai GIONG HET chuoi trong core_70_stock.sql (test kiem).
+MONTH_RX = "^[0-9]{4}-(0[1-9]|1[0-2])$"
+MONTH_COLS = (("t_stock_closing_report_closing_qty", "stock_closing_report_closing_qty_id", "month"),
+              ("t_line_stock_report_closing", "line_stock_report_closing_id", "month"),
+              ("t_supplier_stock_report_closing", "supplier_stock_report_closing_id", "month"),
+              ("t_maintenance_stock_closing_report_closing_qty", "maintenance_stock_closing_report_closing_qty_id",
+               "month"))
+_HINT_LINE = ("  docker exec -i sun_dw psql -U sun_dw -d <db> -Atc \"SELECT %s, %s FROM public.%s "
+              "WHERE %s !~ '%s' LIMIT 20\"")
 DATE_HINT = "tim dong ngay hong (thay <db> bang ten DB raw):\n" + "\n".join(
-    "  docker exec -i sun_dw psql -U sun_dw -d <db> -Atc \"SELECT %s, %s FROM public.%s "
-    "WHERE %s !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' LIMIT 20\"" % (key, col, tbl, col)
-    for tbl, key, col in DATE_COLS)
+    [_HINT_LINE % (key, col, tbl, col, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") for tbl, key, col in DATE_COLS]
+    + [_HINT_LINE % (key, col, tbl, col, MONTH_RX) for tbl, key, col in MONTH_COLS])
 
 # Bang dim -> (bang raw nguon, cot id trong dim). So dong dim phai bang so dong raw.
 # dim_org rieng: moi line/workstation co mat dung mot lan (xem check_source).
@@ -112,7 +124,60 @@ CAL_TABLE = "fact_work_calendar"
 CAL_INVALID_REASONS = LOSS_INVALID_REASONS
 # fact_inspection (B03f1): kiem hang truoc khi nhap kho
 INSP_TABLE = "fact_inspection"
-FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE,)
+# fact_stock_month (B03e1): ton cuoi ky, bon bang raw gop mot bang VA GOM DONG (thang x vat tu x noi x
+# don vi) -> khong nam trong FACT_SOURCE (so dong core != so dong raw): --check so sum(src_rows) va
+# sum(closing_qty) theo scope x thang voi raw. Bi danh `k.` dung chung cho ca bon nhanh UNION ALL.
+# Loc DELETED o day doi so that: DJVN kho 314.841/380.221 dong raw la DELETED (MES chot so lai
+# nhieu lan), khong loc thi ton gap ~6 lan.
+STOCK_TABLE = "fact_stock_month"
+STOCK_SOURCE = {
+    "warehouse": "t_stock_closing_report_closing_qty",
+    "line": "t_line_stock_report_closing",
+    "supplier": "t_supplier_stock_report_closing",
+    "maintenance": "t_maintenance_stock_closing_report_closing_qty",
+}
+# Cot "noi" cua tung scope (vao cot location cua core). Chi --check dung: dem so khoa khac nhau trong
+# raw de bat GROUP BY thieu/thua cot — tong src_rows/closing_qty van khop khi bo unit khoi khoa.
+STOCK_LOCATION = {"warehouse": "stock", "line": "line", "supplier": "supplier", "maintenance": "stock"}
+STOCK_FILTER = "k." + STATE_LIVE
+# Thang bat dau dung that cua tung nha may (chu san pham 21/09): DJVN trien khai tu 2026-06, thang 05 la
+# thang test (nguoi dung nhap trung) -> ton truoc moc KHONG vao fact_stock_month, ca 4 scope. TMS khong
+# co moc. Muon giu lai thang cu thi chi doi hang so nay. Chi ap cho ton (cac fact khac dang hoi).
+GO_LIVE_MONTH = {"DJVN1": "2026-06"}
+# Scope duoc suy don vi cho dong don vi rong (chu san pham 21/09): ton LINE, DJVN 1.059 dong rong, phan
+# lon la ton ra theo BOM (extract_from). core_70 viet cung 'line' — test kiem khop.
+STOCK_UNIT_FILL_SCOPES = ("line",)
+# Don vi da biet (sau upper/trim). Gia tri khac (DJVN line BA/HT/MG/PR/SA, TMS '1772 PCS') giu nguyen,
+# --check chi dem so dong de nguoi doc biet con so do tinh theo don vi gi
+STOCK_UNIT_KNOWN = frozenset({"EA", "PCS", "KG", "M", "ROLL", "SET", "L"})
+# Scope ghi ton theo NHAN: mot nhan chi xuat hien mot lan moi thang trong mot nha may (chu san pham 21/09)
+# -> core_70 giu dong id nho nhat. Bang bao tri cung co cot label_no nhung raw 20/09 rong 100% (TMS 24,
+# DJVN 330 dong) va chu san pham chi chot cho kho -> chua ap.
+STOCK_LABEL_SCOPES = ("warehouse",)
+# Ton gia cong (chu san pham 21/09): moi khoa duoi day chi mot dong, giu dong ghi SAU CUNG (i_dte_log_i,
+# hoa thi id lon nhat). Viet lai DOC LAP voi core_70 (DISTINCT ON thay row_number) -> lech thi --check SAI.
+STOCK_SUPPLIER_DEDUP_KEY = ("k.month", "k.material_code", "k.supplier", "k.production_supplier", "trim(k.lot_no)",
+                            "upper(trim(k.unit_id))")
+# Scope da co luat khu trung rieng -> khong dem "nhom trung y het" o do nua
+STOCK_DEDUP_SCOPES = STOCK_LABEL_SCOPES + ("supplier",)
+
+
+def stock_filter(factory: str) -> str:
+    """Dieu kien loc ton cua MOT nha may: bo DELETED va bo thang truoc moc go-live. Chi bo thang DUNG DANG
+    truoc moc — chuoi thang rac van di tiep de ::date lam ca lan dung loi (khong bi moc nuot mat)."""
+    cond = STOCK_FILTER
+    mark = GO_LIVE_MONTH.get(factory)
+    if mark:
+        if not re.fullmatch(MONTH_RX, mark):
+            raise CoreError("GO_LIVE_MONTH[%s] = %r khong dung dang YYYY-MM" % (factory, mark))
+        # month NULL: NOT (NULL ~ ...) = NULL -> dong bi loai AM THAM (TMS thi --check SAI). IS NULL cho no
+        # di tiep de month_start NULL bi --check bat giong het TMS.
+        cond += " AND (k.month IS NULL OR NOT (k.month ~ '%s' AND k.month < '%s'))" % (MONTH_RX, mark)
+    return cond
+# Lech cho phep giua sum(closing_qty) core va raw: ca hai cong cung cac so double -> numeric, chi
+# khac thu tu cong
+STOCK_QTY_TOL = 1e-6
+FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
 # qty/date NULL: sum()/loc theo ngay bo qua dong do am tham. plan_date cua PO KHONG o day (PO co the
@@ -136,6 +201,11 @@ FACT_NOT_NULL = {
     CAL_TABLE: ("src_id", "date", "shift", "process_id", "minutes", "rest_minutes", "over_minutes", "is_valid"),
     # kiem tra: chi khoa. date/qty KHONG o day: raw TMS that co 1 dong khong moc kiem, khong so luong
     INSP_TABLE: ("src_id",),
+    # ton: thang/vat tu/so ton la cai moi cau hoi loc va cong. month_start NULL = thang NULL trong raw;
+    # is_latest NULL = dong bien mat khoi `WHERE is_latest`. unit rong la '' (khong NULL) -> NULL nghia la
+    # SQL gom don vi da hong.
+    STOCK_TABLE: ("scope", "month_start", "material_code", "unit", "unit_filled", "closing_qty", "src_rows",
+                  "is_latest"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -178,6 +248,13 @@ EXPECTED_TYPES = {
     "fact_inspection.ng_qty": frozenset({"numeric"}),
     "fact_inspection.date": frozenset({"date"}),
     "fact_inspection.inspection_time": _TS,
+    # ton: closing_qty thanh text thi sum() ton kho loi hoac cong theo chuoi; is_latest la cai cau hoi
+    # "ton hien tai" loc theo; src_rows la moc doi chieu voi raw
+    "fact_stock_month.closing_qty": frozenset({"numeric"}),
+    "fact_stock_month.month_start": frozenset({"date"}),
+    "fact_stock_month.is_latest": frozenset({"boolean"}),
+    "fact_stock_month.src_rows": frozenset({"bigint"}),
+    "fact_stock_month.unit_filled": frozenset({"boolean"}),
 }
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
@@ -261,7 +338,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
                                 "-v", "po_filter=" + PO_FILTER, "-v", "scan_filter=" + SCAN_FILTER,
                                 "-v", "defect_filter=" + DEFECT_FILTER, "-v", "loss_filter=" + LOSS_FILTER,
                                 "-v", "cal_filter=" + CAL_FILTER, "-v", "insp_filter=" + INSP_FILTER,
-                                "-f", "-"]
+                                "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
     try:
         p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
@@ -327,7 +404,13 @@ def check_db(db: str, factory: str, stats=None) -> list:
     loss_cause = (co nguyen nhan, tong), loss_minutes = (am, bang 0, dai hon mot ngay, lech hieu hai moc),
     loss_overlap = so lan dung chong lan tren cung mot may, calendar_* (so doan, is_valid=false theo ly
     do, doan mo coi line, (am, qua 24 gio), line x ngay co lich, do phu line x ngay co san luong),
-    inspection_* (theo qc_result, ng_qty > qty, thieu ngay kiem)."""
+    inspection_* (theo qc_result, ng_qty > qty, thieu ngay kiem), stock_by_scope = {scope: (dong core,
+    sum src_rows, dong raw)}, stock_latest = {scope: 'YYYY-MM'}, stock_nonpositive = {scope: (am, 0)},
+    stock_unit_empty = {scope: dong core don vi rong}, stock_unit_filled_rows / stock_unit_empty_rows =
+    {scope: dong raw da suy duoc don vi / van rong}, stock_unit_odd = {scope: {don vi la: dong raw}},
+    stock_dup = {scope: (nhom trung y het, dong thua, closing_qty thua)}, stock_before_go_live =
+    {scope: {thang: dong raw bi moc go-live loai}}, stock_label_dup = {scope: (nhan trung, dong bo, nhan trung
+    khac noi dung)}, stock_supplier_dup = (nhom trung khoa gia cong, dong bo, nhom khac so luong)."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -397,11 +480,11 @@ def check_db(db: str, factory: str, stats=None) -> list:
             errs.append("dim_org lap workstation (%d dong / %d id)" % (n_ws, n_ws_d))
         if n_ws_d != raw_ws:
             errs.append("dim_org %d workstation != t_md_work_station %d" % (n_ws_d, raw_ws))
-    errs.extend(_check_facts(db, have, bad_type, stats))
+    errs.extend(_check_facts(db, have, bad_type, stats, factory))
     return errs
 
 
-def _check_facts(db: str, have: set, bad_type: set, stats) -> list:
+def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
     """Dem/NULL chay tren moi bang fact co mat; so khop PO chi khi kieu cot dung (qty text thi sum() loi)."""
     errs = []
     for t, (src, alias, cond) in FACT_SOURCE.items():
@@ -465,6 +548,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats) -> list:
         errs.extend(_check_calendar(db, have, bad_type, stats))
     if INSP_TABLE in have:
         errs.extend(_check_inspection(db, bad_type, stats))
+    if STOCK_TABLE in have:
+        errs.extend(_check_stock(db, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -755,6 +840,235 @@ def _check_inspection(db: str, bad_type: set, stats) -> list:
     return errs
 
 
+def _qty_differs(a: str, b: str) -> bool:
+    """Hai tong closing_qty (chuoi numeric cua Postgres) lech qua STOCK_QTY_TOL. NaN/Infinity khong so
+    duoc bang tru -> so chuoi; NaN tu no da bi bao rieng."""
+    try:
+        da, db_ = decimal.Decimal(a), decimal.Decimal(b)
+    except decimal.InvalidOperation:
+        return a != b
+    if not (da.is_finite() and db_.is_finite()):
+        return a != b
+    return abs(da - db_) > decimal.Decimal(str(STOCK_QTY_TOL))
+
+
+def _raw_stock_sql(scope: str, cond: str) -> str:
+    """Mot nhanh UNION ALL cua --check: theo thang, so dong / tong closing_qty / so khoa / dong suy duoc don
+    vi / dong van rong, cua mot bang raw qua dieu kien `cond`. Luat suy don vi viet lai DOC LAP voi core_70
+    (nullif/coalesce thay vi CASE + JOIN ben kia): sua mot ben ma quen ben kia thi so khoa lech -> SAI."""
+    src = lr._q(STOCK_SOURCE[scope])
+    loc = lr._q(STOCK_LOCATION[scope])
+    rows, where = "public.%s k" % src, cond
+    if scope in STOCK_LABEL_SCOPES:
+        # Nhan trung trong thang: DISTINCT ON giu id nho nhat (core_70 dung row_number). Dong khong nhan co
+        # them id vao khoa -> moi dong la mot nhom, khong bi khu.
+        key = lr._q(STOCK_SOURCE[scope][2:] + "_id")
+        rows = ("(SELECT DISTINCT ON (k.month, trim(k.label_no), CASE WHEN nullif(trim(k.label_no), '') IS NULL "
+                "THEN k.%s END) k.month, k.material_code, k.%s, k.unit_id, k.closing_qty FROM public.%s k WHERE %s "
+                "ORDER BY k.month, trim(k.label_no), CASE WHEN nullif(trim(k.label_no), '') IS NULL THEN k.%s END, k.%s) k"
+                % (key, loc, src, cond, key, key))
+        where = "true"
+    elif scope == "supplier":
+        key = lr._q(STOCK_SOURCE[scope][2:] + "_id")
+        dk = ", ".join(STOCK_SUPPLIER_DEDUP_KEY)
+        rows = ("(SELECT DISTINCT ON (%s) k.month, k.material_code, k.%s, k.unit_id, k.closing_qty FROM public.%s k "
+                "WHERE %s ORDER BY %s, k.i_dte_log_i DESC, k.%s DESC) k" % (dk, loc, src, cond, dk, key))
+        where = "true"
+    join, fill = "", "NULL::text"
+    if scope in STOCK_UNIT_FILL_SCOPES:
+        # Don vi DUY NHAT cua vat tu tren cac dong khac cung scope; gom san theo ma -> noi khong nhan dong
+        join = (" LEFT JOIN (SELECT material_code AS mc, min(upper(trim(unit_id))) AS u FROM public.%s k WHERE %s "
+                "AND nullif(trim(unit_id), '') IS NOT NULL GROUP BY material_code "
+                "HAVING count(DISTINCT upper(trim(unit_id))) = 1) f ON f.mc = k.material_code" % (src, cond))
+        fill = "f.u"
+    empty = "nullif(trim(k.unit_id), '') IS NULL"
+    return ("SELECT %s || '|' || coalesce(k.month, '<NULL>') || '|' || count(*) || '|' "
+            "|| coalesce(sum(k.closing_qty::numeric)::text, '<NULL>') || '|' "
+            "|| count(DISTINCT (k.material_code, k.%s, coalesce(nullif(upper(trim(k.unit_id)), ''), %s, ''))) || '|' "
+            "|| count(*) FILTER (WHERE %s AND %s IS NOT NULL) || '|' || count(*) FILTER (WHERE %s AND %s IS NULL) "
+            "FROM %s%s WHERE %s GROUP BY k.month"
+            % (lr._lit(scope), loc, fill, empty, fill, empty, fill, rows, join, where))
+
+
+def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
+    """fact_stock_month gom dong -> khong dem dong 1-1 voi raw duoc. Thay vao do, theo scope x thang:
+    sum(src_rows) phai bang so dong raw, sum(closing_qty) bang tong raw, so dong core bang so khoa raw (qua
+    CUNG stock_filter(factory): bo DELETED + thang truoc moc go-live). Moi tong o day deu theo scope (khong
+    bao gio co tong ton chung). Loi cua kho: lech raw, thieu scope, trung khoa, is_latest sai, NaN, unit_filled
+    sai cho. Ton am/0, don vi rong/la, dong bi moc go-live loai, nhom trung y het o line la so MES -> log."""
+    errs = []
+    t = STOCK_TABLE
+    cond = stock_filter(factory)
+    r = _psql("SELECT count(*) - count(DISTINCT (scope, month, material_code, location, unit)) FROM %s.%s"
+              % (SCHEMA, t), db)[0]
+    if int(r):
+        # Khoa trung = mot nhom bi tach hai dong (vd GROUP BY sai) -> cau hoi "ton vat tu X" ra hai so
+        errs.append("%s trung (scope, month, material_code, location, unit): %s dong thua" % (t, r))
+    if t in bad_type:
+        # closing_qty/src_rows/is_latest sai kieu thi sum()/loc duoi day se loi -> loi kieu da duoc bao
+        return errs
+    core = {}
+    for row in _psql("SELECT coalesce(scope, '<NULL>') || '|' || coalesce(month, '<NULL>') || '|' || count(*) || '|' "
+                     "|| coalesce(sum(src_rows), 0) || '|' || coalesce(sum(closing_qty)::text, '<NULL>') "
+                     "FROM %s.%s GROUP BY scope, month" % (SCHEMA, t), db):
+        sc, m, n, n_src, s = row.split("|")
+        core.setdefault(sc, {})[m] = (int(n), int(n_src), s)
+    odd = sorted(set(core) - set(STOCK_SOURCE))
+    if odd:
+        errs.append("%s co scope la: %s" % (t, ", ".join(odd)))
+    # Bon bang raw trong MOT lenh psql (moi lenh la mot `docker exec`, ~0,3 giay)
+    raw_all = {}
+    filled, still_empty = {}, {}
+    for row in _psql(" UNION ALL ".join(_raw_stock_sql(scope, cond) for scope in STOCK_SOURCE), db):
+        sc, m, n, s, n_key, n_fill, n_empty = row.split("|")
+        raw_all.setdefault(sc, {})[m] = (int(n), s, int(n_key))
+        filled[sc] = filled.get(sc, 0) + int(n_fill)
+        still_empty[sc] = still_empty.get(sc, 0) + int(n_empty)
+    for sc in sorted(filled):
+        if filled[sc] or still_empty[sc]:
+            # Don vi suy tu dong khac cua chinh vat tu do (chu san pham 21/09); con rong = vat tu khong co
+            # dong nao khac hoac co hon mot don vi -> khong doan
+            log.log(logging.WARNING if still_empty[sc] else logging.INFO,
+                    "  %s scope=%s: %d dong raw don vi rong da lay don vi cua vat tu, %d dong van rong",
+                    t, sc, filled[sc], still_empty[sc])
+    # Dong bi moc go-live loai (theo scope x thang): khong loi, nhung phai in ra de khong mat dau
+    before = {}
+    mark = GO_LIVE_MONTH.get(factory)
+    if mark:
+        for row in _psql(" UNION ALL ".join(
+                "SELECT %s || '|' || k.month || '|' || count(*) FROM public.%s k WHERE %s AND k.month ~ %s "
+                "AND k.month < %s GROUP BY k.month" % (lr._lit(scope), lr._q(src), STOCK_FILTER, lr._lit(MONTH_RX),
+                                                       lr._lit(mark))
+                for scope, src in STOCK_SOURCE.items()), db):
+            sc, m, n = row.split("|")
+            before.setdefault(sc, {})[m] = int(n)
+        for sc, months in sorted(before.items()):
+            log.info("  %s scope=%s: bo %d dong raw truoc moc go-live %s (%s)", t, sc, sum(months.values()), mark,
+                     ", ".join("%s %d dong" % kv for kv in sorted(months.items())))
+    # Nhan trung trong thang (scope ghi theo nhan): so nhan, so dong bi bo, va so nhan ma cac dong KHAC noi
+    # dung (vat tu/noi/bin/so luong/don vi) — van chi giu mot dong, nhung phai canh bao rieng: khi do dong
+    # bi bo mang so khac, khong con la "ghi hai lan"
+    label_dup = {}
+    for scope in STOCK_LABEL_SCOPES:
+        src = STOCK_SOURCE[scope]
+        r = _psql("SELECT count(*) || '|' || coalesce(sum(n - 1), 0) || '|' || count(*) FILTER (WHERE nv > 1) "
+                  "FROM (SELECT count(*) AS n, count(DISTINCT (k.material_code, k.%s, k.bin, k.closing_qty, k.unit_id)) "
+                  "AS nv FROM public.%s k WHERE %s AND nullif(trim(k.label_no), '') IS NOT NULL "
+                  "GROUP BY k.month, trim(k.label_no) HAVING count(*) > 1) d"
+                  % (lr._q(STOCK_LOCATION[scope]), lr._q(src), cond), db)[0].split("|")
+        label_dup[scope] = (int(r[0]), int(r[1]), int(r[2]))
+        if label_dup[scope][0]:
+            log.info("  %s scope=%s: %d nhan trung trong thang -> bo %d dong (giu id nho nhat)",
+                     t, scope, label_dup[scope][0], label_dup[scope][1])
+        if label_dup[scope][2]:
+            log.warning("  %s scope=%s: %d nhan trung KHAC noi dung (vat tu/noi/bin/so luong/don vi) — van giu "
+                        "dong id nho nhat", t, scope, label_dup[scope][2])
+    # Gia cong trung khoa: so nhom, so dong bo, so nhom KHAC so luong (khi do dong sau cung thang, so cu mat)
+    r = _psql("SELECT count(*) || '|' || coalesce(sum(n - 1), 0) || '|' || count(*) FILTER (WHERE nv > 1) "
+              "FROM (SELECT count(*) AS n, count(DISTINCT k.closing_qty) AS nv FROM public.%s k WHERE %s GROUP BY %s "
+              "HAVING count(*) > 1) d" % (lr._q(STOCK_SOURCE["supplier"]), cond, ", ".join(STOCK_SUPPLIER_DEDUP_KEY)),
+              db)[0].split("|")
+    supplier_dup = (int(r[0]), int(r[1]), int(r[2]))
+    if supplier_dup[0]:
+        log.info("  %s scope=supplier: %d nhom trung khoa -> bo %d dong (giu dong ghi sau cung)",
+                 t, supplier_dup[0], supplier_dup[1])
+    if supplier_dup[2]:
+        log.warning("  %s scope=supplier: %d nhom trung khoa KHAC so luong — van giu dong ghi sau cung",
+                    t, supplier_dup[2])
+    by_scope = {}
+    for scope, src in STOCK_SOURCE.items():
+        raw = raw_all.get(scope, {})
+        got = core.get(scope, {})
+        n_raw = sum(v[0] for v in raw.values())
+        n_src = sum(v[1] for v in got.values())
+        by_scope[scope] = (sum(v[0] for v in got.values()), n_src, n_raw)
+        log.info("  %s scope=%s: %d dong, %d thang, src_rows %d / public.%s %d dong (loc: %s)",
+                 t, scope, by_scope[scope][0], len(got), n_src, src, n_raw, cond)
+        if n_raw and not got:
+            errs.append("%s thieu scope %s (public.%s co %d dong)" % (t, scope, src, n_raw))
+            continue
+        bad = []
+        for m in sorted(set(raw) | set(got)):
+            rn, rs, rk = raw.get(m, (0, "0", 0))
+            ck, cn, cs = got.get(m, (0, 0, "0"))
+            if cn != rn:
+                bad.append("%s src_rows %d != raw %d dong" % (m, cn, rn))
+            elif _qty_differs(cs, rs):
+                bad.append("%s closing_qty %s != raw %s" % (m, cs, rs))
+            elif ck != rk:
+                bad.append("%s %d nhom != raw %d khoa (thang, vat tu, noi, don vi)" % (m, ck, rk))
+        if bad:
+            # Chi in 5 thang dau: lech ca lich su thi mot dong loi dai vai nghin thang khong doc duoc
+            errs.append("%s scope=%s lech raw o %d thang: %s%s" % (t, scope, len(bad), "; ".join(bad[:5]),
+                                                                  " ..." if len(bad) > 5 else ""))
+    # Theo scope, mot lenh: is_latest (moi scope dung MOT thang, la thang lon nhat cua CHINH scope do,
+    # khong phai cua ca bang), NaN/Infinity (loi: sum() thanh NaN), unit_filled o scope khong duoc suy
+    # hoac van rong (loi: luat suy don vi hong), va so MES chi dem: ton am/bang 0, don vi rong
+    latest, nonpos, unit_empty = {}, {}, {}
+    n_nan = 0
+    for row in _psql("SELECT scope || '|' || count(DISTINCT month_start) FILTER (WHERE is_latest) || '|' "
+                     "|| coalesce(max(month_start)::text, '-') || '|' "
+                     "|| coalesce((max(month_start) FILTER (WHERE is_latest))::text, '-') || '|' "
+                     "|| count(*) FILTER (WHERE closing_qty = 'NaN' OR closing_qty IN ('Infinity', '-Infinity')) "
+                     "|| '|' || count(*) FILTER (WHERE closing_qty < 0) || '|' "
+                     "|| count(*) FILTER (WHERE closing_qty = 0) || '|' || count(*) FILTER (WHERE unit = '') || '|' "
+                     "|| count(*) FILTER (WHERE unit_filled AND (unit = '' OR scope NOT IN (%s))) "
+                     "FROM %s.%s WHERE scope IS NOT NULL GROUP BY scope ORDER BY scope"
+                     % (", ".join(lr._lit(s) for s in STOCK_UNIT_FILL_SCOPES), SCHEMA, t), db):
+        sc, n_l, mx, lt, n_bad, n_neg, n_zero, n_u, n_fill_bad = row.split("|")
+        latest[sc] = lt[:7]
+        if int(n_l) != 1 or lt != mx:
+            errs.append("%s scope=%s is_latest sai: %s thang is_latest, thang is_latest %s, thang lon nhat %s"
+                        % (t, sc, n_l, lt, mx))
+        if int(n_fill_bad):
+            errs.append("%s scope=%s %s dong unit_filled sai (don vi van rong hoac scope khong duoc suy don vi)"
+                        % (t, sc, n_fill_bad))
+        n_nan += int(n_bad)
+        nonpos[sc] = (int(n_neg), int(n_zero))
+        unit_empty[sc] = int(n_u)
+        if int(n_neg) or int(n_u):
+            log.warning("  %s scope=%s: %s dong ton am, %s dong ton 0, %s dong don vi rong (giu nguyen so MES)",
+                        t, sc, n_neg, n_zero, n_u)
+    if n_nan:
+        errs.append("%s.closing_qty NaN/Infinity %d dong" % (t, n_nan))
+    # Don vi la (khong trong STOCK_UNIT_KNOWN): giu nguyen, chi dem so dong raw (chu san pham 21/09)
+    unit_odd = {}
+    for row in _psql("SELECT scope || '|' || unit || '|' || sum(src_rows) FROM %s.%s WHERE unit <> '' AND unit NOT IN "
+                     "(%s) GROUP BY scope, unit ORDER BY scope, unit"
+                     % (SCHEMA, t, ", ".join(lr._lit(u) for u in sorted(STOCK_UNIT_KNOWN))), db):
+        sc, u, n = row.split("|")
+        unit_odd.setdefault(sc, {})[u] = int(n)
+    for sc, us in sorted(unit_odd.items()):
+        log.warning("  %s scope=%s don vi la (giu nguyen): %s", t, sc, ", ".join("%s %d dong" % kv for kv in sorted(us.items())))
+    # Nhom trung Y HET trong raw: giong moi cot tru id, cot nhat ky va current_qty (so tai luc xuat bao cao,
+    # kho khong dung). Raw 20/09 DJVN: line 28 nhom +39.498,576 (deu truoc moc go-live).
+    # Luat CHUA chot -> kho giu so raw, chi dem. Kho va gia cong khong dem o day: da co luat khu rieng
+    # (so o label_dup / supplier_dup). to_jsonb(k) tru cot: khong liet ke cot tung bang; MES doi cot thi chi mat so dem
+    # nay, khong lam --check SAI.
+    dup = {}
+    try:
+        for row in _psql(" UNION ALL ".join(
+                "SELECT %s || '|' || count(*) || '|' || coalesce(sum(n - 1), 0) || '|' "
+                "|| coalesce(sum((n - 1) * q)::text, '0') FROM (SELECT count(*) AS n, max(k.closing_qty::numeric) AS q "
+                "FROM public.%s k WHERE %s GROUP BY to_jsonb(k) - ARRAY[%s, 'i_dte_log_i', 'i_dte_log_u', 'i_usr_log_i', "
+                "'i_usr_log_u', 'i_version', 'current_qty'] HAVING count(*) > 1) d"
+                % (lr._lit(scope), lr._q(src), cond, lr._lit(src[2:] + "_id"))
+                for scope, src in STOCK_SOURCE.items() if scope not in STOCK_DEDUP_SCOPES), db):
+            sc, n_g, n_x, q = row.split("|")
+            dup[sc] = (int(n_g), int(n_x), q)
+            if int(n_g):
+                log.warning("  %s scope=%s: %s nhom trung y het trong raw (%s dong thua, +%s closing_qty) — giu "
+                            "nguyen so MES", t, sc, n_g, n_x, q)
+    except CoreError as e:
+        log.warning("  %s: khong dem duoc nhom trung y het: %s", t, e)
+    if stats is not None:
+        stats.update(stock_by_scope=by_scope, stock_latest=latest, stock_nonpositive=nonpos,
+                     stock_unit_empty=unit_empty, stock_unit_filled_rows=filled, stock_unit_empty_rows=still_empty,
+                     stock_unit_odd=unit_odd, stock_dup=dup, stock_before_go_live=before, stock_label_dup=label_dup,
+                     stock_supplier_dup=supplier_dup)
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -814,6 +1128,24 @@ def check(sources) -> bool:
         log.info("%s: %s.%s kiem tra nhap kho theo qc_result: %s, ng_qty > qty: %s, thieu ngay kiem: %s",
                  src, db, SCHEMA, ", ".join("%s %d" % kv for kv in sorted(ib.items())) if ib else "?",
                  stats.get("inspection_ng_gt_qty", "?"), stats.get("inspection_date_null", "?"))
+        # Ton theo tung scope, KHONG co dong tong: kho, line, nha cung cap, bao tri la bon cho khac nhau
+        sb = stats.get("stock_by_scope") or {}
+        sl = stats.get("stock_latest") or {}
+        sd = stats.get("stock_dup") or {}
+        sf = stats.get("stock_unit_filled_rows") or {}
+        se = stats.get("stock_unit_empty_rows") or {}
+        bg = stats.get("stock_before_go_live") or {}
+        lb = stats.get("stock_label_dup") or {}
+        su = stats.get("stock_supplier_dup")
+        log.info("%s: %s.%s ton cuoi ky theo scope (dong core / dong raw, thang moi nhat): %s; nhan trung (nhan/dong bo"
+                 "/khac noi dung): %s; gia cong trung khoa (nhom/dong bo/khac so luong): %s; nhom trung y het: %s; "
+                 "don vi rong suy duoc / van rong (dong raw): %s; bo truoc moc go-live: %s", src, db, SCHEMA,
+                 ", ".join("%s %d/%d %s" % (k, v[0], v[2], sl.get(k, "?")) for k, v in sorted(sb.items())) or "?",
+                 ", ".join("%s %d/%d/%d" % ((k,) + v) for k, v in sorted(lb.items())) or "?",
+                 "%d/%d/%d" % su if su else "?",
+                 ", ".join("%s %d nhom +%s" % (k, v[0], v[2]) for k, v in sorted(sd.items()) if v[0]) or "0",
+                 ", ".join("%s %d/%d" % (k, sf[k], se.get(k, 0)) for k in sorted(sf) if sf[k] or se.get(k)) or "0",
+                 ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(bg.items())) or "0")
     return ok
 
 

@@ -1,0 +1,290 @@
+# -*- coding: utf-8 -*-
+"""Ca co tinh lam hong fact_stock_month (B03e1) — bo sung cua nguoi kiem thu (sun-tester, 21/09):
+ranh gioi moc go-live DJVN (2026-05/2026-06, thang NULL), nhan trung qua hai kho, suy don vi khi vat tu
+doi don vi giua cac thang / don vi chi thay truoc moc, bang ton trong, TMS khong bi moc.
+
+Chay:  python tests/test_build_core_stock_hong.py   (tu thu muc Backend). Khong goi Groq / MES.
+Tao container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp
+xoa qua dung bien do. Khong dung toi sun_dw, sun_postgres hay _data.
+"""
+import io
+import logging
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
+fails = 0
+IMAGE = "dthausdockerhub/aichatbox:sun-postgres"
+ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER")
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "raw_dim_schema.sql")
+
+
+def check(name, cond):
+    global fails
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def note(msg):
+    print("GHI NHAN", msg)
+
+
+def sh(args, **kw):
+    kw.setdefault("stdin", subprocess.DEVNULL)
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+
+
+_COLS = {}
+
+
+def insert(db, table, factory, **vals):
+    key = (db, table)
+    if key not in _COLS:
+        _COLS[key] = lr.psql("SELECT column_name || '|' || data_type || '|' || is_nullable FROM "
+                             "information_schema.columns WHERE table_schema='public' AND table_name=%s "
+                             "ORDER BY ordinal_position" % lr._lit(table), db)
+    names, values = [], []
+    for row in _COLS[key]:
+        c, typ, nullable = row.split("|")
+        if c in vals:
+            v = vals[c]
+            v = "NULL" if v is None else (lr._lit(v) if isinstance(v, str) else str(v))
+        elif c == "i_factory_code" or c.endswith("factory_code"):
+            v = lr._lit(factory)
+        elif nullable == "YES":
+            continue
+        elif typ in ("character varying", "text"):
+            v = "'x'"
+        elif typ.startswith("timestamp"):
+            v = "now()"
+        elif typ == "boolean":
+            v = "false"
+        else:
+            v = "0"
+        names.append(c)
+        values.append(v)
+    lr.psql("INSERT INTO public.%s (%s) VALUES (%s)" % (lr._q(table), ", ".join(names), ", ".join(values)), db)
+
+
+def stock_errs(db, fac, stats=None):
+    """Chi loi cua fact_stock_month (fixture trong co the lam cac bang khac bao loi khong lien quan)."""
+    return [e for e in bc.check_db(db, fac, stats) if "stock" in e]
+
+
+def main():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_stk_")
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    try:
+        r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw",
+                "-e", "POSTGRES_PASSWORD=" + secrets.token_hex(12), "-e", "POSTGRES_DB=sun_dw", IMAGE])
+        if r.returncode != 0:
+            check("docker run: " + r.stderr.strip(), False)
+            return
+        for _ in range(60):
+            if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
+                break
+            time.sleep(1)
+        time.sleep(2)
+        os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
+        with open(FIXTURE, "r", encoding="utf-8") as f:
+            schema = f.read()
+        dbs = {"DJVN1": "raw_djvn_20260918", "FAC01": "raw_tms_20260918"}
+        for db in dbs.values():
+            lr.psql("CREATE DATABASE %s" % db)
+            r = sh(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d", db, "-X", "-q", "-v", "ON_ERROR_STOP=1",
+                    "-f", "-"], input=schema, stdin=None)
+            check("nap fixture %s: %s" % (db, r.stderr.strip()[-300:]), r.returncode == 0)
+        wh, ln, sp, mt = (bc.STOCK_SOURCE[s] for s in ("warehouse", "line", "supplier", "maintenance"))
+
+        def mk(db, fac):
+            def stk(tbl, sid, **kw):
+                base = {tbl[2:] + "_id": sid, "month": "2026-08", "material_id": "40", "material_code": "M1",
+                        "material_desc": "m1", "unit_id": "EA", "closing_qty": 1, "current_qty": 777,
+                        "i_state": "RUNNING"}
+                base.update(kw)
+                insert(db, tbl, fac, **base)
+            return stk
+
+        dj, tm = dbs["DJVN1"], dbs["FAC01"]
+        q = lambda s, db=dj: lr.psql(s, db)  # noqa: E731
+        rows = lambda db, cond="true": q("SELECT string_agg(scope||':'||month||':'||material_code||':'||location||':'||unit"  # noqa: E731
+                                         "||':'||unit_filled||':'||closing_qty||':'||src_rows||':'||is_latest, ',' ORDER BY "
+                                         "scope COLLATE \"C\", month, material_code COLLATE \"C\", location COLLATE \"C\", "
+                                         "unit COLLATE \"C\") FROM mes_core.fact_stock_month WHERE %s" % cond, db)[0]
+
+        # (s0) bon bang ton trong -> dung duoc, 0 dong, --check khong loi ton
+        bc.build_db(dj, "DJVN1")
+        check("(s0) bang ton trong -> 0 dong", q("SELECT count(*) FROM mes_core.fact_stock_month") == ["0"])
+        e = stock_errs(dj, "DJVN1")
+        check("(s0) bang ton trong -> --check khong loi ton %s" % e, e == [])
+
+        # (s1) ranh gioi moc go-live DJVN: 2026-05 bo, 2026-06 giu, 2025-12 bo, 2027-01 giu (va la is_latest)
+        s = mk(dj, "DJVN1")
+        s(wh, 1, stock="WH1", month="2026-05", closing_qty=5)
+        s(wh, 2, stock="WH1", month="2026-06", closing_qty=6)
+        s(wh, 3, stock="WH1", month="2025-12", closing_qty=12)
+        s(wh, 4, stock="WH1", month="2027-01", closing_qty=1)
+        s(wh, 5, stock="WH1", month="2026-05", closing_qty=500, i_state="DELETED")
+        # (s2) nhan trung qua HAI kho khac nhau cung thang -> chi giu id nho nhat (nhan la duy nhat trong nha may)
+        s(wh, 10, stock="WHA", closing_qty=3, label_no="LBX")
+        s(wh, 11, stock="WHB", closing_qty=4, label_no="LBX")
+        # nhan trung nhung dong id nho la DELETED -> dong RUNNING (id lon) phai duoc giu
+        s(wh, 12, stock="WHA", closing_qty=900, label_no="LBY", i_state="DELETED")
+        s(wh, 13, stock="WHA", closing_qty=9, label_no="LBY")
+        # nhan trung cung chuoi nhung dong id nho nam TRUOC moc (khac thang) -> khong lien quan, giu ca hai
+        s(wh, 14, stock="WHA", month="2026-05", closing_qty=70, label_no="LBZ")
+        s(wh, 15, stock="WHA", month="2026-06", closing_qty=7, label_no="LBZ")
+        # vong 2: ' LBX ' (khoang trang thua) la cung nhan LBX -> bo (id lon hon)
+        s(wh, 16, stock="WHB", closing_qty=5, label_no=" LBX ")
+        # (s3) suy don vi line:
+        #  M7: EA chi o 2026-06, dong rong 2026-08 -> EA (don vi duy nhat tren toan lich su da loc)
+        s(ln, 100, line="L1", material_code="M7", month="2026-06", unit_id="EA", closing_qty=1)
+        s(ln, 101, line="L1", material_code="M7", month="2026-08", unit_id="", closing_qty=2)
+        #  M8: KG chi o 2026-05 (truoc moc, bi loai) -> khong duoc dung de suy; dong rong 2026-08 giu ''
+        s(ln, 102, line="L1", material_code="M8", month="2026-05", unit_id="KG", closing_qty=1)
+        s(ln, 103, line="L1", material_code="M8", month="2026-08", unit_id=None, closing_qty=3)
+        #  M9: EA thang 06, PCS thang 08 (doi don vi giua thang) -> dong rong 08 KHONG doan
+        s(ln, 104, line="L1", material_code="M9", month="2026-06", unit_id="EA", closing_qty=1)
+        s(ln, 105, line="L1", material_code="M9", month="2026-08", unit_id="PCS", closing_qty=1)
+        s(ln, 106, line="L1", material_code="M9", month="2026-08", unit_id=" ", closing_qty=4)
+        #  M10: line chi 'ea' (thuong), kho ghi KG -> line rong lay EA (chi dung don vi line); kho khong bi suy
+        s(ln, 107, line="L1", material_code="M10", month="2026-07", unit_id="ea", closing_qty=1)
+        s(ln, 108, line="L2", material_code="M10", month="2026-08", unit_id="", closing_qty=5)
+        s(wh, 20, stock="WH1", material_code="M10", unit_id="KG", closing_qty=2)
+        s(wh, 21, stock="WH1", material_code="M10", unit_id="", closing_qty=8)
+        #  M11: dong rong o NCC va bao tri -> khong suy du line co don vi
+        s(ln, 109, line="L1", material_code="M11", unit_id="SET", closing_qty=1)
+        s(sp, 200, supplier="P1", material_code="M11", unit_id="", closing_qty=2)
+        s(mt, 300, stock="MT1", material_code="M11", month="2026-07", unit_id=None, closing_qty=3)
+        bc.build_db(dj, "DJVN1")
+        st = {}
+        e = stock_errs(dj, "DJVN1", st)
+        check("(s1) DJVN --check khong loi ton %s" % e, e == [])
+        check("(s1) ranh gioi: 2026-05/2025-12 bo, 2026-06/2027-01 giu %s" % rows(dj, "scope='warehouse' AND location='WH1' "
+                                                                                    "AND material_code='M1'"),
+              rows(dj, "scope='warehouse' AND location='WH1' AND material_code='M1'")
+              == "warehouse:2026-06:M1:WH1:EA:false:6:1:false,warehouse:2027-01:M1:WH1:EA:false:1:1:true")
+        check("(s1) dem dong truoc moc (khong tinh DELETED) %s" % st.get("stock_before_go_live"),
+              st.get("stock_before_go_live") == {"warehouse": {"2025-12": 1, "2026-05": 2}, "line": {"2026-05": 1}})
+        check("(s1) is_latest kho = 2027-01, line = 2026-08, bao tri = 2026-07 %s" % st.get("stock_latest"),
+              st.get("stock_latest") == {"warehouse": "2027-01", "line": "2026-08", "supplier": "2026-08",
+                                         "maintenance": "2026-07"})
+        got = rows(dj, "scope='warehouse' AND location IN ('WHA','WHB')")
+        check("(s2) nhan trung qua hai kho -> giu id nho nhat (WHA 3), khong co WHB; LBY giu 9; LBZ 06 giu %s" % got,
+              got == "warehouse:2026-06:M1:WHA:EA:false:7:1:false,warehouse:2026-08:M1:WHA:EA:false:12:2:false")
+        check("(s2) stats nhan trung (trim): 1 nhan, bo 2 dong, 1 nhan khac noi dung %s" % st.get("stock_label_dup"),
+              st.get("stock_label_dup") == {"warehouse": (1, 2, 1)})
+        got = rows(dj, "scope='line'")
+        check("(s3) suy don vi line (M7 EA, M8 rong vi KG truoc moc, M9 rong vi doi don vi, M10 EA) %s" % got,
+              got == "line:2026-06:M7:L1:EA:false:1:1:false,line:2026-06:M9:L1:EA:false:1:1:false,"
+                     "line:2026-07:M10:L1:EA:false:1:1:false,line:2026-08:M10:L2:EA:true:5:1:true,"
+                     "line:2026-08:M11:L1:SET:false:1:1:true,line:2026-08:M7:L1:EA:true:2:1:true,"
+                     "line:2026-08:M8:L1::false:3:1:true,line:2026-08:M9:L1::false:4:1:true,"
+                     "line:2026-08:M9:L1:PCS:false:1:1:true")
+        got = rows(dj, "material_code IN ('M10','M11') AND scope <> 'line'")
+        check("(s3) khong suy o kho/NCC/bao tri %s" % got,
+              got == "maintenance:2026-07:M11:MT1::false:3:1:true,supplier:2026-08:M11:P1::false:2:1:true,"
+                     "warehouse:2026-08:M10:WH1::false:8:1:false,warehouse:2026-08:M10:WH1:KG:false:2:1:false")
+
+        # (s4) thang NULL o DJVN: bo loc moc `NOT (month ~ rx AND month < moc)` = NULL -> dong bi loai AM THAM
+        # (khong vao core, khong vao so dem --check, khong vao so dem truoc moc). O TMS cung dong do lam
+        # --check SAI (month_start NULL). Mong doi: DJVN cung phai bi bat (loi dung hoac --check SAI).
+        s(wh, 30, stock="WH1", month=None, closing_qty=1000)
+        failed_build = False
+        try:
+            bc.build_db(dj, "DJVN1")
+        except bc.CoreError:
+            failed_build = True
+        e = stock_errs(dj, "DJVN1")
+        check("(s4) DJVN thang NULL (1000 ton) khong duoc bien mat am tham: build loi hoac --check bat; build loi=%s, "
+              "--check=%s" % (failed_build, e), failed_build or e != [])
+        q("DELETE FROM public.%s WHERE %s_id=30" % (wh, wh[2:]))
+        bc.build_db(dj, "DJVN1")
+
+        # (s6) vong 2 — LUAT MOI ton gia cong: moi (month, material_code, supplier, production_supplier,
+        # trim(lot_no), upper(trim(unit_id))) giu dong ghi SAU CUNG (i_dte_log_i, hoa -> id lon), sau loc
+        # DELETED/moc, truoc GROUP BY.
+        def g(sid, mc, t, **kw):
+            s(sp, sid, supplier="P9", material_code=mc, i_dte_log_i=t, **kw)
+        g(400, "S1", "2026-09-01 10:00:00", closing_qty=1)            # hoa thoi diem -> id lon (401) thang
+        g(401, "S1", "2026-09-01 10:00:00", closing_qty=2)
+        g(402, "S2", "2026-09-02 10:00:00", closing_qty=3)            # dong ghi sau la DELETED -> giu 402
+        g(403, "S2", "2026-09-03 10:00:00", closing_qty=300, i_state="DELETED")
+        g(404, "S3", "2026-09-10 10:00:00", month="2026-05", closing_qty=50)  # truoc moc, ghi sau hon
+        g(405, "S3", "2026-07-01 10:00:00", month="2026-06", closing_qty=5)
+        g(406, "S3", "2026-06-01 10:00:00", month="2026-06", closing_qty=6)   # cung thang 06, ghi truoc -> bo
+        g(407, "S4", "2026-09-01 10:00:00", unit_id="Pcs", closing_qty=7)     # Pcs / 'PCS ' cung khoa
+        g(408, "S4", "2026-09-02 10:00:00", unit_id="PCS ", closing_qty=8)
+        g(409, "S5", "2026-09-01 10:00:00", lot_no="A", closing_qty=1)        # lo khac nhau -> giu ca hai
+        g(410, "S5", "2026-09-01 10:00:00", lot_no="B", closing_qty=2)
+        g(411, "S5", "2026-09-02 10:00:00", lot_no=" A ", closing_qty=4)      # trim -> cung lo A, ghi sau
+        g(412, "S6", "2026-09-01 10:00:00", production_supplier="X", closing_qty=1)  # NCC san xuat khac
+        g(413, "S6", "2026-09-01 10:00:00", production_supplier="Y", closing_qty=2)
+        g(414, "S7", "2026-09-01 10:00:00", unit_id="EA", closing_qty=1)      # don vi khac -> hai nhom
+        g(415, "S7", "2026-09-02 10:00:00", unit_id="KG", closing_qty=2)
+        g(416, "S8", "2026-09-01 10:00:00", lot_no=None, closing_qty=1)       # lo NULL x2 -> coi nhu bang nhau
+        g(417, "S8", "2026-09-02 10:00:00", lot_no=None, closing_qty=2)
+        g(418, "S9", "2026-09-01 10:00:00", unit_id=None, closing_qty=1)      # don vi NULL vs '' (ca hai ra '')
+        g(419, "S9", "2026-09-02 10:00:00", unit_id="", closing_qty=2)
+        g(420, "SA", "2026-09-01 10:00:00", lot_no=None, closing_qty=1)       # lo NULL vs ''
+        g(421, "SA", "2026-09-02 10:00:00", lot_no="", closing_qty=2)
+        bc.build_db(dj, "DJVN1")
+        st = {}
+        e = stock_errs(dj, "DJVN1", st)
+        check("(s6) --check khong loi ton sau khu gia cong %s" % e, e == [])
+        got = rows(dj, "scope='supplier' AND location='P9' AND material_code IN ('S1','S2','S3','S4','S5','S6','S7','S8')")
+        check("(s6) khu gia cong: S1 hoa->401, S2 DELETED khong gianh, S3 06 giu 405, S4 PCS 8, S5 lo A(4)+B(2), "
+              "S6 hai NCC sx, S7 EA/KG tach, S8 lo NULL khu %s" % got,
+              got == "supplier:2026-06:S3:P9:EA:false:5:1:false,"
+                     "supplier:2026-08:S1:P9:EA:false:2:1:true,supplier:2026-08:S2:P9:EA:false:3:1:true,"
+                     "supplier:2026-08:S4:P9:PCS:false:8:1:true,supplier:2026-08:S5:P9:EA:false:6:2:true,"
+                     "supplier:2026-08:S6:P9:EA:false:3:2:true,supplier:2026-08:S7:P9:EA:false:1:1:true,"
+                     "supplier:2026-08:S7:P9:KG:false:2:1:true,supplier:2026-08:S8:P9:EA:false:2:1:true")
+        for mc, what in (("S9", "don vi NULL vs ''"), ("SA", "lo NULL vs ''")):
+            got = rows(dj, "scope='supplier' AND material_code='%s'" % mc)
+            if got != "supplier:2026-08:%s:P9:%s:false:2:1:true" % (mc, "" if mc == "S9" else "EA"):
+                note("(s6) %s -> KHONG khu (%s): hai dong cung ra mot nhom core, cong ca hai" % (what, got))
+        q("DELETE FROM public.%s WHERE %s_id BETWEEN 400 AND 421" % (sp, sp[2:]))
+        bc.build_db(dj, "DJVN1")
+
+        # (s5) TMS khong moc: cung du lieu thang 2025-12/2026-05 van vao
+        t = mk(tm, "FAC01")
+        t(wh, 1, stock="WH1", month="2020-01", closing_qty=5)
+        t(wh, 2, stock="WH1", month="2026-05", closing_qty=6)
+        t(ln, 100, line="L1", material_code="M8", month="2026-05", unit_id="KG", closing_qty=1)
+        t(ln, 103, line="L1", material_code="M8", month="2026-08", unit_id=None, closing_qty=3)
+        bc.build_db(tm, "FAC01")
+        st = {}
+        e = stock_errs(tm, "FAC01", st)
+        check("(s5) TMS --check khong loi ton %s" % e, e == [])
+        got = rows(tm)
+        check("(s5) TMS giu 2020-01, 2026-05; M8 suy KG tu thang 05 %s" % got,
+              got == "line:2026-05:M8:L1:KG:false:1:1:false,line:2026-08:M8:L1:KG:true:3:1:true,"
+                     "warehouse:2020-01:M1:WH1:EA:false:5:1:false,warehouse:2026-05:M1:WH1:EA:false:6:1:true")
+        check("(s5) TMS khong dem dong truoc moc %s" % st.get("stock_before_go_live"), st.get("stock_before_go_live") == {})
+    finally:
+        sh(["docker", "rm", "-f", "-v", cname])
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+main()
+print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)
+sys.exit(1 if fails else 0)

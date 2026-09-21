@@ -999,6 +999,120 @@ CREATE TABLE public.t_inspection_gr_result (
 
 
 --
+-- Name: t_stock_closing_report_closing_qty; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_stock_closing_report_closing_qty (
+    stock_closing_report_closing_qty_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    bin character varying(255),
+    closing_qty double precision,
+    current_qty double precision,
+    label_no character varying(255),
+    lot_no character varying(255),
+    material_code character varying(255),
+    material_desc character varying(255),
+    material_id character varying(255),
+    month character varying(255),
+    stock character varying(255),
+    supplier character varying(255),
+    unit_id character varying(255),
+    zone character varying(255)
+);
+
+
+--
+-- Name: t_line_stock_report_closing; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_line_stock_report_closing (
+    line_stock_report_closing_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    closing_qty double precision,
+    current_qty double precision,
+    line character varying(255),
+    lot_no character varying(255),
+    material_code character varying(255),
+    material_desc character varying(255),
+    material_id character varying(255),
+    month character varying(255),
+    production_line character varying(255),
+    supplier character varying(255),
+    unit_id character varying(255),
+    extract_by_bom character varying(255),
+    extract_from character varying(255)
+);
+
+
+--
+-- Name: t_supplier_stock_report_closing; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_supplier_stock_report_closing (
+    supplier_stock_report_closing_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    closing_qty double precision,
+    current_qty double precision,
+    lot_no character varying(255),
+    material_code character varying(255),
+    material_desc character varying(255),
+    material_id character varying(255),
+    month character varying(255),
+    production_supplier character varying(255),
+    supplier character varying(255),
+    unit_id character varying(255),
+    material_name character varying(255)
+);
+
+
+--
+-- Name: t_maintenance_stock_closing_report_closing_qty; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_maintenance_stock_closing_report_closing_qty (
+    maintenance_stock_closing_report_closing_qty_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    bin character varying(255),
+    closing_qty double precision,
+    current_qty double precision,
+    label_no character varying(255),
+    lot_no character varying(255),
+    material_code character varying(255),
+    material_desc character varying(255),
+    material_id character varying(255),
+    month character varying(255),
+    stock character varying(255),
+    supplier character varying(255),
+    unit_id character varying(255),
+    zone character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

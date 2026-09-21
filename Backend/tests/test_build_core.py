@@ -68,9 +68,10 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("6 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
-                                        "fact_work_calendar", "fact_inspection", "fact_defect"))
-check("13 bang tat ca", len(bc.ALL_TABLES) == 13 and len(set(bc.ALL_TABLES)) == 13)
+check("7 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+                                        "fact_work_calendar", "fact_inspection", "fact_defect",
+                                        "fact_stock_month"))
+check("14 bang tat ca", len(bc.ALL_TABLES) == 14 and len(set(bc.ALL_TABLES)) == 14)
 check("danh sach cot cam 20 ten", len(bc.FORBIDDEN_COLUMNS) == 20
       and {"i_tax_address", "i_full_name"} <= bc.FORBIDDEN_COLUMNS)
 check("EXPECTED_TYPES chi tro bang fact co that",
@@ -102,8 +103,9 @@ check("hai nguon loi, level da chot", bc.DEFECT_SOURCE == {"t_process_defect": "
 check("t_part_defect_by_bom khong phai nguon cua kho", "t_part_defect_by_bom" not in bc.DEFECT_SOURCE)
 check("dieu kien loc co bi danh (tranh cot i_state nhap nhang)",
       bc.SCAN_FILTER.startswith("s.") and bc.DEFECT_FILTER.startswith("d.") and bc.PO_FILTER.startswith("o.")
-      and bc.CAL_FILTER.startswith("c.") and bc.INSP_FILTER.startswith("i."))
-_FILTERS = (bc.PO_FILTER, bc.SCAN_FILTER, bc.DEFECT_FILTER, bc.LOSS_FILTER, bc.CAL_FILTER, bc.INSP_FILTER)
+      and bc.CAL_FILTER.startswith("c.") and bc.INSP_FILTER.startswith("i.") and bc.STOCK_FILTER.startswith("k."))
+_FILTERS = (bc.PO_FILTER, bc.SCAN_FILTER, bc.DEFECT_FILTER, bc.LOSS_FILTER, bc.CAL_FILTER, bc.INSP_FILTER,
+            bc.STOCK_FILTER)
 # HIDDEN = an de khong chon khi tao moi, du lieu qua khu van phai tinh -> chi bo DELETED
 check("bang su kien chi bo DELETED, giu HIDDEN", bc.STATE_LIVE == "i_state <> 'DELETED'"
       and all(bc.STATE_LIVE in f for f in _FILTERS) and not any("RUNNING" in f for f in _FILTERS))
@@ -113,8 +115,17 @@ check("po_no/model_code khong con la khoa bat buoc cua scan",
 check("DATE_HINT la lenh dan-la-chay cho ca 5 cot ngay (ca work_date cua lich)",
       all(("public.%s" % t) in bc.DATE_HINT and c in bc.DATE_HINT for t, _k, c in bc.DATE_COLS)
       and ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date") in bc.DATE_COLS
-      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 5
+      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 9
       and "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" in bc.DATE_HINT)
+# B03e1: bon bang ton co cot thang 'YYYY-MM' -> lenh tim dung regex THANG, va regex do la dung chuoi
+# core_70 dung de chan (lech nhau thi lenh goi y khong tim ra dong lam hong lan dung)
+check("DATE_HINT co 4 cot thang cua bang ton, dung MONTH_RX",
+      [t for t, _k, _c in bc.MONTH_COLS] == list(bc.STOCK_SOURCE.values())
+      and all(("public.%s WHERE month !~ '%s'" % (t, bc.MONTH_RX)) in bc.DATE_HINT for t, _k, _c in bc.MONTH_COLS)
+      and ("month ~ '%s'" % bc.MONTH_RX) in open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read())
+for v, ok in (("2026-08", True), ("2026-12", True), ("2026-01", True), ("2026-13", False), ("2026-00", False),
+              ("2026-8", False), ("2026/08", False), (" 2026-08", False), ("2026-08 ", False), ("", False)):
+    check("MONTH_RX %r -> %s" % (v, ok), (re.search(bc.MONTH_RX, v) is not None) == ok)
 for m in ('ERROR:  invalid input syntax for type date: ""', 'ERROR:  date/time field value out of range: "03/04/2026"'):
     check("nhan ra loi ngay %r" % m, bc.DATE_ERR_RX.search(m) is not None)
 check("loi khac khong gan goi y ngay", bc.DATE_ERR_RX.search('ERROR:  relation "x" does not exist') is None)
@@ -132,14 +143,14 @@ files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
-                "core_99_swap.sql"])
+                "core_70_stock.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 9 file", all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 10 file", all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -155,8 +166,8 @@ check("khong tu mo/dong transaction trong SQL",
 created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
-# fact_defect gop hai nhanh UNION ALL -> 14 lan cho 13 bang
-check("13 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 14)
+# fact_defect gop hai nhanh UNION ALL -> 15 lan cho 14 bang (fact_stock_month dat factory o cau ngoai)
+check("14 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 15)
 
 
 def _code_of(name):
@@ -269,6 +280,93 @@ check("insp cot so luong numeric, qc_result giu ma, remark qua clean_text",
       and "mes_core_new.clean_text(i.remark) as remark" in _insp and "i.inspection_time::date as date" in _insp)
 check("insp khong lay danh tinh nguoi kiem", not re.search(r"user_id|user_factory_code|i_usr_log", _insp))
 check("insp chi khoa bat buoc (raw that co dong thieu ngay/so luong)", bc.FACT_NOT_NULL["fact_inspection"] == ("src_id",))
+# B03e1: ton cuoi ky
+_stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
+_stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())
+check("stock: 4 nguon, moi nhanh loc bang bien psql",
+      bc.STOCK_SOURCE == {"warehouse": "t_stock_closing_report_closing_qty", "line": "t_line_stock_report_closing",
+                          "supplier": "t_supplier_stock_report_closing",
+                          "maintenance": "t_maintenance_stock_closing_report_closing_qty"}
+      and all(("from public.%s k where :stock_filter" % t) in _stk for t in bc.STOCK_SOURCE.values())
+      and _stk.count("where :stock_filter") == 4 and _stk.count("union all") == 3)
+check("stock: noi dung cot tung scope (stock/line/supplier/stock)",
+      "'warehouse'::text as scope" in _stk and "k.stock as location" in _stk
+      and bc.STOCK_LOCATION == {"warehouse": "stock", "line": "line", "supplier": "supplier", "maintenance": "stock"}
+      and re.search(r"'line'::text, k\.month, k\.material_id, k\.material_code, k\.material_desc, k\.line,", _stk)
+      and re.search(r"'supplier'::text, .*?, k\.supplier, upper\(trim\(coalesce\(k\.unit_id", _stk)
+      and re.search(r"'maintenance'::text, .*?, k\.stock, upper\(trim\(coalesce\(k\.unit_id", _stk))
+# Don vi trong khoa: bo ra thi cong kg voi cai (DJVN 504 nhom co hai don vi). Chi gom cach viet
+# (upper/trim), khong gop don vi khac nhau (chu san pham 21/09)
+check("stock: khoa gom co don vi da chuan hoa cach viet o ca 4 nhanh",
+      "group by scope, month, material_code, location, unit )" in _stk
+      and _stk.count("upper(trim(coalesce(k.unit_id, '')))") == 4
+      and "upper(trim(coalesce(k.unit_id, ''))) as unit" in _stk)
+# Don vi rong o ton line -> don vi DUY NHAT cua vat tu tren cac dong line khac; noi qua bang da gom theo ma
+check("stock: suy don vi line tu don vi duy nhat cua vat tu",
+      bc.STOCK_UNIT_FILL_SCOPES == ("line",)
+      and "where scope = 'line' and unit <> '' group by material_code having count(distinct unit) = 1" in _stk
+      and "coalesce(lu.unit, k.unit) as unit" in _stk and "(lu.unit is not null) as unit_filled" in _stk
+      and "bool_or(unit_filled) as unit_filled" in _stk)
+# Nhan kho khong the trung trong mot nha may: giu dong id nho nhat moi (thang, nhan); dong khong nhan giu het
+check("stock: khu nhan trung o kho, loc truoc khu sau",
+      bc.STOCK_LABEL_SCOPES == ("warehouse",)
+      and "row_number() over (partition by k.month, trim(k.label_no) order by k.stock_closing_report_closing_qty_id) "
+          "as rn from public.t_stock_closing_report_closing_qty k where :stock_filter" in _stk
+      and "from wh k where k.rn = 1 or nullif(trim(k.label_no), '') is null" in _stk)
+# Gia cong: moi khoa giu dong ghi SAU CUNG; loc truoc khu sau; --check viet lai cung khoa
+check("stock: khu trung gia cong, giu dong ghi sau cung",
+      "partition by k.month, k.material_code, k.supplier, k.production_supplier, trim(k.lot_no), "
+      "upper(trim(k.unit_id)) order by k.i_dte_log_i desc, k.supplier_stock_report_closing_id desc) as rn "
+      "from public.t_supplier_stock_report_closing k where :stock_filter" in _stk
+      and "from sp k where k.rn = 1" in _stk
+      and bc.STOCK_SUPPLIER_DEDUP_KEY == ("k.month", "k.material_code", "k.supplier", "k.production_supplier",
+                                          "trim(k.lot_no)", "upper(trim(k.unit_id))")
+      and bc.STOCK_DEDUP_SCOPES == ("warehouse", "supplier"))
+# Moc go-live: mot hang so, di vao SQL qua stock_filter(nha may), --check dung cung ham
+check("stock: moc go-live DJVN 2026-06, TMS khong moc",
+      bc.GO_LIVE_MONTH == {"DJVN1": "2026-06"} and bc.stock_filter("FAC01") == bc.STOCK_FILTER
+      and bc.stock_filter("DJVN1") == bc.STOCK_FILTER + " AND (k.month IS NULL OR NOT (k.month ~ '%s' AND k.month "
+                                                         "< '2026-06'))" % bc.MONTH_RX)
+_gl0 = dict(bc.GO_LIVE_MONTH)
+for bad in ("2026-6", "2026-06'; DROP SCHEMA public; --", "", "2026-13"):
+    bc.GO_LIVE_MONTH["DJVN1"] = bad
+    try:
+        got = bc.stock_filter("DJVN1")
+        check("stock_filter moc sai %r phai tu choi (hoac bo qua neu rong): %r" % (bad, got), bad == "" and got == bc.STOCK_FILTER)
+    except bc.CoreError:
+        check("stock_filter moc sai %r -> CoreError" % bad, bad != "")
+bc.GO_LIVE_MONTH.clear()
+bc.GO_LIVE_MONTH.update(_gl0)
+check("stock: closing_qty (khong current_qty), numeric, dem src_rows",
+      "sum(closing_qty) as closing_qty" in _stk and "count(*) as src_rows" in _stk
+      and _stk.count("k.closing_qty::numeric") == 4 and "k.closing_qty::numeric as closing_qty" in _stk
+      and "current_qty" not in _stk)
+check("stock: is_latest theo tung scope",
+      "(month_start = max(month_start) over (partition by scope)) as is_latest" in _stk)
+check("stock: thang kiem regex truoc ::date, chuoi sai -> loi",
+      "case when month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then (month || '-01')::date" in _stk
+      and "else ('thang-sai:' || month)::date end as month_start" in _stk)
+# Danh muc vat tu/doi tac trung ma lam phinh dong (TMS kho 156.456 -> 167.166)
+check("stock: khong join danh muc, phep noi duy nhat la lu (da gom theo ma)",
+      re.findall(r"\bjoin\b", _stk) == ["join"]
+      and "left join lu on k.scope = 'line' and k.unit = '' and lu.material_code = k.material_code" in _stk
+      and "dim_material" not in _stk and "t_partner_code" not in _stk and "t_md_material_master" not in _stk)
+# lot_no / i_dte_log_i chi duoc dung lam khoa/thu tu khu trung gia cong (dung mot lan moi cot), khong ra cot.
+# Cot dau ra da kiem bang information_schema o phan Docker.
+check("stock: khong lay bin/zone/nguoi ghi; lot/gio ghi chi trong khoa khu trung gia cong",
+      not re.search(r"\bbin\b|\bzone\b|i_usr_log|i_dte_log_u", _stk)
+      and len(re.findall(r"lot_no", _stk)) == 1 and len(re.findall(r"i_dte_log_i", _stk)) == 1)
+check("stock: SQL ghi ro khong cong khac scope", "khong duoc cong khac scope" in _stk_all)
+check("stock: NOT NULL/kieu cot",
+      bc.FACT_NOT_NULL["fact_stock_month"] == ("scope", "month_start", "material_code", "unit", "unit_filled",
+                                               "closing_qty", "src_rows", "is_latest")
+      and bc.EXPECTED_TYPES["fact_stock_month.closing_qty"] == {"numeric"}
+      and bc.EXPECTED_TYPES["fact_stock_month.month_start"] == {"date"}
+      and bc.EXPECTED_TYPES["fact_stock_month.is_latest"] == {"boolean"}
+      and bc.EXPECTED_TYPES["fact_stock_month.unit_filled"] == {"boolean"})
+for a, b, want in (("1.5", "1.5000001", False), ("1.5", "1.500002", True), ("NaN", "NaN", False),
+                   ("NaN", "1", True), ("Infinity", "Infinity", False), ("<NULL>", "0", True), ("0", "0", False)):
+    check("_qty_differs(%r, %r) -> %s" % (a, b, want), bc._qty_differs(a, b) == want)
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -536,6 +634,56 @@ def seed(db, fac):
     insp(6001, i_state="DELETED", qty=999)
     insp(6002, i_state="HIDDEN", qty=3, ng_qty=5, qc_result="D024003", remark=None)
     insp(6003, inspection_time=None, qty=None, sample_qty=None, ng_qty=None, qc_result=None, remark=None)
+    # Ton cuoi ky (B03e1). Kho:
+    #  7000 + 7001 CUNG NHAN LB1 cung thang (so luong khac nhau) -> chi giu 7000 (id nho nhat), dem la nhan
+    #  trung khac noi dung; 6999 DELETED cung nhan LB1, id nho hon -> bi loc TRUOC, khong gianh cho 7000;
+    #  7006 cung nhan LB1 nhung thang khac -> giu, is_latest false; 7003 cung vat tu, don vi NULL -> dong rieng
+    #  unit ''; 7004 'Pcs' nhan rong + 7005 ' PCS ' nhan NULL -> khong khu, mot dong PCS src_rows 2;
+    #  7007 HIDDEN o kho khac -> van tinh; 7008 thang 2026-05 -> TMS giu, DJVN (moc go-live 2026-06) bo.
+    def stk(tbl, sid, **kw):
+        # khoa cua ca bon bang = ten bang bo 't_' + '_id'; current_qty 777 de bat nham cot
+        base = {tbl[2:] + "_id": sid, "month": "2026-08", "material_id": "40", "material_code": "M1",
+                "material_desc": "Vat tu 1", "unit_id": "EA", "closing_qty": 1, "current_qty": 777,
+                "lot_no": "LOT1", "i_state": "RUNNING"}
+        base.update(kw)
+        ins(tbl, **base)
+    wh, ln, sp, mt = (bc.STOCK_SOURCE[s] for s in ("warehouse", "line", "supplier", "maintenance"))
+    stk(wh, 6999, stock="WH1", closing_qty=999, label_no="LB1", i_state="DELETED")
+    stk(wh, 7000, stock="WH1", closing_qty=10, label_no="LB1", bin="B1", zone="Z1")
+    stk(wh, 7001, stock="WH1", closing_qty=5, label_no="LB1", material_desc=None)
+    # 7009 'LB1 ' (khoang trang thua) la CUNG nhan LB1 -> cung bi bo
+    stk(wh, 7009, stock="WH1", closing_qty=50, label_no="LB1 ")
+    stk(wh, 7003, stock="WH1", closing_qty=3, unit_id=None)
+    stk(wh, 7004, stock="WH1", material_code="M2", material_id="42", material_desc="Vat tu 2", unit_id="Pcs",
+        closing_qty=2, label_no="")
+    stk(wh, 7005, stock="WH1", material_code="M2", material_id="42", material_desc="Vat tu 2", unit_id=" PCS ",
+        closing_qty=4, label_no=None)
+    stk(wh, 7006, stock="WH1", month="2026-07", closing_qty=7, label_no="LB1")
+    stk(wh, 7007, stock="WH2", closing_qty=1, i_state="HIDDEN")
+    stk(wh, 7008, stock="WH1", month="2026-05", closing_qty=100)
+    # Line: 7100 + 7101 trung Y HET (raw DJVN that co 28 nhom) -> cong ca hai, dem vao stock_dup;
+    # 7102 don vi rong, M1 tren line chi co EA -> lay EA, unit_filled; ton am -> chi log;
+    # M4 co EA (08) va KG (07) -> 7105 rong KHONG doan, giu ''; M5 chi co dong rong -> giu '';
+    # 7107 don vi la 'BA' -> giu nguyen, chi dem
+    stk(ln, 7100, line="L01", production_line="PL1", closing_qty=20)
+    stk(ln, 7101, line="L01", production_line="PL1", closing_qty=20)
+    stk(ln, 7102, line="L02", unit_id="", closing_qty=-2)
+    stk(ln, 7103, line="L01", material_code="M4", unit_id="EA", closing_qty=1)
+    stk(ln, 7104, line="L01", material_code="M4", unit_id="kg", month="2026-07", closing_qty=2)
+    stk(ln, 7105, line="L01", material_code="M4", unit_id=" ", closing_qty=3)
+    stk(ln, 7106, line="L03", material_code="M5", unit_id=None, closing_qty=4)
+    stk(ln, 7107, line="L01", material_code="M6", unit_id="Ba", closing_qty=5)
+    # Gia cong: moi (thang, vat tu, NCC, NCC san xuat, lo, don vi) chi giu dong ghi SAU CUNG.
+    #  7200 (1.5, ghi 31/08) va 7198 (9, ghi 01/09, id NHO hon) cung khoa -> giu 7198 (theo gio ghi, khong theo id);
+    #  7201 khac lo, 'kg ' -> giu, cung nhom KG voi 7198; 7203 cung khoa voi 7200 nhung thang 07 -> giu
+    stk(sp, 7200, supplier="PT60", unit_id="KG", lot_no="LOTA", closing_qty=1.5, i_dte_log_i="2026-08-31 10:00")
+    stk(sp, 7198, supplier="PT60", unit_id=" KG", lot_no="LOTA ", closing_qty=9, i_dte_log_i="2026-09-01 08:00")
+    stk(sp, 7201, supplier="PT60", unit_id="kg ", lot_no="LOTB", closing_qty=2.25)
+    stk(sp, 7203, supplier="PT60", unit_id="KG", lot_no="LOTA", month="2026-07", closing_qty=4,
+        i_dte_log_i="2026-08-31 10:00")
+    # Bao tri chot toi 2026-07 (cu hon kho) -> is_latest cua bao tri van la 2026-07
+    stk(mt, 7300, stock="MT1", month="2026-07", material_code="M3", closing_qty=4)
+    stk(mt, 7301, stock="MT1", month="2026-06", material_code="M3", closing_qty=0)
 
 
 def snapshot(db):
@@ -803,6 +951,58 @@ def docker_part():
             check("%s kiem tra: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("inspection")}),
                   st.get("inspection_by_result") == {"D024002": 1, "D024003": 1, "<NULL>": 1}
                   and st.get("inspection_date_null") == 1 and st.get("inspection_ng_gt_qty") == 1)
+            # Ton cuoi ky (B03e1)
+            # DJVN: dong kho 2026-05 truoc moc go-live -> khong co; TMS cung thang van giu
+            wh05 = "" if fac == "DJVN1" else "warehouse:2026-05:M1:WH1:EA:false:100:1:false,"
+            check("%s ton: gom dung khoa, bo DELETED, giu HIDDEN, khu nhan trung, don vi chuan hoa/suy, moc go-live, "
+                  "is_latest theo scope" % db,
+                  q("SELECT string_agg(scope||':'||month||':'||material_code||':'||location||':'||unit||':'||unit_filled"
+                    "||':'||closing_qty||':'||src_rows||':'||is_latest, ',' ORDER BY scope COLLATE \"C\", month, "
+                    "material_code COLLATE \"C\", location COLLATE \"C\", unit COLLATE \"C\") "
+                    "FROM mes_core.fact_stock_month")
+                  == ["line:2026-07:M4:L01:KG:false:2:1:false,line:2026-08:M1:L01:EA:false:40:2:true,"
+                      "line:2026-08:M1:L02:EA:true:-2:1:true,line:2026-08:M4:L01::false:3:1:true,"
+                      "line:2026-08:M4:L01:EA:false:1:1:true,line:2026-08:M5:L03::false:4:1:true,"
+                      "line:2026-08:M6:L01:BA:false:5:1:true,"
+                      "maintenance:2026-06:M3:MT1:EA:false:0:1:false,maintenance:2026-07:M3:MT1:EA:false:4:1:true,"
+                      "supplier:2026-07:M1:PT60:KG:false:4:1:false,supplier:2026-08:M1:PT60:KG:false:11.25:2:true," + wh05 +
+                      "warehouse:2026-07:M1:WH1:EA:false:7:1:false,warehouse:2026-08:M1:WH1::false:3:1:true,"
+                      "warehouse:2026-08:M1:WH1:EA:false:10:1:true,warehouse:2026-08:M1:WH2:EA:false:1:1:true,"
+                      "warehouse:2026-08:M2:WH1:PCS:false:6:2:true"])
+            check("%s ton: month_start, ten/ma vat tu tu raw, factory" % db,
+                  q("SELECT month_start||'|'||material_id||'|'||material_name||'|'||factory FROM mes_core.fact_stock_month "
+                    "WHERE scope='warehouse' AND material_code='M1' AND unit='EA' AND location='WH1' AND month='2026-08'")
+                  == ["2026-08-01|40|Vat tu 1|%s" % fac])
+            # Moi tong theo scope. Raw kho khong DELETED = 182; core bo 5 + 50 (7001, 7009 nhan trung) va, o DJVN, 100
+            # (7008 truoc moc go-live) -> 127 / 27. Khong co 999 cua dong DELETED.
+            check("%s ton: tong closing_qty kho" % db,
+                  q("SELECT sum(closing_qty) FROM mes_core.fact_stock_month WHERE scope='warehouse'")
+                  == ["27" if fac == "DJVN1" else "127"]
+                  and q("SELECT sum(closing_qty) FROM public.t_stock_closing_report_closing_qty "
+                        "WHERE i_state <> 'DELETED'") == ["182"])
+            check("%s ton: dung cot, khong nhan/lot/bin/zone/current_qty/nhat ky" % db,
+                  q("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
+                    "WHERE table_schema='mes_core' AND table_name='fact_stock_month'")
+                  == ["factory,scope,month,month_start,material_id,material_code,material_name,location,unit,"
+                      "unit_filled,closing_qty,src_rows,is_latest"])
+            n_wh = 5 if fac == "DJVN1" else 6
+            check("%s ton: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("stock")}),
+                  st.get("stock_by_scope") == {"warehouse": (n_wh, n_wh + 1, n_wh + 1), "line": (7, 8, 8),
+                                               "supplier": (2, 3, 3), "maintenance": (2, 2, 2)}
+                  and st.get("stock_latest") == {"warehouse": "2026-08", "line": "2026-08", "supplier": "2026-08",
+                                                 "maintenance": "2026-07"}
+                  and st.get("stock_nonpositive") == {"warehouse": (0, 0), "line": (1, 0), "supplier": (0, 0),
+                                                      "maintenance": (0, 1)}
+                  and st.get("stock_unit_empty") == {"warehouse": 1, "line": 2, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_filled_rows") == {"warehouse": 0, "line": 1, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_empty_rows") == {"warehouse": 1, "line": 2, "supplier": 0, "maintenance": 0}
+                  and st.get("stock_unit_odd") == {"line": {"BA": 1}}
+                  and st.get("stock_dup") == {"line": (1, 1, "20"), "maintenance": (0, 0, "0")}
+                  # gia cong: 1 nhom trung khoa (7200/7198), bo 1 dong, khac so luong (1.5 vs 9)
+                  and st.get("stock_supplier_dup") == (1, 1, 1)
+                  # LB1 thang 08: 7000 (10), 7001 (5), 7009 'LB1 ' (50) khac so luong -> dem la nhan trung khac noi dung
+                  and st.get("stock_label_dup") == {"warehouse": (1, 2, 1)}
+                  and st.get("stock_before_go_live") == ({"warehouse": {"2026-05": 1}} if fac == "DJVN1" else {}))
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())
@@ -973,8 +1173,8 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 13 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                    "WHERE table_schema='mes_core'", tms)) == 13)
+        check("sau loi van du 14 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
+                                                    "WHERE table_schema='mes_core'", tms)) == 14)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:
