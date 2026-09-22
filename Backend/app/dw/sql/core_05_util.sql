@@ -8,11 +8,51 @@
 -- IMMUTABLE + STRICT: Postgres duoc phep goi trong CREATE TABLE AS / CREATE INDEX, va NULL van ra NULL
 -- (khong bien chu trong thanh chuoi rong, de --check con phan biet duoc "khong ghi" voi "ghi rong").
 -- File mang so 05 de chay ngay sau core_00 (tao schema) va TRUOC moi file dung bang.
+--
+-- So may (B03r): nguoi go hay tach nhom "0912 345 678" / "0912.345.678" / "0912-345-678", ghi
+-- "84912345678" / "+84 912 345 678" / "(+84) 912 345 678" / "+84 (0) 912 345 678", hoac ma vung trong
+-- ngoac "(024) 3812 3456". Dau tach giua nhom: mot cham/gach, hoac 1-2 dau cach/tab. Tach luat de
+-- khong che nham so lieu:
+--  * dau so 0 hoac 84 (co/khong "+", co the trong ngoac), ngay sau la dau mang VN hien hanh:
+--    2 = so ban, phai du 10 chu so sau dau 0/84 ("024 3812 3456"); 3/5/7/8/9 = di dong, dung 9 chu so.
+--    -> so luong "12345678", ngay "20260917", "SL 84 150 200 300", "84 250 300 400", "0212345678"
+--    khong khop;
+--  * truoc/sau khong duoc dinh chu so hay chu cai (ke ca chu Viet co dau: [:alpha:]) -> ma PO, serial
+--    chu+so (SN0912345678A) giu nguyen;
+--  * khong duoc la phan le cua so thap phan ("1.0912345678", "0.912345678", "0912345678.5"): chi coi
+--    la thap phan khi phan nguyen/phan le NGAN (1-8 chu so). Hai so may noi bang dau phay
+--    "0912345678,0987654321" van che ca hai. Raw TMS 20/09 co 293 dong t_process_defect.reason dang
+--    "value[1.0xxxxxxxxxE9]" ma regex B03d (chi chan chu so) da che nham;
+--  * HAI NHANH:
+--    - so VIET LIEN (khong dau tach trong phan than so): che bat ke phia sau co gi — mot day 10 chu so
+--      lien khong the la mot phan cua day so tach nhom, "0912345678 150 pcs" -> "... 150 pcs";
+--    - so TACH NHOM: nhom sau nhom dau dai 3-4 chu so (ngay "05.09.2026 08:00" nhom 2 chu so khong
+--      khop), va neu sau so (qua mot dau tach) con mot nhom 3-4 chu so thi KHONG che: "0912 345 678 999"
+--      la mot day so dai hon so may, che thanh mot khoi thi mat so lieu. Vi nhom cho phep tach tuy y,
+--      lookahead dau nhanh nay dem tong so chu so theo dau mang (bo qua dau tach va ngoac).
+-- Pattern dung MOT lan bang replace() tren cho giu ten, de dau tach / bien / dau 84 khong phai chep tay:
+--   <L> bien trai, <E> bien phai (chu cai, chu so, thap phan), <P84> dau 84 kem (0) tuy chon,
+--   <S> dau tach giua nhom (mot cham/gach, hoac 1-2 dau cach/tab), <G> duoi "con nhom so phia sau".
+-- <P84> va <G> chua <S> nen phai thay truoc <S>. Postgres cache regex da bien dich theo chuoi pattern,
+-- nen dung chuoi moi lan goi khong ton them bien dich.
+-- Do 22/09 tren 4 cot chu tu go cua ca hai nha may (raw 20/09): 0 dong khop.
 CREATE FUNCTION mes_core_new.clean_text(t text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT AS $fn$
 SELECT left(
          regexp_replace(
            regexp_replace(t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}', '[email]', 'g'),
-           '(?<![0-9])(0|[+]84)[0-9]{8,10}(?![0-9])', '[so-dien-thoai]', 'g'),
+           replace(replace(replace(replace(replace(
+             -- nhanh 1: so viet lien
+             '<L>(?:(?:0|<P84>)(?:[35789][0-9]{8}|2[0-9]{9})<E>'
+             -- nhanh 2: so tach nhom (lookahead dem chu so theo dau mang, cung duoi <G> voi phan chinh)
+             '|(?=(?:[(]?0|<P84>)(?:[35789](?:[)]?<S>?[0-9]){8}|2(?:[)]?<S>?[0-9]){9})(?![0-9])<G>)'
+             '(?:0[235789][0-9]{1,3}|[(]0[235789][0-9]{1,2}[)]|<P84>[235789][0-9]{1,2})'
+             '(?:<S>?[0-9]{3,4}){1,3}<E><G>)',
+             '<P84>', '(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
+             '<G>', '(?!<S>[0-9]{3,4}(?![0-9]))'),
+             '<L>', '(?<![0-9[:alpha:]])(?<!(?:^|[^0-9])[0-9]{1,8}[.,])'),
+             '<E>', '(?![0-9[:alpha:]])(?![.,][0-9]{1,8}(?![0-9]))'),
+             '<S>', '(?:[.-]|[ \t]{1,2})'),
+           '[so-dien-thoai]', 'g'),
          200)
 $fn$;

@@ -91,8 +91,11 @@ LEFT JOIN public.t_md_process p
 LEFT JOIN public.t_md_line l
        ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code
 -- DISTINCT truoc khi noi: t_md_shift_info co nhieu dong cung mot ma ca (moi kieu lich lam viec mot
--- dong, TMS ma D001001 co 10 dong) -> noi thang se nhan mot luot quet thanh 10 dong
-LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info) sh
+-- dong, TMS ma D001001 co 10 dong) -> noi thang se nhan mot luot quet thanh 10 dong.
+-- Bo dong DELETED (B03r): ma ca chi con o dong da xoa la ca khong con ton tai -> gom ve ca 1 nhu ma
+-- ca la, khong duoc giu nhu ca that. Giu HIDDEN (an khoi man hinh chu khong phai xoa). Do 22/09:
+-- moi ma ca TMS/DJVN deu co dong RUNNING -> so that khong doi.
+LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info WHERE i_state <> 'DELETED') sh
        ON sh.i_code = s.i_shift AND sh.i_factory_code = s.i_factory_code
 -- factory cua PO trong mes_core la hang so cua nguon; kiem them factory goc cua khoa ngoai
 LEFT JOIN mes_core_new.fact_production_order o

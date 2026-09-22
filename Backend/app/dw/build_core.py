@@ -940,17 +940,20 @@ def _check_loss(db: str, bad_type: set, stats) -> list:
         if n_neg or n_long or n_diff:
             log.warning("  %s: %d dong thoi luong am, %d dong dai hon mot ngay, %d dong lech voi hieu hai moc "
                         "— giu nguyen so cua MES", LOSS_TABLE, n_neg, n_long, n_diff)
-    # Chong lan tren cung mot may: lag() chay mot lan tren ban da sap xep. Self-join theo khoang
+    # Chong lan tren cung mot may: ham cua so chay mot lan tren ban da sap xep. Self-join theo khoang
     # thoi gian se la O(n^2) tren 30k dong khong index theo khoang -> hang phut moi lan --check.
-    n_ov = int(_psql("WITH s AS (SELECT equipment_code, start_time, lag(end_time) OVER (PARTITION BY equipment_code "
-                     "ORDER BY start_time, end_time) AS prev_end FROM %s.%s WHERE equipment_code IS NOT NULL "
+    # max(end_time) cua MOI lan truoc, khong phai lag() (B03r): A 08:00-12:00, B 08:30-08:40,
+    # C 09:00-09:10 -> lag() cua C la B (ket thuc 08:40) nen bo sot C dang nam trong A.
+    n_ov = int(_psql("WITH s AS (SELECT equipment_code, start_time, max(end_time) OVER (PARTITION BY equipment_code "
+                     "ORDER BY start_time, end_time ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_end "
+                     "FROM %s.%s WHERE equipment_code IS NOT NULL "
                      "AND start_time IS NOT NULL) SELECT count(*) FROM s WHERE prev_end > start_time"
                      % (SCHEMA, LOSS_TABLE), db)[0])
     if stats is not None:
         stats["loss_overlap"] = n_ov
     if n_ov:
-        # Khong gop lai: gop thi tong thoi gian dung khong con khop so MES bao. Raw 20/09 TMS 426 dong
-        # (1,45%) nhung phan chong chi 0,4% tong thoi gian -> dem la du.
+        # Khong gop lai: gop thi tong thoi gian dung khong con khop so MES bao. Raw 20/09 TMS 1.358 dong
+        # (4,3%; lag() cu dem 369) nhung phan chong chi ~219/56.102 gio = 0,4% tong thoi gian -> dem la du.
         log.warning("  %s %d dong chong lan thoi gian tren cung mot may (chi dem, khong gop)", LOSS_TABLE, n_ov)
     return errs
 

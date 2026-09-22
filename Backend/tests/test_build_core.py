@@ -196,7 +196,8 @@ check("scan shift co mac dinh tu t_md_shift_info + co cot shift_defaulted",
       and "(sh.i_code is null) as shift_defaulted" in _prod)
 # Ma ca la (co ghi nhung khong co trong danh muc nha may do) cung gom ve ca 1 nhu khi khong ghi ca
 check("scan tra ma ca qua danh muc (DISTINCT de khong nhan dong)",
-      "left join (select distinct i_code, i_factory_code from public.t_md_shift_info) sh on sh.i_code = s.i_shift "
+      "left join (select distinct i_code, i_factory_code from public.t_md_shift_info where i_state <> 'deleted') sh "
+      "on sh.i_code = s.i_shift "
       "and sh.i_factory_code = s.i_factory_code" in _prod)
 _def = re.sub(r"\s+", " ", _code_of("core_30_defect.sql"))
 check("defect loc bang bien psql o ca 2 nhanh", _def.count("where :defect_filter") == 2
@@ -222,6 +223,9 @@ check("core_05 chi tao mot ham immutable, khong tao bang",
       and "immutable strict" in _util and "create table" not in _util)
 check("clean_text che email + so may va cat 200 ky tu",
       "[email]" in _util and "[so-dien-thoai]" in _util and "200)" in _util)
+# B03r: ranh gioi so may phai chan ca chu cai (ma PO, serial) chu khong chi chu so
+check("clean_text so may: ranh gioi chan chu so + chu cai, 84 co/khong '+'",
+      "(?<![0-9[:alpha:]])" in _util and "(?![0-9[:alpha:]])" in _util and "[+]?84" in _util)
 _loss = re.sub(r"\s+", " ", _code_of("core_40_loss.sql"))
 check("loss loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _loss)] == [":loss_filter"])
 # loss_time la GIAY: tinh lai tu (end - start) se ra khac so MES tu bao o 1,3% dong
@@ -248,7 +252,8 @@ check("loss danh dau dong sai thay vi xoa",
 check("loss gom ma ca la ve ca 1 giong scan",
       "coalesce(sh.i_code, (select min(i_code) from public.t_md_shift_info where i_state = 'running' "
       "and i_factory_code = :'factory'))" in _loss and "(sh.i_code is null) as shift_defaulted" in _loss
-      and "left join (select distinct i_code, i_factory_code from public.t_md_shift_info) sh on sh.i_code = l.shift"
+      and "left join (select distinct i_code, i_factory_code from public.t_md_shift_info where i_state <> 'deleted') sh "
+      "on sh.i_code = l.shift"
       in _loss)
 # B03f1: lich lam viec (mau so OEE) va kiem tra nhap kho
 _cal = re.sub(r"\s+", " ", _code_of("core_50_calendar.sql"))
@@ -965,6 +970,134 @@ def docker_part():
             check("%s clean_text cat 200 ky tu, giu NULL la NULL" % db,
                   q("SELECT length(mes_core.clean_text(repeat('x', 500)))||':'"
                     "||coalesce(mes_core.clean_text(NULL), '<NULL>')") == ["200:<NULL>"])
+            # B03r: so may tach nhom / co 84 phai bi che; so lieu (so luong, ngay, ma PO, serial,
+            # so thap phan) KHONG duoc che — che nham la mat so lieu that trong ly do loi
+            ct = lambda s: q("SELECT mes_core.clean_text('%s')" % s.replace("'", "''"))[0]  # noqa: E731
+            for s in ("0912 345 678", "0912.345.678", "0912-345-678", "84912345678", "+84 912 345 678"):
+                check("%s clean_text che so may %r (%s)" % (db, s, ct("goi " + s + " nhe")),
+                      ct("goi " + s + " nhe") == "goi [so-dien-thoai] nhe")
+            for s in ("PO20260917001", "20260917", "12345678", "SN0912345678A", "value[1.0912345678E9]"):
+                check("%s clean_text KHONG che %r (%s)" % (db, s, ct("ma " + s)), ct("ma " + s) == "ma " + s)
+            # so may vat qua ky tu thu 200: che truoc cat sau -> khong lot mot chu so nao
+            # (dau cach truoc so: dinh lien chu cai thi la ma/serial, co y khong che)
+            r = ct("x" * 189 + " 0912 345 678 het")
+            check("%s clean_text so may vat 200 ky tu -> khong lot chu so (%r)" % (db, r[-15:]),
+                  len(r) == 200 and not re.search(r"[0-9]", r) and r.startswith("x" * 189 + " [so-"))
+            # B03r kiem thu doc lap: dinh dang so may hay gap o VN + so lieu KHONG phai so may
+            for s, want in (
+                    ("0312345678", "[so-dien-thoai]"), ("0512 345 678", "[so-dien-thoai]"),
+                    ("0712.345.678", "[so-dien-thoai]"), ("0812-345-678", "[so-dien-thoai]"),
+                    ("024 3812 3456", "[so-dien-thoai]"), ("02438123456", "[so-dien-thoai]"),
+                    ("84-912-345-678", "[so-dien-thoai]"), ("0912345678 dau", "[so-dien-thoai] dau"),
+                    ("cuoi 0912345678", "cuoi [so-dien-thoai]"), ("goi (0912345678).", "goi ([so-dien-thoai])."),
+                    ("chị Hà: 0912.345.678!", "chị Hà: [so-dien-thoai]!"),
+                    ("0912345678 hoặc 0987654321", "[so-dien-thoai] hoặc [so-dien-thoai]"),
+                    ("(+84) 912 345 678", "[so-dien-thoai]"), ("(+84)912345678", "[so-dien-thoai]"),
+                    ("(024) 3812 3456", "[so-dien-thoai]"),
+                    ("0912345678,0987654321", "[so-dien-thoai],[so-dien-thoai]"),
+                    ("0.912345678", "0.912345678"), ("1.0912345678", "1.0912345678"),
+                    ("0912345678.5", "0912345678.5"), ("-12345678", "-12345678"),
+                    ("2026-09-17 0912", "2026-09-17 0912"), ("0912345678901", "0912345678901"),
+                    ("091234567", "091234567"), ("01.09.2026 08:00", "01.09.2026 08:00"),
+                    ("SL 84 150 200 300", "SL 84 150 200 300")):
+                got = ct(s)
+                check("%s clean_text (tester) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            # B03r vong 2: nhom so phia sau (khong che ca khoi), 84 + dau mang khong co, dinh chu Viet, tab/cach doi
+            for s, want in (("0912 345 678 999", "0912 345 678 999"), ("84 100 200 300", "84 100 200 300"),
+                            ("dat 84 120 350 400 pcs", "dat 84 120 350 400 pcs"),
+                            ("+84 (0) 912 345 678", "[so-dien-thoai]"), ("ệ0912345678", "ệ0912345678"),
+                            ("goi 0912  345\t678 nhe", "goi [so-dien-thoai] nhe"),
+                            ("0912345678 0987654321", "[so-dien-thoai] [so-dien-thoai]"),
+                            ("goi 0912345678 2 lan", "goi [so-dien-thoai] 2 lan")):
+                got = ct(s)
+                check("%s clean_text (vong 2) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            r = ct("ệ" * 189 + " 0912 345 678 het")
+            check("%s clean_text vat 200 ky tu nhieu byte -> khong lot chu so (%r)" % (db, r[-15:]),
+                  len(r) == 200 and not re.search(r"[0-9]", r))
+            check("%s clean_text chuoi rong giu rong" % db,
+                  q("SELECT '<'||mes_core.clean_text('')||'>'") == ["<>"])
+            # B03r vong 2 (tester): ngoac le/lech, 84 + so ban, thap phan dai, tab
+            for s, want in (("(0912345678", "([so-dien-thoai]"), ("(+84 912 345 678", "([so-dien-thoai]"),
+                            ("(84) 912 345 678", "[so-dien-thoai]"), ("(024)3812 3456", "[so-dien-thoai]"),
+                            ("+84 24 3812 3456", "[so-dien-thoai]"), ("84 28 3812 3456", "[so-dien-thoai]"),
+                            ("ĐT:(+84)912.345.678.", "ĐT:[so-dien-thoai]."),
+                            ("0912345678  0987654321", "[so-dien-thoai]  [so-dien-thoai]"),
+                            ("0.0912345678", "0.0912345678"), ("0912345678,5", "0912345678,5"),
+                            ("12345678.0912345678", "12345678.0912345678"),
+                            ("2026-09-17 0912 345 678", "2026-09-17 [so-dien-thoai]"),
+                            # LOI: so 10 chu so VIET LIEN khong the la mot phan cua day so tach nhom ->
+                            # nhom 3-4 chu so phia sau la so luong rieng, van phai che so may
+                            ("0912345678 123 cai", "[so-dien-thoai] 123 cai"),
+                            ("goi 0912345678 1000 cai", "goi [so-dien-thoai] 1000 cai")):
+                got = ct(s)
+                check("%s clean_text (tester v2) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            # B03r vong 3: so VIET LIEN che bat ke phia sau; do dai theo dau mang (2 = so ban 10 chu so,
+            # 3/5/7/8/9 = di dong 9 chu so sau 0/84)
+            for s, want in (("0912345678-123", "[so-dien-thoai]-123"),
+                            ("lien he 0912345678 150 pcs", "lien he [so-dien-thoai] 150 pcs"),
+                            ("0912345678 2026 bao", "[so-dien-thoai] 2026 bao"),
+                            ("so 0912345678 1234 cai", "so [so-dien-thoai] 1234 cai"),
+                            ("84912345678 999", "[so-dien-thoai] 999"),
+                            ("84 250 300 400", "84 250 300 400"), ("SL 84 250 300 400", "SL 84 250 300 400"),
+                            ("0212345678", "0212345678"), ("02838123456", "[so-dien-thoai]"),
+                            ("05.09.2026 08:00", "05.09.2026 08:00"), ("02.09.2026 08:00", "02.09.2026 08:00")):
+                got = ct(s)
+                check("%s clean_text (vong 3) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            r = ct("x" * 189 + "\t0912\t345\t678 het")
+            check("%s clean_text vat 200 ky tu voi tab -> khong lot chu so (%r)" % (db, r[-15:]),
+                  len(r) == 200 and not re.search(r"[0-9]", r))
+            # B03r vong 3 (tester doc lap): mot lenh psql cho ca lo (moi docker exec ~1 giay)
+            import json
+            _v3t = (
+                # LOI: so may TACH NHOM noi voi so may khac bang dau phay khong cach -> lot ca hai; so
+                # VIET LIEN dung truoc ",0987.654.321" cung lot (trai luat "viet lien che bat ke phia sau")
+                ("0912.345.678,0987.654.321", "[so-dien-thoai],[so-dien-thoai]"),
+                ("0912 345 678,0987 654 321", "[so-dien-thoai],[so-dien-thoai]"),
+                ("0912-345-678,0987-654-321", "[so-dien-thoai],[so-dien-thoai]"),
+                ("0912.345.678,0987654321", "[so-dien-thoai],[so-dien-thoai]"),
+                ("0912345678,0987.654.321", "[so-dien-thoai],[so-dien-thoai]"),
+                ("028.3812.3456,0912.345.678", "[so-dien-thoai],[so-dien-thoai]"),
+                # dang VN thuc te: phai che
+                ("Liên hệ anh Nam 0912.345.678 để xử lý", "Liên hệ anh Nam [so-dien-thoai] để xử lý"),
+                ("028 3812 3456", "[so-dien-thoai]"), ("+84-28-3812-3456", "[so-dien-thoai]"),
+                ("(028) 3812-3456", "[so-dien-thoai]"), ("+84 (0) 28 3812 3456", "[so-dien-thoai]"),
+                ("091 234 5678", "[so-dien-thoai]"), ("(+84)-912-345-678", "[so-dien-thoai]"),
+                ("0912.345.678;0987.654.321", "[so-dien-thoai];[so-dien-thoai]"),
+                ("0912345678/0987654321", "[so-dien-thoai]/[so-dien-thoai]"),
+                ("0912 345 678 - 0987 654 321", "[so-dien-thoai] - [so-dien-thoai]"),
+                ("연락처 0912345678", "연락처 [so-dien-thoai]"), ("TEL:+84-912-345-678", "TEL:[so-dien-thoai]"),
+                ("0912 345 678 09:30", "[so-dien-thoai] 09:30"),
+                ("0912 345 678 12345 pcs", "[so-dien-thoai] 12345 pcs"),
+                ("((0912345678))", "(([so-dien-thoai]))"), ("(+84)(0)912345678", "[so-dien-thoai]"),
+                # so lieu / chu dinh: KHONG che
+                ("Hotline: 1900 1234", "Hotline: 1900 1234"), ("Hotline 1800 588 888", "Hotline 1800 588 888"),
+                ("전화0912345678", "전화0912345678"), ("0912345678ạ", "0912345678ạ"),
+                ("31/12/2026-01/01/2027", "31/12/2026-01/01/2027"), ("20261231 20270101", "20261231 20270101"),
+                ("300 250 400", "300 250 400"), ("0 300 250 400", "0 300 250 400"),
+                ("1.0912345678E9", "1.0912345678E9"), ("qty 1.234.567.890", "qty 1.234.567.890"),
+                ("0.912.345.678", "0.912.345.678"), ("12,345,678", "12,345,678"),
+                ("09.12.2026 08:00", "09.12.2026 08:00"), ("0912 345 678.5", "0912 345 678.5"),
+                ("x 0912345678.5 y", "x 0912345678.5 y"), ("+840912345678", "+840912345678"),
+                ("0912 345 678", "0912 345 678"), ("0912 34 56 78", "0912 34 56 78"),
+                ("", ""))
+            _v3g = json.loads(q("SELECT json_agg(mes_core.clean_text(x) ORDER BY i) FROM unnest(ARRAY[%s]::text[]) "
+                                "WITH ORDINALITY AS t(x, i)" % ",".join("'%s'" % s.replace("'", "''")
+                                                                        for s, _ in _v3t))[0])
+            for (s, want), got in zip(_v3t, _v3g):
+                check("%s clean_text (tester v3) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            # ranh gioi 200: so may ket thuc dung ky tu 200 / vat qua 200
+            for pre in ("x" * 189 + " ", "x" * 190 + " ", "ệ" * 180 + "."):
+                r = ct(pre + "0912345678")
+                check("%s clean_text so may o bien 200 (%d ky tu dau) -> khong lot chu so (%r)"
+                      % (db, len(pre), r[-12:]),
+                      len(r) == min(200, len(pre) + 15) and not re.search(r"[0-9]", r))
+            # hieu nang: chuoi 10.000 ky tu nhieu chu so/dau tach khong duoc bung no backtracking
+            t0 = time.time()
+            _perf = q("SELECT length(mes_core.clean_text(repeat('0912 ', 2500)))::text||':'||length(mes_core.clean_text("
+                      "repeat('(+84) (0) ', 1000)))||':'||length(mes_core.clean_text(repeat(E'0\\t ', 3333)))"
+                      "||':'||length(mes_core.clean_text(repeat('1234567890', 1000)))")
+            check("%s clean_text 4 chuoi 10k ky tu < 5 giay (%.2fs, %s)" % (db, time.time() - t0, _perf),
+                  time.time() - t0 < 5 and _perf == ["200:200:200:200"])
             # Ba dong deu hop le (ke ca 4002 dung 0 phut): khong dong nao bi danh dau loai
             check("%s loss ba dong deu is_valid" % db,
                   q("SELECT string_agg(src_id||':'||is_valid||':'||coalesce(invalid_reason,'-'), ',' "

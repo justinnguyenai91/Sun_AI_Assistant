@@ -123,6 +123,14 @@ def docker_part():
               st.get("loss_minutes_by_scope") == {"machine": "30.0", "none": "30.0"})
         check("(k4) so am giu nguyen, khong kep ve 0 (%s)" % mins(4001), mins(4001) == ["-10"])
         q("DELETE FROM public.t_loss_time WHERE loss_time_id IN (4001, 4002, 4003, 4004)")
+        # (k4b) bien tren B03r: dung 24 gio (86400 giay) VAN hop le, them 1 giay la qua_24_gio
+        # (bat dot bien `<= 86400` -> `< 86400` hay `<= 86401`)
+        lo(4005, loss_time=86400, loss_end_time="2026-09-18 08:00")
+        lo(4006, loss_time=86401, loss_end_time="2026-09-18 08:00:01")
+        run()
+        check("(k4b) 86400 hop le, 86401 qua_24_gio (%s)" % iv(),
+              iv() == ["4005:true:-", "4006:false:qua_24_gio"] and chk() == 0)
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id IN (4005, 4006)")
         # (k5) hai lan dung chong nhau tren CUNG mot may: chi dem, khong gop — gop lai thi tong thoi
         # gian dung khong con khop con so nha may tu bao
         lo(4010, loss_start_time="2026-09-17 08:15", loss_end_time="2026-09-17 08:45")
@@ -133,6 +141,40 @@ def docker_part():
               bc.check_db(db, "FAC01", st) == [] and st.get("loss_overlap") == 1 and nl() == 2)
         q("DELETE FROM public.t_loss_time WHERE loss_time_id=4010")
         q("DELETE FROM public.t_machine_loss WHERE loss_time_id=4010")
+        # (k5b) lan dung dai A phu ca B lan C, C chi bi A phu (B ket thuc truoc C bat dau): phai dem
+        # 2. lag() chi nhin lan ngay truoc (B) nen ra 1 — bat dot bien quay ve lag().
+        # 4000 cua nen la 08:00-08:30 cung may 30 -> doi thanh A 08:00-12:00 (so giay giu nguyen).
+        q("UPDATE public.t_loss_time SET loss_end_time='2026-09-17 12:00' WHERE loss_time_id=4000")
+        lo(4013, loss_start_time="2026-09-17 08:30", loss_end_time="2026-09-17 08:40", loss_time=600)
+        lo(4014, loss_start_time="2026-09-17 09:00", loss_end_time="2026-09-17 09:10", loss_time=600)
+        for lid in (4013, 4014):
+            ins("t_machine_loss", loss_time_id=lid, i_equipment_id=30)
+        run()
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        check("(k5b) lan dung bi lan dai phia truoc phu, giua co lan khac -> dem 2 (%s) %s"
+              % (st.get("loss_overlap"), e), e == [] and st.get("loss_overlap") == 2 and nl() == 3)
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id IN (4013, 4014)")
+        q("DELETE FROM public.t_machine_loss WHERE loss_time_id IN (4013, 4014)")
+        q("UPDATE public.t_loss_time SET loss_end_time='2026-09-17 08:30' WHERE loss_time_id=4000")
+        # (k5c) tester B03r: cung gio bat dau cung may -> 1; may khac -> 0; noi dau duoi (08:30) -> 0;
+        # 4018 noi tiep 4017 (08:40) -> 0 (loss_end_time raw NOT NULL nen khong co ca NULL). Tong = 1.
+        ins("t_md_equipment_id", i_equipment_id_id=31, i_code="EQ31", i_name="may 31", i_state="RUNNING",
+            i_equipment_line_id=1, i_equipment_process_id=10, i_equipment_workstation_id=100)
+        lo(4015, loss_start_time="2026-09-17 08:00", loss_end_time="2026-09-17 08:10", loss_time=600)
+        lo(4016, loss_start_time="2026-09-17 08:05", loss_end_time="2026-09-17 08:20", loss_time=900)
+        lo(4017, loss_start_time="2026-09-17 08:30", loss_end_time="2026-09-17 08:40", loss_time=600)
+        lo(4018, loss_start_time="2026-09-17 08:40", loss_end_time="2026-09-17 08:50", loss_time=600)
+        for lid, eq in ((4015, 30), (4016, 31), (4017, 30), (4018, 30)):
+            ins("t_machine_loss", loss_time_id=lid, i_equipment_id=eq)
+        run()
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        check("(k5c) cung gio bat dau/may khac/noi dau duoi -> dem 1 (%s) %s"
+              % (st.get("loss_overlap"), e), e == [] and st.get("loss_overlap") == 1 and nl() == 5)
+        q("DELETE FROM public.t_loss_time WHERE loss_time_id IN (4015, 4016, 4017, 4018)")
+        q("DELETE FROM public.t_machine_loss WHERE loss_time_id IN (4015, 4016, 4017, 4018)")
+        q("DELETE FROM public.t_md_equipment_id WHERE i_equipment_id_id=31")
         # (k6) may khong co trong danh muc -> mat ma may/line nhung lan dung van con, --check van 0
         ins("t_machine_loss", loss_time_id=4011, i_equipment_id=999)
         lo(4011)
@@ -155,6 +197,24 @@ def docker_part():
         q("UPDATE public.t_loss_time SET shift=NULL WHERE loss_time_id=4000")
         run()
         check("(k7) khong ghi ca -> cung ca 1 (%s)" % lshift(), lshift() == ["D001001:true"] and chk() == 0)
+        # (k7b) B03r: ma ca chi con o dong DELETED cua danh muc = ca khong ton tai -> gom ve ca 1 ca o
+        # lan dung (core_40) lan luot quet (core_20). D001000 < D001001: neu ca mac dinh lay ca dong
+        # DELETED thi "ca 1" se thanh D001000 -> bat luon dot bien bo loc RUNNING cua ca mac dinh.
+        ins("t_md_shift_info", i_shift_info_id=90, i_code="D001000", i_state="DELETED")
+        q("UPDATE public.t_loss_time SET shift='D001000' WHERE loss_time_id=4000")
+        q("UPDATE public.t_production_scan SET i_shift='D001000' WHERE i_scan_id=1001")
+        sshift = lambda: q("SELECT shift||':'||shift_defaulted FROM mes_core.fact_production_scan "  # noqa: E731
+                           "WHERE scan_id=1001")
+        run()
+        check("(k7b) ma ca chi o dong DELETED -> ca 1, danh dau (loss %s, scan %s)" % (lshift(), sshift()),
+              lshift() == ["D001001:true"] and sshift() == ["D001001:true"] and chk() == 0)
+        # Cung ma ca do ma co them mot dong HIDDEN -> ca that (an khoi man hinh, khong phai xoa)
+        ins("t_md_shift_info", i_shift_info_id=91, i_code="D001000", i_state="HIDDEN")
+        run()
+        check("(k7b) them dong HIDDEN -> giu ma ca (loss %s, scan %s)" % (lshift(), sshift()),
+              lshift() == ["D001000:false"] and sshift() == ["D001000:false"] and chk() == 0)
+        q("DELETE FROM public.t_md_shift_info WHERE i_shift_info_id IN (90, 91)")
+        q("UPDATE public.t_production_scan SET i_shift='D001001' WHERE i_scan_id=1001")
         q("UPDATE public.t_loss_time SET shift='D001001' WHERE loss_time_id=4000")
         check("(k7) ca dung thi giu nguyen, khong danh dau",
               run() == 0 and lshift() == ["D001001:false"] and chk() == 0)

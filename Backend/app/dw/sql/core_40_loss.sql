@@ -37,6 +37,8 @@ SELECT :'factory'::text                AS factory,
        -- Ma ca khong co trong danh muc cua CHINH nha may do (TMS 3 dong: D001007, D001008) la do
        -- nguoi dung dinh nghia sai, khong phai ca that -> gom ve ca 1 giong het truong hop khong ghi
        -- ca (chu san pham 20/09), va danh dau shift_defaulted de ai can do chinh xac con loai ra.
+       -- Ca mac dinh chi lay tu dong RUNNING (chat hon phep noi, von giu ca HIDDEN): ca 1 la ca
+       -- dang dung, mot ma ca da an/xoa ma nho nhat thi se thanh "ca 1" sai.
        coalesce(sh.i_code, (SELECT min(i_code) FROM public.t_md_shift_info
                              WHERE i_state = 'RUNNING' AND i_factory_code = :'factory')) AS shift,
        (sh.i_code IS NULL)             AS shift_defaulted,
@@ -112,8 +114,9 @@ LEFT JOIN public.t_loss_cause c
 LEFT JOIN public.t_md_loss_master lms
        ON lms.loss_master_id = c.loss_master_id AND lms.i_factory_code = c.loss_master_factory_code
 -- DISTINCT truoc khi noi: t_md_shift_info co nhieu dong cung mot ma ca (TMS ma D001001 co 10 dong,
--- moi kieu lich lam viec mot dong) -> noi thang se nhan mot lan dung thanh 10 dong
-LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info) sh
+-- moi kieu lich lam viec mot dong) -> noi thang se nhan mot lan dung thanh 10 dong.
+-- Bo dong DELETED (B03r), giong core_20: ma ca chi con o dong da xoa -> gom ve ca 1, shift_defaulted.
+LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info WHERE i_state <> 'DELETED') sh
        ON sh.i_code = l.shift AND sh.i_factory_code = l.i_factory_code
 LEFT JOIN mes_core_new.fact_production_order o
        ON o.po_id = pl.i_prod_order_id AND pl.prod_order_factory_code = :'factory'
