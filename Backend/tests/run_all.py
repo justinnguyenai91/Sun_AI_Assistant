@@ -4,6 +4,8 @@
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
   python tests/run_all.py --nhanh         # tang 1, BO QUA 5 bo "nang" dung mes_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
+  python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
+  python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
   python tests/run_all.py --all --delay 3 # ca ba tang
@@ -15,10 +17,15 @@ Moi tang can moi truong khac nhau, vi vay tach co:
 Tang 2 va 3 goi Groq: dung --delay 3 de khong tu gay rate-limit.
 
 Ket thuc in bang tong hop; ma thoat 1 neu co tang nao hong.
+
+Moi bo co thoi han (B03s): qua han -> SIGINT ca nhom tien trinh (de finally cua bo — docker rm container
+tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo khac chay tiep. Co bo qua gio
+thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
 """
 import argparse
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -61,7 +68,13 @@ UNIT = [
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
+    ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
 ]
+# Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong; bo docker lau
+# nhat do duoc 11,5 phut (fact hong, 22/09) -> 25 phut chua du cho may ban ma van chan duoc bo treo vo han.
+TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
+# Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
+GRACE_SECS = 60
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
     ("Eval C — ranh giới", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_c.yaml"]),
@@ -95,16 +108,93 @@ def _score(out: str) -> str:
 _PRINT = threading.Lock()
 
 
-def _run(title: str, cmd: list, cwd: str, extra: list) -> dict:
+def _signal_group(p: subprocess.Popen, sig) -> None:
+    # Gui ca nhom (start_new_session) vi bo thuong sinh them tien trinh con (docker exec, psql);
+    # chi giet tien trinh python thi con chau giu ong stdout va communicate() treo tiep.
+    try:
+        if os.name == "nt":
+            p.kill()
+        else:
+            os.killpg(p.pid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass  # nhom da het tien trinh
+
+
+def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: float = GRACE_SECS) -> dict:
     t0 = time.time()
-    p = subprocess.run([sys.executable] + cmd + extra, cwd=cwd, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    out = (p.stdout or "") + (p.stderr or "")
+    kw = {} if os.name == "nt" else {"start_new_session": True}
+    p = subprocess.Popen([sys.executable] + cmd + extra, cwd=cwd, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                         env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **kw)
+    late = False
+    try:
+        so, se = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        late = True
+        # SIGINT truoc: bo nhan KeyboardInterrupt, finally cua no xoa container tam sun_test_*
+        _signal_group(p, signal.SIGINT)
+        try:
+            so, se = p.communicate(timeout=grace)
+        except subprocess.TimeoutExpired:
+            _signal_group(p, signal.SIGKILL)
+            try:
+                so, se = p.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                # Con tien trinh thoat khoi nhom ma van giu ong: bo log, khong de run_all treo theo
+                so, se = "", "(khong doc duoc log sau SIGKILL)"
+        if p.returncode is None:
+            p.kill()
+            p.wait()
+    out = (so or "") + (se or "")
+    if late:
+        out = out.rstrip() + "\n\nQUA GIO: dung sau %.0f s (thoi han %.0f s = %.1f phut)" % (
+            time.time() - t0, timeout, timeout / 60)
     # In ca khoi mot lan, khi bo da xong: nhieu bo chay song song ma in tung dong thi log tron vao nhau
     with _PRINT:
         print("\n" + "=" * 70 + "\n" + title + "\n" + "=" * 70, flush=True)
         print(out.rstrip()[-4000:], flush=True)
-    return {"title": title, "ok": p.returncode == 0, "score": _score(out), "secs": time.time() - t0}
+    return {"title": title, "ok": p.returncode == 0 and not late,
+            "score": "QUA GIO" if late else _score(out), "secs": time.time() - t0}
+
+
+def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS, cwd: str = BACKEND) -> list:
+    """Chay tang 1, tra ket qua dung thu tu `unit`. workers=None -> moi bo docker cung luc."""
+    timeouts = TIMEOUTS if timeouts is None else timeouts
+    # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
+    results = {t: _run(t, c, cwd, [], timeouts.get(k), grace) for t, c, k in unit if not k}
+    heavy = [u for u in unit if u[2]]
+    n = workers if workers else max(1, len(heavy))
+    with ThreadPoolExecutor(max_workers=max(1, n)) as ex:
+        futs = {t: ex.submit(_run, t, c, cwd, [], timeouts.get(k), grace) for t, c, k in heavy}
+        results.update({t: f.result() for t, f in futs.items()})
+    return [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
+
+
+def _sun_test_containers():
+    """Ten cac container sun_test_* hien co; None neu khong hoi duoc Docker (may khong co Docker)."""
+    try:
+        p = subprocess.run(["docker", "ps", "-a", "--filter", "name=sun_test_", "--format", "{{.Names}}"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    return {x.strip() for x in p.stdout.splitlines() if x.strip().startswith("sun_test_")}
+
+
+def _report_leftovers(before, after) -> list:
+    # Chi in, khong tu xoa: container cu co the cua lan chay khac dang do (quy tac: khong xoa thu minh
+    # khong chac la cua minh). Chi liet ke container MOI sinh trong luot nay.
+    if before is None or after is None:
+        print("\n(khong hoi duoc Docker — tu kiem: docker ps -a --filter name=sun_test_)")
+        return []
+    new = sorted(after - before)
+    if new:
+        print("\nContainer sun_test_* sinh trong luot nay con sot (bo qua gio khong kip don):")
+        for n in new:
+            print("  " + n)
+        print("Xoa khi chac khong con bo nao dung:  docker rm -f " + " ".join(new))
+    return new
 
 
 def main() -> int:
@@ -119,28 +209,33 @@ def main() -> int:
                     help="bo cac bo 'nang' (dung mes_core, tren 5 phut) — dung moi lan sua; truoc commit chay day du")
     ap.add_argument("--tuan-tu", action="store_true",
                     help="chay tung bo mot nhu cu (may yeu, hoac can log theo thu tu de do loi)")
+    ap.add_argument("--song-song", type=int, default=0, metavar="N",
+                    help="toi da N bo docker cung luc (mac dinh 0 = tat ca cung luc)")
+    ap.add_argument("--timeout", type=float, default=None, metavar="PHUT",
+                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25")
     a = ap.parse_args()
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
-    if a.tuan_tu:
-        results = [_run(t, c, BACKEND, []) for t, c, _ in unit]
-    else:
-        # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
-        results = {t: _run(t, c, BACKEND, []) for t, c, k in unit if not k}
-        with ThreadPoolExecutor(max_workers=max(1, sum(1 for u in unit if u[2]))) as ex:
-            futs = {t: ex.submit(_run, t, c, BACKEND, []) for t, c, k in unit if k}
-            results.update({t: f.result() for t, f in futs.items()})
-        results = [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
+    timeouts = TIMEOUTS if a.timeout is None else {k: a.timeout * 60 for k in TIMEOUTS}
+    # --tuan-tu = mot bo docker mot luc; Python thuan von da chay tuan tu truoc
+    workers = 1 if a.tuan_tu else (a.song_song if a.song_song > 0 else None)
+    before = _sun_test_containers()
+    results = run_unit(unit, workers, timeouts)
 
     net = ["--base-url", a.base_url] + (["--api-key", a.api_key] if a.api_key else [])
     if a.delay:
         net += ["--delay", str(a.delay)]
+    # Tang 2, 3 goi Groq that, thoi luong phu thuoc rate-limit -> chi dat han khi nguoi chay yeu cau
+    net_to = a.timeout * 60 if a.timeout is not None else None
     if a.eval or a.all:
         for t, c in EVAL:
-            results.append(_run(t, c, os.path.join(HERE, "eval"), net))
+            results.append(_run(t, c, os.path.join(HERE, "eval"), net, net_to))
     if a.legacy or a.all:
         for t, c in LEGACY:
-            results.append(_run(t, c, BACKEND, net))
+            results.append(_run(t, c, BACKEND, net, net_to))
+
+    if any(r["score"] == "QUA GIO" for r in results):
+        _report_leftovers(before, _sun_test_containers())
 
     print("\n" + "=" * 70 + "\nTONG HOP\n" + "=" * 70)
     for r in results:
