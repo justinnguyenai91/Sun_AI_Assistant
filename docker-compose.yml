@@ -1,3 +1,12 @@
+# B16: gioi han log json-file 50 MB x 3 — chi cho backend/frontend (chu san pham duyet 22/09).
+# Khong dat o daemon.json: doi daemon phai khoi dong lai Docker -> dung ~45 container cua du an khac.
+# redis/postgres/sun_dw CHUA gan: them vao se lam `up` lan sau tao lai container -> phai hoi truoc.
+x-sun-logging: &sun-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   frontend:
     build:
@@ -6,6 +15,8 @@ services:
     container_name: sun_frontend
     ports:
       - "18081:80"
+    restart: unless-stopped
+    logging: *sun-logging
     depends_on:
       - backend
 
@@ -19,6 +30,7 @@ services:
     env_file:
       - ./Backend/.env.docker
     command: uvicorn app.main:app --host 0.0.0.0 --port 9000
+    logging: *sun-logging
     depends_on:
       - redis
       - postgres
