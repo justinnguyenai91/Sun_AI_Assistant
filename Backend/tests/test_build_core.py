@@ -1043,6 +1043,14 @@ def docker_part():
                             ("05.09.2026 08:00", "05.09.2026 08:00"), ("02.09.2026 08:00", "02.09.2026 08:00")):
                 got = ct(s)
                 check("%s clean_text (vong 3) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            # B03r vong 4: so tach nhom + ",<mot chu so>" van la thap phan/so luong -> khong che
+            check("%s clean_text (vong 4) 'goi 0912.345.678,2 lan' giu nguyen" % db,
+                  ct("goi 0912.345.678,2 lan") == "goi 0912.345.678,2 lan")
+            # B03r vong 5: khoa hanh vi that. "1.2.0912345678" (cham-cham) khong vao nhanh "phay sau so thap
+            # phan cham" -> KHONG che (thieu co chu dich: coi nhu phan le cua "2.0912345678"); "0912345678,5 kg"
+            # la so thap phan phay -> khong che (ngoai le ghi trong kho-du-lieu-MES.md)
+            for s in ("1.2.0912345678", "0912345678,5 kg"):
+                check("%s clean_text (vong 5) %r giu nguyen (ra %r)" % (db, s, ct(s)), ct(s) == s)
             r = ct("x" * 189 + "\t0912\t345\t678 het")
             check("%s clean_text vat 200 ky tu voi tab -> khong lot chu so (%r)" % (db, r[-15:]),
                   len(r) == 200 and not re.search(r"[0-9]", r))
@@ -1098,6 +1106,47 @@ def docker_part():
                       "||':'||length(mes_core.clean_text(repeat('1234567890', 1000)))")
             check("%s clean_text 4 chuoi 10k ky tu < 5 giay (%.2fs, %s)" % (db, time.time() - t0, _perf),
                   time.time() - t0 < 5 and _perf == ["200:200:200:200"])
+            # B03r vong 4 (tester doc lap): hai bien moi cua <L>/<E> quanh dau phay/cham
+            _v4t = (
+                # LOI: nhanh lookbehind moi (?<=[0-9]<S>[0-9]{1,8}[.,]) nhan ca "so luong + cach + phan
+                # nguyen thap phan" -> che nham phan le cua so thap phan dung sau mot so khac
+                ("300 1.0912345678", "300 1.0912345678"), ("0.5 1.0912345678", "0.5 1.0912345678"),
+                ("2026-09-17 1.0912345678", "2026-09-17 1.0912345678"), ("5 5,0912345678", "5 5,0912345678"),
+                # phai che
+                ("1.5,0912.345.678", "1.5,[so-dien-thoai]"), ("qty 12.5,0912345678", "qty 12.5,[so-dien-thoai]"),
+                ("0912345678,0987654321,0977777777", "[so-dien-thoai],[so-dien-thoai],[so-dien-thoai]"),
+                ("0912.345.678,0987.654.321,0977.777.777", "[so-dien-thoai],[so-dien-thoai],[so-dien-thoai]"),
+                (",0912345678", ",[so-dien-thoai]"), ("0912345678,", "[so-dien-thoai],"),
+                ("0912 345 678,5 3", "[so-dien-thoai],5 3"),
+                # KHONG che
+                ("12,345,678.0912345678", "12,345,678.0912345678"), ("1.234.567,890", "1.234.567,890"),
+                ("-1.0912345678", "-1.0912345678"), ("x1.0912345678", "x1.0912345678"),
+                ("3 1.0912345678E9", "3 1.0912345678E9"), ("5,0912345678", "5,0912345678"),
+                ("0912345678,0", "0912345678,0"), ("1,0912.345.678", "1,0912.345.678"),
+                ("12,0912 345 678", "12,0912 345 678"), ("0912.345.678,12 pcs", "0912.345.678,12 pcs"),
+                ("0,5.0912345678", "0,5.0912345678"))
+            _v4g = json.loads(q("SELECT json_agg(mes_core.clean_text(x) ORDER BY i) FROM unnest(ARRAY[%s]::text[]) "
+                                "WITH ORDINALITY AS t(x, i)" % ",".join("'%s'" % s.replace("'", "''")
+                                                                        for s, _ in _v4t))[0])
+            for (s, want), got in zip(_v4t, _v4g):
+                check("%s clean_text (tester v4) %r -> %r (ra %r)" % (db, s, want, got), got == want)
+            t0 = time.time()
+            _perf = q("SELECT length(mes_core.clean_text(repeat('0912.', 2500)))::text||':'||length(mes_core.clean_text("
+                      "repeat('1.', 5000)))||':'||length(mes_core.clean_text(repeat('678,0987 ', 1111)))"
+                      "||':'||length(mes_core.clean_text(repeat('5 5,', 2500)))")
+            check("%s clean_text (v4) 4 chuoi 10k ky tu < 5 giay (%.2fs, %s)" % (db, time.time() - t0, _perf),
+                  time.time() - t0 < 5 and _perf == ["200:200:200:200"])
+            # B03r vong 5 (tester doc lap): nhanh (b) "thap phan cham + phay" cua <L>
+            _v5t = (("1.5,1.0912345678", "1.5,1.0912345678"), ("1.5, 1.0912345678", "1.5, 1.0912345678"),
+                    ("1.5,1,0912345678", "1.5,1,0912345678"), ("1.5,0912345678.5", "1.5,0912345678.5"),
+                    ("3.14,0912345678kg", "3.14,0912345678kg"), ("2,5.0912345678", "2,5.0912345678"),
+                    ("1.5,0912345678,2.5", "1.5,[so-dien-thoai],2.5"), ("1.5,0912 345 678", "1.5,[so-dien-thoai]"),
+                    ("17.09.2026,0912345678", "17.09.2026,[so-dien-thoai]"))
+            _v5g = json.loads(q("SELECT json_agg(mes_core.clean_text(x) ORDER BY i) FROM unnest(ARRAY[%s]::text[]) "
+                                "WITH ORDINALITY AS t(x, i)" % ",".join("'%s'" % s.replace("'", "''")
+                                                                        for s, _ in _v5t))[0])
+            for (s, want), got in zip(_v5t, _v5g):
+                check("%s clean_text (tester v5) %r -> %r (ra %r)" % (db, s, want, got), got == want)
             # Ba dong deu hop le (ke ca 4002 dung 0 phut): khong dong nao bi danh dau loai
             check("%s loss ba dong deu is_valid" % db,
                   q("SELECT string_agg(src_id||':'||is_valid||':'||coalesce(invalid_reason,'-'), ',' "

@@ -23,6 +23,11 @@
 --    la thap phan khi phan nguyen/phan le NGAN (1-8 chu so). Hai so may noi bang dau phay
 --    "0912345678,0987654321" van che ca hai. Raw TMS 20/09 co 293 dong t_process_defect.reason dang
 --    "value[1.0xxxxxxxxxE9]" ma regex B03d (chi chan chu so) da che nham;
+--    Hai so TACH NHOM noi bang dau phay ("0912.345.678,0987.654.321"): nhom cuoi so truoc / nhom dau
+--    so sau trong giong phan nguyen / phan le. Nen <E> khong coi la thap phan khi sau "phan le" con
+--    dau tach + chu so (do la nhom dau cua so ke ben), va <L> khong chan khi truoc "phan nguyen" la
+--    chu so + dau tach (do la nhom cuoi cua so tach nhom dung truoc). "goi 0912.345.678,2 lan",
+--    "qty 1.234.567.890", "0.912.345.678" van khong che;
 --  * HAI NHANH:
 --    - so VIET LIEN (khong dau tach trong phan than so): che bat ke phia sau co gi — mot day 10 chu so
 --      lien khong the la mot phan cua day so tach nhom, "0912345678 150 pcs" -> "... 150 pcs";
@@ -33,7 +38,7 @@
 -- Pattern dung MOT lan bang replace() tren cho giu ten, de dau tach / bien / dau 84 khong phai chep tay:
 --   <L> bien trai, <E> bien phai (chu cai, chu so, thap phan), <P84> dau 84 kem (0) tuy chon,
 --   <S> dau tach giua nhom (mot cham/gach, hoac 1-2 dau cach/tab), <G> duoi "con nhom so phia sau".
--- <P84> va <G> chua <S> nen phai thay truoc <S>. Postgres cache regex da bien dich theo chuoi pattern,
+-- <P84>, <G>, <L>, <E> deu chua <S> nen <S> phai thay CUOI CUNG. Postgres cache regex da bien dich theo chuoi pattern,
 -- nen dung chuoi moi lan goi khong ton them bien dich.
 -- Do 22/09 tren 4 cot chu tu go cua ca hai nha may (raw 20/09): 0 dong khop.
 CREATE FUNCTION mes_core_new.clean_text(t text) RETURNS text
@@ -50,8 +55,15 @@ SELECT left(
              '(?:<S>?[0-9]{3,4}){1,3}<E><G>)',
              '<P84>', '(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
              '<G>', '(?!<S>[0-9]{3,4}(?![0-9]))'),
-             '<L>', '(?<![0-9[:alpha:]])(?<!(?:^|[^0-9])[0-9]{1,8}[.,])'),
-             '<E>', '(?![0-9[:alpha:]])(?![.,][0-9]{1,8}(?![0-9]))'),
+             -- <L> ba nhanh: "nhom cuoi so tach nhom" (chu so + dau tach + nhom 3-4 chu so + phay/cham, vd
+             -- "0912.345.678,") HOAC "phay sau so thap phan cham" ("12.5,0912345678": phay la dau liet ke)
+             -- HOAC "khong phai phan le" (truoc khong co phan nguyen 1-8 chu so + phay/cham).
+             -- Nhom cuoi phai 3-4 chu so nhu moi nhom: {1,8} se che nham "300 1.0912345678", "5 5,0912345678".
+             -- Nhanh giua chi nhan cham-roi-phay: "0,5.0912345678" (thap phan phay) va "12,345,678.0912345678"
+             -- van la mot so; "1.2.0912345678" khong vao nhanh nao -> khong che.
+             '<L>', '(?<![0-9[:alpha:]])(?:(?<=[0-9]<S>[0-9]{3,4}[.,])|(?<=[0-9][.][0-9]{1,8},)'
+                    '|(?<!(?:^|[^0-9])[0-9]{1,8}[.,]))'),
+             '<E>', '(?![0-9[:alpha:]])(?![.,][0-9]{1,8}(?![0-9]|<S>[0-9]))'),
              '<S>', '(?:[.-]|[ \t]{1,2})'),
            '[so-dien-thoai]', 'g'),
          200)
