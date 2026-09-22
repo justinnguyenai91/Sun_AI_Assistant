@@ -75,9 +75,10 @@ DIM_SOURCE = {
 }
 DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE)
 
-# Bang fact -> (bang raw nguon, bi danh trong dieu kien loc, dieu kien loc). So dong fact phai bang
-# so dong raw qua CUNG dieu kien voi SQL: dieu kien chi viet o day roi truyen sang psql qua `-v`,
-# SQL chi co `WHERE :scan_filter` -> khong the lech hai ben nua.
+# Bang fact -> (bang raw nguon, bi danh trong dieu kien loc). So dong fact phai bang so dong raw qua
+# CUNG dieu kien voi SQL: dieu kien = fact_filter(bang, nha may) (bo loc *_FILTER duoi day + moc go-live),
+# chi viet o day roi truyen sang psql qua `-v`, SQL chi co `WHERE :scan_filter` -> khong the lech hai ben.
+# B03z: bo phan tu thu ba (bo loc cu): de o day thi co nguoi dung nham no thay fact_filter (bo mat moc).
 # Dieu kien PHAI co bi danh: trong SQL, scan/defect deu noi voi line/process/workstation von cung co
 # cot i_state -> `i_state = ...` tran se la "column reference is ambiguous".
 # Trang thai "con tinh" cua BANG SU KIEN. HIDDEN khong phai la da xoa: MES an mot muc di de nguoi
@@ -94,11 +95,11 @@ LOSS_FILTER = "l." + STATE_LIVE
 CAL_FILTER = "c." + STATE_LIVE
 INSP_FILTER = "i." + STATE_LIVE
 FACT_SOURCE = {
-    "fact_production_order": ("t_md_production_order", "o", PO_FILTER),
-    "fact_production_scan": ("t_production_scan", "s", SCAN_FILTER),
-    "fact_loss_time": ("t_loss_time", "l", LOSS_FILTER),
-    "fact_work_calendar": ("t_md_work_calendar_summary", "c", CAL_FILTER),
-    "fact_inspection": ("t_inspection_gr_result", "i", INSP_FILTER),
+    "fact_production_order": ("t_md_production_order", "o"),
+    "fact_production_scan": ("t_production_scan", "s"),
+    "fact_loss_time": ("t_loss_time", "l"),
+    "fact_work_calendar": ("t_md_work_calendar_summary", "c"),
+    "fact_inspection": ("t_inspection_gr_result", "i"),
 }
 # fact_defect gop hai bang raw (hai cach dang ky loi) nen khong nam trong FACT_SOURCE: --check dem
 # rieng tung source_table. Gia tri = level bat buoc cua nguon do.
@@ -210,7 +211,7 @@ def _fact_base(table: str) -> str:
 
 def _fact_go_live(table: str, factory: str) -> str:
     """Rieng phan moc go-live cua fact_filter ('' neu khong co moc): --check dem dong bi loai bang
-    `bo loc cu AND NOT (phan nay)`."""
+    `bo loc cu AND (phan nay) IS NOT TRUE`."""
     if table not in FACT_DATE:
         raise CoreError("khong co bo loc cho bang %r" % (table,))
     keep = ""
@@ -237,8 +238,11 @@ STOCK_UNIT_KNOWN = frozenset({"EA", "PCS", "KG", "M", "ROLL", "SET", "L"})
 STOCK_LABEL_SCOPES = ("warehouse",)
 # Ton gia cong (chu san pham 21/09): moi khoa duoi day chi mot dong, giu dong ghi SAU CUNG (i_dte_log_i,
 # hoa thi id lon nhat). Viet lai DOC LAP voi core_70 (DISTINCT ON thay row_number) -> lech thi --check SAI.
-STOCK_SUPPLIER_DEDUP_KEY = ("k.month", "k.material_code", "k.supplier", "k.production_supplier", "trim(k.lot_no)",
-                            "upper(trim(k.unit_id))")
+# Lo va don vi coalesce ve '' (B03z): cot `unit` cua core da gom NULL va '' thanh '' -> khoa khu trung
+# phai gom giong vay, neu khong hai dong (NULL, '') khong khu nhau ma van roi vao cung mot nhom core va
+# bi cong ca hai. production_supplier giu nguyen (raw 20/09: NULL 100%, '' 0 dong — chua co gi de gop).
+STOCK_SUPPLIER_DEDUP_KEY = ("k.month", "k.material_code", "k.supplier", "k.production_supplier",
+                            "coalesce(trim(k.lot_no), '')", "upper(trim(coalesce(k.unit_id, '')))")
 # Scope da co luat khu trung rieng -> khong dem "nhom trung y het" o do nua
 STOCK_DEDUP_SCOPES = STOCK_LABEL_SCOPES + ("supplier",)
 
@@ -247,10 +251,11 @@ def stock_filter(factory: str) -> str:
     """Dieu kien loc ton cua MOT nha may: bo DELETED va bo thang truoc moc go-live. Chi bo thang DUNG DANG
     truoc moc — chuoi thang rac van di tiep de ::date lam ca lan dung loi (khong bi moc nuot mat)."""
     cond = STOCK_FILTER
-    mark = GO_LIVE_MONTH.get(factory)
-    if mark:
-        if not re.fullmatch(MONTH_RX, mark):
-            raise CoreError("GO_LIVE_MONTH[%s] = %r khong dung dang YYYY-MM" % (factory, mark))
+    # Cung ham kiem moc voi fact su kien (B03z): moc sai kieu (vd so 202606) la CoreError o ca hai noi,
+    # khong phai TypeError o day va CoreError ben kia
+    d = go_live_date(factory)
+    if d:
+        mark = d[:7]
         # month NULL: NOT (NULL ~ ...) = NULL -> dong bi loai AM THAM (TMS thi --check SAI). IS NULL cho no
         # di tiep de month_start NULL bi --check bat giong het TMS.
         cond += " AND (k.month IS NULL OR NOT (k.month ~ '%s' AND k.month < '%s'))" % (MONTH_RX, mark)
@@ -258,6 +263,10 @@ def stock_filter(factory: str) -> str:
 # Lech cho phep giua sum(closing_qty) core va raw: ca hai cong cung cac so double -> numeric, chi
 # khac thu tu cong
 STOCK_QTY_TOL = 1e-6
+# Doi chieu doc lap tung nhom ton (B03z): closing_qty lam tron 6 chu so (cung nguong STOCK_QTY_TOL) truoc
+# EXCEPT. Moi chieu chi in 5 dong dau (lech ca lich su thi dong loi van doc duoc); cung so dung cho PO.
+STOCK_KEY_ROUND = 6
+STOCK_KEY_SHOW = 5
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
@@ -500,7 +509,8 @@ def check_db(db: str, factory: str, stats=None) -> list:
     khac noi dung)}, stock_supplier_dup = (nhom trung khoa gia cong, dong bo, nhom khac so luong),
     fact_before_go_live = {'fact/bang raw': {thang: dong raw bi moc go-live loai}} (chi nha may co moc),
     fact_after_go_live_bad = {fact: dong core ngay truoc moc}, po_kept_by_scan = so PO ke hoach truoc moc
-    duoc giu vi co quet tu moc."""
+    duoc giu vi co quet tu moc, po_plan_null_kept = so PO ke hoach NULL di qua moc, stock_key_diff = (nhom chi
+    co o core, nhom chi co o phep tinh lai doc lap tu raw)."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -577,10 +587,10 @@ def check_db(db: str, factory: str, stats=None) -> list:
 def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
     """Dem/NULL chay tren moi bang fact co mat; so khop PO chi khi kieu cot dung (qty text thi sum() loi)."""
     errs = []
-    for t, (src, alias, _base) in FACT_SOURCE.items():
+    for t, (src, alias) in FACT_SOURCE.items():
         if t not in have:
             continue
-        # Dung bo loc cua lan dung (co moc go-live theo nha may), khong phai bo loc cu trong FACT_SOURCE
+        # Dung bo loc cua lan dung (co moc go-live theo nha may)
         cond = fact_filter(t, factory)
         n_fact = int(_psql("SELECT count(*) FROM %s.%s" % (SCHEMA, lr._q(t)), db)[0])
         n_raw = int(_psql("SELECT count(*) FROM public.%s %s%s"
@@ -695,15 +705,18 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
     if not d:
         return errs
     # Moi nguon raw mot nhanh UNION ALL, mot lenh psql: fact_defect tach theo bang raw
-    srcs = [(t,) + FACT_SOURCE[t][:2] for t in FACT_SOURCE if t in have]
+    srcs = [(t,) + FACT_SOURCE[t] for t in FACT_SOURCE if t in have]
     if DEFECT_TABLE in have:
         srcs += [(DEFECT_TABLE, s, "d") for s in DEFECT_SOURCE]
     before = {}
     if srcs:
-        # base AND NOT(moc): moc khong bao gio NULL (ngay NULL -> true) nen NOT dung la "truoc moc"
+        # base AND (moc) IS NOT TRUE, KHONG phai NOT (moc): moc dung thi khong bao gio NULL (ngay NULL -> true),
+        # nhung neu bo loc moc hong kieu mat nhanh `x IS NULL OR` thi moc ra NULL o dong ngay NULL -> NOT(NULL)
+        # cung NULL, dong vua bi build loai vua khong duoc dem o day, nhom '<NULL>' (cat thua) khong bao gio hien
+        # -> mat am tham (tester B03z, ca z3b). IS NOT TRUE dem ca dong moc ra NULL.
         rows = _psql(" UNION ALL ".join(
             "SELECT %s || '|' || coalesce(to_char(%s, 'YYYY-MM'), '<NULL>') || '|' || count(*) FROM public.%s %s "
-            "WHERE %s AND NOT %s GROUP BY to_char(%s, 'YYYY-MM')"
+            "WHERE %s AND (%s) IS NOT TRUE GROUP BY to_char(%s, 'YYYY-MM')"
             % (lr._lit("%s/%s" % (t, src)), FACT_DATE[t], lr._q(src), alias, _fact_base(t), _fact_go_live(t, factory),
                FACT_DATE[t])
             for t, src, alias in srcs), db)
@@ -713,6 +726,12 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
     for k, months in sorted(before.items()):
         log.info("  %s: bo %d dong raw truoc moc go-live %s (%s)", k, sum(months.values()), d,
                  ", ".join("%s %d dong" % kv for kv in sorted(months.items())))
+        # Cat thua (B03z): build va dem o tren dung CHUNG bo loc -> bo loc moc hong (so sai ngay, sai cot,
+        # ngay NULL bi loai) thi so dong van khop. Thang cua chinh dong bi loai thi khong duoc tu moc tro di.
+        over = sorted((m, n) for m, n in months.items() if m == "<NULL>" or m >= d[:7])
+        if over:
+            errs.append("%s: moc go-live %s loai ca %d dong raw tu thang cua moc tro di hoac ngay NULL (%s)"
+                        % (k, d, sum(n for _m, n in over), ", ".join("%s %d dong" % kv for kv in over)))
     # Phia core: fact co ngay khong duoc con dong truoc moc (ngay NULL da duoc NOT NULL/--check khac dem)
     late = {}
     for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE):
@@ -731,8 +750,47 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
         if int(r[1]):
             errs.append("fact_production_order %s PO ke hoach truoc moc %s ma khong co luot quet tu moc" % (r[1], d))
         log.info("  fact_production_order giu %d PO ke hoach truoc moc %s vi co luot quet tu moc", kept, d)
+    plan_null = None
+    if "fact_production_order" in have and "fact_production_order" not in bad_type:
+        errs.extend(_check_po_go_live(db, factory, d))
+        # Ngay ke hoach NULL DI QUA moc (go_live_cond): dung, nhung phai biet so PO nhu vay — neu nhieu len
+        # thi PO test cu (thang 03..05) co the dang lot vao DJVN ma khong ai thay
+        plan_null = int(_psql("SELECT count(*) FROM %s.fact_production_order WHERE plan_date IS NULL" % SCHEMA, db)[0])
+        if plan_null:
+            log.warning("  fact_production_order %d PO ke hoach NULL di qua moc go-live %s (khong biet thang)",
+                        plan_null, d)
     if stats is not None:
-        stats.update(fact_before_go_live=before, fact_after_go_live_bad=late, po_kept_by_scan=kept)
+        stats.update(fact_before_go_live=before, fact_after_go_live_bad=late, po_kept_by_scan=kept,
+                     po_plan_null_kept=plan_null)
+    return errs
+
+
+def _check_po_go_live(db: str, factory: str, d: str) -> list:
+    """Luat giu PO qua moc (phuong an B) tinh lai DOC LAP voi fact_filter (B03z): khong dung PO_FILTER /
+    SCAN_FILTER / ANY(ARRAY) — dieu kien viet lai, PO co quet lay bang JOIN + DISTINCT — roi so TAP po_id voi
+    core hai chieu. Sua tay core (xoa PO duoc giu vi co quet) hoac sua luat o fact_filter ma quen o day -> SAI.
+    CTE MATERIALIZED: loc DELETED / quet khong cuoi TRUOC ::date — dong bi loai duoc phep mang ngay rac
+    (Postgres khong hua thu tu AND trong mot WHERE)."""
+    r = _psql("WITH o AS MATERIALIZED (SELECT i_prod_order_id AS id, i_plan_date AS pd FROM public.t_md_production_order "
+              "WHERE i_state NOT IN ('DELETED')), "
+              "s AS MATERIALIZED (SELECT i_prod_order_id AS id, i_scan_date AS sd FROM public.t_production_scan "
+              "WHERE final_yn = 'Y' AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL "
+              "AND i_prod_order_factory_code = {f} AND i_prod_order_id IS NOT NULL), "
+              "q AS (SELECT DISTINCT id FROM s WHERE sd::date >= DATE '{d}'), "
+              "w AS (SELECT DISTINCT o.id FROM o LEFT JOIN q ON q.id = o.id "
+              "WHERE o.pd IS NULL OR o.pd::date >= DATE '{d}' OR q.id IS NOT NULL), "
+              "c AS (SELECT DISTINCT po_id AS id FROM {s}.fact_production_order), "
+              "a AS (SELECT id FROM w EXCEPT SELECT id FROM c), b AS (SELECT id FROM c EXCEPT SELECT id FROM w) "
+              "SELECT (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) || '|' "
+              "|| coalesce((SELECT string_agg(coalesce(id::text, '<NULL>'), ',') FROM (SELECT id FROM a ORDER BY id LIMIT {n}) x), '') "
+              "|| '|' || coalesce((SELECT string_agg(coalesce(id::text, '<NULL>'), ',') FROM (SELECT id FROM b ORDER BY id LIMIT {n}) x), '')"
+              .format(f=lr._lit(factory), d=d, s=SCHEMA, n=STOCK_KEY_SHOW), db)[0].split("|")
+    errs = []
+    if int(r[0]):
+        errs.append("fact_production_order thieu %s PO phai giu theo moc go-live %s (ke hoach tu moc / NULL / co luot "
+                    "quet hop le tu moc) — vd po_id %s" % (r[0], d, r[2]))
+    if int(r[1]):
+        errs.append("fact_production_order thua %s PO ma moc go-live %s phai loai — vd po_id %s" % (r[1], d, r[3]))
     return errs
 
 
@@ -1021,12 +1079,13 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
     join, cat, fill = "", "NULL::text", "NULL::text"
     if scope in STOCK_UNIT_FILL_SCOPES:
         # Buoc 1 — danh muc (B03y): cap (ma, don vi) KHAC NHAU cua danh muc khong DELETED tro duoc toi
-        # t_md_uom qua khoa ngoai (i_main_unit, main_i_factory_code); ma nao dung mot cap -> dung.
+        # t_md_uom khong DELETED qua khoa ngoai (i_main_unit, main_i_factory_code); ma nao dung mot cap -> dung.
         # core_70 dung JOIN + count(DISTINCT) + min(); o day DISTINCT roi count(*) de sai mot ben la lech.
+        # `<>` giong STATE_LIVE va core_70 (B03z): i_state NULL cung bi bo (IS DISTINCT FROM thi giu -> lech).
         join = (" LEFT JOIN (SELECT d.code AS mc, max(d.u) AS u FROM (SELECT DISTINCT m.i_code AS code, "
                 "upper(trim(uo.i_code)) AS u FROM public.t_md_material_master m, public.t_md_uom uo "
                 "WHERE uo.i_uom_id = m.i_main_unit AND uo.i_factory_code = m.main_i_factory_code "
-                "AND m.i_state IS DISTINCT FROM 'DELETED' AND nullif(trim(uo.i_code), '') IS NOT NULL) d "
+                "AND m.i_state <> 'DELETED' AND uo.i_state <> 'DELETED' AND nullif(trim(uo.i_code), '') IS NOT NULL) d "
                 "GROUP BY d.code HAVING count(*) = 1) c ON c.mc = k.material_code")
         # Buoc 2 — don vi DUY NHAT cua vat tu tren cac dong khac cung scope; gom san theo ma -> noi khong
         # nhan dong
@@ -1043,6 +1102,86 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
             "|| '|' || count(*) FILTER (WHERE %s AND %s IS NOT NULL) "
             "FROM %s%s WHERE %s GROUP BY k.month"
             % (lr._lit(scope), loc, fill, empty, fill, empty, fill, empty, cat, rows, join, where))
+
+
+def _stock_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG nhom fact_stock_month tu raw, DOC LAP voi core_70 va voi stock_filter /
+    STOCK_SUPPLIER_DEDUP_KEY / _raw_stock_sql (B03z): moi luat viet lai mot lan nua bang cach khac — bo DELETED
+    bang NOT IN, moc go-live bang `month !~ rx OR month >= moc`, khu nhan bang DISTINCT ON tren phan dong CO nhan
+    + UNION ALL phan khong nhan, khu gia cong bang DISTINCT ON, don vi danh muc/line bang `min = max`. Hai cach
+    viet cung mot luat ma lech nhau thi EXCEPT ra dong -> SAI; sua mot ben phai sua ca ben kia co chu dich."""
+    d = go_live_date(factory)
+    # NOT IN ('DELETED'): i_state NULL ra NULL -> bi bo, dung nhu `<>` cua STATE_LIVE
+    live = "k.i_state NOT IN ('DELETED')"
+    if d:
+        live += " AND (k.month IS NULL OR k.month !~ %s OR k.month >= %s)" % (lr._lit(MONTH_RX), lr._lit(d[:7]))
+    unit = "upper(btrim(coalesce(k.unit_id, '')))"
+    parts = []
+    for scope, src in STOCK_SOURCE.items():
+        loc, key = lr._q(STOCK_LOCATION[scope]), lr._q(src[2:] + "_id")
+        cols = "k.month, k.material_code, k.%s AS loc, %s AS u, k.closing_qty::numeric AS q" % (loc, unit)
+        base = "FROM public.%s k WHERE %s" % (lr._q(src), live)
+        if scope in STOCK_LABEL_SCOPES:
+            lab = "nullif(btrim(k.label_no), '')"
+            parts.append("SELECT %s, x.* FROM (SELECT DISTINCT ON (k.month, %s) %s %s AND %s IS NOT NULL ORDER BY "
+                         "k.month, %s, k.%s) x UNION ALL SELECT %s, %s %s AND %s IS NULL"
+                         % (lr._lit(scope), lab, cols, base, lab, lab, key, lr._lit(scope), cols, base, lab))
+        elif scope == "supplier":
+            dk = "k.month, k.material_code, k.supplier, k.production_supplier, coalesce(btrim(k.lot_no), ''), %s" % unit
+            parts.append("SELECT %s, x.* FROM (SELECT DISTINCT ON (%s) %s %s ORDER BY %s, k.i_dte_log_i DESC, "
+                         "k.%s DESC) x" % (lr._lit(scope), dk, cols, base, dk, key))
+        else:
+            parts.append("SELECT %s, %s %s" % (lr._lit(scope), cols, base))
+    fill = ", ".join(lr._lit(s) for s in STOCK_UNIT_FILL_SCOPES)
+    return (
+        "WITH r (scope, month, material_code, loc, u, q) AS (%s), "
+        # danh muc: ma -> don vi neu MOI dong danh muc song tro toi uom song cung ra mot don vi
+        "cat AS (SELECT m.i_code AS mc, CASE WHEN min(upper(btrim(uo.i_code))) = max(upper(btrim(uo.i_code))) "
+        "THEN min(upper(btrim(uo.i_code))) END AS u FROM public.t_md_material_master m JOIN public.t_md_uom uo "
+        "ON (uo.i_uom_id, uo.i_factory_code) = (m.i_main_unit, m.main_i_factory_code) "
+        "WHERE m.i_state NOT IN ('DELETED') AND uo.i_state NOT IN ('DELETED') AND btrim(uo.i_code) <> '' "
+        "GROUP BY m.i_code), "
+        "lin AS (SELECT material_code AS mc, CASE WHEN min(u) = max(u) THEN min(u) END AS u FROM r "
+        "WHERE scope IN (%s) AND u <> '' GROUP BY material_code), "
+        "f AS (SELECT r.scope, r.month, r.material_code, r.loc, "
+        "CASE WHEN r.scope IN (%s) AND r.u = '' THEN coalesce(cat.u, lin.u, '') ELSE r.u END AS unit, "
+        "(r.scope IN (%s) AND r.u = '' AND coalesce(cat.u, lin.u) IS NOT NULL) AS filled, r.q FROM r "
+        "LEFT JOIN cat ON cat.mc = r.material_code LEFT JOIN lin ON lin.mc = r.material_code), "
+        "g AS (SELECT scope::text, month, material_code, loc, unit, count(*) AS n, round(sum(q), %d) AS q, "
+        "bool_or(filled) AS filled FROM f GROUP BY scope, month, material_code, loc, unit), "
+        "c AS (SELECT scope, month, material_code, location, unit, src_rows, round(closing_qty, %d), unit_filled "
+        "FROM %s.%s), "
+        "a AS (SELECT * FROM c EXCEPT SELECT * FROM g), b AS (SELECT * FROM g EXCEPT SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', %s) FROM a ORDER BY 1 LIMIT %d) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', %s) FROM b ORDER BY 1 LIMIT %d)"
+        % (" UNION ALL ".join(parts), fill, fill, fill, STOCK_KEY_ROUND, STOCK_KEY_ROUND, SCHEMA, STOCK_TABLE,
+           _show_cols("scope, month, material_code, location, unit, src_rows, round, unit_filled"), STOCK_KEY_SHOW,
+           _show_cols("scope, month, material_code, loc, unit, n, q, filled"), STOCK_KEY_SHOW))
+
+
+def _show_cols(cols: str) -> str:
+    # concat_ws bo qua NULL -> cot NULL lam lech vi tri; ghi ro <NULL>
+    return ", ".join("coalesce(%s::text, '<NULL>')" % c.strip() for c in cols.split(","))
+
+
+def _check_stock_keys(db: str, factory: str, stats) -> list:
+    """EXCEPT hai chieu giua fact_stock_month va phep tinh lai doc lap (_stock_keys_sql) tren (scope, month,
+    material_code, location, unit, src_rows, closing_qty lam tron, unit_filled). Bat thu cac phep dem tong theo
+    thang khong bat: doi don vi da suy (tong khong doi), doi src_rows giua hai nhom, unit_filled sai chieu."""
+    rows = _psql(_stock_keys_sql(factory), db)
+    head = rows[0].split("|")
+    n_core, n_raw = int(head[1]), int(head[2])
+    only_core = [r[2:] for r in rows[1:] if r.startswith("a|")]
+    only_raw = [r[2:] for r in rows[1:] if r.startswith("b|")]
+    if stats is not None:
+        stats["stock_key_diff"] = (n_core, n_raw)
+    if n_core or n_raw:
+        return ["%s lech phep tinh lai doc lap (scope:thang:vat tu:noi:don vi:src_rows:closing_qty:unit_filled): "
+                "%d nhom chi co o core%s; %d nhom chi co o raw%s"
+                % (STOCK_TABLE, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
+                   " (%s)" % ", ".join(only_raw) if only_raw else "")]
+    return []
 
 
 def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
@@ -1189,6 +1328,7 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
                         t, sc, n_neg, n_zero, n_u)
     if n_nan:
         errs.append("%s.closing_qty NaN/Infinity %d dong" % (t, n_nan))
+    errs.extend(_check_stock_keys(db, factory, stats))
     # Don vi la (khong trong STOCK_UNIT_KNOWN): giu nguyen, chi dem so dong raw (chu san pham 21/09)
     unit_odd = {}
     for row in _psql("SELECT scope || '|' || unit || '|' || sum(src_rows) FROM %s.%s WHERE unit <> '' AND unit NOT IN "
@@ -1290,9 +1430,10 @@ def check(sources) -> bool:
         fb = stats.get("fact_before_go_live")
         if fb is not None:
             # Chi nha may co moc go-live: so dong raw bi loai theo bang raw (chi tiet theo thang o tren)
-            log.info("%s: %s.%s fact bo truoc moc go-live: %s; PO ke hoach truoc moc giu vi co quet tu moc: %s",
+            log.info("%s: %s.%s fact bo truoc moc go-live: %s; PO ke hoach truoc moc giu vi co quet tu moc: %s; "
+                     "PO ke hoach NULL di qua moc: %s",
                      src, db, SCHEMA, ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(fb.items()))
-                     or "0", stats.get("po_kept_by_scan", "?"))
+                     or "0", stats.get("po_kept_by_scan", "?"), stats.get("po_plan_null_kept", "?"))
         # Ton theo tung scope, KHONG co dong tong: kho, line, nha cung cap, bao tri la bon cho khac nhau
         sb = stats.get("stock_by_scope") or {}
         sl = stats.get("stock_latest") or {}
@@ -1306,14 +1447,16 @@ def check(sources) -> bool:
         su = stats.get("stock_supplier_dup")
         log.info("%s: %s.%s ton cuoi ky theo scope (dong core / dong raw, thang moi nhat): %s; nhan trung (nhan/dong bo"
                  "/khac noi dung): %s; gia cong trung khoa (nhom/dong bo/khac so luong): %s; nhom trung y het: %s; "
-                 "don vi rong suy duoc / van rong (dong raw): %s; bo truoc moc go-live: %s", src, db, SCHEMA,
+                 "don vi rong suy duoc / van rong (dong raw): %s; bo truoc moc go-live: %s; lech tinh lai doc lap "
+                 "(nhom chi o core / chi o raw): %s", src, db, SCHEMA,
                  ", ".join("%s %d/%d %s" % (k, v[0], v[2], sl.get(k, "?")) for k, v in sorted(sb.items())) or "?",
                  ", ".join("%s %d/%d/%d" % ((k,) + v) for k, v in sorted(lb.items())) or "?",
                  "%d/%d/%d" % su if su else "?",
                  ", ".join("%s %d nhom +%s" % (k, v[0], v[2]) for k, v in sorted(sd.items()) if v[0]) or "0",
                  ", ".join("%s %d/%d (danh muc %d, line %d)" % (k, sf[k], se.get(k, 0), sfc.get(k, 0), sfl.get(k, 0))
                            for k in sorted(sf) if sf[k] or se.get(k)) or "0",
-                 ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(bg.items())) or "0")
+                 ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(bg.items())) or "0",
+                 "%d/%d" % stats["stock_key_diff"] if stats.get("stock_key_diff") else "?")
     return ok
 
 

@@ -6,6 +6,7 @@ Phan (b) can Docker va image sun-postgres: tao container tam `sun_test_<ngau nhi
 fixture (tests/fixtures/raw_dim_schema.sql = pg_dump -s cua raw_tms that) + du lieu gia, xong
 `docker rm -f -v` dung ten do. Khong dung toi sun_dw, sun_postgres hay _data.
 """
+import inspect
 import io
 import logging
 import os
@@ -31,8 +32,12 @@ ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER")
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "raw_dim_schema.sql")
 
 
+n_checks = 0  # so check() thuc chay, in o dong cuoi (B03z: doi chieu khi tach/doi bo, khong mat ca)
+
+
 def check(name, cond):
-    global fails
+    global fails, n_checks
+    n_checks += 1
     if not cond:
         fails += 1
         print("SAI ", name)
@@ -96,8 +101,10 @@ check("loss: 3 scope da chot", bc.LOSS_SCOPES == ("machine", "production", "none
 check("loss: core_40 ghi ro machine khac production",
       all(s in open(os.path.join(bc.SQL_DIR, "core_40_loss.sql"), encoding="utf-8").read().lower()
           for s in ("mot may dung", "ca line dung han", "khong duoc cong hai loai")))
-check("loss: nguon la t_loss_time, bi danh l.", bc.FACT_SOURCE["fact_loss_time"][0] == "t_loss_time"
-      and bc.FACT_SOURCE["fact_loss_time"][2] == bc.LOSS_FILTER and bc.LOSS_FILTER.startswith("l."))
+check("loss: nguon la t_loss_time, bi danh l.", bc.FACT_SOURCE["fact_loss_time"] == ("t_loss_time", "l")
+      and bc.LOSS_FILTER.startswith("l."))
+# B03z: FACT_SOURCE chi (bang raw, bi danh) — bo loc luon lay tu fact_filter (co moc go-live)
+check("FACT_SOURCE moi fact dung 2 phan tu (bang, bi danh)", all(len(v) == 2 for v in bc.FACT_SOURCE.values()))
 check("hai nguon loi, level da chot", bc.DEFECT_SOURCE == {"t_process_defect": "product", "t_part_defect": "part"}
       and bc.DEFECT_MODES == {"serial", "model", "none"})
 check("t_part_defect_by_bom khong phai nguon cua kho", "t_part_defect_by_bom" not in bc.DEFECT_SOURCE)
@@ -249,7 +256,7 @@ _cal_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_50_calendar.s
 check("cal loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _cal)] == [":cal_filter"])
 check("cal nguon la summary, KHONG phai t_md_work_calendar",
       "from public.t_md_work_calendar_summary c" in _cal and not re.search(r"t_md_work_calendar\b(?!_)", _cal)
-      and bc.FACT_SOURCE["fact_work_calendar"] == ("t_md_work_calendar_summary", "c", bc.CAL_FILTER))
+      and bc.FACT_SOURCE["fact_work_calendar"] == ("t_md_work_calendar_summary", "c"))
 # Ca chia nhieu doan: (process, ngay, ca, loai) KHONG duy nhat -> khong duoc DISTINCT/GROUP BY mat doan
 check("cal khong gom doan (khong distinct/group by)", not re.search(r"\bdistinct\b|\bgroup\s+by\b", _cal))
 check("cal so phut tu giay cua MES", "c.work_time::numeric / 60 as minutes" in _cal
@@ -273,7 +280,7 @@ check("cal: khoa/ngay/ca/phut/is_valid bat buoc, calendar_type va line_code KHON
       and bc.EXPECTED_TYPES["fact_work_calendar.is_valid"] == {"boolean"})
 _insp = re.sub(r"\s+", " ", _code_of("core_60_inspection.sql"))
 check("insp loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _insp)] == [":insp_filter"]
-      and bc.FACT_SOURCE["fact_inspection"] == ("t_inspection_gr_result", "i", bc.INSP_FILTER))
+      and bc.FACT_SOURCE["fact_inspection"] == ("t_inspection_gr_result", "i"))
 check("insp cot so luong numeric, qc_result giu ma, remark qua clean_text",
       "i.qty::numeric as qty" in _insp and "i.sample_qty::numeric as sample_qty" in _insp
       and "i.ng_qty::numeric as ng_qty" in _insp and "i.qc_result," in _insp
@@ -299,7 +306,8 @@ check("stock: noi dung cot tung scope (stock/line/supplier/stock)",
 # (upper/trim), khong gop don vi khac nhau (chu san pham 21/09)
 check("stock: khoa gom co don vi da chuan hoa cach viet o ca 4 nhanh",
       "group by scope, month, material_code, location, unit )" in _stk
-      and _stk.count("upper(trim(coalesce(k.unit_id, '')))") == 4
+      # 4 nhanh + khoa khu trung gia cong (B03z)
+      and _stk.count("upper(trim(coalesce(k.unit_id, '')))") == 5
       and "upper(trim(coalesce(k.unit_id, ''))) as unit" in _stk)
 # Don vi rong o ton line (B03y, chu san pham 21/09): danh muc -> don vi DUY NHAT cua vat tu tren cac
 # dong line khac -> rong; ca hai deu noi qua bang da gom theo ma
@@ -314,10 +322,28 @@ check("stock: suy don vi line tu don vi duy nhat cua vat tu",
 check("stock: buoc danh muc noi dung khoa ngoai t_md_uom, gom theo ma",
       "from public.t_md_material_master m join public.t_md_uom u on u.i_uom_id = m.i_main_unit "
       "and u.i_factory_code = m.main_i_factory_code" in _stk
-      and "where m.i_state <> 'deleted' and trim(u.i_code) <> '' group by m.i_code "
+      # B03z: uom DELETED cung bo (ca s8g cua stock_hong)
+      and "where m.i_state <> 'deleted' and u.i_state <> 'deleted' and trim(u.i_code) <> '' group by m.i_code "
           "having count(distinct upper(trim(u.i_code))) = 1" in _stk
       and "min(upper(trim(u.i_code))) as unit" in _stk
       and "t_md_unit_id" not in _stk and "i_unit_id_id" not in _stk and "hidden" not in _stk)
+# B03z: mot cach viet "khong DELETED" (`<>`, i_state NULL cung bo) o ca core_70 lan --check; IS DISTINCT FROM
+# giu dong NULL -> hai ben lech nhau ma khong ai thay
+_chk_src = inspect.getsource(bc._raw_stock_sql) + inspect.getsource(bc._stock_keys_sql)
+check("stock: khong con IS DISTINCT FROM 'DELETED' trong suy don vi (core_70 + --check)",
+      "is distinct from 'deleted'" not in _stk_all and "IS DISTINCT FROM 'DELETED'" not in _chk_src
+      and "uo.i_state <> 'DELETED'" in inspect.getsource(bc._raw_stock_sql)
+      and "uo.i_state NOT IN ('DELETED')" in inspect.getsource(bc._stock_keys_sql))
+# Phep tinh lai doc lap cua --check khong duoc muon SQL/bo loc cua lan dung (neu khong thi lech cung nhau)
+_kc = bc._stock_keys_sql.__code__
+check("stock: --check doc lap khong dung stock_filter / khoa khu trung / core_70 %s" % (_kc.co_names,),
+      not {"stock_filter", "STOCK_SUPPLIER_DEDUP_KEY", "STOCK_FILTER", "STATE_LIVE", "load_sql", "_raw_stock_sql",
+           "SQL_DIR"} & set(_kc.co_names)
+      and not any("row_number" in c for c in _kc.co_consts if isinstance(c, str) and c != bc._stock_keys_sql.__doc__))
+_pc = bc._check_po_go_live.__code__
+check("go-live: kiem PO doc lap khong dung fact_filter / SCAN_FILTER / ANY(ARRAY) %s" % (_pc.co_names,),
+      not {"fact_filter", "_fact_go_live", "go_live_cond", "PO_FILTER", "SCAN_FILTER", "STATE_LIVE"} & set(_pc.co_names)
+      and not any("ANY" in c for c in _pc.co_consts if isinstance(c, str) and c != bc._check_po_go_live.__doc__))
 # Nhan kho khong the trung trong mot nha may: giu dong id nho nhat moi (thang, nhan); dong khong nhan giu het
 check("stock: khu nhan trung o kho, loc truoc khu sau",
       bc.STOCK_LABEL_SCOPES == ("warehouse",)
@@ -326,12 +352,13 @@ check("stock: khu nhan trung o kho, loc truoc khu sau",
       and "from wh k where k.rn = 1 or nullif(trim(k.label_no), '') is null" in _stk)
 # Gia cong: moi khoa giu dong ghi SAU CUNG; loc truoc khu sau; --check viet lai cung khoa
 check("stock: khu trung gia cong, giu dong ghi sau cung",
-      "partition by k.month, k.material_code, k.supplier, k.production_supplier, trim(k.lot_no), "
-      "upper(trim(k.unit_id)) order by k.i_dte_log_i desc, k.supplier_stock_report_closing_id desc) as rn "
+      "partition by k.month, k.material_code, k.supplier, k.production_supplier, coalesce(trim(k.lot_no), ''), "
+      "upper(trim(coalesce(k.unit_id, ''))) order by k.i_dte_log_i desc, k.supplier_stock_report_closing_id desc) as rn "
       "from public.t_supplier_stock_report_closing k where :stock_filter" in _stk
       and "from sp k where k.rn = 1" in _stk
+      # B03z: lo/don vi NULL va '' la mot (cot unit cua core da gom '' tu truoc)
       and bc.STOCK_SUPPLIER_DEDUP_KEY == ("k.month", "k.material_code", "k.supplier", "k.production_supplier",
-                                          "trim(k.lot_no)", "upper(trim(k.unit_id))")
+                                          "coalesce(trim(k.lot_no), '')", "upper(trim(coalesce(k.unit_id, '')))")
       and bc.STOCK_DEDUP_SCOPES == ("warehouse", "supplier"))
 # Moc go-live: mot hang so, di vao SQL qua stock_filter(nha may), --check dung cung ham
 check("stock: moc go-live DJVN 2026-06, TMS khong moc",
@@ -339,7 +366,8 @@ check("stock: moc go-live DJVN 2026-06, TMS khong moc",
       and bc.stock_filter("DJVN1") == bc.STOCK_FILTER + " AND (k.month IS NULL OR NOT (k.month ~ '%s' AND k.month "
                                                          "< '2026-06'))" % bc.MONTH_RX)
 _gl0 = dict(bc.GO_LIVE_MONTH)
-for bad in ("2026-6", "2026-06'; DROP SCHEMA public; --", "", "2026-13"):
+# 202606 (so, khong phai chuoi): B03z stock_filter di qua go_live_date -> CoreError nhu fact, khong TypeError
+for bad in ("2026-6", "2026-06'; DROP SCHEMA public; --", "", "2026-13", 202606):
     bc.GO_LIVE_MONTH["DJVN1"] = bad
     try:
         got = bc.stock_filter("DJVN1")
@@ -1269,5 +1297,5 @@ else:
     print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
 
 restore_env(_ENV0)
-print("%s — %d loi" % ("DAT" if fails == 0 else "CO LOI", fails))
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
 sys.exit(1 if fails else 0)

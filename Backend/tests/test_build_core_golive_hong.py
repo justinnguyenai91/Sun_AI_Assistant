@@ -29,8 +29,12 @@ ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER")
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "raw_dim_schema.sql")
 
 
+n_checks = 0  # so check() thuc chay, in o dong cuoi (B03z: doi chieu khi tach/doi bo, khong mat ca)
+
+
 def check(name, cond):
-    global fails
+    global fails, n_checks
+    n_checks += 1
     if not cond:
         fails += 1
         print("SAI ", name)
@@ -201,6 +205,9 @@ def main():
                 "fact_inspection/t_inspection_gr_result": {"2026-05": 1}}
         check("(g1) --check dem dong raw bi loai theo bang x thang %s" % bg, bg == want)
         check("(g1) --check dem PO giu nho quet %s" % st.get("po_kept_by_scan"), st.get("po_kept_by_scan") == 1)
+        # B03z: PO ke hoach NULL di qua moc -> dem (505), khong loi
+        check("(g1) --check dem PO ke hoach NULL di qua moc %s" % st.get("po_plan_null_kept"),
+              st.get("po_plan_null_kept") == 1 and not [x for x in e if "thieu" in x or "thua" in x])
 
         # (g2) scan ngay NULL KHONG mat am tham: vao core, --check bao date NULL (khong phai lech dem dong)
         insert(dj, "t_production_scan", "DJVN1", i_scan_id=1008, i_prod_order_id=504, workstation_id=100, final_yn="Y",
@@ -223,6 +230,40 @@ def main():
               any(x.startswith("fact_production_order 1 PO ke hoach truoc moc") for x in e))
         bc.build_db(dj, "DJVN1")
 
+        # (g3b) B03z: sua tay core XOA PO duoc giu vi co quet (501) -> phep kiem PO doc lap (JOIN raw, khong
+        # dung fact_filter) bao thieu dung po_id; them PO da bi moc loai (502) -> bao thua
+        lr.psql("DELETE FROM mes_core.fact_production_order WHERE po_id = 501", dj)
+        e = bc.check_db(dj, "DJVN1")
+        check("(g3b) xoa PO giu-vi-quet trong core -> --check bat thieu po_id 501 %s" % e,
+              any(x.startswith("fact_production_order thieu 1 PO phai giu theo moc go-live") and x.endswith("po_id 501")
+                  for x in e))
+        bc.build_db(dj, "DJVN1")
+        lr.psql("INSERT INTO mes_core.fact_production_order (factory, po_id) VALUES ('DJVN1', 502)", dj)
+        e = bc.check_db(dj, "DJVN1")
+        check("(g3b) chen PO bi moc loai vao core -> --check bat thua po_id 502 %s" % e,
+              any(x.startswith("fact_production_order thua 1 PO") and x.endswith("po_id 502") for x in e))
+        bc.build_db(dj, "DJVN1")
+
+        # (g5) B03z — bo loc moc HONG (cat tai 2026-07 thay vi 2026-06) o CA build lan --check: dem dong van khop
+        # vi dung chung bo loc; chi phep "cat thua" (thang cua dong bi loai >= moc) va phep PO doc lap bat duoc.
+        real_cond = bc.go_live_cond
+        bc.go_live_cond = lambda f, x, keep="": real_cond(f, x, keep).replace("DATE '2026-06-01'", "DATE '2026-07-01'")
+        try:
+            bc.build_db(dj, "DJVN1")
+            e = bc.check_db(dj, "DJVN1")
+        finally:
+            bc.go_live_cond = real_cond
+        check("(g5) moc hong -> dem dong khop (khong co '!='), nhung bat cat thua o dung may / lich / kiem / quet %s" % e,
+              not [x for x in e if "!=" in x]
+              and all(any(x.startswith(k + ": moc go-live 2026-06-01 loai ca") and "2026-06 " in x for x in e)
+                      for k in ("fact_loss_time/t_loss_time", "fact_work_calendar/t_md_work_calendar_summary",
+                                "fact_inspection/t_inspection_gr_result", "fact_production_scan/t_production_scan")))
+        check("(g5) moc hong -> PO doc lap bat thieu 501 (quet 01/06) va 504 (ke hoach 01/06) %s" % e,
+              any(x.startswith("fact_production_order thieu 2 PO") and x.endswith("po_id 501,504") for x in e))
+        bc.build_db(dj, "DJVN1")
+        e = bc.check_db(dj, "DJVN1")
+        check("(g5) dung lai bo loc that -> het loi moc %s" % e, not [x for x in e if "moc" in x or "!=" in x])
+
         # (g4) TMS: cung ngay 31/05, ke hoach 05 khong quet sau moc -> giu het, --check khong dem moc
         bc.build_db(tm, "FAC01")
         check("(g4) TMS giu moi dong truoc 06/2026",
@@ -244,5 +285,5 @@ def main():
 
 
 main()
-print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
 sys.exit(1 if fails else 0)

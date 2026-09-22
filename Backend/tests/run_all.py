@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 3 bo dung mes_core — moi lan sua (~1-2 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 5 bo "nang" dung mes_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
@@ -39,7 +39,9 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 # Nhom thu ba: "" = Python thuan (vai giay), "docker" = dung container tam sun_test_<ngau nhien>,
-# "nang" = docker VA mat nhieu phut (113 ngay 21/09: 4 / 2 / 16,5 phut) -> --nhanh bo qua.
+# "nang" = docker VA mat tren 5 phut -> --nhanh bo qua. Do tren 113 ngay 22/09, run_all day du song song
+# (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
+# (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py).
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
 # moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau.
 UNIT = [
@@ -54,9 +56,11 @@ UNIT = [
     ("Dựng mes_core", ["tests/test_build_core.py"], "nang"),
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
-    ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "docker"),
+    ("Dựng mes_core — dừng máy/lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_klm.py"], "nang"),
+    ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "nang"),
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
+    ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
 ]
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
@@ -112,7 +116,7 @@ def main() -> int:
     ap.add_argument("--base-url", default=os.getenv("SUN_BASE_URL", "http://localhost:18081"))
     ap.add_argument("--api-key", default=os.getenv("SUN_API_KEY", ""))
     ap.add_argument("--nhanh", action="store_true",
-                    help="bo 3 bo dung mes_core (nang) — dung moi lan sua; truoc commit chay day du")
+                    help="bo cac bo 'nang' (dung mes_core, tren 5 phut) — dung moi lan sua; truoc commit chay day du")
     ap.add_argument("--tuan-tu", action="store_true",
                     help="chay tung bo mot nhu cu (may yeu, hoac can log theo thu tu de do loi)")
     a = ap.parse_args()

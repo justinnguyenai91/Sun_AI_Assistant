@@ -82,7 +82,8 @@ LEFT JOIN public.t_md_equipment_group g
 CREATE INDEX ON mes_core_new.dim_equipment (equipment_id);
 CREATE INDEX ON mes_core_new.dim_equipment (equipment_code);
 
--- Vat tu. Bang don vi khong nam trong mes_raw -> giu ma don vi xuat (gi_unit) va id don vi chinh.
+-- Vat tu. Giu ma don vi xuat (gi_unit) va id don vi chinh (main_unit_id -> t_md_uom.i_uom_id). Tu B03y
+-- t_md_uom da nam trong mes_raw nhung chi fact_stock_month (core_70) doi id ra ten don vi; dim_material chua noi.
 CREATE TABLE mes_core_new.dim_material AS
 SELECT :'factory'::text        AS factory,
        m.i_material_master_id  AS material_id,

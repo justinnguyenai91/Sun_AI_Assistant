@@ -22,7 +22,8 @@
 --    theo thu tu (chu san pham 21/09, B03y):
 --      1) danh muc: t_md_material_master.i_main_unit -> t_md_uom.i_uom_id (khoa ngoai kem
 --         main_i_factory_code -> i_factory_code). KHONG dung i_unit_id_id/t_md_unit_id (bang ID, khong
---         co ten). Chi danh muc khong DELETED (HIDDEN van la vat tu that, chi an khoi man hinh). Noi qua
+--         co ten). Chi danh muc VA uom khong DELETED (`<>`: i_state NULL cung bo, giong moi bo loc khac;
+--         HIDDEN van la vat tu that, chi an khoi man hinh; load_raw khong bo dong DELETED cua t_md_uom). Noi qua
 --         material_code = master.i_code (material_id cua ton khong tin duoc). Mot ma co nhieu dong danh
 --         muc (TMS 106 i_code trung khi tinh moi trang thai) -> chi dung khi tat ca cung MOT don vi.
 --      2) don vi DUY NHAT cua chinh vat tu do tren cac dong ton line khac (qua cung bo loc).
@@ -33,9 +34,9 @@
 -- closing_qty = so CHOT cua ky, KHONG phai current_qty (so tai luc xuat bao cao, lech o nhieu dong).
 -- Nhom trung y het trong raw van cong nguyen: la so MES ghi (chua chot), --check chi dem.
 --
--- Chi noi bang DA GOM theo ma (`cu`, `lu`: moi material_code toi da mot dong) -> khong nhan dong. KHONG
--- JOIN thang danh muc (dim_material/t_partner_code): danh muc trung ma lam phinh dong (TMS kho 156.456
--- -> 167.166).
+-- Danh muc CO dung (buoc don vi `cu`, B03y) nhung chi qua bang DA GOM theo ma (`cu`, `lu`: moi material_code
+-- toi da mot dong) -> khong nhan dong. KHONG JOIN thang dim_material/t_partner_code: danh muc trung ma lam
+-- phinh dong (TMS kho 156.456 -> 167.166).
 -- Ten vat tu lay max(material_desc) ngay trong raw.
 -- KHONG lay label_no/lot_no/bin/zone (chi tiet duoi muc gom; label_no chi dung de khu nhan trung o kho)
 -- va i_usr_log_* (danh tinh nguoi ghi).
@@ -49,7 +50,7 @@ CREATE TABLE mes_core_new.fact_stock_month AS
 WITH wh AS (
     -- Kho ghi theo NHAN; mot nhan khong the co hai lan trong cung mot nha may (chu san pham 21/09) ->
     -- moi (thang, nhan) chi giu dong id nho nhat. Raw 20/09: dung mot nhan trung, DJVN 2026-07
-    -- VNS000950ARMA26070710015 (id 480032/480035, cach 22 ms) -> bo 480035. Dong khong co nhan thi
+    -- (id 480032/480035, cach 22 ms) -> bo 480035. Dong khong co nhan thi
     -- KHONG khu (khong co gi de biet la trung). Loc truoc, khu sau: dong DELETED khong duoc gianh cho.
     SELECT k.month, k.material_id, k.material_code, k.material_desc, k.stock, k.unit_id, k.closing_qty,
            k.label_no,
@@ -63,9 +64,12 @@ WITH wh AS (
     -- x 2 dong y het (vd id 38 ghi 29/04 va id 52 ghi 02/05) -> bo 12 dong, -37.933,5; DJVN tu 2026-06: 0.
     -- Loc DELETED/moc truoc, khu sau. closing_qty KHONG nam trong khoa: nhom trung khac so luong van chi
     -- giu dong sau cung, --check canh bao rieng.
+    -- Lo va don vi coalesce ve '' (B03z): cot unit cua core gom NULL va '' thanh '' -> hai dong (NULL, '')
+    -- cung khoa phai khu nhau, khong duoc lot vao cung mot nhom core roi cong ca hai. Raw 20/09: lo NULL
+    -- 100%, '' 0; don vi 0 NULL / 0 '' -> khong doi so. production_supplier de nguyen (NULL 100%, '' 0).
     SELECT k.month, k.material_id, k.material_code, k.material_desc, k.supplier, k.unit_id, k.closing_qty,
            row_number() OVER (PARTITION BY k.month, k.material_code, k.supplier, k.production_supplier,
-                                           trim(k.lot_no), upper(trim(k.unit_id))
+                                           coalesce(trim(k.lot_no), ''), upper(trim(coalesce(k.unit_id, '')))
                               ORDER BY k.i_dte_log_i DESC, k.supplier_stock_report_closing_id DESC) AS rn
     FROM public.t_supplier_stock_report_closing k
     WHERE :stock_filter
@@ -103,12 +107,12 @@ WITH wh AS (
 ), cu AS (
     -- Don vi theo danh muc vat tu, gom theo ma: ma nao cac dong danh muc (khong DELETED) chi ra hon mot
     -- don vi thi khong co dong o day -> roi ve luat line, khong doan. Dong danh muc khong tro duoc toi
-    -- t_md_uom (i_main_unit NULL, lech nha may, uom thieu) bi JOIN bo -> khong tinh vao.
+    -- t_md_uom (i_main_unit NULL, lech nha may, uom thieu, uom DELETED) bi bo -> khong tinh vao.
     SELECT m.i_code AS material_code, min(upper(trim(u.i_code))) AS unit
     FROM public.t_md_material_master m
     JOIN public.t_md_uom u
       ON u.i_uom_id = m.i_main_unit AND u.i_factory_code = m.main_i_factory_code
-    WHERE m.i_state <> 'DELETED' AND trim(u.i_code) <> ''
+    WHERE m.i_state <> 'DELETED' AND u.i_state <> 'DELETED' AND trim(u.i_code) <> ''
     GROUP BY m.i_code
     HAVING count(DISTINCT upper(trim(u.i_code))) = 1
 ), f AS (

@@ -30,8 +30,12 @@ ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER")
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "raw_dim_schema.sql")
 
 
+n_checks = 0  # so check() thuc chay, in o dong cuoi (B03z: doi chieu khi tach/doi bo, khong mat ca)
+
+
 def check(name, cond):
-    global fails
+    global fails, n_checks
+    n_checks += 1
     if not cond:
         fails += 1
         print("SAI ", name)
@@ -81,6 +85,206 @@ def insert(db, table, factory, **vals):
 def stock_errs(db, fac, stats=None):
     """Chi loi cua fact_stock_month (fixture trong co the lam cac bang khac bao loi khong lien quan)."""
     return [e for e in bc.check_db(db, fac, stats) if "stock" in e]
+
+
+# Bo SQL chi du dung fact_stock_month (B03z): dot bien core_70 va thang rac chi can nhanh ton -> khong dung lai
+# ca sau fact moi lan. mes_core sau lan dung nay THIEU cac bang khac -> ai dung no phai run() day du ngay sau.
+STOCK_ONLY_SQL = ("core_00_begin.sql", "core_05_util.sql", "core_70_stock.sql", "core_99_swap.sql")
+
+
+def stock_sql_dir(tmp, name, pairs=(), label="(n5)"):
+    """Chep STOCK_ONLY_SQL vao thu muc con cua `tmp` (mkdtemp cua bo nay), thay tung cap (a, b) trong core_70."""
+    d = os.path.join(tmp, "sql_" + name)
+    os.makedirs(d)
+    for f in bc.sql_files():
+        if os.path.basename(f) in STOCK_ONLY_SQL:
+            shutil.copy(f, d)
+    check("%s %s: du %d file SQL ton" % (label, name, len(STOCK_ONLY_SQL)), sorted(os.listdir(d)) == list(STOCK_ONLY_SQL))
+    p = os.path.join(d, "core_70_stock.sql")
+    with open(p, encoding="utf-8") as fh:
+        s = fh.read()
+    for a, b in pairs:
+        check("%s %s: tim thay %r" % (label, name, a), a in s)
+        s = s.replace(a, b)
+    with open(p, "w", encoding="utf-8") as fh:
+        fh.write(s)
+    return d
+
+
+def block_n(db, stk, tmp):
+    """(n) B03e1 — chuyen tu test_build_core_fact_hong.py (B03z): ton cuoi ky tren DB TMS chi co bang ton.
+    Trong tam: moi tong ton theo scope x thang phai bang raw, don vi nam trong khoa, thang rac lam ca lan dung
+    dung lai. current_qty 777 o moi dong: lay nham cot la tong lech ngay."""
+    q = lambda s: lr.psql(s, db)  # noqa: E731
+    run = lambda *a: bc.main(["--dest", tmp, "--source", "TMS"] + list(a))  # noqa: E731
+    chk = lambda: bc.main(["--check", "--source", "TMS"])  # noqa: E731
+    errs = lambda: bc.check_db(db, "FAC01")  # noqa: E731
+    # Chi phan ton cua --check: (n4)/(n5) chi sua fact_stock_month, cac phep kiem bang khac khong lien quan
+    serrs = lambda: bc._check_stock(db, set(), None, "FAC01")  # noqa: E731
+    only_core = lambda: q("SELECT string_agg(nspname, ',') FROM pg_namespace "  # noqa: E731
+                          "WHERE nspname LIKE 'mes_core%'") == ["mes_core"]
+    ns = lambda: int(q("SELECT count(*) FROM mes_core.fact_stock_month")[0])  # noqa: E731
+    sq = lambda cond: q("SELECT coalesce(sum(closing_qty)::text, '-') FROM mes_core.fact_stock_month "  # noqa: E731
+                        "WHERE %s" % cond)[0]
+    wh, ln, sp, mt = (bc.STOCK_SOURCE[s] for s in ("warehouse", "line", "supplier", "maintenance"))
+    stk(wh, 7000, stock="WH1", closing_qty=10)
+    stk(wh, 7001, stock="WH1", unit_id="", closing_qty=3)
+    stk(wh, 7002, stock="WH1", month="2026-07", closing_qty=7)
+    stk(wh, 7003, stock="WH1", material_code="M2", unit_id="Pcs", closing_qty=2)
+    stk(wh, 7004, stock="WH1", material_code="M2", unit_id="PCS", closing_qty=4)
+    stk(wh, 7005, stock="WH1", closing_qty=999, i_state="DELETED")
+    # 7006 + 7007 cung nhan LB9 cung thang, noi dung y het -> chi giu 7006 (nhan khong the trung)
+    stk(wh, 7006, stock="WH1", closing_qty=10, label_no="LB9")
+    stk(wh, 7007, stock="WH1", closing_qty=10, label_no="LB9")
+    stk(ln, 7100, line="L01", closing_qty=20)
+    # 7101 don vi rong -> lay EA (don vi duy nhat cua M1 tren line) -> cung nhom voi 7100
+    stk(ln, 7101, line="L01", unit_id="", closing_qty=5)
+    stk(sp, 7200, supplier="PT60", unit_id="KG", closing_qty=1.5)
+    stk(mt, 7300, stock="MT1", month="2026-07", material_code="M3", closing_qty=4)
+    ok = (run() == 0 and chk() == 0 and ns() == 7 and sq("scope='warehouse'") == "36" and sq("scope='line'") == "25"
+          and q("SELECT unit||':'||unit_filled||':'||src_rows FROM mes_core.fact_stock_month WHERE scope='line'")
+          == ["EA:true:2"])
+    check("(n) co ban ton -> dung 0, --check 0, 7 dong %s" % ("" if ok else errs()), ok)
+    # (n1) thang rac -> ROLLBACK, ban cu nguyen, loi chi lenh tim dong hong. '2026-8' va ' 2026-08'
+    # Postgres tu doc duoc thanh ngay -> chi regex moi chan duoc; '2026-13' phai hien trong lenh tim.
+    # main() chi thu voi gia tri dau (duong main -> 1); cac gia tri sau goi thang build_db voi bo SQL chi co
+    # nhanh ton (lan dung nao cung ROLLBACK -> mes_core day du cu van nguyen, khong can dung lai)
+    d_n1 = stock_sql_dir(tmp, "n1", label="(n1)")
+    for i, v in enumerate(("2026/08", "2026-8", " 2026-08", "2026-08 ", "2026-13", "", "abc", "08/2026")):
+        stk(wh, 7009, stock="WH1", month=v)
+        if i == 0:
+            check("(n1) month %r -> main dung 1" % v, run() == 1)
+        try:
+            bc.build_db(db, "FAC01", sql_dir=d_n1)
+            check("(n1) month %r -> build_db phai loi" % v, False)
+        except bc.CoreError as ex:
+            check("(n1) month %r -> loi co DATE_HINT + ten bang ton (%s)" % (v, str(ex)[:120]),
+                  bc.DATE_HINT in str(ex) and "thang-sai:" in str(ex)
+                  and ("public.%s WHERE month !~ '%s'" % (wh, bc.MONTH_RX)) in str(ex))
+        # ban cu la ban DAY DU (con fact_production_scan), khong phai ban chi co ton
+        check("(n1) month %r -> ban cu nguyen" % v, ns() == 7 and only_core()
+              and q("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mes_core' "
+                    "AND table_name = 'fact_production_scan'") == ["1"])
+        q("DELETE FROM public.%s WHERE %s_id=7009" % (wh, wh[2:]))
+    # Dong DELETED mang thang rac khong duoc lam hong lan dung (loc truoc khi ::date)
+    stk(wh, 7010, stock="WH1", month="rac", i_state="DELETED")
+    check("(n1) thang rac o dong DELETED -> dung 0, --check 0", run() == 0 and errs() == [] and ns() == 7)
+    q("DELETE FROM public.%s WHERE %s_id=7010" % (wh, wh[2:]))
+    # month NULL -> dong van vao (month_start/is_latest NULL) -> --check bat
+    stk(wh, 7011, stock="WH1", month=None)
+    run()
+    e = errs()
+    check("(n1) month NULL -> --check bat month_start + is_latest NULL %s" % e,
+          any("fact_stock_month.month_start NULL 1" in x for x in e)
+          and any("fact_stock_month.is_latest NULL 1" in x for x in e))
+    q("DELETE FROM public.%s WHERE %s_id=7011" % (wh, wh[2:]))
+    check("sau (n1) sach", run() == 0 and errs() == [] and ns() == 7)
+
+    # (n2) raw doi kieu closing_qty sang chuoi: so thi van numeric, chu rac thi ROLLBACK
+    q("ALTER TABLE public.%s ALTER COLUMN closing_qty TYPE varchar(255)" % wh)
+    q("UPDATE public.%s SET closing_qty='12.5' WHERE %s_id=7000" % (wh, wh[2:]))
+    check("(n2) closing_qty chuoi '12.5' -> dung 0, --check 0, van numeric",
+          run() == 0 and errs() == [] and sq("scope='warehouse' AND month='2026-08' AND unit='EA'") == "22.5")
+    q("UPDATE public.%s SET closing_qty='abc' WHERE %s_id=7000" % (wh, wh[2:]))
+    check("(n2) closing_qty 'abc' -> dung 1, ban cu nguyen",
+          run() == 1 and sq("scope='warehouse' AND month='2026-08' AND unit='EA'") == "22.5" and only_core())
+    q("UPDATE public.%s SET closing_qty='10' WHERE %s_id=7000" % (wh, wh[2:]))
+    q("ALTER TABLE public.%s ALTER COLUMN closing_qty TYPE double precision USING closing_qty::double precision" % wh)
+    check("sau (n2) sach", run() == 0 and errs() == [] and sq("scope='warehouse'") == "36")
+    # (n2b) NaN trong raw -> --check SAI
+    q("UPDATE public.%s SET closing_qty='NaN' WHERE %s_id=7100" % (ln, ln[2:]))
+    run()
+    e = errs()
+    check("(n2b) closing_qty NaN -> --check bat %s" % e,
+          any("fact_stock_month.closing_qty NaN/Infinity 1 dong" in x for x in e))
+    q("UPDATE public.%s SET closing_qty=20 WHERE %s_id=7100" % (ln, ln[2:]))
+    check("sau (n2b) sach", run() == 0 and errs() == [])
+
+    # (n3) cot cua mes_core bi doi kieu -> --check (day du: kiem kieu nam o check_db) bao kieu, khong no giua chung
+    for col in ("closing_qty", "is_latest", "src_rows", "month_start", "unit_filled"):
+        q("ALTER TABLE mes_core.fact_stock_month ALTER COLUMN %s TYPE text" % col)
+        try:
+            e = errs()
+        except bc.CoreError as ex:
+            e = ["NO: %s" % ex]
+        check("(n3) fact_stock_month.%s thanh text -> --check bao kieu %s" % (col, e),
+              any(("fact_stock_month.%s kieu text" % col) in x for x in e) and not any(x.startswith("NO:") for x in e))
+        run()
+
+    # (n4) mes_core bi sua tay / SQL sai -> phan ton cua --check bat tung loai
+    def broken(sql, want, label):
+        q(sql)
+        e = serrs()
+        check("(n4) %s -> --check bat %r %s" % (label, want, e), any(want in x for x in e))
+        run()
+    broken("DELETE FROM mes_core.fact_stock_month WHERE scope='supplier'", "thieu scope supplier", "mat scope")
+    broken("DELETE FROM mes_core.fact_stock_month WHERE scope='warehouse' AND unit=''",
+           "scope=warehouse lech raw o 1 thang: 2026-08 src_rows 4 != raw 5 dong", "mat mot nhom")
+    broken("UPDATE mes_core.fact_stock_month SET closing_qty = closing_qty + 0.001 WHERE scope='line'",
+           "scope=line lech raw o 1 thang: 2026-08 closing_qty 25.001 != raw 25", "lech tong 0.001")
+    broken("UPDATE mes_core.fact_stock_month SET is_latest = false WHERE scope='maintenance'",
+           "scope=maintenance is_latest sai: 0 thang", "scope mat thang moi nhat")
+    broken("UPDATE mes_core.fact_stock_month SET is_latest = true WHERE scope='warehouse'",
+           "scope=warehouse is_latest sai: 2 thang", "hai thang is_latest")
+    broken("UPDATE mes_core.fact_stock_month SET scope='kho' WHERE scope='warehouse'", "scope la: kho", "scope la")
+    broken("INSERT INTO mes_core.fact_stock_month SELECT * FROM mes_core.fact_stock_month WHERE scope='line'",
+           "trung (scope, month, material_code, location, unit): 1 dong thua", "trung khoa")
+    # Lech duoi nguong 1e-6 (thu tu cong double -> numeric) khong phai loi
+    q("UPDATE mes_core.fact_stock_month SET closing_qty = closing_qty + 0.0000001 WHERE scope='line'")
+    e = errs()
+    check("(n4) lech 1e-7 -> van DAT %s" % e, e == [])
+    # mot lan qua main --check: loi o tren thuc su lam thoat 1
+    q("DELETE FROM mes_core.fact_stock_month WHERE scope='supplier'")
+    check("(n4) mat scope -> main --check 1", chk() == 1)
+    check("sau (n4) sach", run() == 0 and chk() == 0 and ns() == 7)
+
+    # (n5) DOT BIEN core_70 (ban sao trong thu muc tam, file that khong doi) -> --check phai bat. Chi dung nhanh
+    # ton (STOCK_ONLY_SQL) va chi goi phan ton cua --check; hoan tac bang run() day du ngay sau moi dot bien.
+    unit_expr = "upper(trim(coalesce(k.unit_id, '')))"
+    mutants = (
+        # bo don vi khoi khoa: tong src_rows/closing_qty VAN khop -> chi so nhom bat duoc
+        ("bo_unit", [("GROUP BY scope, month, material_code, location, unit\n",
+                      "GROUP BY scope, month, material_code, location\n"),
+                     ("           location,\n           unit,\n", "           location,\n           max(unit) AS unit,\n")],
+         "scope=warehouse lech raw o 1 thang: 2026-08 2 nhom != raw 3 khoa"),
+        # bo upper(): 'Pcs' va 'PCS' thanh hai dong
+        ("bo_upper", [(unit_expr, "trim(coalesce(k.unit_id, ''))")],
+         "scope=warehouse lech raw o 1 thang: 2026-08 4 nhom != raw 3 khoa"),
+        # quen loc DELETED o nhanh kho: +999
+        ("bo_loc", [("FROM public.%s k\n    WHERE :stock_filter" % wh, "FROM public.%s k\n    WHERE true" % wh)],
+         "scope=warehouse lech raw o 1 thang: 2026-08 src_rows 6 != raw 5 dong"),
+        # bo khu nhan trung: 7007 (cung nhan LB9 voi 7006) vao lai
+        ("bo_khu_nhan", [("WHERE k.rn = 1 OR nullif(trim(k.label_no), '') IS NULL", "WHERE true")],
+         "scope=warehouse lech raw o 1 thang: 2026-08 src_rows 6 != raw 5 dong"),
+        # lay current_qty thay closing_qty (nhanh line)
+        ("current_qty", [("k.line, %s, k.closing_qty::numeric" % unit_expr, "k.line, %s, k.current_qty::numeric" % unit_expr)],
+         "scope=line lech raw o 1 thang: 2026-08 closing_qty 1554 != raw 25"),
+        # bo suy don vi: 7101 tach thanh nhom '' rieng
+        # (B03y: bieu thuc co them buoc danh muc cu)
+        ("bo_suy_don_vi", [("coalesce(cu.unit, lu.unit, k.unit)           AS unit", "k.unit AS unit")],
+         "scope=line lech raw o 1 thang: 2026-08 2 nhom != raw 1 khoa"),
+        # suy don vi ca o scope khac line: kho 7001 (rong) bi gan EA
+        ("suy_khac_scope", [("LEFT JOIN lu ON k.scope = 'line' AND", "LEFT JOIN lu ON")],
+         "scope=warehouse lech raw o 1 thang: 2026-08 2 nhom != raw 3 khoa"),
+        # is_latest tren ca bang thay vi tung scope: bao tri (2026-07) mat thang moi nhat
+        ("latest_ca_bang", [("OVER (PARTITION BY scope)", "OVER ()")],
+         "scope=maintenance is_latest sai: 0 thang"),
+    )
+    for name, pairs, want in mutants:
+        d = stock_sql_dir(tmp, name, pairs)
+        try:
+            bc.build_db(db, "FAC01", sql_dir=d)
+            e = serrs()
+        except bc.CoreError as ex:
+            e = ["DUNG LOI: %s" % ex]
+        check("(n5) dot bien %s -> --check bat %r %s" % (name, want, e), any(want in x for x in e))
+        # B03z: dot bien nao doi nhom thi phep tinh lai doc lap cung phai bat (khong chi phep dem theo thang)
+        if name != "latest_ca_bang":
+            check("(n5) dot bien %s -> phep doc lap cung bat %s" % (name, e),
+                  any("lech phep tinh lai doc lap" in x for x in e))
+        # hoan tac: dung lai tu SQL that (file that khong he bi sua) — mes_core lai du bang
+        check("(n5) hoan tac %s -> dung lai 0" % name, run() == 0 and ns() == 7)
+    check("sau (n5) sach", errs() == [])
 
 
 def main():
@@ -241,6 +445,9 @@ def main():
         g(419, "S9", "2026-09-02 10:00:00", unit_id="", closing_qty=2)
         g(420, "SA", "2026-09-01 10:00:00", lot_no=None, closing_qty=1)       # lo NULL vs ''
         g(421, "SA", "2026-09-02 10:00:00", lot_no="", closing_qty=2)
+        # NCC san xuat NULL vs '': chu san pham CHUA chot (raw 20/09: NULL 100%, '' 0 dong) -> chi ghi nhan
+        g(422, "SB", "2026-09-01 10:00:00", production_supplier=None, closing_qty=1)
+        g(423, "SB", "2026-09-02 10:00:00", production_supplier="", closing_qty=2)
         bc.build_db(dj, "DJVN1")
         st = {}
         e = stock_errs(dj, "DJVN1", st)
@@ -253,11 +460,16 @@ def main():
                      "supplier:2026-08:S4:P9:PCS:false:8:1:true,supplier:2026-08:S5:P9:EA:false:6:2:true,"
                      "supplier:2026-08:S6:P9:EA:false:3:2:true,supplier:2026-08:S7:P9:EA:false:1:1:true,"
                      "supplier:2026-08:S7:P9:KG:false:2:1:true,supplier:2026-08:S8:P9:EA:false:2:1:true")
+        # B03z: khoa khu trung gom lo/don vi NULL va '' nhu cot unit cua core -> giu dong ghi sau (qty 2)
         for mc, what in (("S9", "don vi NULL vs ''"), ("SA", "lo NULL vs ''")):
             got = rows(dj, "scope='supplier' AND material_code='%s'" % mc)
-            if got != "supplier:2026-08:%s:P9:%s:false:2:1:true" % (mc, "" if mc == "S9" else "EA"):
-                note("(s6) %s -> KHONG khu (%s): hai dong cung ra mot nhom core, cong ca hai" % (what, got))
-        q("DELETE FROM public.%s WHERE %s_id BETWEEN 400 AND 421" % (sp, sp[2:]))
+            check("(s6) %s -> khu, giu dong ghi sau: %s" % (what, got),
+                  got == "supplier:2026-08:%s:P9:%s:false:2:1:true" % (mc, "" if mc == "S9" else "EA"))
+        check("(s6) stats gia cong: S1, S3 (06), S4, S5 lo A, S8, S9, SA = 7 nhom trung %s"
+              % (st.get("stock_supplier_dup"),), (st.get("stock_supplier_dup") or (0,))[0] == 7)
+        got = rows(dj, "scope='supplier' AND material_code='SB'")
+        note("(s6) NCC san xuat NULL vs '' (chua chot) -> %s" % got)
+        q("DELETE FROM public.%s WHERE %s_id BETWEEN 400 AND 423" % (sp, sp[2:]))
         bc.build_db(dj, "DJVN1")
 
         # (s7) B03y — don vi danh muc cho ton line rong (chu san pham 21/09): danh muc -> don vi duy nhat
@@ -382,11 +594,20 @@ def main():
         mm(612, "D9", 12)
         s(ln, 612, line="L2", material_code="D9", month="2026-07", unit_id="", closing_qty=1)
         s(ln, 613, line="L2", material_code="D9", unit_id="", closing_qty=2)
+        # (j) B03z: i_state NULL o danh muc (raw 20/09: 0 dong ca hai nha may, fixture NOT NULL -> bo rang buoc
+        #     trong container tam). `<>` nhu STATE_LIVE: NULL khong phai "song" -> khong dung, roi ve '' (khong co line)
+        for tb in ("t_md_material_master", "t_md_uom"):
+            q("ALTER TABLE public.%s ALTER COLUMN i_state DROP NOT NULL" % tb)
+        mm(614, "DA", 11, i_state=None)
+        s(ln, 614, line="L2", material_code="DA", unit_id="", closing_qty=2)
+        insert(dj, "t_md_uom", "DJVN1", i_uom_id=25, i_code="BAG", i_name="BAG", i_state=None)
+        mm(615, "DB", 25)
+        s(ln, 615, line="L2", material_code="DB", unit_id="", closing_qty=2)
         bc.build_db(dj, "DJVN1")
         st = {}
         e = stock_errs(dj, "DJVN1", st)
         check("(s8) --check khong loi ton %s" % e, e == [])
-        got = rows(dj, "scope='line' AND material_code LIKE 'D%' AND material_code <> 'D8'")
+        got = rows(dj, "scope='line' AND material_code LIKE 'D%' AND material_code NOT IN ('D8', 'DA', 'DB')")
         check("(s8) a..f,h don vi danh muc bien %s" % got,
               got == "line:2026-07:D9:L2:EA:true:1:1:false,"
                      "line:2026-08:D1:L1:KG:false:1:1:true,line:2026-08:D1:L2:KG:true:2:1:true,"
@@ -394,16 +615,36 @@ def main():
                      "line:2026-08:D4:L1:PCS:true:3:2:true,line:2026-08:D5:L2::false:2:1:true,"
                      "line:2026-08:D7 :L2::false:2:1:true,line:2026-08:D9:L2:EA:true:2:1:true")
         got = rows(dj, "scope='line' AND material_code = 'D8'")
-        if got != "line:2026-08:D8:L2::false:2:1:true":
-            note("(s8g) danh muc tro vao t_md_uom DELETED van duoc dung lam don vi: %s (raw 20/09 uom 100%% "
-                 "RUNNING -> chua anh huong)" % got)
-        # (s8i) --check co bat duoc core suy SAI don vi khong? Doi don vi mot nhom da suy sang don vi khac
-        # (khong gop nhom, khong doi tong) roi chay --check.
+        # B03z: cu + --check bo uom DELETED (raw 20/09 uom 100% RUNNING -> khong doi so that)
+        check("(s8g) danh muc tro vao t_md_uom DELETED -> khong dung, roi ve '' %s" % got,
+              got == "line:2026-08:D8:L2::false:2:1:true")
+        got = rows(dj, "scope='line' AND material_code IN ('DA', 'DB')")
+        check("(s8j) danh muc / uom i_state NULL -> khong dung (nhu DELETED) %s" % got,
+              got == "line:2026-08:DA:L2::false:2:1:true,line:2026-08:DB:L2::false:2:1:true")
+        check("(s8) --check doc lap khop core 0/0 %s" % (st.get("stock_key_diff"),), st.get("stock_key_diff") == (0, 0))
+        # (s8i) sua tay core ma TONG theo thang khong doi: chi phep tinh lai doc lap (EXCEPT hai chieu) bat duoc.
+        # Truoc B03z ca ba deu --check DAT.
+        indep = lambda e: [x for x in e if "lech phep tinh lai doc lap" in x]  # noqa: E731
         q("UPDATE mes_core.fact_stock_month SET unit = 'KG' WHERE scope = 'line' AND material_code = 'D2'")
         e = stock_errs(dj, "DJVN1")
-        if e == []:
-            note("(s8i) core ghi sai don vi suy (D2 VRMS/RPM -> KG) nhung --check KHONG bao loi")
-        for i in range(601, 614):
+        check("(s8i) doi don vi da suy (D2 VRMS/RPM -> KG) -> --check SAI, in ca hai chieu %s" % e,
+              len(indep(e)) == 1 and "1 nhom chi co o core (line:2026-08:D2:L2:KG:1:2.000000:true)" in indep(e)[0]
+              and "1 nhom chi co o raw (line:2026-08:D2:L2:VRMS/RPM:1:2.000000:true)" in indep(e)[0])
+        bc.build_db(dj, "DJVN1")
+        # doi src_rows giua hai nhom cung scope x thang: tong src_rows / closing_qty / so nhom deu khong doi
+        q("UPDATE mes_core.fact_stock_month SET src_rows = CASE material_code WHEN 'D1' THEN 2 ELSE 1 END "
+          "WHERE scope = 'line' AND location = 'L1' AND month = '2026-08' AND material_code IN ('D1', 'D4')")
+        e = stock_errs(dj, "DJVN1")
+        check("(s8i) doi src_rows giua hai nhom -> --check SAI (chi phep doc lap) %s" % e,
+              len(e) == 1 and len(indep(e)) == 1 and "2 nhom chi co o core" in e[0])
+        bc.build_db(dj, "DJVN1")
+        # unit_filled sai chieu (nhom da suy ghi false): phep cu chi bat true o cho khong duoc suy
+        q("UPDATE mes_core.fact_stock_month SET unit_filled = false WHERE scope = 'line' AND material_code = 'D1' "
+          "AND location = 'L2'")
+        e = stock_errs(dj, "DJVN1")
+        check("(s8i) unit_filled true -> false -> --check SAI (chi phep doc lap) %s" % e,
+              len(e) == 1 and "line:2026-08:D1:L2:KG:1:2.000000:false" in e[0])
+        for i in range(601, 616):
             q("DELETE FROM public.%s WHERE %s_id = %d" % (ln, ln[2:], i))
         bc.build_db(dj, "DJVN1")
 
@@ -422,6 +663,9 @@ def main():
               got == "line:2026-05:M8:L1:KG:false:1:1:false,line:2026-08:M8:L1:KG:true:3:1:true,"
                      "warehouse:2020-01:M1:WH1:EA:false:5:1:false,warehouse:2026-05:M1:WH1:EA:false:6:1:true")
         check("(s5) TMS khong dem dong truoc moc %s" % st.get("stock_before_go_live"), st.get("stock_before_go_live") == {})
+        for tb, ids_ in ((wh, "1, 2"), (ln, "100, 103")):
+            q("DELETE FROM public.%s WHERE %s_id IN (%s)" % (tb, tb[2:], ids_), tm)
+        block_n(tm, t, tmp)
     finally:
         sh(["docker", "rm", "-f", "-v", cname])
         for k, v in saved.items():
@@ -433,5 +677,5 @@ def main():
 
 
 main()
-print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
 sys.exit(1 if fails else 0)
