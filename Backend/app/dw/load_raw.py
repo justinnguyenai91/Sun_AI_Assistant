@@ -449,6 +449,9 @@ def restore_orphans() -> list:
 
 # Khoa dang giu trong tien trinh nay: touch_lock() lam moi mtime trong luc nap dai
 _HELD = {"dest": None, "token": None}
+# File gac khi chiem khoa mo coi: chi song vai ms, nen cu 10 phut chac chan la mo coi
+GUARD_SUFFIX = ".takeover"
+GUARD_STALE_SECS = 10 * 60
 
 
 def _read_lock(path: str) -> str:
@@ -483,13 +486,43 @@ def _put_back(src: str, dst: str) -> None:
         log.error("khong tra lai duoc khoa %s (%s) — ben kia se thay khoa bi mat", dst, e)
 
 
+def _take_guard(guard: str) -> bool:
+    """Giu file gac chiem khoa mo coi (O_EXCL). Gac cu hon GUARD_STALE_SECS thi coi la mo coi.
+
+    Gac chi ton tai vai ms trong luc chiem; gac cu tuc la tien trinh chet dung trong khe do. Xoa gac
+    mo coi co mot khe dua nho (hai ben cung thay gac cu) — chap nhan: can dong thoi ca tien trinh chet
+    giua chung lan hai ben chiem cung luc, va cung lam thi chi ton them mot lan nap bi tu choi.
+    """
+    for _ in range(2):
+        try:
+            os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            pass
+        try:
+            gage = time.time() - os.path.getmtime(guard)
+        except OSError:
+            continue  # gac vua duoc tra -> thu lai mot lan
+        if gage < GUARD_STALE_SECS:
+            return False
+        log.warning("file gac %s cu %.0f phut — coi la mo coi, xoa", guard, gage / 60)
+        try:
+            os.remove(guard)
+        except OSError:
+            pass
+    return False
+
+
 def acquire_lock(dest: str):
     """Tao khoa `load_raw.lock`. Tra token (chuoi) khi giu khoa, None khi da co lan nap khac.
 
     Hai lan nap chong nhau (cron + chay tay) se DROP/RENAME DB cua nhau. Khoa cu hon
-    LOCK_STALE_SECS la mo coi: chiem bang os.rename sang ten rieng (chi mot ben rename duoc), roi
-    kiem lai mtime tren file DA doi ten — mtime doc truoc do co the la cua khoa cu trong khi ben
-    khac vua chiem xong va tao khoa moi; khi do tra khoa ve va nhuong.
+    LOCK_STALE_SECS la mo coi. Chiem khoa mo coi PHAI giu file gac `load_raw.lock.takeover` (O_EXCL):
+    khong co gac thi mtime doc truoc khi rename co the la cua khoa cu trong khi ben khac vua chiem
+    xong va tao khoa moi -> rename lay mat khoa moi, va neu ben thu ba tao khoa trong khe do thi tra
+    lai that bai, hai ben cung nap (do tren 113, B03sb). Giu gac roi moi doc lai mtime, rename, xoa,
+    tao. Khong giu duoc gac -> co ben khac dang chiem -> nhuong (tra None). Gac mo coi (tien trinh
+    chet trong khe vai ms) cu hon GUARD_STALE_SECS thi xoa, ghi log.
     """
     path = os.path.join(dest, LOCK_NAME)
     token = _create_lock(path)
@@ -499,10 +532,37 @@ def acquire_lock(dest: str):
         age = time.time() - os.path.getmtime(path)
     except OSError:
         age = None  # khoa vua bi go giua chung
+    if age is not None and age < LOCK_STALE_SECS:
+        log.error("dang co lan nap khac chay (khoa %s, %.0f phut, %s) — thoat", path, age / 60, _read_lock(path))
+        return None
+    if age is None:
+        token = _create_lock(path)
+        if not token:
+            log.error("khoa %s vua duoc ben khac tao — thoat", path)
+        return token
+    guard = path + GUARD_SUFFIX
+    if not _take_guard(guard):
+        log.error("ben khac dang chiem khoa mo coi %s — nhuong", path)
+        return None
+    try:
+        return _takeover_locked(path)
+    finally:
+        try:
+            os.remove(guard)
+        except OSError:
+            pass
+
+
+def _takeover_locked(path: str):
+    """Chiem khoa mo coi khi DA giu file gac: doc lai mtime (co the ben khac vua chiem truoc)."""
+    try:
+        age = time.time() - os.path.getmtime(path)
+    except OSError:
+        age = None  # khoa vua bi go -> tao thang
+    if age is not None and age < LOCK_STALE_SECS:
+        log.error("khoa %s vua duoc ben khac chiem (%s) — nhuong", path, _read_lock(path))
+        return None
     if age is not None:
-        if age < LOCK_STALE_SECS:
-            log.error("dang co lan nap khac chay (khoa %s, %.0f phut, %s) — thoat", path, age / 60, _read_lock(path))
-            return None
         mine = "%s.stale.%d.%s" % (path, os.getpid(), secrets.token_hex(4))
         try:
             os.rename(path, mine)

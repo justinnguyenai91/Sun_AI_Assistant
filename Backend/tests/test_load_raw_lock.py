@@ -155,6 +155,29 @@ finally:
     os.rename = _real_rename
     shutil.rmtree(tmp, ignore_errors=True)
 
+# (L1d) File gac: con moi -> ben khac dang chiem, nhuong; cu > GUARD_STALE_SECS -> mo coi, chiem duoc
+for label, gage, want in (("gac moi", 5, False), ("gac mo coi", lr.GUARD_STALE_SECS + 60, True)):
+    tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
+    try:
+        lock = os.path.join(tmp, lr.LOCK_NAME)
+        with open(lock, "w", encoding="utf-8") as f:
+            f.write("pid=1 at=2020-01-01T00:00:00\n")
+        old = time.time() - lr.LOCK_STALE_SECS - 60
+        os.utime(lock, (old, old))
+        guard = lock + lr.GUARD_SUFFIX
+        open(guard, "w").close()
+        os.utime(guard, (time.time() - gage, time.time() - gage))
+        tok = lr.acquire_lock(tmp)
+        check("L1d %s: chiem=%s (mong %s)" % (label, bool(tok), want), bool(tok) == want)
+        if want:
+            check("L1d %s: khoa la cua minh, gac da tra" % label,
+                  lr.lock_is_mine(tmp, tok) and not os.path.exists(guard))
+        else:
+            check("L1d %s: khong dung khoa mo coi, khong xoa gac cua ben kia" % label,
+                  open(lock).read().startswith("pid=1 ") and os.path.exists(guard))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 # ----------------------------------------------------------------------------- (L3) khoa bi xoa giua chung
 tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
 try:
