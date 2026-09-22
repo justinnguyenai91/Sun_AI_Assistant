@@ -2,11 +2,14 @@
 """Kiem thu run_all.py (B03s): thoi han tung bo, SIGINT roi SIGKILL ca nhom, gioi han song song.
 
 Chay:  python tests/test_run_all.py      (tu thu muc Backend). Python thuan: bo gia trong mkdtemp,
-khong Docker, khong sun_dw, khong goi Groq/MES. ~15 giay.
+khong Docker, khong sun_dw, khong goi Groq/MES. ~16 giay.
 """
+import contextlib
 import io
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -105,7 +108,9 @@ try:
     t0 = time.time()
     res = ra.run_unit(three, None, {"docker": 30}, cwd=t)
     d2 = time.time() - t0
-    check("5 khong gioi han: < 2,5 s (%.1fs)" % d2, d2 < 2.5 and all(r["ok"] for r in res))
+    # So tuong doi voi d1 (cung may, cung tai) thay vi nguong tuyet doi: 113 tai nang thi ca hai cung cham
+    check("5 khong gioi han: nhanh hon ro so voi tuan tu (%.1fs vs %.1fs)" % (d2, d1),
+          d2 < d1 * 0.75 and all(r["ok"] for r in res))
 
     # 6. Container sot: chi liet ke cai MOI, khong hoi duoc Docker thi khong bia
     check("6 chi container moi", ra._report_leftovers({"sun_test_a"}, {"sun_test_a", "sun_test_b"}) == ["sun_test_b"])
@@ -123,6 +128,89 @@ try:
         ra.UNIT, ra._sun_test_containers, sys.argv = old
     check("7 main tra 1 khi co bo qua gio", rc == 1)
     check("7 main hoi danh sach container truoc va sau", len(seen) == 2)
+
+    # 8. Co sai -> argparse bao loi (ma 2), khong chay bo nao
+    for bad in (["--timeout", "0"], ["--timeout", "-1"], ["--timeout", "abc"], ["--song-song", "-1"]):
+        old = sys.argv
+        code = None
+        try:
+            sys.argv = ["run_all.py"] + bad
+            with contextlib.redirect_stderr(io.StringIO()):
+                ra.main()
+        except SystemExit as e:
+            code = e.code
+        finally:
+            sys.argv = old
+        check("8 %s -> argparse loi (ma %r)" % (" ".join(bad), code), code == 2)
+
+    # 9. Ctrl-C vao run_all (bo con o session rieng nen khong tu nhan): run_all phai chuyen tiep.
+    # Cha chay trong session rieng de killpg(cha) giong Ctrl-C terminal ma khong trung tien trinh test.
+    def driver(name, body):
+        return fake(name, "sys.path.insert(0, %r)\nimport run_all as ra\n" % HERE + body)
+
+    def wait_files(paths, secs):
+        end = time.time() + secs
+        while time.time() < end and not all(os.path.exists(x) for x in paths):
+            time.sleep(0.1)
+        return all(os.path.exists(x) for x in paths)
+
+    def read_pid(path):
+        try:
+            return int(open(path).read().strip())
+        except (OSError, ValueError):
+            return None
+
+    # 9a. Nhieu worker: bo co finally, bo lo SIGINT, bo con cho trong hang doi
+    p_fin, m_fin = os.path.join(t, "p_fin"), os.path.join(t, "m_fin")
+    p_ign, p_pend = os.path.join(t, "p_ign"), os.path.join(t, "p_pend")
+    fin9 = fake("fin9", "open(%r, 'w').write(str(os.getpid()))\ntry:\n    time.sleep(600)\n"
+                        "finally:\n    open(%r, 'w').write('don')" % (p_fin, m_fin))
+    ign9 = fake("ign9", "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                        "open(%r, 'w').write(str(os.getpid()))\ntime.sleep(600)" % p_ign)
+    pend9 = fake("pend9", "open(%r, 'w').write(str(os.getpid()))\nprint('DAT — 0 loi')" % p_pend)
+    drv = driver("drv_pool", "ra.run_unit([('F', %r, 'docker'), ('I', %r, 'docker'), ('P', %r, 'docker')], "
+                             "2, {'docker': 300}, grace=2, cwd=%r)" % (fin9, ign9, pend9, t))
+    t0 = time.time()
+    dp = subprocess.Popen([sys.executable] + drv, cwd=t, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        check("9a hai bo da khoi dong", wait_files([p_fin, p_ign], 15))
+        os.killpg(dp.pid, signal.SIGINT)
+        rc9 = dp.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        rc9 = None
+    finally:
+        if dp.poll() is None:
+            os.killpg(dp.pid, signal.SIGKILL)
+            dp.wait()
+    check("9a run_all thoat khi Ctrl-C (rc=%r, %.1fs)" % (rc9, time.time() - t0), rc9 not in (None, 0))
+    check("9a finally cua bo con chay (file dau co)", os.path.exists(m_fin))
+    for pf in (p_fin, p_ign):
+        pid = read_pid(pf)
+        check("9a pid %s cua %s da chet" % (pid, os.path.basename(pf)), pid is not None and gone_within(pid, 3))
+    check("9a bo trong hang doi khong duoc khoi dong", not os.path.exists(p_pend))
+
+    # 9b. Bo Python thuan chay ngay tren luong chinh (_run truc tiep)
+    p_one, m_one = os.path.join(t, "p_one"), os.path.join(t, "m_one")
+    one = fake("one9", "open(%r, 'w').write(str(os.getpid()))\ntry:\n    time.sleep(600)\n"
+                       "finally:\n    open(%r, 'w').write('don')" % (p_one, m_one))
+    drv = driver("drv_one", "ra._run('one', %r, %r, [], timeout=300, grace=5)" % (one, t))
+    dp = subprocess.Popen([sys.executable] + drv, cwd=t, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        check("9b bo da khoi dong", wait_files([p_one], 15))
+        os.killpg(dp.pid, signal.SIGINT)
+        rc9 = dp.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        rc9 = None
+    finally:
+        if dp.poll() is None:
+            os.killpg(dp.pid, signal.SIGKILL)
+            dp.wait()
+    check("9b run_all thoat khi Ctrl-C (rc=%r)" % rc9, rc9 not in (None, 0))
+    check("9b finally cua bo con chay", os.path.exists(m_one))
+    pid = read_pid(p_one)
+    check("9b pid bo con da chet", pid is not None and gone_within(pid, 3))
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
