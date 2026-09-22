@@ -142,6 +142,7 @@ Mọi `fact_*` đều có `factory` → lọc quyền theo nhà máy (ROADMAP 7.
 - Kho đầy đủ hai nhà máy (`mes_raw` bảng lõi + `mes_core` + 3 bản dump gần nhất): **~35 GB**; thêm `_history` và nhãn nếu sau này cần: +25 GB. Đề xuất đĩa cho kho: 150 GB.
 - Nạp thử trên máy dev (4 luồng): DJVN đầy đủ 2,2 GB → 13 GB mất ~35 phút; TMS 59 bảng lõi ~15 phút. Trên 113 (44 luồng, đĩa SSD) ước ≤ 30 phút/đêm cho cả hai nếu chỉ nạp bảng lõi (`pg_restore -t`), 60–90 phút nếu nạp hết.
 - Postgres kho: **container riêng `sun_dw`** trên 113 (không dùng chung `sun_postgres` của chat, không dùng `postgres-db` của dự án khác), volume trên ổ có ≥ 150 GB trống. Hiện 113 trống 223 GB → đủ để bắt đầu; gắn SSD riêng khi chạy thật.
+- **Khoá nạp** `load_raw.lock` (trong thư mục đích): chỉ một lần nạp chạy tại một thời điểm (cron + chạy tay chồng nhau sẽ DROP/RENAME DB của nhau). Khoá cũ hơn 6 giờ là mồ côi; chiếm khoá mồ côi phải giữ file gác `load_raw.lock.takeover` (tạo độc quyền), không giữ được thì nhường *(B03sb — trước đó có đua thật: hai lần nạp chồng ~4 s)*. File gác chỉ sống vài ms; gác cũ hơn 10 phút (tiến trình chết đúng lúc chiếm) coi là mồ côi, xoá và ghi log.
 
 ## 5. Kiểm khớp kho ↔ API (bài kiểm tra bắt buộc mỗi đêm)
 

@@ -4,6 +4,7 @@
 Chay:  python tests/test_run_all_kiemthu.py   (tu thu muc Backend). Python thuan, bo gia trong mkdtemp,
 khong Docker, khong Groq. ~60 giay.
 """
+import contextlib
 import io
 import os
 import shutil
@@ -111,15 +112,15 @@ try:
         "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(40)'], start_new_session=True)\n"
         "open(%r, 'w').write(str(c.pid))\n"
         "print('DAT — 0 loi')") % pidf)
-    r = ra._run("det", det, t, [], timeout=3, grace=1)
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        r = ra._run("det", det, t, [], timeout=3, grace=1)
     if os.path.exists(pidf):
         stray.append(int(open(pidf).read()))
     check("K7 run_all khong treo theo chau tach session (%.1fs)" % r["secs"], r["secs"] < 40)
-    # Ghi nhan, khong tinh loi: truoc B03s run_all treo toi khi chau thoat; nay bi chan nhung bo DAT that
-    # bi ghi QUA GIO va mat ca log (communicate cuoi tra "(khong doc duoc log sau SIGKILL)").
-    if not (r["ok"] and r["score"] == "0 lỗi"):
-        print("GHI NHAN K7 bo DAT (ma 0) co chau setsid giu ong -> %s/%s sau %.0f s, log mat"
-              % (r["ok"], r["score"], r["secs"]))
+    # B03sb: log ra file, cho bang p.wait -> chau giu fd khong con lam bo DAT thanh QUA GIO / mat log
+    check("K7 bo DAT (ma 0) co chau setsid giu fd -> OK, 0 loi (%s/%s)" % (r["ok"], r["score"]),
+          r["ok"] and r["score"] == "0 lỗi")
+    check("K7 log cua bo con (co dong DAT)", "DAT — 0 loi" in buf.getvalue())
 
     # K9. --song-song am / khong phai so -> argparse chan
     for val in ("-1", "abc"):

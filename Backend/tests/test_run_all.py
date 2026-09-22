@@ -211,6 +211,79 @@ try:
     check("9b finally cua bo con chay", os.path.exists(m_one))
     pid = read_pid(p_one)
     check("9b pid bo con da chet", pid is not None and gone_within(pid, 3))
+
+    # 10 (B03sb c). Ma thoat 0 chua du: dong "SAI " hay khong doc duoc diem -> HONG
+    def quiet_run(*a, **kw):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            r = ra._run(*a, **kw)
+        return r, buf.getvalue()
+
+    liar = fake("liar", 'print("SAI  x")\nprint("DAT — 0 loi")')
+    r, log10 = quiet_run("liar", liar, t, [], timeout=10)
+    check("10 in 'SAI  x' roi DAT, ma 0 -> HONG (%s)" % r, not r["ok"] and r["score"] == "1 SAI")
+    check("10 log noi ro vi sao HONG", "HONG: ma thoat 0" in log10)
+    mute = fake("mute", "pass")
+    r, _ = quiet_run("mute", mute, t, [], timeout=10)
+    check("10 ma 0 ma diem '?' -> HONG (%s)" % r, not r["ok"] and r["score"] == "?")
+    mid = fake("mid", 'print("  SAI khong o dau dong la ten ca")\nprint("DAT — 0 loi")')
+    r, _ = quiet_run("mid", mid, t, [], timeout=10)
+    check("10 'SAI' giua dong khong tinh (%s)" % r, r["ok"] and r["score"] == "0 lỗi")
+    r, _ = quiet_run("ok", ok_py, t, [], timeout=10)
+    check("10 bo DAT that van OK (%s)" % r, r["ok"] and r["score"] == "0 lỗi")
+
+    # 11 (B03sb 4). Chi SIGKILL nhom khi bo CHUA bi gat: da gat thi pid co the da thuoc tien trinh khac
+    calls = []
+    real_killpg = os.killpg
+    try:
+        os.killpg = lambda pid, sig: calls.append((pid, sig))
+        pr = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+        pr.wait()
+        ra._signal_group(pr, signal.SIGKILL)
+        check("11 bo da gat -> khong killpg (%s)" % calls, calls == [])
+        pz = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+        check("11 _wait_exit thay bo thoat", ra._wait_exit(pz, 10))
+        check("11 _wait_exit khong gat (returncode van None)", pz.returncode is None)
+        ra._signal_group(pz, signal.SIGKILL)
+        check("11 bo thoat nhung chua gat (zombie) -> van killpg dung nhom (%s)" % calls,
+              calls == [(pz.pid, signal.SIGKILL)])
+        pz.wait()
+    finally:
+        os.killpg = real_killpg
+
+    # 12 (B03sb e). Ctrl-C vao main(): in bang TONG HOP voi ket qua da co, bo chua xong DA DUNG, ma 130,
+    # khong traceback
+    p_run = os.path.join(t, "p_run12")
+    # Bo tu nuot KeyboardInterrupt -> moi "Traceback" trong log la cua chinh run_all
+    slow12 = fake("slow12", "open(%r, 'w').write(str(os.getpid()))\ntry:\n    time.sleep(600)\n"
+                            "except KeyboardInterrupt:\n    sys.exit(1)" % p_run)
+    log12 = os.path.join(t, "main12.log")
+    drv = driver("drv_main", (
+        "ra._sun_test_containers = lambda: set()\n"
+        "ra.UNIT = [('XONG', %r, ''), ('CHAM', %r, 'docker')]\n"
+        "sys.argv = ['run_all.py']\n"
+        "sys.exit(ra.main())") % (ok_py, slow12))
+    with open(log12, "wb") as lf:
+        dp = subprocess.Popen([sys.executable] + drv, cwd=t, stdout=lf, stderr=subprocess.STDOUT,
+                              start_new_session=True)
+    try:
+        check("12 bo cham da khoi dong", wait_files([p_run], 15))
+        os.killpg(dp.pid, signal.SIGINT)
+        rc12 = dp.wait(timeout=90)
+    except subprocess.TimeoutExpired:
+        rc12 = None
+    finally:
+        if dp.poll() is None:
+            os.killpg(dp.pid, signal.SIGKILL)
+            dp.wait()
+    txt = open(log12, encoding="utf-8", errors="replace").read()
+    tail = txt[txt.find("TONG HOP"):] if "TONG HOP" in txt else ""
+    check("12 ma thoat 130 (rc=%r)" % rc12, rc12 == 130)
+    check("12 co bang TONG HOP", bool(tail))
+    check("12 bo da xong van hien OK", "OK    XONG" in tail)
+    check("12 bo chua xong ghi DA DUNG", "HONG  CHAM" in tail and "DA DUNG" in tail)
+    check("12 khong traceback", "Traceback" not in txt)
+    pid = read_pid(p_run)
+    check("12 bo cham da chet", pid is not None and gone_within(pid, 3))
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
