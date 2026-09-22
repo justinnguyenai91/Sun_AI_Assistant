@@ -120,6 +120,41 @@ finally:
     os.path.getmtime = _real_getmtime
     shutil.rmtree(tmp, ignore_errors=True)
 
+# (L1c) Dua that do duoc tren 113 (tang1.log dong 80, hai ben nap chong ~4 s), tai hien tat dinh:
+# B doc mtime khoa mo coi; A chiem khoa mo coi va tao khoa moi; B os.rename mat khoa MOI cua A;
+# D tao khoa trong khe do; B thay khoa vua lay con moi -> tra lai that bai (D da tao). A mat khoa nhung
+# van giu token va chay -> A va D nap cung luc. Moc chen: ngay truoc/sau lan os.rename dau tien cua B.
+tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
+_real_rename = os.rename
+try:
+    lock = os.path.join(tmp, lr.LOCK_NAME)
+    with open(lock, "w", encoding="utf-8") as f:
+        f.write("pid=1 at=2020-01-01T00:00:00\n")
+    old = time.time() - lr.LOCK_STALE_SECS - 60
+    os.utime(lock, (old, old))
+    st = {"armed": True, "a": None, "d": None}
+
+    def racing_rename(src, dst, *a, **kw):
+        if st["armed"] and os.path.abspath(src) == os.path.abspath(lock):
+            st["armed"] = False
+            st["a"] = lr.acquire_lock(tmp)      # A chen vao truoc khi B rename
+            _real_rename(src, dst, *a, **kw)    # B rename (co the la khoa moi cua A)
+            st["d"] = lr.acquire_lock(tmp)      # D tao khoa trong khe B vua de trong
+            return None
+        return _real_rename(src, dst, *a, **kw)
+
+    os.rename = racing_rename
+    b = lr.acquire_lock(tmp)
+    os.rename = _real_rename
+    holders = {k: v for k, v in (("A", st["a"]), ("B", b), ("D", st["d"])) if v}
+    check("L1c chiem khoa mo coi + ben thu ba: toi da 1 ben giu token (%s)" % sorted(holders), len(holders) <= 1)
+    check("L1c ben giu token dung la chu khoa tren dia (%s)" % sorted(holders),
+          all(lr.lock_is_mine(tmp, v) for v in holders.values()))
+    check("L1c khong con file gac sot", not os.path.exists(lock + ".takeover"))
+finally:
+    os.rename = _real_rename
+    shutil.rmtree(tmp, ignore_errors=True)
+
 # ----------------------------------------------------------------------------- (L3) khoa bi xoa giua chung
 tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
 try:
