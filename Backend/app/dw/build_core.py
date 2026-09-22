@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03x — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -140,10 +140,91 @@ STOCK_SOURCE = {
 # raw de bat GROUP BY thieu/thua cot — tong src_rows/closing_qty van khop khi bo unit khoi khoa.
 STOCK_LOCATION = {"warehouse": "stock", "line": "line", "supplier": "supplier", "maintenance": "stock"}
 STOCK_FILTER = "k." + STATE_LIVE
-# Thang bat dau dung that cua tung nha may (chu san pham 21/09): DJVN trien khai tu 2026-06, thang 05 la
-# thang test (nguoi dung nhap trung) -> ton truoc moc KHONG vao fact_stock_month, ca 4 scope. TMS khong
-# co moc. Muon giu lai thang cu thi chi doi hang so nay. Chi ap cho ton (cac fact khac dang hoi).
+# Thang bat dau dung that cua tung nha may (chu san pham 21/09): DJVN trien khai tu 2026-06, thang 03..05
+# la du lieu test (nguoi dung nhap trung) -> dong truoc moc KHONG vao mes_core: ton (B03e1, stock_filter)
+# va moi fact su kien (B03x, fact_filter). Raw giu nguyen. TMS khong co moc. Muon giu lai thang cu thi
+# chi doi hang so nay.
 GO_LIVE_MONTH = {"DJVN1": "2026-06"}
+# Ngay cua CHINH dong su kien ma moc go-live cat theo — phai GIONG HET bieu thuc cot `date` trong
+# core_*.sql (test kiem): cat theo mot ngay khac thi dong "thang 06" trong core co the la dong da bi
+# cat ben --check hoac nguoc lai. PO cat theo ngay ke hoach + luat giu PO co quet sau moc (fact_filter).
+FACT_DATE = {
+    "fact_production_order": "o.i_plan_date::date",
+    "fact_production_scan": "s.i_scan_date::date",
+    "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
+    "fact_loss_time": "l.loss_date::date",
+    "fact_work_calendar": "c.work_date::date",
+    "fact_inspection": "i.inspection_time::date",
+}
+# Ten BIEN (khong phai gia tri) bo loc cu cua tung fact: fact_filter doc luc goi, nen ai doi/xoa
+# PO_FILTER... (test (i7) cua fact_hong) thi SQL lan --check deu thay ngay, khong giu ban chup luc import
+_FACT_BASE = {
+    "fact_production_order": "PO_FILTER",
+    "fact_production_scan": "SCAN_FILTER",
+    "fact_defect": "DEFECT_FILTER",
+    "fact_loss_time": "LOSS_FILTER",
+    "fact_work_calendar": "CAL_FILTER",
+    "fact_inspection": "INSP_FILTER",
+}
+
+
+def go_live_date(factory: str):
+    """'YYYY-MM-01' cua moc go-live, None neu nha may khong co moc. Chuoi moc di thang vao SQL -> sai dang
+    la CoreError chu khong am tham bo moc."""
+    mark = GO_LIVE_MONTH.get(factory)
+    if not mark:
+        return None
+    if not isinstance(mark, str) or not re.fullmatch(MONTH_RX, mark):
+        raise CoreError("GO_LIVE_MONTH[%s] = %r khong dung dang YYYY-MM" % (factory, mark))
+    return mark + "-01"
+
+
+def go_live_cond(factory: str, date_expr: str, keep: str = "") -> str:
+    """Dieu kien "dong tu moc go-live tro di" theo ngay `date_expr` cua chinh dong; '' neu khong co moc.
+    Ngay NULL DI QUA: `x >= moc` voi x NULL ra NULL -> dong bi loai AM THAM (dung loi vong 1 B03e1);
+    cho di tiep thi --check (NOT NULL / dem raw) van thay no nhu o TMS. `keep` = nhanh OR giu them dong."""
+    d = go_live_date(factory)
+    if not d:
+        return ""
+    return "(%s IS NULL OR %s >= DATE '%s'%s)" % (date_expr, date_expr, d, " OR " + keep if keep else "")
+
+
+def fact_filter(table: str, factory: str) -> str:
+    """Dieu kien loc raw cua MOT fact su kien cho MOT nha may: bo loc cu (DELETED, quet cuoi...) + moc
+    go-live. Build (qua `-v`) va --check (dem raw) cung goi ham nay -> hai ben khong the lech nhau.
+
+    PO (chu san pham chon phuong an B, 21/09): giu PO neu ngay ke hoach tu moc tro di HOAC co luot quet
+    hop le (cung SCAN_FILTER, cung khoa noi voi core_20) ngay tu moc tro di — PO len ke hoach cuoi thang 05
+    nhung chay that thang 06 (PO00000248 ke hoach 27/05 quet 01/06, PO00000121 ke hoach 07/05 quet
+    24/06) khong duoc mat, neu khong luot quet sau moc se mat po_no/model_code."""
+    base = _fact_base(table)
+    cond = _fact_go_live(table, factory)
+    return base + " AND " + cond if cond else base
+
+
+def _fact_base(table: str) -> str:
+    if table not in _FACT_BASE:
+        raise CoreError("khong co bo loc cho bang %r" % (table,))
+    return globals()[_FACT_BASE[table]]
+
+
+def _fact_go_live(table: str, factory: str) -> str:
+    """Rieng phan moc go-live cua fact_filter ('' neu khong co moc): --check dem dong bi loai bang
+    `bo loc cu AND NOT (phan nay)`."""
+    if table not in FACT_DATE:
+        raise CoreError("khong co bo loc cho bang %r" % (table,))
+    keep = ""
+    d = go_live_date(factory)
+    if d and table == "fact_production_order":
+        # = ANY(ARRAY(...)) — truy van con KHONG tuong quan, tinh MOT lan (InitPlan) ra mang cac PO co quet.
+        # Raw khong co index: EXISTS trong OR thanh SubPlan quet ca t_production_scan cho tung PO (DJVN 20/09:
+        # 73 giay); IN thi --check phai viet NOT (... OR x IN ...) va Postgres khong bam duoc -> qua 120 giay.
+        # IS NOT NULL: mang co NULL thi `x = ANY` khong khop ra NULL -> NOT(...) cua --check cung NULL, dong bi
+        # loai ma khong duoc dem.
+        keep = ("o.i_prod_order_id = ANY (ARRAY(SELECT DISTINCT s.i_prod_order_id FROM public.t_production_scan s "
+                "WHERE s.i_prod_order_id IS NOT NULL AND s.i_prod_order_factory_code = %s AND %s "
+                "AND s.i_scan_date::date >= DATE '%s'))" % (lr._lit(factory), SCAN_FILTER, d))
+    return go_live_cond(factory, FACT_DATE[table], keep)
 # Scope duoc suy don vi cho dong don vi rong (chu san pham 21/09): ton LINE, DJVN 1.059 dong rong, phan
 # lon la ton ra theo BOM (extract_from). core_70 viet cung 'line' — test kiem khop.
 STOCK_UNIT_FILL_SCOPES = ("line",)
@@ -332,12 +413,15 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     head = ("BEGIN;\nSET LOCAL DateStyle = 'ISO, YMD';\nSET LOCAL lock_timeout = '%s';\n"
             "SET LOCAL statement_timeout = '%ds';\n" % (lock_timeout(), timeout))
     # scan_filter/defect_filter di qua -v chu khong ghep vao chuoi SQL: dieu kien loc chi dinh nghia
-    # mot lan o file nay, --check dem raw bang dung chuoi do -> khong con canh "sua SQL quen sua check"
+    # mot lan o file nay, --check dem raw bang dung chuoi do -> khong con canh "sua SQL quen sua check".
+    # Loc theo NHA MAY (moc go-live DJVN) nen tinh sau khi da kiem factory o tren.
+    fv = []
+    for var, table in (("po_filter", "fact_production_order"), ("scan_filter", "fact_production_scan"),
+                       ("defect_filter", "fact_defect"), ("loss_filter", "fact_loss_time"),
+                       ("cal_filter", "fact_work_calendar"), ("insp_filter", "fact_inspection")):
+        fv += ["-v", "%s=%s" % (var, fact_filter(table, factory))]
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
-                                "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory,
-                                "-v", "po_filter=" + PO_FILTER, "-v", "scan_filter=" + SCAN_FILTER,
-                                "-v", "defect_filter=" + DEFECT_FILTER, "-v", "loss_filter=" + LOSS_FILTER,
-                                "-v", "cal_filter=" + CAL_FILTER, "-v", "insp_filter=" + INSP_FILTER,
+                                "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
     try:
         p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
@@ -361,7 +445,10 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
 def _psql(sql: str, db: str) -> list:
     # Chi --check goi ham nay: sun_dw de timeout = 0, mot lan dung/phien giu khoa mes_core se lam
     # --check treo theo -> cat bang lock_timeout/statement_timeout cua rieng phien kiem
-    head = "SET lock_timeout = '%s'; SET statement_timeout = '%s'; " % (CHECK_LOCK_TIMEOUT, CHECK_STATEMENT_TIMEOUT)
+    # DateStyle giong lan dung (_psql_script): bo loc moc go-live co ::date tren chuoi raw -> DateStyle
+    # khac thi --check dem raw theo ngay khac core
+    head = ("SET lock_timeout = '%s'; SET statement_timeout = '%s'; SET DateStyle = 'ISO, YMD'; "
+            % (CHECK_LOCK_TIMEOUT, CHECK_STATEMENT_TIMEOUT))
     try:
         return lr.psql(head + sql, db)
     except lr.LoadError as e:
@@ -410,7 +497,10 @@ def check_db(db: str, factory: str, stats=None) -> list:
     {scope: dong raw da suy duoc don vi / van rong}, stock_unit_odd = {scope: {don vi la: dong raw}},
     stock_dup = {scope: (nhom trung y het, dong thua, closing_qty thua)}, stock_before_go_live =
     {scope: {thang: dong raw bi moc go-live loai}}, stock_label_dup = {scope: (nhan trung, dong bo, nhan trung
-    khac noi dung)}, stock_supplier_dup = (nhom trung khoa gia cong, dong bo, nhom khac so luong)."""
+    khac noi dung)}, stock_supplier_dup = (nhom trung khoa gia cong, dong bo, nhom khac so luong),
+    fact_before_go_live = {'fact/bang raw': {thang: dong raw bi moc go-live loai}} (chi nha may co moc),
+    fact_after_go_live_bad = {fact: dong core ngay truoc moc}, po_kept_by_scan = so PO ke hoach truoc moc
+    duoc giu vi co quet tu moc."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -487,9 +577,11 @@ def check_db(db: str, factory: str, stats=None) -> list:
 def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
     """Dem/NULL chay tren moi bang fact co mat; so khop PO chi khi kieu cot dung (qty text thi sum() loi)."""
     errs = []
-    for t, (src, alias, cond) in FACT_SOURCE.items():
+    for t, (src, alias, _base) in FACT_SOURCE.items():
         if t not in have:
             continue
+        # Dung bo loc cua lan dung (co moc go-live theo nha may), khong phai bo loc cu trong FACT_SOURCE
+        cond = fact_filter(t, factory)
         n_fact = int(_psql("SELECT count(*) FROM %s.%s" % (SCHEMA, lr._q(t)), db)[0])
         n_raw = int(_psql("SELECT count(*) FROM public.%s %s%s"
                           % (lr._q(src), alias, " WHERE " + cond if cond else ""), db)[0])
@@ -540,8 +632,9 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
             errs.append("fact_production_scan.qty NaN/Infinity %d dong" % n_bad)
         if n_neg:
             log.warning("  fact_production_scan %d luot quet qty am", n_neg)
+    errs.extend(_check_go_live(db, factory, have, bad_type, stats))
     if DEFECT_TABLE in have:
-        errs.extend(_check_defect(db, bad_type, stats))
+        errs.extend(_check_defect(db, bad_type, stats, factory))
     if LOSS_TABLE in have:
         errs.extend(_check_loss(db, bad_type, stats))
     if CAL_TABLE in have:
@@ -593,17 +686,68 @@ def _check_po_link(db: str, table: str, key: str, stats) -> list:
     return errs
 
 
-def _check_defect(db: str, bad_type: set, stats) -> list:
+def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> list:
+    """Moc go-live cua fact su kien (B03x). Dem dong raw bi moc loai theo bang x thang (khong loi, nhung
+    phai in ra de khong mat dau). Loi: con dong core co ngay truoc moc (fact co ngay), hoac PO ke hoach
+    truoc moc ma trong core KHONG co luot quet nao tu moc (luat giu PO da hong). Khong co moc -> khong lam gi."""
+    errs = []
+    d = go_live_date(factory)
+    if not d:
+        return errs
+    # Moi nguon raw mot nhanh UNION ALL, mot lenh psql: fact_defect tach theo bang raw
+    srcs = [(t,) + FACT_SOURCE[t][:2] for t in FACT_SOURCE if t in have]
+    if DEFECT_TABLE in have:
+        srcs += [(DEFECT_TABLE, s, "d") for s in DEFECT_SOURCE]
+    before = {}
+    if srcs:
+        # base AND NOT(moc): moc khong bao gio NULL (ngay NULL -> true) nen NOT dung la "truoc moc"
+        rows = _psql(" UNION ALL ".join(
+            "SELECT %s || '|' || coalesce(to_char(%s, 'YYYY-MM'), '<NULL>') || '|' || count(*) FROM public.%s %s "
+            "WHERE %s AND NOT %s GROUP BY to_char(%s, 'YYYY-MM')"
+            % (lr._lit("%s/%s" % (t, src)), FACT_DATE[t], lr._q(src), alias, _fact_base(t), _fact_go_live(t, factory),
+               FACT_DATE[t])
+            for t, src, alias in srcs), db)
+        for row in rows:
+            k, m, n = row.split("|")
+            before.setdefault(k, {})[m] = int(n)
+    for k, months in sorted(before.items()):
+        log.info("  %s: bo %d dong raw truoc moc go-live %s (%s)", k, sum(months.values()), d,
+                 ", ".join("%s %d dong" % kv for kv in sorted(months.items())))
+    # Phia core: fact co ngay khong duoc con dong truoc moc (ngay NULL da duoc NOT NULL/--check khac dem)
+    late = {}
+    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE):
+        if t in have and t not in bad_type:
+            n = int(_psql("SELECT count(*) FROM %s.%s WHERE date < DATE '%s'" % (SCHEMA, lr._q(t), d), db)[0])
+            if n:
+                late[t] = n
+                errs.append("%s con %d dong ngay truoc moc go-live %s" % (t, n, d))
+    # PO ke hoach truoc moc chi duoc giu vi co luot quet tu moc -> kiem lai tren core
+    kept = None
+    if {"fact_production_order", "fact_production_scan"} <= have and not bad_type:
+        r = _psql("SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM {s}.fact_production_scan sc "
+                  "WHERE sc.po_id = o.po_id AND sc.date >= DATE '{d}')) FROM {s}.fact_production_order o "
+                  "WHERE o.plan_date < DATE '{d}'".format(s=SCHEMA, d=d), db)[0].split("|")
+        kept = int(r[0])
+        if int(r[1]):
+            errs.append("fact_production_order %s PO ke hoach truoc moc %s ma khong co luot quet tu moc" % (r[1], d))
+        log.info("  fact_production_order giu %d PO ke hoach truoc moc %s vi co luot quet tu moc", kept, d)
+    if stats is not None:
+        stats.update(fact_before_go_live=before, fact_after_go_live_bad=late, po_kept_by_scan=kept)
+    return errs
+
+
+def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
     """fact_defect gop hai bang raw: dem rieng tung source_table, khoa (source_table, src_id) duy nhat,
     level/register_mode chi nhan gia tri da chot. Thieu PO/line/shift chi ghi log (raw that co that)."""
     errs = []
+    cond = fact_filter(DEFECT_TABLE, factory)
     for src, level in DEFECT_SOURCE.items():
         n_fact, n_wrong = (int(x) for x in _psql(
             "SELECT count(*), count(*) FILTER (WHERE level IS DISTINCT FROM %s) FROM %s.%s WHERE source_table = %s"
             % (lr._lit(level), SCHEMA, DEFECT_TABLE, lr._lit(src)), db)[0].split("|"))
-        n_raw = int(_psql("SELECT count(*) FROM public.%s d WHERE %s" % (lr._q(src), DEFECT_FILTER), db)[0])
+        n_raw = int(_psql("SELECT count(*) FROM public.%s d WHERE %s" % (lr._q(src), cond), db)[0])
         log.info("  %s.%s %d dong tu public.%s (raw %d dong, loc: %s)",
-                 SCHEMA, DEFECT_TABLE, n_fact, src, n_raw, DEFECT_FILTER)
+                 SCHEMA, DEFECT_TABLE, n_fact, src, n_raw, cond)
         if n_fact != n_raw:
             errs.append("%s %d dong tu %s != %d dong raw theo dieu kien loc" % (DEFECT_TABLE, n_fact, src, n_raw))
         if n_wrong:
@@ -1143,6 +1287,12 @@ def check(sources) -> bool:
         log.info("%s: %s.%s kiem tra nhap kho theo qc_result: %s, ng_qty > qty: %s, thieu ngay kiem: %s",
                  src, db, SCHEMA, ", ".join("%s %d" % kv for kv in sorted(ib.items())) if ib else "?",
                  stats.get("inspection_ng_gt_qty", "?"), stats.get("inspection_date_null", "?"))
+        fb = stats.get("fact_before_go_live")
+        if fb is not None:
+            # Chi nha may co moc go-live: so dong raw bi loai theo bang raw (chi tiet theo thang o tren)
+            log.info("%s: %s.%s fact bo truoc moc go-live: %s; PO ke hoach truoc moc giu vi co quet tu moc: %s",
+                     src, db, SCHEMA, ", ".join("%s %d dong" % (k, sum(v.values())) for k, v in sorted(fb.items()))
+                     or "0", stats.get("po_kept_by_scan", "?"))
         # Ton theo tung scope, KHONG co dong tong: kho, line, nha cung cap, bao tri la bon cho khac nhau
         sb = stats.get("stock_by_scope") or {}
         sl = stats.get("stock_latest") or {}

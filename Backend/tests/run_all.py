@@ -55,6 +55,8 @@ UNIT = [
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
     ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "docker"),
+    ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
+    ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
 ]
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),

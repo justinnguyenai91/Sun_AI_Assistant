@@ -348,6 +348,64 @@ for bad in ("2026-6", "2026-06'; DROP SCHEMA public; --", "", "2026-13"):
         check("stock_filter moc sai %r -> CoreError" % bad, bad != "")
 bc.GO_LIVE_MONTH.clear()
 bc.GO_LIVE_MONTH.update(_gl0)
+# B03x: moc go-live cho moi fact su kien. TMS: bo loc Y NHU CU (khong moc); DJVN: bo loc cu + moc theo
+# ngay cua chinh dong, ngay NULL di qua; bieu thuc ngay phai trung cot `date` trong SQL.
+_BASE = {"fact_production_order": bc.PO_FILTER, "fact_production_scan": bc.SCAN_FILTER,
+         "fact_defect": bc.DEFECT_FILTER, "fact_loss_time": bc.LOSS_FILTER, "fact_work_calendar": bc.CAL_FILTER,
+         "fact_inspection": bc.INSP_FILTER}
+_DATE = {"fact_production_order": "o.i_plan_date::date", "fact_production_scan": "s.i_scan_date::date",
+         "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)", "fact_loss_time": "l.loss_date::date",
+         "fact_work_calendar": "c.work_date::date", "fact_inspection": "i.inspection_time::date"}
+check("go-live: du 6 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
+_sql_of = {"fact_production_order": _prod, "fact_production_scan": _prod, "fact_defect": _def,
+           "fact_loss_time": _loss, "fact_work_calendar": _cal, "fact_inspection": _insp}
+for _t, _e in _DATE.items():
+    _col = "plan_date" if _t == "fact_production_order" else "date"
+    check("go-live: %s cat theo dung bieu thuc cot %s trong SQL" % (_t, _col), ("%s as %s" % (_e, _col)) in _sql_of[_t])
+    check("go-live: TMS %s giu bo loc cu" % _t, bc.fact_filter(_t, "FAC01") == _BASE[_t])
+    _dj = bc.fact_filter(_t, "DJVN1")
+    _mark = "(%s IS NULL OR %s >= DATE '2026-06-01'" % (_e, _e)
+    check("go-live: DJVN %s = bo loc cu + moc, NULL di qua: %s" % (_t, _dj), _dj.startswith(_BASE[_t] + " AND " + _mark))
+    if _t != "fact_production_order":
+        check("go-live: DJVN %s chi co moc" % _t, _dj == _BASE[_t] + " AND " + _mark + ")")
+_po = bc.fact_filter("fact_production_order", "DJVN1")
+check("go-live: PO giu neu co quet hop le tu moc (phuong an B) %s" % _po,
+      _po == bc.PO_FILTER + " AND (o.i_plan_date::date IS NULL OR o.i_plan_date::date >= DATE '2026-06-01' OR "
+      "o.i_prod_order_id = ANY (ARRAY(SELECT DISTINCT s.i_prod_order_id FROM public.t_production_scan s WHERE "
+      "s.i_prod_order_id IS NOT NULL AND s.i_prod_order_factory_code = 'DJVN1' AND " + bc.SCAN_FILTER
+      + " AND s.i_scan_date::date >= DATE '2026-06-01')))")
+check("go-live: go_live_cond khong moc -> rong", bc.go_live_cond("FAC01", "x.d") == ""
+      and bc.go_live_cond("DJVN1", "x.d") == "(x.d IS NULL OR x.d >= DATE '2026-06-01')")
+try:
+    bc.fact_filter("fact_stock_month", "DJVN1")
+    check("go-live: fact_filter bang la phai CoreError", False)
+except bc.CoreError:
+    pass
+for bad in ("2026-6", "2026-06'; DROP SCHEMA public; --", "2026-13", "2026-06-01", 202606):
+    bc.GO_LIVE_MONTH["DJVN1"] = bad
+    for _t in bc.FACT_DATE:
+        try:
+            got = bc.fact_filter(_t, "DJVN1")
+            check("fact_filter moc sai %r phai CoreError: %r" % (bad, got), False)
+        except bc.CoreError:
+            pass
+    check("TMS khong bi moc sai cua DJVN keo theo", bc.fact_filter("fact_production_scan", "FAC01") == bc.SCAN_FILTER)
+bc.GO_LIVE_MONTH.clear()
+bc.GO_LIVE_MONTH.update(_gl0)
+# Bo loc doc bien LUC GOI (test (i7) fact_hong xoa PO_FILTER... de ep loi cu phap)
+_keep = bc.LOSS_FILTER
+bc.LOSS_FILTER = ""
+check("fact_filter doc bien luc goi", bc.fact_filter("fact_loss_time", "FAC01") == "")
+bc.LOSS_FILTER = _keep
+# --check dung cung DateStyle voi lan dung (::date tren chuoi raw trong bo loc)
+_seen = []
+_psql0 = lr.psql
+lr.psql = lambda sql, db=None: _seen.append(sql) or ["1"]
+try:
+    bc._psql("SELECT 1", "raw_djvn_20260920")
+finally:
+    lr.psql = _psql0
+check("--check dat DateStyle ISO, YMD %s" % _seen, len(_seen) == 1 and "SET DateStyle = 'ISO, YMD';" in _seen[0])
 check("stock: closing_qty (khong current_qty), numeric, dem src_rows",
       "sum(closing_qty) as closing_qty" in _stk and "count(*) as src_rows" in _stk
       and _stk.count("k.closing_qty::numeric") == 4 and "k.closing_qty::numeric as closing_qty" in _stk

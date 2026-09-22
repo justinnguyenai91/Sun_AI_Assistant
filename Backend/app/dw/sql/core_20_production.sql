@@ -8,6 +8,12 @@
 --  * model_id tro vao t_md_bom (KHONG phai material_master) -> ma model = vat tu cha cua dong bom.
 --    Noi thang model_id vao material_master se ra ma cua mot vat tu khac trung so id.
 --  * t_production_order_detail khong dung: actual_qty o do deu 0, so that nam o i_actual_qty.
+--  * Moc go-live (B03x, chu san pham chot phuong an B ngay 21/09): nha may co moc (DJVN tu 2026-06) chi
+--    giu PO co plan_date tu moc tro di HOAC co luot quet hop le (cung SCAN_FILTER) ngay tu moc tro di —
+--    PO len ke hoach cuoi thang test nhung chay that sau moc (PO00000248 ke hoach 27/05 quet 01/06,
+--    PO00000121 ke hoach 07/05 quet 24/06) phai con, neu khong luot quet sau moc mat po_no/model_code.
+--    plan_date NULL di qua. actual_qty giu so MES (khong tru phan quet truoc moc). Dieu kien nam trong
+--    :po_filter (build_core.fact_filter); TMS khong co moc.
 CREATE TABLE mes_core_new.fact_production_order AS
 SELECT :'factory'::text          AS factory,
        o.i_prod_order_id         AS po_id,
@@ -92,7 +98,8 @@ LEFT JOIN (SELECT DISTINCT i_code, i_factory_code FROM public.t_md_shift_info) s
 LEFT JOIN mes_core_new.fact_production_order o
        ON o.po_id = s.i_prod_order_id AND s.i_prod_order_factory_code = :'factory'
 -- Dieu kien loc do build_core.SCAN_FILTER truyen qua `-v scan_filter=`: chi mot noi dinh nghia,
--- nen --check dem raw bang dung dieu kien nay (bien rong -> loi cu phap -> ROLLBACK, ban cu nguyen)
+-- nen --check dem raw bang dung dieu kien nay (bien rong -> loi cu phap -> ROLLBACK, ban cu nguyen).
+-- Nha may co moc go-live: them moc theo i_scan_date::date (cung bieu thuc cot date o tren).
 WHERE :scan_filter;
 CREATE INDEX ON mes_core_new.fact_production_scan (date);
 CREATE INDEX ON mes_core_new.fact_production_scan (line_code, date);
