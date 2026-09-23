@@ -190,9 +190,9 @@ def _code_of(name):
 check("FORBIDDEN_BY_TABLE chi tro bang co that", set(bc.FORBIDDEN_BY_TABLE) <= set(bc.ALL_TABLES))
 check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
       not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
-check("FORBIDDEN_BY_TABLE du 11 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 11
-      and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark"}
-      == bc.FORBIDDEN_BY_TABLE.get("fact_stock_move")
+check("FORBIDDEN_BY_TABLE du 14 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 14
+      and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark",
+           "i_usr_log_i", "i_usr_log_u", "i_remark"} == bc.FORBIDDEN_BY_TABLE.get("fact_stock_move")
       and {"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id"} == bc.FORBIDDEN_BY_TABLE.get("fact_loss_time"))
 for _t, _cols in sorted(bc.FORBIDDEN_BY_TABLE.items()):
     _own = [os.path.basename(f) for f in bc.sql_files()
