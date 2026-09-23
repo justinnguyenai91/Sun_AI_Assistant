@@ -76,6 +76,7 @@ UNIT = [
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
+    ("B03sb — kiểm thử độc lập", ["tests/test_b03sb_kiemthu.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong; bo docker lau
 # nhat do duoc 11,5 phut (fact hong, 22/09) -> 25 phut chua du cho may ban ma van chan duoc bo treo vo han.
@@ -283,7 +284,14 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
     # Log ra file thay vi ong: chau tach session (setsid) con giu fd thi ong khong bao gio EOF va
     # communicate() treo toi het han (K7, B03s) -> bo DAT bi ghi QUA GIO va mat log. Cho bang p.wait,
     # doc file sau; thu muc nay do chinh _run tao nen chi xoa dung no.
-    logd = tempfile.mkdtemp(prefix="sun_run_all_log_")
+    try:
+        logd = tempfile.mkdtemp(prefix="sun_run_all_log_")
+    except OSError as e:
+        # /tmp day hay khong ghi duoc (r6, B03sb): bo nay HONG, run_unit van chay tiep va in bang
+        with _PRINT:
+            print("\n" + "=" * 70 + "\n" + title + "\n" + "=" * 70 + "\nHONG: khong tao duoc thu muc log: %s"
+                  % e, flush=True)
+        return {"title": title, "ok": False, "score": "LOI LOG", "secs": time.time() - t0}
     so_path, se_path = os.path.join(logd, "stdout.txt"), os.path.join(logd, "stderr.txt")
     try:
         with _LIVE_LOCK:

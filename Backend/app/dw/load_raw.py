@@ -499,6 +499,10 @@ def _take_guard(guard: str) -> bool:
             return True
         except FileExistsError:
             pass
+        except OSError as e:
+            # Thu muc khoa khong ghi duoc (k1, B03sb): khong chiem duoc -> nhuong nhu co ben khac, khong nem
+            log.error("khong tao duoc file gac %s: %s", guard, e)
+            return False
         try:
             gage = time.time() - os.path.getmtime(guard)
         except OSError:
