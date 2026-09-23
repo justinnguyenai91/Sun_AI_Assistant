@@ -580,6 +580,12 @@ for _f in ("FAC02", "", None, "DJVN1'; --"):
     except bc.CoreError:
         pass
 check("onhand_go_live: DJVN moc, TMS rong", bc.onhand_go_live("DJVN1") == "2026-06-01" and bc.onhand_go_live("FAC01") == "")
+for _f in ("FAC02", "", None, "DJVN1'; --"):
+    try:
+        bc.onhand_go_live(_f)
+        check("onhand_go_live nha may la %r phai CoreError" % (_f,), False)
+    except bc.CoreError:
+        pass
 check("as_of lay tu ten DB raw", bc.as_of_date("raw_tms_20260920") == "2026-09-20"
       and bc.as_of_date("raw_djvn_20260918") == "2026-09-18")
 try:
@@ -607,7 +613,7 @@ check("onhand: vat tu qua ke hoach nhap, thieu thi lan xuat dau tien (DISTINCT O
       and "i_material_id" not in _oh and not re.search(r"\binner\s+join\b|(?<!left )\bjoin public\.", _oh))
 check("onhand: khong lay nguoi nhap/xuat/ghi", not re.search(r"gr_pic|last_gi_pic|i_usr_log", _oh))
 check("onhand: NOT NULL (khong material_code), kieu cot",
-      bc.FACT_NOT_NULL["fact_stock_onhand"] == ("src_id", "label_id", "stock_qty", "as_of", "blocked", "before_go_live")
+      bc.FACT_NOT_NULL["fact_stock_onhand"] == ("src_id", "stock_qty", "as_of", "blocked", "before_go_live")
       and bc.EXPECTED_TYPES["fact_stock_onhand.stock_qty"] == {"numeric"}
       and bc.EXPECTED_TYPES["fact_stock_onhand.as_of"] == {"date"}
       and bc.EXPECTED_TYPES["fact_stock_onhand.blocked"] == {"boolean"}
@@ -1534,7 +1540,7 @@ def docker_part():
                   and st.get("onhand_key_diff") == (0, 0) and st.get("onhand_label_dup") == (1, 1)
                   and st.get("onhand_identity") == {"D026006": (1, "-3.5")}
                   and st.get("onhand_material_source") == {"gr_plan": 2, "gi_plan": 1, "<NULL>": 1}
-                  and st.get("onhand_no_material") == (1, 1, "4")
+                  and st.get("onhand_no_material") == (1, 1, "4") and st.get("onhand_no_label") == (0, 0, "0")
                   and st.get("onhand_before_go_live") == ((1, 1, "4") if fac == "DJVN1" else (0, 0, "0"))
                   # LB9001 khop nhap 10; LBX3: gr 6 khong co dong nhap, total_gi 3 != xuat 2 (8101 mang nhan khac)
                   and st.get("onhand_vs_move") == (2, 2, 1, 1) and st.get("onhand_gi_conflict") == 0)

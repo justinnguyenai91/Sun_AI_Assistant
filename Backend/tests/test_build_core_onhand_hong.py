@@ -197,6 +197,31 @@ def docker_part():
         check("khong lot chuoi canh gac",
               q("SELECT count(*) FROM mes_core.fact_stock_onhand t WHERE row_to_json(t)::text LIKE %s"
                 % lr._lit("%" + SENT + "%")) == ["0"] and n("fact_stock_onhand") == 4)
+        # (o12) dong KHONG nhan (label_id NULL, song): core_90 co y giu (khong co gi de khu) -> dung + --check
+        # phai SACH (label_id khong NOT NULL), hai dong NULL khong bi coi la trung nhan, so dong va tong ton
+        # cua chung duoc dem (tester vong 1: truoc day --check SAI "label_id NULL"). Raw 20/09: 0 dong.
+        insert(db, "t_stock_movement", "FAC01", stock_movement_id=9100, label_id=None, i_gr_plan_id=800, bin_id=1,
+               stock_status="D025001", operation_type="D026001", gr_qty=5, total_gi_qty=0, stock_qty=5,
+               i_state="RUNNING")
+        insert(db, "t_stock_movement", "FAC01", stock_movement_id=9101, label_id=None, i_gr_plan_id=800, bin_id=1,
+               stock_status="D025002", operation_type="D026001", gr_qty=2, total_gi_qty=2, stock_qty=0,
+               i_state="RUNNING")
+        rc = run()
+        st = {}
+        e = oh_errs(db, stats=st)
+        check("(o12) dong khong nhan -> dung 0, --check sach %s" % e, rc == 0 and e == [] and chk() == 0)
+        check("(o12) giu ca hai dong khong nhan", n("fact_stock_onhand") == 6 and st.get("onhand_rows") == (6, 6))
+        check("(o12) dem dong khong nhan (dong, con ton, tong ton) %s" % (st.get("onhand_no_label"),),
+              st.get("onhand_no_label") == (2, 1, "5"))
+        check("(o12) tong ton theo trang thai co dong khong nhan %s" % (st.get("onhand_by_status"),),
+              st.get("onhand_by_status") == {"D025001": (4, "26.5"), "D025002": (2, "3")})
+        # nhan that trung van SAI khi co dong NULL (kiem trung chi bo qua NULL)
+        q("UPDATE mes_core.fact_stock_onhand SET label_id = 9002 WHERE src_id = 9001")
+        e = oh_errs(db)
+        check("(o12) trung nhan that van bat khi co dong NULL %s" % e, any("trung label_id" in x for x in e))
+        q("DELETE FROM public.t_stock_movement WHERE stock_movement_id IN (9100, 9101)")
+        rc = run()
+        check("sau (o12) sach", rc == 0 and oh_errs(db) == [] and n("fact_stock_onhand") == 4)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

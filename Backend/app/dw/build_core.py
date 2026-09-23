@@ -320,7 +320,10 @@ def onhand_filter(factory: str) -> str:
 
 
 def onhand_go_live(factory: str) -> str:
-    """'YYYY-MM-DD' cua moc go-live de core_90 gan co before_go_live (gr_date < moc); '' neu khong co moc."""
+    """'YYYY-MM-DD' cua moc go-live de core_90 gan co before_go_live (gr_date < moc); '' neu khong co moc. Ma nha may
+    la -> CoreError nhu onhand_filter: go_live_date tra None cho ma la, se thanh '' va mat co am tham."""
+    if factory not in lr.LIVE.values():
+        raise CoreError("ma nha may la: %r" % (factory,))
     return go_live_date(factory) or ""
 
 
@@ -370,7 +373,9 @@ FACT_NOT_NULL = {
     # nhan khong co ke hoach nhap lan lan xuat nao ra vat tu -> --check chi dem. Duong vat tu qua ke hoach la TAM:
     # B03e3c doi sang vat tu theo nhan (t_label -> t_label_detail, chu san pham chot 23/09).
     # blocked/before_go_live: cau hoi "ton dung duoc" loc theo hai co nay, NULL la dong bien mat khoi bao cao.
-    ONHAND_TABLE: ("src_id", "label_id", "stock_qty", "as_of", "blocked", "before_go_live"),
+    # label_id KHONG o day: core_90 co y giu dong khong nhan (khong co gi de khu) — ton van la ton; --check dem so
+    # dong va tong ton cua chung (raw 20/09: 0 dong).
+    ONHAND_TABLE: ("src_id", "stock_qty", "as_of", "blocked", "before_go_live"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -629,7 +634,8 @@ def check_db(db: str, factory: str, stats=None) -> list:
     ngay, thieu so luong)}}, qty <= 0 theo kind, ma loai phieu la, xuat y het cach < 2 giay, (nhan xuat vuot nhap,
     nhan co xuat khong co nhap)), onhand_* (B03e3: (dong core, dong raw), {stock_status: (dong, tong ton)}, (chi o core,
     chi o raw) cua phep tinh lai doc lap, (nhan trung, dong bo), {operation_type: (dong lech gr-gi-ton, tong lech)},
-    {nguon vat tu: dong}, (dong thieu vat tu, con ton, tong ton), (nhap truoc moc, con ton, tong ton), so voi
+    {nguon vat tu: dong}, (dong thieu vat tu, con ton, tong ton), (dong khong nhan, con ton, tong ton), (nhap truoc
+    moc, con ton, tong ton), so voi
     fact_stock_move, nhan xuat nhieu vat tu)."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
@@ -1748,6 +1754,7 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
              onhand_filter(factory))
     if n_core != n_raw:
         errs.append("%s %d dong != %s %d dong theo dieu kien loc + khu nhan trung" % (t, n_core, src, n_raw))
+    # count(label_id)/count(DISTINCT label_id) deu bo NULL: dong khong nhan (giu co y) khong bi coi la trung nhau
     r = _psql("SELECT count(*) - count(DISTINCT src_id), count(label_id) - count(DISTINCT label_id) FROM %s.%s"
               % (SCHEMA, t), db)[0].split("|")
     if int(r[0]):
@@ -1833,6 +1840,14 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
         log.warning("  %s: %d dong khong ra vat tu (khong ke hoach nhap, khong lan xuat nao ra vat tu), %d dong con ton, "
                     "tong ton %s — duong vat tu qua ke hoach la tam, B03e3c lay theo nhan", t, no_mat[0], no_mat[1],
                     no_mat[2])
+    # Dong khong nhan: van la ton that nen giu va cong vao tong; khong truy duoc nhan / vat tu qua lan xuat -> dem
+    # (dong, con ton, tong ton) de khong ai tuong so do bi giau
+    r = _psql("SELECT count(*) || '|' || count(*) FILTER (WHERE stock_qty <> 0) || '|' "
+              "|| coalesce(sum(stock_qty)::text, '0') FROM %s.%s WHERE label_id IS NULL" % (SCHEMA, t), db)[0].split("|")
+    no_label = (int(r[0]), int(r[1]), r[2])
+    if no_label[0]:
+        log.warning("  %s: %d dong khong co nhan (label_id NULL), %d con ton, tong ton %s — giu trong ton", t,
+                    no_label[0], no_label[1], no_label[2])
     # Nhan nhap truoc moc go-live (chi co mot moc thi moi co dong)
     r = _psql("SELECT count(*) || '|' || count(*) FILTER (WHERE stock_qty <> 0) || '|' "
               "|| coalesce(sum(stock_qty)::text, '0') FROM %s.%s WHERE before_go_live" % (SCHEMA, t), db)[0].split("|")
@@ -1868,7 +1883,8 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     if stats is not None:
         stats.update(onhand_rows=(n_core, n_raw), onhand_by_status=core, onhand_key_diff=(n_a, n_b),
                      onhand_label_dup=label_dup, onhand_identity=ident, onhand_material_source=msrc,
-                     onhand_no_material=no_mat, onhand_before_go_live=before, onhand_vs_move=vs_move,
+                     onhand_no_material=no_mat, onhand_no_label=no_label, onhand_before_go_live=before,
+                     onhand_vs_move=vs_move,
                      onhand_gi_conflict=gi_conflict)
     return errs
 
