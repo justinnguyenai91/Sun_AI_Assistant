@@ -194,6 +194,15 @@ def docker_part():
         E.q('ALTER TABLE mes_core.fact_stock_move ADD COLUMN "Currency" text')
         e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
         check("(k14) fact_stock_move co \"Currency\" -> SAI %s" % e, any("fact_stock_move.Currency" in x for x in e))
+        # B03e2d: khoang trang thua trong ten cot ("currency ") van la cot cam
+        E.run()
+        E.q('ALTER TABLE mes_core.fact_stock_move ADD COLUMN "currency " text')
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) fact_stock_move co \"currency \" -> SAI %s" % e, any("fact_stock_move.currency " in x for x in e))
+        E.run()
+        E.q("ALTER TABLE mes_core.fact_loss_time ADD COLUMN i_usr_log_i text")
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) fact_loss_time co i_usr_log_i -> SAI %s" % e, any("fact_loss_time.i_usr_log_i" in x for x in e))
         E.run()
         has = E.q("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mes_core' "
                   "AND table_name = 'fact_inspection' AND column_name = 'remark'")

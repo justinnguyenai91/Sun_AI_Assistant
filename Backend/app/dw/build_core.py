@@ -411,8 +411,10 @@ FORBIDDEN_BY_TABLE = {
     "fact_stock_move": frozenset({"exchangerate", "currency", "i_exchange_rate", "i_nat_currency",
                                   "html_content", "remark", "teco_remark", "i_usr_log_i", "i_usr_log_u",
                                   "i_remark"}),
-    # html_content la oid con tro large object; ba cot con lai la danh tinh nguoi khai bao/xu ly
-    "fact_loss_time": frozenset({"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id"}),
+    # html_content la oid con tro large object; cac cot con lai la danh tinh nguoi khai bao/xu ly/ghi
+    # (i_usr_log_*: core_40 chua tung lay, chan phong xa)
+    "fact_loss_time": frozenset({"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id",
+                                 "i_usr_log_i", "i_usr_log_u"}),
 }
 
 
@@ -581,9 +583,14 @@ def check_db(db: str, factory: str, stats=None) -> list:
     rows = _psql("SELECT table_name || '.' || column_name || '|' || data_type FROM information_schema.columns "
                  "WHERE table_schema=%s" % lr._lit(SCHEMA), db)
     types = dict(r.split("|", 1) for r in rows)
-    # Ten cot so khong phan biet hoa/thuong: cot tao bang "Currency"/"Password" (co ngoac kep) van la cot cam
-    bad_cols = sorted(c for c in types if c.split(".", 1)[-1].lower() in FORBIDDEN_COLUMNS
-                      or c.split(".", 1)[-1].lower() in FORBIDDEN_BY_TABLE.get(c.split(".", 1)[0], ()))
+    # Ten cot so sau strip().lower(): cot tao bang ngoac kep ("Currency", "currency ") van la cot cam
+    bad_cols = []
+    for c in types:
+        tbl, _, col = c.partition(".")
+        name = col.strip().lower()
+        if name in FORBIDDEN_COLUMNS or name in FORBIDDEN_BY_TABLE.get(tbl, ()):
+            bad_cols.append(c)
+    bad_cols.sort()
     if bad_cols:
         errs.append("cot cam: %s" % ", ".join(bad_cols))
     bad_type = set()

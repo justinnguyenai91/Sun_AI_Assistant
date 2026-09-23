@@ -190,10 +190,11 @@ def _code_of(name):
 check("FORBIDDEN_BY_TABLE chi tro bang co that", set(bc.FORBIDDEN_BY_TABLE) <= set(bc.ALL_TABLES))
 check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
       not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
-check("FORBIDDEN_BY_TABLE du 14 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 14
+check("FORBIDDEN_BY_TABLE du 16 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 16
       and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark",
            "i_usr_log_i", "i_usr_log_u", "i_remark"} == bc.FORBIDDEN_BY_TABLE.get("fact_stock_move")
-      and {"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id"} == bc.FORBIDDEN_BY_TABLE.get("fact_loss_time"))
+      and {"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id", "i_usr_log_i", "i_usr_log_u"}
+      == bc.FORBIDDEN_BY_TABLE.get("fact_loss_time"))
 for _t, _cols in sorted(bc.FORBIDDEN_BY_TABLE.items()):
     _own = [os.path.basename(f) for f in bc.sql_files()
             if re.search(r"create\s+table\s+mes_core_new\.%s\b" % re.escape(_t), _code_of(os.path.basename(f)))]
@@ -955,8 +956,14 @@ def docker_part():
             for t in bc.ALL_TABLES:
                 hit = q("SELECT count(*) FROM mes_core.%s t WHERE row_to_json(t)::text LIKE %s" % (t, lr._lit("%" + SENT + "%")))
                 check("%s.%s khong lot chuoi canh gac" % (db, t), hit == ["0"])
-            cols = q("SELECT column_name FROM information_schema.columns WHERE table_schema='mes_core'")
-            check("%s khong cot cam" % db, cols and not set(cols) & bc.FORBIDDEN_COLUMNS)
+            cols = q("SELECT table_name || '|' || column_name FROM information_schema.columns "
+                     "WHERE table_schema='mes_core'")
+            # B03e2d: kiem ca cot cam chung lan cot cam rieng tung bang, khong phan biet hoa/thuong/khoang trang
+            _bad = [tc for tc in cols
+                    for _tb, _cl in [tc.split("|", 1)]
+                    if _cl.strip().lower() in bc.FORBIDDEN_COLUMNS
+                    or _cl.strip().lower() in bc.FORBIDDEN_BY_TABLE.get(_tb, ())]
+            check("%s khong cot cam %s" % (db, _bad), cols and not _bad)
             # Fact
             check("%s PO giu ca 2 dong trung so lenh, giu HIDDEN, bo DELETED" % db,
                   q("SELECT string_agg(po_id||':'||po_no||':'||state, ',' ORDER BY po_id) FROM mes_core.fact_production_order")
