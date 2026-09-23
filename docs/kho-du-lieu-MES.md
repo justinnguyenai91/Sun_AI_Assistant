@@ -12,7 +12,7 @@
 | **Gần nửa bảng là `*_history`** (bản ghi mỗi lần sửa; DJVN: 324 bảng, 20,6 triệu dòng = 55%) | G9 không nạp `_history` vào `mes_core`; giữ trong `mes_raw` để tra "ai sửa gì" khi cần |
 | `t_equipment_raw_data_YYYY_MM` (cảm biến, phân vùng tháng từ 2023-04; DJVN ~6 triệu dòng/năm) | Nạp riêng, chỉ khi có câu hỏi cần; không vào `facts_daily` giai đoạn đầu |
 | `t_user_action_log`: TMS 11,6 triệu dòng từ 12/2024, DJVN 2,4 triệu từ 03/2026; 80–107 người/tháng; có `i_user_id`, `i_start_time_request`, `i_time_request`, `i_page_id`, `i_url`, `i_param` | Đủ cho nhịp bình thường (G12). **Không cần CSV nữa.** Cột `i_param` có thể chứa dữ liệu nhập — không đưa vào câu trả lời |
-| **Cột nhạy cảm:** `user_table.password`, `access_token`, `mobile_number`, `phone_number`, `address`, `birthday`, `tax_code`; `t_partner_code.i_account_number`, `i_account_name`; `t_hr_employee` | Bỏ hẳn khi tạo `mes_core`; reviewer kiểm bằng test "cột cấm không tồn tại" |
+| **Cột nhạy cảm:** `user_table.password`, `access_token`, `mobile_number`, `phone_number`, `address`, `birthday`, `tax_code`; `t_partner_code.i_account_number`, `i_account_name`; `t_hr_employee` — *(B27a, chủ sản phẩm 23/09)* dữ liệu cá nhân `t_hr_employee.i_name`, `i_user_last_name`, `i_user_sex`, `i_user_hire_day`, `i_user_enroll_name`, `i_user_enroll_no` (và `i_code`, `i_description`), `t_md_employee_info.employee_name` **CHỈ ở raw**, không lên `mes_core`; cùng các cột nhạy cảm khác của 14 bảng B27a (mục 2) | Bỏ hẳn khi tạo `mes_core`; reviewer kiểm bằng test "cột cấm không tồn tại" |
 | **Cột cấm riêng từng bảng** *(B03e2c)*: `fact_stock_move` không được có `exchangerate`, `currency`, `i_exchange_rate`, `i_nat_currency`, `html_content`, `remark`, `teco_remark`, `i_usr_log_i`, `i_usr_log_u`, `i_remark`; `fact_loss_time` không được có `html_content`, `attached_file_pks`, `loss_pic_id`, `cm_pic_id`, `i_usr_log_i`, `i_usr_log_u`; *(B03e3)* `fact_stock_onhand` không được có `gr_pic`, `last_gi_pic` (tên người nhập / xuất lần cuối), `i_usr_log_i`, `i_usr_log_u`, *(B03e3c)* `re_print_reason`, `remark`, `reason` (văn bản tự do của bảng nhãn) | `--check` kiểm theo từng bảng (`FORBIDDEN_BY_TABLE` trong `build_core.py`), so tên sau khi bỏ khoảng trắng hai đầu, không phân biệt hoa/thường; không gộp vào danh sách cấm chung vì `remark` hợp lệ ở `fact_inspection` |
 | `pm_result` có ngày tới 2028 (kế hoạch), `gi/gr` từ 2016 (di trú) | Coi ngày > hôm nay là kế hoạch, không phải thực tế |
 
@@ -47,7 +47,7 @@ Mọi bảng MES đều có `i_state` = `RUNNING` · `HIDDEN` · `DELETED`.
 - **Bảng danh mục**: giữ **cả ba trạng thái**, vì dữ liệu cũ còn trỏ tới mã đã ẩn/xoá; bỏ đi thì tra ngược mất tên.
 - Số bị ảnh hưởng khi làm sai (đo 20/09): lấy cả `DELETED` thì kế hoạch dư 11.286 (TMS) và 400 (DJVN); bỏ `HIDDEN` thì mất 2 lệnh sản xuất TMS và 7 lượt quét.
 
-## 2. Bảng lõi — 75 bảng nạp vào `mes_raw` mỗi đêm (`CORE_TABLES`: 24 danh mục + 33 sự kiện + 16 bảng duyệt 21/09 + 2 bảng nhãn duyệt 23/09)
+## 2. Bảng lõi — 89 bảng nạp vào `mes_raw` mỗi đêm (`CORE_TABLES`: 24 danh mục + 33 sự kiện + 16 bảng duyệt 21/09 + 2 bảng nhãn duyệt 23/09 + 14 bảng nhãn/người/sửa chữa B27a duyệt 23/09)
 
 Số dòng 18/09/2026 (TMS / DJVN), chỉ đếm nhà máy sống.
 
@@ -100,13 +100,75 @@ Số dòng 18/09/2026 (TMS / DJVN), chỉ đếm nhà máy sống.
 
 **Thêm `t_label`, `t_label_detail`** *(chủ sản phẩm duyệt 23/09 — B03e3c; `CORE_TABLES` = 75 tên)*: vật tư của một nhãn lấy **theo nhãn** (mục 7). Cả hai có `i_factory_code` ở hai dump nên lọc nhà máy như bảng thường; DDL hai dump giống hệt. Khoá chính trong dump: `t_label (label_id, i_factory_code)`, `t_label_detail (label_detail_id, i_factory_code)`; khoá ngoại: `t_stock_movement (label_id, label_factory_code) → t_label`, `t_label (label_detail_id, label_detail_factory_code) → t_label_detail`, `t_label_detail (i_material_id, i_material_factory_code) → t_md_material_master (i_material_master_id, i_factory_code)`. **Không** nạp `*_history`, `t_box_label*`, `t_serial_label*`. Văn bản tự do `t_label.re_print_reason`, `t_label_detail.remark` / `reason` không lên `mes_core` (cột cấm của `fact_stock_onhand`). Backup 20/09 sau lọc nhà máy (TMS / DJVN): `t_label` 1.981.511 / 1.321.420 (DELETED 55.026 / 16.894), `t_label_detail` 80.517 / 119.010; khoá (id, nhà máy) không trùng ở cả bốn. Nạp lại cả hai nguồn (tự nạp vì chữ ký bảng đổi): TMS 268 s, DJVN 155 s.
 
+**Thêm B27a — đợt 1 nhãn + con người + sửa chữa** *(chủ sản phẩm duyệt 23/09, xác nhận lại trong phiên điều phối, kể cả dữ liệu cá nhân HR — **chỉ raw, không lên `mes_core`**; `CORE_TABLES` = 89 tên)*. BACKLOG B27 ghi "15 bảng / còn 13" nhưng danh sách thực có 16 tên, trừ `t_label`/`t_label_detail` đã nạp ở B03e3c còn **14 bảng**. Chưa bảng `mes_core` nào đọc các bảng này (grep `core_*.sql`, `build_core.py`: 0). DDL hai dump giống hệt; cả 14 có `i_factory_code` (`pg_restore -s`, chỉ đọc) → lọc nhà máy như bảng thường, không vào `NO_FACTORY_FILTER`. Số dòng backup 20/09 (trước lọc → sau lọc nhà máy):
+
+| Nhóm | Bảng | TMS | DJVN |
+|---|---|---:|---:|
+| Nhãn serial | `t_serial_label` | 1.799.016 → 1.799.016 | 1.126.421 → 1.126.182 |
+| | `t_serial_label_detail` | 2.666 → 2.665 | 2.163 → **195** |
+| | `t_serial_label_construction` | 2.437.693 → 2.437.693 | 0 |
+| Nhãn thùng | `t_box_label` | 179.172 → 179.172 | 195.238 → 195.238 |
+| | `t_box_label_detail` | 77.821 → 77.821 | 179.813 → 118.815 |
+| | `t_box_label_detail_package` | 102.331 → 102.331 | 208.065 → 123.356 |
+| | `t_box_label_production_detail` | 74.100 → 74.100 | 146.147 → 88.060 |
+| Nhãn intertrade | `t_intertrade_label` | 0 | 2.124 → 2.124 |
+| | `t_intertrade_label_detail` | 0 | 28.291 → 28.291 |
+| Người | `t_hr_employee` | 12.080 → 5.360 | 3.115 → 1.486 |
+| | `t_hr_department` | 669 → 241 | 775 → 243 |
+| | `t_md_employee_info` | 0 | 0 |
+| | `t_md_daily_workforce_info` | 4.857 → 4.853 | 1.708 → 1.708 |
+| Sửa chữa | `t_process_defect_repair` | 367 → 367 | 0 |
+
+- Nạp lại `--force` (backup 20/09): TMS 253 s (pg_restore 182,6 s, ANALYZE 27,9 s), DJVN 170 s (91,2 s / 43,0 s) — trước B27a 268 s / 155 s. Toàn nguồn sau lọc: TMS 30.126.558 dòng giữ / 11.902 xoá, DJVN 8.026.723 / 428.772; DB `raw_tms_20260920` 8.274 MB, `raw_djvn_20260920` 2.606 MB. `load_raw --check` DAT (89 bảng, 0 dòng nhà máy lạ), `build_core` 90 s, `build_core --check` DAT, md5 cả 32 bảng `mes_core` (16 × 2 DB) **giống hệt** trước/sau.
+- `t_serial_label_construction` (cột `construction_type`, `serial_label_verification_id`) là con của `t_serial_label_verification` — **chưa duyệt, chưa nạp** → 2,4 triệu dòng TMS mồ côi trong raw, chấp nhận; không tự nạp bảng ngoài danh sách.
+- `t_md_employee_info` rỗng ở cả hai dump. `t_md_daily_workforce_info` (người trực theo ngày × line × process × ca): TMS từ 2025-11-14, DJVN từ 2026-06-01 tới backup; `i_line_code` là **mã nhà máy** của khoá ngoại line (`FAC01` / `DJVN1`), không phải mã line — nối line bằng `(i_line_id, i_line_code)`; `workstation_id` gần như rỗng (TMS 16/4.853, DJVN 0), `process_id` gần đủ.
+- **Cột nhạy cảm — không lên `mes_core`**: `t_hr_employee.i_name`, `i_user_last_name`, `i_user_sex`, `i_user_hire_day`, `i_user_enroll_name`, `i_user_enroll_no`, `i_code`, `i_description`; `t_md_employee_info.employee_name`; văn bản tự do `t_box_label_detail.remark` / `reason`, `t_box_label_production_detail.i_reason_cancle_detail`, `t_intertrade_label.i_remark`, `t_process_defect_repair.repair_detail`; file đính kèm `t_process_defect_repair.repair_attached_file_pks`; người thao tác `t_intertrade_label.user_id` và `i_usr_log_i` / `i_usr_log_u` (email) ở mọi bảng. Mã người (`i_hr_employee_id`) chỉ dùng làm khoá nối.
+- **% lượt quét hợp lệ có bản ghi người trực cùng line × ngày × ca** (quét hợp lệ = `final_yn='Y'`, `i_state <> 'DELETED'`, `i_cancel_time IS NULL` — đúng `SCAN_FILTER` của `fact_production_scan`, số lượt khớp core; DJVN từ 2026-06-01; line qua workstation → process → line như `core_20`; người trực `i_state <> 'DELETED'`; `i_work_date` / `i_scan_date` đều varchar `YYYY-MM-DD`, `i_shift` cùng mã `D0010xx`):
+
+| Nhà máy | Lượt quét hợp lệ | Khớp line × ngày × ca | Khớp line × ngày (bỏ ca) |
+|---|---:|---:|---:|
+| TMS | 1.666.329 | 103.364 (**6,20%**; 22,68% trong 455.848 lượt từ 2025-11-14) | 370.188 (22,22%) |
+| DJVN | 103.189 | 0 (**0,00%**) | 26.949 (26,12%) |
+
+  Khớp theo ca thấp vì **người trực ghi ca 12 giờ** (`D001004` SHIFT 1 (12h), `D001005` SHIFT 2 (12h)) còn **lượt quét ghi ca 8 giờ** (`D001001`–`D001003`): trên các cặp line × ngày khớp, TMS 233.582 lượt quét `D001001` rơi vào ngày người trực `D001004`; DJVN 100% cặp là quét `D001001/2/3` × trực `D001004(/5)`. Chưa quy đổi ca 8h ↔ 12h (cần chủ sản phẩm quyết). Câu SQL (chạy trên từng DB raw, `-v moc=1900-01-01` cho TMS, `2026-06-01` cho DJVN):
+
+```sql
+WITH scan AS (
+  SELECT l.line_id, l.i_factory_code AS line_fac, s.i_scan_date::date AS d, s.i_shift AS shift
+  FROM public.t_production_scan s
+  LEFT JOIN public.t_md_work_station w
+         ON w.workstation_id = s.workstation_id AND w.i_factory_code = s.workstation_i_factory_code
+  LEFT JOIN public.t_md_process p
+         ON p.process_id = w.process_id AND p.i_factory_code = w.pr_i_factory_code
+  LEFT JOIN public.t_md_line l
+         ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code
+  WHERE s.final_yn = 'Y' AND s.i_state <> 'DELETED' AND s.i_cancel_time IS NULL
+    AND s.i_scan_date::date >= DATE :'moc'
+), wf AS (
+  SELECT DISTINCT i_line_id AS line_id, i_line_code AS line_fac, i_work_date::date AS d, i_shift AS shift
+  FROM public.t_md_daily_workforce_info
+  WHERE i_state <> 'DELETED'
+), wf_day AS (
+  SELECT DISTINCT line_id, line_fac, d FROM wf
+)
+SELECT count(*)                                        AS quet_hop_le,
+       count(*) FILTER (WHERE wf.line_id IS NOT NULL)  AS khop_line_ngay_ca,
+       count(*) FILTER (WHERE wd.line_id IS NOT NULL)  AS khop_line_ngay,
+       count(*) FILTER (WHERE x.d >= (SELECT min(d) FROM wf)) AS quet_tu_ngay_dau_nguoi_truc
+FROM scan x
+LEFT JOIN wf ON wf.line_id = x.line_id AND wf.line_fac = x.line_fac AND wf.d = x.d AND wf.shift = x.shift
+LEFT JOIN wf_day wd ON wd.line_id = x.line_id AND wd.line_fac = x.line_fac AND wd.d = x.d;
+```
+
+- **% nhãn SP nối tới lô vật tư**: chưa có trong đợt 1 — 14 bảng không có cạnh thẳng SP → lô (ứng viên `t_serial_label_verification*`, `t_material_verification`, `t_input_verification_result` chưa duyệt) → chuyển **B10b-0**.
+
 **Cột nhạy cảm trong 16 bảng mới — phải chặn khi đưa lên `mes_core`** (chưa có bảng core nào dùng chúng):
 - `t_md_bin.i_person_in_charge` — tên người phụ trách vị trí kho: bỏ.
 - `t_md_shipping_gi_plan.i_unit_price` — giá bán: **chủ sản phẩm phải quyết** trước khi đưa vào core (mục "Không nạp ở G9" đang loại HR/lương/giá).
 - `attached_file_pks` (`t_inspection_gr_plan_result`), `approval_id` (`t_inspection_gr_plan_result`, `t_md_good_receipt_plan`, `t_md_good_issue_plan`, `t_md_gr_planning`): bỏ — trỏ file đính kèm / luồng duyệt nội bộ.
 - Văn bản tự do `remark`, `teco_remark` (các bảng kế hoạch nhập/xuất, `t_md_gr_planning`), `i_remark` (`t_md_bin`, `t_common_code`): chỉ đưa lên qua `clean_text()`.
 
-Không nạp ở G9: `_history`, `t_equipment_raw_data_*`, các bảng nhãn khác ngoài `t_label`/`t_label_detail` (`t_label_*_history`, `t_box_label*`, `t_serial_label*` — 1–1,5 triệu dòng mỗi bảng, chỉ cần khi truy vết serial), `email_record`, `data_directory_error_log`, `t_interface_data*`, `qrtz_*`, `document_*`, HR/lương/giá (`t_hr_overtime`, `t_key_material_price`, `t_material_costing`, `t_md_sales_price`).
+Không nạp ở G9: `_history`, `t_equipment_raw_data_*`, các bảng nhãn khác ngoài `t_label`/`t_label_detail` và 9 bảng nhãn B27a (còn lại: `t_label_*_history`, `t_serial_label_verification*` và mọi bảng `t_box_label*` / `t_serial_label*` / `t_intertrade_label*` chưa liệt kê ở đoạn B27a), bảng HR/người ngoài 4 bảng B27a, `email_record`, `data_directory_error_log`, `t_interface_data*`, `qrtz_*`, `document_*`, HR/lương/giá (`t_hr_overtime`, `t_key_material_price`, `t_material_costing`, `t_md_sales_price`).
 
 ## 3. `mes_core` — 12 bảng sạch (một dòng = một sự kiện, khoá chuẩn, chung cho hai nhà máy)
 

@@ -88,23 +88,39 @@ check("db_name bo ngay chu so Unicode", lr.db_name("TMS", "TMS_backup_2026-09-1�
 check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
 # 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t) + t_md_uom (B03y)
-# + t_label, t_label_detail (B03e3c, duyet 23/09)
-check("CORE_TABLES 75 ten", len(lr.CORE_TABLES) == 75)
+# + t_label, t_label_detail (B03e3c, duyet 23/09) + 14 bang nhan/nguoi/sua chua (B27a, duyet 23/09)
+check("CORE_TABLES 89 ten", len(lr.CORE_TABLES) == 89)
 # B03y: bang TEN don vi (khong phai t_md_unit_id), co i_factory_code o ca hai dump -> loc nha may
 check("t_md_uom trong CORE_TABLES", "t_md_uom" in lr.CORE_TABLES)
 check("t_md_uom khong nam trong NO_FACTORY_FILTER", "t_md_uom" not in lr.NO_FACTORY_FILTER)
 check("khong nap t_md_unit_id (bang ID, khong co ten)", "t_md_unit_id" not in lr.CORE_TABLES)
-# Dung muc "Khong nap o G9": cam _history va bang nhan (tien to) — tru dung hai bang chu san pham
-# duyet 23/09 (B03e3c: vat tu theo nhan). t_inspection_gr_label_result la ket qua kiem nhap theo nhan,
-# khong phai bang nhan nen khong bi chan
+# Dung muc "Khong nap o G9": cam _history va bang nhan (tien to) — tru dung cac bang chu san pham
+# duyet 23/09 (B03e3c: vat tu theo nhan; B27a: dot 1 nhan + con nguoi). t_inspection_gr_label_result
+# la ket qua kiem nhap theo nhan, khong phai bang nhan nen khong bi chan
 LABEL_23_09 = {"t_label", "t_label_detail"}
+# B27a: dung tap da duyet — them mot bang nhan/HR khac (vd t_serial_label_verification) phai sua test
+B27A = {
+    "t_serial_label", "t_serial_label_detail", "t_serial_label_construction",
+    "t_box_label", "t_box_label_detail", "t_box_label_detail_package", "t_box_label_production_detail",
+    "t_intertrade_label", "t_intertrade_label_detail",
+    "t_hr_employee", "t_hr_department", "t_md_employee_info", "t_md_daily_workforce_info",
+    "t_process_defect_repair",
+}
+check("B27a: 14 bang", len(B27A) == 14)
+check("B27a: ca 14 bang nam trong CORE_TABLES", B27A <= set(lr.CORE_TABLES))
 check("CORE_TABLES khong co _history", not [t for t in lr.CORE_TABLES if t.endswith("_history")])
 check("bang nhan trong CORE_TABLES chi dung {t_label, t_label_detail}",
       {t for t in lr.CORE_TABLES if t.startswith("t_label")} == LABEL_23_09)
-check("CORE_TABLES khong co t_box_label*/t_serial_label*", not [
-    t for t in lr.CORE_TABLES if t.startswith(("t_box_label", "t_serial_label"))])
+_NHAN_TIEN_TO = ("t_box_label", "t_serial_label", "t_intertrade_label")
+check("t_box_label*/t_serial_label*/t_intertrade_label* trong CORE_TABLES dung tap B27a", {
+    t for t in lr.CORE_TABLES if t.startswith(_NHAN_TIEN_TO)} == {t for t in B27A if t.startswith(_NHAN_TIEN_TO)})
+check("bang HR/nguoi trong CORE_TABLES dung tap B27a", {
+    t for t in lr.CORE_TABLES if t.startswith("t_hr_") or "employee" in t or "workforce" in t} == {
+    "t_hr_employee", "t_hr_department", "t_md_employee_info", "t_md_daily_workforce_info"})
 check("t_label/t_label_detail loc nha may (khong nam trong NO_FACTORY_FILTER)",
       not (LABEL_23_09 & set(lr.NO_FACTORY_FILTER)))
+# DDL hai dump (pg_restore -s 23/09) deu co i_factory_code -> phai loc nha may, khong duoc thoat loc
+check("B27a: khong bang nao nam trong NO_FACTORY_FILTER", not (B27A & set(lr.NO_FACTORY_FILTER)))
 NEW_21_09 = (
     "t_stock_closing_report_closing_qty", "t_line_stock_report_closing",
     "t_supplier_stock_report_closing", "t_maintenance_stock_closing_report_closing_qty",
@@ -126,7 +142,9 @@ check("CORE_TABLES ten thuong dang t_[a-z0-9_]", not [
 check("16 bang moi doi chu ky so voi 56 ten cu",
       lr.tables_sig([t for t in lr.CORE_TABLES if t not in NEW_21_09]) != lr.tables_sig(lr.CORE_TABLES)
       and len([t for t in lr.CORE_TABLES
-               if t not in NEW_21_09 and t != "t_md_uom" and t not in LABEL_23_09]) == 56)
+               if t not in NEW_21_09 and t != "t_md_uom" and t not in LABEL_23_09 and t not in B27A]) == 56)
+check("B27a doi chu ky so voi 75 ten truoc do",
+      lr.tables_sig([t for t in lr.CORE_TABLES if t not in B27A]) != lr.tables_sig(lr.CORE_TABLES))
 check("chi t_common_code trong 16 bang moi la khong loc",
       set(NEW_21_09) & set(lr.NO_FACTORY_FILTER) == {"t_common_code"})
 
