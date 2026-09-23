@@ -1,16 +1,19 @@
-# Chat-style automated test cases for /analyze
-#
-# Each case is a natural-language prompt + optional context.
-# The runner will execute cases sequentially and write a transcript-like log.
-#
-# Expectations are intentionally lightweight (shape/columns/row counts)
-# so they remain stable even when live data changes.
-
 meta:
   default_locale: vi
   default_timeout_seconds: 60
-
 cases:
+  - id: llm_online_identity_groq
+    title: "LLM Online Identity (Groq)"
+    input: "Bạn là ai ?"
+    context:
+      debug: false
+    expect:
+      status_code: 200
+      json_paths_exist:
+        - user_input
+        - chat_text
+      contains:
+        chat_text: "MES Assistant"
   - id: productivity_by_line_2026_01_01_2026_01_15
     title: "Statistic productivity group by line"
     input: "Please do statistic productivity group by line from 2026-01-01 to 2026-01-15"
@@ -213,7 +216,7 @@ cases:
       json_paths_exist:
         - planner_result.data
       required_columns:
-        - line
+        - lineCode
         - month
       optional_columns:
         - plan_qty
@@ -303,7 +306,7 @@ cases:
       json_paths_exist:
         - planner_result.data
       required_columns:
-        - line
+        - lineCode
       optional_columns:
         - plan_qty
         - actual_production_qty
@@ -537,11 +540,14 @@ cases:
       status_code: 200
       json_paths_exist:
         - planner_result.data
-      # Verify no duplicate columns like "Tỷ lệ đạt" AND "Achievement %"
-      no_duplicate_columns:
-        - ["Tỷ lệ đạt %", "Achievement %"]
-        - ["Lỗi %", "Defect %"]
-        - ["OEE %", "oee"]
+      # Ten cot chuan (app/columns.py): khong con ten cu theo ngon ngu
+      forbidden_columns:
+        - "Tỷ lệ đạt"
+        - "Achievement %"
+        - "Lỗi %"
+        - "Defect %"
+        - "OEE %"
+        - "line"
       min_rows: 0
 
   - id: no_duplicate_columns_en
@@ -554,9 +560,10 @@ cases:
       status_code: 200
       json_paths_exist:
         - planner_result.data
-      # Should only have English columns, no Vietnamese
-      no_columns:
+      # Cung ten cot chuan nhu giao dien tieng Viet (nhan hien thi o blocks)
+      forbidden_columns:
         - "Tỷ lệ đạt"
+        - "Achievement %"
         - "Lỗi %"
         - "Hiệu suất"
       min_rows: 0

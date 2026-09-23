@@ -1,0 +1,5 @@
+# Cau hinh cho kiem tra kieu trong IDE (Pyrefly). Ma Python nam o Backend/,
+# import dang "from app.xxx" -> phai tim tu Backend, neu khong IDE bao sai
+# "Cannot find module app.*" du code chay binh thuong.
+search-path = ["Backend"]
+project-includes = ["Backend/**/*.py"]

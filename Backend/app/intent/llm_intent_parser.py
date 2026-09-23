@@ -99,6 +99,21 @@ class LLMIntentParser:
 
         if is_reportish:
             entity: Optional[str] = None
+            # Ontology first: an explicit entity mention ("bảo trì", "nhập kho",
+            # "OEE"...) must win over the generic KPI-word heuristics below
+            # ("tỷ lệ ..." used to force entity="sản lượng" and misroute).
+            try:
+                from app.planner.domain_registry import get_registry
+                ont_entity = get_registry().canonical_entity(query, fallback=None)
+            except Exception:
+                ont_entity = None
+            if ont_entity:
+                return {
+                    "intent": "report",
+                    "entity": ont_entity,
+                    "raw_query": query,
+                    "source": "rule_based",
+                }
             # Prefer defect when query includes defect/ppm terms.
             if re.search(r"(defect|lỗi|loi|불량|\bppm\b)", q) or re.search(r"(defect|loi|\bppm\b)", q_ascii):
                 entity = "defect"

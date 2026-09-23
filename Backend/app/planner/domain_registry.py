@@ -55,18 +55,43 @@ class DomainRegistry:
         self._doc = _read_yaml(path)
 
         self._entity_matchers = _compile_synonyms(self._doc.get("entities") or {})
+        # Tu uu tien (priority_synonyms) duoc xet TRUOC thu tu entity trong YAML.
+        self._priority_entity_matchers = _compile_synonyms({
+            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms")}
+            for k, v in (self._doc.get("entities") or {}).items()
+            if isinstance(v, dict) and v.get("priority_synonyms")
+        })
         self._action_matchers = _compile_synonyms(self._doc.get("actions") or {})
         self._dimension_matchers = _compile_synonyms(self._doc.get("dimensions") or {})
         self._metric_matchers = _compile_synonyms(self._doc.get("metrics") or {})
+
+    def known_entities(self) -> list:
+        """Ten cac thuc the hop le (production, defect, loss_time, ...).
+
+        Dung de phat hien khi LLM tra ve entity rac ("thang 3") — luc do phai
+        lay lai chu de tu ngu canh chu khong duoc mac dinh ve 'production'.
+        """
+        return [m.canonical for m in self._entity_matchers]
 
     def canonical_entity(self, text: str | None, fallback: str | None = None) -> Optional[str]:
         t = (text or "").strip().lower()
         if not t:
             return fallback
+        for m in getattr(self, "_priority_entity_matchers", []):
+            if m.pattern.search(t):
+                return m.canonical
         for m in self._entity_matchers:
             if m.pattern.search(t):
                 return m.canonical
         return fallback
+
+    def priority_entity(self, text: str | None) -> Optional[str]:
+        """Entity co tu UU TIEN trong cau (vd. OP, thoi gian van hanh -> oee), hoac None."""
+        t = (text or "").strip().lower()
+        for m in getattr(self, "_priority_entity_matchers", []):
+            if t and m.pattern.search(t):
+                return m.canonical
+        return None
 
     def canonical_action(self, text: str | None, fallback: str | None = None) -> Optional[str]:
         t = (text or "").strip().lower()
@@ -76,6 +101,18 @@ class DomainRegistry:
             if m.pattern.search(t):
                 return m.canonical
         return fallback
+
+    def matches_action(self, text: str | None, action: str) -> bool:
+        """Cau hoi co chua dong tu cua MOT action cu the khong.
+
+        canonical_action() tra ve matcher dau tien: "thong ke ... chi tiet ..."
+        luon ra "report" va nuot mat y "chi tiet" (= liet ke ban ghi).
+        """
+        t = (text or "").strip().lower()
+        if not t:
+            return False
+        want = str(action or "").strip().lower()
+        return any(m.canonical == want and m.pattern.search(t) for m in self._action_matchers)
 
     def parse_group_by(self, text: str | None) -> List[str]:
         t = (text or "").strip().lower()
@@ -87,6 +124,11 @@ class DomainRegistry:
         m = re.search(r"\b(theo|by|per)\b(.+)$", t)
         if m:
             gb_segment = m.group(2)
+
+        # "theo line, nha may TMS" — ten NHA MAY khong phai chieu nhom. Bo cum do
+        # truoc khi so khop, neu khong chu "may" trong "nha may" bi hieu la chieu
+        # 'equipment' va bang bi gom sai (eval A03/A07, 18/09).
+        gb_segment = re.sub(r"(nh[aà]\s*m[aá]y|nha\s*may|factory|plant)\s*[\w\-]*", " ", gb_segment)
 
         dims: List[str] = []
         for matcher in self._dimension_matchers:

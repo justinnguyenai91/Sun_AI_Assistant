@@ -1,0 +1,224 @@
+# Conversational regression suite — modeled on real user question patterns
+# observed on 2026-08-20 (follow-ups, topic switches, QA-about-result, what-if,
+# compound defect questions, future dates, typos, advisory questions).
+#
+# Multi-turn: cases sharing a session_id run in order and inherit context.
+# {RUN_ID} is replaced per run by run_chat_tests.py so sessions start clean.
+#
+# Run:  python tests/run_chat_tests.py --cases tests/chat_test_cases_conversational.yaml
+
+meta:
+  default_timeout_seconds: 120
+
+cases:
+  # ================= Scenario A: production flow with context =================
+  - id: a1_production_month
+    title: "Truy vấn sản lượng theo tháng (câu mở đầu)"
+    input: "Lấy dữ liệu sản lượng tháng 8"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      json_paths_exist: [planner_result, session_id]
+      min_rows: 1
+      chat_text_non_empty: true
+
+  - id: a2_followup_groupby_line
+    title: "Follow-up cụt: đổi group-by, kế thừa tháng + nhà máy"
+    input: "thống kê theo line đi"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      # Truoc day kiem tra chuoi rewrite, nhung he thong nay da co the ke thua ngu
+      # canh KHONG can LLM -> kiem bang KET QUA (co chieu line) moi dung ban chat.
+      required_columns: [lineCode]
+
+  # LUU Y: a3/b1/b2 phu thuoc LLM (rewriter + synthesis). Khi Groq het quota,
+  # cac case nay se fail du dinh tuyen van dung - hay chay lai luc LLM san sang.
+  - id: a3_topic_switch_quality
+    title: "Đổi chủ đề sang chất lượng, giữ ngữ cảnh thời gian"
+    input: "còn chất lượng thì sao?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      rewritten_contains: ["lỗi"]
+      json_paths_exist: [planner_result]
+
+  - id: a4_question_about_result
+    title: "Hỏi về kết quả vừa nhận (không được gọi lại MES)"
+    input: "có 1 line thôi hả ?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      max_rows: 0
+      chat_text_non_empty: true
+
+  - id: a5_whatif_threshold
+    title: "Giả định ngưỡng KPI khác trên dữ liệu đã xem"
+    input: "nếu set ngưỡng tỷ lệ đạt là 99.9% thì có bao nhiêu line bị fail ?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      max_rows: 0
+      chat_text_non_empty: true
+      chat_text_contains_any: ["line", "fail", "không đạt"]
+
+  - id: a6_simulate_month_end_recovery
+    title: "Mô phỏng: giữa tháng fail KPI, cần làm gì đến cuối tháng để đạt"
+    input: "đang fail KPI tỷ lệ đạt như vậy, từ giờ đến cuối tháng mỗi ngày cần sản xuất bao nhiêu để kịp đạt KPI 95%? có khả thi không?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-a" }
+    expect:
+      status_code: 200
+      max_rows: 0
+      chat_text_non_empty: true
+      chat_text_contains_any: ["ngày", "cần", "khả thi"]
+
+  # ================= Scenario B: defect analysis flow =================
+  - id: b1_defect_compound_ytd
+    title: "Câu kép: lỗi nào nhiều nhất ở line nào từ đầu năm"
+    input: "thống kê lỗi theo tháng cho mình từ đầu năm đến giờ, mình muốn biết lỗi nào xảy ra nhiều nhất ở line nào"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-b" }
+    expect:
+      status_code: 200
+      min_rows: 5
+      rewritten_contains: ["symptom", "line"]
+      required_columns: [symptom, defect_count]
+      chat_text_non_empty: true
+
+  - id: b2_advice_on_top_defect
+    title: "Xin tư vấn khắc phục lỗi vừa phát hiện (không đổ bảng thô)"
+    input: "vậy theo bạn mình nên làm gì để khắc phục lỗi NG lực"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-b" }
+    expect:
+      status_code: 200
+      max_rows: 0
+      chat_text_non_empty: true
+      chat_text_contains_any: ["NG lực", "khắc phục", "SPC", "5-Why", "8D"]
+
+  - id: b3_defect_month_line_matrix
+    title: "Ma trận lỗi line x tháng, defect phải > 0 và join đúng sản lượng"
+    input: "thống kê tỷ lệ lỗi từ tháng 1/2026 đến tháng 8/2026 theo line và theo tháng"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-b" }
+    expect:
+      status_code: 200
+      min_rows: 10
+      required_columns: [lineCode, month, defect_count, defect_percent]
+
+  - id: b4_defect_specific_month
+    title: "Lỗi nhiều nhất mỗi line trong một tháng cụ thể"
+    input: "thống kê lỗi nhiều nhất của mỗi line trong tháng 04/2026 đi"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-b" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      required_columns: [symptom]
+
+  - id: b5_future_month_no_data
+    title: "Tháng tương lai: không lỗi hệ thống, không bịa dữ liệu"
+    input: "thống kê lỗi nhiều nhất của mỗi line trong tháng 04/2028 đi"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-b" }
+    expect:
+      status_code: 200
+      max_rows: 0
+
+  # ================= Scenario C: robustness =================
+  - id: c1_typos_still_understood
+    title: "Gõ sai chính tả vẫn hiểu đúng"
+    input: "hống kê lỗi theo thág từ đầu năm đến giờ theo line, nhà máy FAC0"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-c" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      json_paths_exist: [rewritten_input]
+
+  - id: c2_smalltalk_no_data_dump
+    title: "Chit-chat không được đổ dữ liệu"
+    input: "bạn là ai?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-c" }
+    expect:
+      status_code: 200
+      max_rows: 0
+      chat_text_non_empty: true
+
+  - id: c3_month_switch_followup
+    title: "Follow-up đổi tháng, giữ chủ đề lỗi + group line"
+    input: "tháng 3 thì sao ?"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-c" }
+    expect:
+      status_code: 200
+      rewritten_contains: ["3/2026"]
+      json_paths_exist: [planner_result]
+
+  # ================= Scenario D: loss time & OEE (OEE service) =================
+  - id: d1_loss_machine_by_shift
+    title: "Loss time từng máy theo ca (calendar process + loss máy)"
+    input: "Loss time máy của từng máy theo shift trong tháng 03/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-d" }
+    expect:
+      status_code: 200
+      min_rows: 5
+      required_columns: [equipment, shift, loss_minutes, work_minutes, availability_pct]
+
+  - id: d2_loss_line_by_shift
+    title: "Loss time line theo ca kèm working time"
+    input: "Loss time line theo từng shift trong tháng 03/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-d" }
+    expect:
+      status_code: 200
+      min_rows: 3
+      required_columns: [lineCode, shift, loss_minutes, work_minutes, availability_pct]
+
+  - id: d3_oee_by_line
+    title: "OA/OP/OQ/OEE theo line — công thức đã duyệt"
+    input: "Tính OA, OP, OEE theo line tháng 3/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-d" }
+    expect:
+      status_code: 200
+      min_rows: 3
+      required_columns: [lineCode, oa_pct, op_pct, oq_pct, oee_pct]
+      chat_text_non_empty: true
+
+  # ================= Scenario E: warehouse / QC / maintenance (WH service) =================
+  - id: e1_gr_month
+    title: "Nhập kho: kế hoạch vs thực tế theo tháng"
+    input: "Thống kê nhập kho tháng 8/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-e" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      required_columns: [plan_qty, actual_qty, fulfillment_pct]
+
+  - id: e2_gi_partner_type
+    title: "Xuất kho theo loại đối tác (vendor/customer/internal)"
+    input: "Xuất kho tháng 8/2026 theo loại đối tác"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-e" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      required_columns: [partner_type, plan_qty, actual_qty]
+
+  - id: e3_inspection_types
+    title: "IQC/PQC/OQC phân loại theo quy ước đã duyệt"
+    input: "Thống kê IQC PQC OQC từ tháng 4/2026 đến tháng 8/2026 theo loại kiểm tra"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-e" }
+    expect:
+      status_code: 200
+      min_rows: 2
+      required_columns: [qc_type, ng_rate_pct]
+
+  - id: e4_pm_ontime
+    title: "Bảo trì: đúng hạn plan vs actual"
+    input: "Tỷ lệ bảo trì đúng hạn từ tháng 7/2026 đến tháng 8/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-e" }
+    expect:
+      status_code: 200
+      min_rows: 1
+      required_columns: [planned, done, on_time_rate_pct]
+
+  - id: e5_range_clamp
+    title: "Trần phạm vi: 2020->nay phải bị cắt và có ghi chú"
+    input: "OEE theo line từ tháng 1/2020 đến tháng 8/2026"
+    context: { factoryCode: "FAC01_CLOUD", locale: "vi", session_id: "conv-{RUN_ID}-e2" }
+    expect:
+      status_code: 200
+      chat_text_contains_any: ["Phạm vi truy vấn tối đa"]

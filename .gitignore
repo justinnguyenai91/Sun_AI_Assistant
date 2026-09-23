@@ -44,3 +44,16 @@ Backend/.env
 Backend/.env.*
 Frontend/.env
 Frontend/.env.*
+
+# B19: file chua khoa that — khong bao gio commit
+Backend/.env.docker
+Backend/.env.dw
+Backend/app/config/groq_keys.txt
+deploy/tunnel/B/tunnel_key
+deploy/tunnel/*.rar
+.claude/worktrees/
+.claude/settings.local.json
+.claude/*.lock
+.continue/
+/deploy.py
+/test_build_core_hong.py

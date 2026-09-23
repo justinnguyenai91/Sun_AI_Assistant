@@ -25,6 +25,14 @@
 
   "defectPpm": "PPM lỗi",
 
+  "attainmentPct": "Tỷ lệ đạt %",
+  "defectPct": "Tỷ lệ lỗi %",
+  "yieldPct": "Chất lượng %",
+  "oaPct": "OA %",
+  "opPct": "OP %",
+  "oqPct": "OQ %",
+  "oeePct": "OEE %",
+
   "productionStatus": "Trạng thái sản xuất",
   "productionStatusCode": "Mã trạng thái sản xuất",
   "statusCount": "Số trạng thái",

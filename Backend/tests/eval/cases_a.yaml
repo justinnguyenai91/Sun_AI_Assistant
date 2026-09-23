@@ -1,0 +1,206 @@
+# LOP A — ky DA DONG SO (thang 7, 8/2026). So lieu khong doi nua, nen dap an
+# duoc dong bang: chay luc nao cung phai ra dung bang ay.
+#
+# Chay:  python run_eval.py --cases cases_a.yaml
+# Can co ban ghi MES (mes_recorder.py record) + Sun chay o che do eval.
+
+meta:
+  factory: TMS
+  note: "Dap an tinh doc lap trong expected.py tu du lieu MES tho da ghi."
+
+cases:
+  # ---------------------------------------------------------------- san xuat
+  - id: A01
+    question: "sản lượng tháng 8/2026 theo line"
+    expect:
+      entity: production
+      group_by_contains: [line]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      factory: TMS
+      min_rows: 3
+      required_columns: [lineCode, totalPlanQty, totalActualQty]
+      language: vi
+      numbers:
+        fn: prod_by_line
+        args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+        key_col: lineCode
+        map: {plan: totalPlanQty, actual: totalActualQty}
+
+  - id: A02
+    question: "sản lượng tháng 7/2026 theo line của DJVN"
+    factory: DJVN
+    expect:
+      entity: production
+      group_by_contains: [line]
+      period: {from: "2026-07-01", to: "2026-07-31"}
+      factory: DJVN
+      min_rows: 3
+      numbers:
+        fn: prod_by_line
+        args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+        key_col: lineCode
+        map: {plan: totalPlanQty, actual: totalActualQty}
+
+  - id: A03
+    question: "tỷ lệ đạt kế hoạch tháng 8/2026 theo line"
+    expect:
+      entity: production
+      group_by_contains: [line]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 3
+      # Ten cot chuan (app/columns.py, 19/09): moi bang deu 'lineCode',
+      # 'plan_attainment_percent' la so.
+      numbers:
+        fn: prod_by_line
+        args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+        key_col: lineCode
+        map: {achievement_pct: plan_attainment_percent}
+        tolerance: 0.2
+
+  - id: A04
+    question: "sản lượng tháng 8/2026 theo model"
+    expect:
+      entity: production
+      group_by_contains: [model]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 2
+
+  - id: A05
+    question: "tổng sản lượng kế hoạch và thực tế tháng 8/2026"
+    expect:
+      entity: production
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 1
+      numbers:
+        fn: prod_total
+        args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+        map: {plan: totalPlanQty, actual: totalActualQty}
+        tolerance: 1
+
+  # ------------------------------------------------------------------- loi
+  - id: A06
+    question: "top 5 lỗi nhiều nhất tháng 8/2026"
+    expect:
+      entity: defect
+      group_by_contains: [symptom]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 3
+      language: vi
+
+  - id: A07
+    question: "tỷ lệ lỗi theo line tháng 8/2026"
+    expect:
+      entity: defect
+      group_by_contains: [line]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 2
+
+  # ------------------------------------------------------------------ OEE
+  - id: A08
+    question: "OEE theo line tháng 8/2026"
+    expect:
+      entity: oee
+      group_by_contains: [line]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 2
+      required_columns: [oa_pct, op_pct, oq_pct, oee_pct]
+
+  - id: A09
+    question: "thời gian dừng máy tháng 8/2026 theo máy"
+    expect:
+      entity: loss_time
+      group_by_contains: [equipment]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 2
+
+  # ------------------------------------------------------------------ kho
+  - id: A10
+    question: "nhập kho tháng 8/2026"
+    expect:
+      entity: goods_receipt
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 1
+
+  - id: A11
+    question: "tồn kho tháng 8/2026"
+    expect:
+      entity: inventory
+      min_rows: 5
+
+  - id: A12
+    question: "với lượng hàng còn lại tháng 8/2026 có đủ để sản xuất không"
+    expect:
+      entity: material_coverage
+      min_rows: 5
+      blocks_contain: [kpi, table]
+
+  # ------------------------------------------------- kiem tra & bao tri
+  - id: A13
+    question: "kết quả kiểm tra IQC tháng 6/2026"
+    expect:
+      entity: inspection
+      period: {from: "2026-06-01", to: "2026-06-30"}
+      min_rows: 1
+
+  - id: A14
+    question: "tỷ lệ bảo trì đúng hạn tháng 7/2026"
+    expect:
+      entity: maintenance
+      period: {from: "2026-07-01", to: "2026-07-31"}
+      min_rows: 1
+
+  # ------------------------------------------- goc nhin theo thoi gian
+  - id: A15
+    # MES chi co 1 lenh trong khoang nay (kiem 18/09) — ky vong 3 dong la sai.
+    question: "lịch sản xuất từ 11/08/2026 đến 15/08/2026"
+    expect:
+      entity: production_schedule
+      period: {from: "2026-08-11", to: "2026-08-15"}
+      min_rows: 1
+      blocks_contain: [gantt, table]
+
+  - id: A16
+    question: "lịch bảo trì tháng 7/2026"
+    expect:
+      entity: maintenance_schedule
+      period: {from: "2026-07-01", to: "2026-07-31"}
+      min_rows: 3
+      blocks_contain: [timeline]
+
+  - id: A17
+    question: "biên bản kiểm tra IQC tháng 6/2026"
+    expect:
+      entity: inspection_report
+      period: {from: "2026-06-01", to: "2026-06-30"}
+      min_rows: 1
+
+  # ----------------------------------------------------- tieng Anh (lop A)
+  - id: A18
+    question: "production by line in August 2026"
+    locale: en
+    expect:
+      entity: production
+      group_by_contains: [line]
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 3
+      language: en
+      numbers:
+        fn: prod_by_line
+        args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+        key_col: lineCode
+        map: {actual: totalActualQty}
+
+  - id: A19
+    question: "so sánh sản lượng tháng 7 và tháng 8/2026 theo line"
+    expect:
+      entity: production
+      group_by_contains: [line, month]
+      period: {from: "2026-07-01", to: "2026-08-31"}
+      min_rows: 4
+
+  - id: A20
+    question: "hàng đang về của nhà máy TMS"
+    expect:
+      entity: inbound_delivery
+      min_rows: 1
+      blocks_contain: [timeline]

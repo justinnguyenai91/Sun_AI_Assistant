@@ -112,10 +112,29 @@ class QueryBuilder:
 
         if template is None:
             template = self.find_template_with_metrics(entity, action, group_by, metrics=metrics)
+        if template is None and str(action).lower() == "query":
+            # Cau "liet ke / chi tiet" chi can DANH SACH ban ghi: khong rang buoc
+            # group_by hay metric, neu khong se khong khop template nao va roi ve
+            # duong tong hop mac dinh (1 dong gop).
+            template = self.find_template_with_metrics(entity, action, None, metrics=None)
+        if template is None and str(action).lower() == "query":
+            # Loai du lieu da la DANH SACH san (lich SX, hang ve, lich bao tri, bien ban,
+            # can doi vat tu...) chi co template statistic: "liet ke hang dang ve" tung
+            # khong khop template nao -> tra ve rong.
+            template = self.find_template_with_metrics(entity, "statistic", group_by, metrics=None) \
+                or self.find_template_with_metrics(entity, "statistic", None, metrics=None)
+            if template:
+                execution_plan["action"] = "statistic"
         if template:
             execution_plan["template_id"] = template.get("id")
             execution_plan["adapter"] = template.get("adapter")
             execution_plan.setdefault("aggregates", template.get("aggregates", []))
+            # A question with no explicit dimension ("Today's production stats")
+            # left group_by empty, so the planner skipped aggregation and dumped
+            # raw MES records (audit fields + nested JSON) into the chat table.
+            # Fall back to the template's own grain.
+            if not execution_plan.get("group_by") and template.get("group_by"):
+                execution_plan["group_by"] = template.get("group_by")
             # extended template schema support
             if template.get("type"):
                 execution_plan.setdefault("type", template.get("type"))

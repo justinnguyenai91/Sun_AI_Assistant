@@ -1,3 +1,26 @@
+# Thêm sys.path để import được app
+import sys, os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+# Tự động load biến môi trường từ .env.docker nếu có python-dotenv và TEST_MODE được bật (TRUE/FALSE)
+if os.getenv("TEST_MODE", "FALSE").upper() == "TRUE":
+    try:
+        from dotenv import load_dotenv
+        dotenv_path = os.path.join(os.path.dirname(__file__), '..', '.env.docker')
+        if os.path.exists(dotenv_path):
+            load_dotenv(dotenv_path)
+    except ImportError:
+        pass
+
+def test_groq_identity():
+    # Lazy import: app.settings requires env vars, which the standalone
+    # HTTP runner below must not depend on.
+    from app.ai.llm_router import route_llm
+    messages = [
+        {"role": "user", "content": "Bạn là ai ?"}
+    ]
+    result = route_llm(messages)
+    assert "MES" in result or "Assistant" in result or "MES Assistant" in result
 import argparse
 import json
 import os
@@ -100,6 +123,50 @@ def _validate_response(case: dict, resp: httpx.Response) -> tuple[list[str], lis
             if c not in keys:
                 errors.append(f"Missing required column: {c}")
 
+    # Cot cam: bang chat khong duoc lo truong audit / JSON tho cua MES
+    forbidden_cols = [str(x) for x in (expect.get("forbidden_columns") or []) if str(x).strip()]
+    if forbidden_cols and isinstance(data, list) and len(data) > 0:
+        keys = set()
+        for r in data:
+            if isinstance(r, dict):
+                keys.update(r.keys())
+        for c in forbidden_cols:
+            if c in keys:
+                errors.append(f"Forbidden column leaked to UI: {c}")
+
+    # Conversational checks (rewriter/QA/synthesis flows)
+    max_rows = expect.get("max_rows")
+    if isinstance(max_rows, int) and isinstance(data, list) and len(data) > max_rows:
+        errors.append(f"Expected at most {max_rows} rows, got {len(data)}")
+
+    chat_text = body.get("chat_text") or ""
+    if expect.get("chat_text_non_empty") is True and not str(chat_text).strip():
+        errors.append("Expected non-empty chat_text")
+
+    contains_any = [str(x) for x in (expect.get("chat_text_contains_any") or []) if str(x).strip()]
+    if contains_any:
+        low = str(chat_text).lower()
+        if not any(s.lower() in low for s in contains_any):
+            errors.append(f"chat_text contains none of: {contains_any}")
+
+    # Kiem nha may / ky THUC SU da truy van (thay cho viec kiem cau da viet lai:
+    # tu 18/09 lop schema khong viet lai cau nua nen truong do luon rong).
+    _flt = ((body.get("decision") or {}).get("filters") or {})
+    want_fac = expect.get("factory")
+    if want_fac and str(_flt.get("factoryCode") or "") != str(want_fac):
+        errors.append("factoryCode: can %s, nhan %s" % (want_fac, _flt.get("factoryCode")))
+    want_from = expect.get("period_from")
+    if want_from and str(_flt.get("from") or "") != str(want_from):
+        errors.append("ky from: can %s, nhan %s" % (want_from, _flt.get("from")))
+
+    rewritten = body.get("rewritten_input") or ""
+    rew_contains = [str(x) for x in (expect.get("rewritten_contains") or []) if str(x).strip()]
+    if rew_contains:
+        low = str(rewritten).lower()
+        for s in rew_contains:
+            if s.lower() not in low:
+                errors.append(f"rewritten_input missing: {s!r} (got: {rewritten!r})")
+
     return warnings, errors
 
 
@@ -108,14 +175,20 @@ def main() -> int:
     parser.add_argument("--cases", default=os.path.join(os.path.dirname(__file__), "chat_test_cases.yaml"))
     parser.add_argument("--out", default=None, help="Output log file path. Default: Backend/tests/chat_test_log_<timestamp>.txt")
     parser.add_argument("--only", default=None, help="Run only a single case id")
-    parser.add_argument("--base-url", default=os.getenv("SUN_ANALYZE_BASE_URL", "http://localhost:9000"))
+    parser.add_argument("--base-url", default=os.getenv("SUN_ANALYZE_BASE_URL", "http://localhost:19000"))
     parser.add_argument("--api-key", default=os.getenv("SUN_API_KEY", "dev-key-123"))
     parser.add_argument("--timeout", type=float, default=None)
+    parser.add_argument("--delay", type=float, default=0.0,
+                        help="Nghi giua cac case (giay) de tranh tu gay rate-limit LLM")
 
     args = parser.parse_args()
 
     with open(args.cases, "r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f) or {}
+        raw = f.read()
+    # {RUN_ID} placeholder -> unique per run, so multi-turn sessions never
+    # inherit stale Redis context from a previous run.
+    raw = raw.replace("{RUN_ID}", _now_stamp())
+    doc = yaml.safe_load(raw) or {}
 
     meta = doc.get("meta") or {}
     cases = doc.get("cases") or []
@@ -155,6 +228,8 @@ def main() -> int:
 
         with httpx.Client(timeout=timeout) as client:
             for idx, case in enumerate(cases, start=1):
+                if args.delay and idx > 1:
+                    time.sleep(args.delay)
                 case_id = str(case.get("id") or f"case_{idx}")
                 title = str(case.get("title") or "")
                 prompt = case.get("input")
@@ -231,6 +306,10 @@ def main() -> int:
         log.write("\n")
         log.write(f"Finished: {datetime.now().isoformat(timespec='seconds')}\n")
 
+    for r in results:
+        if not r.ok:
+            print(f"FAIL {r.case_id}")
+    print(f"Passed: {passed}/{len(results)}")
     print(f"Wrote log: {out_path}")
 
     return 0 if failed == 0 else 1

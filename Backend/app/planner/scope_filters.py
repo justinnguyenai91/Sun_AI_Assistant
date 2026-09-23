@@ -1,0 +1,189 @@
+"""Entity-scope helpers shared by the resolver, planner and adapters.
+
+- known_factory_codes(): factory codes configured in MES_FACTORY_BASE_URLS.
+  Line/model/machine codes (CA01, MO01, BA00 ...) look exactly like factory
+  codes, so any regex-detected code MUST be validated against this set.
+- extract_scope_filters(): "line CA01", "máy TMS-023-0001", "công đoạn X"
+  -> {"lineCode": ..., "equipmentCode": ..., "processCode": ...}
+- apply_scope_filters(): post-filter result rows on those keys (MES endpoints
+  do not all support them as query params; the template mapping drops them).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Any, Dict, Iterable, List, Optional
+
+_FACTORY_CACHE: Optional[set] = None
+
+
+def known_factory_codes() -> set:
+    global _FACTORY_CACHE
+    if _FACTORY_CACHE is None:
+        codes: set = set()
+        try:
+            m = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
+            if isinstance(m, dict):
+                codes = {str(k).strip().upper() for k in m.keys() if str(k).strip()}
+        except Exception:
+            codes = set()
+        _FACTORY_CACHE = codes
+    return _FACTORY_CACHE
+
+
+def is_factory_code(code: Any) -> bool:
+    known = known_factory_codes()
+    s = str(code or "").strip().upper()
+    if not s:
+        return False
+    return (s in known) if known else bool(re.fullmatch(r"[A-Z]{2,6}\d{1,4}", s))
+
+
+_LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?[:=]?\s*([A-Z]{2,6}\d{1,4})\b", re.IGNORECASE)
+_EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})\b", re.IGNORECASE)
+_PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})\b", re.IGNORECASE)
+
+
+# Ten line nguoi dung goi bang chu: "line Motor", "day chuyen Stator".
+_LINE_NAME_RE = re.compile(
+    r"\b(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s+([^\W\d_]{3,20})\b", re.IGNORECASE)
+# Tu dung sau "line" nhung KHONG phai ten line.
+_LINE_WORD_STOP = {
+    "theo", "nao", "n\u00e0o", "nay", "n\u00e0y", "cua", "c\u1ee7a", "tot", "t\u1ed1t", "kem", "k\u00e9m",
+    "nhat", "nh\u1ea5t", "trong", "tren", "tr\u00ean", "khac", "kh\u00e1c", "rieng", "ri\u00eang",
+    "chinh", "ch\u00ednh", "san", "s\u1ea3n", "tat", "t\u1ea5t", "moi", "m\u1ecdi", "tung", "t\u1eebng",
+    "code", "cac", "c\u00e1c", "nhung", "nh\u1eefng", "hom", "h\u00f4m", "thang", "th\u00e1ng",
+    "tuan", "tu\u1ea7n", "ngay", "ng\u00e0y", "nam", "n\u0103m", "the", "th\u1ebf", "thi", "th\u00ec",
+    "sao", "con", "c\u00f2n", "cho", "voi", "v\u1edbi", "and", "for", "with", "per", "all", "the",
+    "chuyen", "chuy\u1ec1n", "duoc", "\u0111\u01b0\u1ee3c", "dang", "\u0111ang", "bi", "b\u1ecb",
+}
+
+
+def extract_line_name(text: str) -> Optional[str]:
+    for m in _LINE_NAME_RE.finditer(str(text or "")):
+        w = m.group(1)
+        if w.lower() in _LINE_WORD_STOP:
+            continue
+        if re.fullmatch(r"[A-Z]{2,6}\d{1,4}", w.upper()):
+            continue
+        return w
+    return None
+
+
+# (nha may) -> {ma line: ten line}, hoc tu chinh du lieu MES tra ve.
+_LINE_NAMES: Dict[str, Dict[str, str]] = {}
+
+
+def _fold(s: str) -> str:
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", str(s or "")).replace("\u0111", "d").replace("\u0110", "D")
+    return "".join(ch for ch in t if unicodedata.category(ch) != "Mn").lower()
+
+
+def learn_line_names(rows: Any, factory: Any) -> None:
+    """Ghi nho cap (ma line, ten line) tu bat ky bang nao co ca hai."""
+    if not isinstance(rows, list):
+        return
+    book = _LINE_NAMES.setdefault(str(factory or "").upper(), {})
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        code, name = r.get("lineCode"), r.get("lineName")
+        ln = r.get("line")
+        if isinstance(ln, dict):
+            code, name = code or ln.get("code"), name or ln.get("name")
+        if code and name:
+            book[str(code).upper()] = str(name)
+
+
+def resolve_line_name(word: str, factory: Any) -> List[str]:
+    """Ten line nguoi dung goi -> cac ma line co ten chua tu do."""
+    w = _fold(word)
+    book = _LINE_NAMES.get(str(factory or "").upper(), {})
+    return sorted(c for c, n in book.items() if w and w in _fold(n))
+
+
+def extract_scope_filters(text: str) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    s = str(text or "")
+    m = _LINE_RE.search(s)
+    if m and not is_factory_code(m.group(1)):
+        out["lineCode"] = m.group(1).upper()
+    elif extract_line_name(s):
+        out["lineName"] = extract_line_name(s)
+    m = _EQUIP_RE.search(s)
+    if m:
+        out["equipmentCode"] = m.group(1).upper()
+    m = _PROCESS_RE.search(s)
+    if m:
+        out["processCode"] = m.group(1).upper()
+    return out
+
+
+_ROW_KEYS = {
+    "lineCode": ("line", "lineCode", "line_code", "lineName", "line_name"),
+    "equipmentCode": ("equipment", "equipmentCode", "equipment_code", "machine", "machineCode"),
+    "processCode": ("process", "processCode", "process_code", "processType"),
+}
+
+
+def _row_value(row: Dict[str, Any], keys: Iterable[str]) -> str:
+    for k in keys:
+        v = row.get(k)
+        if isinstance(v, dict):
+            v = v.get("code") or v.get("name")
+        if v not in (None, ""):
+            return str(v).strip().upper()
+    return ""
+
+
+def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    if not isinstance(rows, list) or not isinstance(filters, dict):
+        return rows
+    learn_line_names(rows, filters.get("factoryCode"))
+    # Ten line ("Motor") -> ma line. Khong khop gi thi bo qua bo loc, KHONG
+    # tra bang rong chi vi mot tu khong nhan ra.
+    if filters.get("lineName") and not filters.get("lineCode"):
+        word = str(filters.get("lineName"))
+        codes = set(resolve_line_name(word, filters.get("factoryCode")))
+        wf = _fold(word)
+        kept = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            code = str(_row_value(r, ("lineCode", "line", "line_code")) or "")
+            name = r.get("lineName") or r.get("line_name") or ""
+            if (code and code in codes) or (name and wf in _fold(name)):
+                kept.append(r)
+        if kept:
+            filters["lineCodes"] = sorted({str(_row_value(r, ("lineCode", "line", "line_code")))
+                                          for r in kept if _row_value(r, ("lineCode", "line", "line_code"))})
+            rows = kept
+        else:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Khong khop ten line %r voi du lieu (%s) -> giu nguyen bang",
+                word, filters.get("factoryCode"))
+    active = {k: str(filters.get(k)).strip().upper() for k in _ROW_KEYS if filters.get(k)}
+    if not active:
+        return rows
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        ok = True
+        for fk, want in active.items():
+            have = _row_value(r, _ROW_KEYS[fk])
+            if not have:
+                # Row has no such dimension (e.g. grouped without line) -> cannot
+                # assert a mismatch; keep it only when nothing else filters it.
+                continue
+            if have != want and not have.startswith(want):
+                ok = False
+                break
+        if ok:
+            out.append(r)
+    return out

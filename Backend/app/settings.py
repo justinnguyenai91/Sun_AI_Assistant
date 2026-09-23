@@ -66,9 +66,12 @@ class Settings(BaseModel):
     # ---- Security / Ops ----
     API_KEYS: list[str]
     ADMIN_KEYS: list[str] = []
+    GROQ_API_KEY: str | None = os.getenv("GROQ_API_KEY")
 
     RATE_LIMIT: int
     ALLOW_ORIGINS: list[str]
+    # Mau cho origin phat trien (LAN/localhost). De trong o production.
+    ALLOW_ORIGIN_REGEX: str | None = None
     PORT: int
 
     # ===============================
@@ -115,5 +118,6 @@ settings = Settings(
 
     RATE_LIMIT=int(_require("RATE_LIMIT")),
     ALLOW_ORIGINS=[o.strip() for o in _require("ALLOW_ORIGINS").split(",") if o.strip()],
+    ALLOW_ORIGIN_REGEX=(os.getenv("ALLOW_ORIGIN_REGEX") or "").strip() or None,
     PORT=int(_require("PORT")),
 )

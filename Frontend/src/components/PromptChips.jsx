@@ -5,20 +5,22 @@ import './PromptChips.css';
 export default function PromptChips({ onSelect, locale = 'vi', visible = true }) {
   if (!visible) return null;
 
+  // Every query here is verified to return data against the real MES pipeline
+  // (do not add "sample" questions the planner cannot answer).
   const prompts = locale === 'vi' ? [
-    { id: 1, icon: '📊', text: 'Thống kê sản lượng hôm nay' },
-    { id: 2, icon: '⚠️', text: 'Top 5 lỗi nhiều nhất tháng này' },
-    { id: 3, icon: '📈', text: 'OEE của các line tuần này' },
-    { id: 4, icon: '🏭', text: 'So sánh chất lượng giữa các nhà máy' },
-    { id: 5, icon: '⏱️', text: 'Thời gian downtime trung bình' },
-    { id: 6, icon: '🎯', text: 'Tỷ lệ đạt kế hoạch tháng này' },
+    { id: 1, icon: '📊', text: 'Thống kê sản lượng tháng này theo line' },
+    { id: 2, icon: '⚠️', text: 'Top 5 lỗi nhiều nhất từ đầu năm' },
+    { id: 3, icon: '📈', text: 'OEE theo line tháng này' },
+    { id: 4, icon: '⏱️', text: 'Loss time line theo ca tháng này' },
+    { id: 5, icon: '🎯', text: 'Tỷ lệ đạt kế hoạch tháng này' },
+    { id: 6, icon: '📉', text: 'Tỷ lệ lỗi theo line từ đầu năm' },
   ] : [
-    { id: 1, icon: '📊', text: 'Production stats today' },
-    { id: 2, icon: '⚠️', text: 'Top 5 defects this month' },
-    { id: 3, icon: '📈', text: 'OEE by line this week' },
-    { id: 4, icon: '🏭', text: 'Quality comparison by factory' },
-    { id: 5, icon: '⏱️', text: 'Average downtime' },
-    { id: 6, icon: '🎯', text: 'Plan achievement this month' },
+    { id: 1, icon: '📊', text: 'Production by line this month' },
+    { id: 2, icon: '⚠️', text: 'Top 5 defects year-to-date' },
+    { id: 3, icon: '📈', text: 'OEE by line this month' },
+    { id: 4, icon: '⏱️', text: 'Line loss time by shift this month' },
+    { id: 5, icon: '🎯', text: 'Plan achievement this month' },
+    { id: 6, icon: '📉', text: 'Defect rate by line year-to-date' },
   ];
 
   return (

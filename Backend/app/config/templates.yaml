@@ -698,15 +698,162 @@ templates:
     viz: table
 
   # Defect rate by line
+  # NOTE: defect counts MUST come from process-defect records (QC module).
+  # productionOrder.defectQty is not maintained at this customer -> always 0.
   - id: quality.defect_rate.line
     entity: defect
     action: statistic
     adapter: mes
     method: GET
-    endpoint: /productionOrder/search
-    params: [from, to, factoryPk, linePks]
+    endpoint: /process-defect/search-v2
+    params: [from, to, factoryPks, linePks]
     group_by: line
-    provides: [actual_production_qty, defect_count, defect_percent]
+    provides: [defect_count, defect_percent]
+    fixed_params:
+      pageSize: 5000
+      pageNumber: 0
+      size: 5000
+      page: 0
+    query_params:
+      from: from
+      to: to
+      factoryPks: factoryPks
+      linePks: linePks
+    dimension_fields:
+      date:
+        - processDefect.defectDate
+        - processDefect.defectTime
+        - defectDate
+        - date
+      line:
+        - processDefect.workStation.process.line.code
+        - processDefect.workStation.process.line.name
+        - line.code
+        - lineCode
+        - line_code
+    measure:
+      var: defect_count
+      op: sum
+      assume_one_if_missing: true
+      field:
+        - processDefect.defectQty
+        - processDefect.defect_qty
+        - defectQty
+        - defect_qty
+    viz: table
+
+  # Defect rate by month x line (e.g. "lỗi theo tháng theo line từ đầu năm")
+  - id: quality.defect_rate.month.line
+    entity: defect
+    action: statistic
+    adapter: mes
+    method: GET
+    endpoint: /process-defect/search-v2
+    params: [from, to, factoryPks, linePks]
+    group_by: [month, line]
+    provides: [defect_count, defect_percent]
+    fixed_params:
+      pageSize: 5000
+      pageNumber: 0
+      size: 5000
+      page: 0
+    query_params:
+      from: from
+      to: to
+      factoryPks: factoryPks
+      linePks: linePks
+    dimension_fields:
+      date:
+        - processDefect.defectDate
+        - processDefect.defectTime
+        - defectDate
+        - date
+      line:
+        - processDefect.workStation.process.line.code
+        - processDefect.workStation.process.line.name
+        - line.code
+        - lineCode
+        - line_code
+    measure:
+      var: defect_count
+      op: sum
+      assume_one_if_missing: true
+      field:
+        - processDefect.defectQty
+        - processDefect.defect_qty
+        - defectQty
+        - defect_qty
+    viz: table
+
+  # Wrapper: computed path so measure-based aggregation runs (raw path can't
+  # read the nested process-defect fields). Must appear BEFORE the source
+  # template so QueryBuilder picks it for group_by [line, symptom].
+  - id: kpi.defect.symptom.line
+    entity: defect
+    action: statistic
+    type: computed
+    group_by: [line, symptom]
+    provides: [defect_count]
+    steps:
+      - template_id: quality.defect.symptom.line
+        as: defects
+    formula:
+      metric: defect_count
+      formula: "defect_count"
+      variables:
+        defect_count: defects.defect_count
+    viz: table
+
+  # Defect breakdown by symptom x line ("lỗi nào xảy ra nhiều nhất ở line nào")
+  - id: quality.defect.symptom.line
+    entity: defect
+    action: statistic
+    adapter: mes
+    method: GET
+    endpoint: /process-defect/search-v2
+    params: [from, to, factoryPks, linePks]
+    group_by: [line, symptom]
+    provides: [defect_count]
+    order_by:
+      field: defect_count
+      direction: desc
+    limit: 20
+    fixed_params:
+      pageSize: 5000
+      pageNumber: 0
+      size: 5000
+      page: 0
+    query_params:
+      from: from
+      to: to
+      factoryPks: factoryPks
+      linePks: linePks
+    dimension_fields:
+      date:
+        - processDefect.defectDate
+        - processDefect.defectTime
+        - defectDate
+        - date
+      line:
+        - processDefect.workStation.process.line.code
+        - processDefect.workStation.process.line.name
+        - line.code
+        - lineCode
+        - line_code
+      symptom:
+        - processDefect.defectSymptomDetail.code
+        - processDefect.defectSymptomDetail.name
+        - processDefect.defectSymptomDetail.symptom.code
+        - processDefect.defectSymptomDetail.symptom.name
+    measure:
+      var: defect_count
+      op: sum
+      assume_one_if_missing: true
+      field:
+        - processDefect.defectQty
+        - processDefect.defect_qty
+        - defectQty
+        - defect_qty
     viz: table
 
   # Defect rate by model
@@ -715,23 +862,45 @@ templates:
     action: statistic
     adapter: mes
     method: GET
-    endpoint: /productionOrder/search
-    params: [from, to, factoryPk, modelId]
+    endpoint: /process-defect/search-v2
+    params: [from, to, factoryPks, modelId]
     group_by: model
-    provides: [actual_production_qty, defect_count, defect_percent]
+    provides: [defect_count, defect_percent]
+    fixed_params:
+      pageSize: 5000
+      pageNumber: 0
+      size: 5000
+      page: 0
+    query_params:
+      from: from
+      to: to
+      factoryPks: factoryPks
+      modelId: modelId
+    dimension_fields:
+      date:
+        - processDefect.defectDate
+        - processDefect.defectTime
+        - defectDate
+        - date
+      model:
+        - processDefect.productionOrder.modelId.code
+        - processDefect.productionOrder.modelId.name
+        - processDefect.material.code
+        - model.code
+        - modelCode
+        - model_code
+    measure:
+      var: defect_count
+      op: sum
+      assume_one_if_missing: true
+      field:
+        - processDefect.defectQty
+        - processDefect.defect_qty
+        - defectQty
+        - defect_qty
     viz: table
 
-  # OEE by line
-  - id: prod.oee.line
-    entity: production
-    action: statistic
-    adapter: mes
-    method: GET
-    endpoint: /productionOrder/search
-    params: [from, to, factoryPk, linePks]
-    group_by: line
-    provides: [plan_qty, actual_production_qty, defect_count, oee]
-    viz: table
+  # (retired) prod.oee.line — simplified PO-only OEE replaced by adapter: oee templates below
 
   # Yield rate by line
   - id: prod.yield.line
@@ -803,14 +972,44 @@ templates:
     action: statistic
     adapter: mes
     method: GET
-    endpoint: /processDefect/search
-    params: [from, to, factoryPk, linePks, symptomIds]
+    endpoint: /process-defect/search-v2
+    params: [from, to, factoryPks, linePks]
     group_by: symptom
     provides: [defect_count, defect_percent]
     order_by:
       field: defect_count
       direction: desc
     limit: 10
+    fixed_params:
+      pageSize: 5000
+      pageNumber: 0
+      size: 5000
+      page: 0
+    query_params:
+      from: from
+      to: to
+      factoryPks: factoryPks
+      linePks: linePks
+    dimension_fields:
+      date:
+        - processDefect.defectDate
+        - processDefect.defectTime
+        - defectDate
+        - date
+      symptom:
+        - processDefect.defectSymptomDetail.code
+        - processDefect.defectSymptomDetail.name
+        - processDefect.defectSymptomDetail.symptom.code
+        - processDefect.defectSymptomDetail.symptom.name
+    measure:
+      var: defect_count
+      op: sum
+      assume_one_if_missing: true
+      field:
+        - processDefect.defectQty
+        - processDefect.defect_qty
+        - defectQty
+        - defect_qty
     viz: table
 
   # Model comparison
@@ -841,4 +1040,198 @@ templates:
       variables:
         actual_production_qty: production.actual_production_qty
         defect_count: defects.defect_count
+    viz: table
+
+  # ============================================================
+  # Loss time & OEE — served by app/adapters/oee_service.py (adapter: oee)
+  # Sources: work-calendar, production/search-v2 (line loss), loss-time/machine,
+  # equipment-id, productionOrder, process-defect. Formulas approved 2026-08-21.
+  # ============================================================
+  - id: loss.machine.shift
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [equipment, shift]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_machine}
+    viz: table
+  - id: loss.machine
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [equipment]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_machine}
+    viz: table
+  - id: loss.machine.month
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [equipment, month]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_machine}
+    viz: table
+  - id: loss.line.shift
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [line, shift]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_line}
+    viz: table
+  - id: loss.line.month
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [line, month]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_line}
+    viz: table
+  - id: loss.line.process
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [line, processType]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_line}
+    viz: table
+  - id: loss.line
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: [line]
+    provides: [loss_minutes]
+    fixed_params: {view: loss_line}
+    viz: table
+  - id: loss.line.default
+    entity: loss_time
+    action: statistic
+    adapter: oee
+    group_by: null
+    provides: [loss_minutes]
+    fixed_params: {view: loss_line}
+    viz: table
+  - id: oee.line
+    entity: oee
+    action: statistic
+    adapter: oee
+    group_by: [line]
+    provides: [oee]
+    fixed_params: {view: oee}
+    viz: table
+  - id: oee.line.shift
+    entity: oee
+    action: statistic
+    adapter: oee
+    group_by: [line, shift]
+    provides: [oee]
+    fixed_params: {view: oee}
+    viz: table
+  - id: oee.line.month
+    entity: oee
+    action: statistic
+    adapter: oee
+    group_by: [line, month]
+    provides: [oee]
+    fixed_params: {view: oee}
+    viz: table
+  - id: oee.default
+    entity: oee
+    action: statistic
+    adapter: oee
+    group_by: null
+    provides: [oee]
+    fixed_params: {view: oee}
+    viz: table
+  # Can doi vat tu: "voi luong hang con lai co du khong?"
+  - id: supply.coverage.default
+    entity: material_coverage
+    action: statistic
+    adapter: supply
+    group_by: null
+    provides: [required_qty, available_qty, shortage_qty]
+    fixed_params: {view: coverage}
+    viz: table
+  # Goc nhin theo thoi gian / chung tu (adapter views)
+  - id: views.schedule.default
+    entity: production_schedule
+    action: statistic
+    adapter: views
+    group_by: null
+    provides: [plan_qty, actual_production_qty]
+    fixed_params: {view: schedule}
+    viz: table
+  - id: views.inbound.default
+    entity: inbound_delivery
+    action: statistic
+    adapter: views
+    group_by: null
+    provides: [delivery_qty]
+    fixed_params: {view: inbound}
+    viz: table
+  - id: views.pm.default
+    entity: maintenance_schedule
+    action: statistic
+    adapter: views
+    group_by: null
+    provides: [planned, done]
+    fixed_params: {view: pm_schedule}
+    viz: table
+  - id: views.reports.default
+    entity: inspection_report
+    action: statistic
+    adapter: views
+    group_by: null
+    provides: [report_file]
+    fixed_params: {view: reports}
+    viz: table
+  # Ton kho theo vat tu: kho / line / nha cung cap
+  - id: supply.stock.default
+    entity: inventory
+    action: statistic
+    adapter: supply
+    group_by: null
+    provides: [stock_qty]
+    fixed_params: {view: stock}
+    viz: table
+  # Nhu cau theo thanh pham (khong no BOM)
+  - id: supply.demand.default
+    entity: material_demand
+    action: statistic
+    adapter: supply
+    group_by: null
+    provides: [demand_qty]
+    fixed_params: {view: demand}
+    viz: table
+  - id: wh.gr.default
+    entity: goods_receipt
+    action: statistic
+    adapter: wh
+    group_by: null
+    provides: [plan_qty, actual_qty]
+    fixed_params: {view: gr}
+    viz: table
+  - id: wh.gi.default
+    entity: goods_issue
+    action: statistic
+    adapter: wh
+    group_by: null
+    provides: [plan_qty, actual_qty]
+    fixed_params: {view: gi}
+    viz: table
+  - id: wh.inspection.default
+    entity: inspection
+    action: statistic
+    adapter: wh
+    group_by: null
+    provides: [qty, ng_qty]
+    fixed_params: {view: inspection}
+    viz: table
+  - id: wh.pm.default
+    entity: maintenance
+    action: statistic
+    adapter: wh
+    group_by: null
+    provides: [planned, done]
+    fixed_params: {view: pm}
     viz: table

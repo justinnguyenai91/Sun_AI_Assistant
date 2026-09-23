@@ -8,12 +8,277 @@ entities:
       - productivity
       - output
       - production
+      - po
+      - sl
+      - sản lg
+      - lệnh sản xuất
+      - lenh san xuat
+      - production order
+      - work order
   defect:
     canonical: defect
     synonyms:
       - lỗi
       - defect
       - ppm
+  loss_time:
+    canonical: loss_time
+    synonyms:
+      - loss time
+      - losstime
+      - loss-time
+      - thời gian dừng
+      - thoi gian dung
+      - thời gian mất
+      - thoi gian mat
+      - downtime
+      - dừng máy
+      - dung may
+      - dừng line
+      - dung line
+  oee:
+    canonical: oee
+    # Kiem tra TRUOC moi entity khac: "san luong, takt, thoi gian van hanh de tinh OP"
+    # can bang OEE (co phut van hanh), khong phai bang san luong.
+    priority_synonyms:
+      - op
+      - oa
+      - oq
+      - availability
+      - performance
+      - thời gian vận hành
+      - thoi gian van hanh
+      - operating time
+      - thời gian làm việc
+      - thoi gian lam viec
+      - hiệu suất vận hành
+      - hieu suat van hanh
+    synonyms:
+      - oee
+      - overall equipment effectiveness
+      - hiệu suất thiết bị tổng thể
+      - hieu suat thiet bi tong the
+      - hiệu suất tổng thể
+      - hieu suat tong the
+  goods_receipt:
+    canonical: goods_receipt
+    synonyms:
+      - nhập kho
+      - nhap kho
+      - nhập hàng
+      - nhap hang
+      - goods receipt
+      - kế hoạch nhập
+      - ke hoach nhap
+  goods_issue:
+    canonical: goods_issue
+    synonyms:
+      - xuất kho
+      - xuat kho
+      - xuất hàng
+      - xuat hang
+      - giao hàng
+      - giao hang
+      - goods issue
+      - shipping
+      - kế hoạch xuất
+      - ke hoach xuat
+  inspection:
+    canonical: inspection
+    synonyms:
+      - iqc
+      - pqc
+      - oqc
+      - kiểm tra chất lượng
+      - kiem tra chat luong
+      - kiểm định
+      - kiem dinh
+      - inspection
+      - kiểm hàng
+      - kiem hang
+  material_coverage:
+    canonical: material_coverage
+    # Kiem tra truoc "san luong"/"nhap kho": cau "du hang de san xuat khong"
+    # co ca hai nhom tu, nhung y chinh la can doi vat tu.
+    priority_synonyms:
+      - đủ hàng
+      - du hang
+      - đủ vật tư
+      - du vat tu
+      - đủ nguyên vật liệu
+      - du nguyen vat lieu
+      - thiếu hàng
+      - thieu hang
+      - thiếu vật tư
+      - thieu vat tu
+      - thiếu nguyên vật liệu
+      - cân đối vật tư
+      - can doi vat tu
+      - cân đối tồn
+      - material coverage
+      - shortage
+      - đủ để sản xuất
+      - du de san xuat
+      - đủ để giao
+      - du de giao
+      - có đủ hay không
+      - co du hay khong
+      - có đủ không
+      - co du khong
+      - đủ hay không
+      - du hay khong
+      - còn đủ
+      - con du
+      - đủ dùng
+      - du dung
+    synonyms:
+      - coverage
+  inventory:
+    canonical: inventory
+    # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
+    # Uu tien: "ton tren line" co chu "line" nen bo viet lai de keo sang san luong.
+    priority_synonyms:
+      - tồn kho
+      - ton kho
+      - tồn trên line
+      - ton tren line
+      - tồn line
+      - ton line
+      - tồn ở nhà cung cấp
+      - ton o nha cung cap
+      - tồn ncc
+      - ton ncc
+      - hàng tồn
+      - hang ton
+    synonyms:
+      - tồn kho
+      - ton kho
+      - hàng tồn
+      - hang ton
+      - tồn trên line
+      - ton tren line
+      - tồn line
+      - ton line
+      - tồn ở nhà cung cấp
+      - ton o nha cung cap
+      - tồn ncc
+      - ton ncc
+      - inventory
+      - stock on hand
+      - nhập xuất tồn
+      - nhap xuat ton
+  material_demand:
+    canonical: material_demand
+    synonyms:
+      - demand forecast
+      - nhu cầu dự báo
+      - nhu cau du bao
+      - kế hoạch nhu cầu
+      - ke hoach nhu cau
+  production_schedule:
+    canonical: production_schedule
+    priority_synonyms:
+      - lịch sản xuất
+      - lich san xuat
+      - tiến độ lệnh sản xuất
+      - tien do lenh san xuat
+      - tiến độ các lệnh
+      - tien do cac lenh
+      - po đang chạy
+      - po dang chay
+      - lệnh đang chạy
+      - lenh dang chay
+      - lịch chạy line
+      - lich chay line
+      - lịch chạy máy
+      - gantt
+      - production schedule
+      - lệnh sản xuất đang chạy
+      - lenh san xuat dang chay
+      - lệnh nào đang chạy
+      - lenh nao dang chay
+      - lệnh nào trễ
+      - lenh nao tre
+    synonyms:
+      - lịch chạy
+      - schedule
+  inbound_delivery:
+    canonical: inbound_delivery
+    priority_synonyms:
+      - hàng đang về
+      - hang dang ve
+      - hàng sắp về
+      - hang sap ve
+      - lịch hàng về
+      - lich hang ve
+      - hàng về khi nào
+      - hang ve khi nao
+      - hàng đang trên đường
+      - hang dang tren duong
+      - inbound delivery
+      - lô hàng về
+      - lo hang ve
+      - eta hàng
+      - eta hang
+      - hàng nhập khẩu về
+      - hàng quá eta
+      - hang qua eta
+    synonyms:
+      - inbound
+      - eta
+  maintenance_schedule:
+    canonical: maintenance_schedule
+    priority_synonyms:
+      - lịch bảo trì
+      - lich bao tri
+      - lịch bảo dưỡng
+      - lich bao duong
+      - bảo trì sắp tới
+      - bao tri sap toi
+      - bảo trì quá hạn
+      - bao tri qua han
+      - máy nào chưa bảo trì
+      - may nao chua bao tri
+      - maintenance schedule
+      - pm sắp tới
+      - pm sap toi
+  inspection_report:
+    canonical: inspection_report
+    priority_synonyms:
+      - biên bản kiểm tra
+      - bien ban kiem tra
+      - biên bản iqc
+      - bien ban iqc
+      - biên bản oqc
+      - bien ban oqc
+      - biên bản pqc
+      - bien ban pqc
+      - phiếu kiểm tra
+      - phieu kiem tra
+      - báo cáo kiểm tra
+      - bao cao kiem tra
+      - file kiểm tra
+      - file kiem tra
+      - file đính kèm
+      - file dinh kem
+      - inspection report
+      - tải biên bản
+      - tai bien ban
+      - pdf kiểm tra
+    synonyms:
+      - biên bản
+      - bien ban
+  maintenance:
+    canonical: maintenance
+    synonyms:
+      - bảo trì
+      - bao tri
+      - bảo dưỡng
+      - bao duong
+      - maintenance
+      - pm plan
+      - kế hoạch bảo trì
+      - ke hoach bao tri
 actions:
   report:
     canonical: report
@@ -35,6 +300,24 @@ actions:
       - truy xuất
       - query
       - search
+      - liệt kê
+      - liet ke
+      - danh sách
+      - danh sach
+      - list
+      - chi tiết
+      - chi tiet
+      - detail
+      - details
+      - từng lệnh
+      - tung lenh
+      - raw data
+      - dữ liệu thô
+      - du lieu tho
+      - dữ liệu gốc
+      - du lieu goc
+      - theo lệnh sản xuất
+      - theo lenh san xuat
 
 # Group-by dimensions (add synonyms here instead of changing code)
 dimensions:
@@ -157,6 +440,82 @@ dimensions:
       - by process type
       - 공정
 
+  equipment:
+    canonical: equipment
+    synonyms:
+      # Tu TRAN: parse_group_by chi xet doan SAU chu "theo", nen "theo may"
+      # khong bao gio khop o do. Thieu no thi "dung may ... theo may" bi gom
+      # theo thang (eval A09, 18/09).
+      - máy
+      - may
+      - theo máy
+      - theo may
+      - từng máy
+      - tung may
+      - mỗi máy
+      - moi may
+      - của máy
+      - cua may
+      - machine
+      - by machine
+      - per machine
+      - equipment
+      - thiết bị
+      - thiet bi
+      - theo thiết bị
+
+  partner_type:
+    canonical: partner_type
+    synonyms:
+      - theo loại đối tác
+      - theo loai doi tac
+      - loại đối tác
+      - loai doi tac
+      - by partner type
+      - partner type
+  partner:
+    canonical: partner
+    synonyms:
+      - theo đối tác
+      - theo doi tac
+      - theo nhà cung cấp
+      - theo nha cung cap
+      - theo khách hàng
+      - theo khach hang
+      - by partner
+      - by vendor
+      - by customer
+      - đối tác
+      - doi tac
+      - từng đối tác
+      - tung doi tac
+  material:
+    canonical: material
+    synonyms:
+      - theo vật tư
+      - theo vat tu
+      - theo nguyên liệu
+      - theo nguyen lieu
+      - theo material
+      - by material
+      - từng vật tư
+      - tung vat tu
+      - vật tư
+      - vat tu
+      - material
+  qc_type:
+    canonical: qc_type
+    synonyms:
+      - theo loại kiểm tra
+      - theo loai kiem tra
+      - theo loại qc
+      - theo loai qc
+      - by qc type
+      - iqc pqc oqc
+      - loại kiểm tra
+      - loai kiem tra
+      - loại qc
+      - loai qc
   symptom:
     canonical: symptom
     synonyms:
@@ -201,6 +560,9 @@ metrics:
     unit: pcs
     entity: production
     missing_as_zero: true
+    # Raw MES field candidates (first numeric wins) — used when a computed-plan
+    # step lands on a template without a matching measure block.
+    source_fields: [planQty, plan_qty, targetQty, target_qty]
 
   actual_production_qty:
     canonical: actual_production_qty
@@ -220,6 +582,7 @@ metrics:
     unit: pcs
     entity: production
     missing_as_zero: true
+    source_fields: [actualQty, actual_qty, serialQty, serial_qty, qty, quantity]
 
   defect_count:
     canonical: defect_count
@@ -240,6 +603,7 @@ metrics:
     unit: pcs
     entity: defect
     missing_as_zero: true
+    source_fields: [defectQty, totalDefectQty, defect_qty, ngQty, ng_qty, defectCount, defect_count]
 
   good_qty:
     canonical: good_qty
@@ -442,12 +806,21 @@ metrics:
       - hiệu suất tổng thể
       - hieu suat tong the
     unit: percent
-    entity: production
+    entity: oee
     precision: 2
-    formula: "(performance_rate * quality_rate) / 100"
-    depends_on:
-      - performance_rate
-      - quality_rate
+    # Served by the OEE service (adapter: oee) with approved formulas:
+    # OA=(work-loss)/work, OP=sum(actual*tact/60)/operating, OQ=(actual-defect)/actual, OEE=OA*OP*OQ
+
+  loss_minutes:
+    canonical: loss_minutes
+    synonyms:
+      - loss minutes
+      - phút dừng
+      - phut dung
+      - số phút loss
+    unit: minutes
+    entity: loss_time
+    missing_as_zero: true
 
   # -----------------------------
   # Downtime & Loss Metrics

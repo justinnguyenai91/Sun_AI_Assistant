@@ -51,76 +51,33 @@ class MetricsComputer:
         except:
             return None
     
-    @staticmethod
-    def compute_efficiency(row: dict) -> Optional[float]:
-        """Calculate efficiency: (actualQty / planQty) * 100 (same as achievement)."""
-        return MetricsComputer.compute_achievement_rate(row)
-    
-    @staticmethod
-    def compute_oee(row: dict) -> Optional[float]:
-        """Calculate simplified OEE: availability * performance * quality."""
-        try:
-            # For now, use achievement as performance and yield as quality
-            achievement = MetricsComputer.compute_achievement_rate(row)
-            yield_rate = MetricsComputer.compute_yield_rate(row)
-            
-            if achievement is not None and yield_rate is not None:
-                # Assume 100% availability for simplified calculation
-                oee = (achievement / 100) * (yield_rate / 100) * 100
-                return round(oee, 2)
-            return None
-        except:
-            return None
-    
+    # DA BO compute_efficiency va compute_oee.
+    #   - "Hieu suat %" truoc day la BAN SAO y het "Ty le dat" (cung cong thuc
+    #     actual/plan) -> hai ten goi cho mot con so, nguoi doc tuong hai chi so.
+    #   - "OEE %" truoc day = Ty le dat x Chat luong voi Availability GIA DINH
+    #     100%, tuc khong he tinh thoi gian dung may -> KHONG phai OEE.
+    # OEE that (OA x OP x OQ) duoc ghep tu work-calendar + loss-time trong
+    # Planner._attach_real_oee, chi khi nha may co du lieu lich lam viec.
     @staticmethod
     def enrich_rows(rows: List[dict], locale: str = "vi") -> List[dict]:
-        """Add computed metrics to all rows with locale-aware column names."""
+        """Them chi so tinh san. Ten cot CO DINH, gia tri SO (xem app/columns.py);
+        nhan hien thi theo ngon ngu nam o response_blocks. `locale` giu lai cho
+        tuong thich, khong con anh huong ten cot."""
         if not rows:
             return rows
-        
-        # Determine if Vietnamese locale
-        is_vietnamese = locale.startswith("vi")
-        
+
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            
-            # Compute derived metrics
-            achievement = MetricsComputer.compute_achievement_rate(row)
-            if achievement is not None:
-                if is_vietnamese:
-                    row["Tỷ lệ đạt"] = f"{achievement}%"
-                else:
-                    row["Achievement %"] = f"{achievement}%"
-            
-            defect_rate = MetricsComputer.compute_defect_rate(row)
-            if defect_rate is not None:
-                if is_vietnamese:
-                    row["Lỗi %"] = f"{defect_rate}%"
-                else:
-                    row["Defect %"] = f"{defect_rate}%"
-            
-            yield_rate = MetricsComputer.compute_yield_rate(row)
-            if yield_rate is not None:
-                if is_vietnamese:
-                    row["Chất lượng %"] = f"{yield_rate}%"
-                else:
-                    row["Yield %"] = f"{yield_rate}%"
-            
-            efficiency = MetricsComputer.compute_efficiency(row)
-            if efficiency is not None:
-                if is_vietnamese:
-                    row["Hiệu suất %"] = f"{efficiency}%"
-                else:
-                    row["Efficiency %"] = f"{efficiency}%"
-            
-            oee = MetricsComputer.compute_oee(row)
-            if oee is not None:
-                if is_vietnamese:
-                    row["OEE %"] = f"{oee}%"
-                else:
-                    row["OEE %"] = f"{oee}%"
-        
+            # Template da tinh san (provides: plan_attainment_percent) -> khong ghi de
+            for key, fn in (("plan_attainment_percent", MetricsComputer.compute_achievement_rate),
+                            ("defect_percent", MetricsComputer.compute_defect_rate),
+                            ("yield_percent", MetricsComputer.compute_yield_rate)):
+                if row.get(key) in (None, ""):
+                    val = fn(row)
+                    if val is not None:
+                        row[key] = val
+
         return rows
 
 
@@ -128,7 +85,7 @@ class InsightsGenerator:
     """Generate proactive insights from MES data."""
     
     @staticmethod
-    def detect_trends(rows: List[dict], metric: str = "achievementRate") -> Optional[str]:
+    def detect_trends(rows: List[dict], metric: str = "plan_attainment_percent") -> Optional[str]:
         """Detect if metric is trending up or down."""
         if not rows or len(rows) < 3:
             return None
@@ -160,7 +117,7 @@ class InsightsGenerator:
             return None
     
     @staticmethod
-    def detect_anomalies(rows: List[dict], metric: str = "achievementRate", threshold_sigma: float = 2.0) -> List[dict]:
+    def detect_anomalies(rows: List[dict], metric: str = "plan_attainment_percent", threshold_sigma: float = 2.0) -> List[dict]:
         """Detect outliers using standard deviation."""
         if not rows or len(rows) < 5:
             return []
@@ -199,7 +156,7 @@ class InsightsGenerator:
             return []
     
     @staticmethod
-    def find_top_performers(rows: List[dict], metric: str = "achievementRate", top_n: int = 3) -> List[dict]:
+    def find_top_performers(rows: List[dict], metric: str = "plan_attainment_percent", top_n: int = 3) -> List[dict]:
         """Find top N rows by metric."""
         if not rows:
             return []
@@ -221,7 +178,7 @@ class InsightsGenerator:
             return []
     
     @staticmethod
-    def find_bottom_performers(rows: List[dict], metric: str = "achievementRate", bottom_n: int = 3) -> List[dict]:
+    def find_bottom_performers(rows: List[dict], metric: str = "plan_attainment_percent", bottom_n: int = 3) -> List[dict]:
         """Find bottom N rows by metric."""
         if not rows:
             return []
@@ -252,8 +209,13 @@ class InsightsGenerator:
         insights = []
         suggestions = []
         
-        # Detect trend
-        trend = InsightsGenerator.detect_trends(rows, "achievementRate")
+        # Xu huong chi co nghia khi bang co truc THOI GIAN; bang gom theo line
+        # (thu tu tuy y) ma noi "dang cai thien" la bia.
+        _tkey = next((k for k in ("date", "month", "week") if rows and isinstance(rows[0], dict) and k in rows[0]), None)
+        trend = None
+        if _tkey:
+            _by_time = sorted((r for r in rows if isinstance(r, dict)), key=lambda r: str(r.get(_tkey) or ""))
+            trend = InsightsGenerator.detect_trends(_by_time, "plan_attainment_percent")
         if trend:
             if trend == "improving":
                 msg = "Tỷ lệ đạt kế hoạch đang cải thiện" if is_vietnamese else "Achievement rate is improving"
@@ -265,11 +227,11 @@ class InsightsGenerator:
                 suggestions.append({"type": "action", "message": suggestion})
         
         # Detect anomalies
-        anomalies = InsightsGenerator.detect_anomalies(rows, "achievementRate")
+        anomalies = InsightsGenerator.detect_anomalies(rows, "plan_attainment_percent") if _tkey is None else []
         if anomalies:
             for anom in anomalies[:2]:  # Top 2 anomalies
                 row = anom["row"]
-                line_name = row.get("lineName") or row.get("lineId") or "Unknown"
+                line_name = row.get("lineName") or row.get("lineCode") or row.get("lineId") or "?"
                 if anom["deviation"] == "low":
                     msg = f"{line_name}: Hiệu suất thấp bất thường ({anom['value']:.1f}%)" if is_vietnamese else f"{line_name}: Unusually low performance ({anom['value']:.1f}%)"
                     insights.append({"type": "anomaly", "message": msg, "sentiment": "warning"})
@@ -277,19 +239,23 @@ class InsightsGenerator:
                     msg = f"{line_name}: Hiệu suất cao xuất sắc ({anom['value']:.1f}%)" if is_vietnamese else f"{line_name}: Excellent performance ({anom['value']:.1f}%)"
                     insights.append({"type": "anomaly", "message": msg, "sentiment": "positive"})
         
+        # Xep hang line chi khi bang co >= 2 line khac nhau va moi line mot dong
+        _lines = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in rows if isinstance(r, dict)]
+        _rank_ok = len(set(_lines)) >= 2 and len(set(_lines)) == len(_lines) and None not in _lines
+
         # Top performers
-        top_lines = InsightsGenerator.find_top_performers(rows, "achievementRate", 2)
+        top_lines = InsightsGenerator.find_top_performers(rows, "plan_attainment_percent", 2) if _rank_ok else []
         if top_lines:
-            line_names = [r.get("lineName") or r.get("lineId") for r in top_lines]
+            line_names = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in top_lines]
             line_names = [n for n in line_names if n]
             if line_names:
                 msg = f"Top performers: {', '.join(line_names)}" if not is_vietnamese else f"Dây chuyền tốt nhất: {', '.join(line_names)}"
                 insights.append({"type": "ranking", "message": msg, "sentiment": "positive"})
         
         # Bottom performers
-        bottom_lines = InsightsGenerator.find_bottom_performers(rows, "achievementRate", 2)
+        bottom_lines = InsightsGenerator.find_bottom_performers(rows, "plan_attainment_percent", 2) if _rank_ok else []
         if bottom_lines:
-            line_names = [r.get("lineName") or r.get("lineId") for r in bottom_lines]
+            line_names = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in bottom_lines]
             line_names = [n for n in line_names if n]
             if line_names:
                 msg = f"Cần cải thiện: {', '.join(line_names)}" if is_vietnamese else f"Need improvement: {', '.join(line_names)}"
@@ -299,7 +265,7 @@ class InsightsGenerator:
         
         # Overall statistics
         try:
-            achievement_values = [float(r.get("achievementRate")) for r in rows if r.get("achievementRate") is not None]
+            achievement_values = [float(r.get("plan_attainment_percent")) for r in rows if r.get("plan_attainment_percent") is not None]
             if achievement_values:
                 avg_achievement = statistics.mean(achievement_values)
                 if avg_achievement < 80:

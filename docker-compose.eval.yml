@@ -1,0 +1,16 @@
+# Chay Sun o che do EVAL: moi lenh goi MES di qua bo ghi/phat lai
+# (Backend/tests/eval/mes_recorder.py) thay vi goi thang MES.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d backend
+#
+# Tat cache de moi lan hoi deu goi that (luc ghi) va deu qua ban ghi (luc phat lai).
+services:
+  backend:
+    environment:
+      MES_FACTORY_BASE_URLS: '{"TMS":"http://host.docker.internal:8091","DJVN":"http://host.docker.internal:8092","FAC01_PROD":"http://host.docker.internal:8091","DJVN1_PROD":"http://host.docker.internal:8092"}'
+      MES_CACHE_TTL_LIVE: "0"
+      MES_CACHE_TTL_CLOSED: "0"
+      OEE_CACHE_TTL: "0"
+      TOOL_SCHEMA_ENABLED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

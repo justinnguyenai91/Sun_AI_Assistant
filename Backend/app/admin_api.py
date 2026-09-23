@@ -1,0 +1,546 @@
+"""API quan tri: bao cao su dung token va tinh phi.
+
+Trang nay KHONG nam trong MES. Bao ve bang ADMIN_API_KEY rieng (khac hoan toan
+voi API key cua chat) — ai co key chat cua MES cung khong xem duoc bao cao phi.
+
+Tinh tien:
+  - Bang gia co hieu luc theo thoi gian (pricing_plan.effective_from). Moi ngay
+    su dung ap dung bang gia moi nhat co effective_from <= ngay do. Doi gia giua
+    ky thi cac ngay truoc van tinh gia cu.
+  - Gia niem yet cho 1 TRIEU token, tach gia token vao (prompt) va token ra
+    (completion) — dung cach cac nha cung cap LLM tinh.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import os
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import delete, func, select
+
+router = APIRouter()
+
+_GROUPS = {
+    "user": ["user_id", "user_name"],
+    "day": ["usage_date"],
+    "user_day": ["user_id", "user_name", "usage_date"],
+    "factory": ["factory_code"],
+    "purpose": ["purpose"],
+    "provider": ["provider", "model"],
+    "channel": ["channel"],
+    "month": ["usage_month"],
+    "year": ["usage_year"],
+    "factory_month": ["factory_code", "usage_month"],
+    "key": ["key_ref"],
+}
+
+# Nhan tieng Viet cho tung loai cau (purpose) — de bang bao cao doc duoc.
+_PURPOSE_LABELS = {
+    "analysis": "Nhận xét / phân tích",
+    "qa": "Hỏi đáp trên bảng đã xem",
+    "rewriter": "Viết lại câu hỏi",
+    "intent": "Hiểu ý câu hỏi",
+    "chat": "Trò chuyện / ngoài dữ liệu",
+}
+
+
+def _require_admin(authorization: Optional[str], x_admin_key: Optional[str]) -> None:
+    expected = (os.getenv("ADMIN_API_KEY") or "").strip()
+    if not expected:
+        raise HTTPException(503, "Chua cau hinh ADMIN_API_KEY: trang bao cao dang tat.")
+    got = (x_admin_key or "").strip()
+    if not got and authorization and authorization.lower().startswith("bearer "):
+        got = authorization.split(" ", 1)[1].strip()
+    if got != expected:
+        raise HTTPException(403, "Sai admin key.")
+
+
+def _range(date_from: Optional[str], date_to: Optional[str]) -> tuple:
+    today = date.today()
+    d_to = date_to or today.isoformat()
+    d_from = date_from or (today.replace(day=1)).isoformat()
+    if d_from > d_to:
+        d_from, d_to = d_to, d_from
+    return d_from, d_to
+
+
+async def _pricing_plans(db) -> List[Any]:
+    from app.models.conversation import PricingPlan
+
+    res = await db.execute(select(PricingPlan).order_by(PricingPlan.effective_from.asc(), PricingPlan.id.asc()))
+    return list(res.scalars().all())
+
+
+def _price_for(plans: List[Any], day: str) -> Optional[Any]:
+    chosen = None
+    for p in plans:
+        if p.effective_from <= day:
+            chosen = p
+        else:
+            break
+    return chosen
+
+
+def _cost(plans: List[Any], day: str, pt: int, ct: int) -> Decimal:
+    p = _price_for(plans, day)
+    if not p:
+        return Decimal("0")
+    return (Decimal(pt) * Decimal(p.price_input_per_1m or 0)
+            + Decimal(ct) * Decimal(p.price_output_per_1m or 0)) / Decimal(1_000_000)
+
+
+# --------------------------------------------------------------------- tong hop
+async def _summary(date_from: str, date_to: str, group_by: str, user_id: Optional[str],
+                   factory: Optional[str], provider: Optional[str]) -> Dict[str, Any]:
+    from app.models.conversation import LlmUsage, RequestLog
+    from app.models.database import get_db_session
+    from app.usage import meter
+
+    await meter.flush_now()  # dua log dang cho vao DB de bao cao khong bi tre
+    keys = _GROUPS.get(group_by) or _GROUPS["user"]
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        plans = await _pricing_plans(db)
+
+        # Gom theo (nhom, ngay) de ap dung dung bang gia tung ngay, roi cong len.
+        def _col(name):
+            # usage_month / usage_year khong co trong bang: cat tu usage_date.
+            if name == "usage_month":
+                return func.substr(LlmUsage.usage_date, 1, 7).label("usage_month")
+            if name == "usage_year":
+                return func.substr(LlmUsage.usage_date, 1, 4).label("usage_year")
+            return getattr(LlmUsage, name)
+
+        cols = [_col(k) for k in keys if k != "usage_date"] + [LlmUsage.usage_date]
+        q = (select(*cols,
+                    func.sum(LlmUsage.prompt_tokens), func.sum(LlmUsage.completion_tokens),
+                    func.count(LlmUsage.id))
+             .where(LlmUsage.usage_date >= date_from, LlmUsage.usage_date <= date_to)
+             .group_by(*cols))
+        if user_id:
+            q = q.where(LlmUsage.user_id == user_id)
+        if factory:
+            q = q.where(LlmUsage.factory_code == factory)
+        if provider:
+            q = q.where(LlmUsage.provider == provider)
+        res = await db.execute(q)
+
+        agg: Dict[tuple, Dict[str, Any]] = {}
+        no_price_days = set()
+        currency = None
+        for row in res.all():
+            vals = list(row)
+            cnt = int(vals.pop() or 0)
+            ct = int(vals.pop() or 0)
+            pt = int(vals.pop() or 0)
+            day = vals.pop()
+            group_vals = dict(zip([k for k in keys if k != "usage_date"], vals))
+            if "usage_date" in keys:
+                group_vals["usage_date"] = day
+            gk = tuple(group_vals.get(k) for k in keys)
+            rec = agg.setdefault(gk, {**group_vals, "prompt_tokens": 0, "completion_tokens": 0,
+                                      "total_tokens": 0, "llm_calls": 0, "cost": Decimal("0")})
+            rec["prompt_tokens"] += pt
+            rec["completion_tokens"] += ct
+            rec["total_tokens"] += pt + ct
+            rec["llm_calls"] += cnt
+            rec["cost"] += _cost(plans, day, pt, ct)
+            p = _price_for(plans, day)
+            if p is None:
+                no_price_days.add(day)
+            else:
+                currency = currency or p.currency
+
+        # So cau hoi (request) theo cung nhom
+        # Mot cau hoi co the dung nhieu key -> bang cau hoi khong co cot key.
+        if "key_ref" in keys:
+            req_counts = {}
+        else:
+            req_counts = None
+
+        def _rcol(name):
+            if name == "usage_month":
+                return func.substr(RequestLog.usage_date, 1, 7).label("usage_month")
+            if name == "usage_year":
+                return func.substr(RequestLog.usage_date, 1, 4).label("usage_year")
+            return getattr(RequestLog, name)
+
+        if req_counts is None:
+            req_cols = [_rcol(k) for k in keys]
+            rq = (select(*req_cols, func.count(RequestLog.id))
+                  .where(RequestLog.usage_date >= date_from, RequestLog.usage_date <= date_to)
+                  .group_by(*req_cols))
+            if user_id:
+                rq = rq.where(RequestLog.user_id == user_id)
+            if factory:
+                rq = rq.where(RequestLog.factory_code == factory)
+            req_counts = {tuple(r[:-1]): int(r[-1] or 0) for r in (await db.execute(rq)).all()}
+
+    rows = []
+    for gk, rec in agg.items():
+        rec["requests"] = req_counts.get(gk, 0)
+        rec["cost"] = float(round(rec["cost"], 2))
+        rows.append(rec)
+    for gk, n in req_counts.items():  # nhom co cau hoi nhung khong goi LLM
+        if gk not in agg:
+            rows.append({**dict(zip(keys, gk)), "prompt_tokens": 0, "completion_tokens": 0,
+                         "total_tokens": 0, "llm_calls": 0, "cost": 0.0, "requests": n})
+    rows.sort(key=lambda r: (-r["total_tokens"], str(r.get("usage_date") or "")))
+    totals = {
+        "requests": sum(r["requests"] for r in rows),
+        "llm_calls": sum(r["llm_calls"] for r in rows),
+        "prompt_tokens": sum(r["prompt_tokens"] for r in rows),
+        "completion_tokens": sum(r["completion_tokens"] for r in rows),
+        "total_tokens": sum(r["total_tokens"] for r in rows),
+        "cost": round(sum(r["cost"] for r in rows), 2),
+        "users": len({r.get("user_id") for r in rows if "user_id" in r}) if "user_id" in keys else None,
+    }
+    return {"from": date_from, "to": date_to, "group_by": group_by, "currency": currency or "VND",
+            "rows": rows, "totals": totals,
+            "days_without_price": sorted(no_price_days)}
+
+
+@router.get("/admin/api/usage/summary")
+async def usage_summary(
+    date_from: Optional[str] = Query(None, alias="from"),
+    date_to: Optional[str] = Query(None, alias="to"),
+    group_by: str = "user",
+    user_id: Optional[str] = None,
+    factory: Optional[str] = None,
+    provider: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    x_admin_key: Optional[str] = Header(None),
+):
+    _require_admin(authorization, x_admin_key)
+    f, t = _range(date_from, date_to)
+    return await _summary(f, t, group_by, user_id, factory, provider)
+
+
+@router.get("/admin/api/usage/export.csv")
+async def usage_export(
+    date_from: Optional[str] = Query(None, alias="from"),
+    date_to: Optional[str] = Query(None, alias="to"),
+    group_by: str = "user_day",
+    user_id: Optional[str] = None,
+    factory: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+    x_admin_key: Optional[str] = Header(None),
+):
+    _require_admin(authorization, x_admin_key)
+    f, t = _range(date_from, date_to)
+    data = await _summary(f, t, group_by, user_id, factory, None)
+    buf = io.StringIO()
+    cols = [k for k in (_GROUPS.get(group_by) or _GROUPS["user"])] + [
+        "requests", "llm_calls", "prompt_tokens", "completion_tokens", "total_tokens", "cost"]
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in data["rows"]:
+        w.writerow([r.get(c, "") for c in cols])
+    w.writerow([])
+    w.writerow(["TONG", "", "", data["totals"]["requests"], data["totals"]["llm_calls"],
+                data["totals"]["prompt_tokens"], data["totals"]["completion_tokens"],
+                data["totals"]["total_tokens"], data["totals"]["cost"]])
+    # BOM de Excel doc dung tieng Viet
+    body = "﻿" + buf.getvalue()
+    name = f"sun-usage-{f}-{t}-{group_by}.csv"
+    return Response(content=body.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/admin/api/usage/logs")
+async def usage_logs(
+    date_from: Optional[str] = Query(None, alias="from"),
+    date_to: Optional[str] = Query(None, alias="to"),
+    user_id: Optional[str] = None,
+    limit: int = 200,
+    offset: int = 0,
+    authorization: Optional[str] = Header(None),
+    x_admin_key: Optional[str] = Header(None),
+):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import RequestLog
+    from app.models.database import get_db_session
+    from app.usage import meter
+
+    await meter.flush_now()
+    f, t = _range(date_from, date_to)
+    limit = max(1, min(int(limit), 1000))
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        plans = await _pricing_plans(db)
+        q = (select(RequestLog)
+             .where(RequestLog.usage_date >= f, RequestLog.usage_date <= t)
+             .order_by(RequestLog.id.desc()).limit(limit).offset(max(0, int(offset))))
+        cq = select(func.count(RequestLog.id)).where(RequestLog.usage_date >= f, RequestLog.usage_date <= t)
+        if user_id:
+            q = q.where(RequestLog.user_id == user_id)
+            cq = cq.where(RequestLog.user_id == user_id)
+        items = list((await db.execute(q)).scalars().all())
+        total = int((await db.execute(cq)).scalar() or 0)
+    return {
+        "from": f, "to": t, "total": total, "limit": limit, "offset": offset,
+        "items": [{
+            "id": r.id, "created_at": r.created_at.isoformat() + "Z" if r.created_at else None,
+            "usage_date": r.usage_date, "request_id": r.request_id, "user_id": r.user_id,
+            "user_name": r.user_name, "factory_code": r.factory_code, "channel": r.channel,
+            "question": r.question, "answer_kind": r.answer_kind, "entity": r.entity,
+            "result_rows": r.result_rows, "error_code": r.error_code,
+            "prompt_tokens": r.prompt_tokens, "completion_tokens": r.completion_tokens,
+            "total_tokens": r.total_tokens, "llm_calls": r.llm_calls, "latency_ms": r.latency_ms,
+            "cost": float(round(_cost(plans, r.usage_date, r.prompt_tokens, r.completion_tokens), 4)),
+        } for r in items],
+    }
+
+
+@router.get("/admin/api/usage/users")
+async def usage_users(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import RequestLog
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        res = await db.execute(
+            select(RequestLog.user_id, func.max(RequestLog.user_name), func.count(RequestLog.id))
+            .group_by(RequestLog.user_id).order_by(func.count(RequestLog.id).desc()))
+        return {"items": [{"user_id": u, "user_name": n, "requests": int(c or 0)} for u, n, c in res.all()]}
+
+
+# ------------------------------------------------------------------ bang gia
+@router.get("/admin/api/pricing")
+async def pricing_list(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        plans = await _pricing_plans(db)
+    return {"items": [{
+        "id": p.id, "effective_from": p.effective_from,
+        "price_input_per_1m": float(p.price_input_per_1m or 0),
+        "price_output_per_1m": float(p.price_output_per_1m or 0),
+        "currency": p.currency, "note": p.note,
+    } for p in plans]}
+
+
+@router.post("/admin/api/pricing")
+async def pricing_create(payload: Dict[str, Any], authorization: Optional[str] = Header(None),
+                         x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import PricingPlan
+    from app.models.database import get_db_session
+
+    eff = str(payload.get("effective_from") or "").strip()
+    try:
+        date.fromisoformat(eff)
+    except ValueError:
+        raise HTTPException(400, "effective_from phai co dang YYYY-MM-DD")
+    try:
+        pin = Decimal(str(payload.get("price_input_per_1m", 0)))
+        pout = Decimal(str(payload.get("price_output_per_1m", 0)))
+    except Exception:
+        raise HTTPException(400, "Gia phai la so")
+    if pin < 0 or pout < 0:
+        raise HTTPException(400, "Gia khong duoc am")
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        p = PricingPlan(effective_from=eff, price_input_per_1m=pin, price_output_per_1m=pout,
+                        currency=str(payload.get("currency") or "VND")[:10],
+                        note=(str(payload.get("note") or "")[:300] or None))
+        db.add(p)
+        await db.flush()
+        new_id = p.id
+    return {"id": new_id, "ok": True}
+
+
+@router.delete("/admin/api/pricing/{plan_id}")
+async def pricing_delete(plan_id: int, authorization: Optional[str] = Header(None),
+                         x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import PricingPlan
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        await db.execute(delete(PricingPlan).where(PricingPlan.id == plan_id))
+    return {"ok": True}
+
+
+# -------------------------------------------------------------- trang bao cao
+# ===================================================================== G6.1
+@router.get("/admin/api/keys")
+async def llm_keys(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    """Danh sach key Groq dang dung: nhan (neu co ghi trong groq_keys.txt) va
+    con dang bi cho nghi bao lau. Groq KHONG cho tra key thuoc tai khoan nao,
+    nen nhan phai tu ghi tay."""
+    _require_admin(authorization, x_admin_key)
+    from app.ai import groq_keys
+
+    return {"items": groq_keys.keys_overview()}
+
+
+@router.get("/admin/api/providers")
+async def provider_prices(authorization: Optional[str] = Header(None),
+                          x_admin_key: Optional[str] = Header(None)):
+    """Bang gia niem yet cua cac nha cung cap (do nguoi dung tu nhap)."""
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import ProviderPrice
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        res = await db.execute(select(ProviderPrice).order_by(ProviderPrice.provider, ProviderPrice.model))
+        return {"items": [{"id": p.id, "provider": p.provider, "model": p.model,
+                           "price_input_per_1m": float(p.price_input_per_1m),
+                           "price_output_per_1m": float(p.price_output_per_1m),
+                           "currency": p.currency, "note": p.note} for p in res.scalars().all()]}
+
+
+@router.post("/admin/api/providers")
+async def provider_price_create(payload: Dict[str, Any], authorization: Optional[str] = Header(None),
+                                x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import ProviderPrice
+    from app.models.database import get_db_session
+
+    provider = str(payload.get("provider") or "").strip()
+    model = str(payload.get("model") or "").strip()
+    if not provider or not model:
+        raise HTTPException(400, "Thieu ten nha cung cap hoac model.")
+    try:
+        pi = Decimal(str(payload.get("price_input_per_1m") or 0))
+        po = Decimal(str(payload.get("price_output_per_1m") or 0))
+    except Exception:
+        raise HTTPException(400, "Gia khong hop le.")
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        row = ProviderPrice(provider=provider, model=model, price_input_per_1m=pi,
+                            price_output_per_1m=po,
+                            currency=str(payload.get("currency") or "USD").strip().upper(),
+                            note=(str(payload.get("note")).strip() if payload.get("note") else None))
+        db.add(row)
+        await db.commit()
+        return {"ok": True, "id": row.id}
+
+
+@router.delete("/admin/api/providers/{row_id}")
+async def provider_price_delete(row_id: int, authorization: Optional[str] = Header(None),
+                                x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import ProviderPrice
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        await db.execute(delete(ProviderPrice).where(ProviderPrice.id == row_id))
+        await db.commit()
+        return {"ok": True}
+
+
+@router.get("/admin/api/usage/compare")
+async def usage_compare(
+    date_from: Optional[str] = Query(None, alias="from"),
+    date_to: Optional[str] = Query(None, alias="to"),
+    usd_vnd: float = Query(0, description="Ty gia de quy ve VND; 0 = giu nguyen tien te goc"),
+    users_target: int = Query(32, description="So nguoi dung de du bao chi phi"),
+    authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None),
+):
+    """Cung luong token THAT da dung -> chi phi neu thue tung nha cung cap.
+
+    Tra loi thang cau hoi "thue ben nao re hon, chenh bao nhieu", va du bao khi
+    mo rong len N nguoi dung.
+    """
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import LlmUsage, ProviderPrice, RequestLog
+    from app.models.database import get_db_session
+    from app.usage import meter
+
+    await meter.flush_now()
+    f, t = _range(date_from, date_to)
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        q = (select(LlmUsage.purpose, func.sum(LlmUsage.prompt_tokens),
+                    func.sum(LlmUsage.completion_tokens), func.count(LlmUsage.id))
+             .where(LlmUsage.usage_date >= f, LlmUsage.usage_date <= t)
+             .group_by(LlmUsage.purpose))
+        by_purpose = [{"purpose": (r[0] or "khac"),
+                       "label": _PURPOSE_LABELS.get(r[0] or "", r[0] or "khac"),
+                       "prompt_tokens": int(r[1] or 0), "completion_tokens": int(r[2] or 0),
+                       "llm_calls": int(r[3] or 0)} for r in (await db.execute(q)).all()]
+
+        n_users = (await db.execute(
+            select(func.count(func.distinct(RequestLog.user_id)))
+            .where(RequestLog.usage_date >= f, RequestLog.usage_date <= t,
+                   RequestLog.user_id.isnot(None)))).scalar() or 0
+        n_requests = (await db.execute(
+            select(func.count(RequestLog.id))
+            .where(RequestLog.usage_date >= f, RequestLog.usage_date <= t))).scalar() or 0
+        prices = (await db.execute(select(ProviderPrice)
+                                   .order_by(ProviderPrice.provider, ProviderPrice.model))).scalars().all()
+
+    pt = sum(x["prompt_tokens"] for x in by_purpose)
+    ct = sum(x["completion_tokens"] for x in by_purpose)
+    days = max(1, (date.fromisoformat(t) - date.fromisoformat(f)).days + 1)
+
+    def _conv(v: Decimal, cur: str) -> tuple:
+        if usd_vnd and cur.upper() == "USD":
+            return float(round(v * Decimal(str(usd_vnd)), 0)), "VND"
+        return float(round(v, 4)), cur.upper()
+
+    rows = []
+    for p in prices:
+        cost = (Decimal(pt) / Decimal(1_000_000) * p.price_input_per_1m
+                + Decimal(ct) / Decimal(1_000_000) * p.price_output_per_1m)
+        val, cur = _conv(cost, p.currency)
+        per_user = val / n_users if n_users else None
+        per_month = val / days * 30
+        rows.append({
+            "provider": p.provider, "model": p.model, "currency": cur,
+            "price_input_per_1m": float(p.price_input_per_1m),
+            "price_output_per_1m": float(p.price_output_per_1m),
+            "cost_period": val,
+            "cost_per_user": round(per_user, 4) if per_user is not None else None,
+            "cost_per_request": round(val / n_requests, 4) if n_requests else None,
+            "cost_per_month_now": round(per_month, 2),
+            # Du bao: giu nguyen muc dung trung binh moi nguoi, nhan len N nguoi.
+            "cost_per_month_at_target": (round(per_month / n_users * users_target, 2)
+                                         if n_users else None),
+            "note": p.note,
+        })
+    rows.sort(key=lambda r: (r["currency"], r["cost_period"]))
+    cheapest = rows[0] if rows else None
+    for r in rows:
+        if cheapest and r["currency"] == cheapest["currency"] and cheapest["cost_period"]:
+            r["vs_cheapest_pct"] = round((r["cost_period"] / cheapest["cost_period"] - 1) * 100, 1)
+
+    by_purpose.sort(key=lambda x: -(x["prompt_tokens"] + x["completion_tokens"]))
+    return {"from": f, "to": t, "days": days, "users": n_users, "requests": n_requests,
+            "prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct,
+            "tokens_per_request": round((pt + ct) / n_requests, 1) if n_requests else 0,
+            "users_target": users_target, "usd_vnd": usd_vnd,
+            "by_purpose": by_purpose, "providers": rows,
+            "hint": ("Chua nhap bang gia nha cung cap nao — vao tab 'So sanh nha cung cap' de them."
+                     if not rows else None)}
+
+
+@router.get("/admin/usage", response_class=HTMLResponse)
+async def usage_page():
+    page = Path(__file__).parent / "static" / "usage_report.html"
+    return HTMLResponse(page.read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-store"})

@@ -145,9 +145,12 @@ function App() {
     if (session) {
       setCurrentSessionId(sessionId);
       setMessages(session.messages || []);
-      // Try to restore factory codes from session messages
+      // Try to restore factory codes from session messages.
+      // Only scan USER messages: AI tables are full of line/model codes
+      // (MO01, BA00, CA01...) that the factory regex would match.
       const factoryCodes = [];
       session.messages.forEach((msg) => {
+        if (msg.sender !== "user") return;
         const codes = detectFactoryCodes(msg.text || msg.content || "");
         codes.forEach((code) => {
           if (!factoryCodes.includes(code)) {
@@ -166,26 +169,39 @@ function App() {
     }
   };
 
+  // Codes that are really factories. Line/model codes (CA01, MO01, BA00...) match the
+  // same shape, so a bare regex would send factoryCode=CA01 to the MES (-> error 601).
+  // TMS/DJVN = MES production (qua tunnel); *_CLOUD = MES test trên 113.
+  // Mã gửi cho MES vẫn là FAC01/DJVN1 — backend tự quy đổi (factory_registry.py).
+  const KNOWN_FACTORY_CODES = ["TMS", "DJVN", "FAC01_CLOUD", "DJVN1_CLOUD",
+    "FAC01", "DJVN1", "FAC01_TEST", "DJVN1_TEST", "FAC01_PROD", "DJVN1_PROD"];
   const detectFactoryCodes = (text) => {
     const up = String(text || "").toUpperCase();
-    const matches = up.match(/\b[A-Z]{2,6}\d{1,4}\b/g);
+    // Chỉ khớp đúng mã đã biết, dài trước ngắn sau, và KHÔNG khớp khi theo sau là "-"
+    // (mã máy "TMS-023-0001" không được hiểu thành nhà máy TMS).
+    const pattern = [...KNOWN_FACTORY_CODES].sort((a, b) => b.length - a.length).join("|");
+    const matches = up.match(new RegExp(`\\b(?:${pattern})\\b(?!-)`, "g"));
     if (!matches || matches.length === 0) return [];
     const out = [];
     const seen = new Set();
     matches.forEach((m) => {
       const s = String(m || "").trim();
-      if (!s || seen.has(s)) return;
+      if (!s || seen.has(s) || !KNOWN_FACTORY_CODES.includes(s)) return;
       seen.add(s);
       out.push(s);
     });
     return out;
   };
 
+
   const looksLikeDataRequest = (text) => {
     const s = String(text || "").toLowerCase();
-    // Keep it broad; backend still decides exact intent.
-    return /\b(th\u1ed1ng k\u00ea|t\u1ed5ng h\u1ee3p|b\u00e1o c\u00e1o|s\u1ea3n l\u01b0\u1ee3ng|yield|defect|productivity|statistic|report|output|l\u1ea5y\s+d\u1eef\s+li\u1ec7u|fetch\s+data)\b/.test(s);
+    // Broad on purpose (backend still decides intent) and bilingual: an English
+    // question used to slip through without factory context and got answered
+    // from the default MES, which may not be the factory the user meant.
+    return /(thống kê|tổng hợp|báo cáo|sản lượng|chất lượng|tỷ lệ|lỗi|loss time|oee|nhập kho|xuất kho|bảo trì|kiểm tra|lấy dữ liệu|statistic|report|production|output|yield|defect|productivity|quality|loss|maintenance|inspection|receipt|issue|fetch data|show me)/.test(s);
   };
+
 
   const normalizeGroupBy = (gb) => {
     if (!gb) return [];
@@ -306,10 +322,10 @@ function App() {
     if (has(/tact|takt|chu\s*kỳ|chu\s*ky/i)) out.push("avgTactTime", "tactTime", "Tact trung bình");
     
     // OEE and related KPIs
-    if (has(/\boee\b/i)) out.push("oee", "OEE", "OEE %", "oee_percent");
-    if (has(/chất\s*lượng|chat\s*luong|quality/i)) out.push("quality", "quality_rate", "Chất lượng %");
+    if (has(/\boee\b/i)) out.push("oee", "OEE", "OEE %", "oee_percent", "oee_pct");
+    if (has(/chất\s*lượng|chat\s*luong|quality/i)) out.push("quality", "quality_rate", "Chất lượng %", "yield_percent");
     if (has(/hiệu\s*suất|hieu\s*suat|performance|efficiency/i)) out.push("performance", "performance_rate", "efficiency", "Hiệu suất %");
-    if (has(/tỷ\s*lệ\s*đạt|ty\s*le\s*dat|achievement|yield/i)) out.push("yield", "yieldRate", "Tỷ lệ đạt");
+    if (has(/tỷ\s*lệ\s*đạt|ty\s*le\s*dat|achievement|yield/i)) out.push("yield", "yieldRate", "Tỷ lệ đạt", "plan_attainment_percent");
 
     return Array.from(new Set(out));
   };
@@ -375,6 +391,9 @@ function App() {
       const codes = Array.isArray(ctxFactoryCodes) ? ctxFactoryCodes.filter(Boolean).map(String) : [];
       if (codes.length === 1) ctx.factoryCode = codes[0];
       if (codes.length > 1) ctx.factoryCodes = codes;
+      // Session id keeps backend conversation context (follow-up questions) alive
+      if (currentSessionId) ctx.session_id = String(currentSessionId);
+      if (nextLocale) ctx.locale = String(nextLocale);
       let resp;
       try {
         resp = await fetch(`${BASE_URL}/analyze`, {
@@ -826,13 +845,13 @@ function App() {
     }
     
     // OEE and KPIs
-    if (has(/\boee\b/i)) cols.push("oee", "OEE", "OEE %", "oee_percent");
-    if (has(/chất\s*lượng|chat\s*luong|quality/i)) cols.push("quality", "quality_rate", "Chất lượng %");
+    if (has(/\boee\b/i)) cols.push("oee", "OEE", "OEE %", "oee_percent", "oee_pct");
+    if (has(/chất\s*lượng|chat\s*luong|quality/i)) cols.push("quality", "quality_rate", "Chất lượng %", "yield_percent");
     if (has(/hiệu\s*suất|hieu\s*suat|performance|efficiency/i)) cols.push("performance", "performance_rate", "efficiency", "Hiệu suất %");
-    if (has(/tỷ\s*lệ\s*đạt|ty\s*le\s*dat|achievement|yield/i)) cols.push("yield", "yieldRate", "Tỷ lệ đạt");
+    if (has(/tỷ\s*lệ\s*đạt|ty\s*le\s*dat|achievement|yield/i)) cols.push("yield", "yieldRate", "Tỷ lệ đạt", "plan_attainment_percent");
     if (has(/kế\s*hoạch|ke\s*hoach|planned|plan\b/i)) cols.push("totalPlanQty", "planQty", "plan_qty", "Số lượng kế hoạch");
     if (has(/thực\s*tế|thuc\s*te|actual\b/i)) cols.push("totalActualQty", "actualQty", "actual_production_qty", "Sản lượng thực tế");
-    if (has(/lỗi|loi|defect\b/i)) cols.push("totalDefectQty", "defectQty", "defect_count", "Số lượng lỗi", "Lỗi %");
+    if (has(/lỗi|loi|defect\b/i)) cols.push("totalDefectQty", "defectQty", "defect_count", "Số lượng lỗi", "Lỗi %", "defect_percent");
     if (has(/tact|takt|chu\s*kỳ|chu\s*ky/i)) cols.push("avgTactTime", "tactTime", "Tact trung bình");
 
     // If we can't map, do nothing (avoid accidental hiding)
@@ -900,8 +919,8 @@ function App() {
             type: "text",
             locale: nextLocale,
             text: nextLocale.startsWith("vi")
-              ? "Bạn vui lòng nhập mã nhà máy (ví dụ: FAC01 hoặc FAC01, DJVN1)."
-              : "Please provide factory code(s) (e.g., FAC01 or FAC01, DJVN1).",
+              ? "Bạn vui lòng nhập nhà máy: TMS hoặc DJVN (hệ thống production), FAC01_CLOUD hoặc DJVN1_CLOUD (hệ thống test)."
+              : "Please pick a factory: TMS or DJVN (production), FAC01_CLOUD or DJVN1_CLOUD (cloud test).",
           },
         ]);
         return;
@@ -1341,8 +1360,8 @@ function App() {
           type: "text",
           locale: nextLocale,
           text: nextLocale.startsWith("vi")
-            ? "Bạn đang hỏi dữ liệu của nhà máy nào? (ví dụ: FAC01 hoặc FAC01, DJVN1)"
-            : "Which factory is this for? (e.g., FAC01 or FAC01, DJVN1)",
+            ? "Bạn đang hỏi dữ liệu của nhà máy nào?\n• **TMS** hoặc **DJVN** — hệ thống production\n• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
+            : "Which factory is this for?\n• **TMS** or **DJVN** — production\n• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test",
         },
       ]);
       return;

@@ -71,11 +71,20 @@ async def complete(prompt: str) -> str:
         "temperature": 0.7,
         "max_tokens": 256,
     }
+    import time as _time
+    _t0 = _time.monotonic()
     r = await chat(payload)
     if r.get("status") != 200:
         raise RuntimeError(f"LLM error {r.get('status')}: {r.get('data')}")
 
     data = r.get("data") or {}
+    try:
+        from app.usage import meter
+        with meter.purpose("intent"):
+            meter.record("local", data.get("model") or payload["model"], data.get("usage"),
+                         int((_time.monotonic() - _t0) * 1000))
+    except Exception:
+        pass
     try:
         return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
     except Exception:

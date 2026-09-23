@@ -1,0 +1,292 @@
+"""Cac goc nhin theo thoi gian / chung tu: lich san xuat, hang ve, lich bao tri,
+bien ban kiem tra.
+
+Moi view tra ve bang PHANG voi ten cot tieng Viet; lop response_blocks nhin ten
+entity de gan them khoi gantt / timeline, va cot "Biên bản" (file PDF) de client
+hien nut tai.
+
+Dung chung bo goi MES cua SupplyService (phan trang, token theo nguoi dung,
+tach cache theo token).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+
+from app.adapters import supply_service as _sup
+
+logger = logging.getLogger(__name__)
+
+_sup.SCREEN_IDS.update({
+    "/productionOrder/search": ("PP01010101", "user.get"),
+    "/inspection/search": ("PP03010101", "user.create"),
+    "/pm-result/search": ("PP04040102", "user.create"),
+})
+
+PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
+
+# Tinh trang -> muc do (client to mau). Dung chung cot "Tình trạng".
+STATUS_MAP = {
+    # hang ve
+    "Đang trên đường": "info", "Đã về": "ok", "Quá ETA chưa về": "danger",
+    # bao tri
+    "Đúng hạn": "ok", "Trễ hạn": "warning", "Chưa làm": "info", "Quá hạn chưa làm": "danger",
+    # lenh san xuat
+    "Chưa chạy": "info", "Đang chạy": "warning", "Tạm dừng": "neutral", "Hoàn thành": "ok", "Trễ so với kế hoạch": "danger",
+    # bien ban kiem tra
+    "PASS": "ok", "FAIL": "danger", "NG": "danger", "PENDING": "info",
+}
+_RUNNING_RE = re.compile(r"(đang\s*chạy|dang\s*chay|running|in[\s-]*process)", re.IGNORECASE)
+_PO_STATUS_VI = {"PLANNED": "Chưa chạy", "IN-PROCESSING": "Đang chạy", "COMPLETED": "Hoàn thành",
+                 "PENDING": "Tạm dừng"}
+
+
+def _code(o: Any) -> str:
+    return str((o or {}).get("code") or "") if isinstance(o, dict) else ""
+
+
+def _name(o: Any) -> str:
+    return str((o or {}).get("name") or "") if isinstance(o, dict) else ""
+
+
+def _f(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _d(v: Any) -> str:
+    return str(v or "")[:10]
+
+
+# MES tra gio UTC ("...Z"). Doi sang gio nha may de ca LLM lan client doc dung.
+_LOCAL_TZ = timezone(timedelta(hours=float(os.getenv("MES_TZ_OFFSET_HOURS", "7"))))
+
+
+def _local_ts(v: Any) -> Optional[str]:
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return s
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(_LOCAL_TZ).replace(microsecond=0).isoformat()
+
+
+class ViewsService:
+    def __init__(self) -> None:
+        self._sup = _sup.get_supply_service()
+
+    async def _fetch(self, factory, path, params):
+        return await self._sup._fetch(factory, path, params)
+
+    # ------------------------------------------------------------ lich san xuat
+    async def _schedule(self, factory, common, d_from, d_to, raw_query: str = "") -> List[Dict[str, Any]]:
+        raw = await self._fetch(factory, "/productionOrder/search", {**common, "factoryPk": common["factoryPks"], "from": d_from, "to": d_to})
+        now = datetime.now(timezone.utc)
+        rows = []
+        for r in raw:
+            st = _name(r.get("prodStatus")).upper()
+            if st in ("DELETED", "CANCELED", "CANCELLED"):
+                continue
+            plan, actual = _f(r.get("planQty")), _f(r.get("actualQty"))
+            status = _PO_STATUS_VI.get(st, st.title() if st else "")
+            end = _local_ts(r.get("endTime"))
+            # Da qua gio ket thuc ke hoach ma chua xong -> tre.
+            try:
+                overdue = bool(end) and datetime.fromisoformat(end) < now
+            except ValueError:
+                overdue = False
+            if st != "COMPLETED" and overdue and actual < plan:
+                status = "Trễ so với kế hoạch"
+            model = (r.get("modelId") or {}).get("parentCode") or r.get("modelId") or {}
+            rows.append({
+                "Lệnh SX": r.get("prodOrderNo") or r.get("planId") or "",
+                "lineCode": _code(r.get("line")),
+                "lineName": _name(r.get("line")),
+                "Công đoạn": _name(r.get("process")),
+                "Model": _code(model),
+                "Tên model": _name(model),
+                "Lot": r.get("lotNo") or "",
+                "Bắt đầu KH": _local_ts(r.get("startTime")),
+                "Kết thúc KH": end,
+                "Bắt đầu thực tế": _local_ts(r.get("actualStartTime")),
+                "Kế hoạch": plan,
+                "Thực tế": actual,
+                "Tiến độ %": round(actual / plan * 100, 1) if plan else None,
+                "Tình trạng": status,
+            })
+        rows.sort(key=lambda x: (x["lineCode"], str(x["Bắt đầu KH"] or "")))
+        # "PO dang chay (hom qua)": lenh DA BAT DAU chay trong ky — ke ca lenh da xong sau do.
+        if _RUNNING_RE.search(raw_query or ""):
+            rows = [x for x in rows if x["Bắt đầu thực tế"]]
+        return rows
+
+    # ------------------------------------------------------------- hang ve
+    async def _inbound(self, factory, common, d_from, d_to) -> List[Dict[str, Any]]:
+        # from/to cua API loc theo NGAY TAO chung tu -> quet rong roi loc bang ETA.
+        raw = await self._fetch(factory, "/inbound-delivery/search",
+                                {**common, "from": "2022-01-01", "to": "2099-12-31"})
+        today = date.today().isoformat()
+        rows = []
+        for r in raw:
+            st = _name(r.get("inboundStatus")).upper()
+            eta = _d(r.get("etaDate") or r.get("poEtaDate"))
+            if st == "IN_TRANSIT":
+                status = "Quá ETA chưa về" if eta and eta < today else "Đang trên đường"
+            elif st == "ARRIVED":
+                # Hang da ve: chi hien trong ky dang hoi.
+                if not (eta and d_from <= eta <= d_to):
+                    continue
+                status = "Đã về"
+            else:
+                continue
+            mat = r.get("material") or ((r.get("purchaseOrderDetail") or {}).get("material") or {})
+            po_eta = _d(r.get("poEtaDate"))
+            late = None
+            if eta and po_eta:
+                late = (date.fromisoformat(eta) - date.fromisoformat(po_eta)).days
+            rows.append({
+                "ETA": eta or None,
+                "Tình trạng": status,
+                "Mã vật tư": _code(mat),
+                "Tên vật tư": _name(mat),
+                "Số lượng": _f(r.get("deliveryQty")),
+                "Nhà cung cấp": _code(r.get("partnerCode")),
+                "Số inbound": r.get("inboundNo") or "",
+                "Chứng từ": r.get("inboundDocNo") or "",
+                "ETA theo PO": po_eta or None,
+                "Chậm so với PO (ngày)": late,
+            })
+        rows.sort(key=lambda x: (x["ETA"] or "9999"))
+        return rows
+
+    # ----------------------------------------------------------- lich bao tri
+    async def _pm_schedule(self, factory, common, d_from, d_to) -> List[Dict[str, Any]]:
+        raw = await self._fetch(factory, "/pm-result/search",
+                                {**common, "from": d_from, "to": d_to, "approvalStatuses": PM_APPROVAL_STATUSES})
+        today = date.today().isoformat()
+        rows = []
+        for r in raw:
+            me = r.get("maintenanceEquipment") or {}
+            eq = me.get("equipmentID") or {}
+            ps = me.get("pmSchedule") or {}
+            plan_d, act_d = _d(r.get("pmplanDate")), _d(r.get("actualPMDate"))
+            if act_d:
+                status = "Đúng hạn" if (plan_d and act_d <= plan_d) else "Trễ hạn"
+            else:
+                status = "Quá hạn chưa làm" if (plan_d and plan_d < today) else "Chưa làm"
+            rows.append({
+                "Ngày kế hoạch": plan_d or None,
+                "Ngày thực hiện": act_d or None,
+                "Tình trạng": status,
+                "Mã máy": _code(eq),
+                "Tên máy": _name(eq),
+                "Loại PM": _name(ps.get("pmType")),
+                "Chu kỳ": _name(ps.get("pmCycle")),
+                "Số PM": r.get("pmNo") or "",
+            })
+        rows.sort(key=lambda x: (x["Ngày kế hoạch"] or "9999"))
+        return rows
+
+    # ----------------------------------------------------- bien ban kiem tra
+    async def _reports(self, factory, common, d_from, d_to, raw_query: str) -> List[Dict[str, Any]]:
+        raw = await self._fetch(factory, "/inspection/search", {**common, "from": d_from, "to": d_to})
+        rows = []
+        for r in raw:
+            files = r.get("attachedFiles") or []
+            if not files:
+                continue
+            grp = r.get("goodReceiptPlan") or {}
+            mat = grp.get("material") or {}
+            gtype = str(grp.get("goodReceiptPlanType") or "").upper()
+            mtype = _name(mat.get("materialType")).upper()
+            kind = "IQC" if gtype == "PURCHASE" else ("OQC" if "FINISHED" in mtype else "PQC")
+            for f in files:
+                path = str(f.get("relativePath") or "")
+                if not path:
+                    continue
+                lot, ng = _f(r.get("qty")), _f(r.get("ngQty"))
+                rows.append({
+                    # Ngay nhap hang (MES loc from/to theo ngay nay); ngay SX la cua NCC, co the rat cu.
+                    "Ngày": _d(grp.get("planDate")) or None,
+                    "Ngày SX": _d(r.get("productionDate")) or None,
+                    "Loại": kind,
+                    "Phiếu nhập": grp.get("grNo") or "",
+                    "Mã vật tư": _code(mat),
+                    "Tên vật tư": _name(mat),
+                    "Kết quả": _name(r.get("qcResult")) or "PENDING",
+                    "SL lô": lot,
+                    "SL mẫu": _f(r.get("sampleQty")),
+                    "NG": ng,
+                    # Cung cong thuc voi thong ke IQC (wh_service): NG / SL lo.
+                    "Tỷ lệ NG %": round(ng / lot * 100, 3) if lot else None,
+                    "Xử lý": _name(r.get("action")),
+                    # Tai qua Sun (MES tra link IP noi bo ma trinh duyet co the khong vao duoc).
+                    "Biên bản": {
+                        "name": f.get("fileName") or path.rsplit("/", 1)[-1],
+                        "url": "/files/mes?factory=%s&path=%s" % (quote(factory), quote(path, safe="")),
+                        "mime": f.get("contentType") or "application/pdf",
+                        "auth": "bearer",
+                    },
+                })
+        # Loc theo loai kiem tra neu nguoi dung noi ro
+        low = (raw_query or "").lower()
+        for k in ("iqc", "oqc", "pqc"):
+            if k in low:
+                rows = [x for x in rows if x["Loại"].lower() == k]
+                break
+        rows.sort(key=lambda x: str(x["Ngày"] or ""), reverse=True)
+        return rows
+
+    # ----------------------------------------------------------------- entry
+    async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        auth = plan.get("auth") or {}
+        _sup._REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
+        f = plan.get("filters") or {}
+        factory = str(f.get("factoryCode") or "FAC01")
+        d_from = str(f.get("from") or date.today().replace(day=1).isoformat())[:10]
+        d_to = str(f.get("to") or date.today().isoformat())[:10]
+        from app.planner.factory_registry import api_code
+        import json as _json
+        import os as _os
+
+        try:
+            fdef = (_json.loads(_os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}") or {}).get(factory.upper()) or {}
+        except Exception:
+            fdef = {}
+        mes_code = api_code(factory)
+        common = {"factoryCode": mes_code, "factoryPks": fdef.get("factoryPks") or f"{mes_code}-6"}
+        view = str((plan.get("fixed_params") or {}).get("view") or "")
+        if view == "schedule":
+            rows = await self._schedule(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
+        elif view == "inbound":
+            rows = await self._inbound(factory, common, d_from, d_to)
+        elif view == "pm_schedule":
+            rows = await self._pm_schedule(factory, common, d_from, d_to)
+        elif view == "reports":
+            rows = await self._reports(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
+        else:
+            rows = []
+        logger.info("[VIEWS] %s %s %s..%s -> %d dong", view, factory, d_from, d_to, len(rows))
+        for r in rows:
+            r.setdefault("factoryCode", factory)
+        return rows
+
+
+_service: Optional[ViewsService] = None
+
+
+def get_views_service() -> ViewsService:
+    global _service
+    if _service is None:
+        _service = ViewsService()
+    return _service

@@ -1,0 +1,234 @@
+"""Lich su chat theo nguoi dung cho frontend.
+
+Hai phan:
+  1. record_exchange(): sau moi /analyze, luu NGUYEN VAN phan hoi (blocks) vao
+     tin nhan assistant cua luot do. Truoc day cau tra loi du lieu chi luu chuoi
+     "Retrieved N records" -> khong the hien thi lai lich su. Mot so nhanh (lenh
+     an/hien cot) con khong luu gi -> bo sung luon ca cau hoi lan cau tra loi.
+  2. API /history/*: danh sach cuoc tro chuyen cua mot user, chi tiet tung cuoc,
+     xoa cuoc tro chuyen.
+
+Phan quyen: bat buoc API key (nhu /analyze) VA user_id phai trung voi chu cuoc
+tro chuyen. user_id do client gui len -> an toan that su chi khi MES goi qua
+backend cua MES (xem tai lieu FE, muc Bao mat).
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from sqlalchemy import func, select
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+_TITLE_LEN = 80
+
+
+def _iso(dt: Optional[datetime]) -> Optional[str]:
+    return (dt.isoformat(timespec="seconds") + "Z") if dt else None
+
+
+def _assistant_text(payload: Dict[str, Any]) -> str:
+    text = str(payload.get("chat_text") or "").strip()
+    if text:
+        return text
+    for b in payload.get("blocks") or []:
+        if b.get("type") == "clarify":
+            return str(b.get("question") or "")
+        if b.get("type") == "notice":
+            return str(b.get("message") or "")
+        if b.get("type") == "ui_command":
+            cmd = b.get("command") or {}
+            return "[Lệnh giao diện: %s %s]" % (cmd.get("type"), cmd.get("column") or "")
+    return ""
+
+
+async def record_exchange(*, session_id: str, user_id: Optional[str], factory_code: Optional[str],
+                          locale: str, question: str, payload: Dict[str, Any],
+                          started_at: datetime, request_id: Optional[str]) -> None:
+    """Gan phan hoi day du vao tin nhan cua luot hoi nay (tao moi neu nhanh xu ly chua luu)."""
+    from app.models.conversation import Conversation, Message
+    from app.models.database import get_db_session
+
+    if not session_id:
+        return
+    stored = {
+        "response_version": payload.get("response_version"),
+        "request_id": request_id,
+        "blocks": payload.get("blocks") or [],
+        "usage": payload.get("usage"),
+    }
+    try:
+        async with get_db_session() as db:
+            if db is None:
+                return
+            conv = (await db.execute(
+                select(Conversation).where(Conversation.session_id == session_id)
+            )).scalars().first()
+            if conv is None:
+                conv = Conversation(session_id=session_id, user_id=user_id,
+                                    factory_code=factory_code, locale=locale or "vi")
+                db.add(conv)
+                await db.flush()
+            elif user_id and not conv.user_id:
+                conv.user_id = user_id
+            conv.updated_at = datetime.utcnow()
+
+            recent = list((await db.execute(
+                select(Message)
+                .where(Message.conversation_id == conv.id, Message.created_at >= started_at)
+                .order_by(Message.id.asc())
+            )).scalars().all())
+            if not any(m.role == "user" for m in recent):
+                db.add(Message(conversation_id=conv.id, role="user", content=question or "",
+                               request_id=request_id, created_at=started_at))
+            else:
+                for m in recent:
+                    if m.role == "user" and not m.request_id:
+                        m.request_id = request_id
+            assistants = [m for m in recent if m.role == "assistant"]
+            text = _assistant_text(payload)
+            if assistants:
+                last = assistants[-1]
+                last.content = text or last.content
+                last.response_json = stored
+                last.request_id = request_id
+            else:
+                db.add(Message(conversation_id=conv.id, role="assistant", content=text,
+                               response_json=stored, request_id=request_id))
+    except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
+        logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, e)
+
+
+def _require_key(authorization: Optional[str]) -> None:
+    from app.security import require_bearer
+
+    require_bearer(authorization)
+
+
+@router.get("/history/conversations")
+async def list_conversations(
+    user_id: str = Query(..., description="Email nguoi dung (trung context.userId)"),
+    limit: int = 30,
+    offset: int = 0,
+    factory: Optional[str] = None,
+    authorization: Optional[str] = Header(None),
+):
+    _require_key(authorization)
+    from app.models.conversation import Conversation, Message
+    from app.models.database import get_db_session
+
+    limit = max(1, min(int(limit), 100))
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        q = select(Conversation).where(Conversation.user_id == user_id)
+        cq = select(func.count(Conversation.id)).where(Conversation.user_id == user_id)
+        if factory:
+            q = q.where(Conversation.factory_code == factory)
+            cq = cq.where(Conversation.factory_code == factory)
+        convs = list((await db.execute(
+            q.order_by(Conversation.updated_at.desc()).limit(limit).offset(max(0, int(offset)))
+        )).scalars().all())
+        total = int((await db.execute(cq)).scalar() or 0)
+        items = []
+        for cv in convs:
+            first_user = (await db.execute(
+                select(Message.content).where(Message.conversation_id == cv.id, Message.role == "user")
+                .order_by(Message.id.asc()).limit(1))).scalar()
+            last_msg = (await db.execute(
+                select(Message.content, Message.role).where(Message.conversation_id == cv.id)
+                .order_by(Message.id.desc()).limit(1))).first()
+            count = int((await db.execute(
+                select(func.count(Message.id)).where(Message.conversation_id == cv.id))).scalar() or 0)
+            if count == 0:
+                continue
+            title = (first_user or "").strip().replace("\n", " ")
+            items.append({
+                "session_id": cv.session_id,
+                "title": (title[:_TITLE_LEN] + "…") if len(title) > _TITLE_LEN else title,
+                "factory_code": cv.factory_code,
+                "created_at": _iso(cv.created_at),
+                "updated_at": _iso(cv.updated_at),
+                "message_count": count,
+                "last_message_preview": ((last_msg[0] or "")[:120] if last_msg else ""),
+            })
+    return {"user_id": user_id, "total": total, "limit": limit, "offset": offset, "items": items}
+
+
+@router.get("/history/conversations/{session_id}")
+async def get_conversation(
+    session_id: str,
+    user_id: str = Query(...),
+    authorization: Optional[str] = Header(None),
+):
+    _require_key(authorization)
+    from app.models.conversation import Conversation, Message
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        conv = (await db.execute(
+            select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
+        # Khong phan biet "khong ton tai" va "cua nguoi khac": tranh do ma phien.
+        if conv is None or not conv.user_id or conv.user_id != user_id:
+            raise HTTPException(404, "Khong tim thay cuoc tro chuyen.")
+        msgs = list((await db.execute(
+            select(Message).where(Message.conversation_id == conv.id).order_by(Message.id.asc())
+        )).scalars().all())
+    out = []
+    for m in msgs:
+        item = {"id": m.id, "role": m.role, "created_at": _iso(m.created_at), "request_id": m.request_id}
+        if m.role == "user":
+            item["content"] = m.content
+        else:
+            resp = m.response_json if isinstance(m.response_json, dict) else None
+            if resp and resp.get("blocks"):
+                item["response"] = resp
+            else:
+                # Tin nhan cu (truoc khi co luu blocks): chi con chu.
+                item["response"] = {"response_version": 2, "legacy": True,
+                                    "blocks": [{"type": "text", "format": "markdown", "content": m.content or ""}]}
+        out.append(item)
+    return {"session_id": conv.session_id, "factory_code": conv.factory_code,
+            "created_at": _iso(conv.created_at), "updated_at": _iso(conv.updated_at), "messages": out}
+
+
+@router.delete("/history/conversations/{session_id}")
+async def delete_conversation(
+    session_id: str,
+    user_id: str = Query(...),
+    authorization: Optional[str] = Header(None),
+):
+    """Xoa cuoc tro chuyen khoi lich su. Nhat ky tinh phi (request_log, llm_usage) VAN GIU."""
+    _require_key(authorization)
+    from app.models.conversation import Conversation
+    from app.models.database import get_db_session
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        conv = (await db.execute(
+            select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
+        if conv is None or not conv.user_id or conv.user_id != user_id:
+            raise HTTPException(404, "Khong tim thay cuoc tro chuyen.")
+        # Xoa bang cau lenh truc tiep: db.delete(conv) trong che do async se co nap
+        # luoi messages/context de cascade va loi MissingGreenlet.
+        from sqlalchemy import delete as _delete
+        from app.models.conversation import Message, SessionContext
+        await db.execute(_delete(Message).where(Message.conversation_id == conv.id))
+        await db.execute(_delete(SessionContext).where(SessionContext.conversation_id == conv.id))
+        await db.execute(_delete(Conversation).where(Conversation.id == conv.id))
+    # Don ca ngu canh va bang ket qua tam trong Redis: xoa lich su ma file CSV cu
+    # van tai duoc qua /export thi khong goi la xoa.
+    try:
+        from app.cache.redis_cache import cache as _rc
+        await _rc.delete(f"session:{session_id}")
+        await _rc.delete(f"session:{session_id}:last_result")
+    except Exception:
+        pass
+    return {"ok": True, "session_id": session_id}

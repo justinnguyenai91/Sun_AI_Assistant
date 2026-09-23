@@ -1,0 +1,95 @@
+# CAC CONG CU SUN CO THE GOI — schema chat che thay cho doan mo ta bang regex.
+#
+# LLM chi duoc chon MOT ten trong danh sach nay va dien tham so; moi gia tri
+# deu duoc kiem lai o tool_selector.py truoc khi chay. Khong co template nao
+# duoc goi neu tham so khong hop le.
+#
+# Moi cong cu tro ve mot "loai du lieu" (entity) da co san template trong
+# templates.yaml — day chi la lop CHON, khong phai lop truy van moi.
+
+common_args:
+  factory: "Ma nha may: TMS | DJVN | FAC01_CLOUD | DJVN1_CLOUD"
+  from: "Ngay bat dau YYYY-MM-DD"
+  to: "Ngay ket thuc YYYY-MM-DD"
+  line: "Ma line neu nguoi dung neu ro, vd CA01"
+  model: "Ma model neu nguoi dung neu ro"
+  equipment: "Ma may neu nguoi dung neu ro, vd TMS-012-0001"
+  top: "So dong muon lay khi nguoi dung noi 'top N'"
+
+tools:
+  - name: san_luong
+    entity: production
+    desc: "San luong: ke hoach vs thuc te, ty le dat, tact time, so luong lenh"
+    group_by: [line, model, month, date, shift, process]
+    extra:
+      detail: "true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)"
+
+  - name: lich_san_xuat
+    entity: production_schedule
+    desc: "Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt)"
+    group_by: []
+
+  - name: loi
+    entity: defect
+    desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
+    group_by: [symptom, line, model, month, date, shift]
+
+  - name: oee
+    entity: oee
+    desc: "OEE va ba thanh phan OA / OP / OQ"
+    group_by: [line, shift, month, date]
+
+  - name: dung_may
+    entity: loss_time
+    desc: "Thoi gian dung may / dung line (loss time), so lan dung"
+    group_by: [equipment, line, shift, month, process]
+
+  - name: nhap_kho
+    entity: goods_receipt
+    desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay"
+    group_by: [material, partner, partner_type, month, date, status]
+
+  - name: xuat_kho
+    entity: goods_issue
+    desc: "Xuat kho cho khach / nha cung cap / noi bo"
+    group_by: [material, partner, partner_type, month, date, status]
+
+  - name: ton_kho
+    entity: inventory
+    desc: "Ton kho theo vat tu: trong kho, tren line, o nha cung cap"
+    group_by: []
+
+  - name: can_doi_vat_tu
+    entity: material_coverage
+    desc: "Voi ton kho + hang dang ve thi co DU cho nhu cau khong, ma nao thieu"
+    group_by: []
+
+  - name: nhu_cau
+    entity: material_demand
+    desc: "Ke hoach nhu cau / du kien giao hang theo thanh pham"
+    group_by: []
+
+  - name: kiem_tra
+    entity: inspection
+    desc: "Thong ke kiem tra chat luong IQC / PQC / OQC: so lo, dat, NG"
+    group_by: [qc_type, material, month, date]
+
+  - name: bien_ban_kiem_tra
+    entity: inspection_report
+    desc: "Danh sach BIEN BAN kiem tra kem file PDF de tai ve"
+    group_by: []
+
+  - name: bao_tri
+    entity: maintenance
+    desc: "Thong ke bao tri: da lam, dung han, ty le"
+    group_by: [equipment, month]
+
+  - name: lich_bao_tri
+    entity: maintenance_schedule
+    desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
+    group_by: []
+
+  - name: hang_dang_ve
+    entity: inbound_delivery
+    desc: "Hang dang tren duong ve: ETA, qua han chua ve, da ve trong ky"
+    group_by: []

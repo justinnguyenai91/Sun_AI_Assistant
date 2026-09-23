@@ -132,6 +132,14 @@ class RedisCache:
         key = f"session:{session_id}"
         await self.set(key, context, ttl=SESSION_TTL)
     
+    async def get_last_result(self, session_id: str) -> Optional[list]:
+        """Get the previous query's result rows (for follow-up Q&A about the result)."""
+        return await self.get(f"session:{session_id}:last_result")
+
+    async def set_last_result(self, session_id: str, rows: list):
+        """Cache the latest result rows so follow-up questions can be answered without re-querying MES."""
+        await self.set(f"session:{session_id}:last_result", rows, ttl=SESSION_TTL)
+
     async def extend_session(self, session_id: str):
         """Extend session TTL."""
         if not self.enabled or not self.redis_client:

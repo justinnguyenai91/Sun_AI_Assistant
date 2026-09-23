@@ -1,0 +1,466 @@
+"""Chon cong cu bang SCHEMA thay cho doan mo ta bang regex (G2).
+
+Vi sao doi: truoc day cau hoi di qua "bo viet lai cau" (LLM tu viet lai bang loi
+cua no) roi moi den mot loat regex doan chu de, moc thoi gian, chieu nhom. Bo
+viet lai tung bia chu de ("liet ke PO dang chay" -> "liet ke xuat kho"), lam roi
+cum "theo may", xoa mat "in August 2026"... Moi lan nhu vay phai va them mot luat.
+
+Cach lam o day: LLM CHI duoc chon mot ten cong cu trong `config/tools.yaml` va
+dien tham so. Moi gia tri tra ve deu duoc kiem lai o day (nha may co that khong,
+ngay dung dinh dang khong, chieu nhom co nam trong danh sach cho phep khong).
+Sai mot cho -> bo ca ket qua, quay ve duong cu. Nho vay LLM khong the "bia" ra
+thu khong ton tai, va so tham so sai do luong duoc bang bo eval.
+
+Tra ve None = khong dung duoc -> goi y dung luong cu (semantic_resolver).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from datetime import date
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
+
+from . import time_expressions
+
+logger = logging.getLogger(__name__)
+
+ENABLED = str(os.getenv("TOOL_SCHEMA_ENABLED", "false")).strip().lower() in ("1", "true", "yes")
+# 120b thay 20b (19/09): ban nho chon cong cu / dien tham so luc dung luc sai.
+MODEL = os.getenv("TOOL_SCHEMA_MODEL", "openai/gpt-oss-120b")
+TIMEOUT = float(os.getenv("TOOL_SCHEMA_TIMEOUT", "20"))
+CACHE_TTL = int(os.getenv("TOOL_SCHEMA_CACHE_TTL", "600"))
+
+_CONFIG = Path(__file__).resolve().parents[1] / "config" / "tools.yaml"
+_DOC: Optional[dict] = None
+_STAMP = None
+
+_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Pham vi cho phep: khong nhan ngay vo ly do LLM bia ra.
+_MIN_DATE, _MAX_DATE = "2020-01-01", "2035-12-31"
+
+
+def _doc() -> dict:
+    global _DOC, _STAMP
+    try:
+        st = _CONFIG.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {"tools": []}
+    if _DOC is None or stamp != _STAMP:
+        _DOC = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+        _STAMP = stamp
+    return _DOC
+
+
+def tools() -> List[dict]:
+    return [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
+
+
+def tool_by_name(name: str) -> Optional[dict]:
+    n = str(name or "").strip().lower()
+    return next((t for t in tools() if str(t["name"]).lower() == n), None)
+
+
+def supported_entities() -> List[str]:
+    return [str(t.get("entity")) for t in tools() if t.get("entity")]
+
+
+# --------------------------------------------------------------------- prompt
+def _tool_lines() -> str:
+    out = []
+    for t in tools():
+        gb = ", ".join(t.get("group_by") or []) or "khong"
+        extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
+        out.append("- %s: %s | group_by cho phep: %s%s"
+                   % (t["name"], t.get("desc") or "", gb, (" | " + extra) if extra else ""))
+    return "\n".join(out)
+
+
+_RULES = (
+    "Ban la bo dinh tuyen cua mot tro ly du lieu nha may. Chon DUNG MOT cong cu va dien tham so.\n"
+    "CHI tra ve JSON, khong giai thich.\n"
+    "{\"kind\":\"data|about_result|chat\",\"tool\":\"<ten>\",\"args\":{...},\"missing\":[\"factory\"]}\n"
+    "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
+    "- kind=about_result: hoi ve / phan ung voi bang VUA nhan (vi sao thap, co the thoi ha, tinh giup ty trong,\n"
+    "  nen lam gi de khac phuc). Khong can tool.\n"
+    "- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\n"
+    "Quy tac tham so:\n"
+    "- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi (config/time_expressions.yaml).\n"
+    "- factory: chi dien khi nguoi dung GO RO ten nha may, hoac lay tu ngu canh. Tuyet doi khong doan.\n"
+    "- group_by: chi dung cac chieu duoc liet ke cho cong cu do, va chi khi nguoi dung THUC SU muon tach nho\n"
+    "  ('theo line', 'tung may', 'theo thang'). Khong tu them.\n"
+    "- Giu nguyen ma line/may/model nguoi dung go.\n"
+    "- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n"
+    "- Thieu nha may va ngu canh cung khong co -> dat \"missing\":[\"factory\"].\n"
+)
+
+
+def _build_messages(user_input: str, ctx: dict, locale: str) -> list:
+    ctx_line = json.dumps({k: v for k, v in {
+        "factory": ctx.get("factory_code"),
+        "tool_truoc": ctx.get("last_tool"),
+        "loai_du_lieu_truoc": ctx.get("last_entity"),
+        "tu_ngay": ctx.get("last_time_from"),
+        "den_ngay": ctx.get("last_time_to"),
+        "chieu_nhom_truoc": ctx.get("last_group_by"),
+        "line_dang_loc": ctx.get("line_codes"),
+    }.items() if v}, ensure_ascii=False)
+    sys = _RULES + "CONG CU:\n" + _tool_lines()
+    usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
+    return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
+
+
+# ------------------------------------------------------------------ kiem tra
+def _valid_date(v: Any) -> Optional[str]:
+    s = str(v or "").strip()[:10]
+    if not _ISO.match(s) or not (_MIN_DATE <= s <= _MAX_DATE):
+        return None
+    try:
+        date.fromisoformat(s)
+    except ValueError:
+        return None
+    return s
+
+
+def _validate(obj: dict, ctx: dict) -> Optional[dict]:
+    """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
+    from .scope_filters import is_factory_code
+
+    kind = str(obj.get("kind") or "").strip().lower()
+    if kind not in ("data", "about_result", "chat"):
+        return None
+    if kind != "data":
+        return {"kind": kind}
+
+    t = tool_by_name(obj.get("tool"))
+    if not t:
+        logger.info("[Schema] cong cu khong co trong danh sach: %s", obj.get("tool"))
+        return None
+
+    args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+    out: Dict[str, Any] = {"kind": "data", "tool": t["name"], "entity": t["entity"], "args": {}}
+
+    fac = str(args.get("factory") or "").strip().upper()
+    if fac and not is_factory_code(fac):
+        logger.info("[Schema] bo nha may khong co that: %s", fac)
+        fac = ""
+    if not fac:
+        fac = str(ctx.get("factory_code") or "").strip().upper()
+    if fac:
+        out["args"]["factory"] = fac
+    elif "factory" in (obj.get("missing") or []):
+        out["missing"] = ["factory"]
+
+    d_from, d_to = _valid_date(args.get("from")), _valid_date(args.get("to"))
+    if d_from and d_to and d_from > d_to:
+        d_from, d_to = d_to, d_from
+    if d_from and d_to:
+        out["args"]["from"], out["args"]["to"] = d_from, d_to
+
+    allowed = [str(x) for x in (t.get("group_by") or [])]
+    gb = args.get("group_by")
+    gb = [gb] if isinstance(gb, str) else (gb if isinstance(gb, list) else [])
+    gb = [str(x).strip() for x in gb if str(x).strip() in allowed]
+    seen, gb_clean = set(), []
+    for g in gb:
+        if g not in seen:
+            seen.add(g)
+            gb_clean.append(g)
+    if gb_clean:
+        out["args"]["group_by"] = gb_clean[:2]          # template chi ho tro toi da 2 chieu
+
+    for k in ("line", "model", "equipment"):
+        v = str(args.get(k) or "").strip()
+        if v:
+            out["args"][k] = v.upper()
+    try:
+        top = int(args.get("top") or 0)
+        if top > 0:
+            out["args"]["top"] = min(top, 100)
+    except (TypeError, ValueError):
+        pass
+    if str(args.get("detail") or "").strip().lower() in ("true", "1", "yes"):
+        out["args"]["detail"] = True
+    return out
+
+
+_TIME_DIMS = ("month", "date", "week", "quarter", "year", "shift")
+_EXPLICIT_TIME_GROUP = re.compile(
+    r"(theo|cho|t[uừ]ng|m[oỗ]i|by|per)\s*(th[aá]ng|ng[aà]y|tu[aầ]n|qu[yý]|ca|month|day|week|quarter|shift)",
+    re.IGNORECASE)
+_MONTH_LIST = re.compile(
+    r"(?:th[aá]ng|thang)\s*\d{1,2}(?:\s*/\s*\d{4})?[^\d]{0,12}(?:v[aà]|and|&|,)\s*(?:th[aá]ng|thang)?\s*\d{1,2}",
+    re.IGNORECASE)
+# Hoi LOAI loi (cung tap mau voi semantic_resolver, nhanh "defect symptom pattern")
+_SYMPTOM_ASK = re.compile(
+    r"l[oỗ]i\s+n[aà]o|l[oỗ]i\s+nhi[eề]u\s*nh[aấ]t|lo[aạ]i\s+l[oỗ]i|d[aạ]ng\s+l[oỗ]i|h[aạ]ng\s*m[uụ]c\s+l[oỗ]i|"
+    r"top\s*\d*\s*l[oỗ]i|which\s+(?:defect|error)|defect\s+types?|top\s*\d*\s*defects?|most\s+common\s+defects?",
+    re.IGNORECASE)
+
+
+def _names_data(text: str) -> bool:
+    """Cau co neu ro loai du lieu hoac moc thoi gian khong?"""
+    from .domain_registry import get_registry
+
+    t = str(text or "")
+    # "dang fail KPI nhu vay, tu gio den cuoi thang..." la hoi TIEP ve bang vua
+    # xem: thi hien tai ("dang", "bay gio") qua yeu de coi la cau hoi du lieu moi.
+    p = time_expressions.find(t)
+    if p and p.get("key") != "now":
+        return True
+    try:
+        reg = get_registry()
+        return bool(reg.canonical_entity(t, fallback=None))
+    except Exception:
+        return False
+
+
+def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
+    """Doi chieu ket qua cua LLM voi LOI GOC cua nguoi dung.
+
+    LLM chon cong cu tot, nhung van hay them/bot theo y no: tu them chieu "thang",
+    quen chieu "theo may", doi moc thoi gian. Nhung thu nguoi dung GO RO thi phai
+    thang — day la cung nguyen tac da dung cho duong cu.
+    """
+    if not plan or plan.get("kind") != "data" or not text:
+        return plan
+    from .domain_registry import get_registry
+    from .scope_filters import is_factory_code
+
+    ctx = ctx or {}
+    ctx_gb = ctx.get("last_group_by") or []
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else list(ctx_gb)
+    ctx_entity = ctx.get("last_entity")
+    args = plan.setdefault("args", {})
+    reg = get_registry()
+
+    # 0) Tu khoa UU TIEN trong cau goc ("PO dang chay" -> lich san xuat) thang
+    #    lua chon cua LLM — cung quy tac voi duong cu. 19/09: 120b chon bang san
+    #    luong cho "Liet ke PO dang chay hom qua" -> sai bang.
+    try:
+        prio = reg.priority_entity(str(text))
+    except Exception:
+        prio = None
+    if prio and prio != plan.get("entity"):
+        t_prio = next((t for t in tools() if t.get("entity") == prio), None)
+        if t_prio:
+            logger.info("[Schema] tu khoa uu tien trong cau goc -> %s (thay cho %s)", t_prio["name"], plan.get("tool"))
+            plan["tool"], plan["entity"] = t_prio["name"], prio
+
+    tool = tool_by_name(str(plan.get("tool") or "")) or {}
+    allowed = [str(x) for x in (tool.get("group_by") or [])]
+
+    # 1) Nha may nguoi dung tu go
+    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text).upper()):
+        if is_factory_code(tok):
+            if args.get("factory") != tok:
+                logger.info("[Schema] nha may theo cau goc: %s (thay cho %s)", tok, args.get("factory"))
+            args["factory"] = tok
+            break
+
+    # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml),
+    #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
+    #    cau do lai bo trong -> Sun lay ca thang.
+    period = time_expressions.find(str(text))
+    if period:
+        if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
+            logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
+                        period["text"], period["from"], period["to"])
+        args["from"], args["to"] = period["from"], period["to"]
+    else:
+        args.pop("from", None)
+        args.pop("to", None)
+        time_expressions.log_if_unmatched(str(text))
+        # Cau tiep noi khong neu thoi gian -> GIU ky cua cau truoc ("thong ke theo
+        # line di" sau khi dang xem thang 8). Khong co ky nao -> app.py hoi lai.
+        c_from, c_to = ctx.get("last_time_from"), ctx.get("last_time_to")
+        if c_from and c_to:
+            logger.info("[Schema] giu ky cua cau truoc: %s..%s", c_from, c_to)
+            args["from"], args["to"] = str(c_from)[:10], str(c_to)[:10]
+
+    gb = [g for g in (args.get("group_by") or []) if g in allowed]
+
+    # 3) Chieu thoi gian chi giu khi nguoi dung noi ro ("theo thang", "tung ngay")
+    if not _EXPLICIT_TIME_GROUP.search(str(text)):
+        drop = [g for g in gb if g in _TIME_DIMS]
+        if drop:
+            logger.info("[Schema] bo chieu thoi gian LLM tu them: %s", drop)
+            gb = [g for g in gb if g not in _TIME_DIMS]
+
+    # 4) Chieu nguoi dung go ro ma LLM bo sot ("theo may", "theo line")
+    for d in (reg.parse_group_by(str(text)) or []):
+        if d in allowed and d not in gb and d not in _TIME_DIMS:
+            logger.info("[Schema] them chieu theo cau goc: %s", d)
+            gb.append(d)
+
+    # 5) Liet ke nhieu thang = muon SO SANH -> gom theo thang
+    if _MONTH_LIST.search(str(text)) and "month" in allowed and "month" not in gb:
+        logger.info("[Schema] cau liet ke nhieu thang -> them chieu thang")
+        gb.append("month")
+
+    # 5b) "loi nhieu nhat cua moi line", "loai loi", "top 5 loi": muon biet LOAI
+    #     loi -> chia theo symptom (cung quy tac voi duong cu). LLM hay chi dua
+    #     "line" -> bang tong loi theo line, mat cau tra loi "loi gi" (19/09).
+    #     Nhu duong cu: bo chieu thoi gian de bang line x loai loi con doc duoc.
+    if "symptom" in allowed and "symptom" not in gb and _SYMPTOM_ASK.search(str(text)):
+        drop = [g for g in gb if g in _TIME_DIMS]
+        gb = [g for g in gb if g not in _TIME_DIMS] + ["symptom"]
+        logger.info("[Schema] cau hoi LOAI loi -> them chieu symptom%s",
+                    (" (bo %s)" % drop) if drop else "")
+
+    # 6) Cau tiep noi chi doi mot thu ("how about DJVN ?") phai GIU chieu nhom
+    #    cua cau truoc, neu khong bang bi gop lai va mat cot line.
+    if not gb and ctx_gb and plan.get("entity") == ctx_entity:
+        keep = [g for g in ctx_gb if g in allowed]
+        if keep:
+            logger.info("[Schema] giu chieu nhom cua cau truoc: %s", keep)
+            gb = keep
+
+    if gb:
+        args["group_by"] = gb[:2]
+    else:
+        args.pop("group_by", None)
+    return plan
+
+
+# ------------------------------------------------------------- goi va tra ve
+def _extract_json(text: str) -> Optional[dict]:
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = t.strip("`")
+        if t.lower().startswith("json"):
+            t = t[4:]
+    i, j = t.find("{"), t.rfind("}")
+    if i == -1 or j <= i:
+        return None
+    try:
+        obj = json.loads(t[i:j + 1])
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+# Cau HOI VE BANG VUA XEM: gia dinh nguong, tinh them tu so lieu dang hien,
+# hoi vi sao. Nhan dang bang luat de khoi ton mot luot goi LLM va khoi bi xep
+# nham thanh truy van moi (eval a5, 18/09).
+_ABOUT_RESULT_RE = re.compile(
+    r"^\s*(n[eế]u|gi[aả]\s*s[uử]|what\s*if|if\b)"
+    r"|(t[ií]nh\s*(gi[uú]p|h[oộ]|d[uù]m)|t[yỷ]\s*tr[oọ]ng|tr[eê]n\s*m[oỗ]i\s*\d+|"
+    r"quy\s*[dđ][oổ]i|v[iì]\s*sao|t[aạ]i\s*sao|sao\s*(l[aạ]i|th[aấ]p|cao)|"
+    r"c[oó]\s*\d+\s*(line|d[oò]ng)\s*th[oô]i|th[eế]\s*th[oô]i\s*[àa]?|"
+    r"n[eê]n\s*l[aà]m\s*g[iì]|kh[aắ]c\s*ph[uụ]c|c[aả]i\s*thi[eệ]n)",
+    re.IGNORECASE)
+
+
+async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Optional[dict]:
+    """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc."""
+    if not ENABLED:
+        return None
+    _ctx0 = saved_context if isinstance(saved_context, dict) else {}
+    if _ctx0.get("last_entity") and _ABOUT_RESULT_RE.search(str(user_input or "")):
+        logger.info("[Schema] cau hoi ve bang vua xem (nhan bang luat, khong goi LLM)")
+        return {"kind": "about_result"}
+    from ..ai import groq_keys
+
+    if not groq_keys.has_keys():
+        return None
+
+    ctx = saved_context if isinstance(saved_context, dict) else {}
+    cache_key = "toolsel:" + __import__("hashlib").sha1(
+        (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
+         + "|" + locale + "|" + date.today().isoformat()).encode("utf-8")).hexdigest()[:24]
+    try:
+        from ..cache.redis_cache import cache as rc
+
+        hit = await rc.get(cache_key)
+        if isinstance(hit, dict) and hit.get("kind"):
+            logger.info("[Schema] dung lai ket qua da nho")
+            return hit
+    except Exception:
+        pass
+
+    payload = {
+        "model": MODEL,
+        "messages": _build_messages(user_input, ctx, locale),
+        "temperature": 0,
+        "max_tokens": 512,
+        "reasoning_effort": "low",
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        from ..usage import meter
+
+        with meter.purpose("tool_select"):
+            data = await groq_keys.chat_async(payload, timeout=TIMEOUT)
+    except Exception as e:
+        logger.warning("[Schema] khong goi duoc LLM: %s -> dung luong cu", e)
+        return None
+
+    obj = _extract_json((((data or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+    if not obj:
+        logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
+        return None
+    plan = _validate(obj, ctx)
+    if not plan:
+        return None
+    if plan.get("kind") == "about_result" and _names_data(user_input):
+        # "Liet ke PO dang chay hom qua" tung bi xep nham la hoi ve bang cu roi
+        # tra lai bang cu. Cau co neu loai du lieu hoac moc thoi gian = cau hoi
+        # du lieu -> de luong cu phan loai (no co bo viet lai cau, ky hon).
+        logger.info("[Schema] cau co neu loai du lieu/thoi gian nhung bi xep la 'hoi ve bang cu' -> dung luong cu")
+        return None
+    if plan.get("kind") == "about_result" and not (ctx.get("last_entity") or ctx.get("last_time_from")):
+        # Chua hoi gi truoc do thi khong the la "hoi ve bang vua xem" -> de duong cu lo.
+        logger.info("[Schema] bao 'hoi ve bang vua xem' nhung phien chua co bang nao -> dung luong cu")
+        return None
+    plan = reconcile_with_text(plan, user_input, ctx)
+
+    logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
+                plan.get("args") or "")
+    try:
+        from ..cache.redis_cache import cache as rc2
+
+        await rc2.set(cache_key, plan, ttl=CACHE_TTL)
+    except Exception:
+        pass
+    return plan
+
+
+# ------------------------------------------------- doi sang ke hoach cua planner
+def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -> Dict[str, Any]:
+    """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi)."""
+    args = plan.get("args") or {}
+    params: Dict[str, Any] = {}
+    if args.get("factory"):
+        params["factoryCode"] = args["factory"]
+    if args.get("from") and args.get("to"):
+        params["time_range"] = {"from": args["from"], "to": args["to"]}
+    if args.get("group_by"):
+        params["group_by"] = list(args["group_by"])
+    if args.get("line"):
+        params["lineCode"] = args["line"]
+    if args.get("model"):
+        params["modelCode"] = args["model"]
+    if args.get("equipment"):
+        params["equipment"] = args["equipment"]
+    if args.get("top"):
+        params["limit"] = args["top"]
+    if args.get("detail"):
+        params["_list_detail"] = True
+        params["group_by"] = []
+    out = {
+        "intent": "query" if args.get("detail") else "statistic",
+        "entity": plan.get("entity"),
+        "raw_query": user_input,
+        "params": params,
+        "entity_locked": True,
+        "_from_schema": True,
+    }
+    if auth:
+        out["auth"] = auth
+    return out

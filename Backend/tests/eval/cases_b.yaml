@@ -1,0 +1,69 @@
+# LOP B — DU LIEU SONG (hom nay, tuan nay). So doi tung ngay nen KHONG dong bang
+# dap an duoc: dap an duoc TINH LAI ngay luc cham, tu chinh du lieu MES vua lay.
+#
+# Chay (can tunnel):  python record_and_eval.py --mode record --cases cases_b.yaml
+
+meta:
+  factory: TMS
+
+cases:
+  - id: B01
+    question: "sản lượng hôm nay theo line"
+    expect:
+      entity: production
+      group_by_contains: [line]
+      factory: TMS
+      language: vi
+
+  - id: B02
+    question: "sản lượng tuần này theo line của DJVN"
+    factory: DJVN
+    expect:
+      entity: production
+      group_by_contains: [line]
+      factory: DJVN
+
+  - id: B03
+    question: "lệnh sản xuất đang chạy hôm nay"
+    expect:
+      entity: production_schedule
+
+  - id: B04
+    question: "hàng đang về"
+    expect:
+      entity: inbound_delivery
+      min_rows: 1
+      blocks_contain: [timeline]
+
+  - id: B05
+    question: "máy nào chưa bảo trì, quá hạn rồi"
+    expect:
+      entity: maintenance_schedule
+
+  - id: B06
+    question: "tồn kho tháng này"
+    expect:
+      entity: inventory
+      min_rows: 1
+
+  - id: B07
+    question: "với lượng hàng còn lại tháng này có đủ không"
+    expect:
+      entity: material_coverage
+
+  - id: B08
+    question: "OEE hôm qua theo line"
+    expect:
+      entity: oee
+      group_by_contains: [line]
+
+  - id: B09
+    question: "tỷ lệ lỗi hôm qua theo line"
+    expect:
+      entity: defect
+      group_by_contains: [line]
+
+  - id: B10
+    question: "nhập kho tuần này"
+    expect:
+      entity: goods_receipt

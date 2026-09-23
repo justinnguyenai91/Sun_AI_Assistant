@@ -1,3 +1,4 @@
+import os
 """
 Context manager for maintaining conversation context across messages.
 """
@@ -11,6 +12,25 @@ from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 
+
+
+# Qua so gio nay khong hoi gi -> cau tiep theo la cau hoi MOI (chi giu nha may).
+CONTEXT_STALE_HOURS = float(os.getenv("CONTEXT_STALE_HOURS", "8"))
+_FACTORY_KEYS = ("factory_code", "factory_codes")
+
+
+def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    if not ctx or not ctx.get("updated_at") or CONTEXT_STALE_HOURS <= 0:
+        return ctx or {}
+    try:
+        ts = datetime.fromisoformat(str(ctx["updated_at"]).replace("Z", ""))
+    except ValueError:
+        return ctx
+    age_h = (datetime.utcnow() - ts).total_seconds() / 3600
+    if age_h <= CONTEXT_STALE_HOURS:
+        return ctx
+    logger.info("Ngu canh da %.1f gio khong dung (> %s) -> chi giu nha may", age_h, CONTEXT_STALE_HOURS)
+    return {k: ctx.get(k) for k in _FACTORY_KEYS if ctx.get(k)}
 
 class ContextManager:
     """Manages conversation context and session state."""
@@ -116,7 +136,14 @@ class ContextManager:
             logger.error(f"Error saving message: {e}")
     
     async def get_context(self, session_id: str) -> Dict[str, Any]:
-        """Get session context (from cache first, then DB)."""
+        """Get session context (from cache first, then DB).
+
+        Ngu canh CU (lau khong hoi) chi giu nha may: nguoi dung mo lai phien sau
+        3 tuan hoi "nha may co may line" tung bi ke thua chu de LOI va NGAY cu.
+        """
+        return _drop_if_stale(await self._get_context_raw(session_id))
+
+    async def _get_context_raw(self, session_id: str) -> Dict[str, Any]:
         # Try cache first
         if self.use_cache:
             cached = await cache.get_session_context(session_id)
@@ -129,16 +156,18 @@ class ContextManager:
             async with get_db_session() as db:
                 if db is None:
                     return {}
-                
+
+                # Query SessionContext directly: lazy-loading conversation.context
+                # raises greenlet_spawn errors under the async engine.
                 result = await db.execute(
-                    select(Conversation).where(Conversation.session_id == session_id)
+                    select(SessionContext)
+                    .join(Conversation, SessionContext.conversation_id == Conversation.id)
+                    .where(Conversation.session_id == session_id)
                 )
-                conversation = result.scalar_one_or_none()
-                
-                if not conversation or not conversation.context:
+                ctx = result.scalar_one_or_none()
+
+                if not ctx:
                     return {}
-                
-                ctx = conversation.context
                 context_data = {
                     "factory_code": ctx.factory_code,
                     "factory_codes": ctx.factory_codes or [],
@@ -150,6 +179,7 @@ class ContextManager:
                     "line_codes": ctx.line_codes or [],
                     "model_codes": ctx.model_codes or [],
                     "process_types": ctx.process_types or [],
+                    "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                 }
                 
                 # Cache it
@@ -169,17 +199,18 @@ class ContextManager:
             async with get_db_session() as db:
                 if db is None:
                     return
-                
+
+                # Query SessionContext directly (see get_context for why).
                 result = await db.execute(
-                    select(Conversation).where(Conversation.session_id == session_id)
+                    select(SessionContext)
+                    .join(Conversation, SessionContext.conversation_id == Conversation.id)
+                    .where(Conversation.session_id == session_id)
                 )
-                conversation = result.scalar_one_or_none()
-                
-                if not conversation or not conversation.context:
+                ctx = result.scalar_one_or_none()
+
+                if not ctx:
                     logger.warning(f"Context not found for session: {session_id}")
                     return
-                
-                ctx = conversation.context
                 
                 # Update fields
                 if "factory_code" in updates:
@@ -205,10 +236,23 @@ class ContextManager:
                 
                 ctx.updated_at = datetime.utcnow()
                 await db.commit()
-                
-                # Update cache
+
+                # Update cache from the freshly committed row (calling get_context
+                # here would re-read the stale cached value and re-store it).
                 if self.use_cache:
-                    context_data = await self.get_context(session_id)
+                    context_data = {
+                        "factory_code": ctx.factory_code,
+                        "factory_codes": ctx.factory_codes or [],
+                        "last_time_from": ctx.last_time_from,
+                        "last_time_to": ctx.last_time_to,
+                        "last_entity": ctx.last_entity,
+                        "last_metrics": ctx.last_metrics or [],
+                        "last_group_by": ctx.last_group_by or [],
+                        "line_codes": ctx.line_codes or [],
+                        "model_codes": ctx.model_codes or [],
+                        "process_types": ctx.process_types or [],
+                        "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
+                    }
                     await cache.set_session_context(session_id, context_data)
                 
                 logger.debug(f"Updated context for session: {session_id}")
@@ -256,8 +300,8 @@ class ContextManager:
         updates = {}
         
         logger.info(f"Extracting context for session {session_id}")
-        logger.debug(f"Semantic plan params: {semantic_plan.get('params')}")
-        logger.debug(f"Execution plan filters: {execution_plan.get('filters')}")
+        logger.info(f"Semantic plan params: {semantic_plan.get('params')}")
+        logger.info(f"Execution plan filters: {execution_plan.get('filters')}")
         
         # Extract factory
         filters = execution_plan.get("filters", {})
@@ -265,11 +309,15 @@ class ContextManager:
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
         
-        # Extract time range
-        if execution_plan.get("from"):
-            updates["last_time_from"] = execution_plan["from"]
-        if execution_plan.get("to"):
-            updates["last_time_to"] = execution_plan["to"]
+        # Extract time range: QueryBuilder normalizes filters.time_range into
+        # filters.from / filters.to, so look there too (top-level keys are legacy).
+        sem_tr = ((semantic_plan.get("params") or {}).get("time_range") or {}) if isinstance(semantic_plan, dict) else {}
+        time_from = execution_plan.get("from") or filters.get("from") or (sem_tr.get("from") if isinstance(sem_tr, dict) else None)
+        time_to = execution_plan.get("to") or filters.get("to") or (sem_tr.get("to") if isinstance(sem_tr, dict) else None)
+        if time_from:
+            updates["last_time_from"] = str(time_from)
+        if time_to:
+            updates["last_time_to"] = str(time_to)
         
         # Extract entity and metrics
         if execution_plan.get("entity"):
@@ -284,8 +332,9 @@ class ContextManager:
                 updates["last_group_by"] = [gb]
         
         # Extract MES filters
-        if filters.get("lineCodes"):
-            updates["line_codes"] = filters["lineCodes"]
+        # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.
+        _lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
+        updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
         if filters.get("modelCodes"):
             updates["model_codes"] = filters["modelCodes"]
         if filters.get("processTypes"):

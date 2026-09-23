@@ -38,6 +38,15 @@ const KEY_TO_TERM = {
   yield: "yield",
   defectRate: "defectRate",
 
+  // Ten cot chuan tu backend (Backend/app/columns.py) — gia tri la so phan tram
+  plan_attainment_percent: "attainmentPct",
+  defect_percent: "defectPct",
+  yield_percent: "yieldPct",
+  oa_pct: "oaPct",
+  op_pct: "opPct",
+  oq_pct: "oqPct",
+  oee_pct: "oeePct",
+
   productionStatusCodes: "productionStatusCode",
   productionStatusLabels: "productionStatus",
   productionStatusCount: "statusCount",

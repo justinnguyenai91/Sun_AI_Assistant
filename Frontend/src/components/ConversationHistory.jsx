@@ -72,26 +72,26 @@ export default function ConversationHistory({
     { 
       id: 'today_stats',
       icon: '📊',
-      label: locale === "vi" ? "Thống kê hôm nay" : "Today's Stats",
+      label: locale === "vi" ? "Sản lượng hôm nay" : "Production today",
       query: locale === "vi" ? "Thống kê sản lượng hôm nay" : "Today's production stats"
     },
     { 
       id: 'top_defects',
       icon: '⚠️',
-      label: locale === "vi" ? "Lỗi nhiều nhất" : "Top Defects",
-      query: locale === "vi" ? "Top 5 lỗi nhiều nhất hôm nay" : "Top 5 defects today"
+      label: locale === "vi" ? "Top 5 lỗi từ đầu năm" : "Top 5 defects YTD",
+      query: locale === "vi" ? "Top 5 lỗi nhiều nhất từ đầu năm" : "Top 5 defects year-to-date"
     },
     { 
       id: 'oee_lines',
       icon: '📈',
-      label: locale === "vi" ? "OEE các line" : "OEE by Lines",
-      query: locale === "vi" ? "OEE của các line hôm nay" : "OEE of all lines today"
+      label: locale === "vi" ? "OEE line tháng này" : "OEE by line this month",
+      query: locale === "vi" ? "OEE theo line tháng này" : "OEE by line this month"
     },
     { 
-      id: 'database',
-      icon: '🗄️',
-      label: locale === "vi" ? "Truy vấn dữ liệu" : "Database Query",
-      query: locale === "vi" ? "Cho tôi xem dữ liệu line A hôm nay" : "Show me line A data today"
+      id: 'loss_time',
+      icon: '⏱️',
+      label: locale === "vi" ? "Loss time theo ca tháng này" : "Loss time by shift this month",
+      query: locale === "vi" ? "Loss time line theo ca tháng này" : "Line loss time by shift this month"
     },
   ];
 

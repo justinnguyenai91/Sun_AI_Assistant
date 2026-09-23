@@ -1,0 +1,27 @@
+CÀI TUNNEL TRÊN MÁY B (MES Production, Windows)
+================================================
+Phía A (113.161.32.179) ĐÃ CÀI XONG và ĐÃ TEST THÔNG TUYẾN 2026-08-24.
+Key trong thư mục này đã được đăng ký sẵn trên A — không cần ssh-keygen nữa.
+
+1. Copy CẢ THƯ MỤC NÀY vào máy B thành:  C:\SunTunnel\
+   (bắt buộc có: tunnel_key, tunnel_B.ps1, install_task_B.ps1)
+
+2. Tunnel forward sẵn 2 nhà máy (sửa trong tunnel_B.ps1 nếu khác):
+   FAC01: B cổng 8082  ->  A 172.17.0.1:19083
+   DJVN1: B cổng 8083  ->  A 172.17.0.1:19084
+
+3. Chạy thử (PowerShell thường):
+   powershell -ExecutionPolicy Bypass -File C:\SunTunnel\tunnel_B.ps1
+   -> để chạy 30 giây, xem C:\SunTunnel\tunnel.log có dòng "Connecting..."
+      và KHÔNG lặp "dropped" liên tục là được. Ctrl+C để dừng.
+
+4. Chạy vĩnh viễn (PowerShell **Run as Administrator**, 1 lần):
+   powershell -ExecutionPolicy Bypass -File C:\SunTunnel\install_task_B.ps1
+   -> task "SunMesTunnel" tự chạy cùng Windows, không cần đăng nhập.
+
+Kiểm tra: báo cho Claude/quản trị phía A xác nhận
+   ss -tln | grep 19083   (trên A phải thấy LISTEN 172.17.0.1:19083)
+
+Lưu ý bảo mật: tunnel_key là khóa riêng — chỉ để trên B, không gửi qua chat
+công khai. Khóa này bị giới hạn trên A: không shell, không lệnh, chỉ được mở
+đúng 1 listener 172.17.0.1:19083 (internet không thấy).

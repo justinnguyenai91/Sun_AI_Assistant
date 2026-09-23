@@ -1,10 +1,14 @@
 import os
 import json
 import httpx
+
+from . import data_notes, mes_gateway
 import asyncio
 import time
 from typing import Dict, Any, List
 import logging
+
+logger = logging.getLogger(__name__)
 
 
 class ApiDataAdapter:
@@ -165,8 +169,77 @@ class ApiDataAdapter:
             return ",".join(parts)
         return str(v) if isinstance(v, (str, int, float, bool)) else str(v)
 
+    async def _fetch_remaining_pages(self, data, method, url, params, payload, headers, retries):
+        """Follow Spring-style pagination (data.content + totalPages).
+
+        The MES page size caps a template's result; anything beyond page 0 was
+        being dropped silently, so aggregates over large ranges were wrong.
+        Bounded by MES_MAX_PAGES so a huge range cannot hammer the MES.
+        """
+        if not isinstance(data, dict):
+            return data
+        inner = data.get("data") if isinstance(data.get("data"), dict) else data
+        if not isinstance(inner, dict) or not isinstance(inner.get("content"), list):
+            return data
+        total_pages = inner.get("totalPages") or 1
+        try:
+            total_pages = int(total_pages)
+        except Exception:
+            return data
+        if total_pages <= 1:
+            return data
+
+        max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
+        last = min(total_pages, max_pages)
+        if total_pages > max_pages:
+            logger.warning("MES pagination capped at %d of %d pages for %s", max_pages, total_pages, url)
+            data_notes.mark_truncated(url, max_pages, total_pages)
+
+        content = list(inner["content"])
+        for page in range(1, last):
+            p = dict(params or {})
+            for key in ("page", "pageNumber"):
+                if key in p:
+                    p[key] = page
+            if "page" not in p and "pageNumber" not in p:
+                p["page"] = page
+            resp = await mes_gateway.request(
+                method, url, params=p, json_body=payload, headers=headers,
+                timeout=self.timeout, verify=self.verify_tls, retries=retries,
+            )
+            if resp.status_code != 200:
+                logger.warning("MES pagination stopped at page %d (status %s)", page, resp.status_code)
+                break
+            d2 = resp.json()
+            inner2 = d2.get("data") if isinstance(d2.get("data"), dict) else d2
+            rows2 = inner2.get("content") if isinstance(inner2, dict) else None
+            if not rows2:
+                break
+            content.extend(rows2)
+
+        inner["content"] = content
+        logger.info("MES pagination: %d rows over %d page(s) for %s", len(content), last, url.rsplit("/", 1)[-1])
+        return data
+
     async def execute(self, execution_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         logger = logging.getLogger(__name__)
+        # Composite OEE / loss-time views are served by a dedicated service
+        # (joins calendar + loss + PO + defect with approved formulas).
+        if str(execution_plan.get("adapter") or "").lower() == "oee":
+            from .oee_service import get_oee_service
+            return await get_oee_service().execute(execution_plan)
+        # Warehouse / quality / maintenance documents (plan-vs-actual model).
+        if str(execution_plan.get("adapter") or "").lower() == "wh":
+            from .wh_service import get_wh_service
+            return await get_wh_service().execute(execution_plan)
+        # Can doi vat tu: nhu cau x BOM phang vs ton kho/line/NCC.
+        if str(execution_plan.get("adapter") or "").lower() == "supply":
+            from .supply_service import get_supply_service
+            return await get_supply_service().execute(execution_plan)
+        # Lich SX (gantt), hang ve / lich bao tri (timeline), bien ban kiem tra (file).
+        if str(execution_plan.get("adapter") or "").lower() == "views":
+            from .views_service import get_views_service
+            return await get_views_service().execute(execution_plan)
         headers = {"Accept": "application/json"}
 
         # Per-request token override (service mode): MES calls chatbox and supplies a token.
@@ -248,7 +321,13 @@ class ApiDataAdapter:
             if isinstance(filters_local, dict):
                 for k, v in filters_local.items():
                     effective[str(k)] = v
-            
+
+            # Routing key ("TMS", "FAC01_PROD"...) chọn endpoint; MES chỉ hiểu mã
+            # gốc FAC01/DJVN1 nên đổi lại trước khi gửi đi.
+            if effective.get("factoryCode"):
+                from app.planner.factory_registry import api_code
+                effective["factoryCode"] = api_code(effective["factoryCode"])
+
             # Convert time_range {value, unit} to from/to dates if not already present
             tr = effective.get("time_range")
             if tr and isinstance(tr, dict) and "from" not in effective:
@@ -348,27 +427,37 @@ class ApiDataAdapter:
                 safe_headers,
                 (payload if method == "POST" else None),
             )
-            async with httpx.AsyncClient(timeout=self.timeout, verify=self.verify_tls) as client:
-                r = None
-                for attempt in range(retries):
-                    try:
-                        if method == "POST":
-                            r = await client.post(url, params=params, json=payload, headers=headers)
-                        else:
-                            r = await client.get(url, params=params, headers=headers)
-                        break
-                    except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                        logger.warning("MES %s attempt %d failed: %s", method, attempt + 1, e)
-                        if attempt + 1 < retries:
-                            await asyncio.sleep(2 ** attempt)
-                            continue
-                        logger.exception("MES %s failed after retries: %s", method, e)
-                        raise
-                    except Exception as e:
-                        logger.exception("MES %s unexpected error: %s", method, e)
-                        return []
+            # All MES traffic goes through the shared gateway: concurrency cap,
+            # single-flight, and a Redis response cache (long TTL for closed months).
+            try:
+                r = await mes_gateway.request(
+                    method,
+                    url,
+                    params=params,
+                    json_body=(payload if method == "POST" else None),
+                    headers=headers,
+                    timeout=self.timeout,
+                    verify=self.verify_tls,
+                    retries=retries,
+                )
+            except httpx.TransportError as e:
+                # Moi loi truyen tai (ReadError khi tunnel dut, timeout, connect...)
+                # phai NOI ra: tra ve [] se hien thi thanh "khong co du lieu" —
+                # nguoi dung khong the phan biet mat ket noi voi thuc su trong.
+                logger.exception("MES %s transport error: %s", method, e)
+                raise
+            except Exception as e:
+                logger.exception("MES %s unexpected error: %s", method, e)
+                return []
 
             logger.debug("MES response status=%s text=%s", r.status_code, (r.text[:1000] + '...' if len(r.text) > 1000 else r.text))
+            if url.endswith("/report"):
+                # Khong template nao khop -> roi ve dia chi mac dinh, MES tra 404
+                # va nguoi dung nhan bang rong ma khong hieu vi sao.
+                logger.warning(
+                    "Khong co template phu hop cho ke hoach nay (entity=%s, metrics=%s) "
+                    "-> goi nham endpoint mac dinh /report",
+                    execution_plan.get("entity"), execution_plan.get("metrics"))
             if r.status_code != 200:
                 safe_headers = {
                     k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
@@ -382,9 +471,22 @@ class ApiDataAdapter:
                     params,
                     safe_headers,
                 )
+                # MES loi phia may chu (5xx/599) khong phai loi cua nguoi hoi: bao
+                # "khong ket noi duoc MES" nhu khi dut mang, thay vi tra HTTP 500.
+                if r.status_code >= 500:
+                    import httpx as _httpx
+
+                    raise _httpx.ConnectError("MES tra loi %s cho %s" % (r.status_code, url))
                 raise RuntimeError(f"mes_upstream_non_200: status={r.status_code}")
             try:
                 data = r.json()
+                # Paginated endpoints (data.content + totalPages) return only the
+                # first page here; without this the result is silently truncated
+                # (defect stats were undercounted at the 1000-row page size).
+                data = await self._fetch_remaining_pages(
+                    data, method, url, params,
+                    (payload if method == "POST" else None), headers, retries,
+                )
             except Exception as e:
                 logger.warning("MES response not JSON: %s", e)
                 return []

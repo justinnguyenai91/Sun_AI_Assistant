@@ -129,6 +129,10 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* ChatGPT-style reading column: long lines are unreadable full-width on 27" monitors */
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
   background: rgba(255, 255, 255, 0.02);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 16px;
@@ -206,10 +210,7 @@
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.message-bubble:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
-}
+
 
 .message-bubble.user {
   background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
@@ -243,7 +244,8 @@
 }
 
 .result-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 14px;
@@ -252,6 +254,7 @@
 
 .result-table thead th {
   text-align: left;
+  white-space: nowrap;
   padding: 12px 14px;
   background: linear-gradient(180deg, #f9fafb 0%, #f3f4f6 100%);
   border-bottom: 2px solid rgba(0, 0, 0, 0.08);
@@ -274,6 +277,7 @@
 
 .result-table tbody td {
   padding: 10px 14px;
+  white-space: nowrap;
   border-bottom: 1px solid rgba(0, 0, 0, 0.04);
   color: #1f2937;
   font-size: 14px;
@@ -438,3 +442,15 @@
 }
 
 /* (Removed conflicting .app-root margin-left rule; sidebar offset is handled via padding on content.) */
+
+/* Markdown answers (synthesis returns GFM: bold, tables, lists) */
+.message-text.md { white-space: normal; overflow-x: auto; }
+.message-text.md p { margin: 0 0 8px 0; }
+.message-text.md p:last-child { margin-bottom: 0; }
+.message-text.md ul, .message-text.md ol { margin: 6px 0; padding-left: 20px; }
+.message-text.md li { margin: 2px 0; }
+.message-text.md table { border-collapse: collapse; margin: 10px 0; }
+.message-text.md th, .message-text.md td { border: 1px solid rgba(128, 128, 128, 0.35); padding: 6px 12px; font-size: 13.5px; text-align: left; }
+.message-text.md th { font-weight: 600; background: rgba(128, 128, 128, 0.12); }
+.message-text.md code { padding: 1px 5px; border-radius: 4px; background: rgba(128, 128, 128, 0.18); font-size: 13px; }
+.message-text.md h1, .message-text.md h2, .message-text.md h3 { font-size: 15px; margin: 10px 0 6px 0; }

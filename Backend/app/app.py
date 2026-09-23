@@ -1,4 +1,5 @@
 import os, uuid, time
+import json
 import re
 import logging
 import httpx
@@ -13,6 +14,7 @@ from app.settings import settings
 from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
+from app.adapters.errors import MesAuthError
 from app.planner import planner
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
@@ -24,9 +26,9 @@ from app.planner.metrics_insights import insights_generator
 # from decision.decision_schema import Decision
 # chọn adapter
 # Adapter và intent parser
-from app.adapters import llama_client, ollama_client
 from app.intent.intent_pipeline import intent_parser
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -42,6 +44,13 @@ async def lifespan(app: FastAPI):
         await init_db()
     except Exception as e:
         logger.warning(f"Database initialization failed: {e}")
+
+    # Ghi log token (tinh phi) chay nen, khong chan luong tra loi.
+    try:
+        from app.usage import meter
+        meter.start_background()
+    except Exception as e:
+        logger.warning(f"Usage meter khong khoi dong duoc: {e}")
     
     # Initialize cache
     try:
@@ -64,6 +73,12 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Cache cleanup failed: {e}")
     
     try:
+        from app.usage import meter
+        await meter.stop_background()  # xa not log con trong hang doi
+    except Exception as e:
+        logger.warning(f"Usage meter flush failed: {e}")
+
+    try:
         from app.models.database import cleanup_db
         await cleanup_db()
     except Exception as e:
@@ -80,6 +95,11 @@ app.add_middleware(RequestIDMiddleware)
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
 
+from app.admin_api import router as _admin_router  # noqa: E402
+from app.history import router as _history_router  # noqa: E402
+app.include_router(_admin_router)
+app.include_router(_history_router)
+
 @app.exception_handler(RateLimitExceeded)
 def ratelimit_handler(request, exc):
     return JSONResponse(status_code=429, content={"error":"rate_limit_exceeded","detail": str(exc)})
@@ -88,42 +108,808 @@ def ratelimit_handler(request, exc):
 def healthz():
     return {"status":"ok","backend": settings.BACKEND, "ts": int(time.time())}
 
+@app.get("/healthz/groq")
+def healthz_groq():
+    """Trang thai be key Groq: bao nhieu key, key nao dang bi phat va con bao lau.
+
+    Chi tra ve key da che (gsk_xxxx...abcd) nen an toan de mo cho ops xem.
+    """
+    from app.ai import groq_keys
+    return groq_keys.status()
+
+
 @app.post("/v1/chat/completions")
 @limiter.limit(f"{settings.RATE_LIMIT}/minute")
 async def chat(request: Request, body: ChatRequest, authorization: str | None = Header(None)):
     api_key = require_bearer(authorization)
 
-    payload = {
-        "model": body.model,
-        "messages": [m.dict() for m in body.messages],
-        "temperature": body.temperature,
-        "max_tokens": body.max_tokens
-    }
+    from app.ai.llm_router import route_llm
+    messages = [m.dict() for m in body.messages]
+    try:
+        result = route_llm(messages, body.temperature, body.max_tokens)
+        # result là text, trả về theo OpenAI format
+        return {"choices": [{"message": {"content": result}}]}
+    except Exception as e:
+        raise HTTPException(502, f"Hybrid LLM error: {str(e)}")
 
-    if settings.BACKEND.lower() == "ollama":
-        r = await ollama_client.chat(payload)
+
+
+# ----------------------------------------------------------------------
+# Tra loi cau hoi VE BANG VUA XEM ma khong can LLM (khi Groq bi gioi han).
+# Ho tro: "line nao te nhat / tot nhat / cao nhat / thap nhat", va tom tat.
+# ----------------------------------------------------------------------
+_LABEL_COLS = ("line", "lineCode", "lineName", "model", "equipment", "equipment_name",
+               "symptom", "process", "partner", "shift", "month", "date", "prodOrderNo")
+_RATE_HINTS = ("tỷ lệ đạt", "achievement", "oee_pct", "oee", "availability_pct", "oa_pct",
+               "op_pct", "oq_pct", "pass_rate_pct", "fulfillment_pct", "done_rate_pct")
+
+
+def _num(v):
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        t = v.strip().replace("%", "").replace(",", "")
+        try:
+            return float(t)
+        except ValueError:
+            return None
+    return None
+
+
+def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> str | None:
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        return None
+    q = str(question or "").lower()
+    is_vi = str(locale or "vi").lower().startswith("vi")
+
+    worst = any(w in q for w in ("tệ nhất", "kém nhất", "thấp nhất", "xấu nhất", "worst", "lowest", "min"))
+    best = any(w in q for w in ("tốt nhất", "cao nhất", "nhiều nhất", "best", "highest", "max", "top"))
+    if not (worst or best):
+        return None
+
+    cols = list(rows[0].keys())
+    label_col = next((c for c in _LABEL_COLS if c in cols), None)
+    if not label_col:
+        return None
+
+    # Uu tien cot ty le/KPI, neu khong thi lay cot so dau tien co y nghia
+    metric_col = next((c for c in cols if c.lower() in _RATE_HINTS or
+                       any(h in c.lower() for h in ("tỷ lệ", "pct", "rate", "%"))), None)
+    if not metric_col:
+        metric_col = next((c for c in cols
+                           if c not in _LABEL_COLS and c.lower() not in ("factorycode", "ordercount")
+                           and any(_num(r.get(c)) is not None for r in rows)), None)
+    if not metric_col:
+        return None
+
+    scored = [(r, _num(r.get(metric_col))) for r in rows]
+    scored = [(r, v) for r, v in scored if v is not None]
+    if not scored:
+        return None
+    scored.sort(key=lambda x: x[1])
+    pick = scored[0] if worst else scored[-1]
+    others = (scored[1:4] if worst else list(reversed(scored[-4:-1])))
+
+    label = str(pick[0].get(label_col))
+    val = pick[1]
+    head = (f"**{label}** có **{metric_col} = {val:,.2f}** — {'thấp nhất' if worst else 'cao nhất'} "
+            f"trong {len(scored)} dòng của bảng vừa xem."
+            if is_vi else
+            f"**{label}** has **{metric_col} = {val:,.2f}** — {'lowest' if worst else 'highest'} "
+            f"of {len(scored)} rows in the table above.")
+    lines = [head, ""]
+    if others:
+        lines.append("Kế tiếp:" if is_vi else "Next:")
+        for r, v in others:
+            lines.append(f"- {r.get(label_col)}: {v:,.2f}")
+    lines.append("")
+    lines.append("_(Trả lời tính trực tiếp từ bảng; phần bình luận bằng AI đang tạm bận.)_"
+                 if is_vi else "_(Computed directly from the table; AI commentary is busy.)_")
+    return "\n".join(lines)
+
+
+def _first_factory_code(text: str) -> str | None:
+    """Ma nha may dau tien (da cau hinh) xuat hien trong cau."""
+    from app.planner.scope_filters import is_factory_code
+    for cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text or "").upper()):
+        if is_factory_code(cand):
+            return cand
+    return None
+
+
+def _keep_user_factory(original: str, rewritten: str) -> str:
+    """Bao ve nha may nguoi dung viet ro khoi viec bi rewriter doi sang nha may khac."""
+    orig_fc = _first_factory_code(original)
+    if not orig_fc:
+        return rewritten
+    from app.planner.scope_filters import is_factory_code as _isfc
+
+    # Xet MOI ma nha may, khong chi ma dau tien: rewriter tung viet
+    # "theo may TMS, nha may DJVN" -> ma dau (TMS) khop nen loi lot qua.
+    rew_all = [c for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(rewritten or "").upper()) if _isfc(c)]
+    fixed = str(rewritten)
+    # Nha may khong phai may/line: "theo may TMS" la cum vo nghia rewriter bia ra.
+    fixed = re.sub(rf"(?<!nh[\u00e0a]\s)(?<!nh[\u00e0a])(?:theo\s+)?(?:m[\u00e1a]y|line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s+{re.escape(orig_fc)}(?![-\w])\s*,?",
+                   " ", fixed, flags=re.IGNORECASE)
+    wrong = sorted({c for c in rew_all if c != orig_fc})
+    for c in wrong:
+        fixed = re.sub(rf"\b{re.escape(c)}\b", orig_fc, fixed, flags=re.IGNORECASE)
+    fixed = re.sub(r"[ ]{2,}", " ", fixed)
+    fixed = re.sub(r"\s+,", ",", fixed).strip(" ,")
+    if wrong or fixed != str(rewritten).strip():
+        if wrong:
+            logger.warning("[Rewriter] doi nha may sai (%s -> %s), da khoi phuc theo cau goc", orig_fc, wrong)
+        if _first_factory_code(fixed) != orig_fc:
+            fixed = f"{fixed}, nh\u00e0 m\u00e1y {orig_fc}"
+        return fixed
+    rew_fc = _first_factory_code(rewritten)
+    if rew_fc == orig_fc:
+        return rewritten
+    logger.info("[Rewriter] bo sot nha may '%s' cua cau goc, bo sung lai", orig_fc)
+    return f"{rewritten}, nhà máy {orig_fc}"
+
+
+# Loai du lieu Sun THAT SU tra cuu duoc (khop entities trong ontology.yaml).
+# Tra loi cau "ban cung cap duoc gi" tu danh sach nay, khong de LLM tu ke:
+# LLM tung bia "MES co 10 module".
+_CAPABILITIES = [
+    ("production", "Sản lượng & kế hoạch sản xuất",
+     "kế hoạch, thực tế, tỷ lệ đạt, tact time, lệnh sản xuất", "sản lượng TMS tháng này theo line"),
+    ("production_schedule", "Lịch sản xuất (Gantt)", "các lệnh theo line, giờ bắt đầu / kết thúc, lệnh trễ",
+     "lịch sản xuất tuần này của TMS"),
+    ("defect", "Chất lượng — lỗi sản phẩm",
+     "số lỗi, tỷ lệ lỗi %, ppm, top dạng lỗi", "top 5 lỗi của DJVN tháng trước"),
+    ("oee", "OEE",
+     "OA, OP, OQ, OEE, thời gian làm việc / vận hành / dừng", "OEE theo line tháng 8 của TMS"),
+    ("loss_time", "Thời gian dừng máy (loss time)",
+     "phút dừng, số lần dừng, theo máy / line / ca", "loss time từng máy theo ca tháng 3 bên TMS"),
+    ("inspection", "Kiểm tra chất lượng IQC / PQC / OQC",
+     "số lô kiểm, đạt / không đạt", "kết quả IQC từ tháng 4 đến tháng 8 của TMS"),
+    ("inspection_report", "Biên bản kiểm tra (PDF)", "tải file biên bản IQC / OQC đính kèm",
+     "biên bản kiểm tra IQC tháng 6 của TMS"),
+    ("inventory", "Tồn kho", "tồn trong kho, trên line, ở nhà cung cấp theo vật tư", "tồn kho tháng 9 của TMS"),
+    ("material_coverage", "Cân đối vật tư", "với tồn + hàng đang về có đủ cho nhu cầu không, mã nào thiếu",
+     "với lượng hàng còn lại tháng 9 có đủ không, nhà máy TMS"),
+    ("inbound_delivery", "Hàng đang về", "lô hàng đang trên đường, ETA, quá hạn — xem dạng dòng thời gian",
+     "hàng đang về của TMS"),
+    ("goods_receipt", "Nhập kho", "số lượng nhập theo ngày / tháng / vật tư", "nhập kho tháng 8 của TMS"),
+    ("goods_issue", "Xuất kho", "số lượng xuất theo đối tác / loại đối tác", "xuất kho tháng 8 theo loại đối tác"),
+    ("maintenance", "Bảo trì",
+     "kế hoạch bảo trì, đã làm, tỷ lệ đúng hạn", "tỷ lệ bảo trì đúng hạn tháng 7 và 8 của TMS"),
+    ("maintenance_schedule", "Lịch bảo trì", "từng máy: ngày kế hoạch, ngày làm, quá hạn chưa làm",
+     "lịch bảo trì tháng 7 của TMS"),
+]
+_CAPABILITIES_EN = {
+    "production": ("Production & plan", "plan, actual, attainment, tact time, production orders"),
+    "defect": ("Quality - defects", "defect count, defect %, ppm, top defect types"),
+    "oee": ("OEE", "OA, OP, OQ, OEE, working / operating / down time"),
+    "loss_time": ("Machine downtime (loss time)", "minutes, stop count, by machine / line / shift"),
+    "inspection": ("IQC / PQC / OQC inspection", "lots inspected, pass / fail"),
+    "inventory": ("Inventory", "stock in warehouse, on line and at suppliers by material"),
+    "material_coverage": ("Material coverage", "whether stock + inbound covers demand, which items are short"),
+    "goods_receipt": ("Goods receipt", "received qty by day / month / material"),
+    "goods_issue": ("Goods issue", "issued qty by partner / partner type"),
+    "maintenance": ("Maintenance", "planned, done, on-time rate"),
+    "production_schedule": ("Production schedule (Gantt)", "orders per line, start / end time, late orders"),
+    "inbound_delivery": ("Inbound deliveries", "shipments in transit, ETA, overdue — as a timeline"),
+    "maintenance_schedule": ("Maintenance schedule", "per machine: plan date, done date, overdue"),
+    "inspection_report": ("Inspection reports (PDF)", "download attached IQC / OQC report files"),
+}
+
+_CAPABILITY_RE = re.compile(
+    r"("
+    r"(b\u1ea1n|sun|em|h\u1ec7 th\u1ed1ng|chatbot|tr\u1ee3 l\u00fd)\s*(c\u00f2n\s*)?(c\u00f3 th\u1ec3|c\u00f3|\u0111\u01b0\u1ee3c|l\u00e0m \u0111\u01b0\u1ee3c|bi\u1ebft)\s*.{0,30}?"
+    r"(cung c\u1ea5p|h\u1ed7 tr\u1ee3|tra c\u1ee9u|xem|tr\u1ea3 l\u1eddi|l\u00e0m)\s*.{0,25}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec|n\u00e0o|ch\u1ee9c n\u0103ng|module)"
+    r"|(nh\u1eefng|c\u00e1c)\s*(th\u00f4ng tin|d\u1eef li\u1ec7u|lo\u1ea1i d\u1eef li\u1ec7u|lo\u1ea1i th\u00f4ng tin|ch\u1ee9c n\u0103ng|module)\s*(n\u00e0o|g\u00ec)"
+    r"|ngo\u00e0i\s.{1,50}?(th\u00f4ng tin|d\u1eef li\u1ec7u)\s*(n\u00e0o|g\u00ec|kh\u00e1c)"
+    r"|ngo\u00e0i\s.{1,50}?(c\u00f2n|ra)\s.{0,30}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec)"
+    r"|(bao nhi\u00eau|m\u1ea5y)\s*(module|ch\u1ee9c n\u0103ng|lo\u1ea1i d\u1eef li\u1ec7u)"
+    r"|what\s+(else\s+)?(can|could|do)\s+you\s+(do|provide|offer|support|show)"
+    r"|what\s+(data|information|info)\s+(can|do)\s+you"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_capability_question(text: str) -> bool:
+    """Hoi Sun lam duoc gi — khong phai hoi so lieu cu the.
+
+    Co ma nha may / moc thoi gian / ma line thi van la hoi du lieu, de planner xu ly.
+    """
+    t = str(text or "")
+    if not _CAPABILITY_RE.search(t):
+        return False
+    from app.planner.scope_filters import is_factory_code as _fc, extract_scope_filters as _sf
+
+    if any(_fc(c) for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", t.upper())):
+        return False
+    if _has_time_phrase(t) or _sf(t):
+        return False
+    return True
+
+
+def _capability_answer(text: str, locale: str) -> str:
+    """Liet ke loai du lieu that; loai nguoi dung noi 'ngoai ... ra' thi dua xuong cuoi."""
+    is_vi = str(locale or "vi").lower().startswith("vi")
+    low = str(text or "").lower()
+    seen = set()
+    m_out = re.search(r"ngo\u00e0i\s(.{1,80}?)(\sra\b|\sc\u00f2n\b|$|\?)", low)
+    if m_out:
+        try:
+            from app.planner.domain_registry import get_registry
+
+            frag = m_out.group(1)
+            for mt in get_registry()._entity_matchers:
+                if mt.pattern.search(frag):
+                    seen.add(mt.canonical)
+        except Exception:
+            pass
+        if re.search(r"ch\u1ea5t\s*l\u01b0\u1ee3ng|l\u1ed7i", m_out.group(1)):
+            seen.add("defect")
+    ordered = [c for c in _CAPABILITIES if c[0] not in seen] + [c for c in _CAPABILITIES if c[0] in seen]
+    if is_vi:
+        head = ("Ngoài những gì bạn đã xem, Sun tra cứu được các loại dữ liệu sau từ MES:"
+                if seen else "Sun tra cứu được các loại dữ liệu sau từ MES:")
+        lines = [head, ""]
+        for key, name, what, example in ordered:
+            tag = " _(bạn đã xem)_" if key in seen else ""
+            lines.append(f"- **{name}**{tag} — {what}. Ví dụ: _\u201c{example}\u201d_")
+        lines += [
+            "",
+            "Mỗi loại đều xem được theo **nhà máy** (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), "
+            "theo **ngày / tuần / tháng / khoảng thời gian**, và nhóm theo **line, model, ca, máy** khi dữ liệu có chiều đó. "
+            "Sau khi có bảng, bạn có thể hỏi tiếp: vì sao thấp, nên làm gì, cần bao nhiêu mỗi ngày để đạt kế hoạch.",
+        ]
+        return "\n".join(lines)
+    lines = ["Sun can look up these kinds of MES data:", ""]
+    for key, _name, _what, _ex in ordered:
+        n, w = _CAPABILITIES_EN[key]
+        lines.append(f"- **{n}** — {w}.")
+    lines += ["", "Each is available per factory (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), by day / week / month / range, "
+              "grouped by line, model, shift or machine where the data has that dimension."]
+    return "\n".join(lines)
+
+
+from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
+
+
+# Yeu cau VE BIEU DO. Tach rieng: day la lenh hien thi, khong phai cau hoi
+# so lieu, va cung khong duoc de LLM tu tra loi (no bia ra huong dan Excel).
+_CHART_RE = re.compile(
+    r"(bi[\u1ec3e]u\s*[\u0111d][\u1ed3o]|\u0111[\u1ed3o]\s*th[\u1ecbi]|do\s*thi|chart|graph|plot)", re.IGNORECASE)
+_CHART_VERB_RE = re.compile(
+    r"(v[\u1ebde]|ve\b|hi[\u1ec3e]n|hien|show|draw|render|plot|l[\u00eae]n|xem)", re.IGNORECASE)
+_CHART_TYPES = [
+    ("line", r"(\u0111\u01b0\u1eddng|duong|line\s*chart|xu\s*h\u01b0\u1edbng|xu\s*huong|trend)"),
+    ("pie", r"(tr\u00f2n|tron|pie|ph\u1ea7n\s*tr\u0103m\s*c\u01a1\s*c\u1ea5u)"),
+    ("bar", r"(c\u1ed9t|cot|bar|column)"),
+]
+# Cot dung lam truc ngang, theo do uu tien.
+_CHART_X_CANDIDATES = ("lineCode", "line", "lineName", "month", "date", "week",
+                       "model", "shift", "equipment", "process", "symptom", "partner")
+# Cot khong bao gio dung lam gia tri cot (ma/dem ky thuat).
+_CHART_Y_SKIP = {"orderCount", "version", "work_days", "so_dong", "loss_count",
+                 "productionStatusCount", "processTypeCount",
+                 # Tact time tinh bang GIAY, ve chung truc voi san luong (cai) thi
+                 # cot san luong bi dim xuong gan nhu bang 0.
+                 "avgTactTime", "tactTime", "ideal_minutes"}
+
+
+def _is_chart_request(text: str) -> bool:
+    """Cau noi ve bieu do + mot trong: dong tu hien thi, kieu bieu do, hoac tro
+    toi bang dang co ("dua theo du lieu tren")."""
+    t = str(text or "")
+    if not _CHART_RE.search(t):
+        return False
+    if _CHART_VERB_RE.search(t):
+        return True
+    if any(re.search(pat, t, re.IGNORECASE) for _n, pat in _CHART_TYPES):
+        return True
+    return bool(re.search(
+        r"(\u0111\u01b0\u1ee3c\s*kh\u00f4ng|duoc\s*khong|c\u00f3\s*th\u1ec3|can\s+you|"
+        r"(?:d\u1eef\s*li\u1ec7u|b\u1ea3ng|k\u1ebft\s*qu\u1ea3)\s*(?:tr\u00ean|v\u1eeba))",
+        t, re.IGNORECASE))
+
+
+def _chart_num(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        t = v.strip().rstrip("%").replace(",", "")
+        try:
+            return float(t)
+        except ValueError:
+            return None
+    return None
+
+
+def _build_chart_spec(rows: list, text: str) -> dict | None:
+    """Chon kieu bieu do, truc ngang va cac cot gia tri tu chinh bang du lieu."""
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        return None
+    cols = []
+    for r in rows:
+        if isinstance(r, dict):
+            for k in r.keys():
+                if k not in cols:
+                    cols.append(k)
+
+    ctype = "bar"
+    for name, pat in _CHART_TYPES:
+        if re.search(pat, str(text or ""), re.IGNORECASE):
+            ctype = name
+            break
+
+    # Nguoi dung neu ro chieu ("theo thang") thi uu tien chieu do.
+    x = None
+    m = re.search(r"theo\s+(th\u00e1ng|thang|ng\u00e0y|ngay|line|d\u00e2y\s*chuy\u1ec1n|model|ca|m\u00e1y|may)", str(text or ""), re.IGNORECASE)
+    if m:
+        want = {"tháng": "month", "thang": "month", "ngày": "date", "ngay": "date",
+                "line": "lineCode", "dây chuyền": "lineCode", "model": "model",
+                "ca": "shift", "máy": "equipment", "may": "equipment"}.get(m.group(1).lower())
+        for c in ([want, "line", "lineName"] if want else []):
+            if c and c in cols:
+                x = c
+                break
+    if not x:
+        x = next((c for c in _CHART_X_CANDIDATES if c in cols), None)
+    if not x:
+        return None
+
+    qty_cols, pct_cols = [], []
+    for c in cols:
+        if c == x or c in _CHART_Y_SKIP or c in ("lineName", "factoryCode", "factory_code"):
+            continue
+        vals = [r.get(c) for r in rows if isinstance(r, dict)]
+        if not any(_chart_num(v) is not None for v in vals):
+            continue
+        is_pct = ("%" in c or c.lower().endswith("_pct") or c.lower().endswith("percent")
+                  or any(isinstance(v, str) and v.strip().endswith("%") for v in vals))
+        (pct_cols if is_pct else qty_cols).append(c)
+    # KHONG tron don vi tren cung mot truc: "Ty le dat" (%) ve chung voi san
+    # luong (hang chuc nghin cai) thi cot % bi di sat 0, nhin nhu khong co.
+    # Nguoi dung noi toi ty le / % / OEE thi ve cot %, con lai ve so luong.
+    wants_pct = bool(re.search(r"(t[ỷy]\s*l[ệe]|%|oee|\boa\b|\bop\b|\boq\b|ph[ầa]n\s*tr[ăa]m|percent|rate)",
+                               str(text or ""), re.IGNORECASE))
+    ys = (pct_cols or qty_cols) if wants_pct else (qty_cols or pct_cols)
+    value_type = "percent" if ys and ys is pct_cols else "number"
+    if not ys:
+        return None
+    # Bieu do tron chi doc duoc mot chuoi gia tri.
+    if ctype == "pie":
+        ys = ys[:1]
     else:
-        r = await llama_client.chat(payload)
-
-    if r["status"] != 200:
-        # Preserve transient LLM loading state (503) so the UI can retry.
-        if int(r["status"]) == 503:
-            raise HTTPException(
-                status_code=503,
-                detail={"error": "llm_loading", "upstream": r.get("data")},
-                headers={"Retry-After": "2"},
-            )
-        raise HTTPException(502, f"Backend error {r['status']}: {r['data']}")
-
-    data = r["data"]
-    # Nếu backend đã OpenAI-ish, trả nguyên; nếu là Ollama → đã chuẩn hoá ở adapter.
-    if "choices" in data:
-        return data
+        ys = ys[:4]
+    return {"type": ctype, "x": x, "y": ys, "value_type": value_type}
 
 
-@app.post("/analyze")
-@limiter.limit(f"{settings.RATE_LIMIT}/minute")
-async def analyze(request: Request, authorization: str | None = Header(None)):
+# Nhung thu MES KHONG co du lieu, hoac Sun co chu khong lam (PRD v1 muc 6).
+# Tra ve (ma, cau tra loi vi, cau tra loi en) — dung de tu choi va de GHI LOG,
+# log nay la nguyen lieu chon pham vi v2.
+_OUT_OF_SCOPE_RULES = [
+    ("hr_data",
+     r"(l\u01b0\u01a1ng|ti\u1ec1n\s*c\u00f4ng|thu\s*nh\u1eadp|th\u01b0\u1edfng|nh\u00e2n\s*s\u1ef1|ch\u1ea5m\s*c\u00f4ng|ngh\u1ec9\s*ph\u00e9p|"
+     r"b\u1ea3o\s*hi\u1ec3m|salary|payroll|headcount)",
+     "Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
+     "Sun has no HR data (salary, attendance, leave); the MES does not expose it."),
+    ("forecast",
+     r"(d\u1ef1\s*b\u00e1o|d\u1ef1\s*\u0111o\u00e1n|\u01b0\u1edbc\s*t\u00ednh\s*s\u1ea3n\s*l\u01b0\u1ee3ng|forecast|predict|projection)",
+     "Sun chỉ trả số liệu đã ghi nhận trong MES, chưa dự báo. Phần mô phỏng và dự báo nằm ở giai đoạn sau.",
+     "Sun only reports figures already recorded in the MES; forecasting is planned for a later version."),
+    ("write_action",
+     r"((t\u1ea1o|th\u00eam|s\u1eeda|xo\u00e1|x\u00f3a|c\u1eadp\s*nh\u1eadt|duy\u1ec7t|hu\u1ef7|h\u1ee7y|\u0111\u00f3ng)\s+"
+     # cho phep vai chu dem giua dong tu va danh tu: "tao giup minh lenh san xuat"
+     r"(?:[\w\u00c0-\u1ef9]+\s+){0,3}?(l\u1ec7nh|\u0111\u01a1n|phi\u1ebfu|k\u1ebf\s*ho\u1ea1ch|b\u1ea3n\s*ghi|d\u1eef\s*li\u1ec7u)"
+     r"|\b(create|update|delete|approve|cancel)\s+(a\s+)?(order|plan|record|entry))",
+     "Sun chỉ đọc dữ liệu MES, không tạo hay sửa bất cứ thứ gì. Thao tác này cần làm trên màn hình MES.",
+     "Sun is read-only: it never creates or edits MES data. Please do this on the MES screen."),
+    ("sop",
+     r"(quy\s*tr\u00ecnh\s*(an\s*to\u00e0n|v\u1eadn\s*h\u00e0nh|x\u1eed\s*l\u00fd)|h\u01b0\u1edbng\s*d\u1eabn\s*s\u1eed\s*d\u1ee5ng|"
+     r"t\u00e0i\s*li\u1ec7u\s*k\u1ef9\s*thu\u1eadt|th\u00f4ng\s*s\u1ed1\s*k\u1ef9\s*thu\u1eadt|\bsop\b)",
+     "Sun chưa đọc tài liệu quy trình / thông số kỹ thuật, chỉ trả lời từ số liệu MES.",
+     "Sun does not read SOP or technical documents; it answers from MES data only."),
+    ("cost",
+     r"(gi\u00e1\s*v\u1ed1n|gi\u00e1\s*th\u00e0nh|chi\s*ph\u00ed\s*s\u1ea3n\s*xu\u1ea5t|\u0111\u01a1n\s*gi\u00e1\s*b\u00e1n|doanh\s*thu|l\u1ee3i\s*nhu\u1eadn|cost\s*of\s*goods)",
+     "Sun chưa có dữ liệu giá và chi phí — phần này nằm ở hệ thống kế toán, không phải MES.",
+     "Sun has no pricing or cost data; that lives in the accounting system, not the MES."),
+]
+
+
+def _out_of_scope(text: str):
+    """(ma, cau tra loi) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
+    t = str(text or "").lower()
+    for code, patt, msg_vi, msg_en in _OUT_OF_SCOPE_RULES:
+        if re.search(patt, t, re.IGNORECASE):
+            return code, msg_vi, msg_en
+    return None
+
+
+def _unknown_factory_in_text(text: str):
+    """Ten nha may nguoi dung go nhung he thong khong biet -> hoi lai, khong lay
+    nha may cua ngu canh roi tra so lieu cua nha may KHAC."""
+    from app.planner.scope_filters import is_factory_code, known_factory_codes
+
+    known = {str(k).upper() for k in (known_factory_codes() or [])}
+    for m in re.finditer(r"(?:nh[aà]\s*m[aá]y|factory|plant)\s+([A-Za-z][A-Za-z0-9_\-]{2,15})", str(text or ""), re.IGNORECASE):
+        cand = m.group(1).upper()
+        if cand in ("NÀO", "NAO", "KHAC", "KHÁC"):
+            continue
+        if is_factory_code(cand):
+            continue
+        # Go thieu / go sai ("FAC0" -> FAC01_CLOUD): de resolver tu sua, dung tu
+        # choi — da lam hong ca cau hoi tiep theo trong phien (hoi quy 18/09).
+        if len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in known):
+            continue
+        return cand
+    return None
+
+
+# Cau da DU Y (co loai du lieu + moc thoi gian ro rang) thi khong can bo viet
+# lai cau: tiet kiem mot luot goi LLM moi cau hoi. Quan trong ca ve chi phi lan
+# do tin cay — 18/09 ca 7 key Groq het luot giua buoi lam viec.
+_FOLLOWUP_MARK = re.compile(
+    r"(th[eế]\s*c[oò]n|c[oò]n\s.{0,25}(th[iì]\s*sao|th[eế]\s*n[aà]o)|how\s+about|what\s+about|"
+    r"^(v[aậ]y|th[eế])\b|nh[eé]\s*$|^(theo|chia|g[oộ]p|b[oỏ]|th[eê]m)\b)", re.IGNORECASE)
+# Loai du lieu khong gan voi mot ky nhat dinh -> khong hoi lai moc thoi gian.
+_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report"}
+
+
+def _has_period(text: str, strong: bool = False) -> bool:
+    """Cau co moc thoi gian ma Sun HIEU DUOC (nguon duy nhat: time_expressions.yaml).
+
+    strong=True: bo qua thi hien tai ("dang", "bay gio") — du de khong hoi lai,
+    nhung KHONG du de coi la cau hoi moi doc lap ("dang fail KPI nhu vay thi...").
+    """
+    from app.planner import time_expressions
+
+    p = time_expressions.find(text)
+    return p is not None and not (strong and p.get("key") == "now")
+
+
+def _needs_period_question(text: str, tool_plan, saved_ctx: dict) -> bool:
+    """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
+    t = str(text or "")
+    if _has_period(t):
+        return False
+    sc = saved_ctx or {}
+    if sc.get("last_time_from") and sc.get("last_time_to"):
+        return False                       # cau tiep noi: ke thua ky dang xem
+    if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data":
+        # KHONG xet args["from"]: do la ky LLM tu dien khi nguoi dung khong noi.
+        # Chi loi nguoi dung va ngu canh moi duoc tinh la "da co moc thoi gian".
+        ent = tool_plan.get("entity")
+    else:
+        try:
+            from app.planner.domain_registry import get_registry as _greg
+
+            ent = _greg().canonical_entity(t, fallback=None)
+        except Exception:
+            ent = None
+    if not ent or ent in _PERIOD_OPTIONAL_ENTITIES:
+        return False
+    return True
+
+
+def _self_contained_question(text: str) -> bool:
+    t = str(text or "").strip()
+    if len(t) < 12 or _FOLLOWUP_MARK.search(t):
+        return False
+    if not _has_period(t, strong=True):
+        return False
+    try:
+        from app.planner.domain_registry import get_registry as _greg
+
+        reg = _greg()
+        return bool(reg.canonical_entity(t, fallback=None) or reg.parse_metrics(t))
+    except Exception:
+        return False
+
+
+def _followup_without_llm(text: str) -> bool:
+    """Nhan dien follow-up du lieu KHONG can LLM (khi Groq het quota).
+
+    Khong dung danh sach cau xa giao. Chi dua vao 3 tin hieu cau truc:
+      1) cau co tu vung ontology (thuc the / chieu / chi so)  -> "theo model di"
+      2) cau co dau hieu follow-up ro rang                     -> "the con ...", "how about ..."
+      3) cau CHI la mot cum thoi gian (bo cac tu dem)          -> "tuan nay nhe"
+    Cau cam on dai co chua "hom nay" khong khop tin hieu nao.
+    """
+    t = str(text or "").strip().lower()
+    if not t:
+        return False
+    # Nguoi dung thuong go thieu dau ("thế con", "the con"): so khop them ban
+    # da bo dau de khong truot dau hieu hoi tiep.
+    try:
+        _nfd = unicodedata.normalize("NFD", t)
+        t_ascii = "".join(ch for ch in _nfd if unicodedata.category(ch) != "Mn")
+    except Exception:
+        t_ascii = t
+    try:
+        from app.planner.domain_registry import get_registry
+        reg = get_registry()
+        if reg.canonical_entity(t, fallback=None) or reg.parse_group_by(t) or reg.parse_metrics(t):
+            return True
+    except Exception:
+        pass
+    _marker = (r"(the\s*con|con\s+.{0,20}\s*thi\s*sao|con\s+.{0,25}\s*the\s*nao|"
+               r"how\s+about|what\s+about|con\s+[a-z0-9_]{2,16}\s*\?)")
+    if re.search(_marker, t) or re.search(_marker, t_ascii):
+        return True
+    m_time = re.search(r"(hôm\s*nay|hôm\s*qua|hom\s*nay|hom\s*qua|tuần\s*(này|trước)|tuan\s*(nay|truoc)|"
+                       r"tháng\s*(này|trước|\d{1,2})|thang\s*(nay|truoc|\d{1,2})|quý\s*(này|trước)|"
+                       r"năm\s*(nay|ngoái)|thứ\s*[2-7]|chủ\s*nhật|today|yesterday|this\s+week|last\s+week)", t)
+    if m_time:
+        rest = (t[:m_time.start()] + " " + t[m_time.end():])
+        rest = re.sub(r"[^\w\s]", " ", rest)
+        # bo cac tu dem vo nghia o cau cut ("nhe", "di", "thi sao", "cho minh")
+        rest_tokens = [w for w in rest.split() if w not in
+                       ("nhé", "nhe", "đi", "di", "thì", "thi", "sao", "vậy", "vay", "à", "a",
+                        "cho", "mình", "minh", "xem", "với", "voi", "ạ", "the", "thế")]
+        if len(rest_tokens) <= 2:
+            return True
+    return False
+
+
+# Doi tuong dang SU KIEN: khong co ban ghi nghia la "khong xay ra" — day la cau
+# tra loi that, thuong con la tin tot. Khac han "chua co du lieu".
+_EVENT_ENTITY_LABELS = {
+    "loss_time": ("loss time (thời gian dừng máy)", "downtime (loss time)"),
+    "defect": ("lỗi", "defects"),
+    "maintenance": ("lượt bảo trì", "maintenance records"),
+    "inspection": ("phiếu kiểm tra chất lượng", "inspection records"),
+    "goods_receipt": ("phiếu nhập kho", "goods receipts"),
+    "goods_issue": ("phiếu xuất kho", "goods issues"),
+}
+_DATA_ENTITY_LABELS = {
+    "production": ("dữ liệu sản lượng", "production data"),
+    "oee": ("dữ liệu OEE", "OEE data"),
+}
+
+
+def _period_phrase(d_from: str, d_to: str, is_vi: bool) -> str:
+    """Doc khoang thoi gian theo cach nguoi dung noi, khong doc ISO."""
+    from datetime import date as _date
+    import calendar as _cal
+    try:
+        f = _date.fromisoformat(str(d_from)[:10])
+        t = _date.fromisoformat(str(d_to)[:10])
+    except (TypeError, ValueError):
+        return ""
+    if f == t:
+        return (f"ngày {f.strftime('%d/%m/%Y')}" if is_vi else f"on {f.strftime('%d/%m/%Y')}")
+    whole_months = f.day == 1 and t.day == _cal.monthrange(t.year, t.month)[1]
+    if whole_months and (f.year, f.month) == (t.year, t.month):
+        return (f"tháng {f.month}/{f.year}" if is_vi else f"in {f.strftime('%m/%Y')}")
+    if whole_months and f.year == t.year and f.month == 1 and t.month == 12:
+        return (f"năm {f.year}" if is_vi else f"in {f.year}")
+    if whole_months:
+        # "tu thang 1/2026 den thang 3/2026" — dung cach nguoi dung hoi, thay vi
+        # doc lai thanh "01/01/2026 den 31/03/2026".
+        return (f"từ tháng {f.month}/{f.year} đến tháng {t.month}/{t.year}" if is_vi
+                else f"from {f.strftime('%m/%Y')} to {t.strftime('%m/%Y')}")
+    return (f"từ {f.strftime('%d/%m/%Y')} đến {t.strftime('%d/%m/%Y')}" if is_vi
+            else f"from {f.strftime('%d/%m/%Y')} to {t.strftime('%d/%m/%Y')}")
+
+
+_ENDPOINT_LABELS = {
+    "/productionOrder/search": ("sản lượng / lệnh sản xuất", "production orders"),
+    "/production-result/details/search": ("kết quả sản xuất", "production results"),
+    "/process-defect/search-v2": ("lỗi chất lượng", "quality defects"),
+    "/production/search-v2": ("thời gian dừng theo line", "line downtime"),
+    "/loss-time/machine/search-v2": ("thời gian dừng theo máy", "machine downtime"),
+    "/work-calendar/search": ("lịch làm việc", "work calendar"),
+    "/equipment-id/search-v2": ("danh mục thiết bị", "equipment master"),
+    "/gr/purchase/search": ("nhập kho mua hàng", "purchase goods receipt"),
+    "/gr/production/search": ("nhập kho sản xuất", "production goods receipt"),
+    "/gi/shipping/search": ("xuất kho", "goods issue"),
+    "/inspection/search": ("kiểm tra chất lượng", "inspection"),
+    "/pm-result/search": ("bảo trì", "maintenance"),
+    "/stock-closing-report/search": ("tồn kho", "warehouse stock"),
+    "/line-stock-report/search": ("tồn trên line", "line stock"),
+    "/supplier-stock-report/search": ("tồn ở nhà cung cấp", "supplier stock"),
+    "/stock-movement/search-adjustment": ("chi tiết tồn kho", "stock detail"),
+    "/demand/detail/search-v2": ("nhu cầu dự báo", "demand forecast"),
+    "/shipping/search-v2": ("kế hoạch giao hàng", "shipping plan"),
+    "/bom/flatting-bom/search": ("định mức BOM", "BOM"),
+    "/inbound-delivery/search": ("hàng đang về", "inbound delivery"),
+}
+
+
+def _endpoint_label(endpoint: str, locale: str) -> str:
+    """Ten nghiep vu cua endpoint: nguoi dung khong can biet duong dan API."""
+    is_vi = str(locale or "vi").lower().startswith("vi")
+    pair = _ENDPOINT_LABELS.get(str(endpoint or "").strip())
+    if not pair:
+        return str(endpoint or "")
+    return pair[0] if is_vi else pair[1]
+
+
+def _empty_result_message(execution_plan: dict, locale: str) -> str:
+    is_vi = str(locale or "vi").lower().startswith("vi")
+    plan = execution_plan if isinstance(execution_plan, dict) else {}
+    # Adapter biet ro VI SAO rong (vd: ban nhu cau thang nay chua duyet) thi
+    # noi dung ly do do, dung cau chung chung "chua co du lieu".
+    _note = plan.get("_empty_note")
+    if isinstance(_note, str) and _note.strip():
+        return _note.strip()
+    fs = plan.get("filters") or {}
+    entity = str(plan.get("entity") or "")
+    d_from, d_to = str(fs.get("from") or ""), str(fs.get("to") or "")
+    period = _period_phrase(d_from, d_to, is_vi)
+
+    factory = ""
+    if fs.get("factoryCode"):
+        try:
+            from app.planner.factory_registry import display_name
+            factory = display_name(str(fs["factoryCode"]))
+        except Exception:
+            factory = str(fs["factoryCode"])
+
+    label_pair = _EVENT_ENTITY_LABELS.get(entity)
+    is_event = label_pair is not None
+    if not label_pair:
+        label_pair = _DATA_ENTITY_LABELS.get(entity, ("dữ liệu phù hợp", "matching data"))
+    label = label_pair[0] if is_vi else label_pair[1]
+
+    where = (f" tại nhà máy {factory}" if is_vi else f" at {factory}") if factory else ""
+    when = f" {period}" if period else ""
+
+    from datetime import date as _date
+    try:
+        t = _date.fromisoformat(d_to[:10]) if d_to else None
+        f = _date.fromisoformat(d_from[:10]) if d_from else None
+    except (TypeError, ValueError):
+        t = f = None
+    today = _date.today()
+    in_future = bool(f and f > today)
+    still_open = bool(t and not in_future and t >= today)
+
+    tail = ""
+    if in_future:
+        # Noi "khong co loi nao duoc ghi nhan" cho mot ky CHUA DEN la ket luan
+        # sai ve thuc te — chi la ky do chua xay ra.
+        head = (f"Kỳ {period} chưa đến nên chưa thể có {label}{where}."
+                if is_vi else f"The period {period} is in the future, so there is no {label}{where} yet.")
+    elif is_event:
+        head = (f"**Không có {label} nào** được ghi nhận{where}{when}."
+                if is_vi else f"**No {label}** were recorded{where}{when}.")
+        if still_open:
+            tail = (" Kỳ này chưa kết thúc — số liệu có thể chưa được nhập đủ."
+                    if is_vi else " This period is still open — data may not be fully entered yet.")
+    else:
+        head = (f"Chưa có {label}{where}{when}."
+                if is_vi else f"No {label}{where}{when}.")
+        if still_open:
+            tail = (" Kỳ này chưa kết thúc — số liệu có thể chưa được nhập đủ."
+                    if is_vi else " This period is still open — data may not be fully entered yet.")
+
+    # Chi goi y noi dieu kien khi that su co dieu kien de noi.
+    narrowing = [k for k in ("lineCode", "equipmentCode", "processCode", "modelId") if fs.get(k)]
+    if narrowing and is_event:
+        tail += (f" (Truy vấn đang lọc theo {', '.join(narrowing)}; bỏ bớt điều kiện sẽ thấy phạm vi rộng hơn.)"
+                 if is_vi else f" (Filtered by {', '.join(narrowing)}; drop it for a wider view.)")
+    return head + tail
+
+
+
+# Cum chi thoi gian trong cau (dung chung cho viec kiem tra cau goc va cau viet lai)
+_TIME_PHRASE = (
+    r"(h[oô]m\s*(nay|qua)|ng[aà]y\s*mai|tu[aầ]n\s*(n[aà]y|tr[uư][oớ]c|r[oồ]i)|"
+    r"th[aá]ng\s*(n[aà]y|tr[uư][oớ]c|\d{1,2})(\s*[/-]\s*\d{4})?|"
+    r"qu[yý]\s*(n[aà]y|tr[uư][oớ]c|[1-4])|n[aă]m\s*(nay|ngo[aá]i|\d{4})|"
+    r"th[uứ]\s*[2-7]|ch[uủ]\s*nh[aậ]t|\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4}|"
+    r"\d{4}-\d{2}-\d{2}|t[uừ]\s*ng[aà]y|[đd][eế]n\s*ng[aà]y|"
+    r"today|yesterday|tomorrow|this\s+(week|month|quarter|year)|"
+    r"last\s+(week|month|quarter|year)|ytd|mtd|"
+    # Cach noi tuong doi — bo sot nhung nay se cat nham moc thoi gian dung
+    r"t[uừ]\s*[đd][aầ]u\s*(n[aă]m|th[aá]ng|tu[aầ]n|qu[yý])|"
+    r"[đd][eế]n\s*(gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])|"
+    r"\d+\s*(ng[aà]y|tu[aầ]n|th[aá]ng|n[aă]m)\s*(g[aầ]n\s*nh[aấ]t|qua|tr[uư][oớ]c)|"
+    r"g[aầ]n\s*[đd][aâ]y|d[aạ]o\s*n[aà]y|v[uừ]a\s*qua|so\s*v[oớ]i\s*(tu[aầ]n|th[aá]ng|n[aă]m)|"
+    r"[đd][aầ]u\s*n[aă]m|cu[oố]i\s*(th[aá]ng|n[aă]m|tu[aầ]n)|since|so\s*far|"
+    r"year[\s-]*to[\s-]*date|month[\s-]*to[\s-]*date)"
+)
+
+
+def _has_time_phrase(text: str) -> bool:
+    return bool(re.search(_TIME_PHRASE, str(text or ""), re.IGNORECASE))
+
+
+def _keep_user_time(original: str, rewritten: str) -> str:
+    """Cau goc khong neu thoi gian thi cau viet lai cung khong duoc neu.
+
+    Rewriter tung bien "hom nay" thanh "thang 8/2026" khi nguoi dung chi doi nha
+    may -> tra ve so lieu CA THANG duoi danh nghia mot ngay. Bo cum thoi gian bia
+    them de resolver ke thua dung khoang cu tu ngu canh.
+    """
+    if _has_time_phrase(original):
+        return rewritten
+    if not _has_time_phrase(rewritten):
+        return rewritten
+    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?:t[uừ]|[đd][eế]n|trong|v[aà]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    if len(cleaned.split()) < 2:
+        return rewritten
+    logger.info("[Rewriter] bo cum thoi gian tu bia: '%s' -> '%s'", rewritten, cleaned)
+    return cleaned
+
+
+# Moc NGAY tuyet doi nguoi dung go: "tu 01/07 den 30/07/2026", "ngay 15/09".
+_ABS_DATE_RANGE = (
+    r"(?:t[\u1eebu]\s*(?:ng[\u00e0a]y\s*)?)?\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
+    r"\s*(?:[\u0111d][\u1ebfe]n|-|~|to)\s*(?:ng[\u00e0a]y\s*)?\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
+)
+_ABS_DATE_ONE = r"ng[\u00e0a]y\s*\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
+
+
+def _day_tokens(text: str) -> set:
+    """Tap (ngay, thang) xuat hien trong cau, bo qua dinh dang 0 dung dau."""
+    out = set()
+    for d, m in re.findall(r"(?<![\d/])(\d{1,2})\s*/\s*(\d{1,2})(?!\d)", str(text or "")):
+        di, mi = int(d), int(m)
+        if 1 <= di <= 31 and 1 <= mi <= 12:
+            out.add((di, mi))
+    return out
+
+
+def _keep_user_dates(original: str, rewritten: str) -> str:
+    """Giu nguyen moc NGAY nguoi dung go; rewriter khong duoc quy ve ca thang."""
+    m = re.search(_ABS_DATE_RANGE, str(original or ""), re.IGNORECASE) or \
+        re.search(_ABS_DATE_ONE, str(original or ""), re.IGNORECASE)
+    if not m:
+        return rewritten
+    want = _day_tokens(m.group(0))
+    if want and want <= _day_tokens(rewritten):
+        return rewritten
+    phrase = m.group(0).strip()
+    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
+    cleaned = re.sub(_ABS_DATE_RANGE, " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?:t[u\u1eeb]|[\u0111d][e\u1ebf]n|trong|v[a\u00e0]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    if len(cleaned.split()) < 2:
+        return rewritten
+    # Chen truoc ", nha may X" neu co, de cau van tu nhien.
+    m_fac = re.search(r",\s*nh[\u00e0a]\s*m[\u00e1a]y\s+\S+\s*$", cleaned, re.IGNORECASE)
+    fixed = (cleaned[:m_fac.start()] + " " + phrase + cleaned[m_fac.start():]) if m_fac else f"{cleaned} {phrase}"
+    logger.info("[Rewriter] giu moc ngay cua nguoi dung: '%s' -> '%s'", rewritten, fixed)
+    return fixed
+
+
+# Ky TUONG DOI nguoi dung noi ro — phai giu nguyen van, khong cho LLM quy doi.
+_RELATIVE_PERIOD = (
+    r"(h[oô]m\s*nay|h[oô]m\s*qua|tu[aầ]n\s*n[aà]y|tu[aầ]n\s*tr[uư][oớ]c|"
+    r"th[aá]ng\s*n[aà]y|th[aá]ng\s*tr[uư][oớ]c|qu[yý]\s*n[aà]y|qu[yý]\s*tr[uư][oớ]c|"
+    r"n[aă]m\s*nay|n[aă]m\s*ngo[aá]i|"
+    r"today|yesterday|this\s+(?:week|month|quarter|year)|last\s+(?:week|month|quarter|year))"
+)
+
+
+def _keep_user_period(original: str, rewritten: str) -> str:
+    """Giu nguyen cum ky tuong doi cua nguoi dung trong cau viet lai."""
+    m = re.search(_RELATIVE_PERIOD, str(original or ""), re.IGNORECASE)
+    if not m:
+        return rewritten
+    phrase = m.group(0)
+    if re.search(re.escape(phrase), str(rewritten or ""), re.IGNORECASE):
+        return rewritten
+    # Rewriter da quy doi ky thanh moc khac -> go moc do ra, tra lai nguyen van.
+    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?:t[uừ]|[đd][eế]n|trong|v[aà]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    if len(cleaned.split()) < 2:
+        return rewritten
+    fixed = f"{cleaned} {phrase}"
+    logger.warning("[Rewriter] doi ky '%s' thanh moc khac, da khoi phuc: '%s' -> '%s'",
+                   phrase, rewritten, fixed)
+    return fixed
+
+async def _analyze_impl(request: Request, authorization: str | None = Header(None)):
     """
     Endpoint nhận input từ User/UI (chat text, query, action request),
     phân tích intent (rule-based + optional LLM),
@@ -174,10 +960,14 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
             return None
 
-        def _looks_like_data_request(text: str) -> bool:
+        def _data_request_strength(text: str) -> str:
+            """"strong" = co tu khoa du lieu ro rang; "followup" = dau hieu yeu
+            (moc thoi gian / cau cut). Tin hieu yeu PHAI duoc rewriter xac nhan
+            truoc khi goi planner, neu khong mot cau cam on co chu "hom nay"
+            cung bien thanh truy van du lieu."""
             t = (text or "").strip().lower()
             if not t:
-                return False
+                return ""
 
             def _strip_accents(s: str) -> str:
                 try:
@@ -190,51 +980,176 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             # If user is clearly requesting a render-only command, DO NOT treat as data request.
             if re.search(r"\b(chart|graph|plot|vẽ\s*chart|vẽ\s*đồ\s*thị|hiện\s*bảng|show\s*table)\b", t):
                 # Render commands are handled in frontend.
-                return False
+                return ""
             # UI table commands: hide/remove/show columns, sorting, etc.
             if _parse_ui_command(text) is not None:
-                return False
+                return ""
             
             # Vietnamese follow-up patterns (thế còn, còn...thì sao, tháng X)
-            followup_patt = r"(thế\s*còn|the\s*con|còn\s.*\s*thì\s*sao|con\s.*\s*thi\s*sao|còn\s.*\s*thế\s*nào|con\s.*\s*the\s*nao|còn\s+tháng|con\s+thang|tháng\s+\d{1,2}(?:\s*/\s*\d{4})?|thang\s+\d{1,2}(?:\s*/\s*\d{4})?|năm\s+\d{4}|nam\s+\d{4}|how\s+about|what\s+about)"
-            if re.search(followup_patt, t) or re.search(followup_patt, t_ascii):
-                return True
+            followup_patt = r"(thế\s*còn|the\s*con|còn\s.*\s*thì\s*sao|con\s.*\s*thi\s*sao|còn\s.*\s*thế\s*nào|con\s.*\s*the\s*nao|còn\s+tháng|con\s+thang|tháng\s+\d{1,2}(?:\s*/\s*\d{4})?|thang\s+\d{1,2}(?:\s*/\s*\d{4})?|năm\s+\d{4}|nam\s+\d{4}|tuần\s*(này|trước|rồi)|tuan\s*(nay|truoc|roi)|hôm\s*(nay|qua)|hom\s*(nay|qua)|quý\s*(này|trước)|quy\s*(nay|truoc)|năm\s*(nay|ngoái)|nam\s*(nay|ngoai)|this\s+(week|month|year)|last\s+(week|month|year)|today|yesterday|how\s+about|what\s+about)"
+            followup_hit = bool(re.search(followup_patt, t) or re.search(followup_patt, t_ascii))
             
             # Data-ish keywords (vi/en)
-            patt = r"(thống\s*kê|báo\s*cáo|report|statistic|statistics|stats|analytics|query|truy\s*vấn|sản\s*lượng|năng\s*suất|productivity|production|output|defect|lỗi|yield|tact|line|by\s+line|per\s+line|dây\s*chuyền|model|by\s+model|per\s+model|factory|from\s+\d{4}|\d+\s*(tháng|month|năm|year)|(?:tháng|thang)\s*\d{1,2}\s*/\s*\d{4}|tỷ\s*lệ|ti\s*lệ|ty\s*le|đạt\s*kế\s*hoạch|dat\s*ke\s*hoach|defect\s*rate|pareto|top\s*\d+|bottom\s*\d+|worst\s*\d+|\bppm\b|통계|생산|생산량|불량|라인|개월)"
+            patt = r"(kế\s*hoạch|ke\s*hoach|plan|schedule|lịch\s*sản\s*xuất|lich\s*san\s*xuat|nhập\s*kho|nhap\s*kho|xuất\s*kho|xuat\s*kho|bảo\s*trì|bao\s*tri|loss\s*time|downtime|oee|iqc|pqc|oqc|thống\s*kê|báo\s*cáo|report|statistic|statistics|stats|analytics|query|truy\s*vấn|sản\s*lượng|năng\s*suất|productivity|production|output|defect|lỗi|yield|tact|line|by\s+line|per\s+line|dây\s*chuyền|model|by\s+model|per\s+model|factory|from\s+\d{4}|\d+\s*(tháng|month|năm|year)|(?:tháng|thang)\s*\d{1,2}\s*/\s*\d{4}|tỷ\s*lệ|ti\s*lệ|ty\s*le|đạt\s*kế\s*hoạch|dat\s*ke\s*hoach|defect\s*rate|pareto|top\s*\d+|bottom\s*\d+|worst\s*\d+|\bppm\b|통계|생산|생산량|불량|라인|개월)"
             patt_ascii = r"(thong\s*ke|bao\s*cao|truy\s*van|san\s*luong|nang\s*suat|day\s*chuyen|loi|nha\s*may|xuong|report|statistic|statistics|stats|analytics|query|production|output|defect|yield|tact|line|model|factory|from\s+\d{4}|\d+\s*(thang|month|nam|year)|thang\s*\d{1,2}\s*/\s*\d{4}|ti\s*le|ty\s*le|dat\s*ke\s*hoach|defect\s*rate|pareto|top\s*\d+|bottom\s*\d+|worst\s*\d+|\bppm\b)"
-            return bool(re.search(patt, t) or re.search(patt_ascii, t_ascii))
+            if re.search(patt, t) or re.search(patt_ascii, t_ascii):
+                return "strong"
+            # Cum tu UU TIEN cua ontology ("hàng đang về", "tồn kho", "lịch bảo trì"...)
+            # la loai du lieu ro rang, du cau khong co moc thoi gian.
+            try:
+                from app.planner.domain_registry import get_registry as _greg
+                if _greg().priority_entity(t):
+                    return "strong"
+            except Exception:
+                pass
+            return "followup" if followup_hit else ""
 
         async def _chat_via_llm(text: str) -> str:
+            from app.ai.llm_router import route_llm
+
+            # Prompt viet toan tieng Anh ma khong noi gi ve ngon ngu -> model
+            # chao lai nguoi dung Viet bang tieng Anh, den muc ho phai nhac
+            # "ban phai dung tieng viet chu?". Ngon ngu phai duoc noi ro.
+            _vi = str(locale or "vi").lower().startswith("vi")
+            lang_rule = (
+                "ALWAYS answer in Vietnamese, even when the user writes in English "
+                "or types only a greeting."
+                if _vi else
+                "Answer in the same language the user wrote in."
+            )
             system_prompt = (
+                "You are **Sun**, the AI assistant of the Sun MES Copilot product. "
+                "Never introduce yourself as ChatGPT/GPT/Claude/Gemini or name the model vendor; "
+                "if asked who you are, say you are Sun, an assistant for the MES system. "
                 "You are a helpful AI assistant for a Manufacturing Execution System (MES). "
                 "Answer naturally and concisely. If the user asks about MES concepts, explain them. "
-                "If the user asks general questions (e.g., 'who are you?'), answer normally."
+                "If the user asks general questions (e.g., 'who are you?'), answer normally.\n"
+                + lang_rule + "\n"
+                # Cau tra loi bi cat cut giua chung trong rat kho chiu va mat tin cay.
+                "ALWAYS finish your final sentence — "
+                "prefer fewer points fully written out over many points cut short."
             )
-            payload = {
-                "model": getattr(settings, "MODEL_NAME", "qwen2-7b"),
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": text},
-                ],
-                "temperature": 0.7,
-                "max_tokens": 256,
-            }
-            if settings.BACKEND.lower() == "ollama":
-                r = await ollama_client.chat(payload)
-            else:
-                r = await llama_client.chat(payload)
-            if r.get("status") != 200:
-                raise RuntimeError(f"LLM error {r.get('status')}: {r.get('data')}")
-            data = r.get("data") or {}
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": text},
+            ]
+            # Khi Groq het quota, route_llm roi ve model local chay CPU: mot cau
+            # chao hoi tung mat gan 100 giay. Cat ngan va tra loi mac dinh.
+            import asyncio as _aio
+            # Giu 25s: cau tro chuyen von ngan, Groq tra ve trong ~1s. Noi len 60s
+            # chi keo dai thoi gian ngoi cho model local chay CPU khi Groq hong,
+            # va cac request don lai thanh dong (do thay tay case treo 28 phut).
+            timeout_s = float(os.getenv("CHAT_LLM_TIMEOUT", "25"))
             try:
-                return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
-            except Exception:
-                return ""
+                # gpt-oss dot token cho suy luan noi bo truoc khi viet -> 1024 van
+                # bi cat giua chung. 2048 la du cho cau tro chuyen; phan phan tich
+                # du lieu dung ngan sach rieng, lon hon (SYNTHESIS_MAX_TOKENS).
+                _max_tok = int(os.getenv("CHAT_LLM_MAX_TOKENS", "2048"))
+                from app.usage import meter as _meter
+                # Dat nhan TRUOC to_thread: context duoc sao chep luc goi.
+                with _meter.purpose("chat"):
+                    return await _aio.wait_for(
+                        _aio.to_thread(route_llm, messages, 0.7, _max_tok), timeout=timeout_s
+                    )
+            except Exception as e:
+                logger.warning("Chat LLM khong phan hoi (%s): tra loi mac dinh", type(e).__name__)
+                return (
+                    "Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. "
+                    "Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình."
+                    if str(context.get("locale", "vi")).startswith("vi") else
+                    "I'm busy at the moment — please try again. For data, tell me the factory (TMS/DJVN) and the period."
+                )
+
+        # Session identity must exist before ANY early return: chit-chat replies
+        # used to skip persistence entirely, so they vanished from history and
+        # the follow-up context (and the client got no session_id back).
+        session_id = context.get("session_id") or context.get("sessionId") or str(uuid.uuid4())
+        # MES truyen userId = EMAIL nguoi dung, userName = ten hien thi.
+        user_id = context.get("user_id") or context.get("userId")
+        _user_name = context.get("user_name") or context.get("userName")
+        try:
+            from app.usage import meter as _meter
+            _meter.update_request(session_id=session_id, user_id=user_id, user_name=_user_name,
+                                  factory_code=context.get("factoryCode"), question=user_input)
+        except Exception:
+            pass
+        factory_code = context.get("factoryCode")
+        from app.planner.scope_filters import is_factory_code as _is_fc
+        if factory_code and not _is_fc(factory_code):
+            logger.info(f"[Context] ignoring non-factory code from client: {factory_code}")
+            factory_code = None
+            context = {k: v for k, v in context.items() if k != "factoryCode"}
+        locale = _effective_locale(user_input, context.get("locale", "vi"))
+        # MES co the truyen token RIENG cua tung user; khi do moi truy van MES
+        # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
+        _mes_user_token = next(
+            (str(context.get(k)).strip() for k in
+             ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
+             if isinstance(context.get(k), str) and str(context.get(k)).strip()), None)
+        if isinstance(context, dict):
+            context["locale"] = locale
+
+        async def _persist_exchange(assistant_text: str):
+            """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
+            try:
+                await context_manager.get_or_create_conversation(
+                    session_id=session_id, user_id=user_id,
+                    factory_code=factory_code, locale=locale,
+                )
+                await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                if assistant_text:
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
+            except Exception as e:
+                logger.warning(f"Persist chat exchange failed: {e}")
 
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
         # ------------------------------------------------------
+        # "Bieu do cot dua theo du lieu tren" / "ban ve chart duoc khong?":
+        # tra lenh ve bieu do kem nguyen bang vua xem, khong goi lai MES va
+        # khong de LLM tu tra loi (tung bia ra huong dan ve bang Excel).
+        if _is_chart_request(user_input) and not _has_time_phrase(user_input):
+            _rows = None
+            try:
+                from app.cache.redis_cache import cache as _rc
+
+                _rows = await _rc.get_last_result(session_id)
+            except Exception as _e:
+                logger.warning("Khong doc duoc bang gan nhat de ve bieu do: %s", _e)
+            _spec = _build_chart_spec(_rows or [], user_input)
+            _vi = str(locale or "vi").lower().startswith("vi")
+            if _spec:
+                _kind = {"bar": "cột", "line": "đường", "pie": "tròn"}.get(_spec["type"], _spec["type"])
+                # Cau hoi dang "ve chart duoc khong?" phai duoc TRA LOI truoc,
+                # roi moi ve — khong thi doc nhu the da ve san tu bao gio.
+                _asked = bool(re.search(r"(được\s*không|duoc\s*khong|có\s*thể|can\s+you)",
+                                        user_input, re.IGNORECASE))
+                _msg = ((("Được. " if _asked else "") +
+                         f"Biểu đồ {_kind} theo **{_spec['x']}** cho bảng bạn vừa xem "
+                         f"({', '.join(_spec['y'])}).")
+                        if _vi else
+                        (("Yes. " if _asked else "") +
+                         f"{_spec['type']} chart by **{_spec['x']}** for the table you just viewed "
+                         f"({', '.join(_spec['y'])})."))
+            else:
+                _msg = ("Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. "
+                        "Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo line”), "
+                        "rồi bảo “vẽ biểu đồ cột” là mình dựng ngay trên bảng đó."
+                        if _vi else
+                        "I can draw bar / line / pie charts from a data table. Ask for the data first "
+                        "(e.g. \"production today by line\"), then say \"draw a bar chart\".")
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "render", "source": "chart"},
+                "decision": {"mode": "render", "viz": "chart" if _spec else None,
+                             "target": None, "chart_spec": _spec,
+                             "ui_command": {"type": "render_chart", "spec": _spec} if _spec else None},
+                "planner_result": {"data": _rows or [], "count": len(_rows or [])},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
+
         ui_cmd = _parse_ui_command(user_input)
         if ui_cmd is not None:
             return JSONResponse(
@@ -243,12 +1158,86 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
                     "intent": {"intent": "ui", "source": "router"},
                     "decision": {"mode": "ui", "viz": "table", "target": None, "ui_command": ui_cmd},
                     "planner_result": {"data": [], "count": 0},
-                    "chat_text": "", 
+                    "chat_text": "",
+                    "session_id": session_id,
                 }
             )
 
-        if not _looks_like_data_request(user_input):
+        # "Ngoai san luong ban con cung cap duoc thong tin gi?" la hoi VE SUN, khong
+        # phai hoi so lieu. Truoc day cau co chu "san luong" chay thang planner va
+        # nguoi dung nhan lai bang san luong hai lan lien.
+        # Ngoai pham vi -> noi thang "chua ho tro" + goi y man hinh MES, va GHI LOG.
+        _oos = _out_of_scope(user_input)
+        _unknown_fac = None if _oos else _unknown_factory_in_text(user_input)
+        if _oos or _unknown_fac:
+            if _oos:
+                _code, _vi, _en = _oos
+                _msg = (_vi if str(locale or "vi").lower().startswith("vi") else _en) + (
+                    "\n\nMình trả lời được: sản lượng, kế hoạch vs thực tế, OEE, lỗi, dừng máy, "
+                    "nhập/xuất kho, tồn kho, cân đối vật tư, kiểm tra chất lượng, bảo trì, "
+                    "lịch sản xuất và hàng đang về."
+                    if str(locale or "vi").lower().startswith("vi") else
+                    "\n\nI can answer: output, plan vs actual, OEE, defects, downtime, goods receipt/issue, "
+                    "inventory, material coverage, quality inspection, maintenance, production schedule and inbound deliveries.")
+            else:
+                _code = "unknown_factory"
+                _msg = ("Mình không biết nhà máy \"%s\". Hiện Sun đọc được dữ liệu của TMS và DJVN "
+                        "(và hai môi trường thử FAC01_CLOUD, DJVN1_CLOUD). Bạn muốn xem nhà máy nào?" % _unknown_fac
+                        if str(locale or "vi").lower().startswith("vi") else
+                        "I do not know factory \"%s\". Sun covers TMS and DJVN (plus test environments "
+                        "FAC01_CLOUD and DJVN1_CLOUD). Which factory do you mean?" % _unknown_fac)
+            logger.info("[NgoaiPhamVi] %s | %s", _code, str(user_input)[:200])
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "abstain"},
+                "decision": {"mode": "abstain", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "abstain": {"reason": _code},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
+
+        if _is_capability_question(user_input):
+            cap_text = _capability_answer(user_input, locale)
+            await _persist_exchange(cap_text)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "capability"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": cap_text,
+                "session_id": session_id,
+            })
+
+        # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
+        # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng
+        # độ dài câu hay danh sách từ xã giao: khi phiên ĐANG có ngữ cảnh dữ liệu thì mọi
+        # câu đều để query rewriter phân loại (kind=other -> vẫn trả lời hội thoại).
+        # Đánh đổi: thêm một lượt gọi rewriter cho mỗi câu trong phiên có ngữ cảnh.
+        _strength = _data_request_strength(user_input)
+        # Nhac ten nha may da biet ("cua DJVN", "TMS") = chac chan hoi du lieu.
+        if _strength != "strong":
+            from app.planner.scope_filters import is_factory_code as _isfc
+            for _cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(user_input).upper()):
+                if _isfc(_cand):
+                    _strength = "strong"
+                    break
+        _is_data_req = bool(_strength)
+        if not _is_data_req:
+            try:
+                _saved_ctx_probe = await context_manager.get_context(session_id)
+            except Exception:
+                _saved_ctx_probe = None
+            if (_saved_ctx_probe or {}).get("last_entity"):
+                _is_data_req = True
+                _strength = "followup"
+        # Tin hieu yeu chi duoc chay planner khi rewriter xac nhan la cau hoi du lieu.
+        _needs_rewriter_ok = _strength != "strong"
+
+        if not _is_data_req:
             assistant_text = await _chat_via_llm(user_input)
+            await _persist_exchange(assistant_text)
             return JSONResponse(
                 content={
                     "user_input": user_input,
@@ -256,6 +1245,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
                     "decision": {"mode": "chat", "viz": None, "target": None},
                     "planner_result": {"data": [], "count": 0},
                     "chat_text": assistant_text,
+                    "session_id": session_id,
                 }
             )
 
@@ -288,20 +1278,12 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             pass
         
         # -----------------------
-        # 1️⃣ Intent Parser (LLM + rule-based)
-        # -----------------------
-        intent = await intent_parser.parse(user_input)
-        logger.info(f"[Intent] {intent}")
-
-        # -----------------------
-        # 1.5️⃣ Context Management (Session & Factory persistence)
+        # 1️⃣ Context Management (Session & Factory persistence)
+        # Runs before intent parsing so the query rewriter can use saved context.
         # -----------------------
         start_time = time.time()
-        session_id = context.get("session_id") or context.get("sessionId") or str(uuid.uuid4())
-        user_id = context.get("user_id") or context.get("userId")
-        factory_code = context.get("factoryCode")
-        locale = context.get("locale", "vi")
-        
+# (session identity da duoc xac dinh o tren, truoc cac early-return)
+
         # Get or create conversation
         await context_manager.get_or_create_conversation(
             session_id=session_id,
@@ -309,27 +1291,337 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             factory_code=factory_code,
             locale=locale
         )
-        
-        # Save user message
+
+        # Save user message (always the original text, not the rewrite)
         await context_manager.save_message(
             session_id=session_id,
             role="user",
             content=user_input
         )
-        
+
+        # -----------------------
+        # 1.2️⃣ LLM Query Rewriter — turn follow-ups into self-contained queries
+        # ("thống kê theo line đi" -> "thống kê sản lượng tháng 8/2026 theo line, FAC01")
+        # -----------------------
+        effective_input = user_input
+        rewrite_meta = None
+        tool_plan = None
+        try:
+            saved_ctx = await context_manager.get_context(session_id)
+            # G2: lop chon cong cu bang schema. Chay TRUOC bo viet lai cau va
+            # thay luon no khi thanh cong (bot mot luot goi LLM). Tra ve None
+            # thi moi thu chay y nhu cu.
+            from app.planner import tool_selector
+
+            if tool_selector.ENABLED:
+                tool_plan = await tool_selector.select(user_input, saved_ctx or {}, locale)
+                if tool_plan and tool_plan.get("kind") == "data":
+                    rewrite_meta = {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
+                elif tool_plan and tool_plan.get("kind") == "about_result":
+                    rewrite_meta = {"rewritten": user_input, "is_followup": False,
+                                    "kind": "question_about_result"}
+                elif tool_plan and tool_plan.get("kind") == "chat":
+                    rewrite_meta = {"rewritten": user_input, "is_followup": False, "kind": "other"}
+            if tool_plan:
+                # Lop schema da phan loai va chon cong cu -> khong can bo viet lai
+                # cau nua. Chay ca hai la ton gap doi luot goi LLM va nhanh het quota.
+                logger.info("[Rewriter] bo qua: lop schema da xu ly (%s)", tool_plan.get("kind"))
+            elif saved_ctx and _self_contained_question(user_input):
+                logger.info("[Rewriter] bo qua: cau da du loai du lieu + moc thoi gian "
+                            "(tiet kiem mot luot goi LLM)")
+            elif saved_ctx:
+                from app.ai.query_rewriter import rewrite_query
+                # Cau tiep noi ma luong xac dinh tu xu ly duoc thi KHONG can
+                # cho model local 60s khi Groq ban — resolver ke thua ngu canh roi.
+                rewrite_meta = await rewrite_query(
+                    user_input, saved_ctx, locale,
+                    allow_local=not _followup_without_llm(user_input),
+                )
+                logger.info(f"[Rewriter] meta={rewrite_meta} saved_ctx_keys={[k for k, v in saved_ctx.items() if v]}")
+                # Only adopt the rewrite for actual follow-ups; a self-contained
+                # question keeps its original wording (rewrites can shift template matching).
+                if (
+                    rewrite_meta
+                    and rewrite_meta.get("is_followup")
+                    and rewrite_meta.get("rewritten")
+                    and rewrite_meta["rewritten"] != user_input
+                ):
+                    effective_input = rewrite_meta["rewritten"]
+                    # Nha may nguoi dung NEU RO trong cau goc phai thang tuyet doi.
+                    # Rewriter tung ke thua nha may cu va thay TMS bang DJVN ->
+                    # nguoi dung hoi TMS nhung nhan so lieu DJVN, khong he duoc bao.
+                    effective_input = _keep_user_factory(user_input, effective_input)
+                    effective_input = _keep_user_time(user_input, effective_input)
+                    effective_input = _keep_user_period(user_input, effective_input)
+                    effective_input = _keep_user_dates(user_input, effective_input)
+                    logger.info(f"[Rewriter] '{user_input}' -> '{effective_input}'")
+        except Exception as e:
+            logger.warning(f"Query rewrite failed: {e}")
+
+        # -----------------------
+        # 1.3️⃣ Question about the previous result — answer from cached rows, no MES re-query
+        # -----------------------
+        # Cau tro NGUOC ve bang vua xem ("trong bang vua roi", "ket qua tren") phai
+        # duoc tra loi TU DU LIEU DA CO, khong duoc di hoi lai MES: rewriter tung
+        # phan loai nham thanh truy van moi va do lai mot bang khac.
+        _refers_to_last_table = bool(re.search(
+            r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
+            r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
+            r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)",
+            str(user_input).lower()))
+        if _refers_to_last_table:
+            rewrite_meta = dict(rewrite_meta or {})
+            rewrite_meta["kind"] = "question_about_result"
+            rewrite_meta.setdefault("rewritten", user_input)
+            rewrite_meta.setdefault("is_followup", True)
+            logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
+
+        # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc
+        # thoi gian) DANG TIN hon phan doan cua LLM: model local tung xep
+        # "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
+
+        _struct_followup = _followup_without_llm(user_input)
+        if _needs_rewriter_ok and _struct_followup:
+            logger.info("[Gate] tin hieu follow-up bang luat -> chay planner")
+            _needs_rewriter_ok = False
+
+        if _needs_rewriter_ok and (
+            not rewrite_meta or str(rewrite_meta.get("kind") or "") not in ("data_query", "question_about_result")
+        ):
+            # Rewriter noi day khong phai cau hoi du lieu, HOAC rewriter khong dung duoc
+            # (Groq 429/timeout). Mac dinh an toan: tra loi hoi thoai, khong goi planner.
+            if not rewrite_meta:
+                logger.info("[Gate] weak data signal + rewriter unavailable -> conversational answer")
+            chat_answer = await _chat_via_llm(user_input)
+            if chat_answer:
+                await context_manager.save_message(
+                    session_id=session_id, role="assistant", content=chat_answer[:4000]
+                )
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "gate"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": chat_answer or "",
+                "session_id": session_id,
+            })
+
+        # _strength == "strong" nghia la nguoi dung viet ro ma nha may hoac tu khoa
+        # nghiep vu. Loi noi cua nguoi dung thang phan doan cua LLM: "thế con TMS ?"
+        # tung bi xep la xa giao va nhan ve dinh nghia "Transportation Management System".
+        if (rewrite_meta and rewrite_meta.get("kind") == "other"
+                and not _struct_followup and _strength != "strong"):
+            # Rewriter khang dinh day khong phai cau hoi du lieu (vd "cảm ơn nhé").
+            chat_answer = await _chat_via_llm(user_input)
+            if chat_answer:
+                await context_manager.save_message(
+                    session_id=session_id, role="assistant", content=chat_answer[:4000]
+                )
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "rewriter"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": chat_answer or "",
+                "session_id": session_id,
+            })
+
+        if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
+            try:
+                from app.cache.redis_cache import cache as redis_cache
+                last_rows = await redis_cache.get_last_result(session_id)
+            except Exception:
+                last_rows = None
+            qa_answer = None
+            if last_rows:
+                from app.ai.synthesis import answer_about_result
+                # Bang gom theo line KHONG co cot factoryCode -> khong noi ro thi
+                # LLM bia ma nha may theo chu trong cau hoi cua nguoi dung.
+                _src = None
+                try:
+                    _sc = await context_manager.get_context(session_id) or {}
+                    _src = {"factory": _sc.get("factory_code"),
+                            "from": _sc.get("last_time_from"),
+                            "to": _sc.get("last_time_to"),
+                            "entity": _sc.get("last_entity")}
+                except Exception as _e:
+                    logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
+                qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
+                                                      source=_src)
+            if not qa_answer and last_rows:
+                _cols_avail = ", ".join(list(last_rows[0].keys())[:8]) if isinstance(last_rows[0], dict) else ""
+                # LLM ban (Groq 429) nhung BANG VAN CON: tra loi bang cong thuc.
+                # Truoc day roi ve hoi LLM chay -> no bao "khong thay bang nao".
+                qa_answer = _answer_from_rows_offline(user_input, last_rows, locale)
+
+            if not qa_answer:
+                # No cached rows (or QA failed): answer conversationally rather than
+                # dumping a planner result the user did not ask for.
+                try:
+                    qa_answer = await _chat_via_llm(user_input)
+                except Exception as e:
+                    logger.warning(f"QA chat fallback failed: {e}")
+            if not qa_answer and last_rows:
+                # Lop cuoi: LLM khong tra loi duoc (429/timeout) nhung BANG VAN CON.
+                # Noi dung su that thay vi de trong hoac bao "khong thay bang nao".
+                qa_answer = (
+                    f"Bảng gần nhất có {len(last_rows)} dòng với các cột: {_cols_avail}. "
+                    "Hiện phần phân tích bằng AI đang bận nên mình chưa diễn giải được — "
+                    "bạn thử lại sau ít phút, hoặc hỏi kèm chiều cần xem (ví dụ 'theo line')."
+                    if str(locale).startswith("vi") else
+                    f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
+                    "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
+                )
+
+            if qa_answer:
+                await context_manager.save_message(
+                    session_id=session_id, role="assistant", content=qa_answer[:4000]
+                )
+                return JSONResponse(
+                    content={
+                        "user_input": user_input,
+                        "intent": {"intent": "chat", "source": "rewriter"},
+                        "decision": {"mode": "chat", "viz": None, "target": None},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": qa_answer,
+                        "session_id": session_id,
+                    }
+                )
+            # QA and chat fallback both failed: fall through to the normal pipeline.
+
+        # -----------------------
+        # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input
+        # -----------------------
+        intent = await intent_parser.parse(effective_input)
+        logger.info(f"[Intent] {intent}")
+
         # Merge saved context with current request
-        planner_request = {"user_input": user_input, "intent": intent, "context": context}
+        # original_input = loi NGUYEN VAN cua nguoi dung. Resolver dung no de
+        # kiem chung nha may: bo viet lai co the bia ten nha may khac.
+        planner_request = {"user_input": effective_input, "intent": intent, "context": context,
+                           "original_input": user_input}
+        if tool_plan and tool_plan.get("kind") == "data":
+            planner_request["_tool_plan"] = tool_plan
         planner_request = await context_manager.merge_context_with_request(session_id, planner_request)
+
+        # -----------------------
+        # 1.9️⃣ Factory guard
+        # -----------------------
+        # Never answer a data question without knowing WHICH factory. Falling back
+        # to EXTERNAL_API_BASE_URL silently served Cloud/Test data for a question
+        # the user may have meant for production — ask instead.
+        if str((intent or {}).get("intent") or "").lower() in ("report", "statistic", "query"):
+            from app.planner.scope_filters import is_factory_code
+            merged_ctx = planner_request.get("context") or {}
+            resolved_fc = merged_ctx.get("factoryCode") or merged_ctx.get("factory")
+            if not resolved_fc:
+                saved_now = await context_manager.get_context(session_id)
+                resolved_fc = (saved_now or {}).get("factory_code")
+            if not resolved_fc:
+                import re as _re
+                for cand in _re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(effective_input).upper()):
+                    if is_factory_code(cand):
+                        resolved_fc = cand
+                        break
+            if not resolved_fc or not is_factory_code(resolved_fc):
+                ask = (
+                    "Bạn muốn xem dữ liệu nhà máy nào?\n"
+                    "• **TMS** hoặc **DJVN** — hệ thống production\n"
+                    "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
+                    if locale == "vi" else
+                    "Which factory should I query?\n"
+                    "• **TMS** or **DJVN** — production\n"
+                    "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test"
+                )
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {
+                    "session_id": session_id, "chat_text": ask,
+                    "planner_result": {"data": [], "count": 0},
+                    "needs_factory": True,
+                }
+
+        # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
+        if _needs_period_question(user_input, tool_plan, saved_ctx or {}):
+            _vi = str(locale or "vi").lower().startswith("vi")
+            ask_p = ("Bạn muốn xem số liệu của khoảng thời gian nào?\n"
+                     "• **Hôm nay** · **Hôm qua** · **Tuần này**\n"
+                     "• **Tháng này** · **Tháng trước** · hoặc ghi rõ, ví dụ *tháng 8/2026*"
+                     if _vi else
+                     "Which period should I look at?\n"
+                     "• **Today** · **Yesterday** · **This week**\n"
+                     "• **This month** · **Last month** · or name it, e.g. *August 2026*")
+            logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
+            await _persist_exchange(ask_p)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "period"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "needs_period": True,
+                "chat_text": ask_p,
+                "session_id": session_id,
+            })
 
         # -----------------------
         # 2️⃣ Planner / Orchestrator
         # -----------------------
         # Use Planner orchestration: semantic -> decision -> data -> response
-        planner_response = await planner.execute(planner_request)
+        try:
+            planner_response = await planner.execute(planner_request)
+        except httpx.TransportError as e:
+            # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
+            fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
+            msg = (
+                f"Không kết nối được tới hệ thống MES{(' ' + fc_show) if fc_show else ''} lúc này. "
+                "Nếu đây là nhà máy production (TMS/DJVN) thì kênh kết nối tới máy chủ nhà máy có thể đang tắt — "
+                "bạn kiểm tra giúp, hoặc thử lại với FAC01_CLOUD/DJVN1_CLOUD."
+                if locale == "vi" else
+                f"Cannot reach the MES{(' ' + fc_show) if fc_show else ''} right now. "
+                "For production (TMS/DJVN) the link to the factory server may be down; "
+                "check it or try FAC01_CLOUD/DJVN1_CLOUD."
+            )
+            logger.warning("MES unreachable for %s: %s", fc_show or "?", e)
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg,
+                    "planner_result": {"data": [], "count": 0}, "error": "mes_unreachable"}
+        except MesAuthError as e:
+            # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
+            #  - Dung token RIENG cua user (MES truyen sang): MES tu choi = nguoi
+            #    dung khong duoc cap quyen xem phan nay. Loi cua quyen, khong phai
+            #    cua he thong -> dung bao ho di "cap lai token".
+            #  - Dung token dich vu: day moi la su co tich hop cua ben minh.
+            _user_token = bool(_mes_user_token)
+            if _user_token:
+                msg = (
+                    f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
+                    f"({_endpoint_label(e.endpoint, locale)}). Nếu cần, đề nghị quản trị MES "
+                    f"cấp thêm quyền rồi thử lại."
+                    if locale == "vi" else
+                    f"Your MES account is not allowed to view this data "
+                    f"({_endpoint_label(e.endpoint, locale)}). Ask your MES administrator for access."
+                )
+                logger.info("MES tu choi quyen cua user tai %s: %s", e.endpoint, e.detail)
+            else:
+                msg = (
+                    f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
+                    f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
+                    if locale == "vi" else
+                    f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
+                    "Please renew OEE_API_TOKEN and retry."
+                )
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "rewritten_input": effective_input if effective_input != user_input else None,
+                    # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
+                    "error": "no_permission" if _mes_user_token else "mes_unauthorized"}
         latency_ms = int((time.time() - start_time) * 1000)
         
         decision = planner_response
         result = planner_response.get("data", [])
+        # Ten cot chuan (lineCode, plan_attainment_percent...) truoc khi luu,
+        # phan tich, ve bang: moi client doc cung mot ten. Xem app/columns.py.
+        from app.columns import standardize as _std_cols
+        _std_cols(result)
         result_count = None
         try:
             if isinstance(planner_response, dict) and planner_response.get("count") is not None:
@@ -364,6 +1656,17 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             latency_ms=latency_ms
         )
 
+        # Cache the rows so follow-up questions about this result can be answered without re-querying
+        if isinstance(result, list) and len(result) > 0:
+            try:
+                from app.cache.redis_cache import cache as redis_cache
+                # Luong hoi lai ("phan tich ky hon") doc lai chinh cache nay;
+                # cat con 40 dong thi cau tra loi tiep theo chi biet 40 dong.
+                _keep = int(os.getenv("LAST_RESULT_CACHE_ROWS", "500"))
+                await redis_cache.set_last_result(session_id, result[:_keep])
+            except Exception as e:
+                logger.warning(f"Failed to cache last result: {e}")
+
         # -----------------------
         # 2.5️⃣ Generate Proactive Insights
         # -----------------------
@@ -374,6 +1677,95 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
                 insights = insights_generator.generate_insights(result, entity=entity, locale=locale)
             except Exception as e:
                 logger.warning(f"Failed to generate insights: {e}")
+
+        # -----------------------
+        # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
+        # -----------------------
+        analysis_text = None
+        if isinstance(result, list) and len(result) == 0:
+            # An honest empty answer beats silence: say what was searched and where.
+            # "Khong co loss time nao" la CAU TRA LOI, khong phai loi truy van:
+            # cau cu ("thu mo rong thoi gian hoac bo bot dieu kien loc") khien
+            # nguoi dung tuong he thong hong va lam mat luon thong tin that.
+            # _execution_plan da bi pop khoi planner_response o buoc luu ngu canh
+            # phia tren -> doc lai o day luon rong, cau tra loi mat ca nha may lan
+            # khoang thoi gian. Dung bien cuc bo da giu duoc.
+            _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
+                decision if isinstance(decision, dict) else {})
+            analysis_text = _empty_result_message(_plan_for_msg, locale)
+            # Dang chay duoi quyen cua chinh nguoi dung: bang rong co the la "chua co
+            # so lieu" MA CUNG co the la "khong duoc cap quyen xem". MES tra 200 rong
+            # cho ca hai truong hop nen khong the biet chac -> neu ca hai kha nang,
+            # khong khang dinh mot chieu.
+            if _mes_user_token:
+                _vi_note = str(locale or "vi").lower().startswith("vi")
+                analysis_text += (
+                    "\n\nLưu ý: truy vấn chạy bằng quyền của tài khoản bạn trên MES. "
+                    "Bảng rỗng có thể do chưa có số liệu, hoặc do tài khoản của bạn "
+                    "chưa được cấp quyền xem phần dữ liệu này."
+                    if _vi_note else
+                    "\n\nNote: this ran with your own MES permissions. An empty result may mean "
+                    "there is no data yet, or that your account cannot access this data."
+                )
+        if isinstance(result, list) and len(result) > 0:
+            try:
+                from app.ai.synthesis import generate_analysis
+                entity = execution_plan.get("entity") if 'execution_plan' in locals() else "production"
+                # The analyst gets the ORIGINAL question (it may carry intent the
+                # rewrite flattened, e.g. hypothetical thresholds), plus the rewrite
+                # so it knows what data was actually fetched.
+                synthesis_question = user_input
+                _fs = (execution_plan or {}).get("filters") or {}
+                # Chi kem cau viet lai khi nha may trong do KHOP ke hoach da chay:
+                # cau viet lai sai nha may tung lam nhan xet noi "day la du lieu DJVN".
+                _rw_fcs = {c for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(effective_input).upper())
+                           if _is_fc(c)}
+                _plan_fc = str(_fs.get("factoryCode") or "").upper()
+                if effective_input != user_input and (not _rw_fcs or _rw_fcs == {_plan_fc}):
+                    synthesis_question = f"{user_input}\n(Dữ liệu được truy vấn theo: {effective_input})"
+                _period = _period_phrase(_fs.get("from") or "", _fs.get("to") or "",
+                                         str(locale or "vi").lower().startswith("vi"))
+                # Nguon THAT lay tu ke hoach da chay, khong tu cau da viet lai:
+                # rewriter tung bien "TMS" thanh "may TMS, nha may DJVN" va nhan xet
+                # ghi sai ten nha may tren bang cua TMS.
+                from app.adapters import data_notes as _dn_mod
+                _src_plan = {"factory": _fs.get("factoryCode"), "from": _fs.get("from"),
+                             "to": _fs.get("to"), "entity": entity,
+                             "incomplete": bool(_dn_mod.snapshot()["truncated"])}
+                analysis_text = await generate_analysis(
+                    user_input=synthesis_question,
+                    rows=result,
+                    entity=entity,
+                    locale=locale,
+                    insights=insights,
+                    period=_period or None,
+                    source=_src_plan,
+                )
+            except Exception as e:
+                logger.warning(f"LLM synthesis failed: {e}")
+        # LLM co the chet (Groq 429/quota): bang co so lieu ma khong mot chu
+        # nao la trai nghiem toi. Tom tat bang cong thuc, khong can LLM.
+        if isinstance(result, list) and result and not (analysis_text or '').strip():
+            try:
+                cols = list(result[0].keys())
+                num_cols = [c for c in cols
+                            if any(isinstance(r.get(c), (int, float)) for r in result)
+                            and c.lower() not in ('version', 'ordercount')]
+                bits = []
+                for c in num_cols[:3]:
+                    tot = sum(float(r.get(c) or 0) for r in result if isinstance(r.get(c), (int, float)))
+                    bits.append(f"{c} = {tot:,.0f}")
+                summary = (f"Đã lấy {len(result)} dòng dữ liệu" if locale == 'vi'
+                           else f"Fetched {len(result)} rows")
+                if bits:
+                    summary += (" — tổng: " if locale == 'vi' else " — totals: ") + "; ".join(bits)
+                summary += (". (Phần nhận xét bằng AI tạm thời không khả dụng.)" if locale == 'vi'
+                            else ". (AI commentary temporarily unavailable.)")
+                analysis_text = summary
+                logger.info('Synthesis khong kha dung -> dung tom tat co ban')
+            except Exception as e:
+                logger.warning('Fallback summary that bai: %s', e)
+
 
         debug_payload = None
         if isinstance(context, dict) and context.get("debug") is True:
@@ -426,7 +1818,60 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             "planner_result": {"data": result, "count": (result_count if result_count is not None else len(result))},
             "chat_backend": chat_backend,
             "session_id": session_id,
+            # Frontend renders chat_text as a text bubble above the table when rows exist.
+            "chat_text": analysis_text or "",
         }
+
+        # Cau vua hoi so lieu vua doi bieu do ("san luong hom nay theo line, ve
+        # bieu do cot"): kem luon lenh ve de client nao cung dung duoc, khong chi
+        # frontend rieng cua Sun.
+        if _is_chart_request(user_input) and isinstance(result, list) and result:
+            _spec = _build_chart_spec(result, user_input)
+            if _spec and isinstance(decision, dict):
+                decision["viz"] = "chart"
+                decision["chart_spec"] = _spec
+
+        # Range guardrail note: the user asked for more history than one query may sweep.
+        td = planner_response.get("time_defaulted") if isinstance(planner_response, dict) else None
+        if td:
+            note_td = (
+                f"ℹ️ Câu hỏi không nêu mốc thời gian nên mình lấy tháng này ({td['from']} → {td['to']})."
+                if locale == "vi" else
+                f"ℹ️ No period was given, so I used this month ({td['from']} → {td['to']})."
+            )
+            response_content["chat_text"] = (note_td + "\n\n" + (response_content["chat_text"] or "")).strip()
+
+        rc = planner_response.get("range_clamped") if isinstance(planner_response, dict) else None
+        if rc:
+            note = (
+                f"⚠️ Phạm vi truy vấn tối đa {rc['months']} tháng/lần — mình lấy dữ liệu từ {rc['applied_from']} "
+                f"đến nay thay vì {rc['requested_from']}. Cần xa hơn, bạn hỏi theo từng giai đoạn nhé."
+                if locale == "vi" else
+                f"⚠️ Query window capped at {rc['months']} months — data starts {rc['applied_from']} "
+                f"instead of {rc['requested_from']}. Ask per-period for older history."
+            )
+            response_content["chat_text"] = (note + "\n\n" + (response_content["chat_text"] or "")).strip()
+
+        # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.
+        # Gan co dinh, khong qua LLM, de nguoi dung luon thay.
+        if isinstance(result, list) and result:
+            try:
+                from app.adapters import data_notes
+                from app.planner import time_expressions as _te_mod
+                _ep_dn = locals().get("execution_plan")
+                _fs_dn = ((_ep_dn or {}).get("filters") or {}) if isinstance(_ep_dn, dict) else {}
+                _open_dn = _te_mod.is_open({"to": str(_fs_dn.get("to") or "")[:10]}) if _fs_dn.get("to") else True
+                _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn)
+                if _dn:
+                    response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
+                    response_content["data_warnings"] = data_notes.snapshot()["truncated"]
+                    logger.info("[CanhBaoDuLieu] %s", " | ".join(_dn))
+            except Exception as e:
+                logger.warning("Canh bao du lieu that bai: %s", e)
+
+        # Surface the rewrite so the UI/debug can show how the follow-up was understood
+        if effective_input != user_input:
+            response_content["rewritten_input"] = effective_input
         
         # Add insights if generated
         if insights:
@@ -455,3 +1900,191 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
                 content={"error": "upstream_timeout", "detail": msg, "request_id": rid},
             )
         return JSONResponse(status_code=500, content={"error": "internal_error", "detail": msg, "request_id": rid})
+
+
+# ---------------------------------------------------------------------------
+# Lop boc /analyze: do token, ghi nhat ky, chuan hoa khoi hien thi
+# ---------------------------------------------------------------------------
+def _api_channel(authorization: str | None) -> str:
+    """Kenh goi: key cua MES hay key noi bo (de bao cao tach nguon)."""
+    key = (authorization or "").split(" ", 1)[-1].strip()
+    if key.startswith("mes-"):
+        return "mes"
+    return "internal" if key else "unknown"
+
+
+@app.post("/analyze")
+@limiter.limit(f"{settings.RATE_LIMIT}/minute")
+async def analyze(request: Request, authorization: str | None = Header(None)):
+    """Endpoint chat chinh. Xem docs/huong-dan-FE-tich-hop-Sun.md cho hop dong du lieu."""
+    import json as _json
+    from app.usage import meter
+    from app.response_blocks import RESPONSE_VERSION, answer_kind, build_blocks
+
+    from datetime import datetime as _dt
+    _started_at = _dt.utcnow()
+    ctx = meter.start_request(channel=_api_channel(authorization))
+    from app.adapters import data_notes
+    data_notes.begin()
+    status = 200
+    try:
+        raw = await _analyze_impl(request, authorization)
+    except HTTPException as he:
+        meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
+        raise
+
+    if isinstance(raw, JSONResponse):
+        status = raw.status_code
+        try:
+            payload = _json.loads(raw.body.decode("utf-8"))
+        except Exception:
+            return raw
+    elif isinstance(raw, dict):
+        payload = raw
+    else:
+        return raw
+    if not isinstance(payload, dict):
+        return raw
+
+    locale = "vi"
+    body_ctx: dict = {}
+    question = ""
+    try:
+        body = await request.json()
+        body_ctx = ((body or {}).get("context") or {}) if isinstance(body, dict) else {}
+        question = str((body or {}).get("input") or "")
+        # Cung quy tac voi phan tra loi: theo ngon ngu CAU HOI (nhan cot, goi y)
+        locale = _effective_locale(question, str(body_ctx.get("locale") or "vi"))
+    except Exception:
+        pass
+    session_id = payload.get("session_id") or ctx.get("session_id")
+
+    if status < 400:
+        try:
+            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id)
+        except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
+            logger.warning("Khong dung duoc blocks: %s", e)
+            payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
+    payload["response_version"] = RESPONSE_VERSION
+    payload["request_id"] = ctx.get("request_id")
+
+    decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+    rows = ((payload.get("planner_result") or {}).get("data") or []) if isinstance(payload.get("planner_result"), dict) else []
+    usage = meter.finish_request(
+        answer_kind=("error" if status >= 400 else answer_kind(payload)),
+        entity=(str(decision.get("entity"))[:60] if decision.get("entity") else None),
+        result_rows=len(rows) if isinstance(rows, list) else None,
+        status_code=status,
+        error_code=(str(payload.get("error"))[:60] if payload.get("error") else None),
+    )
+    payload["usage"] = usage
+
+    # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
+    if status < 400 and session_id:
+        from app.history import record_exchange
+        await record_exchange(
+            session_id=session_id,
+            user_id=body_ctx.get("userId") or body_ctx.get("user_id"),
+            factory_code=body_ctx.get("factoryCode"),
+            locale=locale, question=question, payload=payload,
+            started_at=_started_at, request_id=ctx.get("request_id"),
+        )
+    return JSONResponse(status_code=status, content=payload)
+
+
+@app.get("/export/last-result.csv")
+async def export_last_result(session_id: str, authorization: str | None = Header(None)):
+    """Tai bang ket qua gan nhat cua mot phien ve dang CSV (mo duoc bang Excel).
+
+    Dung cung API key voi /analyze. Client goi bang fetch kem header Authorization
+    roi tao file tai ve — khong dung the <a href> tron vi khong gui duoc header.
+    """
+    import csv as _csv
+    import io as _io
+    from fastapi.responses import Response as _Resp
+
+    require_bearer(authorization)
+    try:
+        from app.cache.redis_cache import cache as _rc
+        rows = await _rc.get_last_result(session_id) or []
+    except Exception:
+        rows = []
+    if not rows:
+        raise HTTPException(404, "Phien nay chua co bang ket qua nao.")
+    keys: list = []
+    for r in rows:
+        if isinstance(r, dict):
+            for k in r.keys():
+                if k not in keys:
+                    keys.append(k)
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(keys)
+    def _cell(v):
+        if v is None:
+            return ""
+        if isinstance(v, dict):  # o file (bien ban kiem tra) -> ten file
+            return v.get("name") or v.get("url") or ""
+        return v
+
+    for r in rows:
+        if isinstance(r, dict):
+            w.writerow([_cell(r.get(k)) for k in keys])
+    return _Resp(content=("\ufeff" + buf.getvalue()).encode("utf-8"),
+                 media_type="text/csv; charset=utf-8",
+                 headers={"Content-Disposition": 'attachment; filename="sun-ket-qua.csv"'})
+
+
+_MES_FILE_PATH_RE = re.compile(r"^uploads/[\w\-./ ()\[\]%+]+$", re.UNICODE)
+
+
+@app.get("/files/mes")
+async def mes_file(factory: str, path: str, authorization: str | None = Header(None),
+                   x_mes_token: str | None = Header(None)):
+    """Tai file dinh kem cua MES (vd. bien ban kiem tra PDF) qua Sun.
+
+    MES tra link IP noi bo (172.16.x) ma trinh duyet cua nguoi dung thuong khong
+    vao duoc; Sun di qua duong ket noi rieng toi MES. Chi cho phep file trong
+    thu muc uploads/ cua MES. Token MES cua nguoi dung (neu co) gui qua header
+    X-Mes-Token de MES tu kiem quyen.
+    """
+    from urllib.parse import quote as _q
+    from fastapi.responses import Response as _Resp
+
+    require_bearer(authorization)
+    rel = (path or "").strip().lstrip("/")
+    if ".." in rel or "\\" in rel or not _MES_FILE_PATH_RE.match(rel):
+        raise HTTPException(400, "\u0110\u01b0\u1eddng d\u1eabn file kh\u00f4ng h\u1ee3p l\u1ec7.")
+    fk = (factory or "").strip().upper()
+    try:
+        bases = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
+    except Exception:
+        bases = {}
+    base = str(bases.get(fk) or "").rstrip("/")
+    if not base:
+        raise HTTPException(400, "Nh\u00e0 m\u00e1y kh\u00f4ng h\u1ee3p l\u1ec7.")
+    prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
+    token = (x_mes_token or "").strip() or os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+    url = f"{base}{prefix}/file-storage/static/download"
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            r = await client.get(url, params={"filePath": rel},
+                                 headers={"Authorization": f"Bearer {token}"} if token else {})
+    except httpx.HTTPError as e:
+        logger.warning("Tai file MES loi %s: %s", rel, e)
+        raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")
+    if r.status_code in (401, 403):
+        raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")
+    if r.status_code == 404 or (r.status_code == 200 and not r.content):
+        raise HTTPException(404, "Kh\u00f4ng t\u00ecm th\u1ea5y file tr\u00ean MES.")
+    if r.status_code != 200:
+        raise HTTPException(502, f"MES tr\u1ea3 l\u1ed7i {r.status_code} khi t\u1ea3i file.")
+    name = rel.rsplit("/", 1)[-1]
+    ctype = r.headers.get("content-type") or "application/octet-stream"
+    if r.content[:4] == b"%PDF":
+        ctype = "application/pdf"
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "file"
+    return _Resp(content=r.content, media_type=ctype, headers={
+        "Content-Disposition": f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{_q(name)}",
+        "Cache-Control": "private, max-age=300",
+    })

@@ -54,6 +54,16 @@ async def init_db():
     try:
         async with async_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # create_all KHONG them cot moi vao bang da ton tai -> bo sung tay.
+            from sqlalchemy import text as _text
+            for stmt in (
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS request_id VARCHAR(40)",
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS response_json JSON",
+                "ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS key_ref VARCHAR(24)",
+                "CREATE INDEX IF NOT EXISTS ix_messages_request_id ON messages (request_id)",
+                "CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations (user_id, updated_at)",
+            ):
+                await conn.execute(_text(stmt))
         logger.info("Database initialized successfully")
     except Exception as e:
         logger.warning(f"Database initialization failed: {e}")

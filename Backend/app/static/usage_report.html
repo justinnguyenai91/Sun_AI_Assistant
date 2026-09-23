@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sun · Sử dụng & chi phí</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #16202a; --muted: #5f6b76; --line: #e3e7eb;
+    --accent: #1f6feb; --accent-soft: #e8f0fe; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+    --bar: #1f6feb; --bar2: #8fb5f5;
+    --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1419; --panel: #171d24; --ink: #e6edf3; --muted: #8b949e; --line: #2a323c;
+      --accent: #58a6ff; --accent-soft: #15243a; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+      --bar: #58a6ff; --bar2: #2d4f7c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; justify-content: space-between; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 2px 0 0; }
+  .keybox { display: flex; gap: 6px; align-items: center; }
+  input, select, button { font: inherit; color: var(--ink); }
+  input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .filters label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--muted); }
+  .tab.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .card.money .v { color: var(--accent); }
+  .warn { background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+          color: var(--ink); border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; }
+  .err { color: var(--bad); }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--panel); }
+  td.num, th.num { text-align: right; }
+  td.q { white-space: normal; min-width: 280px; max-width: 520px; }
+  tfoot td { font-weight: 650; border-top: 2px solid var(--line); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; line-height: 1.6; white-space: nowrap; vertical-align: middle; background: var(--accent-soft); color: var(--accent); }
+  td { vertical-align: top; }
+  .pill.k-error, .pill.k-empty { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .chart { width: 100%; height: 220px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .muted { color: var(--muted); }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 10px; }
+  .hide { display: none !important; }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; }
+  .formgrid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Sun · Sử dụng &amp; chi phí</h1>
+      <p class="sub">Token AI theo người dùng và theo ngày. Giờ tính theo Việt Nam (UTC+7).</p>
+    </div>
+    <div class="keybox">
+      <input id="key" type="password" placeholder="Admin key" autocomplete="off" style="width:220px">
+      <button id="saveKey">Lưu key</button>
+    </div>
+  </header>
+
+  <div class="panel filters">
+    <label>Từ ngày <input id="from" type="date"></label>
+    <label>Đến ngày <input id="to" type="date"></label>
+    <label>Nhóm theo
+      <select id="group">
+        <option value="user">Người dùng</option>
+        <option value="user_day">Người dùng × ngày</option>
+        <option value="day">Ngày</option>
+        <option value="factory">Nhà máy</option>
+        <option value="purpose">Mục đích gọi AI</option>
+        <option value="provider">Nhà cung cấp / model</option>
+        <option value="month">Tháng</option>
+        <option value="year">Năm</option>
+        <option value="factory_month">Nhà máy × tháng</option>
+        <option value="key">Key AI đang dùng</option>
+      </select>
+    </label>
+    <label>Người dùng
+      <select id="user"><option value="">Tất cả</option></select>
+    </label>
+    <button class="primary" id="load">Xem báo cáo</button>
+    <span id="status" class="muted"></span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="summary">Tổng hợp</button>
+    <button class="tab" data-tab="logs">Nhật ký câu hỏi</button>
+    <button class="tab" data-tab="compare">So sánh nhà cung cấp</button>
+    <button class="tab" data-tab="pricing">Bảng giá</button>
+  </div>
+
+  <!-- TONG HOP -->
+  <section id="tab-summary">
+    <div id="noprice" class="warn hide"></div>
+    <div class="cards" id="cards"></div>
+    <div class="panel">
+      <div class="row"><strong>Token theo ngày</strong><span class="muted" id="chartNote"></span></div>
+      <svg id="chart" class="chart" role="img" aria-label="Token theo ngày"></svg>
+    </div>
+    <div class="panel">
+      <div class="row"><strong id="tblTitle">Chi tiết</strong><button id="exportCsv">Tải CSV</button></div>
+      <div class="tablewrap"><table id="sumTable"></table></div>
+    </div>
+  </section>
+
+  <!-- NHAT KY -->
+  <section id="tab-logs" class="hide">
+    <div class="panel">
+      <div class="row"><strong>Nhật ký câu hỏi</strong><span class="muted" id="logInfo"></span></div>
+      <div class="tablewrap"><table id="logTable"></table></div>
+      <div class="pager">
+        <button id="prev">‹ Trước</button><span id="pageInfo" class="muted"></span><button id="next">Sau ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- BANG GIA -->
+  <!-- SO SANH NHA CUNG CAP -->
+  <section id="tab-compare" class="hide">
+    <div class="panel">
+      <strong>Cùng lượng token đã dùng — thuê bên nào rẻ hơn?</strong>
+      <p class="muted" style="margin:4px 0 12px">
+        Lấy số token <b>thật</b> trong kỳ đang chọn ở trên, nhân với bảng giá niêm yết của từng nhà cung cấp.
+        Giá do bạn nhập, Sun không tự lấy — giá các hãng thay đổi liên tục.
+      </p>
+      <div class="formgrid">
+        <label>Nhà cung cấp <input id="cProv" placeholder="anthropic / openai / google / groq"></label>
+        <label>Model <input id="cModel" placeholder="vd claude-sonnet-5"></label>
+        <label>Giá token vào / 1 triệu <input id="cIn" type="number" min="0" step="any"></label>
+        <label>Giá token ra / 1 triệu <input id="cOut" type="number" min="0" step="any"></label>
+        <label>Tiền tệ <input id="cCur" value="USD" maxlength="10"></label>
+        <label>Ghi chú <input id="cNote" maxlength="300" placeholder="ngày lấy giá, gói dịch vụ…"></label>
+        <button class="primary" id="cAdd">Thêm bảng giá</button>
+      </div>
+      <p id="cMsg" class="muted"></p>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <label>Tỷ giá 1 USD = <input id="cRate" type="number" min="0" step="any" value="0" style="width:110px"> VND
+          <span class="muted">(0 = giữ nguyên USD)</span></label>
+        <label>Dự báo cho <input id="cUsers" type="number" min="1" step="1" value="32" style="width:80px"> người dùng</label>
+        <button id="cLoad">Tính lại</button>
+      </div>
+      <div class="cards" id="cCards"></div>
+      <div class="tablewrap"><table id="cmpTable"></table></div>
+      <p class="muted" id="cHint"></p>
+    </div>
+
+    <div class="panel">
+      <div class="row"><strong>Token theo loại câu hỏi</strong><span class="muted">biết chỗ nào tốn nhất để tối ưu trước</span></div>
+      <div class="tablewrap"><table id="purposeTable"></table></div>
+    </div>
+  </section>
+
+  <section id="tab-pricing" class="hide">
+    <div class="panel">
+      <strong>Thêm mức giá</strong>
+      <p class="muted" style="margin:4px 0 12px">Giá áp dụng từ ngày hiệu lực cho tới khi có mức giá mới. Giá tính cho <b>1 triệu token</b>, tách token vào (câu hỏi + dữ liệu gửi AI) và token ra (câu trả lời).</p>
+      <div class="formgrid">
+        <label>Hiệu lực từ <input id="pEff" type="date"></label>
+        <label>Giá token vào / 1 triệu <input id="pIn" type="number" min="0" step="any" placeholder="vd 15000"></label>
+        <label>Giá token ra / 1 triệu <input id="pOut" type="number" min="0" step="any" placeholder="vd 60000"></label>
+        <label>Tiền tệ <input id="pCur" value="VND" maxlength="10"></label>
+        <label>Ghi chú <input id="pNote" maxlength="300"></label>
+        <button class="primary" id="pAdd">Thêm</button>
+      </div>
+      <p id="pMsg" class="muted"></p>
+    </div>
+    <div class="panel"><div class="tablewrap"><table id="priceTable"></table></div></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString("vi-VN"));
+  const money = (n, cur) => (n == null ? "—" : Number(n).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + " " + (cur || ""));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const LABEL = { user_id: "Email / user", user_name: "Tên", usage_date: "Ngày", factory_code: "Nhà máy",
+                  usage_month: "Tháng", usage_year: "Năm", key_ref: "Key AI",
+                  purpose: "Mục đích", provider: "Nguồn AI", model: "Model", channel: "Kênh" };
+  const PURPOSE = { rewriter: "Hiểu câu hỏi", analysis: "Phân tích dữ liệu", qa: "Hỏi lại về bảng",
+                    chat: "Trò chuyện", intent: "Nhận diện ý định", other: "Khác" };
+  const GROUP_KEYS = { user: ["user_id", "user_name"], user_day: ["user_id", "user_name", "usage_date"],
+                       day: ["usage_date"], factory: ["factory_code"], purpose: ["purpose"], provider: ["provider", "model"],
+                       month: ["usage_month"], year: ["usage_year"], factory_month: ["factory_code", "usage_month"],
+                       key: ["key_ref"] };
+
+  let key = "";
+  try { key = localStorage.getItem("sunAdminKey") || ""; } catch (e) {}
+  $("key").value = key;
+  const today = new Date();
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $("to").value = iso(today);
+  $("from").value = iso(new Date(today.getFullYear(), today.getMonth(), 1));
+
+  async function api(path, opts) {
+    const res = await fetch(path, Object.assign({ headers: { "X-Admin-Key": key, "Content-Type": "application/json" } }, opts || {}));
+    if (!res.ok) {
+      let msg = res.status + "";
+      try { msg = (await res.json()).detail || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    return res;
+  }
+  function setStatus(t, isErr) { $("status").textContent = t || ""; $("status").className = isErr ? "err" : "muted"; }
+  const qs = () => {
+    const p = new URLSearchParams({ from: $("from").value, to: $("to").value });
+    if ($("user").value) p.set("user_id", $("user").value);
+    return p;
+  };
+
+  $("saveKey").onclick = () => {
+    key = $("key").value.trim();
+    try { localStorage.setItem("sunAdminKey", key); } catch (e) {}
+    loadUsers(); loadAll();
+  };
+
+  // ------------------------------------------------------------ tabs
+  document.querySelectorAll(".tab").forEach((b) => b.onclick = () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === b));
+    ["summary", "logs", "compare", "pricing"].forEach((t) => $("tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
+    if (b.dataset.tab === "logs") loadLogs(0);
+    if (b.dataset.tab === "compare") loadCompare();
+    if (b.dataset.tab === "pricing") loadPricing();
+  });
+
+  async function loadUsers() {
+    try {
+      const d = await (await api("/admin/api/usage/users")).json();
+      const cur = $("user").value;
+      $("user").innerHTML = '<option value="">Tất cả</option>' + d.items.map((u) =>
+        `<option value="${esc(u.user_id || "")}">${esc(u.user_name || u.user_id || "(không rõ)")}${u.user_name && u.user_id ? " — " + esc(u.user_id) : ""}</option>`).join("");
+      $("user").value = cur;
+    } catch (e) { /* key sai se bao o loadAll */ }
+  }
+
+  // ------------------------------------------------------------ tong hop
+  let lastSummary = null, lastDay = null, sortKey = null, sortDir = -1;
+  async function loadAll() {
+    if (!key) { setStatus("Nhập admin key để xem báo cáo.", true); return; }
+    setStatus("Đang tải…");
+    try {
+      const group = $("group").value;
+      const p = qs(); p.set("group_by", group);
+      const [sum, day] = await Promise.all([
+        (await api("/admin/api/usage/summary?" + p)).json(),
+        (await api("/admin/api/usage/summary?" + (() => { const q = qs(); q.set("group_by", "day"); return q; })())).json(),
+      ]);
+      lastSummary = sum; lastDay = day; sortKey = null;
+      renderCards(sum); renderChart(day); renderSummary(sum);
+      setStatus("Cập nhật " + new Date().toLocaleTimeString("vi-VN"));
+    } catch (e) { setStatus("Không tải được: " + e.message, true); }
+  }
+
+  function renderCards(d) {
+    const t = d.totals;
+    const cards = [
+      ["Câu hỏi", fmt(t.requests)], ["Lượt gọi AI", fmt(t.llm_calls)],
+      ["Token vào", fmt(t.prompt_tokens)], ["Token ra", fmt(t.completion_tokens)],
+      ["Tổng token", fmt(t.total_tokens)],
+    ];
+    $("cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")
+      + `<div class="card money"><div class="k">Thành tiền</div><div class="v">${money(t.cost, d.currency)}</div></div>`;
+    const np = d.days_without_price || [];
+    $("noprice").classList.toggle("hide", !np.length);
+    if (np.length) $("noprice").textContent = `Có ${np.length} ngày chưa có bảng giá (${np.slice(0, 5).join(", ")}${np.length > 5 ? "…" : ""}) — token các ngày này tính 0 đồng. Thêm mức giá có hiệu lực sớm hơn ở tab "Bảng giá".`;
+  }
+
+  function renderChart(d) {
+    const svg = $("chart");
+    const rows = (d.rows || []).slice().sort((a, b) => String(a.usage_date).localeCompare(String(b.usage_date)));
+    const W = svg.clientWidth || 900, H = 220, pl = 56, pb = 26, pt = 10, pr = 8;
+    if (!rows.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="currentColor" opacity=".5">Chưa có dữ liệu</text>`; return; }
+    const max = Math.max(...rows.map((r) => r.total_tokens), 1);
+    const bw = (W - pl - pr) / rows.length;
+    const y = (v) => H - pb - (v / max) * (H - pb - pt);
+    let g = "";
+    [0, .5, 1].forEach((f) => {
+      const yy = y(max * f);
+      g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".12"/>`;
+      g += `<text x="${pl - 6}" y="${yy + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${fmt(Math.round(max * f))}</text>`;
+    });
+    rows.forEach((r, i) => {
+      const w = Math.max(2, Math.min(48, bw * 0.7)), x = pl + i * bw + (bw - w) / 2;
+      const yp = y(r.prompt_tokens), yt = y(r.total_tokens);
+      g += `<rect x="${x}" y="${yp}" width="${w}" height="${H - pb - yp}" fill="var(--bar)"><title>${esc(r.usage_date)}: vào ${fmt(r.prompt_tokens)}, ra ${fmt(r.completion_tokens)}</title></rect>`;
+      g += `<rect x="${x}" y="${yt}" width="${w}" height="${yp - yt}" fill="var(--bar2)"><title>${esc(r.usage_date)}: ra ${fmt(r.completion_tokens)}</title></rect>`;
+      if (rows.length <= 16 || i % Math.ceil(rows.length / 12) === 0)
+        g += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${esc(String(r.usage_date).slice(5))}</text>`;
+    });
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = g;
+    $("chartNote").textContent = "đậm = token vào · nhạt = token ra";
+  }
+
+  function renderSummary(d) {
+    const keys = GROUP_KEYS[d.group_by] || [];
+    const cols = keys.map((k) => ({ k, label: LABEL[k] || k, num: false }))
+      .concat([["requests", "Câu hỏi"], ["llm_calls", "Lượt gọi AI"], ["prompt_tokens", "Token vào"],
+               ["completion_tokens", "Token ra"], ["total_tokens", "Tổng token"], ["cost", "Thành tiền"]]
+        .map(([k, label]) => ({ k, label, num: true })));
+    let rows = d.rows.slice();
+    if (sortKey) rows.sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : a[sortKey] < b[sortKey] ? -1 : 0) * sortDir);
+    const cell = (r, c) => {
+      if (c.k === "cost") return money(r.cost, d.currency);
+      if (c.k === "purpose") return esc(PURPOSE[r.purpose] || r.purpose || "—");
+      return c.num ? fmt(r[c.k]) : esc(r[c.k] == null || r[c.k] === "" ? "(không rõ)" : r[c.k]);
+    };
+    $("tblTitle").textContent = "Chi tiết theo " + $("group").selectedOptions[0].textContent.toLowerCase();
+    $("sumTable").innerHTML =
+      `<thead><tr>${cols.map((c) => `<th class="${c.num ? "num" : ""}" data-k="${c.k}">${c.label}${sortKey === c.k ? (sortDir > 0 ? " ↑" : " ↓") : ""}</th>`).join("")}</tr></thead>`
+      + `<tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.num ? "num" : ""}">${cell(r, c)}</td>`).join("")}</tr>`).join("")
+        || `<tr><td colspan="${cols.length}" class="muted">Không có dữ liệu trong khoảng này.</td></tr>`}</tbody>`
+      + `<tfoot><tr>${cols.map((c, i) => `<td class="${c.num ? "num" : ""}">${i === 0 ? "Tổng" : c.num ? (c.k === "cost" ? money(d.totals.cost, d.currency) : fmt(d.totals[c.k])) : ""}</td>`).join("")}</tr></tfoot>`;
+    $("sumTable").querySelectorAll("th").forEach((th) => th.onclick = () => {
+      const k = th.dataset.k;
+      sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderSummary(lastSummary);
+    });
+  }
+
+  $("exportCsv").onclick = async () => {
+    try {
+      const p = qs(); p.set("group_by", $("group").value);
+      const blob = await (await api("/admin/api/usage/export.csv?" + p)).blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `sun-usage-${$("from").value}-${$("to").value}.csv`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) { setStatus("Không xuất được CSV: " + e.message, true); }
+  };
+
+  // ------------------------------------------------------------ nhat ky
+  const PAGE = 100; let logOffset = 0, logTotal = 0;
+  // ------------------------------------------------ so sanh nha cung cap
+  async function loadCompare() {
+    if (!key) { $("cHint").textContent = "Nhập admin key ở trên trước."; return; }
+    try {
+      const q = "from=" + $("from").value + "&to=" + $("to").value +
+                "&usd_vnd=" + ($("cRate").value || 0) + "&users_target=" + ($("cUsers").value || 32);
+      const d = await (await api("/admin/api/usage/compare?" + q)).json();
+
+      $("cCards").innerHTML = [
+        ["Token đã dùng", fmt(d.total_tokens)],
+        ["Số câu hỏi", fmt(d.requests)],
+        ["Token / câu", fmt(d.tokens_per_request)],
+        ["Người dùng trong kỳ", fmt(d.users)],
+      ].map(([k, v]) => '<div class="card"><div class="k">' + k + '</div><div class="v">' + v + "</div></div>").join("");
+
+      const head = ["Nhà cung cấp", "Model", "Giá vào/1tr", "Giá ra/1tr", "Chi phí kỳ này",
+                    "So với rẻ nhất", "Mỗi người", "Ước 30 ngày", "Ước 30 ngày · " + (d.users_target || 32) + " người", "Ghi chú"];
+      const rows = (d.providers || []).map((p) => "<tr>" + [
+        esc(p.provider), esc(p.model),
+        money(p.price_input_per_1m, p.currency), money(p.price_output_per_1m, p.currency),
+        "<b>" + money(p.cost_period, p.currency) + "</b>",
+        p.vs_cheapest_pct == null ? "—" : (p.vs_cheapest_pct === 0 ? "rẻ nhất" : "+" + p.vs_cheapest_pct + "%"),
+        money(p.cost_per_user, p.currency), money(p.cost_per_month_now, p.currency),
+        "<b>" + money(p.cost_per_month_at_target, p.currency) + "</b>",
+        esc(p.note || ""),
+        '<button data-del="' + p.provider + "|" + p.model + '" class="delProv">Xóa</button>',
+      ].map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("");
+      $("cmpTable").innerHTML = "<thead><tr>" + head.concat(["&nbsp;"]).map((h) => "<th>" + h + "</th>").join("") +
+                                "</tr></thead><tbody>" + (rows || '<tr><td colspan="11" class="muted">Chưa có bảng giá nào.</td></tr>') + "</tbody>";
+      $("cHint").textContent = d.hint || "";
+
+      const ph = ["Loại câu hỏi", "Lượt gọi AI", "Token vào", "Token ra", "Tổng token", "Tỷ trọng"];
+      const tot = (d.by_purpose || []).reduce((a, x) => a + x.prompt_tokens + x.completion_tokens, 0) || 1;
+      $("purposeTable").innerHTML = "<thead><tr>" + ph.map((h) => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>" +
+        (d.by_purpose || []).map((x) => {
+          const s2 = x.prompt_tokens + x.completion_tokens;
+          return "<tr>" + [esc(x.label), fmt(x.llm_calls), fmt(x.prompt_tokens), fmt(x.completion_tokens),
+                           fmt(s2), Math.round(s2 / tot * 100) + "%"].map((c) => "<td>" + c + "</td>").join("") + "</tr>";
+        }).join("") + "</tbody>";
+
+      document.querySelectorAll(".delProv").forEach((b) => b.onclick = async () => {
+        const list = await (await api("/admin/api/providers")).json();
+        const [pv, md] = b.dataset.del.split("|");
+        const hit = (list.items || []).find((x) => x.provider === pv && x.model === md);
+        if (hit && confirm("Xóa bảng giá " + pv + " / " + md + "?")) {
+          await api("/admin/api/providers/" + hit.id, { method: "DELETE" });
+          loadCompare();
+        }
+      });
+    } catch (e) {
+      $("cHint").textContent = "Lỗi: " + e.message;
+    }
+  }
+
+  $("cAdd").onclick = async () => {
+    try {
+      await api("/admin/api/providers", { method: "POST", body: JSON.stringify({
+        provider: $("cProv").value, model: $("cModel").value,
+        price_input_per_1m: $("cIn").value, price_output_per_1m: $("cOut").value,
+        currency: $("cCur").value, note: $("cNote").value }) });
+      $("cMsg").textContent = "Đã thêm.";
+      $("cProv").value = ""; $("cModel").value = ""; $("cIn").value = ""; $("cOut").value = ""; $("cNote").value = "";
+      loadCompare();
+    } catch (e) { $("cMsg").textContent = "Lỗi: " + e.message; }
+  };
+  $("cLoad").onclick = loadCompare;
+
+  async function loadLogs(offset) {
+    if (!key) return;
+    logOffset = Math.max(0, offset);
+    try {
+      const p = qs(); p.set("limit", PAGE); p.set("offset", logOffset);
+      const d = await (await api("/admin/api/usage/logs?" + p)).json();
+      logTotal = d.total;
+      $("logInfo").textContent = `${fmt(d.total)} câu hỏi`;
+      $("pageInfo").textContent = d.total ? `${logOffset + 1}–${Math.min(logOffset + PAGE, d.total)}` : "";
+      $("prev").disabled = logOffset === 0; $("next").disabled = logOffset + PAGE >= d.total;
+      $("logTable").innerHTML = `<thead><tr><th>Thời gian</th><th>Người dùng</th><th>Nhà máy</th><th>Câu hỏi</th><th>Kết quả</th>
+        <th class="num">Token vào</th><th class="num">Token ra</th><th class="num">Chi phí</th><th class="num">Thời gian xử lý</th></tr></thead><tbody>`
+        + (d.items.map((r) => `<tr>
+          <td>${esc(r.created_at ? new Date(r.created_at).toLocaleString("vi-VN") : r.usage_date)}</td>
+          <td>${esc(r.user_name || "")}<div class="muted">${esc(r.user_id || "(không rõ)")}</div></td>
+          <td>${esc(r.factory_code || "—")}</td>
+          <td class="q">${esc(r.question || "")}</td>
+          <td><span class="pill k-${esc(r.answer_kind || "")}">${esc(r.answer_kind || "—")}</span>${r.result_rows ? ` <span class="muted">${fmt(r.result_rows)} dòng</span>` : ""}</td>
+          <td class="num">${fmt(r.prompt_tokens)}</td><td class="num">${fmt(r.completion_tokens)}</td>
+          <td class="num">${money(r.cost, "")}</td><td class="num">${fmt(Math.round((r.latency_ms || 0) / 100) / 10)} s</td>
+        </tr>`).join("") || `<tr><td colspan="9" class="muted">Không có câu hỏi nào trong khoảng này.</td></tr>`) + "</tbody>";
+    } catch (e) { $("logInfo").textContent = "Không tải được: " + e.message; }
+  }
+  $("prev").onclick = () => loadLogs(logOffset - PAGE);
+  $("next").onclick = () => loadLogs(logOffset + PAGE);
+
+  // ------------------------------------------------------------ bang gia
+  async function loadPricing() {
+    if (!key) return;
+    try {
+      const d = await (await api("/admin/api/pricing")).json();
+      $("priceTable").innerHTML = `<thead><tr><th>Hiệu lực từ</th><th class="num">Token vào / 1 triệu</th><th class="num">Token ra / 1 triệu</th><th>Tiền tệ</th><th>Ghi chú</th><th></th></tr></thead><tbody>`
+        + (d.items.slice().reverse().map((p) => `<tr><td>${esc(p.effective_from)}</td><td class="num">${fmt(p.price_input_per_1m)}</td>
+            <td class="num">${fmt(p.price_output_per_1m)}</td><td>${esc(p.currency)}</td><td>${esc(p.note || "")}</td>
+            <td><button data-del="${p.id}">Xóa</button></td></tr>`).join("")
+          || `<tr><td colspan="6" class="muted">Chưa có mức giá nào — mọi token đang tính 0 đồng.</td></tr>`) + "</tbody>";
+      $("priceTable").querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        if (!confirm("Xóa mức giá này? Báo cáo các ngày đã qua sẽ tính lại theo mức giá còn lại.")) return;
+        await api("/admin/api/pricing/" + b.dataset.del, { method: "DELETE" }); loadPricing();
+      });
+    } catch (e) { $("pMsg").textContent = "Không tải được bảng giá: " + e.message; }
+  }
+  $("pEff").value = iso(today);
+  $("pAdd").onclick = async () => {
+    try {
+      await api("/admin/api/pricing", { method: "POST", body: JSON.stringify({
+        effective_from: $("pEff").value, price_input_per_1m: Number($("pIn").value || 0),
+        price_output_per_1m: Number($("pOut").value || 0), currency: $("pCur").value || "VND", note: $("pNote").value,
+      }) });
+      $("pMsg").textContent = "Đã thêm mức giá."; $("pIn").value = ""; $("pOut").value = ""; $("pNote").value = "";
+      loadPricing();
+    } catch (e) { $("pMsg").textContent = "Không thêm được: " + e.message; }
+  };
+
+  $("load").onclick = () => { loadAll(); if (!$("tab-logs").classList.contains("hide")) loadLogs(0); };
+  addEventListener("resize", () => { if (lastDay) renderChart(lastDay); });
+  if (key) { loadUsers(); loadAll(); } else setStatus("Nhập admin key để xem báo cáo.", true);
+})();
+</script>
+</body>
+</html>

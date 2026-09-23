@@ -1,0 +1,320 @@
+# MOC THOI GIAN — nguon DUY NHAT cho moi lop cua Sun.
+#
+# Moi noi can hieu thoi gian deu doc file nay (qua app/planner/time_expressions.py):
+#   - lop chon cong cu (tool_selector): ghi de ngay LLM tu dien bang ngay tinh o day
+#   - loi nhac cho LLM: cac moc san (hom nay, tuan nay...) sinh tu chinh file nay
+#   - buoc quyet dinh co HOI LAI nguoi dung hay khong (app.py)
+#   - luong cu du phong (semantic_resolver)
+# Them mot cach noi o day = moi lop cung hieu. Khong viet regex thoi gian o cho khac.
+#
+# QUY UOC
+#   - Thu tu = do uu tien: cau khop MUC DAU TIEN tu tren xuong. Muc cu the (co
+#     so, co nam) dat truoc muc chung; "nam nay" dat truoc "nay".
+#   - Tuan tinh tu thu 2 den chu nhat.
+#   - Khong neu nam -> lay lan GAN NHAT DA QUA (hoi so lieu nha may: "thang 10"
+#     hoi vao thang 9 la thang 10 NAM TRUOC).
+#   - "N ngay/tuan/thang gan nhat" tinh TRON N don vi, ket thuc hom nay.
+#   - Ngay viet dang ngay/thang (15/08), ke ca trong cau tieng Anh.
+#   - Khong khop muc nao -> None -> Sun HOI LAI nguoi dung, khong doan.
+#
+# Regex viet trong nhay don '...' de dau \ giu nguyen. Moi thay doi phai chay
+#   python tests/test_time_expressions.py
+# truoc khi deploy.
+
+expressions:
+  # ------------------------------------------------------------ khoang ro rang
+  - key: date_range
+    rule: range
+    patterns:
+      vi:
+        - 't[uừ]\s*(?:ng[aà]y\s*)?(?P<d1>\d{1,2})\s*/\s*(?P<m1>\d{1,2})(?:\s*/\s*(?P<y1>\d{2,4}))?\s*(?:[dđ][eế]n|t[oớ]i|-|–)\s*(?:ng[aà]y\s*)?(?P<d2>\d{1,2})\s*/\s*(?P<m2>\d{1,2})(?:\s*/\s*(?P<y2>\d{2,4}))?'
+        # dang ISO (bo viet lai hay sinh ra): "tu 2026-08-24 den 2026-08-30"
+        - 't[uừ]\s*(?:ng[aà]y\s*)?(?P<y1>\d{4})-(?P<m1>\d{1,2})-(?P<d1>\d{1,2})\s*(?:[dđ][eế]n|t[oớ]i|->|~|–)\s*(?:ng[aà]y\s*)?(?P<y2>\d{4})-(?P<m2>\d{1,2})-(?P<d2>\d{1,2})'
+      en:
+        - '(?:from|between)\s+(?P<d1>\d{1,2})/(?P<m1>\d{1,2})(?:/(?P<y1>\d{2,4}))?\s+(?:to|and|until|-)\s+(?P<d2>\d{1,2})/(?P<m2>\d{1,2})(?:/(?P<y2>\d{2,4}))?'
+        - '(?:from|between)\s+(?P<y1>\d{4})-(?P<m1>\d{1,2})-(?P<d1>\d{1,2})\s+(?:to|and|until|->|~)\s+(?P<y2>\d{4})-(?P<m2>\d{1,2})-(?P<d2>\d{1,2})'
+      ko:
+        - '(?P<m1>\d{1,2})\s*월\s*(?P<d1>\d{1,2})\s*일\s*(?:부터|~|-)\s*(?P<m2>\d{1,2})\s*월\s*(?P<d2>\d{1,2})\s*일'
+
+  # ------------------------------------------------------------ khoang THANG
+  # "tu thang 3 den thang 9", "tu thang 1/2026 den thang 8/2026", "thang 7 va
+  # thang 8" (liet ke de so sanh). Dat truoc muc mot thang, neu khong chi bat
+  # duoc thang dau tien.
+  - key: month_span
+    rule: month_span
+    patterns:
+      vi:
+        - 't[uừ]\s*th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y1>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i|-|–)\s*(?:th[aá]ng\s*)?(?P<m2>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y2>\d{4}))?(?:\s*n[aă]m\s*(?P<y>\d{4}))?'
+        - 'th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y1>\d{4}))?\s*(?:v[aà]|,|&)\s*(?:th[aá]ng\s*)?(?P<m2>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y2>\d{4}))?(?:\s*n[aă]m\s*(?P<y>\d{4}))?'
+      en:
+        - '\bfrom\s+(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:to|until|through)\s+(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*,?\s*(?P<y>\d{4}))?'
+      ko:
+        - '(?P<m1>1[0-2]|0?[1-9])\s*월\s*(?:부터|~|-)\s*(?P<m2>1[0-2]|0?[1-9])\s*월'
+
+  # "tu thang 1/2020 den gio": khoang MO ve phai, tu dau thang do den hom nay.
+  # Neu khong co muc nay, muc mot thang chi lay dung thang 1/2020.
+  - key: since_month
+    rule: since_month
+    patterns:
+      vi: ['t[uừ]\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])']
+      en: ['\bsince\s+(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*,?\s*(?P<year>\d{4}))?']
+      ko: ['(?:(?P<year>\d{4})\s*년\s*)?(?P<month>1[0-2]|0?[1-9])\s*월\s*부터\s*(?:지금|현재)']
+
+  # --------------------------------------------------- tu dau ky den hom nay
+  - key: year_to_date
+    rule: to_date
+    params: {unit: year}
+    patterns:
+      vi: ['t[uừ]\s*[dđ][aầ]u\s*n[aă]m']
+      en: ['\byear\s*to\s*date\b', '\bytd\b', 'since\s+the\s+(?:start|beginning)\s+of\s+(?:the\s+)?year']
+      ko: ['연초\s*부터', '올해\s*초\s*부터']
+  - key: quarter_to_date
+    rule: to_date
+    params: {unit: quarter}
+    patterns:
+      vi: ['t[uừ]\s*[dđ][aầ]u\s*qu[yý]']
+      en: ['\bquarter\s*to\s*date\b', '\bqtd\b']
+      ko: ['분기\s*초\s*부터']
+  - key: month_to_date
+    rule: to_date
+    params: {unit: month}
+    patterns:
+      vi: ['t[uừ]\s*[dđ][aầ]u\s*th[aá]ng']
+      en: ['\bmonth\s*to\s*date\b', '\bmtd\b']
+      ko: ['월초\s*부터', '이번\s*달\s*초\s*부터']
+  - key: week_to_date
+    rule: to_date
+    params: {unit: week}
+    patterns:
+      vi: ['t[uừ]\s*[dđ][aầ]u\s*tu[aầ]n']
+      en: ['\bweek\s*to\s*date\b', '\bwtd\b']
+      ko: ['주초\s*부터', '이번\s*주\s*초\s*부터']
+
+  # --------------------------------------------------------- N don vi gan nhat
+  - key: last_n_days
+    rule: last_n
+    params: {unit: day}
+    patterns:
+      vi: ['(?P<n>\d{1,3})\s*ng[aà]y\s*(?:g[aầ]n\s*(?:nh[aấ]t|[dđ][aâ]y)|qua|v[uừ]a\s*qua|tr[oở]\s*l[aạ]i\s*[dđ][aâ]y)']
+      en: ['(?:last|past|previous)\s+(?P<n>\d{1,3})\s+days?']
+      ko: ['최근\s*(?P<n>\d{1,3})\s*일']
+  - key: last_n_weeks
+    rule: last_n
+    params: {unit: week}
+    patterns:
+      vi: ['(?P<n>\d{1,3})\s*tu[aầ]n\s*(?:g[aầ]n\s*(?:nh[aấ]t|[dđ][aâ]y)|qua|v[uừ]a\s*qua|tr[oở]\s*l[aạ]i\s*[dđ][aâ]y)']
+      en: ['(?:last|past|previous)\s+(?P<n>\d{1,3})\s+weeks?']
+      ko: ['최근\s*(?P<n>\d{1,3})\s*주']
+  - key: last_n_months
+    rule: last_n
+    params: {unit: month}
+    patterns:
+      vi: ['(?P<n>\d{1,3})\s*th[aá]ng\s*(?:g[aầ]n\s*(?:nh[aấ]t|[dđ][aâ]y)|qua|v[uừ]a\s*qua|tr[oở]\s*l[aạ]i\s*[dđ][aâ]y)']
+      en: ['(?:last|past|previous)\s+(?P<n>\d{1,3})\s+months?']
+      ko: ['최근\s*(?P<n>\d{1,3})\s*(?:개월|달)']
+  - key: last_n_years
+    rule: last_n
+    params: {unit: year}
+    patterns:
+      vi: ['(?P<n>\d{1,2})\s*n[aă]m\s*(?:g[aầ]n\s*(?:nh[aấ]t|[dđ][aâ]y)|qua|v[uừ]a\s*qua|tr[oở]\s*l[aạ]i\s*[dđ][aâ]y)']
+      en: ['(?:last|past|previous)\s+(?P<n>\d{1,2})\s+years?']
+      ko: ['최근\s*(?P<n>\d{1,2})\s*년']
+
+  # ------------------------------------------------------------ khoang NAM
+  - key: year_range
+    rule: year_range
+    patterns:
+      vi: ['t[uừ]\s*n[aă]m\s*(?P<y1>\d{4})\s*(?:[dđ][eế]n|t[oớ]i|-|–)\s*(?:n[aă]m\s*)?(?P<y2>\d{4})']
+      en: ['\b(?:from|between)\s+(?:year\s+)?(?P<y1>\d{4})\s+(?:to|and|until|through|-)\s+(?P<y2>\d{4})\b']
+      ko: ['(?P<y1>\d{4})\s*년\s*(?:부터|~|-)\s*(?P<y2>\d{4})\s*년']
+
+  # "ngay 15 thang 8 (nam 2025)": dat truoc muc thang, neu khong chi ra ca thang 8
+  - key: day_text
+    rule: day
+    patterns:
+      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
+      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b']
+
+  # ------------------------------------------------------ thang / quy / ngay
+  - key: month_year
+    rule: month
+    patterns:
+      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*(?:/|-|\s+n[aă]m\s+)\s*(?P<year>\d{4})']
+      en: ['\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s*,?\s*(?P<year>\d{4})\b']
+      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월']
+  - key: month_last_year
+    rule: month
+    params: {year_offset: -1}
+    patterns:
+      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*n[aă]m\s*(?:ngo[aá]i|tr[uư][oớ]c)']
+      en: ['\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:of\s+)?last\s+year\b']
+      ko: ['(?:작년|지난해)\s*(?P<month>1[0-2]|0?[1-9])\s*월']
+  - key: quarter_year
+    rule: quarter
+    patterns:
+      vi: ['qu[yý]\s*(?P<q>[1-4]|iv|i{1,3})\s*(?:/|-|\s*n[aă]m\s*)\s*(?P<year>\d{4})']
+      en: ['\bq(?P<q>[1-4])\s*[/-]?\s*(?P<year>\d{4})\b']
+      ko: ['(?P<year>\d{4})\s*년\s*(?P<q>[1-4])\s*분기']
+  - key: day_full
+    rule: day
+    patterns:
+      vi: ['(?:ng[aà]y\s*)?\b(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\s*/\s*(?P<year>\d{4})\b']
+      en: ['\b(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})\b',
+           '\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b']
+      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일']
+  # "nam 2025" ca nam. Sau cac muc thang/quy/ngay co nam.
+  - key: year
+    rule: year
+    patterns:
+      vi: ['n[aă]m\s*(?P<year>(?:19|20)\d{2})\b']
+      en: ['\b(?:in|for|during|year|of)\s+(?P<year>(?:19|20)\d{2})\b']
+      ko: ['(?P<year>(?:19|20)\d{2})\s*년(?!\s*\d)']
+
+  # ------------------------------------------------------- thu trong tuan
+  - key: weekday_last_week
+    rule: weekday
+    params: {week: -1}
+    patterns:
+      vi: ['th[uứ]\s*(?P<wd>[2-7]|hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y)\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      en: ['\blast\s+(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b']
+      ko: ['(?:지난주|저번주|지난\s*주)\s*(?P<wd>[월화수목금토일])요일']
+  - key: sunday_last_week
+    rule: weekday
+    params: {week: -1, weekday: 6}
+    patterns:
+      vi: ['ch[uủ]\s*nh[aậ]t\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)']
+  - key: weekday_this_week
+    rule: weekday
+    params: {week: 0}
+    patterns:
+      vi: ['th[uứ]\s*(?P<wd>[2-7]|hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y)\s*tu[aầ]n\s*n[aà]y']
+      en: ['\bthis\s+(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b']
+      ko: ['이번\s*주\s*(?P<wd>[월화수목금토일])요일']
+
+  # ------------------------------------------------------ moc tuong doi
+  - key: this_year
+    rule: fixed
+    params: {what: this_year}
+    patterns:
+      vi: ['n[aă]m\s*nay']
+      en: ['\bthis\s+year\b']
+      ko: ['올해', '금년']
+  - key: last_year
+    rule: fixed
+    params: {what: last_year}
+    patterns:
+      vi: ['n[aă]m\s*(?:ngo[aá]i|tr[uư][oớ]c)']
+      en: ['\blast\s+year\b']
+      ko: ['작년', '지난해']
+  - key: this_quarter
+    rule: fixed
+    params: {what: this_quarter}
+    patterns:
+      vi: ['qu[yý]\s*n[aà]y']
+      en: ['\bthis\s+quarter\b']
+      ko: ['이번\s*분기']
+  - key: last_quarter
+    rule: fixed
+    params: {what: last_quarter}
+    patterns:
+      vi: ['qu[yý]\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      en: ['\blast\s+quarter\b']
+      ko: ['지난\s*분기']
+  - key: quarter
+    rule: quarter
+    patterns:
+      vi: ['qu[yý]\s*(?P<q>[1-4]|iv|i{1,3})\b']
+      en: ['\bq(?P<q>[1-4])\b']
+      ko: ['(?P<q>[1-4])\s*분기']
+  - key: this_month
+    rule: fixed
+    params: {what: this_month}
+    patterns:
+      vi: ['th[aá]ng\s*n[aà]y']
+      en: ['\bthis\s+month\b']
+      ko: ['이번\s*달', '이달']
+  - key: last_month
+    rule: fixed
+    params: {what: last_month}
+    patterns:
+      vi: ['th[aá]ng\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      en: ['\blast\s+month\b']
+      ko: ['지난\s*달', '저번\s*달']
+  - key: this_week
+    rule: fixed
+    params: {what: this_week}
+    patterns:
+      vi: ['tu[aầ]n\s*n[aà]y']
+      en: ['\bthis\s+week\b']
+      ko: ['이번\s*주']
+  - key: last_week
+    rule: fixed
+    params: {what: last_week}
+    patterns:
+      vi: ['tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      en: ['\blast\s+week\b']
+      ko: ['지난\s*주', '저번\s*주']
+  - key: day_month
+    rule: day
+    patterns:
+      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\b']
+      en: ['\bon\s+(?P<day>\d{1,2})/(?P<month>\d{1,2})\b']
+      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일']
+  - key: month
+    rule: month
+    patterns:
+      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\b']
+      # Khong nhan "may" tran (vi "may I see..."): chi nhan ten thang day du,
+      # hoac "in/for/during may".
+      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\b',
+           '\b(?:in|for|during)\s+(?P<month_name>may)\b']
+      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월(?!\s*\d)']
+  - key: day_before_yesterday
+    rule: fixed
+    params: {what: day_before_yesterday}
+    patterns:
+      vi: ['h[oô]m\s*kia']
+      en: ['\bday\s+before\s+yesterday\b']
+      ko: ['그제', '그저께']
+  - key: yesterday
+    rule: fixed
+    params: {what: yesterday}
+    patterns:
+      vi: ['h[oô]m\s*qua']
+      en: ['\byesterday\b']
+      ko: ['어제']
+  - key: today
+    rule: fixed
+    params: {what: today}
+    patterns:
+      vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b']
+      en: ['\btoday\b']
+      ko: ['오늘']
+  # Thi hien tai ("dang chay", "hien tai") = hom nay. De CUOI CUNG: "dang" qua
+  # chung, chi dung khi cau khong co moc nao ro hon.
+  - key: now
+    rule: fixed
+    params: {what: today}
+    patterns:
+      vi: ['hi[eệ]n\s*(?:t[aạ]i|gi[oờ]|nay)', 'b[aâ]y\s*gi[oờ]', 'l[uú]c\s*n[aà]y', 'ngay\s*gi[oờ]', '(?:^|\s)[dđ]ang\s']
+      en: ['\b(?:now|currently|right\s+now|at\s+the\s+moment)\b']
+      ko: ['지금', '현재']
+
+# Cac moc DUA VAO LOI NHAC cho LLM (tinh san, LLM chi viec chon, khong tu tinh).
+prompt_anchors:
+  - {what: today,                label: "hôm nay / today / 오늘"}
+  - {what: yesterday,            label: "hôm qua / yesterday / 어제"}
+  - {what: this_week,            label: "tuần này / this week / 이번 주"}
+  - {what: last_week,            label: "tuần trước / last week / 지난주"}
+  - {what: this_month,           label: "tháng này / this month / 이번 달"}
+  - {what: last_month,           label: "tháng trước / last month / 지난달"}
+  - {what: this_quarter,         label: "quý này / this quarter / 이번 분기"}
+  - {what: last_quarter,         label: "quý trước / last quarter / 지난 분기"}
+  - {what: this_year,            label: "năm nay / this year / 올해"}
+  - {what: last_year,            label: "năm ngoái / last year / 작년"}
+
+# Tu goi y "co nhac toi thoi gian" nhung khong khop muc nao -> ghi log de bo sung.
+unmatched_hints:
+  vi: ['th[aá]ng', 'tu[aầ]n', 'ng[aà]y', 'n[aă]m', 'qu[yý]', 'h[oô]m', 'b[uữ]a', 'd[aạ]o\s*n[aà]y', 'g[aầ]n\s*[dđ][aâ]y']
+  en: ['\b(?:day|week|month|quarter|year|recent|lately)s?\b']
+  ko: ['일', '주', '월', '분기', '년', '최근', '요즘']

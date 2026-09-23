@@ -1,9 +1,12 @@
+import asyncio
 import logging
+import re
 import os
 import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict
 from . import lookup
+from .scope_filters import apply_scope_filters
 
 
 def _safe_get_path(obj: Any, path: str):
@@ -139,6 +142,89 @@ def _resolve_metric_dependencies(requested: list[str], metrics_cfg: Dict[str, An
 logger = logging.getLogger(__name__)
 
 
+
+# MES audit/system fields that must never reach the chat table.
+_HIDDEN_ROW_FIELDS = {
+    "version", "dteLogI", "usrLogI", "dteLogU", "usrLogU", "pk", "factoryPk",
+    "state", "approval", "teco", "tecoRemark", "htmlContent", "attachedFileIds",
+    "attachedFilePks", "attachedFiles", "attachedDocuments", "shippingForecast",
+    "boxLabelDetail", "purchaseOrderDetail", "grplanning", "repairAttachedFileIds",
+    "repairAttachedFilePks", "repairAttachedFiles",
+}
+
+
+def _flatten_value(v):
+    """Nested MES objects render as raw JSON in the UI: keep the readable part."""
+    if isinstance(v, dict):
+        for key in ("name", "code", "englishName", "nationalName", "label"):
+            val = v.get(key)
+            if isinstance(val, (str, int, float)) and str(val).strip():
+                return val
+        return None
+    if isinstance(v, list):
+        parts = [_flatten_value(x) for x in v]
+        parts = [str(p) for p in parts if p not in (None, "")]
+        return ", ".join(parts) if parts else None
+    return v
+
+
+# Cot ma noi bo <-> cot nhan de doc. Co nhan thi khong hien ma.
+_CODE_TO_LABEL_FIELD = {
+    "productionStatusCodes": "productionStatusLabels",
+    "productionStatusCode": "productionStatusLabel",
+    "processTypes": "processTypeLabels",
+    "processTypeCode": "processTypeLabel",
+}
+
+
+def _has_value(v):
+    if v is None:
+        return False
+    if isinstance(v, (list, tuple, set, dict, str)):
+        return len(v) > 0
+    return True
+
+
+def _drop_redundant_codes(row: dict) -> dict:
+    """Bo cot common code khi da co cot nhan tuong ung co du lieu."""
+    if not isinstance(row, dict):
+        return row
+    drop = {code for code, label in _CODE_TO_LABEL_FIELD.items()
+            if code in row and _has_value(row.get(label))}
+    return {k: v for k, v in row.items() if k not in drop} if drop else row
+
+
+def _sanitize_rows(rows):
+    """Drop audit columns and flatten nested objects before the rows hit the UI.
+
+    Defensive: a template that returns raw MES records used to dump
+    version/dteLogI/pk and JSON blobs straight into the chat table.
+    """
+    if not isinstance(rows, list):
+        return rows
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            out.append(r)
+            continue
+        clean = {}
+        for k, v in r.items():
+            if k in _HIDDEN_ROW_FIELDS:
+                continue
+            fv = _flatten_value(v)
+            if fv is None and isinstance(v, (dict, list)):
+                continue  # unreadable nested object -> drop instead of dumping JSON
+            clean[k] = fv
+        if clean:
+            out.append(_drop_redundant_codes(clean))
+    return out
+
+
+# (nha may, tu, den) -> moc monotonic duoc phep thu ghep OEE lai.
+# Dat khi lan ghep truoc qua cham; xoa khi tac vu ham nong o nen da xong.
+_OEE_SLOW_UNTIL: Dict[tuple, float] = {}
+_OEE_SLOW_COOLDOWN = float(os.getenv("PROD_TABLE_REAL_OEE_COOLDOWN", "300"))
+
 class Planner:
     """
     Planner orchestrates execution flow:
@@ -220,6 +306,21 @@ class Planner:
         seen: set[str] = set()
         codes = [c for c in codes if not (c in seen or seen.add(c))]
 
+        # Keep only codes configured as factories: the frontend's factory regex
+        # over-matches line/model codes (MO01, BA00...), which would fan out
+        # doomed per-"factory" MES requests.
+        try:
+            import json as _json
+            _map = _json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
+            known = {str(k).strip().upper() for k in _map.keys()} if isinstance(_map, dict) else set()
+            if known:
+                dropped = [c for c in codes if c.strip().upper() not in known]
+                if dropped:
+                    codes = [c for c in codes if c.strip().upper() in known]
+                    logger.info(f"Multi-factory: ignoring non-factory codes {dropped}")
+        except Exception:
+            pass
+
         if len(codes) > 1:
             merged_rows: list[dict] = []
             first_response: Dict[str, Any] | None = None
@@ -288,14 +389,36 @@ class Planner:
         # 4.5 Fill missing periods in time range queries
         response = self._fill_missing_periods(response, execution_plan)
 
+        # 4.55 An common code (D019002, D014006...) khi da co nhan de doc.
+        # Dat o day chu khong trong _sanitize_rows vi nhanh gom theo line tra ve
+        # thang, khong di qua bo lam sach -> truoc day van lo ma ra bang.
+        try:
+            _rows = response.get("data") if isinstance(response, dict) else None
+            if isinstance(_rows, list):
+                response["data"] = [_drop_redundant_codes(r) if isinstance(r, dict) else r
+                                    for r in _rows]
+        except Exception as e:
+            logger.warning("Khong an duoc common code: %s", e)
+
+        # 4.6 OEE THAT (OA x OP x OQ) tu work-calendar + loss-time, thay cho
+        # con so uoc tinh sai truoc day. Chi chay khi bang co chieu line.
+        response = await self._attach_real_oee(response, execution_plan)
+
         # Add plans to response for context extraction
         response["_semantic_plan"] = semantic_plan
         response["_execution_plan"] = execution_plan
+        if isinstance(execution_plan, dict) and execution_plan.get("range_clamped"):
+            response["range_clamped"] = execution_plan["range_clamped"]
+        if isinstance(execution_plan, dict) and execution_plan.get("time_defaulted"):
+            response["time_defaulted"] = execution_plan["time_defaulted"]
 
         # If a factoryCode is provided via context, surface it as a column for UI grouping.
         try:
             ctx = request.get("context") if isinstance(request, dict) else None
-            fc = ctx.get("factoryCode") if isinstance(ctx, dict) else None
+            # Nha may THUC SU da truy van (nguoi dung doi bang loi: "how about DJVN ?")
+            # uu tien hon nha may trong context cu — tung gan nhan TMS cho du lieu DJVN.
+            _ef = (execution_plan.get("filters") or {}) if isinstance(execution_plan, dict) else {}
+            fc = _ef.get("factoryCode") or (ctx.get("factoryCode") if isinstance(ctx, dict) else None)
             rows = response.get("data") if isinstance(response, dict) else None
             if fc and isinstance(rows, list):
                 for r in rows:
@@ -312,9 +435,151 @@ class Planner:
 
         return response
 
+    async def _attach_real_oee(self, response: Dict[str, Any], execution_plan: Dict[str, Any]) -> Dict[str, Any]:
+        """Ghep OA/OP/OQ/OEE thuc te vao bang san luong da gom theo line.
+
+        Vi sao: MES khong tra ve OEE. Truoc day planner tu bia bang cach gia dinh
+        Availability = 100%, tuc la coi nhu may khong bao gio dung -> con so vo nghia.
+        OEE dung phai lay thoi gian lam viec theo lich (/work-calendar) tru thoi gian
+        dung (/loss-time) -> OA; san luong x tact / thoi gian van hanh -> OP;
+        (thuc te - loi) / thuc te -> OQ.
+
+        Khong ap dat: nha may nao khong co du lieu lich lam viec thi bang giu nguyen,
+        khong them cot rong va khong doan bua.
+        """
+        if os.getenv("PROD_TABLE_REAL_OEE", "true").strip().lower() not in ("1", "true", "yes"):
+            return response
+        if not isinstance(response, dict) or not isinstance(execution_plan, dict):
+            return response
+        rows = response.get("data")
+        if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+            return response
+        if str(execution_plan.get("entity") or "") != "production":
+            return response
+        # Bang OEE that thi khong can ghep them
+        if any(k in rows[0] for k in ("oee_pct", "oa_pct")):
+            return response
+
+        line_key = next((k for k in ("lineCode", "line", "line_code") if k in rows[0]), None)
+        if not line_key:
+            return response
+        filters = execution_plan.get("filters") or {}
+        date_from, date_to = str(filters.get("from") or ""), str(filters.get("to") or "")
+        if not date_from or not date_to:
+            return response
+        factory = str(filters.get("factoryCode") or "")
+        if not factory:
+            return response
+
+        # Khoang cang dai, OeeService cang phai tai nhieu du lieu tho:
+        # 1 thang ~1 giay, 3 thang ~45 giay. Cot OEE la phan bo sung, khong
+        # duoc lam cham cau hoi san luong thuong ngay.
+        # Tam thoi mo het: nguoi dung can so lieu day du. Viec chan theo
+        # thoi gian se lam o mot lop rieng - van chinh duoc bang bien moi truong.
+        max_days = int(os.getenv("PROD_TABLE_REAL_OEE_MAX_DAYS", "3660"))
+        try:
+            from datetime import date as _d
+            span = (_d.fromisoformat(date_to[:10]) - _d.fromisoformat(date_from[:10])).days + 1
+        except ValueError:
+            return response
+        if span > max_days:
+            logger.info(
+                "Bo qua ghep OEE: khoang %d ngay > %d (hoi rieng 'OEE theo line' neu can)",
+                span, max_days)
+            return response
+
+        month_key = next((k for k in ("month", "planMonth") if k in rows[0]), None)
+        # Bang theo NGAY: ghep OEE cua dung ngay do. Truoc day khoa chi co line ->
+        # 30 dong cua MO01 cung mang OP trung binh ca thang, nhin nhu so tung ngay.
+        day_key = None if month_key else next((k for k in ("date", "planDate") if k in rows[0]), None)
+        if day_key:
+            month_key = day_key
+        dims = ["line"] + ((["date"] if day_key else ["month"]) if month_key else [])
+        import time as _time
+
+        from app.adapters.oee_service import get_oee_service
+
+        slow_key = (factory, date_from, date_to)
+        if _OEE_SLOW_UNTIL.get(slow_key, 0.0) > _time.monotonic():
+            # Lan truoc qua cham va cache chua san sang -> dung thu lai, tra bang ngay.
+            return response
+
+        oee_plan = {
+            "filters": {"factoryCode": factory, "from": date_from, "to": date_to},
+            "group_by": dims,
+            "fixed_params": {"view": "oee"},
+        }
+        # Nguoi dung noi ro "OEE" thi ho cho duoc; con lai chi cho mot khoang ngan.
+        _asked_oee = bool(re.search(r"\b(oee|oa|op|oq)\b",
+                                    str(execution_plan.get("raw_query") or ""), re.IGNORECASE))
+        budget = float(os.getenv("PROD_TABLE_REAL_OEE_TIMEOUT", "180" if _asked_oee else "90"))
+        try:
+            oee_rows = await asyncio.wait_for(get_oee_service().execute(oee_plan), timeout=budget)
+        except asyncio.TimeoutError:
+            # Tra bang ngay, dong thoi ham nong cache de lan hoi sau co cot OEE.
+            logger.info(
+                "Ghep OEE qua %.0fs (%s %s..%s) -> tra bang truoc, ham nong cache o nen",
+                budget, factory, date_from, date_to)
+            _OEE_SLOW_UNTIL[slow_key] = _time.monotonic() + _OEE_SLOW_COOLDOWN
+
+            async def _warm():
+                try:
+                    await get_oee_service().execute(oee_plan)
+                    # Du lieu da nam trong cache: cho phep ghep lai ngay lan sau.
+                    _OEE_SLOW_UNTIL.pop(slow_key, None)
+                    logger.info("Ham nong OEE xong (%s %s..%s), lan hoi sau se co cot OEE",
+                                factory, date_from, date_to)
+                except Exception as we:
+                    logger.info("Ham nong OEE that bai: %s", we)
+
+            try:
+                asyncio.create_task(_warm())
+            except RuntimeError:
+                pass
+            return response
+        except Exception as e:
+            logger.warning("Khong ghep duoc OEE that (bo qua): %s: %s", type(e).__name__, e)
+            return response
+
+        index = {}
+        for r in oee_rows or []:
+            # Truoc day bo ca dong khi oee_pct rong. Nay OP co the bi bo rieng
+            # (lich lam viec thieu ngay) trong khi OA/OQ van dung -> giu lai
+            # dong nao con it nhat mot chi so hop le, gan tung cot mot.
+            if not isinstance(r, dict) or all(
+                    r.get(f) is None for f in ("oa_pct", "op_pct", "oq_pct", "oee_pct")):
+                continue
+            _pk = "date" if day_key else "month"
+            key = (str(r.get("line") or ""), str(r.get(_pk) or "")[:10]) if month_key else (str(r.get("line") or ""),)
+            index[key] = r
+        if not index:
+            logger.info("Nha may %s chua co du lieu lich lam viec/loss time -> khong hien OEE", factory)
+            return response
+
+        matched = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            key = ((str(row.get(line_key) or ""), str(row.get(month_key) or "")[:10 if day_key else 7])
+                   if month_key else (str(row.get(line_key) or ""),))
+            src = index.get(key)
+            if not src:
+                continue
+            matched += 1
+            row["OA %"] = src.get("oa_pct")
+            row["OP %"] = src.get("op_pct")
+            row["OQ %"] = src.get("oq_pct")
+            row["OEE %"] = src.get("oee_pct")
+        logger.info("Ghep OEE that cho %d/%d dong (nha may %s)", matched, len(rows), factory)
+        return response
+
     def _fill_missing_periods(self, response: Dict[str, Any], execution_plan: Dict[str, Any]) -> Dict[str, Any]:
         """Fill missing months/dates in time range queries with zero values."""
         try:
+            # Composite adapters carry their own column contract; injecting the
+            # production-shaped zero rows (totalActualQty...) corrupts their result.
+            if str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views"):
+                return response
             # Only fill for time range queries with month grouping
             group_by = execution_plan.get("group_by")
             if not group_by or (isinstance(group_by, list) and "month" not in group_by) or (isinstance(group_by, str) and group_by != "month"):
@@ -374,7 +639,13 @@ class Planner:
                     if fc:
                         template["factoryCode"] = fc
                 
+                from datetime import date as _date
+                current_month = _date.today().strftime("%Y-%m")
                 for month in all_months:
+                    # Never fabricate rows for months that have not happened yet
+                    # ("no data" must stay "no data" for future ranges).
+                    if month > current_month:
+                        continue
                     if month not in existing_months:
                         zero_row = template.copy()
                         zero_row["month"] = month
@@ -456,6 +727,26 @@ class Planner:
 
     def _semantic_phase(self, request: Dict[str, Any]) -> Dict[str, Any]:
         logger.debug("Planner.semantic.start")
+        # G2: ke hoach da duoc lop schema chon va kiem hop le -> dung thang,
+        # khong chay lai loat regex doan chu de/thoi gian/chieu nhom.
+        tp = request.get("_tool_plan") if isinstance(request, dict) else None
+        if isinstance(tp, dict) and tp.get("entity"):
+            from . import tool_selector
+
+            auth = {}
+            ctx = request.get("context") or {}
+            for k in ("mes_token", "token"):
+                if ctx.get(k):
+                    auth[k] = ctx[k]
+            plan = tool_selector.to_semantic_plan(tp, str(request.get("original_input")
+                                                          or request.get("user_input") or ""), auth or None)
+            # Nha may co the den tu context cua trang MES chu khong tu cau hoi.
+            if not (plan["params"].get("factoryCode")):
+                fc = ctx.get("factoryCode") or ctx.get("factory")
+                if fc:
+                    plan["params"]["factoryCode"] = str(fc).upper()
+            logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], plan["params"])
+            return plan
         result = self.semantic_resolver.resolve(request)
         logger.debug("Planner.semantic.done", extra={"semantic_plan": self._redact_for_log(result)})
         return result
@@ -502,6 +793,24 @@ class Planner:
                         subplan = QueryBuilder().build(subplan)
                     except Exception:
                         pass
+
+                    # Guard: the selected template may lack a measure block (or carry one
+                    # for a different metric) — then aggregation would COUNT ROWS instead of
+                    # summing the metric field. Fall back to ontology source_fields.
+                    try:
+                        mdef = _load_ontology_metrics().get(str(step_metric)) or {}
+                        src_fields = mdef.get("source_fields")
+                        meas = subplan.get("measure")
+                        meas_var = str(meas.get("var") or "") if isinstance(meas, dict) else ""
+                        if src_fields and meas_var != str(step_metric):
+                            subplan["measure"] = {"var": str(step_metric), "op": "sum", "field": list(src_fields)}
+                            logger.info(
+                                f"Step '{step_metric}': template {subplan.get('template_id')} has no matching measure; "
+                                f"using ontology source_fields {src_fields}"
+                            )
+                    except Exception:
+                        pass
+
                     rows = await self.data_adapter.execute(subplan)
                     results[str(alias or step_metric)] = {"rows": rows, "plan": subplan}
                     continue
@@ -530,17 +839,78 @@ class Planner:
                     pass
 
                 rows = await self.data_adapter.execute(subplan)
+                await self._learn_line_names_if_needed(rows, subplan)
+                rows = apply_scope_filters(rows, subplan.get("filters") or {})
+                if (subplan.get("filters") or {}).get("lineCodes"):
+                    execution_plan.setdefault("filters", {})["lineCodes"] = subplan["filters"]["lineCodes"]
                 results[str(alias)] = {"rows": rows, "plan": subplan}
 
             logger.debug("Planner.data.done", extra={"computed_steps": list(results.keys())})
             return results
 
         result = await self.data_adapter.execute(execution_plan)
+        await self._learn_line_names_if_needed(result, execution_plan)
+        # Inline scope ("line CA01", "máy X") is applied on rows: not every MES
+        # endpoint accepts it as a query param, and the OEE service aggregates locally.
+        result = apply_scope_filters(result, execution_plan.get("filters") or {})
         logger.debug("Planner.data.done", extra={"rows": len(result)})
         return result
 
+    async def _learn_line_names_if_needed(self, rows, plan) -> None:
+        """Nguoi dung goi line bang ten ma bang chi co ma: hoc ten tu bang san luong.
+
+        Chi goi them MES khi that su can (co ten line, chua doi duoc ra ma).
+        """
+        from .scope_filters import learn_line_names, resolve_line_name
+
+        f = (plan or {}).get("filters") or {}
+        word = f.get("lineName")
+        if not word or f.get("lineCode"):
+            return
+        learn_line_names(rows, f.get("factoryCode"))
+        if resolve_line_name(word, f.get("factoryCode")):
+            return
+        if isinstance(rows, list) and any(isinstance(r, dict) and r.get("lineName") for r in rows):
+            return  # bang da co ten line, loc truc tiep duoc
+        try:
+            from .query_builder import QueryBuilder
+
+            probe = QueryBuilder().build({
+                "entity": "production", "action": "statistic", "group_by": ["line"],
+                "filters": {k: f.get(k) for k in ("factoryCode", "from", "to") if f.get(k)},
+                "metrics": None, "template_id": "prod.stat.line",
+            })
+            if isinstance(plan.get("auth"), dict):
+                probe["auth"] = plan["auth"]
+            learn_line_names(await self.data_adapter.execute(probe), f.get("factoryCode"))
+            logger.info("Hoc ten line cho %s de loc %r: %s", f.get("factoryCode"), word,
+                        resolve_line_name(word, f.get("factoryCode")))
+        except Exception as e:
+            logger.warning("Khong hoc duoc ten line (%s): %s", type(e).__name__, e)
+
     def _response_phase(self, data, execution_plan=None):
         logger.debug("Planner.response.start")
+        # "Liet ke PO..." (action=query) muon DANH SACH ban ghi, khong phai so tong hop.
+        # Sanitizer da bo cot audit va lam phang object nen bang van doc duoc.
+        if isinstance(execution_plan, dict) and str(execution_plan.get("action") or "").lower() == "query":
+            rows = data if isinstance(data, list) else []
+            max_rows = int(os.getenv("LIST_MAX_ROWS", "1000"))
+            if len(rows) > max_rows:
+                logger.info("List query truncated: %d -> %d rows", len(rows), max_rows)
+                rows = rows[:max_rows]
+            return {"data": _sanitize_rows(rows), "count": len(rows)}
+        # Rows from composite adapters (e.g. OEE service) are already aggregated
+        # and carry their own column contract -> pass through untouched.
+        if isinstance(execution_plan, dict) and str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views"):
+            rows = data if isinstance(data, list) else []
+            order_by = execution_plan.get("order_by")
+            limit = execution_plan.get("limit")
+            try:
+                rows = _apply_order_by(rows, order_by)
+                rows = _apply_limit(rows, limit)
+            except Exception:
+                pass
+            return {"data": rows, "count": len(rows)}
         # Computed response
         if execution_plan and str(execution_plan.get("type") or "").lower() == "computed":
             metrics_cfg = _load_ontology_metrics()
@@ -1677,9 +2047,10 @@ class Planner:
         # default: return raw rows with computed metrics
         try:
             from .metrics_insights import metrics_computer
-            locale = request.get("context", {}).get("locale", "vi")
+            # NOTE: `request` is not in scope here; locale rides on the execution plan when present.
+            locale = (execution_plan or {}).get("locale") or "vi"
             data = metrics_computer.enrich_rows(data if isinstance(data, list) else [], locale=locale)
         except Exception as e:
             logger.warning(f"Failed to enrich metrics: {e}")
         
-        return {"data": data, "count": len(data)}
+        return {"data": _sanitize_rows(data), "count": len(data)}

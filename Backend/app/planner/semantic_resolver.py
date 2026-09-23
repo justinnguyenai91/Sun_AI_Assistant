@@ -1,9 +1,31 @@
+import logging
 import re
 from typing import Dict, Any
 from datetime import date
 
+from . import time_expressions
 from .domain_registry import get_registry
+from .scope_filters import extract_scope_filters, is_factory_code
 
+# Muc trong time_expressions.yaml -> goi y do min khi gom theo thoi gian
+_TE_DATE_KEYS = {"date_range", "day_full", "day_month", "weekday_last_week", "sunday_last_week",
+                 "weekday_this_week"}
+_TE_MONTH_KEYS = {"this_month", "last_month", "month_year", "month_last_year", "month",
+                  "month_to_date", "since_month"}
+_TE_YEAR_KEYS = {"this_year", "last_year", "year_to_date"}
+
+
+
+# Chi so chi co o bang san xuat / bang loi: nhac toi la doi chu de, ke ca khi dang noi chu de khac.
+_PRODUCTION_ANCHOR_METRICS = {"plan_qty", "actual_production_qty", "plan_attainment_percent",
+                              "good_qty", "yield_rate", "variance_qty"}
+_PRODUCTION_LIKE = {"production", "production_schedule", "oee"}
+_DEFECT_ANCHOR_METRICS = {"defect_count", "defect_percent", "defect_ppm", "scrap_qty"}
+# Bang san xuat da co cot loi; kiem tra IQC cung co NG -> khong doi chu de.
+_DEFECT_LIKE = {"defect", "production", "oee", "inspection", "inspection_report"}
+_LINE_COUNT_RE = re.compile(
+    r"(m[aấ]y|bao\s*nhi[eê]u|nh[uữ]ng|c[aá]c|danh\s*s[aá]ch)\s*(line|d[aâ]y\s*chuy[eề]n)\b|how\s+many\s+lines",
+    re.IGNORECASE)
 
 class SemanticResolver:
     """
@@ -38,7 +60,13 @@ class SemanticResolver:
         if isinstance(ctx, dict):
             fc = ctx.get("factoryCode") or ctx.get("factory")
             if isinstance(fc, str) and fc.strip():
-                params["factoryCode"] = fc.strip()
+                # The frontend's factory regex also matches line/model codes
+                # ("line CA01" -> factoryCode=CA01 -> MES 601). Only accept
+                # codes that are configured factories.
+                if is_factory_code(fc):
+                    params["factoryCode"] = fc.strip()
+                else:
+                    logging.getLogger(__name__).info(f"Ignoring non-factory context code: {fc}")
 
             # Pass-through a small set of optional adapter filters from context.
             # This is intentionally config/ops oriented (auth, routing, scoping).
@@ -75,34 +103,101 @@ class SemanticResolver:
             if isinstance(token, str) and token.strip():
                 auth["mes_token"] = token.strip()
 
-        # Allow inline mention in text (e.g., "FAC01", "DJVN1")
-        # If not found in text and not set via context.factoryCode, try saved context
-        if "factoryCode" not in params:
-            m_fc = re.search(r"\b([A-Z]{2,6}\d{1,4})\b", str(raw).upper())
-            if m_fc:
-                params["factoryCode"] = m_fc.group(1)
+        # Nha may neu THANG trong cau phai thang ngu canh cu: "how about DJVN?" giua
+        # phien dang xem TMS phai doi nha may, khong duoc giu factoryCode da merge.
+        #
+        # NHUNG `raw` la cau DA VIET LAI, khong phai loi nguoi dung. Bo viet lai
+        # tung bia "nha may TMS" cho cau "Vay san luong hom nay thi sao ?" trong
+        # khi ngu canh la DJVN -> he thong doi han nha may ma nguoi dung khong hay.
+        # Nen: chi LOI NGUOI DUNG moi duoc quyen doi nha may.
+        def _find_factory(text):
+            for cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text).upper()):
+                if is_factory_code(cand):
+                    return cand
+            return None
+
+        _orig = str(request.get("original_input") or "") if isinstance(request, dict) else ""
+        m_fc = _find_factory(_orig)          # nguoi dung tu go -> co quyen quyet dinh
+        _fc_rw = _find_factory(raw)          # bo viet lai de nghi
+        if not m_fc and _fc_rw:
+            _saved = request.get("_saved_context") if isinstance(request, dict) else None
+            _saved_fc = str((_saved or {}).get("factory_code") or "").upper()
+            # Bo viet lai duoc phep NHAC LAI nha may cua ngu canh, va duoc phep sua
+            # loi go neu cau goc con dau vet ("FAC0" -> "FAC01_CLOUD").
+            _typo_trace = any(
+                len(tok) >= 3 and _fc_rw.startswith(tok)
+                for tok in re.findall(r"[A-Z][A-Z0-9_]{2,15}", _orig.upper())
+            )
+            if _fc_rw == _saved_fc or _typo_trace:
+                m_fc = _fc_rw
             else:
-                # Fallback to saved context from previous queries
-                saved_context = request.get("_saved_context") if isinstance(request, dict) else None
-                if isinstance(saved_context, dict):
-                    saved_fc = saved_context.get("factory_code")
-                    if saved_fc:
-                        params["factoryCode"] = saved_fc
-                        import logging
-                        logging.getLogger(__name__).info(f"Using factoryCode from saved context: {saved_fc}")
+                logging.getLogger(__name__).warning(
+                    "Bo viet lai tu them nha may %s nhung nguoi dung khong go "
+                    "(ngu canh: %s) -> BO QUA de khong doi nham nha may",
+                    _fc_rw, _saved_fc or "(chua co)")
+
+        if m_fc:
+            if params.get("factoryCode") and str(params["factoryCode"]).upper() != m_fc:
+                logging.getLogger(__name__).info(
+                    f"Factory switched by message text: {params['factoryCode']} -> {m_fc}"
+                )
+            params["factoryCode"] = m_fc
+
+        if "factoryCode" not in params:
+            # Fallback to saved context from previous queries
+            saved_context = request.get("_saved_context") if isinstance(request, dict) else None
+            if isinstance(saved_context, dict):
+                saved_fc = saved_context.get("factory_code")
+                if saved_fc and is_factory_code(saved_fc):
+                    params["factoryCode"] = saved_fc
+                    logging.getLogger(__name__).info(f"Using factoryCode from saved context: {saved_fc}")
+
+        # Scope filters mentioned inline: "line CA01", "máy TMS-023-0001", "công đoạn X".
+        # Uu tien loi GOC cua nguoi dung: rewriter tung lam roi mat "line Motor".
+        _orig_scope = extract_scope_filters(str(request.get("original_input") or "")) \
+            if isinstance(request, dict) else {}
+        for k, v in {**extract_scope_filters(str(raw)), **_orig_scope}.items():
+            params.setdefault(k, v)
+
+        # Cau tiep noi ("them 1 cot thoi gian van hanh", "chat luong thi sao?") khong
+        # neu nha may, thoi gian hay line nao -> giu line da loc o cau truoc.
+        # Cau neu nha may / moc thoi gian / "theo line" la cau hoi moi -> khong ke thua.
+        if not any(k in params for k in ("lineCode", "lineName")) and isinstance(request, dict):
+            _sc = request.get("_saved_context") or {}
+            _codes = [c for c in (_sc.get("line_codes") or []) if c]
+            _o = str(request.get("original_input") or "")
+            _fresh = (
+                any(is_factory_code(c) for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", _o.upper()))
+                or re.search(r"\b(line|d\u00e2y\s*chuy\u1ec1n|day\s*chuyen)\b", _o, re.IGNORECASE)
+                or re.search(r"(h\u00f4m|tu\u1ea7n|th\u00e1ng|n\u0103m|qu\u00fd|ng\u00e0y|\d{1,2}/\d{1,2}|today|yesterday|week|month|year)",
+                             _o, re.IGNORECASE)
+            )
+            if len(_codes) == 1 and not _fresh and _o.strip():
+                params["lineCode"] = str(_codes[0]).upper()
+                logging.getLogger(__name__).info("Giu line %s tu cau truoc", params["lineCode"])
 
         # ------------------------------------------------------------
         # Infer entity from saved context if not explicitly mentioned
         # This helps with follow-up queries like "thế còn tháng 11" or "từ tháng 9 đến 1"
         # ------------------------------------------------------------
+        # Cau nay co PHAI la cau tiep noi khong (chu de lay tu ngu canh, khong do
+        # nguoi dung neu ra)? Dung de quyet dinh co ke thua chieu nhom hay khong.
+        entity_from_context = False
         if "_saved_context" in request and isinstance(request.get("_saved_context"), dict):
             saved_context = request["_saved_context"]
             # If no entity mentioned and we have saved entity, use it
-            if not intent.get("entity") or str(intent.get("entity", "")).strip() in ("", "None"):
-                saved_entity = saved_context.get("last_entity")
+            # Entity rong HOAC rac: bo intent parser tung tra ve entity = "tháng 3"
+            # cho cau "tháng 3 thì sao ?" -> khong con rong nen khong ke thua chu de,
+            # cuoi ham lai mac dinh ve 'production' => nguoi dung hoi LOI ma nhan SAN LUONG.
+            _ent_now = str(intent.get("entity", "")).strip()
+            if _ent_now in ("", "None") or _ent_now not in registry.known_entities():
+                # An entity named in the text (ontology synonyms) beats the remembered one.
+                detected = registry.canonical_entity(str(raw), fallback=None)
+                saved_entity = detected or saved_context.get("last_entity")
                 if saved_entity:
+                    entity_from_context = not detected
                     intent["entity"] = saved_entity
-                    import logging
+                    pass  # logging imported at module level
                     logging.getLogger(__name__).info(f"Using entity from saved context: {saved_entity}")
 
         # ------------------------------------------------------------
@@ -141,160 +236,19 @@ class SemanticResolver:
                 return None
 
         # ============================================================
-        # NOW - Current moment (treated as "today" for date filters)
+        # MOC THOI GIAN trong cau (da viet lai): mot nguon duy nhat
+        # config/time_expressions.yaml. Truoc day ~250 dong regex rieng o day,
+        # lech voi lop chon cong cu va buoc hoi lai.
         # ============================================================
-        m_now = re.search(r"\b(hiện\s*tại|hien\s*tai|bây\s*giờ|bay\s*gio|lúc\s*này|luc\s*nay|now|right\s*now)\b", raw, re.IGNORECASE)
-        if m_now:
-            today = date.today()
-            time_range = {"from": today.isoformat(), "to": today.isoformat()}
-
-        # ============================================================
-        # CURRENT_PERIOD - Today, this week, this month, this quarter, this year
-        # ============================================================
-        if time_range is None:
-            # Hôm nay / today
-            m_today = re.search(r"\b(hôm\s*nay|hom\s*nay|today)\b", raw, re.IGNORECASE)
-            if m_today:
-                today = date.today()
-                time_range = {"from": today.isoformat(), "to": today.isoformat()}
-        
-        if time_range is None:
-            # Tuần này / this week
-            m_this_week = re.search(r"\b(tuần\s*này|tuan\s*nay|this\s*week)\b", raw, re.IGNORECASE)
-            if m_this_week:
-                today = date.today()
-                iso_year, iso_week, iso_day = today.isocalendar()
-                from_d = date.fromisocalendar(iso_year, iso_week, 1)
-                to_d = date.fromisocalendar(iso_year, iso_week, 7)
-                time_range = {"from": from_d.isoformat(), "to": to_d.isoformat()}
-        
-        if time_range is None:
-            # Tháng này / this month
-            m_this_month = re.search(r"\b(tháng\s*này|thang\s*nay|this\s*month)\b", raw, re.IGNORECASE)
-            if m_this_month:
-                today = date.today()
-                from_date = f"{today.year:04d}-{today.month:02d}-01"
-                last_day = _safe_last_day_of_month(today.year, today.month)
-                to_date = f"{today.year:04d}-{today.month:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
+        _te = time_expressions.find(raw)
+        if _te:
+            time_range = {"from": _te["from"], "to": _te["to"]}
+            _k = _te["key"]
+            if _k in _TE_DATE_KEYS:
+                time_granularity_hint = "date"
+            elif _k in _TE_MONTH_KEYS:
                 time_granularity_hint = "month"
-        
-        if time_range is None:
-            # Quý này / this quarter
-            m_this_quarter = re.search(r"\b(quý\s*này|quy\s*nay|this\s*quarter)\b", raw, re.IGNORECASE)
-            if m_this_quarter:
-                today = date.today()
-                current_quarter = (today.month - 1) // 3 + 1
-                tr = _quarter_to_dates(today.year, current_quarter)
-                if tr:
-                    time_range = tr
-        
-        if time_range is None:
-            # Năm nay / this year
-            m_this_year = re.search(r"\b(năm\s*nay|nam\s*nay|this\s*year)\b", raw, re.IGNORECASE)
-            if m_this_year:
-                today = date.today()
-                time_range = {"from": f"{today.year:04d}-01-01", "to": f"{today.year:04d}-12-31"}
-                time_granularity_hint = "year"
-
-        # ============================================================
-        # PREVIOUS_PERIOD - Yesterday, last week, last month, last quarter, last year
-        # ============================================================
-        if time_range is None:
-            # Hôm qua / yesterday
-            m_yesterday = re.search(r"\b(hôm\s*qua|hom\s*qua|yesterday)\b", raw, re.IGNORECASE)
-            if m_yesterday:
-                from datetime import timedelta
-                yesterday = date.today() - timedelta(days=1)
-                time_range = {"from": yesterday.isoformat(), "to": yesterday.isoformat()}
-        
-        if time_range is None:
-            # Tuần trước / last week
-            m_last_week = re.search(r"\b(tuần\s*trước|tuan\s*truoc|last\s*week)\b", raw, re.IGNORECASE)
-            if m_last_week:
-                today = date.today()
-                iso_year, iso_week, iso_day = today.isocalendar()
-                # Go back 1 week
-                if iso_week == 1:
-                    iso_year -= 1
-                    iso_week = 52  # Approximate
-                else:
-                    iso_week -= 1
-                from_d = date.fromisocalendar(iso_year, iso_week, 1)
-                to_d = date.fromisocalendar(iso_year, iso_week, 7)
-                time_range = {"from": from_d.isoformat(), "to": to_d.isoformat()}
-        
-        if time_range is None:
-            # Tháng trước / last month
-            m_last_month = re.search(r"\b(tháng\s*trước|thang\s*truoc|last\s*month)\b", raw, re.IGNORECASE)
-            if m_last_month:
-                today = date.today()
-                if today.month == 1:
-                    last_month_year = today.year - 1
-                    last_month = 12
-                else:
-                    last_month_year = today.year
-                    last_month = today.month - 1
-                from_date = f"{last_month_year:04d}-{last_month:02d}-01"
-                last_day = _safe_last_day_of_month(last_month_year, last_month)
-                to_date = f"{last_month_year:04d}-{last_month:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
-                time_granularity_hint = "month"
-        
-        if time_range is None:
-            # Quý trước / last quarter
-            m_last_quarter = re.search(r"\b(quý\s*trước|quy\s*truoc|last\s*quarter)\b", raw, re.IGNORECASE)
-            if m_last_quarter:
-                today = date.today()
-                current_quarter = (today.month - 1) // 3 + 1
-                if current_quarter == 1:
-                    last_quarter_year = today.year - 1
-                    last_quarter = 4
-                else:
-                    last_quarter_year = today.year
-                    last_quarter = current_quarter - 1
-                tr = _quarter_to_dates(last_quarter_year, last_quarter)
-                if tr:
-                    time_range = tr
-        
-        if time_range is None:
-            # Năm trước / last year
-            m_last_year = re.search(r"\b(năm\s*trước|nam\s*truoc|last\s*year)\b", raw, re.IGNORECASE)
-            if m_last_year:
-                today = date.today()
-                last_year = today.year - 1
-                time_range = {"from": f"{last_year:04d}-01-01", "to": f"{last_year:04d}-12-31"}
-                time_granularity_hint = "year"
-
-        # ============================================================
-        # TO_DATE - Month/Quarter/Year to date (MTD, QTD, YTD)
-        # ============================================================
-        if time_range is None:
-            # Month to date / MTD / từ đầu tháng đến nay
-            m_mtd = re.search(r"\b(MTD|month[\s\-]*to[\s\-]*date|từ\s*đầu\s*tháng|tu\s*dau\s*thang)\b", raw, re.IGNORECASE)
-            if m_mtd:
-                today = date.today()
-                from_date = f"{today.year:04d}-{today.month:02d}-01"
-                time_range = {"from": from_date, "to": today.isoformat()}
-                time_granularity_hint = "month"
-        
-        if time_range is None:
-            # Quarter to date / QTD / từ đầu quý đến nay
-            m_qtd = re.search(r"\b(QTD|quarter[\s\-]*to[\s\-]*date|từ\s*đầu\s*quý|tu\s*dau\s*quy)\b", raw, re.IGNORECASE)
-            if m_qtd:
-                today = date.today()
-                current_quarter = (today.month - 1) // 3 + 1
-                start_m = (current_quarter - 1) * 3 + 1
-                from_date = f"{today.year:04d}-{start_m:02d}-01"
-                time_range = {"from": from_date, "to": today.isoformat()}
-        
-        if time_range is None:
-            # Year to date / YTD / từ đầu năm đến nay
-            m_ytd = re.search(r"\b(YTD|year[\s\-]*to[\s\-]*date|từ\s*đầu\s*năm|tu\s*dau\s*nam)\b", raw, re.IGNORECASE)
-            if m_ytd:
-                today = date.today()
-                from_date = f"{today.year:04d}-01-01"
-                time_range = {"from": from_date, "to": today.isoformat()}
+            elif _k in _TE_YEAR_KEYS:
                 time_granularity_hint = "year"
 
         # ISO date range: from YYYY-MM-DD to YYYY-MM-DD (supports VN + ASCII)
@@ -352,45 +306,6 @@ class SemanticResolver:
                 if tr:
                     time_range = tr
 
-        # Year: "năm 2025" / "year 2025"
-        if time_range is None:
-            m_y = re.search(r"\b(?:năm|nam|year)\s*(\d{4})\b", raw, re.IGNORECASE)
-            if m_y:
-                yy = int(m_y.group(1))
-                time_range = {"from": f"{yy:04d}-01-01", "to": f"{yy:04d}-12-31"}
-                time_granularity_hint = "year"
-
-        # Year range: "từ năm YYYY đến năm YYYY"
-        if time_range is None:
-            m_yr = re.search(r"\b(từ|tu|from)\s*(?:năm|nam|year)\s*(\d{4})\s*(đến|den|to)\s*(?:năm|nam|year)?\s*(\d{4})\b", raw, re.IGNORECASE)
-            if m_yr:
-                y1 = int(m_yr.group(2))
-                y2 = int(m_yr.group(4))
-                if y2 < y1:
-                    y1, y2 = y2, y1
-                time_range = {"from": f"{y1:04d}-01-01", "to": f"{y2:04d}-12-31"}
-                time_granularity_hint = "year"
-
-        # VN month range: từ tháng M đến tháng N năm YYYY
-        if time_range is None:
-            m_vn = re.search(r"từ\s*tháng\s*(\d{1,2})\s*đến\s*tháng\s*(\d{1,2})\s*năm\s*(\d{4})", raw, re.IGNORECASE)
-            if m_vn:
-                from_m = int(m_vn.group(1))
-                to_m = int(m_vn.group(2))
-                year = int(m_vn.group(3))
-                from_m = max(1, min(12, from_m))
-                to_m = max(1, min(12, to_m))
-                if to_m < from_m:
-                    from_m, to_m = to_m, from_m
-
-                # build YYYY-MM-01 .. YYYY-MM-lastDay
-                from_date = f"{year:04d}-{from_m:02d}-01"
-                # compute last day of month
-                last_day = _safe_last_day_of_month(year, to_m)
-                to_date = f"{year:04d}-{to_m:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
-                time_granularity_hint = "month"
-
         # VN month/year range (supports cross-year):
         # - "từ tháng 10/2025 đến 1/2026"
         # - "tu thang 10/2025 den thang 1/2026"
@@ -432,54 +347,6 @@ class SemanticResolver:
                 from_date = f"{y1:04d}-{m1:02d}-01"
                 last_day = calendar.monthrange(y2, m2)[1]
                 to_date = f"{y2:04d}-{m2:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
-                time_granularity_hint = "month"
-
-        # English month name: "Jan 2026", "January 2026" (and other months)
-        if time_range is None:
-            month_map = {
-                "jan": 1,
-                "feb": 2,
-                "mar": 3,
-                "apr": 4,
-                "may": 5,
-                "jun": 6,
-                "jul": 7,
-                "aug": 8,
-                "sep": 9,
-                "oct": 10,
-                "nov": 11,
-                "dec": 12,
-            }
-            m_en_month = re.search(
-                r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\s*(\d{4})\b",
-                raw,
-                re.IGNORECASE,
-            )
-            if m_en_month:
-                key = m_en_month.group(1)[:3].lower()
-                yy = int(m_en_month.group(2))
-                mm = month_map.get(key)
-                if mm:
-                    import calendar
-
-                    from_date = f"{yy:04d}-{mm:02d}-01"
-                    last_day = calendar.monthrange(yy, mm)[1]
-                    to_date = f"{yy:04d}-{mm:02d}-{last_day:02d}"
-                    time_range = {"from": from_date, "to": to_date}
-                    time_granularity_hint = "month"
-
-        # Single VN month marker: tháng/thang MM/YYYY
-        if time_range is None:
-            m_one = re.search(r"(?:tháng|thang)\s*(\d{1,2})\s*/\s*(\d{4})", raw, re.IGNORECASE)
-            if m_one:
-                mm = max(1, min(12, int(m_one.group(1))))
-                yy = int(m_one.group(2))
-                import calendar
-
-                from_date = f"{yy:04d}-{mm:02d}-01"
-                last_day = calendar.monthrange(yy, mm)[1]
-                to_date = f"{yy:04d}-{mm:02d}-{last_day:02d}"
                 time_range = {"from": from_date, "to": to_date}
                 time_granularity_hint = "month"
 
@@ -553,9 +420,78 @@ class SemanticResolver:
 
         if time_range:
             params["time_range"] = time_range
+        else:
+            # Cau cut khong neu thoi gian ("theo model di") ma rewriter khong chay
+            # duoc (Groq 429) tung khien truy van MES KHONG co from/to -> tra ve
+            # toan bo du lieu (371 dong) nhung trinh bay nhu cua ky dang xem.
+            sc = request.get("_saved_context") if isinstance(request, dict) else None
+            if isinstance(sc, dict) and sc.get("last_time_from") and sc.get("last_time_to"):
+                params["time_range"] = {"from": str(sc["last_time_from"])[:10],
+                                        "to": str(sc["last_time_to"])[:10]}
+                logging.getLogger(__name__).info(
+                    "Ke thua khoang thoi gian tu ngu canh: %s..%s",
+                    params["time_range"]["from"], params["time_range"]["to"])
 
         # Group-by extraction from text via registry (config-driven)
         group_by = registry.parse_group_by(raw)
+
+        # Chieu nhom nguoi dung TU GO phai duoc giu: bo viet lai tung nuot cum
+        # "theo may" trong "thoi gian dung may thang 8 theo may" -> bang bi gom
+        # theo thang, khong con tung may. Chi lay chieu KHONG phai thoi gian:
+        # chu "thang 8" trong cau la BO LOC, khong phai chieu nhom.
+        _o_txt = str(request.get("original_input") or "") if isinstance(request, dict) else ""
+        if _o_txt:
+            _time_dims = ("month", "week", "quarter", "year", "date")
+            _o_dims = [d for d in (registry.parse_group_by(_o_txt) or []) if d not in _time_dims]
+            _add = [d for d in _o_dims if d not in (group_by or [])]
+            if _add:
+                group_by = list(group_by or []) + _add
+                logging.getLogger(__name__).info(
+                    "Chieu nhom theo cau goc: them %s -> %s", _add, group_by)
+
+        # "tháng 3 thì sao ?" — "tháng 3" o day la BO LOC thoi gian, khong phai
+        # chieu nhom. registry.parse_group_by bat chu "tháng" nen tra ve ['month'],
+        # khien cau hoi ve DUNG MOT THANG bi gom lai con 1 dong vo nghia.
+        # Chi giu 'month' khi nguoi dung noi ro "theo tháng" / "by month".
+        if group_by == ["month"] and isinstance(time_range, dict):
+            _f, _t = str(time_range.get("from") or "")[:7], str(time_range.get("to") or "")[:7]
+            _explicit = re.search(
+                r"((theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?(th[aá]ng|thang)|by\s+(each\s+)?month|hang\s*th[aá]ng)",
+                raw, re.IGNORECASE)
+            if _f and _f == _t and not _explicit:
+                group_by = []
+
+        # Tuong tu cho tuan/ngay/quy: "tuan nay nhe" la BO LOC thoi gian, khong
+        # phai chieu nhom. Khong chan thi cau tiep noi bi gom theo tuan va mat
+        # chieu "theo line" dang ke thua (hoi quy 18/09, luc ca hai lop LLM ban).
+        _TIME_ONLY = {"week": r"(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?tu[aầ]n|by\s+week",
+                      "date": r"(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?ng[aà]y|by\s+(day|date)|h[aà]ng\s*ng[aà]y",
+                      "quarter": r"(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?qu[yý]|by\s+quarter",
+                      "year": r"(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?n[aă]m|by\s+year"}
+        if isinstance(group_by, list) and len(group_by) == 1 and group_by[0] in _TIME_ONLY:
+            if not re.search(_TIME_ONLY[group_by[0]], raw, re.IGNORECASE):
+                _prev = (request.get("_saved_context") or {}) if isinstance(request, dict) else {}
+                _prev_gb = _prev.get("last_group_by") or []
+                _prev_gb = [_prev_gb] if isinstance(_prev_gb, str) else list(_prev_gb)
+                logging.getLogger(__name__).info(
+                    "Bo chieu '%s' (chi la moc thoi gian), giu chieu cu %s", group_by[0], _prev_gb)
+                group_by = [g for g in _prev_gb if g] if _prev_gb else []
+
+        # Cau tiep noi chi doi thoi gian ("tháng 3 thì sao ?") van phai giu CHIEU
+        # NHOM cua cau truoc. Khong ke thua thi "lỗi theo line" -> hoi thang khac
+        # lai tra ve bang gop chung, nguoi dung tuong line da bi bo.
+        if not group_by and entity_from_context:
+            sc_gb = request.get("_saved_context") if isinstance(request, dict) else None
+            if isinstance(sc_gb, dict):
+                prev_gb = sc_gb.get("last_group_by") or []
+                if isinstance(prev_gb, str):
+                    prev_gb = [prev_gb]
+                prev_gb = [g for g in prev_gb if g]
+                if prev_gb and str(sc_gb.get("last_entity") or "") == str(intent.get("entity") or ""):
+                    group_by = list(prev_gb)
+                    logging.getLogger(__name__).info(
+                        "Ke thua chieu nhom tu ngu canh: %s", group_by)
+
 
         # Detect defect symptom analysis patterns
         # This indicates user wants defect breakdown by symptom, not just total count
@@ -610,7 +546,7 @@ class SemanticResolver:
                     group_by = ["symptom"]
                 elif isinstance(group_by, list) and "symptom" not in group_by:
                     group_by.append("symptom")
-                import logging
+                pass  # logging imported at module level
                 logging.getLogger(__name__).info(f"Detected defect symptom pattern (no dimension conflict) → added group_by symptom")
 
         # If user asked for a specific month (e.g., "Jan 2026" / "tháng 1/2026")
@@ -628,7 +564,7 @@ class SemanticResolver:
             
             if not group_by:
                 group_by = ["symptom"]
-            import logging
+            pass  # logging imported at module level
             if original_group_by != group_by:
                 logging.getLogger(__name__).info(f"Removed time dimensions from symptom query: {original_group_by} → {group_by}")
 
@@ -717,7 +653,7 @@ class SemanticResolver:
             if re.search(r"\b(defect|lỗi|loi)\b", text, re.IGNORECASE):
                 # For quality surface outputs, the metric column is often defect_count.
                 # For PO summary outputs, the metric column is totalDefectQty.
-                if re.search(r"\b(defect\s*count|number\s*of\s*defects|số\s*lỗi|so\s*loi|ng)\b", text, re.IGNORECASE):
+                if re.search(r"\b(defect\s*count|number\s*of\s*defects|số\s*lỗi|so\s*loi|số\s*lượng\s*lỗi|so\s*luong\s*loi|ng)\b", text, re.IGNORECASE):
                     return "defect_count"
                 return "totalDefectQty"
             if re.search(r"\b(tact|takt)\b", text, re.IGNORECASE):
@@ -764,7 +700,7 @@ class SemanticResolver:
                 if re.search(r"\b(nhiều\s*nhất|nhieu\s*nhat|most|highest|top)\b", raw_lc, re.IGNORECASE):
                     params["order_by"] = {"field": "defect_count", "direction": "desc"}
                     params.setdefault("limit", 10)  # Default to top 10 if not specified
-                    import logging
+                    pass  # logging imported at module level
                     logging.getLogger(__name__).info(f"Auto-sorting symptom breakdown by defect_count desc with limit 10")
 
         # Default entity to production if we have time range but no explicit entity
@@ -776,13 +712,108 @@ class SemanticResolver:
         # E.g., "lỗi nào nhiều nhất" should query defect entity, not production
         if params.get("group_by") and isinstance(params.get("group_by"), list) and "symptom" in params["group_by"]:
             intent["entity"] = "defect"
-            import logging
+            pass  # logging imported at module level
             logging.getLogger(__name__).info(f"Overriding entity to 'defect' for symptom breakdown query")
         elif is_empty_entity:
-            if params.get("time_range") or params.get("from") or params.get("to"):
+            # Prefer an entity named in the text (ontology synonyms: loss_time, oee, defect...)
+            detected = registry.canonical_entity(str(raw), fallback=None)
+            if detected:
+                intent["entity"] = detected
+                pass  # logging imported at module level
+                logging.getLogger(__name__).info(f"Entity from ontology synonyms: '{detected}' (was: '{entity_str}')")
+            elif params.get("time_range") or params.get("from") or params.get("to"):
                 intent["entity"] = "production"
-                import logging
+                pass  # logging imported at module level
                 logging.getLogger(__name__).info(f"Defaulting entity to 'production' for time range query (was: '{entity_str}')")
+
+        # Nguoi dung noi "thoi gian van hanh" / "OP" nhung rewriter doi thanh
+        # "loss time may" -> sai loai du lieu. Tu uu tien trong LOI GOC thang.
+        _orig_txt = str(request.get("original_input") or "") if isinstance(request, dict) else ""
+        _prio = registry.priority_entity(_orig_txt) if _orig_txt else None
+        if _prio and intent.get("entity") != _prio and "symptom" not in (params.get("group_by") or []):
+            logging.getLogger(__name__).info(
+                "Entity theo tu uu tien trong cau goc: %s (thay cho %s)", _prio, intent.get("entity"))
+            intent["entity"] = _prio
+
+        # CHU DE theo LOI GOC. Bo viet lai tung bia chu de ("liet ke PO dang chay" ->
+        # "liet ke xuat kho"), chu de bia do duoc luu lam ngu canh va keo sai ca
+        # chuoi cau sau ("so luong ke hoach, thuc te" van ra xuat kho).
+        _locked_entity = None
+        if _orig_txt and not _prio:
+            _sc_ent = str(((request.get("_saved_context") or {}) if isinstance(request, dict) else {})
+                          .get("last_entity") or "")
+            _orig_ent = registry.canonical_entity(_orig_txt, fallback=None)
+            _orig_metrics = set(registry.parse_metrics(_orig_txt) or [])
+            _why = ""
+            if _orig_ent:
+                _locked_entity, _why = _orig_ent, "tu thuc the trong cau goc"
+            elif _orig_metrics & _PRODUCTION_ANCHOR_METRICS and _sc_ent not in _PRODUCTION_LIKE:
+                _locked_entity, _why = "production", "chi so san xuat trong cau goc (%s)" % sorted(_orig_metrics)
+            elif _orig_metrics & _DEFECT_ANCHOR_METRICS and _sc_ent not in _DEFECT_LIKE:
+                _locked_entity, _why = "defect", "chi so loi trong cau goc (%s)" % sorted(_orig_metrics)
+            elif _LINE_COUNT_RE.search(_orig_txt):
+                _locked_entity, _why = "production", "hoi so line dang chay"
+            elif _sc_ent in registry.known_entities() and "symptom" not in (params.get("group_by") or []):
+                _locked_entity, _why = _sc_ent, "cau goc khong neu chu de -> giu chu de dang noi"
+            if _locked_entity and _locked_entity != intent.get("entity"):
+                logging.getLogger(__name__).info(
+                    "Chu de theo cau goc: %s (thay cho %s) — %s", _locked_entity, intent.get("entity"), _why)
+            if _locked_entity:
+                intent["entity"] = _locked_entity
+
+        # "raw data" / "chi tiet" / "liet ke": nguoi dung muon TUNG DONG. Bo viet lai
+        # hay tu them "theo ngay" -> bi gop lai con 1 dong.
+        # Chi san xuat co template liet ke tung dong (prod.query.raw).
+        if (_orig_txt and intent.get("entity") == "production"
+                and registry.matches_action(_orig_txt, "query") and not registry.parse_group_by(_orig_txt)):
+            if params.get("group_by"):
+                logging.getLogger(__name__).info(
+                    "Cau goc yeu cau liet ke chi tiet, bo chieu nhom %s do bo viet lai them", params.get("group_by"))
+            params["group_by"] = []
+            params["_list_detail"] = True
+
+        # Moc thoi gian neu trong cau GOC luon thang bo viet lai / LLM (bo viet lai
+        # co the xoa "in August 2026", LLM co the bo trong "hom nay"). Mot nguon
+        # duy nhat: config/time_expressions.yaml (ca thi hien tai "dang chay" = hom nay).
+        if _orig_txt:
+            _o_range = time_expressions.find(_orig_txt)
+            if _o_range:
+                _o_range = {"from": _o_range["from"], "to": _o_range["to"]}
+                if params.get("time_range") != _o_range:
+                    logging.getLogger(__name__).info(
+                        "Moc thoi gian theo cau goc: %s..%s (thay cho %s)",
+                        _o_range["from"], _o_range["to"], params.get("time_range"))
+                    params["time_range"] = _o_range
+                # Ky 1 ngay ("hom nay", "dang chay") ma bo viet lai them "thang nay"
+                # -> chieu gom theo thang/tuan vo nghia, tru khi nguoi dung noi ro.
+                _gb0 = params.get("group_by") or []
+                if isinstance(_gb0, str):
+                    _gb0 = [_gb0]
+                _tdims = [d for d in _gb0 if d in ("month", "week", "year", "quarter")]
+                if (_o_range["from"] == _o_range["to"] and _tdims
+                        and not re.search(r"theo\s*(th[aá]ng|tu[aầ]n|n[aă]m|qu[yý])|by\s*(month|week|year|quarter)",
+                                          _orig_txt, re.IGNORECASE)):
+                    params["group_by"] = [d for d in _gb0 if d not in _tdims]
+                    logging.getLogger(__name__).info("Ky 1 ngay -> bo chieu thoi gian %s", _tdims)
+            else:
+                time_expressions.log_if_unmatched(_orig_txt)
+
+        # "so sanh thang 7 VA thang 8" = muon SO SANH: khoang ngay da do
+        # time_expressions (muc month_span) tinh, o day chi them chieu gom theo thang.
+        # Khac voi "tu thang 1 den thang 8" (mot khoang) — khong them chieu thang.
+        if _orig_txt and "symptom" not in (params.get("group_by") or []):
+            _ms = {int(x) for x in re.findall(r"(?:th[aá]ng|thang)\s*(\d{1,2})", _orig_txt)
+                   if 1 <= int(x) <= 12}
+            _listed = re.search(
+                r"(?:th[aá]ng|thang)\s*\d{1,2}(?:\s*/\s*\d{4})?[^\d]{0,12}(?:v[aà]|and|&|,)\s*"
+                r"(?:th[aá]ng|thang)?\s*\d{1,2}", _orig_txt, re.IGNORECASE)
+            if len(_ms) >= 2 and _listed:
+                logging.getLogger(__name__).info("Cau goc liet ke nhieu thang %s -> gom theo thang", sorted(_ms))
+                _gb = params.get("group_by") or []
+                if isinstance(_gb, str):
+                    _gb = [_gb]
+                if "month" not in _gb:
+                    params["group_by"] = list(_gb) + ["month"]
 
         out = {
             "intent": intent.get("intent"),
@@ -790,6 +821,9 @@ class SemanticResolver:
             "raw_query": raw,
             "params": params,
         }
+        if (_prio and out["entity"] == _prio) or (_locked_entity and out["entity"] == _locked_entity):
+            # DecisionEngine tu doan lai entity tu cau DA VIET LAI -> phai khoa lai.
+            out["entity_locked"] = True
         if auth:
             out["auth"] = auth
         return out

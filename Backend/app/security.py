@@ -6,6 +6,7 @@ def attach_cors(app):
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.ALLOW_ORIGINS,
+        allow_origin_regex=settings.ALLOW_ORIGIN_REGEX,
         allow_credentials=True,
         allow_methods=["POST","GET","OPTIONS"],
         allow_headers=["*"],

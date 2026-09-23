@@ -39,17 +39,48 @@ class DecisionEngine:
         # Canonicalize entity and action
         # -----------------------------
         # LLM entity can be wrong (e.g., "date"); use combined text + fallback to metrics.
-        entity_text = f"{semantic_plan.get('entity') or ''} {raw_query}".strip()
-        entity = registry.canonical_entity(entity_text, fallback=None)
+        # Tu ngu NGUOI DUNG viet phai thang phan doan cua LLM: intent parser tung
+        # doan entity='san luong' cho cau "nhap kho ..." -> ghep chuoi lai lam
+        # "san luong" khop truoc va tra ve du lieu san xuat thay vi nhap kho.
+        # Resolver da chot entity theo tu uu tien trong LOI GOC nguoi dung (vd.
+        # "thoi gian van hanh" -> oee) thi khong doan lai tu cau da viet lai.
+        if semantic_plan.get("entity_locked") and semantic_plan.get("entity"):
+            entity = str(semantic_plan["entity"])
+        else:
+            entity = registry.canonical_entity(str(raw_query), fallback=None)
+        if not entity:
+            entity_text = f"{semantic_plan.get('entity') or ''} {raw_query}".strip()
+            entity = registry.canonical_entity(entity_text, fallback=None)
+        if not entity:
+            # Ten chinh tac khong tu khop mau tu ngu cua chinh no ('loss_time' co
+            # gach duoi, mau la "loss time") -> chu de ke thua tu ngu canh bi vut
+            # bo khi nguoi dung chi doi nha may. Nhan lai truc tiep theo danh sach.
+            _se = str(semantic_plan.get("entity") or "").strip()
+            if _se in registry.known_entities():
+                entity = _se
         if not entity:
             entity = inferred_entity
 
-        # intent from upstream (LLM/parser) is treated as action-like
-        action_text = semantic_plan.get("intent") or raw_query
+        # intent from upstream (LLM/parser) is treated as action-like.
+        # "unknown" la ket qua fallback, khong phai mot hanh dong: dung no lam
+        # action_text se nuot mat dong tu that ("liet ke" -> action query).
+        _intent = str(semantic_plan.get("intent") or "").strip().lower()
+        action_text = raw_query if _intent in ("", "unknown", "fallback") else semantic_plan.get("intent")
         action = registry.canonical_action(str(action_text), fallback="statistic")
 
         # Map high-level report intent to statistic templates
         if action == "report":
+            action = "statistic"
+
+        # Intent parser gan het cau hoi du lieu la "report" -> dong tu that trong cau
+        # ("chi tiet", "liet ke", "tung lenh") bi nuot mat va ket qua bi gop lai.
+        if action == "statistic" and registry.matches_action(raw_query, "query"):
+            action = "query"
+
+        # Nguoc lai: intent parser (LLM) doan "list" cho tu viet tat no khong biet
+        # ("cho minh xem sl hom qua") -> do bang PO thay vi thong ke. Chi chap nhan
+        # action=query khi cau THUC SU co dong tu liet ke.
+        if action == "query" and not registry.matches_action(raw_query, "query"):
             action = "statistic"
 
         # -----------------------------
@@ -58,7 +89,13 @@ class DecisionEngine:
         group_by = params.pop("group_by", None)
         order_by = params.pop("order_by", None)
         limit = params.pop("limit", None)
-        if not group_by:
+        _list_detail = bool(params.pop("_list_detail", False))
+        if _list_detail:
+            # Nguoi dung doi xem tung dong (raw data / chi tiet): khong lay lai chieu
+            # nhom tu cau da viet lai.
+            action = "query"
+            group_by = None
+        elif not group_by:
             group_by = registry.parse_group_by(raw_query)
 
         # normalize group_by into None | str | list
@@ -73,6 +110,56 @@ class DecisionEngine:
             return {"action": "noop", "entity": None, "filters": params, "group_by": group_by, "viz": None}
 
         # -----------------------------
+        # Hoi LOI theo LINE/MODEL: template API quality.defect_rate.* tra ve ban ghi
+        # loi tho, roi bi gop bang bo gop "theo line" von danh cho lenh san xuat ->
+        # ra dung 1 dong rong. Duong tinh (metrics) join san luong dung va co
+        # defect_count + defect_percent, nen mac dinh dung duong do.
+        # Trieu chung: "thong ke loi thang 3/2026 theo line" -> bang trong,
+        # trong khi "loi thang 3/2026 theo line" -> 5 dong dung.
+        # Ty le loi khong dinh nghia duoc theo tung dang loi: san luong khong co
+        # chieu symptom. De nguyen se ra bang RONG thay vi top loi.
+        if entity == "defect" and metrics:
+            _gb_sym = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
+            if "symptom" in _gb_sym and any("percent" in str(m) or "rate" in str(m) for m in metrics):
+                import logging as _lg
+                _lg.getLogger(__name__).info(
+                    "Bo metric ty le khi nhom theo symptom (%s) -> dem so luong loi", metrics)
+                metrics = None
+
+        # "San luong VA OEE theo line": entity=production nhung metrics=['oee'].
+        # Khong template nao khop cap nay -> ke hoach rong -> mot dong toan so 0,
+        # roi LLM ket luan "khong co san luong nao" trong khi thuc te co.
+        # Bang production da duoc ghep san cot OA/OP/OQ/OEE that, nen chi can bo
+        # metric 'oee' di la ra dung thu nguoi dung hoi.
+        if entity == "production" and metrics:
+            _rest = [m for m in metrics
+                     if str(m).strip().lower() not in ("oee", "oa", "op", "oq",
+                                                       "availability", "performance")]
+            if len(_rest) != len(metrics):
+                import logging as _lg2
+                _lg2.getLogger(__name__).info(
+                    "San luong + OEE: bo metric %s, dung template san luong "
+                    "(da co san cot OEE that)", metrics)
+                metrics = _rest or None
+
+        # Dung may: chi so "downtime_hours"/"loss_minutes" khong co template rieng,
+        # nen ke hoach roi vao duong theo-chi-so va goi endpoint mac dinh /report
+        # (404) -> bang rong. Bo metric di de dung template loss cua adapter oee.
+        # Chi xay ra khi Groq bi gioi han va model noi bo doan ra metric (eval A09).
+        if entity == "loss_time" and metrics:
+            import logging as _lg3
+            _lg3.getLogger(__name__).info(
+                "Dung may: bo metric %s, dung template loss time", metrics)
+            metrics = None
+
+        if entity == "defect" and not metrics:
+            _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
+            if any(g in ("line", "model", "process") for g in _gb) and "symptom" not in _gb:
+                metrics = ["defect_percent"]
+                import logging
+                logging.getLogger(__name__).info(
+                    "Defect theo %s: dung metric defect_percent de join dung san luong", _gb)
+
         # Build execution plan (config-driven)
         # -----------------------------
         plan: Dict[str, Any] = {
@@ -83,6 +170,9 @@ class DecisionEngine:
             "order_by": order_by,
             "limit": limit,
             "metrics": metrics,
+            # Composite adapters (e.g. OEE service) may need the original wording
+            # to pick a view (machine vs line) that group-by parsing cannot express.
+            "raw_query": raw_query,
         }
 
         # Auth is not a filter; keep it separate to avoid leaking to query params/logging.
@@ -92,68 +182,17 @@ class DecisionEngine:
 
         qb = QueryBuilder()
         plan = qb.build(plan)
+        plan = _ensure_time_range(plan)
+        plan = _clamp_time_range(plan)
 
         # ============================================================
-        # OVERRIDE: Defect queries with dimensional grouping
+        # (REMOVED) Defect-by-dimension override to /productionOrder/search.
+        # The premise was wrong on both counts: process-defect records DO carry
+        # line/model info (processDefect.workStation.process.line, .productionOrder.modelId),
+        # and productionOrder.defectQty is not maintained at this customer (always 0),
+        # which silently zeroed every defect statistic. Defect templates now point
+        # at /process-defect/search-v2 directly (see quality.defect_rate.* in templates.yaml).
         # ============================================================
-        # When user queries defect BY line/model/process, use production order
-        # endpoint instead of defect endpoint, because:
-        # 1. PO API has line/model/process info
-        # 2. PO API has totalDefectQty aggregated
-        # 3. Defect API doesn't have dimensional info
-        if plan.get("entity") == "defect" and plan.get("adapter") == "mes":
-            group_by_list = plan.get("group_by")
-            if isinstance(group_by_list, list):
-                # Check if grouping includes dimensional attributes (not just time/symptom)
-                dimensional_attrs = {"line", "model", "process", "processType"}
-                has_dimensional_grouping = any(g in dimensional_attrs for g in group_by_list)
-                
-                if has_dimensional_grouping:
-                    # Override to use production order endpoint
-                    import logging
-                    logger = logging.getLogger(__name__)
-                    logger.info(f"Defect query with dimensional grouping {group_by_list} → switching to PO endpoint")
-                    
-                    plan["endpoint"] = "/productionOrder/search"
-                    plan["method"] = "GET"
-                    
-                    # Update measure to use defectQty field from PO API
-                    if "measure" in plan:
-                        plan["measure"]["field"] = ["defectQty", "totalDefectQty", "defect_qty", "ngQty", "ng_qty"]
-                    
-                    # Update dimension_fields to include PO dimensional fields
-                    dim_fields = plan.get("dimension_fields") or {}
-                    if "line" in group_by_list:
-                        dim_fields["line"] = [
-                            "line.code", "line.name",
-                            "lineCode", "lineName",
-                            "line_code", "line_name"
-                        ]
-                    if "model" in group_by_list:
-                        dim_fields["model"] = [
-                            "model.code", "model.name",
-                            "modelCode", "modelName",
-                            "model_code", "model_name"
-                        ]
-                    if "process" in group_by_list or "processType" in group_by_list:
-                        dim_fields["process"] = [
-                            "process.code", "process.name",
-                            "processTypeCode", "processTypeName",
-                            "process_code", "process_name"
-                        ]
-                    plan["dimension_fields"] = dim_fields
-                    
-                    # Update query_params mapping (PO uses factoryPk singular, not plural)
-                    plan["query_params"] = {
-                        "from": "from",
-                        "to": "to",
-                        "factoryPks": "factoryPk",
-                        "linePks": "linePks",
-                        "modelId": "modelId",
-                        "prodStatus": "prodStatus",
-                        "processType": "processType",
-                        "poType": "poType"
-                    }
 
         # Provide a reasonable default viz if template didn't set it
         if not plan.get("viz"):
@@ -162,3 +201,71 @@ class DecisionEngine:
             plan["viz"] = "table"
 
         return plan
+
+# ------------------------------------------------------------------
+# Guardrail: cap the queried time window per entity so one chat message
+# cannot sweep years of MES data (OEE joins 6 sources -> tighter cap).
+# Configurable via RANGE_LIMIT_MONTHS_JSON, e.g. {"oee":3,"loss_time":3,"default":12}.
+# ------------------------------------------------------------------
+def _clamp_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
+    import json as _json
+    import os
+    from datetime import date
+
+    filters = plan.get("filters") or {}
+    f_raw, t_raw = str(filters.get("from") or ""), str(filters.get("to") or "")
+    if len(f_raw) < 10 or len(t_raw) < 10:
+        return plan
+    try:
+        fy, fm, fd = int(f_raw[:4]), int(f_raw[5:7]), int(f_raw[8:10])
+        ty, tm, td = int(t_raw[:4]), int(t_raw[5:7]), int(t_raw[8:10])
+    except Exception:
+        return plan
+    try:
+        limits = _json.loads(os.getenv("RANGE_LIMIT_MONTHS_JSON") or "{}")
+    except Exception:
+        limits = {}
+    entity = str(plan.get("entity") or "")
+    months = int(limits.get(entity, limits.get("default", 12)))
+    if entity in ("oee", "loss_time") and entity not in limits:
+        months = int(limits.get("default_oee", 3))
+    # min allowed 'from' = first day of the month `months-1` months before 'to'
+    total = (ty * 12 + (tm - 1)) - (months - 1)
+    min_y, min_m = divmod(total, 12)
+    min_from = date(min_y, min_m + 1, 1)
+    if date(fy, fm, fd) < min_from:
+        filters["from"] = min_from.isoformat()
+        plan["filters"] = filters
+        plan["range_clamped"] = {"requested_from": f_raw, "applied_from": min_from.isoformat(), "months": months}
+    return plan
+
+# ------------------------------------------------------------------
+# Chan cuoi: khong bao gio goi MES cho du lieu theo thoi gian ma thieu
+# from/to — mot cau cut mat ngu canh tung keo ve toan bo du lieu.
+# ------------------------------------------------------------------
+_TIME_BASED_ENTITIES = {
+    "production", "defect", "oee", "loss_time",
+    "goods_receipt", "goods_issue", "inspection", "maintenance",
+    "material_coverage", "inventory",
+    "production_schedule", "inbound_delivery", "maintenance_schedule", "inspection_report",
+}
+
+
+def _ensure_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
+    from datetime import date
+    import calendar
+
+    entity = str(plan.get("entity") or "")
+    if entity not in _TIME_BASED_ENTITIES:
+        return plan
+    filters = plan.get("filters") or {}
+    if filters.get("from") and filters.get("to"):
+        return plan
+    today = date.today()
+    last_day = calendar.monthrange(today.year, today.month)[1]
+    filters["from"] = date(today.year, today.month, 1).isoformat()
+    filters["to"] = date(today.year, today.month, last_day).isoformat()
+    plan["filters"] = filters
+    plan["time_defaulted"] = {"from": filters["from"], "to": filters["to"]}
+    return plan
+

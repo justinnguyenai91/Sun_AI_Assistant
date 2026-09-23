@@ -11,7 +11,7 @@ Phiên này chạy trên **server 113** dưới user `sun_agent`, trong tmux. Se
 ## Kiểm tra truy cập — làm ĐẦU MỖI PHIÊN
 
 Chỉ chủ sản phẩm được dùng phiên Claude này. Đọc `tail -50 /var/log/sun_agent_access.log` (cron 5 phút/lần ghi mọi lần vào user `sun_agent`).
-- **Hợp lệ:** `Accepted publickey for sun_agent ... ED25519 SHA256:R0Rirzn/awsPzkMpfqydv3CmJ5VEzGY+xGUKNTUfiNs` (khoá của chủ sản phẩm), các lệnh `sudo` lúc cài đặt trước `2026-09-21T03:41` UTC, và `sudo ... root : PWD=/ ; USER=sun_agent ; ... COMMAND=/usr/share/rustdesk/rustdesk --server` (RustDesk của chủ sản phẩm, xác nhận 22/09 — giữ nguyên).
+- **Hợp lệ:** `Accepted publickey for sun_agent ... ED25519 SHA256:R0Rirzn/awsPzkMpfqydv3CmJ5VEzGY+xGUKNTUfiNs` (khoá của chủ sản phẩm), các lệnh `sudo` lúc cài đặt trước `2026-09-21T03:41` UTC, và `sudo ... root : PWD=/ ; USER=sun_agent ; ... COMMAND=/usr/share/rustdesk/rustdesk --server` (RustDesk của chủ sản phẩm, xác nhận 22/09 — giữ nguyên), và `sudo: sun_agent : user NOT in sudoers ; PWD=/ ; USER=sun_agent ; ... COMMAND=/usr/share/rustdesk/rustdesk --tray` ngay sau dòng `--server` (RustDesk tự gọi bản tray, bị từ chối — xác nhận 23/09).
 - **Đáng ngờ — báo chủ sản phẩm NGAY, trước khi làm việc khác:** bất kỳ `USER=sun_agent` (sudo), `su`, hoặc `Accepted` với vân tay khoá khác, xảy ra sau mốc trên.
 
 ## Quy tắc cứng (chủ sản phẩm đặt, không có ngoại lệ)
@@ -28,4 +28,4 @@ Chỉ chủ sản phẩm được dùng phiên Claude này. Đọc `tail -50 /va
 
 ## Kiểm thử
 
-`cd Backend && python3 tests/run_all.py` (tầng 1, không tốn quota Groq). `--eval` và `--legacy` tốn quota — chỉ khi được phép.
+`cd Backend && ../.venv/bin/python tests/run_all.py` (tầng 1, không tốn quota Groq). **Phải dùng python của `.venv`** — `python3` hệ thống thiếu `httpx` nên 12 bộ báo HONG giả. `--eval` và `--legacy` tốn quota — chỉ khi được phép.

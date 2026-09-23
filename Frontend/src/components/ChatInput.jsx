@@ -31,10 +31,10 @@ export default function ChatInput({ onSend, isLoading, onCancel, locale }) {
     const queries = {
       summary_vi: "Tóm tắt dữ liệu sản lượng hôm nay",
       summary_en: "Summarize today's production data",
-      defect_vi: "Thống kê lỗi nhiều nhất hôm nay",
-      defect_en: "Show top defects today",
-      oee_vi: "Tính OEE các dây chuyền hôm nay",
-      oee_en: "Calculate OEE for all lines today",
+      defect_vi: "Top 5 lỗi nhiều nhất từ đầu năm",
+      defect_en: "Top 5 defects year-to-date",
+      oee_vi: "OEE theo line tháng này",
+      oee_en: "OEE by line this month",
     };
     const query = queries[`${action}_${locale}`] || queries[action];
     if (query) {
@@ -54,7 +54,7 @@ export default function ChatInput({ onSend, isLoading, onCancel, locale }) {
           disabled={isLoading}
         >
           <span>📊</span>
-          <span>{isVi ? "Tóm tắt" : "Summary"}</span>
+          <span>{isVi ? "Tóm tắt hôm nay" : "Summary today"}</span>
         </button>
         <button 
           className="quick-action-btn" 
@@ -62,7 +62,7 @@ export default function ChatInput({ onSend, isLoading, onCancel, locale }) {
           disabled={isLoading}
         >
           <span>⚠️</span>
-          <span>{isVi ? "Lỗi" : "Defects"}</span>
+          <span>{isVi ? "Lỗi từ đầu năm" : "Defects YTD"}</span>
         </button>
         <button 
           className="quick-action-btn" 
@@ -70,7 +70,7 @@ export default function ChatInput({ onSend, isLoading, onCancel, locale }) {
           disabled={isLoading}
         >
           <span>📈</span>
-          <span>OEE</span>
+          <span>{isVi ? "OEE tháng này" : "OEE this month"}</span>
         </button>
       </div>
 

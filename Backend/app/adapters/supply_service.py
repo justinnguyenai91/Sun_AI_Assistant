@@ -1,0 +1,511 @@
+"""Can doi vat tu: "voi luong hang con lai, co du hay khong?"
+
+Ghep 4 nguon MES de tra loi mot cau duy nhat:
+    NHU CAU  /demand/detail/search-v2   (ban ke hoach da duyet, version moi nhat)
+    DANG VE  /inbound-delivery/search   (IN_TRANSIT + ETA)
+             /gr/purchase|production/search (da ve, cho nhap kho)
+             /shipping/search-v2        (cam ket giao cho khach)
+    DINH MUC /bom/flatting-bom/search   (BOM da trai phang, toi 7 cap)
+    TON      /stock-closing-report/search   (trong kho)
+             /line-stock-report/search      (dang o line)
+             /supplier-stock-report/search  (dang o nha cung cap)
+
+Cach tinh:
+    1. Nhu cau thang -> gom theo THANH PHAM (bom.parentCode.code).
+    2. Nhan voi BOM: standQty trong bang "flatting BOM" DA duoc quy ve Top
+       Model, nen chi nhan MOT LAN voi nhu cau cua thanh pham; mot vat tu nam
+       duoi nhieu cha thi cong cac dong lai.
+    3. Kha dung = ton kho + ton tren line. Ton o NCC de rieng: hang van nam tai
+       kho nha cung cap nen khong duoc tinh la dang co.
+    4. Sap ve = hang IN_TRANSIT co ETA trong ky (inbound-delivery)
+       + phan con lai (planQty - actualQty) cua phieu nhap CHUA dong.
+       Hang IN_TRANSIT co ETA sau ky -> cot rieng "Ve sau ky", KHONG tinh la du.
+    5. Thieu = can dung - kha dung; Thieu sau khi hang ve = tru them phan sap ve.
+
+Chua dua vao cong thuc:
+    - loss / testQty cua BOM (hien 0 tren toan bo du lieu)
+    - ton ban thanh pham chua duoc tru khoi nhu cau linh kien cua chinh no
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from collections import defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.adapters import data_notes, mes_gateway
+from app.adapters.errors import MesAuthError
+
+logger = logging.getLogger(__name__)
+
+# Token RIENG cua user do MES truyen sang (che do per-request). Dung ContextVar
+# vi service la singleton dung chung cho moi request dang chay song song.
+from contextvars import ContextVar
+_REQ_TOKEN: ContextVar = ContextVar("mes_user_token", default=None)
+
+PAGE_SIZE = 500
+
+SCREEN_IDS = {
+    "/demand/detail/search-v2": ("PP01020101", "user.get"),
+    "/shipping/search-v2": ("PP01010104", "user.create"),
+    "/bom/flatting-bom/search": ("MD01020104", "user.create"),
+    "/stock-closing-report/search": ("PP05010103", "user.create"),
+    "/line-stock-report/search": ("PP05010102", "user.create"),
+    "/supplier-stock-report/search": ("PP05010106", "user.get"),
+    "/gr/purchase/search": ("PP01020103", "user.get"),
+    "/gr/production/search": ("PP01020103", "user.get"),
+    "/inbound-delivery/search": ("MM01010601", "user.get"),
+}
+
+# Phieu nhap da COMPLETED thi khong con gi de ve nua (dong thieu thi coi
+# nhu chot thieu). Chi tinh phieu con dang cho.
+GR_STATUSES = ["D019001", "D019002", "D019003", "D019004", "D019005", "D019007"]
+GR_OPEN_STATUS_WORDS = ("PLANNED", "IN-PROCESSING", "IN PROCESSING", "PROCESSING")
+
+
+def _code(obj: Any) -> str:
+    return str((obj or {}).get("code") or "") if isinstance(obj, dict) else ""
+
+
+def _name(obj: Any) -> str:
+    return str((obj or {}).get("name") or "") if isinstance(obj, dict) else ""
+
+
+def _f(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+class SupplyService:
+    def __init__(self) -> None:
+        try:
+            self._base_urls = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
+        except Exception:
+            self._base_urls = {}
+        self._prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
+        self._token = os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+
+    def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
+        screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))
+        return {
+            "Authorization": f"Bearer {token or _REQ_TOKEN.get() or self._token}",
+            "FeatureCode": feature,
+            "ScreenId": screen,
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": "Mozilla/5.0 (sun-mes-assistant)",
+        }
+
+    async def _fetch(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
+        base = (self._base_urls.get(factory.upper()) or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
+        url = f"{base}{self._prefix}{path}"
+        items: List[dict] = []
+        max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
+        page = 0
+        while True:
+            q = {**params, "page": page, "size": PAGE_SIZE}
+            resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
+            if resp.status_code in (401, 403, 601):
+                try:
+                    detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
+                except Exception:
+                    detail = resp.text[:120]
+                raise MesAuthError(path, str(detail))
+            resp.raise_for_status()
+            d = resp.json()
+            data = d.get("data", d) if isinstance(d, dict) else d
+            if isinstance(data, list):
+                items.extend(data)
+                break
+            content = data.get("content") if isinstance(data, dict) else None
+            if content is None:
+                if data:
+                    items.append(data)
+                break
+            items.extend(content)
+            tp = data.get("totalPages") or 1
+            if page + 1 >= tp or not content:
+                break
+            page += 1
+            if page >= max_pages:
+                logger.warning("[SUPPLY] %s: cham tran %d trang, ket qua bi cat", path, max_pages)
+                data_notes.mark_truncated(path, max_pages, int(tp) if tp else None)
+                break
+        logger.info("[SUPPLY] %s factory=%s -> %d ban ghi", path, factory, len(items))
+        return items
+
+    # ------------------------------------------------------------- chuan hoa
+    @staticmethod
+    def _demand_by_fg(rows: List[dict], approved_only: bool = True) -> Tuple[Dict[str, float], int]:
+        """Gom nhu cau theo thanh pham. Tra ve (map, so dong bi bo qua)."""
+        out: Dict[str, float] = defaultdict(float)
+        skipped = 0
+        for r in rows:
+            if approved_only:
+                st = _name((r or {}).get("aprStatus")).upper()
+                if st and st != "APPROVED":
+                    skipped += 1
+                    continue
+            fg = _code(((r or {}).get("bom") or {}).get("parentCode"))
+            if not fg:
+                skipped += 1
+                continue
+            out[fg] += _f(r.get("qty"))
+        return dict(out), skipped
+
+    @staticmethod
+    def _stock_by_material(rows: List[dict]) -> Dict[str, float]:
+        out: Dict[str, float] = defaultdict(float)
+        for r in rows:
+            mc = _code((r or {}).get("material"))
+            if mc:
+                out[mc] += _f(r.get("currentQty"))
+        return dict(out)
+
+    @staticmethod
+    def _in_transit(rows: List[dict], month_end: str) -> Dict[str, Dict[str, Any]]:
+        """Hang dang tren duong, tach theo ETA co kip trong ky hay khong.
+
+        CANH BAO (nguoi dung nhac, da kiem chung tren TMS): tham so from/to cua
+        API loc theo inboundDate - NGAY TAO, khong phai ngay ve. Co chung tu tao
+        19/08 ma ETA 04/11. Nen phai quet rong roi loc bang ETA, khong duoc loc
+        bang khoang ngay cua API.
+        """
+        out: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"soon": 0.0, "late": 0.0, "eta": None})
+        for r in rows:
+            if _name((r or {}).get("inboundStatus")).upper() != "IN_TRANSIT":
+                continue  # ARRIVED -> da chuyen thanh ke hoach nhap kho, tinh o do
+            mat = (r or {}).get("material") or {}
+            if not mat.get("code"):
+                mat = ((r.get("purchaseOrderDetail") or {}).get("material") or {})
+            code = str(mat.get("code") or "")
+            if not code:
+                continue
+            qty = _f(r.get("deliveryQty"))
+            if qty <= 0:
+                continue
+            eta = str(r.get("etaDate") or r.get("poEtaDate") or "")[:10]
+            rec = out[code]
+            # Khong co ETA thi KHONG dam bao kip -> xep vao "ve sau ky".
+            if eta and eta <= month_end:
+                rec["soon"] += qty
+                if rec["eta"] is None or eta < rec["eta"]:
+                    rec["eta"] = eta
+            else:
+                rec["late"] += qty
+        return dict(out)
+
+    @staticmethod
+    def _incoming_by_material(rows: List[dict]) -> Dict[str, float]:
+        """Hang con phai ve = planQty - actualQty cua cac phieu nhap CHUA dong."""
+        out: Dict[str, float] = defaultdict(float)
+        for r in rows:
+            status = _name((r or {}).get("grStatus")).upper()
+            if status and not any(w in status for w in GR_OPEN_STATUS_WORDS):
+                continue
+            mc = _code((r or {}).get("material"))
+            if not mc:
+                continue
+            remain = _f(r.get("planQty")) - _f(r.get("actualQty"))
+            if remain > 0:
+                out[mc] += remain
+        return dict(out)
+
+    @staticmethod
+    def _material_names(*row_sets: List[dict]) -> Dict[str, str]:
+        names: Dict[str, str] = {}
+        for rows in row_sets:
+            for r in rows or []:
+                m = (r or {}).get("material")
+                if isinstance(m, dict) and m.get("code") and m.get("name"):
+                    names.setdefault(str(m["code"]), str(m["name"]))
+        return names
+
+    # --------------------------------------------------------------- no BOM
+    @staticmethod
+    def _explode(bom_rows: List[dict], fg_demand: Dict[str, float]) -> Tuple[Dict[str, float], Dict[str, str], Dict[str, str], List[str]]:
+        """Nhu cau vat tu = nhu cau thanh pham x standQty.
+
+        BOM "flatting" da quy san standQty VE TOP MODEL, khong phai ty le rieng
+        giua cha va con. Vi du A -> B ty le 2, B -> C ty le 3 thi bang co:
+            top=A parent=A child=B standQty=2
+            top=A parent=B child=C standQty=6   <- da nhan san 2x3
+            top=B parent=B child=C standQty=3
+        Kiem chung tren du lieu TMS: duoi top T695201, PKPB16 ghi 0.11575
+        (= 0.00463 x 25) trong khi cay rieng cua T695201-PK0 ghi 25.
+        => CHI nhan mot lan voi nhu cau cua top; di dan theo cay la nhan doi.
+
+        Mot vat tu co the xuat hien duoi nhieu cha trong cung mot top -> cong lai.
+        """
+        need: Dict[str, float] = defaultdict(float)
+        names: Dict[str, str] = {}
+        kinds: Dict[str, str] = {}
+        tops_seen: set = set()
+
+        for r in bom_rows:
+            top, ch = _code(r.get("topCode")), _code(r.get("childCode"))
+            if not (top and ch):
+                continue
+            child = r.get("childCode") or {}
+            if child.get("name"):
+                names.setdefault(ch, str(child["name"]))
+            mt = _name(child.get("materialType"))
+            if mt:
+                kinds.setdefault(ch, mt)
+            qty_top = fg_demand.get(top)
+            if qty_top is None:
+                continue
+            tops_seen.add(top)
+            need[ch] += qty_top * _f(r.get("standQty"))
+
+        missing = [fg for fg in fg_demand if fg not in tops_seen]
+        return dict(need), names, kinds, missing
+
+    # ---------------------------------------------------------------- views
+    def _view_coverage(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        need, bom_names, kinds, missing = self._explode(data["bom"], data["fg_demand"])
+        wh, line, sup = data["wh"], data["line"], data["supplier"]
+        names = {**bom_names, **data["names"]}
+
+        rows: List[Dict[str, Any]] = []
+        for mat, required in need.items():
+            required = round(required, 2)
+            s_wh = round(wh.get(mat, 0.0), 2)
+            s_line = round(line.get(mat, 0.0), 2)
+            s_sup = round(sup.get(mat, 0.0), 2)
+            available = round(s_wh + s_line, 2)
+            waiting_gr = round(data["incoming"].get(mat, 0.0), 2)
+            _tr = data["transit"].get(mat) or {}
+            on_the_way = round(_tr.get("soon", 0.0), 2)
+            after_period = round(_tr.get("late", 0.0), 2)
+            incoming = round(on_the_way + waiting_gr, 2)
+            shortage = round(max(0.0, required - available), 2)
+            # Thieu ngay bay gio va thieu sau khi hang dang cho ve la HAI viec khac
+            # nhau: mot cai la "phai mua them", cai kia chi la "phai giuc giao dung hen".
+            after = round(max(0.0, required - available - incoming), 2)
+            if shortage <= 0:
+                verdict = "Đủ"
+            elif after <= 0:
+                verdict = "Đủ nếu hàng về đúng hẹn"
+            else:
+                verdict = "Thiếu"
+            rows.append({
+                "Mã vật tư": mat,
+                "Tên vật tư": names.get(mat, ""),
+                "Loại": kinds.get(mat, ""),
+                "Cần dùng": required,
+                "Tồn kho": s_wh,
+                "Tồn trên line": s_line,
+                "Khả dụng": available,
+                "Đang trên đường": on_the_way,
+                "Chờ nhập kho": waiting_gr,
+                "Sắp về": incoming,
+                "ETA": _tr.get("eta") or "",
+                "Thiếu": shortage,
+                "Thiếu sau khi hàng về": after,
+                "Về sau kỳ": after_period,
+                "Kết luận": verdict,
+                "Tồn ở NCC": s_sup,
+            })
+        # Thieu nhieu nhat len dau: do la thu nguoi dung phai xu ly truoc.
+        rows.sort(key=lambda r: (-(r["Thiếu sau khi hàng về"] or 0), -(r["Thiếu"] or 0), -(r["Cần dùng"] or 0)))
+        if missing:
+            logger.warning("[SUPPLY] khong co BOM cho thanh pham: %s", ", ".join(missing))
+        return rows
+
+    def _view_stock(self, wh_rows: List[dict], line_rows: List[dict], sup_rows: List[dict],
+                    factory: str, raw: str) -> List[Dict[str, Any]]:
+        """Ton theo vat tu: trong kho / tren line / o nha cung cap.
+
+        Nguoi dung noi ro "tren line" hoac "nha cung cap" thi chi giu nguon do.
+        """
+        import re as _re
+
+        wh = self._stock_by_material(wh_rows)
+        line = self._stock_by_material(line_rows)
+        sup = self._stock_by_material(sup_rows)
+        names = self._material_names(wh_rows, line_rows, sup_rows)
+        only_line = bool(_re.search(r"(tr[êe]n\s*line|t[ồo]n\s*line|line\s*stock)", raw))
+        only_sup = bool(_re.search(r"(nh[àa]\s*cung\s*c[ấa]p|\bncc\b|supplier)", raw))
+        mats = set(wh) | set(line) | set(sup)
+        rows = []
+        for m in mats:
+            w, l, s = round(wh.get(m, 0.0), 2), round(line.get(m, 0.0), 2), round(sup.get(m, 0.0), 2)
+            if only_line and not l:
+                continue
+            if only_sup and not s:
+                continue
+            row = {"Mã vật tư": m, "Tên vật tư": names.get(m, "")}
+            if not only_sup:
+                row["Tồn kho"] = w
+                row["Tồn trên line"] = l
+            if not only_line:
+                row["Tồn ở NCC"] = s
+            if not (only_line or only_sup):
+                # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
+                row["Tồn tại nhà máy"] = round(w + l, 2)
+            row["factoryCode"] = factory
+            rows.append(row)
+        key = "Tồn tại nhà máy" if not (only_line or only_sup) else ("Tồn trên line" if only_line else "Tồn ở NCC")
+        rows.sort(key=lambda r: -(r.get(key) or 0))
+        logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
+        return rows
+
+    def _view_demand(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Nhu cau theo thanh pham, kem ton thanh pham dang co."""
+        wh, line = data["wh"], data["line"]
+        names = data["names"]
+        rows = []
+        for fg, qty in sorted(data["fg_demand"].items(), key=lambda kv: -kv[1]):
+            s_wh = round(wh.get(fg, 0.0), 2)
+            s_line = round(line.get(fg, 0.0), 2)
+            avail = round(s_wh + s_line, 2)
+            rows.append({
+                "Mã thành phẩm": fg,
+                "Tên thành phẩm": names.get(fg, ""),
+                "Nhu cầu": round(qty, 2),
+                "Tồn kho": s_wh,
+                "Tồn trên line": s_line,
+                "Còn phải làm": round(max(0.0, qty - avail), 2),
+            })
+        return rows
+
+    # ----------------------------------------------------------------- entry
+    async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        _REQ_TOKEN.set(((plan.get("auth") or {}) or {}).get("mes_token")
+                       or ((plan.get("auth") or {}) or {}).get("token"))
+        filters = plan.get("filters") or {}
+        factory = str(filters.get("factoryCode") or "FAC01")
+        date_from = str(filters.get("from") or "")
+        if not date_from:
+            from datetime import date as _date
+
+            date_from = _date.today().replace(day=1).isoformat()
+            logger.info("[SUPPLY] thieu moc thoi gian -> lay thang hien tai %s", date_from)
+        month = date_from[:7]
+
+        try:
+            fdef = (json.loads(os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}") or {}).get(factory.upper()) or {}
+        except Exception:
+            fdef = {}
+        from app.planner.factory_registry import api_code
+
+        mes_code = api_code(factory)
+        fpk = fdef.get("factoryPks") or f"{mes_code}-6"
+        common = {"factoryCode": mes_code, "factoryPks": fpk}
+
+        raw = str(plan.get("raw_query") or "").lower()
+
+        # "Ton kho thang 9": CHI can 3 bao cao ton, khong keo nhu cau / BOM / hang ve.
+        # Truoc day cau nay khong khop loai du lieu nao va bi mac dinh thanh SAN
+        # LUONG -> nguoi hoi ton kho nhan ve bang san xuat.
+        if str((plan.get("fixed_params") or {}).get("view") or "") == "stock":
+            wh_rows, line_rows, sup_rows = await asyncio.gather(
+                self._fetch(factory, "/stock-closing-report/search", {**common, "month": month}),
+                self._fetch(factory, "/line-stock-report/search", {**common, "month": month, "searchType": "line"}),
+                self._fetch(factory, "/supplier-stock-report/search", {**common, "month": month, "searchType": ""}),
+            )
+            return self._view_stock(wh_rows, line_rows, sup_rows, factory, raw)
+
+        # "du hang de GIAO cho khach" -> can cam ket giao (shipping), con lai lay
+        # ban ke hoach nhu cau da duyet.
+        use_shipping = bool(
+            __import__("re").search(r"(giao\s*h[àa]ng|giao\s*cho|kh[áa]ch\s*h[àa]ng|customer|shipping|xu[ấa]t\s*h[àa]ng)", raw)
+        )
+
+        need_src = (
+            self._fetch(factory, "/shipping/search-v2", {**common, "from": month, "to": month})
+            if use_shipping else
+            self._fetch(factory, "/demand/detail/search-v2",
+                        {**common, "month": month, "oldDemandVersion": "false", "state": "RUNNING"})
+        )
+        month_start = month + "-01"
+        from calendar import monthrange as _mr
+        _y, _m = int(month[:4]), int(month[5:7])
+        month_end = "%s-%02d" % (month, _mr(_y, _m)[1])
+        gr_rng = {"from": month_start, "to": month_end, "grStatuses": GR_STATUSES}
+
+        demand_rows, bom_rows, wh_rows, line_rows, sup_rows, gr_buy, gr_make, inbound_rows = await asyncio.gather(
+            need_src,
+            self._fetch(factory, "/bom/flatting-bom/search",
+                        {**common, "searchBy": "flatting-bom", "from": "2022-01-01", "to": "2099-12-31",
+                         "bomStatus": "APPROVED", "state": "RUNNING"}),
+            self._fetch(factory, "/stock-closing-report/search", {**common, "month": month}),
+            self._fetch(factory, "/line-stock-report/search", {**common, "month": month, "searchType": "line"}),
+            self._fetch(factory, "/supplier-stock-report/search", {**common, "month": month, "searchType": ""}),
+            self._fetch(factory, "/gr/purchase/search", {**common, **gr_rng}),
+            self._fetch(factory, "/gr/production/search", {**common, **gr_rng}),
+            # Quet RONG: from/to cua API la ngay TAO chung tu, khong phai ngay ve.
+            self._fetch(factory, "/inbound-delivery/search",
+                        {**common, "from": "2022-01-01", "to": "2099-12-31"}),
+        )
+
+        fg_demand, skipped = self._demand_by_fg(demand_rows, approved_only=not use_shipping)
+        if skipped:
+            logger.info("[SUPPLY] bo qua %d dong nhu cau (chua duyet hoac thieu ma thanh pham)", skipped)
+        source = "Kế hoạch giao hàng" if use_shipping else "Nhu cầu đã duyệt"
+
+        # Nha may khong lap ban nhu cau (DJVN) nhung co cam ket giao hang ->
+        # dung ban giao hang thay vi tra bang rong. Ghi ro nguon o cot "Nguồn".
+        if not fg_demand and not use_shipping and not demand_rows:
+            ship_rows = await self._fetch(factory, "/shipping/search-v2",
+                                          {**common, "from": month, "to": month})
+            fg_demand, _ = self._demand_by_fg(ship_rows, approved_only=False)
+            if fg_demand:
+                source = "Kế hoạch giao hàng"
+                logger.info("[SUPPLY] %s khong co ban nhu cau thang %s -> dung ke hoach giao hang",
+                            factory, month)
+
+        if not fg_demand:
+            # Rong vi LY DO CU THE -> noi that, dung de nguoi dung tuong he thong hong.
+            if demand_rows and skipped == len(demand_rows) and not use_shipping:
+                plan["_empty_note"] = (
+                    f"Tháng {month} có {len(demand_rows)} dòng nhu cầu nhưng **chưa dòng nào được duyệt** "
+                    "(đang ở trạng thái nháp), nên chưa cân đối vật tư được. "
+                    "Duyệt bản nhu cầu rồi hỏi lại giúp mình, hoặc hỏi theo kế hoạch giao hàng "
+                    "(\"đủ hàng để giao cho khách tháng này không\") vì bảng giao hàng không cần duyệt."
+                )
+            else:
+                plan["_empty_note"] = (
+                    f"Chưa có nhu cầu nào cho tháng {month} tại nhà máy này, nên chưa có gì để cân đối."
+                )
+            logger.info("[SUPPLY] %s", plan["_empty_note"])
+            return []
+
+        data = {
+            "fg_demand": fg_demand,
+            "bom": bom_rows,
+            "wh": self._stock_by_material(wh_rows),
+            "line": self._stock_by_material(line_rows),
+            "supplier": self._stock_by_material(sup_rows),
+            "names": self._material_names(wh_rows, line_rows, sup_rows, gr_buy, gr_make),
+            "transit": self._in_transit(inbound_rows, month_end),
+            "incoming": {
+                k: v for k, v in (
+                    lambda a, b: {m: a.get(m, 0.0) + b.get(m, 0.0) for m in set(a) | set(b)}
+                )(self._incoming_by_material(gr_buy), self._incoming_by_material(gr_make)).items()
+            },
+        }
+
+        view = str((plan.get("fixed_params") or {}).get("view") or "coverage")
+        rows = self._view_demand(data) if view == "demand" else self._view_coverage(data)
+        logger.info("[SUPPLY] %s thang %s: %d thanh pham (nguon: %s) -> %d dong ket qua",
+                    factory, month, len(fg_demand), source, len(rows))
+        for r in rows:
+            # Nguoi dung phai thay nhu cau lay tu dau moi tin duoc ket luan du/thieu.
+            r["Nguồn nhu cầu"] = source
+            r.setdefault("factoryCode", factory)
+        return rows
+
+
+_service: Optional[SupplyService] = None
+
+
+def get_supply_service() -> SupplyService:
+    global _service
+    if _service is None:
+        _service = SupplyService()
+    return _service

@@ -1,0 +1,90 @@
+# ============================================================================
+# Compose PRODUCTION cho server 113.161.32.179 (upload thành docker-compose.yml).
+# Khác bản dev:
+#   - Không build trên server: chỉ pull image từ Docker Hub (deploy.py build+push).
+#   - Chỉ frontend (18081) mở ra ngoài. Backend/model/redis/postgres khóa vào
+#     127.0.0.1 — server này công khai internet và đang chạy nhiều web khác.
+#     (Frontend nginx đã proxy /analyze /healthz về backend qua network nội bộ.)
+#   - restart: unless-stopped để sống qua reboot.
+# Cổng host đã đối chiếu với các service đang chạy trên server (2026-08-24):
+#   18081/19000/18080/16379/15432 đều trống.
+# ============================================================================
+services:
+  frontend:
+    build:
+      context: ./Frontend
+    image: dthausdockerhub/aichatbox:sun-frontend
+    container_name: sun_frontend
+    restart: unless-stopped
+    ports:
+      - "18081:80"
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ./Backend
+    image: dthausdockerhub/aichatbox:sun-backend
+    container_name: sun_backend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:19000:9000"
+    env_file:
+      - ./Backend/.env.docker
+    command: uvicorn app.main:app --host 0.0.0.0 --port 9000
+    depends_on:
+      - model
+      - redis
+      - postgres
+
+  model:
+    build:
+      context: ./Model
+    image: dthausdockerhub/aichatbox:sun-model
+    container_name: sun_model
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./Model:/models
+    command: >
+      --server
+      -m /models/qwen2-7b-instruct-q4_k_m.gguf
+      --host 0.0.0.0
+      --port 8080
+      -c 4096
+
+  redis:
+    image: redis:7-alpine
+    container_name: sun_redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: sun_postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15432:5432"
+    env_file:
+      - ./Backend/.env.docker
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis_data:
+  postgres_data:

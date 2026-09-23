@@ -2,6 +2,8 @@
 import React, { useMemo } from "react";
 import TopLinesChart from "./TopLinesChart.jsx";
 import ExportButton from "./ExportButton.jsx";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import CollapsibleTable from "./CollapsibleTable.jsx";
 import { DEFAULT_COLUMN_ORDER, getColumnTitle } from "../utils/columnI18n.js";
 import { getMetricColorClass, detectMetricType } from "../utils/tableHelpers.js";
@@ -388,7 +390,13 @@ export default function MessageBubble({ message, onDelete }) {
           ) : type === "chart" ? (
             <ChartMessage rows={message?.rows || []} decision={message?.decision || {}} locale={locale} chartSpec={message?.chartSpec || null} />
           ) : (
-            <div className="message-text">{message?.text || message?.content || ""}</div>
+            isUser ? (
+              <div className="message-text">{message?.text || message?.content || ""}</div>
+            ) : (
+              <div className="message-text md">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{message?.text || message?.content || ""}</ReactMarkdown>
+              </div>
+            )
           )}
         </div>
 

@@ -8,6 +8,7 @@
 .app-root[data-theme="dark"] {
   background: #000000;
   color: #ffffff;
+  min-height: 100vh;
 }
 
 .app-root[data-theme="dark"] .app-main {
@@ -133,8 +134,8 @@
 }
 
 .app-root[data-theme="dark"] .session-delete {
-    border-color: #fffffffc;
-  color: #fffffffc;
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #ef4444;
 }
 
 .app-root[data-theme="dark"] .session-delete:hover {

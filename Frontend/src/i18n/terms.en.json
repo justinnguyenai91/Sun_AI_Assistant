@@ -25,6 +25,14 @@
 
   "defectPpm": "Defect PPM",
 
+  "attainmentPct": "Achievement %",
+  "defectPct": "Defect %",
+  "yieldPct": "Yield %",
+  "oaPct": "OA %",
+  "opPct": "OP %",
+  "oqPct": "OQ %",
+  "oeePct": "OEE %",
+
   "productionStatus": "Production Status",
   "productionStatusCode": "Production Status Code",
   "statusCount": "Status Count",

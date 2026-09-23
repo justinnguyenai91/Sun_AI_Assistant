@@ -1,0 +1,370 @@
+"""Warehouse / Quality / Maintenance service (adapter: "wh").
+
+Joins the plan-vs-actual MES documents the customer provided on 2026-08-24:
+
+- /gr/purchase/search, /gr/production/search  — goods receipt (nhập kho)
+- /gi/shipping/search                          — goods issue (xuất kho)
+- /inspection/search                           — IQC / PQC / OQC
+- /pm-result/search                            — maintenance plan vs actual
+
+Date conventions (customer-approved model: one plan may be fulfilled over
+several actual days):
+- Aggregate views filter and bucket by the document's PLAN date (the search
+  APIs filter server-side on it). actual_qty on the document is the
+  accumulated actual regardless of which days it happened.
+- Per-day actual detail lives in /detail-stock/search per grNo/giNo and is
+  intentionally NOT swept in aggregates (N+1 on the MES); it is for future
+  document-level drill-down.
+
+Classification conventions:
+- GI partner type: supplier.type.name -> VENDOR / CUSTOMER / INTERNAL.
+- Inspection type: goodReceiptPlan.goodReceiptPlanType == PURCHASE -> IQC;
+  PRODUCTION -> OQC if material.materialType.name == "FINISHED GOOD" else PQC.
+- PM on-time: actualPMDate <= pmplanDate (done only when actualPMDate set).
+
+All HTTP goes through mes_gateway (concurrency cap, cache, single-flight).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+from typing import Any, Dict, List, Optional
+
+from . import data_notes, mes_gateway
+from .errors import MesAuthError
+
+logger = logging.getLogger(__name__)
+
+# Token RIENG cua user do MES truyen sang (che do per-request). Dung ContextVar
+# vi service la singleton dung chung cho moi request dang chay song song.
+from contextvars import ContextVar
+_REQ_TOKEN: ContextVar = ContextVar("mes_user_token", default=None)
+
+PAGE_SIZE = 500
+GR_GI_STATUSES = ["D019001", "D019002", "D019003", "D019004", "D019005", "D019007"]
+PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
+
+SCREEN_IDS = {
+    "/gr/purchase/search": ("PP01020103", "user.get"),
+    "/gr/production/search": ("PP01020103", "user.get"),
+    "/gi/shipping/search": ("PP01020104", "user.get"),
+    "/inspection/search": ("PP03010101", "user.create"),
+    "/pm-result/search": ("PP04040102", "user.create"),
+}
+
+
+def _month(d: str) -> str:
+    return str(d or "")[:7]
+
+
+def _code_name(obj: Any) -> str:
+    if isinstance(obj, dict):
+        return str(obj.get("name") or obj.get("code") or "")
+    return str(obj or "")
+
+
+class WhService:
+    def __init__(self) -> None:
+        try:
+            self._base_urls = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
+        except Exception:
+            self._base_urls = {}
+        self._prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
+        self._token = os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+
+    def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
+        screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))
+        return {
+            "Authorization": f"Bearer {token or _REQ_TOKEN.get() or self._token}",
+            "FeatureCode": feature,
+            "ScreenId": screen,
+            "Accept": "application/json, text/plain, */*",
+            "Origin": "http://113.161.32.179:9080",
+            "Referer": "http://113.161.32.179:9080/",
+            "User-Agent": "Mozilla/5.0 (sun-mes-assistant)",
+        }
+
+    async def _fetch(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
+        base = (self._base_urls.get(factory.upper()) or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
+        url = f"{base}{self._prefix}{path}"
+        items: List[dict] = []
+        max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
+        page = 0
+        while True:
+            q = {**params, "page": page, "size": PAGE_SIZE}
+            resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
+            if resp.status_code in (401, 403, 601):
+                try:
+                    detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
+                except Exception:
+                    detail = resp.text[:120]
+                raise MesAuthError(path, str(detail))
+            resp.raise_for_status()
+            d = resp.json()
+            data = d.get("data", d) if isinstance(d, dict) else d
+            if isinstance(data, list):
+                items.extend(data)
+                break
+            content = data.get("content") if isinstance(data, dict) else None
+            if content is None:
+                if data:
+                    items.append(data)
+                break
+            items.extend(content)
+            tp = data.get("totalPages") or 1
+            if page + 1 >= tp or not content:
+                break
+            page += 1
+            if page >= max_pages:
+                logger.warning(f"[WH] {path}: page cap {max_pages} hit, result truncated")
+                data_notes.mark_truncated(path, max_pages, int(tp) if tp else None)
+                break
+        logger.info(f"[WH] {path} factory={factory} -> {len(items)} records")
+        return items
+
+    # ---------------------------------------------------------- normalizers
+    @staticmethod
+    def _norm_gr(raw: List[dict], gr_kind: str) -> List[dict]:
+        out = []
+        for r in raw:
+            mat = r.get("material") or {}
+            sup = r.get("supplier") or {}
+            out.append({
+                "type": gr_kind,
+                "plan_id": r.get("planId") or "",
+                "doc_no": r.get("grNo") or "",
+                "material": mat.get("code") or "",
+                "material_name": mat.get("name") or "",
+                "partner": sup.get("code") or "",
+                "partner_type": _code_name((sup.get("type") or {})),
+                "plan_date": str(r.get("planDate") or ""),
+                "plan_qty": float(r.get("planQty") or 0),
+                "actual_qty": float(r.get("actualQty") or 0),
+                "status": _code_name(r.get("grStatus")),
+            })
+        return out
+
+    @staticmethod
+    def _norm_gi(raw: List[dict]) -> List[dict]:
+        out = []
+        for r in raw:
+            mat = r.get("material") or {}
+            sup = r.get("supplier") or {}
+            out.append({
+                "plan_id": r.get("planId") or "",
+                "doc_no": r.get("giNo") or "",
+                "material": mat.get("code") or "",
+                "material_name": mat.get("name") or "",
+                "partner": sup.get("code") or "",
+                "partner_type": _code_name((sup.get("type") or {})) or "?",
+                "plan_date": str(r.get("planDate") or ""),
+                "plan_qty": float(r.get("planQty") or 0),
+                "actual_qty": float(r.get("actualQty") or 0),
+                "status": _code_name(r.get("giStatus")),
+            })
+        return out
+
+    @staticmethod
+    def _norm_inspection(raw: List[dict]) -> List[dict]:
+        out = []
+        for r in raw:
+            grp = r.get("goodReceiptPlan") or {}
+            mat = grp.get("material") or {}
+            gr_plan_type = str(grp.get("goodReceiptPlanType") or "").upper()
+            mat_type = _code_name(mat.get("materialType")).upper()
+            if gr_plan_type == "PURCHASE":
+                qc_type = "IQC"
+            elif mat_type == "FINISHED GOOD":
+                qc_type = "OQC"
+            else:
+                qc_type = "PQC"
+            out.append({
+                "qc_type": qc_type,
+                "doc_no": grp.get("grNo") or "",
+                "material": mat.get("code") or "",
+                "model": mat.get("modelCode") or "",
+                "plan_date": str(grp.get("planDate") or ""),
+                "qty": float(r.get("qty") or 0),
+                "ng_qty": float(r.get("ngQty") or 0),
+                "sample_qty": float(r.get("sampleQty") or 0),
+                "result": _code_name(r.get("qcResult")) or "PENDING",
+            })
+        return out
+
+    @staticmethod
+    def _norm_pm(raw: List[dict]) -> List[dict]:
+        out = []
+        for r in raw:
+            me = r.get("maintenanceEquipment") or {}
+            eq = me.get("equipmentID") or {}
+            ps = me.get("pmSchedule") or {}
+            plan_d = str(r.get("pmplanDate") or "")
+            act_d = str(r.get("actualPMDate") or "")
+            out.append({
+                "pm_no": r.get("pmNo") or "",
+                "equipment": eq.get("code") or "",
+                "equipment_name": eq.get("name") or "",
+                "pm_type": _code_name(ps.get("pmType")),
+                "pm_cycle": _code_name(ps.get("pmCycle")),
+                "plan_date": plan_d,
+                "actual_date": act_d,
+                "done": bool(act_d),
+                "on_time": bool(act_d) and bool(plan_d) and act_d <= plan_d,
+                "status": _code_name(r.get("approvalStatus")),
+            })
+        return out
+
+    # ---------------------------------------------------------- aggregation
+    @staticmethod
+    def _key(row: dict, dims: List[str]) -> tuple:
+        return tuple(row.get(d, "") for d in dims)
+
+    @staticmethod
+    def _bucket(rows: List[dict], dims: List[str]) -> Dict[tuple, List[dict]]:
+        for r in rows:
+            r["month"] = _month(r.get("plan_date"))
+            r["date"] = r.get("plan_date")
+        groups: Dict[tuple, List[dict]] = {}
+        for r in rows:
+            groups.setdefault(tuple(r.get(d, "") for d in dims), []).append(r)
+        return groups
+
+    def _view_grgi(self, rows: List[dict], dims: List[str], allowed: List[str]) -> List[dict]:
+        dims = [d for d in dims if d in allowed] or [d for d in ("type", "partner_type") if d in allowed][:1] or ["month"]
+        if "month" not in dims and "date" not in dims:
+            dims = dims + ["month"]
+        out = []
+        for k, g in sorted(self._bucket(rows, dims).items()):
+            plan = sum(x["plan_qty"] for x in g)
+            act = sum(x["actual_qty"] for x in g)
+            row = dict(zip(dims, k))
+            row.update({
+                "docs": len(g),
+                "plan_qty": round(plan, 1),
+                "actual_qty": round(act, 1),
+                "fulfillment_pct": round(act / plan * 100, 2) if plan else None,
+            })
+            out.append(row)
+        return out
+
+    def _view_inspection(self, rows: List[dict], dims: List[str]) -> List[dict]:
+        allowed = ["qc_type", "month", "date", "model", "material", "result"]
+        dims = [d for d in dims if d in allowed] or ["qc_type"]
+        if "month" not in dims and "date" not in dims:
+            dims = dims + ["month"]
+        out = []
+        for k, g in sorted(self._bucket(rows, dims).items()):
+            qty = sum(x["qty"] for x in g)
+            ng = sum(x["ng_qty"] for x in g)
+            judged = [x for x in g if x["result"] in ("PASS", "FAIL")]
+            passed = [x for x in judged if x["result"] == "PASS"]
+            row = dict(zip(dims, k))
+            row.update({
+                "checks": len(g),
+                "qty": round(qty, 1),
+                "ng_qty": round(ng, 1),
+                "ng_rate_pct": round(ng / qty * 100, 3) if qty else None,
+                "pass_rate_pct": round(len(passed) / len(judged) * 100, 2) if judged else None,
+            })
+            out.append(row)
+        return out
+
+    def _view_pm(self, rows: List[dict], dims: List[str]) -> List[dict]:
+        allowed = ["month", "date", "equipment", "pm_type", "pm_cycle", "status"]
+        dims = [d for d in dims if d in allowed] or ["month"]
+        out = []
+        for k, g in sorted(self._bucket(rows, dims).items()):
+            done = [x for x in g if x["done"]]
+            on_time = [x for x in g if x["on_time"]]
+            row = dict(zip(dims, k))
+            row.update({
+                "planned": len(g),
+                "done": len(done),
+                "done_rate_pct": round(len(done) / len(g) * 100, 2) if g else None,
+                "on_time": len(on_time),
+                "on_time_rate_pct": round(len(on_time) / len(done) * 100, 2) if done else None,
+            })
+            out.append(row)
+        return out
+
+    # ---------------------------------------------------------------- entry
+    async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        _REQ_TOKEN.set(((plan.get("auth") or {}) or {}).get("mes_token")
+                       or ((plan.get("auth") or {}) or {}).get("token"))
+        filters = plan.get("filters") or {}
+        factory = str(filters.get("factoryCode") or "FAC01")
+        date_from = str(filters.get("from") or "")
+        date_to = str(filters.get("to") or "")
+        if not date_from or not date_to:
+            # Unparseable/missing range: default to the current month instead of failing.
+            from datetime import date as _date
+            today = _date.today()
+            date_from = date_from or today.replace(day=1).isoformat()
+            date_to = date_to or today.isoformat()
+            logger.info("[WH] missing time range, defaulting to current month %s..%s", date_from, date_to)
+        view = str((plan.get("fixed_params") or {}).get("view") or "gr")
+        gb = plan.get("group_by")
+        dims = [gb] if isinstance(gb, str) else [str(x) for x in (gb or [])]
+        try:
+            fdef = (json.loads(os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}") or {}).get(factory.upper()) or {}
+        except Exception:
+            fdef = {}
+        # factory = routing key (TMS/FAC01_PROD/...); MES chỉ hiểu mã gốc FAC01/DJVN1.
+        from app.planner.factory_registry import api_code
+        mes_code = api_code(factory)
+        fpk = fdef.get("factoryPks") or f"{mes_code}-6"
+        common = {"factoryCode": mes_code, "factoryPks": fpk, "from": date_from, "to": date_to}
+        raw = str(plan.get("raw_query") or "").lower()
+
+        if view == "gr":
+            purchase, production = await asyncio.gather(
+                self._fetch(factory, "/gr/purchase/search", {**common, "grStatuses": GR_GI_STATUSES}),
+                self._fetch(factory, "/gr/production/search", {**common, "grStatuses": GR_GI_STATUSES}),
+            )
+            rows = self._norm_gr(purchase, "PURCHASE") + self._norm_gr(production, "PRODUCTION")
+            # "nhập kho mua hàng" / "nhập kho sản xuất" narrow the type
+            if re.search(r"mua\s*h[àa]ng|purchase", raw):
+                rows = [r for r in rows if r["type"] == "PURCHASE"]
+            elif re.search(r"s[ảa]n\s*xu[ấa]t|production|inhouse", raw):
+                rows = [r for r in rows if r["type"] == "PRODUCTION"]
+            result = self._view_grgi(rows, dims, ["type", "month", "date", "material", "partner", "partner_type", "status"])
+        elif view == "gi":
+            raw_gi = await self._fetch(factory, "/gi/shipping/search", {**common, "giStatuses": GR_GI_STATUSES})
+            rows = self._norm_gi(raw_gi)
+            m = re.search(r"vendor|nh[àa]\s*cung\s*c[ấa]p|gia\s*c[ôo]ng|outsourc", raw)
+            if m:
+                rows = [r for r in rows if r["partner_type"] == "VENDOR"]
+            elif re.search(r"kh[áa]ch\s*h[àa]ng|customer", raw):
+                rows = [r for r in rows if r["partner_type"] == "CUSTOMER"]
+            elif re.search(r"n[ộo]i\s*b[ộo]|internal", raw):
+                rows = [r for r in rows if r["partner_type"] == "INTERNAL"]
+            result = self._view_grgi(rows, dims, ["partner_type", "partner", "month", "date", "material", "status"])
+        elif view == "inspection":
+            raw_ins = await self._fetch(factory, "/inspection/search", common)
+            rows = self._norm_inspection(raw_ins)
+            m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
+            if m:
+                rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
+            result = self._view_inspection(rows, dims)
+        elif view == "pm":
+            raw_pm = await self._fetch(factory, "/pm-result/search", {**common, "approvalStatuses": PM_APPROVAL_STATUSES})
+            result = self._view_pm(self._norm_pm(raw_pm), dims)
+        else:
+            raise ValueError(f"unknown wh view: {view}")
+
+        for r in result:
+            r.setdefault("factoryCode", factory)
+        return result
+
+
+_service: Optional[WhService] = None
+
+
+def get_wh_service() -> WhService:
+    global _service
+    if _service is None:
+        _service = WhService()
+    return _service
