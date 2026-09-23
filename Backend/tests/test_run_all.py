@@ -284,6 +284,47 @@ try:
     check("12 khong traceback", "Traceback" not in txt)
     pid = read_pid(p_run)
     check("12 bo cham da chet", pid is not None and gone_within(pid, 3))
+
+    # 13 (B20 a). Tran RAM: bo xin 12 GB bi tu choi ngay (RLIMIT_AS 8 GB, khong cham RAM that) -> TRAN RAM;
+    # chau thua ke tran; bo binh thuong van OK
+    if os.name != "nt":
+        hog = fake("hog13", "x = bytearray(12 << 30)\nprint('DAT — 0 loi')")
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = ra._run("hog13", hog, t, [], timeout=60, grace=2)
+        check("13 bo xin 12 GB -> HONG, TRAN RAM (%s)" % r["score"], not r["ok"] and r["score"] == "TRAN RAM")
+        lim13 = os.path.join(t, "lim13")
+        grand = fake("grand13", "import resource\nopen(%r, 'w').write(str(resource.getrlimit(resource.RLIMIT_AS)[0]))"
+                     % lim13)
+        kid = fake("kid13", "subprocess.run([sys.executable, %r])\nprint('DAT — 0 loi')" % grand[0])
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = ra._run("kid13", kid, t, [], timeout=60, grace=2)
+        got = open(lim13).read() if os.path.exists(lim13) else None
+        check("13 chau thua ke tran 8 GB (%s)" % got, r["ok"] and got == str(ra.MEM_LIMIT_GB << 30))
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = ra._run("hog13-khong-tran", fake("ok13", "print('DAT — 0 loi')"), t, [], timeout=60, mem_gb=None)
+        check("13 mem_gb=None van chay", r["ok"])
+
+    # 14 (B20 b). Log dai: chi giu 1 MB cuoi trong RAM, nhung dong SAI o DAU log van lam bo HONG
+    lg = os.path.join(t, "log14.txt")
+    with open(lg, "w", encoding="utf-8", newline="") as f:
+        f.write("SAI  o dau\r\n" + ("x" * 99 + "\n") * 30000 + "y" * 200000 + "\nDAT — 0 loi\n")
+    tail14, sai14 = ra._read_log(lg)
+    check("14 _read_log giu <= 1 MB + dong ghi chu (%d)" % len(tail14), len(tail14) <= (1 << 20) + 100)
+    check("14 dem SAI tren ca file (%d)" % sai14, sai14 == 1)
+    check("14 dong x dai giua dong khong dem nham", "bo " in tail14 and tail14.rstrip().endswith("DAT — 0 loi"))
+    # Nguyen nhan sap tmux 22/09, 23/09: log la symlink toi /dev/full (ca r5) -> doc ra so 0 vo tan
+    for dev in ("/dev/full", "/dev/zero"):
+        if os.path.exists(dev):
+            ln14 = os.path.join(t, "ln14" + dev.replace("/", "_"))
+            os.symlink(dev, ln14)
+            t14 = time.time()
+            tail_d, sai_d = ra._read_log(ln14)
+            check("14 log -> %s: tra ngay, khong doc (%.2fs, %d ky tu)" % (dev, time.time() - t14, len(tail_d)),
+                  time.time() - t14 < 2 and len(tail_d) < 200 and sai_d == 0)
+    big14 = fake("big14", "print('SAI  som')\nfor i in range(40000):\n    print('z' * 99)\nprint('DAT — 0 loi')")
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = ra._run("big14", big14, t, [], timeout=60)
+    check("14 bo ma 0 co SAI o dau log 4 MB -> HONG (%s)" % r["score"], not r["ok"] and r["score"] == "1 SAI")
 finally:
     shutil.rmtree(t, ignore_errors=True)
 

@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,24 @@ UNIT = [
 TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
 GRACE_SECS = 60
+# Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36
+# mot tien trinh python cua tang 1 phinh toi total-vm 57,5 GB, nhan giet no va keo sap ca tmux. Co tran,
+# bo vuot chet rieng (MemoryError / bi giet) va bao HONG. Bo nang nhat do duoc < 1 GB -> 8 GB rat rong.
+MEM_LIMIT_GB = 8
+# Log moi bo chi giu phan cuoi trong RAM (dong SAI van dem tren ca file, doc tung dong)
+LOG_TAIL_BYTES = 1 << 20
+# Dat tran roi execv chinh lenh cua bo: cung pid (killpg theo nhom khong doi), khong can preexec_fn
+# (khong an toan khi run_all chay nhieu luong)
+_LAUNCH = ("import os, resource, sys\n"
+           "n = int(sys.argv[1])\n"
+           "resource.setrlimit(resource.RLIMIT_AS, (n, n))\n"
+           "os.execv(sys.argv[2], sys.argv[2:])\n")
+
+
+def _limited(argv: list, mem_bytes) -> list:
+    if not mem_bytes or os.name == "nt":
+        return argv
+    return [sys.executable, "-c", _LAUNCH, str(int(mem_bytes))] + argv
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
     ("Eval C — ranh giới", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_c.yaml"]),
@@ -115,14 +134,18 @@ def _score(out: str) -> str:
 _SAI_RX = re.compile(r"^SAI ", re.M)
 
 
-def _verdict(rc, out: str, late: bool, stopped: bool):
-    """(ok, diem). Ma 0 chua du: dong `SAI ` hay khong doc duoc diem ("?") deu la HONG."""
+def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
+    """(ok, diem). Ma 0 chua du: dong `SAI ` hay khong doc duoc diem ("?") deu la HONG.
+
+    `sai` = so dong SAI dem tren ca log (khi `out` chi la phan cuoi); None -> dem trong `out`.
+    """
     if late:
         return False, "QUA GIO"
     score = _score(out)
     ok = rc == 0
     if ok:
-        sai = len(_SAI_RX.findall(out))
+        if sai is None:
+            sai = len(_SAI_RX.findall(out))
         if sai:
             return False, "%d SAI" % sai
         if score == "?":
@@ -219,15 +242,42 @@ def _stop_procs(procs: list, grace: float) -> None:
             pass
 
 
-def _read_log(path: str) -> str:
+def _read_log(path: str, keep: int = LOG_TAIL_BYTES):
+    """(phan cuoi toi `keep` byte, so dong bat dau `SAI ` tren CA file).
+
+    Khong doc ca file vao RAM: bo in vo han (hay chau con ghi sau khi bo thoat) lam log to tuy y.
+    Dem SAI tung dong (readline co gioi han) de dong SAI o dau log dai van lam bo HONG.
+    Chi doc FILE THUONG va chi toi kich thuoc luc mo: 22/09 va 23/09 ca r5 (test_b03sb_kiemthu) tro log
+    vao /dev/full — doc no ra so 0 vo tan, f.read() cu phinh toi 57,5 GB va keo sap tmux.
+    """
+    sai = 0
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return "(log khong phai file thuong — khong doc)\n", 0
+            size, done, at_start = st.st_size, 0, True
+            while done < size:
+                ln = f.readline(min(65536, size - done))
+                if not ln:
+                    break
+                done += len(ln)
+                # \r, \r\n, \n deu la het dong — giong _SAI_RX tren van ban doc voi newline=None
+                for i, piece in enumerate(ln.split(b"\r")):
+                    if (i > 0 or at_start) and piece.startswith(b"SAI "):
+                        sai += 1
+                at_start = ln.endswith(b"\n") or ln.endswith(b"\r")
+            f.seek(max(0, size - keep))
+            tail = f.read(min(keep, size)).decode("utf-8", errors="replace")
+        if size > keep:
+            tail = "...(bo %d byte dau cua log, giu %d byte cuoi)\n" % (size - keep, keep) + tail
+        return tail, sai
     except OSError:
-        return ""
+        return "", sai
 
 
-def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: float = GRACE_SECS) -> dict:
+def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: float = GRACE_SECS,
+         mem_gb=MEM_LIMIT_GB) -> dict:
     t0 = time.time()
     kw = {} if os.name == "nt" else {"start_new_session": True}
     # Log ra file thay vi ong: chau tach session (setsid) con giu fd thi ong khong bao gio EOF va
@@ -241,7 +291,8 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
             if _STOP.is_set():
                 return {"title": title, "ok": False, "score": "DA DUNG", "secs": 0.0}
             with open(so_path, "wb") as fo, open(se_path, "wb") as fe:
-                p = subprocess.Popen([sys.executable] + cmd + extra, cwd=cwd, stdout=fo, stderr=fe,
+                argv = _limited([sys.executable] + cmd + extra, (mem_gb or 0) * (1 << 30))
+                p = subprocess.Popen(argv, cwd=cwd, stdout=fo, stderr=fe,
                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **kw)
             _LIVE.add(p)
         late = False
@@ -266,13 +317,17 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
         finally:
             with _LIVE_LOCK:
                 _LIVE.discard(p)
-        out = _read_log(so_path) + _read_log(se_path)
+        (so, sai_o), (se, sai_e) = _read_log(so_path), _read_log(se_path)
+        out, sai = so + se, sai_o + sai_e
     finally:
         shutil.rmtree(logd, ignore_errors=True)
     if late:
         out = out.rstrip() + "\n\nQUA GIO: dung sau %.0f s (thoi han %.0f s = %.1f phut)" % (
             time.time() - t0, timeout, timeout / 60)
-    ok, score = _verdict(p.returncode, out, late, _STOP.is_set())
+    ok, score = _verdict(p.returncode, out, late, _STOP.is_set(), sai)
+    if not late and p.returncode != 0 and mem_gb and "MemoryError" in out:
+        ok, score = False, "TRAN RAM"
+        out = out.rstrip() + "\n\nHONG: vuot tran bo nho %s GB (RLIMIT_AS) — xem traceback MemoryError o tren" % mem_gb
     if not ok and score.endswith(" SAI"):
         out = out.rstrip() + "\n\nHONG: ma thoat 0 nhung co %s dong bat dau 'SAI '" % score.split()[0]
     elif not ok and p.returncode == 0 and score == "?":
