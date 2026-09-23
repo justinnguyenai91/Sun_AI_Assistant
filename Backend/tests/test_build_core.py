@@ -73,12 +73,12 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("7 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+check("8 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                         "fact_work_calendar", "fact_inspection", "fact_defect",
-                                        "fact_stock_month"))
-check("14 bang tat ca", len(bc.ALL_TABLES) == 14 and len(set(bc.ALL_TABLES)) == 14)
-check("danh sach cot cam 20 ten", len(bc.FORBIDDEN_COLUMNS) == 20
-      and {"i_tax_address", "i_full_name"} <= bc.FORBIDDEN_COLUMNS)
+                                        "fact_stock_month", "fact_stock_move"))
+check("15 bang tat ca", len(bc.ALL_TABLES) == 15 and len(set(bc.ALL_TABLES)) == 15)
+check("danh sach cot cam 23 ten", len(bc.FORBIDDEN_COLUMNS) == 23
+      and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 check("EXPECTED_TYPES chi tro bang fact co that",
       all(k.split(".", 1)[0] in bc.FACT_TABLES for k in bc.EXPECTED_TYPES))
 check("scan qty/date/shift bat buoc khac NULL",
@@ -119,10 +119,12 @@ check("bang su kien chi bo DELETED, giu HIDDEN", bc.STATE_LIVE == "i_state <> 'D
 check("scan van giu final_yn/chua huy", "final_yn = 'Y'" in bc.SCAN_FILTER and "i_cancel_time IS NULL" in bc.SCAN_FILTER)
 check("po_no/model_code khong con la khoa bat buoc cua scan",
       not {"po_no", "model_code"} & set(bc.FACT_NOT_NULL["fact_production_scan"]))
-check("DATE_HINT la lenh dan-la-chay cho ca 5 cot ngay (ca work_date cua lich)",
+check("DATE_HINT la lenh dan-la-chay cho ca 7 cot ngay (ca work_date cua lich, ngay nhap/xuat)",
       all(("public.%s" % t) in bc.DATE_HINT and c in bc.DATE_HINT for t, _k, c in bc.DATE_COLS)
       and ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date") in bc.DATE_COLS
-      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 9
+      and ("t_good_receipt_result", "gr_result_id", "i_good_receipt_date") in bc.DATE_COLS
+      and ("t_good_issue_result", "gi_result_id", "i_good_issue_date") in bc.DATE_COLS
+      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 11
       and "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" in bc.DATE_HINT)
 # B03e1: bon bang ton co cot thang 'YYYY-MM' -> lenh tim dung regex THANG, va regex do la dung chuoi
 # core_70 dung de chan (lech nhau thi lenh goi y khong tim ra dong lam hong lan dung)
@@ -150,14 +152,14 @@ files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
-                "core_70_stock.sql", "core_99_swap.sql"])
+                "core_70_stock.sql", "core_80_move.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 10 file", all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 11 file", all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -173,8 +175,9 @@ check("khong tu mo/dong transaction trong SQL",
 created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
-# fact_defect gop hai nhanh UNION ALL -> 15 lan cho 14 bang (fact_stock_month dat factory o cau ngoai)
-check("14 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 15)
+# fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 17 lan cho 15 bang (fact_stock_month dat factory o
+# cau ngoai)
+check("15 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 17)
 
 
 def _code_of(name):
@@ -472,6 +475,76 @@ check("stock: NOT NULL/kieu cot",
 for a, b, want in (("1.5", "1.5000001", False), ("1.5", "1.500002", True), ("NaN", "NaN", False),
                    ("NaN", "1", True), ("Infinity", "Infinity", False), ("<NULL>", "0", True), ("0", "0", False)):
     check("_qty_differs(%r, %r) -> %s" % (a, b, want), bc._qty_differs(a, b) == want)
+# B03e2a: nhap/xuat theo nhan
+_mv = re.sub(r"\s+", " ", _code_of("core_80_move.sql"))
+check("move: 2 nguon, bi danh, khoa, ngay da chot",
+      bc.MOVE_TABLE == "fact_stock_move" and bc.MOVE_TABLE in bc.FACT_TABLES
+      and bc.MOVE_SOURCE == {"GR": ("t_good_receipt_result", "r", "gr_result_id", "r.i_good_receipt_date::date"),
+                             "GI": ("t_good_issue_result", "g", "gi_result_id", "g.i_good_issue_date::date")}
+      and bc.MOVE_TYPES == {"GR": ("purchase", "production"), "GI": ("shipping", "production")})
+check("move_filter TMS chi bo DELETED", bc.move_filter("GR", "FAC01") == "r.i_state <> 'DELETED'"
+      and bc.move_filter("GI", "FAC01") == "g.i_state <> 'DELETED'")
+check("move_filter DJVN = bo DELETED + moc theo ngay cua chinh dong, NULL di qua",
+      bc.move_filter("GR", "DJVN1") == "r.i_state <> 'DELETED' AND (r.i_good_receipt_date::date IS NULL OR "
+                                       "r.i_good_receipt_date::date >= DATE '2026-06-01')"
+      and bc.move_filter("GI", "DJVN1") == "g.i_state <> 'DELETED' AND (g.i_good_issue_date::date IS NULL OR "
+                                          "g.i_good_issue_date::date >= DATE '2026-06-01')")
+for _k in ("XX", "gr", None):
+    try:
+        bc.move_filter(_k, "FAC01")
+        check("move_filter kind la %r phai CoreError" % (_k,), False)
+    except bc.CoreError:
+        pass
+bc.GO_LIVE_MONTH["DJVN1"] = "2026-6"
+try:
+    bc.move_filter("GR", "DJVN1")
+    check("move_filter moc sai phai CoreError", False)
+except bc.CoreError:
+    pass
+bc.GO_LIVE_MONTH.clear()
+bc.GO_LIVE_MONTH.update(_gl0)
+check("move: moi nhanh loc bang bien psql, ngay trung MOVE_SOURCE",
+      "from public.t_good_receipt_result r where :gr_filter )" in _mv and "where :gi_filter;" in _mv
+      and _mv.count(":gr_filter") == 1 and _mv.count(":gi_filter") == 1
+      and "r.i_good_receipt_date::date as date" in _mv and "g.i_good_issue_date::date," in _mv
+      and _mv.count("union all") == 1)
+# Nhan nhap khong trung: loc (CTE co :gr_filter) TRUOC, khu SAU; nhan NULL khong khu
+check("move: khu nhan nhap trung sau khi loc, giu id nho nhat",
+      "row_number() over (partition by r.label_id order by r.gr_result_id) as rn from public.t_good_receipt_result r "
+      "where :gr_filter" in _mv and "where r.rn = 1 or r.label_id is null union all" in _mv
+      and "label_id" not in _mv.split("union all", 1)[1])
+check("move: qty numeric o ca hai nhanh, move_type theo bang con",
+      "r.i_good_receipt_qty::numeric as qty" in _mv and "g.gi_qty::numeric," in _mv
+      and "when pu.i_gr_plan_id is not null then 'purchase' when pg.i_gr_plan_id is not null then 'production' end" in _mv
+      and "when sh.i_gi_plan_id is not null then 'shipping' when pg.i_gi_plan_id is not null then 'production' end" in _mv)
+check("move: vat tu noi theo id bigint (khong i_material_id), don vi qua t_md_uom nhu buoc cu",
+      _mv.count("on m.i_material_master_id = p.material_id and m.i_factory_code = p.material_factory_code") == 2
+      and "i_material_id" not in _mv
+      and _mv.count("on u.i_uom_id = m.i_main_unit and u.i_factory_code = m.main_i_factory_code "
+                    "and u.i_state <> 'deleted'") == 2
+      and _mv.count("nullif(upper(trim(u.i_code)), '')") == 2)
+check("move: khong lay gia/ty gia/duyet/html/ghi chu/nguoi ghi",
+      not re.search(r"exchangerate|\bcurrency\b|i_exchange_rate|i_nat_currency|approval|html_content|remark|i_usr_log|"
+                    r"i_unit_price|i_person_in_charge", _mv))
+check("move: NOT NULL vat tu/move_type, KHONG date/qty (dong nhap thieu ngay la that, cho B03e2b)",
+      bc.FACT_NOT_NULL["fact_stock_move"] == ("src_id", "kind", "move_type", "material_code")
+      and bc.EXPECTED_TYPES["fact_stock_move.qty"] == {"numeric"}
+      and bc.EXPECTED_TYPES["fact_stock_move.date"] == {"date"})
+_mc = bc._move_keys_sql.__code__
+check("move: --check doc lap khong dung move_filter / moc chung / STATE_LIVE / core_80 %s" % (_mc.co_names,),
+      not {"move_filter", "go_live_cond", "_fact_go_live", "fact_filter", "STATE_LIVE", "load_sql", "SQL_DIR",
+           "_move_raw_count_sql"} & set(_mc.co_names)
+      and not any("row_number" in c for c in _mc.co_consts if isinstance(c, str) and c != bc._move_keys_sql.__doc__))
+_seen = []
+lr.psql = lambda sql, db=None: _seen.append(sql) or ["n|0|0"]
+try:
+    bc._psql(bc._move_keys_sql("DJVN1"), "raw_djvn_20260920")
+finally:
+    lr.psql = _psql0
+check("move: --check doc lap co moc DJVN, loc DELETED truoc ::date",
+      "WHERE x.dt IS NULL OR x.dt >= DATE '2026-06-01'" in _seen[0]
+      and "WHERE i_state NOT IN ('DELETED')), gr1 AS MATERIALIZED" in _seen[0]
+      and "x.dt >=" not in bc._move_keys_sql("FAC01"))
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -1463,8 +1536,8 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 14 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                    "WHERE table_schema='mes_core'", tms)) == 14)
+        check("sau loi van du 15 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
+                                                    "WHERE table_schema='mes_core'", tms)) == 15)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:

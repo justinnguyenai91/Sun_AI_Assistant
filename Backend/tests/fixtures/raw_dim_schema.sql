@@ -1133,6 +1133,225 @@ CREATE TABLE public.t_md_uom (
 
 
 --
+-- Name: t_good_issue_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_good_issue_result (
+    gi_result_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    gi_qty double precision,
+    bin_id bigint,
+    bin_factory_code character varying(255),
+    i_gi_plan_id bigint,
+    gi_plan_factory_code character varying(255),
+    label_id bigint,
+    label_factory_code character varying(255),
+    operation_type character varying(255),
+    i_good_issue_date character varying(255),
+    label_no character varying(255),
+    label_detail_id bigint,
+    label_detail_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_good_receipt_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_good_receipt_result (
+    gr_result_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    lot_no character varying(255),
+    bin_id bigint,
+    bin_factory_code character varying(255),
+    i_gr_plan_id bigint,
+    gr_plan_factory_code character varying(255),
+    label_id bigint,
+    label_factory_code character varying(255),
+    operation_type character varying(255),
+    i_good_receipt_date character varying,
+    i_good_receipt_qty numeric,
+    label_no character varying,
+    label_detail_id bigint,
+    label_detail_factory_code character varying
+);
+
+
+--
+-- Name: t_md_bin; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_bin (
+    i_bin_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    i_capa_litmit integer,
+    i_person_in_charge character varying(255),
+    i_remark character varying(255),
+    i_zone_id bigint,
+    zone_i_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_good_issue_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_good_issue_plan (
+    i_gi_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    actual_qty double precision,
+    gi_no character varying(255),
+    html_content oid,
+    order_no character varying(255),
+    plan_date character varying(255) NOT NULL,
+    plan_id character varying(255),
+    plan_qty double precision NOT NULL,
+    remark character varying(255),
+    teco_remark character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    app_status character varying(255),
+    gi_status character varying(255),
+    gi_type character varying(255) NOT NULL,
+    material_id bigint,
+    material_factory_code character varying(255),
+    teco character varying(255)
+);
+
+
+--
+-- Name: t_md_good_receipt_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_good_receipt_plan (
+    i_gr_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    actual_qty double precision,
+    gr_no character varying(255),
+    html_content oid,
+    order_no character varying(255),
+    plan_date character varying(255) NOT NULL,
+    plan_id character varying(255),
+    plan_qty double precision NOT NULL,
+    remark character varying(255),
+    teco_remark character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    app_status character varying(255),
+    gr_status character varying(255),
+    gr_type character varying(255) NOT NULL,
+    material_id bigint,
+    material_factory_code character varying(255),
+    teco character varying(255)
+);
+
+
+--
+-- Name: t_md_production_gi_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_production_gi_plan (
+    i_gi_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    line_id bigint,
+    line_factory_code character varying(255),
+    i_prod_order_id bigint,
+    prod_order_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_production_gr_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_production_gr_plan (
+    i_gr_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    line_id bigint,
+    line_factory_code character varying(255),
+    prod_order_id bigint,
+    prod_order_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_purchase_gr_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_purchase_gr_plan (
+    pur_order_no character varying(255),
+    i_gr_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    supplier_id bigint,
+    supplier_factory_code character varying(255),
+    i_purchase_order_detail_id bigint,
+    i_purchase_order_detail_factory_code character varying(255),
+    i_currency character varying(255),
+    i_exchange_rate double precision,
+    i_nat_currency character varying(255),
+    i_gr_planning_factory_code character varying(255),
+    i_gr_planning_id bigint
+);
+
+
+--
+-- Name: t_md_shipping_gi_plan; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_shipping_gi_plan (
+    so_no character varying(255),
+    i_gi_plan_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    supplier_id bigint,
+    supplier_factory_code character varying(255),
+    i_purchase_order_id bigint,
+    purchase_order_factory_code character varying(255),
+    i_shipping_forecast_id bigint,
+    shipping_forecast_factory_code character varying(255),
+    biz_object_type character varying(255),
+    i_purchase_order_detail_id bigint,
+    i_purchase_order_detail_factory_code character varying(255),
+    exchangerate numeric(19,2),
+    currency character varying(255),
+    i_unit_price numeric(19,2)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

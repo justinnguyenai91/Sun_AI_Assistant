@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 5 bo "nang" dung mes_core — moi lan sua (~3 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 6 bo "nang" dung mes_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
@@ -58,6 +58,7 @@ UNIT = [
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
     ("Dựng mes_core — dừng máy/lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_klm.py"], "nang"),
     ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "nang"),
+    ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
