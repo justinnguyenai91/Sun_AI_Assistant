@@ -3,7 +3,8 @@
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
-  python -m app.dw.build_core --check          # kiem mes_core: du bang, khong cot cam, so dong khop raw
+  python -m app.dw.build_core --check          # kiem mes_core: du bang, khong cot cam, so dong khop raw,
+                                               # role sun_reader chi doc duoc mes_core (B27b)
 
 mes_core nam TRONG tung DB raw (khong dblink/fdw): cau hoi doc mot DB la du. SQL nam o
 app/dw/sql/core_*.sql, noi theo ten, chay qua `docker exec -i sun_dw psql -f -` trong MOT
@@ -440,6 +441,23 @@ EXPECTED_TYPES = {
     "fact_stock_onhand.before_go_live": frozenset({"boolean"}),
 }
 
+# B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
+# Ten hang, ghep thang vao SQL: khong bao gio lay tu dau vao.
+READER_ROLE = "sun_reader"
+READER_PW_ENV = "DW_READER_PASSWORD"
+READER_TIMEOUT = 120
+_READER_WARNED = []  # canh bao thieu mat khau mot lan moi tien trinh (test goi build_db hang chuc lan)
+# Noi vao cuoi kich ban dung, SAU RENAME va TRUOC COMMIT: cung transaction nen khong co khoang mes_core moi da
+# hien ma chua cap quyen. mes_core bi DROP/tao lai moi lan dung -> GRANT lai tuong minh moi lan (khong dung
+# ALTER DEFAULT PRIVILEGES toan cuc: se cap quyen ca cho bang tao sau nay o schema khac). REVOKE tu PUBLIC:
+# mac dinh moi role deu co USAGE tren public, ma public la raw.
+GRANT_TAIL = ("\n-- >>> B27b quyen %s\n"
+              "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;\n"
+              "REVOKE USAGE ON SCHEMA public FROM PUBLIC;\n"
+              "GRANT USAGE ON SCHEMA %s TO %s;\n"
+              "GRANT SELECT ON ALL TABLES IN SCHEMA %s TO %s;\n"
+              % (READER_ROLE, SCHEMA, READER_ROLE, SCHEMA, READER_ROLE))
+
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
 CHECK_LOCK_TIMEOUT = "10s"
 CHECK_STATEMENT_TIMEOUT = "120s"
@@ -453,6 +471,12 @@ FORBIDDEN_COLUMNS = frozenset({
     # B03e2a: gia ban cua ke hoach xuat (chu san pham 21/09: khong vao mes_core), ten nguoi phu trach vi tri
     # kho, luong duyet noi bo cua ke hoach nhap/xuat
     "i_unit_price", "i_person_in_charge", "approval_id",
+    # B27b: cot rieng tu cua bang nhan su / sua chua B27a da nap vao raw (ho ten, gioi tinh, ngay vao lam, ten va
+    # ma cham cong, ten nhan vien, tep dinh kem phieu sua chua). Ten chung cua cac bang do (i_name, i_code,
+    # remark...) CO CHU Y khong cam o day: dang hop le o bang khac; de danh cho FORBIDDEN_BY_TABLE khi co core
+    # doc bang HR.
+    "i_user_last_name", "i_user_sex", "i_user_hire_day", "i_user_enroll_name", "i_user_enroll_no",
+    "employee_name", "repair_attached_file_pks",
 })
 
 # B03e2c: cot cam RIENG tung bang. Khong gop vao FORBIDDEN_COLUMNS vi hai ly do:
@@ -585,10 +609,98 @@ def _psql(sql: str, db: str) -> list:
         raise CoreError(str(e))
 
 
+# ----------------------------------------------------------------------------- role chi doc (B27b)
+def ensure_reader() -> None:
+    """Tao/chinh role READER_ROLE tren ca cum (role la doi tuong cua cum, khong cua tung DB).
+
+    Chay qua stdin (input=) chu khong lr.psql: -c dat SQL vao argv -> mat khau hien trong `ps` cua may chu.
+    log_statement tat trong transaction nay de ALTER ROLE ... PASSWORD khong vao log Postgres du ai bat log.
+    Moi lan deu ALTER lai quyen: ai lo tay nang role len superuser thi lan dung sau ha xuong.
+    """
+    pw = os.getenv(READER_PW_ENV, "")
+    sql = ("BEGIN;\nSET LOCAL log_statement = 'none';\n"
+           "DO $$ BEGIN\n"
+           "  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s) THEN\n"
+           "    CREATE ROLE %s;\n"
+           "  END IF;\n"
+           # Hai lan dung song song cung tao role: lan sau khong duoc hong vi role da co
+           "EXCEPTION WHEN duplicate_object THEN NULL;\n"
+           "END $$;\n"
+           "ALTER ROLE %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS LOGIN;\n"
+           "ALTER ROLE %s SET default_transaction_read_only = on;\n"
+           % (lr._lit(READER_ROLE), READER_ROLE, READER_ROLE, READER_ROLE))
+    if pw:
+        sql += "ALTER ROLE %s PASSWORD %s;\n" % (READER_ROLE, lr._lit(pw))
+    elif not _READER_WARNED:
+        _READER_WARNED.append(True)
+        # Khong mat khau: van doc duoc qua socket trong container; B10 noi qua TCP (scram) thi can dat
+        log.warning("%s chua dat — role %s giu mat khau cu (hoac khong co)", READER_PW_ENV, READER_ROLE)
+    sql += "COMMIT;\n"
+    args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1",
+                                "-f", "-"]
+    try:
+        p = subprocess.run(args, input=sql, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=READER_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise CoreError("tao role %s qua %ds" % (READER_ROLE, READER_TIMEOUT))
+    except OSError as e:
+        raise CoreError("khong chay duoc %s: %s" % (args[0], e))
+    if p.returncode != 0:
+        err = (p.stderr or "").strip()
+        if pw:
+            # psql in lai dong SQL loi ("LINE 1: ALTER ROLE ... PASSWORD '...'") -> che truoc khi vao log
+            err = err.replace(pw, "***")
+        raise CoreError("tao role %s: psql thoat %d: %s" % (READER_ROLE, p.returncode, err[-lr.STDERR_KEEP:]))
+
+
+def _check_reader(db: str) -> list:
+    """Loi quyen cua READER_ROLE trong `db`: dung ra phai doc duoc moi bang mes_core va KHONG gi khac."""
+    lit = lr._lit(READER_ROLE)
+    r = _psql("SELECT rolsuper::text || '|' || rolcreatedb::text || '|' || rolcreaterole::text || '|' || "
+              "rolbypassrls::text || '|' || rolcanlogin::text || '|' || "
+              "coalesce(array_to_string(rolconfig, ','), '') FROM pg_roles WHERE rolname = %s" % lit, db)
+    if not r:
+        return ["role %s khong ton tai" % READER_ROLE]
+    errs = []
+    sup, cdb, crole, brls, login, conf = r[0].split("|", 5)
+    for flag, name in ((sup, "superuser"), (cdb, "createdb"), (crole, "createrole"), (brls, "bypassrls")):
+        if flag == "true":
+            errs.append("role %s la %s" % (READER_ROLE, name))
+    if login != "true":
+        errs.append("role %s khong LOGIN duoc" % READER_ROLE)
+    if "default_transaction_read_only=on" not in conf.split(","):
+        errs.append("role %s thieu default_transaction_read_only=on" % READER_ROLE)
+    if _psql("SELECT has_schema_privilege(%s, %s, 'USAGE')" % (lit, lr._lit(SCHEMA)), db) != ["t"]:
+        errs.append("role %s khong co USAGE tren %s" % (READER_ROLE, SCHEMA))
+    # Theo oid (mot truy van cho ca schema): ten bang la thi van kiem duoc, khong phai ghep ten vao SQL
+    for row in _psql("SELECT c.relname || '|' || has_table_privilege(%s, c.oid, 'SELECT')::text || '|' || "
+                     "has_table_privilege(%s, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')::text FROM pg_class c "
+                     "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = %s "
+                     "AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1" % (lit, lit, lr._lit(SCHEMA)), db):
+        t, sel, wr = row.rsplit("|", 2)
+        if sel != "true":
+            errs.append("role %s khong SELECT duoc %s.%s" % (READER_ROLE, SCHEMA, t))
+        if wr == "true":
+            errs.append("role %s GHI duoc %s.%s" % (READER_ROLE, SCHEMA, t))
+    # Ngoai mes_core (public = raw, co bang nhan su) khong duoc doc bat ky bang nao. has_table_privilege tinh
+    # ca quyen cap cho PUBLIC, khong tinh USAGE schema -> bat ca khi USAGE da bi thu ma GRANT bang van con.
+    leak = _psql("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                 "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN (%s, 'pg_catalog', "
+                 "'information_schema') AND n.nspname NOT LIKE 'pg_toast%%' "
+                 "AND has_table_privilege(%s, c.oid, 'SELECT') ORDER BY 1" % (lr._lit(SCHEMA), lit), db)
+    if leak:
+        errs.append("role %s doc duoc ngoai %s: %s" % (READER_ROLE, SCHEMA, ", ".join(leak[:10])
+                                                           + (" ... (%d bang)" % len(leak) if len(leak) > 10 else "")))
+    return errs
+
+
 # ----------------------------------------------------------------------------- dung / kiem
 def build_db(db, factory: str, sql_dir: str = SQL_DIR) -> None:
     guard_db(db)
-    _psql_script(load_sql(sql_dir), db, factory)
+    # Role truoc: GRANT_TAIL tro toi role, thieu role thi ca lan dung ROLLBACK. Goi o day (khong chi trong build())
+    # vi moi duong dung, ke ca test goi build_db truc tiep tren container moi, deu can role co san.
+    ensure_reader()
+    _psql_script(load_sql(sql_dir) + GRANT_TAIL, db, factory)
 
 
 def build(sources) -> dict:
@@ -668,6 +780,7 @@ def check_db(db: str, factory: str, stats=None) -> list:
             errs.append("%s kieu %s, can %s" % (c, types.get(c, "<khong co cot>"), "|".join(sorted(ok_types))))
     if _psql("SELECT 1 FROM pg_namespace WHERE nspname=%s" % lr._lit(SCHEMA_NEW), db):
         errs.append("con sot %s" % SCHEMA_NEW)
+    errs.extend(_check_reader(db))
 
     for t in ALL_TABLES:
         if t not in have:

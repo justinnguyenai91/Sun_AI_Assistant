@@ -77,8 +77,12 @@ check("9 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_productio
                                         "fact_work_calendar", "fact_inspection", "fact_defect",
                                         "fact_stock_month", "fact_stock_move", "fact_stock_onhand"))
 check("16 bang tat ca", len(bc.ALL_TABLES) == 16 and len(set(bc.ALL_TABLES)) == 16)
-check("danh sach cot cam 23 ten", len(bc.FORBIDDEN_COLUMNS) == 23
+check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
+# B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
+check("cot cam co du 7 ten HR/sua chua", {"i_user_last_name", "i_user_sex", "i_user_hire_day", "i_user_enroll_name",
+                                          "i_user_enroll_no", "employee_name", "repair_attached_file_pks"}
+      <= bc.FORBIDDEN_COLUMNS)
 check("EXPECTED_TYPES chi tro bang fact co that",
       all(k.split(".", 1)[0] in bc.FACT_TABLES for k in bc.EXPECTED_TYPES))
 check("scan qty/date/shift bat buoc khac NULL",
@@ -178,6 +182,22 @@ check("moi bang tao trong mes_core_new %s" % created,
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
 # cau ngoai)
 check("16 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 18)
+
+
+# B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
+_gt = re.sub(r"\s+", " ", "\n".join(ln.split("--", 1)[0] for ln in bc.GRANT_TAIL.lower().splitlines())).strip()
+_grants = re.findall(r"\bgrant\b([^;]*);", _gt)
+check("GRANT_TAIL chi GRANT tren mes_core cho sun_reader %s" % _grants,
+      bc.READER_ROLE == "sun_reader" and len(_grants) == 2
+      and all(" in schema mes_core to sun_reader" in g or g.strip() == "usage on schema mes_core to sun_reader"
+              for g in _grants)
+      and not any("public" in g for g in _grants))
+check("GRANT_TAIL thu quyen PUBLIC tren raw",
+      "revoke all on all tables in schema public from public;" in _gt
+      and "revoke usage on schema public from public;" in _gt)
+check("GRANT_TAIL khong ALTER DEFAULT PRIVILEGES, khong tu COMMIT",
+      "default privileges" not in _gt and not re.search(r"\b(commit|begin|rollback)\b", _gt))
+check("core_*.sql khong GRANT/REVOKE (quyen chi o GRANT_TAIL)", not re.search(r"\b(grant|revoke)\b", code))
 
 
 def _code_of(name):
