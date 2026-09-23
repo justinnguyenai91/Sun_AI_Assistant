@@ -5,6 +5,8 @@
 -- :onhand_filter = build_core.onhand_filter(nha may): CHI bo DELETED (giu HIDDEN), KHONG cat moc go-live —
 -- ton hom nay cua nhan nhap truoc moc van la hang dang nam trong kho (DJVN 1.578 nhan con ton gr_date < 06/2026,
 -- 1.351.820,29). Thay vao do gan co before_go_live (gr_date < moc, -v onhand_go_live = 'YYYY-MM-DD' hoac '').
+-- Chu san pham 23/09: do la ton dau ky THAT nap luc trien khai -> TINH vao ton hien tai; co chi de truy vet,
+-- bao cao KHONG mac dinh loai.
 -- gr_date NULL -> before_go_live = false (khong biet ngay thi khong gan nhan "truoc moc").
 --
 -- NHAN KHONG TRUNG (luat 21/09): moi label_id giu dong stock_movement_id nho nhat, LOC TRUOC KHU SAU. Raw 20/09
