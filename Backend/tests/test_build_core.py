@@ -185,6 +185,23 @@ def _code_of(name):
         return "\n".join(ln.split("--", 1)[0] for ln in fh.read().lower().splitlines())
 
 
+# B03e2c: cot cam rieng tung bang — chi quet CODE (bo chu thich) cua dung file tao bang do: chu thich phai
+# duoc ghi ten cot khong lay, va `remark` hop le o bang khac (fact_inspection)
+check("FORBIDDEN_BY_TABLE chi tro bang co that", set(bc.FORBIDDEN_BY_TABLE) <= set(bc.ALL_TABLES))
+check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
+      not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
+check("FORBIDDEN_BY_TABLE du 11 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 11
+      and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark"}
+      == bc.FORBIDDEN_BY_TABLE.get("fact_stock_move")
+      and {"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id"} == bc.FORBIDDEN_BY_TABLE.get("fact_loss_time"))
+for _t, _cols in sorted(bc.FORBIDDEN_BY_TABLE.items()):
+    _own = [os.path.basename(f) for f in bc.sql_files()
+            if re.search(r"create\s+table\s+mes_core_new\.%s\b" % re.escape(_t), _code_of(os.path.basename(f)))]
+    check("dung 1 file SQL tao %s %s" % (_t, _own), len(_own) == 1)
+    for _c in sorted(_cols):
+        check("%s khong lay cot cam rieng %s" % (_t, _c),
+              len(_own) == 1 and not re.search(r"\b%s\b" % re.escape(_c), _code_of(_own[0])))
+
 check("dim khong loc state", not re.search(r"\bwhere\b", _code_of("core_10_dim.sql")))
 _prod = re.sub(r"\s+", " ", _code_of("core_20_production.sql"))
 # WHERE cuoi cau lenh (khong tinh WHERE cua truy van con trong coalesce shift)

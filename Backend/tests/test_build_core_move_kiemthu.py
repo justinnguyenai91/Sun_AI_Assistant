@@ -169,6 +169,27 @@ def docker_part():
         E.q("UPDATE mes_core.fact_stock_move SET kind = 'GI', move_type = 'production' WHERE kind='GR' AND src_id=30")
         e = [x for x in bc.check_db(db, "FAC01") if "stock_move" in x]
         check("(k13) doi kind -> SAI %s" % e, bool(e))
+        # (k14) B03e2c: cot cam RIENG tung bang. Tu tay them cot vao core -> --check phai bat; `remark` hop le
+        # o fact_inspection nen khong duoc cam chung
+        E.run()
+        E.q("ALTER TABLE mes_core.fact_stock_move ADD COLUMN currency text")
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) fact_stock_move co currency -> SAI %s" % e, any("fact_stock_move.currency" in x for x in e))
+        E.run()
+        E.q("ALTER TABLE mes_core.fact_stock_move ADD COLUMN remark text")
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) fact_stock_move co remark -> SAI %s" % e, any("fact_stock_move.remark" in x for x in e))
+        E.run()
+        E.q("ALTER TABLE mes_core.fact_loss_time ADD COLUMN html_content oid")
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) fact_loss_time co html_content -> SAI %s" % e,
+              any("fact_loss_time.html_content" in x for x in e))
+        E.run()
+        has = E.q("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mes_core' "
+                  "AND table_name = 'fact_inspection' AND column_name = 'remark'")
+        e = [x for x in bc.check_db(db, "FAC01") if "cot cam" in x]
+        check("(k14) dung lai sach: khong cot cam du fact_inspection co remark %s %s" % (has, e),
+              has == ["1"] and e == [])
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
