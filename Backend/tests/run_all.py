@@ -61,6 +61,7 @@ UNIT = [
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
     ("Nhập/xuất kho — kiểm thử độc lập", ["tests/test_build_core_move_kiemthu.py"], "docker"),
     ("Tồn theo nhãn — ca hỏng", ["tests/test_build_core_onhand_hong.py"], "nang"),
+    ("Tồn theo nhãn — kiểm thử độc lập", ["tests/test_build_core_onhand_kiemthu.py"], "docker"),
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
