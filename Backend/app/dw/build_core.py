@@ -305,7 +305,7 @@ ONHAND_TABLE = "fact_stock_onhand"
 ONHAND_SOURCE = ("t_stock_movement", "s", "stock_movement_id")
 # Ma trang thai ton cua MES (t_common_code nhom D025000). BLOCKED la hang bi khoa, khong dung duoc -> cot blocked
 # rieng; ma khac la MES them trang thai moi, --check SAI de nguoi doc quyet no la ton dung duoc hay khong.
-# core_90 viet cung 'D025002' cho blocked — test kiem khop.
+# core_90 nhan ma BLOCKED qua -v onhand_blocked (B03e3c) -> lan dung va --check dung chung hang so nay.
 ONHAND_STATUS = {"D025001": "NORMAL", "D025002": "BLOCKED"}
 ONHAND_BLOCKED = "D025002"
 
@@ -369,9 +369,9 @@ FACT_NOT_NULL = {
     # nhap/xuat: raw 20/09 moi dong noi duoc ke hoach -> vat tu va bang con -> thieu la phep noi da gay.
     # date/qty KHONG o day: dong nhap thieu ngay + so luong la that (TMS 10.122 / DJVN 73.577, cho B03e2b).
     MOVE_TABLE: ("src_id", "kind", "move_type", "material_code"),
-    # ton theo nhan: khoa, nhan, so ton, ngay anh chup. material_code KHONG o day: raw 20/09 TMS 25 / DJVN 10.775
-    # nhan khong co ke hoach nhap lan lan xuat nao ra vat tu -> --check chi dem. Duong vat tu qua ke hoach la TAM:
-    # B03e3c doi sang vat tu theo nhan (t_label -> t_label_detail, chu san pham chot 23/09).
+    # ton theo nhan: khoa, nhan, so ton, ngay anh chup. material_code KHONG o day: vat tu theo nhan (t_label ->
+    # t_label_detail, B03e3c) raw 20/09 ra du moi dong, nhung nhan mo coi / chi tiet tro nha may khac ma khong co
+    # ke hoach nhap van la ton that -> --check dem theo ly do thay vi lam hong ca lan kiem.
     # blocked/before_go_live: cau hoi "ton dung duoc" loc theo hai co nay, NULL la dong bien mat khoi bao cao.
     # label_id KHONG o day: core_90 co y giu dong khong nhan (khong co gi de khu) — ton van la ton; --check dem so
     # dong va tong ton cua chung (raw 20/09: 0 dong).
@@ -469,8 +469,10 @@ FORBIDDEN_BY_TABLE = {
     # (i_usr_log_*: core_40 chua tung lay, chan phong xa)
     "fact_loss_time": frozenset({"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id",
                                  "i_usr_log_i", "i_usr_log_u"}),
-    # B03e3: ten nguoi nhap / xuat lan cuoi cua nhan va danh tinh nguoi ghi
-    "fact_stock_onhand": frozenset({"gr_pic", "last_gi_pic", "i_usr_log_i", "i_usr_log_u"}),
+    # B03e3: ten nguoi nhap / xuat lan cuoi cua nhan va danh tinh nguoi ghi; B03e3c: van ban tu do cua bang nhan
+    # (ly do in lai cua t_label, ghi chu / ly do cua t_label_detail)
+    "fact_stock_onhand": frozenset({"gr_pic", "last_gi_pic", "i_usr_log_i", "i_usr_log_u", "re_print_reason",
+                                    "remark", "reason"}),
 }
 
 
@@ -547,7 +549,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
         fv += ["-v", "%s_filter=%s" % (kind.lower(), move_filter(kind, factory))]
     # Ton theo nhan (B03e3): bo loc chi DELETED, moc go-live chi de gan co, ngay anh chup tu ten DB
     fv += ["-v", "onhand_filter=" + onhand_filter(factory), "-v", "onhand_go_live=" + onhand_go_live(factory),
-           "-v", "as_of=" + as_of_date(db)]
+           "-v", "as_of=" + as_of_date(db), "-v", "onhand_blocked=" + ONHAND_BLOCKED]
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
@@ -632,11 +634,12 @@ def check_db(db: str, factory: str, stats=None) -> list:
     co o core, nhom chi co o phep tinh lai doc lap tu raw), move_* (B03e2a: dong theo kind, nhan nhap trung
     (nhan, dong bo, khac noi dung), (chi o core, chi o raw) cua phep tinh lai doc lap, {kind: {thang ghi: (thieu
     ngay, thieu so luong)}}, qty <= 0 theo kind, ma loai phieu la, xuat y het cach < 2 giay, (nhan xuat vuot nhap,
-    nhan co xuat khong co nhap)), onhand_* (B03e3: (dong core, dong raw), {stock_status: (dong, tong ton)}, (chi o core,
+    nhan co xuat khong co nhap), move_label_diff (B03e3c: {kind: (dong vat tu theo nhan != theo ke hoach, dong khong
+    di duoc duong nhan)})), onhand_* (B03e3: (dong core, dong raw), {stock_status: (dong, tong ton)}, (chi o core,
     chi o raw) cua phep tinh lai doc lap, (nhan trung, dong bo), {operation_type: (dong lech gr-gi-ton, tong lech)},
     {nguon vat tu: dong}, (dong thieu vat tu, con ton, tong ton), (dong khong nhan, con ton, tong ton), (nhap truoc
-    moc, con ton, tong ton), so voi
-    fact_stock_move, nhan xuat nhieu vat tu)."""
+    moc, con ton, tong ton), so voi fact_stock_move, onhand_label_miss (B03e3c) = {ly do hong duong nhan: (dong, con
+    ton, tong ton)})."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -1690,9 +1693,24 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     if over[0] or over[1]:
         log.warning("  %s: %d nhan xuat vuot tong nhap, %d nhan co xuat ma khong co dong nhap co so luong (chi dem)",
                     t, over[0], over[1])
+    # B03e3c: fact_stock_move GIU vat tu theo ke hoach (moi dong nhap/xuat raw 20/09 deu co ke hoach). Chu san pham chot
+    # vat tu cua nhan la theo NHAN -> chi dem dong ma nhan ra vat tu khac ke hoach va dong khong di duoc duong nhan;
+    # lech that thi la luat moi can chu san pham quyet, khong tu doi.
+    label_diff = {}
+    for kind, (src, _a, key, _dx) in MOVE_SOURCE.items():
+        r = _psql("SELECT count(*) FILTER (WHERE lm.i_material_master_id IS NOT NULL AND lm.i_code IS DISTINCT FROM "
+                  "o.material_code) || '|' || count(*) FILTER (WHERE lm.i_material_master_id IS NULL) FROM {s}.{t} o "
+                  "JOIN public.{src} x ON x.{k} = o.src_id {j} WHERE o.kind = {kind}"
+                  .format(s=SCHEMA, t=t, src=lr._q(src), k=lr._q(key), j=_LABEL_MAT_JOIN.format(x="x"),
+                          kind=lr._lit(kind)), db)[0].split("|")
+        label_diff[kind] = (int(r[0]), int(r[1]))
+    if any(v[0] or v[1] for v in label_diff.values()):
+        log.warning("  %s: vat tu theo nhan so voi theo ke hoach (dong khac / dong khong di duoc duong nhan): %s — giu "
+                    "vat tu theo ke hoach, chi dem", t, ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(label_diff.items())))
     if stats is not None:
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,
-                     move_nonpositive=nonpos, move_object_type_odd=odd_type, move_gi_dup=gi_dup, move_label_over=over)
+                     move_nonpositive=nonpos, move_object_type_odd=odd_type, move_gi_dup=gi_dup, move_label_over=over,
+                     move_label_diff=label_diff)
     return errs
 
 
@@ -1706,45 +1724,66 @@ def _onhand_raw_sql(factory: str, select: str, group: str = "") -> str:
                                    g=" GROUP BY " + group if group else ""))
 
 
+# Vat tu theo nhan (B03e3c) viet MOT lan cho phan chi log cua --check (ly do hong duong nhan o ton, so voi ke hoach o
+# nhap/xuat). `{x}` = bang raw co label_id + label_factory_code. KHONG dung cho phep tinh lai doc lap (_onhand_keys_sql
+# tu viet CTE rieng) de mot loi o day khong bi hai phia cung lap lai.
+_LABEL_MAT_JOIN = (
+    "LEFT JOIN public.t_label l ON (l.label_id, l.i_factory_code) = ({x}.label_id, {x}.label_factory_code) "
+    "LEFT JOIN public.t_label_detail d ON (d.label_detail_id, d.i_factory_code) = "
+    "(l.label_detail_id, l.label_detail_factory_code) "
+    "LEFT JOIN public.t_md_material_master lm ON (lm.i_material_master_id, lm.i_factory_code) = "
+    "(d.i_material_id, d.i_material_factory_code)")
+# Ly do dong khong di duoc duong nhan, theo thu tu gay tren duong: label_id NULL / khong co t_label / nhan khong tro
+# chi tiet / chi tiet mo coi (tro nha may khac hoac khong co) / chi tiet khong ra danh muc vat tu
+_LABEL_MISS_CASE = (
+    "CASE WHEN {x}.label_id IS NULL THEN 'khong_nhan' WHEN l.label_id IS NULL THEN 'khong_t_label' "
+    "WHEN l.label_detail_id IS NULL THEN 'chi_tiet_null' WHEN d.label_detail_id IS NULL THEN 'chi_tiet_mo_coi' "
+    "WHEN lm.i_material_master_id IS NULL THEN 'khong_ra_danh_muc' END")
+
+
 def _onhand_keys_sql() -> str:
     """Tinh lai TUNG dong fact_stock_onhand tu raw, DOC LAP voi core_90 va onhand_filter / STATE_LIVE (B03e3, cung
     kieu _move_keys_sql): bo DELETED bang NOT IN trong CTE MATERIALIZED, khu nhan bang DISTINCT ON tren phan co nhan +
-    UNION ALL phan khong nhan, vat tu ke hoach nhap qua JOIN trong mot CTE rieng, lan xuat dau tien bang min(id) +
-    GROUP BY (core_90 dung DISTINCT ON). EXCEPT hai chieu tren (src_id, material_code, stock_status, stock_qty lam tron,
-    bin_code): sua tay so ton / vat tu / xoa hay chen dong -> SAI, in 5 dong dau moi chieu."""
+    UNION ALL phan khong nhan. Vat tu (B03e3c): nhan -> ma vat tu trong MOT CTE bang JOIN + GROUP BY (core_90 dung
+    chuoi LEFT JOIN), du phong ke hoach nhap qua JOIN trong CTE rieng. EXCEPT hai chieu tren (src_id, material_code,
+    material_source, stock_status, stock_qty lam tron, bin_code): sua tay so ton / vat tu / nguon vat tu / xoa hay chen
+    dong -> SAI, in 5 dong dau moi chieu."""
     return (
-        "WITH s0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, i_gr_plan_id AS pid, "
-        "gr_plan_factory_code AS pf, bin_id AS bid, bin_factory_code AS bf, stock_status AS st, stock_qty AS q "
-        "FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
+        "WITH s0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
+        "i_gr_plan_id AS pid, gr_plan_factory_code AS pf, bin_id AS bid, bin_factory_code AS bf, stock_status AS st, "
+        "stock_qty AS q FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
         "s AS (SELECT * FROM (SELECT DISTINCT ON (lab) * FROM s0 WHERE lab IS NOT NULL ORDER BY lab, id) y "
         "UNION ALL SELECT * FROM s0 WHERE lab IS NULL), "
+        # n = so dong danh muc ma nhan tro toi: co dong la di duoc duong nhan ke ca khi i_code NULL (core_90 xet id)
+        "ml AS (SELECT t.label_id AS lab, t.i_factory_code AS lf, min(mm.i_code) AS code, count(*) AS n "
+        "FROM public.t_label t JOIN public.t_label_detail dt ON dt.label_detail_id = t.label_detail_id "
+        "AND dt.i_factory_code = t.label_detail_factory_code JOIN public.t_md_material_master mm "
+        "ON mm.i_material_master_id = dt.i_material_id AND mm.i_factory_code = dt.i_material_factory_code "
+        "GROUP BY t.label_id, t.i_factory_code), "
         "mg AS (SELECT p.i_gr_plan_id AS pid, p.i_factory_code AS pf, mm.i_code AS code FROM public.t_md_good_receipt_plan p "
         "JOIN public.t_md_material_master mm ON (mm.i_material_master_id, mm.i_factory_code) = "
         "(p.material_id, p.material_factory_code)), "
-        "g1 AS (SELECT label_id AS lab, min(gi_result_id) AS gid FROM public.t_good_issue_result "
-        "WHERE i_state NOT IN ('DELETED') AND label_id IS NOT NULL GROUP BY label_id), "
-        "mi AS (SELECT g1.lab, mm.i_code AS code FROM g1 JOIN public.t_good_issue_result g ON g.gi_result_id = g1.gid "
-        "JOIN public.t_md_good_issue_plan p ON (p.i_gi_plan_id, p.i_factory_code) = (g.i_gi_plan_id, g.gi_plan_factory_code) "
-        "JOIN public.t_md_material_master mm ON (mm.i_material_master_id, mm.i_factory_code) = "
-        "(p.material_id, p.material_factory_code)), "
-        "w AS (SELECT s.id AS src_id, coalesce(mg.code, mi.code) AS material_code, s.st AS stock_status, "
-        "round(s.q::numeric, {r}) AS q, b.i_code AS bin_code FROM s "
-        "LEFT JOIN mg ON (mg.pid, mg.pf) = (s.pid, s.pf) LEFT JOIN mi ON mi.lab = s.lab "
+        "w AS (SELECT s.id AS src_id, CASE WHEN ml.n IS NOT NULL THEN ml.code ELSE mg.code END AS material_code, "
+        "CASE WHEN ml.n IS NOT NULL THEN 't_label' WHEN mg.pid IS NOT NULL THEN 'gr_plan' END AS material_source, "
+        "s.st AS stock_status, round(s.q::numeric, {r}) AS q, b.i_code AS bin_code FROM s "
+        "LEFT JOIN ml ON (ml.lab, ml.lf) = (s.lab, s.lf) "
+        "LEFT JOIN mg ON (mg.pid, mg.pf) = (s.pid, s.pf) AND ml.n IS NULL "
         "LEFT JOIN public.t_md_bin b ON (b.i_bin_id, b.i_factory_code) = (s.bid, s.bf)), "
-        "c AS (SELECT src_id, material_code, stock_status, round(stock_qty, {r}) AS q, bin_code FROM {sc}.{t}), "
+        "c AS (SELECT src_id, material_code, material_source, stock_status, round(stock_qty, {r}) AS q, bin_code "
+        "FROM {sc}.{t}), "
         "a AS (SELECT * FROM c EXCEPT SELECT * FROM w), b AS (SELECT * FROM w EXCEPT SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
         .format(r=STOCK_KEY_ROUND, sc=SCHEMA, t=ONHAND_TABLE, n=STOCK_KEY_SHOW,
-                cols=_show_cols("src_id, material_code, stock_status, q, bin_code")))
+                cols=_show_cols("src_id, material_code, material_source, stock_status, q, bin_code")))
 
 
 def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
     """fact_stock_onhand (B03e3). Loi cua kho: so dong lech raw qua cung bo loc + khu nhan, src_id/label_id trung,
     stock_status la, blocked sai, stock_qty NaN, lech phep tinh lai doc lap, tong stock_qty theo stock_status lech raw.
     So cua MES chi log: nhan trung da bo, lech gr_qty - total_gi_qty - stock_qty theo operation_type, dong thieu vat
-    tu, nhan nhap truoc moc go-live con ton, lech voi fact_stock_move, nhan xuat nhieu vat tu."""
+    tu, dong khong di duoc duong nhan theo ly do, nhan nhap truoc moc go-live con ton, lech voi fact_stock_move."""
     errs = []
     t = ONHAND_TABLE
     src, a, key = ONHAND_SOURCE
@@ -1803,7 +1842,8 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
     only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
     if n_a or n_b:
-        errs.append("%s lech phep tinh lai doc lap (src_id:vat tu:stock_status:stock_qty:bin): %d dong chi co o core%s; "
+        errs.append("%s lech phep tinh lai doc lap (src_id:vat tu:nguon vat tu:stock_status:stock_qty:bin): %d dong chi co "
+                    "o core%s; "
                     "%d dong chi co o raw%s" % (t, n_a, " (%s)" % ", ".join(only_core) if only_core else "", n_b,
                                                 " (%s)" % ", ".join(only_raw) if only_raw else ""))
     # --- tu day chi log: so cua MES
@@ -1837,9 +1877,21 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
             no_mat = (int(n), int(nz), s)
     log.info("  %s nguon vat tu: %s", t, ", ".join("%s %d dong" % kv for kv in sorted(msrc.items())) or "0")
     if no_mat[0]:
-        log.warning("  %s: %d dong khong ra vat tu (khong ke hoach nhap, khong lan xuat nao ra vat tu), %d dong con ton, "
-                    "tong ton %s — duong vat tu qua ke hoach la tam, B03e3c lay theo nhan", t, no_mat[0], no_mat[1],
-                    no_mat[2])
+        log.warning("  %s: %d dong khong ra vat tu (nhan khong ra vat tu, khong ke hoach nhap), %d dong con ton, "
+                    "tong ton %s", t, no_mat[0], no_mat[1], no_mat[2])
+    # Dong khong di duoc duong nhan theo ly do (dong / con ton / tong ton): cac dong nay dang dung ke hoach nhap hoac
+    # thieu vat tu. Tinh tren raw cua dong core (core khong giu label_factory_code).
+    label_miss = {}
+    for row in _psql("SELECT r || '|' || count(*) || '|' || count(*) FILTER (WHERE q <> 0) || '|' "
+                     "|| coalesce(sum(q)::text, '0') FROM (SELECT {c} AS r, o.stock_qty AS q FROM {s}.{t} o "
+                     "JOIN public.t_stock_movement sm ON sm.stock_movement_id = o.src_id {j}) x WHERE r IS NOT NULL "
+                     "GROUP BY r ORDER BY r".format(c=_LABEL_MISS_CASE.format(x="sm"), s=SCHEMA, t=t,
+                                                    j=_LABEL_MAT_JOIN.format(x="sm")), db):
+        k, n, nz, s = row.split("|")
+        label_miss[k] = (int(n), int(nz), s)
+    if label_miss:
+        log.warning("  %s: dong khong di duoc duong nhan (dong/con ton/tong ton): %s", t,
+                    ", ".join("%s %d/%d/%s" % ((k,) + v) for k, v in sorted(label_miss.items())))
     # Dong khong nhan: van la ton that nen giu va cong vao tong; khong truy duoc nhan / vat tu qua lan xuat -> dem
     # (dong, con ton, tong ton) de khong ai tuong so do bi giau
     r = _psql("SELECT count(*) || '|' || count(*) FILTER (WHERE stock_qty <> 0) || '|' "
@@ -1870,22 +1922,11 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
         vs_move = tuple(int(x) for x in r)
         log.info("  %s so voi %s theo so nhan: %d nhan co label_no, %d co trong nhap/xuat, lech gr_qty %d, lech "
                  "total_gi_qty %d (chi dem)", t, MOVE_TABLE, *vs_move)
-    # Nhan ma cac lan xuat tro nhieu vat tu: vat tu lay qua lan xuat dau tien se khong chac dung
-    gi_conflict = int(_psql(
-        "SELECT count(*) FROM (SELECT g.label_id FROM public.t_good_issue_result g JOIN public.t_md_good_issue_plan p "
-        "ON p.i_gi_plan_id = g.i_gi_plan_id AND p.i_factory_code = g.gi_plan_factory_code "
-        "JOIN public.t_md_material_master m ON m.i_material_master_id = p.material_id "
-        "AND m.i_factory_code = p.material_factory_code WHERE g.%s AND g.label_id IS NOT NULL "
-        "GROUP BY g.label_id HAVING count(DISTINCT m.i_code) > 1) x" % STATE_LIVE, db)[0])
-    if gi_conflict:
-        log.warning("  %s: %d nhan xuat voi nhieu vat tu khac nhau (vat tu qua lan xuat dau tien co the sai)",
-                    t, gi_conflict)
     if stats is not None:
         stats.update(onhand_rows=(n_core, n_raw), onhand_by_status=core, onhand_key_diff=(n_a, n_b),
                      onhand_label_dup=label_dup, onhand_identity=ident, onhand_material_source=msrc,
                      onhand_no_material=no_mat, onhand_no_label=no_label, onhand_before_go_live=before,
-                     onhand_vs_move=vs_move,
-                     onhand_gi_conflict=gi_conflict)
+                     onhand_vs_move=vs_move, onhand_label_miss=label_miss)
     return errs
 
 
@@ -1999,12 +2040,17 @@ def check(sources) -> bool:
         nm = stats.get("onhand_no_material")
         bl = stats.get("onhand_before_go_live")
         # Ton theo stock_status in RIENG: BLOCKED la hang bi khoa, cong chung voi NORMAL ra so "ton" khong dung duoc
-        log.info("%s: %s.%s ton theo nhan (dong core/raw): %s; theo stock_status: %s; thieu vat tu (dong/con ton/tong): "
-                 "%s; nhap truoc moc go-live (dong/con ton/tong): %s; lech tinh lai doc lap (chi o core / chi o raw): %s",
+        ms = stats.get("onhand_material_source") or {}
+        mld = stats.get("move_label_diff") or {}
+        log.info("%s: %s.%s ton theo nhan (dong core/raw): %s; theo stock_status: %s; nguon vat tu: %s; thieu vat tu "
+                 "(dong/con ton/tong): %s; nhap truoc moc go-live (dong/con ton/tong): %s; lech tinh lai doc lap (chi o "
+                 "core / chi o raw): %s; nhap/xuat vat tu theo nhan khac ke hoach / khong di duoc duong nhan: %s",
                  src, db, SCHEMA, "%d/%d" % stats["onhand_rows"] if stats.get("onhand_rows") else "?",
                  ", ".join("%s(%s) %d dong %s" % (k, ONHAND_STATUS.get(k, "?"), v[0], v[1]) for k, v in sorted(ob.items()))
-                 or "?", "%d/%d/%s" % nm if nm else "?", "%d/%d/%s" % bl if bl else "?",
-                 "%d/%d" % stats["onhand_key_diff"] if stats.get("onhand_key_diff") else "?")
+                 or "?", ", ".join("%s %d" % kv for kv in sorted(ms.items())) or "?",
+                 "%d/%d/%s" % nm if nm else "?", "%d/%d/%s" % bl if bl else "?",
+                 "%d/%d" % stats["onhand_key_diff"] if stats.get("onhand_key_diff") else "?",
+                 ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(mld.items())) or "?")
     return ok
 
 

@@ -114,19 +114,54 @@ def docker_part():
         # nhan 20: dong id nho DELETED, dong lon HIDDEN -> giu HIDDEN
         smv(20, label_id=20, stock_qty=99, i_state="DELETED")
         smv(21, label_id=20, stock_qty=5, i_state="HIDDEN")
-        # nhan 30 khong ke hoach nhap, xuat tung phan 3 lan cung ke hoach -> 1 dong, M5
+        # B03e3c: vat tu theo NHAN (t_label -> t_label_detail -> danh muc); ke hoach nhap chi du phong
+        def lab(lid, did, **kw):
+            base = dict(label_id=lid, label_detail_id=did, i_state="RUNNING")
+            base.update(kw)
+            ins("t_label", **base)
+
+        def det(did, mid, **kw):
+            base = dict(label_detail_id=did, i_material_id=mid, i_state="RUNNING")
+            base.update(kw)
+            ins("t_label_detail", **base)
+        # nhan 30 khong ke hoach nhap, xuat tung phan 3 lan -> 1 dong, M5 theo nhan
         smv(30, i_gr_plan_id=None, stock_qty=3)
         for g in (3001, 3002, 3003):
             gi(g, 30, 810)
-        # nhan 31: lan xuat dau DELETED (M5), lan sau M6 -> M6
+        lab(30, 130)
+        det(130, 43)
+        # nhan 31: nhan DELETED, chi tiet HIDDEN van ra vat tu (M6); lan xuat (ke hoach M5) khong con dung
         smv(31, i_gr_plan_id=None, stock_qty=4)
         gi(3101, 31, 810, i_state="DELETED")
-        gi(3102, 31, 811)
-        # nhan 32: ke hoach nhap tro vat tu khong co -> nhanh xuat M6, plan_id van 801
+        gi(3102, 31, 810)
+        lab(31, 131, i_state="DELETED")
+        det(131, 44, i_state="HIDDEN")
+        # nhan 32: chi tiet tro vat tu khong co, ke hoach nhap cung tro vat tu khong co -> NULL, plan_id van 801
         smv(32, i_gr_plan_id=801, stock_qty=6)
         gi(3201, 32, 811, label_no=" 라벨-Nhãn 32 ")
+        lab(32, 132)
+        det(132, 999)
         # nhan 33: bin khong co trong danh muc -> giu dong, bin NULL
         smv(33, bin_id=77)
+        # nhan 34: tro chi tiet cua nha may KHAC (FAC01) — chi tiet 134 cung id o DJVN1 (M6) khong duoc lay
+        # -> du phong ke hoach nhap 800 (M5)
+        smv(34)
+        lab(34, 134, label_detail_factory_code="FAC01")
+        det(134, 44)
+        # nhan 35: chi tiet mo coi (khong co dong nao) -> du phong ke hoach nhap
+        smv(35)
+        lab(35, 135)
+        # nhan 36: chi tiet khong co vat tu, khong ke hoach nhap -> NULL
+        smv(36, i_gr_plan_id=None, stock_qty=7)
+        lab(36, 136)
+        det(136, None)
+        # nhan 37: dong ton tro nhan cua nha may khac; t_label 37 o DJVN1 (M6) khong duoc lay -> ke hoach nhap
+        smv(37, label_factory_code="FAC01")
+        lab(37, 137)
+        det(137, 44)
+        # nhan 38: nhan khong tro chi tiet -> ke hoach nhap
+        smv(38)
+        lab(38, None)
         bc.build_db(db, "DJVN1")
         st = {}
         e = oh(db, "DJVN1", st)
@@ -139,9 +174,19 @@ def docker_part():
                 "3:3:M5:gr_plan:800:-:B1:10:false:RUNNING,4:4:M5:gr_plan:800:-:B1:10:true:RUNNING,"
                 "5:5:M5:gr_plan:800:-:B1:-2.5:true:RUNNING,6:-:M5:gr_plan:800:-:B1:1:false:RUNNING,"
                 "7:-:M5:gr_plan:800:-:B1:2:false:RUNNING,21:20:M5:gr_plan:800:-:B1:5:false:HIDDEN,"
-                "30:30:M5:gi_plan:-:-:B1:3:false:RUNNING,31:31:M6:gi_plan:-:-:B1:4:false:RUNNING,"
-                "32:32:M6:gi_plan:801:라벨-Nhãn 32:B1:6:false:RUNNING,33:33:M5:gr_plan:800:-:-:10:false:RUNNING")
+                "30:30:M5:t_label:-:-:B1:3:false:RUNNING,31:31:M6:t_label:-:-:B1:4:false:RUNNING,"
+                "32:32:-:-:801:라벨-Nhãn 32:B1:6:false:RUNNING,33:33:M5:gr_plan:800:-:-:10:false:RUNNING,"
+                "34:34:M5:gr_plan:800:-:B1:10:false:RUNNING,35:35:M5:gr_plan:800:-:B1:10:false:RUNNING,"
+                "36:36:-:-:-:-:B1:7:false:RUNNING,37:37:M5:gr_plan:800:-:B1:10:false:RUNNING,"
+                "38:38:M5:gr_plan:800:-:B1:10:false:RUNNING")
         check("bien: dong\n  got  %s\n  want %s" % (got, want), got == want)
+        check("bien: nguon vat tu %s" % (st.get("onhand_material_source"),),
+              st.get("onhand_material_source") == {"t_label": 2, "gr_plan": 13, "<NULL>": 2})
+        check("bien: ly do hong duong nhan %s" % (st.get("onhand_label_miss"),),
+              st.get("onhand_label_miss") == {"khong_nhan": (2, 2, "3"), "khong_t_label": (8, 8, "62.5"),
+                                              "chi_tiet_null": (1, 1, "10"), "chi_tiet_mo_coi": (2, 2, "20"),
+                                              "khong_ra_danh_muc": (2, 2, "13")})
+        check("bien: khong con dem nhan xuat nhieu vat tu", "onhand_gi_conflict" not in st)
         check("bien: dem dong khong nhan %s" % (st.get("onhand_no_label"),), st.get("onhand_no_label") == (2, 2, "3"))
         check("bien: stats before %s" % (st.get("onhand_before_go_live"),),
               st.get("onhand_before_go_live") == (3, 3, "17.5"))

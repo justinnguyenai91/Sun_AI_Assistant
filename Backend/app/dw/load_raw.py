@@ -56,8 +56,8 @@ FACTORY_COL = "i_factory_code"
 NO_FACTORY_FILTER = frozenset({"t_user_action_log", "t_common_code"})
 
 # Muc 2 docs/kho-du-lieu-MES.md. Tai lieu ghi "34 bang" nhung liet ke tach cac cap "+" thanh
-# 55 ten, +1 (B03c), +16 (duyet 21/09), +1 t_md_uom (B03y) = 73 ten; bang khong co trong dump thi
-# ghi `missing`.
+# 55 ten, +1 (B03c), +16 (duyet 21/09), +1 t_md_uom (B03y), +2 bang nhan (B03e3c) = 75 ten; bang
+# khong co trong dump thi ghi `missing`.
 # +1 (B03c): t_model_process_defect — tai lieu bo sot. Loi cong doan co hai bang con: serial (moi
 # dong mot san pham) va model (giu SO LUONG hong); thieu bang model thi so luong loi dang ky theo
 # model bi coi la 1. Co i_factory_code nen loc nha may nhu moi bang khac (DDL doc tu djvn_review).
@@ -99,6 +99,11 @@ CORE_TABLES = (
     "t_md_gr_planning",
     # B03h: bang ma dung chung (khong loc nha may, xem NO_FACTORY_FILTER)
     "t_common_code",
+    # B03e3c (chu san pham duyet 23/09): vat tu cua nhan lay THEO NHAN, khong theo ke hoach — SPLIT,
+    # GR/GI w/t PO, STOCK MOVE, ADJUST, ton dau ky khong co ke hoach. label_id -> t_label.label_detail_id
+    # -> t_label_detail.i_material_id. Chi hai bang nay: KHONG nap *_history, t_box_label*, t_serial_label*.
+    # Ca hai co i_factory_code o hai dump -> loc nha may nhu bang thuong.
+    "t_label", "t_label_detail",
 )
 
 # Moi regex ten deu dung fullmatch: `$` cua re khop ca truoc `\n` cuoi, "raw_tms_20260918\n" se lot.

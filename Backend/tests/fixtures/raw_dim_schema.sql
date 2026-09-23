@@ -1383,6 +1383,64 @@ CREATE TABLE public.t_stock_movement (
 
 
 --
+-- Name: t_label; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_label (
+    label_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    label_no character varying(255),
+    last_print_time timestamp without time zone,
+    lot_no character varying(255),
+    parent_label_no character varying(255),
+    print_no integer,
+    qty double precision,
+    re_print_reason character varying(255),
+    label_detail_id bigint,
+    label_detail_factory_code character varying(255),
+    label_type character varying(255)
+);
+
+
+--
+-- Name: t_label_detail; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_label_detail (
+    label_detail_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    country character varying(255),
+    i_date character varying(255),
+    generate_date character varying(255),
+    generate_id character varying(255),
+    generation_time timestamp without time zone,
+    lot_no character varying(255),
+    order_no character varying(255),
+    print_status character varying(255),
+    line_id bigint,
+    line_factory_code character varying(255),
+    i_material_id bigint,
+    i_material_factory_code character varying(255),
+    i_supplier_id bigint,
+    supplier_factory_code character varying(255),
+    remark character varying(255),
+    reason character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

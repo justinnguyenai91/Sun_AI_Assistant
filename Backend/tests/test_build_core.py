@@ -190,8 +190,10 @@ def _code_of(name):
 check("FORBIDDEN_BY_TABLE chi tro bang co that", set(bc.FORBIDDEN_BY_TABLE) <= set(bc.ALL_TABLES))
 check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
       not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
-check("FORBIDDEN_BY_TABLE du 20 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 20
-      and {"gr_pic", "last_gi_pic", "i_usr_log_i", "i_usr_log_u"} == bc.FORBIDDEN_BY_TABLE.get("fact_stock_onhand")
+# B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
+check("FORBIDDEN_BY_TABLE du 23 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 23
+      and {"gr_pic", "last_gi_pic", "i_usr_log_i", "i_usr_log_u", "re_print_reason", "remark", "reason"}
+      == bc.FORBIDDEN_BY_TABLE.get("fact_stock_onhand")
       and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark",
            "i_usr_log_i", "i_usr_log_u", "i_remark"} == bc.FORBIDDEN_BY_TABLE.get("fact_stock_move")
       and {"html_content", "attached_file_pks", "loss_pic_id", "cm_pic_id", "i_usr_log_i", "i_usr_log_u"}
@@ -600,18 +602,30 @@ check("onhand: mot bo loc psql, khu nhan sau loc (row_number id nho nhat), nhan 
 check("onhand: so ton cua MES, numeric; blocked theo ONHAND_BLOCKED; as_of + co truoc moc qua bien psql",
       "s1.stock_qty::numeric as stock_qty" in _oh and "s1.gr_qty::numeric as gr_qty" in _oh
       and "s1.total_gi_qty::numeric as total_gi_qty" in _oh
-      and "(s1.stock_status = '%s') as blocked" % bc.ONHAND_BLOCKED.lower() in _oh
+      # B03e3c: ma BLOCKED qua bien psql (cung hang so voi --check), khong viet cung trong SQL
+      and "(s1.stock_status = :'onhand_blocked') as blocked" in _oh
+      and "'%s'" % bc.ONHAND_BLOCKED.lower() not in _oh
       and ":'as_of'::date as as_of" in _oh
       and "coalesce(s1.gr_date < nullif(:'onhand_go_live', '')::date, false) as before_go_live" in _oh
       and not re.search(r"gr_qty\s*-\s*s1?\.total_gi_qty", _oh))
-check("onhand: vat tu qua ke hoach nhap, thieu thi lan xuat dau tien (DISTINCT ON truoc khi noi)",
-      "select distinct on (g.label_id) g.label_id, g.i_gi_plan_id, g.gi_plan_factory_code" in _oh
-      and "order by g.label_id, g.gi_result_id" in _oh
-      and "left join gi1 on gi1.label_id = s1.label_id and m.i_material_master_id is null" in _oh
-      and "when m.i_material_master_id is not null then 'gr_plan' when mi.i_material_master_id is not null "
-          "then 'gi_plan' end" in _oh
-      and "i_material_id" not in _oh and not re.search(r"\binner\s+join\b|(?<!left )\bjoin public\.", _oh))
-check("onhand: khong lay nguoi nhap/xuat/ghi", not re.search(r"gr_pic|last_gi_pic|i_usr_log", _oh))
+check("onhand: vat tu theo nhan (t_label -> t_label_detail -> danh muc, khoa kem nha may), du phong ke hoach nhap",
+      "left join public.t_label l on l.label_id = s1.label_id and l.i_factory_code = s1.label_factory_code" in _oh
+      and "left join public.t_label_detail d on d.label_detail_id = l.label_detail_id "
+          "and d.i_factory_code = l.label_detail_factory_code" in _oh
+      and "left join public.t_md_material_master ml on ml.i_material_master_id = d.i_material_id "
+          "and ml.i_factory_code = d.i_material_factory_code" in _oh
+      and "and ml.i_material_master_id is null left join public.t_md_material_master m" in _oh
+      and "when ml.i_material_master_id is not null then 't_label' when m.i_material_master_id is not null "
+          "then 'gr_plan' end" in _oh
+      and "coalesce(ml.i_code, m.i_code) as material_code" in _oh
+      and not re.search(r"\binner\s+join\b|(?<!left )\bjoin public\.", _oh))
+check("onhand: khong con duong ke hoach xuat (gi1/gi_plan)",
+      "gi1" not in _oh and "gi_plan" not in _oh and "t_md_good_issue_plan" not in _oh)
+# nhu core_80: nhan/chi tiet/danh muc giu moi trang thai (nhan DELETED van ra vat tu cua dong ton song)
+check("onhand: khong loc i_state o nhan/chi tiet/danh muc",
+      not re.search(r"\b(l|d|ml|m)\.i_state\b", _oh))
+check("onhand: khong lay nguoi nhap/xuat/ghi, van ban tu do cua nhan",
+      not re.search(r"gr_pic|last_gi_pic|i_usr_log|re_print_reason|\bremark\b|\breason\b", _oh))
 check("onhand: NOT NULL (khong material_code), kieu cot",
       bc.FACT_NOT_NULL["fact_stock_onhand"] == ("src_id", "stock_qty", "as_of", "blocked", "before_go_live")
       and bc.EXPECTED_TYPES["fact_stock_onhand.stock_qty"] == {"numeric"}
@@ -622,7 +636,11 @@ _ok = bc._onhand_keys_sql.__code__
 check("onhand: --check doc lap khong dung onhand_filter / STATE_LIVE / core_90 %s" % (_ok.co_names,),
       not {"onhand_filter", "STATE_LIVE", "ONHAND_SOURCE", "_onhand_raw_sql", "load_sql", "SQL_DIR"} & set(_ok.co_names)
       and not any("row_number" in c for c in _ok.co_consts if isinstance(c, str) and c != bc._onhand_keys_sql.__doc__)
-      and "WHERE i_state NOT IN ('DELETED')), s AS" in bc._onhand_keys_sql())
+      and "WHERE i_state NOT IN ('DELETED')), s AS" in bc._onhand_keys_sql()
+      # B03e3c: vat tu theo nhan tinh lai bang JOIN + GROUP BY rieng, khong dung chung doan noi cua phan chi log
+      and not {"_LABEL_MAT_JOIN", "_LABEL_MISS_CASE"} & set(_ok.co_names)
+      and "GROUP BY t.label_id, t.i_factory_code" in bc._onhand_keys_sql()
+      and "material_source" in bc._onhand_keys_sql() and "t_good_issue" not in bc._onhand_keys_sql())
 # Bien psql cua lan dung: bo loc/moc/ngay anh chup di qua -v, khong ghep vao SQL
 _args = []
 _run0 = bc.subprocess.run
@@ -640,7 +658,8 @@ finally:
     bc.subprocess.run = _run0
 check("onhand: _psql_script truyen -v onhand_filter / onhand_go_live / as_of %s" % (_args,),
       len(_args) == 2 and "onhand_filter=s.i_state <> 'DELETED'" in _args[0] and "onhand_go_live=2026-06-01" in _args[0]
-      and "as_of=2026-09-20" in _args[0] and "onhand_go_live=" in _args[1] and "as_of=2026-09-18" in _args[1])
+      and "as_of=2026-09-20" in _args[0] and "onhand_go_live=" in _args[1] and "as_of=2026-09-18" in _args[1]
+      and all("onhand_blocked=%s" % bc.ONHAND_BLOCKED in a for a in _args))
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -1000,6 +1019,37 @@ def seed(db, fac):
     smv(9004, i_gr_plan_id=None, gr_qty=4, stock_qty=4, gr_date="2026-05-15 10:00")
     #  9005 chi co dong DELETED -> khong vao kho
     smv(9005, i_state="DELETED")
+    #  9007 (B03e3c): nhan tro chi tiet cua NHA MAY KHAC -> khong di duoc duong nhan, du phong ke hoach nhap 800 (M5)
+    smv(9007, stock_qty=2, gr_qty=2)
+
+    # Vat tu theo nhan (B03e3c): label_id -> t_label -> t_label_detail -> danh muc, uu tien hon ke hoach.
+    def lab(lid, did, **kw):
+        base = dict(label_id=lid, label_detail_id=did, label_no="TL%d" % lid, i_state="RUNNING",
+                    re_print_reason="%s_re_print_reason" % SENT)
+        base.update(kw)
+        ins("t_label", **base)
+
+    def det(did, mid, **kw):
+        base = dict(label_detail_id=did, i_material_id=mid, i_state="RUNNING", remark="%s_remark" % SENT,
+                    reason="%s_reason" % SENT)
+        base.update(kw)
+        ins("t_label_detail", **base)
+    #  9001 -> M5 (trung ke hoach, don vi KG qua danh muc cua nhan)
+    lab(9001, 9101)
+    det(9101, 43)
+    #  9002: nhan DELETED, chi tiet HIDDEN van ra vat tu; nhan noi M1 KHAC ke hoach 800 (M5) -> lay theo nhan
+    lab(9002, 9102, i_state="DELETED")
+    det(9102, 40, i_state="HIDDEN")
+    #  9003 khong ke hoach nhap: nhan -> M2 (danh muc HIDDEN van dung). Xuat 8100/8101 theo ke hoach 810 la M1 ->
+    #  fact_stock_move giu M1, --check chi dem 2 dong GI khac vat tu theo nhan
+    lab(9003, 9103)
+    det(9103, 42)
+    #  9004: nhan khong tro chi tiet -> van thieu vat tu (khong ke hoach nhap)
+    lab(9004, None)
+    #  9007: nhan tro chi tiet 9107 cua FAC02 (load_raw da loc bo) — chi tiet 9107 cung id o nha may song (M1) KHONG
+    #  duoc lay: noi thieu cot nha may se ra M1
+    lab(9007, 9107, label_detail_factory_code="FAC02")
+    det(9107, 40)
 
 
 def snapshot(db):
@@ -1514,15 +1564,19 @@ def docker_part():
                     "stock_status, blocked::text, operation_type, gr_qty, total_gi_qty, stock_qty, before_go_live::text, "
                     "state, as_of, "
                     "factory), ',' ORDER BY src_id) FROM mes_core.fact_stock_onhand")
-            check("%s ton nhan: mot dong/nhan song, vat tu qua ke hoach nhap / lan xuat dau tien, so MES %s" % (db, got),
-                  got == ["9001:9001:LB9001:800:43:M5:m5:gr_plan:KG:B1:Bin 1:D025001:false:D026001:10:0:10:false:RUNNING:"
+            # B03e3c: vat tu theo nhan (9002 nhan DELETED -> M1 khac ke hoach M5; 9003 -> M2 khong con qua lan xuat),
+            # 9007 chi tiet nha may khac -> du phong ke hoach nhap; 9004 nhan khong tro chi tiet -> NULL
+            check("%s ton nhan: mot dong/nhan song, vat tu theo nhan / du phong ke hoach nhap, so MES %s" % (db, got),
+                  got == ["9001:9001:LB9001:800:43:M5:m5:t_label:KG:B1:Bin 1:D025001:false:D026001:10:0:10:false:RUNNING:"
                       "2026-09-18:%s,"
-                      "9002:9002:-:800:43:M5:m5:gr_plan:KG:B1:Bin 1:D025001:false:D026006:5:1:7.5:false:HIDDEN:"
+                      "9002:9002:-:800:40:M1:m1:t_label:-:B1:Bin 1:D025001:false:D026006:5:1:7.5:false:HIDDEN:"
                       "2026-09-18:%s,"
-                      "9003:9003:LBX3:-:40:M1:m1:gi_plan:-:B1:Bin 1:D025002:true:D026005:6:3:3:false:RUNNING:"
+                      "9003:9003:LBX3:-:42:M2:m2:t_label:-:B1:Bin 1:D025002:true:D026005:6:3:3:false:RUNNING:"
                       "2026-09-18:%s,"
-                      "9004:9004:-:-:-:-:-:-:-:B1:Bin 1:D025001:false:D026001:4:0:4:%s:RUNNING:2026-09-18:%s"
-                      % (fac, fac, fac, bgl, fac)])
+                      "9004:9004:-:-:-:-:-:-:-:B1:Bin 1:D025001:false:D026001:4:0:4:%s:RUNNING:2026-09-18:%s,"
+                      "9007:9007:-:800:43:M5:m5:gr_plan:KG:B1:Bin 1:D025001:false:D026001:2:0:2:false:RUNNING:"
+                      "2026-09-18:%s"
+                      % (fac, fac, fac, bgl, fac, fac)])
             check("%s ton nhan: gio nhap/xuat giu timestamp" % db,
                   q("SELECT gr_date||'|'||coalesce(last_gi_date::text, '-') FROM mes_core.fact_stock_onhand WHERE src_id=9003")
                   == ["2026-09-01 08:00:00|2026-09-11 09:00:00"])
@@ -1534,16 +1588,23 @@ def docker_part():
                       "total_gi_qty,stock_qty,last_gi_date,before_go_live,state"])
             oh = {k: v for k, v in st.items() if k.startswith("onhand")}
             check("%s ton nhan: stats %s" % (db, oh),
-                  st.get("onhand_rows") == (4, 4)
+                  st.get("onhand_rows") == (5, 5)
                   # BLOCKED tach rieng; khong co 999/50 cua dong DELETED / nhan trung
-                  and st.get("onhand_by_status") == {"D025001": (3, "21.5"), "D025002": (1, "3")}
+                  and st.get("onhand_by_status") == {"D025001": (4, "23.5"), "D025002": (1, "3")}
                   and st.get("onhand_key_diff") == (0, 0) and st.get("onhand_label_dup") == (1, 1)
                   and st.get("onhand_identity") == {"D026006": (1, "-3.5")}
-                  and st.get("onhand_material_source") == {"gr_plan": 2, "gi_plan": 1, "<NULL>": 1}
+                  and st.get("onhand_material_source") == {"t_label": 3, "gr_plan": 1, "<NULL>": 1}
                   and st.get("onhand_no_material") == (1, 1, "4") and st.get("onhand_no_label") == (0, 0, "0")
+                  and st.get("onhand_label_miss") == {"chi_tiet_null": (1, 1, "4"), "chi_tiet_mo_coi": (1, 1, "2")}
+                  and "onhand_gi_conflict" not in st
                   and st.get("onhand_before_go_live") == ((1, 1, "4") if fac == "DJVN1" else (0, 0, "0"))
                   # LB9001 khop nhap 10; LBX3: gr 6 khong co dong nhap, total_gi 3 != xuat 2 (8101 mang nhan khac)
-                  and st.get("onhand_vs_move") == (2, 2, 1, 1) and st.get("onhand_gi_conflict") == 0)
+                  and st.get("onhand_vs_move") == (2, 2, 1, 1))
+            # fact_stock_move giu vat tu theo ke hoach; 8100/8101 (nhan 9003 -> M2, ke hoach 810 -> M1) chi dem
+            check("%s nhap/xuat: vat tu theo nhan khac ke hoach chi dem %s" % (db, st.get("move_label_diff")),
+                  st.get("move_label_diff") == {"GR": (0, 0), "GI": (2, 0)}
+                  and q("SELECT string_agg(src_id || ':' || material_code, ',' ORDER BY src_id) FROM "
+                        "mes_core.fact_stock_move WHERE kind = 'GI'") == ["8100:M1,8101:M1"])
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())

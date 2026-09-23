@@ -17,35 +17,40 @@
 -- dong (DJVN ADJUST D026006 9.787 dong, +4.522.261,84) — ADJUST/BLOCK/MOVE doi ton ma khong qua nhap/xuat.
 -- --check chi log phep so do.
 -- stock_status giu MA MES (D025001 = NORMAL, D025002 = BLOCKED theo t_common_code); blocked = hang bi khoa,
--- khong dung duoc — cau hoi "con bao nhieu" phai tach rieng, khong cong chung.
+-- khong dung duoc — cau hoi "con bao nhieu" phai tach rieng, khong cong chung. Ma BLOCKED di vao qua
+-- -v onhand_blocked (= build_core.ONHAND_BLOCKED): --check so blocked voi cung hang so, khong viet hai noi.
 --
--- VAT TU — DUONG TAM: chu san pham chot 23/09 vat tu cua nhan lay THEO NHAN (label_id -> t_label.label_detail_id
--- -> t_label_detail.i_material_id), vi nhieu nghiep vu chinh dang khong co ke hoach (SPLIT, GR w/t PO...). Hai bang
--- nhan chua nap -> B03e3c se thay ca doan duoi bang duong theo nhan. Cho toi luc do:
--- t_stock_movement khong co vat tu, chi co i_gr_plan_id -> t_md_good_receipt_plan -> danh muc vat tu
--- -> t_md_uom (giong core_80). Thieu ke hoach nhap (TMS 78 / DJVN 25.263 dong i_gr_plan_id NULL) thi lay vat
--- tu qua ke hoach cua lan XUAT dau tien cua nhan (gi_result_id nho nhat, khong DELETED) — raw 20/09 moi nhan
--- chi xuat mot vat tu (0 xung dot) -> go duoc TMS 53 / DJVN 14.488; con lai TMS 25 / DJVN 10.775 material_code
--- NULL (cho B03e3c). material_source = 'gr_plan' / 'gi_plan' / NULL.
--- DISTINCT ON nhan o CTE rieng TRUOC khi noi: noi thang t_good_issue_result (xuat tung phan, nhieu dong/nhan)
--- se nhan dong ton.
+-- VAT TU THEO NHAN (B03e3c, chu san pham 23/09 — docs/kho-du-lieu-MES.md muc 7): nhieu nghiep vu chinh dang khong
+-- co ke hoach (SPLIT, GR/GI w/t PO, STOCK MOVE, ADJUST, ton dau ky) -> vat tu la cua NHAN:
+-- (s.label_id, s.label_factory_code) -> t_label (label_id, i_factory_code) -> (label_detail_id,
+-- label_detail_factory_code) -> t_label_detail (label_detail_id, i_factory_code) -> (i_material_id,
+-- i_material_factory_code) -> t_md_material_master (i_material_master_id, i_factory_code) -> t_md_uom.
+-- KHONG loc i_state o nhan / chi tiet / danh muc (nhu core_80): nhan DELETED/HIDDEN van noi dung vat tu cua dong
+-- ton song; danh muc giu moi trang thai de van ra ma vat tu cu.
+-- Ke hoach nhap (i_gr_plan_id -> t_md_good_receipt_plan -> danh muc) CHI la duong du phong khi nhan khong ra vat
+-- tu (nhan mo coi, chi tiet tro nha may khac...). material_source = 't_label' / 'gr_plan' / NULL.
+-- Raw 20/09 moi dong ton ca hai nha may di duoc duong nhan. Ke hoach xuat khong con dung (vat tu cua nhan khong
+-- doi theo lan xuat).
+-- Khoa chinh cua t_label / t_label_detail trong dump la (id, i_factory_code) -> noi theo ca hai cot khong nhan
+-- dong; load_raw khong khoi phuc rang buoc -> --check dem dong va trung src_id.
 -- label_no: t_stock_movement khong co -> lay tu dong nhap cua nhan, khong co thi tu dong xuat.
 -- Moi phep noi la LEFT JOIN: dong mo coi van o lai (so dong khop raw), --check dem.
--- KHONG lay: gr_pic, last_gi_pic (ten nguoi nhap/xuat), i_usr_log_* (danh tinh nguoi ghi).
+-- KHONG lay: gr_pic, last_gi_pic (ten nguoi nhap/xuat), i_usr_log_* (danh tinh nguoi ghi), re_print_reason
+-- (t_label), remark / reason (t_label_detail) — van ban tu do.
 CREATE TABLE mes_core_new.fact_stock_onhand AS
 WITH s AS (
-    SELECT s.stock_movement_id, s.label_id, s.i_gr_plan_id, s.gr_plan_factory_code, s.bin_id, s.bin_factory_code,
-           s.stock_status, s.operation_type, s.gr_date, s.gr_qty, s.total_gi_qty, s.stock_qty, s.last_gi_date,
-           s.i_state,
+    SELECT s.stock_movement_id, s.label_id, s.label_factory_code, s.i_gr_plan_id, s.gr_plan_factory_code, s.bin_id,
+           s.bin_factory_code, s.stock_status, s.operation_type, s.gr_date, s.gr_qty, s.total_gi_qty, s.stock_qty,
+           s.last_gi_date, s.i_state,
            row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id) AS rn
     FROM public.t_stock_movement s
     WHERE :onhand_filter
 ),
 s1 AS (
     -- nhan NULL khong co gi de biet la trung -> khong khu (raw 20/09: 0 dong)
-    SELECT s.stock_movement_id, s.label_id, s.i_gr_plan_id, s.gr_plan_factory_code, s.bin_id, s.bin_factory_code,
-           s.stock_status, s.operation_type, s.gr_date, s.gr_qty, s.total_gi_qty, s.stock_qty, s.last_gi_date,
-           s.i_state
+    SELECT s.stock_movement_id, s.label_id, s.label_factory_code, s.i_gr_plan_id, s.gr_plan_factory_code, s.bin_id,
+           s.bin_factory_code, s.stock_status, s.operation_type, s.gr_date, s.gr_qty, s.total_gi_qty, s.stock_qty,
+           s.last_gi_date, s.i_state
     FROM s WHERE s.rn = 1 OR s.label_id IS NULL
 ),
 gr AS (
@@ -59,13 +64,6 @@ gi_lab AS (
     FROM public.t_good_issue_result g
     WHERE g.i_state <> 'DELETED' AND g.label_id IS NOT NULL AND nullif(trim(g.label_no), '') IS NOT NULL
     ORDER BY g.label_id, g.gi_result_id
-),
--- lan xuat dau tien cua nhan (moi dong xuat, ke ca khong co label_no): chi dung khi thieu ke hoach nhap
-gi1 AS (
-    SELECT DISTINCT ON (g.label_id) g.label_id, g.i_gi_plan_id, g.gi_plan_factory_code
-    FROM public.t_good_issue_result g
-    WHERE g.i_state <> 'DELETED' AND g.label_id IS NOT NULL
-    ORDER BY g.label_id, g.gi_result_id
 )
 SELECT :'factory'::text                                   AS factory,
        :'as_of'::date                                     AS as_of,
@@ -73,16 +71,16 @@ SELECT :'factory'::text                                   AS factory,
        s1.label_id,
        coalesce(gr.label_no, gi_lab.label_no)             AS label_no,
        s1.i_gr_plan_id                                    AS plan_id,
-       coalesce(m.i_material_master_id, mi.i_material_master_id) AS material_id,
-       coalesce(m.i_code, mi.i_code)                      AS material_code,
-       coalesce(m.i_name, mi.i_name)                      AS material_name,
-       CASE WHEN m.i_material_master_id IS NOT NULL THEN 'gr_plan'
-            WHEN mi.i_material_master_id IS NOT NULL THEN 'gi_plan' END::text AS material_source,
-       nullif(upper(trim(CASE WHEN m.i_material_master_id IS NOT NULL THEN u.i_code ELSE ui.i_code END)), '') AS unit,
+       coalesce(ml.i_material_master_id, m.i_material_master_id) AS material_id,
+       coalesce(ml.i_code, m.i_code)                      AS material_code,
+       coalesce(ml.i_name, m.i_name)                      AS material_name,
+       CASE WHEN ml.i_material_master_id IS NOT NULL THEN 't_label'
+            WHEN m.i_material_master_id IS NOT NULL THEN 'gr_plan' END::text AS material_source,
+       nullif(upper(trim(CASE WHEN ml.i_material_master_id IS NOT NULL THEN ul.i_code ELSE u.i_code END)), '') AS unit,
        b.i_code                                           AS bin_code,
        b.i_name                                           AS bin_name,
        s1.stock_status,
-       (s1.stock_status = 'D025002')                      AS blocked,
+       (s1.stock_status = :'onhand_blocked')              AS blocked,
        s1.operation_type,
        s1.gr_date,
        s1.gr_qty::numeric                                 AS gr_qty,
@@ -94,20 +92,22 @@ SELECT :'factory'::text                                   AS factory,
 FROM s1
 LEFT JOIN gr ON gr.label_id = s1.label_id
 LEFT JOIN gi_lab ON gi_lab.label_id = s1.label_id
+LEFT JOIN public.t_label l
+       ON l.label_id = s1.label_id AND l.i_factory_code = s1.label_factory_code
+LEFT JOIN public.t_label_detail d
+       ON d.label_detail_id = l.label_detail_id AND d.i_factory_code = l.label_detail_factory_code
+LEFT JOIN public.t_md_material_master ml
+       ON ml.i_material_master_id = d.i_material_id AND ml.i_factory_code = d.i_material_factory_code
+LEFT JOIN public.t_md_uom ul
+       ON ul.i_uom_id = ml.i_main_unit AND ul.i_factory_code = ml.main_i_factory_code AND ul.i_state <> 'DELETED'
+-- du phong ke hoach nhap chi khi nhan khong ra vat tu (ml NULL): khong noi thua tren moi nhan da co vat tu
 LEFT JOIN public.t_md_good_receipt_plan p
        ON p.i_gr_plan_id = s1.i_gr_plan_id AND p.i_factory_code = s1.gr_plan_factory_code
+      AND ml.i_material_master_id IS NULL
 LEFT JOIN public.t_md_material_master m
        ON m.i_material_master_id = p.material_id AND m.i_factory_code = p.material_factory_code
 LEFT JOIN public.t_md_uom u
        ON u.i_uom_id = m.i_main_unit AND u.i_factory_code = m.main_i_factory_code AND u.i_state <> 'DELETED'
--- nhanh xuat chi khi nhanh nhap khong ra vat tu (m NULL): tranh noi thua tren 150k nhan da co vat tu
-LEFT JOIN gi1 ON gi1.label_id = s1.label_id AND m.i_material_master_id IS NULL
-LEFT JOIN public.t_md_good_issue_plan pi
-       ON pi.i_gi_plan_id = gi1.i_gi_plan_id AND pi.i_factory_code = gi1.gi_plan_factory_code
-LEFT JOIN public.t_md_material_master mi
-       ON mi.i_material_master_id = pi.material_id AND mi.i_factory_code = pi.material_factory_code
-LEFT JOIN public.t_md_uom ui
-       ON ui.i_uom_id = mi.i_main_unit AND ui.i_factory_code = mi.main_i_factory_code AND ui.i_state <> 'DELETED'
 LEFT JOIN public.t_md_bin b
        ON b.i_bin_id = s1.bin_id AND b.i_factory_code = s1.bin_factory_code;
 CREATE INDEX ON mes_core_new.fact_stock_onhand (material_code);
