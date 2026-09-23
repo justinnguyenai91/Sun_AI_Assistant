@@ -195,6 +195,11 @@ check("GRANT_TAIL chi GRANT tren mes_core cho sun_reader %s" % _grants,
 check("GRANT_TAIL thu quyen PUBLIC tren raw",
       "revoke all on all tables in schema public from public;" in _gt
       and "revoke usage on schema public from public;" in _gt)
+# B27b vong 3: thu quyen cap thang cho sun_reader tren raw (ca quyen cot), REASSIGN chu so huu TRUOC moi GRANT
+check("GRANT_TAIL thu quyen sun_reader tren public va REASSIGN truoc GRANT",
+      "revoke all on schema public from sun_reader;" in _gt
+      and "revoke all on all tables in schema public from sun_reader;" in _gt
+      and 0 <= _gt.find("reassign owned by sun_reader to current_user;") < _gt.find("grant "))
 check("GRANT_TAIL khong ALTER DEFAULT PRIVILEGES, khong tu COMMIT",
       "default privileges" not in _gt and not re.search(r"\b(commit|begin|rollback)\b", _gt))
 check("core_*.sql khong GRANT/REVOKE (quyen chi o GRANT_TAIL)", not re.search(r"\b(grant|revoke)\b", code))

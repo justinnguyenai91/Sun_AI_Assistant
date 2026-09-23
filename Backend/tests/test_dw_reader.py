@@ -241,6 +241,54 @@ def docker_part():
         bc.build_db(DB, "FAC01")
         check("sau song song check_db rong %s" % E.errs(), E.errs() == [])
 
+        # ---- vong 3: quyen theo COT va doi tuong do sun_reader so huu (ca L6, L6b, L4b cua tester)
+        q("ALTER TABLE public.t_hr_employee ADD COLUMN i_user_sex text")
+        read_hr = "SELECT i_user_last_name FROM public.t_hr_employee LIMIT 1;"
+        drop_raw = ("SET default_transaction_read_only = off; BEGIN; DROP TABLE public.t_hr_employee; "
+                    "SELECT 'xoa_duoc'; ROLLBACK;")
+
+        def lach(name, bad_sql, probe, want, undo_sql=None):
+            """Lach that (probe chay duoc) -> kiem quyen + --check SAI; dung lai -> probe bi chan, kiem quyen rong."""
+            q(bad_sql)
+            rc, out, err = reader(probe)
+            check("%s: (chung minh) dang lach duoc %r %r" % (name, out, err), rc == 0 and out in ("Nguyen", "xoa_duoc"))
+            e = bc._check_reader(DB)
+            check("%s -> kiem quyen bao %r: %s" % (name, want, e), any(want in x for x in e))
+            check("%s -> --check SAI" % name, E.chk() == 1)
+            bc.build_db(DB, "FAC01")
+            rc, out, err = reader(probe)
+            check("%s -> dung lai chan duoc: %r" % (name, err), rc != 0 and "Nguyen" not in out and "xoa_duoc" not in out)
+            check("%s -> dung lai kiem quyen rong %s" % (name, bc._check_reader(DB)), bc._check_reader(DB) == [])
+            if undo_sql:
+                q(undo_sql)
+                bc.build_db(DB, "FAC01")
+            check("%s -> hoan tac xong rong %s" % (name, bc._check_reader(DB)), bc._check_reader(DB) == [])
+
+        lach("L6 quyen COT HR cho sun_reader",
+             "GRANT USAGE ON SCHEMA public TO sun_reader; "
+             "GRANT SELECT (i_user_last_name) ON public.t_hr_employee TO sun_reader", read_hr, "public.t_hr_employee")
+        lach("L6b quyen COT HR cho PUBLIC",
+             "GRANT USAGE ON SCHEMA public TO PUBLIC; "
+             "GRANT SELECT (i_user_last_name) ON public.t_hr_employee TO PUBLIC", read_hr, "public.t_hr_employee")
+        # Chi USAGE schema (chua bang nao): van SAI — mot GRANT cot/bang sau do la lo ngay
+        lach("USAGE public cho sun_reader", "GRANT USAGE ON SCHEMA public TO sun_reader; "
+             "GRANT SELECT (i_user_last_name) ON public.t_hr_employee TO sun_reader", read_hr, "USAGE schema public")
+        lach("L4b chu schema public la sun_reader", "ALTER SCHEMA public OWNER TO sun_reader", drop_raw,
+             "so huu", "ALTER SCHEMA public OWNER TO pg_database_owner")
+        # So huu doi tuong khac (ham, kieu, DB) cung bao SAI; dung lai tra ve CURRENT_USER
+        for name, bad in (("ham", "CREATE FUNCTION public.f_sun_test() RETURNS int LANGUAGE sql AS 'SELECT 1'; "
+                                  "ALTER FUNCTION public.f_sun_test() OWNER TO sun_reader"),
+                          ("kieu", "CREATE TYPE public.k_sun_test AS (a int); ALTER TYPE public.k_sun_test OWNER TO sun_reader"),
+                          ("DB", "ALTER DATABASE postgres OWNER TO sun_reader")):
+            q(bad)
+            e = bc._check_reader(DB)
+            check("so huu %s -> kiem quyen bao %s" % (name, e), any("so huu" in x for x in e))
+            bc.build_db(DB, "FAC01")
+            check("so huu %s -> dung lai tra ve, rong %s" % (name, bc._check_reader(DB)), bc._check_reader(DB) == [])
+        check("DB postgres khong con thuoc sun_reader",
+              q("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'postgres'") != ["sun_reader"])
+        check("sau vong 3 check_db rong %s" % E.errs(), E.errs() == [])
+
         # ---- vong 2 (3): ALTER ROLE ... PASSWORD loi -> Postgres khong ghi cau lenh (kem mat khau) vao log.
         # passwordcheck co san trong image (khong cai them), chi nap cho phien sun_dw cua container tam nay:
         # mat khau toan chu so -> "must contain both letters and nonletters" -> ALTER ROLE loi that.

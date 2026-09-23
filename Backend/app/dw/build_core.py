@@ -453,12 +453,17 @@ _READER_WARNED = []  # canh bao thieu mat khau mot lan moi tien trinh (test goi 
 # hien ma chua cap quyen. mes_core bi DROP/tao lai moi lan dung -> GRANT lai tuong minh moi lan (khong dung
 # ALTER DEFAULT PRIVILEGES toan cuc: se cap quyen ca cho bang tao sau nay o schema khac). REVOKE tu PUBLIC:
 # mac dinh moi role deu co USAGE tren public, ma public la raw.
-GRANT_TAIL = ("\n-- >>> B27b quyen %s\n"
+# REASSIGN truoc het: chu mot doi tuong co moi quyen tren no bat ke GRANT (chu schema public xoa duoc bang raw);
+# REASSIGN tinh ca doi tuong dung chung cum (DB). REVOKE ALL tren bang go luon quyen theo COT cung loai.
+GRANT_TAIL = ("\n-- >>> B27b quyen {r}\n"
+              "REASSIGN OWNED BY {r} TO CURRENT_USER;\n"
               "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;\n"
               "REVOKE USAGE ON SCHEMA public FROM PUBLIC;\n"
-              "GRANT USAGE ON SCHEMA %s TO %s;\n"
-              "GRANT SELECT ON ALL TABLES IN SCHEMA %s TO %s;\n"
-              % (READER_ROLE, SCHEMA, READER_ROLE, SCHEMA, READER_ROLE))
+              "REVOKE ALL ON SCHEMA public FROM {r};\n"
+              "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {r};\n"
+              "GRANT USAGE ON SCHEMA {s} TO {r};\n"
+              "GRANT SELECT ON ALL TABLES IN SCHEMA {s} TO {r};\n"
+              .format(r=READER_ROLE, s=SCHEMA))
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
 CHECK_LOCK_TIMEOUT = "10s"
@@ -717,16 +722,40 @@ def _check_reader(db: str) -> list:
             errs.append("role %s khong SELECT duoc %s.%s" % (READER_ROLE, SCHEMA, t))
         if wr == "true":
             errs.append("role %s GHI duoc %s.%s" % (READER_ROLE, SCHEMA, t))
-    # Ngoai mes_core (public = raw, co bang nhan su) khong duoc doc bat ky bang nao. has_table_privilege tinh
-    # ca quyen cap cho PUBLIC, khong tinh USAGE schema -> bat ca khi USAGE da bi thu ma GRANT bang van con.
+    # Ngoai mes_core (public = raw, co bang nhan su) khong duoc doc bat ky bang nao. has_any_column_privilege tinh
+    # ca quyen bang lan quyen theo COT (GRANT SELECT (cot) ON ...), ca quyen cap cho PUBLIC; khong tinh USAGE schema
+    # -> bat ca khi USAGE da bi thu ma GRANT van con. Schema he thong: ten bat dau pg_ (nguoi dung khong tao duoc).
     leak = _psql("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                 "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN (%s, 'pg_catalog', "
-                 "'information_schema') AND n.nspname NOT LIKE 'pg_toast%%' "
-                 "AND has_table_privilege(%s, c.oid, 'SELECT') ORDER BY 1" % (lr._lit(SCHEMA), lit), db)
+                 "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN (%s, 'information_schema') "
+                 "AND n.nspname !~ '^pg_' AND has_any_column_privilege(%s, c.oid, 'SELECT') ORDER BY 1"
+                 % (lr._lit(SCHEMA), lit), db)
     if leak:
-        errs.append("role %s doc duoc ngoai %s: %s" % (READER_ROLE, SCHEMA, ", ".join(leak[:10])
-                                                           + (" ... (%d bang)" % len(leak) if len(leak) > 10 else "")))
+        errs.append("role %s doc duoc ngoai %s: %s" % (READER_ROLE, SCHEMA, _few(leak)))
+    # USAGE tren schema khac (tu cap hay qua PUBLIC) la mot buoc truoc khi lo: chi can them mot GRANT bang/cot
+    use = _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'information_schema') "
+                "AND nspname !~ '^pg_' AND has_schema_privilege(%s, oid, 'USAGE') ORDER BY 1" % (lr._lit(SCHEMA), lit), db)
+    for s in use:
+        errs.append("role %s co USAGE schema %s" % (READER_ROLE, s))
+    # Chu doi tuong co moi quyen tren no bat ke GRANT/REVOKE (chu schema public xoa duoc bang raw). pg_shdepend
+    # (dung chung cum) bat not doi tuong o DB khac va lop khong liet ke o day.
+    own = _psql("WITH r AS (SELECT %s::regrole::oid AS o) "
+                "SELECT 'schema ' || nspname FROM pg_namespace, r WHERE nspowner = r.o "
+                "UNION ALL SELECT 'bang ' || oid::regclass::text FROM pg_class, r WHERE relowner = r.o "
+                "UNION ALL SELECT 'ham ' || oid::regprocedure::text FROM pg_proc, r WHERE proowner = r.o "
+                "UNION ALL SELECT 'kieu ' || oid::regtype::text FROM pg_type, r WHERE typowner = r.o "
+                "UNION ALL SELECT 'DB ' || datname FROM pg_database, r WHERE datdba = r.o "
+                "UNION ALL SELECT 'doi tuong khac (DB oid ' || d.dbid || ', lop ' || d.classid::regclass::text || ')' "
+                "FROM pg_shdepend d, r WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.o "
+                "AND d.deptype = 'o' AND d.dbid <> 0 AND NOT (d.dbid = (SELECT oid FROM pg_database "
+                "WHERE datname = current_database()) AND d.classid IN ('pg_namespace'::regclass, 'pg_class'::regclass, "
+                "'pg_proc'::regclass, 'pg_type'::regclass)) ORDER BY 1" % lit, db)
+    if own:
+        errs.append("role %s so huu doi tuong: %s" % (READER_ROLE, _few(own)))
     return errs
+
+
+def _few(rows: list, n: int = 10) -> str:
+    return ", ".join(rows[:n]) + (" ... (%d)" % len(rows) if len(rows) > n else "")
 
 
 # ----------------------------------------------------------------------------- dung / kiem
