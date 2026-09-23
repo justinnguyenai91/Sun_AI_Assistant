@@ -201,7 +201,8 @@ check("GRANT_TAIL thu quyen sun_reader tren public va REASSIGN truoc GRANT",
       and "revoke all on all tables in schema public from sun_reader;" in _gt
       and 0 <= _gt.find("reassign owned by sun_reader to current_user;") < _gt.find("grant "))
 check("GRANT_TAIL khong ALTER DEFAULT PRIVILEGES, khong tu COMMIT",
-      "default privileges" not in _gt and not re.search(r"\b(commit|begin|rollback)\b", _gt))
+      # BEGIN trong khoi DO (B27d, large object) la khoi PL/pgSQL, khong phai mo transaction -> chi cam "begin;"
+      "default privileges" not in _gt and not re.search(r"\b(commit|rollback)\b|\bbegin\s*;|start\s+transaction", _gt))
 check("core_*.sql khong GRANT/REVOKE (quyen chi o GRANT_TAIL)", not re.search(r"\b(grant|revoke)\b", code))
 
 
