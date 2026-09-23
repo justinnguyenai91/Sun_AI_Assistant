@@ -163,6 +163,11 @@ def docker_part():
         # (o5c) B03e3c: doi nguon vat tu (ma giu nguyen) -> doc lap bat
         bad("o5c", "UPDATE mes_core.fact_stock_onhand SET material_source = 'gr_plan' WHERE src_id = 9001", "doc lap")
         bad("o5d", "UPDATE mes_core.fact_stock_onhand SET material_source = 't_label' WHERE src_id = 9004", "doc lap")
+        # (o5e..g) tester B03e3c t5/t6: sua id / don vi / ten vat tu, GIU material_code -> doc lap phai bat
+        bad("o5e", "UPDATE mes_core.fact_stock_onhand SET unit = 'EA' WHERE src_id = 9001", "doc lap")
+        bad("o5f", "UPDATE mes_core.fact_stock_onhand SET unit = NULL WHERE src_id = 9001", "doc lap")
+        bad("o5g", "UPDATE mes_core.fact_stock_onhand SET material_id = 41 WHERE src_id = 9002", "doc lap")
+        bad("o5h", "UPDATE mes_core.fact_stock_onhand SET material_name = 'ten sai' WHERE src_id = 9003", "doc lap")
         # (o6) cot cam: ten thuong, ten viet hoa co khoang trang
         bad("o6", "ALTER TABLE mes_core.fact_stock_onhand ADD COLUMN gr_pic text", "fact_stock_onhand.gr_pic")
         bad("o6b", "ALTER TABLE mes_core.fact_stock_onhand ADD COLUMN \" GR_PIC \" text", "fact_stock_onhand. GR_PIC ")

@@ -1742,41 +1742,51 @@ _LABEL_MISS_CASE = (
 
 
 def _onhand_keys_sql() -> str:
-    """Tinh lai TUNG dong fact_stock_onhand tu raw, DOC LAP voi core_90 va onhand_filter / STATE_LIVE (B03e3, cung
-    kieu _move_keys_sql): bo DELETED bang NOT IN trong CTE MATERIALIZED, khu nhan bang DISTINCT ON tren phan co nhan +
-    UNION ALL phan khong nhan. Vat tu (B03e3c): nhan -> ma vat tu trong MOT CTE bang JOIN + GROUP BY (core_90 dung
-    chuoi LEFT JOIN), du phong ke hoach nhap qua JOIN trong CTE rieng. EXCEPT hai chieu tren (src_id, material_code,
-    material_source, stock_status, stock_qty lam tron, bin_code): sua tay so ton / vat tu / nguon vat tu / xoa hay chen
-    dong -> SAI, in 5 dong dau moi chieu."""
+    """Tinh lai TUNG dong fact_stock_onhand tu raw, DOC LAP voi file SQL dung bang va onhand_filter / STATE_LIVE (B03e3,
+    cung kieu _move_keys_sql): bo DELETED bang NOT IN trong CTE MATERIALIZED, khu nhan bang DISTINCT ON tren phan co
+    nhan + UNION ALL phan khong nhan. Vat tu (B03e3c): nhan -> vat tu trong MOT CTE bang JOIN + GROUP BY (lan dung noi
+    chuoi LEFT JOIN), du phong ke hoach nhap qua JOIN trong CTE rieng, don vi qua CTE uom rieng. EXCEPT hai chieu tren
+    (src_id, material_id, material_code, material_name, unit, material_source, stock_status, stock_qty lam tron,
+    bin_code): sua tay so ton / id-ma-ten-don vi vat tu / nguon vat tu / xoa hay chen dong -> SAI, in 5 dong dau moi
+    chieu."""
     return (
         "WITH s0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
         "i_gr_plan_id AS pid, gr_plan_factory_code AS pf, bin_id AS bid, bin_factory_code AS bf, stock_status AS st, "
         "stock_qty AS q FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
         "s AS (SELECT * FROM (SELECT DISTINCT ON (lab) * FROM s0 WHERE lab IS NOT NULL ORDER BY lab, id) y "
         "UNION ALL SELECT * FROM s0 WHERE lab IS NULL), "
-        # n = so dong danh muc ma nhan tro toi: co dong la di duoc duong nhan ke ca khi i_code NULL (core_90 xet id)
-        "ml AS (SELECT t.label_id AS lab, t.i_factory_code AS lf, min(mm.i_code) AS code, count(*) AS n "
+        # ten don vi cua danh muc: uom DELETED (hoac i_state NULL) khong dung, gom cach viet nhu cot unit cua core
+        "uo AS (SELECT i_uom_id AS uid, i_factory_code AS uf, nullif(upper(trim(i_code)), '') AS u FROM public.t_md_uom "
+        "WHERE i_state NOT IN ('DELETED')), "
+        "mu AS (SELECT mm.i_material_master_id AS mid, mm.i_factory_code AS mf, mm.i_code AS code, mm.i_name AS nm, "
+        "uo.u FROM public.t_md_material_master mm LEFT JOIN uo ON (uo.uid, uo.uf) = (mm.i_main_unit, mm.main_i_factory_code)), "
+        # n = so dong danh muc ma nhan tro toi: co dong la di duoc duong nhan ke ca khi i_code NULL (lan dung xet id)
+        "ml AS (SELECT t.label_id AS lab, t.i_factory_code AS lf, min(mu.mid) AS mid, min(mu.code) AS code, "
+        "min(mu.nm) AS nm, min(mu.u) AS u, count(*) AS n "
         "FROM public.t_label t JOIN public.t_label_detail dt ON dt.label_detail_id = t.label_detail_id "
-        "AND dt.i_factory_code = t.label_detail_factory_code JOIN public.t_md_material_master mm "
-        "ON mm.i_material_master_id = dt.i_material_id AND mm.i_factory_code = dt.i_material_factory_code "
+        "AND dt.i_factory_code = t.label_detail_factory_code JOIN mu "
+        "ON mu.mid = dt.i_material_id AND mu.mf = dt.i_material_factory_code "
         "GROUP BY t.label_id, t.i_factory_code), "
-        "mg AS (SELECT p.i_gr_plan_id AS pid, p.i_factory_code AS pf, mm.i_code AS code FROM public.t_md_good_receipt_plan p "
-        "JOIN public.t_md_material_master mm ON (mm.i_material_master_id, mm.i_factory_code) = "
-        "(p.material_id, p.material_factory_code)), "
-        "w AS (SELECT s.id AS src_id, CASE WHEN ml.n IS NOT NULL THEN ml.code ELSE mg.code END AS material_code, "
+        "mg AS (SELECT p.i_gr_plan_id AS pid, p.i_factory_code AS pf, mu.mid, mu.code, mu.nm, mu.u "
+        "FROM public.t_md_good_receipt_plan p JOIN mu ON (mu.mid, mu.mf) = (p.material_id, p.material_factory_code)), "
+        "w AS (SELECT s.id AS src_id, CASE WHEN ml.n IS NOT NULL THEN ml.mid ELSE mg.mid END AS material_id, "
+        "CASE WHEN ml.n IS NOT NULL THEN ml.code ELSE mg.code END AS material_code, "
+        "CASE WHEN ml.n IS NOT NULL THEN ml.nm ELSE mg.nm END AS material_name, "
+        "CASE WHEN ml.n IS NOT NULL THEN ml.u ELSE mg.u END AS unit, "
         "CASE WHEN ml.n IS NOT NULL THEN 't_label' WHEN mg.pid IS NOT NULL THEN 'gr_plan' END AS material_source, "
         "s.st AS stock_status, round(s.q::numeric, {r}) AS q, b.i_code AS bin_code FROM s "
         "LEFT JOIN ml ON (ml.lab, ml.lf) = (s.lab, s.lf) "
         "LEFT JOIN mg ON (mg.pid, mg.pf) = (s.pid, s.pf) AND ml.n IS NULL "
         "LEFT JOIN public.t_md_bin b ON (b.i_bin_id, b.i_factory_code) = (s.bid, s.bf)), "
-        "c AS (SELECT src_id, material_code, material_source, stock_status, round(stock_qty, {r}) AS q, bin_code "
-        "FROM {sc}.{t}), "
+        "c AS (SELECT src_id, material_id, material_code, material_name, unit, material_source, stock_status, "
+        "round(stock_qty, {r}) AS q, bin_code FROM {sc}.{t}), "
         "a AS (SELECT * FROM c EXCEPT SELECT * FROM w), b AS (SELECT * FROM w EXCEPT SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
         .format(r=STOCK_KEY_ROUND, sc=SCHEMA, t=ONHAND_TABLE, n=STOCK_KEY_SHOW,
-                cols=_show_cols("src_id, material_code, material_source, stock_status, q, bin_code")))
+                cols=_show_cols("src_id, material_id, material_code, material_name, unit, material_source, stock_status, "
+                                "q, bin_code")))
 
 
 def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
@@ -1842,8 +1852,8 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
     only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
     if n_a or n_b:
-        errs.append("%s lech phep tinh lai doc lap (src_id:vat tu:nguon vat tu:stock_status:stock_qty:bin): %d dong chi co "
-                    "o core%s; "
+        errs.append("%s lech phep tinh lai doc lap (src_id:id vat tu:ma:ten:don vi:nguon vat tu:stock_status:stock_qty:bin): "
+                    "%d dong chi co o core%s; "
                     "%d dong chi co o raw%s" % (t, n_a, " (%s)" % ", ".join(only_core) if only_core else "", n_b,
                                                 " (%s)" % ", ".join(only_raw) if only_raw else ""))
     # --- tu day chi log: so cua MES

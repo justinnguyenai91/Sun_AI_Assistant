@@ -639,8 +639,16 @@ check("onhand: --check doc lap khong dung onhand_filter / STATE_LIVE / core_90 %
       and "WHERE i_state NOT IN ('DELETED')), s AS" in bc._onhand_keys_sql()
       # B03e3c: vat tu theo nhan tinh lai bang JOIN + GROUP BY rieng, khong dung chung doan noi cua phan chi log
       and not {"_LABEL_MAT_JOIN", "_LABEL_MISS_CASE"} & set(_ok.co_names)
+      # (tester B03e3c) doc core_90 bang duong dan tu dung (os.path.dirname(__file__)) lot qua co_names -> chan ca
+      # chuoi hang (ke ca ham long ben trong)
+      and not any("core_90" in c for c in _ok.co_consts if isinstance(c, str))
+      and not any("core_90" in c for k in _ok.co_consts if hasattr(k, "co_consts")
+                  for c in k.co_consts if isinstance(c, str))
       and "GROUP BY t.label_id, t.i_factory_code" in bc._onhand_keys_sql()
-      and "material_source" in bc._onhand_keys_sql() and "t_good_issue" not in bc._onhand_keys_sql())
+      and "material_source" in bc._onhand_keys_sql() and "t_good_issue" not in bc._onhand_keys_sql()
+      # (tester B03e3c t5/t6) id / ten / don vi vat tu cung nam trong phep EXCEPT
+      and all(re.search(r"c AS \(SELECT [^)]*\b%s\b" % c, bc._onhand_keys_sql())
+              for c in ("material_id", "material_name", "unit")))
 # Bien psql cua lan dung: bo loc/moc/ngay anh chup di qua -v, khong ghep vao SQL
 _args = []
 _run0 = bc.subprocess.run
