@@ -446,6 +446,8 @@ EXPECTED_TYPES = {
 READER_ROLE = "sun_reader"
 READER_PW_ENV = "DW_READER_PASSWORD"
 READER_TIMEOUT = 120
+# Khoa tu van cua ensure_reader (so bat ky, co dinh; chi can khong trung khoa tu van khac trong DB postgres)
+READER_LOCK_KEY = 2027020501
 _READER_WARNED = []  # canh bao thieu mat khau mot lan moi tien trinh (test goi build_db hang chuc lan)
 # Noi vao cuoi kich ban dung, SAU RENAME va TRUOC COMMIT: cung transaction nen khong co khoang mes_core moi da
 # hien ma chua cap quyen. mes_core bi DROP/tao lai moi lan dung -> GRANT lai tuong minh moi lan (khong dung
@@ -614,21 +616,42 @@ def ensure_reader() -> None:
     """Tao/chinh role READER_ROLE tren ca cum (role la doi tuong cua cum, khong cua tung DB).
 
     Chay qua stdin (input=) chu khong lr.psql: -c dat SQL vao argv -> mat khau hien trong `ps` cua may chu.
-    log_statement tat trong transaction nay de ALTER ROLE ... PASSWORD khong vao log Postgres du ai bat log.
-    Moi lan deu ALTER lai quyen: ai lo tay nang role len superuser thi lan dung sau ha xuong.
+    log_statement tat de ALTER ROLE ... PASSWORD khong vao log khi ai bat log cau lenh; log_min_error_statement
+    = panic de cau lenh LOI (vd passwordcheck tu choi mat khau) cung khong bi ghi kem nguyen van vao log.
+    Moi lan deu dat lai tu dau: ha quyen, thu MOI tu cach thanh vien (pg_execute_server_program = chay lenh
+    shell, pg_read_server_files = doc file may chu... khong hien trong quyen bang), xoa MOI cau hinh rieng cua
+    role (cau hinh theo DB uu tien hon cau hinh chung -> tat duoc read-only) roi dat lai read-only.
     """
     pw = os.getenv(READER_PW_ENV, "")
-    sql = ("BEGIN;\nSET LOCAL log_statement = 'none';\n"
+    sql = ("BEGIN;\n"
+           # Khoa tu van theo transaction: nhieu lan dung cung luc (hai cron, test song song) xep hang o day thay vi
+           # dung nhau tren cung dong pg_authid ("tuple concurrently updated") hay cung CREATE ROLE (unique_violation).
+           # Khoa tu van gan voi DB -> moi lan goi deu noi DB postgres.
+           "SELECT pg_advisory_xact_lock({key});\n"
+           "SET LOCAL log_statement = 'none';\n"
+           "SET LOCAL log_min_error_statement = 'panic';\n"
            "DO $$ BEGIN\n"
-           "  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s) THEN\n"
-           "    CREATE ROLE %s;\n"
+           "  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {lit}) THEN\n"
+           "    CREATE ROLE {role};\n"
            "  END IF;\n"
-           # Hai lan dung song song cung tao role: lan sau khong duoc hong vi role da co
-           "EXCEPTION WHEN duplicate_object THEN NULL;\n"
+           # Luoi du phong khi co ai tao role ngoai khoa tu van (vd tay) dung luc nay: role da co la dat
+           "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;\n"
            "END $$;\n"
-           "ALTER ROLE %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS LOGIN;\n"
-           "ALTER ROLE %s SET default_transaction_read_only = on;\n"
-           % (lr._lit(READER_ROLE), READER_ROLE, READER_ROLE, READER_ROLE))
+           "ALTER ROLE {role} NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS LOGIN;\n"
+           "DO $$ DECLARE r record; BEGIN\n"
+           # CASCADE: neu role da duoc WITH ADMIN OPTION va cap tiep cho role khac, thu luon cac cap do
+           "  FOR r IN SELECT m.roleid::regrole::text AS g, m.grantor::regrole::text AS gb FROM pg_auth_members m\n"
+           "           WHERE m.member = {lit}::regrole LOOP\n"
+           "    EXECUTE format('REVOKE %s FROM {role} GRANTED BY %s CASCADE', r.g, r.gb);\n"
+           "  END LOOP;\n"
+           "  FOR r IN SELECT d.datname FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase\n"
+           "           WHERE s.setrole = {lit}::regrole LOOP\n"
+           "    EXECUTE format('ALTER ROLE {role} IN DATABASE %I RESET ALL', r.datname);\n"
+           "  END LOOP;\n"
+           "END $$;\n"
+           "ALTER ROLE {role} RESET ALL;\n"
+           "ALTER ROLE {role} SET default_transaction_read_only = on;\n"
+           .format(key=READER_LOCK_KEY, lit=lr._lit(READER_ROLE), role=READER_ROLE))
     if pw:
         sql += "ALTER ROLE %s PASSWORD %s;\n" % (READER_ROLE, lr._lit(pw))
     elif not _READER_WARNED:
@@ -670,6 +693,18 @@ def _check_reader(db: str) -> list:
         errs.append("role %s khong LOGIN duoc" % READER_ROLE)
     if "default_transaction_read_only=on" not in conf.split(","):
         errs.append("role %s thieu default_transaction_read_only=on" % READER_ROLE)
+    # Thanh vien bat ky role nao = nhan quyen cua role do, khong hien o has_table_privilege tren mes_core/public
+    # (pg_execute_server_program chay lenh shell, pg_read_server_files doc file may chu, pg_read_all_data...)
+    grp = _psql("SELECT m.roleid::regrole::text FROM pg_auth_members m WHERE m.member = %s::regrole ORDER BY 1"
+                % lit, db)
+    if grp:
+        errs.append("role %s la thanh vien %s" % (READER_ROLE, ", ".join(grp)))
+    # Cau hinh rieng theo DB uu tien hon cau hinh chung (rolconfig) -> tat duoc read-only o dung DB raw
+    per_db = _psql("SELECT coalesce(d.datname, s.setdatabase::text) || ': ' || array_to_string(s.setconfig, ',') "
+                   "FROM pg_db_role_setting s LEFT JOIN pg_database d ON d.oid = s.setdatabase "
+                   "WHERE s.setrole = %s::regrole AND s.setdatabase <> 0 ORDER BY 1" % lit, db)
+    if per_db:
+        errs.append("role %s co cau hinh rieng DB (de duoc read-only): %s" % (READER_ROLE, "; ".join(per_db)))
     if _psql("SELECT has_schema_privilege(%s, %s, 'USAGE')" % (lit, lr._lit(SCHEMA)), db) != ["t"]:
         errs.append("role %s khong co USAGE tren %s" % (READER_ROLE, SCHEMA))
     # Theo oid (mot truy van cho ca schema): ten bang la thi van kiem duoc, khong phai ghep ten vao SQL

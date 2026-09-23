@@ -12,6 +12,7 @@ import secrets
 import shutil
 import sys
 import tempfile
+import threading
 
 BACKEND = os.getcwd()
 sys.path.insert(0, BACKEND)
@@ -39,6 +40,40 @@ check("ten role hang so", bc.READER_ROLE == "sun_reader" and bc.READER_PW_ENV ==
 check("GRANT_TAIL noi sau RENAME (cuoi kich ban), truoc COMMIT cua _psql_script",
       bc.load_sql().rstrip().lower().endswith("rename to mes_core;")
       and "commit" not in bc.GRANT_TAIL.lower())
+
+
+# B27b vong 2 (dot bien M2): GRANT_TAIL phai di CUNG mot lan psql voi RENAME, truoc COMMIT. Chan subprocess.run
+# (ca lr.psql lan _psql_script deu qua day) -> dem so lan goi va xem input cua lan dung.
+def _capture_build():
+    calls = []
+
+    class _P:
+        returncode, stdout, stderr = 0, "", ""
+
+    def fake_run(args, **kw):
+        calls.append((list(args), kw.get("input")))
+        return _P()
+
+    real_run, real_ens = bc.subprocess.run, bc.ensure_reader
+    bc.subprocess.run, bc.ensure_reader = fake_run, (lambda: None)
+    try:
+        bc.build_db("raw_tms_20260918", "FAC01")
+    finally:
+        bc.subprocess.run, bc.ensure_reader = real_run, real_ens
+    return calls
+
+
+_calls = _capture_build()
+check("build_db goi psql dung MOT lan (%d)" % len(_calls), len(_calls) == 1)
+_inp = (_calls[0][1] or "") if _calls else ""
+_lo = _inp.lower()
+_i_ren = _lo.rfind("alter schema mes_core_new rename to mes_core;")
+_i_tail = _inp.find(bc.GRANT_TAIL)
+_i_commit = _lo.rfind("commit;")
+check("GRANT_TAIL cung input voi RENAME, sau RENAME, truoc COMMIT (%d < %d < %d)" % (_i_ren, _i_tail, _i_commit),
+      0 <= _i_ren < _i_tail < _i_commit and _lo.lstrip().startswith("begin;")
+      and _lo.count("commit;") == 1 and _inp.rstrip().lower().endswith("commit;")
+      and "-f" in (_calls[0][0] if _calls else []))
 
 
 def docker_part():
@@ -147,6 +182,84 @@ def docker_part():
         check("tao lai role xong check_db rong %s" % E.errs(), E.errs() == [])
         rc, out, err = reader("SELECT count(*) FROM mes_core.dim_org;")
         check("sau khi tao lai role doc duoc %r %r" % (out, err), rc == 0 and out == "1")
+
+        # ---- vong 2 (1): thanh vien role he thong -> chay lenh shell / doc file may chu. Chung minh lo that truoc
+        prog = ("SET default_transaction_read_only = off; CREATE TEMP TABLE t (a text); "
+                "COPY t FROM PROGRAM 'id'; SELECT count(*) FROM t;")
+        q("GRANT pg_execute_server_program TO sun_reader")
+        rc, out, err = reader(prog)
+        check("(dung de chung minh) thanh vien pg_execute_server_program chay duoc shell: %r %r" % (out, err),
+              rc == 0 and out == "1")
+        e = bc._check_reader(DB)
+        check("thanh vien pg_execute_server_program -> kiem quyen bao %s" % e, any("thanh vien" in x for x in e))
+        check("thanh vien pg_execute_server_program -> --check SAI", E.chk() == 1)
+        bc.build_db(DB, "FAC01")
+        check("dung lai thu hoi thanh vien %s" % bc._check_reader(DB), bc._check_reader(DB) == [])
+        rc, out, err = reader(prog)
+        check("sau dung lai khong chay duoc shell: %r" % err, rc != 0 and "permission denied" in err)
+        q("CREATE ROLE sun_test_nhom NOLOGIN")
+        for g, opt in (("pg_read_server_files", ""), ("pg_read_all_settings", ""), ("pg_read_all_data", " WITH ADMIN OPTION"),
+                       ("sun_test_nhom", "")):
+            mut("thanh vien %s%s" % (g, opt), "GRANT %s TO sun_reader%s" % (g, opt), "thanh vien %s" % g)
+        # Nhieu role cung luc, mot lan dung thu het
+        q("GRANT pg_monitor, pg_signal_backend, sun_test_nhom TO sun_reader")
+        bc.build_db(DB, "FAC01")
+        check("nhieu thanh vien -> dung lai thu het", q("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r "
+                                                          "ON r.oid = m.member WHERE r.rolname = 'sun_reader'") == ["0"])
+
+        # ---- vong 2 (2): cau hinh rieng theo DB de read-only (uu tien hon cau hinh chung cua role)
+        mut("read-only off rieng DB raw", "ALTER ROLE sun_reader IN DATABASE %s SET default_transaction_read_only = off"
+            % DB, "cau hinh rieng DB", full=True)
+        mut("cau hinh rieng DB postgres", "ALTER ROLE sun_reader IN DATABASE postgres SET work_mem = '64MB'",
+            "cau hinh rieng DB")
+        check("sau dung lai khong con cau hinh rieng DB",
+              q("SELECT count(*) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole "
+                "WHERE r.rolname = 'sun_reader' AND s.setdatabase <> 0") == ["0"])
+
+        # ---- vong 2 (4): ensure_reader song song (4 luong), ca khi role chua co lan khi da co
+        def song_song(label):
+            res = []
+
+            def one():
+                try:
+                    bc.ensure_reader()
+                    res.append("ok")
+                except bc.CoreError as ex:
+                    res.append(str(ex)[-200:])
+            ts = [threading.Thread(target=one) for _ in range(4)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            check("%s: 4 luong ensure_reader deu xong %s" % (label, [r for r in res if r != "ok"]),
+                  res == ["ok"] * 4)
+
+        for vong in range(3):
+            q("DROP OWNED BY sun_reader; DROP ROLE sun_reader")
+            song_song("vong %d tao moi" % vong)
+            song_song("vong %d da co" % vong)
+        bc.build_db(DB, "FAC01")
+        check("sau song song check_db rong %s" % E.errs(), E.errs() == [])
+
+        # ---- vong 2 (3): ALTER ROLE ... PASSWORD loi -> Postgres khong ghi cau lenh (kem mat khau) vao log.
+        # passwordcheck co san trong image (khong cai them), chi nap cho phien sun_dw cua container tam nay:
+        # mat khau toan chu so -> "must contain both letters and nonletters" -> ALTER ROLE loi that.
+        q("ALTER ROLE sun_dw SET session_preload_libraries = 'passwordcheck'")
+        pw_bad = str(secrets.randbelow(10 ** 30)).zfill(30)
+        os.environ[bc.READER_PW_ENV] = pw_bad
+        try:
+            bc.ensure_reader()
+            check("mat khau yeu phai lam ensure_reader loi", False)
+        except bc.CoreError as ex:
+            check("ensure_reader loi vi passwordcheck, che mat khau: %s" % str(ex)[-150:],
+                  "letters" in str(ex) and pw_bad not in str(ex))
+        finally:
+            os.environ.pop(bc.READER_PW_ENV, None)
+            q("ALTER ROLE sun_dw RESET session_preload_libraries")
+        lg_all = sh(["docker", "logs", cname])
+        dl = (lg_all.stdout or "") + (lg_all.stderr or "")
+        check("docker logs co loi passwordcheck (ca thu co tac dung)", "letters and nonletters" in dl)
+        check("docker logs KHONG chua mat khau thu", pw_bad not in dl)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
