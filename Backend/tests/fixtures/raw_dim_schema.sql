@@ -1352,6 +1352,37 @@ CREATE TABLE public.t_md_shipping_gi_plan (
 
 
 --
+-- Name: t_stock_movement; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_stock_movement (
+    stock_movement_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    gr_date timestamp without time zone,
+    gr_pic character varying(255),
+    gr_qty double precision,
+    last_gi_date timestamp without time zone,
+    last_gi_pic character varying(255),
+    stock_qty double precision,
+    total_gi_qty double precision,
+    bin_id bigint,
+    bin_factory_code character varying(255),
+    i_gr_plan_id bigint,
+    gr_plan_factory_code character varying(255),
+    label_id bigint,
+    label_factory_code character varying(255),
+    operation_type character varying(255),
+    stock_status character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
