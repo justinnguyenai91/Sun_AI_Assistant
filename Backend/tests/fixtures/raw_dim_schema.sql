@@ -1621,6 +1621,37 @@ CREATE TABLE public.t_pm_schedule (
 
 
 --
+-- Name: t_md_daily_workforce_info; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_daily_workforce_info (
+    i_daily_workforce_info_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_job character varying(255),
+    i_work_date character varying(255) NOT NULL,
+    i_employee_info_id bigint,
+    i_employee_info_code character varying(255),
+    i_line_id bigint,
+    i_line_code character varying(255),
+    i_shift character varying(255),
+    i_hr_employee_id bigint,
+    i_hr_employee_factory_code character varying(255),
+    i_hr_department_id bigint,
+    i_hr_department_factory_code character varying(255),
+    process_id bigint,
+    i_process_id_factory_code character varying(255),
+    workstation_id bigint,
+    i_workstation_factory_code character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

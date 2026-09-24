@@ -73,11 +73,12 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("11 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+check("12 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                          "fact_work_calendar", "fact_inspection", "fact_user_action",
                                          "fact_maintenance", "fact_defect",
-                                         "fact_stock_month", "fact_stock_move", "fact_stock_onhand"))
-check("18 bang tat ca", len(bc.ALL_TABLES) == 18 and len(set(bc.ALL_TABLES)) == 18)
+                                         "fact_stock_month", "fact_stock_move", "fact_stock_onhand",
+                                         "fact_line_workforce"))
+check("19 bang tat ca", len(bc.ALL_TABLES) == 19 and len(set(bc.ALL_TABLES)) == 19)
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -133,7 +134,9 @@ check("DATE_HINT la lenh dan-la-chay cho ca 7 cot ngay (ca work_date cua lich, n
       and ("t_user_action_log", "i_user_action_log_id", "i_action_date") in bc.DATE_COLS
       # B03f2b: ngay lam thuc te cua phieu PM
       and ("t_pm_result", "pm_result_id", "actual_pm_date") in bc.DATE_COLS
-      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 13
+      # B27c: ngay lam cua nguoi truc
+      and ("t_md_daily_workforce_info", "i_daily_workforce_info_id", "i_work_date") in bc.DATE_COLS
+      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 14
       and "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" in bc.DATE_HINT)
 # B03e1: bon bang ton co cot thang 'YYYY-MM' -> lenh tim dung regex THANG, va regex do la dung chuoi
 # core_70 dung de chan (lech nhau thi lenh goi y khong tim ra dong lam hong lan dung)
@@ -162,14 +165,14 @@ check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql", "core_95_user_action.sql",
-                "core_99_swap.sql"])
+                "core_97_workforce.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 14 file", len(files) == 14 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 15 file", len(files) == 15 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -186,8 +189,8 @@ created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
-# cau ngoai) -> 20 lan cho 18 bang
-check("18 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 20)
+# cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang
+check("19 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 21)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -225,7 +228,10 @@ check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
 # B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
 # B03f2a: +6 ten cua nhat ky thao tac (URL, MAC, request id — chu san pham 21/09)
 # B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi); B03f2b-2: +5 cua lan kiem
-check("FORBIDDEN_BY_TABLE du 41 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 41
+# B27c: +8 ma nguoi / phong ban / cong viec cua nguoi truc
+check("FORBIDDEN_BY_TABLE du 49 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 49
+      and {"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code", "i_employee_info_id",
+           "i_hr_department_id", "i_job", "user_id"} == bc.FORBIDDEN_BY_TABLE.get("fact_line_workforce")
       and {"attached_file_pks", "attached_file_pks_after", "attached_document_pks", "department_id", "notice_pic",
            "i_usr_log_i", "i_usr_log_u"} == bc.FORBIDDEN_BY_TABLE.get("fact_maintenance")
       and "approval_id" in bc.FORBIDDEN_COLUMNS
@@ -242,9 +248,15 @@ for _t, _cols in sorted(bc.FORBIDDEN_BY_TABLE.items()):
     _own = [os.path.basename(f) for f in bc.sql_files()
             if re.search(r"create\s+table\s+mes_core_new\.%s\b" % re.escape(_t), _code_of(os.path.basename(f)))]
     check("dung 1 file SQL tao %s %s" % (_t, _own), len(_own) == 1)
+    _body = _code_of(_own[0]) if len(_own) == 1 else ""
+    if _t == "fact_line_workforce":
+        # B27c: ma nguoi chi duoc doc DUNG MOT LAN, trong count(DISTINCT ...) cua headcount; bo cho do ra roi quet
+        check("workforce doc ma nguoi dung mot lan, trong count(distinct)",
+              _body.count("i_hr_employee_id") == 1 and "count(distinct w.i_hr_employee_id) as headcount" in _body)
+        _body = _body.replace("count(distinct w.i_hr_employee_id) as headcount", "")
     for _c in sorted(_cols):
         check("%s khong lay cot cam rieng %s" % (_t, _c),
-              len(_own) == 1 and not re.search(r"\b%s\b" % re.escape(_c), _code_of(_own[0])))
+              len(_own) == 1 and not re.search(r"\b%s\b" % re.escape(_c), _body))
 
 check("dim khong loc state", not re.search(r"\bwhere\b", _code_of("core_10_dim.sql")))
 _prod = re.sub(r"\s+", " ", _code_of("core_20_production.sql"))
@@ -508,6 +520,47 @@ check("pm: --check doc lap khong dung fact_filter / PM_FILTER / FACT_DATE / core
       and "w.d > DATE '2026-09-20'" in bc._pm_keys_sql("FAC01", "2026-09-20")
       and all(re.search(r"c AS \(SELECT [^)]*\b%s\b" % c, bc._pm_keys_sql("FAC01", "2026-09-20"))
               for c in ("is_future", "line_code", "plan_code", "pm_cycle", "app_status", "request_id")))
+# B27c: nguoi truc theo line x ngay
+_wf = re.sub(r"\s+", " ", _code_of("core_97_workforce.sql"))
+_wf_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_97_workforce.sql"), encoding="utf-8").read().lower())
+check("wf: nguon, bi danh, loc bang bien psql",
+      bc.WF_TABLE == "fact_line_workforce" and bc.WF_SOURCE == ("t_md_daily_workforce_info", "w")
+      and bc.WF_FILTER == "w.i_state <> 'DELETED'" and "fact_line_workforce" not in bc.FACT_SOURCE
+      and "from public.t_md_daily_workforce_info w" in _wf and _wf.count(":wf_filter") == 1
+      and "where :wf_filter group by w.i_line_id, w.i_work_date::date;" in _wf)
+# Khoa gom = (line, ngay) -> moi (factory, line_id, date) dung mot dong; KHONG theo ca (chu san pham 24/09)
+check("wf: gom theo line x ngay, khong theo ca; ca chi de xem",
+      "group by w.i_line_id, w.i_work_date::date;" in _wf and not re.search(r"group by[^;]*i_shift", _wf)
+      and "string_agg(distinct w.i_shift, ',' order by w.i_shift) as shifts" in _wf
+      and "khong quy doi 12h <-> 8h" in _wf_all)
+check("wf: headcount DISTINCT nguoi, src_rows dem dong",
+      "count(distinct w.i_hr_employee_id) as headcount" in _wf and "count(*) as src_rows" in _wf)
+# i_line_code la MA NHA MAY; danh muc gom theo khoa truoc khi noi (trung khoa se nhan doi src_rows)
+check("wf: line noi (line_id, i_factory_code) = (i_line_id, i_line_code) qua danh muc da gom",
+      "left join (select line_id, i_factory_code, min(i_code) as i_code from public.t_md_line group by line_id, "
+      "i_factory_code) ln on ln.line_id = w.i_line_id and ln.i_factory_code = w.i_line_code" in _wf
+      and len(re.findall(r"\bjoin\b", _wf)) == 1 and "min(ln.i_code) as line_code" in _wf)
+check("wf: cot da chot, khong cot nguoi / phong ban / cong viec / process",
+      re.findall(r"\bas (\w+)", _wf.split(" as select ", 1)[-1].split("from public.t_md_daily_workforce_info")[0])
+      == ["factory", "line_id", "line_code", "date", "headcount", "src_rows", "shifts"]
+      and not re.search(r"i_job|department|employee_info|process_id|workstation_id|i_usr_log", _wf))
+check("wf: index (line_id, date)", "create index on mes_core_new.fact_line_workforce (line_id, date);" in _wf)
+check("wf: NOT NULL khoa + so dem, kieu cot",
+      bc.FACT_NOT_NULL["fact_line_workforce"] == ("line_id", "date", "headcount", "src_rows")
+      and bc.EXPECTED_TYPES["fact_line_workforce.date"] == {"date"}
+      and bc.EXPECTED_TYPES["fact_line_workforce.line_id"] == {"bigint"}
+      and bc.EXPECTED_TYPES["fact_line_workforce.headcount"] == {"bigint"}
+      and bc.EXPECTED_TYPES["fact_line_workforce.src_rows"] == {"bigint"})
+_wc = bc._wf_keys_sql.__code__
+check("wf: --check doc lap khong dung fact_filter / WF_FILTER / FACT_DATE / core_97 %s" % (_wc.co_names,),
+      not {"fact_filter", "_fact_go_live", "go_live_cond", "WF_FILTER", "WF_SOURCE", "STATE_LIVE", "FACT_DATE",
+           "load_sql", "SQL_DIR"} & set(_wc.co_names)
+      and not any("core_97" in c or "wf_filter" in c.lower() or "count(DISTINCT" in c
+                  for c in _wc.co_consts if isinstance(c, str) and c != bc._wf_keys_sql.__doc__)
+      and "WHERE i_state NOT IN ('DELETED')" in bc._wf_keys_sql("FAC01")
+      and "t_md_line" not in bc._wf_keys_sql("FAC01")
+      and "x.d >= DATE '2026-06-01'" in bc._wf_keys_sql("DJVN1") and "x.d >=" not in bc._wf_keys_sql("FAC01")
+      and "SELECT DISTINCT w.l, w.d, w.e FROM w" in bc._wf_keys_sql("FAC01"))
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())
@@ -601,15 +654,17 @@ bc.GO_LIVE_MONTH.update(_gl0)
 # ngay cua chinh dong, ngay NULL di qua; bieu thuc ngay phai trung cot `date` trong SQL.
 _BASE = {"fact_production_order": bc.PO_FILTER, "fact_production_scan": bc.SCAN_FILTER,
          "fact_defect": bc.DEFECT_FILTER, "fact_loss_time": bc.LOSS_FILTER, "fact_work_calendar": bc.CAL_FILTER,
-         "fact_inspection": bc.INSP_FILTER, "fact_user_action": bc.UA_FILTER, "fact_maintenance": bc.PM_FILTER}
+         "fact_inspection": bc.INSP_FILTER, "fact_user_action": bc.UA_FILTER, "fact_maintenance": bc.PM_FILTER,
+         "fact_line_workforce": bc.WF_FILTER}
 _DATE = {"fact_production_order": "o.i_plan_date::date", "fact_production_scan": "s.i_scan_date::date",
          "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)", "fact_loss_time": "l.loss_date::date",
          "fact_work_calendar": "c.work_date::date", "fact_inspection": "i.inspection_time::date",
-         "fact_user_action": "u.i_action_date::date", "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date"}
-check("go-live: du 8 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
+         "fact_user_action": "u.i_action_date::date", "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
+         "fact_line_workforce": "w.i_work_date::date"}
+check("go-live: du 9 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
 _sql_of = {"fact_production_order": _prod, "fact_production_scan": _prod, "fact_defect": _def,
            "fact_loss_time": _loss, "fact_work_calendar": _cal, "fact_inspection": _insp, "fact_user_action": _ua,
-           "fact_maintenance": _pm}
+           "fact_maintenance": _pm, "fact_line_workforce": _wf}
 for _t, _e in _DATE.items():
     _col = "plan_date" if _t == "fact_production_order" else "date"
     check("go-live: %s cat theo dung bieu thuc cot %s trong SQL" % (_t, _col), ("%s as %s" % (_e, _col)) in _sql_of[_t])
@@ -896,6 +951,10 @@ check("onhand: _psql_script truyen -v onhand_filter / onhand_go_live / as_of %s"
       len(_args) == 2 and "onhand_filter=s.i_state <> 'DELETED'" in _args[0] and "onhand_go_live=2026-06-01" in _args[0]
       and "as_of=2026-09-20" in _args[0] and "onhand_go_live=" in _args[1] and "as_of=2026-09-18" in _args[1]
       and all("onhand_blocked=%s" % bc.ONHAND_BLOCKED in a for a in _args))
+check("wf: _psql_script truyen -v wf_filter = fact_filter (DJVN co moc, TMS khong)",
+      "wf_filter=" + bc.fact_filter("fact_line_workforce", "DJVN1") in _args[0]
+      and "DATE '2026-06-01'" in bc.fact_filter("fact_line_workforce", "DJVN1")
+      and "wf_filter=w.i_state <> 'DELETED'" in _args[1])
 
 try:
     bc._psql_script("SELECT 1", "raw_tms_20260918", "FAC02")
@@ -1364,6 +1423,21 @@ def seed(db, fac):
     # BAY t_md_gr_planning (khong dung): id trung so ke hoach 6900 / 6901, tro vat tu 42 (M2) va NCC 61
     ins("t_md_gr_planning", i_gr_planning_id=6900, i_gr_plan_id=6901, material_id=42, supplier_id=61, i_state="RUNNING")
     ins("t_md_gr_planning", i_gr_planning_id=6901, i_gr_plan_id=6900, material_id=42, supplier_id=61, i_state="RUNNING")
+    # Nguoi truc (B27c). i_line_code la MA NHA MAY (nhu raw that). Ma nguoi / cong viec mang chuoi canh gac.
+    #  13000 + 13001: nguoi 501 hai ca 12h cung line 1 ngay 17 -> dem 1 nguoi, 2 dong; 13002 nguoi 502 -> line 1 ngay 17
+    #  co 2 nguoi / 3 dong; 13003 nguoi 501 CUNG NGAY o line 3 -> line 3 cung dem nguoi do; 13004 DELETED; 13005 truoc
+    #  moc go-live -> TMS giu, DJVN bo; 13006 line 3 ngay 18. Line 2 (co luot quet 1002) khong co nguoi truc.
+    wf = lambda wid, **kw: ins("t_md_daily_workforce_info", i_daily_workforce_info_id=wid,  # noqa: E731
+                               **dict(dict(i_work_date="2026-09-17", i_line_id=1, i_line_code=fac, i_shift="D001004",
+                                           i_hr_employee_id=501, i_employee_info_code="%s_ma_nguoi" % SENT,
+                                           i_job="%s_i_job" % SENT, process_id=10, i_state="RUNNING"), **kw))
+    wf(13000)
+    wf(13001, i_shift="D001005")
+    wf(13002, i_hr_employee_id=502)
+    wf(13003, i_line_id=3)
+    wf(13004, i_hr_employee_id=503, i_state="DELETED")
+    wf(13005, i_hr_employee_id=503, i_work_date="2026-05-31")
+    wf(13006, i_hr_employee_id=504, i_line_id=3, i_work_date="2026-09-18", i_state="HIDDEN")
 
 
 def snapshot(db):
@@ -1999,6 +2073,25 @@ def docker_part():
                   and st.get("pm_no_dup") == (2, 2) and st.get("pm_same_dup") == (1, 1)
                   and (st.get("fact_before_go_live") or {}).get("fact_maintenance/t_pm_result")
                   == ({"2026-05": 1} if fac == "DJVN1" else None))
+            # Nguoi truc (B27c): line x ngay, DISTINCT nguoi, nguoi hai line dem ca hai, DELETED bo, moc go-live DJVN
+            wf05 = "" if fac == "DJVN1" else "1:L01:2026-05-31:1:1:D001004,"
+            got = q("SELECT string_agg(concat_ws(':', line_id, coalesce(line_code, '-'), date, headcount, src_rows, shifts), "
+                    "',' ORDER BY line_id, date) FROM mes_core.fact_line_workforce")
+            check("%s nguoi truc: line x ngay, DISTINCT nguoi, nguoi hai line, moc %s" % (db, got),
+                  got == [wf05 + "1:L01:2026-09-17:2:3:D001004,D001005,3:L03:2026-09-17:1:1:D001004,"
+                          "3:L03:2026-09-18:1:1:D001004"])
+            check("%s nguoi truc: chi cot dem, khong cot nguoi" % db,
+                  q("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
+                    "WHERE table_schema='mes_core' AND table_name='fact_line_workforce'")
+                  == ["factory,line_id,line_code,date,headcount,src_rows,shifts"])
+            # Do phu: 1000/1001/1006 (line 1 ngay 17, qty 1 + 50 + 1) co nguoi truc, 1002 (line 2) khong
+            check("%s nguoi truc: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("wf_")}),
+                  st.get("wf_rows") == (3 if fac == "DJVN1" else 4) and st.get("wf_key_diff") == (0, 0)
+                  and st.get("wf_src_rows") == (("5", 5) if fac == "DJVN1" else ("6", 6))
+                  and st.get("wf_line_code_null") == 0 and st.get("wf_scan_cover") == (3, 4)
+                  and st.get("wf_qty_cover") == ("52", "53")
+                  and (st.get("fact_before_go_live") or {}).get("fact_line_workforce/t_md_daily_workforce_info")
+                  == ({"2026-05": 1} if fac == "DJVN1" else None))
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())
@@ -2321,8 +2414,9 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 18 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                    "WHERE table_schema='mes_core'", tms)) == 18)
+        check("sau loi van du %d bang" % len(bc.ALL_TABLES),
+              len(lr.psql("SELECT table_name FROM information_schema.tables WHERE table_schema='mes_core'", tms))
+              == len(bc.ALL_TABLES) == 19)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:

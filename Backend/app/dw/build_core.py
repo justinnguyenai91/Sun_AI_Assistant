@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -52,7 +52,9 @@ DATE_COLS = (("t_production_scan", "i_scan_id", "i_scan_date"),
              ("t_good_issue_result", "gi_result_id", "i_good_issue_date"),
              ("t_user_action_log", "i_user_action_log_id", "i_action_date"),
              # B03f2b: ngay lam thuc te cua phieu PM (pm_plan_date chi ep kieu khi dung dang -> khong lam hong lan dung)
-             ("t_pm_result", "pm_result_id", "actual_pm_date"))
+             ("t_pm_result", "pm_result_id", "actual_pm_date"),
+             # B27c: ngay lam cua nguoi truc
+             ("t_md_daily_workforce_info", "i_daily_workforce_info_id", "i_work_date"))
 # Cot THANG 'YYYY-MM' cua bon bang ton cuoi ky (B03e1): core_70 kiem dang bang regex roi moi ::date,
 # nen lenh tim dong hong dung dung regex do (khong phai regex ngay o tren). Thang 01..12 nam trong
 # regex: '2026-13' cung phai hien trong lenh tim, khong chi nhung chuoi sai dinh dang.
@@ -105,6 +107,11 @@ INSP_FILTER = "i." + STATE_LIVE
 UA_FILTER = "u.i_user_action_log_id IS NOT NULL"
 # B03f2b: phieu PM. Chi loc phieu; bang noi / lich / may KHONG loc trang thai (xem core_65)
 PM_FILTER = "p." + STATE_LIVE
+# B27c: nguoi truc theo line x ngay. GOM DONG (moi line x ngay mot dong) nen khong nam trong FACT_SOURCE (so dong
+# core != so dong raw): --check so sum(src_rows) voi raw va tinh lai doc lap (_wf_keys_sql).
+WF_TABLE = "fact_line_workforce"
+WF_SOURCE = ("t_md_daily_workforce_info", "w")
+WF_FILTER = "w." + STATE_LIVE
 FACT_SOURCE = {
     "fact_production_order": ("t_md_production_order", "o"),
     "fact_production_scan": ("t_production_scan", "s"),
@@ -181,6 +188,8 @@ FACT_DATE = {
     "fact_user_action": "u.i_action_date::date",
     # Ngay lam thuc te; chuoi rong la phieu chua lam -> NULL (di qua moc nhu moi ngay NULL)
     "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
+    # B27c: ngay lam cua nguoi truc (DJVN raw 20/09 bat dau 2026-06-01 -> moc chua cat dong nao, van phai co)
+    WF_TABLE: "w.i_work_date::date",
 }
 # Ten BIEN (khong phai gia tri) bo loc cu cua tung fact: fact_filter doc luc goi, nen ai doi/xoa
 # PO_FILTER... (test (i7) cua fact_hong) thi SQL lan --check deu thay ngay, khong giu ban chup luc import
@@ -193,6 +202,7 @@ _FACT_BASE = {
     "fact_inspection": "INSP_FILTER",
     "fact_user_action": "UA_FILTER",
     "fact_maintenance": "PM_FILTER",
+    WF_TABLE: "WF_FILTER",
 }
 
 
@@ -384,7 +394,7 @@ def as_of_date(db: str) -> str:
     return "%s-%s-%s" % (d[:4], d[4:6], d[6:])
 
 
-FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE)
+FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
 # qty/date NULL: sum()/loc theo ngay bo qua dong do am tham. plan_date cua PO KHONG o day (PO co the
@@ -430,6 +440,9 @@ FACT_NOT_NULL = {
     # bao tri: chi khoa. date KHONG (phieu chua lam: TMS 73 / DJVN 204 dong rong), equipment KHONG (DJVN 1 phieu
     # mo coi bang noi), plan_date KHONG (2 dong 'Invalid Date' TMS) -> --check chi dem
     PM_TABLE: ("src_id",),
+    # nguoi truc: khoa noi voi san luong (line x ngay) va hai so dem. line_id NULL = dong raw khong gan line (raw 20/09:
+    # 0 dong ca hai nguon) -> khong noi duoc vao dau, phai bao. line_code KHONG o day (line mo coi chi mat ma).
+    WF_TABLE: ("line_id", "date", "headcount", "src_rows"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -505,6 +518,11 @@ EXPECTED_TYPES = {
     # bao tri: loc/so sanh theo ngay lam va ngay ke hoach
     "fact_maintenance.date": frozenset({"date"}),
     "fact_maintenance.plan_date": frozenset({"date"}),
+    # nguoi truc: khoa noi (line_id, date) phai cung kieu voi fact_production_scan; hai so dem la bigint (count)
+    "fact_line_workforce.line_id": frozenset({"bigint"}),
+    "fact_line_workforce.date": frozenset({"date"}),
+    "fact_line_workforce.headcount": frozenset({"bigint"}),
+    "fact_line_workforce.src_rows": frozenset({"bigint"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -592,6 +610,10 @@ FORBIDDEN_BY_TABLE = {
     # noi bo cua phieu da nam trong FORBIDDEN_COLUMNS chung.
     "fact_maintenance": frozenset({"attached_file_pks", "attached_file_pks_after", "attached_document_pks",
                                    "department_id", "notice_pic", "i_usr_log_i", "i_usr_log_u"}),
+    # B27c: nguoi truc chi co so dem — moi ma nguoi (HR, nhan vien, nguoi dung), phong ban, cong viec deu cam, ke ca
+    # ten da doi. i_employee_info_id them ngoai ke hoach: cung la ma nguoi nhu i_employee_info_code.
+    "fact_line_workforce": frozenset({"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code",
+                                      "i_employee_info_id", "i_hr_department_id", "i_job", "user_id"}),
 }
 
 
@@ -663,7 +685,8 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     for var, table in (("po_filter", "fact_production_order"), ("scan_filter", "fact_production_scan"),
                        ("defect_filter", "fact_defect"), ("loss_filter", "fact_loss_time"),
                        ("cal_filter", "fact_work_calendar"), ("insp_filter", "fact_inspection"),
-                       ("ua_filter", "fact_user_action"), ("pm_filter", "fact_maintenance")):
+                       ("ua_filter", "fact_user_action"), ("pm_filter", "fact_maintenance"),
+                       ("wf_filter", WF_TABLE)):
         fv += ["-v", "%s=%s" % (var, fact_filter(table, factory))]
     for kind in MOVE_SOURCE:
         fv += ["-v", "%s_filter=%s" % (kind.lower(), move_filter(kind, factory))]
@@ -992,7 +1015,10 @@ def check_db(db: str, factory: str, stats=None) -> list:
     ton, tong ton)}), ua_* (B03f2a: {thang: dong} core / raw, (chi o core, chi o raw) cua phep tinh lai doc lap, dong
     date khac ngay VN cua start_time, dong ms lech end - start, so nguoi dung, dong khong page_id), pm_* (B03f2b:
     (chi o core, chi o raw) cua phep tinh lai doc lap, (phieu khong ra bang noi, may khong co trong danh muc), date
-    NULL, done, khong ra lich, plan_date sai dang, ngay sau anh chup, (pm_no trung, dong thua), (giong het, dong thua))."""
+    NULL, done, khong ra lich, plan_date sai dang, ngay sau anh chup, (pm_no trung, dong thua), (giong het, dong thua)),
+    wf_* (B27c: so dong line x ngay, (sum src_rows, dong raw qua bo loc), sum headcount, (chi o core, chi o raw) cua phep
+    tinh lai doc lap, dong line_code NULL, (luot quet co nguoi truc, tong luot quet), (sum qty co nguoi truc, tong qty)
+    — hai so do phu la chuoi numeric)."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -1152,6 +1178,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_user_action(db, bad_type, stats, factory))
     if PM_TABLE in have:
         errs.extend(_check_maintenance(db, bad_type, stats, factory))
+    if WF_TABLE in have:
+        errs.extend(_check_workforce(db, have, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -1216,6 +1244,10 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
         # lay tu sm -> FROM phai noi sm nhu lan dung, neu khong dong nhap ngay tu sm bi dem vao thang sai
         srcs += [(MOVE_TABLE, src, _move_from(kind, factory), dx, "%s.%s" % (alias, STATE_LIVE), go_live_cond(factory, dx))
                  for kind, (src, alias, _k, dx) in MOVE_SOURCE.items()]
+    if WF_TABLE in have:
+        # B27c: nguoi truc gom dong nen khong nam trong FACT_SOURCE, nhung moc cat theo ngay lam cua tung dong raw
+        srcs.append((WF_TABLE, WF_SOURCE[0], "public.%s %s" % (lr._q(WF_SOURCE[0]), WF_SOURCE[1]), FACT_DATE[WF_TABLE],
+                     _fact_base(WF_TABLE), _fact_go_live(WF_TABLE, factory)))
     before = {}
     if srcs:
         # base AND (moc) IS NOT TRUE, KHONG phai NOT (moc): moc dung thi khong bao gio NULL (ngay NULL -> true),
@@ -1241,7 +1273,8 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
                         % (k, d, sum(n for _m, n in over), ", ".join("%s %d dong" % kv for kv in over)))
     # Phia core: fact co ngay khong duoc con dong truoc moc (ngay NULL da duoc NOT NULL/--check khac dem)
     late = {}
-    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE):
+    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE,
+              WF_TABLE):
         if t in have and t not in bad_type:
             n = int(_psql("SELECT count(*) FROM %s.%s WHERE date < DATE '%s'" % (SCHEMA, lr._q(t), d), db)[0])
             if n:
@@ -2666,6 +2699,85 @@ def _check_maintenance(db: str, bad_type: set, stats, factory: str = "") -> list
     return errs
 
 
+def _wf_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG dong fact_line_workforce tu raw, DOC LAP voi core_97 va fact_filter / WF_FILTER / FACT_DATE: loc
+    DELETED bang NOT IN trong CTE MATERIALIZED (truoc ::date), moc viet tay tren ngay da ep, so nguoi = so bo (line,
+    ngay, nguoi) khac nhau qua SELECT DISTINCT (core: count(DISTINCT)), so dong dem rieng roi noi lai. Khong doc
+    t_md_line: so dong/nguoi khong phu thuoc danh muc -> danh muc trung khoa lam core nhan dong thi lech o day.
+    EXCEPT ALL hai chieu tren (line_id, date, headcount, src_rows): khoa trung trong core cung ra dong thua."""
+    d = go_live_date(factory)
+    since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
+    return (
+        "WITH r AS MATERIALIZED (SELECT i_line_id AS l, i_work_date AS wd, i_hr_employee_id AS e "
+        "FROM public.t_md_daily_workforce_info WHERE i_state NOT IN ('DELETED')), "
+        "x AS (SELECT r.l, r.wd::date AS d, r.e FROM r), "
+        "w AS (SELECT x.l, x.d, x.e FROM x {since}), "
+        "p AS (SELECT DISTINCT w.l, w.d, w.e FROM w WHERE w.e IS NOT NULL), "
+        "hc AS (SELECT p.l, p.d, count(*) AS hc FROM p GROUP BY p.l, p.d), "
+        "n AS (SELECT w.l, w.d, count(*) AS n FROM w GROUP BY w.l, w.d), "
+        "k AS (SELECT n.l, n.d, coalesce(hc.hc, 0) AS hc, n.n FROM n LEFT JOIN hc "
+        "ON hc.l IS NOT DISTINCT FROM n.l AND hc.d IS NOT DISTINCT FROM n.d), "
+        "c AS (SELECT line_id AS l, date AS d, headcount AS hc, src_rows AS n FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(since=since, s=SCHEMA, t=WF_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("l, d, hc, n")))
+
+
+def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
+    """fact_line_workforce (B27c). Loi cua kho: khoa (line_id, date) trung, sum(src_rows) lech so dong raw qua cung
+    fact_filter, lech phep tinh lai doc lap. Chi log: line khong ra ma (line_code NULL), va do phu cua nguoi truc tren
+    san luong — THEO LUOT QUET va THEO SAN LUONG in rieng: raw 20/09 DJVN 26,12% luot quet nhung chi 2,95% san luong
+    roi vao line x ngay co nguoi truc, noi "26% san luong co nguoi truc" la sai."""
+    errs = []
+    t = WF_TABLE
+    # Kieu cot lech (vd src_rows thanh text) da la loi o check_db; sum(text) se lam ca --check vang loi psql
+    sums = "'-' || '|' || '-'" if t in bad_type else "coalesce(sum(src_rows), 0) || '|' || coalesce(sum(headcount), 0)"
+    r = _psql("SELECT count(*) || '|' || count(DISTINCT (line_id, date)) || '|' || %s || '|' "
+              "|| count(*) FILTER (WHERE line_code IS NULL) FROM %s.%s" % (sums, SCHEMA, t), db)[0].split("|")
+    n_rows, n_keys, n_src, n_head, no_code = int(r[0]), int(r[1]), r[2], r[3], int(r[4])
+    if n_rows != n_keys:
+        errs.append("%s trung (line_id, date): %d dong thua" % (t, n_rows - n_keys))
+    src, alias = WF_SOURCE
+    n_raw = int(_psql("SELECT count(*) FROM public.%s %s WHERE %s" % (lr._q(src), alias, fact_filter(t, factory)), db)[0])
+    log.info("  %s.%s %d dong (line x ngay), sum(src_rows) %s / public.%s %d dong qua bo loc, sum(headcount) %s",
+             SCHEMA, t, n_rows, n_src, src, n_raw, n_head)
+    if t not in bad_type and n_src != str(n_raw):
+        errs.append("%s sum(src_rows) %s != %s %d dong theo dieu kien loc" % (t, n_src, src, n_raw))
+    key_diff = None
+    # Kieu cot lech da la loi o check_db; EXCEPT giua bigint va text se lam ca --check vang loi psql
+    if t not in bad_type:
+        rows = _psql(_wf_keys_sql(factory), db)
+        head = rows[0].split("|")
+        key_diff = (int(head[1]), int(head[2]))
+        only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+        only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+        if key_diff != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (line_id:date:headcount:src_rows): %d dong chi co o core%s; "
+                        "%d dong chi co o raw%s" % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "",
+                                                    key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    if no_code:
+        log.warning("  %s %d dong line khong co trong danh muc (line_code NULL)", t, no_code)
+    cover = qty_cover = None
+    if "fact_production_scan" in have and not {t, "fact_production_scan"} & bad_type:
+        r = _psql("SELECT count(*) || '|' || count(*) FILTER (WHERE w.line_id IS NOT NULL) || '|' "
+                  "|| coalesce(sum(s.qty), 0) || '|' || coalesce(sum(s.qty) FILTER (WHERE w.line_id IS NOT NULL), 0) "
+                  "FROM {s}.fact_production_scan s LEFT JOIN {s}.{t} w ON w.line_id = s.line_id AND w.date = s.date"
+                  .format(s=SCHEMA, t=t), db)[0].split("|")
+        cover, qty_cover = (int(r[1]), int(r[0])), (r[3], r[2])
+        pct = 100.0 * cover[0] / cover[1] if cover[1] else 0.0
+        q_all = decimal.Decimal(qty_cover[1])
+        q_pct = float(100 * decimal.Decimal(qty_cover[0]) / q_all) if q_all else 0.0
+        log.info("  %s do phu (noi line x ngay, KHONG theo ca): THEO LUOT QUET %d/%d (%.2f%%), THEO SAN LUONG sum(qty) "
+                 "%s/%s (%.2f%%) — hai so khac nhau, khong duoc goi so luot quet la %% san luong co nguoi truc",
+                 t, cover[0], cover[1], pct, qty_cover[0], qty_cover[1], q_pct)
+    if stats is not None:
+        stats.update(wf_rows=n_rows, wf_src_rows=(n_src, n_raw), wf_headcount=n_head, wf_key_diff=key_diff,
+                     wf_line_code_null=no_code, wf_scan_cover=cover, wf_qty_cover=qty_cover)
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -2808,6 +2920,16 @@ def check(sources) -> bool:
                  stats.get("pm_date_null", "?"), stats.get("pm_future", "?"), "%d/%d" % pe if pe else "?",
                  stats.get("pm_no_schedule", "?"), stats.get("pm_bad_plan_date", "?"), "%d/%d" % pd_ if pd_ else "?",
                  "%d/%d" % ps if ps else "?", "%d/%d" % stats["pm_key_diff"] if stats.get("pm_key_diff") else "?")
+        wc, wq = stats.get("wf_scan_cover"), stats.get("wf_qty_cover")
+        # Do phu in HAI so ro ten: theo luot quet va theo san luong (DJVN 20/09: 26,12% luot quet, 2,95% san luong)
+        log.info("%s: %s.%s nguoi truc: %s dong line x ngay, sum(src_rows)/raw: %s, line khong ra ma: %s, lech tinh lai doc "
+                 "lap (chi o core / chi o raw): %s; luot quet co nguoi truc cung line x ngay: %s; san luong sum(qty) roi vao "
+                 "line x ngay co nguoi truc: %s", src, db, SCHEMA, stats.get("wf_rows", "?"),
+                 "%s/%s" % stats["wf_src_rows"] if stats.get("wf_src_rows") else "?", stats.get("wf_line_code_null", "?"),
+                 "%d/%d" % stats["wf_key_diff"] if stats.get("wf_key_diff") else "?",
+                 "%d/%d (%.2f%%)" % (wc[0], wc[1], 100.0 * wc[0] / wc[1]) if wc and wc[1] else "?",
+                 "%s/%s (%.2f%%)" % (wq[0], wq[1], float(100 * decimal.Decimal(wq[0]) / decimal.Decimal(wq[1])))
+                 if wq and decimal.Decimal(wq[1]) else "?")
     return ok
 
 
