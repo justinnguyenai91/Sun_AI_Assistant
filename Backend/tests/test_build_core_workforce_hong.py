@@ -20,7 +20,8 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 
-from _fact_base import ENV_KEYS, FIXTURE, IMAGE, Clock, Env, docker_ok, insert, restore_env, sh, start_db  # noqa: E402
+from _fact_base import (ENV_KEYS, FIXTURE, IMAGE, Clock, Env, docker_ok, insert, logs_of, restore_env, sh,  # noqa: E402
+                        start_db)
 
 logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
 fails = 0
@@ -31,6 +32,7 @@ n_checks = 0
 DJ = "raw_djvn_20260918"
 WF = "fact_line_workforce"
 CORE97 = "core_97_workforce.sql"
+EMP_NULL_LOG = "%d / %d dong raw qua bo loc co i_hr_employee_id NULL"
 
 
 def check(name, cond):
@@ -274,6 +276,26 @@ def docker_part():
               any("lech phep tinh lai doc lap" in x and "(2:L01:2026-09-17:1:1:D001004)" in x for x in wf_errs(e)))
         bc.build_db(db, "FAC01")
         check("(w9) dung lai ban that -> sach", errs() == [] and rows() == good)
+
+        # (w10) B27e: dong nguoi truc thieu i_hr_employee_id -> count(DISTINCT) bo qua, headcount thap di am tham. Hai
+        # ben cung bo nen --check van sach; chi LOG so dong (ca sach in 0). Dong DELETED thieu nguoi khong duoc dem.
+        blk("(w10)")
+        st = {}
+        e, lg = logs_of(lambda: bc.check_db(db, "FAC01", st))
+        check("(w10) sach -> log 0 dong thieu nguoi %s" % [x for x in lg if "i_hr_employee_id" in x],
+              any(EMP_NULL_LOG % (0, 4) in x for x in lg) and st.get("wf_employee_null") == (0, 4))
+        wf(20005, i_hr_employee_id=None, i_employee_info_code=None)
+        wf(20006, i_hr_employee_id=None, i_employee_info_code=None, i_state="DELETED")
+        bc.build_db(db, "FAC01")
+        st = {}
+        e, lg = logs_of(lambda: bc.check_db(db, "FAC01", st))
+        check("(w10) 1 dong thieu nguoi -> log 1/5, headcount khong doi, khong SAI %s / %s / %s"
+              % (rows(), wf_errs(e), [x for x in lg if "i_hr_employee_id" in x]),
+              rows() == "1:L01:2026-09-17:2:4,2:L02:2026-09-17:1:1" and wf_errs(e) == []
+              and any(EMP_NULL_LOG % (1, 5) in x for x in lg) and st.get("wf_employee_null") == (1, 5))
+        q("DELETE FROM public.t_md_daily_workforce_info WHERE i_daily_workforce_info_id IN (20005, 20006)")
+        bc.build_db(db, "FAC01")
+        check("(w10) bo dong thieu nguoi, dung lai -> sach", errs() == [] and rows() == good)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

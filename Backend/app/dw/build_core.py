@@ -2765,9 +2765,15 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
     if n_rows != n_keys:
         errs.append("%s trung (line_id, date): %d dong thua" % (t, n_rows - n_keys))
     src, alias = WF_SOURCE
-    n_raw = int(_psql("SELECT count(*) FROM public.%s %s WHERE %s" % (lr._q(src), alias, fact_filter(t, factory)), db)[0])
+    r = _psql("SELECT count(*) || '|' || count(*) FILTER (WHERE %s.i_hr_employee_id IS NULL) FROM public.%s %s WHERE %s"
+              % (alias, lr._q(src), alias, fact_filter(t, factory)), db)[0].split("|")
+    n_raw, n_emp_null = int(r[0]), int(r[1])
     log.info("  %s.%s %d dong (line x ngay), sum(src_rows) %s / public.%s %d dong qua bo loc, sum(headcount) %s",
              SCHEMA, t, n_rows, n_src, src, n_raw, n_head)
+    # B27e: count(DISTINCT) bo qua nguoi NULL -> headcount thap di am tham, core lan phep doc lap cung bo nen khong lech.
+    # Chi LOG (raw 20/09 ky vong 0/4.521 TMS, 0/1.699 DJVN); dong van tinh vao src_rows.
+    (log.warning if n_emp_null else log.info)("  %s: %d / %d dong raw qua bo loc co i_hr_employee_id NULL (khong vao "
+                                              "headcount)", t, n_emp_null, n_raw)
     if t not in bad_type and n_src != str(n_raw):
         errs.append("%s sum(src_rows) %s != %s %d dong theo dieu kien loc" % (t, n_src, src, n_raw))
     key_diff = None
@@ -2800,7 +2806,8 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
                  t, cover[0], cover[1], pct, qty_cover[0], qty_cover[1], q_pct)
     if stats is not None:
         stats.update(wf_rows=n_rows, wf_src_rows=(n_src, n_raw), wf_headcount=n_head, wf_key_diff=key_diff,
-                     wf_line_code_null=no_code, wf_scan_cover=cover, wf_qty_cover=qty_cover)
+                     wf_line_code_null=no_code, wf_scan_cover=cover, wf_qty_cover=qty_cover,
+                     wf_employee_null=(n_emp_null, n_raw))
     return errs
 
 
