@@ -402,6 +402,15 @@ def docker_part():
         lr.psql("DROP DATABASE %s" % other)
         check("sau B27d check_db rong %s" % E.errs(), E.errs() == [])
 
+        # B27d vong 2 (iv): event trigger chay voi MOI DDL, ke ca DDL cua sun_reader (tu tat read-only, TEMP mac
+        # dinh) -> goi duoc ham secdef va lo HR qua NOTICE. Kho khong dung event trigger -> co la SAI.
+        q("CREATE FUNCTION public.f_evt_test() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END'")
+        q("CREATE EVENT TRIGGER evt_sun_test ON ddl_command_start EXECUTE FUNCTION public.f_evt_test()")
+        e = E.errs()
+        check("event trigger -> check_db bao: %s" % e, any("event trigger evt_sun_test" in x for x in e))
+        q("DROP EVENT TRIGGER evt_sun_test; DROP FUNCTION public.f_evt_test()")
+        check("DROP event trigger -> check_db rong %s" % E.errs(), E.errs() == [])
+
         # ---- vong 2 (3): ALTER ROLE ... PASSWORD loi -> Postgres khong ghi cau lenh (kem mat khau) vao log.
         # passwordcheck co san trong image (khong cai them), chi nap cho phien sun_dw cua container tam nay:
         # mat khau toan chu so -> "must contain both letters and nonletters" -> ALTER ROLE loi that.

@@ -807,6 +807,10 @@ def _check_core_objects(db: str) -> list:
     for r in _psql("SELECT p.polname || ' tren ' || c.relname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid "
                    "WHERE c.relnamespace = %s ORDER BY 1" % ns, db):
         errs.append("policy %s (%s)" % (r, SCHEMA))
+    # Event trigger chay voi MOI DDL, ke ca DDL cua sun_reader (tat duoc read-only trong phien, co TEMP mac dinh)
+    # -> goi ham secdef, lo HR qua NOTICE. Kho khong dung event trigger nao.
+    for r in _psql("SELECT evtname FROM pg_event_trigger ORDER BY 1", db):
+        errs.append("event trigger %s trong DB %s" % (r, db))
     return errs
 
 
