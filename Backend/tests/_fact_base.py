@@ -75,7 +75,8 @@ def insert(db, table, factory, **vals):
 
 
 def wait_pg_ready(ask, need=3, tries=240, pause=1.0):
-    """Hoi `ask()` -> ("ok" | "err", stderr) toi khi `need` lan OK LIEN TIEP; True neu dat trong `tries` lan hoi.
+    """Hoi `ask()` -> ("ok" | "err" | "dead", stderr) toi khi `need` lan OK LIEN TIEP; True neu dat trong `tries` lan
+    hoi. "dead" (container da dung / chet) -> False NGAY: hoi tiep chi ton 4 phut ma khong bao gio len.
 
     Vi sao khong tin mot lan OK: entrypoint cua image Postgres chay server TAM de initdb, tat no, roi moi khoi dong
     server that. Mot lan OK co the roi dung server tam, lenh ke tiep gap "the database system is shutting down" /
@@ -83,6 +84,8 @@ def wait_pg_ready(ask, need=3, tries=240, pause=1.0):
     run = 0
     for _ in range(tries):
         state, _err = ask()
+        if state == "dead":
+            return False
         run = run + 1 if state == "ok" else 0
         if run >= need:
             return True
@@ -91,6 +94,10 @@ def wait_pg_ready(ask, need=3, tries=240, pause=1.0):
 
 
 def _ask_container(cname):
+    # Container da thoat (vd thieu POSTGRES_PASSWORD) / bi stop / khong ton tai -> "dead", ngung cho ngay
+    st = sh(["docker", "inspect", "-f", "{{.State.Running}}", cname])
+    if st.returncode != 0 or st.stdout.strip() != "true":
+        return ("dead", (st.stdout + st.stderr).strip())
     # TCP chi mo o server THAT (server tam cua initdb chi nghe unix socket); SELECT 1 qua socket nhu lr.psql se dung
     if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode != 0:
         return ("err", "pg_isready")

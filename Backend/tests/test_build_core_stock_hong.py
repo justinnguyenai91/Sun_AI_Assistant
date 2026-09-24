@@ -301,6 +301,7 @@ def main():
         from _fact_base import wait_container
         if not wait_container(cname):
             check("postgres trong %s khong san sang" % cname, False)
+            return  # finally van don container
         time.sleep(2)
         os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
         with open(FIXTURE, "r", encoding="utf-8") as f:

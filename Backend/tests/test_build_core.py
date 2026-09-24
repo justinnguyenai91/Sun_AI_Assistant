@@ -410,7 +410,9 @@ for _res, _want, _n in (
         ([("ok", ""), ("err", "FATAL:  the database system is shutting down"), ("ok", ""), ("ok", ""), ("ok", "")],
          True, 5),
         ([("err", "starting up"), ("ok", ""), ("ok", ""), ("ok", "")], True, 4),
-        ([("ok", ""), ("err", "shutting down")] * 20, False, None)):
+        ([("ok", ""), ("err", "shutting down")] * 20, False, None),
+        # container da dung/chet -> dung ngay, khong hoi het 240 lan (tester B03f2c: 245 s)
+        ([("err", "starting up"), ("dead", "exited")] + [("ok", "")] * 5, False, 2)):
     _seq.clear()
     _wait = getattr(fb, "wait_pg_ready", None)
     _got = _wait(_fake(_res), need=3, tries=50, pause=0) if _wait else "<khong co wait_pg_ready>"
@@ -2295,7 +2297,26 @@ def docker_part():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def dead_container_part():
+    """B03f2c vong 2: container thieu POSTGRES_PASSWORD thoat ngay -> wait_container phai tra False nhanh (< 10 s),
+    khong hoi du 240 lan."""
+    cname = "sun_test_" + secrets.token_hex(5)
+    try:
+        r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw", IMAGE])
+        if r.returncode != 0:
+            check("docker run (khong mat khau): " + r.stderr.strip(), False)
+            return
+        time.sleep(2)
+        t0 = time.time()
+        ok = fb.wait_container(cname)
+        dt = time.time() - t0
+        check("container chet -> wait_container False trong < 10 s (%s, %.1f s)" % (ok, dt), ok is False and dt < 10)
+    finally:
+        sh(["docker", "rm", "-f", "-v", cname])
+
+
 if docker_ok():
+    dead_container_part()
     docker_part()
 else:
     print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
