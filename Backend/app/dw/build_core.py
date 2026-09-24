@@ -298,10 +298,16 @@ STOCK_KEY_SHOW = 5
 # FACT_SOURCE (nhap con khu nhan trung nen so dong core != so dong raw qua bo loc). kind -> (bang raw, bi danh,
 # cot khoa, bieu thuc ngay). Bieu thuc ngay phai GIONG HET cot `date` cua core_80 (test kiem): moc go-live cat
 # theo no.
+# B03e2b (chu san pham 24/09): dong nhap thieu so luong lay ngay tu ban ghi ton cua nhan (bi danh `sm`, gr_date UTC
+# -> +7 gio ra ngay VN) -> bieu thuc nhap tham chieu sm, moi cau dem raw phai noi sm qua _move_from. Dong xuat thieu
+# ngay lay ngay VN cua luc ghi de moc go-live co cai ma cat.
 MOVE_TABLE = "fact_stock_move"
 MOVE_SOURCE = {
-    "GR": ("t_good_receipt_result", "r", "gr_result_id", "r.i_good_receipt_date::date"),
-    "GI": ("t_good_issue_result", "g", "gi_result_id", "g.i_good_issue_date::date"),
+    "GR": ("t_good_receipt_result", "r", "gr_result_id",
+           "CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL "
+           "THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END"),
+    "GI": ("t_good_issue_result", "g", "gi_result_id",
+           "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"),
 }
 # move_type hop le theo kind = bang con cua ke hoach (core_80)
 MOVE_TYPES = {"GR": ("purchase", "production"), "GI": ("shipping", "production")}
@@ -322,6 +328,22 @@ def move_filter(kind: str, factory: str) -> str:
     base = "%s.%s" % (alias, STATE_LIVE)
     cond = go_live_cond(factory, date_expr)
     return base + " AND " + cond if cond else base
+
+
+def _move_from(kind: str, factory: str) -> str:
+    """Menh de FROM cua MOT nhanh raw ma move_filter(kind) dung duoc. Nhap: bang result noi `sm` GIONG core_80 (cung
+    onhand_filter, moi label_id giu id nho nhat, noi theo nhan + nha may) — bieu thuc ngay nhap tham chieu sm, dem
+    raw ma khong noi thi cau SQL loi, noi khac core_80 thi --check lech theo thang."""
+    if kind not in MOVE_SOURCE:
+        raise CoreError("khong co bo loc nhap/xuat cho %r" % (kind,))
+    src, a, _key, _dx = MOVE_SOURCE[kind]
+    frm = "public.%s %s" % (lr._q(src), a)
+    if kind != "GR":
+        return frm
+    return (frm + " LEFT JOIN (SELECT s.stock_movement_id, s.label_id, s.label_factory_code, s.gr_date, s.gr_qty, "
+            "row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id) AS rn FROM public.t_stock_movement s "
+            "WHERE {f}) sm ON sm.label_id = {a}.label_id AND sm.label_factory_code = {a}.label_factory_code AND sm.rn = 1"
+            .format(f=onhand_filter(factory), a=a))
 
 
 # fact_stock_onhand (B03e3): ton theo nhan, ANH CHUP t_stock_movement luc backup (as_of = ngay cua DB raw). Khong nam
@@ -465,6 +487,8 @@ EXPECTED_TYPES = {
     "fact_stock_move.qty": frozenset({"numeric"}),
     "fact_stock_move.date": frozenset({"date"}),
     "fact_stock_move.log_time": _TS,
+    # B03e2b: cau hoi "nhap bao nhieu" can biet so nao lay tu ban ghi ton; mat kieu thi --check doc lap so text
+    "fact_stock_move.qty_source": frozenset({"text"}),
     # ton theo nhan: raw la double -> numeric (cong ton khong sai so float); as_of la ngay anh chup
     "fact_stock_onhand.stock_qty": frozenset({"numeric"}),
     "fact_stock_onhand.gr_qty": frozenset({"numeric"}),
@@ -1180,17 +1204,18 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
     if not d:
         return errs
     # Moi nguon raw mot nhanh UNION ALL, mot lenh psql: fact_defect tach theo bang raw
-    # (fact, bang raw, bi danh, bieu thuc ngay, bo loc cu, phan moc)
-    srcs = [(t,) + FACT_SOURCE[t] + (FACT_DATE[t], _fact_base(t), _fact_go_live(t, factory))
-            for t in FACT_SOURCE if t in have]
+    # (fact, bang raw, menh de FROM, bieu thuc ngay, bo loc cu, phan moc)
+    srcs = [(t, FACT_SOURCE[t][0], "public.%s %s" % (lr._q(FACT_SOURCE[t][0]), FACT_SOURCE[t][1]), FACT_DATE[t],
+             _fact_base(t), _fact_go_live(t, factory)) for t in FACT_SOURCE if t in have]
     if DEFECT_TABLE in have:
-        srcs += [(DEFECT_TABLE, s, "d", FACT_DATE[DEFECT_TABLE], _fact_base(DEFECT_TABLE),
+        srcs += [(DEFECT_TABLE, s, "public.%s d" % lr._q(s), FACT_DATE[DEFECT_TABLE], _fact_base(DEFECT_TABLE),
                   _fact_go_live(DEFECT_TABLE, factory)) for s in DEFECT_SOURCE]
     if MOVE_TABLE in have:
         # B03e2a: nhap/xuat cat theo ngay nhap/xuat cua chinh dong; phan moc = go_live_cond tren cung bieu thuc
-        # ma move_filter dung (khu nhan trung khong lien quan moc -> khong can o day)
-        srcs += [(MOVE_TABLE, src, alias, dx, "%s.%s" % (alias, STATE_LIVE), go_live_cond(factory, dx))
-                 for src, alias, _k, dx in MOVE_SOURCE.values()]
+        # ma move_filter dung (khu nhan trung khong lien quan moc -> khong can o day). B03e2b: ngay nhap co the
+        # lay tu sm -> FROM phai noi sm nhu lan dung, neu khong dong nhap ngay tu sm bi dem vao thang sai
+        srcs += [(MOVE_TABLE, src, _move_from(kind, factory), dx, "%s.%s" % (alias, STATE_LIVE), go_live_cond(factory, dx))
+                 for kind, (src, alias, _k, dx) in MOVE_SOURCE.items()]
     before = {}
     if srcs:
         # base AND (moc) IS NOT TRUE, KHONG phai NOT (moc): moc dung thi khong bao gio NULL (ngay NULL -> true),
@@ -1198,10 +1223,10 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
         # cung NULL, dong vua bi build loai vua khong duoc dem o day, nhom '<NULL>' (cat thua) khong bao gio hien
         # -> mat am tham (tester B03z, ca z3b). IS NOT TRUE dem ca dong moc ra NULL.
         rows = _psql(" UNION ALL ".join(
-            "SELECT %s || '|' || coalesce(to_char(%s, 'YYYY-MM'), '<NULL>') || '|' || count(*) FROM public.%s %s "
+            "SELECT %s || '|' || coalesce(to_char(%s, 'YYYY-MM'), '<NULL>') || '|' || count(*) FROM %s "
             "WHERE %s AND (%s) IS NOT TRUE GROUP BY to_char(%s, 'YYYY-MM')"
-            % (lr._lit("%s/%s" % (t, src)), dx, lr._q(src), alias, base, cond, dx)
-            for t, src, alias, dx, base, cond in srcs), db)
+            % (lr._lit("%s/%s" % (t, src)), dx, frm, base, cond, dx)
+            for t, src, frm, dx, base, cond in srcs), db)
         for row in rows:
             k, m, n = row.split("|")
             before.setdefault(k, {})[m] = int(n)
@@ -1969,14 +1994,15 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
 
 def _move_raw_count_sql(factory: str) -> str:
     """So dong raw theo kind x thang qua CUNG move_filter nhu lan dung; nhap khu nhan trung (moi label_id giu id
-    nho nhat, nhan NULL khong khu) bang DISTINCT ON sau khi loc — core_80 dung row_number."""
+    nho nhat, nhan NULL khong khu) bang DISTINCT ON sau khi loc — core_80 dung row_number. Nhap noi sm (_move_from)
+    nhu lan dung: ngay cua dong thieu so luong lay tu sm."""
     parts = []
     for kind, (src, a, key, dx) in MOVE_SOURCE.items():
-        rows = "SELECT %s AS d FROM public.%s %s WHERE %s" % (dx, lr._q(src), a, move_filter(kind, factory))
+        rows = "SELECT %s AS d FROM %s WHERE %s" % (dx, _move_from(kind, factory), move_filter(kind, factory))
         if kind == "GR":
             rows = ("SELECT DISTINCT ON ({a}.label_id, CASE WHEN {a}.label_id IS NULL THEN {a}.{k} END) {dx} AS d "
-                    "FROM public.{s} {a} WHERE {f} ORDER BY {a}.label_id, CASE WHEN {a}.label_id IS NULL THEN {a}.{k} END, "
-                    "{a}.{k}".format(a=a, k=lr._q(key), dx=dx, s=lr._q(src), f=move_filter(kind, factory)))
+                    "FROM {frm} WHERE {f} ORDER BY {a}.label_id, CASE WHEN {a}.label_id IS NULL THEN {a}.{k} END, "
+                    "{a}.{k}".format(a=a, k=lr._q(key), dx=dx, frm=_move_from(kind, factory), f=move_filter(kind, factory)))
         parts.append("SELECT %s || '|' || coalesce(to_char(x.d, 'YYYY-MM'), '<NULL>') || '|' || count(*) FROM (%s) x "
                      "GROUP BY to_char(x.d, 'YYYY-MM')" % (lr._lit(kind), rows))
     return " UNION ALL ".join(parts)
@@ -1987,19 +2013,31 @@ def _move_keys_sql(factory: str) -> str:
     (B03e2a, cung kieu _stock_keys_sql): bo DELETED bang NOT IN trong CTE MATERIALIZED (loc truoc ::date), moc
     viet tay tren ngay da ep kieu, khu nhan nhap bang DISTINCT ON tren phan co nhan + UNION ALL phan khong nhan,
     bang con ke hoach qua tap id DISTINCT (core_80 dung LEFT JOIN thang + CASE). EXCEPT hai chieu tren (kind,
-    src_id, material_code, move_type, qty lam tron, date): lech -> SAI, in 5 dong dau moi chieu."""
+    src_id, material_code, move_type, qty lam tron, date, qty_source): lech -> SAI, in 5 dong dau moi chieu.
+    B03e2b: ban ghi ton cua nhan viet lai rieng (DISTINCT ON sau NOT IN DELETED, khong row_number / onhand_filter),
+    gio UTC -> ngay VN bang AT TIME ZONE (core_80 cong 7 gio) — lan dung bo +7 gio hay bo loc DELETED/khu nhan o sm
+    thi hai ben lech ngay/so luong."""
     d = go_live_date(factory)
     since = ("WHERE x.dt IS NULL OR x.dt >= DATE %s" % lr._lit(d)) if d else ""
+    vn = "AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh'"
     return (
-        "WITH gr0 AS MATERIALIZED (SELECT gr_result_id AS id, label_id AS lab, i_gr_plan_id AS pid, "
+        "WITH sm0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
+        "gr_date AS gd, gr_qty AS gq FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
+        "sm AS MATERIALIZED (SELECT DISTINCT ON (lab) lab, lf, id, gd, gq FROM sm0 WHERE lab IS NOT NULL ORDER BY lab, id), "
+        "gr0 AS MATERIALIZED (SELECT gr_result_id AS id, label_id AS lab, label_factory_code AS lf, i_gr_plan_id AS pid, "
         "gr_plan_factory_code AS pf, i_good_receipt_qty AS q, i_good_receipt_date AS ds FROM public.t_good_receipt_result "
         "WHERE i_state NOT IN ('DELETED')), "
-        "gr1 AS MATERIALIZED (SELECT x.* FROM (SELECT id, lab, pid, pf, q, ds::date AS dt FROM gr0) x {since}), "
-        "gr AS (SELECT * FROM (SELECT DISTINCT ON (lab) id, pid, pf, q, dt FROM gr1 WHERE lab IS NOT NULL "
-        "ORDER BY lab, id) y UNION ALL SELECT id, pid, pf, q, dt FROM gr1 WHERE lab IS NULL), "
+        "gr1 AS MATERIALIZED (SELECT x.* FROM (SELECT gr0.id, gr0.lab, gr0.pid, gr0.pf, coalesce(gr0.q, sm.gq::numeric) AS q, "
+        "CASE WHEN gr0.q IS NULL AND sm.id IS NOT NULL THEN (sm.gd {vn})::date ELSE gr0.ds::date END AS dt, "
+        "CASE WHEN gr0.q IS NOT NULL THEN 'result' WHEN sm.id IS NOT NULL THEN 'stock_movement' END AS qs "
+        "FROM gr0 LEFT JOIN sm ON (sm.lab, sm.lf) = (gr0.lab, gr0.lf)) x {since}), "
+        "gr AS (SELECT * FROM (SELECT DISTINCT ON (lab) id, pid, pf, q, dt, qs FROM gr1 WHERE lab IS NOT NULL "
+        "ORDER BY lab, id) y UNION ALL SELECT id, pid, pf, q, dt, qs FROM gr1 WHERE lab IS NULL), "
         "gi0 AS MATERIALIZED (SELECT gi_result_id AS id, i_gi_plan_id AS pid, gi_plan_factory_code AS pf, "
-        "gi_qty AS q, i_good_issue_date AS ds FROM public.t_good_issue_result WHERE i_state NOT IN ('DELETED')), "
-        "gi AS MATERIALIZED (SELECT x.* FROM (SELECT id, pid, pf, q, ds::date AS dt FROM gi0) x {since}), "
+        "gi_qty AS q, i_good_issue_date AS ds, i_dte_log_i AS lt FROM public.t_good_issue_result "
+        "WHERE i_state NOT IN ('DELETED')), "
+        "gi AS MATERIALIZED (SELECT x.* FROM (SELECT id, pid, pf, q, coalesce(ds::date, (lt {vn})::date) AS dt, "
+        "CASE WHEN q IS NOT NULL THEN 'result' END AS qs FROM gi0) x {since}), "
         "mm AS (SELECT i_material_master_id AS mid, i_factory_code AS mf, i_code AS code FROM public.t_md_material_master), "
         "pu AS (SELECT DISTINCT i_gr_plan_id AS pid, i_factory_code AS pf FROM public.t_md_purchase_gr_plan), "
         "pgr AS (SELECT DISTINCT i_gr_plan_id AS pid, i_factory_code AS pf FROM public.t_md_production_gr_plan), "
@@ -2007,32 +2045,33 @@ def _move_keys_sql(factory: str) -> str:
         "pgi AS (SELECT DISTINCT i_gi_plan_id AS pid, i_factory_code AS pf FROM public.t_md_production_gi_plan), "
         "w AS (SELECT 'GR'::text AS kind, gr.id AS src_id, mm.code AS material_code, "
         "coalesce(CASE WHEN pu.pid IS NOT NULL THEN 'purchase' END, CASE WHEN pgr.pid IS NOT NULL THEN 'production' END) "
-        "AS move_type, round(gr.q::numeric, {r}) AS q, gr.dt FROM gr "
+        "AS move_type, round(gr.q::numeric, {r}) AS q, gr.dt, gr.qs FROM gr "
         "LEFT JOIN public.t_md_good_receipt_plan p ON (p.i_gr_plan_id, p.i_factory_code) = (gr.pid, gr.pf) "
         "LEFT JOIN mm ON (mm.mid, mm.mf) = (p.material_id, p.material_factory_code) "
         "LEFT JOIN pu ON (pu.pid, pu.pf) = (p.i_gr_plan_id, p.i_factory_code) "
         "LEFT JOIN pgr ON (pgr.pid, pgr.pf) = (p.i_gr_plan_id, p.i_factory_code) "
         "UNION ALL SELECT 'GI'::text, gi.id, mm.code, "
         "coalesce(CASE WHEN shp.pid IS NOT NULL THEN 'shipping' END, CASE WHEN pgi.pid IS NOT NULL THEN 'production' END), "
-        "round(gi.q::numeric, {r}), gi.dt FROM gi "
+        "round(gi.q::numeric, {r}), gi.dt, gi.qs FROM gi "
         "LEFT JOIN public.t_md_good_issue_plan p ON (p.i_gi_plan_id, p.i_factory_code) = (gi.pid, gi.pf) "
         "LEFT JOIN mm ON (mm.mid, mm.mf) = (p.material_id, p.material_factory_code) "
         "LEFT JOIN shp ON (shp.pid, shp.pf) = (p.i_gi_plan_id, p.i_factory_code) "
         "LEFT JOIN pgi ON (pgi.pid, pgi.pf) = (p.i_gi_plan_id, p.i_factory_code)), "
-        "c AS (SELECT kind, src_id, material_code, move_type, round(qty, {r}) AS q, date AS dt FROM {s}.{t}), "
+        "c AS (SELECT kind, src_id, material_code, move_type, round(qty, {r}) AS q, date AS dt, qty_source AS qs "
+        "FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT SELECT * FROM w), b AS (SELECT * FROM w EXCEPT SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(since=since, r=STOCK_KEY_ROUND, s=SCHEMA, t=MOVE_TABLE, n=STOCK_KEY_SHOW,
-                cols=_show_cols("kind, src_id, material_code, move_type, q, dt")))
+        .format(since=since, r=STOCK_KEY_ROUND, s=SCHEMA, t=MOVE_TABLE, n=STOCK_KEY_SHOW, vn=vn,
+                cols=_show_cols("kind, src_id, material_code, move_type, q, dt, qs")))
 
 
 def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     """fact_stock_move (B03e2a). Loi cua kho: so dong theo kind x thang lech raw qua cung bo loc (bo DELETED, moc
     go-live, khu nhan nhap trung), (kind, src_id) trung, kind/move_type la, qty NaN, lech phep tinh lai doc lap.
-    So cua MES chi dem/log: dong thieu ngay/so luong (luat cho B03e2b), qty <= 0, ma loai phieu la, xuat y het
-    cach < 2 giay, nhan xuat vuot nhap."""
+    So cua MES chi dem/log: nguon so luong, dong con thieu ngay/so luong (B03e2e), ngay ket qua lech ngay VN cua ban
+    ghi ton, xuat lay ngay tu luc ghi, qty <= 0, ma loai phieu la, xuat y het cach < 2 giay, nhan xuat vuot nhap."""
     errs = []
     t = MOVE_TABLE
     r = _psql("SELECT count(*) - count(DISTINCT (kind, src_id)) FROM %s.%s" % (SCHEMA, t), db)[0]
@@ -2070,9 +2109,9 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     src, a, key, _dx = MOVE_SOURCE["GR"]
     r = _psql("SELECT count(*) || '|' || coalesce(sum(n - 1), 0) || '|' || count(*) FILTER (WHERE nv > 1) FROM "
               "(SELECT count(*) AS n, count(DISTINCT ({a}.i_gr_plan_id, {a}.i_good_receipt_qty, {a}.i_good_receipt_date, "
-              "{a}.bin_id, {a}.label_no)) AS nv FROM public.{s} {a} WHERE {f} AND {a}.label_id IS NOT NULL "
+              "{a}.bin_id, {a}.label_no)) AS nv FROM {frm} WHERE {f} AND {a}.label_id IS NOT NULL "
               "GROUP BY {a}.label_id HAVING count(*) > 1) x"
-              .format(a=a, s=lr._q(src), f=move_filter("GR", factory)), db)[0].split("|")
+              .format(a=a, frm=_move_from("GR", factory), f=move_filter("GR", factory)), db)[0].split("|")
     label_dup = (int(r[0]), int(r[1]), int(r[2]))
     if label_dup[0]:
         log.info("  %s: %d nhan nhap trung -> bo %d dong (giu id nho nhat)", t, label_dup[0], label_dup[1])
@@ -2085,11 +2124,37 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
     only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
     if n_core or n_raw:
-        errs.append("%s lech phep tinh lai doc lap (kind:src_id:vat tu:move_type:qty:ngay): %d dong chi co o core%s; "
+        errs.append("%s lech phep tinh lai doc lap (kind:src_id:vat tu:move_type:qty:ngay:nguon qty): %d dong chi co o core%s; "
                     "%d dong chi co o raw%s" % (t, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
                                                 " (%s)" % ", ".join(only_raw) if only_raw else ""))
-    # Dong thieu ngay / so luong theo kind x thang GHI DONG (khong co ngay nhap thi chi con thang ghi): van o core,
-    # nhung moi tong theo thang se thieu chung — luat cho chu san pham (B03e2b)
+    # Nguon so luong (B03e2b): 'result' / 'stock_movement' (nhap thieu so luong lay tu ban ghi ton cua nhan) / NULL
+    qsrc = {}
+    for row in _psql("SELECT coalesce(kind, '<NULL>') || '|' || coalesce(qty_source, '<NULL>') || '|' || count(*) "
+                     "FROM %s.%s GROUP BY kind, qty_source ORDER BY 1" % (SCHEMA, t), db):
+        k, qs, n = row.split("|")
+        qsrc.setdefault(k, {})[qs] = int(n)
+    log.info("  %s nguon so luong: %s", t, "; ".join("%s %s" % (k, ", ".join("%s %d" % x for x in sorted(v.items())))
+                                                    for k, v in sorted(qsrc.items())) or "0")
+    # Ngay ket qua vs ngay VN cua sm o dong nhap co CA HAI (qua bo loc, truoc khu nhan): +7 gio dung thi gan nhu khop
+    # (raw 20/09 TMS 36 / DJVN 131 dong lech); so nay vot len la gio cua gr_date da doi mui, ngay lay tu sm lech theo
+    src, a, key, _dx = MOVE_SOURCE["GR"]
+    r = _psql("SELECT count(*) FILTER (WHERE {a}.i_good_receipt_date::date <> (sm.gr_date + interval '7 hours')::date) "
+              "|| '|' || count(*) FROM {frm} WHERE {f} AND {a}.i_good_receipt_qty IS NOT NULL AND sm.stock_movement_id "
+              "IS NOT NULL".format(a=a, frm=_move_from("GR", factory), f=move_filter("GR", factory)), db)[0].split("|")
+    date_vs_sm = (int(r[0]), int(r[1]))
+    log.info("  %s nhap: %d / %d dong co ca ngay ket qua lan ban ghi ton lech ngay (ngay VN cua gr_date)", t, *date_vs_sm)
+    # Xuat thieu ngay -> ngay VN cua luc ghi (giu sau moc / tong dong song thieu ngay)
+    src, a, key, _dx = MOVE_SOURCE["GI"]
+    r = _psql("SELECT count(*) FILTER (WHERE {f}) || '|' || count(*) FROM public.{s} {a} WHERE {a}.{live} "
+              "AND {a}.i_good_issue_date IS NULL".format(f=move_filter("GI", factory), s=lr._q(src), a=a,
+                                                         live=STATE_LIVE), db)[0].split("|")
+    gi_log_date = (int(r[0]), int(r[1]))
+    if gi_log_date[1]:
+        log.warning("  %s xuat: %d dong song thieu ngay -> lay ngay VN cua luc ghi, %d dong con lai sau moc go-live",
+                    t, gi_log_date[1], gi_log_date[0])
+    # Dong con thieu ngay / so luong theo kind x thang GHI DONG (khong co ngay nhap thi chi con thang ghi): van o core,
+    # nhung moi tong theo thang se thieu chung. Sau B03e2b chi con dong nhap ma nhan khong co ban ghi ton song (DJVN 45
+    # dong 20/09, cho chu san pham quyet — B03e2e)
     miss = {}
     for row in _psql("SELECT kind || '|' || coalesce(to_char(log_time, 'YYYY-MM'), '<NULL>') || '|' "
                      "|| count(*) FILTER (WHERE date IS NULL) || '|' || count(*) FILTER (WHERE qty IS NULL) "
@@ -2099,7 +2164,7 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
         miss.setdefault(k, {})[m] = (int(nd), int(nq))
     for k, months in sorted(miss.items()):
         log.warning("  %s kind=%s: %d dong thieu ngay, %d dong thieu so luong (theo thang ghi: %s) — tong nhap/xuat "
-                    "theo thang THIEU cac dong nay, luat cho B03e2b", t, k, sum(v[0] for v in months.values()),
+                    "theo thang THIEU cac dong nay, cho B03e2e", t, k, sum(v[0] for v in months.values()),
                     sum(v[1] for v in months.values()),
                     ", ".join("%s %d/%d" % (m, v[0], v[1]) for m, v in sorted(months.items())))
     nonpos, n_nan = {}, 0
@@ -2159,7 +2224,8 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     if stats is not None:
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,
                      move_nonpositive=nonpos, move_object_type_odd=odd_type, move_gi_dup=gi_dup, move_label_over=over,
-                     move_label_diff=label_diff)
+                     move_label_diff=label_diff, move_qty_source=qsrc, move_gr_date_vs_sm=date_vs_sm,
+                     move_gi_date_from_log=gi_log_date)
     return errs
 
 
@@ -2690,10 +2756,12 @@ def check(sources) -> bool:
         ml = stats.get("move_label_dup")
         mo = stats.get("move_label_over")
         # Nhap va xuat in RIENG, khong co dong "tong": cong nhap voi xuat khong ra con so nao co nghia
-        log.info("%s: %s.%s nhap/xuat: %s; nhan nhap trung (nhan/dong bo/khac noi dung): %s; thieu ngay/so luong "
-                 "(tong nhap thieu toi B03e2b): %s; qty <= 0: %s; ma loai phieu la: %s; xuat y het cach < %ds: %s; "
+        log.info("%s: %s.%s nhap/xuat: %s; nguon so luong: %s; nhan nhap trung (nhan/dong bo/khac noi dung): %s; "
+                 "con thieu ngay/so luong (cho B03e2e): %s; qty <= 0: %s; ma loai phieu la: %s; xuat y het cach < %ds: %s; "
                  "nhan xuat vuot nhap / xuat khong co nhap: %s; lech tinh lai doc lap (chi o core / chi o raw): %s",
                  src, db, SCHEMA, ", ".join("%s %d dong" % kv for kv in sorted(mk.items())) or "?",
+                 "; ".join("%s %s" % (k, ", ".join("%s %d" % x for x in sorted(v.items())))
+                           for k, v in sorted((stats.get("move_qty_source") or {}).items())) or "?",
                  "%d/%d/%d" % ml if ml else "?",
                  ", ".join("%s %d/%d" % (k, sum(x[0] for x in v.values()), sum(x[1] for x in v.values()))
                            for k, v in sorted(mm.items())) or "0",

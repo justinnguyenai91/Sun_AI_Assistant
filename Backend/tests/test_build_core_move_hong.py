@@ -2,7 +2,9 @@
 """Ca co tinh lam hong fact_stock_move (B03e2a): nhan nhap trung (ke ca dong DELETED id nho hon cung nhan — khong
 duoc gianh cho), bo DELETED giu HIDDEN, moc go-live DJVN (ngay NULL di qua, nhan trung qua moc), ngay rac ->
 ROLLBACK voi DATE_HINT dung bang, vat tu / bang con mo coi -> NOT NULL SAI, sua tay core -> --check SAI, va dot
-bien (bo khu trung / bo moc / bo DELETED) phai do.
+bien (bo khu trung / bo moc / bo DELETED) phai do. (v6, B03e2b): nhap thieu so luong lay ngay VN / so luong / so
+nhan tu ban ghi ton cua nhan (sm DELETED khong gianh cho, chi co sm DELETED -> NULL), moc go-live cat theo ngay lay
+duoc, xuat thieu ngay lay ngay luc ghi; dot bien bo +7 gio / bo loc DELETED o sm / khu nhan sm sai chieu phai do.
 
 Chay:  python tests/test_build_core_move_hong.py   (tu thu muc Backend). Khong goi Groq / MES.
 Tao container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp xoa qua dung
@@ -111,6 +113,14 @@ def gi(db, fac, rid, **kw):
     insert(db, "t_good_issue_result", fac, **base)
 
 
+def smv(db, fac, sid, **kw):
+    """Ban ghi ton cua nhan (t_stock_movement): nguon ngay/so luong cho dong nhap thieu (B03e2b)."""
+    base = dict(stock_movement_id=sid, i_gr_plan_id=1, bin_id=1, stock_status="D025001", stock_qty=0,
+                i_state="RUNNING")
+    base.update(kw)
+    insert(db, "t_stock_movement", fac, **base)
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_bcm_")
@@ -164,7 +174,7 @@ def docker_part():
                  "AND table_name='fact_stock_move' ORDER BY ordinal_position")
         check("(v1) dung danh sach cot %s" % cols,
               cols == ["factory", "src_id", "kind", "move_type", "object_type", "date", "log_time", "plan_id", "plan_no",
-                       "order_no", "material_id", "material_code", "material_name", "unit", "qty", "bin_code",
+                       "order_no", "material_id", "material_code", "material_name", "unit", "qty", "qty_source", "bin_code",
                        "bin_name", "label_no", "lot_no", "partner_code", "pur_order_no", "so_no", "line_code", "po_no",
                        "state"])
         check("(v1) khong lot chuoi canh gac / gia ban / ty gia",
@@ -180,6 +190,9 @@ def docker_part():
               st.get("move_missing") == {"GR": {"2026-06": (1, 1)}})
         # nhan LB900: nhap 5, xuat 2 + 1,25 + 1,25 = 4,5 -> khong vuot; LB103: nhap 7, xuat 0
         check("(v1) nhan xuat vuot nhap 0 %s" % (st.get("move_label_over"),), st.get("move_label_over") == (0, 0))
+        check("(v1) nguon so luong: 104 khong co ban ghi ton -> NULL %s" % st.get("move_qty_source"),
+              st.get("move_qty_source") == {"GR": {"result": 3, "<NULL>": 1}, "GI": {"result": 4}}
+              and st.get("move_gr_date_vs_sm") == (0, 0) and st.get("move_gi_date_from_log") == (0, 0))
         check("(v1) TMS khong co thong ke moc", "fact_before_go_live" not in st)
 
         blk("(v2)")
@@ -188,8 +201,8 @@ def docker_part():
         q("UPDATE mes_core.fact_stock_move SET qty = 6 WHERE kind = 'GR' AND src_id = 100")
         e = move_errs(db, "FAC01")
         check("(v2) sua qty -> chi phep doc lap bat, in hai chieu %s" % e,
-              len(e) == 1 and len(indep(e)) == 1 and "(GR:100:M2:purchase:6.000000:2026-09-01)" in e[0]
-              and "(GR:100:M2:purchase:5.000000:2026-09-01)" in e[0])
+              len(e) == 1 and len(indep(e)) == 1 and "(GR:100:M2:purchase:6.000000:2026-09-01:result)" in e[0]
+              and "(GR:100:M2:purchase:5.000000:2026-09-01:result)" in e[0])
         check("(v2) main --check -> 1", chk() == 1)
         run()
         q("UPDATE mes_core.fact_stock_move SET move_type = 'production' WHERE kind = 'GR' AND src_id = 100")
@@ -282,8 +295,8 @@ def docker_part():
         check("(v4b) bo DELETED o ca build lan dem -> chi phep doc lap bat %s" % e,
               len(e) == 1 and "doc lap" in e[0] and "GI:203" in e[0])
         # (c) khu trung truoc khi loc DELETED (99 DELETED gianh cho 102)
-        d = sql_dir(tmp, "c", [("    FROM public.t_good_receipt_result r\n    WHERE :gr_filter\n)",
-                                "    FROM public.t_good_receipt_result r\n)"),
+        d = sql_dir(tmp, "c", [("AND tl.i_factory_code = r.label_factory_code\n    WHERE :gr_filter\n)",
+                                "AND tl.i_factory_code = r.label_factory_code\n)"),
                                ("WHERE r.rn = 1 OR r.label_id IS NULL", "WHERE (r.rn = 1 OR r.label_id IS NULL) "
                                                                         "AND r.i_state <> 'DELETED'")])
         bc.build_db(db, "FAC01", sql_dir=d)
@@ -331,8 +344,9 @@ def docker_part():
               and bg.get("fact_stock_move/t_good_issue_result") == {"2026-05": 1})
         check("(v5) nhan trung sau loc = 0 (303 da bi moc loai) %s" % (st.get("move_label_dup"),),
               st.get("move_label_dup") == (0, 0, 0))
+        # B03e2b: 402 thieu ngay xuat -> lay ngay luc ghi (05/06), khong con thieu
         check("(v5) dong thieu ngay ghi thang 05 van di qua moc, duoc dem %s" % st.get("move_missing"),
-              st.get("move_missing") == {"GR": {"2026-05": (1, 1)}, "GI": {"2026-06": (1, 0)}})
+              st.get("move_missing") == {"GR": {"2026-05": (1, 1)}})
         # (d) bo moc chi o lan dung (SQL) -> 300 + 303 (thang 05) vao core, 303 lai gianh nhan 950 cua 304 -> dem lech
         d = sql_dir(tmp, "d", [("WHERE :gr_filter", "WHERE r.i_state <> 'DELETED'")])
         bc.build_db(DJ, "DJVN1", sql_dir=d)
@@ -351,6 +365,105 @@ def docker_part():
               and any("fact_stock_move con 3 dong ngay truoc moc go-live" in x for x in e))
         bc.build_db(DJ, "DJVN1")
         check("sau (v5) sach", move_errs(DJ, "DJVN1") == [])
+
+        blk("(v6)")
+        # ------------------------------------------------------------------ (v6) B03e2b: nhap thieu -> ban ghi ton
+        # 120: thieu ca ba, sm 700 song -> ngay VN / so luong sm, so nhan t_label. 121: sm 701 DELETED id nho hon
+        # (so 99) KHONG gianh cho sm 702 song. 122: nhan chi co sm DELETED -> giu NULL, qty_source NULL (nhu 45 dong
+        # DJVN, B03e2e). 123: sm 704 luc 23:30 UTC -> ngay hom sau; sm 705 cung nhan id lon hon -> bi khu. 124: dong
+        # result co so -> giu so result du nhan co sm.
+        miss = dict(i_good_receipt_qty=None, i_good_receipt_date=None, label_no=None)
+        g(120, label_id=960, **miss)
+        smv(db, "FAC01", 700, label_id=960, gr_date="2026-09-04 10:00", gr_qty=8.5)
+        insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="HIDDEN")
+        g(121, label_id=961, **miss)
+        smv(db, "FAC01", 701, label_id=961, gr_date="2026-09-10 10:00", gr_qty=99, i_state="DELETED")
+        smv(db, "FAC01", 702, label_id=961, gr_date="2026-09-05 01:00", gr_qty=3)
+        g(122, label_id=962, i_dte_log_i="2026-09-05 10:00", **miss)
+        smv(db, "FAC01", 703, label_id=962, gr_date="2026-09-05 01:00", gr_qty=4, i_state="DELETED")
+        g(123, label_id=963, **miss)
+        smv(db, "FAC01", 704, label_id=963, gr_date="2026-09-06 23:30", gr_qty=2)
+        smv(db, "FAC01", 705, label_id=963, gr_date="2026-09-20 10:00", gr_qty=77)
+        g(124, label_id=964)
+        smv(db, "FAC01", 706, label_id=964, gr_date="2026-08-31 20:00", gr_qty=6)
+        rc = run()
+        st = {}
+        e = move_errs(db, "FAC01", st)
+        check("(v6) dung 0, --check sach %s" % e, rc == 0 and e == [])
+        got = q("SELECT concat_ws(':', src_id, coalesce(date::text, '-'), coalesce(qty::text, '-'), "
+                "coalesce(label_no, '-'), coalesce(qty_source, '-')) FROM mes_core.fact_stock_move "
+                "WHERE kind = 'GR' AND src_id BETWEEN 120 AND 124 ORDER BY src_id")
+        check("(v6) ngay VN / so luong / so nhan / nguon tu sm %s" % got,
+              got == ["120:2026-09-04:8.5:TL960:stock_movement", "121:2026-09-05:3:-:stock_movement",
+                      "122:-:-:-:-", "123:2026-09-07:2:-:stock_movement", "124:2026-09-01:5:LB124:result"])
+        check("(v6) stats nguon so luong %s" % st.get("move_qty_source"),
+              st.get("move_qty_source") == {"GR": {"result": 4, "stock_movement": 3, "<NULL>": 2}, "GI": {"result": 4}})
+        check("(v6) con thieu: 104 (khong co sm) + 122 (sm DELETED) %s" % st.get("move_missing"),
+              st.get("move_missing") == {"GR": {"2026-06": (1, 1), "2026-09": (1, 1)}})
+        check("(v6) ngay result vs ngay VN cua sm: 124 khop (20:00 UTC = 01/09 VN) %s" % (st.get("move_gr_date_vs_sm"),),
+              st.get("move_gr_date_vs_sm") == (0, 1) and st.get("move_gi_date_from_log") == (0, 0))
+        # dot bien: chi sua core_80, build_core giu nguyen -> phep doc lap phai bat
+        dq = lambda e: [x for x in e if "lech phep tinh lai doc lap" in x]  # noqa: E731
+        d = sql_dir(tmp, "f", [("THEN (sm.gr_date + interval '7 hours')::date ELSE", "THEN sm.gr_date::date ELSE")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        e = move_errs(db, "FAC01")
+        check("(v6f) bo +7 gio -> 123 ra 06/09, doc lap SAI %s" % e,
+              len(dq(e)) == 1 and "GR:123:M2:purchase:2.000000:2026-09-06:stock_movement" in dq(e)[0])
+        d = sql_dir(tmp, "g", [("    FROM public.t_stock_movement s\n    WHERE :onhand_filter\n)",
+                                "    FROM public.t_stock_movement s\n)")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        e = move_errs(db, "FAC01")
+        check("(v6g) bo loc DELETED o sm -> 701 gianh cho, 122 co so, doc lap SAI %s" % e,
+              len(dq(e)) == 1 and "GR:121:M2:purchase:99.000000:2026-09-10:stock_movement" in dq(e)[0]
+              and "GR:122:M2:purchase:4.000000:2026-09-05:stock_movement" in dq(e)[0])
+        # Bo han `AND sm.rn = 1` thi dong nhan doi lai bi khu nhan cua result gop ve mot dong CHON NGAU NHIEN (row_number
+        # hoa theo gr_result_id) -> khong on dinh de kiem; dot bien on dinh: khu nhan o sm giu id LON nhat (705, so 77)
+        d = sql_dir(tmp, "h", [("row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id)",
+                                "row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id DESC)")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        e = move_errs(db, "FAC01")
+        check("(v6h) khu nhan o sm sai (giu id lon nhat) -> 123 lay so 77, doc lap SAI %s" % e,
+              len(dq(e)) == 1 and "GR:123:M2:purchase:77.000000:2026-09-20:stock_movement" in dq(e)[0])
+        check("sau (v6) TMS sach", run() == 0 and move_errs(db, "FAC01") == [])
+        # DJVN: ngay lay tu sm cat theo moc (16:59 UTC 31/05 = 23:59 VN -> cat; 17:00 UTC = 01/06 VN -> giu); xuat
+        # thieu ngay ghi 04/2026 -> ngay tu luc ghi -> cat (nhu 137887/137888)
+        dg(305, label_id=970, **miss)
+        smv(DJ, "DJVN1", 710, label_id=970, gr_date="2026-05-31 16:59", gr_qty=1)
+        dg(306, label_id=971, **miss)
+        smv(DJ, "DJVN1", 711, label_id=971, gr_date="2026-05-31 17:00", gr_qty=1)
+        do(403, i_good_issue_date=None, i_dte_log_i="2026-04-10 10:00")
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e = move_errs(DJ, "DJVN1", st)
+        check("(v6) DJVN --check sach %s" % e, e == [])
+        check("(v6) DJVN giu 306 (01/06 VN), cat 305 + 403: %s" % ids(DJ),
+              ids(DJ) == "GR301,GR302,GR304,GR306,GI401,GI402")
+        bg = st.get("fact_before_go_live") or {}
+        check("(v6) DJVN dem dong bi cat theo ngay lay duoc %s" % bg,
+              bg.get("fact_stock_move/t_good_receipt_result") == {"2026-05": 3}
+              and bg.get("fact_stock_move/t_good_issue_result") == {"2026-04": 1, "2026-05": 1})
+        got = lr.psql("SELECT string_agg(kind || src_id || ':' || date || ':' || qty_source, ',' ORDER BY src_id) "
+                      "FROM mes_core.fact_stock_move WHERE src_id IN (306, 402)", DJ)
+        check("(v6) DJVN ngay 306 (tu sm) / 402 (tu luc ghi) %s, xuat lay ngay luc ghi %s"
+              % (got, st.get("move_gi_date_from_log")),
+              got == ["GR306:2026-06-01:stock_movement,GI402:2026-06-05:result"]
+              and st.get("move_gi_date_from_log") == (1, 2))
+        # dot bien bo +7 gio ca o SQL LAN MOVE_SOURCE (dem khop nhau): 306 ra 31/05 -> bi cat ca hai ben, chi phep doc
+        # lap (AT TIME ZONE) con giu 306 -> SAI
+        d = sql_dir(tmp, "i", [("THEN (sm.gr_date + interval '7 hours')::date ELSE", "THEN sm.gr_date::date ELSE")])
+        real_ms = dict(bc.MOVE_SOURCE)
+        bc.MOVE_SOURCE["GR"] = real_ms["GR"][:3] + (real_ms["GR"][3].replace("(sm.gr_date + interval '7 hours')::date",
+                                                                            "sm.gr_date::date"),)
+        try:
+            bc.build_db(DJ, "DJVN1", sql_dir=d)
+            e = move_errs(DJ, "DJVN1")
+        finally:
+            bc.MOVE_SOURCE.clear()
+            bc.MOVE_SOURCE.update(real_ms)
+        check("(v6i) bo +7 gio o ca hai ben -> dem khop, doc lap bat 306 %s" % e,
+              not [x for x in e if "!=" in x] and len(dq(e)) == 1 and "GR:306:" in dq(e)[0])
+        bc.build_db(DJ, "DJVN1")
+        check("sau (v6) sach", move_errs(DJ, "DJVN1") == [])
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

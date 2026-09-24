@@ -21,12 +21,25 @@
 -- Nhan XUAT nhieu lan la binh thuong (xuat tung phan) -> giu het. TMS co 75 dong GI y het nhau cach < 2 giay:
 -- dieu phoi quyet giu so raw, --check chi dem.
 --
--- Dong nhap THIEU ngay + so luong + so nhan (TMS 10.122 / DJVN 73.577 dong song): van giu, date/qty NULL
--- (di qua moc go-live nhu moi ngay NULL). Tong nhap theo thang se THIEU cac dong nay — luat xu ly cho chu
--- san pham (B03e2b); --check dem theo thang ghi log.
+-- DONG NHAP THIEU ngay + so luong + so nhan (B03e2b, chu san pham duyet 24/09: la lan nhap THAT). Raw 20/09 dong
+-- song thieu ca ba cung luc: TMS 10.122 / DJVN 73.577 (0 dong thieu mot phan). Ban ghi ton cua CHINH nhan do trong
+-- t_stock_movement co du: CTE `sm` = t_stock_movement qua :onhand_filter (cung bo loc voi core_90: bo DELETED),
+-- moi label_id giu dong id nho nhat (LOC TRUOC KHU SAU nhu core_90 — dong DELETED id nho hon khong gianh cho), noi
+-- theo (label_id, label_factory_code). Khi dong result KHONG co so luong ma noi duoc sm:
+--   date     = (sm.gr_date + 7 gio)::date — gr_date la gio UTC (tien le core_95; raw 20/09 so voi ngay result o
+--              dong co ca hai: +7 gio lech TMS 36 / DJVN 141 dong, khong cong lech 11.009 / 14.950)
+--   qty      = sm.gr_qty::numeric
+--   label_no = t_label.label_no cua nhan (raw 20/09 co 100%)
+-- qty_source ghi so luong lay tu dau: 'result' (dong result co so), 'stock_movement' (lay tu sm), NULL (khong co ca
+-- hai: DJVN 45 dong nhan chi con sm DELETED -> giu NULL, cho chu san pham quyet o B03e2e). Khop 20/09: TMS 10.122
+-- (100%) / DJVN 73.532. Mot khi ngay lay duoc thi moc go-live cat theo ngay do (DJVN 227 dong truoc 06/2026 bi cat).
+-- :gr_filter chay SAU khi noi sm (bieu thuc ngay tham chieu sm) nhung van TRUOC khu nhan nhap trung.
 --
 -- date = ngay nhap/xuat MES ghi (chuoi -> ::date, DateStyle ISO co dinh o build_core). Chuoi rac -> ca lan
 -- dung ROLLBACK, DATE_HINT chi lenh tim dong hong. log_time = luc ghi dong (i_dte_log_i), khong phai ngay nhap.
+-- Xuat thieu ngay (DJVN 2 dong 137887/137888): date = ngay VN cua luc ghi (i_dte_log_i UTC + 7 gio) — co ngay de
+-- moc go-live cat (ca hai 04/2026 -> bi cat), khong de NULL lot qua moc.
+-- Bieu thuc ngay cua ca hai nhanh phai GIONG HET build_core.MOVE_SOURCE (test kiem): moc cat theo no.
 -- qty ::numeric o ca hai nhanh (GI raw la double): cong nhap/xuat khong bi sai so float.
 -- Don vi: danh muc vat tu -> t_md_uom qua khoa ngoai (i_main_unit, main_i_factory_code) nhu buoc `cu` cua
 -- core_70 (upper/trim, uom DELETED khong dung). Noi thang theo id vat tu cua ke hoach (duy nhat) -> khong
@@ -35,11 +48,31 @@
 -- duyet va noi dung HTML cua ke hoach, ghi chu tu do (remark/teco_remark), nguoi phu trach vi tri kho,
 -- i_usr_log_* (danh tinh nguoi ghi).
 CREATE TABLE mes_core_new.fact_stock_move AS
-WITH r AS (
-    SELECT r.gr_result_id, r.i_gr_plan_id, r.gr_plan_factory_code, r.label_id, r.label_no, r.lot_no,
-           r.bin_id, r.bin_factory_code, r.i_good_receipt_date, r.i_good_receipt_qty, r.i_dte_log_i, r.i_state,
+WITH sm AS (
+    SELECT s.stock_movement_id, s.label_id, s.label_factory_code, s.gr_date, s.gr_qty,
+           row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id) AS rn
+    FROM public.t_stock_movement s
+    WHERE :onhand_filter
+),
+r AS (
+    -- ban ghi ton chi thay the khi dong result thieu so luong VA noi duoc sm: ca ngay, so luong, so nhan cung
+    -- mot nguon (khong ghep ngay cua dong nay voi so luong cua dong kia)
+    SELECT r.gr_result_id, r.i_gr_plan_id, r.gr_plan_factory_code, r.label_id, r.lot_no,
+           r.bin_id, r.bin_factory_code, r.i_dte_log_i, r.i_state,
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END AS mv_date,
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN sm.gr_qty::numeric
+                ELSE r.i_good_receipt_qty::numeric END AS mv_qty,
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN tl.label_no
+                ELSE r.label_no END AS mv_label_no,
+           CASE WHEN r.i_good_receipt_qty IS NOT NULL THEN 'result'
+                WHEN sm.stock_movement_id IS NOT NULL THEN 'stock_movement' END::text AS qty_source,
            row_number() OVER (PARTITION BY r.label_id ORDER BY r.gr_result_id) AS rn
     FROM public.t_good_receipt_result r
+    LEFT JOIN sm
+           ON sm.label_id = r.label_id AND sm.label_factory_code = r.label_factory_code AND sm.rn = 1
+    -- nhan giu moi trang thai (nhu core_90): nhan DELETED/HIDDEN van cho so nhan cua dong nhap song
+    LEFT JOIN public.t_label tl
+           ON tl.label_id = r.label_id AND tl.i_factory_code = r.label_factory_code
     WHERE :gr_filter
 )
 SELECT :'factory'::text                   AS factory,
@@ -48,7 +81,7 @@ SELECT :'factory'::text                   AS factory,
        CASE WHEN pu.i_gr_plan_id IS NOT NULL THEN 'purchase'
             WHEN pg.i_gr_plan_id IS NOT NULL THEN 'production' END::text AS move_type,
        p.gr_type                          AS object_type,
-       r.i_good_receipt_date::date        AS date,
+       r.mv_date                          AS date,
        r.i_dte_log_i                      AS log_time,
        p.i_gr_plan_id                     AS plan_id,
        p.gr_no                            AS plan_no,
@@ -57,10 +90,11 @@ SELECT :'factory'::text                   AS factory,
        m.i_code                           AS material_code,
        m.i_name                           AS material_name,
        nullif(upper(trim(u.i_code)), '')  AS unit,
-       r.i_good_receipt_qty::numeric      AS qty,
+       r.mv_qty                           AS qty,
+       r.qty_source,
        b.i_code                           AS bin_code,
        b.i_name                           AS bin_name,
-       r.label_no,
+       r.mv_label_no                      AS label_no,
        r.lot_no,
        pt.i_code                          AS partner_code,
        pu.pur_order_no,
@@ -96,7 +130,7 @@ SELECT :'factory'::text                   AS factory,
        CASE WHEN sh.i_gi_plan_id IS NOT NULL THEN 'shipping'
             WHEN pg.i_gi_plan_id IS NOT NULL THEN 'production' END::text,
        p.gi_type,
-       g.i_good_issue_date::date,
+       coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date),
        g.i_dte_log_i,
        p.i_gi_plan_id,
        p.gi_no,
@@ -106,6 +140,7 @@ SELECT :'factory'::text                   AS factory,
        m.i_name,
        nullif(upper(trim(u.i_code)), ''),
        g.gi_qty::numeric,
+       CASE WHEN g.gi_qty IS NOT NULL THEN 'result' END::text,
        b.i_code,
        b.i_name,
        g.label_no,

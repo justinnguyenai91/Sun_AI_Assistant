@@ -692,18 +692,28 @@ for a, b, want in (("1.5", "1.5000001", False), ("1.5", "1.500002", True), ("NaN
     check("_qty_differs(%r, %r) -> %s" % (a, b, want), bc._qty_differs(a, b) == want)
 # B03e2a: nhap/xuat theo nhan
 _mv = re.sub(r"\s+", " ", _code_of("core_80_move.sql"))
+# B03e2b: nhap thieu so luong lay ngay tu sm (UTC + 7 gio), xuat thieu ngay lay ngay VN cua luc ghi
+_GR_DX = ("CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL "
+          "THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END")
+_GI_DX = "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"
 check("move: 2 nguon, bi danh, khoa, ngay da chot",
       bc.MOVE_TABLE == "fact_stock_move" and bc.MOVE_TABLE in bc.FACT_TABLES
-      and bc.MOVE_SOURCE == {"GR": ("t_good_receipt_result", "r", "gr_result_id", "r.i_good_receipt_date::date"),
-                             "GI": ("t_good_issue_result", "g", "gi_result_id", "g.i_good_issue_date::date")}
+      and bc.MOVE_SOURCE == {"GR": ("t_good_receipt_result", "r", "gr_result_id", _GR_DX),
+                             "GI": ("t_good_issue_result", "g", "gi_result_id", _GI_DX)}
       and bc.MOVE_TYPES == {"GR": ("purchase", "production"), "GI": ("shipping", "production")})
 check("move_filter TMS chi bo DELETED", bc.move_filter("GR", "FAC01") == "r.i_state <> 'DELETED'"
       and bc.move_filter("GI", "FAC01") == "g.i_state <> 'DELETED'")
 check("move_filter DJVN = bo DELETED + moc theo ngay cua chinh dong, NULL di qua",
-      bc.move_filter("GR", "DJVN1") == "r.i_state <> 'DELETED' AND (r.i_good_receipt_date::date IS NULL OR "
-                                       "r.i_good_receipt_date::date >= DATE '2026-06-01')"
-      and bc.move_filter("GI", "DJVN1") == "g.i_state <> 'DELETED' AND (g.i_good_issue_date::date IS NULL OR "
-                                          "g.i_good_issue_date::date >= DATE '2026-06-01')")
+      bc.move_filter("GR", "DJVN1") == "r.i_state <> 'DELETED' AND (%s IS NULL OR %s >= DATE '2026-06-01')"
+      % (_GR_DX, _GR_DX)
+      and bc.move_filter("GI", "DJVN1") == "g.i_state <> 'DELETED' AND (%s IS NULL OR %s >= DATE '2026-06-01')"
+      % (_GI_DX, _GI_DX))
+# B03e2b: FROM cua nhanh nhap noi sm GIONG core_80 (cung onhand_filter, rn = 1, nhan + nha may); xuat khong noi
+check("move: _move_from nhap noi sm qua onhand_filter, xuat khong",
+      bc._move_from("GI", "DJVN1") == 'public."t_good_issue_result" g'
+      and "FROM public.t_stock_movement s WHERE %s) sm ON sm.label_id = r.label_id AND sm.label_factory_code = "
+          "r.label_factory_code AND sm.rn = 1" % bc.onhand_filter("DJVN1") in bc._move_from("GR", "DJVN1")
+      and "row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id) AS rn" in bc._move_from("GR", "FAC01"))
 for _k in ("XX", "gr", None):
     try:
         bc.move_filter(_k, "FAC01")
@@ -719,17 +729,34 @@ except bc.CoreError:
 bc.GO_LIVE_MONTH.clear()
 bc.GO_LIVE_MONTH.update(_gl0)
 check("move: moi nhanh loc bang bien psql, ngay trung MOVE_SOURCE",
-      "from public.t_good_receipt_result r where :gr_filter )" in _mv and "where :gi_filter;" in _mv
+      "on tl.label_id = r.label_id and tl.i_factory_code = r.label_factory_code where :gr_filter )" in _mv
+      and "where :gi_filter;" in _mv
       and _mv.count(":gr_filter") == 1 and _mv.count(":gi_filter") == 1
-      and "r.i_good_receipt_date::date as date" in _mv and "g.i_good_issue_date::date," in _mv
+      and _GR_DX.lower() + " as mv_date," in _mv and "r.mv_date as date," in _mv and _GI_DX.lower() + "," in _mv
       and _mv.count("union all") == 1)
+# B03e2b: sm = t_stock_movement qua CUNG onhand_filter voi core_90, khu nhan (id nho nhat) sau loc, noi rn = 1 theo
+# nhan + nha may; ngay/so luong/so nhan cung MOT dieu kien thay the; qty_source o ca hai nhanh
+check("move: sm loc truoc khu sau, noi theo nhan + nha may",
+      "with sm as ( select s.stock_movement_id, s.label_id, s.label_factory_code, s.gr_date, s.gr_qty, row_number() "
+      "over (partition by s.label_id order by s.stock_movement_id) as rn from public.t_stock_movement s where "
+      ":onhand_filter )" in _mv
+      and "left join sm on sm.label_id = r.label_id and sm.label_factory_code = r.label_factory_code and sm.rn = 1"
+      in _mv and _mv.count(":onhand_filter") == 1)
+check("move: thieu so luong -> ngay/qty/so nhan tu sm + t_label, qty_source",
+      _mv.count("case when r.i_good_receipt_qty is null and sm.stock_movement_id is not null then") == 3
+      and "then sm.gr_qty::numeric else r.i_good_receipt_qty::numeric end as mv_qty," in _mv
+      and "then tl.label_no else r.label_no end as mv_label_no," in _mv
+      and "case when r.i_good_receipt_qty is not null then 'result' when sm.stock_movement_id is not null then "
+          "'stock_movement' end::text as qty_source," in _mv
+      and "r.mv_qty as qty, r.qty_source," in _mv and "r.mv_label_no as label_no," in _mv
+      and "g.gi_qty::numeric, case when g.gi_qty is not null then 'result' end::text," in _mv)
 # Nhan nhap khong trung: loc (CTE co :gr_filter) TRUOC, khu SAU; nhan NULL khong khu
 check("move: khu nhan nhap trung sau khi loc, giu id nho nhat",
       "row_number() over (partition by r.label_id order by r.gr_result_id) as rn from public.t_good_receipt_result r "
-      "where :gr_filter" in _mv and "where r.rn = 1 or r.label_id is null union all" in _mv
+      "left join sm" in _mv and "where r.rn = 1 or r.label_id is null union all" in _mv
       and "label_id" not in _mv.split("union all", 1)[1])
 check("move: qty numeric o ca hai nhanh, move_type theo bang con",
-      "r.i_good_receipt_qty::numeric as qty" in _mv and "g.gi_qty::numeric," in _mv
+      "then sm.gr_qty::numeric else r.i_good_receipt_qty::numeric end" in _mv and "g.gi_qty::numeric," in _mv
       and "when pu.i_gr_plan_id is not null then 'purchase' when pg.i_gr_plan_id is not null then 'production' end" in _mv
       and "when sh.i_gi_plan_id is not null then 'shipping' when pg.i_gi_plan_id is not null then 'production' end" in _mv)
 check("move: vat tu noi theo id bigint (khong i_material_id), don vi qua t_md_uom nhu buoc cu",
@@ -744,11 +771,12 @@ check("move: khong lay gia/ty gia/duyet/html/ghi chu/nguoi ghi",
 check("move: NOT NULL vat tu/move_type, KHONG date/qty (dong nhap thieu ngay la that, cho B03e2b)",
       bc.FACT_NOT_NULL["fact_stock_move"] == ("src_id", "kind", "move_type", "material_code")
       and bc.EXPECTED_TYPES["fact_stock_move.qty"] == {"numeric"}
-      and bc.EXPECTED_TYPES["fact_stock_move.date"] == {"date"})
+      and bc.EXPECTED_TYPES["fact_stock_move.date"] == {"date"}
+      and bc.EXPECTED_TYPES["fact_stock_move.qty_source"] == {"text"})
 _mc = bc._move_keys_sql.__code__
 check("move: --check doc lap khong dung move_filter / moc chung / STATE_LIVE / core_80 %s" % (_mc.co_names,),
       not {"move_filter", "go_live_cond", "_fact_go_live", "fact_filter", "STATE_LIVE", "load_sql", "SQL_DIR",
-           "_move_raw_count_sql"} & set(_mc.co_names)
+           "_move_raw_count_sql", "_move_from", "onhand_filter", "MOVE_SOURCE"} & set(_mc.co_names)
       and not any("row_number" in c for c in _mc.co_consts if isinstance(c, str) and c != bc._move_keys_sql.__doc__))
 _seen = []
 lr.psql = lambda sql, db=None: _seen.append(sql) or ["n|0|0"]
