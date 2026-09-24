@@ -236,6 +236,10 @@ def docker_part():
             base.update(kw)
             ins("t_md_work_calendar_summary", **base)
         cal(5000)
+        # B03f2b-2: moi lan kiem phai ra vat tu (material_code NOT NULL) -> lan kiem nao cung co dong ke hoach 6900 (M1)
+        ins("t_md_good_receipt_plan", i_gr_plan_id=6900, gr_no="GR6900", material_id=40, i_state="RUNNING")
+        for iid in (6000, 6001, 6020):
+            ins("t_inspection_gr_plan_result", inspection_id=iid, i_gr_plan_id=6900)
         ins("t_inspection_gr_result", inspection_id=6000, inspection_time="2026-09-17 09:00", qty=10, sample_qty=2,
             ng_qty=0, qc_result="D024002", i_state="RUNNING")
         ok = run() == 0 and chk() == 0 and ncal() == 1 and n("fact_inspection") == 1

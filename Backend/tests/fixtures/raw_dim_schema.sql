@@ -1467,6 +1467,80 @@ CREATE TABLE public.t_user_action_log (
 
 
 --
+-- Name: t_inspection_gr_label_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_inspection_gr_label_result (
+    inspection_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    gr_plan_inspection_id bigint,
+    gr_plan_ins_factory_code character varying(255),
+    label_id bigint,
+    label_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_inspection_gr_plan_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_inspection_gr_plan_result (
+    attached_file_pks character varying(255),
+    sorted_qty double precision,
+    inspection_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    action character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    app_status character varying(255),
+    calculated_qc_result character varying(255),
+    i_gr_plan_id bigint,
+    gr_plan_factory_code character varying(255),
+    production_date character varying(255),
+    expiry_date character varying(255)
+);
+
+
+--
+-- Name: t_md_gr_planning; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_md_gr_planning (
+    i_currency character varying(255),
+    i_exchange_rate double precision,
+    i_receipt_date character varying(255),
+    i_receipt_qty double precision,
+    i_gr_plan_id bigint,
+    i_factory_code character varying(255) NOT NULL,
+    i_purchase_gr_plan_id bigint,
+    i_purchase_gr_plan_factory_code character varying(255),
+    i_purchase_order_detail_id bigint,
+    i_purchase_order_detail_factory_code character varying(255),
+    supplier_id bigint,
+    supplier_factory_code character varying(255),
+    plan_date character varying(255),
+    plan_id character varying(255),
+    i_dte_log_i timestamp without time zone,
+    i_dte_log_u timestamp without time zone,
+    i_usr_log_i character varying(255),
+    i_usr_log_u character varying(255),
+    i_version bigint,
+    i_state character varying(255),
+    plan_qty double precision,
+    remark character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    app_status character varying(255),
+    gr_status character varying(255),
+    gr_type character varying(255),
+    i_gr_planning_id bigint NOT NULL,
+    material_id bigint,
+    material_factory_code character varying(255),
+    i_plan_id_line_no bigint
+);
+
+
+--
 -- Name: t_maintenance_equipment; Type: TABLE; Schema: public; Owner: -
 --
 

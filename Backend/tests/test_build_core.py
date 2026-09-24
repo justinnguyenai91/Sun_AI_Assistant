@@ -224,8 +224,8 @@ check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
       not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
 # B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
 # B03f2a: +6 ten cua nhat ky thao tac (URL, MAC, request id — chu san pham 21/09)
-# B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi)
-check("FORBIDDEN_BY_TABLE du 36 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 36
+# B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi); B03f2b-2: +5 cua lan kiem
+check("FORBIDDEN_BY_TABLE du 41 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 41
       and {"attached_file_pks", "attached_file_pks_after", "attached_document_pks", "department_id", "notice_pic",
            "i_usr_log_i", "i_usr_log_u"} == bc.FORBIDDEN_BY_TABLE.get("fact_maintenance")
       and "approval_id" in bc.FORBIDDEN_COLUMNS
@@ -355,7 +355,39 @@ check("insp cot so luong numeric, qc_result giu ma, remark qua clean_text",
       and "i.ng_qty::numeric as ng_qty" in _insp and "i.qc_result," in _insp
       and "mes_core_new.clean_text(i.remark) as remark" in _insp and "i.inspection_time::date as date" in _insp)
 check("insp khong lay danh tinh nguoi kiem", not re.search(r"user_id|user_factory_code|i_usr_log", _insp))
-check("insp chi khoa bat buoc (raw that co dong thieu ngay/so luong)", bc.FACT_NOT_NULL["fact_inspection"] == ("src_id",))
+check("insp khoa + vat tu bat buoc, ngay/so luong KHONG (raw that co dong thieu)",
+      bc.FACT_NOT_NULL["fact_inspection"] == ("src_id", "material_code"))
+# B03f2b-2: vat tu / NCC qua ke hoach nhap (hoac nhan khi khong co ke hoach), noi theo id kem nha may
+check("insp duong ke hoach: ket qua ke hoach -> ke hoach nhap -> bang con -> NCC",
+      "left join public.t_inspection_gr_plan_result pr on pr.inspection_id = i.inspection_id "
+      "and pr.i_factory_code = i.i_factory_code" in _insp
+      and "left join public.t_md_good_receipt_plan p on p.i_gr_plan_id = pr.i_gr_plan_id "
+          "and p.i_factory_code = pr.gr_plan_factory_code" in _insp
+      and "left join public.t_md_purchase_gr_plan pu on pu.i_gr_plan_id = p.i_gr_plan_id" in _insp
+      and "left join public.t_md_production_gr_plan pg on pg.i_gr_plan_id = p.i_gr_plan_id" in _insp)
+check("insp duong nhan chi khi khong co ke hoach, vat tu/NCC chon theo loai tren khoa id",
+      "left join public.t_inspection_gr_label_result lr on lr.inspection_id = i.inspection_id "
+      "and lr.i_factory_code = i.i_factory_code and pr.inspection_id is null" in _insp
+      and "on m.i_material_master_id = case when pr.inspection_id is not null then p.material_id "
+          "else d.i_material_id end" in _insp
+      and "on pt.i_partner_code_id = case when pr.inspection_id is not null then pu.supplier_id "
+          "else d.i_supplier_id end" in _insp
+      and not re.search(r"m\.i_code\s*=", _insp))
+check("insp khong dung t_md_gr_planning, khong lay tep/duyet/ghi chu ke hoach/nguoi",
+      "t_md_gr_planning" not in _insp and not re.search(r"attached|approval|teco_remark|p\.remark|user_id|i_usr_log", _insp)
+      and len(re.findall(r"\bjoin\b", _insp)) == len(re.findall(r"\bleft join\b", _insp)) == 10)
+check("insp cot cam rieng (remark cua lan kiem hop le)",
+      bc.FORBIDDEN_BY_TABLE["fact_inspection"] == {"attached_file_pks", "teco_remark", "user_id", "i_usr_log_i",
+                                                   "i_usr_log_u"}
+      and "remark" not in bc.FORBIDDEN_BY_TABLE["fact_inspection"] and bc.INSP_KINDS == ("plan", "label"))
+_ic = bc._insp_keys_sql.__code__
+check("insp: --check doc lap khong dung fact_filter / INSP_FILTER / FACT_DATE / core_60 %s" % (_ic.co_names,),
+      not {"fact_filter", "_fact_go_live", "go_live_cond", "INSP_FILTER", "STATE_LIVE", "FACT_DATE", "FACT_SOURCE",
+           "load_sql", "SQL_DIR"} & set(_ic.co_names)
+      and not any("core_60" in c or "insp_filter" in c.lower() or "::date" in c
+                  for c in _ic.co_consts if isinstance(c, str) and c != bc._insp_keys_sql.__doc__)
+      and "i_state NOT IN ('DELETED')" in bc._insp_keys_sql("FAC01")
+      and "x.ts >= '2026-06-01'::timestamp" in bc._insp_keys_sql("DJVN1") and "x.ts >=" not in bc._insp_keys_sql("FAC01"))
 # B03f2a: nhat ky thao tac
 _ua = re.sub(r"\s+", " ", _code_of("core_95_user_action.sql"))
 check("ua loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _ua)] == [":ua_filter"]
@@ -414,7 +446,8 @@ check("pm line qua may, lich qua bang noi, moi buoc LEFT JOIN",
 check("pm khong loc trang thai bang noi/may/lich/line", not re.search(r"\b(me|eq|eql|sc)\.i_state\b", _pm))
 check("pm ngay: actual rong -> NULL, plan chi ep khi dung dang, is_future theo ngay anh chup",
       "nullif(trim(p.actual_pm_date), '')::date as date" in _pm
-      and "case when p.pm_plan_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then p.pm_plan_date::date end as plan_date" in _pm
+      and "case when p.pm_plan_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' and pg_input_is_valid(p.pm_plan_date, 'date') "
+          "then p.pm_plan_date::date end as plan_date" in _pm
       and "(nullif(trim(p.actual_pm_date), '')::date > :'as_of'::date) as is_future" in _pm
       and "(p.i_pm_result is true) as done" in _pm)
 check("pm cot da chot, pm_content qua clean_text",
@@ -436,9 +469,15 @@ check("pm: --check doc lap khong dung fact_filter / PM_FILTER / FACT_DATE / core
            "load_sql", "SQL_DIR"} & set(_pmc.co_names)
       and not any("core_65" in c or "pm_filter" in c.lower() or "nullif" in c.lower()
                   for c in _pmc.co_consts if isinstance(c, str) and c != bc._pm_keys_sql.__doc__)
-      and "FROM public.t_maintenance_equipment" in bc._pm_keys_sql("FAC01")
-      and "i_state NOT IN ('DELETED')" in bc._pm_keys_sql("FAC01")
-      and "x.d >= DATE '2026-06-01'" in bc._pm_keys_sql("DJVN1") and "x.d >=" not in bc._pm_keys_sql("FAC01"))
+      and "FROM public.t_maintenance_equipment" in bc._pm_keys_sql("FAC01", "2026-09-20")
+      and "i_state NOT IN ('DELETED')" in bc._pm_keys_sql("FAC01", "2026-09-20")
+      and "x.d >= DATE '2026-06-01'" in bc._pm_keys_sql("DJVN1", "2026-09-20")
+      and "x.d >=" not in bc._pm_keys_sql("FAC01", "2026-09-20")
+      # (reviewer B03f2b-1) ngay khong ton tai + so ca cot cua core, is_future theo ngay anh chup
+      and "pg_input_is_valid(w.pd, 'date')" in bc._pm_keys_sql("FAC01", "2026-09-20")
+      and "w.d > DATE '2026-09-20'" in bc._pm_keys_sql("FAC01", "2026-09-20")
+      and all(re.search(r"c AS \(SELECT [^)]*\b%s\b" % c, bc._pm_keys_sql("FAC01", "2026-09-20"))
+              for c in ("is_future", "line_code", "plan_code", "pm_cycle", "app_status", "request_id")))
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())
@@ -1063,6 +1102,9 @@ def seed(db, fac):
     insp(6001, i_state="DELETED", qty=999)
     insp(6002, i_state="HIDDEN", qty=3, ng_qty=5, qc_result="D024003", remark=None)
     insp(6003, inspection_time=None, qty=None, sample_qty=None, ng_qty=None, qc_result=None, remark=None)
+    #  6004 (B03f2b-2) kiem theo NHAN, cha 6000: nhan 6950 -> chi tiet 6951 -> vat tu 41 (ma M1 TRUNG ma vat tu 40, ten
+    #  m1b -> noi theo id, khong theo ma) + NCC 61 cua chi tiet nhan
+    insp(6004, qty=5, sample_qty=5, ng_qty=0, qc_result="D024001", remark=None)
     # Ton cuoi ky (B03e1). Kho:
     #  7000 + 7001 CUNG NHAN LB1 cung thang (so luong khac nhau) -> chi giu 7000 (id nho nhat), dem la nhan
     #  trung khac noi dung; 6999 DELETED cung nhan LB1, id nho hon -> bi loc TRUOC, khong gianh cho 7000;
@@ -1238,6 +1280,26 @@ def seed(db, fac):
     pm(12006, maintenance_equipment_id=33, actual_pm_date="", pm_plan_date="2026-09-13")
     #  12007 HIDDEN (van tinh), trung pm_no voi 12000 nhung khac noi dung
     pm(12007, pm_no="PM0001", actual_pm_date="2026-09-11", pm_plan_date="2026-09-11", i_state="HIDDEN")
+    #  12009 plan dung dang nhung ngay khong ton tai -> plan_date NULL, lan dung KHONG ROLLBACK (reviewer B03f2b-1)
+    pm(12009, actual_pm_date="2026-09-14", pm_plan_date="2026-02-30")
+    # Vat tu / NCC cua lan kiem (B03f2b-2). Ke hoach 6900 nhap MUA (vat tu 40, NCC 60), 6901 nhap SAN XUAT (vat tu 43,
+    # don vi KG qua danh muc, khong NCC). 6000 + 6003 + 6001 (DELETED) theo 6900, 6002 theo 6901. 6000 CO THEM dong
+    # nhan (nhan 9003 -> M2): co ke hoach thi vat tu theo ke hoach.
+    ins("t_md_good_receipt_plan", i_gr_plan_id=6900, gr_no="GR6900", gr_type="D020001", material_id=40,
+        remark="%s_gr_remark" % SENT, teco_remark="%s_teco_remark" % SENT, i_state="RUNNING")
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=6900, supplier_id=60, pur_order_no="PUR6900")
+    ins("t_md_good_receipt_plan", i_gr_plan_id=6901, gr_no="GR6901", gr_type="D020003", material_id=43, i_state="RUNNING")
+    ins("t_md_production_gr_plan", i_gr_plan_id=6901, line_id=1)
+    for iid, gid in ((6000, 6900), (6001, 6900), (6002, 6901), (6003, 6900)):
+        ins("t_inspection_gr_plan_result", inspection_id=iid, i_gr_plan_id=gid,
+            attached_file_pks="%s_attached_file_pks" % SENT)
+    ins("t_inspection_gr_label_result", inspection_id=6000, gr_plan_inspection_id=6000, label_id=9003)
+    ins("t_inspection_gr_label_result", inspection_id=6004, gr_plan_inspection_id=6000, label_id=6950)
+    lab(6950, 6951)
+    det(6951, 41, i_supplier_id=61)
+    # BAY t_md_gr_planning (khong dung): id trung so ke hoach 6900 / 6901, tro vat tu 42 (M2) va NCC 61
+    ins("t_md_gr_planning", i_gr_planning_id=6900, i_gr_plan_id=6901, material_id=42, supplier_id=61, i_state="RUNNING")
+    ins("t_md_gr_planning", i_gr_planning_id=6901, i_gr_plan_id=6900, material_id=42, supplier_id=61, i_state="RUNNING")
 
 
 def snapshot(db):
@@ -1681,13 +1743,35 @@ def docker_part():
                     "||coalesce(sample_qty::text,'-')||':'||coalesce(ng_qty::text,'-')||':'||coalesce(qc_result,'-')||':'"
                     "||coalesce(remark,'-')||':'||state, ',' ORDER BY src_id) FROM mes_core.fact_inspection")
                   == ["6000:2026-09-17:100:10:2:D024002:goi [so-dien-thoai]:RUNNING,6002:2026-09-17:3:10:5:D024003:-:HIDDEN,"
-                      "6003:-:-:-:-:-:-:RUNNING"])
+                      "6003:-:-:-:-:-:-:RUNNING,6004:2026-09-17:5:5:0:D024001:-:RUNNING"])
+            # B03f2b-2: vat tu / NCC theo ke hoach, theo nhan khi khong co ke hoach; khong dung t_md_gr_planning
+            got = q("SELECT string_agg(concat_ws(':', src_id, inspect_kind, coalesce(parent_src_id::text, '-'), "
+                    "coalesce(plan_id::text, '-'), coalesce(plan_no, '-'), coalesce(object_type, '-'), "
+                    "coalesce(move_type, '-'), material_id, material_code, material_name, coalesce(unit, '-'), "
+                    "material_source, coalesce(partner_code, '-'), coalesce(partner_name, '-'), "
+                    "coalesce(pur_order_no, '-')), ',' ORDER BY src_id) FROM mes_core.fact_inspection")
+            check("%s kiem tra: vat tu/NCC theo ke hoach, theo nhan khi khong ke hoach, noi theo id %s" % (db, got),
+                  got == ["6000:plan:-:6900:GR6900:D020001:purchase:40:M1:m1:-:gr_plan:PT60:Cong ty A:PUR6900,"
+                          "6002:plan:-:6901:GR6901:D020003:production:43:M5:m5:KG:gr_plan:-:-:-,"
+                          "6003:plan:-:6900:GR6900:D020001:purchase:40:M1:m1:-:gr_plan:PT60:Cong ty A:PUR6900,"
+                          "6004:label:6000:-:-:-:-:41:M1:m1b:-:t_label:PT61:Cong ty B:-"])
+            check("%s kiem tra: dung cot, khong tep/duyet/ghi chu ke hoach/nguoi" % db,
+                  q("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
+                    "WHERE table_schema='mes_core' AND table_name='fact_inspection'")
+                  == ["factory,src_id,inspection_time,date,qty,sample_qty,ng_qty,qc_result,remark,inspect_kind,"
+                      "parent_src_id,plan_id,plan_no,object_type,move_type,material_id,material_code,material_name,unit,"
+                      "material_source,partner_code,partner_name,pur_order_no,state"])
             check("%s kiem tra khong co danh tinh nguoi kiem" % db,
                   q("SELECT count(*) FROM information_schema.columns WHERE table_schema='mes_core' AND "
                     "table_name='fact_inspection' AND (column_name LIKE 'user%' OR column_name LIKE 'i\\_usr%')") == ["0"])
             check("%s kiem tra: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("inspection")}),
-                  st.get("inspection_by_result") == {"D024002": 1, "D024003": 1, "<NULL>": 1}
-                  and st.get("inspection_date_null") == 1 and st.get("inspection_ng_gt_qty") == 1)
+                  st.get("inspection_by_result") == {"D024001": 1, "D024002": 1, "D024003": 1, "<NULL>": 1}
+                  and st.get("inspection_date_null") == 1 and st.get("inspection_ng_gt_qty") == 1
+                  and st.get("inspection_kind") == {"plan": 3, "label": 1}
+                  and st.get("inspection_material_source") == {"gr_plan": 3, "t_label": 1}
+                  and st.get("inspection_key_diff") == (0, 0) and st.get("inspection_purchase_no_partner") == 0
+                  and st.get("inspection_by_move") == {"purchase": (2, 2), "production": (1, 0), "<NULL>": (1, 1)}
+                  and st.get("inspection_label_drift") == (0, 0, 0))
             # Ton cuoi ky (B03e1)
             # DJVN: dong kho 2026-05 truoc moc go-live -> khong co; TMS cung thang van giu
             wh05 = "" if fac == "DJVN1" else "warehouse:2026-05:M1:WH1:EA:false:100:1:false,"
@@ -1830,7 +1914,8 @@ def docker_part():
                           "12005:2026-09-12:2026-09-12:false:false:-:-:-:-:-:RUNNING,"
                           "12006:-:2026-09-13:-:false:999:-:-:50:D037001:RUNNING,"
                           "12007:2026-09-11:2026-09-11:false:false:31:EQ31:-:50:D037001:HIDDEN,"
-                          "12008:2028-01-05:2028-01-05:true:false:31:EQ31:-:50:D037001:RUNNING"])
+                          "12008:2028-01-05:2028-01-05:true:false:31:EQ31:-:50:D037001:RUNNING,"
+                          "12009:2026-09-14:-:false:false:31:EQ31:-:50:D037001:RUNNING"])
             check("%s bao tri: pm_no/app/lich/noi dung da che/request" % db,
                   q("SELECT concat_ws('|', pm_no, app_status, maintenance_equipment_id, plan_code, pm_cycle, pm_content, "
                     "request_id, factory) FROM mes_core.fact_maintenance WHERE src_id = 12000")
@@ -1846,7 +1931,7 @@ def docker_part():
             check("%s bao tri: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("pm_")}),
                   st.get("pm_key_diff") == (0, 0) and st.get("pm_no_equipment") == (1, 1)
                   and st.get("pm_date_null") == 2 and st.get("pm_done") == 1 and st.get("pm_no_schedule") == 1
-                  and st.get("pm_bad_plan_date") == 1 and st.get("pm_future") == 2
+                  and st.get("pm_bad_plan_date") == 2 and st.get("pm_future") == 2
                   and st.get("pm_no_dup") == (2, 2) and st.get("pm_same_dup") == (1, 1)
                   and (st.get("fact_before_go_live") or {}).get("fact_maintenance/t_pm_result")
                   == ({"2026-05": 1} if fac == "DJVN1" else None))
@@ -1934,7 +2019,7 @@ def docker_part():
         check("(p2) sua tay may, xoa phieu, cot tep -> SAI %s" % errs,
               any("fact_maintenance lech phep tinh lai doc lap" in e and "1 dong chi co o core" in e
                   and "2 dong chi co o raw" in e for e in errs)
-              and any("fact_maintenance 6 dong != t_pm_result 7 dong" in e for e in errs)
+              and any("fact_maintenance 7 dong != t_pm_result 8 dong" in e for e in errs)
               and any("cot cam" in e and "fact_maintenance.attached_file_pks" in e for e in errs))
         # (p3) chen trung mot phieu (join nhan dong) -> src_id trung
         check("(p3) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
@@ -1942,6 +2027,57 @@ def docker_part():
         errs = bc.check_db(dj, "DJVN1")
         check("(p3) phieu nhan dong -> SAI %s" % errs, any("fact_maintenance trung src_id: 1 dong thua" in e for e in errs))
         check("(p3) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        # (p4) sua tay cac cot moi duoc so (reviewer): line_code, pm_cycle, app_status, request_id, is_future
+        lr.psql("UPDATE mes_core.fact_maintenance SET line_code = 'LX' WHERE src_id = 12001", dj)
+        lr.psql("UPDATE mes_core.fact_maintenance SET pm_cycle = 'D038001', app_status = 'D018002' WHERE src_id = 12000", dj)
+        lr.psql("UPDATE mes_core.fact_maintenance SET request_id = 99, is_future = true WHERE src_id = 12007", dj)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(p4) sua tay line/chu ky/duyet/yeu cau/is_future -> SAI %s" % errs,
+              any("fact_maintenance lech phep tinh lai doc lap" in e and "3 dong chi co o core" in e for e in errs))
+        # (p5) kieu date lech -> bao kieu, --check khong vang loi psql o buoc so doc lap
+        lr.psql("ALTER TABLE mes_core.fact_maintenance ALTER COLUMN date TYPE text", dj)
+        try:
+            errs = bc.check_db(dj, "DJVN1")
+            check("(p5) date thanh text -> bao kieu, khong so doc lap %s" % errs,
+                  any("fact_maintenance.date kieu text" in e for e in errs)
+                  and not any("lech phep tinh lai doc lap" in e and "fact_maintenance" in e for e in errs))
+        except bc.CoreError as e:
+            check("(p5) date thanh text khong duoc vang CoreError: %s" % str(e)[-200:], False)
+        check("(p5) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+
+        # B03f2b-2 dot bien kiem nhap kho. (i1) noi danh muc vat tu theo MA (M1 trung ma 40/41) -> phinh dong -> SAI
+        sql_i1 = tempfile.mkdtemp(prefix="sun_test_insp_sql_")
+        try:
+            for f in bc.sql_files():
+                with open(f, encoding="utf-8") as fh:
+                    txt = fh.read()
+                if os.path.basename(f) == "core_60_inspection.sql":
+                    new = txt.replace("ON m.i_material_master_id = CASE WHEN pr.inspection_id IS NOT NULL THEN p.material_id "
+                                      "ELSE d.i_material_id END",
+                                      "ON m.i_code = (SELECT x.i_code FROM public.t_md_material_master x WHERE "
+                                      "x.i_material_master_id = CASE WHEN pr.inspection_id IS NOT NULL THEN p.material_id "
+                                      "ELSE d.i_material_id END AND x.i_factory_code = i.i_factory_code)")
+                    check("(i1) da doi phep noi vat tu trong core_60", new != txt)
+                    txt = new
+                with open(os.path.join(sql_i1, os.path.basename(f)), "w", encoding="utf-8") as fh:
+                    fh.write(txt)
+            bc.build_db(dj, "DJVN1", sql_dir=sql_i1)
+        finally:
+            shutil.rmtree(sql_i1, ignore_errors=True)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(i1) noi vat tu theo ma -> --check SAI %s" % errs,
+              any("fact_inspection lech phep tinh lai doc lap" in e for e in errs)
+              and any("fact_inspection trung src_id" in e for e in errs))
+        # (i2) sua tay NCC / nguon vat tu / vat tu NULL -> SAI
+        check("(i2) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        lr.psql("UPDATE mes_core.fact_inspection SET partner_code = 'PT61' WHERE src_id = 6000", dj)
+        lr.psql("UPDATE mes_core.fact_inspection SET material_source = 'gr_plan' WHERE src_id = 6004", dj)
+        lr.psql("UPDATE mes_core.fact_inspection SET material_code = NULL WHERE src_id = 6002", dj)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(i2) sua tay NCC/nguon/vat tu -> SAI %s" % errs,
+              any("fact_inspection lech phep tinh lai doc lap" in e and "3 dong chi co o core" in e for e in errs)
+              and any("fact_inspection.material_code NULL 1" in e for e in errs))
+        check("(i2) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
 
         # --check bat: lech so dong, cot cam
         tms = dbs["TMS"]

@@ -119,9 +119,13 @@ def seed(db, fac, djvn):
         ins("t_md_work_calendar_summary", i_work_calendar_summary_id=cid, process_id=10, work_date=date,
             i_shift_code="D001001", i_type="D045001", work_time=12600, rest_time=1800, over_time=0, i_state="RUNNING")
 
+    # B03f2b-2: moi lan kiem phai ra vat tu (material_code NOT NULL) -> dong ke hoach 6900 (M1)
+    ins("t_md_good_receipt_plan", i_gr_plan_id=6900, gr_no="GR6900", material_id=40, i_state="RUNNING")
+
     def insp(iid, ts):
         ins("t_inspection_gr_result", inspection_id=iid, inspection_time=ts, qty=10, sample_qty=2, ng_qty=0,
             qc_result="D024002", i_state="RUNNING")
+        ins("t_inspection_gr_plan_result", inspection_id=iid, i_gr_plan_id=6900)
     lo(4001, "2026-05-31")
     cal(5001, "2026-05-31")
     insp(6001, "2026-05-31 23:59:59")

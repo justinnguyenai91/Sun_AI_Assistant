@@ -14,8 +14,9 @@
 --
 -- NGAY: actual_pm_date / pm_plan_date la chuoi 'YYYY-MM-DD'. date = ngay lam thuc te (rong -> NULL; raw TMS 73 /
 -- DJVN 204 dong rong — phieu chua lam). Chuoi rac o actual thi ::date lam ca lan dung ROLLBACK (DATE_HINT chi
--- dong hong). plan_date chi ep kieu khi dung dang: TMS co 2 dong 'Invalid Date' (id 520, 525) — ::date thang se
--- ROLLBACK ca kho vi mot o nhap loi cua ngay KE HOACH, nen o day ra NULL va --check dem.
+-- dong hong). plan_date chi ep kieu khi dung dang VA la ngay co that (pg_input_is_valid: '2026-02-30' dung dang
+-- ma khong ton tai): TMS co 2 dong 'Invalid Date' (id 520, 525) — ::date thang se ROLLBACK ca kho vi mot o nhap
+-- loi cua ngay KE HOACH, nen o day ra NULL va --check dem.
 -- Raw co actual toi 2028 (TMS 162 / DJVN 112 dong sau ngay backup): la ngay du kien, CHUA lam -> is_future =
 -- date > ngay anh chup (:'as_of', ngay trong ten DB raw, khong phai hom nay). date NULL -> is_future NULL.
 -- done = i_pm_result IS TRUE (raw chi co true / NULL). app_status giu MA duyet MES (D018001..004 = SAVED /
@@ -31,7 +32,8 @@ SELECT :'factory'::text                AS factory,
        p.pm_result_id                  AS src_id,
        p.pm_no,
        nullif(trim(p.actual_pm_date), '')::date AS date,
-       CASE WHEN p.pm_plan_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN p.pm_plan_date::date END AS plan_date,
+       CASE WHEN p.pm_plan_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(p.pm_plan_date, 'date')
+            THEN p.pm_plan_date::date END AS plan_date,
        (nullif(trim(p.actual_pm_date), '')::date > :'as_of'::date) AS is_future,
        (p.i_pm_result IS TRUE)         AS done,
        p.app_status,

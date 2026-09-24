@@ -3,13 +3,26 @@
 -- lien quan bao tri hay linh kien thay the. Vat tu co QC Y/N = Y thi phai dat moi duoc nhap; N thi
 -- khong bat buoc nhung nguoi dung van co the ghi ket qua.
 -- Mot dong = mot lan kiem, khoa la inspection_id.
--- Chua co vat tu / nha cung cap / phieu nhap: bang nay khong co khoa ngoai toi chung (cho B03n).
 -- qc_result giu MA MES (D024001/D024002/D024003), chua co ten (cho B03h) — khong tu dat ten doan.
 -- date = ngay cua inspection_time. Raw 20/09 TMS co 1 dong khong co moc kiem (va khong co so
 -- luong) -> date NULL, chi dem trong --check, khong lay tam ngay ghi log.
 -- ng_qty > qty la vo ly nhung la so MES ghi -> giu, --check chi ghi log.
 -- remark la chu nguoi kiem tu go -> clean_text() (che lien lac, cat 200 ky tu) nhu reason_text.
 -- KHONG lay user_id, user_factory_code (danh tinh nguoi kiem) va i_usr_log_*.
+--
+-- B03f2b-2: VAT TU / NCC / KE HOACH. Lan kiem co hai bang con (chung inspection_id), moi lan kiem thuoc mot:
+--  * 'plan'  — t_inspection_gr_plan_result: kiem theo KE HOACH NHAP -> i_gr_plan_id -> t_md_good_receipt_plan ->
+--    vat tu (theo id, khoa kem nha may) + bang con purchase (NCC, so don mua) / production (khong co NCC la dung).
+--    Raw 20/09: TMS 4.277 / DJVN 4.670 lan kiem.
+--  * 'label' — t_inspection_gr_label_result: kiem theo NHAN -> t_label -> t_label_detail -> vat tu (+ NCC cua chi
+--    tiet nhan). parent_src_id = lan kiem theo ke hoach chua no. Raw 20/09: TMS 2 lan (177, 354), vat tu trung
+--    vat tu ke hoach cua lan kiem cha (178, 355). Luat chu san pham 23/09: vat tu theo nhan khi khong co ke hoach.
+-- Co ke hoach thi di duong ke hoach (nhan chi dung khi khong co dong ke hoach). Danh muc vat tu noi theo ID, KHONG
+-- theo i_code (TMS 106 ma trung -> phinh dong); don vi nhu core_80 (t_md_uom, uom DELETED khong dung).
+-- KHONG dung t_md_gr_planning: raw 20/09 khop 0 dong; noi theo id trung so ra 1.569 dong sai.
+-- KHONG lay tu ke hoach / ket qua ke hoach: tep dinh kem, luong duyet noi bo, ghi chu tu do (remark, teco_remark);
+-- partner chi lay ma + ten giao dich (i_national_name).
+-- Moi buoc LEFT JOIN, khong loc trang thai o bang con / ke hoach / nhan / danh muc (nhu core_80, core_90).
 CREATE TABLE mes_core_new.fact_inspection AS
 SELECT :'factory'::text                AS factory,
        i.inspection_id                 AS src_id,
@@ -20,8 +33,52 @@ SELECT :'factory'::text                AS factory,
        i.ng_qty::numeric               AS ng_qty,
        i.qc_result,
        mes_core_new.clean_text(i.remark) AS remark,
+       CASE WHEN pr.inspection_id IS NOT NULL THEN 'plan'
+            WHEN lr.inspection_id IS NOT NULL THEN 'label' END::text AS inspect_kind,
+       lr.gr_plan_inspection_id        AS parent_src_id,
+       p.i_gr_plan_id                  AS plan_id,
+       p.gr_no                         AS plan_no,
+       p.gr_type                       AS object_type,
+       CASE WHEN pu.i_gr_plan_id IS NOT NULL THEN 'purchase'
+            WHEN pg.i_gr_plan_id IS NOT NULL THEN 'production' END::text AS move_type,
+       m.i_material_master_id          AS material_id,
+       m.i_code                        AS material_code,
+       m.i_name                        AS material_name,
+       nullif(upper(trim(u.i_code)), '') AS unit,
+       CASE WHEN m.i_material_master_id IS NULL THEN NULL
+            WHEN pr.inspection_id IS NOT NULL THEN 'gr_plan'
+            ELSE 't_label' END::text   AS material_source,
+       pt.i_code                       AS partner_code,
+       pt.i_national_name              AS partner_name,
+       pu.pur_order_no,
        i.i_state                       AS state
 FROM public.t_inspection_gr_result i
+LEFT JOIN public.t_inspection_gr_plan_result pr
+       ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code
+LEFT JOIN public.t_md_good_receipt_plan p
+       ON p.i_gr_plan_id = pr.i_gr_plan_id AND p.i_factory_code = pr.gr_plan_factory_code
+LEFT JOIN public.t_md_purchase_gr_plan pu
+       ON pu.i_gr_plan_id = p.i_gr_plan_id AND pu.i_factory_code = p.i_factory_code
+LEFT JOIN public.t_md_production_gr_plan pg
+       ON pg.i_gr_plan_id = p.i_gr_plan_id AND pg.i_factory_code = p.i_factory_code
+-- Duong nhan chi khi KHONG co dong ke hoach
+LEFT JOIN public.t_inspection_gr_label_result lr
+       ON lr.inspection_id = i.inspection_id AND lr.i_factory_code = i.i_factory_code AND pr.inspection_id IS NULL
+LEFT JOIN public.t_label l
+       ON l.label_id = lr.label_id AND l.i_factory_code = lr.label_factory_code
+LEFT JOIN public.t_label_detail d
+       ON d.label_detail_id = l.label_detail_id AND d.i_factory_code = l.label_detail_factory_code
+LEFT JOIN public.t_md_material_master m
+       ON m.i_material_master_id = CASE WHEN pr.inspection_id IS NOT NULL THEN p.material_id ELSE d.i_material_id END
+      AND m.i_factory_code = CASE WHEN pr.inspection_id IS NOT NULL THEN p.material_factory_code
+                                  ELSE d.i_material_factory_code END
+LEFT JOIN public.t_md_uom u
+       ON u.i_uom_id = m.i_main_unit AND u.i_factory_code = m.main_i_factory_code AND u.i_state <> 'DELETED'
+LEFT JOIN public.t_partner_code pt
+       ON pt.i_partner_code_id = CASE WHEN pr.inspection_id IS NOT NULL THEN pu.supplier_id ELSE d.i_supplier_id END
+      AND pt.i_factory_code = CASE WHEN pr.inspection_id IS NOT NULL THEN pu.supplier_factory_code
+                                   ELSE d.supplier_factory_code END
 WHERE :insp_filter;
 CREATE INDEX ON mes_core_new.fact_inspection (date);
 CREATE INDEX ON mes_core_new.fact_inspection (src_id);
+CREATE INDEX ON mes_core_new.fact_inspection (material_code);

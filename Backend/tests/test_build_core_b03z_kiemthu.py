@@ -285,6 +285,10 @@ def main():
         # khong bao gio hien -> dong bi mat AM THAM. --check phai SAI.
         insert(dj, "t_inspection_gr_result", "DJVN1", inspection_id=6100, inspection_time=None, qty=10, sample_qty=2,
                ng_qty=0, qc_result="D024002", i_state="RUNNING")
+        # B03f2b-2: lan kiem phai ra vat tu (material_code NOT NULL), neu khong --check SAI vi ly do khac
+        insert(dj, "t_md_good_receipt_plan", "DJVN1", i_gr_plan_id=6900, gr_no="GR6900", material_id=40,
+               i_state="RUNNING")
+        insert(dj, "t_inspection_gr_plan_result", "DJVN1", inspection_id=6100, i_gr_plan_id=6900)
         bc.build_db(dj, "DJVN1")
         n_insp = q("SELECT count(*) FROM mes_core.fact_inspection WHERE date IS NULL")
         check("(z3b) kiem nhap kho ngay NULL di qua moc (bo loc that) %s" % n_insp, n_insp == ["1"])
