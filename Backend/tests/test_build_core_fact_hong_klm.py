@@ -318,6 +318,26 @@ def docker_part():
         check("(l8) ng_qty > qty chi dem, --check 0",
               bc.check_db(db, "FAC01", st) == [] and st.get("inspection_ng_gt_qty") == 1)
         q("DELETE FROM public.t_inspection_gr_result WHERE inspection_id=6001")
+        # (t1) tester B03f2b-2: lan kiem CO ke hoach va co 2 dong nhan -> core 1 dong (vat tu ke hoach), phep tinh lai
+        # doc lap cung phai 1 dong (khong noi duong nhan khi da co ke hoach) -> --check DAT, khong SAI gia
+        ins("t_inspection_gr_result", inspection_id=6030, inspection_time="2026-09-17 11:00", qty=3, i_state="RUNNING")
+        ins("t_inspection_gr_plan_result", inspection_id=6030, i_gr_plan_id=6900)
+        ins("t_label_detail", label_detail_id=7101, i_material_id=40, i_state="RUNNING")
+        for lid in (7001, 7002):
+            ins("t_label", label_id=lid, label_detail_id=7101, label_no="L%d" % lid, i_state="RUNNING")
+            ins("t_inspection_gr_label_result", inspection_id=6030, gr_plan_inspection_id=6030, label_id=lid)
+        rc = run()
+        st = {}
+        e = bc.check_db(db, "FAC01", st)
+        r = q("SELECT count(*) || ':' || string_agg(inspect_kind || ':' || material_source, ',') FROM mes_core.fact_inspection "
+              "WHERE src_id = 6030")
+        check("(t1) ke hoach + 2 dong nhan -> core 1 dong, --check DAT (rc=%s, %s, %s)" % (rc, r, e),
+              rc == 0 and r == ["1:plan:gr_plan"] and e == [] and st.get("inspection_key_diff") == (0, 0))
+        q("DELETE FROM public.t_inspection_gr_label_result WHERE inspection_id=6030")
+        q("DELETE FROM public.t_label WHERE label_id IN (7001, 7002)")
+        q("DELETE FROM public.t_label_detail WHERE label_detail_id=7101")
+        q("DELETE FROM public.t_inspection_gr_plan_result WHERE inspection_id=6030")
+        q("DELETE FROM public.t_inspection_gr_result WHERE inspection_id=6030")
         check("sau (l) sach", run() == 0 and chk() == 0 and ncal() == 1 and n("fact_inspection") == 1)
 
         blk("(m)")

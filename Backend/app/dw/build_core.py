@@ -1531,7 +1531,10 @@ def _insp_keys_sql(factory: str) -> str:
         "k AS (SELECT w.id, coalesce(pl.mc, CASE WHEN pl.id IS NULL THEN lb.mc END) AS mc, "
         "coalesce(pl.pc, CASE WHEN pl.id IS NULL THEN lb.pc END) AS pc, pl.mt, "
         "CASE WHEN pl.mid IS NOT NULL THEN 'gr_plan' WHEN pl.id IS NULL AND lb.mid IS NOT NULL THEN 't_label' END AS ms "
-        "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f), "
+        # Duong nhan chi noi khi KHONG co dong ke hoach: lan kiem ke hoach co nhieu dong nhan (tester B03f2b-2, t1) se
+        # nhan dong o day trong khi core ra 1 dong -> --check SAI gia
+        "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f "
+        "AND pl.id IS NULL), "
         "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms "
         "FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
