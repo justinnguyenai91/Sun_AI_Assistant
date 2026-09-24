@@ -228,10 +228,11 @@ check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
 # B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
 # B03f2a: +6 ten cua nhat ky thao tac (URL, MAC, request id — chu san pham 21/09)
 # B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi); B03f2b-2: +5 cua lan kiem
-# B27c: +8 ma nguoi / phong ban / cong viec cua nguoi truc
-check("FORBIDDEN_BY_TABLE du 49 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 49
+# B27c: +10 ma nguoi / phong ban / cong viec / nguoi ghi dong cua nguoi truc
+check("FORBIDDEN_BY_TABLE du 51 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 51
       and {"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code", "i_employee_info_id",
-           "i_hr_department_id", "i_job", "user_id"} == bc.FORBIDDEN_BY_TABLE.get("fact_line_workforce")
+           "i_hr_department_id", "i_job", "user_id", "i_usr_log_i", "i_usr_log_u"}
+      == bc.FORBIDDEN_BY_TABLE.get("fact_line_workforce")
       and {"attached_file_pks", "attached_file_pks_after", "attached_document_pks", "department_id", "notice_pic",
            "i_usr_log_i", "i_usr_log_u"} == bc.FORBIDDEN_BY_TABLE.get("fact_maintenance")
       and "approval_id" in bc.FORBIDDEN_COLUMNS
@@ -558,7 +559,11 @@ check("wf: --check doc lap khong dung fact_filter / WF_FILTER / FACT_DATE / core
       and not any("core_97" in c or "wf_filter" in c.lower() or "count(DISTINCT" in c
                   for c in _wc.co_consts if isinstance(c, str) and c != bc._wf_keys_sql.__doc__)
       and "WHERE i_state NOT IN ('DELETED')" in bc._wf_keys_sql("FAC01")
-      and "t_md_line" not in bc._wf_keys_sql("FAC01")
+      # ma line: danh muc lay mot dong moi khoa bang DISTINCT ON, khong GROUP BY + min nhu core_97
+      and "SELECT DISTINCT ON (line_id, i_factory_code)" in bc._wf_keys_sql("FAC01")
+      and "GROUP BY line_id" not in bc._wf_keys_sql("FAC01")
+      and "string_agg(DISTINCT" not in bc._wf_keys_sql("FAC01")
+      and re.search(r"c AS \(SELECT [^)]*\bline_code\b[^)]*\bshifts\b", bc._wf_keys_sql("FAC01"))
       and "x.d >= DATE '2026-06-01'" in bc._wf_keys_sql("DJVN1") and "x.d >=" not in bc._wf_keys_sql("FAC01")
       and "SELECT DISTINCT w.l, w.d, w.e FROM w" in bc._wf_keys_sql("FAC01"))
 # B03e1: ton cuoi ky

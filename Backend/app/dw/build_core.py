@@ -613,7 +613,9 @@ FORBIDDEN_BY_TABLE = {
     # B27c: nguoi truc chi co so dem — moi ma nguoi (HR, nhan vien, nguoi dung), phong ban, cong viec deu cam, ke ca
     # ten da doi. i_employee_info_id them ngoai ke hoach: cung la ma nguoi nhu i_employee_info_code.
     "fact_line_workforce": frozenset({"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code",
-                                      "i_employee_info_id", "i_hr_department_id", "i_job", "user_id"}),
+                                      "i_employee_info_id", "i_hr_department_id", "i_job", "user_id",
+                                      # tester B27c vong 1: danh tinh nguoi ghi dong (raw co, nhu fact_maintenance)
+                                      "i_usr_log_i", "i_usr_log_u"}),
 }
 
 
@@ -2702,27 +2704,40 @@ def _check_maintenance(db: str, bad_type: set, stats, factory: str = "") -> list
 def _wf_keys_sql(factory: str) -> str:
     """Tinh lai TUNG dong fact_line_workforce tu raw, DOC LAP voi core_97 va fact_filter / WF_FILTER / FACT_DATE: loc
     DELETED bang NOT IN trong CTE MATERIALIZED (truoc ::date), moc viet tay tren ngay da ep, so nguoi = so bo (line,
-    ngay, nguoi) khac nhau qua SELECT DISTINCT (core: count(DISTINCT)), so dong dem rieng roi noi lai. Khong doc
-    t_md_line: so dong/nguoi khong phu thuoc danh muc -> danh muc trung khoa lam core nhan dong thi lech o day.
-    EXCEPT ALL hai chieu tren (line_id, date, headcount, src_rows): khoa trung trong core cung ra dong thua."""
+    ngay, nguoi) khac nhau qua SELECT DISTINCT (core: count(DISTINCT)), so dong dem rieng roi noi lai.
+    Tester B27c vong 1: so ca line_code va shifts — shifts la chuoi tu do nen doi nguon (vd ma nguoi) van mang ten cot hop
+    le; line_code sai thi cau hoi theo ma line tra nham. Ma line: danh muc lay MOT dong moi khoa bang DISTINCT ON (core:
+    GROUP BY + min) — so dong/nguoi van dem tren raw nguoi truc KHONG noi danh muc, nen danh muc trung khoa lam core
+    nhan dong thi lech o day. Ca: SELECT DISTINCT roi string_agg (core: string_agg DISTINCT).
+    EXCEPT ALL hai chieu tren (line_id, line_code, date, headcount, src_rows, shifts): khoa trung cung ra dong thua."""
     d = go_live_date(factory)
     since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
     return (
-        "WITH r AS MATERIALIZED (SELECT i_line_id AS l, i_work_date AS wd, i_hr_employee_id AS e "
-        "FROM public.t_md_daily_workforce_info WHERE i_state NOT IN ('DELETED')), "
-        "x AS (SELECT r.l, r.wd::date AS d, r.e FROM r), "
-        "w AS (SELECT x.l, x.d, x.e FROM x {since}), "
+        "WITH r AS MATERIALIZED (SELECT i_line_id AS l, i_line_code AS lf, i_work_date AS wd, i_hr_employee_id AS e, "
+        "i_shift AS sh FROM public.t_md_daily_workforce_info WHERE i_state NOT IN ('DELETED')), "
+        "x AS (SELECT r.l, r.lf, r.wd::date AS d, r.e, r.sh FROM r), "
+        "w AS (SELECT x.l, x.lf, x.d, x.e, x.sh FROM x {since}), "
+        "li AS (SELECT DISTINCT ON (line_id, i_factory_code) line_id AS lid, i_factory_code AS lfc, i_code AS lc "
+        "FROM public.t_md_line ORDER BY line_id, i_factory_code, i_code), "
         "p AS (SELECT DISTINCT w.l, w.d, w.e FROM w WHERE w.e IS NOT NULL), "
         "hc AS (SELECT p.l, p.d, count(*) AS hc FROM p GROUP BY p.l, p.d), "
+        "q AS (SELECT DISTINCT w.l, w.d, w.sh FROM w WHERE w.sh IS NOT NULL), "
+        "sq AS (SELECT q.l, q.d, string_agg(q.sh, ',' ORDER BY q.sh) AS sh FROM q GROUP BY q.l, q.d), "
         "n AS (SELECT w.l, w.d, count(*) AS n FROM w GROUP BY w.l, w.d), "
-        "k AS (SELECT n.l, n.d, coalesce(hc.hc, 0) AS hc, n.n FROM n LEFT JOIN hc "
-        "ON hc.l IS NOT DISTINCT FROM n.l AND hc.d IS NOT DISTINCT FROM n.d), "
-        "c AS (SELECT line_id AS l, date AS d, headcount AS hc, src_rows AS n FROM {s}.{t}), "
+        # ma line cua nhom = ma nho nhat cac dong raw noi duoc danh muc (moi dong noi toi da mot dong li)
+        "lk AS (SELECT w.l, w.d, min(li.lc) AS lc FROM w LEFT JOIN li ON li.lid = w.l AND li.lfc = w.lf "
+        "GROUP BY w.l, w.d), "
+        "k AS (SELECT n.l, lk.lc, n.d, coalesce(hc.hc, 0) AS hc, n.n, sq.sh FROM n "
+        "LEFT JOIN hc ON hc.l IS NOT DISTINCT FROM n.l AND hc.d IS NOT DISTINCT FROM n.d "
+        "LEFT JOIN sq ON sq.l IS NOT DISTINCT FROM n.l AND sq.d IS NOT DISTINCT FROM n.d "
+        "LEFT JOIN lk ON lk.l IS NOT DISTINCT FROM n.l AND lk.d IS NOT DISTINCT FROM n.d), "
+        "c AS (SELECT line_id AS l, line_code AS lc, date AS d, headcount AS hc, src_rows AS n, shifts AS sh "
+        "FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(since=since, s=SCHEMA, t=WF_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("l, d, hc, n")))
+        .format(since=since, s=SCHEMA, t=WF_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("l, lc, d, hc, n, sh")))
 
 
 def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
@@ -2754,7 +2769,8 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
         only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if key_diff != (0, 0):
-            errs.append("%s lech phep tinh lai doc lap (line_id:date:headcount:src_rows): %d dong chi co o core%s; "
+            errs.append("%s lech phep tinh lai doc lap (line_id:line_code:date:headcount:src_rows:shifts): %d dong chi co "
+                        "o core%s; "
                         "%d dong chi co o raw%s" % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "",
                                                     key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
     if no_code:

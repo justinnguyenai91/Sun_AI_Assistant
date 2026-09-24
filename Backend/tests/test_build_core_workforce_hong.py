@@ -119,7 +119,7 @@ def docker_part():
         finally:
             bc.WF_FILTER = keep
         check("(w1) bo loc DELETED -> doc lap bat (line 1: 3 nguoi / 4 dong) %s" % e,
-              any("lech phep tinh lai doc lap" in x and "1 dong chi co o core (1:2026-09-17:3:4)" in x for x in wf_errs(e))
+              any("lech phep tinh lai doc lap" in x and "1 dong chi co o core (1:L01:2026-09-17:3:4:D001004,D001005)" in x for x in wf_errs(e))
               and not any("sum(src_rows)" in x for x in e))
         bc.build_db(db, "FAC01")
         check("(w1) dung lai ban that -> sach", errs() == [] and rows() == good)
@@ -130,7 +130,7 @@ def docker_part():
         bc.build_db(db, "FAC01", sql_dir=d)
         e = errs()
         check("(w2) dem dong thay DISTINCT -> SAI %s" % e,
-              any("lech phep tinh lai doc lap" in x and "(1:2026-09-17:3:3)" in x and "(1:2026-09-17:2:3)" in x
+              any("lech phep tinh lai doc lap" in x and "(1:L01:2026-09-17:3:3:D001004,D001005)" in x and "(1:L01:2026-09-17:2:3:D001004,D001005)" in x
                   for x in wf_errs(e)))
         bc.build_db(db, "FAC01")
         check("(w2) dung lai ban that -> sach", errs() == [] and rows() == good)
@@ -149,7 +149,7 @@ def docker_part():
         e = errs()
         check("(w3) noi thang danh muc trung -> src_rows gap doi, SAI %s" % wf_errs(e),
               any("sum(src_rows) 7 != t_md_daily_workforce_info 4" in x for x in e)
-              and any("lech phep tinh lai doc lap" in x and "(1:2026-09-17:2:6)" in x for x in wf_errs(e)))
+              and any("lech phep tinh lai doc lap" in x and "(1:L01:2026-09-17:2:6:D001004,D001005)" in x for x in wf_errs(e)))
         q("DELETE FROM public.t_md_line WHERE line_id = 1 AND i_name = 'l1 lap'")
         bc.build_db(db, "FAC01")
         check("(w3) bo dong danh muc lap, dung lai -> sach", errs() == [] and rows() == good)
@@ -166,6 +166,17 @@ def docker_part():
                   and "fact_line_workforce.i_employee_info_code" in x and "fact_line_workforce.I_Job " in x for x in e))
         bc.build_db(db, "FAC01")
         check("(w4) dung lai ban that -> sach", errs() == [])
+        # (w4b) tester B27c vong 1 (t9): danh tinh nguoi ghi dong (i_usr_log_i / i_usr_log_u) lot vao core
+        d = sql_dir(tmp, "w4b", [("count(*)                        AS src_rows,",
+                                  "count(*) AS src_rows, min(w.i_usr_log_i) AS i_usr_log_i, "
+                                  "min(w.i_usr_log_u) AS i_usr_log_u,")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        e = errs()
+        check("(w4b) i_usr_log_i/u trong core -> cot cam %s" % e,
+              any(x.startswith("cot cam") and "fact_line_workforce.i_usr_log_i" in x
+                  and "fact_line_workforce.i_usr_log_u" in x for x in e))
+        bc.build_db(db, "FAC01")
+        check("(w4b) dung lai ban that -> sach", errs() == [])
 
         # (w5) sua tay core: headcount / src_rows, va chen trung khoa
         blk("(w5)")
@@ -207,7 +218,7 @@ def docker_part():
         check("(w6) bo moc go-live -> SAI %s" % wf_errs(e),
               any("fact_line_workforce con 1 dong ngay truoc moc" in x for x in e)
               and any("sum(src_rows) 3 != t_md_daily_workforce_info 2" in x for x in e)
-              and any("lech phep tinh lai doc lap" in x and "(1:2026-05-31:1:1)" in x for x in wf_errs(e)))
+              and any("lech phep tinh lai doc lap" in x and "(1:L01:2026-05-31:1:1:D001004)" in x for x in wf_errs(e)))
         bc.build_db(DJ, "DJVN1")
         check("(w6) dung lai ban that -> sach", wf_errs(bc.check_db(DJ, "DJVN1")) == [] and rows(DJ) == "1:L01:2026-06-01:2:2")
 
@@ -222,10 +233,47 @@ def docker_part():
         e = errs()
         check("(w7) mot nguoi chi dem mot line -> line 2 mat, SAI %s / %s" % (rows(), wf_errs(e)),
               "2:L02" not in rows()
-              and any("lech phep tinh lai doc lap" in x and "chi co o raw (1:2026-09-17:2:3, 2:2026-09-17:1:1)" in x
+              and any("lech phep tinh lai doc lap" in x and "chi co o raw (1:L01:2026-09-17:2:3:D001004,D001005, 2:L02:2026-09-17:1:1:D001004)" in x
                       for x in wf_errs(e)))
         bc.build_db(db, "FAC01")
         check("(w7) dung lai ban that -> sach", errs() == [] and rows() == good)
+
+        # (w8) tester B27c vong 1 (t10): ma nguoi lot qua GIA TRI cot shifts (ten cot hop le) -> phep doc lap so shifts
+        blk("(w8)")
+        d = sql_dir(tmp, "w8", [("string_agg(DISTINCT w.i_shift, ',' ORDER BY w.i_shift)",
+                                 "string_agg(DISTINCT w.i_employee_info_code, ',' ORDER BY w.i_employee_info_code)")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        leak = q("SELECT shifts FROM mes_core.%s WHERE line_id = 1" % WF)
+        e = errs()
+        check("(w8) shifts chua ma nguoi %s -> SAI %s" % (leak, wf_errs(e)),
+              leak == ["NV700,NV701"]
+              and any("lech phep tinh lai doc lap" in x and "chi co o core (1:L01:2026-09-17:2:3:NV700,NV701, " in x
+                      for x in wf_errs(e)))
+        bc.build_db(db, "FAC01")
+        check("(w8) dung lai ban that -> sach", errs() == [] and rows() == good)
+        # sua tay mot ca trong core cung phai bi bat
+        q("UPDATE mes_core.%s SET shifts = 'D001004' WHERE line_id = 1" % WF)
+        e = errs()
+        check("(w8) sua tay shifts -> SAI %s" % wf_errs(e),
+              any("lech phep tinh lai doc lap" in x and "(1:L01:2026-09-17:2:3:D001004)" in x for x in wf_errs(e)))
+        bc.build_db(db, "FAC01")
+
+        # (w9) tester B27c vong 1 (t12): line_code sai — SQL lay hang so / sua tay core
+        blk("(w9)")
+        d = sql_dir(tmp, "w9", [("min(ln.i_code)                  AS line_code", "'SAI'::varchar AS line_code")])
+        bc.build_db(db, "FAC01", sql_dir=d)
+        e = errs()
+        check("(w9) line_code 'SAI' trong SQL -> SAI %s" % wf_errs(e),
+              any("lech phep tinh lai doc lap" in x and "2 dong chi co o core" in x and "(1:SAI:2026-09-17" in x
+                  for x in wf_errs(e)))
+        bc.build_db(db, "FAC01")
+        check("(w9) dung lai ban that -> sach", errs() == [] and rows() == good)
+        q("UPDATE mes_core.%s SET line_code = 'L01' WHERE line_id = 2" % WF)
+        e = errs()
+        check("(w9) sua tay line_code line 2 -> SAI %s" % wf_errs(e),
+              any("lech phep tinh lai doc lap" in x and "(2:L01:2026-09-17:1:1:D001004)" in x for x in wf_errs(e)))
+        bc.build_db(db, "FAC01")
+        check("(w9) dung lai ban that -> sach", errs() == [] and rows() == good)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
