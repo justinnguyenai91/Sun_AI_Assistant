@@ -1467,6 +1467,86 @@ CREATE TABLE public.t_user_action_log (
 
 
 --
+-- Name: t_maintenance_equipment; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_maintenance_equipment (
+    maintenance_equipment_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    equipment_id bigint,
+    equipment_factory_code character varying(255),
+    pm_schedule_id bigint,
+    pm_schedule_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_pm_result; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_pm_result (
+    pm_result_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    actual_pm_date character varying(255),
+    attached_file_pks character varying(255),
+    pm_no character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    app_status character varying(255),
+    maintenance_equipment_id bigint,
+    equipment_factory_code character varying(255),
+    i_maintenance_request_id bigint,
+    maintenance_request_factory_code character varying(255),
+    i_pm_result boolean,
+    attached_file_pks_after character varying(255),
+    department_id bigint,
+    department_i_factory_code character varying(20),
+    pm_plan_date character varying(255),
+    attached_document_pks character varying(255)
+);
+
+
+--
+-- Name: t_pm_schedule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_pm_schedule (
+    pm_schedule_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    notice boolean,
+    notice_before integer,
+    notice_pic character varying(255),
+    plan_id character varying(255),
+    pm_content character varying(255),
+    pm_start_date character varying(255),
+    notice_cycle character varying(255),
+    pm_cycle character varying(255),
+    pm_type character varying(255),
+    department_id bigint,
+    department_i_factory_code character varying(20),
+    equipment_source character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

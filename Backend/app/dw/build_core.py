@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03x — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -50,7 +50,9 @@ DATE_COLS = (("t_production_scan", "i_scan_id", "i_scan_date"),
              ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date"),
              ("t_good_receipt_result", "gr_result_id", "i_good_receipt_date"),
              ("t_good_issue_result", "gi_result_id", "i_good_issue_date"),
-             ("t_user_action_log", "i_user_action_log_id", "i_action_date"))
+             ("t_user_action_log", "i_user_action_log_id", "i_action_date"),
+             # B03f2b: ngay lam thuc te cua phieu PM (pm_plan_date chi ep kieu khi dung dang -> khong lam hong lan dung)
+             ("t_pm_result", "pm_result_id", "actual_pm_date"))
 # Cot THANG 'YYYY-MM' cua bon bang ton cuoi ky (B03e1): core_70 kiem dang bang regex roi moi ::date,
 # nen lenh tim dong hong dung dung regex do (khong phai regex ngay o tren). Thang 01..12 nam trong
 # regex: '2026-13' cung phai hien trong lenh tim, khong chi nhung chuoi sai dinh dang.
@@ -101,6 +103,8 @@ INSP_FILTER = "i." + STATE_LIVE
 # B03f2a: t_user_action_log khong co i_state (va khong co cot nha may) -> khong co gi de bo ngoai moc go-live.
 # Van phai la mot dieu kien that (khoa NOT NULL trong DDL, luon dung) de fact_filter ghep "AND moc" nhu fact khac.
 UA_FILTER = "u.i_user_action_log_id IS NOT NULL"
+# B03f2b: phieu PM. Chi loc phieu; bang noi / lich / may KHONG loc trang thai (xem core_65)
+PM_FILTER = "p." + STATE_LIVE
 FACT_SOURCE = {
     "fact_production_order": ("t_md_production_order", "o"),
     "fact_production_scan": ("t_production_scan", "s"),
@@ -108,6 +112,7 @@ FACT_SOURCE = {
     "fact_work_calendar": ("t_md_work_calendar_summary", "c"),
     "fact_inspection": ("t_inspection_gr_result", "i"),
     "fact_user_action": ("t_user_action_log", "u"),
+    "fact_maintenance": ("t_pm_result", "p"),
 }
 # fact_defect gop hai bang raw (hai cach dang ky loi) nen khong nam trong FACT_SOURCE: --check dem
 # rieng tung source_table. Gia tri = level bat buoc cua nguon do.
@@ -138,6 +143,8 @@ INSP_TABLE = "fact_inspection"
 UA_TABLE = "fact_user_action"
 UA_MS_DIFF = 5
 UA_TZ_HOURS = 7
+# fact_maintenance (B03f2b): mot phieu bao tri dinh ky (t_pm_result), may qua bang noi t_maintenance_equipment
+PM_TABLE = "fact_maintenance"
 # fact_stock_month (B03e1): ton cuoi ky, bon bang raw gop mot bang VA GOM DONG (thang x vat tu x noi x
 # don vi) -> khong nam trong FACT_SOURCE (so dong core != so dong raw): --check so sum(src_rows) va
 # sum(closing_qty) theo scope x thang voi raw. Bi danh `k.` dung chung cho ca bon nhanh UNION ALL.
@@ -171,6 +178,8 @@ FACT_DATE = {
     "fact_inspection": "i.inspection_time::date",
     # Ngay GIO VIET NAM do MES ghi; start_time la UTC nen start_time::date lech ngay o request 17..23 gio UTC
     "fact_user_action": "u.i_action_date::date",
+    # Ngay lam thuc te; chuoi rong la phieu chua lam -> NULL (di qua moc nhu moi ngay NULL)
+    "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
 }
 # Ten BIEN (khong phai gia tri) bo loc cu cua tung fact: fact_filter doc luc goi, nen ai doi/xoa
 # PO_FILTER... (test (i7) cua fact_hong) thi SQL lan --check deu thay ngay, khong giu ban chup luc import
@@ -182,6 +191,7 @@ _FACT_BASE = {
     "fact_work_calendar": "CAL_FILTER",
     "fact_inspection": "INSP_FILTER",
     "fact_user_action": "UA_FILTER",
+    "fact_maintenance": "PM_FILTER",
 }
 
 
@@ -393,6 +403,9 @@ FACT_NOT_NULL = {
     # nhat ky thao tac: raw 20/09 0 dong thieu ngay / moc / nguoi ca hai nguon. page_id KHONG o day: TMS NULL 76%
     # (8.805.118 / 11.594.324), DJVN 270.014 — request khong gan trang.
     UA_TABLE: ("src_id", "date", "user_id", "start_time"),
+    # bao tri: chi khoa. date KHONG (phieu chua lam: TMS 73 / DJVN 204 dong rong), equipment KHONG (DJVN 1 phieu
+    # mo coi bang noi), plan_date KHONG (2 dong 'Invalid Date' TMS) -> --check chi dem
+    PM_TABLE: ("src_id",),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -459,6 +472,9 @@ EXPECTED_TYPES = {
     "fact_user_action.date": frozenset({"date"}),
     "fact_user_action.start_time": _TS,
     "fact_user_action.ms": frozenset({"bigint"}),
+    # bao tri: loc/so sanh theo ngay lam va ngay ke hoach
+    "fact_maintenance.date": frozenset({"date"}),
+    "fact_maintenance.plan_date": frozenset({"date"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -539,6 +555,10 @@ FORBIDDEN_BY_TABLE = {
     # B03f2a (chu san pham 21/09): nhat ky thao tac khong lay URL va MAC (ke ca ten da doi), request id. Tham so
     # request / thong tin them / dia chi may da nam trong FORBIDDEN_COLUMNS chung.
     "fact_user_action": frozenset({"i_url", "url", "url_pattern", "mac", "mac_address", "i_request_id"}),
+    # B03f2b: tep dinh kem cua phieu PM, phong ban, nguoi nhan thong bao cua lich, danh tinh nguoi ghi. Luong duyet
+    # noi bo cua phieu da nam trong FORBIDDEN_COLUMNS chung.
+    "fact_maintenance": frozenset({"attached_file_pks", "attached_file_pks_after", "attached_document_pks",
+                                   "department_id", "notice_pic", "i_usr_log_i", "i_usr_log_u"}),
 }
 
 
@@ -610,7 +630,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     for var, table in (("po_filter", "fact_production_order"), ("scan_filter", "fact_production_scan"),
                        ("defect_filter", "fact_defect"), ("loss_filter", "fact_loss_time"),
                        ("cal_filter", "fact_work_calendar"), ("insp_filter", "fact_inspection"),
-                       ("ua_filter", "fact_user_action")):
+                       ("ua_filter", "fact_user_action"), ("pm_filter", "fact_maintenance")):
         fv += ["-v", "%s=%s" % (var, fact_filter(table, factory))]
     for kind in MOVE_SOURCE:
         fv += ["-v", "%s_filter=%s" % (kind.lower(), move_filter(kind, factory))]
@@ -935,7 +955,9 @@ def check_db(db: str, factory: str, stats=None) -> list:
     {nguon vat tu: dong}, (dong thieu vat tu, con ton, tong ton), (dong khong nhan, con ton, tong ton), (nhap truoc
     moc, con ton, tong ton), so voi fact_stock_move, onhand_label_miss (B03e3c) = {ly do hong duong nhan: (dong, con
     ton, tong ton)}), ua_* (B03f2a: {thang: dong} core / raw, (chi o core, chi o raw) cua phep tinh lai doc lap, dong
-    date khac ngay VN cua start_time, dong ms lech end - start, so nguoi dung, dong khong page_id)."""
+    date khac ngay VN cua start_time, dong ms lech end - start, so nguoi dung, dong khong page_id), pm_* (B03f2b:
+    (chi o core, chi o raw) cua phep tinh lai doc lap, (phieu khong ra bang noi, may khong co trong danh muc), date
+    NULL, done, khong ra lich, plan_date sai dang, ngay sau anh chup, (pm_no trung, dong thua), (giong het, dong thua))."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -1093,6 +1115,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_onhand(db, have, bad_type, stats, factory))
     if UA_TABLE in have:
         errs.extend(_check_user_action(db, bad_type, stats, factory))
+    if PM_TABLE in have:
+        errs.extend(_check_maintenance(db, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -1181,7 +1205,7 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
                         % (k, d, sum(n for _m, n in over), ", ".join("%s %d dong" % kv for kv in over)))
     # Phia core: fact co ngay khong duoc con dong truoc moc (ngay NULL da duoc NOT NULL/--check khac dem)
     late = {}
-    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE):
+    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE):
         if t in have and t not in bad_type:
             n = int(_psql("SELECT count(*) FROM %s.%s WHERE date < DATE '%s'" % (SCHEMA, lr._q(t), d), db)[0])
             if n:
@@ -2329,6 +2353,105 @@ def _check_user_action(db: str, bad_type: set, stats, factory: str = "") -> list
     return errs
 
 
+def _pm_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG phieu fact_maintenance tu raw, DOC LAP voi core_65 va fact_filter / PM_FILTER / FACT_DATE: loc
+    DELETED bang NOT IN trong CTE MATERIALIZED (truoc moi ::date), ngay rong bang CASE + btrim, plan_date bang SIMILAR
+    TO (khong phai regex cua core), moc viet tay tren ngay da ep. May PHAI di qua bang noi t_maintenance_equipment ->
+    sua core de noi thang maintenance_equipment_id = id may thi equipment_code lech o dong co id trung so -> SAI.
+    EXCEPT hai chieu tren (src_id, equipment_id, equipment_code, date, plan_date, done, pm_type): bang nho (~500
+    dong moi nha may) nen khong can FULL JOIN nhu nhat ky thao tac."""
+    d = go_live_date(factory)
+    since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
+    return (
+        "WITH r AS MATERIALIZED (SELECT pm_result_id AS id, maintenance_equipment_id AS mid, equipment_factory_code AS mf, "
+        "actual_pm_date AS ad, pm_plan_date AS pd, i_pm_result AS ok FROM public.t_pm_result "
+        "WHERE i_state NOT IN ('DELETED')), "
+        "x AS (SELECT r.*, CASE WHEN r.ad IS NULL OR btrim(r.ad) = '' THEN NULL ELSE btrim(r.ad)::date END AS d FROM r), "
+        "w AS (SELECT x.* FROM x {since}), "
+        "me AS (SELECT maintenance_equipment_id AS mid, i_factory_code AS mf, equipment_id AS eid, "
+        "equipment_factory_code AS ef, pm_schedule_id AS sid, pm_schedule_factory_code AS sf "
+        "FROM public.t_maintenance_equipment), "
+        "eq AS (SELECT i_equipment_id_id AS eid, i_factory_code AS ef, i_code AS code FROM public.t_md_equipment_id), "
+        "sc AS (SELECT pm_schedule_id AS sid, i_factory_code AS sf, pm_type AS pt FROM public.t_pm_schedule), "
+        "k AS (SELECT w.id, me.eid, eq.code, w.d, "
+        "CASE WHEN w.pd SIMILAR TO '[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}' THEN w.pd::date END AS pd, "
+        "coalesce(w.ok, false) AS ok, sc.pt FROM w "
+        "LEFT JOIN me ON me.mid = w.mid AND me.mf = w.mf "
+        "LEFT JOIN eq ON eq.eid = me.eid AND eq.ef = me.ef "
+        "LEFT JOIN sc ON sc.sid = me.sid AND sc.sf = me.sf), "
+        "c AS (SELECT src_id AS id, equipment_id AS eid, equipment_code AS code, date AS d, plan_date AS pd, "
+        "done AS ok, pm_type AS pt FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(since=since, s=SCHEMA, t=PM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("id, eid, code, d, pd, ok, pt")))
+
+
+def _check_maintenance(db: str, bad_type: set, stats, factory: str = "") -> list:
+    """fact_maintenance (B03f2b). Loi cua kho: src_id trung, lech phep tinh lai doc lap (may qua bang noi, ngay,
+    done, pm_type). So dong so voi raw da lam o vong FACT_SOURCE cua _check_facts. Chi log (so MES): phieu khong ra
+    may (bang noi / may mo coi), plan_date rac, phieu ngay sau anh chup (is_future), pm_no trung."""
+    errs = []
+    t = PM_TABLE
+    r = _psql("SELECT count(*) - count(DISTINCT src_id) FROM %s.%s" % (SCHEMA, t), db)[0]
+    if int(r):
+        errs.append("%s trung src_id: %s dong thua" % (t, r))
+    rows = _psql(_pm_keys_sql(factory), db)
+    head = rows[0].split("|")
+    n_core, n_raw = int(head[1]), int(head[2])
+    only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+    only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+    if n_core or n_raw:
+        errs.append("%s lech phep tinh lai doc lap (src_id:equipment_id:equipment_code:date:plan_date:done:pm_type): %d "
+                    "dong chi co o core%s; %d dong chi co o raw%s"
+                    % (t, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
+                       " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    # Bang noi mo coi (khong ra equipment_id) va may mo coi (co equipment_id, khong ra danh muc) tach rieng: cach sua
+    # o MES khac nhau. src_id in kem de tra thang (raw DJVN 20/09: 390).
+    r = _psql("SELECT count(*) FILTER (WHERE equipment_id IS NULL) || '|' "
+              "|| count(*) FILTER (WHERE equipment_id IS NOT NULL AND equipment_code IS NULL) || '|' "
+              "|| coalesce(string_agg(src_id::text, ',' ORDER BY src_id) FILTER (WHERE equipment_code IS NULL), '') || '|' "
+              "|| count(*) FILTER (WHERE date IS NULL) || '|' || count(*) FILTER (WHERE done) || '|' "
+              "|| count(*) FILTER (WHERE pm_schedule_id IS NULL) FROM %s.%s" % (SCHEMA, t), db)[0].split("|")
+    no_me, no_eq, orphan_ids = int(r[0]), int(r[1]), r[2]
+    date_null, n_done, no_sched = int(r[3]), int(r[4]), int(r[5])
+    if no_me or no_eq:
+        log.warning("  %s %d phieu khong ra may qua bang noi, %d phieu may khong co trong danh muc (src_id %s)",
+                    t, no_me, no_eq, _few(orphan_ids.split(",")))
+    # plan_date rac: raw co chuoi ma core ra NULL (core chi ep kieu khi dung dang). So tren raw qua cung bo loc lan dung.
+    src, alias = FACT_SOURCE[t]
+    bad_plan = _psql("SELECT %s.pm_result_id || '=' || %s.pm_plan_date FROM public.%s %s WHERE %s AND "
+                     "nullif(trim(%s.pm_plan_date), '') IS NOT NULL AND %s.pm_plan_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' "
+                     "ORDER BY %s.pm_result_id" % (alias, alias, lr._q(src), alias, fact_filter(t, factory), alias, alias,
+                                                   alias), db)
+    if bad_plan:
+        log.warning("  %s %d phieu pm_plan_date sai dang -> plan_date NULL (%s)", t, len(bad_plan), _few(bad_plan))
+    future = pm_dup = pm_same = None
+    if t not in bad_type:
+        future = int(_psql("SELECT count(*) FILTER (WHERE is_future) FROM %s.%s" % (SCHEMA, t), db)[0])
+        if future:
+            log.warning("  %s %d phieu co ngay lam SAU ngay anh chup (ke hoach, chua lam)", t, future)
+    # pm_no trung: MES sinh hai phieu cho cung mot so (TMS 20/09: 50 so, trong do 25 cap giong het moi cot core).
+    # Giu so raw -> chi dem: nhom trung so / dong thua, nhom giong het / dong thua.
+    r = _psql("WITH g AS (SELECT count(*) AS n FROM {s}.{t} GROUP BY pm_no HAVING count(*) > 1), "
+              "h AS (SELECT count(*) AS n FROM {s}.{t} GROUP BY pm_no, date, plan_date, is_future, done, app_status, "
+              "maintenance_equipment_id, equipment_id, pm_schedule_id, request_id, state HAVING count(*) > 1) "
+              "SELECT (SELECT count(*) FROM g) || '|' || (SELECT coalesce(sum(n - 1), 0) FROM g) || '|' "
+              "|| (SELECT count(*) FROM h) || '|' || (SELECT coalesce(sum(n - 1), 0) FROM h)".format(s=SCHEMA, t=t),
+              db)[0].split("|")
+    pm_dup, pm_same = (int(r[0]), int(r[1])), (int(r[2]), int(r[3]))
+    if pm_dup[0]:
+        log.warning("  %s %d so phieu (pm_no) trung, %d dong thua; %d nhom giong het, %d dong thua (giu so raw)",
+                    t, pm_dup[0], pm_dup[1], pm_same[0], pm_same[1])
+    log.info("  %s: date NULL %d, done %d, khong ra lich %d", t, date_null, n_done, no_sched)
+    if stats is not None:
+        stats.update(pm_key_diff=(n_core, n_raw), pm_no_equipment=(no_me, no_eq), pm_date_null=date_null,
+                     pm_done=n_done, pm_no_schedule=no_sched, pm_bad_plan_date=len(bad_plan), pm_future=future,
+                     pm_no_dup=pm_dup, pm_same_dup=pm_same)
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -2456,6 +2579,14 @@ def check(sources) -> bool:
                  src, db, SCHEMA, sum(ub.values()) if ub is not None else "?", stats.get("ua_users", "?"),
                  stats.get("ua_page_null", "?"), stats.get("ua_tz_diff", "?"), UA_MS_DIFF, stats.get("ua_ms_diff", "?"),
                  "%d/%d" % stats["ua_key_diff"] if stats.get("ua_key_diff") else "?")
+        pe = stats.get("pm_no_equipment")
+        pd_, ps = stats.get("pm_no_dup"), stats.get("pm_same_dup")
+        log.info("%s: %s.%s bao tri: done %s, date NULL %s, ngay sau anh chup %s, khong ra may (bang noi / danh muc): %s, "
+                 "khong ra lich: %s, plan_date sai dang: %s, pm_no trung (nhom/dong thua): %s, giong het: %s, lech tinh "
+                 "lai doc lap (chi o core / chi o raw): %s", src, db, SCHEMA, stats.get("pm_done", "?"),
+                 stats.get("pm_date_null", "?"), stats.get("pm_future", "?"), "%d/%d" % pe if pe else "?",
+                 stats.get("pm_no_schedule", "?"), stats.get("pm_bad_plan_date", "?"), "%d/%d" % pd_ if pd_ else "?",
+                 "%d/%d" % ps if ps else "?", "%d/%d" % stats["pm_key_diff"] if stats.get("pm_key_diff") else "?")
     return ok
 
 
