@@ -170,10 +170,10 @@ def docker_l2():
         if r.returncode != 0:
             check("docker run: " + r.stderr.strip(), False)
             return
-        for _ in range(60):
-            if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
-                break
-            time.sleep(1)
+        # B03f2c: initdb khoi dong lai server -> cho N lan SELECT 1 lien tiep, khong tin mot lan pg_isready
+        from _fact_base import wait_container
+        if not wait_container(cname):
+            check("postgres trong %s khong san sang" % cname, False)
         os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
         # <db> rong (hong, vd ai do tao tay / khoi phuc sai), <db>_old co du lieu that da loc
         lr.psql("CREATE DATABASE raw_tms_20260918")

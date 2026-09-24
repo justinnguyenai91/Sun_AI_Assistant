@@ -74,6 +74,35 @@ def insert(db, table, factory, **vals):
     lr.psql("INSERT INTO public.%s (%s) VALUES (%s)" % (lr._q(table), ", ".join(names), ", ".join(values)), db)
 
 
+def wait_pg_ready(ask, need=3, tries=240, pause=1.0):
+    """Hoi `ask()` -> ("ok" | "err", stderr) toi khi `need` lan OK LIEN TIEP; True neu dat trong `tries` lan hoi.
+
+    Vi sao khong tin mot lan OK: entrypoint cua image Postgres chay server TAM de initdb, tat no, roi moi khoi dong
+    server that. Mot lan OK co the roi dung server tam, lenh ke tiep gap "the database system is shutting down" /
+    "starting up" (24/09, may tai ~20: 13 bo HONG gia cung luc). Loi giua chung dat lai bo dem."""
+    run = 0
+    for _ in range(tries):
+        state, _err = ask()
+        run = run + 1 if state == "ok" else 0
+        if run >= need:
+            return True
+        time.sleep(pause)
+    return False
+
+
+def _ask_container(cname):
+    # TCP chi mo o server THAT (server tam cua initdb chi nghe unix socket); SELECT 1 qua socket nhu lr.psql se dung
+    if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode != 0:
+        return ("err", "pg_isready")
+    r = sh(["docker", "exec", cname, "psql", "-U", "sun_dw", "-d", "sun_dw", "-XAtqc", "SELECT 1"])
+    return ("ok", "") if r.returncode == 0 and r.stdout.strip() == "1" else ("err", r.stderr.strip())
+
+
+def wait_container(cname, need=3, tries=240):
+    """Cho container Postgres tam `cname` san sang that (xem wait_pg_ready). Toi da ~4-8 phut khi may tai nang."""
+    return wait_pg_ready(lambda: _ask_container(cname), need=need, tries=tries)
+
+
 def start_db(cname, check):
     """Chay container tam `cname`, tao DB raw TMS va nap fixture. Tra True neu san sang. Nguoi goi da luu bien
     moi truong (ENV_KEYS) va se `docker rm -f -v cname` trong finally."""
@@ -82,11 +111,9 @@ def start_db(cname, check):
     if r.returncode != 0:
         check("docker run: " + r.stderr.strip(), False)
         return False
-    for _ in range(60):
-        if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
-            break
-        time.sleep(1)
-    time.sleep(2)
+    if not wait_container(cname):
+        check("postgres trong %s khong san sang" % cname, False)
+        return False
     os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
     lr.psql("CREATE DATABASE %s" % DB)
     with open(FIXTURE, "r", encoding="utf-8") as f:

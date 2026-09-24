@@ -776,11 +776,12 @@ def start_container(cname):
     if r.returncode != 0:
         check("docker run: " + r.stderr.strip(), False)
         return False
-    # Server tam cua initdb chi nghe unix socket -> doi tcp san sang moi la server that
-    for _ in range(60):
-        if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
-            break
-        time.sleep(1)
+    # Server tam cua initdb chi nghe unix socket -> doi tcp san sang moi la server that; B03f2c: them N lan SELECT 1
+    # lien tiep (may tai nang, mot lan OK van co the roi dung luc server tat de khoi dong lai)
+    from _fact_base import wait_container
+    if not wait_container(cname):
+        check("postgres trong %s khong san sang" % cname, False)
+        return False
     os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw",
                        "DW_BACKUP_DIR_IN_PG": "/backups", "DW_RESTORE_JOBS": "2"})
     sh(["docker", "exec", cname, "mkdir", "-p", "/backups"])

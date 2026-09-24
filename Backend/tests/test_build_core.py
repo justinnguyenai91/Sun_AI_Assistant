@@ -387,7 +387,35 @@ check("insp: --check doc lap khong dung fact_filter / INSP_FILTER / FACT_DATE / 
       and not any("core_60" in c or "insp_filter" in c.lower() or "::date" in c
                   for c in _ic.co_consts if isinstance(c, str) and c != bc._insp_keys_sql.__doc__)
       and "i_state NOT IN ('DELETED')" in bc._insp_keys_sql("FAC01")
-      and "x.ts >= '2026-06-01'::timestamp" in bc._insp_keys_sql("DJVN1") and "x.ts >=" not in bc._insp_keys_sql("FAC01"))
+      and "x.ts >= '2026-06-01'::timestamp" in bc._insp_keys_sql("DJVN1") and "x.ts >=" not in bc._insp_keys_sql("FAC01")
+      # B03f2c: so ca loai lan kiem, ke hoach, lan kiem cha, vat tu (id/ten/don vi), so don mua
+      and all(re.search(r"c AS \(SELECT [^)]*\b%s\b" % c, bc._insp_keys_sql("FAC01"))
+              for c in ("inspect_kind", "plan_id", "parent_src_id", "unit", "material_id", "material_name",
+                        "pur_order_no"))
+      and bc.EXPECTED_TYPES["fact_inspection.material_id"] == {"bigint"}
+      and bc.EXPECTED_TYPES["fact_inspection.plan_id"] == {"bigint"}
+      and bc.EXPECTED_TYPES["fact_inspection.parent_src_id"] == {"bigint"})
+# B03f2c: cho Postgres test san sang that (initdb khoi dong lai server) — logic cho khong can docker
+import _fact_base as fb  # noqa: E402
+_seq = []
+
+
+def _fake(results):
+    it = iter(results)
+    return lambda: (_seq.append(1), next(it, ("err", "")))[1]
+
+
+for _res, _want, _n in (
+        # ok, roi server tat de khoi dong lai, roi ok 3 lan lien tiep -> san sang sau 6 lan hoi
+        ([("ok", ""), ("err", "FATAL:  the database system is shutting down"), ("ok", ""), ("ok", ""), ("ok", "")],
+         True, 5),
+        ([("err", "starting up"), ("ok", ""), ("ok", ""), ("ok", "")], True, 4),
+        ([("ok", ""), ("err", "shutting down")] * 20, False, None)):
+    _seq.clear()
+    _wait = getattr(fb, "wait_pg_ready", None)
+    _got = _wait(_fake(_res), need=3, tries=50, pause=0) if _wait else "<khong co wait_pg_ready>"
+    check("wait_pg_ready %s -> %s (%d lan hoi)" % ([r[0] for r in _res][:6], _got, len(_seq)),
+          _got == _want and (_n is None or len(_seq) == _n))
 # B03f2a: nhat ky thao tac
 _ua = re.sub(r"\s+", " ", _code_of("core_95_user_action.sql"))
 check("ua loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _ua)] == [":ua_filter"]
@@ -878,10 +906,10 @@ def start_container(cname):
     if r.returncode != 0:
         check("docker run: " + r.stderr.strip(), False)
         return False
-    for _ in range(60):
-        if sh(["docker", "exec", cname, "pg_isready", "-h", "127.0.0.1", "-U", "sun_dw"]).returncode == 0:
-            break
-        time.sleep(1)
+    # B03f2c: initdb khoi dong lai server -> cho N lan SELECT 1 lien tiep, khong tin mot lan pg_isready
+    if not fb.wait_container(cname):
+        check("postgres trong %s khong san sang" % cname, False)
+        return False
     os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
     return True
 
@@ -2078,6 +2106,24 @@ def docker_part():
               any("fact_inspection lech phep tinh lai doc lap" in e and "3 dong chi co o core" in e for e in errs)
               and any("fact_inspection.material_code NULL 1" in e for e in errs))
         check("(i2) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        # (i3) B03f2c: sua tay inspect_kind / plan_id / unit (cot moi duoc so) -> SAI
+        lr.psql("UPDATE mes_core.fact_inspection SET inspect_kind = 'label' WHERE src_id = 6003", dj)
+        lr.psql("UPDATE mes_core.fact_inspection SET plan_id = 6901 WHERE src_id = 6000", dj)
+        lr.psql("UPDATE mes_core.fact_inspection SET unit = 'EA' WHERE src_id = 6002", dj)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(i3) sua tay inspect_kind/plan_id/unit -> SAI %s" % errs,
+              any("fact_inspection lech phep tinh lai doc lap" in e and "3 dong chi co o core" in e for e in errs))
+        check("(i3) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        # (i4) B03f2c: kieu cot so sanh lech (material_id thanh text) -> chi bao kieu, khong vang loi psql
+        lr.psql("ALTER TABLE mes_core.fact_inspection ALTER COLUMN material_id TYPE text", dj)
+        try:
+            errs = bc.check_db(dj, "DJVN1")
+            check("(i4) material_id thanh text -> bao kieu, khong so doc lap %s" % errs,
+                  any("fact_inspection.material_id kieu text" in e for e in errs)
+                  and not any("fact_inspection lech phep tinh lai doc lap" in e for e in errs))
+        except bc.CoreError as e:
+            check("(i4) material_id thanh text khong duoc vang CoreError: %s" % str(e)[-200:], False)
+        check("(i4) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
 
         # --check bat: lech so dong, cot cam
         tms = dbs["TMS"]

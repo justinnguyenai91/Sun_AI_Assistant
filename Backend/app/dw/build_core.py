@@ -450,6 +450,10 @@ EXPECTED_TYPES = {
     "fact_inspection.ng_qty": frozenset({"numeric"}),
     "fact_inspection.date": frozenset({"date"}),
     "fact_inspection.inspection_time": _TS,
+    # B03f2b-2/B03f2c: khoa noi vat tu / ke hoach / lan kiem cha — thanh text thi phep so doc lap loi kieu
+    "fact_inspection.material_id": frozenset({"bigint"}),
+    "fact_inspection.plan_id": frozenset({"bigint"}),
+    "fact_inspection.parent_src_id": frozenset({"bigint"}),
     # ton: closing_qty thanh text thi sum() ton kho loi hoac cong theo chuoi; is_latest la cai cau hoi
     # "ton hien tai" loc theo; src_rows la moc doi chieu voi raw
     "fact_stock_month.closing_qty": frozenset({"numeric"}),
@@ -1502,46 +1506,54 @@ def _insp_keys_sql(factory: str) -> str:
     """Tinh lai vat tu / NCC / loai nhap cua TUNG lan kiem tu raw, DOC LAP voi core_60 va fact_filter / INSP_FILTER /
     FACT_DATE: loc DELETED bang NOT IN trong CTE MATERIALIZED, moc go-live so tren timestamp (khong ::date), duong ke
     hoach va duong nhan la hai CTE rieng (core_60 noi mot lan bang CASE tren khoa). EXCEPT ALL hai chieu tren
-    (src_id, material_code, partner_code, move_type, material_source)."""
+    (src_id, material_code, partner_code, move_type, material_source, inspect_kind, plan_id, parent_src_id, unit,
+    material_id, material_name, pur_order_no)."""
     d = go_live_date(factory)
     since = ("WHERE x.ts IS NULL OR x.ts >= %s::timestamp" % lr._lit(d)) if d else ""
     return (
         "WITH r AS MATERIALIZED (SELECT inspection_id AS id, i_factory_code AS f, inspection_time AS ts "
         "FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
         "w AS (SELECT x.id, x.f FROM r x {since}), "
-        "pl AS (SELECT pr.inspection_id AS id, pr.i_factory_code AS f, m.i_material_master_id AS mid, m.i_code AS mc, "
-        "pt.i_code AS pc, CASE WHEN pu.i_gr_plan_id IS NOT NULL THEN 'purchase' WHEN pg.i_gr_plan_id IS NOT NULL "
+        # Don vi: uom DELETED khong dung (viet NOT IN, core_60 viet <>); chuoi rong -> NULL bang CASE (core: nullif)
+        "uo AS (SELECT i_uom_id AS uid, i_factory_code AS uf, CASE WHEN btrim(i_code) = '' THEN NULL "
+        "ELSE upper(btrim(i_code)) END AS un FROM public.t_md_uom WHERE i_state NOT IN ('DELETED')), "
+        "mm AS (SELECT x.i_material_master_id AS mid, x.i_factory_code AS mf, x.i_code AS mc, x.i_name AS mn, uo.un "
+        "FROM public.t_md_material_master x LEFT JOIN uo ON uo.uid = x.i_main_unit AND uo.uf = x.main_i_factory_code), "
+        "pl AS (SELECT pr.inspection_id AS id, pr.i_factory_code AS f, g.i_gr_plan_id AS gid, mm.mid, mm.mc, mm.mn, "
+        "mm.un, pt.i_code AS pc, pu.pur_order_no AS po, "
+        "CASE WHEN pu.i_gr_plan_id IS NOT NULL THEN 'purchase' WHEN pg.i_gr_plan_id IS NOT NULL "
         "THEN 'production' END AS mt FROM public.t_inspection_gr_plan_result pr "
         "LEFT JOIN public.t_md_good_receipt_plan g ON g.i_gr_plan_id = pr.i_gr_plan_id AND g.i_factory_code = pr.gr_plan_factory_code "
-        "LEFT JOIN public.t_md_material_master m ON m.i_material_master_id = g.material_id "
-        "AND m.i_factory_code = g.material_factory_code "
+        "LEFT JOIN mm ON mm.mid = g.material_id AND mm.mf = g.material_factory_code "
         "LEFT JOIN public.t_md_purchase_gr_plan pu ON pu.i_gr_plan_id = g.i_gr_plan_id AND pu.i_factory_code = g.i_factory_code "
         "LEFT JOIN public.t_md_production_gr_plan pg ON pg.i_gr_plan_id = g.i_gr_plan_id AND pg.i_factory_code = g.i_factory_code "
         "LEFT JOIN public.t_partner_code pt ON pt.i_partner_code_id = pu.supplier_id "
         "AND pt.i_factory_code = pu.supplier_factory_code), "
-        "lb AS (SELECT lr.inspection_id AS id, lr.i_factory_code AS f, m.i_material_master_id AS mid, m.i_code AS mc, "
-        "pt.i_code AS pc FROM public.t_inspection_gr_label_result lr "
+        "lb AS (SELECT lr.inspection_id AS id, lr.i_factory_code AS f, lr.gr_plan_inspection_id AS par, mm.mid, mm.mc, "
+        "mm.mn, mm.un, pt.i_code AS pc FROM public.t_inspection_gr_label_result lr "
         "LEFT JOIN public.t_label l ON l.label_id = lr.label_id AND l.i_factory_code = lr.label_factory_code "
         "LEFT JOIN public.t_label_detail dt ON dt.label_detail_id = l.label_detail_id "
         "AND dt.i_factory_code = l.label_detail_factory_code "
-        "LEFT JOIN public.t_md_material_master m ON m.i_material_master_id = dt.i_material_id "
-        "AND m.i_factory_code = dt.i_material_factory_code "
+        "LEFT JOIN mm ON mm.mid = dt.i_material_id AND mm.mf = dt.i_material_factory_code "
         "LEFT JOIN public.t_partner_code pt ON pt.i_partner_code_id = dt.i_supplier_id "
         "AND pt.i_factory_code = dt.supplier_factory_code), "
-        "k AS (SELECT w.id, coalesce(pl.mc, CASE WHEN pl.id IS NULL THEN lb.mc END) AS mc, "
-        "coalesce(pl.pc, CASE WHEN pl.id IS NULL THEN lb.pc END) AS pc, pl.mt, "
-        "CASE WHEN pl.mid IS NOT NULL THEN 'gr_plan' WHEN pl.id IS NULL AND lb.mid IS NOT NULL THEN 't_label' END AS ms "
-        # Duong nhan chi noi khi KHONG co dong ke hoach: lan kiem ke hoach co nhieu dong nhan (tester B03f2b-2, t1) se
-        # nhan dong o day trong khi core ra 1 dong -> --check SAI gia
+        # Duong nhan chi noi khi KHONG co dong ke hoach (lb.* NULL khi co ke hoach): lan kiem ke hoach co nhieu dong
+        # nhan (tester B03f2b-2, t1) se nhan dong o day trong khi core ra 1 dong -> --check SAI gia
+        "k AS (SELECT w.id, coalesce(pl.mc, lb.mc) AS mc, coalesce(pl.pc, lb.pc) AS pc, pl.mt, "
+        "CASE WHEN pl.mid IS NOT NULL THEN 'gr_plan' WHEN lb.mid IS NOT NULL THEN 't_label' END AS ms, "
+        "CASE WHEN pl.id IS NOT NULL THEN 'plan' WHEN lb.id IS NOT NULL THEN 'label' END AS ki, pl.gid AS pi, "
+        "lb.par, coalesce(pl.un, lb.un) AS un, coalesce(pl.mid, lb.mid) AS mid, coalesce(pl.mn, lb.mn) AS mn, pl.po "
         "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f "
         "AND pl.id IS NULL), "
-        "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms "
-        "FROM {s}.{t}), "
+        "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms, "
+        "inspect_kind AS ki, plan_id AS pi, parent_src_id AS par, unit AS un, material_id AS mid, material_name AS mn, "
+        "pur_order_no AS po FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(since=since, s=SCHEMA, t=INSP_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("id, mc, pc, mt, ms")))
+        .format(since=since, s=SCHEMA, t=INSP_TABLE, n=STOCK_KEY_SHOW,
+                cols=_show_cols("id, mc, pc, mt, ms, ki, pi, par, un, mid, mn, po")))
 
 
 def _check_inspection(db: str, bad_type: set, stats, factory: str = "") -> list:
@@ -1561,16 +1573,21 @@ def _check_inspection(db: str, bad_type: set, stats, factory: str = "") -> list:
     odd = sorted(k for k in kinds if k not in INSP_KINDS)
     if odd:
         errs.append("%s co inspect_kind la: %s" % (INSP_TABLE, ", ".join("%s (%d dong)" % (k, kinds[k]) for k in odd)))
-    rows = _psql(_insp_keys_sql(factory), db)
-    head = rows[0].split("|")
-    key_diff = (int(head[1]), int(head[2]))
-    only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
-    only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
-    if key_diff != (0, 0):
-        errs.append("%s lech phep tinh lai doc lap (src_id:material_code:partner_code:move_type:material_source): %d dong "
-                    "chi co o core%s; %d dong chi co o raw%s"
-                    % (INSP_TABLE, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "", key_diff[1],
-                       " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    # Kieu cot lech (vd material_id thanh text) da la loi o check_db; EXCEPT / so sanh bigint voi text se lam ca --check
+    # vang loi psql -> bo phep so doc lap va phep so ke hoach vs nhan (B03f2c, nhu fact_maintenance)
+    key_diff = drift = None
+    if INSP_TABLE not in bad_type:
+        rows = _psql(_insp_keys_sql(factory), db)
+        head = rows[0].split("|")
+        key_diff = (int(head[1]), int(head[2]))
+        only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+        only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+        if key_diff != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (src_id:material_code:partner_code:move_type:material_source:"
+                        "inspect_kind:plan_id:parent_src_id:unit:material_id:material_name:pur_order_no): %d dong chi co o "
+                        "core%s; %d dong chi co o raw%s"
+                        % (INSP_TABLE, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "", key_diff[1],
+                           " (%s)" % ", ".join(only_raw) if only_raw else ""))
     # Nhap mua ma khong ra NCC: raw 20/09 0 dong ca hai nha may; san xuat khong co NCC la dung
     by_move = {}
     for row in _psql("SELECT coalesce(move_type, '<NULL>') || '|' || count(*) || '|' || count(partner_code) FROM %s.%s "
@@ -1582,21 +1599,22 @@ def _check_inspection(db: str, bad_type: set, stats, factory: str = "") -> list:
         log.warning("  %s %d lan kiem nhap mua khong ra NCC", INSP_TABLE, no_partner)
     # Duong ke hoach vs nhan cua cac lan nhap theo ke hoach do: raw 20/09 lech vat tu 0, lech NCC 0. Lech -> MES ghi
     # nhan khac vat tu/NCC ke hoach; kho van giu vat tu ke hoach (luat 23/09), chi dem de nguoi doc biet.
-    r = _psql("WITH lm AS (SELECT DISTINCT g.i_gr_plan_id AS pid, dt.i_material_id AS mid, pt.i_code AS pc "
-              "FROM public.t_good_receipt_result g JOIN public.t_label l ON l.label_id = g.label_id "
-              "AND l.i_factory_code = g.label_factory_code JOIN public.t_label_detail dt "
-              "ON dt.label_detail_id = l.label_detail_id AND dt.i_factory_code = l.label_detail_factory_code "
-              "LEFT JOIN public.t_partner_code pt ON pt.i_partner_code_id = dt.i_supplier_id "
-              "AND pt.i_factory_code = dt.supplier_factory_code WHERE g.gr_plan_factory_code = {f}) "
-              "SELECT count(DISTINCT c.src_id) FILTER (WHERE lm.pid IS NOT NULL) || '|' "
-              "|| count(DISTINCT c.src_id) FILTER (WHERE lm.mid IS DISTINCT FROM c.material_id AND lm.pid IS NOT NULL) "
-              "|| '|' || count(DISTINCT c.src_id) FILTER (WHERE c.partner_code IS NOT NULL AND lm.pc IS NOT NULL "
-              "AND lm.pc <> c.partner_code) FROM {s}.{t} c LEFT JOIN lm ON lm.pid = c.plan_id "
-              "WHERE c.inspect_kind = 'plan'".format(f=lr._lit(factory), s=SCHEMA, t=INSP_TABLE), db)[0].split("|")
-    drift = tuple(int(x) for x in r)
-    if drift[1] or drift[2]:
-        log.warning("  %s %d/%d lan kiem theo ke hoach co nhan nhap khac vat tu, %d khac NCC (giu vat tu ke hoach)",
-                    INSP_TABLE, drift[1], drift[0], drift[2])
+    if INSP_TABLE not in bad_type:
+        r = _psql("WITH lm AS (SELECT DISTINCT g.i_gr_plan_id AS pid, dt.i_material_id AS mid, pt.i_code AS pc "
+                  "FROM public.t_good_receipt_result g JOIN public.t_label l ON l.label_id = g.label_id "
+                  "AND l.i_factory_code = g.label_factory_code JOIN public.t_label_detail dt "
+                  "ON dt.label_detail_id = l.label_detail_id AND dt.i_factory_code = l.label_detail_factory_code "
+                  "LEFT JOIN public.t_partner_code pt ON pt.i_partner_code_id = dt.i_supplier_id "
+                  "AND pt.i_factory_code = dt.supplier_factory_code WHERE g.gr_plan_factory_code = {f}) "
+                  "SELECT count(DISTINCT c.src_id) FILTER (WHERE lm.pid IS NOT NULL) || '|' "
+                  "|| count(DISTINCT c.src_id) FILTER (WHERE lm.mid IS DISTINCT FROM c.material_id AND lm.pid IS NOT NULL) "
+                  "|| '|' || count(DISTINCT c.src_id) FILTER (WHERE c.partner_code IS NOT NULL AND lm.pc IS NOT NULL "
+                  "AND lm.pc <> c.partner_code) FROM {s}.{t} c LEFT JOIN lm ON lm.pid = c.plan_id "
+                  "WHERE c.inspect_kind = 'plan'".format(f=lr._lit(factory), s=SCHEMA, t=INSP_TABLE), db)[0].split("|")
+        drift = tuple(int(x) for x in r)
+        if drift[1] or drift[2]:
+            log.warning("  %s %d/%d lan kiem theo ke hoach co nhan nhap khac vat tu, %d khac NCC (giu vat tu ke hoach)",
+                        INSP_TABLE, drift[1], drift[0], drift[2])
     by_result = {}
     for row in _psql("SELECT coalesce(qc_result, '<NULL>') || '|' || count(*) FROM %s.%s GROUP BY qc_result "
                      "ORDER BY qc_result" % (SCHEMA, INSP_TABLE), db):
@@ -1616,9 +1634,10 @@ def _check_inspection(db: str, bad_type: set, stats, factory: str = "") -> list:
                      inspection_by_move=by_move, inspection_purchase_no_partner=no_partner, inspection_label_drift=drift)
     log.info("  %s theo qc_result: %s", INSP_TABLE, ", ".join("%s %d" % kv for kv in sorted(by_result.items())) or "-")
     log.info("  %s theo loai: %s; nguon vat tu: %s; theo move_type (dong/co NCC): %s; ke hoach vs nhan nhap (co nhan/"
-             "khac vat tu/khac NCC): %d/%d/%d", INSP_TABLE, ", ".join("%s %d" % kv for kv in sorted(kinds.items())) or "-",
+             "khac vat tu/khac NCC): %s", INSP_TABLE, ", ".join("%s %d" % kv for kv in sorted(kinds.items())) or "-",
              ", ".join("%s %d" % kv for kv in sorted(msrc.items())) or "-",
-             ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(by_move.items())) or "-", *drift)
+             ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(by_move.items())) or "-",
+             "%d/%d/%d" % drift if drift else "? (kieu cot lech)")
     return errs
 
 
