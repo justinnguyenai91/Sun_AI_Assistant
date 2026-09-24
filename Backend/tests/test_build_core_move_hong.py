@@ -464,6 +464,36 @@ def docker_part():
               len(dq(e)) == 1 and any(LABEL_DUP_HINT in x for x in lg))
         q("DELETE FROM public.t_label WHERE ctid = (SELECT max(ctid) FROM public.t_label WHERE label_id = 960)")
         check("sau (v6j) TMS sach", run() == 0 and move_errs(db, "FAC01") == [])
+        # (v6k) tester B03e2g: dem trung theo (label_id, NHA MAY) — cung label_id khac nha may khong phai trung; nhan
+        # DELETED trung van dem (ca core_80 lan phep doc lap noi moi trang thai); 3 dong cung khoa = 1 cap; nhan khong
+        # dung toi cung dem. Khong bao gio SAI. Ghi nhan them: t_label trung nhan dong fact_stock_onhand -> --check SAI.
+        blk("(v6k)")
+        insert(db, "t_label", "DJVN1", label_id=960, label_no="TL960_DJ", i_state="RUNNING")
+        run()
+        st = {}
+        e, lg = logs_of(lambda: move_errs(db, "FAC01", st))
+        check("(v6k) cung label_id khac nha may -> 0 cap, sach %s / %s" % (e, [x for x in lg if "t_label" in x]),
+              e == [] and st.get("move_label_raw_dup") == 0 and any(LABEL_DUP_LOG % 0 in x for x in lg)
+              and not any(LABEL_DUP_HINT in x for x in lg))
+        q("DELETE FROM public.t_label WHERE label_id = 960 AND i_factory_code = 'DJVN1'")
+        insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="DELETED")
+        insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="DELETED")
+        insert(db, "t_label", "FAC01", label_id=99001, label_no="X1", i_state="RUNNING")
+        insert(db, "t_label", "FAC01", label_id=99001, label_no="X1", i_state="RUNNING")
+        run()
+        st = {}
+        e, lg = logs_of(lambda: mv(move_errs(db, "FAC01", st)))
+        check("(v6k) 3 dong 960 (2 DELETED) + 99001 x2 -> 2 cap, khong SAI, khong goi y %s / %s"
+              % (e, [x for x in lg if "t_label" in x]),
+              e == [] and st.get("move_label_raw_dup") == 2 and any(LABEL_DUP_LOG % 2 in x for x in lg)
+              and not any(LABEL_DUP_HINT in x for x in lg))
+        e_all = bc.check_db(db, "FAC01")
+        oh = [x for x in e_all if x.startswith("fact_stock_onhand")]
+        check("(v6k) ghi nhan: t_label trung nhan dong onhand -> --check onhand SAI %s" % [x[:160] for x in oh[:3]],
+              len(oh) > 0)
+        q("DELETE FROM public.t_label WHERE label_id = 99001 OR (label_id = 960 AND i_state = 'DELETED')")
+        check("sau (v6k) TMS sach", run() == 0 and move_errs(db, "FAC01") == []
+              and not [x for x in bc.check_db(db, "FAC01") if x.startswith("fact_stock_onhand")])
         # DJVN: ngay lay tu sm cat theo moc (16:59 UTC 31/05 = 23:59 VN -> cat; 17:00 UTC = 01/06 VN -> giu); xuat
         # thieu ngay ghi 04/2026 -> ngay tu luc ghi -> cat (nhu 137887/137888)
         dg(305, label_id=970, **miss)
@@ -503,6 +533,22 @@ def docker_part():
               not [x for x in e if "!=" in x] and len(dq(e)) == 1 and "GR:306:" in dq(e)[0])
         bc.build_db(DJ, "DJVN1")
         check("sau (v6) sach", move_errs(DJ, "DJVN1") == [])
+        # (v6k) tester B03e2g: log dem t_label trung co o ca DB DJVN; trung o nhan cua dong bi moc cat cung dem, khong SAI
+        st = {}
+        e, lg = logs_of(lambda: move_errs(DJ, "DJVN1", st))
+        check("(v6k) DJVN log 0 cap %s" % [x for x in lg if "t_label" in x],
+              e == [] and st.get("move_label_raw_dup") == 0 and any(LABEL_DUP_LOG % 0 in x for x in lg))
+        insert(DJ, "t_label", "DJVN1", label_id=970, label_no="TL970", i_state="RUNNING")
+        insert(DJ, "t_label", "DJVN1", label_id=970, label_no="TL970", i_state="RUNNING")
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e, lg = logs_of(lambda: mv(move_errs(DJ, "DJVN1", st)))
+        check("(v6k) DJVN nhan 970 (dong 305 bi moc cat) trung -> 1 cap, khong SAI %s / %s"
+              % (e, [x for x in lg if "t_label" in x]),
+              e == [] and st.get("move_label_raw_dup") == 1 and any(LABEL_DUP_LOG % 1 in x for x in lg))
+        lr.psql("DELETE FROM public.t_label WHERE label_id = 970", DJ)
+        bc.build_db(DJ, "DJVN1")
+        check("sau (v6k) DJVN sach", move_errs(DJ, "DJVN1") == [])
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

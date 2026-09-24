@@ -296,6 +296,52 @@ def docker_part():
         q("DELETE FROM public.t_md_daily_workforce_info WHERE i_daily_workforce_info_id IN (20005, 20006)")
         bc.build_db(db, "FAC01")
         check("(w10) bo dong thieu nguoi, dung lai -> sach", errs() == [] and rows() == good)
+
+        # (w11) tester B27e: nguoi NULL o line x ngay chi co minh no (headcount 0, src_rows 1, doc lap khop); bang raw
+        # qua loc rong (0 / 0, khong vang loi); DJVN: dong NULL truoc moc 31/05 KHONG dem, 01/06 dem.
+        blk("(w11)")
+        wf(20007, i_line_id=2, i_work_date="2026-09-18", i_hr_employee_id=None, i_employee_info_code=None)
+        bc.build_db(db, "FAC01")
+        st = {}
+        e, lg = logs_of(lambda: bc.check_db(db, "FAC01", st))
+        check("(w11) line x ngay chi co nguoi NULL -> 0 nguoi / 1 dong, log 1/5, khong SAI %s / %s / %s"
+              % (rows(), wf_errs(e), [x for x in lg if "i_hr_employee_id" in x]),
+              rows() == good + ",2:L02:2026-09-18:0:1" and wf_errs(e) == []
+              and any(EMP_NULL_LOG % (1, 5) in x for x in lg) and st.get("wf_employee_null") == (1, 5))
+        q("DELETE FROM public.t_md_daily_workforce_info WHERE i_daily_workforce_info_id = 20007")
+        q("UPDATE public.t_md_daily_workforce_info SET i_state = 'DELETED' WHERE i_daily_workforce_info_id IN "
+          "(20000, 20001, 20002, 20003)")
+        bc.build_db(db, "FAC01")
+        st = {}
+        try:
+            e, lg = logs_of(lambda: bc.check_db(db, "FAC01", st))
+            boom = None
+        except Exception as ex:  # noqa: BLE001
+            e, lg, boom = [], [], ex
+        check("(w11) raw qua loc rong -> log 0 / 0, khong vang loi %s / %s / %s"
+              % (boom, wf_errs(e), [x for x in lg if "i_hr_employee_id" in x]),
+              boom is None and any(EMP_NULL_LOG % (0, 0) in x for x in lg) and st.get("wf_employee_null") == (0, 0))
+        q("UPDATE public.t_md_daily_workforce_info SET i_state = 'RUNNING' WHERE i_daily_workforce_info_id IN "
+          "(20000, 20001, 20002, 20003)")
+        bc.build_db(db, "FAC01")
+        check("(w11) FAC01 dung lai -> sach", errs() == [] and rows() == good)
+        wf(21003, DJ, "DJVN1", i_work_date="2026-05-31", i_hr_employee_id=None, i_employee_info_code=None)
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e, lg = logs_of(lambda: bc.check_db(DJ, "DJVN1", st))
+        check("(w11) DJVN NULL truoc moc 31/05 -> log 0/2 %s / %s" % (wf_errs(e), [x for x in lg if "i_hr_employee_id" in x]),
+              wf_errs(e) == [] and any(EMP_NULL_LOG % (0, 2) in x for x in lg) and st.get("wf_employee_null") == (0, 2))
+        wf(21004, DJ, "DJVN1", i_work_date="2026-06-01", i_hr_employee_id=None, i_employee_info_code=None)
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e, lg = logs_of(lambda: bc.check_db(DJ, "DJVN1", st))
+        check("(w11) DJVN NULL 01/06 -> log 1/3, headcount 2 %s / %s / %s"
+              % (rows(DJ), wf_errs(e), [x for x in lg if "i_hr_employee_id" in x]),
+              rows(DJ) == "1:L01:2026-06-01:2:3" and wf_errs(e) == []
+              and any(EMP_NULL_LOG % (1, 3) in x for x in lg) and st.get("wf_employee_null") == (1, 3))
+        lr.psql("DELETE FROM public.t_md_daily_workforce_info WHERE i_daily_workforce_info_id IN (21003, 21004)", DJ)
+        bc.build_db(DJ, "DJVN1")
+        check("(w11) DJVN dung lai -> sach", wf_errs(bc.check_db(DJ, "DJVN1")) == [] and rows(DJ) == "1:L01:2026-06-01:2:2")
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
