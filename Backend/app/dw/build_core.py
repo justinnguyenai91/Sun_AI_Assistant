@@ -2170,6 +2170,16 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
         errs.append("%s lech phep tinh lai doc lap (kind:src_id:vat tu:move_type:qty:ngay:nguon qty:so nhan): %d dong chi co o core%s; "
                     "%d dong chi co o raw%s" % (t, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
                                                 " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    # B03e2g: t_label khong co PK/UNIQUE. Cap (label_id, nha may) trung thi core_80 lan phep tren cung noi ra 2 dong roi
+    # moi ben tu giu mot -> co the chon label_no khac nhau, lech tren la gia. Chi LOG (raw 20/09 ky vong 0 ca hai nha
+    # may) de nguoi doc tach lech gia do nhan trung voi lech that; khong dem theo DELETED vi ca hai ben noi moi trang thai.
+    label_raw_dup = int(_psql("SELECT count(*) FROM (SELECT 1 FROM public.t_label GROUP BY label_id, i_factory_code "
+                              "HAVING count(*) > 1) x", db)[0])
+    (log.warning if label_raw_dup else log.info)("  %s: raw t_label %d cap (label_id, i_factory_code) trung", t,
+                                                 label_raw_dup)
+    if label_raw_dup and (n_core or n_raw):
+        log.warning("  %s: lech phep tinh lai doc lap o tren co the do t_label trung (%d cap) — xem dong nhap co so nhan "
+                    "lay tu t_label truoc khi coi la lech that", t, label_raw_dup)
     # Nguon so luong (B03e2b): 'result' / 'stock_movement' (nhap thieu so luong lay tu ban ghi ton cua nhan) / NULL
     qsrc = {}
     for row in _psql("SELECT coalesce(kind, '<NULL>') || '|' || coalesce(qty_source, '<NULL>') || '|' || count(*) "
@@ -2269,7 +2279,7 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,
                      move_nonpositive=nonpos, move_object_type_odd=odd_type, move_gi_dup=gi_dup, move_label_over=over,
                      move_label_diff=label_diff, move_qty_source=qsrc, move_gr_date_vs_sm=date_vs_sm,
-                     move_gi_date_from_log=gi_log_date)
+                     move_gi_date_from_log=gi_log_date, move_label_raw_dup=label_raw_dup)
     return errs
 
 

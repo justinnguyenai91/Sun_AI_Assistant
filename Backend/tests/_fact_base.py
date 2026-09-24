@@ -6,6 +6,7 @@ start_db() trong khoi try/finally cua minh va tu `docker rm -f -v` dung ten cont
 Tach ra vi bo fact hong mot file mat ~30 phut (moi lan --check ~9 giay); hai file chay song song trong
 run_all, moi file mot container rieng.
 """
+import logging
 import os
 import secrets
 import subprocess
@@ -32,6 +33,32 @@ def docker_ok():
         return sh(["docker", "image", "inspect", IMAGE], timeout=20).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+class _LogCap(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.msgs = []
+
+    def emit(self, record):
+        self.msgs.append(record.getMessage())
+
+
+def logs_of(fn):
+    """Chay fn(), tra (ket qua, cac dong log INFO+ cua build_core). Cac bo dat root CRITICAL de log khong ngap man
+    hinh -> phai mo muc INFO rieng cho logger build_core va tat lan truyen (khong in ra stdout) trong luc bat."""
+    h, lg = _LogCap(), bc.log
+    old = (lg.level, lg.propagate)
+    lg.addHandler(h)
+    lg.setLevel(logging.INFO)
+    lg.propagate = False
+    try:
+        out = fn()
+    finally:
+        lg.removeHandler(h)
+        lg.setLevel(old[0])
+        lg.propagate = old[1]
+    return out, h.msgs
 
 
 def restore_env(saved):

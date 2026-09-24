@@ -24,7 +24,8 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 
-from _fact_base import ENV_KEYS, FIXTURE, IMAGE, Clock, Env, docker_ok, insert, restore_env, sh, start_db  # noqa: E402
+from _fact_base import (ENV_KEYS, FIXTURE, IMAGE, Clock, Env, docker_ok, insert, logs_of, restore_env, sh,  # noqa: E402
+                        start_db)
 
 logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
 fails = 0
@@ -34,6 +35,8 @@ blk = CLOCK.blk
 n_checks = 0
 DJ = "raw_djvn_20260918"
 SENT = "CANHGAC_" + secrets.token_hex(4)
+LABEL_DUP_LOG = "raw t_label %d cap (label_id, i_factory_code) trung"
+LABEL_DUP_HINT = "co the do t_label trung"
 
 
 def check(name, cond):
@@ -394,8 +397,10 @@ def docker_part():
         insert(db, "t_label", "FAC01", label_id=965, label_no="TL965", i_state="RUNNING")
         rc = run()
         st = {}
-        e = move_errs(db, "FAC01", st)
+        e, lg = logs_of(lambda: move_errs(db, "FAC01", st))
         check("(v6) dung 0, --check sach %s" % e, rc == 0 and e == [])
+        check("(v6) t_label sach -> log 0 cap trung %s" % [x for x in lg if "t_label" in x],
+              any(LABEL_DUP_LOG % 0 in x for x in lg) and st.get("move_label_raw_dup") == 0)
         got = q("SELECT concat_ws(':', src_id, coalesce(date::text, '-'), coalesce(qty::text, '-'), "
                 "coalesce(label_no, '-'), coalesce(qty_source, '-')) FROM mes_core.fact_stock_move "
                 "WHERE kind = 'GR' AND src_id BETWEEN 120 AND 125 ORDER BY src_id")
@@ -440,6 +445,25 @@ def docker_part():
         check("(v6h) khu nhan o sm sai (giu id lon nhat) -> 123 lay so 77, doc lap SAI %s" % e,
               len(dq(e)) == 1 and "GR:123:M2:purchase:77.000000:2026-09-20:stock_movement" in dq(e)[0])
         check("sau (v6) TMS sach", run() == 0 and move_errs(db, "FAC01") == [])
+        # (v6j) B03e2g: t_label khong co PK/UNIQUE -> 2 dong cung (label_id, factory) nhan dong o CA core_80 lan phep doc
+        # lap, moi ben tu chon mot so nhan. Cung so nhan thi van sach; --check chi LOG so cap trung (khong SAI), va khi
+        # phep doc lap lech thi in them goi y de nguoi doc khong nham voi lech that.
+        # core_90 cung noi t_label -> fact_stock_onhand nhan dong va --check onhand SAI (loi "... t_stock_movement ..."
+        # lot qua bo loc "stock_move") — dung, nhung khong phai viec cua ca nay nen bo ra.
+        mv = lambda e: [x for x in e if not x.startswith("fact_stock_onhand")]  # noqa: E731
+        insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="RUNNING")
+        run()
+        st = {}
+        e, lg = logs_of(lambda: mv(move_errs(db, "FAC01", st)))
+        check("(v6j) t_label trung 1 cap -> log 1, khong SAI %s / %s" % (e, [x for x in lg if "t_label" in x]),
+              e == [] and any(LABEL_DUP_LOG % 1 in x for x in lg) and st.get("move_label_raw_dup") == 1
+              and not any(LABEL_DUP_HINT in x for x in lg))
+        q("UPDATE mes_core.fact_stock_move SET label_no = 'SUA_TAY' WHERE kind = 'GR' AND src_id = 120")
+        e, lg = logs_of(lambda: mv(move_errs(db, "FAC01")))
+        check("(v6j) t_label trung + doc lap lech -> SAI kem goi y %s" % [x for x in lg if "t_label" in x],
+              len(dq(e)) == 1 and any(LABEL_DUP_HINT in x for x in lg))
+        q("DELETE FROM public.t_label WHERE ctid = (SELECT max(ctid) FROM public.t_label WHERE label_id = 960)")
+        check("sau (v6j) TMS sach", run() == 0 and move_errs(db, "FAC01") == [])
         # DJVN: ngay lay tu sm cat theo moc (16:59 UTC 31/05 = 23:59 VN -> cat; 17:00 UTC = 01/06 VN -> giu); xuat
         # thieu ngay ghi 04/2026 -> ngay tu luc ghi -> cat (nhu 137887/137888)
         dg(305, label_id=970, **miss)
