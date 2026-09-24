@@ -1441,6 +1441,32 @@ CREATE TABLE public.t_label_detail (
 
 
 --
+-- Name: t_user_action_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_user_action_log (
+    i_user_action_log_id uuid NOT NULL,
+    i_action_date character varying(255),
+    i_action_type character varying(255),
+    additional_info text,
+    i_end_time_request timestamp without time zone,
+    i_group_page_id character varying(255),
+    i_method character varying(255),
+    i_page_id character varying(255),
+    i_param text,
+    i_popup_id character varying(255),
+    i_remote_address character varying(255),
+    i_request_id character varying(255),
+    i_start_time_request timestamp without time zone,
+    i_table_id character varying(255),
+    i_time_request bigint,
+    i_url character varying(255),
+    i_user_id character varying(255),
+    i_widget_id character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

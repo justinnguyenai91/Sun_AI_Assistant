@@ -73,10 +73,10 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("9 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
-                                        "fact_work_calendar", "fact_inspection", "fact_defect",
-                                        "fact_stock_month", "fact_stock_move", "fact_stock_onhand"))
-check("16 bang tat ca", len(bc.ALL_TABLES) == 16 and len(set(bc.ALL_TABLES)) == 16)
+check("10 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+                                         "fact_work_calendar", "fact_inspection", "fact_user_action", "fact_defect",
+                                         "fact_stock_month", "fact_stock_move", "fact_stock_onhand"))
+check("17 bang tat ca", len(bc.ALL_TABLES) == 17 and len(set(bc.ALL_TABLES)) == 17)
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -128,7 +128,9 @@ check("DATE_HINT la lenh dan-la-chay cho ca 7 cot ngay (ca work_date cua lich, n
       and ("t_md_work_calendar_summary", "i_work_calendar_summary_id", "work_date") in bc.DATE_COLS
       and ("t_good_receipt_result", "gr_result_id", "i_good_receipt_date") in bc.DATE_COLS
       and ("t_good_issue_result", "gi_result_id", "i_good_issue_date") in bc.DATE_COLS
-      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 11
+      # B03f2a: ngay VN cua nhat ky thao tac cung la chuoi ep ::date
+      and ("t_user_action_log", "i_user_action_log_id", "i_action_date") in bc.DATE_COLS
+      and bc.DATE_HINT.count("docker exec -i sun_dw psql") == 12
       and "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" in bc.DATE_HINT)
 # B03e1: bon bang ton co cot thang 'YYYY-MM' -> lenh tim dung regex THANG, va regex do la dung chuoi
 # core_70 dung de chan (lech nhau thi lenh goi y khong tim ra dong lam hong lan dung)
@@ -156,14 +158,15 @@ files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
-                "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql", "core_99_swap.sql"])
+                "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql", "core_95_user_action.sql",
+                "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 12 file", len(files) == 12 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 13 file", len(files) == 13 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -180,8 +183,8 @@ created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
-# cau ngoai)
-check("16 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 18)
+# cau ngoai) -> 19 lan cho 17 bang
+check("17 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 19)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -217,7 +220,11 @@ check("FORBIDDEN_BY_TABLE chi tro bang co that", set(bc.FORBIDDEN_BY_TABLE) <= s
 check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
       not any(v & bc.FORBIDDEN_COLUMNS for v in bc.FORBIDDEN_BY_TABLE.values()))
 # B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
-check("FORBIDDEN_BY_TABLE du 23 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 23
+# B03f2a: +6 ten cua nhat ky thao tac (URL, MAC, request id — chu san pham 21/09)
+check("FORBIDDEN_BY_TABLE du 29 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 29
+      and {"i_url", "url", "url_pattern", "mac", "mac_address", "i_request_id"}
+      == bc.FORBIDDEN_BY_TABLE.get("fact_user_action")
+      and {"i_param", "additional_info", "i_remote_address"} <= bc.FORBIDDEN_COLUMNS
       and {"gr_pic", "last_gi_pic", "i_usr_log_i", "i_usr_log_u", "re_print_reason", "remark", "reason"}
       == bc.FORBIDDEN_BY_TABLE.get("fact_stock_onhand")
       and {"currency", "exchangerate", "i_exchange_rate", "i_nat_currency", "html_content", "remark", "teco_remark",
@@ -342,6 +349,41 @@ check("insp cot so luong numeric, qc_result giu ma, remark qua clean_text",
       and "mes_core_new.clean_text(i.remark) as remark" in _insp and "i.inspection_time::date as date" in _insp)
 check("insp khong lay danh tinh nguoi kiem", not re.search(r"user_id|user_factory_code|i_usr_log", _insp))
 check("insp chi khoa bat buoc (raw that co dong thieu ngay/so luong)", bc.FACT_NOT_NULL["fact_inspection"] == ("src_id",))
+# B03f2a: nhat ky thao tac
+_ua = re.sub(r"\s+", " ", _code_of("core_95_user_action.sql"))
+check("ua loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _ua)] == [":ua_filter"]
+      and bc.FACT_SOURCE["fact_user_action"] == ("t_user_action_log", "u")
+      and bc.UA_FILTER == "u.i_user_action_log_id IS NOT NULL" and "i_state" not in bc.UA_FILTER)
+# Ngay VN do MES ghi, KHONG start_time::date (UTC: request 17..23 gio UTC la ngay hom sau o VN)
+check("ua date tu i_action_date, start_time giu nguyen UTC, ms la so MES",
+      "u.i_action_date::date as date" in _ua and "u.i_start_time_request as start_time" in _ua
+      and not re.search(r"i_start_time_request\s*::\s*date|i_start_time_request\s*\+", _ua)
+      and "u.i_time_request as ms" in _ua and "i_end_time_request" not in _ua)
+check("ua cot da chot (email nguoi dung, trang, widget, method, action)",
+      all(("u.%s as %s" % kv) in _ua for kv in (("i_user_action_log_id", "src_id"), ("i_user_id", "user_id"),
+                                                ("i_page_id", "page_id"), ("i_group_page_id", "group_page_id"),
+                                                ("i_widget_id", "widget_id"), ("i_method", "method"),
+                                                ("i_action_type", "action_type"))))
+# Chu san pham 21/09: khong URL, khong MAC; khong tham so / thong tin them / dia chi may / request id / popup / table
+check("ua khong lay URL/MAC/tham so/dia chi may/request id",
+      not re.search(r"url|mac|i_param|additional_info|i_remote_address|i_request_id|i_popup_id|i_table_id", _ua))
+check("ua index theo ngay va nguoi dung", "create index on mes_core_new.fact_user_action (date);" in _ua
+      and "create index on mes_core_new.fact_user_action (user_id);" in _ua)
+check("ua khoa/ngay/nguoi/moc bat buoc, page_id KHONG (TMS NULL 76%)",
+      bc.FACT_NOT_NULL["fact_user_action"] == ("src_id", "date", "user_id", "start_time")
+      and bc.EXPECTED_TYPES["fact_user_action.date"] == {"date"}
+      and bc.EXPECTED_TYPES["fact_user_action.ms"] == {"bigint"}
+      and "timestamp without time zone" in bc.EXPECTED_TYPES["fact_user_action.start_time"])
+# Phep tinh lai doc lap: khong muon bo loc / bieu thuc ngay / SQL cua lan dung; khong in email ra log
+_uc = bc._ua_keys_sql.__code__
+check("ua: --check doc lap khong dung fact_filter / UA_FILTER / FACT_DATE / core_95 %s" % (_uc.co_names,),
+      not {"fact_filter", "_fact_go_live", "go_live_cond", "UA_FILTER", "FACT_DATE", "FACT_SOURCE", "load_sql",
+           "SQL_DIR"} & set(_uc.co_names)
+      and not any("core_95" in c or "ua_filter" in c.lower() for c in _uc.co_consts
+                  if isinstance(c, str) and c != bc._ua_keys_sql.__doc__))
+check("ua: --check khong in email (cot hien thi khong co em/user_id)",
+      "em" not in [c.strip() for c in re.findall(r"_show_cols\(\"([^\"]*)\"\)", inspect.getsource(bc._ua_keys_sql))[0]
+                   .split(",")])
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())
@@ -435,13 +477,14 @@ bc.GO_LIVE_MONTH.update(_gl0)
 # ngay cua chinh dong, ngay NULL di qua; bieu thuc ngay phai trung cot `date` trong SQL.
 _BASE = {"fact_production_order": bc.PO_FILTER, "fact_production_scan": bc.SCAN_FILTER,
          "fact_defect": bc.DEFECT_FILTER, "fact_loss_time": bc.LOSS_FILTER, "fact_work_calendar": bc.CAL_FILTER,
-         "fact_inspection": bc.INSP_FILTER}
+         "fact_inspection": bc.INSP_FILTER, "fact_user_action": bc.UA_FILTER}
 _DATE = {"fact_production_order": "o.i_plan_date::date", "fact_production_scan": "s.i_scan_date::date",
          "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)", "fact_loss_time": "l.loss_date::date",
-         "fact_work_calendar": "c.work_date::date", "fact_inspection": "i.inspection_time::date"}
-check("go-live: du 6 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
+         "fact_work_calendar": "c.work_date::date", "fact_inspection": "i.inspection_time::date",
+         "fact_user_action": "u.i_action_date::date"}
+check("go-live: du 7 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
 _sql_of = {"fact_production_order": _prod, "fact_production_scan": _prod, "fact_defect": _def,
-           "fact_loss_time": _loss, "fact_work_calendar": _cal, "fact_inspection": _insp}
+           "fact_loss_time": _loss, "fact_work_calendar": _cal, "fact_inspection": _insp, "fact_user_action": _ua}
 for _t, _e in _DATE.items():
     _col = "plan_date" if _t == "fact_production_order" else "date"
     check("go-live: %s cat theo dung bieu thuc cot %s trong SQL" % (_t, _col), ("%s as %s" % (_e, _col)) in _sql_of[_t])
@@ -1084,6 +1127,27 @@ def seed(db, fac):
     #  duoc lay: noi thieu cot nha may se ra M1
     lab(9007, 9107, label_detail_factory_code="FAC02")
     det(9107, 40)
+    # Nhat ky thao tac (B03f2a). start_time la UTC, i_action_date la ngay VN do MES ghi. URL / request id mang chuoi
+    # canh gac (tham so / thong tin them / dia chi may tu nhan canh gac vi nam trong FORBIDDEN_COLUMNS):
+    #  11000 request 23:30 UTC ngay 16 = 06:30 ngay 17 o VN -> date 2026-09-17 (start_time::date se ra 16);
+    #  11001 khong gan trang, ms MES 500 nhung end - start 120 ms -> giu 500, chi dem;
+    #  11002 ngay 2026-05-31 -> TMS giu, DJVN bo (moc go-live);
+    #  11003 18:00 UTC ngay 31/05 = 01:00 ngay 01/06 o VN -> DJVN GIU (cat theo start_time::date se mat);
+    #  11004 MES ghi ngay 18 nhung start_time + 7 gio la ngay 17 (TMS that 25 dong) -> giu ngay MES, chi dem.
+    ua = lambda uid, **kw: ins("t_user_action_log", i_user_action_log_id="00000000-0000-0000-0000-%012d" % uid,  # noqa: E731
+                               **dict(dict(i_action_date="2026-09-17", i_start_time_request="2026-09-17 02:00",
+                                           i_end_time_request="2026-09-17 02:00:00.120", i_time_request=120,
+                                           i_user_id="nv1@dongjin.test", i_page_id="PG1", i_group_page_id="GP1",
+                                           i_widget_id="WG1", i_method="GET", i_action_type="SEARCH",
+                                           i_url="%s_i_url" % SENT, i_request_id="%s_i_request_id" % SENT,
+                                           i_popup_id="PP1", i_table_id="TB1"), **kw))
+    ua(11000, i_start_time_request="2026-09-16 23:30", i_end_time_request="2026-09-16 23:30:00.120")
+    ua(11001, i_page_id=None, i_time_request=500, i_method="POST", i_action_type="CREATE")
+    ua(11002, i_action_date="2026-05-31", i_start_time_request="2026-05-31 03:00",
+       i_end_time_request="2026-05-31 03:00:00.120")
+    ua(11003, i_action_date="2026-06-01", i_start_time_request="2026-05-31 18:00",
+       i_end_time_request="2026-05-31 18:00:00.120")
+    ua(11004, i_action_date="2026-09-18", i_user_id="nv2@dongjin.test")
 
 
 def snapshot(db):
@@ -1639,6 +1703,29 @@ def docker_part():
                   st.get("move_label_diff") == {"GR": (0, 0), "GI": (2, 0)}
                   and q("SELECT string_agg(src_id || ':' || material_code, ',' ORDER BY src_id) FROM "
                         "mes_core.fact_stock_move WHERE kind = 'GI'") == ["8100:M1,8101:M1"])
+            # Nhat ky thao tac (B03f2a): date = ngay VN cua MES, start_time giu UTC, ms giu so MES; DJVN bo 11002
+            ua02 = "" if fac == "DJVN1" else "11002:2026-05-31 03:00:00:2026-05-31:nv1@dongjin.test:PG1:GET:SEARCH:120,"
+            got = q("SELECT string_agg(right(src_id::text, 5)||':'||start_time||':'||date||':'||user_id||':'"
+                    "||coalesce(page_id,'-')||':'||method||':'||action_type||':'||ms, ',' ORDER BY src_id) "
+                    "FROM mes_core.fact_user_action")
+            check("%s nhat ky: ngay VN (khong start_time::date), moc go-live theo ngay VN, so MES %s" % (db, got),
+                  got == ["11000:2026-09-16 23:30:00:2026-09-17:nv1@dongjin.test:PG1:GET:SEARCH:120,"
+                          "11001:2026-09-17 02:00:00:2026-09-17:nv1@dongjin.test:-:POST:CREATE:500," + ua02 +
+                          "11003:2026-05-31 18:00:00:2026-06-01:nv1@dongjin.test:PG1:GET:SEARCH:120,"
+                          "11004:2026-09-17 02:00:00:2026-09-18:nv2@dongjin.test:PG1:GET:SEARCH:120"])
+            check("%s nhat ky: dung cot, khong URL/MAC/tham so/dia chi may/request id" % db,
+                  q("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
+                    "WHERE table_schema='mes_core' AND table_name='fact_user_action'")
+                  == ["factory,src_id,start_time,date,user_id,page_id,group_page_id,widget_id,method,action_type,ms"]
+                  and q("SELECT count(*) FROM public.t_user_action_log WHERE i_url LIKE %s AND i_param LIKE %s"
+                        % (lr._lit(SENT + "%"), lr._lit(SENT + "%"))) == ["5"])
+            um = {"2026-06": 1, "2026-09": 3} if fac == "DJVN1" else {"2026-05": 1, "2026-06": 1, "2026-09": 3}
+            check("%s nhat ky: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("ua_")}),
+                  st.get("ua_by_month") == um and st.get("ua_raw_by_month") == um and st.get("ua_key_diff") == (0, 0)
+                  and st.get("ua_tz_diff") == 1 and st.get("ua_ms_diff") == 1 and st.get("ua_users") == 2
+                  and st.get("ua_page_null") == 1
+                  and (st.get("fact_before_go_live") or {}).get("fact_user_action/t_user_action_log")
+                  == ({"2026-05": 1} if fac == "DJVN1" else None))
         check("khong dung tms_review", schemas("tms_review") == set())
         check("khong dung _loading", schemas("raw_tms_20260919_loading") == set())
         check("khong dung ban cu hon", schemas("raw_tms_20260917") == set())
@@ -1648,6 +1735,51 @@ def docker_part():
         check("dung lan 2 -> 0", bc.main(["--dest", tmp]) == 0)
         for db in dbs.values():
             check("%s lan 2 giong lan 1" % db, snapshot(db) == snap[db])
+
+        # B03f2a dot bien nhat ky thao tac (DJVN: co moc go-live)
+        dj = dbs["DJVN"]
+        # (u1) SQL lay ngay theo start_time::date (UTC) thay vi ngay VN -> --check doc lap phai SAI
+        sql_u1 = tempfile.mkdtemp(prefix="sun_test_ua_sql_")
+        try:
+            for f in bc.sql_files():
+                with open(f, encoding="utf-8") as fh:
+                    txt = fh.read()
+                if os.path.basename(f) == "core_95_user_action.sql":
+                    new = txt.replace("u.i_action_date::date           AS date", "u.i_start_time_request::date AS date")
+                    check("(u1) da doi bieu thuc ngay trong core_95", new != txt)
+                    txt = new
+                with open(os.path.join(sql_u1, os.path.basename(f)), "w", encoding="utf-8") as fh:
+                    fh.write(txt)
+            bc.build_db(dj, "DJVN1", sql_dir=sql_u1)
+        finally:
+            shutil.rmtree(sql_u1, ignore_errors=True)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(u1) date = start_time::date -> --check SAI %s" % errs,
+              any("fact_user_action lech phep tinh lai doc lap" in e for e in errs)
+              and any("fact_user_action con 1 dong ngay truoc moc" in e for e in errs))
+        # (u2) lan dung bo moc go-live cua nhat ky (--check van dung fact_filter that) -> SAI
+        _ff = bc.fact_filter
+        bc.fact_filter = lambda t, f: bc._fact_base(t) if t == "fact_user_action" else _ff(t, f)
+        try:
+            bc.build_db(dj, "DJVN1")
+        finally:
+            bc.fact_filter = _ff
+        errs = bc.check_db(dj, "DJVN1")
+        check("(u2) bo moc go-live -> --check SAI %s" % errs,
+              any("fact_user_action lech raw theo thang" in e and "2026-05 core 1 != raw 0" in e for e in errs)
+              and any("fact_user_action lech phep tinh lai doc lap" in e for e in errs)
+              and any("fact_user_action con 1 dong ngay truoc moc" in e for e in errs))
+        # (u3) sua tay core: doi email / ms, them cot URL -> SAI; loi khong duoc in email ra log
+        check("(u3) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        lr.psql("UPDATE mes_core.fact_user_action SET user_id = 'la@dongjin.test' WHERE right(src_id::text, 5) = '11004'", dj)
+        lr.psql("UPDATE mes_core.fact_user_action SET ms = ms + 1 WHERE right(src_id::text, 5) = '11000'", dj)
+        lr.psql("ALTER TABLE mes_core.fact_user_action ADD COLUMN url text", dj)
+        errs = bc.check_db(dj, "DJVN1")
+        check("(u3) sua tay email/ms, cot URL -> SAI %s" % errs,
+              any("fact_user_action lech phep tinh lai doc lap" in e and "2 dong chi co o core" in e for e in errs)
+              and any("cot cam" in e and "fact_user_action.url" in e for e in errs)
+              and not any("@" in e for e in errs))
+        check("(u3) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
 
         # --check bat: lech so dong, cot cam
         tms = dbs["TMS"]
@@ -1809,8 +1941,8 @@ def docker_part():
         check("mat bang raw -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
         check("sau loi chi con mes_core %s" % schemas(tms), schemas(tms) == {"mes_core"})
         check("sau loi ban cu nguyen", snapshot(tms) == before)
-        check("sau loi van du 16 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
-                                                    "WHERE table_schema='mes_core'", tms)) == 16)
+        check("sau loi van du 17 bang", len(lr.psql("SELECT table_name FROM information_schema.tables "
+                                                    "WHERE table_schema='mes_core'", tms)) == 17)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:
