@@ -25,9 +25,12 @@
 -- song thieu ca ba cung luc: TMS 10.122 / DJVN 73.577 (0 dong thieu mot phan). Ban ghi ton cua CHINH nhan do trong
 -- t_stock_movement co du: CTE `sm` = t_stock_movement qua :onhand_filter (cung bo loc voi core_90: bo DELETED),
 -- moi label_id giu dong id nho nhat (LOC TRUOC KHU SAU nhu core_90 — dong DELETED id nho hon khong gianh cho), noi
--- theo (label_id, label_factory_code). Khi dong result KHONG co so luong ma noi duoc sm:
+-- theo (label_id, label_factory_code). Khu theo label_id KHONG kem nha may vi moi DB raw chi chua MOT nha may; neu
+-- sau nay gop nhieu nha may vao mot DB thi phai khu theo (label_id, label_factory_code).
+-- Khi dong result KHONG co so luong ma noi duoc sm CO gr_qty:
 --   date     = (sm.gr_date + 7 gio)::date — gr_date la gio UTC (tien le core_95; raw 20/09 so voi ngay result o
---              dong co ca hai: +7 gio lech TMS 36 / DJVN 141 dong, khong cong lech 11.009 / 14.950)
+--              dong co ca hai, dem tren MOI dong song (chua cat moc): +7 gio lech TMS 36 / DJVN 141 dong, khong cong
+--              lech 11.009 / 14.950. --check dem SAU moc go-live nen DJVN in 131)
 --   qty      = sm.gr_qty::numeric
 --   label_no = t_label.label_no cua nhan (raw 20/09 co 100%)
 -- qty_source ghi so luong lay tu dau: 'result' (dong result co so), 'stock_movement' (lay tu sm), NULL (khong co ca
@@ -55,17 +58,18 @@ WITH sm AS (
     WHERE :onhand_filter
 ),
 r AS (
-    -- ban ghi ton chi thay the khi dong result thieu so luong VA noi duoc sm: ca ngay, so luong, so nhan cung
-    -- mot nguon (khong ghep ngay cua dong nay voi so luong cua dong kia)
+    -- ban ghi ton chi thay the khi dong result thieu so luong VA noi duoc sm CO so luong: ca ngay, so luong, so nhan
+    -- cung mot nguon (khong ghep ngay cua dong nay voi so luong cua dong kia). sm gr_qty NULL (raw 20/09: 0 dong) thi
+    -- khong thay gi: giu ngay/so nhan cua result, qty_source NULL — khong co dong 'stock_movement' ma qty NULL.
     SELECT r.gr_result_id, r.i_gr_plan_id, r.gr_plan_factory_code, r.label_id, r.lot_no,
            r.bin_id, r.bin_factory_code, r.i_dte_log_i, r.i_state,
-           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END AS mv_date,
-           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN sm.gr_qty::numeric
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END AS mv_date,
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL THEN sm.gr_qty::numeric
                 ELSE r.i_good_receipt_qty::numeric END AS mv_qty,
-           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL THEN tl.label_no
+           CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL THEN tl.label_no
                 ELSE r.label_no END AS mv_label_no,
            CASE WHEN r.i_good_receipt_qty IS NOT NULL THEN 'result'
-                WHEN sm.stock_movement_id IS NOT NULL THEN 'stock_movement' END::text AS qty_source,
+                WHEN sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL THEN 'stock_movement' END::text AS qty_source,
            row_number() OVER (PARTITION BY r.label_id ORDER BY r.gr_result_id) AS rn
     FROM public.t_good_receipt_result r
     LEFT JOIN sm

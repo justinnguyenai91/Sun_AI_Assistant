@@ -201,8 +201,8 @@ def docker_part():
         q("UPDATE mes_core.fact_stock_move SET qty = 6 WHERE kind = 'GR' AND src_id = 100")
         e = move_errs(db, "FAC01")
         check("(v2) sua qty -> chi phep doc lap bat, in hai chieu %s" % e,
-              len(e) == 1 and len(indep(e)) == 1 and "(GR:100:M2:purchase:6.000000:2026-09-01:result)" in e[0]
-              and "(GR:100:M2:purchase:5.000000:2026-09-01:result)" in e[0])
+              len(e) == 1 and len(indep(e)) == 1 and "(GR:100:M2:purchase:6.000000:2026-09-01:result:LB900)" in e[0]
+              and "(GR:100:M2:purchase:5.000000:2026-09-01:result:LB900)" in e[0])
         check("(v2) main --check -> 1", chk() == 1)
         run()
         q("UPDATE mes_core.fact_stock_move SET move_type = 'production' WHERE kind = 'GR' AND src_id = 100")
@@ -386,20 +386,35 @@ def docker_part():
         smv(db, "FAC01", 705, label_id=963, gr_date="2026-09-20 10:00", gr_qty=77)
         g(124, label_id=964)
         smv(db, "FAC01", 706, label_id=964, gr_date="2026-08-31 20:00", gr_qty=6)
+        # 125 (B03e2f): sm 707 SONG nhung gr_qty NULL -> KHONG thay the gi ca (dieu kien thay the can sm.gr_qty co so):
+        # date = ngay cua dong result (NULL), qty NULL, so nhan cua result (NULL), qty_source NULL — khong co dong
+        # 'stock_movement' ma qty NULL, va khong lay ngay sm (8/9) ghep voi qty rong. t_label TL965 khong duoc dung.
+        g(125, label_id=965, i_dte_log_i="2026-09-05 11:00", **miss)
+        smv(db, "FAC01", 707, label_id=965, gr_date="2026-09-08 03:00", gr_qty=None)
+        insert(db, "t_label", "FAC01", label_id=965, label_no="TL965", i_state="RUNNING")
         rc = run()
         st = {}
         e = move_errs(db, "FAC01", st)
         check("(v6) dung 0, --check sach %s" % e, rc == 0 and e == [])
         got = q("SELECT concat_ws(':', src_id, coalesce(date::text, '-'), coalesce(qty::text, '-'), "
                 "coalesce(label_no, '-'), coalesce(qty_source, '-')) FROM mes_core.fact_stock_move "
-                "WHERE kind = 'GR' AND src_id BETWEEN 120 AND 124 ORDER BY src_id")
-        check("(v6) ngay VN / so luong / so nhan / nguon tu sm %s" % got,
+                "WHERE kind = 'GR' AND src_id BETWEEN 120 AND 125 ORDER BY src_id")
+        check("(v6) ngay VN / so luong / so nhan / nguon tu sm; sm gr_qty NULL khong thay the %s" % got,
               got == ["120:2026-09-04:8.5:TL960:stock_movement", "121:2026-09-05:3:-:stock_movement",
-                      "122:-:-:-:-", "123:2026-09-07:2:-:stock_movement", "124:2026-09-01:5:LB124:result"])
+                      "122:-:-:-:-", "123:2026-09-07:2:-:stock_movement", "124:2026-09-01:5:LB124:result",
+                      "125:-:-:-:-"])
         check("(v6) stats nguon so luong %s" % st.get("move_qty_source"),
-              st.get("move_qty_source") == {"GR": {"result": 4, "stock_movement": 3, "<NULL>": 2}, "GI": {"result": 4}})
-        check("(v6) con thieu: 104 (khong co sm) + 122 (sm DELETED) %s" % st.get("move_missing"),
-              st.get("move_missing") == {"GR": {"2026-06": (1, 1), "2026-09": (1, 1)}})
+              st.get("move_qty_source") == {"GR": {"result": 4, "stock_movement": 3, "<NULL>": 3}, "GI": {"result": 4}})
+        check("(v6) con thieu: 104 (khong co sm) + 122 (sm DELETED) + 125 (sm gr_qty NULL) %s" % st.get("move_missing"),
+              st.get("move_missing") == {"GR": {"2026-06": (1, 1), "2026-09": (2, 2)}})
+        # B03e2f: phep doc lap so ca label_no -> sua tay so nhan la SAI
+        q("UPDATE mes_core.fact_stock_move SET label_no = 'SUA_TAY' WHERE kind = 'GR' AND src_id = 120")
+        e = move_errs(db, "FAC01")
+        check("(v6) sua tay label_no -> doc lap SAI %s" % e,
+              len([x for x in e if "lech phep tinh lai doc lap" in x]) == 1
+              and "GR:120:M2:purchase:8.500000:2026-09-04:stock_movement:SUA_TAY" in e[0]
+              and "GR:120:M2:purchase:8.500000:2026-09-04:stock_movement:TL960" in e[0])
+        run()
         check("(v6) ngay result vs ngay VN cua sm: 124 khop (20:00 UTC = 01/09 VN) %s" % (st.get("move_gr_date_vs_sm"),),
               st.get("move_gr_date_vs_sm") == (0, 1) and st.get("move_gi_date_from_log") == (0, 0))
         # dot bien: chi sua core_80, build_core giu nguyen -> phep doc lap phai bat

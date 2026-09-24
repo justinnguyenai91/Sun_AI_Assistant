@@ -693,7 +693,7 @@ for a, b, want in (("1.5", "1.5000001", False), ("1.5", "1.500002", True), ("NaN
 # B03e2a: nhap/xuat theo nhan
 _mv = re.sub(r"\s+", " ", _code_of("core_80_move.sql"))
 # B03e2b: nhap thieu so luong lay ngay tu sm (UTC + 7 gio), xuat thieu ngay lay ngay VN cua luc ghi
-_GR_DX = ("CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL "
+_GR_DX = ("CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL "
           "THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END")
 _GI_DX = "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"
 check("move: 2 nguon, bi danh, khoa, ngay da chot",
@@ -743,11 +743,12 @@ check("move: sm loc truoc khu sau, noi theo nhan + nha may",
       and "left join sm on sm.label_id = r.label_id and sm.label_factory_code = r.label_factory_code and sm.rn = 1"
       in _mv and _mv.count(":onhand_filter") == 1)
 check("move: thieu so luong -> ngay/qty/so nhan tu sm + t_label, qty_source",
-      _mv.count("case when r.i_good_receipt_qty is null and sm.stock_movement_id is not null then") == 3
+      _mv.count("case when r.i_good_receipt_qty is null and sm.stock_movement_id is not null and sm.gr_qty is not null "
+                "then") == 3
       and "then sm.gr_qty::numeric else r.i_good_receipt_qty::numeric end as mv_qty," in _mv
       and "then tl.label_no else r.label_no end as mv_label_no," in _mv
-      and "case when r.i_good_receipt_qty is not null then 'result' when sm.stock_movement_id is not null then "
-          "'stock_movement' end::text as qty_source," in _mv
+      and "case when r.i_good_receipt_qty is not null then 'result' when sm.stock_movement_id is not null and "
+          "sm.gr_qty is not null then 'stock_movement' end::text as qty_source," in _mv
       and "r.mv_qty as qty, r.qty_source," in _mv and "r.mv_label_no as label_no," in _mv
       and "g.gi_qty::numeric, case when g.gi_qty is not null then 'result' end::text," in _mv)
 # Nhan nhap khong trung: loc (CTE co :gr_filter) TRUOC, khu SAU; nhan NULL khong khu
@@ -788,6 +789,11 @@ check("move: --check doc lap co moc DJVN, loc DELETED truoc ::date",
       "WHERE x.dt IS NULL OR x.dt >= DATE '2026-06-01'" in _seen[0]
       and "WHERE i_state NOT IN ('DELETED')), gr1 AS MATERIALIZED" in _seen[0]
       and "x.dt >=" not in bc._move_keys_sql("FAC01"))
+# B03e2f: phep doc lap chi thay the khi sm co so luong (nhu core_80) va so ca label_no
+check("move: --check doc lap thay the khi sm.gr_qty co so, so label_no",
+      "gr0.q IS NULL AND sm.id IS NOT NULL AND sm.gq IS NOT NULL" in _seen[0]
+      and "kind, src_id, material_code, move_type, round(qty, 6) AS q, date AS dt, qty_source AS qs, label_no AS lab"
+          in _seen[0])
 # B03e3: ton theo nhan (anh chup t_stock_movement)
 _oh = re.sub(r"\s+", " ", _code_of("core_90_onhand.sql"))
 check("onhand: nguon, bang, ma trang thai",
