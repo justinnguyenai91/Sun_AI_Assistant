@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 13 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 15 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
   python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
@@ -58,6 +58,8 @@ for _stream in (sys.stdout, sys.stderr):
 # (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
 # (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py);
 # B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
+# B20d: sun_reader 1.310-1.372 s -> _lach; dung mes_core 1.139-1.159 s -> _khoa (nen chung _core_base.py);
+# dung may/lich/kiem 1.075-1.080 s -> _k + _lm. Con tren 60%: nhap/xuat kho ca hong, sun_core gop (chua tach).
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
 # moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau.
 UNIT = [
@@ -70,10 +72,12 @@ UNIT = [
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     ("Dựng mes_core", ["tests/test_build_core.py"], "nang"),
+    ("Dựng mes_core — --check/khóa/hết giờ", ["tests/test_build_core_khoa.py"], "nang"),
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng (lỗi/ca/bộ lọc)", ["tests/test_build_core_fact_hong_ij.py"], "nang"),
-    ("Dựng mes_core — dừng máy/lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_klm.py"], "nang"),
+    ("Dựng mes_core — dừng máy hỏng", ["tests/test_build_core_fact_hong_k.py"], "nang"),
+    ("Dựng mes_core — lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_lm.py"], "nang"),
     ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "nang"),
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
     ("Nhập/xuất kho — kiểm thử độc lập", ["tests/test_build_core_move_kiemthu.py"], "docker"),
@@ -89,6 +93,7 @@ UNIT = [
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
+    ("Role chỉ đọc sun_reader — lách quyền", ["tests/test_dw_reader_lach.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
@@ -404,6 +409,8 @@ def _sai_summary(results: list) -> list:
             continue
         out.append("  [%s]" % r["title"])
         out += ["    " + x for x in got]
+        # Chi dem dong `SAI `: n_sai la so dong SAI tren ca log, `got` con lan dong `CO LOI` (dong ket) -> tru
+        # dong CO LOI ra thi "con N dong SAI" moi dung. Dong CO LOI bi cat (qua SAI_SHOW_LINES) khong duoc bao o day.
         more = r.get("n_sai", 0) - sum(1 for x in got if x.startswith("SAI "))
         if more > 0:
             out.append("    ... con %d dong SAI nua (chi in %d dong dau)" % (more, SAI_SHOW_LINES))

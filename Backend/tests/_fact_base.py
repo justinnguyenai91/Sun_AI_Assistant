@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Nen chung cua hai bo ca hong fact (B03z): test_build_core_fact_hong.py va test_build_core_fact_hong_klm.py.
+"""Nen chung cua hai bo ca hong fact (B03z): test_build_core_fact_hong.py va test_build_core_fact_hong_k.py
+(B20d: them _lm, _ij va cac bo khac dung chung).
 
 Ma thuan: import khong chay gi, khong doi bien moi truong, khong tao container. Moi bo tu goi
 start_db() trong khoi try/finally cua minh va tu `docker rm -f -v` dung ten container do.

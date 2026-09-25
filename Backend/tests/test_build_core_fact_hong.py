@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Ca co tinh lam hong bang fact cua mes_core (B03b): nhan dong qua join, PO trung, qty/ngay rac, PO nha may
 khac / DELETED, conninfo, --check tren mes_core cu.
-B03z tach: dung may / lich / kiem tra (k, l, m) -> test_build_core_fact_hong_klm.py; ton cuoi ky (n) ->
+B03z tach: dung may / lich / kiem tra (k, l, m) -> test_build_core_fact_hong_klm.py (B20d: _k + _lm); ton cuoi ky (n) ->
 test_build_core_stock_hong.py. B20c tach (bo con 1.292 s > 15 phut): fact_defect / dem dung so loi / danh muc
 ca rong / bien loc rong (i, j, i6-7) -> test_build_core_fact_hong_ij.py. Nen chung (container, fixture, du lieu
 co ban, dong ho) o _fact_base.py.
