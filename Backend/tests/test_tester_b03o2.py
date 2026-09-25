@@ -164,5 +164,6 @@ if docker_ok():
 else:
     print("BO QUA phan docker: khong co docker / image")
 
-print("%s — %d/%d ca DAT" % ("DAT" if fails == 0 else "HONG", n - fails, n))
+# Dong ket theo mau run_all doc duoc ("DAT — 0 loi" / "CO LOI — N loi")
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
