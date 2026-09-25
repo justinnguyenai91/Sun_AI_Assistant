@@ -181,15 +181,18 @@ def compare(schemas: dict) -> tuple:
     return errs, cols[first]
 
 
-def view_sql(cols: dict) -> str:
-    """CREATE VIEW core.<bang> cho moi bang ALL_TABLES: factory = hang so cua nhanh, cot con lai theo TEN."""
-    parts = ["CREATE SCHEMA %s;\n" % _q(VIEW)]
+def view_sql(cols: dict, schema: str = VIEW) -> str:
+    """CREATE VIEW <schema>.<bang> cho moi bang ALL_TABLES co trong `cols`: factory = hang so cua nhanh, cot con lai
+    theo TEN. `schema` khac VIEW chi dung cho --check (dung ban mong doi trong transaction ROLLBACK roi so)."""
+    parts = ["CREATE SCHEMA %s;\n" % _q(schema)]
     for t in bc.ALL_TABLES:
+        if t not in cols:
+            continue
         rest = "".join(", " + _q(c) for c, _ in cols[t] if c != FACTORY_COL)
         branches = ["SELECT %s::text AS %s%s FROM %s.%s" % (lr._lit(lr.LIVE[src]), FACTORY_COL, rest, _q(s), _q(t))
                     for src, s in SRC.items()]
         parts.append("CREATE VIEW %s.%s WITH (security_invoker = true) AS\n%s;\n"
-                     % (_q(VIEW), _q(t), "\nUNION ALL\n".join(branches)))
+                     % (_q(schema), _q(t), "\nUNION ALL\n".join(branches)))
     return "".join(parts)
 
 
@@ -248,6 +251,52 @@ def _check_objects() -> list:
     return errs
 
 
+VIEW_EXPECT = "core_kiem"
+
+
+def _check_view_defs() -> list:
+    """View core.<bang> phai DUNG la ban build() se sinh tu cot hien tai cua core_tms: dem dong theo factory khong bat
+    view sai NOI DUNG cung so dong (NULL::numeric AS qty, them cot 'Nguyen' AS hr — tester B03g). Dung ban mong doi vao
+    schema VIEW_EXPECT trong MOT transaction ROLLBACK (khong de lai gi), so pg_get_viewdef (md5, dinh nghia nhieu dong)
+    va (ten, kieu) cot theo thu tu voi view that — ca hai doc trong CUNG phien nen search_path giong nhau."""
+    cols = {t: c for t, c in columns(SRC["TMS"]).items() if t in bc.ALL_TABLES}
+    if not cols:
+        return []  # thieu bang core_tms da duoc compare() bao
+    sel = []
+    for t in cols:
+        for s in (VIEW_EXPECT, VIEW):
+            sel.append("SELECT %s || '|' || %s || '|' || coalesce((SELECT md5(pg_get_viewdef(c.oid)) || '|' || "
+                       "(SELECT string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ', ' ORDER BY "
+                       "a.attnum) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) "
+                       "FROM pg_class c WHERE c.relkind = 'v' AND c.relname = %s AND c.relnamespace = (SELECT oid FROM "
+                       "pg_namespace WHERE nspname = %s)), '-|khong co view')"
+                       % (lr._lit(s), lr._lit(t), lr._lit(t), lr._lit(s)))
+    sql = ("BEGIN;\nSET LOCAL lock_timeout = '%s';\nSET LOCAL statement_timeout = '%s';\n%s%s;\nROLLBACK;\n"
+           % (bc.CHECK_LOCK_TIMEOUT, bc.CHECK_STATEMENT_TIMEOUT, view_sql(cols, VIEW_EXPECT), "\nUNION ALL ".join(sel)))
+    app = APP_PREFIX + secrets.token_hex(6)
+    args = ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (CORE_DB, app), "-X", "-q", "-A", "-t",
+            "-v", "ON_ERROR_STOP=1", "-f", "-"]
+    try:
+        out = _run(args, app, "dung view mong doi", sql)
+    except bc.CoreError as e:
+        return ["khong so duoc dinh nghia view %s: %s" % (VIEW, str(e)[-300:])]
+    got = {}
+    for ln in out.splitlines():
+        if ln.count("|") >= 3:
+            s, t, md5, cl = ln.split("|", 3)
+            got[(s, t)] = (md5, cl)
+    errs = []
+    for t in cols:
+        exp, act = got.get((VIEW_EXPECT, t)), got.get((VIEW, t))
+        if not exp or not act:
+            errs.append("khong doc duoc dinh nghia view %s.%s" % (VIEW, t))
+        elif act[1] != exp[1]:
+            errs.append("view %s.%s sai cot: co [%s], dung ra [%s]" % (VIEW, t, act[1], exp[1]))
+        elif act[0] != exp[0]:
+            errs.append("view %s.%s sai dinh nghia (khac ban build_sun_core sinh ra) — dung lai" % (VIEW, t))
+    return errs
+
+
 def _counts(db: str, schema: str, tables, factory=None) -> dict:
     """{bang: (so dong, so dong factory khac `factory`)} bang MOT cau (moi lan goi la mot docker exec; 19 bang x hai
     DB x hai nguon goi rieng thi --check cham gap chuc lan). `tables` = {bang: co cot factory khong}."""
@@ -275,6 +324,7 @@ def check_errs(stats=None) -> list:
     errs += bc._check_reader(CORE_DB, schemas=bc.SUN_CORE_SCHEMAS)
     cerrs, _ = compare(SRC)
     errs += cerrs
+    errs += _check_view_defs()
     comments = dict(r.split("|", 1) for r in _psql(
         "SELECT nspname || '|' || coalesce(obj_description(oid, 'pg_namespace'), '') FROM pg_namespace "
         "WHERE nspname IN (%s)" % bc._lits(SRC.values())))

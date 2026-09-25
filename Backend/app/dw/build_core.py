@@ -920,11 +920,11 @@ def _check_core_objects(db: str, schemas=(SCHEMA,), views=()) -> list:
         for r in odd:
             errs.append("quan he la %s.%s" % (s, r))
         if is_view:
-            # reloptions giu nguyen chu nguoi tao viet (true/on/1/yes) -> so theo tap gia tri dung cua boolean
+            # reloptions giu nguyen chu nguoi tao viet (t, tr, yes, on, 1, TRUE...) -> de Postgres tu doc bang ::boolean
+            # (cung bo doc parse_bool da nhan gia tri luc ALTER VIEW) thay vi danh sach tay de sot dang viet
             for r in _psql("SELECT relname FROM pg_class WHERE relnamespace = %s AND relkind = 'v' AND NOT EXISTS "
-                           "(SELECT 1 FROM unnest(coalesce(reloptions, '{}')) o WHERE lower(o) IN "
-                           "('security_invoker=true', 'security_invoker=on', 'security_invoker=1', "
-                           "'security_invoker=yes')) ORDER BY 1" % ns, db):
+                           "(SELECT 1 FROM pg_options_to_table(reloptions) o WHERE o.option_name = 'security_invoker' "
+                           "AND o.option_value::boolean) ORDER BY 1" % ns, db):
                 errs.append("view %s.%s khong security_invoker (chay bang quyen chu)" % (s, r))
         for r in _psql("SELECT proname || '(' || oidvectortypes(proargtypes) || ')|' || prosecdef::text FROM pg_proc "
                        "WHERE pronamespace = %s ORDER BY 1" % ns, db):

@@ -305,6 +305,29 @@ def docker_part():
             "view core.dim_org khong security_invoker")
         pha("view mat security_invoker (RESET)", "ALTER VIEW core.fact_defect RESET (security_invoker)",
             "view core.fact_defect khong security_invoker")
+        for val in ("f", "OFF", "0", "no"):
+            pha("security_invoker = %s" % val, "ALTER VIEW core.dim_org SET (security_invoker = %s)" % val,
+                "view core.dim_org khong security_invoker")
+        # Tester B03g: Postgres luu nguyen cach viet boolean -> moi dang dung (t, tr, TRUE, yes, on, 1) phai DAT
+        for val in ("t", "tr", "TRUE", "y", "yes", "on", "1"):
+            core("ALTER VIEW core.dim_org SET (security_invoker = %s)" % val)
+            e = errs()
+            check("security_invoker = %s (dang true hop le) -> DAT %s" % (val, e), e == [])
+        check("dung lai sau security_invoker viet tat -> 0", run() == 0)
+        # Tester B03g: view sai NOI DUNG ma cung so dong / cung factory -> dem dong khong bat, phai so dinh nghia
+        _dcols = [c for c, _ in bsc.columns("core_tms")["fact_defect"] if c != "factory"]
+        _sel = ", ".join(("NULL::numeric AS qty" if c == "qty" else '"%s"' % c) for c in _dcols)
+        pha("view qty = NULL (cung so dong)", "DROP VIEW core.fact_defect; CREATE VIEW core.fact_defect WITH "
+            "(security_invoker = true) AS SELECT 'FAC01'::text AS factory, %s FROM core_tms.fact_defect UNION ALL "
+            "SELECT 'DJVN1'::text, %s FROM core_djvn.fact_defect; GRANT SELECT ON core.fact_defect TO sun_reader"
+            % (_sel, _sel), "view core.fact_defect sai dinh nghia", full=True)
+        _ocols = ", ".join('"%s"' % c for c, _ in bsc.columns("core_tms")["dim_org"] if c != "factory")
+        pha("view them cot 'Nguyen' AS hr", "CREATE OR REPLACE VIEW core.dim_org WITH (security_invoker = true) AS "
+            "SELECT 'FAC01'::text AS factory, %s, 'Nguyen'::text AS hr FROM core_tms.dim_org UNION ALL SELECT "
+            "'DJVN1'::text, %s, 'Nguyen'::text FROM core_djvn.dim_org" % (_ocols, _ocols),
+            "view core.dim_org sai cot", leak="SELECT hr FROM core.dim_org LIMIT 1;")
+        check("so dinh nghia view khong de lai schema core_kiem",
+              core("SELECT count(*) FROM pg_namespace WHERE nspname = 'core_kiem'") == ["0"])
         pha("view thua trong core", "CREATE VIEW core.v_la WITH (security_invoker = true) AS SELECT 1 AS a; "
             "GRANT SELECT ON core.v_la TO sun_reader", "quan he la core.v_la (v)")
         pha("ham la trong core", "CREATE FUNCTION core.f() RETURNS int LANGUAGE sql AS 'SELECT 1'", "ham la core.f()")
