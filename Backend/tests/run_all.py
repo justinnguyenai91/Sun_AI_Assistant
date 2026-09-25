@@ -4,6 +4,8 @@
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
   python tests/run_all.py --nhanh         # tang 1, BO QUA 10 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
+  python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
+  python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
   python tests/run_all.py --all --delay 3 # ca ba tang
@@ -14,13 +16,23 @@ Moi tang can moi truong khac nhau, vi vay tach co:
   tang 3  — Sun chay binh thuong, co tunnel toi MES that, cong 18081.
 Tang 2 va 3 goi Groq: dung --delay 3 de khong tu gay rate-limit.
 
-Ket thuc in bang tong hop; ma thoat 1 neu co tang nao hong.
+Ket thuc in bang tong hop; ma thoat 1 neu co tang nao hong. Mot bo la OK khi ma thoat 0 VA khong co
+dong nao bat dau `SAI ` VA doc duoc diem (B03sb: bo quen cong loi vao ma thoat, hay chet truoc dong ket,
+khong duoc lot thanh OK). Ctrl-C: dung moi bo, van in bang (bo chua xong ghi DA DUNG), ma thoat 130.
+
+Moi bo co thoi han (B03s): qua han -> SIGINT ca nhom tien trinh (de finally cua bo — docker rm container
+tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo khac chay tiep. Co bo qua gio
+thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
 """
 import argparse
 import os
 import re
+import shutil
+import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -70,7 +82,34 @@ UNIT = [
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
+    ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
+    # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
+    ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
+    ("B03sb — kiểm thử độc lập", ["tests/test_b03sb_kiemthu.py"], "docker"),
 ]
+# Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong; bo docker lau
+# nhat do duoc 11,5 phut (fact hong, 22/09) -> 25 phut chua du cho may ban ma van chan duoc bo treo vo han.
+TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
+# Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
+GRACE_SECS = 60
+# Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36
+# mot tien trinh python cua tang 1 phinh toi total-vm 57,5 GB, nhan giet no va keo sap ca tmux. Co tran,
+# bo vuot chet rieng (MemoryError / bi giet) va bao HONG. Bo nang nhat do duoc < 1 GB -> 8 GB rat rong.
+MEM_LIMIT_GB = 8
+# Log moi bo chi giu phan cuoi trong RAM (dong SAI van dem tren ca file, doc tung dong)
+LOG_TAIL_BYTES = 1 << 20
+# Dat tran roi execv chinh lenh cua bo: cung pid (killpg theo nhom khong doi), khong can preexec_fn
+# (khong an toan khi run_all chay nhieu luong)
+_LAUNCH = ("import os, resource, sys\n"
+           "n = int(sys.argv[1])\n"
+           "resource.setrlimit(resource.RLIMIT_AS, (n, n))\n"
+           "os.execv(sys.argv[2], sys.argv[2:])\n")
+
+
+def _limited(argv: list, mem_bytes) -> list:
+    if not mem_bytes or os.name == "nt":
+        return argv
+    return [sys.executable, "-c", _LAUNCH, str(int(mem_bytes))] + argv
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
     ("Eval C — ranh giới", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_c.yaml"]),
@@ -101,19 +140,331 @@ def _score(out: str) -> str:
     return "?"
 
 
+# Moi bo in "SAI  <ten ca>" khi mot phep kiem hong. Bo quen cong loi vao ma thoat van phai HONG.
+_SAI_RX = re.compile(r"^SAI ", re.M)
+
+
+def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
+    """(ok, diem). Ma 0 chua du: dong `SAI ` hay khong doc duoc diem ("?") deu la HONG.
+
+    `sai` = so dong SAI dem tren ca log (khi `out` chi la phan cuoi); None -> dem trong `out`.
+    """
+    if late:
+        return False, "QUA GIO"
+    score = _score(out)
+    ok = rc == 0
+    if ok:
+        if sai is None:
+            sai = len(_SAI_RX.findall(out))
+        if sai:
+            return False, "%d SAI" % sai
+        if score == "?":
+            return False, score  # bo chet truoc dong ket, hoac khong in ket qua theo mau nao
+    if stopped and not ok:
+        return False, "DA DUNG"
+    return ok, score
+
+
 _PRINT = threading.Lock()
 
 
-def _run(title: str, cmd: list, cwd: str, extra: list) -> dict:
+def _exited(p: subprocess.Popen) -> bool:
+    """Bo da thoat chua, KHONG gat (WNOWAIT): con zombie thi pid/nhom van chac la cua bo."""
+    if p.returncode is not None:
+        return True
+    if os.name == "nt":
+        return p.poll() is not None
+    try:
+        return os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True  # luong khac vua gat
+
+
+def _wait_exit(p: subprocess.Popen, timeout) -> bool:
+    """Cho bo thoat toi `timeout` giay (None = vo han), khong gat. True neu da thoat."""
+    if os.name == "nt":
+        try:
+            p.wait(timeout=timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+    end = None if timeout is None else time.time() + timeout
+    delay = 0.005
+    while not _exited(p):
+        if end is not None and time.time() >= end:
+            return False
+        time.sleep(delay)
+        delay = min(delay * 2, 0.1)
+    return True
+
+
+def _signal_group(p: subprocess.Popen, sig) -> None:
+    # Gui ca nhom (start_new_session) vi bo thuong sinh them tien trinh con (docker exec, psql).
+    # Chi khi Popen CHUA gat bo: da gat thi pid (= so nhom) co the da thuoc tien trinh khac -> giet nham.
+    # Giu _waitpid_lock cua Popen de luong khac khong gat giua luc kiem va luc gui.
+    if os.name == "nt":
+        try:
+            p.kill()
+        except OSError:
+            pass
+        return
+    lk = getattr(p, "_waitpid_lock", None)
+    got = lk.acquire(timeout=2) if lk is not None else False
+    if lk is not None and not got:
+        return  # luong khac dang gat bo -> khong chac pid con la cua bo
+    try:
+        if p.returncode is None:
+            os.killpg(p.pid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass  # nhom da het tien trinh
+    finally:
+        if got:
+            lk.release()
+
+
+# Moi bo con dang chay. start_new_session tach bo ra khoi nhom cua run_all (de killpg khong trung
+# run_all), cai gia la Ctrl-C o terminal KHONG con toi bo -> run_all phai tu chuyen tiep, neu khong
+# Postgres/docker cua bo mo coi toi het thoi han. _STOP bat thi khong khoi dong them bo nao.
+_LIVE = set()
+_LIVE_LOCK = threading.Lock()
+_STOP = threading.Event()
+
+
+def _stop_procs(procs: list, grace: float) -> None:
+    """SIGINT ca nhom tung bo, cho toi `grace` giay cho finally chay, roi SIGKILL ca nhom."""
+    for p in procs:
+        _signal_group(p, signal.SIGINT)
+    end = time.time() + grace
+    try:
+        # _exited khong gat: bo chinh thoat van la zombie -> SIGKILL nhom ben duoi van trung dung nhom
+        while time.time() < end and not all(_exited(p) for p in procs):
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass  # Ctrl-C lan hai: nguoi chay khong muon cho -> SIGKILL ngay
+    # Giet ca nhom ke ca khi bo chinh da thoat: con chau (docker exec, psql) co the con song.
+    # _signal_group bo qua bo da bi gat (pid co the da duoc cap lai).
+    for p in procs:
+        _signal_group(p, signal.SIGKILL)
+    for p in procs:
+        try:
+            p.wait(timeout=5)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            pass
+
+
+def _read_log(path: str, keep: int = LOG_TAIL_BYTES):
+    """(phan cuoi toi `keep` byte, so dong bat dau `SAI ` tren CA file).
+
+    Khong doc ca file vao RAM: bo in vo han (hay chau con ghi sau khi bo thoat) lam log to tuy y.
+    Dem SAI tung dong (readline co gioi han) de dong SAI o dau log dai van lam bo HONG.
+    Chi doc FILE THUONG va chi toi kich thuoc luc mo: 22/09 va 23/09 ca r5 (test_b03sb_kiemthu) tro log
+    vao /dev/full — doc no ra so 0 vo tan, f.read() cu phinh toi 57,5 GB va keo sap tmux.
+    """
+    sai = 0
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return "(log khong phai file thuong — khong doc)\n", 0
+            size, done, at_start = st.st_size, 0, True
+            while done < size:
+                ln = f.readline(min(65536, size - done))
+                if not ln:
+                    break
+                done += len(ln)
+                # \r, \r\n, \n deu la het dong — giong _SAI_RX tren van ban doc voi newline=None
+                for i, piece in enumerate(ln.split(b"\r")):
+                    if (i > 0 or at_start) and piece.startswith(b"SAI "):
+                        sai += 1
+                at_start = ln.endswith(b"\n") or ln.endswith(b"\r")
+            f.seek(max(0, size - keep))
+            tail = f.read(min(keep, size)).decode("utf-8", errors="replace")
+        if size > keep:
+            tail = "...(bo %d byte dau cua log, giu %d byte cuoi)\n" % (size - keep, keep) + tail
+        return tail, sai
+    except OSError:
+        return "", sai
+
+
+def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: float = GRACE_SECS,
+         mem_gb=MEM_LIMIT_GB) -> dict:
     t0 = time.time()
-    p = subprocess.run([sys.executable] + cmd + extra, cwd=cwd, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    out = (p.stdout or "") + (p.stderr or "")
+    kw = {} if os.name == "nt" else {"start_new_session": True}
+    # Log ra file thay vi ong: chau tach session (setsid) con giu fd thi ong khong bao gio EOF va
+    # communicate() treo toi het han (K7, B03s) -> bo DAT bi ghi QUA GIO va mat log. Cho bang p.wait,
+    # doc file sau; thu muc nay do chinh _run tao nen chi xoa dung no.
+    try:
+        logd = tempfile.mkdtemp(prefix="sun_run_all_log_")
+    except OSError as e:
+        # /tmp day hay khong ghi duoc (r6, B03sb): bo nay HONG, run_unit van chay tiep va in bang
+        with _PRINT:
+            print("\n" + "=" * 70 + "\n" + title + "\n" + "=" * 70 + "\nHONG: khong tao duoc thu muc log: %s"
+                  % e, flush=True)
+        return {"title": title, "ok": False, "score": "LOI LOG", "secs": time.time() - t0}
+    so_path, se_path = os.path.join(logd, "stdout.txt"), os.path.join(logd, "stderr.txt")
+    try:
+        with _LIVE_LOCK:
+            # Kiem _STOP va dang ky trong cung khoa: khong co bo nao lot vao sau khi run_unit da chup _LIVE
+            if _STOP.is_set():
+                return {"title": title, "ok": False, "score": "DA DUNG", "secs": 0.0}
+            with open(so_path, "wb") as fo, open(se_path, "wb") as fe:
+                argv = _limited([sys.executable] + cmd + extra, (mem_gb or 0) * (1 << 30))
+                p = subprocess.Popen(argv, cwd=cwd, stdout=fo, stderr=fe,
+                                     env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **kw)
+            _LIVE.add(p)
+        late = False
+        try:
+            if not _wait_exit(p, timeout):
+                late = True
+                # SIGINT truoc: bo nhan KeyboardInterrupt, finally cua no xoa container tam sun_test_*
+                _signal_group(p, signal.SIGINT)
+                if not _wait_exit(p, grace):
+                    _signal_group(p, signal.SIGKILL)
+                    _wait_exit(p, 30)
+            if _STOP.is_set():
+                # Dang dung vi Ctrl-C: bo da thoat nhung chua gat -> don not con chau trong nhom
+                _signal_group(p, signal.SIGKILL)
+            if not _exited(p):
+                p.kill()
+            p.wait()
+        except BaseException:
+            # Ctrl-C vao run_all (chi toi luong chinh): chuyen tiep cho bo roi moi thoat
+            _stop_procs([p], grace)
+            raise
+        finally:
+            with _LIVE_LOCK:
+                _LIVE.discard(p)
+        (so, sai_o), (se, sai_e) = _read_log(so_path), _read_log(se_path)
+        out, sai = so + se, sai_o + sai_e
+    finally:
+        shutil.rmtree(logd, ignore_errors=True)
+    if late:
+        out = out.rstrip() + "\n\nQUA GIO: dung sau %.0f s (thoi han %.0f s = %.1f phut)" % (
+            time.time() - t0, timeout, timeout / 60)
+    ok, score = _verdict(p.returncode, out, late, _STOP.is_set(), sai)
+    if not late and p.returncode != 0 and mem_gb and "MemoryError" in out:
+        ok, score = False, "TRAN RAM"
+        out = out.rstrip() + "\n\nHONG: vuot tran bo nho %s GB (RLIMIT_AS) — xem traceback MemoryError o tren" % mem_gb
+    if not ok and score.endswith(" SAI"):
+        out = out.rstrip() + "\n\nHONG: ma thoat 0 nhung co %s dong bat dau 'SAI '" % score.split()[0]
+    elif not ok and p.returncode == 0 and score == "?":
+        out = out.rstrip() + "\n\nHONG: ma thoat 0 nhung khong thay dong ket qua (DAT/CO LOI, DIEM, ...)"
     # In ca khoi mot lan, khi bo da xong: nhieu bo chay song song ma in tung dong thi log tron vao nhau
     with _PRINT:
         print("\n" + "=" * 70 + "\n" + title + "\n" + "=" * 70, flush=True)
         print(out.rstrip()[-4000:], flush=True)
-    return {"title": title, "ok": p.returncode == 0, "score": _score(out), "secs": time.time() - t0}
+    return {"title": title, "ok": ok, "score": score, "secs": time.time() - t0}
+
+
+class Interrupted(KeyboardInterrupt):
+    """Ctrl-C giua chung; `results` = ket qua da co, bo chua xong ghi DA DUNG (main van in bang)."""
+
+    def __init__(self, results):
+        super().__init__()
+        self.results = results
+
+
+def _stopped(title: str) -> dict:
+    return {"title": title, "ok": False, "score": "DA DUNG", "secs": 0.0}
+
+
+def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS, cwd: str = BACKEND) -> list:
+    """Chay tang 1, tra ket qua dung thu tu `unit`. workers=None -> moi bo docker cung luc.
+
+    Ctrl-C -> dung moi bo dang chay roi nem Interrupted (mang ket qua da co, du dong theo `unit`).
+    """
+    timeouts = TIMEOUTS if timeouts is None else timeouts
+    _STOP.clear()
+    results = {}
+    futs = {}
+    heavy = [u for u in unit if u[2]]
+    n = workers if workers else max(1, len(heavy))
+    ex = ThreadPoolExecutor(max_workers=max(1, n))
+    try:
+        # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
+        for t, c, k in unit:
+            if not k:
+                results[t] = _run(t, c, cwd, [], timeouts.get(k), grace)
+        futs = {t: ex.submit(_run, t, c, cwd, [], timeouts.get(k), grace) for t, c, k in heavy}
+        results.update({t: f.result() for t, f in futs.items()})
+    except KeyboardInterrupt:
+        # Ctrl-C chi toi luong chinh; cac luong khac van dang cho bo -> dung het bo dang chay va huy bo
+        # chua bat dau, neu khong chung chay tiep toi het thoi han sau khi run_all "da thoat"
+        with _LIVE_LOCK:
+            _STOP.set()
+            live = list(_LIVE)
+        _stop_procs(live, grace)
+        while True:
+            try:
+                ex.shutdown(wait=True, cancel_futures=True)
+                break
+            except KeyboardInterrupt:  # Ctrl-C lan nua: giet ngay nhung van cho luong xong de in bang
+                with _LIVE_LOCK:
+                    live = list(_LIVE)
+                _stop_procs(live, 0)
+        for t, f in futs.items():
+            if t not in results and f.done() and not f.cancelled() and f.exception() is None:
+                results[t] = f.result()
+        raise Interrupted([results.get(t) or _stopped(t) for t, _, _ in unit])
+    except BaseException:
+        with _LIVE_LOCK:
+            _STOP.set()
+            live = list(_LIVE)
+        _stop_procs(live, grace)
+        ex.shutdown(wait=True, cancel_futures=True)
+        raise
+    ex.shutdown(wait=True)
+    return [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
+
+
+def _sun_test_containers():
+    """Ten cac container sun_test_* hien co; None neu khong hoi duoc Docker (may khong co Docker)."""
+    try:
+        p = subprocess.run(["docker", "ps", "-a", "--filter", "name=sun_test_", "--format", "{{.Names}}"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    return {x.strip() for x in p.stdout.splitlines() if x.strip().startswith("sun_test_")}
+
+
+def _report_leftovers(before, after) -> list:
+    # Chi in, khong tu xoa: container cu co the cua lan chay khac dang do (quy tac: khong xoa thu minh
+    # khong chac la cua minh). Chi liet ke container MOI sinh trong luot nay.
+    if before is None or after is None:
+        print("\n(khong hoi duoc Docker — tu kiem: docker ps -a --filter name=sun_test_)")
+        return []
+    new = sorted(after - before)
+    if new:
+        print("\nContainer sun_test_* sinh trong luot nay con sot (bo qua gio / bi Ctrl-C khong kip don):")
+        for n in new:
+            print("  " + n)
+        # So truoc/sau chi theo thoi gian, khong biet container la cua ai
+        print("(co the gom container cua mot luot run_all khac dang chay cung luc — kiem truoc khi xoa)")
+        print("Xoa khi chac khong con bo nao dung:  docker rm -f " + " ".join(new))
+    return new
+
+
+def _positive_float(s: str) -> float:
+    # --timeout 0 hay am -> moi bo QUA GIO ngay, khong ai muon vay
+    try:
+        v = float(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError("can mot so phut, nhan %r" % s)
+    if not v > 0:
+        raise argparse.ArgumentTypeError("phai > 0 phut, nhan %s" % s)
+    return v
+
+
+def _non_negative_int(s: str) -> int:
+    try:
+        v = int(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError("can mot so nguyen, nhan %r" % s)
+    if v < 0:
+        raise argparse.ArgumentTypeError("phai >= 0 (0 = tat ca cung luc), nhan %s" % s)
+    return v
 
 
 def main() -> int:
@@ -127,34 +478,51 @@ def main() -> int:
     ap.add_argument("--nhanh", action="store_true",
                     help="bo cac bo 'nang' (dung mes_core, tren 5 phut) — dung moi lan sua; truoc commit chay day du")
     ap.add_argument("--tuan-tu", action="store_true",
-                    help="chay tung bo mot nhu cu (may yeu, hoac can log theo thu tu de do loi)")
+                    help="chay tung bo mot (= --song-song 1; may yeu, hoac de do loi). Log: cac bo Python "
+                         "thuan truoc, roi cac bo docker/nang theo thu tu UNIT")
+    ap.add_argument("--song-song", type=_non_negative_int, default=0, metavar="N",
+                    help="toi da N bo docker cung luc (mac dinh 0 = tat ca cung luc)")
+    ap.add_argument("--timeout", type=_positive_float, default=None, metavar="PHUT",
+                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25")
     a = ap.parse_args()
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
-    if a.tuan_tu:
-        results = [_run(t, c, BACKEND, []) for t, c, _ in unit]
-    else:
-        # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
-        results = {t: _run(t, c, BACKEND, []) for t, c, k in unit if not k}
-        with ThreadPoolExecutor(max_workers=max(1, sum(1 for u in unit if u[2]))) as ex:
-            futs = {t: ex.submit(_run, t, c, BACKEND, []) for t, c, k in unit if k}
-            results.update({t: f.result() for t, f in futs.items()})
-        results = [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
-
+    timeouts = TIMEOUTS if a.timeout is None else {k: a.timeout * 60 for k in TIMEOUTS}
+    # --tuan-tu = mot bo docker mot luc; Python thuan von da chay tuan tu truoc
+    workers = 1 if a.tuan_tu else (a.song_song if a.song_song > 0 else None)
     net = ["--base-url", a.base_url] + (["--api-key", a.api_key] if a.api_key else [])
     if a.delay:
         net += ["--delay", str(a.delay)]
-    if a.eval or a.all:
-        for t, c in EVAL:
-            results.append(_run(t, c, os.path.join(HERE, "eval"), net))
-    if a.legacy or a.all:
-        for t, c in LEGACY:
-            results.append(_run(t, c, BACKEND, net))
+    # Tang 2, 3 goi Groq that, thoi luong phu thuoc rate-limit -> chi dat han khi nguoi chay yeu cau
+    net_to = a.timeout * 60 if a.timeout is not None else None
+    later = ([(t, c, os.path.join(HERE, "eval")) for t, c in EVAL] if a.eval or a.all else []) + \
+            ([(t, c, BACKEND) for t, c in LEGACY] if a.legacy or a.all else [])
+
+    before = _sun_test_containers()
+    results = []
+    interrupted = False
+    try:
+        results = run_unit(unit, workers, timeouts)
+        for t, c, cw in later:
+            results.append(_run(t, c, cw, net, net_to))
+    except KeyboardInterrupt as e:
+        # Ctrl-C: van in bang voi ket qua da co (khong traceback); bo chua xong ghi DA DUNG, ma 130
+        interrupted = True
+        if isinstance(e, Interrupted):
+            results = list(e.results)
+        done = {r["title"] for r in results}
+        results += [_stopped(t) for t in [u[0] for u in unit] + [x[0] for x in later] if t not in done]
+
+    if interrupted or any(r["score"] == "QUA GIO" for r in results):
+        _report_leftovers(before, _sun_test_containers())
 
     print("\n" + "=" * 70 + "\nTONG HOP\n" + "=" * 70)
     for r in results:
         print("%s  %-32s %-10s %6.1fs" % ("OK  " if r["ok"] else "HONG", r["title"], r["score"], r["secs"]))
     bad = [r for r in results if not r["ok"]]
+    if interrupted:
+        print("\nDA DUNG (Ctrl-C) — %d bo xong, %d HONG/DA DUNG" % (len(results) - len(bad), len(bad)))
+        return 130
     print("\n%s" % ("TAT CA DAT" if not bad else "%d tang HONG" % len(bad)))
     return 1 if bad else 0
 

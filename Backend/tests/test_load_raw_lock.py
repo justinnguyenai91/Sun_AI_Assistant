@@ -34,13 +34,37 @@ def fake_exec(secs):
 # ----------------------------------------------------------------------------- tien trinh con
 if len(sys.argv) >= 3 and sys.argv[1] == "--child":
     logging.basicConfig(level=logging.CRITICAL)
+    dest = sys.argv[2]
+    # Rao: bao san sang roi cho file "go" -> moi con goi run() gan nhu cung luc, khong le thuoc toc do spawn
+    bar = sys.argv[3] if len(sys.argv) >= 4 else None
+    if bar:
+        open(os.path.join(bar, "ready.%d" % os.getpid()), "w").close()
+        end = time.time() + 60
+        while not os.path.exists(os.path.join(bar, "go")) and time.time() < end:
+            time.sleep(0.002)
+    ts = {"t_try": None, "t_acq": None, "t_rel": None}
+    _acq, _rel = lr.acquire_lock, lr.release_lock
+
+    def acq(d):
+        ts["t_try"] = time.time()
+        tok = _acq(d)
+        if tok:
+            ts["t_acq"] = time.time()
+        return tok
+
+    def rel(d, tok):
+        # Truoc khi go: [t_acq, t_rel] nam tron trong khoang giu that -> chong nhau la chong that
+        ts["t_rel"] = time.time()
+        _rel(d, tok)
+
+    lr.acquire_lock, lr.release_lock = acq, rel
     t0 = time.time()
     try:
-        res = lr.run(sys.argv[2], sources=("TMS",))
+        res = lr.run(dest, sources=("TMS",))
         out = {"locked": bool(res.get("locked")), "err": None}
     except BaseException as e:  # noqa: BLE001
         out = {"locked": None, "err": "%s: %s" % (type(e).__name__, e)}
-    out.update(t0=t0, t1=time.time())
+    out.update(t0=t0, t1=time.time(), **ts)
     print("RESULT " + json.dumps(out))
     sys.exit(0)
 
@@ -57,9 +81,10 @@ def check(name, cond):
         print("SAI ", name)
 
 
-def spawn(dest, secs):
+def spawn(dest, secs, bar=None):
     env = dict(os.environ, DW_PG_EXEC=fake_exec(secs), PYTHONIOENCODING="utf-8")
-    return subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", dest], env=env,
+    return subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", dest] + ([bar] if bar else []),
+                            env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             text=True, encoding="utf-8", errors="replace")
 
@@ -73,8 +98,11 @@ def collect(p):
 
 
 # ----------------------------------------------------------------------------- (L1) khoa song song that
-for label, stale in (("khoa trong", False), ("khoa mo coi > 6h", True)):
+def l1(label, stale, n, secs=2):
+    """n tien trinh qua rao cung goi run(). Tra so cap khoang giu khoa chong nhau (0 = dung)."""
     tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
+    bar = tempfile.mkdtemp(prefix="sun_test_lkbar_")
+    procs = []
     try:
         lock = os.path.join(tmp, lr.LOCK_NAME)
         if stale:
@@ -82,15 +110,54 @@ for label, stale in (("khoa trong", False), ("khoa mo coi > 6h", True)):
                 f.write("pid=1 at=2020-01-01T00:00:00\n")
             old = time.time() - lr.LOCK_STALE_SECS - 60
             os.utime(lock, (old, old))
-        procs = [spawn(tmp, 2) for _ in range(4)]
+        procs = [spawn(tmp, secs, bar) for _ in range(n)]
+        end = time.time() + 60
+        while len([x for x in os.listdir(bar) if x.startswith("ready.")]) < n and time.time() < end:
+            time.sleep(0.01)
+        open(os.path.join(bar, "go"), "w").close()
         outs = [collect(p) for p in procs]
         errs = [o["err"] for o in outs if o["err"]]
-        runners = [o for o in outs if o["locked"] is False]
         check("L1 %s: khong tien trinh nao nem loi %s" % (label, errs), not errs)
-        check("L1 %s: dung 1 ben chay (%d ben chay, %s)" % (label, len(runners), outs), len(runners) == 1)
+        held = sorted((o["t_acq"], o["t_rel"]) for o in outs if o.get("t_acq"))
+        # Luon kiem: khong hai khoang [t_acq, t_rel] nao chong nhau (ke ca ben tuong minh giu nhung da mat khoa)
+        over = sum(1 for i in range(len(held)) for j in range(i + 1, len(held))
+                   if held[j][0] < (held[i][1] or float("inf")))
+        check("L1 %s: %d cap khoang giu khoa chong nhau %s" % (label, over, held), over == 0)
+        # "Dung 1 ben chay" chi dung khi moi ben da thu truoc khi ben dau tien go khoa; con ben thu muon
+        # (may cham) duoc quyen lay khoa sau -> ghi nhan, khong tinh loi
+        rels = [o["t_rel"] for o in outs if o.get("t_rel")]
+        tries = [o["t_try"] for o in outs if o.get("t_try")]
+        runners = [o for o in outs if o["locked"] is False]
+        if rels and len(tries) == n and max(tries) < min(rels):
+            check("L1 %s: dung 1 ben chay (%d ben chay)" % (label, len(runners)), len(runners) == 1)
+        else:
+            print("  GHI NHAN L1 %s: co ben thu khoa sau khi ben dau da go -> %d ben chay (khong tinh loi)"
+                  % (label, len(runners)))
         check("L1 %s: xong thi khong con khoa" % label, not os.path.exists(lock))
+        check("L1 %s: khong con file gac" % label, not os.path.exists(lock + lr.GUARD_SUFFIX))
+        return over
     finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
         shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(bar, ignore_errors=True)
+
+
+# `--l1 N LAP`: chi chay L1 (khoa trong + mo coi) LAP vong x N tien trinh — do (b) cua B03sb tren 113
+if len(sys.argv) >= 4 and sys.argv[1] == "--l1":
+    n, laps = int(sys.argv[2]), int(sys.argv[3])
+    tot = 0
+    for i in range(laps):
+        for label, stale in (("khoa trong", False), ("khoa mo coi > 6h", True)):
+            tot += l1("%s vong %d" % (label, i + 1), stale, n, secs=1)
+    print("DO L1: %d vong x %d tien trinh x 2 kieu khoa -> %d cap chong nhau" % (laps, n, tot))
+    print("%s — %d loi" % ("DAT" if fails == 0 else "CO LOI", fails))
+    sys.exit(1 if fails else 0)
+
+for label, stale in (("khoa trong", False), ("khoa mo coi > 6h", True)):
+    l1(label, stale, 4)
 
 # (L1b) TOCTOU khi chiem khoa mo coi, tai hien tat dinh: B doc mtime cua khoa cu (mo coi), A chen vao
 # chiem khoa truoc, roi B moi os.remove -> B xoa khoa MOI cua A va ca hai deu "giu khoa".
@@ -119,6 +186,64 @@ try:
 finally:
     os.path.getmtime = _real_getmtime
     shutil.rmtree(tmp, ignore_errors=True)
+
+# (L1c) Dua that do duoc tren 113 (tang1.log dong 80, hai ben nap chong ~4 s), tai hien tat dinh:
+# B doc mtime khoa mo coi; A chiem khoa mo coi va tao khoa moi; B os.rename mat khoa MOI cua A;
+# D tao khoa trong khe do; B thay khoa vua lay con moi -> tra lai that bai (D da tao). A mat khoa nhung
+# van giu token va chay -> A va D nap cung luc. Moc chen: ngay truoc/sau lan os.rename dau tien cua B.
+tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
+_real_rename = os.rename
+try:
+    lock = os.path.join(tmp, lr.LOCK_NAME)
+    with open(lock, "w", encoding="utf-8") as f:
+        f.write("pid=1 at=2020-01-01T00:00:00\n")
+    old = time.time() - lr.LOCK_STALE_SECS - 60
+    os.utime(lock, (old, old))
+    st = {"armed": True, "a": None, "d": None}
+
+    def racing_rename(src, dst, *a, **kw):
+        if st["armed"] and os.path.abspath(src) == os.path.abspath(lock):
+            st["armed"] = False
+            st["a"] = lr.acquire_lock(tmp)      # A chen vao truoc khi B rename
+            _real_rename(src, dst, *a, **kw)    # B rename (co the la khoa moi cua A)
+            st["d"] = lr.acquire_lock(tmp)      # D tao khoa trong khe B vua de trong
+            return None
+        return _real_rename(src, dst, *a, **kw)
+
+    os.rename = racing_rename
+    b = lr.acquire_lock(tmp)
+    os.rename = _real_rename
+    holders = {k: v for k, v in (("A", st["a"]), ("B", b), ("D", st["d"])) if v}
+    check("L1c chiem khoa mo coi + ben thu ba: toi da 1 ben giu token (%s)" % sorted(holders), len(holders) <= 1)
+    check("L1c ben giu token dung la chu khoa tren dia (%s)" % sorted(holders),
+          all(lr.lock_is_mine(tmp, v) for v in holders.values()))
+    check("L1c khong con file gac sot", not os.path.exists(lock + ".takeover"))
+finally:
+    os.rename = _real_rename
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# (L1d) File gac: con moi -> ben khac dang chiem, nhuong; cu > GUARD_STALE_SECS -> mo coi, chiem duoc
+for label, gage, want in (("gac moi", 5, False), ("gac mo coi", lr.GUARD_STALE_SECS + 60, True)):
+    tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
+    try:
+        lock = os.path.join(tmp, lr.LOCK_NAME)
+        with open(lock, "w", encoding="utf-8") as f:
+            f.write("pid=1 at=2020-01-01T00:00:00\n")
+        old = time.time() - lr.LOCK_STALE_SECS - 60
+        os.utime(lock, (old, old))
+        guard = lock + lr.GUARD_SUFFIX
+        open(guard, "w").close()
+        os.utime(guard, (time.time() - gage, time.time() - gage))
+        tok = lr.acquire_lock(tmp)
+        check("L1d %s: chiem=%s (mong %s)" % (label, bool(tok), want), bool(tok) == want)
+        if want:
+            check("L1d %s: khoa la cua minh, gac da tra" % label,
+                  lr.lock_is_mine(tmp, tok) and not os.path.exists(guard))
+        else:
+            check("L1d %s: khong dung khoa mo coi, khong xoa gac cua ben kia" % label,
+                  open(lock).read().startswith("pid=1 ") and os.path.exists(guard))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 # ----------------------------------------------------------------------------- (L3) khoa bi xoa giua chung
 tmp = tempfile.mkdtemp(prefix="sun_test_lk_")
