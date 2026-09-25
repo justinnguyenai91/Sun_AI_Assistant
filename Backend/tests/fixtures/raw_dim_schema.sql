@@ -1652,6 +1652,210 @@ CREATE TABLE public.t_md_daily_workforce_info (
 
 
 --
+-- Name: t_common_code; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_common_code (
+    i_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_description character varying(255),
+    i_group_id character varying(255) NOT NULL,
+    i_group_name character varying(255) NOT NULL,
+    i_code_name character varying(255) NOT NULL,
+    i_rank integer,
+    i_remark character varying(255),
+    i_state character varying(255) NOT NULL
+);
+
+
+--
+-- Name: t_iqc_defect_report; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_iqc_defect_report (
+    iqc_defect_report_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    alert_qc_no character varying(255),
+    answer_five character varying(255),
+    answer_four character varying(255),
+    answer_one character varying(255),
+    answer_seven character varying(255),
+    answer_six character varying(255),
+    answer_three character varying(255),
+    answer_two character varying(255),
+    attached_file_pks character varying(255),
+    checking_date character varying(255),
+    iqc_defect_ng_attached_file_pks character varying(255),
+    iqc_defect_ok_attached_file_pks character varying(255),
+    inspection_qty double precision,
+    lot_no character varying(255),
+    lot_qty double precision,
+    ng_qty double precision,
+    preventive_action character varying(255),
+    production_date character varying(255),
+    release_date character varying(255),
+    root_cause character varying(255),
+    customer_id bigint,
+    customer_factory_code character varying(255),
+    material_id bigint,
+    material_factory_code character varying(255),
+    part_id bigint,
+    part_factory_code character varying(255),
+    supplier_id bigint,
+    supplier_factory_code character varying(255),
+    open_claim_date character varying(255),
+    i_defect_id character varying(255),
+    i_detail text,
+    due_date character varying(255),
+    is_send_email boolean DEFAULT false,
+    preventive_action_non_detection character varying(255),
+    remark character varying(255),
+    root_cause_non_detection character varying(255),
+    i_time_line character varying(255),
+    i_time_line_start_time timestamp without time zone,
+    i_factor character varying(255),
+    user_id bigint,
+    user_factory_code character varying(255),
+    i_caused_by character varying(255)
+);
+
+
+--
+-- Name: t_market_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_market_defect (
+    market_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    attached_file_pks character varying(255),
+    open_claim_date character varying(255),
+    completion_date character varying(255),
+    content text,
+    ng_qty double precision,
+    preventive_action text,
+    processing_date character varying(255),
+    remark text,
+    report_code character varying(255),
+    root_cause text,
+    category character varying(255),
+    material_master_id bigint,
+    material_factory_code character varying(255),
+    partner_code_id bigint,
+    partner_factory_code character varying(255),
+    partner_type character varying(255),
+    user_id bigint,
+    user_factory_code character varying(255),
+    status character varying(255),
+    preventive_action_non_detection text,
+    root_cause_non_detection text,
+    lot_no character varying(255),
+    mileages character varying(255),
+    claim_status character varying(255),
+    motor_type character varying(255),
+    due_date character varying(255),
+    attached_file_not_good_pks character varying(255),
+    attached_file_ok_pks character varying(255),
+    i_defect_id character varying(255),
+    i_how character varying(255),
+    i_how_many character varying(255),
+    is_send_email boolean DEFAULT false,
+    i_time_line character varying(255),
+    i_time_line_start_time timestamp without time zone,
+    i_what character varying(255),
+    i_when character varying(255),
+    i_where character varying(255),
+    i_who character varying(255),
+    i_why character varying(255),
+    i_factor character varying(255),
+    i_factor_non_detection character varying(255)
+);
+
+
+--
+-- Name: t_pqc_defect; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.t_pqc_defect (
+    i_pqc_defect_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    attached_file_not_good_pks character varying(255),
+    attached_file_ok_pks character varying(255),
+    attached_file_pks character varying(255),
+    i_open_claim_date character varying(255),
+    i_defect_date character varying(255),
+    i_defect_id character varying(255),
+    i_defect_qty double precision,
+    i_defect_time timestamp without time zone,
+    i_detail text,
+    i_due_date character varying(255),
+    i_how character varying(255),
+    i_how_many character varying(255),
+    is_send_email boolean DEFAULT false,
+    i_material_defect_qty double precision,
+    preventive_action text,
+    preventive_action_non_detection text,
+    i_production_date character varying(255),
+    i_production_qty double precision,
+    i_remark text,
+    root_cause text,
+    root_cause_non_detection text,
+    i_time_line character varying(255),
+    i_time_line_start_time timestamp without time zone,
+    i_value character varying(255),
+    i_what character varying(255),
+    i_when character varying(255),
+    i_where character varying(255),
+    i_who character varying(255),
+    i_why character varying(255),
+    i_action character varying(255),
+    i_cause_detail_id bigint,
+    i_cause_detail_factory_code character varying(255),
+    i_defect_label_id bigint,
+    i_defect_label_factory_code character varying(255),
+    i_symptom_detail_id bigint,
+    i_symptom_detail_facotyr_code character varying(255),
+    i_equipment_parameter bigint,
+    i_equipment_parameter_factory_code character varying(255),
+    i_factor character varying(255),
+    i_material_defect_id bigint,
+    i_material_defect_factory_code character varying(255),
+    user_id bigint,
+    user_factory_code character varying(255),
+    i_prod_order_id bigint,
+    i_prod_order_factory_code character varying(255),
+    i_replaced_label_id bigint,
+    i_replaced_label_factory_code character varying(255),
+    i_shift character varying(255),
+    i_supplier_id bigint,
+    i_supplier_factory_code character varying(255),
+    i_workstation_id bigint,
+    i_workstation_factory_code character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

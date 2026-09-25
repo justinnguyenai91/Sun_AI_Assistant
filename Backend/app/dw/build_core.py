@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -394,8 +394,56 @@ def as_of_date(db: str) -> str:
     return "%s-%s-%s" % (d[:4], d[4:6], d[6:])
 
 
-FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE)
+# fact_quality_claim (B03o): khieu nai / bao loi chat luong, ba bang raw gop mot bang (core_93), khoa (source, src_id).
+# source -> (bang raw, bi danh trong core_93, cot khoa). Khong nam trong FACT_SOURCE: dem rieng tung source.
+CLAIM_TABLE = "fact_quality_claim"
+CLAIM_SOURCE = {
+    "iqc": ("t_iqc_defect_report", "iq", "iqc_defect_report_id"),
+    "pqc": ("t_pqc_defect", "pq", "i_pqc_defect_id"),
+    "market": ("t_market_defect", "mk", "market_defect_id"),
+}
+# Cot chu tu go cua core_93 (da qua clean_text): --check tim so may / email lot va o dai qua CLAIM_TEXT_MAX
+CLAIM_TEXT_COLS = ("what", "when", "where", "who", "why", "how", "how_many", "detail", "content", "root_cause",
+                   "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "remark",
+                   "answer_1", "answer_2", "answer_3", "answer_4", "answer_5", "answer_6", "answer_7")
+# Nguong cat cua clean_text (core_05) — test kiem khop
+CLAIM_TEXT_MAX = 200
+
+
+def claim_filter(source: str, factory: str) -> str:
+    """Dieu kien loc raw cua MOT nhanh fact_quality_claim: CHI bo DELETED + dung ma nha may, KHONG moc go-live (chu
+    san pham 25/09, phuong an C: khieu nai truoc 06 nhap MES sau go-live la that -> giu, gan co claim_before_go_live).
+    Lan dung dung ham nay qua -v claim_<source>_filter; --check tinh lai tu raw bang SQL viet rieng (_claim_keys_sql)."""
+    if source not in CLAIM_SOURCE:
+        raise CoreError("khong co bo loc khieu nai cho %r" % (source,))
+    if factory not in lr.LIVE.values():
+        raise CoreError("ma nha may la: %r" % (factory,))
+    a = CLAIM_SOURCE[source][1]
+    return "%s.%s AND %s.i_factory_code = %s" % (a, STATE_LIVE, a, lr._lit(factory))
+
+
+def claim_go_live(factory: str) -> str:
+    """'YYYY-MM-DD' cua moc go-live de core_93 gan co claim_before_go_live; '' neu khong co moc (FAC01 -> co luon
+    false). Ma nha may la -> CoreError: go_live_date tra None cho ma la, se thanh '' va mat co am tham."""
+    if factory not in lr.LIVE.values():
+        raise CoreError("ma nha may la: %r" % (factory,))
+    return go_live_date(factory) or ""
+
+
+FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE, CLAIM_TABLE)
 ALL_TABLES = DIM_TABLES + FACT_TABLES
+# Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
+# chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
+# GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
+GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE,
+               WF_TABLE)
+# GO_LIVE_OWN: bang co luat rieng (bang -> luat), phep kiem chung "khong con dong truoc moc" KHONG ap
+GO_LIVE_OWN = {
+    "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
+    STOCK_TABLE: "cat theo thang ton (stock_filter)",
+    ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
+    CLAIM_TABLE: "khong cat, gan co claim_before_go_live (chu san pham 25/09, phuong an C)",
+}
 # Khoa ma cau hoi san luong luon can: NULL o day nghia la mot phep noi da gay (raw that = 0)
 # qty/date NULL: sum()/loc theo ngay bo qua dong do am tham. plan_date cua PO KHONG o day (PO co the
 # chua co ngay ke hoach hop le).
@@ -443,6 +491,9 @@ FACT_NOT_NULL = {
     # nguoi truc: khoa noi voi san luong (line x ngay) va hai so dem. line_id NULL = dong raw khong gan line (raw 20/09:
     # 0 dong ca hai nguon) -> khong noi duoc vao dau, phai bao. line_code KHONG o day (line mo coi chi mat ma).
     WF_TABLE: ("line_id", "date", "headcount", "src_rows"),
+    # khieu nai: khoa va co. date KHONG o day: ngay sai dang ra NULL co chu y (--check dem), vat tu/doi tac cung khong
+    # (raw 20/09 TMS pqc/iqc cu khong co NCC). Co NULL = dong bien mat khoi ca `WHERE co` lan `WHERE NOT co`.
+    CLAIM_TABLE: ("source", "src_id", "claim_before_go_live"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -523,6 +574,19 @@ EXPECTED_TYPES = {
     "fact_line_workforce.date": frozenset({"date"}),
     "fact_line_workforce.headcount": frozenset({"bigint"}),
     "fact_line_workforce.src_rows": frozenset({"bigint"}),
+    # khieu nai: ngay de loc/so moc, so luong raw double -> numeric, co la boolean (cau hoi loc theo co)
+    "fact_quality_claim.src_id": frozenset({"bigint"}),
+    "fact_quality_claim.date": frozenset({"date"}),
+    "fact_quality_claim.claim_date": frozenset({"date"}),
+    "fact_quality_claim.due_date": frozenset({"date"}),
+    "fact_quality_claim.close_date": frozenset({"date"}),
+    "fact_quality_claim.log_time": _TS,
+    "fact_quality_claim.claim_before_go_live": frozenset({"boolean"}),
+    "fact_quality_claim.ng_qty": frozenset({"numeric"}),
+    "fact_quality_claim.inspection_qty": frozenset({"numeric"}),
+    "fact_quality_claim.lot_qty": frozenset({"numeric"}),
+    "fact_quality_claim.production_qty": frozenset({"numeric"}),
+    "fact_quality_claim.material_id": frozenset({"bigint"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -623,6 +687,11 @@ FORBIDDEN_BY_TABLE = {
                                       "i_employee_info_id", "i_hr_department_id", "i_job", "user_id",
                                       # tester B27c vong 1: danh tinh nguoi ghi dong (raw co, nhu fact_maintenance)
                                       "i_usr_log_i", "i_usr_log_u"}),
+    # B03o: tep dinh kem cua ba bang khieu nai (ke ca ten rieng cua iqc), nguoi lap phieu, danh tinh nguoi ghi, co gui
+    # email
+    "fact_quality_claim": frozenset({"attached_file_pks", "attached_file_ok_pks", "attached_file_not_good_pks",
+                                     "iqc_defect_ng_attached_file_pks", "iqc_defect_ok_attached_file_pks", "user_id",
+                                     "user_factory_code", "i_usr_log_i", "i_usr_log_u", "is_send_email"}),
 }
 
 
@@ -702,6 +771,10 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     # Ton theo nhan (B03e3): bo loc chi DELETED, moc go-live chi de gan co, ngay anh chup tu ten DB
     fv += ["-v", "onhand_filter=" + onhand_filter(factory), "-v", "onhand_go_live=" + onhand_go_live(factory),
            "-v", "as_of=" + as_of_date(db), "-v", "onhand_blocked=" + ONHAND_BLOCKED]
+    # Khieu nai (B03o): bo loc chi DELETED + nha may, moc go-live chi de gan co
+    for src in CLAIM_SOURCE:
+        fv += ["-v", "claim_%s_filter=%s" % (src, claim_filter(src, factory))]
+    fv += ["-v", "claim_go_live=" + claim_go_live(factory)]
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
@@ -1054,7 +1127,10 @@ def check_db(db: str, factory: str, stats=None) -> list:
     NULL, done, khong ra lich, plan_date sai dang, ngay sau anh chup, (pm_no trung, dong thua), (giong het, dong thua)),
     wf_* (B27c: so dong line x ngay, (sum src_rows, dong raw qua bo loc), sum headcount, (chi o core, chi o raw) cua phep
     tinh lai doc lap, dong line_code NULL, (luot quet co nguoi truc, tong luot quet), (sum qty co nguoi truc, tong qty)
-    — hai so do phu la chuoi numeric)."""
+    — hai so do phu la chuoi numeric), claim_* (B03o: {source: phieu} core / raw, (chi o core, chi o raw) cua phep tinh
+    lai doc lap, dong co sai, dong truoc moc go-live (giu), {source: (sum ng_qty, date NULL)}, {cot chu: (dai qua nguong,
+    lo so may/email)}, (o chu raw bi cat, dai nhat), {source: (ngay khieu nai sai dang, ngay mo/han/dong sai dang)},
+    (claim_no dung lai, dong thua))."""
     errs = []
     have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
                      % lr._lit(SCHEMA), db))
@@ -1216,6 +1292,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_maintenance(db, bad_type, stats, factory))
     if WF_TABLE in have:
         errs.extend(_check_workforce(db, have, bad_type, stats, factory))
+    if CLAIM_TABLE in have:
+        errs.extend(_check_claim(db, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -1264,6 +1342,10 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
     phai in ra de khong mat dau). Loi: con dong core co ngay truoc moc (fact co ngay), hoac PO ke hoach
     truoc moc ma trong core KHONG co luot quet nao tu moc (luat giu PO da hong). Khong co moc -> khong lam gi."""
     errs = []
+    # B03o: bang chua khai bao luat moc (GO_LIVE_CUT / GO_LIVE_OWN) la SAI o MOI nha may — khong duoc lot am tham
+    loose = [t for t in FACT_TABLES if (t in GO_LIVE_CUT) == (t in GO_LIVE_OWN)]
+    if loose:
+        errs.append("chua khai bao luat moc go-live (hoac khai bao hai lan) cho: %s" % ", ".join(loose))
     d = go_live_date(factory)
     if not d:
         return errs
@@ -1309,8 +1391,7 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
                         % (k, d, sum(n for _m, n in over), ", ".join("%s %d dong" % kv for kv in over)))
     # Phia core: fact co ngay khong duoc con dong truoc moc (ngay NULL da duoc NOT NULL/--check khac dem)
     late = {}
-    for t in ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE,
-              WF_TABLE):
+    for t in GO_LIVE_CUT:
         if t in have and t not in bad_type:
             n = int(_psql("SELECT count(*) FROM %s.%s WHERE date < DATE '%s'" % (SCHEMA, lr._q(t), d), db)[0])
             if n:
@@ -2846,6 +2927,190 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
     return errs
 
 
+# --check fact_quality_claim (B03o): so may VN (dau 0/84 + dau mang di dong, 10 chu so lien, bien khong phai chu/so/dau
+# thap phan) va email lot qua cot chu. Don gian hon regex cua clean_text co chu y: day la luoi bat "quen clean_text",
+# khong phai ban sao cua no (ban sao se sai cung cho voi ban goc).
+CLAIM_PHONE_RX = "(^|[^0-9A-Za-z.,])(0|[+]?84)[35789][0-9]{8}([^0-9A-Za-z.,]|$)"
+CLAIM_EMAIL_RX = "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}"
+# Ba nhanh raw viet TAY cho --check, DOC LAP voi claim_filter / CLAIM_SOURCE / core_93: (source, bang, cot khoa, chuoi
+# ngay khieu nai, ngay mo phieu, han, ngay dong, so luong, vat tu (id, nha may), doi tac (id, nha may), status,
+# claim_status, cac cot chu tu go). "Rong thi lay cot sau" viet bang CASE (core_93 dung coalesce/nullif).
+_CLAIM_RAW = (
+    ("iqc", "t_iqc_defect_report", "iqc_defect_report_id",
+     "CASE WHEN open_claim_date IS NULL OR open_claim_date = '' THEN checking_date ELSE open_claim_date END",
+     "open_claim_date", "due_date", "NULL::text", "ng_qty", "material_id", "material_factory_code", "supplier_id",
+     "supplier_factory_code", "NULL::text", "NULL::text",
+     ("i_detail", "root_cause", "root_cause_non_detection", "preventive_action", "preventive_action_non_detection",
+      "remark", "answer_one", "answer_two", "answer_three", "answer_four", "answer_five", "answer_six", "answer_seven")),
+    ("pqc", "t_pqc_defect", "i_pqc_defect_id", "i_defect_date", "i_open_claim_date", "i_due_date", "NULL::text",
+     "i_defect_qty", "i_material_defect_id", "i_material_defect_factory_code", "i_supplier_id", "i_supplier_factory_code",
+     "NULL::text", "NULL::text",
+     ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "i_detail", "root_cause",
+      "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "i_remark")),
+    ("market", "t_market_defect", "market_defect_id", "open_claim_date", "open_claim_date", "due_date",
+     "CASE WHEN completion_date IS NULL OR completion_date = '' THEN processing_date ELSE completion_date END",
+     "ng_qty", "material_master_id", "material_factory_code", "partner_code_id", "partner_factory_code", "status",
+     "claim_status",
+     ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "content", "root_cause",
+      "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "remark")),
+)
+
+
+def _claim_live(table: str, factory: str) -> str:
+    # NOT IN (khong phai `<>` nhu claim_filter): hai cach viet, cung nghia voi i_state NOT NULL trong DDL raw
+    return "FROM public.%s WHERE i_state NOT IN ('DELETED') AND i_factory_code = %s" % (lr._q(table), lr._lit(factory))
+
+
+def _claim_date_ok(v: str) -> str:
+    # SIMILAR TO (core_93 dung ~) + pg_input_is_valid: dung dang va la ngay co that
+    return ("(btrim(%s) SIMILAR TO '[0-9]{4}-[0-9]{2}-[0-9]{2}' AND pg_input_is_valid(btrim(%s), 'date'))" % (v, v))
+
+
+def _claim_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG phieu fact_quality_claim tu raw, DOC LAP voi core_93 va claim_filter / CLAIM_SOURCE: ba nhanh viet
+    tay (_CLAIM_RAW), loc DELETED + nha may trong CTE MATERIALIZED (truoc moi ep kieu), ngay bang SIMILAR TO, co moc
+    viet tay tu go_live_date. EXCEPT ALL hai chieu tren (source, src_id, date, ng_qty, material_code, partner_code,
+    status, claim_status, claim_before_go_live): bang nho (vai chuc dong) nen EXCEPT la du."""
+    d = go_live_date(factory)
+    gl = ("CASE WHEN x.d IS NULL THEN false ELSE x.d < DATE %s END" % lr._lit(d)) if d else "false"
+    r = " UNION ALL ".join(
+        "SELECT %s::text AS s, %s AS id, %s AS ds, %s AS q, %s AS mid, %s AS mf, %s AS pid, %s AS pf, %s AS st, "
+        "%s AS cs %s" % (lr._lit(s), key, ds, q, mid, mf, pid, pf, st, cs, _claim_live(tbl, factory))
+        for s, tbl, key, ds, _cd, _dd, _cl, q, mid, mf, pid, pf, st, cs, _tx in _CLAIM_RAW)
+    return (
+        "WITH r AS MATERIALIZED (" + r + "), "
+        "x AS (SELECT r.s, r.id, CASE WHEN " + _claim_date_ok("r.ds") + " THEN btrim(r.ds)::date END AS d, "
+        "r.q::numeric AS q, r.mid, r.mf, r.pid, r.pf, r.st, r.cs FROM r), "
+        "mm AS (SELECT i_material_master_id AS mid, i_factory_code AS mf, i_code AS mc FROM public.t_md_material_master), "
+        "pt AS (SELECT i_partner_code_id AS pid, i_factory_code AS pf, i_code AS pc FROM public.t_partner_code), "
+        "k AS (SELECT x.s, x.id, x.d, x.q, mm.mc, pt.pc, x.st, x.cs, {gl} AS gl FROM x "
+        "LEFT JOIN mm ON mm.mid = x.mid AND mm.mf = x.mf LEFT JOIN pt ON pt.pid = x.pid AND pt.pf = x.pf), "
+        "c AS (SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, partner_code AS pc, "
+        "status AS st, claim_status AS cs, claim_before_go_live AS gl FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl")))
+
+
+def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
+    """fact_quality_claim (B03o). Loi cua kho: (source, src_id) trung, so phieu theo source lech raw, lech phep tinh lai
+    doc lap, co claim_before_go_live sai luat C, thieu cot chu, cot chu con so may / email hoac dai qua CLAIM_TEXT_MAX
+    (quen clean_text). Chi log (so MES): ngay sai dang (ra NULL), o chu raw bi cat, claim_no trung, ng_qty theo source
+    (KHONG co tong chung: ba don vi dem khac nhau)."""
+    errs = []
+    t = CLAIM_TABLE
+    r = _psql("SELECT count(*) - count(DISTINCT (source, src_id)) FROM %s.%s" % (SCHEMA, t), db)[0]
+    if int(r):
+        errs.append("%s trung (source, src_id): %s dong thua" % (t, r))
+    # So phieu theo source: raw dem bang SQL viet tay, khong qua claim_filter
+    core, raw = {}, {}
+    for row in _psql("SELECT coalesce(source, '<NULL>') || '|' || count(*) FROM %s.%s GROUP BY source" % (SCHEMA, t), db):
+        s, n = row.split("|")
+        core[s] = int(n)
+    for row in _psql(" UNION ALL ".join("SELECT %s || '|' || count(*) %s" % (lr._lit(x[0]), _claim_live(x[1], factory))
+                                        for x in _CLAIM_RAW), db):
+        s, n = row.split("|")
+        raw[s] = int(n)
+    bad = ["%s core %d != raw %d" % (s, core.get(s, 0), raw.get(s, 0))
+           for s in sorted(set(core) | set(raw)) if core.get(s, 0) != raw.get(s, 0)]
+    if bad:
+        errs.append("%s so phieu theo source lech raw (bo DELETED, dung nha may): %s" % (t, "; ".join(bad)))
+    log.info("  %s.%s theo source (core/raw): %s", SCHEMA, t,
+             ", ".join("%s %d/%d" % (s, core.get(s, 0), raw.get(s, 0)) for s in sorted(set(core) | set(raw))) or "0")
+    key_diff = flag_bad = n_before = ng = None
+    # Kieu cot lech (vd date thanh text) da la loi o check_db; EXCEPT / so ngay voi text se lam ca --check vang loi psql
+    if t not in bad_type:
+        rows = _psql(_claim_keys_sql(factory), db)
+        head = rows[0].split("|")
+        key_diff = (int(head[1]), int(head[2]))
+        only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+        only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+        if key_diff != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (source:src_id:date:ng_qty:material_code:partner_code:status:"
+                        "claim_status:claim_before_go_live): %d dong chi co o core%s; %d dong chi co o raw%s"
+                        % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "", key_diff[1],
+                           " (%s)" % ", ".join(only_raw) if only_raw else ""))
+        # Co tren chinh core: luat C = giu dong, co = ngay khieu nai < moc (date NULL -> false); khong co moc -> false
+        d = go_live_date(factory)
+        want = "coalesce(date < DATE %s, false)" % lr._lit(d) if d else "false"
+        r = _psql("SELECT count(*) FILTER (WHERE claim_before_go_live IS DISTINCT FROM %s) || '|' "
+                  "|| count(*) FILTER (WHERE claim_before_go_live) FROM %s.%s" % (want, SCHEMA, t), db)[0].split("|")
+        flag_bad, n_before = int(r[0]), int(r[1])
+        if flag_bad:
+            errs.append("%s %d dong claim_before_go_live sai (phai = %s)" % (t, flag_bad, want))
+        if d:
+            # Ngoai le tuong minh cua luat moc (GO_LIVE_OWN): KHONG cat, dong truoc moc van o day va duoc dem
+            log.info("  %s KHONG cat theo moc go-live %s (chu san pham 25/09, phuong an C): giu %d phieu ngay khieu nai "
+                     "truoc moc, gan co claim_before_go_live", t, d, n_before)
+        ng = {}
+        for row in _psql("SELECT source || '|' || coalesce(sum(ng_qty)::text, '<NULL>') || '|' "
+                         "|| count(*) FILTER (WHERE date IS NULL) FROM %s.%s GROUP BY source ORDER BY source"
+                         % (SCHEMA, t), db):
+            s, q, nd = row.split("|")
+            ng[s] = (q, int(nd))
+        # Theo source, KHONG co dong tong: ng_qty cua iqc la vat tu, pqc la loi san xuat, market la hang khach tra
+        log.info("  %s sum(ng_qty) / date NULL theo source (khong cong giua source): %s", t,
+                 ", ".join("%s %s / %d" % (s, v[0], v[1]) for s, v in sorted(ng.items())) or "-")
+    # Cot chu: thieu cot la SAI; con so may / email hoac dai qua nguong la quen clean_text
+    have_cols = set(_psql("SELECT column_name FROM information_schema.columns WHERE table_schema = %s "
+                          "AND table_name = %s" % (lr._lit(SCHEMA), lr._lit(t)), db))
+    miss = [c for c in CLAIM_TEXT_COLS if c not in have_cols]
+    if miss:
+        errs.append("%s thieu cot chu: %s" % (t, ", ".join(miss)))
+    text_bad = {}
+    present = [c for c in CLAIM_TEXT_COLS if c in have_cols]
+    if present:
+        vals = ", ".join("(%s, %s::text)" % (lr._lit(c), lr._q(c)) for c in present)
+        for row in _psql("SELECT x.c || '|' || count(*) FILTER (WHERE char_length(x.v) > {mx}) || '|' "
+                         "|| count(*) FILTER (WHERE x.v ~ {ph} OR x.v ~ {em}) FROM {s}.{t} "
+                         "CROSS JOIN LATERAL (VALUES {vals}) x(c, v) GROUP BY x.c "
+                         "HAVING count(*) FILTER (WHERE char_length(x.v) > {mx} OR x.v ~ {ph} OR x.v ~ {em}) > 0 "
+                         "ORDER BY x.c".format(mx=CLAIM_TEXT_MAX, ph=lr._lit(CLAIM_PHONE_RX), em=lr._lit(CLAIM_EMAIL_RX),
+                                               s=SCHEMA, t=t, vals=vals), db):
+            c, n_long, n_leak = row.split("|")
+            text_bad[c] = (int(n_long), int(n_leak))
+    for c, (n_long, n_leak) in sorted(text_bad.items()):
+        if n_long:
+            errs.append("%s.%s %d o dai hon %d ky tu (chua qua clean_text?)" % (t, c, n_long, CLAIM_TEXT_MAX))
+        if n_leak:
+            errs.append("%s.%s %d o con so may / email (chua qua clean_text?)" % (t, c, n_leak))
+    # O chu raw dai hon nguong -> bi clean_text cat (tu quyet B03o: cat 200 nhu cac bang khac; raw 20/09 dai toi 461)
+    r = _psql("SELECT count(*) FILTER (WHERE char_length(z.v) > %d) || '|' || coalesce(max(char_length(z.v)), 0) FROM ("
+              % CLAIM_TEXT_MAX + " UNION ALL ".join(
+                  "SELECT unnest(ARRAY[%s]::text[]) AS v %s" % (", ".join(tx), _claim_live(tbl, factory))
+                  for _s, tbl, *_mid, tx in _CLAIM_RAW) + ") z", db)[0].split("|")
+    truncated = (int(r[0]), int(r[1]))
+    (log.warning if truncated[0] else log.info)("  %s %d o chu raw dai hon %d ky tu bi cat (dai nhat %d)", t,
+                                                truncated[0], CLAIM_TEXT_MAX, truncated[1])
+    # Ngay sai dang: core ra NULL co chu y (khong ROLLBACK) -> dem tren raw, in id de tra nguoc
+    bad_date = {}
+    for row in _psql(" UNION ALL ".join(
+            "SELECT {s} || '|' || count(*) FILTER (WHERE {bd}) || '|' || count(*) FILTER (WHERE {bo}) || '|' "
+            "|| coalesce(string_agg({k}::text || '=' || ({ds}), ',' ORDER BY {k}) FILTER (WHERE {bd}), '') {frm}"
+            .format(s=lr._lit(s), k=key, ds=ds, frm=_claim_live(tbl, factory),
+                    bd="btrim(%s) <> '' AND NOT %s" % (ds, _claim_date_ok(ds)),
+                    bo=" OR ".join("(btrim(%s) <> '' AND NOT %s)" % (v, _claim_date_ok(v)) for v in (cd, dd, cl)))
+            for s, tbl, key, ds, cd, dd, cl, *_rest in _CLAIM_RAW), db):
+        s, n_d, n_o, ids = row.split("|", 3)
+        bad_date[s] = (int(n_d), int(n_o))
+        if int(n_d) or int(n_o):
+            log.warning("  %s %s: %s phieu ngay khieu nai sai dang -> date NULL (%s), %s phieu ngay mo/han/dong sai dang "
+                        "-> NULL", t, s, n_d, _few(ids.split(",")) if ids else "-", n_o)
+    # claim_no dung lai trong cung source: chi dem (khong phai khoa)
+    r = _psql("WITH g AS (SELECT count(*) AS n FROM %s.%s WHERE claim_no IS NOT NULL GROUP BY source, claim_no "
+              "HAVING count(*) > 1) SELECT count(*) || '|' || coalesce(sum(n - 1), 0) FROM g" % (SCHEMA, t), db)[0].split("|")
+    no_dup = (int(r[0]), int(r[1]))
+    if no_dup[0]:
+        log.warning("  %s %d so phieu (claim_no) dung lai trong cung source, %d dong thua (giu moi phieu)", t, *no_dup)
+    if stats is not None:
+        stats.update(claim_by_source=core, claim_raw_by_source=raw, claim_key_diff=key_diff, claim_flag_bad=flag_bad,
+                     claim_before_go_live=n_before, claim_ng_by_source=ng, claim_text_bad=text_bad,
+                     claim_truncated=truncated, claim_bad_date=bad_date, claim_no_dup=no_dup)
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -2998,6 +3263,18 @@ def check(sources) -> bool:
                  "%d/%d (%.2f%%)" % (wc[0], wc[1], 100.0 * wc[0] / wc[1]) if wc and wc[1] else "?",
                  "%s/%s (%.2f%%)" % (wq[0], wq[1], float(100 * decimal.Decimal(wq[0]) / decimal.Decimal(wq[1])))
                  if wq and decimal.Decimal(wq[1]) else "?")
+        cb, cr = stats.get("claim_by_source"), stats.get("claim_raw_by_source") or {}
+        ct, cd = stats.get("claim_truncated"), stats.get("claim_bad_date") or {}
+        # Theo source, KHONG co tong ng_qty: ba don vi dem khac nhau
+        log.info("%s: %s.%s khieu nai theo source (core/raw): %s; ngay khieu nai truoc moc go-live (giu, gan co): %s; "
+                 "ngay sai dang (khieu nai / mo-han-dong): %s; o chu raw bi cat 200 ky tu: %s; claim_no dung lai "
+                 "(so/dong thua): %s; lech tinh lai doc lap (chi o core / chi o raw): %s", src, db, SCHEMA,
+                 ", ".join("%s %d/%d" % (k, v, cr.get(k, 0)) for k, v in sorted(cb.items())) if cb is not None else "?",
+                 stats.get("claim_before_go_live", "?"),
+                 ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(cd.items())) or "?",
+                 "%d (dai nhat %d)" % ct if ct else "?",
+                 "%d/%d" % stats["claim_no_dup"] if stats.get("claim_no_dup") else "?",
+                 "%d/%d" % stats["claim_key_diff"] if stats.get("claim_key_diff") else "?")
     return ok
 
 

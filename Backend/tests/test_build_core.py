@@ -73,12 +73,12 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("12 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+check("13 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                          "fact_work_calendar", "fact_inspection", "fact_user_action",
                                          "fact_maintenance", "fact_defect",
                                          "fact_stock_month", "fact_stock_move", "fact_stock_onhand",
-                                         "fact_line_workforce"))
-check("19 bang tat ca", len(bc.ALL_TABLES) == 19 and len(set(bc.ALL_TABLES)) == 19)
+                                         "fact_line_workforce", "fact_quality_claim"))
+check("20 bang tat ca", len(bc.ALL_TABLES) == 20 and len(set(bc.ALL_TABLES)) == 20)
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -164,7 +164,8 @@ files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
-                "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql", "core_95_user_action.sql",
+                "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
+                "core_93_quality_claim.sql", "core_95_user_action.sql",
                 "core_97_workforce.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
@@ -172,7 +173,7 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 15 file", len(files) == 15 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 16 file", len(files) == 16 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -189,8 +190,9 @@ created = re.findall(r"create\s+table\s+([a-z_0-9.]+)", code)
 check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
-# cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang
-check("19 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 21)
+# cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang; B03o fact_quality_claim (factory o
+# cau ngoai cua ba nhanh) -> 22 lan cho 20 bang
+check("20 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 22)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -228,8 +230,11 @@ check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
 # B03e3c: +3 van ban tu do cua bang nhan (re_print_reason cua t_label, remark/reason cua t_label_detail)
 # B03f2a: +6 ten cua nhat ky thao tac (URL, MAC, request id — chu san pham 21/09)
 # B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi); B03f2b-2: +5 cua lan kiem
-# B27c: +10 ma nguoi / phong ban / cong viec / nguoi ghi dong cua nguoi truc
-check("FORBIDDEN_BY_TABLE du 51 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 51
+# B27c: +10 ma nguoi / phong ban / cong viec / nguoi ghi dong cua nguoi truc; B03o: +10 cua khieu nai
+check("FORBIDDEN_BY_TABLE du 61 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 61
+      and {"attached_file_pks", "attached_file_ok_pks", "attached_file_not_good_pks", "iqc_defect_ng_attached_file_pks",
+           "iqc_defect_ok_attached_file_pks", "user_id", "user_factory_code", "i_usr_log_i", "i_usr_log_u",
+           "is_send_email"} == bc.FORBIDDEN_BY_TABLE.get("fact_quality_claim")
       and {"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code", "i_employee_info_id",
            "i_hr_department_id", "i_job", "user_id", "i_usr_log_i", "i_usr_log_u"}
       == bc.FORBIDDEN_BY_TABLE.get("fact_line_workforce")
@@ -566,6 +571,98 @@ check("wf: --check doc lap khong dung fact_filter / WF_FILTER / FACT_DATE / core
       and re.search(r"c AS \(SELECT [^)]*\bline_code\b[^)]*\bshifts\b", bc._wf_keys_sql("FAC01"))
       and "x.d >= DATE '2026-06-01'" in bc._wf_keys_sql("DJVN1") and "x.d >=" not in bc._wf_keys_sql("FAC01")
       and "SELECT DISTINCT w.l, w.d, w.e FROM w" in bc._wf_keys_sql("FAC01"))
+# B03o: khieu nai / bao loi chat luong — ba bang raw gop, khoa (source, src_id), KHONG cat moc go-live (phuong an C)
+_qc = re.sub(r"\s+", " ", _code_of("core_93_quality_claim.sql"))
+_qc_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_93_quality_claim.sql"), encoding="utf-8").read().lower())
+check("qc: ba nguon, bi danh, khoa",
+      bc.CLAIM_TABLE == "fact_quality_claim" and bc.CLAIM_TABLE in bc.FACT_TABLES
+      and bc.CLAIM_SOURCE == {"iqc": ("t_iqc_defect_report", "iq", "iqc_defect_report_id"),
+                              "pqc": ("t_pqc_defect", "pq", "i_pqc_defect_id"),
+                              "market": ("t_market_defect", "mk", "market_defect_id")}
+      and bc.CLAIM_TABLE not in bc.FACT_SOURCE)
+check("qc: bo loc chi DELETED + nha may, KHONG moc go-live ca o DJVN",
+      bc.claim_filter("iqc", "FAC01") == "iq.i_state <> 'DELETED' AND iq.i_factory_code = 'FAC01'"
+      and bc.claim_filter("market", "DJVN1") == "mk.i_state <> 'DELETED' AND mk.i_factory_code = 'DJVN1'"
+      and bc.claim_filter("pqc", "DJVN1") == "pq.i_state <> 'DELETED' AND pq.i_factory_code = 'DJVN1'"
+      and not any("2026" in bc.claim_filter(s, "DJVN1") for s in bc.CLAIM_SOURCE))
+for _a in (("xyz", "FAC01"), ("iqc", "FAC02"), ("iqc", "")):
+    try:
+        bc.claim_filter(*_a)
+        check("qc: claim_filter phai tu choi %r" % (_a,), False)
+    except bc.CoreError:
+        check("qc: claim_filter tu choi %r" % (_a,), True)
+check("qc: moc chi de gan co: DJVN 2026-06-01, FAC01 rong",
+      bc.claim_go_live("DJVN1") == "2026-06-01" and bc.claim_go_live("FAC01") == "")
+try:
+    bc.claim_go_live("FAC02")
+    check("qc: claim_go_live phai tu choi ma la", False)
+except bc.CoreError:
+    check("qc: claim_go_live tu choi ma la", True)
+check("qc: moi nhanh loc bang bien psql cua chinh no, dung mot lan",
+      all(_qc.count(":claim_%s_filter" % s) == 1 for s in bc.CLAIM_SOURCE)
+      and "from public.t_iqc_defect_report iq left join" in _qc and "where :claim_iqc_filter union all" in _qc
+      and "from public.t_pqc_defect pq left join" in _qc and "where :claim_pqc_filter union all" in _qc
+      and "from public.t_market_defect mk left join" in _qc and "where :claim_market_filter )" in _qc
+      and _qc.count(" union all ") == 2)
+check("qc: co = ngay khieu nai < moc, date NULL -> false; moc KHONG o bo loc nao",
+      "coalesce(dt.d < nullif(:'claim_go_live', '')::date, false) as claim_before_go_live" in _qc
+      and _qc.count(":'claim_go_live'") == 1 and "dt.d as date" in _qc)
+check("qc: ngay chuoi chi ep kieu khi dung dang va co that (sai dang -> NULL, khong ROLLBACK)",
+      _qc.count("pg_input_is_valid(") == 4 and len(re.findall(r"::date", _qc)) == 5
+      and "coalesce(nullif(iq.open_claim_date, ''), iq.checking_date) as date_s" in _qc
+      and "coalesce(nullif(mk.completion_date, ''), mk.processing_date)" in _qc)
+check("qc: moi cot chu qua clean_text, dung ten cot",
+      all(("mes_core_new.clean_text(b.%s) as %s" % (bc.lr._q(c) if c in ("when", "where") else c,
+                                                    bc.lr._q(c) if c in ("when", "where") else c)) in _qc
+          for c in bc.CLAIM_TEXT_COLS)
+      and _qc.count("clean_text(") == len(bc.CLAIM_TEXT_COLS) == 21 and bc.CLAIM_TEXT_MAX == 200
+      and re.search(r"\n\s*%d\)\n\$fn\$" % bc.CLAIM_TEXT_MAX,
+                    open(os.path.join(bc.SQL_DIR, "core_05_util.sql"), encoding="utf-8").read()))
+check("qc: danh muc ma gom theo i_code truoc khi noi, 6 ten ma",
+      "cc as ( select i_code, min(i_code_name) as code_name from public.t_common_code group by i_code )" in _qc
+      and len(re.findall(r"left join cc c_\w+ on c_\w+\.i_code = b\.\w+", _qc)) == 6
+      and all(("%s_name" % c) in _qc for c in ("partner_type", "category", "status", "claim_status", "factor_4m",
+                                              "caused_by")))
+check("qc: vat tu / doi tac noi theo id kem nha may",
+      "m.i_material_master_id = iq.material_id and m.i_factory_code = iq.material_factory_code" in _qc
+      and "mp.i_material_master_id = iq.part_id and mp.i_factory_code = iq.part_factory_code" in _qc
+      and "m.i_material_master_id = pq.i_material_defect_id and m.i_factory_code = pq.i_material_defect_factory_code" in _qc
+      and "m.i_material_master_id = mk.material_master_id and m.i_factory_code = mk.material_factory_code" in _qc
+      and "pt.i_partner_code_id = mk.partner_code_id and pt.i_factory_code = mk.partner_factory_code" in _qc
+      and not re.search(r"\bon \w+\.i_code = (iq|pq|mk)\.", _qc))
+check("qc: ghi ro khong cong ng_qty giua source, claim_no khong phai khoa, luat C",
+      "khong duoc cong ng_qty giua cac source" in _qc_all and "khong phai khoa" in _qc_all
+      and "phuong an c" in _qc_all and "khong cat theo moc go-live djvn" in _qc_all)
+check("qc: index (date), (source, src_id)",
+      "create index on mes_core_new.fact_quality_claim (date);" in _qc
+      and "create index on mes_core_new.fact_quality_claim (source, src_id);" in _qc)
+check("qc: NOT NULL khoa + co, kieu cot",
+      bc.FACT_NOT_NULL["fact_quality_claim"] == ("source", "src_id", "claim_before_go_live")
+      and bc.EXPECTED_TYPES["fact_quality_claim.claim_before_go_live"] == {"boolean"}
+      and all(bc.EXPECTED_TYPES["fact_quality_claim.%s" % c] == {"date"}
+              for c in ("date", "claim_date", "due_date", "close_date"))
+      and all(bc.EXPECTED_TYPES["fact_quality_claim.%s" % c] == {"numeric"}
+              for c in ("ng_qty", "inspection_qty", "lot_qty", "production_qty")))
+# Luat moc go-live khai bao tuong minh: moi fact dung mot nhom; khieu nai la ngoai le (khong cat), KHONG lot
+check("qc: moi fact nam trong DUNG MOT nhom luat moc, khieu nai o nhom luat rieng",
+      set(bc.GO_LIVE_CUT) | set(bc.GO_LIVE_OWN) == set(bc.FACT_TABLES)
+      and not set(bc.GO_LIVE_CUT) & set(bc.GO_LIVE_OWN)
+      and bc.CLAIM_TABLE in bc.GO_LIVE_OWN and "phuong an C" in bc.GO_LIVE_OWN[bc.CLAIM_TABLE]
+      and bc.CLAIM_TABLE not in bc.FACT_DATE and bc.CLAIM_TABLE not in bc._FACT_BASE)
+_qk = bc._claim_keys_sql
+check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE / core_93 %s" % (_qk.__code__.co_names,),
+      not {"claim_filter", "claim_go_live", "CLAIM_SOURCE", "STATE_LIVE", "fact_filter", "go_live_cond", "load_sql",
+           "SQL_DIR"} & set(_qk.__code__.co_names)
+      and not {"claim_filter", "CLAIM_SOURCE", "STATE_LIVE", "load_sql"} & set(bc._check_claim.__code__.co_names)
+      and ":claim_" not in _qk("DJVN1") and "coalesce(nullif" not in _qk("DJVN1")
+      and _qk("FAC01").count("WHERE i_state NOT IN ('DELETED') AND i_factory_code = 'FAC01'") == 3
+      and "SIMILAR TO" in _qk("FAC01") and " ~ '" not in _qk("FAC01")
+      and "ELSE x.d < DATE '2026-06-01' END AS gl" in _qk("DJVN1") and "false AS gl" in _qk("FAC01")
+      and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
+                    r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl FROM", _qk("FAC01")))
+for _v, _ok in (("0912345678", True), ("goi 0912345678 nhe", True), ("+84912345678", True), ("SN0912345678A", False),
+                ("1.0912345678", False), ("gid=882724576", False), ("[so-dien-thoai]", False)):
+    check("qc: CLAIM_PHONE_RX %r -> %s" % (_v, _ok), (re.search(bc.CLAIM_PHONE_RX, _v) is not None) == _ok)
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())
@@ -1443,6 +1540,20 @@ def seed(db, fac):
     wf(13004, i_hr_employee_id=503, i_state="DELETED")
     wf(13005, i_hr_employee_id=503, i_work_date="2026-05-31")
     wf(13006, i_hr_employee_id=504, i_line_id=3, i_work_date="2026-09-18", i_state="HIDDEN")
+    # Khieu nai (B03o). Cot cam (tep dinh kem, nguoi lap, nguoi ghi) mang chuoi canh gac. 14000 iqc song, 14001 iqc
+    # DELETED, 14002 pqc (ngay sau moc), 14003 market ngay khieu nai truoc moc -> DJVN van GIU (co true), TMS co false
+    ins("t_common_code", i_code="D065006", i_group_id="D065000", i_group_name="g", i_code_name="C2", i_state="RUNNING")
+    cl = {"attached_file_pks": "%s_attached_file_pks" % SENT, "i_usr_log_i": "%s_i_usr_log_i" % SENT,
+          "i_usr_log_u": "%s_i_usr_log_u" % SENT, "user_factory_code": "%s_user_factory_code" % SENT,
+          "user_id": 777, "is_send_email": True, "i_state": "RUNNING"}
+    ins("t_iqc_defect_report", iqc_defect_report_id=14000, open_claim_date="2026-09-10", ng_qty=2, material_id=40,
+        iqc_defect_ng_attached_file_pks="%s_iqc_ng" % SENT, iqc_defect_ok_attached_file_pks="%s_iqc_ok" % SENT, **cl)
+    ins("t_iqc_defect_report", iqc_defect_report_id=14001, open_claim_date="2026-09-10",
+        **dict(cl, i_state="DELETED"))
+    ins("t_pqc_defect", i_pqc_defect_id=14002, i_defect_date="2026-09-11", i_defect_qty=3,
+        attached_file_ok_pks="%s_ok" % SENT, attached_file_not_good_pks="%s_ng" % SENT, **cl)
+    ins("t_market_defect", market_defect_id=14003, open_claim_date="2026-03-15", ng_qty=1, category="D065006",
+        root_cause="goi 0912345678", **cl)
 
 
 def snapshot(db):
@@ -1523,6 +1634,15 @@ def docker_part():
                     if _cl.strip().lower() in bc.FORBIDDEN_COLUMNS
                     or _cl.strip().lower() in bc.FORBIDDEN_BY_TABLE.get(_tb, ())]
             check("%s khong cot cam %s" % (db, _bad), cols and not _bad)
+            # B03o: khieu nai ba nguon, bo DELETED, KHONG cat moc (DJVN giu dong thang 03, co true), ma co ten
+            check("%s khieu nai: 3 nguon, bo DELETED, giu dong truoc moc gan co" % db,
+                  q("SELECT string_agg(source || ':' || src_id || ':' || date || ':' || claim_before_go_live || ':' "
+                    "|| coalesce(material_code, '-') || ':' || coalesce(category_name, '-') || ':' || ng_qty, ',' "
+                    "ORDER BY source, src_id) FROM mes_core.fact_quality_claim")
+                  == ["iqc:14000:2026-09-10:false:M1:-:2,market:14003:2026-03-15:%s:-:C2:1,pqc:14002:2026-09-11:false:-:-:3"
+                      % ("true" if fac == "DJVN1" else "false")]
+                  and q("SELECT root_cause FROM mes_core.fact_quality_claim WHERE src_id = 14003")
+                  == ["goi [so-dien-thoai]"])
             # Fact
             check("%s PO giu ca 2 dong trung so lenh, giu HIDDEN, bo DELETED" % db,
                   q("SELECT string_agg(po_id||':'||po_no||':'||state, ',' ORDER BY po_id) FROM mes_core.fact_production_order")
@@ -2421,7 +2541,7 @@ def docker_part():
         check("sau loi ban cu nguyen", snapshot(tms) == before)
         check("sau loi van du %d bang" % len(bc.ALL_TABLES),
               len(lr.psql("SELECT table_name FROM information_schema.tables WHERE table_schema='mes_core'", tms))
-              == len(bc.ALL_TABLES) == 19)
+              == len(bc.ALL_TABLES) == 20)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:
