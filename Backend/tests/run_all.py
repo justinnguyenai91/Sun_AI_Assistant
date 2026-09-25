@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 10 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 12 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
   python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
@@ -73,6 +73,8 @@ UNIT = [
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
     ("Nhập/xuất kho — kiểm thử độc lập", ["tests/test_build_core_move_kiemthu.py"], "docker"),
     ("Tồn theo nhãn — ca hỏng", ["tests/test_build_core_onhand_hong.py"], "nang"),
+    ("Tồn theo nhãn — ca hỏng (cột/o12)", ["tests/test_build_core_onhand_hong_cot.py"], "nang"),
+    ("Tồn theo nhãn — ca hỏng (đột biến/DJVN)", ["tests/test_build_core_onhand_hong_dot.py"], "nang"),
     ("Tồn theo nhãn — kiểm thử độc lập", ["tests/test_build_core_onhand_kiemthu.py"], "docker"),
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
