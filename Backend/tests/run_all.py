@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 9 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 10 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
@@ -69,6 +69,7 @@ UNIT = [
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
+    ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
 ]
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
