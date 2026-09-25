@@ -22,6 +22,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 
 from app.dw import drive_fetch
 from app.dw import load_raw as lr
@@ -36,6 +37,11 @@ SCHEMA_NEW = "mes_core_new"
 
 # Dung that ~20 giay cho ca hai nguon; 30 phut la du rong ma van khong treo vo han
 DEFAULT_BUILD_TIMEOUT = 1800
+# B20e: han cuoi trong kich ban som hon han client COMMIT_MARGIN giay -> COMMIT xong (va psql thoat) truoc khi client
+# het gio, khong co canh "client bao huy nhung may chu da COMMIT"
+COMMIT_MARGIN = 2
+# Sau khi het gio: giet lai phien theo application_name toi khi khong con phien nao, toi da chung nay giay
+KILL_WAIT_SECS = 10
 DEFAULT_LOCK_TIMEOUT = "30s"
 LOCK_TIMEOUT_RX = re.compile(r"[0-9]{1,6}(ms|s|min)", re.ASCII)
 # Thong diep Postgres khi ::date gap chuoi rac -> gan them goi y de nguoi van hanh biet tim o dau
@@ -742,6 +748,17 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     dung nay (theo application_name rieng): giet `docker exec` phia client KHONG dung psql trong
     container, phien do van co the COMMIT sau khi ta da bao loi.
 
+    B20e — phien KET NOI MUON: `docker exec` cham (may ban) thi psql trong container co the ket noi SAU lan
+    pg_terminate_backend; giet mot lan khong thay ai, bao loi, roi phien muon chay het va COMMIT. Giet lap lai
+    trong vai giay chi thu hep canh do (docker exec cham bao lau cung duoc), con tien trinh psql trong container
+    thi phia ta khong thay (DW_PG_EXEC tuy y, container co the khong co pkill). Cach chac chan: kich ban tu kiem
+    HAN CUOI (clock_timestamp() may chu so voi moc tinh o client) ngay sau BEGIN va ngay truoc COMMIT, qua han
+    thi RAISE -> ON_ERROR_STOP -> ROLLBACK. Phien muon dung ngay tu cau dau, khong kip lay khoa nao; phien dang
+    chay luc het gio khong COMMIT duoc du khong ai giet. Han cuoi som hon han client COMMIT_MARGIN giay nen COMMIT
+    that luon xong truoc khi client coi la het gio. Van giet lap theo application_name (toi khi het phien, toi da
+    KILL_WAIT_SECS) de nha khoa ngay chu khong doi cau lenh dang chay xong moi gap han cuoi.
+    Gia dinh: may chu Postgres va client cung dong ho (docker exec tren cung may — mac dinh DW_PG_EXEC).
+
     application_name dat ngay luc ket noi (conninfo) chu khong SET LOCAL: phien mang ten tu dau,
     ke ca khi dang cho khoa o cau dau tien. `db` duoc ghep vao conninfo nen phai qua guard_db
     truoc (chi [a-z0-9_], khong co khoang trang/dau nhay de chen them tham so ket noi).
@@ -778,15 +795,17 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
+    # Moc tinh truoc khi chay tien trinh: han client (timeout= cua subprocess.run) tinh sau moc nay nen luon muon hon
+    # han trong kich ban. Timeout nho (test) thi le COMMIT_MARGIN khong duoc an qua nua thoi gian.
+    deadline = time.time() + max(timeout - COMMIT_MARGIN, timeout / 2.0)
+    guard = ("DO $$BEGIN IF clock_timestamp() > to_timestamp(%.3f) THEN RAISE EXCEPTION "
+             "'qua han DW_BUILD_TIMEOUT (%ds) - lan dung da bi huy phia client, khong COMMIT'; END IF; END$$;\n"
+             % (deadline, timeout))
     try:
-        p = subprocess.run(args, input=head + sql + "\nCOMMIT;\n", capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout)
+        p = subprocess.run(args, input=head + guard + sql + "\n" + guard + "COMMIT;\n", capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
-            lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = %s"
-                    % lr._lit(app), db)
-        except lr.LoadError as e:
-            log.error("het gio va khong giet duoc phien %s: %s", app, e)
+        _kill_build(app, db)
         raise CoreError("qua %ds (DW_BUILD_TIMEOUT) — da huy lan dung, mes_core cu giu nguyen" % timeout)
     except OSError as e:
         raise CoreError("khong chay duoc %s: %s" % (args[0], e))
@@ -795,6 +814,26 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
         hint = " — loi dinh dang ngay: %s" % DATE_HINT if DATE_ERR_RX.search(err) else ""
         raise CoreError("psql thoat %d: %s%s" % (p.returncode, err[-lr.STDERR_KEEP:], hint))
     return p.stdout or ""
+
+
+def _kill_build(app: str, db: str) -> None:
+    # Giet lap: pg_terminate_backend chi gui tin hieu, phien thoat cham hon mot vong; phien ket noi muon hien ra sau.
+    # Dung khi mot vong dem duoc 0 phien. Phien ket noi con muon hon nua tu dung o han cuoi dau kich ban (_psql_script).
+    end = time.time() + KILL_WAIT_SECS
+    while True:
+        try:
+            left = lr.psql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = %s"
+                           % lr._lit(app), db)
+        except lr.LoadError as e:
+            log.error("het gio va khong giet duoc phien %s: %s", app, e)
+            return
+        if left == ["0"]:
+            return
+        if time.time() >= end:
+            log.error("het gio: sau %ds van con phien %s (%s) — han cuoi trong kich ban chan COMMIT",
+                      KILL_WAIT_SECS, app, left)
+            return
+        time.sleep(0.5)
 
 
 def _psql(sql: str, db: str) -> list:

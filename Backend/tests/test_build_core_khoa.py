@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -241,9 +242,12 @@ def docker_part():
             # muon du khong ai giet. O day kich ban gom nhieu cau lenh NGAN hon statement_timeout (pg_sleep 1 s, khong
             # in dong nao) -> may chu khong bao gio tu huy; chi pg_terminate_backend moi dung duoc phien truoc khi no
             # chay het va COMMIT. Bo raw doi (xoa doi tac 61) de COMMIT muon, neu co, lam mes_core khac ban cu.
+            # B20e: DW_BUILD_TIMEOUT 15 s chu khong 3 s: may ban (tang 1 ~25 bo song song) mot `docker exec psql` mat
+            # > 3 s moi ket noi -> het gio truoc khi phien dung kip ton tai, ca "phien bi giet" dat vi ly do sai (khong co
+            # phien nao de giet). 15 s van << n_sleep nen phien chi dung duoc nho pg_terminate_backend.
             n_sleep = 120
             os.environ["DW_BUILD_LOCK_TIMEOUT"] = "600s"
-            os.environ["DW_BUILD_TIMEOUT"] = "3"
+            os.environ["DW_BUILD_TIMEOUT"] = "15"
             lr.psql("DELETE FROM public.t_partner_code WHERE i_partner_code_id=61", tms)
             before = snapshot(tms)
             real_load = bc.load_sql
@@ -266,6 +270,47 @@ def docker_part():
                     "'sun_build_core_%'", tms)
             build_sessions_gone()
             check("DW_BUILD_TIMEOUT giua cau lenh: ban cu nguyen, khong COMMIT muon",
+                  snapshot(tms) == before and schemas(tms) == {"mes_core"})
+            insert(tms, "t_partner_code", "FAC01", i_partner_code_id=61, i_code="PT61", i_national_name="Cong ty B",
+                   i_english_name="B Co", i_type="D028002", i_trade_type="D029002", i_state="DELETED")
+
+            # B20e: phien KET NOI MUON. Giet `docker exec` phia client khong dung psql trong container; neu psql do
+            # ket noi SAU lan pg_terminate_backend (docker exec cham khi may ban) thi ban cu chi giet mot lan, khong
+            # thay ai, bao loi — roi phien muon chay het kich ban va COMMIT. Tai hien: boc DW_PG_EXEC bang sh trong
+            # container, CHI lenh dung (argv co application_name=sun_build_core_) doc het kich ban roi ngu late_secs
+            # moi chay psql; ghi ma thoat ra file de biet chac phien muon da chay xong (khong thi ca nay vo nghia).
+            late_secs = 10
+            mark = "/tmp/sun_late_" + secrets.token_hex(4)
+            wrap = ('case "$*" in *application_name=sun_build_core_*) cat > {m}.sql; sleep {s}; '
+                    '"$@" < {m}.sql > /dev/null 2> {m}.err; echo $? > {m}.rc; exit 0;; esac; exec "$@"'
+                    ).format(m=mark, s=late_secs)
+            pg_exec = os.environ["DW_PG_EXEC"]
+            os.environ["DW_BUILD_TIMEOUT"] = "3"
+            lr.psql("DELETE FROM public.t_partner_code WHERE i_partner_code_id=61", tms)
+            before = snapshot(tms)
+            os.environ["DW_PG_EXEC"] = pg_exec + " sh -c " + shlex.quote(wrap) + " sh"
+            try:
+                try:
+                    bc.build_db(tms, "FAC01")
+                    check("ket noi muon: phai loi", False)
+                except bc.CoreError as e:
+                    check("ket noi muon: loi ro rang (%s)" % e, "DW_BUILD_TIMEOUT" in str(e))
+            finally:
+                os.environ["DW_PG_EXEC"] = pg_exec
+            late_rc = None
+            end = time.time() + late_secs + 120
+            while time.time() < end:
+                r = sh(["docker", "exec", cname, "cat", mark + ".rc"])
+                if r.returncode == 0 and r.stdout.strip():
+                    late_rc = r.stdout.strip()
+                    break
+                time.sleep(0.5)
+            late_err = (sh(["docker", "exec", cname, "cat", mark + ".err"]).stdout.strip().splitlines() or [""])[-1]
+            check("ket noi muon: psql muon da thuc su chay (rc=%s)" % late_rc, late_rc is not None)
+            check("ket noi muon: psql muon khong COMMIT duoc (rc=%s, %s)" % (late_rc, late_err[-200:]),
+                  late_rc not in (None, "0"))
+            build_sessions_gone()
+            check("ket noi muon: ban cu nguyen, khong COMMIT muon",
                   snapshot(tms) == before and schemas(tms) == {"mes_core"})
             insert(tms, "t_partner_code", "FAC01", i_partner_code_id=61, i_code="PT61", i_national_name="Cong ty B",
                    i_english_name="B Co", i_type="D028002", i_trade_type="D029002", i_state="DELETED")

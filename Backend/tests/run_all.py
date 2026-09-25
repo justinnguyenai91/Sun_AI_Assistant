@@ -59,7 +59,8 @@ for _stream in (sys.stdout, sys.stderr):
 # (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py);
 # B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
 # B20d: sun_reader 1.310-1.372 s -> _lach; dung mes_core 1.139-1.159 s -> _khoa (nen chung _core_base.py);
-# dung may/lich/kiem 1.075-1.080 s -> _k + _lm. Con tren 60%: nhap/xuat kho ca hong, sun_core gop (chua tach).
+# dung may/lich/kiem 1.075-1.080 s -> _k + _lm. B20e: nhap/xuat kho ca hong (845 s rieng) -> _djvn (nen chung
+# _move_base.py); sun_core gop (735 s rieng) -> _pha (nen chung _sun_core_base.py).
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
 # moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau.
 UNIT = [
@@ -80,6 +81,7 @@ UNIT = [
     ("Dựng mes_core — lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_lm.py"], "nang"),
     ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "nang"),
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
+    ("Nhập/xuất kho — ca hỏng (DJVN/B03e2b)", ["tests/test_build_core_move_hong_djvn.py"], "nang"),
     ("Nhập/xuất kho — kiểm thử độc lập", ["tests/test_build_core_move_kiemthu.py"], "docker"),
     ("Tồn theo nhãn — ca hỏng", ["tests/test_build_core_onhand_hong.py"], "nang"),
     ("Tồn theo nhãn — ca hỏng (cột/o12)", ["tests/test_build_core_onhand_hong_cot.py"], "nang"),
@@ -95,6 +97,7 @@ UNIT = [
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("Role chỉ đọc sun_reader — lách quyền", ["tests/test_dw_reader_lach.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
+    ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),

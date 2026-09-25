@@ -280,8 +280,8 @@ def docker_part():
         q("ALTER TABLE public.t_model_process_defect_cu RENAME TO t_model_process_defect")
         check("sau (j6) sach", run() == 0 and chk() == 0 and nd() == before_j6[0])
 
-        # (k) dung may, (l) lich + kiem tra, (m) kiem thu doc lap B03f1: chuyen sang
-        # test_build_core_fact_hong_klm.py (B03z; B20d tach _k + _lm) — chay song song, moi bo < 15 phut.
+        # (k) dung may: test_build_core_fact_hong_k.py; (l) lich + kiem tra, (m) kiem thu doc lap B03f1:
+        # test_build_core_fact_hong_lm.py (B03z tach ra _klm, B20d tach tiep) — chay song song, moi bo < 15 phut.
         # (i6) ben duoi can mot lan dung may (fact_loss_time.shift NULL khi danh muc ca rong): truoc day
         # dong 4000 con lai tu (k), gio tu them.
         blk("(i6-7)")
