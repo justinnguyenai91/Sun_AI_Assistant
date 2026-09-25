@@ -293,6 +293,13 @@ def docker_part():
         pha("so dong lech nguon", "DELETE FROM core_djvn.fact_production_scan WHERE scan_id = 1004",
             "so dong lech core_djvn.fact_production_scan = 3")
         pha("sun_core cu hon raw", "COMMENT ON SCHEMA core_tms IS 'raw_tms_20260101'", "sun_core da cu")
+        # B03g2: cung mot cot cam them vao CA HAI ben -> compare() khong thay lech, --check sun_core phai tu quet cot
+        # cam (ten so sau strip().lower(), nhu build_core); ca cot cam chung lan cot cam rieng bang
+        pha("cot cam chung o ca hai ben", "ALTER TABLE core_tms.fact_defect ADD COLUMN \"I_Phone \" text; "
+            "ALTER TABLE core_djvn.fact_defect ADD COLUMN \"I_Phone \" text",
+            "cot cam core_tms.fact_defect.I_Phone ", full=True)
+        pha("cot cam rieng bang o ca hai ben", "ALTER TABLE core_tms.fact_stock_move ADD COLUMN remark text; "
+            "ALTER TABLE core_djvn.fact_stock_move ADD COLUMN remark text", "cot cam core_djvn.fact_stock_move.remark")
         pha("schema la co quyen", "CREATE SCHEMA hr; CREATE TABLE hr.t AS SELECT 'Nguyen'::text AS n; "
             "GRANT USAGE ON SCHEMA hr TO sun_reader; GRANT SELECT ON hr.t TO sun_reader", "schema la hr",
             fix="DROP SCHEMA hr CASCADE", leak="SELECT n FROM hr.t;", full=True)
