@@ -209,7 +209,8 @@ class Env:
         """Du lieu co ban: 1 line / 1 process / 1 workstation, model M1 qua bom 42, PO 500 3 luot quet."""
         ins = self.ins
         ins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="l1", i_state="RUNNING")
-        ins("t_md_process", process_id=10, line_id=1, i_code="P1", name="p1", i_state="RUNNING")
+        # B03v: line co lich phai co dung mot process cuoi (final_yn = 'Y') — nhu raw that 20/09
+        ins("t_md_process", process_id=10, line_id=1, i_code="P1", name="p1", final_yn="Y", i_state="RUNNING")
         ins("t_md_work_station", workstation_id=100, process_id=10, i_code="W1", i_name="w1", i_state="RUNNING")
         ins("t_md_material_master", i_material_master_id=40, i_code="M1", i_name="m1", i_state="RUNNING")
         ins("t_md_bom", i_bom_id=42, material_parent_code_id=40)

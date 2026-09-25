@@ -74,12 +74,12 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
 check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
-check("13 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+check("14 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                          "fact_work_calendar", "fact_inspection", "fact_user_action",
                                          "fact_maintenance", "fact_defect",
                                          "fact_stock_month", "fact_stock_move", "fact_stock_onhand",
-                                         "fact_line_workforce", "fact_quality_claim"))
-check("20 bang tat ca", len(bc.ALL_TABLES) == 20 and len(set(bc.ALL_TABLES)) == 20)
+                                         "fact_line_workforce", "fact_quality_claim", "fact_line_work_minutes"))
+check("21 bang tat ca", len(bc.ALL_TABLES) == 21 and len(set(bc.ALL_TABLES)) == 21)
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -164,7 +164,8 @@ check("newest_db khong chon ten chu so Unicode",
 files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
-                "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_60_inspection.sql",
+                "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_55_line_minutes.sql",
+                "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
                 "core_97_workforce.sql", "core_99_swap.sql"])
@@ -174,7 +175,7 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 16 file", len(files) == 16 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 17 file", len(files) == 17 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -192,8 +193,8 @@ check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
 # cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang; B03o fact_quality_claim (factory o
-# cau ngoai cua ba nhanh) -> 22 lan cho 20 bang
-check("20 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 22)
+# cau ngoai cua ba nhanh) -> 22 lan cho 20 bang; B03v fact_line_work_minutes -> 23 lan cho 21 bang
+check("21 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 23)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC

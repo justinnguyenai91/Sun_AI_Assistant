@@ -112,12 +112,12 @@ def docker_part():
         os.makedirs(old_sql)
         for f in bc.sql_files():
             # B03f2a: core_95 (nhat ky thao tac) cung la fact; B03f2b: core_65 (bao tri); B27c: core_97 (nguoi truc);
-            # B03o: core_93 (khieu nai)
-            if not re.match(r"core_(20|30|40|50|60|65|70|80|90|93|95|97)_", os.path.basename(f)):
+            # B03o: core_93 (khieu nai); B03v: core_55 (gio lam line)
+            if not re.match(r"core_(20|30|40|50|55|60|65|70|80|90|93|95|97)_", os.path.basename(f)):
                 shutil.copy(f, old_sql)
         bc.build_db(db, "FAC01", sql_dir=old_sql)
         e = errs()
-        check("(f) mes_core B03a thieu fact -> bao thieu 13 bang %s" % e,
+        check("(f) mes_core B03a thieu fact -> bao thieu 14 bang %s" % e,
               any("thieu bang" in x and all(t in x for t in bc.FACT_TABLES) for x in e))
         check("(f) mes_core B03a -> --check 1", chk() == 1)
         check("(f) dung lai day du -> 0", run() == 0 and chk() == 0)

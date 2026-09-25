@@ -88,9 +88,10 @@ def seed(db, fac):
     ins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="Line 1", i_state="RUNNING")
     ins("t_md_line", line_id=2, part_id=1, i_code="L01", i_name="Line 1b", i_state="HIDDEN")
     ins("t_md_line", line_id=3, part_id=1, i_code="L03", i_name="Line 3", i_state="DELETED")
-    ins("t_md_process", process_id=10, line_id=1, i_code="P1", name="Proc 1", i_state="RUNNING")
-    ins("t_md_process", process_id=11, line_id=1, i_code="P2", name="Proc 2", i_state="RUNNING")
-    ins("t_md_process", process_id=12, line_id=2, i_code="P1", name="Proc 1 line 2", i_state="RUNNING")
+    # B03v: line co lich phai co dung mot process cuoi (final_yn = 'Y') — nhu raw that 20/09
+    ins("t_md_process", process_id=10, line_id=1, i_code="P1", name="Proc 1", final_yn="Y", i_state="RUNNING")
+    ins("t_md_process", process_id=11, line_id=1, i_code="P2", name="Proc 2", final_yn="N", i_state="RUNNING")
+    ins("t_md_process", process_id=12, line_id=2, i_code="P1", name="Proc 1 line 2", final_yn="Y", i_state="RUNNING")
     ins("t_md_work_station", workstation_id=100, process_id=10, i_code="W1", i_name="ws1", i_state="RUNNING")
     ins("t_md_work_station", workstation_id=101, process_id=10, i_code="W2", i_name="ws2", i_state="DELETED")
     ins("t_md_work_station", workstation_id=102, process_id=12, i_code="W1", i_name="ws3", i_state="RUNNING")

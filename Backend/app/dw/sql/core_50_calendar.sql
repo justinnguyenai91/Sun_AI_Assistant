@@ -8,9 +8,9 @@
 -- gom thi mat doan, DISTINCT thi hai doan dai bang nhau se bi coi la mot.
 --
 -- Lich o muc PROCESS, KHONG phai muc line. Mot line co nhieu process chay song song trong cung gio,
--- nen cong moi process cua line se nhan mau so OEE len bang so process cua line. Muon gio lam cua
--- line thi phai chon mot process dai dien (vd process cuoi) hoac lay max theo line/ngay/ca — viec cua
--- tang tinh OEE, kho khong doan thay. line_id/line_code o day chi de loc, khong de cong.
+-- nen cong moi process cua line se nhan mau so OEE len bang so process cua line (raw 20/09 TMS x10,86,
+-- DJVN x6,95). Mau so line = fact_line_work_minutes (core_55, lich cua process cuoi final_yn = 'Y' — chu
+-- san pham 21/09); KHONG sum(minutes) GROUP BY line tren bang nay. line_id/line_code o day chi de loc.
 --
 -- So phut: work_time/rest_time/over_time trong raw la GIAY (doan 03:30-07:30 nghi 30 phut ghi
 -- work_time 12600, rest_time 1800). minutes = work_time/60 la gio lam THUC (da tru nghi), giu nguyen
