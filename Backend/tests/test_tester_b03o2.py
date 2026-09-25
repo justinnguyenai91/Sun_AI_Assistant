@@ -95,12 +95,35 @@ LOI = (
     ("010-1234-5678,010-2222-3333", PH + "," + PH), ("LOT-010-1234-5678", "LOT-010-1234-5678"),
     ("a#010-1234-5678", "a#010-1234-5678"), ("a+010-1234-5678", "a+010-1234-5678"),
 )
+# Tester vong 3 (25/09): lo hong con lai sau b1dad07. SAI cho toi khi ma sua hoac chu san pham chot giu.
+VONG3 = (
+    # hai so may noi bang '/' hoac '+' (cach ghi "HP 010-.../010-..." rat thuong): so thu hai lot vi <LAT> gom chu so
+    ("010-1234-5678/010-2222-3333", PH + "/" + PH), ("010-1234-5678+010-2222-3333", PH + "+" + PH),
+    ("0912345678+82 10-1234-5678", PH + PH),
+    # di dong that 010-2010..2029-xxxx (ca +82) bi coi la ma co nam du khong co tien to LOT/SN/PN
+    ("goi 010-2024-5678", "goi " + PH), ("전화 010-2012-3456", "전화 " + PH), ("+82-10-2024-5678", PH),
+    # hoi quy so voi vong 1 (luat "cung mot dau tach"): vong 1 da che hai dang nay
+    ("010 12345678", PH), ("0101234 5678", PH),
+    # coder vong 3 (quyet dinh dieu phoi): so di dong luon che tru tien to ma (LOT/SN/S/N/PN/P/N/PO/lo/로트, dung dau
+    # tu, toi da 2 ky tu [ :#.-]) hoac chu Latin + [-_/=#+]; che toi diem co dinh
+    ("010-1234-5678_0912345678", PH + "_" + PH), ("0912 345 678 0912-345-678", PH + " " + PH),
+    ("0912 345 678#010-1234-5678번", PH + "#" + PH + "번"),
+    ("S/N: 01012345678", "S/N: 01012345678"), ("PO#0912345678", "PO#0912345678"), ("po 0912 345 678", "po 0912 345 678"),
+    ("lô 010-1234-5678", "lô 010-1234-5678"), ("로트 010-1234-5678", "로트 010-1234-5678"),
+    ("P/N-01012345678", "P/N-01012345678"), ("LOT:0912345678", "LOT:0912345678"),
+    ("pilot 010-1234-5678", "pilot " + PH), ("Kapo 0912345678", "Kapo " + PH),
+    ("SN   010-1234-5678", "SN   " + PH), ("a/010-1234-5678", "a/010-1234-5678"),
+    ("5/010-1234-5678", "5/" + PH), ("x=0912345678", "x=0912345678"),
+)
+# Gioi han chu san pham chap nhan (dieu phoi 25/09) — GHI NHAN, khong SAI: in ket qua de theo doi
+GHI_NHAN = ("Kim-010-1234-5678", "ĐT010-1234-5678", "010-123-4567", "011-1234-5678", "02-1234-5678",
+            "http://a.b/x010-1234-5678")
 # B05c vong 2: --check khong con regex rieng (CLAIM_PHONE_RX lech clean_text -> SAI oan / mu). Phep kiem moi: o da sach
 # thi clean_text lai khong doi (idempotent). Moi dau vao o tren: clean_text(clean_text(s)) == clean_text(s).
 RX_KHOP = ("010 1234 5678 999", "010-1234-5678 150 pcs", "(+82)10 1234 5678", "tel.010-1234-5678",
            "010  1234  5678", "김부장_010-1234-5678")
-check("--check khieu nai khong con CLAIM_PHONE_RX, dung clean_text idempotent",
-      not hasattr(bc, "CLAIM_PHONE_RX") and "clean_text(" in __import__("inspect").getsource(bc._check_claim))
+check("--check khieu nai khong con CLAIM_PHONE_RX, so core voi clean_text(raw)",
+      not hasattr(bc, "CLAIM_PHONE_RX") and "clean_text(x.rv)" in __import__("inspect").getsource(bc._check_claim))
 
 
 def docker_part():
@@ -134,7 +157,32 @@ def docker_part():
         for s, want in LOI:
             got = ct(s)
             check("LOI clean_text %r -> %r (ra %r)" % (s, want, got), got == want)
-        for s in RX_KHOP + tuple(x for x, _ in DUNG + LOI):
+        for s, want in VONG3:
+            got = ct(s)
+            check("LOI vong 3 clean_text %r -> %r (ra %r)" % (s, want, got), got == want)
+        for s in GHI_NHAN:
+            print("GHI NHAN (gioi han chap nhan) %r -> %r" % (s, ct(s)))
+        # vong 3: clean_text che toi diem co dinh -> idempotent. Fuzz co dinh seed: ghep ngau nhien manh so may VN/Han,
+        # dau tach, chu Latin/Viet/Han, tien to ma, URL, so luong; moi chuoi < 200 ky tu (o bi cat thi khong idempotent
+        # theo dinh nghia — --check so voi clean_text(raw) nen khong can)
+        import random as _rnd
+        _g = _rnd.Random(20260925)
+        parts = ("010-1234-5678", "01012345678", "010 1234 5678", "010.1234.5678", "+82 10-1234-5678", "0912345678",
+                 "0912 345 678", "0912.345.678", "+84 912 345 678", "024 3812 3456", "150", "999", "1234", "2026",
+                 "0.5", "LOT", "SN", "PO", "lô", "로트", "Kim", "ĐT", "전화", "번", "pcs", "https://a.b/x", "www.c.d/",
+                 " ", "  ", "-", "_", "/", "+", "#", "=", ".", ",", ":", ";", "(", ")", "\t", "a", "7")
+        fuzz = []
+        while len(fuzz) < 300:
+            s = "".join(_g.choice(parts) for _ in range(_g.randint(2, 9)))
+            if len(s) < 190:
+                fuzz.append(s)
+        rows = sql("\nUNION ALL ".join(
+            "SELECT %d || '|' || (mes_core_new.clean_text(mes_core_new.clean_text(%s)) = mes_core_new.clean_text(%s))::text"
+            % (i, lit(s), lit(s)) for i, s in enumerate(fuzz)) + ";").splitlines()
+        bad = [fuzz[int(r.split("|")[0])] for r in rows if r.endswith("|false")]
+        check("fuzz idempotent: %d chuoi, %d tra loi, lech %r" % (len(fuzz), len(rows), bad[:5]),
+              len(rows) == len(fuzz) and not bad)
+        for s in RX_KHOP + tuple(x for x, _ in DUNG + LOI + VONG3):
             once = ct(s)
             twice = sql("SELECT mes_core_new.clean_text(mes_core_new.clean_text(%s));" % lit(s))
             check("clean_text idempotent (phep kiem --check): %r -> %r / %r" % (s, once, twice), once == twice)

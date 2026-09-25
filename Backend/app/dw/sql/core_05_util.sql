@@ -41,41 +41,52 @@
 -- <P84>, <G>, <L>, <E> deu chua <S> nen <S> phai thay CUOI CUNG. Postgres cache regex da bien dich theo chuoi pattern,
 -- nen dung chuoi moi lan goi khong ton them bien dich.
 -- Do 22/09 tren 4 cot chu tu go cua ca hai nha may (raw 20/09): 0 dong khop.
+--
+-- B05c (vong 3, don gian hoa): di dong Han Quoc 010 + 4 + 4 chu so (tach bang '-', '.', 1-2 dau cach/tab, hoac
+-- viet lien; +82 / (+82) / +82 (0) / +82 010). Chung cho VN va Han:
+--  * <U>: KHONG che gi ben trong token URL (http(s)://... / www. ... toi dau cach gan nhat) — link noi bo giu
+--    nguyen (chu san pham 25/09, B03o3);
+--  * <PFX>: KHONG che khi ngay truoc la tien to ma (LOT, SN, S/N, PN, P/N, PO, lo, 로트; khong phan biet hoa
+--    thuong; dung dau tu) kem toi da 2 ky tu [ :#.-], hoac chu cai Latin/Viet + mot trong - _ / = # + (ma lo
+--    "LOT-010-...", "PN_010...", tham so). Sau chu so + '/' '+' '#' '=' van che: "010-1234-5678/010-2222-3333".
+-- Nhanh Han khong dung <L>/<E> ([:alpha:] gom Hangul: "전화010-1234-5678", "010-1234-5678번" phai che): bien chi cam
+-- chu so + chu Latin/Viet (<LET>). Tach bang dau cach ma sau so con mot nhom 3-4 chu so -> day so dai hon, khong che
+-- ("010 1234 5678 999"); tach bang '-' / '.' thi nhom so sau dau cach la so luong rieng ("010-1234-5678 150 pcs"
+-- van che). Phia sau khong duoc: chu Latin/Viet, ".<chu/so>" (duoi tep, thap phan), "-"/"_" + chu cai hay + so
+-- ngan 1-8 chu so ("010-1234-5678-0001"); "_0912345678" (so may thu hai) thi van che.
+-- DIEM CO DINH: che lap lai toi khi chuoi khong doi (WITH RECURSIVE). Mot so may chua che lam bien cua so ben
+-- canh ("0912 345 678 0912-345-678": nhom sau cua so dau chan <G>) -> che mot luot se de lot, luot sau moi che;
+-- lap toi diem co dinh nen clean_text(clean_text(x)) = clean_text(x) (tru o bi cat 200 ky tu). Moi luot xoa it
+-- nhat mot chu so nen vong lap luon dung.
+-- Gioi han co chu y (khong che): so cu 010-123-4567, dau 011/016-019, so ban Han 02-..., chu Viet dinh lien
+-- ("ĐT010-1234-5678"), ten Latin + '-' ("Kim-010-1234-5678"), URL dinh lien so.
 CREATE FUNCTION mes_core_new.clean_text(t text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT AS $fn$
 SELECT left(
-         regexp_replace(
-           regexp_replace(t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}', '[email]', 'g'),
-           replace(replace(replace(replace(replace(replace(replace(replace(
-             -- <U> (B03o3, chu san pham 25/09: link noi bo giu nguyen): khong che gi ben trong token URL
-             -- (http(s)://... hay www. ... toi dau cach gan nhat) — id Google Sheets, gid, tham so deu la chu so
-             '<U>(?:'
-             -- nhanh 1: so viet lien
+         (WITH RECURSIVE
+          p(rx) AS (SELECT
+           replace(replace(replace(replace(replace(replace(replace(replace(replace(
+             '<U><PFX>(?:'
+             -- nhanh 1: so VN viet lien
              '<L>(?:(?:0|<P84>)(?:[35789][0-9]{8}|2[0-9]{9})<E>'
-             -- nhanh 2: so tach nhom (lookahead dem chu so theo dau mang, cung duoi <G> voi phan chinh)
+             -- nhanh 2: so VN tach nhom (lookahead dem chu so theo dau mang, cung duoi <G> voi phan chinh)
              '|(?=(?:[(]?0|<P84>)(?:[35789](?:[)]?<S>?[0-9]){8}|2(?:[)]?<S>?[0-9]){9})(?![0-9])<G>)'
              '(?:0[235789][0-9]{1,3}|[(]0[235789][0-9]{1,2}[)]|<P84>[235789][0-9]{1,2})'
              '(?:<S>?[0-9]{3,4}){1,3}<E><G>)'
-             -- nhanh 3 (B05c): di dong Han Quoc 010 + 4 + 4 chu so. KHONG dung <L>/<E>: [:alpha:] gom ca Hangul
-             -- ("전화010-1234-5678", "010-1234-5678번" phai che) -> bien chi cam chu so + chu Latin/Viet (<LAT>).
-             --  * trai: khong dung sau "<LAT>-", "_", "/", "=", "#", "+" (ma lo "LOT-010-...", "PN_010...", tham so)
-             --    va khong la phan le cua so ngan "0.0101..." (nhung "…-5678,010-…" la hai so may lien ke:
-             --    che ca hai); sau chu Han ("김부장-010-...") VAN che;
-             --  * nhom giua 2010-2029 = ma co nam ("LOT 010-2026-0001", "lot 01020260917") -> khong che (so may
-             --    that 010-20xx-xxxx cung khong che: gioi han co chu y);
-             --  * tach nhom phai CUNG mot dau: '-' / '.' thi nhom so sau dau cach la so luong rieng
-             --    ("010-1234-5678 150 pcs" van che); tach bang dau cach/tab thi con chu so phia sau la day so dai
-             --    hon ("SN 010 1234 5678 9", "010 1234 5678 999") -> khong che;
-             --  * phai: khong dinh <LAT>, khong ".<chu/so>" (duoi tep "01012345678.pdf", thap phan), khong "-X"/"_X".
-             '|(?<![<LAT>])(?<![<LAT>][-_/=#+])(?<!(?:^|[^0-9.,-])[0-9]{1,8}[.,])'
-             '(?:0|<P82>0?)10(?!(?:[-.]|[ \t]{1,2})?20[12][0-9])'
-             '(?:[0-9]{8}|-[0-9]{4}-[0-9]{4}|[.][0-9]{4}[.][0-9]{4}'
-             '|[ \t]{1,2}[0-9]{4}[ \t]{1,2}[0-9]{4}(?![ \t]{1,2}[0-9]))'
-             '(?![<LAT>])(?![.,][0-9]{1,8}(?![0-9]|<S>[0-9]))(?![.][A-Za-z])(?![-_][<LAT>]))',
+             -- nhanh 3 (B05c): di dong Han Quoc
+             '|(?<![0-9<LET>])(?<!(?:^|[^0-9.,-])[0-9]{1,8}[.,])'
+             '(?:0|<P82>0?)10<S>?[0-9]{4}'
+             '(?:[0-9]{4}|[-.][0-9]{4}|[ \t]{1,2}[0-9]{4}(?![ \t]{1,2}[0-9]{3,4}(?![0-9])))'
+             '(?![0-9<LET>])(?![.,][0-9]{1,8}(?![0-9]|<S>[0-9]))(?![.][A-Za-z])'
+             '(?![-_](?:[<LET>]|[0-9]{1,8}(?![0-9]))))',
              '<U>', '(?<![Hh][Tt][Tt][Pp][Ss]?://[^[:space:]]*)(?<![Ww][Ww][Ww][.][^[:space:]]*)'),
-             '<LAT>', '0-9A-Za-z\u00c0-\u024f\u1e00-\u1eff'),
-             '<P84>', '(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
-             '<P82>', '(?:[(][+]?82[)]|[+]?82)(?:<S>?[(]0[)])?<S>?'),
+             '<PFX>', '(?<![<LET>][-_/=#+])(?<!(?:^|[^<LET>])(?:[Ll][Oo][Tt]|[Ss]/?[Nn]|[Pp]/?[Nn]|[Pp][Oo]'
+                      '|[Ll][\u00d4\u00f4]|\ub85c\ud2b8)[ :#.-]{0,2})'),
+             '<LET>', 'A-Za-z\u00c0-\u024f\u1e00-\u1eff'),
+             -- (?<![+]): "84"/"82" ngay sau '+' la mot phan cua "+84"/"+82" -> khong bat dau so tu giua ("…678+82 10-…"
+             -- luot dau bi chan boi chu so truoc '+', luot sau che ca "+82 10-…")
+             '<P84>', '(?<![+])(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
+             '<P82>', '(?<![+])(?:[(][+]?82[)]|[+]?82)(?:<S>?[(]0[)])?<S>?'),
              '<G>', '(?!<S>[0-9]{3,4}(?![0-9]))'),
              -- <L> ba nhanh: "nhom cuoi so tach nhom" (chu so + dau tach + nhom 3-4 chu so + phay/cham, vd
              -- "0912.345.678,") HOAC "phay sau so thap phan cham" ("12.5,0912345678": phay la dau liet ke)
@@ -86,7 +97,11 @@ SELECT left(
              '<L>', '(?<![0-9[:alpha:]])(?:(?<=[0-9]<S>[0-9]{3,4}[.,])|(?<=[0-9][.][0-9]{1,8},)'
                     '|(?<!(?:^|[^0-9])[0-9]{1,8}[.,]))'),
              '<E>', '(?![0-9[:alpha:]])(?![.,][0-9]{1,8}(?![0-9]|<S>[0-9]))'),
-             '<S>', '(?:[.-]|[ \t]{1,2})'),
-           '[so-dien-thoai]', 'g'),
+             '<S>', '(?:[.-]|[ \t]{1,2})')),
+          r(s, prev) AS (
+             SELECT regexp_replace(t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}', '[email]', 'g'), NULL::text
+             UNION ALL
+             SELECT regexp_replace(r.s, p.rx, '[so-dien-thoai]', 'g'), r.s FROM r, p WHERE r.prev IS DISTINCT FROM r.s)
+          SELECT s FROM r WHERE prev = s),
          200)
 $fn$;

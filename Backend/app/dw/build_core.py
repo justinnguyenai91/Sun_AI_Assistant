@@ -2928,11 +2928,16 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
     return errs
 
 
-# --check fact_quality_claim, cot chu (B05c vong 2): KHONG con regex so may / email rieng — regex rieng lech clean_text
-# (--check SAI oan tren o clean_text giu co y, hoac mu voi dang clean_text lot). Phep kiem: o da sach thi clean_text lai
-# khong doi (idempotent), tu khop dinh nghia che. O dai dung CLAIM_TEXT_MAX (da bi cat) thi bo duoi chu so / dau tach
-# truoc khi so: day so bi cat ngang o ky tu 200 co the trong nhu so may moi.
-CLAIM_CUT_TAIL_RX = "[0-9[:space:].()+-]+$"
+# --check fact_quality_claim, cot chu (B05c vong 3): KHONG co regex so may / email rieng (regex rieng lech clean_text ->
+# SAI oan / mu), cung khong kiem idempotent tren o core (o bi cat 200 ky tu co the de duoi so trong nhu so may moi).
+# Phep kiem chat: moi o chu core = clean_text(o raw cung (source, src_id)). Ten cot raw -> ten cot core (viet tay, doc
+# lap voi core_93); cot khong co trong bang doi ten giu nguyen ten.
+_CLAIM_TEXT_RENAME = {
+    "i_what": "what", "i_when": "when", "i_where": "where", "i_who": "who", "i_why": "why", "i_how": "how",
+    "i_how_many": "how_many", "i_detail": "detail", "i_remark": "remark", "answer_one": "answer_1",
+    "answer_two": "answer_2", "answer_three": "answer_3", "answer_four": "answer_4", "answer_five": "answer_5",
+    "answer_six": "answer_6", "answer_seven": "answer_7",
+}
 # O ngay "chua nhap" = rong hoac CHI co khoang trang (dau cach, tab, xuong dong, NBSP, U+3000 — btrim() mac dinh chi
 # bo dau cach). Viet bang btrim(x, <ky tu>) (core_93 dung regexp_replace + nullif) de hai ben khong chung mot bieu thuc.
 CLAIM_BLANK_CHARS = r"E' \t\n\r\x0b\f\u00a0\u3000'"
@@ -3068,17 +3073,23 @@ def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
     text_bad = {}
     present = [c for c in CLAIM_TEXT_COLS if c in have_cols]
     if present:
-        vals = ", ".join("(%s, %s::text)" % (lr._lit(c), lr._q(c)) for c in present)
-        # w = o chu, o da bi cat dung CLAIM_TEXT_MAX thi bo duoi so; leak = clean_text(w) khac w (xem CLAIM_CUT_TAIL_RX)
-        leak = ("{s}.clean_text(y.w) IS DISTINCT FROM y.w")
-        for row in _psql(("SELECT x.c || '|' || count(*) FILTER (WHERE char_length(x.v) > {mx}) || '|' "
-                          "|| count(*) FILTER (WHERE %s) FROM {s}.{t} "
-                          "CROSS JOIN LATERAL (VALUES {vals}) x(c, v) "
-                          "CROSS JOIN LATERAL (SELECT CASE WHEN char_length(x.v) = {mx} "
-                          "THEN regexp_replace(x.v, {tail}, '') ELSE x.v END AS w) y GROUP BY x.c "
+        # Phep kiem chat (B05c vong 3): noi core voi raw theo (source, src_id) qua ba nhanh viet tay (_CLAIM_RAW), moi
+        # o chu core phai DUNG bang clean_text(o raw tuong ung); cot source khong co -> raw NULL, core phai NULL
+        branches = []
+        for s, tbl, key, *_mid, tx in _CLAIM_RAW:
+            have_raw = {_CLAIM_TEXT_RENAME.get(c, c): c for c in tx}
+            branches.append("SELECT %s::text AS s, %s::text AS id, %s %s" % (
+                lr._lit(s), key, ", ".join("%s::text AS %s" % (have_raw.get(c, "NULL"), lr._q(c)) for c in present),
+                _claim_live(tbl, factory)))
+        vals = ", ".join("(%s, c.%s::text, r.%s)" % (lr._lit(c), lr._q(c), lr._q(c)) for c in present)
+        leak = "x.v IS DISTINCT FROM {s}.clean_text(x.rv)"
+        for row in _psql(("WITH r AS (%s) SELECT x.c || '|' || count(*) FILTER (WHERE char_length(x.v) > {mx}) || '|' "
+                          "|| count(*) FILTER (WHERE %s) FROM {s}.{t} c "
+                          "LEFT JOIN r ON r.s = c.source AND r.id = c.src_id::text "
+                          "CROSS JOIN LATERAL (VALUES {vals}) x(c, v, rv) GROUP BY x.c "
                           "HAVING count(*) FILTER (WHERE char_length(x.v) > {mx} OR %s) > 0 "
-                          "ORDER BY x.c" % (leak, leak)).format(mx=CLAIM_TEXT_MAX, tail=lr._lit(CLAIM_CUT_TAIL_RX),
-                                                                 s=SCHEMA, t=t, vals=vals), db):
+                          "ORDER BY x.c" % (" UNION ALL ".join(branches), leak, leak))
+                         .format(mx=CLAIM_TEXT_MAX, s=SCHEMA, t=t, vals=vals), db):
             c, n_long, n_leak = row.split("|")
             text_bad[c] = (int(n_long), int(n_leak))
     for c, (n_long, n_leak) in sorted(text_bad.items()):

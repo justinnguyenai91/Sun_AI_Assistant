@@ -667,12 +667,15 @@ check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE /
       and "ELSE x.d < DATE '2026-06-01' END AS gl" in _qk("DJVN1") and "false AS gl" in _qk("FAC01")
       and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
                     r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl FROM", _qk("FAC01")))
-# B05c vong 2: --check cot chu khieu nai khong con regex so may rieng (lech clean_text -> SAI oan / mu) ma kiem
-# clean_text(o) khong doi o (idempotent), o da cat 200 ky tu thi bo duoi so truoc khi so
+# B05c vong 3: --check cot chu khieu nai = phep kiem chat: moi o core bang clean_text(o raw cung (source, src_id)),
+# khong regex so may rieng, khong heuristic bo duoi so; doi ten cot raw -> core viet tay (doc lap core_93)
 _ckc = inspect.getsource(bc._check_claim)
-check("qc: --check chu = clean_text idempotent, khong con CLAIM_PHONE_RX / CLAIM_EMAIL_RX",
-      not hasattr(bc, "CLAIM_PHONE_RX") and not hasattr(bc, "CLAIM_EMAIL_RX")
-      and "clean_text(y.w) IS DISTINCT FROM y.w" in _ckc and "CLAIM_CUT_TAIL_RX" in _ckc)
+check("qc: --check chu = core so voi clean_text(raw), khong con CLAIM_PHONE_RX / CLAIM_EMAIL_RX / CLAIM_CUT_TAIL_RX",
+      not hasattr(bc, "CLAIM_PHONE_RX") and not hasattr(bc, "CLAIM_EMAIL_RX") and not hasattr(bc, "CLAIM_CUT_TAIL_RX")
+      and "x.v IS DISTINCT FROM {s}.clean_text(x.rv)" in _ckc and "_CLAIM_TEXT_RENAME" in _ckc
+      and "LEFT JOIN r ON r.s = c.source AND r.id = c.src_id::text" in _ckc
+      and sorted(set(bc._CLAIM_TEXT_RENAME.values()) | {c for *_x, tx in bc._CLAIM_RAW for c in tx
+                                                         if c not in bc._CLAIM_TEXT_RENAME}) == sorted(bc.CLAIM_TEXT_COLS))
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())

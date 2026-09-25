@@ -231,6 +231,27 @@ def docker_part():
         st = {}
         bc.check_db(db, "FAC01", st)
         check("(p9) claim_no NULL khong dem trung %s" % (st.get("claim_no_dup"),), st.get("claim_no_dup") == (0, 0))
+
+        # (p10) B05c vong 3: --check cot chu = clean_text(raw) theo (source, src_id). O raw dai: day 14 chu so (khong
+        # phai so may, giu) bi cat o ky tu 200 thanh duoi "01012345678" — trong nhu so may nhung dung la clean_text(raw)
+        # -> KHONG duoc SAI oan (phep kiem idempotent vong 2 se SAI o day)
+        ins("t_market_defect", market_defect_id=20, open_claim_date="2026-09-04", ng_qty=1, i_state="RUNNING",
+            content="x" * 188 + " 01012345678901 het")
+        bc.build_db(db, "FAC01")
+        cut = q("SELECT content FROM mes_core.%s WHERE source='market' AND src_id=20" % QC)[0]
+        e = errs()
+        check("(p10) o bi cat de duoi giong so may -> --check sach (%r) %s" % (cut[-12:], [x for x in e if QC in x]),
+              cut.endswith(" 01012345678") and len(cut) == 200 and not [x for x in e if QC in x])
+        # sua tay mot o core (cung dang "da sach", khong so may) -> khac clean_text(raw) -> SAI
+        q("UPDATE mes_core.%s SET root_cause = 'sua tay' WHERE source='market' AND src_id=20" % QC)
+        e = errs()
+        check("(p10) o core khac clean_text(raw) -> SAI %s" % [x for x in e if QC in x],
+              "fact_quality_claim.root_cause 1 o con so may / email (chua qua clean_text?)" in e)
+        # cot source khong co (answer_1 cua market) phai NULL
+        q("UPDATE mes_core.%s SET root_cause = NULL, answer_1 = 'x' WHERE source='market' AND src_id=20" % QC)
+        e = errs()
+        check("(p10) cot source khong co ma core co chu -> SAI %s" % [x for x in e if QC in x],
+              "fact_quality_claim.answer_1 1 o con so may / email (chua qua clean_text?)" in e)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
