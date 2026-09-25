@@ -246,12 +246,12 @@ def docker_part():
         q("UPDATE mes_core.%s SET root_cause = 'sua tay' WHERE source='market' AND src_id=20" % QC)
         e = errs()
         check("(p10) o core khac clean_text(raw) -> SAI %s" % [x for x in e if QC in x],
-              "fact_quality_claim.root_cause 1 o con so may / email (chua qua clean_text?)" in e)
+              "fact_quality_claim.root_cause 1 o chu khac clean_text(raw)" in e)
         # cot source khong co (answer_1 cua market) phai NULL
         q("UPDATE mes_core.%s SET root_cause = NULL, answer_1 = 'x' WHERE source='market' AND src_id=20" % QC)
         e = errs()
         check("(p10) cot source khong co ma core co chu -> SAI %s" % [x for x in e if QC in x],
-              "fact_quality_claim.answer_1 1 o con so may / email (chua qua clean_text?)" in e)
+              "fact_quality_claim.answer_1 1 o chu khac clean_text(raw)" in e)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

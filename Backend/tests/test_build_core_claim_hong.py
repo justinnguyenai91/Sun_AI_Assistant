@@ -212,11 +212,11 @@ def docker_part():
         e = errs()
         check("(c5) root_cause khong qua clean_text -> SAI %s" % qc_errs(e),
               "fact_quality_claim.root_cause 1 o dai hon 200 ky tu (chua qua clean_text?)" in e
-              and "fact_quality_claim.root_cause 1 o con so may / email (chua qua clean_text?)" in e)
+              and "fact_quality_claim.root_cause 1 o chu khac clean_text(raw)" in e)
         q("UPDATE mes_core.%s SET what = 'lien he a.b@dongjin.vn' WHERE source = 'pqc'" % QC)
         e = errs()
         check("(c5) sua tay email vao what -> SAI %s" % qc_errs(e),
-              "fact_quality_claim.what 1 o con so may / email (chua qua clean_text?)" in e)
+              "fact_quality_claim.what 1 o chu khac clean_text(raw)" in e)
         bc.build_db(db, "FAC01")
         check("(c5) dung lai ban that -> sach", errs() == [])
         # cot chu bi xoa khoi core -> thieu cot la SAI (khong am tham bo qua phep quet)

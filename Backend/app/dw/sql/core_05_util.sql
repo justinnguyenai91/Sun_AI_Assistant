@@ -47,7 +47,7 @@
 --  * <U> (chung VN va Han): KHONG che gi ben trong token URL (http(s)://... / www. ... toi dau cach gan nhat) —
 --    link noi bo giu nguyen (chu san pham 25/09, B03o3);
 --  * <PFX> (B05d: CHI nhanh Han; so VN giu bien <L> nhu 4143dfc — "SĐT-0912345678", "PO 0912345678" van che): KHONG
---    che khi ngay truoc la tien to ma (LOT, SN, S/N, PN, P/N, PO, lo, 로트; khong phan biet hoa
+--    che khi ngay truoc la tien to ma (LOT, SN, S/N, PN, P/N, PO, lô, 로트; khong phan biet hoa
 --    thuong; dung dau tu) kem toi da 2 ky tu [ :#.-], hoac chu cai Latin/Viet + mot trong - _ / = # + (ma lo
 --    "LOT-010-...", "PN_010...", tham so). Sau chu so + '/' '+' '#' '=' van che: "010-1234-5678/010-2222-3333".
 -- Nhanh Han khong dung <L>/<E> ([:alpha:] gom Hangul: "전화010-1234-5678", "010-1234-5678번" phai che): bien chi cam

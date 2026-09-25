@@ -723,6 +723,16 @@ _cm_calls = re.findall(r"_check_move\(([^)]*)\)", inspect.getsource(bc).split("d
                        + inspect.getsource(bc).split("def _check_move", 1)[1].split("\n", 1)[1])
 check("move: _check_move bat buoc factory (khong mac dinh) %s / goi %s" % (_cm.default, _cm_calls),
       _cm.default is inspect.Parameter.empty and _cm_calls and all(len(c.split(",")) == 4 for c in _cm_calls))
+# B05e: cung ly do voi _check_move — _check_claim / _check_workforce loc raw theo nha may; goi thieu factory thi
+# phep tinh lai doc lap lay "" -> so raw lech hoac lang le ra 0
+_bc_src = inspect.getsource(bc)
+for _fn, _nargs in (("_check_claim", 4), ("_check_workforce", 5)):
+    _p = inspect.signature(getattr(bc, _fn)).parameters["factory"]
+    _head, _body = _bc_src.split("def %s(" % _fn, 1)
+    _calls = re.findall(r"%s\(([^)]*)\)" % _fn, _head + _body.split("\n", 1)[1])
+    check("B05e: %s bat buoc factory (khong mac dinh) %s / goi %s" % (_fn, _p.default, _calls),
+          _p.default is inspect.Parameter.empty and _calls
+          and all(len(c.split(",")) == _nargs and c.split(",")[-1].strip() == "factory" for c in _calls))
 # B03e2i: log canh bao dong thieu ngay/so luong cua _check_move khong qua 120 ky tu moi dong
 check("move: dong ma _check_move <= 120 ky tu %s"
       % [ln for ln in inspect.getsource(bc._check_move).splitlines() if len(ln) > 120 and "B03e2e" in ln],

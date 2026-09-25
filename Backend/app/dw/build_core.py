@@ -402,7 +402,7 @@ CLAIM_SOURCE = {
     "pqc": ("t_pqc_defect", "pq", "i_pqc_defect_id"),
     "market": ("t_market_defect", "mk", "market_defect_id"),
 }
-# Cot chu tu go cua core_93 (da qua clean_text): --check tim so may / email lot va o dai qua CLAIM_TEXT_MAX
+# Cot chu tu go cua core_93 (da qua clean_text): --check so moi o voi clean_text(raw) va tim o dai qua CLAIM_TEXT_MAX
 CLAIM_TEXT_COLS = ("what", "when", "where", "who", "why", "how", "how_many", "detail", "content", "root_cause",
                    "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "remark",
                    "answer_1", "answer_2", "answer_3", "answer_4", "answer_5", "answer_6", "answer_7")
@@ -2867,7 +2867,7 @@ def _wf_keys_sql(factory: str) -> str:
         .format(since=since, s=SCHEMA, t=WF_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("l, lc, d, hc, n, sh")))
 
 
-def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
+def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> list:
     """fact_line_workforce (B27c). Loi cua kho: khoa (line_id, date) trung, sum(src_rows) lech so dong raw qua cung
     fact_filter, lech phep tinh lai doc lap. Chi log: line khong ra ma (line_code NULL), va do phu cua nguoi truc tren
     san luong — THEO LUOT QUET va THEO SAN LUONG in rieng: raw 20/09 DJVN 26,12% luot quet nhung chi 2,95% san luong
@@ -3005,11 +3005,11 @@ def _claim_keys_sql(factory: str) -> str:
         .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl")))
 
 
-def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
+def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
     """fact_quality_claim (B03o). Loi cua kho: (source, src_id) trung, so phieu theo source lech raw, lech phep tinh lai
-    doc lap, co claim_before_go_live sai luat C, thieu cot chu, cot chu con so may / email hoac dai qua CLAIM_TEXT_MAX
-    (quen clean_text). Chi log (so MES): ngay sai dang (ra NULL), o chu raw bi cat, claim_no trung, ng_qty theo source
-    (KHONG co tong chung: ba don vi dem khac nhau)."""
+    doc lap, co claim_before_go_live sai luat C, thieu cot chu, o chu khac clean_text(o raw cung (source, src_id)) hoac
+    dai qua CLAIM_TEXT_MAX (quen clean_text / sua tay). Chi log (so MES): ngay sai dang (ra NULL), o chu raw bi cat,
+    claim_no trung, ng_qty theo source (KHONG co tong chung: ba don vi dem khac nhau)."""
     errs = []
     t = CLAIM_TABLE
     r = _psql("SELECT count(*) - count(DISTINCT (source, src_id)) FROM %s.%s" % (SCHEMA, t), db)[0]
@@ -3064,7 +3064,7 @@ def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
         # Theo source, KHONG co dong tong: ng_qty cua iqc la vat tu, pqc la loi san xuat, market la hang khach tra
         log.info("  %s sum(ng_qty) / date NULL theo source (khong cong giua source): %s", t,
                  ", ".join("%s %s / %d" % (s, v[0], v[1]) for s, v in sorted(ng.items())) or "-")
-    # Cot chu: thieu cot la SAI; con so may / email hoac dai qua nguong la quen clean_text
+    # Cot chu: thieu cot la SAI; khac clean_text(raw) hoac dai qua nguong la quen clean_text / sua tay o chu
     have_cols = set(_psql("SELECT column_name FROM information_schema.columns WHERE table_schema = %s "
                           "AND table_name = %s" % (lr._lit(SCHEMA), lr._lit(t)), db))
     miss = [c for c in CLAIM_TEXT_COLS if c not in have_cols]
@@ -3096,7 +3096,7 @@ def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
         if n_long:
             errs.append("%s.%s %d o dai hon %d ky tu (chua qua clean_text?)" % (t, c, n_long, CLAIM_TEXT_MAX))
         if n_leak:
-            errs.append("%s.%s %d o con so may / email (chua qua clean_text?)" % (t, c, n_leak))
+            errs.append("%s.%s %d o chu khac clean_text(raw)" % (t, c, n_leak))
     # O chu raw dai hon nguong -> bi clean_text cat (tu quyet B03o: cat 200 nhu cac bang khac; raw 20/09 dai toi 461)
     r = _psql("SELECT count(*) FILTER (WHERE char_length(z.v) > %d) || '|' || coalesce(max(char_length(z.v)), 0) FROM ("
               % CLAIM_TEXT_MAX + " UNION ALL ".join(
