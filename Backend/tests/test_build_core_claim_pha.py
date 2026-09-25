@@ -103,9 +103,13 @@ def docker_part():
            i_state="RUNNING")
         dj("t_iqc_defect_report", iqc_defect_report_id=2, open_claim_date="", checking_date=None, ng_qty=1,
            i_state="RUNNING")
-        # iqc: ngay mo khieu nai chi la khoang trang, ngay kiem hop le -> ?
+        # iqc: ngay mo khieu nai chi la khoang trang, ngay kiem hop le -> lay ngay kiem (B03o2: o toan khoang trang
+        # la "chua nhap", khong phai ngay sai dang)
         dj("t_iqc_defect_report", iqc_defect_report_id=3, open_claim_date="  ", checking_date="2026-05-20", ng_qty=1,
            i_state="RUNNING")
+        # market: ngay hoan thanh chi la khoang trang -> close_date lay ngay xu ly (B03o2)
+        dj("t_market_defect", market_defect_id=11, open_claim_date="2026-07-01", completion_date="   ",
+           processing_date="2026-07-05", ng_qty=1, i_state="RUNNING")
         # nha may la trong DB DJVN
         dj("t_market_defect", market_defect_id=9, open_claim_date="2026-01-01", ng_qty=1, i_state="RUNNING",
            i_factory_code="FAC01")
@@ -116,19 +120,18 @@ def docker_part():
         st = {}
         e = bc.check_db(DJ, "DJVN1", st)
         got = rows(DJ)
-        want = ("iqc:1:2026-05-20:1:-:-:true,iqc:2:-:1:-:-:false,iqc:3:%s:1:-:-:%s,"
+        want = ("iqc:1:2026-05-20:1:-:-:true,iqc:2:-:1:-:-:false,iqc:3:2026-05-20:1:-:-:true,"
                 "market:1:-:1:-:-:false,market:2:-:1:-:-:false,market:3:2026-05-31:1:-:-:true,"
                 "market:4:2026-06-01:1:-:-:false,market:5:2026-05-31:1:-:-:true,market:6:2025-12-31:1:-:-:true,"
-                "market:7:2026-01-01:-3:-:-:true,market:8:-:1:-:-:false")
-        check("(p1-p3) DJVN co + ngay bien, --check sach %s / %s" % (got, e),
-              got in (want % ("-", "false"), want % ("2026-05-20", "true")) and e == [])
+                "market:7:2026-01-01:-3:-:-:true,market:8:-:1:-:-:false,market:11:2026-07-01:1:-:-:false")
+        check("(p1-p3) DJVN co + ngay bien, --check sach %s / %s" % (got, e), got == want and e == [])
+        check("(p1b) market completion_date khoang trang -> close_date = processing_date",
+              lr.psql("SELECT coalesce(close_date::text, '-') FROM mes_core.%s WHERE source='market' AND src_id=11"
+                      % QC, DJ) == ["2026-07-05"])
         check("(p1) date NULL -> co false (khong NULL)",
               lr.psql("SELECT count(*) FROM mes_core.%s WHERE claim_before_go_live IS NULL" % QC, DJ) == ["0"])
         check("(p3) nha may la / nha may khac trong DB DJVN bi loai %s" % st.get("claim_by_source"),
-              st.get("claim_by_source") == {"iqc": 3, "market": 8} and st.get("claim_raw_by_source") == {"iqc": 3, "pqc": 0, "market": 8})
-        # Quan sat (khong phai loi hop dong): iqc 3 khoang trang -> khong roi ve ngay kiem
-        iqc3 = lr.psql("SELECT coalesce(date::text, '-') FROM mes_core.%s WHERE source='iqc' AND src_id=3" % QC, DJ)[0]
-        print("  quan sat: iqc open_claim_date='  ' + checking_date hop le -> date = %s" % iqc3)
+              st.get("claim_by_source") == {"iqc": 3, "market": 9} and st.get("claim_raw_by_source") == {"iqc": 3, "pqc": 0, "market": 9})
         check("(p2) ngay sai dang 2026-06-31 dem %s" % st.get("claim_bad_date"),
               st.get("claim_bad_date", {}).get("market", (0, 0))[0] == 1)
 

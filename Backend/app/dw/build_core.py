@@ -2937,7 +2937,7 @@ CLAIM_EMAIL_RX = "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}"
 # claim_status, cac cot chu tu go). "Rong thi lay cot sau" viet bang CASE (core_93 dung coalesce/nullif).
 _CLAIM_RAW = (
     ("iqc", "t_iqc_defect_report", "iqc_defect_report_id",
-     "CASE WHEN open_claim_date IS NULL OR open_claim_date = '' THEN checking_date ELSE open_claim_date END",
+     "CASE WHEN open_claim_date IS NULL OR btrim(open_claim_date) = '' THEN checking_date ELSE open_claim_date END",
      "open_claim_date", "due_date", "NULL::text", "ng_qty", "material_id", "material_factory_code", "supplier_id",
      "supplier_factory_code", "NULL::text", "NULL::text",
      ("i_detail", "root_cause", "root_cause_non_detection", "preventive_action", "preventive_action_non_detection",
@@ -2948,7 +2948,7 @@ _CLAIM_RAW = (
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "i_detail", "root_cause",
       "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "i_remark")),
     ("market", "t_market_defect", "market_defect_id", "open_claim_date", "open_claim_date", "due_date",
-     "CASE WHEN completion_date IS NULL OR completion_date = '' THEN processing_date ELSE completion_date END",
+     "CASE WHEN completion_date IS NULL OR btrim(completion_date) = '' THEN processing_date ELSE completion_date END",
      "ng_qty", "material_master_id", "material_factory_code", "partner_code_id", "partner_factory_code", "status",
      "claim_status",
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "content", "root_cause",

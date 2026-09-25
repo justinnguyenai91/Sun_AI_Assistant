@@ -13,7 +13,7 @@
 --
 -- NGAY: moi cot ngay raw la chuoi 'YYYY-MM-DD'. Chi ep kieu khi dung dang VA la ngay co that (pg_input_is_valid); sai
 -- dang -> NULL, --check dem — mot o nhap tay sai KHONG duoc lam ROLLBACK ca kho (nhu plan_date cua core_65). Chuoi rong
--- -> NULL (chua nhap).
+-- hay toan khoang trang -> NULL (chua nhap); "rong thi lay cot sau" xet sau btrim (B03o2) de o '  ' van lay ngay du phong.
 --   date       = ngay khieu nai: market open_claim_date; iqc open_claim_date, rong thi checking_date (TMS id 1..9 chi
 --                co ngay kiem); pqc i_defect_date.
 --   claim_date = ngay mo khieu nai ghi tren phieu (open_claim_date / i_open_claim_date).
@@ -31,7 +31,7 @@
 -- part_material_code) + supplier_id; pqc i_material_defect_id + i_supplier_id; market material_master_id +
 -- partner_code_id. Doi tac chi lay ma + ten giao dich (i_national_name). Moi buoc LEFT JOIN, danh muc giu moi trang thai.
 -- Chu tu go (5W2H, mo ta, nguyen nhan, bien phap, ghi chu, cau tra loi iqc) -> clean_text() (che lien lac, cat 200 ky
--- tu; raw 20/09 dai toi 461 ky tu, --check dem so o bi cat). what..how_many chi pqc/market co; answer_1..7 chi iqc.
+-- tu; raw 20/09 dai toi TMS 549 / DJVN 505 ky tu, --check dem so o bi cat). what..how_many chi pqc/market co; answer_1..7 chi iqc.
 -- KHONG lay: tep dinh kem (attached_file_pks, attached_file_ok_pks, attached_file_not_good_pks,
 -- iqc_defect_ng_attached_file_pks, iqc_defect_ok_attached_file_pks), nguoi lap phieu (user_id, user_factory_code),
 -- danh tinh nguoi ghi (i_usr_log_i, i_usr_log_u), co gui email (is_send_email).
@@ -42,7 +42,7 @@ WITH cc AS (
     SELECT 'iqc'::text                     AS source,
            iq.iqc_defect_report_id         AS src_id,
            iq.i_defect_id                  AS claim_no,
-           coalesce(nullif(iq.open_claim_date, ''), iq.checking_date) AS date_s,
+           coalesce(nullif(btrim(iq.open_claim_date), ''), iq.checking_date) AS date_s,
            iq.open_claim_date              AS claim_date_s,
            iq.due_date                     AS due_date_s,
            NULL::text                      AS close_date_s,
@@ -135,7 +135,7 @@ WITH cc AS (
            mk.open_claim_date,
            mk.open_claim_date,
            mk.due_date,
-           coalesce(nullif(mk.completion_date, ''), mk.processing_date),
+           coalesce(nullif(btrim(mk.completion_date), ''), mk.processing_date),
            mk.i_dte_log_i,
            m.i_material_master_id,
            m.i_code,
