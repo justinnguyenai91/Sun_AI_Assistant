@@ -2,7 +2,7 @@
 """Kiem thu run_all.py (B03s): thoi han tung bo, SIGINT roi SIGKILL ca nhom, gioi han song song.
 
 Chay:  python tests/test_run_all.py      (tu thu muc Backend). Python thuan: bo gia trong mkdtemp,
-khong Docker, khong sun_dw, khong goi Groq/MES. ~16 giay.
+khong Docker, khong sun_dw, khong goi Groq/MES. ~25 giay.
 """
 import contextlib
 import io
@@ -325,6 +325,74 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         r = ra._run("big14", big14, t, [], timeout=60)
     check("14 bo ma 0 co SAI o dau log 4 MB -> HONG (%s)" % r["score"], not r["ok"] and r["score"] == "1 SAI")
+
+    # 15 (B20c 1). Ca chap chon in SAI som roi in dai: khoi log chi 4.000 ky tu cuoi, TONG HOP phai in lai dong
+    # SAI (ca stdout lan stderr) va dong CO LOI; bo OK khong in gi; bo hong hang loat bi chan so dong
+    flaky = fake("flaky15", "print('SAI  ca_som_15 (lock_timeout)')\nsys.stderr.write('SAI  ca_err_15\\n')\n"
+                            "for i in range(2000):\n    print('z' * 99)\nprint('CO LOI — 2 loi')\nsys.exit(1)")
+    many = fake("many15", "for i in range(500):\n    print('SAI  hang_loat_%d' % i)\nprint('CO LOI — 500 loi')\n"
+                          "sys.exit(1)")
+    with contextlib.redirect_stdout(io.StringIO()) as buf15:
+        r = ra._run("flaky15", flaky, t, [], timeout=60)
+    blk15 = buf15.getvalue()
+    check("15 khoi log 4.000 ky tu cuoi KHONG con dong SAI (tien de cua ca)", "ca_som_15" not in blk15)
+    check("15 _run giu dong SAI + CO LOI tren ca log (%s)" % r.get("sai_lines"),
+          r.get("sai_lines") == ["SAI  ca_som_15 (lock_timeout)", "CO LOI — 2 loi", "SAI  ca_err_15"])
+    old = (ra.UNIT, ra._sun_test_containers, sys.argv)
+    try:
+        ra.UNIT = [("ok15", ok_py, ""), ("flaky15", flaky, ""), ("many15", many, "")]
+        ra._sun_test_containers = lambda: set()
+        sys.argv = ["run_all.py"]
+        with contextlib.redirect_stdout(io.StringIO()) as buf15:
+            rc15 = ra.main()
+    finally:
+        ra.UNIT, ra._sun_test_containers, sys.argv = old
+    out15 = buf15.getvalue()
+    sum15 = out15[out15.find("TONG HOP"):]
+    check("15 main tra 1 (%r)" % rc15, rc15 == 1)
+    check("15 TONG HOP in dong SAI som + stderr + CO LOI cua bo hong",
+          "SAI  ca_som_15 (lock_timeout)" in sum15 and "SAI  ca_err_15" in sum15 and "CO LOI — 2 loi" in sum15
+          and "[flaky15]" in sum15)
+    check("15 bo OK khong co khoi SAI", "[ok15]" not in sum15)
+    n15 = sum15.count("SAI  hang_loat_")
+    check("15 bo hong hang loat: chi %d dong dau + ghi con bao nhieu (%d dong)" % (ra.SAI_SHOW_LINES, n15),
+          n15 == ra.SAI_SHOW_LINES and "con %d dong SAI nua" % (500 - ra.SAI_SHOW_LINES) in sum15)
+    lg15 = os.path.join(t, "log15.txt")
+    with open(lg15, "w", encoding="utf-8", newline="") as f:
+        f.write("SAI  " + "d" * 5000 + "\n  SAI giua dong\nxx\rSAI  sau_cr\nCO LOI — 1 loi\n")
+    got15 = []
+    ra._read_log(lg15, lines=got15)
+    check("15 dong dai bi cat, SAI giua dong bo qua, sau \\r van lay (%s)" % [x[:20] for x in got15],
+          len(got15) == 3 and len(got15[0]) == ra.SAI_SHOW_CHARS and got15[1] == "SAI  sau_cr"
+          and got15[2] == "CO LOI — 1 loi")
+
+    # 16 (B20c 2). Bo chay qua 60% thoi han nhom -> CANH BAO trong TONG HOP; bo nhanh, bo QUA GIO thi khong
+    fake_res = [{"title": "cham", "ok": True, "score": "0 lỗi", "secs": 61.0, "limit": 100},
+                {"title": "vua", "ok": True, "score": "0 lỗi", "secs": 59.0, "limit": 100},
+                {"title": "treo", "ok": False, "score": "QUA GIO", "secs": 160.0, "limit": 100},
+                {"title": "khong_han", "ok": True, "score": "0 lỗi", "secs": 999.0, "limit": None},
+                {"title": "dung", "ok": False, "score": "DA DUNG", "secs": 0.0}]
+    w16 = ra._slow_warnings(fake_res)
+    check("16 chi bo 61%% bi canh bao (%s)" % w16, len(w16) == 1 and w16[0].startswith("CANH BAO: cham ")
+          and "61%" in w16[0])
+    check("16 nguong mac dinh 60%% (%s)" % ra.SLOW_FRAC, ra.SLOW_FRAC == 0.6)
+    # 25 phut * 60% = 15 phut: dung quy tac tach cua _fact_base.py
+    check("16 nhom docker/nang: nguong = 15 phut",
+          ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 15 * 60 and ra.TIMEOUTS["docker"] * ra.SLOW_FRAC == 15 * 60)
+    slow16 = fake("slow16", "time.sleep(4.5)\nprint('DAT — 0 loi')")
+    old = (ra.UNIT, ra._sun_test_containers, sys.argv)
+    try:
+        ra.UNIT = [("nhanh16", ok_py, ""), ("cham16", slow16, "docker")]
+        ra._sun_test_containers = lambda: set()
+        sys.argv = ["run_all.py", "--timeout", "0.1"]  # 6 s; bo ngu 4,5 s = 75%
+        with contextlib.redirect_stdout(io.StringIO()) as buf16:
+            rc16 = ra.main()
+    finally:
+        ra.UNIT, ra._sun_test_containers, sys.argv = old
+    sum16 = buf16.getvalue()[buf16.getvalue().find("TONG HOP"):]
+    check("16 main: bo cham OK nhung CANH BAO, bo nhanh khong (rc=%r)" % rc16,
+          rc16 == 0 and "CANH BAO: cham16 " in sum16 and "CANH BAO: nhanh16" not in sum16
+          and "Dong SAI" not in sum16)
 finally:
     shutil.rmtree(t, ignore_errors=True)
 

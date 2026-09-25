@@ -108,10 +108,11 @@ def make_bad(E, db, check):
     return bad
 
 
-def base_ready(E, db):
-    """Dung nen FAC01 cho hai bo tach sau (ca (o1) chi nam o bo dau). Tra danh sach loi (rong = san sang)."""
+def base_ready(E, db, stats=None):
+    """Dung nen FAC01 cho ca ba bo (B20c: bo dau cung goi, khong lap seed). Tra danh sach loi (rong = san sang);
+    `stats` (dict) -> nhan so lieu --check cua lan kiem nen (ca (o1) cua bo dau so tren do)."""
     E.seed_base()
     seed(db, "FAC01")
     rc = E.run()
-    e = oh_errs(db)
+    e = oh_errs(db, stats=stats)
     return ([] if rc == 0 else ["dung nen ma %s" % rc]) + e

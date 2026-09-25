@@ -1602,6 +1602,26 @@ def schemas(db):
     return set(lr.psql("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'mes_core%'", db))
 
 
+def server_secs(q, expr):
+    """([ket qua expr], giay do TREN MAY CHU Postgres). B20c: do tu phia test (time.time quanh q) gom ca khoi dong
+    `docker exec psql` — khi tang 1 chay ~25 bo song song phan nay moi len vai giay, khong lien quan backtracking.
+    CTE MATERIALIZED tinh xong expr truoc khi clock_timestamp() cua dong ngoai duoc doc."""
+    rows = q("WITH r AS MATERIALIZED (SELECT (%s) AS v) SELECT v || '|' || extract(epoch FROM clock_timestamp() "
+             "- statement_timestamp())::text FROM r" % expr)
+    v, secs = rows[0].rsplit("|", 1)
+    return [v], float(secs)
+
+
+# B20c: cac ca khoa/het gio duoi day tung phu thuoc thoi gian tuyet doi (phien doc giu khoa 6-12 s, --check phai
+# xong < 15 s, ...). Khi tang 1 chay song song tren 113 (bo nay 950-1.200 s thay vi ~5 phut) lan dung truoc
+# buoc swap co the mat hon 10 s -> phien doc da nha khoa, swap thanh cong -> SAI hang loat. Nay phien giu khoa
+# giu HOLD_SECS (dai hon moi nguong) va duoc giet chu dong ngay sau phep do; nguong "khong treo" = NO_HANG_SECS:
+# du rong cho may ban, van nho hon ro thoi gian ma lan dung/--check se phai cho neu khong co lock_timeout /
+# DW_BUILD_TIMEOUT (HOLD_SECS, lock_timeout 600 s, CHECK_STATEMENT_TIMEOUT 120 s).
+HOLD_SECS = 300
+NO_HANG_SECS = 90
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_bc_")
@@ -1932,12 +1952,12 @@ def docker_part():
                       % (db, len(pre), r[-12:]),
                       len(r) == min(200, len(pre) + 15) and not re.search(r"[0-9]", r))
             # hieu nang: chuoi 10.000 ky tu nhieu chu so/dau tach khong duoc bung no backtracking
-            t0 = time.time()
-            _perf = q("SELECT length(mes_core.clean_text(repeat('0912 ', 2500)))::text||':'||length(mes_core.clean_text("
-                      "repeat('(+84) (0) ', 1000)))||':'||length(mes_core.clean_text(repeat(E'0\\t ', 3333)))"
-                      "||':'||length(mes_core.clean_text(repeat('1234567890', 1000)))")
-            check("%s clean_text 4 chuoi 10k ky tu < 5 giay (%.2fs, %s)" % (db, time.time() - t0, _perf),
-                  time.time() - t0 < 5 and _perf == ["200:200:200:200"])
+            _perf, _pt = server_secs(q, "length(mes_core.clean_text(repeat('0912 ', 2500)))::text||':'||length("
+                                        "mes_core.clean_text(repeat('(+84) (0) ', 1000)))||':'||length(mes_core."
+                                        "clean_text(repeat(E'0\\t ', 3333)))||':'||length(mes_core.clean_text("
+                                        "repeat('1234567890', 1000)))")
+            check("%s clean_text 4 chuoi 10k ky tu < 5 giay tren may chu (%.2fs, %s)" % (db, _pt, _perf),
+                  _pt < 5 and _perf == ["200:200:200:200"])
             # B03r vong 4 (tester doc lap): hai bien moi cua <L>/<E> quanh dau phay/cham
             _v4t = (
                 # LOI: nhanh lookbehind moi (?<=[0-9]<S>[0-9]{1,8}[.,]) nhan ca "so luong + cach + phan
@@ -1962,12 +1982,12 @@ def docker_part():
                                                                         for s, _ in _v4t))[0])
             for (s, want), got in zip(_v4t, _v4g):
                 check("%s clean_text (tester v4) %r -> %r (ra %r)" % (db, s, want, got), got == want)
-            t0 = time.time()
-            _perf = q("SELECT length(mes_core.clean_text(repeat('0912.', 2500)))::text||':'||length(mes_core.clean_text("
-                      "repeat('1.', 5000)))||':'||length(mes_core.clean_text(repeat('678,0987 ', 1111)))"
-                      "||':'||length(mes_core.clean_text(repeat('5 5,', 2500)))")
-            check("%s clean_text (v4) 4 chuoi 10k ky tu < 5 giay (%.2fs, %s)" % (db, time.time() - t0, _perf),
-                  time.time() - t0 < 5 and _perf == ["200:200:200:200"])
+            _perf, _pt = server_secs(q, "length(mes_core.clean_text(repeat('0912.', 2500)))::text||':'||length("
+                                        "mes_core.clean_text(repeat('1.', 5000)))||':'||length(mes_core.clean_text("
+                                        "repeat('678,0987 ', 1111)))||':'||length(mes_core.clean_text("
+                                        "repeat('5 5,', 2500)))")
+            check("%s clean_text (v4) 4 chuoi 10k ky tu < 5 giay tren may chu (%.2fs, %s)" % (db, _pt, _perf),
+                  _pt < 5 and _perf == ["200:200:200:200"])
             # B03r vong 5 (tester doc lap): nhanh (b) "thap phan cham + phay" cua <L>
             _v5t = (("1.5,1.0912345678", "1.5,1.0912345678"), ("1.5, 1.0912345678", "1.5, 1.0912345678"),
                     ("1.5,1,0912345678", "1.5,1,0912345678"), ("1.5,0912345678.5", "1.5,0912345678.5"),
@@ -2490,41 +2510,63 @@ def docker_part():
               and bc.check_db(tms, "FAC01") == [])
 
         # Phien doc giu khoa mes_core lau hon lock_timeout -> build loi ro rang, ban cu nguyen, doc duoc
+        # B20c: moi phien giu khoa co mot so giay rieng (HOLD_SECS + k) de nhan dien / giet dung no
         def hold_reader(secs):
             p = subprocess.Popen(["docker", "exec", cname, "psql", "-U", "sun_dw", "-d", tms, "-X", "-q", "-c",
                                   "BEGIN; SELECT count(*) FROM mes_core.dim_org; SELECT pg_sleep(%d); COMMIT;" % secs],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-            for _ in range(40):
+            # Cho toi khi phien DANG ngu (wait_event PgSleep = da qua SELECT dim_org, dang giu khoa) chu khong chi
+            # "da thay cau lenh": may ban thi docker exec mat vai giay moi ket noi, 10 s cu khong du
+            for _ in range(240):
                 if lr.psql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%%pg_sleep(%d)%%' "
-                           "AND pid <> pg_backend_pid()" % secs, tms) != ["0"]:
+                           "AND wait_event = 'PgSleep' AND pid <> pg_backend_pid()" % secs, tms) != ["0"]:
                     break
                 time.sleep(0.25)
             return p
+
+        def release(p, secs):
+            lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%%pg_sleep(%d)%%' "
+                    "AND pid <> pg_backend_pid()" % secs, tms)
+            p.wait(60)
+
+        def build_sessions_gone(secs=60):
+            # pg_terminate_backend chi gui tin hieu; may ban thi phien thoat cham hon 1 s -> hoi lai toi `secs`
+            end = time.time() + secs
+            while True:
+                n_left = lr.psql("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE "
+                                 "'sun_build_core_%'", tms)
+                if n_left == ["0"] or time.time() >= end:
+                    return n_left == ["0"]
+                time.sleep(0.25)
 
         env_bt = {k: os.environ.get(k) for k in ("DW_BUILD_LOCK_TIMEOUT", "DW_BUILD_TIMEOUT")}
         try:
             before = snapshot(tms)
             lr.psql("DELETE FROM public.t_loss_cause WHERE loss_cause_id=91", tms)  # thay doi de biet co dung lai
             os.environ["DW_BUILD_LOCK_TIMEOUT"] = "2s"
-            reader = hold_reader(12)
+            # Khoa chi can o buoc swap cuoi (core_99): phien doc phai giu lau hon CA lan dung + 2 s. Truoc giu 12 s ->
+            # may ban dung > 10 s, phien doc nha khoa truoc swap -> dung thanh cong -> SAI
+            reader = hold_reader(HOLD_SECS)
             t0 = time.time()
             try:
                 bc.build_db(tms, "FAC01")
                 check("lock_timeout: phai loi khi mes_core bi giu", False)
             except bc.CoreError as e:
                 check("lock_timeout: loi ro rang (%s)" % str(e)[-120:], "lock timeout" in str(e))
-            check("lock_timeout: khong treo (%.1fs)" % (time.time() - t0), time.time() - t0 < 10)
-            reader.wait(30)
+            dt = time.time() - t0
+            check("lock_timeout: khong treo cho phien doc giu %d s (%.1fs < %d s)" % (HOLD_SECS, dt, NO_HANG_SECS),
+                  dt < NO_HANG_SECS)
+            release(reader, HOLD_SECS)
             check("lock_timeout: ban cu nguyen", snapshot(tms) == before and schemas(tms) == {"mes_core"})
 
             # application_name dat luc ket noi: phien dung mang ten sun_build_core_* ngay khi dang cho khoa
-            os.environ["DW_BUILD_LOCK_TIMEOUT"] = "30s"
-            reader = hold_reader(6)
+            os.environ["DW_BUILD_LOCK_TIMEOUT"] = "600s"
+            reader = hold_reader(HOLD_SECS + 1)
             res = {}
             th = threading.Thread(target=lambda: res.update(rc=bc.main(["--dest", tmp, "--source", "TMS"])))
             th.start()
             seen = []
-            for _ in range(20):
+            for _ in range(240):  # toi 60 s: may ban main mat vai giay moi toi luc ket noi
                 seen = lr.psql("SELECT application_name FROM pg_stat_activity "
                                "WHERE application_name LIKE 'sun_build_core_%'", tms)
                 if seen:
@@ -2532,17 +2574,21 @@ def docker_part():
                 time.sleep(0.25)
             check("application_name thay khi dang dung %s" % seen,
                   len(seen) == 1 and re.fullmatch(r"sun_build_core_[0-9a-f]{12}", seen[0]))
-            th.join(60)
-            reader.wait(30)
+            # Nha khoa chu dong sau khi da thay ten (truoc: phien doc tu het sau 6 s, co khi truoc ca luc ket noi)
+            release(reader, HOLD_SECS + 1)
+            th.join(300)
             check("dung xong sau khi phien doc nha khoa", res.get("rc") == 0)
             before = snapshot(tms)
 
-            # --check khi mes_core bi khoa ACCESS EXCLUSIVE -> SAI nhanh (lock_timeout rieng), khong treo
+            # --check khi mes_core bi khoa ACCESS EXCLUSIVE -> SAI nhanh (lock_timeout rieng), khong treo.
+            # --check chay nhieu truy van truoc khi cham dim_org roi cho CHECK_LOCK_TIMEOUT (10 s): truoc do
+            # "< 15 s" chi con 5 s cho may ban. Nguong NO_HANG_SECS van nho hon phien giu khoa (HOLD_SECS) va
+            # CHECK_STATEMENT_TIMEOUT (120 s) -> van phan biet duoc "cho toi khi nha khoa"
             locker = subprocess.Popen(["docker", "exec", cname, "psql", "-U", "sun_dw", "-d", tms, "-X", "-q", "-c",
                                        "BEGIN; LOCK TABLE mes_core.dim_org IN ACCESS EXCLUSIVE MODE; "
-                                       "SELECT pg_sleep(40); COMMIT;"],
+                                       "SELECT pg_sleep(%d); COMMIT;" % (HOLD_SECS + 2)],
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-            for _ in range(40):
+            for _ in range(240):
                 if lr.psql("SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
                            "WHERE c.relname = 'dim_org' AND l.mode = 'AccessExclusiveLock' AND l.granted", tms) != ["0"]:
                     break
@@ -2551,32 +2597,31 @@ def docker_part():
             rc = bc.main(["--check", "--source", "TMS"])
             dt = time.time() - t0
             check("--check khi mes_core bi khoa -> 1 (rc=%s)" % rc, rc == 1)
-            check("--check khi mes_core bi khoa khong treo (%.1fs < 15s)" % dt, dt < 15)
-            lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%%pg_sleep(40)%%' "
-                    "AND pid <> pg_backend_pid()", tms)
-            locker.wait(30)
+            check("--check khi mes_core bi khoa khong treo (%.1fs < %d s)" % (dt, NO_HANG_SECS), dt < NO_HANG_SECS)
+            release(locker, HOLD_SECS + 2)
 
             # Tong thoi gian qua DW_BUILD_TIMEOUT (lock_timeout dai) -> loi, phien bi giet, khong COMMIT muon
-            os.environ["DW_BUILD_LOCK_TIMEOUT"] = "60s"
+            os.environ["DW_BUILD_LOCK_TIMEOUT"] = "600s"
             os.environ["DW_BUILD_TIMEOUT"] = "3"
-            reader = hold_reader(10)
+            reader = hold_reader(HOLD_SECS + 3)
             t0 = time.time()
             try:
                 bc.build_db(tms, "FAC01")
                 check("DW_BUILD_TIMEOUT: phai loi", False)
             except bc.CoreError as e:
                 check("DW_BUILD_TIMEOUT: loi ro rang (%s)" % e, "DW_BUILD_TIMEOUT" in str(e))
-            check("DW_BUILD_TIMEOUT: khong treo (%.1fs)" % (time.time() - t0), time.time() - t0 < 10)
-            reader.wait(30)
-            time.sleep(1)
-            check("DW_BUILD_TIMEOUT: phien dung da bi giet",
-                  lr.psql("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 'sun_build_core_%'", tms)
-                  == ["0"])
+            dt = time.time() - t0
+            # 3 s + mot lan `docker exec psql` giet phien; khong co DW_BUILD_TIMEOUT thi cho 600 s (lock_timeout)
+            check("DW_BUILD_TIMEOUT: khong treo (%.1fs < %d s)" % (dt, NO_HANG_SECS), dt < NO_HANG_SECS)
+            # Hoi phien dung TRUOC khi nha khoa: con song ma nha khoa thi no COMMIT muon ngay
+            check("DW_BUILD_TIMEOUT: phien dung da bi giet", build_sessions_gone())
+            release(reader, HOLD_SECS + 3)
             check("DW_BUILD_TIMEOUT: ban cu nguyen, khong COMMIT muon",
                   snapshot(tms) == before and schemas(tms) == {"mes_core"})
-            reader = hold_reader(10)
+            reader = hold_reader(HOLD_SECS + 4)
             check("DW_BUILD_TIMEOUT: main -> 1", bc.main(["--dest", tmp, "--source", "TMS"]) == 1)
-            reader.wait(30)
+            build_sessions_gone()
+            release(reader, HOLD_SECS + 4)
         finally:
             restore_env(env_bt)
         check("sau timeout dung lai binh thuong", bc.main(["--dest", tmp, "--source", "TMS"]) == 0
@@ -2607,8 +2652,8 @@ def docker_part():
 
 
 def dead_container_part():
-    """B03f2c vong 2: container thieu POSTGRES_PASSWORD thoat ngay -> wait_container phai tra False nhanh (< 10 s),
-    khong hoi du 240 lan."""
+    """B03f2c vong 2: container thieu POSTGRES_PASSWORD thoat ngay -> wait_container phai tra False nhanh (< 60 s,
+    B20c), khong hoi du 240 lan."""
     cname = "sun_test_" + secrets.token_hex(5)
     try:
         r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw", IMAGE])
@@ -2619,7 +2664,9 @@ def dead_container_part():
         t0 = time.time()
         ok = fb.wait_container(cname)
         dt = time.time() - t0
-        check("container chet -> wait_container False trong < 10 s (%s, %.1f s)" % (ok, dt), ok is False and dt < 10)
+        # B20c: la mot lan `docker inspect`, may ban (tang 1 song song) co the mat vai giay; loi can bat la hoi du
+        # 240 lan (>= 240 s) -> nguong 60 s van phan biet ro, khong con phu thuoc do tre cua docker CLI
+        check("container chet -> wait_container False trong < 60 s (%s, %.1f s)" % (ok, dt), ok is False and dt < 60)
     finally:
         sh(["docker", "rm", "-f", "-v", cname])
 

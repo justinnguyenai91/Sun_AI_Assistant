@@ -2,7 +2,7 @@
 """MOT LENH chay toan bo kiem thu cua Sun.
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
-  python tests/run_all.py --nhanh         # tang 1, BO QUA 12 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
+  python tests/run_all.py --nhanh         # tang 1, BO QUA 13 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
   python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
@@ -23,6 +23,9 @@ khong duoc lot thanh OK). Ctrl-C: dung moi bo, van in bang (bo chua xong ghi DA 
 Moi bo co thoi han (B03s): qua han -> SIGINT ca nhom tien trinh (de finally cua bo — docker rm container
 tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo khac chay tiep. Co bo qua gio
 thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
+
+Bang TONG HOP (B20c) in lai moi dong `SAI ` / `CO LOI` cua bo HONG (doc tren ca log — khoi log moi bo chi in
+4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach, quy tac 15 phut).
 """
 import argparse
 import os
@@ -53,7 +56,8 @@ for _stream in (sys.stdout, sys.stderr):
 # Nhom thu ba: "" = Python thuan (vai giay), "docker" = dung container tam sun_test_<ngau nhien>,
 # "nang" = docker VA mat tren 5 phut -> --nhanh bo qua. Do tren 113 ngay 22/09, run_all day du song song
 # (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
-# (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py).
+# (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py);
+# B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
 # moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau.
 UNIT = [
@@ -68,6 +72,7 @@ UNIT = [
     ("Dựng mes_core", ["tests/test_build_core.py"], "nang"),
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
+    ("Dựng mes_core — fact hỏng (lỗi/ca/bộ lọc)", ["tests/test_build_core_fact_hong_ij.py"], "nang"),
     ("Dựng mes_core — dừng máy/lịch/kiểm hỏng", ["tests/test_build_core_fact_hong_klm.py"], "nang"),
     ("Tồn cuối kỳ — ca hỏng", ["tests/test_build_core_stock_hong.py"], "nang"),
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
@@ -103,6 +108,14 @@ GRACE_SECS = 60
 MEM_LIMIT_GB = 8
 # Log moi bo chi giu phan cuoi trong RAM (dong SAI van dem tren ca file, doc tung dong)
 LOG_TAIL_BYTES = 1 << 20
+# B20c: khoi log in ra chi 4.000 ky tu cuoi -> ca chap chon in SAI som roi in dai (test_build_core SAI 3 lan khi
+# chay song song) mat han ten ca. Bang TONG HOP in lai moi dong SAI / CO LOI cua bo HONG, toi da ngan nay dong
+# moi bo, moi dong cat ngan nay ky tu (bo hong hang loat van khong lam tran man hinh)
+SAI_SHOW_LINES = 40
+SAI_SHOW_CHARS = 300
+# B20c: bo chay qua 60% thoi han nhom (25 phut -> 15 phut, quy tac tach cua _fact_base.py) thi CANH BAO trong
+# TONG HOP — may ban them mot chut la QUA GIO, tach truoc khi hong
+SLOW_FRAC = 0.6
 # Dat tran roi execv chinh lenh cua bo: cung pid (killpg theo nhom khong doi), khong can preexec_fn
 # (khong an toan khi run_all chay nhieu luong)
 _LAUNCH = ("import os, resource, sys\n"
@@ -257,8 +270,11 @@ def _stop_procs(procs: list, grace: float) -> None:
             pass
 
 
-def _read_log(path: str, keep: int = LOG_TAIL_BYTES):
+def _read_log(path: str, keep: int = LOG_TAIL_BYTES, lines=None):
     """(phan cuoi toi `keep` byte, so dong bat dau `SAI ` tren CA file).
+
+    `lines` (list) -> them vao moi dong bat dau `SAI ` / `CO LOI` tren CA file (toi SAI_SHOW_LINES dong, moi dong
+    cat SAI_SHOW_CHARS ky tu) de TONG HOP in lai du phan cuoi da bi cat.
 
     Khong doc ca file vao RAM: bo in vo han (hay chau con ghi sau khi bo thoat) lam log to tuy y.
     Dem SAI tung dong (readline co gioi han) de dong SAI o dau log dai van lam bo HONG.
@@ -279,8 +295,12 @@ def _read_log(path: str, keep: int = LOG_TAIL_BYTES):
                 done += len(ln)
                 # \r, \r\n, \n deu la het dong — giong _SAI_RX tren van ban doc voi newline=None
                 for i, piece in enumerate(ln.split(b"\r")):
-                    if (i > 0 or at_start) and piece.startswith(b"SAI "):
+                    head = i > 0 or at_start
+                    if head and piece.startswith(b"SAI "):
                         sai += 1
+                    if (lines is not None and head and len(lines) < SAI_SHOW_LINES
+                            and (piece.startswith(b"SAI ") or piece.startswith(b"CO LOI"))):
+                        lines.append(piece.decode("utf-8", errors="replace").rstrip()[:SAI_SHOW_CHARS])
                 at_start = ln.endswith(b"\n") or ln.endswith(b"\r")
             f.seek(max(0, size - keep))
             tail = f.read(min(keep, size)).decode("utf-8", errors="replace")
@@ -339,7 +359,8 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
         finally:
             with _LIVE_LOCK:
                 _LIVE.discard(p)
-        (so, sai_o), (se, sai_e) = _read_log(so_path), _read_log(se_path)
+        sai_lines = []
+        (so, sai_o), (se, sai_e) = _read_log(so_path, lines=sai_lines), _read_log(se_path, lines=sai_lines)
         out, sai = so + se, sai_o + sai_e
     finally:
         shutil.rmtree(logd, ignore_errors=True)
@@ -358,7 +379,35 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
     with _PRINT:
         print("\n" + "=" * 70 + "\n" + title + "\n" + "=" * 70, flush=True)
         print(out.rstrip()[-4000:], flush=True)
-    return {"title": title, "ok": ok, "score": score, "secs": time.time() - t0}
+    return {"title": title, "ok": ok, "score": score, "secs": time.time() - t0, "limit": timeout,
+            "sai_lines": sai_lines, "n_sai": sai}
+
+
+def _slow_warnings(results: list, frac: float = SLOW_FRAC) -> list:
+    """Dong CANH BAO cho bo xong (khong QUA GIO) nhung mat hon `frac` thoi han cua no."""
+    out = []
+    for r in results:
+        lim = r.get("limit")
+        if lim and r["score"] != "QUA GIO" and r["secs"] > frac * lim:
+            out.append("CANH BAO: %s chay %.0f s = %.0f%% thoi han %.0f s (> %.0f%%) — tach bo truoc khi QUA GIO "
+                       "(quy tac 15 phut, xem _fact_base.py)" % (r["title"], r["secs"], 100 * r["secs"] / lim, lim,
+                                                                 100 * frac))
+    return out
+
+
+def _sai_summary(results: list) -> list:
+    """Moi dong SAI / CO LOI cua bo HONG (doc tren ca log), de ca chap chon khong bi cat mat o 4.000 ky tu cuoi."""
+    out = []
+    for r in results:
+        got = r.get("sai_lines")
+        if r["ok"] or not got:
+            continue
+        out.append("  [%s]" % r["title"])
+        out += ["    " + x for x in got]
+        more = r.get("n_sai", 0) - sum(1 for x in got if x.startswith("SAI "))
+        if more > 0:
+            out.append("    ... con %d dong SAI nua (chi in %d dong dau)" % (more, SAI_SHOW_LINES))
+    return out
 
 
 class Interrupted(KeyboardInterrupt):
@@ -525,6 +574,13 @@ def main() -> int:
     for r in results:
         print("%s  %-32s %-10s %6.1fs" % ("OK  " if r["ok"] else "HONG", r["title"], r["score"], r["secs"]))
     bad = [r for r in results if not r["ok"]]
+    sai_block = _sai_summary(results)
+    if sai_block:
+        print("\nDong SAI / CO LOI cua bo HONG (tren CA log, khong chi 4.000 ky tu cuoi o tren):")
+        print("\n".join(sai_block))
+    slow = _slow_warnings(results)
+    if slow:
+        print("\n" + "\n".join(slow))
     if interrupted:
         print("\nDA DUNG (Ctrl-C) — %d bo xong, %d HONG/DA DUNG" % (len(results) - len(bad), len(bad)))
         return 130

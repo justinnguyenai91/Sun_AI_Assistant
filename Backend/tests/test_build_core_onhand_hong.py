@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from _fact_base import ENV_KEYS, IMAGE, Clock, Env, docker_ok, restore_env, sh, start_db  # noqa: E402
-from _onhand_base import make_bad, oh_errs, seed  # noqa: E402
+from _onhand_base import base_ready, make_bad  # noqa: E402
 
 logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
 fails = 0
@@ -51,14 +51,12 @@ def docker_part():
         E = Env(tmp)
         db = E.db
         q, run, chk = E.q, E.run, E.chk
-        E.seed_base()
-        seed(db, "FAC01")
         blk("(o1)")
         # ------------------------------------------------------------------ (o1) co ban
-        rc = run()
+        # Nen chung voi hai bo tach (B20c): seed + dung + --check qua _onhand_base.base_ready, khong lap lai o day
         st = {}
-        e = oh_errs(db, stats=st)
-        check("(o1) dung 0, --check sach %s" % e, rc == 0 and e == [] and chk() == 0)
+        e = base_ready(E, db, st)
+        check("(o1) dung 0, --check sach %s" % e, e == [] and chk() == 0)
         check("(o1) 4 dong, vat tu theo nhan (9002 khac ke hoach, 9003 khong ke hoach) / chi tiet mo coi -> khong co",
               q("SELECT string_agg(src_id || ':' || coalesce(material_code, '-') || ':' || coalesce(material_source, '-') "
                 "|| ':' || stock_qty, ',' ORDER BY src_id) FROM mes_core.fact_stock_onhand")
