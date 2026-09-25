@@ -104,18 +104,29 @@ VONG3 = (
     ("goi 010-2024-5678", "goi " + PH), ("전화 010-2012-3456", "전화 " + PH), ("+82-10-2024-5678", PH),
     # hoi quy so voi vong 1 (luat "cung mot dau tach"): vong 1 da che hai dang nay
     ("010 12345678", PH), ("0101234 5678", PH),
+    # B05d: tien to ma / chu + [-_/=#+] CHI chan so Han; so VN giu bien nhu 4143dfc (PO#/po/LOT:/x= + so VN van che)
     # coder vong 3 (quyet dinh dieu phoi): so di dong luon che tru tien to ma (LOT/SN/S/N/PN/P/N/PO/lo/로트, dung dau
     # tu, toi da 2 ky tu [ :#.-]) hoac chu Latin + [-_/=#+]; che toi diem co dinh
     ("010-1234-5678_0912345678", PH + "_" + PH), ("0912 345 678 0912-345-678", PH + " " + PH),
     ("0912 345 678#010-1234-5678번", PH + "#" + PH + "번"),
-    ("S/N: 01012345678", "S/N: 01012345678"), ("PO#0912345678", "PO#0912345678"), ("po 0912 345 678", "po 0912 345 678"),
+    ("S/N: 01012345678", "S/N: 01012345678"), ("PO#0912345678", "PO#" + PH), ("po 0912 345 678", "po " + PH),
     ("lô 010-1234-5678", "lô 010-1234-5678"), ("로트 010-1234-5678", "로트 010-1234-5678"),
-    ("P/N-01012345678", "P/N-01012345678"), ("LOT:0912345678", "LOT:0912345678"),
+    ("P/N-01012345678", "P/N-01012345678"), ("LOT:0912345678", "LOT:" + PH),
     ("pilot 010-1234-5678", "pilot " + PH), ("Kapo 0912345678", "Kapo " + PH),
     ("SN   010-1234-5678", "SN   " + PH), ("a/010-1234-5678", "a/010-1234-5678"),
-    ("5/010-1234-5678", "5/" + PH), ("x=0912345678", "x=0912345678"),
+    ("5/010-1234-5678", "5/" + PH), ("x=0912345678", "x=" + PH),
 )
 # Gioi han chu san pham chap nhan (dieu phoi 25/09) — GHI NHAN, khong SAI: in ket qua de theo doi
+# Tester vong 4 (25/09): HOI QUY so voi clean_text truoc B05c (4143dfc che het cac ca nay): luat "chu cai + [-_/=#+]"
+# va "tien to ma" cua 29e7ff0 ap ca cho so VN. Sua hep: hai luat chi ap cho nhanh 010 (Han), nhanh VN giu <L> cu.
+VONG4 = (
+    ("SĐT-0912345678", "SĐT-" + PH), ("ĐT-0912345678", "ĐT-" + PH), ("sdt_0912345678", "sdt_" + PH),
+    ("Tel-0912345678", "Tel-" + PH), ("Hotline-0912345678", "Hotline-" + PH), ("PO 0912345678", "PO " + PH),
+    ("anh Nam-0912345678", "anh Nam-" + PH), ("Nam_0912.345.678", "Nam_" + PH), ("Nam/0912345678", "Nam/" + PH),
+    ("zalo-0912345678", "zalo-" + PH), ("SĐT-0912 345 678", "SĐT-" + PH), ("ĐT/0912345678", "ĐT/" + PH),
+    ("SN 0912345678", "SN " + PH), ("S/N: 0912345678", "S/N: " + PH), ("PN-0912345678", "PN-" + PH),
+    ("lô 0912345678", "lô " + PH), ("PO: 0912345678", "PO: " + PH), ("Po 0912345678", "Po " + PH),
+)
 GHI_NHAN = ("Kim-010-1234-5678", "ĐT010-1234-5678", "010-123-4567", "011-1234-5678", "02-1234-5678",
             "http://a.b/x010-1234-5678")
 # B05c vong 2: --check khong con regex rieng (CLAIM_PHONE_RX lech clean_text -> SAI oan / mu). Phep kiem moi: o da sach
@@ -160,6 +171,9 @@ def docker_part():
         for s, want in VONG3:
             got = ct(s)
             check("LOI vong 3 clean_text %r -> %r (ra %r)" % (s, want, got), got == want)
+        for s, want in VONG4:
+            got = ct(s)
+            check("LOI vong 4 (hoi quy so VN so voi 4143dfc) %r -> %r (ra %r)" % (s, want, got), got == want)
         for s in GHI_NHAN:
             print("GHI NHAN (gioi han chap nhan) %r -> %r" % (s, ct(s)))
         # vong 3: clean_text che toi diem co dinh -> idempotent. Fuzz co dinh seed: ghep ngau nhien manh so may VN/Han,
