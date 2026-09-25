@@ -662,7 +662,12 @@ check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE /
       and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
                     r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl FROM", _qk("FAC01")))
 for _v, _ok in (("0912345678", True), ("goi 0912345678 nhe", True), ("+84912345678", True), ("SN0912345678A", False),
-                ("1.0912345678", False), ("gid=882724576", False), ("[so-dien-thoai]", False)):
+                ("1.0912345678", False), ("gid=882724576", False), ("[so-dien-thoai]", False),
+                # B05c: di dong Han Quoc; ma lo / ma vat tu / URL (id Google Sheets, gid) khong phai so may
+                ("010-1234-5678", True), ("goi 01012345678", True), ("010 1234 5678 nhe", True),
+                ("+82 10-1234-5678", True), ("클레임 010.1234.5678", True), ("LOT-010-2026", False),
+                ("LOT-010-2026-0001", False), ("MAT01012345678", False), ("PN_01012345678", False),
+                ("https://docs.google.com/spreadsheets/d/1Xy_d-010-1234-5678/edit#gid=01012345678", False)):
     check("qc: CLAIM_PHONE_RX %r -> %s" % (_v, _ok), (re.search(bc.CLAIM_PHONE_RX, _v) is not None) == _ok)
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
@@ -1839,6 +1844,28 @@ def docker_part():
             # la so thap phan phay -> khong che (ngoai le ghi trong kho-du-lieu-MES.md)
             for s in ("1.2.0912345678", "0912345678,5 kg"):
                 check("%s clean_text (vong 5) %r giu nguyen (ra %r)" % (db, s, ct(s)), ct(s) == s)
+            # B05c: di dong Han Quoc (010-xxxx-xxxx, +82 10-...) phai che; ma lo / ma vat tu / URL noi bo (chu so
+            # trong id Google Sheets, gid) KHONG che — link giu nguyen theo chu san pham 25/09 (B03o3)
+            for s, want in (("goi 010-1234-5678 nhe", "goi [so-dien-thoai] nhe"),
+                            ("goi 01012345678 nhe", "goi [so-dien-thoai] nhe"),
+                            ("goi 010 1234 5678 nhe", "goi [so-dien-thoai] nhe"),
+                            ("goi 010.1234.5678", "goi [so-dien-thoai]"),
+                            ("+82 10-1234-5678", "[so-dien-thoai]"), ("+82-10-1234-5678", "[so-dien-thoai]"),
+                            ("(+82) 10 1234 5678", "[so-dien-thoai]"), ("+821012345678", "[so-dien-thoai]"),
+                            ("+82 010-1234-5678", "[so-dien-thoai]"),
+                            ("고객 클레임 010-1234-5678", "고객 클레임 [so-dien-thoai]"),
+                            ("01012345678 999", "[so-dien-thoai] 999"),
+                            ("010-1234-5678, 010-8765-4321", "[so-dien-thoai], [so-dien-thoai]"),
+                            ("LOT-010-2026", "LOT-010-2026"), ("LOT-010-2026-0001", "LOT-010-2026-0001"),
+                            ("lot 010-2026-0001-A", "lot 010-2026-0001-A"), ("MAT01012345678", "MAT01012345678"),
+                            ("PN_01012345678", "PN_01012345678"), ("010123456789", "010123456789"),
+                            ("010 1234 5678 999", "010 1234 5678 999"), ("1.01012345678", "1.01012345678"),
+                            ("https://docs.google.com/spreadsheets/d/1Xy0101234567890AbC_d-010-1234-5678/edit#gid=01012345678",
+                             "https://docs.google.com/spreadsheets/d/1Xy0101234567890AbC_d-010-1234-5678/edit#gid=01012345678"),
+                            ("https://docs.google.com/spreadsheets/d/01012345678/edit",
+                             "https://docs.google.com/spreadsheets/d/01012345678/edit")):
+                got = ct(s)
+                check("%s clean_text (B05c) %r -> %r (ra %r)" % (db, s, want, got), got == want)
             r = ct("x" * 189 + "\t0912\t345\t678 het")
             check("%s clean_text vat 200 ky tu voi tab -> khong lot chu so (%r)" % (db, r[-15:]),
                   len(r) == 200 and not re.search(r"[0-9]", r))

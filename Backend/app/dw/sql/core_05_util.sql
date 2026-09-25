@@ -46,14 +46,21 @@ LANGUAGE sql IMMUTABLE STRICT AS $fn$
 SELECT left(
          regexp_replace(
            regexp_replace(t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}', '[email]', 'g'),
-           replace(replace(replace(replace(replace(
+           replace(replace(replace(replace(replace(replace(
              -- nhanh 1: so viet lien
              '<L>(?:(?:0|<P84>)(?:[35789][0-9]{8}|2[0-9]{9})<E>'
              -- nhanh 2: so tach nhom (lookahead dem chu so theo dau mang, cung duoi <G> voi phan chinh)
              '|(?=(?:[(]?0|<P84>)(?:[35789](?:[)]?<S>?[0-9]){8}|2(?:[)]?<S>?[0-9]){9})(?![0-9])<G>)'
              '(?:0[235789][0-9]{1,3}|[(]0[235789][0-9]{1,2}[)]|<P84>[235789][0-9]{1,2})'
-             '(?:<S>?[0-9]{3,4}){1,3}<E><G>)',
+             '(?:<S>?[0-9]{3,4}){1,3}<E><G>'
+             -- nhanh 3 (B05c): di dong Han Quoc 010 + 4 + 4 chu so (viet lien che bat ke phia sau nhu nhanh 1;
+             -- tach nhom thi them <G> va khong dinh "-X" / "_X" phia sau). Khong duoc dung sau "<chu/so>-", "_",
+             -- "/", "=": do la ma lo / ma vat tu / duong dan / tham so URL ("LOT-010-2026-0001", "PN_010...",
+             -- ".../d/010...", "gid=010...") — link noi bo giu nguyen (chu san pham 25/09, B03o3)
+             '|(?<![0-9[:alpha:]][-_/=])(?:(?:0|<P82>0?)10[0-9]{8}<E>'
+             '|(?:0|<P82>0?)10<S>?[0-9]{4}<S>?[0-9]{4}<E><G>(?![-_][0-9[:alpha:]])))',
              '<P84>', '(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
+             '<P82>', '(?:[(][+]?82[)]|[+]?82)(?:<S>?[(]0[)])?<S>?'),
              '<G>', '(?!<S>[0-9]{3,4}(?![0-9]))'),
              -- <L> ba nhanh: "nhom cuoi so tach nhom" (chu so + dau tach + nhom 3-4 chu so + phay/cham, vd
              -- "0912.345.678,") HOAC "phay sau so thap phan cham" ("12.5,0912345678": phay la dau liet ke)

@@ -2931,7 +2931,10 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
 # --check fact_quality_claim (B03o): so may VN (dau 0/84 + dau mang di dong, 10 chu so lien, bien khong phai chu/so/dau
 # thap phan) va email lot qua cot chu. Don gian hon regex cua clean_text co chu y: day la luoi bat "quen clean_text",
 # khong phai ban sao cua no (ban sao se sai cung cho voi ban goc).
-CLAIM_PHONE_RX = "(^|[^0-9A-Za-z.,])(0|[+]?84)[35789][0-9]{8}([^0-9A-Za-z.,]|$)"
+# B05c: them di dong Han Quoc 010-xxxx-xxxx / 010xxxxxxxx / +82 10...; bien trai/phai cam them - _ / = (ma lo
+# "LOT-010-2026-0001", "PN_010...", duong dan / tham so URL) cho khop luat khong che cua clean_text.
+CLAIM_PHONE_RX = ("(^|[^0-9A-Za-z.,])(0|[+]?84)[35789][0-9]{8}([^0-9A-Za-z.,]|$)"
+                  "|(^|[^0-9A-Za-z.,/_=-])(0|[+]?82[ .-]?0?)10[ .-]?[0-9]{4}[ .-]?[0-9]{4}([^0-9A-Za-z.,_-]|$)")
 CLAIM_EMAIL_RX = "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}"
 # Ba nhanh raw viet TAY cho --check, DOC LAP voi claim_filter / CLAIM_SOURCE / core_93: (source, bang, cot khoa, chuoi
 # ngay khieu nai, ngay mo phieu, han, ngay dong, so luong, vat tu (id, nha may), doi tac (id, nha may), status,
