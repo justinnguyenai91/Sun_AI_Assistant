@@ -703,6 +703,17 @@ check("stock: buoc danh muc noi dung khoa ngoai t_md_uom, gom theo ma",
           "having count(distinct upper(trim(u.i_code))) = 1" in _stk
       and "min(upper(trim(u.i_code))) as unit" in _stk
       and "t_md_unit_id" not in _stk and "i_unit_id_id" not in _stk and "hidden" not in _stk)
+# B03e2i: _check_move goi thieu nha may thi dem t_label trung (loc i_factory_code) lang le ra 0 -> factory bat buoc;
+# moi cho goi trong build_core deu truyen du bon doi so
+_cm = inspect.signature(bc._check_move).parameters["factory"]
+_cm_calls = re.findall(r"_check_move\(([^)]*)\)", inspect.getsource(bc).split("def _check_move", 1)[0]
+                       + inspect.getsource(bc).split("def _check_move", 1)[1].split("\n", 1)[1])
+check("move: _check_move bat buoc factory (khong mac dinh) %s / goi %s" % (_cm.default, _cm_calls),
+      _cm.default is inspect.Parameter.empty and _cm_calls and all(len(c.split(",")) == 4 for c in _cm_calls))
+# B03e2i: log canh bao dong thieu ngay/so luong cua _check_move khong qua 120 ky tu moi dong
+check("move: dong ma _check_move <= 120 ky tu %s"
+      % [ln for ln in inspect.getsource(bc._check_move).splitlines() if len(ln) > 120 and "B03e2e" in ln],
+      not [ln for ln in inspect.getsource(bc._check_move).splitlines() if len(ln) > 120 and "B03e2e" in ln])
 # B03z: mot cach viet "khong DELETED" (`<>`, i_state NULL cung bo) o ca core_70 lan --check; IS DISTINCT FROM
 # giu dong NULL -> hai ben lech nhau ma khong ai thay
 _chk_src = inspect.getsource(bc._raw_stock_sql) + inspect.getsource(bc._stock_keys_sql)

@@ -2225,11 +2225,12 @@ def _move_keys_sql(factory: str) -> str:
                 cols=_show_cols("kind, src_id, material_code, move_type, q, dt, qs, lab")))
 
 
-def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
+def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     """fact_stock_move (B03e2a). Loi cua kho: so dong theo kind x thang lech raw qua cung bo loc (bo DELETED, moc
     go-live, khu nhan nhap trung), (kind, src_id) trung, kind/move_type la, qty NaN, lech phep tinh lai doc lap.
-    So cua MES chi dem/log: nguon so luong, dong con thieu ngay/so luong (B03e2e: da chot giu NULL), ngay ket qua lech ngay VN cua ban
-    ghi ton, xuat lay ngay tu luc ghi, qty <= 0, ma loai phieu la, xuat y het cach < 2 giay, nhan xuat vuot nhap."""
+    So cua MES chi dem/log: nguon so luong, dong con thieu ngay/so luong (B03e2e: da chot giu NULL), ngay ket qua
+    lech ngay VN cua ban ghi ton, xuat lay ngay tu luc ghi, qty <= 0, ma loai phieu la, xuat y het cach < 2 giay, nhan
+    xuat vuot nhap. `factory` bat buoc (B03e2i): de trong thi dem t_label trung loc i_factory_code = '' ra 0 lang le."""
     errs = []
     t = MOVE_TABLE
     r = _psql("SELECT count(*) - count(DISTINCT (kind, src_id)) FROM %s.%s" % (SCHEMA, t), db)[0]
@@ -2334,8 +2335,8 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
         miss.setdefault(k, {})[m] = (int(nd), int(nq))
     for k, months in sorted(miss.items()):
         log.warning("  %s kind=%s: %d dong thieu ngay, %d dong thieu so luong (theo thang ghi: %s) — tong nhap/xuat "
-                    "theo thang THIEU cac dong nay (B03e2e da chot 24/09: khong lay so tu DELETED)", t, k, sum(v[0] for v in months.values()),
-                    sum(v[1] for v in months.values()),
+                    "theo thang THIEU cac dong nay (B03e2e da chot 24/09: khong lay so tu DELETED)",
+                    t, k, sum(v[0] for v in months.values()), sum(v[1] for v in months.values()),
                     ", ".join("%s %d/%d" % (m, v[0], v[1]) for m, v in sorted(months.items())))
     nonpos, n_nan = {}, 0
     if t not in bad_type:
