@@ -475,6 +475,14 @@ def docker_part():
         check("(v6k) cung label_id khac nha may -> 0 cap, sach %s / %s" % (e, [x for x in lg if "t_label" in x]),
               e == [] and st.get("move_label_raw_dup") == 0 and any(LABEL_DUP_LOG % 0 in x for x in lg)
               and not any(LABEL_DUP_HINT in x for x in lg))
+        # (v6k) B03e2h: cap trung cua nha may KHAC nam trong cung DB -> khong dem cho nha may dang kiem
+        insert(db, "t_label", "DJVN1", label_id=960, label_no="TL960_DJ", i_state="RUNNING")
+        run()
+        st = {}
+        e, lg = logs_of(lambda: move_errs(db, "FAC01", st))
+        check("(v6k) trung khoa (960, DJVN1) trong DB FAC01 -> FAC01 dem 0 cap %s / %s"
+              % (e, [x for x in lg if "t_label" in x]),
+              e == [] and st.get("move_label_raw_dup") == 0 and any(LABEL_DUP_LOG % 0 in x for x in lg))
         q("DELETE FROM public.t_label WHERE label_id = 960 AND i_factory_code = 'DJVN1'")
         insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="DELETED")
         insert(db, "t_label", "FAC01", label_id=960, label_no="TL960", i_state="DELETED")

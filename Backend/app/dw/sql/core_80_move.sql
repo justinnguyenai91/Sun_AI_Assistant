@@ -34,7 +34,7 @@
 --   qty      = sm.gr_qty::numeric
 --   label_no = t_label.label_no cua nhan (raw 20/09 co 100%)
 -- qty_source ghi so luong lay tu dau: 'result' (dong result co so), 'stock_movement' (lay tu sm), NULL (khong co ca
--- hai: DJVN 45 dong nhan chi con sm DELETED -> giu NULL, cho chu san pham quyet o B03e2e). Khop 20/09: TMS 10.122
+-- hai: DJVN 45 dong nhan chi con sm DELETED -> giu NULL; B03e2e chot 24/09: chu san pham khong lay so tu DELETED). Khop 20/09: TMS 10.122
 -- (100%) / DJVN 73.532. Mot khi ngay lay duoc thi moc go-live cat theo ngay do (DJVN 227 dong truoc 06/2026 bi cat).
 -- :gr_filter chay SAU khi noi sm (bieu thuc ngay tham chieu sm) nhung van TRUOC khu nhan nhap trung.
 --

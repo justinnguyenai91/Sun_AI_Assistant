@@ -2113,7 +2113,7 @@ def _move_keys_sql(factory: str) -> str:
 def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     """fact_stock_move (B03e2a). Loi cua kho: so dong theo kind x thang lech raw qua cung bo loc (bo DELETED, moc
     go-live, khu nhan nhap trung), (kind, src_id) trung, kind/move_type la, qty NaN, lech phep tinh lai doc lap.
-    So cua MES chi dem/log: nguon so luong, dong con thieu ngay/so luong (B03e2e), ngay ket qua lech ngay VN cua ban
+    So cua MES chi dem/log: nguon so luong, dong con thieu ngay/so luong (B03e2e: da chot giu NULL), ngay ket qua lech ngay VN cua ban
     ghi ton, xuat lay ngay tu luc ghi, qty <= 0, ma loai phieu la, xuat y het cach < 2 giay, nhan xuat vuot nhap."""
     errs = []
     t = MOVE_TABLE
@@ -2173,8 +2173,9 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
     # B03e2g: t_label khong co PK/UNIQUE. Cap (label_id, nha may) trung thi core_80 lan phep tren cung noi ra 2 dong roi
     # moi ben tu giu mot -> co the chon label_no khac nhau, lech tren la gia. Chi LOG (raw 20/09 ky vong 0 ca hai nha
     # may) de nguoi doc tach lech gia do nhan trung voi lech that; khong dem theo DELETED vi ca hai ben noi moi trang thai.
-    label_raw_dup = int(_psql("SELECT count(*) FROM (SELECT 1 FROM public.t_label GROUP BY label_id, i_factory_code "
-                              "HAVING count(*) > 1) x", db)[0])
+    # Chi dem nhan cua nha may dang kiem (B03e2h): DB gop nhieu nha may thi cap trung cua nha may khac khong lam lech o day.
+    label_raw_dup = int(_psql("SELECT count(*) FROM (SELECT 1 FROM public.t_label WHERE i_factory_code = %s "
+                              "GROUP BY label_id, i_factory_code HAVING count(*) > 1) x" % lr._lit(factory), db)[0])
     (log.warning if label_raw_dup else log.info)("  %s: raw t_label %d cap (label_id, i_factory_code) trung", t,
                                                  label_raw_dup)
     if label_raw_dup and (n_core or n_raw):
@@ -2208,7 +2209,7 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
                     t, gi_log_date[1], gi_log_date[0])
     # Dong con thieu ngay / so luong theo kind x thang GHI DONG (khong co ngay nhap thi chi con thang ghi): van o core,
     # nhung moi tong theo thang se thieu chung. Sau B03e2b chi con dong nhap ma nhan khong co ban ghi ton song (DJVN 45
-    # dong 20/09, cho chu san pham quyet — B03e2e)
+    # dong 20/09). B03e2e da chot 24/09: chu san pham khong lay so tu ban ghi ton DELETED -> giu NULL, chi log o day
     miss = {}
     for row in _psql("SELECT kind || '|' || coalesce(to_char(log_time, 'YYYY-MM'), '<NULL>') || '|' "
                      "|| count(*) FILTER (WHERE date IS NULL) || '|' || count(*) FILTER (WHERE qty IS NULL) "
@@ -2218,7 +2219,7 @@ def _check_move(db: str, bad_type: set, stats, factory: str = "") -> list:
         miss.setdefault(k, {})[m] = (int(nd), int(nq))
     for k, months in sorted(miss.items()):
         log.warning("  %s kind=%s: %d dong thieu ngay, %d dong thieu so luong (theo thang ghi: %s) — tong nhap/xuat "
-                    "theo thang THIEU cac dong nay, cho B03e2e", t, k, sum(v[0] for v in months.values()),
+                    "theo thang THIEU cac dong nay (B03e2e da chot 24/09: khong lay so tu DELETED)", t, k, sum(v[0] for v in months.values()),
                     sum(v[1] for v in months.values()),
                     ", ".join("%s %d/%d" % (m, v[0], v[1]) for m, v in sorted(months.items())))
     nonpos, n_nan = {}, 0
@@ -2911,7 +2912,7 @@ def check(sources) -> bool:
         mo = stats.get("move_label_over")
         # Nhap va xuat in RIENG, khong co dong "tong": cong nhap voi xuat khong ra con so nao co nghia
         log.info("%s: %s.%s nhap/xuat: %s; nguon so luong: %s; nhan nhap trung (nhan/dong bo/khac noi dung): %s; "
-                 "con thieu ngay/so luong (cho B03e2e): %s; qty <= 0: %s; ma loai phieu la: %s; xuat y het cach < %ds: %s; "
+                 "con thieu ngay/so luong (B03e2e da chot: giu NULL): %s; qty <= 0: %s; ma loai phieu la: %s; xuat y het cach < %ds: %s; "
                  "nhan xuat vuot nhap / xuat khong co nhap: %s; lech tinh lai doc lap (chi o core / chi o raw): %s",
                  src, db, SCHEMA, ", ".join("%s %d dong" % kv for kv in sorted(mk.items())) or "?",
                  "; ".join("%s %s" % (k, ", ".join("%s %d" % x for x in sorted(v.items())))
