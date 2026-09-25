@@ -2928,20 +2928,21 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str = ""
     return errs
 
 
-# --check fact_quality_claim (B03o): so may VN (dau 0/84 + dau mang di dong, 10 chu so lien, bien khong phai chu/so/dau
-# thap phan) va email lot qua cot chu. Don gian hon regex cua clean_text co chu y: day la luoi bat "quen clean_text",
-# khong phai ban sao cua no (ban sao se sai cung cho voi ban goc).
-# B05c: them di dong Han Quoc 010-xxxx-xxxx / 010xxxxxxxx / +82 10...; bien trai/phai cam them - _ / = (ma lo
-# "LOT-010-2026-0001", "PN_010...", duong dan / tham so URL) cho khop luat khong che cua clean_text.
-CLAIM_PHONE_RX = ("(^|[^0-9A-Za-z.,])(0|[+]?84)[35789][0-9]{8}([^0-9A-Za-z.,]|$)"
-                  "|(^|[^0-9A-Za-z.,/_=-])(0|[+]?82[ .-]?0?)10[ .-]?[0-9]{4}[ .-]?[0-9]{4}([^0-9A-Za-z.,_-]|$)")
-CLAIM_EMAIL_RX = "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}"
+# --check fact_quality_claim, cot chu (B05c vong 2): KHONG con regex so may / email rieng — regex rieng lech clean_text
+# (--check SAI oan tren o clean_text giu co y, hoac mu voi dang clean_text lot). Phep kiem: o da sach thi clean_text lai
+# khong doi (idempotent), tu khop dinh nghia che. O dai dung CLAIM_TEXT_MAX (da bi cat) thi bo duoi chu so / dau tach
+# truoc khi so: day so bi cat ngang o ky tu 200 co the trong nhu so may moi.
+CLAIM_CUT_TAIL_RX = "[0-9[:space:].()+-]+$"
+# O ngay "chua nhap" = rong hoac CHI co khoang trang (dau cach, tab, xuong dong, NBSP, U+3000 — btrim() mac dinh chi
+# bo dau cach). Viet bang btrim(x, <ky tu>) (core_93 dung regexp_replace + nullif) de hai ben khong chung mot bieu thuc.
+CLAIM_BLANK_CHARS = r"E' \t\n\r\x0b\f\u00a0\u3000'"
 # Ba nhanh raw viet TAY cho --check, DOC LAP voi claim_filter / CLAIM_SOURCE / core_93: (source, bang, cot khoa, chuoi
 # ngay khieu nai, ngay mo phieu, han, ngay dong, so luong, vat tu (id, nha may), doi tac (id, nha may), status,
 # claim_status, cac cot chu tu go). "Rong thi lay cot sau" viet bang CASE (core_93 dung coalesce/nullif).
 _CLAIM_RAW = (
     ("iqc", "t_iqc_defect_report", "iqc_defect_report_id",
-     "CASE WHEN open_claim_date IS NULL OR btrim(open_claim_date) = '' THEN checking_date ELSE open_claim_date END",
+     "CASE WHEN open_claim_date IS NULL OR btrim(open_claim_date, %s) = '' THEN checking_date ELSE open_claim_date END"
+     % CLAIM_BLANK_CHARS,
      "open_claim_date", "due_date", "NULL::text", "ng_qty", "material_id", "material_factory_code", "supplier_id",
      "supplier_factory_code", "NULL::text", "NULL::text",
      ("i_detail", "root_cause", "root_cause_non_detection", "preventive_action", "preventive_action_non_detection",
@@ -2952,7 +2953,8 @@ _CLAIM_RAW = (
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "i_detail", "root_cause",
       "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "i_remark")),
     ("market", "t_market_defect", "market_defect_id", "open_claim_date", "open_claim_date", "due_date",
-     "CASE WHEN completion_date IS NULL OR btrim(completion_date) = '' THEN processing_date ELSE completion_date END",
+     "CASE WHEN completion_date IS NULL OR btrim(completion_date, %s) = '' THEN processing_date ELSE completion_date END"
+     % CLAIM_BLANK_CHARS,
      "ng_qty", "material_master_id", "material_factory_code", "partner_code_id", "partner_factory_code", "status",
      "claim_status",
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "content", "root_cause",
@@ -3067,12 +3069,16 @@ def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
     present = [c for c in CLAIM_TEXT_COLS if c in have_cols]
     if present:
         vals = ", ".join("(%s, %s::text)" % (lr._lit(c), lr._q(c)) for c in present)
-        for row in _psql("SELECT x.c || '|' || count(*) FILTER (WHERE char_length(x.v) > {mx}) || '|' "
-                         "|| count(*) FILTER (WHERE x.v ~ {ph} OR x.v ~ {em}) FROM {s}.{t} "
-                         "CROSS JOIN LATERAL (VALUES {vals}) x(c, v) GROUP BY x.c "
-                         "HAVING count(*) FILTER (WHERE char_length(x.v) > {mx} OR x.v ~ {ph} OR x.v ~ {em}) > 0 "
-                         "ORDER BY x.c".format(mx=CLAIM_TEXT_MAX, ph=lr._lit(CLAIM_PHONE_RX), em=lr._lit(CLAIM_EMAIL_RX),
-                                               s=SCHEMA, t=t, vals=vals), db):
+        # w = o chu, o da bi cat dung CLAIM_TEXT_MAX thi bo duoi so; leak = clean_text(w) khac w (xem CLAIM_CUT_TAIL_RX)
+        leak = ("{s}.clean_text(y.w) IS DISTINCT FROM y.w")
+        for row in _psql(("SELECT x.c || '|' || count(*) FILTER (WHERE char_length(x.v) > {mx}) || '|' "
+                          "|| count(*) FILTER (WHERE %s) FROM {s}.{t} "
+                          "CROSS JOIN LATERAL (VALUES {vals}) x(c, v) "
+                          "CROSS JOIN LATERAL (SELECT CASE WHEN char_length(x.v) = {mx} "
+                          "THEN regexp_replace(x.v, {tail}, '') ELSE x.v END AS w) y GROUP BY x.c "
+                          "HAVING count(*) FILTER (WHERE char_length(x.v) > {mx} OR %s) > 0 "
+                          "ORDER BY x.c" % (leak, leak)).format(mx=CLAIM_TEXT_MAX, tail=lr._lit(CLAIM_CUT_TAIL_RX),
+                                                                 s=SCHEMA, t=t, vals=vals), db):
             c, n_long, n_leak = row.split("|")
             text_bad[c] = (int(n_long), int(n_leak))
     for c, (n_long, n_leak) in sorted(text_bad.items()):
@@ -3094,8 +3100,10 @@ def _check_claim(db: str, bad_type: set, stats, factory: str = "") -> list:
             "SELECT {s} || '|' || count(*) FILTER (WHERE {bd}) || '|' || count(*) FILTER (WHERE {bo}) || '|' "
             "|| coalesce(string_agg({k}::text || '=' || ({ds}), ',' ORDER BY {k}) FILTER (WHERE {bd}), '') {frm}"
             .format(s=lr._lit(s), k=key, ds=ds, frm=_claim_live(tbl, factory),
-                    bd="btrim(%s) <> '' AND NOT %s" % (ds, _claim_date_ok(ds)),
-                    bo=" OR ".join("(btrim(%s) <> '' AND NOT %s)" % (v, _claim_date_ok(v)) for v in (cd, dd, cl)))
+                    # o toan khoang trang (ca tab / NBSP) la chua nhap, khong phai sai dang (B03o2)
+                    bd="btrim(%s, %s) <> '' AND NOT %s" % (ds, CLAIM_BLANK_CHARS, _claim_date_ok(ds)),
+                    bo=" OR ".join("(btrim(%s, %s) <> '' AND NOT %s)" % (v, CLAIM_BLANK_CHARS, _claim_date_ok(v))
+                                   for v in (cd, dd, cl)))
             for s, tbl, key, ds, cd, dd, cl, *_rest in _CLAIM_RAW), db):
         s, n_d, n_o, ids = row.split("|", 3)
         bad_date[s] = (int(n_d), int(n_o))

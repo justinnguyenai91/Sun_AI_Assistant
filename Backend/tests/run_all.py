@@ -82,6 +82,7 @@ UNIT = [
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
+    ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),

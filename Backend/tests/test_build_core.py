@@ -607,11 +607,17 @@ check("qc: moi nhanh loc bang bien psql cua chinh no, dung mot lan",
 check("qc: co = ngay khieu nai < moc, date NULL -> false; moc KHONG o bo loc nao",
       "coalesce(dt.d < nullif(:'claim_go_live', '')::date, false) as claim_before_go_live" in _qc
       and _qc.count(":'claim_go_live'") == 1 and "dt.d as date" in _qc)
+# Bieu thuc bo khoang trang hai dau cua core_93 (chr(92) = dau \: giu nguyen chuoi thoat \u00a0 trong SQL)
+_bs = chr(92)
+_ws = "[[:space:]" + _bs + "u00a0" + _bs + "u3000]"
+_ws_rx = "'^%s+|%s+$'" % (_ws, _ws)
 check("qc: ngay chuoi chi ep kieu khi dung dang va co that (sai dang -> NULL, khong ROLLBACK)",
       _qc.count("pg_input_is_valid(") == 4 and len(re.findall(r"::date", _qc)) == 5
-      # B03o2: o toan khoang trang cung la "chua nhap" -> btrim truoc nullif de lay ngay du phong
-      and "coalesce(nullif(btrim(iq.open_claim_date), ''), iq.checking_date) as date_s" in _qc
-      and "coalesce(nullif(btrim(mk.completion_date), ''), mk.processing_date)" in _qc)
+      # B03o2: o toan khoang trang (ca tab, xuong dong, NBSP, U+3000) cung la "chua nhap" -> bo moi khoang trang hai
+      # dau truoc nullif de lay ngay du phong (btrim() chi bo dau cach)
+      and "coalesce(nullif(regexp_replace(iq.open_claim_date, %s, '', 'g'), ''), iq.checking_date) as date_s"
+      % _ws_rx in _qc
+      and "coalesce(nullif(regexp_replace(mk.completion_date, %s, '', 'g'), ''), mk.processing_date)" % _ws_rx in _qc)
 check("qc: moi cot chu qua clean_text, dung ten cot",
       all(("mes_core_new.clean_text(b.%s) as %s" % (bc.lr._q(c) if c in ("when", "where") else c,
                                                     bc.lr._q(c) if c in ("when", "where") else c)) in _qc
@@ -661,14 +667,12 @@ check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE /
       and "ELSE x.d < DATE '2026-06-01' END AS gl" in _qk("DJVN1") and "false AS gl" in _qk("FAC01")
       and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
                     r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl FROM", _qk("FAC01")))
-for _v, _ok in (("0912345678", True), ("goi 0912345678 nhe", True), ("+84912345678", True), ("SN0912345678A", False),
-                ("1.0912345678", False), ("gid=882724576", False), ("[so-dien-thoai]", False),
-                # B05c: di dong Han Quoc; ma lo / ma vat tu / URL (id Google Sheets, gid) khong phai so may
-                ("010-1234-5678", True), ("goi 01012345678", True), ("010 1234 5678 nhe", True),
-                ("+82 10-1234-5678", True), ("클레임 010.1234.5678", True), ("LOT-010-2026", False),
-                ("LOT-010-2026-0001", False), ("MAT01012345678", False), ("PN_01012345678", False),
-                ("https://docs.google.com/spreadsheets/d/1Xy_d-010-1234-5678/edit#gid=01012345678", False)):
-    check("qc: CLAIM_PHONE_RX %r -> %s" % (_v, _ok), (re.search(bc.CLAIM_PHONE_RX, _v) is not None) == _ok)
+# B05c vong 2: --check cot chu khieu nai khong con regex so may rieng (lech clean_text -> SAI oan / mu) ma kiem
+# clean_text(o) khong doi o (idempotent), o da cat 200 ky tu thi bo duoi so truoc khi so
+_ckc = inspect.getsource(bc._check_claim)
+check("qc: --check chu = clean_text idempotent, khong con CLAIM_PHONE_RX / CLAIM_EMAIL_RX",
+      not hasattr(bc, "CLAIM_PHONE_RX") and not hasattr(bc, "CLAIM_EMAIL_RX")
+      and "clean_text(y.w) IS DISTINCT FROM y.w" in _ckc and "CLAIM_CUT_TAIL_RX" in _ckc)
 # B03e1: ton cuoi ky
 _stk = re.sub(r"\s+", " ", _code_of("core_70_stock.sql"))
 _stk_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_70_stock.sql"), encoding="utf-8").read().lower())

@@ -46,19 +46,34 @@ LANGUAGE sql IMMUTABLE STRICT AS $fn$
 SELECT left(
          regexp_replace(
            regexp_replace(t, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}', '[email]', 'g'),
-           replace(replace(replace(replace(replace(replace(
+           replace(replace(replace(replace(replace(replace(replace(replace(
+             -- <U> (B03o3, chu san pham 25/09: link noi bo giu nguyen): khong che gi ben trong token URL
+             -- (http(s)://... hay www. ... toi dau cach gan nhat) — id Google Sheets, gid, tham so deu la chu so
+             '<U>(?:'
              -- nhanh 1: so viet lien
              '<L>(?:(?:0|<P84>)(?:[35789][0-9]{8}|2[0-9]{9})<E>'
              -- nhanh 2: so tach nhom (lookahead dem chu so theo dau mang, cung duoi <G> voi phan chinh)
              '|(?=(?:[(]?0|<P84>)(?:[35789](?:[)]?<S>?[0-9]){8}|2(?:[)]?<S>?[0-9]){9})(?![0-9])<G>)'
              '(?:0[235789][0-9]{1,3}|[(]0[235789][0-9]{1,2}[)]|<P84>[235789][0-9]{1,2})'
-             '(?:<S>?[0-9]{3,4}){1,3}<E><G>'
-             -- nhanh 3 (B05c): di dong Han Quoc 010 + 4 + 4 chu so (viet lien che bat ke phia sau nhu nhanh 1;
-             -- tach nhom thi them <G> va khong dinh "-X" / "_X" phia sau). Khong duoc dung sau "<chu/so>-", "_",
-             -- "/", "=": do la ma lo / ma vat tu / duong dan / tham so URL ("LOT-010-2026-0001", "PN_010...",
-             -- ".../d/010...", "gid=010...") — link noi bo giu nguyen (chu san pham 25/09, B03o3)
-             '|(?<![0-9[:alpha:]][-_/=])(?:(?:0|<P82>0?)10[0-9]{8}<E>'
-             '|(?:0|<P82>0?)10<S>?[0-9]{4}<S>?[0-9]{4}<E><G>(?![-_][0-9[:alpha:]])))',
+             '(?:<S>?[0-9]{3,4}){1,3}<E><G>)'
+             -- nhanh 3 (B05c): di dong Han Quoc 010 + 4 + 4 chu so. KHONG dung <L>/<E>: [:alpha:] gom ca Hangul
+             -- ("전화010-1234-5678", "010-1234-5678번" phai che) -> bien chi cam chu so + chu Latin/Viet (<LAT>).
+             --  * trai: khong dung sau "<LAT>-", "_", "/", "=", "#", "+" (ma lo "LOT-010-...", "PN_010...", tham so)
+             --    va khong la phan le cua so ngan "0.0101..." (nhung "…-5678,010-…" la hai so may lien ke:
+             --    che ca hai); sau chu Han ("김부장-010-...") VAN che;
+             --  * nhom giua 2010-2029 = ma co nam ("LOT 010-2026-0001", "lot 01020260917") -> khong che (so may
+             --    that 010-20xx-xxxx cung khong che: gioi han co chu y);
+             --  * tach nhom phai CUNG mot dau: '-' / '.' thi nhom so sau dau cach la so luong rieng
+             --    ("010-1234-5678 150 pcs" van che); tach bang dau cach/tab thi con chu so phia sau la day so dai
+             --    hon ("SN 010 1234 5678 9", "010 1234 5678 999") -> khong che;
+             --  * phai: khong dinh <LAT>, khong ".<chu/so>" (duoi tep "01012345678.pdf", thap phan), khong "-X"/"_X".
+             '|(?<![<LAT>])(?<![<LAT>][-_/=#+])(?<!(?:^|[^0-9.,-])[0-9]{1,8}[.,])'
+             '(?:0|<P82>0?)10(?!(?:[-.]|[ \t]{1,2})?20[12][0-9])'
+             '(?:[0-9]{8}|-[0-9]{4}-[0-9]{4}|[.][0-9]{4}[.][0-9]{4}'
+             '|[ \t]{1,2}[0-9]{4}[ \t]{1,2}[0-9]{4}(?![ \t]{1,2}[0-9]))'
+             '(?![<LAT>])(?![.,][0-9]{1,8}(?![0-9]|<S>[0-9]))(?![.][A-Za-z])(?![-_][<LAT>]))',
+             '<U>', '(?<![Hh][Tt][Tt][Pp][Ss]?://[^[:space:]]*)(?<![Ww][Ww][Ww][.][^[:space:]]*)'),
+             '<LAT>', '0-9A-Za-z\u00c0-\u024f\u1e00-\u1eff'),
              '<P84>', '(?:[(][+]?84[)]|[+]?84)(?:<S>?[(]0[)])?<S>?'),
              '<P82>', '(?:[(][+]?82[)]|[+]?82)(?:<S>?[(]0[)])?<S>?'),
              '<G>', '(?!<S>[0-9]{3,4}(?![0-9]))'),

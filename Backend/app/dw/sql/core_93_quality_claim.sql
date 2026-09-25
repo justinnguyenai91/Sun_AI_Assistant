@@ -13,7 +13,8 @@
 --
 -- NGAY: moi cot ngay raw la chuoi 'YYYY-MM-DD'. Chi ep kieu khi dung dang VA la ngay co that (pg_input_is_valid); sai
 -- dang -> NULL, --check dem — mot o nhap tay sai KHONG duoc lam ROLLBACK ca kho (nhu plan_date cua core_65). Chuoi rong
--- hay toan khoang trang -> NULL (chua nhap); "rong thi lay cot sau" xet sau btrim (B03o2) de o '  ' van lay ngay du phong.
+-- hay toan khoang trang -> NULL (chua nhap); "rong thi lay cot sau" xet sau khi bo MOI khoang trang hai dau (B03o2:
+-- dau cach, tab, xuong dong, NBSP U+00A0, U+3000 — btrim() chi bo dau cach) de o '  ' / '\t' van lay ngay du phong.
 --   date       = ngay khieu nai: market open_claim_date; iqc open_claim_date, rong thi checking_date (TMS id 1..9 chi
 --                co ngay kiem); pqc i_defect_date.
 --   claim_date = ngay mo khieu nai ghi tren phieu (open_claim_date / i_open_claim_date).
@@ -42,7 +43,7 @@ WITH cc AS (
     SELECT 'iqc'::text                     AS source,
            iq.iqc_defect_report_id         AS src_id,
            iq.i_defect_id                  AS claim_no,
-           coalesce(nullif(btrim(iq.open_claim_date), ''), iq.checking_date) AS date_s,
+           coalesce(nullif(regexp_replace(iq.open_claim_date, '^[[:space:]\u00a0\u3000]+|[[:space:]\u00a0\u3000]+$', '', 'g'), ''), iq.checking_date) AS date_s,
            iq.open_claim_date              AS claim_date_s,
            iq.due_date                     AS due_date_s,
            NULL::text                      AS close_date_s,
@@ -135,7 +136,7 @@ WITH cc AS (
            mk.open_claim_date,
            mk.open_claim_date,
            mk.due_date,
-           coalesce(nullif(btrim(mk.completion_date), ''), mk.processing_date),
+           coalesce(nullif(regexp_replace(mk.completion_date, '^[[:space:]\u00a0\u3000]+|[[:space:]\u00a0\u3000]+$', '', 'g'), ''), mk.processing_date),
            mk.i_dte_log_i,
            m.i_material_master_id,
            m.i_code,
