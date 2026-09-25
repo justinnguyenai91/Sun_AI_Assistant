@@ -75,11 +75,9 @@ def _q(ident: str) -> str:
 
 # ----------------------------------------------------------------------------- goi Postgres
 def _kill(app: str) -> None:
-    # pg_stat_activity la cua ca cum: giet ca pg_dump (o DB raw) lan psql (o sun_core) cua lan dung nay
-    try:
-        lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = %s" % lr._lit(app))
-    except lr.LoadError as e:
-        log.error("het gio va khong giet duoc phien %s: %s", app, e)
+    # pg_stat_activity la cua ca cum: giet ca pg_dump (o DB raw) lan psql (o sun_core) cua lan dung nay. B20e: giet
+    # LAP nhu build_core (phien ket noi sau lan giet dau, phien thoat cham) — dung chung bc._kill_build
+    bc._kill_build(app, "postgres")
 
 
 def _run(args: list, app: str, what: str, input_text=None) -> str:
@@ -101,13 +99,19 @@ def _run(args: list, app: str, what: str, input_text=None) -> str:
 
 def _script(sql: str, what: str) -> str:
     """Kich ban SQL trong CORE_DB, MOT transaction, lock_timeout/statement_timeout nhu build_core: mot phien dang doc
-    view cu se lam DROP SCHEMA cho mai va moi nguoi doc moi xep hang sau no."""
+    view cu se lam DROP SCHEMA cho mai va moi nguoi doc moi xep hang sau no.
+
+    B20e: han cuoi trong kich ban nhu build_core (bc.deadline_guards — xem bc._psql_script): psql trong container ket
+    noi SAU lan giet (docker exec cham) tu dung o khoi dau, phien song qua lan giet khong COMMIT duoc sau han.
+    Ong dump (pg_dump | psql -1) khong co han cuoi: dump muon chi COMMIT schema tam `mes_core` trong CORE_DB, lan
+    dung sau don (cleanup) hoac vap "schema da co" va bao loi — khong bao gio doi ban core/core_tms/core_djvn."""
     timeout = lr.env_int("DW_BUILD_TIMEOUT", bc.DEFAULT_BUILD_TIMEOUT)
     app = APP_PREFIX + secrets.token_hex(6)
     head = "BEGIN;\nSET LOCAL lock_timeout = '%s';\nSET LOCAL statement_timeout = '%ds';\n" % (bc.lock_timeout(), timeout)
     args = ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (CORE_DB, app), "-X", "-q",
             "-v", "ON_ERROR_STOP=1", "-f", "-"]
-    return _run(args, app, what, head + sql + "\nCOMMIT;\n")
+    first, last = bc.deadline_guards(timeout)
+    return _run(args, app, what, head + first + sql + "\n" + last + "COMMIT;\n")
 
 
 def _psql(sql: str, db: str = CORE_DB) -> list:

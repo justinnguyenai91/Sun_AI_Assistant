@@ -29,6 +29,7 @@ from app.dw import build_core as bc  # noqa: E402
 from app.dw import build_sun_core as bsc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
+from _fact_base import late_exec, wait_mark  # noqa: E402
 from _sun_core_base import DJVN, SAVED_KEYS, Hoi, start  # noqa: E402
 
 logging.basicConfig(level=logging.CRITICAL)
@@ -75,6 +76,45 @@ for bad in ("sun_core", "raw_tms_20260918_old", "raw_tms_20260918; x"):
         check("dump %r phai bi tu choi" % bad, False)
     except bc.CoreError:
         check("dump %r bi tu choi" % bad, True)
+
+# B20e: doi ban co hai khoi han cuoi (dau / truoc COMMIT); het gio -> giet LAP (dung chung bc._kill_build)
+_seen = {}
+_real_run = bsc._run
+bsc._run = lambda args, app, what, input_text=None: _seen.update(input=input_text) or ""
+try:
+    bsc._script("SELECT 1;", "thu")
+finally:
+    bsc._run = _real_run
+_inp = _seen.get("input") or ""
+check("_script: khoi han cuoi dau ngay sau SET, truoc SQL; khoi cuoi ngay truoc COMMIT %r" % _inp[-200:],
+      _inp.index(bc.GUARD_FIRST) < _inp.index("SELECT 1;") < _inp.index(bc.GUARD_LAST)
+      and _inp.rstrip().endswith(bc.GUARD_LAST + " - khong COMMIT'; END IF; END$$;\nCOMMIT;")
+      if bc.GUARD_FIRST in _inp and bc.GUARD_LAST in _inp else False)
+_calls = []
+_seq = [["1"], ["1"], ["0"]]
+_real_psql, _real_sprun = lr.psql, subprocess.run
+
+
+def _fake_psql(sql, db="postgres"):
+    _calls.append(sql)
+    return _seq.pop(0) if len(_seq) > 1 else _seq[0]
+
+
+def _timeout(*a, **kw):
+    raise subprocess.TimeoutExpired(a[0] if a else "x", 1)
+
+
+lr.psql, subprocess.run = _fake_psql, _timeout
+try:
+    bsc._run(["psql"], bsc.APP_PREFIX + "abc", "thu")
+    _e = ""
+except bc.CoreError as e:
+    _e = str(e)
+finally:
+    lr.psql, subprocess.run = _real_psql, _real_sprun
+check("_run het gio -> CoreError DW_BUILD_TIMEOUT %r" % _e, "DW_BUILD_TIMEOUT" in _e)
+check("_run het gio -> giet LAP toi khi 0 phien (%d lan hoi)" % len(_calls),
+      len(_calls) == 3 and all("pg_terminate_backend" in q and bsc.APP_PREFIX + "abc" in q for q in _calls))
 
 
 def docker_part():
@@ -270,6 +310,70 @@ def docker_part():
             lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'sun_test_giu'")
             hold.wait(timeout=60)
             os.environ.pop("DW_BUILD_LOCK_TIMEOUT", None)
+        # (d) B20e: phien doi ban KET NOI MUON (docker exec cham): client het DW_BUILD_TIMEOUT, giet lap khong thay
+        # ai; psql trong container ket noi sau do phai dung o khoi han cuoi DAU kich ban, khong doi ban. late_exec
+        # chi hoan lenh doi ban (kich ban co COMMENT ON SCHEMA); don schema tam / dump / doi ten chay binh thuong.
+        # DW_BUILD_TIMEOUT 20 s: moi buoc truoc doi ban phai xong trong han ca khi may ban.
+        def sessions_gone(secs=60):
+            end = time.time() + secs
+            while True:
+                left = lr.psql("SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE %s"
+                               % lr._lit(bsc.APP_PREFIX + "%"))
+                if left == ["0"] or time.time() >= end:
+                    return left == ["0"]
+                time.sleep(0.25)
+
+        pg_exec = os.environ["DW_PG_EXEC"]
+        saved_bt = os.environ.get("DW_BUILD_TIMEOUT")
+        swap_glob = "*application_name=" + bsc.APP_PREFIX + "*"
+        try:
+            os.environ["DW_BUILD_TIMEOUT"] = "20"
+            late_secs = 30
+            v0 = ver()
+            mark = "/tmp/sun_late_" + secrets.token_hex(4)
+            os.environ["DW_PG_EXEC"] = late_exec(pg_exec, mark, late_secs, swap_glob, "COMMENT ON SCHEMA")
+            try:
+                e = build_err()
+            finally:
+                os.environ["DW_PG_EXEC"] = pg_exec
+            check("ket noi muon: doi ban het gio -> CoreError %s" % e[-200:],
+                  "doi ban sun_core" in e and "DW_BUILD_TIMEOUT" in e)
+            rc, err = wait_mark(cname, mark, late_secs + 120)
+            tail = " / ".join(err.strip().splitlines()[-2:])[-240:]
+            check("ket noi muon: psql doi ban muon da chay, khong COMMIT (rc=%s, %s)" % (rc, tail),
+                  rc not in (None, "0"))
+            check("ket noi muon: dung o khoi han cuoi dau kich ban (%s)" % tail,
+                  "qua han DW_BUILD_TIMEOUT" in err and bc.GUARD_FIRST in err and bc.GUARD_LAST not in err)
+            sessions_gone()
+            check("ket noi muon: sun_core cu nguyen", ver() == v0)
+
+            # (e) B20e: phien doi ban ket noi kip nhung song qua lan giet (bc._kill_build tat han) va chay qua han
+            # bang nhieu cau ngan (moi cau < statement_timeout) -> vap khoi han cuoi TRUOC COMMIT, khong doi ban
+            n_sleep = 30
+            mark = "/tmp/sun_tail_" + secrets.token_hex(4)
+            real_view, real_kill = bsc.view_sql, bc._kill_build
+            bsc.view_sql = lambda cols, schema=bsc.VIEW: (real_view(cols, schema)
+                                                          + "DO $$BEGIN PERFORM pg_sleep(1); END$$;\n" * n_sleep)
+            bc._kill_build = lambda app, db: None
+            os.environ["DW_PG_EXEC"] = late_exec(pg_exec, mark, 0, swap_glob, "COMMENT ON SCHEMA")
+            try:
+                e = build_err()
+            finally:
+                os.environ["DW_PG_EXEC"] = pg_exec
+                bsc.view_sql, bc._kill_build = real_view, real_kill
+            check("truoc COMMIT: doi ban het gio -> CoreError %s" % e[-200:], "DW_BUILD_TIMEOUT" in e)
+            rc, err = wait_mark(cname, mark, n_sleep + 120)
+            tail = " / ".join(err.strip().splitlines()[-2:])[-240:]
+            check("truoc COMMIT: psql doi ban vap khoi han cuoi truoc COMMIT (rc=%s, %s)" % (rc, tail),
+                  rc not in (None, "0") and "qua han DW_BUILD_TIMEOUT" in err and bc.GUARD_LAST in err)
+            sessions_gone()
+            check("truoc COMMIT: sun_core cu nguyen", ver() == v0)
+        finally:
+            os.environ["DW_PG_EXEC"] = pg_exec
+            if saved_bt is None:
+                os.environ.pop("DW_BUILD_TIMEOUT", None)
+            else:
+                os.environ["DW_BUILD_TIMEOUT"] = saved_bt
         check("dung lai sau loi -> 0 va DAT", run() == 0 and errs() == [] and chk() == 0)
         check("build_core --check hai nguon van DAT cuoi bo", bc.main(["--check"]) == 0)
     finally:

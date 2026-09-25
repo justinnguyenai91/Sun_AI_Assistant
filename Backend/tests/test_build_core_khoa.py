@@ -16,7 +16,6 @@ import logging
 import os
 import re
 import secrets
-import shlex
 import shutil
 import subprocess
 import sys
@@ -32,7 +31,7 @@ from app.dw import load_raw as lr  # noqa: E402
 
 from _core_base import (HOLD_SECS, IMAGE, NO_HANG_SECS, insert, load_fixture, schemas, seed, sh,  # noqa: E402
                         snapshot, start_container)
-from _fact_base import ENV_KEYS, docker_ok, restore_env  # noqa: E402
+from _fact_base import ENV_KEYS, docker_ok, late_exec, logs_of, restore_env, wait_mark  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING, stream=sys.stdout, format="  log %(levelname)s %(message)s")
 fails = 0
@@ -45,6 +44,51 @@ def check(name, cond):
     if not cond:
         fails += 1
         print("SAI ", name)
+
+
+def pure_kill():
+    """B20e, khong can docker: _kill_build giet LAP toi khi mot vong dem 0 phien, co tran thoi gian, LoadError thoat."""
+    real_psql, real_wait = lr.psql, bc.KILL_WAIT_SECS
+    calls = []
+
+    def fake(seq):
+        # Tra lan luot tung phan tu, phan tu cuoi lap mai
+        def f(sql, db="postgres"):
+            calls.append((sql, db))
+            v = seq.pop(0) if len(seq) > 1 else seq[0]
+            if isinstance(v, Exception):
+                raise v
+            return v
+        return f
+
+    try:
+        lr.psql = fake([["1"], ["1"], ["0"]])
+        bc._kill_build("sun_build_core_abc", "raw_x")
+        check("giet lap: 1, 1, 0 phien -> hoi dung 3 lan (%d)" % len(calls), len(calls) == 3)
+        check("giet lap: moi lan pg_terminate_backend dung application_name, dung DB %s" % calls[:1],
+              all("pg_terminate_backend" in q and "'sun_build_core_abc'" in q and d == "raw_x" for q, d in calls))
+        del calls[:]
+        bc.KILL_WAIT_SECS = 1
+        lr.psql = fake([["1"]])
+        t0 = time.time()
+        _, lg = logs_of(lambda: bc._kill_build("sun_build_core_abc", "raw_x"))
+        dt = time.time() - t0
+        check("giet lap: phien khong chiu chet -> dung sau tran (%.1f s, %d lan)" % (dt, len(calls)),
+              0.9 <= dt < 3 and len(calls) >= 2)
+        check("giet lap: het tran -> log.error con phien %s" % lg, any("van con phien" in x for x in lg))
+        del calls[:]
+        lr.psql = fake([lr.LoadError("khong noi duoc")])
+        t0 = time.time()
+        _, lg = logs_of(lambda: bc._kill_build("sun_build_core_abc", "raw_x"))
+        check("giet lap: LoadError -> thoat ngay, mot lan hoi, co log (%d lan, %.1f s)" % (len(calls), time.time() - t0),
+              len(calls) == 1 and time.time() - t0 < 0.5 and any("khong giet duoc" in x for x in lg))
+    finally:
+        lr.psql, bc.KILL_WAIT_SECS = real_psql, real_wait
+    # Hai khoi han cuoi: cung moc, khac nhan (de biet phien dung o dau)
+    first, last = bc.deadline_guards(100)
+    check("deadline_guards: hai nhan khac nhau, cung moc",
+          bc.GUARD_FIRST in first and bc.GUARD_LAST in last and first.split("to_timestamp(")[1][:14]
+          == last.split("to_timestamp(")[1][:14])
 
 
 def docker_part():
@@ -276,19 +320,16 @@ def docker_part():
 
             # B20e: phien KET NOI MUON. Giet `docker exec` phia client khong dung psql trong container; neu psql do
             # ket noi SAU lan pg_terminate_backend (docker exec cham khi may ban) thi ban cu chi giet mot lan, khong
-            # thay ai, bao loi — roi phien muon chay het kich ban va COMMIT. Tai hien: boc DW_PG_EXEC bang sh trong
-            # container, CHI lenh dung (argv co application_name=sun_build_core_) doc het kich ban roi ngu late_secs
-            # moi chay psql; ghi ma thoat ra file de biet chac phien muon da chay xong (khong thi ca nay vo nghia).
+            # thay ai, bao loi — roi phien muon chay het kich ban va COMMIT. Tai hien bang late_exec: CHI lenh dung
+            # (argv co application_name=sun_build_core_) doc het kich ban roi ngu late_secs moi chay psql; ma thoat +
+            # stderr ghi ra file de biet chac phien muon da chay xong (khong thi ca nay vo nghia).
             late_secs = 10
             mark = "/tmp/sun_late_" + secrets.token_hex(4)
-            wrap = ('case "$*" in *application_name=sun_build_core_*) cat > {m}.sql; sleep {s}; '
-                    '"$@" < {m}.sql > /dev/null 2> {m}.err; echo $? > {m}.rc; exit 0;; esac; exec "$@"'
-                    ).format(m=mark, s=late_secs)
             pg_exec = os.environ["DW_PG_EXEC"]
             os.environ["DW_BUILD_TIMEOUT"] = "3"
             lr.psql("DELETE FROM public.t_partner_code WHERE i_partner_code_id=61", tms)
             before = snapshot(tms)
-            os.environ["DW_PG_EXEC"] = pg_exec + " sh -c " + shlex.quote(wrap) + " sh"
+            os.environ["DW_PG_EXEC"] = late_exec(pg_exec, mark, late_secs, "*application_name=sun_build_core_*")
             try:
                 try:
                     bc.build_db(tms, "FAC01")
@@ -297,20 +338,45 @@ def docker_part():
                     check("ket noi muon: loi ro rang (%s)" % e, "DW_BUILD_TIMEOUT" in str(e))
             finally:
                 os.environ["DW_PG_EXEC"] = pg_exec
-            late_rc = None
-            end = time.time() + late_secs + 120
-            while time.time() < end:
-                r = sh(["docker", "exec", cname, "cat", mark + ".rc"])
-                if r.returncode == 0 and r.stdout.strip():
-                    late_rc = r.stdout.strip()
-                    break
-                time.sleep(0.5)
-            late_err = (sh(["docker", "exec", cname, "cat", mark + ".err"]).stdout.strip().splitlines() or [""])[-1]
+            late_rc, late_err = wait_mark(cname, mark, late_secs + 120)
+            tail = " / ".join(late_err.strip().splitlines()[-2:])[-240:]
             check("ket noi muon: psql muon da thuc su chay (rc=%s)" % late_rc, late_rc is not None)
-            check("ket noi muon: psql muon khong COMMIT duoc (rc=%s, %s)" % (late_rc, late_err[-200:]),
-                  late_rc not in (None, "0"))
+            check("ket noi muon: psql muon khong COMMIT duoc (rc=%s, %s)" % (late_rc, tail), late_rc not in (None, "0"))
+            # Dung o khoi han cuoi DAU kich ban (chua lay khoa nao), khong phai chay het roi moi vap khoi truoc COMMIT
+            check("ket noi muon: dung o khoi han cuoi dau kich ban (%s)" % tail,
+                  "qua han DW_BUILD_TIMEOUT" in late_err and bc.GUARD_FIRST in late_err
+                  and bc.GUARD_LAST not in late_err)
             build_sessions_gone()
             check("ket noi muon: ban cu nguyen, khong COMMIT muon",
+                  snapshot(tms) == before and schemas(tms) == {"mes_core"})
+
+            # B20e: khoi han cuoi TRUOC COMMIT. Phien ket noi kip (truoc han) nhung song qua lan giet — o day
+            # _kill_build tat han — va chay qua han bang nhieu cau lenh ngan (moi cau < statement_timeout): toi COMMIT
+            # phai vap khoi cuoi, ROLLBACK. DW_BUILD_TIMEOUT 15 s (han trong kich ban 13 s) de phien chac chan ket noi
+            # truoc han ca khi may ban, khong bi khoi DAU chan thay (ca nay khi do se dat vi ly do sai).
+            mark = "/tmp/sun_tail_" + secrets.token_hex(4)
+            n_sleep = 25
+            os.environ["DW_BUILD_TIMEOUT"] = "15"
+            real_load, real_kill = bc.load_sql, bc._kill_build
+            bc.load_sql = lambda *a, **kw: "DO $$BEGIN PERFORM pg_sleep(1); END$$;\n" * n_sleep + real_load(*a, **kw)
+            bc._kill_build = lambda app, db: None
+            os.environ["DW_PG_EXEC"] = late_exec(pg_exec, mark, 0, "*application_name=sun_build_core_*")
+            try:
+                try:
+                    bc.build_db(tms, "FAC01")
+                    check("truoc COMMIT: phai loi", False)
+                except bc.CoreError as e:
+                    check("truoc COMMIT: loi ro rang (%s)" % e, "DW_BUILD_TIMEOUT" in str(e))
+            finally:
+                os.environ["DW_PG_EXEC"] = pg_exec
+                bc.load_sql, bc._kill_build = real_load, real_kill
+            tail_rc, tail_err = wait_mark(cname, mark, n_sleep + 120)
+            tail = " / ".join(tail_err.strip().splitlines()[-2:])[-240:]
+            check("truoc COMMIT: psql da chay xong, rc != 0 (rc=%s, %s)" % (tail_rc, tail), tail_rc not in (None, "0"))
+            check("truoc COMMIT: vap khoi han cuoi truoc COMMIT (%s)" % tail,
+                  "qua han DW_BUILD_TIMEOUT" in tail_err and bc.GUARD_LAST in tail_err)
+            build_sessions_gone()
+            check("truoc COMMIT: ban cu nguyen, khong COMMIT muon",
                   snapshot(tms) == before and schemas(tms) == {"mes_core"})
             insert(tms, "t_partner_code", "FAC01", i_partner_code_id=61, i_code="PT61", i_national_name="Cong ty B",
                    i_english_name="B Co", i_type="D028002", i_trade_type="D029002", i_state="DELETED")
@@ -344,6 +410,7 @@ def docker_part():
 
 
 _ENV0 = {k: os.environ.get(k) for k in ENV_KEYS}
+pure_kill()
 if docker_ok():
     docker_part()
 else:

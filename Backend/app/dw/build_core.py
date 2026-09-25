@@ -42,6 +42,9 @@ DEFAULT_BUILD_TIMEOUT = 1800
 COMMIT_MARGIN = 2
 # Sau khi het gio: giet lai phien theo application_name toi khi khong con phien nao, toi da chung nay giay
 KILL_WAIT_SECS = 10
+# Nhan trong thong diep cua hai khoi han cuoi (deadline_guards)
+GUARD_FIRST = "dau kich ban"
+GUARD_LAST = "truoc COMMIT"
 DEFAULT_LOCK_TIMEOUT = "30s"
 LOCK_TIMEOUT_RX = re.compile(r"[0-9]{1,6}(ms|s|min)", re.ASCII)
 # Thong diep Postgres khi ::date gap chuoi rac -> gan them goi y de nguoi van hanh biet tim o dau
@@ -795,14 +798,9 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
-    # Moc tinh truoc khi chay tien trinh: han client (timeout= cua subprocess.run) tinh sau moc nay nen luon muon hon
-    # han trong kich ban. Timeout nho (test) thi le COMMIT_MARGIN khong duoc an qua nua thoi gian.
-    deadline = time.time() + max(timeout - COMMIT_MARGIN, timeout / 2.0)
-    guard = ("DO $$BEGIN IF clock_timestamp() > to_timestamp(%.3f) THEN RAISE EXCEPTION "
-             "'qua han DW_BUILD_TIMEOUT (%ds) - lan dung da bi huy phia client, khong COMMIT'; END IF; END$$;\n"
-             % (deadline, timeout))
+    first, last = deadline_guards(timeout)
     try:
-        p = subprocess.run(args, input=head + guard + sql + "\n" + guard + "COMMIT;\n", capture_output=True,
+        p = subprocess.run(args, input=head + first + sql + "\n" + last + "COMMIT;\n", capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_build(app, db)
@@ -816,9 +814,23 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     return p.stdout or ""
 
 
+def deadline_guards(timeout: int) -> tuple:
+    """(khoi dau kich ban, khoi truoc COMMIT): RAISE khi dong ho MAY CHU qua han cuoi. Dung chung voi build_sun_core.
+
+    Moc tinh ngay truoc khi chay tien trinh: han client (timeout= cua subprocess.run) tinh sau moc nay nen luon muon
+    hon han trong kich ban. Timeout nho (test) thi le COMMIT_MARGIN khong duoc an qua nua thoi gian. Hai thong diep
+    khac nhau (dau / truoc COMMIT) de biet phien dung o dau — phien ket noi muon phai dung o khoi dau, chua lay khoa.
+    Thong diep chi noi "qua han theo dong ho may chu": phien khong biet client da that su bo hay chua."""
+    deadline = time.time() + max(timeout - COMMIT_MARGIN, timeout / 2.0)
+    return tuple("DO $$BEGIN IF clock_timestamp() > to_timestamp(%.3f) THEN RAISE EXCEPTION "
+                 "'qua han DW_BUILD_TIMEOUT (%ds) theo dong ho may chu, %s - khong COMMIT'; END IF; END$$;\n"
+                 % (deadline, timeout, where) for where in (GUARD_FIRST, GUARD_LAST))
+
+
 def _kill_build(app: str, db: str) -> None:
     # Giet lap: pg_terminate_backend chi gui tin hieu, phien thoat cham hon mot vong; phien ket noi muon hien ra sau.
-    # Dung khi mot vong dem duoc 0 phien. Phien ket noi con muon hon nua tu dung o han cuoi dau kich ban (_psql_script).
+    # Dung khi mot vong dem duoc 0 phien. Phien ket noi con muon hon nua tu dung o khoi han cuoi dau kich ban
+    # (deadline_guards). `db`: DB bat ky de hoi — pg_stat_activity la cua ca cum.
     end = time.time() + KILL_WAIT_SECS
     while True:
         try:

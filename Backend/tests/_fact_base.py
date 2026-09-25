@@ -10,6 +10,7 @@ run_all, moi file mot container rieng.
 import logging
 import os
 import secrets
+import shlex
 import subprocess
 import time
 
@@ -220,6 +221,30 @@ class Env:
         ins("t_md_shift_info", i_shift_info_id=1, i_code="D001001", i_state="RUNNING")
         for sid in (1001, 1002, 1003):
             self.scan(sid)
+
+
+def late_exec(pg_exec, mark, secs, argv_glob, sql_grep=None):
+    """DW_PG_EXEC boc bang sh trong container (B20e): lenh co argv khop `argv_glob` (glob cua `case`, vd
+    *application_name=sun_build_core_*) va — neu co `sql_grep` — kich ban stdin chua chuoi do: doc HET stdin vao
+    <mark>.sql, ngu `secs` giay roi moi chay psql, ghi stderr ra <mark>.err va ma thoat ra <mark>.rc. Client
+    (docker exec) het gio va bi giet trong luc sh con ngu -> tai hien "psql ket noi SAU lan pg_terminate_backend".
+    Lenh khac chay thang (exec). File nam trong /tmp cua container tam, mat cung container."""
+    cond = "grep -qF %s %s.sql" % (shlex.quote(sql_grep), mark) if sql_grep else "true"
+    wrap = ('case "$*" in {g}) cat > {m}.sql; if {c}; then sleep {s}; "$@" < {m}.sql > /dev/null 2> {m}.err; '
+            'echo $? > {m}.rc; exit 0; fi; exec "$@" < {m}.sql;; esac; exec "$@"').format(g=argv_glob, m=mark, c=cond,
+                                                                                      s=secs)
+    return pg_exec + " sh -c " + shlex.quote(wrap) + " sh"
+
+
+def wait_mark(cname, mark, secs):
+    """(ma thoat, stderr) cua lenh boc boi late_exec, cho toi `secs` giay; (None, '') neu chua chay xong."""
+    end = time.time() + secs
+    while time.time() < end:
+        r = sh(["docker", "exec", cname, "cat", mark + ".rc"])
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip(), sh(["docker", "exec", cname, "cat", mark + ".err"]).stdout
+        time.sleep(0.5)
+    return None, ""
 
 
 class Clock:
