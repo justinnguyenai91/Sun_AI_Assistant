@@ -609,8 +609,9 @@ check("qc: co = ngay khieu nai < moc, date NULL -> false; moc KHONG o bo loc nao
       and _qc.count(":'claim_go_live'") == 1 and "dt.d as date" in _qc)
 check("qc: ngay chuoi chi ep kieu khi dung dang va co that (sai dang -> NULL, khong ROLLBACK)",
       _qc.count("pg_input_is_valid(") == 4 and len(re.findall(r"::date", _qc)) == 5
-      and "coalesce(nullif(iq.open_claim_date, ''), iq.checking_date) as date_s" in _qc
-      and "coalesce(nullif(mk.completion_date, ''), mk.processing_date)" in _qc)
+      # B03o2: o toan khoang trang cung la "chua nhap" -> btrim truoc nullif de lay ngay du phong
+      and "coalesce(nullif(btrim(iq.open_claim_date), ''), iq.checking_date) as date_s" in _qc
+      and "coalesce(nullif(btrim(mk.completion_date), ''), mk.processing_date)" in _qc)
 check("qc: moi cot chu qua clean_text, dung ten cot",
       all(("mes_core_new.clean_text(b.%s) as %s" % (bc.lr._q(c) if c in ("when", "where") else c,
                                                     bc.lr._q(c) if c in ("when", "where") else c)) in _qc
