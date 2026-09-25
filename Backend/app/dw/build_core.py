@@ -560,6 +560,13 @@ CORE_FUNCTIONS_OK = {
     # core_05_util.sql (B03d): che email/so may trong chu tu go; SECURITY INVOKER, chi xu ly chuoi dau vao
     "clean_text(text)": "B03d che thong tin lien lac trong chu tu go",
 }
+# B03g: DB gop hai nha may (build_sun_core). Khai bao o day chu khong o build_sun_core vi _check_reader_acl cua
+# chinh file nay phai biet sun_reader duoc cap quyen hop le o dau: thieu thi build_core --check SAI ngay khi
+# sun_core co. Ten hang, khong bao gio lay tu dau vao; bang nguon (core_tms/core_djvn) = ban sao mes_core.
+SUN_CORE_DB = "sun_core"
+SUN_CORE_VIEW = "core"
+SUN_CORE_SRC = {"TMS": "core_tms", "DJVN": "core_djvn"}
+SUN_CORE_SCHEMAS = (SUN_CORE_VIEW,) + tuple(SUN_CORE_SRC.values())
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
 CHECK_LOCK_TIMEOUT = "10s"
@@ -806,9 +813,16 @@ def _redact(err: str, pw: str) -> str:
     return err.replace(pw.replace("'", "''"), "***").replace(pw, "***")
 
 
-def _check_reader(db: str) -> list:
-    """Loi quyen cua READER_ROLE trong `db`: dung ra phai doc duoc moi bang mes_core va KHONG gi khac."""
+def _lits(names) -> str:
+    # Danh sach literal cho `IN (...)`; rong thi NULL (IN () la loi cu phap, IN (NULL) khong bao gio dung)
+    return ", ".join(lr._lit(x) for x in names) or "NULL"
+
+
+def _check_reader(db: str, schemas=(SCHEMA,)) -> list:
+    """Loi quyen cua READER_ROLE trong `db`: dung ra phai doc duoc moi quan he cua `schemas` (DB raw: mes_core; B03g
+    sun_core: core, core_tms, core_djvn) va KHONG gi khac."""
     lit = lr._lit(READER_ROLE)
+    allowed = _lits(schemas)
     r = _psql("SELECT rolsuper::text || '|' || rolcreatedb::text || '|' || rolcreaterole::text || '|' || "
               "rolbypassrls::text || '|' || rolcanlogin::text || '|' || "
               "coalesce(array_to_string(rolconfig, ','), '') FROM pg_roles WHERE rolname = %s" % lit, db)
@@ -835,30 +849,31 @@ def _check_reader(db: str) -> list:
                    "WHERE s.setrole = %s::regrole AND s.setdatabase <> 0 ORDER BY 1" % lit, db)
     if per_db:
         errs.append("role %s co cau hinh rieng DB (de duoc read-only): %s" % (READER_ROLE, "; ".join(per_db)))
-    if _psql("SELECT has_schema_privilege(%s, %s, 'USAGE')" % (lit, lr._lit(SCHEMA)), db) != ["t"]:
-        errs.append("role %s khong co USAGE tren %s" % (READER_ROLE, SCHEMA))
+    for s in schemas:
+        if _psql("SELECT has_schema_privilege(%s, %s, 'USAGE')" % (lit, lr._lit(s)), db) != ["t"]:
+            errs.append("role %s khong co USAGE tren %s" % (READER_ROLE, s))
     # Theo oid (mot truy van cho ca schema): ten bang la thi van kiem duoc, khong phai ghep ten vao SQL
-    for row in _psql("SELECT c.relname || '|' || has_table_privilege(%s, c.oid, 'SELECT')::text || '|' || "
-                     "has_table_privilege(%s, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')::text FROM pg_class c "
-                     "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = %s "
-                     "AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1" % (lit, lit, lr._lit(SCHEMA)), db):
+    for row in _psql("SELECT n.nspname || '.' || c.relname || '|' || has_table_privilege(%s, c.oid, 'SELECT')::text "
+                     "|| '|' || has_table_privilege(%s, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')::text FROM pg_class c "
+                     "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN (%s) "
+                     "AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1" % (lit, lit, allowed), db):
         t, sel, wr = row.rsplit("|", 2)
         if sel != "true":
-            errs.append("role %s khong SELECT duoc %s.%s" % (READER_ROLE, SCHEMA, t))
+            errs.append("role %s khong SELECT duoc %s" % (READER_ROLE, t))
         if wr == "true":
-            errs.append("role %s GHI duoc %s.%s" % (READER_ROLE, SCHEMA, t))
+            errs.append("role %s GHI duoc %s" % (READER_ROLE, t))
     # Ngoai mes_core (public = raw, co bang nhan su) khong duoc doc bat ky bang nao. has_any_column_privilege tinh
     # ca quyen bang lan quyen theo COT (GRANT SELECT (cot) ON ...), ca quyen cap cho PUBLIC; khong tinh USAGE schema
     # -> bat ca khi USAGE da bi thu ma GRANT van con. Schema he thong: ten bat dau pg_ (nguoi dung khong tao duoc).
     leak = _psql("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                  "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN (%s, 'information_schema') "
                  "AND n.nspname !~ '^pg_' AND has_any_column_privilege(%s, c.oid, 'SELECT') ORDER BY 1"
-                 % (lr._lit(SCHEMA), lit), db)
+                 % (allowed, lit), db)
     if leak:
-        errs.append("role %s doc duoc ngoai %s: %s" % (READER_ROLE, SCHEMA, _few(leak)))
+        errs.append("role %s doc duoc ngoai %s: %s" % (READER_ROLE, "/".join(schemas), _few(leak)))
     # USAGE tren schema khac (tu cap hay qua PUBLIC) la mot buoc truoc khi lo: chi can them mot GRANT bang/cot
     use = _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'information_schema') "
-                "AND nspname !~ '^pg_' AND has_schema_privilege(%s, oid, 'USAGE') ORDER BY 1" % (lr._lit(SCHEMA), lit), db)
+                "AND nspname !~ '^pg_' AND has_schema_privilege(%s, oid, 'USAGE') ORDER BY 1" % (allowed, lit), db)
     for s in use:
         errs.append("role %s co USAGE schema %s" % (READER_ROLE, s))
     # Chu doi tuong co moi quyen tren no bat ke GRANT/REVOKE (chu schema public xoa duoc bang raw). pg_shdepend
@@ -887,28 +902,40 @@ def _check_reader(db: str) -> list:
     return errs
 
 
-def _check_core_objects(db: str) -> list:
+def _check_core_objects(db: str, schemas=(SCHEMA,), views=()) -> list:
     """B27d (a): mes_core chi co bang cua ALL_TABLES (+ index) va ham trong CORE_FUNCTIONS_OK. View/matview/ham
     SECURITY DEFINER do superuser tao chay bang quyen chu -> doc duoc HR qua mes_core ma khong can quyen public;
-    policy (RLS) chay trong moi truy van doc -> cung la cua la."""
+    policy (RLS) chay trong moi truy van doc -> cung la cua la.
+
+    B03g: `schemas` = cac schema chua BANG (DB raw: mes_core; sun_core: core_tms, core_djvn); `views` = schema chi
+    chua VIEW ten ALL_TABLES, bat buoc security_invoker (view thuong chay bang quyen chu = superuser) va khong ham."""
     errs = []
     names = ", ".join(lr._lit(t) for t in ALL_TABLES)
-    ns = "(SELECT oid FROM pg_namespace WHERE nspname = %s)" % lr._lit(SCHEMA)
-    odd = _psql("SELECT relname || ' (' || relkind::text || ')' FROM pg_class WHERE relnamespace = %s "
-                "AND relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND NOT (relkind = 'r' AND relname IN (%s)) ORDER BY 1"
-                % (ns, names), db)
-    for r in odd:
-        errs.append("quan he la %s.%s" % (SCHEMA, r))
-    for r in _psql("SELECT proname || '(' || oidvectortypes(proargtypes) || ')|' || prosecdef::text FROM pg_proc "
-                   "WHERE pronamespace = %s ORDER BY 1" % ns, db):
-        sig, secdef = r.rsplit("|", 1)
-        if sig not in CORE_FUNCTIONS_OK:
-            errs.append("ham la %s.%s" % (SCHEMA, sig))
-        elif secdef == "true":
-            errs.append("ham %s.%s la SECURITY DEFINER" % (SCHEMA, sig))
-    for r in _psql("SELECT p.polname || ' tren ' || c.relname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid "
-                   "WHERE c.relnamespace = %s ORDER BY 1" % ns, db):
-        errs.append("policy %s (%s)" % (r, SCHEMA))
+    for s in tuple(schemas) + tuple(views):
+        is_view = s in views
+        ns = "(SELECT oid FROM pg_namespace WHERE nspname = %s)" % lr._lit(s)
+        odd = _psql("SELECT relname || ' (' || relkind::text || ')' FROM pg_class WHERE relnamespace = %s "
+                    "AND relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND NOT (relkind = %s AND relname IN (%s)) ORDER BY 1"
+                    % (ns, "'v'" if is_view else "'r'", names), db)
+        for r in odd:
+            errs.append("quan he la %s.%s" % (s, r))
+        if is_view:
+            # reloptions giu nguyen chu nguoi tao viet (true/on/1/yes) -> so theo tap gia tri dung cua boolean
+            for r in _psql("SELECT relname FROM pg_class WHERE relnamespace = %s AND relkind = 'v' AND NOT EXISTS "
+                           "(SELECT 1 FROM unnest(coalesce(reloptions, '{}')) o WHERE lower(o) IN "
+                           "('security_invoker=true', 'security_invoker=on', 'security_invoker=1', "
+                           "'security_invoker=yes')) ORDER BY 1" % ns, db):
+                errs.append("view %s.%s khong security_invoker (chay bang quyen chu)" % (s, r))
+        for r in _psql("SELECT proname || '(' || oidvectortypes(proargtypes) || ')|' || prosecdef::text FROM pg_proc "
+                       "WHERE pronamespace = %s ORDER BY 1" % ns, db):
+            sig, secdef = r.rsplit("|", 1)
+            if is_view or sig not in CORE_FUNCTIONS_OK:
+                errs.append("ham la %s.%s" % (s, sig))
+            elif secdef == "true":
+                errs.append("ham %s.%s la SECURITY DEFINER" % (s, sig))
+        for r in _psql("SELECT p.polname || ' tren ' || c.relname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid "
+                       "WHERE c.relnamespace = %s ORDER BY 1" % ns, db):
+            errs.append("policy %s (%s)" % (r, s))
     # Event trigger chay voi MOI DDL, ke ca DDL cua sun_reader (tat duoc read-only trong phien, co TEMP mac dinh)
     # -> goi ham secdef, lo HR qua NOTICE. Kho khong dung event trigger nao.
     for r in _psql("SELECT evtname FROM pg_event_trigger ORDER BY 1", db):
@@ -918,8 +945,9 @@ def _check_core_objects(db: str) -> list:
 
 def _check_reader_acl(db: str, lit: str) -> list:
     """B27d (c): moi muc ACL tro toi sun_reader o MOI DB cua cum (pg_shdepend deptype 'a', dung chung cum). Hop le
-    chi co: schema mes_core va bang cua mes_core trong DB raw (ban chinh, nguon kia, ban cu). Quyen tren doi tuong
-    dung chung (DB, tablespace) hay o DB khong phai raw -> SAI. DB raw khac thi noi vao DB do de xem doi tuong."""
+    chi co: schema mes_core va bang cua mes_core trong DB raw (ban chinh, nguon kia, ban cu); B03g: trong DB
+    SUN_CORE_DB chi schema core/core_tms/core_djvn, bang cua core_tms/core_djvn va view cua core. Quyen tren doi
+    tuong dung chung (DB, tablespace) hay o DB khac -> SAI. Noi vao tung DB de xem doi tuong."""
     rows = _psql("SELECT d.dbid::text || '|' || coalesce(b.datname, '') || '|' || d.classid::regclass::text || '|' || "
                  "d.objid::text FROM pg_shdepend d LEFT JOIN pg_database b ON b.oid = d.dbid "
                  "WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = %s::regrole AND d.deptype = 'a' "
@@ -931,23 +959,29 @@ def _check_reader_acl(db: str, lit: str) -> list:
             what = "DB " + (_psql("SELECT datname FROM pg_database WHERE oid = %d" % int(objid), db) or [objid])[0] \
                 if cls == "pg_database" else "%s oid %s" % (cls, objid)
             errs.append("role %s co quyen tren doi tuong dung chung cum: %s" % (READER_ROLE, what))
-        elif not lr.parse_raw(name):
+        elif not (lr.parse_raw(name) or name == SUN_CORE_DB):
             errs.append("role %s co quyen trong DB %s (%s oid %s)" % (READER_ROLE, name or dbid, cls, objid))
         else:
             by_db.setdefault(name, []).append((cls, int(objid)))
     for name, objs in sorted(by_db.items()):
         vals = ", ".join("(%s, %d::oid)" % (lr._lit(c), o) for c, o in objs)
-        # Ten DB da qua parse_raw ([a-z0-9_]) moi duoc dung lam -d
+        if name == SUN_CORE_DB:
+            tbl, vw = tuple(SUN_CORE_SRC.values()), (SUN_CORE_VIEW,)
+        else:
+            tbl, vw = (SCHEMA,), ()
+        # Ten DB da qua parse_raw ([a-z0-9_]) hoac la hang SUN_CORE_DB moi duoc dung lam -d
         try:
-            bad = _psql("WITH m AS (SELECT oid FROM pg_namespace WHERE nspname = %s), x(c, o) AS (VALUES %s) "
-                        "SELECT x.c || ' oid ' || x.o FROM x WHERE NOT ((x.c = 'pg_namespace' AND x.o IN (SELECT oid "
-                        "FROM m)) OR (x.c = 'pg_class' AND EXISTS (SELECT 1 FROM pg_class k WHERE k.oid = x.o "
-                        "AND k.relkind = 'r' AND k.relnamespace IN (SELECT oid FROM m)))) ORDER BY 1"
-                        % (lr._lit(SCHEMA), vals), name)
+            bad = _psql("WITH m AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN (%s)), x(c, o) AS "
+                        "(VALUES %s) SELECT x.c || ' oid ' || x.o FROM x WHERE NOT ((x.c = 'pg_namespace' AND x.o IN "
+                        "(SELECT oid FROM m)) OR (x.c = 'pg_class' AND EXISTS (SELECT 1 FROM pg_class k JOIN m ON "
+                        "m.oid = k.relnamespace WHERE k.oid = x.o AND ((k.relkind = 'r' AND m.nspname IN (%s)) OR "
+                        "(k.relkind = 'v' AND m.nspname IN (%s)))))) ORDER BY 1"
+                        % (_lits(tbl + vw), vals, _lits(tbl), _lits(vw)), name)
         except CoreError as e:
             bad = ["khong kiem duoc (%s)" % str(e)[-200:]]
         if bad:
-            errs.append("role %s co quyen ngoai %s trong DB %s: %s" % (READER_ROLE, SCHEMA, name, _few(bad)))
+            errs.append("role %s co quyen ngoai %s trong DB %s: %s" % (READER_ROLE, "/".join(tbl + vw), name,
+                                                                      _few(bad)))
     return errs
 
 

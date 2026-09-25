@@ -1,0 +1,387 @@
+# -*- coding: utf-8 -*-
+"""B03g — DB `sun_core` gop hai nha may: mot cau SQL hoi duoc ca TMS lan DJVN.
+
+  python -m app.dw.build_sun_core            # dung lai sun_core tu mes_core cua DB raw moi nhat moi nguon
+  python -m app.dw.build_sun_core --check    # kiem: so dong khop nguon, factory dung hang so, quyen sun_reader
+
+Trong sun_core: schema core_tms / core_djvn = ban sao nguyen mes_core cua tung nguon (`pg_dump -n mes_core`), schema
+core = view `core.<bang>` UNION ALL hai ben, cot factory la HANG SO cua tung nhanh ('FAC01' / 'DJVN1', lay tu
+lr.LIVE). Hang so chu khong lay cot factory co san: gap `WHERE factory = 'DJVN1'` planner thay nhanh TMS la
+'FAC01' = 'DJVN1' -> bo nguyen nhanh; lay cot co san thi quet ca hai (do EXPLAIN, BACKLOG B03g). Id hai nha may
+trung nhau nhieu (120.229 luot quet, 690 PO...) -> khoa chung la (factory, id).
+
+Chay trong container sun_dw san co: pg_dump | psql chay BEN TRONG container (du lieu khong qua may chu). Dung chung
+khoa load_raw.lock. Ban cu (core, core_tms, core_djvn) chi bi thay trong MOT transaction cuoi; loi o bat ky buoc
+nao truoc do thi view cu van doc duoc, schema tam de lai se duoc don o lan dung sau.
+
+Doc lap voi app.settings (giong load_raw / build_core).
+"""
+import argparse
+import logging
+import os
+import secrets
+import shlex
+import subprocess
+import sys
+import time
+
+from app.dw import build_core as bc
+from app.dw import drive_fetch
+from app.dw import load_raw as lr
+
+log = logging.getLogger("build_sun_core")
+
+# Ten hang (khai bao o build_core vi --check cua build_core cung can biet). DROP chi bao gio chay trong CORE_DB.
+CORE_DB = bc.SUN_CORE_DB
+VIEW = bc.SUN_CORE_VIEW
+SRC = bc.SUN_CORE_SRC
+# Ten schema nam trong dump (mes_core) va ban dung do dang cua moi nguon: la schema tam duy nhat duoc don
+DUMP_SCHEMA = bc.SCHEMA
+NEW = {src: s + "_new" for src, s in SRC.items()}
+TMP_SCHEMAS = (DUMP_SCHEMA,) + tuple(NEW.values())
+FACTORY_COL = "factory"
+APP_PREFIX = "sun_build_sun_core_"
+
+# Noi vao cuoi transaction doi ban, sau khi tao view, truoc COMMIT (nhu GRANT_TAIL cua build_core): khong co khoang
+# view moi da hien ma chua cap quyen. Schema core/core_tms/core_djvn tao lai moi lan -> GRANT lai tuong minh moi lan,
+# khong ALTER DEFAULT PRIVILEGES, khong GRANT cap DB. public cua sun_core de trong; van thu quyen PUBLIC/sun_reader
+# phong khi ai tao bang o do. REASSIGN truoc: chu doi tuong co moi quyen bat ke GRANT. SELECT tren core_tms/core_djvn
+# la bat buoc: view security_invoker kiem quyen cua NGUOI DOC tren bang nguon.
+GRANT_TAIL = ("\n-- >>> B03g quyen {r}\n"
+              "REASSIGN OWNED BY {r} TO CURRENT_USER;\n"
+              "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, {r};\n"
+              "REVOKE ALL ON SCHEMA public FROM PUBLIC, {r};\n"
+              # B27d: large object khong thuoc schema nao -> REVOKE bang/schema o tren khong cham toi
+              "DO $$ DECLARE r record; BEGIN\n"
+              "  FOR r IN SELECT oid FROM pg_largeobject_metadata WHERE lomacl IS NOT NULL LOOP\n"
+              "    EXECUTE format('REVOKE SELECT, UPDATE ON LARGE OBJECT %s FROM PUBLIC, {r}', r.oid);\n"
+              "  END LOOP;\n"
+              "END $$;\n"
+              "GRANT USAGE ON SCHEMA {s} TO {r};\n"
+              "GRANT SELECT ON ALL TABLES IN SCHEMA {s} TO {r};\n"
+              .format(r=bc.READER_ROLE, s=", ".join(bc.SUN_CORE_SCHEMAS)))
+
+
+class CoreError(bc.CoreError):
+    """Loi dung/kiem sun_core."""
+
+
+def _q(ident: str) -> str:
+    try:
+        return lr._q(ident)
+    except lr.LoadError as e:
+        raise CoreError(str(e))
+
+
+# ----------------------------------------------------------------------------- goi Postgres
+def _kill(app: str) -> None:
+    # pg_stat_activity la cua ca cum: giet ca pg_dump (o DB raw) lan psql (o sun_core) cua lan dung nay
+    try:
+        lr.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = %s" % lr._lit(app))
+    except lr.LoadError as e:
+        log.error("het gio va khong giet duoc phien %s: %s", app, e)
+
+
+def _run(args: list, app: str, what: str, input_text=None) -> str:
+    """Chay mot lenh trong container (lr._exec_prefix). Het DW_BUILD_TIMEOUT thi giet phien theo application_name:
+    giet `docker exec` phia client KHONG dung tien trinh trong container, phien do van co the COMMIT."""
+    timeout = lr.env_int("DW_BUILD_TIMEOUT", bc.DEFAULT_BUILD_TIMEOUT)
+    try:
+        p = subprocess.run(lr._exec_prefix() + args, input=input_text if input_text is not None else "",
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill(app)
+        raise CoreError("%s qua %ds (DW_BUILD_TIMEOUT) — da huy, sun_core cu giu nguyen" % (what, timeout))
+    except (OSError, lr.LoadError) as e:
+        raise CoreError("khong chay duoc %s: %s" % (what, e))
+    if p.returncode != 0:
+        raise CoreError("%s thoat %d: %s" % (what, p.returncode, (p.stderr or "").strip()[-lr.STDERR_KEEP:]))
+    return p.stdout or ""
+
+
+def _script(sql: str, what: str) -> str:
+    """Kich ban SQL trong CORE_DB, MOT transaction, lock_timeout/statement_timeout nhu build_core: mot phien dang doc
+    view cu se lam DROP SCHEMA cho mai va moi nguoi doc moi xep hang sau no."""
+    timeout = lr.env_int("DW_BUILD_TIMEOUT", bc.DEFAULT_BUILD_TIMEOUT)
+    app = APP_PREFIX + secrets.token_hex(6)
+    head = "BEGIN;\nSET LOCAL lock_timeout = '%s';\nSET LOCAL statement_timeout = '%ds';\n" % (bc.lock_timeout(), timeout)
+    args = ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (CORE_DB, app), "-X", "-q",
+            "-v", "ON_ERROR_STOP=1", "-f", "-"]
+    return _run(args, app, what, head + sql + "\nCOMMIT;\n")
+
+
+def _psql(sql: str, db: str = CORE_DB) -> list:
+    return bc._psql(sql, db)
+
+
+def ensure_db() -> None:
+    if not lr.psql("SELECT 1 FROM pg_database WHERE datname = %s" % lr._lit(CORE_DB)):
+        lr.psql("CREATE DATABASE %s" % _q(CORE_DB))
+        log.info("tao DB %s", CORE_DB)
+
+
+def cleanup() -> None:
+    """Don schema tam cua lan dung truoc bi chet giua chung. CHI trong CORE_DB, chi ten hang TMP_SCHEMAS."""
+    _script("".join("DROP SCHEMA IF EXISTS %s CASCADE;\n" % _q(s) for s in TMP_SCHEMAS), "don schema tam")
+
+
+def dump(src: str, db: str) -> None:
+    """pg_dump mes_core cua `db` vao CORE_DB roi doi ten thanh core_<nguon>_new.
+
+    Chay ca ong `pg_dump | psql` BEN TRONG container: 2,7 GB khong qua docker exec ra may chu. pipefail: pg_dump chet
+    giua chung thi psql van nhan EOF va COMMIT phan da doc -> phai lay ma loi cua ca ong. -O -x: khong mang chu so
+    huu va GRANT cua DB raw sang (quyen o sun_core chi do GRANT_TAIL cap). --lock-wait-timeout nhu lock_timeout cua
+    build_core. Dump tu dat statement_timeout = 0 -> tong thoi gian chan bang DW_BUILD_TIMEOUT phia Python."""
+    bc.guard_db(db)
+    if lr.parse_raw(db)[0] != src.lower():
+        raise CoreError("tu choi dump %s cho nguon %s" % (db, src))
+    app = APP_PREFIX + secrets.token_hex(6)
+    user = shlex.quote(lr._pg_user())
+    cmd = ("set -o pipefail; PGAPPNAME=%s pg_dump -U %s -n %s -O -x --lock-wait-timeout=%s -d %s | "
+           "PGAPPNAME=%s psql -U %s -d %s -X -q -v ON_ERROR_STOP=1 -1"
+           % (app, user, DUMP_SCHEMA, shlex.quote(bc.lock_timeout()), db, app, user, CORE_DB))
+    _run(["sh", "-c", cmd], app, "dump %s.%s" % (db, DUMP_SCHEMA))
+    _script("ALTER SCHEMA %s RENAME TO %s;\n" % (_q(DUMP_SCHEMA), _q(NEW[src])), "doi ten %s" % NEW[src])
+
+
+def columns(schema: str) -> dict:
+    """{bang: [(cot, kieu)]} theo thu tu cot, chi bang thuong (relkind r) cua `schema` trong CORE_DB."""
+    out = {}
+    for r in _psql("SELECT c.relname || '|' || a.attname || '|' || format_type(a.atttypid, a.atttypmod) FROM pg_class c "
+                   "JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid "
+                   "WHERE n.nspname = %s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped "
+                   "ORDER BY c.relname, a.attnum" % lr._lit(schema)):
+        t, c, typ = r.split("|", 2)
+        out.setdefault(t, []).append((c, typ))
+    return out
+
+
+def compare(schemas: dict) -> tuple:
+    """(loi, cot cua nguon dau). Moi nguon phai co DUNG ALL_TABLES; (ten, kieu) cot tung bang giong het giua cac
+    nguon — view UNION ALL theo ten cot, lech kieu thi Postgres tu ep (hoac loi) am tham."""
+    errs, cols = [], {}
+    for src, s in schemas.items():
+        cols[src] = columns(s)
+        have = set(cols[src])
+        for t in sorted(set(bc.ALL_TABLES) - have):
+            errs.append("%s thieu bang %s" % (s, t))
+        for t in sorted(have - set(bc.ALL_TABLES)):
+            errs.append("%s co bang la %s" % (s, t))
+    first, *rest = list(schemas)
+    for other in rest:
+        a, b = cols[first], cols[other]
+        for t in bc.ALL_TABLES:
+            if t not in a or t not in b:
+                continue
+            da, db_ = dict(a[t]), dict(b[t])
+            for c in sorted(set(da) | set(db_)):
+                if da.get(c) != db_.get(c):
+                    errs.append("cot lech %s.%s: %s %s / %s %s" % (t, c, first, da.get(c, "khong co"), other,
+                                                                   db_.get(c, "khong co")))
+    return errs, cols[first]
+
+
+def view_sql(cols: dict) -> str:
+    """CREATE VIEW core.<bang> cho moi bang ALL_TABLES: factory = hang so cua nhanh, cot con lai theo TEN."""
+    parts = ["CREATE SCHEMA %s;\n" % _q(VIEW)]
+    for t in bc.ALL_TABLES:
+        rest = "".join(", " + _q(c) for c, _ in cols[t] if c != FACTORY_COL)
+        branches = ["SELECT %s::text AS %s%s FROM %s.%s" % (lr._lit(lr.LIVE[src]), FACTORY_COL, rest, _q(s), _q(t))
+                    for src, s in SRC.items()]
+        parts.append("CREATE VIEW %s.%s WITH (security_invoker = true) AS\n%s;\n"
+                     % (_q(VIEW), _q(t), "\nUNION ALL\n".join(branches)))
+    return "".join(parts)
+
+
+def swap_sql(dbs: dict, cols: dict) -> str:
+    sql = "".join("DROP SCHEMA IF EXISTS %s CASCADE;\n" % _q(s) for s in bc.SUN_CORE_SCHEMAS)
+    for src, s in SRC.items():
+        sql += "ALTER SCHEMA %s RENAME TO %s;\n" % (_q(NEW[src]), _q(s))
+        # Nguon cua ban sao: --check so voi DB raw moi nhat, lech thi sun_core da cu
+        sql += "COMMENT ON SCHEMA %s IS %s;\n" % (_q(s), lr._lit(dbs[src]))
+    return sql + view_sql(cols) + GRANT_TAIL
+
+
+# ----------------------------------------------------------------------------- dung
+def build() -> dict:
+    """Dung lai sun_core. Tra {nguon: DB raw}, loi thi CoreError (ban cu giu nguyen)."""
+    names = lr.list_dbs()
+    dbs = {}
+    for src in SRC:
+        db = lr.newest_db(names, src)
+        if not db:
+            raise CoreError("%s: khong co DB raw nao — khong dung sun_core (can du hai nguon)" % src)
+        dbs[src] = bc.guard_db(db)
+    # Role truoc: GRANT_TAIL tro toi role, thieu role thi ca transaction doi ban ROLLBACK
+    bc.ensure_reader()
+    ensure_db()
+    cleanup()
+    for src, db in dbs.items():
+        t0 = time.time()
+        dump(src, db)
+        log.info("%s: dump %s.%s -> %s.%s %.0f s", src, db, DUMP_SCHEMA, CORE_DB, NEW[src], time.time() - t0)
+    errs, cols = compare(NEW)
+    # Quan he/ham/policy la trong ban sao (vd view SECURITY DEFINER ai do dat vao mes_core) -> khong doi ban
+    errs += bc._check_core_objects(CORE_DB, schemas=tuple(NEW.values()))
+    if errs:
+        raise CoreError("khong doi ban sun_core: %s" % bc._few(errs, 20))
+    t0 = time.time()
+    _script(swap_sql(dbs, cols), "doi ban sun_core")
+    log.info("doi ban + tao view %s.* %.1f s", VIEW, time.time() - t0)
+    return dbs
+
+
+# ----------------------------------------------------------------------------- kiem
+def _check_objects() -> list:
+    """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 19 bang + clean_text, core chi 19 view
+    security_invoker, public rong, khong schema nao khac (ke ca schema tam de lai cua lan dung loi)."""
+    errs = bc._check_core_objects(CORE_DB, schemas=tuple(SRC.values()), views=(VIEW,))
+    for s in _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'public', 'information_schema') "
+                   "AND nspname !~ '^pg_' ORDER BY 1" % bc._lits(bc.SUN_CORE_SCHEMAS)):
+        errs.append("schema la %s trong %s" % (s, CORE_DB))
+    for r in _psql("SELECT relname || ' (' || relkind::text || ')' FROM pg_class WHERE relnamespace = "
+                   "'public'::regnamespace AND relkind IN ('r', 'v', 'm', 'p', 'f', 'S') ORDER BY 1"):
+        errs.append("quan he la public.%s trong %s" % (r, CORE_DB))
+    for r in _psql("SELECT proname || '(' || oidvectortypes(proargtypes) || ')' FROM pg_proc WHERE pronamespace = "
+                   "'public'::regnamespace ORDER BY 1"):
+        errs.append("ham la public.%s trong %s" % (r, CORE_DB))
+    return errs
+
+
+def _counts(db: str, schema: str, tables, factory=None) -> dict:
+    """{bang: (so dong, so dong factory khac `factory`)} bang MOT cau (moi lan goi la mot docker exec; 19 bang x hai
+    DB x hai nguon goi rieng thi --check cham gap chuc lan). `tables` = {bang: co cot factory khong}."""
+    parts = []
+    for t, has_f in tables.items():
+        odd = ("count(*) FILTER (WHERE %s IS DISTINCT FROM %s)" % (_q(FACTORY_COL), lr._lit(factory))
+               if factory and has_f else "0")
+        parts.append("SELECT %s || '|' || count(*) || '|' || %s FROM %s.%s" % (lr._lit(t), odd, _q(schema), _q(t)))
+    if not parts:
+        return {}
+    out = {}
+    for r in _psql("\nUNION ALL ".join(parts), db):
+        t, n, odd = r.split("|")
+        out[t] = (int(n), int(odd))
+    return out
+
+
+def check_errs(stats=None) -> list:
+    """Danh sach loi cua sun_core (rong = dat). `stats` nhan {bang: {nha may: so dong}}."""
+    stats = {} if stats is None else stats
+    names = lr.list_dbs()
+    if CORE_DB not in names:
+        return ["chua co DB %s" % CORE_DB]
+    errs = _check_objects()
+    errs += bc._check_reader(CORE_DB, schemas=bc.SUN_CORE_SCHEMAS)
+    cerrs, _ = compare(SRC)
+    errs += cerrs
+    comments = dict(r.split("|", 1) for r in _psql(
+        "SELECT nspname || '|' || coalesce(obj_description(oid, 'pg_namespace'), '') FROM pg_namespace "
+        "WHERE nspname IN (%s)" % bc._lits(SRC.values())))
+    want = {}
+    for src, s in SRC.items():
+        raw = lr.newest_db(names, src)
+        if not raw:
+            errs.append("%s: khong co DB raw nao" % src)
+            continue
+        if s not in comments:
+            errs.append("thieu schema %s" % s)
+            continue
+        if comments[s] != raw:
+            errs.append("%s dung tu %r, DB raw moi nhat la %s — sun_core da cu, dung lai" % (s, comments[s], raw))
+        fac = lr.LIVE[src]
+        tables = {t: any(c == FACTORY_COL for c, _ in cols) for t, cols in columns(s).items() if t in bc.ALL_TABLES}
+        try:
+            got = _counts(CORE_DB, s, tables, fac)
+            src_n = _counts(raw, DUMP_SCHEMA, {t: False for t in tables})
+        except bc.CoreError as e:
+            errs.append("dem %s / %s.%s: %s" % (s, raw, DUMP_SCHEMA, str(e)[-300:]))
+            continue
+        for t in tables:
+            n, odd = got[t]
+            want.setdefault(t, {})[fac] = n
+            if n != src_n[t][0]:
+                errs.append("so dong lech %s.%s = %d, %s.%s.%s = %d" % (s, t, n, raw, DUMP_SCHEMA, t, src_n[t][0]))
+            if odd:
+                errs.append("%s.%s co %d dong factory khac %s (view ghi hang so %s cho ca bang)"
+                            % (s, t, odd, fac, fac))
+    # View: moi nha may dung so dong cua bang nguon cua no -> bat view ghi sai hang so / tro nham nhanh
+    views = [t for t in _psql("SELECT relname FROM pg_class WHERE relkind = 'v' AND relnamespace = "
+                              "(SELECT oid FROM pg_namespace WHERE nspname = %s)" % lr._lit(VIEW)) if t in bc.ALL_TABLES]
+    for t in bc.ALL_TABLES:
+        if t not in views:
+            errs.append("thieu view %s.%s" % (VIEW, t))
+    got = {}
+    if views:
+        f = _q(FACTORY_COL)
+        try:
+            for r in _psql("\nUNION ALL ".join("SELECT %s || '|' || %s || '|' || count(*) FROM %s.%s GROUP BY %s"
+                                               % (lr._lit(t), f, _q(VIEW), _q(t), f) for t in views)):
+                t, fac, cnt = r.split("|")
+                got.setdefault(t, {})[fac] = int(cnt)
+        except bc.CoreError as e:
+            errs.append("doc view %s.*: %s" % (VIEW, str(e)[-300:]))
+            views = []
+    for t in views:
+        g = got.get(t, {})
+        stats[t] = g
+        exp = {k: v for k, v in want.get(t, {}).items() if v}
+        if g != exp:
+            errs.append("view %s.%s theo factory %s, bang nguon %s" % (VIEW, t, g, exp))
+    return errs
+
+
+def check() -> bool:
+    stats = {}
+    try:
+        errs = check_errs(stats)
+    except (bc.CoreError, lr.LoadError) as e:
+        errs = [str(e)]
+    for e in errs:
+        log.error("%s: %s", CORE_DB, e)
+    for t in bc.ALL_TABLES:
+        if t in stats:
+            v = stats[t]
+            log.info("%s.%s.%s: %s, tong %d", CORE_DB, VIEW, t, ", ".join("%s %d" % kv for kv in sorted(v.items())),
+                     sum(v.values()))
+    log.info("%s: %s", CORE_DB, "DAT" if not errs else "SAI (%d loi)" % len(errs))
+    return not errs
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Dung DB sun_core gop mes_core cua hai nha may")
+    ap.add_argument("--dest", default=None, help="thu muc chua load_raw.lock (mac dinh giong drive_fetch/load_raw)")
+    ap.add_argument("--check", action="store_true", help="chi kiem sun_core, khong dung")
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(asctime)s %(levelname)s %(message)s")
+    if a.check:
+        try:
+            ok = check()
+        except (bc.CoreError, lr.LoadError, OSError) as e:
+            log.error("%s", e)
+            ok = False
+        log.info("KIEM: %s", "DAT" if ok else "SAI")
+        return 0 if ok else 1
+
+    dest = a.dest or drive_fetch.default_dest()
+    os.makedirs(dest, exist_ok=True)
+    token = lr.acquire_lock(dest)
+    if not token:
+        log.error("load_raw.lock dang bi giu (dang nap mes_raw / dung mes_core) — khong dung sun_core")
+        return 1
+    t0 = time.time()
+    try:
+        dbs = build()
+    except (bc.CoreError, lr.LoadError, OSError) as e:
+        log.error("%s (sun_core cu giu nguyen)", e)
+        return 1
+    finally:
+        lr.release_lock(dest, token)
+    log.info("KET QUA: DU %s, %.0f s", dbs, time.time() - t0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
