@@ -13,8 +13,9 @@ docs/kho-du-lieu-MES.md muc 5 (B04e/B04f):
   * du moi trang moi yeu cau cua nha may -> doi ten thanh `<YYYY-MM-DD>/` (da co -> `<YYYY-MM-DDTHHMM>`); hong giua
     chung -> KHONG doi ten, thu muc tam de nguyen (khong xoa file nao — xoay vong cho duyet), check_api bo qua ten '.';
   * tran cung MAX_CALLS luot HTTP moi lan chay (--tran chi ha duoc, khong nang duoc).
-Cau hinh lay tu env giong backend: MES_FACTORY_BASE_URLS (JSON, khoa FAC01/DJVN1 hoac TMS/DJVN),
-MES_FACTORY_DEFAULT_PARAMS (factoryPks), EXTERNAL_API_PREFIX, EXTERNAL_API_TOKEN / MES_API_TOKEN,
+Cau hinh lay tu env giong backend: MES_FACTORY_BASE_URLS (JSON; CHI khoa production: TMS/DJVN, roi FAC01_PROD/
+DJVN1_PROD, roi MES_FACTORY_BASE_URL_<ma> — khoa FAC01/DJVN1/_CLOUD/_TEST la MES TEST, khong bao gio dung),
+MES_FACTORY_DEFAULT_PARAMS (factoryPks, cung thu tu khoa), EXTERNAL_API_PREFIX, EXTERNAL_API_TOKEN / MES_API_TOKEN,
 EXTERNAL_API_FEATURE_CODE. Khong bao gio in token.
 
 Ma thoat: 0 = moi nha may chup du; 1 = co nha may hong (nha may du van doi ten); 2 = thieu cau hinh, khong goi MES.
@@ -89,10 +90,14 @@ def config(env=None) -> dict:
             if isinstance(v, dict)}
     facs, missing = {}, []
     for folder, code in ca.FOLDERS.items():
-        # Ma MES truoc (FAC01) roi ten thu muc (TMS): .env.docker tren 113 co ca hai kieu khoa
-        base = urls.get(code) or urls.get(folder) or str(env.get("MES_FACTORY_BASE_URL_" + code) or "").strip()
+        # CHI khoa PRODUCTION (factory_registry): TMS/DJVN = FAC01_PROD/DJVN1_PROD (tunnel 172.17.0.1). Khoa FAC01/DJVN1
+        # tren 113 la MES TEST (cung _CLOUD/_TEST) — snapshot va kho deu tu production, chup tu TEST la so sai lech
+        # am tham -> KHONG BAO GIO lui ve cac khoa do; thieu production = thieu cau hinh (ma 2)
+        base = (urls.get(folder) or urls.get(code + "_PROD")
+                or str(env.get("MES_FACTORY_BASE_URL_" + code) or "").strip())
         if not base:
-            missing.append("URL %s (MES_FACTORY_BASE_URLS[%s])" % (folder, code))
+            missing.append("URL production %s (MES_FACTORY_BASE_URLS[%s] / [%s_PROD]; khoa %s = MES TEST, khong dung)"
+                           % (folder, folder, code, code))
             continue
         try:
             parts = urlsplit(base)
@@ -107,7 +112,8 @@ def config(env=None) -> dict:
             # token nen in duoc de nguoi van hanh thay sai o dau
             missing.append("URL %s khong hop le %r (can http:// hoac https://, cong so, khong ? / #)" % (folder, base))
             continue
-        pks = (dflt.get(code) or dflt.get(folder) or {}).get("factoryPks") or DEFAULT_PKS[code]
+        # Cung thu tu nhu URL: tham so cua khoa TEST khong duoc lan vao lan chup production
+        pks = (dflt.get(folder) or dflt.get(code + "_PROD") or {}).get("factoryPks") or DEFAULT_PKS[code]
         facs[folder] = {"base": base.rstrip("/"), "code": code, "pks": str(pks)}
     token = str(env.get("EXTERNAL_API_TOKEN") or env.get("MES_API_TOKEN") or "").strip()
     feature = str(env.get("EXTERNAL_API_FEATURE_CODE") or "").strip()

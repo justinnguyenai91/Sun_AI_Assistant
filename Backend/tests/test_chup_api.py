@@ -47,8 +47,8 @@ def check(name, cond):
 
 
 TOKEN = "tok-BI-MAT-khong-duoc-in-123"
-ENV = {"MES_FACTORY_BASE_URLS": json.dumps({"FAC01": "http://mes-tms.gia:9082", "DJVN1": "http://mes-djvn.gia:9083"}),
-       "MES_FACTORY_DEFAULT_PARAMS": json.dumps({"FAC01": {"factoryPks": "FAC01-6"}, "DJVN1": {"factoryPks": "DJVN1-13"}}),
+ENV = {"MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-tms.gia:9082", "DJVN": "http://mes-djvn.gia:9083"}),
+       "MES_FACTORY_DEFAULT_PARAMS": json.dumps({"TMS": {"factoryPks": "FAC01-6"}, "DJVN": {"factoryPks": "DJVN1-13"}}),
        "EXTERNAL_API_PREFIX": "/api/rest/v1", "EXTERNAL_API_TOKEN": TOKEN, "EXTERNAL_API_FEATURE_CODE": "user.create"}
 NOW = datetime(2026, 9, 26, 1, 30)
 
@@ -275,7 +275,7 @@ finally:
 t = tempfile.mkdtemp(prefix="sun_test_chup_api_")
 try:
     for name, env in (("thieu token", {k: v for k, v in ENV.items() if k != "EXTERNAL_API_TOKEN"}),
-                      ("thieu URL DJVN", dict(ENV, MES_FACTORY_BASE_URLS=json.dumps({"FAC01": "http://mes-tms.gia"}))),
+                      ("thieu URL DJVN", dict(ENV, MES_FACTORY_BASE_URLS=json.dumps({"TMS": "http://mes-tms.gia"}))),
                       ("URL JSON hong", dict(ENV, MES_FACTORY_BASE_URLS="{khong phai json"))):
         h, log = mes_gia()
         rc, lines = run_mock(t, h, env=env)
@@ -288,10 +288,39 @@ try:
     check("khoa TMS/DJVN, nhay bao, Bearer co san, prefix mac dinh (%s)" % {k: cfg[k] for k in ("prefix",)},
           cfg["facs"]["TMS"]["base"] == "http://a:1" and cfg["facs"]["DJVN"]["pks"] == "DJVN1-13"
           and cfg["headers"]["Authorization"] == "Bearer xyz" and cfg["prefix"] == "/api/rest/v1")
-    # Khoa ma MES uu tien hon ten thu muc
-    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=json.dumps({"TMS": "http://tunnel", "FAC01": "http://cloud",
-                                                                "DJVN1": "http://d"})))
-    check("FAC01 uu tien hon TMS", cfg["facs"]["TMS"]["base"] == "http://cloud")
+    # B05f: chi khoa PRODUCTION. Tren 113 FAC01/DJVN1 (= _CLOUD/_TEST) la MES TEST, TMS/DJVN = FAC01_PROD/DJVN1_PROD
+    test_keys = {"FAC01": "http://test-tms:9082", "DJVN1": "http://test-djvn:9083", "FAC01_CLOUD": "http://c1",
+                 "DJVN1_CLOUD": "http://c2", "FAC01_TEST": "http://t1", "DJVN1_TEST": "http://t2"}
+    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=json.dumps(dict(test_keys, TMS="http://tunnel:19083",
+                                                                    DJVN="http://tunnel:19084"))))
+    check("co ca FAC01 va TMS -> dung TMS (production)", cfg["facs"]["TMS"]["base"] == "http://tunnel:19083"
+          and cfg["facs"]["DJVN"]["base"] == "http://tunnel:19084")
+    h, log = mes_gia()
+    rc, lines = run_mock(t, h, env=dict(ENV, MES_FACTORY_BASE_URLS=json.dumps(test_keys)))
+    check("chi co FAC01/DJVN1/_CLOUD/_TEST -> ma 2, 0 luot, khong tao thu muc (%s, %s)" % (rc, lines[-1:]),
+          rc == 2 and not log and "URL production TMS" in lines[-1] and "URL production DJVN" in lines[-1]
+          and not os.listdir(t))
+    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=json.dumps(dict(test_keys, FAC01_PROD="http://p1:19083",
+                                                                    DJVN1_PROD="http://p2:19084"))))
+    check("co FAC01_PROD/DJVN1_PROD -> dung chung", cfg["facs"]["TMS"]["base"] == "http://p1:19083"
+          and cfg["facs"]["DJVN"]["base"] == "http://p2:19084")
+    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=json.dumps({"TMS": "http://a", "FAC01_PROD": "http://b",
+                                                                "DJVN": "http://c"})))
+    check("TMS truoc FAC01_PROD", cfg["facs"]["TMS"]["base"] == "http://a")
+    cfg = cu.config({"MES_FACTORY_BASE_URLS": json.dumps({"FAC01": "http://test", "DJVN": "http://c"}),
+                     "MES_FACTORY_BASE_URL_FAC01": "http://rieng:1", "EXTERNAL_API_TOKEN": "x"})
+    check("MES_FACTORY_BASE_URL_FAC01 sau cung, van khong dung khoa FAC01", cfg["facs"]["TMS"]["base"] == "http://rieng:1")
+    # factoryPks cung thu tu: tham so khoa TEST khong lan vao
+    urls = json.dumps({"TMS": "http://a", "DJVN": "http://c"})
+    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=urls, MES_FACTORY_DEFAULT_PARAMS=json.dumps(
+        {"FAC01": {"factoryPks": "TEST-1"}, "DJVN1": {"factoryPks": "TEST-2"}, "TMS": {"factoryPks": "P-TMS"},
+         "DJVN1_PROD": {"factoryPks": "P-DJ"}})))
+    check("factoryPks: TMS roi DJVN1_PROD, bo FAC01/DJVN1", cfg["facs"]["TMS"]["pks"] == "P-TMS"
+          and cfg["facs"]["DJVN"]["pks"] == "P-DJ")
+    cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=urls, MES_FACTORY_DEFAULT_PARAMS=json.dumps(
+        {"FAC01": {"factoryPks": "TEST-1"}, "DJVN1": {"factoryPks": "TEST-2"}})))
+    check("factoryPks: chi khoa TEST -> mac dinh FAC01-6 / DJVN1-13", cfg["facs"]["TMS"]["pks"] == "FAC01-6"
+          and cfg["facs"]["DJVN"]["pks"] == "DJVN1-13")
 finally:
     shutil.rmtree(t, ignore_errors=True)
 

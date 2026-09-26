@@ -75,7 +75,7 @@ try:
             return httpx.Response(200, json={"data": {"content": [], "number": 0, "totalPages": 1}})
         return httpx.Client(transport=httpx.MockTransport(handler)), calls
 
-    URLS = json.dumps({"FAC01": "http://mes-tms.gia:9082", "DJVN1": "http://mes-djvn.gia:9083"})
+    URLS = json.dumps({"TMS": "http://mes-tms.gia:9082", "DJVN": "http://mes-djvn.gia:9083"})
     NOW = dt.datetime(2026, 9, 27, 1, 30)
     for tag, env, leak in (
             ("token co dau", {"EXTERNAL_API_TOKEN": "tök-bí-mật"}, "tök-bí-mật"),
@@ -83,13 +83,13 @@ try:
             ("token xuong dong giua", {"MES_API_TOKEN": "tok\nbimat"}, "bimat"),
             ("feature code co dau", {"EXTERNAL_API_TOKEN": "tok-gia", "EXTERNAL_API_FEATURE_CODE": "mã"}, "tok-gia"),
             ("base co query", {"EXTERNAL_API_TOKEN": "tok-gia", "MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": "http://mes-tms.gia:9082?x=1", "DJVN1": "http://mes-djvn.gia:9083"})}, "tok-gia"),
+                {"TMS": "http://mes-tms.gia:9082?x=1", "DJVN": "http://mes-djvn.gia:9083"})}, "tok-gia"),
             ("base co ? rong", {"EXTERNAL_API_TOKEN": "tok-gia", "MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": "http://mes-tms.gia:9082?", "DJVN1": "http://mes-djvn.gia:9083"})}, "tok-gia"),
+                {"TMS": "http://mes-tms.gia:9082?", "DJVN": "http://mes-djvn.gia:9083"})}, "tok-gia"),
             ("base co fragment", {"EXTERNAL_API_TOKEN": "tok-gia", "MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": "http://mes-tms.gia:9082", "DJVN1": "http://mes-djvn.gia:9083/#a"})}, "tok-gia"),
+                {"TMS": "http://mes-tms.gia:9082", "DJVN": "http://mes-djvn.gia:9083/#a"})}, "tok-gia"),
             ("cong la", {"EXTERNAL_API_TOKEN": "tok-gia", "MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": "http://mes-tms.gia:65536", "DJVN1": "http://mes-djvn.gia:9083"})}, "tok-gia")):
+                {"TMS": "http://mes-tms.gia:65536", "DJVN": "http://mes-djvn.gia:9083"})}, "tok-gia")):
         env = dict({"MES_FACTORY_BASE_URLS": URLS}, **env)
         root = fresh("chup_cfg")
         c, calls = mk_client()
@@ -108,7 +108,7 @@ try:
     root = fresh("chup_cfg_ok")
     c, calls = mk_client()
     rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
-        {"FAC01": "http://mes-tms.gia:65535", "DJVN1": "http://mes-djvn.gia:9083"}),
+        {"TMS": "http://mes-tms.gia:65535", "DJVN": "http://mes-djvn.gia:9083"}),
         "EXTERNAL_API_TOKEN": "Bearer tok-gia", "EXTERNAL_API_FEATURE_CODE": "SUN_01"}, now=NOW, out=quiet)
     check("doi chung: 'Bearer tok', cong 65535, feature ASCII -> ma 0 (%s, %d luot)" % (rc, len(calls)),
           rc == 0 and calls)

@@ -447,7 +447,7 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
           rc == 0 and "2027-01-01.log" in os.listdir(j.logs) and "2027-01-01.jsonl" in os.listdir(j.logs))
 
     # ======================================================================== chup_api
-    ENV = {"MES_FACTORY_BASE_URLS": json.dumps({"FAC01": "http://mes-tms.gia:9082", "DJVN1": "http://mes-djvn.gia:9083"}),
+    ENV = {"MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-tms.gia:9082", "DJVN": "http://mes-djvn.gia:9083"}),
            "EXTERNAL_API_TOKEN": "tok-gia"}
     NOW = dt.datetime(2026, 9, 27, 1, 30)
 
@@ -547,7 +547,7 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         lines = []
         try:
             rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": bad, "DJVN1": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"},
+                {"TMS": bad, "DJVN": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"},
                 now=NOW, out=lines.append)
             crash = None
         except Exception as e:  # noqa: BLE001
@@ -563,7 +563,7 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         lines = []
         try:
             rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
-                {"FAC01": bad, "DJVN1": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"},
+                {"TMS": bad, "DJVN": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"},
                 now=NOW, out=lines.append)
             crash = None
         except Exception as e:  # noqa: BLE001
@@ -577,7 +577,7 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         root = fresh("chup_url_hop_le")
         c, calls = mk_client()
         rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
-            {"FAC01": good, "DJVN1": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"}, now=NOW, out=quiet)
+            {"TMS": good, "DJVN": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"}, now=NOW, out=quiet)
         tms = [u for u in calls if "FAC01" in u]
         check("URL hop le %r -> ma 0, goi %s (%s)" % (good, want, tms[:1]),
               rc == 0 and tms and all(u.startswith(want) for u in tms))
