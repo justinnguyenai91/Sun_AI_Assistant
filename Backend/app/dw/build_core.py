@@ -154,7 +154,7 @@ CAL_TABLE = "fact_work_calendar"
 CAL_INVALID_REASONS = LOSS_INVALID_REASONS
 # fact_line_work_minutes (B03v): mau so OEE LINE = lich cua process cuoi (final_yn = 'Y') cua line, mot dong moi
 # (line, ngay, ca). Dung tu fact_work_calendar -> gom dong, khong nam trong FACT_SOURCE; --check tinh lai doc lap tu raw
-# (_line_min_keys_sql). Chu san pham 21/09: KHONG cong lich moi process (raw 20/09 nhan TMS x10,86 / DJVN x6,95).
+# (_line_min_keys_sql). Chu san pham 21/09: KHONG cong lich moi process (raw 20/09 nhan TMS x10,86 / DJVN x6,94).
 LINE_MIN_TABLE = "fact_line_work_minutes"
 # Mot ca cong lai qua ngan nay phut la khai lap -> co over_24h (core_55), --check chi dem
 LINE_MIN_DAY = 24 * 60

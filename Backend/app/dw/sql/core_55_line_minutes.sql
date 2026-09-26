@@ -1,7 +1,7 @@
 -- B03v: GIO LAM CUA LINE (fact_line_work_minutes) — MAU SO OEE LINE. Mot dong = mot (line, ngay, ca).
 -- Luat (chu san pham 21/09, docs/kho-du-lieu-MES.md muc 7): OEE line lay lich lam viec cua PROCESS CUOI cua line,
 -- KHONG cong lich moi process. Lich MES khai o muc process va moi process cua line deu co lich trung gio, nen cong
--- theo line nhan mau so len bang so process: raw 20/09 TMS x10,86 / DJVN x6,95.
+-- theo line nhan mau so len bang so process: raw 20/09 TMS x10,86 / DJVN x6,94.
 --
 -- Process cuoi = t_md_process.final_yn = 'Y'. KHONG dung i_rank lon nhat: raw 20/09 chi TMS 17/19, DJVN 13/16
 -- process final co i_rank lon nhat line.

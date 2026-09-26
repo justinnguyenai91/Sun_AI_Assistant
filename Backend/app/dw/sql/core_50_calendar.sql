@@ -9,7 +9,7 @@
 --
 -- Lich o muc PROCESS, KHONG phai muc line. Mot line co nhieu process chay song song trong cung gio,
 -- nen cong moi process cua line se nhan mau so OEE len bang so process cua line (raw 20/09 TMS x10,86,
--- DJVN x6,95). Mau so line = fact_line_work_minutes (core_55, lich cua process cuoi final_yn = 'Y' — chu
+-- DJVN x6,94). Mau so line = fact_line_work_minutes (core_55, lich cua process cuoi final_yn = 'Y' — chu
 -- san pham 21/09); KHONG sum(minutes) GROUP BY line tren bang nay. line_id/line_code o day chi de loc.
 --
 -- So phut: work_time/rest_time/over_time trong raw la GIAY (doan 03:30-07:30 nghi 30 phut ghi
