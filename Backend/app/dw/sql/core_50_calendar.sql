@@ -39,12 +39,15 @@
 --  * Mui gio: lich TMS tu 2025-02 va toan bo DJVN luu UTC, lich cu TMS (start_at NULL) luu gio VN. Raw 20/09:
 --    start_at NULL <=> lich cu, TMS 33.105 dong NULL (2023-07-10..2024-12-28) / 41.642 co (tu 2025-02-03), DJVN 0 NULL.
 --  * Bo doan: mot lan MES sinh lich cho mot (process, ngay, ca) ghi cac doan cach nhau < 0,5 giay (raw 20/09 toi da
---    0,41 s TMS / 0,17 s DJVN); hai lan khai cach nhau >= 3,96 giay. Chia PHAN: cach doan truoc > 1 giay HOAC co ban
+--    0,41 s TMS / 0,17 s DJVN); hai lan khai cach nhau >= 10,18 giay TMS / >= 3,96 giay DJVN (do lai B03v4 tren toan
+--    raw, 0 khoang nao trong (0,5; 1] giay; DJVN tu go-live 2026-06 >= 120,92 giay). Chia PHAN: cach doan truoc > 1 giay HOAC co ban
 --    ghi t_md_work_calendar (ban khai, cung process + ngay) xen giua hai doan. Ban khai cua phan: ban ghi ngay TRUOC
 --    doan dau <= 1 giay (MES cu, TMS 2024: ghi ban khai truoc doan — 374 bo raw 20/09) hoac ngay SAU doan cuoi
 --    <= 60 giay (MES moi; raw 20/09 DJVN khai hang loat cham toi 16,7 giay, TMS toi 30,33 giay — cua so 30 giay cu
 --    de mo coi 6 phan TMS); uu tien ban khai co form chua dung ma ca, roi gan nhat, roi ban khai con song (khong
---    DELETED), roi id nho. Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong co ban khai la bo mo coi rieng. Moi
+--    DELETED), roi id nho. Mot ban khai chi o lai voi cac phan cung phia (ban khai sau phan / truoc phan) voi phan gan
+--    nhat, phan phia kia mat ban khai (B03v4, ca g11). Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong
+--    co ban khai la bo mo coi rieng. Moi
 --    trang thai ban khai: bo cua ban khai da xoa khong co khung. Khung ca lay qua
 --    work_form_id -> t_md_shift_info (i_work_form_id, i_code = ma ca) — KHONG suy tu ma ca. Khung that = gio bat dau
 --    khac gio ket thuc; khung 00:00-00:00 la khung chua cau hinh (form 25-30 DJVN).
@@ -137,7 +140,9 @@ WITH c0 AS (
     -- (t_md_shift_info), roi gan nhat, roi ban khai con song (cach deu thi ban da xoa khong duoc lay lam khung chi vi
     -- id nho), roi id nho. Khong ban khai nao -> mo coi.
     SELECT DISTINCT ON (p.process_id, p.date, p.shift, p.part)
-           p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid
+           p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid,
+           greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1) AS dist,
+           (w.i_dte_log_i >= p.t1) AS k_sau
     FROM pt p
     LEFT JOIN public.t_md_work_calendar w
            ON w.process_id = p.process_id AND w.pr_i_factory_code = p.pf AND w.work_date = p.wd_raw
@@ -149,12 +154,24 @@ WITH c0 AS (
                        AND x.i_code = p.shift AND x.i_state <> 'DELETED') DESC,
              greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1),
              w.i_state IS DISTINCT FROM 'DELETED' DESC, w.i_work_calendar_id
+), lnw AS (
+    -- B03v4 (reviewer B03v3, ca g11): moi phan chon ban khai rieng nen mot ban khai co the bi hai lan khai cung nhan —
+    -- bo mo coi A ghi truoc, lan khai MES cu B ghi ban khai K roi doan 0,5 s sau: K nam trong 60 s sau A va 1 s truoc B
+    -- -> A + B gop mot bo, luat khai_lap_bo khong kich. Ban khai chi o lai voi cac phan cung PHIA (ban khai nam sau
+    -- phan / truoc phan) voi phan GAN NHAT; phan phia kia mat ban khai -> mo coi (khong chon lai ban khai khac).
+    -- Cung phia giu het: mot lan khai MES cham bi tach phan (tester B03v3 p2b, khoang 1,2 s) van la mot bo. Hai phia
+    -- cach deu (ban khai xen giua bo, g4) giu ca hai. Chia theo ca: mot ban khai sinh doan cho nhieu ca.
+    SELECT l.process_id, l.date, l.shift, l.part,
+           CASE WHEN min(l.dist) OVER (PARTITION BY l.process_id, l.date, l.shift, l.wid, l.k_sau)
+                     = min(l.dist) OVER (PARTITION BY l.process_id, l.date, l.shift, l.wid)
+                THEN l.wid END AS wid
+    FROM lnk l
 ), c2 AS (
     -- Bo = ban khai (cac phan cung mot ban khai la MOT lan khai, tester B03v3: p2b); phan mo coi la bo rieng (so am)
     SELECT c1b.rid, c1b.src_id, c1b.process_id, c1b.date, c1b.shift, c1b.log_i, c1b.vs, c1b.ve,
            coalesce(l.wid, -c1b.part) AS batch
     FROM c1b
-    LEFT JOIN lnk l ON l.process_id = c1b.process_id AND l.date = c1b.date AND l.shift = c1b.shift
+    LEFT JOIN lnw l ON l.process_id = c1b.process_id AND l.date = c1b.date AND l.shift = c1b.shift
                    AND l.part = c1b.part
 ), bat AS (
     SELECT c2.process_id, c2.date, c2.shift, c2.batch, count(*) AS n
