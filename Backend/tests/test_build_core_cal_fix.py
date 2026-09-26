@@ -297,7 +297,7 @@ def docker_part():
             ("m4_bo_7_gio", [("ELSE interval '7 hours' END AS vs", "ELSE interval '0' END AS vs")],
              "34001:<NULL>:false:2025-03-10 18:00:00"),
             # cua so ban khai ghi SAU doan cuoi = 0 -> moi bo (b) thanh mo coi, khong con bo nao co khung that
-            ("m5_cua_so_sau_0", [("p.t1 + interval '30 seconds'", "p.t1 + interval '0 seconds'")],
+            ("m5_cua_so_sau_0", [("p.t1 + interval '60 seconds'", "p.t1 + interval '0 seconds'")],
              "71177:<NULL>:false:"),
         ]
         for name, pairs, want in muts:

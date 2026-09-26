@@ -42,8 +42,9 @@
 --    0,41 s TMS / 0,17 s DJVN); hai lan khai cach nhau >= 3,96 giay. Chia PHAN: cach doan truoc > 1 giay HOAC co ban
 --    ghi t_md_work_calendar (ban khai, cung process + ngay) xen giua hai doan. Ban khai cua phan: ban ghi ngay TRUOC
 --    doan dau <= 1 giay (MES cu, TMS 2024: ghi ban khai truoc doan — 374 bo raw 20/09) hoac ngay SAU doan cuoi
---    <= 30 giay (MES moi; DJVN khai hang loat cham toi 16,7 giay); uu tien ban khai co form chua dung ma ca, roi gan
---    nhat. Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong co ban khai la bo mo coi rieng. Moi
+--    <= 60 giay (MES moi; raw 20/09 DJVN khai hang loat cham toi 16,7 giay, TMS toi 30,33 giay — cua so 30 giay cu
+--    de mo coi 6 phan TMS); uu tien ban khai co form chua dung ma ca, roi gan nhat, roi ban khai con song (khong
+--    DELETED), roi id nho. Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong co ban khai la bo mo coi rieng. Moi
 --    trang thai ban khai: bo cua ban khai da xoa khong co khung. Khung ca lay qua
 --    work_form_id -> t_md_shift_info (i_work_form_id, i_code = ma ca) — KHONG suy tu ma ca. Khung that = gio bat dau
 --    khac gio ket thuc; khung 00:00-00:00 la khung chua cau hinh (form 25-30 DJVN).
@@ -131,21 +132,23 @@ WITH c0 AS (
     GROUP BY c1b.process_id, c1b.pf, c1b.wd_raw, c1b.date, c1b.shift, c1b.part
 ), lnk AS (
     -- Ban khai cua phan: ban ghi ngay TRUOC doan dau (<= 1 giay — MES cu ghi ban khai truoc, raw 20/09 TMS 374 bo)
-    -- hoac ngay SAU doan cuoi (<= 30 giay — MES moi ghi sau, DJVN khai hang loat cham toi 16,7 giay). Moi trang thai:
-    -- phan cua ban khai da xoa phai noi vao ban khai do. Uu tien ban khai co form chua dung ma ca (t_md_shift_info),
-    -- roi gan nhat, roi id nho. Khong ban khai nao -> mo coi.
+    -- hoac ngay SAU doan cuoi (<= 60 giay — MES moi ghi sau; raw 20/09 DJVN cham toi 16,7 giay, TMS toi 30,33 giay).
+    -- Moi trang thai: phan cua ban khai da xoa phai noi vao ban khai do. Uu tien ban khai co form chua dung ma ca
+    -- (t_md_shift_info), roi gan nhat, roi ban khai con song (cach deu thi ban da xoa khong duoc lay lam khung chi vi
+    -- id nho), roi id nho. Khong ban khai nao -> mo coi.
     SELECT DISTINCT ON (p.process_id, p.date, p.shift, p.part)
            p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid
     FROM pt p
     LEFT JOIN public.t_md_work_calendar w
            ON w.process_id = p.process_id AND w.pr_i_factory_code = p.pf AND w.work_date = p.wd_raw
           AND ((w.i_dte_log_i <= p.t0 AND w.i_dte_log_i >= p.t0 - interval '1 second')
-               OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '30 seconds'))
+               OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '60 seconds'))
     ORDER BY p.process_id, p.date, p.shift, p.part,
              EXISTS (SELECT 1 FROM public.t_md_shift_info x
                      WHERE x.i_work_form_id = w.work_form_id AND x.work_form_factory_code = w.work_form_factory_code
                        AND x.i_code = p.shift AND x.i_state <> 'DELETED') DESC,
-             greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1), w.i_work_calendar_id
+             greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1),
+             w.i_state IS DISTINCT FROM 'DELETED' DESC, w.i_work_calendar_id
 ), c2 AS (
     -- Bo = ban khai (cac phan cung mot ban khai la MOT lan khai, tester B03v3: p2b); phan mo coi la bo rieng (so am)
     SELECT c1b.rid, c1b.src_id, c1b.process_id, c1b.date, c1b.shift, c1b.log_i, c1b.vs, c1b.ve,

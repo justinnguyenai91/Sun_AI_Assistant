@@ -171,10 +171,10 @@ CAL_FIX_RULES = ("khai_lap_bo", "tms_d001005_2024", "djvn_khung_0000")
 # so giay nay la hai lan MES sinh lich khac nhau (raw 20/09: trong mot lan < 0,5 giay, giua hai lan >= 5 giay)
 CAL_BATCH_GAP_SECS = 1
 # Ban khai cua mot phan doan: ghi truoc doan dau toi da / sau doan cuoi toi da nay giay (MES cu ghi ban khai truoc
-# doan — raw 20/09 TMS 374 bo; MES moi ghi sau, DJVN khai hang loat cham toi 16,7 giay). Chi phep doc lap dung, core_50
-# viet hang rieng.
+# doan — raw 20/09 TMS 374 bo; MES moi ghi sau: DJVN khai hang loat cham toi 16,7 giay, TMS toi 30,33 giay — 30 giay
+# cu de mo coi 6 phan TMS, tester B03v3 vong 2). Chi phep doc lap dung, core_50 viet hang rieng.
 CAL_LINK_BEFORE_SECS = 1
-CAL_LINK_AFTER_SECS = 30
+CAL_LINK_AFTER_SECS = 60
 # Phep tinh lai doc lap noi phan doan <-> ban khai tren khoa (process, ngay, ca, phan) ma planner uoc 1 dong -> chon
 # nested loop 74k x 29k dong (TMS raw 20/09: > 10 phut, qua CHECK_STATEMENT_TIMEOUT). Tat nested loop cho rieng phien
 # kiem: hash join ~2 giay. Chi la goi y ke hoach, khong doi ket qua.
@@ -1865,11 +1865,13 @@ def _cal_fix_sql(factory: str) -> str:
         "FROM public.t_md_shift_info WHERE i_state NOT IN ('DELETED') GROUP BY i_work_form_id, work_form_factory_code, "
         "i_code), "
         # Ban khai cua phan: ghi truoc doan dau <= {before} giay hoac sau doan cuoi <= {after} giay; form co ma ca truoc,
-        # roi khoang cach giay nho nhat, roi id nho (core: DISTINCT ON + interval)
+        # roi khoang cach giay nho nhat, roi ban khai con song (cach deu thi ban da xoa khong thang chi vi id nho), roi
+        # id nho (core: DISTINCT ON + interval + IS DISTINCT FROM)
         "bk0 AS (SELECT pt.pid, pt.d, pt.sh, pt.ph, cw.i_work_calendar_id AS wid, count(fs.n) OVER (PARTITION BY pt.pid, "
         "pt.d, pt.sh, pt.ph) AS n_dung, row_number() OVER (PARTITION BY pt.pid, pt.d, pt.sh, pt.ph ORDER BY "
         "(fs.n IS NOT NULL) DESC, greatest(extract(epoch FROM pt.t0 - cw.i_dte_log_i), extract(epoch FROM "
-        "cw.i_dte_log_i - pt.t1)), cw.i_work_calendar_id) AS rk FROM pt LEFT JOIN public.t_md_work_calendar cw "
+        "cw.i_dte_log_i - pt.t1)), CASE WHEN coalesce(cw.i_state, '') NOT IN ('DELETED') THEN 0 ELSE 1 END, "
+        "cw.i_work_calendar_id) AS rk FROM pt LEFT JOIN public.t_md_work_calendar cw "
         "ON cw.process_id = pt.pid AND cw.pr_i_factory_code = pt.pf AND cw.work_date = pt.wd "
         "AND (extract(epoch FROM pt.t0 - cw.i_dte_log_i) BETWEEN 0 AND {before} "
         "OR extract(epoch FROM cw.i_dte_log_i - pt.t1) BETWEEN 0 AND {after}) "

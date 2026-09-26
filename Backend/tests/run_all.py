@@ -96,6 +96,7 @@ UNIT = [
     ("Sửa lịch trong kho — khai lặp, mẫu form 11 TMS (B03v3)", ["tests/test_build_core_cal_fix.py"], "docker"),
     ("Sửa lịch trong kho — khung 00:00 DJVN, quét đêm (B03v3)", ["tests/test_build_core_cal_fix_djvn.py"], "docker"),
     ("Sửa lịch trong kho — kiểm thử độc lập (ghép bản khai)", ["tests/test_build_core_cal_fix_pha.py"], "docker"),
+    ("Sửa lịch trong kho — kiểm thử độc lập vòng 2 (biên cửa sổ ghép, đột biến)", ["tests/test_build_core_cal_fix_ghep.py"], "docker"),
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),

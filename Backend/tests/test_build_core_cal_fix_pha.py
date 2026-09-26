@@ -157,7 +157,7 @@ def docker_part():
         check("(0) --check sach tren du lieu pha %s" % [x[:300] for x in e], e == [])
         # (0m) gia dinh cu (chi ban khai ghi SAU doan cuoi, khong cua so) -> p1 giu nham bo form 12; --check phai bat
         d = sql_dir(tmp, "0m", [("AND ((w.i_dte_log_i <= p.t0 AND w.i_dte_log_i >= p.t0 - interval '1 second')\n"
-                                 "               OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '30 seconds'))",
+                                 "               OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '60 seconds'))",
                                  "AND w.i_dte_log_i >= p.t1")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = bc.check_db(db, "FAC01")
