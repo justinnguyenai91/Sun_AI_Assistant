@@ -13,7 +13,8 @@ DAT; bao cao chi bao-cao.md. Lich cron do dieu phoi dat sau review — file nay 
 
 Canh bao (phuong an A, 26/09): `<log-dir>/trang-thai.json` (ngay VN, bat_dau/ket_thuc, ket_qua DAT/HONG/DANG CHAY,
 buoc_hong, thong_diep, commit, backup_moi) ghi nguyen tu luc bat dau, dau moi buoc, va trong finally khi xong / hong
-giua chung / bi khoa (ma 3). Dong DAU bao-cao.md = `DAT` / `HONG — <buoc>: <ly do>` / `KHONG CO BACKUP MOI`.
+giua chung. Lan chay bi khoa (ma 3) KHONG dong toi trang-thai.json / bao-cao.md (cua job dang giu khoa) — chi ghi
+`lan-bi-khoa.json` + mot dong log. Dong DAU bao-cao.md = `DAT` / `HONG — <buoc>: <ly do>` / `KHONG CO BACKUP MOI`.
 Job bi SIGKILL de lai DANG CHAY: --trang-thai thay khoa khong con lam moi -> HONG.
 
 Buoc chay TUAN TU, moi buoc la mot tien trinh `<python> -m app.dw.<buoc>` (python tuyet doi = python dang chay job, cwd
@@ -70,6 +71,8 @@ EXIT_OK, EXIT_STEP, EXIT_LOCKED = 0, 1, 3
 # --trang-thai (chu san pham chon phuong an A 26/09: dieu phoi doc moi luot /loop)
 EXIT_STALE, EXIT_NO_STATUS = 4, 5
 STATUS_NAME = "trang-thai.json"
+# Lan chay bi khoa (ma 3) cuoi cung — file rieng, khong ghi de trang thai cua job dang giu khoa
+LOCKED_NAME = "lan-bi-khoa.json"
 KQ_DAT, KQ_HONG, KQ_RUN = "DAT", "HONG", "DANG CHAY"
 # Cron moi dem 01:30 VN: lan bat dau gan nhat cu hon 26 gio = da lo mot dem
 STALE_HOURS = 26
@@ -287,11 +290,17 @@ def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, chup=None, reader_env: str = 
     if not token:
         msg = "job dem khac dang giu %s (%s)" % (lock, lr._read_lock(lock))
         out("KET QUA: KHONG CHAY — " + msg)
-        # Dieu phoi phai thay lan chay bi khoa (cron chong nhau / job truoc treo): ghi HONG, lan chay dang giu khoa
-        # se ghi de khi xong
-        st.update(ket_thuc=_now_vn(), ket_qua=KQ_HONG, buoc_hong="khoa", thong_diep="KHONG CHAY — " + msg,
-                  ma=EXIT_LOCKED)
-        _finish(log_dir, st, nights, out)
+        # KHONG dong toi trang-thai.json / bao-cao.md: chung la cua job dang giu khoa (ghi de -> /loop bao HONG gia
+        # suot nhieu phut). Chi ghi lan bi khoa vao file rieng + log ngay; job chet ma khoa dung yen thi --trang-thai
+        # tu thay qua DANG CHAY + khoa cu.
+        rec = {"luc": _now_vn(), "ngay": st["ngay"], "ma": EXIT_LOCKED, "commit": st["commit"],
+               "thong_diep": "KHONG CHAY — " + msg}
+        try:
+            _write_atomic(os.path.join(log_dir, LOCKED_NAME), json.dumps(rec, ensure_ascii=False, indent=2) + "\n")
+            with open(os.path.join(log_dir, st["ngay"] + ".log"), "a", encoding="utf-8") as lf:
+                lf.write("\n===== job_dem BI KHOA %s — %s\n" % (rec["luc"], rec["thong_diep"]))
+        except OSError as e:
+            out("CANH BAO: khong ghi duoc lan bi khoa: %s" % e)
         return EXIT_LOCKED
     try:
         _write_status(log_dir, st, out)

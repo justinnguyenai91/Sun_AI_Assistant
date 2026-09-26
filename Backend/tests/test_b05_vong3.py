@@ -380,21 +380,46 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
           rc == 1 and st["ket_qua"] == "HONG" and st["buoc_hong"] == "6 build_sun_core" and "ma -9" in st["thong_diep"])
     check("buoc con SIGKILL -> dong dau bao-cao HONG (%r)" % j.head(), j.head().startswith("HONG — 6 build_sun_core"))
 
-    # (D5) bi khoa (ma 3)
+    # (D5) bi khoa (ma 3): KHONG ghi de trang thai / bao cao cua job dang giu khoa, chi ghi lan-bi-khoa.json + log
     j = Job("job_khoa")
     os.makedirs(j.logs)
     with open(os.path.join(j.logs, jd.LOCK_NAME), "w") as f:
         f.write("token=khac pid=1 at=x\n")
+    dang = {"ngay": "2026-09-26", "bat_dau": dt.datetime.now(jd.VN).isoformat(timespec="seconds"),
+            "ket_qua": "DANG CHAY", "buoc_dang": "2 load_raw", "commit": "abc"}
+    with open(os.path.join(j.logs, jd.STATUS_NAME), "w", encoding="utf-8") as f:
+        json.dump(dang, f)
+    with open(os.path.join(j.logs, jd.REPORT_NAME), "w", encoding="utf-8") as f:
+        f.write("bao cao cua job dang chay\n")
     rc, lines = j.run()
-    st = j.status()
-    check("bi khoa -> ma 3, trang thai HONG buoc 'khoa', ma 3 (%s)" % st,
-          rc == jd.EXIT_LOCKED and st["ket_qua"] == "HONG" and st["buoc_hong"] == "khoa" and st["ma"] == 3
-          and "KHONG CHAY" in st["thong_diep"] and st["ket_thuc"])
-    check("bi khoa -> dong dau bao-cao 'HONG — khoa: ...' (%r)" % j.head(), j.head().startswith("HONG — khoa: KHONG CHAY"))
-    check("bi khoa -> khong chay buoc nao, khoa ben khac con nguyen", not os.path.exists(j.vet)
-          and open(os.path.join(j.logs, jd.LOCK_NAME)).read().startswith("token=khac"))
+    check("bi khoa -> ma 3, trang-thai.json giu nguyen DANG CHAY cua job dang chay (%s)" % j.status(),
+          rc == jd.EXIT_LOCKED and j.status() == dang)
+    check("bi khoa -> bao-cao.md khong bi viet lai (%r)" % j.head(), j.head() == "bao cao cua job dang chay")
+    with open(os.path.join(j.logs, jd.LOCKED_NAME), encoding="utf-8") as f:
+        lk = json.load(f)
+    check("bi khoa -> lan-bi-khoa.json co luc/ma 3/thong diep (%s)" % lk,
+          lk.get("ma") == 3 and "KHONG CHAY" in lk.get("thong_diep", "") and lk.get("luc", "").endswith("+07:00"))
+    with open(os.path.join(j.logs, "2026-09-26.log"), encoding="utf-8") as f:
+        check("bi khoa -> mot dong BI KHOA trong log ngay", "BI KHOA" in f.read())
+    check("bi khoa -> khong chay buoc nao, khoa ben khac con nguyen, khong de .tmp", not os.path.exists(j.vet)
+          and open(os.path.join(j.logs, jd.LOCK_NAME)).read().startswith("token=khac") and not j.tmp_left())
     r, ls = j.tt()
-    check("bi khoa -> --trang-thai ma 1 (%s)" % ls, r == 1)
+    check("bi khoa, khoa moi -> --trang-thai 0 DANG CHAY (khong HONG gia) (%s)" % ls,
+          r == 0 and ls[0].startswith("DANG CHAY"))
+    # Chua co trang thai nao (job giu khoa chua kip ghi) -> lan bi khoa van khong tao trang-thai.json
+    j = Job("job_khoa_trong")
+    os.makedirs(j.logs)
+    with open(os.path.join(j.logs, jd.LOCK_NAME), "w") as f:
+        f.write("token=khac pid=1 at=x\n")
+    rc, lines = j.run()
+    check("bi khoa, chua co trang thai -> khong tao trang-thai.json / bao-cao.md",
+          rc == 3 and not os.path.exists(os.path.join(j.logs, jd.STATUS_NAME))
+          and not os.path.exists(os.path.join(j.logs, jd.REPORT_NAME)))
+    # Khoa mo coi -> chiem lai, chay binh thuong, trang thai DAT
+    old = time.time() - jd.LOCK_STALE_SECS - 60
+    os.utime(os.path.join(j.logs, jd.LOCK_NAME), (old, old))
+    rc, lines = j.run()
+    check("khoa mo coi -> chiem lai, DAT (%s)" % lines[-1:], rc == 0 and j.status()["ket_qua"] == "DAT")
 
     # (D6) loi Python giua chung (try/finally): run_step nem o buoc 3; step_env nem truoc buoc dau
     j = Job("job_loi_python")
