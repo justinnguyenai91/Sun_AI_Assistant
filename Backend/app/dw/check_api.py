@@ -15,6 +15,7 @@ Nguyen tac:
     trung theo khoa that cua tung API (pk.id, processDefect.pk.id, grNo, pk.id cua doan lich).
   * Moi cau / ky chi dung MOT nhom snapshot: du trang, phu kin ky, chup sau ky, recorded_at moi nhat (B04e). Khong
     hop nhieu nhom: chup chong ky o hai luc ma MES doi truong phu se ra mau thuan gia. Nhom da chon in `nhom: ...`.
+    Nhom tach theo LAN CHUP (recorded_at cach > CAPTURE_GAP): khong bao gio tron trang cua hai dem.
   * Dung sai moi so: |kho - API| <= max(0,2% * |API|, 1e-6). Khoa co mot ben thieu tinh la 0 o ben do.
   * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
 
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import zlib
 from collections import OrderedDict, namedtuple
+from datetime import datetime, timedelta, timezone
 
 from app.dw import build_core as bc
 from app.dw import load_raw as lr
@@ -43,6 +45,10 @@ REL_TOL = 0.002
 ABS_TOL = 1e-6
 # Tham so phan trang: hai ban ghi chi khac nhau o day la hai trang cua CUNG mot cau hoi
 PAGE_KEYS = frozenset({"page", "size", "pageNumber", "pageSize"})
+# Hai trang cung tham so cach nhau hon muc nay = hai lan chup khac nhau. Mot lan chup lat trang lien tuc (snapshot
+# 18/09: ca bo 41 file trong 14 phut, hai trang cua mot cau cach nhau vai giay); job dem cach nhau ~24 gio.
+CAPTURE_GAP = timedelta(minutes=60)
+BAD_PAGES, PARTIAL = "phan trang sai", "thieu trang"
 QUERY_TIMEOUT = 300
 TOTAL = "(tong)"
 
@@ -55,12 +61,14 @@ class CantCheck(Exception):
 
 # ----------------------------------------------------------------------------- snapshot
 class Snapshots:
-    """Doc moi ban ghi *.json.gz, gom theo (duong dan, tham so tru phan trang). Nhom chi dung khi DU trang; moi
-    cau / ky chi lay MOT nhom (B04e)."""
+    """Doc moi ban ghi *.json.gz, gom theo (duong dan, tham so tru phan trang, lan chup). Nhom chi dung khi DU trang;
+    moi cau / ky chi lay MOT nhom (B04e)."""
 
     def __init__(self, root: str):
         self.root = root
-        self.groups = {}  # (nha may, path, params) -> {"pages": {so: ban ghi}, "total": so trang | None}
+        # (nha may, path, params, so lan chup) -> {"pages": {so: trang}, "totals": {totalPages}, "params": {...}}
+        self.groups = {}
+        self._pending = {}  # (nha may, path, params) -> moi trang, chua chia lan chup
         self.files = 0
         self.recorded = []
         self.origin = {}  # id(dong) -> file, de bao mau thuan giua cac trang
@@ -76,6 +84,7 @@ class Snapshots:
                     self._add(fac, os.path.join(d, name))
         if not self.files:
             raise CantCheck("thu muc snapshot %s khong co file *.json.gz nao" % root)
+        self._split_captures()
 
     def _add(self, fac: str, path: str) -> None:
         """Moi loi doc/cau truc -> CantCheck kem ten file (ma 2). Traceback thoat 1 = trung ma 'lech' (tester B04)."""
@@ -111,16 +120,40 @@ class Snapshots:
             return
         name = os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
         key = (fac, str(rec.get("path") or ""), tuple(sorted(p for p in params if p[0] not in PAGE_KEYS)))
-        g = self.groups.setdefault(key, {"pages": {}, "totals": set(), "params": dict(params)})
-        old = g["pages"].get(number)
-        # Cung trang chup hai lan: lay ban moi hon (khong cong don — loi cua bo cham eval cu, B04d)
-        if old is None or recorded > old["recorded_at"]:
-            kept = [r for r in rows if isinstance(r, dict)]
-            for r in kept:
-                self.origin[id(r)] = name
-            g["pages"][number] = {"rows": kept, "recorded_at": recorded, "file": name}
-        if total is not None:
-            g["totals"].add(total)
+        kept = [r for r in rows if isinstance(r, dict)]
+        for r in kept:
+            self.origin[id(r)] = name
+        self._pending.setdefault(key, {"params": dict(params), "pages": []})["pages"].append(
+            {"number": number, "total": total, "rows": kept, "recorded_at": recorded, "file": name})
+
+    @staticmethod
+    def _when(recorded: str):
+        try:
+            t = datetime.fromisoformat(recorded.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        # Tru gio co mui gio voi gio khong mui gio -> TypeError; recorder ghi UTC
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+    def _split_captures(self) -> None:
+        """Nhom = (nha may, duong dan, tham so, LAN CHUP). Snapshot khong co ma lan chup va ten file la bam(tham so gom
+        page) — dem sau GHI DE trang cung so, trang dem truoc con sot lai — nen chi phan biet duoc bang recorded_at:
+        trang cach trang lien truoc > CAPTURE_GAP la lan chup moi. Khong cat theo ngay: lan chup vat qua 0 gio UTC se
+        bi xe doi. recorded_at thieu / khong doc duoc -> lan chup rieng (khong bao gio ghep voi trang khac)."""
+        for key, q in self._pending.items():
+            pages = sorted(q["pages"], key=lambda x: (x["recorded_at"], x["file"]))
+            n, prev = -1, None
+            for pg in pages:
+                when = self._when(pg["recorded_at"])
+                if when is None or prev is None or when - prev > CAPTURE_GAP:
+                    n += 1
+                prev = when
+                g = self.groups.setdefault(key + (n,), {"pages": {}, "totals": set(), "params": q["params"]})
+                # Cung trang chup hai lan trong mot lan chup: lay ban moi hon (da sap theo gio; khong cong don — B04d)
+                g["pages"][pg["number"]] = pg
+                if pg["total"] is not None:
+                    g["totals"].add(pg["total"])
+        self._pending = {}
 
     def where(self, row) -> str:
         """File snapshot chua dong nay (de in khi mau thuan)."""
@@ -164,24 +197,35 @@ class Snapshots:
     def _newest(self, fac: str, path: str, what: str, reject) -> list:
         """Chon MOT nhom: dat moi dieu kien `reject(g)` (tra '' = dung duoc), chup moi nhat. KHONG hop nhieu nhom: job
         dem (B05) chup chong ky, MES doi truong phu (dteLogU, version...) giua hai lan chup -> so ca ban ghi giua nhom
-        la mau thuan gia, ma 2 vinh vien. Moi nhom bi loai -> CantCheck ke ly do tung nhom."""
+        la mau thuan gia, ma 2 vinh vien. Moi nhom bi loai -> CantCheck ke ly do tung nhom.
+
+        Lan chup moi hon nhom da chon ma THIEU TRANG (dem sau chup do dang) -> van dung nhom cu hon du trang (so cua ky
+        da dong khong doi), ghi ro trong dong `nhom:`. Lan chup moi hon ma PHAN TRANG SAI -> CantCheck: snapshot hong,
+        khong lang le lui ve ban cu."""
         best, why = None, []
-        for (f, p, _), g in self.groups.items():
+        for (f, p, *_), g in self.groups.items():
             if f != fac or not p.endswith(path):
                 continue
             reason = reject(g)
             if reason:
-                why.append("%s chup %s: %s" % (self._files(g), self._recorded(g), reason))
+                why.append((g, reason))
                 continue
             # Cung luc chup -> ten file lon hon, de ket qua khong phu thuoc thu tu doc thu muc
             if best is None or (self._recorded(g), self._files(g)) > (self._recorded(best), self._files(best)):
                 best = g
+        desc = lambda g, r: "%s chup %s: %s" % (self._files(g), self._recorded(g), r)  # noqa: E731
         if best is None:
             raise CantCheck("%s %s %s: khong co snapshot du trang, phu kin ky, chup sau ky%s"
-                            % (fac, path, what, ("; nhom bi loai: " + "; ".join(why[:6])
+                            % (fac, path, what, ("; nhom bi loai: " + "; ".join(desc(g, r) for g, r in why[:6])
                                                  + (" (+%d nhom)" % (len(why) - 6) if len(why) > 6 else ""))
                                if why else " (khong co nhom nao cho duong dan nay)"))
-        self.used.append("%s %s %s: %s chup %s" % (fac, path, what, self._files(best), self._recorded(best)))
+        newer = [(g, r) for g, r in why if r.startswith((BAD_PAGES, PARTIAL)) and self._recorded(g) > self._recorded(best)]
+        for g, r in newer:
+            if r.startswith(BAD_PAGES):
+                raise CantCheck("%s %s %s: lan chup moi nhat %s" % (fac, path, what, desc(g, r)))
+        self.used.append("%s %s %s: %s chup %s%s" % (fac, path, what, self._files(best), self._recorded(best),
+                                                     "".join(" (bo qua lan chup moi hon %s)" % desc(g, r)
+                                                             for g, r in newer)))
         return self._rows(best)
 
     def period(self, fac: str, path: str, frm: str, to: str) -> list:
@@ -193,15 +237,16 @@ class Snapshots:
                 return "thieu tham so from/to"
             if not (prm["from"] <= frm and prm["to"] >= to):
                 return "khong phu kin ky (%s..%s)" % (prm["from"], prm["to"])
-            if self._bad_pages(g):
-                # Phan trang sai la loi snapshot, khong phai "khong hop": dung han, khong lang le lay nhom khac
-                raise CantCheck("%s %s %s..%s: snapshot phan trang sai: %s" % (fac, path, frm, to, self._bad_pages(g)))
-            if not self._complete(g):
-                return "thieu trang (co %s / totalPages %s)" % (sorted(g["pages"]), sorted(g["totals"]) or "?")
-            if self._recorded(g)[:10] <= to:
-                return "chup truoc het ky"  # so API con thieu, khong so duoc
-            return ""
+            return self._page_problem(g) or ("chup truoc het ky" if self._recorded(g)[:10] <= to else "")
         return self._newest(fac, path, "%s..%s" % (frm, to), reject)
+
+    def _page_problem(self, g) -> str:
+        """Ly do nhom khong dung duoc vi phan trang: BAD_PAGES... (hong) hoac PARTIAL... (chup do dang); '' neu on."""
+        if self._bad_pages(g):
+            return "%s: %s" % (BAD_PAGES, self._bad_pages(g))
+        if not self._complete(g):
+            return "%s (co %s / totalPages %s)" % (PARTIAL, sorted(g["pages"]), sorted(g["totals"]) or "?")
+        return ""
 
     def month(self, fac: str, path: str, month: str) -> list:
         """Dong cua nhom DU trang, tham so month = `month`, chup moi nhat. API ton khong co khoa dong (pk.id null) nen
@@ -209,11 +254,8 @@ class Snapshots:
         def reject(g):
             if g["params"].get("month") != month:
                 return "month=%s" % g["params"].get("month", "(thieu)")
-            if not self._complete(g):
-                return "thieu trang"
-            if self._recorded(g)[:7] <= month:
-                return "chup trong thang (ton chua chot)"
-            return ""
+            return self._page_problem(g) or ("chup trong thang (ton chua chot)" if self._recorded(g)[:7] <= month
+                                             else "")
         return self._newest(fac, path, "thang %s" % month, reject)
 
 

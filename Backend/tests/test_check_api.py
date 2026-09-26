@@ -104,9 +104,9 @@ try:
     write_rec(t, "TMS", "p1", "/api/rest/v1/productionOrder/search",
               period("2026-08-01", "2026-08-31", 1),
               paged([row(3, "2026-08-04"), row(2, "2026-08-03")], 1, 2))
-    # cung trang 0 chup lai (moi hon) + mot nhom khac tham so (featureCode) chup SOM hon chua cung dong
+    # cung trang 0 chup lai trong CUNG lan chup (30 giay sau) + mot nhom khac tham so (featureCode) chup SOM hon
     write_rec(t, "TMS", "p0b", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"),
-              paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2), recorded="2026-09-18T03:00:00Z")
+              paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2), recorded="2026-09-18T02:00:30Z")
     write_rec(t, "TMS", "f", "/api/rest/v1/productionOrder/search",
               [["from", "2026-07-01"], ["to", "2026-08-31"], ["featureCode", "user.create"]],
               [row(1, "2026-08-02"), row(9, "2026-07-09")], recorded="2026-09-18T01:00:00Z")

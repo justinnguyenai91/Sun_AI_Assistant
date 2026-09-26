@@ -276,6 +276,82 @@ try:
 finally:
     ca.reader_sql = real_reader
 
+# ============================================================================ cung tham so, chup hai dem (B05)
+# Nhom = (duong dan, tham so, LAN CHUP). Recorder dat ten file = bam(tham so gom page) nen dem sau GHI DE trang cung so,
+# trang dem truoc con sot lai -> khong bao gio duoc tron trang hai dem.
+N1, N2 = "2026-09-18T02:00:00Z", "2026-09-19T02:00:00Z"
+P8 = lambda page: period("2026-08-01", "2026-08-31", page)  # noqa: E731
+
+
+def ids_of(t):
+    s = ca.Snapshots(t)
+    rows = ca.api_po(s, "FAC01", "2026-08-01", "2026-08-31")
+    return sorted((r["pk"]["id"], r["planQty"]) for r in rows), s.used
+
+
+for overwrite in (False, True):
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        write_rec(t, "TMS", "n1_p0", PO, P8(0), paged([po_row(1)], 0, 2), recorded=N1)
+        write_rec(t, "TMS", "n1_p1", PO, P8(1), paged([po_row(2)], 1, 2), recorded=N1)
+        # dem sau: totalPages 1; overwrite = ghi de file trang 0 nhu recorder, trang 1 dem truoc con lai
+        write_rec(t, "TMS", "n1_p0" if overwrite else "n2_p0", PO, P8(0), paged([po_row(1), po_row(3)], 0, 1),
+                  recorded=N2)
+        try:
+            got, used = ids_of(t)
+            check("cung tham so 2 dem, dem sau totalPages khac -> lay dem sau (ghi de=%s, %s)" % (overwrite, got),
+                  got == [(1, 10), (3, 10)] and len(used) == 1 and N2 in used[0] and "n1_p1" not in used[0])
+        except ca.CantCheck as e:
+            check("dem sau totalPages khac -> khong duoc CantCheck (ghi de=%s): %s" % (overwrite, e), False)
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    # dem truoc du (1 trang); dem sau thieu trang 1/2 -> dung ca lan chup dem truoc, ghi ro da bo qua dem sau
+    write_rec(t, "TMS", "n1_p0", PO, P8(0), paged([po_row(1)], 0, 1), recorded=N1)
+    write_rec(t, "TMS", "n2_p0", PO, P8(0), paged([po_row(1, plan=77)], 0, 2), recorded=N2)
+    try:
+        got, used = ids_of(t)
+        check("dem sau thieu trang -> dung dem truoc du trang, ghi chu bo qua (%s, %s)" % (got, used),
+              got == [(1, 10)] and len(used) == 1 and N1 in used[0] and "thieu trang" in used[0]
+              and "n2_p0" in used[0])
+    except ca.CantCheck as e:
+        check("dem sau thieu trang -> phai dung dem truoc: %s" % e, False)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    # dem sau chi chup trang 1 (so khac) -> KHONG duoc ghep trang 0 dem truoc + trang 1 dem sau
+    write_rec(t, "TMS", "n1_p0", PO, P8(0), paged([po_row(1)], 0, 2), recorded=N1)
+    write_rec(t, "TMS", "n1_p1", PO, P8(1), paged([po_row(2)], 1, 2), recorded=N1)
+    write_rec(t, "TMS", "n2_p1", PO, P8(1), paged([po_row(2, plan=99)], 1, 2), recorded=N2)
+    try:
+        got, used = ids_of(t)
+        check("khong tron trang hai dem: ca hai trang cua dem truoc (%s)" % got, got == [(1, 10), (2, 10)])
+    except ca.CantCheck as e:
+        check("khong tron trang hai dem -> phai dung dem truoc: %s" % e, False)
+    # trang cua cung lan chup cach nhau vai phut van la MOT lan chup
+    t2 = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        write_rec(t2, "TMS", "a", PO, P8(0), paged([po_row(1)], 0, 2), recorded="2026-09-18T02:00:00Z")
+        write_rec(t2, "TMS", "b", PO, P8(1), paged([po_row(2)], 1, 2), recorded="2026-09-18T02:14:00.123456Z")
+        got, _ = ids_of(t2)
+        check("hai trang cach 14 phut -> cung lan chup, du trang (%s)" % got, got == [(1, 10), (2, 10)])
+    finally:
+        shutil.rmtree(t2, ignore_errors=True)
+    # dem sau phan trang sai (trang vuot totalPages) -> ma 2, khong lang le lui ve dem truoc
+    write_rec(t, "TMS", "n3_p0", PO, P8(0), paged([po_row(1)], 0, 1), recorded="2026-09-20T02:00:00Z")
+    write_rec(t, "TMS", "n3_p5", PO, P8(5), paged([po_row(5)], 5, 1), recorded="2026-09-20T02:00:01Z")
+    try:
+        ids_of(t)
+        check("lan chup moi nhat phan trang sai -> CantCheck", False)
+    except ca.CantCheck as e:
+        check("lan chup moi nhat phan trang sai -> CantCheck neu ro (%s)" % e, "phan trang sai" in str(e))
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
 # ============================================================================ phan trang bat thuong
 t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
 try:
