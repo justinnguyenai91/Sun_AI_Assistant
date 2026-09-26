@@ -103,8 +103,8 @@ try:
         check("thieu trang -> CantCheck neu ro (%s)" % e, "thieu trang" in str(e))
     write_rec(t, "TMS", "p1", "/api/rest/v1/productionOrder/search",
               period("2026-08-01", "2026-08-31", 1),
-              paged([row(3, "2026-08-04"), row(2, "2026-08-03")], 1, 2))
-    # cung trang 0 chup lai trong CUNG lan chup (30 giay sau) + mot nhom khac tham so (featureCode) chup SOM hon
+              paged([row(3, "2026-08-04"), row(2, "2026-08-03")], 1, 2), recorded="2026-09-18T02:01:00Z")
+    # cung trang 0 chup lai trong CUNG lan chup (30 giay sau, truoc trang 1) + mot nhom khac tham so (featureCode) chup SOM hon
     write_rec(t, "TMS", "p0b", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"),
               paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2), recorded="2026-09-18T02:00:30Z")
     write_rec(t, "TMS", "f", "/api/rest/v1/productionOrder/search",
@@ -116,7 +116,7 @@ try:
           % [r["pk"]["id"] for r in got], sorted(r["pk"]["id"] for r in got) == [1, 2, 3])
     check("ghi nhom da chon: hai trang nhom 08, recorded_at nho nhat (%s)" % s.used,
           s.used == ["FAC01 /productionOrder/search 2026-08-01..2026-08-31: TMS/p0b.json.gz, TMS/p1.json.gz chup "
-                     "2026-09-18T02:00:00Z"])
+                     "2026-09-18T02:00:30Z"])
     check("ky 07 lay tu nhom 07..08, loc planDate", [r["pk"]["id"] for r in ca.api_po(s, "FAC01", "2026-07-01",
                                                                                      "2026-07-31")] == [9])
     # nhom 07..08 chup lai MUON hon, thieu pk 3 -> lay nhom nay (moi nhat), KHONG hop voi nhom 08

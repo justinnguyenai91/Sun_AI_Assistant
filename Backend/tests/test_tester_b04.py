@@ -41,11 +41,13 @@ def check(name, cond):
         print("SAI ", name)
 
 
-def write_rec(root, folder, name, path, params, data, recorded="2026-09-18T02:00:00Z", status=200, raw=None):
+def write_rec(root, folder, name, path, params, data, recorded="2026-09-18T02:00:00Z", status=200, raw=None,
+              **extra):
     d = os.path.join(root, folder)
     os.makedirs(d, exist_ok=True)
     rec = {"status": status, "path": path, "method": "GET", "params": params, "recorded_at": recorded,
            "body": json.dumps({"statusCode": "success", "data": data})}
+    rec.update(extra)
     if recorded is None:
         del rec["recorded_at"]
     with gzip.open(os.path.join(d, name + ".json.gz"), "wt", encoding="utf-8") as f:
@@ -349,6 +351,82 @@ try:
         check("lan chup moi nhat phan trang sai -> CantCheck", False)
     except ca.CantCheck as e:
         check("lan chup moi nhat phan trang sai -> CantCheck neu ro (%s)" % e, "phan trang sai" in str(e))
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ---- tester B04e: job chay lai trong <= 60 phut roi chet do (ghi de trang 0, trang 1 con cua lan truoc)
+D0 = lambda rows, page, total: paged(rows, page, total)  # noqa: E731
+for keep_old in (False, True):
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        if keep_old:  # dem 18/09 du trang, ten file rieng
+            write_rec(t, "TMS", "n1_p0", PO, P8(0), D0([po_row(1)], 0, 2), recorded=N1)
+            write_rec(t, "TMS", "n1_p1", PO, P8(1), D0([po_row(2)], 1, 2), recorded="2026-09-18T02:00:03Z")
+        write_rec(t, "TMS", "p0", PO, P8(0), D0([po_row(1)], 0, 2), recorded=N2)
+        write_rec(t, "TMS", "p1", PO, P8(1), D0([po_row(2)], 1, 2), recorded="2026-09-19T02:00:03Z")
+        # chay lai 02:30: MES chen dong 9 len dau -> trang 0 moi day dong 2 sang trang 1, roi chet (ghi de p0)
+        write_rec(t, "TMS", "p0", PO, P8(0), D0([po_row(9), po_row(1)], 0, 2), recorded="2026-09-19T02:30:00Z")
+        try:
+            got, used = ids_of(t)
+            check("chay lai 30' chet do: khong tron trang 0 moi + trang 1 cu (keep_old=%s, lay %s %s)"
+                  % (keep_old, got, used), keep_old and got == [(1, 10), (2, 10)] and N1 in used[0]
+                  and "khong tin duoc" in used[0])
+        except ca.CantCheck as e:
+            check("chay lai 30' chet do, khong con dem cu -> ma 2 neu ly do (keep_old=%s): %s" % (keep_old, e),
+                  not keep_old and "khong tin duoc" in str(e))
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+# ---- thu muc con theo dem: <root>/<nha may>/<YYYY-MM-DD>/ = mot lan chup (du chup cach nhau < 60 phut)
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS/2026-09-18", "k0", PO, P8(0), D0([po_row(1)], 0, 2), recorded="2026-09-18T02:00:00Z")
+    write_rec(t, "TMS/2026-09-18", "k1", PO, P8(1), D0([po_row(2)], 1, 2), recorded="2026-09-18T02:00:05Z")
+    write_rec(t, "TMS/2026-09-19", "k0", PO, P8(0), D0([po_row(1), po_row(3)], 0, 1), recorded="2026-09-18T02:10:00Z")
+    try:
+        got, used = ids_of(t)
+        check("thu muc theo dem: moi thu muc mot lan chup, lay dem 19 (%s %s)" % (got, used),
+              got == [(1, 10), (3, 10)] and "TMS/2026-09-19/k0.json.gz" in used[0])
+    except ca.CantCheck as e:
+        check("thu muc theo dem -> phai doc duoc: %s" % e, False)
+    # dem 19 chup do (thieu trang) -> dung dem 18 nguyen ven
+    write_rec(t, "TMS/2026-09-19", "k0", PO, P8(0), D0([po_row(1, plan=55)], 0, 2), recorded="2026-09-18T02:10:00Z")
+    try:
+        got, used = ids_of(t)
+        check("thu muc dem 19 thieu trang -> dem 18 nguyen ven (%s %s)" % (got, used),
+              got == [(1, 10), (2, 10)] and "TMS/2026-09-18/k0.json.gz" in used[0] and "thieu trang" in used[0])
+    except ca.CantCheck as e:
+        check("thu muc dem 19 thieu trang -> phai dung dem 18: %s" % e, False)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ---- run_id trong ban ghi: cung run_id = mot lan chup (bo phang, ten file rieng, cach nhau < 60 phut)
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "r1_p0", PO, P8(0), D0([po_row(1)], 0, 2), recorded=N1, run_id="r1")
+    write_rec(t, "TMS", "r1_p1", PO, P8(1), D0([po_row(2)], 1, 2), recorded="2026-09-18T02:00:04Z", run_id="r1")
+    write_rec(t, "TMS", "r2_p0", PO, P8(0), D0([po_row(1), po_row(3)], 0, 1), recorded="2026-09-18T02:20:00Z",
+              run_id="r2")
+    try:
+        got, used = ids_of(t)
+        check("run_id: r2 la lan chup rieng, du trang, moi nhat (%s %s)" % (got, used),
+              got == [(1, 10), (3, 10)] and "r2_p0" in used[0])
+    except ca.CantCheck as e:
+        check("run_id -> phai tach lan chup: %s" % e, False)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ---- POST cung duong dan / tham so, KHAC body (ten file co bam body) -> hai nhom, khong ghep trang
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    q = [["from", "2026-08-01"], ["to", "2026-08-31"]]
+    write_rec(t, "TMS", "postA", PO, q, D0([po_row(1)], 0, 2), method="POST")
+    write_rec(t, "TMS", "postB", PO, q, D0([po_row(2)], 1, 2), method="POST")
+    try:
+        got, used = ids_of(t)
+        check("POST khac body bi ghep thanh mot nhom du trang (%s)" % got, False)
+    except ca.CantCheck as e:
+        check("POST khac body -> hai nhom rieng, thieu trang -> ma 2 (%s)" % e, "thieu trang" in str(e))
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
