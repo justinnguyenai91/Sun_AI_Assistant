@@ -342,12 +342,24 @@ check("loss gom ma ca la ve ca 1 giong scan",
 # B03f1: lich lam viec (mau so OEE) va kiem tra nhap kho
 _cal = re.sub(r"\s+", " ", _code_of("core_50_calendar.sql"))
 _cal_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_50_calendar.sql"), encoding="utf-8").read().lower())
-check("cal loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;()]*);", _cal)] == [":cal_filter"])
-check("cal nguon la summary, KHONG phai t_md_work_calendar",
-      "from public.t_md_work_calendar_summary c" in _cal and not re.search(r"t_md_work_calendar\b(?!_)", _cal)
+# B03v3: bang dung bang MOT cau CTE (chia bo, noi ban khai) -> :cal_filter nam o CTE goc c0, dung mot lan
+check("cal loc bang bien psql", _cal.count(":cal_filter") == 1 and "where :cal_filter ), rc as (" in _cal
+      and "from public.t_md_work_calendar_summary c left join" in _cal)
+# B03v3: t_md_work_calendar (ban khai) CHI de biet bo doan do ban khai nao sinh -> khung ca; dong van tu summary
+check("cal nguon la summary, t_md_work_calendar chi de noi ban khai",
+      "from public.t_md_work_calendar_summary c" in _cal
+      and len(re.findall(r"t_md_work_calendar\b(?!_)", _cal)) == 3
+      and "left join public.t_md_work_calendar w on w.process_id = p.process_id" in _cal
+      and "left join public.t_md_work_calendar w on w.i_work_calendar_id = b.batch" in _cal
       and bc.FACT_SOURCE["fact_work_calendar"] == ("t_md_work_calendar_summary", "c"))
-# Ca chia nhieu doan: (process, ngay, ca, loai) KHONG duy nhat -> khong duoc DISTINCT/GROUP BY mat doan
-check("cal khong gom doan (khong distinct/group by)", not re.search(r"\bdistinct\b|\bgroup\s+by\b", _cal))
+# Ca chia nhieu doan: (process, ngay, ca, loai) KHONG duy nhat -> khong duoc DISTINCT/GROUP BY mat doan. B03v3: gom
+# chi o CTE phu (bo doan, ban khai, ca khai lap, mau form 11), ket qua noi lai MOT-MOT theo rid cua dong goc
+_cal_out = _cal[_cal.rindex("select c7.factory"):]
+_cal_out = _cal_out[:_cal_out.index(";") + 1]
+check("cal khong gom doan (cau ngoai khong distinct/group by, noi lai theo rid)",
+      not re.search(r"\bdistinct\b|\bgroup\s+by\b|\bjoin\b", _cal_out) and _cal_out.rstrip().endswith("from c7;")
+      and "row_number() over () as rid" in _cal and "from c0 join fx on fx.rid = c0.rid )" in _cal
+      and "left join fr on" in _cal and "left join keep k on" in _cal and "left join pa on" in _cal)
 check("cal so phut tu giay cua MES", "c.work_time::numeric / 60 as minutes" in _cal
       and "c.rest_time::numeric / 60 as rest_minutes" in _cal and "c.over_time::numeric / 60 as over_minutes" in _cal)
 check("cal date tu work_date, shift/i_type nguyen ban", "c.work_date::date as date" in _cal
@@ -361,7 +373,9 @@ check("cal noi line qua process", "p.process_id = c.process_id and p.i_factory_c
 # Lich o muc PROCESS: cong moi process cua line la nhan mau so OEE -> phai ghi ro trong SQL
 check("cal ghi ro lich muc process, cong theo line se nhan mau so",
       "muc process" in _cal_all and "nhan mau so oee" in _cal_all)
-check("cal khong lay nhat ky nguoi khai", not re.search(r"i_usr_log|i_dte_log", _cal))
+# B03v3: i_dte_log_i (gio ghi doan / ban khai) chi dung ben trong de chia bo, khong ra cot
+check("cal khong lay nhat ky nguoi khai",
+      not re.search(r"i_usr_log|i_dte_log_u", _cal) and not re.search(r"log_i|\bwt\b|\brid\b", _cal_out))
 check("cal: khoa/ngay/ca/phut/is_valid bat buoc, calendar_type va line_code KHONG",
       {"src_id", "date", "shift", "minutes", "is_valid"} <= set(bc.FACT_NOT_NULL["fact_work_calendar"])
       and not {"calendar_type", "line_code"} & set(bc.FACT_NOT_NULL["fact_work_calendar"])

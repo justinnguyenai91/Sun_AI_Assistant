@@ -974,6 +974,28 @@ CREATE TABLE public.t_md_work_calendar_summary (
 
 
 --
+-- Name: t_md_work_calendar; Type: TABLE; Schema: public; Owner: -
+-- (B03v3: ban khai lich — work_form_id -> t_md_shift_info cho khung ca; cot theo raw 20/09)
+--
+
+CREATE TABLE public.t_md_work_calendar (
+    i_work_calendar_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    work_date character varying(255),
+    process_id bigint,
+    pr_i_factory_code character varying(255),
+    work_form_id bigint,
+    work_form_factory_code character varying(255)
+);
+
+
+--
 -- Name: t_inspection_gr_result; Type: TABLE; Schema: public; Owner: -
 --
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v, B03v3 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -162,6 +162,27 @@ LINE_MIN_TABLE = "fact_line_work_minutes"
 LINE_MIN_DAY = 24 * 60
 # So phut lam tron truoc khi so doc lap: core cong tung doan work_time/60, phep doc lap chia tong -> khac chu so cuoi
 LINE_MIN_ROUND = 6
+# B03v3: luat sua lich trong kho (chu san pham 26/09, core_50). Moi gia tri fix_rule khac cac ten nay -> --check SAI.
+# khai_lap_bo = ca khai lap (giu bo cua ban khai sau cung co khung that, bo khac excluded); tms_d001005_2024 = mau
+# 3 doan sai cua form 11 (TMS 2024) dung lai 18:00-06:00; djvn_khung_0000 = bo sinh tu khung 00:00-00:00 dung lai
+# theo khung chuan 12 gio.
+CAL_FIX_RULES = ("khai_lap_bo", "tms_d001005_2024", "djvn_khung_0000")
+# Chi dung cho phep tinh lai DOC LAP o --check (core_50 viet hang rieng trong SQL): hai doan cung ca ghi cach nhau QUA
+# so giay nay la hai lan MES sinh lich khac nhau (raw 20/09: trong mot lan < 0,5 giay, giua hai lan >= 5 giay)
+CAL_BATCH_GAP_SECS = 1
+# Ban khai cua mot phan doan: ghi truoc doan dau toi da / sau doan cuoi toi da nay giay (MES cu ghi ban khai truoc
+# doan — raw 20/09 TMS 374 bo; MES moi ghi sau: DJVN khai hang loat cham toi 16,7 giay, TMS toi 30,33 giay — 30 giay
+# cu de mo coi 6 phan TMS, tester B03v3 vong 2). Chi phep doc lap dung, core_50 viet hang rieng.
+CAL_LINK_BEFORE_SECS = 1
+CAL_LINK_AFTER_SECS = 60
+# Phep tinh lai doc lap noi phan doan <-> ban khai tren khoa (process, ngay, ca, phan) ma planner uoc 1 dong -> chon
+# nested loop 74k x 29k dong (TMS raw 20/09: > 10 phut, qua CHECK_STATEMENT_TIMEOUT). Tat nested loop cho rieng phien
+# kiem: hash join ~2 giay. Chi la goi y ke hoach, khong doi ket qua.
+CAL_CHECK_PLAN = "SET enable_nestloop = off; "
+# Gio VN = UTC + 7 (lich TMS tu 2025-02, toan bo DJVN, scan_time); lich cu TMS (start_at NULL) da la gio VN
+VN_UTC_HOURS = 7
+# Khung chuan 12 gio cua hai luat dung lai: (o, phut tu moc bat dau, phut ket thuc, phut nghi cuoi doan) -> 660 phut
+CAL_STD_SLOTS = ((1, 0, 270, 30), (2, 270, 510, 30), (3, 510, 720, 0))
 # fact_inspection (B03f1): kiem hang truoc khi nhap kho. B03f2b-2: moi lan kiem la theo ke hoach nhap hoac theo nhan
 INSP_TABLE = "fact_inspection"
 INSP_KINDS = ("plan", "label")
@@ -485,7 +506,10 @@ FACT_NOT_NULL = {
     LOSS_TABLE: ("src_id", "scope", "date", "shift", "minutes", "start_time", "end_time", "is_valid"),
     # lich: raw 20/09 0 dong thieu ngay/ca/process/so giay ca hai nguon -> thieu la MES doi cach ghi.
     # calendar_type KHONG o day (TMS 33.105 dong lich cu NULL), line_code cung khong (mo coi chi dem).
-    CAL_TABLE: ("src_id", "date", "shift", "process_id", "minutes", "rest_minutes", "over_minutes", "is_valid"),
+    # B03v3: excluded / fixed_is_valid NULL = doan bien mat khoi ca `WHERE` lan `WHERE NOT` cua mau so. fixed_* KHONG
+    # o day: doan bi loai co y de NULL.
+    CAL_TABLE: ("src_id", "date", "shift", "process_id", "minutes", "rest_minutes", "over_minutes", "is_valid",
+                "excluded", "fixed_is_valid"),
     # kiem tra: khoa + vat tu (B03f2b-2: raw 20/09 moi lan kiem ra vat tu qua ke hoach hoac nhan -> thieu la phep noi
     # gay / MES doi cach ghi). date/qty KHONG o day: raw TMS that co 1 dong khong moc kiem, khong so luong
     INSP_TABLE: ("src_id", "material_code"),
@@ -518,8 +542,9 @@ FACT_NOT_NULL = {
     CLAIM_TABLE: ("source", "src_id", "claim_before_go_live"),
     # gio lam line: khoa + so phut + co. line_code KHONG o day (line co trong danh muc thi luon co ma, nhung khong phai
     # khoa); co NULL = dong bien mat khoi ca `WHERE overlap` lan `WHERE NOT overlap`
+    # raw_minutes KHONG o day (B03v3): ca khong co doan tho hop le ma sau sua co thi tong tho la NULL co chu y
     LINE_MIN_TABLE: ("line_id", "date", "shift", "final_process_id", "minutes", "rest_minutes", "segments",
-                     "invalid_segments", "overlap", "over_24h"),
+                     "invalid_segments", "overlap", "over_24h", "fixed_segments", "night_scan_no_calendar"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -559,6 +584,13 @@ EXPECTED_TYPES = {
     "fact_work_calendar.over_minutes": frozenset({"numeric"}),
     "fact_work_calendar.date": frozenset({"date"}),
     "fact_work_calendar.is_valid": frozenset({"boolean"}),
+    # B03v3: so da sua (gio VN tren truc ngay san xuat)
+    "fact_work_calendar.fixed_start_at": frozenset({"timestamp without time zone"}),
+    "fact_work_calendar.fixed_end_at": frozenset({"timestamp without time zone"}),
+    "fact_work_calendar.fixed_minutes": frozenset({"numeric"}),
+    "fact_work_calendar.fixed_rest_minutes": frozenset({"numeric"}),
+    "fact_work_calendar.excluded": frozenset({"boolean"}),
+    "fact_work_calendar.fixed_is_valid": frozenset({"boolean"}),
     "fact_inspection.qty": frozenset({"numeric"}),
     "fact_inspection.sample_qty": frozenset({"numeric"}),
     "fact_inspection.ng_qty": frozenset({"numeric"}),
@@ -626,6 +658,9 @@ EXPECTED_TYPES = {
     "fact_line_work_minutes.invalid_segments": frozenset({"bigint"}),
     "fact_line_work_minutes.overlap": frozenset({"boolean"}),
     "fact_line_work_minutes.over_24h": frozenset({"boolean"}),
+    "fact_line_work_minutes.raw_minutes": frozenset({"numeric"}),
+    "fact_line_work_minutes.fixed_segments": frozenset({"bigint"}),
+    "fact_line_work_minutes.night_scan_no_calendar": frozenset({"boolean"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -1358,7 +1393,7 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
     if LOSS_TABLE in have:
         errs.extend(_check_loss(db, bad_type, stats))
     if CAL_TABLE in have:
-        errs.extend(_check_calendar(db, have, bad_type, stats))
+        errs.extend(_check_calendar(db, have, bad_type, stats, factory))
     if LINE_MIN_TABLE in have:
         errs.extend(_check_line_minutes(db, have, bad_type, stats, factory))
     if INSP_TABLE in have:
@@ -1731,10 +1766,12 @@ def _check_loss(db: str, bad_type: set, stats) -> list:
     return errs
 
 
-def _check_calendar(db: str, have: set, bad_type: set, stats) -> list:
-    """fact_work_calendar. Loi cua kho: src_id trung (join nhan dong), invalid_reason la. Con lai —
-    doan mo coi line, so giay am/qua 24 gio, do phu line x ngay — la tinh trang lich MES khai, chi dem:
-    DJVN khai lich chua du va chua dung thuc te (chu san pham 20/09), so OEE phai noi ro dieu do."""
+def _check_calendar(db: str, have: set, bad_type: set, stats, factory: str = "") -> list:
+    """fact_work_calendar. Loi cua kho: src_id trung (join nhan dong), invalid_reason la; B03v3: fix_rule la, lech
+    phep tinh lai doc lap luat sua lich (_cal_fix_check), ca da sua con doan vuot 06:00 hom sau hoac con chong gio.
+    Con lai — doan mo coi line, so giay am/qua 24 gio, do phu line x ngay, doan chua sua vuot 06:00 / chong gio — la
+    tinh trang lich MES khai, chi dem: DJVN khai lich chua du va chua dung thuc te (chu san pham 20/09), so OEE phai
+    noi ro dieu do."""
     errs = []
     r = _psql("SELECT count(*) - count(DISTINCT src_id) FROM %s.%s" % (SCHEMA, CAL_TABLE), db)[0]
     if int(r):
@@ -1790,54 +1827,237 @@ def _check_calendar(db: str, have: set, bad_type: set, stats) -> list:
         log.log(logging.INFO if cover[0] == cover[1] else logging.WARNING,
                 "  %s: %d/%d line x ngay co san luong co lich (%.1f%%)", CAL_TABLE, cover[0], cover[1],
                 100.0 * cover[0] / cover[1] if cover[1] else 100.0)
+    if factory:
+        errs.extend(_cal_fix_check(db, stats, factory))
     return errs
 
 
-def _line_min_keys_sql(factory: str) -> str:
-    """Tinh lai TUNG dong fact_line_work_minutes tu RAW (public.t_md_work_calendar_summary + t_md_process + t_md_line),
-    DOC LAP voi core_50/core_55 va fact_filter / CAL_FILTER / FACT_DATE: loc DELETED bang NOT IN trong CTE MATERIALIZED
-    (truoc ::date), moc go-live viet thang thanh chu DATE '...', hop le = work_time trong [0, 86400] tren so GIAY, tong
-    phut = tong giay / 60 (core: cong tung doan da chia), qua ngay = tong giay > 86400, chong gio bang tsrange (&&)
-    lech 0 / +1 / -1 ngay (core: so giay tren truc so). Danh muc line lay MOT dong moi khoa (DISTINCT ON).
-    EXCEPT ALL hai chieu tren moi cot (phut lam tron LINE_MIN_ROUND): khoa trung cung ra dong thua."""
+def _cal_fix_sql(factory: str) -> str:
+    """Chuoi CTE (khong co WITH) tinh lai luat sua lich B03v3 cho TUNG doan raw, DOC LAP voi core_50 va fact_filter /
+    CAL_FILTER / FACT_DATE; CTE cuoi `fx` (id, pid, pf, d, sh, wt, rt, ok, rule, excl, fs, fe, fm, frm, fok). Viet khac
+    core: loc DELETED bang NOT IN trong CTE MATERIALIZED truoc ::date, moc go-live la chu DATE '...', phan doan theo epoch
+    giay (CAL_BATCH_GAP_SECS) + ban khai gan nhat truoc doan (core: dem so ban khai), ban khai cua phan bang row_number
+    tren khoang cach giay (CAL_LINK_BEFORE_SECS / CAL_LINK_AFTER_SECS; core: DISTINCT ON tren interval), form co ma ca qua
+    bang dem (core: EXISTS), khung bang count FILTER (core: bool_or),
+    mau form 11 bang chuoi gio noi lai (core: so tung cap), gio VN bang make_interval + mod epoch (core: cong time),
+    khung chuan tu CAL_STD_SLOTS (core: VALUES trong SQL)."""
     d = go_live_date(factory)
     since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
     return (
-        "WITH r AS MATERIALIZED (SELECT i_work_calendar_summary_id AS id, process_id AS pid, pr_i_factory_code AS pf, "
-        "work_date AS wd, i_shift_code AS sh, start_time AS st, end_time AS et, work_time AS wt, rest_time AS rt "
+        "r AS MATERIALIZED (SELECT i_work_calendar_summary_id AS id, process_id AS pid, pr_i_factory_code AS pf, "
+        "work_date AS wd, i_shift_code AS sh, start_time AS st, end_time AS et, work_time AS wt, rest_time AS rt, "
+        "i_dte_log_i AS lg, (i_start_date_time IS NOT NULL) AS utc, row_number() OVER () AS rn "
         "FROM public.t_md_work_calendar_summary WHERE i_state NOT IN ('DELETED')), "
-        "x AS (SELECT r.id, r.pid, r.pf, r.wd::date AS d, r.sh, r.st, r.et, r.wt, r.rt FROM r), "
-        "w AS (SELECT x.id, x.pid, x.pf, x.d, x.sh, x.st, x.et, x.wt, x.rt FROM x {since}), "
-        "fp AS (SELECT process_id AS pid, i_factory_code AS pf, i_code AS pc, line_id AS lid, line_i_factory_code AS lf "
-        "FROM public.t_md_process WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_factory_code = {f}), "
-        "li AS (SELECT DISTINCT ON (line_id, i_factory_code) line_id AS lid, i_factory_code AS lf, i_code AS lc "
-        "FROM public.t_md_line ORDER BY line_id, i_factory_code, i_code), "
-        "j AS (SELECT w.id, li.lid, li.lc, w.d, w.sh, fp.pid, fp.pc, w.wt::numeric AS wt, w.rt::numeric AS rt, "
-        # Thieu gio -> tr NULL (khong xet chong, nhu core). tsrange(NULL, NULL) la khoang VO HAN -> se chong moi doan
-        "(w.wt::numeric BETWEEN 0 AND 86400) AS ok, CASE WHEN w.st IS NOT NULL AND w.et IS NOT NULL THEN "
-        "tsrange(DATE '2000-01-02' + w.st, DATE '2000-01-02' + w.st + (w.et - w.st) "
-        "+ CASE WHEN w.et > w.st THEN interval '0' ELSE interval '1 day' END) END AS tr "
-        "FROM w JOIN fp ON fp.pid = w.pid AND fp.pf = w.pf JOIN li ON li.lid = fp.lid AND li.lf = fp.lf), "
-        "o AS (SELECT DISTINCT a.lid, a.d, a.sh, a.pid FROM j a JOIN j b ON b.lid = a.lid AND b.d = a.d AND b.sh = a.sh "
-        "AND b.pid = a.pid AND a.id < b.id WHERE a.ok AND b.ok AND (a.tr && b.tr "
-        "OR a.tr && tsrange(lower(b.tr) + interval '1 day', upper(b.tr) + interval '1 day') "
-        "OR a.tr && tsrange(lower(b.tr) - interval '1 day', upper(b.tr) - interval '1 day'))), "
-        "g AS (SELECT j.lid, min(j.lc) AS lc, j.d, j.sh, j.pid, min(j.pc) AS pc, "
-        "round(sum(j.wt) FILTER (WHERE j.ok) / 60, {rd}) AS m, round(sum(j.rt) FILTER (WHERE j.ok) / 60, {rd}) AS rm, "
-        "count(*) FILTER (WHERE j.ok) AS n, count(*) FILTER (WHERE NOT j.ok) AS ni, "
-        "sum(j.wt) FILTER (WHERE j.ok) > 86400 AS o24 FROM j GROUP BY j.lid, j.d, j.sh, j.pid "
-        "HAVING count(*) FILTER (WHERE j.ok) > 0), "
-        "k AS (SELECT g.lid, g.lc, g.d, g.sh, g.pid, g.pc, g.m, g.rm, g.n, g.ni, (o.lid IS NOT NULL) AS ov, g.o24 FROM g "
-        "LEFT JOIN o ON o.lid = g.lid AND o.d = g.d AND o.sh = g.sh AND o.pid = g.pid), "
-        "c AS (SELECT line_id AS lid, line_code AS lc, date AS d, shift AS sh, final_process_id AS pid, "
-        "final_process_code AS pc, round(minutes, {rd}) AS m, round(rest_minutes, {rd}) AS rm, segments AS n, "
-        "invalid_segments AS ni, overlap AS ov, over_24h AS o24 FROM {s}.{t}), "
+        "x AS (SELECT r.*, r.wd::date AS d FROM r), "
+        "w AS (SELECT x.* FROM x {since}), "
+        # Phan: mo moi khi cach doan truoc qua nguong HOAC ban khai gan nhat ghi truoc doan nay da ghi tu doan truoc
+        # tro di (= co ban khai xen giua; core: dem so ban khai)
+        "bw AS (SELECT w.rn, max(cw.i_dte_log_i) AS wtruoc FROM w LEFT JOIN public.t_md_work_calendar cw "
+        "ON cw.process_id = w.pid AND cw.pr_i_factory_code = w.pf AND cw.work_date = w.wd AND cw.i_dte_log_i < w.lg "
+        "GROUP BY w.rn), "
+        "w1 AS (SELECT w.*, CASE WHEN extract(epoch FROM w.lg) - lag(extract(epoch FROM w.lg)) OVER o > {gap} "
+        "OR bw.wtruoc >= lag(w.lg) OVER o THEN 1 ELSE 0 END AS jump FROM w JOIN bw ON bw.rn = w.rn "
+        "WINDOW o AS (PARTITION BY w.pid, w.d, w.sh ORDER BY w.lg, w.id, w.rn)), "
+        "w2 AS (SELECT w1.*, sum(w1.jump) OVER (PARTITION BY w1.pid, w1.d, w1.sh ORDER BY w1.lg, w1.id, w1.rn "
+        "ROWS UNBOUNDED PRECEDING) AS ph FROM w1), "
+        "pt AS (SELECT pid, pf, wd, d, sh, ph, min(lg) AS t0, max(lg) AS t1 FROM w2 GROUP BY pid, pf, wd, d, sh, ph), "
+        "fs AS (SELECT i_work_form_id AS form, work_form_factory_code AS formf, i_code AS sh, count(*) AS n "
+        "FROM public.t_md_shift_info WHERE i_state NOT IN ('DELETED') GROUP BY i_work_form_id, work_form_factory_code, "
+        "i_code), "
+        # Ban khai cua phan: ghi truoc doan dau <= {before} giay hoac sau doan cuoi <= {after} giay; form co ma ca truoc,
+        # roi khoang cach giay nho nhat, roi ban khai con song (cach deu thi ban da xoa khong thang chi vi id nho), roi
+        # id nho (core: DISTINCT ON + interval + IS DISTINCT FROM)
+        "bk0 AS (SELECT pt.pid, pt.d, pt.sh, pt.ph, cw.i_work_calendar_id AS wid, count(fs.n) OVER (PARTITION BY pt.pid, "
+        "pt.d, pt.sh, pt.ph) AS n_dung, row_number() OVER (PARTITION BY pt.pid, pt.d, pt.sh, pt.ph ORDER BY "
+        "(fs.n IS NOT NULL) DESC, greatest(extract(epoch FROM pt.t0 - cw.i_dte_log_i), extract(epoch FROM "
+        "cw.i_dte_log_i - pt.t1)), CASE WHEN coalesce(cw.i_state, '') NOT IN ('DELETED') THEN 0 ELSE 1 END, "
+        "cw.i_work_calendar_id) AS rk FROM pt LEFT JOIN public.t_md_work_calendar cw "
+        "ON cw.process_id = pt.pid AND cw.pr_i_factory_code = pt.pf AND cw.work_date = pt.wd "
+        "AND (extract(epoch FROM pt.t0 - cw.i_dte_log_i) BETWEEN 0 AND {before} "
+        "OR extract(epoch FROM cw.i_dte_log_i - pt.t1) BETWEEN 0 AND {after}) "
+        "LEFT JOIN fs ON fs.form = cw.work_form_id AND fs.formf = cw.work_form_factory_code AND fs.sh = pt.sh), "
+        "bk AS (SELECT * FROM bk0 WHERE rk = 1), "
+        # Bo = ban khai; phan mo coi la bo rieng (so am)
+        "w2b AS (SELECT w2.*, coalesce(bk.wid, -1 - w2.ph) AS bo FROM w2 JOIN bk ON bk.pid = w2.pid AND bk.d = w2.d "
+        "AND bk.sh = w2.sh AND bk.ph = w2.ph), "
+        "bt AS (SELECT pid, d, sh, bo, count(*) AS nseg FROM w2b GROUP BY pid, d, sh, bo), "
+        "kh AS (SELECT bt.pid, bt.d, bt.sh, bt.bo, bt.nseg, cw.i_dte_log_i AS wlog, "
+        "count(si.i_shift_info_id) FILTER (WHERE si.start_time <> si.end_time) > 0 AS thatt, "
+        "count(si.i_shift_info_id) FILTER (WHERE si.start_time = time '00:00' AND si.end_time = time '00:00') > 0 "
+        "AS khong FROM bt LEFT JOIN public.t_md_work_calendar cw ON cw.i_work_calendar_id = bt.bo "
+        "AND cw.process_id = bt.pid LEFT JOIN public.t_md_shift_info si "
+        "ON cw.i_state NOT IN ('DELETED') AND si.i_work_form_id = cw.work_form_id "
+        "AND si.work_form_factory_code = cw.work_form_factory_code "
+        "AND si.i_code = bt.sh AND si.i_state NOT IN ('DELETED') GROUP BY bt.pid, bt.d, bt.sh, bt.bo, bt.nseg, "
+        "cw.i_dte_log_i), "
+        "kh2 AS (SELECT kh.*, count(*) OVER (PARTITION BY kh.pid, kh.d, kh.sh) AS nbo, row_number() OVER (PARTITION BY "
+        "kh.pid, kh.d, kh.sh ORDER BY kh.thatt DESC, kh.wlog DESC NULLS LAST, kh.bo DESC) AS thu FROM kh), "
+        "giu AS (SELECT pid, d, sh, bo FROM kh2 WHERE nbo > 1 AND thatt AND thu = 1), "
+        "w3 AS (SELECT w2.*, kh2.nseg, (kh2.khong AND NOT kh2.thatt) AS z, (g.pid IS NOT NULL) AS lap, "
+        "(g.pid IS NOT NULL AND g.bo <> w2.bo) AS loai, "
+        "w2.st + make_interval(hours => CASE WHEN w2.utc THEN {tz} ELSE 0 END) AS vst, "
+        "w2.et + make_interval(hours => CASE WHEN w2.utc THEN {tz} ELSE 0 END) AS vet "
+        "FROM w2b w2 LEFT JOIN kh2 ON kh2.pid = w2.pid AND kh2.d = w2.d AND kh2.sh = w2.sh AND kh2.bo = w2.bo "
+        "LEFT JOIN giu g ON g.pid = w2.pid AND g.d = w2.d AND g.sh = w2.sh), "
+        "pa AS (SELECT pid, d, sh FROM w3 WHERE NOT loai AND sh = 'D001005' GROUP BY pid, d, sh HAVING "
+        "count(*) = 3 AND string_agg(left(vst::text, 5) || '-' || left(vet::text, 5), '|' ORDER BY vst, vet) "
+        "= '14:45-22:30|18:00-14:45|22:30-06:00'), "
+        "w4 AS (SELECT w3.*, CASE WHEN w3.loai THEN 'khai_lap_bo' WHEN pa.pid IS NOT NULL THEN 'tms_d001005_2024' "
+        "WHEN w3.z AND w3.nseg = 3 AND w3.sh IN ('D001001', 'D001004', 'D001002', 'D001005') THEN 'djvn_khung_0000' "
+        "WHEN w3.lap THEN 'khai_lap_bo' END AS rule, "
+        "CASE WHEN pa.pid IS NOT NULL THEN CASE left(w3.vst::text, 5) WHEN '14:45' THEN 1 WHEN '22:30' THEN 2 "
+        "WHEN '18:00' THEN 3 END ELSE row_number() OVER (PARTITION BY w3.pid, w3.d, w3.sh, w3.bo ORDER BY w3.id) END AS o, "
+        "w3.d + CASE WHEN w3.sh IN ('D001002', 'D001005') THEN interval '18 hours' ELSE interval '6 hours' END AS goc "
+        "FROM w3 LEFT JOIN pa ON pa.pid = w3.pid AND pa.d = w3.d AND pa.sh = w3.sh), "
+        "w5 AS (SELECT w4.*, (w4.rule IN ('tms_d001005_2024', 'djvn_khung_0000')) AS dung, sl.a, sl.b, sl.n, "
+        "mod(extract(epoch FROM w4.vst) + 64800, 86400) AS p, "
+        "extract(epoch FROM w4.et - w4.st) + CASE WHEN w4.et > w4.st THEN 0 ELSE 86400 END AS dur "
+        "FROM w4 LEFT JOIN (VALUES {slots}) AS sl (o, a, b, n) ON sl.o = w4.o), "
+        "w6 AS (SELECT w5.id, w5.pid, w5.pf, w5.d, w5.sh, w5.wt, w5.rt, (w5.wt::numeric BETWEEN 0 AND 86400) AS ok, "
+        "w5.rule, w5.loai AS excl, "
+        "CASE WHEN w5.loai THEN NULL WHEN w5.dung THEN w5.goc + make_interval(mins => w5.a) "
+        "ELSE w5.d + time '06:00' + make_interval(secs => w5.p::float8) END AS fs, "
+        "CASE WHEN w5.loai THEN NULL WHEN w5.dung THEN w5.goc + make_interval(mins => w5.b) "
+        "ELSE w5.d + time '06:00' + make_interval(secs => (w5.p + w5.dur)::float8) END AS fe, "
+        "CASE WHEN w5.loai THEN NULL WHEN w5.dung THEN (w5.b - w5.a - w5.n)::numeric ELSE w5.wt::numeric / 60 END AS fm, "
+        "CASE WHEN w5.loai THEN NULL WHEN w5.dung THEN w5.n::numeric ELSE w5.rt::numeric / 60 END AS frm FROM w5), "
+        "fx AS (SELECT w6.*, coalesce(NOT w6.excl AND w6.fm >= 0 AND w6.fm <= 1440, false) AS fok FROM w6)"
+        .format(since=since, gap=CAL_BATCH_GAP_SECS, tz=VN_UTC_HOURS, before=CAL_LINK_BEFORE_SECS,
+                after=CAL_LINK_AFTER_SECS,
+                slots=", ".join("(%d, %d, %d, %d)" % s for s in CAL_STD_SLOTS)))
+
+
+def _cal_fix_keys_sql(factory: str) -> str:
+    """So TUNG doan cua fact_work_calendar (src_id, fix_rule, excluded, fixed_start_at, fixed_end_at, fixed_minutes,
+    fixed_rest_minutes, fixed_is_valid) voi _cal_fix_sql: EXCEPT ALL hai chieu, phut lam tron LINE_MIN_ROUND."""
+    return (
+        "WITH " + _cal_fix_sql(factory) + ", "
+        "k AS (SELECT fx.id, fx.rule, fx.excl, fx.fs, fx.fe, round(fx.fm, {rd}) AS fm, round(fx.frm, {rd}) AS frm, "
+        "fx.fok FROM fx), "
+        "c AS (SELECT src_id AS id, fix_rule AS rule, excluded AS excl, fixed_start_at AS fs, fixed_end_at AS fe, "
+        "round(fixed_minutes, {rd}) AS fm, round(fixed_rest_minutes, {rd}) AS frm, fixed_is_valid AS fok FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(since=since, f=lr._lit(factory), rd=LINE_MIN_ROUND, s=SCHEMA, t=LINE_MIN_TABLE, n=STOCK_KEY_SHOW,
-                cols=_show_cols("lid, lc, d, sh, pid, pc, m, rm, n, ni, ov, o24")))
+        .format(rd=LINE_MIN_ROUND, s=SCHEMA, t=CAL_TABLE, n=STOCK_KEY_SHOW,
+                cols=_show_cols("id, rule, excl, fs, fe, fm, frm, fok")))
+
+
+def _cal_fix_check(db: str, stats, factory: str) -> list:
+    """B03v3 — luat sua lich trong kho. SAI khi: fix_rule ngoai CAL_FIX_RULES; lech phep tinh lai doc lap tung doan;
+    ca da sua (co doan fix_rule) con doan dung duoc vuot 06:00 hom sau hoac con hai doan dung duoc chong gio (tren
+    fixed_start_at/fixed_end_at). Log: so ca da sua theo tung fix_rule (MES con sinh loi khong), so doan bi loai, va
+    so ca CHUA sua con vuot 06:00 / chong gio (tinh trang lich MES, chi dem)."""
+    errs = []
+    t = CAL_TABLE
+    rules = {}
+    for row in _psql("SELECT coalesce(fix_rule, '<NULL>') || '|' || count(DISTINCT (process_id, date, shift)) || '|' "
+                     "|| count(*) || '|' || count(*) FILTER (WHERE excluded) FROM %s.%s WHERE fix_rule IS NOT NULL "
+                     "OR excluded GROUP BY fix_rule ORDER BY 1" % (SCHEMA, t), db):
+        name, n_ca, n_seg, n_ex = row.split("|")
+        rules[name] = (int(n_ca), int(n_seg), int(n_ex))
+    odd = sorted(set(rules) - set(CAL_FIX_RULES))
+    if odd:
+        errs.append("%s co fix_rule la: %s" % (t, ", ".join(odd)))
+    rows = _psql(CAL_CHECK_PLAN + _cal_fix_keys_sql(factory), db)
+    head = rows[0].split("|")
+    diff = (int(head[1]), int(head[2]))
+    if diff != (0, 0):
+        only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+        only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+        errs.append("%s lech phep tinh lai doc lap luat sua lich (src_id:fix_rule:excluded:fixed_start_at:fixed_end_at:"
+                    "fixed_minutes:fixed_rest_minutes:fixed_is_valid): %d dong chi co o core%s; %d dong chi co o raw%s"
+                    % (t, diff[0], " (%s)" % ", ".join(only_core) if only_core else "", diff[1],
+                       " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    # Truc ngay san xuat: doan dung duoc phai ket thuc truoc 06:00 hom sau; chong gio xet tren cung truc
+    r = _psql("WITH s AS (SELECT src_id, process_id, date, shift, fixed_start_at AS fs, fixed_end_at AS fe, "
+              "fixed_end_at > date + time '06:00' + interval '1 day' AS vuot FROM {s}.{t} WHERE fixed_is_valid), "
+              "fc AS (SELECT DISTINCT process_id, date, shift FROM {s}.{t} WHERE fix_rule IS NOT NULL), "
+              "v AS (SELECT DISTINCT process_id, date, shift FROM s WHERE vuot), "
+              "o AS (SELECT DISTINCT a.process_id, a.date, a.shift FROM s a JOIN s b ON b.process_id = a.process_id "
+              "AND b.date = a.date AND b.shift = a.shift AND b.src_id > a.src_id WHERE a.fs < b.fe AND b.fs < a.fe) "
+              "SELECT (SELECT count(*) FROM v) || '|' || (SELECT count(*) FROM v JOIN fc USING (process_id, date, shift)) "
+              "|| '|' || (SELECT count(*) FROM o) || '|' || (SELECT count(*) FROM o JOIN fc USING (process_id, date, shift))"
+              .format(s=SCHEMA, t=t), db)[0].split("|")
+    cross, cross_fixed, ov, ov_fixed = (int(x) for x in r)
+    if cross_fixed:
+        errs.append("%s %d ca da sua con doan vuot 06:00 hom sau" % (t, cross_fixed))
+    if ov_fixed:
+        errs.append("%s %d ca da sua con doan chong gio" % (t, ov_fixed))
+    # Ghep phan doan <-> ban khai (tester B03v3): phan khong co ban khai nao trong cua so, va phan co >= 2 ban khai cung
+    # form chua ma ca trong cua so (chon theo khoang cach — mo ho, can xem neu lai la ca khai lap)
+    r = _psql(CAL_CHECK_PLAN + "WITH " + _cal_fix_sql(factory) + " SELECT count(*) || '|' || count(*) FILTER (WHERE "
+              "wid IS NULL) || '|' || count(*) FILTER (WHERE n_dung > 1) FROM bk", db)[0].split("|")
+    link = (int(r[0]), int(r[1]), int(r[2]))
+    log.info("  %s ghep phan doan <-> ban khai: %d phan, %d khong ghep duoc (mo coi), %d mo ho (>= 2 ban khai co ma ca)",
+             t, *link)
+    fixed = {k: v for k, v in rules.items() if k in CAL_FIX_RULES}
+    log.info("  %s luat sua lich (B03v3), moi process: %s; lech doc lap %d/%d", t,
+             ", ".join("%s %d ca / %d doan (loai %d)" % (k, v[0], v[1], v[2]) for k, v in sorted(fixed.items()))
+             or "khong ca nao", diff[0], diff[1])
+    if cross or ov:
+        log.warning("  %s ca CHUA sua van con: %d ca co doan vuot 06:00 hom sau, %d ca co doan chong gio (lich MES, "
+                    "chi dem)", t, cross - cross_fixed, ov - ov_fixed)
+    if stats is not None:
+        stats.update(cal_fix_rules=fixed, cal_fix_diff=diff, cal_fix_cross_0600=(cross, cross_fixed),
+                     cal_fix_overlap=(ov, ov_fixed), cal_fix_link=link)
+    return errs
+
+
+def _line_min_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG dong fact_line_work_minutes tu RAW (public.t_md_work_calendar_summary + t_md_work_calendar +
+    t_md_shift_info + t_md_process + t_md_line + t_production_scan + t_md_work_station), DOC LAP voi core_50/core_55 va
+    fact_filter / CAL_FILTER / SCAN_FILTER / FACT_DATE: luat sua lich qua _cal_fix_sql (so da sua tung doan), tong phut
+    da sua tren fok, tong tho = tong giay work_time hop le / 60 (core: cong tung doan da chia), chong gio bang tsrange
+    (&&) tren (fs, fe) (core: so moc), quet dem tu raw t_production_scan (loc final/DELETED/huy bang NOT IN / IN,
+    moc go-live chu DATE '...' theo i_scan_date, gio VN bang make_interval). Danh muc line lay MOT dong moi khoa
+    (DISTINCT ON). EXCEPT ALL hai chieu tren moi cot (phut lam tron LINE_MIN_ROUND): khoa trung cung ra dong thua."""
+    d = go_live_date(factory)
+    scan_since = ("AND (sc.sd IS NULL OR sc.sd >= DATE %s)" % lr._lit(d)) if d else ""
+    return (
+        "WITH " + _cal_fix_sql(factory) + ", "
+        "fp AS (SELECT process_id AS pid, i_factory_code AS pf, i_code AS pc, line_id AS lid, line_i_factory_code AS lf "
+        "FROM public.t_md_process WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_factory_code = {f}), "
+        "li AS (SELECT DISTINCT ON (line_id, i_factory_code) line_id AS lid, i_factory_code AS lf, i_code AS lc "
+        "FROM public.t_md_line ORDER BY line_id, i_factory_code, i_code), "
+        # Thieu gio -> tr NULL (khong xet chong, nhu core). tsrange(NULL, NULL) la khoang VO HAN -> se chong moi doan
+        "j AS (SELECT fx.id, li.lid, li.lc, fx.d, fx.sh, fp.pid, fp.pc, fx.wt::numeric AS wt, fx.ok, fx.rule, fx.excl, "
+        "fx.fm, fx.frm, fx.fok, CASE WHEN fx.fs IS NOT NULL AND fx.fe IS NOT NULL THEN tsrange(fx.fs, fx.fe) END AS tr "
+        "FROM fx JOIN fp ON fp.pid = fx.pid AND fp.pf = fx.pf JOIN li ON li.lid = fp.lid AND li.lf = fp.lf), "
+        "o AS (SELECT DISTINCT a.lid, a.d, a.sh, a.pid FROM j a JOIN j b ON b.lid = a.lid AND b.d = a.d AND b.sh = a.sh "
+        "AND b.pid = a.pid AND a.id < b.id WHERE a.fok AND b.fok AND a.tr && b.tr), "
+        "g AS (SELECT j.lid, min(j.lc) AS lc, j.d, j.sh, j.pid, min(j.pc) AS pc, "
+        "round(sum(j.fm) FILTER (WHERE j.fok), {rd}) AS m, round(sum(j.frm) FILTER (WHERE j.fok), {rd}) AS rm, "
+        "count(*) FILTER (WHERE j.fok) AS n, count(*) FILTER (WHERE NOT j.excl AND NOT j.fok) AS ni, "
+        "sum(j.fm) FILTER (WHERE j.fok) > {day} AS o24, round(sum(j.wt) FILTER (WHERE j.ok) / 60, {rd}) AS raw_m, "
+        "count(j.rule) AS nfix FROM j GROUP BY j.lid, j.d, j.sh, j.pid HAVING count(*) FILTER (WHERE j.fok) > 0), "
+        # Quet dem: gio VN ngoai [06:00, 18:00), ngay san xuat = gio VN - 6 gio
+        "sc AS MATERIALIZED (SELECT workstation_id AS wsid, workstation_i_factory_code AS wf, "
+        "i_scan_time + make_interval(hours => {tz}) AS vn, i_scan_date AS sdd FROM public.t_production_scan "
+        "WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL), "
+        "ns AS (SELECT DISTINCT li.lid, (sc.vn - interval '6 hours')::date AS d FROM (SELECT sc.*, sc.sdd::date AS sd "
+        "FROM sc) sc JOIN public.t_md_work_station ws ON ws.workstation_id = sc.wsid AND ws.i_factory_code = sc.wf "
+        "JOIN public.t_md_process pr ON pr.process_id = ws.process_id AND pr.i_factory_code = ws.pr_i_factory_code "
+        "JOIN li ON li.lid = pr.line_id AND li.lf = pr.line_i_factory_code "
+        "WHERE NOT (sc.vn::time >= time '06:00' AND sc.vn::time < time '18:00') {scan_since}), "
+        "nc AS (SELECT DISTINCT j.lid, j.d FROM j WHERE j.fok "
+        "AND j.tr && tsrange(j.d + time '18:00', j.d + time '06:00' + interval '1 day')), "
+        "k AS (SELECT g.lid, g.lc, g.d, g.sh, g.pid, g.pc, g.m, g.rm, g.n, g.ni, (o.lid IS NOT NULL) AS ov, g.o24, "
+        "g.raw_m, g.nfix, (ns.lid IS NOT NULL AND nc.lid IS NULL) AS night FROM g "
+        "LEFT JOIN o ON o.lid = g.lid AND o.d = g.d AND o.sh = g.sh AND o.pid = g.pid "
+        "LEFT JOIN ns ON ns.lid = g.lid AND ns.d = g.d LEFT JOIN nc ON nc.lid = g.lid AND nc.d = g.d), "
+        "c AS (SELECT line_id AS lid, line_code AS lc, date AS d, shift AS sh, final_process_id AS pid, "
+        "final_process_code AS pc, round(minutes, {rd}) AS m, round(rest_minutes, {rd}) AS rm, segments AS n, "
+        "invalid_segments AS ni, overlap AS ov, over_24h AS o24, round(raw_minutes, {rd}) AS raw_m, "
+        "fixed_segments AS nfix, night_scan_no_calendar AS night FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(scan_since=scan_since, f=lr._lit(factory), rd=LINE_MIN_ROUND, s=SCHEMA, t=LINE_MIN_TABLE,
+                n=STOCK_KEY_SHOW, day=LINE_MIN_DAY, tz=VN_UTC_HOURS,
+                cols=_show_cols("lid, lc, d, sh, pid, pc, m, rm, n, ni, ov, o24, raw_m, nfix, night")))
 
 
 def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) -> list:
@@ -1845,7 +2065,8 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
     trung; line co lich ma khong co DUNG MOT process final con song (0 -> khong co mau so, >= 2 -> khong biet chon cai
     nao — kho khong doan); lech phep tinh lai doc lap tu raw. Chi dem/log: ca co lich hop le cua line ma process cuoi
     khong co lich hop le (ca do khong co mau so OEE line), ca co doan chong gio, ca qua 1440 phut, va he so "neu cong
-    moi process" de ai doc thay vi sao khong duoc cong."""
+    moi process" de ai doc thay vi sao khong duoc cong. B03v3: so tren la so DA SUA; log them so ca da sua theo luat
+    (phut tho -> da sua) va line x ngay co quet dem ma khong co lich dem (co / khong co dong)."""
     errs = []
     t = LINE_MIN_TABLE
     r = _psql("SELECT count(*) || '|' || count(DISTINCT (line_id, date, shift)) FROM %s.%s" % (SCHEMA, t),
@@ -1870,14 +2091,15 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
         if stats is not None:
             stats.update(line_min_rows=n_rows, line_min_multi_final=multi)
         return errs
-    rows = _psql(_line_min_keys_sql(factory), db)
+    rows = _psql(CAL_CHECK_PLAN + _line_min_keys_sql(factory), db)
     head = rows[0].split("|")
     key_diff = (int(head[1]), int(head[2]))
     only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
     only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
     if key_diff != (0, 0):
         errs.append("%s lech phep tinh lai doc lap (line_id:line_code:date:shift:final_process_id:final_process_code:"
-                    "minutes:rest_minutes:segments:invalid_segments:overlap:over_24h): %d dong chi co o core%s; "
+                    "minutes:rest_minutes:segments:invalid_segments:overlap:over_24h:raw_minutes:fixed_segments:"
+                    "night_scan_no_calendar): %d dong chi co o core%s; "
                     "%d dong chi co o raw%s" % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "",
                                                 key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
     r = _psql("SELECT count(*) FILTER (WHERE overlap) || '|' || count(*) FILTER (WHERE over_24h) || '|' "
@@ -1888,7 +2110,8 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
     # so OEE line. Kem so phut process cuoi ghi (ke ca doan sai) de thay vi sao: vd -720 phut = doan am bi loai
     miss, n_miss, factor = [], 0, None
     if CAL_TABLE in have and CAL_TABLE not in bad_type:
-        miss = _psql("WITH s AS (SELECT DISTINCT line_id, date, shift FROM {s}.{c} WHERE is_valid AND line_id IS NOT NULL), "
+        miss = _psql("WITH s AS (SELECT DISTINCT line_id, date, shift FROM {s}.{c} WHERE fixed_is_valid "
+                     "AND line_id IS NOT NULL), "
                      "m AS (SELECT s.line_id, s.date, s.shift FROM s LEFT JOIN {s}.{t} x ON x.line_id = s.line_id "
                      "AND x.date = s.date AND x.shift = s.shift WHERE x.line_id IS NULL) "
                      "SELECT (SELECT count(*) FROM m) || '|' || coalesce(l.lc, '<NULL>') || ' ' || m.date || ' ' || m.shift "
@@ -1902,7 +2125,8 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
         n_miss = int(miss[0].split("|", 1)[0]) if miss else 0
         miss = [x.split("|", 1)[1] for x in miss]
         # He so "cong moi process cua line" / "process cuoi": chi de log, cho thay vi sao KHONG duoc cong
-        allp = decimal.Decimal(_psql("SELECT coalesce(sum(c.minutes), 0) FROM {s}.{c} c WHERE c.is_valid AND EXISTS "
+        allp = decimal.Decimal(_psql("SELECT coalesce(sum(c.fixed_minutes), 0) FROM {s}.{c} c WHERE c.fixed_is_valid "
+                                     "AND EXISTS "
                                      "(SELECT 1 FROM {s}.{t} x WHERE x.line_id = c.line_id AND x.date = c.date "
                                      "AND x.shift = c.shift)".format(s=SCHEMA, c=CAL_TABLE, t=t), db)[0])
         factor = float(allp / total) if total else None
@@ -1920,10 +2144,42 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
                     ", ".join(big))
     if n_inv:
         log.info("  %s %d ca co doan sai cua process cuoi (khong vao minutes)", t, n_inv)
+    # B03v3: ca da sua o process cuoi theo tung luat + phut tho -> da sua (mau so OEE line doi bao nhieu)
+    fixed, fixed_min = {}, None
+    if CAL_TABLE in have and CAL_TABLE not in bad_type:
+        for row in _psql("SELECT c.fix_rule || '|' || count(DISTINCT (c.line_id, c.date, c.shift)) FROM {s}.{c} c "
+                         "JOIN {s}.{t} x ON x.line_id = c.line_id AND x.date = c.date AND x.shift = c.shift "
+                         "AND x.final_process_id = c.process_id WHERE c.fix_rule IS NOT NULL GROUP BY c.fix_rule "
+                         "ORDER BY 1".format(s=SCHEMA, c=CAL_TABLE, t=t), db):
+            name, n = row.split("|")
+            fixed[name] = int(n)
+    r = _psql("SELECT count(*) || '|' || round(coalesce(sum(raw_minutes), 0), 1) || '|' "
+              "|| round(coalesce(sum(minutes), 0), 1) || '|' || count(*) FILTER (WHERE overlap) FROM %s.%s "
+              "WHERE fixed_segments > 0" % (SCHEMA, t), db)[0].split("|")
+    fixed_min = (int(r[0]), decimal.Decimal(r[1]), decimal.Decimal(r[2]))
+    log.info("  %s ca da sua (B03v3) o process cuoi: %s — %d ca, phut tho %s -> da sua %s, con chong gio %s", t,
+             ", ".join("%s %d" % kv for kv in sorted(fixed.items())) or "0", fixed_min[0], fixed_min[1], fixed_min[2],
+             r[3])
+    # Luat d: line x ngay co quet dem ma khong co lich dem — co tren dong, va line x ngay khong co dong nao
+    night = None
+    if "fact_production_scan" in have and "fact_production_scan" not in bad_type:
+        r = _psql("WITH ns AS (SELECT DISTINCT line_id, (scan_time + interval '1 hour')::date AS date "
+                  "FROM {s}.fact_production_scan WHERE line_id IS NOT NULL AND NOT ((scan_time + interval '7 hours')::time "
+                  "BETWEEN time '06:00' AND time '17:59:59.999999')), "
+                  "x AS (SELECT line_id, date, bool_or(night_scan_no_calendar) AS fl FROM {s}.{t} GROUP BY line_id, date) "
+                  "SELECT count(*) FILTER (WHERE x.fl) || '|' || count(*) FILTER (WHERE x.line_id IS NULL) || '|' "
+                  "|| (SELECT count(*) FROM {s}.{t} WHERE night_scan_no_calendar) FROM ns "
+                  "LEFT JOIN x ON x.line_id = ns.line_id AND x.date = ns.date".format(s=SCHEMA, t=t), db)[0].split("|")
+        night = (int(r[0]), int(r[1]), int(r[2]))
+        if night[0] or night[1]:
+            log.warning("  %s quet dem 18:00-06:00 khong co lich dem: %d line x ngay co dong (night_scan_no_calendar, "
+                        "%d dong — OEE line phai kem canh bao), %d line x ngay khong co dong nao", t, night[0],
+                        night[2], night[1])
     if stats is not None:
         stats.update(line_min_rows=n_rows, line_min_multi_final=multi, line_min_key_diff=key_diff,
                      line_min_missing=n_miss, line_min_overlap=n_ov, line_min_over_24h=n_24,
-                     line_min_invalid_shifts=n_inv, line_min_factor=factor)
+                     line_min_invalid_shifts=n_inv, line_min_factor=factor, line_min_fixed=fixed,
+                     line_min_fixed_minutes=fixed_min, line_min_night=night)
     return errs
 
 
