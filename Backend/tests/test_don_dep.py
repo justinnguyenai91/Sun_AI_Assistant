@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""B05 — don_dep: xoa backup cu (giu 2 ban moi nhat moi nha may) + log job > 30 dem. Chi thu muc mkdtemp.
+"""B05 — don_dep: xoa file backup da nap OK dem do (chu san pham 26/09: khong giu backup tren 113) + log job > 30 dem.
+Chi thu muc mkdtemp.
 
 Ca co tinh lam hong: ten gan giong mau (hoa/thuong, chu so Unicode, ngay khong co that, hau to .part/.bak, tien to),
-thu muc / symlink trung mau, file manifest tro toi, ban moi nhat chua nap OK, --thu khong xoa, log ten la.
+thu muc / symlink trung mau, file moi hon ban da nap (dat tay), ban moi nhat chua nap OK, last_run bao loi / cu_bo_qua /
+khong co, manifest hong, --thu khong xoa, log ten la.
 Khong Docker, khong sun_dw, khong MES, khong Groq. Chay: python tests/test_don_dep.py (tu thu muc Backend).
 """
 import datetime as dt
@@ -36,16 +38,25 @@ def touch(d, name, size=5):
         f.write("x" * size)
 
 
-def manifests(d, drive=None, loaded=None):
+def manifests(d, drive=None, loaded=None, last="nap_xong"):
+    """`last`: trang thai last_run.sources cho moi nha may cua drive (str), dict rieng, hoac None = khong co last_run."""
     with open(os.path.join(d, "drive_manifest.json"), "w") as f:
         json.dump({"files": {k: {"name": v, "complete": True} for k, v in (drive or {}).items()}}, f)
+    lm = {"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate((loaded or {}).items())}}
+    if last is not None:
+        lm["last_run"] = {"ok": True, "sources": last if isinstance(last, dict) else {k: last for k in (drive or {})}}
     with open(os.path.join(d, "load_manifest.json"), "w") as f:
-        json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate((loaded or {}).items())}},
-                  f)
+        json.dump(lm, f)
+
+
+def picked(d, lines=None):
+    return sorted(os.path.basename(p) for p in dd.pick_backups(d, out=(lines.append if lines is not None
+                                                                       else lambda s: None)))
 
 
 T = ["TMS_backup_2026-09-%02d_2210.sql" % d for d in (10, 18, 20, 24)]
 D = ["DJVN_backup_2026-09-%02d_2230.sql" % d for d in (19, 20, 25)]
+T_MOI = "TMS_backup_2026-09-26_0100.sql"  # moi hon ban da nap (dat tay / chua nap) -> giu
 LA = ["tms_backup_2026-09-01_2210.sql", "TMS_backup_2026-09-0１_2210.sql", "TMS_backup_2026-13-40_2210.sql",
       "TMS_backup_2026-09-01_2210.sql.part", "TMS_backup_2026-09-01_2210.sql.bak", "x_TMS_backup_2026-09-01_2210.sql",
       "TMS_backup_2026-09-01_2210.SQL", "FAC02_backup_2026-09-01_2210.sql", "TMS_backup_2026-09-01_221.sql",
@@ -57,61 +68,77 @@ try:
     dest, logs = os.path.join(t, "b"), os.path.join(t, "l")
     os.makedirs(dest)
     os.makedirs(logs)
-    for x in T + D + LA:
+    for x in T + D + LA + [T_MOI]:
         touch(dest, x)
     # Thu muc + symlink trung mau: khong bao gio dung toi
     os.makedirs(os.path.join(dest, "TMS_backup_2026-08-01_2210.sql"))
     os.symlink(os.path.join(dest, T[0]), os.path.join(dest, "TMS_backup_2026-08-02_2210.sql"))
-    manifests(dest, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok", T[0]: "ok"})
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, 2, out=lambda s: None))
-    # T[0] (10/09) cu nhat nhung load_manifest tro toi -> giu; T[1] 18/09 xoa; D 19/09 xoa
-    check("chon dung: TMS 18/09 + DJVN 19/09 (%s)" % got, got == sorted([T[1], D[0]]))
+    manifests(dest, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok", T[0]: "ok"},
+              last={"TMS": "nap_xong", "DJVN": "da_co"})
+    lines = []
+    got = picked(dest, lines)
+    # Ca T[0] (load_manifest tro toi) va ban vua nap T[3] / D[2]: DB da co, file khong con can
+    check("chon moi backup TMS + DJVN <= ban da nap, ke ca file manifest tro toi (%s)" % got, got == sorted(T + D))
+    check("file moi hon ban da nap -> giu + ghi ly do", T_MOI not in got
+          and [x for x in lines if "giu %s" % T_MOI in x and "moi hon" in x])
     check("ten la / symlink / thu muc khong bao gio bi chon", not set(got) & set(LA + ["TMS_backup_2026-08-01_2210.sql",
                                                                                       "TMS_backup_2026-08-02_2210.sql"]))
     before = sorted(os.listdir(dest))
     lines = []
     rc = dd.run(dest, logs, TODAY, dry=True, out=lines.append)
     check("--thu -> khong xoa gi, liet ke (%s)" % lines[-1:], rc == 0 and sorted(os.listdir(dest)) == before
-          and "se xoa 2 file" in lines[-1])
+          and "se xoa 7 file" in lines[-1])
     lines = []
     rc = dd.run(dest, logs, TODAY, out=lines.append)
     left = set(os.listdir(dest))
-    check("xoa that: dung 2 file, con lai nguyen (%s)" % lines[-1:],
-          rc == 0 and left == set(before) - {T[1], D[0]} and "xoa 2 file" in lines[-1])
-    check("moi file xoa ghi ten + dung luong", [x for x in lines if x.startswith("DA XOA") and T[1] in x and "5 byte" in x])
-    check("symlink van tro file that (T[0] con)", os.path.exists(os.path.join(dest, "TMS_backup_2026-08-02_2210.sql")))
-    # Chay lai: khong con gi de xoa
+    check("xoa that: dung 7 file, con lai nguyen (%s)" % lines[-1:],
+          rc == 0 and left == set(before) - set(T + D) and "xoa 7 file" in lines[-1])
+    check("moi file xoa ghi ten + dung luong", all([x for x in lines if x.startswith("DA XOA") and b in x and "5 byte" in x]
+                                                   for b in T + D))
+    check("symlink van la symlink (khong bi xoa, du dich da xoa)",
+          os.path.islink(os.path.join(dest, "TMS_backup_2026-08-02_2210.sql")))
+    check("dong DA XOA ghi duong dan tuyet doi",all(os.path.isabs(x.split(" ")[2]) for x in lines
+                                                           if x.startswith("DA XOA")))
     lines = []
     check("chay lai -> xoa 0 file", dd.run(dest, logs, TODAY, out=lines.append) == 0 and "xoa 0 file" in lines[-1])
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
-# Ban moi nhat chua nap OK (load_raw hong / chua chay) -> khong xoa gi cua nha may do
+# Nha may chua nap OK dem nay -> khong xoa gi cua nha may do; nha may kia van xoa
 t = tempfile.mkdtemp(prefix="sun_test_don_dep_")
 try:
     for x in T + D:
         touch(t, x)
     manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "error", D[2]: "ok"})
     lines = []
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(t, 2, out=lines.append))
-    check("TMS moi nhat status=error -> khong xoa TMS nao, DJVN van xoa (%s)" % got, got == [D[0]]
+    got = picked(t, lines)
+    check("TMS moi nhat status=error -> khong xoa TMS nao, DJVN xoa het (%s)" % got, got == sorted(D)
           and [x for x in lines if x.startswith("TMS: BO QUA")])
-    manifests(t, drive={"DJVN": D[2]}, loaded={D[2]: "ok"})
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(t, 2, out=lambda s: None))
-    check("TMS khong co trong drive_manifest -> khong xoa TMS (%s)" % got, got == [D[0]])
+    for st in ("loi", "cu_bo_qua", "bo_qua", None, 1):
+        manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok"},
+                  last={"TMS": st, "DJVN": "nap_xong"} if st is not None else {"DJVN": "nap_xong"})
+        lines = []
+        got = picked(t, lines)
+        check("last_run TMS=%r -> giu moi TMS, DJVN van xoa (%s)" % (st, got), got == sorted(D)
+              and [x for x in lines if x.startswith("TMS: BO QUA") and "load_raw" in x])
+    manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok"}, last=None)
+    check("khong co last_run (load_raw cu) -> khong xoa gi", picked(t) == [])
+    manifests(t, drive={"DJVN": D[2]}, loaded={D[2]: "ok", T[3]: "ok"}, last={"TMS": "nap_xong", "DJVN": "nap_xong"})
+    got = picked(t)
+    check("TMS khong co trong drive_manifest -> khong xoa TMS (%s)" % got, got == sorted(D))
+    # drive_manifest tro ban cu hon ban da nap (Drive tra ban cu / sua tay) -> chi xoa <= ban do
+    manifests(t, drive={"TMS": T[1]}, loaded={T[1]: "ok"})
+    got = picked(t)
+    check("drive_manifest tro TMS 18/09 -> chi xoa 10/09 + 18/09, giu 20/09 + 24/09 (%s)" % got, got == sorted(T[:2]))
+    # Ten ban moi nhat tro file nha may khac (sua tay) -> khong co moc, giu het
+    manifests(t, drive={"TMS": D[2]}, loaded={D[2]: "ok"})
+    check("drive TMS tro file DJVN -> khong xoa TMS", not [x for x in picked(t) if x.startswith("TMS")])
     # Manifest hong -> khong co gi 'nap OK' -> khong xoa
     with open(os.path.join(t, "load_manifest.json"), "w") as f:
         f.write("{hong")
-    check("load_manifest hong -> khong xoa gi", dd.pick_backups(t, 2, out=lambda s: None) == [])
+    check("load_manifest hong -> khong xoa gi", picked(t) == [])
     os.remove(os.path.join(t, "load_manifest.json"))  # file cua chinh test trong mkdtemp
-    check("khong co load_manifest -> khong xoa gi", dd.pick_backups(t, 2, out=lambda s: None) == [])
-    # drive_manifest tro file cu (sua tay) -> file do duoc giu
-    manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok"})
-    with open(os.path.join(t, "drive_manifest.json"), "w") as f:
-        json.dump({"files": {"TMS": {"name": T[3]}, "DJVN": {"name": D[2]}, "X": {"name": T[1]}}}, f)
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(t, 2, out=lambda s: None))
-    check("file drive_manifest tro toi duoc giu (%s)" % got, T[1] not in got and T[0] in got)
-    check("keep=0 van giu it nhat 1", len(dd.pick_backups(t, 0, out=lambda s: None)) <= len(T) + len(D) - 2)
+    check("khong co load_manifest -> khong xoa gi", picked(t) == [])
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
@@ -119,7 +146,8 @@ finally:
 t = tempfile.mkdtemp(prefix="sun_test_don_dep_")
 try:
     names = ["2026-08-01.log", "2026-08-26.log", "2026-08-27.log", "2026-09-26.log", "2026-08-01.jsonl", "bao-cao.md",
-             "job_dem.lock", "x.log", "2026-02-30.log", "2026-08-0１.log", "2026-08-01.log.1", "a2026-08-01.log"]
+             "job_dem.lock", "x.log", "2026-02-30.log", "2026-08-0１.log", "2026-08-01.log.1", "a2026-08-01.log",
+             "trang-thai.json"]
     for x in names:
         touch(t, x)
     got = sorted(os.path.basename(p) for p in dd.pick_logs(t, TODAY, 30))

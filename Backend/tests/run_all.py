@@ -110,6 +110,8 @@ UNIT = [
     ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
     # ~20 s, sinh tien trinh + ngu (heartbeat/qua gio) -> nhom chay song song
     ("Job đêm — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b05.py"], "docker"),
+    # ~15 s, sinh tien trinh (job that bi SIGKILL, buoc ngu) -> nhom chay song song
+    ("Job đêm — trạng thái/không giữ backup/không tải lại", ["tests/test_b05_vong3.py"], "docker"),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

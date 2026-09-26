@@ -11,6 +11,8 @@ nen luon log so muc va ngay moi nhat de nguoi van hanh thay khi Drive doi cach h
 File duoc ghi vao `<ten>.part` roi doi ten khi du byte; chay lai se gui Range de tai tiep.
 `drive_manifest.json` trong thu muc dich ghi lai file da tai (ten, id, kich thuoc, thoi diem,
 complete) de lan sau bo qua file da co va de job nap DW (B02) biet nen doc file nao.
+File da bi don_dep xoa sau khi nap OK (load_manifest.json co DB tu dung ten + id) ma Drive van la ban do -> bo qua,
+khong tai lai; `--tai-lai` ep tai lai (lam tay).
 
 Doc lap voi app.settings: chi can httpx, chay duoc trong container cron rieng.
 """
@@ -32,6 +34,8 @@ log = logging.getLogger("drive_fetch")
 ROOT_ID_DEFAULT = "1--AqcU8kacOIUr3aM1ue_loG4GHaAAUU"
 DJVN_FOLDER_NAME = "Djvn"
 MANIFEST_NAME = "drive_manifest.json"
+# Cua load_raw (LOAD_MANIFEST_NAME): biet ban nao da nap OK de khong tai lai file don_dep da xoa
+LOAD_MANIFEST_NAME = "load_manifest.json"
 
 FOLDER_URL = "https://drive.google.com/drive/folders/%s"
 # KHONG dung drive.google.com/uc: file lon tra trang "virus scan warning" thay vi file.
@@ -263,8 +267,27 @@ def _resolve_latest(client: httpx.Client, source: str, root_entries: list):
     return latest
 
 
-def run(dest: str, client=None, sources=("TMS", "DJVN"), dry_run: bool = False) -> bool:
-    """Tai file moi nhat cua tung nguon. Tra True khi moi nguon deu co file day du."""
+def _loaded_db(dest: str, name: str, fid: str):
+    """Ten DB ma load_manifest.json ghi da nap OK tu dung file `name` + id `fid`, hoac None. Doc tho (khong import
+    load_raw: load_raw import module nay)."""
+    try:
+        with open(os.path.join(dest, LOAD_MANIFEST_NAME), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    dbs = data.get("dbs") if isinstance(data, dict) else None
+    if not isinstance(dbs, dict):
+        return None
+    for db, r in dbs.items():
+        if isinstance(r, dict) and r.get("status") == "ok" and r.get("file") == name and r.get("id") == fid:
+            return db
+    return None
+
+
+def run(dest: str, client=None, sources=("TMS", "DJVN"), dry_run: bool = False, tai_lai: bool = False) -> bool:
+    """Tai file moi nhat cua tung nguon. Tra True khi moi nguon deu co file day du (hoac da nap OK ma file da don).
+
+    `tai_lai`: tai lai ca ban da nap OK ma don_dep da xoa file (lam tay, vd can load_raw --force)."""
     os.makedirs(dest, exist_ok=True)
     own = client is None
     if own:
@@ -298,6 +321,13 @@ def run(dest: str, client=None, sources=("TMS", "DJVN"), dry_run: bool = False) 
             if (entry.get("complete") and entry.get("id") == fid and os.path.exists(path)
                     and ok_size and os.path.getsize(path) == size_m):
                 log.info("%s: %s đã có, bỏ qua", src, local)
+                continue
+            db = _loaded_db(dest, local, fid)
+            if (not tai_lai and db and entry.get("complete") is True and entry.get("id") == fid
+                    and entry.get("name") == local and not os.path.lexists(path)):
+                # don_dep xoa file sau khi nap OK (chu san pham 26/09): Drive van la ban nay -> DB da co, tai lai 8 GB
+                # chi de xoa lai. Manifest giu nguyen (complete) de load_raw thay `da_co`.
+                log.info("%s: %s đã nạp OK vào %s, file đã dọn — bỏ qua (--tai-lai để tải lại)", src, local, db)
                 continue
             if dry_run:
                 log.info("%s: [dry-run] se tai %s (id %s)", src, local, fid)
@@ -360,6 +390,8 @@ def main(argv=None, client=None) -> int:
     ap.add_argument("--dest", default=None, help="thu muc dich (mac dinh: env DW_BACKUP_DIR, /data/backups, <repo>/_data/backups)")
     ap.add_argument("--source", action="append", choices=["TMS", "DJVN"], help="chi tai nguon nay (lap lai duoc)")
     ap.add_argument("--dry-run", action="store_true", help="chi liet ke va cho biet se tai gi")
+    ap.add_argument("--tai-lai", action="store_true",
+                    help="tai lai ca ban da nap OK ma don_dep da xoa file (mac dinh bo qua)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -367,7 +399,7 @@ def main(argv=None, client=None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     dest = a.dest or default_dest()
     log.info("thu muc dich: %s", dest)
-    ok = run(dest, client=client, sources=tuple(a.source or ("TMS", "DJVN")), dry_run=a.dry_run)
+    ok = run(dest, client=client, sources=tuple(a.source or ("TMS", "DJVN")), dry_run=a.dry_run, tai_lai=a.tai_lai)
     log.info("KET QUA: %s", "DU" if ok else "THIEU FILE")
     return 0 if ok else 1
 

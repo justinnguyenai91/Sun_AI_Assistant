@@ -55,7 +55,8 @@ def touch(d, name, size=7):
         f.write("x" * size)
 
 
-def manifests(d, drive=None, dbs=None, raw_drive=None, raw_load=None):
+def manifests(d, drive=None, dbs=None, raw_drive=None, raw_load=None, last="nap_xong"):
+    # last: load_raw last_run.sources cua moi nha may trong drive (vong 3: don_dep chi xoa khi lan nap gan nhat OK)
     with open(os.path.join(d, "drive_manifest.json"), "w") as f:
         if raw_drive is not None:
             f.write(raw_drive)
@@ -65,7 +66,8 @@ def manifests(d, drive=None, dbs=None, raw_drive=None, raw_load=None):
         if raw_load is not None:
             f.write(raw_load)
         else:
-            json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate(dbs or [])}}, f)
+            json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate(dbs or [])},
+                       "last_run": {"ok": True, "sources": {k: last for k in (drive or {})}}}, f)
 
 
 def quiet(_):
@@ -112,10 +114,9 @@ try:
     manifests(dest, drive={"TMS": T[3]}, dbs=[(T[3], "ok")])
     rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
     left = set(os.listdir(dest))
-    check("symlink trung mau khong bi xoa, dich ngoai dest nguyen; xoa 18/09 + 20/09 (%s)" % sorted(left),
+    check("symlink trung mau khong bi xoa, dich ngoai dest nguyen; xoa moi TMS da nap (%s)" % sorted(left),
           rc == 0 and "TMS_backup_2026-01-01_0000.sql" in left
-          and os.path.exists(os.path.join(other, "TMS_backup_2026-01-01_0000.sql"))
-          and T[0] not in left and T[1] not in left and T[2] in left and T[3] in left)
+          and os.path.exists(os.path.join(other, "TMS_backup_2026-01-01_0000.sql")) and not set(T) & left)
 
     # (4) ten gan dung: .sql.gz, nha may khac (FAC01/DJVN1/djvn), gio 2400 / 2260 -> khong dung
     dest = fresh("bk_gan_dung")
@@ -138,9 +139,9 @@ try:
         # file ten moi nhat co mtime cu nhat
         t0 = time.time() - (i + 1) * 86400 * 10
         os.utime(os.path.join(dest, x), (t0, t0))
-    manifests(dest, drive={"TMS": T[3]}, dbs=[(T[3], "ok")])
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, 2, out=quiet))
-    check("mtime nguoc voi ten -> van giu 2 ban moi nhat THEO TEN (%s)" % got, got == [T[0], T[1]])
+    manifests(dest, drive={"TMS": T[1]}, dbs=[(T[1], "ok")])
+    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
+    check("mtime nguoc voi ten -> xoa <= ban da nap THEO TEN, giu 2 ban moi hon (%s)" % got, got == [T[0], T[1]])
 
     # (6) manifest hong: JSON loi / la thu muc / name kieu list -> khong xoa gi, khong crash
     for tag, kw in (("json_loi", {"raw_drive": "{khong phai json", "raw_load": "[1,2"}),
@@ -191,7 +192,8 @@ try:
         with open(os.path.join(dest, "drive_manifest.json"), "w") as f:
             json.dump({"files": {"TMS": {"name": bad, "complete": True}, "DJVN": {"name": D[2], "complete": True}}}, f)
         with open(os.path.join(dest, "load_manifest.json"), "w") as f:
-            json.dump({"dbs": {"a": {"status": "ok", "file": T[3]}, "b": {"status": "ok", "file": D[2]}}}, f)
+            json.dump({"dbs": {"a": {"status": "ok", "file": T[3]}, "b": {"status": "ok", "file": D[2]}},
+                       "last_run": {"sources": {"TMS": "nap_xong", "DJVN": "nap_xong"}}}, f)
         lines = []
         try:
             rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=lines.append)
@@ -199,9 +201,9 @@ try:
         except Exception as e:  # noqa: BLE001
             rc, crash = None, e
         left = set(os.listdir(dest))
-        check("drive_manifest TMS name=%r -> giu het TMS + CANH BAO, DJVN xoa 19/09 (rc %s, loi %r, %s)"
+        check("drive_manifest TMS name=%r -> giu het TMS + CANH BAO, DJVN xoa het (rc %s, loi %r, %s)"
               % (bad, rc, crash, sorted(left)),
-              crash is None and rc == 0 and set(T) <= left and D[0] not in left
+              crash is None and rc == 0 and set(T) <= left and not set(D) & left
               and any("CANH BAO" in x and "TMS" in x for x in lines))
 
     # (7) ban moi nhat chua nap OK (status loi / cu_bo_qua / khong co) -> khong xoa gi cua nha may do; nha may kia van don
@@ -213,8 +215,8 @@ try:
         manifests(dest, drive={"TMS": T[3], "DJVN": D[2]}, dbs=dbs)
         rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
         left = set(os.listdir(dest))
-        check("TMS moi nhat status=%s -> giu moi TMS; DJVN van xoa 19/09 (%s)" % (st, sorted(left)),
-              rc == 0 and set(T) <= left and D[0] not in left and D[1] in left and D[2] in left)
+        check("TMS moi nhat status=%s -> giu moi TMS; DJVN van xoa het (%s)" % (st, sorted(left)),
+              rc == 0 and set(T) <= left and not set(D) & left)
 
     # (8) drive_manifest khong co nha may (chi DJVN) -> TMS giu het
     dest = fresh("bk_thieu_nm")
@@ -223,16 +225,16 @@ try:
     manifests(dest, drive={"DJVN": D[2]}, dbs=[(D[2], "ok"), (T[3], "ok")])
     rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
     left = set(os.listdir(dest))
-    check("drive_manifest thieu TMS -> giu het TMS (%s)" % sorted(left), rc == 0 and set(T) <= left and D[0] not in left)
+    check("drive_manifest thieu TMS -> giu het TMS (%s)" % sorted(left), rc == 0 and set(T) <= left
+          and not set(D) & left)
 
-    # (9) keep=0 / am -> van giu it nhat 1 ban moi nhat
-    dest = fresh("bk_keep0")
+    # (9) vong 3 (bo keep): ban moi hon ban da nap (dat tay / chua nap) khong bao gio bi chon
+    dest = fresh("bk_moi_hon")
     for x in T:
         touch(dest, x)
-    manifests(dest, drive={"TMS": T[3]}, dbs=[(T[3], "ok")])
-    for k in (0, -3):
-        got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, k, out=quiet))
-        check("keep=%d -> khong bao gio chon ban moi nhat (%s)" % (k, got), T[3] not in got)
+    manifests(dest, drive={"TMS": T[2]}, dbs=[(T[2], "ok")])
+    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
+    check("ban moi hon ban da nap -> giu (%s)" % got, got == sorted(T[:3]))
 
     # (10) file khong xoa duoc (thu muc chi doc) -> ma 1, dong KET QUA CO LOI, file con nguyen
     dest = fresh("bk_ro")
@@ -258,21 +260,22 @@ try:
     cwd = os.getcwd()
     os.chdir(os.path.dirname(dest))
     try:
-        got = sorted(os.path.basename(p) for p in dd.pick_backups(os.path.basename(dest), 2, out=quiet))
+        drop = dd.pick_backups(os.path.basename(dest), out=quiet)
     finally:
         os.chdir(cwd)
-    check("dest tuong doi -> chon dung 18/09 + 20/09 (%s)" % got, got == [T[0], T[1]])
-    got = dd.pick_backups("/", 2, out=quiet)
+    got = sorted(os.path.basename(p) for p in drop)
+    check("dest tuong doi -> chon moi TMS, duong dan tuyet doi (%s)" % got, got == sorted(T)
+          and all(os.path.isabs(p) and os.path.dirname(p) == dest for p in drop))
+    got = dd.pick_backups("/", out=quiet)
     check("dest '/' -> khong chon file nao (%s)" % got, got == [])
 
-    # (12) ghi chu (khong phai loi): load_manifest giu DW_KEEP=3 DB tro 3 file -> thuc te giu 3 ban/nha may
+    # (12) vong 3 (chu san pham 26/09): load_manifest giu DW_KEEP=3 DB tro 3 file -> van xoa ca 3 file (DB con)
     dest = fresh("bk_dwkeep3")
     for x in T:
         touch(dest, x)
     manifests(dest, drive={"TMS": T[3]}, dbs=[(T[1], "ok"), (T[2], "ok"), (T[3], "ok")])
-    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, 2, out=quiet))
-    print("GHI CHU: load_manifest 3 DB (DW_KEEP=3) -> don_dep chi xoa %s, giu %d ban TMS" % (got, len(T) - len(got)))
-    check("DW_KEEP=3: file load_manifest tro toi khong bi xoa", got == [T[0]])
+    got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
+    check("DW_KEEP=3: file load_manifest tro toi van bi xoa (khong giu backup) (%s)" % got, got == sorted(T))
 
     # ======================================================================== job_dem
     # (13) .env.dw_reader chua DW_BACKUP_DIR (tuong doi / '/') khong duoc de len DW_BACKUP_DIR tuyet doi cua job
@@ -552,6 +555,113 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         check("URL %r -> ma 2, 0 luot, KHONG CHUP (rc %s, loi %r, %s)" % (bad, rc, crash, lines[-1:]),
               crash is None and rc == cu.EXIT_CONFIG and not calls and "KHONG CHUP" in lines[-1]
               and "tok-gia" not in lines[-1] and not os.listdir(root))
+    # ======================================================================== vong 2 (tester): hoi quy quanh cho sua
+    # (28) cong la: 'abc' / 99999 la URL hong nhu thieu scheme -> ma 2, 0 luot, khong de thu muc tam, khong doi DJVN
+    for bad in ("http://mes-tms.gia:abc", "http://mes-tms.gia:99999"):
+        root = fresh("chup_cong_la")
+        c, calls = mk_client()
+        lines = []
+        try:
+            rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
+                {"FAC01": bad, "DJVN1": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"},
+                now=NOW, out=lines.append)
+            crash = None
+        except Exception as e:  # noqa: BLE001
+            rc, crash = None, e
+        check("URL cong la %r -> ma 2, 0 luot (rc %s, %d luot, loi %r, %s)" % (bad, rc, len(calls), crash, lines[-1:]),
+              crash is None and rc == cu.EXIT_CONFIG and not calls and not os.listdir(root))
+
+    # (28b) URL hop le nhung la: co path, scheme HOA, khoang trang quanh -> van chup, goi dung host/path
+    for good, want in (("http://mes-tms.gia:9082/goc/", "http://mes-tms.gia:9082/goc/"),
+                       ("HTTPS://MES-TMS.GIA", "https://mes-tms.gia/"), ("  http://mes-tms.gia:9082  ", "http://mes-tms.gia:9082/")):
+        root = fresh("chup_url_hop_le")
+        c, calls = mk_client()
+        rc = cu.run(root, client=c, env={"MES_FACTORY_BASE_URLS": json.dumps(
+            {"FAC01": good, "DJVN1": "http://mes-djvn.gia:9083"}), "EXTERNAL_API_TOKEN": "tok-gia"}, now=NOW, out=quiet)
+        tms = [u for u in calls if "FAC01" in u]
+        check("URL hop le %r -> ma 0, goi %s (%s)" % (good, want, tms[:1]),
+              rc == 0 and tms and all(u.startswith(want) for u in tms))
+
+    # (29) now naive = gio VN giu nguyen; aware doi sang VN; ranh gioi 31/12-01/01
+    for now, want in ((dt.datetime(2026, 12, 31, 23, 59), "2026-12-31"),
+                      (dt.datetime(2027, 1, 1, 0, 0), "2027-01-01"),
+                      (dt.datetime(2026, 12, 31, 17, 0, tzinfo=dt.timezone.utc), "2027-01-01"),
+                      (dt.datetime(2026, 12, 31, 16, 59, 59, tzinfo=dt.timezone.utc), "2026-12-31"),
+                      (dt.datetime(2027, 1, 1, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=9))), "2026-12-31")):
+        root = fresh("chup_now")
+        c, calls = mk_client()
+        rc = cu.run(root, client=c, env=ENV, now=now, out=quiet)
+        ds = dirs(root)
+        check("now=%s -> thu muc %s (%s)" % (now.isoformat(), want, ds),
+              rc == 0 and ds["TMS"] == [want] and ds["DJVN"] == [want])
+
+    # (30) InvalidURL bat them khong nuot loi khac: loi transport la (RuntimeError) van noi ra; ConnectError -> ma 1
+    def boom(req):
+        raise RuntimeError("loi-la-gia")
+    root = fresh("chup_loi_la")
+    try:
+        cu.run(root, client=httpx.Client(transport=httpx.MockTransport(boom)), env=ENV, now=NOW, out=quiet)
+        got = None
+    except RuntimeError as e:
+        got = e
+    check("RuntimeError trong client.get khong bi bien thanh ChupError (%r)" % got, isinstance(got, RuntimeError))
+
+    def conn(req):
+        raise httpx.ConnectError("tu choi gia", request=req)
+    root = fresh("chup_connect")
+    lines = []
+    rc = cu.run(root, client=httpx.Client(transport=httpx.MockTransport(conn)), env=ENV, now=NOW, out=lines.append)
+    check("ConnectError -> ma 1 CO LOI, khong doi ten (%s, %s)" % (rc, dirs(root)),
+          rc == cu.EXIT_PART and "CO LOI" in lines[-1]
+          and all(all(x.endswith(".tmp") for x in v) for v in dirs(root).values()))
+
+    # (31) step_env: khoa hop le nhung rong / trung / chu thuong / file rong / moi truong uu tien
+    d = fresh("env_reader2")
+    reader = os.path.join(d, "env_dw_reader")
+    saved = os.environ.pop("DW_READER_PASSWORD", None)
+    try:
+        # vong 3: mat khau rong -> bo qua (khong dat bien) + CANH BAO "rong — bo qua", khong bao "nap"
+        for content, want_pw, want_warn in (("DW_READER_PASSWORD=\n", None, True),
+                                            ("dw_reader_password=abc\n", None, True),
+                                            ("DW_READER_PASSWORD=a\nDW_READER_PASSWORD='b=#c'\n", "b=#c", False),
+                                            ("", None, False),
+                                            ("# chi chu thich\nkhong co dau bang\n", None, False)):
+            with open(reader, "w") as f:
+                f.write(content)
+            lines = []
+            env = jd.step_env(os.path.join(d, "backups"), reader, out=lines.append)
+            txt = "\n".join(lines)
+            check("step_env %r -> pw %r, canh bao %s (%r)" % (content, want_pw, want_warn, lines),
+                  env.get("DW_READER_PASSWORD") == want_pw and ("CANH BAO" in txt) == want_warn
+                  and "abc" not in txt and "b=#c" not in txt)
+        with open(reader, "w") as f:
+            f.write("DW_READER_PASSWORD=tu-file\n")
+        os.environ["DW_READER_PASSWORD"] = "tu-moi-truong"
+        env = jd.step_env(os.path.join(d, "backups"), reader, out=quiet)
+        check("step_env: bien moi truong thang file (%r)" % env.get("DW_READER_PASSWORD"),
+              env.get("DW_READER_PASSWORD") == "tu-moi-truong")
+    finally:
+        os.environ.pop("DW_READER_PASSWORD", None)
+        if saved is not None:
+            os.environ["DW_READER_PASSWORD"] = saved
+
+    # (32) don_dep: name sai kieu (bool/int/float/dict) -> giu het + CANH BAO; name "" -> BO QUA thuong, khong xoa
+    for nm, warn in ((True, True), (0, True), (1.5, True), ({"a": 1}, True), ("", False)):
+        d = fresh("don_ten_sai_kieu")
+        for x in T:
+            touch(d, x)
+        with open(os.path.join(d, "drive_manifest.json"), "w") as f:
+            json.dump({"files": {"TMS": {"name": nm}}}, f)
+        with open(os.path.join(d, "load_manifest.json"), "w") as f:
+            json.dump({"dbs": {"a": {"status": "ok", "file": T[-1]}}}, f)
+        lines = []
+        try:
+            drop = dd.pick_backups(d, out=lines.append)
+            crash = None
+        except Exception as e:  # noqa: BLE001
+            drop, crash = None, e
+        check("don_dep name=%r -> khong xoa, CANH BAO=%s (%r, %r)" % (nm, warn, crash, lines),
+              crash is None and drop == [] and ("CANH BAO" in "\n".join(lines)) == warn)
 finally:
     for dp, dn, fn in os.walk(ROOT):
         os.chmod(dp, stat.S_IRWXU)

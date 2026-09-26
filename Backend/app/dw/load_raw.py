@@ -23,6 +23,8 @@ doi ten: build_core chay ngay sau nap can thong ke dung (khong cho autoanalyze).
 
 Manifest tro file cu hon DW_KEEP ban dang giu -> nguon `cu_bo_qua` (khong nap, khong tinh loi): nap roi xoay vong
 DROP ngay chi ton ca gio pg_restore (B05). Manifest nap ghi `last_run` (nguon, reloaded, dropped) cho job dem doc.
+File backup bi don_dep xoa sau khi nap OK: DB da nap dung file + id + danh sach bang -> `da_co`, khong can file;
+phai nap lai (--force / chu ky lech) ma file khong con -> `loi` kem cach tai lai (drive_fetch --tai-lai).
 
 Luu y cho B03: `pg_restore -t` chi nap bang + du lieu, KHONG nap index/khoa/default.
 
@@ -724,6 +726,11 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
                 result["reloaded"].append(db)
             log.info("%s: xong %s trong %.0fs", src, db, time.time() - t0)
         except (LoadError, OSError) as e:
+            if str(e).startswith("pg_restore") and not os.path.lexists(os.path.join(dest, entry["name"])):
+                # don_dep xoa file sau lan nap OK (26/09): pg_restore chi bao "khong mo duoc file" -> noi cach sua.
+                # Chi loi cua pg_restore: loi psql / loc nha may khong lien quan toi file
+                e = LoadError("%s | file %s khong con trong %s (don_dep xoa sau lan nap OK) — tai lai: "
+                              "python -m app.dw.drive_fetch --tai-lai" % (e, entry["name"], dest))
             rec["status"] = "error"
             rec["error"] = str(e)[-STDERR_KEEP:]
             result["sources"][src] = "loi"

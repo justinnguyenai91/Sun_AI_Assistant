@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
-"""B05 — Don dia cua job dem (chu san pham duyet 26/09): xoa backup cu va log job cu. Buoc rieng cua job_dem, chay
-SAU load_raw + build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
+"""B05 — Don dia cua job dem: xoa file backup da nap OK va log job cu. Buoc rieng cua job_dem, chay SAU load_raw +
+build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
 
   python -m app.dw.don_dep --dest <thu muc backup> --log-dir <_data/job_dem>
   python -m app.dw.don_dep ... --thu        # chi liet ke se xoa gi, khong xoa
 
-Chi dung toi dung hai loai file, moi thu khac (ten la, thu muc, symlink, .part, manifest, .jsonl, bao-cao.md) KHONG
-BAO GIO bi dong toi:
-  * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that): giu GIU_BACKUP
-    ban moi nhat moi nha may (theo ten). KHONG xoa file ma load_manifest.json (moi DB) hay drive_manifest.json dang tro
-    toi. Ban moi nhat cua drive_manifest chua nap OK (load_manifest) -> khong xoa gi cua nha may do: ban cu con la
-    ban duy nhat nap lai duoc.
+Chu san pham quyet 26/09: KHONG giu file backup tren 113 (DB raw van giu DW_KEEP=3 ban; can file lai thi tai lai tu
+Drive: `python -m app.dw.drive_fetch --tai-lai`). Chi dung toi dung hai loai file, moi thu khac (ten la, thu muc,
+symlink, .part, manifest, .jsonl, bao-cao.md) KHONG BAO GIO bi dong toi:
+  * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that). Moi nha may:
+    chi khi ban moi nhat cua drive_manifest.json da nap OK (load_manifest.json: DB co file do, status ok) VA lan
+    load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` -> xoa ban do va moi ban cu hon
+    (ke ca file manifest dang tro toi: DB da co, file khong con can). File MOI HON ban da nap (dat tay) -> giu.
+    Nha may chua nap OK -> khong xoa gi cua nha may do.
   * Log job trong --log-dir, ten fullmatch `<YYYY-MM-DD>.log`, ngay cu hon GIU_LOG_DEM dem so voi hom nay.
 Moi file xoa ghi mot dong (ten + dung luong); dong cuoi `KET QUA: ...`. Ma thoat 0 = xong (ke ca khong co gi de xoa),
 1 = co file khong xoa duoc.
@@ -26,8 +28,9 @@ import sys
 from app.dw import drive_fetch
 from app.dw import load_raw as lr
 
-GIU_BACKUP = 2
 GIU_LOG_DEM = 30
+# Trang thai load_raw last_run.sources coi la "nap OK dem nay" (cu_bo_qua: ban moi nhat KHONG duoc nap)
+NAP_OK = ("nap_xong", "da_co")
 # [0-9] chu khong \d (chu so Unicode), fullmatch: ten phu (".sql.bak", "x_TMS_backup_...") khong bao gio khop
 BACKUP_NAME_RX = re.compile(r"(TMS|DJVN)_backup_([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{4})\.sql")
 LOG_NAME_RX = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\.log")
@@ -49,15 +52,18 @@ def _plain_file(path: str) -> bool:
     return os.path.isfile(path) and not os.path.islink(path)
 
 
-def pick_backups(dest: str, keep: int = GIU_BACKUP, out=print) -> list:
-    """Duong dan backup can xoa. Chi ten hop le, file thuong, ngoai `keep` ban moi nhat moi nha may, khong duoc manifest
-    nao tro toi."""
-    keep = max(1, int(keep))
+def pick_backups(dest: str, out=print) -> list:
+    """Duong dan backup can xoa: moi nha may da nap OK ban moi nhat -> ban do + moi ban cu hon (ten hop le, file
+    thuong)."""
+    dest = os.path.abspath(dest)
     lm = lr.read_load_manifest(dest)
     drive = drive_fetch.read_manifest(dest)
-    pinned = {str(r.get("file")) for r in lm["dbs"].values() if r.get("file")}
-    pinned |= {str(e.get("name")) for e in drive["files"].values() if e.get("name")}
-    loaded = {str(r.get("file")) for r in lm["dbs"].values() if r.get("status") == "ok" and r.get("file")}
+    loaded = {}
+    for db, r in lm["dbs"].items():
+        if r.get("status") == "ok" and isinstance(r.get("file"), str) and r.get("file"):
+            loaded[r["file"]] = db
+    last = lm.get("last_run") if isinstance(lm.get("last_run"), dict) else {}
+    srcs = last.get("sources") if isinstance(last.get("sources"), dict) else {}
     by_fac = {}
     for name in sorted(os.listdir(dest)):
         b = _backup(name)
@@ -72,14 +78,26 @@ def pick_backups(dest: str, keep: int = GIU_BACKUP, out=print) -> list:
                 % (fac, fac, type(newest).__name__))
             continue
         if not newest or newest not in loaded:
-            out("%s: BO QUA — ban moi nhat %s chua nap OK, giu moi backup cu" % (fac, newest or "(khong co trong "
-                                                                                       "drive_manifest)"))
+            out("%s: BO QUA — ban moi nhat %s chua nap OK, giu moi backup" % (fac, newest or "(khong co trong "
+                                                                                    "drive_manifest)"))
             continue
-        for _, name in sorted(items, reverse=True)[keep:]:
-            if name in pinned:
-                out("%s: giu %s — manifest dang tro toi" % (fac, name))
+        key = _backup(newest)
+        if not key or key[0] != fac:
+            # Ten khong dung mau / tro nha may khac: khong co moc de so "cu hon" -> giu het
+            out("%s: BO QUA — ten ban moi nhat %r khong dung mau, giu moi backup" % (fac, newest))
+            continue
+        if srcs.get(fac) not in NAP_OK:
+            # load_manifest co the con ban ghi ok cu; chi tin lan nap gan nhat cua dung nha may nay
+            out("%s: BO QUA — lan load_raw gan nhat bao %s = %r (can %s), giu moi backup"
+                % (fac, fac, srcs.get(fac), "/".join(NAP_OK)))
+            continue
+        for k, name in sorted(items):
+            if k > key[1]:
+                out("%s: giu %s — moi hon ban da nap %s" % (fac, name, newest))
                 continue
             drop.append(os.path.join(dest, name))
+        out("%s: %s da nap OK vao %s — xoa %d file backup" % (fac, newest, loaded[newest],
+                                                              sum(1 for k, _ in items if k <= key[1])))
     return drop
 
 
@@ -102,10 +120,9 @@ def pick_logs(log_dir: str, today: dt.date, keep_nights: int = GIU_LOG_DEM) -> l
     return drop
 
 
-def run(dest: str, log_dir: str, today=None, keep: int = GIU_BACKUP, keep_nights: int = GIU_LOG_DEM, dry: bool = False,
-        out=print) -> int:
+def run(dest: str, log_dir: str, today=None, keep_nights: int = GIU_LOG_DEM, dry: bool = False, out=print) -> int:
     today = today or dt.date.today()
-    targets = pick_backups(dest, keep, out) + pick_logs(log_dir, today, keep_nights)
+    targets = pick_backups(dest, out) + pick_logs(log_dir, today, keep_nights)
     n, size, errs = 0, 0, []
     for p in targets:
         try:
@@ -132,8 +149,7 @@ def run(dest: str, log_dir: str, today=None, keep: int = GIU_BACKUP, keep_nights
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Xoa backup cu (giu %d ban/nha may) va log job cu (> %d dem)"
-                                 % (GIU_BACKUP, GIU_LOG_DEM))
+    ap = argparse.ArgumentParser(description="Xoa file backup da nap OK va log job cu (> %d dem)" % GIU_LOG_DEM)
     ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh giong drive_fetch)")
     ap.add_argument("--log-dir", required=True, help="thu muc log job dem")
     ap.add_argument("--hom-nay", default=None, help="YYYY-MM-DD (mac dinh hom nay) — de tinh log cu")

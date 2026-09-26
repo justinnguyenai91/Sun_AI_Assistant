@@ -5,7 +5,8 @@ thay bang script gia (doc `-m app.dw.<buoc> [--check]`, in dong KET QUA, thoat m
 (1) Du 10 buoc -> ma 0, dung thu tu, moi buoc 1 dong JSONL + dong (tong), bao-cao.md co commit / dia trong.
 (2) Hong o buoc 1 / 4 / 8 (don_dep) / 10 -> dung dung cho (khong chay buoc sau), ma 1, KET QUA ghi buoc hong.
 (3) --bo-chup -> khong goi chup_api (dong JSONL bo_qua); mac dinh chi chup Chu nhat gio VN; --chup ep chup.
-(3b) don_dep THAT (script gia chuyen sang app.dw.don_dep): job hong truoc don_dep -> khong xoa gi; du -> xoa backup cu.
+(3b) don_dep THAT (script gia chuyen sang app.dw.don_dep): job hong truoc don_dep -> khong xoa gi; du -> xoa backup da
+     nap OK (chu san pham 26/09: khong giu file backup tren 113).
 (4) Khoa: dang giu (khoa moi / job khac dang chay that) -> lan 2 thoat ma 3, khong chay buoc nao; khoa mo coi -> chiem
     lai; chay lai sau hong an toan (khoa da go, log noi tiep).
 (5) Moi truong buoc: DW_BACKUP_DIR tuyet doi, .env.dw_reader duoc nap (gia tri khong bao gio in ra), python tuyet doi,
@@ -274,7 +275,8 @@ def seed_backups(e):
         json.dump({"files": {"TMS": {"name": B[3], "complete": True}, "DJVN": {"name": B[4], "complete": True}}}, f)
     with open(os.path.join(e.dest, "load_manifest.json"), "w") as f:
         json.dump({"dbs": {"raw_tms_20260925": {"status": "ok", "file": B[3]},
-                           "raw_djvn_20260920": {"status": "ok", "file": B[4]}}}, f)
+                           "raw_djvn_20260920": {"status": "ok", "file": B[4]}},
+                   "last_run": {"ok": True, "sources": {"TMS": "nap_xong", "DJVN": "da_co"}}}, f)
 
 
 for fail in ("load_raw", "build_core_check", "build_sun_core"):
@@ -297,17 +299,18 @@ try:
     rc, lines = e.run(don_that=True)
     check("job du + don_dep that -> ma 0 (%s)" % lines[-1:], rc == 0)
     left = sorted(os.listdir(e.dest))
-    check("don_dep: giu 2 ban TMS moi nhat, xoa 18/09 + 20/09 TMS, giu DJVN / ten la / .part (%s)" % left,
-          B[0] not in left and B[1] not in left and B[2] in left and B[3] in left and B[4] in left
-          and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left)
+    # Chu san pham 26/09: khong giu file backup — moi ban da nap OK (va cu hon) bi xoa, DB raw van giu
+    check("don_dep: xoa moi backup TMS + DJVN da nap OK, giu ten la / .part / manifest (%s)" % left,
+          not set(B) & set(left) and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left
+          and "drive_manifest.json" in left and "load_manifest.json" in left)
     logs = sorted(os.listdir(e.logs))
     check("don_dep: xoa log > 30 dem (2026-08-01, 2026-08-26), giu 2026-08-27 / .jsonl / x.log (%s)" % logs,
           "2026-08-01.log" not in logs and "2026-08-26.log" not in logs and "2026-08-27.log" in logs
           and "2026-08-01.jsonl" in logs and "x.log" in logs)
     dd = [r for r in e.jsonl() if r["buoc"] == "don_dep"][-1]
-    check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"], dd["ket_qua"].startswith("KET QUA: DU xoa 4 file"))
+    check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"], dd["ket_qua"].startswith("KET QUA: DU xoa 7 file"))
     check("don_dep: log ghi tung file da xoa", all(("DA XOA %s" % os.path.join(e.dest, b)) in all_text(e)
-                                                   for b in B[:2]))
+                                                   for b in B))
 finally:
     e.close()
 

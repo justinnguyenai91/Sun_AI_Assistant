@@ -75,6 +75,11 @@ def _json_env(env, name: str) -> dict:
     return v if isinstance(v, dict) else {}
 
 
+def _header_safe(value: str) -> bool:
+    """Chi ASCII in duoc (ca dau cach): ky tu khac lam httpx/h11 nem loi ngoai ChupError."""
+    return all(" " <= ch <= "~" for ch in value)
+
+
 def config(env=None) -> dict:
     """{folder: {"base", "code", "pks"}}, headers, prefix. Thieu URL / token -> ChupError (khong kem gia tri token)."""
     env = os.environ if env is None else env
@@ -91,24 +96,32 @@ def config(env=None) -> dict:
             continue
         try:
             parts = urlsplit(base)
-            ok = parts.scheme in ("http", "https") and bool(parts.hostname)
+            # urlsplit chi kiem cong khi doc .port: ':abc' / ':99999' lot qua roi httpx nem InvalidURL giua chung
+            parts.port
+            # Duong dan API noi sau base -> '?x=1' / '#y' trong base bien thanh query rac, khong phai URL MES
+            ok = (parts.scheme in ("http", "https") and bool(parts.hostname) and "?" not in base and "#" not in base)
         except ValueError:
             ok = False
         if not ok:
             # 'mes.gia:9082' thieu scheme -> httpx nem UnsupportedProtocol ngoai ChupError (traceback). URL khong chua
             # token nen in duoc de nguoi van hanh thay sai o dau
-            missing.append("URL %s khong hop le %r (can http:// hoac https://)" % (folder, base))
+            missing.append("URL %s khong hop le %r (can http:// hoac https://, cong so, khong ? / #)" % (folder, base))
             continue
         pks = (dflt.get(code) or dflt.get(folder) or {}).get("factoryPks") or DEFAULT_PKS[code]
         facs[folder] = {"base": base.rstrip("/"), "code": code, "pks": str(pks)}
     token = str(env.get("EXTERNAL_API_TOKEN") or env.get("MES_API_TOKEN") or "").strip()
+    feature = str(env.get("EXTERNAL_API_FEATURE_CODE") or "").strip()
     if not token:
         missing.append("token (EXTERNAL_API_TOKEN / MES_API_TOKEN)")
+    elif not _header_safe(token):
+        # httpx ma hoa header bang ASCII -> UnicodeEncodeError (traceback) o luot dau; khong in gia tri token
+        missing.append("token (EXTERNAL_API_TOKEN / MES_API_TOKEN) co ky tu ngoai ASCII in duoc")
+    if feature and not _header_safe(feature):
+        missing.append("EXTERNAL_API_FEATURE_CODE co ky tu ngoai ASCII in duoc")
     if missing:
         raise ChupError("thieu cau hinh: " + ", ".join(missing))
     headers = {"Accept": "application/json",
                "Authorization": token if token.lower().startswith("bearer ") else "Bearer " + token}
-    feature = str(env.get("EXTERNAL_API_FEATURE_CODE") or "").strip()
     if feature:
         # Cung ba bien the header nhu mes_api_adapter: gateway MES moi noi doc mot ten
         headers.update({"Feature-Code": feature, "FeatureCode": feature, "X-Feature-Code": feature})
