@@ -11,7 +11,7 @@ cung chuoi gio nhung luu UTC -> KHONG sua (bien mui gio), mau luu UTC -> sua; (a
 (b) khai lap 3 lan (ban khai cu + ban khai sau cung + bo mo coi) -> giu bo ban khai sau cung; (b2) ban khai sau cung
 khung 00:00 -> giu ban khai truoc co khung that, khong dung lai theo luat c; (b3) hai bo khong ban khai -> khong sua
 (khong doan), chi dem; (t) sua tay core (vuot 06:00, chong gio, fix_rule la, bo co loai) -> SAI; (m) dot bien core_50
-(bo luat a, bo luat b, giu ban khai dau, bo +7 gio, nguong bo 1 gio) -> --check SAI.
+(bo luat a, bo luat b, giu ban khai dau, bo +7 gio, cua so ban khai sau = 0) -> --check SAI.
 
 Chay:  python tests/test_build_core_cal_fix.py   (tu thu muc Backend). Khong goi Groq / MES.
 Container tam `sun_test_<ngau nhien>` (docker rm -f -v dung ten do); thu muc tam mkdtemp xoa qua dung bien do.
@@ -296,7 +296,9 @@ def docker_part():
             ("m3_giu_ban_khai_dau", [("f.wt DESC, f.batch DESC", "f.wt ASC, f.batch DESC")], "71177:khai_lap_bo:false:"),
             ("m4_bo_7_gio", [("ELSE interval '7 hours' END AS vs", "ELSE interval '0' END AS vs")],
              "34001:<NULL>:false:2025-03-10 18:00:00"),
-            ("m5_nguong_bo_1_gio", [("<= interval '1 second'", "<= interval '1 hour'")], "71177:<NULL>:false:"),
+            # cua so ban khai ghi SAU doan cuoi = 0 -> moi bo (b) thanh mo coi, khong con bo nao co khung that
+            ("m5_cua_so_sau_0", [("p.t1 + interval '30 seconds'", "p.t1 + interval '0 seconds'")],
+             "71177:<NULL>:false:"),
         ]
         for name, pairs, want in muts:
             d = sql_dir(tmp, name, pairs)

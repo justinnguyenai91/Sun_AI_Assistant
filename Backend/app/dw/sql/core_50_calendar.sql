@@ -38,10 +38,13 @@
 --    date + gio VN bat dau (+1 ngay neu truoc 06:00), fixed_end_at = fixed_start_at + do dai (qua nua dem +24h).
 --  * Mui gio: lich TMS tu 2025-02 va toan bo DJVN luu UTC, lich cu TMS (start_at NULL) luu gio VN. Raw 20/09:
 --    start_at NULL <=> lich cu, TMS 33.105 dong NULL (2023-07-10..2024-12-28) / 41.642 co (tu 2025-02-03), DJVN 0 NULL.
---  * Bo doan: moi lan MES sinh lich cho mot (process, ngay, ca) ghi cac doan cach nhau < 0,5 giay (raw 20/09
---    44.496 + 1.187 cap); hai lan khai cach nhau >= 5 giay (ca 5 bo lech 10 giay .. 8 gio). Nguong 1 giay.
---    Ban khai sinh ra mot bo = ban ghi t_md_work_calendar (cung process, ngay) ghi NGAY SAU doan cuoi cua bo (MES
---    ghi doan truoc, ban khai sau; ke ca ban khai da xoa -> bo cua ban khai da xoa khong co khung). Khung ca lay qua
+--  * Bo doan: mot lan MES sinh lich cho mot (process, ngay, ca) ghi cac doan cach nhau < 0,5 giay (raw 20/09 toi da
+--    0,41 s TMS / 0,17 s DJVN); hai lan khai cach nhau >= 3,96 giay. Chia PHAN: cach doan truoc > 1 giay HOAC co ban
+--    ghi t_md_work_calendar (ban khai, cung process + ngay) xen giua hai doan. Ban khai cua phan: ban ghi ngay TRUOC
+--    doan dau <= 1 giay (MES cu, TMS 2024: ghi ban khai truoc doan — 374 bo raw 20/09) hoac ngay SAU doan cuoi
+--    <= 30 giay (MES moi; DJVN khai hang loat cham toi 16,7 giay); uu tien ban khai co form chua dung ma ca, roi gan
+--    nhat. Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong co ban khai la bo mo coi rieng. Moi
+--    trang thai ban khai: bo cua ban khai da xoa khong co khung. Khung ca lay qua
 --    work_form_id -> t_md_shift_info (i_work_form_id, i_code = ma ca) — KHONG suy tu ma ca. Khung that = gio bat dau
 --    khac gio ket thuc; khung 00:00-00:00 la khung chua cau hinh (form 25-30 DJVN).
 --  * khai_lap_bo (luat b): ca co >= 2 bo -> giu bo cua ban khai SAU CUNG co khung that, bo con lai (ban khai cu,
@@ -99,43 +102,74 @@ WITH c0 AS (
     LEFT JOIN public.t_md_line l
            ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code
     WHERE :cal_filter
-), c1 AS (
-    -- Doan dau tien cua ca, hoac cach doan truoc qua 1 giay -> mo bo moi
-    SELECT c0.rid, c0.src_id, c0.process_id, c0.pf, c0.wd_raw, c0.date, c0.shift, c0.log_i, c0.vs, c0.ve,
-           CASE WHEN c0.log_i - lag(c0.log_i) OVER w <= interval '1 second' THEN 0 ELSE 1 END AS new_batch
+), rc AS (
+    -- So ban khai (cung process, ngay; moi trang thai) ghi TRUOC moi doan. So nay doi giua hai doan lien tiep = co ban
+    -- khai xen giua -> hai lan khai khac nhau du chi cach nhau < 1 giay (tester B03v3: p3)
+    SELECT c0.rid, count(w.i_work_calendar_id) AS n_rec
     FROM c0
-    WINDOW w AS (PARTITION BY c0.process_id, c0.date, c0.shift ORDER BY c0.log_i, c0.src_id, c0.rid)
-), c2 AS (
-    SELECT c1.rid, c1.src_id, c1.process_id, c1.pf, c1.wd_raw, c1.date, c1.shift, c1.log_i, c1.vs, c1.ve,
-           sum(c1.new_batch) OVER (PARTITION BY c1.process_id, c1.date, c1.shift
-                                   ORDER BY c1.log_i, c1.src_id, c1.rid) AS batch
-    FROM c1
-), bat AS (
-    SELECT c2.process_id, c2.pf, c2.wd_raw, c2.date, c2.shift, c2.batch, max(c2.log_i) AS t1, count(*) AS n
-    FROM c2
-    GROUP BY c2.process_id, c2.pf, c2.wd_raw, c2.date, c2.shift, c2.batch
-), lnk AS (
-    -- Ban khai ghi ngay sau doan cuoi cua bo (moi trang thai: bo cua ban khai da xoa phai noi vao ban khai do)
-    SELECT DISTINCT ON (b.process_id, b.date, b.shift, b.batch)
-           b.process_id, b.date, b.shift, b.batch, b.n, w.i_dte_log_i AS wt,
-           (w.i_state IS NOT NULL AND w.i_state <> 'DELETED') AS w_live, w.work_form_id, w.work_form_factory_code
-    FROM bat b
     LEFT JOIN public.t_md_work_calendar w
-           ON w.process_id = b.process_id AND w.pr_i_factory_code = b.pf AND w.work_date = b.wd_raw
-          AND w.i_dte_log_i >= b.t1
-    ORDER BY b.process_id, b.date, b.shift, b.batch, w.i_dte_log_i
+           ON w.process_id = c0.process_id AND w.pr_i_factory_code = c0.pf AND w.work_date = c0.wd_raw
+          AND w.i_dte_log_i < c0.log_i
+    GROUP BY c0.rid
+), c1 AS (
+    -- Mo phan moi: doan dau cua ca, cach doan truoc qua 1 giay, hoac co ban khai xen giua
+    SELECT c0.rid, c0.src_id, c0.process_id, c0.pf, c0.wd_raw, c0.date, c0.shift, c0.log_i, c0.vs, c0.ve,
+           CASE WHEN c0.log_i - lag(c0.log_i) OVER w <= interval '1 second' AND rc.n_rec = lag(rc.n_rec) OVER w
+                THEN 0 ELSE 1 END AS new_part
+    FROM c0
+    JOIN rc ON rc.rid = c0.rid
+    WINDOW w AS (PARTITION BY c0.process_id, c0.date, c0.shift ORDER BY c0.log_i, c0.src_id, c0.rid)
+), c1b AS (
+    SELECT c1.rid, c1.src_id, c1.process_id, c1.pf, c1.wd_raw, c1.date, c1.shift, c1.log_i, c1.vs, c1.ve,
+           sum(c1.new_part) OVER (PARTITION BY c1.process_id, c1.date, c1.shift
+                                  ORDER BY c1.log_i, c1.src_id, c1.rid) AS part
+    FROM c1
+), pt AS (
+    SELECT c1b.process_id, c1b.pf, c1b.wd_raw, c1b.date, c1b.shift, c1b.part, min(c1b.log_i) AS t0,
+           max(c1b.log_i) AS t1
+    FROM c1b
+    GROUP BY c1b.process_id, c1b.pf, c1b.wd_raw, c1b.date, c1b.shift, c1b.part
+), lnk AS (
+    -- Ban khai cua phan: ban ghi ngay TRUOC doan dau (<= 1 giay — MES cu ghi ban khai truoc, raw 20/09 TMS 374 bo)
+    -- hoac ngay SAU doan cuoi (<= 30 giay — MES moi ghi sau, DJVN khai hang loat cham toi 16,7 giay). Moi trang thai:
+    -- phan cua ban khai da xoa phai noi vao ban khai do. Uu tien ban khai co form chua dung ma ca (t_md_shift_info),
+    -- roi gan nhat, roi id nho. Khong ban khai nao -> mo coi.
+    SELECT DISTINCT ON (p.process_id, p.date, p.shift, p.part)
+           p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid
+    FROM pt p
+    LEFT JOIN public.t_md_work_calendar w
+           ON w.process_id = p.process_id AND w.pr_i_factory_code = p.pf AND w.work_date = p.wd_raw
+          AND ((w.i_dte_log_i <= p.t0 AND w.i_dte_log_i >= p.t0 - interval '1 second')
+               OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '30 seconds'))
+    ORDER BY p.process_id, p.date, p.shift, p.part,
+             EXISTS (SELECT 1 FROM public.t_md_shift_info x
+                     WHERE x.i_work_form_id = w.work_form_id AND x.work_form_factory_code = w.work_form_factory_code
+                       AND x.i_code = p.shift AND x.i_state <> 'DELETED') DESC,
+             greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1), w.i_work_calendar_id
+), c2 AS (
+    -- Bo = ban khai (cac phan cung mot ban khai la MOT lan khai, tester B03v3: p2b); phan mo coi la bo rieng (so am)
+    SELECT c1b.rid, c1b.src_id, c1b.process_id, c1b.date, c1b.shift, c1b.log_i, c1b.vs, c1b.ve,
+           coalesce(l.wid, -c1b.part) AS batch
+    FROM c1b
+    LEFT JOIN lnk l ON l.process_id = c1b.process_id AND l.date = c1b.date AND l.shift = c1b.shift
+                   AND l.part = c1b.part
+), bat AS (
+    SELECT c2.process_id, c2.date, c2.shift, c2.batch, count(*) AS n
+    FROM c2
+    GROUP BY c2.process_id, c2.date, c2.shift, c2.batch
 ), fr AS (
-    SELECT l.process_id, l.date, l.shift, l.batch, l.n, l.wt,
+    SELECT b.process_id, b.date, b.shift, b.batch, b.n, w.i_dte_log_i AS wt,
            coalesce(k.is_real, false) AS frame_real,
            coalesce(k.is_zero, false) AND NOT coalesce(k.is_real, false) AS frame_0000,
-           count(*) OVER (PARTITION BY l.process_id, l.date, l.shift) AS n_batches
-    FROM lnk l
+           count(*) OVER (PARTITION BY b.process_id, b.date, b.shift) AS n_batches
+    FROM bat b
+    LEFT JOIN public.t_md_work_calendar w ON w.i_work_calendar_id = b.batch AND w.process_id = b.process_id
     LEFT JOIN LATERAL (
         SELECT bool_or(si.start_time <> si.end_time) AS is_real,
                bool_or(si.start_time = time '00:00' AND si.end_time = time '00:00') AS is_zero
         FROM public.t_md_shift_info si
-        WHERE l.w_live AND si.i_work_form_id = l.work_form_id AND si.work_form_factory_code = l.work_form_factory_code
-          AND si.i_code = l.shift AND si.i_state <> 'DELETED'
+        WHERE w.i_state <> 'DELETED' AND si.i_work_form_id = w.work_form_id
+          AND si.work_form_factory_code = w.work_form_factory_code AND si.i_code = b.shift AND si.i_state <> 'DELETED'
     ) k ON true
 ), keep AS (
     -- Luat b: ca co >= 2 bo -> bo cua ban khai sau cung co khung that

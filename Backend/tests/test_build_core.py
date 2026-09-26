@@ -343,13 +343,14 @@ check("loss gom ma ca la ve ca 1 giong scan",
 _cal = re.sub(r"\s+", " ", _code_of("core_50_calendar.sql"))
 _cal_all = re.sub(r"\s+", " ", open(os.path.join(bc.SQL_DIR, "core_50_calendar.sql"), encoding="utf-8").read().lower())
 # B03v3: bang dung bang MOT cau CTE (chia bo, noi ban khai) -> :cal_filter nam o CTE goc c0, dung mot lan
-check("cal loc bang bien psql", _cal.count(":cal_filter") == 1 and "where :cal_filter ), c1 as (" in _cal
+check("cal loc bang bien psql", _cal.count(":cal_filter") == 1 and "where :cal_filter ), rc as (" in _cal
       and "from public.t_md_work_calendar_summary c left join" in _cal)
 # B03v3: t_md_work_calendar (ban khai) CHI de biet bo doan do ban khai nao sinh -> khung ca; dong van tu summary
 check("cal nguon la summary, t_md_work_calendar chi de noi ban khai",
       "from public.t_md_work_calendar_summary c" in _cal
-      and re.findall(r"t_md_work_calendar\b(?!_)", _cal) == ["t_md_work_calendar"]
-      and "left join public.t_md_work_calendar w on w.process_id = b.process_id" in _cal
+      and len(re.findall(r"t_md_work_calendar\b(?!_)", _cal)) == 3
+      and "left join public.t_md_work_calendar w on w.process_id = p.process_id" in _cal
+      and "left join public.t_md_work_calendar w on w.i_work_calendar_id = b.batch" in _cal
       and bc.FACT_SOURCE["fact_work_calendar"] == ("t_md_work_calendar_summary", "c"))
 # Ca chia nhieu doan: (process, ngay, ca, loai) KHONG duy nhat -> khong duoc DISTINCT/GROUP BY mat doan. B03v3: gom
 # chi o CTE phu (bo doan, ban khai, ca khai lap, mau form 11), ket qua noi lai MOT-MOT theo rid cua dong goc
