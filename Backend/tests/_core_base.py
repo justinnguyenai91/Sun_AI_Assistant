@@ -168,14 +168,16 @@ def seed(db, fac):
     #  2000 co nhan serial -> serial, qty = so nhan; 2001 co dong model 273 -> model, khong PO,
     #  khong defect_date (lay ngay tu defect_time), ghi o tram cua line 2;
     #  2003 khong co dong con nao -> none, qty 1; 2004 co HAI dong model -> cong lai, khong nhan dong
+    #  input_type (B04): 2000 MANUAL, 2001 AUTO, 2003/2004 de NULL (kho giu nguyen, khong doan)
     ins("t_process_defect", process_defect_id=2000, workstation_id=100, symptom_detail_id=70,
         symptom_detail_code=fac, i_prod_order_plan_id=500, defect_date="2026-09-17",
         defect_time="2026-09-17 09:00", shift="D001002", reason="xuoc vo", register_type="D062001",
-        i_state="RUNNING")
+        input_type="MANUAL", i_state="RUNNING")
     ins("t_serial_process_defect", process_defect_id=2000, label_id=7)
     ins("t_process_defect", process_defect_id=2001, workstation_id=102, symptom_detail_id=70,
         symptom_detail_code=fac, i_prod_order_plan_id=None, defect_date=None,
-        defect_time="2026-09-18 01:00", shift=None, register_type="D062002", i_state="RUNNING")
+        defect_time="2026-09-18 01:00", shift=None, register_type="D062002", input_type="AUTO",
+        i_state="RUNNING")
     ins("t_model_process_defect", process_defect_id=2001, defect_qty=273)
     ins("t_process_defect", process_defect_id=2002, workstation_id=100, defect_date="2026-09-17",
         i_state="DELETED")

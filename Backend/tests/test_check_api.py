@@ -1,0 +1,410 @@
+# -*- coding: utf-8 -*-
+"""B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (20 cau lop A).
+
+(a) Thuan: parser tren snapshot THAT (18/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
+    nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky; dung sai dung bien 0,2%;
+    sun_core thieu / cu -> ma 2. Snapshot that nam ngoai git (tests/eval/snapshots hoac $DW_API_SNAPSHOTS) — khong
+    co thi GHI NHAN va bo qua phan do.
+(b) Docker: container tam qua _sun_core_base.start(), them du lieu ky 07/08 vao hai DB raw fixture, dung mes_core +
+    sun_core; snapshot GIA trong mkdtemp khop fixture -> 20/20 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
+    DB raw moi hon nguon sun_core -> ma 2.
+
+Container tam sun_test_<ngau nhien>, thu muc mkdtemp (xoa qua dung bien do). Khong dung sun_dw, khong goi Groq / MES.
+Chay:  python tests/test_check_api.py   (tu thu muc Backend).
+"""
+import gzip
+import io
+import json
+import logging
+import os
+import secrets
+import shutil
+import sys
+import tempfile
+
+BACKEND = os.getcwd()
+sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.join(BACKEND, "tests"))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import check_api as ca  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
+from _move_base import gr, seed_plans  # noqa: E402
+from _sun_core_base import DJVN, SAVED_KEYS, Hoi, start  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL)
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def near(a, b):
+    return abs(a - b) < 1e-6
+
+
+def write_rec(root, folder, name, path, params, data, recorded="2026-09-18T02:00:00Z", status=200):
+    d = os.path.join(root, folder)
+    os.makedirs(d, exist_ok=True)
+    rec = {"status": status, "path": path, "method": "GET", "params": params, "recorded_at": recorded,
+           "body": json.dumps({"statusCode": "success", "data": data})}
+    with gzip.open(os.path.join(d, name + ".json.gz"), "wt", encoding="utf-8") as f:
+        json.dump(rec, f)
+
+
+def paged(rows, number=0, total_pages=1):
+    return {"content": rows, "number": number, "totalPages": total_pages, "totalElements": len(rows)}
+
+
+def period(frm, to, page=0):
+    return [["factoryCode", "x"], ["from", frm], ["to", to], ["page", str(page)], ["size", "500"]]
+
+
+# ============================================================================ (a) thuan
+# ---- dung sai: dung bien 0,2% cua |API|, san 1e-6
+check("dung sai dung 0,2% -> DAT", ca.compare({"k": {"x": 1000.0}}, {"k": {"x": 1002.0}}) == [])
+check("qua 0,2% -> SAI", ca.compare({"k": {"x": 1000.0}}, {"k": {"x": 1002.001}}) == [("k", "x", 1002.001, 1000.0)])
+check("am cung dung |API|", ca.compare({"k": {"x": -1000.0}}, {"k": {"x": -998.0}}) == [])
+check("API 0: san 1e-6", ca.compare({"k": {"x": 0.0}}, {"k": {"x": 1e-6}}) == []
+      and ca.compare({"k": {"x": 0.0}}, {"k": {"x": 2e-6}}) != [])
+check("khoa chi co o kho -> so voi 0", ca.compare({}, {"k": {"x": 5.0}}) == [("k", "x", 5.0, 0.0)])
+check("khoa chi co o API, gia tri 0 -> DAT", ca.compare({"k": {"x": 0.0}}, {}) == [])
+check("hang so dung sai", ca.REL_TOL == 0.002 and ca.ABS_TOL == 1e-6)
+check("uniq giu dong khong khoa, bo dong trung khoa",
+      len(ca.uniq([{"id": 1}, {"id": 1}, {"id": None}, {"id": None}], lambda r: r["id"])) == 3)
+check("qty loi: model lay defectQty, serial la 1",
+      ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": 3.0}}) == 3.0
+      and ca._defect_qty({"processDefect": {"registerType": {"code": "D062001"}, "defectQty": None}}) == 1.0
+      and ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": None}}) == 1.0)
+check("20 cau K01..K20", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 21)])
+check("khong dung lai tests/eval/expected.py", "expected" not in open(ca.__file__, encoding="utf-8").read()
+      .split('"""', 2)[2])
+
+# ---- snapshot gia: phan trang, trung trang, chup truoc het ky
+t = tempfile.mkdtemp(prefix="sun_test_check_api_")
+try:
+    row = lambda i, d: {"pk": {"id": i}, "planDate": d, "planQty": 10, "actualQty": 5, "line": {"code": "L"}}  # noqa
+    write_rec(t, "TMS", "p0", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"),
+              paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2))
+    s = ca.Snapshots(t)
+    try:
+        s.period("FAC01", "/productionOrder/search", "2026-08-01", "2026-08-31")
+        check("thieu trang 1/2 -> khong kiem duoc", False)
+    except ca.CantCheck as e:
+        check("thieu trang -> CantCheck neu ro (%s)" % e, "thieu trang" in str(e))
+    write_rec(t, "TMS", "p1", "/api/rest/v1/productionOrder/search",
+              period("2026-08-01", "2026-08-31", 1),
+              paged([row(3, "2026-08-04"), row(2, "2026-08-03")], 1, 2))
+    # cung trang 0 chup lai (moi hon) + mot nhom khac tham so (featureCode) chua cung dong -> khong cong doi
+    write_rec(t, "TMS", "p0b", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"),
+              paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2), recorded="2026-09-18T03:00:00Z")
+    write_rec(t, "TMS", "f", "/api/rest/v1/productionOrder/search",
+              [["from", "2026-07-01"], ["to", "2026-08-31"], ["featureCode", "user.create"]],
+              [row(1, "2026-08-02"), row(9, "2026-07-09")])
+    s = ca.Snapshots(t)
+    got = ca.api_po(s, "FAC01", "2026-08-01", "2026-08-31")
+    check("du trang + trung trang + nhom khac -> khu trung pk.id: 3 lenh (%s)" % [r["pk"]["id"] for r in got],
+          sorted(r["pk"]["id"] for r in got) == [1, 2, 3])
+    check("ky 07 lay tu nhom 07..08, loc planDate", [r["pk"]["id"] for r in ca.api_po(s, "FAC01", "2026-07-01",
+                                                                                     "2026-07-31")] == [9])
+    # chup truoc ngay cuoi ky -> khong dung
+    write_rec(t, "TMS", "early", "/api/rest/v1/loss-time/machine/search-v2", period("2026-09-01", "2026-09-30"),
+              paged([]), recorded="2026-09-18T02:00:00Z")
+    try:
+        ca.Snapshots(t).period("FAC01", "/loss-time/machine/search-v2", "2026-09-01", "2026-09-30")
+        check("chup 18/09 cho ky den 30/09 -> khong kiem duoc", False)
+    except ca.CantCheck:
+        check("chup truoc het ky -> CantCheck", True)
+    # status khac 200 khong duoc tinh la da co snapshot
+    write_rec(t, "DJVN", "loi", "/api/rest/v1/work-calendar/search", period("2026-07-01", "2026-07-31"), [],
+              status=500)
+    try:
+        ca.Snapshots(t).period("DJVN1", "/work-calendar/search", "2026-07-01", "2026-07-31")
+        check("status 500 -> khong kiem duoc", False)
+    except ca.CantCheck:
+        check("status 500 -> CantCheck", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ---- sun_core thieu / cu -> ma 2 (khong goi Postgres: thay reader_sql)
+real_reader = ca.reader_sql
+
+
+def fake_reader(names, comments, has_col=True):
+    def f(sql):
+        if "pg_database" in sql:
+            return names
+        if "obj_description" in sql:
+            return ["%s|%s" % kv for kv in comments.items()]
+        if "input_type" in sql:
+            return ["1"] if has_col else []
+        return []  # cau hoi kho: rong
+    return f
+
+
+def run_capture(snap):
+    lines = []
+    rc = ca.run(snap, out=lines.append)
+    return rc, lines
+
+
+t = tempfile.mkdtemp(prefix="sun_test_check_api_")
+try:
+    write_rec(t, "TMS", "x", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"), [])
+    ok_names = ["raw_djvn_20260920", "raw_tms_20260920", "sun_core"]
+    ok_com = {"core_tms": "raw_tms_20260920", "core_djvn": "raw_djvn_20260920"}
+    ca.reader_sql = fake_reader(ok_names + ["raw_tms_20260921"], ok_com)
+    rc, lines = run_capture(t)
+    check("raw TMS moi hon nguon sun_core -> ma 2 (%s)" % lines[-1:],
+          rc == 2 and lines[-1].startswith("KET QUA: KHONG KIEM DUOC") and "sun_core da cu" in lines[-1])
+    ca.reader_sql = fake_reader(ok_names, {"core_tms": "raw_tms_20260920"})
+    rc, lines = run_capture(t)
+    check("thieu schema core_djvn -> ma 2", rc == 2 and "thieu schema core_djvn" in lines[-1])
+    ca.reader_sql = fake_reader(ok_names, ok_com, has_col=False)
+    rc, lines = run_capture(t)
+    check("sun_core chua co cot input_type -> ma 2", rc == 2 and "input_type" in lines[-1])
+
+    def boom(sql):
+        raise ca.CantCheck('FATAL: database "sun_core" does not exist')
+    ca.reader_sql = boom
+    rc, lines = run_capture(t)
+    check("khong co DB sun_core -> ma 2 (%s)" % lines[-1:], rc == 2 and "chua co" in lines[-1])
+    ca.reader_sql = fake_reader(ok_names, ok_com)
+    rc, lines = run_capture(t)
+    check("snapshot thieu cau (K01 co, K02 DJVN khong) -> ma 2, khong phai SAI (%s)" % lines[-2:],
+          rc == 2 and any(ln.startswith("K01 DAT") for ln in lines) and "K02" in lines[-1]
+          and "KHONG KIEM DUOC" in lines[-1])
+    rc, lines = run_capture(os.path.join(t, "khong_co"))
+    check("khong co thu muc snapshot -> ma 2", rc == 2)
+finally:
+    ca.reader_sql = real_reader
+    shutil.rmtree(t, ignore_errors=True)
+
+# ---- parser tren snapshot THAT (so planner do 26/09)
+REAL = os.getenv(ca.SNAP_ENV, "").strip() or ca.DEFAULT_SNAP
+if os.path.isdir(os.path.join(REAL, "TMS")):
+    s = ca.Snapshots(REAL)
+    T8, T7, D7 = ("FAC01", "2026-08-01", "2026-08-31"), ("FAC01", "2026-07-01", "2026-07-31"), \
+        ("DJVN1", "2026-07-01", "2026-07-31")
+    po = ca.api_po(s, *T8)
+    check("PO TMS 08: 77 lenh, 55.406 / 50.153",
+          len(po) == 77 and near(sum(ca._num(r.get("planQty")) for r in po), 55406)
+          and near(sum(ca._num(r.get("actualQty")) for r in po), 50153))
+    check("PO DJVN 07: 1.283 lenh, 16 line", len(ca.api_po(s, *D7)) == 1283
+          and len(ca.group(ca.api_po(s, *D7), lambda r: ca._get(r, "line", "code"), ca.PO_COLS)) == 16)
+    df = ca.api_defect(s, *T8)
+    by = ca.group(df, ca._line_of_defect, ca.DEFECT_COLS)
+    check("loi TMS 08: 359 dong (4 file chong nhau, khu theo processDefect.pk.id)", len(df) == 359)
+    check("loi TMS 08 theo line qty CA01 14, MO01 313, RA01 31, SA01 23 (%s)" % {k: v["qty"] for k, v in by.items()},
+          {k: v["qty"] for k, v in by.items()} == {"CA01": 14, "MO01": 313, "RA01": 31, "SA01": 23})
+    check("loi TMS 07: 316 dong (trang 0 + 1 cua nhom 07..08, 675 dong)", len(ca.api_defect(s, *T7)) == 316)
+    check("loi DJVN 07: 0 dong", ca.api_defect(s, *D7) == [])
+    lm = ca.api_loss(s, "FAC01", "/loss-time/machine/search-v2", "2026-08-01", "2026-08-31")
+    check("dung may TMS 08: 127 dong / 11.901,07 phut (lossTime la giay)",
+          len(lm) == 127 and abs(sum(ca.LOSS_COLS["phut"](r) for r in lm) - 11901.07) < 0.01)
+    lp = ca.api_loss(s, "FAC01", "/production/search-v2", "2026-07-01", "2026-07-31")
+    check("dung line TMS 07: 235 dong / 3.787 phut", len(lp) == 235 and near(sum(ca.LOSS_COLS["phut"](r)
+                                                                                  for r in lp), 3787))
+    gp = ca.api_gr(s, "FAC01", "/gr/purchase/search", "2026-08-01", "2026-08-31")
+    check("nhap mua TMS 08: 75 phieu, 331.901,44", len(gp) == 75
+          and abs(sum(ca._num(r.get("actualQty")) for r in gp) - 331901.44) < 1e-6)
+    gpr = ca.api_gr(s, "FAC01", "/gr/production/search", "2026-08-01", "2026-08-31")
+    pl = [r for r in gpr if ca._get(r, "grStatus", "code") == ca.GR_PLANNED]
+    check("nhap SX TMS 08: 69 phieu khac D019001, D019001 co actualQty 3.067,66",
+          len(gpr) - len(pl) == 69 and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 3067.66) < 1e-6)
+    check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
+        "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
+    cal = ca.api_calendar(s, *T8)
+    check("lich TMS 08: 1.724 doan / 378.915 phut", len(cal) == 1724
+          and near(sum(ca._num(i.get("workTime")) for i in cal), 378915))
+    cal = ca.api_calendar(s, *D7)
+    check("lich DJVN 07: 6.393 doan / 1.477.898 phut", len(cal) == 6393
+          and near(sum(ca._num(i.get("workTime")) for i in cal), 1477898))
+    try:
+        s.period("FAC01", "/process-defect/search-v2", "2026-09-01", "2026-09-30")
+        check("thang 09 (chup 18/09) -> khong dung", False)
+    except ca.CantCheck:
+        check("thang 09 chup 18/09 -> CantCheck", True)
+else:
+    print("GHI NHAN khong co snapshot that o %s (dat %s) — bo qua phan so that" % (REAL, ca.SNAP_ENV))
+
+
+# ============================================================================ (b) docker
+def seed(T, D):
+    """Du lieu ky 07/08 tren nen _fact_base.seed_base (line L01 / process P1 final / tram W1 / model M1 qua bom 42)."""
+    ins = T.ins
+    ins("t_md_production_order", i_prod_order_id=510, i_prod_order_no="PO10", line_id=1, model_id=42,
+        i_plan_date="2026-08-05", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=100, i_actual_qty=90,
+        i_state="RUNNING")
+    ins("t_md_production_order", i_prod_order_id=511, i_prod_order_no="PO11", line_id=1, model_id=42,
+        i_plan_date="2026-07-10", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=50, i_actual_qty=45,
+        i_state="RUNNING")
+    ins("t_md_defect_symptom_detail", i_symptom_detail_id=70, i_code="S1", name="xuoc", i_state="RUNNING")
+    dfx = dict(workstation_id=100, symptom_detail_id=70, symptom_detail_code="FAC01", i_state="RUNNING")
+    ins("t_process_defect", process_defect_id=2100, defect_date="2026-08-06", register_type="D062001",
+        input_type="MANUAL", **dfx)
+    ins("t_serial_process_defect", process_defect_id=2100, label_id=7)
+    ins("t_process_defect", process_defect_id=2101, defect_date="2026-08-07", register_type="D062002",
+        input_type="MANUAL", **dfx)
+    ins("t_model_process_defect", process_defect_id=2101, defect_qty=3)
+    # AUTO: kho co, API khong tra -> check_api phai loc
+    ins("t_process_defect", process_defect_id=2102, defect_date="2026-08-06", register_type="D062001",
+        input_type="AUTO", **dfx)
+    ins("t_process_defect", process_defect_id=2103, defect_date="2026-07-15", register_type="D062001",
+        input_type="MANUAL", **dfx)
+    ins("t_md_equipment_id", i_equipment_id_id=30, i_code="EQ30", i_name="may 30", i_state="RUNNING",
+        i_equipment_line_id=1, i_equipment_process_id=10, i_equipment_workstation_id=100)
+    T.lo(4100, loss_date="2026-08-07", loss_start_time="2026-08-07 08:00", loss_end_time="2026-08-07 08:30",
+         loss_time=1800)
+    ins("t_machine_loss", loss_time_id=4100, i_equipment_id=30)
+    T.lo(4101, loss_date="2026-08-08", loss_start_time="2026-08-08 08:00", loss_end_time="2026-08-08 08:15",
+         loss_time=900)
+    ins("t_production_loss", loss_time_id=4101, i_prod_order_id=510, workstation_id=100)
+    T.lo(4102, loss_date="2026-07-03", loss_start_time="2026-07-03 08:00", loss_end_time="2026-07-03 08:10",
+         loss_time=600)
+    ins("t_machine_loss", loss_time_id=4102, i_equipment_id=30)
+    ins("t_md_work_calendar_summary", i_work_calendar_summary_id=5100, process_id=10, work_date="2026-08-05",
+        i_shift_code="D001001", i_type="D045001", work_time=12600, rest_time=1800, over_time=0, start_time="03:30",
+        end_time="07:30", over_type_type="N", i_state="RUNNING")
+    # nhap: GR1 mua (2 dong, mot dong sang thang 09 van thuoc phieu), GR2 san xuat
+    seed_plans(T.db, "FAC01")
+    gr(T.db, "FAC01", 100, i_good_receipt_qty=5, i_good_receipt_date="2026-08-10")
+    gr(T.db, "FAC01", 101, i_good_receipt_qty=7, i_good_receipt_date="2026-09-02")
+    gr(T.db, "FAC01", 102, i_gr_plan_id=2, i_good_receipt_qty=4, i_good_receipt_date="2026-08-11")
+    stk = dict(month="2026-08", material_id="40", material_code="M1", material_desc="m1", unit_id="EA",
+               lot_no="LOT1", i_state="RUNNING")
+    ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=7000, stock="WH1", closing_qty=10,
+        label_no="LB1", **stk)
+    ins(bc.STOCK_SOURCE["line"], line_stock_report_closing_id=7100, line="L01", closing_qty=20, **stk)
+    ins(bc.STOCK_SOURCE["supplier"], supplier_stock_report_closing_id=7200, supplier="PT60", closing_qty=2.5, **stk)
+    D.ins("t_md_production_order", i_prod_order_id=520, i_prod_order_no="PO20", line_id=1, model_id=42,
+          i_plan_date="2026-07-20", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=30, i_actual_qty=30,
+          i_state="RUNNING")
+    D.ins("t_md_work_calendar_summary", i_work_calendar_summary_id=5200, process_id=10, work_date="2026-07-02",
+          i_shift_code="D001001", i_type="D045001", work_time=14400, rest_time=0, over_time=0, start_time="07:30",
+          end_time="11:30", over_type_type="N", i_state="RUNNING")
+
+
+def po_row(i, d, plan, actual):
+    return {"pk": {"id": i}, "planDate": d, "planQty": plan, "actualQty": actual, "line": {"code": "L01"},
+            "modelId": {"parentCode": {"code": "M1"}}}
+
+
+def defect_row(i, d, reg, qty):
+    return {"processDefect": {"pk": {"id": i}, "defectDate": d, "registerType": {"code": reg}, "defectQty": qty,
+                              "workStation": {"process": {"line": {"code": "L01"}}},
+                              "defectSymptomDetail": {"code": "S1"}}}
+
+
+def write_fake(root, loss_secs=1800):
+    """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 co actualQty ke hoach, kho khong co."""
+    tms, dj = "TMS", "DJVN"
+    write_rec(root, tms, "po", "/api/rest/v1/productionOrder/search", period("2026-07-01", "2026-08-31"),
+              [po_row(510, "2026-08-05", 100, 90), po_row(511, "2026-07-10", 50, 45)])
+    # loi chia hai trang (khu trung + du trang)
+    write_rec(root, tms, "df0", "/api/rest/v1/process-defect/search-v2", period("2026-07-01", "2026-08-31"),
+              paged([defect_row(2100, "2026-08-06", "D062001", None), defect_row(2101, "2026-08-07", "D062002", 3.0)],
+                    0, 2))
+    write_rec(root, tms, "df1", "/api/rest/v1/process-defect/search-v2",
+              period("2026-07-01", "2026-08-31", 1),
+              paged([defect_row(2103, "2026-07-15", "D062001", None)], 1, 2))
+    write_rec(root, tms, "lm", "/api/rest/v1/loss-time/machine/search-v2", period("2026-07-01", "2026-08-31"),
+              paged([{"pk": {"id": 4100}, "lossDate": "2026-08-07", "lossTime": float(loss_secs),
+                      "equipmentID": {"code": "EQ30"}},
+                     {"pk": {"id": 4102}, "lossDate": "2026-07-03", "lossTime": 600.0,
+                      "equipmentID": {"code": "EQ30"}}]))
+    write_rec(root, tms, "lp", "/api/rest/v1/production/search-v2", period("2026-07-01", "2026-08-31"),
+              paged([{"pk": {"id": 4101}, "lossDate": "2026-08-08", "lossTime": 900.0,
+                      "workStation": {"code": "W1"}}]))
+    write_rec(root, tms, "grp", "/api/rest/v1/gr/purchase/search", period("2026-08-01", "2026-08-31"),
+              [{"grNo": "GR1", "planDate": "2026-08-10", "actualQty": 12.0, "grStatus": {"code": "D019003"}}])
+    write_rec(root, tms, "grs", "/api/rest/v1/gr/production/search", period("2026-08-01", "2026-08-31"),
+              [{"grNo": "GR2", "planDate": "2026-08-11", "actualQty": 4.0, "grStatus": {"code": "D019002"}},
+               {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}}])
+    m = [["month", "2026-08"], ["page", "0"], ["size", "500"]]
+    write_rec(root, tms, "wh", "/api/rest/v1/stock-closing-report/search", m,
+              [{"material": {"code": "M1"}, "bin": {"code": "B1"}, "closingQty": 10.0}])
+    write_rec(root, tms, "ln", "/api/rest/v1/line-stock-report/search", m,
+              [{"material": {"code": "M1"}, "line": {"code": "L01"}, "closingQty": 20.0}])
+    write_rec(root, tms, "sp", "/api/rest/v1/supplier-stock-report/search", m,
+              [{"material": {"code": "M1"}, "supplier": {"code": "PT60"}, "closingQty": 2.5}])
+    cal = lambda i, d, mins: {"pk": {"id": i}, "workDate": d, "workTime": mins,  # noqa: E731
+                              "process": {"line": {"code": "L01"}}}
+    write_rec(root, tms, "cal", "/api/rest/v1/work-calendar/search", period("2026-08-01", "2026-08-31"),
+              [{"workTime": 210, "workCalendarSummaryItem": [cal(5100, "2026-08-05", 210)]}])
+    d7 = period("2026-07-01", "2026-07-31")
+    write_rec(root, dj, "po", "/api/rest/v1/productionOrder/search", d7, [po_row(520, "2026-07-20", 30, 30)])
+    write_rec(root, dj, "df", "/api/rest/v1/process-defect/search-v2", d7, paged([], 0, 0))
+    write_rec(root, dj, "lm", "/api/rest/v1/loss-time/machine/search-v2", d7, paged([], 0, 0))
+    write_rec(root, dj, "cal", "/api/rest/v1/work-calendar/search", d7,
+              [{"workItems": 1, "workCalendarSummaryItem": [cal(5200, "2026-07-02", 240)]}])
+
+
+CODES = frozenset("K%02d" % i for i in range(1, 21))
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_check_api_")
+    saved = {k: os.environ.get(k) for k in SAVED_KEYS}
+    try:
+        E = start(cname, tmp, check)
+        if E is None:
+            return
+        T, D = E
+        seed(T, D)
+        bc.build_db(DB, "FAC01")
+        bc.build_db(DJVN, "DJVN1")
+        H = Hoi(cname, tmp)
+        check("dung sun_core -> 0", H.run() == 0)
+        snap = os.path.join(tmp, "snap")
+        write_fake(snap)
+        rc, lines = run_capture(snap)
+        dat = [ln for ln in lines if ln[:3] in CODES and " DAT " in ln]
+        check("snapshot gia khop fixture -> 20/20 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and len(dat) == 20 and lines[-1].startswith("KET QUA: DAT 20/20"))
+        check("in nguon sun_core (COMMENT schema)", any("core_tms=raw_tms_20260918" in ln and
+                                                         "core_djvn=raw_djvn_20260918" in ln for ln in lines[:2])
+              and "core_tms=raw_tms_20260918" in lines[-1])
+        k07 = [ln for ln in lines if ln.startswith("K07")]
+        check("K07: 2 dong MANUAL, qty 4, AUTO bi loc %s" % k07,
+              k07 and "dong kho 2 / API 2" in k07[0] and "qty kho 4 / API 4" in k07[0]
+              and any("bo 1 dong AUTO" in ln for ln in lines))
+        check("K17: D019001 in rieng, khong SAI", any("rieng D019001: 1 phieu, 1 co actualQty ke hoach tong 9" in ln
+                                                      for ln in lines))
+        check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
+                                                               for ln in lines))
+        # ---- sua MOT so API (dung may TMS 08: 1800 -> 1900 giay) -> chi K11 SAI, ma 1
+        snap2 = os.path.join(tmp, "snap2")
+        write_fake(snap2, loss_secs=1900)
+        rc, lines = run_capture(snap2)
+        sai = [ln[:3] for ln in lines if ln[:3] in CODES and " SAI " in ln]
+        check("sua lossTime -> ma 1, chi K11 SAI (%s)" % sai, rc == 1 and sai == ["K11"])
+        check("in cau / khoa / cot / so kho / so API",
+              any("LECH K11 khoa=EQ30 cot=phut kho=30 API=31.666667" in ln for ln in lines)
+              and "lech K11" in lines[-1])
+        # ---- DB raw moi hon nguon sun_core -> ma 2 (khong phai SAI)
+        lr.psql("CREATE DATABASE raw_tms_20260930")
+        rc, lines = run_capture(snap)
+        check("raw moi hon sun_core -> ma 2 (%s)" % lines[-1:], rc == 2 and "sun_core da cu" in lines[-1])
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if docker_ok():
+    docker_part()
+else:
+    print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
+
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)

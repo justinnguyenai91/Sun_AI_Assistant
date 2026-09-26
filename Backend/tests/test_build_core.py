@@ -1241,6 +1241,13 @@ def docker_part():
                   == ["t_process_defect:2000:product:serial:1,t_process_defect:2001:product:model:273,"
                       "t_process_defect:2003:product:none:1,t_process_defect:2004:product:model:15,"
                       "t_part_defect:3000:part:model:2.5,t_part_defect:3001:part:model:1"])
+            # B04: input_type chep nguyen tu t_process_defect (NULL giu NULL), muc part luon NULL
+            check("%s defect input_type theo raw, part NULL" % db,
+                  q("SELECT string_agg(src_id||':'||coalesce(input_type,'-'), ',' ORDER BY src_id) "
+                    "FROM mes_core.fact_defect") == ["2000:MANUAL,2001:AUTO,2003:-,2004:-,3000:-,3001:-"])
+            check("%s defect input_type kieu text" % db,
+                  q("SELECT data_type FROM information_schema.columns WHERE table_schema='mes_core' "
+                    "AND table_name='fact_defect' AND column_name='input_type'") == ["text"])
             check("%s defect 2 dong model cua cung mot loi -> cong lai, khong nhan dong" % db,
                   q("SELECT count(*) FROM public.t_model_process_defect WHERE process_defect_id=2004") == ["2"]
                   and q("SELECT count(*) FROM mes_core.fact_defect WHERE src_id=2004") == ["1"])

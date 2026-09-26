@@ -1,0 +1,631 @@
+# -*- coding: utf-8 -*-
+"""B04 — Kiem khop kho <-> API: 20 cau lop A tinh tu `sun_core` (view core.*) so voi snapshot API MES da ghi.
+
+  python -m app.dw.check_api                      # snapshot mac dinh (DW_API_SNAPSHOTS hoac tests/eval/snapshots)
+  python -m app.dw.check_api --snap <thu muc>     # thu muc co TMS/*.json.gz, DJVN/*.json.gz
+
+Ma thoat: 0 = moi cau DAT; 1 = co cau lech (in cau / khoa / cot / so kho / so API); 2 = KHONG kiem duoc (sun_core
+thieu hoac da cu so voi DB raw moi nhat, thieu cot, snapshot thieu / thieu trang / chup truoc khi het ky).
+Dong cuoi `KET QUA: ...` de job dem B05 doc.
+
+Nguyen tac:
+  * Kho doc bang role chi doc sun_reader (bc.READER_ROLE) qua DW_PG_EXEC nhu cac lenh dw khac; dang nhap qua socket
+    trong container nen khong can (va khong bao gio in) mat khau.
+  * Snapshot chi DOC. Parser viet rieng o day, KHONG dung lai tests/eval/expected.py (khu trung sai — B04d): khu
+    trung theo khoa that cua tung API (pk.id, processDefect.pk.id, grNo, pk.id cua doan lich).
+  * Dung sai moi so: |kho - API| <= max(0,2% * |API|, 1e-6). Khoa co mot ben thieu tinh la 0 o ben do.
+  * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
+
+Doc lap voi app.settings (giong load_raw / build_core).
+"""
+import argparse
+import gzip
+import json
+import os
+import subprocess
+import sys
+from collections import OrderedDict, namedtuple
+
+from app.dw import build_core as bc
+from app.dw import load_raw as lr
+
+BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DEFAULT_SNAP = os.path.join(BACKEND, "tests", "eval", "snapshots")
+SNAP_ENV = "DW_API_SNAPSHOTS"
+CORE_DB = bc.SUN_CORE_DB
+READER = bc.READER_ROLE
+# Thu muc snapshot -> ma nha may (hang so cua load_raw)
+FOLDERS = {"TMS": lr.LIVE["TMS"], "DJVN": lr.LIVE["DJVN"]}
+REL_TOL = 0.002
+ABS_TOL = 1e-6
+# Tham so phan trang: hai ban ghi chi khac nhau o day la hai trang cua CUNG mot cau hoi
+PAGE_KEYS = frozenset({"page", "size", "pageNumber", "pageSize"})
+QUERY_TIMEOUT = 300
+TOTAL = "(tong)"
+
+EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
+
+
+class CantCheck(Exception):
+    """Khong kiem duoc (ma thoat 2): thieu / cu, khong phai lech."""
+
+
+# ----------------------------------------------------------------------------- snapshot
+class Snapshots:
+    """Doc moi ban ghi *.json.gz, gom theo (duong dan, tham so tru phan trang). Nhom chi dung khi DU trang."""
+
+    def __init__(self, root: str):
+        self.root = root
+        self.groups = {}  # (nha may, path, params) -> {"pages": {so: ban ghi}, "total": so trang | None}
+        self.files = 0
+        self.recorded = []
+        if not os.path.isdir(root):
+            raise CantCheck("khong co thu muc snapshot %s" % root)
+        for folder, fac in FOLDERS.items():
+            d = os.path.join(root, folder)
+            if not os.path.isdir(d):
+                continue
+            for name in sorted(os.listdir(d)):
+                if name.endswith(".json.gz"):
+                    self._add(fac, os.path.join(d, name))
+        if not self.files:
+            raise CantCheck("thu muc snapshot %s khong co file *.json.gz nao" % root)
+
+    def _add(self, fac: str, path: str) -> None:
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                rec = json.load(f)
+            body = json.loads(rec["body"]) if isinstance(rec.get("body"), str) else rec.get("body")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise CantCheck("snapshot hong %s: %s" % (path, e))
+        self.files += 1
+        self.recorded.append(str(rec.get("recorded_at") or ""))
+        if rec.get("status") != 200 or not isinstance(body, dict):
+            return
+        data = body.get("data")
+        number, total = 0, None
+        if isinstance(data, dict) and isinstance(data.get("content"), list):
+            rows, number, total = data["content"], int(data.get("number") or 0), int(data.get("totalPages") or 0)
+        elif isinstance(data, list):
+            rows = data
+        else:
+            return
+        params = [(str(k), str(v)) for k, v in (rec.get("params") or [])]
+        key = (fac, str(rec.get("path") or ""), tuple(sorted(p for p in params if p[0] not in PAGE_KEYS)))
+        g = self.groups.setdefault(key, {"pages": {}, "total": None, "params": dict(params)})
+        old = g["pages"].get(number)
+        # Cung trang chup hai lan: lay ban moi hon (khong cong don — loi cua bo cham eval cu, B04d)
+        if old is None or str(rec.get("recorded_at") or "") > old["recorded_at"]:
+            g["pages"][number] = {"rows": [r for r in rows if isinstance(r, dict)],
+                                  "recorded_at": str(rec.get("recorded_at") or "")}
+        if total is not None:
+            g["total"] = max(g["total"] or 0, total)
+
+    @staticmethod
+    def _complete(g) -> bool:
+        if g["total"] is None:
+            return 0 in g["pages"]
+        return all(i in g["pages"] for i in range(max(g["total"], 1)))
+
+    @staticmethod
+    def _rows(g) -> list:
+        return [r for i in sorted(g["pages"]) for r in g["pages"][i]["rows"]]
+
+    @staticmethod
+    def _recorded(g) -> str:
+        return min(p["recorded_at"] for p in g["pages"].values())
+
+    def period(self, fac: str, path: str, frm: str, to: str) -> list:
+        """Hop moi dong cua cac nhom DU trang co [from, to] phu kin ky, chup SAU ngay cuoi ky. Chua khu trung."""
+        out, seen_partial = [], False
+        for (f, p, _), g in self.groups.items():
+            if f != fac or not p.endswith(path):
+                continue
+            prm = g["params"]
+            if not (prm.get("from", "9") <= frm and prm.get("to", "") >= to):
+                continue
+            if not self._complete(g):
+                seen_partial = True
+                continue
+            if self._recorded(g)[:10] <= to:
+                continue  # chup khi ky chua het: so API con thieu, khong so duoc
+            out.append(self._rows(g))
+        if not out:
+            raise CantCheck("%s %s %s..%s: khong co snapshot du trang, chup sau ky%s"
+                            % (fac, path, frm, to, " (co nhom thieu trang)" if seen_partial else ""))
+        return [r for rows in out for r in rows]
+
+    def month(self, fac: str, path: str, month: str) -> list:
+        """Dong cua nhom DU trang, tham so month = `month`. API ton khong co khoa dong (pk.id null) -> KHONG hop nhieu
+        nhom (se cong doi), chi lay nhom chup moi nhat."""
+        best = None
+        for (f, p, _), g in self.groups.items():
+            if f != fac or not p.endswith(path) or g["params"].get("month") != month or not self._complete(g):
+                continue
+            if self._recorded(g)[:7] <= month:
+                continue  # chup trong thang: ton chua chot
+            if best is None or self._recorded(g) > self._recorded(best):
+                best = g
+        if best is None:
+            raise CantCheck("%s %s thang %s: khong co snapshot du trang" % (fac, path, month))
+        return self._rows(best)
+
+
+def _num(v) -> float:
+    try:
+        return float(v) if v is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _get(r, *path):
+    for k in path:
+        if not isinstance(r, dict):
+            return None
+        r = r.get(k)
+    return r
+
+
+def _code(v) -> str:
+    return str(v) if v not in (None, "") else "-"
+
+
+def uniq(rows, keyfn) -> list:
+    """Bo trung theo khoa that. Dong khong co khoa giu nguyen (khong doan)."""
+    out, seen = [], set()
+    for r in rows:
+        k = keyfn(r)
+        if k is not None:
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(r)
+    return out
+
+
+def _in(d, frm, to) -> bool:
+    s = str(d or "")[:10]
+    return bool(s) and frm <= s <= to
+
+
+def group(rows, keyfn, cols) -> dict:
+    """{khoa: {cot: tong}}; `cols` = {cot: ham(dong) -> so}."""
+    out = OrderedDict()
+    for r in rows:
+        g = out.setdefault(_code(keyfn(r)), {c: 0.0 for c in cols})
+        for c, fn in cols.items():
+            g[c] += fn(r)
+    return out
+
+
+# ---- API: lenh san xuat (productionOrder — KHONG phai /production/search, do la dung line)
+def api_po(snap, fac, frm, to):
+    rows = uniq(snap.period(fac, "/productionOrder/search", frm, to), lambda r: _get(r, "pk", "id"))
+    return [r for r in rows if _in(r.get("planDate"), frm, to)]
+
+
+PO_COLS = {"plan": lambda r: _num(r.get("planQty")), "actual": lambda r: _num(r.get("actualQty")),
+           "lenh": lambda r: 1.0}
+
+
+# ---- API: loi thanh pham. Dong serial (D062001) la mot san pham, dong model (D062002) mang defectQty
+def api_defect(snap, fac, frm, to):
+    rows = uniq(snap.period(fac, "/process-defect/search-v2", frm, to),
+                lambda r: _get(r, "processDefect", "pk", "id"))
+    return [r for r in rows if _in(_get(r, "processDefect", "defectDate"), frm, to)]
+
+
+def _defect_qty(r) -> float:
+    pd = r.get("processDefect") or {}
+    if _get(pd, "registerType", "code") == "D062002" and pd.get("defectQty") is not None:
+        return _num(pd.get("defectQty"))
+    return 1.0
+
+
+DEFECT_COLS = {"dong": lambda r: 1.0, "qty": _defect_qty}
+
+
+# ---- API: dung may / dung line. lossTime la GIAY
+def api_loss(snap, fac, path, frm, to):
+    rows = uniq(snap.period(fac, path, frm, to), lambda r: _get(r, "pk", "id"))
+    return [r for r in rows if _in(r.get("lossDate"), frm, to)]
+
+
+LOSS_COLS = {"dong": lambda r: 1.0, "phut": lambda r: _num(r.get("lossTime")) / 60.0}
+
+
+# ---- API: nhap kho theo phieu (grNo)
+def api_gr(snap, fac, path, frm, to):
+    rows = uniq(snap.period(fac, path, frm, to), lambda r: r.get("grNo"))
+    return [r for r in rows if _in(r.get("planDate"), frm, to)]
+
+
+# ---- API: lich lam viec — moi doan (workCalendarSummaryItem) mot dong, khoa pk.id cua doan
+def api_calendar(snap, fac, frm, to):
+    items = [i for r in snap.period(fac, "/work-calendar/search", frm, to)
+             for i in (r.get("workCalendarSummaryItem") or []) if isinstance(i, dict)]
+    items = uniq(items, lambda i: _get(i, "pk", "id"))
+    return [i for i in items if _in(i.get("workDate"), frm, to)]
+
+
+# ----------------------------------------------------------------------------- kho (sun_reader)
+def reader_sql(sql: str) -> list:
+    """Chay SQL trong CORE_DB bang sun_reader, tra danh sach dong (cot ngan boi |). Loi -> CantCheck."""
+    args = lr._exec_prefix() + ["psql", "-U", READER, "-d", CORE_DB, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+                                "-f", "-"]
+    head = ("SET statement_timeout = '%s'; SET lock_timeout = '%s'; SET DateStyle = 'ISO, YMD';\n"
+            % (bc.CHECK_STATEMENT_TIMEOUT, bc.CHECK_LOCK_TIMEOUT))
+    try:
+        p = subprocess.run(args, input=head + sql, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=QUERY_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CantCheck("khong hoi duoc %s bang %s: %s" % (CORE_DB, READER, e))
+    if p.returncode != 0:
+        raise CantCheck("%s (%s) thoat %d: %s" % (CORE_DB, READER, p.returncode, (p.stderr or "").strip()[-600:]))
+    return [ln for ln in (p.stdout or "").splitlines() if ln != ""]
+
+
+def kho(sql: str, cols) -> dict:
+    """SQL tra `khoa|cot1|cot2...` theo thu tu `cols` -> {khoa: {cot: so}}."""
+    out = OrderedDict()
+    for ln in reader_sql(sql):
+        parts = ln.split("|")
+        out[_code(parts[0])] = {c: _num(v if v != "" else None) for c, v in zip(cols, parts[1:])}
+    return out
+
+
+def _lits(vals) -> str:
+    return ", ".join(lr._lit(v) for v in vals) or "NULL"
+
+
+def source_of_core() -> dict:
+    """{schema nguon: DB raw} tu COMMENT cua sun_core; thieu / cu so voi DB raw moi nhat -> CantCheck."""
+    try:
+        names = reader_sql("SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY 1")
+    except CantCheck as e:
+        raise CantCheck("chua co / khong vao duoc DB %s: %s" % (CORE_DB, e))
+    got = dict(r.split("|", 1) for r in reader_sql(
+        "SELECT nspname || '|' || coalesce(obj_description(oid, 'pg_namespace'), '') FROM pg_namespace "
+        "WHERE nspname IN (%s)" % _lits(bc.SUN_CORE_SRC.values())))
+    errs = []
+    for src, schema in bc.SUN_CORE_SRC.items():
+        newest = lr.newest_db(names, src)
+        if schema not in got:
+            errs.append("thieu schema %s" % schema)
+        elif not newest:
+            errs.append("%s: khong co DB raw nao" % src)
+        elif got[schema] != newest:
+            errs.append("%s dung tu %r, DB raw moi nhat la %s — sun_core da cu, chay build_core + build_sun_core"
+                        % (schema, got[schema], newest))
+    if not reader_sql("SELECT 1 FROM information_schema.columns WHERE table_schema = %s AND table_name = 'fact_defect' "
+                      "AND column_name = 'input_type'" % lr._lit(bc.SUN_CORE_VIEW)):
+        errs.append("%s.fact_defect chua co cot input_type (B04) — dung lai build_core + build_sun_core"
+                    % bc.SUN_CORE_VIEW)
+    if errs:
+        raise CantCheck("; ".join(errs))
+    return {s: got[s] for s in bc.SUN_CORE_SRC.values()}
+
+
+# ----------------------------------------------------------------------------- 20 cau
+Period = namedtuple("Period", "fac frm to")
+TMS08 = Period("FAC01", "2026-08-01", "2026-08-31")
+TMS07 = Period("FAC01", "2026-07-01", "2026-07-31")
+DJVN07 = Period("DJVN1", "2026-07-01", "2026-07-31")
+MONTH = "2026-08"
+
+
+def _where(p: Period, date_col: str) -> str:
+    return "factory = %s AND %s BETWEEN %s AND %s" % (lr._lit(p.fac), date_col, lr._lit(p.frm), lr._lit(p.to))
+
+
+def _po_sql(p, key):
+    return ("SELECT %s, sum(plan_qty), sum(actual_qty), count(*) FROM core.fact_production_order WHERE %s GROUP BY 1"
+            % (key, _where(p, "plan_date")))
+
+
+def _add_total(d: dict, cols) -> dict:
+    t = {c: sum(v.get(c, 0.0) for k, v in d.items() if k != TOTAL) for c in cols}
+    d[TOTAL] = t
+    return d
+
+
+def c_po_line(snap, p):
+    cols = list(PO_COLS)
+    a = _add_total(group(api_po(snap, p.fac, p.frm, p.to), lambda r: _get(r, "line", "code"), PO_COLS), cols)
+    k = _add_total(kho(_po_sql(p, "line_code"), cols), cols)
+    return a, k, []
+
+
+def _pct(d: dict) -> dict:
+    return OrderedDict((key, {"pct": (v["actual"] / v["plan"] * 100.0) if v["plan"] else 0.0}) for key, v in d.items())
+
+
+def c_po_pct(snap, p):
+    a, k, _ = c_po_line(snap, p)
+    return _pct(a), _pct(k), []
+
+
+def c_po_model(snap, p):
+    cols = list(PO_COLS)
+    a = _add_total(group(api_po(snap, p.fac, p.frm, p.to), lambda r: _get(r, "modelId", "parentCode", "code"),
+                         PO_COLS), cols)
+    k = _add_total(kho(_po_sql(p, "model_code"), cols), cols)
+    return a, k, []
+
+
+def c_po_total(snap, _p):
+    a, k = OrderedDict(), OrderedDict()
+    for p in (TMS08, TMS07, DJVN07):
+        name = "%s %s" % (p.fac, p.frm[:7])
+        rows = api_po(snap, p.fac, p.frm, p.to)
+        a[name] = {c: sum(fn(r) for r in rows) for c, fn in PO_COLS.items()}
+        got = kho(_po_sql(p, "'x'"), list(PO_COLS))
+        k[name] = got.get("x", {c: 0.0 for c in PO_COLS})
+    return a, k, []
+
+
+def _defect_sql(p, key):
+    return ("SELECT %s, count(*), sum(qty) FROM core.fact_defect WHERE level = 'product' AND input_type = 'MANUAL' "
+            "AND %s GROUP BY 1" % (key, _where(p, "date")))
+
+
+def _defect_note(p):
+    r = reader_sql("SELECT count(*) FILTER (WHERE input_type = 'MANUAL') || '|' || count(*) FILTER (WHERE input_type "
+                   "IS DISTINCT FROM 'MANUAL') FROM core.fact_defect WHERE level = 'product' AND %s"
+                   % _where(p, "date"))[0].split("|")
+    return ["kho loc input_type='MANUAL' (API chi tra MANUAL): %s dong MANUAL, bo %s dong AUTO/khac" % (r[0], r[1])]
+
+
+def c_defect(key_api, key_kho):
+    def run(snap, p):
+        cols = list(DEFECT_COLS)
+        a = _add_total(group(api_defect(snap, p.fac, p.frm, p.to), key_api, DEFECT_COLS), cols)
+        k = _add_total(kho(_defect_sql(p, key_kho), cols), cols)
+        return a, k, _defect_note(p)
+    return run
+
+
+def _line_of_defect(r):
+    return _get(r, "processDefect", "workStation", "process", "line", "code")
+
+
+def _symptom_of_defect(r):
+    return _get(r, "processDefect", "defectSymptomDetail", "code")
+
+
+def c_loss(scope, path, key_api, key_kho):
+    def run(snap, p):
+        cols = list(LOSS_COLS)
+        a = _add_total(group(api_loss(snap, p.fac, path, p.frm, p.to), key_api, LOSS_COLS), cols)
+        k = _add_total(kho("SELECT %s, count(*), sum(minutes) FROM core.fact_loss_time WHERE scope = %s AND %s "
+                           "GROUP BY 1" % (key_kho, lr._lit(scope), _where(p, "date")), cols), cols)
+        bad = reader_sql("SELECT count(*) FROM core.fact_loss_time WHERE scope = %s AND NOT is_valid AND %s"
+                         % (lr._lit(scope), _where(p, "date")))[0]
+        return a, k, ["kho KHONG loc is_valid (API tra moi dong); dong is_valid = false trong ky: %s" % bad]
+    return run
+
+
+def _gr_kho(p, move_type, plan_nos):
+    """Kho khong co ngay ke hoach cua phieu -> chon phieu theo grNo cua API, cong MOI dong nhap cua phieu (moi ngay):
+    so sanh la tong tung phieu, khong phai tap phieu."""
+    if not plan_nos:
+        return OrderedDict()
+    return kho("SELECT plan_no, sum(qty), count(*) FROM core.fact_stock_move WHERE factory = %s AND kind = 'GR' "
+               "AND move_type = %s AND plan_no IN (%s) GROUP BY 1"
+               % (lr._lit(p.fac), lr._lit(move_type), _lits(sorted(plan_nos))), ["qty", "dong"])
+
+
+def c_gr_purchase(snap, p):
+    rows = api_gr(snap, p.fac, "/gr/purchase/search", p.frm, p.to)
+    a = _add_total(group(rows, lambda r: r.get("grNo"), {"qty": lambda r: _num(r.get("actualQty"))}), ["qty"])
+    k = _add_total(OrderedDict((key, {"qty": v["qty"]}) for key, v in
+                               _gr_kho(p, "purchase", [r.get("grNo") for r in rows if r.get("grNo")]).items()),
+                   ["qty"])
+    return a, k, ["%d phieu API (trang thai %s)" % (len(rows), _status_count(rows))]
+
+
+def _status_count(rows) -> str:
+    c = OrderedDict()
+    for r in rows:
+        s = _get(r, "grStatus", "code") or "-"
+        c[s] = c.get(s, 0) + 1
+    return ", ".join("%s %d" % kv for kv in sorted(c.items()))
+
+
+GR_PLANNED = "D019001"
+
+
+def c_gr_production(snap, p):
+    """So tren phieu KHAC D019001. Phieu D019001 ('chua nhap') co actualQty la so ke hoach MES tu dien, khong co dong
+    nhap that trong kho -> in rieng lam ghi chu, khong tinh SAI (quyet dinh B04, xem kho-du-lieu-MES.md muc 5)."""
+    rows = api_gr(snap, p.fac, "/gr/production/search", p.frm, p.to)
+    live = [r for r in rows if _get(r, "grStatus", "code") != GR_PLANNED]
+    planned = [r for r in rows if _get(r, "grStatus", "code") == GR_PLANNED]
+    a = _add_total(group(live, lambda r: r.get("grNo"), {"qty": lambda r: _num(r.get("actualQty"))}), ["qty"])
+    k = _add_total(OrderedDict((key, {"qty": v["qty"]}) for key, v in
+                               _gr_kho(p, "production", [r.get("grNo") for r in live if r.get("grNo")]).items()),
+                   ["qty"])
+    pk = _gr_kho(p, "production", [r.get("grNo") for r in planned if r.get("grNo")])
+    with_qty = [r for r in planned if _num(r.get("actualQty"))]
+    note = ["so tren %d phieu khac %s (%s); rieng %s: %d phieu, %d co actualQty ke hoach tong %s, kho co %d dong nhap "
+            "(%s) — khong tinh SAI"
+            % (len(live), GR_PLANNED, _status_count(live), GR_PLANNED, len(planned), len(with_qty),
+               fmt(sum(_num(r.get("actualQty")) for r in planned)), int(sum(v["dong"] for v in pk.values())),
+               fmt(sum(v["qty"] for v in pk.values())))]
+    return a, k, note
+
+
+STOCK_PATHS = {"warehouse": ("/stock-closing-report/search", None),
+               "line": ("/line-stock-report/search", "line"),
+               "supplier": ("/supplier-stock-report/search", "supplier")}
+
+
+def _stock(snap, p, scope, by_loc):
+    path, loc = STOCK_PATHS[scope]
+    rows = snap.month(p.fac, path, MONTH)
+    if by_loc:
+        keyfn = lambda r: "%s %s/%s" % (scope, _code(_get(r, loc, "code")), _code(_get(r, "material", "code")))  # noqa
+        kkey = "%s || ' ' || coalesce(location, '-') || '/' || coalesce(material_code, '-')" % lr._lit(scope)
+    else:
+        # Kho ghi `location` = ma kho (stock), API ghi bin -> so theo vat tu
+        keyfn = lambda r: _get(r, "material", "code")  # noqa: E731
+        kkey = "material_code"
+    a = group(rows, keyfn, {"ton": lambda r: _num(r.get("closingQty"))})
+    k = kho("SELECT %s, sum(closing_qty) FROM core.fact_stock_month WHERE factory = %s AND scope = %s AND month = %s "
+            "GROUP BY 1" % (kkey, lr._lit(p.fac), lr._lit(scope), lr._lit(MONTH)), ["ton"])
+    return a, k
+
+
+def c_stock_wh(snap, p):
+    a, k = _stock(snap, p, "warehouse", False)
+    return _add_total(a, ["ton"]), _add_total(k, ["ton"]), []
+
+
+def c_stock_line_sup(snap, p):
+    a, k = OrderedDict(), OrderedDict()
+    for scope in ("line", "supplier"):
+        sa, sk = _stock(snap, p, scope, True)
+        a.update(sa)
+        k.update(sk)
+        a["%s %s" % (scope, TOTAL)] = {"ton": sum(v["ton"] for v in sa.values())}
+        k["%s %s" % (scope, TOTAL)] = {"ton": sum(v["ton"] for v in sk.values())}
+    return a, k, []
+
+
+def c_calendar(snap, _p):
+    """KHONG loc is_valid: API tra moi doan. Luat rieng cua kho (bao cao loc is_valid) in trong ghi chu."""
+    cols = {"doan": lambda i: 1.0, "phut": lambda i: _num(i.get("workTime"))}
+    a, k, notes = OrderedDict(), OrderedDict(), []
+    for p in (TMS08, DJVN07):
+        pre = "%s %s " % (p.fac, p.frm[:7])
+        ga = group(api_calendar(snap, p.fac, p.frm, p.to), lambda i: _get(i, "process", "line", "code"), cols)
+        gk = kho("SELECT line_code, count(*), sum(minutes) FROM core.fact_work_calendar WHERE %s GROUP BY 1"
+                 % _where(p, "date"), list(cols))
+        for src, dst in ((ga, a), (gk, k)):
+            for key, v in src.items():
+                dst[pre + key] = v
+            dst[pre + TOTAL] = {c: sum(v[c] for v in src.values()) for c in cols}
+        r = reader_sql("SELECT count(*) FILTER (WHERE is_valid) || '|' || coalesce(sum(minutes) FILTER (WHERE is_valid), 0)"
+                       " FROM core.fact_work_calendar WHERE %s" % _where(p, "date"))[0].split("|")
+        notes.append("%s: neu loc is_valid (luat bao cao cua kho) con %s doan / %s phut" % (pre.strip(), r[0],
+                                                                                           fmt(_num(r[1]))))
+    return a, k, notes
+
+
+Cau = namedtuple("Cau", "code title period run")
+CAU = [
+    Cau("K01", "lenh SX theo line (ke hoach / thuc te / so lenh)", TMS08, c_po_line),
+    Cau("K02", "lenh SX theo line", DJVN07, c_po_line),
+    Cau("K03", "ty le dat ke hoach theo line (%)", TMS08, c_po_pct),
+    Cau("K04", "lenh SX theo model (modelId.parentCode = model_code)", TMS08, c_po_model),
+    Cau("K05", "tong lenh SX (TMS 08, TMS 07, DJVN 07)", None, c_po_total),
+    Cau("K06", "lenh SX theo line", TMS07, c_po_line),
+    Cau("K07", "loi thanh pham MANUAL theo line", TMS08, c_defect(_line_of_defect, "line_code")),
+    Cau("K08", "loi thanh pham MANUAL theo trieu chung", TMS08, c_defect(_symptom_of_defect, "symptom_code")),
+    Cau("K09", "loi thanh pham MANUAL theo line", TMS07, c_defect(_line_of_defect, "line_code")),
+    Cau("K10", "loi thanh pham MANUAL theo line", DJVN07, c_defect(_line_of_defect, "line_code")),
+    Cau("K11", "dung MAY theo may (phut)", TMS08,
+        c_loss("machine", "/loss-time/machine/search-v2", lambda r: _get(r, "equipmentID", "code"), "equipment_code")),
+    Cau("K12", "dung SAN XUAT theo tram (phut)", TMS08,
+        c_loss("production", "/production/search-v2", lambda r: _get(r, "workStation", "code"), "workstation_code")),
+    Cau("K13", "dung MAY theo may (phut)", TMS07,
+        c_loss("machine", "/loss-time/machine/search-v2", lambda r: _get(r, "equipmentID", "code"), "equipment_code")),
+    Cau("K14", "dung SAN XUAT theo tram (phut)", TMS07,
+        c_loss("production", "/production/search-v2", lambda r: _get(r, "workStation", "code"), "workstation_code")),
+    Cau("K15", "dung MAY theo may (phut)", DJVN07,
+        c_loss("machine", "/loss-time/machine/search-v2", lambda r: _get(r, "equipmentID", "code"), "equipment_code")),
+    Cau("K16", "nhap MUA theo phieu (plan_no = grNo)", TMS08, c_gr_purchase),
+    Cau("K17", "nhap SAN XUAT theo phieu (plan_no = grNo, bo D019001)", TMS08, c_gr_production),
+    Cau("K18", "ton cuoi ky kho (warehouse) theo vat tu, thang " + MONTH, TMS08, c_stock_wh),
+    Cau("K19", "ton cuoi ky line / gia cong theo (noi, vat tu), thang " + MONTH, TMS08, c_stock_line_sup),
+    Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
+]
+
+
+# ----------------------------------------------------------------------------- so sanh
+def tol(api: float) -> float:
+    return max(REL_TOL * abs(api), ABS_TOL)
+
+
+def compare(a: dict, k: dict) -> list:
+    """[(khoa, cot, kho, api)] lech qua dung sai. Khoa/cot thieu mot ben = 0 o ben do."""
+    out = []
+    for key in list(a) + [x for x in k if x not in a]:
+        va, vk = a.get(key, {}), k.get(key, {})
+        for c in list(va) + [x for x in vk if x not in va]:
+            x, y = vk.get(c, 0.0), va.get(c, 0.0)
+            if abs(x - y) > tol(y):
+                out.append((key, c, x, y))
+    return out
+
+
+def fmt(v: float) -> str:
+    s = ("%.6f" % v).rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+def _summary(a: dict, k: dict) -> str:
+    """So khoa + moi dong tong (hoac moi khoa neu cau khong co dong tong, vd K05) dang `cot kho x / API y`."""
+    keys = list(a) + [x for x in k if x not in a]
+    shown = [x for x in keys if TOTAL in x] or keys
+    parts = ["%d khoa" % len([x for x in keys if TOTAL not in x])]
+    for key in shown:
+        label = key.replace(TOTAL, "").strip()
+        for c in list(a.get(key) or k.get(key) or {}):
+            parts.append("%s%s kho %s / API %s" % (label + " " if label else "", c, fmt(k.get(key, {}).get(c, 0.0)),
+                                                   fmt(a.get(key, {}).get(c, 0.0))))
+    return "; ".join(parts)
+
+
+def run(snap_dir: str, only=None, out=print) -> int:
+    try:
+        src = source_of_core()
+        snap = Snapshots(snap_dir)
+    except CantCheck as e:
+        out("KHONG KIEM DUOC: %s" % e)
+        out("KET QUA: KHONG KIEM DUOC — %s" % e)
+        return EXIT_CANT
+    nguon = ", ".join("%s=%s" % kv for kv in sorted(src.items()))
+    rec = sorted(r[:10] for r in snap.recorded if r)
+    out("NGUON %s (sun_reader): %s" % (CORE_DB, nguon))
+    out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
+    out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
+    ok, bad = [], []
+    for c in CAU:
+        if only and c.code not in only:
+            continue
+        head = "%s %s" % ((c.period.fac + " " + c.period.frm[:7]) if c.period else "", c.title)
+        try:
+            a, k, notes = c.run(snap, c.period)
+        except CantCheck as e:
+            out("%s KHONG KIEM DUOC  %s — %s" % (c.code, head.strip(), e))
+            out("KET QUA: KHONG KIEM DUOC — %s: %s | nguon %s" % (c.code, e, nguon))
+            return EXIT_CANT
+        diffs = compare(a, k)
+        (bad if diffs else ok).append(c.code)
+        out("%s %s  %s — %s" % (c.code, "SAI" if diffs else "DAT", head.strip(), _summary(a, k)))
+        for key, col, x, y in diffs:
+            out("    LECH %s khoa=%s cot=%s kho=%s API=%s (|lech| %s > dung sai %s)"
+                % (c.code, key, col, fmt(x), fmt(y), fmt(abs(x - y)), fmt(tol(y))))
+        for n in notes:
+            out("    ghi chu: %s" % n)
+    n = len(ok) + len(bad)
+    out("KET QUA: %s %d/%d cau khop%s | nguon %s | snapshot %s"
+        % ("DAT" if not bad else "SAI", len(ok), n, (" — lech " + ", ".join(bad)) if bad else "", nguon,
+           rec[-1] if rec else "?"))
+    return EXIT_OK if not bad else EXIT_DIFF
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (20 cau lop A)")
+    ap.add_argument("--snap", default=None, help="thu muc snapshot (mac dinh $%s hoac tests/eval/snapshots)" % SNAP_ENV)
+    ap.add_argument("--cau", action="append", default=None, help="chi cau nay (vd K07), lap lai duoc")
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    snap = a.snap or os.getenv(SNAP_ENV, "").strip() or DEFAULT_SNAP
+    return run(snap, set(a.cau) if a.cau else None)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

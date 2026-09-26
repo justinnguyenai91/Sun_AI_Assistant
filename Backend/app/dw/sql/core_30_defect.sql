@@ -17,6 +17,8 @@
 --  * part: chinh dong loi da co line_id/process_id/workstation_id rieng.
 -- t_part_defect_by_bom KHONG vao kho: do la ban bung theo BOM cua chinh t_part_defect (moi dong
 -- part_defect sinh nhieu dong vat tu con), cong vao se dem lap so luong loi cua cung mot su kien.
+-- input_type (B04) chi co o muc product; AUTO la dong may ghi (TMS 08/2026: 1.720 dong, khong PO, khong
+-- ca), API MES chi tra MANUAL -> cau hoi so loi phai chon (luat mac dinh cho chu san pham duyet, B04c).
 -- KHONG lay leader_employee_id/setter_employee_id: danh tinh nguoi lam, kho khong can.
 -- reason_text la chu cong nhan tu go -> di qua clean_text() (core_05_util.sql): che lien lac + cat
 -- 200 ky tu truoc khi chu nay den LLM va man hinh nguoi dung.
@@ -32,6 +34,9 @@ SELECT :'factory'::text                AS factory,
        CASE WHEN sp.process_defect_id IS NOT NULL THEN 'serial'
             WHEN mo.process_defect_id IS NOT NULL THEN 'model'
             ELSE 'none' END            AS register_mode,
+       -- B04: giu nguyen gia tri MES (AUTO = may ghi, MANUAL = nguoi nhap). API /process-defect chi tra
+       -- MANUAL (TMS 08/2026: 359 / 2.079 dong) -> muon khop man hinh MES phai loc duoc theo cot nay
+       d.input_type::text              AS input_type,
        coalesce(d.defect_date::date, d.defect_time::date) AS date,
        d.defect_time,
        d.shift,
@@ -96,6 +101,8 @@ SELECT :'factory'::text                AS factory,
        'part'::text                    AS level,
        -- t_part_defect luon la dang "khai bao model + so luong", khong co nhan serial
        'model'::text                   AS register_mode,
+       -- t_part_defect khong co cot input_type -> NULL, khong doan
+       NULL::text                      AS input_type,
        coalesce(d.defect_date::date, d.defect_time::date) AS date,
        d.defect_time,
        d.shift,

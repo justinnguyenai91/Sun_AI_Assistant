@@ -138,6 +138,8 @@ DEFECT_LEVELS = frozenset(DEFECT_SOURCE.values())
 # 'none' = loi cong doan khong co dong nao o t_serial_process_defect lan t_model_process_defect:
 # van la mot su kien loi that, qty dem 1 (xem core_30_defect.sql)
 DEFECT_MODES = frozenset({"serial", "model", "none"})
+# B04: gia tri t_process_defect.input_type da gap (raw 20/09 TMS: AUTO 292.425, MANUAL 13.961). Gia tri khac chi log
+DEFECT_INPUT_TYPES = frozenset({"AUTO", "MANUAL"})
 # fact_loss_time: mot lan dung may / dung san xuat. 'none' = khong co dong nao o t_machine_loss lan
 # t_production_loss (raw 20/09: TMS 2 dong) -> van la mot lan dung that, chi khong biet dung o dau.
 LOSS_TABLE = "fact_loss_time"
@@ -541,6 +543,8 @@ EXPECTED_TYPES = {
     "fact_defect.scrap_qty": frozenset({"numeric"}),
     "fact_defect.date": frozenset({"date"}),
     "fact_defect.defect_time": _TS,
+    # B04: cau hoi so loi loc input_type = 'MANUAL' de khop API MES -> kieu phai la chuoi so sanh duoc
+    "fact_defect.input_type": frozenset({"text"}),
     # minutes phai la numeric: neu thanh text (raw doi kieu loss_time) thi sum() tong thoi gian dung
     # se loi hoac cong theo chuoi ma khong ai thay
     "fact_loss_time.minutes": frozenset({"numeric"}),
@@ -1559,6 +1563,7 @@ def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
                        ", ".join(lr._lit(x) for x in sorted(ok)), lr._q(col), lr._q(col)), db)
         if odd:
             errs.append("%s co %s la: %s" % (DEFECT_TABLE, col, ", ".join(odd)))
+    errs.extend(_check_defect_input_type(db, bad_type, stats))
     if DEFECT_TABLE not in bad_type:
         # qty product = 1, qty part la so luong vat tu (phan so) -> KHONG cong chung, in theo level
         rows = _psql("SELECT level || '|' || count(*) || '|' || coalesce(sum(qty)::text, '<NULL>') || '|' "
@@ -1597,6 +1602,38 @@ def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
             log.info("  %s level=%s register_mode=%s: %s dong, sum(qty)=%s", DEFECT_TABLE, lv, mode, n, s)
         if stats is not None:
             stats["defect_by_mode"] = by_mode
+    return errs
+
+
+def _check_defect_input_type(db: str, bad_type: set, stats) -> list:
+    """B04: input_type tinh lai doc lap tu raw (khong qua core_30): dong product mang dung gia tri cua
+    t_process_defect cung (id, nha may), dong part luon NULL. Gia tri la (khac AUTO/MANUAL) la du lieu MES -> chi log.
+    Raw gom theo khoa truoc khi noi (hash join): EXISTS tuong quan tren raw khong index la hang gio (xem core_30)."""
+    if DEFECT_TABLE in bad_type:
+        return []  # thieu cot / sai kieu da duoc bao o phep kiem kieu
+    errs = []
+    r = _psql("WITH r AS (SELECT process_defect_id, i_factory_code, min(input_type) AS mn, max(input_type) AS mx "
+              "FROM public.t_process_defect GROUP BY process_defect_id, i_factory_code) "
+              "SELECT count(*) FILTER (WHERE f.level = 'product' AND (r.process_defect_id IS NULL "
+              "OR f.input_type IS DISTINCT FROM r.mn OR r.mn IS DISTINCT FROM r.mx)) || '|' "
+              "|| count(*) FILTER (WHERE f.level = 'part' AND f.input_type IS NOT NULL) "
+              "FROM %s.%s f LEFT JOIN r ON f.source_table = 't_process_defect' AND r.process_defect_id = f.src_id "
+              "AND r.i_factory_code = f.factory" % (SCHEMA, DEFECT_TABLE), db)[0]
+    n_prod, n_part = (int(x) for x in r.split("|"))
+    if n_prod:
+        errs.append("%s input_type lech t_process_defect.input_type: %d dong product" % (DEFECT_TABLE, n_prod))
+    if n_part:
+        errs.append("%s input_type khac NULL o %d dong part (t_part_defect khong co cot nay)" % (DEFECT_TABLE, n_part))
+    by_type = {}
+    for row in _psql("SELECT level || '|' || coalesce(input_type, '<NULL>') || '|' || count(*) FROM %s.%s "
+                     "GROUP BY level, input_type ORDER BY level, input_type" % (SCHEMA, DEFECT_TABLE), db):
+        lv, it, n = row.split("|")
+        by_type[(lv, it)] = int(n)
+        log.info("  %s level=%s input_type=%s: %s dong", DEFECT_TABLE, lv, it, n)
+        if lv == "product" and it not in DEFECT_INPUT_TYPES:
+            log.warning("  %s level=product input_type la %s: %s dong (API MES chi tra MANUAL)", DEFECT_TABLE, it, n)
+    if stats is not None:
+        stats["defect_by_input_type"] = by_type
     return errs
 
 

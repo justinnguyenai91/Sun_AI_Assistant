@@ -119,6 +119,20 @@ def docker_part():
               any("fact_defect trung (source_table, src_id): 1 dong thua" in x for x in e) and e != [])
         q("DELETE FROM public.t_process_defect WHERE reason='trung'")
         check("sau (i1b) sach", run() == 0 and nd() == 2 and chk() == 0)
+        # (i1g) B04: input_type sua tay trong core (lech raw) / dat cho dong part -> --check tinh lai tu raw bat
+        q("UPDATE public.t_process_defect SET input_type='MANUAL' WHERE process_defect_id=2000")
+        run()
+        q("UPDATE mes_core.fact_defect SET input_type='AUTO' WHERE src_id=2000")
+        e = errs()
+        check("(i1g) input_type lech raw -> SAI %s" % e,
+              any("input_type lech t_process_defect.input_type: 1 dong product" in x for x in e))
+        run()
+        q("UPDATE mes_core.fact_defect SET input_type='MANUAL' WHERE src_id=3000")
+        e = errs()
+        check("(i1g) input_type o dong part -> SAI %s" % e,
+              any("input_type khac NULL o 1 dong part" in x for x in e))
+        q("UPDATE public.t_process_defect SET input_type=NULL WHERE process_defect_id=2000")
+        check("sau (i1g) sach", run() == 0 and nd() == 2 and chk() == 0)
         # (i2) defect_date rac -> ca lan dung ROLLBACK, ban cu nguyen, loi neu ro cach tim dong hong
         ins("t_part_defect", part_defect_id=3009, line_id=1, defect_qty=1, defect_date="18/09/2026",
             defect_reason="R9", action="A9", i_state="RUNNING")
