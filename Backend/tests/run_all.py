@@ -99,6 +99,7 @@ UNIT = [
     ("Sửa lịch trong kho — kiểm thử độc lập vòng 2 (biên cửa sổ ghép, đột biến)", ["tests/test_build_core_cal_fix_ghep.py"], "docker"),
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
+    ("Số lỗi của lệnh SX = lỗi MANUAL (B31b)", ["tests/test_build_core_po_defect.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("Role chỉ đọc sun_reader — lách quyền", ["tests/test_dw_reader_lach.py"], "docker"),

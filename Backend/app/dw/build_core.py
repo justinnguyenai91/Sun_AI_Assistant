@@ -561,7 +561,9 @@ EXPECTED_TYPES = {
     "fact_production_scan.scan_time": _TS,
     "fact_production_order.plan_qty": _NUM,
     "fact_production_order.actual_qty": _NUM,
-    "fact_production_order.defect_qty": _NUM,
+    # B31b: defect_qty la so kho cong tu fact_defect.qty (numeric) — thanh double la dang doc cot MES cu
+    "fact_production_order.defect_qty": frozenset({"numeric"}),
+    "fact_production_order.mes_defect_qty": _NUM,
     "fact_production_order.plan_date": frozenset({"date"}),
     # qty cua loi la phan so that (vat tu tinh theo met/kg) -> numeric, khong duoc thanh text/int
     "fact_defect.qty": frozenset({"numeric"}),
@@ -1369,6 +1371,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         if t not in have or "fact_production_order" not in have:
             continue
         errs.extend(_check_po_link(db, t, key, stats))
+    if "fact_production_order" in have and "fact_production_order" not in bad_type:
+        errs.extend(_check_po_defect(db, stats, factory))
     if "fact_production_scan" in have:
         n_def = int(_psql("SELECT count(*) FROM %s.fact_production_scan WHERE shift_defaulted" % SCHEMA, db)[0])
         if stats is not None:
@@ -1429,6 +1433,66 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         pct = 100.0 * match / total if total else 100.0
         log.log(logging.INFO if pct >= 99 else logging.WARNING,
                 "  PO %s nam moi nhat: sum(qty) scan khop actual_qty %d/%d (%.1f%%)", PO_DONE_STATUS, match, total, pct)
+    return errs
+
+
+def _po_defect_raw_sql(factory: str) -> str:
+    """B31b: (po_id, so loi) tinh lai DOC LAP tu raw — khong doc fact_defect, khong doc core_35. Tap PO = raw qua
+    CUNG fact_filter cua PO (co moc go-live); loi = t_process_defect qua fact_filter cua fact_defect, MANUAL, khoa
+    ngoai tro dung nha may; qty moi loi = so nhan serial khac nhau (+ dong khong nhan), khong thi sum defect_qty
+    cua dong model, khong co ca hai = 1 (luat cua core_30, viet lai o day). PO khong co loi = 0.
+    Gom bang con bang GROUP BY truoc khi noi (hash join), khong EXISTS tuong quan tren raw khong index."""
+    return ("WITH sp AS (SELECT process_defect_id, i_factory_code, "
+            "count(DISTINCT label_id) + count(*) FILTER (WHERE label_id IS NULL) AS n "
+            "FROM public.t_serial_process_defect GROUP BY process_defect_id, i_factory_code), "
+            "mo AS (SELECT process_defect_id, i_factory_code, sum(defect_qty) AS q "
+            "FROM public.t_model_process_defect GROUP BY process_defect_id, i_factory_code), "
+            "dq AS (SELECT d.i_prod_order_plan_id AS po_id, sum(CASE WHEN sp.process_defect_id IS NOT NULL "
+            "THEN sp.n::numeric WHEN mo.process_defect_id IS NOT NULL THEN mo.q::numeric ELSE 1::numeric END) AS q "
+            "FROM public.t_process_defect d "
+            "LEFT JOIN sp ON sp.process_defect_id = d.process_defect_id AND sp.i_factory_code = d.i_factory_code "
+            "LEFT JOIN mo ON mo.process_defect_id = d.process_defect_id AND mo.i_factory_code = d.i_factory_code "
+            "WHERE {df} AND d.input_type = 'MANUAL' AND d.i_prod_order_plan_id IS NOT NULL "
+            "AND d.i_prod_order_plan_factory_code = {f} GROUP BY d.i_prod_order_plan_id), "
+            "po AS (SELECT DISTINCT o.i_prod_order_id AS po_id FROM public.t_md_production_order o WHERE {pf}) "
+            "SELECT po.po_id, round(coalesce(dq.q, 0), 6) AS q FROM po LEFT JOIN dq ON dq.po_id = po.po_id"
+            .format(df=fact_filter(DEFECT_TABLE, factory), pf=fact_filter("fact_production_order", factory),
+                    f=lr._lit(factory)))
+
+
+def _check_po_defect(db: str, stats, factory: str) -> list:
+    """B31b: defect_qty cua tung PO = tong loi MANUAL tinh lai doc lap tu raw, so HAI chieu (po_id, so loi lam tron
+    6 so) bang EXCEPT: thua o core lan thieu o core deu SAI. mes_defect_qty (so MES ghi tren lenh) khac so kho chi
+    CANH BAO — do la chuyen cua MES, kho co y khong dung so do."""
+    errs = []
+    raw = _po_defect_raw_sql(factory)
+    core = "SELECT po_id, round(defect_qty, 6) AS q FROM %s.fact_production_order" % SCHEMA
+    r = _psql("WITH r AS (%s), c AS (%s) SELECT (SELECT count(*) FROM (SELECT * FROM c EXCEPT SELECT * FROM r) x) "
+              "|| '|' || (SELECT count(*) FROM (SELECT * FROM r EXCEPT SELECT * FROM c) y)" % (raw, core), db)[0]
+    only_core, only_raw = (int(x) for x in r.split("|"))
+    if only_core or only_raw:
+        # trim_scale: round(.., 6) in "22.000000", doc khong ra so
+        few = _psql("WITH r AS (%s), c AS (%s) SELECT c.po_id || ' kho ' || coalesce(trim_scale(c.q)::text, 'NULL') "
+                    "|| ' / raw ' || coalesce(trim_scale(r.q)::text, '-') FROM c LEFT JOIN r ON r.po_id = c.po_id "
+                    "WHERE r.q IS DISTINCT FROM c.q ORDER BY c.po_id LIMIT 10" % (raw, core), db)
+        errs.append("fact_production_order.defect_qty lech phep tinh lai tu raw (loi MANUAL theo PO): %d dong chi o "
+                    "kho, %d dong chi o raw — vd %s" % (only_core, only_raw, "; ".join(few) or "-"))
+    # mes_defect_qty NULL dem rieng: raw 20/09 NULL ca 3.292 PO TMS / 4.517 DJVN — gop vao "khac" thi canh bao
+    # moi PO lech, nuot mat PO lech that khi MES bat dau ghi cot nay
+    r = _psql("SELECT count(*) FILTER (WHERE mes_defect_qty IS NOT NULL AND mes_defect_qty IS DISTINCT FROM defect_qty) "
+              "|| '|' || count(*) FILTER (WHERE mes_defect_qty IS NULL) || '|' || count(*) || '|' "
+              "|| coalesce(sum(defect_qty), 0) || '|' || coalesce(sum(mes_defect_qty), 0) "
+              "FROM %s.fact_production_order" % SCHEMA, db)[0].split("|")
+    n_diff, n_null, n_po = int(r[0]), int(r[1]), int(r[2])
+    if stats is not None:
+        stats["po_defect_diff"] = (only_core, only_raw)
+        stats["po_defect_mes_diff"] = n_diff
+        stats["po_defect_mes_null"] = n_null
+    log.info("  fact_production_order defect_qty (loi MANUAL) tong %s; mes_defect_qty (so MES) tong %s, NULL %d/%d PO",
+             r[3], r[4], n_null, n_po)
+    if n_diff:
+        log.warning("  fact_production_order %d/%d PO co mes_defect_qty (so MES ghi tren lenh) khac defect_qty kho "
+                    "tinh — chi canh bao", n_diff, n_po)
     return errs
 
 

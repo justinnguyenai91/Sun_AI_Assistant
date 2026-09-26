@@ -86,6 +86,15 @@ check("qty loi: model lay defectQty, serial la 1",
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062001"}, "defectQty": None}}) == 1.0
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": None}}) == 1.0)
 check("20 cau K01..K20", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 21)])
+# B31b: nhom chup SAU ngay raw (gio VN) -> LECH ghi "(du lieu moi hon kho)"; cung ngay / truoc -> khong
+import datetime as _dt  # noqa: E402
+_raw = {"FAC01": _dt.date(2026, 9, 20), "DJVN1": _dt.date(2026, 9, 25)}
+check("newer: chup 21/09 > raw TMS 20/09, 17:30Z 20/09 = 00:30 VN 21/09 cung moi hon, DJVN chup 25/09 khong",
+      ca.newer([("FAC01", "2026-09-21T02:00:00Z"), ("FAC01", "2026-09-20T17:30:00Z"),
+                ("DJVN1", "2026-09-25T02:00:00Z")], _raw) == [("FAC01", "2026-09-21", "2026-09-20")]
+      and ca.newer([("FAC01", "2026-09-20T16:59:00Z"), ("FAC01", "khong-phai-ngay")], _raw) == [])
+check("_late_cond: co ngay chup -> date > ngay; khong co -> false",
+      ca._late_cond("2026-09-18") == "date > '2026-09-18'" and ca._late_cond(None) == "false")
 check("khong dung lai tests/eval/expected.py", "expected" not in open(ca.__file__, encoding="utf-8").read()
       .split('"""', 2)[2])
 
@@ -155,8 +164,11 @@ def fake_reader(names, comments, has_col=True):
             return names
         if "obj_description" in sql:
             return ["%s|%s" % kv for kv in comments.items()]
-        if "input_type" in sql:
+        # chi cau kiem cot cua source_of_core; cau PO (B31b) cung nhac input_type nhung la cau hoi kho
+        if "information_schema" in sql and "input_type" in sql:
             return ["1"] if has_col else []
+        if sql.startswith("SELECT coalesce(sum(late.l_n)"):
+            return ["0|0|0"]  # ghi chu loi sau lan chup (_po_note)
         return []  # cau hoi kho: rong
     return f
 
@@ -213,6 +225,10 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
     check("PO TMS 08: 77 lenh, 55.406 / 50.153",
           len(po) == 77 and near(sum(ca._num(r.get("planQty")) for r in po), 55406)
           and near(sum(ca._num(r.get("actualQty")) for r in po), 50153))
+    # B31b: cot loi = defectQty cua lenh (so planner do 26/09)
+    _loi = {k: sum(ca.PO_COLS["loi"](r) for r in ca.api_po(s, *p)) for k, p in (("T8", T8), ("T7", T7), ("D7", D7))}
+    check("PO defectQty TMS 08 382, TMS 07 320, DJVN 07 0 (%s)" % _loi,
+          near(_loi["T8"], 382) and near(_loi["T7"], 320) and near(_loi["D7"], 0))
     check("PO DJVN 07: 1.283 lenh, 16 line", len(ca.api_po(s, *D7)) == 1283
           and len(ca.group(ca.api_po(s, *D7), lambda r: ca._get(r, "line", "code"), ca.PO_COLS)) == 16)
     df = ca.api_defect(s, *T8)
@@ -258,23 +274,28 @@ def seed(T, D):
     ins = T.ins
     ins("t_md_production_order", i_prod_order_id=510, i_prod_order_no="PO10", line_id=1, model_id=42,
         i_plan_date="2026-08-05", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=100, i_actual_qty=90,
-        i_state="RUNNING")
+        i_defect_qty=99, i_state="RUNNING")  # so MES 99: kho KHONG dung (B31b)
     ins("t_md_production_order", i_prod_order_id=511, i_prod_order_no="PO11", line_id=1, model_id=42,
         i_plan_date="2026-07-10", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=50, i_actual_qty=45,
         i_state="RUNNING")
     ins("t_md_defect_symptom_detail", i_symptom_detail_id=70, i_code="S1", name="xuoc", i_state="RUNNING")
     dfx = dict(workstation_id=100, symptom_detail_id=70, symptom_detail_code="FAC01", i_state="RUNNING")
+    # B31b: loi gan lenh -> cot `loi` cua K01/K02/K04-K06. PO 510: MANUAL 1 (serial) + 3 (model) = 4, AUTO 2102 bo,
+    # 2104 ghi 20/09 (sau lan chup 18/09) co trong kho ma API chua co -> check_api tru; PO 511: 1 (2103)
     ins("t_process_defect", process_defect_id=2100, defect_date="2026-08-06", register_type="D062001",
-        input_type="MANUAL", **dfx)
+        input_type="MANUAL", i_prod_order_plan_id=510, **dfx)
     ins("t_serial_process_defect", process_defect_id=2100, label_id=7)
     ins("t_process_defect", process_defect_id=2101, defect_date="2026-08-07", register_type="D062002",
-        input_type="MANUAL", **dfx)
+        input_type="MANUAL", i_prod_order_plan_id=510, **dfx)
     ins("t_model_process_defect", process_defect_id=2101, defect_qty=3)
     # AUTO: kho co, API khong tra -> check_api phai loc
     ins("t_process_defect", process_defect_id=2102, defect_date="2026-08-06", register_type="D062001",
-        input_type="AUTO", **dfx)
+        input_type="AUTO", i_prod_order_plan_id=510, **dfx)
     ins("t_process_defect", process_defect_id=2103, defect_date="2026-07-15", register_type="D062001",
-        input_type="MANUAL", **dfx)
+        input_type="MANUAL", i_prod_order_plan_id=511, **dfx)
+    ins("t_process_defect", process_defect_id=2104, defect_date="2026-09-20", register_type="D062002",
+        input_type="MANUAL", i_prod_order_plan_id=510, **dfx)
+    ins("t_model_process_defect", process_defect_id=2104, defect_qty=2)
     ins("t_md_equipment_id", i_equipment_id_id=30, i_code="EQ30", i_name="may 30", i_state="RUNNING",
         i_equipment_line_id=1, i_equipment_process_id=10, i_equipment_workstation_id=100)
     T.lo(4100, loss_date="2026-08-07", loss_start_time="2026-08-07 08:00", loss_end_time="2026-08-07 08:30",
@@ -308,9 +329,9 @@ def seed(T, D):
           end_time="11:30", over_type_type="N", i_state="RUNNING")
 
 
-def po_row(i, d, plan, actual):
-    return {"pk": {"id": i}, "planDate": d, "planQty": plan, "actualQty": actual, "line": {"code": "L01"},
-            "modelId": {"parentCode": {"code": "M1"}}}
+def po_row(i, d, plan, actual, loi=0.0):
+    return {"pk": {"id": i}, "planDate": d, "planQty": plan, "actualQty": actual, "defectQty": loi,
+            "line": {"code": "L01"}, "modelId": {"parentCode": {"code": "M1"}}}
 
 
 def defect_row(i, d, reg, qty):
@@ -319,11 +340,11 @@ def defect_row(i, d, reg, qty):
                               "defectSymptomDetail": {"code": "S1"}}}
 
 
-def write_fake(root, loss_secs=1800):
+def write_fake(root, loss_secs=1800, loi510=4.0):
     """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 co actualQty ke hoach, kho khong co."""
     tms, dj = "TMS", "DJVN"
     write_rec(root, tms, "po", "/api/rest/v1/productionOrder/search", period("2026-07-01", "2026-08-31"),
-              [po_row(510, "2026-08-05", 100, 90), po_row(511, "2026-07-10", 50, 45)])
+              [po_row(510, "2026-08-05", 100, 90, loi510), po_row(511, "2026-07-10", 50, 45, 1.0)])
     # loi chia hai trang (khu trung + du trang)
     write_rec(root, tms, "df0", "/api/rest/v1/process-defect/search-v2", period("2026-07-01", "2026-08-31"),
               paged([defect_row(2100, "2026-08-06", "D062001", None), defect_row(2101, "2026-08-07", "D062002", 3.0)],
@@ -397,6 +418,31 @@ def docker_part():
                                                       for ln in lines))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
                                                                for ln in lines))
+        # ---- B31b: cot loi cua lenh. Kho: 510 = 1 + 3 + 2 (2104 ghi 20/09), AUTO bo; so MES 99 khong dung
+        check("B31b kho defect_qty 510 = 6 (MANUAL gom ca loi sau chup), 511 = 1; mes_defect_qty 99",
+              lr.psql("SELECT string_agg(po_id || ':' || defect_qty || ':' || coalesce(mes_defect_qty::text, '-'), ',' "
+                      "ORDER BY po_id) FROM mes_core.fact_production_order WHERE po_id IN (510, 511)", DB)
+              == ["510:6:99,511:1:-"])
+        k01 = [ln for ln in lines if ln.startswith("K01")]
+        check("K01 cot loi: kho tru loi ghi sau lan chup -> 4 / API 4 %s" % k01,
+              k01 and k01[0].startswith("K01 DAT") and "loi kho 4 / API 4" in k01[0])
+        check("K01 ghi chu so loi da tru (1 dong / 2 loi ngay > 2026-09-18)",
+              any("FAC01 2026-08: loi kho = defect_qty (loi MANUAL) tru 1 dong / 2 loi ghi ngay > 2026-09-18" in ln
+                  for ln in lines))
+        check("K05 cot loi ca ba ky (TMS 08 4, TMS 07 1, DJVN 07 0)",
+              any(ln.startswith("K05 DAT") and "FAC01 2026-08 loi kho 4 / API 4" in ln
+                  and "FAC01 2026-07 loi kho 1 / API 1" in ln and "DJVN1 2026-07 loi kho 0 / API 0" in ln
+                  for ln in lines))
+        # ---- loi ghi LUI ngay (API chup truoc khi co loi 2101 ma ngay loi van trong thang 08) -> khong bat duoc,
+        # phai LECH kem so that chu khong duoc noi dung sai
+        snap3 = os.path.join(tmp, "snap3")
+        write_fake(snap3, loi510=1.0)
+        rc, lines = run_capture(snap3)
+        sai = [ln[:3] for ln in lines if ln[:3] in CODES and " SAI " in ln]
+        check("API loi 510 = 1 (kho 4) -> ma 1, SAI K01/K04/K05 (%s)" % sai,
+              rc == 1 and sai == ["K01", "K04", "K05"])
+        check("LECH in so that kho 4 / API 1",
+              any("LECH K01 khoa=L01 cot=loi kho=4 API=1" in ln for ln in lines))
         # ---- sua MOT so API (dung may TMS 08: 1800 -> 1900 giay) -> chi K11 SAI, ma 1
         snap2 = os.path.join(tmp, "snap2")
         write_fake(snap2, loss_secs=1900)
