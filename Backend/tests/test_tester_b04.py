@@ -7,7 +7,8 @@ Cac ca "co tinh lam hong":
     `KET QUA: KHONG KIEM DUOC`, KHONG duoc traceback (traceback thoat 1 = trung ma "lech").
   * DW_PG_EXEC hong -> ma 2.
   * --cau go sai -> khong duoc `DAT 0/0` ma 0.
-  * hai snapshot cung khoa that nhung so khac nhau -> khong duoc DAT im lang.
+  * hai nhom snapshot chong ky, cung khoa that nhung so khac nhau -> lay nhom chup moi nhat (B04e): sua so o nhom
+    moi hon -> SAI dung cau, o nhom cu hon -> DAT; chi khac dteLogU -> DAT; moi nhom thieu `from` -> ma 2 co ly do.
   * trang vuot totalPages, totalPages khong dong nhat, recorded_at thieu, ranh gioi nam 31/12-01/01, ma Han/Anh,
     so am, API 0 / kho 0, API 0 / kho co dong, DB `_loading` khong tinh la raw moi hon.
 Chay: python tests/test_tester_b04.py (tu thu muc Backend).
@@ -192,26 +193,88 @@ try:
 finally:
     ca.reader_sql = real_reader
 
-# ============================================================================ snapshot mau thuan cung khoa
-t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
-try:
-    loss = lambda i, secs: {"pk": {"id": i}, "lossDate": "2026-08-05", "lossTime": secs,  # noqa: E731
-                            "equipmentID": {"code": "M1"}}
-    # nhom 07..08 (ten file dung truoc) chup SOM, nhom 08 chup MUON hon voi so khac cho CUNG pk 7
-    write_rec(t, "TMS", "a_0708", LOSS, period("2026-07-01", "2026-08-31"), paged([loss(7, 600)]),
-              recorded="2026-09-18T01:00:00Z")
-    write_rec(t, "TMS", "b_08", LOSS, period("2026-08-01", "2026-08-31"), paged([loss(7, 1200)]),
-              recorded="2026-09-18T05:00:00Z")
-    s = ca.Snapshots(t)
+# ============================================================================ nhieu nhom chong ky: lay nhom moi nhat
+# B04e: moi cau / ky chi dung MOT nhom (du trang, phu kin ky, recorded_at moi nhat) -> khong con mau thuan gia giua
+# nhom khi job dem chup chong ky ma MES doi truong phu.
+def loss(i, secs, **extra):
+    r = {"pk": {"id": i}, "lossDate": "2026-08-05", "lossTime": secs, "equipmentID": {"code": "M1"}}
+    r.update(extra)
+    return r
+
+
+def two_groups(t, old_secs, new_secs, old_extra=None, new_extra=None, swap_names=False):
+    """Nhom 07..08 chup SOM (01:00), nhom 08 chup MUON (05:00), cung pk 7. swap_names: ten file nhom moi dung truoc
+    -> ket qua khong duoc phu thuoc thu tu file."""
+    names = ("b_0708", "a_08") if swap_names else ("a_0708", "b_08")
+    write_rec(t, "TMS", names[0], LOSS, period("2026-07-01", "2026-08-31"),
+              paged([loss(7, old_secs, **(old_extra or {}))]), recorded="2026-09-18T01:00:00Z")
+    write_rec(t, "TMS", names[1], LOSS, period("2026-08-01", "2026-08-31"),
+              paged([loss(7, new_secs, **(new_extra or {}))]), recorded="2026-09-18T05:00:00Z")
+    return names
+
+
+def k11_reader(sql):
+    """Kho: may M1 dung 20 phut (= 1200 giay API)."""
+    if "fact_loss_time" in sql and "GROUP BY" in sql:
+        return ["M1|1|20"]
+    if "fact_loss_time" in sql:
+        return ["0"]
+    return fake_reader()(sql)
+
+
+for swap in (False, True):
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
     try:
-        rows = ca.api_loss(s, "FAC01", "/loss-time/machine/search-v2", "2026-08-01", "2026-08-31")
-        secs = [r["lossTime"] for r in rows]
-        check("hai snapshot cung pk.id, so khac nhau -> khong duoc chon im lang ban cu hon theo ten file (lay %s)"
-              % secs, secs == [1200])
-    except ca.CantCheck:
-        check("mau thuan -> CantCheck (chap nhan)", True)
+        two_groups(t, 600, 1200, swap_names=swap)
+        try:
+            rows = ca.api_loss(ca.Snapshots(t), "FAC01", "/loss-time/machine/search-v2", "2026-08-01", "2026-08-31")
+            secs = [r["lossTime"] for r in rows]
+            check("hai nhom cung pk.id, so khac -> lay nhom chup moi nhat (swap=%s, lay %s)" % (swap, secs),
+                  secs == [1200])
+        except ca.CantCheck as e:
+            check("hai nhom so khac -> phai lay nhom moi nhat, khong CantCheck (swap=%s): %s" % (swap, e), False)
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+try:
+    ca.reader_sql = k11_reader
+    for name, old_s, new_s, want_rc in (("sua so o nhom CU hon -> DAT", 999, 1200, 0),
+                                        ("sua so o nhom MOI hon -> SAI dung K11", 1200, 999, 1)):
+        t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+        try:
+            names = two_groups(t, old_s, new_s)
+            rc, lines = run_safe(t, only={"K11"})
+            sai = [ln[:3] for ln in lines if ln[:1] == "K" and ln[1:3].isdigit() and " SAI " in ln]
+            check("%s (rc=%s, %s)" % (name, rc, lines[-3:]), rc == want_rc and sai == (["K11"] if want_rc else []))
+            check("%s: in nhom da chon (file + recorded_at) %s" % (name, [ln for ln in lines if "nhom:" in ln]),
+                  any("nhom:" in ln and "TMS/%s.json.gz" % names[1] in ln and "2026-09-18T05:00:00Z" in ln
+                      for ln in lines))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        two_groups(t, 1200, 1200, old_extra={"dteLogU": "2026-09-01 08:00", "version": 1},
+                   new_extra={"dteLogU": "2026-09-18 04:59", "version": 2})
+        rc, lines = run_safe(t, only={"K11"})
+        check("hai nhom chi khac dteLogU / version -> DAT (rc=%s, %s)" % (rc, lines[-1:]),
+              rc == 0 and lines[-1].startswith("KET QUA: DAT 1/1"))
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        # moi nhom cua K11 thieu `from` -> ma 2, ghi chu ly do tung nhom
+        write_rec(t, "TMS", "nofrom1", LOSS, [["factoryCode", "x"], ["to", "2026-08-31"]], paged([loss(7, 1200)]))
+        write_rec(t, "TMS", "nofrom2", LOSS, [["factoryCode", "y"]], paged([loss(7, 1200)]))
+        rc, lines = run_safe(t, only={"K11"})
+        check("moi nhom thieu from -> ma 2 + ghi chu 'thieu tham so from' ca hai file (rc=%s, %s)" % (rc, lines[-1:]),
+              rc == 2 and lines[-1].startswith("KET QUA: KHONG KIEM DUOC") and lines[-1].count("thieu tham so from") == 2
+              and "TMS/nofrom1.json.gz" in lines[-1] and "TMS/nofrom2.json.gz" in lines[-1])
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
 finally:
-    shutil.rmtree(t, ignore_errors=True)
+    ca.reader_sql = real_reader
 
 # ============================================================================ phan trang bat thuong
 t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")

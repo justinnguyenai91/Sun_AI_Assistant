@@ -13,6 +13,8 @@ Nguyen tac:
     trong container nen khong can (va khong bao gio in) mat khau.
   * Snapshot chi DOC. Parser viet rieng o day, KHONG dung lai tests/eval/expected.py (khu trung sai — B04d): khu
     trung theo khoa that cua tung API (pk.id, processDefect.pk.id, grNo, pk.id cua doan lich).
+  * Moi cau / ky chi dung MOT nhom snapshot: du trang, phu kin ky, chup sau ky, recorded_at moi nhat (B04e). Khong
+    hop nhieu nhom: chup chong ky o hai luc ma MES doi truong phu se ra mau thuan gia. Nhom da chon in `nhom: ...`.
   * Dung sai moi so: |kho - API| <= max(0,2% * |API|, 1e-6). Khoa co mot ben thieu tinh la 0 o ben do.
   * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
 
@@ -53,14 +55,16 @@ class CantCheck(Exception):
 
 # ----------------------------------------------------------------------------- snapshot
 class Snapshots:
-    """Doc moi ban ghi *.json.gz, gom theo (duong dan, tham so tru phan trang). Nhom chi dung khi DU trang."""
+    """Doc moi ban ghi *.json.gz, gom theo (duong dan, tham so tru phan trang). Nhom chi dung khi DU trang; moi
+    cau / ky chi lay MOT nhom (B04e)."""
 
     def __init__(self, root: str):
         self.root = root
         self.groups = {}  # (nha may, path, params) -> {"pages": {so: ban ghi}, "total": so trang | None}
         self.files = 0
         self.recorded = []
-        self.origin = {}  # id(dong) -> file, de bao mau thuan giua hai snapshot
+        self.origin = {}  # id(dong) -> file, de bao mau thuan giua cac trang
+        self.used = []  # nhom da chon (file + recorded_at) de in trong bao cao
         if not os.path.isdir(root):
             raise CantCheck("khong co thu muc snapshot %s" % root)
         for folder, fac in FOLDERS.items():
@@ -152,42 +156,65 @@ class Snapshots:
     def _recorded(g) -> str:
         return min(p["recorded_at"] for p in g["pages"].values())
 
-    def period(self, fac: str, path: str, frm: str, to: str) -> list:
-        """Hop moi dong cua cac nhom DU trang co [from, to] phu kin ky, chup SAU ngay cuoi ky. Chua khu trung."""
-        out, seen_partial = [], False
+    @staticmethod
+    def _files(g) -> str:
+        names = [g["pages"][i]["file"] for i in sorted(g["pages"])]
+        return ", ".join(names[:3]) + (" (+%d trang)" % (len(names) - 3) if len(names) > 3 else "")
+
+    def _newest(self, fac: str, path: str, what: str, reject) -> list:
+        """Chon MOT nhom: dat moi dieu kien `reject(g)` (tra '' = dung duoc), chup moi nhat. KHONG hop nhieu nhom: job
+        dem (B05) chup chong ky, MES doi truong phu (dteLogU, version...) giua hai lan chup -> so ca ban ghi giua nhom
+        la mau thuan gia, ma 2 vinh vien. Moi nhom bi loai -> CantCheck ke ly do tung nhom."""
+        best, why = None, []
         for (f, p, _), g in self.groups.items():
             if f != fac or not p.endswith(path):
                 continue
-            prm = g["params"]
-            if not (prm.get("from", "9") <= frm and prm.get("to", "") >= to):
+            reason = reject(g)
+            if reason:
+                why.append("%s chup %s: %s" % (self._files(g), self._recorded(g), reason))
                 continue
-            if self._bad_pages(g):
-                raise CantCheck("%s %s %s..%s: snapshot phan trang sai: %s" % (fac, path, frm, to, self._bad_pages(g)))
-            if not self._complete(g):
-                seen_partial = True
-                continue
-            if self._recorded(g)[:10] <= to:
-                continue  # chup khi ky chua het: so API con thieu, khong so duoc
-            out.append(self._rows(g))
-        if not out:
-            raise CantCheck("%s %s %s..%s: khong co snapshot du trang, chup sau ky%s"
-                            % (fac, path, frm, to, " (co nhom thieu trang)" if seen_partial else ""))
-        return [r for rows in out for r in rows]
-
-    def month(self, fac: str, path: str, month: str) -> list:
-        """Dong cua nhom DU trang, tham so month = `month`. API ton khong co khoa dong (pk.id null) -> KHONG hop nhieu
-        nhom (se cong doi), chi lay nhom chup moi nhat."""
-        best = None
-        for (f, p, _), g in self.groups.items():
-            if f != fac or not p.endswith(path) or g["params"].get("month") != month or not self._complete(g):
-                continue
-            if self._recorded(g)[:7] <= month:
-                continue  # chup trong thang: ton chua chot
-            if best is None or self._recorded(g) > self._recorded(best):
+            # Cung luc chup -> ten file lon hon, de ket qua khong phu thuoc thu tu doc thu muc
+            if best is None or (self._recorded(g), self._files(g)) > (self._recorded(best), self._files(best)):
                 best = g
         if best is None:
-            raise CantCheck("%s %s thang %s: khong co snapshot du trang" % (fac, path, month))
+            raise CantCheck("%s %s %s: khong co snapshot du trang, phu kin ky, chup sau ky%s"
+                            % (fac, path, what, ("; nhom bi loai: " + "; ".join(why[:6])
+                                                 + (" (+%d nhom)" % (len(why) - 6) if len(why) > 6 else ""))
+                               if why else " (khong co nhom nao cho duong dan nay)"))
+        self.used.append("%s %s %s: %s chup %s" % (fac, path, what, self._files(best), self._recorded(best)))
         return self._rows(best)
+
+    def period(self, fac: str, path: str, frm: str, to: str) -> list:
+        """Dong cua nhom chup moi nhat trong cac nhom DU trang co [from, to] phu kin ky, chup SAU ngay cuoi ky.
+        Chua khu trung (trong nhom van co the trung giua cac trang)."""
+        def reject(g):
+            prm = g["params"]
+            if "from" not in prm or "to" not in prm:
+                return "thieu tham so from/to"
+            if not (prm["from"] <= frm and prm["to"] >= to):
+                return "khong phu kin ky (%s..%s)" % (prm["from"], prm["to"])
+            if self._bad_pages(g):
+                # Phan trang sai la loi snapshot, khong phai "khong hop": dung han, khong lang le lay nhom khac
+                raise CantCheck("%s %s %s..%s: snapshot phan trang sai: %s" % (fac, path, frm, to, self._bad_pages(g)))
+            if not self._complete(g):
+                return "thieu trang (co %s / totalPages %s)" % (sorted(g["pages"]), sorted(g["totals"]) or "?")
+            if self._recorded(g)[:10] <= to:
+                return "chup truoc het ky"  # so API con thieu, khong so duoc
+            return ""
+        return self._newest(fac, path, "%s..%s" % (frm, to), reject)
+
+    def month(self, fac: str, path: str, month: str) -> list:
+        """Dong cua nhom DU trang, tham so month = `month`, chup moi nhat. API ton khong co khoa dong (pk.id null) nen
+        hop nhieu nhom se cong doi."""
+        def reject(g):
+            if g["params"].get("month") != month:
+                return "month=%s" % g["params"].get("month", "(thieu)")
+            if not self._complete(g):
+                return "thieu trang"
+            if self._recorded(g)[:7] <= month:
+                return "chup trong thang (ton chua chot)"
+            return ""
+        return self._newest(fac, path, "thang %s" % month, reject)
 
 
 def _num(v) -> float:
@@ -210,9 +237,9 @@ def _code(v) -> str:
 
 
 def uniq(rows, keyfn, where=None) -> list:
-    """Bo trung theo khoa that. Dong khong co khoa giu nguyen (khong doan). Cung khoa ma KHAC noi dung (hai snapshot
-    chup cung ban ghi o hai luc, MES da sua giua chung) -> CantCheck: chon mot ben theo thu tu file la DAT gia
-    (tester B04: sua defectQty mot dong van 20/20)."""
+    """Bo trung theo khoa that. Dong khong co khoa giu nguyen (khong doan). Dong vao chi tu MOT nhom (period/month),
+    nen cung khoa khac noi dung chi xay ra giua hai trang cua cung lan chup (MES sua giua hai trang) -> CantCheck:
+    chon mot ben theo thu tu trang la DAT gia (tester B04)."""
     out, seen = [], {}
     for r in rows:
         k = keyfn(r)
@@ -661,10 +688,13 @@ def run(snap_dir: str, only=None, out=print) -> int:
     ok, bad = [], []
     for c in cau:
         head = "%s %s" % ((c.period.fac + " " + c.period.frm[:7]) if c.period else "", c.title)
+        snap.used = []
         try:
             a, k, notes = c.run(snap, c.period)
         except CantCheck as e:
             out("%s KHONG KIEM DUOC  %s — %s" % (c.code, head.strip(), e))
+            for u in snap.used:
+                out("    nhom: %s" % u)
             out("KET QUA: KHONG KIEM DUOC — %s: %s | nguon %s" % (c.code, e, nguon))
             return EXIT_CANT
         diffs = compare(a, k)
@@ -673,6 +703,8 @@ def run(snap_dir: str, only=None, out=print) -> int:
         for key, col, x, y in diffs:
             out("    LECH %s khoa=%s cot=%s kho=%s API=%s (|lech| %s > dung sai %s)"
                 % (c.code, key, col, fmt(x), fmt(y), fmt(abs(x - y)), fmt(tol(y))))
+        for u in snap.used:
+            out("    nhom: %s" % u)
         for n in notes:
             out("    ghi chu: %s" % n)
     n = len(ok) + len(bad)

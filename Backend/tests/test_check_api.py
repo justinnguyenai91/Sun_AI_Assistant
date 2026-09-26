@@ -2,7 +2,8 @@
 """B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (20 cau lop A).
 
 (a) Thuan: parser tren snapshot THAT (18/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
-    nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky; dung sai dung bien 0,2%;
+    nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky, moi ky chi MOT nhom chup moi
+    nhat (B04e); dung sai dung bien 0,2%;
     sun_core thieu / cu -> ma 2. Snapshot that nam ngoai git (tests/eval/snapshots hoac $DW_API_SNAPSHOTS) — khong
     co thi GHI NHAN va bo qua phan do.
 (b) Docker: container tam qua _sun_core_base.start(), them du lieu ky 07/08 vao hai DB raw fixture, dung mes_core +
@@ -103,18 +104,28 @@ try:
     write_rec(t, "TMS", "p1", "/api/rest/v1/productionOrder/search",
               period("2026-08-01", "2026-08-31", 1),
               paged([row(3, "2026-08-04"), row(2, "2026-08-03")], 1, 2))
-    # cung trang 0 chup lai (moi hon) + mot nhom khac tham so (featureCode) chua cung dong -> khong cong doi
+    # cung trang 0 chup lai (moi hon) + mot nhom khac tham so (featureCode) chup SOM hon chua cung dong
     write_rec(t, "TMS", "p0b", "/api/rest/v1/productionOrder/search", period("2026-08-01", "2026-08-31"),
               paged([row(1, "2026-08-02"), row(2, "2026-08-03")], 0, 2), recorded="2026-09-18T03:00:00Z")
     write_rec(t, "TMS", "f", "/api/rest/v1/productionOrder/search",
               [["from", "2026-07-01"], ["to", "2026-08-31"], ["featureCode", "user.create"]],
-              [row(1, "2026-08-02"), row(9, "2026-07-09")])
+              [row(1, "2026-08-02"), row(9, "2026-07-09")], recorded="2026-09-18T01:00:00Z")
     s = ca.Snapshots(t)
     got = ca.api_po(s, "FAC01", "2026-08-01", "2026-08-31")
-    check("du trang + trung trang + nhom khac -> khu trung pk.id: 3 lenh (%s)" % [r["pk"]["id"] for r in got],
-          sorted(r["pk"]["id"] for r in got) == [1, 2, 3])
+    check("du trang + trung trang, nhom 08 moi hon nhom 07..08 -> chi nhom 08, khu trung pk.id: 3 lenh (%s)"
+          % [r["pk"]["id"] for r in got], sorted(r["pk"]["id"] for r in got) == [1, 2, 3])
+    check("ghi nhom da chon: hai trang nhom 08, recorded_at nho nhat (%s)" % s.used,
+          s.used == ["FAC01 /productionOrder/search 2026-08-01..2026-08-31: TMS/p0b.json.gz, TMS/p1.json.gz chup "
+                     "2026-09-18T02:00:00Z"])
     check("ky 07 lay tu nhom 07..08, loc planDate", [r["pk"]["id"] for r in ca.api_po(s, "FAC01", "2026-07-01",
                                                                                      "2026-07-31")] == [9])
+    # nhom 07..08 chup lai MUON hon, thieu pk 3 -> lay nhom nay (moi nhat), KHONG hop voi nhom 08
+    write_rec(t, "TMS", "g", "/api/rest/v1/productionOrder/search",
+              [["from", "2026-07-01"], ["to", "2026-08-31"], ["featureCode", "user.create"]],
+              [row(1, "2026-08-02"), row(9, "2026-07-09")], recorded="2026-09-19T01:00:00Z")
+    got = ca.api_po(ca.Snapshots(t), "FAC01", "2026-08-01", "2026-08-31")
+    check("nhom phu ky chup moi nhat thang, khong hop nhom (%s)" % [r["pk"]["id"] for r in got],
+          [r["pk"]["id"] for r in got] == [1])
     # chup truoc ngay cuoi ky -> khong dung
     write_rec(t, "TMS", "early", "/api/rest/v1/loss-time/machine/search-v2", period("2026-09-01", "2026-09-30"),
               paged([]), recorded="2026-09-18T02:00:00Z")
@@ -182,6 +193,10 @@ try:
     check("snapshot thieu cau (K01 co, K02 DJVN khong) -> ma 2, khong phai SAI (%s)" % lines[-2:],
           rc == 2 and any(ln.startswith("K01 DAT") for ln in lines) and "K02" in lines[-1]
           and "KHONG KIEM DUOC" in lines[-1])
+    check("bao cao in nhom da chon cho K01 (file + recorded_at) (%s)" % lines[:6],
+          "    nhom: FAC01 /productionOrder/search 2026-08-01..2026-08-31: TMS/x.json.gz chup 2026-09-18T02:00:00Z"
+          in lines)
+    check("khong co nhom DJVN -> ghi ro (%s)" % lines[-1:], "khong co nhom nao cho duong dan nay" in lines[-1])
     rc, lines = run_capture(os.path.join(t, "khong_co"))
     check("khong co thu muc snapshot -> ma 2", rc == 2)
 finally:
@@ -202,7 +217,7 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
           and len(ca.group(ca.api_po(s, *D7), lambda r: ca._get(r, "line", "code"), ca.PO_COLS)) == 16)
     df = ca.api_defect(s, *T8)
     by = ca.group(df, ca._line_of_defect, ca.DEFECT_COLS)
-    check("loi TMS 08: 359 dong (4 file chong nhau, khu theo processDefect.pk.id)", len(df) == 359)
+    check("loi TMS 08: 359 dong (nhom 07..08 chup moi nhat, 2 trang, khu theo processDefect.pk.id)", len(df) == 359)
     check("loi TMS 08 theo line qty CA01 14, MO01 313, RA01 31, SA01 23 (%s)" % {k: v["qty"] for k, v in by.items()},
           {k: v["qty"] for k, v in by.items()} == {"CA01": 14, "MO01": 313, "RA01": 31, "SA01": 23})
     check("loi TMS 07: 316 dong (trang 0 + 1 cua nhom 07..08, 675 dong)", len(ca.api_defect(s, *T7)) == 316)
