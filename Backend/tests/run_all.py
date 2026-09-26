@@ -121,6 +121,9 @@ UNIT = [
     # ~3 s, sinh tien trinh (job_dem -> chup_api that toi 127.0.0.1:9 bi tu choi) -> nhom chay song song
     ("Job đêm — env MES: kiểm thử độc lập (lộ bí mật, MES TEST, file env dạng khó)",
      ["tests/test_tester_b05f.py"], "docker"),
+    # <1 s, Python thuan (read_env_file / mes_step_env / safe_url tren file gia)
+    ("Job đêm — env MES vòng 2: file env đối chiếu docker compose, safe_url",
+     ["tests/test_tester_b05f_v2.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

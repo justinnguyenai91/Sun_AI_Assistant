@@ -29,6 +29,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from datetime import datetime  # noqa: E402
 
+from app.dw import chup_api as cu  # noqa: E402
 from app.dw import job_dem as jd  # noqa: E402
 
 logging.basicConfig(level=logging.CRITICAL)
@@ -254,6 +255,30 @@ try:
     r = jd.read_env_file(p)
     check("(7b) '#' dinh lien la gia tri, ' #' la chu thich", r.get("PW") == "ab#c" and r.get("PW2") == "x")
     check("(7b) nhay khong dong khong nuot dong sau", r.get("OPEN") == "'khong dong" and r.get("SAU") == "1")
+    opn = set()
+    jd.read_env_file(p, opn)
+    check("(7b) nhay khong dong -> bao ten khoa cho nguoi goi", opn == {"OPEN"})
+    with open(p, "w", encoding="utf-8") as f:
+        # token khong co nhay ben trong (TOK co ' se dong nhay som)
+        f.write("MES_FACTORY_BASE_URLS=%s\nEXTERNAL_API_TOKEN='%s\nEXTERNAL_API_PREFIX=/p\n" % (URLS, DBPW))
+    lines = []
+    e1, _ = jd.mes_step_env({}, p, lines.append)
+    check("(7b) mes_step_env: token nhay khong dong -> bo + CANH BAO, khong lot",
+          "EXTERNAL_API_TOKEN" not in e1 and e1.get("EXTERNAL_API_PREFIX") == "/p"
+          and any("EXTERNAL_API_TOKEN co nhay khong dong" in x for x in lines) and DBPW not in "\n".join(lines))
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("A='x\nA=y\n")
+    opn = set()
+    check("(7b) khoa trung: dong sau hop le xoa danh dau nhay mo", jd.read_env_file(p, opn) == {"A": "y"} and not opn)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("DW_READER_PASSWORD='abc\n")
+    lines = []
+    e2 = jd.step_env(t, p, lines.append)
+    check("(7b) DW_READER_PASSWORD nhay khong dong -> khong cap, canh bao",
+          e2.get("DW_READER_PASSWORD") == os.environ.get("DW_READER_PASSWORD")
+          and any("nhay khong dong" in x for x in lines))
+    check("(7b) safe_url: IPv6 co ngoac, cong 0 van in", cu.safe_url("http://[::1]:9082/x?t=1") == "http://[::1]:9082"
+          and cu.safe_url("http://h:0/") == "http://h:0" and cu.safe_url("https://u:p@h/") == "https://h")
     check("(7b) nhay kep: \\\" va \\\\ la escape", r.get("Q") == 'a"b\\c')
     check("(7b) byte ngoai UTF-8 -> BAD_BYTE, khong nem", jd.BAD_BYTE in r.get("BAD", ""))
     # Doc reader env: mat khau co byte hong -> bo qua, canh bao

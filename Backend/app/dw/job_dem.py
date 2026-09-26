@@ -192,12 +192,13 @@ def _unquote(body: str, q: str):
     return None, False
 
 
-def read_env_file(path: str) -> dict:
+def read_env_file(path: str, unclosed=None) -> dict:
     """KEY=VALUE gan cach docker compose doc .env: bo dong trong / '#', 'export<cach|TAB>', BOM dau file, chu thich
     ' #' cuoi dong khi KHONG trong nhay, nhay don / kep (kep co \\" \\\\), gia tri trong nhay duoc keo qua nhieu dong
     (JSON nhieu dong); khoa trung -> dong sau thang. Khong chay shell (mat khau co ky tu dac biet). Byte ngoai UTF-8
     thanh BAD_BYTE thay vi nem loi: mot khoa khong lien quan hong khong duoc lam mat ca file — nguoi goi tu kiem
-    khoa minh can."""
+    khoa minh can. `unclosed` (set): nhan TEN cac khoa co nhay khong dong toi cuoi file (gia tri giu nguyen van dong
+    do, nguoi goi nen bo khoa + CANH BAO: compose bao loi ca file, con gia tri co dau nhay la token / URL sai)."""
     with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
         lines = f.read().splitlines()
     out, i = {}, 0
@@ -221,7 +222,11 @@ def read_env_file(path: str) -> dict:
                 val, closed = _unquote(body, q)
             if closed:
                 v, i = val, j
-            # Nhay khong dong toi cuoi file: giu nguyen dong nay (khong nuot phan con lai cua file)
+            elif k and unclosed is not None:
+                # Nhay khong dong toi cuoi file: giu nguyen dong nay (khong nuot phan con lai cua file), bao ten khoa
+                unclosed.add(k)
+                out[k] = v
+                continue
         else:
             # ' #' / '\t#' = chu thich; '#' dinh lien (vd mat khau 'ab#c') la mot phan gia tri
             for sep in (" #", "\t#"):
@@ -229,6 +234,8 @@ def read_env_file(path: str) -> dict:
                     v = v[:v.index(sep)].rstrip()
         if k:
             out[k] = v
+            if unclosed is not None:
+                unclosed.discard(k)  # khoa trung: dong sau hop le thang
     return out
 
 
@@ -249,7 +256,8 @@ def step_env(dest: str, reader_env: str, out=print) -> dict:
     env["DW_BACKUP_DIR"] = os.path.abspath(dest)
     env["PYTHONUNBUFFERED"] = "1"  # log buoc dai (tai / nap) hien dan, khong don cuoi
     if reader_env and os.path.isfile(reader_env):
-        vals = read_env_file(reader_env)
+        opn = set()
+        vals = read_env_file(reader_env, opn)
         # File nay chi de cap mat khau sun_reader: khoa khac (vd DW_BACKUP_DIR tuong doi / '/') ma lot vao se de len
         # cau hinh cua job -> bo qua, chi ghi TEN. Bien da dat san o moi truong (chay tay) duoc uu tien.
         extra = sorted(k for k in vals if k not in READER_KEYS)
@@ -257,6 +265,10 @@ def step_env(dest: str, reader_env: str, out=print) -> dict:
         bad = sorted(k for k in vals if k in READER_KEYS and BAD_BYTE in vals[k])
         if bad:
             out("CANH BAO: %s: %s co byte ngoai UTF-8 — bo qua" % (reader_env, ", ".join(bad)))
+        opn = sorted(k for k in opn if k in READER_KEYS)
+        if opn:
+            out("CANH BAO: %s: %s co nhay khong dong — bo qua" % (reader_env, ", ".join(opn)))
+            bad += opn
         vals = {k: v for k, v in vals.items() if k in READER_KEYS and v and k not in bad}
         env.update({k: v for k, v in vals.items() if k not in os.environ})
         out("nap %s: %s" % (reader_env, ", ".join(sorted(vals)) or "(rong)"))
@@ -284,7 +296,8 @@ def mes_step_env(env: dict, mes_env: str, out=print) -> tuple:
         return env, "KET QUA: KHONG CHUP — khong co file env MES %s (--env-mes); cron khong co %s" % (
             mes_env, ", ".join(k for k in MES_NEED if k not in have))
     try:
-        vals = read_env_file(mes_env)
+        opn = set()
+        vals = read_env_file(mes_env, opn)
     except (OSError, UnicodeDecodeError) as e:
         return env, "KET QUA: KHONG CHUP — khong doc duoc file env MES %s: %s" % (mes_env, type(e).__name__)
     extra = sum(1 for k in vals if k not in MES_KEYS)
@@ -293,6 +306,10 @@ def mes_step_env(env: dict, mes_env: str, out=print) -> tuple:
     for k in sorted(vals):
         if BAD_BYTE in vals[k]:
             warn.append("%s co byte ngoai UTF-8 — bo qua" % k)
+            del vals[k]
+        elif k in opn:
+            # Gia tri con dau nhay mo = token / URL sai: bo, chup_api bao thieu cau hinh thay vi goi MES voi rac
+            warn.append("%s co nhay khong dong — bo qua" % k)
             del vals[k]
     if "MES_FACTORY_BASE_URLS" in vals and not _json_dict(vals["MES_FACTORY_BASE_URLS"]):
         # Khong bao "nap" mot gia tri chup_api se coi la rong -> nguoi doc log tuong URL da co

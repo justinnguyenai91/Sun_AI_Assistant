@@ -86,7 +86,10 @@ def safe_url(url: str) -> str:
     """Chi scheme://host:port de in: duong dan / userinfo / query khong bao gio vao log."""
     try:
         p = urlsplit(url)
-        return "%s://%s%s" % (p.scheme, p.hostname or "?", ":%d" % p.port if p.port else "")
+        host = p.hostname or "?"
+        if ":" in host:
+            host = "[%s]" % host  # IPv6: khong co ngoac thi cong lan vao dia chi
+        return "%s://%s%s" % (p.scheme, host, ":%d" % p.port if p.port is not None else "")
     except ValueError:
         return "(URL hong)"
 
