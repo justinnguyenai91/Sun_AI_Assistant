@@ -4,7 +4,7 @@
   python -m app.dw.job_dem                   # 10 buoc; chup_api CHI chay Chu nhat (gio VN)
   python -m app.dw.job_dem --chup            # chup MES ca ngay thuong
   python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
-  python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file>
+  python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file> --env-mes <file>
   python -m app.dw.job_dem --trang-thai      # mot dong tu trang-thai.json; ma 0 DAT / 1 HONG / 4 qua 26 gio / 5 khong co
 
 Chu san pham duyet 26/09: chup MES moi TUAN (Chu nhat), check_api moi dem tren lan chup moi nhat (canh bao > 8 ngay);
@@ -32,6 +32,9 @@ Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
   * Tu nap `Backend/.env.dw_reader` (build_core can DW_READER_PASSWORD) bang cach DOC file KEY=VALUE — khong qua
     shell, khong bao gio in gia tri; chi lay khoa trong READER_KEYS, khoa khac bo qua + ghi TEN. DW_BACKUP_DIR truyen
     cho moi buoc la duong dan TUYET DOI.
+  * Cron khong co env MES: luc toi buoc chup_api, DOC `--env-mes` (mac dinh DEFAULT_MES_ENV = .env.docker cua checkout
+    chinh) cung cach, chi lay MES_KEYS, chi cap cho RIENG chup_api (buoc khac khong thay token). Bien da co trong moi
+    truong uu tien. File thieu (va moi truong khong co URL + token) -> khong goi chup_api, buoc ma 2, HONG noi ro file.
   * Chi buoc don_dep (app.dw.don_dep) xoa file, va chi backup / `<ngay>.log` dung mau ten; job khong tu xoa gi khac
     (snapshot, .jsonl, bao-cao.md, trang-thai.json, thu muc tam cua chup_api).
 
@@ -66,6 +69,15 @@ REPORT_NIGHTS = 7
 REPORT_NAME = "bao-cao.md"
 # Khoa duy nhat --env-dw-reader duoc cap cho cac buoc (build_core.READER_PW_ENV)
 READER_KEYS = ("DW_READER_PASSWORD",)
+# Cron cua sun_agent khong co env MES: --env-mes mac dinh la .env.docker cua checkout CHINH (backend dang chay dung
+# file nay) — job chay tu checkout rieng (sun_job) khong co ban sao khoa. Doi bang --env-mes <file>.
+DEFAULT_MES_ENV = "/home/sun_agent/sun/Backend/.env.docker"
+# Chi cac khoa chup_api.config can (TIMEOUT cua chup_api la hang so, khong doc env). MES_FACTORY_DEFAULT_PARAMS
+# khong cap: chup_api lui ve DEFAULT_PKS (FAC01-6 / DJVN1-13, cung gia tri .env.docker 26/09)
+MES_KEYS = ("MES_FACTORY_BASE_URLS", "EXTERNAL_API_TOKEN", "EXTERNAL_API_PREFIX", "EXTERNAL_API_FEATURE_CODE")
+# Thieu mot trong hai -> chup_api chac chan ma 2 (thieu cau hinh)
+MES_NEED = ("MES_FACTORY_BASE_URLS", "EXTERNAL_API_TOKEN")
+EXIT_CONFIG = 2  # = chup_api.EXIT_CONFIG
 
 EXIT_OK, EXIT_STEP, EXIT_LOCKED = 0, 1, 3
 # --trang-thai (chu san pham chon phuong an A 26/09: dieu phoi doc moi luot /loop)
@@ -204,6 +216,34 @@ def step_env(dest: str, reader_env: str, out=print) -> dict:
     return env
 
 
+def mes_step_env(env: dict, mes_env: str, out=print) -> tuple:
+    """(env cho RIENG buoc chup_api, ly do hong hoac None). Chi lay MES_KEYS tu file, khoa khac (mat khau DB, khoa
+    Groq... cua .env.docker) bo qua — chi ghi SO khoa bo, khong liet ke ca file backend. Gia tri khong bao gio in."""
+    env = dict(env)
+    # chup_api cung nhan MES_API_TOKEN thay EXTERNAL_API_TOKEN
+    have = [k for k in MES_NEED if os.environ.get(k) or (k == "EXTERNAL_API_TOKEN" and os.environ.get("MES_API_TOKEN"))]
+    if not mes_env or not os.path.isfile(mes_env):
+        if len(have) == len(MES_NEED):
+            out("CANH BAO: khong co file env MES %s — dung %s co san trong moi truong" % (mes_env, ", ".join(have)))
+            return env, None
+        return env, "KET QUA: KHONG CHUP — khong co file env MES %s (--env-mes); cron khong co %s" % (
+            mes_env, ", ".join(k for k in MES_NEED if k not in have))
+    try:
+        vals = read_env_file(mes_env)
+    except (OSError, UnicodeDecodeError) as e:
+        return env, "KET QUA: KHONG CHUP — khong doc duoc file env MES %s: %s" % (mes_env, type(e).__name__)
+    extra = sum(1 for k in vals if k not in MES_KEYS)
+    vals = {k: v for k, v in vals.items() if k in MES_KEYS and v}
+    # Bien dat san o moi truong (chay tay) uu tien hon file
+    env.update({k: v for k, v in vals.items() if k not in os.environ})
+    out("nap %s cho chup_api: %s%s" % (mes_env, ", ".join(sorted(vals)) or "(rong)",
+                                         " (bo qua %d khoa khac)" % extra if extra else ""))
+    lack = [k for k in MES_NEED if not (env.get(k) or (k == "EXTERNAL_API_TOKEN" and env.get("MES_API_TOKEN")))]
+    if lack:
+        out("CANH BAO: %s thieu %s — chup_api se bao thieu cau hinh" % (mes_env, ", ".join(lack)))
+    return env, None
+
+
 def commit_of(path: str = BACKEND) -> str:
     try:
         sha = subprocess.run(["git", "-C", path, "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
@@ -276,9 +316,10 @@ def _now() -> str:
 
 # ----------------------------------------------------------------------------- job
 def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, chup=None, reader_env: str = DEFAULT_READER_ENV,
-        python=None, steps=STEPS, nights: int = REPORT_NIGHTS, out=print, now=None) -> int:
+        python=None, steps=STEPS, nights: int = REPORT_NIGHTS, out=print, now=None, mes_env=None) -> int:
     """`chup`: True = chup MES, False = khong, None = chi Chu nhat gio VN (chu san pham duyet 26/09: chup moi tuan,
-    check_api moi dem tren lan chup moi nhat). `now` (datetime co mui gio) de test."""
+    check_api moi dem tren lan chup moi nhat). `now` (datetime co mui gio) de test. `mes_env`: file KEY=VALUE cap
+    MES_KEYS cho RIENG chup_api (main() mac dinh DEFAULT_MES_ENV); None = khong nap (chup_api chi thay os.environ)."""
     log_dir = os.path.abspath(log_dir)
     os.makedirs(log_dir, exist_ok=True)
     vn = (now or dt.datetime.now(VN)).astimezone(VN)
@@ -304,7 +345,7 @@ def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, chup=None, reader_env: str = 
         return EXIT_LOCKED
     try:
         _write_status(log_dir, st, out)
-        return _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out, vn, st)
+        return _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out, vn, st, mes_env)
     except BaseException as e:
         # Loi Python giua chung (dia day, file env hong, Ctrl-C): trang thai van phai noi HONG o buoc nao
         st.update(ket_qua=KQ_HONG, buoc_hong=st.get("buoc_dang") or "khoi dong", ma=EXIT_STEP,
@@ -319,7 +360,7 @@ def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, chup=None, reader_env: str = 
         release_lock(lock, token)
 
 
-def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out, vn, status) -> int:
+def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out, vn, status, mes_env=None) -> int:
     dest = os.path.abspath(dest or drive_fetch.default_dest())
     python = os.path.abspath(python or sys.executable)
     day = vn.date().isoformat()
@@ -357,7 +398,17 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write("----- [%d/%d] %s bat dau %s\n" % (i, len(steps), st.name, start))
         args = [a.format(log_dir=log_dir, day=day) for a in st.args]
-        rc, line = run_step([python, "-m", "app.dw." + st.module] + args, env, log_path, lock, token)
+        step_e, why = env, None
+        if st.module == CHUP and mes_env is not None:
+            # Doc file luc toi buoc (khong phai Chu nhat thi khong dung toi); khoa MES khong lot sang buoc khac
+            step_e, why = mes_step_env(env, mes_env, out)
+        if why:
+            # Khong goi chup_api: chac chan ma 2 ma ly do "thieu cau hinh" cua no khong noi thieu FILE nao
+            with open(log_path, "a", encoding="utf-8") as lf:
+                lf.write(why + "\n")
+            rc, line = EXIT_CONFIG, why
+        else:
+            rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token)
         rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
                "ma": rc, "ket_qua": line}
         if st.module == "load_raw" and not st.args:
@@ -566,6 +617,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh $DW_BACKUP_DIR / <repo>/_data/backups)")
     ap.add_argument("--log-dir", default=DEFAULT_LOG_DIR, help="thu muc log + bao-cao.md + khoa (mac dinh %(default)s)")
     ap.add_argument("--env-dw-reader", default=DEFAULT_READER_ENV, help="file KEY=VALUE chua DW_READER_PASSWORD")
+    ap.add_argument("--env-mes", default=DEFAULT_MES_ENV,
+                    help="file KEY=VALUE, chi lay %s cho buoc chup_api (mac dinh %%(default)s)" % ", ".join(MES_KEYS))
     ap.add_argument("--dem", type=int, default=REPORT_NIGHTS, help="so dem trong bao-cao.md")
     ap.add_argument("--trang-thai", action="store_true",
                     help="chi in mot dong tu %s (ma 0 DAT / 1 HONG / 4 qua %d gio / 5 khong co), khong chay job"
@@ -576,7 +629,8 @@ def main(argv=None) -> int:
     if a.trang_thai:
         return trang_thai(a.log_dir, out=lambda s: print(s, flush=True))
     chup = True if a.chup else (False if a.bo_chup else None)
-    return run(a.log_dir, a.dest, chup, a.env_dw_reader, nights=a.dem, out=lambda s: print(s, flush=True))
+    return run(a.log_dir, a.dest, chup, a.env_dw_reader, nights=a.dem, out=lambda s: print(s, flush=True),
+               mes_env=a.env_mes)
 
 
 if __name__ == "__main__":
