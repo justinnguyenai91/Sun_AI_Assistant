@@ -1,0 +1,234 @@
+# -*- coding: utf-8 -*-
+"""B05a — Chup snapshot API MES cho check_api (job dem). CHUA chay that: goi MES that can chu san pham duyet so luot.
+
+  python -m app.dw.chup_api                       # chup vao $DW_API_SNAPSHOTS (hoac tests/eval/snapshots)
+  python -m app.dw.chup_api --root <thu muc> --tran 10
+
+Chi chup danh sach check_api.YEU_CAU_CHUP (hang so dung chung, test buoc phu moi cau/ky cua 20 cau). Bo cuc theo
+docs/kho-du-lieu-MES.md muc 5 (B04e/B04f):
+  * moi nha may ghi vao thu muc tam `<root>/<TMS|DJVN>/.<YYYY-MM-DD>.<ngau nhien>.tmp/` (mkdtemp: hai lan chay khong
+    bao gio ghi chung mot thu muc), dinh dang ban ghi giong tests/eval/mes_recorder.py (ten file = cung ham bam);
+  * lat trang TUAN TU page=0..totalPages-1 trong mot lan chay: check_api coi trang so lon chup som hon trang so nho la
+    chay lai chet do;
+  * du moi trang moi yeu cau cua nha may -> doi ten thanh `<YYYY-MM-DD>/` (da co -> `<YYYY-MM-DDTHHMM>`); hong giua
+    chung -> KHONG doi ten, thu muc tam de nguyen (khong xoa file nao — xoay vong cho duyet), check_api bo qua ten '.';
+  * tran cung MAX_CALLS luot HTTP moi lan chay (--tran chi ha duoc, khong nang duoc).
+Cau hinh lay tu env giong backend: MES_FACTORY_BASE_URLS (JSON, khoa FAC01/DJVN1 hoac TMS/DJVN),
+MES_FACTORY_DEFAULT_PARAMS (factoryPks), EXTERNAL_API_PREFIX, EXTERNAL_API_TOKEN / MES_API_TOKEN,
+EXTERNAL_API_FEATURE_CODE. Khong bao gio in token.
+
+Ma thoat: 0 = moi nha may chup du; 1 = co nha may hong (nha may du van doi ten); 2 = thieu cau hinh, khong goi MES.
+Dong cuoi `KET QUA: ...` de job dem doc. Doc lap voi app.settings (giong load_raw / check_api).
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+import httpx
+
+from app.dw import check_api as ca
+
+# 20 cau hien can ~15 luot (14 yeu cau, loi TMS 07..08 co 2 trang). Tran cung chan vong lat trang hong (totalPages
+# khong ngung tang) hay danh sach yeu cau phinh ra lam cham MES that
+MAX_CALLS = 25
+PAGE_SIZE = 500
+TIMEOUT = 120
+PREFIX_DEFAULT = "/api/rest/v1"
+# factoryPks khi MES_FACTORY_DEFAULT_PARAMS khong co (gia tri cua snapshot 18/09)
+DEFAULT_PKS = {"FAC01": "FAC01-6", "DJVN1": "DJVN1-13"}
+# Tham so recorder bo khoi khoa ten file (giu dung ham bam cua mes_recorder._key)
+_IGNORED_PARAMS = {"_t", "timestamp"}
+
+EXIT_OK, EXIT_PART, EXIT_CONFIG = 0, 1, 2
+
+
+class ChupError(Exception):
+    """Mot nha may khong chup du: khong doi ten thu muc tam."""
+
+
+class OverBudget(ChupError):
+    """Vuot tran luot: dung ca lan chay, khong goi them nha may nao."""
+
+
+def _json_env(env, name: str) -> dict:
+    raw = str(env.get(name) or "").strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+        raw = raw[1:-1].strip()
+    try:
+        v = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def config(env=None) -> dict:
+    """{folder: {"base", "code", "pks"}}, headers, prefix. Thieu URL / token -> ChupError (khong kem gia tri token)."""
+    env = os.environ if env is None else env
+    urls = {str(k).strip().upper(): str(v).strip().rstrip("/") for k, v in _json_env(env, "MES_FACTORY_BASE_URLS")
+            .items() if isinstance(v, str) and v.strip()}
+    dflt = {str(k).strip().upper(): v for k, v in _json_env(env, "MES_FACTORY_DEFAULT_PARAMS").items()
+            if isinstance(v, dict)}
+    facs, missing = {}, []
+    for folder, code in ca.FOLDERS.items():
+        # Ma MES truoc (FAC01) roi ten thu muc (TMS): .env.docker tren 113 co ca hai kieu khoa
+        base = urls.get(code) or urls.get(folder) or str(env.get("MES_FACTORY_BASE_URL_" + code) or "").strip()
+        if not base:
+            missing.append("URL %s (MES_FACTORY_BASE_URLS[%s])" % (folder, code))
+            continue
+        pks = (dflt.get(code) or dflt.get(folder) or {}).get("factoryPks") or DEFAULT_PKS[code]
+        facs[folder] = {"base": base.rstrip("/"), "code": code, "pks": str(pks)}
+    token = str(env.get("EXTERNAL_API_TOKEN") or env.get("MES_API_TOKEN") or "").strip()
+    if not token:
+        missing.append("token (EXTERNAL_API_TOKEN / MES_API_TOKEN)")
+    if missing:
+        raise ChupError("thieu cau hinh: " + ", ".join(missing))
+    headers = {"Accept": "application/json",
+               "Authorization": token if token.lower().startswith("bearer ") else "Bearer " + token}
+    feature = str(env.get("EXTERNAL_API_FEATURE_CODE") or "").strip()
+    if feature:
+        # Cung ba bien the header nhu mes_api_adapter: gateway MES moi noi doc mot ten
+        headers.update({"Feature-Code": feature, "FeatureCode": feature, "X-Feature-Code": feature})
+    prefix = str(env.get("EXTERNAL_API_PREFIX") or "").strip() or PREFIX_DEFAULT
+    return {"facs": facs, "headers": headers, "prefix": "/" + prefix.strip("/") if prefix.strip("/") else ""}
+
+
+def rec_key(folder: str, path: str, params, method: str = "GET") -> str:
+    """Ten file giong mes_recorder._key (GET, khong body): cung mot request -> cung ten o moi bo snapshot."""
+    items = sorted((k, str(v)) for k, v in params if k not in _IGNORED_PARAMS)
+    raw = "%s|%s|%s|%s|%s" % (method, folder, path, "&".join("%s=%s" % kv for kv in items), "")
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def _save(d: str, key: str, rec: dict) -> None:
+    with gzip.open(os.path.join(d, key + ".json.gz"), "wt", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False)
+
+
+class Budget:
+    def __init__(self, limit: int):
+        self.limit, self.used = limit, 0
+
+    def take(self) -> None:
+        if self.used >= self.limit:
+            raise OverBudget("vuot tran %d luot MES — dung" % self.limit)
+        self.used += 1
+
+
+def _utcnow() -> str:
+    # Cung dang recorder (UTC, hau to Z); utcnow() bi danh dau bo o Python 3.12
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+
+
+def chup_one(client, cfg: dict, yc, d: str, budget: Budget, clock=_utcnow) -> int:
+    """Chup mot yeu cau vao thu muc `d`, lat trang tuan tu. Tra so trang. Hong -> ChupError."""
+    fac = cfg["facs"][yc.folder]
+    path = cfg["prefix"] + yc.path
+    base_params = [("factoryCode", fac["code"]), ("factoryPks", fac["pks"])] + [
+        (k, fac["pks"] if v == ca.PKS else v) for k, v in yc.params]
+    page, total = 0, None
+    while True:
+        budget.take()
+        params = base_params + [("page", str(page)), ("size", str(PAGE_SIZE))]
+        where = "%s %s trang %d" % (yc.folder, yc.path, page)
+        try:
+            r = client.get(fac["base"] + path, params=params, headers=cfg["headers"], timeout=TIMEOUT)
+        except httpx.HTTPError as e:
+            raise ChupError("%s: %s: %s" % (where, type(e).__name__, e))
+        if r.status_code != 200:
+            # Than loi co the dai; 401 = token het han (rui ro da biet cua B05)
+            raise ChupError("%s: HTTP %d %s" % (where, r.status_code, (r.text or "")[:160].replace("\n", " ")))
+        try:
+            body = json.loads(r.text)
+        except ValueError as e:
+            raise ChupError("%s: than khong phai JSON (%s)" % (where, e))
+        data = body.get("data") if isinstance(body, dict) else None
+        if isinstance(data, dict) and isinstance(data.get("content"), list):
+            number, tp = data.get("number"), data.get("totalPages")
+            if not isinstance(tp, int) or isinstance(tp, bool) or tp < 0 or number != page:
+                raise ChupError("%s: phan trang la (number=%r, totalPages=%r)" % (where, number, tp))
+            if total is None:
+                total = tp
+            elif tp != total:
+                # Du lieu doi giua hai trang: dong co the bi day qua ranh trang -> khong phai mot lan chup tron ven
+                raise ChupError("%s: totalPages doi %d -> %d giua hai trang" % (where, total, tp))
+        elif not isinstance(data, list):
+            raise ChupError("%s: data khong phai danh sach / trang (%s)" % (where, type(data).__name__))
+        rec = {"status": r.status_code, "body": r.text, "path": path, "method": "GET",
+               "params": [list(p) for p in params], "recorded_at": clock()}
+        _save(d, rec_key(yc.folder, path, params), rec)
+        page += 1
+        if total is None or page >= max(total, 1):
+            return page
+
+
+def _final_dir(parent: str, now: datetime) -> str:
+    for name in (now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H%M"), now.strftime("%Y-%m-%dT%H%M%S")):
+        p = os.path.join(parent, name)
+        # os.rename de len thu muc RONG khong bao loi tren POSIX -> phai tu kiem
+        if not os.path.exists(p):
+            return p
+    raise ChupError("da co ca %s, %s, %s trong %s" % (
+        now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H%M"), now.strftime("%Y-%m-%dT%H%M%S"), parent))
+
+
+def run(root: str, client=None, env=None, now=None, max_calls: int = MAX_CALLS, out=print, clock=_utcnow) -> int:
+    try:
+        cfg = config(env)
+    except ChupError as e:
+        out("KET QUA: KHONG CHUP — %s" % e)
+        return EXIT_CONFIG
+    now = now or datetime.now()
+    budget = Budget(min(int(max_calls), MAX_CALLS))
+    own = client is None
+    client = client or httpx.Client()
+    done, errors, left = {}, [], []
+    try:
+        for folder in ca.FOLDERS:
+            reqs = [y for y in ca.YEU_CAU_CHUP if y.folder == folder]
+            if not reqs:
+                continue
+            parent = os.path.join(root, folder)
+            os.makedirs(parent, exist_ok=True)
+            tmp = tempfile.mkdtemp(prefix="." + now.strftime("%Y-%m-%d") + ".", suffix=".tmp", dir=parent)
+            out("%s: %d yeu cau -> %s (%s)" % (folder, len(reqs), tmp, cfg["facs"][folder]["base"]))
+            try:
+                pages = sum(chup_one(client, cfg, y, tmp, budget, clock) for y in reqs)
+                final = _final_dir(parent, now)
+                os.rename(tmp, final)
+                done[folder] = final
+                out("%s: DU %d yeu cau / %d trang -> %s" % (folder, len(reqs), pages, final))
+            except ChupError as e:
+                errors.append("%s: %s" % (folder, e))
+                left.append(tmp)
+                out("%s: HONG — %s (giu nguyen %s, check_api bo qua)" % (folder, e, tmp))
+                if isinstance(e, OverBudget):
+                    break
+    finally:
+        if own:
+            client.close()
+    parts = ["%d/%d luot" % (budget.used, budget.limit)] + ["%s=%s" % (f, os.path.basename(p)) for f, p in done.items()]
+    if errors:
+        out("KET QUA: CO LOI %s — %s | thu muc tam de lai: %s" % (", ".join(parts), "; ".join(errors), ", ".join(left)))
+        return EXIT_PART
+    out("KET QUA: DU %s" % ", ".join(parts))
+    return EXIT_OK
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Chup snapshot API MES cho check_api (job dem B05)")
+    ap.add_argument("--root", default=None, help="thu muc snapshot (mac dinh $%s hoac tests/eval/snapshots)" % ca.SNAP_ENV)
+    ap.add_argument("--tran", type=int, default=MAX_CALLS, help="tran luot HTTP (<= %d)" % MAX_CALLS)
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    root = a.root or os.getenv(ca.SNAP_ENV, "").strip() or ca.DEFAULT_SNAP
+    return run(root, max_calls=a.tran)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

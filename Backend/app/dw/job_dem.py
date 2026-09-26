@@ -1,0 +1,401 @@
+# -*- coding: utf-8 -*-
+"""B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API.
+
+  python -m app.dw.job_dem                   # du 9 buoc
+  python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
+  python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file>
+
+CHUA dat lich (cron/systemd) va CHUA goi MES that: ca hai cho chu san pham duyet (BACKLOG B05).
+
+Buoc chay TUAN TU, moi buoc la mot tien trinh `<python> -m app.dw.<buoc>` (python tuyet doi = python dang chay job, cwd
+= Backend cua checkout dang chay -> dung ma cua checkout nay). Buoc hong (ma != 0) -> DUNG, khong chay buoc sau, ma
+thoat 1: check_api tren sun_core cu ma bao DAT la tin gia; load_raw hong ma van build_core thi dung lai tu raw cu.
+Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
+
+  * Khoa rieng `job_dem.lock` trong --log-dir (O_EXCL + token nhu load_raw). Dang co job khac -> ma 3, khong chay gi.
+    Job dang chay lam moi mtime khoa moi HEARTBEAT giay; khoa cu hon LOCK_STALE_SECS la mo coi -> chiem lai (giu
+    file gac nhu load_raw). Cac buoc van giu load_raw.lock cua rieng chung (chung voi chay tay).
+  * Moi buoc: stdout+stderr noi vao `<log-dir>/<YYYY-MM-DD>.log`; mot dong JSONL vao `<log-dir>/<YYYY-MM-DD>.jsonl`
+    (buoc, bat dau/ket thuc, giay, ma thoat, dong KET QUA/KIEM cuoi; load_raw them analyze_secs + reloaded doc tu
+    load_manifest.json). Cuoi lan chay mot dong `(tong)` + viet lai `<log-dir>/bao-cao.md` cho N dem gan nhat (commit
+    cua ma da chay, dung luong dia trong < DISK_WARN_GB -> CANH BAO, khong co backup moi -> CANH BAO).
+  * Tu nap `Backend/.env.dw_reader` (build_core can DW_READER_PASSWORD) bang cach DOC file KEY=VALUE — khong qua
+    shell, khong bao gio in gia tri. DW_BACKUP_DIR truyen cho moi buoc la duong dan TUYET DOI.
+  * KHONG xoa file nao (log, backup, snapshot): xoay vong cho duyet (B17).
+
+Doc lap voi app.settings (giong load_raw).
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections import namedtuple
+
+from app.dw import drive_fetch
+from app.dw import load_raw as lr
+
+BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO = os.path.dirname(BACKEND)
+DEFAULT_LOG_DIR = os.path.join(REPO, "_data", "job_dem")
+DEFAULT_READER_ENV = os.path.join(BACKEND, ".env.dw_reader")
+LOCK_NAME = "job_dem.lock"
+# Job dang chay lam moi khoa moi HEARTBEAT giay -> khoa khong doi qua LOCK_STALE_SECS chac chan la mo coi
+HEARTBEAT = 30
+LOCK_STALE_SECS = 2 * 3600
+# Mot buoc treo khong duoc giu khoa (lam moi mai) vo han: tai 8,4 GB + nap TMS moi thu ~1 gio
+STEP_TIMEOUT = 4 * 3600
+DISK_WARN_GB = 30
+REPORT_NIGHTS = 7
+REPORT_NAME = "bao-cao.md"
+
+EXIT_OK, EXIT_STEP, EXIT_LOCKED = 0, 1, 3
+
+Buoc = namedtuple("Buoc", "name module args")
+STEPS = (
+    Buoc("drive_fetch", "drive_fetch", ()),
+    Buoc("load_raw", "load_raw", ()),
+    Buoc("load_raw --check", "load_raw", ("--check",)),
+    Buoc("build_core", "build_core", ()),
+    Buoc("build_core --check", "build_core", ("--check",)),
+    Buoc("build_sun_core", "build_sun_core", ()),
+    Buoc("build_sun_core --check", "build_sun_core", ("--check",)),
+    Buoc("chup_api", "chup_api", ()),
+    Buoc("check_api", "check_api", ()),
+)
+CHUP = "chup_api"
+
+
+# ----------------------------------------------------------------------------- khoa
+def acquire_lock(path: str, out=print):
+    """Token khi giu khoa; None khi job khac dang giu (khoa con moi). Khoa cu hon LOCK_STALE_SECS -> chiem lai, phai
+    giu file gac `<khoa>.takeover` (O_EXCL, cua load_raw) roi doc lai mtime: hai job cung thay khoa cu thi chi mot ben
+    chiem, ben kia nhuong."""
+    token = lr._create_lock(path)
+    if token:
+        return token
+    age = _age(path)
+    if age is not None and age < LOCK_STALE_SECS:
+        return None
+    guard = path + lr.GUARD_SUFFIX
+    if not lr._take_guard(guard):
+        return None
+    try:
+        age = _age(path)
+        if age is not None and age < LOCK_STALE_SECS:
+            return None  # ben khac vua chiem xong truoc minh
+        if age is not None:
+            out("khoa %s cu %.1f gio (%s) — mo coi, chiem lai" % (path, age / 3600, lr._read_lock(path)))
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+        return lr._create_lock(path)
+    finally:
+        try:
+            os.remove(guard)
+        except OSError:
+            pass
+
+
+def _age(path: str):
+    try:
+        return time.time() - os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+def _mine(path: str, token) -> bool:
+    return bool(token) and ("token=%s " % token) in (lr._read_lock(path) + " ")
+
+
+def release_lock(path: str, token) -> None:
+    if _mine(path, token):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def _touch(path: str, token) -> None:
+    if _mine(path, token):
+        try:
+            os.utime(path)
+        except OSError:
+            pass
+
+
+# ----------------------------------------------------------------------------- moi truong
+def read_env_file(path: str) -> dict:
+    """KEY=VALUE, bo dong trong / '#', bo 'export ', bo mot cap nhay bao quanh. Khong chay shell (file co the chua ky
+    tu dac biet trong mat khau)."""
+    out = {}
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            if s.startswith("export "):
+                s = s[len("export "):].strip()
+            k, v = s.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            if k:
+                out[k] = v
+    return out
+
+
+def step_env(dest: str, reader_env: str, out=print) -> dict:
+    env = dict(os.environ)
+    env["DW_BACKUP_DIR"] = os.path.abspath(dest)
+    env["PYTHONUNBUFFERED"] = "1"  # log buoc dai (tai / nap) hien dan, khong don cuoi
+    if reader_env and os.path.isfile(reader_env):
+        vals = read_env_file(reader_env)
+        # Bien da dat san o moi truong (chay tay) duoc uu tien; chi in TEN bien
+        env.update({k: v for k, v in vals.items() if k not in os.environ})
+        out("nap %s: %s" % (reader_env, ", ".join(sorted(vals)) or "(rong)"))
+    else:
+        out("CANH BAO: khong co %s — build_core giu mat khau sun_reader cu" % reader_env)
+    return env
+
+
+def commit_of(path: str = BACKEND) -> str:
+    try:
+        sha = subprocess.run(["git", "-C", path, "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                             timeout=30).stdout.strip()
+        dirty = subprocess.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=no"],
+                               capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+    return (sha or "?") + (" (co sua chua commit)" if dirty else "")
+
+
+# ----------------------------------------------------------------------------- mot buoc
+def _last_result(text: str) -> str:
+    """Dong KET QUA (hoac KIEM: cua --check) cuoi cung cua buoc."""
+    hit = ""
+    for ln in text.splitlines():
+        if "KET QUA:" in ln:
+            hit = ln[ln.index("KET QUA:"):]
+        elif "KIEM:" in ln:
+            hit = ln[ln.index("KIEM:"):]
+    return hit.strip()[:600]
+
+
+def run_step(cmd: list, env: dict, log_path: str, lock: str, token) -> tuple:
+    """(ma thoat, dong KET QUA). stdout+stderr noi thang vao log (khong qua pipe: buoc in nhieu khong bi treo)."""
+    start = os.path.getsize(log_path) if os.path.exists(log_path) else 0
+    with open(log_path, "ab") as lf:
+        try:
+            p = subprocess.Popen(cmd, cwd=BACKEND, env=env, stdin=subprocess.DEVNULL, stdout=lf,
+                                 stderr=subprocess.STDOUT)
+        except OSError as e:
+            lf.write(("khong chay duoc %s: %s\n" % (cmd, e)).encode("utf-8"))
+            return 127, "khong chay duoc: %s" % e
+        t0 = time.time()
+        rc = None
+        while rc is None:
+            try:
+                rc = p.wait(timeout=HEARTBEAT)
+            except subprocess.TimeoutExpired:
+                _touch(lock, token)
+                if time.time() - t0 > STEP_TIMEOUT:
+                    p.kill()
+                    rc = p.wait()
+                    lf.write(("QUA GIO %d s — da dung buoc\n" % STEP_TIMEOUT).encode("utf-8"))
+    with open(log_path, "rb") as f:
+        f.seek(start)
+        text = f.read().decode("utf-8", errors="replace")
+    return rc, _last_result(text)
+
+
+def _load_info(dest: str, since: str) -> dict:
+    """analyze_secs cua DB nap trong buoc nay + reloaded cua lan nap nay (load_manifest.json)."""
+    lm = lr.read_load_manifest(dest)
+    ana = {db: r.get("analyze_secs") for db, r in lm["dbs"].items()
+           if str(r.get("finished_at") or "") >= since and r.get("analyze_secs") is not None}
+    last = lm.get("last_run") if isinstance(lm.get("last_run"), dict) else {}
+    fresh = str(last.get("at") or "") >= since
+    return {"analyze_secs": ana, "reloaded": list(last.get("reloaded") or []) if fresh else None,
+            "nguon": last.get("sources") if fresh else None}
+
+
+def _backup_names(dest: str) -> dict:
+    files = drive_fetch.read_manifest(dest).get("files") or {}
+    return {s: e.get("name") for s, e in files.items() if isinstance(e, dict) and e.get("complete") is True}
+
+
+def _now() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+# ----------------------------------------------------------------------------- job
+def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, bo_chup: bool = False, reader_env: str = DEFAULT_READER_ENV,
+        python=None, steps=STEPS, nights: int = REPORT_NIGHTS, out=print) -> int:
+    os.makedirs(log_dir, exist_ok=True)
+    lock = os.path.join(log_dir, LOCK_NAME)
+    token = acquire_lock(lock, out)
+    if not token:
+        out("KET QUA: KHONG CHAY — job dem khac dang giu %s (%s)" % (lock, lr._read_lock(lock)))
+        return EXIT_LOCKED
+    try:
+        return _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, nights, out)
+    finally:
+        release_lock(lock, token)
+
+
+def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, nights, out) -> int:
+    dest = os.path.abspath(dest or drive_fetch.default_dest())
+    python = os.path.abspath(python or sys.executable)
+    day = dt.date.today().isoformat()
+    log_path = os.path.join(log_dir, day + ".log")
+    jsonl = os.path.join(log_dir, day + ".jsonl")
+    # Mili giay: hai lan chay trong cung mot giay (chay lai ngay sau hong) khong duoc gop thanh mot muc bao cao
+    run_id = dt.datetime.now().isoformat(timespec="milliseconds")
+    commit = commit_of()
+    env = step_env(dest, reader_env, out)
+    with open(log_path, "a", encoding="utf-8") as lf:
+        lf.write("\n===== job_dem %s | commit %s | python %s | DW_BACKUP_DIR=%s%s\n"
+                 % (run_id, commit, python, dest, " | --bo-chup" if bo_chup else ""))
+    out("job_dem %s: commit %s, log %s" % (run_id, commit, log_path))
+
+    def emit(rec):
+        rec = dict({"run": run_id, "commit": commit}, **rec)
+        with open(jsonl, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    before = _backup_names(dest)
+    failed, done = None, 0
+    for i, st in enumerate(steps, 1):
+        if bo_chup and st.module == CHUP:
+            emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": "--bo-chup"})
+            out("[%d/%d] %s: BO QUA (--bo-chup)" % (i, len(steps), st.name))
+            continue
+        start, t0 = _now(), time.time()
+        with open(log_path, "a", encoding="utf-8") as lf:
+            lf.write("----- [%d/%d] %s bat dau %s\n" % (i, len(steps), st.name, start))
+        rc, line = run_step([python, "-m", "app.dw." + st.module] + list(st.args), env, log_path, lock, token)
+        rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
+               "ma": rc, "ket_qua": line}
+        if st.module == "load_raw" and not st.args:
+            rec.update(_load_info(dest, start))
+        if st.module == "drive_fetch":
+            after = _backup_names(dest)
+            rec["tai_moi"] = sorted(n for s, n in after.items() if n and before.get(s) != n)
+        emit(rec)
+        out("[%d/%d] %s: ma %s, %.0f s — %s" % (i, len(steps), st.name, rc, rec["giay"], line or "(khong co KET QUA)"))
+        _touch(lock, token)
+        if rc != 0:
+            failed = rec
+            break
+        done += 1
+
+    after = _backup_names(dest)
+    new = sorted(n for s, n in after.items() if n and before.get(s) != n)
+    warn = []
+    try:
+        free_gb = shutil.disk_usage(dest).free / 1e9
+    except OSError:
+        free_gb = None
+    if free_gb is not None and free_gb < DISK_WARN_GB:
+        warn.append("dia trong %.1f GB < %d GB" % (free_gb, DISK_WARN_GB))
+    if not new:
+        warn.append("khong co backup moi (van %s)" % (", ".join(sorted(n for n in after.values() if n)) or "-"))
+    total = {"so": 0, "buoc": "(tong)", "ket_thuc": _now(), "ma": EXIT_STEP if failed else EXIT_OK,
+             "xong": done, "hong": failed["buoc"] if failed else None, "bo_chup": bo_chup,
+             "dia_trong_gb": round(free_gb, 1) if free_gb is not None else None, "backup_moi": new, "canh_bao": warn}
+    emit(total)
+    try:
+        write_report(log_dir, nights)
+    except OSError as e:
+        out("CANH BAO: khong viet duoc %s: %s" % (REPORT_NAME, e))
+    tail = (" | CANH BAO: " + "; ".join(warn)) if warn else ""
+    if failed:
+        out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s" % (failed["so"], failed["buoc"], failed["ma"],
+                                                        failed["ket_qua"] or "-", tail))
+        return EXIT_STEP
+    out("KET QUA: DU %d buoc%s%s" % (done, " (bo chup)" if bo_chup else "", tail))
+    return EXIT_OK
+
+
+# ----------------------------------------------------------------------------- bao cao
+def _read_jsonl(path: str) -> list:
+    out = []
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(r, dict):
+                out.append(r)
+    return out
+
+
+def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
+    """Viet lai bao-cao.md tu JSONL cua `nights` dem gan nhat (moi lan chay mot muc, moi nhat truoc)."""
+    days = sorted(n for n in os.listdir(log_dir) if n.endswith(".jsonl"))[-max(1, nights):]
+    runs = []
+    for name in days:
+        by = {}
+        for r in _read_jsonl(os.path.join(log_dir, name)):
+            by.setdefault(r.get("run"), []).append(r)
+        runs.extend(by.items())
+    runs.sort(key=lambda kv: str(kv[0]), reverse=True)
+    lines = ["# Job đêm — báo cáo %d đêm gần nhất" % nights, "",
+             "Sinh tự động bởi `python -m app.dw.job_dem` lúc %s. Log đầy đủ: `<ngày>.log`, từng bước: `<ngày>.jsonl`."
+             % _now(), ""]
+    for rid, recs in runs:
+        tot = next((r for r in recs if r.get("buoc") == "(tong)"), None)
+        steps = [r for r in recs if r.get("buoc") != "(tong)"]
+        state = ("ĐANG CHẠY / CHẾT GIỮA CHỪNG" if tot is None else
+                 "ĐỦ" if tot.get("ma") == 0 else "HỎNG ở %s" % tot.get("hong"))
+        lines.append("## %s — %s" % (rid, state))
+        lines.append("")
+        lines.append("- Commit: `%s`" % (recs[0].get("commit") or "?"))
+        if tot is not None:
+            lines.append("- Đĩa trống: %s GB; backup mới: %s" % (
+                tot.get("dia_trong_gb"), ", ".join(tot.get("backup_moi") or []) or "không"))
+            for w in tot.get("canh_bao") or []:
+                lines.append("- **CANH BAO**: %s" % w)
+        lines += ["", "| # | Bước | Mã | Giây | Kết quả |", "|---|---|---|---|---|"]
+        for r in steps:
+            extra = ""
+            if r.get("analyze_secs"):
+                extra += " · analyze_secs %s" % json.dumps(r["analyze_secs"], ensure_ascii=False)
+            if r.get("reloaded"):
+                extra += " · **NẠP LẠI** %s" % ", ".join(r["reloaded"])
+            if r.get("tai_moi"):
+                extra += " · tải %s" % ", ".join(r["tai_moi"])
+            res = "bỏ qua (%s)" % r.get("ket_qua") if r.get("bo_qua") else (r.get("ket_qua") or "-")
+            lines.append("| %s | %s | %s | %s | %s |" % (r.get("so"), r.get("buoc"), "-" if r.get("bo_qua") else
+                                                         r.get("ma"), r.get("giay", "-"),
+                                                         (res + extra).replace("|", "/")))
+        lines.append("")
+    path = os.path.join(log_dir, REPORT_NAME)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    os.replace(tmp, path)
+    return path
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Job dem kho MES: tai -> nap -> dung -> kiem (B05)")
+    ap.add_argument("--bo-chup", action="store_true", help="khong chup API MES (dung snapshot san co)")
+    ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh $DW_BACKUP_DIR / <repo>/_data/backups)")
+    ap.add_argument("--log-dir", default=DEFAULT_LOG_DIR, help="thu muc log + bao-cao.md + khoa (mac dinh %(default)s)")
+    ap.add_argument("--env-dw-reader", default=DEFAULT_READER_ENV, help="file KEY=VALUE chua DW_READER_PASSWORD")
+    ap.add_argument("--dem", type=int, default=REPORT_NIGHTS, help="so dem trong bao-cao.md")
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    return run(a.log_dir, a.dest, a.bo_chup, a.env_dw_reader, nights=a.dem, out=lambda s: print(s, flush=True))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

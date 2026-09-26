@@ -713,6 +713,34 @@ finally:
     shutil.rmtree(t3, ignore_errors=True)
 
 
+# (B05) manifest tro file cu hon DW_KEEP ban dang giu -> bo qua (khong nap roi DROP ngay), khong tinh loi
+t3 = _tmp3()
+try:
+    newer = ("raw_tms_20260919", "raw_tms_20260920", "raw_tms_20260921", "raw_djvn_20260918", "tms_review")
+    res, n, m = _sig3(t3, None, dbs=newer)
+    check("b05 file 18/09, dang giu 3 ban moi hon (keep=3) -> cu_bo_qua, 0 lan nap (%s, %d)" % (res["sources"], n),
+          res["sources"] == {"TMS": "cu_bo_qua"} and n == 0 and res["ok"] and "raw_tms_20260918" not in m)
+    check("b05 manifest ghi last_run (nguon, reloaded) %s" % lr.read_load_manifest(t3).get("last_run"),
+          (lr.read_load_manifest(t3).get("last_run") or {}).get("sources") == {"TMS": "cu_bo_qua"}
+          and lr.read_load_manifest(t3)["last_run"].get("reloaded") == [])
+    # Chi 2 ban moi hon (keep=3) -> van nap: 18/09 la ban thu ba duoc giu
+    res, n, m = _sig3(t3, None, dbs=newer[1:])
+    check("b05 chi 2 ban moi hon -> van nap (%s, %d)" % (res["sources"], n), res["sources"] == {"TMS": "nap_xong"} and n == 1)
+    # Ban _loading / _old moi hon khong tinh la ban dang giu
+    t4 = _tmp3()
+    try:
+        res, n, m = _sig3(t4, None, dbs=("raw_tms_20260919_loading", "raw_tms_20260920_old", "raw_tms_20260921",
+                                         "raw_tms_20260922"))
+    finally:
+        shutil.rmtree(t4, ignore_errors=True)
+    check("b05 _loading/_old khong tinh -> van nap (%s)" % res["sources"], res["sources"] == {"TMS": "nap_xong"})
+    # DB da co san (cu hon keep nhung chua bi xoay vong) -> khong ap luat nay, di theo luong cu
+    res, n, m = _sig3(t3, None, dbs=newer + ("raw_tms_20260918",))
+    check("b05 DB 18/09 da co -> khong cu_bo_qua (%s)" % res["sources"], res["sources"].get("TMS") != "cu_bo_qua")
+finally:
+    shutil.rmtree(t3, ignore_errors=True)
+
+
 # (5) check() khi manifest tro DB da bi rotate / DB moi nhat khong co ban ghi
 def _check3(t, lm_dbs, dbs, tables=_AN_TABLES):
     def fpsql(sql, db="postgres"):

@@ -17,6 +17,8 @@ Nguyen tac:
     hop nhieu nhom: chup chong ky o hai luc ma MES doi truong phu se ra mau thuan gia. Nhom da chon in `nhom: ...`.
     Nhom tach theo LAN CHUP (thu muc con <nha may>/<dem>/, roi `run_id`, du phong recorded_at cach > CAPTURE_GAP);
     trang so sau chup truoc trang so truoc -> nhom khong tin duoc. Khong bao gio tron trang cua hai lan chup.
+    Thu muc/file ten bat dau '.' (lan chup dang ghi cua chup_api) bi bo qua; thu muc long hai cap -> ma 2 (B04f).
+  * Nhom da chon chup som hon DB raw cua nha may qua --canh-bao-ngay (mac dinh 8) -> dong CANH BAO, ma khong doi.
   * Dung sai moi so: |kho - API| <= max(0,2% * |API|, 1e-6). Khoa co mot ben thieu tinh la 0 o ben do.
   * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
 
@@ -75,6 +77,7 @@ class Snapshots:
         self.recorded = []
         self.origin = {}  # id(dong) -> file, de bao mau thuan giua cac trang
         self.used = []  # nhom da chon (file + recorded_at) de in trong bao cao
+        self.used_at = []  # (nha may, recorded_at) cua nhom da chon — de canh bao snapshot cu so voi raw
         if not os.path.isdir(root):
             raise CantCheck("khong co thu muc snapshot %s" % root)
         for folder, fac in FOLDERS.items():
@@ -82,6 +85,10 @@ class Snapshots:
             if not os.path.isdir(d):
                 continue
             for name in sorted(os.listdir(d)):
+                # Ten bat dau '.' = lan chup dang ghi / chet do cua chup_api (.<ngay>.*.tmp) — chua du trang, doc vao
+                # se thanh nhom 'thieu trang' moi hon moi lan chup that (B04f)
+                if name.startswith("."):
+                    continue
                 p = os.path.join(d, name)
                 if name.endswith(".json.gz"):
                     self._add(fac, p, None)
@@ -89,6 +96,13 @@ class Snapshots:
                     # Bo cuc cho job dem: <root>/<nha may>/<lan chup, vd YYYY-MM-DD>/*.json.gz — ca thu muc la mot
                     # lan chup, khong phai doan theo gio
                     for sub in sorted(os.listdir(p)):
+                        if sub.startswith("."):
+                            continue
+                        if os.path.isdir(os.path.join(p, sub)):
+                            # Long hai cap khong thuoc bo cuc nao: bo qua lang le thi mat ca lan chup ma van DAT
+                            # tren ban cu -> bao ma 2 de nguoi xem
+                            raise CantCheck("thu muc snapshot long hai cap %s — bo cuc chi co <nha may>/<lan chup>/"
+                                            "*.json.gz" % os.path.join(p, sub))
                         if sub.endswith(".json.gz"):
                             self._add(fac, os.path.join(p, sub), "dir:" + name)
         if not self.files:
@@ -270,6 +284,7 @@ class Snapshots:
         self.used.append("%s %s %s: %s chup %s%s" % (fac, path, what, self._files(best), self._recorded(best),
                                                      "".join(" (bo qua lan chup moi hon %s)" % desc(g, r)
                                                              for g, r in newer)))
+        self.used_at.append((fac, self._recorded(best)))
         return self._rows(best)
 
     def period(self, fac: str, path: str, frm: str, to: str) -> list:
@@ -709,6 +724,36 @@ CAU = [
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
 ]
 
+# Yeu cau API ma job dem (chup_api, B05) chup de 20 cau tren co nhom dung duoc. Dat canh CAU de sua cau nao thi thay
+# ngay phai sua ca day; test_chup_api chay tung cau tren snapshot gia de chac moi (nha may, duong dan, ky) deu duoc phu.
+# folder = thu muc snapshot (TMS/DJVN); params them sau factoryCode + factoryPks, "{pks}" = factoryPks cua nha may.
+# TMS 07 va 08 chung mot yeu cau 07-01..08-31: period() chi can from/to phu kin ky -> it luot MES hon.
+YeuCau = namedtuple("YeuCau", "folder path params")
+PKS = "{pks}"
+_TMS78 = (("from", TMS07.frm), ("to", TMS08.to))
+_TMS08 = (("from", TMS08.frm), ("to", TMS08.to))
+_DJVN07 = (("from", DJVN07.frm), ("to", DJVN07.to))
+_GR_STATUSES = tuple(("grStatuses", s) for s in ("D019001", "D019002", "D019003", "D019004", "D019005", "D019007"))
+_PO_PARAMS = (("factoryPk", PKS), ("state", "RUNNING"))
+YEU_CAU_CHUP = (
+    YeuCau("TMS", "/productionOrder/search", _PO_PARAMS + _TMS78),
+    YeuCau("TMS", "/process-defect/search-v2", _TMS78),
+    YeuCau("TMS", "/loss-time/machine/search-v2", _TMS78),
+    YeuCau("TMS", "/production/search-v2", _TMS78),
+    YeuCau("TMS", "/gr/purchase/search", _TMS08 + _GR_STATUSES),
+    YeuCau("TMS", "/gr/production/search", _TMS08 + _GR_STATUSES),
+    YeuCau("TMS", STOCK_PATHS["warehouse"][0], (("month", MONTH),)),
+    YeuCau("TMS", STOCK_PATHS["line"][0], (("month", MONTH), ("searchType", "line"))),
+    YeuCau("TMS", STOCK_PATHS["supplier"][0], (("month", MONTH), ("searchType", ""))),
+    YeuCau("TMS", "/work-calendar/search", _TMS08),
+    YeuCau("DJVN", "/productionOrder/search", _PO_PARAMS + _DJVN07),
+    YeuCau("DJVN", "/process-defect/search-v2", _DJVN07),
+    YeuCau("DJVN", "/loss-time/machine/search-v2", _DJVN07),
+    YeuCau("DJVN", "/work-calendar/search", _DJVN07),
+)
+# Nhom chon duoc chup som hon raw moi nhat qua so ngay nay -> CANH BAO (job dem ngung chup ma van DAT tren ban cu)
+WARN_DAYS = 8
+
 
 # ----------------------------------------------------------------------------- so sanh
 def tol(api: float) -> float:
@@ -759,7 +804,29 @@ def pick(only) -> list:
     return [c for c in CAU if c.code in want]
 
 
-def run(snap_dir: str, only=None, out=print) -> int:
+def raw_days(src: dict) -> dict:
+    """{ma nha may: ngay (date) cua DB raw ma sun_core dung}. Ten DB khong doc duoc -> bo nha may do (khong canh bao)."""
+    out = {}
+    for folder, fac in FOLDERS.items():
+        p = lr.parse_raw(src.get(bc.SUN_CORE_SRC.get(folder), ""))
+        if p:
+            out[fac] = datetime.strptime(p[1], "%Y%m%d").date()
+    return out
+
+
+def stale(used_at, raw: dict, warn_days: int) -> list:
+    """[(nha may, ngay chup, so ngay)] cua nhom chup som hon raw qua `warn_days` ngay."""
+    out = []
+    for fac, recorded in used_at:
+        when = Snapshots._when(recorded)
+        if fac in raw and when is not None:
+            age = (raw[fac] - when.date()).days
+            if age > warn_days:
+                out.append((fac, when.date().isoformat(), age))
+    return out
+
+
+def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
     try:
         cau = pick(only)
         src = source_of_core()
@@ -770,13 +837,14 @@ def run(snap_dir: str, only=None, out=print) -> int:
         return EXIT_CANT
     nguon = ", ".join("%s=%s" % kv for kv in sorted(src.items()))
     rec = sorted(r[:10] for r in snap.recorded if r)
+    raw = raw_days(src)
     out("NGUON %s (sun_reader): %s" % (CORE_DB, nguon))
     out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
     out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
-    ok, bad = [], []
+    ok, bad, old = [], [], []
     for c in cau:
         head = "%s %s" % ((c.period.fac + " " + c.period.frm[:7]) if c.period else "", c.title)
-        snap.used = []
+        snap.used, snap.used_at = [], []
         try:
             a, k, notes = c.run(snap, c.period)
         except CantCheck as e:
@@ -795,10 +863,18 @@ def run(snap_dir: str, only=None, out=print) -> int:
             out("    nhom: %s" % u)
         for n in notes:
             out("    ghi chu: %s" % n)
+        # Chi canh bao, khong doi ma: so ky da dong khong doi nen ban cu van so dung; nhung job dem ngung chup thi
+        # nguoi van hanh phai biet (B04f)
+        for fac, day, age in stale(snap.used_at, raw, warn_days):
+            out("    CANH BAO: %s nhom chup %s, som hon raw %s %d ngay (> %d) — job dem ngung chup snapshot?"
+                % (fac, day, raw[fac].isoformat(), age, warn_days))
+            if c.code not in old:
+                old.append(c.code)
     n = len(ok) + len(bad)
-    out("KET QUA: %s %d/%d cau khop%s | nguon %s | snapshot %s"
+    out("KET QUA: %s %d/%d cau khop%s | nguon %s | snapshot %s%s"
         % ("DAT" if not bad else "SAI", len(ok), n, (" — lech " + ", ".join(bad)) if bad else "", nguon,
-           rec[-1] if rec else "?"))
+           rec[-1] if rec else "?",
+           (" | CANH BAO snapshot cu hon raw > %d ngay: %s" % (warn_days, ", ".join(old))) if old else ""))
     return EXIT_OK if not bad else EXIT_DIFF
 
 
@@ -806,11 +882,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (20 cau lop A)")
     ap.add_argument("--snap", default=None, help="thu muc snapshot (mac dinh $%s hoac tests/eval/snapshots)" % SNAP_ENV)
     ap.add_argument("--cau", action="append", default=None, help="chi cau nay (vd K07), lap lai duoc")
+    ap.add_argument("--canh-bao-ngay", type=int, default=WARN_DAYS,
+                    help="canh bao khi nhom snapshot chon duoc chup som hon raw qua so ngay nay (mac dinh %d)" % WARN_DAYS)
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     snap = a.snap or os.getenv(SNAP_ENV, "").strip() or DEFAULT_SNAP
-    return run(snap, set(a.cau) if a.cau else None)
+    return run(snap, set(a.cau) if a.cau else None, warn_days=a.canh_bao_ngay)
 
 
 if __name__ == "__main__":

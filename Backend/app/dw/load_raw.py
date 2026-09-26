@@ -21,7 +21,8 @@ chung khong bao gio thay du lieu nha may khac. Chi DROP/RENAME DB qua parse_raw 
 nam chung may voi tms_review, djvn_review, sun_mes. ANALYZE `<ten>_loading` sau khi loc, truoc khi
 doi ten: build_core chay ngay sau nap can thong ke dung (khong cho autoanalyze). Khoa `load_raw.lock` chan hai lan nap chong nhau.
 
-Chua xu ly (B05): manifest tro file cu hon DW_KEEP ban dang giu -> van nap roi bi xoay vong DROP ngay.
+Manifest tro file cu hon DW_KEEP ban dang giu -> nguon `cu_bo_qua` (khong nap, khong tinh loi): nap roi xoay vong
+DROP ngay chi ton ca gio pg_restore (B05). Manifest nap ghi `last_run` (nguon, reloaded, dropped) cho job dem doc.
 
 Luu y cho B03: `pg_restore -t` chi nap bang + du lieu, KHONG nap index/khoa/default.
 
@@ -643,7 +644,8 @@ def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None, force
     """Nap moi nguon. Tra {"ok": bool, "sources": {nguon: trang_thai}, "dropped": [...]}.
 
     trang_thai: `nap_xong`, `da_co` (DB da nap tu dung file nay VA dung danh sach bang `tables`),
-    `bo_qua` (manifest khong dung duoc), `loi`. `bo_qua` cung tinh la khong ok: cron phai thay
+    `bo_qua` (manifest khong dung duoc), `cu_bo_qua` (file cu hon `keep` ban dang giu — van ok), `loi`.
+    `bo_qua` cung tinh la khong ok: cron phai thay
     nguon bi thieu. `force` nap lai ca khi da khop (van qua khoa, restore_orphans, xoay vong).
     Da co lan nap khac giu khoa -> {"ok": False, "locked": True, ...}, khong dung toi kho.
     """
@@ -686,6 +688,14 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
             log.error("khong liet ke duoc DB trong kho: %s", e)
             result["ok"] = False
             return result
+        if db not in existing and db in pick_drop(list(existing) + [db], keep):
+            # Manifest tro file cu hon DW_KEEP ban dang giu (sua tay / Drive tra ban cu): nap xong xoay vong DROP
+            # ngay -> ton ca gio pg_restore ma khong de lai gi. Khong tinh la loi: cac ban moi hon van con.
+            held = sorted(n for n in existing if (parse_raw(n) or ("", "", "x"))[::2] == (src.lower(), ""))
+            log.warning("%s: BO QUA %s — cu hon %d ban dang giu (%s), nap xong se bi xoay vong DROP ngay",
+                        src, entry["name"], keep, ", ".join(held))
+            result["sources"][src] = "cu_bo_qua"
+            continue
         same_file = db in existing and old.get("status") == "ok" and old.get("id") == entry["id"]
         if same_file and not force and old.get("tables_sig") == sig:
             log.info("%s: %s da nap tu %s, bo qua", src, db, entry["name"])
@@ -733,6 +743,10 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
     # Bo ban ghi cua DB da bi DROP de manifest khong phinh mai
     for n in result["dropped"]:
         lm["dbs"].pop(n, None)
+    # Ket qua lan nap gan nhat: job dem (B05) doc `reloaded` (khac rong -> mes_core trong DB do da mat) tu day
+    lm["last_run"] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "ok": result["ok"],
+                      "sources": dict(result["sources"]), "reloaded": list(result["reloaded"]),
+                      "dropped": list(result["dropped"])}
     write_load_manifest(dest, lm)
     if result["reloaded"]:
         log.warning("da NAP LAI %s — mes_core trong cac DB nay da mat, chay build_core ngay: "
@@ -815,7 +829,8 @@ def main(argv=None) -> int:
         log.info("KIEM: %s", "DAT" if ok else "SAI")
         return 0 if ok else 1
     res = run(dest, sources, force=a.force)
-    log.info("KET QUA: %s %s, DROP %s", "DU" if res["ok"] else "CO LOI", res["sources"], res["dropped"] or "-")
+    log.info("KET QUA: %s %s, DROP %s, NAP LAI %s", "DU" if res["ok"] else "CO LOI", res["sources"],
+             res["dropped"] or "-", res.get("reloaded") or "-")
     return 0 if res["ok"] else 1
 
 

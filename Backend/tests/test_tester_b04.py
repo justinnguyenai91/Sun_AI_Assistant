@@ -547,5 +547,85 @@ try:
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
+# ============================================================================ B04f: bo cuc job dem (chup_api)
+# Thu muc '.<ngay>.*.tmp' = lan chup dang ghi / chet do: nhom trong do phan trang sai ma duoc doc thi ma 2 vinh vien
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(os.path.join(t, "TMS"), "2026-09-19", "a", PO, period("2026-08-01", "2026-08-31"),
+              paged([po_row(1)]), recorded="2026-09-19T01:00:00Z")
+    tmp_dir = os.path.join("TMS", ".2026-09-26.abc.tmp")
+    write_rec(t, tmp_dir, "p0", PO, period("2026-08-01", "2026-08-31"), paged([po_row(1)], 0, 1),
+              recorded="2026-09-26T01:00:00Z")
+    write_rec(t, tmp_dir, "p5", PO, period("2026-08-01", "2026-08-31", page=5), paged([po_row(9)], 5, 1),
+              recorded="2026-09-26T01:00:01Z")
+    write_rec(t, "TMS", ".an", PO, period("2026-08-01", "2026-08-31"), paged([po_row(7)], 0, 1),
+              recorded="2026-09-26T01:00:00Z")
+    try:
+        s = ca.Snapshots(t)
+        rows = ca.api_po(s, "FAC01", "2026-08-01", "2026-08-31")
+        check("B04f thu muc/file '.' bi bo qua: 1 file, dung lan chup 19/09 (%d file, %s)" % (s.files, s.used),
+              s.files == 1 and [r["pk"]["id"] for r in rows] == [1] and "2026-09-19" in s.used[0])
+    except ca.CantCheck as e:
+        check("B04f thu muc '.' khong duoc gay ma 2: %s" % e, False)
+    # '.' trong thu muc lan chup cung bo qua
+    write_rec(os.path.join(t, "TMS", "2026-09-19"), ".con", "x", PO, period("2026-08-01", "2026-08-31"),
+              paged([po_row(8)], 3, 1))
+    try:
+        check("B04f thu muc '.' long trong lan chup bi bo qua", ca.Snapshots(t).files == 1)
+    except ca.CantCheck as e:
+        check("B04f thu muc '.' long trong lan chup khong gay ma 2: %s" % e, False)
+    # Long hai cap (khong '.') -> ma 2, neu ro duong dan
+    write_rec(os.path.join(t, "TMS", "2026-09-19"), "con", "x", PO, period("2026-08-01", "2026-08-31"),
+              paged([po_row(8)]))
+    try:
+        ca.Snapshots(t)
+        check("B04f long hai cap -> CantCheck", False)
+    except ca.CantCheck as e:
+        check("B04f long hai cap -> CantCheck neu ro thu muc (%s)" % e, "long hai cap" in str(e) and "con" in str(e))
+    ca.reader_sql = fake_reader()
+    rc, lines = run_safe(t, ["K01"])
+    check("B04f long hai cap -> run ma 2 + KET QUA KHONG KIEM DUOC (%s, %s)" % (rc, lines[-1:]),
+          rc == 2 and lines[-1].startswith("KET QUA: KHONG KIEM DUOC") and "long hai cap" in lines[-1])
+finally:
+    ca.reader_sql = real_reader
+    shutil.rmtree(t, ignore_errors=True)
+
+
+# Canh bao nhom chup cu hon raw (OK_COM: raw 20/09) qua N ngay — chi canh bao, ma giu nguyen
+def _stale_case(recorded, **kw):
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        write_rec(os.path.join(t, "TMS"), recorded[:10], "a", PO, period("2026-08-01", "2026-08-31"),
+                  paged([po_row(1)]), recorded=recorded)
+        ca.reader_sql = fake_reader()
+        lines = []
+        try:
+            rc = ca.run(t, ["K01"], out=lines.append, **kw)
+        except Exception as e:  # noqa: BLE001
+            rc = "EXC %s: %s" % (type(e).__name__, e)
+        return rc, lines
+    finally:
+        ca.reader_sql = real_reader
+        shutil.rmtree(t, ignore_errors=True)
+
+
+rc, lines = _stale_case("2026-09-10T01:00:00Z")
+warn = [x for x in lines if "CANH BAO" in x and not x.startswith("KET QUA")]
+# kho gia rong -> K01 SAI (ma 1); canh bao khong duoc doi ma
+check("B04f chup 10/09, raw 20/09 (10 ngay > 8) -> dong CANH BAO + KET QUA co CANH BAO K01, ma 1 giu nguyen "
+      "(%s, %s, %s)" % (rc, warn, lines[-1:]),
+      rc == 1 and len(warn) == 1 and "10 ngay" in warn[0] and "FAC01" in warn[0]
+      and "CANH BAO snapshot cu hon raw > 8 ngay: K01" in lines[-1])
+rc, lines = _stale_case("2026-09-12T01:00:00Z")
+check("B04f chup 12/09 (dung 8 ngay) -> khong canh bao (%s)" % lines[-1:],
+      rc == 1 and not [x for x in lines if "CANH BAO" in x])
+rc, lines = _stale_case("2026-09-25T01:00:00Z")
+check("B04f chup sau raw -> khong canh bao", rc == 1 and not [x for x in lines if "CANH BAO" in x])
+rc, lines = _stale_case("2026-09-10T01:00:00Z", warn_days=20)
+check("B04f --canh-bao-ngay 20 -> khong canh bao (%s)" % lines[-1:],
+      rc == 1 and not [x for x in lines if "CANH BAO" in x])
+check("B04f raw_days bo ten DB la", ca.raw_days({"core_tms": "raw_tms_2026091x", "core_djvn": "raw_djvn_20260920"})
+      == {"DJVN1": ca.datetime(2026, 9, 20).date()})
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)
