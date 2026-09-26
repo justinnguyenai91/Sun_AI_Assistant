@@ -112,17 +112,20 @@ check("(s) hang so / nhom moc go-live / bang",
       bc.LINE_MIN_TABLE == LM and LM in bc.FACT_TABLES and LM in bc.ALL_TABLES and LM not in bc.FACT_SOURCE
       and LM in bc.GO_LIVE_CUT and LM not in bc.GO_LIVE_OWN
       and bc.FACT_NOT_NULL[LM] == ("line_id", "date", "shift", "final_process_id", "minutes", "rest_minutes", "segments",
-                                   "invalid_segments", "overlap", "over_24h")
+                                   "invalid_segments", "overlap", "over_24h", "fixed_segments",
+                                   "night_scan_no_calendar")
       and bc.EXPECTED_TYPES[LM + ".minutes"] == {"numeric"} and bc.EXPECTED_TYPES[LM + ".overlap"] == {"boolean"})
 _code55 = "\n".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, CORE55), encoding="utf-8").read()
                     .lower().splitlines())
 _c55 = re.sub(r"\s+", " ", _code55)
-check("(s) core_55: nguon fact_work_calendar, process final con song cung nha may, chi doan hop le vao phut",
+# B03v3: phut / chong gio tren SO DA SUA (fixed_*), tong tho giu rieng; khong dung moc tho start_at/end_at cua MES
+check("(s) core_55: nguon fact_work_calendar, process final con song cung nha may, chi doan hop le (da sua) vao phut",
       "from mes_core_new.fact_work_calendar c" in _c55
       and "where p.final_yn = 'y' and p.i_state <> 'deleted' and p.i_factory_code = :'factory'" in _c55
-      and "sum(g.minutes) filter (where g.is_valid) as minutes" in _c55
-      and "having count(*) filter (where g.is_valid) > 0" in _c55
-      and "i_rank" not in _c55 and "start_at" not in _c55 and "end_at" not in _c55)
+      and "sum(g.fixed_minutes) filter (where g.fixed_is_valid) as minutes" in _c55
+      and "sum(g.minutes) filter (where g.is_valid) as raw_minutes" in _c55
+      and "having count(*) filter (where g.fixed_is_valid) > 0" in _c55
+      and "i_rank" not in _c55 and not re.search(r"(?<!fixed_)(start_at|end_at)", _c55))
 check("(s) core_55: khoa gom co process (khong chon ho khi 2 process final)",
       "group by g.line_id, g.date, g.shift, g.process_id" in _c55 and not re.search(r"\b(max|min)\(g\.process_id", _c55))
 _kc = bc._line_min_keys_sql.__code__
@@ -135,13 +138,14 @@ check("(s) --check doc lap khong dung fact_filter / CAL_FILTER / FACT_DATE / cor
       and "x.d >= DATE '2026-06-01'" in bc._line_min_keys_sql("DJVN1") and "x.d >=" not in bc._line_min_keys_sql("FAC01"))
 
 
-def sql_dir(tmp, name, pairs):
-    """Chep moi core_*.sql vao thu muc con cua `tmp` (mkdtemp cua bo), thay tung cap (a, b) trong core_55."""
+def sql_dir(tmp, name, pairs, fname=CORE55):
+    """Chep moi core_*.sql vao thu muc con cua `tmp` (mkdtemp cua bo), thay tung cap (a, b) trong `fname` (mac dinh
+    core_55; B03v3: so da sua tinh o core_50)."""
     d = os.path.join(tmp, "sql_" + name)
     os.makedirs(d)
     for f in bc.sql_files():
         shutil.copy(f, d)
-    p = os.path.join(d, CORE55)
+    p = os.path.join(d, fname)
     with open(p, encoding="utf-8") as fh:
         s = fh.read()
     for a, b in pairs:
@@ -274,16 +278,18 @@ def docker_part():
               "1:2026-09-17:D001001:12:1340:6:1:" in rows()
               and any(DIFF in x and "1:L01:2026-09-17:D001001:12:P1:1340.000000" in x for x in lm_errs(e)))
         # bo loc is_valid o phut: doan am -720 phut lot vao
-        d = sql_dir(tmp, "g2", [("sum(g.minutes) FILTER (WHERE g.is_valid) AS minutes", "sum(g.minutes) AS minutes")])
+        d = sql_dir(tmp, "g2", [("sum(g.fixed_minutes) FILTER (WHERE g.fixed_is_valid) AS minutes",
+                                 "sum(g.fixed_minutes) AS minutes")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = errs()
         check("(g2) bo loc is_valid -> SAI %s / %s" % (rows(), lm_errs(e)),
               "1:2026-09-17:D001001:12:-280:" in rows()
               and any(DIFF in x and "1 dong chi co o core (1:L01:2026-09-17:D001001:12:P3:-280.000000" in x
                       for x in lm_errs(e)))
-        # (e) qua nua dem khong cong 24 gio: 22:00-02:00 thanh doan am, khong con thay 00:30-01:30 nam trong
-        d = sql_dir(tmp, "g3", [("\n               + CASE WHEN c.end_time <= c.start_time THEN 86400 ELSE 0 END AS e",
-                                 " AS e")])
+        # (e) qua nua dem khong cong 24 gio: 22:00-02:00 thanh doan am, khong con thay 00:30-01:30 nam trong. B03v3: moc
+        # doan (fixed_end_at) tinh o core_50
+        d = sql_dir(tmp, "g3", [("\n                 + CASE WHEN c7.end_time <= c7.start_time THEN interval '1 day' "
+                                 "ELSE interval '0' END", "")], fname="core_50_calendar.sql")
         bc.build_db(db, "FAC01", sql_dir=d)
         e = errs()
         check("(g3) bo xu ly qua nua dem -> overlap sai, SAI %s / %s" % (rows(), lm_errs(e)),
@@ -294,8 +300,10 @@ def docker_part():
         # bi nuot, mat 120 phut -> phep doc lap bat
         d = sql_dir(tmp, "g4", [("    FROM mes_core_new.fact_work_calendar c\n",
                                  "    FROM (SELECT DISTINCT ON (process_id, date, shift, start_time) src_id, line_id, line_code, "
-                                 "date, shift, process_id, process_code, minutes, rest_minutes, is_valid, start_time, end_time "
-                                 "FROM mes_core_new.fact_work_calendar ORDER BY process_id, date, shift, start_time, src_id) c\n")])
+                                 "date, shift, process_id, process_code, minutes, rest_minutes, is_valid, start_time, end_time, "
+                                 "fixed_minutes, fixed_rest_minutes, fixed_is_valid, fixed_start_at, fixed_end_at, fix_rule, "
+                                 "excluded FROM mes_core_new.fact_work_calendar "
+                                 "ORDER BY process_id, date, shift, start_time, src_id) c\n")])
         cal(30031, 20, "08:00", "10:00", 7200, work_date="2026-09-18")
         bc.build_db(db, "FAC01", sql_dir=d)
         e = errs()
@@ -359,7 +367,8 @@ def docker_part():
               and not any("go-live" in x for x in e))
         # Sua tay chen dong 31/05: phep kiem moc chung (GO_LIVE_CUT, chi can cot date) va phep doc lap cung bat
         lr.psql("INSERT INTO mes_core.%s SELECT factory, line_id, line_code, DATE '2026-05-31', shift, final_process_id, "
-                "final_process_code, minutes, rest_minutes, segments, invalid_segments, overlap, over_24h "
+                "final_process_code, minutes, rest_minutes, segments, invalid_segments, overlap, over_24h, raw_minutes, "
+                "fixed_segments, night_scan_no_calendar "
                 "FROM mes_core.%s" % (LM, LM), DJ)
         e = bc.check_db(DJ, "DJVN1")
         check("(f) dong truoc moc trong core -> SAI ca moc lan doc lap %s" % lm_errs(e),

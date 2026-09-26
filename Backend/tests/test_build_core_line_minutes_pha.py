@@ -47,12 +47,12 @@ def lm_errs(e):
     return [x for x in e if LM in x]
 
 
-def sql_dir(tmp, name, pairs):
+def sql_dir(tmp, name, pairs, fname=CORE55):
     d = os.path.join(tmp, "sql_" + name)
     os.makedirs(d)
     for f in bc.sql_files():
         shutil.copy(f, d)
-    p = os.path.join(d, CORE55)
+    p = os.path.join(d, fname)
     with open(p, encoding="utf-8") as fh:
         s = fh.read()
     for a, b in pairs:
@@ -163,16 +163,20 @@ def docker_part():
 
         # Dot bien core_55 -> --check phai SAI
         muts = [
-            ("m1_ov_sai", [("AND a.is_valid AND b.is_valid", "")]),
-            ("m2_cham", [("WHERE a.s < b.e + k.d AND b.s + k.d < a.e", "WHERE a.s <= b.e + k.d AND b.s + k.d <= a.e")]),
-            ("m3_having", [("HAVING count(*) FILTER (WHERE g.is_valid) > 0", "")]),
+            # B03v3: chong gio / hop le tren so da sua (fixed_*)
+            ("m1_ov_sai", [("AND a.fixed_is_valid AND b.fixed_is_valid", "")]),
+            ("m2_cham", [("WHERE a.fixed_start_at < b.fixed_end_at AND b.fixed_start_at < a.fixed_end_at",
+                          "WHERE a.fixed_start_at <= b.fixed_end_at AND b.fixed_start_at <= a.fixed_end_at")]),
+            ("m3_having", [("HAVING count(*) FILTER (WHERE g.fixed_is_valid) > 0", "")]),
             ("m4_deleted", [("WHERE p.final_yn = 'Y' AND p.i_state <> 'DELETED'", "WHERE p.final_yn = 'Y'")]),
             ("m5_final", [("p.final_yn = 'Y'", "p.final_yn IN ('Y', 'N')")]),
             ("m6_24h", [("> 1440 AS over_24h", ">= 1440 AS over_24h")]),
-            ("m7_ngay", [("(VALUES (-86400), (0), (86400))", "(VALUES (0))")]),
+            # B03v3: truc ngay san xuat o core_50 — bo "+1 ngay khi bat dau truoc 06:00" -> 00:30-01:30 roi khoi 22:00-02:00
+            ("m7_ngay", [("+ CASE WHEN c0.vs < time '06:00' THEN interval '1 day' ELSE interval '0' END", "")],
+             "core_50_calendar.sql"),
         ]
-        for name, pairs in muts:
-            d = sql_dir(tmp, name, pairs)
+        for name, pairs, *fname in muts:
+            d = sql_dir(tmp, name, pairs, *fname)
             try:
                 bc.build_db(db, "FAC01", sql_dir=d)
                 e = bc.check_db(db, "FAC01")
