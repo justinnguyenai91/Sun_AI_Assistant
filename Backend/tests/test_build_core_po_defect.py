@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import build_core as bc  # noqa: E402
+from app.dw import check_api as ca  # noqa: E402
 
 from _fact_base import ENV_KEYS, IMAGE, Env, docker_ok, restore_env, sh, start_db  # noqa: E402
 
@@ -62,8 +63,12 @@ _src = open(os.path.join(bc.SQL_DIR, CORE35), encoding="utf-8").read()
 _code = " ".join("\n".join(ln.split("--", 1)[0] for ln in _src.lower().splitlines()).split())
 check("core_35 chi loc product + MANUAL, cong sum(qty)",
       "f.level = 'product' and f.input_type = 'manual'" in _code and "sum(f.qty)" in _code and "count(" not in _code)
-check("core_35 kiem nha may cua khoa ngoai PO nhu core_30",
-      "d.i_prod_order_plan_factory_code = :'factory'" in _code)
+check("core_35 kiem nha may cua khoa ngoai PO qua fact_defect.po_factory_code (chung voi check_api._LATE)",
+      "f.po_factory_code = f.factory" in _code and "po_factory_code = factory" in ca._LATE)
+_c30 = " ".join(open(os.path.join(bc.SQL_DIR, "core_30_defect.sql"), encoding="utf-8").read().lower().split())
+check("core_30 dat po_factory_code o ca hai nhanh",
+      "d.i_prod_order_plan_factory_code as po_factory_code," in _c30
+      and "d.prod_order_factory_code as po_factory_code," in _c30)
 check("core_35 PO khong loi = 0 (khong NULL)", "set defect_qty = 0;" in _code and "coalesce(s.q, 0)" in _code)
 _prod = " ".join(open(os.path.join(bc.SQL_DIR, "core_20_production.sql"), encoding="utf-8").read().lower().split())
 check("core_20: i_defect_qty chi vao mes_defect_qty, defect_qty tao NULL numeric",
@@ -160,9 +165,11 @@ def docker_part():
                   got == [want] and any(x.startswith("fact_production_order.defect_qty lech") for x in e))
         mutant("bo_manual", [("AND f.input_type = 'MANUAL' ", "")], "500:23,501:0,502:1")
         mutant("count", [("sum(f.qty)", "count(*)")], "500:2,501:0,502:1")
-        mutant("bo_nha_may", [("           AND f.src_id IN (SELECT d.process_defect_id FROM public.t_process_defect d\n"
-                               "                             WHERE d.i_prod_order_plan_factory_code = :'factory')\n",
-                               "")], "500:29,501:0,502:1")
+        mutant("bo_nha_may", [("           AND f.po_factory_code = f.factory\n", "")], "500:29,501:0,502:1")
+        check("fact_defect.po_factory_code = nha may cua khoa ngoai (2004 DJVN1, 2000 FAC01, part 3000 FAC01)",
+              q("SELECT string_agg(src_id || ':' || coalesce(po_factory_code, '-'), ',' ORDER BY src_id) "
+                "FROM mes_core.fact_defect WHERE src_id IN (2000, 2004, 3000)")
+              == ["2000:FAC01,2004:DJVN1,3000:FAC01"])
         bc.build_db(db, "FAC01")
         check("dung lai ban that -> --check DAT", bc.check_db(db, "FAC01") == [])
     finally:

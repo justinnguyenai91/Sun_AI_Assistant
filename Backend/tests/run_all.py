@@ -100,6 +100,7 @@ UNIT = [
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
     ("Số lỗi của lệnh SX = lỗi MANUAL (B31b)", ["tests/test_build_core_po_defect.py"], "docker"),
+    ("B31b — kiểm thử độc lập (đột biến DELETED/serial+model, check_api trừ lỗi sau chụp)", ["tests/test_tester_b31b.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("Role chỉ đọc sun_reader — lách quyền", ["tests/test_dw_reader_lach.py"], "docker"),

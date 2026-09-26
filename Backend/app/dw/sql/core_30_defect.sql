@@ -47,6 +47,9 @@ SELECT :'factory'::text                AS factory,
        -- giu khoa goc cua MES lam po_id (giong fact_production_scan): PO co the khong ton tai
        -- trong nguon nay, luc do po_no/model_code NULL nhung van biet lenh nao
        d.i_prod_order_plan_id          AS po_id,
+       -- B31b: nha may cua khoa ngoai PO. po_id trung so giua hai nha may -> "loi nay cua lenh nao" phai xet ca
+       -- cot nay (core_35, check_api dung chung). KHONG suy tu po_no: PO that co po_no NULL (TMS 51, DJVN 85)
+       d.i_prod_order_plan_factory_code AS po_factory_code,
        o.po_no,
        o.model_code,
        l.line_id,
@@ -109,6 +112,7 @@ SELECT :'factory'::text                AS factory,
        d.defect_qty::numeric           AS qty,
        d.i_scrap_qty::numeric          AS scrap_qty,
        d.prod_order_id                 AS po_id,
+       d.prod_order_factory_code       AS po_factory_code,
        o.po_no,
        o.model_code,
        d.line_id,

@@ -509,8 +509,10 @@ VN = timezone(timedelta(hours=7))
 # Loi MANUAL cua lenh ghi SAU lan chup: kho (raw moi hon) co, API (chup truoc) chua co. Chi bat theo NGAY loi > ngay
 # chup (gio VN); loi ghi lui ngay (ngay loi <= ngay chup nhung nhap sau luc chup) khong bat duoc -> LECH so that,
 # khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
+# Loc loi "cua lenh" CUNG dieu kien core_35 (po_factory_code = factory): thieu thi loi cua lenh nha may kia trung
+# po_id bi tru vao lenh nay -> loi am (tester B31b: PO 501 ra -8).
 _LATE = ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
-         "WHERE level = 'product' AND input_type = 'MANUAL' AND %s GROUP BY 1, 2")
+         "WHERE level = 'product' AND input_type = 'MANUAL' AND po_factory_code = factory AND %s GROUP BY 1, 2")
 
 
 def _snap_day(snap):
