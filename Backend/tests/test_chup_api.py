@@ -307,9 +307,22 @@ try:
     cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=json.dumps({"TMS": "http://a", "FAC01_PROD": "http://b",
                                                                 "DJVN": "http://c"})))
     check("TMS truoc FAC01_PROD", cfg["facs"]["TMS"]["base"] == "http://a")
+    # Bien roi: chi _TMS/_DJVN hoac _<ma>_PROD; _FAC01/_DJVN1 = routing key MES TEST cua mes_api_adapter
     cfg = cu.config({"MES_FACTORY_BASE_URLS": json.dumps({"FAC01": "http://test", "DJVN": "http://c"}),
-                     "MES_FACTORY_BASE_URL_FAC01": "http://rieng:1", "EXTERNAL_API_TOKEN": "x"})
-    check("MES_FACTORY_BASE_URL_FAC01 sau cung, van khong dung khoa FAC01", cfg["facs"]["TMS"]["base"] == "http://rieng:1")
+                     "MES_FACTORY_BASE_URL_FAC01": "http://test2", "MES_FACTORY_BASE_URL_TMS": "http://rieng:1",
+                     "EXTERNAL_API_TOKEN": "x"})
+    check("bien roi MES_FACTORY_BASE_URL_TMS dung, khong dung _FAC01 / khoa FAC01",
+          cfg["facs"]["TMS"]["base"] == "http://rieng:1")
+    cfg = cu.config({"MES_FACTORY_BASE_URLS": json.dumps({"DJVN": "http://c"}),
+                     "MES_FACTORY_BASE_URL_FAC01_PROD": "http://rieng:2", "EXTERNAL_API_TOKEN": "x"})
+    check("bien roi MES_FACTORY_BASE_URL_FAC01_PROD dung", cfg["facs"]["TMS"]["base"] == "http://rieng:2")
+    try:
+        cu.config({"MES_FACTORY_BASE_URLS": json.dumps({"DJVN": "http://c"}),
+                   "MES_FACTORY_BASE_URL_FAC01": "http://test2", "EXTERNAL_API_TOKEN": "x"})
+        chi_fac01 = False
+    except cu.ChupError as e:
+        chi_fac01 = "URL production TMS" in str(e)
+    check("chi bien MES_FACTORY_BASE_URL_FAC01 -> thieu cau hinh", chi_fac01)
     # factoryPks cung thu tu: tham so khoa TEST khong lan vao
     urls = json.dumps({"TMS": "http://a", "DJVN": "http://c"})
     cfg = cu.config(dict(ENV, MES_FACTORY_BASE_URLS=urls, MES_FACTORY_DEFAULT_PARAMS=json.dumps(

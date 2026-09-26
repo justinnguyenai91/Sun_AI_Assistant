@@ -172,24 +172,76 @@ def _touch(path: str, token) -> None:
 
 
 # ----------------------------------------------------------------------------- moi truong
+BAD_BYTE = "�"  # read_env_file thay byte ngoai UTF-8 bang ky tu nay
+
+
+def _unquote(body: str, q: str):
+    """(gia tri, True) neu `body` (sau nhay mo) co nhay dong; (None, False) neu chua. Nhay kep: \\" va \\\\ la escape
+    (nhu docker compose); nhay don: nguyen van. Phan sau nhay dong (vd ' # chu thich') bo."""
+    buf, i = [], 0
+    while i < len(body):
+        ch = body[i]
+        if q == '"' and ch == "\\" and i + 1 < len(body) and body[i + 1] in '"\\':
+            buf.append(body[i + 1])
+            i += 2
+            continue
+        if ch == q:
+            return "".join(buf), True
+        buf.append(ch)
+        i += 1
+    return None, False
+
+
 def read_env_file(path: str) -> dict:
-    """KEY=VALUE, bo dong trong / '#', bo 'export ', bo mot cap nhay bao quanh. Khong chay shell (file co the chua ky
-    tu dac biet trong mat khau)."""
-    out = {}
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if not s or s.startswith("#") or "=" not in s:
-                continue
-            if s.startswith("export "):
-                s = s[len("export "):].strip()
-            k, v = s.split("=", 1)
-            k, v = k.strip(), v.strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
-                v = v[1:-1]
-            if k:
-                out[k] = v
+    """KEY=VALUE gan cach docker compose doc .env: bo dong trong / '#', 'export<cach|TAB>', BOM dau file, chu thich
+    ' #' cuoi dong khi KHONG trong nhay, nhay don / kep (kep co \\" \\\\), gia tri trong nhay duoc keo qua nhieu dong
+    (JSON nhieu dong); khoa trung -> dong sau thang. Khong chay shell (mat khau co ky tu dac biet). Byte ngoai UTF-8
+    thanh BAD_BYTE thay vi nem loi: mot khoa khong lien quan hong khong duoc lam mat ca file — nguoi goi tu kiem
+    khoa minh can."""
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.read().splitlines()
+    out, i = {}, 0
+    while i < len(lines):
+        s = lines[i].strip()
+        i += 1
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("export") and s[6:7] in (" ", "\t"):
+            s = s[6:].lstrip()
+        if "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if v[:1] in ("'", '"'):
+            q, body, j = v[0], v[1:], i
+            val, closed = _unquote(body, q)
+            while not closed and j < len(lines):
+                body += "\n" + lines[j]
+                j += 1
+                val, closed = _unquote(body, q)
+            if closed:
+                v, i = val, j
+            # Nhay khong dong toi cuoi file: giu nguyen dong nay (khong nuot phan con lai cua file)
+        else:
+            # ' #' / '\t#' = chu thich; '#' dinh lien (vd mat khau 'ab#c') la mot phan gia tri
+            for sep in (" #", "\t#"):
+                if sep in v:
+                    v = v[:v.index(sep)].rstrip()
+        if k:
+            out[k] = v
     return out
+
+
+def _json_dict(raw: str) -> bool:
+    """Dung cach chup_api._json_env doc: bo mot cap nhay con sot, phai la object JSON khong rong."""
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+        raw = raw[1:-1].strip()
+    try:
+        v = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(v, dict) and bool(v)
 
 
 def step_env(dest: str, reader_env: str, out=print) -> dict:
@@ -202,7 +254,10 @@ def step_env(dest: str, reader_env: str, out=print) -> dict:
         # cau hinh cua job -> bo qua, chi ghi TEN. Bien da dat san o moi truong (chay tay) duoc uu tien.
         extra = sorted(k for k in vals if k not in READER_KEYS)
         empty = sorted(k for k in vals if k in READER_KEYS and not vals[k])
-        vals = {k: v for k, v in vals.items() if k in READER_KEYS and v}
+        bad = sorted(k for k in vals if k in READER_KEYS and BAD_BYTE in vals[k])
+        if bad:
+            out("CANH BAO: %s: %s co byte ngoai UTF-8 — bo qua" % (reader_env, ", ".join(bad)))
+        vals = {k: v for k, v in vals.items() if k in READER_KEYS and v and k not in bad}
         env.update({k: v for k, v in vals.items() if k not in os.environ})
         out("nap %s: %s" % (reader_env, ", ".join(sorted(vals)) or "(rong)"))
         if empty:
@@ -234,10 +289,26 @@ def mes_step_env(env: dict, mes_env: str, out=print) -> tuple:
         return env, "KET QUA: KHONG CHUP — khong doc duoc file env MES %s: %s" % (mes_env, type(e).__name__)
     extra = sum(1 for k in vals if k not in MES_KEYS)
     vals = {k: v for k, v in vals.items() if k in MES_KEYS and v}
-    # Bien dat san o moi truong (chay tay) uu tien hon file
-    env.update({k: v for k, v in vals.items() if k not in os.environ})
-    out("nap %s cho chup_api: %s%s" % (mes_env, ", ".join(sorted(vals)) or "(rong)",
-                                         " (bo qua %d khoa khac)" % extra if extra else ""))
+    warn = []
+    for k in sorted(vals):
+        if BAD_BYTE in vals[k]:
+            warn.append("%s co byte ngoai UTF-8 — bo qua" % k)
+            del vals[k]
+    if "MES_FACTORY_BASE_URLS" in vals and not _json_dict(vals["MES_FACTORY_BASE_URLS"]):
+        # Khong bao "nap" mot gia tri chup_api se coi la rong -> nguoi doc log tuong URL da co
+        warn.append("MES_FACTORY_BASE_URLS khong phai JSON hop le (object) — bo qua")
+        del vals["MES_FACTORY_BASE_URLS"]
+    # Bien dat san o moi truong (chay tay) uu tien hon file; bien RONG coi nhu khong co. Token la MOT gia tri
+    # (chup_api doc EXTERNAL_API_TOKEN roi MES_API_TOKEN): moi truong co bat ky khoa token nao -> khong lay token file
+    env_tok = bool(os.environ.get("EXTERNAL_API_TOKEN") or os.environ.get("MES_API_TOKEN"))
+    skip = [k for k in vals if os.environ.get(k) or (k == "EXTERNAL_API_TOKEN" and env_tok)]
+    vals = {k: v for k, v in vals.items() if k not in skip}
+    env.update(vals)
+    out("nap %s cho chup_api: %s%s%s" % (mes_env, ", ".join(sorted(vals)) or "(rong)",
+                                           " (moi truong thang: %s)" % ", ".join(sorted(skip)) if skip else "",
+                                           " (bo qua %d khoa khac)" % extra if extra else ""))
+    for w in warn:
+        out("CANH BAO: %s: %s" % (mes_env, w))
     lack = [k for k in MES_NEED if not (env.get(k) or (k == "EXTERNAL_API_TOKEN" and env.get("MES_API_TOKEN")))]
     if lack:
         out("CANH BAO: %s thieu %s — chup_api se bao thieu cau hinh" % (mes_env, ", ".join(lack)))

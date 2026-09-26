@@ -118,6 +118,9 @@ UNIT = [
     ("Job đêm — trạng thái/không giữ backup/không tải lại", ["tests/test_b05_vong3.py"], "docker"),
     # ~2 s, sinh tien trinh (buoc gia, chup_api that dung o thieu cau hinh) -> nhom chay song song
     ("Job đêm — env MES riêng cho chup_api (cron)", ["tests/test_b05f_env_mes.py"], "docker"),
+    # ~3 s, sinh tien trinh (job_dem -> chup_api that toi 127.0.0.1:9 bi tu choi) -> nhom chay song song
+    ("Job đêm — env MES: kiểm thử độc lập (lộ bí mật, MES TEST, file env dạng khó)",
+     ["tests/test_tester_b05f.py"], "docker"),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

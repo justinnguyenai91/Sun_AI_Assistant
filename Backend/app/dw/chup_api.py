@@ -14,9 +14,10 @@ docs/kho-du-lieu-MES.md muc 5 (B04e/B04f):
     chung -> KHONG doi ten, thu muc tam de nguyen (khong xoa file nao — xoay vong cho duyet), check_api bo qua ten '.';
   * tran cung MAX_CALLS luot HTTP moi lan chay (--tran chi ha duoc, khong nang duoc).
 Cau hinh lay tu env giong backend: MES_FACTORY_BASE_URLS (JSON; CHI khoa production: TMS/DJVN, roi FAC01_PROD/
-DJVN1_PROD, roi MES_FACTORY_BASE_URL_<ma> — khoa FAC01/DJVN1/_CLOUD/_TEST la MES TEST, khong bao gio dung),
-MES_FACTORY_DEFAULT_PARAMS (factoryPks, cung thu tu khoa), EXTERNAL_API_PREFIX, EXTERNAL_API_TOKEN / MES_API_TOKEN,
-EXTERNAL_API_FEATURE_CODE. Khong bao gio in token.
+DJVN1_PROD, roi bien MES_FACTORY_BASE_URL_TMS|DJVN / _FAC01_PROD|_DJVN1_PROD — khoa FAC01/DJVN1/_CLOUD/_TEST
+va bien MES_FACTORY_BASE_URL_FAC01|DJVN1 la MES TEST, khong bao gio dung), MES_FACTORY_DEFAULT_PARAMS (factoryPks,
+cung thu tu khoa), EXTERNAL_API_PREFIX, EXTERNAL_API_TOKEN / MES_API_TOKEN, EXTERNAL_API_FEATURE_CODE. Khong bao gio
+in token; URL chi in scheme://host:port, URL co user@ / ? / # bi tu choi (ma 2).
 
 Ma thoat: 0 = moi nha may chup du; 1 = co nha may hong (nha may du van doi ten); 2 = thieu cau hinh, khong goi MES.
 Dong cuoi `KET QUA: ...` de job dem doc. Doc lap voi app.settings (giong load_raw / check_api).
@@ -81,6 +82,15 @@ def _header_safe(value: str) -> bool:
     return all(" " <= ch <= "~" for ch in value)
 
 
+def safe_url(url: str) -> str:
+    """Chi scheme://host:port de in: duong dan / userinfo / query khong bao gio vao log."""
+    try:
+        p = urlsplit(url)
+        return "%s://%s%s" % (p.scheme, p.hostname or "?", ":%d" % p.port if p.port else "")
+    except ValueError:
+        return "(URL hong)"
+
+
 def config(env=None) -> dict:
     """{folder: {"base", "code", "pks"}}, headers, prefix. Thieu URL / token -> ChupError (khong kem gia tri token)."""
     env = os.environ if env is None else env
@@ -92,9 +102,11 @@ def config(env=None) -> dict:
     for folder, code in ca.FOLDERS.items():
         # CHI khoa PRODUCTION (factory_registry): TMS/DJVN = FAC01_PROD/DJVN1_PROD (tunnel 172.17.0.1). Khoa FAC01/DJVN1
         # tren 113 la MES TEST (cung _CLOUD/_TEST) — snapshot va kho deu tu production, chup tu TEST la so sai lech
-        # am tham -> KHONG BAO GIO lui ve cac khoa do; thieu production = thieu cau hinh (ma 2)
+        # am tham -> KHONG BAO GIO lui ve cac khoa do; thieu production = thieu cau hinh (ma 2). Bien roi
+        # MES_FACTORY_BASE_URL_<FAC01|DJVN1> cung khong: mes_api_adapter map no vao routing key FAC01/DJVN1 = MES TEST
         base = (urls.get(folder) or urls.get(code + "_PROD")
-                or str(env.get("MES_FACTORY_BASE_URL_" + code) or "").strip())
+                or str(env.get("MES_FACTORY_BASE_URL_" + folder) or "").strip()
+                or str(env.get("MES_FACTORY_BASE_URL_%s_PROD" % code) or "").strip())
         if not base:
             missing.append("URL production %s (MES_FACTORY_BASE_URLS[%s] / [%s_PROD]; khoa %s = MES TEST, khong dung)"
                            % (folder, folder, code, code))
@@ -104,13 +116,15 @@ def config(env=None) -> dict:
             # urlsplit chi kiem cong khi doc .port: ':abc' / ':99999' lot qua roi httpx nem InvalidURL giua chung
             parts.port
             # Duong dan API noi sau base -> '?x=1' / '#y' trong base bien thanh query rac, khong phai URL MES
-            ok = (parts.scheme in ("http", "https") and bool(parts.hostname) and "?" not in base and "#" not in base)
+            ok = (parts.scheme in ("http", "https") and bool(parts.hostname) and "?" not in base and "#" not in base
+                  # user:mat-khau@ / query / fragment co the chua bi mat -> tu choi, khong gui di
+                  and "@" not in parts.netloc)
         except ValueError:
             ok = False
         if not ok:
-            # 'mes.gia:9082' thieu scheme -> httpx nem UnsupportedProtocol ngoai ChupError (traceback). URL khong chua
-            # token nen in duoc de nguoi van hanh thay sai o dau
-            missing.append("URL %s khong hop le %r (can http:// hoac https://, cong so, khong ? / #)" % (folder, base))
+            # 'mes.gia:9082' thieu scheme -> httpx nem UnsupportedProtocol ngoai ChupError (traceback). KHONG in URL:
+            # KET QUA di vao log / jsonl / trang-thai / bao-cao, ma userinfo / query co the la mat khau / token
+            missing.append("URL %s khong hop le (can http:// hoac https://, cong so, khong user@ / ? / #)" % folder)
             continue
         # Cung thu tu nhu URL: tham so cua khoa TEST khong duoc lan vao lan chup production
         pks = (dflt.get(folder) or dflt.get(code + "_PROD") or {}).get("factoryPks") or DEFAULT_PKS[code]
@@ -235,7 +249,7 @@ def run(root: str, client=None, env=None, now=None, max_calls: int = MAX_CALLS, 
             parent = os.path.join(root, folder)
             os.makedirs(parent, exist_ok=True)
             tmp = tempfile.mkdtemp(prefix="." + now.strftime("%Y-%m-%d") + ".", suffix=".tmp", dir=parent)
-            out("%s: %d yeu cau -> %s (%s)" % (folder, len(reqs), tmp, cfg["facs"][folder]["base"]))
+            out("%s: %d yeu cau -> %s (%s)" % (folder, len(reqs), tmp, safe_url(cfg["facs"][folder]["base"])))
             try:
                 pages = sum(chup_one(client, cfg, y, tmp, budget, clock) for y in reqs)
                 final = _final_dir(parent, now)

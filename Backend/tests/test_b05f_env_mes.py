@@ -245,6 +245,28 @@ try:
 finally:
     e.close()
 
+# ---------------------------------------------------------------- (7b) read_env_file gan docker compose (vong 1 tester)
+t = tempfile.mkdtemp(prefix="sun_test_b05f_")
+try:
+    p = os.path.join(t, "env")
+    with open(p, "wb") as f:
+        f.write(b"PW=ab#c\nPW2=x # chu thich\nOPEN='khong dong\nSAU=1\nQ=\"a\\\"b\\\\c\" # c\nBAD=\xff\n")
+    r = jd.read_env_file(p)
+    check("(7b) '#' dinh lien la gia tri, ' #' la chu thich", r.get("PW") == "ab#c" and r.get("PW2") == "x")
+    check("(7b) nhay khong dong khong nuot dong sau", r.get("OPEN") == "'khong dong" and r.get("SAU") == "1")
+    check("(7b) nhay kep: \\\" va \\\\ la escape", r.get("Q") == 'a"b\\c')
+    check("(7b) byte ngoai UTF-8 -> BAD_BYTE, khong nem", jd.BAD_BYTE in r.get("BAD", ""))
+    # Doc reader env: mat khau co byte hong -> bo qua, canh bao
+    with open(p, "wb") as f:
+        f.write(b"DW_READER_PASSWORD=p\xe9\n")
+    lines = []
+    e2 = jd.step_env(t, p, lines.append)
+    check("(7b) DW_READER_PASSWORD co byte hong -> khong cap, canh bao",
+          e2.get("DW_READER_PASSWORD") == os.environ.get("DW_READER_PASSWORD")
+          and any("byte ngoai UTF-8" in x for x in lines))
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
 # ---------------------------------------------------------------- (8) main()
 got = {}
 orig = jd.run
