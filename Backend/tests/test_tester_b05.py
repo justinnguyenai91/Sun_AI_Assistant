@@ -61,12 +61,12 @@ def manifests(d, drive=None, dbs=None, raw_drive=None, raw_load=None, last="nap_
         if raw_drive is not None:
             f.write(raw_drive)
         else:
-            json.dump({"files": {k: {"name": v, "complete": True} for k, v in (drive or {}).items()}}, f)
+            json.dump({"files": {k: {"name": v, "id": "id-" + str(v), "complete": True} for k, v in (drive or {}).items()}}, f)
     with open(os.path.join(d, "load_manifest.json"), "w") as f:
         if raw_load is not None:
             f.write(raw_load)
         else:
-            json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate(dbs or [])},
+            json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn, "id": "id-" + str(fn)} for i, (fn, st) in enumerate(dbs or [])},
                        "last_run": {"ok": True, "sources": {k: last for k in (drive or {})}}}, f)
 
 
@@ -190,9 +190,9 @@ try:
         for x in T + D:
             touch(dest, x)
         with open(os.path.join(dest, "drive_manifest.json"), "w") as f:
-            json.dump({"files": {"TMS": {"name": bad, "complete": True}, "DJVN": {"name": D[2], "complete": True}}}, f)
+            json.dump({"files": {"TMS": {"name": bad, "complete": True}, "DJVN": {"name": D[2], "id": "id-d", "complete": True}}}, f)
         with open(os.path.join(dest, "load_manifest.json"), "w") as f:
-            json.dump({"dbs": {"a": {"status": "ok", "file": T[3]}, "b": {"status": "ok", "file": D[2]}},
+            json.dump({"dbs": {"a": {"status": "ok", "file": T[3]}, "b": {"status": "ok", "file": D[2], "id": "id-d"}},
                        "last_run": {"sources": {"TMS": "nap_xong", "DJVN": "nap_xong"}}}, f)
         lines = []
         try:
@@ -662,6 +662,259 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
             drop, crash = None, e
         check("don_dep name=%r -> khong xoa, CANH BAO=%s (%r, %r)" % (nm, warn, crash, lines),
               crash is None and drop == [] and ("CANH BAO" in "\n".join(lines)) == warn)
+    # ======================================================================== VONG 3 (tester): luat khong giu backup
+    from app.dw import drive_fetch as df3  # noqa: E402
+
+    def man3(d, drive, dbs, last):
+        # drive: {fac: (name, id)}; dbs: [(file, status, id)]; last: dict | object (ghi nguyen) cho last_run
+        with open(os.path.join(d, "drive_manifest.json"), "w") as f:
+            json.dump({"files": {k: {"name": v[0], "id": v[1], "complete": True} for k, v in drive.items()}}, f)
+        with open(os.path.join(d, "load_manifest.json"), "w") as f:
+            json.dump({"dbs": {"db_%d" % i: {"status": st, "file": fn, "id": fid}
+                               for i, (fn, st, fid) in enumerate(dbs)}, "last_run": last}, f)
+
+    def left(d):
+        return sorted(os.listdir(d))
+
+    # (33) drive_manifest tro ten X nhung id Drive MOI; load_manifest chi co X voi id CU -> noi dung moi chua nap,
+    # khong duoc xoa (last_run cu con bao da_co)
+    d = fresh("v3_id_lech")
+    for x in T:
+        touch(d, x)
+    man3(d, {"TMS": (T[-1], "1IdMoi")}, [(T[-1], "ok", "1IdCu")], {"sources": {"TMS": "da_co"}})
+    drop = dd.pick_backups(d, out=quiet)
+    check("v3 don_dep: manifest ten X id moi, DB nap X id cu -> khong xoa X (%r)" % [os.path.basename(p) for p in drop],
+          os.path.join(d, T[-1]) not in drop)
+
+    # (34) last_run cu tu dem truoc (nap_xong) nhung ban moi nhat chua co trong load_manifest -> khong xoa gi
+    d = fresh("v3_last_cu")
+    for x in T:
+        touch(d, x)
+    man3(d, {"TMS": (T[-1], "1b")}, [(T[-2], "ok", "1a")], {"sources": {"TMS": "nap_xong"}})
+    check("v3 don_dep: last_run cu + ban moi nhat chua nap -> khong xoa", dd.pick_backups(d, out=quiet) == [])
+
+    # (35) TMS nap_xong, DJVN loi -> xoa TMS, giu het DJVN
+    d = fresh("v3_mot_nha_may")
+    for x in T + D:
+        touch(d, x)
+    man3(d, {"TMS": (T[-1], "1t"), "DJVN": (D[-1], "1d")}, [(T[-1], "ok", "1t"), (D[-1], "ok", "1d")],
+         {"sources": {"TMS": "nap_xong", "DJVN": "loi"}})
+    rc = dd.run(d, os.path.join(d, "khong_co_log"), today=dt.date(2026, 9, 26), out=quiet)
+    check("v3 don_dep: TMS nap_xong + DJVN loi -> chi xoa TMS (%r)" % left(d),
+          rc == 0 and all(x not in left(d) for x in T) and all(x in left(d) for x in D))
+
+    # (36) moi trang thai last_run khong phai nap_xong/da_co, last_run sai hinh -> khong xoa
+    for last in ({"sources": {"TMS": "cu_bo_qua"}}, {"sources": {"TMS": "bo_qua"}}, {"sources": {"TMS": "loi"}},
+                 {"sources": {"TMS": None}}, {"sources": {"TMS": ["nap_xong"]}}, {"sources": {"tms": "nap_xong"}},
+                 {"sources": ["TMS"]}, {"sources": "nap_xong"}, "nap_xong", None, [], {"sources": {}}, {}):
+        d = fresh("v3_last_sai")
+        for x in T:
+            touch(d, x)
+        man3(d, {"TMS": (T[-1], "1t")}, [(T[-1], "ok", "1t")], last)
+        try:
+            drop, crash = dd.pick_backups(d, out=quiet), None
+        except Exception as e:  # noqa: BLE001
+            drop, crash = None, e
+        check("v3 don_dep: last_run=%r -> khong xoa, khong crash (%r)" % (last, crash), crash is None and drop == [])
+
+    # (37) status khong phai ok (loading/error/OK hoa) -> khong xoa
+    for stt in ("loading", "error", "OK", None, True):
+        d = fresh("v3_status")
+        for x in T:
+            touch(d, x)
+        man3(d, {"TMS": (T[-1], "1t")}, [(T[-1], stt, "1t")], {"sources": {"TMS": "nap_xong"}})
+        check("v3 don_dep: status=%r -> khong xoa" % (stt,), dd.pick_backups(d, out=quiet) == [])
+
+    # (38) file khong duoc dong: .part, moi hon, symlink, thu muc, chu hoa/thuong, chu so Unicode, ngay khong co that
+    d = fresh("v3_khong_dong")
+    keep = ["TMS_backup_2026-09-25_2210.sql.part", "TMS_backup_2026-09-26_0100.sql", "TMS_backup_2026-09-26_0100.sql"
+            ".part", "tms_backup_2026-09-01_2210.sql", "TMS_backup_2026-09-0١_2210.sql",
+            "TMS_backup_2026-02-30_2210.sql", "TMS_backup_2026-09-01_2460.sql", "TMS_backup_2026-09-01_2210.SQL",
+            "TMS_backup_2026-09-01_2210.sql.bak", "x_TMS_backup_2026-09-01_2210.sql", "drive_manifest.json",
+            "load_manifest.json", "load_raw.lock"]
+    for x in keep:
+        if not x.endswith("manifest.json"):
+            touch(d, x)
+    old = "TMS_backup_2026-09-24_2210.sql"
+    newest = "TMS_backup_2026-09-25_2210.sql"
+    touch(d, newest)
+    touch(d, old)
+    os.makedirs(os.path.join(d, "TMS_backup_2026-09-02_2210.sql"))
+    outside = fresh("v3_ngoai")
+    touch(outside, "that.sql")
+    os.symlink(os.path.join(outside, "that.sql"), os.path.join(d, "TMS_backup_2026-09-03_2210.sql"))
+    man3(d, {"TMS": (newest, "1t")}, [(newest, "ok", "1t")], {"sources": {"TMS": "da_co"}})
+    rc = dd.run(d, os.path.join(d, "log"), today=dt.date(2026, 9, 26), out=quiet)
+    now_left = left(d)
+    check("v3 don_dep: xoa dung ban da nap + cu hon (%r)" % now_left,
+          rc == 0 and newest not in now_left and old not in now_left)
+    check("v3 don_dep: .part/moi hon/ten la/ngay sai/thu muc/symlink giu nguyen (%r)" % now_left,
+          all(x in now_left for x in keep) and os.path.isdir(os.path.join(d, "TMS_backup_2026-09-02_2210.sql"))
+          and os.path.islink(os.path.join(d, "TMS_backup_2026-09-03_2210.sql"))
+          and os.path.exists(os.path.join(outside, "that.sql")))
+
+    # (39) ranh gioi nam 31/12 -> 01/01, cung ngay khac gio
+    d = fresh("v3_nam_moi")
+    names = ["TMS_backup_2026-12-31_2358.sql", "TMS_backup_2026-12-31_2359.sql", "TMS_backup_2027-01-01_0000.sql",
+             "TMS_backup_2027-01-01_0001.sql", "TMS_backup_2025-12-31_2359.sql"]
+    for x in names:
+        touch(d, x)
+    man3(d, {"TMS": (names[1], "1t")}, [(names[1], "ok", "1t")], {"sources": {"TMS": "nap_xong"}})
+    got = sorted(os.path.basename(p) for p in dd.pick_backups(d, out=quiet))
+    check("v3 don_dep: nap 2026-12-31_2359 -> xoa <= moc, giu 2027-01-01 (%r)" % got,
+          got == sorted([names[0], names[1], names[4]]))
+
+    # (40) muc TMS tro file DJVN (sua tay) + DB OK -> khong xoa gi cua TMS lan DJVN
+    d = fresh("v3_tro_nha_may_khac")
+    for x in T + D:
+        touch(d, x)
+    man3(d, {"TMS": (D[-1], "1d")}, [(D[-1], "ok", "1d")], {"sources": {"TMS": "nap_xong", "DJVN": "nap_xong"}})
+    check("v3 don_dep: TMS tro file DJVN -> khong xoa", dd.pick_backups(d, out=quiet) == [])
+
+    # (41) chu trinh 3 dem: tai -> nap OK -> don -> dem sau Drive van ban cu -> 0 luot tai, don khong loi;
+    # dem thu 3 Drive co ban moi -> tai dung 1 lan
+    ROOT_ID3 = df3.ROOT_ID_DEFAULT
+    DJ3 = "1DjvnDir3333333333333333333"
+    F_T1, F_T2, F_D1 = "1T1_33333333333333333333333", "1T2_33333333333333333333333", "1D1_33333333333333333333333"
+    BODY = {F_T1: b"T1" * 3000, F_T2: b"T2" * 3000, F_D1: b"D1" * 3000}
+    CUR = {"tms": (F_T1, "backup_2026-09-25_2210.sql")}
+    DL3 = []
+
+    def h3(req):
+        url = str(req.url)
+        if url.startswith("https://drive.google.com/drive/folders/"):
+            fid = url.rsplit("/", 1)[1]
+            if fid == ROOT_ID3:
+                html = ('<div data-id="%s" data-tooltip="%s SQL"></div>' % (CUR["tms"][0], CUR["tms"][1])
+                        + '<div data-id="%s" data-tooltip="Djvn Shared folder"></div>' % DJ3)
+            elif fid == DJ3:
+                html = '<div data-id="%s" data-tooltip="backup_2026-09-25_2230.sql SQL"></div>' % F_D1
+            else:
+                html = ""
+            return httpx.Response(200, text="<html>%s</html>" % html, headers={"Content-Type": "text/html"})
+        if "usercontent" in url:
+            DL3.append(req.url.params.get("id"))
+            return httpx.Response(200, content=BODY[req.url.params.get("id")],
+                                  headers={"Content-Type": "application/octet-stream"})
+        return httpx.Response(404)
+
+    c3 = httpx.Client(transport=httpx.MockTransport(h3), follow_redirects=True)
+
+    def fake_load(dest, status_by_src):
+        # gia load_raw: ghi load_manifest nhu load_raw that (file + id tu drive_manifest, last_run.sources)
+        man = df3.read_manifest(dest)["files"]
+        lmp = os.path.join(dest, "load_manifest.json")
+        lm = json.load(open(lmp)) if os.path.exists(lmp) else {"dbs": {}}
+        for s, stt in status_by_src.items():
+            e = man[s]
+            if stt == "nap_xong":
+                lm["dbs"]["raw_%s_%s" % (s.lower(), e["name"][-19:-9])] = {"status": "ok", "file": e["name"],
+                                                                           "id": e["id"]}
+        lm["last_run"] = {"sources": dict(status_by_src)}
+        with open(lmp, "w") as f:
+            json.dump(lm, f)
+
+    d = fresh("v3_chu_trinh")
+    logs = os.path.join(d, "_log")
+    DL3.clear()
+    ok1 = df3.run(d, client=c3)
+    fake_load(d, {"TMS": "nap_xong", "DJVN": "nap_xong"})
+    rc1 = dd.run(d, logs, today=dt.date(2026, 9, 26), out=quiet)
+    left1 = [x for x in left(d) if x.endswith(".sql")]
+    DL3.clear()
+    ok2 = df3.run(d, client=c3)
+    fake_load(d, {"TMS": "da_co", "DJVN": "da_co"})
+    rc2 = dd.run(d, logs, today=dt.date(2026, 9, 27), out=quiet)
+    dl2 = list(DL3)
+    check("v3 chu trinh: dem 1 tai + nap + don -> het .sql (%r, %s %s)" % (left1, ok1, rc1),
+          ok1 and rc1 == 0 and left1 == [])
+    check("v3 chu trinh: dem 2 Drive van ban cu -> 0 luot tai 8 GB (%r, ok=%s)" % (dl2, ok2), ok2 and dl2 == [])
+    check("v3 chu trinh: dem 2 don_dep khong co gi, ma 0", rc2 == 0)
+    CUR["tms"] = (F_T2, "backup_2026-09-26_2210.sql")
+    try:
+        DL3.clear()
+        ok3 = df3.run(d, client=c3)
+        dl3 = list(DL3)
+        # nap TMS hong dem 3 -> don_dep khong xoa ban moi
+        fake_load(d, {"TMS": "loi", "DJVN": "da_co"})
+        dd.run(d, logs, today=dt.date(2026, 9, 28), out=quiet)
+        left3 = left(d)
+        DL3.clear()
+        ok4 = df3.run(d, client=c3)
+        dl4 = list(DL3)
+    finally:
+        CUR["tms"] = (F_T1, "backup_2026-09-25_2210.sql")
+    check("v3 chu trinh: dem 3 ban moi -> tai dung 1 lan TMS (%r)" % dl3, ok3 and dl3 == [F_T2])
+    check("v3 chu trinh: dem 3 nap TMS loi -> giu ban moi (%r)" % left3, "TMS_backup_2026-09-26_2210.sql" in left3)
+    check("v3 chu trinh: dem 4 file con -> khong tai lai (%r)" % dl4, ok4 and dl4 == [])
+
+    # (42) --trang-thai khi trang-thai.json hong / thieu truong / sai kieu -> khong crash, ma trong {1,4,5}
+    NOW3 = dt.datetime(2026, 9, 26, 8, 0, tzinfo=jd.VN)
+    for tag, raw, want in (
+            ("rong", "", 5), ("nhi phan", "\xff\xfe\x00", 5), ("list", "[1,2]", 5), ("null", "null", 5),
+            ("thieu bat_dau", json.dumps({"ket_qua": "DAT"}), 5),
+            ("bat_dau so", json.dumps({"ket_qua": "DAT", "bat_dau": 123}), 5),
+            ("bat_dau list", json.dumps({"ket_qua": "DAT", "bat_dau": [1]}), 5),
+            ("ket_qua list", json.dumps({"ket_qua": ["DAT"], "bat_dau": "2026-09-26T01:30:00+07:00"}), 5),
+            ("ket_qua thuong", json.dumps({"ket_qua": "dat", "bat_dau": "2026-09-26T01:30:00+07:00"}), 5),
+            ("nam 0001", json.dumps({"ket_qua": "DAT", "bat_dau": "0001-01-01T00:00:00"}), 4),
+            ("nam 9999", json.dumps({"ket_qua": "HONG", "bat_dau": "9999-12-31T23:59:59"}), 1),
+            ("HONG thieu buoc", json.dumps({"ket_qua": "HONG", "bat_dau": "2026-09-26T01:30:00+07:00"}), 1),
+            ("DAT thieu backup_moi", json.dumps({"ket_qua": "DAT", "bat_dau": "2026-09-26T01:30:00+07:00"}), 0),
+            ("DANG CHAY khong khoa", json.dumps({"ket_qua": "DANG CHAY", "bat_dau": "2026-09-26T01:30:00+07:00"}), 1),
+            ("bat_dau Z", json.dumps({"ket_qua": "DAT", "bat_dau": "2026-09-25T18:30:00Z", "backup_moi": True}), 0),
+            ("NaN", '{"ket_qua": "DAT", "bat_dau": "2026-09-26T01:30:00+07:00", "thong_diep": NaN}', 0)):
+        d = fresh("v3_tt")
+        with open(os.path.join(d, jd.STATUS_NAME), "w", encoding="latin-1") as f:
+            f.write(raw)
+        lines = []
+        try:
+            r, crash = jd.trang_thai(d, now=NOW3, out=lines.append), None
+        except Exception as e:  # noqa: BLE001
+            r, crash = None, e
+        check("v3 --trang-thai %s -> ma %s (%r, %r, %r)" % (tag, want, r, crash, lines),
+              crash is None and r == want and len(lines) == 1 and "\n" not in lines[0])
+
+    # (43) job_dem voi don_dep THAT: buoc nao 2..7 hong -> backup giu nguyen; tat ca DAT -> don dung ban da nap
+    FAKE3 = (
+        "import json, os, subprocess, sys\n"
+        "mod = sys.argv[2].rsplit('.', 1)[-1]\n"
+        "name = mod + ('_check' if '--check' in sys.argv[3:] else '')\n"
+        "cfg = json.loads(os.environ['JOB_GIA_T3'])\n"
+        "if name == 'don_dep':\n"
+        "    sys.exit(subprocess.call([sys.executable] + sys.argv[1:]))\n"
+        "print('KET QUA: gia ' + name)\n"
+        "sys.exit(1 if name == cfg.get('hong') else 0)\n")
+    for hong in ("load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
+                 "build_sun_core_check", None):
+        r3 = fresh("v3_job")
+        dest3 = os.path.join(r3, "backups")
+        logs3 = os.path.join(r3, "job_dem")
+        os.makedirs(dest3)
+        for x in T + D:
+            touch(dest3, x)
+        man3(dest3, {"TMS": (T[-1], "1t"), "DJVN": (D[-1], "1d")}, [(T[-1], "ok", "1t"), (D[-1], "ok", "1d")],
+             {"sources": {"TMS": "nap_xong", "DJVN": "nap_xong"}})
+        fk = os.path.join(r3, "gia.py")
+        with open(fk, "w") as f:
+            f.write(FAKE3)
+        py3 = os.path.join(r3, "py")
+        with open(py3, "w") as f:
+            f.write("#!/bin/sh\nexec %s %s \"$@\"\n" % (sys.executable, fk))
+        os.chmod(py3, 0o755)
+        os.environ["JOB_GIA_T3"] = json.dumps({"hong": hong})
+        try:
+            rc = jd.run(logs3, dest3, False, os.path.join(r3, "khong_co"), python=py3, out=quiet,
+                        now=dt.datetime(2026, 9, 26, 1, 30, tzinfo=jd.VN))
+        finally:
+            os.environ.pop("JOB_GIA_T3", None)
+        sql = [x for x in left(dest3) if x.endswith(".sql")]
+        if hong:
+            check("v3 job: %s hong -> ma 1, khong xoa backup nao (%r)" % (hong, sql),
+                  rc == 1 and sorted(sql) == sorted(T + D))
+        else:
+            check("v3 job: moi buoc DAT -> don_dep that xoa het ban da nap (%r, ma %s)" % (sql, rc),
+                  rc == 0 and sql == [])
 finally:
     for dp, dn, fn in os.walk(ROOT):
         os.chmod(dp, stat.S_IRWXU)

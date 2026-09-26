@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """B05 — Don dia cua job dem: xoa file backup da nap OK va log job cu. Buoc rieng cua job_dem, chay SAU load_raw +
 build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
+CHI chay qua job_dem: chay tay KHONG kiem build_core / build_sun_core / --check da DAT, chi kiem manifest nap.
 
   python -m app.dw.don_dep --dest <thu muc backup> --log-dir <_data/job_dem>
   python -m app.dw.don_dep ... --thu        # chi liet ke se xoa gi, khong xoa
@@ -9,7 +10,8 @@ Chu san pham quyet 26/09: KHONG giu file backup tren 113 (DB raw van giu DW_KEEP
 Drive: `python -m app.dw.drive_fetch --tai-lai`). Chi dung toi dung hai loai file, moi thu khac (ten la, thu muc,
 symlink, .part, manifest, .jsonl, bao-cao.md) KHONG BAO GIO bi dong toi:
   * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that). Moi nha may:
-    chi khi ban moi nhat cua drive_manifest.json da nap OK (load_manifest.json: DB co file do, status ok) VA lan
+    chi khi ban moi nhat cua drive_manifest.json da nap OK (load_manifest.json: DB co cung ten file + cung id Drive,
+    status ok) VA lan
     load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` -> xoa ban do va moi ban cu hon
     (ke ca file manifest dang tro toi: DB da co, file khong con can). File MOI HON ban da nap (dat tay) -> giu.
     Nha may chua nap OK -> khong xoa gi cua nha may do.
@@ -58,10 +60,11 @@ def pick_backups(dest: str, out=print) -> list:
     dest = os.path.abspath(dest)
     lm = lr.read_load_manifest(dest)
     drive = drive_fetch.read_manifest(dest)
+    # {ten file: [(db, id Drive)]}: cung ten co the da nap tu ban Drive khac (Drive thay noi dung giu nguyen ten)
     loaded = {}
     for db, r in lm["dbs"].items():
         if r.get("status") == "ok" and isinstance(r.get("file"), str) and r.get("file"):
-            loaded[r["file"]] = db
+            loaded.setdefault(r["file"], []).append((db, r.get("id")))
     last = lm.get("last_run") if isinstance(lm.get("last_run"), dict) else {}
     srcs = last.get("sources") if isinstance(last.get("sources"), dict) else {}
     by_fac = {}
@@ -81,6 +84,13 @@ def pick_backups(dest: str, out=print) -> list:
             out("%s: BO QUA — ban moi nhat %s chua nap OK, giu moi backup" % (fac, newest or "(khong co trong "
                                                                                     "drive_manifest)"))
             continue
+        # "Da nap OK" = cung ten + cung id Drive nhu drive_fetch._loaded_db / load_raw same_file: ten trung ma id
+        # khac la noi dung moi chua nap -> file tren dia la ban duy nhat nap duoc
+        fid = (drive["files"].get(fac) or {}).get("id")
+        db = next((b for b, i in loaded[newest] if isinstance(fid, str) and fid and i == fid), None)
+        if db is None:
+            out("%s: BO QUA — ban moi nhat %s id Drive khac ban da nap, giu moi backup" % (fac, newest))
+            continue
         key = _backup(newest)
         if not key or key[0] != fac:
             # Ten khong dung mau / tro nha may khac: khong co moc de so "cu hon" -> giu het
@@ -96,7 +106,7 @@ def pick_backups(dest: str, out=print) -> list:
                 out("%s: giu %s — moi hon ban da nap %s" % (fac, name, newest))
                 continue
             drop.append(os.path.join(dest, name))
-        out("%s: %s da nap OK vao %s — xoa %d file backup" % (fac, newest, loaded[newest],
+        out("%s: %s da nap OK vao %s — xoa %d file backup" % (fac, newest, db,
                                                               sum(1 for k, _ in items if k <= key[1])))
     return drop
 

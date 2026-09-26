@@ -272,10 +272,11 @@ def seed_backups(e):
         with open(os.path.join(e.dest, name), "w") as f:
             f.write("x" * 10)
     with open(os.path.join(e.dest, "drive_manifest.json"), "w") as f:
-        json.dump({"files": {"TMS": {"name": B[3], "complete": True}, "DJVN": {"name": B[4], "complete": True}}}, f)
+        json.dump({"files": {"TMS": {"name": B[3], "id": "id-t", "complete": True},
+                             "DJVN": {"name": B[4], "id": "id-d", "complete": True}}}, f)
     with open(os.path.join(e.dest, "load_manifest.json"), "w") as f:
-        json.dump({"dbs": {"raw_tms_20260925": {"status": "ok", "file": B[3]},
-                           "raw_djvn_20260920": {"status": "ok", "file": B[4]}},
+        json.dump({"dbs": {"raw_tms_20260925": {"status": "ok", "file": B[3], "id": "id-t"},
+                           "raw_djvn_20260920": {"status": "ok", "file": B[4], "id": "id-d"}},
                    "last_run": {"ok": True, "sources": {"TMS": "nap_xong", "DJVN": "da_co"}}}, f)
 
 

@@ -41,8 +41,8 @@ def touch(d, name, size=5):
 def manifests(d, drive=None, loaded=None, last="nap_xong"):
     """`last`: trang thai last_run.sources cho moi nha may cua drive (str), dict rieng, hoac None = khong co last_run."""
     with open(os.path.join(d, "drive_manifest.json"), "w") as f:
-        json.dump({"files": {k: {"name": v, "complete": True} for k, v in (drive or {}).items()}}, f)
-    lm = {"dbs": {"db_%d" % i: {"status": st, "file": fn} for i, (fn, st) in enumerate((loaded or {}).items())}}
+        json.dump({"files": {k: {"name": v, "id": "id-" + str(v), "complete": True} for k, v in (drive or {}).items()}}, f)
+    lm = {"dbs": {"db_%d" % i: {"status": st, "file": fn, "id": "id-" + fn} for i, (fn, st) in enumerate((loaded or {}).items())}}
     if last is not None:
         lm["last_run"] = {"ok": True, "sources": last if isinstance(last, dict) else {k: last for k in (drive or {})}}
     with open(os.path.join(d, "load_manifest.json"), "w") as f:
@@ -130,6 +130,25 @@ try:
     manifests(t, drive={"TMS": T[1]}, loaded={T[1]: "ok"})
     got = picked(t)
     check("drive_manifest tro TMS 18/09 -> chi xoa 10/09 + 18/09, giu 20/09 + 24/09 (%s)" % got, got == sorted(T[:2]))
+    # Cung ten nhung id Drive khac / thieu id (Drive thay noi dung giu ten) -> noi dung moi chua nap, khong xoa
+    for tag, drive_id, db_id in (("id Drive moi", "1IdMoi", "id-" + T[3]), ("drive thieu id", None, "id-" + T[3]),
+                                 ("drive id rong", "", ""), ("DB thieu id", "id-" + T[3], None),
+                                 ("id kieu so", 5, 5)):
+        manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok"})
+        with open(os.path.join(t, "drive_manifest.json")) as f:
+            dm = json.load(f)
+        dm["files"]["TMS"]["id"] = drive_id
+        with open(os.path.join(t, "drive_manifest.json"), "w") as f:
+            json.dump(dm, f)
+        with open(os.path.join(t, "load_manifest.json")) as f:
+            lmj = json.load(f)
+        lmj["dbs"]["db_0"]["id"] = db_id
+        with open(os.path.join(t, "load_manifest.json"), "w") as f:
+            json.dump(lmj, f)
+        lines = []
+        got = picked(t, lines)
+        check("%s -> giu moi TMS + ly do id, DJVN van xoa (%s)" % (tag, got), got == sorted(D)
+              and [x for x in lines if x.startswith("TMS: BO QUA") and "id Drive khac" in x])
     # Ten ban moi nhat tro file nha may khac (sua tay) -> khong co moc, giu het
     manifests(t, drive={"TMS": D[2]}, loaded={D[2]: "ok"})
     check("drive TMS tro file DJVN -> khong xoa TMS", not [x for x in picked(t) if x.startswith("TMS")])
