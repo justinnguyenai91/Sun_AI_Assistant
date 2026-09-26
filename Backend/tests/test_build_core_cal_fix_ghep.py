@@ -181,6 +181,45 @@ def docker_part():
         cal(73103, d, "14:30", "18:00", 12600, 0, d + " 01:00:00.60")
         wc(7301, d, 16, d + " 01:00:00.80")
 
+        # --- vong 3 (tester): ca co tinh lam hong ---
+        # g10a: cach deu 0,5 s; id nho DELETED (dung chu) / id lon 'deleted' (chu thuong) -> chi 'DELETED' dung chu
+        # la da xoa (core IS DISTINCT FROM == check coalesce NOT IN) -> lay id lon, form 12 co khung -> giu A
+        d = "2024-11-13"
+        wc(7400, d, 16, d + " 01:00:00.00")
+        b3(74000, d, "01:00:00")
+        wc(7401, d, 12, d + " 03:00:00.000", "DELETED")
+        a2(74100, d, d + " 03:00:00.500", d + " 03:00:00.520")
+        wc(7402, d, 12, d + " 03:00:01.020", "deleted")
+        # g10b: cach deu 0,5 s; id nho ' DELETED' (co khoang trang) / id lon RUNNING -> ' DELETED' khong phai da
+        # xoa (ca xep hang lan khung) -> lay id nho, co khung -> giu A. (i_state NOT NULL trong schema -> khong co ca NULL)
+        d = "2024-11-14"
+        wc(7500, d, 16, d + " 01:00:00.00")
+        b3(75000, d, "01:00:00")
+        wc(7501, d, 12, d + " 03:00:00.000", " DELETED")
+        a2(75100, d, d + " 03:00:00.500", d + " 03:00:00.520")
+        wc(7502, d, 12, d + " 03:00:01.020")
+        # g11: bo B mo coi (01:00:00) roi 40 s sau MOT lan khai kieu MES cu (ban khai K 01:00:40.00 truoc doan A
+        # 0,5 s) -> K nam trong 60 s sau B -> B va A cung bo K (ghi nhan hanh vi, khong ket luan)
+        d = "2024-11-15"
+        b3(76000, d, "01:00:00")
+        wc(7600, d, 12, d + " 01:00:40.00")
+        a2(76100, d, d + " 01:00:40.50", d + " 01:00:40.52")
+        # g12: ranh gioi nam 31/12/2025 -> 01/01/2026: A 23:59:30 (work_date 31/12), ban khai work_date 31/12 log
+        # 01/01 00:00:25 (54,86 s sau) -> ghep, giu A
+        d = "2025-12-31"
+        wc(7700, d, 12, d + " 01:00:00.00")
+        a2(77000, d, d + " 01:00:00.10", d + " 01:00:00.12")
+        b3(77100, d, "23:59:30")
+        wc(7701, d, 16, "2026-01-01 00:00:25.00")
+        # g13: ban khai cung process 10, cung work_date, sau 5 s nhung pr_i_factory_code = DJVN1 -> bo qua, A mo
+        # coi, giu B
+        d = "2024-11-16"
+        wc(7800, d, 16, d + " 01:00:00.00")
+        b3(78000, d, "01:00:00")
+        a2(78100, d, d + " 03:00:00.000", d + " 03:00:00.020")
+        ins("t_md_work_calendar", i_work_calendar_id=7801, work_date=d, process_id=10, pr_i_factory_code="DJVN1",
+            work_form_id=12, work_form_factory_code="FAC01", i_dte_log_i=d + " 03:00:05.00", i_state="RUNNING")
+
         def seg(cid):
             r = q("SELECT concat_ws('|', coalesce(fix_rule, '-'), excluded::text) FROM mes_core.%s WHERE src_id = %d"
                   % (CAL, cid))
@@ -242,6 +281,19 @@ def docker_part():
               seg(73001) == "khai_lap_bo|true"
               and seg(73101) == "khai_lap_bo|false" and line("2024-11-12").startswith("660:"))
 
+        check("(g10a) cach deu: id nho DELETED, id lon 'deleted' (chu thuong = con song) -> giu A %s %s"
+              % ([seg(74001), seg(74101)], line("2024-11-13")), keeps_a(74001, 74101, "2024-11-13"))
+        check("(g10b) cach deu: id nho ' DELETED' (khoang trang = con song), id lon RUNNING -> giu A %s %s"
+              % ([seg(75001), seg(75101)], line("2024-11-14")), keeps_a(75001, 75101, "2024-11-14"))
+        print("  ghi chu (g11) mo coi + lan khai MES cu 40 s sau: %s %s"
+              % ([seg(76001), seg(76101)], line("2024-11-15")))
+        check("(g12) 31/12 -> 01/01, ban khai sau 54,86 s qua nua dem -> ghep, giu A %s %s"
+              % ([seg(77001), seg(77101)], line("2025-12-31")),
+              seg(77001) == "khai_lap_bo|true" and seg(77101) == "khai_lap_bo|false"
+              and line("2025-12-31").startswith("660:"))
+        check("(g13) ban khai nha may khac (DJVN1) cung process -> bo qua, giu B %s %s"
+              % ([seg(78001), seg(78101)], line("2024-11-16")), keeps_b(78001, 78101, "2024-11-16"))
+
         # (n) SET enable_nestloop = off chi trong phien kiem
         check("(n) phien moi sau --check: enable_nestloop van on",
               lr.psql("SHOW enable_nestloop", db) == ["on"])
@@ -277,6 +329,18 @@ def docker_part():
               any("lech phep tinh lai doc lap luat sua lich" in x for x in e))
         e = bc.check_db(db, "FAC01")
         check("(m5) tra hang -> --check sach lai %s" % [x[:300] for x in e], e == [])
+        # (m7) dot bien phia check: chuan hoa upper(trim()) khi xep ban con song -> 'deleted' cua g10a bi coi da xoa
+        # -> check lay id nho (DELETED, khong khung) con core lay id lon -> --check phai SAI
+        orig = bc._cal_fix_sql
+        a7 = "coalesce(cw.i_state, '') NOT IN ('DELETED')"
+        check("(m7) tim thay chuoi dot bien trong _cal_fix_sql", a7 in orig("FAC01"))
+        try:
+            bc._cal_fix_sql = lambda f: orig(f).replace(a7, "upper(trim(coalesce(cw.i_state, ''))) NOT IN ('DELETED')")
+            e = bc.check_db(db, "FAC01")
+        finally:
+            bc._cal_fix_sql = orig
+        check("(m7) check chuan hoa upper(trim) -> --check SAI %s" % [x[:300] for x in e],
+              any("lech phep tinh lai doc lap luat sua lich" in x for x in e))
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
