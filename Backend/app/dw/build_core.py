@@ -169,11 +169,13 @@ LINE_MIN_ROUND = 6
 CAL_FIX_RULES = ("khai_lap_bo", "tms_d001005_2024", "djvn_khung_0000")
 # Chi dung cho phep tinh lai DOC LAP o --check (core_50 viet hang rieng trong SQL): hai doan cung ca ghi cach nhau QUA
 # so giay nay la hai lan MES sinh lich khac nhau (raw 20/09, do lai B03v4: trong mot lan <= 0,41 giay TMS / 0,17 giay
-# DJVN, giua hai lan >= 10,18 giay TMS / >= 3,96 giay DJVN)
+# DJVN, giua hai lan >= 10,18 giay TMS / >= 3,96 giay DJVN). Cung la nguong B03v4 cho ban khai bi phan hai phia cung
+# chon: khoang giua hai phan <= nguong -> ban khai xen giua MOT lan khai, giu ca hai.
 CAL_BATCH_GAP_SECS = 1
-# Ban khai cua mot phan doan: ghi truoc doan dau toi da / sau doan cuoi toi da nay giay (MES cu ghi ban khai truoc
-# doan — raw 20/09 TMS 374 bo; MES moi ghi sau: DJVN khai hang loat cham toi 16,7 giay, TMS toi 30,33 giay — 30 giay
-# cu de mo coi 6 phan TMS, tester B03v3 vong 2). Chi phep doc lap dung, core_50 viet hang rieng.
+# Ban khai cua mot phan doan: ghi truoc doan dau toi da / sau doan cuoi toi da nay giay (raw 20/09 DJVN khai hang loat
+# cham toi 16,7 giay, TMS toi 30,33 giay — 30 giay cu de mo coi 6 phan TMS, tester B03v3 vong 2). Hai phia gap o ca
+# lich cu lan lich moi (phan ghep truoc / sau: TMS lich cu 374 / 13.142, lich moi 0 / 15.389, DJVN 27 / 7.709) nen
+# khong chia cua so theo doi MES. Chi phep doc lap dung, core_50 viet hang rieng.
 CAL_LINK_BEFORE_SECS = 1
 CAL_LINK_AFTER_SECS = 60
 # Phep tinh lai doc lap noi phan doan <-> ban khai tren khoa (process, ngay, ca, phan) ma planner uoc 1 dong -> chon
@@ -1838,8 +1840,9 @@ def _cal_fix_sql(factory: str) -> str:
     CAL_FILTER / FACT_DATE; CTE cuoi `fx` (id, pid, pf, d, sh, wt, rt, ok, rule, excl, fs, fe, fm, frm, fok). Viet khac
     core: loc DELETED bang NOT IN trong CTE MATERIALIZED truoc ::date, moc go-live la chu DATE '...', phan doan theo epoch
     giay (CAL_BATCH_GAP_SECS) + ban khai gan nhat truoc doan (core: dem so ban khai), ban khai cua phan bang row_number
-    tren khoang cach giay (CAL_LINK_BEFORE_SECS / CAL_LINK_AFTER_SECS; core: DISTINCT ON tren interval), ban khai o lai
-    voi phia gan nhat bang noi min phia kia da GROUP BY (core: so hai min cua so), form co ma ca qua
+    tren khoang cach giay (CAL_LINK_BEFORE_SECS / CAL_LINK_AFTER_SECS; core: row_number tren interval), ban khai hai
+    phia tranh nhau giai bang GROUP BY theo ban khai + ung vien thay the min(rk) (core: cua so FILTER + DISTINCT ON
+    NOT EXISTS), form co ma ca qua
     bang dem (core: EXISTS), khung bang count FILTER (core: bool_or),
     mau form 11 bang chuoi gio noi lai (core: so tung cap), gio VN bang make_interval + mod epoch (core: cong time),
     khung chuan tu CAL_STD_SLOTS (core: VALUES trong SQL)."""
@@ -1880,16 +1883,27 @@ def _cal_fix_sql(factory: str) -> str:
         "AND (extract(epoch FROM pt.t0 - cw.i_dte_log_i) BETWEEN 0 AND {before} "
         "OR extract(epoch FROM cw.i_dte_log_i - pt.t1) BETWEEN 0 AND {after}) "
         "LEFT JOIN fs ON fs.form = cw.work_form_id AND fs.formf = cw.work_form_factory_code AND fs.sh = pt.sh), "
-        "bk1 AS (SELECT bk0.*, min(bk0.kc) OVER (PARTITION BY bk0.pid, bk0.d, bk0.sh, bk0.wid, bk0.sau) AS kmin "
-        "FROM bk0 WHERE bk0.rk = 1), "
-        # B03v4 (ca g11): ban khai ma phan phia ben kia (ban khai truoc phan <-> sau phan) nam GAN HON moi phan phia nay
-        # thi phia nay mat ban khai -> mo coi (core: so min khoang cach theo phia voi min chung bang cua so). Noi voi min
-        # phia kia da GROUP BY (hash join); EXISTS tuong quan tren CTE la n^2 — TMS raw 20/09 qua CHECK_STATEMENT_TIMEOUT.
-        # wid0 = ban khai truoc buoc nay, chi de dem
-        "bks AS (SELECT pid, d, sh, wid, sau, min(kc) AS m FROM bk1 WHERE wid IS NOT NULL GROUP BY pid, d, sh, wid, sau), "
-        "bk AS (SELECT bk1.pid, bk1.d, bk1.sh, bk1.ph, bk1.n_dung, bk1.wid AS wid0, CASE WHEN bks.m < bk1.kmin THEN NULL "
-        "ELSE bk1.wid END AS wid FROM bk1 LEFT JOIN bks ON bks.pid = bk1.pid AND bks.d = bk1.d AND bks.sh = bk1.sh "
-        "AND bks.wid = bk1.wid AND bks.sau = NOT bk1.sau), "
+        "bk1 AS (SELECT bk0.* FROM bk0 WHERE bk0.rk = 1), "
+        # B03v4 vong 2: ban khai bi phan hai phia cung chon. Khoang giua phan gan nhat hai phia (giay) <= {gap} -> mot
+        # lan khai, giu ca hai; lon hon -> phia truoc nhuong neu MOI phan phia truoc con ung vien chua phan nao cung ca
+        # chon, khong thi phia sau nhuong; phan nhuong lay ung vien do (het -> mo coi). Viet khac core: tap da chon bang
+        # DISTINCT + anti-join LEFT JOIN IS NULL, ung vien thay the bang min(rk) GROUP BY noi lai (core: DISTINCT ON +
+        # NOT EXISTS), khoang cach va "moi phan con thay the" bang GROUP BY theo ban khai (core: cua so FILTER,
+        # bool_and). Moi buoc la hash join; EXISTS tuong quan tren CTE la n^2 — TMS raw 20/09 qua CHECK_STATEMENT_TIMEOUT.
+        # wid0 = lua chon dau, chi de dem
+        "chon AS (SELECT DISTINCT pid, d, sh, wid FROM bk1 WHERE wid IS NOT NULL), "
+        "thay0 AS (SELECT bk0.pid, bk0.d, bk0.sh, bk0.ph, min(bk0.rk) AS rk FROM bk0 LEFT JOIN chon ch "
+        "ON ch.pid = bk0.pid AND ch.d = bk0.d AND ch.sh = bk0.sh AND ch.wid = bk0.wid "
+        "WHERE bk0.wid IS NOT NULL AND ch.wid IS NULL GROUP BY bk0.pid, bk0.d, bk0.sh, bk0.ph), "
+        "thay AS (SELECT bk0.pid, bk0.d, bk0.sh, bk0.ph, bk0.wid FROM bk0 JOIN thay0 USING (pid, d, sh, ph, rk)), "
+        "tk AS (SELECT b.pid, b.d, b.sh, b.wid, min(b.kc) FILTER (WHERE b.sau) AS ms, "
+        "min(b.kc) FILTER (WHERE NOT b.sau) AS mt, count(*) FILTER (WHERE NOT b.sau AND t.wid IS NULL) = 0 AS tr_nh "
+        "FROM bk1 b LEFT JOIN thay t ON t.pid = b.pid AND t.d = b.d AND t.sh = b.sh AND t.ph = b.ph "
+        "WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, b.sh, b.wid), "
+        "bk AS (SELECT b.pid, b.d, b.sh, b.ph, b.n_dung, b.wid AS wid0, CASE WHEN coalesce(tk.ms + tk.mt, 0) <= {gap} "
+        "THEN b.wid WHEN b.sau <> tk.tr_nh THEN t.wid ELSE b.wid END AS wid FROM bk1 b "
+        "LEFT JOIN tk ON tk.pid = b.pid AND tk.d = b.d AND tk.sh = b.sh AND tk.wid = b.wid "
+        "LEFT JOIN thay t ON t.pid = b.pid AND t.d = b.d AND t.sh = b.sh AND t.ph = b.ph), "
         # Bo = ban khai; phan mo coi la bo rieng (so am)
         "w2b AS (SELECT w2.*, coalesce(bk.wid, -1 - w2.ph) AS bo FROM w2 JOIN bk ON bk.pid = w2.pid AND bk.d = w2.d "
         "AND bk.sh = w2.sh AND bk.ph = w2.ph), "
@@ -1999,14 +2013,15 @@ def _cal_fix_check(db: str, stats, factory: str) -> list:
     if ov_fixed:
         errs.append("%s %d ca da sua con doan chong gio" % (t, ov_fixed))
     # Ghep phan doan <-> ban khai (tester B03v3): phan khong co ban khai nao trong cua so, va phan co >= 2 ban khai cung
-    # form chua ma ca trong cua so (chon theo khoang cach — mo ho, can xem neu lai la ca khai lap), va phan mat ban khai
-    # vi phan phia ben kia gan hon (B03v4, ca g11 — cung la mo coi)
+    # form chua ma ca trong cua so (chon theo khoang cach — mo ho, can xem neu lai la ca khai lap), va phan phai nhuong
+    # ban khai cho phan phia ben kia (B03v4): khong con ban khai nao (mo coi, g11) / lay ban khai khac (h5)
     r = _psql(CAL_CHECK_PLAN + "WITH " + _cal_fix_sql(factory) + " SELECT count(*) || '|' || count(*) FILTER (WHERE "
               "wid0 IS NULL) || '|' || count(*) FILTER (WHERE n_dung > 1) || '|' || count(*) FILTER (WHERE wid0 IS NOT "
-              "NULL AND wid IS NULL) FROM bk", db)[0].split("|")
+              "NULL AND wid IS NULL) || '|' || count(*) FILTER (WHERE wid <> wid0) FROM bk", db)[0].split("|")
     link = tuple(int(x) for x in r)
     log.info("  %s ghep phan doan <-> ban khai: %d phan, %d khong ghep duoc (mo coi), %d mo ho (>= 2 ban khai co ma ca), "
-             "%d mat ban khai vao phan phia ben kia gan hon (mo coi)", t, *link)
+             "%d nhuong ban khai cho phan phia ben kia roi khong con ban khai nao (mo coi), %d nhuong roi lay ban khai "
+             "khac", t, *link)
     fixed = {k: v for k, v in rules.items() if k in CAL_FIX_RULES}
     log.info("  %s luat sua lich (B03v3), moi process: %s; lech doc lap %d/%d", t,
              ", ".join("%s %d ca / %d doan (loai %d)" % (k, v[0], v[1], v[2]) for k, v in sorted(fixed.items()))

@@ -290,7 +290,7 @@ def docker_part():
               % ([seg(75001), seg(75101)], line("2024-11-14")), keeps_a(75001, 75101, "2024-11-14"))
         check("(g11) mo coi + lan khai MES cu 40 s sau -> ban khai cua phan gan hon, giu A %s %s"
               % ([seg(76001), seg(76101)], line("2024-11-15")), keeps_a(76001, 76101, "2024-11-15"))
-        check("(g11) cal_fix_link dem phan mat ban khai >= 1 %r" % (link,), link is not None and len(link) == 4
+        check("(g11) cal_fix_link dem phan mat ban khai >= 1 %r" % (link,), link is not None and len(link) == 5
               and link[3] >= 1)
         check("(g12) 31/12 -> 01/01, ban khai sau 54,86 s qua nua dem -> ghep, giu A %s %s"
               % ([seg(77001), seg(77101)], line("2025-12-31")),
@@ -349,10 +349,10 @@ def docker_part():
         check("(m7) check chuan hoa upper(trim) -> --check SAI %s" % [x[:300] for x in e],
               any("lech phep tinh lai doc lap luat sua lich" in x for x in e))
         # (m9) B03v4 phia check: bo buoc phan phia kia gan hon lay mat ban khai -> check gop B + A cua g11, core khong
-        a9 = "CASE WHEN bks.m < bk1.kmin THEN NULL"
+        a9 = "CASE WHEN coalesce(tk.ms + tk.mt, 0) <= 1 THEN"
         check("(m9) tim thay chuoi dot bien trong _cal_fix_sql", a9 in orig("FAC01"))
         try:
-            bc._cal_fix_sql = lambda f: orig(f).replace(a9, "CASE WHEN false THEN NULL")
+            bc._cal_fix_sql = lambda f: orig(f).replace(a9, "CASE WHEN true THEN")
             e = bc.check_db(db, "FAC01")
         finally:
             bc._cal_fix_sql = orig
