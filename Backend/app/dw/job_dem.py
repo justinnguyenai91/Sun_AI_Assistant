@@ -430,13 +430,26 @@ def _nguon(dest: str, partial) -> dict:
     """Ban raw moi nhat da nap OK cua tung nha may (load_manifest) + ban do moi hay cu vi tai hong: nguoi doc bao cao
     phai biet sun_core dem nay dung du lieu ngay nao cua moi nha may."""
     dbs = lr.read_load_manifest(dest)["dbs"]
+    files = drive_fetch.read_manifest(dest).get("files") or {}
     hong = (partial or {}).get("hong") or {}
     out = {}
     for src in lr.LIVE:
         names = [n for n, r in dbs.items() if r.get("status") == "ok"
                  and (lr.parse_raw(n) or ("", "", "x"))[::2] == (src.lower(), "")]
         db = max(names, key=lambda n: lr.parse_raw(n)[1]) if names else None
-        out[src] = {"db": db, "ban": "cu" if src in hong else "moi nhat", "ly_do": hong.get(src)}
+        entry = files.get(src) if isinstance(files.get(src), dict) else {}
+        name = entry.get("name") if isinstance(entry.get("name"), str) else None
+        # "moi nhat" CHI khi DB dang dung la DB cua ban moi nhat trong drive_manifest va ban do da nap OK: ca hai
+        # nha may tai hong (ma 1) hay load_raw hong sau ma 6 van de DB cu -> khong duoc ghi la moi nhat
+        want = lr.db_name(src, name) if name else None
+        if db and want == db:
+            out[src] = {"db": db, "ban": "moi nhat", "ly_do": None}
+            continue
+        why = hong.get(src) or (entry.get("error") if isinstance(entry.get("error"), str) else None)
+        tai_hong = bool(why)
+        if not why:
+            why = ("chua nap %s" % name) if name else "khong co trong drive_manifest"
+        out[src] = {"db": db, "ban": "cu", "ly_do": why, "tai_hong": tai_hong}
     return out
 
 
@@ -446,7 +459,8 @@ def _nguon_text(nguon: dict) -> str:
         if not isinstance(v, dict):
             continue
         if v.get("ly_do"):
-            parts.append("%s %s (BẢN CŨ — tải hỏng: %s)" % (src, v.get("db") or "-", v["ly_do"]))
+            parts.append("%s %s (BẢN CŨ — %s%s)" % (src, v.get("db") or "-",
+                                                    "tải hỏng: " if v.get("tai_hong", True) else "", v["ly_do"]))
         else:
             parts.append("%s %s (bản mới nhất Drive)" % (src, v.get("db") or "-"))
     return "; ".join(parts)

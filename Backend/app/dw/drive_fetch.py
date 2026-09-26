@@ -513,6 +513,10 @@ def main(argv=None, client=None) -> int:
     a = ap.parse_args(argv)
     try:
         waits = () if a.khong_thu_lai else tuple(float(x) for x in a.cho_quota.split(",") if x.strip())
+        # am / nan / inf lot qua float() roi no o sleep() giua dem -> chan ngay tu tham so
+        bad = [w for w in waits if not (0 <= w <= 24 * 60)]
+        if bad:
+            raise ValueError("phut cho phai trong 0..1440, co %s" % ", ".join(str(w) for w in bad))
         deadline_vn(gio_vn.bay_gio(), a.han_chot)
     except ValueError as e:
         ap.error("--cho-quota / --han-chot sai: %s" % e)
