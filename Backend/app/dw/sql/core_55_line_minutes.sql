@@ -16,7 +16,8 @@
 -- minutes / rest_minutes = tong fixed_minutes / fixed_rest_minutes cac doan fixed_is_valid cua process cuoi (doan
 -- bi loai do khai lap va doan sai khong vao). raw_minutes = tong THO cu (minutes cac doan is_valid, ke ca doan nay
 -- da bi loai) de thay sua doi bao nhieu; NULL khi ca khong co doan tho hop le. fixed_segments = so doan cua ca co
--- fix_rule (ke ca doan bi loai) — > 0 la ca da sua. invalid_segments = doan khong bi loai ma van khong hop le.
+-- fix_rule sua (ke ca doan bi loai; KHONG tinh co mo_ho_ban_khai — ca mo ho khong sua) — > 0 la ca da sua.
+-- invalid_segments = doan khong bi loai ma van khong hop le.
 -- Ca chi co doan sai -> KHONG co dong (khong co gio lam hop le de lam mau so).
 -- Doan chong gio KHONG gop (luat 5: gan co va dem, khong giau): gop thi so khong con khop so MES tu bao.
 -- overlap tinh tren fixed_start_at/fixed_end_at (truc ngay san xuat 06:00 -> 06:00 hom sau, gio VN). Cham nhau
@@ -72,7 +73,7 @@ WITH f AS (
            bool_or(ov.line_id IS NOT NULL) AS overlap,
            sum(g.fixed_minutes) FILTER (WHERE g.fixed_is_valid) > 1440 AS over_24h,
            sum(g.minutes) FILTER (WHERE g.is_valid) AS raw_minutes,
-           count(*) FILTER (WHERE g.fix_rule IS NOT NULL) AS fixed_segments
+           count(*) FILTER (WHERE g.fix_rule <> 'mo_ho_ban_khai') AS fixed_segments
     FROM seg g
     LEFT JOIN ov ON ov.line_id = g.line_id AND ov.date = g.date AND ov.shift = g.shift AND ov.process_id = g.process_id
     GROUP BY g.line_id, g.date, g.shift, g.process_id
