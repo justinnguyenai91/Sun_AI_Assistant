@@ -21,6 +21,8 @@ Nguyen tac:
   * Nhom da chon chup som hon DB raw cua nha may qua --canh-bao-ngay (mac dinh 8) -> dong CANH BAO, ma khong doi.
   * Dung sai moi so: |kho - API| <= max(0,2% * |API|, 1e-6). Khoa co mot ben thieu tinh la 0 o ben do.
   * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
+  * Cot `loi` cua lenh (B31b): lenh ky da dong van nhan loi moi -> kho tru loi MANUAL cua lenh co ngay loi > ngay
+    chup (gio VN). Loi ghi lui ngay khong bat duoc -> LECH kem so that, KHONG noi dung sai.
 
 Doc lap voi app.settings (giong load_raw / build_core).
 """
@@ -379,8 +381,10 @@ def api_po(snap, fac, frm, to):
     return [r for r in rows if _in(r.get("planDate"), frm, to)]
 
 
+# loi (B31b) = defectQty cua lenh: MES tra dung tong loi MANUAL cua lenh (TMS 08 = 382), kho tinh lai o
+# fact_production_order.defect_qty (core_35) — so goc i_defect_qty cua bang lenh KHONG dung
 PO_COLS = {"plan": lambda r: _num(r.get("planQty")), "actual": lambda r: _num(r.get("actualQty")),
-           "lenh": lambda r: 1.0}
+           "lenh": lambda r: 1.0, "loi": lambda r: _num(r.get("defectQty"))}
 
 
 # ---- API: loi thanh pham. Dong serial (D062001) la mot san pham, dong model (D062002) mang defectQty
@@ -501,9 +505,46 @@ def _where(p: Period, date_col: str) -> str:
     return "factory = %s AND %s BETWEEN %s AND %s" % (lr._lit(p.fac), date_col, lr._lit(p.frm), lr._lit(p.to))
 
 
-def _po_sql(p, key):
-    return ("SELECT %s, sum(plan_qty), sum(actual_qty), count(*) FROM core.fact_production_order WHERE %s GROUP BY 1"
-            % (key, _where(p, "plan_date")))
+VN = timezone(timedelta(hours=7))
+# Loi MANUAL cua lenh ghi SAU lan chup: kho (raw moi hon) co, API (chup truoc) chua co. Chi bat theo NGAY loi > ngay
+# chup (gio VN); loi ghi lui ngay (ngay loi <= ngay chup nhung nhap sau luc chup) khong bat duoc -> LECH so that,
+# khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
+# Loc loi "cua lenh" CUNG dieu kien core_35 (po_factory_code = factory): thieu thi loi cua lenh nha may kia trung
+# po_id bi tru vao lenh nay -> loi am (tester B31b: PO 501 ra -8).
+_LATE = ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
+         "WHERE level = 'product' AND input_type = 'MANUAL' AND po_factory_code = factory AND %s GROUP BY 1, 2")
+
+
+def _snap_day(snap):
+    """Ngay VN (YYYY-MM-DD) cua nhom snapshot period() vua chon; None neu recorded_at khong doc duoc."""
+    if not snap.used_at:
+        return None
+    when = Snapshots._when(snap.used_at[-1][1])
+    return when.astimezone(VN).date().isoformat() if when else None
+
+
+def _late_cond(day) -> str:
+    # Khong biet ngay chup -> khong tru gi (so kho nguyen, lech thi hien LECH)
+    return "date > %s" % lr._lit(day) if day else "false"
+
+
+def _po_sql(p, key, day=None):
+    return ("SELECT %s, sum(plan_qty), sum(actual_qty), count(*), sum(defect_qty - coalesce(late.l_qty, 0)) "
+            "FROM core.fact_production_order o LEFT JOIN (%s) late ON late.l_fac = o.factory AND late.l_po = o.po_id "
+            "WHERE %s GROUP BY 1" % (key, _LATE % _late_cond(day), _where(p, "plan_date")))
+
+
+def _po_note(p, day) -> list:
+    rows = reader_sql("SELECT coalesce(sum(late.l_n), 0) || '|' || coalesce(sum(late.l_qty), 0) || '|' "
+                      "|| coalesce(sum(o.defect_qty), 0) FROM core.fact_production_order o JOIN (%s) late "
+                      "ON late.l_fac = o.factory AND late.l_po = o.po_id WHERE %s"
+                      % (_LATE % _late_cond(day), _where(p, "plan_date")))
+    # Ghi chu khong duoc lam do ca cau (IndexError = traceback = ma 1, trung ma 'lech'): khong co dong -> 0
+    r = (rows[0] if rows else "0|0|0").split("|") + ["0", "0"]
+    if not day:
+        return ["%s %s: khong doc duoc ngay chup -> loi kho KHONG tru loi ghi sau lan chup" % (p.fac, p.frm[:7])]
+    return ["%s %s: loi kho = defect_qty (loi MANUAL) tru %s dong / %s loi ghi ngay > %s (sau lan chup, API chua co)"
+            % (p.fac, p.frm[:7], r[0], fmt(_num(r[1])), day)]
 
 
 def _add_total(d: dict, cols) -> dict:
@@ -515,8 +556,9 @@ def _add_total(d: dict, cols) -> dict:
 def c_po_line(snap, p):
     cols = list(PO_COLS)
     a = _add_total(group(api_po(snap, p.fac, p.frm, p.to), lambda r: _get(r, "line", "code"), PO_COLS), cols)
-    k = _add_total(kho(_po_sql(p, "line_code"), cols), cols)
-    return a, k, []
+    day = _snap_day(snap)
+    k = _add_total(kho(_po_sql(p, "line_code", day), cols), cols)
+    return a, k, _po_note(p, day)
 
 
 def _pct(d: dict) -> dict:
@@ -532,19 +574,22 @@ def c_po_model(snap, p):
     cols = list(PO_COLS)
     a = _add_total(group(api_po(snap, p.fac, p.frm, p.to), lambda r: _get(r, "modelId", "parentCode", "code"),
                          PO_COLS), cols)
-    k = _add_total(kho(_po_sql(p, "model_code"), cols), cols)
-    return a, k, []
+    day = _snap_day(snap)
+    k = _add_total(kho(_po_sql(p, "model_code", day), cols), cols)
+    return a, k, _po_note(p, day)
 
 
 def c_po_total(snap, _p):
-    a, k = OrderedDict(), OrderedDict()
+    a, k, notes = OrderedDict(), OrderedDict(), []
     for p in (TMS08, TMS07, DJVN07):
         name = "%s %s" % (p.fac, p.frm[:7])
         rows = api_po(snap, p.fac, p.frm, p.to)
+        day = _snap_day(snap)
         a[name] = {c: sum(fn(r) for r in rows) for c, fn in PO_COLS.items()}
-        got = kho(_po_sql(p, "'x'"), list(PO_COLS))
+        got = kho(_po_sql(p, "'x'", day), list(PO_COLS))
         k[name] = got.get("x", {c: 0.0 for c in PO_COLS})
-    return a, k, []
+        notes.extend(_po_note(p, day))
+    return a, k, notes
 
 
 def _defect_sql(p, key):
@@ -826,6 +871,19 @@ def stale(used_at, raw: dict, warn_days: int) -> list:
     return out
 
 
+def newer(used_at, raw: dict) -> list:
+    """[(nha may, ngay chup VN, ngay raw)] cua nhom chup SAU ngay backup raw (B31b): API co the da co loi / lenh moi ma
+    kho chua co -> LECH la that nhung phai ghi ro nguon moi hon, KHONG noi dung sai."""
+    out = []
+    for fac, recorded in used_at:
+        when = Snapshots._when(recorded)
+        if fac in raw and when is not None and when.astimezone(VN).date() > raw[fac]:
+            item = (fac, when.astimezone(VN).date().isoformat(), raw[fac].isoformat())
+            if item not in out:
+                out.append(item)
+    return out
+
+
 def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
     try:
         cau = pick(only)
@@ -856,9 +914,11 @@ def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
         diffs = compare(a, k)
         (bad if diffs else ok).append(c.code)
         out("%s %s  %s — %s" % (c.code, "SAI" if diffs else "DAT", head.strip(), _summary(a, k)))
+        new = newer(snap.used_at, raw)
+        tag = (" (du lieu moi hon kho: %s)" % ", ".join("%s chup %s > raw %s" % n for n in new)) if new else ""
         for key, col, x, y in diffs:
-            out("    LECH %s khoa=%s cot=%s kho=%s API=%s (|lech| %s > dung sai %s)"
-                % (c.code, key, col, fmt(x), fmt(y), fmt(abs(x - y)), fmt(tol(y))))
+            out("    LECH %s khoa=%s cot=%s kho=%s API=%s (|lech| %s > dung sai %s)%s"
+                % (c.code, key, col, fmt(x), fmt(y), fmt(abs(x - y)), fmt(tol(y)), tag))
         for u in snap.used:
             out("    nhom: %s" % u)
         for n in notes:

@@ -164,7 +164,7 @@ check("newest_db khong chon ten chu so Unicode",
 files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
-                "core_30_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_55_line_minutes.sql",
+                "core_30_defect.sql", "core_35_po_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_55_line_minutes.sql",
                 "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
@@ -175,7 +175,7 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 17 file", len(files) == 17 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 18 file", len(files) == 18 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -183,8 +183,14 @@ for c in sorted(bc.FORBIDDEN_COLUMNS):
 drops = re.findall(r"drop\s+schema\s+(?:if\s+exists\s+)?([a-z_0-9\"]+)", code)
 check("DROP SCHEMA chi 2 ten hang %s" % drops, drops and set(drops) <= {bc.SCHEMA, bc.SCHEMA_NEW})
 check("DROP khac chi DROP SCHEMA", len(re.findall(r"\bdrop\b", code)) == len(drops))
-check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema",
-      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["alter"]
+# B31b: ngoai le duy nhat — core_35 UPDATE defect_qty cua fact_production_order trong mes_core_new (bang vua tao
+# trong cung transaction, cot phai co fact_defect moi tinh duoc)
+_upd = re.findall(r"\bupdate\s+([a-z_0-9.]+)", code)
+check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema va 2 UPDATE cua core_35 %s" % _upd,
+      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update", "alter"]
+      and _upd == ["mes_core_new.fact_production_order"] * 2
+      and len(re.findall(r"\bupdate\b", "\n".join(ln.split("--", 1)[0] for ln in open(
+          os.path.join(bc.SQL_DIR, "core_35_po_defect.sql"), encoding="utf-8").read().lower().splitlines()))) == 2
       and "alter schema mes_core_new rename to mes_core" in re.sub(r"\s+", " ", code))
 check("khong tu mo/dong transaction trong SQL",
       not re.search(r"^\s*(begin|commit|rollback|end|start\s+transaction)\b", code, re.M))
@@ -1226,8 +1232,13 @@ def docker_part():
             check("%s PO model_code qua bom (khong noi thang material 42=M2)" % db,
                   q("SELECT string_agg(DISTINCT model_code, ',') FROM mes_core.fact_production_order") == ["M1"])
             check("%s PO cot" % db, q("SELECT line_code||'|'||plan_date||'|'||plan_qty||'|'||target_qty||'|'||actual_qty"
-                                      "||'|'||defect_qty||'|'||status||'|'||po_type FROM mes_core.fact_production_order "
-                                      "WHERE po_id=500") == ["L01|2026-09-17|100|90|52|1|D019003|D020001"])
+                                      "||'|'||defect_qty||'|'||mes_defect_qty||'|'||status||'|'||po_type "
+                                      "FROM mes_core.fact_production_order "
+                                      "WHERE po_id=500") == ["L01|2026-09-17|100|90|52|1|9|D019003|D020001"])
+            # B31b: 501 chi co loi 2003 input_type NULL (khong MANUAL) -> 0, khong NULL
+            check("%s PO defect_qty = loi MANUAL (500: 1, 501: 0), mes_defect_qty giu so MES" % db,
+                  q("SELECT string_agg(po_id||':'||defect_qty||':'||coalesce(mes_defect_qty::text, '-'), ',' "
+                    "ORDER BY po_id) FROM mes_core.fact_production_order") == ["500:1:9,501:0:-"])
             check("%s scan loc N/DELETED/huy -> 4 dong" % db,
                   q("SELECT string_agg(scan_id::text, ',' ORDER BY scan_id) FROM mes_core.fact_production_scan")
                   == ["1000,1001,1002,1006"])

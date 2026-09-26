@@ -135,9 +135,11 @@ def seed(db, fac):
     ins("t_md_bom", i_bom_id=42, material_parent_code_id=40)
     # Hai PO trung so lenh (nhu raw that) -> giu ca hai, khoa la po_id. 501 HIDDEN: lenh cu da chay
     # that, chi bi an di de khong ai chon nua -> VAN vao kho. 502 DELETED -> KHONG vao kho.
+    # B31b: i_defect_qty 9 (so MES) co y khac so loi MANUAL that cua 500 (1, loi 2000) -> kho defect_qty 1,
+    # mes_defect_qty 9
     ins("t_md_production_order", i_prod_order_id=500, i_prod_order_no="PO1", line_id=1, model_id=42,
         i_plan_date="2026-09-17", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=100,
-        i_target_qty=90, i_actual_qty=52, i_defect_qty=1, i_state="RUNNING")
+        i_target_qty=90, i_actual_qty=52, i_defect_qty=9, i_state="RUNNING")
     ins("t_md_production_order", i_prod_order_id=501, i_prod_order_no="PO1", line_id=2, model_id=42,
         i_plan_date="2026-09-18", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10,
         i_actual_qty=0, i_state="HIDDEN")
