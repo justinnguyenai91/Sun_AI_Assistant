@@ -7,12 +7,13 @@ Ca: (g1a) ban khai TRUOC doan dau dung 1,000 s -> ghep; (g1b) 1,001 s -> mo coi;
 ho dem >= 1; (g3b) cach deu, id nho DA XOA / id lon con song -> ban con song (vong 3); (g4) ban khai xen giua bo (0,05 s) -> hai phan cung mot ban khai = MOT bo, khong sua; (g5a) mot bo mo coi
 duy nhat -> phut giu nguyen; (g5b) hai bo mo coi (khong khung) -> khong sua, chong gio; (g5c) mo coi SAU + bo co khung
 -> mo coi bi loai; (g7) ban khai gan (form khong co ma ca) vs xa (form co ma ca) -> chon xa; (g8) ban khai khac
-work_date (01/01) sat hon ban khai dung work_date (31/12, log qua nua dem) -> chi ban khai dung work_date; (g11, B03v4)
-bo mo coi B + lan khai MES cu A 40 s sau (ban khai K sau B 39,86 s, truoc A 0,5 s) -> K chi cua A, giu A.
+work_date (01/01) sat hon ban khai dung work_date (31/12, log qua nua dem) -> chi ban khai dung work_date; (g11, B03v4
+vong 3) bo mo coi B + lan khai MES cu A 40 s sau (ban khai K sau B 39,86 s, truoc A 0,5 s) -> ca MO HO: khong sua,
+gan co mo_ho_ban_khai, chong gio van bat overlap.
 Dot bien core_50 (--check phai SAI): (m1) cua so sau 60 -> 59 s; (m2) cua so truoc 1 -> 0,5 s; (m3) bo uu tien form
 co ma ca; (m4) bo tach phan theo ban khai xen giua (ca g9: A, K1, B, K2 trong < 1 s); (m6) bo uu tien ban
-khai con song; (m8) bo buoc chon theo ban khai (B03v4, ca g11). Dot bien phia --check (m5): CAL_LINK_AFTER_SECS = 59 chi o check;
-(m9) bo buoc chon theo ban khai chi o check.
+khai con song; (m8) bo co mo ho (sua luon, B03v4 ca g11). Dot bien phia --check (m5): CAL_LINK_AFTER_SECS = 59 chi o
+check; (m9) bo co mo ho chi o check.
 (n) SET enable_nestloop = off cua phien kiem khong lot sang phien khac.
 
 Chay:  python tests/test_build_core_cal_fix_ghep.py   (tu thu muc Backend). Khong goi Groq / MES.
@@ -200,9 +201,9 @@ def docker_part():
         wc(7501, d, 12, d + " 03:00:00.000", " DELETED")
         a2(75100, d, d + " 03:00:00.500", d + " 03:00:00.520")
         wc(7502, d, 12, d + " 03:00:01.020")
-        # g11 (B03v4): bo B mo coi (01:00:00) roi 40 s sau MOT lan khai kieu MES cu (ban khai K 01:00:40.00 truoc doan
-        # A 0,5 s). K nam trong 60 s sau B va 1 s truoc A; A gan hon (0,5 s < 39,86 s) va o phia kia -> K chi cua A, B
-        # mo coi -> khai_lap_bo giu A (450 phut, nhu cua so 30 s cu)
+        # g11 (B03v4 vong 3): bo B mo coi (01:00:00) roi 40 s sau MOT lan khai kieu MES cu (ban khai K 01:00:40.00 truoc
+        # doan A 0,5 s). K nam trong 60 s sau B va 1 s truoc A: hai phia cach 40,36 s > 1 s -> ca mo ho, giu nguyen nhu
+        # MES (660 + 450 phut, chong gio)
         d = "2024-11-15"
         b3(76000, d, "01:00:00")
         wc(7600, d, 12, d + " 01:00:40.00")
@@ -288,9 +289,11 @@ def docker_part():
               % ([seg(74001), seg(74101)], line("2024-11-13")), keeps_a(74001, 74101, "2024-11-13"))
         check("(g10b) cach deu: id nho ' DELETED' (khoang trang = con song), id lon RUNNING -> giu A %s %s"
               % ([seg(75001), seg(75101)], line("2024-11-14")), keeps_a(75001, 75101, "2024-11-14"))
-        check("(g11) mo coi + lan khai MES cu 40 s sau -> ban khai cua phan gan hon, giu A %s %s"
-              % ([seg(76001), seg(76101)], line("2024-11-15")), keeps_a(76001, 76101, "2024-11-15"))
-        check("(g11) cal_fix_link dem phan mat ban khai >= 1 %r" % (link,), link is not None and len(link) == 5
+        check("(g11) mo coi + lan khai MES cu 40 s sau -> ca mo ho, khong sua, overlap %s %s"
+              % ([seg(76001), seg(76101)], line("2024-11-15")),
+              seg(76001) == "mo_ho_ban_khai|false" and seg(76101) == "mo_ho_ban_khai|false"
+              and line("2024-11-15") == "1110:1110:5:0:true")
+        check("(g11) cal_fix_link dem ca mo ho >= 1 %r" % (link,), link is not None and len(link) == 4
               and link[3] >= 1)
         check("(g12) 31/12 -> 01/01, ban khai sau 54,86 s qua nua dem -> ghep, giu A %s %s"
               % ([seg(77001), seg(77101)], line("2025-12-31")),
@@ -314,8 +317,8 @@ def docker_part():
             ("m4", [(" AND rc.n_rec = lag(rc.n_rec) OVER w", "")], "73001:"),
             ("m6", [("             w.i_state IS DISTINCT FROM 'DELETED' DESC, w.i_work_calendar_id",
                      "             w.i_work_calendar_id")], "66101:"),
-            # m8 (B03v4): bo buoc chon theo ban khai (moi phan giu ban khai rieng) -> g11 gop B + A
-            ("m8", [("    LEFT JOIN lnw l ON l.process_id", "    LEFT JOIN lnk l ON l.process_id")], "76001:"),
+            # m8 (B03v4 vong 3): bo co mo ho (sua luon nhu B03v3) -> g11 gop B + A thanh mot bo
+            ("m8", [("    WHERE t.span > interval '1 second'", "    WHERE false")], "76001:"),
         )
         for name, pairs, want in muts:
             dd = sql_dir(tmp, name, pairs)
@@ -348,15 +351,15 @@ def docker_part():
             bc._cal_fix_sql = orig
         check("(m7) check chuan hoa upper(trim) -> --check SAI %s" % [x[:300] for x in e],
               any("lech phep tinh lai doc lap luat sua lich" in x for x in e))
-        # (m9) B03v4 phia check: bo buoc phan phia kia gan hon lay mat ban khai -> check gop B + A cua g11, core khong
-        a9 = "CASE WHEN coalesce(tk.ms + tk.mt, 0) <= 1 THEN"
+        # (m9) B03v4 vong 3 phia check: bo co mo ho -> check gop B + A cua g11, core gan co
+        a9 = "HAVING max(tk.ms + tk.mt) > 1)"
         check("(m9) tim thay chuoi dot bien trong _cal_fix_sql", a9 in orig("FAC01"))
         try:
-            bc._cal_fix_sql = lambda f: orig(f).replace(a9, "CASE WHEN true THEN")
+            bc._cal_fix_sql = lambda f: orig(f).replace(a9, "HAVING false)")
             e = bc.check_db(db, "FAC01")
         finally:
             bc._cal_fix_sql = orig
-        check("(m9) check bo buoc chon theo ban khai -> --check SAI tai 76001 %s" % [x[:300] for x in e],
+        check("(m9) check bo co mo ho -> --check SAI tai 76001 %s" % [x[:300] for x in e],
               any("lech phep tinh lai doc lap luat sua lich" in x and "76001:" in x for x in e))
     finally:
         restore_env(saved)

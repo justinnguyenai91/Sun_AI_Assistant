@@ -47,10 +47,9 @@
 --    ghep truoc / sau: TMS lich cu 374 / 13.142, lich moi 0 / 15.389, DJVN 27 / 7.709) nen cua so KHONG chia theo doi
 --    MES. Uu tien ban khai co form chua dung ma ca, roi gan nhat, roi ban khai con song (khong DELETED), roi id nho.
 --    Mot ban khai bi phan hai phia cung chon (B03v4): khoang giua phan gan nhat hai phia <= 1 giay -> mot lan khai, giu
---    ca hai (g4, h1); > 1 giay -> phia truoc (ban khai ghi truoc phan, kieu thieu so) nhuong neu moi phan cua no con
---    ban khai chua ai chon (h5), khong thi phia sau nhuong (g11); phan nhuong chon lai MOT luot trong ban khai chua ai
---    chon, het -> mo coi. Bo = ban khai (hai phan cung ban khai la MOT lan khai); phan khong co ban khai la bo mo coi
---    rieng. Moi trang thai ban khai: bo cua ban khai da xoa khong co khung. Khung ca lay qua
+--    ca hai (g4, h1); > 1 giay -> ca MO HO (xem mo_ho_ban_khai). Bo = ban khai (hai phan cung ban khai la MOT lan
+--    khai); phan khong co ban khai la bo mo coi rieng. Moi trang thai ban khai: bo cua ban khai da xoa khong co khung.
+--    Khung ca lay qua
 --    work_form_id -> t_md_shift_info (i_work_form_id, i_code = ma ca) — KHONG suy tu ma ca. Khung that = gio bat dau
 --    khac gio ket thuc; khung 00:00-00:00 la khung chua cau hinh (form 25-30 DJVN).
 --  * khai_lap_bo (luat b): ca co >= 2 bo -> giu bo cua ban khai SAU CUNG co khung that, bo con lai (ban khai cu,
@@ -63,6 +62,9 @@
 --  * djvn_khung_0000 (luat c): bo con giu co khung 00:00-00:00 va dung 3 doan -> dung lai theo thu tu src_id vao
 --    khung chuan 12 gio: D001001/D001004 06:00-18:00 (nghi 10:00-10:30, 14:00-14:30), D001005/D001002 18:00-06:00
 --    (nghi 22:00-22:30, 02:00-02:30) = 660 phut (nhu SQL B31 01D). Ma ca khac / so doan khac 3 -> khong sua.
+--  * mo_ho_ban_khai (co, KHONG phai luat sua — B03v4 vong 3): ca co ban khai bi hai lan khai cach nhau > 1 giay cung
+--    nhan. Gio ghi khong du phan biet lan khai nao that, nen ca do giu nguyen nhu MES (khong luat nao, khong loai
+--    doan; chong gio thi core_55 van bat overlap), --check dem so ca. Raw 20/09, 24-25/09: 0 ca.
 --  * Doan khong thuoc luat nao: fixed_* = so goc dat len truc ngay san xuat, fix_rule NULL.
 --  * fixed_is_valid = khong bi loai VA fixed_minutes trong [0, 1440] — mau so OEE line (core_55) dung cot nay.
 -- --check tinh lai doc lap tung doan (SQL viet rieng) va so hai chieu; dem so ca theo fix_rule de thay MES con
@@ -135,74 +137,51 @@ WITH c0 AS (
            max(c1b.log_i) AS t1
     FROM c1b
     GROUP BY c1b.process_id, c1b.pf, c1b.wd_raw, c1b.date, c1b.shift, c1b.part
-), cnd AS (
-    -- Ung vien ban khai cua phan: ban ghi ngay TRUOC doan dau (<= 1 giay) hoac ngay SAU doan cuoi (<= 60 giay; raw
-    -- 20/09 DJVN cham toi 16,7 giay, TMS toi 30,33 giay). Hai phia deu co o CA HAI doi MES (do B03v4 vong 2 tren raw
-    -- 20/09, phan da ghep: TMS lich cu 374 truoc / 13.142 sau, lich moi 0 / 15.389; DJVN 27 / 7.709) nen khong chia cua
-    -- so theo doi MES duoc. Moi trang thai: phan cua ban khai da xoa phai noi vao ban khai do. Xep hang: form chua dung
-    -- ma ca (t_md_shift_info), roi gan nhat, roi ban khai con song (cach deu thi ban da xoa khong duoc lay lam khung chi
-    -- vi id nho), roi id nho. rk = 1 la lua chon dau; cac hang sau de phan phai nhuong chon lai (lnw).
-    SELECT p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid,
+), lnk AS (
+    -- Ban khai cua phan: ban ghi ngay TRUOC doan dau (<= 1 giay) hoac ngay SAU doan cuoi (<= 60 giay; raw 20/09 DJVN
+    -- cham toi 16,7 giay, TMS toi 30,33 giay). Hai phia deu co o CA HAI doi MES (raw 20/09, phan da ghep: TMS lich cu
+    -- 374 truoc / 13.142 sau, lich moi 0 / 15.389; DJVN 27 / 7.709) nen khong chia cua so theo doi MES duoc. Moi trang
+    -- thai: phan cua ban khai da xoa phai noi vao ban khai do. Uu tien form chua dung ma ca (t_md_shift_info), roi gan
+    -- nhat, roi ban khai con song (cach deu thi ban da xoa khong duoc lay lam khung chi vi id nho), roi id nho. Khong
+    -- ban khai nao -> mo coi.
+    SELECT DISTINCT ON (p.process_id, p.date, p.shift, p.part)
+           p.process_id, p.date, p.shift, p.part, w.i_work_calendar_id AS wid,
            greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1) AS dist,
-           (w.i_dte_log_i >= p.t1) AS k_sau,
-           row_number() OVER (PARTITION BY p.process_id, p.date, p.shift, p.part ORDER BY
-             EXISTS (SELECT 1 FROM public.t_md_shift_info x
-                     WHERE x.i_work_form_id = w.work_form_id AND x.work_form_factory_code = w.work_form_factory_code
-                       AND x.i_code = p.shift AND x.i_state <> 'DELETED') DESC,
-             greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1),
-             w.i_state IS DISTINCT FROM 'DELETED' DESC, w.i_work_calendar_id) AS rk
+           (w.i_dte_log_i >= p.t1) AS k_sau
     FROM pt p
     LEFT JOIN public.t_md_work_calendar w
            ON w.process_id = p.process_id AND w.pr_i_factory_code = p.pf AND w.work_date = p.wd_raw
           AND ((w.i_dte_log_i <= p.t0 AND w.i_dte_log_i >= p.t0 - interval '1 second')
                OR (w.i_dte_log_i >= p.t1 AND w.i_dte_log_i <= p.t1 + interval '60 seconds'))
-), lnk AS (
-    -- Lua chon dau cua moi phan (khong ban khai nao -> wid NULL, mo coi)
-    SELECT c.process_id, c.date, c.shift, c.part, c.wid, c.dist, c.k_sau
-    FROM cnd c
-    WHERE c.rk = 1
+    ORDER BY p.process_id, p.date, p.shift, p.part,
+             EXISTS (SELECT 1 FROM public.t_md_shift_info x
+                     WHERE x.i_work_form_id = w.work_form_id AND x.work_form_factory_code = w.work_form_factory_code
+                       AND x.i_code = p.shift AND x.i_state <> 'DELETED') DESC,
+             greatest(p.t0 - w.i_dte_log_i, w.i_dte_log_i - p.t1),
+             w.i_state IS DISTINCT FROM 'DELETED' DESC, w.i_work_calendar_id
 ), tc AS (
-    -- Moi phan chon rieng nen mot ban khai K co the bi hai lan khai cung nhan (reviewer B03v3, ca g11). span = khoang
+    -- Moi phan chon rieng nen mot ban khai K co the bi phan HAI PHIA cung chon (reviewer B03v3, ca g11). span = khoang
     -- giua phan gan nhat hai phia cua K (phan ma K ghi SAU no + phan ma K ghi TRUOC no), chia theo ca (mot ban khai
     -- sinh doan cho nhieu ca, tester B03v4 h3). NULL = chi mot phia (p2b: lan khai MES cham tach hai phan cung phia).
-    SELECT l.process_id, l.date, l.shift, l.part, l.wid, l.k_sau,
+    SELECT l.process_id, l.date, l.shift,
            min(l.dist) FILTER (WHERE l.k_sau) OVER k + min(l.dist) FILTER (WHERE NOT l.k_sau) OVER k AS span
     FROM lnk l
+    WHERE l.wid IS NOT NULL
     WINDOW k AS (PARTITION BY l.process_id, l.date, l.shift, l.wid)
-), alt AS (
-    -- Ban khai thay the cua phan: ung vien hang cao nhat ma CHUA phan nao cung ca chon (mot luot, khong day chuyen)
-    SELECT DISTINCT ON (c.process_id, c.date, c.shift, c.part) c.process_id, c.date, c.shift, c.part, c.wid
-    FROM cnd c
-    WHERE c.wid IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM lnk h WHERE h.process_id = c.process_id AND h.date = c.date AND h.shift = c.shift
-                                               AND h.wid = c.wid)
-    ORDER BY c.process_id, c.date, c.shift, c.part, c.rk
-), tn AS (
-    -- truoc_nhuong: MOI phan phia truoc cua K (K ghi truoc phan — kieu thieu so, raw 20/09 401 phan so voi 36.240
-    -- kieu sau) con ban khai thay the
-    SELECT t.process_id, t.date, t.shift, t.part, t.wid, t.k_sau, t.span, a.wid AS alt_wid,
-           bool_and(a.wid IS NOT NULL) FILTER (WHERE NOT t.k_sau)
-               OVER (PARTITION BY t.process_id, t.date, t.shift, t.wid) AS truoc_nhuong
+), mh AS (
+    -- B03v4 vong 3: span <= 1 giay (= CAL_BATCH_GAP_SECS) -> K xen giua MOT lan khai (g4; h1: 0,03 / 0,07 s), giu ca
+    -- hai phia nhu mot bo. Lon hon -> ca MO HO: gio ghi khong du phan biet lan khai nao la that (tester B03v4 vong 2:
+    -- khong luat nhuong/chon lai nao dung ca h5 lan t1a), nen KHONG sua ca do — chi gan co mo_ho_ban_khai de --check
+    -- dem. Raw 20/09, 24-25/09: 0 ca (0 ban khai bi hai phia cung chon, ke ca <= 1 giay).
+    SELECT DISTINCT t.process_id, t.date, t.shift
     FROM tc t
-    LEFT JOIN alt a ON a.process_id = t.process_id AND a.date = t.date AND a.shift = t.shift AND a.part = t.part
-), lnw AS (
-    -- B03v4 vong 2: span <= 1 giay (= CAL_BATCH_GAP_SECS) -> K xen giua MOT lan khai (g4; h1: 0,03 / 0,07 s), giu ca
-    -- hai phia. span > 1 giay -> hai lan khai tranh K, mot phia nhuong va chon lai trong alt (het -> mo coi):
-    -- phia truoc nhuong neu moi phan cua no con ban khai khac (h5: lan khai B ghi 0,5 s sau K_A cua A nhung co ban khai
-    -- rieng K_B 7,48 s sau B -> A giu K_A, B lay K_B), khong thi phia sau nhuong (g11: bo mo coi B 39,86 s truoc K,
-    -- lan khai MES cu A 0,5 s sau K khong con ban khai nao -> B mo coi). KHONG dung "phia xa nhuong": o h5 phia xa la A,
-    -- A se lay K_B (da xoa, khong khung) va bi loai.
-    SELECT t.process_id, t.date, t.shift, t.part,
-           CASE WHEN t.span IS NULL OR t.span <= interval '1 second' THEN t.wid
-                WHEN t.k_sau = coalesce(t.truoc_nhuong, false) THEN t.wid
-                ELSE t.alt_wid END AS wid
-    FROM tn t
+    WHERE t.span > interval '1 second'
 ), c2 AS (
     -- Bo = ban khai (cac phan cung mot ban khai la MOT lan khai, tester B03v3: p2b); phan mo coi la bo rieng (so am)
     SELECT c1b.rid, c1b.src_id, c1b.process_id, c1b.date, c1b.shift, c1b.log_i, c1b.vs, c1b.ve,
            coalesce(l.wid, -c1b.part) AS batch
     FROM c1b
-    LEFT JOIN lnw l ON l.process_id = c1b.process_id AND l.date = c1b.date AND l.shift = c1b.shift
+    LEFT JOIN lnk l ON l.process_id = c1b.process_id AND l.date = c1b.date AND l.shift = c1b.shift
                    AND l.part = c1b.part
 ), bat AS (
     SELECT c2.process_id, c2.date, c2.shift, c2.batch, count(*) AS n
@@ -223,19 +202,21 @@ WITH c0 AS (
           AND si.work_form_factory_code = w.work_form_factory_code AND si.i_code = b.shift AND si.i_state <> 'DELETED'
     ) k ON true
 ), keep AS (
-    -- Luat b: ca co >= 2 bo -> bo cua ban khai sau cung co khung that
+    -- Luat b: ca co >= 2 bo -> bo cua ban khai sau cung co khung that. Ca mo ho (mh) khong sua: khong biet bo nao that
     SELECT DISTINCT ON (f.process_id, f.date, f.shift) f.process_id, f.date, f.shift, f.batch AS keep_batch
     FROM fr f
     WHERE f.frame_real AND f.n_batches > 1
+      AND NOT EXISTS (SELECT 1 FROM mh WHERE mh.process_id = f.process_id AND mh.date = f.date AND mh.shift = f.shift)
     ORDER BY f.process_id, f.date, f.shift, f.wt DESC, f.batch DESC
 ), c3 AS (
     SELECT c2.rid, c2.process_id, c2.date, c2.shift, c2.vs, c2.ve,
            (k.keep_batch IS NOT NULL) AS dup_fixed,
            (k.keep_batch IS NOT NULL AND c2.batch <> k.keep_batch) AS excluded,
-           fr.frame_0000, fr.n AS batch_n,
+           fr.frame_0000, fr.n AS batch_n, (m.process_id IS NOT NULL) AS mo_ho,
            row_number() OVER (PARTITION BY c2.process_id, c2.date, c2.shift, c2.batch ORDER BY c2.src_id, c2.rid) AS pos
     FROM c2
     LEFT JOIN keep k ON k.process_id = c2.process_id AND k.date = c2.date AND k.shift = c2.shift
+    LEFT JOIN mh m ON m.process_id = c2.process_id AND m.date = c2.date AND m.shift = c2.shift
     -- LEFT: doan thieu process/ngay/ca (raw 20/09: 0) khong noi duoc bo nao nhung van la mot dong cua bang
     LEFT JOIN fr ON fr.process_id = c2.process_id AND fr.date = c2.date AND fr.shift = c2.shift
                 AND fr.batch = c2.batch
@@ -250,7 +231,9 @@ WITH c0 AS (
                                        (time '22:30', time '06:00')))
 ), c4 AS (
     SELECT c3.rid, c3.excluded,
-           CASE WHEN c3.excluded THEN 'khai_lap_bo'
+           -- Ca mo ho: giu nguyen doan nhu MES (khong luat nao, ke ca a/c), chi gan co
+           CASE WHEN c3.mo_ho THEN 'mo_ho_ban_khai'
+                WHEN c3.excluded THEN 'khai_lap_bo'
                 WHEN pa.process_id IS NOT NULL THEN 'tms_d001005_2024'
                 WHEN c3.frame_0000 AND c3.batch_n = 3 AND c3.shift IN ('D001001', 'D001004', 'D001002', 'D001005')
                      THEN 'djvn_khung_0000'

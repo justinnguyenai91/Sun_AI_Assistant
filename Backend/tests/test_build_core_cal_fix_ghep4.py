@@ -1,20 +1,19 @@
 # -*- coding: utf-8 -*-
-"""B03v4 — tester doc lap: buoc `lnw` (ban khai bi phan hai phia cung chon; chia theo ca). Vong 2: khoang giua hai
-phia <= CAL_BATCH_GAP_SECS giu ca hai; lon hon -> phia truoc nhuong neu moi phan cua no con ban khai chua ai chon, khong
-thi phia sau nhuong; phan nhuong chon lai mot luot.
+"""B03v4 — tester doc lap: ban khai bi phan hai phia cung chon (chia theo ca). Vong 3 (dieu phoi quyet, bo luat
+nhuong / chon lai): khoang giua hai phia <= CAL_BATCH_GAP_SECS -> mot lan khai, giu ca hai; lon hon -> ca MO HO, KHONG
+sua (fix_rule = mo_ho_ban_khai, excluded = false, so goc dat len truc ngay; chong gio thi overlap van bat).
 
-Ca khang dinh (dung hanh vi mong muon, khong khoa hanh vi sai):
+Ca khang dinh:
   (h1) ban khai xen giua MOT bo, KHONG cach deu (s1 .00, s2 .30, K .33, s3 .40 — khoang 0,03 / 0,07 s): van la mot
-       bo, khong loai doan nao (g4 chi dat vi cach deu dung 0,05 s).
+       bo, khong loai doan nao, khong mo ho.
+  (h2) hai lan khai khac nhau cach deu 0,8 s quanh K (hai phia cach 1,6 s > 1 s) -> ca mo ho, khong sua.
   (h3) mot ban khai (form 18 co D001001 + D001002) sinh doan cho hai ca: ca D001001 phan TRUOC K 4,86 s, ca D001002
-       phan SAU K 0,3 s -> moi ca giu K (chia theo ca); ca D001001 co bo mo coi cu -> bi loai, giu bo co K.
+       phan SAU K 0,3 s -> moi ca chi mot phia (chia theo ca), khong mo ho; ca D001001 co bo mo coi cu -> bi loai.
   (h4) lan khai MES cham tach hai phan CUNG PHIA (truoc K), qua nua dem 31/12/2023 -> 01/01/2024 -> mot bo, khong sua.
-  (h5) ban khai K_A cua lan khai that A (song, form 16) nam 0,5 s TRUOC lan khai B (ban khai rieng K_B DA XOA, 7,48 s
-       sau B): dung = giu A (660 phut), loai B.
-Ca ghi nhan (in ra, khong tinh loi): (h2) hai lan khai khac nhau cach deu 0,8 s quanh K (vong 2: tach hai bo).
-Dot bien (--check phai SAI): (m10) core "phia sau luon nhuong" (= "phia xa nhuong" o h5) — h5; (m11) cung dot bien do
-chi o check; (m12) core bo chia theo ca — h3; (m13) check bo chia theo ca — h3; (m14) core bo nguong 1 s — h1;
-(m15) check bo nguong 1 s — h1.
+  (h5) ban khai K_A cua lan khai A nam 0,5 s TRUOC lan khai B (A cach K_A 11,86 s) -> ca mo ho, khong sua (vong 2 da
+       thu "phia truoc nhuong" — sai im lang o t1a/t1b cua tester, xem ghep4b).
+Dot bien (--check phai SAI): (m10) core bo co mo ho (sua luon) — h5; (m11) cung dot bien do chi o check; (m12) core bo
+chia theo ca — h3; (m13) check bo chia theo ca — h3; (m14) core bo nguong 1 s — h1; (m15) check bo nguong 1 s — h1.
 
 Chay:  python tests/test_build_core_cal_fix_ghep4.py   (tu thu muc Backend). Khong goi Groq / MES.
 Container tam `sun_test_<ngau nhien>` (docker rm -f -v dung ten do); thu muc tam mkdtemp xoa qua dung bien do.
@@ -149,8 +148,10 @@ def docker_part():
         check("(h1) K xen giua mot bo khong cach deu (0,03/0,07 s) -> mot bo, khong loai %s %s"
               % (segs, line("2024-10-01")),
               segs == ["-|false"] * 3 and line("2024-10-01") == "660:660:3:0:false")
-        print("  (h2 ghi nhan) hai lan khai cach deu 0,8 s quanh K: %s %s"
-              % ([seg(82001), seg(82101)], line("2024-10-02")))
+        segs = [seg(i) for i in (82001, 82002, 82003, 82101, 82102)]
+        check("(h2) hai lan khai cach deu 0,8 s quanh K -> ca mo ho, khong sua, overlap %s %s"
+              % (segs, line("2024-10-02")),
+              segs == ["mo_ho_ban_khai|false"] * 5 and line("2024-10-02") == "1110:1110:5:0:true")
         check("(h3) ca D001001: bo co K giu, bo mo coi cu loai %s %s" % ([seg(83001), seg(83101)], line("2024-10-03")),
               seg(83001) == "khai_lap_bo|true" and seg(83101) == "khai_lap_bo|false"
               and line("2024-10-03").startswith("660:"))
@@ -159,27 +160,18 @@ def docker_part():
         segs = [seg(i) for i in (84001, 84002, 84003)]
         check("(h4) hai phan cung phia qua nua dem 31/12 -> mot bo %s %s" % (segs, line("2023-12-31")),
               segs == ["-|false"] * 3 and line("2023-12-31") == "660:660:3:0:false")
-        check("(h5) K_A cua lan khai that A nam 0,5 s truoc B (K_B da xoa) -> giu A, loai B %s %s"
-              % ([seg(85001), seg(85101)], line("2024-10-05")),
-              seg(85001) == "khai_lap_bo|false" and seg(85101) == "khai_lap_bo|true"
-              and line("2024-10-05").startswith("660:"))
+        segs = [seg(i) for i in (85001, 85002, 85003, 85101, 85102)]
+        check("(h5) K_A nam 0,5 s truoc lan khai B -> ca mo ho, khong sua, overlap %s %s" % (segs, line("2024-10-05")),
+              segs == ["mo_ho_ban_khai|false"] * 5 and line("2024-10-05") == "1110:1110:5:0:true")
+        amb = st.get("cal_fix_ambig")
+        check("(mh) --check dem ca mo ho (h2, h5) = 2 ca / 10 doan %r, link %r" % (amb, st.get("cal_fix_link")),
+              amb == (2, 10) and (st.get("cal_fix_link") or (0,) * 4)[3] == 2)
 
-        # Ghi nhan: hanh vi B03v3 (bo buoc lnw) tren h1 / h5, de so sanh
-        dd = sql_dir(tmp, "b03v3", [("    LEFT JOIN lnw l ON l.process_id", "    LEFT JOIN lnk l ON l.process_id")])
-        bc.build_db(db, "FAC01", sql_dir=dd)
-        print("  (ghi nhan B03v3) h1 %s %s | h5 %s %s" % ([seg(i) for i in (81001, 81002, 81003)], line("2024-10-01"),
-                                                         [seg(85001), seg(85101)], line("2024-10-05")))
-        bc.build_db(db, "FAC01")
-        m10 = [("WHEN t.k_sau = coalesce(t.truoc_nhuong, false) THEN t.wid",
-                "WHEN t.k_sau = false THEN t.wid")]
-        dd = sql_dir(tmp, "m10_ghi", m10)
-        bc.build_db(db, "FAC01", sql_dir=dd)
-        print("  (ghi nhan 'phia sau / phia xa nhuong') h5 %s %s" % ([seg(85001), seg(85101)], line("2024-10-05")))
         muts = (
-            ("m10", m10, "85001:"),
+            ("m10", [("    WHERE t.span > interval '1 second'", "    WHERE false")], "82001:"),
             ("m12", [("WINDOW k AS (PARTITION BY l.process_id, l.date, l.shift, l.wid)",
                       "WINDOW k AS (PARTITION BY l.process_id, l.date, l.wid)")], "83101:"),
-            ("m14", [("t.span <= interval '1 second'", "t.span <= interval '0 second'")], "81001:"),
+            ("m14", [("t.span > interval '1 second'", "t.span > interval '0 second'")], "81001:"),
         )
         for name, pairs, want in muts:
             dd = sql_dir(tmp, name, pairs)
@@ -190,13 +182,14 @@ def docker_part():
                   bool(hit) and any(want in x for x in hit))
         bc.build_db(db, "FAC01")
         orig = bc._cal_fix_sql
-        m11 = [("WHEN b.sau <> tk.tr_nh THEN t.wid", "WHEN b.sau THEN t.wid")]
-        m13 = [("tk AS (SELECT b.pid, b.d, b.sh, b.wid,", "tk AS (SELECT b.pid, b.d, b.wid,"),
-               ("WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, b.sh, b.wid", "WHERE b.wid IS NOT NULL GROUP BY b.pid, "
-                "b.d, b.wid"),
-               ("AND tk.sh = b.sh ", "")]
-        m15 = [("CASE WHEN coalesce(tk.ms + tk.mt, 0) <= 1 THEN", "CASE WHEN coalesce(tk.ms + tk.mt, 0) <= 0 THEN")]
-        for name, pairs, want in (("m11", m11, "85001:"), ("m13", m13, "83101:"), ("m15", m15, "81001:")):
+        m11 = [("HAVING max(tk.ms + tk.mt) > 1)", "HAVING false)")]
+        # Bo chia theo ca: moi ca cua (process, ngay) gom khoang cach cua ban khai tren MOI ca
+        m13 = [("tk AS (SELECT b.pid, b.d, b.sh, min(", "tk AS (SELECT b.pid, b.d, s2.sh, min("),
+               ("FROM bk b WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, b.sh, b.wid)",
+                "FROM bk b JOIN (SELECT DISTINCT pid, d, sh FROM bk) s2 ON s2.pid = b.pid AND s2.d = b.d "
+                "WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, s2.sh, b.wid)")]
+        m15 = [("HAVING max(tk.ms + tk.mt) > 1)", "HAVING max(tk.ms + tk.mt) > 0)")]
+        for name, pairs, want in (("m11", m11, "82001:"), ("m13", m13, "83101:"), ("m15", m15, "81001:")):
             s0 = orig("FAC01")
             for a, _ in pairs:
                 check("(%s) tim thay %r trong _cal_fix_sql" % (name, a), a in s0)

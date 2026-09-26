@@ -99,6 +99,8 @@ UNIT = [
     ("Sửa lịch trong kho — kiểm thử độc lập vòng 2 (biên cửa sổ ghép, đột biến)", ["tests/test_build_core_cal_fix_ghep.py"], "docker"),
     ("Sửa lịch trong kho — bản khai bị phần hai phía cùng chọn (B03v4)", ["tests/test_build_core_cal_fix_ghep4.py"],
      "docker"),
+    ("Sửa lịch trong kho — kiểm thử độc lập B03v4 vòng 2 (ca mơ hồ bản khai — không sửa)",
+     ["tests/test_build_core_cal_fix_ghep4b.py"], "docker"),
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),

@@ -167,10 +167,13 @@ LINE_MIN_ROUND = 6
 # 3 doan sai cua form 11 (TMS 2024) dung lai 18:00-06:00; djvn_khung_0000 = bo sinh tu khung 00:00-00:00 dung lai
 # theo khung chuan 12 gio.
 CAL_FIX_RULES = ("khai_lap_bo", "tms_d001005_2024", "djvn_khung_0000")
+# B03v4 vong 3: gia tri fix_rule duy nhat KHONG phai luat sua — co cua ca mo ho (ban khai bi hai lan khai cach nhau
+# > CAL_BATCH_GAP_SECS cung nhan). Gio ghi khong du phan biet lan khai nao that nen ca do giu nguyen nhu MES, chi dem.
+CAL_AMBIG_RULE = "mo_ho_ban_khai"
 # Chi dung cho phep tinh lai DOC LAP o --check (core_50 viet hang rieng trong SQL): hai doan cung ca ghi cach nhau QUA
 # so giay nay la hai lan MES sinh lich khac nhau (raw 20/09, do lai B03v4: trong mot lan <= 0,41 giay TMS / 0,17 giay
 # DJVN, giua hai lan >= 10,18 giay TMS / >= 3,96 giay DJVN). Cung la nguong B03v4 cho ban khai bi phan hai phia cung
-# chon: khoang giua hai phan <= nguong -> ban khai xen giua MOT lan khai, giu ca hai.
+# chon: khoang giua hai phan <= nguong -> ban khai xen giua MOT lan khai, giu ca hai; qua nguong -> ca mo ho.
 CAL_BATCH_GAP_SECS = 1
 # Ban khai cua mot phan doan: ghi truoc doan dau toi da / sau doan cuoi toi da nay giay (raw 20/09 DJVN khai hang loat
 # cham toi 16,7 giay, TMS toi 30,33 giay — 30 giay cu de mo coi 6 phan TMS, tester B03v3 vong 2). Hai phia gap o ca
@@ -1840,10 +1843,9 @@ def _cal_fix_sql(factory: str) -> str:
     CAL_FILTER / FACT_DATE; CTE cuoi `fx` (id, pid, pf, d, sh, wt, rt, ok, rule, excl, fs, fe, fm, frm, fok). Viet khac
     core: loc DELETED bang NOT IN trong CTE MATERIALIZED truoc ::date, moc go-live la chu DATE '...', phan doan theo epoch
     giay (CAL_BATCH_GAP_SECS) + ban khai gan nhat truoc doan (core: dem so ban khai), ban khai cua phan bang row_number
-    tren khoang cach giay (CAL_LINK_BEFORE_SECS / CAL_LINK_AFTER_SECS; core: row_number tren interval), ban khai hai
-    phia tranh nhau giai bang GROUP BY theo ban khai + ung vien thay the min(rk) (core: cua so FILTER + DISTINCT ON
-    NOT EXISTS), form co ma ca qua
-    bang dem (core: EXISTS), khung bang count FILTER (core: bool_or),
+    tren khoang cach giay (CAL_LINK_BEFORE_SECS / CAL_LINK_AFTER_SECS; core: DISTINCT ON tren interval), ca mo ho (ban
+    khai hai phia cach > CAL_BATCH_GAP_SECS) bang GROUP BY theo ban khai roi theo ca (core: cua so FILTER), form co ma
+    ca qua bang dem (core: EXISTS), khung bang count FILTER (core: bool_or),
     mau form 11 bang chuoi gio noi lai (core: so tung cap), gio VN bang make_interval + mod epoch (core: cong time),
     khung chuan tu CAL_STD_SLOTS (core: VALUES trong SQL)."""
     d = go_live_date(factory)
@@ -1883,27 +1885,13 @@ def _cal_fix_sql(factory: str) -> str:
         "AND (extract(epoch FROM pt.t0 - cw.i_dte_log_i) BETWEEN 0 AND {before} "
         "OR extract(epoch FROM cw.i_dte_log_i - pt.t1) BETWEEN 0 AND {after}) "
         "LEFT JOIN fs ON fs.form = cw.work_form_id AND fs.formf = cw.work_form_factory_code AND fs.sh = pt.sh), "
-        "bk1 AS (SELECT bk0.* FROM bk0 WHERE bk0.rk = 1), "
-        # B03v4 vong 2: ban khai bi phan hai phia cung chon. Khoang giua phan gan nhat hai phia (giay) <= {gap} -> mot
-        # lan khai, giu ca hai; lon hon -> phia truoc nhuong neu MOI phan phia truoc con ung vien chua phan nao cung ca
-        # chon, khong thi phia sau nhuong; phan nhuong lay ung vien do (het -> mo coi). Viet khac core: tap da chon bang
-        # DISTINCT + anti-join LEFT JOIN IS NULL, ung vien thay the bang min(rk) GROUP BY noi lai (core: DISTINCT ON +
-        # NOT EXISTS), khoang cach va "moi phan con thay the" bang GROUP BY theo ban khai (core: cua so FILTER,
-        # bool_and). Moi buoc la hash join; EXISTS tuong quan tren CTE la n^2 — TMS raw 20/09 qua CHECK_STATEMENT_TIMEOUT.
-        # wid0 = lua chon dau, chi de dem
-        "chon AS (SELECT DISTINCT pid, d, sh, wid FROM bk1 WHERE wid IS NOT NULL), "
-        "thay0 AS (SELECT bk0.pid, bk0.d, bk0.sh, bk0.ph, min(bk0.rk) AS rk FROM bk0 LEFT JOIN chon ch "
-        "ON ch.pid = bk0.pid AND ch.d = bk0.d AND ch.sh = bk0.sh AND ch.wid = bk0.wid "
-        "WHERE bk0.wid IS NOT NULL AND ch.wid IS NULL GROUP BY bk0.pid, bk0.d, bk0.sh, bk0.ph), "
-        "thay AS (SELECT bk0.pid, bk0.d, bk0.sh, bk0.ph, bk0.wid FROM bk0 JOIN thay0 USING (pid, d, sh, ph, rk)), "
-        "tk AS (SELECT b.pid, b.d, b.sh, b.wid, min(b.kc) FILTER (WHERE b.sau) AS ms, "
-        "min(b.kc) FILTER (WHERE NOT b.sau) AS mt, count(*) FILTER (WHERE NOT b.sau AND t.wid IS NULL) = 0 AS tr_nh "
-        "FROM bk1 b LEFT JOIN thay t ON t.pid = b.pid AND t.d = b.d AND t.sh = b.sh AND t.ph = b.ph "
-        "WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, b.sh, b.wid), "
-        "bk AS (SELECT b.pid, b.d, b.sh, b.ph, b.n_dung, b.wid AS wid0, CASE WHEN coalesce(tk.ms + tk.mt, 0) <= {gap} "
-        "THEN b.wid WHEN b.sau <> tk.tr_nh THEN t.wid ELSE b.wid END AS wid FROM bk1 b "
-        "LEFT JOIN tk ON tk.pid = b.pid AND tk.d = b.d AND tk.sh = b.sh AND tk.wid = b.wid "
-        "LEFT JOIN thay t ON t.pid = b.pid AND t.d = b.d AND t.sh = b.sh AND t.ph = b.ph), "
+        "bk AS (SELECT bk0.* FROM bk0 WHERE bk0.rk = 1), "
+        # B03v4 vong 3: ban khai bi phan hai phia cung chon (trong mot ca). Khoang giua phan gan nhat hai phia (giay)
+        # <= {gap} -> mot lan khai, giu ca hai; lon hon -> ca mo ho, khong sua. Viet khac core: GROUP BY theo ban khai
+        # tren epoch giay (core: cua so FILTER tren interval)
+        "tk AS (SELECT b.pid, b.d, b.sh, min(b.kc) FILTER (WHERE b.sau) AS ms, min(b.kc) FILTER (WHERE NOT b.sau) AS mt "
+        "FROM bk b WHERE b.wid IS NOT NULL GROUP BY b.pid, b.d, b.sh, b.wid), "
+        "mh AS (SELECT tk.pid, tk.d, tk.sh FROM tk GROUP BY tk.pid, tk.d, tk.sh HAVING max(tk.ms + tk.mt) > {gap}), "
         # Bo = ban khai; phan mo coi la bo rieng (so am)
         "w2b AS (SELECT w2.*, coalesce(bk.wid, -1 - w2.ph) AS bo FROM w2 JOIN bk ON bk.pid = w2.pid AND bk.d = w2.d "
         "AND bk.sh = w2.sh AND bk.ph = w2.ph), "
@@ -1919,17 +1907,21 @@ def _cal_fix_sql(factory: str) -> str:
         "cw.i_dte_log_i), "
         "kh2 AS (SELECT kh.*, count(*) OVER (PARTITION BY kh.pid, kh.d, kh.sh) AS nbo, row_number() OVER (PARTITION BY "
         "kh.pid, kh.d, kh.sh ORDER BY kh.thatt DESC, kh.wlog DESC NULLS LAST, kh.bo DESC) AS thu FROM kh), "
-        "giu AS (SELECT pid, d, sh, bo FROM kh2 WHERE nbo > 1 AND thatt AND thu = 1), "
+        "giu AS (SELECT kh2.pid, kh2.d, kh2.sh, kh2.bo FROM kh2 LEFT JOIN mh ON mh.pid = kh2.pid AND mh.d = kh2.d "
+        "AND mh.sh = kh2.sh WHERE kh2.nbo > 1 AND kh2.thatt AND kh2.thu = 1 AND mh.pid IS NULL), "
         "w3 AS (SELECT w2.*, kh2.nseg, (kh2.khong AND NOT kh2.thatt) AS z, (g.pid IS NOT NULL) AS lap, "
+        "(m.pid IS NOT NULL) AS mo, "
         "(g.pid IS NOT NULL AND g.bo <> w2.bo) AS loai, "
         "w2.st + make_interval(hours => CASE WHEN w2.utc THEN {tz} ELSE 0 END) AS vst, "
         "w2.et + make_interval(hours => CASE WHEN w2.utc THEN {tz} ELSE 0 END) AS vet "
         "FROM w2b w2 LEFT JOIN kh2 ON kh2.pid = w2.pid AND kh2.d = w2.d AND kh2.sh = w2.sh AND kh2.bo = w2.bo "
-        "LEFT JOIN giu g ON g.pid = w2.pid AND g.d = w2.d AND g.sh = w2.sh), "
+        "LEFT JOIN giu g ON g.pid = w2.pid AND g.d = w2.d AND g.sh = w2.sh "
+        "LEFT JOIN mh m ON m.pid = w2.pid AND m.d = w2.d AND m.sh = w2.sh), "
         "pa AS (SELECT pid, d, sh FROM w3 WHERE NOT loai AND sh = 'D001005' GROUP BY pid, d, sh HAVING "
         "count(*) = 3 AND string_agg(left(vst::text, 5) || '-' || left(vet::text, 5), '|' ORDER BY vst, vet) "
         "= '14:45-22:30|18:00-14:45|22:30-06:00'), "
-        "w4 AS (SELECT w3.*, CASE WHEN w3.loai THEN 'khai_lap_bo' WHEN pa.pid IS NOT NULL THEN 'tms_d001005_2024' "
+        "w4 AS (SELECT w3.*, CASE WHEN w3.mo THEN {mo} WHEN w3.loai THEN 'khai_lap_bo' "
+        "WHEN pa.pid IS NOT NULL THEN 'tms_d001005_2024' "
         "WHEN w3.z AND w3.nseg = 3 AND w3.sh IN ('D001001', 'D001004', 'D001002', 'D001005') THEN 'djvn_khung_0000' "
         "WHEN w3.lap THEN 'khai_lap_bo' END AS rule, "
         "CASE WHEN pa.pid IS NOT NULL THEN CASE left(w3.vst::text, 5) WHEN '14:45' THEN 1 WHEN '22:30' THEN 2 "
@@ -1951,7 +1943,7 @@ def _cal_fix_sql(factory: str) -> str:
         "fx AS (SELECT w6.*, coalesce(NOT w6.excl AND w6.fm >= 0 AND w6.fm <= 1440, false) AS fok FROM w6)"
         .format(since=since, gap=CAL_BATCH_GAP_SECS, tz=VN_UTC_HOURS, before=CAL_LINK_BEFORE_SECS,
                 after=CAL_LINK_AFTER_SECS,
-                slots=", ".join("(%d, %d, %d, %d)" % s for s in CAL_STD_SLOTS)))
+                slots=", ".join("(%d, %d, %d, %d)" % s for s in CAL_STD_SLOTS), mo=lr._lit(CAL_AMBIG_RULE)))
 
 
 def _cal_fix_keys_sql(factory: str) -> str:
@@ -1975,7 +1967,8 @@ def _cal_fix_check(db: str, stats, factory: str) -> list:
     """B03v3 — luat sua lich trong kho. SAI khi: fix_rule ngoai CAL_FIX_RULES; lech phep tinh lai doc lap tung doan;
     ca da sua (co doan fix_rule) con doan dung duoc vuot 06:00 hom sau hoac con hai doan dung duoc chong gio (tren
     fixed_start_at/fixed_end_at). Log: so ca da sua theo tung fix_rule (MES con sinh loi khong), so doan bi loai, va
-    so ca CHUA sua con vuot 06:00 / chong gio (tinh trang lich MES, chi dem)."""
+    so ca CHUA sua con vuot 06:00 / chong gio (tinh trang lich MES, chi dem). B03v4 vong 3: ca mo ho (CAL_AMBIG_RULE)
+    khong sua nen khong tinh la "ca da sua"; chi dem va log vai ca de nguoi xem."""
     errs = []
     t = CAL_TABLE
     rules = {}
@@ -1984,7 +1977,7 @@ def _cal_fix_check(db: str, stats, factory: str) -> list:
                      "OR excluded GROUP BY fix_rule ORDER BY 1" % (SCHEMA, t), db):
         name, n_ca, n_seg, n_ex = row.split("|")
         rules[name] = (int(n_ca), int(n_seg), int(n_ex))
-    odd = sorted(set(rules) - set(CAL_FIX_RULES))
+    odd = sorted(set(rules) - set(CAL_FIX_RULES) - {CAL_AMBIG_RULE})
     if odd:
         errs.append("%s co fix_rule la: %s" % (t, ", ".join(odd)))
     rows = _psql(CAL_CHECK_PLAN + _cal_fix_keys_sql(factory), db)
@@ -2000,28 +1993,35 @@ def _cal_fix_check(db: str, stats, factory: str) -> list:
     # Truc ngay san xuat: doan dung duoc phai ket thuc truoc 06:00 hom sau; chong gio xet tren cung truc
     r = _psql("WITH s AS (SELECT src_id, process_id, date, shift, fixed_start_at AS fs, fixed_end_at AS fe, "
               "fixed_end_at > date + time '06:00' + interval '1 day' AS vuot FROM {s}.{t} WHERE fixed_is_valid), "
-              "fc AS (SELECT DISTINCT process_id, date, shift FROM {s}.{t} WHERE fix_rule IS NOT NULL), "
+              "fc AS (SELECT DISTINCT process_id, date, shift FROM {s}.{t} WHERE fix_rule <> {mo}), "
               "v AS (SELECT DISTINCT process_id, date, shift FROM s WHERE vuot), "
               "o AS (SELECT DISTINCT a.process_id, a.date, a.shift FROM s a JOIN s b ON b.process_id = a.process_id "
               "AND b.date = a.date AND b.shift = a.shift AND b.src_id > a.src_id WHERE a.fs < b.fe AND b.fs < a.fe) "
               "SELECT (SELECT count(*) FROM v) || '|' || (SELECT count(*) FROM v JOIN fc USING (process_id, date, shift)) "
               "|| '|' || (SELECT count(*) FROM o) || '|' || (SELECT count(*) FROM o JOIN fc USING (process_id, date, shift))"
-              .format(s=SCHEMA, t=t), db)[0].split("|")
+              .format(s=SCHEMA, t=t, mo=lr._lit(CAL_AMBIG_RULE)), db)[0].split("|")
     cross, cross_fixed, ov, ov_fixed = (int(x) for x in r)
     if cross_fixed:
         errs.append("%s %d ca da sua con doan vuot 06:00 hom sau" % (t, cross_fixed))
     if ov_fixed:
         errs.append("%s %d ca da sua con doan chong gio" % (t, ov_fixed))
     # Ghep phan doan <-> ban khai (tester B03v3): phan khong co ban khai nao trong cua so, va phan co >= 2 ban khai cung
-    # form chua ma ca trong cua so (chon theo khoang cach — mo ho, can xem neu lai la ca khai lap), va phan phai nhuong
-    # ban khai cho phan phia ben kia (B03v4): khong con ban khai nao (mo coi, g11) / lay ban khai khac (h5)
+    # form chua ma ca trong cua so (chon theo khoang cach — can xem neu lai la ca khai lap), va ca mo ho B03v4 (ban khai
+    # bi hai lan khai cach > CAL_BATCH_GAP_SECS cung nhan — tinh lai tu raw, khong doc cot fix_rule)
     r = _psql(CAL_CHECK_PLAN + "WITH " + _cal_fix_sql(factory) + " SELECT count(*) || '|' || count(*) FILTER (WHERE "
-              "wid0 IS NULL) || '|' || count(*) FILTER (WHERE n_dung > 1) || '|' || count(*) FILTER (WHERE wid0 IS NOT "
-              "NULL AND wid IS NULL) || '|' || count(*) FILTER (WHERE wid <> wid0) FROM bk", db)[0].split("|")
+              "wid IS NULL) || '|' || count(*) FILTER (WHERE n_dung > 1) || '|' || (SELECT count(*) FROM mh) FROM bk",
+              db)[0].split("|")
     link = tuple(int(x) for x in r)
-    log.info("  %s ghep phan doan <-> ban khai: %d phan, %d khong ghep duoc (mo coi), %d mo ho (>= 2 ban khai co ma ca), "
-             "%d nhuong ban khai cho phan phia ben kia roi khong con ban khai nao (mo coi), %d nhuong roi lay ban khai "
-             "khac", t, *link)
+    log.info("  %s ghep phan doan <-> ban khai: %d phan, %d khong ghep duoc (mo coi), %d co >= 2 ban khai co ma ca, "
+             "%d ca mo ho (ban khai bi hai lan khai cach > %d giay cung nhan — giu nguyen nhu MES, khong sua)", t, *link,
+             CAL_BATCH_GAP_SECS)
+    amb = rules.get(CAL_AMBIG_RULE, (0, 0, 0))
+    if amb[0]:
+        few = _psql("SELECT concat_ws(' ', process_code, date, shift) FROM (SELECT DISTINCT process_code, date, shift "
+                    "FROM %s.%s WHERE fix_rule = %s) x ORDER BY 1 LIMIT %d"
+                    % (SCHEMA, t, lr._lit(CAL_AMBIG_RULE), STOCK_KEY_SHOW), db)
+        log.warning("  %s %d ca / %d doan mo ho ban khai (fix_rule = %s, KHONG sua, can nguoi xem): %s", t, amb[0],
+                    amb[1], CAL_AMBIG_RULE, ", ".join(few))
     fixed = {k: v for k, v in rules.items() if k in CAL_FIX_RULES}
     log.info("  %s luat sua lich (B03v3), moi process: %s; lech doc lap %d/%d", t,
              ", ".join("%s %d ca / %d doan (loai %d)" % (k, v[0], v[1], v[2]) for k, v in sorted(fixed.items()))
@@ -2031,7 +2031,7 @@ def _cal_fix_check(db: str, stats, factory: str) -> list:
                     "chi dem)", t, cross - cross_fixed, ov - ov_fixed)
     if stats is not None:
         stats.update(cal_fix_rules=fixed, cal_fix_diff=diff, cal_fix_cross_0600=(cross, cross_fixed),
-                     cal_fix_overlap=(ov, ov_fixed), cal_fix_link=link)
+                     cal_fix_overlap=(ov, ov_fixed), cal_fix_link=link, cal_fix_ambig=amb[:2])
     return errs
 
 
@@ -2061,7 +2061,8 @@ def _line_min_keys_sql(factory: str) -> str:
         "round(sum(j.fm) FILTER (WHERE j.fok), {rd}) AS m, round(sum(j.frm) FILTER (WHERE j.fok), {rd}) AS rm, "
         "count(*) FILTER (WHERE j.fok) AS n, count(*) FILTER (WHERE NOT j.excl AND NOT j.fok) AS ni, "
         "sum(j.fm) FILTER (WHERE j.fok) > {day} AS o24, round(sum(j.wt) FILTER (WHERE j.ok) / 60, {rd}) AS raw_m, "
-        "count(j.rule) AS nfix FROM j GROUP BY j.lid, j.d, j.sh, j.pid HAVING count(*) FILTER (WHERE j.fok) > 0), "
+        "count(j.rule) - count(*) FILTER (WHERE j.rule = {mo}) AS nfix "
+        "FROM j GROUP BY j.lid, j.d, j.sh, j.pid HAVING count(*) FILTER (WHERE j.fok) > 0), "
         # Quet dem: gio VN ngoai [06:00, 18:00), ngay san xuat = gio VN - 6 gio
         "sc AS MATERIALIZED (SELECT workstation_id AS wsid, workstation_i_factory_code AS wf, "
         "i_scan_time + make_interval(hours => {tz}) AS vn, i_scan_date AS sdd FROM public.t_production_scan "
@@ -2086,7 +2087,7 @@ def _line_min_keys_sql(factory: str) -> str:
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
         .format(scan_since=scan_since, f=lr._lit(factory), rd=LINE_MIN_ROUND, s=SCHEMA, t=LINE_MIN_TABLE,
-                n=STOCK_KEY_SHOW, day=LINE_MIN_DAY, tz=VN_UTC_HOURS,
+                n=STOCK_KEY_SHOW, day=LINE_MIN_DAY, tz=VN_UTC_HOURS, mo=lr._lit(CAL_AMBIG_RULE),
                 cols=_show_cols("lid, lc, d, sh, pid, pc, m, rm, n, ni, ov, o24, raw_m, nfix, night")))
 
 
@@ -2179,8 +2180,8 @@ def _check_line_minutes(db: str, have: set, bad_type: set, stats, factory: str) 
     if CAL_TABLE in have and CAL_TABLE not in bad_type:
         for row in _psql("SELECT c.fix_rule || '|' || count(DISTINCT (c.line_id, c.date, c.shift)) FROM {s}.{c} c "
                          "JOIN {s}.{t} x ON x.line_id = c.line_id AND x.date = c.date AND x.shift = c.shift "
-                         "AND x.final_process_id = c.process_id WHERE c.fix_rule IS NOT NULL GROUP BY c.fix_rule "
-                         "ORDER BY 1".format(s=SCHEMA, c=CAL_TABLE, t=t), db):
+                         "AND x.final_process_id = c.process_id WHERE c.fix_rule <> {mo} GROUP BY c.fix_rule "
+                         "ORDER BY 1".format(s=SCHEMA, c=CAL_TABLE, t=t, mo=lr._lit(CAL_AMBIG_RULE)), db):
             name, n = row.split("|")
             fixed[name] = int(n)
     r = _psql("SELECT count(*) || '|' || round(coalesce(sum(raw_minutes), 0), 1) || '|' "
