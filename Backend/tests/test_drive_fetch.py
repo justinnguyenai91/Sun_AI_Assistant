@@ -474,7 +474,16 @@ for line in src.splitlines():
         mods.add(mm.group(1).split(".")[0])
 STDLIB = {"argparse", "datetime", "json", "logging", "os", "re", "sys", "time"}
 check("7l import chi stdlib + httpx (%s)" % sorted(mods - STDLIB - {"httpx"}), mods <= STDLIB | {"httpx"})
-check("7l khong import app.settings / app.", not re.search(r"^\s*(from|import)\s+app\b", src, re.M))
+# B05g: ngoai le DUY NHAT la load_raw (trong _loaded_db, lay chu ky CORE_TABLES) — load_raw chi can stdlib + module
+# nay, nen drive_fetch van chay duoc voi rieng httpx; moi import app.* khac (app.settings...) van cam
+app_imp = re.findall(r"^\s*((?:from|import)\s+app\b.*)$", src, re.M)
+check("7l khong import app.settings / app. (tru load_raw) (%s)" % app_imp,
+      [x.strip() for x in app_imp] == ["from app.dw import load_raw as lr"])
+lr_src = open(os.path.join(os.path.dirname(df.__file__), "load_raw.py"), "r", encoding="utf-8").read()
+lr_mods = {m.group(1) for m in re.finditer(r"^(?:import|from)\s+([\w.]+)", lr_src, re.M)}
+check("7l load_raw chi import stdlib + app.dw.drive_fetch (%s)" % sorted(lr_mods),
+      {m for m in lr_mods if m.split(".")[0] not in STDLIB | {"hashlib", "secrets", "shlex", "subprocess"}}
+      == {"app.dw"} and re.findall(r"^from app\.dw import (\w+)", lr_src, re.M) == ["drive_fetch"])
 t = tempfile.mkdtemp(prefix="sun_drive_ct_")
 try:
     df.run(t, client=client)

@@ -26,6 +26,7 @@ from app.dw import chup_api as cu  # noqa: E402
 from app.dw import check_api as ca  # noqa: E402
 from app.dw import don_dep as dd  # noqa: E402
 from app.dw import job_dem as jd  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
 
 fails = 0
 n = 0
@@ -94,14 +95,16 @@ try:
     outside = fresh("ngoai_log")
     touch(outside, "quan_trong.txt")
     near = ["2026-08-01.LOG", "2026-08-01.log.gz", "2026-08-01.log.1", " 2026-08-01.log", "2026-08-01.log ",
-            "2026-08-01.jsonl", "2026-8-01.log", "2026-08-0１.log", "bao-cao.md", "job_dem.lock", "x2026-08-01.log"]
+            "2026-08-01.jsonl.1", "2026-08-01.JSONL", "2026-8-01.log", "2026-08-0１.log", "bao-cao.md", "job_dem.lock",
+            "x2026-08-01.log"]
     for x in near:
         touch(logs, x)
     os.makedirs(os.path.join(logs, "2026-07-01.log"))
     os.symlink(os.path.join(outside, "quan_trong.txt"), os.path.join(logs, "2026-07-02.log"))
     before = sorted(os.listdir(logs))
     rc = dd.run(fresh("dest_rong"), logs, dt.date(2026, 9, 26), out=quiet)
-    check("log ten gan dung / .jsonl / thu muc / symlink khong bi xoa (rc %s)" % rc,
+    # B05g: <ngay>.jsonl > 30 dem nay bi xoa nhu .log (chu san pham duyet) -> chi con ten jsonl GAN dung trong danh sach
+    check("log ten gan dung / .jsonl gan dung / thu muc / symlink khong bi xoa (rc %s)" % rc,
           rc == 0 and sorted(os.listdir(logs)) == before and os.path.exists(os.path.join(outside, "quan_trong.txt")))
 
     # (3) backup: symlink ten dung mau tro toi backup that o thu muc KHAC -> ca symlink lan dich deu con
@@ -808,8 +811,9 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         for s, stt in status_by_src.items():
             e = man[s]
             if stt == "nap_xong":
-                lm["dbs"]["raw_%s_%s" % (s.lower(), e["name"][-19:-9])] = {"status": "ok", "file": e["name"],
-                                                                           "id": e["id"]}
+                # tables_sig: load_raw that ghi moi lan nap; drive_fetch chi bo qua tai khi chu ky = CORE_TABLES (B05g)
+                lm["dbs"]["raw_%s_%s" % (s.lower(), e["name"][-19:-9])] = {
+                    "status": "ok", "file": e["name"], "id": e["id"], "tables_sig": lr.tables_sig(lr.CORE_TABLES)}
         lm["last_run"] = {"sources": dict(status_by_src)}
         with open(lmp, "w") as f:
             json.dump(lm, f)

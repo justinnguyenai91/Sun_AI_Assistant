@@ -11,8 +11,9 @@ nen luon log so muc va ngay moi nhat de nguoi van hanh thay khi Drive doi cach h
 File duoc ghi vao `<ten>.part` roi doi ten khi du byte; chay lai se gui Range de tai tiep.
 `drive_manifest.json` trong thu muc dich ghi lai file da tai (ten, id, kich thuoc, thoi diem,
 complete) de lan sau bo qua file da co va de job nap DW (B02) biet nen doc file nao.
-File da bi don_dep xoa sau khi nap OK (load_manifest.json co DB tu dung ten + id) ma Drive van la ban do -> bo qua,
-khong tai lai; `--tai-lai` ep tai lai (lam tay).
+File da bi don_dep xoa sau khi nap OK (load_manifest.json co DB tu dung ten + id + chu ky danh sach bang hien tai)
+ma Drive van la ban do -> bo qua, khong tai lai; chu ky lech (doi CORE_TABLES) -> tai lai de load_raw nap lai duoc;
+`--tai-lai` ep tai lai (lam tay).
 
 Doc lap voi app.settings: chi can httpx, chay duoc trong container cron rieng.
 """
@@ -268,8 +269,12 @@ def _resolve_latest(client: httpx.Client, source: str, root_entries: list):
 
 
 def _loaded_db(dest: str, name: str, fid: str):
-    """Ten DB ma load_manifest.json ghi da nap OK tu dung file `name` + id `fid`, hoac None. Doc tho (khong import
-    load_raw: load_raw import module nay)."""
+    """Ten DB ma load_manifest.json ghi da nap OK tu dung file `name` + id `fid` THEO DUNG danh sach bang hien tai
+    (tables_sig = load_raw.tables_sig(CORE_TABLES)), hoac None. Chu ky lech / thieu (vd doi CORE_TABLES 89 -> 93):
+    load_raw se nap lai ma file backup da bi don_dep xoa -> phai tai lai, khong duoc bo qua (B05g)."""
+    # Import trong ham: load_raw import module nay o dau file -> import o dau day la vong
+    from app.dw import load_raw as lr
+    want_sig = lr.tables_sig(lr.CORE_TABLES)
     try:
         with open(os.path.join(dest, LOAD_MANIFEST_NAME), "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -279,7 +284,8 @@ def _loaded_db(dest: str, name: str, fid: str):
     if not isinstance(dbs, dict):
         return None
     for db, r in dbs.items():
-        if isinstance(r, dict) and r.get("status") == "ok" and r.get("file") == name and r.get("id") == fid:
+        if (isinstance(r, dict) and r.get("status") == "ok" and r.get("file") == name and r.get("id") == fid
+                and r.get("tables_sig") == want_sig):
             return db
     return None
 

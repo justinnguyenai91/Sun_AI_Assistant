@@ -38,11 +38,20 @@ from collections import OrderedDict, namedtuple
 from datetime import datetime, timedelta, timezone
 
 from app.dw import build_core as bc
+from app.dw import gio_vn
 from app.dw import load_raw as lr
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_SNAP = os.path.join(BACKEND, "tests", "eval", "snapshots")
 SNAP_ENV = "DW_API_SNAPSHOTS"
+
+
+def snap_root() -> str:
+    """Thu muc snapshot mac dinh — chung cho check_api, chup_api va don_dep (xoay vong thu muc tam chup hong): ba
+    buoc phai nhin cung mot cho."""
+    return os.getenv(SNAP_ENV, "").strip() or DEFAULT_SNAP
+
+
 CORE_DB = bc.SUN_CORE_DB
 READER = bc.READER_ROLE
 # Thu muc snapshot -> ma nha may (hang so cua load_raw)
@@ -505,7 +514,7 @@ def _where(p: Period, date_col: str) -> str:
     return "factory = %s AND %s BETWEEN %s AND %s" % (lr._lit(p.fac), date_col, lr._lit(p.frm), lr._lit(p.to))
 
 
-VN = timezone(timedelta(hours=7))
+VN = gio_vn.VN
 # Loi MANUAL cua lenh ghi SAU lan chup: kho (raw moi hon) co, API (chup truoc) chua co. Chi bat theo NGAY loi > ngay
 # chup (gio VN); loi ghi lui ngay (ngay loi <= ngay chup nhung nhap sau luc chup) khong bat duoc -> LECH so that,
 # khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
@@ -947,7 +956,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    snap = a.snap or os.getenv(SNAP_ENV, "").strip() or DEFAULT_SNAP
+    snap = a.snap or snap_root()
     return run(snap, set(a.cau) if a.cau else None, warn_days=a.canh_bao_ngay)
 
 

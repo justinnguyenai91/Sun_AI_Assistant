@@ -8,7 +8,7 @@
   python -m app.dw.job_dem --trang-thai      # mot dong tu trang-thai.json; ma 0 DAT / 1 HONG / 4 qua 26 gio / 5 khong co
 
 Chu san pham duyet 26/09: chup MES moi TUAN (Chu nhat), check_api moi dem tren lan chup moi nhat (canh bao > 8 ngay);
-buoc don_dep xoa file backup da nap OK dem do (khong giu file backup tren 113) + log job > 30 dem SAU khi nap/dung
+buoc don_dep xoa file backup da nap OK dem do (khong giu file backup tren 113) + log/jsonl job > 30 dem SAU khi nap/dung
 DAT; bao cao chi bao-cao.md. Lich cron do dieu phoi dat sau review — file nay khong tu dat lich.
 
 Canh bao (phuong an A, 26/09): `<log-dir>/trang-thai.json` (ngay VN, bat_dau/ket_thuc, ket_qua DAT/HONG/DANG CHAY,
@@ -35,8 +35,9 @@ Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
   * Cron khong co env MES: luc toi buoc chup_api, DOC `--env-mes` (mac dinh DEFAULT_MES_ENV = .env.docker cua checkout
     chinh) cung cach, chi lay MES_KEYS, chi cap cho RIENG chup_api (buoc khac khong thay token). Bien da co trong moi
     truong uu tien. File thieu (va moi truong khong co URL + token) -> khong goi chup_api, buoc ma 2, HONG noi ro file.
-  * Chi buoc don_dep (app.dw.don_dep) xoa file, va chi backup / `<ngay>.log` dung mau ten; job khong tu xoa gi khac
-    (snapshot, .jsonl, bao-cao.md, trang-thai.json, thu muc tam cua chup_api).
+  * Chi buoc don_dep (app.dw.don_dep) xoa file, va chi backup / `<ngay>.log` / `<ngay>.jsonl` / thu muc tam chup hong
+    `<snap>/<TMS|DJVN>/.<ngay>.*.tmp` dung mau ten; job khong tu xoa gi khac (snapshot da chup, bao-cao.md,
+    trang-thai.json).
 
 Doc lap voi app.settings (giong load_raw).
 """
@@ -51,7 +52,9 @@ import tempfile
 import time
 from collections import namedtuple
 
+from app.dw import chup_api
 from app.dw import drive_fetch
+from app.dw import gio_vn
 from app.dw import load_raw as lr
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -108,7 +111,7 @@ STEPS = (
 CHUP = "chup_api"
 # Lich va ten log theo gio VN (cron 01:30 VN = 18:30 UTC hom truoc); gio bat dau/ket thuc buoc van theo gio may de so
 # duoc voi finished_at cua load_manifest
-VN = dt.timezone(dt.timedelta(hours=7))
+VN = gio_vn.VN
 SUNDAY = 6
 
 
@@ -198,7 +201,11 @@ def read_env_file(path: str, unclosed=None) -> dict:
     (JSON nhieu dong); khoa trung -> dong sau thang. Khong chay shell (mat khau co ky tu dac biet). Byte ngoai UTF-8
     thanh BAD_BYTE thay vi nem loi: mot khoa khong lien quan hong khong duoc lam mat ca file — nguoi goi tu kiem
     khoa minh can. `unclosed` (set): nhan TEN cac khoa co nhay khong dong toi cuoi file (gia tri giu nguyen van dong
-    do, nguoi goi nen bo khoa + CANH BAO: compose bao loi ca file, con gia tri co dau nhay la token / URL sai)."""
+    do, nguoi goi nen bo khoa + CANH BAO: compose bao loi ca file, con gia tri co dau nhay la token / URL sai).
+
+    Khong dung python-dotenv (B05i, thu dotenv_values(interpolate=False) 1.0.1): nhay khong dong chi log "line N"
+    khong co TEN khoa, va nuot cac dong sau toi dau nhay ke tiep (mat khoa hop le); byte ngoai UTF-8 nem
+    UnicodeDecodeError ca file; nhay kep giai ma \\n, \\t... khac compose -> gia tri token / mat khau co the doi."""
     with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
         lines = f.read().splitlines()
     out, i = {}, 0
@@ -240,15 +247,9 @@ def read_env_file(path: str, unclosed=None) -> dict:
 
 
 def _json_dict(raw: str) -> bool:
-    """Dung cach chup_api._json_env doc: bo mot cap nhay con sot, phai la object JSON khong rong."""
-    raw = raw.strip()
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
-        raw = raw[1:-1].strip()
-    try:
-        v = json.loads(raw)
-    except ValueError:
-        return False
-    return isinstance(v, dict) and bool(v)
+    """Object JSON khong rong THEO DUNG ham chup_api doc (goi thang, khong chep lai): hai ban lech nhau thi job bao
+    "nap" mot gia tri chup_api coi la rong."""
+    return bool(chup_api._json_env({"v": raw}, "v"))
 
 
 def step_env(dest: str, reader_env: str, out=print) -> dict:

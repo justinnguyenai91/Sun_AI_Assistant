@@ -294,10 +294,26 @@ e = Env()
 try:
     seed_backups(e)
     os.makedirs(e.logs)
-    for name in ("2026-08-01.log", "2026-08-26.log", "2026-08-27.log", "2026-08-01.jsonl", "x.log"):
+    for name in ("2026-08-01.log", "2026-08-26.log", "2026-08-27.log", "2026-08-01.jsonl", "2026-08-27.jsonl", "x.log"):
         with open(os.path.join(e.logs, name), "w") as f:
             f.write("x")
-    rc, lines = e.run(don_that=True)
+    # B05g: don_dep that doc DW_API_SNAPSHOTS nhu chup_api -> tro vao mkdtemp cua test, khong bao gio snapshot that
+    snap = os.path.join(e.root, "snap")
+    tmp_cu = os.path.join(snap, "TMS", ".2026-09-10.ab12cd_9.tmp")
+    tmp_moi = os.path.join(snap, "DJVN", ".2026-09-20.zz99yy_0.tmp")
+    for d in (tmp_cu, tmp_moi):
+        os.makedirs(d)
+        with open(os.path.join(d, "0123456789abcdef0123.json.gz"), "w") as f:
+            f.write("x")
+    old_snap = os.environ.get("DW_API_SNAPSHOTS")
+    os.environ["DW_API_SNAPSHOTS"] = snap
+    try:
+        rc, lines = e.run(don_that=True)
+    finally:
+        if old_snap is None:
+            os.environ.pop("DW_API_SNAPSHOTS", None)
+        else:
+            os.environ["DW_API_SNAPSHOTS"] = old_snap
     check("job du + don_dep that -> ma 0 (%s)" % lines[-1:], rc == 0)
     left = sorted(os.listdir(e.dest))
     # Chu san pham 26/09: khong giu file backup — moi ban da nap OK (va cu hon) bi xoa, DB raw van giu
@@ -305,11 +321,14 @@ try:
           not set(B) & set(left) and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left
           and "drive_manifest.json" in left and "load_manifest.json" in left)
     logs = sorted(os.listdir(e.logs))
-    check("don_dep: xoa log > 30 dem (2026-08-01, 2026-08-26), giu 2026-08-27 / .jsonl / x.log (%s)" % logs,
+    check("don_dep: xoa log + jsonl > 30 dem (2026-08-01, 2026-08-26), giu 2026-08-27 / x.log (%s)" % logs,
           "2026-08-01.log" not in logs and "2026-08-26.log" not in logs and "2026-08-27.log" in logs
-          and "2026-08-01.jsonl" in logs and "x.log" in logs)
+          and "2026-08-01.jsonl" not in logs and "2026-08-27.jsonl" in logs and "x.log" in logs)
+    check("don_dep: xoa thu muc tam chup > 7 ngay (09-10), giu 09-20",
+          not os.path.exists(tmp_cu) and os.path.isdir(tmp_moi))
     dd = [r for r in e.jsonl() if r["buoc"] == "don_dep"][-1]
-    check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"], dd["ket_qua"].startswith("KET QUA: DU xoa 7 file"))
+    check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"],
+          dd["ket_qua"].startswith("KET QUA: DU xoa 8 file, 1 thu muc tam"))
     check("don_dep: log ghi tung file da xoa", all(("DA XOA %s" % os.path.join(e.dest, b)) in all_text(e)
                                                    for b in B))
 finally:

@@ -11,7 +11,8 @@ docs/kho-du-lieu-MES.md muc 5 (B04e/B04f):
   * lat trang TUAN TU page=0..totalPages-1 trong mot lan chay: check_api coi trang so lon chup som hon trang so nho la
     chay lai chet do;
   * du moi trang moi yeu cau cua nha may -> doi ten thanh `<YYYY-MM-DD>/` (da co -> `<YYYY-MM-DDTHHMM>`); hong giua
-    chung -> KHONG doi ten, thu muc tam de nguyen (khong xoa file nao — xoay vong cho duyet), check_api bo qua ten '.';
+    chung -> KHONG doi ten, thu muc tam de nguyen (chup_api khong xoa gi; don_dep xoa thu muc tam > 7 ngay),
+    check_api bo qua ten '.';
   * tran cung MAX_CALLS luot HTTP moi lan chay (--tran chi ha duoc, khong nang duoc).
 Cau hinh lay tu env giong backend: MES_FACTORY_BASE_URLS (JSON; CHI khoa production: TMS/DJVN, roi FAC01_PROD/
 DJVN1_PROD, roi bien MES_FACTORY_BASE_URL_TMS|DJVN / _FAC01_PROD|_DJVN1_PROD — khoa FAC01/DJVN1/_CLOUD/_TEST
@@ -29,13 +30,13 @@ import json
 import os
 import sys
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
 from app.dw import check_api as ca
+from app.dw import gio_vn
 
 # 20 cau hien can ~15 luot (14 yeu cau, loi TMS 07..08 co 2 trang). Tran cung chan vong lat trang hong (totalPages
 # khong ngung tang) hay danh sach yeu cau phinh ra lam cham MES that
@@ -50,12 +51,9 @@ _IGNORED_PARAMS = {"_t", "timestamp"}
 
 EXIT_OK, EXIT_PART, EXIT_CONFIG = 0, 1, 2
 
-# Ten thu muc chup theo ngay VN cho khop ten log job_dem (113 chay UTC: 01:30 VN Chu nhat = 18:30 UTC Thu bay).
-# Image python-slim co the thieu tzdata -> lui ve +07 co dinh (VN khong co gio mua he nen hai cach nhu nhau)
-try:
-    VN = ZoneInfo("Asia/Ho_Chi_Minh")
-except ZoneInfoNotFoundError:
-    VN = timezone(timedelta(hours=7))
+# Ten thu muc chup theo ngay VN cho khop ten log job_dem (113 chay UTC: 01:30 VN Chu nhat = 18:30 UTC Thu bay)
+VN = gio_vn.VN
+MASK = "***"
 
 
 class ChupError(Exception):
@@ -149,7 +147,19 @@ def config(env=None) -> dict:
         # Cung ba bien the header nhu mes_api_adapter: gateway MES moi noi doc mot ten
         headers.update({"Feature-Code": feature, "FeatureCode": feature, "X-Feature-Code": feature})
     prefix = str(env.get("EXTERNAL_API_PREFIX") or "").strip() or PREFIX_DEFAULT
-    return {"facs": facs, "headers": headers, "prefix": "/" + prefix.strip("/") if prefix.strip("/") else ""}
+    # Gia tri phai che khi in than loi MES (gateway co the doi lai header): token ca dang co 'Bearer ' lan dang tran
+    raw_tok = token[7:].strip() if token.lower().startswith("bearer ") else token
+    secrets = sorted({s for s in (token, raw_tok, headers["Authorization"], feature) if s}, key=len, reverse=True)
+    return {"facs": facs, "headers": headers, "prefix": "/" + prefix.strip("/") if prefix.strip("/") else "",
+            "secrets": secrets}
+
+
+def mask(text: str, secrets) -> str:
+    """Che MOI lan xuat hien cua token / feature code; chuoi dai truoc de 'Bearer <tok>' khong con lai nua 'Bearer'."""
+    for s in secrets or ():
+        if s:
+            text = text.replace(s, MASK)
+    return text
 
 
 def rec_key(folder: str, path: str, params, method: str = "GET") -> str:
@@ -195,8 +205,10 @@ def chup_one(client, cfg: dict, yc, d: str, budget: Budget, clock=_utcnow) -> in
         except (httpx.HTTPError, httpx.InvalidURL) as e:  # InvalidURL khong ke thua HTTPError
             raise ChupError("%s: %s: %s" % (where, type(e).__name__, e))
         if r.status_code != 200:
-            # Than loi co the dai; 401 = token het han (rui ro da biet cua B05)
-            raise ChupError("%s: HTTP %d %s" % (where, r.status_code, (r.text or "")[:160].replace("\n", " ")))
+            # Than loi co the dai; 401 = token het han (rui ro da biet cua B05). Che TRUOC khi cat 160 ky tu: cat
+            # truoc thi token nam vat ngang moc cat khong con khop nguyen chuoi -> nua dau lot vao log
+            body = mask(r.text or "", cfg.get("secrets"))
+            raise ChupError("%s: HTTP %d %s" % (where, r.status_code, body[:160].replace("\n", " ")))
         try:
             body = json.loads(r.text)
         except ValueError as e:
@@ -283,7 +295,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    root = a.root or os.getenv(ca.SNAP_ENV, "").strip() or ca.DEFAULT_SNAP
+    root = a.root or ca.snap_root()
     return run(root, max_calls=a.tran)
 
 

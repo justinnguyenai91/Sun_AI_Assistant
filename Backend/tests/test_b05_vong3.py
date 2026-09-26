@@ -160,13 +160,20 @@ try:
     dclient = httpx.Client(transport=httpx.MockTransport(dhandler), follow_redirects=True)
     TN, DN = "TMS_backup_2026-09-25_2210.sql", "DJVN_backup_2026-09-25_2230.sql"
 
-    def loaded(dest, tms=("ok", TMS_A), dj=("ok", DJ_A), raw=None):
+    # B05g: "da nap OK" con doi chu ky danh sach bang = CORE_TABLES hien tai (load_raw ghi tables_sig moi lan nap)
+    SIG_NAY = lr.tables_sig(lr.CORE_TABLES)
+
+    def loaded(dest, tms=("ok", TMS_A), dj=("ok", DJ_A), raw=None, sig=SIG_NAY):
         with open(os.path.join(dest, "load_manifest.json"), "w") as f:
             if raw is not None:
                 f.write(raw)
                 return
-            json.dump({"dbs": {"raw_tms_20260925": {"status": tms[0], "file": TN, "id": tms[1]},
-                               "raw_djvn_20260925": {"status": dj[0], "file": DN, "id": dj[1]}}}, f)
+            recs = {"raw_tms_20260925": {"status": tms[0], "file": TN, "id": tms[1]},
+                    "raw_djvn_20260925": {"status": dj[0], "file": DN, "id": dj[1]}}
+            for r in recs.values():
+                if sig is not None:
+                    r["tables_sig"] = sig
+            json.dump({"dbs": recs}, f)
 
     def don(dest, *names):
         for x in names:
@@ -197,7 +204,11 @@ try:
     check("main --tai-lai: TMS con file -> khong tai lai; DJVN da don -> tai (%s)" % DL, rc == 0 and DL == [DJ_A])
     # Cac truong hop KHONG duoc bo qua
     for tag, kw in (("status loi", {"tms": ("error", TMS_A)}), ("id khac", {"tms": ("ok", "1IdKhac")}),
-                    ("load_manifest hong", {"raw": "{hong"}), ("load_manifest la list", {"raw": "[1]"})):
+                    ("load_manifest hong", {"raw": "{hong"}), ("load_manifest la list", {"raw": "[1]"}),
+                    # Doi CORE_TABLES (vd 89 -> 93): load_raw se nap lai ma file da xoa -> drive_fetch phai tai lai
+                    ("chu ky danh sach bang lech", {"sig": "0000000000000000"}),
+                    ("chu ky tinh tren danh sach bot 1 bang", {"sig": lr.tables_sig(sorted(lr.CORE_TABLES)[1:])}),
+                    ("manifest cu chua co chu ky", {"sig": None})):
         dest = fresh("drive_tai")
         df.run(dest, client=dclient)
         loaded(dest, **kw)

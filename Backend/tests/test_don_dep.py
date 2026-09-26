@@ -172,9 +172,13 @@ try:
     got = sorted(os.path.basename(p) for p in dd.pick_logs(t, TODAY, 30))
     check("log > 30 dem: chi 2026-08-01.log, 2026-08-26.log (%s)" % got, got == ["2026-08-01.log", "2026-08-26.log"])
     check("thu muc log khong co -> rong", dd.pick_logs(os.path.join(t, "khong_co"), TODAY) == [])
-    rc = dd.main(["--dest", t, "--log-dir", t, "--hom-nay", "2026-09-26"])
-    check("main: xoa dung 2 log, con lai nguyen", rc == 0 and sorted(os.listdir(t)) == sorted(
-        set(names) - {"2026-08-01.log", "2026-08-26.log"}))
+    # --snap tro vao thu muc rong trong mkdtemp: khong de main() quet snapshot that ($DW_API_SNAPSHOTS)
+    os.makedirs(os.path.join(t, "snap_rong"))
+    names.append("snap_rong")
+    rc = dd.main(["--dest", t, "--log-dir", t, "--hom-nay", "2026-09-26", "--snap", os.path.join(t, "snap_rong")])
+    # B05g: <ngay>.jsonl > 30 dem cung bi xoa nhu .log
+    check("main: xoa dung 2 log + 1 jsonl, con lai nguyen", rc == 0 and sorted(os.listdir(t)) == sorted(
+        set(names) - {"2026-08-01.log", "2026-08-26.log", "2026-08-01.jsonl"}))
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
