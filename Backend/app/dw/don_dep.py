@@ -66,6 +66,11 @@ def pick_backups(dest: str, keep: int = GIU_BACKUP, out=print) -> list:
     drop = []
     for fac, items in sorted(by_fac.items()):
         newest = (drive["files"].get(fac) or {}).get("name")
+        if newest is not None and not isinstance(newest, str):
+            # Manifest sua tay / sai hinh: khong biet ban nao la moi nhat -> khong duoc doan, giu het
+            out("CANH BAO: %s: BO QUA — drive_manifest files.%s.name khong phai chuoi (%s), giu moi backup"
+                % (fac, fac, type(newest).__name__))
+            continue
         if not newest or newest not in loaded:
             out("%s: BO QUA — ban moi nhat %s chua nap OK, giu moi backup cu" % (fac, newest or "(khong co trong "
                                                                                        "drive_manifest)"))

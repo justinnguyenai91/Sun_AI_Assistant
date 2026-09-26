@@ -23,7 +23,8 @@ Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
     load_manifest.json). Cuoi lan chay mot dong `(tong)` + viet lai `<log-dir>/bao-cao.md` cho N dem gan nhat (commit
     cua ma da chay, dung luong dia trong < DISK_WARN_GB -> CANH BAO, khong co backup moi -> CANH BAO).
   * Tu nap `Backend/.env.dw_reader` (build_core can DW_READER_PASSWORD) bang cach DOC file KEY=VALUE — khong qua
-    shell, khong bao gio in gia tri. DW_BACKUP_DIR truyen cho moi buoc la duong dan TUYET DOI.
+    shell, khong bao gio in gia tri; chi lay khoa trong READER_KEYS, khoa khac bo qua + ghi TEN. DW_BACKUP_DIR truyen
+    cho moi buoc la duong dan TUYET DOI.
   * Chi buoc don_dep (app.dw.don_dep) xoa file, va chi backup / `<ngay>.log` dung mau ten; job khong tu xoa gi khac
     (snapshot, .jsonl, bao-cao.md, thu muc tam cua chup_api).
 
@@ -55,6 +56,8 @@ STEP_TIMEOUT = 4 * 3600
 DISK_WARN_GB = 30
 REPORT_NIGHTS = 7
 REPORT_NAME = "bao-cao.md"
+# Khoa duy nhat --env-dw-reader duoc cap cho cac buoc (build_core.READER_PW_ENV)
+READER_KEYS = ("DW_READER_PASSWORD",)
 
 EXIT_OK, EXIT_STEP, EXIT_LOCKED = 0, 1, 3
 
@@ -165,9 +168,14 @@ def step_env(dest: str, reader_env: str, out=print) -> dict:
     env["PYTHONUNBUFFERED"] = "1"  # log buoc dai (tai / nap) hien dan, khong don cuoi
     if reader_env and os.path.isfile(reader_env):
         vals = read_env_file(reader_env)
-        # Bien da dat san o moi truong (chay tay) duoc uu tien; chi in TEN bien
+        # File nay chi de cap mat khau sun_reader: khoa khac (vd DW_BACKUP_DIR tuong doi / '/') ma lot vao se de len
+        # cau hinh cua job -> bo qua, chi ghi TEN. Bien da dat san o moi truong (chay tay) duoc uu tien.
+        extra = sorted(k for k in vals if k not in READER_KEYS)
+        vals = {k: v for k, v in vals.items() if k in READER_KEYS}
         env.update({k: v for k, v in vals.items() if k not in os.environ})
         out("nap %s: %s" % (reader_env, ", ".join(sorted(vals)) or "(rong)"))
+        if extra:
+            out("CANH BAO: %s co khoa khong duoc phep, bo qua: %s" % (reader_env, ", ".join(extra)))
     else:
         out("CANH BAO: khong co %s — build_core giu mat khau sun_reader cu" % reader_env)
     return env

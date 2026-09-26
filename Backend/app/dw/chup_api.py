@@ -27,7 +27,9 @@ import json
 import os
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -45,6 +47,13 @@ DEFAULT_PKS = {"FAC01": "FAC01-6", "DJVN1": "DJVN1-13"}
 _IGNORED_PARAMS = {"_t", "timestamp"}
 
 EXIT_OK, EXIT_PART, EXIT_CONFIG = 0, 1, 2
+
+# Ten thu muc chup theo ngay VN cho khop ten log job_dem (113 chay UTC: 01:30 VN Chu nhat = 18:30 UTC Thu bay).
+# Image python-slim co the thieu tzdata -> lui ve +07 co dinh (VN khong co gio mua he nen hai cach nhu nhau)
+try:
+    VN = ZoneInfo("Asia/Ho_Chi_Minh")
+except ZoneInfoNotFoundError:
+    VN = timezone(timedelta(hours=7))
 
 
 class ChupError(Exception):
@@ -79,6 +88,16 @@ def config(env=None) -> dict:
         base = urls.get(code) or urls.get(folder) or str(env.get("MES_FACTORY_BASE_URL_" + code) or "").strip()
         if not base:
             missing.append("URL %s (MES_FACTORY_BASE_URLS[%s])" % (folder, code))
+            continue
+        try:
+            parts = urlsplit(base)
+            ok = parts.scheme in ("http", "https") and bool(parts.hostname)
+        except ValueError:
+            ok = False
+        if not ok:
+            # 'mes.gia:9082' thieu scheme -> httpx nem UnsupportedProtocol ngoai ChupError (traceback). URL khong chua
+            # token nen in duoc de nguoi van hanh thay sai o dau
+            missing.append("URL %s khong hop le %r (can http:// hoac https://)" % (folder, base))
             continue
         pks = (dflt.get(code) or dflt.get(folder) or {}).get("factoryPks") or DEFAULT_PKS[code]
         facs[folder] = {"base": base.rstrip("/"), "code": code, "pks": str(pks)}
@@ -137,7 +156,7 @@ def chup_one(client, cfg: dict, yc, d: str, budget: Budget, clock=_utcnow) -> in
         where = "%s %s trang %d" % (yc.folder, yc.path, page)
         try:
             r = client.get(fac["base"] + path, params=params, headers=cfg["headers"], timeout=TIMEOUT)
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, httpx.InvalidURL) as e:  # InvalidURL khong ke thua HTTPError
             raise ChupError("%s: %s: %s" % (where, type(e).__name__, e))
         if r.status_code != 200:
             # Than loi co the dai; 401 = token het han (rui ro da biet cua B05)
@@ -182,7 +201,9 @@ def run(root: str, client=None, env=None, now=None, max_calls: int = MAX_CALLS, 
     except ChupError as e:
         out("KET QUA: KHONG CHUP — %s" % e)
         return EXIT_CONFIG
-    now = now or datetime.now()
+    now = now or datetime.now(VN)
+    if now.tzinfo is not None:
+        now = now.astimezone(VN)
     budget = Budget(min(int(max_calls), MAX_CALLS))
     own = client is None
     client = client or httpx.Client()
