@@ -470,15 +470,19 @@ src = open(df.__file__, "r", encoding="utf-8").read()
 mods = set()
 for line in src.splitlines():
     mm = re.match(r"^(?:import|from)\s+([\w.]+)", line)
-    if mm:
+    if mm and not line.startswith("from app.dw import gio_vn"):
         mods.add(mm.group(1).split(".")[0])
 STDLIB = {"argparse", "datetime", "json", "logging", "os", "re", "sys", "time"}
 check("7l import chi stdlib + httpx (%s)" % sorted(mods - STDLIB - {"httpx"}), mods <= STDLIB | {"httpx"})
-# B05g: ngoai le DUY NHAT la load_raw (trong _loaded_db, lay chu ky CORE_TABLES) — load_raw chi can stdlib + module
-# nay, nen drive_fetch van chay duoc voi rieng httpx; moi import app.* khac (app.settings...) van cam
+# B05g: ngoai le la load_raw (trong _loaded_db, lay chu ky CORE_TABLES) — load_raw chi can stdlib + module
+# nay, nen drive_fetch van chay duoc voi rieng httpx; moi import app.* khac (app.settings...) van cam.
+# B05j: them gio_vn (han chot thu lai quota theo gio VN) — chi import datetime
 app_imp = re.findall(r"^\s*((?:from|import)\s+app\b.*)$", src, re.M)
-check("7l khong import app.settings / app. (tru load_raw) (%s)" % app_imp,
-      [x.strip() for x in app_imp] == ["from app.dw import load_raw as lr"])
+check("7l khong import app.settings / app. (tru gio_vn, load_raw) (%s)" % app_imp,
+      [x.strip() for x in app_imp] == ["from app.dw import gio_vn", "from app.dw import load_raw as lr"])
+gv_src = open(os.path.join(os.path.dirname(df.__file__), "gio_vn.py"), "r", encoding="utf-8").read()
+check("7l gio_vn chi import datetime",
+      re.findall(r"^\s*((?:from|import)\s+\S+)", gv_src, re.M) == ["import datetime"])
 lr_src = open(os.path.join(os.path.dirname(df.__file__), "load_raw.py"), "r", encoding="utf-8").read()
 lr_mods = {m.group(1) for m in re.finditer(r"^(?:import|from)\s+([\w.]+)", lr_src, re.M)}
 check("7l load_raw chi import stdlib + app.dw.drive_fetch (%s)" % sorted(lr_mods),

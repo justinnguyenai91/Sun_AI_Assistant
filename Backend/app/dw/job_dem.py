@@ -21,6 +21,10 @@ Buoc chay TUAN TU, moi buoc la mot tien trinh `<python> -m app.dw.<buoc>` (pytho
 = Backend cua checkout dang chay -> dung ma cua checkout nay). Buoc hong (ma != 0) -> DUNG, khong chay buoc sau, ma
 thoat 1: check_api tren sun_core cu ma bao DAT la tin gia; load_raw hong ma van build_core thi dung lai tu raw cu.
 Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
+Ngoai le DUY NHAT (B05j): drive_fetch ma EXIT_MOT_PHAN (mot nha may tai du, nha may kia hong — vd quota Drive) ->
+di tiep, load_raw chi `--source <nha may du>`, cac buoc sau chay nhu thuong (nha may hong dung DB raw cu); cuoi lan
+chay trang thai HONG, buoc_hong `1 drive_fetch (mot phan)`, thong_diep + bao-cao.md ghi nguon tung nha may (DB nao,
+ban cu vi sao). don_dep khong xoa gi cua nha may hong (ban moi nhat cua no chua nap OK / khong co trong last_run).
 
   * Khoa rieng `job_dem.lock` trong --log-dir (O_EXCL + token nhu load_raw). Dang co job khac -> ma 3, khong chay gi.
     Job dang chay lam moi mtime khoa moi HEARTBEAT giay; khoa cu hon LOCK_STALE_SECS la mo coi -> chiem lai (giu
@@ -67,6 +71,12 @@ HEARTBEAT = 30
 LOCK_STALE_SECS = 2 * 3600
 # Mot buoc treo khong duoc giu khoa (lam moi mai) vo han: tai 8,4 GB + nap TMS moi thu ~1 gio
 STEP_TIMEOUT = 4 * 3600
+# drive_fetch con co the cho thu lai loi quota Drive (B05j, toi 30+60+120 phut, han chot 05:30 VN) roi moi tai:
+# cung STEP_TIMEOUT thi buoc bi giet giua lan tai cuoi -> mat luon nha may da tai xong
+FETCH_TIMEOUT_THEM = 3 * 3600
+# drive_fetch: co nguon du, co nguon hong -> van nap/dung nguon du, trang thai dem HONG (mot phan)
+EXIT_MOT_PHAN = drive_fetch.EXIT_MOT_PHAN
+MOT_PHAN = "mot phan"
 DISK_WARN_GB = 30
 REPORT_NIGHTS = 7
 REPORT_NAME = "bao-cao.md"
@@ -356,8 +366,10 @@ def _last_result(text: str) -> str:
     return hit.strip()[:600]
 
 
-def run_step(cmd: list, env: dict, log_path: str, lock: str, token) -> tuple:
-    """(ma thoat, dong KET QUA). stdout+stderr noi thang vao log (khong qua pipe: buoc in nhieu khong bi treo)."""
+def run_step(cmd: list, env: dict, log_path: str, lock: str, token, timeout=None) -> tuple:
+    """(ma thoat, dong KET QUA). stdout+stderr noi thang vao log (khong qua pipe: buoc in nhieu khong bi treo).
+    `timeout` None = STEP_TIMEOUT (doc luc goi de test doi duoc)."""
+    timeout = STEP_TIMEOUT if timeout is None else timeout
     start = os.path.getsize(log_path) if os.path.exists(log_path) else 0
     with open(log_path, "ab") as lf:
         try:
@@ -373,10 +385,10 @@ def run_step(cmd: list, env: dict, log_path: str, lock: str, token) -> tuple:
                 rc = p.wait(timeout=HEARTBEAT)
             except subprocess.TimeoutExpired:
                 _touch(lock, token)
-                if time.time() - t0 > STEP_TIMEOUT:
+                if time.time() - t0 > timeout:
                     p.kill()
                     rc = p.wait()
-                    lf.write(("QUA GIO %d s — da dung buoc\n" % STEP_TIMEOUT).encode("utf-8"))
+                    lf.write(("QUA GIO %d s — da dung buoc\n" % timeout).encode("utf-8"))
     with open(log_path, "rb") as f:
         f.seek(start)
         text = f.read().decode("utf-8", errors="replace")
@@ -397,6 +409,47 @@ def _load_info(dest: str, since: str) -> dict:
 def _backup_names(dest: str) -> dict:
     files = drive_fetch.read_manifest(dest).get("files") or {}
     return {s: e.get("name") for s, e in files.items() if isinstance(e, dict) and e.get("complete") is True}
+
+
+def _fetch_partial(dest: str, since: str):
+    """drive_fetch ma EXIT_MOT_PHAN: {"du": [nguon], "hong": {nguon: loi}} tu last_run cua drive_manifest (chi lan
+    chay nay: at >= since). None khi khong doc duoc / khong thuc su mot phan -> job coi nhu hong, dung."""
+    last = drive_fetch.read_manifest(dest).get("last_run")
+    if not isinstance(last, dict) or str(last.get("at") or "") < since:
+        return None
+    srcs = last.get("sources") if isinstance(last.get("sources"), dict) else {}
+    errs = last.get("errors") if isinstance(last.get("errors"), dict) else {}
+    du = [s for s in lr.LIVE if srcs.get(s) in drive_fetch.OK_STATES]
+    hong = {s: str(errs.get(s) or srcs.get(s)) for s in srcs if s in lr.LIVE and s not in du}
+    if not du or not hong:
+        return None
+    return {"du": du, "hong": hong}
+
+
+def _nguon(dest: str, partial) -> dict:
+    """Ban raw moi nhat da nap OK cua tung nha may (load_manifest) + ban do moi hay cu vi tai hong: nguoi doc bao cao
+    phai biet sun_core dem nay dung du lieu ngay nao cua moi nha may."""
+    dbs = lr.read_load_manifest(dest)["dbs"]
+    hong = (partial or {}).get("hong") or {}
+    out = {}
+    for src in lr.LIVE:
+        names = [n for n, r in dbs.items() if r.get("status") == "ok"
+                 and (lr.parse_raw(n) or ("", "", "x"))[::2] == (src.lower(), "")]
+        db = max(names, key=lambda n: lr.parse_raw(n)[1]) if names else None
+        out[src] = {"db": db, "ban": "cu" if src in hong else "moi nhat", "ly_do": hong.get(src)}
+    return out
+
+
+def _nguon_text(nguon: dict) -> str:
+    parts = []
+    for src, v in sorted((nguon or {}).items(), key=lambda kv: list(lr.LIVE).index(kv[0]) if kv[0] in lr.LIVE else 9):
+        if not isinstance(v, dict):
+            continue
+        if v.get("ly_do"):
+            parts.append("%s %s (BẢN CŨ — tải hỏng: %s)" % (src, v.get("db") or "-", v["ly_do"]))
+        else:
+            parts.append("%s %s (bản mới nhất Drive)" % (src, v.get("db") or "-"))
+    return "; ".join(parts)
 
 
 def _now() -> str:
@@ -475,7 +528,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     before = _backup_names(dest)
-    failed, done = None, 0
+    failed, done, partial = None, 0, None
     for i, st in enumerate(steps, 1):
         if not chup and st.module == CHUP:
             emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": why_skip})
@@ -487,6 +540,10 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write("----- [%d/%d] %s bat dau %s\n" % (i, len(steps), st.name, start))
         args = [a.format(log_dir=log_dir, day=day) for a in st.args]
+        if partial and st.module == "load_raw" and not st.args:
+            # Chi nap nha may tai du: nha may hong giu DB raw cu (load_raw bo_qua no se bao CO LOI va dung job).
+            # --check / build_core / build_sun_core van chay ca hai: DB moi nhat cua nha may hong la ban cu, con dung
+            args += [x for s in partial["du"] for x in ("--source", s)]
         step_e, why = env, None
         if st.module == CHUP and mes_env is not None:
             # Doc file luc toi buoc (khong phai Chu nhat thi khong dung toi); khoa MES khong lot sang buoc khac
@@ -497,7 +554,8 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
                 lf.write(why + "\n")
             rc, line = EXIT_CONFIG, why
         else:
-            rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token)
+            rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token,
+                                STEP_TIMEOUT + (FETCH_TIMEOUT_THEM if st.module == "drive_fetch" else 0))
         rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
                "ma": rc, "ket_qua": line}
         if st.module == "load_raw" and not st.args:
@@ -505,9 +563,19 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         if st.module == "drive_fetch":
             after = _backup_names(dest)
             rec["tai_moi"] = sorted(n for s, n in after.items() if n and before.get(s) != n)
+            if rc == EXIT_MOT_PHAN:
+                partial = _fetch_partial(dest, start)
+                if partial:
+                    rec["mot_phan"] = partial
         emit(rec)
         out("[%d/%d] %s: ma %s, %.0f s — %s" % (i, len(steps), st.name, rc, rec["giay"], line or "(khong co KET QUA)"))
         _touch(lock, token)
+        if partial and st.module == "drive_fetch":
+            # Mot nha may tai hong khong chan nha may kia (B05j): di tiep, cuoi lan chay van HONG (mot phan)
+            out("  -> %s: nap/dung tiep %s; %s giu ban cu" % (MOT_PHAN, ", ".join(partial["du"]),
+                                                               ", ".join(sorted(partial["hong"]))))
+            done += 1
+            continue
         if rc != 0:
             failed = rec
             break
@@ -524,17 +592,35 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         warn.append("dia trong %.1f GB < %d GB" % (free_gb, DISK_WARN_GB))
     if not new:
         warn.append("khong co backup moi (van %s)" % (", ".join(sorted(n for n in after.values() if n)) or "-"))
-    total = {"so": 0, "buoc": "(tong)", "ket_thuc": _now(), "ma": EXIT_STEP if failed else EXIT_OK,
-             "xong": done, "hong": failed["buoc"] if failed else None, "bo_chup": not chup,
-             "dia_trong_gb": round(free_gb, 1) if free_gb is not None else None, "backup_moi": new, "canh_bao": warn}
+    nguon = _nguon(dest, partial)
+    hong_mp = None
+    if partial:
+        hong_mp = "%s — %s tai hong, giu ban cu: %s" % (
+            MOT_PHAN, ", ".join(sorted(partial["hong"])),
+            "; ".join("%s: %s" % (s, e) for s, e in sorted(partial["hong"].items())))
+    total = {"so": 0, "buoc": "(tong)", "ket_thuc": _now(), "ma": EXIT_STEP if failed or partial else EXIT_OK,
+             "xong": done, "hong": failed["buoc"] if failed else ("drive_fetch (%s)" % MOT_PHAN if partial else None),
+             "bo_chup": not chup, "dia_trong_gb": round(free_gb, 1) if free_gb is not None else None,
+             "backup_moi": new, "canh_bao": warn, "nguon": nguon}
+    if partial:
+        total["mot_phan"] = partial
     emit(total)
-    status.update(backup_moi=bool(new), file_moi=new)
+    status.update(backup_moi=bool(new), file_moi=new, nguon=nguon)
     tail = (" | CANH BAO: " + "; ".join(warn)) if warn else ""
     if failed:
         status.update(ket_qua=KQ_HONG, buoc_hong="%d %s" % (failed["so"], failed["buoc"]), ma=EXIT_STEP,
-                      thong_diep=("ma %s — %s" % (failed["ma"], failed["ket_qua"] or "(khong co KET QUA)"))[:600])
-        out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s" % (failed["so"], failed["buoc"], failed["ma"],
-                                                        failed["ket_qua"] or "-", tail))
+                      thong_diep=("ma %s — %s%s" % (failed["ma"], failed["ket_qua"] or "(khong co KET QUA)",
+                                                     " | " + hong_mp if hong_mp else ""))[:600])
+        out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s%s" % (failed["so"], failed["buoc"], failed["ma"],
+                                                          failed["ket_qua"] or "-",
+                                                          " | " + hong_mp if hong_mp else "", tail))
+        return EXIT_STEP
+    if partial:
+        # Nha may du da nap/dung xong nhung dem nay van HONG: dieu phoi phai bao chu san pham nha may nao cu
+        msg = "%s | du %d buoc, nguon: %s%s" % (hong_mp, done, _nguon_text(nguon), tail)
+        status.update(ket_qua=KQ_HONG, buoc_dang=None, buoc_hong="1 drive_fetch (%s)" % MOT_PHAN, ma=EXIT_STEP,
+                      thong_diep=msg[:600])
+        out("KET QUA: HONG MOT PHAN — " + msg)
         return EXIT_STEP
     status.update(ket_qua=KQ_DAT, buoc_dang=None, ma=EXIT_OK,
                   thong_diep="DU %d buoc%s%s" % (done, "" if chup else " (bo chup)", tail))
@@ -677,6 +763,8 @@ def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
         if tot is not None:
             lines.append("- Đĩa trống: %s GB; backup mới: %s" % (
                 tot.get("dia_trong_gb"), ", ".join(tot.get("backup_moi") or []) or "không"))
+            if tot.get("nguon"):
+                lines.append("- Nguồn từng nhà máy: %s" % _nguon_text(tot["nguon"]))
             for w in tot.get("canh_bao") or []:
                 lines.append("- **CANH BAO**: %s" % w)
         lines += ["", "| # | Bước | Mã | Giây | Kết quả |", "|---|---|---|---|---|"]
