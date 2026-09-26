@@ -1,0 +1,334 @@
+# -*- coding: utf-8 -*-
+"""B04 — kiem thu doc lap check_api (tester). Python thuan: thay reader_sql bang ham gia, snapshot gia trong
+mkdtemp (xoa qua dung bien do). Khong Docker, khong sun_dw, khong MES, khong Groq.
+
+Cac ca "co tinh lam hong":
+  * file snapshot hong theo nhieu kieu (gzip cut, JSON sai cau truc, params la dict, number la chu) -> ma 2 + dong
+    `KET QUA: KHONG KIEM DUOC`, KHONG duoc traceback (traceback thoat 1 = trung ma "lech").
+  * DW_PG_EXEC hong -> ma 2.
+  * --cau go sai -> khong duoc `DAT 0/0` ma 0.
+  * hai snapshot cung khoa that nhung so khac nhau -> khong duoc DAT im lang.
+  * trang vuot totalPages, totalPages khong dong nhat, recorded_at thieu, ranh gioi nam 31/12-01/01, ma Han/Anh,
+    so am, API 0 / kho 0, API 0 / kho co dong, DB `_loading` khong tinh la raw moi hon.
+Chay: python tests/test_tester_b04.py (tu thu muc Backend).
+"""
+import gzip
+import io
+import json
+import logging
+import os
+import shutil
+import sys
+import tempfile
+
+BACKEND = os.getcwd()
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import check_api as ca  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL)
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def write_rec(root, folder, name, path, params, data, recorded="2026-09-18T02:00:00Z", status=200, raw=None):
+    d = os.path.join(root, folder)
+    os.makedirs(d, exist_ok=True)
+    rec = {"status": status, "path": path, "method": "GET", "params": params, "recorded_at": recorded,
+           "body": json.dumps({"statusCode": "success", "data": data})}
+    if recorded is None:
+        del rec["recorded_at"]
+    with gzip.open(os.path.join(d, name + ".json.gz"), "wt", encoding="utf-8") as f:
+        f.write(raw if raw is not None else json.dumps(rec))
+    return os.path.join(d, name + ".json.gz")
+
+
+def paged(rows, number=0, total_pages=1):
+    return {"content": rows, "number": number, "totalPages": total_pages, "totalElements": len(rows)}
+
+
+def period(frm, to, page=0, extra=()):
+    return [["factoryCode", "x"], ["from", frm], ["to", to], ["page", str(page)], ["size", "500"]] + list(extra)
+
+
+OK_NAMES = ["raw_djvn_20260920", "raw_tms_20260920", "sun_core"]
+OK_COM = {"core_tms": "raw_tms_20260920", "core_djvn": "raw_djvn_20260920"}
+
+
+def fake_reader(names=OK_NAMES, comments=OK_COM):
+    def f(sql):
+        if "pg_database" in sql:
+            return list(names)
+        if "obj_description" in sql:
+            return ["%s|%s" % kv for kv in comments.items()]
+        if "input_type" in sql and "information_schema" in sql:
+            return ["1"]
+        return []
+    return f
+
+
+def run_safe(snap, only=None):
+    """ca.run nhung bat moi exception: exception = traceback o dong lenh = thoat 1 (trung ma 'lech')."""
+    lines = []
+    try:
+        rc = ca.run(snap, only, out=lines.append)
+    except Exception as e:  # noqa: BLE001
+        return "EXC %s: %s" % (type(e).__name__, e), lines
+    return rc, lines
+
+
+real_reader = ca.reader_sql
+PO = "/api/rest/v1/productionOrder/search"
+LOSS = "/api/rest/v1/loss-time/machine/search-v2"
+
+
+def po_row(i, d="2026-08-02", plan=10, line="L"):
+    return {"pk": {"id": i}, "planDate": d, "planQty": plan, "actualQty": 5, "line": {"code": line}}
+
+
+# ============================================================================ file hong -> ma 2, khong traceback
+def good_base(t):
+    write_rec(t, "TMS", "a", PO, period("2026-08-01", "2026-08-31"), [po_row(1)])
+
+
+def cut(keep):
+    def f(p):
+        with open(p, "rb") as fh:
+            b = fh.read()
+        with open(p, "wb") as fh:
+            fh.write(b[:keep(len(b))])
+    return f
+
+
+HONG = {
+    "gzip cut 20 byte": cut(lambda n: 20),
+    "gzip cut nua (EOFError)": cut(lambda n: n // 2),
+    "file rong 0 byte": cut(lambda n: 0),
+}
+try:
+    ca.reader_sql = fake_reader()
+    for name, spoil in HONG.items():
+        t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+        try:
+            good_base(t)
+            p = write_rec(t, "TMS", "z", PO, period("2026-08-01", "2026-08-31"),
+                          [po_row(i, line="L%d" % (i * 7919 % 1000)) for i in range(2, 400)])
+            spoil(p)
+            rc, lines = run_safe(t)
+            check("%s -> ma 2 + KET QUA KHONG KIEM DUOC (rc=%s, %s)" % (name, rc, lines[-1:]),
+                  rc == 2 and lines and lines[-1].startswith("KET QUA: KHONG KIEM DUOC"))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+
+    STRUCT = {
+        "JSON la mang": "[1, 2]",
+        "JSON la so": "42",
+        "params la dict": json.dumps({"status": 200, "path": PO, "params": {"from": "2026-08-01", "to": "2026-08-31"},
+                                      "recorded_at": "2026-09-18T02:00:00Z",
+                                      "body": json.dumps({"data": [po_row(3)]})}),
+        "data.number la chu": json.dumps({"status": 200, "path": LOSS, "params": period("2026-08-01", "2026-08-31"),
+                                          "recorded_at": "2026-09-18T02:00:00Z",
+                                          "body": json.dumps({"data": {"content": [], "number": "abc",
+                                                                       "totalPages": 1}})}),
+        "totalPages la chu": json.dumps({"status": 200, "path": LOSS, "params": period("2026-08-01", "2026-08-31"),
+                                         "recorded_at": "2026-09-18T02:00:00Z",
+                                         "body": json.dumps({"data": {"content": [], "number": 0,
+                                                                      "totalPages": "x"}})}),
+        "body la chuoi khong phai JSON": json.dumps({"status": 200, "path": PO, "params": [],
+                                                     "recorded_at": "2026-09-18", "body": "<html>502</html>"}),
+    }
+    for name, raw in STRUCT.items():
+        t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+        try:
+            good_base(t)
+            write_rec(t, "TMS", "z", PO, [], [], raw=raw)
+            rc, lines = run_safe(t)
+            check("%s -> ma 2 + KET QUA KHONG KIEM DUOC, khong traceback (rc=%s, %s)" % (name, rc, lines[-1:]),
+                  rc == 2 and lines and lines[-1].startswith("KET QUA: KHONG KIEM DUOC"))
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+finally:
+    ca.reader_sql = real_reader
+
+# ============================================================================ DW_PG_EXEC hong -> ma 2
+old = os.environ.get("DW_PG_EXEC")
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    good_base(t)
+    os.environ["DW_PG_EXEC"] = 'docker exec -i "sun_dw'
+    rc, lines = run_safe(t)
+    check("DW_PG_EXEC thieu nhay dong -> ma 2, khong traceback (rc=%s)" % (rc,), rc == 2)
+    os.environ["DW_PG_EXEC"] = "/khong/co/lenh/nay"
+    rc, lines = run_safe(t)
+    check("DW_PG_EXEC tro lenh khong co -> ma 2 (rc=%s)" % (rc,), rc == 2)
+finally:
+    if old is None:
+        os.environ.pop("DW_PG_EXEC", None)
+    else:
+        os.environ["DW_PG_EXEC"] = old
+    shutil.rmtree(t, ignore_errors=True)
+
+# ============================================================================ --cau go sai
+try:
+    ca.reader_sql = fake_reader()
+    t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+    try:
+        good_base(t)
+        for bad in ({"K99"}, {"k01"}, {""}):
+            rc, lines = run_safe(t, only=bad)
+            check("--cau %s -> khong duoc DAT 0/0 ma 0 (rc=%s, %s)" % (sorted(bad), rc, lines[-1:]),
+                  not (rc == 0 and lines and "DAT 0/0" in lines[-1]))
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+finally:
+    ca.reader_sql = real_reader
+
+# ============================================================================ snapshot mau thuan cung khoa
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    loss = lambda i, secs: {"pk": {"id": i}, "lossDate": "2026-08-05", "lossTime": secs,  # noqa: E731
+                            "equipmentID": {"code": "M1"}}
+    # nhom 07..08 (ten file dung truoc) chup SOM, nhom 08 chup MUON hon voi so khac cho CUNG pk 7
+    write_rec(t, "TMS", "a_0708", LOSS, period("2026-07-01", "2026-08-31"), paged([loss(7, 600)]),
+              recorded="2026-09-18T01:00:00Z")
+    write_rec(t, "TMS", "b_08", LOSS, period("2026-08-01", "2026-08-31"), paged([loss(7, 1200)]),
+              recorded="2026-09-18T05:00:00Z")
+    s = ca.Snapshots(t)
+    try:
+        rows = ca.api_loss(s, "FAC01", "/loss-time/machine/search-v2", "2026-08-01", "2026-08-31")
+        secs = [r["lossTime"] for r in rows]
+        check("hai snapshot cung pk.id, so khac nhau -> khong duoc chon im lang ban cu hon theo ten file (lay %s)"
+              % secs, secs == [1200])
+    except ca.CantCheck:
+        check("mau thuan -> CantCheck (chap nhan)", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ============================================================================ phan trang bat thuong
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "p0", PO, period("2026-08-01", "2026-08-31", 0), paged([po_row(1)], 0, 1))
+    write_rec(t, "TMS", "p5", PO, period("2026-08-01", "2026-08-31", 5), paged([po_row(99, plan=1e6)], 5, 1))
+    s = ca.Snapshots(t)
+    try:
+        ids = [r["pk"]["id"] for r in ca.api_po(s, "FAC01", "2026-08-01", "2026-08-31")]
+        check("trang 5 vuot totalPages=1 -> khong duoc cong vao (lay %s)" % ids, ids == [1])
+    except ca.CantCheck:
+        check("trang vuot totalPages -> CantCheck (chap nhan)", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "p0", PO, period("2026-08-01", "2026-08-31", 0), paged([po_row(1)], 0, 2))
+    write_rec(t, "TMS", "p1", PO, period("2026-08-01", "2026-08-31", 1), paged([po_row(2)], 1, 3))
+    try:
+        ca.api_po(ca.Snapshots(t), "FAC01", "2026-08-01", "2026-08-31")
+        check("totalPages 2 vs 3 giua cac trang -> CantCheck", False)
+    except ca.CantCheck:
+        check("totalPages khong dong nhat -> CantCheck", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ============================================================================ recorded_at, ranh gioi nam
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "norec", PO, period("2026-08-01", "2026-08-31"), [po_row(1)], recorded=None)
+    try:
+        ca.api_po(ca.Snapshots(t), "FAC01", "2026-08-01", "2026-08-31")
+        check("thieu recorded_at -> CantCheck (khong biet chup sau ky)", False)
+    except ca.CantCheck:
+        check("thieu recorded_at -> CantCheck", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "dec", PO, period("2026-12-01", "2026-12-31"), [po_row(1, "2026-12-31"), po_row(2, "2027-01-01")],
+              recorded="2027-01-01T01:00:00Z")
+    got = [r["pk"]["id"] for r in ca.api_po(ca.Snapshots(t), "FAC01", "2026-12-01", "2026-12-31")]
+    check("ky 12/2026 chup 01/01/2027 -> dung, loc bo dong 01/01 (%s)" % got, got == [1])
+    write_rec(t, "TMS", "dec", PO, period("2026-12-01", "2026-12-31"), [po_row(1, "2026-12-31")],
+              recorded="2026-12-31T23:00:00Z")
+    try:
+        ca.api_po(ca.Snapshots(t), "FAC01", "2026-12-01", "2026-12-31")
+        check("chup 31/12 cho ky den 31/12 -> CantCheck", False)
+    except ca.CantCheck:
+        check("chup trong ngay cuoi ky -> CantCheck", True)
+    write_rec(t, "TMS", "st", "/api/rest/v1/stock-closing-report/search", [["month", "2026-12"]],
+              [{"material": {"code": "M"}, "closingQty": 5}], recorded="2027-01-02T00:00:00Z")
+    check("ton thang 2026-12 chup 2027-01 -> dung",
+          len(ca.Snapshots(t).month("FAC01", "/stock-closing-report/search", "2026-12")) == 1)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+# ============================================================================ ma Han / Anh, so am, 0/0
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "TMS", "ko", PO, period("2026-08-01", "2026-08-31"),
+              [po_row(1, line="라인1"), po_row(2, line="Line A"), po_row(3, line="라인1", plan=-4)])
+    g = ca.group(ca.api_po(ca.Snapshots(t), "FAC01", "2026-08-01", "2026-08-31"), lambda r: r["line"]["code"],
+                 ca.PO_COLS)
+    check("ma line tieng Han / Anh giu nguyen, so am cong dung (%s)" % dict(g),
+          g["라인1"]["plan"] == 6 and g["라인1"]["lenh"] == 2 and g["Line A"]["plan"] == 10)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+check("API -5 / kho 5 -> SAI", ca.compare({"k": {"x": -5.0}}, {"k": {"x": 5.0}}) != [])
+check("API -5 / kho -5,01 -> DAT (dung sai 0,01)", ca.compare({"k": {"x": -5.0}}, {"k": {"x": -5.01}}) == [])
+check("API 0 dong / kho 0 dong -> DAT", ca.compare(ca._add_total(ca.OrderedDict(), ["dong"]),
+                                                   ca._add_total(ca.OrderedDict(), ["dong"])) == [])
+check("API 0 dong / kho 3 dong -> SAI",
+      ca.compare(ca._add_total(ca.OrderedDict(), ["dong"]),
+                 ca._add_total(ca.OrderedDict([("L1", {"dong": 3.0})]), ["dong"])) != [])
+# dung sai bien voi so lon that (K02 plan 12.413.110): x = API*(1+0,2%) phai DAT, them 1 don vi phai SAI
+for api in (12413110.0, 331901.44, 1024806.564, 0.5):
+    # dung bien tuyet doi lech 1 ulp do dau phay dong (ghi nhan, khong tinh loi) -> thu sat bien 1e-12 tuong doi
+    edge = api + ca.tol(api) * (1 - 1e-12)
+    check("dung sai sat bien %s -> DAT" % api, ca.compare({"k": {"x": api}}, {"k": {"x": edge}}) == [])
+    check("dung sai bien %s + 1e-3 -> SAI" % api,
+          ca.compare({"k": {"x": api}}, {"k": {"x": edge + max(1e-3, api * 1e-9)}}) != [])
+
+# ============================================================================ sun_core cu: _loading khong tinh
+try:
+    ca.reader_sql = fake_reader(OK_NAMES + ["raw_tms_20260925_loading", "raw_tms_20261399"])
+    src = ca.source_of_core()
+    check("raw_tms_..._loading / ngay khong co that khong lam sun_core 'cu' (%s)" % src, src == OK_COM)
+    ca.reader_sql = fake_reader(OK_NAMES + ["raw_djvn_20260921"])
+    try:
+        ca.source_of_core()
+        check("raw DJVN moi hon -> CantCheck", False)
+    except ca.CantCheck as e:
+        check("raw DJVN moi hon -> CantCheck neu ro core_djvn (%s)" % e, "core_djvn" in str(e))
+finally:
+    ca.reader_sql = real_reader
+
+# ============================================================================ thu muc la, data None
+t = tempfile.mkdtemp(prefix="sun_test_tester_b04_")
+try:
+    write_rec(t, "XYZ", "a", PO, period("2026-08-01", "2026-08-31"), [po_row(1)])
+    try:
+        ca.Snapshots(t)
+        check("chi co thu muc nha may la -> CantCheck (khong file nao)", False)
+    except ca.CantCheck:
+        check("thu muc nha may la bi bo qua -> CantCheck", True)
+    write_rec(t, "TMS", "n", PO, period("2026-08-01", "2026-08-31"), None)
+    try:
+        ca.api_po(ca.Snapshots(t), "FAC01", "2026-08-01", "2026-08-31")
+        check("data null -> CantCheck", False)
+    except ca.CantCheck:
+        check("data null khong tinh la snapshot -> CantCheck", True)
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
+print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
+sys.exit(1 if fails else 0)

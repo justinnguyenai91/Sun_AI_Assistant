@@ -18,7 +18,7 @@
 -- t_part_defect_by_bom KHONG vao kho: do la ban bung theo BOM cua chinh t_part_defect (moi dong
 -- part_defect sinh nhieu dong vat tu con), cong vao se dem lap so luong loi cua cung mot su kien.
 -- input_type (B04) chi co o muc product; AUTO la dong may ghi (TMS 08/2026: 1.720 dong, khong PO, khong
--- ca), API MES chi tra MANUAL -> cau hoi so loi phai chon (luat mac dinh cho chu san pham duyet, B04c).
+-- ca), API MES chi tra MANUAL -> so loi mac dinh chi MANUAL, AUTO chi khi hoi rieng (chu san pham 26/09, B04c).
 -- KHONG lay leader_employee_id/setter_employee_id: danh tinh nguoi lam, kho khong can.
 -- reason_text la chu cong nhan tu go -> di qua clean_text() (core_05_util.sql): che lien lac + cat
 -- 200 ky tu truoc khi chu nay den LLM va man hinh nguoi dung.

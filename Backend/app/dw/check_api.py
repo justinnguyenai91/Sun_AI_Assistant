@@ -24,6 +24,7 @@ import json
 import os
 import subprocess
 import sys
+import zlib
 from collections import OrderedDict, namedtuple
 
 from app.dw import build_core as bc
@@ -59,6 +60,7 @@ class Snapshots:
         self.groups = {}  # (nha may, path, params) -> {"pages": {so: ban ghi}, "total": so trang | None}
         self.files = 0
         self.recorded = []
+        self.origin = {}  # id(dong) -> file, de bao mau thuan giua hai snapshot
         if not os.path.isdir(root):
             raise CantCheck("khong co thu muc snapshot %s" % root)
         for folder, fac in FOLDERS.items():
@@ -72,43 +74,78 @@ class Snapshots:
             raise CantCheck("thu muc snapshot %s khong co file *.json.gz nao" % root)
 
     def _add(self, fac: str, path: str) -> None:
+        """Moi loi doc/cau truc -> CantCheck kem ten file (ma 2). Traceback thoat 1 = trung ma 'lech' (tester B04)."""
         try:
             with gzip.open(path, "rt", encoding="utf-8") as f:
                 rec = json.load(f)
+            if not isinstance(rec, dict):
+                raise ValueError("ban ghi la %s, can object" % type(rec).__name__)
             body = json.loads(rec["body"]) if isinstance(rec.get("body"), str) else rec.get("body")
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise CantCheck("snapshot hong %s: %s" % (path, e))
+            raw_params = rec.get("params") or []
+            if not isinstance(raw_params, list) or not all(isinstance(p, list) and len(p) == 2 for p in raw_params):
+                raise ValueError("params phai la danh sach cap [ten, gia tri]")
+            params = [(str(k), str(v)) for k, v in raw_params]
+            data = body.get("data") if isinstance(body, dict) else None
+            number, total = 0, None
+            if isinstance(data, dict) and isinstance(data.get("content"), list):
+                number, total = data.get("number"), data.get("totalPages")
+                if not isinstance(number, int) or not isinstance(total, int) or isinstance(number, bool) \
+                        or isinstance(total, bool) or number < 0 or total < 0:
+                    raise ValueError("number / totalPages phai la so nguyen >= 0 (%r / %r)" % (number, total))
+                rows = data["content"]
+            elif isinstance(data, list):
+                rows = data
+            else:
+                rows = None
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError, ValueError, KeyError, TypeError,
+                AttributeError) as e:
+            raise CantCheck("snapshot hong %s: %s: %s" % (path, type(e).__name__, e))
         self.files += 1
-        self.recorded.append(str(rec.get("recorded_at") or ""))
-        if rec.get("status") != 200 or not isinstance(body, dict):
+        recorded = str(rec.get("recorded_at") or "")
+        self.recorded.append(recorded)
+        if rec.get("status") != 200 or rows is None:
             return
-        data = body.get("data")
-        number, total = 0, None
-        if isinstance(data, dict) and isinstance(data.get("content"), list):
-            rows, number, total = data["content"], int(data.get("number") or 0), int(data.get("totalPages") or 0)
-        elif isinstance(data, list):
-            rows = data
-        else:
-            return
-        params = [(str(k), str(v)) for k, v in (rec.get("params") or [])]
+        name = os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
         key = (fac, str(rec.get("path") or ""), tuple(sorted(p for p in params if p[0] not in PAGE_KEYS)))
-        g = self.groups.setdefault(key, {"pages": {}, "total": None, "params": dict(params)})
+        g = self.groups.setdefault(key, {"pages": {}, "totals": set(), "params": dict(params)})
         old = g["pages"].get(number)
         # Cung trang chup hai lan: lay ban moi hon (khong cong don — loi cua bo cham eval cu, B04d)
-        if old is None or str(rec.get("recorded_at") or "") > old["recorded_at"]:
-            g["pages"][number] = {"rows": [r for r in rows if isinstance(r, dict)],
-                                  "recorded_at": str(rec.get("recorded_at") or "")}
+        if old is None or recorded > old["recorded_at"]:
+            kept = [r for r in rows if isinstance(r, dict)]
+            for r in kept:
+                self.origin[id(r)] = name
+            g["pages"][number] = {"rows": kept, "recorded_at": recorded, "file": name}
         if total is not None:
-            g["total"] = max(g["total"] or 0, total)
+            g["totals"].add(total)
+
+    def where(self, row) -> str:
+        """File snapshot chua dong nay (de in khi mau thuan)."""
+        return self.origin.get(id(row), "?")
+
+    @staticmethod
+    def _bad_pages(g) -> str:
+        """'' neu phan trang hop le; khac thi ly do. totalPages lech giua cac trang, hay trang >= totalPages
+        (trang thua — cong vao se phong so) -> khong dung nhom."""
+        if len(g["totals"]) > 1:
+            return "totalPages khong dong nhat %s" % sorted(g["totals"])
+        if g["totals"]:
+            total = next(iter(g["totals"]))
+            extra = sorted(i for i in g["pages"] if i >= max(total, 1))
+            if extra:
+                return "trang %s vuot totalPages=%d (%s)" % (extra, total,
+                                                            ", ".join(g["pages"][i]["file"] for i in extra))
+        return ""
 
     @staticmethod
     def _complete(g) -> bool:
-        if g["total"] is None:
+        if not g["totals"]:
             return 0 in g["pages"]
-        return all(i in g["pages"] for i in range(max(g["total"], 1)))
+        return all(i in g["pages"] for i in range(max(next(iter(g["totals"])), 1)))
 
-    @staticmethod
-    def _rows(g) -> list:
+    def _rows(self, g) -> list:
+        bad = self._bad_pages(g)
+        if bad:
+            raise CantCheck("snapshot phan trang sai: %s" % bad)
         return [r for i in sorted(g["pages"]) for r in g["pages"][i]["rows"]]
 
     @staticmethod
@@ -124,6 +161,8 @@ class Snapshots:
             prm = g["params"]
             if not (prm.get("from", "9") <= frm and prm.get("to", "") >= to):
                 continue
+            if self._bad_pages(g):
+                raise CantCheck("%s %s %s..%s: snapshot phan trang sai: %s" % (fac, path, frm, to, self._bad_pages(g)))
             if not self._complete(g):
                 seen_partial = True
                 continue
@@ -170,15 +209,21 @@ def _code(v) -> str:
     return str(v) if v not in (None, "") else "-"
 
 
-def uniq(rows, keyfn) -> list:
-    """Bo trung theo khoa that. Dong khong co khoa giu nguyen (khong doan)."""
-    out, seen = [], set()
+def uniq(rows, keyfn, where=None) -> list:
+    """Bo trung theo khoa that. Dong khong co khoa giu nguyen (khong doan). Cung khoa ma KHAC noi dung (hai snapshot
+    chup cung ban ghi o hai luc, MES da sua giua chung) -> CantCheck: chon mot ben theo thu tu file la DAT gia
+    (tester B04: sua defectQty mot dong van 20/20)."""
+    out, seen = [], {}
     for r in rows:
         k = keyfn(r)
         if k is not None:
             if k in seen:
+                if seen[k] != r:
+                    w = where or (lambda _r: "?")
+                    raise CantCheck("snapshot mau thuan: khoa %s khac noi dung giua %s va %s"
+                                    % (k, w(seen[k]), w(r)))
                 continue
-            seen.add(k)
+            seen[k] = r
         out.append(r)
     return out
 
@@ -200,7 +245,7 @@ def group(rows, keyfn, cols) -> dict:
 
 # ---- API: lenh san xuat (productionOrder — KHONG phai /production/search, do la dung line)
 def api_po(snap, fac, frm, to):
-    rows = uniq(snap.period(fac, "/productionOrder/search", frm, to), lambda r: _get(r, "pk", "id"))
+    rows = uniq(snap.period(fac, "/productionOrder/search", frm, to), lambda r: _get(r, "pk", "id"), snap.where)
     return [r for r in rows if _in(r.get("planDate"), frm, to)]
 
 
@@ -211,7 +256,7 @@ PO_COLS = {"plan": lambda r: _num(r.get("planQty")), "actual": lambda r: _num(r.
 # ---- API: loi thanh pham. Dong serial (D062001) la mot san pham, dong model (D062002) mang defectQty
 def api_defect(snap, fac, frm, to):
     rows = uniq(snap.period(fac, "/process-defect/search-v2", frm, to),
-                lambda r: _get(r, "processDefect", "pk", "id"))
+                lambda r: _get(r, "processDefect", "pk", "id"), snap.where)
     return [r for r in rows if _in(_get(r, "processDefect", "defectDate"), frm, to)]
 
 
@@ -227,7 +272,7 @@ DEFECT_COLS = {"dong": lambda r: 1.0, "qty": _defect_qty}
 
 # ---- API: dung may / dung line. lossTime la GIAY
 def api_loss(snap, fac, path, frm, to):
-    rows = uniq(snap.period(fac, path, frm, to), lambda r: _get(r, "pk", "id"))
+    rows = uniq(snap.period(fac, path, frm, to), lambda r: _get(r, "pk", "id"), snap.where)
     return [r for r in rows if _in(r.get("lossDate"), frm, to)]
 
 
@@ -236,22 +281,30 @@ LOSS_COLS = {"dong": lambda r: 1.0, "phut": lambda r: _num(r.get("lossTime")) / 
 
 # ---- API: nhap kho theo phieu (grNo)
 def api_gr(snap, fac, path, frm, to):
-    rows = uniq(snap.period(fac, path, frm, to), lambda r: r.get("grNo"))
+    rows = uniq(snap.period(fac, path, frm, to), lambda r: r.get("grNo"), snap.where)
     return [r for r in rows if _in(r.get("planDate"), frm, to)]
 
 
 # ---- API: lich lam viec — moi doan (workCalendarSummaryItem) mot dong, khoa pk.id cua doan
 def api_calendar(snap, fac, frm, to):
-    items = [i for r in snap.period(fac, "/work-calendar/search", frm, to)
-             for i in (r.get("workCalendarSummaryItem") or []) if isinstance(i, dict)]
-    items = uniq(items, lambda i: _get(i, "pk", "id"))
+    items = []
+    for r in snap.period(fac, "/work-calendar/search", frm, to):
+        for i in r.get("workCalendarSummaryItem") or []:
+            if isinstance(i, dict):
+                snap.origin[id(i)] = snap.where(r)
+                items.append(i)
+    items = uniq(items, lambda i: _get(i, "pk", "id"), snap.where)
     return [i for i in items if _in(i.get("workDate"), frm, to)]
 
 
 # ----------------------------------------------------------------------------- kho (sun_reader)
 def reader_sql(sql: str) -> list:
     """Chay SQL trong CORE_DB bang sun_reader, tra danh sach dong (cot ngan boi |). Loi -> CantCheck."""
-    args = lr._exec_prefix() + ["psql", "-U", READER, "-d", CORE_DB, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+    try:
+        prefix = lr._exec_prefix()
+    except lr.LoadError as e:  # DW_PG_EXEC hong: cau hinh sai, khong phai lech -> ma 2
+        raise CantCheck(str(e))
+    args = prefix + ["psql", "-U", READER, "-d", CORE_DB, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
                                 "-f", "-"]
     head = ("SET statement_timeout = '%s'; SET lock_timeout = '%s'; SET DateStyle = 'ISO, YMD';\n"
             % (bc.CHECK_STATEMENT_TIMEOUT, bc.CHECK_LOCK_TIMEOUT))
@@ -577,8 +630,23 @@ def _summary(a: dict, k: dict) -> str:
     return "; ".join(parts)
 
 
+def pick(only) -> list:
+    """Cau se chay. `only` = ma cau (khong phan biet hoa/thuong); ma la hay rong -> CantCheck: bo qua het roi bao
+    'DAT 0/0' ma 0 la DAT gia (tester B04)."""
+    if only is None:
+        return list(CAU)
+    want = {str(x).strip().upper() for x in only}
+    known = {c.code for c in CAU}
+    odd = sorted(want - known)
+    if odd or not want:
+        raise CantCheck("--cau khong hop le: %s (co %s..%s)" % (", ".join(repr(x) for x in odd) or "rong",
+                                                                CAU[0].code, CAU[-1].code))
+    return [c for c in CAU if c.code in want]
+
+
 def run(snap_dir: str, only=None, out=print) -> int:
     try:
+        cau = pick(only)
         src = source_of_core()
         snap = Snapshots(snap_dir)
     except CantCheck as e:
@@ -591,9 +659,7 @@ def run(snap_dir: str, only=None, out=print) -> int:
     out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
     out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
     ok, bad = [], []
-    for c in CAU:
-        if only and c.code not in only:
-            continue
+    for c in cau:
         head = "%s %s" % ((c.period.fac + " " + c.period.frm[:7]) if c.period else "", c.title)
         try:
             a, k, notes = c.run(snap, c.period)
