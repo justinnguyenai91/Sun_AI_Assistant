@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 """B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API.
 
-  python -m app.dw.job_dem                   # du 9 buoc
+  python -m app.dw.job_dem                   # 10 buoc; chup_api CHI chay Chu nhat (gio VN)
+  python -m app.dw.job_dem --chup            # chup MES ca ngay thuong
   python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
   python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file>
 
-CHUA dat lich (cron/systemd) va CHUA goi MES that: ca hai cho chu san pham duyet (BACKLOG B05).
+Chu san pham duyet 26/09: chup MES moi TUAN (Chu nhat), check_api moi dem tren lan chup moi nhat (canh bao > 8 ngay);
+buoc don_dep xoa backup cu (giu 2 ban/nha may) + log job > 30 dem SAU khi nap/dung DAT; bao cao chi bao-cao.md.
+Lich cron do dieu phoi dat sau review — file nay khong tu dat lich.
 
 Buoc chay TUAN TU, moi buoc la mot tien trinh `<python> -m app.dw.<buoc>` (python tuyet doi = python dang chay job, cwd
 = Backend cua checkout dang chay -> dung ma cua checkout nay). Buoc hong (ma != 0) -> DUNG, khong chay buoc sau, ma
@@ -21,7 +24,8 @@ Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
     cua ma da chay, dung luong dia trong < DISK_WARN_GB -> CANH BAO, khong co backup moi -> CANH BAO).
   * Tu nap `Backend/.env.dw_reader` (build_core can DW_READER_PASSWORD) bang cach DOC file KEY=VALUE — khong qua
     shell, khong bao gio in gia tri. DW_BACKUP_DIR truyen cho moi buoc la duong dan TUYET DOI.
-  * KHONG xoa file nao (log, backup, snapshot): xoay vong cho duyet (B17).
+  * Chi buoc don_dep (app.dw.don_dep) xoa file, va chi backup / `<ngay>.log` dung mau ten; job khong tu xoa gi khac
+    (snapshot, .jsonl, bao-cao.md, thu muc tam cua chup_api).
 
 Doc lap voi app.settings (giong load_raw).
 """
@@ -63,10 +67,16 @@ STEPS = (
     Buoc("build_core --check", "build_core", ("--check",)),
     Buoc("build_sun_core", "build_sun_core", ()),
     Buoc("build_sun_core --check", "build_sun_core", ("--check",)),
+    # Sau moi buoc nap/dung + --check DAT (job dung o buoc hong dau tien) -> ban moi da dung duoc truoc khi xoa ban cu
+    Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
     Buoc("chup_api", "chup_api", ()),
     Buoc("check_api", "check_api", ()),
 )
 CHUP = "chup_api"
+# Lich va ten log theo gio VN (cron 01:30 VN = 18:30 UTC hom truoc); gio bat dau/ket thuc buoc van theo gio may de so
+# duoc voi finished_at cua load_manifest
+VN = dt.timezone(dt.timedelta(hours=7))
+SUNDAY = 6
 
 
 # ----------------------------------------------------------------------------- khoa
@@ -234,8 +244,11 @@ def _now() -> str:
 
 
 # ----------------------------------------------------------------------------- job
-def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, bo_chup: bool = False, reader_env: str = DEFAULT_READER_ENV,
-        python=None, steps=STEPS, nights: int = REPORT_NIGHTS, out=print) -> int:
+def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, chup=None, reader_env: str = DEFAULT_READER_ENV,
+        python=None, steps=STEPS, nights: int = REPORT_NIGHTS, out=print, now=None) -> int:
+    """`chup`: True = chup MES, False = khong, None = chi Chu nhat gio VN (chu san pham duyet 26/09: chup moi tuan,
+    check_api moi dem tren lan chup moi nhat). `now` (datetime co mui gio) de test."""
+    log_dir = os.path.abspath(log_dir)
     os.makedirs(log_dir, exist_ok=True)
     lock = os.path.join(log_dir, LOCK_NAME)
     token = acquire_lock(lock, out)
@@ -243,15 +256,20 @@ def run(log_dir: str = DEFAULT_LOG_DIR, dest=None, bo_chup: bool = False, reader
         out("KET QUA: KHONG CHAY — job dem khac dang giu %s (%s)" % (lock, lr._read_lock(lock)))
         return EXIT_LOCKED
     try:
-        return _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, nights, out)
+        return _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, nights, out, now)
     finally:
         release_lock(lock, token)
 
 
-def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, nights, out) -> int:
+def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, nights, out, now) -> int:
     dest = os.path.abspath(dest or drive_fetch.default_dest())
     python = os.path.abspath(python or sys.executable)
-    day = dt.date.today().isoformat()
+    vn = (now or dt.datetime.now(VN)).astimezone(VN)
+    day = vn.date().isoformat()
+    if chup is None:
+        chup, why_skip = vn.weekday() == SUNDAY, "khong phai Chu nhat gio VN — chup MES moi tuan"
+    else:
+        why_skip = "--bo-chup"
     log_path = os.path.join(log_dir, day + ".log")
     jsonl = os.path.join(log_dir, day + ".jsonl")
     # Mili giay: hai lan chay trong cung mot giay (chay lai ngay sau hong) khong duoc gop thanh mot muc bao cao
@@ -260,7 +278,7 @@ def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, 
     env = step_env(dest, reader_env, out)
     with open(log_path, "a", encoding="utf-8") as lf:
         lf.write("\n===== job_dem %s | commit %s | python %s | DW_BACKUP_DIR=%s%s\n"
-                 % (run_id, commit, python, dest, " | --bo-chup" if bo_chup else ""))
+                 % (run_id, commit, python, dest, "" if chup else " | bo chup: " + why_skip))
     out("job_dem %s: commit %s, log %s" % (run_id, commit, log_path))
 
     def emit(rec):
@@ -271,14 +289,15 @@ def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, 
     before = _backup_names(dest)
     failed, done = None, 0
     for i, st in enumerate(steps, 1):
-        if bo_chup and st.module == CHUP:
-            emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": "--bo-chup"})
-            out("[%d/%d] %s: BO QUA (--bo-chup)" % (i, len(steps), st.name))
+        if not chup and st.module == CHUP:
+            emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": why_skip})
+            out("[%d/%d] %s: BO QUA (%s)" % (i, len(steps), st.name, why_skip))
             continue
         start, t0 = _now(), time.time()
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write("----- [%d/%d] %s bat dau %s\n" % (i, len(steps), st.name, start))
-        rc, line = run_step([python, "-m", "app.dw." + st.module] + list(st.args), env, log_path, lock, token)
+        args = [a.format(log_dir=log_dir, day=day) for a in st.args]
+        rc, line = run_step([python, "-m", "app.dw." + st.module] + args, env, log_path, lock, token)
         rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
                "ma": rc, "ket_qua": line}
         if st.module == "load_raw" and not st.args:
@@ -306,7 +325,7 @@ def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, 
     if not new:
         warn.append("khong co backup moi (van %s)" % (", ".join(sorted(n for n in after.values() if n)) or "-"))
     total = {"so": 0, "buoc": "(tong)", "ket_thuc": _now(), "ma": EXIT_STEP if failed else EXIT_OK,
-             "xong": done, "hong": failed["buoc"] if failed else None, "bo_chup": bo_chup,
+             "xong": done, "hong": failed["buoc"] if failed else None, "bo_chup": not chup,
              "dia_trong_gb": round(free_gb, 1) if free_gb is not None else None, "backup_moi": new, "canh_bao": warn}
     emit(total)
     try:
@@ -318,7 +337,7 @@ def _run_locked(log_dir, lock, token, dest, bo_chup, reader_env, python, steps, 
         out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s" % (failed["so"], failed["buoc"], failed["ma"],
                                                         failed["ket_qua"] or "-", tail))
         return EXIT_STEP
-    out("KET QUA: DU %d buoc%s%s" % (done, " (bo chup)" if bo_chup else "", tail))
+    out("KET QUA: DU %d buoc%s%s" % (done, "" if chup else " (bo chup)", tail))
     return EXIT_OK
 
 
@@ -386,7 +405,9 @@ def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Job dem kho MES: tai -> nap -> dung -> kiem (B05)")
-    ap.add_argument("--bo-chup", action="store_true", help="khong chup API MES (dung snapshot san co)")
+    lich = ap.add_mutually_exclusive_group()
+    lich.add_argument("--chup", action="store_true", help="chup API MES ca khi khong phai Chu nhat")
+    lich.add_argument("--bo-chup", action="store_true", help="khong chup API MES (dung snapshot san co)")
     ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh $DW_BACKUP_DIR / <repo>/_data/backups)")
     ap.add_argument("--log-dir", default=DEFAULT_LOG_DIR, help="thu muc log + bao-cao.md + khoa (mac dinh %(default)s)")
     ap.add_argument("--env-dw-reader", default=DEFAULT_READER_ENV, help="file KEY=VALUE chua DW_READER_PASSWORD")
@@ -394,7 +415,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    return run(a.log_dir, a.dest, a.bo_chup, a.env_dw_reader, nights=a.dem, out=lambda s: print(s, flush=True))
+    chup = True if a.chup else (False if a.bo_chup else None)
+    return run(a.log_dir, a.dest, chup, a.env_dw_reader, nights=a.dem, out=lambda s: print(s, flush=True))
 
 
 if __name__ == "__main__":

@@ -107,6 +107,7 @@ UNIT = [
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
+    ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

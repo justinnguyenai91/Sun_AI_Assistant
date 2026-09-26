@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
-"""B05a — job_dem: dieu phoi 9 buoc, khoa rieng, log JSONL + bao-cao.md. KHONG chay buoc that: `python` cua job
+"""B05a — job_dem: dieu phoi 10 buoc, khoa rieng, log JSONL + bao-cao.md. KHONG chay buoc that: `python` cua job
 thay bang script gia (doc `-m app.dw.<buoc> [--check]`, in dong KET QUA, thoat ma chon truoc).
 
-(1) Du 9 buoc -> ma 0, dung thu tu, moi buoc 1 dong JSONL + dong (tong), bao-cao.md co commit / dia trong.
-(2) Hong o buoc 1 / 4 / 9 -> dung dung cho (khong chay buoc sau), ma 1, KET QUA ghi buoc hong.
-(3) --bo-chup -> khong goi chup_api (dong JSONL bo_qua).
+(1) Du 10 buoc -> ma 0, dung thu tu, moi buoc 1 dong JSONL + dong (tong), bao-cao.md co commit / dia trong.
+(2) Hong o buoc 1 / 4 / 8 (don_dep) / 10 -> dung dung cho (khong chay buoc sau), ma 1, KET QUA ghi buoc hong.
+(3) --bo-chup -> khong goi chup_api (dong JSONL bo_qua); mac dinh chi chup Chu nhat gio VN; --chup ep chup.
+(3b) don_dep THAT (script gia chuyen sang app.dw.don_dep): job hong truoc don_dep -> khong xoa gi; du -> xoa backup cu.
 (4) Khoa: dang giu (khoa moi / job khac dang chay that) -> lan 2 thoat ma 3, khong chay buoc nao; khoa mo coi -> chiem
     lai; chay lai sau hong an toan (khoa da go, log noi tiep).
 (5) Moi truong buoc: DW_BACKUP_DIR tuyet doi, .env.dw_reader duoc nap (gia tri khong bao gio in ra), python tuyet doi,
     cwd = Backend; load_raw: analyze_secs + reloaded doc tu load_manifest.json; drive_fetch tai moi -> ghi ten file.
-(6) Khong xoa file nao trong thu muc backup / log.
+(6) Khong xoa file nao trong thu muc backup / log ngoai don_dep.
 
 Thu muc mkdtemp (xoa qua dung bien do). Khong Docker, khong sun_dw, khong MES, khong Groq.
 Chay: python tests/test_job_dem.py (tu thu muc Backend).
@@ -27,6 +28,8 @@ import time
 BACKEND = os.getcwd()
 sys.path.insert(0, BACKEND)
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from datetime import datetime  # noqa: E402
 
 from app.dw import job_dem as jd  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
@@ -55,6 +58,10 @@ with open(cfg["vet"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"buoc": name, "cwd": os.getcwd(), "dest": os.environ.get("DW_BACKUP_DIR"),
                         "mk": os.environ.get("DW_READER_PASSWORD") == cfg["mk"], "argv0": sys.argv[0],
                         "m": sys.argv[1]}) + "\n")
+if name == "don_dep" and cfg.get("don_that"):
+    os.execv(sys.executable, [sys.executable, "-m", "app.dw.don_dep"] + sys.argv[3:])
+with open(cfg["vet"] + ".argv", "a", encoding="utf-8") as f:
+    f.write(json.dumps({"buoc": name, "args": sys.argv[3:]}) + "\n")
 time.sleep(cfg.get("ngu", {}).get(name, 0))
 dest = os.environ.get("DW_BACKUP_DIR")
 if name == "drive_fetch" and cfg.get("tai"):
@@ -72,7 +79,10 @@ print("2026-09-26 INFO %s: %s gia %s" % (name, "KIEM:" if name.endswith("_check"
 sys.exit(cfg.get("ma", {}).get(name, 0))
 '''
 ALL = ["drive_fetch", "load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
-       "build_sun_core_check", "chup_api", "check_api"]
+       "build_sun_core_check", "don_dep", "chup_api", "check_api"]
+VN = jd.VN
+THU_BAY = datetime(2026, 9, 26, 1, 30, tzinfo=VN)
+CHU_NHAT = datetime(2026, 9, 27, 1, 30, tzinfo=VN)
 
 
 class Env:
@@ -97,12 +107,12 @@ class Env:
         self.secret = SECRET.replace("'", "")
         self.vet = os.path.join(self.root, "vet.jsonl")
 
-    def run(self, ma=None, ngu=None, bo_chup=False, tai=None, lm=False, reader=True):
+    def run(self, ma=None, ngu=None, chup=True, tai=None, lm=False, reader=True, now=THU_BAY, don_that=False):
         os.environ["JOB_GIA"] = json.dumps({"vet": self.vet, "mk": self.secret, "ma": ma or {}, "ngu": ngu or {},
-                                            "tai": tai, "lm": lm})
+                                            "tai": tai, "lm": lm, "don_that": don_that})
         lines = []
-        rc = jd.run(self.logs, self.dest, bo_chup, self.reader if reader else os.path.join(self.root, "khong_co"),
-                    python=self.py, out=lines.append)
+        rc = jd.run(self.logs, self.dest, chup, self.reader if reader else os.path.join(self.root, "khong_co"),
+                    python=self.py, out=lines.append, now=now)
         return rc, lines
 
     def traces(self):
@@ -120,7 +130,7 @@ class Env:
         for name in sorted(os.listdir(self.logs)):
             if name.endswith(".jsonl"):
                 with open(os.path.join(self.logs, name), encoding="utf-8") as f:
-                    out += [json.loads(x) for x in f if x.strip()]
+                    out += [json.loads(x) for x in f if x.strip().startswith("{")]
         return out
 
     def close(self):
@@ -135,13 +145,13 @@ def all_text(e):
     return out
 
 
-# ============================================================================ (1) du 9 buoc
+# ============================================================================ (1) du 10 buoc
 e = Env()
 try:
     rc, lines = e.run(tai="TMS_backup_2026-09-26_2210.sql", lm=True)
     tr = e.traces()
-    check("du 9 buoc -> ma 0 (%s, %s)" % (rc, lines[-1:]), rc == 0 and lines[-1].startswith("KET QUA: DU 9 buoc"))
-    check("dung thu tu 9 buoc (%s)" % [t["buoc"] for t in tr], [t["buoc"] for t in tr] == ALL)
+    check("du 10 buoc -> ma 0 (%s, %s)" % (rc, lines[-1:]), rc == 0 and lines[-1].startswith("KET QUA: DU 10 buoc"))
+    check("dung thu tu 10 buoc (%s)" % [t["buoc"] for t in tr], [t["buoc"] for t in tr] == ALL)
     check("moi buoc: python -m app.dw.<buoc>, cwd = Backend", all(t["m"] == "-m" and t["cwd"] == jd.BACKEND for t in tr))
     check("DW_BACKUP_DIR tuyet doi = dest", all(t["dest"] == os.path.abspath(e.dest) and os.path.isabs(t["dest"])
                                                for t in tr))
@@ -149,7 +159,7 @@ try:
     js = e.jsonl()
     steps = [r for r in js if r["buoc"] != "(tong)"]
     tot = [r for r in js if r["buoc"] == "(tong)"]
-    check("9 dong JSONL + 1 dong (tong) (%d, %d)" % (len(steps), len(tot)), len(steps) == 9 and len(tot) == 1)
+    check("10 dong JSONL + 1 dong (tong) (%d, %d)" % (len(steps), len(tot)), len(steps) == 10 and len(tot) == 1)
     keys = {"run", "commit", "so", "buoc", "bat_dau", "ket_thuc", "giay", "ma", "ket_qua"}
     check("dong JSONL du truong %s" % (keys - set(steps[0])), all(keys <= set(r) for r in steps))
     check("ket_qua = dong KET QUA / KIEM cuoi (%s | %s)" % (steps[1]["ket_qua"], steps[2]["ket_qua"]),
@@ -163,7 +173,7 @@ try:
           tot[0]["backup_moi"] == ["TMS_backup_2026-09-26_2210.sql"] and isinstance(tot[0]["dia_trong_gb"], float)
           and not [w for w in tot[0]["canh_bao"] if "backup" in w] and tot[0]["ma"] == 0)
     rep = open(os.path.join(e.logs, "bao-cao.md"), encoding="utf-8").read()
-    check("bao-cao.md: commit, dia trong, 9 buoc, NAP LAI", "Commit:" in rep and "Đĩa trống" in rep
+    check("bao-cao.md: commit, dia trong, 10 buoc, NAP LAI", "Commit:" in rep and "Đĩa trống" in rep
           and rep.count("| gia") == 0 and "KET QUA: gia check_api" in rep and "NẠP LẠI" in rep and "— ĐỦ" in rep)
     check("mat khau khong xuat hien trong log / jsonl / bao cao / stdout",
           e.secret not in all_text(e) and not [x for x in lines if e.secret in x])
@@ -194,8 +204,8 @@ try:
 finally:
     e.close()
 
-# ============================================================================ (2) hong o buoc 1 / 4 / 9
-for idx, name in ((1, "drive_fetch"), (4, "build_core"), (9, "check_api")):
+# ============================================================================ (2) hong o buoc 1 / 4 / 8 / 10
+for idx, name in ((1, "drive_fetch"), (4, "build_core"), (8, "don_dep"), (10, "check_api")):
     e = Env()
     try:
         rc, lines = e.run(ma={name: 2 if name == "check_api" else 1})
@@ -210,23 +220,94 @@ for idx, name in ((1, "drive_fetch"), (4, "build_core"), (9, "check_api")):
         rep = open(os.path.join(e.logs, "bao-cao.md"), encoding="utf-8").read()
         check("hong buoc %d -> bao-cao.md ghi HỎNG" % idx, "HỎNG ở %s" % name in rep)
         check("hong buoc %d -> khoa da go" % idx, not os.path.exists(os.path.join(e.logs, jd.LOCK_NAME)))
-        # (4) chay lai sau hong an toan: du 9 buoc
+        # (4) chay lai sau hong an toan: du 10 buoc
         e.reset_trace()
         rc, lines = e.run()
-        check("chay lai sau hong buoc %d -> du 9 buoc (%s)" % (idx, lines[-1:]),
+        check("chay lai sau hong buoc %d -> du 10 buoc (%s)" % (idx, lines[-1:]),
               rc == 0 and [t["buoc"] for t in e.traces()] == ALL)
     finally:
         e.close()
 
-# ============================================================================ (3) --bo-chup
+# ============================================================================ (3) lich chup
 e = Env()
 try:
-    rc, lines = e.run(bo_chup=True)
+    rc, lines = e.run(chup=False)
     tr = [t["buoc"] for t in e.traces()]
-    check("--bo-chup -> khong goi chup_api, 8 buoc (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"])
+    check("--bo-chup -> khong goi chup_api, 9 buoc (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"])
     skip = [r for r in e.jsonl() if r["buoc"] == "chup_api"]
     check("--bo-chup -> dong JSONL chup_api bo_qua", len(skip) == 1 and skip[0].get("bo_qua") is True)
     check("--bo-chup -> KET QUA ghi (bo chup)", "(bo chup)" in lines[-1])
+    # Mac dinh (chup=None): thu Bay gio VN -> bo chup; Chu nhat -> chup
+    e.reset_trace()
+    rc, lines = e.run(chup=None, now=THU_BAY)
+    check("mac dinh, thu Bay VN -> bo chup_api (%s)" % [x for x in lines if "chup_api" in x],
+          rc == 0 and "chup_api" not in [t["buoc"] for t in e.traces()]
+          and [x for x in lines if "chup_api: BO QUA (khong phai Chu nhat" in x])
+    e.reset_trace()
+    rc, lines = e.run(chup=None, now=CHU_NHAT)
+    check("mac dinh, Chu nhat VN -> chup_api", rc == 0 and [t["buoc"] for t in e.traces()] == ALL)
+    # 20:00 UTC thu Bay = 03:00 Chu nhat gio VN -> van la Chu nhat (lich theo gio VN, khong theo gio may)
+    e.reset_trace()
+    rc, lines = e.run(chup=None, now=datetime(2026, 9, 26, 20, 0, tzinfo=jd.dt.timezone.utc))
+    check("20:00 UTC thu Bay = Chu nhat VN -> chup", "chup_api" in [t["buoc"] for t in e.traces()])
+    check("ten log theo ngay VN (2026-09-27.log)", os.path.exists(os.path.join(e.logs, "2026-09-27.log")))
+    e.reset_trace()
+    rc, lines = e.run(chup=True, now=THU_BAY)
+    check("--chup thu Bay -> chup", "chup_api" in [t["buoc"] for t in e.traces()])
+    with open(e.vet + ".argv", encoding="utf-8") as f:
+        argv = [json.loads(x) for x in f if x.strip()]
+    dd = [a["args"] for a in argv if a["buoc"] == "don_dep"][-1]
+    check("don_dep nhan --log-dir tuyet doi + --hom-nay ngay VN (%s)" % dd,
+          dd == ["--log-dir", os.path.abspath(e.logs), "--hom-nay", "2026-09-26"])
+finally:
+    e.close()
+
+# ============================================================================ (3b) don_dep that trong job
+B = ["TMS_backup_2026-09-%02d_2210.sql" % d for d in (18, 20, 24, 25)] + ["DJVN_backup_2026-09-20_2230.sql"]
+
+
+def seed_backups(e):
+    for name in B + ["ghi_chu.sql", "TMS_backup_2026-09-01_2210.sql.part"]:
+        with open(os.path.join(e.dest, name), "w") as f:
+            f.write("x" * 10)
+    with open(os.path.join(e.dest, "drive_manifest.json"), "w") as f:
+        json.dump({"files": {"TMS": {"name": B[3], "complete": True}, "DJVN": {"name": B[4], "complete": True}}}, f)
+    with open(os.path.join(e.dest, "load_manifest.json"), "w") as f:
+        json.dump({"dbs": {"raw_tms_20260925": {"status": "ok", "file": B[3]},
+                           "raw_djvn_20260920": {"status": "ok", "file": B[4]}}}, f)
+
+
+for fail in ("load_raw", "build_core_check", "build_sun_core"):
+    e = Env()
+    try:
+        seed_backups(e)
+        before = sorted(os.listdir(e.dest))
+        rc, lines = e.run(ma={fail: 1}, don_that=True)
+        check("job hong o %s -> don_dep khong chay, khong xoa file nao (%s)" % (fail, lines[-1:]),
+              rc == 1 and sorted(os.listdir(e.dest)) == before)
+    finally:
+        e.close()
+e = Env()
+try:
+    seed_backups(e)
+    os.makedirs(e.logs)
+    for name in ("2026-08-01.log", "2026-08-26.log", "2026-08-27.log", "2026-08-01.jsonl", "x.log"):
+        with open(os.path.join(e.logs, name), "w") as f:
+            f.write("x")
+    rc, lines = e.run(don_that=True)
+    check("job du + don_dep that -> ma 0 (%s)" % lines[-1:], rc == 0)
+    left = sorted(os.listdir(e.dest))
+    check("don_dep: giu 2 ban TMS moi nhat, xoa 18/09 + 20/09 TMS, giu DJVN / ten la / .part (%s)" % left,
+          B[0] not in left and B[1] not in left and B[2] in left and B[3] in left and B[4] in left
+          and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left)
+    logs = sorted(os.listdir(e.logs))
+    check("don_dep: xoa log > 30 dem (2026-08-01, 2026-08-26), giu 2026-08-27 / .jsonl / x.log (%s)" % logs,
+          "2026-08-01.log" not in logs and "2026-08-26.log" not in logs and "2026-08-27.log" in logs
+          and "2026-08-01.jsonl" in logs and "x.log" in logs)
+    dd = [r for r in e.jsonl() if r["buoc"] == "don_dep"][-1]
+    check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"], dd["ket_qua"].startswith("KET QUA: DU xoa 4 file"))
+    check("don_dep: log ghi tung file da xoa", all(("DA XOA %s" % os.path.join(e.dest, b)) in all_text(e)
+                                                   for b in B[:2]))
 finally:
     e.close()
 
@@ -244,7 +325,7 @@ try:
     old = time.time() - jd.LOCK_STALE_SECS - 60
     os.utime(lock, (old, old))
     rc, lines = e.run()
-    check("khoa mo coi -> chiem lai, du 9 buoc (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 9)
+    check("khoa mo coi -> chiem lai, du 10 buoc (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 10)
     check("khoa mo coi -> go khoa cua minh sau khi xong", not os.path.exists(lock))
     # Gac chiem khoa dang bi ben khac giu (moi) -> nhuong
     with open(lock, "w") as f:
@@ -264,7 +345,7 @@ e = Env()
 try:
     os.environ["JOB_GIA"] = json.dumps({"vet": e.vet, "mk": e.secret, "ma": {}, "ngu": {"drive_fetch": 4}})
     code = ("import sys; sys.path.insert(0, %r); from app.dw import job_dem as jd; "
-            "sys.exit(jd.run(%r, %r, False, %r, python=%r, out=lambda s: None))"
+            "sys.exit(jd.run(%r, %r, True, %r, python=%r, out=lambda s: None))"
             % (BACKEND, e.logs, e.dest, e.reader, e.py))
     p = subprocess.Popen([sys.executable, "-c", code], cwd=BACKEND)
     lock = os.path.join(e.logs, jd.LOCK_NAME)
@@ -274,11 +355,11 @@ try:
         time.sleep(0.05)
     os.environ["JOB_GIA"] = json.dumps({"vet": e.vet + ".2", "mk": e.secret})
     lines = []
-    rc2 = jd.run(e.logs, e.dest, False, e.reader, python=e.py, out=lines.append)
+    rc2 = jd.run(e.logs, e.dest, True, e.reader, python=e.py, out=lines.append)
     rc1 = p.wait(timeout=120)
     check("job 2 khi job 1 dang chay -> ma 3 (%s, %s)" % (rc2, lines[-1:]), rc2 == jd.EXIT_LOCKED)
     check("job 2 khong chay buoc nao", not os.path.exists(e.vet + ".2"))
-    check("job 1 van du 9 buoc (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 9)
+    check("job 1 van du 10 buoc (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 10)
 finally:
     e.close()
 
@@ -308,9 +389,9 @@ try:
                                                                                       "D": ""})
 finally:
     shutil.rmtree(t, ignore_errors=True)
-check("buoc: 9, check sau moi buoc dung, chup truoc check_api", [s.name for s in jd.STEPS] == [
-    "drive_fetch", "load_raw", "load_raw --check", "build_core", "build_core --check", "build_sun_core",
-    "build_sun_core --check", "chup_api", "check_api"])
+check("buoc: 10, check sau moi buoc dung, don_dep sau khi dung DAT, chup truoc check_api",
+      [s.name for s in jd.STEPS] == ["drive_fetch", "load_raw", "load_raw --check", "build_core", "build_core --check",
+                                     "build_sun_core", "build_sun_core --check", "don_dep", "chup_api", "check_api"])
 os.environ.pop("JOB_GIA", None)
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))

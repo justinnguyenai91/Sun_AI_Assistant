@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""B05 — Don dia cua job dem (chu san pham duyet 26/09): xoa backup cu va log job cu. Buoc rieng cua job_dem, chay
+SAU load_raw + build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
+
+  python -m app.dw.don_dep --dest <thu muc backup> --log-dir <_data/job_dem>
+  python -m app.dw.don_dep ... --thu        # chi liet ke se xoa gi, khong xoa
+
+Chi dung toi dung hai loai file, moi thu khac (ten la, thu muc, symlink, .part, manifest, .jsonl, bao-cao.md) KHONG
+BAO GIO bi dong toi:
+  * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that): giu GIU_BACKUP
+    ban moi nhat moi nha may (theo ten). KHONG xoa file ma load_manifest.json (moi DB) hay drive_manifest.json dang tro
+    toi. Ban moi nhat cua drive_manifest chua nap OK (load_manifest) -> khong xoa gi cua nha may do: ban cu con la
+    ban duy nhat nap lai duoc.
+  * Log job trong --log-dir, ten fullmatch `<YYYY-MM-DD>.log`, ngay cu hon GIU_LOG_DEM dem so voi hom nay.
+Moi file xoa ghi mot dong (ten + dung luong); dong cuoi `KET QUA: ...`. Ma thoat 0 = xong (ke ca khong co gi de xoa),
+1 = co file khong xoa duoc.
+
+Doc lap voi app.settings (giong load_raw).
+"""
+import argparse
+import datetime as dt
+import os
+import re
+import sys
+
+from app.dw import drive_fetch
+from app.dw import load_raw as lr
+
+GIU_BACKUP = 2
+GIU_LOG_DEM = 30
+# [0-9] chu khong \d (chu so Unicode), fullmatch: ten phu (".sql.bak", "x_TMS_backup_...") khong bao gio khop
+BACKUP_NAME_RX = re.compile(r"(TMS|DJVN)_backup_([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{4})\.sql")
+LOG_NAME_RX = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\.log")
+
+
+def _backup(name: str):
+    """(nha may, (ngay, gio)) neu `name` la file backup hop le, nguoc lai None."""
+    m = BACKUP_NAME_RX.fullmatch(name)
+    if not m:
+        return None
+    try:
+        dt.datetime.strptime(m.group(2) + m.group(3), "%Y-%m-%d%H%M")
+    except ValueError:
+        return None
+    return m.group(1), (m.group(2), m.group(3))
+
+
+def _plain_file(path: str) -> bool:
+    return os.path.isfile(path) and not os.path.islink(path)
+
+
+def pick_backups(dest: str, keep: int = GIU_BACKUP, out=print) -> list:
+    """Duong dan backup can xoa. Chi ten hop le, file thuong, ngoai `keep` ban moi nhat moi nha may, khong duoc manifest
+    nao tro toi."""
+    keep = max(1, int(keep))
+    lm = lr.read_load_manifest(dest)
+    drive = drive_fetch.read_manifest(dest)
+    pinned = {str(r.get("file")) for r in lm["dbs"].values() if r.get("file")}
+    pinned |= {str(e.get("name")) for e in drive["files"].values() if e.get("name")}
+    loaded = {str(r.get("file")) for r in lm["dbs"].values() if r.get("status") == "ok" and r.get("file")}
+    by_fac = {}
+    for name in sorted(os.listdir(dest)):
+        b = _backup(name)
+        if b and _plain_file(os.path.join(dest, name)):
+            by_fac.setdefault(b[0], []).append((b[1], name))
+    drop = []
+    for fac, items in sorted(by_fac.items()):
+        newest = (drive["files"].get(fac) or {}).get("name")
+        if not newest or newest not in loaded:
+            out("%s: BO QUA — ban moi nhat %s chua nap OK, giu moi backup cu" % (fac, newest or "(khong co trong "
+                                                                                       "drive_manifest)"))
+            continue
+        for _, name in sorted(items, reverse=True)[keep:]:
+            if name in pinned:
+                out("%s: giu %s — manifest dang tro toi" % (fac, name))
+                continue
+            drop.append(os.path.join(dest, name))
+    return drop
+
+
+def pick_logs(log_dir: str, today: dt.date, keep_nights: int = GIU_LOG_DEM) -> list:
+    """Log job `<ngay>.log` cu hon `keep_nights` dem."""
+    if not os.path.isdir(log_dir):
+        return []
+    limit = today - dt.timedelta(days=max(1, int(keep_nights)))
+    drop = []
+    for name in sorted(os.listdir(log_dir)):
+        m = LOG_NAME_RX.fullmatch(name)
+        if not m or not _plain_file(os.path.join(log_dir, name)):
+            continue
+        try:
+            day = dt.datetime.strptime(m.group(1), "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if day < limit:
+            drop.append(os.path.join(log_dir, name))
+    return drop
+
+
+def run(dest: str, log_dir: str, today=None, keep: int = GIU_BACKUP, keep_nights: int = GIU_LOG_DEM, dry: bool = False,
+        out=print) -> int:
+    today = today or dt.date.today()
+    targets = pick_backups(dest, keep, out) + pick_logs(log_dir, today, keep_nights)
+    n, size, errs = 0, 0, []
+    for p in targets:
+        try:
+            sz = os.path.getsize(p)
+        except OSError:
+            sz = 0
+        if dry:
+            out("SE XOA %s (%.2f GB)" % (p, sz / 1e9))
+            continue
+        try:
+            os.remove(p)
+        except OSError as e:
+            errs.append("%s: %s" % (p, e))
+            out("KHONG XOA DUOC %s: %s" % (p, e))
+            continue
+        n, size = n + 1, size + sz
+        out("DA XOA %s (%d byte, %.2f GB)" % (p, sz, sz / 1e9))
+    if dry:
+        out("KET QUA: THU — se xoa %d file" % len(targets))
+        return 0
+    out("KET QUA: %s xoa %d file, %.2f GB%s" % ("DU" if not errs else "CO LOI", n, size / 1e9,
+                                               (" — loi: " + "; ".join(errs)) if errs else ""))
+    return 0 if not errs else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Xoa backup cu (giu %d ban/nha may) va log job cu (> %d dem)"
+                                 % (GIU_BACKUP, GIU_LOG_DEM))
+    ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh giong drive_fetch)")
+    ap.add_argument("--log-dir", required=True, help="thu muc log job dem")
+    ap.add_argument("--hom-nay", default=None, help="YYYY-MM-DD (mac dinh hom nay) — de tinh log cu")
+    ap.add_argument("--thu", action="store_true", help="chi liet ke, khong xoa")
+    a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    today = dt.datetime.strptime(a.hom_nay, "%Y-%m-%d").date() if a.hom_nay else None
+    return run(a.dest or drive_fetch.default_dest(), a.log_dir, today, dry=a.thu, out=lambda s: print(s, flush=True))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
