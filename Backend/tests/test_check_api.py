@@ -9,6 +9,8 @@
 (b) Docker: container tam qua _sun_core_base.start(), them du lieu ky 07/08 vao hai DB raw fixture, dung mes_core +
     sun_core; snapshot GIA trong mkdtemp khop fixture -> 20/20 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
     DB raw moi hon nguon sun_core -> ma 2.
+(c) B04c: fixture tron loi AUTO + MANUAL (co PO / khong PO, trong ky / sau lan chup) -> check_api chi dem MANUAL;
+    dot bien bo loc MANUAL -> moi cau co loi (K01/K04/K05/K07/K08/K09) phai SAI.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp (xoa qua dung bien do). Khong dung sun_dw, khong goi Groq / MES.
 Chay:  python tests/test_check_api.py   (tu thu muc Backend).
@@ -95,6 +97,13 @@ check("newer: chup 21/09 > raw TMS 20/09, 17:30Z 20/09 = 00:30 VN 21/09 cung moi
       and ca.newer([("FAC01", "2026-09-20T16:59:00Z"), ("FAC01", "khong-phai-ngay")], _raw) == [])
 check("_late_cond: co ngay chup -> date > ngay; khong co -> false",
       ca._late_cond("2026-09-18") == "date > '2026-09-18'" and ca._late_cond(None) == "false")
+# B04c: moi SQL so loi voi API loc MANUAL (chu san pham 27/09) — ca khong can docker, bat nguoi xoa bo loc o mot cho
+check("B04c: MANUAL_ONLY = input_type = 'MANUAL', co trong _defect_sql, _LATE, _po_sql",
+      ca.MANUAL_ONLY == "input_type = 'MANUAL'" and ca.MANUAL_ONLY in ca._defect_sql(ca.TMS08, "line_code")
+      and ca.MANUAL_ONLY in ca._LATE and ca.MANUAL_ONLY in ca._po_sql(ca.TMS08, "line_code", "2026-09-18"))
+check("B04c: ten cau co loi deu ghi MANUAL (K01, K02, K04..K10)",
+      all("MANUAL" in c.title for c in ca.CAU if c.code in ("K01", "K02", "K04", "K05", "K06", "K07", "K08", "K09",
+                                                           "K10")))
 check("khong dung lai tests/eval/expected.py", "expected" not in open(ca.__file__, encoding="utf-8").read()
       .split('"""', 2)[2])
 
@@ -306,6 +315,12 @@ def seed(T, D):
     ins("t_process_defect", process_defect_id=2104, defect_date="2026-09-20", register_type="D062002",
         input_type="MANUAL", i_prod_order_plan_id=510, **dfx)
     ins("t_model_process_defect", process_defect_id=2104, defect_qty=2)
+    # B04c: them AUTO o hai cho de bo loc MANUAL bi thu o moi noi no dung: 2105 AUTO cua PO 510 ghi 20/09 (phan
+    # tru _LATE cua cot loi), 2106 AUTO thang 07 khong PO (giong 1.720 dong AUTO that: khong PO, khong ca) cho K09
+    ins("t_process_defect", process_defect_id=2105, defect_date="2026-09-20", register_type="D062001",
+        input_type="AUTO", i_prod_order_plan_id=510, **dfx)
+    ins("t_process_defect", process_defect_id=2106, defect_date="2026-07-16", register_type="D062001",
+        input_type="AUTO", **dfx)
     ins("t_md_equipment_id", i_equipment_id_id=30, i_code="EQ30", i_name="may 30", i_state="RUNNING",
         i_equipment_line_id=1, i_equipment_process_id=10, i_equipment_workstation_id=100)
     T.lo(4100, loss_date="2026-08-07", loss_start_time="2026-08-07 08:00", loss_end_time="2026-08-07 08:30",
@@ -424,6 +439,26 @@ def docker_part():
         check("K07: 2 dong MANUAL, qty 4, AUTO bi loc %s" % k07,
               k07 and "dong kho 2 / API 2" in k07[0] and "qty kho 4 / API 4" in k07[0]
               and any("bo 1 dong AUTO" in ln for ln in lines))
+        k09 = [ln for ln in lines if ln.startswith("K09")]
+        check("K09 (B04c): AUTO khong PO thang 07 bi loc -> 1 / 1 %s" % k09,
+              k09 and k09[0].startswith("K09 DAT") and "dong kho 1 / API 1" in k09[0])
+        check("B04c: kho van GIU dong AUTO trong fact_defect (2102, 2105, 2106)",
+              lr.psql("SELECT string_agg(src_id::text, ',' ORDER BY src_id) FROM mes_core.fact_defect "
+                      "WHERE level = 'product' AND input_type = 'AUTO'", DB) == ["2102,2105,2106"])
+        # ---- B04c dot bien: bo loc MANUAL (ca MANUAL_ONLY lan _LATE da dung san) -> moi cau co loi phai SAI.
+        # Neu mot cau van DAT thi cau do khong con kiem bo loc
+        real_only, real_late = ca.MANUAL_ONLY, ca._LATE
+        try:
+            ca.MANUAL_ONLY = "true"
+            ca._LATE = real_late.replace("input_type = 'MANUAL'", "true")
+            rc, mlines = run_capture(snap)
+        finally:
+            ca.MANUAL_ONLY, ca._LATE = real_only, real_late
+        sai = [ln[:3] for ln in mlines if ln[:3] in CODES and " SAI " in ln]
+        check("dot bien bo loc MANUAL -> ma 1, SAI K01/K04/K05 (tru AUTO sau chup) + K07/K08/K09 (dem AUTO) (%s)" % sai,
+              rc == 1 and sai == ["K01", "K04", "K05", "K07", "K08", "K09"])
+        check("dot bien: LECH K07 in so that kho 3 / API 2",
+              any("LECH K07 khoa=L01 cot=dong kho=3 API=2" in ln for ln in mlines))
         check("K17: D019001 in rieng, khong SAI", any("rieng D019001: 1 phieu, 1 co actualQty ke hoach tong 9" in ln
                                                       for ln in lines))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln

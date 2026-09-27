@@ -116,8 +116,11 @@ UNIT = [
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
+    ("Graph danh mục kg_node/kg_edge (B06) — hai nhà máy, đột biến, đi 4 bước", ["tests/test_build_core_kg.py"], "nang"),
+    ("Graph danh mục (B06) — tester: dữ liệu bẩn, đột biến SQL, đi vòng BOM", ["tests/test_build_core_kg_pha.py"], "nang"),
     ("Kiểm khớp kho–API 20 câu (check_api)", ["tests/test_check_api.py"], "docker"),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
+    ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
@@ -137,6 +140,9 @@ UNIT = [
     # ~4 s, sinh tien trinh (buoc gia, don_dep that, heartbeat) -> nhom chay song song
     ("Job đêm — quota Drive: kiểm thử độc lập B05j (hạn chót, tham số, nguồn trong báo cáo, heartbeat)",
      ["tests/test_tester_b05j.py"], "docker"),
+    # <1 s, Python thuan (mkdtemp, MockTransport, don_dep that trong thu muc tam)
+    ("Job đêm — kiểm thử độc lập B05m (giữ bản mới nhất đã nạp, nhiều đêm, co_san)",
+     ["tests/test_tester_b05m.py"], ""),
     # ~3 s, sinh tien trinh (job_dem -> chup_api that toi 127.0.0.1:9 bi tu choi) -> nhom chay song song
     ("Job đêm — env MES: kiểm thử độc lập (lộ bí mật, MES TEST, file env dạng khó)",
      ["tests/test_tester_b05f.py"], "docker"),

@@ -88,7 +88,7 @@ def docker_part():
         check("(v1) dung danh sach cot %s" % cols,
               cols == ["factory", "src_id", "kind", "move_type", "object_type", "date", "log_time", "plan_id", "plan_no",
                        "order_no", "material_id", "material_code", "material_name", "unit", "qty", "qty_source", "bin_code",
-                       "bin_name", "label_no", "lot_no", "partner_code", "pur_order_no", "so_no", "line_code", "po_no",
+                       "bin_name", "label_no", "lot_no", "partner_id", "partner_code", "pur_order_no", "so_no", "line_code", "po_no",
                        "state"])
         check("(v1) khong lot chuoi canh gac / gia ban / ty gia",
               q("SELECT count(*) FROM mes_core.fact_stock_move t WHERE row_to_json(t)::text LIKE %s "

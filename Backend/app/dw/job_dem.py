@@ -8,7 +8,8 @@
   python -m app.dw.job_dem --trang-thai      # mot dong tu trang-thai.json; ma 0 DAT / 1 HONG / 4 qua 26 gio / 5 khong co
 
 Chu san pham duyet 26/09: chup MES moi TUAN (Chu nhat), check_api moi dem tren lan chup moi nhat (canh bao > 8 ngay);
-buoc don_dep xoa file backup da nap OK dem do (khong giu file backup tren 113) + log/jsonl job > 30 dem SAU khi nap/dung
+buoc don_dep xoa file backup CU HON ban da nap OK dem do (ban vua nap giu toi dem sau — chu san pham 27/09) + log/jsonl
+job > 30 dem SAU khi nap/dung
 DAT; bao cao chi bao-cao.md. Lich cron do dieu phoi dat sau review — file nay khong tu dat lich.
 
 Canh bao (phuong an A, 26/09): `<log-dir>/trang-thai.json` (ngay VN, bat_dau/ket_thuc, ket_qua DAT/HONG/DANG CHAY,

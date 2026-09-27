@@ -359,8 +359,9 @@ try:
     la = [s["args"] for s in e.steps() if s["buoc"] == "load_raw"]
     left = sorted(os.listdir(e.dest))
     check("J3 load_raw chi --source DJVN (%s)" % la, la == [["--source", "DJVN"]])
-    check("J3 don_dep giu TMS cu + .part TMS, xoa DJVN da nap (%s)" % left,
-          T_OLD in left and T_NEW + ".part" in left and D_NEW not in left and D_OLD not in left)
+    # B05m (27/09): DJVN vua nap D_NEW giu toi dem sau, chi xoa D_OLD
+    check("J3 don_dep giu TMS cu + .part TMS, xoa DJVN cu, giu DJVN vua nap (%s)" % left,
+          T_OLD in left and T_NEW + ".part" in left and D_NEW in left and D_OLD not in left)
     st = jd.read_status(e.logs)
     check("J3 HONG mot phan, TMS ban cu (%s)" % st.get("buoc_hong"),
           rc == 1 and st["buoc_hong"] == "1 drive_fetch (mot phan)"

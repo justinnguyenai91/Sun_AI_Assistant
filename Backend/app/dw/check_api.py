@@ -25,6 +25,10 @@ Nguyen tac:
   * Ky chi 06..08/2026: snapshot chup 18/09 truoc raw 20/09, thang 09 con dang chay nen hai ben lech la dung.
   * Cot `loi` cua lenh (B31b): lenh ky da dong van nhan loi moi -> kho tru loi MANUAL cua lenh co ngay loi > ngay
     chup (gio VN). Loi ghi lui ngay khong bat duoc -> LECH kem so that, KHONG noi dung sai.
+  * Loi chi MANUAL (B04c, chu san pham duyet 27/09): API /process-defect chi tra loi nguoi nhap, kho giu ca AUTO (may
+    ghi; TMS 08: 1.720 / 2.079 dong, khong PO, khong ca). Moi cau co loi — K07..K10 va cot `loi` cua K01/K02/K04..K06
+    (defect_qty cua core_35 + phan tru _LATE) — chi dem/cong dong MANUAL (MANUAL_ONLY). Bo loc nay thi K07 TMS 08 ra
+    2.079 / 359: lech do dinh nghia, khong phai kho sai. Dong AUTO van nam trong fact_defect cho phan tich sau.
 
 Doc lap voi app.settings (giong load_raw / build_core).
 """
@@ -531,13 +535,16 @@ def _where(p: Period, date_col: str) -> str:
 
 
 VN = gio_vn.VN
+# B04c: MOT dieu kien cho moi cau so loi voi API (API chi tra MANUAL) — sua o day la sua ca K07..K10 lan phan tru loi
+# sau lan chup cua cot `loi`; test_check_api dot bien bo dieu kien nay phai do.
+MANUAL_ONLY = "input_type = 'MANUAL'"
 # Loi MANUAL cua lenh ghi SAU lan chup: kho (raw moi hon) co, API (chup truoc) chua co. Chi bat theo NGAY loi > ngay
 # chup (gio VN); loi ghi lui ngay (ngay loi <= ngay chup nhung nhap sau luc chup) khong bat duoc -> LECH so that,
 # khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
 # Loc loi "cua lenh" CUNG dieu kien core_35 (po_factory_code = factory): thieu thi loi cua lenh nha may kia trung
 # po_id bi tru vao lenh nay -> loi am (tester B31b: PO 501 ra -8).
 _LATE = ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
-         "WHERE level = 'product' AND input_type = 'MANUAL' AND po_factory_code = factory AND %s GROUP BY 1, 2")
+         "WHERE level = 'product' AND " + MANUAL_ONLY + " AND po_factory_code = factory AND %s GROUP BY 1, 2")
 
 
 def _snap_day(snap):
@@ -627,19 +634,21 @@ def c_po_total(snap, _p):
 
 def _defect_sql(p, key):
     if _nguon == NGUON_FACTS:
-        return ("SELECT %s, sum(rows), sum(qty) FROM core.facts_daily_defect WHERE level = 'product' "
-                "AND input_type = 'MANUAL' AND %s GROUP BY 1" % (key, _where(p, "date")))
-    return ("SELECT %s, count(*), sum(qty) FROM core.fact_defect WHERE level = 'product' AND input_type = 'MANUAL' "
-            "AND %s GROUP BY 1" % (key, _where(p, "date")))
+        return ("SELECT %s, sum(rows), sum(qty) FROM core.facts_daily_defect WHERE level = 'product' AND %s "
+                "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
+    return ("SELECT %s, count(*), sum(qty) FROM core.fact_defect WHERE level = 'product' AND %s "
+            "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
 
 
 def _defect_note(p):
+    # NOT coalesce(...) thay vi IS DISTINCT FROM: dong input_type NULL (khong co o product, phong xa) van vao cot 'bo'.
+    # Bang gop: moi nhom mang so dong (rows) -> cong rows thay vi dem nhom; coalesce vi ky khong co nhom -> sum() NULL
     t, n = ("core.facts_daily_defect", "rows") if _nguon == NGUON_FACTS else ("core.fact_defect", "1")
-    # coalesce: bang gop khong co nhom nao trong ky -> sum() NULL, noi chuoi ra NULL
-    r = reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE input_type = 'MANUAL'), 0) || '|' || coalesce(sum({n}) "
-                   "FILTER (WHERE input_type IS DISTINCT FROM 'MANUAL'), 0) FROM {t} WHERE level = 'product' AND {w}"
-                   .format(n=n, t=t, w=_where(p, "date")))[0].split("|")
-    return ["kho loc input_type='MANUAL' (API chi tra MANUAL): %s dong MANUAL, bo %s dong AUTO/khac" % (r[0], r[1])]
+    r = reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
+                   "coalesce({m}, false)), 0) FROM {t} WHERE level = 'product' AND {w}"
+                   .format(n=n, m=MANUAL_ONLY, t=t, w=_where(p, "date")))[0].split("|")
+    return ["kho loc input_type='MANUAL' (API chi tra MANUAL, B04c): %s dong MANUAL, bo %s dong AUTO/khac"
+            % (r[0], r[1])]
 
 
 def c_defect(key_api, key_kho):
@@ -782,12 +791,12 @@ def c_calendar(snap, _p):
 
 Cau = namedtuple("Cau", "code title period run")
 CAU = [
-    Cau("K01", "lenh SX theo line (ke hoach / thuc te / so lenh)", TMS08, c_po_line),
-    Cau("K02", "lenh SX theo line", DJVN07, c_po_line),
+    Cau("K01", "lenh SX theo line (ke hoach / thuc te / so lenh / loi MANUAL)", TMS08, c_po_line),
+    Cau("K02", "lenh SX theo line (loi MANUAL)", DJVN07, c_po_line),
     Cau("K03", "ty le dat ke hoach theo line (%)", TMS08, c_po_pct),
-    Cau("K04", "lenh SX theo model (modelId.parentCode = model_code)", TMS08, c_po_model),
-    Cau("K05", "tong lenh SX (TMS 08, TMS 07, DJVN 07)", None, c_po_total),
-    Cau("K06", "lenh SX theo line", TMS07, c_po_line),
+    Cau("K04", "lenh SX theo model (modelId.parentCode = model_code, loi MANUAL)", TMS08, c_po_model),
+    Cau("K05", "tong lenh SX, loi MANUAL (TMS 08, TMS 07, DJVN 07)", None, c_po_total),
+    Cau("K06", "lenh SX theo line (loi MANUAL)", TMS07, c_po_line),
     Cau("K07", "loi thanh pham MANUAL theo line", TMS08, c_defect(_line_of_defect, "line_code")),
     Cau("K08", "loi thanh pham MANUAL theo trieu chung", TMS08, c_defect(_symptom_of_defect, "symptom_code")),
     Cau("K09", "loi thanh pham MANUAL theo line", TMS07, c_defect(_line_of_defect, "line_code")),

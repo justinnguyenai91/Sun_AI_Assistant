@@ -400,7 +400,7 @@ def docker_part():
         check("sau loi ban cu nguyen", snapshot(tms) == before)
         check("sau loi van du %d bang" % len(bc.ALL_TABLES),
               len(lr.psql("SELECT table_name FROM information_schema.tables WHERE table_schema='mes_core'", tms))
-              == len(bc.ALL_TABLES) == 27)
+              == len(bc.ALL_TABLES) == 29)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:
