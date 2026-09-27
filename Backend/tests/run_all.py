@@ -207,25 +207,30 @@ _SCORE_RES = [
 
 
 def _score(out: str) -> str:
+    # Dong ket qua NAM CUOI thang, bat ke regex nao: bo in "5/5 ca dung" roi "CO LOI — 2 loi" ma lay theo thu tu
+    # regex thi ti so che mat so loi (B05p)
+    last = None
     for rx in _SCORE_RES:
-        m = None
         for m in rx.finditer(out):
-            pass
-        if m:
-            if m.group(1) in ("DAT", "CO LOI", "HONG"):
-                return "0 lỗi" if m.group(1) == "DAT" else "%s lỗi" % m.group(2)
-            return "%s/%s" % (m.group(1), m.group(2))
-    return "?"
+            if last is None or m.start() >= last.start():
+                last = m
+    if last is None:
+        return "?"
+    if last.group(1) in ("DAT", "CO LOI", "HONG"):
+        return "0 lỗi" if last.group(1) == "DAT" else "%s lỗi" % last.group(2)
+    return "%s/%s" % (last.group(1), last.group(2))
 
 
 # Moi bo in "SAI  <ten ca>" khi mot phep kiem hong. Bo quen cong loi vao ma thoat van phai HONG.
 _SAI_RX = re.compile(r"^SAI ", re.M)
 
 
-def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
+def _verdict(rc, out: str, late: bool, stopped: bool, sai=None, unit: bool = False):
     """(ok, diem). Ma 0 chua du: dong `SAI ` hay khong doc duoc diem ("?") deu la HONG.
 
     `sai` = so dong SAI dem tren ca log (khi `out` chi la phan cuoi); None -> dem trong `out`.
+    `unit` = bo tang 1: ti so a<b cung la HONG. EVAL/LEGACY de mac dinh False vi o do ti so duoi tran la chuyen
+    thuong (LLM sai vai ca), ma thoat moi la phan quyet.
     """
     if late:
         return False, "QUA GIO"
@@ -241,6 +246,10 @@ def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
         # B05o: bo tu dem ra loi ma quen dua vao ma thoat ("CO LOI/HONG — 3 loi" + ma 0) van la HONG;
         # giu nguyen diem de bang TONG HOP hien dung so loi
         if re.fullmatch(r"[1-9]\d* lỗi", score):
+            return False, score
+        # B05p: bo UNIT in "3/5 ca dung" ma quen dua vao ma thoat -> HONG, giu diem
+        ti = re.fullmatch(r"(\d+)/(\d+)", score)
+        if unit and ti and int(ti.group(1)) < int(ti.group(2)):
             return False, score
     if stopped and not ok:
         return False, "DA DUNG"
@@ -376,7 +385,7 @@ def _read_log(path: str, keep: int = LOG_TAIL_BYTES, lines=None):
 
 
 def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: float = GRACE_SECS,
-         mem_gb=MEM_LIMIT_GB) -> dict:
+         mem_gb=MEM_LIMIT_GB, unit: bool = False) -> dict:
     t0 = time.time()
     kw = {} if os.name == "nt" else {"start_new_session": True}
     # Log ra file thay vi ong: chau tach session (setsid) con giu fd thi ong khong bao gio EOF va
@@ -431,7 +440,7 @@ def _run(title: str, cmd: list, cwd: str, extra: list, timeout=None, grace: floa
     if late:
         out = out.rstrip() + "\n\nQUA GIO: dung sau %.0f s (thoi han %.0f s = %.1f phut)" % (
             time.time() - t0, timeout, timeout / 60)
-    ok, score = _verdict(p.returncode, out, late, _STOP.is_set(), sai)
+    ok, score = _verdict(p.returncode, out, late, _STOP.is_set(), sai, unit)
     if not late and p.returncode != 0 and mem_gb and "MemoryError" in out:
         ok, score = False, "TRAN RAM"
         out = out.rstrip() + "\n\nHONG: vuot tran bo nho %s GB (RLIMIT_AS) — xem traceback MemoryError o tren" % mem_gb
@@ -504,8 +513,8 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
         # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
         for t, c, k in unit:
             if not k:
-                results[t] = _run(t, c, cwd, [], timeouts.get(k), grace)
-        futs = {t: ex.submit(_run, t, c, cwd, [], timeouts.get(k), grace) for t, c, k in heavy}
+                results[t] = _run(t, c, cwd, [], timeouts.get(k), grace, unit=True)
+        futs = {t: ex.submit(_run, t, c, cwd, [], timeouts.get(k), grace, unit=True) for t, c, k in heavy}
         results.update({t: f.result() for t, f in futs.items()})
     except KeyboardInterrupt:
         # Ctrl-C chi toi luong chinh; cac luong khac van dang cho bo -> dung het bo dang chay va huy bo

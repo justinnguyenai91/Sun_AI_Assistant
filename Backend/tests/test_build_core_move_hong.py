@@ -90,9 +90,11 @@ def docker_part():
                        "order_no", "material_id", "material_code", "material_name", "unit", "qty", "qty_source", "bin_code",
                        "bin_name", "label_no", "lot_no", "partner_id", "partner_code", "pur_order_no", "so_no", "line_code", "po_no",
                        "state"])
+        # Bo log_time: seed lay now() cho cot timestamp NOT NULL -> "...12.5..." / "...25000..." trong phan giay
+        # thinh thoang khop -> SAI gia ~1/600 lan (B05p). Cot timestamp khong the chua gia ban / ty gia.
         check("(v1) khong lot chuoi canh gac / gia ban / ty gia",
-              q("SELECT count(*) FROM mes_core.fact_stock_move t WHERE row_to_json(t)::text LIKE %s "
-                "OR row_to_json(t)::text LIKE '%%12.5%%' OR row_to_json(t)::text LIKE '%%25000%%'"
+              q("SELECT count(*) FROM (SELECT (to_jsonb(t) - 'log_time')::text AS s FROM mes_core.fact_stock_move t) x "
+                "WHERE s LIKE %s OR s LIKE '%%12.5%%' OR s LIKE '%%25000%%'"
                 % lr._lit("%" + SENT + "%")) == ["0"])
         check("(v1) stats: nhan trung 1/1/0, doc lap 0/0, xuat y het 1, qty<=0 GI 1, loai la D070001 x2 %s" % st,
               st.get("move_label_dup") == (1, 1, 0) and st.get("move_key_diff") == (0, 0) and st.get("move_gi_dup") == 1
