@@ -407,12 +407,22 @@ finally:
 # Chi thu chu dong do that su in: thay CO LOI vao dong in HONG thi regex cu cung qua -> ca nay mu.
 # Tung dong (khong ca file) de chuoi 'DAT — 0 loi' viet cung o cho khac khong che mat dong in that.
 # Dong dang "%d/%d ca dung" khong co nhanh chu -> chi can ra ti so.
+# B05p: dong chu thich khong in gi -> bo qua (truoc day '# in "DAT — 0 loi"' lot luoi). Dong f-string: moi {..}
+# co viet chu DAT/CO LOI/HONG trong ngoac kep coi nhu %s, {..} con lai coi nhu %d (vd {fails}).
+# Ham tu du (khong dung bien module): test_tester_b05o exec rieng than ham.
 def _co_mau_ket_qua(src):
+    _TU_KQ = ("DAT", "CO LOI", "HONG")
     for dong in src.splitlines():
+        if dong.lstrip().startswith("#"):
+            continue
         d = re.sub(r"%[-0-9.]*d", "2", dong)
+        if re.search(r"\bf[\"']", d):
+            d = re.sub(r"\{[^{}]*\}", lambda m: "%s" if any(("'%s'" % tu) in m.group(0) or ('"%s"' % tu) in m.group(0)
+                                                             for tu in _TU_KQ) else "2", d)
         if "%s" in d:
-            tus = [tu for tu in ("DAT", "CO LOI", "HONG") if ('"%s"' % tu) in d or ("'%s'" % tu) in d]
-            bans = [d.replace("%s", tu) for tu in (tus or ("DAT", "CO LOI", "HONG"))]
+            # tim chu tren dong goc: o dong f-string chu nam trong {..} da bi thay bang %s
+            tus = [tu for tu in _TU_KQ if ('"%s"' % tu) in dong or ("'%s'" % tu) in dong]
+            bans = [d.replace("%s", tu) for tu in (tus or _TU_KQ)]
         else:
             bans = [d]
         diem = {ra._score(m.group(0)) for b in bans for rx in ra._SCORE_RES for m in rx.finditer(b)}
@@ -440,6 +450,12 @@ finally:
 check("17 bo loc nhan dong khong %%s: 'DAT — 0 loi' if ... else 'CO LOI — %%d loi'",
       _co_mau_ket_qua('print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)'))
 check("17 _score doc 'HONG — 3 loi' = 3 lỗi", ra._score("HONG — 3 loi (7 ca)") == "3 lỗi")
+check("17 bo loc bo qua dong chu thich",
+      not _co_mau_ket_qua('# print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))\nprint("KET QUA")'))
+check("17 bo loc nhan f-string hai nhanh",
+      _co_mau_ket_qua('print(f"{\'DAT\' if not fails else \'CO LOI\'} — {fails} loi")'))
+check("17 bo loc loai f-string chi nhanh DAT", not _co_mau_ket_qua('print(f"{\'DAT\'} — {fails} loi")'))
+check("17 bo loc loai f-string sai mau", not _co_mau_ket_qua('print(f"KET QUA: {\'DAT\' if ok else \'HONG\'}")'))
 _backend = os.path.dirname(HERE)
 for _title, _argv, _grp in ra.UNIT:
     _p = os.path.join(_backend, _argv[0])
