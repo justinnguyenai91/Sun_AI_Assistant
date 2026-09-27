@@ -508,6 +508,8 @@ class Planner:
             "filters": {"factoryCode": factory, "from": date_from, "to": date_to},
             "group_by": dims,
             "fixed_params": {"view": "oee"},
+            # B08d: ghi chu pham vi luot quet chi khi bang that su duoc gan so OEE (ben duoi)
+            "defer_scope_note": True,
         }
         # Nguoi dung noi ro "OEE" thi ho cho duoc; con lai chi cho mot khoang ngan.
         _asked_oee = bool(re.search(r"\b(oee|oa|op|oq)\b",
@@ -557,6 +559,7 @@ class Planner:
             return response
 
         matched = 0
+        attached = []
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -566,11 +569,15 @@ class Planner:
             if not src:
                 continue
             matched += 1
+            attached.append(src)
             row["OA %"] = src.get("oa_pct")
             row["OP %"] = src.get("op_pct")
             row["OQ %"] = src.get("oq_pct")
             row["OEE %"] = src.get("oee_pct")
         logger.info("Ghep OEE that cho %d/%d dong (nha may %s)", matched, len(rows), factory)
+        from app.adapters.oee_service import has_oee_numbers, mark_scope_note
+        if has_oee_numbers(attached):
+            mark_scope_note(date_from)
         return response
 
     def _fill_missing_periods(self, response: Dict[str, Any], execution_plan: Dict[str, Any]) -> Dict[str, Any]:

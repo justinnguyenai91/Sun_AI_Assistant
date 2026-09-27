@@ -70,10 +70,8 @@ SCREEN_IDS = {
     "/production-result/details/search": "PP01010101",
 }
 SCAN_PATH = "/production-result/details/search"
-# Tham do 27/09: endpoint tra data la LIST, khong co totalElements/totalPages, 2 ngay ke hoach
-# TMS 4.295 dong, DJVN 2.721 dong (~1,5 KB/dong) voi size=5000. Chua biet MES co cat theo size
-# khong -> xin size lon; nhan du `size` dong thi coi nhu bi cat (khong co cach nao khac de biet).
-SCAN_SIZE = int(os.getenv("OEE_SCAN_SIZE", "100000"))
+# Tham do 27/09: endpoint tra data la LIST, khong co totalElements/totalPages; MES BO QUA page/size
+# (size=5000 va size=1000 deu tra du 4.295 dong TMS 01..02/08) -> mot lan goi la du, khong bi cat.
 # from/to loc theo planDate cua lenh. Mau DJVN 07/2026: 3,1% san luong quet sau planDate > 7 ngay
 # (dai nhat 30 ngay); TMS 08/2026: 0%. Mac dinh 7 ngay la tam — chu san pham chot.
 SCAN_LOOKBACK_DAYS = int(os.getenv("OEE_SCAN_LOOKBACK_DAYS", "7"))
@@ -129,8 +127,7 @@ class OeeService:
             "User-Agent": "Mozilla/5.0 (sun-mes-assistant)",
         }
 
-    async def _fetch_all(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None,
-                         size: Optional[int] = None) -> List[dict]:
+    async def _fetch_all(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
         # Token khac nhau = pham vi quyen khac nhau -> khong duoc dung chung cache.
         import hashlib as _h
         _eff = token or _REQ_TOKEN.get()
@@ -149,9 +146,8 @@ class OeeService:
         max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
         page = 0
         truncated = 0
-        size = int(size or PAGE_SIZE)
         while True:
-            q = {**params, "page": page, "size": size}
+            q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
             if resp.status_code in (401, 403, 601):
                 try:
@@ -164,12 +160,6 @@ class OeeService:
             data = d.get("data", d) if isinstance(d, dict) else d
             if isinstance(data, list):
                 items.extend(data)
-                if size != PAGE_SIZE and len(data) >= size:
-                    # List khong kem tong so: du `size` dong la dau hieu duy nhat MES da cat
-                    # (chi xet khi goi voi size rieng, cac path cu giu nguyen hanh vi)
-                    logger.warning(f"[OEE] {path}: {len(data)} dong = size {size}, co the bi cat")
-                    truncated = 1
-                    data_notes.mark_truncated(path, 1)
                 break
             content = data.get("content") if isinstance(data, dict) else None
             if content is None:
@@ -214,7 +204,7 @@ class OeeService:
         # Luot quet nang (~1,5 KB/dong, khong phan trang) -> chi tai khi view oee can san luong
         scan_call = (self._fetch_all(factory, SCAN_PATH,
                                      {**common, "from": scan_from, "to": scan_to, "displayType": "actual",
-                                      "finalYn": "Y", "reflect": "Y"}, size=SCAN_SIZE)
+                                      "finalYn": "Y", "reflect": "Y"})
                      if need_scan else _no_scan())
         cal, loss_line, loss_mc, equip, po, pdef, scan = await asyncio.gather(
             self._fetch_all(factory, "/work-calendar/search", {**common, **rng}),
@@ -459,11 +449,7 @@ class OeeService:
         for r in data["defects"]:
             dq[self._key(r, po_dims)] += r["qty"]
         scan_cut, defect_cut = data.get("scan_truncated"), data.get("defect_truncated")
-        data_notes.mark_note(
-            "Sản lượng OEE tính theo ngày quét ở công đoạn cuối, gồm lệnh SX có ngày kế hoạch từ %s; "
-            "lệnh kế hoạch sớm hơn mà quét trong kỳ không được tính." % data.get("scan_from"),
-            "OEE output counts final-process scans by scan date for orders planned from %s; "
-            "older orders scanned in the period are not included." % data.get("scan_from"))
+        no_tact_groups: List[str] = []
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
                                  "OP/OQ left blank because the MES scan data was cut off.")
@@ -484,11 +470,9 @@ class OeeService:
             # Mot phan san luong khong co tact -> ideal thieu -> OP thap gia: de trong, khong doan tact
             if no_tact.get(pk, 0.0) > 0 and op is not None:
                 op = None
-                data_notes.mark_note(
-                    "OP để trống ở %s: %g sản phẩm quét của lệnh không có tact time." % (
-                        " / ".join(str(v) for v in pk), no_tact[pk]),
-                    "OP left blank for %s: %g scanned units belong to orders without tact time." % (
-                        " / ".join(str(v) for v in pk), no_tact[pk]))
+                g = " / ".join(str(v) for v in pk)
+                if g not in no_tact_groups:
+                    no_tact_groups.append(g)
             if scan_cut:
                 op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
@@ -516,6 +500,13 @@ class OeeService:
                 "oee_pct": round(oee, 2) if oee is not None else None,
             })
             rows.append(row)
+        if no_tact_groups:
+            # Gop mot dong: bang theo ngay co the co hang chuc nhom thieu tact
+            shown = ", ".join(no_tact_groups[:5]) + (" …" if len(no_tact_groups) > 5 else "")
+            data_notes.mark_note("OP để trống ở %d nhóm (%s): có sản phẩm quét của lệnh không có tact time."
+                                 % (len(no_tact_groups), shown),
+                                 "OP left blank for %d groups (%s): some scanned units have no tact time."
+                                 % (len(no_tact_groups), shown))
         return rows
 
     # ------------------------------------------------------------------ entry
@@ -556,9 +547,30 @@ class OeeService:
             rows = self._view_loss_line(data, dims)
         else:
             rows = self._view_oee(data, dims)
+            # Bang ghep OEE (planner) tu goi mark_scope_note khi that su gan so vao bang
+            if not plan.get("defer_scope_note") and has_oee_numbers(rows):
+                mark_scope_note(date_from)
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows
+
+
+def has_oee_numbers(rows: Any) -> bool:
+    return any(isinstance(r, dict) and any(r.get(f) is not None for f in ("op_pct", "oq_pct", "oee_pct"))
+               for r in rows or [])
+
+
+def mark_scope_note(date_from: str) -> None:
+    """Mot dong, chi khi cau tra loi co so OEE: MES loc luot quet theo planDate nen co the thieu."""
+    try:
+        edge = (_date.fromisoformat(str(date_from)[:10]) - timedelta(days=SCAN_LOOKBACK_DAYS)).isoformat()
+    except ValueError:
+        edge = str(date_from)[:10]
+    n = SCAN_LOOKBACK_DAYS
+    data_notes.mark_note(
+        "OEE theo ngày quét: có thể thiếu lượt quét của lệnh kế hoạch trước %d ngày (trước %s)." % (n, edge),
+        "OEE by scan date: scans of orders planned more than %d days earlier (before %s) may be missing."
+        % (n, edge))
 
 
 _service: Optional[OeeService] = None

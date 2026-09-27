@@ -4,7 +4,8 @@
 Kiem: lenh ke hoach 30/08 quet 02/09 + 03/09 roi dung ngay quet; quet 01:00 VN thuoc ngay SX hom truoc theo
 actualDate (khong theo gio quet); lenh ngoai khoang ke hoach lay tact trong dong quet; luot quet khong co tact
 -> OP trong kem ghi chu; bi cat -> OP/OQ trong; loi theo defectDate; ke hoach theo planDate; view loss khong tai
-luot quet; _fetch_all nhan list du `size` dong -> danh dau cat; fixture that (2 luot tham do 27/09) doc dung.
+luot quet; _fetch_all nhan list (MES bo qua page/size) -> mot luot, khong cat; ghi chu pham vi mot dong, chi khi co
+so OEE (ca bang ghep OEE cua planner); fixture that (tham do 27/09) doc dung.
 
 0 luot MES / Groq: _fetch_all va mes_gateway.request deu bi thay. Chay: python tests/test_oee_scan_date.py (tu Backend).
 """
@@ -58,8 +59,8 @@ def make(data, scan_cut=0, defect_cut=0):
     svc = OeeService()
     calls = []
 
-    async def fake(factory, path, params, token=None, size=None):
-        calls.append((path, dict(params), size))
+    async def fake(factory, path, params, token=None):
+        calls.append((path, dict(params)))
         rows = _Rows(data.get(path, []))
         if path == SCAN_PATH:
             rows.truncated = scan_cut
@@ -146,7 +147,10 @@ if l2:
     check("L2 san luong van dem", l2["actual_qty"] == 7, l2["actual_qty"])
 notes = [vi for vi, _ in snap.get("notes", [])]
 check("ghi chu thieu tact", any("tact" in n and "L2" in n for n in notes), notes)
-check("ghi chu pham vi luot quet (tu 2026-08-25)", any("2026-08-25" in n for n in notes), notes)
+scope = [n for n in notes if "2026-08-25" in n]
+check("ghi chu pham vi: dung 1 dong, noi ro thieu lenh truoc 7 ngay",
+      len(scope) == 1 and "có thể thiếu" in scope[0] and "7 ngày" in scope[0], notes)
+check("ghi chu thieu tact gop 1 dong", len([n for n in notes if "tact" in n]) == 1, notes)
 check("khong co canh bao cat", snap["truncated"] == [], snap["truncated"])
 
 # 5. Tham so goi: lui 7 ngay theo planDate, loc finalYn/displayType, size rieng, ScreenId co path
@@ -159,7 +163,6 @@ if sc:
     check("displayType=actual, finalYn=Y, reflect=Y",
           (p.get("displayType"), p.get("finalYn"), p.get("reflect")) == ("actual", "Y", "Y"), p)
     check("factoryCode MES", p.get("factoryCode") == "FAC01", p.get("factoryCode"))
-    check("size rieng", sc[0][2] == oee_service.SCAN_SIZE, sc[0][2])
 po_call = [c for c in calls if c[0] == "/productionOrder/search"]
 check("productionOrder van theo ky", po_call and po_call[0][1].get("from") == "2026-09-01", po_call)
 check("SCREEN_IDS co path", oee_service.SCREEN_IDS.get(SCAN_PATH) == "PP01010101")
@@ -182,8 +185,32 @@ check("cat loi: ghi chu OQ", any(vi.startswith("OQ") for vi, _ in snap["notes"])
 
 # 8. View loss khong tai luot quet (nang, khong can)
 svc, calls = make(BASE)
-run(svc, "2026-09-01", "2026-09-03", group_by=("line",), view="loss_line")
+_, snap = run(svc, "2026-09-01", "2026-09-03", group_by=("line",), view="loss_line")
 check("loss_line khong goi luot quet", not any(c[0] == SCAN_PATH for c in calls), [c[0] for c in calls])
+check("loss_line khong ghi chu pham vi", snap["notes"] == [], snap["notes"])
+
+# 8b. Ghi chu pham vi chi khi co so OEE: khong co luot quet / lich -> khong so -> khong ghi chu
+svc, _ = make({"/work-calendar/search": BASE["/work-calendar/search"]})
+rows, snap = run(svc, "2026-09-01", "2026-09-03")
+check("khong luot quet: OP 0 van la so", any(r["op_pct"] == 0 for r in rows), rows)
+svc, _ = make({})
+rows, snap = run(svc, "2026-09-01", "2026-09-03")
+check("khong so OEE -> khong ghi chu pham vi", not any("có thể thiếu" in vi for vi, _ in snap["notes"]), snap["notes"])
+
+
+def run_plan(svc, plan):
+    async def go():
+        data_notes.begin()
+        rows = await svc.execute(plan)
+        return rows, data_notes.snapshot()
+    return asyncio.run(go())
+
+
+svc, _ = make(BASE)
+rows, snap = run_plan(svc, {"filters": {"factoryCode": "FAC01", "from": "2026-09-01", "to": "2026-09-03"},
+                            "group_by": ["line"], "fixed_params": {"view": "oee"}, "defer_scope_note": True})
+check("defer_scope_note -> service khong tu ghi", not any("có thể thiếu" in vi for vi, _ in snap["notes"]),
+      snap["notes"])
 
 # 9. Gom theo line (khong ngay): cong ca ky
 svc, _ = make(BASE)
@@ -200,7 +227,7 @@ check("warnings vi 1 dong", data_notes.warnings(True, False) == ["ℹ️ Ghi ch�
 check("warnings en", data_notes.warnings(False, False) == ["ℹ️ Note A"])
 
 
-# 11. _fetch_all voi list: du `size` dong -> cat; path cu (size mac dinh) giu nguyen hanh vi
+# 11. _fetch_all voi list (MES bo qua page/size, tham do 27/09): mot lan goi, khong danh dau cat
 class Resp:
     def __init__(self, body):
         self.status_code, self._b, self.text = 200, body, ""
@@ -212,7 +239,7 @@ class Resp:
         pass
 
 
-def fetch(n, size):
+def fetch(n):
     sent = []
 
     async def req(method, url, params=None, headers=None, timeout=None):
@@ -224,8 +251,7 @@ def fetch(n, size):
     try:
         async def go():
             data_notes.begin()
-            items = await OeeService()._fetch_all("FAC01", SCAN_PATH if size else "/production/search-v2",
-                                                  {"from": "x%d%s" % (n, size)}, size=size)
+            items = await OeeService()._fetch_all("FAC01", SCAN_PATH, {"from": "x%d" % n})
             return items, data_notes.snapshot()
         items, snap = asyncio.run(go())
     finally:
@@ -233,14 +259,45 @@ def fetch(n, size):
     return items, snap, sent
 
 
-items, snap, sent = fetch(3, 3)
-check("list du size -> truncated", items.truncated == 1 and len(snap["truncated"]) == 1, (items.truncated, snap))
-check("gui size rieng", sent and sent[0].get("size") == 3, sent)
-items, snap, sent = fetch(2, 3)
-check("list thieu size -> du", items.truncated == 0 and snap["truncated"] == [], (items.truncated, snap))
-items, snap, sent = fetch(500, None)
-check("path cu 500 dong list -> khong danh dau", items.truncated == 0 and snap["truncated"] == [], items.truncated)
-check("path cu gui size 500", sent and sent[0].get("size") == 500, sent)
+for n in (500, 4295):
+    items, snap, sent = fetch(n)
+    check("list %d dong: du, 1 luot, khong cat" % n,
+          len(items) == n and items.truncated == 0 and snap["truncated"] == [] and len(sent) == 1, (len(items), sent))
+
+
+# 11b. Bang san luong ghep OEE (planner): ghi chu pham vi chi khi that su gan so
+def attach(prod_rows, oee_rows):
+    from app.planner import planner as pl
+
+    class Svc:
+        async def execute(self, plan):
+            check("planner hoan ghi chu", plan.get("defer_scope_note") is True, plan)
+            return oee_rows
+
+    import app.adapters.oee_service as osv
+    old_get = osv.get_oee_service
+    osv.get_oee_service = lambda: Svc()
+    try:
+        async def go():
+            data_notes.begin()
+            resp = {"data": prod_rows}
+            plan = {"entity": "production", "filters": {"factoryCode": "FAC01", "from": "2026-09-01",
+                                                        "to": "2026-09-03"}, "raw_query": "san luong theo line"}
+            await pl.Planner._attach_real_oee(None, resp, plan)
+            return resp, data_notes.snapshot()
+        return asyncio.run(go())
+    finally:
+        osv.get_oee_service = old_get
+
+
+resp, snap = attach([{"lineCode": "L1", "actual": 5}], [{"line": "L1", "oa_pct": 90.0, "op_pct": 50.0,
+                                                          "oq_pct": 99.0, "oee_pct": 44.55}])
+check("ghep: co cot OEE", resp["data"][0].get("OEE %") == 44.55, resp["data"][0])
+check("ghep: 1 dong ghi chu pham vi", sum("có thể thiếu" in vi for vi, _ in snap["notes"]) == 1, snap["notes"])
+resp, snap = attach([{"lineCode": "L9", "actual": 5}], [{"line": "L1", "oa_pct": 90.0, "op_pct": 50.0,
+                                                          "oq_pct": 99.0, "oee_pct": 44.55}])
+check("ghep khong khop dong nao -> khong ghi chu", not any("có thể thiếu" in vi for vi, _ in snap["notes"]),
+      snap["notes"])
 
 # 12. Fixture that (2 luot tham do 27/09): doc dung ten truong, loc actualDate trong ky
 fx = json.load(open(FIXTURE, encoding="utf-8"))
