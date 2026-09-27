@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v, B03v3 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v, B03v3, B06 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -478,7 +478,50 @@ def claim_go_live(factory: str) -> str:
 
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE, CLAIM_TABLE,
                                     LINE_MIN_TABLE)
-ALL_TABLES = DIM_TABLES + FACT_TABLES
+# B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
+# moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
+KG_NODE_TABLE = "kg_node"
+KG_EDGE_TABLE = "kg_edge"
+KG_TABLES = (KG_NODE_TABLE, KG_EDGE_TABLE)
+KG_LAYER = "danh_muc"
+# Nguon cua tung loai nut: (loai, bang, cot id, cot ma, cot ten, cot trang thai). Chi --check dung (dem theo loai va
+# tinh lai doc lap): may / vat tu / doi tac doc thang bang raw, KHONG qua dim_* nhu core_98 -> dim noi nham thi lech.
+# PO la nut cua fact_production_order (da bo DELETED + moc go-live, so dong da so voi raw o _check_facts).
+KG_NODE_SOURCE = (
+    ("factory", "public.t_md_factory", "factory_id", "i_factory_code", "i_name", "i_state"),
+    ("plant", "public.t_md_plant", "plant_id", "i_code", "i_name", "i_state"),
+    ("team", "public.t_md_team", "team_id", "i_code", "i_name", "i_state"),
+    ("group", "public.t_md_group", "group_id", "i_code", "i_name", "i_state"),
+    ("part", "public.t_md_part", "part_id", "i_code", "i_name", "i_state"),
+    ("line", "public.t_md_line", "line_id", "i_code", "i_name", "i_state"),
+    ("process", "public.t_md_process", "process_id", "i_code", "name", "i_state"),
+    ("work_station", "public.t_md_work_station", "workstation_id", "i_code", "i_name", "i_state"),
+    ("equipment", "public.t_md_equipment_id", "i_equipment_id_id", "i_code", "i_name", "i_state"),
+    ("material", "public.t_md_material_master", "i_material_master_id", "i_code", "i_name", "i_state"),
+    ("partner", "public.t_partner_code", "i_partner_code_id", "i_code", "i_national_name", "i_state"),
+    ("po", SCHEMA + ".fact_production_order", "po_id", "po_no", "NULL", "state"),
+)
+KG_NODE_TYPES = tuple(x[0] for x in KG_NODE_SOURCE)
+# Cay to chuc cho phep tinh lai doc lap: (loai con, bang con, cot id con, cot id cha, cot nha may cua cha, loai cha,
+# bang cha, cot id cha trong bang cha). Canh = con co (id cha, nha may cha) nam trong bang cha.
+KG_TREE = (
+    ("plant", "t_md_plant", "plant_id", "factory_id", "factory_i_factory_code", "factory", "t_md_factory", "factory_id"),
+    ("team", "t_md_team", "team_id", "plant_id", "plant_i_factory_code", "plant", "t_md_plant", "plant_id"),
+    ("group", "t_md_group", "group_id", "team_id", "team_i_factory_code", "team", "t_md_team", "team_id"),
+    ("part", "t_md_part", "part_id", "group_id", "group_i_factory_code", "group", "t_md_group", "group_id"),
+    ("line", "t_md_line", "line_id", "part_id", "part_i_factory_code", "part", "t_md_part", "part_id"),
+    ("process", "t_md_process", "process_id", "line_id", "line_i_factory_code", "line", "t_md_line", "line_id"),
+    ("work_station", "t_md_work_station", "workstation_id", "process_id", "pr_i_factory_code", "process",
+     "t_md_process", "process_id"),
+    ("equipment", "t_md_equipment_id", "i_equipment_id_id", "i_equipment_workstation_id", "workstation_i_factory_code",
+     "work_station", "t_md_work_station", "workstation_id"),
+)
+KG_TREE_REL = "chua"
+# Moi quan he (loai nguon, rel, loai dich) hop le. Canh khac (rel la / sai chieu) -> --check SAI.
+KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (
+    ("material", "bom_con", "material"), ("po", "po_tren_line", "line"), ("po", "po_lam_model", "material"),
+    ("partner", "ncc_da_nhap", "material"))
+ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
 # chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
 # GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
@@ -669,6 +712,19 @@ EXPECTED_TYPES = {
     "fact_line_work_minutes.raw_minutes": frozenset({"numeric"}),
     "fact_line_work_minutes.fixed_segments": frozenset({"bigint"}),
     "fact_line_work_minutes.night_scan_no_calendar": frozenset({"boolean"}),
+    # B06 graph: khoa nut / hai dau canh cung kieu bigint (noi va di WITH RECURSIVE khong ep kieu), so dem bigint, moc
+    # ngay la date, cap BOM so nguyen
+    "kg_node.node_id": frozenset({"bigint"}),
+    "kg_node.node_type": frozenset({"text"}),
+    "kg_edge.src_id": frozenset({"bigint"}),
+    "kg_edge.dst_id": frozenset({"bigint"}),
+    "kg_edge.src_type": frozenset({"text"}),
+    "kg_edge.dst_type": frozenset({"text"}),
+    "kg_edge.rel": frozenset({"text"}),
+    "kg_edge.n_rows": frozenset({"bigint"}),
+    "kg_edge.first_date": frozenset({"date"}),
+    "kg_edge.last_date": frozenset({"date"}),
+    "kg_edge.bom_level": frozenset({"integer"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -1334,6 +1390,9 @@ def check_db(db: str, factory: str, stats=None) -> list:
         if n_ws_d != raw_ws:
             errs.append("dim_org %d workstation != t_md_work_station %d" % (n_ws_d, raw_ws))
     errs.extend(_check_facts(db, have, bad_type, stats, factory))
+    # Thieu mot trong hai bang da la loi "thieu bang" o tren; kieu lech thi EXCEPT bigint/text se lam ca --check vang
+    if set(KG_TABLES) <= have and not set(KG_TABLES) & bad_type:
+        errs.extend(_check_kg(db, stats))
     return errs
 
 
@@ -3735,6 +3794,176 @@ def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
     return errs
 
 
+# ----------------------------------------------------------------------------- graph danh muc (B06)
+_KG_NODE_COLS = "l, t, i, c, nm, st"
+_KG_EDGE_COLS = "l, st, si, r, dt, di, n, d0, d1, lv"
+
+
+def _kg_node_keys_sql() -> str:
+    """Tinh lai TUNG nut tu bang nguon (KG_NODE_SOURCE), DOC LAP voi core_98: may / vat tu / doi tac doc thang raw thay
+    vi dim_*. EXCEPT ALL hai chieu tren (layer, loai, id, ma, ten, trang thai) — nut lap cung ra dong thua. Kem so nut
+    theo loai o core ('k|') va o nguon ('r|')."""
+    k = " UNION ALL ".join(
+        "SELECT %s::text AS t, x.%s::bigint AS i, x.%s::text AS c, %s::text AS nm, x.%s::text AS st FROM %s x"
+        % (lr._lit(t), i, c, "NULL" if nm == "NULL" else "x." + nm, s, tbl) for t, tbl, i, c, nm, s in KG_NODE_SOURCE)
+    return (
+        "WITH k AS MATERIALIZED ({k}), "
+        "c AS (SELECT layer AS l, node_type AS t, node_id AS i, code AS c, name AS nm, state AS st FROM {s}.{tn}), "
+        "w AS (SELECT {layer}::text AS l, t, i, c, nm, st FROM k), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM w), b AS (SELECT * FROM w EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'k|' || coalesce(t, '<NULL>') || '|' || count(*) FROM c GROUP BY t) "
+        "UNION ALL (SELECT 'r|' || t || '|' || count(*) FROM k GROUP BY t)"
+        .format(k=k, s=SCHEMA, tn=KG_NODE_TABLE, layer=lr._lit(KG_LAYER), n=STOCK_KEY_SHOW,
+                cols=_show_cols(_KG_NODE_COLS)))
+
+
+def _kg_edge_keys_sql() -> str:
+    """Tinh lai TUNG canh, DOC LAP voi core_98: cay to chuc va BOM tu public.* bang IN (id, nha may) (core_98: JOIN /
+    dim_bom), PO noi lai tu t_md_production_order -> t_md_line / t_md_bom -> t_md_material_master (core_98: line_code /
+    model_code cua fact_production_order), NCC -> vat tu tu dong nhap cua fact_stock_move noi lai ke hoach -> ke hoach
+    mua -> t_partner_code / t_md_material_master (core_98: partner_id / material_id / move_type cua fact_stock_move).
+    Ngay nhap lay cot date cua fact_stock_move (_check_move da so voi raw). EXCEPT ALL hai chieu tren moi cot; kem so
+    canh theo (nguon, rel, dich) o core ('k|') va tinh lai ('r|')."""
+    mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
+    parts = []
+    for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:
+        parts.append("SELECT {pt}::text AS st, x.{pid}::bigint AS si, {rel}::text AS r, {ct}::text AS dt, "
+                     "x.{cid}::bigint AS di, 1::bigint AS n, NULL::date AS d0, NULL::date AS d1, NULL::integer AS lv "
+                     "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.i_factory_code FROM public.{ptab} y)"
+                     .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(KG_TREE_REL), pid=c_pid, pfc=c_pfc, cid=c_id,
+                             ctab=c_tab, ptab=p_tab, ppk=p_id))
+    parts.append("SELECT 'material', f.material_parent_code_id::bigint, 'bom_con', 'material', "
+                 "f.material_child_code_id::bigint, count(DISTINCT f.material_top_model_code_id), NULL, NULL, "
+                 "min(f.level)::integer FROM public.t_md_flatting_bom f "
+                 "WHERE (f.material_parent_code_id, f.parent_factory_code) IN {mm} "
+                 "AND (f.material_child_code_id, f.child_factory_code) IN {mm} "
+                 "GROUP BY f.material_parent_code_id, f.material_child_code_id".format(mm=mm))
+    parts.append("SELECT 'po', c.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1, NULL, NULL, NULL "
+                 "FROM {s}.fact_production_order c JOIN public.t_md_production_order o ON o.i_prod_order_id = c.po_id "
+                 "WHERE (o.line_id, o.line_factory_code) IN (SELECT line_id, i_factory_code FROM public.t_md_line)"
+                 .format(s=SCHEMA))
+    parts.append("SELECT 'po', c.po_id::bigint, 'po_lam_model', 'material', b.material_parent_code_id::bigint, 1, NULL, "
+                 "NULL, NULL FROM {s}.fact_production_order c JOIN public.t_md_production_order o "
+                 "ON o.i_prod_order_id = c.po_id JOIN public.t_md_bom b "
+                 "ON (b.i_bom_id, b.i_factory_code) = (o.model_id, o.model_id_factory_code) "
+                 "WHERE (b.material_parent_code_id, b.parent_factory_code) IN {mm}".format(s=SCHEMA, mm=mm))
+    # Nhap MUA = ke hoach co dong o t_md_purchase_gr_plan (khong doc move_type cua core)
+    parts.append("SELECT 'partner', pu.supplier_id::bigint, 'ncc_da_nhap', 'material', p.material_id::bigint, count(*), "
+                 "min(m.date), max(m.date), NULL FROM {s}.{mv} m "
+                 "JOIN public.t_good_receipt_result g ON g.gr_result_id = m.src_id "
+                 "JOIN public.t_md_good_receipt_plan p ON (p.i_gr_plan_id, p.i_factory_code) = "
+                 "(g.i_gr_plan_id, g.gr_plan_factory_code) "
+                 "JOIN public.t_md_purchase_gr_plan pu ON (pu.i_gr_plan_id, pu.i_factory_code) = "
+                 "(p.i_gr_plan_id, p.i_factory_code) "
+                 "WHERE m.kind = 'GR' "
+                 "AND (pu.supplier_id, pu.supplier_factory_code) IN (SELECT i_partner_code_id, i_factory_code "
+                 "FROM public.t_partner_code) "
+                 "AND (p.material_id, p.material_factory_code) IN {mm} "
+                 "GROUP BY pu.supplier_id, p.material_id".format(s=SCHEMA, mv=MOVE_TABLE, mm=mm))
+    return (
+        "WITH k AS MATERIALIZED ({k}), "
+        "c AS (SELECT layer AS l, src_type AS st, src_id AS si, rel AS r, dst_type AS dt, dst_id AS di, n_rows AS n, "
+        "first_date AS d0, last_date AS d1, bom_level AS lv FROM {s}.{te}), "
+        "w AS (SELECT {layer}::text AS l, st, si, r, dt, di, n, d0, d1, lv FROM k), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM w), b AS (SELECT * FROM w EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'k|' || concat_ws('|', coalesce(st, '<NULL>'), coalesce(r, '<NULL>'), coalesce(dt, '<NULL>')) "
+        "|| '|' || count(*) FROM c GROUP BY st, r, dt) "
+        "UNION ALL (SELECT 'r|' || st || '|' || r || '|' || dt || '|' || count(*) FROM k GROUP BY st, r, dt)"
+        .format(k=" UNION ALL ".join(parts), s=SCHEMA, te=KG_EDGE_TABLE, layer=lr._lit(KG_LAYER), n=STOCK_KEY_SHOW,
+                cols=_show_cols(_KG_EDGE_COLS)))
+
+
+def _kg_parse(rows: list) -> tuple:
+    """(chi o core, chi o tinh lai, mau core, mau tinh lai, {khoa: dem core}, {khoa: dem tinh lai}) tu ket qua
+    _kg_*_keys_sql. Doc theo tien to dong, khong theo thu tu (UNION ALL khong hua thu tu)."""
+    diff, only_c, only_r, cnt_c, cnt_r = (0, 0), [], [], {}, {}
+    for x in rows:
+        tag, _, rest = x.partition("|")
+        if tag == "n":
+            a, b = rest.split("|")
+            diff = (int(a), int(b))
+        elif tag == "a":
+            only_c.append(rest)
+        elif tag == "b":
+            only_r.append(rest)
+        elif tag in ("k", "r"):
+            key, _, n = rest.rpartition("|")
+            (cnt_c if tag == "k" else cnt_r)[key] = int(n)
+    return diff[0], diff[1], only_c, only_r, cnt_c, cnt_r
+
+
+def _check_kg(db: str, stats) -> list:
+    """kg_node / kg_edge (B06). Loi cua kho: so nut theo loai khac so dong bang nguon; so canh theo (nguon, rel, dich)
+    khac so con noi duoc cha tinh lai doc lap; EXCEPT hai chieu lech; nut/canh gay (cot khoa NULL, n_rows < 1, layer
+    la); nut / canh trung khoa; canh tro nut khong ton tai; loai nut / quan he ngoai danh sach."""
+    errs = []
+    node_sql, edge_sql = _kg_node_keys_sql(), _kg_edge_keys_sql()
+    na, nb, nca, ncb, n_core, n_raw = _kg_parse(_psql(node_sql, db))
+    ea, eb, eca, ecb, e_core, e_raw = _kg_parse(_psql(edge_sql, db))
+    for t in sorted(set(n_core) | set(n_raw)):
+        log.info("  %s.%s %s: %d nut / nguon %d dong", SCHEMA, KG_NODE_TABLE, t, n_core.get(t, 0), n_raw.get(t, 0))
+        if t not in KG_NODE_TYPES:
+            errs.append("%s loai nut la %s (%d nut)" % (KG_NODE_TABLE, t, n_core.get(t, 0)))
+        elif n_core.get(t, 0) != n_raw.get(t, 0):
+            errs.append("%s %s %d nut != bang nguon %d dong" % (KG_NODE_TABLE, t, n_core.get(t, 0), n_raw.get(t, 0)))
+    rels = {"|".join(x) for x in KG_RELS}
+    for k in sorted(set(e_core) | set(e_raw)):
+        log.info("  %s.%s %s: %d canh / tinh lai %d", SCHEMA, KG_EDGE_TABLE, k.replace("|", " "), e_core.get(k, 0),
+                 e_raw.get(k, 0))
+        if k not in rels:
+            errs.append("%s quan he la %s (%d canh)" % (KG_EDGE_TABLE, k.replace("|", " "), e_core.get(k, 0)))
+        elif e_core.get(k, 0) != e_raw.get(k, 0):
+            errs.append("%s %s %d canh != %d con noi duoc cha (tinh lai doc lap)"
+                        % (KG_EDGE_TABLE, k.replace("|", " "), e_core.get(k, 0), e_raw.get(k, 0)))
+    for tbl, a, b, ca, cb, cols in ((KG_NODE_TABLE, na, nb, nca, ncb, _KG_NODE_COLS),
+                                    (KG_EDGE_TABLE, ea, eb, eca, ecb, _KG_EDGE_COLS)):
+        if (a, b) != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (%s): %d dong chi co o core%s; %d dong chi co o raw%s"
+                        % (tbl, cols.replace(", ", ":"), a, " (%s)" % ", ".join(ca) if ca else "", b,
+                           " (%s)" % ", ".join(cb) if cb else ""))
+    r = _psql("SELECT (SELECT count(*) FILTER (WHERE node_type IS NULL OR node_id IS NULL OR layer IS DISTINCT FROM {l}) "
+              "|| '|' || count(*) - count(DISTINCT (node_type, node_id)) FROM {s}.{tn}) || '|' || "
+              "(SELECT count(*) FILTER (WHERE src_type IS NULL OR src_id IS NULL OR rel IS NULL OR dst_type IS NULL OR "
+              "dst_id IS NULL OR n_rows IS NULL OR n_rows < 1 OR layer IS DISTINCT FROM {l}) || '|' || "
+              "count(*) - count(DISTINCT (src_type, src_id, rel, dst_type, dst_id)) FROM {s}.{te})"
+              .format(s=SCHEMA, tn=KG_NODE_TABLE, te=KG_EDGE_TABLE, l=lr._lit(KG_LAYER)), db)[0].split("|")
+    node_bad, node_dup, edge_bad, edge_dup = (int(x) for x in r)
+    for n, what in ((node_bad, "%s %d nut gay (loai/id NULL hoac layer khac %s)" % (KG_NODE_TABLE, node_bad, KG_LAYER)),
+                    (node_dup, "%s trung (node_type, node_id): %d dong thua" % (KG_NODE_TABLE, node_dup)),
+                    (edge_bad, "%s %d canh gay (khoa NULL, n_rows NULL/< 1 hoac layer khac %s)"
+                     % (KG_EDGE_TABLE, edge_bad, KG_LAYER)),
+                    (edge_dup, "%s trung (src_type, src_id, rel, dst_type, dst_id): %d dong thua" % (KG_EDGE_TABLE,
+                                                                                                    edge_dup))):
+        if n:
+            errs.append(what)
+    # Canh tro nut khong co: theo dung khoa nut (factory, loai, id) — nut cua nha may khac khong tinh
+    dang = _psql("WITH d AS (SELECT e.src_type, e.src_id, e.rel, e.dst_type, e.dst_id FROM {s}.{te} e "
+                 "WHERE NOT EXISTS (SELECT 1 FROM {s}.{tn} n WHERE n.factory = e.factory AND n.node_type = e.src_type "
+                 "AND n.node_id = e.src_id) OR NOT EXISTS (SELECT 1 FROM {s}.{tn} n WHERE n.factory = e.factory "
+                 "AND n.node_type = e.dst_type AND n.node_id = e.dst_id)) "
+                 "SELECT 'n|' || count(*) FROM d UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM d ORDER BY 1 "
+                 "LIMIT {n})".format(s=SCHEMA, te=KG_EDGE_TABLE, tn=KG_NODE_TABLE, n=STOCK_KEY_SHOW,
+                                     cols=_show_cols("src_type, src_id, rel, dst_type, dst_id")), db)
+    n_dang = sum(int(x[2:]) for x in dang if x.startswith("n|"))
+    if n_dang:
+        errs.append("%s %d canh tro nut khong ton tai (%s)" % (KG_EDGE_TABLE, n_dang,
+                                                              ", ".join(x[2:] for x in dang if x.startswith("a|"))))
+    log.info("  %s.%s %d nut, %s.%s %d canh; lech tinh lai doc lap nut %d/%d, canh %d/%d; canh tro nut khong co %d",
+             SCHEMA, KG_NODE_TABLE, sum(n_core.values()), SCHEMA, KG_EDGE_TABLE, sum(e_core.values()), na, nb, ea, eb,
+             n_dang)
+    if stats is not None:
+        stats.update(kg_nodes=n_core, kg_nodes_src=n_raw, kg_edges=e_core, kg_edges_src=e_raw, kg_node_diff=(na, nb),
+                     kg_edge_diff=(ea, eb), kg_broken=(node_bad, edge_bad), kg_dup=(node_dup, edge_dup),
+                     kg_dangling=n_dang)
+    return errs
+
+
 def check(sources) -> bool:
     names = lr.list_dbs()
     ok = True
@@ -3906,6 +4135,13 @@ def check(sources) -> bool:
                  "%d (dai nhat %d)" % ct if ct else "?",
                  "%d/%d" % stats["claim_no_dup"] if stats.get("claim_no_dup") else "?",
                  "%d/%d" % stats["claim_key_diff"] if stats.get("claim_key_diff") else "?")
+        kn, ke = stats.get("kg_nodes"), stats.get("kg_edges")
+        log.info("%s: %s.%s graph danh muc: nut theo loai %s; canh theo quan he %s; lech tinh lai doc lap nut / canh: %s / "
+                 "%s; canh tro nut khong co: %s", src, db, SCHEMA,
+                 ", ".join("%s %d" % kv for kv in sorted(kn.items())) if kn is not None else "?",
+                 ", ".join("%s %d" % (k.replace("|", " "), v) for k, v in sorted(ke.items())) if ke is not None else "?",
+                 "%d/%d" % stats["kg_node_diff"] if stats.get("kg_node_diff") else "?",
+                 "%d/%d" % stats["kg_edge_diff"] if stats.get("kg_edge_diff") else "?", stats.get("kg_dangling", "?"))
     return ok
 
 

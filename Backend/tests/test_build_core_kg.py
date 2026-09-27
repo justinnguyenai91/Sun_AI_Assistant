@@ -1,0 +1,310 @@
+# -*- coding: utf-8 -*-
+"""B06 (G10.1) — graph danh muc kg_node / kg_edge: dung tren hai nha may, --check tinh lai doc lap, dot bien phai bi
+bat, sun_core co view core.kg_* va di 4 buoc dung tap nut (khong nhay sang nha may kia).
+
+Du lieu (tren nen _sun_core_base.start: line 1 / process 10 / tram 100 / vat tu 40 / PO 500 moi nha may):
+  TMS: ma trung (line 1 + line 2 cung ma L01, vat tu 40 + 41 cung ma M1, doi tac 60 + 61 cung ma PT60); cay DELETED
+  (plant 2 + team 2 DELETED van la nut + canh); process mo coi (12 tro line khong co, 13 tro line cua FAC02); may 31
+  khong gan tram; cap BOM 40 -> 42 o HAI top model (40, 44) -> mot canh n_rows 2, bom_level nho nhat; nhap mua NCC 60 ->
+  vat tu 41 hai lan (ncc_da_nhap n_rows 2, ngay dau/cuoi), nhap DELETED / nhap san xuat / NCC nha may khac -> khong canh.
+  DJVN: cung id (line 1, PO 500, doi tac 60) nhung NCC 60 nhap vat tu 40 va them PO 501 tren line 1.
+
+Container tam sun_test_<ngau nhien> (qua _fact_base.start_db), thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw.
+Chay:  python tests/test_build_core_kg.py   (tu thu muc Backend). Khong goi Groq / MES.
+"""
+import io
+import logging
+import os
+import secrets
+import shutil
+import sys
+import tempfile
+
+BACKEND = os.getcwd()
+sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.join(BACKEND, "tests"))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import build_sun_core as bsc  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
+from _sun_core_base import DJVN, SAVED_KEYS, Hoi, start  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL)
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# --------------------------------------------------------------------------- phan thuan
+check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
+check("12 loai nut", bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station",
+                                          "equipment", "material", "partner", "po"))
+check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap (khong con ncc_cap)",
+      len(bc.KG_RELS) == 12 and ("partner", "ncc_da_nhap", "material") in bc.KG_RELS
+      and not any(r == "ncc_cap" for _s, r, _d in bc.KG_RELS)
+      and ("work_station", "chua", "equipment") in bc.KG_RELS and ("material", "bom_con", "material") in bc.KG_RELS)
+_sql98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
+_code98 = "\n".join(ln.split("--", 1)[0] for ln in _sql98.lower().splitlines())
+check("core_98 khong jsonb / json", "json" not in _code98)
+check("core_98 ghi ro ncc_da_nhap SUY tu nhap mua, cho ncc_bao_gia sau",
+      "suy tu nhap mua" in _sql98.lower() and "ncc_bao_gia" in _sql98 and "'ncc_da_nhap'" in _sql98)
+try:
+    bsc.walk_sql("FAC02", "line", 1)
+    check("walk_sql tu choi ma nha may la", False)
+except bc.CoreError:
+    check("walk_sql tu choi ma nha may la", True)
+_w = bsc.walk_sql("FAC01", "line", 1)
+check("walk_sql: WITH RECURSIVE, 4 buoc, factory o ca hai chieu",
+      _w.startswith("WITH RECURSIVE") and "w.d < 4" in _w and _w.count("e.factory = 'FAC01'") == 2)
+
+TMS_WALK = {"line:1", "part:1", "process:10", "po:500", "group:1", "line:2", "work_station:100", "material:40", "team:1",
+            "process:11", "equipment:30", "material:42", "plant:1", "work_station:101", "material:43"}
+DJVN_WALK = {"line:1", "process:10", "po:500", "po:501", "work_station:100", "material:40", "partner:60"}
+TMS_NODES = {"factory": 1, "plant": 2, "team": 2, "group": 1, "part": 1, "line": 2, "process": 4, "work_station": 2,
+             "equipment": 2, "material": 5, "partner": 2, "po": 2}
+TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1, "group|chua|part": 1,
+             "part|chua|line": 2, "line|chua|process": 2, "process|chua|work_station": 2,
+             "work_station|chua|equipment": 1, "material|bom_con|material": 2, "po|po_tren_line|line": 1,
+             "po|po_lam_model|material": 1, "partner|ncc_da_nhap|material": 1}
+
+
+def seed_tms(T):
+    ins = T.ins
+    ins("t_md_factory", factory_id=1, i_name="TMS", i_state="RUNNING")
+    ins("t_md_plant", plant_id=1, factory_id=1, i_code="PL1", i_name="plant 1", i_state="RUNNING")
+    # cay DELETED: van la nut, van co canh (cau hoi tu loc state)
+    ins("t_md_plant", plant_id=2, factory_id=1, i_code="PL2", i_name="plant 2", i_state="DELETED")
+    ins("t_md_team", team_id=1, plant_id=1, i_code="TM1", i_name="team 1", i_state="RUNNING")
+    ins("t_md_team", team_id=2, plant_id=2, i_code="TM2", i_name="team 2", i_state="DELETED")
+    ins("t_md_group", group_id=1, team_id=1, i_code="GR1", i_name="group 1", i_state="RUNNING")
+    ins("t_md_part", part_id=1, group_id=1, i_code="PA1", i_name="part 1", i_state="RUNNING")
+    ins("t_md_line", line_id=2, part_id=1, i_code="L01", i_name="line 2 trung ma", i_state="HIDDEN")
+    ins("t_md_process", process_id=11, line_id=2, i_code="P1", name="p11", final_yn="Y", i_state="RUNNING")
+    ins("t_md_process", process_id=12, line_id=99, i_code="P9", name="mo coi", final_yn="N", i_state="RUNNING")
+    ins("t_md_process", process_id=13, line_id=1, line_i_factory_code="FAC02", i_code="P13", name="line nha may khac",
+        final_yn="N", i_state="DELETED")
+    ins("t_md_work_station", workstation_id=101, process_id=11, i_code="W2", i_name="w101", i_state="RUNNING")
+    ins("t_md_equipment_id", i_equipment_id_id=30, i_code="EQ30", i_name="may 30", i_state="RUNNING",
+        i_equipment_workstation_id=100)
+    ins("t_md_equipment_id", i_equipment_id_id=31, i_code="EQ31", i_name="may khong tram", i_state="RUNNING")
+    ins("t_md_material_master", i_material_master_id=41, i_code="M1", i_name="m1 trung ma", i_state="RUNNING")
+    ins("t_md_material_master", i_material_master_id=42, i_code="M2", i_name="m2", i_state="RUNNING")
+    ins("t_md_material_master", i_material_master_id=43, i_code="M3", i_name="m3", i_state="HIDDEN")
+    ins("t_md_material_master", i_material_master_id=44, i_code="M4", i_name="top 44", i_state="RUNNING")
+    fb = lambda bid, top, par, chi, lv: ins("t_md_flatting_bom", i_bom_id=bid, material_top_model_code_id=top,  # noqa
+                                            material_parent_code_id=par, material_child_code_id=chi, level=lv,
+                                            total_qty=1, i_state="RUNNING")
+    fb(60, 40, 40, 42, 1)
+    fb(61, 44, 40, 42, 2)   # cung cap 40 -> 42 duoi top khac -> n_rows 2, bom_level 1
+    fb(62, 40, 42, 43, 2)
+    fb(64, 40, 42, 43, 3)   # cung top 40 lap lai -> n_rows van 1, bom_level 2
+    fb(63, 40, 40, 999, 1)  # con khong co trong danh muc -> khong canh
+    # PO 501: line / model khong noi duoc -> chi la nut; PO 502 DELETED -> khong nut
+    ins("t_md_production_order", i_prod_order_id=501, i_prod_order_no="PO1", line_id=99, model_id=999,
+        i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+    ins("t_md_production_order", i_prod_order_id=502, i_prod_order_no="PO2", line_id=1, model_id=42,
+        i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="DELETED")
+    ins("t_partner_code", i_partner_code_id=60, i_code="PT60", i_national_name="Cong ty A", i_state="RUNNING")
+    ins("t_partner_code", i_partner_code_id=61, i_code="PT60", i_national_name="Cong ty A trung ma", i_state="RUNNING")
+    ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
+    plan = lambda pid, mid: ins("t_md_good_receipt_plan", i_gr_plan_id=pid, gr_no="GR%d" % pid,  # noqa: E731
+                                plan_date="2026-09-01", plan_qty=10, gr_type="D020001", material_id=mid,
+                                i_state="RUNNING")
+    res = lambda rid, pid, d, st="RUNNING": ins("t_good_receipt_result", gr_result_id=rid, i_gr_plan_id=pid,  # noqa
+                                                label_id=rid, label_no="LB%d" % rid, bin_id=1, i_good_receipt_qty=5,
+                                                i_good_receipt_date=d, i_state=st)
+    plan(800, 41)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=800, pur_order_no="PUR800", supplier_id=60)
+    res(8000, 800, "2026-09-05")
+    res(8001, 800, "2026-09-01")
+    plan(801, 42)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=801, pur_order_no="PUR801", supplier_id=61)
+    res(8002, 801, "2026-09-02", "DELETED")
+    plan(802, 43)
+    ins("t_md_production_gr_plan", i_gr_plan_id=802, line_id=1, prod_order_id=500)
+    res(8003, 802, "2026-09-02")
+    plan(803, 43)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=803, pur_order_no="PUR803", supplier_id=61,
+        supplier_factory_code="FAC02")
+    res(8004, 803, "2026-09-02")
+
+
+def seed_djvn(D):
+    ins = D.ins
+    ins("t_md_factory", factory_id=1, i_name="DJVN", i_state="RUNNING")
+    ins("t_md_plant", plant_id=1, factory_id=1, i_code="PLD", i_name="plant D", i_state="RUNNING")
+    ins("t_md_production_order", i_prod_order_id=501, i_prod_order_no="PO501", line_id=1, model_id=42,
+        i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+    ins("t_partner_code", i_partner_code_id=60, i_code="PT60", i_national_name="NCC DJVN", i_state="RUNNING")
+    ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
+    ins("t_md_good_receipt_plan", i_gr_plan_id=900, gr_no="GR900", plan_date="2026-07-01", plan_qty=10,
+        gr_type="D020001", material_id=40, i_state="RUNNING")
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=900, pur_order_no="PUR900", supplier_id=60)
+    ins("t_good_receipt_result", gr_result_id=9500, i_gr_plan_id=900, label_id=9500, label_no="LB9500", bin_id=1,
+        i_good_receipt_qty=3, i_good_receipt_date="2026-07-01", i_state="RUNNING")
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_kg_")
+    saved = {k: os.environ.get(k) for k in SAVED_KEYS}
+    try:
+        got = start(cname, tmp, check)
+        if got is None:
+            return
+        T, D = got
+        seed_tms(T)
+        seed_djvn(D)
+        bc.build_db(DB, "FAC01")
+        bc.build_db(DJVN, "DJVN1")
+        q = T.q
+
+        # ---- dung + --check sach, so dung tung loai / quan he
+        st = {}
+        e = bc.check_db(DB, "FAC01", st)
+        check("TMS --check sach %s" % e, e == [])
+        check("TMS nut theo loai %s" % st.get("kg_nodes"), st.get("kg_nodes") == TMS_NODES
+              and st.get("kg_nodes_src") == TMS_NODES)
+        check("TMS canh theo quan he %s" % st.get("kg_edges"), st.get("kg_edges") == TMS_EDGES
+              and st.get("kg_edges_src") == TMS_EDGES)
+        check("TMS lech 0/0, khong gay, khong trung, khong tro nut khong co",
+              st.get("kg_node_diff") == (0, 0) and st.get("kg_edge_diff") == (0, 0) and st.get("kg_broken") == (0, 0)
+              and st.get("kg_dup") == (0, 0) and st.get("kg_dangling") == 0)
+        std = {}
+        e = bc.check_db(DJVN, "DJVN1", std)
+        check("DJVN --check sach %s" % e, e == [])
+        check("DJVN canh %s" % std.get("kg_edges"),
+              std.get("kg_edges") == {"factory|chua|plant": 1, "line|chua|process": 1, "process|chua|work_station": 1,
+                                      "po|po_tren_line|line": 2, "po|po_lam_model|material": 2,
+                                      "partner|ncc_da_nhap|material": 1})
+        check("main --check hai nguon -> 0", bc.main(["--check"]) == 0)
+        row = lambda sql: q(sql)  # noqa: E731
+        check("bom 40 -> 42: n_rows 2 top model, bom_level 1; 42 -> 43: n_rows 1, level 2 %s"
+              % row("SELECT string_agg(concat_ws(':', src_id, dst_id, n_rows, bom_level), ',' ORDER BY src_id) "
+                    "FROM mes_core.kg_edge WHERE rel = 'bom_con'"),
+              row("SELECT string_agg(concat_ws(':', src_id, dst_id, n_rows, bom_level), ',' ORDER BY src_id) "
+                  "FROM mes_core.kg_edge WHERE rel = 'bom_con'") == ["40:42:2:1,42:43:1:2"])
+        _ncc = row("SELECT concat_ws(':', src_id, dst_id, n_rows, first_date, last_date) FROM mes_core.kg_edge "
+                   "WHERE rel = 'ncc_da_nhap'")
+        check("ncc_da_nhap chi 60 -> 41, 2 lan, 01/09 - 05/09 (DELETED / san xuat / NCC nha may khac khong canh) %s"
+              % _ncc, _ncc == ["60:41:2:2026-09-01:2026-09-05"])
+        check("fact_stock_move co partner_id theo id (hai doi tac trung ma PT60)",
+              row("SELECT string_agg(src_id || ':' || coalesce(partner_id::text, '-') || ':' || coalesce(partner_code, '-'),"
+                  " ',' ORDER BY src_id) FROM mes_core.fact_stock_move WHERE kind = 'GR'")
+              == ["8000:60:PT60,8001:60:PT60,8003:-:-,8004:-:-"])
+        check("process mo coi 12, 13 va may 31 la nut khong canh",
+              row("SELECT count(*) FROM mes_core.kg_node n WHERE (node_type, node_id) IN (('process', 12), "
+                  "('process', 13), ('equipment', 31)) AND NOT EXISTS (SELECT 1 FROM mes_core.kg_edge e WHERE "
+                  "(e.src_type, e.src_id) = (n.node_type, n.node_id) OR (e.dst_type, e.dst_id) = (n.node_type, "
+                  "n.node_id))") == ["3"])
+        check("cay DELETED giu nut + canh (plant 2 -> team 2, state DELETED)",
+              row("SELECT string_agg(n.node_type || ':' || n.state, ',' ORDER BY n.node_type) FROM mes_core.kg_node n "
+                  "WHERE (n.node_type, n.node_id) IN (('plant', 2), ('team', 2))") == ["plant:DELETED,team:DELETED"]
+              and row("SELECT count(*) FROM mes_core.kg_edge WHERE src_type = 'plant' AND src_id = 2 "
+                      "AND dst_type = 'team' AND dst_id = 2") == ["1"])
+        check("nut factory ma = i_factory_code, PO khong ten, doi tac ten dang ky",
+              row("SELECT string_agg(concat_ws(':', node_type, node_id, code, coalesce(name, '-')), ',' ORDER BY "
+                  "node_type, node_id) FROM mes_core.kg_node WHERE node_type IN ('factory', 'po', 'partner')")
+              == ["factory:1:FAC01:TMS,partner:60:PT60:Cong ty A,partner:61:PT60:Cong ty A trung ma,po:500:PO1:-,"
+                  "po:501:PO1:-"])
+
+        # ---- dot bien: sua tay mes_core -> --check SAI, tra lai -> sach
+        def mut(name, bad, fix, wants, full=False):
+            q(bad)
+            s = {}
+            e = bc.check_db(DB, "FAC01", s)
+            check("%s -> --check SAI %s" % (name, e), all(any(w in x for x in e) for w in wants))
+            if full:
+                check("%s -> main --check 1" % name, bc.main(["--check", "--source", "TMS"]) == 1)
+            q(fix)
+            s = {}
+            check("%s -> tra lai sach" % name, bc._check_kg(DB, s) == [] and s.get("kg_edges") == TMS_EDGES)
+
+        mut("xoa canh bom 40 -> 42",
+            "DELETE FROM mes_core.kg_edge WHERE rel = 'bom_con' AND src_id = 40",
+            "INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'material', 40, 'bom_con', 'material', 42, 2, "
+            "NULL, NULL, 1)",
+            ["kg_edge material bom_con material 1 canh != 2", "kg_edge lech phep tinh lai doc lap"], full=True)
+        mut("sua dst canh PO -> line 999",
+            "UPDATE mes_core.kg_edge SET dst_id = 999 WHERE rel = 'po_tren_line'",
+            "UPDATE mes_core.kg_edge SET dst_id = 1 WHERE rel = 'po_tren_line'",
+            ["kg_edge 1 canh tro nut khong ton tai", "kg_edge lech phep tinh lai doc lap"])
+        mut("them nut la line 777",
+            "INSERT INTO mes_core.kg_node VALUES ('FAC01', 'danh_muc', 'line', 777, 'LX', 'la', 'RUNNING')",
+            "DELETE FROM mes_core.kg_node WHERE node_id = 777",
+            ["kg_node line 3 nut != bang nguon 2 dong", "kg_node lech phep tinh lai doc lap"])
+        mut("sua ma nut vat tu 41",
+            "UPDATE mes_core.kg_node SET code = 'MX' WHERE node_type = 'material' AND node_id = 41",
+            "UPDATE mes_core.kg_node SET code = 'M1' WHERE node_type = 'material' AND node_id = 41",
+            ["kg_node lech phep tinh lai doc lap (l:t:i:c:nm:st): 1 dong chi co o core"])
+        mut("canh quan he la + canh gay",
+            "INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'line', 1, 'la', 'line', 2, 1, NULL, NULL, NULL), "
+            "('FAC01', 'danh_muc', 'line', 1, 'chua', 'process', NULL, 1, NULL, NULL, NULL)",
+            "DELETE FROM mes_core.kg_edge WHERE rel = 'la' OR dst_id IS NULL",
+            ["kg_edge quan he la line la line", "kg_edge 1 canh gay"])
+        mut("sua ngay nhap dau cua ncc_da_nhap",
+            "UPDATE mes_core.kg_edge SET first_date = '2026-09-02' WHERE rel = 'ncc_da_nhap'",
+            "UPDATE mes_core.kg_edge SET first_date = '2026-09-01' WHERE rel = 'ncc_da_nhap'",
+            ["kg_edge lech phep tinh lai doc lap"])
+
+        # ---- id trung trong bang goc: dung van xong (khong UNIQUE — mot dong danh muc khong duoc chan ca mes_core),
+        # --check SAI trung khoa nut
+        T.ins("t_md_process", process_id=11, line_id=2, i_code="P1", name="p11 lap", final_yn="N", i_state="RUNNING")
+        try:
+            bc.build_db(DB, "FAC01")
+            built = True
+        except bc.CoreError:
+            built = False
+        e = bc.check_db(DB, "FAC01") if built else []
+        check("process 11 lap trong raw -> dung xong, --check SAI trung nut %s" % e,
+              built and any("kg_node trung (node_type, node_id): 1 dong thua" in x for x in e))
+        q("DELETE FROM public.t_md_process WHERE process_id = 11 AND name = 'p11 lap'")
+        bc.build_db(DB, "FAC01")
+        check("bo dong lap -> --check sach", bc.check_db(DB, "FAC01") == [])
+
+        # ---- sun_core: 23 view, --check (di 4 buoc < 1 s bang sun_reader), tap nut dung
+        H = Hoi(cname, tmp)
+        check("dung sun_core -> 0", H.run() == 0)
+        sst = {}
+        e = bsc.check_errs(sst)
+        check("sun_core --check sach %s" % e, e == [])
+        kw = sst.get("kg_walk") or {}
+        check("do 4 buoc hai nha may < 1000 ms %s" % kw,
+              set(kw) == {"FAC01", "DJVN1"} and all(v[2] < bsc.KG_WALK_MAX_MS and v[1] > 1 for v in kw.values()))
+        check("23 view core.*", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
+                                       "'core'::regnamespace") == ["23"])
+        check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
+              sst.get("kg_edge") == {"FAC01": 18, "DJVN1": 8})
+        for fac, start_node, want in (("FAC01", ("line", 1), TMS_WALK), ("DJVN1", ("line", 1), DJVN_WALK)):
+            rc, out, err = H.reader(bsc.walk_sql(fac, *start_node))
+            got_set = set(out.splitlines()) if rc == 0 else set()
+            check("%s sun_reader di 4 buoc tu line:1 dung tap nut: thieu %s, thua %s (%s)"
+                  % (fac, sorted(want - got_set), sorted(got_set - want), err), rc == 0 and got_set == want)
+        rc, out, err = H.reader(bsc.walk_sql("FAC01", "line", 1, steps=5))
+        check("5 buoc thi toi factory:1 (moc do sau dung) %s" % err, rc == 0 and "factory:1" in out.splitlines()
+              and "factory:1" not in TMS_WALK)
+        rc, out, err = H.reader("SELECT count(*) FROM core.kg_node")
+        check("sun_reader doc core.kg_node %s" % err, rc == 0 and int(out) == sum(TMS_NODES.values()) + 9)
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+_ENV0 = {k: os.environ.get(k) for k in SAVED_KEYS}
+if docker_ok():
+    docker_part()
+else:
+    print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
+restore_env(_ENV0)
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)

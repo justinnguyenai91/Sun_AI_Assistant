@@ -79,15 +79,16 @@ check("14 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_producti
                                          "fact_maintenance", "fact_defect",
                                          "fact_stock_month", "fact_stock_move", "fact_stock_onhand",
                                          "fact_line_workforce", "fact_quality_claim", "fact_line_work_minutes"))
-check("21 bang tat ca", len(bc.ALL_TABLES) == 21 and len(set(bc.ALL_TABLES)) == 21)
+check("23 bang tat ca (B06: + kg_node, kg_edge)", len(bc.ALL_TABLES) == 23 and len(set(bc.ALL_TABLES)) == 23
+      and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
 check("cot cam co du 7 ten HR/sua chua", {"i_user_last_name", "i_user_sex", "i_user_hire_day", "i_user_enroll_name",
                                           "i_user_enroll_no", "employee_name", "repair_attached_file_pks"}
       <= bc.FORBIDDEN_COLUMNS)
-check("EXPECTED_TYPES chi tro bang fact co that",
-      all(k.split(".", 1)[0] in bc.FACT_TABLES for k in bc.EXPECTED_TYPES))
+check("EXPECTED_TYPES chi tro bang fact / graph co that",
+      all(k.split(".", 1)[0] in bc.FACT_TABLES + bc.KG_TABLES for k in bc.EXPECTED_TYPES))
 check("scan qty/date/shift bat buoc khac NULL",
       {"qty", "date", "shift"} <= set(bc.FACT_NOT_NULL["fact_production_scan"]))
 check("defect khoa nguon bat buoc khac NULL",
@@ -168,14 +169,14 @@ check("file SQL theo thu tu %s" % files,
                 "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
-                "core_97_workforce.sql", "core_99_swap.sql"])
+                "core_97_workforce.sql", "core_98_kg.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 18 file", len(files) == 18 and all(("-- >>> %s" % f) in SQL for f in files))
+check("SQL co du 19 file", len(files) == 19 and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
 for c in sorted(bc.FORBIDDEN_COLUMNS):
@@ -199,8 +200,9 @@ check("moi bang tao trong mes_core_new %s" % created,
       sorted(created) == sorted("mes_core_new." + t for t in bc.ALL_TABLES))
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
 # cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang; B03o fact_quality_claim (factory o
-# cau ngoai cua ba nhanh) -> 22 lan cho 20 bang; B03v fact_line_work_minutes -> 23 lan cho 21 bang
-check("21 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 23)
+# cau ngoai cua ba nhanh) -> 22 lan cho 20 bang; B03v fact_line_work_minutes -> 23 lan cho 21 bang; B06 kg_node + kg_edge
+# (factory o cau ngoai) -> 25 lan cho 23 bang
+check("23 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 25)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
