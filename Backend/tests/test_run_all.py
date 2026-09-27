@@ -7,6 +7,7 @@ khong Docker, khong sun_dw, khong goi Groq/MES. ~25 giay.
 import contextlib
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -395,6 +396,30 @@ try:
           and "Dong SAI" not in sum16)
 finally:
     shutil.rmtree(t, ignore_errors=True)
+
+
+# 17. (B05o) Moi bo dang ky trong UNIT phai in dong ket qua ma _SCORE_RES nhan. test_tester_b05m in
+# "KET QUA: DAT (n/n)" -> bang TONG HOP ghi "?" suot tu B05m ma khong ai thay. Kiem tinh tren ma nguon
+# (khong chay bo): thay %s -> DAT, %d -> 0 roi thu tung regex; chuoi dinh dang "%s — %d loi" thanh
+# "DAT — 0 loi". Dung chinh ra._SCORE_RES de ai doi regex ma quen bo nao thi ca nay bat.
+def _co_mau_ket_qua(src):
+    s = re.sub(r"%[-0-9.]*d", "0", re.sub(r"%[-0-9.]*s", "DAT", src))
+    return any(rx.search(s) for rx in ra._SCORE_RES)
+
+
+# Tu kiem bo loc: dong cu cua b05m phai bi loai, dong chuan phai qua (khong thi ca 17 vo nghia)
+check("17 bo loc loai dong 'KET QUA: %s (%d/%d)'",
+      not _co_mau_ket_qua('print("KET QUA: %s (%d/%d)" % ("DAT", 1, 1))'))
+check("17 bo loc nhan dong '%s — %d loi'", _co_mau_ket_qua('print("%s — %d loi" % ("DAT", 0))'))
+_backend = os.path.dirname(HERE)
+for _title, _argv, _grp in ra.UNIT:
+    _p = os.path.join(_backend, _argv[0])
+    if not os.path.isfile(_p):
+        check("17 %s: khong thay file %s" % (_title, _argv[0]), False)
+        continue
+    with open(_p, encoding="utf-8") as _f:
+        check("17 %s: khong in dong ket qua _SCORE_RES nhan (%s)" % (_title, _argv[0]),
+              _co_mau_ket_qua(_f.read()))
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
