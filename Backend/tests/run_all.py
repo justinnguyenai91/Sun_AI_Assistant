@@ -116,6 +116,7 @@ UNIT = [
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
     ("Graph danh mục kg_node/kg_edge (B06) — hai nhà máy, đột biến, đi 4 bước", ["tests/test_build_core_kg.py"], "nang"),
+    ("Graph danh mục (B06) — tester: dữ liệu bẩn, đột biến SQL, đi vòng BOM", ["tests/test_build_core_kg_pha.py"], "nang"),
     ("Kiểm khớp kho–API 20 câu (check_api)", ["tests/test_check_api.py"], "docker"),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
