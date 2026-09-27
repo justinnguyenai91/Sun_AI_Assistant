@@ -282,18 +282,25 @@ def _pg_user() -> str:
     return os.getenv("DW_PG_USER", "").strip() or "sun_dw"
 
 
-def _run(args: list, check: bool = True):
-    # stdin=DEVNULL: `docker exec -i` se doc stdin cua tien trinh cha (cron/terminal) neu de nguyen
-    p = subprocess.run(_exec_prefix() + args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                       encoding="utf-8", errors="replace")
+def _run(args: list, check: bool = True, timeout=None):
+    # stdin=DEVNULL: `docker exec -i` se doc stdin cua tien trinh cha (cron/terminal) neu de nguyen.
+    # timeout (giay, B05s): mac dinh None = khong han — pg_restore/nap/dung chay hang gio, khong duoc cat.
+    # Chi --check truyen han: ben kia treo (ong dut, container dung) thi job dem khong treo theo. Qua han:
+    # subprocess.run giet tien trinh con (docker exec); cau tren may chu tu dung o statement_timeout.
+    try:
+        p = subprocess.run(_exec_prefix() + args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise LoadError("%s khong tra loi sau %ss (han phia client) — da giet tien trinh" % (args[0], timeout))
     if check and p.returncode != 0:
         raise LoadError("%s thoat %d: %s" % (args[0], p.returncode, (p.stderr or "").strip()[-STDERR_KEEP:]))
     return p
 
 
-def psql(sql: str, db: str = "postgres") -> list:
-    """Chay SQL, tra danh sach dong (cot ngan boi |). ON_ERROR_STOP de loi khong bi nuot."""
-    p = _run(["psql", "-U", _pg_user(), "-d", db, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sql])
+def psql(sql: str, db: str = "postgres", timeout=None) -> list:
+    """Chay SQL, tra danh sach dong (cot ngan boi |). ON_ERROR_STOP de loi khong bi nuot. timeout: xem _run."""
+    p = _run(["psql", "-U", _pg_user(), "-d", db, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sql],
+             timeout=timeout)
     return [ln for ln in (p.stdout or "").splitlines() if ln != ""]
 
 

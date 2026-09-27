@@ -854,6 +854,9 @@ CHECK_ONE_SESSION = True
 # Han phia client khi cho mot cau tra ve trong phien: statement_timeout chi chan cau chay lau tren may chu, khong
 # chan psql/docker exec treo (ong dut, container dung) -> job dem treo vo han. 300 s > 2 x statement_timeout.
 CHECK_CLIENT_TIMEOUT = 300
+# Bien psql trong SQL (B05s). (?<!:) bo `::text` (ep kieu: dau : thu hai dung sau dau : thu nhat); ':=' cua DO
+# block va '12:30' khong khop vi sau dau : khong phai chu/_.
+PSQL_VAR_RX = re.compile(r"(?<!:):(?:['\"]?[A-Za-z_]|\{\?)")
 
 # Cot khong bao gio duoc vao mes_core (thong tin lien lac, ngan hang, thue, bi mat dang nhap)
 FORBIDDEN_COLUMNS = frozenset({
@@ -1071,11 +1074,14 @@ def _psql(sql: str, db: str) -> list:
     # _check_reader_acl hoi DB raw khac) hay ngoai check_db -> mot tien trinh nhu cu.
     # SQL co "\": qua stdin psql co the doc thanh lenh meta (\! ...) -> di duong -c nhu cu (psql gui nguyen cau
     # cho may chu). _check_claim co E'\t\n...' hop le nen khong the bao loi.
+    # SQL co dang bien psql (:ten, :'ten', :"ten", :{?ten}): stdin noi suy bien, -c thi khong -> cung di -c de hai
+    # duong ra cung ket qua. Bat thua (vd ':abc' trong chuoi, arr[1:n]) chi ton them mot tien trinh, khong sai.
+    # Ha qua han phia client: statement_timeout khong chan psql/docker exec treo (giong phien B05r).
     s = _SESSION[0]
-    if s is not None and s.db == db and "\\" not in sql:
+    if s is not None and s.db == db and "\\" not in sql and not PSQL_VAR_RX.search(sql):
         return s.query(sql)
     try:
-        return lr.psql(_check_head() + sql, db)
+        return lr.psql(_check_head() + sql, db, timeout=CHECK_CLIENT_TIMEOUT)
     except lr.LoadError as e:
         raise CoreError(str(e))
 
