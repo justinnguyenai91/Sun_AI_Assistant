@@ -5,7 +5,7 @@
   python tests/run_all.py --nhanh         # tang 1, BO QUA 15 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
   python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
-  python tests/run_all.py --timeout 40    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
+  python tests/run_all.py --timeout 60    # thoi han MOI bo (phut), ghi de mac dinh 5 / 40 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
   python tests/run_all.py --all --delay 3 # ca ba tang
@@ -25,7 +25,13 @@ tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo kha
 thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
 
 Bang TONG HOP (B20c) in lai moi dong `SAI ` / `CO LOI` cua bo HONG (doc tren ca log — khoi log moi bo chi in
-4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach, quy tac 15 phut).
+4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach, 60% x 40 = 24 phut).
+
+QUY UOC DONG KET QUA cho moi bo (B05q; ca 17 cua test_run_all kiem tinh tren ma nguon):
+  - Dong khop _SCORE_RES in CUOI CUNG la ket qua cua bo (_score lay dong cuoi, bat ke regex nao).
+  - Khong in ti so ("a/b ca_dung", "DIEM: a/b", ...) hay "DAT — 0 loi_" trong GHI CHU SAU dong ket: run_all doc
+    nham GHI CHU do lam diem cua bo. GHI CHU dat TRUOC dong ket.
+  - Bo UNIT in ti so a<b, hoac 0/0 (khong chay ca nao), ma thoat 0 -> HONG (giu diem). EVAL/LEGACY khong ap.
 """
 import argparse
 import os
@@ -56,7 +62,8 @@ for _stream in (sys.stdout, sys.stderr):
 # Nhom thu ba: "" = Python thuan (vai giay), "docker" = dung container tam sun_test_<ngau nhien>,
 # "nang" = docker VA mat tren 5 phut -> --nhanh bo qua. Do tren 113 ngay 22/09, run_all day du song song
 # (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
-# (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 15 phut thi tach tiep (xem _fact_base.py);
+# (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 60% han nhom (15 phut toi B05q,
+# nay 24 phut — xem TIMEOUTS) thi tach tiep (xem _fact_base.py);
 # B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
 # B20d: sun_reader 1.310-1.372 s -> _lach; dung mes_core 1.139-1.159 s -> _khoa (nen chung _core_base.py);
 # dung may/lich/kiem 1.075-1.080 s -> _k + _lm. B20e: nhap/xuat kho ca hong (845 s rieng) -> _djvn (nen chung
@@ -156,9 +163,12 @@ UNIT = [
      ["tests/test_tester_b05o.py"], "docker"),
     ("B03sb — kiểm thử độc lập", ["tests/test_b03sb_kiemthu.py"], "docker"),
 ]
-# Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong; bo docker lau
-# nhat do duoc 11,5 phut (fact hong, 22/09) -> 25 phut chua du cho may ban ma van chan duoc bo treo vo han.
-TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
+# Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
+# (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
+# song song so voi ~9 s khi chay rieng -> cham do tranh CPU/IO chung, khong phai do bo to. 4 vong tach
+# (B20b -> B20e) khong hoi tu: tach xong may ban hon la bo lai sat han. 40 phut van chan duoc bo treo vo han;
+# CANH BAO o 60% (24 phut) van bao som bo nao can tach.
+TIMEOUTS = {"": 5 * 60, "docker": 40 * 60, "nang": 40 * 60}
 # Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
 GRACE_SECS = 60
 # Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36
@@ -172,7 +182,7 @@ LOG_TAIL_BYTES = 1 << 20
 # moi bo, moi dong cat ngan nay ky tu (bo hong hang loat van khong lam tran man hinh)
 SAI_SHOW_LINES = 40
 SAI_SHOW_CHARS = 300
-# B20c: bo chay qua 60% thoi han nhom (25 phut -> 15 phut, quy tac tach cua _fact_base.py) thi CANH BAO trong
+# B20c: bo chay qua 60% thoi han nhom (40 phut -> 24 phut tu B05q; truoc la 25 -> 15) thi CANH BAO trong
 # TONG HOP — may ban them mot chut la QUA GIO, tach truoc khi hong
 SLOW_FRAC = 0.6
 # Dat tran roi execv chinh lenh cua bo: cung pid (killpg theo nhom khong doi), khong can preexec_fn
@@ -247,9 +257,10 @@ def _verdict(rc, out: str, late: bool, stopped: bool, sai=None, unit: bool = Fal
         # giu nguyen diem de bang TONG HOP hien dung so loi
         if re.fullmatch(r"[1-9]\d* lỗi", score):
             return False, score
-        # B05p: bo UNIT in "3/5 ca dung" ma quen dua vao ma thoat -> HONG, giu diem
+        # B05p: bo UNIT in "3/5 ca dung" ma quen dua vao ma thoat -> HONG, giu diem.
+        # B05q: 0/0 cung HONG — bo khong chay ca nao (vong lap rong, bo loc sai) khong phai la DAT
         ti = re.fullmatch(r"(\d+)/(\d+)", score)
-        if unit and ti and int(ti.group(1)) < int(ti.group(2)):
+        if unit and ti and (int(ti.group(1)) < int(ti.group(2)) or int(ti.group(2)) == 0):
             return False, score
     if stopped and not ok:
         return False, "DA DUNG"
@@ -462,9 +473,10 @@ def _slow_warnings(results: list, frac: float = SLOW_FRAC) -> list:
     for r in results:
         lim = r.get("limit")
         if lim and r["score"] != "QUA GIO" and r["secs"] > frac * lim:
-            out.append("CANH BAO: %s chay %.0f s = %.0f%% thoi han %.0f s (> %.0f%%) — tach bo truoc khi QUA GIO "
-                       "(quy tac 15 phut, xem _fact_base.py)" % (r["title"], r["secs"], 100 * r["secs"] / lim, lim,
-                                                                 100 * frac))
+            # So phut tinh tu han that cua bo: han doi (40 phut, --timeout) thi chu khong con noi sai
+            out.append("CANH BAO: %s chay %.0f s = %.0f%% thoi han %.0f s (> %.0f%% = %.0f phut) — tach bo truoc "
+                       "khi QUA GIO (xem _fact_base.py)" % (r["title"], r["secs"], 100 * r["secs"] / lim, lim,
+                                                            100 * frac, lim * frac / 60))
     return out
 
 
@@ -612,7 +624,7 @@ def main() -> int:
     ap.add_argument("--song-song", type=_non_negative_int, default=0, metavar="N",
                     help="toi da N bo docker cung luc (mac dinh 0 = tat ca cung luc)")
     ap.add_argument("--timeout", type=_positive_float, default=None, metavar="PHUT",
-                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25")
+                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 40")
     a = ap.parse_args()
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]

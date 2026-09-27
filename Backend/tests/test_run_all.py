@@ -377,9 +377,11 @@ try:
     check("16 chi bo 61%% bi canh bao (%s)" % w16, len(w16) == 1 and w16[0].startswith("CANH BAO: cham ")
           and "61%" in w16[0])
     check("16 nguong mac dinh 60%% (%s)" % ra.SLOW_FRAC, ra.SLOW_FRAC == 0.6)
-    # 25 phut * 60% = 15 phut: dung quy tac tach cua _fact_base.py
-    check("16 nhom docker/nang: nguong = 15 phut",
-          ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 15 * 60 and ra.TIMEOUTS["docker"] * ra.SLOW_FRAC == 15 * 60)
+    # B05q: 40 phut * 60% = 24 phut (25 phut cu: fact_hong_ij 99,7% han luc 113 tai nang)
+    check("16 nhom docker/nang: han 40 phut, nguong = 24 phut (%s)" % ra.TIMEOUTS,
+          ra.TIMEOUTS["nang"] == 40 * 60 and ra.TIMEOUTS["docker"] == 40 * 60
+          and ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 24 * 60)
+    check("16 CANH BAO ghi so phut tu han that (%s)" % w16, "= 1 phut" in w16[0] if w16 else False)
     slow16 = fake("slow16", "time.sleep(4.5)\nprint('DAT — 0 loi')")
     old = (ra.UNIT, ra._sun_test_containers, sys.argv)
     try:
@@ -409,14 +411,16 @@ finally:
 # Dong dang "%d/%d ca dung" khong co nhanh chu -> chi can ra ti so.
 # B05p: dong chu thich khong in gi -> bo qua (truoc day '# in "DAT — 0 loi"' lot luoi). Dong f-string: moi {..}
 # co viet chu DAT/CO LOI/HONG trong ngoac kep coi nhu %s, {..} con lai coi nhu %d (vd {fails}).
-# Ham tu du (khong dung bien module): test_tester_b05o exec rieng than ham.
+# Kiem truc tiep bo loc nay: ca 19 (B05q gom tu test_tester_b05o, truoc day exec rieng than ham).
 def _co_mau_ket_qua(src):
     _TU_KQ = ("DAT", "CO LOI", "HONG")
     for dong in src.splitlines():
         if dong.lstrip().startswith("#"):
             continue
         d = re.sub(r"%[-0-9.]*d", "2", dong)
-        if re.search(r"\bf[\"']", d):
+        # B05q: moi tien to f-string (f, F, rf, Rf, fr, fR, ...) — truoc chi `f` nen rf/F/fr dung bi loai (bao
+        # dong gia); \b giu `elif"` khong bi coi la f-string
+        if re.search(r"\b(?:[rR]?[fF]|[fF][rR])[\"']", d):
             d = re.sub(r"\{[^{}]*\}", lambda m: "%s" if any(("'%s'" % tu) in m.group(0) or ('"%s"' % tu) in m.group(0)
                                                              for tu in _TU_KQ) else "2", d)
         if "%s" in d:
@@ -465,6 +469,125 @@ for _title, _argv, _grp in ra.UNIT:
     with open(_p, encoding="utf-8") as _f:
         check("17 %s: khong in dong ket qua _SCORE_RES nhan (%s)" % (_title, _argv[0]),
               _co_mau_ket_qua(_f.read()))
+
+# 18. (B05q, chuyen tu test_tester_b05o ca 6i-j, 7, 8, 9a-i) _score / _verdict truc tiep.
+# Khong viet nguyen van mau diem ("<a>/<b> ca_dung") trong chuoi: ca 17 va run_all doc tung dong nguon/log
+_R = "ca " + "dung"
+_v = ra._verdict
+check("18 6i _score 'HONG — 0 loi' = 0 lỗi", ra._score("HONG — 0 loi") == "0 lỗi")
+check("18 6j _score 'hong — 3 loi' (chu thuong) khong bia -> ?", ra._score("hong — 3 loi") == "?")
+check("18 7a 'CO LOI — 12 loi' thoat 0 -> HONG 12 lỗi (hai chu so)",
+      _v(0, "CO LOI — 12 loi", False, False) == (False, "12 lỗi"))
+check("18 7b 'HONG — 3 loi' ma None (bo bi giet) -> HONG, giu 3 lỗi",
+      _v(None, "HONG — 3 loi", False, False) == (False, "3 lỗi"))
+check("18 7c 'HONG — 3 loi' ma 0 + qua gio -> QUA GIO", _v(0, "HONG — 3 loi", True, False) == (False, "QUA GIO"))
+check("18 7d log rong ma 0 -> HONG ?", _v(0, "", False, False) == (False, "?"))
+check("18 7e 'HONG — 3 loi' + dong 'SAI ' ma 0 -> HONG (SAI dem truoc)",
+      _v(0, "SAI  x\nHONG — 3 loi", False, False)[0] is False)
+check("18 7f 'DAT — 0 loi' ma 0 -> OK 0 lỗi (doi chung)", _v(0, "DAT — 0 loi (9 ca)", False, False) == (True, "0 lỗi"))
+check("18 7g 'HONG — 3 loi' ma 0 + da dung -> HONG (khong thanh OK)", _v(0, "HONG — 3 loi", False, True)[0] is False)
+check("18 7h ma 1 + 'DAT — 0 loi' + da dung -> DA DUNG", _v(1, "DAT — 0 loi", False, True) == (False, "DA DUNG"))
+check("18 7i tieng Anh 'FAILED — 3 loi' ma 0 -> ? (khong bia)", _v(0, "FAILED — 3 loi", False, False) == (False, "?"))
+check("18 8a ti so 5/5 roi 'CO LOI 2 loi_' ma 0 -> HONG 2 lỗi (dong cuoi thang, khong theo thu tu regex)",
+      _v(0, "5/5 " + _R + "\nCO LOI — 2 loi", False, False) == (False, "2 lỗi"))
+check("18 8b 'CO LOI 2 loi_' roi ti so 5/5 -> doc 5/5 (dong cuoi)", ra._score("CO LOI — 2 loi\n5/5 " + _R) == "5/5")
+check("18 8c UNIT: ti so 3/5 ma 0 -> HONG 3/5", _v(0, "3/5 " + _R, False, False, unit=True) == (False, "3/5"))
+check("18 8d EVAL (mac dinh): ti so 3/5 ma 0 -> OK 3/5", _v(0, "3/5 " + _R, False, False) == (True, "3/5"))
+check("18 8f UNIT: Passed 0/10 ma 0 -> HONG", _v(0, "Passed: 0/10", False, False, unit=True)[0] is False)
+check("18 8g UNIT: 3/5 ma 1 -> HONG (khong doi)", _v(1, "3/5 " + _R, False, False, unit=True)[0] is False)
+check("18 9a _score chuoi rong -> ?", ra._score("") == "?")
+check("18 9b UNIT so sanh so nguyen, khong so sanh chuoi: 10/100 -> HONG",
+      _v(0, "10/100 " + _R, False, False, unit=True) == (False, "10/100"))
+check("18 9c UNIT 100/99 (a>b) khong bi coi la a<b", _v(0, "100/99 " + _R, False, False, unit=True)[0] is True)
+check("18 9d UNIT 'DIEM: 2/5' ma 0 -> HONG; nhom EVAL giu OK",
+      _v(0, "DIEM: 2/5", False, False, unit=True) == (False, "2/5") and _v(0, "DIEM: 2/5", False, False)[0] is True)
+check("18 9e UNIT sai=0 truyen vao (log dai) van HONG ti so 3/5",
+      _v(0, "3/5 " + _R, False, False, 0, True) == (False, "3/5"))
+check("18 9f cung mot dong: ti so roi 'HONG n loi_' -> lay cai dung sau",
+      ra._score("3/3 " + _R + " — HONG — 2 loi") == "2 lỗi")
+check("18 9g UNIT dong ket 'DAT 0 loi_' roi ghi chu co ti so 1/2 -> dong cuoi thang (HONG)",
+      _v(0, "DAT — 0 loi\nGHI CHU 1/2 " + _R, False, False, unit=True)[0] is False)
+check("18 9h UNIT 3/5 + da dung -> HONG giu diem", _v(0, "3/5 " + _R, False, True, unit=True) == (False, "3/5"))
+check("18 9i UNIT tieng Anh '3/5 passed' ma 0 -> ? (khong bia)",
+      _v(0, "3/5 passed", False, False, unit=True) == (False, "?"))
+# B05q: bo khong chay ca nao (0/0) ma thoat 0 khong phai DAT; EVAL giu nguyen (ma thoat la phan quyet)
+check("18 UNIT 0/0 ma 0 -> HONG 0/0", _v(0, "0/0 " + _R, False, False, unit=True) == (False, "0/0"))
+check("18 EVAL 0/0 ma 0 -> OK 0/0 (khong doi)", _v(0, "0/0 " + _R, False, False) == (True, "0/0"))
+print("GHI CHU  'HONG 3 loi_' roi 'DAT 0 loi_' ma 0 -> ok=%s (lay dong cuoi)"
+      % _v(0, "HONG — 3 loi\nDAT — 0 loi", False, False)[0])
+print("GHI CHU  'HONG 0 loi_' ma 0 -> ok=%s" % _v(0, "HONG — 0 loi", False, False)[0])
+
+# 19. (B05q, chuyen tu test_tester_b05o ca 1, 2, 3, 9j-o) bo loc tinh _co_mau_ket_qua cua ca 17
+co_mau = _co_mau_ket_qua
+check("19 1 in qua bien MAU % (...) duoc nhan",
+      co_mau('MAU = "%s — %d loi"\nprint(MAU % ("DAT" if not fails else "CO LOI", fails))'))
+check("19 2a 'KET QUA: %s (%d/%d)' bi loai", not co_mau('print("KET QUA: %s (%d/%d)" % ("DAT", 1, 1))'))
+check("19 2b 'DAT - %d loi' (gach ngang thuong) bi loai", not co_mau('print("DAT - %d loi" % fails)'))
+check("19 2c file rong bi loai", not co_mau(""))
+_hong_src = 'print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))'
+check("19 3 bo in 'HONG — 2 loi' khi hong: _score doc duoc hoac ca 17 loai",
+      ra._score("HONG — 2 loi (5 ca)") != "?" or not co_mau(_hong_src))
+check("19 9j f-string {fails:d} van duoc nhan",
+      co_mau('print(f"{\'DAT\' if not fails else \'CO LOI\'} — {fails:d} loi")'))
+check("19 9k f-string nhay don, chu trong ngoac kep", co_mau("print(f'{\"DAT\" if not fails else \"HONG\"} — {fails} loi')"))
+check("19 9l f-string khong co nhanh DAT bi loai", not co_mau('print(f"{\'HONG\' if fails else \'CO LOI\'} — {fails} loi")'))
+check("19 9m chu thich thut le bi loai",
+      not co_mau('    # print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))'))
+check("19 9n .format() (khong phai f-string) khong duoc nhan nham",
+      not co_mau('print("{} — {} loi".format("DAT" if not fails else "CO LOI", fails))'))
+check("19 9o 'elif\"' khong bi coi la f-string", not co_mau('x = elif"{\'DAT\'} — {n} loi"'))
+# B05q: moi tien to f-string hop le phai duoc nhan (truoc chi `f` -> bao dong gia)
+for _tt in ("rf", "F", "fr", "Rf", "fR"):
+    check("19 tien to %s-string dung duoc nhan" % _tt,
+          co_mau('print(%s"{\'DAT\' if not fails else \'CO LOI\'} — {fails} loi")' % _tt))
+print("GHI CHU  mau chi nam trong chu thich CUOI dong code van duoc nhan (lot luoi): %s" % co_mau(
+    'print("KET QUA")  # "%s — %d loi" % ("DAT" if not fails else "CO LOI", n)'))
+
+# 20. (B05q, chuyen tu test_tester_b05o ca 6) ra.main() voi 6 bo gia: TONG HOP doc dung so loi / phan quyet
+t20 = tempfile.mkdtemp(prefix="sun_run_all20_")
+try:
+    def _bo20(ten, noidung, ma):
+        p = os.path.join(t20, ten + ".py")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint(%r)\nsys.exit(%d)\n" % (noidung, ma))
+        return p
+
+    _cases20 = [
+        ("GIA20 hong3", _bo20("hong3", "HONG — 3 loi (7 ca)", 1)),          # thoat 1, in so loi
+        ("GIA20 dat0ma1", _bo20("dat0ma1", "DAT — 0 loi (5 ca)", 1)),        # noi DAT nhung thoat 1
+        ("GIA20 hong3ma0", _bo20("hong3ma0", "HONG — 3 loi (7 ca)", 0)),     # noi HONG nhung thoat 0
+        ("GIA20 coloi2ma0", _bo20("coloi2ma0", "CO LOI — 2 loi (4 ca)", 0)),  # noi CO LOI nhung thoat 0
+        ("GIA20 hongam", _bo20("hongam", "HONG — -3 loi", 1)),               # so am -> khong doc duoc
+        ("GIA20 dat0ok", _bo20("dat0ok", "DAT — 0 loi (5 ca)", 0)),          # doi chung: phai OK
+    ]
+    old = (ra.UNIT, ra._sun_test_containers, sys.argv)
+    try:
+        ra.UNIT = [(ti, [p], "") for ti, p in _cases20]
+        ra._sun_test_containers = lambda: set()  # khong goi Docker that
+        sys.argv = ["run_all.py", "--timeout", "1"]
+        with contextlib.redirect_stdout(io.StringIO()) as buf20:
+            rc20 = ra.main()
+    finally:
+        ra.UNIT, ra._sun_test_containers, sys.argv = old
+    tong20 = buf20.getvalue().split("TONG HOP", 1)[-1]
+
+    def _dong20(ti):
+        return next((ln for ln in tong20.splitlines() if ti + " " in ln), "")
+
+    check("20 6a 'HONG — 3 loi' thoat 1 -> TONG HOP 'HONG ... 3 lỗi': %r" % _dong20("GIA20 hong3"),
+          _dong20("GIA20 hong3").startswith("HONG") and "3 lỗi" in _dong20("GIA20 hong3"))
+    check("20 6b 'DAT — 0 loi' thoat 1 -> HONG: %r" % _dong20("GIA20 dat0ma1"), _dong20("GIA20 dat0ma1").startswith("HONG"))
+    check("20 6c 'HONG — 3 loi' thoat 0 -> van phai HONG (bo quen cong loi vao ma thoat): %r"
+          % _dong20("GIA20 hong3ma0"), _dong20("GIA20 hong3ma0").startswith("HONG"))
+    check("20 6d 'CO LOI — 2 loi' thoat 0 -> van phai HONG: %r" % _dong20("GIA20 coloi2ma0"),
+          _dong20("GIA20 coloi2ma0").startswith("HONG"))
+    check("20 6e 'HONG — -3 loi' -> HONG, khong bia so: %r" % _dong20("GIA20 hongam"),
+          _dong20("GIA20 hongam").startswith("HONG") and "3 lỗi" not in _dong20("GIA20 hongam"))
+    check("20 6f doi chung 'DAT — 0 loi' thoat 0 -> OK 0 lỗi: %r" % _dong20("GIA20 dat0ok"),
+          _dong20("GIA20 dat0ok").startswith("OK") and "0 lỗi" in _dong20("GIA20 dat0ok"))
+    check("20 6g main tra 1 (%r)" % rc20, rc20 == 1)
+finally:
+    shutil.rmtree(t20, ignore_errors=True)
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
