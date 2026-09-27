@@ -7,6 +7,7 @@ khong Docker, khong sun_dw, khong goi Groq/MES. ~25 giay.
 import contextlib
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -395,6 +396,59 @@ try:
           and "Dong SAI" not in sum16)
 finally:
     shutil.rmtree(t, ignore_errors=True)
+
+
+# 17. (B05o) Moi bo dang ky trong UNIT phai in dong ket qua ma _SCORE_RES nhan. test_tester_b05m in
+# "KET QUA: DAT (n/n)" -> bang TONG HOP ghi "?" suot tu B05m ma khong ai thay. Kiem tinh tren ma nguon
+# (khong chay bo), tung dong: %d -> 2; %s -> tung chu DAT / CO LOI / HONG ma chinh dong do viet trong
+# ngoac kep (khong viet chu nao, vd MAU = "%s — %d loi", thi thu ca ba), roi dua moi doan khop qua
+# chinh ra._score. Vong 2: 12 bo in "HONG — n loi" o nhanh hong ma _score chi doc DAT|CO LOI -> bo hong
+# hien "?" dung luc can so loi nhat; nen dong phai cho ca "0 lỗi" (nhanh dat) lan "2 lỗi" (nhanh hong).
+# Chi thu chu dong do that su in: thay CO LOI vao dong in HONG thi regex cu cung qua -> ca nay mu.
+# Tung dong (khong ca file) de chuoi 'DAT — 0 loi' viet cung o cho khac khong che mat dong in that.
+# Dong dang "%d/%d ca dung" khong co nhanh chu -> chi can ra ti so.
+def _co_mau_ket_qua(src):
+    for dong in src.splitlines():
+        d = re.sub(r"%[-0-9.]*d", "2", dong)
+        if "%s" in d:
+            tus = [tu for tu in ("DAT", "CO LOI", "HONG") if ('"%s"' % tu) in d or ("'%s'" % tu) in d]
+            bans = [d.replace("%s", tu) for tu in (tus or ("DAT", "CO LOI", "HONG"))]
+        else:
+            bans = [d]
+        diem = {ra._score(m.group(0)) for b in bans for rx in ra._SCORE_RES for m in rx.finditer(b)}
+        if {"0 lỗi", "2 lỗi"} <= diem or any(re.fullmatch(r"\d+/\d+", x) for x in diem):
+            return True
+    return False
+
+
+# Tu kiem bo loc: dong cu cua b05m phai bi loai, dong chuan phai qua (khong thi ca 17 vo nghia)
+check("17 bo loc loai dong 'KET QUA: %s (%d/%d)'",
+      not _co_mau_ket_qua('print("KET QUA: %s (%d/%d)" % ("DAT", 1, 1))'))
+check("17 bo loc nhan dong '%s — %d loi'",
+      _co_mau_ket_qua('print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))'))
+check("17 bo loc loai dong chi co nhanh DAT", not _co_mau_ket_qua('print("%s — %d loi" % ("DAT", 0))'))
+check("17 bo loc khong nhan chuoi cung 'DAT — 0 loi' (nhanh hong khong co so)",
+      not _co_mau_ket_qua('print("DAT — 0 loi")'))
+# Dat lai regex cu (chi DAT|CO LOI): dong in HONG o nhanh hong phai bi loai -> ca 17 bat duoc loi vong 1
+_old_res = ra._SCORE_RES
+try:
+    ra._SCORE_RES = [re.compile(r"(DAT|CO LOI) — (\d+) loi")]
+    check("17 regex cu: dong in HONG o nhanh hong bi loai",
+          not _co_mau_ket_qua('print("%s — %d loi" % ("DAT" if not fails else "HONG", fails))'))
+finally:
+    ra._SCORE_RES = _old_res
+check("17 bo loc nhan dong khong %%s: 'DAT — 0 loi' if ... else 'CO LOI — %%d loi'",
+      _co_mau_ket_qua('print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)'))
+check("17 _score doc 'HONG — 3 loi' = 3 lỗi", ra._score("HONG — 3 loi (7 ca)") == "3 lỗi")
+_backend = os.path.dirname(HERE)
+for _title, _argv, _grp in ra.UNIT:
+    _p = os.path.join(_backend, _argv[0])
+    if not os.path.isfile(_p):
+        check("17 %s: khong thay file %s" % (_title, _argv[0]), False)
+        continue
+    with open(_p, encoding="utf-8") as _f:
+        check("17 %s: khong in dong ket qua _SCORE_RES nhan (%s)" % (_title, _argv[0]),
+              _co_mau_ket_qua(_f.read()))
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)

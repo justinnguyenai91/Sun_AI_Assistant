@@ -368,5 +368,5 @@ try:
 finally:
     shutil.rmtree(t)
 
-print("KET QUA: %s (%d/%d)" % ("DAT" if fails == 0 else "HONG", n - fails, n))
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
