@@ -117,6 +117,7 @@ UNIT = [
     ("DB sun_core — sửa view phải bị bắt", ["tests/test_build_sun_core_kiemthu2.py"], "nang"),
     ("Kiểm khớp kho–API 20 câu (check_api)", ["tests/test_check_api.py"], "docker"),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
+    ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
