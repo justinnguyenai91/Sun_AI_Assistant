@@ -63,7 +63,7 @@ for _stream in (sys.stdout, sys.stderr):
 # "nang" = docker VA mat tren 5 phut -> --nhanh bo qua. Do tren 113 ngay 22/09, run_all day du song song
 # (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
 # (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 60% han nhom (15 phut toi B05q,
-# nay 24 phut — xem TIMEOUTS) thi tach tiep (xem _fact_base.py);
+# B05q 24 phut, B05r lai 15 phut — xem TIMEOUTS) thi tach tiep (xem _fact_base.py);
 # B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
 # B20d: sun_reader 1.310-1.372 s -> _lach; dung mes_core 1.139-1.159 s -> _khoa (nen chung _core_base.py);
 # dung may/lich/kiem 1.075-1.080 s -> _k + _lm. B20e: nhap/xuat kho ca hong (845 s rieng) -> _djvn (nen chung
@@ -173,7 +173,10 @@ UNIT = [
 # song song so voi ~9 s khi chay rieng -> cham do tranh CPU/IO chung, khong phai do bo to. 4 vong tach
 # (B20b -> B20e) khong hoi tu: tach xong may ban hon la bo lai sat han. 40 phut van chan duoc bo treo vo han;
 # CANH BAO o 60% (24 phut) van bao som bo nao can tach.
-TIMEOUTS = {"": 5 * 60, "docker": 40 * 60, "nang": 40 * 60}
+# B05r: 40 -> 25 phut, nguong CANH BAO 15 phut. Goc cua cham la moi --check mo ~220 `docker exec psql` (TMS 219
+# tien trinh / 155,8 s tren kho that); nay check_db giu mot phien psql cho moi DB -> vai tien trinh, bo docker/nang
+# het sat han. 40 phut chi la han tam cua B05q.
+TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
 GRACE_SECS = 60
 # Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36

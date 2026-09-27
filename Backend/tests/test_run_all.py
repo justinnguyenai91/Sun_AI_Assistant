@@ -377,10 +377,11 @@ try:
     check("16 chi bo 61%% bi canh bao (%s)" % w16, len(w16) == 1 and w16[0].startswith("CANH BAO: cham ")
           and "61%" in w16[0])
     check("16 nguong mac dinh 60%% (%s)" % ra.SLOW_FRAC, ra.SLOW_FRAC == 0.6)
-    # B05q: 40 phut * 60% = 24 phut (25 phut cu: fact_hong_ij 99,7% han luc 113 tai nang)
-    check("16 nhom docker/nang: han 40 phut, nguong = 24 phut (%s)" % ra.TIMEOUTS,
-          ra.TIMEOUTS["nang"] == 40 * 60 and ra.TIMEOUTS["docker"] == 40 * 60
-          and ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 24 * 60)
+    # B05r: ve lai 25 phut (check_db mot phien psql), nguong 60% = 15 phut. So thang 1500, khong 25 * 60: hang so
+    # viet lai y het cong thuc trong run_all se dat ca khi ai sua ca hai cho.
+    check("16 nhom docker/nang: han 25 phut, nguong = 15 phut (%s)" % ra.TIMEOUTS,
+          ra.TIMEOUTS["nang"] == 1500 and ra.TIMEOUTS["docker"] == 1500
+          and ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 900)
     check("16 CANH BAO ghi so phut tu han that (%s)" % w16, "= 1 phut" in w16[0] if w16 else False)
     slow16 = fake("slow16", "time.sleep(4.5)\nprint('DAT — 0 loi')")
     old = (ra.UNIT, ra._sun_test_containers, sys.argv)
