@@ -25,7 +25,8 @@ tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo kha
 thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
 
 Bang TONG HOP (B20c) in lai moi dong `SAI ` / `CO LOI` cua bo HONG (doc tren ca log — khoi log moi bo chi in
-4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach, 60% x 40 = 24 phut).
+4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach;
+tu B05r: han 25 phut / nguong CANH BAO 60% x 25 = 15 phut).
 
 QUY UOC DONG KET QUA cho moi bo (B05q; ca 17 cua test_run_all kiem tinh tren ma nguon):
   - Dong khop _SCORE_RES in CUOI CUNG la ket qua cua bo (_score lay dong cuoi, bat ke regex nao).
@@ -63,7 +64,7 @@ for _stream in (sys.stdout, sys.stderr):
 # "nang" = docker VA mat tren 5 phut -> --nhanh bo qua. Do tren 113 ngay 22/09, run_all day du song song
 # (B03z): dung 5,1 / ca hong 2,9 / fact hong 11,5 / dung may-lich-kiem 6,3 / ton 5,3 phut; ca bo ~11,5 phut
 # (truoc B03z: fact hong mot file 26-30 phut). Bo nao vuot 60% han nhom (15 phut toi B05q,
-# B05q 24 phut, B05r lai 15 phut — xem TIMEOUTS) thi tach tiep (xem _fact_base.py);
+# B05q 24 phut; tu B05r: han 25 phut / nguong CANH BAO 15 phut — xem TIMEOUTS) thi tach tiep (xem _fact_base.py);
 # B20c: fact hong lai len 1.292 s (them bang -> moi --check lau hon) -> tach (i, j, i6-7) ra _ij.
 # B20d: sun_reader 1.310-1.372 s -> _lach; dung mes_core 1.139-1.159 s -> _khoa (nen chung _core_base.py);
 # dung may/lich/kiem 1.075-1.080 s -> _k + _lm. B20e: nhap/xuat kho ca hong (845 s rieng) -> _djvn (nen chung
@@ -193,8 +194,8 @@ LOG_TAIL_BYTES = 1 << 20
 # moi bo, moi dong cat ngan nay ky tu (bo hong hang loat van khong lam tran man hinh)
 SAI_SHOW_LINES = 40
 SAI_SHOW_CHARS = 300
-# B20c: bo chay qua 60% thoi han nhom (40 phut -> 24 phut tu B05q; truoc la 25 -> 15) thi CANH BAO trong
-# TONG HOP — may ban them mot chut la QUA GIO, tach truoc khi hong
+# B20c: bo chay qua 60% thoi han nhom (tu B05r: han 25 phut / nguong CANH BAO 15 phut; B05q la 40 -> 24) thi
+# CANH BAO trong TONG HOP — may ban them mot chut la QUA GIO, tach truoc khi hong
 SLOW_FRAC = 0.6
 # Dat tran roi execv chinh lenh cua bo: cung pid (killpg theo nhom khong doi), khong can preexec_fn
 # (khong an toan khi run_all chay nhieu luong)

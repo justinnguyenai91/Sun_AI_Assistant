@@ -870,12 +870,21 @@ bc.LOSS_FILTER = _keep
 # --check dung cung DateStyle voi lan dung (::date tren chuoi raw trong bo loc)
 _seen = []
 _psql0 = lr.psql
-lr.psql = lambda sql, db=None: _seen.append(sql) or ["1"]
+_kw = []
+lr.psql = lambda sql, db=None, **kw: _seen.append(sql) or _kw.append(kw) or ["1"]
 try:
     bc._psql("SELECT 1", "raw_djvn_20260920")
 finally:
     lr.psql = _psql0
 check("--check dat DateStyle ISO, YMD %s" % _seen, len(_seen) == 1 and "SET DateStyle = 'ISO, YMD';" in _seen[0])
+# B05s: duong -c cua --check cung co han phia client (khong treo job dem)
+check("--check duong -c truyen han client %s" % _kw, _kw == [{"timeout": bc.CHECK_CLIENT_TIMEOUT}])
+# B05s: bien psql (stdin noi suy, -c khong) -> di -c; ep kieu ::, ':=' cua DO, gio '12:30' khong bi bat
+for _sql, _want in (("SELECT :x", True), ("SELECT :'x'", True), ('SELECT :"x"', True), ("SELECT :{?x}", True),
+                    ("SELECT ':abc'", True),  # bat thua trong chuoi: chi ton mot tien trinh, ket qua van dung
+                    ("SELECT 1::bigint, 'a'::text", False), ("DO $$DECLARE x int; BEGIN x := 1; END$$", False),
+                    ("SELECT '12:30'::time", False), ("SELECT x::\"char\"", False), ("SELECT 1", False)):
+    check("PSQL_VAR_RX %r -> %s" % (_sql, _want), bool(bc.PSQL_VAR_RX.search(_sql)) is _want)
 check("stock: closing_qty (khong current_qty), numeric, dem src_rows",
       "sum(closing_qty) as closing_qty" in _stk and "count(*) as src_rows" in _stk
       and _stk.count("k.closing_qty::numeric") == 4 and "k.closing_qty::numeric as closing_qty" in _stk
@@ -999,7 +1008,7 @@ check("move: --check doc lap khong dung move_filter / moc chung / STATE_LIVE / c
            "_move_raw_count_sql", "_move_from", "onhand_filter", "MOVE_SOURCE"} & set(_mc.co_names)
       and not any("row_number" in c for c in _mc.co_consts if isinstance(c, str) and c != bc._move_keys_sql.__doc__))
 _seen = []
-lr.psql = lambda sql, db=None: _seen.append(sql) or ["n|0|0"]
+lr.psql = lambda sql, db=None, **kw: _seen.append(sql) or ["n|0|0"]
 try:
     bc._psql(bc._move_keys_sql("DJVN1"), "raw_djvn_20260920")
 finally:
@@ -2012,9 +2021,9 @@ def _count_exec():
         n[0] += 1
         return real()
 
-    def psql(sql, db="postgres"):
+    def psql(sql, db="postgres", **kw):
         n[1][db] = n[1].get(db, 0) + 1
-        return real_psql(sql, db)
+        return real_psql(sql, db, **kw)
     lr._exec_prefix, lr.psql = wrap, psql
 
     def undo():
@@ -2095,6 +2104,23 @@ def session_part(dj, other):
             check("B05r SQL co dau \\ van dung", bc._psql("SELECT E'a\\tb' = 'a' || chr(9) || 'b'", dj) == ["t"])
             check("B05r DB khac trong phien -> tien trinh rieng", bc._psql("SELECT current_database()", other)
                   == [other] and n[0] == 4)
+            # B05s: hai duong (stdin phien / -c) cho cung ket qua voi ':abc' trong chuoi, ep kieu ::, ':=' cua DO
+            for sql, want in (("SELECT ':abc' AS v", [":abc"]), ("SELECT 1::bigint + 1", ["2"]),
+                              ("DO $$DECLARE x int; BEGIN x := 1; END$$; SELECT '12:30'::time", ["12:30:00"])):
+                a, b = s.query(sql), lr.psql(bc._check_head() + sql, dj)
+                check("B05s %r: phien %s = -c %s = %s" % (sql, a, b, want), a == b == want == bc._psql(sql, dj))
+            check("B05s phien khong bi dong sau cac cau tren", s.p is not None)
+            # B05s: duong -c (SQL co dang bien psql) cung co han phia client
+            bc.CHECK_CLIENT_TIMEOUT = 3
+            t0 = time.time()
+            try:
+                bc._psql("SELECT pg_sleep(20), ':abc'", dj)
+                check("B05s -c treo phai CoreError", False)
+            except bc.CoreError as e:
+                dt = time.time() - t0
+                check("B05s -c han client -> CoreError sau %.1f s: %s" % (dt, str(e)[-100:]),
+                      "han phia client" in str(e) and dt < 3 + 10)
+            bc.CHECK_CLIENT_TIMEOUT = keep_to
             # Han phia client: cau treo (pg_sleep dai hon han) -> giet phien, CoreError, khong treo
             bc.CHECK_CLIENT_TIMEOUT = 3
             t0 = time.time()
