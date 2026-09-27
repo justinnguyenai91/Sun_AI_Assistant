@@ -885,6 +885,20 @@ for _sql, _want in (("SELECT :x", True), ("SELECT :'x'", True), ('SELECT :"x"', 
                     ("SELECT 1::bigint, 'a'::text", False), ("DO $$DECLARE x int; BEGIN x := 1; END$$", False),
                     ("SELECT '12:30'::time", False), ("SELECT x::\"char\"", False), ("SELECT 1", False)):
     check("PSQL_VAR_RX %r -> %s" % (_sql, _want), bool(bc.PSQL_VAR_RX.search(_sql)) is _want)
+# B05s tester: ca pha PSQL_VAR_RX. True = di -c (bat thua chap nhan: chu thich/dollar-quote/chuoi psql khong noi
+# suy); False = di phien stdin, chi dung khi psql cung KHONG noi suy (sau ':' la so / ':' / '=' / het chuoi).
+for _sql, _want in (("SELECT 1 -- :x", True), ("SELECT 1 /* :x */", True), ("SELECT $$ :x $$", True),
+                    ("SELECT $t$ :'x' $t$", True), ("SELECT (ARRAY[1,2,3])[1:2]", False),
+                    ("SELECT (ARRAY[1,2,3])[:2]", False), ("SELECT (ARRAY[1,2,3])[2:]", False),
+                    ("SELECT a[1:n] FROM t", True), ("SELECT a[:n] FROM t", True),
+                    ("SELECT 'a':: text", False), ("SELECT 'a' ::text", False),
+                    ("SELECT '{\"a\":1}'::jsonb", False), ("SELECT '{\"a\":\"b\"}'::jsonb", True),
+                    ("SELECT '{\"a\": \"b\"}'::jsonb", False), ("SELECT to_char(now(), 'HH24:MI')", True),
+                    ("", False), (":", False), ("SELECT 1:", False), ("SELECT :_x", True),
+                    ("SELECT :{x}", False), ("SELECT :{?x}", True), ("SELECT :\u0111", False),
+                    ("SELECT '\ud55c:\uad6d'", False), ("SELECT 'H\u00e0 N\u1ed9i:x'", True),
+                    ("SELECT x FROM t WHERE y := 1", False), ("SELECT 1\n:x", True)):
+    check("B05s tester PSQL_VAR_RX %r -> %s" % (_sql, _want), bool(bc.PSQL_VAR_RX.search(_sql)) is _want)
 check("stock: closing_qty (khong current_qty), numeric, dem src_rows",
       "sum(closing_qty) as closing_qty" in _stk and "count(*) as src_rows" in _stk
       and _stk.count("k.closing_qty::numeric") == 4 and "k.closing_qty::numeric as closing_qty" in _stk
@@ -2110,6 +2124,22 @@ def session_part(dj, other):
                 a, b = s.query(sql), lr.psql(bc._check_head() + sql, dj)
                 check("B05s %r: phien %s = -c %s = %s" % (sql, a, b, want), a == b == want == bc._psql(sql, dj))
             check("B05s phien khong bi dong sau cac cau tren", s.p is not None)
+            # B05s tester: ca pha hai duong. b05r_txn DA la bien psql trong phien (\gset cua _TXN_GUARD) -> neu stdin
+            # noi suy trong chu thich/dollar-quote/chuoi thi ket qua phien se khac -c.
+            for sql, want in (("SELECT 1 AS v -- :b05r_txn", ["1"]), ("SELECT 1 AS v /* :'b05r_txn' */", ["1"]),
+                              ("SELECT $$ :b05r_txn $$ AS v", [" :b05r_txn "]),
+                              ("SELECT $q$:'b05r_txn'$q$ AS v", [":'b05r_txn'"]),
+                              ("SELECT ':b05r_txn' AS v", [":b05r_txn"]),
+                              ("SELECT (ARRAY[1,2,3])[1:2]", ["{1,2}"]), ("SELECT (ARRAY[1,2,3])[:2]", ["{1,2}"]),
+                              ("SELECT (ARRAY[1,2,3])[2:]", ["{2,3}"]), ("SELECT 'a':: text", ["a"]),
+                              ("SELECT '{\"a\":1}'::jsonb ->> 'a'", ["1"]),
+                              ("SELECT '{\"a\":\"b\"}'::jsonb ->> 'a'", ["b"]),
+                              ("SELECT 'x' AS \"a:b\"", ["x"]), ("SELECT to_char(time '12:30', 'HH24:MI')", ["12:30"]),
+                              ("SELECT 'H\u00e0 N\u1ed9i:\ud55c\uad6d' AS v", ["H\u00e0 N\u1ed9i:\ud55c\uad6d"])):
+                a, b = s.query(sql), lr.psql(bc._check_head() + sql, dj)
+                c = bc._psql(sql, dj)
+                check("B05s tester %r: phien %s = -c %s = _psql %s = %s" % (sql, a, b, c, want), a == b == c == want)
+            check("B05s tester phien van mo sau ca pha", s.p is not None)
             # B05s: duong -c (SQL co dang bien psql) cung co han phia client
             bc.CHECK_CLIENT_TIMEOUT = 3
             t0 = time.time()
