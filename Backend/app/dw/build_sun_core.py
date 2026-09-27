@@ -300,7 +300,9 @@ def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_ST
         raise CoreError("so buoc phai la so nguyen 0..%d: %r" % (KG_WALK_MAX_STEPS, steps))
     node_id = _node_id(node_id)
     f = lr._lit(factory)
-    return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, {i}::bigint, 0 UNION "
+    # Ngoac quanh so: `::` lien ket chat hon dau tru mot ngoi, -9223372036854775808::bigint la -(9223372036854775808::bigint)
+    # -> tran bigint o dung gia tri nho nhat
+    return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, ({i})::bigint, 0 UNION "
             "SELECT n.t, n.i, w.d + 1 FROM w CROSS JOIN LATERAL ("
             "SELECT e.dst_type AS t, e.dst_id AS i FROM {v}.kg_edge e WHERE e.factory = {f} AND e.src_type = w.t "
             "AND e.src_id = w.i UNION ALL "

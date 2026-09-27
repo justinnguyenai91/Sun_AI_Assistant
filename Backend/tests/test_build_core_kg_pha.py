@@ -68,7 +68,7 @@ for bad in ("abc", "1.5", None, True, False, 1.5, float("nan"), float("inf"), [1
         check("walk_sql tu choi ma nut %r" % (bad,), True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
-for ok, want in ((0, "0::bigint"), (-3, "-3::bigint"), ("42", "42::bigint"), (7.0, "7::bigint")):
+for ok, want in ((0, "(0)::bigint"), (-3, "(-3)::bigint"), ("42", "(42)::bigint"), (7.0, "(7)::bigint")):
     check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
 # B06c tester: ca pha them. Decimal/Fraction le bi int() cat im lang (cung loi float ma B06c sua);
 # so vuot bigint lot qua thanh loi Postgres luc chay thay vi CoreError; chuoi tiem SQL phai bi chan.
@@ -78,15 +78,15 @@ for bad in (Decimal("1.5"), Fraction(3, 2), 2 ** 63, -(2 ** 63) - 1, 10 ** 30, "
             "0x10", "1e3", "1; DROP TABLE x", "1)--", " ", Decimal("NaN"), Decimal("Infinity")):
     try:
         _s = bsc.walk_sql("FAC01", "line", bad)
-        check("walk_sql tu choi ma nut %r (duoc %r)" % (bad, re.search(r"'::text, (\S+)::bigint", _s).group(1)),
+        check("walk_sql tu choi ma nut %r (duoc %r)" % (bad, re.search(r"'::text, \((\S+)\)::bigint", _s).group(1)),
               False)
     except bc.CoreError:
         check("walk_sql tu choi ma nut %r" % (bad,), True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
-for ok, want in ((" 42 ", "'line'::text, 42::bigint"), ("-0", "'line'::text, 0::bigint"),
-                 (Decimal("42"), "'line'::text, 42::bigint"), (2 ** 63 - 1, "9223372036854775807::bigint"),
-                 (-(2 ** 63), "-9223372036854775808::bigint")):
+for ok, want in ((" 42 ", "'line'::text, (42)::bigint"), ("-0", "'line'::text, (0)::bigint"),
+                 (Decimal("42"), "'line'::text, (42)::bigint"), (2 ** 63 - 1, "(9223372036854775807)::bigint"),
+                 (-(2 ** 63), "(-9223372036854775808)::bigint")):
     try:
         check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
     except Exception as ex:  # noqa: BLE001
@@ -108,8 +108,9 @@ for name, kw in _bad_calls:
         check("walk_sql tu choi %s" % name, True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi %s bang CoreError (duoc %r)" % (name, ex), False)
-for ok, want in ((Decimal("-7.000"), "'line'::text, -7::bigint"), (float(2 ** 53), "9007199254740992::bigint"),
-                 ("\t12\n", "'line'::text, 12::bigint"), ("-9223372036854775808", "-9223372036854775808::bigint")):
+for ok, want in ((Decimal("-7.000"), "'line'::text, (-7)::bigint"), (float(2 ** 53), "(9007199254740992)::bigint"),
+                 ("\t12\n", "'line'::text, (12)::bigint"),
+                 ("-9223372036854775808", "(-9223372036854775808)::bigint")):
     try:
         check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
     except Exception as ex:  # noqa: BLE001
@@ -329,6 +330,11 @@ def docker_part():
         rc, out, err = H.reader(bsc.walk_sql("FAC01", "line' OR '1'='1", 1))
         check("loai nut co dau nhay: khong loi SQL, khong di dau %s %s" % (out, err),
               rc == 0 and out.splitlines() == ["line' OR '1'='1:1"])
+        # Bien bigint chay that: khong ngoac thi -9223372036854775808::bigint tran (:: lien ket truoc dau tru)
+        for edge in (-(2 ** 63), 2 ** 63 - 1):
+            rc, out, err = H.reader(bsc.walk_sql("FAC01", "line", edge, steps=2))
+            check("ma nut bien bigint %d chay that -> chi nut dau %s %s" % (edge, out, err),
+                  rc == 0 and out.splitlines() == ["line:%d" % edge])
 
         # ---- id trung trong raw: dung xong, --check SAI
         T.ins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="l1 lap", i_state="RUNNING")
