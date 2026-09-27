@@ -59,6 +59,189 @@ for bad in ("", "fac01", "FAC01 ", None):
         check("walk_sql tu choi nha may %r" % (bad,), True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi nha may %r bang CoreError (duoc %r)" % (bad, ex), False)
+# B06c: ma nut khong phai so nguyen -> CoreError, khong phai ValueError/TypeError lot ra
+for bad in ("abc", "1.5", None, True, False, 1.5, float("nan"), float("inf"), [1]):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut %r" % (bad,), False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut %r" % (bad,), True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
+for ok, want in ((0, "(0)::bigint"), (-3, "(-3)::bigint"), ("42", "(42)::bigint"), (7.0, "(7)::bigint")):
+    check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+# B06c tester: ca pha them. Decimal/Fraction le bi int() cat im lang (cung loi float ma B06c sua);
+# so vuot bigint lot qua thanh loi Postgres luc chay thay vi CoreError; chuoi tiem SQL phai bi chan.
+from decimal import Decimal  # noqa: E402
+from fractions import Fraction  # noqa: E402
+for bad in (Decimal("1.5"), Fraction(3, 2), 2 ** 63, -(2 ** 63) - 1, 10 ** 30, "9223372036854775808",
+            "0x10", "1e3", "1; DROP TABLE x", "1)--", " ", Decimal("NaN"), Decimal("Infinity")):
+    try:
+        _s = bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut %r (duoc %r)" % (bad, re.search(r"'::text, \((\S+)\)::bigint", _s).group(1)),
+              False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut %r" % (bad,), True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
+for ok, want in ((" 42 ", "'line'::text, (42)::bigint"), ("-0", "'line'::text, (0)::bigint"),
+                 (Decimal("42"), "'line'::text, (42)::bigint"), (2 ** 63 - 1, "(9223372036854775807)::bigint"),
+                 (-(2 ** 63), "(-9223372036854775808)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+# B06c vong 2: chuoi phai la chu so ASCII (int() nhan "4_2", "+5", chu so Unicode); Decimal/float nguyen hop le
+_bad_calls = [("ma nut %r" % (b,), dict(node_id=b)) for b in (
+    "4_2", "４２", "١٢", "+5", "1.0", "", Decimal("-0.5"), Decimal("sNaN"), Fraction(4, 1),
+    float(2 ** 63), -float(2 ** 64), "-9223372036854775809", object())]
+_bad_calls += [("so buoc %r" % (b,), dict(steps=b)) for b in (
+    None, "abc", "3", 1.5, 4.0, True, False, -1, bsc.KG_WALK_MAX_STEPS + 1, 10 ** 6)]
+_bad_calls += [("loai nut %r" % (b,), dict(node_type=b)) for b in (None, 1, b"line", ["line"])]
+for name, kw in _bad_calls:
+    args = dict(factory="FAC01", node_type="line", node_id=1)
+    args.update(kw)
+    try:
+        bsc.walk_sql(**args)
+        check("walk_sql tu choi %s" % name, False)
+    except bc.CoreError:
+        check("walk_sql tu choi %s" % name, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi %s bang CoreError (duoc %r)" % (name, ex), False)
+for ok, want in ((Decimal("-7.000"), "'line'::text, (-7)::bigint"), (float(2 ** 53), "(9007199254740992)::bigint"),
+                 ("\t12\n", "'line'::text, (12)::bigint"),
+                 ("-9223372036854775808", "(-9223372036854775808)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+for ok in (0, 1, bsc.KG_WALK_MAX_STEPS):
+    try:
+        check("walk_sql nhan %d buoc" % ok, "w.d < %d)" % ok in bsc.walk_sql("FAC01", "line", 1, steps=ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan %d buoc (loi %r)" % (ok, ex), False)
+# B06c tester vong 2: chuoi chu so rat dai -> int() nem ValueError (gioi han 4300 chu so) thay vi CoreError;
+# Decimal so mu khong lo -> int() dung so 10**N (treo CPU) truoc khi kiem khoang bigint. Chay trong tien trinh con co
+# han gio de test khong treo.
+import subprocess as _sp  # noqa: E402
+_probe = ("import sys; sys.path.insert(0, %r)\n"
+          "from decimal import Decimal\n"
+          "from app.dw import build_core as bc, build_sun_core as bsc\n"
+          "try:\n"
+          "    bsc.walk_sql('FAC01', 'line', %s)\n"
+          "    print('NHAN')\n"
+          "except bc.CoreError:\n"
+          "    print('CORE')\n"
+          "except Exception as ex:\n"
+          "    print('KHAC', type(ex).__name__)\n")
+_backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for label, expr in (("chuoi 5000 chu so", "'1' * 5000"), ("chuoi 30 chu so 0 dau", "'0' * 29 + '7'"),
+                    ("Decimal 1E+10000000", "Decimal('1E+10000000')"), ("Decimal -1E+10000000", "Decimal('-1E+10000000')"),
+                    ("float 1e308", "1e308")):
+    try:
+        _r = _sp.run([sys.executable, "-c", _probe % (_backend, expr)], capture_output=True, text=True, timeout=5,
+                     cwd=_backend)
+        _o = _r.stdout.strip() or _r.stderr.strip()[-200:]
+    except _sp.TimeoutExpired:
+        _o = "TREO >5s"
+    _want = "NHAN" if label == "chuoi 30 chu so 0 dau" else "CORE"
+    check("walk_sql %s -> %s (duoc %s)" % (label, _want, _o), _o == _want)
+# B06c vong 3: bien cua hai chan moi (20 chu so co nghia, adjusted() > 18); repr int > 4300 chu so cung nem ValueError
+for bad in (10 ** 5000, "1" + "0" * 19, "-" + "9" * 20, Decimal("1E+19"), Decimal("-1E+19"), Decimal("12345E+15")):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut lon %s" % type(bad).__name__, False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut lon %s" % type(bad).__name__, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut lon %s bang CoreError (duoc %s)" % (type(bad).__name__, type(ex).__name__), False)
+for ok, want in ((Decimal("0E+10000000"), "(0)::bigint"), (Decimal("9.223372036854775807E+18"),
+                                                              "(9223372036854775807)::bigint"),
+                 ("-" + "0" * 50 + "5", "(-5)::bigint"), (" -0009223372036854775808", "(-9223372036854775808)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+# B06c tester vong 3: chan "> 19 chu so co nghia" bo 0 dau NHUNG int() dem CA 0 dau vao gioi han 4300 chu so ->
+# chuoi 0 dau dai van nem ValueError (phai: nhan dung gia tri, hoac CoreError; khong bao gio ValueError).
+# repr() cua doi tuong la co the nem loi khac ValueError -> lot ra thay CoreError.
+for label, s, want in (("5000 so 0 + '1'", "0" * 5000 + "1", 1), ("'-' + 5000 so 0 + '7'", "-" + "0" * 5000 + "7", -7),
+                       ("khoang trang + 4500 so 0 + '42'", "  " + "0" * 4500 + "42  ", 42), ("5000 so 0", "0" * 5000, 0)):
+    try:
+        _got = bsc.walk_sql("FAC01", "line", s)
+        check("walk_sql chuoi %s -> (%d)::bigint" % (label, want), "(%d)::bigint" % want in _got)
+    except bc.CoreError:
+        check("walk_sql chuoi %s -> CoreError (chap nhan duoc)" % label, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql chuoi %s: nhan hoac CoreError (duoc %s)" % (label, type(ex).__name__), False)
+
+
+class _ReprHong:
+    def __repr__(self):
+        raise RuntimeError("repr hong")
+
+
+class _IntReprHong(int):
+    def __repr__(self):
+        raise TypeError("repr hong")
+
+
+for bad in (_ReprHong(), ):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError", False)
+    except bc.CoreError:
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError", True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError (duoc %s)" % type(ex).__name__, False)
+try:
+    check("walk_sql int con repr nem TypeError, gia tri 5 -> (5)::bigint",
+          "(5)::bigint" in bsc.walk_sql("FAC01", "line", _IntReprHong(5)))
+except Exception as ex:  # noqa: BLE001
+    check("walk_sql int con repr nem TypeError, gia tri 5 (duoc %s)" % type(ex).__name__, False)
+# Cac bien khac da do tay dung: Decimal he so 5001 chu so mu -5000 (=1), 1.000..(5000 so 0), 1E-10000000, -0, 5E+18,
+# chuoi '\t5\n', NBSP, '', '-', '--', bytes, Fraction(4,1), float -0.0 / 1e300.
+for ok, want in ((Decimal("1" + "0" * 5000 + "E-5000"), "(1)::bigint"), (Decimal("1." + "0" * 5000), "(1)::bigint"),
+                 (Decimal("-0"), "(0)::bigint"), ("\t5\n", "(5)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %s" % type(ok).__name__, want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %s (loi %s)" % (type(ok).__name__, type(ex).__name__), False)
+for bad in (Decimal("1E-10000000"), " 5", "", "-", "--5", b"5"):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi %s" % type(bad).__name__, False)
+    except bc.CoreError:
+        check("walk_sql tu choi %s" % type(bad).__name__, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi %s bang CoreError (duoc %s)" % (type(bad).__name__, type(ex).__name__), False)
+# B06d tester vong 1: chuoi ma nut co the den tu chat/LLM. Quy tac: chi bo khoang trang ASCII hai dau va 0 dau; moi
+# dang khac (dau phay/cham nghin, so khoa hoc, khoang trang Unicode, dau tru Unicode, tien to 0x/0b/#) -> CoreError,
+# khong doan y ("1.234" la 1234 hay 1,234?).
+for bad in ("1,234", "1.234", "1.234,5", "1 234", "1 234", "1e3", "1E3", "1e+3", " 42", "42 ",
+            "​42", "42　", " 42", "﻿42", "\x1c42", "−42", "4\n2", "42.", ".42", "42L", "#42",
+            "0b101", "0o7", "Infinity", "nan", "  -  42", "42\x00"):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql (chat) tu choi ma nut %r" % (bad,), False)
+    except bc.CoreError as ex:
+        check("walk_sql (chat) tu choi ma nut %r, thong bao <= 130 ky tu" % (bad,), len(str(ex)) <= 130)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql (chat) tu choi ma nut %r bang CoreError (duoc %s)" % (bad, type(ex).__name__), False)
+for ok, want in (("42\n", "(42)::bigint"), ("42\r\n", "(42)::bigint"), ("  42 \t", "(42)::bigint"),
+                 ("0042", "(42)::bigint"), ("-0042", "(-42)::bigint"), (1e3, "(1000)::bigint"), (-0.0, "(0)::bigint")):
+    try:
+        check("walk_sql (chat) nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql (chat) nhan ma nut %r (loi %s)" % (ok, type(ex).__name__), False)
+# thong bao loi khong phinh theo dau vao (LLM co the tra ca doan van dai vao o ma nut)
+try:
+    bsc.walk_sql("FAC01", "line", "x" * 10 ** 6)
+    check("walk_sql chuoi 1e6 ky tu -> CoreError", False)
+except bc.CoreError as ex:
+    check("walk_sql chuoi 1e6 ky tu -> CoreError ngan (%d ky tu)" % len(str(ex)), len(str(ex)) <= 130)
+except Exception as ex:  # noqa: BLE001
+    check("walk_sql chuoi 1e6 ky tu -> CoreError (duoc %s)" % type(ex).__name__, False)
 
 
 def seed_tms(T):
@@ -269,6 +452,11 @@ def docker_part():
         rc, out, err = H.reader(bsc.walk_sql("FAC01", "line' OR '1'='1", 1))
         check("loai nut co dau nhay: khong loi SQL, khong di dau %s %s" % (out, err),
               rc == 0 and out.splitlines() == ["line' OR '1'='1:1"])
+        # Bien bigint chay that: khong ngoac thi -9223372036854775808::bigint tran (:: lien ket truoc dau tru)
+        for edge in (-(2 ** 63), 2 ** 63 - 1):
+            rc, out, err = H.reader(bsc.walk_sql("FAC01", "line", edge, steps=2))
+            check("ma nut bien bigint %d chay that -> chi nut dau %s %s" % (edge, out, err),
+                  rc == 0 and out.splitlines() == ["line:%d" % edge])
 
         # ---- id trung trong raw: dung xong, --check SAI
         T.ins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="l1 lap", i_state="RUNNING")
