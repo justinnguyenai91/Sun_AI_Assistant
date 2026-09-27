@@ -40,8 +40,15 @@ Tính đến **16/09/2026**: **21 endpoint**, tất cả đều đã đấu nố
 
 ### 1.2 `/production-result/details/search`
 - **ScreenId** `PP01010101` · **Method** GET
-- **Dùng cho**: sản lượng thực tế chi tiết **theo ca / theo ngày** (template `prod.result.actual.daily`, `prod.result.actual.daily_shift`).
-- **Tham số**: `from`, `to`, `factoryCode`, `factoryPks`
+- **Dùng cho**: sản lượng thực tế chi tiết **theo ca / theo ngày** (template `prod.result.actual.daily`, `prod.result.actual.daily_shift`) và, từ B08d, **sản lượng theo ngày quét cho OEE ngắn ngày** (`oee_service`).
+- **Tham số**: `from`, `to`, `factoryCode`, `factoryPks`, `displayType=actual`, `finalYn=Y`, `reflect=Y` (+ `poNo`, `linePks`, `processPks`… theo `templates.yaml`)
+- **Thăm dò B08d (27/09/2026, MES production, đúng 2 lượt, chủ SP duyệt)** — TMS `2026-08-01..2026-08-02`, DJVN `2026-07-01..2026-07-02`, `page=0&size=5000`:
+  - **HTTP 200**; `data` là **LIST trơn** — **không có** `content` / `totalElements` / `totalPages` / `number` / `size`. TMS **4.295** dòng (5,9 MB), DJVN **2.721** dòng (3,7 MB), ~1,5 KB/dòng. Cả hai < 5000 nên **chưa biết** MES có cắt theo `size` hay bỏ qua phân trang (Sun xin `size` rất lớn và coi "đủ `size` dòng" là bị cắt).
+  - **Không phải dạng tổng hợp**: **mỗi dòng = một lượt quét** (`serialNo`, `boxLabel`, `productionTime`). Với `finalYn=Y` mọi dòng đều `process = FINAL INSPECTION`, `finalYn = Y`, `reflect = Y` (TMS 3 line CA01/RA01/SA01, DJVN 13 line).
+  - ⚠️ **`from`/`to` lọc theo `planDate` của lệnh, KHÔNG theo ngày quét**: TMS mọi dòng `planDate = 2026-08-01` nhưng `actualDate` 07-31 / 08-01 / 08-03; DJVN `planDate` 07-01..07-02 nhưng `actualDate` tới 07-31. Độ trễ quét − kế hoạch (theo sản lượng): TMS 0 % trễ > 2 ngày; DJVN **3,1 %** trễ > 7 ngày (dài nhất 30 ngày); **quét SỚM hơn `planDate` 1 ngày**: TMS 4,4 %, DJVN 1,1 %. → `oee_service` gọi `from = đầu kỳ − OEE_SCAN_LOOKBACK_DAYS (mặc định 7)`, `to = cuối kỳ + 1`, rồi lọc lại theo `actualDate`.
+  - **Trường mỗi dòng**: `actualDate` (**ngày quét = ngày sản xuất**, `YYYY-MM-DD`; lượt quét 00:00–05:59 giờ VN ghi về **ngày hôm trước** — kiểm 649 dòng TMS, 603 dòng DJVN), `productionTime` (giờ quét, **UTC**), `planDate` (của lệnh), `prodOrderNo` (**poNo**), `lineCode`, `lineName`, `process`, `workstation`, `finalYn`, `reflect`, `modelID`, `modelCode`, `modelName`, `modelDesc`, `serialQty` (**qty**; TMS = 1, DJVN 20/25/36/100… mỗi lượt), `tactTime` (**tact của lệnh**, giây/sp — có ở mọi dòng mẫu), `actTacTime`, `shift` (mã, vd `D001001`) + `commonCodeShift` (`code`, `name`; **có email người sửa** trong `usrLogU` — không lưu), `cancelReason`, `cancelDetail`, `factoryCode`, `factoryName`. Luôn `null` trong mẫu: `planQty`, `actualQty`, `status`, `prodStatus`, `poType`, `plant`, `processType`, `workStationPk`, `productionOrderPk`… 
+  - Mẫu: ca (`shift`) của **mọi** dòng cả hai nhà máy đều `D001001` kể cả lượt quét đêm → nghi là ca của lệnh, **chưa dùng** cho OEE theo ca.
+  - Fixture đã che (cắt 14 + 40 dòng, bỏ `commonCodeShift` người sửa, `serialNo`, `boxLabel`): `Backend/tests/fixtures/mes_production_result_b08d.json`.
 
 ### 1.3 `/production/search-v2`
 - **ScreenId** `PP02030101` · **Method** GET

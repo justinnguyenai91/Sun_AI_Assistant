@@ -24,7 +24,16 @@ _TZ = timezone(timedelta(hours=7))
 
 def begin() -> None:
     """Goi o dau moi cau hoi."""
-    _state.set({"truncated": [], "oldest_fetch": None})
+    _state.set({"truncated": [], "oldest_fetch": None, "notes": []})
+
+
+def mark_note(vi: str, en: str) -> None:
+    """Ghi chu ve cach tinh (B08d: OP de trong vi thieu tact, pham vi luot quet). Trung lap chi giu mot."""
+    st = _state.get()
+    if st is not None:
+        notes = st.setdefault("notes", [])
+        if (vi, en) not in notes:
+            notes.append((vi, en))
 
 
 def mark_truncated(path: str, pages_read: int, total_pages: Optional[int] = None) -> None:
@@ -44,7 +53,8 @@ def mark_fetch(fetched_at: float) -> None:
 
 def snapshot() -> Dict[str, Any]:
     st = _state.get() or {}
-    return {"truncated": list(st.get("truncated") or []), "oldest_fetch": st.get("oldest_fetch")}
+    return {"truncated": list(st.get("truncated") or []), "oldest_fetch": st.get("oldest_fetch"),
+            "notes": list(st.get("notes") or [])}
 
 
 def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None) -> List[str]:
@@ -65,4 +75,6 @@ def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None) -> Lis
     if period_open and fetched and (now or time.time()) - fetched > fresh:
         hhmm = datetime.fromtimestamp(fetched, _TZ).strftime("%H:%M")
         out.append("🕒 Dữ liệu MES lấy lúc %s." % hhmm if is_vi else "🕒 MES data as of %s." % hhmm)
+    for vi, en in snap["notes"]:
+        out.append("ℹ️ " + (vi if is_vi else en))
     return out
