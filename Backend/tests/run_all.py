@@ -6,7 +6,7 @@
   python tests/run_all.py --tuan-tu       # tung bo mot (mac dinh toi da 8 bo docker/nang cung luc)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh 8, xem DEFAULT_SONG_SONG)
   python tests/run_all.py --song-song 0   # nhu truoc B05t: moi bo docker/nang cung luc (may rieng, ranh)
-  python tests/run_all.py --timeout 60    # thoi han MOI bo (phut), ghi de mac dinh 5 / 40 phut
+  python tests/run_all.py --timeout 60    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
   python tests/run_all.py --all --delay 3 # ca ba tang
@@ -493,7 +493,7 @@ def _slow_warnings(results: list, frac: float = SLOW_FRAC) -> list:
     for r in results:
         lim = r.get("limit")
         if lim and r["score"] != "QUA GIO" and r["secs"] > frac * lim:
-            # So phut tinh tu han that cua bo: han doi (40 phut, --timeout) thi chu khong con noi sai
+            # So phut tinh tu han that cua bo: han doi (25 phut, --timeout) thi chu khong con noi sai
             out.append("CANH BAO: %s chay %.0f s = %.0f%% thoi han %.0f s (> %.0f%% = %.0f phut) — tach bo truoc "
                        "khi QUA GIO (xem _fact_base.py)" % (r["title"], r["secs"], 100 * r["secs"] / lim, lim,
                                                             100 * frac, lim * frac / 60))

@@ -566,6 +566,9 @@ finally:
 check("21 khong co: workers = DEFAULT_SONG_SONG; --song-song 0 -> None (tat ca); 3 -> 3; --tuan-tu -> 1 (%r)"
       % _seen21, _seen21 == [ra.DEFAULT_SONG_SONG, None, 3, 1])
 
+# Han docker/nang la 25 phut tu B05r: docstring (--help cua nguoi doc) khong con con so cu 40
+check("21 docstring run_all khong con '40 phut'", "40 phut" not in (ra.__doc__ or ""))
+
 t21 = tempfile.mkdtemp(prefix="sun_run_all21_")
 try:
     # Moi bo gia ghi moc bat dau / ket thuc vao file rieng -> dem so bo chong nhau lon nhat. Bo sau chi
