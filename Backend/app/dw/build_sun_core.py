@@ -255,6 +255,14 @@ def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_ST
     nhanh view nen planner bo han nhanh nha may kia."""
     if factory not in lr.LIVE.values():
         raise CoreError("ma nha may la: %r" % (factory,))
+    # bool la con cua int (True -> 1) va int(1.5) cat im lang -> tu choi ro rang thay vi di nham nut;
+    # loi int() cung doi thanh CoreError de nguoi goi chi can bat mot loai loi
+    if isinstance(node_id, bool) or (isinstance(node_id, float) and not node_id.is_integer()):
+        raise CoreError("ma nut khong phai so nguyen: %r" % (node_id,))
+    try:
+        node_id = int(node_id)
+    except (TypeError, ValueError, OverflowError):
+        raise CoreError("ma nut khong phai so nguyen: %r" % (node_id,)) from None
     f = lr._lit(factory)
     return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, {i}::bigint, 0 UNION "
             "SELECT n.t, n.i, w.d + 1 FROM w CROSS JOIN LATERAL ("

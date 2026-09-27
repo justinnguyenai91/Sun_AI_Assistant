@@ -59,6 +59,17 @@ for bad in ("", "fac01", "FAC01 ", None):
         check("walk_sql tu choi nha may %r" % (bad,), True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi nha may %r bang CoreError (duoc %r)" % (bad, ex), False)
+# B06c: ma nut khong phai so nguyen -> CoreError, khong phai ValueError/TypeError lot ra
+for bad in ("abc", "1.5", None, True, False, 1.5, float("nan"), float("inf"), [1]):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut %r" % (bad,), False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut %r" % (bad,), True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
+for ok, want in ((0, "0::bigint"), (-3, "-3::bigint"), ("42", "42::bigint"), (7.0, "7::bigint")):
+    check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
 
 
 def seed_tms(T):
