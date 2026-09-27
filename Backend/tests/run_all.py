@@ -136,6 +136,9 @@ UNIT = [
     # ~4 s, sinh tien trinh (buoc gia, don_dep that, heartbeat) -> nhom chay song song
     ("Job đêm — quota Drive: kiểm thử độc lập B05j (hạn chót, tham số, nguồn trong báo cáo, heartbeat)",
      ["tests/test_tester_b05j.py"], "docker"),
+    # <1 s, Python thuan (mkdtemp, MockTransport, don_dep that trong thu muc tam)
+    ("Job đêm — kiểm thử độc lập B05m (giữ bản mới nhất đã nạp, nhiều đêm, co_san)",
+     ["tests/test_tester_b05m.py"], ""),
     # ~3 s, sinh tien trinh (job_dem -> chup_api that toi 127.0.0.1:9 bi tu choi) -> nhom chay song song
     ("Job đêm — env MES: kiểm thử độc lập (lộ bí mật, MES TEST, file env dạng khó)",
      ["tests/test_tester_b05f.py"], "docker"),
