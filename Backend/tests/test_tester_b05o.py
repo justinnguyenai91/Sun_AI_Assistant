@@ -111,5 +111,64 @@ try:
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
+# 6. (vong 2) Chay that ra.main() voi bo gia: dong TONG HOP phai doc duoc so loi cua nhanh HONG
+import contextlib  # noqa: E402
+
+t6 = tempfile.mkdtemp(prefix="b05o6_")
+try:
+    def _bo(ten, noidung, ma):
+        p = os.path.join(t6, ten + ".py")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint(%r)\nsys.exit(%d)\n" % (noidung, ma))
+        return p
+
+    _cases6 = [
+        ("GIA6 hong3", _bo("hong3", "HONG — 3 loi (7 ca)", 1)),          # thoat 1, in so loi
+        ("GIA6 dat0ma1", _bo("dat0ma1", "DAT — 0 loi (5 ca)", 1)),        # noi DAT nhung thoat 1
+        ("GIA6 hong3ma0", _bo("hong3ma0", "HONG — 3 loi (7 ca)", 0)),     # noi HONG nhung thoat 0
+        ("GIA6 coloi2ma0", _bo("coloi2ma0", "CO LOI — 2 loi (4 ca)", 0)),  # noi CO LOI nhung thoat 0
+        ("GIA6 hongam", _bo("hongam", "HONG — -3 loi", 1)),               # so am -> khong doc duoc
+        ("GIA6 dat0ok", _bo("dat0ok", "DAT — 0 loi (5 ca)", 0)),          # doi chung: phai OK
+    ]
+    _old6 = (ra.UNIT, ra._sun_test_containers, sys.argv)
+    _buf6 = io.StringIO()
+    try:
+        ra.UNIT = [(ti, [p], "") for ti, p in _cases6]
+        ra._sun_test_containers = lambda: set()  # khong goi Docker that
+        sys.argv = ["run_all.py", "--timeout", "1"]
+        with contextlib.redirect_stdout(_buf6):
+            _rc6 = ra.main()
+    finally:
+        ra.UNIT, ra._sun_test_containers, sys.argv = _old6
+    _out6 = _buf6.getvalue()
+    _tong = _out6.split("TONG HOP", 1)[-1]
+
+    def _dong(ti):
+        for ln in _tong.splitlines():
+            if ti + " " in ln:
+                return ln
+        return ""
+
+    check("6a 'HONG — 3 loi' thoat 1 -> TONG HOP 'HONG ... 3 lỗi': %r" % _dong("GIA6 hong3"),
+          _dong("GIA6 hong3").startswith("HONG") and "3 lỗi" in _dong("GIA6 hong3"))
+    check("6b 'DAT — 0 loi' thoat 1 -> HONG: %r" % _dong("GIA6 dat0ma1"),
+          _dong("GIA6 dat0ma1").startswith("HONG"))
+    check("6c 'HONG — 3 loi' thoat 0 -> van phai HONG (bo quen cong loi vao ma thoat): %r"
+          % _dong("GIA6 hong3ma0"), _dong("GIA6 hong3ma0").startswith("HONG"))
+    check("6d 'CO LOI — 2 loi' thoat 0 -> van phai HONG: %r" % _dong("GIA6 coloi2ma0"),
+          _dong("GIA6 coloi2ma0").startswith("HONG"))
+    check("6e 'HONG — -3 loi' -> HONG, khong bia so: %r" % _dong("GIA6 hongam"),
+          _dong("GIA6 hongam").startswith("HONG") and "3 lỗi" not in _dong("GIA6 hongam"))
+    check("6f doi chung 'DAT — 0 loi' thoat 0 -> OK 0 lỗi: %r" % _dong("GIA6 dat0ok"),
+          _dong("GIA6 dat0ok").startswith("OK") and "0 lỗi" in _dong("GIA6 dat0ok"))
+    check("6g main tra 1", _rc6 == 1)
+    # _score truc tiep: dong cuoi thang (bo in nhieu lan), HONG sau DAT
+    check("6h _score lay dong cuoi: 'DAT — 0 loi ... HONG — 5 loi' = 5 lỗi",
+          ra._score("DAT — 0 loi\nHONG — 5 loi") == "5 lỗi")
+    check("6i _score 'HONG — 0 loi' = 0 lỗi", ra._score("HONG — 0 loi") == "0 lỗi")
+    check("6j _score 'hong — 3 loi' (chu thuong) khong bia -> ?", ra._score("hong — 3 loi") == "?")
+finally:
+    shutil.rmtree(t6, ignore_errors=True)
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)

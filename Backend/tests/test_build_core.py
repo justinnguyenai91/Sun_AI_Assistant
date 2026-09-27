@@ -2013,7 +2013,9 @@ def dead_container_part():
         dt = time.time() - t0
         # B20c: la mot lan `docker inspect`, may ban (tang 1 song song) co the mat vai giay; loi can bat la hoi du
         # 240 lan (>= 240 s) -> nguong 60 s van phan biet ro, khong con phu thuoc do tre cua docker CLI
-        check("container chet -> wait_container False trong < 60 s (%s, %.1f s)" % (ok, dt), ok is False and dt < 60)
+        # B05o: 60 s van hong gia 67,3 s / 69,9 s khi tang 1 chay song song tren 113 (may dung chung ~45
+        # container) -> 180 s, van duoi han 240 s cua loi hoi du nen van bat duoc loi that
+        check("container chet -> wait_container False trong < 180 s (%s, %.1f s)" % (ok, dt), ok is False and dt < 180)
     finally:
         sh(["docker", "rm", "-f", "-v", cname])
 

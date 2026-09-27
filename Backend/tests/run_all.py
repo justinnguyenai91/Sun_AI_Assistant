@@ -238,6 +238,10 @@ def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
             return False, "%d SAI" % sai
         if score == "?":
             return False, score  # bo chet truoc dong ket, hoac khong in ket qua theo mau nao
+        # B05o: bo tu dem ra loi ma quen dua vao ma thoat ("CO LOI/HONG — 3 loi" + ma 0) van la HONG;
+        # giu nguyen diem de bang TONG HOP hien dung so loi
+        if re.fullmatch(r"[1-9]\d* lỗi", score):
+            return False, score
     if stopped and not ok:
         return False, "DA DUNG"
     return ok, score
