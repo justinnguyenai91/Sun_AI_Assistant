@@ -271,7 +271,7 @@ def docker_part():
         bc.build_db(DB, "FAC01")
         check("bo dong lap -> --check sach", bc.check_db(DB, "FAC01") == [])
 
-        # ---- sun_core: 23 view, --check (di 4 buoc < 1 s bang sun_reader), tap nut dung
+        # ---- sun_core: 29 view (B08: + 6 facts_daily_*), --check (di 4 buoc < 1 s bang sun_reader), tap nut dung
         H = Hoi(cname, tmp)
         check("dung sun_core -> 0", H.run() == 0)
         sst = {}
@@ -280,8 +280,8 @@ def docker_part():
         kw = sst.get("kg_walk") or {}
         check("do 4 buoc hai nha may < 1000 ms %s" % kw,
               set(kw) == {"FAC01", "DJVN1"} and all(v[2] < bsc.KG_WALK_MAX_MS and v[1] > 1 for v in kw.values()))
-        check("23 view core.*", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
-                                       "'core'::regnamespace") == ["23"])
+        check("29 view core.* (B08 + 6 facts_daily_*)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
+                                       "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["29"])
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
               sst.get("kg_edge") == {"FAC01": 18, "DJVN1": 8})
         for fac, start_node, want in (("FAC01", ("line", 1), TMS_WALK), ("DJVN1", ("line", 1), DJVN_WALK)):

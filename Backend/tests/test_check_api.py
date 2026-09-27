@@ -220,6 +220,16 @@ try:
     check("khong co nhom DJVN -> ghi ro (%s)" % lines[-1:], "khong co nhom nao cho duong dan nay" in lines[-1])
     rc, lines = run_capture(os.path.join(t, "khong_co"))
     check("khong co thu muc snapshot -> ma 2", rc == 2)
+    # B08: --nguon facts ma sun_core chua co view facts_daily_* -> ma 2 (dung lai), khong phai SAI
+    lines = []
+    rc = ca.run(t, out=lines.append, nguon="facts")
+    check("facts: sun_core chua co facts_daily_* -> ma 2 (%s)" % lines[-1:],
+          rc == 2 and "facts_daily_po" in lines[-1] and "B08" in lines[-1])
+    lines = []
+    rc = ca.run(t, out=lines.append, nguon="kho_la")
+    check("--nguon la -> ma 2", rc == 2 and "KHONG KIEM DUOC" in lines[-1])
+    check("sau run(nguon=facts) nguon tro ve core", ca._nguon == ca.NGUON_CORE)
+    check("main --nguon chi nhan core|facts", ca.NGUONS == ("core", "facts"))
 finally:
     ca.reader_sql = real_reader
     shutil.rmtree(t, ignore_errors=True)
@@ -453,6 +463,19 @@ def docker_part():
                                                       for ln in lines))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
                                                                for ln in lines))
+        # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 20/20 DAT, cung dong so nhu bang goc
+        core_lines = lines
+        lines = []
+        rc = ca.run(snap, out=lines.append, nguon="facts")
+        check("facts: snapshot gia -> 20/20 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and lines[-1].startswith("KET QUA: DAT 20/20") and "(facts_daily)" in lines[-1]
+              and any(ln.startswith("SO KHO: K01-K17 tu bang gop") for ln in lines))
+        _k = lambda ls: [ln for ln in ls if ln[:3] in CODES]  # noqa: E731
+        check("facts: moi dong K01..K20 giong het nguon core (so + ghi chu)",
+              _k(lines) == _k(core_lines) and len(_k(lines)) == 20)
+        check("facts: ghi chu loi sau lan chup va AUTO bi loc giu nguyen",
+              any("tru 1 dong / 2 loi ghi ngay > 2026-09-18" in ln for ln in lines)
+              and any("bo 1 dong AUTO" in ln for ln in lines))
         # ---- B31b: cot loi cua lenh. Kho: 510 = 1 + 3 + 2 (2104 ghi 20/09), AUTO bo; so MES 99 khong dung
         check("B31b kho defect_qty 510 = 6 (MANUAL gom ca loi sau chup), 511 = 1; mes_defect_qty 99",
               lr.psql("SELECT string_agg(po_id || ':' || defect_qty || ':' || coalesce(mes_defect_qty::text, '-'), ',' "
@@ -478,6 +501,10 @@ def docker_part():
               rc == 1 and sai == ["K01", "K04", "K05"])
         check("LECH in so that kho 4 / API 1",
               any("LECH K01 khoa=L01 cot=loi kho=4 API=1" in ln for ln in lines))
+        lines = []
+        rc = ca.run(snap3, out=lines.append, nguon="facts")
+        sai = [ln[:3] for ln in lines if ln[:3] in CODES and " SAI " in ln]
+        check("facts: API loi 510 = 1 -> cung SAI K01/K04/K05 (%s)" % sai, rc == 1 and sai == ["K01", "K04", "K05"])
         # ---- sua MOT so API (dung may TMS 08: 1800 -> 1900 giay) -> chi K11 SAI, ma 1
         snap2 = os.path.join(tmp, "snap2")
         write_fake(snap2, loss_secs=1900)
@@ -487,6 +514,11 @@ def docker_part():
         check("in cau / khoa / cot / so kho / so API",
               any("LECH K11 khoa=EQ30 cot=phut kho=30 API=31.666667" in ln for ln in lines)
               and "lech K11" in lines[-1])
+        lines = []
+        rc = ca.run(snap2, out=lines.append, nguon="facts")
+        sai = [ln[:3] for ln in lines if ln[:3] in CODES and " SAI " in ln]
+        check("facts: sua lossTime -> chi K11 SAI (%s)" % sai, rc == 1 and sai == ["K11"]
+              and any("LECH K11 khoa=EQ30 cot=phut kho=30 API=31.666667" in ln for ln in lines))
         # ---- DB raw moi hon nguon sun_core -> ma 2 (khong phai SAI)
         lr.psql("CREATE DATABASE raw_tms_20260930")
         rc, lines = run_capture(snap)

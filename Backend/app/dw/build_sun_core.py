@@ -378,7 +378,7 @@ def _check_walk(stats) -> list:
 
 
 def _check_objects() -> list:
-    """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 23 bang + clean_text, core chi 23 view
+    """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 29 bang + clean_text, core chi 29 view
     security_invoker, public rong, khong schema nao khac (ke ca schema tam de lai cua lan dung loi)."""
     errs = bc._check_core_objects(CORE_DB, schemas=tuple(SRC.values()), views=(VIEW,))
     for s in _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'public', 'information_schema') "

@@ -3,6 +3,8 @@
 
   python -m app.dw.check_api                      # snapshot mac dinh (DW_API_SNAPSHOTS hoac tests/eval/snapshots)
   python -m app.dw.check_api --snap <thu muc>     # thu muc co TMS/*.json.gz, DJVN/*.json.gz
+  python -m app.dw.check_api --nguon facts        # B08: K01-K17 tinh tu bang gop core.facts_daily_* (K18-K20 van
+                                                  # doc bang goc: ton / lich khong co bang gop)
 
 Ma thoat: 0 = moi cau DAT; 1 = co cau lech (in cau / khoa / cot / so kho / so API); 2 = KHONG kiem duoc (sun_core
 thieu hoac da cu so voi DB raw moi nhat, thieu cot, snapshot thieu / thieu trang / chup truoc khi het ky).
@@ -72,6 +74,13 @@ QUERY_TIMEOUT = 300
 TOTAL = "(tong)"
 
 EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
+# B08: nguon so kho. core = bang su kien core.fact_*; facts = bang gop theo ngay core.facts_daily_* (G10.3) — cung 20
+# cau, cung snapshot: facts DAT 20/20 nghia la chatbot doc bang gop ra dung so API nhu doc bang goc. Loi ghi sau lan
+# chup cua cot `loi` (_LATE) van tru tu bang loi goc fact_defect (can ngay loi cua tung lenh, bang gop khong co).
+NGUON_CORE, NGUON_FACTS = "core", "facts"
+NGUONS = (NGUON_CORE, NGUON_FACTS)
+FACTS_VIEWS = ("facts_daily_po", "facts_daily_defect", "facts_daily_loss", "facts_daily_move")
+_nguon = NGUON_CORE
 
 
 class CantCheck(Exception):
@@ -501,6 +510,13 @@ def source_of_core() -> dict:
                       "AND column_name = 'input_type'" % lr._lit(bc.SUN_CORE_VIEW)):
         errs.append("%s.fact_defect chua co cot input_type (B04) — dung lai build_core + build_sun_core"
                     % bc.SUN_CORE_VIEW)
+    if _nguon == NGUON_FACTS:
+        have = set(reader_sql("SELECT table_name FROM information_schema.tables WHERE table_schema = %s "
+                              "AND table_name IN (%s)" % (lr._lit(bc.SUN_CORE_VIEW), _lits(FACTS_VIEWS))))
+        miss = [t for t in FACTS_VIEWS if t not in have]
+        if miss:
+            errs.append("%s chua co %s (B08) — dung lai build_core + build_sun_core" % (bc.SUN_CORE_VIEW,
+                                                                                        ", ".join(miss)))
     if errs:
         raise CantCheck("; ".join(errs))
     return {s: got[s] for s in bc.SUN_CORE_SRC.values()}
@@ -545,6 +561,14 @@ def _late_cond(day) -> str:
 
 
 def _po_sql(p, key, day=None):
+    if _nguon == NGUON_FACTS:
+        # Bang gop khong co tung lenh -> loi ghi sau lan chup tru o nhanh rieng (am), khoa cua lenh lay tu
+        # fact_production_order (cung cot line_code / model_code / plan_date nhu bang gop)
+        return ("SELECT k, sum(pl), sum(ac), sum(n), sum(d) FROM ("
+                "SELECT %s AS k, plan_qty AS pl, actual_qty AS ac, po_count AS n, defect_qty AS d FROM core.facts_daily_po "
+                "WHERE %s UNION ALL SELECT %s, 0, 0, 0, -late.l_qty FROM core.fact_production_order o JOIN (%s) late "
+                "ON late.l_fac = o.factory AND late.l_po = o.po_id WHERE %s) x GROUP BY 1"
+                % (key, _where(p, "plan_date"), key, _LATE % _late_cond(day), _where(p, "plan_date")))
     return ("SELECT %s, sum(plan_qty), sum(actual_qty), count(*), sum(defect_qty - coalesce(late.l_qty, 0)) "
             "FROM core.fact_production_order o LEFT JOIN (%s) late ON late.l_fac = o.factory AND late.l_po = o.po_id "
             "WHERE %s GROUP BY 1" % (key, _LATE % _late_cond(day), _where(p, "plan_date")))
@@ -609,15 +633,20 @@ def c_po_total(snap, _p):
 
 
 def _defect_sql(p, key):
+    if _nguon == NGUON_FACTS:
+        return ("SELECT %s, sum(rows), sum(qty) FROM core.facts_daily_defect WHERE level = 'product' AND %s "
+                "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
     return ("SELECT %s, count(*), sum(qty) FROM core.fact_defect WHERE level = 'product' AND %s "
             "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
 
 
 def _defect_note(p):
-    # NOT coalesce(...) thay vi IS DISTINCT FROM: dong input_type NULL (khong co o product, phong xa) van vao cot 'bo'
-    r = reader_sql("SELECT count(*) FILTER (WHERE %s) || '|' || count(*) FILTER (WHERE NOT coalesce(%s, false)) "
-                   "FROM core.fact_defect WHERE level = 'product' AND %s"
-                   % (MANUAL_ONLY, MANUAL_ONLY, _where(p, "date")))[0].split("|")
+    # NOT coalesce(...) thay vi IS DISTINCT FROM: dong input_type NULL (khong co o product, phong xa) van vao cot 'bo'.
+    # Bang gop: moi nhom mang so dong (rows) -> cong rows thay vi dem nhom; coalesce vi ky khong co nhom -> sum() NULL
+    t, n = ("core.facts_daily_defect", "rows") if _nguon == NGUON_FACTS else ("core.fact_defect", "1")
+    r = reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
+                   "coalesce({m}, false)), 0) FROM {t} WHERE level = 'product' AND {w}"
+                   .format(n=n, m=MANUAL_ONLY, t=t, w=_where(p, "date")))[0].split("|")
     return ["kho loc input_type='MANUAL' (API chi tra MANUAL, B04c): %s dong MANUAL, bo %s dong AUTO/khac"
             % (r[0], r[1])]
 
@@ -643,10 +672,11 @@ def c_loss(scope, path, key_api, key_kho):
     def run(snap, p):
         cols = list(LOSS_COLS)
         a = _add_total(group(api_loss(snap, p.fac, path, p.frm, p.to), key_api, LOSS_COLS), cols)
-        k = _add_total(kho("SELECT %s, count(*), sum(minutes) FROM core.fact_loss_time WHERE scope = %s AND %s "
-                           "GROUP BY 1" % (key_kho, lr._lit(scope), _where(p, "date")), cols), cols)
-        bad = reader_sql("SELECT count(*) FROM core.fact_loss_time WHERE scope = %s AND NOT is_valid AND %s"
-                         % (lr._lit(scope), _where(p, "date")))[0]
+        t, n = ("core.facts_daily_loss", "sum(rows)") if _nguon == NGUON_FACTS else ("core.fact_loss_time", "count(*)")
+        k = _add_total(kho("SELECT %s, %s, sum(minutes) FROM %s WHERE scope = %s AND %s GROUP BY 1"
+                           % (key_kho, n, t, lr._lit(scope), _where(p, "date")), cols), cols)
+        bad = reader_sql("SELECT coalesce(%s, 0) FROM %s WHERE scope = %s AND NOT is_valid AND %s"
+                         % (n, t, lr._lit(scope), _where(p, "date")))[0]
         return a, k, ["kho KHONG loc is_valid (API tra moi dong); dong is_valid = false trong ky: %s" % bad]
     return run
 
@@ -656,9 +686,10 @@ def _gr_kho(p, move_type, plan_nos):
     so sanh la tong tung phieu, khong phai tap phieu."""
     if not plan_nos:
         return OrderedDict()
-    return kho("SELECT plan_no, sum(qty), count(*) FROM core.fact_stock_move WHERE factory = %s AND kind = 'GR' "
+    t, n = ("core.facts_daily_move", "sum(rows)") if _nguon == NGUON_FACTS else ("core.fact_stock_move", "count(*)")
+    return kho("SELECT plan_no, sum(qty), %s FROM %s WHERE factory = %s AND kind = 'GR' "
                "AND move_type = %s AND plan_no IN (%s) GROUP BY 1"
-               % (lr._lit(p.fac), lr._lit(move_type), _lits(sorted(plan_nos))), ["qty", "dong"])
+               % (n, t, lr._lit(p.fac), lr._lit(move_type), _lits(sorted(plan_nos))), ["qty", "dong"])
 
 
 def c_gr_purchase(snap, p):
@@ -902,7 +933,20 @@ def newer(used_at, raw: dict) -> list:
     return out
 
 
-def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
+def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS, nguon: str = NGUON_CORE) -> int:
+    global _nguon
+    if nguon not in NGUONS:
+        out("KET QUA: KHONG KIEM DUOC — --nguon %r (co %s)" % (nguon, ", ".join(NGUONS)))
+        return EXIT_CANT
+    _nguon = nguon
+    try:
+        return _run(snap_dir, only, out, warn_days)
+    finally:
+        # Test goi run() lien tiep: nguon cua lan truoc khong duoc lot sang lan sau
+        _nguon = NGUON_CORE
+
+
+def _run(snap_dir: str, only, out, warn_days: int) -> int:
     try:
         cau = pick(only)
         src = source_of_core()
@@ -915,6 +959,8 @@ def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
     rec = sorted(r[:10] for r in snap.recorded if r)
     raw = raw_days(src)
     out("NGUON %s (sun_reader): %s" % (CORE_DB, nguon))
+    if _nguon == NGUON_FACTS:
+        out("SO KHO: K01-K17 tu bang gop %s.facts_daily_* (B08); K18-K20 tu bang goc" % bc.SUN_CORE_VIEW)
     out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
     out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
     ok, bad, old = [], [], []
@@ -949,8 +995,9 @@ def run(snap_dir: str, only=None, out=print, warn_days: int = WARN_DAYS) -> int:
             if c.code not in old:
                 old.append(c.code)
     n = len(ok) + len(bad)
-    out("KET QUA: %s %d/%d cau khop%s | nguon %s | snapshot %s%s"
+    out("KET QUA: %s %d/%d cau khop%s | nguon %s%s | snapshot %s%s"
         % ("DAT" if not bad else "SAI", len(ok), n, (" — lech " + ", ".join(bad)) if bad else "", nguon,
+           " (facts_daily)" if _nguon == NGUON_FACTS else "",
            rec[-1] if rec else "?",
            (" | CANH BAO snapshot cu hon raw > %d ngay: %s" % (warn_days, ", ".join(old))) if old else ""))
     return EXIT_OK if not bad else EXIT_DIFF
@@ -962,11 +1009,13 @@ def main(argv=None) -> int:
     ap.add_argument("--cau", action="append", default=None, help="chi cau nay (vd K07), lap lai duoc")
     ap.add_argument("--canh-bao-ngay", type=int, default=WARN_DAYS,
                     help="canh bao khi nhom snapshot chon duoc chup som hon raw qua so ngay nay (mac dinh %d)" % WARN_DAYS)
+    ap.add_argument("--nguon", choices=NGUONS, default=NGUON_CORE,
+                    help="so kho tu bang goc (core, mac dinh) hay bang gop facts_daily_* (facts, B08)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     snap = a.snap or snap_root()
-    return run(snap, set(a.cau) if a.cau else None, warn_days=a.canh_bao_ngay)
+    return run(snap, set(a.cau) if a.cau else None, warn_days=a.canh_bao_ngay, nguon=a.nguon)
 
 
 if __name__ == "__main__":
