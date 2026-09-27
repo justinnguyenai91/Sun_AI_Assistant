@@ -162,6 +162,59 @@ for ok, want in ((Decimal("0E+10000000"), "(0)::bigint"), (Decimal("9.2233720368
         check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
     except Exception as ex:  # noqa: BLE001
         check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+# B06c tester vong 3: chan "> 19 chu so co nghia" bo 0 dau NHUNG int() dem CA 0 dau vao gioi han 4300 chu so ->
+# chuoi 0 dau dai van nem ValueError (phai: nhan dung gia tri, hoac CoreError; khong bao gio ValueError).
+# repr() cua doi tuong la co the nem loi khac ValueError -> lot ra thay CoreError.
+for label, s, want in (("5000 so 0 + '1'", "0" * 5000 + "1", 1), ("'-' + 5000 so 0 + '7'", "-" + "0" * 5000 + "7", -7),
+                       ("khoang trang + 4500 so 0 + '42'", "  " + "0" * 4500 + "42  ", 42), ("5000 so 0", "0" * 5000, 0)):
+    try:
+        _got = bsc.walk_sql("FAC01", "line", s)
+        check("walk_sql chuoi %s -> (%d)::bigint" % (label, want), "(%d)::bigint" % want in _got)
+    except bc.CoreError:
+        check("walk_sql chuoi %s -> CoreError (chap nhan duoc)" % label, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql chuoi %s: nhan hoac CoreError (duoc %s)" % (label, type(ex).__name__), False)
+
+
+class _ReprHong:
+    def __repr__(self):
+        raise RuntimeError("repr hong")
+
+
+class _IntReprHong(int):
+    def __repr__(self):
+        raise TypeError("repr hong")
+
+
+for bad in (_ReprHong(), ):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError", False)
+    except bc.CoreError:
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError", True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql doi tuong repr nem RuntimeError -> CoreError (duoc %s)" % type(ex).__name__, False)
+try:
+    check("walk_sql int con repr nem TypeError, gia tri 5 -> (5)::bigint",
+          "(5)::bigint" in bsc.walk_sql("FAC01", "line", _IntReprHong(5)))
+except Exception as ex:  # noqa: BLE001
+    check("walk_sql int con repr nem TypeError, gia tri 5 (duoc %s)" % type(ex).__name__, False)
+# Cac bien khac da do tay dung: Decimal he so 5001 chu so mu -5000 (=1), 1.000..(5000 so 0), 1E-10000000, -0, 5E+18,
+# chuoi '\t5\n', NBSP, '', '-', '--', bytes, Fraction(4,1), float -0.0 / 1e300.
+for ok, want in ((Decimal("1" + "0" * 5000 + "E-5000"), "(1)::bigint"), (Decimal("1." + "0" * 5000), "(1)::bigint"),
+                 (Decimal("-0"), "(0)::bigint"), ("\t5\n", "(5)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %s" % type(ok).__name__, want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %s (loi %s)" % (type(ok).__name__, type(ex).__name__), False)
+for bad in (Decimal("1E-10000000"), " 5", "", "-", "--5", b"5"):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi %s" % type(bad).__name__, False)
+    except bc.CoreError:
+        check("walk_sql tu choi %s" % type(bad).__name__, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi %s bang CoreError (duoc %s)" % (type(bad).__name__, type(ex).__name__), False)
 
 
 def seed_tms(T):
