@@ -23,12 +23,16 @@ Doc lap voi app.settings (giong load_raw / build_core).
 """
 import argparse
 import logging
+import math
+import numbers
 import os
+import re
 import secrets
 import shlex
 import subprocess
 import sys
 import time
+from decimal import Decimal
 
 from app.dw import build_core as bc
 from app.dw import drive_fetch
@@ -50,6 +54,12 @@ APP_PREFIX = "sun_build_sun_core_"
 # giay nen mot lan di graph phai duoi 1 giay ngay ca tu nut nhieu canh nhat
 KG_WALK_STEPS = 4
 KG_WALK_MAX_MS = 1000.0
+# Tran so buoc walk_sql nhan: cao hon nhieu KG_WALK_STEPS (test di 10 buoc qua vong BOM) nhung chan so khong lo lam
+# cau WITH RECURSIVE chay toi statement_timeout
+KG_WALK_MAX_STEPS = 50
+BIGINT_MIN, BIGINT_MAX = -(2 ** 63), 2 ** 63 - 1
+# ASCII tuong minh: \d cua re nhan ca chu so Unicode ("４２", "١٢") ma int() doi duoc -> ma nut la lot vao SQL
+_INT_STR = re.compile(r"^\s*-?[0-9]+\s*$", re.ASCII)
 
 # Noi vao cuoi transaction doi ban, sau khi tao view, truoc COMMIT (nhu GRANT_TAIL cua build_core): khong co khoang
 # view moi da hien ma chua cap quyen. Schema core/core_tms/core_djvn tao lai moi lan -> GRANT lai tuong minh moi lan,
@@ -248,6 +258,34 @@ def build() -> dict:
 
 
 # ----------------------------------------------------------------------------- kiem
+def _node_id(v) -> int:
+    """Ma nut -> int trong khoang bigint, hoac CoreError. Danh sach loai nhan la dong (khong 'thu int() xem sao'):
+    int() cat im lang float/Decimal/Fraction le (1.5 -> 1 = di nham nut) va nhan chuoi "4_2", "+5", chu so Unicode."""
+    bad = CoreError("ma nut khong phai so nguyen bigint: %r" % (v,))
+    if isinstance(v, bool):  # bool la con cua int (True -> 1)
+        raise bad
+    if isinstance(v, numbers.Integral):
+        n = int(v)
+    elif isinstance(v, float):
+        if not (math.isfinite(v) and v.is_integer()):
+            raise bad
+        n = int(v)
+    elif isinstance(v, Decimal):
+        # is_finite truoc: so sanh sNaN nem loi
+        if not v.is_finite() or v != v.to_integral_value():
+            raise bad
+        n = int(v)
+    elif isinstance(v, str):
+        if not _INT_STR.match(v):
+            raise bad
+        n = int(v)
+    else:  # Fraction, list, None...
+        raise bad
+    if not BIGINT_MIN <= n <= BIGINT_MAX:
+        raise bad
+    return n
+
+
 def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_STEPS) -> str:
     """Cac nut (node_type:node_id) di toi duoc tu mot nut trong `steps` buoc theo core.kg_edge, CA HAI chieu, trong MOT
     nha may (ke ca nut dau). UNION (khong ALL) tren (loai, id, buoc): moi nut chi mo rong mot lan moi buoc, vong trong
@@ -255,14 +293,12 @@ def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_ST
     nhanh view nen planner bo han nhanh nha may kia."""
     if factory not in lr.LIVE.values():
         raise CoreError("ma nha may la: %r" % (factory,))
-    # bool la con cua int (True -> 1) va int(1.5) cat im lang -> tu choi ro rang thay vi di nham nut;
-    # loi int() cung doi thanh CoreError de nguoi goi chi can bat mot loai loi
-    if isinstance(node_id, bool) or (isinstance(node_id, float) and not node_id.is_integer()):
-        raise CoreError("ma nut khong phai so nguyen: %r" % (node_id,))
-    try:
-        node_id = int(node_id)
-    except (TypeError, ValueError, OverflowError):
-        raise CoreError("ma nut khong phai so nguyen: %r" % (node_id,)) from None
+    if not isinstance(node_type, str):
+        raise CoreError("loai nut khong phai chuoi: %r" % (node_type,))
+    # steps di thang vao SQL: bool (True -> 1) hay so am/le deu la loi goi, khong doan y
+    if isinstance(steps, bool) or not isinstance(steps, int) or not 0 <= steps <= KG_WALK_MAX_STEPS:
+        raise CoreError("so buoc phai la so nguyen 0..%d: %r" % (KG_WALK_MAX_STEPS, steps))
+    node_id = _node_id(node_id)
     f = lr._lit(factory)
     return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, {i}::bigint, 0 UNION "
             "SELECT n.t, n.i, w.d + 1 FROM w CROSS JOIN LATERAL ("

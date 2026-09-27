@@ -70,6 +70,55 @@ for bad in ("abc", "1.5", None, True, False, 1.5, float("nan"), float("inf"), [1
         check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
 for ok, want in ((0, "0::bigint"), (-3, "-3::bigint"), ("42", "42::bigint"), (7.0, "7::bigint")):
     check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+# B06c tester: ca pha them. Decimal/Fraction le bi int() cat im lang (cung loi float ma B06c sua);
+# so vuot bigint lot qua thanh loi Postgres luc chay thay vi CoreError; chuoi tiem SQL phai bi chan.
+from decimal import Decimal  # noqa: E402
+from fractions import Fraction  # noqa: E402
+for bad in (Decimal("1.5"), Fraction(3, 2), 2 ** 63, -(2 ** 63) - 1, 10 ** 30, "9223372036854775808",
+            "0x10", "1e3", "1; DROP TABLE x", "1)--", " ", Decimal("NaN"), Decimal("Infinity")):
+    try:
+        _s = bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut %r (duoc %r)" % (bad, re.search(r"'::text, (\S+)::bigint", _s).group(1)),
+              False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut %r" % (bad,), True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut %r bang CoreError (duoc %r)" % (bad, ex), False)
+for ok, want in ((" 42 ", "'line'::text, 42::bigint"), ("-0", "'line'::text, 0::bigint"),
+                 (Decimal("42"), "'line'::text, 42::bigint"), (2 ** 63 - 1, "9223372036854775807::bigint"),
+                 (-(2 ** 63), "-9223372036854775808::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+# B06c vong 2: chuoi phai la chu so ASCII (int() nhan "4_2", "+5", chu so Unicode); Decimal/float nguyen hop le
+_bad_calls = [("ma nut %r" % (b,), dict(node_id=b)) for b in (
+    "4_2", "４２", "١٢", "+5", "1.0", "", Decimal("-0.5"), Decimal("sNaN"), Fraction(4, 1),
+    float(2 ** 63), -float(2 ** 64), "-9223372036854775809", object())]
+_bad_calls += [("so buoc %r" % (b,), dict(steps=b)) for b in (
+    None, "abc", "3", 1.5, 4.0, True, False, -1, bsc.KG_WALK_MAX_STEPS + 1, 10 ** 6)]
+_bad_calls += [("loai nut %r" % (b,), dict(node_type=b)) for b in (None, 1, b"line", ["line"])]
+for name, kw in _bad_calls:
+    args = dict(factory="FAC01", node_type="line", node_id=1)
+    args.update(kw)
+    try:
+        bsc.walk_sql(**args)
+        check("walk_sql tu choi %s" % name, False)
+    except bc.CoreError:
+        check("walk_sql tu choi %s" % name, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi %s bang CoreError (duoc %r)" % (name, ex), False)
+for ok, want in ((Decimal("-7.000"), "'line'::text, -7::bigint"), (float(2 ** 53), "9007199254740992::bigint"),
+                 ("\t12\n", "'line'::text, 12::bigint"), ("-9223372036854775808", "-9223372036854775808::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
+for ok in (0, 1, bsc.KG_WALK_MAX_STEPS):
+    try:
+        check("walk_sql nhan %d buoc" % ok, "w.d < %d)" % ok in bsc.walk_sql("FAC01", "line", 1, steps=ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan %d buoc (loi %r)" % (ok, ex), False)
 
 
 def seed_tms(T):
