@@ -3661,56 +3661,57 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> 
 
 
 def _facts_daily_sums_sql(t: str) -> str:
-    """B08: tong theo (nha may, thang, cot tach loai) cua bang gop `t` va cua fact goc — viet lai tu FACTS_DAILY, KHONG
-    doc core_98. EXCEPT hai chieu tren so lam tron FACTS_ROUND: nhom NULL (thang NULL, scope NULL...) so nhu mot gia tri
-    (EXCEPT coi NULL bang nhau) -> bo o khoa NULL o bang gop thi thang NULL / tong thang lech."""
-    src, dcol, _keys, split, metrics = FACTS_DAILY[t]
-    dims = ", ".join(("factory",) + split)
-    got = ", ".join("round(sum(%s)::numeric, %d) AS x%d" % (lr._q(c), FACTS_ROUND, i) for i, c in enumerate(metrics))
+    """B08: tinh lai TUNG dong bang gop `t` tu fact goc o MUC KHOA DAY DU (nha may + moi cot khoa cua FACTS_DAILY, vd
+    ngay + ca + line + model) — viet lai tu FACTS_DAILY, KHONG doc core_98. So tong theo thang (vong 1) de lot bang gop
+    dat so sang ngay / ca / line khac trong cung thang (tester B08). EXCEPT ALL hai chieu tren so lam tron FACTS_ROUND:
+    NULL bang nhau trong EXCEPT -> nhom khoa NULL phai co mat o ca hai ben; dong trung khoa ra dong thua."""
+    src, _dcol, keys, _split, metrics = FACTS_DAILY[t]
+    kq = ", ".join(("factory",) + tuple(lr._q(k) for k in keys))
+    got = ", ".join("round(%s::numeric, %d) AS x%d" % (lr._q(c), FACTS_ROUND, i) for i, c in enumerate(metrics))
     want = ", ".join("round((%s)::numeric, %d) AS x%d" % (e, FACTS_ROUND, i) for i, e in enumerate(metrics.values()))
-    cols = _show_cols(", ".join(["m"] + list(("factory",) + split) + ["x%d" % i for i in range(len(metrics))]))
-    return ("WITH c AS (SELECT to_char({d}, 'YYYY-MM') AS m, {dims}, {got} FROM {s}.{t} GROUP BY 1, {dims}), "
-            "r AS (SELECT to_char({d}, 'YYYY-MM') AS m, {dims}, {want} FROM {s}.{src} GROUP BY 1, {dims}), "
-            "a AS (SELECT * FROM c EXCEPT SELECT * FROM r), b AS (SELECT * FROM r EXCEPT SELECT * FROM c) "
+    cols = _show_cols(", ".join(("factory",) + tuple(keys) + tuple("x%d" % i for i in range(len(metrics)))))
+    return ("WITH c AS (SELECT {kq}, {got} FROM {s}.{t}), "
+            "r AS (SELECT {kq}, {want} FROM {s}.{src} GROUP BY {kq}), "
+            "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM r), b AS (SELECT * FROM r EXCEPT ALL SELECT * FROM c) "
             "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
             "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
             "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-            .format(d=lr._q(dcol), dims=dims, got=got, want=want, s=SCHEMA, t=t, src=src, cols=cols, n=STOCK_KEY_SHOW))
+            .format(kq=kq, got=got, want=want, s=SCHEMA, t=t, src=src, cols=cols, n=STOCK_KEY_SHOW))
 
 
 def _facts_oee_sums_sql() -> str:
-    """B08: tong theo (nha may, thang) cua facts_daily_line_oee so voi TUNG nguon viet lai tai day: phut lich = fact_line_
-    work_minutes (process cuoi — lay lich moi process se lech), dung = fact_loss_time scope production + is_valid +
-    productivity 'Y', san luong = fact_production_scan, loi = fact_defect product MANUAL, co = dem line x ngay DISTINCT
-    (bang gop dung bool_or / sum). NULL -> 0 hai ben: thang khong co lich thi ca hai deu khong co phut."""
+    """B08: tinh lai TUNG dong facts_daily_line_oee (nha may, line_id, date) tu TUNG nguon viet lai tai day, moi nguon gom
+    rieng roi moi ghep: phut lich = fact_line_work_minutes (process cuoi — lay lich moi process se lech; NULL khi line x
+    ngay khong co lich), dung = fact_loss_time scope production + is_valid + productivity 'Y', san luong =
+    fact_production_scan, loi = fact_defect product MANUAL, co lich = dem ca sua / bool_or tren fact_line_work_minutes.
+    So theo line x ngay (vong 1 chi so tong thang -> san luong doi giua hai ngay cung thang lot, tester B08). Tu so
+    dung / quet / loi: 0 khi nguon khong co dong (bang gop coalesce 0); phut lich va co lich giu NULL."""
     lw, lo, sc, df = ("%s.%s" % (SCHEMA, x) for x in (LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE))
-    r = ("SELECT factory, to_char(date, 'YYYY-MM') AS m, minutes AS w, 0 AS l, 0 AS o, 0 AS q, "
-         "CASE WHEN fixed_segments > 0 THEN 1 ELSE 0 END AS f, 0 AS ov, 0 AS ni FROM {lw} "
-         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, minutes, 0, 0, 0, 0, 0 FROM {lo} "
-         "WHERE scope = 'production' AND is_valid IS TRUE AND productivity = 'Y' "
-         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, qty, 0, 0, 0, 0 FROM {sc} "
-         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, qty, 0, 0, 0 FROM {df} "
-         "WHERE level = 'product' AND input_type = 'MANUAL' "
-         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, 0, 0, 1, 0 FROM "
-         "(SELECT DISTINCT factory, line_id, date FROM {lw} WHERE overlap) x "
-         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, 0, 0, 0, 1 FROM "
-         "(SELECT DISTINCT factory, line_id, date FROM {lw} WHERE night_scan_no_calendar) y"
+    r = ("SELECT factory, line_id, min(line_code) AS lc, date, sum(minutes) AS w, NULL::numeric AS l, NULL::numeric AS o, "
+         "NULL::numeric AS q, count(*) FILTER (WHERE fixed_segments > 0) AS f, bool_or(overlap) AS ov, "
+         "bool_or(night_scan_no_calendar) AS ni FROM {lw} GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, sum(minutes), NULL, NULL, NULL, NULL, NULL "
+         "FROM {lo} WHERE scope = 'production' AND is_valid IS TRUE AND productivity = 'Y' GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, sum(qty), NULL, NULL, NULL, NULL "
+         "FROM {sc} GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, NULL, sum(qty), NULL, NULL, NULL "
+         "FROM {df} WHERE level = 'product' AND input_type = 'MANUAL' GROUP BY factory, line_id, date"
          ).format(lw=lw, lo=lo, sc=sc, df=df)
-    agg = ", ".join("round(coalesce(sum(%s), 0)::numeric, %d)" % (c, FACTS_ROUND) for c in ("w", "l", "o", "q", "f",
-                                                                                           "ov", "ni"))
-    got = ", ".join("round(coalesce(sum(%s), 0)::numeric, %d)" % (c, FACTS_ROUND) for c in (
-        "work_minutes", "line_loss_minutes", "out_qty", "defect_qty_manual", "fixed_shifts",
-        "CASE WHEN overlap THEN 1 ELSE 0 END", "CASE WHEN night_scan_no_calendar THEN 1 ELSE 0 END"))
-    cols = _show_cols("factory, m, x0, x1, x2, x3, x4, x5, x6")
+    rd = FACTS_ROUND
+    agg = ("min(lc), round(sum(w), {rd}), round(coalesce(sum(l), 0), {rd}), round(coalesce(sum(o), 0), {rd}), "
+           "round(coalesce(sum(q), 0), {rd}), sum(f), bool_or(ov), bool_or(ni)").format(rd=rd)
+    got = ("line_code, round(work_minutes, {rd}), round(line_loss_minutes, {rd}), round(out_qty, {rd}), "
+           "round(defect_qty_manual, {rd}), fixed_shifts, overlap, night_scan_no_calendar").format(rd=rd)
+    names = "factory, line_id, date, lc, w, l, o, q, f, ov, ni"
+    cols = _show_cols(names)
     return (
-        "WITH c (factory, m, x0, x1, x2, x3, x4, x5, x6) AS (SELECT factory, to_char(date, 'YYYY-MM'), {got} FROM {s}.{t} "
-        "GROUP BY 1, 2), "
-        "r (factory, m, x0, x1, x2, x3, x4, x5, x6) AS (SELECT factory, m, {agg} FROM ({r}) u GROUP BY 1, 2), "
-        "a AS (SELECT * FROM c EXCEPT SELECT * FROM r), b AS (SELECT * FROM r EXCEPT SELECT * FROM c) "
+        "WITH c ({names}) AS (SELECT factory, line_id, date, {got} FROM {s}.{t}), "
+        "r ({names}) AS (SELECT factory, line_id, date, {agg} FROM ({r}) u GROUP BY factory, line_id, date), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM r), b AS (SELECT * FROM r EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(got=got, s=SCHEMA, t=FACTS_OEE_TABLE, agg=agg, r=r, cols=cols, n=STOCK_KEY_SHOW))
+        .format(names=names, got=got, s=SCHEMA, t=FACTS_OEE_TABLE, agg=agg, r=r, cols=cols, n=STOCK_KEY_SHOW))
 
 
 def _diff_rows(rows: list) -> tuple:
@@ -3721,9 +3722,9 @@ def _diff_rows(rows: list) -> tuple:
 
 
 def _check_facts_daily(db: str, have: set, bad_type: set, stats, factory: str) -> list:
-    """B08: bang gop theo ngay (core_98). Loi cua kho: cot la (ngoai khoa + cot so — vd luu ty le); khoa trung; tong
-    theo nha may x thang x cot tach loai lech fact goc (bo nhom khoa NULL, JOIN nhan dong, loc them deu ra lech); OEE line
-    x ngay: tong thang lech tung nguon (lay lich moi process thay process cuoi -> lech), line x ngay KHONG co lich ma
+    """B08: bang gop theo ngay (core_98). Loi cua kho: cot la (ngoai khoa + cot so — vd luu ty le); khoa trung; tung
+    dong lech phep tinh lai tu fact goc o muc khoa day du (bo nhom khoa NULL, JOIN nhan dong, loc them, doi ngay / ca /
+    line trong cung thang deu ra lech — tester B08); OEE line x ngay: lech tung nguon theo (line, ngay) (lay lich moi process thay process cuoi -> lech), line x ngay KHONG co lich ma
     work_minutes khac NULL (vd 0), co lich ma NULL, hoac line x ngay co lich khong co dong."""
     errs = []
     present = [t for t in FACTS_DAILY_TABLES if t in have]
@@ -3762,7 +3763,8 @@ def _check_facts_daily(db: str, have: set, bad_type: set, stats, factory: str) -
             continue
         if t == FACTS_OEE_TABLE:
             diff = _diff_rows(_psql(_facts_oee_sums_sql(), db))
-            what = "nha may:thang:work_minutes:line_loss_minutes:out_qty:defect_qty_manual:fixed_shifts:overlap:night"
+            what = ("nha may:line_id:date:line_code:work_minutes:line_loss_minutes:out_qty:defect_qty_manual:"
+                    "fixed_shifts:overlap:night_scan_no_calendar")
             # Line x ngay: co lich <-> work_minutes khac NULL, va phut = tong lich process cuoi cua line x ngay do
             r = _psql("WITH k AS (SELECT line_id, date, round(sum(minutes), {rd}) AS w FROM {s}.{lw} GROUP BY 1, 2) "
                       "SELECT count(*) FILTER (WHERE k.line_id IS NULL AND c.work_minutes IS NOT NULL) || '|' "
@@ -3782,10 +3784,10 @@ def _check_facts_daily(db: str, have: set, bad_type: set, stats, factory: str) -
             info[t] = (n_rows, diff[:2], no_cal)
         else:
             diff = _diff_rows(_psql(_facts_daily_sums_sql(t), db))
-            what = ":".join(["nha may", "thang"] + list(FACTS_DAILY[t][3]) + list(FACTS_DAILY[t][4]))
+            what = ":".join(["nha may"] + list(FACTS_DAILY[t][2]) + list(FACTS_DAILY[t][4]))
             info[t] = (n_rows, diff[:2])
         if diff[:2] != (0, 0):
-            errs.append("%s lech tong fact goc theo nha may x thang (%s): %d nhom chi o bang gop%s; %d nhom chi o fact "
+            errs.append("%s lech tong fact goc o muc khoa day du (%s): %d dong chi o bang gop%s; %d dong chi o fact "
                         "goc%s" % (t, what, diff[0], " (%s)" % ", ".join(diff[2]) if diff[2] else "", diff[1],
                                    " (%s)" % ", ".join(diff[3]) if diff[3] else ""))
     for t, v in info.items():

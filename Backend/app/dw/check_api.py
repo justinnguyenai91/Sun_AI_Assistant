@@ -76,7 +76,7 @@ TOTAL = "(tong)"
 EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
 # B08: nguon so kho. core = bang su kien core.fact_*; facts = bang gop theo ngay core.facts_daily_* (G10.3) — cung 20
 # cau, cung snapshot: facts DAT 20/20 nghia la chatbot doc bang gop ra dung so API nhu doc bang goc. Loi ghi sau lan
-# chup cua cot `loi` (_LATE) van tru tu core.fact_defect (can ngay loi cua tung lenh, bang gop khong co).
+# chup cua cot `loi` (_LATE) van tru tu bang loi goc fact_defect (can ngay loi cua tung lenh, bang gop khong co).
 NGUON_CORE, NGUON_FACTS = "core", "facts"
 NGUONS = (NGUON_CORE, NGUON_FACTS)
 FACTS_VIEWS = ("facts_daily_po", "facts_daily_defect", "facts_daily_loss", "facts_daily_move")
