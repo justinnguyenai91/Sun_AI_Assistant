@@ -55,6 +55,17 @@ check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap (khong con ncc_cap)",
 _sql98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
 _code98 = "\n".join(ln.split("--", 1)[0] for ln in _sql98.lower().splitlines())
 check("core_98 khong jsonb / json", "json" not in _code98)
+# B36: moi rel khai loai moc; su kien = 3 rel sinh tu fact, hieu luc = danh muc
+check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
+      {r for _s, r, _d in bc.KG_RELS} == set(bc.KG_REL_TIME) and set(bc.KG_REL_TIME.values()) <= set(bc.KG_TIME_KINDS)
+      and bc.KG_TIME_KINDS == ("su_kien", "hieu_luc"))
+check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap",
+      sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == ["ncc_da_nhap", "po_lam_model", "po_tren_line"])
+check("kieu kg_edge.time_kind = text", bc.EXPECTED_TYPES.get("kg_edge.time_kind") == frozenset({"text"}))
+check("core_98 bom_con doc i_valid_from cua flatting_bom, ep kieu an toan; khong doc t_md_bom.i_valid_from",
+      "public.t_md_flatting_bom" in _code98 and "pg_input_is_valid(btrim(x.i_valid_from), 'date')" in _code98
+      and "t_md_bom" not in _code98.replace("t_md_bom.i_valid_from", "").replace("t_md_flatting_bom", "")
+      and "i_dte_log_i" not in _code98.split("dim_bom b", 1)[1].split("union all", 1)[0])
 check("core_98 ghi ro ncc_da_nhap SUY tu nhap mua, cho ncc_bao_gia sau",
       "suy tu nhap mua" in _sql98.lower() and "ncc_bao_gia" in _sql98 and "'ncc_da_nhap'" in _sql98)
 try:
@@ -75,6 +86,37 @@ TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1
              "part|chua|line": 2, "line|chua|process": 2, "process|chua|work_station": 2,
              "work_station|chua|equipment": 1, "material|bom_con|material": 2, "po|po_tren_line|line": 1,
              "po|po_lam_model|material": 1, "partner|ncc_da_nhap|material": 1}
+
+
+# B36: [so canh, co first_date, co last_date] theo "nha may|rel"
+TMS_TIME = {"FAC01|chua": [13, 13, 1], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tren_line": [1, 1, 1],
+            "FAC01|po_lam_model": [1, 1, 1], "FAC01|ncc_da_nhap": [1, 1, 1]}
+DJVN_TIME = {"DJVN1|chua": [3, 3, 0], "DJVN1|po_tren_line": [2, 2, 2], "DJVN1|po_lam_model": [2, 2, 2],
+             "DJVN1|ncc_da_nhap": [1, 1, 1]}
+_TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
+                "t_md_work_station", "t_md_equipment_id")
+
+
+def fix_dates(qt, qd):
+    """Moc co dinh (insert mac dinh now() cho cot timestamp NOT NULL -> ngay chay test, khong so duoc)."""
+    for q in (qt, qd):
+        q("; ".join("UPDATE public.%s SET i_dte_log_i = '2026-01-10 08:00', i_dte_log_u = '2026-01-10 08:00'" % t
+                    for t in _TREE_TABLES))
+    qt("UPDATE public.t_md_factory SET i_dte_log_i = '2025-12-01 10:00'; "
+       "UPDATE public.t_md_plant SET i_dte_log_i = '2026-01-05 09:00' WHERE plant_id = 1; "
+       "UPDATE public.t_md_plant SET i_dte_log_i = '2025-11-01 08:00', i_dte_log_u = '2026-03-15 23:30' "
+       "WHERE plant_id = 2; "
+       "UPDATE public.t_md_team SET i_dte_log_i = '2026-02-01 00:00', i_dte_log_u = '2026-02-01 00:00' WHERE team_id = 2; "
+       "UPDATE public.t_md_line SET i_dte_log_u = '2026-06-01 10:00' WHERE line_id = 2; "
+       # bay: ngay trai phang va valid_from cua dong model KHONG phai ngay hieu luc cap cha-con
+       "UPDATE public.t_md_flatting_bom SET i_dte_log_i = '2020-01-01 00:00'; "
+       "UPDATE public.t_md_bom SET i_valid_from = '2019-01-01'; "
+       "UPDATE public.t_md_flatting_bom SET i_valid_from = CASE i_bom_id WHEN 60 THEN '2026-02-01' "
+       "WHEN 61 THEN '2025-10-05' WHEN 62 THEN 'abc' WHEN 64 THEN '46083' WHEN 63 THEN '2026-02-30' END; "
+       "UPDATE public.t_md_production_order SET i_actual_start_time = '2026-09-15 22:00', "
+       "i_actual_end_time = '2026-09-20 06:00' WHERE i_prod_order_id = 500")
+    qd("UPDATE public.t_md_production_order SET i_actual_start_time = '2026-09-18 07:00', i_actual_end_time = NULL "
+       "WHERE i_prod_order_id = 500")
 
 
 def seed_tms(T):
@@ -164,6 +206,7 @@ def docker_part():
         T, D = got
         seed_tms(T)
         seed_djvn(D)
+        fix_dates(T.q, D.q)
         bc.build_db(DB, "FAC01")
         bc.build_db(DJVN, "DJVN1")
         q = T.q
@@ -187,6 +230,38 @@ def docker_part():
                                       "po|po_tren_line|line": 2, "po|po_lam_model|material": 2,
                                       "partner|ncc_da_nhap|material": 1})
         check("main --check hai nguon -> 0", bc.main(["--check"]) == 0)
+        # ---- B36: moc thoi gian
+        check("TMS ty le co ngay theo rel %s" % st.get("kg_time"), st.get("kg_time") == TMS_TIME)
+        check("DJVN ty le co ngay theo rel %s" % std.get("kg_time"), std.get("kg_time") == DJVN_TIME)
+        _tk = q("SELECT string_agg(DISTINCT rel || ':' || time_kind, ',' ORDER BY rel || ':' || time_kind) "
+                "FROM mes_core.kg_edge")
+        check("time_kind theo rel %s" % _tk, _tk == ["bom_con:hieu_luc,chua:hieu_luc,ncc_da_nhap:su_kien,"
+                                                     "po_lam_model:su_kien,po_tren_line:su_kien"])
+        _tree = q("SELECT string_agg(concat_ws(':', src_type, src_id, dst_type, dst_id, first_date, "
+                  "coalesce(last_date::text, '-')), ',' ORDER BY src_type, src_id, dst_type, dst_id) FROM mes_core.kg_edge "
+                  "WHERE rel = 'chua' AND (src_type, dst_type) IN (('factory', 'plant'), ('plant', 'team'), "
+                  "('part', 'line'))")
+        # plant 1 tao sau factory -> ngay plant; plant 2 tao TRUOC factory -> ngay factory (greatest), DELETED sua
+        # 23:30 -> last dung ngay do (khong +7 gio); team 2 DELETED nhung u = i -> last NULL; line 2 HIDDEN sua sau
+        # -> last NULL (chi DELETED moi het hieu luc)
+        check("canh cay: first = ngay tao muon hon, last chi khi con DELETED va u > i %s" % _tree,
+              _tree == ["factory:1:plant:1:2026-01-05:-,factory:1:plant:2:2025-12-01:2026-03-15,"
+                        "part:1:line:1:2026-01-10:-,part:1:line:2:2026-01-10:-,plant:1:team:1:2026-01-10:-,"
+                        "plant:2:team:2:2026-02-01:-"])
+        _bom = q("SELECT string_agg(concat_ws(':', src_id, dst_id, coalesce(first_date::text, '-'), "
+                 "coalesce(last_date::text, '-')), ',' ORDER BY src_id) FROM mes_core.kg_edge WHERE rel = 'bom_con'")
+        # 40->42: valid_from 2026-02-01 / 2025-10-05 -> min; 42->43: 'abc' + '46083' -> NULL (khong lay dte_log_i
+        # 2020-01-01 cua flatting, khong lay valid_from 2019-01-01 cua t_md_bom)
+        check("bom_con first = min(valid_from) an toan, rac -> NULL %s" % _bom, _bom == ["40:42:2025-10-05:-,42:43:-:-"])
+        _po = q("SELECT string_agg(concat_ws(':', rel, src_id, first_date, last_date), ',' ORDER BY rel, src_id) "
+                "FROM mes_core.kg_edge WHERE src_type = 'po'")
+        check("TMS PO 500: bat dau that 15/09 truoc ke hoach 17/09, ket thuc 20/09 %s" % _po,
+              _po == ["po_lam_model:500:2026-09-15:2026-09-20,po_tren_line:500:2026-09-15:2026-09-20"])
+        _pod = D.q("SELECT string_agg(concat_ws(':', rel, src_id, first_date, last_date), ',' ORDER BY rel, src_id) "
+                   "FROM mes_core.kg_edge WHERE src_type = 'po'")
+        check("DJVN PO 500 ke hoach 17/09 bat dau 18/09 chua xong; PO 501 chua chay -> 17/09 ca hai %s" % _pod,
+              _pod == ["po_lam_model:500:2026-09-17:2026-09-18,po_lam_model:501:2026-09-17:2026-09-17,"
+                       "po_tren_line:500:2026-09-17:2026-09-18,po_tren_line:501:2026-09-17:2026-09-17"])
         row = lambda sql: q(sql)  # noqa: E731
         check("bom 40 -> 42: n_rows 2 top model, bom_level 1; 42 -> 43: n_rows 1, level 2 %s"
               % row("SELECT string_agg(concat_ws(':', src_id, dst_id, n_rows, bom_level), ',' ORDER BY src_id) "
@@ -232,7 +307,7 @@ def docker_part():
         mut("xoa canh bom 40 -> 42",
             "DELETE FROM mes_core.kg_edge WHERE rel = 'bom_con' AND src_id = 40",
             "INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'material', 40, 'bom_con', 'material', 42, 2, "
-            "NULL, NULL, 1)",
+            "'2025-10-05', NULL, 'hieu_luc', 1)",
             ["kg_edge material bom_con material 1 canh != 2", "kg_edge lech phep tinh lai doc lap"], full=True)
         mut("sua dst canh PO -> line 999",
             "UPDATE mes_core.kg_edge SET dst_id = 999 WHERE rel = 'po_tren_line'",
@@ -247,14 +322,19 @@ def docker_part():
             "UPDATE mes_core.kg_node SET code = 'M1' WHERE node_type = 'material' AND node_id = 41",
             ["kg_node lech phep tinh lai doc lap (l:t:i:c:nm:st): 1 dong chi co o core"])
         mut("canh quan he la + canh gay",
-            "INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'line', 1, 'la', 'line', 2, 1, NULL, NULL, NULL), "
-            "('FAC01', 'danh_muc', 'line', 1, 'chua', 'process', NULL, 1, NULL, NULL, NULL)",
+            "INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'line', 1, 'la', 'line', 2, 1, NULL, NULL, NULL, "
+            "NULL), ('FAC01', 'danh_muc', 'line', 1, 'chua', 'process', NULL, 1, '2026-01-10', NULL, 'hieu_luc', NULL)",
             "DELETE FROM mes_core.kg_edge WHERE rel = 'la' OR dst_id IS NULL",
             ["kg_edge quan he la line la line", "kg_edge 1 canh gay"])
         mut("sua ngay nhap dau cua ncc_da_nhap",
             "UPDATE mes_core.kg_edge SET first_date = '2026-09-02' WHERE rel = 'ncc_da_nhap'",
             "UPDATE mes_core.kg_edge SET first_date = '2026-09-01' WHERE rel = 'ncc_da_nhap'",
             ["kg_edge lech phep tinh lai doc lap"])
+        mut("PO mat first_date",
+            "UPDATE mes_core.kg_edge SET first_date = NULL WHERE rel = 'po_tren_line'",
+            "UPDATE mes_core.kg_edge SET first_date = '2026-09-15' WHERE rel = 'po_tren_line'",
+            ["kg_edge FAC01 po_tren_line: 1/1 canh su kien thieu first_date/last_date",
+             "kg_edge lech phep tinh lai doc lap"])
 
         # ---- id trung trong bang goc: dung van xong (khong UNIQUE — mot dong danh muc khong duoc chan ca mes_core),
         # --check SAI trung khoa nut

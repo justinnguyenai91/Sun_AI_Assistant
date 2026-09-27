@@ -7,6 +7,9 @@ Nhom ca:
   * dot bien tay tren mes_core (--check phai SAI);
   * dot bien core_98_kg.sql (ban sao trong mkdtemp, build_db(sql_dir=...)) -> --check phai SAI;
   * walk_sql: vong BOM khong treo, khong nhay nha may, 0 buoc, chuoi loai nut co dau nhay.
+  * B36 moc thoi gian: valid_from rac ('abc', '2026-02-30', '46083') dung xong ra NULL; dot bien tay (PO mat ngay,
+    dao first/last, doi time_kind, gan last cho canh cay con RUNNING) va dot bien SQL (PO chi ngay ke hoach, cay chi
+    ngay cha, bom max thay min, bo dieu kien u > i) -> SAI; rel moi chua khai KG_REL_TIME -> SAI.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
 Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
@@ -295,6 +298,28 @@ def seed_tms(T):
     res(8120, 812, "2026-09-02")
 
 
+_TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
+                "t_md_work_station", "t_md_equipment_id")
+
+
+def seed_dates(T):
+    """B36: moc co dinh (insert mac dinh now() cho timestamp NOT NULL). Tram 105 DELETED sua TRUOC tao, 106 DELETED
+    sua sau tao; process 10 tao sau line 1; PO 500 chay som hon ke hoach; valid_from rac tren ba cap BOM."""
+    ins = T.ins
+    ins("t_md_work_station", workstation_id=105, process_id=10, i_code="W5", i_name="w105", i_state="DELETED",
+        i_dte_log_i="2026-01-10 08:00", i_dte_log_u="2025-01-01 08:00")
+    ins("t_md_work_station", workstation_id=106, process_id=10, i_code="W6", i_name="w106", i_state="DELETED",
+        i_dte_log_i="2026-01-10 08:00", i_dte_log_u="2026-04-04 20:00")
+    T.q("; ".join("UPDATE public.%s SET i_dte_log_i = '2026-01-10 08:00', i_dte_log_u = '2026-01-10 08:00' "
+                  "WHERE NOT (%s)" % (t, "workstation_id IN (105, 106)" if t == "t_md_work_station" else "false")
+                  for t in _TREE_TABLES))
+    T.q("UPDATE public.t_md_process SET i_dte_log_i = '2026-02-02 08:00' WHERE process_id = 10; "
+        "UPDATE public.t_md_production_order SET i_actual_start_time = '2026-09-16 10:00', "
+        "i_actual_end_time = '2026-09-19 18:00' WHERE i_prod_order_id = 500; "
+        "UPDATE public.t_md_flatting_bom SET i_valid_from = CASE i_bom_id WHEN 70 THEN 'abc' WHEN 71 THEN '2026-02-30' "
+        "WHEN 72 THEN '46083' WHEN 73 THEN '2026-03-01' WHEN 74 THEN ' 2025-07-07 ' WHEN 75 THEN '2026-01-01' END")
+
+
 def mutated_sql_dir(root, name, old, new, count=1):
     d = os.path.join(root, "sql_" + name)
     shutil.copytree(bc.SQL_DIR, d)
@@ -317,6 +342,7 @@ def docker_part():
             return
         T, D = got
         seed_tms(T)
+        seed_dates(T)
         bc.build_db(DB, "FAC01")
         q = T.q
 
@@ -341,6 +367,20 @@ def docker_part():
         p13 = q("SELECT count(*) FROM mes_core.kg_edge WHERE dst_type = 'process' AND dst_id = 13")
         check("process 13 tro line FAC02: khong canh %s" % p13, p13 == ["0"])
         base_edges = st.get("kg_edges")
+        # ---- B36: valid_from rac -> NULL, dung xong, --check khong chan (da sach o tren)
+        bd = q("SELECT string_agg(concat_ws(':', src_id, dst_id, coalesce(first_date::text, '-')), ',' "
+               "ORDER BY src_id, dst_id) FROM mes_core.kg_edge WHERE rel = 'bom_con'")
+        check("valid_from 'abc' / '2026-02-30' / '46083' -> NULL; ' 2025-07-07 ' la min cua 40->42 %s" % bd,
+              bd == ["40:41:-,40:42:2025-07-07,41:40:-,43:43:-"])
+        kt = st.get("kg_time") or {}
+        check("bom_con 1/4 co first_date, khong chan %s" % kt.get("FAC01|bom_con"), kt.get("FAC01|bom_con") == [4, 1, 0])
+        ws = q("SELECT string_agg(concat_ws(':', dst_id, first_date, coalesce(last_date::text, '-')), ',' "
+               "ORDER BY dst_id) FROM mes_core.kg_edge WHERE rel = 'chua' AND src_type = 'process' AND src_id = 10")
+        check("tram 100 RUNNING / 105 DELETED sua truoc tao / 106 DELETED: last chi o 106; first = ngay process 10 %s"
+              % ws, ws == ["100:2026-02-02:-,105:2026-02-02:-,106:2026-02-02:2026-04-04"])
+        po5 = q("SELECT string_agg(DISTINCT concat_ws(':', first_date, last_date), ',') FROM mes_core.kg_edge "
+                "WHERE src_type = 'po' AND src_id = 500")
+        check("PO 500: bat dau 16/09 truoc ke hoach 17/09, xong 19/09 %s" % po5, po5 == ["2026-09-16:2026-09-19"])
 
         # ---- dot bien tay tren mes_core
         def mut(name, bad, fix, *wants):
@@ -388,6 +428,56 @@ def docker_part():
             "UPDATE mes_core.kg_node SET factory = 'DJVN1' WHERE node_type = 'po' AND node_id = 504",
             "UPDATE mes_core.kg_node SET factory = 'FAC01' WHERE node_type = 'po' AND node_id = 504",
             "kg_node")
+        # B36: moc thoi gian
+        mut("PO mat first_date",
+            "UPDATE mes_core.kg_edge SET first_date = NULL WHERE rel = 'po_lam_model' AND src_id = 500",
+            "UPDATE mes_core.kg_edge SET first_date = '2026-09-16' WHERE rel = 'po_lam_model' AND src_id = 500",
+            "kg_edge FAC01 po_lam_model: 1/1 canh su kien thieu first_date/last_date")
+        mut("dao first/last cua PO",
+            "UPDATE mes_core.kg_edge SET first_date = last_date, last_date = first_date WHERE rel = 'po_tren_line'",
+            "UPDATE mes_core.kg_edge SET first_date = last_date, last_date = first_date WHERE rel = 'po_tren_line'",
+            "kg_edge FAC01 po_tren_line: 1 canh last_date < first_date", "kg_edge lech phep tinh lai doc lap")
+        mut("time_kind su_kien -> hieu_luc",
+            "UPDATE mes_core.kg_edge SET time_kind = 'hieu_luc' WHERE rel = 'po_tren_line'",
+            "UPDATE mes_core.kg_edge SET time_kind = 'su_kien' WHERE rel = 'po_tren_line'",
+            "kg_edge FAC01 po_tren_line: 1 canh time_kind la hieu_luc (khai su_kien)",
+            "kg_edge lech phep tinh lai doc lap")
+        mut("ncc mat last_date (su kien)",
+            "UPDATE mes_core.kg_edge SET last_date = NULL WHERE rel = 'ncc_da_nhap'",
+            "UPDATE mes_core.kg_edge SET last_date = '2026-01-01' WHERE rel = 'ncc_da_nhap'",
+            "kg_edge FAC01 ncc_da_nhap: 1/1 canh su kien thieu")
+        mut("gan last cho canh cay con RUNNING (tram 100)",
+            "UPDATE mes_core.kg_edge SET last_date = '2026-05-05' WHERE rel = 'chua' AND dst_type = 'work_station' "
+            "AND dst_id = 100",
+            "UPDATE mes_core.kg_edge SET last_date = NULL WHERE rel = 'chua' AND dst_type = 'work_station' "
+            "AND dst_id = 100",
+            "kg_edge lech phep tinh lai doc lap")
+        mut("canh cay last < first",
+            "UPDATE mes_core.kg_edge SET last_date = '2026-01-01' WHERE rel = 'chua' AND dst_type = 'work_station' "
+            "AND dst_id = 106",
+            "UPDATE mes_core.kg_edge SET last_date = '2026-04-04' WHERE rel = 'chua' AND dst_type = 'work_station' "
+            "AND dst_id = 106",
+            "kg_edge FAC01 chua: 1 canh last_date < first_date")
+        # khai bao: rel moi quen khai KG_REL_TIME; rel cu bi rut khoi KG_REL_TIME
+        _rels, _rt = bc.KG_RELS, dict(bc.KG_REL_TIME)
+        try:
+            bc.KG_RELS = _rels + (("po", "po_moi", "line"),)
+            e = bc._check_kg(DB, {})
+            check("them rel po_moi vao KG_RELS khong khai KG_REL_TIME -> SAI %s" % e,
+                  has(e, "kg_edge quan he po_moi chua khai loai moc thoi gian (KG_REL_TIME)"))
+            bc.KG_RELS = _rels
+            del bc.KG_REL_TIME["bom_con"]
+            e = bc._check_kg(DB, {})
+            check("rut bom_con khoi KG_REL_TIME -> SAI %s" % e,
+                  has(e, "kg_edge quan he bom_con chua khai", "kg_edge lech phep tinh lai doc lap"))
+            bc.KG_REL_TIME["bom_con"] = "tuy_y"
+            e = bc._check_kg(DB, {})
+            check("KG_REL_TIME loai la -> SAI %s" % e, has(e, "kg_edge quan he bom_con khai loai moc la 'tuy_y'"))
+        finally:
+            bc.KG_RELS = _rels
+            bc.KG_REL_TIME.clear()
+            bc.KG_REL_TIME.update(_rt)
+        check("tra lai khai bao -> sach", bc._check_kg(DB, {}) == [])
         mut("canh mang factory DJVN1 trong DB TMS",
             "UPDATE mes_core.kg_edge SET factory = 'DJVN1' WHERE rel = 'ncc_da_nhap'",
             "UPDATE mes_core.kg_edge SET factory = 'FAC01' WHERE rel = 'ncc_da_nhap'",
@@ -409,15 +499,30 @@ def docker_part():
              "material_code::text, material_code::text", ("kg_node lech phep tinh lai doc lap",)),
             ("bo nut doi tac", "SELECT 'partner', partner_id::bigint", "SELECT 'partner', partner_id::bigint WHERE false AND",
              ()),
+            # B36
+            ("PO chi ngay ke hoach", "least(o.plan_date, o.actual_start::date)", "o.plan_date",
+             ("kg_edge lech phep tinh lai doc lap",), 2),
+            ("cay chi ngay cha", "greatest(c.i_dte_log_i, p.i_dte_log_i)::date", "p.i_dte_log_i::date",
+             ("kg_edge lech phep tinh lai doc lap",), 8),
+            ("bom max thay min valid_from", "min(f.valid_from)", "max(f.valid_from)",
+             ("kg_edge lech phep tinh lai doc lap",)),
+            ("bo dieu kien u > i", "c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i", "c.i_state = 'DELETED'",
+             ("kg_edge lech phep tinh lai doc lap", "kg_edge FAC01 chua: 1 canh last_date < first_date"), 8),
+            ("PO time_kind hieu_luc", "'su_kien', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
+             "'hieu_luc', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
+             ("kg_edge FAC01 po_tren_line: 1 canh time_kind la hieu_luc (khai su_kien)",)),
+            ("ncc bo ngay (su kien thieu)", "count(*), min(m.date),\n           max(m.date), 'su_kien'",
+             "count(*), NULL::date,\n           max(m.date), 'su_kien'",
+             ("kg_edge FAC01 ncc_da_nhap: 1/1 canh su kien thieu",)),
         ]
-        for name, old, new, wants in smut:
+        for name, old, new, wants, *cnt in smut:
             if name == "bo nut doi tac":
                 # thay bang cach them WHERE false vao nhanh partner
                 old = ("SELECT 'partner', partner_id::bigint, partner_code::text, national_name::text, state::text\n"
                        "    FROM mes_core_new.dim_partner")
                 new = old + " WHERE false"
                 wants = ("kg_node partner 0 nut != bang nguon 1 dong", "canh tro nut khong ton tai")
-            d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new)
+            d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new, *cnt)
             if d is None:
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue

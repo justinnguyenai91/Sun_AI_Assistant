@@ -13,6 +13,14 @@
 --    duoc (process mo coi, may khong gan tram) van la nut, chi khong co canh.
 --  * layer = 'danh_muc' cho ca hai bang (G10.1). Canh ncc_da_nhap cung o lop nay nhung la SUY tu nhap mua (xem duoi).
 --  * n_rows = so dong nguon dung sau canh (cay/PO: 1; bom_con: so top model; ncc_da_nhap: so lan nhap mua).
+--  * B36: MOI canh co time_kind + first_date / last_date de hoi "LUC DO cai gi noi voi cai gi":
+--      - 'su_kien' (po_tren_line, po_lam_model, ncc_da_nhap): ngay cua su kien — BAT BUOC du ca hai moc, first <= last
+--        (--check chan canh thieu).
+--      - 'hieu_luc' (chua, bom_con): khoang hieu luc cua danh muc. first_date tu du lieu (NULL chi khi raw rac);
+--        last_date NULL = con hieu luc HOAC da xoa ma MES khong de lai ngay xoa -> phan biet bang kg_node.state cua
+--        nut con, KHONG doan.
+--    dte_log cua MES ghi gio dia phuong (cung dong ho i_scan_time: do 27/09 lech 0 gio, ca dem sau 0h tinh ngay truoc)
+--    -> ::date thang, khong +7 gio.
 
 -- Nut. Cay to chuc doc thang public.t_md_* (chi id / ma / ten / trang thai — t_md_factory con co thue, dien thoai,
 -- dia chi: khong lay); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
@@ -78,43 +86,70 @@ SELECT :'factory'::text   AS factory,
        e.n_rows,
        e.first_date,
        e.last_date,
+       e.time_kind,
        e.bom_level
 FROM (
-    -- Cay to chuc: moi con noi duoc cha dung mot canh 'chua' (cha chua con), noi theo (id, *_factory_code)
+    -- Cay to chuc: moi con noi duoc cha dung mot canh 'chua' (cha chua con), noi theo (id, *_factory_code).
+    -- Hieu luc: first = ngay tao muon hon cua hai dau (canh khong the co truoc ca hai nut). Gioi han: dte_log_i la ngay
+    -- TAO dong, khong phai ngay gan vao cha — con doi cha sau nay thi first van la ngay tao (MES khong luu lich su cha).
+    -- last = ngay sua cuoi CHI khi con DELETED va sua sau tao: MES xoa mem = sua i_state, nen dte_log_u luc do la ngay
+    -- xoa. Con RUNNING/HIDDEN thi dte_log_u chi la lan sua gan nhat, khong phai ngay het hieu luc -> NULL.
     SELECT 'factory'::text AS src_type, p.factory_id::bigint AS src_id, 'chua'::text AS rel, 'plant'::text AS dst_type,
-           c.plant_id::bigint AS dst_id, 1::bigint AS n_rows, NULL::date AS first_date, NULL::date AS last_date,
-           NULL::integer AS bom_level
+           c.plant_id::bigint AS dst_id, 1::bigint AS n_rows,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date AS first_date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END AS last_date,
+           'hieu_luc'::text AS time_kind, NULL::integer AS bom_level
     FROM public.t_md_plant c
     JOIN public.t_md_factory p ON p.factory_id = c.factory_id AND p.i_factory_code = c.factory_i_factory_code
     UNION ALL
-    SELECT 'plant', p.plant_id::bigint, 'chua', 'team', c.team_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'plant', p.plant_id::bigint, 'chua', 'team', c.team_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_team c
     JOIN public.t_md_plant p ON p.plant_id = c.plant_id AND p.i_factory_code = c.plant_i_factory_code
     UNION ALL
-    SELECT 'team', p.team_id::bigint, 'chua', 'group', c.group_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'team', p.team_id::bigint, 'chua', 'group', c.group_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_group c
     JOIN public.t_md_team p ON p.team_id = c.team_id AND p.i_factory_code = c.team_i_factory_code
     UNION ALL
-    SELECT 'group', p.group_id::bigint, 'chua', 'part', c.part_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'group', p.group_id::bigint, 'chua', 'part', c.part_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_part c
     JOIN public.t_md_group p ON p.group_id = c.group_id AND p.i_factory_code = c.group_i_factory_code
     UNION ALL
-    SELECT 'part', p.part_id::bigint, 'chua', 'line', c.line_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'part', p.part_id::bigint, 'chua', 'line', c.line_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_line c
     JOIN public.t_md_part p ON p.part_id = c.part_id AND p.i_factory_code = c.part_i_factory_code
     UNION ALL
     -- process tro line nha may khac (DJVN 1 dong DELETED) khong noi duoc -> khong canh, van la nut
-    SELECT 'line', p.line_id::bigint, 'chua', 'process', c.process_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'line', p.line_id::bigint, 'chua', 'process', c.process_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_process c
     JOIN public.t_md_line p ON p.line_id = c.line_id AND p.i_factory_code = c.line_i_factory_code
     UNION ALL
-    SELECT 'process', p.process_id::bigint, 'chua', 'work_station', c.workstation_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'process', p.process_id::bigint, 'chua', 'work_station', c.workstation_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_work_station c
     JOIN public.t_md_process p ON p.process_id = c.process_id AND p.i_factory_code = c.pr_i_factory_code
     UNION ALL
     -- May gan vao tram (cot tram cua t_md_equipment_id); may khong gan tram chi la nut
-    SELECT 'work_station', p.workstation_id::bigint, 'chua', 'equipment', c.i_equipment_id_id::bigint, 1, NULL, NULL,
-           NULL
+    SELECT 'work_station', p.workstation_id::bigint, 'chua', 'equipment', c.i_equipment_id_id::bigint, 1,
+           greatest(c.i_dte_log_i, p.i_dte_log_i)::date,
+           CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END,
+           'hieu_luc', NULL
     FROM public.t_md_equipment_id c
     JOIN public.t_md_work_station p
       ON p.workstation_id = c.i_equipment_workstation_id AND p.i_factory_code = c.workstation_i_factory_code
@@ -122,19 +157,37 @@ FROM (
     -- BOM: mot cap cha -> con co the lap o nhieu top model (BOM da trai phang) -> MOT canh, n_rows = so top model,
     -- bom_level = level nho nhat. Chi cap noi duoc ca hai vat tu (parent_code / child_code cua dim_bom da noi theo
     -- id + nha may). Khong loc trang thai dong BOM (dim_bom giu moi dong; raw 26/09: 0 dong DELETED ca hai nha may).
+    -- Hieu luc: first = i_valid_from SOM NHAT cua cac dong trai phang (cap nay co tu khi top model dau tien co no).
+    -- i_valid_from la chuoi -> chi ep kieu khi dung dang VA la ngay co that; rac -> NULL, khong lam hong ca lan dung.
+    -- KHONG dung t_md_bom.i_valid_from (dong model, khong phai cap cha-con) hay flatting_bom.i_dte_log_i (ngay MES
+    -- trai phang lai, khong phai ngay hieu luc). last NULL: MES khong ghi valid_to cho dong trai phang.
+    -- valid_from khong co trong dim_bom -> noi lai theo i_bom_id (duy nhat: raw 26/09 738/738 TMS, 11.601/11.601 DJVN;
+    -- id trung da la loi --check cua dim_bom).
     SELECT 'material', b.parent_material_id::bigint, 'bom_con', 'material', b.child_material_id::bigint,
-           count(DISTINCT b.top_material_id), NULL, NULL, min(b.level)::integer
+           count(DISTINCT b.top_material_id), min(f.valid_from), NULL, 'hieu_luc', min(b.level)::integer
     FROM mes_core_new.dim_bom b
+    LEFT JOIN (SELECT x.i_bom_id,
+                      CASE WHEN btrim(x.i_valid_from) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                                AND pg_input_is_valid(btrim(x.i_valid_from), 'date')
+                           THEN btrim(x.i_valid_from)::date END AS valid_from
+               FROM public.t_md_flatting_bom x) f ON f.i_bom_id = b.bom_id
     WHERE b.parent_code IS NOT NULL AND b.child_code IS NOT NULL
     GROUP BY b.parent_material_id, b.child_material_id
     UNION ALL
-    -- PO chay tren line: line_code co nghia la line noi duoc (id + nha may) trong core_20
-    SELECT 'po', o.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1, NULL, NULL, NULL
+    -- PO: su kien. first = moc SOM NHAT trong (ngay ke hoach, ngay bat dau thuc te), last = moc MUON NHAT trong (ke hoach,
+    -- bat dau, ket thuc thuc te). least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
+    -- chay som hon ke hoach van mo tu ngay chay that. plan_date NULL -> first/last co the NULL -> --check chan (raw
+    -- 26/09: 0 PO khong co plan_date ca hai nha may).
+    SELECT 'po', o.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1,
+           least(o.plan_date, o.actual_start::date),
+           greatest(o.plan_date, o.actual_start::date, o.actual_end::date), 'su_kien', NULL
     FROM mes_core_new.fact_production_order o
     WHERE o.line_code IS NOT NULL
     UNION ALL
     -- PO lam model: model = vat tu cha cua dong t_md_bom ma PO tro toi (core_20), model_code co nghia la noi duoc
-    SELECT 'po', o.po_id::bigint, 'po_lam_model', 'material', o.model_material_id::bigint, 1, NULL, NULL, NULL
+    SELECT 'po', o.po_id::bigint, 'po_lam_model', 'material', o.model_material_id::bigint, 1,
+           least(o.plan_date, o.actual_start::date),
+           greatest(o.plan_date, o.actual_start::date, o.actual_end::date), 'su_kien', NULL
     FROM mes_core_new.fact_production_order o
     WHERE o.model_code IS NOT NULL
     UNION ALL
@@ -143,8 +196,9 @@ FROM (
     -- "da tung nhap", khong phai "duoc phep cung cap". Mot canh = co it nhat mot lan nhap mua (fact_stock_move kind
     -- 'GR', move_type 'purchase': da bo DELETED + moc go-live DJVN) vat tu do tu NCC do.
     -- n_rows = so lan nhap, first/last_date = ngay nhap dau / cuoi (ngay NULL khong tinh vao hai moc).
+    -- Su kien: cap chi co lan nhap khong ngay thi first/last NULL -> --check chan (khong doan ngay).
     SELECT 'partner', m.partner_id::bigint, 'ncc_da_nhap', 'material', m.material_id::bigint, count(*), min(m.date),
-           max(m.date), NULL
+           max(m.date), 'su_kien', NULL
     FROM mes_core_new.fact_stock_move m
     WHERE m.kind = 'GR' AND m.move_type = 'purchase' AND m.partner_id IS NOT NULL AND m.material_code IS NOT NULL
     GROUP BY m.partner_id, m.material_id

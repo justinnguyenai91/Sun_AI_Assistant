@@ -549,7 +549,13 @@ KG_TREE_REL = "chua"
 KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (
     ("material", "bom_con", "material"), ("po", "po_tren_line", "line"), ("po", "po_lam_model", "material"),
     ("partner", "ncc_da_nhap", "material"))
-ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TABLES
+# B36: loai moc thoi gian cua TUNG rel, khai tuong minh: rel moi trong KG_RELS ma quen khai -> --check SAI (khong duoc
+# lot khoi phep kiem ngay chi vi quen them ten). 'su_kien' = ngay cua su kien, bat buoc du first_date + last_date;
+# 'hieu_luc' = khoang hieu luc danh muc, first tu du lieu, last NULL = con hieu luc hoac xoa khong ro ngay.
+KG_TIME_KINDS = ("su_kien", "hieu_luc")
+KG_REL_TIME = {KG_TREE_REL: "hieu_luc", "bom_con": "hieu_luc", "po_tren_line": "su_kien", "po_lam_model": "su_kien",
+               "ncc_da_nhap": "su_kien"}
+ALL_TABLES =DIM_TABLES + FACT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
 # chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
 # GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
@@ -795,6 +801,8 @@ EXPECTED_TYPES = {
     "kg_edge.n_rows": frozenset({"bigint"}),
     "kg_edge.first_date": frozenset({"date"}),
     "kg_edge.last_date": frozenset({"date"}),
+    # B36: so voi KG_REL_TIME bang chuoi -> phai la text (varchar/char so sanh van dung nhung la dau hieu SQL doi)
+    "kg_edge.time_kind": frozenset({"text"}),
     "kg_edge.bom_level": frozenset({"integer"}),
 }
 
@@ -4006,7 +4014,12 @@ def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
 
 # ----------------------------------------------------------------------------- graph danh muc (B06)
 _KG_NODE_COLS = "l, t, i, c, nm, st"
-_KG_EDGE_COLS = "l, st, si, r, dt, di, n, d0, d1, lv"
+_KG_EDGE_COLS = "l, st, si, r, dt, di, n, d0, d1, tk, lv"
+
+
+def _kg_tk(rel: str) -> str:
+    # rel chua khai KG_REL_TIME -> NULL: EXCEPT lech voi core va _check_kg bao rieng, khong KeyError giua --check
+    return "%s::text" % lr._lit(KG_REL_TIME[rel]) if rel in KG_REL_TIME else "NULL::text"
 
 
 def _kg_node_keys_sql() -> str:
@@ -4036,33 +4049,48 @@ def _kg_edge_keys_sql() -> str:
     model_code cua fact_production_order), NCC -> vat tu tu dong nhap cua fact_stock_move noi lai ke hoach -> ke hoach
     mua -> t_partner_code / t_md_material_master (core_98: partner_id / material_id / move_type cua fact_stock_move).
     Ngay nhap lay cot date cua fact_stock_move (_check_move da so voi raw). EXCEPT ALL hai chieu tren moi cot; kem so
-    canh theo (nguon, rel, dich) o core ('k|') va tinh lai ('r|')."""
+    canh theo (nguon, rel, dich) o core ('k|') va tinh lai ('r|').
+    B36 — moc thoi gian tinh lai tu public.*, KHONG qua cot cua core: cay = ngay tao muon hon cua con va cha (cha doc
+    bang truy van con, core_98 JOIN) + ngay sua cuoi khi con DELETED va sua sau tao; bom_con = valid_from som nhat
+    cua cac dong trai phang (ep kieu an toan dang SIMILAR TO, core_98 dung ~); PO = i_plan_date / i_actual_* cua
+    t_md_production_order (core_98 doc cot da doi ten cua fact_production_order); time_kind tu KG_REL_TIME."""
     mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
     parts = []
     for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:
         parts.append("SELECT {pt}::text AS st, x.{pid}::bigint AS si, {rel}::text AS r, {ct}::text AS dt, "
-                     "x.{cid}::bigint AS di, 1::bigint AS n, NULL::date AS d0, NULL::date AS d1, NULL::integer AS lv "
+                     "x.{cid}::bigint AS di, 1::bigint AS n, "
+                     "greatest(x.i_dte_log_i, (SELECT max(y.i_dte_log_i) FROM public.{ptab} y "
+                     "WHERE (y.{ppk}, y.i_factory_code) = (x.{pid}, x.{pfc})))::date AS d0, "
+                     "CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i THEN x.i_dte_log_u::date "
+                     "END AS d1, {tk} AS tk, NULL::integer AS lv "
                      "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.i_factory_code FROM public.{ptab} y)"
                      .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(KG_TREE_REL), pid=c_pid, pfc=c_pfc, cid=c_id,
-                             ctab=c_tab, ptab=p_tab, ppk=p_id))
+                             ctab=c_tab, ptab=p_tab, ppk=p_id, tk=_kg_tk(KG_TREE_REL)))
+    # _claim_date_ok: dung dang YYYY-MM-DD VA la ngay co that; truyen qua tham so format (chuoi co {4} khong bi doc lai)
     parts.append("SELECT 'material', f.material_parent_code_id::bigint, 'bom_con', 'material', "
-                 "f.material_child_code_id::bigint, count(DISTINCT f.material_top_model_code_id), NULL, NULL, "
+                 "f.material_child_code_id::bigint, count(DISTINCT f.material_top_model_code_id), "
+                 "min(CASE WHEN {vok} THEN btrim(f.i_valid_from)::date END), NULL, {tk}, "
                  "min(f.level)::integer FROM public.t_md_flatting_bom f "
                  "WHERE (f.material_parent_code_id, f.parent_factory_code) IN {mm} "
                  "AND (f.material_child_code_id, f.child_factory_code) IN {mm} "
-                 "GROUP BY f.material_parent_code_id, f.material_child_code_id".format(mm=mm))
-    parts.append("SELECT 'po', c.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1, NULL, NULL, NULL "
+                 "GROUP BY f.material_parent_code_id, f.material_child_code_id"
+                 .format(mm=mm, vok=_claim_date_ok("f.i_valid_from"), tk=_kg_tk("bom_con")))
+    # PO: moc som nhat / muon nhat cua (ke hoach, bat dau that[, ket thuc that]); least/greatest bo qua NULL
+    po_d = ("least(o.i_plan_date::date, o.i_actual_start_time::date), "
+            "greatest(o.i_plan_date::date, o.i_actual_start_time::date, o.i_actual_end_time::date)")
+    parts.append("SELECT 'po', c.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1, {d}, {tk}, NULL "
                  "FROM {s}.fact_production_order c JOIN public.t_md_production_order o ON o.i_prod_order_id = c.po_id "
                  "WHERE (o.line_id, o.line_factory_code) IN (SELECT line_id, i_factory_code FROM public.t_md_line)"
-                 .format(s=SCHEMA))
-    parts.append("SELECT 'po', c.po_id::bigint, 'po_lam_model', 'material', b.material_parent_code_id::bigint, 1, NULL, "
-                 "NULL, NULL FROM {s}.fact_production_order c JOIN public.t_md_production_order o "
+                 .format(s=SCHEMA, d=po_d, tk=_kg_tk("po_tren_line")))
+    parts.append("SELECT 'po', c.po_id::bigint, 'po_lam_model', 'material', b.material_parent_code_id::bigint, 1, {d}, "
+                 "{tk}, NULL FROM {s}.fact_production_order c JOIN public.t_md_production_order o "
                  "ON o.i_prod_order_id = c.po_id JOIN public.t_md_bom b "
                  "ON (b.i_bom_id, b.i_factory_code) = (o.model_id, o.model_id_factory_code) "
-                 "WHERE (b.material_parent_code_id, b.parent_factory_code) IN {mm}".format(s=SCHEMA, mm=mm))
+                 "WHERE (b.material_parent_code_id, b.parent_factory_code) IN {mm}"
+                 .format(s=SCHEMA, mm=mm, d=po_d, tk=_kg_tk("po_lam_model")))
     # Nhap MUA = ke hoach co dong o t_md_purchase_gr_plan (khong doc move_type cua core)
     parts.append("SELECT 'partner', pu.supplier_id::bigint, 'ncc_da_nhap', 'material', p.material_id::bigint, count(*), "
-                 "min(m.date), max(m.date), NULL FROM {s}.{mv} m "
+                 "min(m.date), max(m.date), {tk}, NULL FROM {s}.{mv} m "
                  "JOIN public.t_good_receipt_result g ON g.gr_result_id = m.src_id "
                  "JOIN public.t_md_good_receipt_plan p ON (p.i_gr_plan_id, p.i_factory_code) = "
                  "(g.i_gr_plan_id, g.gr_plan_factory_code) "
@@ -4072,12 +4100,12 @@ def _kg_edge_keys_sql() -> str:
                  "AND (pu.supplier_id, pu.supplier_factory_code) IN (SELECT i_partner_code_id, i_factory_code "
                  "FROM public.t_partner_code) "
                  "AND (p.material_id, p.material_factory_code) IN {mm} "
-                 "GROUP BY pu.supplier_id, p.material_id".format(s=SCHEMA, mv=MOVE_TABLE, mm=mm))
+                 "GROUP BY pu.supplier_id, p.material_id".format(s=SCHEMA, mv=MOVE_TABLE, mm=mm, tk=_kg_tk("ncc_da_nhap")))
     return (
         "WITH k AS MATERIALIZED ({k}), "
         "c AS (SELECT layer AS l, src_type AS st, src_id AS si, rel AS r, dst_type AS dt, dst_id AS di, n_rows AS n, "
-        "first_date AS d0, last_date AS d1, bom_level AS lv FROM {s}.{te}), "
-        "w AS (SELECT {layer}::text AS l, st, si, r, dt, di, n, d0, d1, lv FROM k), "
+        "first_date AS d0, last_date AS d1, time_kind AS tk, bom_level AS lv FROM {s}.{te}), "
+        "w AS (SELECT {layer}::text AS l, st, si, r, dt, di, n, d0, d1, tk, lv FROM k), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM w), b AS (SELECT * FROM w EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
@@ -4167,10 +4195,49 @@ def _check_kg(db: str, stats) -> list:
     log.info("  %s.%s %d nut, %s.%s %d canh; lech tinh lai doc lap nut %d/%d, canh %d/%d; canh tro nut khong co %d",
              SCHEMA, KG_NODE_TABLE, sum(n_core.values()), SCHEMA, KG_EDGE_TABLE, sum(e_core.values()), na, nb, ea, eb,
              n_dang)
+    errs.extend(_check_kg_time(db, stats))
     if stats is not None:
         stats.update(kg_nodes=n_core, kg_nodes_src=n_raw, kg_edges=e_core, kg_edges_src=e_raw, kg_node_diff=(na, nb),
                      kg_edge_diff=(ea, eb), kg_broken=(node_bad, edge_bad), kg_dup=(node_dup, edge_dup),
                      kg_dangling=n_dang)
+    return errs
+
+
+def _check_kg_time(db: str, stats) -> list:
+    """B36: moc thoi gian cua canh. Khai bao: moi rel cua KG_RELS phai co trong KG_REL_TIME voi loai hop le. Du lieu,
+    theo (nha may, rel, time_kind): time_kind khac khai bao; canh 'su_kien' thieu first_date hoac last_date (theo khai
+    bao HOAC theo cot cua core — sua mot ben khong lot); last_date < first_date. In % co ngay theo (rel x nha may) de
+    thay canh danh muc nao chua co ngay (khong phai loi: xem docs/kho-du-lieu-MES.md)."""
+    errs = []
+    for rel in sorted({r for _s, r, _d in KG_RELS}):
+        if rel not in KG_REL_TIME:
+            errs.append("%s quan he %s chua khai loai moc thoi gian (KG_REL_TIME)" % (KG_EDGE_TABLE, rel))
+        elif KG_REL_TIME[rel] not in KG_TIME_KINDS:
+            errs.append("%s quan he %s khai loai moc la %r (chi %s)" % (KG_EDGE_TABLE, rel, KG_REL_TIME[rel],
+                                                                      "/".join(KG_TIME_KINDS)))
+    rows = _psql("SELECT concat_ws('|', coalesce(factory, '<NULL>'), coalesce(rel, '<NULL>'), coalesce(time_kind, "
+                 "'<NULL>'), count(*), count(first_date), count(last_date), "
+                 "count(*) FILTER (WHERE first_date IS NULL OR last_date IS NULL), "
+                 "count(*) FILTER (WHERE last_date < first_date)) FROM {s}.{te} GROUP BY factory, rel, time_kind"
+                 .format(s=SCHEMA, te=KG_EDGE_TABLE), db)
+    cover = {}
+    for row in sorted(rows):
+        fac, rel, tk, n, n0, n1, n_miss, n_rev = row.split("|")
+        n, n0, n1, n_miss, n_rev = int(n), int(n0), int(n1), int(n_miss), int(n_rev)
+        want = KG_REL_TIME.get(rel)
+        c = cover.setdefault("%s|%s" % (fac, rel), [0, 0, 0])
+        c[0], c[1], c[2] = c[0] + n, c[1] + n0, c[2] + n1
+        log.info("  %s.%s %s %s (%s): %d canh, first_date %d (%.1f%%), last_date %d (%.1f%%)", SCHEMA, KG_EDGE_TABLE,
+                 fac, rel, tk, n, n0, 100.0 * n0 / n, n1, 100.0 * n1 / n)
+        if tk != want and want is not None:
+            errs.append("%s %s %s: %d canh time_kind la %s (khai %s)" % (KG_EDGE_TABLE, fac, rel, n, tk, want))
+        if n_miss and "su_kien" in (tk, want):
+            errs.append("%s %s %s: %d/%d canh su kien thieu first_date/last_date" % (KG_EDGE_TABLE, fac, rel, n_miss,
+                                                                                   n))
+        if n_rev:
+            errs.append("%s %s %s: %d canh last_date < first_date" % (KG_EDGE_TABLE, fac, rel, n_rev))
+    if stats is not None:
+        stats.update(kg_time=cover)
     return errs
 
 
@@ -4356,6 +4423,11 @@ def check(sources) -> bool:
                  ", ".join("%s %d" % (k.replace("|", " "), v) for k, v in sorted(ke.items())) if ke is not None else "?",
                  "%d/%d" % stats["kg_node_diff"] if stats.get("kg_node_diff") else "?",
                  "%d/%d" % stats["kg_edge_diff"] if stats.get("kg_edge_diff") else "?", stats.get("kg_dangling", "?"))
+        kt = stats.get("kg_time")
+        # B36: % canh co moc theo (nha may, rel) — thuoc do tien bo cua Dot 0, doc duoc ngay tren log dem
+        log.info("%s: %s.%s canh co moc thoi gian (first / last theo nha may x rel): %s", src, db, SCHEMA,
+                 ", ".join("%s %.1f%%/%.1f%% (%d)" % (k.replace("|", " "), 100.0 * v[1] / v[0], 100.0 * v[2] / v[0], v[0])
+                           for k, v in sorted(kt.items()) if v[0]) if kt is not None else "?")
     return ok
 
 
