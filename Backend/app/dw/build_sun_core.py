@@ -474,7 +474,14 @@ def _counts(db: str, schema: str, tables, factory=None) -> dict:
 
 
 def check_errs(stats=None) -> list:
-    """Danh sach loi cua sun_core (rong = dat). `stats` nhan {bang: {nha may: so dong}}."""
+    """Danh sach loi cua sun_core (rong = dat). `stats` nhan {bang: {nha may: so dong}}. B05r: moi cau vao CORE_DB
+    di chung mot phien psql (bc._check_session); cau vao DB raw (_counts), sun_reader (_reader) va kich ban
+    ROLLBACK cua _check_view_defs van la tien trinh rieng."""
+    with bc._check_session(CORE_DB):
+        return _check_errs_all(stats)
+
+
+def _check_errs_all(stats=None) -> list:
     stats = {} if stats is None else stats
     names = lr.list_dbs()
     if CORE_DB not in names:

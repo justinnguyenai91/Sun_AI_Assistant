@@ -1996,10 +1996,121 @@ def docker_part():
         except bc.CoreError as e:
             check("(i4) material_id thanh text khong duoc vang CoreError: %s" % str(e)[-200:], False)
         check("(i4) dung lai DJVN sach", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0 and bc.check_db(dj, "DJVN1") == [])
+        session_part(dj, dbs["TMS"])
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _count_exec():
+    """Dem so tien trinh psql: moi lan mo (lr._run hay phien B05r) goi lr._exec_prefix dung mot lan. n[1] = so lan
+    lr.psql theo DB (con lai n[0] - sum la phien B05r)."""
+    real, real_psql, n = lr._exec_prefix, lr.psql, [0, {}]
+
+    def wrap():
+        n[0] += 1
+        return real()
+
+    def psql(sql, db="postgres"):
+        n[1][db] = n[1].get(db, 0) + 1
+        return real_psql(sql, db)
+    lr._exec_prefix, lr.psql = wrap, psql
+
+    def undo():
+        lr._exec_prefix, lr.psql = real, real_psql
+    return n, undo
+
+
+def session_part(dj, other):
+    """B05r: check_db giu MOT psql cho DB cua no. `dj` (DJVN) vua dung sach; cay loi tay roi so hai che do."""
+    lr.psql("DELETE FROM mes_core.dim_org WHERE ctid IN (SELECT ctid FROM mes_core.dim_org LIMIT 1)", dj)
+    lr.psql("UPDATE mes_core.fact_production_scan SET factory = 'XX' WHERE scan_id = 1000", dj)
+    lr.psql("ALTER TABLE mes_core.dim_partner ADD COLUMN i_phone text", dj)
+    lr.psql("UPDATE mes_core.fact_inspection SET unit = 'EA' WHERE src_id = 6002", dj)
+    lr.psql("ALTER TABLE mes_core.fact_inspection ALTER COLUMN material_id TYPE text", dj)
+    keep = bc.CHECK_ONE_SESSION
+    res = {}
+    try:
+        for flag in (False, True):
+            bc.CHECK_ONE_SESSION = flag
+            n, undo = _count_exec()
+            st = {}
+            t0 = time.time()
+            try:
+                errs = bc.check_db(dj, "DJVN1", st)
+            finally:
+                undo()
+            # Tien trinh cua rieng DB dang kiem = phien B05r + lr.psql vao DB do (SQL co "\"); lr.psql vao DB khac la
+            # _check_reader_acl hoi tung DB co quyen sun_reader (mot cau moi DB, tang theo so DB giu lai)
+            own = n[0] - sum(n[1].values()) + n[1].get(dj, 0)
+            res[flag] = (errs, st, n[0], own, time.time() - t0)
+    finally:
+        bc.CHECK_ONE_SESSION = keep
+    (e0, s0, n0, o0, t0), (e1, s1, n1, o1, t1) = res[False], res[True]
+    print("  B05r DB test: moi cau mot tien trinh %d psql (DB kiem %d) / %.1f s -> mot phien %d psql (DB kiem %d) / "
+          "%.1f s" % (n0, o0, t0, n1, o1, t1))
+    check("B05r check_db mot phien: DB kiem <= 5 tien trinh psql (%d), tong <= 1/5 truoc (%d / %d)" % (o1, n1, n0),
+          o1 <= 5 and n0 >= 5 * n1)
+    check("B05r cay loi -> check_db SAI %s" % e1, len(e1) >= 4 and any("i_phone" in e for e in e1)
+          and any("factory khac" in e for e in e1) and any("fact_inspection.material_id kieu text" in e for e in e1))
+    check("B05r errs giong het hai che do (%d / %d loi)" % (len(e0), len(e1)), e0 == e1)
+    check("B05r stats giong het hai che do (%d / %d khoa)" % (len(s0), len(s1)), s0 == s1 and s1)
+    check("B05r xong check_db khong con phien", bc._SESSION[0] is None)
+
+    n, undo = _count_exec()
+    keep_to = bc.CHECK_CLIENT_TIMEOUT
+    try:
+        with bc._check_session(dj) as s:
+            check("B05r phien mo", s is not None and bc._SESSION[0] is s)
+            check("B05r dong rong bi bo nhu lr.psql", bc._psql("SELECT '' UNION ALL SELECT 'x' UNION ALL SELECT ''", dj)
+                  == ["x"] == lr.psql("SELECT '' UNION ALL SELECT 'x' UNION ALL SELECT ''", dj))
+            n[0] -= 1  # lr.psql doi chieu o dong tren
+            big = bc._psql("SELECT g FROM generate_series(1, 200000) g", dj)
+            check("B05r ket qua lon doc du (%d dong)" % len(big), len(big) == 200000 and big[-1] == "200000")
+            # Moi cau nhu phien moi: SET cua cau truoc (CAL_CHECK_PLAN) khong lan sang cau sau
+            bc._psql("SET enable_nestloop = off; SELECT 1", dj)
+            got = bc._psql("SHOW enable_nestloop", dj) + bc._psql("SHOW statement_timeout", dj) \
+                + bc._psql("SHOW lock_timeout", dj) + bc._psql("SHOW DateStyle", dj)
+            check("B05r moi cau reset + head %s" % got, got == ["on", "2min", "10s", "ISO, YMD"])
+            # Cau de lai BEGIN khong COMMIT -> ROLLBACK truoc cau sau (khong keo transaction/ghi sang), khong WARNING
+            err0 = os.fstat(s.err.fileno()).st_size
+            check("B05r BEGIN bo ngo van tra ket qua",
+                  bc._psql("BEGIN; CREATE TEMP TABLE b05r_txn (x int); SELECT 5", dj) == ["5"])
+            got = bc._psql("SELECT now() = statement_timestamp()", dj) \
+                + bc._psql("SELECT count(*) FROM pg_class WHERE relname = 'b05r_txn'", dj)
+            check("B05r BEGIN bo ngo -> da ROLLBACK, cau sau ngoai transaction %s" % got, got == ["t", "0"])
+            err = os.pread(s.err.fileno(), 1 << 20, err0).decode("utf-8", "replace")
+            check("B05r khong WARNING rac tu ROLLBACK/kiem transaction %r" % err[-200:], "WARNING" not in err)
+            # Loi SQL giua chung -> CoreError nhu duong cu, cau sau van chay (phien mo lai)
+            try:
+                bc._psql("SELECT 1/0", dj)
+                check("B05r loi SQL phai CoreError", False)
+            except bc.CoreError as e:
+                check("B05r loi SQL -> CoreError ro rang: %s" % str(e)[-120:],
+                      "division by zero" in str(e) and "psql thoat" in str(e))
+            check("B05r cau sau loi van chay", bc._psql("SELECT 42", dj) == ["42"])
+            check("B05r sau loi mo lai dung mot phien (%d tien trinh)" % n[0], n[0] == 2)
+            # SQL co "\" (vd E'\t' cua _check_claim) -> di duong -c, khong qua stdin psql
+            check("B05r SQL co dau \\ van dung", bc._psql("SELECT E'a\\tb' = 'a' || chr(9) || 'b'", dj) == ["t"])
+            check("B05r DB khac trong phien -> tien trinh rieng", bc._psql("SELECT current_database()", other)
+                  == [other] and n[0] == 4)
+            # Han phia client: cau treo (pg_sleep dai hon han) -> giet phien, CoreError, khong treo
+            bc.CHECK_CLIENT_TIMEOUT = 3
+            t0 = time.time()
+            try:
+                bc._psql("SELECT pg_sleep(60)", dj)
+                check("B05r cau treo phai CoreError", False)
+            except bc.CoreError as e:
+                dt = time.time() - t0
+                check("B05r han client -> CoreError sau %.1f s: %s" % (dt, str(e)[-100:]),
+                      "han phia client" in str(e) and dt < 3 + bc.KILL_WAIT_SECS + 5)
+            bc.CHECK_CLIENT_TIMEOUT = keep_to
+            check("B05r sau han client phien mo lai", bc._psql("SELECT 7", dj) == ["7"])
+    finally:
+        undo()
+        bc.CHECK_CLIENT_TIMEOUT = keep_to
+    check("B05r ra khoi with -> dong phien", bc._SESSION[0] is None and s.p is None)
 
 
 def dead_container_part():
