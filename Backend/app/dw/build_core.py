@@ -1081,6 +1081,11 @@ def _psql(sql: str, db: str) -> list:
 
 
 _SESSION = [None]  # phien cua check_db dang chay; mot tien trinh chi kiem mot DB mot luc
+# Cau de lai BEGIN khong COMMIT: duong -c cu dong phien la xong, trong phien giu mo thi transaction (snapshot, khoa)
+# keo sang cau sau. Ngoai transaction moi cau la transaction rieng nen now() = statement_timestamp(); trong BEGIN
+# now() la luc BEGIN -> khac. Chi ROLLBACK khi dang trong transaction: ROLLBACK tron sinh WARNING "no transaction".
+_TXN_GUARD = ("SELECT now() <> statement_timestamp() AS b05r_txn \\gset\n"
+              "\\if :b05r_txn\nROLLBACK;\n\\endif\n")
 
 
 class _CheckSession:
@@ -1117,7 +1122,8 @@ class _CheckSession:
             self._open()
         self.n += 1
         mark = ("@@B05r%s_%d" % (self.tag, self.n)).encode()
-        payload = ("RESET ALL;\n" + _check_head() + "\n" + sql + "\n;\n\\echo " + mark.decode() + "\n").encode("utf-8")
+        payload = ("RESET ALL;\n" + _check_head() + "\n" + sql + "\n;\n" + _TXN_GUARD + "\\echo " + mark.decode()
+                   + "\n").encode("utf-8")
         err_from = os.fstat(self.err.fileno()).st_size
         fi, fo = self.p.stdin.fileno(), self.p.stdout.fileno()
         pos, eof = 0, False

@@ -167,6 +167,9 @@ UNIT = [
     ("Chạy toàn bộ — mọi bộ in dòng kết quả đọc được, cả nhánh hỏng (B05o, kiểm thử độc lập)",
      ["tests/test_tester_b05o.py"], "docker"),
     ("B03sb — kiểm thử độc lập", ["tests/test_b03sb_kiemthu.py"], "docker"),
+    # ~2-4 phut: container tam, phien psql cua check_db bi pha (dau moc, NOTICE, restart/kill container, song song)
+    ("Dựng mes_core — phiên psql giữ mở của --check bị phá (B05r, kiểm thử độc lập)",
+     ["tests/test_tester_b05r.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

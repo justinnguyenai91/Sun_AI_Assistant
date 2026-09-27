@@ -2073,6 +2073,15 @@ def session_part(dj, other):
             got = bc._psql("SHOW enable_nestloop", dj) + bc._psql("SHOW statement_timeout", dj) \
                 + bc._psql("SHOW lock_timeout", dj) + bc._psql("SHOW DateStyle", dj)
             check("B05r moi cau reset + head %s" % got, got == ["on", "2min", "10s", "ISO, YMD"])
+            # Cau de lai BEGIN khong COMMIT -> ROLLBACK truoc cau sau (khong keo transaction/ghi sang), khong WARNING
+            err0 = os.fstat(s.err.fileno()).st_size
+            check("B05r BEGIN bo ngo van tra ket qua",
+                  bc._psql("BEGIN; CREATE TEMP TABLE b05r_txn (x int); SELECT 5", dj) == ["5"])
+            got = bc._psql("SELECT now() = statement_timestamp()", dj) \
+                + bc._psql("SELECT count(*) FROM pg_class WHERE relname = 'b05r_txn'", dj)
+            check("B05r BEGIN bo ngo -> da ROLLBACK, cau sau ngoai transaction %s" % got, got == ["t", "0"])
+            err = os.pread(s.err.fileno(), 1 << 20, err0).decode("utf-8", "replace")
+            check("B05r khong WARNING rac tu ROLLBACK/kiem transaction %r" % err[-200:], "WARNING" not in err)
             # Loi SQL giua chung -> CoreError nhu duong cu, cau sau van chay (phien mo lai)
             try:
                 bc._psql("SELECT 1/0", dj)
