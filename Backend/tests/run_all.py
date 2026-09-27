@@ -96,6 +96,8 @@ UNIT = [
     ("Bảng gộp theo ngày facts_daily_* (B08)", ["tests/test_build_core_facts_daily.py"], "docker"),
     ("Bảng gộp theo ngày (B08) — tester: qua đêm, ranh giới tháng, đột biến, sửa tay", ["tests/test_tester_b08.py"],
      "docker"),
+    ("Bảng gộp theo ngày (B08) — tester vòng 2: khoá NULL, làm tròn, dòng trùng, OEE không lịch",
+     ["tests/test_tester_b08_v2.py"], "docker"),
     ("Sửa lịch trong kho — khai lặp, mẫu form 11 TMS (B03v3)", ["tests/test_build_core_cal_fix.py"], "docker"),
     ("Sửa lịch trong kho — khung 00:00 DJVN, quét đêm (B03v3)", ["tests/test_build_core_cal_fix_djvn.py"], "docker"),
     ("Sửa lịch trong kho — kiểm thử độc lập (ghép bản khai)", ["tests/test_build_core_cal_fix_pha.py"], "docker"),
