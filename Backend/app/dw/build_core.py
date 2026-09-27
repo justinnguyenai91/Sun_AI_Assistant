@@ -476,19 +476,50 @@ def claim_go_live(factory: str) -> str:
     return go_live_date(factory) or ""
 
 
+# B08 (G10.3): bang gop theo ngay (core_98_facts_daily.sql) — chi count/sum tu fact vua dung, khong doc raw. Moi bang:
+# (fact goc, cot ngay, cot khoa, {cot so cua facts: bieu thuc tong tren fact goc}). CHI --check dung (tinh lai doc lap
+# tu fact goc theo nha may x thang x cot tach loai), core_98 KHONG doc hang so nay. Cot tach loai = cot khoa ma
+# --check so rieng tung gia tri (scope/level/input_type/kind: khong bao gio cong chung). Cot cua bang phai DUNG
+# bang khoa + cot so: cot la (vd ty le oa_pct) -> SAI — ty le khong cong duoc qua ngay/line, chi luu tu va mau.
+FACTS_DAILY = {
+    "facts_daily_output": ("fact_production_scan", "date", ("date", "shift", "line_id", "line_code", "model_code"), (),
+                           {"rows": "count(*)", "qty": "sum(qty)"}),
+    "facts_daily_po": ("fact_production_order", "plan_date", ("plan_date", "line_id", "line_code", "model_code", "status"),
+                       (), {"po_count": "count(*)", "plan_qty": "sum(plan_qty)", "actual_qty": "sum(actual_qty)",
+                            "defect_qty": "sum(defect_qty)"}),
+    "facts_daily_defect": ("fact_defect", "date", ("date", "level", "input_type", "line_id", "line_code", "model_code",
+                                                   "symptom_code", "part_material_code"), ("level", "input_type"),
+                           {"rows": "count(*)", "qty": "sum(qty)", "scrap_qty": "sum(scrap_qty)"}),
+    "facts_daily_loss": ("fact_loss_time", "date", ("date", "scope", "is_valid", "productivity", "line_id", "line_code",
+                                                    "workstation_code", "equipment_code"), ("scope", "is_valid"),
+                         {"rows": "count(*)", "minutes": "sum(minutes)"}),
+    "facts_daily_move": ("fact_stock_move", "date", ("date", "kind", "move_type", "plan_no", "material_code"), ("kind",),
+                         {"rows": "count(*)", "qty": "sum(qty)", "qty_null_rows": "count(*) FILTER (WHERE qty IS NULL)"}),
+}
+# OEE line x ngay: nhieu nguon (lich process cuoi / dung line / quet / loi MANUAL) -> kiem rieng (_check_facts_daily)
+FACTS_OEE_TABLE = "facts_daily_line_oee"
+FACTS_OEE_KEYS = ("line_id", "line_code", "date")
+FACTS_OEE_COLS = ("work_minutes", "line_loss_minutes", "out_qty", "defect_qty_manual", "fixed_shifts", "overlap",
+                  "night_scan_no_calendar")
+FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
+# So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
+FACTS_ROUND = 6
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE, CLAIM_TABLE,
-                                    LINE_MIN_TABLE)
+                                    LINE_MIN_TABLE) + FACTS_DAILY_TABLES
 ALL_TABLES = DIM_TABLES + FACT_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
 # chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
 # GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
 # B03v: gio lam line thua huong moc cua fact_work_calendar (dung tu no) va co cot `date` -> phep kiem chung ap duoc,
 # khong can FACT_SOURCE (phan dem raw bi loai da tinh o fact_work_calendar).
+# B08: bang gop theo ngay cua fact da cat (cot `date` = ngay cua dong nguon) -> cung phep kiem chung.
 GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE,
-               WF_TABLE, LINE_MIN_TABLE)
+               WF_TABLE, LINE_MIN_TABLE, "facts_daily_output", "facts_daily_defect", "facts_daily_loss",
+               "facts_daily_move", FACTS_OEE_TABLE)
 # GO_LIVE_OWN: bang co luat rieng (bang -> luat), phep kiem chung "khong con dong truoc moc" KHONG ap
 GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
+    "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
     CLAIM_TABLE: "khong cat, gan co claim_before_go_live (chu san pham 25/09, phuong an C)",
@@ -551,6 +582,15 @@ FACT_NOT_NULL = {
     # raw_minutes KHONG o day (B03v3): ca khong co doan tho hop le ma sau sua co thi tong tho la NULL co chu y
     LINE_MIN_TABLE: ("line_id", "date", "shift", "final_process_id", "minutes", "rest_minutes", "segments",
                      "invalid_segments", "overlap", "over_24h", "fixed_segments", "night_scan_no_calendar"),
+    # B08: so dem cua bang gop va cot tach loai (NULL = nhom bien mat khoi `WHERE scope = ...`). Khoa nhu date / line
+    # KHONG o day: nhom NULL la co y (fact goc co dong ngay/line NULL). OEE: tu so luon co (0 khi khong co dong);
+    # work_minutes / co cua lich KHONG o day — NULL = line x ngay khong co lich.
+    "facts_daily_output": ("rows",),
+    "facts_daily_po": ("po_count",),
+    "facts_daily_defect": ("rows", "level"),
+    "facts_daily_loss": ("rows", "scope", "is_valid", "minutes"),
+    "facts_daily_move": ("rows", "kind", "qty_null_rows"),
+    FACTS_OEE_TABLE: ("line_loss_minutes", "out_qty", "defect_qty_manual"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -669,6 +709,37 @@ EXPECTED_TYPES = {
     "fact_line_work_minutes.raw_minutes": frozenset({"numeric"}),
     "fact_line_work_minutes.fixed_segments": frozenset({"bigint"}),
     "fact_line_work_minutes.night_scan_no_calendar": frozenset({"boolean"}),
+    # B08: bang gop — so dem bigint, tong numeric (cong tiep khong sai so float), ngay date, co boolean
+    "facts_daily_output.date": frozenset({"date"}),
+    "facts_daily_output.rows": frozenset({"bigint"}),
+    "facts_daily_output.qty": frozenset({"numeric"}),
+    "facts_daily_po.plan_date": frozenset({"date"}),
+    "facts_daily_po.po_count": frozenset({"bigint"}),
+    "facts_daily_po.plan_qty": _NUM,
+    "facts_daily_po.actual_qty": _NUM,
+    "facts_daily_po.defect_qty": frozenset({"numeric"}),
+    "facts_daily_defect.date": frozenset({"date"}),
+    "facts_daily_defect.input_type": frozenset({"text"}),
+    "facts_daily_defect.rows": frozenset({"bigint"}),
+    "facts_daily_defect.qty": frozenset({"numeric"}),
+    "facts_daily_defect.scrap_qty": frozenset({"numeric"}),
+    "facts_daily_loss.date": frozenset({"date"}),
+    "facts_daily_loss.is_valid": frozenset({"boolean"}),
+    "facts_daily_loss.rows": frozenset({"bigint"}),
+    "facts_daily_loss.minutes": frozenset({"numeric"}),
+    "facts_daily_move.date": frozenset({"date"}),
+    "facts_daily_move.rows": frozenset({"bigint"}),
+    "facts_daily_move.qty": frozenset({"numeric"}),
+    "facts_daily_move.qty_null_rows": frozenset({"bigint"}),
+    "facts_daily_line_oee.line_id": frozenset({"bigint"}),
+    "facts_daily_line_oee.date": frozenset({"date"}),
+    "facts_daily_line_oee.work_minutes": frozenset({"numeric"}),
+    "facts_daily_line_oee.line_loss_minutes": frozenset({"numeric"}),
+    "facts_daily_line_oee.out_qty": frozenset({"numeric"}),
+    "facts_daily_line_oee.defect_qty_manual": frozenset({"numeric"}),
+    "facts_daily_line_oee.fixed_shifts": frozenset({"bigint"}),
+    "facts_daily_line_oee.overlap": frozenset({"boolean"}),
+    "facts_daily_line_oee.night_scan_no_calendar": frozenset({"boolean"}),
 }
 
 # B27b: role chi doc cho chatbot (B10). Raw (public) co bang nhan su tu B27a -> nguoi doc chi thay mes_core.
@@ -1422,6 +1493,7 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_workforce(db, have, bad_type, stats, factory))
     if CLAIM_TABLE in have:
         errs.extend(_check_claim(db, bad_type, stats, factory))
+    errs.extend(_check_facts_daily(db, have, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
         # (PO TMS 2022-2023 khong co scan; plan_date rac nam sau khong duoc keo moc di).
@@ -3529,6 +3601,142 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> 
     return errs
 
 
+def _facts_daily_sums_sql(t: str) -> str:
+    """B08: tong theo (nha may, thang, cot tach loai) cua bang gop `t` va cua fact goc — viet lai tu FACTS_DAILY, KHONG
+    doc core_98. EXCEPT hai chieu tren so lam tron FACTS_ROUND: nhom NULL (thang NULL, scope NULL...) so nhu mot gia tri
+    (EXCEPT coi NULL bang nhau) -> bo o khoa NULL o bang gop thi thang NULL / tong thang lech."""
+    src, dcol, _keys, split, metrics = FACTS_DAILY[t]
+    dims = ", ".join(("factory",) + split)
+    got = ", ".join("round(sum(%s)::numeric, %d) AS x%d" % (lr._q(c), FACTS_ROUND, i) for i, c in enumerate(metrics))
+    want = ", ".join("round((%s)::numeric, %d) AS x%d" % (e, FACTS_ROUND, i) for i, e in enumerate(metrics.values()))
+    cols = _show_cols(", ".join(["m"] + list(("factory",) + split) + ["x%d" % i for i in range(len(metrics))]))
+    return ("WITH c AS (SELECT to_char({d}, 'YYYY-MM') AS m, {dims}, {got} FROM {s}.{t} GROUP BY 1, {dims}), "
+            "r AS (SELECT to_char({d}, 'YYYY-MM') AS m, {dims}, {want} FROM {s}.{src} GROUP BY 1, {dims}), "
+            "a AS (SELECT * FROM c EXCEPT SELECT * FROM r), b AS (SELECT * FROM r EXCEPT SELECT * FROM c) "
+            "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+            "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+            "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+            .format(d=lr._q(dcol), dims=dims, got=got, want=want, s=SCHEMA, t=t, src=src, cols=cols, n=STOCK_KEY_SHOW))
+
+
+def _facts_oee_sums_sql() -> str:
+    """B08: tong theo (nha may, thang) cua facts_daily_line_oee so voi TUNG nguon viet lai tai day: phut lich = fact_line_
+    work_minutes (process cuoi — lay lich moi process se lech), dung = fact_loss_time scope production + is_valid +
+    productivity 'Y', san luong = fact_production_scan, loi = fact_defect product MANUAL, co = dem line x ngay DISTINCT
+    (bang gop dung bool_or / sum). NULL -> 0 hai ben: thang khong co lich thi ca hai deu khong co phut."""
+    lw, lo, sc, df = ("%s.%s" % (SCHEMA, x) for x in (LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE))
+    r = ("SELECT factory, to_char(date, 'YYYY-MM') AS m, minutes AS w, 0 AS l, 0 AS o, 0 AS q, "
+         "CASE WHEN fixed_segments > 0 THEN 1 ELSE 0 END AS f, 0 AS ov, 0 AS ni FROM {lw} "
+         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, minutes, 0, 0, 0, 0, 0 FROM {lo} "
+         "WHERE scope = 'production' AND is_valid IS TRUE AND productivity = 'Y' "
+         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, qty, 0, 0, 0, 0 FROM {sc} "
+         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, qty, 0, 0, 0 FROM {df} "
+         "WHERE level = 'product' AND input_type = 'MANUAL' "
+         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, 0, 0, 1, 0 FROM "
+         "(SELECT DISTINCT factory, line_id, date FROM {lw} WHERE overlap) x "
+         "UNION ALL SELECT factory, to_char(date, 'YYYY-MM'), 0, 0, 0, 0, 0, 0, 1 FROM "
+         "(SELECT DISTINCT factory, line_id, date FROM {lw} WHERE night_scan_no_calendar) y"
+         ).format(lw=lw, lo=lo, sc=sc, df=df)
+    agg = ", ".join("round(coalesce(sum(%s), 0)::numeric, %d)" % (c, FACTS_ROUND) for c in ("w", "l", "o", "q", "f",
+                                                                                           "ov", "ni"))
+    got = ", ".join("round(coalesce(sum(%s), 0)::numeric, %d)" % (c, FACTS_ROUND) for c in (
+        "work_minutes", "line_loss_minutes", "out_qty", "defect_qty_manual", "fixed_shifts",
+        "CASE WHEN overlap THEN 1 ELSE 0 END", "CASE WHEN night_scan_no_calendar THEN 1 ELSE 0 END"))
+    cols = _show_cols("factory, m, x0, x1, x2, x3, x4, x5, x6")
+    return (
+        "WITH c (factory, m, x0, x1, x2, x3, x4, x5, x6) AS (SELECT factory, to_char(date, 'YYYY-MM'), {got} FROM {s}.{t} "
+        "GROUP BY 1, 2), "
+        "r (factory, m, x0, x1, x2, x3, x4, x5, x6) AS (SELECT factory, m, {agg} FROM ({r}) u GROUP BY 1, 2), "
+        "a AS (SELECT * FROM c EXCEPT SELECT * FROM r), b AS (SELECT * FROM r EXCEPT SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(got=got, s=SCHEMA, t=FACTS_OEE_TABLE, agg=agg, r=r, cols=cols, n=STOCK_KEY_SHOW))
+
+
+def _diff_rows(rows: list) -> tuple:
+    """(so dong chi o bang gop, so dong chi o phep tinh lai, vd bang gop, vd tinh lai) tu ket qua dang n|a|b."""
+    head = rows[0].split("|")
+    return (int(head[1]), int(head[2]), [x[2:] for x in rows[1:] if x.startswith("a|")],
+            [x[2:] for x in rows[1:] if x.startswith("b|")])
+
+
+def _check_facts_daily(db: str, have: set, bad_type: set, stats, factory: str) -> list:
+    """B08: bang gop theo ngay (core_98). Loi cua kho: cot la (ngoai khoa + cot so — vd luu ty le); khoa trung; tong
+    theo nha may x thang x cot tach loai lech fact goc (bo nhom khoa NULL, JOIN nhan dong, loc them deu ra lech); OEE line
+    x ngay: tong thang lech tung nguon (lay lich moi process thay process cuoi -> lech), line x ngay KHONG co lich ma
+    work_minutes khac NULL (vd 0), co lich ma NULL, hoac line x ngay co lich khong co dong."""
+    errs = []
+    present = [t for t in FACTS_DAILY_TABLES if t in have]
+    if not present:
+        return errs
+    cols = {}
+    for row in _psql("SELECT table_name || '|' || column_name FROM information_schema.columns WHERE table_schema = %s "
+                     "AND table_name IN (%s)" % (lr._lit(SCHEMA), _lits(present)), db):
+        t, c = row.split("|", 1)
+        cols.setdefault(t, set()).add(c)
+    info = {}
+    for t in present:
+        if t == FACTS_OEE_TABLE:
+            keys, want = FACTS_OEE_KEYS, set(("factory",) + FACTS_OEE_KEYS + FACTS_OEE_COLS)
+        else:
+            src, _d, keys, _split, metrics = FACTS_DAILY[t]
+            want = set(("factory",) + keys) | set(metrics)
+        odd, miss = sorted(cols.get(t, set()) - want), sorted(want - cols.get(t, set()))
+        if odd:
+            errs.append("%s co cot ngoai khoa + tu/mau cong duoc: %s (khong luu ty le / cot la)" % (t, ", ".join(odd)))
+        if miss:
+            errs.append("%s thieu cot %s" % (t, ", ".join(miss)))
+        if odd or miss or t in bad_type:
+            continue
+        r = _psql("SELECT count(*) || '|' || coalesce((SELECT sum(n - 1) FROM (SELECT count(*) AS n FROM {s}.{t} "
+                  "GROUP BY {k} HAVING count(*) > 1) x), 0) FROM {s}.{t}"
+                  .format(s=SCHEMA, t=t, k=", ".join(lr._q(k) for k in keys)), db)[0].split("|")
+        n_rows, n_dup = int(r[0]), int(r[1])
+        if n_dup:
+            errs.append("%s trung khoa (%s): %d dong thua" % (t, ", ".join(keys), n_dup))
+        # Fact goc thieu / sai kieu cot (vd qty thanh text) da la loi o check_db; sum() tren cot sai kieu se lam ca
+        # --check vang loi psql
+        srcs = ({LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE} if t == FACTS_OEE_TABLE
+                else {FACTS_DAILY[t][0]})
+        if srcs - have or srcs & bad_type:
+            continue
+        if t == FACTS_OEE_TABLE:
+            diff = _diff_rows(_psql(_facts_oee_sums_sql(), db))
+            what = "nha may:thang:work_minutes:line_loss_minutes:out_qty:defect_qty_manual:fixed_shifts:overlap:night"
+            # Line x ngay: co lich <-> work_minutes khac NULL, va phut = tong lich process cuoi cua line x ngay do
+            r = _psql("WITH k AS (SELECT line_id, date, round(sum(minutes), {rd}) AS w FROM {s}.{lw} GROUP BY 1, 2) "
+                      "SELECT count(*) FILTER (WHERE k.line_id IS NULL AND c.work_minutes IS NOT NULL) || '|' "
+                      "|| count(*) FILTER (WHERE k.line_id IS NOT NULL AND c.work_minutes IS NULL) || '|' "
+                      "|| count(*) FILTER (WHERE k.line_id IS NOT NULL AND round(c.work_minutes, {rd}) <> k.w) || '|' "
+                      "|| (SELECT count(*) FROM k LEFT JOIN {s}.{t} x ON x.line_id = k.line_id AND x.date = k.date "
+                      "WHERE x.date IS NULL) || '|' || count(*) FILTER (WHERE c.work_minutes IS NULL) "
+                      "FROM {s}.{t} c LEFT JOIN k ON k.line_id = c.line_id AND k.date = c.date"
+                      .format(s=SCHEMA, t=t, lw=LINE_MIN_TABLE, rd=FACTS_ROUND), db)[0].split("|")
+            no_cal_val, cal_null, cal_diff, cal_miss, no_cal = (int(x) for x in r)
+            if no_cal_val:
+                errs.append("%s %d line x ngay KHONG co lich ma work_minutes khac NULL (khong lich phai NULL, khong "
+                            "phai 0)" % (t, no_cal_val))
+            if cal_null or cal_diff or cal_miss:
+                errs.append("%s lech lich process cuoi (fact_line_work_minutes) theo line x ngay: co lich ma NULL %d, "
+                            "phut khac %d, line x ngay co lich khong co dong %d" % (t, cal_null, cal_diff, cal_miss))
+            info[t] = (n_rows, diff[:2], no_cal)
+        else:
+            diff = _diff_rows(_psql(_facts_daily_sums_sql(t), db))
+            what = ":".join(["nha may", "thang"] + list(FACTS_DAILY[t][3]) + list(FACTS_DAILY[t][4]))
+            info[t] = (n_rows, diff[:2])
+        if diff[:2] != (0, 0):
+            errs.append("%s lech tong fact goc theo nha may x thang (%s): %d nhom chi o bang gop%s; %d nhom chi o fact "
+                        "goc%s" % (t, what, diff[0], " (%s)" % ", ".join(diff[2]) if diff[2] else "", diff[1],
+                                   " (%s)" % ", ".join(diff[3]) if diff[3] else ""))
+    for t, v in info.items():
+        log.info("  %s.%s %d dong%s", SCHEMA, t, v[0], ", line x ngay khong co lich (work_minutes NULL): %d" % v[2]
+                 if len(v) > 2 else "")
+    if stats is not None:
+        stats["facts_daily"] = info
+    return errs
+
+
 # --check fact_quality_claim, cot chu (B05c vong 3): KHONG co regex so may / email rieng (regex rieng lech clean_text ->
 # SAI oan / mu), cung khong kiem idempotent tren o core (o bi cat 200 ky tu co the de duoi so trong nhu so may moi).
 # Phep kiem chat: moi o chu core = clean_text(o raw cung (source, src_id)). Ten cot raw -> ten cot core (viet tay, doc
@@ -3906,6 +4114,10 @@ def check(sources) -> bool:
                  "%d (dai nhat %d)" % ct if ct else "?",
                  "%d/%d" % stats["claim_no_dup"] if stats.get("claim_no_dup") else "?",
                  "%d/%d" % stats["claim_key_diff"] if stats.get("claim_key_diff") else "?")
+        fd = stats.get("facts_daily") or {}
+        # B08: so dong bang gop + lech tong theo thang (chi o bang gop / chi o fact goc)
+        log.info("%s: %s.%s bang gop theo ngay (dong, lech tong thang): %s", src, db, SCHEMA,
+                 ", ".join("%s %d (%d/%d)" % (k, v[0], v[1][0], v[1][1]) for k, v in sorted(fd.items())) or "?")
     return ok
 
 

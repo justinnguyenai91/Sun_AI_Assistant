@@ -113,7 +113,8 @@ def docker_part():
         for f in bc.sql_files():
             # B03f2a: core_95 (nhat ky thao tac) cung la fact; B03f2b: core_65 (bao tri); B27c: core_97 (nguoi truc);
             # B03o: core_93 (khieu nai); B03v: core_55 (gio lam line); B31b: core_35 (UPDATE PO vua dung o core_20)
-            if not re.match(r"core_(20|30|35|40|50|55|60|65|70|80|90|93|95|97)_", os.path.basename(f)):
+            # B08: core_98 (bang gop theo ngay, doc fact vua dung)
+            if not re.match(r"core_(20|30|35|40|50|55|60|65|70|80|90|93|95|97|98)_", os.path.basename(f)):
                 shutil.copy(f, old_sql)
         bc.build_db(db, "FAC01", sql_dir=old_sql)
         e = errs()

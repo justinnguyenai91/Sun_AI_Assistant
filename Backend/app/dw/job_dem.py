@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API.
 
-  python -m app.dw.job_dem                   # 10 buoc; chup_api CHI chay Chu nhat (gio VN)
+  python -m app.dw.job_dem                   # 11 buoc; chup_api CHI chay Chu nhat (gio VN)
   python -m app.dw.job_dem --chup            # chup MES ca ngay thuong
   python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
   python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file> --env-mes <file>
@@ -117,6 +117,8 @@ STEPS = (
     Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
     Buoc("chup_api", "chup_api", ()),
     Buoc("check_api", "check_api", ()),
+    # B08: cung 20 cau, so kho tu bang gop facts_daily_* — chatbot doc bang gop phai ra dung so nhu bang goc
+    Buoc("check_api --nguon facts", "check_api", ("--nguon", "facts")),
 )
 CHUP = "chup_api"
 # Lich va ten log theo gio VN (cron 01:30 VN = 18:30 UTC hom truoc); gio bat dau/ket thuc buoc van theo gio may de so

@@ -245,7 +245,7 @@ FAKE = r'''
 import json, os, sys
 from datetime import datetime
 mod = sys.argv[2].rsplit(".", 1)[-1]
-name = mod + ("_check" if "--check" in sys.argv[3:] else "")
+name = mod + ("_check" if "--check" in sys.argv[3:] else "") + ("_facts" if "facts" in sys.argv[3:] else "")
 cfg = json.loads(os.environ["JOB_GIA_B05J"])
 with open(cfg["vet"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"buoc": name, "args": sys.argv[3:]}) + "\n")
@@ -268,7 +268,7 @@ print("2026-09-28 INFO %s %s" % ("KIEM:" if name.endswith("_check") else "KET QU
 sys.exit(cfg.get("ma", {}).get(name, 0))
 '''
 ALL = ["drive_fetch", "load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
-       "build_sun_core_check", "don_dep", "chup_api", "check_api"]
+       "build_sun_core_check", "don_dep", "chup_api", "check_api", "check_api_facts"]
 T_NEW = "TMS_backup_2026-09-27_2210.sql"
 T_OLD = "TMS_backup_2026-09-25_2210.sql"
 D_NEW = "DJVN_backup_2026-09-26_2230.sql"
@@ -357,7 +357,7 @@ try:
     rc, lines = e.run(ma=drive_rc(6), dong={"drive_fetch": "THIEU FILE (mot phan) — du: TMS; hong: DJVN (QUOTA DRIVE)"})
     tr = e.traces()
     names = [t["buoc"] for t in tr]
-    check("B1 mot phan -> chay tiep du 9 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
+    check("B1 mot phan -> chay tiep du 10 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
     la = [t["args"] for t in tr if t["buoc"] == "load_raw"]
     check("B1 load_raw chi --source TMS (%s)" % la, la == [["--source", "TMS"]])
     lc = [t["args"] for t in tr if t["buoc"] in ("load_raw_check", "build_core", "build_sun_core")]
