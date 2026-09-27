@@ -214,5 +214,38 @@ print("GHI CHU  'HONG 3 loi_' roi 'DAT 0 loi_' ma 0 -> ok=%s (lay dong cuoi)"
       % _v(0, "HONG — 3 loi\nDAT — 0 loi", False, False)[0])
 print("GHI CHU  'HONG 0 loi_' ma 0 -> ok=%s" % _v(0, "HONG — 0 loi", False, False)[0])
 
+# 9. (tester B05p) ca co tinh lam hong _score / _verdict(unit) / bo loc ca 17
+check("9a _score chuoi rong -> ?", ra._score("") == "?")
+check("9b UNIT so sanh so nguyen, khong so sanh chuoi: 10/100 -> HONG",
+      _v(0, "10/100 " + _R, False, False, unit=True) == (False, "10/100"))
+check("9c UNIT 100/99 (a>b) khong bi coi la a<b", _v(0, "100/99 " + _R, False, False, unit=True)[0] is True)
+check("9d UNIT 'DIEM: 2/5' ma 0 -> HONG; nhom EVAL giu OK",
+      _v(0, "DIEM: 2/5", False, False, unit=True) == (False, "2/5") and _v(0, "DIEM: 2/5", False, False)[0] is True)
+check("9e UNIT sai=0 truyen vao (log dai) van HONG ti so 3/5",
+      _v(0, "3/5 " + _R, False, False, 0, True) == (False, "3/5"))
+check("9f cung mot dong: ti so roi 'HONG n loi_' -> lay cai dung sau",
+      ra._score("3/3 " + _R + " — HONG — 2 loi") == "2 lỗi")
+check("9g UNIT dong ket 'DAT 0 loi_' roi ghi chu co ti so 1/2 -> dong cuoi thang (HONG)",
+      _v(0, "DAT — 0 loi\nGHI CHU 1/2 " + _R, False, False, unit=True)[0] is False)
+check("9h UNIT 3/5 + da dung -> HONG giu diem", _v(0, "3/5 " + _R, False, True, unit=True) == (False, "3/5"))
+check("9i UNIT tieng Anh '3/5 passed' ma 0 -> ? (khong bia)", _v(0, "3/5 passed", False, False, unit=True) == (False, "?"))
+check("9j f-string {fails:d} van duoc nhan",
+      co_mau('print(f"{\'DAT\' if not fails else \'CO LOI\'} — {fails:d} loi")'))
+check("9k f-string nhay don, chu trong ngoac kep",
+      co_mau("print(f'{\"DAT\" if not fails else \"HONG\"} — {fails} loi')"))
+check("9l f-string khong co nhanh DAT bi loai",
+      not co_mau('print(f"{\'HONG\' if fails else \'CO LOI\'} — {fails} loi")'))
+check("9m chu thich thut le bi loai",
+      not co_mau('    # print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))'))
+check("9n .format() (khong phai f-string) khong duoc nhan nham", not co_mau(
+    'print("{} — {} loi".format("DAT" if not fails else "CO LOI", fails))'))
+check("9o 'elif\"' khong bi coi la f-string", not co_mau('x = elif"{\'DAT\'} — {n} loi"'))
+# Gioi han con lai (ghi chu, khong tinh loi)
+print("GHI CHU  rf/F/fr-string dung bi ca 17 loai (bao dong gia): %s" % (not any(co_mau(
+    'print(%s"{\'DAT\' if not fails else \'CO LOI\'} — {fails} loi")' % p) for p in ("rf", "F", "fr"))))
+print("GHI CHU  mau chi nam trong chu thich CUOI dong code van duoc nhan (lot luoi): %s" % co_mau(
+    'print("KET QUA")  # "%s — %d loi" % ("DAT" if not fails else "CO LOI", n)'))
+print("GHI CHU  UNIT ti so 0/0 (khong chay ca nao) ma 0 -> ok=%s" % _v(0, "0/0 " + _R, False, False, unit=True)[0])
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
