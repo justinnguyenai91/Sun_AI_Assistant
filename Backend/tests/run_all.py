@@ -554,6 +554,10 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
         _stop_procs(live, grace)
         ex.shutdown(wait=True, cancel_futures=True)
         raise
+    finally:
+        # Moi luong da xong (f.result / shutdown o tren). _STOP con bat thi lan goi _run/run_unit sau trong
+        # CUNG tien trinh (test goi ra.main nhieu lan) ghi DA DUNG ngay ma khong chay bo nao
+        _STOP.clear()
     ex.shutdown(wait=True)
     return [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
 
@@ -653,6 +657,8 @@ def main() -> int:
             results = list(e.results)
         done = {r["title"] for r in results}
         results += [_stopped(t) for t in [u[0] for u in unit] + [x[0] for x in later] if t not in done]
+    finally:
+        _STOP.clear()  # nhu run_unit: khong de co dung lai cho lan goi main sau trong cung tien trinh
 
     if interrupted or any(r["score"] == "QUA GIO" for r in results):
         _report_leftovers(before, _sun_test_containers())

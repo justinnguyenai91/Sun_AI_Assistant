@@ -513,6 +513,11 @@ check("18 9i UNIT tieng Anh '3/5 passed' ma 0 -> ? (khong bia)",
 # B05q: bo khong chay ca nao (0/0) ma thoat 0 khong phai DAT; EVAL giu nguyen (ma thoat la phan quyet)
 check("18 UNIT 0/0 ma 0 -> HONG 0/0", _v(0, "0/0 " + _R, False, False, unit=True) == (False, "0/0"))
 check("18 EVAL 0/0 ma 0 -> OK 0/0 (khong doi)", _v(0, "0/0 " + _R, False, False) == (True, "0/0"))
+# Tester B05q A1/A10: bat dot bien `<` -> `<=` (a==b cung HONG) va dong cuoi qua _verdict (khong chi _score)
+check("18 A1 UNIT 5/5 ma 0 -> OK 5/5 (a==b khong phai a<b)",
+      _v(0, "5/5 " + _R, False, False, unit=True) == (True, "5/5"))
+check("18 A10 'DAT 0 loi_' roi 'HONG 5 loi_' ma 0 -> HONG 5 lỗi (dong cuoi)",
+      _v(0, "DAT — 0 loi\nHONG — 5 loi", False, False) == (False, "5 lỗi"))
 print("GHI CHU  'HONG 3 loi_' roi 'DAT 0 loi_' ma 0 -> ok=%s (lay dong cuoi)"
       % _v(0, "HONG — 3 loi\nDAT — 0 loi", False, False)[0])
 print("GHI CHU  'HONG 0 loi_' ma 0 -> ok=%s" % _v(0, "HONG — 0 loi", False, False)[0])
