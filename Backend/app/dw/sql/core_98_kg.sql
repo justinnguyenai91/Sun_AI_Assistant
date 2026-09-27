@@ -14,11 +14,12 @@
 --  * layer = 'danh_muc' cho ca hai bang (G10.1). Canh ncc_da_nhap cung o lop nay nhung la SUY tu nhap mua (xem duoi).
 --  * n_rows = so dong nguon dung sau canh (cay/PO: 1; bom_con: so top model; ncc_da_nhap: so lan nhap mua).
 --  * B36: MOI canh co time_kind + first_date / last_date de hoi "LUC DO cai gi noi voi cai gi":
---      - 'su_kien' (po_tren_line, po_lam_model, ncc_da_nhap): ngay cua su kien — BAT BUOC du ca hai moc, first <= last
---        (--check chan canh thieu).
+--      - 'su_kien' (po_tren_line, po_lam_model, ncc_da_nhap): ngay cua su kien — nguon co ngay thi canh BAT BUOC du ca
+--        hai moc, first <= last (--check chan); nguon khong co ngay nao -> NULL:NULL, chi dem.
 --      - 'hieu_luc' (chua, bom_con): khoang hieu luc cua danh muc. first_date tu du lieu (NULL chi khi raw rac);
 --        last_date NULL = con hieu luc HOAC da xoa ma MES khong de lai ngay xoa -> phan biet bang kg_node.state cua
---        nut con, KHONG doan.
+--        CA con va cha (cha DELETED ma con RUNNING: last van NULL), KHONG doan. last < first (con xoa truoc khi cha
+--        duoc tao) giu nguyen tu raw, --check chi dem.
 --    dte_log cua MES ghi gio dia phuong (cung dong ho i_scan_time: do 27/09 lech 0 gio, ca dem sau 0h tinh ngay truoc)
 --    -> ::date thang, khong +7 gio.
 
@@ -176,8 +177,8 @@ FROM (
     UNION ALL
     -- PO: su kien. first = moc SOM NHAT trong (ngay ke hoach, ngay bat dau thuc te), last = moc MUON NHAT trong (ke hoach,
     -- bat dau, ket thuc thuc te). least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
-    -- chay som hon ke hoach van mo tu ngay chay that. plan_date NULL -> first/last co the NULL -> --check chan (raw
-    -- 26/09: 0 PO khong co plan_date ca hai nha may).
+    -- chay som hon ke hoach van mo tu ngay chay that. PO khong ke hoach (plan_date NULL — luat B03x cho di qua) ma chua
+    -- chay -> first/last NULL, khong doan; --check chi dem (raw 26/09: 0 PO khong co plan_date ca hai nha may).
     SELECT 'po', o.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1,
            least(o.plan_date, o.actual_start::date),
            greatest(o.plan_date, o.actual_start::date, o.actual_end::date), 'su_kien', NULL
@@ -196,7 +197,7 @@ FROM (
     -- "da tung nhap", khong phai "duoc phep cung cap". Mot canh = co it nhat mot lan nhap mua (fact_stock_move kind
     -- 'GR', move_type 'purchase': da bo DELETED + moc go-live DJVN) vat tu do tu NCC do.
     -- n_rows = so lan nhap, first/last_date = ngay nhap dau / cuoi (ngay NULL khong tinh vao hai moc).
-    -- Su kien: cap chi co lan nhap khong ngay thi first/last NULL -> --check chan (khong doan ngay).
+    -- Su kien: cap chi co lan nhap khong ngay thi first/last NULL (khong doan ngay) -> --check chi dem.
     SELECT 'partner', m.partner_id::bigint, 'ncc_da_nhap', 'material', m.material_id::bigint, count(*), min(m.date),
            max(m.date), 'su_kien', NULL
     FROM mes_core_new.fact_stock_move m

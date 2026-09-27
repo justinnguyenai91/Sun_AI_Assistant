@@ -457,7 +457,7 @@ def docker_part():
             "AND dst_id = 106",
             "UPDATE mes_core.kg_edge SET last_date = '2026-04-04' WHERE rel = 'chua' AND dst_type = 'work_station' "
             "AND dst_id = 106",
-            "kg_edge FAC01 chua: 1 canh last_date < first_date")
+            "kg_edge lech phep tinh lai doc lap")
         # khai bao: rel moi quen khai KG_REL_TIME; rel cu bi rut khoi KG_REL_TIME
         _rels, _rt = bc.KG_RELS, dict(bc.KG_REL_TIME)
         try:
@@ -507,7 +507,7 @@ def docker_part():
             ("bom max thay min valid_from", "min(f.valid_from)", "max(f.valid_from)",
              ("kg_edge lech phep tinh lai doc lap",)),
             ("bo dieu kien u > i", "c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i", "c.i_state = 'DELETED'",
-             ("kg_edge lech phep tinh lai doc lap", "kg_edge FAC01 chua: 1 canh last_date < first_date"), 8),
+             ("kg_edge lech phep tinh lai doc lap",), 8),
             ("PO time_kind hieu_luc", "'su_kien', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
              "'hieu_luc', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
              ("kg_edge FAC01 po_tren_line: 1 canh time_kind la hieu_luc (khai su_kien)",)),
