@@ -45,6 +45,11 @@ DEFAULT_BUILD_TIMEOUT = 1800
 COMMIT_MARGIN = 2
 # Sau khi het gio: giet lai phien theo application_name toi khi khong con phien nao, toi da chung nay giay
 KILL_WAIT_SECS = 10
+# B05t: han client cho MOI lan hoi pg_terminate_backend trong _kill_build. Khong han thi `docker exec psql` treo (ong
+# dut, container dung) giu _kill_build — va job dem — vo han, KILL_WAIT_SECS chi duoc xet giua hai lan hoi. Cau
+# chi gui tin hieu, tuc thi luc may ranh; 60 s rong cho 113 tai nang (check_db 25-36 s/cau luc 60 bo test song song)
+# ma ngan hon han --check (CHECK_CLIENT_TIMEOUT 300 s): dang don sau het gio, khong nen keo them 5 phut.
+KILL_CLIENT_TIMEOUT = 60
 # Nhan trong thong diep cua hai khoi han cuoi (deadline_guards)
 GUARD_FIRST = "dau kich ban"
 GUARD_LAST = "truoc COMMIT"
@@ -856,6 +861,9 @@ CHECK_ONE_SESSION = True
 CHECK_CLIENT_TIMEOUT = 300
 # Bien psql trong SQL (B05s). (?<!:) bo `::text` (ep kieu: dau : thu hai dung sau dau : thu nhat); ':=' cua DO
 # block va '12:30' khong khop vi sau dau : khong phai chu/_.
+# Gioi han da biet (B05t, reviewer B05s): `:::ten` lot (dau : thu ba dung sau dau :) — khong co SQL hop le nao
+# viet vay nen chap nhan. Chi bat ten ASCII [A-Za-z_]: ten bien \gset/\set trong SQL cua kho phai la ASCII. psql
+# nhan ca ten co dau (vd :ngay viet co dau) nhung regex nay thi khong -> cau di nham vao phien giu mo thay vi -c.
 PSQL_VAR_RX = re.compile(r"(?<!:):(?:['\"]?[A-Za-z_]|\{\?)")
 
 # Cot khong bao gio duoc vao mes_core (thong tin lien lac, ngan hang, thue, bi mat dang nhap)
@@ -1048,8 +1056,8 @@ def _kill_build(app: str, db: str) -> None:
     while True:
         try:
             left = lr.psql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = %s"
-                           % lr._lit(app), db)
-        except lr.LoadError as e:
+                           % lr._lit(app), db, timeout=KILL_CLIENT_TIMEOUT)
+        except lr.LoadError as e:  # ca khi qua KILL_CLIENT_TIMEOUT (lr._run da giet psql): log roi thoi
             log.error("het gio va khong giet duoc phien %s: %s", app, e)
             return
         if left == ["0"]:
