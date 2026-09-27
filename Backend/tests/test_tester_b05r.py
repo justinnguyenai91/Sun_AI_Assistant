@@ -173,6 +173,9 @@ def session_cases(cname, db, db2):
             bc.CHECK_CLIENT_TIMEOUT = keep_to
         check("sau nhay khong dong phien moi chay", bc._psql("SELECT 6", db) == ["6"])
 
+        # 4b. Vong 2: _TXN_GUARD — cau de lai transaction mo / SAVEPOINT / COMMIT san / aborted / \gset san
+        txn_cases(s, db)
+
         # 5. Container restart giua cau -> CoreError chu khong treo; cau sau (sau khi container len) mo phien moi
         for how in (["docker", "restart", "-t", "2", cname], ["docker", "kill", "-s", "KILL", cname]):
             box = {}
@@ -210,6 +213,125 @@ def session_cases(cname, db, db2):
         pass
     check("KeyboardInterrupt trong with -> dong phien, psql thoat", bc._SESSION[0] is None and s2.p is None
           and p2.poll() is not None)
+
+
+def txn_cases(s, db):
+    """B05r vong 2 (tester): pha _TXN_GUARD. Kiem doc lap (khong dua vao now() <> statement_timestamp()): bang TEMP
+    tao trong transaction phai bien mat, khoa phai nha (phien khac lay duoc voi lock_timeout ngan), khong phien
+    'idle in transaction' nao con treo, khong WARNING rac tren stderr."""
+    tbl = "mes_core.fact_production_scan"
+
+    def stale(label):
+        # Phien khac nhin: khong phien nao cua DB nay dang idle in transaction
+        n = lr.psql("SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND state LIKE 'idle in transaction%%'"
+                    % lr._lit(db), db)
+        check("%s: khong phien 'idle in transaction' %s" % (label, n), n == ["0"])
+
+    def temp_gone(label, name):
+        got = bc._psql("SELECT count(*) FROM pg_class WHERE relname = %s" % lr._lit(name), db)
+        check("%s: bang TEMP %s da bi ROLLBACK %s" % (label, name, got), got == ["0"])
+
+    def err_since(pos):
+        return os.pread(s.err.fileno(), 1 << 20, pos).decode("utf-8", "replace") if s.err is not None else ""
+
+    bc._psql("SELECT 1", db)  # chac chan phien dang mo
+    pid = bc._psql("SELECT pg_backend_pid()", db)
+
+    # a. SAVEPOINT long nhau roi bo do: ROLLBACK ngoai cung phai go ca hai muc
+    e0 = os.fstat(s.err.fileno()).st_size
+    r = bc._psql("BEGIN; CREATE TEMP TABLE b05r_sp0 (x int); SAVEPOINT a; CREATE TEMP TABLE b05r_sp1 (x int); "
+                 "SAVEPOINT b; SELECT 'sp'", db)
+    check("SAVEPOINT bo ngo van tra ket qua %s" % r, r == ["sp"])
+    temp_gone("SAVEPOINT", "b05r_sp0")
+    temp_gone("SAVEPOINT", "b05r_sp1")
+    stale("SAVEPOINT")
+    check("SAVEPOINT: khong WARNING %r" % err_since(e0)[-200:], "WARNING" not in err_since(e0))
+    check("SAVEPOINT: van cung phien (khong mo lai)", bc._psql("SELECT pg_backend_pid()", db) == pid)
+
+    # b. COMMIT san cuoi cau: guard KHONG duoc ROLLBACK them (khong WARNING "no transaction in progress")
+    e0 = os.fstat(s.err.fileno()).st_size
+    r = bc._psql("BEGIN; SELECT 'c1'; COMMIT", db)
+    check("COMMIT san -> ket qua %s" % r, r == ["c1"])
+    r = bc._psql("START TRANSACTION READ ONLY; SELECT 'c2'; END", db)
+    check("START TRANSACTION ... END -> ket qua %s" % r, r == ["c2"])
+    check("COMMIT/END san: khong WARNING %r" % err_since(e0)[-200:], "WARNING" not in err_since(e0))
+    stale("COMMIT san")
+
+    # c. COMMIT AND CHAIN: transaction MOI mo ngay trong cau -> van phai ROLLBACK
+    r = bc._psql("BEGIN; COMMIT AND CHAIN; CREATE TEMP TABLE b05r_chain (x int); SELECT 'ch'", db)
+    check("COMMIT AND CHAIN -> ket qua %s" % r, r == ["ch"])
+    temp_gone("COMMIT AND CHAIN", "b05r_chain")
+    stale("COMMIT AND CHAIN")
+
+    # d. Transaction mo o muc SERIALIZABLE READ ONLY: cau sau phai ve mac dinh
+    bc._psql("BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY; SELECT 1", db)
+    got = bc._psql("SHOW transaction_isolation", db) + bc._psql("SHOW transaction_read_only", db)
+    check("BEGIN SERIALIZABLE READ ONLY khong lan %s" % got, got == ["read committed", "off"])
+
+    # e. Khoa ACCESS EXCLUSIVE trong BEGIN bo ngo -> phien khac (lock_timeout 3 s) doc duoc ngay
+    bc._psql("BEGIN; LOCK TABLE %s IN ACCESS EXCLUSIVE MODE; SELECT 1" % tbl, db)
+    try:
+        other = lr.psql("SET lock_timeout = '3s'; SELECT count(*) > 0 FROM %s" % tbl, db)
+    except lr.LoadError as e:
+        other = "LOI: " + str(e)[-120:]
+    check("LOCK trong BEGIN bo ngo da nha, phien khac doc duoc %s" % other, other == ["t"])
+    held = lr.psql("SELECT count(*) FROM pg_locks WHERE pid = %s AND locktype = 'relation' AND granted AND "
+                   "mode = 'AccessExclusiveLock'" % pid[0], db)
+    check("phien kiem khong con giu AccessExclusiveLock %s" % held, held == ["0"])
+
+    # f. Chi "BEGIN" (khong gi khac) lap 150 lan: BEGIN va SELECT cua guard sat nhau nhat -> now() co trung
+    #    statement_timestamp() khong (do phan giai micro giay)? Cau sau cach BEGIN ca mot vong (RESET ALL, head...)
+    #    nen neu guard lot, cau sau thay now() < statement_timestamp() ro rang.
+    miss = []
+    for i in range(150):
+        bc._psql("BEGIN", db)
+        got = bc._psql("SELECT now() = statement_timestamp()", db)
+        if got != ["t"]:
+            miss.append((i, got))
+            break
+    check("150 lan BEGIN tron -> luon ROLLBACK (lot: %s)" % miss, not miss)
+    stale("BEGIN tron x150")
+
+    # g. Transaction aborted cuoi cau (loi sau BEGIN / sau SAVEPOINT): ON_ERROR_STOP -> CoreError, phien moi sach
+    for label, sql in (("loi sau BEGIN", "BEGIN; CREATE TEMP TABLE b05r_ab (x int); SELECT 1/0"),
+                       ("loi sau SAVEPOINT", "BEGIN; SAVEPOINT a; SELECT 1/0"),
+                       ("ROLLBACK TO roi bo ngo", "BEGIN; SAVEPOINT a; CREATE TEMP TABLE b05r_rt (x int); "
+                                                  "ROLLBACK TO a; SELECT 'rt'")):
+        try:
+            r = bc._psql(sql, db)
+        except bc.CoreError as e:
+            r = "LOI: " + str(e).splitlines()[-1][-60:]
+        if label == "ROLLBACK TO roi bo ngo":
+            check("%s -> ket qua %s" % (label, r), r == ["rt"])
+        else:
+            check("%s -> CoreError division by zero (%s)" % (label, r), isinstance(r, str) and "division" in r)
+        check("%s: cau sau chay, ngoai transaction" % label,
+              bc._psql("SELECT count(*) FROM pg_class WHERE relname IN ('b05r_ab', 'b05r_rt')", db) == ["0"])
+        stale(label)
+
+    # h. \gset san trong SQL: qua _psql -> co "\" -> duong -c, giong het lr.psql (khong vao phien)
+    n0 = s.n
+    same_both("\\gset san trong SQL", "SELECT 't' AS b05r_txn \\gset", db)
+    check("\\gset qua _psql khong dung phien", s.n == n0)
+    # Goi thang s.query (API noi bo) voi \gset dat san b05r_txn = t va ngoai transaction: guard phai dat lai
+    # bien truoc \if, KHONG ROLLBACK tron (WARNING)
+    e0 = os.fstat(s.err.fileno()).st_size
+    r = s.query("SELECT true AS b05r_txn \\gset\nSELECT 'gs'")
+    check("s.query co \\gset b05r_txn=t ngoai transaction -> %s, khong WARNING %r" % (r, err_since(e0)[-160:]),
+          r == ["gs"] and "WARNING" not in err_since(e0))
+    # ... va nguoc lai: dat b05r_txn = f roi de BEGIN mo -> guard van ROLLBACK
+    r = s.query("BEGIN; CREATE TEMP TABLE b05r_gs (x int); SELECT false AS b05r_txn \\gset\nSELECT 'gs2'")
+    check("s.query \\gset b05r_txn=f trong BEGIN -> %s" % r, r == ["gs2"])
+    temp_gone("\\gset b05r_txn=f", "b05r_gs")
+    stale("\\gset san")
+
+    # i. COMMIT tron ngoai transaction do chinh SQL goi: WARNING cua SQL (giong duong cu), khong phai cua guard,
+    #    va chi MOT WARNING (guard khong them)
+    e0 = os.fstat(s.err.fileno()).st_size
+    r = bc._psql("COMMIT; SELECT 'k'", db)
+    w = err_since(e0).count("WARNING")
+    check("COMMIT tron -> %s, dung 1 WARNING (cua SQL) nhan %d" % (r, w), r == ["k"] and w == 1)
+    check("cuoi txn_cases van cung mot phien", bc._psql("SELECT pg_backend_pid()", db) != [] and s.p is not None)
 
 
 PAR = r'''
