@@ -261,41 +261,50 @@ def build() -> dict:
 def _node_id(v) -> int:
     """Ma nut -> int trong khoang bigint, hoac CoreError. Danh sach loai nhan la dong (khong 'thu int() xem sao'):
     int() cat im lang float/Decimal/Fraction le (1.5 -> 1 = di nham nut) va nhan chuoi "4_2", "+5", chu so Unicode."""
-    try:
-        shown = repr(v)
-    except ValueError:  # repr int > 4300 chu so cung nem ValueError -> khong de no lot ra thay CoreError
-        shown = "<%s qua dai>" % type(v).__name__
-    bad = CoreError("ma nut khong phai so nguyen bigint: %s" % shown[:80])
+    def bad() -> CoreError:
+        # Chi repr khi that su bao loi: gia tri hop le ma __repr__ hong (lop con int) khong duoc lam hong duong di.
+        # repr la ma cua nguoi goi -> nem gi cung duoc (ValueError int > 4300 chu so, TypeError, RuntimeError...)
+        # va khong duoc lot ra thay CoreError
+        try:
+            shown = repr(v)[:80]
+        except Exception:  # noqa: BLE001
+            shown = "<%s>" % type(v).__name__
+        return CoreError("ma nut khong phai so nguyen bigint: %s" % shown)
+
     if isinstance(v, bool):  # bool la con cua int (True -> 1)
-        raise bad
+        raise bad()
     if isinstance(v, numbers.Integral):
         n = int(v)
     elif isinstance(v, float):
         if not (math.isfinite(v) and v.is_integer()):
-            raise bad
+            raise bad()
         n = int(v)
     elif isinstance(v, Decimal):
         # is_finite truoc: so sanh sNaN nem loi. adjusted() > 18 (>= 10**19, ngoai bigint) chan TRUOC
         # to_integral_value/int(): Decimal('1E+10000000') lam int() dung so 10 trieu chu so, treo CPU
         if not v.is_finite():
-            raise bad
+            raise bad()
         if v.is_zero():
             n = 0  # 0E+10000000 van la 0; adjusted() cua no lon gia
         else:
             if v.adjusted() > 18 or v != v.to_integral_value():
-                raise bad
+                raise bad()
             n = int(v)
     elif isinstance(v, str):
         if not _INT_STR.match(v):
-            raise bad
-        # int() nem ValueError tu 4300 chu so; bigint toi da 19 chu so nen dem chu so co nghia truoc
-        if len(v.strip().lstrip("-").lstrip("0")) > 19:
-            raise bad
-        n = int(v)
+            raise bad()
+        # int() nem ValueError tu 4300 chu so, dem CA so 0 dau -> bo dau va 0 dau truoc roi moi int() phan co nghia
+        # (bigint toi da 19 chu so). Regex da chan '--5' nen toi da mot dau '-'
+        t = v.strip()
+        neg = t.startswith("-")
+        d = t.lstrip("-").lstrip("0") or "0"
+        if len(d) > 19:
+            raise bad()
+        n = -int(d) if neg else int(d)
     else:  # Fraction, list, None...
-        raise bad
+        raise bad()
     if not BIGINT_MIN <= n <= BIGINT_MAX:
-        raise bad
+        raise bad()
     return n
 
 
