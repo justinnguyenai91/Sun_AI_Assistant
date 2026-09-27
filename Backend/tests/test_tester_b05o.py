@@ -170,5 +170,36 @@ try:
 finally:
     shutil.rmtree(t6, ignore_errors=True)
 
+# 7. (tester vong 3) _verdict truc tiep, ca bien cua luat "ma 0 ma N loi (N>0) -> HONG"
+_v = ra._verdict
+check("7a 'CO LOI — 12 loi' thoat 0 -> HONG 12 lỗi (hai chu so)",
+      _v(0, "CO LOI — 12 loi", False, False) == (False, "12 lỗi"))
+check("7b 'HONG — 3 loi' ma None (bo bi giet) -> HONG, giu 3 lỗi",
+      _v(None, "HONG — 3 loi", False, False) == (False, "3 lỗi"))
+check("7c 'HONG — 3 loi' ma 0 + qua gio -> QUA GIO",
+      _v(0, "HONG — 3 loi", True, False) == (False, "QUA GIO"))
+check("7d log rong ma 0 -> HONG ?", _v(0, "", False, False) == (False, "?"))
+check("7e 'HONG — 3 loi' + dong 'SAI ' ma 0 -> HONG (SAI dem truoc)",
+      _v(0, "SAI  x\nHONG — 3 loi", False, False)[0] is False)
+check("7f 'DAT — 0 loi' ma 0 -> OK 0 lỗi (doi chung)",
+      _v(0, "DAT — 0 loi (9 ca)", False, False) == (True, "0 lỗi"))
+check("7g 'HONG — 3 loi' ma 0 + da dung -> HONG (khong thanh OK)",
+      _v(0, "HONG — 3 loi", False, True)[0] is False)
+check("7h ma 1 + 'DAT — 0 loi' + da dung -> DA DUNG",
+      _v(1, "DAT — 0 loi", False, True) == (False, "DA DUNG"))
+check("7i tieng Anh 'FAILED — 3 loi' ma 0 -> ? (khong bia)",
+      _v(0, "FAILED — 3 loi", False, False) == (False, "?"))
+# Ghi chu (khong tinh loi): lo luat moi o nhanh ti so / thu tu uu tien _SCORE_RES.
+# Khong in nguyen van chuoi mau diem (vd "<a>/<b> ca dung"): run_all se doc nham dong GHI CHU nay lam diem cua bo
+# (vong 3 tester: TONG HOP ghi "5/5" thay vi "0 lỗi" cho chinh bo nay). Viet "ca_dung" / "loi_" trong mo ta.
+_R = "ca " + "dung"
+print("GHI CHU  ti so 3/5 (%s) ma 0, khong dong SAI -> ok=%s" % ("ca_dung", _v(0, "3/5 " + _R, False, False)[0]))
+print("GHI CHU  Passed 0/10 ma 0 -> ok=%s" % _v(0, "Passed: 0/10", False, False)[0])
+print("GHI CHU  ti so 5/5 (%s) roi 'CO LOI 2 loi_' ma 0 -> ok=%s (regex ti so uu tien, bo qua N loi)"
+      % ("ca_dung", _v(0, "5/5 " + _R + "\nCO LOI — 2 loi", False, False)[0]))
+print("GHI CHU  'HONG 3 loi_' roi 'DAT 0 loi_' ma 0 -> ok=%s (lay dong cuoi)"
+      % _v(0, "HONG — 3 loi\nDAT — 0 loi", False, False)[0])
+print("GHI CHU  'HONG 0 loi_' ma 0 -> ok=%s" % _v(0, "HONG — 0 loi", False, False)[0])
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
