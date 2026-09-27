@@ -215,6 +215,33 @@ for bad in (Decimal("1E-10000000"), " 5", "", "-", "--5", b"5"):
         check("walk_sql tu choi %s" % type(bad).__name__, True)
     except Exception as ex:  # noqa: BLE001
         check("walk_sql tu choi %s bang CoreError (duoc %s)" % (type(bad).__name__, type(ex).__name__), False)
+# B06d tester vong 1: chuoi ma nut co the den tu chat/LLM. Quy tac: chi bo khoang trang ASCII hai dau va 0 dau; moi
+# dang khac (dau phay/cham nghin, so khoa hoc, khoang trang Unicode, dau tru Unicode, tien to 0x/0b/#) -> CoreError,
+# khong doan y ("1.234" la 1234 hay 1,234?).
+for bad in ("1,234", "1.234", "1.234,5", "1 234", "1 234", "1e3", "1E3", "1e+3", " 42", "42 ",
+            "​42", "42　", " 42", "﻿42", "\x1c42", "−42", "4\n2", "42.", ".42", "42L", "#42",
+            "0b101", "0o7", "Infinity", "nan", "  -  42", "42\x00"):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql (chat) tu choi ma nut %r" % (bad,), False)
+    except bc.CoreError as ex:
+        check("walk_sql (chat) tu choi ma nut %r, thong bao <= 130 ky tu" % (bad,), len(str(ex)) <= 130)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql (chat) tu choi ma nut %r bang CoreError (duoc %s)" % (bad, type(ex).__name__), False)
+for ok, want in (("42\n", "(42)::bigint"), ("42\r\n", "(42)::bigint"), ("  42 \t", "(42)::bigint"),
+                 ("0042", "(42)::bigint"), ("-0042", "(-42)::bigint"), (1e3, "(1000)::bigint"), (-0.0, "(0)::bigint")):
+    try:
+        check("walk_sql (chat) nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql (chat) nhan ma nut %r (loi %s)" % (ok, type(ex).__name__), False)
+# thong bao loi khong phinh theo dau vao (LLM co the tra ca doan van dai vao o ma nut)
+try:
+    bsc.walk_sql("FAC01", "line", "x" * 10 ** 6)
+    check("walk_sql chuoi 1e6 ky tu -> CoreError", False)
+except bc.CoreError as ex:
+    check("walk_sql chuoi 1e6 ky tu -> CoreError ngan (%d ky tu)" % len(str(ex)), len(str(ex)) <= 130)
+except Exception as ex:  # noqa: BLE001
+    check("walk_sql chuoi 1e6 ky tu -> CoreError (duoc %s)" % type(ex).__name__, False)
 
 
 def seed_tms(T):
