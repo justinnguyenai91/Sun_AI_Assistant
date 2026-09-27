@@ -120,6 +120,48 @@ for ok in (0, 1, bsc.KG_WALK_MAX_STEPS):
         check("walk_sql nhan %d buoc" % ok, "w.d < %d)" % ok in bsc.walk_sql("FAC01", "line", 1, steps=ok))
     except Exception as ex:  # noqa: BLE001
         check("walk_sql nhan %d buoc (loi %r)" % (ok, ex), False)
+# B06c tester vong 2: chuoi chu so rat dai -> int() nem ValueError (gioi han 4300 chu so) thay vi CoreError;
+# Decimal so mu khong lo -> int() dung so 10**N (treo CPU) truoc khi kiem khoang bigint. Chay trong tien trinh con co
+# han gio de test khong treo.
+import subprocess as _sp  # noqa: E402
+_probe = ("import sys; sys.path.insert(0, %r)\n"
+          "from decimal import Decimal\n"
+          "from app.dw import build_core as bc, build_sun_core as bsc\n"
+          "try:\n"
+          "    bsc.walk_sql('FAC01', 'line', %s)\n"
+          "    print('NHAN')\n"
+          "except bc.CoreError:\n"
+          "    print('CORE')\n"
+          "except Exception as ex:\n"
+          "    print('KHAC', type(ex).__name__)\n")
+_backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for label, expr in (("chuoi 5000 chu so", "'1' * 5000"), ("chuoi 30 chu so 0 dau", "'0' * 29 + '7'"),
+                    ("Decimal 1E+10000000", "Decimal('1E+10000000')"), ("Decimal -1E+10000000", "Decimal('-1E+10000000')"),
+                    ("float 1e308", "1e308")):
+    try:
+        _r = _sp.run([sys.executable, "-c", _probe % (_backend, expr)], capture_output=True, text=True, timeout=5,
+                     cwd=_backend)
+        _o = _r.stdout.strip() or _r.stderr.strip()[-200:]
+    except _sp.TimeoutExpired:
+        _o = "TREO >5s"
+    _want = "NHAN" if label == "chuoi 30 chu so 0 dau" else "CORE"
+    check("walk_sql %s -> %s (duoc %s)" % (label, _want, _o), _o == _want)
+# B06c vong 3: bien cua hai chan moi (20 chu so co nghia, adjusted() > 18); repr int > 4300 chu so cung nem ValueError
+for bad in (10 ** 5000, "1" + "0" * 19, "-" + "9" * 20, Decimal("1E+19"), Decimal("-1E+19"), Decimal("12345E+15")):
+    try:
+        bsc.walk_sql("FAC01", "line", bad)
+        check("walk_sql tu choi ma nut lon %s" % type(bad).__name__, False)
+    except bc.CoreError:
+        check("walk_sql tu choi ma nut lon %s" % type(bad).__name__, True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi ma nut lon %s bang CoreError (duoc %s)" % (type(bad).__name__, type(ex).__name__), False)
+for ok, want in ((Decimal("0E+10000000"), "(0)::bigint"), (Decimal("9.223372036854775807E+18"),
+                                                              "(9223372036854775807)::bigint"),
+                 ("-" + "0" * 50 + "5", "(-5)::bigint"), (" -0009223372036854775808", "(-9223372036854775808)::bigint")):
+    try:
+        check("walk_sql nhan ma nut %r" % (ok,), want in bsc.walk_sql("FAC01", "line", ok))
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql nhan ma nut %r (loi %r)" % (ok, ex), False)
 
 
 def seed_tms(T):

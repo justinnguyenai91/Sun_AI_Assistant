@@ -261,7 +261,11 @@ def build() -> dict:
 def _node_id(v) -> int:
     """Ma nut -> int trong khoang bigint, hoac CoreError. Danh sach loai nhan la dong (khong 'thu int() xem sao'):
     int() cat im lang float/Decimal/Fraction le (1.5 -> 1 = di nham nut) va nhan chuoi "4_2", "+5", chu so Unicode."""
-    bad = CoreError("ma nut khong phai so nguyen bigint: %r" % (v,))
+    try:
+        shown = repr(v)
+    except ValueError:  # repr int > 4300 chu so cung nem ValueError -> khong de no lot ra thay CoreError
+        shown = "<%s qua dai>" % type(v).__name__
+    bad = CoreError("ma nut khong phai so nguyen bigint: %s" % shown[:80])
     if isinstance(v, bool):  # bool la con cua int (True -> 1)
         raise bad
     if isinstance(v, numbers.Integral):
@@ -271,12 +275,21 @@ def _node_id(v) -> int:
             raise bad
         n = int(v)
     elif isinstance(v, Decimal):
-        # is_finite truoc: so sanh sNaN nem loi
-        if not v.is_finite() or v != v.to_integral_value():
+        # is_finite truoc: so sanh sNaN nem loi. adjusted() > 18 (>= 10**19, ngoai bigint) chan TRUOC
+        # to_integral_value/int(): Decimal('1E+10000000') lam int() dung so 10 trieu chu so, treo CPU
+        if not v.is_finite():
             raise bad
-        n = int(v)
+        if v.is_zero():
+            n = 0  # 0E+10000000 van la 0; adjusted() cua no lon gia
+        else:
+            if v.adjusted() > 18 or v != v.to_integral_value():
+                raise bad
+            n = int(v)
     elif isinstance(v, str):
         if not _INT_STR.match(v):
+            raise bad
+        # int() nem ValueError tu 4300 chu so; bigint toi da 19 chu so nen dem chu so co nghia truoc
+        if len(v.strip().lstrip("-").lstrip("0")) > 19:
             raise bad
         n = int(v)
     else:  # Fraction, list, None...
