@@ -10,6 +10,11 @@ lr.LIVE). Hang so chu khong lay cot factory co san: gap `WHERE factory = 'DJVN1'
 'FAC01' = 'DJVN1' -> bo nguyen nhanh; lay cot co san thi quet ca hai (do EXPLAIN, BACKLOG B03g). Id hai nha may
 trung nhau nhieu (120.229 luot quet, 690 PO...) -> khoa chung la (factory, id).
 
+B06 (G10.1): core.kg_node / core.kg_edge la graph danh muc cua hai nha may (view nhu moi bang). Khoa nut la
+(factory, node_type, node_id): moi buoc di theo canh phai kem `e.factory = <nha may>` — id hai nha may trung nen thieu
+dieu kien do se nhay sang cay cua nha may kia. --check do mot lan di KG_WALK_STEPS buoc (WITH RECURSIVE, hai chieu) tu
+nut nhieu canh nhat moi nha may, bang role sun_reader, EXPLAIN ANALYZE phai duoi KG_WALK_MAX_MS.
+
 Chay trong container sun_dw san co: pg_dump | psql chay BEN TRONG container (du lieu khong qua may chu). Dung chung
 khoa load_raw.lock. Ban cu (core, core_tms, core_djvn) chi bi thay trong MOT transaction cuoi; loi o bat ky buoc
 nao truoc do thi view cu van doc duoc, schema tam de lai se duoc don o lan dung sau.
@@ -41,6 +46,10 @@ NEW = {src: s + "_new" for src, s in SRC.items()}
 TMP_SCHEMAS = (DUMP_SCHEMA,) + tuple(NEW.values())
 FACTORY_COL = "factory"
 APP_PREFIX = "sun_build_sun_core_"
+# B06: cau hoi "nhieu buoc" (line -> PO -> model -> vat tu con -> NCC) can toi 4 buoc; chat cho moi cau tra loi vai
+# giay nen mot lan di graph phai duoi 1 giay ngay ca tu nut nhieu canh nhat
+KG_WALK_STEPS = 4
+KG_WALK_MAX_MS = 1000.0
 
 # Noi vao cuoi transaction doi ban, sau khi tao view, truoc COMMIT (nhu GRANT_TAIL cua build_core): khong co khoang
 # view moi da hien ma chua cap quyen. Schema core/core_tms/core_djvn tao lai moi lan -> GRANT lai tuong minh moi lan,
@@ -239,8 +248,69 @@ def build() -> dict:
 
 
 # ----------------------------------------------------------------------------- kiem
+def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_STEPS) -> str:
+    """Cac nut (node_type:node_id) di toi duoc tu mot nut trong `steps` buoc theo core.kg_edge, CA HAI chieu, trong MOT
+    nha may (ke ca nut dau). UNION (khong ALL) tren (loai, id, buoc): moi nut chi mo rong mot lan moi buoc, vong trong
+    graph khong lam no. Moi buoc la hai lan tra index (src_type, src_id) / (dst_type, dst_id); factory la hang so cua
+    nhanh view nen planner bo han nhanh nha may kia."""
+    if factory not in lr.LIVE.values():
+        raise CoreError("ma nha may la: %r" % (factory,))
+    f = lr._lit(factory)
+    return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, {i}::bigint, 0 UNION "
+            "SELECT n.t, n.i, w.d + 1 FROM w CROSS JOIN LATERAL ("
+            "SELECT e.dst_type AS t, e.dst_id AS i FROM {v}.kg_edge e WHERE e.factory = {f} AND e.src_type = w.t "
+            "AND e.src_id = w.i UNION ALL "
+            "SELECT e.src_type, e.src_id FROM {v}.kg_edge e WHERE e.factory = {f} AND e.dst_type = w.t "
+            "AND e.dst_id = w.i) n WHERE w.d < {s}) "
+            "SELECT DISTINCT t || ':' || i FROM w"
+            .format(t=lr._lit(node_type), i=int(node_id), v=_q(VIEW), f=f, s=int(steps)))
+
+
+def _reader(sql: str, what: str) -> str:
+    """Chay `sql` trong CORE_DB bang role sun_reader (nhu chatbot doc), qua stdin. Het gio chung DW_BUILD_TIMEOUT."""
+    app = APP_PREFIX + secrets.token_hex(6)
+    args = ["psql", "-U", bc.READER_ROLE, "-d", "dbname=%s application_name=%s" % (CORE_DB, app), "-X", "-q", "-A",
+            "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"]
+    return _run(args, app, what, "SET statement_timeout = '%s';\n%s;\n" % (bc.CHECK_STATEMENT_TIMEOUT, sql))
+
+
+def _check_walk(stats) -> list:
+    """B06: moi nha may, tu nut nhieu canh nhat (vao + ra), di KG_WALK_STEPS buoc bang sun_reader: EXPLAIN ANALYZE
+    Execution Time phai < KG_WALK_MAX_MS. Dem nut di toi truoc (cung la lan lam nong cache: do lan lanh la do dia, khong
+    phai do graph). stats['kg_walk'] = {nha may: (nut dau, so nut toi, ms)}."""
+    errs, out = [], {}
+    for fac in lr.LIVE.values():
+        hub = _psql("WITH x AS (SELECT src_type AS t, src_id AS i FROM {v}.kg_edge WHERE factory = {f} UNION ALL "
+                    "SELECT dst_type, dst_id FROM {v}.kg_edge WHERE factory = {f}) SELECT t || '|' || i FROM x "
+                    "GROUP BY t, i ORDER BY count(*) DESC, t, i LIMIT 1".format(v=_q(VIEW), f=lr._lit(fac)))
+        if not hub:
+            errs.append("%s.kg_edge khong co canh nao cua %s" % (VIEW, fac))
+            continue
+        t, i = hub[0].split("|")
+        sql = walk_sql(fac, t, int(i))
+        try:
+            n = int(_reader("SELECT count(*) FROM (%s) x" % sql, "dem nut di %d buoc" % KG_WALK_STEPS).strip())
+            plan = _reader("EXPLAIN (ANALYZE, TIMING OFF) " + sql, "do %d buoc" % KG_WALK_STEPS)
+        except bc.CoreError as e:
+            errs.append("di %d buoc tu %s %s:%s bang %s: %s" % (KG_WALK_STEPS, fac, t, i, bc.READER_ROLE, str(e)[-300:]))
+            continue
+        ms = None
+        for ln in plan.splitlines():
+            if ln.strip().startswith("Execution Time:"):
+                ms = float(ln.split(":", 1)[1].split()[0])
+        if ms is None:
+            errs.append("khong doc duoc Execution Time khi di %d buoc (%s)" % (KG_WALK_STEPS, fac))
+            continue
+        out[fac] = ("%s:%s" % (t, i), n, ms)
+        log.info("%s: di %d buoc tu %s:%s (nut nhieu canh nhat) -> %d nut, %.1f ms", fac, KG_WALK_STEPS, t, i, n, ms)
+        if ms >= KG_WALK_MAX_MS:
+            errs.append("di %d buoc tu %s %s:%s mat %.1f ms >= %.0f ms" % (KG_WALK_STEPS, fac, t, i, ms, KG_WALK_MAX_MS))
+    stats["kg_walk"] = out
+    return errs
+
+
 def _check_objects() -> list:
-    """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 19 bang + clean_text, core chi 19 view
+    """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 23 bang + clean_text, core chi 23 view
     security_invoker, public rong, khong schema nao khac (ke ca schema tam de lai cua lan dung loi)."""
     errs = bc._check_core_objects(CORE_DB, schemas=tuple(SRC.values()), views=(VIEW,))
     for s in _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'public', 'information_schema') "
@@ -400,6 +470,9 @@ def check_errs(stats=None) -> list:
         exp = {k: v for k, v in want.get(t, {}).items() if v}
         if g != exp:
             errs.append("view %s.%s theo factory %s, bang nguon %s" % (VIEW, t, g, exp))
+    # Thieu view kg_edge da la loi "thieu view" o tren
+    if bc.KG_EDGE_TABLE in views:
+        errs += _check_walk(stats)
     return errs
 
 
@@ -416,6 +489,9 @@ def check() -> bool:
             v = stats[t]
             log.info("%s.%s.%s: %s, tong %d", CORE_DB, VIEW, t, ", ".join("%s %d" % kv for kv in sorted(v.items())),
                      sum(v.values()))
+    for fac, (start, n, ms) in sorted((stats.get("kg_walk") or {}).items()):
+        log.info("%s: %s di %d buoc tu %s: %d nut, %.1f ms (nguong %.0f ms)", CORE_DB, fac, KG_WALK_STEPS, start, n, ms,
+                 KG_WALK_MAX_MS)
     log.info("%s: %s", CORE_DB, "DAT" if not errs else "SAI (%d loi)" % len(errs))
     return not errs
 

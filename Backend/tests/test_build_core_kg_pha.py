@@ -1,0 +1,312 @@
+# -*- coding: utf-8 -*-
+"""B06 (G10.1) — tester vong 1: co tinh lam hong graph danh muc kg_node / kg_edge.
+
+Nhom ca:
+  * du lieu ban trong raw (build phai xong, --check dung): BOM vong / tu tro / nhieu level, doi tac khong ton tai /
+    nha may NULL, PO tro line/model nha may khac, NULL *_factory_code o cay, id trung trong raw (--check phai SAI);
+  * dot bien tay tren mes_core (--check phai SAI);
+  * dot bien core_98_kg.sql (ban sao trong mkdtemp, build_db(sql_dir=...)) -> --check phai SAI;
+  * walk_sql: vong BOM khong treo, khong nhay nha may, 0 buoc, chuoi loai nut co dau nhay.
+
+Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
+Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
+"""
+import io
+import logging
+import os
+import re
+import secrets
+import shutil
+import sys
+import tempfile
+
+BACKEND = os.getcwd()
+sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.join(BACKEND, "tests"))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import build_sun_core as bsc  # noqa: E402
+from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
+from _sun_core_base import DJVN, SAVED_KEYS, Hoi, start  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL)
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def has(errs, *wants):
+    return all(any(w in e for e in errs) for w in wants)
+
+
+# --------------------------------------------------------------------------- phan thuan: walk_sql
+check("walk_sql 0 buoc -> 'w.d < 0'", "w.d < 0" in bsc.walk_sql("FAC01", "line", 1, steps=0))
+_inj = bsc.walk_sql("FAC01", "line' OR '1'='1", 1)
+check("walk_sql: loai nut co dau nhay duoc thoat", "'line'' OR ''1''=''1'" in _inj)
+for bad in ("", "fac01", "FAC01 ", None):
+    try:
+        bsc.walk_sql(bad, "line", 1)
+        check("walk_sql tu choi nha may %r" % (bad,), False)
+    except bc.CoreError:
+        check("walk_sql tu choi nha may %r" % (bad,), True)
+    except Exception as ex:  # noqa: BLE001
+        check("walk_sql tu choi nha may %r bang CoreError (duoc %r)" % (bad, ex), False)
+
+
+def seed_tms(T):
+    ins = T.ins
+    ins("t_md_factory", factory_id=1, i_name="TMS", i_state="RUNNING")
+    ins("t_md_plant", plant_id=1, factory_id=1, i_code="PL1", i_name="p1", i_state="RUNNING")
+    # NULL factory code cua cha: nut, khong canh
+    ins("t_md_plant", plant_id=5, factory_id=1, factory_i_factory_code=None, i_code="PL5", i_name="p5 null",
+        i_state="RUNNING")
+    for mid, code in ((41, "M41"), (42, "M42"), (43, "M43"), (44, "M44")):
+        ins("t_md_material_master", i_material_master_id=mid, i_code=code, i_name="m%d" % mid, i_state="RUNNING")
+    fb = lambda bid, top, par, chi, lv: ins("t_md_flatting_bom", i_bom_id=bid, material_top_model_code_id=top,  # noqa
+                                            material_parent_code_id=par, material_child_code_id=chi, level=lv,
+                                            total_qty=1, i_state="RUNNING")
+    fb(70, 40, 40, 41, 1)   # vong 40 -> 41 -> 40
+    fb(71, 41, 41, 40, 1)
+    fb(72, 43, 43, 43, 1)   # tu tro
+    fb(73, 40, 40, 42, 3)   # cung cap, 3 level, 2 top -> n_rows 2, bom_level 1
+    fb(74, 40, 40, 42, 1)
+    fb(75, 44, 40, 42, 2)
+    # PO 503: line / model cua nha may khac -> khong canh; PO 504: line khong ton tai
+    ins("t_md_production_order", i_prod_order_id=503, i_prod_order_no="PO3", line_id=1, line_factory_code="FAC02",
+        model_id=42, model_id_factory_code="FAC02", i_plan_date="2026-09-17", i_prod_status="D019001",
+        i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+    ins("t_md_production_order", i_prod_order_id=504, i_prod_order_no="PO4", line_id=99, model_id=999,
+        i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+    # process tro line 1 cua FAC02 (id trung) -> khong canh
+    ins("t_md_process", process_id=13, line_id=1, line_i_factory_code="FAC02", i_code="P13", name="p13",
+        final_yn="N", i_state="RUNNING")
+    ins("t_partner_code", i_partner_code_id=60, i_code="PT60", i_national_name="NCC 60", i_state="RUNNING")
+    ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
+    plan = lambda pid, mid: ins("t_md_good_receipt_plan", i_gr_plan_id=pid, gr_no="GR%d" % pid,  # noqa: E731
+                                plan_date="2026-09-01", plan_qty=10, gr_type="D020001", material_id=mid,
+                                i_state="RUNNING")
+    res = lambda rid, pid, d: ins("t_good_receipt_result", gr_result_id=rid, i_gr_plan_id=pid, label_id=rid,  # noqa
+                                  label_no="LB%d" % rid, bin_id=1, i_good_receipt_qty=5, i_good_receipt_date=d,
+                                  i_state="RUNNING")
+    # NCC 60 -> 41: hai lan CUNG NGAY + mot lan qua ranh gioi nam
+    plan(810, 41)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=810, pur_order_no="PUR810", supplier_id=60)
+    res(8100, 810, "2025-12-31")
+    res(8101, 810, "2026-01-01")
+    res(8102, 810, "2026-01-01")
+    # NCC khong ton tai / nha may NCC NULL -> khong canh
+    plan(811, 42)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=811, pur_order_no="PUR811", supplier_id=999)
+    res(8110, 811, "2026-09-02")
+    plan(812, 43)
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=812, pur_order_no="PUR812", supplier_id=60,
+        supplier_factory_code=None)
+    res(8120, 812, "2026-09-02")
+
+
+def mutated_sql_dir(root, name, old, new, count=1):
+    d = os.path.join(root, "sql_" + name)
+    shutil.copytree(bc.SQL_DIR, d)
+    p = os.path.join(d, "core_98_kg.sql")
+    s = open(p, encoding="utf-8").read()
+    if s.count(old) < 1:
+        return None
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s.replace(old, new, count))
+    return d
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_kgpha_")
+    saved = {k: os.environ.get(k) for k in SAVED_KEYS}
+    try:
+        got = start(cname, tmp, check)
+        if got is None:
+            return
+        T, D = got
+        seed_tms(T)
+        bc.build_db(DB, "FAC01")
+        q = T.q
+
+        st = {}
+        e = bc.check_db(DB, "FAC01", st)
+        check("du lieu ban (vong BOM, NCC la, PO nha may khac, NULL factory) -> --check sach %s" % e, e == [])
+        bom = q("SELECT string_agg(concat_ws(':', src_id, dst_id, n_rows, bom_level), ',' ORDER BY src_id, dst_id) "
+                "FROM mes_core.kg_edge WHERE rel = 'bom_con'")
+        check("BOM: 40->41, 40->42 (n 2, lv 1), 41->40, 43->43 %s" % bom,
+              bom == ["40:41:1:1,40:42:2:1,41:40:1:1,43:43:1:1"])
+        ncc = q("SELECT string_agg(concat_ws(':', src_id, dst_id, n_rows, first_date, last_date), ',') "
+                "FROM mes_core.kg_edge WHERE rel = 'ncc_da_nhap'")
+        check("NCC: chi 60 -> 41, 3 lan, 31/12/2025 - 01/01/2026 %s" % ncc,
+              ncc == ["60:41:3:2025-12-31:2026-01-01"])
+        po = q("SELECT coalesce(string_agg(concat_ws(':', src_id, rel, dst_id), ',' ORDER BY src_id, rel), '-') "
+               "FROM mes_core.kg_edge WHERE src_type = 'po' AND src_id IN (503, 504)")
+        check("PO 503 (nha may khac) / 504 (line la): khong canh %s" % po, po == ["-"])
+        check("PO 503, 504 van la nut", q("SELECT count(*) FROM mes_core.kg_node WHERE node_type = 'po' "
+                                         "AND node_id IN (503, 504)") == ["2"])
+        pl = q("SELECT count(*) FROM mes_core.kg_edge WHERE dst_type = 'plant' AND dst_id = 5")
+        check("plant 5 (factory code NULL): khong canh %s" % pl, pl == ["0"])
+        p13 = q("SELECT count(*) FROM mes_core.kg_edge WHERE dst_type = 'process' AND dst_id = 13")
+        check("process 13 tro line FAC02: khong canh %s" % p13, p13 == ["0"])
+        base_edges = st.get("kg_edges")
+
+        # ---- dot bien tay tren mes_core
+        def mut(name, bad, fix, *wants):
+            q(bad)
+            e = bc.check_db(DB, "FAC01")
+            check("%s -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
+            q(fix)
+            s = {}
+            e2 = bc._check_kg(DB, s)
+            check("%s -> tra lai sach %s" % (name, e2), e2 == [] and s.get("kg_edges") == base_edges)
+
+        mut("xoa nut process 10 (canh tro vao)",
+            "DELETE FROM mes_core.kg_node WHERE node_type = 'process' AND node_id = 10",
+            "INSERT INTO mes_core.kg_node VALUES ('FAC01', 'danh_muc', 'process', 10, 'P1', 'p1', 'RUNNING')",
+            "canh tro nut khong ton tai", "kg_node process")
+        mut("nhan doi canh ncc",
+            "INSERT INTO mes_core.kg_edge SELECT * FROM mes_core.kg_edge WHERE rel = 'ncc_da_nhap'",
+            "DELETE FROM mes_core.kg_edge WHERE ctid IN (SELECT max(ctid) FROM mes_core.kg_edge "
+            "WHERE rel = 'ncc_da_nhap')",
+            "kg_edge trung")
+        mut("n_rows am",
+            "UPDATE mes_core.kg_edge SET n_rows = -1 WHERE rel = 'ncc_da_nhap'",
+            "UPDATE mes_core.kg_edge SET n_rows = 3 WHERE rel = 'ncc_da_nhap'",
+            "canh gay")
+        mut("dao chieu canh cay process 10 -> line 1",
+            "UPDATE mes_core.kg_edge SET src_type = 'process', src_id = 10, dst_type = 'line', dst_id = 1 "
+            "WHERE src_type = 'line' AND src_id = 1 AND dst_type = 'process' AND dst_id = 10",
+            "UPDATE mes_core.kg_edge SET src_type = 'line', src_id = 1, dst_type = 'process', dst_id = 10 "
+            "WHERE src_type = 'process' AND src_id = 10 AND dst_type = 'line' AND dst_id = 1",
+            "kg_edge quan he la process chua line")
+        mut("doi bom_level 1 -> 3",
+            "UPDATE mes_core.kg_edge SET bom_level = 3 WHERE rel = 'bom_con' AND src_id = 40 AND dst_id = 42",
+            "UPDATE mes_core.kg_edge SET bom_level = 1 WHERE rel = 'bom_con' AND src_id = 40 AND dst_id = 42",
+            "kg_edge lech phep tinh lai doc lap")
+        mut("doi state nut",
+            "UPDATE mes_core.kg_node SET state = 'DELETED' WHERE node_type = 'material' AND node_id = 41",
+            "UPDATE mes_core.kg_node SET state = 'RUNNING' WHERE node_type = 'material' AND node_id = 41",
+            "kg_node lech phep tinh lai doc lap")
+        mut("layer sai",
+            "UPDATE mes_core.kg_node SET layer = 'su_kien' WHERE node_type = 'po' AND node_id = 504",
+            "UPDATE mes_core.kg_node SET layer = 'danh_muc' WHERE node_type = 'po' AND node_id = 504",
+            "nut gay")
+        # nut khong canh (PO 504) mang nha may kia: EXCEPT khong so factory, canh khong tro vao -> chi con kiem chung
+        mut("nut khong canh mang factory DJVN1 trong DB TMS",
+            "UPDATE mes_core.kg_node SET factory = 'DJVN1' WHERE node_type = 'po' AND node_id = 504",
+            "UPDATE mes_core.kg_node SET factory = 'FAC01' WHERE node_type = 'po' AND node_id = 504",
+            "kg_node")
+        mut("canh mang factory DJVN1 trong DB TMS",
+            "UPDATE mes_core.kg_edge SET factory = 'DJVN1' WHERE rel = 'ncc_da_nhap'",
+            "UPDATE mes_core.kg_edge SET factory = 'FAC01' WHERE rel = 'ncc_da_nhap'",
+            "kg_edge")
+
+        # ---- dot bien core_98_kg.sql -> --check SAI
+        smut = [
+            ("bo dieu kien nha may process->line",
+             "JOIN public.t_md_line p ON p.line_id = c.line_id AND p.i_factory_code = c.line_i_factory_code",
+             "JOIN public.t_md_line p ON p.line_id = c.line_id", ("kg_edge line chua process",)),
+            ("bom dem count(*) thay DISTINCT top", "count(DISTINCT b.top_material_id)", "count(*)",
+             ("kg_edge lech phep tinh lai doc lap",)),
+            ("bom level max thay min", "min(b.level)", "max(b.level)", ("kg_edge lech phep tinh lai doc lap",)),
+            ("PO bo loc line noi duoc", "WHERE o.line_code IS NOT NULL", "",
+             ("kg_edge po po_tren_line line", "canh tro nut khong ton tai")),
+            ("ncc dem DISTINCT ngay", "count(*), min(m.date)", "count(DISTINCT m.date), min(m.date)",
+             ("kg_edge lech phep tinh lai doc lap",)),
+            ("nut vat tu lay ten = ma", "material_code::text, material_name::text",
+             "material_code::text, material_code::text", ("kg_node lech phep tinh lai doc lap",)),
+            ("bo nut doi tac", "SELECT 'partner', partner_id::bigint", "SELECT 'partner', partner_id::bigint WHERE false AND",
+             ()),
+        ]
+        for name, old, new, wants in smut:
+            if name == "bo nut doi tac":
+                # thay bang cach them WHERE false vao nhanh partner
+                old = ("SELECT 'partner', partner_id::bigint, partner_code::text, national_name::text, state::text\n"
+                       "    FROM mes_core_new.dim_partner")
+                new = old + " WHERE false"
+                wants = ("kg_node partner 0 nut != bang nguon 1 dong", "canh tro nut khong ton tai")
+            d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new)
+            if d is None:
+                check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
+                continue
+            try:
+                bc.build_db(DB, "FAC01", sql_dir=d)
+                e = bc.check_db(DB, "FAC01")
+                check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
+            except bc.CoreError as ex:
+                check("dot bien SQL '%s' dung loi %s" % (name, str(ex)[-200:]), False)
+        bc.build_db(DB, "FAC01")
+        check("dung lai SQL that -> sach", bc.check_db(DB, "FAC01") == [])
+
+        # ---- walk qua sun_core: vong BOM khong treo, khong nhay sang DJVN
+        H = Hoi(cname, tmp)
+        check("dung sun_core -> 0", H.run() == 0)
+        sst = {}
+        e = bsc.check_errs(sst)
+        check("sun_core --check sach %s" % e, e == [])
+        rc, out, err = H.reader(bsc.walk_sql("FAC01", "material", 43, steps=10))
+        check("tu tro 43 -> 43, 10 buoc: chi {material:43} %s %s" % (out, err),
+              rc == 0 and set(out.splitlines()) == {"material:43"})
+        rc, out, err = H.reader(bsc.walk_sql("FAC01", "material", 41, steps=4))
+        got = set(out.splitlines())
+        check("vong 40<->41: tu 41 toi 40, 42 %s %s" % (sorted(got), err),
+              rc == 0 and {"material:40", "material:41", "material:42"} <= got)
+        rc, out, err = H.reader(bsc.walk_sql("DJVN1", "material", 40, steps=6))
+        got = set(out.splitlines())
+        check("DJVN tu material:40 khong thay nut chi TMS co (41, 42, 43, partner 60) %s %s" % (sorted(got), err),
+              rc == 0 and not got & {"material:41", "material:42", "material:43", "partner:60"})
+        rc, out, err = H.reader(bsc.walk_sql("FAC01", "line", 1, steps=0))
+        check("0 buoc -> chi nut dau %s" % out, rc == 0 and out.splitlines() == ["line:1"])
+        rc, out, err = H.reader(bsc.walk_sql("FAC01", "line' OR '1'='1", 1))
+        check("loai nut co dau nhay: khong loi SQL, khong di dau %s %s" % (out, err),
+              rc == 0 and out.splitlines() == ["line' OR '1'='1:1"])
+
+        # ---- id trung trong raw: dung xong, --check SAI
+        T.ins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="l1 lap", i_state="RUNNING")
+        try:
+            bc.build_db(DB, "FAC01")
+            built = True
+        except bc.CoreError as ex:
+            built = False
+            print("   build loi:", str(ex)[-300:])
+        e = bc.check_db(DB, "FAC01") if built else []
+        check("line 1 lap trong raw -> dung xong, --check SAI trung nut %s" % e,
+              built and has(e, "kg_node trung (node_type, node_id)"))
+        check("line 1 lap -> main --check 1", built and bc.main(["--check", "--source", "TMS"]) == 1)
+        q("DELETE FROM public.t_md_line WHERE line_id = 1 AND i_name = 'l1 lap'")
+        # id trung giua hai nha may trong CUNG DB raw (dong FAC02 lot vao raw TMS)
+        T.ins("t_partner_code", i_partner_code_id=60, i_factory_code="FAC02",
+              i_code="PTX", i_national_name="NCC FAC02", i_state="RUNNING")
+        try:
+            bc.build_db(DB, "FAC01")
+            e = bc.check_db(DB, "FAC01")
+            check("doi tac 60 FAC02 lot vao raw TMS -> --check SAI %s" % e, e != [])
+        except bc.CoreError as ex:
+            check("doi tac 60 FAC02 lot vao raw TMS -> dung loi %s" % str(ex)[-200:], False)
+        q("DELETE FROM public.t_partner_code WHERE i_factory_code = 'FAC02'")
+        bc.build_db(DB, "FAC01")
+        check("bo dong lap -> sach", bc.check_db(DB, "FAC01") == [])
+        _ = DJVN, D
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+_ENV0 = {k: os.environ.get(k) for k in SAVED_KEYS}
+if docker_ok():
+    docker_part()
+else:
+    print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
+restore_env(_ENV0)
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)
