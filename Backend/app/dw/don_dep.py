@@ -1,20 +1,21 @@
 # -*- coding: utf-8 -*-
-"""B05 — Don dia cua job dem: xoa file backup da nap OK va log job cu. Buoc rieng cua job_dem, chay SAU load_raw +
+"""B05 — Don dia cua job dem: xoa file backup cu hon ban da nap OK va log job cu. Buoc rieng cua job_dem, chay SAU load_raw +
 build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
 CHI chay qua job_dem: chay tay KHONG kiem build_core / build_sun_core / --check da DAT, chi kiem manifest nap.
 
   python -m app.dw.don_dep --dest <thu muc backup> --log-dir <_data/job_dem>
   python -m app.dw.don_dep ... --thu        # chi liet ke se xoa gi, khong xoa
 
-Chu san pham quyet 26/09: KHONG giu file backup tren 113 (DB raw van giu DW_KEEP=3 ban; can file lai thi tai lai tu
-Drive: `python -m app.dw.drive_fetch --tai-lai`). Chi dung toi dung hai loai file, moi thu khac (ten la, thu muc,
-symlink, .part, manifest, .jsonl, bao-cao.md) KHONG BAO GIO bi dong toi:
+Chu san pham quyet 27/09 (thay luat 26/09 "xoa ngay ban vua nap"): GIU ban moi nhat da nap OK khoang 1 dem de dieu
+tra loi ma khong phai tai lai tu Drive (su co quota Drive 26-27/09 do tai lai nhieu lan). DB raw van giu DW_KEEP=3
+ban; file cu hon da xoa can lai thi `python -m app.dw.drive_fetch --tai-lai`. Chi dung toi dung cac loai file duoi,
+moi thu khac (ten la, thu muc, symlink, .part, manifest, .jsonl, bao-cao.md) KHONG BAO GIO bi dong toi:
   * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that). Moi nha may:
     chi khi ban moi nhat cua drive_manifest.json da nap OK (load_manifest.json: DB co cung ten file + cung id Drive,
     status ok) VA lan
-    load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` -> xoa ban do va moi ban cu hon
-    (ke ca file manifest dang tro toi: DB da co, file khong con can). File MOI HON ban da nap (dat tay) -> giu.
-    Nha may chua nap OK -> khong xoa gi cua nha may do.
+    load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` -> xoa moi ban CU HON ban do;
+    ban do GIU (dem N giu file dem N; dem N+1 nap OK thi xoa file dem N). File MOI HON ban da nap (dat tay / chua
+    nap) -> giu. Nha may chua nap OK -> khong xoa gi cua nha may do. Dia: toi da ~2 ban/nha may luc dang tai dem sau.
   * Log job trong --log-dir, ten fullmatch `<YYYY-MM-DD>.log` / `<YYYY-MM-DD>.jsonl` (file thuong), ngay cu hon
     GIU_LOG_DEM dem so voi hom nay (chu san pham duyet xoa log job > 30 dem; bao-cao.md chi doc 7 dem gan nhat).
   * Thu muc tam chup hong cua chup_api `<snap>/<TMS|DJVN>/.<YYYY-MM-DD>.<8 ky tu mkdtemp>.tmp` (--snap, mac dinh
@@ -68,8 +69,8 @@ def _plain_file(path: str) -> bool:
 
 
 def pick_backups(dest: str, out=print) -> list:
-    """Duong dan backup can xoa: moi nha may da nap OK ban moi nhat -> ban do + moi ban cu hon (ten hop le, file
-    thuong)."""
+    """Duong dan backup can xoa: moi nha may da nap OK ban moi nhat -> moi ban CU HON ban do (ten hop le, file
+    thuong); ban vua nap giu lai toi dem sau (chu san pham 27/09)."""
     dest = os.path.abspath(dest)
     lm = lr.read_load_manifest(dest)
     drive = drive_fetch.read_manifest(dest)
@@ -118,9 +119,14 @@ def pick_backups(dest: str, out=print) -> list:
             if k > key[1]:
                 out("%s: giu %s — moi hon ban da nap %s" % (fac, name, newest))
                 continue
+            if k == key[1]:
+                # Giu ban vua nap ~1 dem (chu san pham 27/09): dieu tra loi khong phai tai lai tu Drive (quota);
+                # dem sau nap OK ban moi hon thi ban nay thanh "cu hon" va bi xoa
+                out("%s: giu %s — ban moi nhat da nap, xoa khi dem sau nap OK ban moi hon" % (fac, name))
+                continue
             drop.append(os.path.join(dest, name))
-        out("%s: %s da nap OK vao %s — xoa %d file backup" % (fac, newest, db,
-                                                              sum(1 for k, _ in items if k <= key[1])))
+        out("%s: %s da nap OK vao %s — xoa %d file backup cu hon" % (fac, newest, db,
+                                                                     sum(1 for k, _ in items if k < key[1])))
     return drop
 
 
@@ -255,7 +261,7 @@ def run(dest: str, log_dir: str, today=None, keep_nights: int = GIU_LOG_DEM, dry
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Xoa file backup da nap OK, log/jsonl job cu (> %d dem), thu muc tam chup "
+    ap = argparse.ArgumentParser(description="Xoa file backup cu hon ban da nap OK, log/jsonl job cu (> %d dem), thu muc tam chup "
                                              "hong (> %d ngay)" % (GIU_LOG_DEM, GIU_TMP_NGAY))
     ap.add_argument("--dest", default=None, help="thu muc backup (mac dinh giong drive_fetch)")
     ap.add_argument("--log-dir", required=True, help="thu muc log job dem")

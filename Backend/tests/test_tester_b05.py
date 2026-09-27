@@ -117,9 +117,11 @@ try:
     manifests(dest, drive={"TMS": T[3]}, dbs=[(T[3], "ok")])
     rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
     left = set(os.listdir(dest))
-    check("symlink trung mau khong bi xoa, dich ngoai dest nguyen; xoa moi TMS da nap (%s)" % sorted(left),
+    # B05m (27/09): ban vua nap T[3] giu toi dem sau, chi xoa ban cu hon
+    check("symlink trung mau khong bi xoa, dich ngoai dest nguyen; xoa TMS cu hon ban da nap (%s)" % sorted(left),
           rc == 0 and "TMS_backup_2026-01-01_0000.sql" in left
-          and os.path.exists(os.path.join(other, "TMS_backup_2026-01-01_0000.sql")) and not set(T) & left)
+          and os.path.exists(os.path.join(other, "TMS_backup_2026-01-01_0000.sql")) and not set(T[:3]) & left
+          and T[3] in left)
 
     # (4) ten gan dung: .sql.gz, nha may khac (FAC01/DJVN1/djvn), gio 2400 / 2260 -> khong dung
     dest = fresh("bk_gan_dung")
@@ -144,7 +146,7 @@ try:
         os.utime(os.path.join(dest, x), (t0, t0))
     manifests(dest, drive={"TMS": T[1]}, dbs=[(T[1], "ok")])
     got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
-    check("mtime nguoc voi ten -> xoa <= ban da nap THEO TEN, giu 2 ban moi hon (%s)" % got, got == [T[0], T[1]])
+    check("mtime nguoc voi ten -> xoa < ban da nap THEO TEN, giu ban da nap + 2 ban moi hon (%s)" % got, got == [T[0]])
 
     # (6) manifest hong: JSON loi / la thu muc / name kieu list -> khong xoa gi, khong crash
     for tag, kw in (("json_loi", {"raw_drive": "{khong phai json", "raw_load": "[1,2"}),
@@ -204,9 +206,9 @@ try:
         except Exception as e:  # noqa: BLE001
             rc, crash = None, e
         left = set(os.listdir(dest))
-        check("drive_manifest TMS name=%r -> giu het TMS + CANH BAO, DJVN xoa het (rc %s, loi %r, %s)"
+        check("drive_manifest TMS name=%r -> giu het TMS + CANH BAO, DJVN xoa ban cu, giu D[2] (rc %s, loi %r, %s)"
               % (bad, rc, crash, sorted(left)),
-              crash is None and rc == 0 and set(T) <= left and not set(D) & left
+              crash is None and rc == 0 and set(T) <= left and not set(D[:2]) & left and D[2] in left
               and any("CANH BAO" in x and "TMS" in x for x in lines))
 
     # (7) ban moi nhat chua nap OK (status loi / cu_bo_qua / khong co) -> khong xoa gi cua nha may do; nha may kia van don
@@ -218,8 +220,8 @@ try:
         manifests(dest, drive={"TMS": T[3], "DJVN": D[2]}, dbs=dbs)
         rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
         left = set(os.listdir(dest))
-        check("TMS moi nhat status=%s -> giu moi TMS; DJVN van xoa het (%s)" % (st, sorted(left)),
-              rc == 0 and set(T) <= left and not set(D) & left)
+        check("TMS moi nhat status=%s -> giu moi TMS; DJVN van xoa ban cu (%s)" % (st, sorted(left)),
+              rc == 0 and set(T) <= left and not set(D[:2]) & left and D[2] in left)
 
     # (8) drive_manifest khong co nha may (chi DJVN) -> TMS giu het
     dest = fresh("bk_thieu_nm")
@@ -229,7 +231,7 @@ try:
     rc = dd.run(dest, fresh("l"), dt.date(2026, 9, 26), out=quiet)
     left = set(os.listdir(dest))
     check("drive_manifest thieu TMS -> giu het TMS (%s)" % sorted(left), rc == 0 and set(T) <= left
-          and not set(D) & left)
+          and not set(D[:2]) & left and D[2] in left)
 
     # (9) vong 3 (bo keep): ban moi hon ban da nap (dat tay / chua nap) khong bao gio bi chon
     dest = fresh("bk_moi_hon")
@@ -237,7 +239,7 @@ try:
         touch(dest, x)
     manifests(dest, drive={"TMS": T[2]}, dbs=[(T[2], "ok")])
     got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
-    check("ban moi hon ban da nap -> giu (%s)" % got, got == sorted(T[:3]))
+    check("ban moi hon ban da nap -> giu, ban da nap cung giu (%s)" % got, got == sorted(T[:2]))
 
     # (10) file khong xoa duoc (thu muc chi doc) -> ma 1, dong KET QUA CO LOI, file con nguyen
     dest = fresh("bk_ro")
@@ -267,18 +269,20 @@ try:
     finally:
         os.chdir(cwd)
     got = sorted(os.path.basename(p) for p in drop)
-    check("dest tuong doi -> chon moi TMS, duong dan tuyet doi (%s)" % got, got == sorted(T)
+    check("dest tuong doi -> chon TMS cu hon ban da nap, duong dan tuyet doi (%s)" % got, got == sorted(T[:3])
           and all(os.path.isabs(p) and os.path.dirname(p) == dest for p in drop))
     got = dd.pick_backups("/", out=quiet)
     check("dest '/' -> khong chon file nao (%s)" % got, got == [])
 
-    # (12) vong 3 (chu san pham 26/09): load_manifest giu DW_KEEP=3 DB tro 3 file -> van xoa ca 3 file (DB con)
+    # (12) vong 3: load_manifest giu DW_KEEP=3 DB tro 3 file -> file cu hon ban moi nhat van xoa (DB con);
+    # B05m (27/09): chi ban moi nhat da nap T[3] duoc giu
     dest = fresh("bk_dwkeep3")
     for x in T:
         touch(dest, x)
     manifests(dest, drive={"TMS": T[3]}, dbs=[(T[1], "ok"), (T[2], "ok"), (T[3], "ok")])
     got = sorted(os.path.basename(p) for p in dd.pick_backups(dest, out=quiet))
-    check("DW_KEEP=3: file load_manifest tro toi van bi xoa (khong giu backup) (%s)" % got, got == sorted(T))
+    check("DW_KEEP=3: file load_manifest tro toi (cu hon ban moi nhat) van bi xoa, giu T[3] (%s)" % got,
+          got == sorted(T[:3]))
 
     # ======================================================================== job_dem
     # (13) .env.dw_reader chua DW_BACKUP_DIR (tuong doi / '/') khong duoc de len DW_BACKUP_DIR tuyet doi cua job
@@ -703,8 +707,8 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
     man3(d, {"TMS": (T[-1], "1t"), "DJVN": (D[-1], "1d")}, [(T[-1], "ok", "1t"), (D[-1], "ok", "1d")],
          {"sources": {"TMS": "nap_xong", "DJVN": "loi"}})
     rc = dd.run(d, os.path.join(d, "khong_co_log"), today=dt.date(2026, 9, 26), out=quiet)
-    check("v3 don_dep: TMS nap_xong + DJVN loi -> chi xoa TMS (%r)" % left(d),
-          rc == 0 and all(x not in left(d) for x in T) and all(x in left(d) for x in D))
+    check("v3 don_dep: TMS nap_xong + DJVN loi -> chi xoa TMS cu, giu TMS vua nap (%r)" % left(d),
+          rc == 0 and all(x not in left(d) for x in T[:-1]) and T[-1] in left(d) and all(x in left(d) for x in D))
 
     # (36) moi trang thai last_run khong phai nap_xong/da_co, last_run sai hinh -> khong xoa
     for last in ({"sources": {"TMS": "cu_bo_qua"}}, {"sources": {"TMS": "bo_qua"}}, {"sources": {"TMS": "loi"}},
@@ -749,8 +753,8 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
     man3(d, {"TMS": (newest, "1t")}, [(newest, "ok", "1t")], {"sources": {"TMS": "da_co"}})
     rc = dd.run(d, os.path.join(d, "log"), today=dt.date(2026, 9, 26), out=quiet)
     now_left = left(d)
-    check("v3 don_dep: xoa dung ban da nap + cu hon (%r)" % now_left,
-          rc == 0 and newest not in now_left and old not in now_left)
+    check("v3 don_dep: xoa ban cu hon, giu ban da nap (%r)" % now_left,
+          rc == 0 and newest in now_left and old not in now_left)
     check("v3 don_dep: .part/moi hon/ten la/ngay sai/thu muc/symlink giu nguyen (%r)" % now_left,
           all(x in now_left for x in keep) and os.path.isdir(os.path.join(d, "TMS_backup_2026-09-02_2210.sql"))
           and os.path.islink(os.path.join(d, "TMS_backup_2026-09-03_2210.sql"))
@@ -764,8 +768,8 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         touch(d, x)
     man3(d, {"TMS": (names[1], "1t")}, [(names[1], "ok", "1t")], {"sources": {"TMS": "nap_xong"}})
     got = sorted(os.path.basename(p) for p in dd.pick_backups(d, out=quiet))
-    check("v3 don_dep: nap 2026-12-31_2359 -> xoa <= moc, giu 2027-01-01 (%r)" % got,
-          got == sorted([names[0], names[1], names[4]]))
+    check("v3 don_dep: nap 2026-12-31_2359 -> xoa < moc, giu moc + 2027-01-01 (%r)" % got,
+          got == sorted([names[0], names[4]]))
 
     # (40) muc TMS tro file DJVN (sua tay) + DB OK -> khong xoa gi cua TMS lan DJVN
     d = fresh("v3_tro_nha_may_khac")
@@ -830,10 +834,14 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
     fake_load(d, {"TMS": "da_co", "DJVN": "da_co"})
     rc2 = dd.run(d, logs, today=dt.date(2026, 9, 27), out=quiet)
     dl2 = list(DL3)
-    check("v3 chu trinh: dem 1 tai + nap + don -> het .sql (%r, %s %s)" % (left1, ok1, rc1),
-          ok1 and rc1 == 0 and left1 == [])
-    check("v3 chu trinh: dem 2 Drive van ban cu -> 0 luot tai 8 GB (%r, ok=%s)" % (dl2, ok2), ok2 and dl2 == [])
-    check("v3 chu trinh: dem 2 don_dep khong co gi, ma 0", rc2 == 0)
+    left2 = [x for x in left(d) if x.endswith(".sql")]
+    # B05m (27/09): ban vua nap giu toi dem sau -> dem 1 con dung 2 file vua nap
+    both = ["DJVN_backup_2026-09-25_2230.sql", "TMS_backup_2026-09-25_2210.sql"]
+    check("v3 chu trinh: dem 1 tai + nap + don -> giu ban vua nap (%r, %s %s)" % (left1, ok1, rc1),
+          ok1 and rc1 == 0 and left1 == both)
+    check("v3 chu trinh: dem 2 Drive van ban cu, file con -> 0 luot tai 8 GB (%r, ok=%s)" % (dl2, ok2),
+          ok2 and dl2 == [])
+    check("v3 chu trinh: dem 2 don_dep khong xoa gi, ma 0 (%r)" % left2, rc2 == 0 and left2 == both)
     CUR["tms"] = (F_T2, "backup_2026-09-26_2210.sql")
     try:
         DL3.clear()
@@ -846,11 +854,17 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         DL3.clear()
         ok4 = df3.run(d, client=c3)
         dl4 = list(DL3)
+        # dem 5 nap TMS moi OK -> xoa TMS 25/09, giu TMS 26/09 + DJVN 25/09 (van la ban moi nhat da nap)
+        fake_load(d, {"TMS": "nap_xong", "DJVN": "da_co"})
+        rc5 = dd.run(d, logs, today=dt.date(2026, 9, 29), out=quiet)
+        left5 = [x for x in left(d) if x.endswith(".sql")]
     finally:
         CUR["tms"] = (F_T1, "backup_2026-09-25_2210.sql")
     check("v3 chu trinh: dem 3 ban moi -> tai dung 1 lan TMS (%r)" % dl3, ok3 and dl3 == [F_T2])
     check("v3 chu trinh: dem 3 nap TMS loi -> giu ban moi (%r)" % left3, "TMS_backup_2026-09-26_2210.sql" in left3)
     check("v3 chu trinh: dem 4 file con -> khong tai lai (%r)" % dl4, ok4 and dl4 == [])
+    check("v3 chu trinh: dem 5 nap TMS moi OK -> xoa TMS cu, giu ban moi nhat moi nha may (%r)" % left5,
+          rc5 == 0 and left5 == ["DJVN_backup_2026-09-25_2230.sql", "TMS_backup_2026-09-26_2210.sql"])
 
     # (42) --trang-thai khi trang-thai.json hong / thieu truong / sai kieu -> khong crash, ma trong {1,4,5}
     NOW3 = dt.datetime(2026, 9, 26, 8, 0, tzinfo=jd.VN)
@@ -917,8 +931,8 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
             check("v3 job: %s hong -> ma 1, khong xoa backup nao (%r)" % (hong, sql),
                   rc == 1 and sorted(sql) == sorted(T + D))
         else:
-            check("v3 job: moi buoc DAT -> don_dep that xoa het ban da nap (%r, ma %s)" % (sql, rc),
-                  rc == 0 and sql == [])
+            check("v3 job: moi buoc DAT -> don_dep that xoa ban cu, giu ban vua nap (%r, ma %s)" % (sql, rc),
+                  rc == 0 and sorted(sql) == sorted([T[-1], D[-1]]))
 finally:
     for dp, dn, fn in os.walk(ROOT):
         os.chmod(dp, stat.S_IRWXU)

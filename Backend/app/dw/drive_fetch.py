@@ -11,8 +11,9 @@ nen luon log so muc va ngay moi nhat de nguoi van hanh thay khi Drive doi cach h
 File duoc ghi vao `<ten>.part` roi doi ten khi du byte; chay lai se gui Range de tai tiep.
 `drive_manifest.json` trong thu muc dich ghi lai file da tai (ten, id, kich thuoc, thoi diem,
 complete) de lan sau bo qua file da co va de job nap DW (B02) biet nen doc file nao.
-File da bi don_dep xoa sau khi nap OK (load_manifest.json co DB tu dung ten + id + chu ky danh sach bang hien tai)
-ma Drive van la ban do -> bo qua, khong tai lai; chu ky lech (doi CORE_TABLES) -> tai lai de load_raw nap lai duoc;
+Ban vua nap OK con tren dia (don_dep giu toi dem sau, chu san pham 27/09) va khop manifest -> `co_san`, khong tai.
+File khong con (xoa tay / don_dep luat cu 26/09) ma load_manifest.json co DB tu dung ten + id + chu ky danh sach
+bang hien tai va Drive van la ban do -> bo qua, khong tai lai; chu ky lech (doi CORE_TABLES) -> tai lai de load_raw nap lai duoc;
 `--tai-lai` ep tai lai (lam tay).
 
 Drive het quota tai (B05j, dem 27/09: "Google Drive - Quota exceeded — Too many users have viewed or downloaded
@@ -360,8 +361,9 @@ def _fetch_one(client: httpx.Client, src: str, root_entries: list, dest: str, fi
     db = _loaded_db(dest, local, fid)
     if (not tai_lai and db and entry.get("complete") is True and entry.get("id") == fid
             and entry.get("name") == local and not os.path.lexists(path)):
-        # don_dep xoa file sau khi nap OK (chu san pham 26/09): Drive van la ban nay -> DB da co, tai lai 8 GB
-        # chi de xoa lai. Manifest giu nguyen (complete) de load_raw thay `da_co`.
+        # File da nap OK khong con tren dia (xoa tay, hoac don_dep luat cu 26/09 — tu 27/09 don_dep giu ban nay toi
+        # dem sau nen thuong roi vao `co_san` o tren): Drive van la ban nay -> DB da co, tai lai 8 GB la phi quota.
+        # Manifest giu nguyen (complete) de load_raw thay `da_co`.
         log.info("%s: %s đã nạp OK vào %s, file đã dọn — bỏ qua (--tai-lai để tải lại)", src, local, db)
         return "da_nap", None
     if dry_run:

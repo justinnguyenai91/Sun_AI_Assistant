@@ -392,10 +392,11 @@ try:
           f1["ma"] == 6 and f1.get("mot_phan", {}).get("du") == ["TMS"] and tot["ma"] == 1
           and tot["hong"] == "drive_fetch (mot phan)" and tot.get("nguon", {}).get("DJVN", {}).get("ban") == "cu")
     left = sorted(os.listdir(e.dest))
-    check("B1 don_dep: xoa file TMS da nap (moi + cu), GIU DJVN cu + .part DJVN moi (%s)" % left,
-          T_NEW not in left and T_OLD not in left and D_OLD in left and D_NEW + ".part" in left)
+    # B05m (27/09): TMS vua nap T_NEW giu toi dem sau, chi xoa T_OLD
+    check("B1 don_dep: xoa TMS cu, giu TMS vua nap, GIU DJVN cu + .part DJVN moi (%s)" % left,
+          T_NEW in left and T_OLD not in left and D_OLD in left and D_NEW + ".part" in left)
     dd = [r for r in js if r["buoc"] == "don_dep"][-1]
-    check("B1 don_dep DAT, xoa 2 file (%s)" % dd["ket_qua"], dd["ma"] == 0 and "xoa 2 file" in dd["ket_qua"])
+    check("B1 don_dep DAT, xoa 1 file (%s)" % dd["ket_qua"], dd["ma"] == 0 and "xoa 1 file" in dd["ket_qua"])
     lg = open(os.path.join(e.logs, "2026-09-28.log"), encoding="utf-8").read()
     check("B1 log don_dep: DJVN BO QUA", "DJVN: BO QUA" in lg)
 finally:
@@ -410,7 +411,8 @@ try:
     drive["last_run"]["errors"] = {"DJVN": "list thu muc Djvn: HTTP 500"}
     rc, lines = e.run(ma=drive_rc(6), drive=drive)
     left = sorted(os.listdir(e.dest))
-    check("B2 DJVN hong lan liet ke -> don_dep giu file DJVN (%s)" % left, D_OLD in left and T_NEW not in left)
+    check("B2 DJVN hong lan liet ke -> don_dep giu file DJVN (%s)" % left, D_OLD in left and T_NEW in left
+          and T_OLD not in left)
     st = jd.read_status(e.logs)
     check("B2 trang-thai HONG mot phan, ly do HTTP 500 (%s)" % st.get("thong_diep"),
           rc == 1 and st["buoc_hong"] == "1 drive_fetch (mot phan)" and "HTTP 500" in st["thong_diep"])

@@ -316,9 +316,10 @@ try:
             os.environ["DW_API_SNAPSHOTS"] = old_snap
     check("job du + don_dep that -> ma 0 (%s)" % lines[-1:], rc == 0)
     left = sorted(os.listdir(e.dest))
-    # Chu san pham 26/09: khong giu file backup — moi ban da nap OK (va cu hon) bi xoa, DB raw van giu
-    check("don_dep: xoa moi backup TMS + DJVN da nap OK, giu ten la / .part / manifest (%s)" % left,
-          not set(B) & set(left) and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left
+    # Chu san pham 27/09 (B05m): xoa ban cu hon ban da nap OK, giu ban vua nap (B[3] TMS, B[4] DJVN) toi dem sau
+    check("don_dep: xoa backup cu hon ban da nap, giu ban vua nap + ten la / .part / manifest (%s)" % left,
+          not set(B[:3]) & set(left) and B[3] in left and B[4] in left
+          and "ghi_chu.sql" in left and "TMS_backup_2026-09-01_2210.sql.part" in left
           and "drive_manifest.json" in left and "load_manifest.json" in left)
     logs = sorted(os.listdir(e.logs))
     check("don_dep: xoa log + jsonl > 30 dem (2026-08-01, 2026-08-26), giu 2026-08-27 / x.log (%s)" % logs,
@@ -328,9 +329,9 @@ try:
           not os.path.exists(tmp_cu) and os.path.isdir(tmp_moi))
     dd = [r for r in e.jsonl() if r["buoc"] == "don_dep"][-1]
     check("don_dep: KET QUA ghi so file xoa (%s)" % dd["ket_qua"],
-          dd["ket_qua"].startswith("KET QUA: DU xoa 8 file, 1 thu muc tam"))
+          dd["ket_qua"].startswith("KET QUA: DU xoa 6 file, 1 thu muc tam"))
     check("don_dep: log ghi tung file da xoa", all(("DA XOA %s" % os.path.join(e.dest, b)) in all_text(e)
-                                                   for b in B))
+                                                   for b in B[:3]))
 finally:
     e.close()
 
