@@ -3,8 +3,9 @@
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
   python tests/run_all.py --nhanh         # tang 1, BO QUA 15 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
-  python tests/run_all.py --tuan-tu       # nhu cu: tung bo mot (mac dinh cac bo docker chay song song)
-  python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh: tat ca cung luc)
+  python tests/run_all.py --tuan-tu       # tung bo mot (mac dinh toi da 8 bo docker/nang cung luc)
+  python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh 8, xem DEFAULT_SONG_SONG)
+  python tests/run_all.py --song-song 0   # nhu truoc B05t: moi bo docker/nang cung luc (may rieng, ranh)
   python tests/run_all.py --timeout 60    # thoi han MOI bo (phut), ghi de mac dinh 5 / 40 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
   python tests/run_all.py --legacy        # + tang 3: 76 cau hoi thuc te (MES that qua tunnel)
@@ -70,7 +71,7 @@ for _stream in (sys.stdout, sys.stderr):
 # dung may/lich/kiem 1.075-1.080 s -> _k + _lm. B20e: nhap/xuat kho ca hong (845 s rieng) -> _djvn (nen chung
 # _move_base.py); sun_core gop (735 s rieng) -> _pha (nen chung _sun_core_base.py).
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
-# moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau.
+# moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau. Toi da DEFAULT_SONG_SONG bo cung luc.
 UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
@@ -181,6 +182,13 @@ UNIT = [
 # tien trinh / 155,8 s tren kho that); nay check_db giu mot phien psql cho moi DB -> vai tien trinh, bo docker/nang
 # het sat han. 40 phut chi la han tam cua B05q.
 TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
+# B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
+# tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
+# "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
+# Tong thoi gian cac bo khi chay dong loat ~20.500-22.900 s (B05r, B05r v2, B05s) = moi bo ~450 s, trong
+# khi chay rieng nhanh hon ~3 lan (check_db 9 s rieng / 25-36 s song song, ghi chu B05q) -> 8 bo cung luc
+# uoc ~15-20 phut, chi dung ~8 postgres tam thay vi 60. --song-song 0 van chay nhu cu khi may ranh.
+DEFAULT_SONG_SONG = 8
 # Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
 GRACE_SECS = 60
 # Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36
@@ -637,10 +645,12 @@ def main() -> int:
     ap.add_argument("--tuan-tu", action="store_true",
                     help="chay tung bo mot (= --song-song 1; may yeu, hoac de do loi). Log: cac bo Python "
                          "thuan truoc, roi cac bo docker/nang theo thu tu UNIT")
-    ap.add_argument("--song-song", type=_non_negative_int, default=0, metavar="N",
-                    help="toi da N bo docker cung luc (mac dinh 0 = tat ca cung luc)")
+    ap.add_argument("--song-song", type=_non_negative_int, default=DEFAULT_SONG_SONG, metavar="N",
+                    help="toi da N bo docker/nang cung luc (mac dinh %d; 0 = tat ca cung luc nhu truoc B05t)"
+                         % DEFAULT_SONG_SONG)
     ap.add_argument("--timeout", type=_positive_float, default=None, metavar="PHUT",
-                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 40")
+                    help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25 (tinh tu "
+                         "luc bo bat dau chay, khong tinh thoi gian xep hang cho --song-song)")
     a = ap.parse_args()
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
