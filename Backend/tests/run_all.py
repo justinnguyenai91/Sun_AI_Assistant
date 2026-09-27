@@ -152,6 +152,9 @@ UNIT = [
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
+    # ~30 s, chay lai test_run_all.py trong tien trinh con -> nhom chay song song
+    ("Chạy toàn bộ — mọi bộ in dòng kết quả đọc được, cả nhánh hỏng (B05o, kiểm thử độc lập)",
+     ["tests/test_tester_b05o.py"], "docker"),
     ("B03sb — kiểm thử độc lập", ["tests/test_b03sb_kiemthu.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong; bo docker lau
@@ -199,7 +202,8 @@ _SCORE_RES = [
     re.compile(r"(\d+)/(\d+) ca dung"),
     re.compile(r"DIEM: (\d+)/(\d+)"),
     re.compile(r"Passed: (\d+)/(\d+)"),
-    re.compile(r"(DAT|CO LOI) — (\d+) loi"),
+    # B05o: 12 bo UNIT in "HONG — n loi" o nhanh hong -> truoc day TONG HOP ghi "?" dung luc can so loi nhat
+    re.compile(r"(DAT|CO LOI|HONG) — (\d+) loi"),
 ]
 
 
@@ -209,7 +213,7 @@ def _score(out: str) -> str:
         for m in rx.finditer(out):
             pass
         if m:
-            if m.group(1) in ("DAT", "CO LOI"):
+            if m.group(1) in ("DAT", "CO LOI", "HONG"):
                 return "0 lỗi" if m.group(1) == "DAT" else "%s lỗi" % m.group(2)
             return "%s/%s" % (m.group(1), m.group(2))
     return "?"
@@ -235,6 +239,10 @@ def _verdict(rc, out: str, late: bool, stopped: bool, sai=None):
             return False, "%d SAI" % sai
         if score == "?":
             return False, score  # bo chet truoc dong ket, hoac khong in ket qua theo mau nao
+        # B05o: bo tu dem ra loi ma quen dua vao ma thoat ("CO LOI/HONG — 3 loi" + ma 0) van la HONG;
+        # giu nguyen diem de bang TONG HOP hien dung so loi
+        if re.fullmatch(r"[1-9]\d* lỗi", score):
+            return False, score
     if stopped and not ok:
         return False, "DA DUNG"
     return ok, score
