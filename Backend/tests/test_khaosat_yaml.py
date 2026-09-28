@@ -397,5 +397,36 @@ try:
 finally:
     ch._check_labels = _goc
 
+# ============================================================================ 6. tester vong 3 — thu pha
+# (a) ngoac kep cong “ ” / ‘ ’ la dau cau hop le (go tu Word/dien thoai): khong duoc bao loi oan
+for _ten, _sua in [
+        ("vi co “Sun” giua cau", lambda d: _q(d, "K4-GOP-Y").update(vi="Bạn muốn “Sun” làm gì thêm?")),
+        ("en/ko co ngoac cong", lambda d: _q(d, "K4-GOP-Y").update(en="Say “hi” to Sun", ko="“Sun” 에게 한마디")),
+        ("vi bat dau/ket thuc bang ngoac cong", lambda d: _q(d, "K4-GOP-Y").update(vi="“Sun” là gì?”")),
+        ("vi co ngoac don cong ‘ ’", lambda d: _q(d, "K4-GOP-Y").update(vi="Tôi ‘thích’ Sun")),
+        ("lua chon co ngoac cong", lambda d: _q(d, "K4-LO-NGAI")["options"][0].update(vi="AI trả “sai số”"))]:
+    _d = copy.deepcopy(DATA)
+    _sua(_d)
+    _l = ch.validate(_d, DOC)
+    check("ngoac cong khong loi oan: %s (%s)" % (_ten, _l[:1]), _l == [])
+check("check_raw: chuoi tran co ngoac cong khong loi", ch.check_raw("a: “x”\n") == [])
+# (b) id dung mau nhung trung khac hoa thuong: mau chi cho mot kieu hoa -> ban sai hoa phai bi bat
+_an_toan("id cau trung khac hoa", lambda d: d["questions"].append(dict(copy.deepcopy(_q(d, "K4-GOP-Y")), id="k4-gop-y")),
+         "id phai dang K1-/K2-/K4-")
+_an_toan("id lua chon trung khac hoa",
+         lambda d: _q(d, "K4-LO-NGAI")["options"].append(dict(_q(d, "K4-LO-NGAI")["options"][0], id="SAI_SO",
+                                                             vi="khac", en="other", ko="기타")),
+         "lua chon id phai la a-z")
+# (c) ghi nhan (khong tinh hong): quyet dinh thiet ke / ngoai pham vi
+_d = copy.deepcopy(DATA)
+_q(_d, "K4-GOP-Y")["vi"] = '"Tồn kho" nghĩa là gì?'
+print("GHI NHAN  vi hop le bat dau bang ngoac kep ASCII bi bao loi (chu y thiet ke): %s" % bool(ch.validate(_d, DOC)))
+_d = copy.deepcopy(DATA)
+_jt = _d["meta"]["job_titles"][0]
+_d["meta"]["job_titles"].append(dict(_jt, id=_jt["id"].lower()))
+print("GHI NHAN  meta.job_titles trung khac hoa ('%s' / '%s') co bi bat: %s"
+      % (_jt["id"], _jt["id"].lower(), bool(ch.validate(_d, DOC))))
+print("GHI NHAN  khoa 1 va 01 (cung int 1 sau safe_load) co bi bat: %s" % bool(ch.check_raw("a:\n  1: x\n  01: y\n")))
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
