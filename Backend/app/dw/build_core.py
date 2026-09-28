@@ -620,10 +620,9 @@ _KG_LOSS_OK = "{a}.is_valid AND {a}.scope = "
 _KG_LOSS_EQ = "{a}.equipment_code IS NOT NULL"
 _KG_LOSS_LINE = "{a}.line_code IS NOT NULL"
 _KG_LOSS_CAUSE = "{a}.cause_name IS NOT NULL"
-# PO cua lan dung chuyen noi duoc: nhu po_quet_tram — core_40 chi lay po_no khi ma nha may cua PO = nha may cua DB,
-# PO so lenh NULL cho qua theo id
-_KG_LOSS_PO = ("{a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o) AND ({a}.po_no IS NOT NULL OR "
-               "{a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o WHERE o.po_no IS NULL))")
+# PO cua lan dung chuyen noi duoc: (id, nha may cua PO tren dong) nhu _KG_DEFECT_PO. B39 vong 2: KHONG suy tu po_no —
+# PO so lenh NULL trung id voi PO nha may khac thi po_no khong phan biet duoc
+_KG_LOSS_PO = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
 _KG_LOSS_KEY = (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", "shift_defaulted"))
 # B37: phep cong nguoc canh muc ngay ve fact goc, dang dang ky chung (B38/B39 them MOT dong): (rel, fact, cap cot
 # (cot kg_edge, cot fact) cua khoa cong, dieu kien fact "luot nao thanh canh" — {a} = bi danh bang fact, {s} = schema;
@@ -631,8 +630,9 @@ _KG_LOSS_KEY = (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", 
 # luot fact bi dieu kien loai ra chi dem + log. B38: cot fact co the la bieu thuc (co {a}), vd noi ghi loi.
 KG_EDGE_SUM = (
     ("po_quet_tram", "fact_production_scan", (("first_date", "date"), ("shift", "shift"), ("dst_id", "workstation_id")),
-     "{a}.workstation_id IS NOT NULL AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o) AND "
-     "({a}.po_no IS NOT NULL OR {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o WHERE o.po_no IS NULL))"),
+     # B39 vong 2 (B37b(1)): PO theo (id, nha may) bang po_factory_code, khong suy tu po_no
+     "{a}.workstation_id IS NOT NULL AND {a}.po_factory_code = {a}.factory AND "
+     "{a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"),
     ("po_co_loi", "fact_defect", (("first_date", "date"), ("shift", "shift"), ("level", "level"), ("src_id", "po_id"),
                                   ("dst_type", KG_DEFECT_PLACE_TYPE), ("dst_id", KG_DEFECT_PLACE_ID)),
      _KG_DEFECT_OK + " AND " + _KG_DEFECT_PO),
@@ -753,6 +753,9 @@ EXPECTED_TYPES = {
     "fact_production_scan.qty": frozenset({"numeric"}),
     "fact_production_scan.date": frozenset({"date"}),
     "fact_production_scan.scan_time": _TS,
+    # B39 vong 2: so bang chuoi voi cot factory (text) o dieu kien canh po_quet_tram / line_dung
+    "fact_production_scan.po_factory_code": frozenset({"character varying", "text"}),
+    "fact_loss_time.po_factory_code": frozenset({"character varying", "text"}),
     "fact_production_order.plan_qty": _NUM,
     "fact_production_order.actual_qty": _NUM,
     # B31b: defect_qty la so kho cong tu fact_defect.qty (numeric) — thanh double la dang doc cot MES cu
@@ -4385,8 +4388,7 @@ def _kg_edge_src_sql(factory: str, rels=None) -> str:
                  "GROUP BY pu.supplier_id, p.material_id".format(s=SCHEMA, mv=MOVE_TABLE, mm=mm, tk=_kg_tk("ncc_da_nhap"))))
     # B37: luot quet -> (PO, tram, ngay, ca, co mac dinh). Ca: ma ghi tren luot co trong danh muc ca (khong DELETED,
     # cung nha may cua luot) thi giu, khong thi ca RUNNING nho nhat cua nha may (truy van con khong tuong quan, tinh mot
-    # lan). Lien ket PO nhu core_20: (id, nha may cua PO). core_98_kg_n1 suy "da noi" tu po_no; chi PO so lenh NULL
-    # ma luot tro nha may khac moi lech o day (SAI — khong doan).
+    # lan). Lien ket PO nhu core_20: (id, nha may cua PO); core_98_kg_n1 doc po_factory_code cua fact (B39 vong 2).
     fac = lr._lit(factory)
     parts.append(("po_quet_tram", "SELECT 'po', q.po::bigint, 'po_quet_tram', 'work_station', q.ws::bigint, count(*), q.d, "
                  "q.d, {tk}, NULL, CASE WHEN q.ok THEN q.sh0::text ELSE (SELECT min(x.i_code)::text FROM "
@@ -4744,7 +4746,10 @@ def _check_kg_loss(db: str, stats) -> None:
       * is_valid false theo invalid_reason (am / qua 24 gio — luat 20/09) hoac is_valid NULL -> khong canh;
       * hop le ma scope none (khong bang con nao) -> khong canh;
       * machine: khong may noi duoc (may mo coi / nha may khac) -> khong canh nao; co may ma khong chuyen -> khong
-        may_dung (van may_dung_vi); khong nguyen nhan noi duoc -> khong may_dung_vi;
+        may_dung (van may_dung_vi); khong nguyen nhan noi duoc -> khong may_dung_vi. "Chuyen" cua lan dung may =
+        line_id cua fact_loss_time = coalesce(chuyen cua may, chuyen cua tram ghi dung chuyen) nhu core_40 — lan dung
+        co ca hai bang con ma may khong gan chuyen thi lay chuyen cua tram; may doi chuyen thi theo chuyen HIEN TAI;
+      * production: PO noi duoc = (po_factory_code, po_id) nhu _KG_DEFECT_PO (B39 vong 2);
       * production: khong chuyen -> khong canh nao; khong PO noi duoc -> khong line_dung; khong nguyen nhan -> khong
         line_dung_vi.
     Do phu = lan dung thanh canh / lan dung hop le CUNG scope; < KG_LOSS_COVER_WARN% hoac scope khong co lan dung nao

@@ -71,6 +71,9 @@ CREATE TABLE mes_core_new.fact_production_scan AS
 SELECT :'factory'::text          AS factory,
        s.i_scan_id               AS scan_id,
        s.i_prod_order_id         AS po_id,
+       -- B39 vong 2: ma nha may cua PO tren luot (khoa ngoai MES), de canh po_quet_tram noi PO theo (id, nha may)
+       -- nhu fact_defect.po_factory_code — po_no NULL khong phan biet duoc PO so lenh NULL voi PO nha may khac
+       s.i_prod_order_factory_code AS po_factory_code,
        o.po_no,
        o.model_code,
        s.i_scan_date::date       AS date,

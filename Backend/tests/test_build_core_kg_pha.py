@@ -17,6 +17,8 @@ Nhom ca:
     PO, bo dieu kien co ngay) -> SAI.
   * B39 canh dung may: dot bien core_98_kg_n3.sql (bo is_valid, sum(minutes), bo loc scope, n_rows + 1, dong lap, ca
     NULL, level khac NULL, WHERE lech) va bo nut loss_cause o core_98_kg.sql -> SAI.
+  * B39 tester vong 1 (b39_tester): lan dung ban trong raw — qua dem 31/12 -> 01/01, ca hai bang con, nguyen nhan
+    DELETED / nha may khac, 0 / 86400 / 86401 / NaN, ca NULL / DELETED, may doi chuyen, PO id trung hai nha may.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
 Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
@@ -360,6 +362,128 @@ def seed_dates(T):
         "i_actual_end_time = '2026-09-19 18:00' WHERE i_prod_order_id = 500; "
         "UPDATE public.t_md_flatting_bom SET i_valid_from = CASE i_bom_id WHEN 70 THEN 'abc' WHEN 71 THEN '2026-02-30' "
         "WHEN 72 THEN '46083' WHEN 73 THEN '2026-03-01' WHEN 74 THEN ' 2025-07-07 ' WHEN 75 THEN '2026-01-01' END")
+
+
+_B39_LOSS_IDS = "loss_time_id BETWEEN 4300 AND 4499"
+
+
+def b39_tester(T, q):
+    """B39 tester vong 1: lan dung ban trong raw (qua dem 31/12 -> 01/01, ca hai bang con, nguyen nhan DELETED /
+    nha may khac, loss_time 0 / 86400 / 86401 / 86400.5 / NaN, ca NULL / ca DELETED, may tro chuyen FAC02, PO nha
+    may khac, khong tram, bang con lap, may doi chuyen, PO id trung giua hai nha may) -> --check sach, canh dung quy
+    uoc. Moi dong them o day bi xoa lai cuoi ham (DB tam) de phan sau cua bo khong doi."""
+    ins = T.ins
+    ins("t_md_line", line_id=9, part_id=1, i_code="L09", i_name="l9", i_state="RUNNING")
+    for eq, kw in ((36, dict(i_equipment_line_id=1)), (37, {}), (38, dict(i_equipment_line_id=1)),
+                   (39, dict(i_equipment_line_id=1, line_i_factory_code="FAC02"))):
+        ins("t_md_equipment_id", i_equipment_id_id=eq, i_code="EQ%d" % eq, i_name="may %d" % eq, i_state="RUNNING",
+            **kw)
+    ins("t_loss_cause", loss_cause_id=92, loss_cause="Nguyen nhan da xoa", i_state="DELETED")
+    ins("t_md_shift_info", i_shift_info_id=19, i_code="D001019", i_state="DELETED")
+
+    def ml(lid, eq, **kw):
+        T.lo(lid, **kw)
+        ins("t_machine_loss", loss_time_id=lid, i_equipment_id=eq)
+
+    def got():
+        return q("SELECT coalesce(string_agg(concat_ws(':', rel, src_id, dst_id, first_date, shift, shift_defaulted, "
+                 "n_rows), ',' ORDER BY rel, src_id, dst_id, first_date), '-') FROM mes_core.kg_edge WHERE rel IN "
+                 "('may_dung', 'may_dung_vi', 'line_dung', 'line_dung_vi') AND first_date >= '2026-10-01'")[0]
+
+    # qua dem: ngay = loss_date (ngay san xuat), khong phai ngay cua moc bat dau / ket thuc
+    ml(4300, 36, loss_cause_id=90, loss_date="2026-12-31", loss_start_time="2026-12-31 22:00",
+       loss_end_time="2027-01-01 02:00", loss_time=14400)
+    ml(4301, 36, loss_cause_id=90, loss_date="2026-12-31", loss_start_time="2027-01-01 01:00",
+       loss_end_time="2027-01-01 01:30")
+    ml(4302, 36, loss_cause_id=90, loss_date="2027-01-01", loss_start_time="2027-01-01 08:00",
+       loss_end_time="2027-01-01 08:30")
+    # ca hai bang con (may 37 khong chuyen + dung chuyen tram 100): scope machine, chuyen lay tu tram (nhu core_40)
+    ml(4310, 37, loss_cause_id=90, loss_date="2026-10-01")
+    ins("t_production_loss", loss_time_id=4310, i_prod_order_id=500, workstation_id=100)
+    ml(4330, 36, loss_cause_id=92, loss_date="2026-10-02")
+    for lid, lt in ((4340, 86400), (4341, 86401), (4342, 0), (4343, 86400.5)):
+        ml(lid, 38, loss_time=lt, loss_date="2026-10-03")
+    ml(4344, 38, loss_date="2026-10-03")
+    q("UPDATE public.t_loss_time SET loss_time = 'NaN'::float8 WHERE loss_time_id = 4344")
+    ml(4350, 38, loss_date="2026-10-04", shift=None)
+    ml(4351, 38, loss_date="2026-10-04", shift="D001019", loss_cause_id=90)
+    ml(4360, 39, loss_date="2026-10-05", loss_cause_id=90)
+    T.lo(4370, loss_date="2026-10-06", loss_cause_id=90)
+    ins("t_production_loss", loss_time_id=4370, i_prod_order_id=500, prod_order_factory_code="DJVN1",
+        workstation_id=100)
+    T.lo(4371, loss_date="2026-10-06", loss_cause_id=90)
+    ins("t_production_loss", loss_time_id=4371, i_prod_order_id=500)
+    ml(4380, 38, loss_date="2026-10-07", loss_cause_id=90)
+    ins("t_machine_loss", loss_time_id=4380, i_equipment_id=38)
+    ml(4395, 38, loss_date="2026-10-09", i_state="DELETED")
+    ml(4396, 38, loss_date="2026-10-10", loss_cause_id=90, loss_cause_factory_code="DJVN1")
+    try:
+        bc.build_db(DB, "FAC01")
+        st = {}
+        e = bc.check_db(DB, "FAC01", st)
+        check("B39 tester: qua dem, hai bang con, nguyen nhan DELETED, bien 86400, NaN, ca NULL/DELETED, chuyen FAC02, "
+              "PO nha may khac, bang con lap -> --check sach %s" % e, e == [])
+        g = got().split(",")
+        want = [
+            "line_dung_vi:1:90:2026-10-06:D001001:f:1",    # 4370 PO DJVN1: khong line_dung, van _vi; 4371 khong tram
+            "may_dung:1:36:2026-10-02:D001001:f:1",
+            "may_dung:1:36:2026-12-31:D001001:f:2",        # 4300 + 4301 (bat dau 01/01 nhung loss_date 31/12)
+            "may_dung:1:36:2027-01-01:D001001:f:1",
+            "may_dung:1:37:2026-10-01:D001001:f:1",        # may 37 khong chuyen, chuyen tu tram (hai bang con)
+            "may_dung:1:38:2026-10-03:D001001:f:2",        # 86400 + 0 hop le; 86401 / 86400.5 / NaN khong
+            "may_dung:1:38:2026-10-04:D001001:t:2",        # ca NULL + ca chi con DELETED -> ca 1 mac dinh
+            "may_dung:1:38:2026-10-07:D001001:f:1",        # bang con lap -> van MOT lan dung
+            "may_dung:1:38:2026-10-10:D001001:f:1",        # nguyen nhan tro DJVN1: may_dung co, _vi khong
+            "may_dung_vi:36:90:2026-12-31:D001001:f:2",
+            "may_dung_vi:36:90:2027-01-01:D001001:f:1",
+            "may_dung_vi:36:92:2026-10-02:D001001:f:1",    # nguyen nhan DELETED van la dich
+            "may_dung_vi:37:90:2026-10-01:D001001:f:1",
+            "may_dung_vi:38:90:2026-10-04:D001001:t:1",
+            "may_dung_vi:38:90:2026-10-07:D001001:f:1",
+            "may_dung_vi:39:90:2026-10-05:D001001:f:1",    # may tro chuyen FAC02: khong may_dung
+        ]
+        check("B39 tester: canh dung quy uoc, lech %s" % sorted(set(g) ^ set(want)), g == want)
+        nd = q("SELECT concat_ws(':', node_id, coalesce(code, '<NULL>'), name, state) FROM mes_core.kg_node "
+               "WHERE node_type = 'loss_cause' AND node_id = 92")
+        check("B39 tester: nut loss_cause 92 DELETED, ma NULL %s" % nd, nd == ["92:<NULL>:Nguyen nhan da xoa:DELETED"])
+        kl = st.get("kg_loss") or {}
+        check("B39 tester: loai ra qua_24_gio 3 (86401, 86400.5, NaN) + minutes_am 1 (4101) %s" % kl.get("invalid"),
+              kl.get("invalid") == {"qua_24_gio": 3, "minutes_am": 1})
+        # may doi chuyen: MES chi giu chuyen HIEN TAI cua may -> lan dung cu cua may 38 chuyen sang line 9 (ghi nhan
+        # hanh vi; --check van phai sach)
+        q("UPDATE public.t_md_equipment_id SET i_equipment_line_id = 9 WHERE i_equipment_id_id = 38")
+        bc.build_db(DB, "FAC01")
+        e = bc.check_db(DB, "FAC01")
+        check("B39 tester: may 38 doi sang line 9 -> --check sach %s" % e, e == [])
+        m9 = q("SELECT string_agg(DISTINCT src_id::text, ',') FROM mes_core.kg_edge WHERE rel = 'may_dung' "
+               "AND dst_id = 38")
+        check("B39 tester: may doi chuyen -> may_dung theo chuyen hien tai (line 9) %s" % m9, m9 == ["9"])
+        # PO id trung giua hai nha may: PO 509 cua TMS so lenh NULL; lan dung chuyen tro PO 509 cua DJVN1 -> KHONG
+        # duoc gan cho PO 509 cua TMS (khong line_dung), lan dung tro PO 509 cua TMS thi co
+        ins("t_md_production_order", i_prod_order_id=509, i_prod_order_no=None, line_id=1, model_id=42,
+            i_plan_date="2026-10-11", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+        T.lo(4400, loss_date="2026-10-11", loss_cause_id=90)
+        ins("t_production_loss", loss_time_id=4400, i_prod_order_id=509, prod_order_factory_code="DJVN1",
+            workstation_id=100)
+        T.lo(4401, loss_date="2026-10-12", loss_cause_id=90)
+        ins("t_production_loss", loss_time_id=4401, i_prod_order_id=509, workstation_id=100)
+        bc.build_db(DB, "FAC01")
+        e = bc.check_db(DB, "FAC01")
+        check("B39 tester: PO 509 DJVN1 trung id PO 509 TMS so lenh NULL -> --check sach %s" % e, e == [])
+        ld = q("SELECT coalesce(string_agg(concat_ws(':', src_id, dst_id, first_date), ',' ORDER BY first_date), '-') "
+               "FROM mes_core.kg_edge WHERE rel = 'line_dung' AND src_id = 509")
+        check("B39 tester: line_dung PO 509 chi ngay 12/10 (lan dung cua DJVN1 khong gan PO TMS) %s" % ld,
+              ld == ["509:1:2026-10-12"])
+    except bc.CoreError as ex:
+        check("B39 tester: dung loi %s" % str(ex)[-300:], False)
+    finally:
+        q("DELETE FROM public.t_machine_loss WHERE {w}; DELETE FROM public.t_production_loss WHERE {w}; "
+          "DELETE FROM public.t_loss_time WHERE {w}; DELETE FROM public.t_md_equipment_id WHERE i_equipment_id_id "
+          "BETWEEN 36 AND 39; DELETE FROM public.t_md_line WHERE line_id = 9; DELETE FROM public.t_loss_cause WHERE "
+          "loss_cause_id = 92; DELETE FROM public.t_md_shift_info WHERE i_shift_info_id = 19; "
+          "DELETE FROM public.t_md_production_order WHERE i_prod_order_id = 509".format(w=_B39_LOSS_IDS))
+        bc.build_db(DB, "FAC01")
+    check("B39 tester: xoa dong them -> sach", bc.check_db(DB, "FAC01") == [])
 
 
 def mutated_sql_dir(root, name, old, new, count=1, fname="core_98_kg.sql"):
@@ -711,6 +835,7 @@ def docker_part():
               "FROM mes_core.kg_edge WHERE rel IN ('may_dung', 'may_dung_vi', 'line_dung', 'line_dung_vi')")
         check("B39 nen dung may: chong lan n 2, am khong canh, may khong chuyen chi _vi %s" % g,
               g == ["line_dung:500:1:1,line_dung_vi:1:90:1,may_dung:1:32:2,may_dung_vi:32:90:2,may_dung_vi:33:90:1"])
+        b39_tester(T, q)
 
         # ---- walk qua sun_core: vong BOM khong treo, khong nhay sang DJVN
         H = Hoi(cname, tmp)
@@ -789,6 +914,11 @@ def docker_part():
             i_plan_date="2026-09-24", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
         pd(2103, i_prod_order_plan_id=505, defect_date="2026-09-24")
         pa(3104, prod_order_id=505, defect_date="2026-09-24")
+        # B39 vong 2 (B37b(1)): luot quet tro PO 505 cua DJVN1 (trung id PO 505 TMS so lenh NULL) -> KHONG gan cho PO TMS;
+        # luot tro PO 505 TMS thi co canh
+        T.scan(3070, i_prod_order_id=505, i_prod_order_factory_code="DJVN1", i_scan_date="2026-09-24",
+               i_scan_time="2026-09-24 10:00")
+        T.scan(3071, i_prod_order_id=505, i_scan_date="2026-09-25", i_scan_time="2026-09-25 10:00")
         # PO nha may NULL -> khong po_co_loi, van loi_hien_tuong
         pd(2104, i_prod_order_plan_factory_code=None, defect_date="2026-09-25")
         # ranh gioi nam: chi defect_time 31/12 23:59 va 01/01 00:01 (khong +7 gio), defect_date uu tien hon time
@@ -821,6 +951,10 @@ def docker_part():
         check("PO 505 so lenh NULL van co po_co_loi (product + part) %s" % g,
               g == ["po:505:work_station:100:2026-09-24:D001001:f:part:1,"
                     "po:505:work_station:100:2026-09-24:D001001:f:product:1"])
+        g = q("SELECT coalesce(string_agg(concat_ws(':', src_id, dst_id, first_date, n_rows), ',' ORDER BY first_date), "
+              "'-') FROM mes_core.kg_edge WHERE rel = 'po_quet_tram' AND src_id = 505")
+        check("PO 505 so lenh NULL: luot tro PO 505 DJVN1 khong canh, chi luot TMS 25/09 %s" % g,
+              g == ["505:100:2026-09-25:1"])
         check("nut PO 505 ma NULL", q("SELECT coalesce(code, '-') FROM mes_core.kg_node WHERE node_type = 'po' "
                                       "AND node_id = 505") == ["-"])
         g = eq("po_co_loi", "first_date = '2026-09-25'") + eq("loi_hien_tuong", "first_date = '2026-09-25'")
@@ -894,7 +1028,8 @@ def docker_part():
         q("DELETE FROM public.t_process_defect WHERE process_defect_id BETWEEN 2100 AND 2107; "
           "DELETE FROM public.t_model_process_defect WHERE process_defect_id = 2100; "
           "DELETE FROM public.t_part_defect WHERE part_defect_id BETWEEN 3100 AND 3106; "
-          "DELETE FROM public.t_md_production_order WHERE i_prod_order_id = 505")
+          "DELETE FROM public.t_md_production_order WHERE i_prod_order_id = 505; "
+          "DELETE FROM public.t_production_scan WHERE i_scan_id IN (3070, 3071)")
         bc.build_db(DB, "FAC01")
         check("B38 tester: bo du lieu them -> sach", bc.check_db(DB, "FAC01") == [])
         _ = DJVN, D

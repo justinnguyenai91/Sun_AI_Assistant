@@ -4,7 +4,10 @@
 --
 -- Quy uoc:
 --  * HAI loai dung KHONG BAO GIO chung mot canh (chu san pham 20/09, xem core_40): moi rel chi doc MOT scope.
---      - may_dung      : line -> equipment   (scope machine: chuyen CUA MAY — may khong gan chuyen thi khong canh nay);
+--      - may_dung      : line -> equipment   (scope machine: chuyen = line_id cua fact_loss_time = coalesce(chuyen CUA
+--                        MAY, chuyen cua tram ghi dung chuyen) nhu core_40 — lan dung chi o bang may thi la chuyen cua
+--                        may; may khong gan chuyen (va khong co dong dung chuyen) thi khong canh nay). May doi chuyen
+--                        thi lan dung cu cung theo chuyen HIEN TAI (MES khong luu lich su chuyen cua may);
 --      - may_dung_vi   : equipment -> loss_cause (scope machine, chi lan dung co nguyen nhan noi duoc);
 --      - line_dung     : po -> line          (scope production: ca chuyen dung khi dang chay PO do);
 --      - line_dung_vi  : line -> loss_cause  (scope production, chi lan dung co nguyen nhan noi duoc).
@@ -18,7 +21,8 @@
 --  * Chi lan dung is_valid (0 <= loss_time <= 86400 giay): dong am / dai hon mot ngay la loi he thong MES (luat
 --    20/09) -> khong canh, --check chi dem theo ly do. loss_time = 0 va = 86400 VAN hop le.
 --  * Dau noi duoc = cot *_code / cause_name cua fact_loss_time khac NULL (core_40 noi theo (id, nha may); nguyen nhan
---    tro nha may khac trung id thi cause_name NULL -> khong canh). PO cua lan dung chuyen noi nhu po_quet_tram.
+--    tro nha may khac trung id thi cause_name NULL -> khong canh). PO cua lan dung chuyen noi theo (id, nha may):
+--    po_factory_code = nha may cua DB va po_id co trong fact_production_order (nhu po_quet_tram / po_co_loi).
 --  * WHERE cua bon INSERT GIONG HET build_core.KG_EDGE_SUM (test kiem) -> phep cong nguoc so dung tap dong.
 INSERT INTO mes_core_new.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date,
                                   time_kind, bom_level, shift, shift_defaulted, level)
@@ -80,9 +84,8 @@ SELECT :'factory'::text   AS factory,
        l.shift_defaulted,
        NULL::text
 FROM mes_core_new.fact_loss_time l
-WHERE l.is_valid AND l.scope = 'production' AND l.line_code IS NOT NULL AND
-      l.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o) AND
-      (l.po_no IS NOT NULL OR l.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o WHERE o.po_no IS NULL))
+WHERE l.is_valid AND l.scope = 'production' AND l.line_code IS NOT NULL AND l.po_factory_code = l.factory AND
+      l.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o)
 GROUP BY l.po_id, l.line_id, l.date, l.shift, l.shift_defaulted;
 
 INSERT INTO mes_core_new.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date,
