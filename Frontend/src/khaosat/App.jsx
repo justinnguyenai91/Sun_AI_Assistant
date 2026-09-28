@@ -216,9 +216,10 @@ export default function App() {
   }, [])
 
   const noiChuoi = useCallback((fn) => {
-    chuoi.current = chuoi.current.then(fn).catch(baoLoi)
+    // xong khong loi: bao "bo nho day" chi con khi van co cau tra loi chi nam trong bo nho (logic.js coBanTam)
+    chuoi.current = chuoi.current.then(fn).then(() => setBoNhoDay(L.coBanTam(store, k))).catch(baoLoi)
     return chuoi.current
-  }, [baoLoi])
+  }, [baoLoi, k])
 
   const t = useCallback((ten, bien) => L.chu(CHU, lang, ten, bien), [lang])
 
@@ -347,6 +348,7 @@ export default function App() {
     }
     try {
       L.luuPhien(store, k, { token: r.data.token, lang })
+      setBoNhoDay(L.coBanTam(store, k))
     } catch (e) {
       // khong ghi duoc token: van lam duoc trong phien nay, chi mat kha nang lam tiep sau khi dong trang
       baoLoi(e)
@@ -384,7 +386,10 @@ export default function App() {
     setLang(lg)
     try {
       const p = L.docPhien(store, k)
-      if (p) L.luuPhien(store, k, { ...p, lang: lg })
+      if (p) {
+        L.luuPhien(store, k, { ...p, lang: lg })
+        setBoNhoDay(L.coBanTam(store, k))
+      }
     } catch (e) {
       baoLoi(e)
     }

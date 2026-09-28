@@ -227,3 +227,113 @@ test('pha 11: tien do — so_giay 0 / am, bang cau trong khong NaN', () => {
   // buoc giu cho (chua co top3) khong bao gio tinh la da tra loi
   assert.ok(!L.daTraLoi({ key: 'K1-CACH-LAY|?0', cho: true }, { 'K1-CACH-LAY|?0': 1 }))
 })
+
+// ---------------------------------------------------------------- vong 2 (B46): dung dung trinh tu App.jsx moi
+// (themHangDoi co pick3Id; loi ghi localStorage bi catch o chuoi luu -> App chi bat co boNhoDay, body khong giu o dau khac)
+async function luu2(store, sv, body, baoLoi = (e) => { throw e }) {
+  try {
+    if (L.docHangDoi(store, K).length) {
+      L.themHangDoi(store, K, body, 'K2-TOP3')
+      return await L.guiHangDoi(store, K, sv.gui)
+    }
+    const r = await sv.gui(body)
+    if (!r.ok && L.nenGuiLai(r)) L.themHangDoi(store, K, body, 'K2-TOP3')
+  } catch (e) {
+    baoLoi(e)
+  }
+}
+async function chonTop3v2(store, sv, top3, baoLoi) {
+  try {
+    L.locHangDoi(store, K, (b) => b.question_id !== 'K1-CACH-LAY' || top3.includes(b.item))
+  } catch (e) {
+    (baoLoi || ((x) => { throw x }))(e)
+  }
+  return luu2(store, sv, { k: K, token: 't', question_id: 'K2-TOP3', item: '', value: top3 }, baoLoi)
+}
+
+test('pha 12: TOP3 da gui online, mat mang, DOI top3 HAI LAN lien tiep -> K2-TOP3 luon dung truoc moi K1, 0 lan 422', async () => {
+  const st = boNho(), sv = serverGia()
+  await chonTop3v2(st, sv, ['A', 'B', 'C'])       // online: gui thang
+  sv.mang = false
+  await luu2(st, sv, k1('A'))
+  await luu2(st, sv, k1('B'))
+  await chonTop3v2(st, sv, ['B', 'D'])           // lan doi 1: bo A, C; them D
+  await luu2(st, sv, k1('D'))
+  await chonTop3v2(st, sv, ['D', 'A'])           // lan doi 2: bo B; A quay lai
+  await luu2(st, sv, k1('A', ['khac']))
+  const hd = L.docHangDoi(st, K).map((b) => L.khoa(b.question_id, b.item))
+  assert.equal(hd.filter((x) => x === 'K2-TOP3|').length, 1, 'chi 1 ban K2-TOP3: ' + hd)
+  assert.equal(hd[0], 'K2-TOP3|', 'K2-TOP3 phai dau hang doi: ' + hd)
+  sv.mang = true
+  const r = await L.guiHangDoi(st, K, sv.gui)
+  assert.deepEqual(r.boQua, [], 'server tu choi: ' + sv.nhan.join(', '))
+  assert.deepEqual(sv.top3, ['D', 'A'])
+  assert.deepEqual(Object.keys(sv.luu).filter((x) => x.startsWith('K1')).sort(), ['K1-CACH-LAY|A', 'K1-CACH-LAY|D'])
+  assert.deepEqual(sv.luu['K1-CACH-LAY|A'], ['khac'], 'K1|A phai la ban moi nhat')
+})
+
+test('pha 13: doi top3 hai lan khi hang doi CHUA co TOP3 nhung co K1 cu va K1 moi xen ke -> top3 chen truoc K1 dau tien', () => {
+  const st = boNho()
+  L.themHangDoi(st, K, k1('A'), 'K2-TOP3')
+  L.themHangDoi(st, K, { k: K, token: 't', question_id: 'K4-GOP-Y', item: '', value: 'x' }, 'K2-TOP3')
+  L.themHangDoi(st, K, { k: K, token: 't', question_id: 'K2-TOP3', item: '', value: ['A', 'B'] }, 'K2-TOP3')
+  L.themHangDoi(st, K, k1('B'), 'K2-TOP3')
+  L.themHangDoi(st, K, { k: K, token: 't', question_id: 'K2-TOP3', item: '', value: ['B', 'A'] }, 'K2-TOP3')
+  const hd = L.docHangDoi(st, K)
+  assert.deepEqual(hd.map((b) => L.khoa(b.question_id, b.item)),
+    ['K2-TOP3|', 'K1-CACH-LAY|A', 'K4-GOP-Y|', 'K1-CACH-LAY|B'])
+  assert.deepEqual(hd[0].value, ['B', 'A'])
+  // khong co pick3Id (bo cau khong co pick3) -> van thay tai cho, khong nem
+  assert.equal(L.themHangDoi(st, K, k1('A', ['khac']), null), 4)
+  // item null / undefined coi nhu '' khi so trung
+  L.themHangDoi(st, K, { k: K, token: 't', question_id: 'K4-GOP-Y', value: 'y' }, 'K2-TOP3')
+  assert.equal(L.docHangDoi(st, K).length, 4)
+})
+
+function boNhoDay() {
+  const s = boNho()
+  s.day = false
+  const set = s.setItem
+  s.setItem = (k, v) => {
+    if (s.day) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e }
+    return set(k, v)
+  }
+  return s
+}
+
+test('pha 14: QuotaExceeded GIUA chung roi het -> khong mat cau tra loi, khong 422, khong nem ra ngoai', async () => {
+  const st = boNhoDay(), sv = serverGia()
+  const loi = []
+  const bao = (e) => loi.push(e.name)
+  sv.mang = false
+  await chonTop3v2(st, sv, ['A', 'B'], bao)       // ghi duoc
+  await luu2(st, sv, k1('A'), bao)                // ghi duoc
+  st.day = true
+  await chonTop3v2(st, sv, ['A', 'D'], bao)       // bo nho day: loc + TOP3 moi khong ghi duoc
+  st.day = false                                  // bo nho het day
+  await luu2(st, sv, k1('D'), bao)                // nguoi dung tiep tuc tra loi K1|D
+  assert.ok(loi.includes('QuotaExceededError'), 'phai bao QuotaExceeded: ' + loi)
+  sv.mang = true
+  await L.guiHangDoi(st, K, sv.gui)
+  assert.deepEqual(sv.top3, ['A', 'D'], 'TOP3 cuoi cung nguoi dung chon bi mat; server co: ' + JSON.stringify(sv.top3))
+  assert.ok(!sv.nhan.some((x) => x.startsWith('422')), 'server tu choi: ' + sv.nhan.join(', '))
+})
+
+test('pha 15: QuotaExceeded khi luuPhien / themHangDoi nem dung ten loi (App dua vao e.name)', () => {
+  const st = boNhoDay()
+  st.day = true
+  assert.throws(() => L.themHangDoi(st, K, k1('A')), { name: 'QuotaExceededError' })
+  assert.throws(() => L.luuPhien(st, K, { token: 'x' }), { name: 'QuotaExceededError' })
+  // (coder vong 3) Ban cu doi locHangDoi -> 0 o day, mau thuan voi pha 14: body ghi hong phai duoc GIU (ban tam
+  // trong bo nho) chu khong mat. Ban tam van con, bo nho het day thi lan ghi sau ghi lai du.
+  assert.ok(L.coBanTam(st, K))
+  assert.throws(() => L.locHangDoi(st, K, () => true), { name: 'QuotaExceededError' })
+  st.day = false
+  assert.equal(L.locHangDoi(st, K, () => true), 1)
+  assert.ok(!L.coBanTam(st, K))
+  assert.deepEqual(JSON.parse(st.getItem('khaosat:hangdoi:' + K)).map((b) => b.item), ['A'])
+  // hang doi trong: removeItem khong nem
+  const st2 = boNhoDay()
+  st2.day = true
+  assert.equal(L.locHangDoi(st2, K, () => true), 0)
+})

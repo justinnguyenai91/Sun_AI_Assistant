@@ -159,6 +159,7 @@ export function luuPhien(store, k, phien) {
 
 // Token het hieu luc (404/403): bo ca hang doi, gui lai chi nhan them 403/404
 export function xoaPhien(store, k) {
+  tamCua(store).delete(k)
   store.removeItem(khoaPhien(k))
   store.removeItem(khoaHangDoi(k))
 }
@@ -170,14 +171,38 @@ function laBody(b) {
     && (b.item === undefined || typeof b.item === 'string')
 }
 
+// Ban tam trong bo nho khi ghi localStorage hong (QuotaExceededError): cau tra loi khong duoc mat. Moi ham hang doi
+// doc ban tam truoc; lan ghi thanh cong sau ghi lai TOAN BO roi bo ban tam. Theo tung store (WeakMap) de test tach nhau.
+const banTam = new WeakMap()
+
+function tamCua(store) {
+  let m = banTam.get(store)
+  if (!m) {
+    m = new Map()
+    banTam.set(store, m)
+  }
+  return m
+}
+
+// true = con cau tra loi chi nam trong bo nho (chua ghi duoc xuong localStorage)
+export function coBanTam(store, k) {
+  return tamCua(store).has(k)
+}
+
 export function docHangDoi(store, k) {
+  const tam = tamCua(store)
+  if (tam.has(k)) return tam.get(k).slice()
   const l = docJson(store, khoaHangDoi(k), [])
   return Array.isArray(l) ? l.filter(laBody) : []
 }
 
 function ghiHangDoi(store, k, l) {
+  const tam = tamCua(store)
+  // giu ban tam TRUOC khi ghi: ghi nem thi ban moi nhat van con, loi van nem ra de App bao nguoi dung
+  tam.set(k, l.slice())
   if (l.length) store.setItem(khoaHangDoi(k), JSON.stringify(l))
   else store.removeItem(khoaHangDoi(k))
+  tam.delete(k)
 }
 
 // Cung (cau, item) chi giu ban moi nhat, THAY TAI CHO: dua xuong cuoi thi K2-TOP3 sua lai co the dung sau K1 cua
