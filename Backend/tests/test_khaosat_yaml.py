@@ -184,6 +184,39 @@ _bat("need3.prompt la chuoi", lambda d: d["meta"]["answer_types"]["need3"].updat
 _bat("need3.prompt thieu ko_draft", lambda d: d["meta"]["answer_types"]["need3"]["prompt"].pop("ko_draft"),
      "meta.answer_types.need3.prompt: thieu ko_draft")
 
+# B46 tester vong 1 — pha need3.prompt: kieu la, validate khong nem, danh_sach khong nem
+for _ten, _gt in (("None", None), ("list", ["vi"]), ("so", 3), ("dict rong", {})):
+    _d = copy.deepcopy(DATA)
+    _d["meta"]["answer_types"]["need3"]["prompt"] = _gt
+    try:
+        _l = ch.validate(_d, DOC)
+        check("B46 pha: need3.prompt=%s -> validate bao loi prompt (%s)" % (_ten, _l[:2]),
+              any("need3" in x and "prompt" in x for x in _l))
+    except Exception as e:  # noqa: BLE001
+        check("B46 pha: need3.prompt=%s -> validate khong nem (%r)" % (_ten, e), False)
+_d = copy.deepcopy(DATA)
+_d["meta"]["answer_types"]["need3"] = "x"
+try:
+    check("B46 pha: need3 la chuoi -> co loi", bool(ch.validate(_d, DOC)))
+except Exception as e:  # noqa: BLE001
+    check("B46 pha: need3 la chuoi -> validate khong nem (%r)" % e, False)
+_jt, _lv = DATA["meta"]["job_titles"][0]["id"], DATA["meta"]["levels"][0]["id"]
+try:
+    _l = ch.danh_sach(DATA, _jt, _lv, "chatbox_ai", "fr")
+    check("B46 pha: danh_sach lang la 'fr' -> prompt None, khong nem",
+          all(q["prompt"] is None for q in _l))
+except Exception as e:  # noqa: BLE001
+    check("B46 pha: danh_sach lang 'fr' khong nem (%r)" % e, False)
+_d = copy.deepcopy(DATA)
+_d["meta"]["answer_types"]["need3"].pop("prompt")
+try:
+    _l = ch.danh_sach(_d, _jt, _lv, "chatbox_ai", "vi")
+    check("B46 pha: danh_sach khi thieu prompt -> None, khong nem", all(q["prompt"] is None for q in _l))
+except Exception as e:  # noqa: BLE001
+    check("B46 pha: danh_sach thieu prompt khong nem (%r)" % e, False)
+check("B46 pha: prompt 3 ngon ngu khac nhau (khong de nguyen tieng Viet)",
+      len({DATA["meta"]["answer_types"]["need3"]["prompt"][lg] for lg in ch.LANGS}) == 3)
+
 check("anchor bi bat", any("anchor &a" in x for x in ch.check_raw("a: &a [1]\nb: 2\n")))
 check("alias bi bat", any("alias *a" in x for x in ch.check_raw("a: &a [1]\nb: *a\n")))
 

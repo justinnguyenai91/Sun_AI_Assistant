@@ -193,7 +193,32 @@ export default function App() {
   const [choGui, setChoGui] = useState(() => (k ? L.docHangDoi(store, k).length : 0))
   const [loiLuu, setLoiLuu] = useState('')
   const [dangGui, setDangGui] = useState(false)
+  const [boNhoDay, setBoNhoDay] = useState(false)
   const chuoi = useRef(Promise.resolve())
+  // Ban moi nhat cua (answers, steps, viTri) — ham async (doi ngon ngu) doc o day sau await, khong doc closure cu:
+  // tra loi K2-TOP3 trong luc dang tai lai cau hoi khong duoc bi ghi de bang buoc cu (K1 ket o buoc cho)
+  const moiNhat = useRef({ answers: {}, steps: [], viTri: 0 })
+  const pick3Id = useRef(null)
+  const lanDoiNgonNgu = useRef(0)
+
+  const datBuoc = useCallback((patch) => {
+    moiNhat.current = { ...moiNhat.current, ...patch }
+    if ('answers' in patch) setAnswers(patch.answers)
+    if ('steps' in patch) setSteps(patch.steps)
+    if ('viTri' in patch) setViTri(patch.viTri)
+  }, [])
+
+  // Moi viec tren chuoi luu deu co catch: mot lan loi (ke ca QuotaExceededError khi ghi localStorage) chi bao nguoi
+  // dung, chuoi van song cho cac lan luu sau
+  const baoLoi = useCallback((e) => {
+    if (e && e.name === 'QuotaExceededError') setBoNhoDay(true)
+    else setLoiLuu(String((e && e.message) || e))
+  }, [])
+
+  const noiChuoi = useCallback((fn) => {
+    chuoi.current = chuoi.current.then(fn).catch(baoLoi)
+    return chuoi.current
+  }, [baoLoi])
 
   const t = useCallback((ten, bien) => L.chu(CHU, lang, ten, bien), [lang])
 
@@ -218,11 +243,10 @@ export default function App() {
     setToken(tok)
     setHoSo(hs)
     setBo(r.data)
-    setAnswers(ans)
-    setSteps(st)
-    setViTri(i)
+    pick3Id.current = (L.cauPick3(r.data.questions) || {}).id || null
+    datBuoc({ answers: ans, steps: st, viTri: i })
     setMan(i >= st.length ? 'xong' : 'cau')
-  }, [taiCauHoi])
+  }, [taiCauHoi, datBuoc])
 
   const khoiDong = useCallback(async () => {
     if (!k) {
@@ -266,15 +290,12 @@ export default function App() {
     khoiDong()
   }, [khoiDong])
 
-  const xaHangDoi = useCallback(() => {
-    chuoi.current = chuoi.current.then(async () => {
-      if (!k || !L.docHangDoi(store, k).length) return
-      const r = await L.guiHangDoi(store, k, guiTraLoi)
-      setChoGui(r.con)
-      if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
-    })
-    return chuoi.current
-  }, [k])
+  const xaHangDoi = useCallback(() => noiChuoi(async () => {
+    if (!k || !L.docHangDoi(store, k).length) return
+    const r = await L.guiHangDoi(store, k, guiTraLoi)
+    setChoGui(r.con)
+    if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+  }), [k, noiChuoi])
 
   useEffect(() => {
     // mo lai trang khi con cau chua gui: gui ngay, khong doi 15 s
@@ -291,24 +312,22 @@ export default function App() {
   }, [k, xaHangDoi])
 
   // Gui noi tiep (chuoi promise): K2-TOP3 phai toi server truoc K1-CACH-LAY, ke ca khi nguoi dung bam nhanh
-  const luu = useCallback((body) => {
-    chuoi.current = chuoi.current.then(async () => {
-      if (L.docHangDoi(store, k).length) {
-        L.themHangDoi(store, k, body)
-        const r = await L.guiHangDoi(store, k, guiTraLoi)
-        setChoGui(r.con)
-        if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
-        return
-      }
-      const r = await guiTraLoi(body)
-      if (r.ok) return
-      if (L.nenGuiLai(r)) {
-        setChoGui(L.themHangDoi(store, k, body))
-      } else {
-        setLoiLuu(chiTiet(r))
-      }
-    })
-  }, [k])
+  const luu = useCallback((body) => noiChuoi(async () => {
+    if (L.docHangDoi(store, k).length) {
+      L.themHangDoi(store, k, body, pick3Id.current)
+      const r = await L.guiHangDoi(store, k, guiTraLoi)
+      setChoGui(r.con)
+      if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+      return
+    }
+    const r = await guiTraLoi(body)
+    if (r.ok) return
+    if (L.nenGuiLai(r)) {
+      setChoGui(L.themHangDoi(store, k, body, pick3Id.current))
+    } else {
+      setLoiLuu(chiTiet(r))
+    }
+  }), [k, noiChuoi])
 
   const batDau = async (hs) => {
     setDangGui(true)
@@ -326,30 +345,36 @@ export default function App() {
       }
       return
     }
-    L.luuPhien(store, k, { token: r.data.token, lang })
+    try {
+      L.luuPhien(store, k, { token: r.data.token, lang })
+    } catch (e) {
+      // khong ghi duoc token: van lam duoc trong phien nay, chi mat kha nang lam tiep sau khi dong trang
+      baoLoi(e)
+    }
     setLoi('')
     await vaoKhaoSat(r.data.token, hs, lang, {})
   }
 
   const traLoi = (value) => {
-    const s = steps[viTri]
+    const cur = moiNhat.current
+    const s = cur.steps[cur.viTri]
     if (!s || s.cho) return
     setLoiLuu('')
-    let ans = { ...answers, [s.key]: value }
-    let st = steps
+    let ans = { ...cur.answers, [s.key]: value }
+    let st = cur.steps
+    const body = { k, token, question_id: s.q.id, item: s.item || '', value }
     if (s.q.type === 'pick3') {
       const r = L.sauKhiLuuTop3(bo.questions, ans, value)
       ans = r.answers
       st = r.steps
-      // o K1 cua cau bi bo khoi top3 dang cho gui: server se tu choi (422) -> bo luon
+      // o K1 cua cau bi bo khoi top3 dang cho gui: server se tu choi (422) -> bo luon. Loc NOI TIEP tren chuoi luu
+      // (truoc khi luu top3) de khong dua voi mot lan xa hang doi dang chay
       const lap = new Set(bo.questions.filter((q) => q.repeat_for === 'top3').map((q) => q.id))
-      L.locHangDoi(store, k, (b) => !lap.has(b.question_id) || value.includes(b.item))
+      noiChuoi(() => { L.locHangDoi(store, k, (b) => !lap.has(b.question_id) || value.includes(b.item)) })
     }
-    setAnswers(ans)
-    setSteps(st)
-    luu({ k, token, question_id: s.q.id, item: s.item || '', value })
-    const next = viTri + 1
-    setViTri(next)
+    const next = cur.viTri + 1
+    datBuoc({ answers: ans, steps: st, viTri: next })
+    luu(body)
     if (next >= st.length) setMan('xong')
     window.scrollTo(0, 0)
   }
@@ -357,15 +382,21 @@ export default function App() {
   const doiNgonNgu = async (lg) => {
     if (lg === lang) return
     setLang(lg)
-    const p = L.docPhien(store, k)
-    if (p) L.luuPhien(store, k, { ...p, lang: lg })
+    try {
+      const p = L.docPhien(store, k)
+      if (p) L.luuPhien(store, k, { ...p, lang: lg })
+    } catch (e) {
+      baoLoi(e)
+    }
     if (!bo || !hoSo) return
+    const lan = ++lanDoiNgonNgu.current
     const r = await taiCauHoi(hoSo, lg)
-    if (!r.ok) return
-    const d = L.doiNgonNgu(steps, viTri, r.data.questions, answers)
+    // bam doi ngon ngu lien tiep: chi ap ket qua cua lan bam cuoi
+    if (!r.ok || lan !== lanDoiNgonNgu.current) return
+    const cur = moiNhat.current
+    const d = L.doiNgonNgu(cur.steps, cur.viTri, r.data.questions, cur.answers)
     setBo(r.data)
-    setSteps(d.steps)
-    setViTri(d.viTri)
+    datBuoc({ steps: d.steps, viTri: d.viTri })
   }
 
   let than
@@ -385,7 +416,7 @@ export default function App() {
       <div className="ks-the ks-giua">
         <h2 className="ks-cau">{t('cam_on_tieu_de')}</h2>
         <p>{t('cam_on')}</p>
-        <button type="button" className="ks-nut" onClick={() => { setViTri(0); setMan('cau') }}>{t('sua_lai')}</button>
+        <button type="button" className="ks-nut" onClick={() => { datBuoc({ viTri: 0 }); setMan('cau') }}>{t('sua_lai')}</button>
       </div>
     )
   } else {
@@ -405,7 +436,7 @@ export default function App() {
         <ManCau key={s.key} step={s} questions={bo.questions} dapAn={answers[s.key]} lang={lang} dm={dm} t={t}
           onTraLoi={traLoi} />
         {viTri > 0 && (
-          <button type="button" className="ks-nut ks-phu" onClick={() => setViTri(viTri - 1)}>{t('quay_lai')}</button>
+          <button type="button" className="ks-nut ks-phu" onClick={() => datBuoc({ viTri: viTri - 1 })}>{t('quay_lai')}</button>
         )}
       </>
     )
@@ -419,6 +450,7 @@ export default function App() {
       </header>
       {choGui > 0 && <p className="ks-canh">{t('cho_mang', { n: choGui })}</p>}
       {loiLuu && <p className="ks-loi">{t('loi_luu', { s: loiLuu })}</p>}
+      {boNhoDay && <p className="ks-loi">{t('bo_nho_day')}</p>}
       <main>{than}</main>
     </div>
   )

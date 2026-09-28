@@ -129,13 +129,14 @@ test('hang doi gui lai khi mat mang', async () => {
   L.themHangDoi(st, k, b1)
   L.themHangDoi(st, k, b2)
   L.themHangDoi(st, k, b3)
-  // tra loi lai K2-SX-01 khi van mat mang: mot ban, ban moi, xuong cuoi
+  // tra loi lai K2-SX-01 khi van mat mang: mot ban, ban moi, THAY TAI CHO (giu vi tri)
   assert.equal(L.themHangDoi(st, k, { ...b1, value: 'khong_can' }), 3)
-  assert.deepEqual(L.docHangDoi(st, k).map((b) => b.question_id), ['K2-TOP3', 'K1-CACH-LAY', 'K2-SX-01'])
+  assert.deepEqual(L.docHangDoi(st, k).map((b) => b.question_id), ['K2-SX-01', 'K2-TOP3', 'K1-CACH-LAY'])
+  assert.equal(L.docHangDoi(st, k)[0].value, 'khong_can')
   // van mat mang: khong mat gi, khong gui cau sau khi cau truoc chua gui duoc (giu thu tu top3 -> K1)
   const da = []
   let r = await L.guiHangDoi(st, k, async (b) => { da.push(b.question_id); return { ok: false, loiMang: true, status: 0 } })
-  assert.deepEqual([r.daGui, r.con, da], [0, 3, ['K2-TOP3']])
+  assert.deepEqual([r.daGui, r.con, da], [0, 3, ['K2-SX-01']])
   // server 503 / 429 cung giu lai
   r = await L.guiHangDoi(st, k, async () => ({ ok: false, status: 503 }))
   assert.equal(r.con, 3)
@@ -147,7 +148,7 @@ test('hang doi gui lai khi mat mang', async () => {
     thuTu.push(b.question_id)
     return b.question_id === 'K1-CACH-LAY' ? { ok: false, status: 422 } : { ok: true, status: 200 }
   })
-  assert.deepEqual(thuTu, ['K2-TOP3', 'K1-CACH-LAY', 'K2-SX-01'])
+  assert.deepEqual(thuTu, ['K2-SX-01', 'K2-TOP3', 'K1-CACH-LAY'])
   assert.deepEqual([r.daGui, r.con, r.boQua.length, r.boQua[0].status], [2, 0, 1, 422])
   assert.deepEqual(L.docHangDoi(st, k), [])
   assert.equal(st.m.has('khaosat:hangdoi:abc'), false)
@@ -158,6 +159,27 @@ test('hang doi gui lai khi mat mang', async () => {
   const g = L.gopHangDoi({ 'K2-SX-01|': 'rat_can' }, [b2, { ...b1, value: 'khong_can' }])
   assert.deepEqual(g, { 'K2-SX-01|': 'khong_can', 'K2-TOP3|': ['K2-SX-01'] })
   assert.ok(L.nenGuiLai({ loiMang: true }) && !L.nenGuiLai({ status: 403 }) && !L.nenGuiLai({ status: 404 }))
+})
+
+test('hang doi: top3 moi luon dung truoc moi muc K1, rac trong hang doi bi bo', () => {
+  const st = boNho()
+  const k = 'q'
+  // top3 cu da gui online; K1 xep hang khi mat mang; roi quay lai doi top3 (chua co trong hang doi)
+  L.themHangDoi(st, k, { question_id: 'K2-SX-01', item: '', value: 'rat_can' }, 'K2-TOP3')
+  L.themHangDoi(st, k, { question_id: 'K1-CACH-LAY', item: 'K2-SX-01', value: ['excel'] }, 'K2-TOP3')
+  L.themHangDoi(st, k, { question_id: 'K1-CACH-LAY', item: 'K2-SX-02', value: ['excel'] }, 'K2-TOP3')
+  L.themHangDoi(st, k, { question_id: 'K2-TOP3', item: '', value: ['K2-SX-01', 'K2-SX-02'] }, 'K2-TOP3')
+  assert.deepEqual(L.docHangDoi(st, k).map((b) => L.khoa(b.question_id, b.item)),
+    ['K2-SX-01|', 'K2-TOP3|', 'K1-CACH-LAY|K2-SX-01', 'K1-CACH-LAY|K2-SX-02'])
+  // top3 da o truoc K1 -> thay tai cho, khong xe dich
+  L.themHangDoi(st, k, { question_id: 'K2-TOP3', item: '', value: ['K2-SX-02'] }, 'K2-TOP3')
+  assert.deepEqual(L.docHangDoi(st, k)[1].value, ['K2-SX-02'])
+  // khong co pick3Id: van thay tai cho, khong sap lai
+  L.themHangDoi(st, k, { question_id: 'K1-CACH-LAY', item: 'K2-SX-01', value: ['mes_tu_xem'] })
+  assert.deepEqual(L.docHangDoi(st, k)[2].value, ['mes_tu_xem'])
+  st.setItem('khaosat:hangdoi:q', JSON.stringify([null, 'x', 1, [], {}, { question_id: 5 }, { question_id: 'a', item: 2 },
+    { question_id: 'K4-GOP-Y', item: '', value: '' }]))
+  assert.deepEqual(L.docHangDoi(st, k), [{ question_id: 'K4-GOP-Y', item: '', value: '' }])
 })
 
 test('tinh lai steps sau khi luu pick3', () => {

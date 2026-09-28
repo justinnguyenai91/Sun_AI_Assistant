@@ -164,9 +164,15 @@ export function xoaPhien(store, k) {
 }
 
 // ---------------------------------------------------------------- hang doi gui lai khi mat mang
+// localStorage sua tay / ban cu / ghi do dang: phan tu khong phai body hop le thi bo, khong de nem o cho khac
+function laBody(b) {
+  return b !== null && typeof b === 'object' && !Array.isArray(b) && typeof b.question_id === 'string'
+    && (b.item === undefined || typeof b.item === 'string')
+}
+
 export function docHangDoi(store, k) {
   const l = docJson(store, khoaHangDoi(k), [])
-  return Array.isArray(l) ? l : []
+  return Array.isArray(l) ? l.filter(laBody) : []
 }
 
 function ghiHangDoi(store, k, l) {
@@ -174,10 +180,22 @@ function ghiHangDoi(store, k, l) {
   else store.removeItem(khoaHangDoi(k))
 }
 
-// Cung (cau, item) chi giu ban moi nhat; dua xuong cuoi de thu tu gui = thu tu tra loi (top3 truoc K1)
-export function themHangDoi(store, k, body) {
-  const l = docHangDoi(store, k).filter((b) => !(b.question_id === body.question_id && b.item === body.item))
-  l.push(body)
+// Cung (cau, item) chi giu ban moi nhat, THAY TAI CHO: dua xuong cuoi thi K2-TOP3 sua lai co the dung sau K1 cua
+// chinh no -> server 422 K1. pick3Id (id cau pick3): top3 moi chen truoc moi muc lap theo top3 (item != '' — chi
+// cau repeat_for top3 co item), vi server chi nhan K1 co item nam trong top3 DA LUU.
+export function themHangDoi(store, k, body, pick3Id = null) {
+  const l = docHangDoi(store, k)
+  const i = l.findIndex((b) => b.question_id === body.question_id && (b.item || '') === (body.item || ''))
+  if (i >= 0) l[i] = body
+  else l.push(body)
+  if (pick3Id && body.question_id === pick3Id) {
+    const viTriTop3 = l.findIndex((b) => b.question_id === pick3Id)
+    const dauLap = l.findIndex((b) => (b.item || '') !== '')
+    if (dauLap >= 0 && dauLap < viTriTop3) {
+      l.splice(viTriTop3, 1)
+      l.splice(dauLap, 0, body)
+    }
+  }
   ghiHangDoi(store, k, l)
   return l.length
 }

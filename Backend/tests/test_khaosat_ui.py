@@ -129,5 +129,19 @@ else:
               CHU[lg]["cam_on_tieu_de"] in _js and CHU[lg]["tieu_de"] in _js)
     check("ban build goi API tuong doi", "danh-muc?" in _js and "cau-hoi?" in _js and "nguoi-tra-loi" in _js)
 
+# ============================================================================ 4. ca pha cua tester (tests/khaosat_pha.test.mjs)
+if node:
+    try:
+        r = subprocess.run([node, "--test", os.path.join("tests", "khaosat_pha.test.mjs")], cwd=BACKEND,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        out = r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        r, out = None, "qua 120 s"
+    for _dong in re.findall(r"^not ok \d+ - (.*)$", out, re.M):
+        print("  hong:", _dong)
+    so = {k: int(v) for k, v in re.findall(r"^# (pass|fail|tests) (\d+)$", out, re.M)}
+    check("ca pha tester: node --test tests/khaosat_pha.test.mjs 0 ca hong (%s)" % so,
+          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 11)
+
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
