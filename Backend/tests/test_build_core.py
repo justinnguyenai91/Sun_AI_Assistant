@@ -172,14 +172,15 @@ check("file SQL theo thu tu %s" % files,
                 "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
-                "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_99_swap.sql"])
+                "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_98_kg_n1.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 20 file (B08 core_98_facts_daily, B06 core_98_kg)", len(files) == 20
+check("SQL co du 21 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1 sau core_98_kg)", len(files) == 21
+      and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_99_swap.sql") - 1
       and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
@@ -191,9 +192,14 @@ check("DROP khac chi DROP SCHEMA", len(re.findall(r"\bdrop\b", code)) == len(dro
 # B31b: ngoai le duy nhat — core_35 UPDATE defect_qty cua fact_production_order trong mes_core_new (bang vua tao
 # trong cung transaction, cot phai co fact_defect moi tinh duoc)
 _upd = re.findall(r"\bupdate\s+([a-z_0-9.]+)", code)
-check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema va 2 UPDATE cua core_35 %s" % _upd,
-      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update", "alter"]
-      and _upd == ["mes_core_new.fact_production_order"] * 2
+# B37: them MOT INSERT — core_98_kg_n1 chen canh luot quet vao kg_edge vua tao (cung transaction) cua core_98_kg
+_ins = re.findall(r"\binsert\s+into\s+([a-z_0-9.]+)", code)
+check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE cua core_35, 1 INSERT kg_edge %s %s"
+      % (_upd, _ins),
+      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update", "insert", "alter"]
+      and _upd == ["mes_core_new.fact_production_order"] * 2 and _ins == ["mes_core_new.kg_edge"]
+      and "insert into mes_core_new.kg_edge" in open(os.path.join(bc.SQL_DIR, "core_98_kg_n1.sql"),
+                                                    encoding="utf-8").read().lower()
       and len(re.findall(r"\bupdate\b", "\n".join(ln.split("--", 1)[0] for ln in open(
           os.path.join(bc.SQL_DIR, "core_35_po_defect.sql"), encoding="utf-8").read().lower().splitlines()))) == 2
       and "alter schema mes_core_new rename to mes_core" in re.sub(r"\s+", " ", code))
@@ -205,8 +211,9 @@ check("moi bang tao trong mes_core_new %s" % created,
 # fact_defect va fact_stock_move gop hai nhanh UNION ALL -> 18 lan cho 16 bang (fact_stock_month dat factory o
 # cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang; B03o fact_quality_claim (factory o
 # cau ngoai cua ba nhanh) -> 22 lan cho 20 bang; B03v fact_line_work_minutes -> 23 lan cho 21 bang; B08 +6 facts_daily_*
-# -> 29 lan cho 27 bang; B06 kg_node + kg_edge (factory o cau ngoai) -> 31 lan cho 29 bang
-check("29 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 31)
+# -> 29 lan cho 27 bang; B06 kg_node + kg_edge (factory o cau ngoai) -> 31 lan cho 29 bang; B37 INSERT canh luot quet
+# vao kg_edge (core_98_kg_n1) -> 32 lan
+check("29 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 32)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC

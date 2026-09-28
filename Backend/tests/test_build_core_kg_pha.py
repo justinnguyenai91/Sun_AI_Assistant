@@ -10,6 +10,9 @@ Nhom ca:
   * B36 moc thoi gian: valid_from rac ('abc', '2026-02-30', '46083') dung xong ra NULL; dot bien tay (PO mat ngay,
     dao first/last, doi time_kind, gan last cho canh cay con RUNNING) va dot bien SQL (PO chi ngay ke hoach, cay chi
     ngay cha, bom max thay min, bo dieu kien u > i) -> SAI; rel moi chua khai KG_REL_TIME -> SAI.
+  * B37 canh luot quet po_quet_tram: n_rows + 1, xoa canh, nhan doi (trung khoa), doi ca, lat co mac dinh, dich ngay,
+    first != last, first NULL, rel cu mang ca, gop hai ca cong don, tram khong ton tai, rut khoi KG_REL_TIME -> SAI
+    dung cau.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
 Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
@@ -296,6 +299,12 @@ def seed_tms(T):
     ins("t_md_purchase_gr_plan", i_gr_plan_id=812, pur_order_no="PUR812", supplier_id=60,
         supplier_factory_code=None)
     res(8120, 812, "2026-09-02")
+    # B37: nen 3 luot PO 500 tram 100 ngay 17/09 ca D001001 (canh A n 3) + ca D001002 cung ngay (canh B n 2) + ngay
+    # 18/09 (canh C n 1)
+    ins("t_md_shift_info", i_shift_info_id=2, i_code="D001002", i_state="RUNNING")
+    T.scan(2001, i_shift="D001002")
+    T.scan(2002, i_shift="D001002")
+    T.scan(2003, i_scan_date="2026-09-18", i_scan_time="2026-09-18 09:00")
 
 
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
@@ -379,7 +388,7 @@ def docker_part():
         check("tram 100 RUNNING / 105 DELETED sua truoc tao / 106 DELETED: last chi o 106; first = ngay process 10 %s"
               % ws, ws == ["100:2026-02-02:-,105:2026-02-02:-,106:2026-02-02:2026-04-04"])
         po5 = q("SELECT string_agg(DISTINCT concat_ws(':', first_date, last_date), ',') FROM mes_core.kg_edge "
-                "WHERE src_type = 'po' AND src_id = 500")
+                "WHERE src_type = 'po' AND src_id = 500 AND rel <> 'po_quet_tram'")
         check("PO 500: bat dau 16/09 truoc ke hoach 17/09, xong 19/09 %s" % po5, po5 == ["2026-09-16:2026-09-19"])
 
         # ---- dot bien tay tren mes_core
@@ -389,7 +398,7 @@ def docker_part():
             check("%s -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
             q(fix)
             s = {}
-            e2 = bc._check_kg(DB, s)
+            e2 = bc._check_kg(DB, s, "FAC01")
             check("%s -> tra lai sach %s" % (name, e2), e2 == [] and s.get("kg_edges") == base_edges)
 
         mut("xoa nut process 10 (canh tro vao)",
@@ -462,26 +471,83 @@ def docker_part():
         _rels, _rt = bc.KG_RELS, dict(bc.KG_REL_TIME)
         try:
             bc.KG_RELS = _rels + (("po", "po_moi", "line"),)
-            e = bc._check_kg(DB, {})
+            e = bc._check_kg(DB, {}, "FAC01")
             check("them rel po_moi vao KG_RELS khong khai KG_REL_TIME -> SAI %s" % e,
                   has(e, "kg_edge quan he po_moi chua khai loai moc thoi gian (KG_REL_TIME)"))
             bc.KG_RELS = _rels
             del bc.KG_REL_TIME["bom_con"]
-            e = bc._check_kg(DB, {})
+            e = bc._check_kg(DB, {}, "FAC01")
             check("rut bom_con khoi KG_REL_TIME -> SAI %s" % e,
                   has(e, "kg_edge quan he bom_con chua khai", "kg_edge lech phep tinh lai doc lap"))
             bc.KG_REL_TIME["bom_con"] = "tuy_y"
-            e = bc._check_kg(DB, {})
+            e = bc._check_kg(DB, {}, "FAC01")
             check("KG_REL_TIME loai la -> SAI %s" % e, has(e, "kg_edge quan he bom_con khai loai moc la 'tuy_y'"))
         finally:
             bc.KG_RELS = _rels
             bc.KG_REL_TIME.clear()
             bc.KG_REL_TIME.update(_rt)
-        check("tra lai khai bao -> sach", bc._check_kg(DB, {}) == [])
+        check("tra lai khai bao -> sach", bc._check_kg(DB, {}, "FAC01") == [])
         mut("canh mang factory DJVN1 trong DB TMS",
             "UPDATE mes_core.kg_edge SET factory = 'DJVN1' WHERE rel = 'ncc_da_nhap'",
             "UPDATE mes_core.kg_edge SET factory = 'FAC01' WHERE rel = 'ncc_da_nhap'",
             "kg_edge")
+
+        # ---- B37: pha canh luot quet po_quet_tram (A = 17/09 ca 1 n 3, B = 17/09 ca 2 n 2, C = 18/09 ca 1 n 1)
+        qt = q("SELECT string_agg(concat_ws(':', first_date, shift, shift_defaulted, n_rows), ',' ORDER BY first_date, "
+               "shift) FROM mes_core.kg_edge WHERE rel = 'po_quet_tram'")
+        check("nen po_quet_tram A/B/C %s" % qt, qt == ["2026-09-17:D001001:f:3,2026-09-17:D001002:f:2,2026-09-18:D001001:f:1"])
+        check("nen cong nguoc 0/0, 6 = 6 %s" % st.get("kg_sum"), st.get("kg_sum") == {"po_quet_tram": (0, 0, 6, 6, 0)})
+        E = "UPDATE mes_core.kg_edge SET "
+        QA = " WHERE rel = 'po_quet_tram' AND shift = 'D001001' AND first_date = '2026-09-17'"
+        QB = " WHERE rel = 'po_quet_tram' AND shift = 'D001002'"
+        QC = " WHERE rel = 'po_quet_tram' AND first_date = '2026-09-18'"
+        INS_B = ("INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'po', 500, 'po_quet_tram', 'work_station', "
+                 "100, 2, '2026-09-17', '2026-09-17', 'su_kien', NULL, 'D001002', false)")
+        LECH, CONG = "kg_edge lech phep tinh lai doc lap", "kg_edge po_quet_tram cong nguoc sum(n_rows) theo " \
+                                                          "(first_date, shift, dst_id) != count(*) fact_production_scan"
+        mut("quet: n_rows + 1", E + "n_rows = n_rows + 1" + QA, E + "n_rows = n_rows - 1" + QA, LECH, CONG + ": 1 nhom")
+        mut("quet: xoa canh B", "DELETE FROM mes_core.kg_edge" + QB, INS_B,
+            "kg_edge po po_quet_tram work_station 2 canh != 3", LECH, CONG)
+        mut("quet: nhan doi canh C -> trung khoa",
+            "INSERT INTO mes_core.kg_edge SELECT * FROM mes_core.kg_edge" + QC,
+            "DELETE FROM mes_core.kg_edge WHERE ctid IN (SELECT max(ctid) FROM mes_core.kg_edge" + QC + ")",
+            "kg_edge trung (src_type, src_id, rel, dst_type, dst_id[, first_date muc ngay], shift, shift_defaulted): "
+            "1 dong thua", CONG)
+        mut("quet: doi shift B", E + "shift = 'D001009'" + QB,
+            E + "shift = 'D001002' WHERE rel = 'po_quet_tram' AND shift = 'D001009'", LECH, CONG)
+        mut("quet: lat shift_defaulted A", E + "shift_defaulted = NOT shift_defaulted" + QA,
+            E + "shift_defaulted = NOT shift_defaulted" + QA, LECH)
+        mut("quet: dich ngay C", E + "first_date = first_date + 1, last_date = last_date + 1" + QC,
+            E + "first_date = first_date - 1, last_date = last_date - 1 WHERE rel = 'po_quet_tram' "
+            "AND first_date = '2026-09-19'", LECH, CONG)
+        mut("quet: last != first", E + "last_date = last_date + 1" + QC, E + "last_date = first_date" + QC,
+            "kg_edge FAC01 po_quet_tram: 1/3 canh muc ngay first_date NULL hoac last_date khac first_date", LECH)
+        mut("quet: first NULL", E + "first_date = NULL" + QC,
+            E + "first_date = '2026-09-18' WHERE rel = 'po_quet_tram' AND first_date IS NULL",
+            "kg_edge FAC01 po_quet_tram: 1/3 canh muc ngay first_date NULL hoac last_date khac first_date",
+            "kg_edge FAC01 po_quet_tram: 1/3 canh su kien thieu first_date/last_date", LECH)
+        mut("rel cu po_tren_line gan shift", E + "shift = 'D001001' WHERE rel = 'po_tren_line'",
+            E + "shift = NULL WHERE rel = 'po_tren_line'",
+            "kg_edge FAC01 po_tren_line: 1 canh rel khong theo ngay mang shift/shift_defaulted", LECH)
+        mut("rel cu po_lam_model gan shift_defaulted", E + "shift_defaulted = false WHERE rel = 'po_lam_model'",
+            E + "shift_defaulted = NULL WHERE rel = 'po_lam_model'",
+            "kg_edge FAC01 po_lam_model: 1 canh rel khong theo ngay mang shift/shift_defaulted")
+        mut("quet: gop hai ca cong don (B vao A)", E + "n_rows = n_rows + 2" + QA + "; DELETE FROM mes_core.kg_edge" + QB,
+            E + "n_rows = n_rows - 2" + QA + "; " + INS_B,
+            "kg_edge po po_quet_tram work_station 2 canh != 3", LECH, CONG)
+        mut("quet: tram khong ton tai", E + "dst_id = 999" + QC,
+            E + "dst_id = 100 WHERE rel = 'po_quet_tram' AND dst_id = 999",
+            "kg_edge 1 canh tro nut khong ton tai (po:500:po_quet_tram:work_station:999)", LECH, CONG)
+        _rt = dict(bc.KG_REL_TIME)
+        try:
+            del bc.KG_REL_TIME["po_quet_tram"]
+            e = bc._check_kg(DB, {}, "FAC01")
+            check("rut po_quet_tram khoi KG_REL_TIME -> SAI %s" % e,
+                  has(e, "kg_edge quan he po_quet_tram chua khai loai moc thoi gian (KG_REL_TIME)", LECH))
+        finally:
+            bc.KG_REL_TIME.clear()
+            bc.KG_REL_TIME.update(_rt)
+        check("tra lai po_quet_tram -> sach", bc._check_kg(DB, {}, "FAC01") == [])
 
         # ---- dot bien core_98_kg.sql -> --check SAI
         smut = [

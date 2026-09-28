@@ -259,7 +259,7 @@ def docker_part():
         # _check_kg_time tren bang rong
         q("DELETE FROM mes_core.kg_edge")
         s = {}
-        e5 = bc._check_kg_time(DB, s)
+        e5 = bc._check_kg_time(DB, s, "FAC01")
         check("_check_kg_time bang rong -> [] %s" % e5, e5 == [])
         check("_check_kg_time bang rong -> kg_time {} %s" % s.get("kg_time"), s.get("kg_time") == {})
         try:

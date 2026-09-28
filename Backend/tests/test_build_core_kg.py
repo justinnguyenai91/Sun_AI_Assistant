@@ -8,6 +8,8 @@ Du lieu (tren nen _sun_core_base.start: line 1 / process 10 / tram 100 / vat tu 
   khong gan tram; cap BOM 40 -> 42 o HAI top model (40, 44) -> mot canh n_rows 2, bom_level nho nhat; nhap mua NCC 60 ->
   vat tu 41 hai lan (ncc_da_nhap n_rows 2, ngay dau/cuoi), nhap DELETED / nhap san xuat / NCC nha may khac -> khong canh.
   DJVN: cung id (line 1, PO 500, doi tac 60) nhung NCC 60 nhap vat tu 40 va them PO 501 tren line 1.
+  B37 po_quet_tram: TMS PO 500 hai ca cung ngay cung tram, ma ca la (ca mac dinh), hai ngay, tram line khac; quet cuoi
+  N / DELETED / PO DELETED khong canh. DJVN 4 luot PO 500 tram 100 (trung id) khong lan.
 
 Container tam sun_test_<ngau nhien> (qua _fact_base.start_db), thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw.
 Chay:  python tests/test_build_core_kg.py   (tu thu muc Backend). Khong goi Groq / MES.
@@ -48,19 +50,31 @@ def check(name, cond):
 check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
 check("12 loai nut", bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station",
                                           "equipment", "material", "partner", "po"))
-check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap (khong con ncc_cap)",
-      len(bc.KG_RELS) == 12 and ("partner", "ncc_da_nhap", "material") in bc.KG_RELS
+check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram (khong con ncc_cap)",
+      len(bc.KG_RELS) == 13 and ("po", "po_quet_tram", "work_station") in bc.KG_RELS
+      and ("partner", "ncc_da_nhap", "material") in bc.KG_RELS
       and not any(r == "ncc_cap" for _s, r, _d in bc.KG_RELS)
       and ("work_station", "chua", "equipment") in bc.KG_RELS and ("material", "bom_con", "material") in bc.KG_RELS)
 _sql98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
 _code98 = "\n".join(ln.split("--", 1)[0] for ln in _sql98.lower().splitlines())
 check("core_98 khong jsonb / json", "json" not in _code98)
+# B37: dieu kien "luot nao thanh canh" cua phep cong nguoc GIONG HET WHERE cua core_98_kg_n1
+_n1 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n1.sql"),
+                                                   encoding="utf-8").read().splitlines())
+_n1 = " ".join(_n1.split())
+_sum = [x for x in bc.KG_EDGE_SUM if x[0] == "po_quet_tram"]
+check("KG_EDGE_SUM po_quet_tram: WHERE giong core_98_kg_n1, khoa (ngay, ca, tram)",
+      len(_sum) == 1 and "WHERE %s GROUP BY" % _sum[0][3].format(a="s", s="mes_core_new") in _n1
+      and _sum[0][1] == "fact_production_scan"
+      and _sum[0][2] == (("first_date", "date"), ("shift", "shift"), ("dst_id", "workstation_id"))
+      and "GROUP BY s.po_id, s.workstation_id, s.date, s.shift, s.shift_defaulted" in _n1)
 # B36: moi rel khai loai moc; su kien = 3 rel sinh tu fact, hieu luc = danh muc
 check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
       {r for _s, r, _d in bc.KG_RELS} == set(bc.KG_REL_TIME) and set(bc.KG_REL_TIME.values()) <= set(bc.KG_TIME_KINDS)
       and bc.KG_TIME_KINDS == ("su_kien", "hieu_luc"))
-check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap",
-      sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == ["ncc_da_nhap", "po_lam_model", "po_tren_line"])
+check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram",
+      sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == ["ncc_da_nhap", "po_lam_model", "po_quet_tram",
+                                                                         "po_tren_line"])
 check("kieu kg_edge.time_kind = text", bc.EXPECTED_TYPES.get("kg_edge.time_kind") == frozenset({"text"}))
 check("core_98 bom_con doc i_valid_from cua flatting_bom, ep kieu an toan; khong doc t_md_bom.i_valid_from",
       "public.t_md_flatting_bom" in _code98 and "pg_input_is_valid(btrim(x.i_valid_from), 'date')" in _code98
@@ -85,14 +99,14 @@ TMS_NODES = {"factory": 1, "plant": 2, "team": 2, "group": 1, "part": 1, "line":
 TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1, "group|chua|part": 1,
              "part|chua|line": 2, "line|chua|process": 2, "process|chua|work_station": 2,
              "work_station|chua|equipment": 1, "material|bom_con|material": 2, "po|po_tren_line|line": 1,
-             "po|po_lam_model|material": 1, "partner|ncc_da_nhap|material": 1}
+             "po|po_lam_model|material": 1, "partner|ncc_da_nhap|material": 1, "po|po_quet_tram|work_station": 5}
 
 
 # B36: [so canh, co first_date, co last_date] theo "nha may|rel"
 TMS_TIME = {"FAC01|chua": [13, 13, 1], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tren_line": [1, 1, 1],
-            "FAC01|po_lam_model": [1, 1, 1], "FAC01|ncc_da_nhap": [1, 1, 1]}
+            "FAC01|po_lam_model": [1, 1, 1], "FAC01|ncc_da_nhap": [1, 1, 1], "FAC01|po_quet_tram": [5, 5, 5]}
 DJVN_TIME = {"DJVN1|chua": [3, 3, 0], "DJVN1|po_tren_line": [2, 2, 2], "DJVN1|po_lam_model": [2, 2, 2],
-             "DJVN1|ncc_da_nhap": [1, 1, 1]}
+             "DJVN1|ncc_da_nhap": [1, 1, 1], "DJVN1|po_quet_tram": [1, 1, 1]}
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
                 "t_md_work_station", "t_md_equipment_id")
 
@@ -178,6 +192,19 @@ def seed_tms(T):
     ins("t_md_purchase_gr_plan", i_gr_plan_id=803, pur_order_no="PUR803", supplier_id=61,
         supplier_factory_code="FAC02")
     res(8004, 803, "2026-09-02")
+    # B37 luot quet (nen: 1001..1003 PO 500 tram 100 ngay 17/09 ca D001001): ca thu hai cung ngay cung tram -> canh
+    # rieng; ma ca la -> ca 1 + shift_defaulted, canh rieng; ngay 18/09 -> canh rieng; tram 101 thuoc line 2 (PO 500
+    # tren line 1) van co canh; quet cuoi N / DELETED / PO DELETED (502, khong la nut) -> khong canh
+    ins("t_md_shift_info", i_shift_info_id=2, i_code="D001002", i_state="RUNNING")
+    T.scan(1010, i_shift="D001002", i_serial_qty=40, scan_type="MANUAL")
+    T.scan(1011, i_shift="D009999")
+    T.scan(1012, i_scan_date="2026-09-18", i_scan_time="2026-09-18 09:00")
+    T.scan(1015, workstation_id=101)
+    T.scan(1013, final_yn="N")
+    T.scan(1014, i_state="DELETED")
+    T.scan(1016, i_prod_order_id=502)
+    # PO 500 nhung ma nha may cua PO tren luot la DJVN1: core_20 khong noi (po_no NULL) -> khong canh
+    T.scan(1017, i_prod_order_factory_code="DJVN1")
 
 
 def seed_djvn(D):
@@ -228,7 +255,7 @@ def docker_part():
         check("DJVN canh %s" % std.get("kg_edges"),
               std.get("kg_edges") == {"factory|chua|plant": 1, "line|chua|process": 1, "process|chua|work_station": 1,
                                       "po|po_tren_line|line": 2, "po|po_lam_model|material": 2,
-                                      "partner|ncc_da_nhap|material": 1})
+                                      "partner|ncc_da_nhap|material": 1, "po|po_quet_tram|work_station": 1})
         check("main --check hai nguon -> 0", bc.main(["--check"]) == 0)
         # ---- B36: moc thoi gian
         check("TMS ty le co ngay theo rel %s" % st.get("kg_time"), st.get("kg_time") == TMS_TIME)
@@ -236,7 +263,7 @@ def docker_part():
         _tk = q("SELECT string_agg(DISTINCT rel || ':' || time_kind, ',' ORDER BY rel || ':' || time_kind) "
                 "FROM mes_core.kg_edge")
         check("time_kind theo rel %s" % _tk, _tk == ["bom_con:hieu_luc,chua:hieu_luc,ncc_da_nhap:su_kien,"
-                                                     "po_lam_model:su_kien,po_tren_line:su_kien"])
+                                                     "po_lam_model:su_kien,po_quet_tram:su_kien,po_tren_line:su_kien"])
         _tree = q("SELECT string_agg(concat_ws(':', src_type, src_id, dst_type, dst_id, first_date, "
                   "coalesce(last_date::text, '-')), ',' ORDER BY src_type, src_id, dst_type, dst_id) FROM mes_core.kg_edge "
                   "WHERE rel = 'chua' AND (src_type, dst_type) IN (('factory', 'plant'), ('plant', 'team'), "
@@ -254,11 +281,11 @@ def docker_part():
         # 2020-01-01 cua flatting, khong lay valid_from 2019-01-01 cua t_md_bom)
         check("bom_con first = min(valid_from) an toan, rac -> NULL %s" % _bom, _bom == ["40:42:2025-10-05:-,42:43:-:-"])
         _po = q("SELECT string_agg(concat_ws(':', rel, src_id, first_date, last_date), ',' ORDER BY rel, src_id) "
-                "FROM mes_core.kg_edge WHERE src_type = 'po'")
+                "FROM mes_core.kg_edge WHERE src_type = 'po' AND rel <> 'po_quet_tram'")
         check("TMS PO 500: bat dau that 15/09 truoc ke hoach 17/09, ket thuc 20/09 %s" % _po,
               _po == ["po_lam_model:500:2026-09-15:2026-09-20,po_tren_line:500:2026-09-15:2026-09-20"])
         _pod = D.q("SELECT string_agg(concat_ws(':', rel, src_id, first_date, last_date), ',' ORDER BY rel, src_id) "
-                   "FROM mes_core.kg_edge WHERE src_type = 'po'")
+                   "FROM mes_core.kg_edge WHERE src_type = 'po' AND rel <> 'po_quet_tram'")
         check("DJVN PO 500 ke hoach 17/09 bat dau 18/09 chua xong; PO 501 chua chay -> 17/09 ca hai %s" % _pod,
               _pod == ["po_lam_model:500:2026-09-17:2026-09-18,po_lam_model:501:2026-09-17:2026-09-17,"
                        "po_tren_line:500:2026-09-17:2026-09-18,po_tren_line:501:2026-09-17:2026-09-17"])
@@ -276,6 +303,31 @@ def docker_part():
               row("SELECT string_agg(src_id || ':' || coalesce(partner_id::text, '-') || ':' || coalesce(partner_code, '-'),"
                   " ',' ORDER BY src_id) FROM mes_core.fact_stock_move WHERE kind = 'GR'")
               == ["8000:60:PT60,8001:60:PT60,8003:-:-,8004:-:-"])
+        # ---- B37: canh luot quet po_quet_tram
+        _qt = "SELECT string_agg(concat_ws(':', src_id, dst_id, first_date, last_date, shift, shift_defaulted, n_rows), " \
+              "',' ORDER BY src_id, dst_id, first_date, shift, shift_defaulted) FROM mes_core.kg_edge " \
+              "WHERE rel = 'po_quet_tram'"
+        _got = q(_qt)
+        check("TMS po_quet_tram: 2 ca cung ngay -> 2 canh, ca la -> canh rieng ca 1 mac dinh, 2 ngay, tram line khac; "
+              "n_rows = so luot (MANUAL 40 cai van 1) %s" % _got,
+              _got == ["500:100:2026-09-17:2026-09-17:D001001:f:3,500:100:2026-09-17:2026-09-17:D001001:t:1,"
+                       "500:100:2026-09-17:2026-09-17:D001002:f:1,500:100:2026-09-18:2026-09-18:D001001:f:1,"
+                       "500:101:2026-09-17:2026-09-17:D001001:f:1"])
+        check("DJVN po_quet_tram cung id PO 500 / tram 100 nhung 4 luot rieng %s" % D.q(_qt),
+              D.q(_qt) == ["500:100:2026-09-17:2026-09-17:D001001:f:4"])
+        check("kg_daily TMS (5 canh, 7 luot, 2 ngay, 1 canh ca mac dinh) %s" % st.get("kg_daily"),
+              st.get("kg_daily") == {"FAC01|po_quet_tram": (5, 7, 2, 1)})
+        check("kg_daily DJVN %s" % std.get("kg_daily"), std.get("kg_daily") == {"DJVN1|po_quet_tram": (1, 4, 1, 0)})
+        # luot PO 502 (DELETED) va luot PO nha may khac van trong fact_production_scan nhung khong thanh canh -> loai 2
+        check("cong nguoc TMS lech 0/0, 7 = 7 luot, loai ra 2 (PO 502, PO DJVN1) %s" % st.get("kg_sum"),
+              st.get("kg_sum") == {"po_quet_tram": (0, 0, 7, 7, 2)})
+        check("cong nguoc DJVN %s" % std.get("kg_sum"), std.get("kg_sum") == {"po_quet_tram": (0, 0, 4, 4, 0)})
+        check("rel cu khong mang ca", q("SELECT count(*) FROM mes_core.kg_edge WHERE rel <> 'po_quet_tram' "
+                                        "AND (shift IS NOT NULL OR shift_defaulted IS NOT NULL)") == ["0"])
+        check("kieu kg_edge.shift text / shift_defaulted boolean",
+              bc.EXPECTED_TYPES.get("kg_edge.shift") == frozenset({"text"})
+              and bc.EXPECTED_TYPES.get("kg_edge.shift_defaulted") == frozenset({"boolean"})
+              and bc.KG_REL_DAILY == ("po_quet_tram",) and bc.KG_REL_TIME.get("po_quet_tram") == "su_kien")
         check("process mo coi 12, 13 va may 31 la nut khong canh",
               row("SELECT count(*) FROM mes_core.kg_node n WHERE (node_type, node_id) IN (('process', 12), "
                   "('process', 13), ('equipment', 31)) AND NOT EXISTS (SELECT 1 FROM mes_core.kg_edge e WHERE "
@@ -302,7 +354,7 @@ def docker_part():
                 check("%s -> main --check 1" % name, bc.main(["--check", "--source", "TMS"]) == 1)
             q(fix)
             s = {}
-            check("%s -> tra lai sach" % name, bc._check_kg(DB, s) == [] and s.get("kg_edges") == TMS_EDGES)
+            check("%s -> tra lai sach" % name, bc._check_kg(DB, s, "FAC01") == [] and s.get("kg_edges") == TMS_EDGES)
 
         mut("xoa canh bom 40 -> 42",
             "DELETE FROM mes_core.kg_edge WHERE rel = 'bom_con' AND src_id = 40",
@@ -363,12 +415,22 @@ def docker_part():
         check("29 view core.* (B08 + 6 facts_daily_*)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
                                        "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["29"])
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
-              sst.get("kg_edge") == {"FAC01": 18, "DJVN1": 8})
+              sst.get("kg_edge") == {"FAC01": 23, "DJVN1": 9})
         for fac, start_node, want in (("FAC01", ("line", 1), TMS_WALK), ("DJVN1", ("line", 1), DJVN_WALK)):
             rc, out, err = H.reader(bsc.walk_sql(fac, *start_node))
             got_set = set(out.splitlines()) if rc == 0 else set()
             check("%s sun_reader di 4 buoc tu line:1 dung tap nut: thieu %s, thua %s (%s)"
                   % (fac, sorted(want - got_set), sorted(got_set - want), err), rc == 0 and got_set == want)
+        # B37: PO 500 trung id hai nha may — 1 buoc qua po_quet_tram chi thay tram cua dung nha may
+        for fac, want in (("FAC01", {"po:500", "line:1", "material:40", "work_station:100", "work_station:101"}),
+                          ("DJVN1", {"po:500", "line:1", "material:40", "work_station:100"})):
+            rc, out, err = H.reader(bsc.walk_sql(fac, "po", 500, steps=1))
+            check("%s 1 buoc tu po:500 qua po_quet_tram %s %s" % (fac, out.splitlines(), err),
+                  rc == 0 and set(out.splitlines()) == want)
+        rc, out, err = H.reader("SELECT string_agg(factory || ':' || count || ':' || s, ',' ORDER BY factory) FROM "
+                                "(SELECT factory, count(*), sum(n_rows) AS s FROM core.kg_edge WHERE rel = 'po_quet_tram' "
+                                "GROUP BY factory) x")
+        check("view core.kg_edge po_quet_tram theo nha may %s %s" % (out, err), rc == 0 and out == "DJVN1:1:4,FAC01:5:7")
         rc, out, err = H.reader(bsc.walk_sql("FAC01", "line", 1, steps=5))
         check("5 buoc thi toi factory:1 (moc do sau dung) %s" % err, rc == 0 and "factory:1" in out.splitlines()
               and "factory:1" not in TMS_WALK)
