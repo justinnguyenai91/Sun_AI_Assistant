@@ -710,14 +710,32 @@ def _status_count(rows) -> str:
 
 
 GR_PLANNED = "D019001"
+GR_EXPIRED = "D019007"
+
+
+def _plan_filled(r) -> bool:
+    """actualQty rong/0 hoac bang planQty: MES tu dien so ke hoach, khong phai so nhap that. So sanh gan dung vi API
+    tra float cong don (317.32000000000005 cho ke hoach 317.32)."""
+    act, plan = _num(r.get("actualQty")), _num(r.get("planQty"))
+    return not act or abs(act - plan) <= 1e-6 * max(1.0, abs(plan))
 
 
 def c_gr_production(snap, p):
-    """So tren phieu KHAC D019001. Phieu D019001 ('chua nhap') co actualQty la so ke hoach MES tu dien, khong co dong
-    nhap that trong kho -> in rieng lam ghi chu, khong tinh SAI (quyet dinh B04, xem kho-du-lieu-MES.md muc 5)."""
+    """So tren phieu KHAC D019001, bo them phieu D019007 (EXPIRED) khong dong nhap. Phieu D019001 ('chua nhap') co
+    actualQty la so ke hoach MES tu dien, khong co dong nhap that trong kho -> in rieng lam ghi chu, khong tinh SAI
+    (quyet dinh B04). Phieu D019007 (chu san pham duyet 29/09: EXPIRED khong tinh la da nhap) chia 3 nhom:
+      (a) kho co dong nhap -> so nhu thuong (hang nhap that roi phieu moi het han);
+      (b) kho khong co dong nhap, actualQty rong/0 hoac = planQty -> bo khoi phep so, chi ghi chu;
+      (c) kho khong co dong nhap, 0 < actualQty != planQty -> VAN so: API bao nhap mot phan ma kho khong co dong nao
+          la lech that, phai ra SAI chu khong duoc giau.
+    Phieu khong co grNo khong tra duoc kho -> giu trong phep so nhu truoc. Xem kho-du-lieu-MES.md muc 5."""
     rows = api_gr(snap, p.fac, "/gr/production/search", p.frm, p.to)
-    live = [r for r in rows if _get(r, "grStatus", "code") != GR_PLANNED]
     planned = [r for r in rows if _get(r, "grStatus", "code") == GR_PLANNED]
+    expired = [r for r in rows if _get(r, "grStatus", "code") == GR_EXPIRED]
+    ek = _gr_kho(p, "production", [r.get("grNo") for r in expired if r.get("grNo")])
+    skip = [r for r in expired if r.get("grNo") and r.get("grNo") not in ek and _plan_filled(r)]
+    skip_ids = {id(r) for r in skip}
+    live = [r for r in rows if _get(r, "grStatus", "code") != GR_PLANNED and id(r) not in skip_ids]
     a = _add_total(group(live, lambda r: r.get("grNo"), {"qty": lambda r: _num(r.get("actualQty"))}), ["qty"])
     k = _add_total(OrderedDict((key, {"qty": v["qty"]}) for key, v in
                                _gr_kho(p, "production", [r.get("grNo") for r in live if r.get("grNo")]).items()),
@@ -729,6 +747,14 @@ def c_gr_production(snap, p):
             % (len(live), GR_PLANNED, _status_count(live), GR_PLANNED, len(planned), len(with_qty),
                fmt(sum(_num(r.get("actualQty")) for r in planned)), int(sum(v["dong"] for v in pk.values())),
                fmt(sum(v["qty"] for v in pk.values())))]
+    if expired:
+        partial = [r for r in expired if r.get("grNo") and r.get("grNo") not in ek and not _plan_filled(r)]
+        note.append("rieng %s (EXPIRED, khong tinh la da nhap): %d phieu, %d co dong nhap trong kho (so nhu thuong); "
+                    "%d phieu khong co dong nhap, actualQty = planQty/rong, tong %s — bo khoi phep so, khong tinh SAI; "
+                    "%d phieu khong co dong nhap ma actualQty khac planQty — van so; %d phieu khong co grNo — van so"
+                    % (GR_EXPIRED, len(expired), len(ek), len(skip),
+                       fmt(sum(_num(r.get("actualQty")) for r in skip)), len(partial),
+                       len([r for r in expired if not r.get("grNo")])))
     return a, k, note
 
 
@@ -812,7 +838,7 @@ CAU = [
     Cau("K15", "dung MAY theo may (phut)", DJVN07,
         c_loss("machine", "/loss-time/machine/search-v2", lambda r: _get(r, "equipmentID", "code"), "equipment_code")),
     Cau("K16", "nhap MUA theo phieu (plan_no = grNo)", TMS08, c_gr_purchase),
-    Cau("K17", "nhap SAN XUAT theo phieu (plan_no = grNo, bo D019001)", TMS08, c_gr_production),
+    Cau("K17", "nhap SAN XUAT theo phieu (plan_no = grNo, bo D019001 + D019007 khong dong nhap)", TMS08, c_gr_production),
     Cau("K18", "ton cuoi ky kho (warehouse) theo vat tu, thang " + MONTH, TMS08, c_stock_wh),
     Cau("K19", "ton cuoi ky line / gia cong theo (noi, vat tu), thang " + MONTH, TMS08, c_stock_line_sup),
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
