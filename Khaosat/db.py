@@ -45,6 +45,8 @@ _DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
 # "０９１２..." / "＋８４..." go tu IME toan chieu: \d cua re da khop nhung '0' va '+' trong regex la ASCII -> lot
 _TOAN_CHIEU = {0xFF10 + i: 0x30 + i for i in range(10)}
 _TOAN_CHIEU[0xFF0B] = ord("+")
+# Dau tach / ngoac / @ toan chieu: regex chi nhan '-', '.', '(', ')', '@' ASCII -> "０１０－１２３４－５６７８" lot
+_TOAN_CHIEU.update({0xFF0D: ord("-"), 0xFF0E: ord("."), 0xFF08: ord("("), 0xFF09: ord(")"), 0xFF20: ord("@")})
 
 
 def _che_so(m):
@@ -59,6 +61,7 @@ class ChuaCauHinh(RuntimeError):
 def che(text):
     """Che email / SDT. Chu so toan chieu (IME Han/Nhat) doi rieng sang ASCII truoc khi so; khong NFKC ca chuoi vi
     se lam doi chu khac nguoi tra loi go (ligature, chu Han toan chieu...).
+    Chu so A Rap-An (U+0660..) de nguyen: nguoi tra loi la cong nhan VN/Han, khong go loai so nay.
     Danh doi co y: "84.912.345.678" KHONG bi che — trung dang tien nhom nghin bang dau cham (xem _NGHIN_RX)."""
     if not text:
         return text
