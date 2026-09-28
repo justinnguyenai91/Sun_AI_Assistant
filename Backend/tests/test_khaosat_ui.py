@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""B46 — giao dien khao sat Frontend/src/khaosat.
+
+1. Logic thuan (logic.js) qua `node --test src/khaosat/logic.test.mjs`: mo rong K1-CACH-LAY theo top3, lua chon
+   K2-TOP3 = cau need3 da hien, tien do + "con ~N phut", tim cau chua tra loi, doi ngon ngu giu dap an, hang doi
+   gui lai khi mat mang, tinh lai buoc sau khi luu pick3. Khong co node -> SAI (khong lang im bo qua).
+2. Kiem tinh ma nguon: chu.json du vi/en/ko cung khoa, cung bien {x}; khong goi /xuat, khong URL ngoai, API goi
+   bang duong dan tuong doi; vite.khaosat.config.js base './' + outDir dist-khaosat; `npm run build` cua
+   sun_frontend giu nguyen; dist-khaosat bi .gitignore.
+3. Co Frontend/dist-khaosat (da chay `npm run build:khaosat`) -> kiem ban build: tai san duong dan tuong doi, co
+   chu vi/en/ko, khong /xuat, URL tuyet doi chi la chuoi hang so cua React (namespace w3.org, react.dev/errors —
+   khong phai tai nguyen tai ve). Chua co -> BO QUA phan nay, co ghi ly do.
+KHONG chay npm (tang 1 khong keo mang / khong build). Chay: python tests/test_khaosat_ui.py (tu thu muc Backend).
+"""
+import glob
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(BACKEND)
+FE = os.path.join(ROOT, "Frontend")
+SRC = os.path.join(FE, "src", "khaosat")
+DIST = os.path.join(FE, "dist-khaosat")
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+LANGS = ("vi", "en", "ko")
+# Chuoi hang so trong bundle React (namespace SVG/MathML/XML, link giai thich ma loi) — trinh duyet khong tai gi
+URL_HANG_SO = ("http://www.w3.org/", "https://react.dev/errors/")
+_URL_RX = re.compile(r"(?:https?:)?//[A-Za-z0-9.-]+\.[A-Za-z]{2,}[^\s\"'`)<>]*")
+_URL_TUYET_DOI_RX = re.compile(r"https?://[^\s\"'`)<>\\]+")
+
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def doc(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+# ============================================================================ 1. node --test
+node = shutil.which("node")
+check("co node trong PATH (can cho node --test)", bool(node))
+if node:
+    try:
+        r = subprocess.run([node, "--test", os.path.join("src", "khaosat", "logic.test.mjs")], cwd=FE,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        out = r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        r, out = None, "qua 120 s"
+    so = {k: int(v) for k, v in re.findall(r"^# (pass|fail|tests) (\d+)$", out, re.M)}
+    if r is None or r.returncode != 0 or so.get("fail", 1):
+        print(out[-3000:])
+    check("node --test ma thoat 0 (%s)" % (r.returncode if r else "qua gio"), r is not None and r.returncode == 0)
+    check("node --test 0 ca hong (%s)" % so, so.get("fail") == 0)
+    check("node --test chay du 8 nhom (%s)" % so, so.get("pass", 0) >= 8 and so.get("tests") == so.get("pass"))
+
+# ============================================================================ 2. kiem tinh ma nguon
+CHU = json.loads(doc(os.path.join(SRC, "chu.json")))
+check("chu.json co du vi/en/ko", all(isinstance(CHU.get(lg), dict) and CHU[lg] for lg in LANGS))
+_khoa = {lg: set((CHU.get(lg) or {}).keys()) for lg in LANGS}
+check("chu.json 3 ngon ngu cung bo khoa (thieu: %s)" % {lg: sorted(_khoa["vi"] ^ _khoa[lg]) for lg in LANGS},
+      _khoa["vi"] == _khoa["en"] == _khoa["ko"])
+_rong = [(lg, k) for lg in LANGS for k, v in (CHU.get(lg) or {}).items() if not isinstance(v, str) or not v.strip()]
+check("chu.json khong chuoi rong (%s)" % _rong[:5], not _rong)
+_bien = [k for k in _khoa["vi"] if len({tuple(sorted(re.findall(r"\{(\w+)\}", CHU[lg].get(k, "")))) for lg in LANGS}) > 1]
+check("chu.json cung bien {x} o moi ngon ngu (%s)" % _bien, not _bien)
+check("chu.json ko khac vi (khong de nguyen tieng Viet)", CHU["ko"]["cam_on"] != CHU["vi"]["cam_on"])
+
+MA = {os.path.basename(p): doc(p) for p in glob.glob(os.path.join(SRC, "*")) if not p.endswith(".test.mjs")}
+check("du file giao dien (%s)" % sorted(MA),
+      {"index.html", "main.jsx", "App.jsx", "khaosat.css", "logic.js", "chu.json"} <= set(MA))
+for _ten, _s in MA.items():
+    check("%s: khong goi /xuat" % _ten, "xuat" not in _s)
+    check("%s: khong URL ngoai (%s)" % (_ten, _URL_RX.findall(_s)[:3]), not _URL_RX.findall(_s))
+_app = MA.get("App.jsx", "")
+check("App.jsx: API goi bang duong dan tuong doi (khong goi('/...') / fetch('/...'))",
+      not re.search(r"""(?:goi|fetch)\(\s*[`'"]/""", _app))
+check("App.jsx: dung du 4 duong API", all(x in _app for x in ("danh-muc?", "cau-hoi?", "'nguoi-tra-loi'", "'tra-loi'")))
+check("App.jsx: token khong dat len URL trang (khong history/location.href)",
+      "history.replaceState" not in _app and "history.pushState" not in _app and "location.href" not in _app)
+
+_vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
+check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)
+check("vite.khaosat.config.js: root src/khaosat, outDir dist-khaosat",
+      "'src/khaosat'" in _vc and "'dist-khaosat'" in _vc)
+check("vite.khaosat.config.js: dev proxy -> :18082", "localhost:18082" in _vc)
+_pkg = json.loads(doc(os.path.join(FE, "package.json")))["scripts"]
+check("package.json: build sun_frontend giu nguyen 'vite build'", _pkg.get("build") == "vite build")
+check("package.json: build:khaosat", _pkg.get("build:khaosat") == "vite build --config vite.khaosat.config.js")
+check("Frontend/.gitignore co dist-khaosat", "dist-khaosat" in doc(os.path.join(FE, ".gitignore")).split())
+
+# ============================================================================ 3. ban build (neu co)
+_html_p = os.path.join(DIST, "index.html")
+if not os.path.isfile(_html_p):
+    print("BO QUA kiem tinh ban build — chua co Frontend/dist-khaosat/index.html "
+          "(chay `npm ci && npm run build:khaosat` trong Frontend/; tang 1 khong tu build)")
+else:
+    _html = doc(_html_p)
+    _ref = re.findall(r"""(?:src|href)=["']([^"']+)["']""", _html)
+    check("index.html co tai san (%s)" % _ref, len(_ref) >= 2)
+    check("index.html: tai san duong dan tuong doi ./ (%s)" % _ref, _ref and all(x.startswith("./") for x in _ref))
+    check("index.html: khong URL ngoai", not _URL_RX.findall(_html))
+    _tai = [p for p in glob.glob(os.path.join(DIST, "**", "*"), recursive=True) if os.path.isfile(p)]
+    _js = "".join(doc(p) for p in _tai if p.endswith(".js"))
+    _css = "".join(doc(p) for p in _tai if p.endswith(".css"))
+    check("ban build co js + css", bool(_js) and bool(_css))
+    for _p in _tai:
+        _s = doc(_p) if _p.endswith((".js", ".css", ".html")) else ""
+        _ngoai = sorted({u for u in _URL_TUYET_DOI_RX.findall(_s) if not u.startswith(URL_HANG_SO)})
+        check("%s: URL tuyet doi chi la hang so React (%s)" % (os.path.relpath(_p, FE), _ngoai[:3]), not _ngoai)
+        check("%s: khong /xuat" % os.path.relpath(_p, FE), "xuat" not in _s)
+    check("css: khong @import / url() ra ngoai", "@import" not in _css and not re.search(r"url\(\s*['\"]?(?:https?:)?//", _css))
+    for lg in LANGS:
+        check("ban build co chu %s (%s)" % (lg, CHU[lg]["cam_on_tieu_de"]),
+              CHU[lg]["cam_on_tieu_de"] in _js and CHU[lg]["tieu_de"] in _js)
+    check("ban build goi API tuong doi", "danh-muc?" in _js and "cau-hoi?" in _js and "nguoi-tra-loi" in _js)
+
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)

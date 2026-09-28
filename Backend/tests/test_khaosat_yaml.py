@@ -168,6 +168,22 @@ _bat("repeat_for khong pick3", lambda d: d["questions"].remove(_q(d, "K2-TOP3"))
      "co cau repeat_for top3 nhung khong co pick3")
 _bat("khong phai mapping", lambda d: d.clear(), "thieu meta")
 
+# B44b(1): loi dan need3 — du 3 ngon ngu, ko la ban nhap
+_pr = DATA["meta"]["answer_types"]["need3"].get("prompt") or {}
+check("need3.prompt vi/en dung ke hoach (%s)" % _pr,
+      _pr.get("vi") == "Anh/chị có cần hỏi Sun câu này không?" and _pr.get("en") == "Would you ask Sun this question?")
+check("need3.prompt co ko, ko_draft true", bool((_pr.get("ko") or "").strip()) and _pr.get("ko_draft") is True)
+_bat("need3 mat prompt", lambda d: d["meta"]["answer_types"]["need3"].pop("prompt"),
+     "meta.answer_types.need3: thieu prompt")
+_bat("need3.prompt thieu ko", lambda d: d["meta"]["answer_types"]["need3"]["prompt"].pop("ko"),
+     "meta.answer_types.need3.prompt: thieu/rong 'ko'")
+_bat("need3.prompt en rong", lambda d: d["meta"]["answer_types"]["need3"]["prompt"].update(en=" "),
+     "meta.answer_types.need3.prompt: thieu/rong 'en'")
+_bat("need3.prompt la chuoi", lambda d: d["meta"]["answer_types"]["need3"].update(prompt="Cần không?"),
+     "meta.answer_types.need3: thieu prompt")
+_bat("need3.prompt thieu ko_draft", lambda d: d["meta"]["answer_types"]["need3"]["prompt"].pop("ko_draft"),
+     "meta.answer_types.need3.prompt: thieu ko_draft")
+
 check("anchor bi bat", any("anchor &a" in x for x in ch.check_raw("a: &a [1]\nb: 2\n")))
 check("alias bi bat", any("alias *a" in x for x in ch.check_raw("a: &a [1]\nb: *a\n")))
 

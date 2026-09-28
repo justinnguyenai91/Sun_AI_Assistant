@@ -147,6 +147,13 @@ meta:
   answer_types:
     need3:
       seconds: 10
+      # Lời dẫn hiện phía trên mỗi câu need3 (B44b): người trả lời đọc câu mẫu như một câu SẼ hỏi Sun, không phải
+      # câu Sun hỏi họ.
+      prompt:
+        vi: "Anh/chị có cần hỏi Sun câu này không?"
+        en: "Would you ask Sun this question?"
+        ko: "Sun에게 이 질문을 하시겠습니까?"
+        ko_draft: true
       options:
         - id: "rat_can"
           vi: "Rất cần"
