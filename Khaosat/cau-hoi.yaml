@@ -30,8 +30,9 @@
 #      để giữ <= 25 câu (K1-CACH-LAY, repeat_for: top3).
 #   b. Cấp Director của mọi chức vụ thấy danh sách GD thay cho danh sách vai trò (roles_director "*");
 #      Plant Manager thấy GD ở mọi cấp.
-#   c. IT/MES Admin chưa có danh sách câu nghiệp vụ nên chỉ khối 1 chung (K1-THOI-GIAN) + khối 4.
-#      Ở cấp Director IT/MES Admin thấy GD (theo b) nên có luôn K2-TOP3 / K2-THEM / K1-CACH-LAY.
+#   c. (Chủ sản phẩm quyết 28/09/2026, B49b) IT/MES Admin ở MỌI cấp (Staff/Supervisor/Manager/Director) thấy
+#      danh sách GD như Plant Manager: "IT/MES Admin" nằm trong roles của 6 câu GD + K2-TOP3 / K2-THEM /
+#      K1-CACH-LAY -> 15 câu, 355 s. Trước đó IT/MES Admin cấp dưới Director chỉ có K1-THOI-GIAN + khối 4.
 #   d. Khối 2 riêng vai trò (SX, KH, MH, QA, BT, KO) chỉ hỏi cấp Staff / Supervisor / Manager — nếu hỏi cả
 #      GD lẫn danh sách vai trò thì Line Leader / QC/QA Engineer ... cấp Director = 12 + 6 + 9 = 27 câu > 25.
 #
@@ -980,13 +981,13 @@ questions:
     ko: "이번 달 입고량과 출고량은 얼마이고, 재고 증감이 맞나요?"
     ko_draft: true
 
-  # GD — Plant Manager mọi cấp + MỌI vai trò ở cấp Director (roles_director "*", mặc định b)
+  # GD — Plant Manager + IT/MES Admin mọi cấp (mặc định c) + MỌI vai trò ở cấp Director (roles_director "*", mặc định b)
   - id: "K2-GD-01"
     block: 2
     product: "chatbox_ai"
     type: "need3"
     source: "GD-01"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "OEE từng chuyền tháng này so với tháng trước thế nào?"
@@ -999,7 +1000,7 @@ questions:
     product: "chatbox_ai"
     type: "need3"
     source: "GD-02"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Ba nguyên nhân làm mất thời gian nhiều nhất là gì, mỗi cái chiếm bao nhiêu %?"
@@ -1012,7 +1013,7 @@ questions:
     product: "chatbox_ai"
     type: "need3"
     source: "GD-03"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Tháng này hàng lỗi phải huỷ (scrap) tốn bao nhiêu tiền?"
@@ -1025,7 +1026,7 @@ questions:
     product: "chatbox_ai"
     type: "need3"
     source: "GD-04"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Tỷ lệ giao hàng đúng hạn là bao nhiêu?"
@@ -1038,7 +1039,7 @@ questions:
     product: "chatbox_ai"
     type: "need3"
     source: "GD-05"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Tháng này TMS và DJVN khác nhau ở điểm nào đáng chú ý?"
@@ -1051,7 +1052,7 @@ questions:
     product: "chatbox_ai"
     type: "need3"
     source: "GD-06"
-    roles: ["Plant Manager"]
+    roles: ["Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Sản lượng tháng này giảm — vì sao?"
@@ -1065,7 +1066,7 @@ questions:
     product: "chatbox_ai"
     type: "pick3"
     options_from: "need3_da_hien"
-    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager"]
+    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Trong các câu ở trên, 3 câu nào quan trọng nhất với công việc của anh/chị?"
@@ -1078,7 +1079,7 @@ questions:
     product: "chatbox_ai"
     type: "text"
     required: false
-    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager"]
+    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Có câu nào anh/chị đang phải tra tay (mở nhiều màn hình MES, Excel) mà chưa có ở trên không? Ghi ra giúp."
@@ -1088,14 +1089,14 @@ questions:
 
   # ---------------------------------------------------------------- KHỐI 1 — hiện trạng
 
-  # Hỏi lại cho từng câu trong top3 (K2-TOP3) -> tính 3 câu, 120 s (mặc định a). IT/MES Admin không có (mặc định c)
+  # Hỏi lại cho từng câu trong top3 (K2-TOP3) -> tính 3 câu, 120 s (mặc định a). IT/MES Admin có ở mọi cấp (mặc định c)
   - id: "K1-CACH-LAY"
     block: 1
     product: "chatbox_ai"
     type: "current_state"
     repeat_for: "top3"
     multi: true
-    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager"]
+    roles: ["Line Leader", "Production Supervisor", "Production Planner", "Purchasing Staff", "QC/QA Engineer", "Maintenance Engineer", "Warehouse Keeper", "Plant Manager", "IT/MES Admin"]
     roles_director: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Câu này hiện giờ anh/chị lấy câu trả lời bằng cách nào?"

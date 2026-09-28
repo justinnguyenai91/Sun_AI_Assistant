@@ -236,4 +236,87 @@ test('B46b: loi -> khoa chu.json theo ma, khong dung detail cua server', () => {
   assert.equal(L.khoaLoi({ status: 413 }, 'loi_luu'), 'loi_luu')
   assert.equal(L.khoaLoi({ status: 429 }, 'loi_luu'), 'loi_qua_nhanh')
   for (const s of [500, 502, 503, 504]) assert.equal(L.khoaLoi({ status: s }, 'loi_luu'), 'loi_may_chu')
+  // B49b: link tron chua co vong mo -> cau rieng, khong bao "link sai"
+  assert.equal(L.khoaLoi({ status: 403, data: { detail: 'chua mo vong' } }, 'loi_luu'), 'loi_chua_mo_vong')
+  assert.equal(L.khoaLoi({ status: 403, data: null }, 'loi_luu'), 'loi_link_sai')
+})
+
+test('B49b: khoa luu theo vong, khac khoa link_key', () => {
+  assert.equal(L.khoaVong(3), 'r3')
+  assert.notEqual(L.khoaVong(3), L.khoaVong(4))
+  const st = boNho()
+  L.luuPhien(st, L.khoaVong(3), { token: 't3', lang: 'vi' })
+  assert.ok(st.m.has('khaosat:phien:r3'))
+  assert.equal(L.docPhien(st, L.khoaVong(4)), null)
+})
+
+test('B49b: chuyen phien + hang doi cu (theo link_key) sang khoa vong', () => {
+  const st = boNho()
+  const K = 'linkKeyCu_abcdefghijklmnopqrstuv'
+  L.luuPhien(st, K, { token: 'tok-cu', lang: 'ko' })
+  L.themHangDoi(st, K, { k: K, token: 'tok-cu', question_id: 'K2-SX-01', item: '', value: 'rat_can' })
+  L.themHangDoi(st, K, { k: K, token: 'tok-cu', question_id: 'K2-TOP3', item: '', value: ['K2-SX-01'] })
+  assert.equal(L.chuyenPhienCu(st, K, 7), true)
+  assert.deepEqual(L.docPhien(st, 'r7'), { token: 'tok-cu', lang: 'ko' })
+  assert.deepEqual(L.docHangDoi(st, 'r7').map((b) => b.question_id), ['K2-SX-01', 'K2-TOP3'])
+  // khoa cu da bo -> lan sau khong chuyen lai, khong nhan doi hang doi
+  assert.equal(L.docPhien(st, K), null)
+  assert.deepEqual(L.docHangDoi(st, K), [])
+  assert.equal(L.chuyenPhienCu(st, K, 7), false)
+  assert.equal(L.docHangDoi(st, 'r7').length, 2)
+  // khoa vong da co phien -> khong ghi de, giu nguyen phien cu o cho cu
+  L.luuPhien(st, K, { token: 'tok-khac', lang: 'vi' })
+  assert.equal(L.chuyenPhienCu(st, K, 7), false)
+  assert.equal(L.docPhien(st, 'r7').token, 'tok-cu')
+  assert.equal(L.docPhien(st, K).token, 'tok-khac')
+  // khong k / khong round_id / khong co phien cu -> khong lam gi
+  assert.equal(L.chuyenPhienCu(st, '', 7), false)
+  assert.equal(L.chuyenPhienCu(st, K, null), false)
+  assert.equal(L.chuyenPhienCu(st, 'khong-co', 8), false)
+  assert.equal(L.docPhien(st, 'r8'), null)
+  // phien cu khong co hang doi -> chi chuyen phien
+  const st2 = boNho()
+  L.luuPhien(st2, K, { token: 'x', lang: 'vi' })
+  assert.equal(L.chuyenPhienCu(st2, K, 1), true)
+  assert.deepEqual(L.docHangDoi(st2, 'r1'), [])
+  assert.equal(st2.m.has('khaosat:hangdoi:r1'), false)
+  // ghi khoa moi hong (bo nho day) -> nem, phien cu van con
+  const st3 = boNho()
+  L.luuPhien(st3, K, { token: 'y', lang: 'vi' })
+  const set = st3.setItem
+  st3.setItem = () => { const e = new Error('day'); e.name = 'QuotaExceededError'; throw e }
+  assert.throws(() => L.chuyenPhienCu(st3, K, 2), { name: 'QuotaExceededError' })
+  st3.setItem = set
+  assert.equal(L.docPhien(st3, K).token, 'y')
+  // lan chuyen truoc dut o buoc xoa khoa cu, khoa vong da co phien CUNG token -> chi xoa khoa cu, KHONG gop hang
+  // doi cu (da chep / da gui / nguoi dung da sua — gop lai se de dap an moi)
+  const st4 = boNho()
+  L.luuPhien(st4, K, { token: 'z', lang: 'vi' })
+  L.themHangDoi(st4, K, { question_id: 'A', item: '', value: 'cu' })
+  L.themHangDoi(st4, K, { question_id: 'B', item: '', value: 'cu' })
+  L.luuPhien(st4, 'r5', { token: 'z', lang: 'en' })
+  L.themHangDoi(st4, 'r5', { question_id: 'A', item: '', value: 'moi' })
+  assert.equal(L.chuyenPhienCu(st4, K, 5), true)
+  assert.deepEqual(L.docHangDoi(st4, 'r5').map((b) => [b.question_id, b.value]), [['A', 'moi']])
+  assert.equal(L.docPhien(st4, 'r5').lang, 'en')
+  assert.equal(L.docPhien(st4, K), null)
+  assert.deepEqual(L.docHangDoi(st4, K), [])
+})
+
+test('B49b: bat/tat nha may — mot hoac ca hai, giu thu tu danh-muc', () => {
+  const TT = ['TMS', 'DJVN']
+  let v = []
+  v = L.boNhaMay(v, 'DJVN', TT)
+  assert.deepEqual(v, ['DJVN'])
+  v = L.boNhaMay(v, 'TMS', TT)
+  assert.deepEqual(v, ['TMS', 'DJVN'])
+  v = L.boNhaMay(v, 'TMS', TT)
+  assert.deepEqual(v, ['DJVN'])
+  v = L.boNhaMay(v, 'DJVN', TT)
+  assert.deepEqual(v, [])
+  // khong thuTu -> theo thu tu bam; ds khong phai mang -> coi nhu rong
+  assert.deepEqual(L.boNhaMay(['DJVN'], 'TMS'), ['DJVN', 'TMS'])
+  assert.deepEqual(L.boNhaMay(null, 'TMS', TT), ['TMS'])
+  // id khong co trong danh-muc bi loc khi co thuTu
+  assert.deepEqual(L.boNhaMay([], 'HN', TT), [])
 })

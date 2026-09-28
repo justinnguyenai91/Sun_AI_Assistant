@@ -70,12 +70,18 @@ for t in TITLES:
             _nang = (s, c, "%s/%s" % (t, lv))
 print("Nang nhat: %s — %d cau, %d s\n" % (_nang[2], _nang[1], _nang[0]))
 
-# repeat_for top3 tinh 3 cau / 120 s; IT/MES Admin cap Staff chi khoi 1 chung + khoi 4
+# repeat_for top3 tinh 3 cau / 120 s
 _ks = [q for q in DATA["questions"] if q.get("repeat_for") == "top3"]
 check("mot cau repeat_for top3, current_state", len(_ks) == 1 and _ks[0]["type"] == "current_state")
-check("IT/MES Admin Staff: 4 cau (K1-THOI-GIAN + 3 khoi 4)",
-      sorted(q["id"] for q in ch.questions_for(DATA, "IT/MES Admin", "Staff", PRODUCT))
-      == ["K1-THOI-GIAN", "K4-AI-LAM", "K4-GOP-Y", "K4-LO-NGAI"])
+# B49b (chu SP 28/09, mac dinh c): IT/MES Admin moi cap thay GD nhu Plant Manager -> 6 GD + K2-TOP3 + K2-THEM +
+# K1-CACH-LAY (x3) + K1-THOI-GIAN + 3 khoi 4 = 15 cau, 355 s
+_IT = sorted(["K2-GD-0%d" % i for i in range(1, 7)] + ["K2-TOP3", "K2-THEM", "K1-CACH-LAY", "K1-THOI-GIAN",
+                                                       "K4-AI-LAM", "K4-GOP-Y", "K4-LO-NGAI"])
+for _lv in LEVELS:
+    _ids = sorted(q["id"] for q in ch.questions_for(DATA, "IT/MES Admin", _lv, PRODUCT))
+    check("B49b IT/MES Admin %s: dung bo GD + TOP3/THEM/CACH-LAY + chung (%s)" % (_lv, _ids), _ids == _IT)
+    check("B49b IT/MES Admin %s: 15 cau, 355 s (%s)" % (_lv, ch.count_for("IT/MES Admin", _lv, PRODUCT, DATA)),
+          ch.count_for("IT/MES Admin", _lv, PRODUCT, DATA) == (15, 355))
 _dir = {q["source"] for q in ch.questions_for(DATA, "Line Leader", "Director", PRODUCT) if q.get("source")}
 check("Line Leader cap Director thay du 6 cau GD (%s)" % sorted(_dir), _dir == set(DOC["GD"]))
 _wk = {q["source"] for q in ch.questions_for(DATA, "Warehouse Keeper", "Director", PRODUCT) if q.get("source")}
@@ -162,8 +168,10 @@ check("600 s dung bien: khong loi", ch.validate(_d, DOC) == [])
 _d = copy.deepcopy(DATA)
 _them(_d, 4, "scale5")
 check("25 cau dung bien: khong loi", ch.validate(_d, DOC) == [])
-_bat("to hop 0 cau", lambda d: [q["roles"].remove("*") for q in d["questions"]
-                                if q["roles"] == ["*"]], "IT/MES Admin / Staff: khong co cau nao")
+# B49b: IT/MES Admin co them GD -> bo ca "IT/MES Admin" khoi roles moi dung lai to hop 0 cau
+_bat("to hop 0 cau", lambda d: [q["roles"].remove(r) for q in d["questions"] for r in ("*", "IT/MES Admin")
+                                if r in q["roles"] and (r != "*" or q["roles"] == ["*"])],
+     "IT/MES Admin / Staff: khong co cau nao")
 _bat("repeat_for khong pick3", lambda d: d["questions"].remove(_q(d, "K2-TOP3")),
      "co cau repeat_for top3 nhung khong co pick3")
 _bat("khong phai mapping", lambda d: d.clear(), "thieu meta")

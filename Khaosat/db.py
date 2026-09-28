@@ -6,7 +6,9 @@
   mo_vong(name, conn=None)          -> (round_id, link_key); link_key = secrets.token_urlsafe
   dong_vong(round_id, conn=None)    -> dat closed_at = now()
   vong_mo(conn, link_key)           -> dict vong dang mo hoac None
-  them_nguoi(conn, round_id, ...)   -> token (chuoi uuid)
+  vong_mo_moi_nhat(conn)            -> vong dang mo mo sau cung (link tron khong ?k=, B49b) hoac None
+  vong_theo_id_mo(conn, round_id)   -> dict vong neu con mo, khong thi None
+  them_nguoi(conn, round_id, ...)   -> token (chuoi uuid); factory nhan list -> luu "TMS,DJVN"
   nguoi_theo_token(conn, token)     -> dict hoac None
   luu(conn, respondent_id, question_id, item, value_num, value_text) -> answered_at (upsert)
   bai_cua(conn, respondent_id)      -> cac cau tra loi cua mot nguoi
@@ -150,14 +152,35 @@ def _chuoi_pg_duoc(s):
     return True
 
 
+_DANG_MO = "opened_at <= now() AND (closed_at IS NULL OR closed_at > now())"
+# Nhieu nha may trong mot o factory (B49b, khong doi schema): "TMS,DJVN"
+FACTORY_SEP = ","
+
+
 def vong_mo(conn, link_key):
     if not link_key or not _chuoi_pg_duoc(link_key):
         return None
-    return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE link_key = %s "
-                      "AND opened_at <= now() AND (closed_at IS NULL OR closed_at > now())", (link_key,))
+    return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE link_key = %s AND " + _DANG_MO,
+                (link_key,))
+
+
+def vong_mo_moi_nhat(conn):
+    """Link tron (khong ?k=) vao vong mo sau cung. Hai vong cung mo (quen dong vong cu) -> bai moi vao vong moi;
+    id DESC pha hoa khi opened_at trung."""
+    return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE " + _DANG_MO +
+                " ORDER BY opened_at DESC, id DESC LIMIT 1", ())
+
+
+def vong_theo_id_mo(conn, round_id):
+    # Lam tiep bai theo token: vong lay tu bai, khong tu k -> mo vong 2 khong cat bai dang do cua vong 1
+    return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE id = %s AND " + _DANG_MO,
+                (round_id,))
 
 
 def them_nguoi(conn, round_id, name, job_title, level, factory, lang):
+    """factory: chuoi (ban cu) hoac list da sap theo thu tu YAML (api lo) -> mot o "TMS,DJVN"."""
+    if isinstance(factory, (list, tuple)):
+        factory = FACTORY_SEP.join(factory)
     token = str(uuid.uuid4())
     with conn.cursor() as cur:
         cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang) "
