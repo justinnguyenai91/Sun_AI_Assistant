@@ -15,6 +15,8 @@ Nhom ca:
     dung cau.
   * B38 canh loi: dot bien core_98_kg_n2.sql (sum(qty) thay count(*), bo loc MANUAL, level hang, bo dieu kien nha may
     PO, bo dieu kien co ngay) -> SAI.
+  * B39 canh dung may: dot bien core_98_kg_n3.sql (bo is_valid, sum(minutes), bo loc scope, n_rows + 1, dong lap, ca
+    NULL, level khac NULL, WHERE lech) va bo nut loss_cause o core_98_kg.sql -> SAI.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
 Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
@@ -324,6 +326,18 @@ def seed_tms(T):
     pa(3000)
     pa(3001, workstation_id=None, shift=None)
     pa(3002, prod_order_factory_code="DJVN1", defect_date="2026-09-18")
+    # B39: dung may. 4100 + 4103 may 32 (chuyen 1) chong lan -> may_dung n 2; 4101 am -> khong canh; 4102 may 33 khong
+    # chuyen -> chi may_dung_vi; 4200 dung chuyen PO 500 tram 100 nguyen nhan 90 (cung nguyen nhan voi dung may)
+    ins("t_md_equipment_id", i_equipment_id_id=32, i_code="EQ32", i_name="may 32", i_state="RUNNING",
+        i_equipment_line_id=1)
+    ins("t_md_equipment_id", i_equipment_id_id=33, i_code="EQ33", i_name="may 33", i_state="RUNNING")
+    ins("t_loss_cause", loss_cause_id=90, loss_cause="Dut day", i_state="RUNNING")
+    for lid, eq, kw in ((4100, 32, {}), (4103, 32, {"loss_start_time": "2026-09-17 08:05"}),
+                        (4101, 32, {"loss_time": -60}), (4102, 33, {})):
+        T.lo(lid, loss_cause_id=90, **kw)
+        ins("t_machine_loss", loss_time_id=lid, i_equipment_id=eq)
+    T.lo(4200, loss_cause_id=90)
+    ins("t_production_loss", loss_time_id=4200, i_prod_order_id=500, workstation_id=100)
 
 
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
@@ -518,7 +532,7 @@ def docker_part():
         check("nen cong nguoc 0/0, 6 = 6 %s" % st.get("kg_sum"), (st.get("kg_sum") or {}).get("po_quet_tram") == (0, 0, 6, 6, 0))
         # B38: fact_defect 7 dong; po_co_loi 3 (2000, 3000, 3001), hien tuong 1, linh kien 3
         check("nen cong nguoc loi %s" % st.get("kg_sum"),
-              {k: v for k, v in (st.get("kg_sum") or {}).items() if k != "po_quet_tram"}
+              {k: v for k, v in (st.get("kg_sum") or {}).items() if k in ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")}
               == {"po_co_loi": (0, 0, 3, 3, 4), "loi_hien_tuong": (0, 0, 1, 1, 6), "loi_linh_kien": (0, 0, 3, 3, 4)})
         E = "UPDATE mes_core.kg_edge SET "
         QA = " WHERE rel = 'po_quet_tram' AND shift = 'D001001' AND first_date = '2026-09-17'"
@@ -648,8 +662,55 @@ def docker_part():
                 check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
             except bc.CoreError as ex:
                 check("dot bien SQL '%s' dung loi %s" % (name, str(ex)[-200:]), False)
+        # ---- B39: dot bien core_98_kg_n3.sql (chi INSERT dau — may_dung — tru khi ghi so lan / doan rieng) -> SAI
+        MDC = "kg_edge may_dung cong nguoc sum(n_rows)"
+        n3mut = [
+            ("n3 bo is_valid", "WHERE l.is_valid AND l.scope = 'machine' AND l.equipment_code IS NOT NULL AND "
+             "l.line_code", "WHERE l.scope = 'machine' AND l.equipment_code IS NOT NULL AND l.line_code",
+             ("kg_edge lech phep tinh lai doc lap", MDC)),
+            ("n3 dem sum(minutes) thay count(*)", "count(*)::bigint", "sum(l.minutes)::bigint",
+             ("kg_edge lech phep tinh lai doc lap", MDC)),
+            ("n3 bo loc scope line_dung_vi", "l.scope = 'production' AND l.line_code IS NOT NULL AND l.cause_name",
+             "l.line_code IS NOT NULL AND l.cause_name",
+             ("kg_edge lech phep tinh lai doc lap", "kg_edge line_dung_vi cong nguoc sum(n_rows)")),
+            ("n3 n_rows + 1", "count(*)::bigint", "count(*)::bigint + 1", ("kg_edge lech phep tinh lai doc lap", MDC)),
+            ("n3 gop theo tung dong (dong lap)", "GROUP BY l.line_id, l.equipment_id, l.date, l.shift, l.shift_defaulted",
+             "GROUP BY l.line_id, l.equipment_id, l.date, l.shift, l.shift_defaulted, l.src_id",
+             ("kg_edge trung", "kg_edge lech phep tinh lai doc lap")),
+            ("n3 shift NULL o ca bon rel", "       l.shift::text,", "       NULL::text,",
+             ("canh muc ngay thieu shift/shift_defaulted", "kg_edge lech phep tinh lai doc lap"), 4),
+            ("n3 level khac NULL", "       NULL::text\nFROM mes_core_new.fact_loss_time",
+             "       'product'::text\nFROM mes_core_new.fact_loss_time",
+             ("kg_edge FAC01 may_dung: 1 canh rel khong phai loi mang level", "kg_edge lech phep tinh lai doc lap")),
+            ("n3 WHERE lech (bo dieu kien chuyen may_dung)", " AND l.line_code IS NOT NULL\nGROUP BY l.line_id, "
+             "l.equipment_id", "\nGROUP BY l.line_id, l.equipment_id", ("canh gay", "kg_edge lech phep tinh lai doc lap")),
+        ]
+        for name, old, new, wants, *cnt in n3mut:
+            d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new, *(cnt or [1]), fname="core_98_kg_n3.sql")
+            if d is None:
+                check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
+                continue
+            try:
+                bc.build_db(DB, "FAC01", sql_dir=d)
+                e = bc.check_db(DB, "FAC01")
+                check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
+            except bc.CoreError as ex:
+                check("dot bien SQL '%s' dung loi %s" % (name, str(ex)[-200:]), False)
+        old = "    FROM mes_core_new.dim_loss_cause"
+        d = mutated_sql_dir(tmp, "bo_nut_loss_cause", old, old + " WHERE false")
+        if d is None:
+            check("dot bien SQL 'bo nut loss_cause': khong tim thay doan can sua", False)
+        else:
+            bc.build_db(DB, "FAC01", sql_dir=d)
+            e = bc.check_db(DB, "FAC01")
+            check("dot bien SQL 'bo nut loss_cause' -> --check SAI %s" % e,
+                  has(e, "kg_node loss_cause 0 nut != bang nguon 1 dong", "canh tro nut khong ton tai"))
         bc.build_db(DB, "FAC01")
         check("dung lai SQL that -> sach", bc.check_db(DB, "FAC01") == [])
+        g = q("SELECT string_agg(concat_ws(':', rel, src_id, dst_id, n_rows), ',' ORDER BY rel, src_id, dst_id) "
+              "FROM mes_core.kg_edge WHERE rel IN ('may_dung', 'may_dung_vi', 'line_dung', 'line_dung_vi')")
+        check("B39 nen dung may: chong lan n 2, am khong canh, may khong chuyen chi _vi %s" % g,
+              g == ["line_dung:500:1:1,line_dung_vi:1:90:1,may_dung:1:32:2,may_dung_vi:32:90:2,may_dung_vi:33:90:1"])
 
         # ---- walk qua sun_core: vong BOM khong treo, khong nhay sang DJVN
         H = Hoi(cname, tmp)
