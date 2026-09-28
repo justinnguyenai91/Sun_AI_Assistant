@@ -116,6 +116,14 @@ check("K1-CACH-LAY kem repeat_for/multi/required", _kc["repeat_for"] == "top3" a
 check("K2-TOP3 kem options_from", _ko["K2-TOP3"]["options_from"] == "need3_da_hien")
 check("K4-GOP-Y required false", _ko["K4-GOP-Y"]["required"] is False)
 check("en: nhan tieng Anh", ds("Line Leader", "Staff", "en")[0]["text"] == _src[_ll[0]["id"]]["en"])
+# B44b(1): loi dan need3 di kem tung cau need3, dung ngon ngu; cau khac None
+_PR = DATA["meta"]["answer_types"]["need3"]["prompt"]
+for _lg in ch.LANGS:
+    _l = ds("Line Leader", "Director", _lg)
+    check("prompt need3 %s = meta (%s)" % (_lg, _PR[_lg]),
+          all(q["prompt"] == _PR[_lg] for q in _l if q["type"] == "need3") and any(q["type"] == "need3" for q in _l))
+    check("prompt cau khac need3 %s = None" % _lg, all(q["prompt"] is None for q in _l if q["type"] != "need3"))
+check("prompt vi dung chu", _ll[0]["prompt"] == "Anh/chị có cần hỏi Sun câu này không?")
 
 
 def q_(qid, **kw):
@@ -205,12 +213,16 @@ check("xuat.json: token sai -> 403", _c.get("/xuat.json", headers={"Authorizatio
 _h = {"Authorization": "Bearer " + os.environ["KHAOSAT_ADMIN_TOKEN"]}
 check("xuat.csv: token dung, DB chua cau hinh -> 503", _c.get("/xuat.csv", headers=_h).status_code == 503)
 check("cau-hoi: DB chua cau hinh -> 503", _c.get("/cau-hoi", params={"k": "x"}).status_code == 503)
+check("danh-muc: DB chua cau hinh -> 503 (van doi k)", _c.get("/danh-muc", params={"k": "x"}).status_code == 503)
 os.environ.pop("KHAOSAT_ADMIN_TOKEN")
 os.environ["KHAOSAT_RATE_LIMIT"] = "3"
 _c3 = TestClient(api.tao_app(data=DATA))
 _st = [_c3.get("/xuat.json").status_code for _ in range(4)]
 check("env 3/phut: lan 4 -> 429 (%s)" % _st, _st == [503, 503, 503, 429])
 check("/health khong bi gioi han", _c3.get("/health").status_code == 200)
+_c3b = TestClient(api.tao_app(data=DATA))
+_st = [_c3b.get("/danh-muc", params={"k": "x"}).status_code for _ in range(4)]
+check("danh-muc cung bi gioi han: lan 4 -> 429 (%s)" % _st, _st == [503, 503, 503, 429])
 os.environ.pop("KHAOSAT_RATE_LIMIT")
 
 
@@ -286,8 +298,29 @@ def _docker_cases(conn, dsn):
     app = api.tao_app(data=data, dsn=dsn, rate_limit=100000)
     c = TestClient(app)
 
+    # ---- /danh-muc (B46 man 1)
+    check("danh-muc thieu k -> 403", c.get("/danh-muc").status_code == 403)
+    check("danh-muc k sai -> 403", c.get("/danh-muc", params={"k": ka + "x"}).status_code == 403)
+    rd = c.get("/danh-muc", params={"k": ka})
+    dm = rd.json() if rd.status_code == 200 else {}
+    check("danh-muc k dung -> 200", rd.status_code == 200)
+    check("danh-muc langs", dm.get("langs") == ["vi", "en", "ko"])
+    for _key in ("job_titles", "levels", "factories"):
+        _want = [x["id"] for x in DATA["meta"][_key]]
+        _got = dm.get(_key) or []
+        check("danh-muc %s dung id, dung thu tu" % _key, [x.get("id") for x in _got] == _want)
+        check("danh-muc %s du nhan vi/en/ko khong rong" % _key,
+              _got and all(isinstance(x.get(lg), str) and x[lg].strip() for x in _got for lg in ch.LANGS))
+    check("danh-muc nhan ko Line Leader", (dm.get("job_titles") or [{}])[0].get("ko") == "라인 리더")
+    _pr = DATA["meta"]["answer_types"]["need3"]["prompt"]
+    check("danh-muc need3_prompt du 3 ngon ngu", dm.get("need3_prompt") == {lg: _pr[lg] for lg in ch.LANGS})
+    check("danh-muc khong lo link_key / token", ka not in rd.text and "token" not in rd.text)
+
     # ---- /cau-hoi
     p = {"job_title": "Line Leader", "level": "Staff", "lang": "vi"}
+    check("cau-hoi: need3 kem prompt",
+          all(q["prompt"] == _pr["vi"] for q in c.get("/cau-hoi", params=dict(p, k=ka)).json()["questions"]
+              if q["type"] == "need3"))
     check("cau-hoi thieu k -> 403", c.get("/cau-hoi", params=p).status_code == 403)
     check("cau-hoi k sai -> 403", c.get("/cau-hoi", params=dict(p, k="sai" + ka)).status_code == 403)
     r = c.get("/cau-hoi", params=dict(p, k=ka))
@@ -386,6 +419,7 @@ def _docker_cases(conn, dsn):
     check("vong da dong: cau-hoi -> 403", c.get("/cau-hoi", params=dict(p, k=kc)).status_code == 403)
     check("vong da dong: nguoi moi -> 403", moi(kc).status_code == 403)
     check("vong da dong: GET tra-loi -> 403", c.get("/tra-loi", params={"k": kc, "token": tc}).status_code == 403)
+    check("vong da dong: danh-muc -> 403", c.get("/danh-muc", params={"k": kc}).status_code == 403)
     check("vong B van mo", tl(tb, "K2-SX-01", "rat_can", k=kb).status_code == 200)
 
     # ca pha 422
