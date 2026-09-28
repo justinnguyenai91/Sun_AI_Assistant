@@ -100,6 +100,22 @@ check("B46b: App.jsx khong doc detail cua server", "detail" not in _app)
 check("B46b: App.jsx khong dat cau da dich vao state loi (setLoi(t(...)) / setLoiLuu(String(...)))",
       not re.search(r"setLoi(?:Luu)?\(\s*(?:t\(|String\()", _app))
 check("B46b: loi / loiLuu dich luc hien (t(loi), t(loiLuu))", "{t(loi)}" in _app and "{t(loiLuu)}" in _app)
+# B49b: link tron (khong ?k=), chon mot hoac ca hai nha may
+_logic = MA.get("logic.js", "")
+check("B49b: khong con loi_thieu_k (chu.json + ma nguon)",
+      all("loi_thieu_k" not in CHU[lg] for lg in LANGS) and not any("loi_thieu_k" in s for s in MA.values()))
+check("B49b: chu.json co loi_chua_mo_vong + chon_nha_may o ca vi/en/ko",
+      all({"loi_chua_mo_vong", "chon_nha_may"} <= _khoa[lg] for lg in LANGS))
+check("B49b: loi_chua_mo_vong ko/en khac vi", CHU["ko"]["loi_chua_mo_vong"] != CHU["vi"]["loi_chua_mo_vong"]
+      and CHU["en"]["loi_chua_mo_vong"] != CHU["vi"]["loi_chua_mo_vong"])
+check("B49b: App.jsx khong ghep k=${enc(k)} vo dieu kien", "k=${enc(k)}&job" not in _app
+      and "danh-muc?k=${enc(k)}`" not in _app and "tra-loi?k=" not in _app)
+check("B49b: App.jsx khoa localStorage theo vong (khoaVong + chuyenPhienCu)",
+      "L.khoaVong(" in _app and "L.chuyenPhienCu(" in _app)
+check("B49b: App.jsx gui factories (mang), bat/tat bang boNhaMay",
+      "factories" in _app and "L.boNhaMay(" in _app and "setFactory(" not in _app)
+check("B49b: logic.js co khoaVong / chuyenPhienCu / boNhaMay",
+      all("export function %s(" % f in _logic for f in ("khoaVong", "chuyenPhienCu", "boNhaMay")))
 
 _vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
 check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)

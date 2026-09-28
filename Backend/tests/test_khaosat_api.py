@@ -8,6 +8,8 @@ B. Docker: container tam sun_test_<hex> (image sun-postgres, KHONG publish cong 
    docker inspect), tao schema khaosat, chay API qua fastapi.testclient: autosave idempotent (ca 2 luong song song),
    link_key sai/thieu/vong khac/vong dong -> 403, token la -> 404, ca pha 422, xuat CSV/JSON, khong cot email/phone.
    Khong dung sun_postgres that; finally `docker rm -f -v` dung ten container da tao.
+   B49b: link tron (khong k) -> vong mo sau cung; khong vong mo -> 403 "chua mo vong"; /tra-loi theo token (k bo
+   qua); factories 1-2 nha may luu "TMS,DJVN" theo thu tu YAML, ban cu factory chuoi van nhan; CSV/JSON; 429.
 
 Chay: python tests/test_khaosat_api.py (tu thu muc Backend).
 """
@@ -299,11 +301,15 @@ def _docker_cases(conn, dsn):
     c = TestClient(app)
 
     # ---- /danh-muc (B46 man 1)
-    check("danh-muc thieu k -> 403", c.get("/danh-muc").status_code == 403)
+    # B49b: link tron (khong k) -> vong mo sau cung (vong-C)
+    r0 = c.get("/danh-muc")
+    check("B49b danh-muc thieu k -> 200, vong mo sau cung (%s %s)" % (r0.status_code, r0.text[:80]),
+          r0.status_code == 200 and r0.json().get("round_id") == rc and r0.json().get("round") == "vong-C")
     check("danh-muc k sai -> 403", c.get("/danh-muc", params={"k": ka + "x"}).status_code == 403)
     rd = c.get("/danh-muc", params={"k": ka})
     dm = rd.json() if rd.status_code == 200 else {}
     check("danh-muc k dung -> 200", rd.status_code == 200)
+    check("B49b danh-muc k cu -> round_id cua chinh vong do", dm.get("round_id") == ra and dm.get("round") == "vong-A")
     check("danh-muc langs", dm.get("langs") == ["vi", "en", "ko"])
     for _key in ("job_titles", "levels", "factories"):
         _want = [x["id"] for x in DATA["meta"][_key]]
@@ -321,7 +327,7 @@ def _docker_cases(conn, dsn):
     check("cau-hoi: need3 kem prompt",
           all(q["prompt"] == _pr["vi"] for q in c.get("/cau-hoi", params=dict(p, k=ka)).json()["questions"]
               if q["type"] == "need3"))
-    check("cau-hoi thieu k -> 403", c.get("/cau-hoi", params=p).status_code == 403)
+    check("B49b cau-hoi thieu k -> 200 (vong mo sau cung)", c.get("/cau-hoi", params=p).status_code == 200)
     check("cau-hoi k sai -> 403", c.get("/cau-hoi", params=dict(p, k="sai" + ka)).status_code == 403)
     r = c.get("/cau-hoi", params=dict(p, k=ka))
     check("cau-hoi k dung -> 200", r.status_code == 200)
@@ -346,7 +352,8 @@ def _docker_cases(conn, dsn):
         return c.post("/nguoi-tra-loi", json=body)
 
     check("nguoi k sai -> 403", moi("x").status_code == 403)
-    check("nguoi k thieu -> 403", c.post("/nguoi-tra-loi", json={"name": "a"}).status_code == 403)
+    check("B49b nguoi k thieu, thieu truong -> 422 (khong con 403)",
+          c.post("/nguoi-tra-loi", json={"name": "a"}).status_code == 422)
     for bad in ({"job_title": "CEO"}, {"level": "x"}, {"lang": "fr"}, {"factory": "HN"}, {"name": "  "},
                 {"name": "a" * 201}):
         check("nguoi %s -> 422" % bad, moi(ka, **bad).status_code == 422)
@@ -409,13 +416,18 @@ def _docker_cases(conn, dsn):
     check("2 ket noi DB song song -> 1 dong", len(dong(tp, "K2-SX-03")) == 1)
 
     # link_key / token
-    check("tra-loi k sai -> 403", tl(tp, "K2-SX-01", "rat_can", k="sai").status_code == 403)
-    check("tra-loi k thieu -> 403", tl(tp, "K2-SX-01", "rat_can", k="").status_code == 403)
-    check("tra-loi token vong A + k vong B -> 403", tl(tp, "K2-SX-01", "rat_can", k=kb).status_code == 403)
+    # B49b: /tra-loi lay vong theo token, k gui kem bi bo qua
+    check("B49b tra-loi k sai bi bo qua -> 200", tl(tp, "K2-SX-01", "khong_can", k="sai").status_code == 200)
+    check("B49b tra-loi k thieu -> 200", tl(tp, "K2-SX-01", "khong_can", k="").status_code == 200)
+    check("B49b tra-loi token vong A + k vong B -> 200 (vong theo token)",
+          tl(tp, "K2-SX-01", "khong_can", k=kb).status_code == 200)
     check("tra-loi token ngau nhien -> 404", tl(str(uuid.uuid4()), "K2-SX-01", "rat_can").status_code == 404)
     check("tra-loi token khong phai uuid -> 404", tl("abc'--", "K2-SX-01", "rat_can").status_code == 404)
     db.dong_vong(rc, conn)
     check("vong da dong: tra-loi -> 403", tl(tc, "K2-SX-01", "rat_can", k=kc).status_code == 403)
+    check("B49b vong da dong: tra-loi khong k -> 403", tl(tc, "K2-SX-01", "rat_can", k="").status_code == 403)
+    check("B49b vong da dong: tra-loi token C + k vong mo -> van 403",
+          tl(tc, "K2-SX-01", "rat_can", k=ka).status_code == 403)
     check("vong da dong: cau-hoi -> 403", c.get("/cau-hoi", params=dict(p, k=kc)).status_code == 403)
     check("vong da dong: nguoi moi -> 403", moi(kc).status_code == 403)
     check("vong da dong: GET tra-loi -> 403", c.get("/tra-loi", params={"k": kc, "token": tc}).status_code == 403)
@@ -462,9 +474,12 @@ def _docker_cases(conn, dsn):
     check("GET tra-loi token ngau nhien -> 404",
           c.get("/tra-loi", params={"k": ka, "token": str(uuid.uuid4())}).status_code == 404)
     check("GET tra-loi token rac -> 404", c.get("/tra-loi", params={"k": ka, "token": "x"}).status_code == 404)
-    check("GET tra-loi token vong A + k vong B -> 403",
-          c.get("/tra-loi", params={"k": kb, "token": tp}).status_code == 403)
-    check("GET tra-loi k sai -> 403", c.get("/tra-loi", params={"k": "x", "token": tp}).status_code == 403)
+    check("B49b GET tra-loi token vong A + k vong B -> 200 (k bo qua)",
+          c.get("/tra-loi", params={"k": kb, "token": tp}).status_code == 200)
+    check("B49b GET tra-loi k sai -> 200 (k bo qua)", c.get("/tra-loi", params={"k": "x", "token": tp}).status_code == 200)
+    check("B49b GET tra-loi khong k -> 200", c.get("/tra-loi", params={"token": tp}).status_code == 200)
+    check("B49b GET tra-loi hang cu factory 'TMS' -> factories ['TMS'], factory 'TMS'",
+          gj.get("factories") == ["TMS"] and gj.get("factory") == "TMS")
     gq = c.get("/tra-loi", params={"k": ka, "token": tq}).json()
     check("GET tra-loi cua Q khong co cau cua P", {a["question_id"] for a in gq["answers"]} == {"K2-GD-01",
                                                                                                "K4-GOP-Y"})
@@ -499,7 +514,122 @@ def _docker_cases(conn, dsn):
     check("xuat.json 200, so_dong khop", rj.status_code == 200 and jj["so_dong"] == n_db == len(jj["rows"]))
     check("xuat.json khong token", not any(t in rj.text for t in toks))
     check("xuat.json token sai -> 403", c.get("/xuat.json", headers={"Authorization": "Bearer z"}).status_code == 403)
+    _b49b(c, conn, dsn, data, h, ka, kb, kc, ra, rb, rc, tp, q1)
     os.environ.pop("KHAOSAT_ADMIN_TOKEN")
+
+
+def _b49b(c, conn, dsn, data, h, ka, kb, kc, ra, rb, rc, tp, q1):
+    """B49b: link tron (vong mo sau cung), vong theo token, chon mot hoac ca hai nha may.
+    Luc vao: A, B mo; C da dong; tp la bai vong A (factory 'TMS' kieu cu)."""
+    def moi(k=None, **kw):
+        body = dict({"name": "Người B49b", "job_title": "Line Leader", "level": "Staff", "factories": ["TMS"],
+                     "lang": "vi"}, **kw)
+        if k is not None:
+            body["k"] = k
+        return c.post("/nguoi-tra-loi", json=body)
+
+    def tl(token, qid, value, **kw):
+        return c.post("/tra-loi", json=dict({"token": token, "question_id": qid, "item": "", "value": value}, **kw))
+
+    def o_factory(token):
+        return q1("SELECT factory FROM khaosat.respondent WHERE token = %s", (token,))[0][0]
+
+    # ---- vong mo sau cung
+    r = moi()
+    check("B49b khong k: A, B mo -> bai moi vao vong-B (%s %s)" % (r.status_code, r.text[:80]),
+          r.status_code == 200 and r.json().get("round") == "vong-B")
+    rd, kd = db.mo_vong("vong-D", conn)
+    r = moi()
+    check("B49b hai vong cung mo -> bai moi vao vong mo sau (vong-D) (%s)" % r.text[:80],
+          r.status_code == 200 and r.json().get("round") == "vong-D")
+    td = r.json().get("token")
+    check("B49b danh-muc khong k -> round_id vong-D", c.get("/danh-muc").json().get("round_id") == rd)
+    check("B49b k cu (vong-A) van dung vong-A", moi(k=ka).json().get("round") == "vong-A")
+    check("B49b k sai -> 403 detail cu", moi(k=ka + "zz").status_code == 403 and
+          moi(k=ka + "zz").json().get("detail") != "chua mo vong")
+    check("B49b k cua vong da dong -> 403", moi(k=kc).status_code == 403)
+    # token vong A van lam tiep sau khi mo vong D, khong can k
+    check("B49b token vong A lam tiep sau khi mo vong moi (POST) -> 200", tl(tp, "K2-SX-05", "rat_can").status_code == 200)
+    g = c.get("/tra-loi", params={"token": tp})
+    check("B49b token vong A lam tiep (GET) -> 200, co cau vua luu",
+          g.status_code == 200 and any(a["question_id"] == "K2-SX-05" for a in g.json()["answers"]))
+    check("B49b bai vong A van thuoc vong A", q1("SELECT round_id FROM khaosat.respondent WHERE token = %s",
+                                                 (tp,))[0][0] == ra)
+    check("B49b token vong D -> 200", tl(td, "K2-SX-01", "rat_can").status_code == 200)
+
+    # ---- nha may
+    r = moi(factories=["TMS", "DJVN"])
+    t2 = r.json().get("token") if r.status_code == 200 else None
+    check("B49b factories [TMS, DJVN] -> 200, luu 'TMS,DJVN' (%s)" % r.status_code,
+          r.status_code == 200 and o_factory(t2) == "TMS,DJVN")
+    g = c.get("/tra-loi", params={"token": t2}).json()
+    check("B49b GET tra-loi factories list + factory chuoi (%s)" % g.get("factories"),
+          g.get("factories") == ["TMS", "DJVN"] and g.get("factory") == "TMS,DJVN")
+    r = moi(factories=["DJVN", "TMS"])
+    check("B49b factories [DJVN, TMS] -> luu cung thu tu YAML 'TMS,DJVN'",
+          r.status_code == 200 and o_factory(r.json()["token"]) == "TMS,DJVN")
+    r = moi(factories=["DJVN"])
+    check("B49b factories [DJVN] -> 'DJVN'", r.status_code == 200 and o_factory(r.json()["token"]) == "DJVN" and
+          c.get("/tra-loi", params={"token": r.json()["token"]}).json().get("factories") == ["DJVN"])
+    for bad in ([], ["HN"], ["TMS", "TMS"], ["TMS", "DJVN", "TMS"], ["TMS", "DJVN", "HN"], [5], "TMS", ["TMS\x00"],
+                None):
+        if bad is None:
+            # factories null + factory rong -> 422 (khong nha may nao)
+            r = moi(factories=None)
+        else:
+            r = moi(factories=bad)
+        check("B49b factories %r -> 422 (%s)" % (bad, r.status_code), r.status_code == 422)
+    n0 = q1("SELECT count(*) FROM khaosat.respondent")[0][0]
+    moi(factories=[])
+    check("B49b factories [] khong tao bai", q1("SELECT count(*) FROM khaosat.respondent")[0][0] == n0)
+    # ban build cu: chi gui factory chuoi
+    r = c.post("/nguoi-tra-loi", json={"name": "Ban cu", "job_title": "Line Leader", "level": "Staff",
+                                       "factory": "TMS", "lang": "vi"})
+    check("B49b factory 'TMS' kieu cu -> 200, luu 'TMS'", r.status_code == 200 and o_factory(r.json()["token"]) == "TMS")
+    r = c.post("/nguoi-tra-loi", json={"k": ka, "name": "Ban cu k", "job_title": "Line Leader", "level": "Staff",
+                                       "factory": "DJVN", "lang": "vi"})
+    check("B49b ban cu k + factory -> 200 vong-A", r.status_code == 200 and r.json().get("round") == "vong-A")
+    check("B49b factory 'HN' kieu cu -> 422", moi(factories=None, factory="HN").status_code == 422)
+    r = moi(factories=["DJVN"], factory="HN")
+    check("B49b co factories thi bo qua factory", r.status_code == 200 and o_factory(r.json()["token"]) == "DJVN")
+    # hang cu da co trong DB (chi mot nha may) doc ra list mot phan tu
+    tcu = db.them_nguoi(conn, rd, "Hang cu", "Line Leader", "Staff", "DJVN", "vi")
+    check("B49b hang cu 'DJVN' -> GET factories ['DJVN']",
+          c.get("/tra-loi", params={"token": tcu}).json().get("factories") == ["DJVN"])
+
+    # ---- CSV / JSON co o nhieu nha may
+    rec = list(csv.DictReader(io.StringIO(c.get("/xuat.csv", headers=h).content.decode("utf-8-sig"), newline="")))
+    check("B49b CSV co o 'TMS,DJVN', khong them dau '",
+          any(x["factory"] == "TMS,DJVN" for x in rec) and not any(x["factory"].startswith("'") for x in rec))
+    check("B49b CSV van du cot (o co dau phay duoc dat ngoac)", all(None not in x for x in rec))
+    jr = c.get("/xuat.json", headers=h).json()["rows"]
+    check("B49b JSON co factory 'TMS,DJVN'", any(x["factory"] == "TMS,DJVN" for x in jr))
+    check("B49b xuat.csv khong header -> 401", c.get("/xuat.csv").status_code == 401)
+    check("B49b xuat.json sai token -> 403", c.get("/xuat.json", headers={"Authorization": "Bearer sai"})
+          .status_code == 403)
+
+    # ---- gioi han tan suat van chay voi link tron
+    c2 = TestClient(api.tao_app(data=data, dsn=dsn, rate_limit=2))
+    st = [c2.get("/danh-muc").status_code for _ in range(3)]
+    check("B49b rate_limit=2: danh-muc khong k lan 3 -> 429 (%s)" % st, st == [200, 200, 429])
+
+    # ---- khong con vong mo
+    for rid in (ra, rb, rd):
+        db.dong_vong(rid, conn)
+    r = c.get("/danh-muc")
+    check("B49b khong vong mo: danh-muc -> 403 detail 'chua mo vong' (%s %s)" % (r.status_code, r.text[:80]),
+          r.status_code == 403 and r.json().get("detail") == "chua mo vong")
+    r = c.get("/cau-hoi", params={"job_title": "Line Leader", "level": "Staff"})
+    check("B49b khong vong mo: cau-hoi -> 403 chua mo vong", r.status_code == 403 and
+          r.json().get("detail") == "chua mo vong")
+    r = moi()
+    check("B49b khong vong mo: nguoi moi -> 403 chua mo vong", r.status_code == 403 and
+          r.json().get("detail") == "chua mo vong")
+    r = c.get("/danh-muc", params={"k": ka})
+    check("B49b khong vong mo, k vong da dong -> 403 detail link sai", r.status_code == 403 and
+          r.json().get("detail") != "chua mo vong")
+    check("B49b vong A da dong: token A -> 403", tl(tp, "K2-SX-06", "rat_can").status_code == 403)
+    check("B49b vong A da dong: GET token A -> 403", c.get("/tra-loi", params={"token": tp}).status_code == 403)
 
 
 if docker_ok():

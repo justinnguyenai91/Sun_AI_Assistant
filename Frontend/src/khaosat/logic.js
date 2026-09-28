@@ -101,6 +101,13 @@ export function batTat(ds, id, toiDa = Infinity) {
   return [...cu, id]
 }
 
+// B49b: bat/tat mot nha may (chon mot hoac ca hai). thuTu = id theo danh-muc (thu tu YAML): giu cung thu tu server
+// luu ("TMS,DJVN") du bam DJVN truoc
+export function boNhaMay(ds, id, thuTu = null) {
+  const moi = batTat(ds, id)
+  return Array.isArray(thuTu) ? thuTu.filter((x) => moi.includes(x)) : moi
+}
+
 // API xoa o K1-CACH-LAY cua cau bi bo khoi top3 -> giao dien bo theo, roi dung lai cac buoc
 export function sauKhiLuuTop3(questions, answers, top3) {
   const p = cauPick3(questions)
@@ -136,6 +143,12 @@ export function docK(search) {
   return k ? k.trim() : ''
 }
 
+// B49b: link tron khong co k -> khoa phien / hang doi theo vong (round_id tu /danh-muc). Moi ham phien / hang doi
+// ben duoi nhan tham so `k` la KHOA LUU nay (truoc day la link_key).
+export function khoaVong(roundId) {
+  return `r${roundId}`
+}
+
 const khoaPhien = (k) => `khaosat:phien:${k}`
 const khoaHangDoi = (k) => `khaosat:hangdoi:${k}`
 
@@ -162,6 +175,22 @@ export function xoaPhien(store, k) {
   tamCua(store).delete(k)
   store.removeItem(khoaPhien(k))
   store.removeItem(khoaHangDoi(k))
+}
+
+// B49b: bai dang lam do luu theo link_key (ban truoc) -> chuyen sang khoa vong, ca hang doi chua gui, de nguoi mo
+// lai link ?k= cu khong mat bai. Khoa vong da co phien thi khong dung (giu ca hai, khong ghi de). Ghi khoa moi
+// TRUOC roi moi xoa khoa cu: ghi hong (bo nho day) thi phien cu van con. true = da chuyen.
+export function chuyenPhienCu(store, k, roundId) {
+  if (!k || roundId === undefined || roundId === null) return false
+  const moi = khoaVong(roundId)
+  if (k === moi) return false
+  const cu = docPhien(store, k)
+  if (!cu || docPhien(store, moi)) return false
+  const hd = docHangDoi(store, k)
+  luuPhien(store, moi, cu)
+  if (hd.length) ghiHangDoi(store, moi, [...docHangDoi(store, moi), ...hd])
+  xoaPhien(store, k)
+  return true
 }
 
 // ---------------------------------------------------------------- hang doi gui lai khi mat mang
@@ -235,9 +264,10 @@ export function locHangDoi(store, k, giu) {
 // B46b: loi -> KHOA chu.json (khong phai cau da dich, khong phai `detail` tho cua server: detail la tieng Viet khong dau
 // cho nguoi van hanh, co the lo ten truong / gia tri). App luu khoa trong state, dich luc hien -> doi ngon ngu khi
 // dang bao loi van dung ngon ngu. 422/404/413... (gui lai van hong) -> macDinh cua tung man.
+// B49b: 403 "chua mo vong" (link tron, chua co vong mo) chi SO KHOP ma de chon cau than thien — van khong hien detail.
 export function khoaLoi(r, macDinh) {
   if (!r || r.loiMang || !r.status) return 'loi_mat_mang'
-  if (r.status === 403) return 'loi_link_sai'
+  if (r.status === 403) return r.data && r.data.detail === 'chua mo vong' ? 'loi_chua_mo_vong' : 'loi_link_sai'
   if (r.status === 429) return 'loi_qua_nhanh'
   if (r.status >= 500) return 'loi_may_chu'
   return macDinh

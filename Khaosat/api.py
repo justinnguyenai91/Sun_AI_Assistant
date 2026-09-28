@@ -18,7 +18,10 @@ Log truy cap uvicorn bo query string (B46b): GET /tra-loi?k=...&token=... khong 
 cau-hoi.yaml nap MOT lan luc import + validate; YAML loi -> RuntimeError, uvicorn khong len (khong phuc vu bo cau hoi
 hong nua voi).
 
-Ma loi chung: link_key (k) thieu / sai / vong da dong -> 403; token khong co -> 404; token cua vong khac voi k -> 403;
+Vong (B49b): link tron (khong k) -> vong DANG MO mo sau cung (db.vong_mo_moi_nhat); k co gia tri -> dung vong cua k
+(link cu van chay). /tra-loi (GET + POST) lay vong tu token, bo qua k: mo vong 2 khong cat bai dang do cua vong 1.
+Ma loi chung: khong k va khong co vong mo -> 403 detail "chua mo vong"; k sai / vong cua k da dong -> 403; token khong
+co -> 404; vong cua token da dong -> 403;
 gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro, chuoi co NUL / surrogate le...) -> 422;
 body > 64 KB -> 413; vuot tan suat -> 429; DB chua cau hinh -> 503.
 Ten va chu tu go: bo ky tu dao chieu U+202D/U+202E, che email/SDT khi luu. Luu K2-TOP3 moi thi xoa o K1-CACH-LAY
@@ -27,13 +30,14 @@ cua cau da bi bo khoi top3 (cung mot cau lenh).
 --- Mau cho B46 -----------------------------------------------------------------------------------------------
 GET /health -> {"ok": true, "version": 1}
 
-GET /danh-muc?k=<link_key>   (B46, man 1 — can k dung nhu moi duong khac, co gioi han tan suat)
-  -> {"langs": ["vi", "en", "ko"],
+GET /danh-muc[?k=<link_key>]   (B46, man 1 — can vong mo nhu moi duong khac, co gioi han tan suat)
+  -> {"round_id": 3, "round": "vong-1",              (B49b: giao dien khoa localStorage theo round_id)
+      "langs": ["vi", "en", "ko"],
       "job_titles": [{"id": "Line Leader", "vi": "Tổ trưởng chuyền", "en": "...", "ko": "..."}, ...],
       "levels": [...], "factories": [...],            (cung dang, du ca 3 ngon ngu: doi ngon ngu khong goi lai)
       "need3_prompt": {"vi": "Anh/chị có cần hỏi Sun câu này không?", "en": "...", "ko": "..."}}
 
-GET /cau-hoi?k=<link_key>&job_title=Line%20Leader&level=Staff&lang=vi&product=chatbox_ai
+GET /cau-hoi?[k=<link_key>&]job_title=Line%20Leader&level=Staff&lang=vi&product=chatbox_ai
   -> {"product": "chatbox_ai", "lang": "vi", "so_cau": 21, "so_giay": 415,
       "blocks": [{"id": 2, "label": "..."}, {"id": 1, ...}, {"id": 4, ...}],
       "questions": [
@@ -44,11 +48,13 @@ GET /cau-hoi?k=<link_key>&job_title=Line%20Leader&level=Staff&lang=vi&product=ch
         {"id": "K1-CACH-LAY", "type": "current_state", "repeat_for": "top3", "multi": true, "options": [...]}, ...]}
   Thu tu da sap khoi 2 -> 1 -> 4. so_cau / so_giay dem K1-CACH-LAY 3 lan (dung cho "con ~N phut").
 
-POST /nguoi-tra-loi  {"k": "...", "name": "Nguyen Van A", "job_title": "Line Leader", "level": "Staff",
-                      "factory": "TMS", "lang": "vi"}
-  -> {"token": "3f1c...-uuid", "round": "vong-1"}      (B46 giu token + k trong localStorage)
+POST /nguoi-tra-loi  {"k": "<tuy chon>", "name": "Nguyen Van A", "job_title": "Line Leader", "level": "Staff",
+                      "factories": ["TMS", "DJVN"], "lang": "vi"}
+  factories: 1-2 id trong meta.factories, khong trung; luu mot o "TMS,DJVN" theo thu tu YAML (gui nguoc van ra
+  "TMS,DJVN"). Ban build cu gui "factory": "TMS" (chuoi) van nhan; co factories thi bo qua factory.
+  -> {"token": "3f1c...-uuid", "round": "vong-1"}      (giao dien giu token trong localStorage theo round_id)
 
-POST /tra-loi  {"k": "...", "token": "...", "question_id": "<id>", "item": "", "value": <gia tri>}
+POST /tra-loi  {"token": "...", "question_id": "<id>", "item": "", "value": <gia tri>}   (k gui kem thi bo qua)
   value theo type:
     need3                  "rat_can" | "co_thi_tot" | "khong_can"
     choice (multi: false)  "<option id>"
@@ -60,8 +66,9 @@ POST /tra-loi  {"k": "...", "token": "...", "question_id": "<id>", "item": "", "
   Gui lai cung (token, question_id, item) = ghi de, van mot dong (autosave).
   -> {"ok": true, "question_id": "...", "item": "", "answered_at": "2026-09-28T05:00:00+00:00"}
 
-GET /tra-loi?k=...&token=...  (chi bai cua chinh token do)
-  -> {"name": "...", "job_title": "...", "level": "...", "factory": "TMS", "lang": "vi",
+GET /tra-loi?token=...  (chi bai cua chinh token do; k gui kem thi bo qua)
+  -> {"name": "...", "job_title": "...", "level": "...", "factories": ["TMS", "DJVN"], "factory": "TMS,DJVN",
+      "lang": "vi",                                   (factory: chuoi nguyen o DB cho ban build cu)
       "answers": [{"question_id": "K2-SX-01", "item": "", "value": "rat_can", "answered_at": "..."}, ...]}
   value tra ve dung dang da gui (list voi multi/pick3, so voi scale5).
 
@@ -77,7 +84,8 @@ GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
   * Phuc vu (B47, tao_app): mount StaticFiles(directory=".../dist-khaosat", html=True) SAU khi dang ky moi route API
     (app.mount("/", ...) dat truoc se nuot /cau-hoi, /tra-loi ...). Giao dien goi API bang duong dan TUONG DOI
     ("cau-hoi?..."), tai san cung tuong doi (base './') -> chay duoc ca o goc lan sau reverse proxy /khaosat/.
-  * Link gui nguoi tra loi: <goc>/?k=<link_key>. Token chi nam trong localStorage cua may do, khong nam tren URL.
+  * Link gui nguoi tra loi (B49b): <goc>/ (vong mo sau cung); <goc>/?k=<link_key> van chay. Token chi nam trong
+    localStorage cua may do, khong nam tren URL.
 """
 import csv
 import hmac
@@ -85,7 +93,7 @@ import io
 import logging
 import os
 import unicodedata
-from typing import Any
+from typing import Any, Optional
 
 import psycopg2
 import yaml
@@ -202,6 +210,8 @@ class NguoiVao(_Vao):
     name: str = ""
     job_title: str = ""
     level: str = ""
+    # B49b: chon mot hoac ca hai nha may. None = ban build cu chi gui factory (chuoi) -> van nhan
+    factories: Optional[list[str]] = None
     factory: str = ""
     lang: str = ""
 
@@ -365,18 +375,38 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
             raise HTTPException(503, "khong noi duoc DB khao sat")
 
     def _vong(conn, k):
+        if not k:
+            # Link tron: vong mo sau cung. Detail rieng de giao dien bao "chua mo khao sat", khong bao "link sai"
+            v = db.vong_mo_moi_nhat(conn)
+            if v is None:
+                raise HTTPException(403, "chua mo vong")
+            return v
         v = db.vong_mo(conn, k)
         if v is None:
             raise HTTPException(403, "link khao sat sai hoac vong da dong")
         return v
 
-    def _nguoi(conn, vong, token):
+    def _nguoi(conn, token):
+        """Bai + vong cua bai. Vong lay theo token (khong theo k): nguoi dang lam do vong 1 van lam tiep sau khi mo
+        vong 2; vong cua bai da dong thi 403 nhu truoc."""
         p = db.nguoi_theo_token(conn, token)
         if p is None:
             raise HTTPException(404, "khong co bai nay")
-        if p["round_id"] != vong["id"]:
-            raise HTTPException(403, "bai thuoc vong khac")
+        if db.vong_theo_id_mo(conn, p["round_id"]) is None:
+            raise HTTPException(403, "vong cua bai da dong")
         return p
+
+    def _nha_may(body):
+        """List nha may da kiem, sap theo thu tu YAML. Co factories thi dung factories (ca [] -> 422, khong lui ve
+        factory); khong co thi ban build cu gui factory chuoi."""
+        if body.factories is None:
+            _can(body.factory in factories, "factory la")
+            return [body.factory]
+        ds = body.factories
+        _can(1 <= len(ds) <= len(factories), "factories can 1-%d nha may" % len(factories))
+        _can(len(set(ds)) == len(ds), "factories trung")
+        _can(all(f in factories for f in ds), "factories la")
+        return [f for f in factories if f in ds]
 
     def _can(ok, msg):
         if not ok:
@@ -423,13 +453,14 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
     @app.get("/danh-muc")
     @lim.limit(rl)
     def danh_muc(request: Request, k: str = ""):
-        # van doi link_key: khong cho nguoi ngoai do danh sach chuc vu cua nha may
+        # van doi vong mo (B49b: link tron nen danh sach chuc vu khong con duoc che khi co vong mo — chu SP chon)
         conn = _conn()
         try:
-            _vong(conn, k)
+            v = _vong(conn, k)
         finally:
             conn.close()
-        return danh_muc_body
+        # round_id: giao dien khoa localStorage theo vong (link tron khong co k de lam khoa)
+        return {**danh_muc_body, "round_id": v["id"], "round": v["name"]}
 
     @app.get("/cau-hoi")
     @lim.limit(rl)
@@ -460,9 +491,9 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
             _can(name is not None, "name rong, chi ky tu vo hinh, co NUL hoac dai qua %d" % MAX_NAME)
             _can(body.job_title in titles, "job_title la")
             _can(body.level in levels, "level la")
-            _can(body.factory in factories, "factory la")
+            nm = _nha_may(body)
             _can(body.lang in ch.LANGS, "lang la")
-            token = db.them_nguoi(conn, v["id"], name, body.job_title, body.level, body.factory, body.lang)
+            token = db.them_nguoi(conn, v["id"], name, body.job_title, body.level, nm, body.lang)
             return {"token": token, "round": v["name"]}
         finally:
             conn.close()
@@ -472,7 +503,7 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
     def tra_loi(request: Request, body: TraLoiVao = Body(...)):
         conn = _conn()
         try:
-            p = _nguoi(conn, _vong(conn, body.k), body.token)
+            p = _nguoi(conn, body.token)
             q = qmap.get(body.question_id)
             _can(q is not None and ch.visible(q, p["job_title"], p["level"]), "cau khong thuoc vai tro nay")
             product = q.get("product")
@@ -501,13 +532,16 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
     @app.get("/tra-loi")
     @lim.limit(rl)
     def bai(request: Request, k: str = "", token: str = ""):
+        # k van nhan trong query (ban build cu gui) nhung bo qua: vong lay theo token
         conn = _conn()
         try:
-            p = _nguoi(conn, _vong(conn, k), token)
+            p = _nguoi(conn, token)
             ans = db.bai_cua(conn, p["id"])
         finally:
             conn.close()
-        return {"name": p["name"], "job_title": p["job_title"], "level": p["level"], "factory": p["factory"],
+        # Hang cu chi mot nha may ("TMS") -> ["TMS"]; giu factory chuoi cho ban build cu
+        return {"name": p["name"], "job_title": p["job_title"], "level": p["level"],
+                "factories": [f for f in p["factory"].split(db.FACTORY_SEP) if f], "factory": p["factory"],
                 "lang": p["lang"],
                 "answers": [{"question_id": a["question_id"], "item": a["item"],
                              "value": doc_gia_tri(qmap.get(a["question_id"]), a["value_num"], a["value_text"]),

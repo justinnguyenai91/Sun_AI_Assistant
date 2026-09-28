@@ -7,7 +7,7 @@ Một container phục vụ cả API (`Khaosat/api.py`) lẫn giao diện (bản
 | Service compose | `khaosat` → container `sun_khaosat`, image `dthausdockerhub/aichatbox:sun-khaosat` |
 | Cổng | **18082** (chủ SP duyệt 27/09) — `18082:18082` |
 | Kiểm sống | `GET /health` → `{"ok": true, "version": 1}` (healthcheck compose 30 s/lần) |
-| Link người trả lời | `http://113.161.32.179:18082/?k=<link_key>` (sau này: `https://khaosat.dthaus.ai/?k=<link_key>` — DNS + vhost chủ SP tự làm) |
+| Link người trả lời | `http://113.161.32.179:18082/` — link trơn, vào **vòng đang mở mở sau cùng** (B49b). Link cũ `?k=<link_key>` vẫn chạy, vào đúng vòng đó. Sau này: `https://khaosat.dthaus.ai/` (DNS + vhost chủ SP tự làm) |
 | Cấu hình | `Backend/.env.khaosat` — **không commit** (đã nằm trong `.gitignore`) |
 | Log | stdout → `docker logs sun_khaosat` (json-file 50 MB × 3). Log truy cập **đã bỏ query string**: không có `k=` hay `token=` |
 
@@ -52,13 +52,19 @@ docker exec sun_khaosat python -m Khaosat.quan_tri tao-schema
 ## 4. Mở / xem / đóng vòng
 
 ```bash
-docker exec sun_khaosat python -m Khaosat.quan_tri mo-vong vong-1   # in link_key + link
+docker exec sun_khaosat python -m Khaosat.quan_tri mo-vong vong-1   # in link trơn + link_key + link ?k= riêng
 docker exec sun_khaosat python -m Khaosat.quan_tri ds-vong          # id, tên, mở/đóng lúc, số người, link_key
-docker exec sun_khaosat python -m Khaosat.quan_tri dong-vong <id>   # link cũ trả 403 ngay
+docker exec sun_khaosat python -m Khaosat.quan_tri dong-vong <id>   # bài của vòng đó trả 403 ngay
 ```
 
+**Quy tắc vòng (B49b):**
+- Link trơn (không `?k=`) → bài mới vào vòng **đang mở, mở sau cùng** (`opened_at` mới nhất, trùng thì `id` lớn hơn). Hai vòng cùng mở (quên đóng vòng cũ) → bài mới vào vòng mở sau. Muốn một vòng cụ thể thì gửi link `?k=<link_key>` của vòng đó.
+- Không có vòng nào mở → trang báo "Khảo sát hiện chưa mở" (vi/en/ko), API trả 403 `"chua mo vong"`.
+- Làm tiếp bài (`/tra-loi`) theo **token**, không theo `k`: mở vòng 2 không cắt bài đang làm dở của vòng 1; đóng vòng 1 thì bài vòng 1 mới trả 403.
+- Trình duyệt giữ token theo vòng (`localStorage` khoá `khaosat:phien:r<round_id>`). Bài đang làm dở lưu theo khoá cũ `khaosat:phien:<link_key>` được chuyển sang khoá mới khi mở lại **đúng link `?k=` cũ**. Mở link trơn thì không biết `k` cũ → không chuyển được, người đó bắt đầu bài mới.
+
 - `mo-vong` với tên đã có một vòng **đang mở** → in lại `link_key` cũ, không tạo vòng thứ hai (hai link cùng tên vòng làm bài tách đôi). Vòng cùng tên đã đóng → tạo vòng mới, key mới.
-- `link_key` là mật khẩu của vòng: ai có link là vào làm được. Gửi link qua kênh nội bộ.
+- Link trơn ai biết địa chỉ cũng vào làm được (không còn "mật khẩu" trong link) — gửi qua kênh nội bộ; giới hạn tần suất theo IP vẫn chạy.
 - Token của từng người trả lời chỉ nằm trong localStorage trên máy người đó (không trên URL, không trong file xuất, không trong log truy cập).
 
 ## 5. Xuất kết quả
@@ -71,6 +77,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:18082/xuat.json?roun
 ```
 
 CSV UTF-8 có BOM (Excel mở đúng tiếng Việt/Hàn), mỗi câu trả lời một dòng; người đã vào mà chưa trả lời câu nào vẫn có một dòng (để đếm người bỏ giữa chừng). Không có cột token, email, SĐT. Bỏ `round_id` = mọi vòng. Không header → 401, token sai → 403.
+
+Cột `factory` (B49b): người trả lời chọn một hoặc cả hai nhà máy → ô chứa `TMS`, `DJVN` hoặc `TMS,DJVN` (luôn theo thứ tự trong `cau-hoi.yaml`, dù chọn DJVN trước). Bài cũ chỉ có một nhà máy giữ nguyên. Đếm theo nhà máy thì tách ô theo dấu phẩy — người chọn cả hai được tính cho cả hai.
 
 Gọi từ chính server (127.0.0.1) để token không đi qua mạng ngoài.
 

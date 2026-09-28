@@ -2,7 +2,8 @@
 """Lenh quan tri khao sat (B47) — chay tay, API khong bao gio goi.
 
   python -m Khaosat.quan_tri tao-schema          tao schema khaosat (IF NOT EXISTS, chay lai bao nhieu lan cung duoc)
-  python -m Khaosat.quan_tri mo-vong <ten>       mo vong; da co vong DANG MO cung ten -> in lai link_key cu
+  python -m Khaosat.quan_tri mo-vong <ten>       mo vong; da co vong DANG MO cung ten -> in lai link_key cu.
+                                                 In link tron (vao vong mo sau cung) + link ?k= rieng cua vong
   python -m Khaosat.quan_tri ds-vong             liet ke vong (id, ten, mo luc, dong luc, so nguoi, link_key)
   python -m Khaosat.quan_tri dong-vong <id>      dong vong (link cu tra 403 ngay)
 
@@ -84,7 +85,9 @@ def main(argv=None, conn=None):
             rid, key, moi = mo_vong(conn, a.ten)
             print("%s vong id=%s ten=%s" % ("Mo" if moi else "Da co (dang mo)", rid, a.ten))
             print("link_key=%s" % key)
-            print("link: http://<may>:18082/?k=%s" % key)
+            # B49b: link tron vao vong mo sau cung; link ?k= giu cho truong hop mo nhieu vong cung luc
+            print("link: http://<may>:18082/")
+            print("link rieng vong nay: http://<may>:18082/?k=%s" % key)
         elif a.lenh == "ds-vong":
             for rid, ten, mo, dong, so, key in ds_vong(conn):
                 print("%s\t%s\tmo=%s\tdong=%s\tnguoi=%s\tk=%s" % (rid, ten, mo, dong or "-", so, key))
