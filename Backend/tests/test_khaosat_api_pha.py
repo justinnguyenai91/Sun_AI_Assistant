@@ -109,6 +109,32 @@ for _v in ([{"a": 1}], [["x"]], {"a": 1}, [None], 1e308, [1, 1.0]):
     check("multi gia tri la %r -> ValueError" % (_v,), _ok)
 
 
+# ---------------------------------------------------------------------------- A2. vong 2 (tester)
+# ten_hop_le: ky tu Hangul "trong" (U+3164 HANGUL FILLER, U+115F/U+1160) va U+2800 BRAILLE BLANK la chu (Lo/So), khong
+# phai Cf, nhung hien thi trong — Kakao/Zalo hay dung de dat "ten trong". Phai coi nhu name rong.
+for _nm in ["\u3164", "\u115f\u1160", "\u2800", "\u3164 \u3164", " \u3164\u200b "]:
+    check("v2 ten_hop_le(%r) -> None (chi ky tu trong)" % _nm, api.ten_hop_le(_nm) is None)
+# ten hop le co ky tu Hangul filler xen giua ten that van giu
+check("v2 ten_hop_le('Kim Min') giu nguyen", api.ten_hop_le("Kim Min") == "Kim Min")
+check("v2 ten_hop_le chi U+202E + khoang trang -> None", api.ten_hop_le(" \u202e \u202d ") is None)
+check("v2 ten_hop_le 200 ky tu + 5 U+202E -> giu 200", api.ten_hop_le("a" * 200 + "\u202e" * 5) == "a" * 200)
+check("v2 ten_hop_le 201 ky tu -> None", api.ten_hop_le("a" * 201) is None)
+# che(): SDT go bang chu so toan chieu (IME Han/Nhat) van la SDT
+for _raw in ["\uff10\uff19\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18",
+             "\uff0b\uff18\uff14\uff19\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v2 che phai che SDT toan chieu %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o)
+# che(): NNBSP U+202F, ky tu dao chieu chen giua so, SDT dinh chu
+for _raw in ["0912\u202f345\u202f678", "\u202e0912345678", "091\u202e2345678", "SDT0912345678.", "(84) 912 345 678"]:
+    _o = db.che(_raw)
+    check("v2 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "912" not in _o)
+# che(): khong che nham tien / ngay ranh gioi / ma lenh
+for _raw in ["84.000.000.000", "1.084.000.000.000 dong", "31/12/2026-01/01/2027", "PO-20261231-0001",
+             "-84.000.000.000", "SL -1.200.000", "84,000,000,000"]:
+    _o = db.che(_raw)
+    check("v2 che khong che nham %r (ra %r)" % (_raw, _o), _o == _raw)
+
+
 # ============================================================================ B. Docker
 def docker_ok():
     try:
@@ -346,6 +372,93 @@ def _cases(conn, dsn):
              if a["question_id"] == "K1-CACH-LAY"]
     check("top3 doi: K1-CACH-LAY item K2-SX-01 (da bo khoi top3) khong con trong bai (con %s)" % items,
           "K2-SX-01" not in items)
+
+    # ================================================================ vong 2 (tester)
+    def k1_items(t):
+        return sorted(a["item"] for a in c.get("/tra-loi", params={"k": ka, "token": t}).json()["answers"]
+                      if a["question_id"] == "K1-CACH-LAY")
+    # doi top3 giu lai muc cu -> o K1 cua muc do con
+    check("v2 top3 doi: SX-02 van trong top3 -> K1 SX-02 con",
+          tl(tk, "K1-CACH-LAY", ["excel"], item="K2-SX-02").status_code == 200 and
+          tl(tk, "K2-TOP3", ["K2-SX-02", "K2-SX-05"]).status_code == 200 and k1_items(tk) == ["K2-SX-02"])
+    # luu lai top3 y het -> khong xoa gi
+    check("v2 top3 luu lai y het -> K1 giu",
+          tl(tk, "K2-TOP3", ["K2-SX-02", "K2-SX-05"]).status_code == 200 and k1_items(tk) == ["K2-SX-02"])
+    # doi top3 cua nguoi A khong dung toi K1 cua nguoi B
+    tb = moi(name="Top3-B").json()["token"]
+    tl(tb, "K2-TOP3", ["K2-SX-01", "K2-SX-02"])
+    tl(tb, "K1-CACH-LAY", ["excel"], item="K2-SX-01")
+    tl(tk, "K2-TOP3", ["K2-SX-03"])
+    check("v2 top3 doi cua A khong xoa K1 cua B (B con %s)" % k1_items(tb), k1_items(tb) == ["K2-SX-01"])
+    check("v2 top3 A doi con 1 cau -> K1 cua A rong (%s)" % k1_items(tk), k1_items(tk) == [])
+    # top3 sai (422) khong duoc xoa K1 cu
+    tl(tb, "K1-CACH-LAY", ["excel"], item="K2-SX-02")
+    r = tl(tb, "K2-TOP3", ["K2-KHONG-CO"])
+    check("v2 top3 sai -> 422 va K1 cu giu nguyen (%s, %s)" % (r.status_code, k1_items(tb)),
+          r.status_code == 422 and k1_items(tb) == ["K2-SX-01", "K2-SX-02"])
+    # cac cau khac (khong repeat_for) khong bi xoa khi doi top3
+    tl(tb, "K4-GOP-Y", "giu toi")
+    tl(tb, "K2-TOP3", ["K2-SX-04"])
+    check("v2 top3 doi khong xoa cau khong phai K1 (K4-GOP-Y con)",
+          any(a["question_id"] == "K4-GOP-Y" for a in c.get("/tra-loi", params={"k": ka, "token": tb}).json()["answers"]))
+
+    # ten chi ky tu Hangul/Braille trong -> 422 nhu name rong
+    for nm in ["\u3164", "\u3164\u3164\u3164", "\u2800"]:
+        r = moi(name=nm)
+        check("v2 name chi ky tu trong %r -> 422 (%s)" % (nm, r.status_code), r.status_code == 422)
+    # U+202E + SDT trong ten -> bo dao chieu va che
+    r = moi(name="\u202e0912345678")
+    check("v2 name U+202E+SDT -> luu '[so-dien-thoai]'", r.status_code == 200 and q1(
+        "SELECT name FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "[so-dien-thoai]")
+    # NUL o lang/factory/level/job_title -> 422
+    for f in ("lang", "factory", "level", "job_title"):
+        r = moi(**{f: "vi\x00"})
+        check("v2 %s co NUL -> 422 (%s)" % (f, r.status_code), r.status_code == 422)
+    # surrogate le trong khoa dict / phan tu list cua value -> 422 khong 500
+    body = json.dumps({"k": ka, "token": tok, "question_id": "K2-SX-01", "item": "", "value": {"@@": 1}}) \
+        .replace("@@", "\\ud800")
+    r = raw_post("/tra-loi", body)
+    check("v2 value dict khoa surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)
+    body = json.dumps({"k": ka, "token": tok, "question_id": "K4-AI-LAM", "item": "", "value": ["@@"]}) \
+        .replace("@@", "\\udc00")
+    r = raw_post("/tra-loi", body)
+    check("v2 value list phan tu surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)
+    body = json.dumps(dict(base, k="@@")).replace("@@", "\\ud800")
+    r = raw_post("/nguoi-tra-loi", body)
+    check("v2 k surrogate -> 422 hoac 403 (%s)" % r.status_code, r.status_code in (403, 422))
+    # query GET co %-escape UTF-8 hong / NUL -> khong 500
+    r = c.get("/cau-hoi?k=%ED%A0%80&job_title=Line+Leader&level=Staff")
+    check("v2 GET cau-hoi k UTF-8 hong -> 403 (%s)" % r.status_code, r.status_code == 403)
+    r = c.get("/tra-loi?k=%s&token=%%ED%%A0%%80" % ka)
+    check("v2 GET tra-loi token UTF-8 hong -> 404 (%s)" % r.status_code, r.status_code == 404)
+    r = c.get("/tra-loi?k=%s&token=%%00" % ka)
+    check("v2 GET tra-loi token NUL -> 404 (%s)" % r.status_code, r.status_code == 404)
+    r = c.get("/cau-hoi", params={"k": ka, "job_title": "Line Leader", "level": "Staff", "lang": "vi\x00"})
+    check("v2 GET cau-hoi lang NUL -> 422 (%s)" % r.status_code, r.status_code == 422)
+    # ranh gioi body: dung 64 KB -> khong 413; 64 KB + 1 -> 413
+    def _pad(nbytes):
+        head = json.dumps({"k": ka, "token": tok, "question_id": "K2-SX-01", "item": "", "value": "rat_can"})
+        return (head[:-1] + " " * (nbytes - len(head)) + "}").encode("utf-8")
+    b0 = _pad(api.MAX_BODY)
+    r = c.post("/tra-loi", content=b0, headers={"Content-Type": "application/json"})
+    check("v2 body dung %d byte -> 200 (%s)" % (len(b0), r.status_code), len(b0) == api.MAX_BODY and r.status_code == 200)
+    b1 = _pad(api.MAX_BODY + 1)
+    r = c.post("/tra-loi", content=b1, headers={"Content-Type": "application/json"})
+    check("v2 body %d byte -> 413 (%s)" % (len(b1), r.status_code), r.status_code == 413)
+    # chunked dung nguong -> khong 413
+    def _ch(nbytes):
+        b = _pad(nbytes)
+        for i in range(0, len(b), 4096):
+            yield b[i:i + 4096]
+    r = c.post("/tra-loi", content=_ch(api.MAX_BODY), headers={"Content-Type": "application/json"})
+    check("v2 chunked dung 64 KB -> 200 (%s)" % r.status_code, r.status_code == 200)
+    r = c.post("/tra-loi", content=_ch(api.MAX_BODY + 1), headers={"Content-Type": "application/json"})
+    check("v2 chunked 64 KB + 1 -> 413 (%s)" % r.status_code, r.status_code == 413)
+    # GET khong bi middleware lam hong
+    check("v2 GET /health sau middleware -> 200", c.get("/health").status_code == 200)
+    # 422 handler: loc so nguyen (chi so list) van render duoc
+    r = raw_post("/tra-loi", json.dumps({"k": ka, "token": tok, "question_id": ["a", "b"]}))
+    check("v2 422 loc la list -> 422 JSON (%s)" % r.status_code, r.status_code == 422 and "detail" in r.json())
     os.environ.pop("KHAOSAT_ADMIN_TOKEN", None)
 
 

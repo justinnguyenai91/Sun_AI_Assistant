@@ -42,6 +42,9 @@ _PHONE_RX = re.compile(
 _NGHIN_RX = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
 # Ky tu dao chieu hien thi: "‮EVIL" hien nguoc trong Excel/bang xuat, gia mao ten / noi dung
 _DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
+# "０９１２..." / "＋８４..." go tu IME toan chieu: \d cua re da khop nhung '0' va '+' trong regex la ASCII -> lot
+_TOAN_CHIEU = {0xFF10 + i: 0x30 + i for i in range(10)}
+_TOAN_CHIEU[0xFF0B] = ord("+")
 
 
 def _che_so(m):
@@ -54,9 +57,13 @@ class ChuaCauHinh(RuntimeError):
 
 
 def che(text):
+    """Che email / SDT. Chu so toan chieu (IME Han/Nhat) doi rieng sang ASCII truoc khi so; khong NFKC ca chuoi vi
+    se lam doi chu khac nguoi tra loi go (ligature, chu Han toan chieu...).
+    Danh doi co y: "84.912.345.678" KHONG bi che — trung dang tien nhom nghin bang dau cham (xem _NGHIN_RX)."""
     if not text:
         return text
-    return _PHONE_RX.sub(_che_so, _EMAIL_RX.sub("[email]", text.translate(_DAO_CHIEU)))
+    text = text.translate(_DAO_CHIEU).translate(_TOAN_CHIEU)
+    return _PHONE_RX.sub(_che_so, _EMAIL_RX.sub("[email]", text))
 
 
 def connect(dsn=None):

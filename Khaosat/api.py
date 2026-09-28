@@ -86,6 +86,8 @@ LIST_SEP = ","
 # Excel/LibreOffice coi o bat dau bang cac ky tu nay la cong thuc -> "=HYPERLINK(...)" go vao o chu thanh link doc
 _CONG_THUC = ("=", "+", "-", "@", "\t", "\r")
 _DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
+# Chu Hangul filler / Braille blank la Lo/So (khong phai Cf) nhung hien thi trong — Kakao/Zalo dung de dat "ten trong"
+_TRONG_KHONG_CF = frozenset("ㅤᅟᅠﾠ⠀")
 # Body lon nhat: cau dai nhat la text 2000 ky tu (<= ~24 KB sau khi JSON escape emoji) -> 64 KB du rong;
 # chan som thay vi de pydantic parse list 100k phan tu / chuoi 1 MB
 MAX_BODY = 64 * 1024
@@ -166,9 +168,10 @@ class TraLoiVao(_Vao):
 
 def ten_hop_le(name):
     """Ten sau khi bo khoang trang dau/cuoi va ky tu dao chieu; None neu rong / chi ky tu vo hinh / qua dai / co NUL.
-    Ky tu Cf (zero-width, BOM, ...) chi bo khi xet rong: "Kim‍Min", emoji ghep van giu nguyen khi luu."""
+    Ky tu Cf (zero-width, BOM, ...) va ky tu "trong" khong phai Cf (Hangul filler, Braille blank) chi bo khi xet rong:
+    "Kim‍Min", emoji ghep van giu nguyen khi luu."""
     name = name.translate(_DAO_CHIEU).strip()
-    thay = "".join(c for c in name if unicodedata.category(c) != "Cf").strip()
+    thay = "".join(c for c in name if unicodedata.category(c) != "Cf" and c not in _TRONG_KHONG_CF).strip()
     if not thay or len(name) > MAX_NAME or "\x00" in name:
         return None
     return name
