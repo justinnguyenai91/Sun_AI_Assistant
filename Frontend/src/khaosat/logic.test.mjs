@@ -288,7 +288,8 @@ test('B49b: chuyen phien + hang doi cu (theo link_key) sang khoa vong', () => {
   assert.throws(() => L.chuyenPhienCu(st3, K, 2), { name: 'QuotaExceededError' })
   st3.setItem = set
   assert.equal(L.docPhien(st3, K).token, 'y')
-  // lan chuyen truoc dut giua chung, khoa vong da co phien CUNG token -> gop hang doi cu (khong trung), xoa khoa cu
+  // lan chuyen truoc dut o buoc xoa khoa cu, khoa vong da co phien CUNG token -> chi xoa khoa cu, KHONG gop hang
+  // doi cu (da chep / da gui / nguoi dung da sua — gop lai se de dap an moi)
   const st4 = boNho()
   L.luuPhien(st4, K, { token: 'z', lang: 'vi' })
   L.themHangDoi(st4, K, { question_id: 'A', item: '', value: 'cu' })
@@ -296,7 +297,7 @@ test('B49b: chuyen phien + hang doi cu (theo link_key) sang khoa vong', () => {
   L.luuPhien(st4, 'r5', { token: 'z', lang: 'en' })
   L.themHangDoi(st4, 'r5', { question_id: 'A', item: '', value: 'moi' })
   assert.equal(L.chuyenPhienCu(st4, K, 5), true)
-  assert.deepEqual(L.docHangDoi(st4, 'r5').map((b) => [b.question_id, b.value]), [['A', 'moi'], ['B', 'cu']])
+  assert.deepEqual(L.docHangDoi(st4, 'r5').map((b) => [b.question_id, b.value]), [['A', 'moi']])
   assert.equal(L.docPhien(st4, 'r5').lang, 'en')
   assert.equal(L.docPhien(st4, K), null)
   assert.deepEqual(L.docHangDoi(st4, K), [])
