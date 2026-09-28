@@ -152,9 +152,10 @@ def docker_part():
         check("tram 202: dem hieu_luc last < first = 1 %s" % st.get("kg_time_hl_rev"),
               st.get("kg_time_hl_rev") == {"FAC01|chua": 1})
 
-        # PO
+        # PO. 602 (end 14/09 < start 15/09, raw rac): tu B36 vong 3 first = least(plan, start, end) -> 14/09, giu
+        # dung raw, khong doan ngay nao sai
         for pid, want in ((600, "2026-09-10:2026-09-20"), (601, "2026-09-15:2026-09-15"),
-                          (602, "2026-09-15:2026-09-15"), (603, "2025-12-31:2026-01-01"),
+                          (602, "2026-09-14:2026-09-15"), (603, "2025-12-31:2026-01-01"),
                           (604, "2026-09-18:2026-09-18")):
             for rel in ("po_tren_line", "po_lam_model"):
                 g = edge("src_type = 'po' AND src_id = %d AND rel = '%s'" % (pid, rel))
