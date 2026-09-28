@@ -1,0 +1,462 @@
+// Giao dien khao sat Sun (B46). Mot man mot cau, mobile-first. Logic thuan nam o logic.js (co test).
+// Moi duong API la TUONG DOI ("cau-hoi?..."): chay duoc ca o goc lan sau reverse proxy /khaosat/ (xem Khaosat/api.py).
+import { useCallback, useEffect, useRef, useState } from 'react'
+import CHU from './chu.json'
+import * as L from './logic.js'
+
+const store = window.localStorage
+const enc = encodeURIComponent
+
+async function goi(path, opts) {
+  try {
+    const r = await fetch(path, opts)
+    let data = null
+    try {
+      data = await r.json()
+    } catch {
+      data = null
+    }
+    return { ok: r.ok, status: r.status, data }
+  } catch {
+    return { ok: false, status: 0, loiMang: true, data: null }
+  }
+}
+
+function guiTraLoi(body) {
+  return goi('tra-loi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+function chiTiet(r) {
+  const d = r.data && r.data.detail
+  if (typeof d === 'string') return d
+  return String(r.status || '')
+}
+
+function NutLua({ chon, onClick, children }) {
+  return (
+    <button type="button" className={'ks-nut ks-lua' + (chon ? ' ks-chon' : '')} aria-pressed={!!chon} onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
+function ChonNgonNgu({ lang, onDoi, t }) {
+  return (
+    <div className="ks-ngonngu" role="group" aria-label={t('ngon_ngu')}>
+      {L.LANGS.map((lg) => (
+        <button key={lg} type="button" className={'ks-lg' + (lg === lang ? ' ks-chon' : '')} onClick={() => onDoi(lg)}>
+          {lg.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function ManHoSo({ dm, lang, t, onBatDau, dangGui, loi }) {
+  const [name, setName] = useState('')
+  const [jobTitle, setJobTitle] = useState('')
+  const [level, setLevel] = useState('')
+  const [factory, setFactory] = useState('')
+  const du = name.trim() && jobTitle && level && factory
+  return (
+    <form
+      className="ks-the"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (du && !dangGui) onBatDau({ name: name.trim(), job_title: jobTitle, level, factory })
+      }}
+    >
+      <p className="ks-gioithieu">{t('gioi_thieu')}</p>
+      <label className="ks-nhan" htmlFor="ks-ten">{t('ho_ten')}</label>
+      <input id="ks-ten" className="ks-o" value={name} maxLength={200} autoComplete="name"
+        placeholder={t('ho_ten_goi_y')} onChange={(e) => setName(e.target.value)} />
+      <label className="ks-nhan" htmlFor="ks-cv">{t('chuc_vu')}</label>
+      <select id="ks-cv" className="ks-o" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)}>
+        <option value="">{t('chon_chuc_vu')}</option>
+        {dm.job_titles.map((x) => <option key={x.id} value={x.id}>{L.nhan(x, lang)}</option>)}
+      </select>
+      <div className="ks-nhan">{t('cap_bac')}</div>
+      <div className="ks-luoi">
+        {dm.levels.map((x) => (
+          <NutLua key={x.id} chon={level === x.id} onClick={() => setLevel(x.id)}>{L.nhan(x, lang)}</NutLua>
+        ))}
+      </div>
+      <div className="ks-nhan">{t('nha_may')}</div>
+      <div className="ks-luoi">
+        {dm.factories.map((x) => (
+          <NutLua key={x.id} chon={factory === x.id} onClick={() => setFactory(x.id)}>{L.nhan(x, lang)}</NutLua>
+        ))}
+      </div>
+      {loi && <p className="ks-loi">{loi}</p>}
+      <button type="submit" className="ks-nut ks-chinh" disabled={!du || dangGui}>
+        {dangGui ? t('dang_tai') : t('bat_dau')}
+      </button>
+    </form>
+  )
+}
+
+// key = step.key o noi goi -> doi cau thi nhap lai tu dau (khong keo lua chon cau truoc sang)
+function ManCau({ step, questions, dapAn, lang, dm, t, onTraLoi }) {
+  const q = step.q
+  const macDinh = dapAn !== undefined ? dapAn : q.type === 'text' ? '' : q.multi || q.type === 'pick3' ? [] : null
+  const [nhap, setNhap] = useState(macDinh)
+  const tuSang = L.tuDongSang(q)
+  const loiDan = q.type === 'need3' ? q.prompt || (dm.need3_prompt || {})[lang] : null
+
+  let noiDung
+  if (q.type === 'pick3') {
+    const ds = L.luaChonTop3(questions)
+    noiDung = (
+      <>
+        <p className="ks-goiy">{t('chon_toi_da_3', { n: nhap.length })}</p>
+        <div className="ks-cot">
+          {ds.map((o) => (
+            <NutLua key={o.id} chon={nhap.includes(o.id)} onClick={() => setNhap(L.batTat(nhap, o.id, 3))}>{o.label}</NutLua>
+          ))}
+        </div>
+      </>
+    )
+  } else if (q.type === 'text') {
+    noiDung = (
+      <>
+        {q.required === false && <p className="ks-goiy">{t('khong_bat_buoc')}</p>}
+        <textarea className="ks-o ks-van" rows={5} maxLength={L.MAX_TEXT} value={nhap}
+          onChange={(e) => setNhap(e.target.value)} />
+      </>
+    )
+  } else if (q.type === 'scale5') {
+    noiDung = (
+      <div className="ks-hang">
+        {[1, 2, 3, 4, 5].map((v) => (
+          <NutLua key={v} chon={dapAn === v} onClick={() => onTraLoi(v)}>{v}</NutLua>
+        ))}
+      </div>
+    )
+  } else if (tuSang) {
+    noiDung = (
+      <div className="ks-cot">
+        {(q.options || []).map((o) => (
+          <NutLua key={o.id} chon={dapAn === o.id} onClick={() => onTraLoi(o.id)}>{o.label}</NutLua>
+        ))}
+      </div>
+    )
+  } else {
+    noiDung = (
+      <>
+        <p className="ks-goiy">{t('chon_nhieu')}</p>
+        <div className="ks-cot">
+          {(q.options || []).map((o) => (
+            <NutLua key={o.id} chon={nhap.includes(o.id)} onClick={() => setNhap(L.batTat(nhap, o.id))}>{o.label}</NutLua>
+          ))}
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <div className="ks-the">
+      {loiDan && <p className="ks-loidan">{loiDan}</p>}
+      {step.item && (
+        <div className="ks-item">
+          <span className="ks-goiy">{t('voi_cau')}</span>
+          <blockquote>{L.nhanItem(questions, step.item)}</blockquote>
+        </div>
+      )}
+      <h2 className={q.type === 'need3' ? 'ks-cau ks-mau' : 'ks-cau'}>{q.type === 'need3' ? '“' + q.text + '”' : q.text}</h2>
+      {noiDung}
+      {!tuSang && (
+        <button type="button" className="ks-nut ks-chinh" disabled={!L.hopLe(q, nhap)} onClick={() => onTraLoi(nhap)}>
+          {q.type === 'text' && !nhap.trim() ? t('bo_qua') : t('tiep')}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export default function App() {
+  const [k] = useState(() => L.docK(window.location.search))
+  const [lang, setLang] = useState(() => {
+    const p = L.docK(window.location.search) && L.docPhien(store, L.docK(window.location.search))
+    if (p && L.LANGS.includes(p.lang)) return p.lang
+    const nav = (navigator.language || 'vi').slice(0, 2)
+    return L.LANGS.includes(nav) ? nav : 'vi'
+  })
+  const [man, setMan] = useState('tai')
+  const [loi, setLoi] = useState('')
+  const [dm, setDm] = useState(null)
+  const [token, setToken] = useState('')
+  const [hoSo, setHoSo] = useState(null)
+  const [bo, setBo] = useState(null)
+  const [answers, setAnswers] = useState({})
+  const [steps, setSteps] = useState([])
+  const [viTri, setViTri] = useState(0)
+  const [choGui, setChoGui] = useState(() => (k ? L.docHangDoi(store, k).length : 0))
+  const [loiLuu, setLoiLuu] = useState('')
+  const [dangGui, setDangGui] = useState(false)
+  const [boNhoDay, setBoNhoDay] = useState(false)
+  const chuoi = useRef(Promise.resolve())
+  // Ban moi nhat cua (answers, steps, viTri) — ham async (doi ngon ngu) doc o day sau await, khong doc closure cu:
+  // tra loi K2-TOP3 trong luc dang tai lai cau hoi khong duoc bi ghi de bang buoc cu (K1 ket o buoc cho)
+  const moiNhat = useRef({ answers: {}, steps: [], viTri: 0 })
+  const pick3Id = useRef(null)
+  const lanDoiNgonNgu = useRef(0)
+
+  const datBuoc = useCallback((patch) => {
+    moiNhat.current = { ...moiNhat.current, ...patch }
+    if ('answers' in patch) setAnswers(patch.answers)
+    if ('steps' in patch) setSteps(patch.steps)
+    if ('viTri' in patch) setViTri(patch.viTri)
+  }, [])
+
+  // Moi viec tren chuoi luu deu co catch: mot lan loi (ke ca QuotaExceededError khi ghi localStorage) chi bao nguoi
+  // dung, chuoi van song cho cac lan luu sau
+  const baoLoi = useCallback((e) => {
+    if (e && e.name === 'QuotaExceededError') setBoNhoDay(true)
+    else setLoiLuu(String((e && e.message) || e))
+  }, [])
+
+  const noiChuoi = useCallback((fn) => {
+    // xong khong loi: bao "bo nho day" chi con khi van co cau tra loi chi nam trong bo nho (logic.js coBanTam)
+    chuoi.current = chuoi.current.then(fn).then(() => setBoNhoDay(L.coBanTam(store, k))).catch(baoLoi)
+    return chuoi.current
+  }, [baoLoi, k])
+
+  const t = useCallback((ten, bien) => L.chu(CHU, lang, ten, bien), [lang])
+
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.title = L.chu(CHU, lang, 'tieu_de')
+  }, [lang])
+
+  const taiCauHoi = useCallback(async (hs, lg) => {
+    return goi(`cau-hoi?k=${enc(k)}&job_title=${enc(hs.job_title)}&level=${enc(hs.level)}&lang=${enc(lg)}`)
+  }, [k])
+
+  const vaoKhaoSat = useCallback(async (tok, hs, lg, ans) => {
+    const r = await taiCauHoi(hs, lg)
+    if (!r.ok) {
+      setLoi(r.status === 403 ? 'loi_link_sai' : 'loi_mat_mang')
+      setMan('loi')
+      return
+    }
+    const st = L.moRong(r.data.questions, L.layTop3(r.data.questions, ans))
+    const i = L.cauChuaTraLoi(st, ans)
+    setToken(tok)
+    setHoSo(hs)
+    setBo(r.data)
+    pick3Id.current = (L.cauPick3(r.data.questions) || {}).id || null
+    datBuoc({ answers: ans, steps: st, viTri: i })
+    setMan(i >= st.length ? 'xong' : 'cau')
+  }, [taiCauHoi, datBuoc])
+
+  const khoiDong = useCallback(async () => {
+    if (!k) {
+      setLoi('loi_thieu_k')
+      setMan('loi')
+      return
+    }
+    setMan('tai')
+    setLoi('')
+    const r = await goi(`danh-muc?k=${enc(k)}`)
+    if (!r.ok) {
+      setLoi(r.status === 403 ? 'loi_link_sai' : 'loi_mat_mang')
+      setMan('loi')
+      return
+    }
+    setDm(r.data)
+    const p = L.docPhien(store, k)
+    if (p) {
+      const b = await goi(`tra-loi?k=${enc(k)}&token=${enc(p.token)}`)
+      if (b.ok) {
+        const hs = { name: b.data.name, job_title: b.data.job_title, level: b.data.level, factory: b.data.factory }
+        const lg = L.LANGS.includes(p.lang) ? p.lang : b.data.lang
+        setLang(lg)
+        await vaoKhaoSat(p.token, hs, lg, L.gopHangDoi(L.dapAnTuServer(b.data.answers), L.docHangDoi(store, k)))
+        return
+      }
+      if (b.status === 404 || b.status === 403) {
+        // bai khong con (vong khac / da xoa): lam lai tu man 1, bo hang doi cu
+        L.xoaPhien(store, k)
+        setChoGui(0)
+      } else {
+        setLoi('loi_mat_mang')
+        setMan('loi')
+        return
+      }
+    }
+    setMan('ho-so')
+  }, [k, vaoKhaoSat])
+
+  useEffect(() => {
+    khoiDong()
+  }, [khoiDong])
+
+  const xaHangDoi = useCallback(() => noiChuoi(async () => {
+    if (!k || !L.docHangDoi(store, k).length) return
+    const r = await L.guiHangDoi(store, k, guiTraLoi)
+    setChoGui(r.con)
+    if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+  }), [k, noiChuoi])
+
+  useEffect(() => {
+    // mo lai trang khi con cau chua gui: gui ngay, khong doi 15 s
+    if (k && L.docHangDoi(store, k).length) xaHangDoi()
+    window.addEventListener('online', xaHangDoi)
+    // su kien online khong dang tin tren moi dien thoai -> thu lai dinh ky khi con hang doi
+    const h = window.setInterval(() => {
+      if (k && L.docHangDoi(store, k).length) xaHangDoi()
+    }, 15000)
+    return () => {
+      window.removeEventListener('online', xaHangDoi)
+      window.clearInterval(h)
+    }
+  }, [k, xaHangDoi])
+
+  // Gui noi tiep (chuoi promise): K2-TOP3 phai toi server truoc K1-CACH-LAY, ke ca khi nguoi dung bam nhanh
+  const luu = useCallback((body) => noiChuoi(async () => {
+    if (L.docHangDoi(store, k).length) {
+      L.themHangDoi(store, k, body, pick3Id.current)
+      const r = await L.guiHangDoi(store, k, guiTraLoi)
+      setChoGui(r.con)
+      if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+      return
+    }
+    const r = await guiTraLoi(body)
+    if (r.ok) return
+    if (L.nenGuiLai(r)) {
+      setChoGui(L.themHangDoi(store, k, body, pick3Id.current))
+    } else {
+      setLoiLuu(chiTiet(r))
+    }
+  }), [k, noiChuoi])
+
+  const batDau = async (hs) => {
+    setDangGui(true)
+    setLoi('')
+    const r = await goi('nguoi-tra-loi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k, lang, ...hs }),
+    })
+    setDangGui(false)
+    if (!r.ok) {
+      if (r.status === 403) {
+        setLoi('loi_link_sai')
+        setMan('loi')
+      } else {
+        setLoi(r.loiMang ? t('loi_mat_mang') : t('loi_bat_dau', { s: chiTiet(r) }))
+      }
+      return
+    }
+    try {
+      L.luuPhien(store, k, { token: r.data.token, lang })
+      setBoNhoDay(L.coBanTam(store, k))
+    } catch (e) {
+      // khong ghi duoc token: van lam duoc trong phien nay, chi mat kha nang lam tiep sau khi dong trang
+      baoLoi(e)
+    }
+    setLoi('')
+    await vaoKhaoSat(r.data.token, hs, lang, {})
+  }
+
+  const traLoi = (value) => {
+    const cur = moiNhat.current
+    const s = cur.steps[cur.viTri]
+    if (!s || s.cho) return
+    setLoiLuu('')
+    let ans = { ...cur.answers, [s.key]: value }
+    let st = cur.steps
+    const body = { k, token, question_id: s.q.id, item: s.item || '', value }
+    if (s.q.type === 'pick3') {
+      const r = L.sauKhiLuuTop3(bo.questions, ans, value)
+      ans = r.answers
+      st = r.steps
+      // o K1 cua cau bi bo khoi top3 dang cho gui: server se tu choi (422) -> bo luon. Loc NOI TIEP tren chuoi luu
+      // (truoc khi luu top3) de khong dua voi mot lan xa hang doi dang chay
+      const lap = new Set(bo.questions.filter((q) => q.repeat_for === 'top3').map((q) => q.id))
+      noiChuoi(() => { L.locHangDoi(store, k, (b) => !lap.has(b.question_id) || value.includes(b.item)) })
+    }
+    const next = cur.viTri + 1
+    datBuoc({ answers: ans, steps: st, viTri: next })
+    luu(body)
+    if (next >= st.length) setMan('xong')
+    window.scrollTo(0, 0)
+  }
+
+  const doiNgonNgu = async (lg) => {
+    if (lg === lang) return
+    setLang(lg)
+    try {
+      const p = L.docPhien(store, k)
+      if (p) {
+        L.luuPhien(store, k, { ...p, lang: lg })
+        setBoNhoDay(L.coBanTam(store, k))
+      }
+    } catch (e) {
+      baoLoi(e)
+    }
+    if (!bo || !hoSo) return
+    const lan = ++lanDoiNgonNgu.current
+    const r = await taiCauHoi(hoSo, lg)
+    // bam doi ngon ngu lien tiep: chi ap ket qua cua lan bam cuoi
+    if (!r.ok || lan !== lanDoiNgonNgu.current) return
+    const cur = moiNhat.current
+    const d = L.doiNgonNgu(cur.steps, cur.viTri, r.data.questions, cur.answers)
+    setBo(r.data)
+    datBuoc({ steps: d.steps, viTri: d.viTri })
+  }
+
+  let than
+  if (man === 'tai') {
+    than = <p className="ks-giua">{t('dang_tai')}</p>
+  } else if (man === 'loi') {
+    than = (
+      <div className="ks-the">
+        <p className="ks-loi">{t(loi || 'loi_mat_mang')}</p>
+        {loi !== 'loi_thieu_k' && <button type="button" className="ks-nut ks-chinh" onClick={khoiDong}>{t('thu_lai')}</button>}
+      </div>
+    )
+  } else if (man === 'ho-so') {
+    than = <ManHoSo dm={dm} lang={lang} t={t} onBatDau={batDau} dangGui={dangGui} loi={loi} />
+  } else if (man === 'xong') {
+    than = (
+      <div className="ks-the ks-giua">
+        <h2 className="ks-cau">{t('cam_on_tieu_de')}</h2>
+        <p>{t('cam_on')}</p>
+        <button type="button" className="ks-nut" onClick={() => { datBuoc({ viTri: 0 }); setMan('cau') }}>{t('sua_lai')}</button>
+      </div>
+    )
+  } else {
+    const s = steps[viTri]
+    const td = L.tienDo(steps, answers, bo.so_giay)
+    const khoi = (bo.blocks || []).find((b) => b.id === s.q.block)
+    than = (
+      <>
+        <div className="ks-tiendo" aria-label={t('cau_x_y', { a: viTri + 1, b: td.tong })}>
+          <div className="ks-thanh"><div style={{ width: td.phanTram + '%' }} /></div>
+          <div className="ks-dem">
+            <span>{t('cau_x_y', { a: viTri + 1, b: td.tong })}</span>
+            {td.phut > 0 && <span>{t('con_phut', { n: td.phut })}</span>}
+          </div>
+        </div>
+        {khoi && khoi.label && <p className="ks-khoi">{khoi.label}</p>}
+        <ManCau key={s.key} step={s} questions={bo.questions} dapAn={answers[s.key]} lang={lang} dm={dm} t={t}
+          onTraLoi={traLoi} />
+        {viTri > 0 && (
+          <button type="button" className="ks-nut ks-phu" onClick={() => datBuoc({ viTri: viTri - 1 })}>{t('quay_lai')}</button>
+        )}
+      </>
+    )
+  }
+
+  return (
+    <div className="ks-trang">
+      <header className="ks-dau">
+        <h1>{t('tieu_de')}</h1>
+        <ChonNgonNgu lang={lang} onDoi={doiNgonNgu} t={t} />
+      </header>
+      {choGui > 0 && <p className="ks-canh">{t('cho_mang', { n: choGui })}</p>}
+      {loiLuu && <p className="ks-loi">{t('loi_luu', { s: loiLuu })}</p>}
+      {boNhoDay && <p className="ks-loi">{t('bo_nho_day')}</p>}
+      <main>{than}</main>
+    </div>
+  )
+}

@@ -19,11 +19,17 @@ cua cau da bi bo khoi top3 (cung mot cau lenh).
 --- Mau cho B46 -----------------------------------------------------------------------------------------------
 GET /health -> {"ok": true, "version": 1}
 
+GET /danh-muc?k=<link_key>   (B46, man 1 — can k dung nhu moi duong khac, co gioi han tan suat)
+  -> {"langs": ["vi", "en", "ko"],
+      "job_titles": [{"id": "Line Leader", "vi": "Tổ trưởng chuyền", "en": "...", "ko": "..."}, ...],
+      "levels": [...], "factories": [...],            (cung dang, du ca 3 ngon ngu: doi ngon ngu khong goi lai)
+      "need3_prompt": {"vi": "Anh/chị có cần hỏi Sun câu này không?", "en": "...", "ko": "..."}}
+
 GET /cau-hoi?k=<link_key>&job_title=Line%20Leader&level=Staff&lang=vi&product=chatbox_ai
   -> {"product": "chatbox_ai", "lang": "vi", "so_cau": 21, "so_giay": 415,
       "blocks": [{"id": 2, "label": "..."}, {"id": 1, ...}, {"id": 4, ...}],
       "questions": [
-        {"id": "K2-SX-01", "block": 2, "type": "need3", "text": "...", "source": "SX-01",
+        {"id": "K2-SX-01", "block": 2, "type": "need3", "text": "...", "prompt": "<loi dan need3>", "source": "SX-01",
          "options": [{"id": "rat_can", "label": "Rất cần"}, ...], "repeat_for": null, "options_from": null,
          "multi": false, "required": true},
         {"id": "K2-TOP3", "type": "pick3", "options_from": "need3_da_hien", "options": [], ...},
@@ -55,6 +61,15 @@ GET /xuat.csv?round_id=<tuy chon>   Authorization: Bearer <KHAOSAT_ADMIN_TOKEN>
   -> text/csv UTF-8 co BOM (Excel mo dung tieng Viet/Han); khong co token nguoi tra loi; o bat dau = + - @ co ' dau
 GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
   Khong co header -> 401; token sai -> 403; KHAOSAT_ADMIN_TOKEN chua dat -> 503.
+
+--- Chuyen giao cho B47 (giao dien B46: Frontend/src/khaosat, build ra Frontend/dist-khaosat) -----------------
+  * Build: `npm ci && npm run build:khaosat` trong Frontend/ (vite.khaosat.config.js). Dockerfile cua container khao
+    sat can mot stage node chay dung lenh nay roi COPY Frontend/dist-khaosat vao image; KHONG dung chung
+    `npm run build` / dist cua sun_frontend.
+  * Phuc vu: mount StaticFiles(directory=".../dist-khaosat", html=True) SAU khi dang ky moi route API tren
+    (app.mount("/", ...) dat truoc se nuot /cau-hoi, /tra-loi ...). Giao dien goi API bang duong dan TUONG DOI
+    ("cau-hoi?..."), tai san cung tuong doi (base './') -> chay duoc ca o goc lan sau reverse proxy /khaosat/.
+  * Link gui nguoi tra loi: <goc>/?k=<link_key>. Token chi nam trong localStorage cua may do, khong nam tren URL.
 """
 import csv
 import hmac
@@ -362,6 +377,25 @@ def tao_app(data=None, dsn=None, rate_limit=None):
     @app.get("/health")
     def health():
         return {"ok": True, "version": meta.get("version")}
+
+    def _nhan3(items):
+        return [{"id": x["id"], **{lang: x.get(lang) for lang in ch.LANGS}} for x in items]
+
+    # Man 1 cua giao dien doi ngon ngu tai cho (chua co token) -> tra du ca 3 nhan mot lan
+    danh_muc_body = {"langs": list(ch.LANGS), "job_titles": _nhan3(meta["job_titles"]),
+                     "levels": _nhan3(meta["levels"]), "factories": _nhan3(meta["factories"]),
+                     "need3_prompt": {lang: meta["answer_types"]["need3"]["prompt"].get(lang) for lang in ch.LANGS}}
+
+    @app.get("/danh-muc")
+    @lim.limit(rl)
+    def danh_muc(request: Request, k: str = ""):
+        # van doi link_key: khong cho nguoi ngoai do danh sach chuc vu cua nha may
+        conn = _conn()
+        try:
+            _vong(conn, k)
+        finally:
+            conn.close()
+        return danh_muc_body
 
     @app.get("/cau-hoi")
     @lim.limit(rl)

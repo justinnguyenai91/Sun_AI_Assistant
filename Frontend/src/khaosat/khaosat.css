@@ -1,0 +1,241 @@
+/* Khao sat Sun (B46): mobile-first, nut to, khong font ngoai (khong goi mang ngoai) */
+:root {
+  --ks-nen: #f5f6f8;
+  --ks-the: #ffffff;
+  --ks-chu: #1c2430;
+  --ks-mo: #5b6675;
+  --ks-vien: #d5dae1;
+  --ks-chinh: #1f6feb;
+  --ks-chon: #e3eeff;
+  --ks-loi: #b42318;
+  --ks-canh: #8a5a00;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ks-nen);
+  color: var(--ks-chu);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-size: 17px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+
+.ks-trang {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px 14px 40px;
+}
+
+.ks-dau {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ks-dau h1 {
+  font-size: 19px;
+  margin: 0;
+}
+
+.ks-ngonngu {
+  display: flex;
+  gap: 4px;
+}
+
+.ks-lg {
+  min-width: 44px;
+  min-height: 40px;
+  border: 1px solid var(--ks-vien);
+  border-radius: 8px;
+  background: var(--ks-the);
+  color: var(--ks-chu);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ks-lg.ks-chon {
+  border-color: var(--ks-chinh);
+  background: var(--ks-chinh);
+  color: #fff;
+}
+
+.ks-the {
+  background: var(--ks-the);
+  border: 1px solid var(--ks-vien);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ks-gioithieu {
+  margin: 0 0 4px;
+  color: var(--ks-mo);
+}
+
+.ks-nhan {
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+.ks-o {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--ks-vien);
+  border-radius: 10px;
+  font: inherit;
+  background: #fff;
+  color: inherit;
+}
+
+.ks-van {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.ks-luoi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ks-cot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ks-hang {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.ks-nut {
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 1px solid var(--ks-vien);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ks-chu);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ks-nut:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ks-lua.ks-chon {
+  border: 2px solid var(--ks-chinh);
+  background: var(--ks-chon);
+  font-weight: 600;
+}
+
+.ks-chinh {
+  margin-top: 8px;
+  background: var(--ks-chinh);
+  border-color: var(--ks-chinh);
+  color: #fff;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ks-phu {
+  margin-top: 12px;
+  width: 100%;
+  text-align: center;
+  background: transparent;
+  color: var(--ks-mo);
+}
+
+.ks-tiendo {
+  margin-bottom: 10px;
+}
+
+.ks-thanh {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ks-vien);
+  overflow: hidden;
+}
+
+.ks-thanh > div {
+  height: 100%;
+  background: var(--ks-chinh);
+  transition: width 0.2s;
+}
+
+.ks-dem {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--ks-mo);
+  margin-top: 4px;
+}
+
+.ks-khoi {
+  font-size: 14px;
+  color: var(--ks-mo);
+  margin: 0 0 8px;
+}
+
+.ks-loidan {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ks-mo);
+}
+
+.ks-cau {
+  font-size: 20px;
+  margin: 0 0 6px;
+}
+
+.ks-mau {
+  font-style: italic;
+}
+
+.ks-item blockquote {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--ks-chinh);
+  background: var(--ks-nen);
+  border-radius: 6px;
+}
+
+.ks-goiy {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ks-mo);
+}
+
+.ks-loi {
+  color: var(--ks-loi);
+  margin: 0 0 8px;
+}
+
+.ks-canh {
+  color: var(--ks-canh);
+  background: #fff4dc;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.ks-giua {
+  text-align: center;
+}

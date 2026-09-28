@@ -5,7 +5,8 @@
   validate(data, doc_codes=None)   -> list loi (rong = dat), khong bao gio nem; doc_codes tu codes_from_doc()
   check_raw(text)                  -> list loi cua van ban YAML (YAML hong, anchor/alias, khoa trung)
   count_for(job_title, level, product, data=None) -> (so cau, so giay) nguoi do phai tra loi
-  danh_sach(data, job_title, level, product, lang) -> cau hien cho nguoi do, khoi 2 -> 1 -> 4, nhan dung ngon ngu
+  danh_sach(data, job_title, level, product, lang) -> cau hien cho nguoi do, khoi 2 -> 1 -> 4, nhan dung ngon ngu;
+                                     cau need3 kem "prompt" (loi dan meta.answer_types.need3.prompt)
   codes_from_doc(path=None)        -> {"SX": ["SX-01", ...], ...} doc tu docs/cau-hoi-theo-vai-tro.md
 
 Luat loc (B45/B46 phai dung dung luat nay, vi gioi han 25 cau / 600 s duoc kiem theo no):
@@ -160,6 +161,7 @@ def danh_sach(data, job_title, level, product, lang):
     need3 khong khai options rieng."""
     types = (data.get("meta") or {}).get("answer_types") or {}
     need3 = [_nhan(o, lang) for o in (types.get("need3") or {}).get("options") or []]
+    prompt = ((types.get("need3") or {}).get("prompt") or {}).get(lang)
     qs = questions_for(data, job_title, level, product)
     qs = sorted(qs, key=lambda q: THU_TU_KHOI.index(q["block"]) if q.get("block") in THU_TU_KHOI
                 else len(THU_TU_KHOI))
@@ -172,6 +174,8 @@ def danh_sach(data, job_title, level, product, lang):
             "block": q.get("block"),
             "type": t,
             "text": q.get(lang),
+            # loi dan chung cua need3 (B44b); cau khac None
+            "prompt": prompt if t == "need3" else None,
             "source": q.get("source"),
             "options": opts,
             "repeat_for": q.get("repeat_for"),
@@ -273,6 +277,14 @@ def _v_meta(meta, ctx, loi):
             loi.append("meta.answer_types.%s: seconds phai la so nguyen > 0" % t)
     need3 = types.get("need3")
     _check_options(need3.get("options") if isinstance(need3, dict) else None, "meta.answer_types.need3", loi)
+    # Thieu loi dan thi cau need3 hien tran "Ca nay chuyen CA01 ra bao nhieu?" — nguoi tra loi tuong Sun dang hoi
+    # ho va tra loi con so thay vi danh gia co can hay khong
+    if isinstance(need3, dict):
+        pr = need3.get("prompt")
+        if not isinstance(pr, dict):
+            loi.append("meta.answer_types.need3: thieu prompt (vi/en/ko)")
+        else:
+            _check_langs(pr, "meta.answer_types.need3.prompt", loi)
 
     sr = meta.get("source_roles")
     if not isinstance(sr, dict):
