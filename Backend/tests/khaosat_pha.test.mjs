@@ -558,3 +558,52 @@ test('B49b v2: cung token, khoa cu khong hang doi -> xoa khoa cu, khoa vong giu 
   assert.deepEqual(ids(st, 'r7'), ['A=rat_can'])
   assert.equal(L.docPhien(st, 'linkCu'), null)
 })
+
+// ---------------------------------------------------------------- B49b vong 3 (tester): 3d4bb8b
+test('B49b v3: day o buoc ghi phien, App gui mot phan hang doi r7, tai lai -> khong mat cau chua gui', () => {
+  const m = new Map()
+  const st = boNhoChung(m)
+  napCu(st)
+  const goc = st.setItem
+  st.setItem = (k, v) => (k.startsWith('khaosat:phien:') ? quota() : goc(k, v))
+  assert.throws(() => L.chuyenPhienCu(st, 'linkCu', 7))
+  // trong phien do App da gui A (bo khoi hang doi r7), B con cho
+  L.locHangDoi(st, 'r7', (b) => b.question_id !== 'A')
+  st.setItem = goc
+  const st2 = boNhoChung(m)
+  assert.equal(L.chuyenPhienCu(st2, 'linkCu', 7), true)
+  const l = ids(st2, 'r7')
+  assert.ok(l.includes('B=khong_can'), 'B chua gui bi mat: ' + l)
+  // A gui lai cung gia tri, cung token -> upsert vo hai; khong co ban nao khac gia tri cu
+  assert.ok(l.every((x) => ['A=rat_can', 'B=khong_can'].includes(x)))
+  assert.equal(L.docPhien(st2, 'linkCu'), null)
+})
+
+test('B49b v3: cung token, khoa cu co hang doi -> van xoa khoa cu (khong de rac), khoa vong khong doi', () => {
+  const st = boNho()
+  napCu(st)
+  L.luuPhien(st, 'r7', { token: 'tok', lang: 'vi' })
+  L.themHangDoi(st, 'r7', { token: 'tok', question_id: 'A', item: '', value: 'co_thi_tot' })
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 7), true)
+  assert.deepEqual(ids(st, 'r7'), ['A=co_thi_tot'])
+  assert.equal(st.m.has('khaosat:hangdoi:linkCu'), false)
+  assert.equal(st.m.has('khaosat:phien:linkCu'), false)
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 7), false)
+})
+
+test('B49b v3: phien khoa vong JSON hong -> coi nhu chua co, chuyen phien cu vao (ghi de rac)', () => {
+  const st = boNho()
+  napCu(st)
+  st.setItem('khaosat:phien:r7', '{rac')
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 7), true)
+  assert.equal(L.docPhien(st, 'r7').token, 'tok')
+  assert.deepEqual(ids(st, 'r7'), ['A=rat_can', 'B=khong_can'])
+})
+
+test('B49b v3: khoa cu hang doi rong, khoa vong co hang doi mo coi (khong phien) -> giu hang doi khoa vong', () => {
+  const st = boNho()
+  L.luuPhien(st, 'linkCu', { token: 'tok', lang: 'vi' })
+  L.themHangDoi(st, 'r7', { token: 'tok', question_id: 'A', item: '', value: 'rat_can' })
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 7), true)
+  assert.deepEqual(ids(st, 'r7'), ['A=rat_can'])
+})
