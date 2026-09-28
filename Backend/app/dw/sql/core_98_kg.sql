@@ -22,6 +22,8 @@
 --        duoc tao) giu nguyen tu raw, --check chi dem.
 --    dte_log cua MES ghi gio dia phuong (cung dong ho i_scan_time: do 27/09 lech 0 gio, ca dem sau 0h tinh ngay truoc)
 --    -> ::date thang, khong +7 gio.
+--  * B37: canh MUC NGAY (build_core.KG_REL_DAILY, hien chi po_quet_tram) do core_98_kg_n1.sql chen vao bang nay SAU
+--    file nay: mot canh moi (po, tram, ngay, ca, shift_defaulted), first_date = last_date = ngay, shift NOT NULL.
 
 -- Nut. Cay to chuc doc thang public.t_md_* (chi id / ma / ten / trang thai — t_md_factory con co thue, dien thoai,
 -- dia chi: khong lay); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
@@ -88,7 +90,11 @@ SELECT :'factory'::text   AS factory,
        e.first_date,
        e.last_date,
        e.time_kind,
-       e.bom_level
+       e.bom_level,
+       -- B37: ca cua canh muc ngay (po_quet_tram, core_98_kg_n1.sql chen sau). Rel danh muc / PO / NCC khong co ca:
+       -- NULL o CA HAI cot (--check SAI neu rel khong theo ngay mang ca)
+       NULL::text         AS shift,
+       NULL::boolean      AS shift_defaulted
 FROM (
     -- Cay to chuc: moi con noi duoc cha dung mot canh 'chua' (cha chua con), noi theo (id, *_factory_code).
     -- Hieu luc: first = ngay tao muon hon cua hai dau (canh khong the co truoc ca hai nut). Gioi han: dte_log_i la ngay

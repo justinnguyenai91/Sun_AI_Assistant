@@ -139,6 +139,8 @@ UNIT = [
     ("Graph danh mục (B06) — tester: dữ liệu bẩn, đột biến SQL, đi vòng BOM", ["tests/test_build_core_kg_pha.py"], "nang"),
     ("Mốc thời gian cạnh graph (B36) — tester: cha xoá/con đổi cha, PO không kế hoạch, valid_from rác, hai nhà máy",
      ["tests/test_tester_b36.py"], "nang"),
+    ("Cạnh lượt quét po_quet_tram (B37) — tester: PO số lệnh NULL khác nhà máy, trạm/PO xoá, qua đêm 31/12, ca lạ, go-live, +10k cạnh",
+     ["tests/test_tester_b37.py"], "nang"),
     ("Kiểm khớp kho–API 20 câu (check_api)", ["tests/test_check_api.py"], "docker"),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
     ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
