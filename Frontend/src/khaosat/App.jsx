@@ -26,12 +26,6 @@ function guiTraLoi(body) {
   return goi('tra-loi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 }
 
-function chiTiet(r) {
-  const d = r.data && r.data.detail
-  if (typeof d === 'string') return d
-  return String(r.status || '')
-}
-
 function NutLua({ chon, onClick, children }) {
   return (
     <button type="button" className={'ks-nut ks-lua' + (chon ? ' ks-chon' : '')} aria-pressed={!!chon} onClick={onClick}>
@@ -87,7 +81,7 @@ function ManHoSo({ dm, lang, t, onBatDau, dangGui, loi }) {
           <NutLua key={x.id} chon={factory === x.id} onClick={() => setFactory(x.id)}>{L.nhan(x, lang)}</NutLua>
         ))}
       </div>
-      {loi && <p className="ks-loi">{loi}</p>}
+      {loi && <p className="ks-loi">{t(loi)}</p>}
       <button type="submit" className="ks-nut ks-chinh" disabled={!du || dangGui}>
         {dangGui ? t('dang_tai') : t('bat_dau')}
       </button>
@@ -182,6 +176,7 @@ export default function App() {
     return L.LANGS.includes(nav) ? nav : 'vi'
   })
   const [man, setMan] = useState('tai')
+  // loi / loiLuu chi giu KHOA chu.json (L.khoaLoi), dich luc hien: doi ngon ngu khi dang bao loi van dung ngon ngu
   const [loi, setLoi] = useState('')
   const [dm, setDm] = useState(null)
   const [token, setToken] = useState('')
@@ -212,7 +207,7 @@ export default function App() {
   // dung, chuoi van song cho cac lan luu sau
   const baoLoi = useCallback((e) => {
     if (e && e.name === 'QuotaExceededError') setBoNhoDay(true)
-    else setLoiLuu(String((e && e.message) || e))
+    else setLoiLuu('loi_luu')
   }, [])
 
   const noiChuoi = useCallback((fn) => {
@@ -235,7 +230,7 @@ export default function App() {
   const vaoKhaoSat = useCallback(async (tok, hs, lg, ans) => {
     const r = await taiCauHoi(hs, lg)
     if (!r.ok) {
-      setLoi(r.status === 403 ? 'loi_link_sai' : 'loi_mat_mang')
+      setLoi(L.khoaLoi(r, 'loi_mat_mang'))
       setMan('loi')
       return
     }
@@ -259,7 +254,7 @@ export default function App() {
     setLoi('')
     const r = await goi(`danh-muc?k=${enc(k)}`)
     if (!r.ok) {
-      setLoi(r.status === 403 ? 'loi_link_sai' : 'loi_mat_mang')
+      setLoi(L.khoaLoi(r, 'loi_mat_mang'))
       setMan('loi')
       return
     }
@@ -279,7 +274,7 @@ export default function App() {
         L.xoaPhien(store, k)
         setChoGui(0)
       } else {
-        setLoi('loi_mat_mang')
+        setLoi(L.khoaLoi(b, 'loi_mat_mang'))
         setMan('loi')
         return
       }
@@ -295,7 +290,7 @@ export default function App() {
     if (!k || !L.docHangDoi(store, k).length) return
     const r = await L.guiHangDoi(store, k, guiTraLoi)
     setChoGui(r.con)
-    if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+    if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
   }), [k, noiChuoi])
 
   useEffect(() => {
@@ -318,7 +313,7 @@ export default function App() {
       L.themHangDoi(store, k, body, pick3Id.current)
       const r = await L.guiHangDoi(store, k, guiTraLoi)
       setChoGui(r.con)
-      if (r.boQua.length) setLoiLuu(String(r.boQua[0].status))
+      if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
       return
     }
     const r = await guiTraLoi(body)
@@ -326,7 +321,7 @@ export default function App() {
     if (L.nenGuiLai(r)) {
       setChoGui(L.themHangDoi(store, k, body, pick3Id.current))
     } else {
-      setLoiLuu(chiTiet(r))
+      setLoiLuu(L.khoaLoi(r, 'loi_luu'))
     }
   }), [k, noiChuoi])
 
@@ -342,7 +337,7 @@ export default function App() {
         setLoi('loi_link_sai')
         setMan('loi')
       } else {
-        setLoi(r.loiMang ? t('loi_mat_mang') : t('loi_bat_dau', { s: chiTiet(r) }))
+        setLoi(L.khoaLoi(r, 'loi_bat_dau'))
       }
       return
     }
@@ -454,7 +449,7 @@ export default function App() {
         <ChonNgonNgu lang={lang} onDoi={doiNgonNgu} t={t} />
       </header>
       {choGui > 0 && <p className="ks-canh">{t('cho_mang', { n: choGui })}</p>}
-      {loiLuu && <p className="ks-loi">{t('loi_luu', { s: loiLuu })}</p>}
+      {loiLuu && <p className="ks-loi">{t(loiLuu)}</p>}
       {boNhoDay && <p className="ks-loi">{t('bo_nho_day')}</p>}
       <main>{than}</main>
     </div>

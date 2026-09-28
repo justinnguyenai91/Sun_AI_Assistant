@@ -89,6 +89,29 @@ services:
       timeout: 5s
       retries: 5
 
+  # B47: khao sat nguoi dung — API Khaosat/api.py + giao dien build:khaosat trong MOT container (docs/khao-sat.md).
+  # Cong 18082 chu SP duyet 27/09. Noi sun_postgres qua mang noi bo compose (KHAOSAT_DATABASE_URL trong
+  # .env.khaosat, host sun_postgres:5432) — khong publish them cong DB. KHONG depends_on: `up khaosat` khong duoc keo
+  # theo tao lai postgres/redis. Luon: docker compose -p sun up -d --no-deps khaosat
+  khaosat:
+    build:
+      context: .
+      dockerfile: Khaosat/Dockerfile
+    image: dthausdockerhub/aichatbox:sun-khaosat
+    container_name: sun_khaosat
+    ports:
+      - "18082:18082"
+    env_file:
+      - ./Backend/.env.khaosat
+    restart: unless-stopped
+    logging: *sun-logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18082/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   redis_data:
   postgres_data:

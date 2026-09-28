@@ -87,6 +87,9 @@ UNIT = [
     ("API khảo sát Khaosat/api.py (B45)", ["tests/test_khaosat_api.py"], "docker"),
     # ~15 s: tester B45 — SQLi, unicode/NUL/surrogate, body lon, vong dong, doi top3 (container tam rieng)
     ("API khảo sát — thử phá (B45)", ["tests/test_khaosat_api_pha.py"], "docker"),
+    # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
+    # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
+    ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan

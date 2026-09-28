@@ -1,0 +1,12 @@
+# Chi dung cho build co context la GOC repo = service khaosat (Khaosat/Dockerfile, B47).
+# backend (context ./Backend) va frontend (context ./Frontend) co context rieng -> file nay khong anh huong.
+# Danh sach trang: goc repo co _data/ (backup nhieu GB), Backend/.env.* (khoa that), node_modules -> mac dinh loai het.
+*
+!Khaosat
+!Frontend/package.json
+!Frontend/package-lock.json
+!Frontend/vite.khaosat.config.js
+!Frontend/src/khaosat
+**/__pycache__
+**/*.pyc
+Frontend/src/khaosat/*.test.mjs

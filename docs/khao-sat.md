@@ -1,0 +1,96 @@
+# Khảo sát người dùng Sun — vận hành container `sun_khaosat` (B47)
+
+Một container phục vụ cả API (`Khaosat/api.py`) lẫn giao diện (bản build `Frontend/src/khaosat`). Dữ liệu nằm trong schema `khaosat` của `sun_postgres` (không dùng `sun_dw`).
+
+| Mục | Giá trị |
+|---|---|
+| Service compose | `khaosat` → container `sun_khaosat`, image `dthausdockerhub/aichatbox:sun-khaosat` |
+| Cổng | **18082** (chủ SP duyệt 27/09) — `18082:18082` |
+| Kiểm sống | `GET /health` → `{"ok": true, "version": 1}` (healthcheck compose 30 s/lần) |
+| Link người trả lời | `http://113.161.32.179:18082/?k=<link_key>` (sau này: `https://khaosat.dthaus.ai/?k=<link_key>` — DNS + vhost chủ SP tự làm) |
+| Cấu hình | `Backend/.env.khaosat` — **không commit** (đã nằm trong `.gitignore`) |
+| Log | stdout → `docker logs sun_khaosat` (json-file 50 MB × 3). Log truy cập **đã bỏ query string**: không có `k=` hay `token=` |
+
+## 1. File cấu hình `Backend/.env.khaosat`
+
+```
+KHAOSAT_DATABASE_URL=postgresql://<POSTGRES_USER>:<POSTGRES_PASSWORD>@sun_postgres:5432/<POSTGRES_DB>
+KHAOSAT_ADMIN_TOKEN=<chuỗi ngẫu nhiên dài, ví dụ: python3 -c "import secrets; print(secrets.token_urlsafe(32))">
+# KHAOSAT_RATE_LIMIT=300          # request / phút / IP, mặc định 300
+# FORWARDED_ALLOW_IPS=<IP proxy>  # chỉ khi có reverse proxy phía trước — xem mục 6
+```
+
+- `sun_postgres:5432` là tên container trong mạng nội bộ của compose (`-p sun`) — **không** mở thêm cổng DB nào.
+- `KHAOSAT_ADMIN_TOKEN` chỉ nằm trong file này trên server 113. Ai có token là tải được toàn bộ câu trả lời (tên người trả lời có trong file xuất) → không dán vào chat/Zalo/BACKLOG, không đưa vào link.
+- Thiếu file này thì mọi lệnh `docker compose` của project `sun` đều báo lỗi `env file ... not found` (giống `.env.dw`) → tạo file **trước** khi gộp nhánh B47 lên thư mục chạy thật.
+- Thiếu `KHAOSAT_DATABASE_URL`: API chạy, `/health` vẫn OK nhưng mọi đường cần DB trả 503. Thiếu `KHAOSAT_ADMIN_TOKEN`: `/xuat.*` trả 503 (không bao giờ mở tự do).
+
+## 2. Build và chạy
+
+Luôn ghi tên service, luôn `-p sun`, luôn `--no-deps` (service không `depends_on` nhưng giữ thói quen: `up` không được kéo theo tạo lại `sun_postgres`/`sun_redis`).
+
+```bash
+cd /home/sun_agent/sun
+docker compose -p sun build khaosat
+docker compose -p sun up -d --no-deps khaosat
+docker compose -p sun ps khaosat            # STATUS phải là (healthy) sau ~10-40 s
+curl -s http://127.0.0.1:18082/health       # {"ok":true,"version":1}
+```
+
+Cập nhật sau khi sửa `Khaosat/cau-hoi.yaml` hoặc giao diện: chạy lại hai lệnh `build` + `up -d --no-deps khaosat`. YAML lỗi → container không lên (uvicorn thoát, xem `docker logs sun_khaosat`) — bộ câu hỏi cũ không bị phục vụ nửa vời.
+
+Image: stage 1 `node:18` chạy `npm ci && npm run build:khaosat` (Vite 7 in cảnh báo "Node.js 20.19+" nhưng vẫn build được — đổi image node là việc phải hỏi chủ SP); stage 2 `python:3.11-slim` + `Khaosat/requirements.txt` (cùng phiên bản ghim với `Backend/requirements.txt`), chạy bằng user không phải root. Context build là gốc repo nhưng `.dockerignore` gốc là danh sách trắng: chỉ `Khaosat/` và phần `Frontend/` cần cho `build:khaosat` được gửi vào (không `_data/`, không `Backend/.env.*`).
+
+## 3. Tạo schema (một lần, chạy lại vô hại)
+
+```bash
+docker exec sun_khaosat python -m Khaosat.quan_tri tao-schema
+```
+
+`CREATE ... IF NOT EXISTS` — chạy lại không mất dữ liệu. API không tự tạo bảng.
+
+## 4. Mở / xem / đóng vòng
+
+```bash
+docker exec sun_khaosat python -m Khaosat.quan_tri mo-vong vong-1   # in link_key + link
+docker exec sun_khaosat python -m Khaosat.quan_tri ds-vong          # id, tên, mở/đóng lúc, số người, link_key
+docker exec sun_khaosat python -m Khaosat.quan_tri dong-vong <id>   # link cũ trả 403 ngay
+```
+
+- `mo-vong` với tên đã có một vòng **đang mở** → in lại `link_key` cũ, không tạo vòng thứ hai (hai link cùng tên vòng làm bài tách đôi). Vòng cùng tên đã đóng → tạo vòng mới, key mới.
+- `link_key` là mật khẩu của vòng: ai có link là vào làm được. Gửi link qua kênh nội bộ.
+- Token của từng người trả lời chỉ nằm trong localStorage trên máy người đó (không trên URL, không trong file xuất, không trong log truy cập).
+
+## 5. Xuất kết quả
+
+```bash
+cd /home/sun_agent/sun
+TOKEN=$(grep '^KHAOSAT_ADMIN_TOKEN=' Backend/.env.khaosat | cut -d= -f2-)
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:18082/xuat.csv?round_id=<id>" -o khaosat-vong-<id>.csv
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:18082/xuat.json?round_id=<id>"
+```
+
+CSV UTF-8 có BOM (Excel mở đúng tiếng Việt/Hàn), mỗi câu trả lời một dòng; người đã vào mà chưa trả lời câu nào vẫn có một dòng (để đếm người bỏ giữa chừng). Không có cột token, email, SĐT. Bỏ `round_id` = mọi vòng. Không header → 401, token sai → 403.
+
+Gọi từ chính server (127.0.0.1) để token không đi qua mạng ngoài.
+
+## 6. Giới hạn tần suất và reverse proxy (`FORWARDED_ALLOW_IPS`)
+
+Giới hạn `KHAOSAT_RATE_LIMIT` (mặc định 300 request/phút) tính **theo IP** mà uvicorn thấy (`request.client`).
+
+- **Vòng 1 — truy cập thẳng cổng 18082:** IP thật của từng người → không cần cấu hình gì.
+- **Khi có `nginx-reverse-proxy` phía trước** (`khaosat.dthaus.ai`): mọi request đến từ IP của proxy → cả nhà máy chung một hạn mức 300/phút. Khi đó thêm vào `.env.khaosat`:
+  ```
+  FORWARDED_ALLOW_IPS=<IP của nginx-reverse-proxy nhìn từ sun_khaosat>
+  ```
+  uvicorn chỉ tin `X-Forwarded-For` từ đúng IP đó và thay `request.client` bằng IP người dùng. Proxy phải đặt `X-Forwarded-For` (vhost nginx thường có `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+- **Không bao giờ đặt `FORWARDED_ALLOW_IPS=*`**: cổng 18082 mở thẳng ra ngoài, ai cũng tự gõ `X-Forwarded-For` được để né giới hạn. Cách khác nếu chưa biết IP proxy: nâng `KHAOSAT_RATE_LIMIT` (tính như trần chung).
+
+## 7. Kiểm thử (tầng 1, không tốn quota)
+
+```bash
+cd Backend
+../.venv/bin/python tests/test_khaosat_trien_khai.py   # compose/Dockerfile/.dockerignore, mount giao diện, log bỏ query, quan_tri trên Postgres tạm
+../.venv/bin/python tests/test_khaosat_api.py          # API (Postgres tạm)
+../.venv/bin/python tests/test_khaosat_ui.py           # giao diện (node --test + bản build nếu có)
+```
