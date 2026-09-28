@@ -6,6 +6,8 @@ Tinh (khong docker):
   S2 moi JOIN public.t_md_* cua core_*.sql + nguon nut KG_NODE_SOURCE phai nam trong CATALOG_UNIQUE; bang khac JOIN
      theo khoa chinh (t_label, ...) chi ghi chu (D6-D9 kiem --check van bat)
   S3 KG_REL_N_ROWS dung bang tap KG_REL_DAILY (khong thua, khong thieu); docs nhac du bon rel dung
+  S4 (B38e) moi cho doc public.<bang> cua CATALOG_ROW_FILTER (JOIN / FROM / dau phay) trong core_*.sql va build_core.py
+     phai loc dong chet cua chinh bang do — neu khong, bo loc o phep kiem khoa se giau lap ma JOIN van nhan dong
 
 Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CREATE DATABASE ... TEMPLATE):
   D1 id NULL lap / nha may NULL lap (bo NOT NULL trong DB tam)       -> khong SAI danh muc (JOIN = khong khop NULL)
@@ -17,6 +19,8 @@ Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CR
   D7 t_maintenance_equipment 30 lap       -> --check phai SAI (phieu bao tri nhan dong)
   D8 t_label_detail 9101 lap              -> --check phai SAI
   D9 t_pm_schedule 50 lap                 -> --check phai SAI
+  D10 (B38e) ban chep t_md_uom DELETED trung (id, nha may) dong RUNNING -> khong SAI; fact_stock_move/onhand khong doi
+  D11 (B38e) ban chep t_md_uom i_state NULL (bo NOT NULL trong DB tam)  -> khong SAI (JOIN `<>` cung loai NULL)
 
 Chay: python tests/test_build_core_b39b_tester.py (tu Backend). Container tam xoa dung ten.
 """
@@ -108,6 +112,33 @@ def static():
           "KG_REL_N_ROWS" in doc and all("`%s`" % r in doc for r in bc.KG_REL_LOSS)
           and "sum(minutes) FILTER (WHERE is_valid)" in doc)
 
+    # S4 — cua so = tu cho doc bang toi JOIN ke tiep (dieu kien nam o ON hoac WHERE ngay sau); ma Python giu nguyen
+    # dau nhay / xuong dong giua cac chuoi noi nhau, regex van khop qua do
+    with open(os.path.join(BACKEND, "app", "dw", "build_core.py"), encoding="utf-8") as f:
+        srcs = {"build_core.py": f.read()}
+    # tung file rieng de bao dung so dong (bo chu thich `--` khong doi so dong)
+    srcs.update((n, _sql([n])) for n in sorted(os.listdir(SQL_DIR)) if n.startswith("core_") and n.endswith(".sql"))
+    kw = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "JOIN", "USING", "AS"}
+    for t, filt in bc.CATALOG_ROW_FILTER.items():
+        fm = re.match(r"(\w+) <> '(\w+)'$", filt)
+        check("S4 %s: dieu kien CATALOG_ROW_FILTER dang `cot <> 'GIA_TRI'` (%r)" % (t, filt), fm is not None)
+        if not fm:
+            continue
+        col, val = fm.groups()
+        seen, bad = 0, []
+        for src, txt in srcs.items():
+            for m in re.finditer(r"(?:\bJOIN|\bFROM|,)\s+public\.%s\b[\s\"]*(\w+)?" % t, txt, re.I):
+                al = m.group(1) if m.group(1) and m.group(1).upper() not in kw else None
+                rest = txt[m.end():m.end() + 600]
+                nj = re.search(r"\bJOIN\b", rest, re.I)
+                win = txt[m.start():m.end() + (nj.start() if nj else len(rest))]
+                pre = re.escape(al) + r"\." if al else r"(?<![\w.])"
+                ok = re.search(r"%s%s\s*(?:<>\s*'%s'|NOT\s+IN\s*\(\s*'%s'\s*\))" % (pre, col, val, val), win, re.I)
+                seen += 1
+                if not ok:
+                    bad.append("%s:%d" % (src, txt.count("\n", 0, m.start()) + 1))
+        check("S4 %s: moi cho doc (%d) loc %s (thieu o %s)" % (t, seen, filt, bad), seen >= 5 and not bad)
+
 
 def cat_errs(e):
     return [x for x in e if x.startswith("danh muc raw")]
@@ -140,7 +171,8 @@ def docker_cases():
         e0 = bc.check_db(db0, FAC, st)
         check("D0 DB sach -> --check DAT, catalog_dup rong %s" % e0, e0 == [] and st.get("catalog_dup") == {})
         cnt = lambda db, t: int(q("SELECT count(*) FROM mes_core.%s" % t, db)[0])  # noqa: E731
-        base_n = {t: cnt(db0, t) for t in ("fact_stock_onhand", "fact_maintenance", "dim_org", "fact_defect")}
+        base_n = {t: cnt(db0, t) for t in ("fact_stock_onhand", "fact_maintenance", "dim_org", "fact_defect",
+                                           "fact_stock_move")}
 
         # D1 NULL
         db = fresh()
@@ -227,6 +259,31 @@ def docker_cases():
             nf = cnt(db, fact)
             check("%s %s lap (%s): %s %d -> %d dong; --check phai SAI: %s"
                   % (tag, tbl, where, fact, base_n[fact], nf, e), e != [])
+
+        # D10 / D11 (B38e) dong uom chet trung khoa dong song: JOIN core bo dong chet -> khong nhan dong, khong SAI
+        n_uom = int(q("SELECT count(*) FROM public.t_md_uom WHERE i_state <> 'DELETED'", db0)[0])
+        check("D10/D11 fixture co dong t_md_uom song (%d)" % n_uom, n_uom > 0)
+        for tag, st_sql, pre in (("D10", "'DELETED'", None),
+                                 ("D11", "NULL", "ALTER TABLE public.t_md_uom ALTER COLUMN i_state DROP NOT NULL")):
+            db = fresh()
+            if pre:
+                q(pre, db)
+            q("INSERT INTO public.t_md_uom SELECT * FROM public.t_md_uom WHERE i_state <> 'DELETED'", db)
+            q("UPDATE public.t_md_uom SET i_state = %s WHERE ctid IN (SELECT ctid FROM public.t_md_uom "
+              "ORDER BY ctid DESC LIMIT %d)" % (st_sql, n_uom), db)
+            try:
+                bc.build_db(db, FAC)
+            except bc.CoreError:
+                pass
+            st = {}
+            e = bc.check_db(db, FAC, st)
+            got = {t: cnt(db, t) for t in ("fact_stock_move", "fact_stock_onhand")}
+            exp = {t: base_n[t] for t in got}
+            check("%s t_md_uom ban chep i_state=%s -> --check khong SAI danh muc, catalog_dup rong %s %s"
+                  % (tag, st_sql, cat_errs(e), st.get("catalog_dup")),
+                  cat_errs(e) == [] and st.get("catalog_dup") == {})
+            check("%s --check DAT toan bo %s" % (tag, e), e == [])
+            check("%s fact_stock_move / onhand khong doi %s == %s" % (tag, got, exp), got == exp)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

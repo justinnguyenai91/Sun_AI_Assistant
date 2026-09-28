@@ -7,7 +7,7 @@ Nen _core_base.seed (FAC01): line 1/2 (ca hai ma L01), process 10 -> line 1, 12 
   3202 tram 102                          -> 2/12
 Sua tay bang ket qua (moi lan dung lai):
   3202 line_id=1                         -> SAI kg_edge (noi ghi tram)
-  3202 line_code NULL (fl NULL)          -> SAI (gop x/y lech)
+  3202 line_code NULL (fl NULL)          -> SAI 1 dong kg_edge, vi du co 3202 (B38e; truoc chi gop x/y lech)
   product 2000 MANUAL (tram 100) line_id=2 -> SAI kg_edge (2001 la AUTO, ngoai graph)
   3200 line_id=2 (noi ghi cong doan)     -> kg khong so, nhung _check_defect_line phai SAI
 B39b (gop B38d):
@@ -20,6 +20,7 @@ Chay: python tests/test_build_core_defect_tram_pha2.py (tu Backend). Container t
 import io
 import logging
 import os
+import re
 import secrets
 import sys
 
@@ -103,8 +104,13 @@ def run():
         W = "UPDATE mes_core.fact_defect SET %s WHERE source_table = '%s' AND src_id = %d"
         tampered("3202 (tram 102, chuyen 2) ve chuyen 1", W % ("line_id = 1", "t_part_defect", 3202),
                  ["kg_edge: 1 dong fact_defect co chuyen KHAC"])
-        tampered("3202 line_code NULL (fl NULL)", W % ("line_code = NULL", "t_part_defect", 3202),
-                 ["kg_edge: 0 dong fact_defect co chuyen KHAC"])
+        # B38e: fl NULL la lech — dem 1 dong va vi du phai chi ra 3202 (truoc day `fl <> pl` bo sot ca hai)
+        q(W % ("line_code = NULL", "t_part_defect", 3202))
+        e = [x for x in bc.check_db(DB, FAC) if x.startswith("kg_edge: ")]
+        check("3202 line_code NULL (fl NULL) -> --check SAI 1 dong, vi du co 3202 %s" % e,
+              len(e) == 1 and e[0].startswith("kg_edge: 1 dong fact_defect co chuyen KHAC")
+              and re.search(r"\(vd [^)]*t_part_defect:3202:", e[0]) is not None)
+        bc.build_db(DB, FAC)
         tampered("product 2000 MANUAL (tram 100, chuyen 1) sang chuyen 2", W % ("line_id = 2", "t_process_defect", 2000),
                  ["kg_edge: 1 dong fact_defect co chuyen KHAC"])
         tampered("3200 (noi ghi cong doan) doi chuyen 2", W % ("line_id = 2", "t_part_defect", 3200),
