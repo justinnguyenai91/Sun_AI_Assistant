@@ -13,8 +13,8 @@ Luat (chu san pham duyet 28/09, docs/kho-du-lieu-MES.md muc "Du lieu may"):
     LIVE[nguon] (ban DJVN chua ca ban chep cu cua FAC01, xem muc 1 tai lieu).
   * Thang hien tai + thang truoc (theo ngay cua file backup) LUON nap lai: MES van ghi them. Thang da dong chi nap lai
     khi VAN TAY (so dong + sha256 cua cac dong COPY, ca nha may khac) khac lan nap truoc.
-  * serial_no giu NGUYEN. serial_nhan: DJVN cat tien to ma nhan (SERIAL_RX) — nhieu serial dinh them ma khach sau ma
-    nhan; khong khop mau thi giu nguyen. TMS chua do (chua co file) -> giu nguyen.
+  * serial_no giu NGUYEN, la khoa noi sang t_label.label_no (khong co cot serial cat tien to — dieu phoi bo 28/09 vi
+    t_label luu nguyen chuoi dai).
   * value_num = value khi la so thap phan ASCII (NUM_RX), khong thi NULL. thoi_gian_vn = interface_time (UTC) doi sang
     gio VN; ngay_vn = interface_date (DA la ngay VN: do DJVN 28/09, moi dong khop ngay VN cua interface_time).
 
@@ -80,12 +80,8 @@ SRC_COLS = (
 )
 SRC_COL_NAMES = tuple(c for c, _ in SRC_COLS)
 
-# Mau ma nhan DJVN (t_label): nha may + loai + 10 so + 4 ky tu + -3 so- + 16 so. Serial dai hon = ma nhan + ma khach
-# dinh lien (do 28/09) -> lay tien to. Khong co dau \ nao: SQL va regex Python dung chung mot chuoi.
-SERIAL_RX = {"DJVN": "^DJVN1[A-Z][0-9]{10}[A-Z0-9]{4}-[0-9]{3}-[0-9]{16}"}
-# Ma nhan khop mau luon dai dung 41 ky tu (5 + 1 + 10 + 4 + 1 + 3 + 1 + 16): cat bang left() nhanh gap doi
-# substring(... from regex) (do 28/09: 1,9 s / 3,6 s cho 303.068 dong).
-SERIAL_LEN = {"DJVN": 41}
+# Khong co cot serial "chuan hoa" (dieu phoi bo 28/09): t_label.label_no luu NGUYEN chuoi dai (ma nhan + ma khach),
+# serial_no goc khop t_label 93,9% serial, 41 ky tu dau chi 46,3% -> noi nhan phai dung serial_no (docs muc 3b).
 # So thap phan ASCII co dau; "1e5", "Left=1.9,...", "NEW", chu so Unicode -> NULL. [.] thay cho \. de chuoi khong co
 # dau \ (di qua psql/JSON khong bi hieu nham). KHONG dung dem lap {1,30}: bo regex cua Postgres cham ~15 lan
 # (do 28/09: 8,2 s / 0,54 s cho 303.068 dong). Tran numeric chan bang do dai (NUM_MAX_LEN) — cot nguon varchar(255).
@@ -97,13 +93,6 @@ VN_TZ = "Asia/Ho_Chi_Minh"
 def value_num_sql(col: str) -> str:
     return ("CASE WHEN length(%s) <= %d AND btrim(%s) ~ '%s' THEN btrim(%s)::numeric END"
             % (col, NUM_MAX_LEN, col, NUM_RX, col))
-
-
-def serial_nhan_sql(src: str, col: str) -> str:
-    rx = SERIAL_RX.get(src)
-    if not rx:
-        return col
-    return "CASE WHEN %s ~ '%s' THEN left(%s, %d) ELSE %s END" % (col, rx, col, SERIAL_LEN[src], col)
 
 
 def thoi_gian_sql(col: str) -> str:
@@ -118,7 +107,6 @@ def eq_cols(src: str) -> tuple:
         ("ngay_vn", "date NOT NULL", "r.interface_date::date"),
         ("thoi_gian_vn", "timestamp", thoi_gian_sql("r.interface_time")),
         ("serial_no", "text", "r.serial_no"),
-        ("serial_nhan", "text", serial_nhan_sql(src, "r.serial_no")),
         ("parameter", "text", "r.parameter"),
         ("value", "text", "r.value"),
         ("value_num", "numeric", value_num_sql("r.value")),
@@ -131,10 +119,12 @@ def eq_cols(src: str) -> tuple:
 
 
 # Cot cua view eq.thong_so (sau factory). Bo dong DELETED nhu moi bang core (bc.STATE_LIVE).
-VIEW_COLS = ("serial_no", "serial_nhan", "parameter", "value", "value_num", "thoi_gian_vn", "ngay_vn", "equipment_id",
+VIEW_COLS = ("serial_no", "parameter", "value", "value_num", "thoi_gian_vn", "ngay_vn", "equipment_id",
              "workstation_id", "material_id", "production_order_no", "i_state")
 # Index moi phan vung: tra theo con hang (truy vet) va theo may x thoi gian. Ten = <bang>_<hau to>
-INDEXES = (("serial", "serial_nhan"), ("tb", "equipment_id, thoi_gian_vn"))
+# Cot tung co o bang cha, da bo: base_sql() DROP neu con (bang tao truoc khi bo)
+DROPPED_COLS = ("serial_nhan",)
+INDEXES = (("serial", "serial_no"), ("tb", "equipment_id, thoi_gian_vn"))
 # --check quet toan bo du lieu (TMS ~7 trieu dong/thang x 12): han rieng, rong hon bc.CHECK_STATEMENT_TIMEOUT
 CHECK_TIMEOUT_SECS = 1800
 
@@ -398,6 +388,11 @@ def base_sql() -> str:
     names = ", ".join(_q(s) for s in bc.EQ_SCHEMAS)
     sql = "".join("CREATE SCHEMA IF NOT EXISTS %s;\n" % _q(s) for s in bc.EQ_SCHEMAS)
     sql += "".join(parent_ddl(s) for s in SRC)
+    # Cot da bo (28/09): bang cha tao truoc do van con -> DROP (lan xuong moi phan vung, index tren cot di theo). View
+    # doc cot nay nen phai bo view truoc
+    sql += "DROP VIEW IF EXISTS %s;\n" % _qual(VIEW, PARENT)
+    sql += "".join("ALTER TABLE %s DROP COLUMN IF EXISTS %s;\n" % (_qual(s, PARENT), _q(c))
+                   for s in SRC.values() for c in DROPPED_COLS)
     # DROP + CREATE (khong CREATE OR REPLACE): doi cot/thu tu cot cua view thi REPLACE loi
     sql += "DROP VIEW IF EXISTS %s;\n" % _qual(VIEW, PARENT) + view_sql()
     sql += "REVOKE ALL ON ALL TABLES IN SCHEMA %s FROM PUBLIC, %s;\n" % (names, r)
@@ -718,6 +713,12 @@ def _object_errs() -> list:
 def _source_errs(dest: str, src: str, rec: dict, last: dict, raws, stats: dict) -> list:
     schema, fac, gl = SRC[src], lr.LIVE[src], go_live(src)
     errs = []
+    # Cot bang cha dung thu tu/ten eq_cols (bang tao boi phien ban cu, vd con serial_nhan -> chay load_eq)
+    want_cols = [c for c, _, _ in eq_cols(src)]
+    got_cols = _check_q("SELECT a.attname FROM pg_attribute a WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND NOT "
+                        "a.attisdropped ORDER BY a.attnum" % lr._lit("%s.%s" % (schema, PARENT)))
+    if got_cols != want_cols:
+        errs.append("%s: cot %s.%s %s, can %s — chay load_eq" % (src, schema, PARENT, got_cols, want_cols))
     parts = partitions(schema)
     have = {m: p for p, m in parts.items() if m}
     state = last.get(src)
@@ -761,7 +762,6 @@ def _source_errs(dest: str, src: str, rec: dict, last: dict, raws, stats: dict) 
         "nha_may": "i_factory_code IS DISTINCT FROM %s" % lr._lit(fac),
         "truoc_go_live": ("ngay_vn < DATE %s" % lr._lit(gl + "-01")) if gl else "false",
         "value_num": "value_num IS DISTINCT FROM (%s)" % value_num_sql("value"),
-        "serial_nhan": "serial_nhan IS DISTINCT FROM (%s)" % serial_nhan_sql(src, "serial_no"),
         "lech_ngay": "thoi_gian_vn::date <> ngay_vn",
     }
     got = {}

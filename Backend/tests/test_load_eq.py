@@ -93,14 +93,12 @@ hdr = "COPY public.t_equipment_raw_data_2026_09 (%s) FROM stdin;\n" % ", ".join(
 check("parse_copy: dung bang", le.parse_copy(hdr, "t_equipment_raw_data_2026_09") == list(le.SRC_COL_NAMES))
 check("parse_copy: bang khac -> None", le.parse_copy(hdr, "t_equipment_raw_data_2026_08") is None)
 check("22 cot nguon, khong trung", len(le.SRC_COLS) == 22 and len(set(le.SRC_COL_NAMES)) == 22)
-for name, s in (("value_num", le.value_num_sql("v")), ("serial_nhan", le.serial_nhan_sql("DJVN", "s")),
-                ("NUM_RX", le.NUM_RX)):
+for name, s in (("value_num", le.value_num_sql("v")), ("NUM_RX", le.NUM_RX)):
     check("%s khong co dau \\ (di qua psql/JSON nguyen ven)" % name, "\\" not in s)
-check("serial_nhan TMS giu nguyen", le.serial_nhan_sql("TMS", "s") == "s")
-# Ma nhan khop mau dai dung SERIAL_LEN: left() cat dung phan regex khop
-import re  # noqa: E402
-_m = re.match(le.SERIAL_RX["DJVN"], "DJVN1S0008420605GB03-085-0001260907103612EB1D1G2YAA")
-check("SERIAL_LEN = do dai phan khop mau DJVN", _m is not None and len(_m.group(0)) == le.SERIAL_LEN["DJVN"])
+# Dieu phoi 28/09: bo serial_nhan (t_label luu nguyen chuoi dai, noi nhan bang serial_no)
+check("khong con serial_nhan trong bang/view", "serial_nhan" not in [c for c, _, _ in le.eq_cols("DJVN")]
+      and "serial_nhan" not in le.VIEW_COLS and "serial_nhan" not in le.view_sql() and le.DROPPED_COLS == ("serial_nhan",))
+check("index con hang tren serial_no", ("serial", "serial_no") in le.INDEXES)
 check("EQ_NAP_RX: bang dung do", all(bc.EQ_NAP_RX.fullmatch(x) for x in ("_nap_raw", "p_2026_09_nap"))
       and not any(bc.EQ_NAP_RX.fullmatch(x) for x in ("p_2026_09", "thong_so", "_nap_raw_x", "p_2026_09_nap2")))
 check("_eq_staging chi trong eq_tms/eq_djvn", bc._eq_staging("eq_tms._nap_raw") and bc._eq_staging("eq_djvn.p_2026_09_nap")
@@ -285,13 +283,9 @@ def docker_part():
               vals.get("25.621") == "25.621" and vals.get(" 12.5 ") == "12.5" and vals.get("1e5") == "NULL"
               and vals.get("１２") == "NULL" and vals.get("Left=1.976,0.303") == "NULL" and vals.get("-3") == "-3"
               and vals.get("+.5") == "0.5" and vals.get("7.") == "7" and vals.get("1" * 120) == "NULL")
-        sn = psql("SELECT coalesce(serial_no, 'NULL') || '|' || coalesce(serial_nhan, 'NULL') FROM eq_djvn.thong_so "
-                  "WHERE ngay_vn = '2026-09-07'")
-        check("serial_nhan: cat tien to ma nhan, khong khop / NULL giu nguyen; serial_no giu goc",
-              "%s|%s" % (S_KHACH, S_OK) in sn and "%s|%s" % (S_OK, S_OK) in sn and "%s|%s" % (S_LA, S_LA) in sn
-              and "NULL|NULL" in sn)
-        check("serial_nhan TMS giu nguyen", psql("SELECT count(*) FROM eq_tms.thong_so WHERE serial_nhan IS DISTINCT "
-                                                 "FROM serial_no") == ["0"])
+        sn = psql("SELECT coalesce(serial_no, 'NULL') FROM eq.thong_so WHERE ngay_vn = '2026-09-07'")
+        check("serial_no giu nguyen goc (ca chuoi dai nhan + ma khach) (%s)" % sn,
+              S_KHACH in sn and S_OK in sn and S_LA in sn and "NULL" in sn)
         check("thoi_gian_vn: 20:00 UTC 30/08 -> 03:00 31/08 VN",
               psql("SELECT thoi_gian_vn::text FROM eq_djvn.thong_so WHERE ngay_vn = '2026-08-31'") == ["2026-08-31 03:00:00"])
         e = errs()
@@ -341,16 +335,17 @@ def docker_part():
             "DJVN: thang 2026-04 ngoai cua so")
         pha("value_num sai", "UPDATE eq_djvn.thong_so SET value_num = 1 WHERE value = '1e5'",
             "DJVN: 1 dong sai value_num")
-        pha("serial_nhan sai", "UPDATE eq_djvn.thong_so SET serial_nhan = serial_no WHERE serial_no = %s"
-            % lr._lit(S_KHACH), "DJVN: 1 dong sai serial_nhan")
+        # Bang cha tao boi ban cu (con cot serial_nhan, bo 28/09) -> --check SAI, lan chay thuong DROP cot
+        pha("bang cha con cot serial_nhan cu", "ALTER TABLE eq_djvn.thong_so ADD COLUMN serial_nhan text",
+            "cot eq_djvn.thong_so", fix=())
         pha("thoi_gian_vn lech ngay", "UPDATE eq_djvn.thong_so SET thoi_gian_vn = thoi_gian_vn + interval '1 day' "
             "WHERE ngay_vn = '2026-08-31'", "DJVN: 1 dong sai lech_ngay")
         pha("view khong security_invoker", "ALTER VIEW eq.thong_so SET (security_invoker = false)",
             "view eq.thong_so khong security_invoker", fix=())
         pha("view sai dinh nghia", "CREATE OR REPLACE VIEW eq.thong_so WITH (security_invoker = true) AS SELECT "
-            "'FAC01'::text AS factory, serial_no, serial_nhan, parameter, value, value_num, thoi_gian_vn, ngay_vn, "
+            "'FAC01'::text AS factory, serial_no, parameter, value, value_num, thoi_gian_vn, ngay_vn, "
             "equipment_id, workstation_id, material_id, production_order_no, i_state FROM eq_tms.thong_so UNION ALL "
-            "SELECT 'DJVN1'::text, serial_no, serial_nhan, parameter, value, value_num, thoi_gian_vn, ngay_vn, "
+            "SELECT 'DJVN1'::text, serial_no, parameter, value, value_num, thoi_gian_vn, ngay_vn, "
             "equipment_id, workstation_id, material_id, production_order_no, i_state FROM eq_djvn.thong_so",
             "view eq.thong_so sai dinh nghia", fix=())
         pha("GRANT INSERT cho reader", "GRANT INSERT ON eq_djvn.thong_so TO sun_reader",
