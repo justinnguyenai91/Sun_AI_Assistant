@@ -369,7 +369,8 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
             touch(dest, x)
         manifests(dest, drive={"TMS": T[3], "DJVN": D[2]}, dbs=[(T[3], "ok"), (D[2], "ok")])
 
-    # (14) don_dep hong (dest chi doc) -> job dung o don_dep, ma 1, chup_api/check_api khong chay
+    # (14) don_dep hong (dest chi doc) -> job HONG o don_dep, ma 1. B30c: don_dep la buoc CUOI -> chup_api/check_api/
+    # load_eq da chay truoc no
     j = Job("job_don_hong")
     seed(j.dest)
     os.chmod(j.dest, stat.S_IRUSR | stat.S_IXUSR)
@@ -379,9 +380,9 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         os.chmod(j.dest, stat.S_IRWXU)
     if os.geteuid() != 0:
         st = j.steps()
-        check("don_dep khong xoa duoc -> job ma 1, dung, khong chup/check_api (%s | %s)" % (st[-2:], lines[-1:]),
-              rc == 1 and st[-1] == "don_dep" and "chup_api" not in st and "check_api" not in st
-              and "HONG" in lines[-1])
+        check("don_dep khong xoa duoc -> job ma 1, HONG o buoc cuoi don_dep (%s | %s)" % (st[-2:], lines[-1:]),
+              rc == 1 and st[-1] == "don_dep" and "chup_api" in st and "check_api" in st
+              and st.index("check_api") < st.index("don_dep") and "HONG o buoc 13 don_dep" in lines[-1])
 
     # (15) buoc bi giet bang tin hieu (ma am) -> job dung, don_dep khong chay, khong file nao mat
     j = Job("job_tu_giet")

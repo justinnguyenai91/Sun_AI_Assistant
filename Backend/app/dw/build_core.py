@@ -848,6 +848,17 @@ SUN_CORE_DB = "sun_core"
 SUN_CORE_VIEW = "core"
 SUN_CORE_SRC = {"TMS": "core_tms", "DJVN": "core_djvn"}
 SUN_CORE_SCHEMAS = (SUN_CORE_VIEW,) + tuple(SUN_CORE_SRC.values())
+# B30c: du lieu may t_equipment_raw_data (load_eq) nam CUNG DB sun_core nhung schema rieng — build_sun_core DROP CASCADE
+# core/core_tms/core_djvn moi lan dung, view eq.* khong tham chieu core_* nen khong bi keo theo. Bang nguon la bang
+# cha phan vung (relkind p) + phan vung thang p_YYYY_MM (relkind r). Khai bao o day vi _check_reader/_check_reader_acl
+# cua file nay phai biet quyen sun_reader tren eq_* la hop le.
+EQ_VIEW = "eq"
+EQ_SRC = {"TMS": "eq_tms", "DJVN": "eq_djvn"}
+EQ_SCHEMAS = (EQ_VIEW,) + tuple(EQ_SRC.values())
+# Bang dung do cua load_eq (bang tam COPY, phan vung thang chua gan). Nap bi giet giua chung de lai chung toi lan nap
+# sau; sun_reader khong duoc cap quyen tren chung nen --check bo qua "khong SELECT duoc" rieng cac ten nay (khong thi
+# build_sun_core --check cua dem sau hong truoc khi load_eq kip don).
+EQ_NAP_RX = re.compile(r"_nap_raw|p_[0-9]{4}_[0-9]{2}_nap", re.ASCII)
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
 CHECK_LOCK_TIMEOUT = "10s"
@@ -1332,7 +1343,7 @@ def _check_reader(db: str, schemas=(SCHEMA,)) -> list:
                      "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN (%s) "
                      "AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1" % (lit, lit, allowed), db):
         t, sel, wr = row.rsplit("|", 2)
-        if sel != "true":
+        if sel != "true" and not _eq_staging(t):
             errs.append("role %s khong SELECT duoc %s" % (READER_ROLE, t))
         if wr == "true":
             errs.append("role %s GHI duoc %s" % (READER_ROLE, t))
@@ -1374,6 +1385,12 @@ def _check_reader(db: str, schemas=(SCHEMA,)) -> list:
         errs.append("role %s (hoac PUBLIC) co quyen tren large object: %s" % (READER_ROLE, _few(lo)))
     errs.extend(_check_reader_acl(db, lit))
     return errs
+
+
+def _eq_staging(qualified: str) -> bool:
+    """`schema.bang` la bang dung do cua load_eq trong eq_tms/eq_djvn (xem EQ_NAP_RX)."""
+    s, _, t = qualified.partition(".")
+    return s in EQ_SRC.values() and bool(EQ_NAP_RX.fullmatch(t))
 
 
 def _check_core_objects(db: str, schemas=(SCHEMA,), views=()) -> list:
@@ -1440,17 +1457,20 @@ def _check_reader_acl(db: str, lit: str) -> list:
     for name, objs in sorted(by_db.items()):
         vals = ", ".join("(%s, %d::oid)" % (lr._lit(c), o) for c, o in objs)
         if name == SUN_CORE_DB:
-            tbl, vw = tuple(SUN_CORE_SRC.values()), (SUN_CORE_VIEW,)
+            # B30c: eq_tms/eq_djvn chua bang cha phan vung (p) + phan vung thang (r), eq chi view
+            part = tuple(EQ_SRC.values())
+            tbl, vw = tuple(SUN_CORE_SRC.values()) + part, (SUN_CORE_VIEW, EQ_VIEW)
         else:
-            tbl, vw = (SCHEMA,), ()
+            tbl, vw, part = (SCHEMA,), (), ()
         # Ten DB da qua parse_raw ([a-z0-9_]) hoac la hang SUN_CORE_DB moi duoc dung lam -d
         try:
             bad = _psql("WITH m AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN (%s)), x(c, o) AS "
                         "(VALUES %s) SELECT x.c || ' oid ' || x.o FROM x WHERE NOT ((x.c = 'pg_namespace' AND x.o IN "
                         "(SELECT oid FROM m)) OR (x.c = 'pg_class' AND EXISTS (SELECT 1 FROM pg_class k JOIN m ON "
                         "m.oid = k.relnamespace WHERE k.oid = x.o AND ((k.relkind = 'r' AND m.nspname IN (%s)) OR "
+                        "(k.relkind = 'p' AND m.nspname IN (%s)) OR "
                         "(k.relkind = 'v' AND m.nspname IN (%s)))))) ORDER BY 1"
-                        % (_lits(tbl + vw), vals, _lits(tbl), _lits(vw)), name)
+                        % (_lits(tbl + vw), vals, _lits(tbl), _lits(part), _lits(vw)), name)
         except CoreError as e:
             bad = ["khong kiem duoc (%s)" % str(e)[-200:]]
         if bad:

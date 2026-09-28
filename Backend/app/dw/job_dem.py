@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API.
+"""B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API
+-> nap du lieu may eq (B30c) -> don dia.
 
-  python -m app.dw.job_dem                   # 11 buoc; chup_api CHI chay Chu nhat (gio VN)
+  python -m app.dw.job_dem                   # 13 buoc; chup_api CHI chay Chu nhat (gio VN)
   python -m app.dw.job_dem --chup            # chup MES ca ngay thuong
   python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
   python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file> --env-mes <file>
@@ -19,8 +20,12 @@ giua chung. Lan chay bi khoa (ma 3) KHONG dong toi trang-thai.json / bao-cao.md 
 Job bi SIGKILL de lai DANG CHAY: --trang-thai thay khoa khong con lam moi -> HONG.
 
 Buoc chay TUAN TU, moi buoc la mot tien trinh `<python> -m app.dw.<buoc>` (python tuyet doi = python dang chay job, cwd
-= Backend cua checkout dang chay -> dung ma cua checkout nay). Buoc hong (ma != 0) -> DUNG, khong chay buoc sau, ma
-thoat 1: check_api tren sun_core cu ma bao DAT la tin gia; load_raw hong ma van build_core thi dung lai tu raw cu.
+= Backend cua checkout dang chay -> dung ma cua checkout nay). Buoc DUNG KHO (BUOC_KHO: drive_fetch .. build_sun_core
+--check) hong (ma != 0) -> DUNG, khong chay buoc sau, ma thoat 1: check_api tren sun_core cu ma bao DAT la tin gia;
+load_raw hong ma van build_core thi dung lai tu raw cu. Sau nhom do (B30c): chup_api, check_api, check_api facts,
+load_eq, load_eq --check, don_dep (buoc cuoi) chay HET du buoc nao hong — dem van HONG, buoc_hong = buoc hong dau
+tien, buoc hong khac ghi `cung hong`. Nhu vay load_eq hong khong lam mat check_api, check_api hong khong chan don dia
+(nhu truoc B30c khi don_dep dung truoc chup_api); don_dep tu giu file cua nha may co load_eq hong.
 Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
 Ngoai le DUY NHAT (B05j): drive_fetch ma EXIT_MOT_PHAN (mot nha may tai du, nha may kia hong — vd quota Drive) ->
 di tiep, load_raw chi `--source <nha may du>`, cac buoc sau chay nhu thuong (nha may hong dung DB raw cu); cuoi lan
@@ -114,13 +119,23 @@ STEPS = (
     Buoc("build_core --check", "build_core", ("--check",)),
     Buoc("build_sun_core", "build_sun_core", ()),
     Buoc("build_sun_core --check", "build_sun_core", ("--check",)),
-    # Sau moi buoc nap/dung + --check DAT (job dung o buoc hong dau tien) -> DB da nap/dung xong truoc khi xoa file backup
-    Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
     Buoc("chup_api", "chup_api", ()),
     Buoc("check_api", "check_api", ()),
     # B08: cung 20 cau, so kho tu bang gop facts_daily_* — chatbot doc bang gop phai ra dung so nhu bang goc
     Buoc("check_api --nguon facts", "check_api", ("--nguon", "facts")),
+    # B30c: du lieu may SAU check_api — eq hong / cham khong lam mat kiem khop kho-API cua dem do
+    Buoc("load_eq", "load_eq", ()),
+    Buoc("load_eq --check", "load_eq", ("--check",)),
+    # Buoc CUOI: chi toi day khi moi buoc BUOC_KHO DAT (DB raw/core/sun_core da nap + kiem xong truoc khi xoa backup);
+    # nha may co load_eq hong thi don_dep tu giu file cua no (eq_manifest last_run)
+    Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
 )
+# Buoc dung kho: hong -> DUNG ngay (buoc sau chay tren kho cu / chua kiem la tin gia, don_dep co the xoa file con can).
+# Buoc sau nhom nay (chup/check_api/load_eq/don_dep) hong KHONG chan buoc sau no: kho da dung + kiem DAT, cac buoc do
+# doc lap nhau — dem van HONG o buoc hong DAU TIEN, cac buoc hong khac ghi kem (B30c: truoc day don_dep dung truoc
+# chup_api nen check_api hong cung khong chan don dep; giu nguyen dieu do khi don_dep thanh buoc cuoi).
+BUOC_KHO = frozenset(("drive_fetch", "load_raw", "load_raw --check", "build_core", "build_core --check",
+                      "build_sun_core", "build_sun_core --check"))
 CHUP = "chup_api"
 # Lich va ten log theo gio VN (cron 01:30 VN = 18:30 UTC hom truoc); gio bat dau/ket thuc buoc van theo gio may de so
 # duoc voi finished_at cua load_manifest
@@ -545,7 +560,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     before = _backup_names(dest)
-    failed, done, partial = None, 0, None
+    failed, done, partial, more = None, 0, None, []
     for i, st in enumerate(steps, 1):
         if not chup and st.module == CHUP:
             emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": why_skip})
@@ -557,9 +572,10 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write("----- [%d/%d] %s bat dau %s\n" % (i, len(steps), st.name, start))
         args = [a.format(log_dir=log_dir, day=day) for a in st.args]
-        if partial and st.module == "load_raw" and not st.args:
+        if partial and st.module in ("load_raw", "load_eq") and not st.args:
             # Chi nap nha may tai du: nha may hong giu DB raw cu (load_raw bo_qua no se bao CO LOI va dung job).
-            # --check / build_core / build_sun_core van chay ca hai: DB moi nhat cua nha may hong la ban cu, con dung
+            # --check / build_core / build_sun_core van chay ca hai: DB moi nhat cua nha may hong la ban cu, con dung.
+            # load_eq (B30c) cung vay: nha may hong giu eq cu (cung ngay voi DB raw cu cua no)
             args += [x for s in partial["du"] for x in ("--source", s)]
         step_e, why = env, None
         if st.module == CHUP and mes_env is not None:
@@ -594,8 +610,13 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
             done += 1
             continue
         if rc != 0:
-            failed = rec
-            break
+            if failed is None:
+                failed = rec
+            else:
+                more.append("%d %s" % (i, st.name))
+            if st.name in BUOC_KHO:
+                break
+            continue
         done += 1
 
     after = _backup_names(dest)
@@ -621,16 +642,19 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
              "backup_moi": new, "canh_bao": warn, "nguon": nguon}
     if partial:
         total["mot_phan"] = partial
+    if more:
+        total["hong_them"] = more
     emit(total)
     status.update(backup_moi=bool(new), file_moi=new, nguon=nguon)
     tail = (" | CANH BAO: " + "; ".join(warn)) if warn else ""
     if failed:
+        also = " | cung hong: " + ", ".join(more) if more else ""
         status.update(ket_qua=KQ_HONG, buoc_hong="%d %s" % (failed["so"], failed["buoc"]), ma=EXIT_STEP,
-                      thong_diep=("ma %s — %s%s" % (failed["ma"], failed["ket_qua"] or "(khong co KET QUA)",
-                                                     " | " + hong_mp if hong_mp else ""))[:600])
-        out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s%s" % (failed["so"], failed["buoc"], failed["ma"],
-                                                          failed["ket_qua"] or "-",
-                                                          " | " + hong_mp if hong_mp else "", tail))
+                      thong_diep=("ma %s — %s%s%s" % (failed["ma"], failed["ket_qua"] or "(khong co KET QUA)",
+                                                       " | " + hong_mp if hong_mp else "", also))[:600])
+        out("KET QUA: HONG o buoc %d %s (ma %s) — %s%s%s%s" % (failed["so"], failed["buoc"], failed["ma"],
+                                                            failed["ket_qua"] or "-",
+                                                            " | " + hong_mp if hong_mp else "", also, tail))
         return EXIT_STEP
     if partial:
         # Nha may du da nap/dung xong nhung dem nay van HONG: dieu phoi phai bao chu san pham nha may nao cu

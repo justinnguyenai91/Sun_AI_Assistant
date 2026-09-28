@@ -6,7 +6,7 @@ khong duoc lam hong ca dem.
     trang quota (200 / 403) -> DriveQuotaError + manifest loi=quota, khac trang HTML chung; quota -> cho 30 phut ->
     thu lai -> du; quota mai -> dung truoc han chot 05:30 VN, loi ghi ro; khong thu lai loi khac quota; --khong-thu-lai;
     bat dau sau han chot -> khong cho; ma thoat 6 (mot phan) / 1 (hong het) + dong KET QUA.
-(B) job_dem (buoc gia nhu test_job_dem, don_dep THAT): DJVN hong TMS du -> load_raw chi --source TMS, du 10 buoc,
+(B) job_dem (buoc gia nhu test_job_dem, don_dep THAT): DJVN hong TMS du -> load_raw chi --source TMS, du 12 buoc,
     trang thai HONG (mot phan) kem ly do + nguon tung nha may, bao-cao.md ghi DJVN ban cu, don_dep xoa file TMS da
     nap, KHONG xoa file DJVN; ma 6 ma last_run cu / hong het -> dung o buoc 1; mot phan + buoc sau hong -> ca hai ly do.
 
@@ -268,7 +268,7 @@ print("2026-09-28 INFO %s %s" % ("KIEM:" if name.endswith("_check") else "KET QU
 sys.exit(cfg.get("ma", {}).get(name, 0))
 '''
 ALL = ["drive_fetch", "load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
-       "build_sun_core_check", "don_dep", "chup_api", "check_api", "check_api_facts"]
+       "build_sun_core_check", "chup_api", "check_api", "check_api_facts", "load_eq", "load_eq_check", "don_dep"]
 T_NEW = "TMS_backup_2026-09-27_2210.sql"
 T_OLD = "TMS_backup_2026-09-25_2210.sql"
 D_NEW = "DJVN_backup_2026-09-26_2230.sql"
@@ -357,9 +357,12 @@ try:
     rc, lines = e.run(ma=drive_rc(6), dong={"drive_fetch": "THIEU FILE (mot phan) — du: TMS; hong: DJVN (QUOTA DRIVE)"})
     tr = e.traces()
     names = [t["buoc"] for t in tr]
-    check("B1 mot phan -> chay tiep du 10 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
+    check("B1 mot phan -> chay tiep du 12 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
     la = [t["args"] for t in tr if t["buoc"] == "load_raw"]
     check("B1 load_raw chi --source TMS (%s)" % la, la == [["--source", "TMS"]])
+    # B30c: load_eq cung chi nha may tai du; --check kiem ca hai (nha may hong giu eq cu cung ngay DB raw cu)
+    la = [t["args"] for t in tr if t["buoc"] in ("load_eq", "load_eq_check")]
+    check("B1 load_eq chi --source TMS, load_eq --check ca hai (%s)" % la, la == [["--source", "TMS"], ["--check"]])
     lc = [t["args"] for t in tr if t["buoc"] in ("load_raw_check", "build_core", "build_sun_core")]
     check("B1 load_raw --check / build_core / build_sun_core chay ca hai nha may (khong --source) (%s)" % lc,
           lc == [["--check"], [], []])

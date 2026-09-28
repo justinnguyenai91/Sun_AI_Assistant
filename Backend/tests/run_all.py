@@ -81,6 +81,8 @@ UNIT = [
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
+    # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan
+    ("Dữ liệu máy t_equipment_raw_data → sun_core eq (B30c)", ["tests/test_load_eq.py"], "docker"),
     ("Dựng mes_core", ["tests/test_build_core.py"], "nang"),
     ("Dựng mes_core — --check/khóa/hết giờ", ["tests/test_build_core_khoa.py"], "nang"),
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
