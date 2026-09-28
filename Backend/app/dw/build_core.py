@@ -595,6 +595,15 @@ KG_LOSS_SCOPE = {"may_dung": "machine", "may_dung_vi": "machine", "line_dung": "
 # B38: + ba rel loi (core_98_kg_n2.sql), mot canh moi (hai dau, ngay, ca, level).
 # B39: + bon rel dung may, ca LUON co (fact_loss_time gom ma ca la ve ca 1 + shift_defaulted nhu luot quet)
 KG_REL_DAILY = ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien") + KG_REL_LOSS
+# B39b: DON VI cua kg_edge.n_rows theo tung rel muc ngay — cho tool / LLM doc graph biet n_rows dem cai gi. Rel dung
+# may: n_rows la so LAN DUNG, khong phai thoi gian; cau "dung bao lau" phai lay sum(minutes) FILTER (WHERE is_valid) cua
+# fact_loss_time theo DUNG scope (machine / production khong bao gio cong chung), KHONG bao gio lay n_rows. Rel muc ngay
+# moi ma quen khai don vi -> test tinh do.
+_KG_LOSS_UNIT = ("so lan dung — thoi gian dung = sum(minutes) FILTER (WHERE is_valid) cua fact_loss_time theo scope, "
+                 "KHONG lay n_rows")
+KG_REL_N_ROWS = {"po_quet_tram": "so luot quet", "po_co_loi": "so dong loi", "loi_hien_tuong": "so dong loi",
+                 "loi_linh_kien": "so dong loi", "may_dung": _KG_LOSS_UNIT, "may_dung_vi": _KG_LOSS_UNIT,
+                 "line_dung": _KG_LOSS_UNIT, "line_dung_vi": _KG_LOSS_UNIT}
 # B38: rel muc ngay ma ca DUOC NULL: loi ghi khong ca giu NULL (core_30 khong gom ve ca 1 nhu luot quet — NULL o loi la
 # thieu that, xem core_30) va shift_defaulted = false. Rel muc ngay ngoai tuple nay van bat buoc co ca.
 KG_REL_SHIFT_OPTIONAL = ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
@@ -611,8 +620,10 @@ KG_DEFECT_PLACE_ID = ("CASE WHEN {a}.workstation_code IS NOT NULL THEN {a}.works
 # khong tra — luat B04c: khong vao graph, chi dem); co noi ghi noi duoc.
 _KG_DEFECT_OK = ("{a}.date IS NOT NULL AND ({a}.level = 'part' OR {a}.input_type = 'MANUAL') AND "
                  "coalesce({a}.workstation_code, {a}.process_code, {a}.line_code) IS NOT NULL")
-# PO cua dong loi noi duoc: (id, nha may cua PO tren dong) nhu core_30 — dong tro PO nha may khac trung id thi khong
-_KG_DEFECT_PO = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
+# B39b: PO noi duoc cua MOI fact vao graph (luot quet, dong loi, lan dung chuyen) — MOT hang dung chung: (id, nha may
+# cua PO tren dong) nhu core_20/30/40. Dong tro PO nha may khac trung id thi khong; KHONG suy tu po_no (PO so lenh NULL
+# trung id voi PO nha may khac thi po_no khong phan biet duoc — B39 vong 2). Ba ban chep tay truoc day de lech nhau.
+_KG_PO = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
 # B39: lan dung nao thanh canh: HOP LE (0 <= loss_time <= 86400 giay; dong sai la loi he thong MES, luat 20/09 — chi dem)
 # va DUNG scope cua rel (hai loai dung khong bao gio chung canh). Hai dau noi duoc = cot *_code / cause_name cua
 # fact_loss_time khac NULL (core_40 noi theo (id, nha may); t_loss_cause.loss_cause NOT NULL nen ten NULL = khong noi).
@@ -620,9 +631,6 @@ _KG_LOSS_OK = "{a}.is_valid AND {a}.scope = "
 _KG_LOSS_EQ = "{a}.equipment_code IS NOT NULL"
 _KG_LOSS_LINE = "{a}.line_code IS NOT NULL"
 _KG_LOSS_CAUSE = "{a}.cause_name IS NOT NULL"
-# PO cua lan dung chuyen noi duoc: (id, nha may cua PO tren dong) nhu _KG_DEFECT_PO. B39 vong 2: KHONG suy tu po_no —
-# PO so lenh NULL trung id voi PO nha may khac thi po_no khong phan biet duoc
-_KG_LOSS_PO = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
 _KG_LOSS_KEY = (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", "shift_defaulted"))
 # B37: phep cong nguoc canh muc ngay ve fact goc, dang dang ky chung (B38/B39 them MOT dong): (rel, fact, cap cot
 # (cot kg_edge, cot fact) cua khoa cong, dieu kien fact "luot nao thanh canh" — {a} = bi danh bang fact, {s} = schema;
@@ -631,11 +639,10 @@ _KG_LOSS_KEY = (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", 
 KG_EDGE_SUM = (
     ("po_quet_tram", "fact_production_scan", (("first_date", "date"), ("shift", "shift"), ("dst_id", "workstation_id")),
      # B39 vong 2 (B37b(1)): PO theo (id, nha may) bang po_factory_code, khong suy tu po_no
-     "{a}.workstation_id IS NOT NULL AND {a}.po_factory_code = {a}.factory AND "
-     "{a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"),
+     "{a}.workstation_id IS NOT NULL AND " + _KG_PO),
     ("po_co_loi", "fact_defect", (("first_date", "date"), ("shift", "shift"), ("level", "level"), ("src_id", "po_id"),
                                   ("dst_type", KG_DEFECT_PLACE_TYPE), ("dst_id", KG_DEFECT_PLACE_ID)),
-     _KG_DEFECT_OK + " AND " + _KG_DEFECT_PO),
+     _KG_DEFECT_OK + " AND " + _KG_PO),
     ("loi_hien_tuong", "fact_defect", (("first_date", "date"), ("shift", "shift"), ("level", "level"),
                                        ("src_type", KG_DEFECT_PLACE_TYPE), ("src_id", KG_DEFECT_PLACE_ID),
                                        ("dst_id", "symptom_id")),
@@ -650,7 +657,7 @@ KG_EDGE_SUM = (
     ("may_dung_vi", "fact_loss_time", _KG_LOSS_KEY + (("src_id", "equipment_id"), ("dst_id", "cause_id")),
      _KG_LOSS_OK + "'machine' AND " + _KG_LOSS_EQ + " AND " + _KG_LOSS_CAUSE),
     ("line_dung", "fact_loss_time", _KG_LOSS_KEY + (("src_id", "po_id"), ("dst_id", "line_id")),
-     _KG_LOSS_OK + "'production' AND " + _KG_LOSS_LINE + " AND " + _KG_LOSS_PO),
+     _KG_LOSS_OK + "'production' AND " + _KG_LOSS_LINE + " AND " + _KG_PO),
     ("line_dung_vi", "fact_loss_time", _KG_LOSS_KEY + (("src_id", "line_id"), ("dst_id", "cause_id")),
      _KG_LOSS_OK + "'production' AND " + _KG_LOSS_LINE + " AND " + _KG_LOSS_CAUSE),
 )
@@ -1625,6 +1632,76 @@ def build(sources) -> dict:
     return out
 
 
+# B38d(2): bang danh muc raw ma core_*.sql / --check noi vao theo (id, ma nha may) — (bang, cot id, cot nha may). Dump
+# MES khong mang PK/UNIQUE (fixture cung khong) nen (id, nha may) lap mot lan la moi JOIN nhan dong lang le: so luot /
+# phut / ton kho bi nhan doi ma khong phep kiem nao khac bat duoc. Danh sach = moi `JOIN public.t_md_*` trong
+# app/dw/sql/core_*.sql hop voi bang public.* cua KG_NODE_SOURCE (them t_partner_code, t_loss_cause). Ca 28 bang deu co
+# cot i_factory_code (kho that 28/09, hai DB); bang moi khong co cot nha may thi ghi None -> khoa chi la id.
+# Do kho that 28/09 (raw_tms_20260926, raw_djvn_20260927): 0 khoa lap o ca 28 bang.
+CATALOG_UNIQUE = (
+    ("t_md_factory", "factory_id", "i_factory_code"), ("t_md_plant", "plant_id", "i_factory_code"),
+    ("t_md_team", "team_id", "i_factory_code"), ("t_md_group", "group_id", "i_factory_code"),
+    ("t_md_part", "part_id", "i_factory_code"), ("t_md_line", "line_id", "i_factory_code"),
+    ("t_md_process", "process_id", "i_factory_code"), ("t_md_work_station", "workstation_id", "i_factory_code"),
+    ("t_md_equipment_id", "i_equipment_id_id", "i_factory_code"),
+    ("t_md_equipment_code", "i_equipment_code_id", "i_factory_code"),
+    ("t_md_equipment_group", "i_equipment_group_id", "i_factory_code"),
+    ("t_md_material_master", "i_material_master_id", "i_factory_code"),
+    ("t_md_material_group", "i_material_group_id", "i_factory_code"), ("t_md_bom", "i_bom_id", "i_factory_code"),
+    ("t_md_uom", "i_uom_id", "i_factory_code"), ("t_md_bin", "i_bin_id", "i_factory_code"),
+    ("t_md_loss_master", "loss_master_id", "i_factory_code"),
+    ("t_md_defect_symptom_detail", "i_symptom_detail_id", "i_factory_code"),
+    ("t_md_good_receipt_plan", "i_gr_plan_id", "i_factory_code"),
+    ("t_md_purchase_gr_plan", "i_gr_plan_id", "i_factory_code"),
+    ("t_md_production_gr_plan", "i_gr_plan_id", "i_factory_code"),
+    ("t_md_good_issue_plan", "i_gi_plan_id", "i_factory_code"),
+    ("t_md_shipping_gi_plan", "i_gi_plan_id", "i_factory_code"),
+    ("t_md_production_gi_plan", "i_gi_plan_id", "i_factory_code"),
+    ("t_md_production_order", "i_prod_order_id", "i_factory_code"),
+    ("t_md_work_calendar", "i_work_calendar_id", "i_factory_code"),
+    ("t_partner_code", "i_partner_code_id", "i_factory_code"), ("t_loss_cause", "loss_cause_id", "i_factory_code"),
+)
+
+
+def _check_catalog_unique(db: str, factory: str, stats) -> list:
+    """B38d(2): SAI khi mot bang CATALOG_UNIQUE co (id, nha may) lap — kem ten bang va vai khoa. Mot truy van UNION ALL
+    cho ca danh sach. id / nha may NULL khong tinh: JOIN `=` khong bao gio khop NULL nen khong nhan dong. Bang khong co
+    trong DB raw thi WARNING (thieu bang da lam core hong o cho khac), khong chan. stats catalog_dup = {bang: (khoa lap,
+    dong thua)}."""
+    try:
+        have = set(_psql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND "
+                         "table_name IN (%s)" % _lits(t for t, _i, _f in CATALOG_UNIQUE), db))
+    except CoreError as e:
+        return ["danh muc raw: khong kiem duoc khoa (id, nha may) (%s)" % str(e)[-200:]]
+    miss = [t for t, _i, _f in CATALOG_UNIQUE if t not in have]
+    if miss:
+        log.warning("  %s: danh muc raw khong co bang %s — bo qua kiem khoa lap", factory, ", ".join(miss))
+    parts = []
+    for t, i, f in CATALOG_UNIQUE:
+        if t not in have:
+            continue
+        key = "%s::text" % i if f is None else "%s::text || '/' || %s::text" % (i, f)
+        nn = "%s IS NOT NULL" % i if f is None else "%s IS NOT NULL AND %s IS NOT NULL" % (i, f)
+        parts.append("SELECT %s AS t, %s AS k, count(*) AS n FROM public.%s WHERE %s GROUP BY %s HAVING count(*) > 1"
+                     % (lr._lit(t), key, lr._q(t), nn, i if f is None else "%s, %s" % (i, f)))
+    dup = {}
+    if parts:
+        try:
+            rows = _psql("SELECT concat_ws('|', t, count(*), sum(n) - count(*), string_agg(k, ',' ORDER BY k) FILTER "
+                         "(WHERE r <= %d)) FROM (SELECT d.*, row_number() OVER (PARTITION BY t ORDER BY k) AS r "
+                         "FROM (%s) d) x GROUP BY t ORDER BY t" % (STOCK_KEY_SHOW, " UNION ALL ".join(parts)), db)
+        except CoreError as e:
+            return ["danh muc raw: khong kiem duoc khoa (id, nha may) (%s)" % str(e)[-200:]]
+        for r in rows:
+            t, n, extra, ex = r.split("|", 3)
+            dup[t] = (int(n), int(extra), ex)
+    log.info("  %s: danh muc raw %d bang, khoa (id, nha may) lap o %d bang", factory, len(have), len(dup))
+    if stats is not None:
+        stats["catalog_dup"] = {t: (n, extra) for t, (n, extra, _ex) in dup.items()}
+    return ["danh muc raw %s: %d khoa (id, nha may) lap, %d dong thua — moi JOIN vao bang nay nhan dong (vd %s)"
+            % (t, n, extra, ex) for t, (n, extra, ex) in sorted(dup.items())]
+
+
 def check_db(db: str, factory: str, stats=None) -> list:
     """Danh sach loi cua mes_core trong `db` (rong = dat); `stats` xem _check_db_all. B05r: moi cau SQL cua `db` di
     chung mot phien psql (CHECK_ONE_SESSION) thay vi ~220 tien trinh `docker exec psql`."""
@@ -1750,6 +1827,7 @@ def _check_db_all(db: str, factory: str, stats=None) -> list:
             errs.append("dim_org lap workstation (%d dong / %d id)" % (n_ws, n_ws_d))
         if n_ws_d != raw_ws:
             errs.append("dim_org %d workstation != t_md_work_station %d" % (n_ws_d, raw_ws))
+    errs.extend(_check_catalog_unique(db, factory, stats))
     errs.extend(_check_facts(db, have, bad_type, stats, factory))
     # Thieu mot trong hai bang da la loi "thieu bang" o tren; kieu lech thi EXCEPT bigint/text se lam ca --check vang
     if set(KG_TABLES) <= have and not set(KG_TABLES) & bad_type:
@@ -4823,7 +4901,7 @@ def _check_kg_loss(db: str, stats) -> None:
         may_dung (van may_dung_vi); khong nguyen nhan noi duoc -> khong may_dung_vi. "Chuyen" cua lan dung may =
         line_id cua fact_loss_time = coalesce(chuyen cua may, chuyen cua tram ghi dung chuyen) nhu core_40 — lan dung
         co ca hai bang con ma may khong gan chuyen thi lay chuyen cua tram; may doi chuyen thi theo chuyen HIEN TAI;
-      * production: PO noi duoc = (po_factory_code, po_id) nhu _KG_DEFECT_PO (B39 vong 2);
+      * production: PO noi duoc = (po_factory_code, po_id) nhu _KG_PO (B39 vong 2);
       * production: khong chuyen -> khong canh nao; khong PO noi duoc -> khong line_dung; khong nguyen nhan -> khong
         line_dung_vi.
     Do phu = lan dung thanh canh / lan dung hop le CUNG scope; < KG_LOSS_COVER_WARN% hoac scope khong co lan dung nao
@@ -4831,7 +4909,7 @@ def _check_kg_loss(db: str, stats) -> None:
     no_line_p, no_po, no_cause_p, cover: {rel: (lan dung thanh canh, lan dung hop le cua scope)}}."""
     conds = {rel: _kg_sub(w, "f") for rel, _f, _p, w in KG_EDGE_SUM if rel in KG_REL_LOSS}
     ok, eq, line, cause, po = (_kg_sub(x, "f") for x in ("{a}.is_valid", _KG_LOSS_EQ, _KG_LOSS_LINE, _KG_LOSS_CAUSE,
-                                                         _KG_LOSS_PO))
+                                                         _KG_PO))
     m, p = "%s AND f.scope = 'machine'" % ok, "%s AND f.scope = 'production'" % ok
     try:
         inv = _psql("SELECT coalesce(invalid_reason, '<NULL>') || '|' || count(*) FROM {s}.{t} f "
@@ -4897,7 +4975,7 @@ def _check_kg_defect(db: str, stats) -> list:
                   "count(*) FILTER (WHERE {lvl} AND d.date IS NULL), "
                   "count(*) FILTER (WHERE {lvl} AND d.date IS NOT NULL AND ({pt}) IS NULL), "
                   "count(*) FILTER (WHERE ({ok}) AND NOT coalesce(({po}), false)), count(*) FILTER (WHERE {ok})) "
-                  "FROM {s}.{t} d".format(lvl=lvl, pt=pt, ok=ok, po=_kg_sub(_KG_DEFECT_PO, "d"), s=SCHEMA,
+                  "FROM {s}.{t} d".format(lvl=lvl, pt=pt, ok=ok, po=_kg_sub(_KG_PO, "d"), s=SCHEMA,
                                           t=DEFECT_TABLE), db)[0].split("|")
         auto, other, no_date, no_place, no_po, n_ok = (int(x) for x in r)
         m = _psql("WITH f AS (SELECT d.source_table, d.src_id, d.level, date_trunc('month', d.date)::date AS m, "
@@ -4918,7 +4996,9 @@ def _check_kg_defect(db: str, stats) -> list:
                   "(SELECT count(*) FROM (SELECT * FROM x EXCEPT ALL SELECT * FROM y) a) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM y EXCEPT ALL SELECT * FROM x) b) || '|' || "
                   "(SELECT count(*) FROM g WHERE pl IS NULL) || '|' || "
-                  "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl <> pl) "
+                  # B38d(1): fl NULL (dong khong co chuyen noi duoc) cung la lech — `fl <> pl` voi NULL ra NULL nen
+                  # truoc day bi bo sot; pl NULL da dem rieng o tren (graph khong cho ra chuyen) nen loai ra
+                  "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl IS DISTINCT FROM pl AND pl IS NOT NULL) "
                   "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM c "
                   "WHERE fl <> pl ORDER BY 1 LIMIT {k})"
                   .format(pt=pt, pi=pi, ok=ok, s=SCHEMA, t=DEFECT_TABLE, te=KG_EDGE_TABLE, k=STOCK_KEY_SHOW), db)

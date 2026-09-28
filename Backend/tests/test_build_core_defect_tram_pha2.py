@@ -10,6 +10,10 @@ Sua tay bang ket qua (moi lan dung lai):
   3202 line_code NULL (fl NULL)          -> SAI (gop x/y lech)
   product 2000 MANUAL (tram 100) line_id=2 -> SAI kg_edge (2001 la AUTO, ngoai graph)
   3200 line_id=2 (noi ghi cong doan)     -> kg khong so, nhung _check_defect_line phai SAI
+B39b (gop B38d):
+  3200 line_code NULL (fl NULL)          -> WARNING noi ghi cong doan van dem 1 dong (ma cu `fl <> pl` dem 0)
+  DB sach                                -> khong SAI danh muc raw, stats catalog_dup rong
+  DB rieng, t_md_process 12 / t_md_work_station 102 chen lap (id, FAC01) -> SAI "danh muc raw <bang>: ..." kem khoa
 
 Chay: python tests/test_build_core_defect_tram_pha2.py (tu Backend). Container tam sun_test_<ngau nhien>, xoa dung ten.
 """
@@ -106,6 +110,44 @@ def run():
         tampered("3200 (noi ghi cong doan) doi chuyen 2", W % ("line_id = 2", "t_part_defect", 3200),
                  ["fact_defect part lech phep tinh lai"])
         check("dung lai -> --check DAT", bc.check_db(DB, FAC) == [])
+
+        # B38d(1): dong noi ghi cong doan co fl NULL (chuyen khong noi duoc) cung lech chuyen cua cong doan — `fl <> pl`
+        # voi NULL ra NULL nen ma cu dem 0, khong WARNING
+        q(W % ("line_code = NULL", "t_part_defect", 3200))
+        grab.msgs = []
+        lg.addHandler(grab)
+        lg.setLevel(logging.WARNING)
+        bc._check_kg_defect(DB, {})
+        lg.removeHandler(grab)
+        lg.setLevel(old_level)
+        warn = [m for lv, m in grab.msgs if lv == "WARNING" and "noi ghi la cong doan" in m]
+        check("B38d(1): 3200 fl NULL (noi ghi cong doan 12, chuyen 2) -> WARNING 1 dong %s" % warn,
+              len(warn) == 1 and " 1 dong noi ghi la cong doan" in warn[0])
+        bc.build_db(DB, FAC)
+
+        # B38d(2): kho sach -> khong SAI khoa danh muc, stats catalog_dup rong, du bang
+        st = {}
+        e = bc.check_db(DB, FAC, st)
+        check("B38d(2): DB sach -> khong SAI danh muc raw, catalog_dup rong %s %s" % (e, st.get("catalog_dup")),
+              e == [] and st.get("catalog_dup") == {})
+        # (id, nha may) lap trong danh muc raw — fixture khong co PK nen chen duoc; DB rieng de khong ban DB chinh
+        for db2, tbl, where, want in (
+                ("raw_tms_20260917", "t_md_process", "process_id = 12", "12/FAC01"),
+                ("raw_tms_20260916", "t_md_work_station", "workstation_id = 102", "102/FAC01")):
+            lr.psql("CREATE DATABASE %s" % db2)
+            load_fixture(cname, db2, check)
+            seed(db2, FAC)
+            lr.psql("INSERT INTO public.%s SELECT * FROM public.%s WHERE %s" % (tbl, tbl, where), db2)
+            try:
+                bc.build_db(db2, FAC)
+            except bc.CoreError:
+                pass
+            st2 = {}
+            e2 = bc.check_db(db2, FAC, st2)
+            hit = [x for x in e2 if x.startswith("danh muc raw %s: 1 khoa (id, nha may) lap, 1 dong thua" % tbl)]
+            check("B38d(2): %s lap (%s) -> --check SAI co ten bang va khoa %s" % (tbl, want, hit),
+                  len(hit) == 1 and want in hit[0] and st2.get("catalog_dup") == {tbl: (1, 1)}
+                  and not [x for x in e2 if x.startswith("danh muc raw") and tbl not in x])
     finally:
         lg.removeHandler(grab)
         lg.setLevel(old_level)
