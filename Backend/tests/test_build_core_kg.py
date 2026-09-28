@@ -119,6 +119,27 @@ check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38 + B39 (dung may: ca bat buo
       and bc.KG_REL_LEVEL == {"po_co_loi": ("product", "part"), "loi_hien_tuong": ("product",),
                               "loi_linh_kien": ("part",)}
       and bc.EXPECTED_TYPES.get("kg_edge.level") == frozenset({"text"}))
+# B39b: MOT hang PO dung chung cho ca ba rel co PO (ban chep tay de lech nhau) + don vi n_rows khai du
+_sum_w = {x[0]: x[3] for x in bc.KG_EDGE_SUM}
+_PO_STR = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
+check("B39b: _KG_PO dung chuoi PO, po_quet_tram / po_co_loi / line_dung ghep dung _KG_PO",
+      bc._KG_PO == _PO_STR
+      and _sum_w.get("po_quet_tram") == "{a}.workstation_id IS NOT NULL AND " + bc._KG_PO
+      and _sum_w.get("po_co_loi") == bc._KG_DEFECT_OK + " AND " + bc._KG_PO
+      and _sum_w.get("line_dung") == bc._KG_LOSS_OK + "'production' AND " + bc._KG_LOSS_LINE + " AND " + bc._KG_PO)
+_bc_src = open(bc.__file__, encoding="utf-8").read()
+check("B39b: chuoi dieu kien PO chi xuat hien 1 lan trong build_core.py (%d)"
+      % _bc_src.count("{a}.po_factory_code = {a}.factory"), _bc_src.count("{a}.po_factory_code = {a}.factory") == 1
+      and _bc_src.count("fact_production_order o)") == 1)
+check("B39b: moi rel cua KG_REL_DAILY co don vi n_rows trong KG_REL_N_ROWS %s"
+      % sorted(set(bc.KG_REL_DAILY) - set(bc.KG_REL_N_ROWS)),
+      set(bc.KG_REL_DAILY) <= set(bc.KG_REL_N_ROWS) and all(bc.KG_REL_N_ROWS[r] for r in bc.KG_REL_DAILY))
+check("B39b: bon rel dung may: n_rows = so lan dung, phut lay sum(minutes) FILTER is_valid, khong lay n_rows",
+      all(bc.KG_REL_N_ROWS.get(r, "").startswith("so lan dung") and "sum(minutes) FILTER (WHERE is_valid)"
+          in bc.KG_REL_N_ROWS[r] and "KHONG lay n_rows" in bc.KG_REL_N_ROWS[r] for r in
+          ("may_dung", "may_dung_vi", "line_dung", "line_dung_vi"))
+      and bc.KG_REL_N_ROWS.get("po_quet_tram") == "so luot quet"
+      and all(bc.KG_REL_N_ROWS.get(r) == "so dong loi" for r in ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")))
 check("core_98_kg: nut symptom tu dim_defect_symptom, kg_edge co cot level NULL",
       "select 'symptom', symptom_id::bigint" in _code98 and "from mes_core_new.dim_defect_symptom" in _code98
       and "null::text as level" in " ".join(_code98.split()))
