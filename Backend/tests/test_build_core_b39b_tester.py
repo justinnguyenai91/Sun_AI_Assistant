@@ -20,8 +20,8 @@ Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CR
   D10 (B38e) ban chep t_md_uom DELETED trung (id, nha may) dong RUNNING -> khong SAI; so dong MOI bang mes_core
       (lay tu information_schema) bang DB sach — JOIN uom nao quen loc dong chet se nhan dong va lo ra o day.
       B38f: ban chep doi i_code ('ZZ' || ma) de lo ca cho gom min/max/DISTINCT; D10/D11 va DB sach so sanh dat
-      i_main_unit = 1 cho vat tu thieu de nhanh GI core_80 di qua uom. Bat 9/10 cho; ngoai le _raw_stock_sql buoc
-      "danh muc" (phep tinh lai cua --check, xem comment build_core)
+      i_main_unit = 1 cho vat tu thieu de nhanh GI core_80 di qua uom, them M4 danh muc EA (_m4). Bat 10/10 cho doc
+      t_md_uom
   D11 (B38e) ban chep t_md_uom i_state NULL (bo NOT NULL trong DB tam)  -> nhu D10 (JOIN `<>` cung loai NULL)
 
 Chay: python tests/test_build_core_b39b_tester.py (tu Backend). Container tam xoa dung ten.
@@ -38,7 +38,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 
-from _core_base import IMAGE, load_fixture, seed, sh, start_container  # noqa: E402
+from _core_base import IMAGE, insert, load_fixture, seed, sh, start_container  # noqa: E402
 from _fact_base import ENV_KEYS, docker_ok, restore_env  # noqa: E402
 
 import logging  # noqa: E402
@@ -115,6 +115,15 @@ def static():
           and "sum(minutes) FILTER (WHERE is_valid)" in doc)
 
 
+def _m4(db):
+    # M4 tren line co san EA / KG / rong nhung khong co don vi danh muc -> buoc "danh muc" cua _raw_stock_sql
+    # khong bao gio cham uom cua M4. Cho M4 danh muc EA (uom 2) thi quen loc uom chet o do: ban chep 'ZZEA' ->
+    # hai don vi -> roi ve buoc 2 (line khong duy nhat) -> dong rong khong suy -> so khoa lech core -> --check SAI
+    insert(db, "t_md_uom", FAC, i_uom_id=2, i_code="EA", i_name="each", i_state="RUNNING")
+    insert(db, "t_md_material_master", FAC, i_material_master_id=44, i_code="M4", i_name="m4", i_state="RUNNING",
+           i_main_unit=2)
+
+
 def cat_errs(e):
     return [x for x in e if x.startswith("danh muc raw")]
 
@@ -155,6 +164,7 @@ def docker_cases():
         main_unit = "UPDATE public.t_md_material_master SET i_main_unit = 1 WHERE i_main_unit IS NULL"
         db0u = fresh()
         q(main_unit, db0u)
+        _m4(db0u)
         bc.build_db(db0u, FAC)
         all_n = {t: cnt(db0u, t) for t in tables(db0u)}
 
@@ -245,7 +255,7 @@ def docker_cases():
                   % (tag, tbl, where, fact, base_n[fact], nf, e), e != [])
 
         # D10 / D11 (B38e) dong uom chet trung khoa dong song: JOIN core bo dong chet -> khong nhan dong, khong SAI
-        n_uom = int(q("SELECT count(*) FROM public.t_md_uom WHERE i_state <> 'DELETED'", db0)[0])
+        n_uom = int(q("SELECT count(*) FROM public.t_md_uom WHERE i_state <> 'DELETED'", db0u)[0])
         check("D10/D11 fixture co dong t_md_uom song (%d), DB sach co %d bang mes_core, fact_stock_move %d dong"
               % (n_uom, len(all_n), all_n.get("fact_stock_move", 0)),
               n_uom > 0 and len(all_n) >= 10 and all_n.get("fact_stock_move", 0) > 0)
@@ -255,10 +265,10 @@ def docker_cases():
             if pre:
                 q(pre, db)
             q(main_unit, db)
+            _m4(db)
             q("INSERT INTO public.t_md_uom SELECT * FROM public.t_md_uom WHERE i_state <> 'DELETED'", db)
             # Ban chep doi i_code: neu giu nguyen ma, cho gom min/max/DISTINCT (core_70 cte cu, cte cat/uo cua phep so
             # ton trong build_core) quen loc dong chet van ra cung ket qua -> dot bien khong lo. Ma khac -> 2 don vi.
-            # Rieng build_core _raw_stock_sql buoc "danh muc" quen loc thi van DAT: cho do chi ghi log (xem comment).
             q("UPDATE public.t_md_uom SET i_code = 'ZZ' || i_code, i_state = %s WHERE ctid IN (SELECT ctid FROM "
               "public.t_md_uom ORDER BY ctid DESC LIMIT %d)" % (st_sql, n_uom), db)
             try:
