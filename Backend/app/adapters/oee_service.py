@@ -99,19 +99,25 @@ def _num(v: Any) -> Optional[float]:
     return f if f > 0 else None
 
 
+# Chuoi so luong chi nhan dang thap phan ASCII tron: float() cua Python con doc '1e3', '1_000',
+# chu so Unicode ('٥') -> doan so, trai luat "khong doan"
+_QTY_RE = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
+
+
 def _qty(v: Any) -> Optional[float]:
-    """So luong luot quet: so / chuoi so ('5', ' 5 ', '5.0') -> float; bool, rong, rac, NaN/inf -> None."""
+    """So luong luot quet: so / chuoi so ('5', ' 5 ', '5.0') -> float; bool, rong, rac, NaN/inf, qua lon -> None."""
     if isinstance(v, bool) or v is None:
         return None
-    if isinstance(v, (int, float)):
-        f = float(v)
-    elif isinstance(v, str):
-        try:
-            f = float(v.strip())
-        except ValueError:
+    if isinstance(v, str):
+        v = v.strip()
+        if not _QTY_RE.fullmatch(v):
             return None
-    else:
+    elif not isinstance(v, (int, float)):
         return None
+    try:
+        f = float(v)
+    except (OverflowError, ValueError):
+        return None  # vd so nguyen 10**400
     return f if math.isfinite(f) else None
 
 
@@ -301,11 +307,13 @@ class OeeService:
         scans = []
         off_range = 0
         bad_qty = 0
+        valid = 0  # mau so ghi chu: chi dong da qua loc finalYn / huy, khong phai moi dong MES tra
         for r in scan:
             if str(r.get("finalYn") or "Y").upper() != "Y":
                 continue  # MES da loc finalYn=Y; giu de khong dem tram giua neu tham so bi bo qua
             if r.get("cancelReason") or r.get("cancelDetail"):
                 continue  # kho bo luot huy (i_cancel_time) -> bo theo cung luat
+            valid += 1
             d = str(r.get("actualDate") or "")[:10]
             if not d or not (d_from <= d <= d_to):
                 off_range += 1
@@ -322,19 +330,22 @@ class OeeService:
             t = po_tact.get(po_no) or _num(r.get("tactTime"))
             scans.append({"line": r.get("lineCode") or "?", "date": d, "po": po_no, "qty": q,
                           "ideal_minutes": q * t / 60.0 if t else 0.0, "no_tact_qty": 0.0 if t else q})
+        # Neu ten nha may: hoi hai nha may trong mot cau thi nguoi doc phai biet ghi chu cua ben nao
+        from app.planner.factory_registry import display_name
+        fname = display_name(factory)
         if off_range:
             logger.warning("[OEE] %s %s..%s: %d/%d luot quet actualDate ngoai ky (MES khong loc theo ngay quet?)"
-                           " -> bo", factory, d_from, d_to, off_range, len(scan))
+                           " -> bo", factory, d_from, d_to, off_range, valid)
             data_notes.mark_note(
-                "Đã bỏ %d/%d lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét)."
-                % (off_range, len(scan)),
-                "Dropped %d/%d scans dated outside the requested period (the MES may not be filtering by scan date)."
-                % (off_range, len(scan)))
+                "%s: Đã bỏ %d/%d lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét)."
+                % (fname, off_range, valid),
+                "%s: Dropped %d/%d scans dated outside the requested period (the MES may not be filtering by "
+                "scan date)." % (fname, off_range, valid))
         if bad_qty:
             logger.warning("[OEE] %s %s..%s: %d luot quet serialQty khong doc duoc -> bo",
                            factory, d_from, d_to, bad_qty)
-            data_notes.mark_note("%d lượt quét có số lượng không đọc được, không tính." % bad_qty,
-                                 "%d scans have an unreadable quantity and were not counted." % bad_qty)
+            data_notes.mark_note("%s: %d lượt quét có số lượng không đọc được, không tính." % (fname, bad_qty),
+                                 "%s: %d scans have an unreadable quantity and were not counted." % (fname, bad_qty))
 
         defects = []
         for rec in pdef:

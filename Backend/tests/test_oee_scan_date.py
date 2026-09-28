@@ -707,13 +707,16 @@ _r = by(rows)[("L1", "2026-09-02")]
 check("R2 chuoi '5', ' 5 ', '5.0' -> 15", _r["actual_qty"] == 15.0, _r)
 check("R2 ideal chi tinh 15 sp", _r["ideal_minutes"] == 15.0, _r)
 _bq = [vi for vi, _ in snap["notes"] if "không đọc được" in vi]
-check("R2 ghi chu 4 luot so luong khong doc duoc (bool/rac/rong/nan)", len(_bq) == 1 and _bq[0].startswith("4 "), snap["notes"])
+check("R2 ghi chu 4 luot so luong khong doc duoc (bool/rac/rong/nan), co ten nha may",
+      len(_bq) == 1 and _bq[0].startswith("FAC01 (Cloud/Test): 4 "), snap["notes"])
 
 # R1 (review 1): dong ngay quet ngoai ky -> ghi chu co so, khong chi log
 svc, _ = make(BASE)
 _, snap = run(svc, "2026-09-01", "2026-09-03")
 _or = [vi for vi, _ in snap["notes"] if "ngoài kỳ hỏi" in vi]
-check("R1 ghi chu 'Da bo 1/9 luot quet ... ngoai ky hoi'", len(_or) == 1 and "1/9" in _or[0], snap["notes"])
+# mau so = dong hop le (9 dong - 1 finalYn=N - 1 huy = 7), co ten nha may
+check("R1 ghi chu 'FAC01 (Cloud/Test): Da bo 1/7 luot quet ... ngoai ky hoi'",
+      len(_or) == 1 and _or[0].startswith("FAC01 (Cloud/Test): Đã bỏ 1/7 "), snap["notes"])
 svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
                SCAN_PATH: [scan("S", "L1", "2026-09-02", 1, 60, "2026-09-02")]})
 _, snap = run(svc, "2026-09-02", "2026-09-02")
@@ -726,6 +729,158 @@ rows, _ = run(svc, "2026-09-02", "2026-09-02", group_by=("line", "shift"))
 _l1 = [r for r in rows if r["line"] == "L1"]
 if len(_l1) > 1 and len({r["actual_qty"] for r in _l1}) == 1 and _l1[0]["actual_qty"]:
     print("GHI NHAN line+shift: actual_qty ca line lap lai o moi ca (%d dong x %s)" % (len(_l1), _l1[0]["actual_qty"]))
+
+# ================= Ca tester them (B08d review 1) =================
+from app.adapters.oee_service import _qty  # noqa: E402
+
+# W1. _qty truc tiep: doc duoc / khong doc duoc, khong doan
+check("W1 '1,5' (dau phay) -> None, khong doan 1.5 hay 15", _qty("1,5") is None, _qty("1,5"))
+check("W1 '1.000,5' -> None", _qty("1.000,5") is None, _qty("1.000,5"))
+check("W1 '-5' chuoi am -> -5 (nhu so am, cong nguyen so MES)", _qty("-5") == -5.0, _qty("-5"))
+check("W1 ' -5.0 ' -> -5", _qty(" -5.0 ") == -5.0, _qty(" -5.0 "))
+check("W1 -5 so -> -5", _qty(-5) == -5.0)
+check("W1 0 / '0' -> 0 (doc duoc, khong phai None)", _qty(0) == 0.0 and _qty("0") == 0.0)
+for _bad in (None, True, False, "", "   ", "abc", "nan", "NaN", "inf", "-inf", "Infinity",
+             float("nan"), float("inf"), [], {}, [5], {"v": 5}, "5 sp", "0x10"):
+    check("W1 %r -> None" % (_bad,), _qty(_bad) is None, _qty(_bad))
+try:
+    _big = _qty(10 ** 400)
+    check("W1 so nguyen khong lo 10**400 -> None, khong vo", _big is None, _big)
+except Exception as _e:  # noqa: BLE001
+    check("W1 so nguyen khong lo 10**400 -> khong nem loi", False, repr(_e))
+# Tester sau review: chi nhan thap phan ASCII tron -> ky phap khoa hoc / gach duoi / chu so Unicode = None
+for _odd in ("1e3", "1_000", "\u0665", "+5.", ".5", "5.", "1 000", "５"):
+    check("W1 %r -> None (khong doan)" % (_odd,), _qty(_odd) is None, _qty(_odd))
+check("W1 '+5' -> 5", _qty("+5") == 5.0, _qty("+5"))
+
+# W2. Mot request, execute 3 lan cung nha may, cung ky -> moi ghi chu chi 1 dong
+_W = {"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+      SCAN_PATH: [scan("S", "L1", "2026-09-02", 5, 60, "2026-09-02"),
+                  scan("S", "L1", "2026-09-01", 5, 60, "2026-09-01"),
+                  scan("S", "L1", "2026-09-02", "1,5", 60, "2026-09-02")]}
+svc, _ = make(_W)
+
+
+async def _twice(svc, facs):
+    data_notes.begin()
+    for f in facs:
+        await svc.execute({"filters": {"factoryCode": f, "from": "2026-09-02", "to": "2026-09-02"},
+                           "group_by": ["line", "date"], "fixed_params": {"view": "oee"}})
+    return data_notes.snapshot()
+
+snap = asyncio.run(_twice(svc, ["FAC01", "FAC01", "FAC01"]))
+_or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
+_bq = [vi for vi, _ in snap["notes"] if "không đọc được" in vi]
+check("W2 3 lan execute cung nha may: 1 ghi chu ngoai ky", len(_or) == 1 and "1/3" in _or[0], snap["notes"])
+check("W2 3 lan execute cung nha may: 1 ghi chu so luong ('1,5')", len(_bq) == 1 and ": 1 lượt" in _bq[0],
+      snap["notes"])
+
+# W3. Hai nha may trong mot request, cung so lieu -> van 1 dong (khong lap)
+svc, _ = make(_W)
+snap = asyncio.run(_twice(svc, ["FAC01", "DJVN1"]))
+_or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
+check("W3 2 nha may cung so: 2 dong, moi dong neu ten nha may",
+      len(_or) == 2 and _or[0].startswith("FAC01") and _or[1].startswith("DJVN1"), snap["notes"])
+# 2 nha may khac so -> 2 dong khac nhau; ghi nhan neu khong neu ten nha may (nguoi doc khong biet cua ai)
+_W2 = {"/work-calendar/search": _W["/work-calendar/search"], SCAN_PATH: _W[SCAN_PATH][:2]}
+_svc_a, _ = make(_W)
+_svc_b, _ = make({"/work-calendar/search": _W["/work-calendar/search"],
+                  SCAN_PATH: _W[SCAN_PATH][:1] + [scan("S", "L1", "2026-09-05", 5, 60, "2026-09-05"),
+                                                 scan("S", "L1", "2026-09-06", 5, 60, "2026-09-06")]})
+
+
+async def _two_fac():
+    data_notes.begin()
+    await _svc_a.execute({"filters": {"factoryCode": "FAC01", "from": "2026-09-02", "to": "2026-09-02"},
+                          "group_by": ["line"], "fixed_params": {"view": "oee"}})
+    await _svc_b.execute({"filters": {"factoryCode": "DJVN1", "from": "2026-09-02", "to": "2026-09-02"},
+                          "group_by": ["line"], "fixed_params": {"view": "oee"}})
+    return data_notes.snapshot()
+
+snap = asyncio.run(_two_fac())
+_or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
+check("W3 2 nha may khac so: 2 dong (1/3, 2/3), khong vo", len(_or) == 2, snap["notes"])
+check("W3 2 nha may khac so: neu ten nha may", all(("FAC01" in x or "DJVN1" in x) for x in _or), _or)
+
+# W4. Cache that cua _fetch_all: request 2 lay tu cache van co ghi chu (ghi chu tinh o _load, khong mat khi cache)
+_payload = {SCAN_PATH: _W[SCAN_PATH], "/work-calendar/search": _W["/work-calendar/search"]}
+_nreq = [0]
+
+
+async def _req(method, url, params=None, headers=None, timeout=None):
+    _nreq[0] += 1
+    path = next((p for p in _payload if url.endswith(p)), None)
+    return Resp({"data": _payload.get(path, [])})
+
+_old = mes_gateway.request
+mes_gateway.request = _req
+try:
+    svc = OeeService()
+    snaps = []
+    for _ in range(2):
+        rows, s = run(svc, "2026-09-02", "2026-09-02")
+        snaps.append((rows, s))
+finally:
+    mes_gateway.request = _old
+_n1 = _nreq[0]
+for i, (rows, s) in enumerate(snaps):
+    _or = [vi for vi, _ in s["notes"] if "ngoài kỳ" in vi]
+    _bq = [vi for vi, _ in s["notes"] if "không đọc được" in vi]
+    check("W4 request %d (cache): 1 ghi chu ngoai ky + 1 ghi chu so luong" % (i + 1),
+          len(_or) == 1 and len(_bq) == 1, s["notes"])
+    _r = by(rows).get(("L1", "2026-09-02"))
+    check("W4 request %d: san luong 5" % (i + 1), _r and _r["actual_qty"] == 5.0, rows)
+check("W4 request 2 dung cache (khong goi them MES)", _n1 == 7, _n1)
+
+# W5. Thu tu loc: dong finalYn=N / huy / ngoai ky co qty rac -> KHONG dem la 'khong doc duoc'
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", 2, 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "abc", 60, "2026-09-02", finalYn="N"),
+                           scan("S", "L1", "2026-09-02", "abc", 60, "2026-09-02", cancelReason="X"),
+                           scan("S", "L1", "2026-08-31", "abc", 60, "2026-08-31")]})
+rows, snap = run(svc, "2026-09-02", "2026-09-02")
+check("W5 khong ghi chu 'khong doc duoc' cho dong da bi loai truoc",
+      not any("không đọc được" in vi for vi, _ in snap["notes"]), snap["notes"])
+check("W5 ngoai ky dem 1", any("Đã bỏ 1/" in vi for vi, _ in snap["notes"]), snap["notes"])
+check("W5 san luong 2", by(rows)[("L1", "2026-09-02")]["actual_qty"] == 2.0, rows)
+_den = [vi for vi, _ in snap["notes"] if "Đã bỏ 1/" in vi]
+check("W5 mau so = dong hop le (1/2, khong tinh finalYn=N / huy)", _den and "1/2" in _den[0], _den)
+
+# W6. Chuoi so am, null trong tong san luong + ghi chu tieng Anh co so
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", "10", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "-3", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", None, 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "1,5", 60, "2026-09-02")]})
+rows, snap = run(svc, "2026-09-02", "2026-09-02")
+_r = by(rows)[("L1", "2026-09-02")]
+check("W6 '10' + '-3' = 7 (am dang chuoi nhu am dang so)", _r["actual_qty"] == 7.0, _r)
+_bq = [(vi, en) for vi, en in snap["notes"] if "không đọc được" in vi]
+check("W6 null + '1,5' -> 2 luot khong doc duoc", len(_bq) == 1 and ": 2 lượt" in _bq[0][0], snap["notes"])
+check("W6 ban tieng Anh co so 2", len(_bq) == 1 and ": 2 scans" in _bq[0][1], snap["notes"])
+
+# W7. Moi luot quet deu khong doc duoc -> khong vo, khong san luong, co ghi chu
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", "x", 60, "2026-09-02")]})
+rows, snap = run(svc, "2026-09-02", "2026-09-02")
+check("W7 tat ca rac: co ghi chu 1 luot", any(": 1 lượt quét" in vi for vi, _ in snap["notes"]), snap["notes"])
+
+# X1. Ten nha may production trong ghi chu: TMS / DJVN (routing key production)
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-01", 1, 60, "2026-09-01"),
+                           scan("S", "L1", "2026-09-02", 1, 60, "2026-09-02")]})
+
+
+async def _tms():
+    data_notes.begin()
+    await svc.execute({"filters": {"factoryCode": "TMS", "from": "2026-09-02", "to": "2026-09-02"},
+                       "group_by": ["line"], "fixed_params": {"view": "oee"}})
+    return data_notes.snapshot()
+
+_n = [vi for vi, _ in asyncio.run(_tms())["notes"] if "ngoài kỳ" in vi]
+check("X1 TMS: 'TMS: Da bo 1/2 ...'", _n == ["TMS: Đã bỏ 1/2 lượt quét có ngày quét ngoài kỳ hỏi "
+                                            "(MES có thể không lọc theo ngày quét)."], _n)
+check("W7 tat ca rac: khong vo, khong san luong", all(not r.get("actual_qty") for r in rows), rows)
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
