@@ -15,6 +15,10 @@ B06 (G10.1): core.kg_node / core.kg_edge la graph danh muc cua hai nha may (view
 dieu kien do se nhay sang cay cua nha may kia. --check do mot lan di KG_WALK_STEPS buoc (WITH RECURSIVE, hai chieu) tu
 nut nhieu canh nhat moi nha may, bang role sun_reader, EXPLAIN ANALYZE phai duoi KG_WALK_MAX_MS.
 
+B30c: sun_core con chua du lieu may (schema eq/eq_tms/eq_djvn, do load_eq nap) — build() khong dong toi (chi DROP
+core/core_tms/core_djvn), --check khong coi chung la schema la va kiem quyen sun_reader tren chung; noi dung do
+load_eq --check kiem.
+
 Chay trong container sun_dw san co: pg_dump | psql chay BEN TRONG container (du lieu khong qua may chu). Dung chung
 khoa load_raw.lock. Ban cu (core, core_tms, core_djvn) chi bi thay trong MOT transaction cuoi; loi o bat ky buoc
 nao truoc do thi view cu van doc duoc, schema tam de lai se duoc don o lan dung sau.
@@ -379,10 +383,11 @@ def _check_walk(stats) -> list:
 
 def _check_objects() -> list:
     """Quan he/ham/policy/event trigger cua CORE_DB: core_* chi 29 bang + clean_text, core chi 29 view
-    security_invoker, public rong, khong schema nao khac (ke ca schema tam de lai cua lan dung loi)."""
+    security_invoker, public rong, khong schema nao khac (ke ca schema tam de lai cua lan dung loi).
+    B30c: eq/eq_tms/eq_djvn (du lieu may, load_eq) khong phai schema la; noi dung cua chung do load_eq --check kiem."""
     errs = bc._check_core_objects(CORE_DB, schemas=tuple(SRC.values()), views=(VIEW,))
     for s in _psql("SELECT nspname FROM pg_namespace WHERE nspname NOT IN (%s, 'public', 'information_schema') "
-                   "AND nspname !~ '^pg_' ORDER BY 1" % bc._lits(bc.SUN_CORE_SCHEMAS)):
+                   "AND nspname !~ '^pg_' ORDER BY 1" % bc._lits(bc.SUN_CORE_SCHEMAS + bc.EQ_SCHEMAS)):
         errs.append("schema la %s trong %s" % (s, CORE_DB))
     for r in _psql("SELECT relname || ' (' || relkind::text || ')' FROM pg_class WHERE relnamespace = "
                    "'public'::regnamespace AND relkind IN ('r', 'v', 'm', 'p', 'f', 'S') ORDER BY 1"):
@@ -474,13 +479,23 @@ def _counts(db: str, schema: str, tables, factory=None) -> dict:
 
 
 def check_errs(stats=None) -> list:
-    """Danh sach loi cua sun_core (rong = dat). `stats` nhan {bang: {nha may: so dong}}."""
+    """Danh sach loi cua sun_core (rong = dat). `stats` nhan {bang: {nha may: so dong}}. B05r: moi cau vao CORE_DB
+    di chung mot phien psql (bc._check_session); cau vao DB raw (_counts), sun_reader (_reader) va kich ban
+    ROLLBACK cua _check_view_defs van la tien trinh rieng."""
+    with bc._check_session(CORE_DB):
+        return _check_errs_all(stats)
+
+
+def _check_errs_all(stats=None) -> list:
     stats = {} if stats is None else stats
     names = lr.list_dbs()
     if CORE_DB not in names:
         return ["chua co DB %s" % CORE_DB]
     errs = _check_objects()
-    errs += bc._check_reader(CORE_DB, schemas=bc.SUN_CORE_SCHEMAS)
+    # B30c: schema eq_* chi co khi load_eq da chay it nhat mot lan -> chi dua schema DANG CO vao danh sach doc duoc
+    # (has_schema_privilege tren schema khong ton tai la loi, va sun_core moi dung chua co eq la hop le)
+    eq = tuple(_psql("SELECT nspname FROM pg_namespace WHERE nspname IN (%s) ORDER BY 1" % bc._lits(bc.EQ_SCHEMAS)))
+    errs += bc._check_reader(CORE_DB, schemas=bc.SUN_CORE_SCHEMAS + eq)
     cerrs, _ = compare(SRC)
     errs += cerrs
     errs += _check_forbidden(SRC.values())

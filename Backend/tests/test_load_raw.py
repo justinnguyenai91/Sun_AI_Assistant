@@ -257,6 +257,29 @@ finally:
     os.environ["DW_PG_EXEC"] = "docker exec -i " + NOWHERE
     shutil.rmtree(tmp, ignore_errors=True)
 
+# (h) B05s: han phia client cua lr._run/lr.psql. "psql" gia = python ngu (giong pg_sleep treo), khong can docker.
+_q = __import__("shlex").quote
+try:
+    os.environ["DW_PG_EXEC"] = "%s -c %s" % (_q(sys.executable), _q("import time; time.sleep(30)"))
+    t0 = time.time()
+    try:
+        lr.psql("SELECT pg_sleep(30)", "raw_x", timeout=1)
+        check("h psql treo qua han phai LoadError", False)
+    except lr.LoadError as e:
+        dt = time.time() - t0
+        check("h qua han -> LoadError nhanh (%.1f s): %s" % (dt, e), dt < 10 and "han phia client" in str(e)
+              and str(e).startswith("psql "))
+    os.environ["DW_PG_EXEC"] = "%s -c %s" % (_q(sys.executable), _q("import time; time.sleep(1.5); print('ok')"))
+    t0 = time.time()
+    got = lr.psql("SELECT 1", "raw_x")
+    check("h mac dinh khong han -> cho xong %s (%.1f s)" % (got, time.time() - t0), got == ["ok"])
+    check("h han du lon -> tra ket qua", lr.psql("SELECT 1", "raw_x", timeout=60) == ["ok"])
+    check("h _run mac dinh khong han (pg_restore/nap dai)",
+          __import__("inspect").signature(lr._run).parameters["timeout"].default is None
+          and __import__("inspect").signature(lr.psql).parameters["timeout"].default is None)
+finally:
+    os.environ["DW_PG_EXEC"] = "docker exec -i " + NOWHERE
+
 # (r4) khoa chay song song
 tmp = tempfile.mkdtemp(prefix="sun_test_lr_")
 try:

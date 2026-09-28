@@ -49,12 +49,15 @@ def check(name, cond):
 def pure_kill():
     """B20e, khong can docker: _kill_build giet LAP toi khi mot vong dem 0 phien, co tran thoi gian, LoadError thoat."""
     real_psql, real_wait = lr.psql, bc.KILL_WAIT_SECS
+    real_to, real_prefix = bc.KILL_CLIENT_TIMEOUT, lr._exec_prefix
     calls = []
+    tos = []
 
     def fake(seq):
         # Tra lan luot tung phan tu, phan tu cuoi lap mai
-        def f(sql, db="postgres"):
+        def f(sql, db="postgres", timeout=None):
             calls.append((sql, db))
+            tos.append(timeout)
             v = seq.pop(0) if len(seq) > 1 else seq[0]
             if isinstance(v, Exception):
                 raise v
@@ -82,8 +85,24 @@ def pure_kill():
         _, lg = logs_of(lambda: bc._kill_build("sun_build_core_abc", "raw_x"))
         check("giet lap: LoadError -> thoat ngay, mot lan hoi, co log (%d lan, %.1f s)" % (len(calls), time.time() - t0),
               len(calls) == 1 and time.time() - t0 < 0.5 and any("khong giet duoc" in x for x in lg))
+        # B05t: moi lan hoi deu co han client rieng (khong phai None = cho vo han)
+        check("giet lap: moi lan hoi truyen timeout=KILL_CLIENT_TIMEOUT (%s)" % sorted(set(tos), key=str),
+              tos and all(x == bc.KILL_CLIENT_TIMEOUT for x in tos))
+        check("KILL_CLIENT_TIMEOUT < CHECK_CLIENT_TIMEOUT (%s < %s)" % (bc.KILL_CLIENT_TIMEOUT, bc.CHECK_CLIENT_TIMEOUT),
+              0 < bc.KILL_CLIENT_TIMEOUT < bc.CHECK_CLIENT_TIMEOUT)
+        # Gia lap `docker exec psql` treo that qua lr.psql/_run that: tien to lenh la python ngu 30 s (doi so psql
+        # phia sau bi bo qua). Khong han thi _kill_build treo 30 s; co han 1 s -> LoadError, log, thoat.
+        lr.psql = real_psql
+        lr._exec_prefix = lambda: [sys.executable, "-c", "import time; time.sleep(30)"]
+        bc.KILL_CLIENT_TIMEOUT = 1
+        t0 = time.time()
+        _, lg = logs_of(lambda: bc._kill_build("sun_build_core_abc", "raw_x"))
+        dt = time.time() - t0
+        check("giet lap: psql treo -> dung sau han client (%.1f s), log 'khong giet duoc' %s" % (dt, lg),
+              dt < 10 and any("khong giet duoc" in x and "han phia client" in x for x in lg))
     finally:
         lr.psql, bc.KILL_WAIT_SECS = real_psql, real_wait
+        bc.KILL_CLIENT_TIMEOUT, lr._exec_prefix = real_to, real_prefix
     # Hai khoi han cuoi: cung moc, khac nhan (de biet phien dung o dau)
     first, last = bc.deadline_guards(100)
     check("deadline_guards: hai nhan khac nhau, cung moc",

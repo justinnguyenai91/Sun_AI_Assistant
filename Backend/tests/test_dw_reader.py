@@ -326,6 +326,28 @@ def docker_part():
         check("DB raw khac: go xong rong %s" % bc._check_reader(DB), bc._check_reader(DB) == [])
         lr.psql("DROP OWNED BY sun_reader", other)
         lr.psql("DROP DATABASE %s" % other)
+        # B30c: trong sun_core, quyen tren bang cha phan vung (p) + phan vung (r) cua eq_tms/eq_djvn va view cua eq la
+        # hop le; bang thuong trong eq hay view trong eq_tms thi khong
+        lr.psql("CREATE DATABASE %s" % bc.SUN_CORE_DB)
+        lr.psql("CREATE SCHEMA eq_tms; CREATE SCHEMA eq; CREATE TABLE eq_tms.thong_so (ngay_vn date NOT NULL, a int) "
+                "PARTITION BY RANGE (ngay_vn); CREATE TABLE eq_tms.p_2026_09 PARTITION OF eq_tms.thong_so FOR VALUES "
+                "FROM ('2026-09-01') TO ('2026-10-01'); CREATE VIEW eq.thong_so WITH (security_invoker = true) AS "
+                "SELECT a FROM eq_tms.thong_so; GRANT USAGE ON SCHEMA eq, eq_tms TO sun_reader; GRANT SELECT ON "
+                "eq_tms.thong_so, eq_tms.p_2026_09, eq.thong_so TO sun_reader", bc.SUN_CORE_DB)
+        e = bc._check_reader(DB)
+        check("B30c: quyen eq_tms (p + r) / eq (v) trong sun_core hop le -> rong %s" % e, e == [])
+        for name, bad, undo in (
+                ("bang thuong trong eq", "CREATE TABLE eq.t_hr (n text); GRANT SELECT ON eq.t_hr TO sun_reader",
+                 "DROP TABLE eq.t_hr"),
+                ("view trong eq_tms", "CREATE VIEW eq_tms.v AS SELECT 1 AS a; GRANT SELECT ON eq_tms.v TO sun_reader",
+                 "DROP VIEW eq_tms.v")):
+            lr.psql(bad, bc.SUN_CORE_DB)
+            e = bc._check_reader(DB)
+            check("B30c: %s co quyen -> bao: %s" % (name, e), any("trong DB sun_core" in x for x in e))
+            lr.psql(undo, bc.SUN_CORE_DB)
+        check("B30c: go xong rong %s" % bc._check_reader(DB), bc._check_reader(DB) == [])
+        lr.psql("DROP OWNED BY sun_reader", bc.SUN_CORE_DB)
+        lr.psql("DROP DATABASE %s" % bc.SUN_CORE_DB)
         check("sau B27d check_db rong %s" % E.errs(), E.errs() == [])
 
         # B27d vong 2 (iv): event trigger chay voi MOI DDL, ke ca DDL cua sun_reader (tu tat read-only, TEMP mac

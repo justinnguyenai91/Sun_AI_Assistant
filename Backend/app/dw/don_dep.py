@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""B05 — Don dia cua job dem: xoa file backup cu hon ban da nap OK va log job cu. Buoc rieng cua job_dem, chay SAU load_raw +
-build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong truoc do thi khong toi day.
+"""B05 — Don dia cua job dem: xoa file backup cu hon ban da nap OK va log job cu. Buoc CUOI cua job_dem (B30c), chay SAU
+load_raw + build_core + build_sun_core (va --check cua chung) da DAT dem do — job hong o cac buoc do thi khong toi day;
+chup_api / check_api / load_eq hong thi van toi (job_dem.BUOC_KHO).
 CHI chay qua job_dem: chay tay KHONG kiem build_core / build_sun_core / --check da DAT, chi kiem manifest nap.
 
   python -m app.dw.don_dep --dest <thu muc backup> --log-dir <_data/job_dem>
@@ -13,7 +14,9 @@ moi thu khac (ten la, thu muc, symlink, .part, manifest, .jsonl, bao-cao.md) KHO
   * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that). Moi nha may:
     chi khi ban moi nhat cua drive_manifest.json da nap OK (load_manifest.json: DB co cung ten file + cung id Drive,
     status ok) VA lan
-    load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` -> xoa moi ban CU HON ban do;
+    load_raw gan nhat (load_manifest last_run) bao nha may do `nap_xong` / `da_co` VA lan load_eq gan nhat
+    (eq_manifest.json last_run, B30c) KHONG bao trang thai khac `nap_xong` / `da_co` / `cho_file` (vd `loi`)
+    -> xoa moi ban CU HON ban do;
     ban do GIU (dem N giu file dem N; dem N+1 nap OK thi xoa file dem N). File MOI HON ban da nap (dat tay / chua
     nap) -> giu. Nha may chua nap OK -> khong xoa gi cua nha may do. Dia: toi da ~2 ban/nha may luc dang tai dem sau.
   * Log job trong --log-dir, ten fullmatch `<YYYY-MM-DD>.log` / `<YYYY-MM-DD>.jsonl` (file thuong), ngay cu hon
@@ -36,6 +39,7 @@ import sys
 from app.dw import check_api as ca
 from app.dw import drive_fetch
 from app.dw import gio_vn
+from app.dw import load_eq as le
 from app.dw import load_raw as lr
 
 GIU_LOG_DEM = 30
@@ -114,6 +118,14 @@ def pick_backups(dest: str, out=print) -> list:
             # load_manifest co the con ban ghi ok cu; chi tin lan nap gan nhat cua dung nha may nay
             out("%s: BO QUA — lan load_raw gan nhat bao %s = %r (can %s), giu moi backup"
                 % (fac, fac, srcs.get(fac), "/".join(NAP_OK)))
+            continue
+        eq = le.last_state(dest, fac)
+        if eq is not None and eq not in le.OK_STATES:
+            # B30c: nap du lieu may (load_eq) hong -> giu file de dieu tra ma khong tai lai tu Drive. None = load_eq
+            # chua chay cho nha may nay (chua co eq_manifest / chay tay) -> khong co gi hong de giu; trong job, load_eq
+            # luon chay truoc don_dep nen luon co trang thai
+            out("%s: BO QUA — lan load_eq gan nhat bao %s = %r (can %s), giu moi backup"
+                % (fac, fac, eq, "/".join(le.OK_STATES)))
             continue
         for k, name in sorted(items):
             if k > key[1]:
