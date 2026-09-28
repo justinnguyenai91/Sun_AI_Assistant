@@ -192,5 +192,121 @@ def _dem_nhap(x):
 _dem_nhap(DATA)
 print("Tieng Han ban nhap (ko_draft: true): %d / %d cho co ko" % (_nhap, _tong))
 
+
+# ============================================================================ 4. tester vong 1 — thu pha
+import re as _re  # noqa: E402
+import unicodedata as _ud  # noqa: E402
+
+import yaml as _yaml  # noqa: E402
+
+
+def _an_toan(ten, sua, can=None):
+    """validate() khong duoc nem ngoai le khi chu SP go sai kieu; neu `can` thi loi phai chua chuoi do."""
+    d = copy.deepcopy(DATA)
+    sua(d)
+    try:
+        loi = ch.validate(d, DOC)
+    except Exception as e:  # noqa: BLE001
+        check("pha %s: validate nem %s: %s" % (ten, type(e).__name__, e), False)
+        return
+    check("pha %s: bat duoc '%s' (loi: %s)" % (ten, can, loi[:3]), can is None or any(can in x for x in loi))
+
+
+# BOM dau file: van nap duoc, khong anchor
+check("BOM: nap duoc", isinstance(_yaml.safe_load("﻿" + RAW), dict) and ch.check_raw("﻿" + RAW) == [])
+# tab thut dau dong: check_raw bao YAML hong (khong nem)
+_tab = RAW.replace("    block: 2\n", "\tblock: 2\n", 1)
+check("tab: check_raw bao YAML hong", any("YAML hong" in x for x in ch.check_raw(_tab)))
+# rong / khong phai mapping
+check("file rong -> loi, khong nem", ch.validate(_yaml.safe_load(""), DOC) == ["file khong phai mapping YAML"])
+check("file la list -> loi", ch.validate([], DOC) == ["file khong phai mapping YAML"])
+# level viet thuong, job_title theo nhan tieng Viet, job_title NFD
+_an_toan("level viet thuong", lambda d: _q(d, "K2-BT-01")["levels"].__setitem__(0, "staff"),
+         "cau K2-BT-01: level la 'staff'")
+_an_toan("job_title la nhan vi", lambda d: _q(d, "K2-BT-01")["roles"].append("Thủ kho"),
+         "cau K2-BT-01: vai tro la 'Thủ kho'")
+_an_toan("job_title dau Han", lambda d: _q(d, "K2-BT-01")["roles"].append("창고 관리자"), "vai tro la '창고 관리자'")
+_an_toan("levels rong", lambda d: _q(d, "K2-BT-01").update(levels=[]), "cau K2-BT-01: thieu levels")
+_an_toan("options trung id", lambda d: _q(d, "K4-LO-NGAI")["options"].append(
+    dict(_q(d, "K4-LO-NGAI")["options"][0])), "lua chon trung id sai_so")
+_an_toan("repeat_for tro cho khong co", lambda d: _q(d, "K1-CACH-LAY").update(repeat_for="K2-XYZ"),
+         "repeat_for la 'K2-XYZ'")
+_an_toan("repeat_for tren choice", lambda d: _q(d, "K4-LO-NGAI").update(repeat_for="top3"),
+         "repeat_for chi dung cho current_state")
+_an_toan("seconds am", lambda d: d["meta"]["answer_types"]["text"].update(seconds=-5), "seconds phai la so nguyen > 0")
+_an_toan("source viet thuong", lambda d: _q(d, "K2-SX-02").update(source="sx-02"), "need3 thieu source dang XX-NN")
+_an_toan("source trung", lambda d: _q(d, "K2-SX-02").update(source="SX-01"), "source trung: SX-01")
+_an_toan("meta mat Director", lambda d: d["meta"]["levels"].pop(), "meta.levels thieu Director")
+_an_toan("questions None", lambda d: d.update(questions=None), "questions rong")
+# Director cua moi vai tro, ke ca IT/MES Admin, deu thay 6 cau GD va <= 25 cau
+for _t in TITLES:
+    _g = {q["source"] for q in ch.questions_for(DATA, _t, "Director", PRODUCT) if q.get("source")}
+    check("%s/Director thay du 6 GD" % _t, set(DOC["GD"]) <= _g)
+# job_title / level la: count_for khong nem
+check("count_for job_title la: chi cau '*'", ch.count_for("Chef", "Staff", PRODUCT, DATA)[0] >= 1)
+check("count_for level la: 0 cau", ch.count_for("Line Leader", "staff", PRODUCT, DATA) == (0, 0))
+
+# thuat ngu noi bo khong lo ra nguoi dung: vi + en, ca cau, lua chon, nhan meta
+_NOI_BO = _re.compile(r"graph|cạnh|\bnode\b|\bedge\b|\b[NE]\d+\b|intent|sun_dw|\bSQL\b|fact_|dim_", _re.I)
+
+
+def _chu(x, out):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k in ("vi", "en") and isinstance(v, str):
+                out.append((x.get("id"), k, v))
+            else:
+                _chu(v, out)
+    elif isinstance(x, list):
+        for v in x:
+            _chu(v, out)
+    return out
+
+
+_lo = [(i, k) for i, k, v in _chu(DATA, []) if _NOI_BO.search(v)]
+check("khong thuat ngu noi bo trong vi/en (ca lua chon, nhan): %s" % _lo, _lo == [])
+check("file that: toan bo NFC", _ud.normalize("NFC", RAW) == RAW)
+
+# --- LO HONG tim thay (vong 1): validate nem ngoai le / nuot loi khi chu SP go sai
+_an_toan("type la list", lambda d: _q(d, "K4-GOP-Y").update(type=["text"]), "type la")
+_an_toan("repeat_for la list", lambda d: _q(d, "K1-CACH-LAY").update(repeat_for=["top3"]), "repeat_for la")
+_an_toan("id so + id chu cung trung", lambda d: [_q(d, "K4-GOP-Y").update(id=7), _q(d, "K4-LO-NGAI").update(id=7),
+                                                 _q(d, "K2-SX-02").update(id="K2-SX-01")], "id trung")
+_an_toan("seconds: true (bool)", lambda d: d["meta"]["answer_types"]["text"].update(seconds=True),
+         "meta.answer_types.text: seconds phai la so nguyen > 0")
+# khoa trung trong mot mapping: PyYAML lay gia tri sau, lang im -> chu SP sua mot cho ma khong co tac dung
+_dk = RAW.replace('    vi: "Góp ý thêm cho Sun (không bắt buộc)"\n',
+                  '    vi: "Góp ý thêm cho Sun (không bắt buộc)"\n    vi: "Ghi de"\n', 1)
+check("khoa trung (2 dong vi: trong K4-GOP-Y) bi check_raw bat: %s" % ch.check_raw(_dk)[:2],
+      any("trung" in x for x in ch.check_raw(_dk)))
+
+# ghi nhan, khong chan
+_d = copy.deepcopy(DATA)
+_q(_d, "K2-BT-01")["vi"] = _ud.normalize("NFD", _q(_d, "K2-BT-01")["vi"])
+print("GHI NHAN  vi dang NFD co bi validate bat: %s" % bool(ch.validate(_d, DOC)))
+_d = copy.deepcopy(DATA)
+_q(_d, "K2-TOP3").pop("options_from")
+print("GHI NHAN  pick3 mat options_from co bi validate bat: %s" % bool(ch.validate(_d, DOC)))
+_d = copy.deepcopy(DATA)
+_o = _q(_d, "K4-LO-NGAI")["options"]
+_o.append(dict(_o[0], id="sai_so2"))
+print("GHI NHAN  2 lua chon khac id cung nhan co bi validate bat: %s" % bool(ch.validate(_d, DOC)))
+
+# vong 2: ba ghi nhan tren nay la loi that, kiem dung thong bao
+_an_toan("vi dang NFD", lambda d: _q(d, "K2-BT-01").update(vi=_ud.normalize("NFD", _q(d, "K2-BT-01")["vi"])),
+         "cau K2-BT-01: 'vi' khong o dang NFC")
+_an_toan("pick3 mat options_from", lambda d: _q(d, "K2-TOP3").pop("options_from"), "cau K2-TOP3: options_from la None")
+_an_toan("pick3 options_from la", lambda d: _q(d, "K2-TOP3").update(options_from="tat_ca"),
+         "cau K2-TOP3: options_from la 'tat_ca'")
+_an_toan("2 lua chon cung nhan", lambda d: _q(d, "K4-LO-NGAI")["options"].append(
+    dict(_q(d, "K4-LO-NGAI")["options"][0], id="sai_so2")), "lua chon sai_so va sai_so2 cung nhan vi")
+_an_toan("id lua chon la so", lambda d: _q(d, "K4-LO-NGAI")["options"][0].update(id=5), "id phai la chuoi (5)")
+_an_toan("id meta la list", lambda d: d["meta"]["job_titles"][0].update(id=["x"]), "id phai la chuoi hoac so")
+_an_toan("roles la chuoi", lambda d: _q(d, "K2-SX-01").update(roles="Line Leader"), "cau K2-SX-01: thieu roles")
+check("khoa trung bao dung ten khoa va dong",
+      any(_re.fullmatch(r"khoa trung 'vi' \(dong \d+\)", x) for x in ch.check_raw(_dk)))
+check("khoa trung o meta cung bi bat",
+      any("khoa trung 'langs'" in x for x in ch.check_raw(RAW.replace("  version: 1\n", "  version: 1\n  langs: []\n", 1))))
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
