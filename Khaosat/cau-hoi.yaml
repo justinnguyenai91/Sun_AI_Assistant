@@ -26,13 +26,14 @@
 #   3. options_from: need3_da_hien — lựa chọn của K2-TOP3 là các câu need3 người đó vừa thấy.
 #
 # Mặc định điều phối đã chấp nhận (28/09/2026):
-#   a. KO (thủ kho) chỉ hỏi cấp Staff / Supervisor / Manager.
-#      Mở rộng khi viết (B44, chờ chủ SP xem): mọi khối 2 riêng vai trò (SX, KH, MH, QA, BT, KO) đều chỉ
-#      Staff / Supervisor / Manager; cấp Director thấy GD thay vào — nếu hỏi cả hai thì Line Leader /
-#      QC/QA Engineer ... cấp Director = 12 + 6 + 9 = 27 câu > 25.
-#   b. GD: Plant Manager mọi cấp + mọi vai trò ở cấp Director (roles_director "*").
-#   c. IT/MES Admin: chỉ khối 1 chung (K1-THOI-GIAN) + khối 4; không có khối 2 nên không có K1-CACH-LAY.
-#      Ở cấp Director IT/MES Admin thấy GD nên có luôn K2-TOP3 / K2-THEM / K1-CACH-LAY.
+#   a. Khối 1 (hiện trạng) chỉ hỏi cho 3 câu quan trọng nhất (top3), không hỏi mọi câu "Cần",
+#      để giữ <= 25 câu (K1-CACH-LAY, repeat_for: top3).
+#   b. Cấp Director của mọi chức vụ thấy danh sách GD thay cho danh sách vai trò (roles_director "*");
+#      Plant Manager thấy GD ở mọi cấp.
+#   c. IT/MES Admin chưa có danh sách câu nghiệp vụ nên chỉ khối 1 chung (K1-THOI-GIAN) + khối 4.
+#      Ở cấp Director IT/MES Admin thấy GD (theo b) nên có luôn K2-TOP3 / K2-THEM / K1-CACH-LAY.
+#   d. Khối 2 riêng vai trò (SX, KH, MH, QA, BT, KO) chỉ hỏi cấp Staff / Supervisor / Manager — nếu hỏi cả
+#      GD lẫn danh sách vai trò thì Line Leader / QC/QA Engineer ... cấp Director = 12 + 6 + 9 = 27 câu > 25.
 #
 # Tiếng Anh viết tay; tiếng Hàn là bản nháp máy dịch (ko_draft: true mọi câu / lựa chọn / nhãn) — cần người
 # Hàn duyệt rồi đổi ko_draft: false từng chỗ.
@@ -899,7 +900,7 @@ questions:
     ko: "같은 종류의 두 설비 중 어느 쪽이 더 자주 고장 나고, 차이는 무엇인가요?"
     ko_draft: true
 
-  # KO — thủ kho (không hỏi cấp Director, mặc định a)
+  # KO — thủ kho (không hỏi cấp Director, mặc định d)
   - id: "K2-KO-01"
     block: 2
     product: "chatbox_ai"
@@ -1080,7 +1081,7 @@ questions:
 
   # ---------------------------------------------------------------- KHỐI 1 — hiện trạng
 
-  # Hỏi lại cho từng câu trong top3 (K2-TOP3) -> tính 3 câu, 120 s. IT/MES Admin không có (mặc định c)
+  # Hỏi lại cho từng câu trong top3 (K2-TOP3) -> tính 3 câu, 120 s (mặc định a). IT/MES Admin không có (mặc định c)
   - id: "K1-CACH-LAY"
     block: 1
     product: "chatbox_ai"
