@@ -4,8 +4,8 @@
 Kiem: lenh ke hoach 30/08 quet 02/09 + 03/09 roi dung ngay quet; quet 01:00 VN thuoc ngay SX hom truoc theo
 actualDate (khong theo gio quet); lenh ngoai khoang ke hoach lay tact trong dong quet; luot quet khong co tact
 -> OP trong kem ghi chu; bi cat -> OP/OQ trong; loi theo defectDate; ke hoach theo planDate; view loss khong tai
-luot quet; _fetch_all nhan list (MES bo qua page/size) -> mot luot, khong cat; ghi chu pham vi mot dong, chi khi co
-so OEE (ca bang ghep OEE cua planner); fixture that (tham do 27/09) doc dung.
+luot quet; _fetch_all nhan list (MES bo qua page/size) -> mot luot, khong cat; vong 2 (28/09): MES loc actualDate
+voi displayType=actual -> goi dung ky, dong actualDate ngoai ky bi dem va loai; fixture that (tham do 27/09) doc dung.
 
 0 luot MES / Groq: _fetch_all va mes_gateway.request deu bi thay. Chay: python tests/test_oee_scan_date.py (tu Backend).
 """
@@ -147,19 +147,16 @@ if l2:
     check("L2 san luong van dem", l2["actual_qty"] == 7, l2["actual_qty"])
 notes = [vi for vi, _ in snap.get("notes", [])]
 check("ghi chu thieu tact", any("tact" in n and "L2" in n for n in notes), notes)
-scope = [n for n in notes if "2026-08-25" in n]
-check("ghi chu pham vi: dung 1 dong, noi ro thieu lenh truoc 7 ngay",
-      len(scope) == 1 and "có thể thiếu" in scope[0] and "7 ngày" in scope[0], notes)
+check("vong 2: bo ghi chu pham vi 'co the thieu'", not any("có thể thiếu" in n for n in notes), notes)
 check("ghi chu thieu tact gop 1 dong", len([n for n in notes if "tact" in n]) == 1, notes)
 check("khong co canh bao cat", snap["truncated"] == [], snap["truncated"])
 
-# 5. Tham so goi: lui 7 ngay theo planDate, loc finalYn/displayType, size rieng, ScreenId co path
+# 5. Tham so goi (vong 2, MES loc actualDate tu 28/09): from/to DUNG ky hoi, displayType=actual
 sc = [c for c in calls if c[0] == SCAN_PATH]
 check("goi luot quet dung 1 lan", len(sc) == 1, len(sc))
 if sc:
     p = sc[0][1]
-    check("from lui 7 ngay", p.get("from") == "2026-08-25", p.get("from"))
-    check("to = cuoi ky + 1 (lenh ke hoach hom sau quet truoc)", p.get("to") == "2026-09-04", p.get("to"))
+    check("from/to = dung ky hoi", (p.get("from"), p.get("to")) == ("2026-09-01", "2026-09-03"), p)
     check("displayType=actual, finalYn=Y, reflect=Y",
           (p.get("displayType"), p.get("finalYn"), p.get("reflect")) == ("actual", "Y", "Y"), p)
     check("factoryCode MES", p.get("factoryCode") == "FAC01", p.get("factoryCode"))
@@ -187,30 +184,18 @@ check("cat loi: ghi chu OQ", any(vi.startswith("OQ") for vi, _ in snap["notes"])
 svc, calls = make(BASE)
 _, snap = run(svc, "2026-09-01", "2026-09-03", group_by=("line",), view="loss_line")
 check("loss_line khong goi luot quet", not any(c[0] == SCAN_PATH for c in calls), [c[0] for c in calls])
-check("loss_line khong ghi chu pham vi", snap["notes"] == [], snap["notes"])
+check("loss_line khong ghi chu", snap["notes"] == [], snap["notes"])
 
-# 8b. Ghi chu pham vi chi khi co so OEE: khong co luot quet / lich -> khong so -> khong ghi chu
+# 8b. Khong luot quet: OP 0 van la so that
 svc, _ = make({"/work-calendar/search": BASE["/work-calendar/search"]})
 rows, snap = run(svc, "2026-09-01", "2026-09-03")
 check("khong luot quet: OP 0 van la so", any(r["op_pct"] == 0 for r in rows), rows)
-svc, _ = make({})
-rows, snap = run(svc, "2026-09-01", "2026-09-03")
-check("khong so OEE -> khong ghi chu pham vi", not any("có thể thiếu" in vi for vi, _ in snap["notes"]), snap["notes"])
 
-
-def run_plan(svc, plan):
-    async def go():
-        data_notes.begin()
-        rows = await svc.execute(plan)
-        return rows, data_notes.snapshot()
-    return asyncio.run(go())
-
-
+# 8c. Vong 2: MES tra dong actualDate ngoai ky (vd MES quay ve loc planDate) -> bo, dem vao data
 svc, _ = make(BASE)
-rows, snap = run_plan(svc, {"filters": {"factoryCode": "FAC01", "from": "2026-09-01", "to": "2026-09-03"},
-                            "group_by": ["line"], "fixed_params": {"view": "oee"}, "defer_scope_note": True})
-check("defer_scope_note -> service khong tu ghi", not any("có thể thiếu" in vi for vi, _ in snap["notes"]),
-      snap["notes"])
+data8 = asyncio.run(svc._load("FAC01", "2026-09-01", "2026-09-03"))
+check("dong actualDate ngoai ky bi dem (31/08)", data8.get("scan_off_range") == 1, data8.get("scan_off_range"))
+check("dong ngoai ky khong vao san luong", not any(x["date"] == "2026-08-31" for x in data8["scans"]), data8["scans"])
 
 # 9. Gom theo line (khong ngay): cong ca ky
 svc, _ = make(BASE)
@@ -265,13 +250,13 @@ for n in (500, 4295):
           len(items) == n and items.truncated == 0 and snap["truncated"] == [] and len(sent) == 1, (len(items), sent))
 
 
-# 11b. Bang san luong ghep OEE (planner): ghi chu pham vi chi khi that su gan so
+# 11b. Bang san luong ghep OEE (planner): gan so, vong 2 khong con ghi chu pham vi
 def attach(prod_rows, oee_rows):
     from app.planner import planner as pl
 
     class Svc:
         async def execute(self, plan):
-            check("planner hoan ghi chu", plan.get("defer_scope_note") is True, plan)
+            check("planner khong gui co defer (vong 2)", "defer_scope_note" not in plan, plan)
             return oee_rows
 
     import app.adapters.oee_service as osv
@@ -293,11 +278,10 @@ def attach(prod_rows, oee_rows):
 resp, snap = attach([{"lineCode": "L1", "actual": 5}], [{"line": "L1", "oa_pct": 90.0, "op_pct": 50.0,
                                                           "oq_pct": 99.0, "oee_pct": 44.55}])
 check("ghep: co cot OEE", resp["data"][0].get("OEE %") == 44.55, resp["data"][0])
-check("ghep: 1 dong ghi chu pham vi", sum("có thể thiếu" in vi for vi, _ in snap["notes"]) == 1, snap["notes"])
+check("ghep: khong ghi chu pham vi", not any("có thể thiếu" in vi for vi, _ in snap["notes"]), snap["notes"])
 resp, snap = attach([{"lineCode": "L9", "actual": 5}], [{"line": "L1", "oa_pct": 90.0, "op_pct": 50.0,
                                                           "oq_pct": 99.0, "oee_pct": 44.55}])
-check("ghep khong khop dong nao -> khong ghi chu", not any("có thể thiếu" in vi for vi, _ in snap["notes"]),
-      snap["notes"])
+check("ghep khong khop dong nao -> khong cot OEE", "OEE %" not in resp["data"][0], resp["data"][0])
 
 # 12. Fixture that (2 luot tham do 27/09): doc dung ten truong, loc actualDate trong ky
 fx = json.load(open(FIXTURE, encoding="utf-8"))
@@ -338,9 +322,9 @@ rows, _ = run(svc, "2026-12-31", "2026-12-31")
 r = by(rows).get(("L1", "2026-12-31"))
 check("T1 quet dem 01/01 thuoc 31/12 theo actualDate, 01/01 bi loai", r and r["actual_qty"] == 6, rows)
 p = [c[1] for c in calls if c[0] == SCAN_PATH][0]
-check("T1 ranh gioi nam: from 2026-12-24, to 2027-01-01", (p["from"], p["to"]) == ("2026-12-24", "2027-01-01"), p)
+check("T1 ranh gioi nam: from/to = 2026-12-31 (dung ky)", (p["from"], p["to"]) == ("2026-12-31", "2026-12-31"), p)
 
-# T2. Hoi 1 ngay 01/01/2027: lookback qua nam cu, dong 31/12 bi loai
+# T2. Hoi 1 ngay 01/01/2027: dong 31/12 (neu MES tra lan) bi loai
 svc, calls = make({
     "/work-calendar/search": [cal_day("L1", "2027-01-01")],
     SCAN_PATH: [scan("PY", "L1", "2026-12-31", 6, 60, "2026-12-31"),
@@ -351,7 +335,7 @@ t = by(rows)
 check("T2 01/01: chi dem luot quet 01/01 (lenh ke hoach 28/12)",
       t.get(("L1", "2027-01-01"), {}).get("actual_qty") == 4 and ("L1", "2026-12-31") not in t, rows)
 p = [c[1] for c in calls if c[0] == SCAN_PATH][0]
-check("T2 from = 2026-12-25", p["from"] == "2026-12-25", p)
+check("T2 from/to = 2027-01-01", (p["from"], p["to"]) == ("2027-01-01", "2027-01-01"), p)
 
 # T3. Lenh khong tact: tact 0 / None / chuoi rac o ca hai nguon -> OP None; PO tact 0 nhung dong quet co tact -> dung
 svc, _ = make({
@@ -434,8 +418,8 @@ except Exception as e:  # noqa: BLE001
     check("T7 shift khong vo", False, repr(e))
 
 # T8. Khoang 1 ngay vs 31 ngay: tham so quet dung, 1 luot goi
-for frm, to, want in (("2026-09-02", "2026-09-02", ("2026-08-26", "2026-09-03")),
-                      ("2026-08-01", "2026-08-31", ("2026-07-25", "2026-09-01"))):
+for frm, to, want in (("2026-09-02", "2026-09-02", ("2026-09-02", "2026-09-02")),
+                      ("2026-08-01", "2026-08-31", ("2026-08-01", "2026-08-31"))):
     svc, calls = make(BASE)
     run(svc, frm, to)
     sc = [c[1] for c in calls if c[0] == SCAN_PATH]
@@ -466,12 +450,11 @@ svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
 rows, _ = run(svc, "2026-09-02", "2026-09-02")
 check("T10 finalYn y/None dem, cancelDetail bo -> 3", by(rows)[("L1", "2026-09-02")]["actual_qty"] == 3, rows)
 
-# T11. Ghi chu pham vi tieng Anh + mark_note ngoai begin() khong vo
+# T11. Ghi chu EN (vong 2: khong con ghi chu pham vi) + mark_note ngoai begin() khong vo
 svc, _ = make(BASE)
 _, snap = run(svc, "2026-09-01", "2026-09-03")
 en = [e for _, e in snap["notes"]]
-check("T11 ghi chu EN pham vi co '7 days' va 2026-08-25",
-      any("7 days" in x and "2026-08-25" in x for x in en), en)
+check("T11 EN khong con 'may be missing'", not any("may be missing" in x for x in en), en)
 try:
     contextvars.Context().run(data_notes.mark_note, "a", "b")
     check("T11 mark_note ngoai begin khong vo", True)

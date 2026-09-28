@@ -22,10 +22,10 @@ Formulas (approved):
   OEE = OA * OP * OQ
 B08d: san luong (actual_qty) = tong serialQty luot quet cuoi theo NGAY QUET (actualDate),
 giong kho (fact_production_scan) — khong con dung actualQty cua lenh gan vao planDate
-(lenh ke hoach 30/08 quet 02/09 truoc day bi don het vao 30/08 -> OP ngay lech). MES
-loc from/to cua endpoint nay theo planDate cua lenh, nen lay them OEE_SCAN_LOOKBACK_DAYS
-ngay truoc ky (+1 ngay sau ky: co lenh quet som hon planDate) roi loc lai theo actualDate; lenh ke hoach som hon nua ma quet trong ky
-khong duoc tinh (co ghi chu). plan_qty van theo planDate; loi van theo defectDate.
+(lenh ke hoach 30/08 quet 02/09 truoc day bi don het vao 30/08 -> OP ngay lech). Tu 28/09
+MES sua: displayType=actual loc from/to theo actualDate (displayType=plan loc theo planDate)
+-> goi dung ky hoi, van loc lai actualDate phong thu (dong lech ngay chi dem vao log).
+plan_qty van theo planDate; loi van theo defectDate.
 Luot quet khong co tact -> OP cua nhom de trong (khong doan); du lieu quet / loi bi cat
 -> OP/OQ de trong. OEE thang da dong so doc kho (B09), khong di duong nay.
 Quyen MES can cho view oee: MD01010203, PP02030101, PP01010101, PP03020304.
@@ -43,7 +43,6 @@ import time
 import logging
 import asyncio
 from collections import defaultdict
-from datetime import date as _date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -72,9 +71,8 @@ SCREEN_IDS = {
 SCAN_PATH = "/production-result/details/search"
 # Tham do 27/09: endpoint tra data la LIST, khong co totalElements/totalPages; MES BO QUA page/size
 # (size=5000 va size=1000 deu tra du 4.295 dong TMS 01..02/08) -> mot lan goi la du, khong bi cat.
-# from/to loc theo planDate cua lenh. Mau DJVN 07/2026: 3,1% san luong quet sau planDate > 7 ngay
-# (dai nhat 30 ngay); TMS 08/2026: 0%. Mac dinh 7 ngay la tam — chu san pham chot.
-SCAN_LOOKBACK_DAYS = int(os.getenv("OEE_SCAN_LOOKBACK_DAYS", "7"))
+# Tu 28/09 (MES sua theo de nghi chu SP) displayType=actual loc from/to theo actualDate: dieu phoi
+# kiem TMS 03/08 -> 18.964 dong, actualDate toan 08-03, planDate 08-01/03/04/07.
 
 
 class _Rows(list):
@@ -190,20 +188,13 @@ class OeeService:
         common = {"factoryCode": mes_code, "factoryPks": fpks}
         rng = {"from": date_from, "to": date_to}
         d_from, d_to = str(date_from)[:10], str(date_to)[:10]
-        try:
-            scan_from = (_date.fromisoformat(d_from) - timedelta(days=SCAN_LOOKBACK_DAYS)).isoformat()
-            # Mau 27/09: 4,4% luot quet TMS roi TRUOC planDate 1 ngay (lenh ke hoach 01/08 quet 31/07)
-            # -> ngay cuoi ky can ca lenh ke hoach ngay hom sau
-            scan_to = (_date.fromisoformat(d_to) + timedelta(days=1)).isoformat()
-        except ValueError:
-            scan_from, scan_to = d_from, d_to
 
         async def _no_scan():
             return _Rows()
 
         # Luot quet nang (~1,5 KB/dong, khong phan trang) -> chi tai khi view oee can san luong
         scan_call = (self._fetch_all(factory, SCAN_PATH,
-                                     {**common, "from": scan_from, "to": scan_to, "displayType": "actual",
+                                     {**common, "from": d_from, "to": d_to, "displayType": "actual",
                                       "finalYn": "Y", "reflect": "Y"})
                      if need_scan else _no_scan())
         cal, loss_line, loss_mc, equip, po, pdef, scan = await asyncio.gather(
@@ -288,8 +279,10 @@ class OeeService:
             if r.get("prodOrderNo") and t:
                 po_tact[str(r.get("prodOrderNo"))] = t
 
-        # San luong theo ngay quet: loc lai theo actualDate vi MES loc from/to theo planDate
+        # San luong theo ngay quet. MES da loc actualDate (28/09); van loc lai phong thu: neu MES quay
+        # ve loc planDate thi so ngay se lech am tham -> dem dong lech vao log, khong tinh
         scans = []
+        off_range = 0
         for r in scan:
             if str(r.get("finalYn") or "Y").upper() != "Y":
                 continue  # MES da loc finalYn=Y; giu de khong dem tram giua neu tham so bi bo qua
@@ -297,6 +290,7 @@ class OeeService:
                 continue  # kho bo luot huy (i_cancel_time) -> bo theo cung luat
             d = str(r.get("actualDate") or "")[:10]
             if not d or not (d_from <= d <= d_to):
+                off_range += 1
                 continue
             # Cong nguyen so MES nhu kho (sum qty), khong loc am / 0
             q = float(r.get("serialQty")) if isinstance(r.get("serialQty"), (int, float)) else 0.0
@@ -306,6 +300,9 @@ class OeeService:
             t = po_tact.get(po_no) or _num(r.get("tactTime"))
             scans.append({"line": r.get("lineCode") or "?", "date": d, "po": po_no, "qty": q,
                           "ideal_minutes": q * t / 60.0 if t else 0.0, "no_tact_qty": 0.0 if t else q})
+        if off_range:
+            logger.warning("[OEE] %s %s..%s: %d/%d luot quet actualDate ngoai ky (MES khong loc theo ngay quet?)"
+                           " -> bo", factory, d_from, d_to, off_range, len(scan))
 
         defects = []
         for rec in pdef:
@@ -316,7 +313,7 @@ class OeeService:
                             "qty": float(q) if isinstance(q, (int, float)) else 1.0})
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
-                "po": po_rows, "defects": defects, "scans": scans, "scan_from": scan_from,
+                "po": po_rows, "defects": defects, "scans": scans, "scan_off_range": off_range,
                 "scan_truncated": bool(getattr(scan, "truncated", 0)),
                 "defect_truncated": bool(getattr(pdef, "truncated", 0))}
 
@@ -547,30 +544,9 @@ class OeeService:
             rows = self._view_loss_line(data, dims)
         else:
             rows = self._view_oee(data, dims)
-            # Bang ghep OEE (planner) tu goi mark_scope_note khi that su gan so vao bang
-            if not plan.get("defer_scope_note") and has_oee_numbers(rows):
-                mark_scope_note(date_from)
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows
-
-
-def has_oee_numbers(rows: Any) -> bool:
-    return any(isinstance(r, dict) and any(r.get(f) is not None for f in ("op_pct", "oq_pct", "oee_pct"))
-               for r in rows or [])
-
-
-def mark_scope_note(date_from: str) -> None:
-    """Mot dong, chi khi cau tra loi co so OEE: MES loc luot quet theo planDate nen co the thieu."""
-    try:
-        edge = (_date.fromisoformat(str(date_from)[:10]) - timedelta(days=SCAN_LOOKBACK_DAYS)).isoformat()
-    except ValueError:
-        edge = str(date_from)[:10]
-    n = SCAN_LOOKBACK_DAYS
-    data_notes.mark_note(
-        "OEE theo ngày quét: có thể thiếu lượt quét của lệnh kế hoạch trước %d ngày (trước %s)." % (n, edge),
-        "OEE by scan date: scans of orders planned more than %d days earlier (before %s) may be missing."
-        % (n, edge))
 
 
 _service: Optional[OeeService] = None
