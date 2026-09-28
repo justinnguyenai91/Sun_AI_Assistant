@@ -11,6 +11,9 @@ Du lieu (tren nen _sun_core_base.start: line 1 / process 10 / tram 100 / vat tu 
   B37 po_quet_tram: TMS PO 500 hai ca cung ngay cung tram, ma ca la (ca mac dinh), hai ngay, tram line khac; quet cuoi
   N / DELETED / PO DELETED khong canh. DJVN 4 luot PO 500 tram 100 (trung id) khong lan.
   B38 canh loi (po_co_loi / loi_hien_tuong / loi_linh_kien): xem seed_defects_tms; DJVN chi loi linh kien (tram 105).
+  B39 canh dung may (may_dung / may_dung_vi / line_dung / line_dung_vi): xem seed_loss_tms; DJVN 1 lan dung may 32
+  (trung id TMS), khong nguyen nhan. Dot bien: n_rows + 1, dong lap, ca NULL, level, xoa nut loss_cause, gop hai scope,
+  KG_EDGE_SUM bo is_valid -> SAI.
   Dot bien: doi level, level NULL, level o po_quet_tram, n_rows + 1, dong lap, cong lan product + part, xoa nut
   symptom, ca mac dinh o rel loi, po_quet_tram mat ca, first != last, WHERE KG_EDGE_SUM lech SQL -> SAI.
 
@@ -51,15 +54,18 @@ def check(name, cond):
 
 # --------------------------------------------------------------------------- phan thuan
 check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
-check("13 loai nut (B38 + symptom)", bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process",
-                                                          "work_station", "equipment", "material", "partner", "po",
-                                                          "symptom"))
-check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi (khong con ncc_cap)",
-      len(bc.KG_RELS) == 20 and ("po", "po_quet_tram", "work_station") in bc.KG_RELS
+check("14 loai nut (B38 + symptom, B39 + loss_cause)",
+      bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
+                           "material", "partner", "po", "symptom", "loss_cause"))
+check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may (khong con ncc_cap)",
+      len(bc.KG_RELS) == 24 and ("po", "po_quet_tram", "work_station") in bc.KG_RELS
       and {x for x in bc.KG_RELS if x[1] in ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")} == {
           ("po", "po_co_loi", "work_station"), ("po", "po_co_loi", "process"), ("po", "po_co_loi", "line"),
           ("work_station", "loi_hien_tuong", "symptom"), ("work_station", "loi_linh_kien", "material"),
           ("process", "loi_linh_kien", "material"), ("line", "loi_linh_kien", "material")}
+      and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_LOSS} == {
+          ("line", "may_dung", "equipment"), ("equipment", "may_dung_vi", "loss_cause"), ("po", "line_dung", "line"),
+          ("line", "line_dung_vi", "loss_cause")}
       and ("partner", "ncc_da_nhap", "material") in bc.KG_RELS
       and not any(r == "ncc_cap" for _s, r, _d in bc.KG_RELS)
       and ("work_station", "chua", "equipment") in bc.KG_RELS and ("material", "bom_con", "material") in bc.KG_RELS)
@@ -80,9 +86,10 @@ check("KG_EDGE_SUM po_quet_tram: WHERE giong core_98_kg_n1, khoa (ngay, ca, tram
 check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
       {r for _s, r, _d in bc.KG_RELS} == set(bc.KG_REL_TIME) and set(bc.KG_REL_TIME.values()) <= set(bc.KG_TIME_KINDS)
       and bc.KG_TIME_KINDS == ("su_kien", "hieu_luc"))
-check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram + 3 rel loi",
+check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram + 3 rel loi + 4 rel dung may",
       sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == [
-          "loi_hien_tuong", "loi_linh_kien", "ncc_da_nhap", "po_co_loi", "po_lam_model", "po_quet_tram", "po_tren_line"])
+          "line_dung", "line_dung_vi", "loi_hien_tuong", "loi_linh_kien", "may_dung", "may_dung_vi", "ncc_da_nhap",
+          "po_co_loi", "po_lam_model", "po_quet_tram", "po_tren_line"])
 # B38: ba INSERT cua core_98_kg_n2 — WHERE giong het KG_EDGE_SUM, gop theo (hai dau, ngay, ca, level), n_rows = count(*)
 _n2 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n2.sql"),
                                                    encoding="utf-8").read().splitlines())
@@ -104,8 +111,10 @@ check("KG_EDGE_SUM loi: tham chieu noi ghi bang bieu thuc dung chung",
       all(dict(x[2]).get("dst_type" if x[0] == "po_co_loi" else "src_type") == bc.KG_DEFECT_PLACE_TYPE
           and dict(x[2]).get("dst_id" if x[0] == "po_co_loi" else "src_id") == bc.KG_DEFECT_PLACE_ID
           for x in bc.KG_EDGE_SUM if x[1] == "fact_defect"))
-check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38",
-      bc.KG_REL_DAILY == ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien")
+check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38 + B39 (dung may: ca bat buoc, khong level)",
+      bc.KG_REL_DAILY == ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien", "may_dung", "may_dung_vi",
+                          "line_dung", "line_dung_vi")
+      and not set(bc.KG_REL_LOSS) & (set(bc.KG_REL_SHIFT_OPTIONAL) | set(bc.KG_REL_LEVEL))
       and bc.KG_REL_SHIFT_OPTIONAL == ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
       and bc.KG_REL_LEVEL == {"po_co_loi": ("product", "part"), "loi_hien_tuong": ("product",),
                               "loi_linh_kien": ("part",)}
@@ -113,7 +122,34 @@ check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38",
 check("core_98_kg: nut symptom tu dim_defect_symptom, kg_edge co cot level NULL",
       "select 'symptom', symptom_id::bigint" in _code98 and "from mes_core_new.dim_defect_symptom" in _code98
       and "null::text as level" in " ".join(_code98.split()))
-check("kieu kg_edge.time_kind = text", bc.EXPECTED_TYPES.get("kg_edge.time_kind") == frozenset({"text"}))
+# B39: bon INSERT cua core_98_kg_n3 — WHERE giong het KG_EDGE_SUM, gop theo (hai dau, ngay, ca, shift_defaulted),
+# n_rows = count(*) (khong phut), level NULL, moi rel dung MOT scope
+_n3 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n3.sql"),
+                                                   encoding="utf-8").read().splitlines())
+_n3 = " ".join(_n3.split())
+_ins3 = _n3.split("INSERT INTO mes_core_new.kg_edge")[1:]
+check("core_98_kg_n3 dung 4 INSERT, khong nhac minutes / loss_time", len(_ins3) == 4 and "minutes" not in _n3
+      and "loss_time " not in _n3.replace("fact_loss_time l", ""))
+for _rel, _src, _dst, _scope in (("may_dung", "l.line_id", "l.equipment_id", "machine"),
+                                 ("may_dung_vi", "l.equipment_id", "l.cause_id", "machine"),
+                                 ("line_dung", "l.po_id", "l.line_id", "production"),
+                                 ("line_dung_vi", "l.line_id", "l.cause_id", "production")):
+    _s = [x for x in bc.KG_EDGE_SUM if x[0] == _rel]
+    _i = [x for x in _ins3 if "'%s'::text" % _rel in x]
+    check("KG_EDGE_SUM %s: WHERE giong core_98_kg_n3, khoa (ngay, ca, co mac dinh, hai dau), mot scope" % _rel,
+          len(_s) == 1 and len(_i) == 1 and _s[0][1] == "fact_loss_time"
+          and "WHERE %s GROUP BY" % _s[0][3].format(a="l", s="mes_core_new") in _i[0]
+          and "GROUP BY %s, %s, l.date, l.shift, l.shift_defaulted;" % (_src, _dst) in _i[0]
+          and "count(*)::bigint" in _i[0] and "l.shift::text, l.shift_defaulted, NULL::text FROM" in _i[0]
+          and _s[0][3].startswith("{a}.is_valid AND {a}.scope = '%s' AND" % _scope) and _s[0][3].count("scope") == 1
+          and bc.KG_LOSS_SCOPE[_rel] == _scope
+          and _s[0][2] == (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", "shift_defaulted"),
+                           ("src_id", _src[2:]), ("dst_id", _dst[2:])))
+check("core_98_kg: nut loss_cause tu dim_loss_cause, ma NULL",
+      "select 'loss_cause', loss_cause_id::bigint, null::text, loss_cause::text" in " ".join(_code98.split())
+      and "from mes_core_new.dim_loss_cause" in _code98
+      and ("loss_cause", "public.t_loss_cause", "loss_cause_id", "NULL", "loss_cause", "i_state") in bc.KG_NODE_SOURCE)
+check("kieu kg_edge.time_kind = text",bc.EXPECTED_TYPES.get("kg_edge.time_kind") == frozenset({"text"}))
 check("core_98 bom_con doc i_valid_from cua flatting_bom, ep kieu an toan; khong doc t_md_bom.i_valid_from",
       "public.t_md_flatting_bom" in _code98 and "pg_input_is_valid(btrim(x.i_valid_from), 'date')" in _code98
       and "t_md_bom" not in _code98.replace("t_md_bom.i_valid_from", "").replace("t_md_flatting_bom", "")
@@ -132,11 +168,13 @@ check("walk_sql: WITH RECURSIVE, 4 buoc, factory o ca hai chieu",
 # B38: canh loi them hien tuong 70 / 71 (tram 100), vat tu 41 (cong doan 10) -> NCC 60 o buoc 4
 TMS_WALK = {"line:1", "part:1", "process:10", "po:500", "group:1", "line:2", "work_station:100", "material:40", "team:1",
             "process:11", "equipment:30", "material:42", "plant:1", "work_station:101", "material:43", "symptom:70",
-            "symptom:71", "material:41", "partner:60"}
+            "symptom:71", "material:41", "partner:60",
+            # B39: may 32 (may_dung), nguyen nhan 90 / 91 (line_dung_vi)
+            "equipment:32", "loss_cause:90", "loss_cause:91"}
 DJVN_WALK = {"line:1", "process:10", "po:500", "po:501", "work_station:100", "material:40", "partner:60",
-             "work_station:105"}
+             "work_station:105", "equipment:32"}
 TMS_NODES = {"factory": 1, "plant": 2, "team": 2, "group": 1, "part": 1, "line": 2, "process": 4, "work_station": 2,
-             "equipment": 2, "material": 5, "partner": 2, "po": 2, "symptom": 3}
+             "equipment": 3, "material": 5, "partner": 2, "po": 2, "symptom": 3, "loss_cause": 2}
 TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1, "group|chua|part": 1,
              "part|chua|line": 2, "line|chua|process": 2, "process|chua|work_station": 2,
              "work_station|chua|equipment": 1, "material|bom_con|material": 2, "po|po_tren_line|line": 1,
@@ -144,16 +182,21 @@ TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1
              # B38
              "po|po_co_loi|work_station": 4, "po|po_co_loi|process": 1, "work_station|loi_hien_tuong|symptom": 2,
              "work_station|loi_linh_kien|material": 4, "process|loi_linh_kien|material": 1,
-             "line|loi_linh_kien|material": 1}
+             "line|loi_linh_kien|material": 1,
+             # B39
+             "line|may_dung|equipment": 3, "equipment|may_dung_vi|loss_cause": 3, "po|line_dung|line": 2,
+             "line|line_dung_vi|loss_cause": 4}
 
 
 # B36: [so canh, co first_date, co last_date] theo "nha may|rel"
 TMS_TIME = {"FAC01|chua": [13, 13, 1], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tren_line": [1, 1, 1],
             "FAC01|po_lam_model": [1, 1, 1], "FAC01|ncc_da_nhap": [1, 1, 1], "FAC01|po_quet_tram": [5, 5, 5],
-            "FAC01|po_co_loi": [5, 5, 5], "FAC01|loi_hien_tuong": [2, 2, 2], "FAC01|loi_linh_kien": [6, 6, 6]}
+            "FAC01|po_co_loi": [5, 5, 5], "FAC01|loi_hien_tuong": [2, 2, 2], "FAC01|loi_linh_kien": [6, 6, 6],
+            "FAC01|may_dung": [3, 3, 3], "FAC01|may_dung_vi": [3, 3, 3], "FAC01|line_dung": [2, 2, 2],
+            "FAC01|line_dung_vi": [4, 4, 4]}
 DJVN_TIME = {"DJVN1|chua": [4, 4, 0], "DJVN1|po_tren_line": [2, 2, 2], "DJVN1|po_lam_model": [2, 2, 2],
              "DJVN1|ncc_da_nhap": [1, 1, 1], "DJVN1|po_quet_tram": [1, 1, 1], "DJVN1|po_co_loi": [1, 1, 1],
-             "DJVN1|loi_linh_kien": [1, 1, 1]}
+             "DJVN1|loi_linh_kien": [1, 1, 1], "DJVN1|may_dung": [1, 1, 1]}
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
                 "t_md_work_station", "t_md_equipment_id")
 
@@ -253,6 +296,45 @@ def seed_tms(T):
     # PO 500 nhung ma nha may cua PO tren luot la DJVN1: core_20 khong noi (po_no NULL) -> khong canh
     T.scan(1017, i_prod_order_factory_code="DJVN1")
     seed_defects_tms(T)
+    seed_loss_tms(T)
+
+
+def seed_loss_tms(T):
+    """B39: dung may TMS (nen 17/09 ca D001001, 1800 giay). May 32 gan chuyen 1 (khong tram); may 30 khong chuyen.
+    Machine: 4100 + 4101 chong lan cung may -> MOT canh n_rows 2; 4102 am, 4103 86401 -> khong canh; 4104 86400 va
+    4105 0 giay (18/09) van canh, 4104 khong nguyen nhan, 4105 nguyen nhan tro DJVN1 -> khong _vi; 4106 ma ca la -> canh
+    ca 1 mac dinh RIENG; 4107 may 30 khong chuyen -> chi may_dung_vi; 4108 may 999 mo coi, 4109 scope none -> khong
+    canh; 4110 DELETED. Production: 4200 PO 500 tram 100 (chuyen 1) nguyen nhan 90 — cung nguyen nhan voi dung may ->
+    rel khac; 4201 PO 502 DELETED, 4202 PO 500 nha may DJVN1 -> khong line_dung, van line_dung_vi; 4203 tram 999 ->
+    khong canh; 4204 tram 101 (chuyen 2) ca 2."""
+    ins = T.ins
+    ins("t_md_equipment_id", i_equipment_id_id=32, i_code="EQ32", i_name="may 32", i_state="RUNNING",
+        i_equipment_line_id=1)
+    ins("t_loss_cause", loss_cause_id=90, loss_cause="Dut day", i_state="RUNNING")
+    # ten nhu MES ghi, ke ca 'UNREGISTERED' / DELETED: giu nguyen du lieu
+    ins("t_loss_cause", loss_cause_id=91, loss_cause="UNREGISTERED", i_state="DELETED")
+    ml = lambda lid, eq, **kw: (T.lo(lid, **kw), ins("t_machine_loss", loss_time_id=lid, i_equipment_id=eq))  # noqa
+    ml(4100, 32, loss_cause_id=90)
+    ml(4101, 32, loss_cause_id=90, loss_start_time="2026-09-17 08:10", loss_end_time="2026-09-17 08:20",
+       loss_time=600)
+    ml(4102, 32, loss_cause_id=90, loss_time=-60)
+    ml(4103, 32, loss_cause_id=90, loss_time=86401)
+    ml(4104, 32, loss_time=86400, loss_date="2026-09-18")
+    ml(4105, 32, loss_cause_id=90, loss_cause_factory_code="DJVN1", loss_time=0, loss_date="2026-09-18")
+    ml(4106, 32, loss_cause_id=90, shift="D009999")
+    ml(4107, 30, loss_cause_id=90)
+    ml(4108, 999, loss_cause_id=90)
+    T.lo(4109, loss_cause_id=90)
+    ml(4110, 32, loss_cause_id=90, i_state="DELETED")
+    pl = lambda lid, po, ws, **kw: (T.lo(lid, **kw), ins("t_production_loss", loss_time_id=lid, i_prod_order_id=po,  # noqa
+                                                          workstation_id=ws))
+    pl(4200, 500, 100, loss_cause_id=90)
+    pl(4201, 502, 100, loss_cause_id=91)
+    ins("t_production_loss", loss_time_id=4202, i_prod_order_id=500, workstation_id=100,
+        prod_order_factory_code="DJVN1")
+    T.lo(4202, loss_cause_id=91, loss_date="2026-09-18")
+    pl(4203, 500, 999)
+    pl(4204, 500, 101, loss_cause_id=91, shift="D001002")
 
 
 def seed_defects_tms(T):
@@ -309,6 +391,12 @@ def seed_djvn(D):
         ins("t_part_defect", part_defect_id=pid, line_id=1, process_id=10, workstation_id=105, material_id=40,
             prod_order_id=500, defect_qty=1, defect_date=d, shift="D001001", defect_reason="R", action="A",
             i_state="RUNNING")
+    # B39: DJVN chi dung may, khong nguyen nhan (nhu that: 54 lan, 0 nguyen nhan, 0 dung chuyen). May 32 / chuyen 1
+    # trung id TMS: 1 lan (TMS 2) -> khong lan
+    ins("t_md_equipment_id", i_equipment_id_id=32, i_code="EQ32D", i_name="may 32 DJVN", i_state="RUNNING",
+        i_equipment_line_id=1)
+    D.lo(4100)
+    ins("t_machine_loss", loss_time_id=4100, i_equipment_id=32)
 
 
 def docker_part():
@@ -345,15 +433,18 @@ def docker_part():
               std.get("kg_edges") == {"factory|chua|plant": 1, "line|chua|process": 1, "process|chua|work_station": 2,
                                       "po|po_tren_line|line": 2, "po|po_lam_model|material": 2,
                                       "partner|ncc_da_nhap|material": 1, "po|po_quet_tram|work_station": 1,
-                                      "po|po_co_loi|work_station": 1, "work_station|loi_linh_kien|material": 1})
+                                      "po|po_co_loi|work_station": 1, "work_station|loi_linh_kien|material": 1,
+                                      "line|may_dung|equipment": 1})
         check("main --check hai nguon -> 0", bc.main(["--check"]) == 0)
         # ---- B36: moc thoi gian
         check("TMS ty le co ngay theo rel %s" % st.get("kg_time"), st.get("kg_time") == TMS_TIME)
         check("DJVN ty le co ngay theo rel %s" % std.get("kg_time"), std.get("kg_time") == DJVN_TIME)
         _tk = q("SELECT string_agg(DISTINCT rel || ':' || time_kind, ',' ORDER BY rel || ':' || time_kind) "
                 "FROM mes_core.kg_edge")
-        check("time_kind theo rel %s" % _tk, _tk == ["bom_con:hieu_luc,chua:hieu_luc,loi_hien_tuong:su_kien,"
-                                                     "loi_linh_kien:su_kien,ncc_da_nhap:su_kien,po_co_loi:su_kien,"
+        check("time_kind theo rel %s" % _tk, _tk == ["bom_con:hieu_luc,chua:hieu_luc,line_dung:su_kien,"
+                                                     "line_dung_vi:su_kien,loi_hien_tuong:su_kien,"
+                                                     "loi_linh_kien:su_kien,may_dung:su_kien,may_dung_vi:su_kien,"
+                                                     "ncc_da_nhap:su_kien,po_co_loi:su_kien,"
                                                      "po_lam_model:su_kien,po_quet_tram:su_kien,po_tren_line:su_kien"])
         _tree = q("SELECT string_agg(concat_ws(':', src_type, src_id, dst_type, dst_id, first_date, "
                   "coalesce(last_date::text, '-')), ',' ORDER BY src_type, src_id, dst_type, dst_id) FROM mes_core.kg_edge "
@@ -408,21 +499,29 @@ def docker_part():
               D.q(_qt) == ["500:100:2026-09-17:2026-09-17:D001001:f:4"])
         check("kg_daily TMS (quet 5 canh, 7 luot, 2 ngay, 1 canh ca mac dinh; loi) %s" % st.get("kg_daily"),
               st.get("kg_daily") == {"FAC01|po_quet_tram": (5, 7, 2, 1), "FAC01|po_co_loi": (5, 6, 2, 0),
-                                     "FAC01|loi_hien_tuong": (2, 3, 2, 0), "FAC01|loi_linh_kien": (6, 6, 3, 0)})
+                                     "FAC01|loi_hien_tuong": (2, 3, 2, 0), "FAC01|loi_linh_kien": (6, 6, 3, 0),
+                                     "FAC01|may_dung": (3, 5, 2, 1), "FAC01|may_dung_vi": (3, 4, 1, 1),
+                                     "FAC01|line_dung": (2, 2, 1, 0), "FAC01|line_dung_vi": (4, 4, 2, 0)})
         check("kg_daily DJVN %s" % std.get("kg_daily"),
               std.get("kg_daily") == {"DJVN1|po_quet_tram": (1, 4, 1, 0), "DJVN1|po_co_loi": (1, 1, 1, 0),
-                                      "DJVN1|loi_linh_kien": (1, 1, 1, 0)})
+                                      "DJVN1|loi_linh_kien": (1, 1, 1, 0), "DJVN1|may_dung": (1, 1, 1, 0)})
         # luot PO 502 (DELETED) va luot PO nha may khac van trong fact_production_scan nhung khong thanh canh -> loai 2.
         # B38: fact_defect TMS 13 dong (6 thanh pham + 7 linh kien khong DELETED)
         check("cong nguoc TMS lech 0/0, 7 = 7 luot, loai ra 2 (PO 502, PO DJVN1); loi 6 / 3 / 6 %s" % st.get("kg_sum"),
               st.get("kg_sum") == {"po_quet_tram": (0, 0, 7, 7, 2), "po_co_loi": (0, 0, 6, 6, 7),
-                                   "loi_hien_tuong": (0, 0, 3, 3, 10), "loi_linh_kien": (0, 0, 6, 6, 7)})
+                                   "loi_hien_tuong": (0, 0, 3, 3, 10), "loi_linh_kien": (0, 0, 6, 6, 7),
+                                   # B39: fact_loss_time TMS 15 dong (4110 DELETED ngoai)
+                                   "may_dung": (0, 0, 5, 5, 10), "may_dung_vi": (0, 0, 4, 4, 11),
+                                   "line_dung": (0, 0, 2, 2, 13), "line_dung_vi": (0, 0, 4, 4, 11)})
         check("cong nguoc DJVN (khong thanh pham: loi_hien_tuong 0 canh, khong SAI) %s" % std.get("kg_sum"),
               std.get("kg_sum") == {"po_quet_tram": (0, 0, 4, 4, 0), "po_co_loi": (0, 0, 1, 1, 0),
-                                    "loi_hien_tuong": (0, 0, 0, 0, 1), "loi_linh_kien": (0, 0, 1, 1, 0)})
+                                    "loi_hien_tuong": (0, 0, 0, 0, 1), "loi_linh_kien": (0, 0, 1, 1, 0),
+                                    "may_dung": (0, 0, 1, 1, 0), "may_dung_vi": (0, 0, 0, 0, 1),
+                                    "line_dung": (0, 0, 0, 0, 1), "line_dung_vi": (0, 0, 0, 0, 1)})
         check("rel khong theo ngay khong mang ca, rel khong phai loi khong mang level",
               q("SELECT count(*) FROM mes_core.kg_edge WHERE rel NOT IN ('po_quet_tram', 'po_co_loi', 'loi_hien_tuong', "
-                "'loi_linh_kien') AND (shift IS NOT NULL OR shift_defaulted IS NOT NULL)") == ["0"]
+                "'loi_linh_kien', 'may_dung', 'may_dung_vi', 'line_dung', 'line_dung_vi') AND (shift IS NOT NULL "
+                "OR shift_defaulted IS NOT NULL)") == ["0"]
               and q("SELECT count(*) FROM mes_core.kg_edge WHERE rel NOT IN ('po_co_loi', 'loi_hien_tuong', "
                     "'loi_linh_kien') AND level IS NOT NULL") == ["0"])
         check("kieu kg_edge.shift text / shift_defaulted boolean",
@@ -468,7 +567,44 @@ def docker_part():
         check("kg_defect DJVN %s" % std.get("kg_defect"),
               std.get("kg_defect") == dict(auto=0, other=0, no_date=0, no_place=0, no_po=0, ok=1, line_mismatch=0,
                                            ml_diff=(0, 0)))
-        check("nut symptom giu ca 3 trang thai %s" % q("SELECT string_agg(concat_ws(':', node_id, code, name, state), ',' "
+        # ---- B39: canh dung may
+        _dq = ("SELECT coalesce(string_agg(concat_ws(':', src_id, dst_id, first_date, shift, shift_defaulted, n_rows, "
+               "coalesce(level, '-'), coalesce(bom_level::text, '-')), ',' ORDER BY src_id, dst_id, first_date, shift, "
+               "shift_defaulted), '-') FROM mes_core.kg_edge WHERE rel = '%s' AND first_date = last_date")
+        _got = q(_dq % "may_dung")
+        check("TMS may_dung: 4100 + 4101 chong lan -> n 2; am / >86400 khong; 86400 + 0 giay (18/09) n 2; ca la -> canh "
+              "ca 1 mac dinh rieng; may 30 khong chuyen / may mo coi / scope none khong canh; level NULL %s" % _got,
+              _got == ["1:32:2026-09-17:D001001:f:2:-:-,1:32:2026-09-17:D001001:t:1:-:-,1:32:2026-09-18:D001001:f:2:-:-"])
+        _got = q(_dq % "may_dung_vi")
+        check("TMS may_dung_vi: may 30 khong chuyen van co; nguyen nhan NULL / tro DJVN1 khong %s" % _got,
+              _got == ["30:90:2026-09-17:D001001:f:1:-:-,32:90:2026-09-17:D001001:f:2:-:-,"
+                       "32:90:2026-09-17:D001001:t:1:-:-"])
+        _got = q(_dq % "line_dung")
+        check("TMS line_dung: PO 502 DELETED / PO DJVN1 / tram mo coi khong canh; tram 101 -> chuyen 2 ca 2 %s" % _got,
+              _got == ["500:1:2026-09-17:D001001:f:1:-:-,500:2:2026-09-17:D001002:f:1:-:-"])
+        _got = q(_dq % "line_dung_vi")
+        check("TMS line_dung_vi: PO DELETED / nha may khac van co; nguyen nhan 90 o ca hai scope = hai rel, dung may (4100/4101 chuyen 1 nguyen nhan 90) KHONG lot vao -> 1:90 n 1 %s" % _got,
+              _got == ["1:90:2026-09-17:D001001:f:1:-:-,1:91:2026-09-17:D001001:f:1:-:-,"
+                       "1:91:2026-09-18:D001001:f:1:-:-,2:91:2026-09-17:D001002:f:1:-:-"])
+        check("DJVN may_dung may 32 / chuyen 1 trung id TMS: n 1, khong lan; khong canh _vi %s" % D.q(_dq % "may_dung"),
+              D.q(_dq % "may_dung") == ["1:32:2026-09-17:D001001:f:1:-:-"]
+              and D.q("SELECT count(*) FROM mes_core.kg_edge WHERE rel IN ('may_dung_vi', 'line_dung', 'line_dung_vi')")
+              == ["0"])
+        check("kg_loss TMS: loai ra theo ly do + do phu (chi log) %s" % st.get("kg_loss"),
+              st.get("kg_loss") == dict(invalid={"minutes_am": 1, "qua_24_gio": 1}, none=1, machine=7, production=5,
+                                        no_eq=1, no_line_m=1, no_cause_m=2, no_line_p=1, no_po=2, no_cause_p=0,
+                                        cover={"may_dung": (5, 7), "may_dung_vi": (4, 7), "line_dung": (2, 5),
+                                               "line_dung_vi": (4, 5)}))
+        check("kg_loss DJVN: do phu thap chi WARNING, --check van sach %s" % std.get("kg_loss"),
+              std.get("kg_loss") == dict(invalid={}, none=0, machine=1, production=0, no_eq=0, no_line_m=0,
+                                         no_cause_m=1, no_line_p=0, no_po=0, no_cause_p=0,
+                                         cover={"may_dung": (1, 1), "may_dung_vi": (0, 1), "line_dung": (0, 0),
+                                                "line_dung_vi": (0, 0)}))
+        _lc = q("SELECT string_agg(concat_ws(':', node_id, coalesce(code, '-'), name, state), ',' ORDER BY node_id) "
+                "FROM mes_core.kg_node WHERE node_type = 'loss_cause'")
+        check("nut loss_cause ma NULL, ten / trang thai nhu MES (UNREGISTERED DELETED giu) %s" % _lc,
+              _lc == ["90:-:Dut day:RUNNING,91:-:UNREGISTERED:DELETED"])
+        check("nut symptom giu ca 3 trang thai %s" %q("SELECT string_agg(concat_ws(':', node_id, code, name, state), ',' "
                                                         "ORDER BY node_id) FROM mes_core.kg_node WHERE node_type = 'symptom'"),
               q("SELECT string_agg(concat_ws(':', node_id, code, name, state), ',' ORDER BY node_id) FROM mes_core.kg_node "
                 "WHERE node_type = 'symptom'") == ["70:S1:xuoc:RUNNING,71:S2:mop:DELETED,72:S3:bavia:HIDDEN"])
@@ -581,6 +717,40 @@ def docker_part():
         finally:
             bc.KG_EDGE_SUM = _sum0
         check("tra lai KG_EDGE_SUM -> sach", bc._check_kg(DB, {}, "FAC01") == [])
+        # ---- B39: dot bien canh dung may
+        MD = " WHERE rel = 'may_dung' AND first_date = '2026-09-18'"
+        mut("may_dung n_rows + 1", E + "n_rows = n_rows + 1" + MD, E + "n_rows = n_rows - 1" + MD,
+            [LECH, "kg_edge may_dung cong nguoc sum(n_rows) theo (first_date, shift, shift_defaulted, src_id, dst_id) "
+                   "!= count(*) fact_loss_time: 1 nhom chi o canh"])
+        LV = " WHERE rel = 'line_dung_vi' AND dst_id = 90"
+        mut("line_dung_vi dong lap", "INSERT INTO mes_core.kg_edge SELECT * FROM mes_core.kg_edge" + LV,
+            "DELETE FROM mes_core.kg_edge WHERE ctid IN (SELECT max(ctid) FROM mes_core.kg_edge" + LV + ")",
+            ["kg_edge trung (src_type, src_id, rel, dst_type, dst_id[, first_date muc ngay], shift, shift_defaulted, "
+             "level): 1 dong thua", LECH, "kg_edge line_dung_vi cong nguoc"])
+        mut("may_dung shift NULL (ca bat buoc)", E + "shift = NULL" + MD, E + "shift = 'D001001'" + MD,
+            ["kg_edge FAC01 may_dung: 1/3 canh muc ngay thieu shift/shift_defaulted", LECH])
+        MV = " WHERE rel = 'may_dung_vi' AND src_id = 30"
+        mut("may_dung_vi mang level", E + "level = 'part'" + MV, E + "level = NULL" + MV,
+            ["kg_edge FAC01 may_dung_vi: 1 canh rel khong phai loi mang level", LECH])
+        mut("xoa nut loss_cause 91", "DELETE FROM mes_core.kg_node WHERE node_type = 'loss_cause' AND node_id = 91",
+            "INSERT INTO mes_core.kg_node VALUES ('FAC01', 'danh_muc', 'loss_cause', 91, NULL, 'UNREGISTERED', "
+            "'DELETED')",
+            ["kg_node loss_cause 1 nut != bang nguon 2 dong", "kg_edge 3 canh tro nut khong ton tai"])
+        # gop hai scope: canh dung chuyen 1:90 doi sang rel dung may (cong lan) -> quan he la + cong nguoc lech
+        mut("line_dung_vi doi thanh may_dung_vi (gop hai scope)", E + "rel = 'may_dung_vi'" + LV,
+            E + "rel = 'line_dung_vi' WHERE rel = 'may_dung_vi' AND src_type = 'line'",
+            ["kg_edge quan he la line may_dung_vi loss_cause", LECH, "kg_edge line_dung_vi cong nguoc",
+             "kg_edge may_dung_vi cong nguoc"])
+        # WHERE cua KG_EDGE_SUM lech SQL (bo is_valid) -> 4102 / 4103 lot vao ve fact
+        try:
+            bc.KG_EDGE_SUM = tuple((r, f, k, w.replace("{a}.is_valid AND ", "")) if r == "may_dung" else (r, f, k, w)
+                                   for r, f, k, w in _sum0)
+            e = bc._check_kg(DB, {}, "FAC01")
+            check("KG_EDGE_SUM may_dung bo is_valid -> SAI %s" % e,
+                  any("kg_edge may_dung cong nguoc sum(n_rows)" in x and "1 nhom chi o fact" in x for x in e))
+        finally:
+            bc.KG_EDGE_SUM = _sum0
+        check("tra lai KG_EDGE_SUM (B39) -> sach", bc._check_kg(DB, {}, "FAC01") == [])
 
         # ---- id trung trong bang goc: dung van xong (khong UNIQUE — mot dong danh muc khong duoc chan ca mes_core),
         # --check SAI trung khoa nut
@@ -609,7 +779,7 @@ def docker_part():
         check("29 view core.* (B08 + 6 facts_daily_*)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
                                        "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["29"])
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
-              sst.get("kg_edge") == {"FAC01": 36, "DJVN1": 12})
+              sst.get("kg_edge") == {"FAC01": 48, "DJVN1": 13})
         for fac, start_node, want in (("FAC01", ("line", 1), TMS_WALK), ("DJVN1", ("line", 1), DJVN_WALK)):
             rc, out, err = H.reader(bsc.walk_sql(fac, *start_node))
             got_set = set(out.splitlines()) if rc == 0 else set()
@@ -617,8 +787,9 @@ def docker_part():
                   % (fac, sorted(want - got_set), sorted(got_set - want), err), rc == 0 and got_set == want)
         # B37: PO 500 trung id hai nha may — 1 buoc qua po_quet_tram chi thay tram cua dung nha may
         # B38: + po_co_loi — FAC01 thay cong doan 10 (loi 3001), DJVN1 thay tram 105; khong lan nha may
+        # B39: + line_dung — FAC01 thay chuyen 2 (4204 dung o tram 101)
         for fac, want in (("FAC01", {"po:500", "line:1", "material:40", "work_station:100", "work_station:101",
-                                     "process:10"}),
+                                     "process:10", "line:2"}),
                           ("DJVN1", {"po:500", "line:1", "material:40", "work_station:100", "work_station:105"})):
             rc, out, err = H.reader(bsc.walk_sql(fac, "po", 500, steps=1))
             check("%s 1 buoc tu po:500 qua po_quet_tram / po_co_loi %s %s" % (fac, out.splitlines(), err),
@@ -631,7 +802,7 @@ def docker_part():
         check("5 buoc thi toi factory:1 (moc do sau dung) %s" % err, rc == 0 and "factory:1" in out.splitlines()
               and "factory:1" not in TMS_WALK)
         rc, out, err = H.reader("SELECT count(*) FROM core.kg_node")
-        check("sun_reader doc core.kg_node %s" % err, rc == 0 and int(out) == sum(TMS_NODES.values()) + 10)
+        check("sun_reader doc core.kg_node %s" % err, rc == 0 and int(out) == sum(TMS_NODES.values()) + 11)
         rc, out, err = H.reader("SELECT string_agg(factory || ':' || rel || ':' || level || ':' || count, ',' ORDER BY "
                                 "factory, rel, level) FROM (SELECT factory, rel, level, count(*) FROM core.kg_edge "
                                 "WHERE level IS NOT NULL GROUP BY 1, 2, 3) x")

@@ -30,9 +30,10 @@ SELECT :'factory'::text   AS factory,
        s.shift::text,
        s.shift_defaulted
 FROM mes_core_new.fact_production_scan s
--- Luot "co PO" = core_20 da noi duoc PO (theo id VA ma nha may cua PO tren luot): luot tro PO nha may khac ma trung id
--- thi core_20 khong noi (po_no NULL) -> khong canh. PO co so lenh NULL (TMS 26/09: 51 PO, 0 luot quet) khong phan biet
--- duoc bang po_no -> cho qua theo id. Dieu kien nay GIONG HET build_core.KG_EDGE_SUM (test kiem).
-WHERE s.workstation_id IS NOT NULL AND s.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o) AND
-      (s.po_no IS NOT NULL OR s.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o WHERE o.po_no IS NULL))
+-- Luot "co PO" = PO noi duoc theo (id, ma nha may cua PO tren luot) nhu core_20: luot tro PO nha may khac ma trung id
+-- -> khong canh. B39 vong 2: truoc day suy tu po_no NOT NULL, ma PO so lenh NULL (TMS 26/09: 51 PO) thi khong phan
+-- biet duoc voi PO nha may khac trung id -> nay doc thang po_factory_code (B37b(1)). Dieu kien nay GIONG HET
+-- build_core.KG_EDGE_SUM (test kiem).
+WHERE s.workstation_id IS NOT NULL AND s.po_factory_code = s.factory AND
+      s.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o)
 GROUP BY s.po_id, s.workstation_id, s.date, s.shift, s.shift_defaulted;
