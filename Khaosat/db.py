@@ -30,9 +30,23 @@ ENV_DSN = "KHAOSAT_DATABASE_URL"
 # Chu SP chot khong luu email/SDT; nguoi tra loi van co the go vao o chu -> che ngay khi luu, khong de toi B48.
 # Ban don gian hon mes_core.clean_text (khong co ngoai le ma lo/URL): o khao sat khong co ma lo, che thua con hon lot.
 _EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-# VN 0 + 9-10 chu so, +84 / 84; Han 010-xxxx-xxxx, +82. Nhom tach bang ' ', '.', '-'. Khong bat dau/ket thuc giua
-# mot day so dai hon (ngay 2026-09-28, so luong 1.200.000 khong khop vi khong du 8-10 chu so sau dau).
-_PHONE_RX = re.compile(r"(?<![\d+])(?:\(?\+?(?:84|82)\)?[ .\-]?(?:\(0\)[ .\-]?)?|0)(?:\d[ .\-]?){7,9}\d(?!\d)")
+# Ba nhanh: +84/84/+82/82 (co the trong ngoac, co (0)) + 8-10 chu so; so ban co ma vung trong ngoac "(028) 3823 4567";
+# 0 + 8-10 chu so (VN di dong, Han 010). Nhom tach bang \s (gom ca khoang trang khong ngat U+00A0 khi dan tu Excel/
+# Zalo), '.', '-'. Chi bat dau o dau cum so: truoc khong duoc la chu so, '+', '.', ',' (khong cat giua 1.200.000).
+_PHONE_RX = re.compile(
+    r"(?<![\d+.,])(?:\(\+?(?:84|82)\)|\+?(?:84|82))[\s.\-]?(?:\(0\)[\s.\-]?)?(?:\d[\s.\-]?){7,9}\d(?!\d)"
+    r"|(?<![\d+.,(])\(0\d{1,3}\)[\s.\-]?(?:\d[\s.\-]?){6,8}\d(?!\d)"
+    r"|(?<![\d+.,])0(?:\d[\s.\-]?){7,9}\d(?!\d)")
+# Tien / so luong nhom nghin bang dau cham deu 3 so ("84.000.000.000 dong") trung dang so +84 -> khong che.
+# So co 0 dau ("0912.345.678") khong phai cach viet tien nen van che.
+_NGHIN_RX = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
+# Ky tu dao chieu hien thi: "‮EVIL" hien nguoc trong Excel/bang xuat, gia mao ten / noi dung
+_DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
+
+
+def _che_so(m):
+    s = m.group(0)
+    return s if _NGHIN_RX.fullmatch(s) else "[so-dien-thoai]"
 
 
 class ChuaCauHinh(RuntimeError):
@@ -42,7 +56,7 @@ class ChuaCauHinh(RuntimeError):
 def che(text):
     if not text:
         return text
-    return _PHONE_RX.sub("[so-dien-thoai]", _EMAIL_RX.sub("[email]", text))
+    return _PHONE_RX.sub(_che_so, _EMAIL_RX.sub("[email]", text.translate(_DAO_CHIEU)))
 
 
 def connect(dsn=None):
@@ -97,8 +111,19 @@ def _mot(conn, sql, args):
         return dict(r) if r else None
 
 
+def _chuoi_pg_duoc(s):
+    # Postgres text khong nhan NUL va surrogate le (khong ma hoa UTF-8 duoc) -> truoc day thanh 500
+    if not isinstance(s, str) or "\x00" in s:
+        return False
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def vong_mo(conn, link_key):
-    if not link_key:
+    if not link_key or not _chuoi_pg_duoc(link_key):
         return None
     return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE link_key = %s "
                       "AND opened_at <= now() AND (closed_at IS NULL OR closed_at > now())", (link_key,))
@@ -133,6 +158,22 @@ def luu(conn, respondent_id, question_id, item, value_num, value_text):
             "ON CONFLICT (respondent_id, question_id, item) DO UPDATE SET value_num = EXCLUDED.value_num, "
             "value_text = EXCLUDED.value_text, answered_at = now() RETURNING answered_at",
             (respondent_id, question_id, item, value_num, che(value_text)))
+        return cur.fetchone()[0]
+
+
+def luu_top3(conn, respondent_id, question_id, value_text, repeat_ids):
+    """Luu cau pick3 va xoa cac o repeat_for=top3 (repeat_ids) co item khong con trong top3 moi — mot cau lenh (CTE)
+    nen nguyen tu: doi top3 ma giu o cu thi bai co 4-6 o K1-CACH-LAY, B48 dem sai."""
+    top = value_text.split(",") if value_text else []
+    with conn.cursor() as cur:
+        cur.execute(
+            "WITH up AS (INSERT INTO khaosat.answer (respondent_id, question_id, item, value_num, value_text) "
+            "VALUES (%s, %s, '', NULL, %s) ON CONFLICT (respondent_id, question_id, item) DO UPDATE SET "
+            "value_num = NULL, value_text = EXCLUDED.value_text, answered_at = now() RETURNING answered_at), "
+            "bo AS (DELETE FROM khaosat.answer WHERE respondent_id = %s AND question_id = ANY(%s) "
+            "AND NOT (item = ANY(%s))) "
+            "SELECT answered_at FROM up",
+            (respondent_id, question_id, value_text, respondent_id, list(repeat_ids), top))
         return cur.fetchone()[0]
 
 

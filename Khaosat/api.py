@@ -11,7 +11,10 @@ cau-hoi.yaml nap MOT lan luc import + validate; YAML loi -> RuntimeError, uvicor
 hong nua voi).
 
 Ma loi chung: link_key (k) thieu / sai / vong da dong -> 403; token khong co -> 404; token cua vong khac voi k -> 403;
-gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro...) -> 422; vuot tan suat -> 429; DB chua cau hinh -> 503.
+gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro, chuoi co NUL / surrogate le...) -> 422;
+body > 64 KB -> 413; vuot tan suat -> 429; DB chua cau hinh -> 503.
+Ten va chu tu go: bo ky tu dao chieu U+202D/U+202E, che email/SDT khi luu. Luu K2-TOP3 moi thi xoa o K1-CACH-LAY
+cua cau da bi bo khoi top3 (cung mot cau lenh).
 
 --- Mau cho B46 -----------------------------------------------------------------------------------------------
 GET /health -> {"ok": true, "version": 1}
@@ -57,14 +60,16 @@ import csv
 import hmac
 import io
 import os
+import unicodedata
 from typing import Any
 
 import psycopg2
 import yaml
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import Response
-from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -80,9 +85,69 @@ MAX_NAME = 200
 LIST_SEP = ","
 # Excel/LibreOffice coi o bat dau bang cac ky tu nay la cong thuc -> "=HYPERLINK(...)" go vao o chu thanh link doc
 _CONG_THUC = ("=", "+", "-", "@", "\t", "\r")
+_DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
+# Body lon nhat: cau dai nhat la text 2000 ky tu (<= ~24 KB sau khi JSON escape emoji) -> 64 KB du rong;
+# chan som thay vi de pydantic parse list 100k phan tu / chuoi 1 MB
+MAX_BODY = 64 * 1024
 
 
-class NguoiVao(BaseModel):
+class GioiHanBody:
+    """ASGI middleware: Content-Length > MAX_BODY -> 413 ngay; khong co Content-Length (chunked) thi dem byte khi doc."""
+
+    def __init__(self, app, max_bytes=MAX_BODY):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        cl = dict(scope.get("headers") or []).get(b"content-length")
+        if cl is not None:
+            try:
+                qua = int(cl) > self.max_bytes
+            except ValueError:
+                qua = True
+            if qua:
+                return await JSONResponse({"detail": "body qua %d byte" % self.max_bytes}, 413)(scope, receive, send)
+        tong = 0
+
+        async def rx():
+            nonlocal tong
+            m = await receive()
+            if m.get("type") == "http.request":
+                tong += len(m.get("body") or b"")
+                if tong > self.max_bytes:
+                    # FastAPI de HTTPException tu request.body() di qua nguyen ven -> 413
+                    raise HTTPException(413, "body qua %d byte" % self.max_bytes)
+            return m
+        return await self.app(scope, rx, send)
+
+
+def _utf8_duoc(v):
+    """JSON cho phep "\\ud800" (surrogate le) nhung Postgres UTF-8 tu choi -> 500. Chan ngay o body: 422."""
+    if isinstance(v, str):
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("chuoi khong ma hoa UTF-8 duoc (surrogate le)")
+    elif isinstance(v, list):
+        for x in v:
+            _utf8_duoc(x)
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            _utf8_duoc(k)
+            _utf8_duoc(x)
+    return v
+
+
+class _Vao(BaseModel):
+    @field_validator("*")
+    @classmethod
+    def _kiem_utf8(cls, v):
+        return _utf8_duoc(v)
+
+
+class NguoiVao(_Vao):
     k: str = ""
     name: str = ""
     job_title: str = ""
@@ -91,12 +156,22 @@ class NguoiVao(BaseModel):
     lang: str = ""
 
 
-class TraLoiVao(BaseModel):
+class TraLoiVao(_Vao):
     k: str = ""
     token: str = ""
     question_id: str = ""
     item: str = ""
     value: Any = None
+
+
+def ten_hop_le(name):
+    """Ten sau khi bo khoang trang dau/cuoi va ky tu dao chieu; None neu rong / chi ky tu vo hinh / qua dai / co NUL.
+    Ky tu Cf (zero-width, BOM, ...) chi bo khi xet rong: "Kim‍Min", emoji ghep van giu nguyen khi luu."""
+    name = name.translate(_DAO_CHIEU).strip()
+    thay = "".join(c for c in name if unicodedata.category(c) != "Cf").strip()
+    if not thay or len(name) > MAX_NAME or "\x00" in name:
+        return None
+    return name
 
 
 def _nap_yaml():
@@ -214,6 +289,16 @@ def tao_app(data=None, dsn=None, rate_limit=None):
     rl = _rate(rate_limit)
 
     app = FastAPI(title="Sun khao sat", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(GioiHanBody, max_bytes=MAX_BODY)
+
+    @app.exception_handler(RequestValidationError)
+    async def _loi_422(request, exc):
+        # Handler mac dinh tra lai ca "input": input co surrogate le thi chinh luc render JSON nem -> 500.
+        # Khong lap lai input (cung tranh doi lai 64 KB rac cho nguoi goi)
+        def _sach(x):
+            return str(x).encode("utf-8", "replace").decode("utf-8")
+        return JSONResponse({"detail": [{"loc": [_sach(p) for p in e.get("loc", ())], "msg": _sach(e.get("msg")),
+                                         "type": _sach(e.get("type"))} for e in exc.errors()]}, 422)
     # Limiter rieng (khong dung chung limiter cua sun_backend): bo dem trong bo nho cua chinh app nay
     lim = Limiter(key_func=get_remote_address)
     app.state.limiter = lim
@@ -300,8 +385,8 @@ def tao_app(data=None, dsn=None, rate_limit=None):
         conn = _conn()
         try:
             v = _vong(conn, body.k)
-            name = body.name.strip()
-            _can(0 < len(name) <= MAX_NAME and "\x00" not in name, "name rong hoac dai qua %d" % MAX_NAME)
+            name = ten_hop_le(body.name)
+            _can(name is not None, "name rong, chi ky tu vo hinh, co NUL hoac dai qua %d" % MAX_NAME)
             _can(body.job_title in titles, "job_title la")
             _can(body.level in levels, "level la")
             _can(body.factory in factories, "factory la")
@@ -332,7 +417,12 @@ def tao_app(data=None, dsn=None, rate_limit=None):
                 num, text = kiem_gia_tri(q, body.value, need3)
             except ValueError as e:
                 raise HTTPException(422, str(e))
-            at = db.luu(conn, p["id"], q["id"], body.item, num, text)
+            if q.get("type") == "pick3":
+                rep = [x["id"] for x in ch.questions_for(data, p["job_title"], p["level"], product)
+                       if x.get("repeat_for") == "top3"]
+                at = db.luu_top3(conn, p["id"], q["id"], text, rep)
+            else:
+                at = db.luu(conn, p["id"], q["id"], body.item, num, text)
             return {"ok": True, "question_id": q["id"], "item": body.item, "answered_at": at.isoformat()}
         finally:
             conn.close()
