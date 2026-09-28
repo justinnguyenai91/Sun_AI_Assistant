@@ -135,6 +135,30 @@ for _raw in ["84.000.000.000", "1.084.000.000.000 dong", "31/12/2026-01/01/2027"
     check("v2 che khong che nham %r (ra %r)" % (_raw, _o), _o == _raw)
 
 
+# ---------------------------------------------------------------------------- A3. vong 3 (tester)
+# Ten co ky tu trong + chu that -> nhan va giu nguyen (khong bi bo filler khi luu)
+for _nm, _ky in [("\u3164\uae40", "\u3164\uae40"), ("\uae40\u3164", "\uae40\u3164"), (" \u3164\uae40 ", "\u3164\uae40"),
+                 ("\u2800A", "\u2800A"), ("Kim\u3164Min", "Kim\u3164Min")]:
+    check("v3 ten_hop_le(%r) -> %r (ra %r)" % (_nm, _ky, api.ten_hop_le(_nm)), api.ten_hop_le(_nm) == _ky)
+for _nm in ["\u3000", "\u3164\u3000\u2800", "\uffa0\u200b\u115f"]:
+    check("v3 ten_hop_le(%r) -> None" % _nm, api.ten_hop_le(_nm) is None)
+# GHI NHAN: chu so toan chieu trong text duoc luu thanh ASCII (chap nhan)
+_o = db.che("s\u1ed1 l\u01b0\u1ee3ng \uff11\uff10\uff10\uff10 c\u00e1i")
+check("v3 che 'so luong \uff11\uff10\uff10\uff10 cai' -> '1000' ASCII, khong che (ra %r)" % _o,
+      _o == "s\u1ed1 l\u01b0\u1ee3ng 1000 c\u00e1i")
+_o = db.che("ng\u00e0y \uff13\uff11/\uff11\uff12/\uff12\uff10\uff12\uff16")
+check("v3 che ngay toan chieu 31/12/2026 khong bi che (ra %r)" % _o, "[so-dien-thoai]" not in _o)
+# SDT toan chieu co dau noi toan chieu (IME Han o che do toan chieu go ca '－', '．', '（）')
+for _raw in ["\uff10\uff11\uff10\uff0d\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18",
+             "\uff10\uff19\uff11\uff12\uff0e\uff13\uff14\uff15\uff0e\uff16\uff17\uff18",
+             "\uff08\uff10\uff12\uff18\uff09\uff13\uff18\uff12\uff13\uff14\uff15\uff16\uff17",
+             "\uff10\uff19\uff11\uff12\u3000\uff13\uff14\uff15\u3000\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v3 che phai che SDT toan chieu co dau noi %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o)
+_o = db.che("kim\uff20dongjin.com")
+check("v3 che phai che email co '\uff20' toan chieu (ra %r)" % _o, "dongjin" not in _o)
+
+
 # ============================================================================ B. Docker
 def docker_ok():
     try:
@@ -459,6 +483,12 @@ def _cases(conn, dsn):
     # 422 handler: loc so nguyen (chi so list) van render duoc
     r = raw_post("/tra-loi", json.dumps({"k": ka, "token": tok, "question_id": ["a", "b"]}))
     check("v2 422 loc la list -> 422 JSON (%s)" % r.status_code, r.status_code == 422 and "detail" in r.json())
+    # ================================================================ vong 3 (tester)
+    r = moi(name="\u3164\uae40")
+    check("v3 name '\u3164\uae40' -> 200 va luu nguyen (%s)" % r.status_code, r.status_code == 200 and q1(
+        "SELECT name FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "\u3164\uae40")
+    r = moi(name="\uffa0\u115f\u1160")
+    check("v3 name chi U+FFA0/U+115F/U+1160 -> 422 (%s)" % r.status_code, r.status_code == 422)
     os.environ.pop("KHAOSAT_ADMIN_TOKEN", None)
 
 
