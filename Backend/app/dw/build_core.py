@@ -1634,9 +1634,13 @@ def build(sources) -> dict:
 
 # B38d(2): bang danh muc raw ma core_*.sql / --check noi vao theo (id, ma nha may) — (bang, cot id, cot nha may). Dump
 # MES khong mang PK/UNIQUE (fixture cung khong) nen (id, nha may) lap mot lan la moi JOIN nhan dong lang le: so luot /
-# phut / ton kho bi nhan doi ma khong phep kiem nao khac bat duoc. Danh sach = moi `JOIN public.t_md_*` trong
-# app/dw/sql/core_*.sql hop voi bang public.* cua KG_NODE_SOURCE (them t_partner_code, t_loss_cause). Ca 28 bang deu co
-# cot i_factory_code (kho that 28/09, hai DB); bang moi khong co cot nha may thi ghi None -> khoa chi la id.
+# phut / ton kho bi nhan doi, ma phep dem fact cua --check khong bao gio thay voi bang danh muc chi doi ten / ma. Danh
+# sach = moi `JOIN public.t_md_*` trong app/dw/sql/core_*.sql hop voi bang public.* cua KG_NODE_SOURCE (them
+# t_partner_code, t_loss_cause). Ca 28 bang deu co cot i_factory_code (kho that 28/09, hai DB); bang moi khong co cot nha
+# may thi ghi None -> khoa chi la id.
+# B38e: t_label, t_label_detail, t_maintenance_equipment, t_pm_schedule cung JOIN theo khoa chinh nhung CO Y nam ngoai
+# danh sach: lap o bon bang nay nhan dong fact (ton theo nhan, phieu bao tri) va phep dem fact cua --check da bat
+# (test_build_core_b39b_tester D6-D9) — them vao day chi ra hai dong SAI cho cung mot loi.
 # Do kho that 28/09 (raw_tms_20260926, raw_djvn_20260927): 0 khoa lap o ca 28 bang.
 CATALOG_UNIQUE = (
     ("t_md_factory", "factory_id", "i_factory_code"), ("t_md_plant", "plant_id", "i_factory_code"),
@@ -1661,6 +1665,12 @@ CATALOG_UNIQUE = (
     ("t_md_work_calendar", "i_work_calendar_id", "i_factory_code"),
     ("t_partner_code", "i_partner_code_id", "i_factory_code"), ("t_loss_cause", "loss_cause_id", "i_factory_code"),
 )
+# B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen
+# kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
+# cung bi loai). Dict rieng, khong them cot vao CATALOG_UNIQUE vi nhieu cho unpack `t, _i, _f`. Bang moi vao day thi
+# moi `JOIN public.<bang>` phai co dieu kien nay (tests/test_build_core_b39b_tester.py D10/D11 so so dong moi bang
+# mes_core khi co ban chep dong chet doi ma — D10/D11 bat 10/10 cho doc t_md_uom).
+CATALOG_ROW_FILTER = {"t_md_uom": STATE_LIVE}
 
 
 def _check_catalog_unique(db: str, factory: str, stats) -> list:
@@ -1682,6 +1692,8 @@ def _check_catalog_unique(db: str, factory: str, stats) -> list:
             continue
         key = "%s::text" % i if f is None else "%s::text || '/' || %s::text" % (i, f)
         nn = "%s IS NOT NULL" % i if f is None else "%s IS NOT NULL AND %s IS NOT NULL" % (i, f)
+        if t in CATALOG_ROW_FILTER:
+            nn += " AND (%s)" % CATALOG_ROW_FILTER[t]
         parts.append("SELECT %s AS t, %s AS k, count(*) AS n FROM public.%s WHERE %s GROUP BY %s HAVING count(*) > 1"
                      % (lr._lit(t), key, lr._q(t), nn, i if f is None else "%s, %s" % (i, f)))
     dup = {}
@@ -4992,15 +5004,20 @@ def _check_kg_defect(db: str, stats) -> list:
                   "c AS (SELECT * FROM g WHERE pt = 'work_station' AND pl IS NOT NULL), "
                   "x AS (SELECT level, m, fl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3), "
                   "y AS (SELECT level, m, pl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3) "
-                  "SELECT 'n|' || (SELECT count(*) FROM c WHERE fl <> pl) || '|' || "
+                  # B38e: c da co pl NOT NULL -> fl NULL (dong khong co chuyen) la lech; `fl <> pl` ra NULL nen
+                  # truoc day bo sot o ca so dem lan vi du
+                  "SELECT 'n|' || (SELECT count(*) FROM c WHERE fl IS DISTINCT FROM pl) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM x EXCEPT ALL SELECT * FROM y) a) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM y EXCEPT ALL SELECT * FROM x) b) || '|' || "
                   "(SELECT count(*) FROM g WHERE pl IS NULL) || '|' || "
                   # B38d(1): fl NULL (dong khong co chuyen noi duoc) cung la lech — `fl <> pl` voi NULL ra NULL nen
                   # truoc day bi bo sot; pl NULL da dem rieng o tren (graph khong cho ra chuyen) nen loai ra
                   "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl IS DISTINCT FROM pl AND pl IS NOT NULL) "
-                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM c "
-                  "WHERE fl <> pl ORDER BY 1 LIMIT {k})"
+                  # concat_ws bo qua NULL -> fl NULL lam truong sau lech vi tri; ghi 'NULL' cho du 7 truong
+                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, coalesce(level::text, 'NULL'), "
+                  "coalesce(fl::text, 'NULL'), coalesce(pt::text, 'NULL'), coalesce(pi::text, 'NULL'), "
+                  "coalesce(pl::text, 'NULL')) FROM c "
+                  "WHERE fl IS DISTINCT FROM pl ORDER BY 1 LIMIT {k})"
                   .format(pt=pt, pi=pi, ok=ok, s=SCHEMA, t=DEFECT_TABLE, te=KG_EDGE_TABLE, k=STOCK_KEY_SHOW), db)
     except CoreError as e:
         # B38c: phep so chuyen gio la luat SAI -> khong chay duoc thi khong duoc coi la dat
