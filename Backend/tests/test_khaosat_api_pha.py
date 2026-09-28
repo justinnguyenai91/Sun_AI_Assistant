@@ -159,6 +159,29 @@ _o = db.che("kim\uff20dongjin.com")
 check("v3 che phai che email co '\uff20' toan chieu (ra %r)" % _o, "dongjin" not in _o)
 
 
+# ---------------------------------------------------------------------------- A4. B45c vong 1 (tester)
+# SDT co dau cach ASCII / email toan chieu ca '@' lan '.' ten mien -> phai che
+for _raw in ["010 1234 5678", "\uff10\uff11\uff10\uff0d\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18",
+             "\uff08\uff10\uff11\uff10\uff09\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v4 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "1234" not in _o)
+for _raw in ["kim\uff20dongjin\uff0ecom", "kim\uff0elee\uff20dongjin\uff0eco\uff0ekr", "kim@dongjin\uff0ecom"]:
+    _o = db.che(_raw)
+    check("v4 che phai che email toan chieu %r (ra %r)" % (_raw, _o), _o == "[email]")
+# SDT noi bang gach Unicode (Word/PDF/IME tu doi '-' thanh U+2010/2011/2013/2212) -> phai che
+for _raw in ["\uff10\uff11\uff10\u2010\uff11\uff12\uff13\uff14\u2010\uff15\uff16\uff17\uff18",
+             "010\u20101234\u20105678", "010\u20111234\u20115678", "010\u20131234\u20135678",
+             "010\u22121234\u22125678"]:
+    _o = db.che(_raw)
+    check("v4 che phai che SDT gach Unicode %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "1234" not in _o)
+# Khong che nham: khoang ngay / ma lenh noi bang gach Unicode, tien toan chieu co dau phay
+for _raw, _ky in [("31/12/2026\u201301/01/2027", "31/12/2026\u201301/01/2027"),
+                  ("PO\u201020261231\u20100001", "PO\u201020261231\u20100001"),
+                  ("\uff11\uff12\uff0c\uff10\uff10\uff10 \u0111\u1ed3ng", "12\uff0c000 \u0111\u1ed3ng")]:
+    _o = db.che(_raw)
+    check("v4 che khong che nham %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" not in _o and "[email]" not in _o)
+
+
 # ============================================================================ B. Docker
 def docker_ok():
     try:

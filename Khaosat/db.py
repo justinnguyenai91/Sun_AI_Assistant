@@ -18,6 +18,8 @@ Tao vong cho B47:  KHAOSAT_DATABASE_URL=... python -c "from Khaosat import db; p
 import os
 import re
 import secrets
+import sys
+import unicodedata
 import uuid
 
 import psycopg2
@@ -47,6 +49,12 @@ _TOAN_CHIEU = {0xFF10 + i: 0x30 + i for i in range(10)}
 _TOAN_CHIEU[0xFF0B] = ord("+")
 # Dau tach / ngoac / @ toan chieu: regex chi nhan '-', '.', '(', ')', '@' ASCII -> "０１０－１２３４－５６７８" lot
 _TOAN_CHIEU.update({0xFF0D: ord("-"), 0xFF0E: ord("."), 0xFF08: ord("("), 0xFF09: ord(")"), 0xFF20: ord("@")})
+# Ca lop gach Unicode (category Pd: U+2010..2015, U+2E3A...) + dau tru U+2212 (Sm) + cham giua U+30FB/U+00B7 (Po):
+# Word/Zalo/IME tu doi '-' thanh cac ky tu nay -> "0912‑345‑678" lot. Quet theo category mot lan luc import de
+# khong phai va tung ky tu le moi khi gap them mot loai gach.
+_GACH = {c: ord("-") for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Pd"}
+_GACH.update({0x2212: ord("-"), 0x30FB: ord("-"), 0x00B7: ord("-")})
+_TOAN_CHIEU.update(_GACH)
 
 
 def _che_so(m):
@@ -62,6 +70,8 @@ def che(text):
     """Che email / SDT. Chu so toan chieu (IME Han/Nhat) doi rieng sang ASCII truoc khi so; khong NFKC ca chuoi vi
     se lam doi chu khac nguoi tra loi go (ligature, chu Han toan chieu...).
     Chu so A Rap-An (U+0660..) de nguyen: nguoi tra loi la cong nhan VN/Han, khong go loai so nay.
+    Van ban luu se co gach ASCII '-' thay cho moi gach Unicode (Pd, U+2212) va cham giua (U+30FB, U+00B7) — chap
+    nhan: mat dang gach dai "a — b" thanh "a - b" re hon lot SDT.
     Danh doi co y: "84.912.345.678" KHONG bi che — trung dang tien nhom nghin bang dau cham (xem _NGHIN_RX)."""
     if not text:
         return text
