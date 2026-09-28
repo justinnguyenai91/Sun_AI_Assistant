@@ -4536,9 +4536,15 @@ def _kg_in(names) -> str:
     return "coalesce(rel IN (%s), false)" % _lits(names) if names else "false"
 
 
+def _kg_sub(expr: str, a: str) -> str:
+    # Thay {a} (bi danh) / {s} (schema) bang .replace, KHONG str.format: bieu thuc / dieu kien co ngoac nhon that
+    # (vd so sanh voi mang '{...}') thi format nem KeyError / IndexError giua --check
+    return expr.replace("{a}", a).replace("{s}", SCHEMA)
+
+
 def _kg_fx(col: str) -> str:
     # Cot fact cua khoa cong nguoc: ten cot tran -> f.<cot>; bieu thuc (co {a}, vd noi ghi loi) -> thay bi danh
-    return col.format(a="f", s=SCHEMA) if "{a}" in col else "f." + col
+    return _kg_sub(col, "f") if "{a}" in col else "f." + col
 
 
 def _check_kg_daily(db: str, stats) -> list:
@@ -4600,7 +4606,7 @@ def _check_kg_daily(db: str, stats) -> list:
         ek = ", ".join(e for e, _f in pairs)
         fk = ", ".join("%s AS %s" % (_kg_fx(f), e) for e, f in pairs)
         fg = ", ".join(_kg_fx(f) for _e, f in pairs)
-        w = where.format(s=SCHEMA, a="f")
+        w = _kg_sub(where, "f")
         try:
             r = _psql("WITH e AS (SELECT {ek}, sum(n_rows) AS n FROM {s}.{te} WHERE rel = {rel} GROUP BY {ek}), "
                       "f AS (SELECT {fk}, count(*) AS n FROM {s}.{fact} f WHERE {w} GROUP BY {fg}), "
@@ -4640,9 +4646,9 @@ def _check_kg_defect(db: str, stats) -> None:
         (tram -> cong doan -> chuyen theo canh 'chua'). Canh di theo tram (mac dinh B38, chu san pham xac nhan o
         B38b) nen lech chi dem: so dong lech chuyen + so nhom lech hai chieu.
     stats kg_defect = {auto, other, no_date, no_place, no_po, ok, line_mismatch, ml_diff (a, b)}."""
-    ok = _KG_DEFECT_OK.format(a="d")
+    ok = _kg_sub(_KG_DEFECT_OK, "d")
     lvl = "(d.level = 'part' OR d.input_type = 'MANUAL')"
-    pt, pi = KG_DEFECT_PLACE_TYPE.format(a="d"), KG_DEFECT_PLACE_ID.format(a="d")
+    pt, pi = _kg_sub(KG_DEFECT_PLACE_TYPE, "d"), _kg_sub(KG_DEFECT_PLACE_ID, "d")
     try:
         r = _psql("SELECT concat_ws('|', count(*) FILTER (WHERE d.level = 'product' AND d.input_type = 'AUTO'), "
                   "count(*) FILTER (WHERE d.level = 'product' AND d.input_type IS DISTINCT FROM 'MANUAL' "
@@ -4650,7 +4656,7 @@ def _check_kg_defect(db: str, stats) -> None:
                   "count(*) FILTER (WHERE {lvl} AND d.date IS NULL), "
                   "count(*) FILTER (WHERE {lvl} AND d.date IS NOT NULL AND ({pt}) IS NULL), "
                   "count(*) FILTER (WHERE ({ok}) AND NOT coalesce(({po}), false)), count(*) FILTER (WHERE {ok})) "
-                  "FROM {s}.{t} d".format(lvl=lvl, pt=pt, ok=ok, po=_KG_DEFECT_PO.format(a="d", s=SCHEMA), s=SCHEMA,
+                  "FROM {s}.{t} d".format(lvl=lvl, pt=pt, ok=ok, po=_kg_sub(_KG_DEFECT_PO, "d"), s=SCHEMA,
                                           t=DEFECT_TABLE), db)[0].split("|")
         auto, other, no_date, no_place, no_po, n_ok = (int(x) for x in r)
         m = _psql("WITH f AS (SELECT d.source_table, d.src_id, d.level, date_trunc('month', d.date)::date AS m, "

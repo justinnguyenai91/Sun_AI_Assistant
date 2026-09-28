@@ -35,6 +35,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import build_sun_core as bsc  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
 from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
 from _sun_core_base import DJVN, SAVED_KEYS, Hoi, start  # noqa: E402
 
@@ -703,6 +704,138 @@ def docker_part():
         q("DELETE FROM public.t_partner_code WHERE i_factory_code = 'FAC02'")
         bc.build_db(DB, "FAC01")
         check("bo dong lap -> sach", bc.check_db(DB, "FAC01") == [])
+        # ---- B38 tester vong 1: loi ban trong raw -> dung xong, --check sach, canh dung quy uoc
+        ins = T.ins
+        pd = lambda pid, **kw: ins("t_process_defect", process_defect_id=pid, **dict(dict(  # noqa: E731
+            workstation_id=100, symptom_detail_id=70, symptom_detail_code="FAC01", i_prod_order_plan_id=500,
+            defect_date="2026-09-21", shift="D001001", input_type="MANUAL", i_state="RUNNING"), **kw))
+        pa = lambda pid, **kw: ins("t_part_defect", part_defect_id=pid, **dict(dict(  # noqa: E731
+            line_id=1, process_id=10, workstation_id=100, material_id=40, prod_order_id=500, defect_qty=1,
+            defect_date="2026-09-21", shift="D001001", defect_reason="R", action="A", i_state="RUNNING"), **kw))
+        # qty am / 0: van la dong loi -> n_rows dem dong (quy uoc B38), khong phai so luong
+        pa(3100, defect_qty=-3)
+        pa(3101, defect_qty=0)
+        pd(2100)
+        ins("t_model_process_defect", process_defect_id=2100, defect_qty=0)
+        # linh kien khong vat tu (NULL) / vat tu nha may khac: po_co_loi co, loi_linh_kien khong
+        pa(3102, material_id=None, defect_date="2026-09-22")
+        pa(3103, material_factory_code="DJVN1", defect_date="2026-09-22")
+        # thanh pham hien tuong NULL / hien tuong nha may khac: po_co_loi co, loi_hien_tuong khong
+        pd(2101, symptom_detail_id=None, defect_date="2026-09-23")
+        pd(2102, symptom_detail_code="DJVN1", defect_date="2026-09-23")
+        # PO so lenh NULL van la PO that (TMS 51 dong) -> po_co_loi van co, nut PO ma NULL
+        ins("t_md_production_order", i_prod_order_id=505, i_prod_order_no=None, line_id=1, model_id=42,
+            i_plan_date="2026-09-24", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=1, i_state="RUNNING")
+        pd(2103, i_prod_order_plan_id=505, defect_date="2026-09-24")
+        pa(3104, prod_order_id=505, defect_date="2026-09-24")
+        # PO nha may NULL -> khong po_co_loi, van loi_hien_tuong
+        pd(2104, i_prod_order_plan_factory_code=None, defect_date="2026-09-25")
+        # ranh gioi nam: chi defect_time 31/12 23:59 va 01/01 00:01 (khong +7 gio), defect_date uu tien hon time
+        pd(2105, defect_date=None, defect_time="2025-12-31 23:59")
+        pd(2106, defect_date=None, defect_time="2026-01-01 00:01")
+        pd(2107, defect_date="2025-12-31", defect_time="2026-01-01 03:00")
+        # ca rong / ca la: giu nguyen nguon, khong gom ve ca 1, shift_defaulted false
+        pa(3105, shift="", defect_date="2026-09-26")
+        pa(3106, shift="XYZ", defect_date="2026-09-26")
+        bc.build_db(DB, "FAC01")
+        s38 = {}
+        e = bc.check_db(DB, "FAC01", s38)
+        check("B38 tester: qty am/0, khong vat tu, hien tuong NULL, PO so NULL, ranh gioi nam, ca la -> --check sach %s"
+              % e, e == [])
+        eq = lambda rel, cond: q(  # noqa: E731
+            "SELECT coalesce(string_agg(concat_ws(':', src_type, src_id, dst_type, dst_id, first_date, "
+            "coalesce(shift, '-'), shift_defaulted, level, n_rows), ',' ORDER BY src_type, src_id, dst_type, dst_id, "
+            "first_date, shift, level), '-') FROM mes_core.kg_edge WHERE rel = '%s' AND %s" % (rel, cond))
+        g = eq("po_co_loi", "first_date = '2026-09-21'")
+        check("qty -3 / 0 (part) + model qty 0 (product) van la dong loi: n_rows 2 part, 1 product %s" % g,
+              g == ["po:500:work_station:100:2026-09-21:D001001:f:part:2,"
+                    "po:500:work_station:100:2026-09-21:D001001:f:product:1"])
+        g = eq("po_co_loi", "first_date = '2026-09-22'") + eq("loi_linh_kien", "first_date = '2026-09-22'")
+        check("linh kien khong vat tu / vat tu nha may khac: po_co_loi n 2, khong loi_linh_kien %s" % g,
+              g == ["po:500:work_station:100:2026-09-22:D001001:f:part:2", "-"])
+        g = eq("po_co_loi", "first_date = '2026-09-23'") + eq("loi_hien_tuong", "first_date = '2026-09-23'")
+        check("thanh pham hien tuong NULL / nha may khac: po_co_loi n 2, khong loi_hien_tuong %s" % g,
+              g == ["po:500:work_station:100:2026-09-23:D001001:f:product:2", "-"])
+        g = eq("po_co_loi", "src_id = 505")
+        check("PO 505 so lenh NULL van co po_co_loi (product + part) %s" % g,
+              g == ["po:505:work_station:100:2026-09-24:D001001:f:part:1,"
+                    "po:505:work_station:100:2026-09-24:D001001:f:product:1"])
+        check("nut PO 505 ma NULL", q("SELECT coalesce(code, '-') FROM mes_core.kg_node WHERE node_type = 'po' "
+                                      "AND node_id = 505") == ["-"])
+        g = eq("po_co_loi", "first_date = '2026-09-25'") + eq("loi_hien_tuong", "first_date = '2026-09-25'")
+        check("PO nha may NULL: khong po_co_loi, van loi_hien_tuong %s" % g,
+              g == ["-", "work_station:100:symptom:70:2026-09-25:D001001:f:product:1"])
+        g = eq("loi_hien_tuong", "first_date IN ('2025-12-31', '2026-01-01')")
+        check("ranh gioi nam: 31/12 n 2 (23:59 + defect_date uu tien), 01/01 n 1 %s" % g,
+              g == ["work_station:100:symptom:70:2025-12-31:D001001:f:product:2,"
+                    "work_station:100:symptom:70:2026-01-01:D001001:f:product:1"])
+        g = eq("loi_linh_kien", "first_date = '2026-09-26'")
+        check("ca rong / ca la giu nguyen, hai canh, shift_defaulted false %s" % g,
+              g == ["work_station:100:material:40:2026-09-26::f:part:1,"
+                    "work_station:100:material:40:2026-09-26:XYZ:f:part:1"])
+        # ---- SET jit = off (KG_CHECK_PLAN) khong lan sang cau sau trong phien psql giu mo (B05r RESET ALL)
+        jit0 = lr.psql("SELECT current_setting('jit')", DB)
+        with bc._check_session(DB) as ses:
+            check("phien kiem giu mo duoc tao", ses is not None and bc._SESSION[0] is ses)
+            a1 = bc._psql(bc.KG_CHECK_PLAN + "SELECT current_setting('jit')", DB)
+            a2 = bc._psql("SELECT current_setting('jit')", DB)
+            a3 = bc._psql(bc.CAL_CHECK_PLAN + bc.KG_CHECK_PLAN + "SELECT current_setting('enable_nestloop')", DB)
+            a4 = bc._psql("SELECT current_setting('enable_nestloop') || current_setting('jit')", DB)
+            one = ses.n if ses is not None else -1
+        check("jit: cau co KG_CHECK_PLAN off, cau sau tro ve mac dinh %s (%s %s)" % (jit0, a1, a2),
+              a1 == ["off"] and a2 == jit0 and one == 4)
+        check("enable_nestloop + jit khong lan %s %s" % (a3, a4), a3 == ["off"] and a4 == ["on" + jit0[0]])
+        # KG_EDGE_SUM bieu thuc la: co '%' / {s} / chu hoa -> van chay, sach; bieu thuc khong {a} -> SAI co thong bao
+        _sum0 = bc.KG_EDGE_SUM
+        try:
+            bc.KG_EDGE_SUM = tuple(
+                (r, f, tuple((k, "CASE WHEN {a}.shift LIKE 'D%' THEN {a}.shift ELSE {a}.shift END") if k == "shift"
+                             else (k, v) for k, v in pr), w) if r == "loi_linh_kien" else (r, f, pr, w)
+                for r, f, pr, w in _sum0)
+            e = bc._check_kg(DB, {}, "FAC01")
+            check("KG_EDGE_SUM bieu thuc co LIKE 'D%%' -> van sach %s" % e, e == [])
+            bc.KG_EDGE_SUM = tuple(
+                (r, f, tuple((k, "coalesce({a}.part_material_id, (SELECT min(o.po_id) FROM {s}.fact_production_order o "
+                                 "WHERE false))") if k == "dst_id" else (k, v) for k, v in pr), w)
+                if r == "loi_linh_kien" else (r, f, pr, w) for r, f, pr, w in _sum0)
+            e = bc._check_kg(DB, {}, "FAC01")
+            check("KG_EDGE_SUM bieu thuc co {s} + truy van con -> van sach %s" % e, e == [])
+            bc.KG_EDGE_SUM = tuple(
+                (r, f, tuple((k, "lower(level)") if k == "level" else (k, v) for k, v in pr), w)
+                if r == "loi_linh_kien" else (r, f, pr, w) for r, f, pr, w in _sum0)
+            e = bc._check_kg(DB, {}, "FAC01")
+            check("KG_EDGE_SUM bieu thuc khong {a} -> SAI 'khong cong nguoc duoc' chu khong vo %s" % e,
+                  has(e, "kg_edge loi_linh_kien: khong cong nguoc duoc ve fact_defect"))
+            bc.KG_EDGE_SUM = tuple(
+                (r, f, tuple((k, "{a}.shift || '{x}'") if k == "shift" else (k, v) for k, v in pr), w)
+                if r == "loi_linh_kien" else (r, f, pr, w) for r, f, pr, w in _sum0)
+            try:
+                e = bc._check_kg(DB, {}, "FAC01")
+                crash = None
+            except Exception as ex:  # noqa: BLE001
+                crash = ex
+            check("KG_EDGE_SUM bieu thuc co ngoac nhon la '{x}' -> khong vo --check (%r)" % (crash,), crash is None)
+        finally:
+            bc.KG_EDGE_SUM = _sum0
+        check("tra lai KG_EDGE_SUM -> sach", bc._check_kg(DB, {}, "FAC01") == [])
+        # DJVN go-live 06/2026: loi 31/05 khong canh, 01/06 co canh
+        for pid, d in ((3102, "2026-05-31"), (3103, "2026-06-01")):
+            D.ins("t_part_defect", part_defect_id=pid, line_id=1, process_id=10, workstation_id=100, material_id=40,
+                  prod_order_id=500, defect_qty=1, defect_date=d, shift="D001001", defect_reason="R", action="A",
+                  i_state="RUNNING")
+        bc.build_db(DJVN, "DJVN1")
+        e = bc.check_db(DJVN, "DJVN1")
+        g = D.q("SELECT coalesce(string_agg(DISTINCT first_date::text, ','), '-') FROM mes_core.kg_edge "
+                "WHERE rel IN ('po_co_loi', 'loi_linh_kien') AND first_date BETWEEN '2026-05-01' AND '2026-06-30'")
+        check("DJVN go-live: 31/05 khong canh, 01/06 co canh, --check sach %s %s" % (g, e), e == [] and g == ["2026-06-01"])
+        D.q("DELETE FROM public.t_part_defect WHERE part_defect_id IN (3102, 3103)")
+        bc.build_db(DJVN, "DJVN1")
+        q("DELETE FROM public.t_process_defect WHERE process_defect_id BETWEEN 2100 AND 2107; "
+          "DELETE FROM public.t_model_process_defect WHERE process_defect_id = 2100; "
+          "DELETE FROM public.t_part_defect WHERE part_defect_id BETWEEN 3100 AND 3106; "
+          "DELETE FROM public.t_md_production_order WHERE i_prod_order_id = 505")
+        bc.build_db(DB, "FAC01")
+        check("B38 tester: bo du lieu them -> sach", bc.check_db(DB, "FAC01") == [])
         _ = DJVN, D
     finally:
         restore_env(saved)
