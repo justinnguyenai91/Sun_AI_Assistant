@@ -80,6 +80,7 @@ UNIT = [
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     ("Đối chiếu lời gốc (schema)", ["tests/test_reconcile.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
+    ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan
