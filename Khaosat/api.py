@@ -1,0 +1,373 @@
+# -*- coding: utf-8 -*-
+"""API khao sat (B45) — FastAPI rieng, khong gan vao sun_backend.
+
+Chay (B47):  uvicorn Khaosat.api:app --host 0.0.0.0 --port 18082   (tu thu muc goc repo)
+Env:
+  KHAOSAT_DATABASE_URL  postgresql://user:pass@sun_postgres:5432/<db>  (thieu -> cac duong can DB tra 503)
+  KHAOSAT_ADMIN_TOKEN   token quan tri cho /xuat.csv, /xuat.json (thieu -> 503, khong bao gio mo tu do)
+  KHAOSAT_RATE_LIMIT    so request / phut / IP cho moi duong tru /health (mac dinh 300). Luu y: sau reverse proxy
+                        moi nguoi chung mot IP -> day la tran tong, khong phai tung nguoi.
+cau-hoi.yaml nap MOT lan luc import + validate; YAML loi -> RuntimeError, uvicorn khong len (khong phuc vu bo cau hoi
+hong nua voi).
+
+Ma loi chung: link_key (k) thieu / sai / vong da dong -> 403; token khong co -> 404; token cua vong khac voi k -> 403;
+gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro...) -> 422; vuot tan suat -> 429; DB chua cau hinh -> 503.
+
+--- Mau cho B46 -----------------------------------------------------------------------------------------------
+GET /health -> {"ok": true, "version": 1}
+
+GET /cau-hoi?k=<link_key>&job_title=Line%20Leader&level=Staff&lang=vi&product=chatbox_ai
+  -> {"product": "chatbox_ai", "lang": "vi", "so_cau": 21, "so_giay": 415,
+      "blocks": [{"id": 2, "label": "..."}, {"id": 1, ...}, {"id": 4, ...}],
+      "questions": [
+        {"id": "K2-SX-01", "block": 2, "type": "need3", "text": "...", "source": "SX-01",
+         "options": [{"id": "rat_can", "label": "Rất cần"}, ...], "repeat_for": null, "options_from": null,
+         "multi": false, "required": true},
+        {"id": "K2-TOP3", "type": "pick3", "options_from": "need3_da_hien", "options": [], ...},
+        {"id": "K1-CACH-LAY", "type": "current_state", "repeat_for": "top3", "multi": true, "options": [...]}, ...]}
+  Thu tu da sap khoi 2 -> 1 -> 4. so_cau / so_giay dem K1-CACH-LAY 3 lan (dung cho "con ~N phut").
+
+POST /nguoi-tra-loi  {"k": "...", "name": "Nguyen Van A", "job_title": "Line Leader", "level": "Staff",
+                      "factory": "TMS", "lang": "vi"}
+  -> {"token": "3f1c...-uuid", "round": "vong-1"}      (B46 giu token + k trong localStorage)
+
+POST /tra-loi  {"k": "...", "token": "...", "question_id": "<id>", "item": "", "value": <gia tri>}
+  value theo type:
+    need3                  "rat_can" | "co_thi_tot" | "khong_can"
+    choice (multi: false)  "<option id>"
+    choice / current_state (multi: true)   ["<option id>", ...]  (>= 1, khong trung)
+    pick3                  ["K2-SX-01", "K2-SX-05", "K2-SX-09"]  (1-3 id cau need3 NGUOI DO da thay, khong trung)
+    scale5                 so nguyen 1..5
+    text                   chuoi <= 2000 ky tu ("" duoc neu required: false); email / SDT bi che khi luu
+  item: "" voi moi cau, TRU cau repeat_for top3 (K1-CACH-LAY): item = mot id trong K2-TOP3 da luu -> luu pick3 truoc.
+  Gui lai cung (token, question_id, item) = ghi de, van mot dong (autosave).
+  -> {"ok": true, "question_id": "...", "item": "", "answered_at": "2026-09-28T05:00:00+00:00"}
+
+GET /tra-loi?k=...&token=...  (chi bai cua chinh token do)
+  -> {"name": "...", "job_title": "...", "level": "...", "factory": "TMS", "lang": "vi",
+      "answers": [{"question_id": "K2-SX-01", "item": "", "value": "rat_can", "answered_at": "..."}, ...]}
+  value tra ve dung dang da gui (list voi multi/pick3, so voi scale5).
+
+GET /xuat.csv?round_id=<tuy chon>   Authorization: Bearer <KHAOSAT_ADMIN_TOKEN>
+  -> text/csv UTF-8 co BOM (Excel mo dung tieng Viet/Han); khong co token nguoi tra loi; o bat dau = + - @ co ' dau
+GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
+  Khong co header -> 401; token sai -> 403; KHAOSAT_ADMIN_TOKEN chua dat -> 503.
+"""
+import csv
+import hmac
+import io
+import os
+from typing import Any
+
+import psycopg2
+import yaml
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import Response
+from pydantic import BaseModel
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+from Khaosat import cau_hoi as ch
+from Khaosat import db
+
+ENV_ADMIN = "KHAOSAT_ADMIN_TOKEN"
+ENV_RATE = "KHAOSAT_RATE_LIMIT"
+RATE_MAC_DINH = 300
+MAX_TEXT = 2000
+MAX_NAME = 200
+LIST_SEP = ","
+# Excel/LibreOffice coi o bat dau bang cac ky tu nay la cong thuc -> "=HYPERLINK(...)" go vao o chu thanh link doc
+_CONG_THUC = ("=", "+", "-", "@", "\t", "\r")
+
+
+class NguoiVao(BaseModel):
+    k: str = ""
+    name: str = ""
+    job_title: str = ""
+    level: str = ""
+    factory: str = ""
+    lang: str = ""
+
+
+class TraLoiVao(BaseModel):
+    k: str = ""
+    token: str = ""
+    question_id: str = ""
+    item: str = ""
+    value: Any = None
+
+
+def _nap_yaml():
+    with open(ch.YAML_PATH, encoding="utf-8") as f:
+        raw = f.read()
+    loi = ch.check_raw(raw)
+    if loi:
+        raise RuntimeError("cau-hoi.yaml loi: %s" % "; ".join(loi[:10]))
+    return yaml.safe_load(raw)
+
+
+def _rate(rate_limit):
+    if rate_limit is None:
+        s = os.environ.get(ENV_RATE, "").strip()
+        rate_limit = int(s) if s else RATE_MAC_DINH  # go sai -> ValueError luc khoi dong, khong lang im ve mac dinh
+    if isinstance(rate_limit, bool) or not isinstance(rate_limit, int) or rate_limit < 1:
+        raise RuntimeError("%s phai la so nguyen >= 1 (%r)" % (ENV_RATE, rate_limit))
+    return "%d/minute" % rate_limit
+
+
+def _ids(items):
+    return [x["id"] for x in items or []]
+
+
+def o_csv(v):
+    """Mot o CSV: None -> rong; chuoi bat dau bang ky tu cong thuc -> them ' dau de Excel hien nguyen van."""
+    if v is None:
+        return ""
+    s = v.isoformat() if hasattr(v, "isoformat") else str(v)
+    return "'" + s if s.startswith(_CONG_THUC) else s
+
+
+def tao_csv(rows, cot):
+    """Bytes CSV co BOM UTF-8. csv.writer tu dat ngoac kep o co xuong dong -> mot cau tra loi van la mot ban ghi."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    w.writerow(cot)
+    for r in rows:
+        w.writerow([o_csv(r.get(c)) for c in cot])
+    return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+def kiem_gia_tri(q, value, need3_ids):
+    """(value_num, value_text) de luu, hoac ValueError -> 422. need3_ids: id cac cau need3 nguoi do da thay (pick3)."""
+    t = q.get("type")
+    opts = q["_opts"]
+    if t == "scale5":
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 5:
+            raise ValueError("scale5 can so nguyen 1..5")
+        return value, None
+    if t == "text":
+        if not isinstance(value, str):
+            raise ValueError("text can chuoi")
+        if len(value) > MAX_TEXT:
+            raise ValueError("text dai qua %d ky tu" % MAX_TEXT)
+        # Postgres text khong nhan NUL -> se thanh 500
+        if "\x00" in value:
+            raise ValueError("text co ky tu NUL")
+        if not value.strip() and q.get("required", True) is not False:
+            raise ValueError("cau bat buoc, text rong")
+        return None, value
+    if t == "pick3":
+        if not isinstance(value, list) or not 1 <= len(value) <= 3:
+            raise ValueError("pick3 can danh sach 1-3 id cau")
+        if len(set(map(str, value))) != len(value):
+            raise ValueError("pick3 trung cau")
+        la = [v for v in value if not isinstance(v, str) or v not in need3_ids]
+        if la:
+            raise ValueError("pick3 co cau khong hien voi nguoi nay: %s" % la)
+        return None, LIST_SEP.join(value)
+    if q.get("multi"):
+        if not isinstance(value, list) or not value:
+            raise ValueError("cau chon nhieu can danh sach khong rong")
+        if len(set(map(str, value))) != len(value):
+            raise ValueError("lua chon trung")
+        la = [v for v in value if not isinstance(v, str) or v not in opts]
+        if la:
+            raise ValueError("lua chon la: %s" % la)
+        return None, LIST_SEP.join(value)
+    if not isinstance(value, str) or value not in opts:
+        raise ValueError("lua chon la: %r" % (value,))
+    return None, value
+
+
+def doc_gia_tri(q, value_num, value_text):
+    """Nguoc cua kiem_gia_tri: tra lai dung dang B46 da gui."""
+    if q is None:
+        return value_text if value_num is None else value_num
+    t = q.get("type")
+    if t == "scale5":
+        return None if value_num is None else int(value_num)
+    if t == "pick3" or (t != "text" and q.get("multi")):
+        return value_text.split(LIST_SEP) if value_text else []
+    return value_text
+
+
+def tao_app(data=None, dsn=None, rate_limit=None):
+    """data/dsn/rate_limit chi truyen trong test; khi chay that lay tu cau-hoi.yaml / env."""
+    if data is None:
+        data = _nap_yaml()
+    # Khong doi chieu docs/cau-hoi-theo-vai-tro.md o day: container B47 khong co docs/, test_khaosat_yaml da doi chieu
+    loi = ch.validate(data)
+    if loi:
+        raise RuntimeError("cau-hoi.yaml khong hop le (%d loi): %s" % (len(loi), "; ".join(loi[:10])))
+    meta = data["meta"]
+    titles, levels = _ids(meta["job_titles"]), _ids(meta["levels"])
+    factories, products = _ids(meta["factories"]), _ids(meta["products"])
+    need3_opts = set(_ids(meta["answer_types"]["need3"]["options"]))
+    qmap = {}
+    for q in data["questions"]:
+        q2 = dict(q)
+        q2["_opts"] = need3_opts if q.get("type") == "need3" else set(_ids(q.get("options")))
+        qmap[q["id"]] = q2
+    blocks = {b["id"]: b for b in meta["blocks"]}
+    rl = _rate(rate_limit)
+
+    app = FastAPI(title="Sun khao sat", docs_url=None, redoc_url=None, openapi_url=None)
+    # Limiter rieng (khong dung chung limiter cua sun_backend): bo dem trong bo nho cua chinh app nay
+    lim = Limiter(key_func=get_remote_address)
+    app.state.limiter = lim
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+    def _conn():
+        try:
+            return db.connect(dsn)
+        except db.ChuaCauHinh:
+            raise HTTPException(503, "chua cau hinh %s" % db.ENV_DSN)
+        except psycopg2.OperationalError:
+            raise HTTPException(503, "khong noi duoc DB khao sat")
+
+    def _vong(conn, k):
+        v = db.vong_mo(conn, k)
+        if v is None:
+            raise HTTPException(403, "link khao sat sai hoac vong da dong")
+        return v
+
+    def _nguoi(conn, vong, token):
+        p = db.nguoi_theo_token(conn, token)
+        if p is None:
+            raise HTTPException(404, "khong co bai nay")
+        if p["round_id"] != vong["id"]:
+            raise HTTPException(403, "bai thuoc vong khac")
+        return p
+
+    def _can(ok, msg):
+        if not ok:
+            raise HTTPException(422, msg)
+
+    def _need3_da_hien(p, product):
+        return {q["id"] for q in ch.questions_for(data, p["job_title"], p["level"], product) if q["type"] == "need3"}
+
+    def _admin(request):
+        tok = os.environ.get(ENV_ADMIN, "").strip()
+        if not tok:
+            raise HTTPException(503, "chua dat %s" % ENV_ADMIN)
+        h = request.headers.get("authorization", "")
+        if not h.lower().startswith("bearer ") or not h[7:].strip():
+            raise HTTPException(401, "can Authorization: Bearer", headers={"WWW-Authenticate": "Bearer"})
+        # compare_digest: so chuoi thuong dung o ky tu sai dau tien -> do thoi gian doan dan duoc token
+        if not hmac.compare_digest(h[7:].strip().encode("utf-8"), tok.encode("utf-8")):
+            raise HTTPException(403, "token quan tri sai")
+
+    def _rows(round_id):
+        conn = _conn()
+        try:
+            rows = db.xuat(conn, round_id)
+        finally:
+            conn.close()
+        for r in rows:
+            q = qmap.get(r.get("question_id"))
+            r["block"] = q.get("block") if q else None
+            r["type"] = q.get("type") if q else None
+        return rows
+
+    @app.get("/health")
+    def health():
+        return {"ok": True, "version": meta.get("version")}
+
+    @app.get("/cau-hoi")
+    @lim.limit(rl)
+    def cau_hoi(request: Request, k: str = "", job_title: str = "", level: str = "", lang: str = "vi",
+                product: str = "chatbox_ai"):
+        conn = _conn()
+        try:
+            _vong(conn, k)
+        finally:
+            conn.close()
+        _can(job_title in titles, "job_title la")
+        _can(level in levels, "level la")
+        _can(lang in ch.LANGS, "lang la")
+        _can(product in products, "product la")
+        n, giay = ch.count_for(job_title, level, product, data)
+        order = sorted(blocks, key=lambda b: ch.THU_TU_KHOI.index(b) if b in ch.THU_TU_KHOI else 99)
+        return {"product": product, "lang": lang, "so_cau": n, "so_giay": giay,
+                "blocks": [{"id": b, "label": blocks[b].get(lang)} for b in order],
+                "questions": ch.danh_sach(data, job_title, level, product, lang)}
+
+    @app.post("/nguoi-tra-loi")
+    @lim.limit(rl)
+    def nguoi_tra_loi(request: Request, body: NguoiVao = Body(...)):
+        conn = _conn()
+        try:
+            v = _vong(conn, body.k)
+            name = body.name.strip()
+            _can(0 < len(name) <= MAX_NAME and "\x00" not in name, "name rong hoac dai qua %d" % MAX_NAME)
+            _can(body.job_title in titles, "job_title la")
+            _can(body.level in levels, "level la")
+            _can(body.factory in factories, "factory la")
+            _can(body.lang in ch.LANGS, "lang la")
+            token = db.them_nguoi(conn, v["id"], name, body.job_title, body.level, body.factory, body.lang)
+            return {"token": token, "round": v["name"]}
+        finally:
+            conn.close()
+
+    @app.post("/tra-loi")
+    @lim.limit(rl)
+    def tra_loi(request: Request, body: TraLoiVao = Body(...)):
+        conn = _conn()
+        try:
+            p = _nguoi(conn, _vong(conn, body.k), body.token)
+            q = qmap.get(body.question_id)
+            _can(q is not None and ch.visible(q, p["job_title"], p["level"]), "cau khong thuoc vai tro nay")
+            product = q.get("product")
+            if q.get("repeat_for") == "top3":
+                pick = [x for x in ch.questions_for(data, p["job_title"], p["level"], product) if x["type"] == "pick3"]
+                saved = db.lay(conn, p["id"], pick[0]["id"]) if pick else None
+                top3 = (saved or {}).get("value_text") or ""
+                _can(body.item and body.item in top3.split(LIST_SEP), "item khong nam trong 3 cau da chon")
+            else:
+                _can(body.item == "", "cau nay khong co item")
+            need3 = _need3_da_hien(p, product) if q.get("type") == "pick3" else set()
+            try:
+                num, text = kiem_gia_tri(q, body.value, need3)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+            at = db.luu(conn, p["id"], q["id"], body.item, num, text)
+            return {"ok": True, "question_id": q["id"], "item": body.item, "answered_at": at.isoformat()}
+        finally:
+            conn.close()
+
+    @app.get("/tra-loi")
+    @lim.limit(rl)
+    def bai(request: Request, k: str = "", token: str = ""):
+        conn = _conn()
+        try:
+            p = _nguoi(conn, _vong(conn, k), token)
+            ans = db.bai_cua(conn, p["id"])
+        finally:
+            conn.close()
+        return {"name": p["name"], "job_title": p["job_title"], "level": p["level"], "factory": p["factory"],
+                "lang": p["lang"],
+                "answers": [{"question_id": a["question_id"], "item": a["item"],
+                             "value": doc_gia_tri(qmap.get(a["question_id"]), a["value_num"], a["value_text"]),
+                             "answered_at": a["answered_at"].isoformat()} for a in ans]}
+
+    @app.get("/xuat.csv")
+    @lim.limit(rl)
+    def xuat_csv(request: Request, round_id: int = None):
+        _admin(request)
+        cot = list(db.XUAT_COT) + ["block", "type"]
+        return Response(tao_csv(_rows(round_id), cot), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="khaosat.csv"'})
+
+    @app.get("/xuat.json")
+    @lim.limit(rl)
+    def xuat_json(request: Request, round_id: int = None):
+        _admin(request)
+        rows = _rows(round_id)
+        return {"so_dong": len(rows), "rows": jsonable_encoder(rows)}
+
+    return app
+
+
+app = tao_app()

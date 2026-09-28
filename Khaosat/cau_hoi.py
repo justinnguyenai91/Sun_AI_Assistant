@@ -5,6 +5,7 @@
   validate(data, doc_codes=None)   -> list loi (rong = dat), khong bao gio nem; doc_codes tu codes_from_doc()
   check_raw(text)                  -> list loi cua van ban YAML (YAML hong, anchor/alias, khoa trung)
   count_for(job_title, level, product, data=None) -> (so cau, so giay) nguoi do phai tra loi
+  danh_sach(data, job_title, level, product, lang) -> cau hien cho nguoi do, khoi 2 -> 1 -> 4, nhan dung ngon ngu
   codes_from_doc(path=None)        -> {"SX": ["SX-01", ...], ...} doc tu docs/cau-hoi-theo-vai-tro.md
 
 Luat loc (B45/B46 phai dung dung luat nay, vi gioi han 25 cau / 600 s duoc kiem theo no):
@@ -143,6 +144,42 @@ def count_for(job_title, level, product="chatbox_ai", data=None):
         n += k
         giay += s
     return n, giay
+
+
+# Khoi 1 hoi lai tung cau trong top3 chon o khoi 2 -> khoi 2 phai di truoc; khoi la (neu co) xep cuoi
+THU_TU_KHOI = (2, 1, 4)
+
+
+def _nhan(obj, lang):
+    return {"id": obj["id"], "label": obj.get(lang)}
+
+
+def danh_sach(data, job_title, level, product, lang):
+    """Cau hien cho mot nguoi (B45 GET /cau-hoi), dung luat visible(), sap khoi 2 -> 1 -> 4, trong khoi giu thu tu
+    YAML (sorted on dinh). Nhan chi o ngon ngu `lang`; need3 lay options chung o meta.answer_types.need3 vi tung cau
+    need3 khong khai options rieng."""
+    types = (data.get("meta") or {}).get("answer_types") or {}
+    need3 = [_nhan(o, lang) for o in (types.get("need3") or {}).get("options") or []]
+    qs = questions_for(data, job_title, level, product)
+    qs = sorted(qs, key=lambda q: THU_TU_KHOI.index(q["block"]) if q.get("block") in THU_TU_KHOI
+                else len(THU_TU_KHOI))
+    out = []
+    for q in qs:
+        t = q.get("type")
+        opts = need3 if t == "need3" else [_nhan(o, lang) for o in q.get("options") or []]
+        out.append({
+            "id": q["id"],
+            "block": q.get("block"),
+            "type": t,
+            "text": q.get(lang),
+            "source": q.get("source"),
+            "options": opts,
+            "repeat_for": q.get("repeat_for"),
+            "options_from": q.get("options_from"),
+            "multi": bool(q.get("multi", False)),
+            "required": q.get("required", True) is not False,
+        })
+    return out
 
 
 def _check_langs(obj, where, loi):

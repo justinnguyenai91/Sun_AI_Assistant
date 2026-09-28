@@ -81,6 +81,8 @@ UNIT = [
     ("Đối chiếu lời gốc (schema)", ["tests/test_reconcile.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
+    # ~15 s: container Postgres tam (khong publish cong, noi IP bridge) + API khao sat qua TestClient
+    ("API khảo sát Khaosat/api.py (B45)", ["tests/test_khaosat_api.py"], "docker"),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan

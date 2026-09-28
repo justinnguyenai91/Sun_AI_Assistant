@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""Luu tru khao sat (B45) — schema `khaosat` trong sun_postgres, psycopg2 thuan.
+
+  connect(dsn=None)                 -> ket noi; dsn mac dinh tu env KHAOSAT_DATABASE_URL (thieu -> ChuaCauHinh)
+  tao_schema(conn)                  -> chay schema.sql (IF NOT EXISTS). Chi goi ro tay / trong test, API khong goi
+  mo_vong(name, conn=None)          -> (round_id, link_key); link_key = secrets.token_urlsafe
+  dong_vong(round_id, conn=None)    -> dat closed_at = now()
+  vong_mo(conn, link_key)           -> dict vong dang mo hoac None
+  them_nguoi(conn, round_id, ...)   -> token (chuoi uuid)
+  nguoi_theo_token(conn, token)     -> dict hoac None
+  luu(conn, respondent_id, question_id, item, value_num, value_text) -> answered_at (upsert)
+  bai_cua(conn, respondent_id)      -> cac cau tra loi cua mot nguoi
+  xuat(conn, round_id=None)         -> dong xuat (khong co token)
+  che(text)                         -> che email / so dien thoai truoc khi luu
+
+Tao vong cho B47:  KHAOSAT_DATABASE_URL=... python -c "from Khaosat import db; print(db.mo_vong('vong-1'))"
+"""
+import os
+import re
+import secrets
+import uuid
+
+import psycopg2
+import psycopg2.extras
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_PATH = os.path.join(HERE, "schema.sql")
+ENV_DSN = "KHAOSAT_DATABASE_URL"
+
+# Chu SP chot khong luu email/SDT; nguoi tra loi van co the go vao o chu -> che ngay khi luu, khong de toi B48.
+# Ban don gian hon mes_core.clean_text (khong co ngoai le ma lo/URL): o khao sat khong co ma lo, che thua con hon lot.
+_EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# VN 0 + 9-10 chu so, +84 / 84; Han 010-xxxx-xxxx, +82. Nhom tach bang ' ', '.', '-'. Khong bat dau/ket thuc giua
+# mot day so dai hon (ngay 2026-09-28, so luong 1.200.000 khong khop vi khong du 8-10 chu so sau dau).
+_PHONE_RX = re.compile(r"(?<![\d+])(?:\(?\+?(?:84|82)\)?[ .\-]?(?:\(0\)[ .\-]?)?|0)(?:\d[ .\-]?){7,9}\d(?!\d)")
+
+
+class ChuaCauHinh(RuntimeError):
+    """Thieu KHAOSAT_DATABASE_URL: API tra 503 thay vi 500 de B47 thay ngay la thieu cau hinh."""
+
+
+def che(text):
+    if not text:
+        return text
+    return _PHONE_RX.sub("[so-dien-thoai]", _EMAIL_RX.sub("[email]", text))
+
+
+def connect(dsn=None):
+    dsn = dsn or os.environ.get(ENV_DSN, "").strip()
+    if not dsn:
+        raise ChuaCauHinh("thieu %s" % ENV_DSN)
+    conn = psycopg2.connect(dsn)
+    conn.autocommit = True
+    return conn
+
+
+def tao_schema(conn):
+    with open(SCHEMA_PATH, encoding="utf-8") as f:
+        sql = f.read()
+    with conn.cursor() as cur:
+        cur.execute(sql)
+
+
+def _voi(conn, fn):
+    # Goi le tu dong lenh (mo_vong/dong_vong) thi tu mo va dong ket noi theo env
+    if conn is not None:
+        return fn(conn)
+    c = connect()
+    try:
+        return fn(c)
+    finally:
+        c.close()
+
+
+def mo_vong(name, conn=None):
+    key = secrets.token_urlsafe(24)
+
+    def _f(c):
+        with c.cursor() as cur:
+            cur.execute("INSERT INTO khaosat.round (name, link_key) VALUES (%s, %s) RETURNING id", (name, key))
+            return cur.fetchone()[0], key
+    return _voi(conn, _f)
+
+
+def dong_vong(round_id, conn=None):
+    def _f(c):
+        with c.cursor() as cur:
+            cur.execute("UPDATE khaosat.round SET closed_at = now() WHERE id = %s AND closed_at IS NULL", (round_id,))
+            return cur.rowcount
+    return _voi(conn, _f)
+
+
+def _mot(conn, sql, args):
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(sql, args)
+        r = cur.fetchone()
+        return dict(r) if r else None
+
+
+def vong_mo(conn, link_key):
+    if not link_key:
+        return None
+    return _mot(conn, "SELECT id, name, opened_at, closed_at FROM khaosat.round WHERE link_key = %s "
+                      "AND opened_at <= now() AND (closed_at IS NULL OR closed_at > now())", (link_key,))
+
+
+def them_nguoi(conn, round_id, name, job_title, level, factory, lang):
+    token = str(uuid.uuid4())
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (token, round_id, che(name), job_title, level, factory, lang))
+    return token
+
+
+def nguoi_theo_token(conn, token):
+    # Chuoi khong phai uuid: Postgres nem loi kieu -> coi nhu khong co (404), khong lo ra la sai dinh dang
+    try:
+        token = str(uuid.UUID(str(token)))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return _mot(conn, "SELECT id, round_id, name, job_title, level, factory, lang FROM khaosat.respondent "
+                      "WHERE token = %s", (token,))
+
+
+def luu(conn, respondent_id, question_id, item, value_num, value_text):
+    """Upsert mot o. ON CONFLICT nguyen tu trong Postgres -> hai request song song cung (nguoi, cau, muc) van mot
+    dong, request sau thang."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO khaosat.answer (respondent_id, question_id, item, value_num, value_text) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (respondent_id, question_id, item) DO UPDATE SET value_num = EXCLUDED.value_num, "
+            "value_text = EXCLUDED.value_text, answered_at = now() RETURNING answered_at",
+            (respondent_id, question_id, item, value_num, che(value_text)))
+        return cur.fetchone()[0]
+
+
+def lay(conn, respondent_id, question_id, item=""):
+    r = _mot(conn, "SELECT value_num, value_text FROM khaosat.answer WHERE respondent_id = %s AND question_id = %s "
+                   "AND item = %s", (respondent_id, question_id, item))
+    return r
+
+
+def bai_cua(conn, respondent_id):
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("SELECT question_id, item, value_num, value_text, answered_at FROM khaosat.answer "
+                    "WHERE respondent_id = %s ORDER BY answered_at, question_id, item", (respondent_id,))
+        return [dict(r) for r in cur.fetchall()]
+
+
+# Khong chon r.token: token la khoa lam tiep bai, lo ra file xuat thi ai cam file cung sua duoc bai nguoi khac
+XUAT_COT = ("round_id", "round_name", "respondent_id", "name", "job_title", "level", "factory", "lang",
+            "created_at", "question_id", "item", "value_num", "value_text", "answered_at")
+
+
+def xuat(conn, round_id=None):
+    """Moi cau tra loi mot dong; nguoi da vao ma chua tra loi cau nao van co mot dong (cot cau trong) de dem
+    duoc so nguoi bo giua chung."""
+    sql = ("SELECT v.id AS round_id, v.name AS round_name, r.id AS respondent_id, r.name, r.job_title, r.level, "
+           "r.factory, r.lang, r.created_at, a.question_id, a.item, a.value_num, a.value_text, a.answered_at "
+           "FROM khaosat.respondent r JOIN khaosat.round v ON v.id = r.round_id "
+           "LEFT JOIN khaosat.answer a ON a.respondent_id = r.id")
+    args = ()
+    if round_id is not None:
+        sql += " WHERE v.id = %s"
+        args = (round_id,)
+    sql += " ORDER BY v.id, r.id, a.answered_at, a.question_id, a.item"
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(sql, args)
+        return [dict(r) for r in cur.fetchall()]
