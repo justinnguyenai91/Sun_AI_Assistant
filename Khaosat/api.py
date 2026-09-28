@@ -20,6 +20,8 @@ hong nua voi).
 
 Vong (B49b): link tron (khong k) -> vong DANG MO mo sau cung (db.vong_mo_moi_nhat); k co gia tri -> dung vong cua k
 (link cu van chay). /tra-loi (GET + POST) lay vong tu token, bo qua k: mo vong 2 khong cat bai dang do cua vong 1.
+Nhung giao dien khoa phien theo round_id cua /danh-muc: nguoi bat dau bang link tron o vong 1, khi vong 2 mo thi mo
+lai link tron se vao vong 2 va lam bai MOI; bai vong 1 van con tren server (va trong file xuat vong 1).
 Ma loi chung: khong k va khong co vong mo -> 403 detail "chua mo vong"; k sai / vong cua k da dong -> 403; token khong
 co -> 404; vong cua token da dong -> 403;
 gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro, chuoi co NUL / surrogate le...) -> 422;

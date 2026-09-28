@@ -178,17 +178,28 @@ export function xoaPhien(store, k) {
 }
 
 // B49b: bai dang lam do luu theo link_key (ban truoc) -> chuyen sang khoa vong, ca hang doi chua gui, de nguoi mo
-// lai link ?k= cu khong mat bai. Khoa vong da co phien thi khong dung (giu ca hai, khong ghi de). Ghi khoa moi
-// TRUOC roi moi xoa khoa cu: ghi hong (bo nho day) thi phien cu van con. true = da chuyen.
+// lai link ?k= cu khong mat bai. true = da chuyen.
+// Thu tu ghi: hang doi moi -> phien moi -> xoa khoa cu. Hang doi ghi TRUOC phien: bo nho day giua chung thi phien
+// moi chua co, lan tai sau chuyen lai tu dau (truoc day phien moi da co nen khong chuyen nua, cau chua gui ket o
+// khoa cu, App khong bao gio gui). Khoa vong da co phien:
+//   - cung token (lan chuyen truoc dut giua chung) -> gop hang doi cu vao (khong trung cau), roi xoa khoa cu;
+//   - token khac (bai khac cua vong nay) -> khong dung, giu ca hai.
 export function chuyenPhienCu(store, k, roundId) {
   if (!k || roundId === undefined || roundId === null) return false
   const moi = khoaVong(roundId)
   if (k === moi) return false
   const cu = docPhien(store, k)
-  if (!cu || docPhien(store, moi)) return false
+  if (!cu) return false
+  const daCo = docPhien(store, moi)
+  if (daCo && daCo.token !== cu.token) return false
   const hd = docHangDoi(store, k)
-  luuPhien(store, moi, cu)
-  if (hd.length) ghiHangDoi(store, moi, [...docHangDoi(store, moi), ...hd])
+  if (hd.length) {
+    // ban o khoa moi moi hon (da gui / sua sau) -> giu; chi them cau cu chua co
+    const hdMoi = docHangDoi(store, moi)
+    const co = new Set(hdMoi.map((b) => khoa(b.question_id, b.item)))
+    ghiHangDoi(store, moi, [...hdMoi, ...hd.filter((b) => !co.has(khoa(b.question_id, b.item)))])
+  }
+  if (!daCo) luuPhien(store, moi, cu)
   xoaPhien(store, k)
   return true
 }

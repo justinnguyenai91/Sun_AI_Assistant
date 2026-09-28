@@ -62,6 +62,7 @@ docker exec sun_khaosat python -m Khaosat.quan_tri dong-vong <id>   # bài của
 - Không có vòng nào mở → trang báo "Khảo sát hiện chưa mở" (vi/en/ko), API trả 403 `"chua mo vong"`.
 - Làm tiếp bài (`/tra-loi`) theo **token**, không theo `k`: mở vòng 2 không cắt bài đang làm dở của vòng 1; đóng vòng 1 thì bài vòng 1 mới trả 403.
 - Trình duyệt giữ token theo vòng (`localStorage` khoá `khaosat:phien:r<round_id>`). Bài đang làm dở lưu theo khoá cũ `khaosat:phien:<link_key>` được chuyển sang khoá mới khi mở lại **đúng link `?k=` cũ**. Mở link trơn thì không biết `k` cũ → không chuyển được, người đó bắt đầu bài mới.
+- Người bắt đầu bằng link trơn ở vòng 1: khi vòng 2 mở, mở lại link trơn sẽ vào **vòng 2 và làm bài mới** (trình duyệt tìm phiên theo vòng mở sau cùng). Bài vòng 1 vẫn còn nguyên trên server và vẫn nằm trong file xuất của vòng 1.
 
 - `mo-vong` với tên đã có một vòng **đang mở** → in lại `link_key` cũ, không tạo vòng thứ hai (hai link cùng tên vòng làm bài tách đôi). Vòng cùng tên đã đóng → tạo vòng mới, key mới.
 - Link trơn ai biết địa chỉ cũng vào làm được (không còn "mật khẩu" trong link) — gửi qua kênh nội bộ; giới hạn tần suất theo IP vẫn chạy.

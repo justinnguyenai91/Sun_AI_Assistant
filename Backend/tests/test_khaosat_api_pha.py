@@ -204,6 +204,35 @@ for _raw in ["0912\u2011345\u2011678", "g\u1ecdi 0912\u2013345\u2013678 nh\u00e9
           and "4567" not in _o)
 
 
+# ---------------------------------------------------------------------------- B49b (tester doc lap 28/09), khong Docker
+import logging  # noqa: E402
+
+_f = api.BoQueryLog()
+for _path in ("/?k=abcSECRET", "/tra-loi?token=SECRETtok", "/danh-muc?k=abcSECRET&x=1", "/cau-hoi?job_title=a"):
+    _rec = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                             ("1.2.3.4:5", "GET", _path, "1.1", 200), None)
+    _f.filter(_rec)
+    check("T7 access log bo query %r -> %r" % (_path, _rec.getMessage()),
+          "SECRET" not in _rec.getMessage() and "?" not in _rec.getMessage())
+check("T7 BoQueryLog gan tren uvicorn.access",
+      any(isinstance(x, api.BoQueryLog) for x in logging.getLogger("uvicorn.access").filters))
+# IT/MES Admin moi cap: 15 cau, du 6 GD + K2-TOP3
+for _lv in [x["id"] for x in DATA["meta"]["levels"]]:
+    _qs = ch.questions_for(DATA, "IT/MES Admin", _lv, PRODUCT)
+    _src_ids = sorted((q.get("source") or "") for q in _qs if (q.get("source") or "").startswith("GD-"))
+    _cnt = ch.count_for("IT/MES Admin", _lv, PRODUCT, DATA)
+    check("T8 IT/MES Admin/%s: 15 cau / 355 s (%s), 6 GD (%s), co K2-TOP3" % (_lv, _cnt, _src_ids),
+          _cnt == (15, 355) and _src_ids == ["GD-0%d" % i for i in range(1, 7)]
+          and "K2-TOP3" in [q["id"] for q in _qs])
+# Chuc vu khac (tru IT/MES Admin, Plant Manager — GD moi cap theo thiet ke) van KHONG thay GD
+for _t in [x["id"] for x in DATA["meta"]["job_titles"] if x["id"] not in ("IT/MES Admin", "Plant Manager")]:
+    _qs = ch.questions_for(DATA, _t, "Staff", PRODUCT)
+    check("T8 %s/Staff khong thay GD" % _t, not any((q.get("source") or "").startswith("GD-") for q in _qs))
+# id nha may trong YAML khong chua dau phay (neu co, "TMS,DJVN" tach sai)
+check("T4 id nha may khong chua ','", all("," not in x["id"] for x in DATA["meta"]["factories"])
+      and len(DATA["meta"]["factories"]) == 2)
+
+
 # ============================================================================ B. Docker
 def docker_ok():
     try:
@@ -569,6 +598,111 @@ def _cases(conn, dsn):
     check("B49b pha dong E -> danh-muc khong k lui ve A", c.get("/danh-muc").json().get("round_id") == ra)
     check("B49b pha dong E -> token E 403", tl(te, "K2-SX-01", "rat_can").status_code == 403)
     check("B49b pha dong E -> k cua E 403", c.get("/danh-muc", params={"k": ke}).status_code == 403)
+    # ================================================================ B49b (tester doc lap 28/09)
+    os.environ["KHAOSAT_ADMIN_TOKEN"] = adm2 = secrets.token_urlsafe(16)
+    hq = {"Authorization": "Bearer " + adm2}
+    # --- T1 hai vong cung mo: opened_at trung -> id lon hon; vong hen gio (opened_at tuong lai) khong tinh;
+    #     vong closed_at o tuong lai van tinh la mo
+    q1("INSERT INTO khaosat.round (name, link_key, opened_at) VALUES ('t-trung1', 'kt1', '2026-01-01T00:00:00Z'),"
+       " ('t-trung2', 'kt2', '2026-01-01T00:00:00Z') RETURNING id")
+    q1("INSERT INTO khaosat.round (name, link_key, opened_at) VALUES ('t-hen', 'kth', now() + interval '1 day')"
+       " RETURNING id")
+    r = c.get("/danh-muc")
+    check("T1 co vong-A mo sau (opened_at moi hon) -> link tron = vong-A (%s)" % r.json().get("round"),
+          r.status_code == 200 and r.json().get("round_id") == ra)
+    check("T1 vong hen gio -> k cua no 403", c.get("/danh-muc", params={"k": "kth"}).status_code == 403)
+    q1("UPDATE khaosat.round SET opened_at = '2026-01-01T00:00:00Z' WHERE id = %s RETURNING id", (ra,))
+    q1("INSERT INTO khaosat.round (name, link_key, opened_at, closed_at) VALUES ('t-trung3', 'kt3', "
+       "'2026-01-01T00:00:00Z', now() + interval '1 hour') RETURNING id")
+    r = c.get("/danh-muc")
+    check("T1 opened_at trung -> id lon nhat (t-trung3, closed_at tuong lai van mo) (%s)" % r.json().get("round"),
+          r.json().get("round") == "t-trung3")
+    rt = moi2(factories=["DJVN"])
+    check("T1 nguoi link tron vao t-trung3", rt.status_code == 200 and rt.json().get("round") == "t-trung3")
+    t3 = rt.json()["token"]
+    check("T1 link cu k=kt1 van vao dung vong t-trung1", c.get("/danh-muc", params={"k": "kt1"}).json().get("round")
+          == "t-trung1")
+    r = moi2(k=ka, factories=["TMS"])
+    check("T1 link cu ?k= vong-A van tao bai o vong-A", r.status_code == 200 and r.json().get("round") == "vong-A")
+    tA = r.json()["token"]
+    # --- T3 token vong cu khi da mo vong moi: k gui kem (cua vong khac / vong dong / rac) bi bo qua
+    check("T3 token vong-A + k cua vong khac -> 200",
+          tl(tA, "K2-SX-01", "rat_can", k="kt3").status_code == 200)
+    check("T3 token vong-A + k vong da dong -> 200 (k bo qua)",
+          tl(tA, "K2-SX-02", "rat_can", k=kz).status_code == 200)
+    g = c.get("/tra-loi", params={"token": tA, "k": "kt3"})
+    check("T3 GET bai vong-A kem k vong khac -> dung bai, factories ['TMS']",
+          g.status_code == 200 and g.json().get("factories") == ["TMS"] and g.json().get("factory") == "TMS"
+          and len(g.json().get("answers")) == 2)
+    # --- T4 factories
+    n0 = q1("SELECT count(*) FROM khaosat.respondent")[0][0]
+    for bad in ([], ["Tms"], ["DJVN", "TMS", "TMS"], ["TMS", "DJVN", "HN"], "TMS", "TMS,DJVN", True, 0.5,
+                ["tms", "djvn"]):
+        r = moi2(factories=bad)
+        check("T4 factories %r -> 422 (%s)" % (bad, r.status_code), r.status_code == 422)
+    for bad in ("", "tms", "HN", "TMS ", " TMS"):
+        r = c.post("/nguoi-tra-loi", json=dict({k2: v for k2, v in b2.items() if k2 != "factories"}, factory=bad))
+        check("T4 factory cu %r -> 422 (%s)" % (bad, r.status_code), r.status_code == 422)
+    r = c.post("/nguoi-tra-loi", json={k2: v for k2, v in b2.items() if k2 != "factories"})
+    check("T4 thieu ca factories lan factory -> 422 (%s)" % r.status_code, r.status_code == 422)
+    check("T4 ca sai khong tao bai", q1("SELECT count(*) FROM khaosat.respondent")[0][0] == n0)
+    r = c.post("/nguoi-tra-loi", json=dict({k2: v for k2, v in b2.items() if k2 != "factories"}, factories=None,
+                                           factory="DJVN"))
+    check("T4 factories null + factory 'DJVN' (ban cu) -> 200 luu 'DJVN'", r.status_code == 200 and q1(
+        "SELECT factory FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "DJVN")
+    r = moi2(factories=["DJVN"], factory="rac")
+    check("T4 co factories thi bo qua factory rac -> 200 'DJVN'", r.status_code == 200 and q1(
+        "SELECT factory FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "DJVN")
+    r = moi2(factories=[], factory="TMS")
+    check("T4 factories [] khong lui ve factory -> 422 (%s)" % r.status_code, r.status_code == 422)
+    tb = moi2(factories=["DJVN", "TMS"], name="=HYPERLINK(1)").json()["token"]
+    g = c.get("/tra-loi", params={"token": tb}).json()
+    check("T4 GET bai ca hai -> factories ['TMS','DJVN'], factory 'TMS,DJVN'",
+          g.get("factories") == ["TMS", "DJVN"] and g.get("factory") == "TMS,DJVN")
+    tl(tb, "K4-GOP-Y", "-1, +2, =3")
+    # --- T5 CSV: 'TMS,DJVN' mot o; ten / text bat dau bang cong thuc co ' dau; admin 401/403
+    rc = c.get("/xuat.csv", headers=hq)
+    check("T5 xuat.csv admin -> 200", rc.status_code == 200)
+    rec = list(csv.DictReader(io.StringIO(rc.content.decode("utf-8-sig"), newline="")))
+    mine = [x for x in rec if x["name"].endswith("=HYPERLINK(1)")]
+    check("T5 CSV co dong cua bai ca hai nha may", bool(mine))
+    check("T5 CSV factory 'TMS,DJVN' la MOT o (khong tach cot)", all(x["factory"] == "TMS,DJVN" for x in mine)
+          and all(len(x) == len(rec[0]) and None not in x for x in rec))
+    check("T5 CSV ten cong thuc co ' dau", all(x["name"] == "'=HYPERLINK(1)" for x in mine))
+    check("T5 CSV text '-1, +2, =3' co ' dau", any(x["value_text"] == "'-1, +2, =3" for x in mine))
+    js = c.get("/xuat.json", headers=hq).json()
+    check("T5 xuat.json factory nguyen 'TMS,DJVN'", any(x["factory"] == "TMS,DJVN" for x in js["rows"]))
+    check("T5 xuat.csv khong header -> 401", c.get("/xuat.csv").status_code == 401)
+    check("T5 xuat.json token sai -> 403", c.get("/xuat.json", headers={"Authorization": "Bearer x"}).status_code == 403)
+    check("T5 xuat.csv 'Bearer ' rong -> 401", c.get("/xuat.csv", headers={"Authorization": "Bearer "}).status_code == 401)
+    check("T5 CSV khong co cot token", "token" not in rec[0])
+    # --- T6 gioi han tan suat khi khong co k (app rieng, 3/phut)
+    c3 = TestClient(api.tao_app(data=copy.deepcopy(DATA), dsn=dsn, rate_limit=3), raise_server_exceptions=False)
+    ss = [c3.get("/danh-muc").status_code for _ in range(4)]
+    check("T6 /danh-muc khong k: 3 lan 200, lan 4 429 (%s)" % ss, ss == [200, 200, 200, 429])
+    ss = [c3.get("/cau-hoi", params=({"k": ka} if i % 2 else {}) | {"job_title": "Line Leader", "level": "Staff"})
+          .status_code for i in range(4)]
+    check("T6 /cau-hoi xen k / khong k chung mot dem (%s)" % ss, ss == [200, 200, 200, 429])
+    ss = [c3.post("/nguoi-tra-loi", json=b2).status_code for _ in range(4)]
+    check("T6 POST nguoi khong k lan 4 -> 429 (%s)" % ss, ss[:3] == [200, 200, 200] and ss[3] == 429)
+    # --- T2 khong con vong nao mo (dong tat ca trong DB tam)
+    q1("UPDATE khaosat.round SET closed_at = now() WHERE closed_at IS NULL OR closed_at > now() RETURNING id")
+    r = c.get("/danh-muc")
+    check("T2 khong vong mo -> /danh-muc 403 'chua mo vong' (%s %s)" % (r.status_code, r.text[:60]),
+          r.status_code == 403 and r.json().get("detail") == "chua mo vong")
+    check("T2 /cau-hoi khong k -> 403", c.get("/cau-hoi", params={"job_title": "Line Leader", "level": "Staff"})
+          .status_code == 403)
+    n1 = q1("SELECT count(*) FROM khaosat.respondent")[0][0]
+    r = moi2()
+    check("T2 POST nguoi khong k -> 403 'chua mo vong', khong tao bai", r.status_code == 403 and r.json().get(
+        "detail") == "chua mo vong" and q1("SELECT count(*) FROM khaosat.respondent")[0][0] == n1)
+    r = moi2(k=ka)
+    check("T2 k cu vong da dong -> 403 detail khac 'chua mo vong'", r.status_code == 403
+          and r.json().get("detail") != "chua mo vong")
+    check("T2 token cu -> POST 403", tl(t3, "K2-SX-01", "rat_can").status_code == 403)
+    check("T2 token cu -> GET 403", c.get("/tra-loi", params={"token": t3}).status_code == 403)
+    check("T2 xuat van chay khi moi vong dong", c.get("/xuat.json", headers=hq).status_code == 200)
+    check("T2 /health van 200", c.get("/health").status_code == 200)
     os.environ.pop("KHAOSAT_ADMIN_TOKEN", None)
 
 

@@ -165,7 +165,7 @@ if node:
         print("  hong:", _dong)
     so = {k: int(v) for k, v in re.findall(r"^# (pass|fail|tests) (\d+)$", out, re.M)}
     check("ca pha tester: node --test tests/khaosat_pha.test.mjs 0 ca hong (%s)" % so,
-          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 11)
+          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 23)
 
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)

@@ -371,3 +371,75 @@ test('pha 16 (vong 3): bo nho VAN DAY suot, mat mang roi co mang -> gui du, ban 
   assert.ok(!L.coBanTam(st, K))
   assert.deepEqual(L.docHangDoi(st, K), [])
 })
+
+// ---------------------------------------------------------------- B49b (tester): chuyen phien cu, localStorage hong
+test('B49b pha: getItem nem (SecurityError) -> chuyenPhienCu khong nem, khong chuyen', () => {
+  const st = boNho()
+  st.getItem = () => { const e = new Error('bi chan'); e.name = 'SecurityError'; throw e }
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 3), false)
+})
+
+test('B49b pha: phien cu JSON hong / token rong -> khong chuyen, khong nem', () => {
+  const st = boNho()
+  st.setItem('khaosat:phien:linkCu', '{hong')
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 3), false)
+  st.setItem('khaosat:phien:linkCu', JSON.stringify({ token: '' }))
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 3), false)
+  assert.equal(L.docPhien(st, 'r3'), null)
+})
+
+test('B49b pha: hang doi cu hong (khong phai mang) -> van chuyen phien, hang doi rong', () => {
+  const st = boNho()
+  L.luuPhien(st, 'linkCu', { token: 't', lang: 'vi' })
+  st.setItem('khaosat:hangdoi:linkCu', '{"a":1}')
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 4), true)
+  assert.equal(L.docPhien(st, 'r4').token, 't')
+  assert.deepEqual(L.docHangDoi(st, 'r4'), [])
+})
+
+test('B49b pha: bo nho day giua chung (ghi phien moi duoc, ghi hang doi moi hong) -> tai lai trang khong mat cau chua gui', () => {
+  const m = new Map()
+  const mk = () => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k), m })
+  const st = mk()
+  L.luuPhien(st, 'linkCu', { token: 'tok', lang: 'vi' })
+  L.themHangDoi(st, 'linkCu', { token: 'tok', question_id: 'A', item: '', value: 'rat_can' })
+  L.themHangDoi(st, 'linkCu', { token: 'tok', question_id: 'B', item: '', value: 'khong_can' })
+  const goc = st.setItem
+  st.setItem = (k, v) => {
+    if (k.startsWith('khaosat:hangdoi:')) { const e = new Error('day'); e.name = 'QuotaExceededError'; throw e }
+    return goc(k, v)
+  }
+  assert.throws(() => L.chuyenPhienCu(st, 'linkCu', 7))
+  // tai lai trang: store moi (ban tam trong bo nho mat), localStorage giu nguyen, bo nho het day
+  const st2 = mk()
+  L.chuyenPhienCu(st2, 'linkCu', 7)
+  const conLai = [...L.docHangDoi(st2, 'r7'), ...L.docHangDoi(st2, 'linkCu')].map((b) => b.question_id).sort()
+  // App chi doc hang doi o khoa vong r7
+  assert.deepEqual(L.docHangDoi(st2, 'r7').map((b) => b.question_id).sort(), ['A', 'B'],
+    'hang doi cu (' + conLai + ') bi bo lai o khoa link_key, App khong bao gio gui')
+})
+
+test('B49b pha: roundId 0 / chuoi -> khoa hop le, khong nham voi link_key', () => {
+  assert.equal(L.khoaVong(0), 'r0')
+  assert.equal(L.khoaVong('7'), L.khoaVong(7))
+  const st = boNho()
+  L.luuPhien(st, 'linkCu', { token: 't0', lang: 'en' })
+  assert.equal(L.chuyenPhienCu(st, 'linkCu', 0), true)
+  assert.equal(L.docPhien(st, 'r0').token, 't0')
+})
+
+test('B49b pha: boNhaMay — id la, lap, thu tu nguoc', () => {
+  const TT = ['TMS', 'DJVN']
+  assert.deepEqual(L.boNhaMay(['DJVN', 'TMS'], 'TMS', TT), ['DJVN'])
+  assert.deepEqual(L.boNhaMay(['DJVN'], 'TMS', TT), ['TMS', 'DJVN'])
+  assert.deepEqual(L.boNhaMay(['XX'], 'TMS', TT), ['TMS'])
+  assert.ok(L.boNhaMay(['TMS'], 'DJVN', TT).length <= 2)
+})
+
+test('B49b pha: khoaLoi 403 — detail khac / data la chuoi -> loi_link_sai; 429 khong k -> loi_qua_nhanh', () => {
+  assert.equal(L.khoaLoi({ status: 403, data: { detail: 'link khao sat sai hoac vong da dong' } }, 'x'), 'loi_link_sai')
+  assert.equal(L.khoaLoi({ status: 403, data: 'chua mo vong' }, 'x'), 'loi_link_sai')
+  assert.equal(L.khoaLoi({ status: 403, data: { detail: 'vong cua bai da dong' } }, 'x'), 'loi_link_sai')
+  assert.equal(L.khoaLoi({ status: 429, data: {} }, 'x'), 'loi_qua_nhanh')
+})
