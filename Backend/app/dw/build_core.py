@@ -769,6 +769,12 @@ EXPECTED_TYPES = {
     "fact_defect.defect_time": _TS,
     # B04: cau hoi so loi loc input_type = 'MANUAL' de khop API MES -> kieu phai la chuoi so sanh duoc
     "fact_defect.input_type": frozenset({"text"}),
+    # B38c: line/process ghi tren dong loi (truoc khi doi theo tram). Thieu cot = kho dung bang core_30 cu (chua theo
+    # tram) -> _check_defect_line khong so duoc; id phai bigint moi so dung duoc voi t_part_defect
+    "fact_defect.line_id_goc": frozenset({"bigint"}),
+    "fact_defect.process_id_goc": frozenset({"bigint"}),
+    "fact_defect.line_code_goc": frozenset({"character varying", "text"}),
+    "fact_defect.process_code_goc": frozenset({"character varying", "text"}),
     # minutes phai la numeric: neu thanh text (raw doi kieu loss_time) thi sum() tong thoi gian dung
     # se loi hoac cong theo chuoi ma khong ai thay
     "fact_loss_time.minutes": frozenset({"numeric"}),
@@ -2084,6 +2090,7 @@ def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
         if odd:
             errs.append("%s co %s la: %s" % (DEFECT_TABLE, col, ", ".join(odd)))
     errs.extend(_check_defect_input_type(db, bad_type, stats))
+    errs.extend(_check_defect_line(db, bad_type, stats, factory))
     if DEFECT_TABLE not in bad_type:
         # qty product = 1, qty part la so luong vat tu (phan so) -> KHONG cong chung, in theo level
         rows = _psql("SELECT level || '|' || count(*) || '|' || coalesce(sum(qty)::text, '<NULL>') || '|' "
@@ -2122,6 +2129,73 @@ def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
             log.info("  %s level=%s register_mode=%s: %s dong, sum(qty)=%s", DEFECT_TABLE, lv, mode, n, s)
         if stats is not None:
             stats["defect_by_mode"] = by_mode
+    return errs
+
+
+def _defect_line_raw_sql(factory: str) -> str:
+    """B38c: (src_id, line_id, process_id, line_id_goc, process_id_goc) cua dong loi linh kien tinh lai DOC LAP tu raw
+    (khong doc core_30): tram -> cong doan -> chuyen gom truoc thanh bang anh xa (chi tram noi DU hai buoc theo id + ma
+    nha may), roi moi noi voi t_part_defect. Co chuyen cua tram -> line + process theo tram; khong -> gia tri tren dong.
+    So theo id: ma chuyen trung giua cac chuyen (L01 x2) nen so theo code se cho qua chuyen sai cung ma."""
+    return ("WITH t AS (SELECT DISTINCT w.workstation_id AS ws, w.i_factory_code AS wf, p.process_id AS pid, "
+            "l.line_id AS lid FROM public.t_md_work_station w "
+            "JOIN public.t_md_process p ON p.process_id = w.process_id AND p.i_factory_code = w.pr_i_factory_code "
+            "JOIN public.t_md_line l ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code) "
+            "SELECT d.part_defect_id AS src_id, coalesce(t.lid, d.line_id) AS line_id, "
+            "CASE WHEN t.lid IS NULL THEN d.process_id ELSE t.pid END AS process_id, "
+            "d.line_id AS line_id_goc, d.process_id AS process_id_goc FROM public.t_part_defect d "
+            "LEFT JOIN t ON t.ws = d.workstation_id AND t.wf = d.workstation_id_factory_code WHERE %s"
+            % fact_filter(DEFECT_TABLE, factory))
+
+
+def _check_defect_line(db: str, bad_type: set, stats, factory: str) -> list:
+    """B38c (chu san pham 28/09: loi linh kien tinh theo TRAM): line/process + *_goc cua dong part so EXCEPT hai chieu
+    voi phep tinh lai doc lap (_defect_line_raw_sql) theo (source_table, src_id) -> lech la SAI; dong product phai
+    *_goc NULL. Log so dong doi chuyen / doi cong doan + phan bo (chuyen tren dong -> chuyen cua tram) + vi du.
+    stats: defect_line_moved (so dong part doi chuyen), defect_process_moved, defect_line_diff (chi o kho, chi o raw)."""
+    if DEFECT_TABLE in bad_type:
+        return []  # thieu cot *_goc / sai kieu da bao o phep kiem kieu (kho dung bang core_30 cu)
+    errs = []
+    cols = "src_id, line_id, process_id, line_id_goc, process_id_goc"
+    core = ("SELECT %s FROM %s.%s WHERE source_table = 't_part_defect'" % (cols, SCHEMA, DEFECT_TABLE))
+    r = _psql("WITH r AS (%s), c AS (%s), a AS (SELECT * FROM c EXCEPT SELECT * FROM r), "
+              "b AS (SELECT * FROM r EXCEPT SELECT * FROM c) "
+              "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) || '|' || "
+              "(SELECT count(*) FROM %s.%s WHERE source_table <> 't_part_defect' AND num_nonnulls(line_id_goc, "
+              "line_code_goc, process_id_goc, process_code_goc) > 0) "
+              "UNION ALL (SELECT 'a|' || concat_ws(':', %s) FROM a ORDER BY 1 LIMIT %d) "
+              "UNION ALL (SELECT 'b|' || concat_ws(':', %s) FROM b ORDER BY 1 LIMIT %d)"
+              % (_defect_line_raw_sql(factory), core, SCHEMA, DEFECT_TABLE, _show_cols(cols), STOCK_KEY_SHOW,
+                 _show_cols(cols), STOCK_KEY_SHOW), db)
+    only_core, only_raw, n_prod = (int(x) for x in [x for x in r if x.startswith("n|")][0].split("|")[1:])
+    if only_core or only_raw:
+        errs.append("%s part lech phep tinh lai chuyen/cong doan theo tram (%s): %d dong chi o kho%s; %d dong chi o "
+                    "raw%s" % (DEFECT_TABLE, cols.replace(", ", ":"), only_core,
+                               " (%s)" % ", ".join(x[2:] for x in r if x.startswith("a|")) if only_core else "",
+                               only_raw, " (%s)" % ", ".join(x[2:] for x in r if x.startswith("b|")) if only_raw else ""))
+    if n_prod:
+        errs.append("%s %d dong product co *_goc khac NULL (chi dong part co chuyen/cong doan rieng)"
+                    % (DEFECT_TABLE, n_prod))
+    moved = _psql("SELECT concat_ws('|', count(*) FILTER (WHERE line_id IS DISTINCT FROM line_id_goc), "
+                  "count(*) FILTER (WHERE process_id IS DISTINCT FROM process_id_goc), count(*)) FROM %s.%s "
+                  "WHERE source_table = 't_part_defect'" % (SCHEMA, DEFECT_TABLE), db)[0].split("|")
+    n_line, n_proc, n_part = (int(x) for x in moved)
+    log.info("  %s part theo tram (B38c): %d/%d dong doi chuyen, %d doi cong doan so voi gia tri MES ghi tren dong; "
+             "lech tinh lai %d/%d", DEFECT_TABLE, n_line, n_part, n_proc, only_core, only_raw)
+    if n_line:
+        # Phan bo (chuyen tren dong -> chuyen cua tram): doc la biet MES ghi chuyen cua LENH hay go nham
+        dist = _psql("SELECT coalesce(line_code_goc, '<NULL>') || '->' || coalesce(line_code, '<NULL>') || ' ' || "
+                     "count(*) FROM %s.%s WHERE source_table = 't_part_defect' AND line_id IS DISTINCT FROM "
+                     "line_id_goc GROUP BY line_code_goc, line_code ORDER BY count(*) DESC, 1 LIMIT 10"
+                     % (SCHEMA, DEFECT_TABLE), db)
+        few = _psql("SELECT concat_ws(':', src_id, coalesce(date::text, '<NULL>'), coalesce(line_code_goc, '<NULL>') "
+                    "|| '->' || coalesce(line_code, '<NULL>'), coalesce(workstation_code, '<NULL>')) FROM %s.%s "
+                    "WHERE source_table = 't_part_defect' AND line_id IS DISTINCT FROM line_id_goc "
+                    "ORDER BY date DESC NULLS LAST, src_id LIMIT %d" % (SCHEMA, DEFECT_TABLE, STOCK_KEY_SHOW), db)
+        log.info("  %s part doi chuyen theo tram: %s; vd (src_id:ngay:chuyen dong->tram:tram) %s", DEFECT_TABLE,
+                 ", ".join(dist), ", ".join(few))
+    if stats is not None:
+        stats.update(defect_line_moved=n_line, defect_process_moved=n_proc, defect_line_diff=(only_core, only_raw))
     return errs
 
 
@@ -4651,7 +4725,7 @@ def _check_kg_daily(db: str, stats) -> list:
     so ngay, canh ca mac dinh)}, kg_sum = {rel: (chi o canh, chi o fact, sum n_rows, luot fact, luot fact loai ra)}.
     B38: rel KG_REL_SHIFT_OPTIONAL duoc shift NULL nhung shift_defaulted phai = false (loi khong gom ve ca mac dinh);
     rel KG_REL_LEVEL phai co level trong tap cho phep, rel khac level NULL -> SAI. stats kg_level = {"nha may|rel|level":
-    (canh, sum n_rows)}; so dong loi khong thanh canh + chuyen lech o _check_kg_defect (chi log).
+    (canh, sum n_rows)}; so dong loi khong thanh canh (chi log) + chuyen lech (SAI tu B38c) o _check_kg_defect.
     B39: bon rel dung may (KG_REL_LOSS) la rel muc ngay ca bat buoc, level NULL; lan dung khong thanh canh + do phu o
     _check_kg_loss (chi log)."""
     errs, daily, sums, levels = [], {}, {}, {}
@@ -4731,7 +4805,7 @@ def _check_kg_daily(db: str, stats) -> list:
                            " (%s)" % ", ".join(x[2:] for x in r if x.startswith("b|")) if b else ""))
     if stats is not None:
         stats.update(kg_daily=daily, kg_sum=sums, kg_level=levels)
-    _check_kg_defect(db, stats)
+    errs.extend(_check_kg_defect(db, stats))
     _check_kg_loss(db, stats)
     return errs
 
@@ -4801,14 +4875,17 @@ def _check_kg_loss(db: str, stats) -> None:
                                 no_cause_p=no_cause_p, cover=cover)
 
 
-def _check_kg_defect(db: str, stats) -> None:
-    """B38: CHI LOG (khong SAI) cac dong fact_defect khong thanh canh loi va chuyen lech:
+def _check_kg_defect(db: str, stats) -> list:
+    """B38: log cac dong fact_defect khong thanh canh loi; B38c: chuyen lech giua fact va canh la SAI:
       * thanh pham khong MANUAL (AUTO — luat B04c; input_type khac/NULL) -> khong canh;
       * dong du muc ma ngay NULL / khong noi ghi -> khong canh; co noi ghi ma khong noi duoc PO -> khong po_co_loi
         (van co loi_hien_tuong / loi_linh_kien);
       * gop (level x thang x chuyen): chuyen cua dong loi (fact_defect.line_id, khi noi duoc) vs chuyen cua NOI GHI
-        (tram -> cong doan -> chuyen theo canh 'chua'). Canh di theo tram (mac dinh B38, chu san pham xac nhan o
-        B38b) nen lech chi dem: so dong lech chuyen + so nhom lech hai chieu.
+        (tram -> cong doan -> chuyen theo canh 'chua'). Chu san pham 28/09 chot loi tinh theo TRAM va core_30 (B38c)
+        da lay chuyen theo tram -> CHI dong co noi ghi la tram ma graph cho ra chuyen duoc so: so dong lech chuyen
+        hoac so nhom lech hai chieu khac 0 la SAI. Noi ghi la cong doan / chuyen (khong tram, hoac tram khong noi duoc:
+        core_30 giu chuyen cua dong — dung luat, du cong doan cua dong thuoc chuyen khac) va tram khong noi toi chuyen
+        thi khong so, chi dem + log (nhu truoc B38c).
     stats kg_defect = {auto, other, no_date, no_place, no_po, ok, line_mismatch, ml_diff (a, b)}."""
     ok = _kg_sub(_KG_DEFECT_OK, "d")
     lvl = "(d.level = 'part' OR d.input_type = 'MANUAL')"
@@ -4833,30 +4910,42 @@ def _check_kg_defect(db: str, stats) -> None:
                   "g AS (SELECT f.*, CASE f.pt WHEN 'line' THEN f.pi WHEN 'process' THEN l1.l ELSE l2.l END AS pl "
                   "FROM f LEFT JOIN lp l1 ON f.pt = 'process' AND l1.p = f.pi "
                   "LEFT JOIN pw ON f.pt = 'work_station' AND pw.w = f.pi LEFT JOIN lp l2 ON l2.p = pw.p), "
-                  "x AS (SELECT level, m, fl AS l, count(*) AS n FROM g GROUP BY 1, 2, 3), "
-                  "y AS (SELECT level, m, pl AS l, count(*) AS n FROM g GROUP BY 1, 2, 3) "
-                  "SELECT 'n|' || (SELECT count(*) FROM g WHERE fl <> pl) || '|' || "
+                  # c: dong duoc so (noi ghi la tram, graph cho ra chuyen) — core_30 chi doi chuyen theo TRAM
+                  "c AS (SELECT * FROM g WHERE pt = 'work_station' AND pl IS NOT NULL), "
+                  "x AS (SELECT level, m, fl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3), "
+                  "y AS (SELECT level, m, pl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3) "
+                  "SELECT 'n|' || (SELECT count(*) FROM c WHERE fl <> pl) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM x EXCEPT ALL SELECT * FROM y) a) || '|' || "
-                  "(SELECT count(*) FROM (SELECT * FROM y EXCEPT ALL SELECT * FROM x) b) "
-                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM g "
+                  "(SELECT count(*) FROM (SELECT * FROM y EXCEPT ALL SELECT * FROM x) b) || '|' || "
+                  "(SELECT count(*) FROM g WHERE pl IS NULL) || '|' || "
+                  "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl <> pl) "
+                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM c "
                   "WHERE fl <> pl ORDER BY 1 LIMIT {k})"
                   .format(pt=pt, pi=pi, ok=ok, s=SCHEMA, t=DEFECT_TABLE, te=KG_EDGE_TABLE, k=STOCK_KEY_SHOW), db)
     except CoreError as e:
-        log.warning("  %s.%s: khong dem duoc dong loi ngoai graph (%s)", SCHEMA, KG_EDGE_TABLE, str(e)[-200:])
-        return
+        # B38c: phep so chuyen gio la luat SAI -> khong chay duoc thi khong duoc coi la dat
+        return ["%s: khong so duoc chuyen dong loi voi graph (%s)" % (KG_EDGE_TABLE, str(e)[-200:])]
     head = [x for x in m if x.startswith("n|")][0].split("|")[1:]
-    mis, ma, mb = (int(x) for x in head)
+    mis, ma, mb, n_nl, n_np = (int(x) for x in head)
     log.info("  %s.%s loi -> graph: %d dong thanh canh; KHONG canh: thanh pham AUTO %d, thanh pham input_type khac %d "
              "(luat B04c), ngay NULL %d, khong noi ghi noi duoc %d; khong PO noi duoc (khong po_co_loi) %d",
              SCHEMA, KG_EDGE_TABLE, n_ok, auto, other, no_date, no_place, no_po)
+    if n_nl:
+        log.info("  %s.%s loi: %d dong co noi ghi ma graph khong cho ra chuyen (tram / cong doan khong noi toi chuyen) "
+                 "— khong so chuyen", SCHEMA, KG_EDGE_TABLE, n_nl)
+    if n_np:
+        log.warning("  %s.%s loi: %d dong noi ghi la cong doan / chuyen (khong tram noi duoc) co chuyen tren dong KHAC "
+                    "chuyen cua cong doan — core_30 giu chuyen cua dong, chi log", SCHEMA, KG_EDGE_TABLE, n_np)
+    errs = []
     if mis or ma or mb:
-        log.warning("  %s.%s loi: %d dong chuyen cua tram ghi loi KHAC chuyen ghi tren dong (canh theo tram — mac dinh "
-                    "B38, cho chu san pham B38b); gop (level x thang x chuyen) lech %d/%d nhom%s", SCHEMA,
-                    KG_EDGE_TABLE, mis, ma, mb,
-                    " (vd %s)" % ", ".join(x[2:] for x in m if x.startswith("a|")) if mis else "")
+        errs.append("%s: %d dong fact_defect co chuyen KHAC chuyen cua noi ghi loi trong graph (luat B38c: loi theo "
+                    "tram); gop (level x thang x chuyen) lech %d/%d nhom%s" % (
+                        KG_EDGE_TABLE, mis, ma, mb,
+                        " (vd %s)" % ", ".join(x[2:] for x in m if x.startswith("a|")) if mis else ""))
     if stats is not None:
         stats["kg_defect"] = dict(auto=auto, other=other, no_date=no_date, no_place=no_place, no_po=no_po, ok=n_ok,
                                   line_mismatch=mis, ml_diff=(ma, mb))
+    return errs
 
 
 def _check_kg_time(db: str, stats, factory: str) -> list:

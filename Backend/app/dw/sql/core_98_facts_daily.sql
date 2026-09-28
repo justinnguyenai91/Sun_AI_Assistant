@@ -50,6 +50,8 @@ CREATE INDEX ON mes_core_new.facts_daily_po (plan_date);
 -- 3. Loi: giu ca AUTO lan MANUAL (cot input_type), ca product lan part (cot level). Cau hoi "bao nhieu loi" mac dinh
 -- loc level = 'product' AND input_type = 'MANUAL' (luat B04c: API MES chi tinh MANUAL); AUTO chi khi hoi rieng.
 -- qty cua part la so vat tu (met/kg) — khong cong voi product. scrap_qty chi co o part (product luon 0).
+-- line_id / line_code = chuyen cua TRAM ghi loi (B38c, chu san pham 28/09): core_30 da doi cho dong part co tram noi
+-- duoc chuyen; KHONG gop theo line_*_goc (chuyen MES ghi tren dong, thuong la chuyen cua lenh).
 CREATE TABLE mes_core_new.facts_daily_defect AS
 SELECT :'factory'::text  AS factory,
        d.date,

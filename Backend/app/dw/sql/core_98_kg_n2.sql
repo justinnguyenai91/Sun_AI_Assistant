@@ -9,8 +9,9 @@
 --      - loi_linh_kien  : noi ghi -> material (chi level part — vat tu hong).
 --  * Noi ghi = tram; dong khong co tram noi duoc thi cong doan, roi chuyen (build_core.KG_DEFECT_PLACE_TYPE /
 --    KG_DEFECT_PLACE_ID — *_code khac NULL nghia la core_30 noi duoc theo (id, nha may)). Khong noi ghi nao -> khong
---    canh. Chuyen cua loi = chuyen cua TRAM ghi loi (mac dinh B38, cho chu san pham xac nhan o B38b); fact_defect giu
---    line_id ghi tren dong — tram thuoc chuyen khac chi dem + log o --check, khong sua.
+--    canh. Chuyen cua loi = chuyen cua TRAM ghi loi (chu san pham chot 28/09, B38b); tu B38c fact_defect cung lay
+--    chuyen / cong doan theo tram (chuyen MES ghi tren dong o *_goc) nen canh va fact dung mot chuyen — --check
+--    (_check_kg_defect) coi lech chuyen giua fact va canh la SAI.
 --  * Muc gop: MOT canh moi (hai dau, ngay, ca, level). first_date = last_date = ngay loi (cot date cua fact_defect),
 --    dong khong ngay -> khong canh. Ca giu nguyen nguon (NULL neu MES khong ghi — khong gom ve ca 1 nhu luot quet),
 --    shift_defaulted = false.
