@@ -95,7 +95,9 @@ check("Line Leader/Staff thay SX-01..12", sum(1 for q in _ll if (q["source"] or 
 _lld = ds("Line Leader", "Director")
 check("Line Leader/Director thay du 6 cau GD", sorted(q["source"] for q in _lld if q["source"])
       == ["GD-0%d" % i for i in range(1, 7)])
-check("IT/MES Admin/Staff khong co K2-TOP3", "K2-TOP3" not in [q["id"] for q in ds("IT/MES Admin", "Staff")])
+# B49b (chu SP 28/09): IT/MES Admin moi cap thay GD -> co K2-TOP3
+check("IT/MES Admin/Staff co K2-TOP3 + 6 GD", "K2-TOP3" in [q["id"] for q in ds("IT/MES Admin", "Staff")]
+      and sum(1 for q in ds("IT/MES Admin", "Staff") if (q["source"] or "").startswith("GD-")) == 6)
 check("IT/MES Admin/Director co K2-TOP3 (roles_director *)", "K2-TOP3" in [q["id"] for q in ds("IT/MES Admin",
                                                                                                "Director")])
 for _t in [x["id"] for x in DATA["meta"]["job_titles"]]:
@@ -341,7 +343,10 @@ def _docker_cases(conn, dsn):
                                                     if (q["source"] or "").startswith("GD-")) == 6)
     check("cau-hoi: nhan ko", jd["blocks"][0]["label"] == DATA["meta"]["blocks"][1]["ko"])
     ji = c.get("/cau-hoi", params={"k": ka, "job_title": "IT/MES Admin", "level": "Staff"}).json()
-    check("cau-hoi: IT/MES Admin/Staff khong K2-TOP3", "K2-TOP3" not in [q["id"] for q in ji["questions"]])
+    # du lieu thu co them K4-THU-DIEM (roles *) -> 15 cau YAML + 1
+    check("B49b cau-hoi: IT/MES Admin/Staff co K2-TOP3, so_cau 16 = 15 + K4-THU-DIEM (%s)" % ji.get("so_cau"),
+          "K2-TOP3" in [q["id"] for q in ji["questions"]] and ji.get("so_cau") == 16
+          == ch.count_for("IT/MES Admin", "Staff", PRODUCT, data)[0])
     for bad in ({"job_title": "CEO"}, {"level": "Boss"}, {"lang": "fr"}, {"product": "xyz"}, {"job_title": ""}):
         check("cau-hoi %s -> 422" % bad, c.get("/cau-hoi", params=dict(p, k=ka, **bad)).status_code == 422)
 
