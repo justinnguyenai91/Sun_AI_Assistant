@@ -121,6 +121,60 @@ for _argv in (["dong-vong", "abc"], [], ["lenh-la"]):
         _rc = _x.code
     check("F6 quan_tri %r -> argparse ma 2 (%r)" % (_argv, _rc), _rc == 2)
 
+# F7 (vong 2) SDT dinh nhan + dau cham van che; ma lo / version / tien dang cham khong bi che
+for _s in ("tel.0912.345.678", "SDT.0912 345 678", "Zalo:0912-345-678"):
+    check("F7 che: %r -> %r" % (_s, db.che(_s)), "[so-dien-thoai]" in db.che(_s) and "345" not in db.che(_s))
+for _s in ("No.0001.0001", "Ver.2025.12.31", "84.000.000.000", "PO0001-0001", "FAC01-2025-0012 ngay 31/12",
+           "WO-20251231-0001/01-01"):
+    check("F7 khong che nham %r (%r)" % (_s, db.che(_s)), db.che(_s) == _s)
+
+# F8 (vong 2) quan_tri mo-vong ten rong / chi khoang trang -> ma 2, khong cham conn
+for _argv in (["mo-vong", ""], ["mo-vong", "   "], ["mo-vong", "\t\u00a0"]):
+    _e = io.StringIO()
+    with contextlib.redirect_stderr(_e):
+        _rc = quan_tri.main(_argv, conn=object())
+    check("F8 quan_tri %r -> 2 (%r, %r)" % (_argv, _rc, _e.getvalue()), _rc == 2 and "LOI" in _e.getvalue())
+
+# F9 (vong 2) loi noi DB khong lo DSN / mat khau; loi truy van -> "LOI: ..." ma 1, khong traceback
+_mk = "MATKHAU_" + secrets.token_hex(4)
+os.environ["KHAOSAT_DATABASE_URL"] = "postgresql://u:%s@127.0.0.1:1/x?connect_timeout=2" % _mk
+try:
+    for _argv in (["ds-vong"], ["mo-vong", "vong-pha"], ["dong-vong", "-1"]):
+        _e = io.StringIO()
+        with contextlib.redirect_stderr(_e):
+            _rc = quan_tri.main(_argv)
+        check("F9 noi DB hong %r -> 1, khong lo mat khau (%r)" % (_argv, _e.getvalue()),
+              _rc == 1 and _mk not in _e.getvalue() and _e.getvalue().startswith("LOI"))
+    os.environ["KHAOSAT_DATABASE_URL"] = "khong-phai-dsn %s" % _mk
+    _e = io.StringIO()
+    with contextlib.redirect_stderr(_e):
+        _rc = quan_tri.main(["ds-vong"])
+    check("F9 DSN sai cu phap -> 1, khong lo (%r)" % _e.getvalue(), _rc == 1 and _mk not in _e.getvalue())
+finally:
+    os.environ.pop("KHAOSAT_DATABASE_URL", None)
+
+
+class _ConnLoi:
+    def __init__(self, loi):
+        self.loi = loi
+
+    def cursor(self):
+        raise self.loi
+
+
+import psycopg2  # noqa: E402
+
+for _loi in (psycopg2.ProgrammingError('relation "khaosat.round" does not exist\nLINE 1: SELECT'),
+             psycopg2.OperationalError("server closed the connection unexpectedly")):
+    _e = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(_e):
+            _rc = quan_tri.main(["ds-vong"], conn=_ConnLoi(_loi))
+    except Exception as _x:  # noqa: BLE001
+        _rc = repr(_x)
+    check("F9 loi truy van %r -> 1 mot dong (%r, %r)" % (type(_loi).__name__, _rc, _e.getvalue()),
+          _rc == 1 and _e.getvalue().startswith("LOI: ") and _e.getvalue().count("\n") == 1)
+
 for k, v in _SAVED.items():
     if v is None:
         os.environ.pop(k, None)
