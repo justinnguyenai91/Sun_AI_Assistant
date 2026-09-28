@@ -41,7 +41,7 @@ Tính đến **16/09/2026**: **21 endpoint**, tất cả đều đã đấu nố
 ### 1.2 `/production-result/details/search`
 - **ScreenId** `PP01010101` · **Method** GET
 - **Dùng cho**: sản lượng thực tế chi tiết **theo ca / theo ngày** (template `prod.result.actual.daily`, `prod.result.actual.daily_shift`) và, từ B08d, **sản lượng theo ngày quét cho OEE ngắn ngày** (`oee_service`).
-- **Tham số**: `from`, `to`, `factoryCode`, `factoryPks`, `displayType=actual`, `finalYn=Y`, `reflect=Y` (+ `poNo`, `linePks`, `processPks`… theo `templates.yaml`)
+- **Tham số**: `from`, `to`, `factoryCode`, `factoryPks`, `displayType=actual`, `finalYn=Y`, `reflect=Y`, `state=RUNNING` (+ `poNo`, `linePks`, `processPks`… theo `templates.yaml`)
 - **Thăm dò B08d (27/09/2026, MES production, 2 lượt chủ SP duyệt + 1 lượt điều phối duyệt)** — TMS `2026-08-01..2026-08-02`, DJVN `2026-07-01..2026-07-02`, `page=0&size=5000`:
   - **HTTP 200**; `data` là **LIST trơn** — **không có** `content` / `totalElements` / `totalPages` / `number` / `size`. TMS **4.295** dòng (5,9 MB), DJVN **2.721** dòng (3,7 MB), ~1,5 KB/dòng. **Lượt 3** (điều phối duyệt): TMS cùng khoảng, `page=0&size=1000` → vẫn **4.295** dòng, cùng 5,9 MB → **MES BỎ QUA `page`/`size`**, trả toàn bộ trong một phản hồi (không phân trang được, không bị cắt; khoảng dài = một phản hồi rất nặng). Tổng lượt thăm dò B08d: **3**.
   - **Không phải dạng tổng hợp**: **mỗi dòng = một lượt quét** (`serialNo`, `boxLabel`, `productionTime`). Với `finalYn=Y` mọi dòng đều `process = FINAL INSPECTION`, `finalYn = Y`, `reflect = Y` (TMS 3 line CA01/RA01/SA01, DJVN 13 line).

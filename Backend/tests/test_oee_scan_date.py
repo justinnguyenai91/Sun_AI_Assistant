@@ -693,12 +693,31 @@ data = asyncio.run(svc._load("FAC01", "2026-09-03", "2026-09-01"))
 check("V9 ky dao nguoc: 0 luot quet tinh", data["scans"] == [], data["scans"])
 
 # --- Ghi nhan (loi cu / ngoai pham vi vong 2, KHONG tinh la loi bo test) ---
+# R2 (review 1): serialQty chuoi so doi duoc; bool / rac / rong -> khong tinh, dem va ghi chu (khong lang le 0)
 svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
-               SCAN_PATH: [scan("S", "L1", "2026-09-02", "5", 60, "2026-09-02")]})
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", "5", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", " 5 ", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "5.0", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", True, 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "abc", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "", 60, "2026-09-02"),
+                           scan("S", "L1", "2026-09-02", "nan", 60, "2026-09-02")]})
 rows, snap = run(svc, "2026-09-02", "2026-09-02")
 _r = by(rows)[("L1", "2026-09-02")]
-if _r["actual_qty"] == 0 and not snap["notes"]:
-    print("GHI NHAN serialQty chuoi '5' -> tinh 0, khong ghi chu")
+check("R2 chuoi '5', ' 5 ', '5.0' -> 15", _r["actual_qty"] == 15.0, _r)
+check("R2 ideal chi tinh 15 sp", _r["ideal_minutes"] == 15.0, _r)
+_bq = [vi for vi, _ in snap["notes"] if "không đọc được" in vi]
+check("R2 ghi chu 4 luot so luong khong doc duoc (bool/rac/rong/nan)", len(_bq) == 1 and _bq[0].startswith("4 "), snap["notes"])
+
+# R1 (review 1): dong ngay quet ngoai ky -> ghi chu co so, khong chi log
+svc, _ = make(BASE)
+_, snap = run(svc, "2026-09-01", "2026-09-03")
+_or = [vi for vi, _ in snap["notes"] if "ngoài kỳ hỏi" in vi]
+check("R1 ghi chu 'Da bo 1/9 luot quet ... ngoai ky hoi'", len(_or) == 1 and "1/9" in _or[0], snap["notes"])
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", 1, 60, "2026-09-02")]})
+_, snap = run(svc, "2026-09-02", "2026-09-02")
+check("R1 khong dong lech -> khong ghi chu", not any("ngoài kỳ" in vi for vi, _ in snap["notes"]), snap["notes"])
 _cal2 = {"workCalendarSummaryItem": [
     {"process": {"code": "P1", "line": {"code": "L1"}}, "workDate": "2026-09-02", "shift": {"name": sh}, "workTime": 480}
     for sh in ("SHIFT 1", "SHIFT 2")]}

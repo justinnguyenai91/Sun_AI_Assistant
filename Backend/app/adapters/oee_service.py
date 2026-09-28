@@ -36,6 +36,7 @@ across processes).
 Views (fixed_params.view): loss_machine | loss_line | oee
 Group dims supported: line, shift, equipment, process, month
 """
+import math
 import os
 import re
 import json
@@ -96,6 +97,22 @@ def _num(v: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return f if f > 0 else None
+
+
+def _qty(v: Any) -> Optional[float]:
+    """So luong luot quet: so / chuoi so ('5', ' 5 ', '5.0') -> float; bool, rong, rac, NaN/inf -> None."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        f = float(v)
+    elif isinstance(v, str):
+        try:
+            f = float(v.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return f if math.isfinite(f) else None
 
 
 class OeeService:
@@ -283,6 +300,7 @@ class OeeService:
         # ve loc planDate thi so ngay se lech am tham -> dem dong lech vao log, khong tinh
         scans = []
         off_range = 0
+        bad_qty = 0
         for r in scan:
             if str(r.get("finalYn") or "Y").upper() != "Y":
                 continue  # MES da loc finalYn=Y; giu de khong dem tram giua neu tham so bi bo qua
@@ -292,8 +310,12 @@ class OeeService:
             if not d or not (d_from <= d <= d_to):
                 off_range += 1
                 continue
-            # Cong nguyen so MES nhu kho (sum qty), khong loc am / 0
-            q = float(r.get("serialQty")) if isinstance(r.get("serialQty"), (int, float)) else 0.0
+            # Cong nguyen so MES nhu kho (sum qty), khong loc am / 0; so khong doc duoc thi dem ra
+            # ghi chu chu khong lang le tinh 0
+            q = _qty(r.get("serialQty"))
+            if q is None:
+                bad_qty += 1
+                continue
             po_no = str(r.get("prodOrderNo") or "")
             # Tact cua DUNG lenh: uu tien productionOrder; lenh ngoai khoang ke hoach thi MES da
             # tra san tactTime cua lenh trong chinh dong quet (khong can goi them)
@@ -303,6 +325,16 @@ class OeeService:
         if off_range:
             logger.warning("[OEE] %s %s..%s: %d/%d luot quet actualDate ngoai ky (MES khong loc theo ngay quet?)"
                            " -> bo", factory, d_from, d_to, off_range, len(scan))
+            data_notes.mark_note(
+                "Đã bỏ %d/%d lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét)."
+                % (off_range, len(scan)),
+                "Dropped %d/%d scans dated outside the requested period (the MES may not be filtering by scan date)."
+                % (off_range, len(scan)))
+        if bad_qty:
+            logger.warning("[OEE] %s %s..%s: %d luot quet serialQty khong doc duoc -> bo",
+                           factory, d_from, d_to, bad_qty)
+            data_notes.mark_note("%d lượt quét có số lượng không đọc được, không tính." % bad_qty,
+                                 "%d scans have an unreadable quantity and were not counted." % bad_qty)
 
         defects = []
         for rec in pdef:
