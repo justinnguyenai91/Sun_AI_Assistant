@@ -1669,7 +1669,8 @@ CATALOG_UNIQUE = (
 # kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
 # cung bi loai). Dict rieng, khong them cot vao CATALOG_UNIQUE vi nhieu cho unpack `t, _i, _f`. Bang moi vao day thi
 # moi `JOIN public.<bang>` phai co dieu kien nay (tests/test_build_core_b39b_tester.py D10/D11 so so dong moi bang
-# mes_core khi co ban chep dong chet — JOIN quen loc se nhan dong).
+# mes_core khi co ban chep dong chet doi ma — bat 9/10 cho doc t_md_uom; ngoai le la buoc "danh muc" cua
+# _raw_stock_sql, chi anh huong dong log, xem comment tai do).
 CATALOG_ROW_FILTER = {"t_md_uom": STATE_LIVE}
 
 
@@ -3036,6 +3037,10 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
         # t_md_uom khong DELETED qua khoa ngoai (i_main_unit, main_i_factory_code); ma nao dung mot cap -> dung.
         # core_70 dung JOIN + count(DISTINCT) + min(); o day DISTINCT roi count(*) de sai mot ben la lech.
         # `<>` giong STATE_LIVE va core_70 (B03z): i_state NULL cung bi bo (IS DISTINCT FROM thi giu -> lech).
+        # B38f: ngoai le duy nhat D10/D11 khong bat — day la phep tinh lai cua --check, khong dung du lieu kho. Quen
+        # loc uom chet o day: ma co ban chet khac ma -> count(*) = 2 -> roi ve buoc 2 (don vi line), nen chu yeu lech
+        # so "danh muc N" trong dong log; so khoa n_key chi lech khi buoc 2 ra don vi khac danh muc (fixture: khong).
+        # Khong them phep kiem rieng (chu san pham chon huong ghi ngoai le).
         join = (" LEFT JOIN (SELECT d.code AS mc, max(d.u) AS u FROM (SELECT DISTINCT m.i_code AS code, "
                 "upper(trim(uo.i_code)) AS u FROM public.t_md_material_master m, public.t_md_uom uo "
                 "WHERE uo.i_uom_id = m.i_main_unit AND uo.i_factory_code = m.main_i_factory_code "

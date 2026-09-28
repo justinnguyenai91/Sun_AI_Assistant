@@ -18,7 +18,10 @@ Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CR
   D8 t_label_detail 9101 lap              -> --check phai SAI
   D9 t_pm_schedule 50 lap                 -> --check phai SAI
   D10 (B38e) ban chep t_md_uom DELETED trung (id, nha may) dong RUNNING -> khong SAI; so dong MOI bang mes_core
-      (lay tu information_schema) bang DB sach — JOIN uom nao quen loc dong chet se nhan dong va lo ra o day
+      (lay tu information_schema) bang DB sach — JOIN uom nao quen loc dong chet se nhan dong va lo ra o day.
+      B38f: ban chep doi i_code ('ZZ' || ma) de lo ca cho gom min/max/DISTINCT; D10/D11 va DB sach so sanh dat
+      i_main_unit = 1 cho vat tu thieu de nhanh GI core_80 di qua uom. Bat 9/10 cho; ngoai le _raw_stock_sql buoc
+      "danh muc" (phep tinh lai cua --check, xem comment build_core)
   D11 (B38e) ban chep t_md_uom i_state NULL (bo NOT NULL trong DB tam)  -> nhu D10 (JOIN `<>` cung loai NULL)
 
 Chay: python tests/test_build_core_b39b_tester.py (tu Backend). Container tam xoa dung ten.
@@ -147,7 +150,13 @@ def docker_cases():
         # D10/D11: moi bang cua mes_core, khong liet ke tay — bang moi / JOIN uom moi tu dong duoc do
         tables = lambda db: q("SELECT table_name FROM information_schema.tables WHERE table_schema = %s "  # noqa: E731
                               "AND table_type = 'BASE TABLE' ORDER BY 1" % lr._lit(bc.SCHEMA), db)
-        all_n = {t: cnt(db0, t) for t in tables(db0)}
+        # Vat tu fixture thieu i_main_unit -> nhanh GI (core_80) khong bao gio cham t_md_uom, quen loc dong chet o do
+        # khong lo. Chi dat i_main_unit trong DB so sanh cua D10/D11 (DB sach rieng) de khong doi ky vong cac ca khac.
+        main_unit = "UPDATE public.t_md_material_master SET i_main_unit = 1 WHERE i_main_unit IS NULL"
+        db0u = fresh()
+        q(main_unit, db0u)
+        bc.build_db(db0u, FAC)
+        all_n = {t: cnt(db0u, t) for t in tables(db0u)}
 
         # D1 NULL
         db = fresh()
@@ -245,9 +254,13 @@ def docker_cases():
             db = fresh()
             if pre:
                 q(pre, db)
+            q(main_unit, db)
             q("INSERT INTO public.t_md_uom SELECT * FROM public.t_md_uom WHERE i_state <> 'DELETED'", db)
-            q("UPDATE public.t_md_uom SET i_state = %s WHERE ctid IN (SELECT ctid FROM public.t_md_uom "
-              "ORDER BY ctid DESC LIMIT %d)" % (st_sql, n_uom), db)
+            # Ban chep doi i_code: neu giu nguyen ma, cho gom min/max/DISTINCT (core_70 cte cu, cte cat/uo cua phep so
+            # ton trong build_core) quen loc dong chet van ra cung ket qua -> dot bien khong lo. Ma khac -> 2 don vi.
+            # Rieng build_core _raw_stock_sql buoc "danh muc" quen loc thi van DAT: cho do chi ghi log (xem comment).
+            q("UPDATE public.t_md_uom SET i_code = 'ZZ' || i_code, i_state = %s WHERE ctid IN (SELECT ctid FROM "
+              "public.t_md_uom ORDER BY ctid DESC LIMIT %d)" % (st_sql, n_uom), db)
             try:
                 bc.build_db(db, FAC)
             except bc.CoreError:
