@@ -181,6 +181,26 @@ for _raw, _ky in [("31/12/2026\u201301/01/2027", "31/12/2026\u201301/01/2027"),
     _o = db.che(_raw)
     check("v4 che khong che nham %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" not in _o and "[email]" not in _o)
 
+# ---------------------------------------------------------------------------- A5. B45c vong 2 (tester)
+# Khong che nham so luong / tien / ngay / ma lenh noi bang gach Unicode hoac cham giua
+for _raw in ["S\u1ea3n l\u01b0\u1ee3ng 1.200.000 c\u00e1i, l\u1ed7i 3\u20135%",
+             "Doanh thu 84.000.000.000 \u0111\u1ed3ng",
+             "Ng\u00e0y 31\u201312\u20132025 \u0111\u1ebfn 01\u201301\u20132026",
+             "N\u0103m 2024\u20132025 t\u0103ng 12,5%",
+             "Ca 06:00\u201314:00", "Nhi\u1ec7t \u22125 \u0111\u1ebfn 30",
+             "Gi\u00e1 150.000 VND \u00b7 20 c\u00e1i",
+             "\u0110\u01a1n 20251231\u22120101", "lot DJVN1\u2011240101\u20110005",
+             "PO\u201420250101\u2014001 giao 2.500 pcs"]:
+    _o = db.che(_raw)
+    check("v5 che khong che nham %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" not in _o)
+# SDT VN / Han pho bien voi gach Unicode, cham giua
+for _raw in ["0912\u2011345\u2011678", "g\u1ecdi 0912\u2013345\u2013678 nh\u00e9", "010\u00b71234\u00b75678",
+             "010\u30fb1234\u30fb5678", "+82 10\u20131234\u20135678", "02\u2013123\u20134567",
+             "(028) 3823\u20134567", "+84 912 345 678"]:
+    _o = db.che(_raw)
+    check("v5 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "345" not in _o and "1234" not in _o
+          and "4567" not in _o)
+
 
 # ============================================================================ B. Docker
 def docker_ok():
