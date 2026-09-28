@@ -195,7 +195,7 @@ class OeeService:
         # Luot quet nang (~1,5 KB/dong, khong phan trang) -> chi tai khi view oee can san luong
         scan_call = (self._fetch_all(factory, SCAN_PATH,
                                      {**common, "from": d_from, "to": d_to, "displayType": "actual",
-                                      "finalYn": "Y", "reflect": "Y"})
+                                      "finalYn": "Y", "reflect": "Y", "state": "RUNNING"})
                      if need_scan else _no_scan())
         cal, loss_line, loss_mc, equip, po, pdef, scan = await asyncio.gather(
             self._fetch_all(factory, "/work-calendar/search", {**common, **rng}),

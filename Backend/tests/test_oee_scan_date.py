@@ -157,6 +157,7 @@ check("goi luot quet dung 1 lan", len(sc) == 1, len(sc))
 if sc:
     p = sc[0][1]
     check("from/to = dung ky hoi", (p.get("from"), p.get("to")) == ("2026-09-01", "2026-09-03"), p)
+    check("state=RUNNING (khop man hinh MES, luot dieu phoi kiem 28/09)", p.get("state") == "RUNNING", p)
     check("displayType=actual, finalYn=Y, reflect=Y",
           (p.get("displayType"), p.get("finalYn"), p.get("reflect")) == ("actual", "Y", "Y"), p)
     check("factoryCode MES", p.get("factoryCode") == "FAC01", p.get("factoryCode"))
