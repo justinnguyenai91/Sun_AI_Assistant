@@ -24,6 +24,8 @@
 --    -> ::date thang, khong +7 gio.
 --  * B37: canh MUC NGAY (build_core.KG_REL_DAILY, hien chi po_quet_tram) do core_98_kg_n1.sql chen vao bang nay SAU
 --    file nay: mot canh moi (po, tram, ngay, ca, shift_defaulted), first_date = last_date = ngay, shift NOT NULL.
+--  * B38: canh LOI muc ngay (po_co_loi, loi_hien_tuong, loi_linh_kien) do core_98_kg_n2.sql chen sau; them nut
+--    symptom va cot level (product / part) — rel khac level NULL.
 
 -- Nut. Cay to chuc doc thang public.t_md_* (chi id / ma / ten / trang thai — t_md_factory con co thue, dien thoai,
 -- dia chi: khong lay); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
@@ -69,6 +71,11 @@ FROM (
     UNION ALL
     -- PO khong co ten rieng: ma = so lenh (khong duy nhat — TMS 3.246 so / 3.300 dong), khoa van la po_id
     SELECT 'po', po_id::bigint, po_no::text, NULL::text, state::text FROM mes_core_new.fact_production_order
+    UNION ALL
+    -- B38: hien tuong loi (dich cua canh loi_hien_tuong, core_98_kg_n2). Giu CA BA trang thai nhu dim: loi cu ghi
+    -- hien tuong nay da DELETED van tra loi duoc "loi gi"
+    SELECT 'symptom', symptom_id::bigint, symptom_code::text, symptom_name::text, state::text
+    FROM mes_core_new.dim_defect_symptom
 ) n;
 -- Khoa (factory, node_type, node_id) KHONG dat UNIQUE: id trung trong mot bang goc (raw 26/09: 0 ca hai nha may) ma
 -- UNIQUE thi ca lan dung ROLLBACK, MOI bang mes_core dung lai o ban cu vi mot dong danh muc. Nhu cac bang khac cua kho:
@@ -94,7 +101,10 @@ SELECT :'factory'::text   AS factory,
        -- B37: ca cua canh muc ngay (po_quet_tram, core_98_kg_n1.sql chen sau). Rel danh muc / PO / NCC khong co ca:
        -- NULL o CA HAI cot (--check SAI neu rel khong theo ngay mang ca)
        NULL::text         AS shift,
-       NULL::boolean      AS shift_defaulted
+       NULL::boolean      AS shift_defaulted,
+       -- B38: muc loi (product / part) cua canh loi (core_98_kg_n2.sql chen sau). Hai muc dem hai don vi khac nhau,
+       -- khong bao gio cong chung -> nam trong khoa canh. Rel khong phai loi: NULL (--check SAI neu lot)
+       NULL::text         AS level
 FROM (
     -- Cay to chuc: moi con noi duoc cha dung mot canh 'chua' (cha chua con), noi theo (id, *_factory_code).
     -- Hieu luc: first = ngay tao muon hon cua hai dau (canh khong the co truoc ca hai nut). Gioi han: dte_log_i la ngay

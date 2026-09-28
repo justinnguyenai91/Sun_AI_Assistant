@@ -13,6 +13,8 @@ Nhom ca:
   * B37 canh luot quet po_quet_tram: n_rows + 1, xoa canh, nhan doi (trung khoa), doi ca, lat co mac dinh, dich ngay,
     first != last, first NULL, rel cu mang ca, gop hai ca cong don, tram khong ton tai, rut khoi KG_REL_TIME -> SAI
     dung cau.
+  * B38 canh loi: dot bien core_98_kg_n2.sql (sum(qty) thay count(*), bo loc MANUAL, level hang, bo dieu kien nha may
+    PO, bo dieu kien co ngay) -> SAI.
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung bien do. Khong dung sun_dw / _data. Khong Groq/MES.
 Chay:  python tests/test_build_core_kg_pha.py   (tu thu muc Backend).
@@ -305,6 +307,22 @@ def seed_tms(T):
     T.scan(2001, i_shift="D001002")
     T.scan(2002, i_shift="D001002")
     T.scan(2003, i_scan_date="2026-09-18", i_scan_time="2026-09-18 09:00")
+    # B38: loi. 2000 MANUAL, 2001 input_type NULL (khong canh), 2002 AUTO, 2003 khong ngay; 3000 cung (PO, tram, ngay,
+    # ca) voi 2000; 3001 chi cong doan, ca NULL; 3002 PO 500 nha may DJVN1 ngay 18/09
+    ins("t_md_defect_symptom_detail", i_symptom_detail_id=70, i_code="S1", name="xuoc", i_state="RUNNING")
+    pd = lambda pid, **kw: ins("t_process_defect", process_defect_id=pid, **dict(dict(  # noqa: E731
+        workstation_id=100, symptom_detail_id=70, symptom_detail_code="FAC01", i_prod_order_plan_id=500,
+        defect_date="2026-09-17", shift="D001001", input_type="MANUAL", i_state="RUNNING"), **kw))
+    pd(2000)
+    pd(2001, input_type=None)
+    pd(2002, input_type="AUTO")
+    pd(2003, defect_date=None)
+    pa = lambda pid, **kw: ins("t_part_defect", part_defect_id=pid, **dict(dict(  # noqa: E731
+        line_id=1, process_id=10, workstation_id=100, material_id=40, prod_order_id=500, defect_qty=2.5,
+        defect_date="2026-09-17", shift="D001001", defect_reason="R", action="A", i_state="RUNNING"), **kw))
+    pa(3000)
+    pa(3001, workstation_id=None, shift=None)
+    pa(3002, prod_order_factory_code="DJVN1", defect_date="2026-09-18")
 
 
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
@@ -329,10 +347,10 @@ def seed_dates(T):
         "WHEN 72 THEN '46083' WHEN 73 THEN '2026-03-01' WHEN 74 THEN ' 2025-07-07 ' WHEN 75 THEN '2026-01-01' END")
 
 
-def mutated_sql_dir(root, name, old, new, count=1):
+def mutated_sql_dir(root, name, old, new, count=1, fname="core_98_kg.sql"):
     d = os.path.join(root, "sql_" + name)
     shutil.copytree(bc.SQL_DIR, d)
-    p = os.path.join(d, "core_98_kg.sql")
+    p = os.path.join(d, fname)
     s = open(p, encoding="utf-8").read()
     if s.count(old) < 1:
         return None
@@ -388,7 +406,7 @@ def docker_part():
         check("tram 100 RUNNING / 105 DELETED sua truoc tao / 106 DELETED: last chi o 106; first = ngay process 10 %s"
               % ws, ws == ["100:2026-02-02:-,105:2026-02-02:-,106:2026-02-02:2026-04-04"])
         po5 = q("SELECT string_agg(DISTINCT concat_ws(':', first_date, last_date), ',') FROM mes_core.kg_edge "
-                "WHERE src_type = 'po' AND src_id = 500 AND rel <> 'po_quet_tram'")
+                "WHERE src_id = 500 AND rel IN ('po_tren_line', 'po_lam_model')")
         check("PO 500: bat dau 16/09 truoc ke hoach 17/09, xong 19/09 %s" % po5, po5 == ["2026-09-16:2026-09-19"])
 
         # ---- dot bien tay tren mes_core
@@ -496,7 +514,11 @@ def docker_part():
         qt = q("SELECT string_agg(concat_ws(':', first_date, shift, shift_defaulted, n_rows), ',' ORDER BY first_date, "
                "shift) FROM mes_core.kg_edge WHERE rel = 'po_quet_tram'")
         check("nen po_quet_tram A/B/C %s" % qt, qt == ["2026-09-17:D001001:f:3,2026-09-17:D001002:f:2,2026-09-18:D001001:f:1"])
-        check("nen cong nguoc 0/0, 6 = 6 %s" % st.get("kg_sum"), st.get("kg_sum") == {"po_quet_tram": (0, 0, 6, 6, 0)})
+        check("nen cong nguoc 0/0, 6 = 6 %s" % st.get("kg_sum"), (st.get("kg_sum") or {}).get("po_quet_tram") == (0, 0, 6, 6, 0))
+        # B38: fact_defect 7 dong; po_co_loi 3 (2000, 3000, 3001), hien tuong 1, linh kien 3
+        check("nen cong nguoc loi %s" % st.get("kg_sum"),
+              {k: v for k, v in (st.get("kg_sum") or {}).items() if k != "po_quet_tram"}
+              == {"po_co_loi": (0, 0, 3, 3, 4), "loi_hien_tuong": (0, 0, 1, 1, 6), "loi_linh_kien": (0, 0, 3, 3, 4)})
         E = "UPDATE mes_core.kg_edge SET "
         QA = " WHERE rel = 'po_quet_tram' AND shift = 'D001001' AND first_date = '2026-09-17'"
         QB = " WHERE rel = 'po_quet_tram' AND shift = 'D001002'"
@@ -511,8 +533,8 @@ def docker_part():
         mut("quet: nhan doi canh C -> trung khoa",
             "INSERT INTO mes_core.kg_edge SELECT * FROM mes_core.kg_edge" + QC,
             "DELETE FROM mes_core.kg_edge WHERE ctid IN (SELECT max(ctid) FROM mes_core.kg_edge" + QC + ")",
-            "kg_edge trung (src_type, src_id, rel, dst_type, dst_id[, first_date muc ngay], shift, shift_defaulted): "
-            "1 dong thua", CONG)
+            "kg_edge trung (src_type, src_id, rel, dst_type, dst_id[, first_date muc ngay], shift, shift_defaulted, "
+            "level): 1 dong thua", CONG)
         mut("quet: doi shift B", E + "shift = 'D001009'" + QB,
             E + "shift = 'D001002' WHERE rel = 'po_quet_tram' AND shift = 'D001009'", LECH, CONG)
         mut("quet: lat shift_defaulted A", E + "shift_defaulted = NOT shift_defaulted" + QA,
@@ -589,6 +611,33 @@ def docker_part():
                 new = old + " WHERE false"
                 wants = ("kg_node partner 0 nut != bang nguon 1 dong", "canh tro nut khong ton tai")
             d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new, *cnt)
+            if d is None:
+                check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
+                continue
+            try:
+                bc.build_db(DB, "FAC01", sql_dir=d)
+                e = bc.check_db(DB, "FAC01")
+                check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
+            except bc.CoreError as ex:
+                check("dot bien SQL '%s' dung loi %s" % (name, str(ex)[-200:]), False)
+        # ---- B38: dot bien core_98_kg_n2.sql (chi INSERT dau — po_co_loi — tru khi ghi so lan) -> --check SAI
+        PCL = "kg_edge po_co_loi cong nguoc sum(n_rows)"
+        n2mut = [
+            ("n2 dem sum(qty) thay count(*)", "count(*)::bigint", "sum(d.qty)::bigint",
+             ("kg_edge lech phep tinh lai doc lap", PCL)),
+            ("n2 bo loc MANUAL", "(d.level = 'part' OR d.input_type = 'MANUAL') AND", "",
+             ("kg_edge lech phep tinh lai doc lap", PCL)),
+            ("n2 level hang product", "d.level::text\nFROM", "'product'::text\nFROM",
+             ("kg_edge trung", "kg_edge lech phep tinh lai doc lap", PCL)),
+            ("n2 bo dieu kien nha may PO", "d.po_factory_code = d.factory AND", "",
+             ("kg_edge lech phep tinh lai doc lap", PCL)),
+            ("n2 dong khong ngay van canh", "WHERE d.date IS NOT NULL AND", "WHERE",
+             ("kg_edge FAC01 po_co_loi: 1/4 canh muc ngay first_date NULL", "kg_edge lech phep tinh lai doc lap")),
+            ("n2 bo level o ca ba INSERT (level NULL)", "       d.level::text\nFROM", "       NULL::text\nFROM",
+             ("canh thieu level", "kg_edge lech phep tinh lai doc lap"), 3),
+        ]
+        for name, old, new, wants, *cnt in n2mut:
+            d = mutated_sql_dir(tmp, re.sub(r"\W+", "_", name), old, new, *(cnt or [1]), fname="core_98_kg_n2.sql")
             if d is None:
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue
