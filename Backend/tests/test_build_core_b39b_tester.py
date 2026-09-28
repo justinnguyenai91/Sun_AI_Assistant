@@ -114,30 +114,47 @@ def static():
 
     # S4 — cua so = tu cho doc bang toi JOIN ke tiep (dieu kien nam o ON hoac WHERE ngay sau); ma Python giu nguyen
     # dau nhay / xuong dong giua cac chuoi noi nhau, regex van khop qua do
+    # build_core.py bo chu thich `#` (giu so dong) de chu thich nhac ten bang khong bi tinh la cho doc
     with open(os.path.join(BACKEND, "app", "dw", "build_core.py"), encoding="utf-8") as f:
-        srcs = {"build_core.py": f.read()}
+        srcs = {"build_core.py": "\n".join("" if ln.lstrip().startswith("#") else re.sub(r"#[^\n]*$", "", ln)
+                                           for ln in f.read().split("\n"))}
     # tung file rieng de bao dung so dong (bo chu thich `--` khong doi so dong)
     srcs.update((n, _sql([n])) for n in sorted(os.listdir(SQL_DIR)) if n.startswith("core_") and n.endswith(".sql"))
-    kw = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "JOIN", "USING", "AS"}
+    kw = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "NATURAL", "JOIN", "USING",
+          "AS", "LIMIT", "HAVING", "UNION"}
+    # doc bang sau JOIN / FROM / dau phay / `(`: co ONLY, co hoac khong schema, ten co ngoac kep; hang Python
+    # "t_md_uom" dung mot minh (khong kem alias) khong phai cho doc. `AS u` -> alias u; `(public.t) u` -> alias u
+    rx_read = r"(?:\bJOIN\b|\bFROM\b|,|\()\s*(?:ONLY\s+)?(?:\"?public\"?\s*\.\s*\"?%s\b\"?|%s\b|\"%s\"(?=\s*\w))[\s\"]*\)?\s*(?:AS\s+)?(\w+)?"
+    # ten cot / NOT IN khong phan biet hoa thuong, gia tri trang thai PHAN BIET ('deleted' khong loc gi o JOIN `<>`)
+    rx_ok = r"(?i:%s%s)\s*(?:<>\s*'%s'|(?i:NOT\s+IN)\s*\(\s*'%s'\s*\))"
     for t, filt in bc.CATALOG_ROW_FILTER.items():
         fm = re.match(r"(\w+) <> '(\w+)'$", filt)
         check("S4 %s: dieu kien CATALOG_ROW_FILTER dang `cot <> 'GIA_TRI'` (%r)" % (t, filt), fm is not None)
         if not fm:
             continue
         col, val = fm.groups()
-        seen, bad = 0, []
+        seen, bad, lech = 0, [], []
         for src, txt in srcs.items():
-            for m in re.finditer(r"(?:\bJOIN|\bFROM|,)\s+public\.%s\b[\s\"]*(\w+)?" % t, txt, re.I):
+            n_src = 0
+            for m in re.finditer(rx_read % (t, t, t), txt, re.I):
                 al = m.group(1) if m.group(1) and m.group(1).upper() not in kw else None
                 rest = txt[m.end():m.end() + 600]
                 nj = re.search(r"\bJOIN\b", rest, re.I)
                 win = txt[m.start():m.end() + (nj.start() if nj else len(rest))]
                 pre = re.escape(al) + r"\." if al else r"(?<![\w.])"
-                ok = re.search(r"%s%s\s*(?:<>\s*'%s'|NOT\s+IN\s*\(\s*'%s'\s*\))" % (pre, col, val, val), win, re.I)
-                seen += 1
+                ok = re.search(rx_ok % (pre, col, val, val), win)
+                n_src += 1
                 if not ok:
                     bad.append("%s:%d" % (src, txt.count("\n", 0, m.start()) + 1))
+            seen += n_src
+            # chot: moi lan nhac ten bang trong ma (tru hang Python dung mot minh) phai la cho doc regex tren thay —
+            # cach viet regex chua biet thi so lan nhac > so cho doc
+            mention = (len(re.findall(r"\b%s\b" % t, txt, re.I))
+                       - len(re.findall(r"(?<![.\w])[\"']%s[\"'](?!\s*\w)" % t, txt, re.I)))
+            if mention != n_src:
+                lech.append("%s: nhac %d, doc %d" % (src, mention, n_src))
         check("S4 %s: moi cho doc (%d) loc %s (thieu o %s)" % (t, seen, filt, bad), seen >= 5 and not bad)
+        check("S4 %s: moi lan nhac ten bang trong ma deu la cho doc S4 nhan ra (lech %s)" % (t, lech), not lech)
 
 
 def cat_errs(e):

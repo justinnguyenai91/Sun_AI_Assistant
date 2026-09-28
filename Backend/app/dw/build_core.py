@@ -5012,7 +5012,10 @@ def _check_kg_defect(db: str, stats) -> list:
                   # B38d(1): fl NULL (dong khong co chuyen noi duoc) cung la lech — `fl <> pl` voi NULL ra NULL nen
                   # truoc day bi bo sot; pl NULL da dem rieng o tren (graph khong cho ra chuyen) nen loai ra
                   "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl IS DISTINCT FROM pl AND pl IS NOT NULL) "
-                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM c "
+                  # concat_ws bo qua NULL -> fl NULL lam truong sau lech vi tri; ghi 'NULL' cho du 7 truong
+                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, coalesce(level::text, 'NULL'), "
+                  "coalesce(fl::text, 'NULL'), coalesce(pt::text, 'NULL'), coalesce(pi::text, 'NULL'), "
+                  "coalesce(pl::text, 'NULL')) FROM c "
                   "WHERE fl IS DISTINCT FROM pl ORDER BY 1 LIMIT {k})"
                   .format(pt=pt, pi=pi, ok=ok, s=SCHEMA, t=DEFECT_TABLE, te=KG_EDGE_TABLE, k=STOCK_KEY_SHOW), db)
     except CoreError as e:
