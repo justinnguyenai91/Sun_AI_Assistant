@@ -509,5 +509,204 @@ rows, _ = run(svc, "2026-08-01", "2026-08-31")
 check("T14 84k luot quet < 5 giay, tong dung", _time.time() - _t0 < 5 and sum(r["actual_qty"] for r in rows) == 84000,
       (_time.time() - _t0, sum(r["actual_qty"] for r in rows)))
 
+# ================= Ca tester them (B08d vong 2: MES loc actualDate tu 28/09) =================
+import logging  # noqa: E402
+
+import httpx  # noqa: E402
+
+
+class _LogCap(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.msgs = []
+
+    def emit(self, rec):
+        self.msgs.append(rec.getMessage())
+
+
+def _with_log(fn):
+    h = _LogCap()
+    lg = logging.getLogger(oee_service.__name__)
+    lg.addHandler(h)
+    try:
+        out = fn()
+    finally:
+        lg.removeHandler(h)
+    return out, h.msgs
+
+
+def _scan_params(calls):
+    return [c[1] for c in calls if c[0] == SCAN_PATH]
+
+
+# V1. Ky qua nam 30/12..02/01, MES tra lan dong 29/12 va 03/01 -> loai, dem 2, warning; tham so dung ky
+svc, calls = make({
+    "/work-calendar/search": [cal_day("L1", d) for d in ("2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02")],
+    SCAN_PATH: [scan("Y", "L1", "2026-12-29", 1000, 60, "2026-12-29"),
+                scan("Y", "L1", "2026-12-30", 1, 60, "2026-12-29"),
+                scan("Y", "L1", "2026-12-31", 2, 60, "2026-12-29"),
+                scan("Y", "L1", "2027-01-01", 3, 60, "2027-01-05"),
+                scan("Y", "L1", "2027-01-02", 4, 60, "2027-01-05"),
+                scan("Y", "L1", "2027-01-03", 5000, 60, "2027-01-05")],
+})
+(rows, snap), logs = _with_log(lambda: run(svc, "2026-12-30", "2027-01-02"))
+got = {r["date"]: r["actual_qty"] for r in rows}
+check("V1 qua nam: 30/12=1, 31/12=2, 01/01=3, 02/01=4, khong 29/12/03/01",
+      got == {"2026-12-30": 1, "2026-12-31": 2, "2027-01-01": 3, "2027-01-02": 4}, got)
+p = _scan_params(calls)
+check("V1 1 luot, from/to = 2026-12-30..2027-01-02 (khong lui/tien ngay)",
+      len(p) == 1 and (p[0]["from"], p[0]["to"]) == ("2026-12-30", "2027-01-02"), p)
+check("V1 warning 2/6 dong ngoai ky", any("2/6" in m for m in logs), logs)
+check("V1 khong ghi chu nguoi dung ve pham vi", not any("thiếu" in vi for vi, _ in snap["notes"]), snap["notes"])
+rows, _ = run(svc, "2026-12-30", "2027-01-02", group_by=("line", "month"))
+got = {r["month"]: r["actual_qty"] for r in rows}
+check("V1 gom thang qua nam: 2026-12=3, 2027-01=7", got == {"2026-12": 3, "2027-01": 7}, got)
+
+# V2. Ky qua thang 31/08..01/09, dong actualDate co gio + dong lan 30/08 va 02/09
+svc, calls = make({
+    "/work-calendar/search": [cal_day("L1", "2026-08-31"), cal_day("L1", "2026-09-01")],
+    SCAN_PATH: [scan("M", "L1", "2026-08-30", 50, 60, "2026-08-30"),
+                scan("M", "L1", "2026-08-31T00:00:00", 7, 60, "2026-08-30"),
+                scan("M", "L1", "2026-09-01", 9, 60, "2026-09-02"),
+                scan("M", "L1", "2026-09-02", 60, 60, "2026-09-02")],
+})
+data = asyncio.run(svc._load("FAC01", "2026-08-31", "2026-09-01"))
+check("V2 qua thang: dem 2 dong lech, san luong 16",
+      data["scan_off_range"] == 2 and sum(x["qty"] for x in data["scans"]) == 16, (data["scan_off_range"], data["scans"]))
+p = _scan_params(calls)
+check("V2 from/to 2026-08-31..2026-09-01", p and (p[0]["from"], p[0]["to"]) == ("2026-08-31", "2026-09-01"), p)
+
+# V3. Ky 1 ngay, MES tra TOAN dong lech (vd quay ve loc planDate) -> san luong 0, dem het, warning; khong doan
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("Z", "L1", "2026-09-%02d" % d, 10, 60, "2026-09-02") for d in (3, 4, 5)]})
+(rows, snap), logs = _with_log(lambda: run(svc, "2026-09-02", "2026-09-02"))
+r = by(rows).get(("L1", "2026-09-02"))
+check("V3 toan dong lech: san luong 0, OP 0 (so that, khong doan)", r and r["actual_qty"] == 0 and r["op_pct"] == 0, r)
+check("V3 warning 3/3", any("3/3" in m for m in logs), logs)
+
+# V4. from/to co gio (planner co the gui 'YYYY-MM-DDT..'): tham so quet cat 10 ky tu, loc van dung
+svc, calls = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+                   SCAN_PATH: [scan("H", "L1", "2026-09-02", 3, 60, "2026-09-02")]})
+rows, _ = run(svc, "2026-09-02T00:00:00", "2026-09-02T23:59:59")
+p = _scan_params(calls)
+check("V4 from/to co gio -> quet goi YYYY-MM-DD", p and (p[0]["from"], p[0]["to"]) == ("2026-09-02", "2026-09-02"), p)
+check("V4 san luong 3", by(rows).get(("L1", "2026-09-02"), {}).get("actual_qty") == 3, rows)
+
+# V5. finalYn thieu han (khong co khoa) -> dem; finalYn N / huy ngoai ky khong bi dem vao off_range
+_nf = scan("F", "L1", "2026-09-02", 2, 60, "2026-09-02")
+del _nf["finalYn"]
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [_nf, scan("F", "L1", "2026-09-09", 9, 60, "2026-09-02", finalYn="N"),
+                           scan("F", "L1", "2026-09-09", 9, 60, "2026-09-02", cancelReason="x")]})
+data = asyncio.run(svc._load("FAC01", "2026-09-02", "2026-09-02"))
+check("V5 finalYn thieu khoa -> dem 2", sum(x["qty"] for x in data["scans"]) == 2, data["scans"])
+check("V5 finalYn N / huy khong tinh vao off_range", data["scan_off_range"] == 0, data["scan_off_range"])
+
+# V6. Response rong: moi endpoint [] -> [] khong vo, khong warning; chi quet rong -> OP 0
+svc, _ = make({})
+(rows, snap), logs = _with_log(lambda: run(svc, "2026-09-02", "2026-09-02"))
+check("V6 moi endpoint rong -> [] khong vo", rows == [], rows)
+check("V6 rong -> khong warning ngoai ky", not logs, logs)
+
+
+# V7. MES tra 500 cho luot quet -> khong so doan: view oee nem loi; planner tra bang khong cot OEE; khong cache loi
+class _R:
+    def __init__(self, code, body):
+        self.status_code, self._b, self.text = code, body, str(body)
+
+    def json(self):
+        return self._b
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise httpx.HTTPStatusError("HTTP %d" % self.status_code, request=httpx.Request("GET", "http://x"),
+                                        response=httpx.Response(self.status_code))
+
+
+_hits = {"scan": 0}
+
+
+async def _req500(method, url, params=None, headers=None, timeout=None):
+    if url.endswith(SCAN_PATH):
+        _hits["scan"] += 1
+        return _R(500, {"statusCode": "INTERNAL_SERVER_ERROR"})
+    if url.endswith("/work-calendar/search"):
+        return _R(200, {"data": [cal_day("L1", "2026-09-02")]})
+    return _R(200, {"data": []})
+
+
+_old = mes_gateway.request
+mes_gateway.request = _req500
+try:
+    s7 = OeeService()
+
+    async def _go7():
+        data_notes.begin()
+        return await s7.execute({"filters": {"factoryCode": "FAC01", "from": "2026-09-02", "to": "2026-09-02"},
+                                 "group_by": ["line", "date"], "fixed_params": {"view": "oee"}})
+    for _ in range(2):
+        try:
+            asyncio.run(_go7())
+            check("V7 500 -> khong duoc tra so", False, "khong nem loi")
+        except httpx.HTTPStatusError:
+            pass
+    check("V7 500 khong bi cache (lan 2 goi lai MES)", _hits["scan"] == 2, _hits)
+
+    import app.adapters.oee_service as _osv
+    from app.planner import planner as _pl
+    _og = _osv.get_oee_service
+    _osv.get_oee_service = lambda: s7
+    try:
+        async def _go7b():
+            data_notes.begin()
+            resp = {"data": [{"lineCode": "L1", "actual": 5}]}
+            await _pl.Planner._attach_real_oee(None, resp, {"entity": "production", "raw_query": "san luong OEE",
+                                                             "filters": {"factoryCode": "FAC01", "from": "2026-09-02",
+                                                                         "to": "2026-09-02"}})
+            return resp
+        resp7 = asyncio.run(_go7b())
+        check("V7 planner: 500 -> bang giu nguyen, khong cot OEE doan", "OEE %" not in resp7["data"][0]
+              and resp7["data"][0]["actual"] == 5, resp7)
+    finally:
+        _osv.get_oee_service = _og
+finally:
+    mes_gateway.request = _old
+
+# V8. Nha may la (khoa khong co trong registry) -> khong vo, factoryCode tra lai
+svc, calls = make(BASE)
+try:
+    rows, _ = run(svc, "2026-09-01", "2026-09-03")  # FAC01
+    svc2, calls2 = make(BASE)
+
+    async def _g8():
+        data_notes.begin()
+        return await svc2.execute({"filters": {"factoryCode": "XYZ9", "from": "2026-09-01", "to": "2026-09-03"},
+                                   "group_by": ["line"], "fixed_params": {"view": "oee"}})
+    rows8 = asyncio.run(_g8())
+    check("V8 nha may la: khong vo, factoryCode = XYZ9", all(r["factoryCode"] == "XYZ9" for r in rows8), rows8)
+except Exception as e:  # noqa: BLE001
+    check("V8 nha may la khong vo", False, repr(e))
+
+# V9. Ky dao nguoc (from > to): khong dong nao duoc tinh, khong vo
+svc, _ = make(BASE)
+data = asyncio.run(svc._load("FAC01", "2026-09-03", "2026-09-01"))
+check("V9 ky dao nguoc: 0 luot quet tinh", data["scans"] == [], data["scans"])
+
+# --- Ghi nhan (loi cu / ngoai pham vi vong 2, KHONG tinh la loi bo test) ---
+svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
+               SCAN_PATH: [scan("S", "L1", "2026-09-02", "5", 60, "2026-09-02")]})
+rows, snap = run(svc, "2026-09-02", "2026-09-02")
+_r = by(rows)[("L1", "2026-09-02")]
+if _r["actual_qty"] == 0 and not snap["notes"]:
+    print("GHI NHAN serialQty chuoi '5' -> tinh 0, khong ghi chu")
+_cal2 = {"workCalendarSummaryItem": [
+    {"process": {"code": "P1", "line": {"code": "L1"}}, "workDate": "2026-09-02", "shift": {"name": sh}, "workTime": 480}
+    for sh in ("SHIFT 1", "SHIFT 2")]}
+svc, _ = make({"/work-calendar/search": [_cal2], SCAN_PATH: [scan("S", "L1", "2026-09-02", 10, 60, "2026-09-02")]})
+rows, _ = run(svc, "2026-09-02", "2026-09-02", group_by=("line", "shift"))
+_l1 = [r for r in rows if r["line"] == "L1"]
+if len(_l1) > 1 and len({r["actual_qty"] for r in _l1}) == 1 and _l1[0]["actual_qty"]:
+    print("GHI NHAN line+shift: actual_qty ca line lap lai o moi ca (%d dong x %s)" % (len(_l1), _l1[0]["actual_qty"]))
+
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
