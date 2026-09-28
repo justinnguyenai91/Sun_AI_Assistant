@@ -175,19 +175,19 @@ FROM (
     WHERE b.parent_code IS NOT NULL AND b.child_code IS NOT NULL
     GROUP BY b.parent_material_id, b.child_material_id
     UNION ALL
-    -- PO: su kien. first = moc SOM NHAT trong (ngay ke hoach, ngay bat dau thuc te), last = moc MUON NHAT trong (ke hoach,
-    -- bat dau, ket thuc thuc te). least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
+    -- PO: su kien. first = moc SOM NHAT, last = moc MUON NHAT trong (ke hoach, bat dau thuc te, ket thuc thuc te). Ket
+    -- thuc nam trong first de PO khong ke hoach / thieu ngay bat dau ma co ngay ket thuc van du hai moc (B36 vong 3). least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
     -- chay som hon ke hoach van mo tu ngay chay that. PO khong ke hoach (plan_date NULL — luat B03x cho di qua) ma chua
     -- chay -> first/last NULL, khong doan; --check chi dem (raw 26/09: 0 PO khong co plan_date ca hai nha may).
     SELECT 'po', o.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1,
-           least(o.plan_date, o.actual_start::date),
+           least(o.plan_date, o.actual_start::date, o.actual_end::date),
            greatest(o.plan_date, o.actual_start::date, o.actual_end::date), 'su_kien', NULL
     FROM mes_core_new.fact_production_order o
     WHERE o.line_code IS NOT NULL
     UNION ALL
     -- PO lam model: model = vat tu cha cua dong t_md_bom ma PO tro toi (core_20), model_code co nghia la noi duoc
     SELECT 'po', o.po_id::bigint, 'po_lam_model', 'material', o.model_material_id::bigint, 1,
-           least(o.plan_date, o.actual_start::date),
+           least(o.plan_date, o.actual_start::date, o.actual_end::date),
            greatest(o.plan_date, o.actual_start::date, o.actual_end::date), 'su_kien', NULL
     FROM mes_core_new.fact_production_order o
     WHERE o.model_code IS NOT NULL

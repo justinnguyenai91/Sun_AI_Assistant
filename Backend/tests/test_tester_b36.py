@@ -179,8 +179,17 @@ def docker_part():
         insert(DB, "t_md_production_order", "FAC01", i_prod_order_id=605, i_prod_order_no="PO605", line_id=1,
                model_id=42, i_plan_date=None, i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10,
                i_state="RUNNING")
+        # B36 vong 3 (tu test_tester_b36v2 cua tester): PO 700 khong ke hoach, khong ngay bat dau, co ngay ket thuc
+        # -> first cung lay ngay ket thuc (least gom actual_end), khong de first NULL roi SAI "(nguon co ngay)"
+        insert(DB, "t_md_production_order", "FAC01", i_prod_order_id=700, i_prod_order_no="PO700", line_id=1,
+               model_id=42, i_plan_date=None, i_actual_start_time=None, i_actual_end_time="2026-09-16 10:00",
+               i_prod_status="D019003", i_po_type="D020001", i_plan_qty=10, i_actual_qty=1, i_state="RUNNING")
         bc.build_db(DB, "FAC01")
         e2 = bc.check_db(DB, "FAC01")
+        g700 = edge("src_type = 'po' AND src_id = 700")
+        check("PO 700 (plan NULL, start NULL, end 16/09) -> 2026-09-16:2026-09-16 x2 %s" % g700,
+              g700 == "2026-09-16:2026-09-16:su_kien,2026-09-16:2026-09-16:su_kien")
+        check("PO 700 -> khong lech tinh lai %s" % e2, not has(e2, "lech phep tinh lai doc lap"))
         in_core = q("SELECT count(*) FROM mes_core.fact_production_order WHERE po_id = 605")
         check("PO 605 plan_date NULL, chua chay: con trong fact_production_order %s" % in_core, in_core == ["1"])
         bad605 = [x for x in e2 if "po_" in x]
@@ -188,7 +197,7 @@ def docker_part():
         g605 = edge("src_type = 'po' AND src_id = 605")
         check("PO 605: neu con canh thi first/last NULL (khong doan ngay) %s" % g605,
               g605 in ("<khong>", "-:-:su_kien,-:-:su_kien"))
-        q("DELETE FROM public.t_md_production_order WHERE i_prod_order_id = 605; "
+        q("DELETE FROM public.t_md_production_order WHERE i_prod_order_id IN (605, 700); "
           "DELETE FROM public.t_md_work_station WHERE workstation_id = 202")
         bc.build_db(DB, "FAC01")
         e3 = bc.check_db(DB, "FAC01")

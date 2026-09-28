@@ -4075,8 +4075,8 @@ def _kg_edge_src_sql(rels=None) -> str:
                  "AND (f.material_child_code_id, f.child_factory_code) IN {mm} "
                  "GROUP BY f.material_parent_code_id, f.material_child_code_id"
                  .format(mm=mm, vok=_claim_date_ok("f.i_valid_from"), tk=_kg_tk("bom_con"))))
-    # PO: moc som nhat / muon nhat cua (ke hoach, bat dau that[, ket thuc that]); least/greatest bo qua NULL
-    po_d = ("least(o.i_plan_date::date, o.i_actual_start_time::date), "
+    # PO: moc som nhat / muon nhat cua (ke hoach, bat dau that, ket thuc that); least/greatest bo qua NULL
+    po_d = ("least(o.i_plan_date::date, o.i_actual_start_time::date, o.i_actual_end_time::date), "
             "greatest(o.i_plan_date::date, o.i_actual_start_time::date, o.i_actual_end_time::date)")
     parts.append(("po_tren_line", "SELECT 'po', c.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1, {d}, {tk}, NULL "
                  "FROM {s}.fact_production_order c JOIN public.t_md_production_order o ON o.i_prod_order_id = c.po_id "
@@ -4251,7 +4251,8 @@ def _check_kg_time(db: str, stats) -> list:
         log.info("  %s.%s %s %s (%s): %d canh, first_date %d (%.1f%%), last_date %d (%.1f%%)", SCHEMA, KG_EDGE_TABLE,
                  fac, rel, tk, n, n0, 100.0 * n0 / n, n1, 100.0 * n1 / n)
         if tk != want and want is not None:
-            errs.append("%s %s %s: %d canh time_kind la %s (khai %s)" % (KG_EDGE_TABLE, fac, rel, n, tk, want))
+            errs.append("%s %s %s: %d canh time_kind la %s (khai %s) — khong doi chieu duoc nguon"
+                        % (KG_EDGE_TABLE, fac, rel, n, tk, want))
         event = "su_kien" in (tk, want)
         if event and n_lost:
             errs.append("%s %s %s: %d/%d canh su kien thieu first_date/last_date (nguon co ngay)"

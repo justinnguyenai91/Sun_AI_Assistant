@@ -500,7 +500,7 @@ def docker_part():
             ("bo nut doi tac", "SELECT 'partner', partner_id::bigint", "SELECT 'partner', partner_id::bigint WHERE false AND",
              ()),
             # B36
-            ("PO chi ngay ke hoach", "least(o.plan_date, o.actual_start::date)", "o.plan_date",
+            ("PO chi ngay ke hoach", "least(o.plan_date, o.actual_start::date, o.actual_end::date)", "o.plan_date",
              ("kg_edge lech phep tinh lai doc lap",), 2),
             ("cay chi ngay cha", "greatest(c.i_dte_log_i, p.i_dte_log_i)::date", "p.i_dte_log_i::date",
              ("kg_edge lech phep tinh lai doc lap",), 8),
