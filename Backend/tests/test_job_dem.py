@@ -337,6 +337,34 @@ try:
     check("load_eq hong TMS -> log noi ly do giu TMS", "lan load_eq gan nhat bao TMS = 'loi'" in all_text(e))
 finally:
     e.close()
+# Tester B30c: load_eq chet (SIGKILL / qua gio / ngoai le khong bat) KHONG ghi last_run -> eq_manifest con last_run cu
+# (nap_xong dem truoc). don_dep chi doc last_run -> van don ban cu; dieu KHONG duoc mat: ban vua nap (B[3] TMS, B[4]
+# DJVN) phai con de load_eq dem sau nap lai tu dia, khong phai tai lai tu Drive.
+e = Env()
+try:
+    seed_backups(e)
+    with open(os.path.join(e.dest, "eq_manifest.json"), "w") as f:
+        json.dump({"sources": {}, "last_run": {"at": "2026-09-25T01:40:00", "sources": {"TMS": "nap_xong",
+                                                                                         "DJVN": "nap_xong"}}}, f)
+    rc, lines = e.run(ma={"load_eq": 137}, don_that=True)
+    left = sorted(os.listdir(e.dest))
+    check("load_eq chet khong ghi last_run -> job ma 1, ban vua nap TMS/DJVN van con (%s)" % left,
+          rc == 1 and B[3] in left and B[4] in left and lines[-1].startswith("KET QUA: HONG o buoc 11 load_eq"))
+    tr = [t["buoc"] for t in e.traces()]
+    check("load_eq chet -> load_eq --check + don_dep van chay (%s)" % tr, tr[-3:] == ["load_eq", "load_eq_check",
+                                                                                   "don_dep"])
+finally:
+    e.close()
+# Tester B30c: chi load_eq --check hong (nap bao nap_xong) -> dem HONG o buoc 12, don_dep van chay
+e = Env()
+try:
+    seed_backups(e)
+    rc, lines = e.run(ma={"load_eq_check": 1}, don_that=True, eq={"TMS": "nap_xong", "DJVN": "da_co"})
+    check("chi load_eq --check hong -> HONG o buoc 12, don_dep chay (%s)" % lines[-1:],
+          rc == 1 and lines[-1].startswith("KET QUA: HONG o buoc 12 load_eq --check")
+          and [t["buoc"] for t in e.traces()][-1] == "don_dep")
+finally:
+    e.close()
 e = Env()
 try:
     seed_backups(e)
