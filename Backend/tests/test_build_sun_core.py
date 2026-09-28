@@ -96,7 +96,8 @@ _seq = [["1"], ["1"], ["0"]]
 _real_psql, _real_sprun = lr.psql, subprocess.run
 
 
-def _fake_psql(sql, db="postgres"):
+def _fake_psql(sql, db="postgres", timeout=None):
+    # B05t: _kill_build truyen timeout=KILL_CLIENT_TIMEOUT -> gia phai nhan tham so do
     _calls.append(sql)
     return _seq.pop(0) if len(_seq) > 1 else _seq[0]
 

@@ -377,10 +377,11 @@ try:
     check("16 chi bo 61%% bi canh bao (%s)" % w16, len(w16) == 1 and w16[0].startswith("CANH BAO: cham ")
           and "61%" in w16[0])
     check("16 nguong mac dinh 60%% (%s)" % ra.SLOW_FRAC, ra.SLOW_FRAC == 0.6)
-    # B05q: 40 phut * 60% = 24 phut (25 phut cu: fact_hong_ij 99,7% han luc 113 tai nang)
-    check("16 nhom docker/nang: han 40 phut, nguong = 24 phut (%s)" % ra.TIMEOUTS,
-          ra.TIMEOUTS["nang"] == 40 * 60 and ra.TIMEOUTS["docker"] == 40 * 60
-          and ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 24 * 60)
+    # B05r: ve lai 25 phut (check_db mot phien psql), nguong 60% = 15 phut. So thang 1500, khong 25 * 60: hang so
+    # viet lai y het cong thuc trong run_all se dat ca khi ai sua ca hai cho.
+    check("16 nhom docker/nang: han 25 phut, nguong = 15 phut (%s)" % ra.TIMEOUTS,
+          ra.TIMEOUTS["nang"] == 1500 and ra.TIMEOUTS["docker"] == 1500
+          and ra.TIMEOUTS["nang"] * ra.SLOW_FRAC == 900)
     check("16 CANH BAO ghi so phut tu han that (%s)" % w16, "= 1 phut" in w16[0] if w16 else False)
     slow16 = fake("slow16", "time.sleep(4.5)\nprint('DAT — 0 loi')")
     old = (ra.UNIT, ra._sun_test_containers, sys.argv)
@@ -547,6 +548,69 @@ for _tt in ("rf", "F", "fr", "Rf", "fR"):
           co_mau('print(%s"{\'DAT\' if not fails else \'CO LOI\'} — {fails} loi")' % _tt))
 print("GHI CHU  mau chi nam trong chu thich CUOI dong code van duoc nhan (lot luoi): %s" % co_mau(
     'print("KET QUA")  # "%s — %d loi" % ("DAT" if not fails else "CO LOI", n)'))
+
+# 21. (B05t) Mac dinh gioi han so bo docker/nang cung luc: 60 bo cung initdb tren 113 tai cao -> HONG gia
+# "postgres ... khong san sang". Kiem ca co (main -> run_unit nhan gi) lan hanh vi (dem bo gia chong nhau).
+check("21 DEFAULT_SONG_SONG = 8 (%r)" % ra.DEFAULT_SONG_SONG, ra.DEFAULT_SONG_SONG == 8)
+_seen21 = []
+_old21 = (ra.run_unit, ra._sun_test_containers, sys.argv)
+try:
+    ra.run_unit = lambda unit, workers=None, timeouts=None, **kw: _seen21.append(workers) or []
+    ra._sun_test_containers = lambda: set()
+    for _argv21 in ([], ["--song-song", "0"], ["--song-song", "3"], ["--tuan-tu"]):
+        sys.argv = ["run_all.py"] + _argv21
+        with contextlib.redirect_stdout(io.StringIO()):
+            ra.main()
+finally:
+    ra.run_unit, ra._sun_test_containers, sys.argv = _old21
+check("21 khong co: workers = DEFAULT_SONG_SONG; --song-song 0 -> None (tat ca); 3 -> 3; --tuan-tu -> 1 (%r)"
+      % _seen21, _seen21 == [ra.DEFAULT_SONG_SONG, None, 3, 1])
+
+# Han docker/nang la 25 phut tu B05r: docstring (--help cua nguoi doc) khong con con so cu 40
+check("21 docstring run_all khong con '40 phut'", "40 phut" not in (ra.__doc__ or ""))
+
+t21 = tempfile.mkdtemp(prefix="sun_run_all21_")
+try:
+    # Moi bo gia ghi moc bat dau / ket thuc vao file rieng -> dem so bo chong nhau lon nhat. Bo sau chi
+    # duoc sinh khi bo truoc da thoat (da ghi moc ket thuc) nen chong nhau dem duoc khong vuot so luong.
+    _n21 = ra.DEFAULT_SONG_SONG + 4
+    _bo21 = os.path.join(t21, "bo.py")
+    with open(_bo21, "w", encoding="utf-8") as f:
+        f.write("import os, sys, time\n"
+                "p = os.path.join(%r, 'moc_%%d_%%s.txt' %% (os.getpid(), time.time()))\n"
+                "a = time.time()\n"
+                "time.sleep(2)\n"
+                "open(p, 'w').write('%%r %%r' %% (a, time.time()))\n"
+                "print('DAT — 0 loi')\n" % t21)
+    _old21 = (ra.UNIT, ra._sun_test_containers, sys.argv)
+    try:
+        ra.UNIT = [("GIA21 %d" % i, [_bo21], "docker" if i % 2 else "nang") for i in range(_n21)]
+        ra._sun_test_containers = lambda: set()
+        sys.argv = ["run_all.py", "--timeout", "1"]  # khong --song-song: phai dung mac dinh
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc21 = ra.main()
+    finally:
+        ra.UNIT, ra._sun_test_containers, sys.argv = _old21
+    _iv21 = []
+    for _fn in os.listdir(t21):
+        if _fn.startswith("moc_"):
+            with open(os.path.join(t21, _fn), encoding="utf-8") as f:
+                _a, _b = (float(x) for x in f.read().split())
+            _iv21.append((_a, _b))
+    # Quet su kien: ket thuc truoc bat dau khi trung moc (bo xong roi bo moi moi bat dau)
+    _ev21 = sorted([(a, 1) for a, _ in _iv21] + [(b, -1) for _, b in _iv21], key=lambda e: (e[0], e[1]))
+    _cur21 = _max21 = 0
+    for _, _d in _ev21:
+        _cur21 += _d
+        _max21 = max(_max21, _cur21)
+    check("21 du %d bo gia chay va OK (rc=%r, moc=%d)" % (_n21, rc21, len(_iv21)), rc21 == 0 and len(_iv21) == _n21)
+    check("21 khong bao gio vuot %d bo cung luc (lon nhat %d)" % (ra.DEFAULT_SONG_SONG, _max21),
+          _max21 <= ra.DEFAULT_SONG_SONG)
+    # Doi chung: gioi han phai la N chu khong phai tuan tu ngam (ngu 2 s, du cho ca N bo chong nhau)
+    check("21 co luc chay du %d bo cung luc (lon nhat %d)" % (ra.DEFAULT_SONG_SONG, _max21),
+          _max21 == ra.DEFAULT_SONG_SONG)
+finally:
+    shutil.rmtree(t21, ignore_errors=True)
 
 # 20. (B05q, chuyen tu test_tester_b05o ca 6) ra.main() voi 6 bo gia: TONG HOP doc dung so loi / phan quyet
 t20 = tempfile.mkdtemp(prefix="sun_run_all20_")

@@ -14,14 +14,17 @@ con nguyen. Dung chung khoa `load_raw.lock` voi load_raw: khong dung trong luc d
 Doc lap voi app.settings (giong load_raw).
 """
 import argparse
+import contextlib
 import decimal
 import glob
 import logging
 import os
 import re
 import secrets
+import select
 import subprocess
 import sys
+import tempfile
 import time
 
 from app.dw import drive_fetch
@@ -42,6 +45,11 @@ DEFAULT_BUILD_TIMEOUT = 1800
 COMMIT_MARGIN = 2
 # Sau khi het gio: giet lai phien theo application_name toi khi khong con phien nao, toi da chung nay giay
 KILL_WAIT_SECS = 10
+# B05t: han client cho MOI lan hoi pg_terminate_backend trong _kill_build. Khong han thi `docker exec psql` treo (ong
+# dut, container dung) giu _kill_build — va job dem — vo han, KILL_WAIT_SECS chi duoc xet giua hai lan hoi. Cau
+# chi gui tin hieu, tuc thi luc may ranh; 60 s rong cho 113 tai nang (check_db 25-36 s/cau luc 60 bo test song song)
+# ma ngan hon han --check (CHECK_CLIENT_TIMEOUT 300 s): dang don sau het gio, khong nen keo them 5 phut.
+KILL_CLIENT_TIMEOUT = 60
 # Nhan trong thong diep cua hai khoi han cuoi (deadline_guards)
 GUARD_FIRST = "dau kich ban"
 GUARD_LAST = "truoc COMMIT"
@@ -848,10 +856,34 @@ SUN_CORE_DB = "sun_core"
 SUN_CORE_VIEW = "core"
 SUN_CORE_SRC = {"TMS": "core_tms", "DJVN": "core_djvn"}
 SUN_CORE_SCHEMAS = (SUN_CORE_VIEW,) + tuple(SUN_CORE_SRC.values())
+# B30c: du lieu may t_equipment_raw_data (load_eq) nam CUNG DB sun_core nhung schema rieng — build_sun_core DROP CASCADE
+# core/core_tms/core_djvn moi lan dung, view eq.* khong tham chieu core_* nen khong bi keo theo. Bang nguon la bang
+# cha phan vung (relkind p) + phan vung thang p_YYYY_MM (relkind r). Khai bao o day vi _check_reader/_check_reader_acl
+# cua file nay phai biet quyen sun_reader tren eq_* la hop le.
+EQ_VIEW = "eq"
+EQ_SRC = {"TMS": "eq_tms", "DJVN": "eq_djvn"}
+EQ_SCHEMAS = (EQ_VIEW,) + tuple(EQ_SRC.values())
+# Bang dung do cua load_eq (bang tam COPY, phan vung thang chua gan). Nap bi giet giua chung de lai chung toi lan nap
+# sau; sun_reader khong duoc cap quyen tren chung nen --check bo qua "khong SELECT duoc" rieng cac ten nay (khong thi
+# build_sun_core --check cua dem sau hong truoc khi load_eq kip don).
+EQ_NAP_RX = re.compile(r"_nap_raw|p_[0-9]{4}_[0-9]{2}_nap", re.ASCII)
 
 # --check chi doc: bang mes_core dang bi dung/khoa thi bao SAI nhanh thay vi xep hang vo han
 CHECK_LOCK_TIMEOUT = "10s"
 CHECK_STATEMENT_TIMEOUT = "120s"
+# B05r: mot lan check_db goi ~220-235 cau SQL; moi cau mot `docker exec psql` rieng ton ~0,1 s luc may ranh va
+# hon nhieu luc cac bo test chay song song (TMS 219 tien trinh / 155,8 s). True = moi check_db giu MOT psql mo
+# cho DB cua no. False = hanh vi cu (moi cau mot tien trinh) — de so ket qua hai cach.
+CHECK_ONE_SESSION = True
+# Han phia client khi cho mot cau tra ve trong phien: statement_timeout chi chan cau chay lau tren may chu, khong
+# chan psql/docker exec treo (ong dut, container dung) -> job dem treo vo han. 300 s > 2 x statement_timeout.
+CHECK_CLIENT_TIMEOUT = 300
+# Bien psql trong SQL (B05s). (?<!:) bo `::text` (ep kieu: dau : thu hai dung sau dau : thu nhat); ':=' cua DO
+# block va '12:30' khong khop vi sau dau : khong phai chu/_.
+# Gioi han da biet (B05t, reviewer B05s): `:::ten` lot (dau : thu ba dung sau dau :) — khong co SQL hop le nao
+# viet vay nen chap nhan. Chi bat ten ASCII [A-Za-z_]: ten bien \gset/\set trong SQL cua kho phai la ASCII. psql
+# nhan ca ten co dau (vd :ngay viet co dau) nhung regex nay thi khong -> cau di nham vao phien giu mo thay vi -c.
+PSQL_VAR_RX = re.compile(r"(?<!:):(?:['\"]?[A-Za-z_]|\{\?)")
 
 # Cot khong bao gio duoc vao mes_core (thong tin lien lac, ngan hang, thue, bi mat dang nhap)
 FORBIDDEN_COLUMNS = frozenset({
@@ -1043,8 +1075,8 @@ def _kill_build(app: str, db: str) -> None:
     while True:
         try:
             left = lr.psql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = %s"
-                           % lr._lit(app), db)
-        except lr.LoadError as e:
+                           % lr._lit(app), db, timeout=KILL_CLIENT_TIMEOUT)
+        except lr.LoadError as e:  # ca khi qua KILL_CLIENT_TIMEOUT (lr._run da giet psql): log roi thoi
             log.error("het gio va khong giet duoc phien %s: %s", app, e)
             return
         if left == ["0"]:
@@ -1056,17 +1088,146 @@ def _kill_build(app: str, db: str) -> None:
         time.sleep(0.5)
 
 
-def _psql(sql: str, db: str) -> list:
-    # Chi --check goi ham nay: sun_dw de timeout = 0, mot lan dung/phien giu khoa mes_core se lam
-    # --check treo theo -> cat bang lock_timeout/statement_timeout cua rieng phien kiem
-    # DateStyle giong lan dung (_psql_script): bo loc moc go-live co ::date tren chuoi raw -> DateStyle
-    # khac thi --check dem raw theo ngay khac core
-    head = ("SET lock_timeout = '%s'; SET statement_timeout = '%s'; SET DateStyle = 'ISO, YMD'; "
+def _check_head() -> str:
+    # sun_dw de timeout = 0, mot lan dung/phien giu khoa mes_core se lam --check treo theo -> cat bang
+    # lock_timeout/statement_timeout cua rieng phien kiem. DateStyle giong lan dung (_psql_script): bo loc moc
+    # go-live co ::date tren chuoi raw -> DateStyle khac thi --check dem raw theo ngay khac core
+    return ("SET lock_timeout = '%s'; SET statement_timeout = '%s'; SET DateStyle = 'ISO, YMD'; "
             % (CHECK_LOCK_TIMEOUT, CHECK_STATEMENT_TIMEOUT))
+
+
+def _psql(sql: str, db: str) -> list:
+    # Chi --check goi ham nay. Dang trong check_db cua dung DB nay -> di phien psql dang mo (B05r); DB khac (vd
+    # _check_reader_acl hoi DB raw khac) hay ngoai check_db -> mot tien trinh nhu cu.
+    # SQL co "\": qua stdin psql co the doc thanh lenh meta (\! ...) -> di duong -c nhu cu (psql gui nguyen cau
+    # cho may chu). _check_claim co E'\t\n...' hop le nen khong the bao loi.
+    # SQL co dang bien psql (:ten, :'ten', :"ten", :{?ten}): stdin noi suy bien, -c thi khong -> cung di -c de hai
+    # duong ra cung ket qua. Bat thua (vd ':abc' trong chuoi, arr[1:n]) chi ton them mot tien trinh, khong sai.
+    # Ha qua han phia client: statement_timeout khong chan psql/docker exec treo (giong phien B05r).
+    s = _SESSION[0]
+    if s is not None and s.db == db and "\\" not in sql and not PSQL_VAR_RX.search(sql):
+        return s.query(sql)
     try:
-        return lr.psql(head + sql, db)
+        return lr.psql(_check_head() + sql, db, timeout=CHECK_CLIENT_TIMEOUT)
     except lr.LoadError as e:
         raise CoreError(str(e))
+
+
+_SESSION = [None]  # phien cua check_db dang chay; mot tien trinh chi kiem mot DB mot luc
+# Cau de lai BEGIN khong COMMIT: duong -c cu dong phien la xong, trong phien giu mo thi transaction (snapshot, khoa)
+# keo sang cau sau. Ngoai transaction moi cau la transaction rieng nen now() = statement_timestamp(); trong BEGIN
+# now() la luc BEGIN -> khac. Chi ROLLBACK khi dang trong transaction: ROLLBACK tron sinh WARNING "no transaction".
+_TXN_GUARD = ("SELECT now() <> statement_timestamp() AS b05r_txn \\gset\n"
+              "\\if :b05r_txn\nROLLBACK;\n\\endif\n")
+
+
+class _CheckSession:
+    """Mot `psql` giu mo cho DB `db`, doc SQL tu stdin (B05r). Moi cau: RESET ALL + dat lai head (cau truoc co
+    SET enable_nestloop cua CAL_CHECK_PLAN -> khong duoc lan sang cau sau, giong moi cau mot phien nhu cu), roi SQL,
+    roi `\\echo <dau moc>`; doc stdout toi dau moc. ON_ERROR_STOP: cau loi -> psql thoat -> EOF truoc dau moc ->
+    CoreError nhu lr._run, phien dong, cau sau tu mo phien moi."""
+
+    def __init__(self, db: str):
+        self.db = db
+        self.p = None
+        self.err = None
+        self.n = 0
+        self.tag = secrets.token_hex(8)
+
+    def _open(self) -> None:
+        try:
+            args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", self.db, "-X", "-q", "-A", "-t", "-v",
+                                        "ON_ERROR_STOP=1"]
+        except lr.LoadError as e:
+            raise CoreError(str(e))
+        # stderr vao file chu khong PIPE: NOTICE/WARNING khong ai doc se lam day ong va treo psql
+        self.err = tempfile.TemporaryFile()
+        try:
+            self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err)
+        except OSError as e:
+            self.close()
+            raise CoreError("khong chay duoc %s: %s" % (args[0], e))
+        # Ghi khong chan: SQL dai hon ong ma psql dang ban ghi ket qua -> hai ben cho nhau neu ghi chan
+        os.set_blocking(self.p.stdin.fileno(), False)
+
+    def query(self, sql: str) -> list:
+        if self.p is None:
+            self._open()
+        self.n += 1
+        mark = ("@@B05r%s_%d" % (self.tag, self.n)).encode()
+        payload = ("RESET ALL;\n" + _check_head() + "\n" + sql + "\n;\n" + _TXN_GUARD + "\\echo " + mark.decode()
+                   + "\n").encode("utf-8")
+        err_from = os.fstat(self.err.fileno()).st_size
+        fi, fo = self.p.stdin.fileno(), self.p.stdout.fileno()
+        pos, eof = 0, False
+        data = bytearray(b"\n")  # "\n" dau: dau moc o dong dau cung tim bang "\n<moc>\n"
+        needle = b"\n" + mark + b"\n"
+        end = time.monotonic() + CHECK_CLIENT_TIMEOUT
+        while True:
+            hit = data.find(needle, max(0, len(data) - 65536 - len(needle)))
+            if hit >= 0:
+                break
+            if eof:
+                self.p.wait()
+                rc = self.p.returncode
+                msg = os.pread(self.err.fileno(), 1 << 22, err_from).decode("utf-8", "replace").strip()
+                self.close()
+                raise CoreError("psql thoat %s: %s" % (rc, msg[-lr.STDERR_KEEP:]))
+            left = end - time.monotonic()
+            if left <= 0:
+                self.close(kill=True)
+                raise CoreError("psql khong tra loi sau %ds (han phia client CHECK_CLIENT_TIMEOUT) — da dung phien "
+                                "kiem %s" % (CHECK_CLIENT_TIMEOUT, self.db))
+            r, w, _x = select.select([fo], [fi] if pos < len(payload) else [], [], left)
+            if w:
+                try:
+                    pos += os.write(fi, payload[pos:])
+                except BlockingIOError:
+                    pass
+                except BrokenPipeError:
+                    pos = len(payload)  # psql da thoat: doc not stdout toi EOF roi bao loi tu stderr
+            if r:
+                chunk = os.read(fo, 65536)
+                if chunk:
+                    data += chunk
+                else:
+                    eof = True
+        # Giong lr.psql (text=True + splitlines): bo dong rong
+        text = bytes(data[1:hit + 1]).decode("utf-8", "replace")
+        return [ln for ln in text.splitlines() if ln != ""]
+
+    def close(self, kill: bool = False) -> None:
+        p, self.p = self.p, None
+        if p is not None:
+            if kill:
+                p.kill()
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+            try:
+                p.wait(timeout=KILL_WAIT_SECS)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            p.stdout.close()
+        if self.err is not None:
+            self.err.close()
+            self.err = None
+
+
+@contextlib.contextmanager
+def _check_session(db: str):
+    # select tren ong chi chac chan tren posix; da co phien (goi long nhau) thi dung phien do
+    if not CHECK_ONE_SESSION or os.name != "posix" or _SESSION[0] is not None:
+        yield None
+        return
+    s = _SESSION[0] = _CheckSession(db)
+    try:
+        yield s
+    finally:
+        _SESSION[0] = None
+        s.close()
 
 
 # ----------------------------------------------------------------------------- role chi doc (B27b)
@@ -1190,7 +1351,7 @@ def _check_reader(db: str, schemas=(SCHEMA,)) -> list:
                      "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN (%s) "
                      "AND c.relkind IN ('r', 'v', 'm', 'p', 'f') ORDER BY 1" % (lit, lit, allowed), db):
         t, sel, wr = row.rsplit("|", 2)
-        if sel != "true":
+        if sel != "true" and not _eq_staging(t):
             errs.append("role %s khong SELECT duoc %s" % (READER_ROLE, t))
         if wr == "true":
             errs.append("role %s GHI duoc %s" % (READER_ROLE, t))
@@ -1232,6 +1393,12 @@ def _check_reader(db: str, schemas=(SCHEMA,)) -> list:
         errs.append("role %s (hoac PUBLIC) co quyen tren large object: %s" % (READER_ROLE, _few(lo)))
     errs.extend(_check_reader_acl(db, lit))
     return errs
+
+
+def _eq_staging(qualified: str) -> bool:
+    """`schema.bang` la bang dung do cua load_eq trong eq_tms/eq_djvn (xem EQ_NAP_RX)."""
+    s, _, t = qualified.partition(".")
+    return s in EQ_SRC.values() and bool(EQ_NAP_RX.fullmatch(t))
 
 
 def _check_core_objects(db: str, schemas=(SCHEMA,), views=()) -> list:
@@ -1298,17 +1465,20 @@ def _check_reader_acl(db: str, lit: str) -> list:
     for name, objs in sorted(by_db.items()):
         vals = ", ".join("(%s, %d::oid)" % (lr._lit(c), o) for c, o in objs)
         if name == SUN_CORE_DB:
-            tbl, vw = tuple(SUN_CORE_SRC.values()), (SUN_CORE_VIEW,)
+            # B30c: eq_tms/eq_djvn chua bang cha phan vung (p) + phan vung thang (r), eq chi view
+            part = tuple(EQ_SRC.values())
+            tbl, vw = tuple(SUN_CORE_SRC.values()) + part, (SUN_CORE_VIEW, EQ_VIEW)
         else:
-            tbl, vw = (SCHEMA,), ()
+            tbl, vw, part = (SCHEMA,), (), ()
         # Ten DB da qua parse_raw ([a-z0-9_]) hoac la hang SUN_CORE_DB moi duoc dung lam -d
         try:
             bad = _psql("WITH m AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN (%s)), x(c, o) AS "
                         "(VALUES %s) SELECT x.c || ' oid ' || x.o FROM x WHERE NOT ((x.c = 'pg_namespace' AND x.o IN "
                         "(SELECT oid FROM m)) OR (x.c = 'pg_class' AND EXISTS (SELECT 1 FROM pg_class k JOIN m ON "
                         "m.oid = k.relnamespace WHERE k.oid = x.o AND ((k.relkind = 'r' AND m.nspname IN (%s)) OR "
+                        "(k.relkind = 'p' AND m.nspname IN (%s)) OR "
                         "(k.relkind = 'v' AND m.nspname IN (%s)))))) ORDER BY 1"
-                        % (_lits(tbl + vw), vals, _lits(tbl), _lits(vw)), name)
+                        % (_lits(tbl + vw), vals, _lits(tbl), _lits(part), _lits(vw)), name)
         except CoreError as e:
             bad = ["khong kiem duoc (%s)" % str(e)[-200:]]
         if bad:
@@ -1351,6 +1521,13 @@ def build(sources) -> dict:
 
 
 def check_db(db: str, factory: str, stats=None) -> list:
+    """Danh sach loi cua mes_core trong `db` (rong = dat); `stats` xem _check_db_all. B05r: moi cau SQL cua `db` di
+    chung mot phien psql (CHECK_ONE_SESSION) thay vi ~220 tien trinh `docker exec psql`."""
+    with _check_session(db):
+        return _check_db_all(db, factory, stats)
+
+
+def _check_db_all(db: str, factory: str, stats=None) -> list:
     """Danh sach loi cua mes_core trong `db` (rong = dat). `stats` (dict) nhan so lieu phu, vd
     orphan_process = so process bi loai khoi dim_org vi khong noi duoc line, po_match = (khop, tong),
     scan_shift_defaulted = so luot quet phai lay ca mac dinh, defect_by_level = {level: (dong, sum qty)},

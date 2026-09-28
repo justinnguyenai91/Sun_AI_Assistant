@@ -25,6 +25,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import build_sun_core as bsc  # noqa: E402
+from app.dw import load_eq as le  # noqa: E402
 from _fact_base import DB, IMAGE, docker_ok, restore_env, sh  # noqa: E402
 from _sun_core_base import SAVED_KEYS, Hoi, start  # noqa: E402
 
@@ -160,6 +161,33 @@ def docker_part():
               any("trong DB sun_core" in x for x in e))
         core("DROP TABLE public.hr2")
         check("xoa -> build_core kiem quyen rong %s" % bc._check_reader(DB), bc._check_reader(DB) == [])
+
+        # ---- B30c: schema du lieu may eq/eq_tms/eq_djvn (load_eq) trong CUNG sun_core
+        le.prepare()
+        core("CREATE TABLE eq_djvn.p_2026_09 PARTITION OF eq_djvn.thong_so FOR VALUES FROM ('2026-09-01') TO "
+             "('2026-10-01'); GRANT SELECT ON eq_djvn.p_2026_09 TO sun_reader; INSERT INTO eq_djvn.thong_so (id, "
+             "i_factory_code, ngay_vn, i_state) VALUES (1, 'DJVN1', '2026-09-07', 'RUNNING')")
+        e = errs()
+        check("B30c: co eq -> --check sun_core DAT (khong phai schema la) %s" % e, e == [])
+        check("B30c: co eq -> build_core kiem quyen rong %s" % bc._check_reader(DB), bc._check_reader(DB) == [])
+        rc, out, err = reader("SELECT factory || '|' || count(*) FROM eq.thong_so GROUP BY factory;")
+        check("B30c: sun_reader doc eq.thong_so (%s %s)" % (out, err), rc == 0 and out == "DJVN1|1")
+        check("B30c: dung lai sun_core -> 0", run() == 0)
+        check("B30c: dung lai (DROP CASCADE core_*) khong keo mat view eq", core(
+            "SELECT count(*) FROM eq.thong_so") == ["1"])
+        # Bang dung do cua load_eq bi giet (khong cap quyen) khong duoc lam --check dem sau SAI truoc khi load_eq kip don
+        core("CREATE UNLOGGED TABLE eq_djvn._nap_raw (a int); CREATE TABLE eq_tms.p_2026_09_nap (a int)")
+        e = errs()
+        check("B30c: bang dung do trong eq_* -> --check van DAT %s" % e, e == [])
+        core("DROP TABLE eq_djvn._nap_raw, eq_tms.p_2026_09_nap")
+        # Bang KHONG phai dung do ma thieu quyen / co quyen ghi -> van SAI
+        pha("B30c: quyen ghi eq_djvn", "GRANT INSERT ON eq_djvn.thong_so TO sun_reader", "GHI duoc eq_djvn.thong_so",
+            fix="REVOKE INSERT ON eq_djvn.thong_so FROM sun_reader")
+        pha("B30c: thieu SELECT phan vung eq", "REVOKE SELECT ON eq_djvn.p_2026_09 FROM sun_reader",
+            "khong SELECT duoc eq_djvn.p_2026_09", fix="GRANT SELECT ON eq_djvn.p_2026_09 TO sun_reader")
+        pha("B30c: bang ten gan giong dung do", "CREATE TABLE eq_djvn._nap_raw2 (a int)",
+            "khong SELECT duoc eq_djvn._nap_raw2", fix="DROP TABLE eq_djvn._nap_raw2")
+        pha("B30c: schema la ten gan eq", "CREATE SCHEMA eq_hr", "schema la eq_hr", fix="DROP SCHEMA eq_hr")
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

@@ -167,6 +167,36 @@ try:
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
+# B30c: lan load_eq gan nhat (eq_manifest.json last_run) bao nha may hong -> giu moi backup cua nha may do. nap_xong /
+# da_co / cho_file -> don binh thuong; chua co eq_manifest / nha may vang mat (load_eq chua chay) -> khong rang buoc
+t = tempfile.mkdtemp(prefix="sun_test_don_dep_")
+try:
+    for x in T + D:
+        touch(t, x)
+    manifests(t, drive={"TMS": T[3], "DJVN": D[2]}, loaded={T[3]: "ok", D[2]: "ok"})
+    check("chua co eq_manifest -> xoa nhu truoc B30c", picked(t) == sorted(T[:3] + D[:2]))
+
+    def eq_last(sources):
+        with open(os.path.join(t, "eq_manifest.json"), "w") as f:
+            json.dump({"sources": {}, "last_run": {"sources": sources}}, f)
+
+    for st in ("loi", "bo_qua", "loading", 1):
+        eq_last({"TMS": st, "DJVN": "nap_xong"})
+        lines = []
+        got = picked(t, lines)
+        check("load_eq TMS=%r -> giu moi TMS, DJVN van xoa (%s)" % (st, got), got == sorted(D[:2])
+              and [x for x in lines if x.startswith("TMS: BO QUA") and "load_eq" in x])
+    for st in ("nap_xong", "da_co", "cho_file"):
+        eq_last({"TMS": st, "DJVN": "da_co"})
+        check("load_eq TMS=%r -> xoa ban cu ca hai" % st, picked(t) == sorted(T[:3] + D[:2]))
+    eq_last({"DJVN": "loi"})
+    check("load_eq chi co DJVN=loi -> TMS xoa, DJVN giu (%s)" % picked(t), picked(t) == sorted(T[:3]))
+    with open(os.path.join(t, "eq_manifest.json"), "w") as f:
+        f.write("{hong")
+    check("eq_manifest hong -> coi nhu chua chay, xoa nhu truoc", picked(t) == sorted(T[:3] + D[:2]))
+finally:
+    shutil.rmtree(t, ignore_errors=True)
+
 # B05m (chu san pham 27/09): giu ban vua nap ~1 dem, chi xoa ban cu hon
 N1, N2 = "TMS_backup_2026-09-26_2210.sql", "TMS_backup_2026-09-27_2210.sql"
 t = tempfile.mkdtemp(prefix="sun_test_don_dep_")

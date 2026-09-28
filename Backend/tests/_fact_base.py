@@ -5,7 +5,8 @@
 Ma thuan: import khong chay gi, khong doi bien moi truong, khong tao container. Moi bo tu goi
 start_db() trong khoi try/finally cua minh va tu `docker rm -f -v` dung ten container do.
 Tach ra vi bo fact hong mot file mat ~30 phut (moi lan --check ~9 giay); hai file chay song song trong
-run_all, moi file mot container rieng.
+run_all, moi file mot container rieng. Moi bo phai het duoi nguong CANH BAO cua nhom (60% han); ngưỡng hiện hành
+xem run_all.TIMEOUTS (B05r: check_db mot phien psql, han nhom lai 25 phut).
 """
 import logging
 import os

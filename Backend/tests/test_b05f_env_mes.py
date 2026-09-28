@@ -5,8 +5,9 @@
     MES_KEYS dung gia tri; khoa la bi bo; buoc khac (drive_fetch, check_api) khong thay khoa MES nao.
 (2) Token / khoa la khong lot vao log, .jsonl, bao-cao.md, trang-thai.json, dong in ra; log co TEN khoa.
 (3) Bien da co trong moi truong uu tien hon file.
-(4) File thieu + moi truong khong co URL/token -> KHONG goi chup_api, buoc ma 2, job ma 1, check_api khong chay,
-    trang-thai HONG o "2 chup_api" noi ro file thieu; dong dau bao-cao.md cung vay.
+(4) File thieu + moi truong khong co URL/token -> KHONG goi chup_api, buoc ma 2, job ma 1, check_api VAN chay (B30c:
+    sau nhom dung kho, buoc hong khong chan buoc sau), trang-thai HONG o "2 chup_api" noi ro file thieu; dong dau
+    bao-cao.md cung vay.
 (5) File thieu nhung moi truong co URL + token -> chup_api van chay (chay tay).
 (6) Khong chup (--bo-chup) -> khong dong toi file; mes_env=None -> hanh vi cu (khong nap).
 (7) chup_api THAT voi file chi co khoa la -> ma 2 "thieu cau hinh" (dung truoc khi goi mang).
@@ -186,7 +187,7 @@ try:
                 recs += [json.loads(x) for x in f if x.strip()]
     chr_ = [r for r in recs if r.get("buoc") == "chup_api"]
     check("(4) job ma 1", rc == jd.EXIT_STEP)
-    check("(4) khong goi chup_api, khong chay check_api", "chup_api" not in t and "check_api" not in t
+    check("(4) khong goi chup_api, check_api van chay (B30c)", "chup_api" not in t and "check_api" in t
           and "drive_fetch" in t)
     check("(4) buoc chup_api ma 2 trong jsonl", len(chr_) == 1 and chr_[0].get("ma") == 2)
     check("(4) trang-thai HONG o 2 chup_api, noi file thieu + --env-mes",

@@ -366,9 +366,9 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
     rc = jd.main(["--trang-thai", "--log-dir", j.logs])
     check("main --trang-thai -> ma 0", rc == 0)
 
-    # (D3) hong o buoc 1 / 4 / 9
+    # (D3) hong o buoc 1 / 4 / 8 (B30c: don_dep thanh buoc cuoi -> chup_api la buoc 8)
     for idx, name, key in ((1, "drive_fetch", "drive_fetch"), (4, "build_core", "build_core"),
-                           (9, "chup_api", "chup_api")):
+                           (8, "chup_api", "chup_api")):
         j = Job("job_hong_%d" % idx)
         rc, lines = j.run(ma={key: 2})
         st = j.status()
