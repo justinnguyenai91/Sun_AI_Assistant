@@ -34,13 +34,14 @@ _EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # 0 + 8-10 chu so (VN di dong, Han 010). Nhom tach bang \s (gom ca khoang trang khong ngat U+00A0 khi dan tu Excel/
 # Zalo), '.', '-'. Chi bat dau o dau cum so: truoc khong duoc la chu so, '+', '.', ',' (khong cat giua 1.200.000)
 # va khong duoc la chu cai ASCII (B45d: ma lo/ma nha may "FAC01-2025-0012" dinh chu -> khong phai SDT).
-# Nhanh cuoi: dinh chu ma la mot day so LIEN (khong dau tach) du do dai SDT ("SDT0912345678", "sdt+84912345678")
-# van che — nguoi go dinh nhan vao so; ma lo co dau tach thi khong roi vao nhanh nay.
+# Nhanh cuoi: dinh nhan chu ("SDT0912345678", "Zalo0912 345 678", "Kakao010 1234 5678", "tel.0912.345.678") van
+# che — nhung chi dung khuon SDT 3 cum (dau 2-3 so, roi 3-4, 3-4) de ma lo "FAC01-2025-0012", "WO-20251231-0001",
+# "lot20251231123", "PO0001-0001" khong khop (cum dau sau chu cua ma lo qua ngan hoac day so qua dai).
 _PHONE_RX = re.compile(
     r"(?<![\dA-Za-z+.,])(?:\(\+?(?:84|82)\)|\+?(?:84|82))[\s.\-]?(?:\(0\)[\s.\-]?)?(?:\d[\s.\-]?){7,9}\d(?!\d)"
     r"|(?<![\dA-Za-z+.,(])\(0\d{1,3}\)[\s.\-]?(?:\d[\s.\-]?){6,8}\d(?!\d)"
     r"|(?<![\dA-Za-z+.,])0(?:\d[\s.\-]?){7,9}\d(?!\d)"
-    r"|(?<=[A-Za-z])(?:\+?(?:84|82)|0)\d{8,10}(?!\d)")
+    r"|(?:(?<=[A-Za-z])|(?<=[A-Za-z]\.))(?:\+?(?:84|82)|0)\d{2,3}[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}(?!\d)")
 # Tien / so luong nhom nghin bang dau cham deu 3 so ("84.000.000.000 dong") trung dang so +84 -> khong che.
 # So co 0 dau ("0912.345.678") khong phai cach viet tien nen van che.
 _NGHIN_RX = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")

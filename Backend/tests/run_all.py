@@ -90,6 +90,8 @@ UNIT = [
     # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
     # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),
+    # <1 s: tester B47 — che SDT dinh chu co dau tach, BoQueryLog args la, dist la, quan_tri doi so la
+    ("Triển khai khảo sát — thử phá (B47)", ["tests/test_khaosat_trien_khai_pha.py"], ""),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan

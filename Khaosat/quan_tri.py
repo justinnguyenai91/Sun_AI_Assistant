@@ -12,6 +12,8 @@ DSN lay tu KHAOSAT_DATABASE_URL (giong API). Trong container:
 import argparse
 import sys
 
+import psycopg2
+
 from Khaosat import db
 
 
@@ -55,6 +57,12 @@ def main(argv=None, conn=None):
     d = sub.add_parser("dong-vong", help="dong vong theo id")
     d.add_argument("id", type=int)
     a = p.parse_args(argv)
+    if a.lenh == "mo-vong":
+        a.ten = a.ten.strip()
+        # ten rong -> vong khong ten, ds-vong / file xuat khong phan biet duoc; chan truoc khi noi DB
+        if not a.ten:
+            print("LOI: ten vong rong", file=sys.stderr)
+            return 2
 
     rieng = conn is None
     if rieng:
@@ -63,6 +71,11 @@ def main(argv=None, conn=None):
         except db.ChuaCauHinh as e:
             print("LOI: %s" % e, file=sys.stderr)
             return 2
+        except psycopg2.Error as e:
+            # Khong in traceback / chuoi loi psycopg2 nguyen van: co ban libpq lap lai DSN (ca mat khau) trong loi
+            print("LOI: khong noi duoc DB khao sat (%s) — kiem %s va sun_postgres"
+                  % (type(e).__name__, db.ENV_DSN), file=sys.stderr)
+            return 1
     try:
         if a.lenh == "tao-schema":
             tao_schema(conn)
@@ -80,6 +93,10 @@ def main(argv=None, conn=None):
             print("dong vong %s: %s" % (a.id, "OK" if n else "khong co vong dang mo voi id nay"))
             return 0 if n else 1
         return 0
+    except psycopg2.Error as e:
+        # vd chua tao-schema -> relation khong co; loi truy van cua server khong chua DSN
+        print("LOI: %s: %s" % (type(e).__name__, (e.pgerror or str(e)).strip().splitlines()[0]), file=sys.stderr)
+        return 1
     finally:
         if rieng:
             conn.close()

@@ -287,6 +287,13 @@ check("che: 'DJVN1-2026-00123' (ma DJVN) khong bi che", db.che("DJVN1-2026-00123
 check("che: 'sdt: 0912345678' van che", db.che("sdt: 0912345678") == "sdt: [so-dien-thoai]")
 check("che: dinh chu so lien 'SDT0912345678' van che", db.che("SDT0912345678") == "SDT[so-dien-thoai]")
 check("che: dinh chu 'sdt+84912345678' van che", db.che("sdt+84912345678") == "sdt[so-dien-thoai]")
+for _nhan, _so in (("Zalo", "0912 345 678"), ("sdt", "0912.345.678"), ("Hotline", "0912-345-678"),
+                   ("Kakao", "010 1234 5678"), ("tel.", "0912.345.678")):
+    check("che: SDT dinh nhan co dau tach '%s%s' van che" % (_nhan, _so),
+          db.che(_nhan + _so) == _nhan + "[so-dien-thoai]")
+for _ma in ("DJVN1-2025-0012", "WO-20251231-0001", "lot20251231123", "OT840000", "PO0001-0001", "No.0001.0001",
+            "Ver.2025.12.31"):
+    check("che: ma '%s' khong bi che (%s)" % (_ma, db.che(_ma)), db.che(_ma) == _ma)
 check("che: '(+84) 912 345 678' van che", db.che("(+84) 912 345 678") == "[so-dien-thoai]")
 check("che: '(028) 3823 4567' van che", db.che("(028) 3823 4567") == "[so-dien-thoai]")
 _pd = {c for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Pd"}
@@ -313,6 +320,30 @@ with contextlib.redirect_stderr(_err):
     _rc = quan_tri.main(["ds-vong"])
 check("quan_tri khong co KHAOSAT_DATABASE_URL -> ma 2 (%s, %s)" % (_rc, _err.getvalue().strip()),
       _rc == 2 and "KHAOSAT_DATABASE_URL" in _err.getvalue())
+for _ten in ("", "   "):
+    _err = io.StringIO()
+    with contextlib.redirect_stderr(_err):
+        _rc = quan_tri.main(["mo-vong", _ten])
+    check("mo-vong ten %r -> ma 2 (%s)" % (_ten, _err.getvalue().strip()), _rc == 2 and "LOI" in _err.getvalue())
+# Noi DB hong: cong dong tren loopback; mat khau trong DSN khong duoc lo ra, khong traceback
+_mk = "MK-" + secrets.token_hex(6)
+_s = socket.socket()
+_s.bind(("127.0.0.1", 0))
+_cong = _s.getsockname()[1]
+_s.close()
+os.environ["KHAOSAT_DATABASE_URL"] = "postgresql://u:%s@127.0.0.1:%d/x?connect_timeout=3" % (_mk, _cong)
+_err, _out = io.StringIO(), io.StringIO()
+try:
+    with contextlib.redirect_stderr(_err), contextlib.redirect_stdout(_out):
+        _rc = quan_tri.main(["ds-vong"])
+    _tb = None
+except Exception as e:  # noqa: BLE001
+    _rc, _tb = None, e
+os.environ.pop("KHAOSAT_DATABASE_URL")
+_all = _err.getvalue() + _out.getvalue()
+check("quan_tri noi DB hong -> 'LOI:' ma 1, khong nem (%s, %s, %s)" % (_rc, _tb, _all.strip()),
+      _rc == 1 and _tb is None and _all.startswith("LOI:"))
+check("quan_tri noi DB hong khong lo mat khau / DSN", _mk not in _all and "postgresql://" not in _all)
 
 
 def docker_ok():
