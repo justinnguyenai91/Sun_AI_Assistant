@@ -226,3 +226,14 @@ test('tu sang cau sau, hop le, phien, chu', () => {
   assert.equal(L.chu(B, 'ko', 'chi_vi'), 'x')
   assert.equal(L.nhan({ id: 'Staff', vi: 'Nhân viên', en: 'Staff', ko: '사원' }, 'ko'), '사원')
 })
+
+test('B46b: loi -> khoa chu.json theo ma, khong dung detail cua server', () => {
+  assert.equal(L.khoaLoi({ ok: false, status: 0, loiMang: true }, 'loi_luu'), 'loi_mat_mang')
+  assert.equal(L.khoaLoi(null, 'loi_luu'), 'loi_mat_mang')
+  assert.equal(L.khoaLoi({ status: 403, data: { detail: 'link khao sat sai' } }, 'loi_luu'), 'loi_link_sai')
+  assert.equal(L.khoaLoi({ status: 422, data: { detail: 'lua chon la: x' } }, 'loi_luu'), 'loi_luu')
+  assert.equal(L.khoaLoi({ status: 422 }, 'loi_bat_dau'), 'loi_bat_dau')
+  assert.equal(L.khoaLoi({ status: 413 }, 'loi_luu'), 'loi_luu')
+  assert.equal(L.khoaLoi({ status: 429 }, 'loi_luu'), 'loi_qua_nhanh')
+  for (const s of [500, 502, 503, 504]) assert.equal(L.khoaLoi({ status: s }, 'loi_luu'), 'loi_may_chu')
+})

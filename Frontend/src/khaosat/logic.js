@@ -232,6 +232,17 @@ export function locHangDoi(store, k, giu) {
   return m.length
 }
 
+// B46b: loi -> KHOA chu.json (khong phai cau da dich, khong phai `detail` tho cua server: detail la tieng Viet khong dau
+// cho nguoi van hanh, co the lo ten truong / gia tri). App luu khoa trong state, dich luc hien -> doi ngon ngu khi
+// dang bao loi van dung ngon ngu. 422/404/413... (gui lai van hong) -> macDinh cua tung man.
+export function khoaLoi(r, macDinh) {
+  if (!r || r.loiMang || !r.status) return 'loi_mat_mang'
+  if (r.status === 403) return 'loi_link_sai'
+  if (r.status === 429) return 'loi_qua_nhanh'
+  if (r.status >= 500) return 'loi_may_chu'
+  return macDinh
+}
+
 // Mat mang / server tam loi / qua tan suat -> gui lai sau; 4xx khac (422, 403...) gui lai van hong -> bo
 export function nenGuiLai(r) {
   return !!r.loiMang || r.status === 0 || r.status === 429 || r.status >= 500

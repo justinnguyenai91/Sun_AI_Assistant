@@ -13,13 +13,11 @@
   xuat(conn, round_id=None)         -> dong xuat (khong co token)
   che(text)                         -> che email / so dien thoai truoc khi luu
 
-Tao vong cho B47:  KHAOSAT_DATABASE_URL=... python -c "from Khaosat import db; print(db.mo_vong('vong-1'))"
+Tao schema / mo / dong vong (B47): python -m Khaosat.quan_tri --help   (xem docs/khao-sat.md)
 """
 import os
 import re
 import secrets
-import sys
-import unicodedata
 import uuid
 
 import psycopg2
@@ -34,11 +32,16 @@ ENV_DSN = "KHAOSAT_DATABASE_URL"
 _EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # Ba nhanh: +84/84/+82/82 (co the trong ngoac, co (0)) + 8-10 chu so; so ban co ma vung trong ngoac "(028) 3823 4567";
 # 0 + 8-10 chu so (VN di dong, Han 010). Nhom tach bang \s (gom ca khoang trang khong ngat U+00A0 khi dan tu Excel/
-# Zalo), '.', '-'. Chi bat dau o dau cum so: truoc khong duoc la chu so, '+', '.', ',' (khong cat giua 1.200.000).
+# Zalo), '.', '-'. Chi bat dau o dau cum so: truoc khong duoc la chu so, '+', '.', ',' (khong cat giua 1.200.000)
+# va khong duoc la chu cai ASCII (B45d: ma lo/ma nha may "FAC01-2025-0012" dinh chu -> khong phai SDT).
+# Nhanh cuoi: dinh nhan chu ("SDT0912345678", "Zalo0912 345 678", "Kakao010 1234 5678", "tel.0912.345.678") van
+# che — nhung chi dung khuon SDT 3 cum (dau 2-3 so, roi 3-4, 3-4) de ma lo "FAC01-2025-0012", "WO-20251231-0001",
+# "lot20251231123", "PO0001-0001" khong khop (cum dau sau chu cua ma lo qua ngan hoac day so qua dai).
 _PHONE_RX = re.compile(
-    r"(?<![\d+.,])(?:\(\+?(?:84|82)\)|\+?(?:84|82))[\s.\-]?(?:\(0\)[\s.\-]?)?(?:\d[\s.\-]?){7,9}\d(?!\d)"
-    r"|(?<![\d+.,(])\(0\d{1,3}\)[\s.\-]?(?:\d[\s.\-]?){6,8}\d(?!\d)"
-    r"|(?<![\d+.,])0(?:\d[\s.\-]?){7,9}\d(?!\d)")
+    r"(?<![\dA-Za-z+.,])(?:\(\+?(?:84|82)\)|\+?(?:84|82))[\s.\-]?(?:\(0\)[\s.\-]?)?(?:\d[\s.\-]?){7,9}\d(?!\d)"
+    r"|(?<![\dA-Za-z+.,(])\(0\d{1,3}\)[\s.\-]?(?:\d[\s.\-]?){6,8}\d(?!\d)"
+    r"|(?<![\dA-Za-z+.,])0(?:\d[\s.\-]?){7,9}\d(?!\d)"
+    r"|(?:(?<=[A-Za-z])|(?<=[A-Za-z]\.))(?:\+?(?:84|82)|0)\d{2,3}[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}(?!\d)")
 # Tien / so luong nhom nghin bang dau cham deu 3 so ("84.000.000.000 dong") trung dang so +84 -> khong che.
 # So co 0 dau ("0912.345.678") khong phai cach viet tien nen van che.
 _NGHIN_RX = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")
@@ -50,9 +53,14 @@ _TOAN_CHIEU[0xFF0B] = ord("+")
 # Dau tach / ngoac / @ toan chieu: regex chi nhan '-', '.', '(', ')', '@' ASCII -> "０１０－１２３４－５６７８" lot
 _TOAN_CHIEU.update({0xFF0D: ord("-"), 0xFF0E: ord("."), 0xFF08: ord("("), 0xFF09: ord(")"), 0xFF20: ord("@")})
 # Ca lop gach Unicode (category Pd: U+2010..2015, U+2E3A...) + dau tru U+2212 (Sm) + cham giua U+30FB/U+00B7 (Po):
-# Word/Zalo/IME tu doi '-' thanh cac ky tu nay -> "0912‑345‑678" lot. Quet theo category mot lan luc import de
-# khong phai va tung ky tu le moi khi gap them mot loai gach.
-_GACH = {c: ord("-") for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) == "Pd"}
+# Word/Zalo/IME tu doi '-' thanh cac ky tu nay -> "0912‑345‑678" lot.
+# B45d: viet san danh sach Pd (Unicode 15, + U+10D6E Garay cua Unicode 16) thay vi quet 1,1 trieu codepoint luc
+# import (0,33 s moi lan khoi dong). test_khaosat_trien_khai quet category bang Python dang chay va doi chieu:
+# Python moi them gach Pd -> test do, bo sung vao day.
+_PD = (0x002D, 0x058A, 0x05BE, 0x1400, 0x1806, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2E17, 0x2E1A,
+       0x2E3A, 0x2E3B, 0x2E40, 0x2E5D, 0x301C, 0x3030, 0x30A0, 0xFE31, 0xFE32, 0xFE58, 0xFE63, 0xFF0D, 0x10D6E,
+       0x10EAD)
+_GACH = dict.fromkeys(_PD, ord("-"))
 _GACH.update({0x2212: ord("-"), 0x30FB: ord("-"), 0x00B7: ord("-")})
 _TOAN_CHIEU.update(_GACH)
 
