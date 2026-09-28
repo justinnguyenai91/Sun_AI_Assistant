@@ -101,8 +101,11 @@ services:
     container_name: sun_khaosat
     ports:
       - "18082:18082"
+    # required: false — thieu .env.khaosat khong duoc lam hong moi lenh compose khac (deploy sun_backend...);
+    # container van len, API tra 503 cho duong can DB / xuat (xem Khaosat/api.py)
     env_file:
-      - ./Backend/.env.khaosat
+      - path: ./Backend/.env.khaosat
+        required: false
     restart: unless-stopped
     logging: *sun-logging
     healthcheck:

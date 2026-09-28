@@ -79,8 +79,23 @@ check("build context goc repo + Khaosat/Dockerfile (%s)" % ks.get("build"),
 check("image sun-khaosat", ks.get("image") == "dthausdockerhub/aichatbox:sun-khaosat")
 check("container_name sun_khaosat", ks.get("container_name") == "sun_khaosat")
 check("cong 18082:18082 (%s)" % ks.get("ports"), ks.get("ports") == ["18082:18082"])
-check("env_file ./Backend/.env.khaosat (%s)" % ks.get("env_file"), ks.get("env_file") == ["./Backend/.env.khaosat"])
+check("env_file ./Backend/.env.khaosat required: false (thieu file khong lam hong lenh compose khac) (%s)"
+      % ks.get("env_file"), ks.get("env_file") == [{"path": "./Backend/.env.khaosat", "required": False}])
 check("restart unless-stopped", ks.get("restart") == "unless-stopped")
+# compose that: file compose tam chi co service khaosat (file goc con doi .env.docker/.env.dw co the thieu o may test),
+# .env.khaosat khong ton tai -> `config` van phai chay
+if shutil.which("docker") and not os.path.exists(os.path.join(BACKEND, ".env.khaosat")):
+    _t = tempfile.mkdtemp(prefix="ks_compose_")
+    try:
+        _p = os.path.join(_t, "compose.yml")
+        with open(_p, "w", encoding="utf-8") as _f:
+            yaml.safe_dump({"services": {"khaosat": ks}}, _f)
+        _r = subprocess.run(["docker", "compose", "-p", "sun", "--project-directory", ROOT, "-f", _p, "config"],
+                            capture_output=True, text=True, timeout=60)
+        check("docker compose config khong loi khi thieu .env.khaosat (%s)" % _r.stderr.strip()[:200],
+              _r.returncode == 0)
+    finally:
+        shutil.rmtree(_t)
 check("logging chung *sun-logging (%s)" % ks.get("logging"),
       ks.get("logging") == SV["backend"]["logging"] and ks.get("logging", {}).get("driver") == "json-file")
 check("khaosat KHONG depends_on (up khaosat khong keo theo postgres/redis)", "depends_on" not in ks)

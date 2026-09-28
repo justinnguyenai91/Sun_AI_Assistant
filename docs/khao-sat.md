@@ -22,7 +22,7 @@ KHAOSAT_ADMIN_TOKEN=<chuỗi ngẫu nhiên dài, ví dụ: python3 -c "import se
 
 - `sun_postgres:5432` là tên container trong mạng nội bộ của compose (`-p sun`) — **không** mở thêm cổng DB nào.
 - `KHAOSAT_ADMIN_TOKEN` chỉ nằm trong file này trên server 113. Ai có token là tải được toàn bộ câu trả lời (tên người trả lời có trong file xuất) → không dán vào chat/Zalo/BACKLOG, không đưa vào link.
-- Thiếu file này thì mọi lệnh `docker compose` của project `sun` đều báo lỗi `env file ... not found` (giống `.env.dw`) → tạo file **trước** khi gộp nhánh B47 lên thư mục chạy thật.
+- Compose khai `required: false` cho file này: thiếu file thì các lệnh `docker compose` khác (deploy `sun_backend`...) vẫn chạy bình thường; riêng `sun_khaosat` vẫn lên nhưng không có cấu hình (xem dòng dưới).
 - Thiếu `KHAOSAT_DATABASE_URL`: API chạy, `/health` vẫn OK nhưng mọi đường cần DB trả 503. Thiếu `KHAOSAT_ADMIN_TOKEN`: `/xuat.*` trả 503 (không bao giờ mở tự do).
 
 ## 2. Build và chạy
