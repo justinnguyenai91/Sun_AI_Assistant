@@ -4882,8 +4882,10 @@ def _check_kg_defect(db: str, stats) -> list:
         (van co loi_hien_tuong / loi_linh_kien);
       * gop (level x thang x chuyen): chuyen cua dong loi (fact_defect.line_id, khi noi duoc) vs chuyen cua NOI GHI
         (tram -> cong doan -> chuyen theo canh 'chua'). Chu san pham 28/09 chot loi tinh theo TRAM va core_30 (B38c)
-        da lay chuyen theo tram -> so dong lech chuyen hoac so nhom lech hai chieu khac 0 la SAI. Dong ma graph khong
-        cho ra chuyen (tram / cong doan khong noi toi chuyen: core_30 giu chuyen cua dong) khong so, chi dem + log.
+        da lay chuyen theo tram -> CHI dong co noi ghi la tram ma graph cho ra chuyen duoc so: so dong lech chuyen
+        hoac so nhom lech hai chieu khac 0 la SAI. Noi ghi la cong doan / chuyen (khong tram, hoac tram khong noi duoc:
+        core_30 giu chuyen cua dong — dung luat, du cong doan cua dong thuoc chuyen khac) va tram khong noi toi chuyen
+        thi khong so, chi dem + log (nhu truoc B38c).
     stats kg_defect = {auto, other, no_date, no_place, no_po, ok, line_mismatch, ml_diff (a, b)}."""
     ok = _kg_sub(_KG_DEFECT_OK, "d")
     lvl = "(d.level = 'part' OR d.input_type = 'MANUAL')"
@@ -4908,26 +4910,32 @@ def _check_kg_defect(db: str, stats) -> list:
                   "g AS (SELECT f.*, CASE f.pt WHEN 'line' THEN f.pi WHEN 'process' THEN l1.l ELSE l2.l END AS pl "
                   "FROM f LEFT JOIN lp l1 ON f.pt = 'process' AND l1.p = f.pi "
                   "LEFT JOIN pw ON f.pt = 'work_station' AND pw.w = f.pi LEFT JOIN lp l2 ON l2.p = pw.p), "
-                  "x AS (SELECT level, m, fl AS l, count(*) AS n FROM g WHERE pl IS NOT NULL GROUP BY 1, 2, 3), "
-                  "y AS (SELECT level, m, pl AS l, count(*) AS n FROM g WHERE pl IS NOT NULL GROUP BY 1, 2, 3) "
-                  "SELECT 'n|' || (SELECT count(*) FROM g WHERE fl <> pl) || '|' || "
+                  # c: dong duoc so (noi ghi la tram, graph cho ra chuyen) — core_30 chi doi chuyen theo TRAM
+                  "c AS (SELECT * FROM g WHERE pt = 'work_station' AND pl IS NOT NULL), "
+                  "x AS (SELECT level, m, fl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3), "
+                  "y AS (SELECT level, m, pl AS l, count(*) AS n FROM c GROUP BY 1, 2, 3) "
+                  "SELECT 'n|' || (SELECT count(*) FROM c WHERE fl <> pl) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM x EXCEPT ALL SELECT * FROM y) a) || '|' || "
                   "(SELECT count(*) FROM (SELECT * FROM y EXCEPT ALL SELECT * FROM x) b) || '|' || "
-                  "(SELECT count(*) FROM g WHERE pl IS NULL) "
-                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM g "
+                  "(SELECT count(*) FROM g WHERE pl IS NULL) || '|' || "
+                  "(SELECT count(*) FROM g WHERE pt <> 'work_station' AND fl <> pl) "
+                  "UNION ALL (SELECT 'a|' || concat_ws(':', source_table, src_id, level, fl, pt, pi, pl) FROM c "
                   "WHERE fl <> pl ORDER BY 1 LIMIT {k})"
                   .format(pt=pt, pi=pi, ok=ok, s=SCHEMA, t=DEFECT_TABLE, te=KG_EDGE_TABLE, k=STOCK_KEY_SHOW), db)
     except CoreError as e:
         # B38c: phep so chuyen gio la luat SAI -> khong chay duoc thi khong duoc coi la dat
         return ["%s: khong so duoc chuyen dong loi voi graph (%s)" % (KG_EDGE_TABLE, str(e)[-200:])]
     head = [x for x in m if x.startswith("n|")][0].split("|")[1:]
-    mis, ma, mb, n_nl = (int(x) for x in head)
+    mis, ma, mb, n_nl, n_np = (int(x) for x in head)
     log.info("  %s.%s loi -> graph: %d dong thanh canh; KHONG canh: thanh pham AUTO %d, thanh pham input_type khac %d "
              "(luat B04c), ngay NULL %d, khong noi ghi noi duoc %d; khong PO noi duoc (khong po_co_loi) %d",
              SCHEMA, KG_EDGE_TABLE, n_ok, auto, other, no_date, no_place, no_po)
     if n_nl:
         log.info("  %s.%s loi: %d dong co noi ghi ma graph khong cho ra chuyen (tram / cong doan khong noi toi chuyen) "
                  "— khong so chuyen", SCHEMA, KG_EDGE_TABLE, n_nl)
+    if n_np:
+        log.warning("  %s.%s loi: %d dong noi ghi la cong doan / chuyen (khong tram noi duoc) co chuyen tren dong KHAC "
+                    "chuyen cua cong doan — core_30 giu chuyen cua dong, chi log", SCHEMA, KG_EDGE_TABLE, n_np)
     errs = []
     if mis or ma or mb:
         errs.append("%s: %d dong fact_defect co chuyen KHAC chuyen cua noi ghi loi trong graph (luat B38c: loi theo "
