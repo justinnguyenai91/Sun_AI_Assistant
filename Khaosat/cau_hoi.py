@@ -2,8 +2,8 @@
 """Nap va kiem bo cau hoi khao sat (B44).
 
   load(path=None)                  -> dict tu cau-hoi.yaml (yaml.safe_load)
-  validate(data, doc_codes=None)   -> list loi (rong = dat); doc_codes lay tu codes_from_doc()
-  check_raw(text)                  -> list loi cua van ban YAML (anchor/alias)
+  validate(data, doc_codes=None)   -> list loi (rong = dat), khong bao gio nem; doc_codes tu codes_from_doc()
+  check_raw(text)                  -> list loi cua van ban YAML (YAML hong, anchor/alias, khoa trung)
   count_for(job_title, level, product, data=None) -> (so cau, so giay) nguoi do phai tra loi
   codes_from_doc(path=None)        -> {"SX": ["SX-01", ...], ...} doc tu docs/cau-hoi-theo-vai-tro.md
 
@@ -37,6 +37,10 @@ OPTIONS_FROM = ("need3_da_hien",)
 
 _CODE_RX = re.compile(r"^\| ([A-Z]{2}-\d{2}) \|", re.M)
 _SOURCE_RX = re.compile(r"^[A-Z]{2}-\d{2}$")
+# id cau / lua chon la khoa luu tru cua B46: gioi han ky tu de dau ngoac kep sot, dau cach, chu co dau
+# khong lot vao khoa (dung fullmatch: "$" cua re con khop truoc "\n" cuoi)
+_QID_RX = re.compile(r"K[124]-[A-Z0-9-]+")
+_OID_RX = re.compile(r"[a-z0-9_]+")
 
 
 def load(path=None):
@@ -72,9 +76,11 @@ def check_raw(text):
             keys = {}
             for k, v in node.value:
                 if isinstance(k, yaml.ScalarNode):
-                    if k.value in keys:
+                    # so theo (tag, value): `1:` (int) va `'1':` (str) la hai khoa khac nhau sau safe_load
+                    kk = (k.tag, k.value)
+                    if kk in keys:
                         loi.append("khoa trung '%s' (dong %d)" % (k.value, k.start_mark.line + 1))
-                    keys[k.value] = True
+                    keys[kk] = True
                 stack += [k, v]
         elif isinstance(node, yaml.SequenceNode):
             stack += list(node.value)
@@ -147,6 +153,9 @@ def _check_langs(obj, where, loi):
         elif unicodedata.normalize("NFC", v) != v:
             # go tren Mac / dan tu PDF hay ra NFD: nhin giong het nhung so chuoi, tim kiem, thong ke deu lech
             loi.append("%s: '%s' khong o dang NFC" % (where, lang))
+        elif v.startswith('"') or v.endswith('"') or v.count('"') % 2:
+            # sua tay mat mot dau ngoac kep: YAML van nap (chuoi tran) nhung nguoi dung thay dau " thua
+            loi.append("%s: '%s' co dau \" le / o dau-cuoi (quen ngoac kep?)" % (where, lang))
     # ko la ban may dich: phai khai ro con nhap hay da duyet, khong duoc lang im
     if not isinstance(obj.get("ko_draft"), bool):
         loi.append("%s: thieu ko_draft (true/false)" % where)
@@ -172,109 +181,151 @@ def _check_labels(items, where, loi):
     return ids
 
 
+def _an_toan(loi, phan, fn, *args):
+    """Luoi an toan: validate KHONG BAO GIO nem. Chu SP go sai kieu o cho chua luong truoc thi van ra
+    mot dong loi doc duoc thay vi traceback (va cac phan kiem khac van chay)."""
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001
+        loi.append("cau truc YAML sai o %s: %s: %s" % (phan, type(e).__name__, e))
+        return None
+
+
 def validate(data, doc_codes=None):
-    loi = []
     if not isinstance(data, dict):
         return ["file khong phai mapping YAML"]
-    meta = data.get("meta")
-    if not isinstance(meta, dict):
+    if not isinstance(data.get("meta"), dict):
         return ["thieu meta"]
-    if list(meta.get("langs") or []) != list(LANGS):
+    loi = []
+    ctx = {"products": [], "levels": [], "titles": [], "blocks": [], "types": {}, "source_roles": {}}
+    _an_toan(loi, "meta", _v_meta, data["meta"], ctx, loi)
+    qs = data.get("questions")
+    if not isinstance(qs, list) or not qs:
+        return loi + ["questions rong"]
+    _an_toan(loi, "questions", _v_questions, qs, ctx, loi)
+    if doc_codes is not None:
+        r = _an_toan(loi, "doi chieu tai lieu vai tro", _check_doc, qs, doc_codes, ctx["source_roles"])
+        loi += r or []
+    r = _an_toan(loi, "dem so cau / giay", _check_combos, data, ctx["titles"], ctx["levels"], ctx["products"])
+    loi += r or []
+    return loi
+
+
+def _v_meta(meta, ctx, loi):
+    langs = meta.get("langs")
+    if not isinstance(langs, list) or langs != list(LANGS):
         loi.append("meta.langs phai la %s" % list(LANGS))
-    products = _check_labels(meta.get("products"), "products", loi)
-    levels = _check_labels(meta.get("levels"), "levels", loi)
+    ctx["products"] = _check_labels(meta.get("products"), "products", loi)
+    ctx["levels"] = _check_labels(meta.get("levels"), "levels", loi)
     _check_labels(meta.get("factories"), "factories", loi)
-    titles = _check_labels(meta.get("job_titles"), "job_titles", loi)
-    blocks = _check_labels(meta.get("blocks"), "blocks", loi)
-    if DIRECTOR not in levels:
+    ctx["titles"] = titles = _check_labels(meta.get("job_titles"), "job_titles", loi)
+    ctx["blocks"] = _check_labels(meta.get("blocks"), "blocks", loi)
+    if DIRECTOR not in ctx["levels"]:
         loi.append("meta.levels thieu %s (luat loc GD dua vao no)" % DIRECTOR)
-    for b in blocks:
+    for b in ctx["blocks"]:
         if b in KHOI_CAM:
             loi.append("meta.blocks: co khoi %s" % b)
 
     types = meta.get("answer_types")
     if not isinstance(types, dict) or not types:
-        loi.append("meta.answer_types rong")
+        loi.append("meta.answer_types rong hoac khong phai mapping")
         types = {}
+    ctx["types"] = types
     for t, spec in types.items():
         if not isinstance(spec, dict) or not _so_duong(spec.get("seconds")):
             loi.append("meta.answer_types.%s: seconds phai la so nguyen > 0" % t)
-    need3 = types.get("need3") or {}
-    _check_options(need3.get("options"), "meta.answer_types.need3", loi)
+    need3 = types.get("need3")
+    _check_options(need3.get("options") if isinstance(need3, dict) else None, "meta.answer_types.need3", loi)
 
-    source_roles = meta.get("source_roles") or {}
-    for pre, rs in source_roles.items():
-        for r in rs or []:
+    sr = meta.get("source_roles")
+    if not isinstance(sr, dict):
+        loi.append("meta.source_roles phai la mapping NHOM: [vai tro, ...] (%r)" % (sr,))
+        sr = {}
+    sach = {}
+    for pre, rs in sr.items():
+        if not isinstance(rs, list):
+            loi.append("meta.source_roles.%s phai la danh sach (%r)" % (pre, rs))
+            continue
+        sach[pre] = rs
+        for r in rs:
             if r not in titles:
                 loi.append("meta.source_roles.%s: vai tro la '%s'" % (pre, r))
+    ctx["source_roles"] = sach
 
-    qs = data.get("questions")
-    if not isinstance(qs, list) or not qs:
-        return loi + ["questions rong"]
+
+def _v_questions(qs, ctx, loi):
     ids = []
     sources = []
     for i, q in enumerate(qs):
         if not isinstance(q, dict):
             loi.append("questions[%d]: khong phai mapping" % i)
             continue
-        qid = q.get("id")
-        w = "cau %s" % (qid or "#%d" % i)
-        if not qid:
-            loi.append("%s: thieu id" % w)
-        elif not isinstance(qid, str):
-            # B46 luu cau tra loi theo id dang chuoi; id: 7 va id: "7" se thanh hai cau khac nhau
-            loi.append("%s: id phai la chuoi (%r)" % (w, qid))
-        else:
-            ids.append(qid)
-        _check_langs(q, w, loi)
-        if q.get("block") in KHOI_CAM:
-            loi.append("%s: thuoc khoi %s (khong hoi cho chatbox_ai)" % (w, q.get("block")))
-        elif q.get("block") not in blocks:
-            loi.append("%s: block la %r" % (w, q.get("block")))
-        if q.get("product") not in products:
-            loi.append("%s: product la %r" % (w, q.get("product")))
-        t = q.get("type")
-        if not isinstance(t, str) or t not in types:
-            loi.append("%s: type la %r" % (w, t))
-            t = None
-        if t == "pick3" and q.get("options_from") not in OPTIONS_FROM:
-            loi.append("%s: options_from la %r (can mot trong %s)" % (w, q.get("options_from"), list(OPTIONS_FROM)))
-        roles = q.get("roles")
-        if not isinstance(roles, list) or not roles:
-            loi.append("%s: thieu roles" % w)
-            roles = []
-        for r in roles + list(q.get("roles_director") or []):
-            if r != "*" and r not in titles:
-                loi.append("%s: vai tro la '%s'" % (w, r))
-        lv = q.get("levels")
-        if not isinstance(lv, list) or not lv:
-            loi.append("%s: thieu levels" % w)
-            lv = []
-        for x in lv:
-            if x not in levels:
-                loi.append("%s: level la '%s'" % (w, x))
-        if q.get("repeat_for") is not None:
-            if not isinstance(q["repeat_for"], str) or q["repeat_for"] not in REPEAT:
-                loi.append("%s: repeat_for la %r" % (w, q["repeat_for"]))
-            if t != "current_state":
-                loi.append("%s: repeat_for chi dung cho current_state" % w)
-        if t in TYPES_CO_OPTIONS:
-            _check_options(q.get("options"), w, loi)
-        if t == "need3":
-            src = q.get("source")
-            if not isinstance(src, str) or not _SOURCE_RX.match(src):
-                loi.append("%s: need3 thieu source dang XX-NN" % w)
-            else:
-                sources.append(src)
+        w = "cau %s" % (q.get("id") or "#%d" % i)
+        # tung cau mot luoi: mot cau go hong khong che mat loi cua cac cau sau
+        _an_toan(loi, w, _v_question, q, i, w, ctx, loi, ids, sources)
     for d in sorted({i for i in ids if ids.count(i) > 1}, key=str):
         loi.append("id trung: %s" % d)
     for d in sorted({s for s in sources if sources.count(s) > 1}):
         loi.append("source trung: %s" % d)
 
-    if doc_codes is not None:
-        loi += _check_doc(qs, doc_codes, source_roles)
-    loi += _check_combos(data, titles, levels, products)
-    return loi
+
+def _v_question(q, i, w, ctx, loi, ids, sources):
+    types, titles, levels = ctx["types"], ctx["titles"], ctx["levels"]
+    qid = q.get("id")
+    if not qid:
+        loi.append("%s: thieu id" % w)
+    elif not isinstance(qid, str):
+        # B46 luu cau tra loi theo id dang chuoi; id: 7 va id: "7" se thanh hai cau khac nhau
+        loi.append("%s: id phai la chuoi (%r)" % (w, qid))
+    else:
+        if not _QID_RX.fullmatch(qid):
+            loi.append("%s: id phai dang K1-/K2-/K4- + chu hoa, so, '-' (%r)" % (w, qid))
+        ids.append(qid)
+    _check_langs(q, w, loi)
+    if q.get("block") in KHOI_CAM:
+        loi.append("%s: thuoc khoi %s (khong hoi cho chatbox_ai)" % (w, q.get("block")))
+    elif q.get("block") not in ctx["blocks"]:
+        loi.append("%s: block la %r" % (w, q.get("block")))
+    if q.get("product") not in ctx["products"]:
+        loi.append("%s: product la %r" % (w, q.get("product")))
+    t = q.get("type")
+    if not isinstance(t, str) or t not in types:
+        loi.append("%s: type la %r" % (w, t))
+        t = None
+    if t == "pick3" and q.get("options_from") not in OPTIONS_FROM:
+        loi.append("%s: options_from la %r (can mot trong %s)" % (w, q.get("options_from"), list(OPTIONS_FROM)))
+    roles = q.get("roles")
+    if not isinstance(roles, list) or not roles:
+        loi.append("%s: thieu roles" % w)
+        roles = []
+    rd = q.get("roles_director")
+    if rd is not None and not isinstance(rd, list):
+        # roles_director: "*" (quen ngoac vuong) thi visible() coi la rong -> Director mat cau ma khong ai biet
+        loi.append("%s: roles_director phai la danh sach (%r)" % (w, rd))
+        rd = []
+    for r in roles + (rd or []):
+        if r != "*" and r not in titles:
+            loi.append("%s: vai tro la '%s'" % (w, r))
+    lv = q.get("levels")
+    if not isinstance(lv, list) or not lv:
+        loi.append("%s: thieu levels" % w)
+        lv = []
+    for x in lv:
+        if x not in levels:
+            loi.append("%s: level la '%s'" % (w, x))
+    if q.get("repeat_for") is not None:
+        if not isinstance(q["repeat_for"], str) or q["repeat_for"] not in REPEAT:
+            loi.append("%s: repeat_for la %r" % (w, q["repeat_for"]))
+        if t != "current_state":
+            loi.append("%s: repeat_for chi dung cho current_state" % w)
+    if t in TYPES_CO_OPTIONS:
+        _check_options(q.get("options"), w, loi)
+    if t == "need3":
+        src = q.get("source")
+        if not isinstance(src, str) or not _SOURCE_RX.fullmatch(src):
+            loi.append("%s: need3 thieu source dang XX-NN" % w)
+        else:
+            sources.append(src)
 
 
 def _check_options(opts, where, loi):
@@ -290,6 +341,8 @@ def _check_options(opts, where, loi):
         if not isinstance(o["id"], str):
             loi.append("%s: lua chon #%d id phai la chuoi (%r)" % (where, j, o["id"]))
             continue
+        if not _OID_RX.fullmatch(o["id"]):
+            loi.append("%s: lua chon id phai la a-z, 0-9, '_' (%r)" % (where, o["id"]))
         oids.append(o["id"])
         _check_langs(o, "%s / lua chon %s" % (where, o["id"]), loi)
         # hai lua chon cung nhan: nguoi tra loi khong phan biet duoc, thong ke chia doi mot y
@@ -308,24 +361,27 @@ def _check_options(opts, where, loi):
 def _check_doc(qs, doc_codes, source_roles):
     """Khoi 2 cua moi vai tro phai co DU cac ma trong tai lieu vai tro, gan dung vai tro."""
     loi = []
-    need = [q for q in qs if isinstance(q, dict) and q.get("type") == "need3"]
+    if not isinstance(source_roles, dict):
+        source_roles = {}
+    need = [q for q in qs if isinstance(q, dict) and q.get("type") == "need3"
+            and isinstance(q.get("source"), str)]
     for pre, codes in sorted(doc_codes.items()):
         want_roles = source_roles.get(pre)
-        if not want_roles:
+        if not isinstance(want_roles, list) or not want_roles:
             loi.append("meta.source_roles thieu nhom %s" % pre)
             continue
-        got = {q.get("source"): q for q in need if str(q.get("source", "")).startswith(pre + "-")}
+        got = {q["source"]: q for q in need if q["source"].startswith(pre + "-")}
         for c in codes:
             if c not in got:
                 loi.append("khoi 2 thieu %s" % c)
             else:
-                thieu = [r for r in want_roles if r not in (got[c].get("roles") or [])]
+                thieu = [r for r in want_roles if r not in _list(got[c].get("roles"))]
                 if thieu:
                     loi.append("%s: thieu vai tro %s" % (c, ", ".join(thieu)))
         for c in sorted(set(got) - set(codes)):
             loi.append("khoi 2 co %s nhung tai lieu vai tro khong co" % c)
     for q in need:
-        pre = str(q.get("source", ""))[:2]
+        pre = q["source"][:2]
         if pre and pre not in doc_codes:
             loi.append("cau %s: nhom %s khong co trong tai lieu vai tro" % (q.get("id"), pre))
     return loi

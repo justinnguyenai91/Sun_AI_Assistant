@@ -137,7 +137,7 @@ _bat("ma khong co trong tai lieu", lambda d: _q(d, "K2-SX-12").update(source="SX
 
 def _them(d, k, typ, role="Line Leader", level="Staff"):
     for i in range(k):
-        d["questions"].append({"id": "X-%s-%d" % (typ, i), "block": 4, "product": PRODUCT, "type": typ,
+        d["questions"].append({"id": "K4-X-%s-%d" % (typ.upper(), i), "block": 4, "product": PRODUCT, "type": typ,
                                "roles": [role], "levels": [level], "vi": "x", "en": "x", "ko": "x",
                                "ko_draft": True})
 
@@ -307,6 +307,95 @@ check("khoa trung bao dung ten khoa va dong",
       any(_re.fullmatch(r"khoa trung 'vi' \(dong \d+\)", x) for x in ch.check_raw(_dk)))
 check("khoa trung o meta cung bi bat",
       any("khoa trung 'langs'" in x for x in ch.check_raw(RAW.replace("  version: 1\n", "  version: 1\n  langs: []\n", 1))))
+
+# ============================================================================ 5. tester vong 2 — thu pha
+# (a) go sai kieu o meta / roles_director: validate khong duoc nem
+_an_toan("roles_director la so", lambda d: _q(d, "K2-GD-01").update(roles_director=5), "roles_director")
+_an_toan("meta.langs la so", lambda d: d["meta"].update(langs=3), "meta.langs phai la")
+_an_toan("meta.source_roles la list", lambda d: d["meta"].update(source_roles=["SX"]), "source_roles")
+_an_toan("meta.source_roles.SX la so", lambda d: d["meta"]["source_roles"].update(SX=5), "source_roles")
+_an_toan("answer_types.need3 la list", lambda d: d["meta"]["answer_types"].update(need3=[10]),
+         "meta.answer_types.need3: seconds phai la so nguyen > 0")
+_an_toan("answer_types.need3 la chuoi", lambda d: d["meta"]["answer_types"].update(need3="10"),
+         "meta.answer_types.need3: seconds phai la so nguyen > 0")
+# (b) roles_director: "*" (quen ngoac vuong) — validate lot (list("*") == ["*"]) nhung visible() coi la rong
+#     -> Director cua 8 vai tro mat K2-GD-01 ma khong ai biet
+_an_toan("roles_director chuoi '*'", lambda d: _q(d, "K2-GD-01").update(roles_director="*"),
+         "cau K2-GD-01: roles_director")
+_an_toan("roles_director chuoi vai tro", lambda d: _q(d, "K2-GD-01").update(roles_director="Plant Manager"),
+         "cau K2-GD-01: roles_director")
+_d = copy.deepcopy(DATA)
+_q(_d, "K2-GD-01")["roles_director"] = "*"
+check("roles_director '*' chuoi: validate va count_for phai nhat quan (validate %s, Line Leader/Director %s -> %s)"
+      % (ch.validate(_d, DOC)[:1], ch.count_for("Line Leader", "Director", PRODUCT, DATA),
+         ch.count_for("Line Leader", "Director", PRODUCT, _d)),
+      bool(ch.validate(_d, DOC)) or ch.count_for("Line Leader", "Director", PRODUCT, _d)
+      == ch.count_for("Line Leader", "Director", PRODUCT, DATA))
+
+
+# (c) sua tay van ban YAML hay gap: phai co loi (check_raw hoac validate), khong lot im
+def _sua_tay(ten, cu, moi, can=None):
+    check("sua tay %s: chuoi goc co trong file" % ten, cu in RAW)
+    t = RAW.replace(cu, moi, 1)
+    loi = ch.check_raw(t)
+    if not any("YAML hong" in x for x in loi):
+        try:
+            loi = loi + ch.validate(_yaml.safe_load(t), DOC)
+        except Exception as e:  # noqa: BLE001
+            check("sua tay %s: validate nem %s" % (ten, type(e).__name__), False)
+            return
+    check("sua tay %s: bi bat%s (loi: %s)" % (ten, " '%s'" % can if can else "", [x[:80] for x in loi[:2]]),
+          bool(loi) and (can is None or any(can in x for x in loi)))
+
+
+_SX03_EN = '    en: "Which production order is my line running now, and how many units are left to finish it?"'
+_SX03_KO = '몇 개 남았나요?"\n    ko_draft: true'
+_sua_tay("mat ngoac kep cuoi vi", 'bao nhiêu con nữa thì xong?"', "bao nhiêu con nữa thì xong?", "YAML hong")
+_sua_tay("mat ngoac kep trong roles", '["Line Leader", "Production Supervisor"]\n    levels: ["Staff", "Supervisor", '
+         '"Manager"]\n    vi: "Chuyền tôi', '["Line Leader", "Production Supervisor]\n    levels: ["Staff", '
+         '"Supervisor", "Manager"]\n    vi: "Chuyền tôi', "YAML hong")
+_sua_tay("en thut thieu 1", _SX03_EN, _SX03_EN[1:], "YAML hong")
+_sua_tay("en thut thua 1", _SX03_EN, " " + _SX03_EN, "YAML hong")
+_sua_tay("ko_draft thut thua 1", _SX03_KO, _SX03_KO.replace("\n    ", "\n     "), "YAML hong")
+_sua_tay("lua chon en thut thieu 1", '        en: "The AI gives wrong numbers"', '       en: "The AI gives wrong numbers"',
+         "YAML hong")
+_sua_tay("lua chon mat dong ko", '        ko: "AI가 틀린 수치를 답함"\n', "", "lua chon sai_so: thieu/rong 'ko'")
+_sua_tay("lua chon ko: (rong)", '        ko: "AI가 틀린 수치를 답함"', "        ko:", "lua chon sai_so: thieu/rong 'ko'")
+_sua_tay("roles [*] khong ngoac kep", 'roles: ["*"]', "roles: [*]", "YAML hong")
+_sua_tay("en: No khong ngoac (thanh false)", _SX03_EN, "    en: No", "cau K2-SX-03: thieu/rong 'en'")
+_sua_tay("xoa dau '-' truoc id (nhap 2 cau)", '  - id: "K2-SX-03"', '    id: "K2-SX-03"', "khoa trung 'id'")
+_sua_tay("block: \"2\" (chuoi)", '  - id: "K2-SX-03"\n    block: 2', '  - id: "K2-SX-03"\n    block: "2"',
+         "cau K2-SX-03: block la '2'")
+# mat MOT ngoac kep o id -> id thanh 'K2-SX-03"' (dinh dau ngoac) ma validate 0 loi: B46 mat khop du lieu cu
+_sua_tay("mat ngoac kep dau id", '  - id: "K2-SX-03"', '  - id: K2-SX-03"', "K2-SX-03")
+# mat ngoac kep dau vi -> nguoi dung thay dau " thua cuoi cau
+_sua_tay("mat ngoac kep dau vi", '    vi: "Chuyền tôi đang chạy', "    vi: Chuyền tôi đang chạy", "K2-SX-03")
+
+# vong 3 (coder): id theo mau, dau ngoac kep, khoa theo tag, luoi an toan
+_an_toan("id cau sai mau", lambda d: _q(d, "K2-SX-02").update(id="k2-sx-02"), "id phai dang K1-/K2-/K4-")
+_an_toan("id cau khoi 3", lambda d: _q(d, "K2-SX-02").update(id="K3-SX-02"), "id phai dang K1-/K2-/K4-")
+_an_toan("id cau co xuong dong cuoi", lambda d: _q(d, "K2-SX-02").update(id="K2-SX-02\n"), "id phai dang")
+_an_toan("id lua chon chu hoa", lambda d: _q(d, "K4-LO-NGAI")["options"][0].update(id="Sai_so"),
+         "lua chon id phai la a-z, 0-9, '_' ('Sai_so')")
+_an_toan("id lua chon co dau", lambda d: _q(d, "K4-LO-NGAI")["options"][0].update(id="sai_số"),
+         "lua chon id phai la a-z")
+_an_toan("en ngoac kep le giua cau", lambda d: _q(d, "K4-GOP-Y").update(en='Any "other comments'),
+         "cau K4-GOP-Y: 'en' co dau \" le")
+_d = copy.deepcopy(DATA)
+_q(_d, "K4-GOP-Y")["en"] = 'Say "hi" to Sun'
+check("ngoac kep chan giua cau: khong loi", ch.validate(_d, DOC) == [])
+check("khoa 1 va '1' khac nhau: khong bao trung", ch.check_raw("a:\n  1: x\n  '1': y\n") == [])
+check("khoa 'a' va a: trung", any("khoa trung 'a'" in x for x in ch.check_raw("m:\n  a: 1\n  'a': 2\n")))
+_goc = ch._check_labels
+try:
+    def _no(*a):
+        raise RuntimeError("gia lap")
+    ch._check_labels = _no
+    _l = ch.validate(copy.deepcopy(DATA), DOC)
+    check("luoi an toan: loi bat ngo -> 'cau truc YAML sai o meta' (%s)" % _l[:1],
+          any(x.startswith("cau truc YAML sai o meta: RuntimeError: gia lap") for x in _l))
+finally:
+    ch._check_labels = _goc
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
