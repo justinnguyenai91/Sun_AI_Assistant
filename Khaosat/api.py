@@ -5,8 +5,16 @@ Chay (B47):  uvicorn Khaosat.api:app --host 0.0.0.0 --port 18082   (tu thu muc g
 Env:
   KHAOSAT_DATABASE_URL  postgresql://user:pass@sun_postgres:5432/<db>  (thieu -> cac duong can DB tra 503)
   KHAOSAT_ADMIN_TOKEN   token quan tri cho /xuat.csv, /xuat.json (thieu -> 503, khong bao gio mo tu do)
-  KHAOSAT_RATE_LIMIT    so request / phut / IP cho moi duong tru /health (mac dinh 300). Luu y: sau reverse proxy
-                        moi nguoi chung mot IP -> day la tran tong, khong phai tung nguoi.
+  KHAOSAT_RATE_LIMIT    so request / phut / IP cho moi duong tru /health (mac dinh 300).
+  KHAOSAT_DIST          thu muc ban build giao dien (mac dinh <goc repo>/Frontend/dist-khaosat); khong co thu muc
+                        -> chi phuc vu API (chay dev bang vite proxy van duoc)
+  FORWARDED_ALLOW_IPS   (cua uvicorn, khong phai cua app) IP reverse proxy duoc tin X-Forwarded-For.
+IP cho gioi han tan suat (B45d): giu get_remote_address = request.client. uvicorn (--proxy-headers bat mac dinh) chi
+thay request.client bang X-Forwarded-For khi ket noi den tu IP trong FORWARDED_ALLOW_IPS (mac dinh 127.0.0.1). Truy
+cap thang cong 18082 -> IP that cua nguoi goi. Sau nginx-reverse-proxy ma KHONG dat FORWARDED_ALLOW_IPS = IP proxy
+-> moi nguoi chung IP proxy, KHAOSAT_RATE_LIMIT thanh tran tong. KHONG dat "*": cong 18082 mo thang ra ngoai, ai cung
+tu go X-Forwarded-For duoc de ne gioi han.
+Log truy cap uvicorn bo query string (B46b): GET /tra-loi?k=...&token=... khong de token / link_key nam trong log.
 cau-hoi.yaml nap MOT lan luc import + validate; YAML loi -> RuntimeError, uvicorn khong len (khong phuc vu bo cau hoi
 hong nua voi).
 
@@ -66,7 +74,7 @@ GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
   * Build: `npm ci && npm run build:khaosat` trong Frontend/ (vite.khaosat.config.js). Dockerfile cua container khao
     sat can mot stage node chay dung lenh nay roi COPY Frontend/dist-khaosat vao image; KHONG dung chung
     `npm run build` / dist cua sun_frontend.
-  * Phuc vu: mount StaticFiles(directory=".../dist-khaosat", html=True) SAU khi dang ky moi route API tren
+  * Phuc vu (B47, tao_app): mount StaticFiles(directory=".../dist-khaosat", html=True) SAU khi dang ky moi route API
     (app.mount("/", ...) dat truoc se nuot /cau-hoi, /tra-loi ...). Giao dien goi API bang duong dan TUONG DOI
     ("cau-hoi?..."), tai san cung tuong doi (base './') -> chay duoc ca o goc lan sau reverse proxy /khaosat/.
   * Link gui nguoi tra loi: <goc>/?k=<link_key>. Token chi nam trong localStorage cua may do, khong nam tren URL.
@@ -74,6 +82,7 @@ GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
 import csv
 import hmac
 import io
+import logging
 import os
 import unicodedata
 from typing import Any
@@ -84,6 +93,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -94,6 +104,8 @@ from Khaosat import db
 
 ENV_ADMIN = "KHAOSAT_ADMIN_TOKEN"
 ENV_RATE = "KHAOSAT_RATE_LIMIT"
+ENV_DIST = "KHAOSAT_DIST"
+DIST_MAC_DINH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Frontend", "dist-khaosat")
 RATE_MAC_DINH = 300
 MAX_TEXT = 2000
 MAX_NAME = 200
@@ -106,6 +118,27 @@ _TRONG_KHONG_CF = frozenset("ㅤᅟᅠﾠ⠀")
 # Body lon nhat: cau dai nhat la text 2000 ky tu (<= ~24 KB sau khi JSON escape emoji) -> 64 KB du rong;
 # chan som thay vi de pydantic parse list 100k phan tu / chuoi 1 MB
 MAX_BODY = 64 * 1024
+
+
+class BoQueryLog(logging.Filter):
+    """uvicorn.access ghi '%s - "%s %s HTTP/%s" %d' voi args[2] = duong dan KEM query -> token nguoi tra loi
+    (GET /tra-loi?token=) va link_key nam trong log, ai doc duoc `docker logs` la lam tiep / sua bai nguoi khac.
+    Cat query o args, giu nguyen duong dan + ma trang thai de van doc log duoc."""
+
+    def filter(self, record):
+        a = record.args
+        if isinstance(a, tuple) and len(a) >= 3 and isinstance(a[2], str) and "?" in a[2]:
+            record.args = a[:2] + (a[2].split("?", 1)[0],) + a[3:]
+        return True
+
+
+def gan_loc_log():
+    """Gan BoQueryLog vao logger uvicorn.access (mot lan). Filter gan tren logger nen dictConfig cua uvicorn (chi
+    thay handler) khong go mat."""
+    lg = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, BoQueryLog) for f in lg.filters):
+        lg.addFilter(BoQueryLog())
+    return lg
 
 
 class GioiHanBody:
@@ -286,8 +319,9 @@ def doc_gia_tri(q, value_num, value_text):
     return value_text
 
 
-def tao_app(data=None, dsn=None, rate_limit=None):
-    """data/dsn/rate_limit chi truyen trong test; khi chay that lay tu cau-hoi.yaml / env."""
+def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
+    """data/dsn/rate_limit/dist chi truyen trong test; khi chay that lay tu cau-hoi.yaml / env."""
+    gan_loc_log()
     if data is None:
         data = _nap_yaml()
     # Khong doi chieu docs/cau-hoi-theo-vai-tro.md o day: container B47 khong co docs/, test_khaosat_yaml da doi chieu
@@ -494,6 +528,11 @@ def tao_app(data=None, dsn=None, rate_limit=None):
         rows = _rows(round_id)
         return {"so_dong": len(rows), "rows": jsonable_encoder(rows)}
 
+    # Mount SAU moi route: mount "/" khop moi duong, dat truoc thi nuot /cau-hoi, /tra-loi... thanh 404 file tinh.
+    # Duong khong co file -> 404 (html=True chi tra index.html cho "/" va thu muc, khong gia lam SPA fallback).
+    dist = dist or os.environ.get(ENV_DIST, "").strip() or DIST_MAC_DINH
+    if os.path.isdir(dist):
+        app.mount("/", StaticFiles(directory=dist, html=True), name="giao-dien")
     return app
 
 

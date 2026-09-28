@@ -92,6 +92,14 @@ check("App.jsx: API goi bang duong dan tuong doi (khong goi('/...') / fetch('/..
 check("App.jsx: dung du 4 duong API", all(x in _app for x in ("danh-muc?", "cau-hoi?", "'nguoi-tra-loi'", "'tra-loi'")))
 check("App.jsx: token khong dat len URL trang (khong history/location.href)",
       "history.replaceState" not in _app and "history.pushState" not in _app and "location.href" not in _app)
+# B46b: loi than thien theo ma, khong hien `detail` tho cua server; state loi chi giu khoa chu.json
+check("B46b: chu.json bo khoa dang_luu (khong dung)", all("dang_luu" not in CHU[lg] for lg in LANGS))
+check("B46b: chu.json co loi_qua_nhanh (429) + loi_may_chu (5xx)",
+      all({"loi_qua_nhanh", "loi_may_chu", "loi_link_sai", "loi_luu", "loi_bat_dau"} <= _khoa[lg] for lg in LANGS))
+check("B46b: App.jsx khong doc detail cua server", "detail" not in _app)
+check("B46b: App.jsx khong dat cau da dich vao state loi (setLoi(t(...)) / setLoiLuu(String(...)))",
+      not re.search(r"setLoi(?:Luu)?\(\s*(?:t\(|String\()", _app))
+check("B46b: loi / loiLuu dich luc hien (t(loi), t(loiLuu))", "{t(loi)}" in _app and "{t(loiLuu)}" in _app)
 
 _vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
 check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)
