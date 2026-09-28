@@ -61,6 +61,8 @@ SELECT :'factory'::text                AS factory,
        coalesce(eqp.i_code, pwp.i_code)     AS process_code,
        coalesce(eqw.i_code, pws.i_code)     AS workstation_code,
        pl.i_prod_order_id              AS po_id,
+       -- B39 vong 2: ma nha may cua PO tren lan dung chuyen (khoa ngoai MES) — canh line_dung noi PO theo (id, nha may)
+       pl.prod_order_factory_code      AS po_factory_code,
        o.po_no,
        o.model_code,
        ml.material_id,

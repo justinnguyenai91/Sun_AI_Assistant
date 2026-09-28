@@ -26,6 +26,8 @@
 --    file nay: mot canh moi (po, tram, ngay, ca, shift_defaulted), first_date = last_date = ngay, shift NOT NULL.
 --  * B38: canh LOI muc ngay (po_co_loi, loi_hien_tuong, loi_linh_kien) do core_98_kg_n2.sql chen sau; them nut
 --    symptom va cot level (product / part) — rel khac level NULL.
+--  * B39: canh DUNG MAY muc ngay (may_dung, may_dung_vi, line_dung, line_dung_vi) do core_98_kg_n3.sql chen sau; them
+--    nut loss_cause (ma NULL).
 
 -- Nut. Cay to chuc doc thang public.t_md_* (chi id / ma / ten / trang thai — t_md_factory con co thue, dien thoai,
 -- dia chi: khong lay); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
@@ -76,6 +78,11 @@ FROM (
     -- hien tuong nay da DELETED van tra loi duoc "loi gi"
     SELECT 'symptom', symptom_id::bigint, symptom_code::text, symptom_name::text, state::text
     FROM mes_core_new.dim_defect_symptom
+    UNION ALL
+    -- B39: nguyen nhan dung (dich cua may_dung_vi / line_dung_vi, core_98_kg_n3). t_loss_cause khong co cot ma rieng
+    -- -> code NULL, ten = loss_cause. Giu ca ba trang thai va gia tri nhu MES ghi (ca 'UNREGISTERED', ten thu nghiem)
+    SELECT 'loss_cause', loss_cause_id::bigint, NULL::text, loss_cause::text, state::text
+    FROM mes_core_new.dim_loss_cause
 ) n;
 -- Khoa (factory, node_type, node_id) KHONG dat UNIQUE: id trung trong mot bang goc (raw 26/09: 0 ca hai nha may) ma
 -- UNIQUE thi ca lan dung ROLLBACK, MOI bang mes_core dung lai o ban cu vi mot dong danh muc. Nhu cac bang khac cua kho:

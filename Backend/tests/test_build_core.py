@@ -173,17 +173,18 @@ check("file SQL theo thu tu %s" % files,
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
                 "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_98_kg_n1.sql", "core_98_kg_n2.sql",
-                "core_99_swap.sql"])
+                "core_98_kg_n3.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 22 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2 sau core_98_kg)",
-      len(files) == 22
+check("SQL co du 23 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+      "core_98_kg_n3 sau core_98_kg)",
+      len(files) == 23
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
-      == files.index("core_99_swap.sql") - 2
+      == files.index("core_98_kg_n3.sql") - 2 == files.index("core_99_swap.sql") - 3
       and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
@@ -196,16 +197,18 @@ check("DROP khac chi DROP SCHEMA", len(re.findall(r"\bdrop\b", code)) == len(dro
 # trong cung transaction, cot phai co fact_defect moi tinh duoc)
 _upd = re.findall(r"\bupdate\s+([a-z_0-9.]+)", code)
 # B37: them MOT INSERT — core_98_kg_n1 chen canh luot quet vao kg_edge vua tao (cung transaction) cua core_98_kg;
-# B38: + 3 INSERT canh loi (core_98_kg_n2)
+# B38: + 3 INSERT canh loi (core_98_kg_n2); B39: + 4 INSERT canh dung may (core_98_kg_n3)
 _ins = re.findall(r"\binsert\s+into\s+([a-z_0-9.]+)", code)
-check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE cua core_35, 4 INSERT kg_edge %s %s"
+check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE cua core_35, 8 INSERT kg_edge %s %s"
       % (_upd, _ins),
-      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update"] + ["insert"] * 4 + ["alter"]
-      and _upd == ["mes_core_new.fact_production_order"] * 2 and _ins == ["mes_core_new.kg_edge"] * 4
+      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update"] + ["insert"] * 8 + ["alter"]
+      and _upd == ["mes_core_new.fact_production_order"] * 2 and _ins == ["mes_core_new.kg_edge"] * 8
       and "insert into mes_core_new.kg_edge" in open(os.path.join(bc.SQL_DIR, "core_98_kg_n1.sql"),
                                                     encoding="utf-8").read().lower()
       and open(os.path.join(bc.SQL_DIR, "core_98_kg_n2.sql"), encoding="utf-8").read().lower().count(
           "insert into mes_core_new.kg_edge") == 3
+      and open(os.path.join(bc.SQL_DIR, "core_98_kg_n3.sql"), encoding="utf-8").read().lower().count(
+          "insert into mes_core_new.kg_edge") == 4
       and len(re.findall(r"\bupdate\b", "\n".join(ln.split("--", 1)[0] for ln in open(
           os.path.join(bc.SQL_DIR, "core_35_po_defect.sql"), encoding="utf-8").read().lower().splitlines()))) == 2
       and "alter schema mes_core_new rename to mes_core" in re.sub(r"\s+", " ", code))
@@ -218,8 +221,9 @@ check("moi bang tao trong mes_core_new %s" % created,
 # cau ngoai) -> 20 lan cho 18 bang; B27c + fact_line_workforce -> 21 lan cho 19 bang; B03o fact_quality_claim (factory o
 # cau ngoai cua ba nhanh) -> 22 lan cho 20 bang; B03v fact_line_work_minutes -> 23 lan cho 21 bang; B08 +6 facts_daily_*
 # -> 29 lan cho 27 bang; B06 kg_node + kg_edge (factory o cau ngoai) -> 31 lan cho 29 bang; B37 INSERT canh luot quet
-# vao kg_edge (core_98_kg_n1) -> 32 lan; B38 3 INSERT canh loi (core_98_kg_n2) -> 35 lan
-check("29 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 35)
+# vao kg_edge (core_98_kg_n1) -> 32 lan; B38 3 INSERT canh loi (core_98_kg_n2) -> 35 lan; B39 4 INSERT canh dung may
+# (core_98_kg_n3) -> 39 lan
+check("29 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 39)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
