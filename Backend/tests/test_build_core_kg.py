@@ -260,7 +260,7 @@ def seed_defects_tms(T):
     luong 50 van la 1 dong); 2002 AUTO, 2006 input_type NULL -> khong canh; 2003 hien tuong 71 DELETED ngay 18/09 ca 2;
     2004 khong ngay; 2005 DELETED. Linh kien: 3000 cung (PO 500, tram 100, 17/09, ca 1) voi 2000 -> canh part rieng;
     3001 khong tram -> cong doan 10, ca NULL; 3002 chi chuyen 2, khong PO; 3003 khong noi ghi; 3004 dong ghi chuyen 1
-    nhung tram 101 thuoc chuyen 2 (log lech 1); 3005 PO 500 nha may DJVN1 (trung id); 3006 PO 502 DELETED; 3007
+    nhung tram 101 thuoc chuyen 2 (B38c: fact_defect lay chuyen 2 theo tram -> khong lech); 3005 PO 500 nha may DJVN1 (trung id); 3006 PO 502 DELETED; 3007
     DELETED."""
     ins = T.ins
     ins("t_md_defect_symptom_detail", i_symptom_detail_id=70, i_code="S1", name="xuoc", i_state="RUNNING")
@@ -460,10 +460,11 @@ def docker_part():
         check("kg_level TMS %s" % st.get("kg_level"),
               st.get("kg_level") == {"FAC01|po_co_loi|part": (3, 3), "FAC01|po_co_loi|product": (2, 3),
                                      "FAC01|loi_hien_tuong|product": (2, 3), "FAC01|loi_linh_kien|part": (6, 6)})
+        # B38c: 3004 (dong chuyen 1, tram 101 chuyen 2) nay theo tram trong fact_defect -> 0 lech (lech la SAI)
         check("kg_defect TMS: AUTO 1, input khac 1, khong ngay 1, khong noi ghi 1, khong PO 3, 9 dong vao graph, lech "
-              "chuyen 1 (3004), gop thang x chuyen lech 2/2 — chi log %s" % st.get("kg_defect"),
-              st.get("kg_defect") == dict(auto=1, other=1, no_date=1, no_place=1, no_po=3, ok=9, line_mismatch=1,
-                                          ml_diff=(2, 2)))
+              "chuyen 0 (3004 theo tram), gop thang x chuyen lech 0/0 %s" % st.get("kg_defect"),
+              st.get("kg_defect") == dict(auto=1, other=1, no_date=1, no_place=1, no_po=3, ok=9, line_mismatch=0,
+                                          ml_diff=(0, 0)))
         check("kg_defect DJVN %s" % std.get("kg_defect"),
               std.get("kg_defect") == dict(auto=0, other=0, no_date=0, no_place=0, no_po=0, ok=1, line_mismatch=0,
                                            ml_diff=(0, 0)))

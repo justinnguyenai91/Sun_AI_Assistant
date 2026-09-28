@@ -137,6 +137,7 @@ UNIT = [
     ("Khiếu nại chất lượng — ca hỏng", ["tests/test_build_core_claim_hong.py"], "docker"),
     ("Khiếu nại chất lượng — kiểm thử độc lập", ["tests/test_build_core_claim_pha.py"], "docker"),
     ("Số lỗi của lệnh SX = lỗi MANUAL (B31b)", ["tests/test_build_core_po_defect.py"], "docker"),
+    ("Lỗi linh kiện theo chuyền của trạm + *_goc (B38c)", ["tests/test_build_core_defect_tram.py"], "docker"),
     ("B31b — kiểm thử độc lập (đột biến DELETED/serial+model, check_api trừ lỗi sau chụp)", ["tests/test_tester_b31b.py"], "docker"),
     ("B31b vòng 2 — kiểm thử độc lập (po_factory_code NULL/chữ thường, đột biến core_30/core_35/_LATE)", ["tests/test_tester_b31b_v2.py"], "docker"),
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),

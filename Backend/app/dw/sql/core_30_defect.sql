@@ -14,7 +14,13 @@
 -- KHONG bao gio cong chung qty hai level: don vi khac nhau.
 -- Line cua loi = line cua TRAM ghi loi (chu san pham chot), khong phai line cua lenh san xuat:
 --  * product: workstation -> process -> line (t_process_defect chi co workstation_id);
---  * part: chinh dong loi da co line_id/process_id/workstation_id rieng.
+--  * part (B38c, chu san pham 28/09 "loi linh kien tinh theo TRAM"): dong loi co line_id/process_id rieng, nhung
+--    MES hay ghi chuyen cua LENH (DJVN 67 dong: GL01 -> tram PR01 49 dong, ARMC -> ARMD 6, ...). Tram noi duoc
+--    tram -> cong doan -> chuyen (theo id + ma nha may) thi line + process lay theo tram; khong noi duoc (khong tram,
+--    tram mo coi, cong doan khong chuyen) thi giu gia tri tren dong — khong doan chuyen tu cho khac. Cong doan di cung
+--    chuyen: lay chuyen theo tram ma giu cong doan cua dong thi cap (chuyen, cong doan) co the khong ton tai.
+--    Gia tri MES ghi tren dong giu o line_id_goc / line_code_goc / process_id_goc / process_code_goc de doi chieu
+--    (product NULL: t_process_defect khong co cot chuyen / cong doan rieng).
 -- t_part_defect_by_bom KHONG vao kho: do la ban bung theo BOM cua chinh t_part_defect (moi dong
 -- part_defect sinh nhieu dong vat tu con), cong vao se dem lap so luong loi cua cung mot su kien.
 -- input_type (B04) chi co o muc product; AUTO la dong may ghi (TMS 08/2026: 1.720 dong, khong PO, khong
@@ -67,7 +73,12 @@ SELECT :'factory'::text                AS factory,
        mes_core_new.clean_text(d.reason) AS reason_text,
        NULL::text                      AS action_code,
        NULL::text                      AS fourm_code,
-       d.i_state                       AS state
+       d.i_state                       AS state,
+       -- varchar cho khop kieu line_code / process_code cua nhanh part (UNION lay kieu chung)
+       NULL::bigint                    AS line_id_goc,
+       NULL::varchar                   AS line_code_goc,
+       NULL::bigint                    AS process_id_goc,
+       NULL::varchar                   AS process_code_goc
 FROM public.t_process_defect d
 -- Hai bang con gom truoc bang GROUP BY chu KHONG LEFT JOIN tho va KHONG EXISTS:
 --  * GROUP BY -> moi loi dung mot dong ke ca khi raw co dong lap (raw khong con khoa chinh), nen
@@ -115,10 +126,12 @@ SELECT :'factory'::text                AS factory,
        d.prod_order_factory_code       AS po_factory_code,
        o.po_no,
        o.model_code,
-       d.line_id,
-       l.i_code                        AS line_code,
-       d.process_id,
-       p.i_code                        AS process_code,
+       -- B38c: xet wl.line_id (chuyen cua tram noi duoc) chu khong xet d.workstation_id: tram co id ma khong noi
+       -- toi chuyen thi giu chuyen cua dong (xem dau file)
+       CASE WHEN wl.line_id IS NOT NULL THEN wl.line_id ELSE d.line_id END      AS line_id,
+       CASE WHEN wl.line_id IS NOT NULL THEN wl.i_code ELSE l.i_code END        AS line_code,
+       CASE WHEN wl.line_id IS NOT NULL THEN wp.process_id ELSE d.process_id END AS process_id,
+       CASE WHEN wl.line_id IS NOT NULL THEN wp.i_code ELSE p.i_code END        AS process_code,
        d.workstation_id,
        w.i_code                        AS workstation_code,
        NULL::bigint                    AS symptom_id,
@@ -130,7 +143,11 @@ SELECT :'factory'::text                AS factory,
        mes_core_new.clean_text(d.defect_detail) AS reason_text,
        d.action                        AS action_code,
        d.fourmfactor                   AS fourm_code,
-       d.i_state                       AS state
+       d.i_state                       AS state,
+       d.line_id                       AS line_id_goc,
+       l.i_code                        AS line_code_goc,
+       d.process_id                    AS process_id_goc,
+       p.i_code                        AS process_code_goc
 FROM public.t_part_defect d
 LEFT JOIN public.t_md_line l
        ON l.line_id = d.line_id AND l.i_factory_code = d.line_factory_code
@@ -138,6 +155,11 @@ LEFT JOIN public.t_md_process p
        ON p.process_id = d.process_id AND p.i_factory_code = d.process_id_factory_code
 LEFT JOIN public.t_md_work_station w
        ON w.workstation_id = d.workstation_id AND w.i_factory_code = d.workstation_id_factory_code
+-- B38c: chuyen / cong doan cua TRAM, noi nhu nhanh product (id + ma nha may tung buoc)
+LEFT JOIN public.t_md_process wp
+       ON wp.process_id = w.process_id AND wp.i_factory_code = w.pr_i_factory_code
+LEFT JOIN public.t_md_line wl
+       ON wl.line_id = wp.line_id AND wl.i_factory_code = wp.line_i_factory_code
 LEFT JOIN public.t_md_material_master m
        ON m.i_material_master_id = d.material_id AND m.i_factory_code = d.material_factory_code
 LEFT JOIN mes_core_new.fact_production_order o
