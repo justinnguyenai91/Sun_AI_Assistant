@@ -8,14 +8,27 @@ approved by the customer on 2026-08-21:
   - production/search-v2        -> LINE loss records (lossTime in SECONDS), grain workStation/process
   - loss-time/machine/search-v2 -> MACHINE loss records (lossTime in SECONDS), grain equipment
   - equipment-id/search-v2      -> machine master: equipment -> line / process
-  - productionOrder/search      -> actualQty, tactTime (sec/unit) for Performance
+  - productionOrder/search      -> planQty theo planDate; tactTime (sec/unit) theo prodOrderNo
+  - production-result/details/search (B08d, ScreenId PP01010101, displayType=actual,
+                                   finalYn=Y, reflect=Y) -> tung luot quet o process cuoi:
+                                   actualDate (= ngay san xuat, ca dem 00-06h VN thuoc ngay
+                                   truoc), lineCode, prodOrderNo, serialQty, tactTime
   - process-defect/search-v2    -> defect qty (QC module) for Quality
 
 Formulas (approved):
   OA  = (working - line_loss) / working
-  OP  = sum(actualQty * tactTime / 60) / operating_minutes
-  OQ  = (actual - defect) / actual
+  OP  = sum(scan_qty * tactTime_PO / 60) / operating_minutes
+  OQ  = (scan_qty - defect) / scan_qty
   OEE = OA * OP * OQ
+B08d: san luong (actual_qty) = tong serialQty luot quet cuoi theo NGAY QUET (actualDate),
+giong kho (fact_production_scan) — khong con dung actualQty cua lenh gan vao planDate
+(lenh ke hoach 30/08 quet 02/09 truoc day bi don het vao 30/08 -> OP ngay lech). Tu 28/09
+MES sua: displayType=actual loc from/to theo actualDate (displayType=plan loc theo planDate)
+-> goi dung ky hoi, van loc lai actualDate phong thu (dong lech ngay chi dem vao log).
+plan_qty van theo planDate; loi van theo defectDate.
+Luot quet khong co tact -> OP cua nhom de trong (khong doan); du lieu quet / loi bi cat
+-> OP/OQ de trong. OEE thang da dong so doc kho (B09), khong di duong nay.
+Quyen MES can cho view oee: MD01010203, PP02030101, PP01010101, PP03020304.
 Rules: machine loss is NOT added to line loss; working time is taken at process
 grain (machine -> its process calendar; line -> per line x date x shift, deduped
 across processes).
@@ -23,6 +36,7 @@ across processes).
 Views (fixed_params.view): loss_machine | loss_line | oee
 Group dims supported: line, shift, equipment, process, month
 """
+import math
 import os
 import re
 import json
@@ -53,7 +67,18 @@ SCREEN_IDS = {
     "/equipment-id/search-v2": "MD01040102",
     "/productionOrder/search": "PP01010101",
     "/process-defect/search-v2": "PP03020304",
+    "/production-result/details/search": "PP01010101",
 }
+SCAN_PATH = "/production-result/details/search"
+# Tham do 27/09: endpoint tra data la LIST, khong co totalElements/totalPages; MES BO QUA page/size
+# (size=5000 va size=1000 deu tra du 4.295 dong TMS 01..02/08) -> mot lan goi la du, khong bi cat.
+# Tu 28/09 (MES sua theo de nghi chu SP) displayType=actual loc from/to theo actualDate: dieu phoi
+# kiem TMS 03/08 -> 18.964 dong, actualDate toan 08-03, planDate 08-01/03/04/07.
+
+
+class _Rows(list):
+    """Danh sach ban ghi kem so trang bi cat (0 = du) de _load biet ma de trong OP/OQ."""
+    truncated = 0
 
 
 def _shift_norm(name: Optional[str]) -> str:
@@ -63,6 +88,37 @@ def _shift_norm(name: Optional[str]) -> str:
 
 def _month(d: Optional[str]) -> str:
     return str(d or "")[:7]
+
+
+def _num(v: Any) -> Optional[float]:
+    """So duong hoac None: tact 0 / rong / chuoi rac khong duoc coi la tact that."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+# Chuoi so luong chi nhan dang thap phan ASCII tron: float() cua Python con doc '1e3', '1_000',
+# chu so Unicode ('٥') -> doan so, trai luat "khong doan"
+_QTY_RE = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
+
+
+def _qty(v: Any) -> Optional[float]:
+    """So luong luot quet: so / chuoi so ('5', ' 5 ', '5.0') -> float; bool, rong, rac, NaN/inf, qua lon -> None."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, str):
+        v = v.strip()
+        if not _QTY_RE.fullmatch(v):
+            return None
+    elif not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except (OverflowError, ValueError):
+        return None  # vd so nguyen 10**400
+    return f if math.isfinite(f) else None
 
 
 class OeeService:
@@ -107,7 +163,7 @@ class OeeService:
             return hit[1]
         base = (self._base_urls.get(factory.upper()) or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
         url = f"{base}{self._prefix}{path}"
-        items: List[dict] = []
+        items: List[dict] = _Rows()
         max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
         page = 0
         truncated = 0
@@ -140,12 +196,13 @@ class OeeService:
                 truncated = max_pages
                 data_notes.mark_truncated(path, max_pages, int(tp) if tp else None)
                 break
+        items.truncated = truncated
         self._cache[key] = (now, items, truncated)
         logger.info(f"[OEE] {path} factory={factory} -> {len(items)} records")
         return items
 
     # ------------------------------------------------------------------ loading
-    async def _load(self, factory: str, date_from: str, date_to: str) -> Dict[str, Any]:
+    async def _load(self, factory: str, date_from: str, date_to: str, need_scan: bool = True) -> Dict[str, Any]:
         fdef = self._defaults.get(factory.upper()) or {}
         # factory = routing key (TMS/FAC01_PROD/...); MES chỉ hiểu mã gốc FAC01/DJVN1.
         from app.planner.factory_registry import api_code
@@ -153,7 +210,17 @@ class OeeService:
         fpks = fdef.get("factoryPks") or f"{mes_code}-6"
         common = {"factoryCode": mes_code, "factoryPks": fpks}
         rng = {"from": date_from, "to": date_to}
-        cal, loss_line, loss_mc, equip, po, pdef = await asyncio.gather(
+        d_from, d_to = str(date_from)[:10], str(date_to)[:10]
+
+        async def _no_scan():
+            return _Rows()
+
+        # Luot quet nang (~1,5 KB/dong, khong phan trang) -> chi tai khi view oee can san luong
+        scan_call = (self._fetch_all(factory, SCAN_PATH,
+                                     {**common, "from": d_from, "to": d_to, "displayType": "actual",
+                                      "finalYn": "Y", "reflect": "Y", "state": "RUNNING"})
+                     if need_scan else _no_scan())
+        cal, loss_line, loss_mc, equip, po, pdef, scan = await asyncio.gather(
             self._fetch_all(factory, "/work-calendar/search", {**common, **rng}),
             self._fetch_all(factory, "/production/search-v2", {**common, **rng}),
             self._fetch_all(factory, "/loss-time/machine/search-v2", {**common, **rng}),
@@ -164,6 +231,7 @@ class OeeService:
             self._fetch_all(factory, "/productionOrder/search",
                             {**common, "factoryPk": fpks, "state": "RUNNING", **rng}),
             self._fetch_all(factory, "/process-defect/search-v2", {**common, **rng}),
+            scan_call,
         )
 
         proc_line: Dict[str, str] = {}
@@ -222,14 +290,62 @@ class OeeService:
                 "minutes": float(it.get("lossTime") or 0) / 60.0,
             })
 
+        # Lenh chi con cho ke hoach (theo planDate) va tact theo so lenh
         po_rows = []
+        po_tact: Dict[str, float] = {}
         for r in po:
-            a = float(r.get("actualQty") or 0)
-            t = float(r.get("tactTime") or 0)
             po_rows.append({
                 "line": (r.get("line") or {}).get("code") or "?", "date": r.get("planDate") or "",
-                "actual": a, "plan": float(r.get("planQty") or 0), "ideal_minutes": a * t / 60.0,
+                "plan": float(r.get("planQty") or 0),
             })
+            t = _num(r.get("tactTime"))
+            if r.get("prodOrderNo") and t:
+                po_tact[str(r.get("prodOrderNo"))] = t
+
+        # San luong theo ngay quet. MES da loc actualDate (28/09); van loc lai phong thu: neu MES quay
+        # ve loc planDate thi so ngay se lech am tham -> dem dong lech vao log, khong tinh
+        scans = []
+        off_range = 0
+        bad_qty = 0
+        valid = 0  # mau so ghi chu: chi dong da qua loc finalYn / huy, khong phai moi dong MES tra
+        for r in scan:
+            if str(r.get("finalYn") or "Y").upper() != "Y":
+                continue  # MES da loc finalYn=Y; giu de khong dem tram giua neu tham so bi bo qua
+            if r.get("cancelReason") or r.get("cancelDetail"):
+                continue  # kho bo luot huy (i_cancel_time) -> bo theo cung luat
+            valid += 1
+            d = str(r.get("actualDate") or "")[:10]
+            if not d or not (d_from <= d <= d_to):
+                off_range += 1
+                continue
+            # Cong nguyen so MES nhu kho (sum qty), khong loc am / 0; so khong doc duoc thi dem ra
+            # ghi chu chu khong lang le tinh 0
+            q = _qty(r.get("serialQty"))
+            if q is None:
+                bad_qty += 1
+                continue
+            po_no = str(r.get("prodOrderNo") or "")
+            # Tact cua DUNG lenh: uu tien productionOrder; lenh ngoai khoang ke hoach thi MES da
+            # tra san tactTime cua lenh trong chinh dong quet (khong can goi them)
+            t = po_tact.get(po_no) or _num(r.get("tactTime"))
+            scans.append({"line": r.get("lineCode") or "?", "date": d, "po": po_no, "qty": q,
+                          "ideal_minutes": q * t / 60.0 if t else 0.0, "no_tact_qty": 0.0 if t else q})
+        # Neu ten nha may: hoi hai nha may trong mot cau thi nguoi doc phai biet ghi chu cua ben nao
+        from app.planner.factory_registry import display_name
+        fname = display_name(factory)
+        if off_range:
+            logger.warning("[OEE] %s %s..%s: %d/%d luot quet actualDate ngoai ky (MES khong loc theo ngay quet?)"
+                           " -> bo", factory, d_from, d_to, off_range, valid)
+            data_notes.mark_note(
+                "%s: Đã bỏ %d/%d lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét)."
+                % (fname, off_range, valid),
+                "%s: Dropped %d/%d scans dated outside the requested period (the MES may not be filtering by "
+                "scan date)." % (fname, off_range, valid))
+        if bad_qty:
+            logger.warning("[OEE] %s %s..%s: %d luot quet serialQty khong doc duoc -> bo",
+                           factory, d_from, d_to, bad_qty)
+            data_notes.mark_note("%s: %d lượt quét có số lượng không đọc được, không tính." % (fname, bad_qty),
+                                 "%s: %d scans have an unreadable quantity and were not counted." % (fname, bad_qty))
 
         defects = []
         for rec in pdef:
@@ -240,7 +356,9 @@ class OeeService:
                             "qty": float(q) if isinstance(q, (int, float)) else 1.0})
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
-                "po": po_rows, "defects": defects}
+                "po": po_rows, "defects": defects, "scans": scans, "scan_off_range": off_range,
+                "scan_truncated": bool(getattr(scan, "truncated", 0)),
+                "defect_truncated": bool(getattr(pdef, "truncated", 0))}
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -358,15 +476,26 @@ class OeeService:
         po_dims = [d for d in dims if d != "shift"]
         actual = defaultdict(float)
         ideal = defaultdict(float)
+        no_tact = defaultdict(float)
         plan = defaultdict(float)
         dq = defaultdict(float)
-        for r in data["po"]:
+        for r in data["scans"]:
             k = self._key(r, po_dims)
-            actual[k] += r["actual"]
+            actual[k] += r["qty"]
             ideal[k] += r["ideal_minutes"]
-            plan[k] += r["plan"]
+            no_tact[k] += r["no_tact_qty"]
+        for r in data["po"]:
+            plan[self._key(r, po_dims)] += r["plan"]
         for r in data["defects"]:
             dq[self._key(r, po_dims)] += r["qty"]
+        scan_cut, defect_cut = data.get("scan_truncated"), data.get("defect_truncated")
+        no_tact_groups: List[str] = []
+        if scan_cut:
+            data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
+                                 "OP/OQ left blank because the MES scan data was cut off.")
+        elif defect_cut:
+            data_notes.mark_note("OQ để trống vì dữ liệu lỗi từ MES bị cắt.",
+                                 "OQ left blank because the MES defect data was cut off.")
         rows = []
         for k in sorted(set(work) | set(actual), key=lambda x: tuple(str(v) for v in x)):
             w = work.get(k, 0.0)
@@ -378,6 +507,14 @@ class OeeService:
             d_ = dq.get(pk, 0.0)
             oa = oper / w * 100 if w else None
             op = im / oper * 100 if ("shift" not in dims and oper > 0) else None
+            # Mot phan san luong khong co tact -> ideal thieu -> OP thap gia: de trong, khong doan tact
+            if no_tact.get(pk, 0.0) > 0 and op is not None:
+                op = None
+                g = " / ".join(str(v) for v in pk)
+                if g not in no_tact_groups:
+                    no_tact_groups.append(g)
+            if scan_cut:
+                op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
             # lich. Thuong la lich lam viec thieu ngay, NHUNG cung co the la cai
             # tien san xuat chay nhanh hon tact chuan — khong tu ket luan duoc.
@@ -389,7 +526,7 @@ class OeeService:
                     "OP=%.1f%% cho %s: lich lam viec %.0f phut < %.0f phut can de "
                     "lam ra san luong da ghi nhan -> tra ra kem canh bao du lieu",
                     op, k, oper, im)
-            oq = (a - d_) / a * 100 if a else None
+            oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut) else None
             oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
             row = dict(zip(dims, k))
             row.update({
@@ -403,6 +540,13 @@ class OeeService:
                 "oee_pct": round(oee, 2) if oee is not None else None,
             })
             rows.append(row)
+        if no_tact_groups:
+            # Gop mot dong: bang theo ngay co the co hang chuc nhom thieu tact
+            shown = ", ".join(no_tact_groups[:5]) + (" …" if len(no_tact_groups) > 5 else "")
+            data_notes.mark_note("OP để trống ở %d nhóm (%s): có sản phẩm quét của lệnh không có tact time."
+                                 % (len(no_tact_groups), shown),
+                                 "OP left blank for %d groups (%s): some scanned units have no tact time."
+                                 % (len(no_tact_groups), shown))
         return rows
 
     # ------------------------------------------------------------------ entry
@@ -436,7 +580,7 @@ class OeeService:
                 view = "loss_line"
                 if "line" not in dims and "process" not in dims:
                     dims = ["line"] + dims
-        data = await self._load(factory, date_from, date_to)
+        data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
         elif view == "loss_line":
