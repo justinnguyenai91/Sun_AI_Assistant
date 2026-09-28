@@ -1,12 +1,9 @@
-"""B38e — kiem thu doc lap (sun-tester): CATALOG_ROW_FILTER, test tinh S4, `fl IS DISTINCT FROM pl`.
+"""B38e — kiem thu doc lap (sun-tester): CATALOG_ROW_FILTER, `fl IS DISTINCT FROM pl`.
+
+(Vong 3: bo T1-T3 — phep kiem tinh S4 bang regex da bo, thay bang D10/D11 cua test_build_core_b39b_tester.py so
+so dong moi bang mes_core: JOIN uom quen loc dong chet lo ra qua nhan dong that.)
 
 Tinh (khong docker):
-  T1 ban chep ham quet S4 phai trung tung byte regex trong test_build_core_b39b_tester.py (lech -> sua ca hai)
-  T2 S4 phai bao (SAI hoac khong thay) moi cach doc t_md_uom KHONG loc dong chet: alias, AS alias, xuong dong, chu hoa,
-     subquery, USING, LATERAL, public."t_md_uom", "public"."t_md_uom", khong schema, ONLY, FROM(, `'deleted'` chu
-     thuong; va KHONG bao oan cach viet `AS u ... u.i_state <> 'DELETED'`
-  T3 moi lan nhac ten bang CATALOG_ROW_FILTER trong ma (khong chu thich) cua build_core.py + core_*.sql deu la
-     cho doc S4 dem duoc — neu co cach viet S4 khong thay thi so lan nhac > so cho S4 dem
   T4 CATALOG_ROW_FILTER dung bang STATE_LIVE (cung dieu kien JOIN core)
 
 Docker (container tam sun_test_<ngau nhien>, DB tam TEMPLATE):
@@ -42,14 +39,6 @@ FAC = "FAC01"
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SQL_DIR = os.path.join(BACKEND, "app", "dw", "sql")
 
-# Ban chep dung nguyen van ba regex cua S4 (T1 do trung voi file goc)
-RX_READ = r"(?:\bJOIN\b|\bFROM\b|,|\()\s*(?:ONLY\s+)?(?:\"?public\"?\s*\.\s*\"?%s\b\"?|%s\b|\"%s\"(?=\s*\w))[\s\"]*\)?\s*(?:AS\s+)?(\w+)?"
-RX_OK = r"(?i:%s%s)\s*(?:<>\s*'%s'|(?i:NOT\s+IN)\s*\(\s*'%s'\s*\))"
-KW_SRC = ('kw = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "NATURAL", "JOIN", "USING",\n'
-          '          "AS", "LIMIT", "HAVING", "UNION"}')
-KW = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "NATURAL", "JOIN", "USING",
-      "AS", "LIMIT", "HAVING", "UNION"}
-
 
 def check(name, cond):
     global fails, n_checks
@@ -59,83 +48,7 @@ def check(name, cond):
         fails += 1
 
 
-def s4_scan(txt, t, col, val):
-    seen, bad = 0, []
-    for m in re.finditer(RX_READ % (t, t, t), txt, re.I):
-        al = m.group(1) if m.group(1) and m.group(1).upper() not in KW else None
-        rest = txt[m.end():m.end() + 600]
-        nj = re.search(r"\bJOIN\b", rest, re.I)
-        win = txt[m.start():m.end() + (nj.start() if nj else len(rest))]
-        pre = re.escape(al) + r"\." if al else r"(?<![\w.])"
-        ok = re.search(RX_OK % (pre, col, val, val), win)
-        seen += 1
-        if not ok:
-            bad.append(txt.count("\n", 0, m.start()) + 1)
-    return seen, bad
-
-
 def static():
-    with open(os.path.join(BACKEND, "tests", "test_build_core_b39b_tester.py"), encoding="utf-8") as f:
-        src = f.read()
-    # T1
-    # so tung byte: dong gan regex trong b39b_tester phai la dung chuoi raw chep o day
-    for name, rx in (("doc", 'rx_read = r"%s"' % RX_READ),
-                     ("loc", 'rx_ok = r"%s"' % RX_OK),
-                     ("kw", KW_SRC)):
-        check("T1 regex %s cua S4 con nguyen van trong b39b_tester" % name, rx in src)
-
-    t, col, val = "t_md_uom", "i_state", "DELETED"
-    # T2: (ten, sql) — deu KHONG loc dong chet that su -> S4 phai khong DAT (seen > 0 va bad rong = lot)
-    bad_reads = [
-        ("alias khong loc", "LEFT JOIN public.t_md_uom u ON u.i_uom_id = m.x"),
-        ("AS alias, loc khong tien to", "LEFT JOIN public.t_md_uom AS u ON u.i_uom_id = m.x AND i_state <> 'DELETED'"),
-        ("xuong dong", "LEFT JOIN\n   public.t_md_uom\n   u\n ON u.i_uom_id = m.x"),
-        ("chu hoa", "LEFT JOIN PUBLIC.T_MD_UOM U ON U.I_UOM_ID = M.X"),
-        ("gia tri chu thuong 'deleted'", "LEFT JOIN public.t_md_uom u ON u.i_uom_id = m.x AND u.i_state <> 'deleted'"),
-        ("public.\"t_md_uom\"", "LEFT JOIN public.\"t_md_uom\" u ON u.i_uom_id = m.x"),
-        ("\"public\".\"t_md_uom\"", "LEFT JOIN \"public\".\"t_md_uom\" u ON u.i_uom_id = m.x"),
-        ("khong schema", "LEFT JOIN t_md_uom u ON u.i_uom_id = m.x"),
-        ("ONLY", "LEFT JOIN ONLY public.t_md_uom u ON u.i_uom_id = m.x"),
-        ("subquery", "LEFT JOIN (SELECT * FROM public.t_md_uom) u ON u.i_uom_id = m.x"),
-        ("FROM(public...)", "SELECT * FROM(public.t_md_uom) u"),
-        ("USING", "JOIN public.t_md_uom USING (i_uom_id)"),
-        ("LATERAL", "JOIN LATERAL (SELECT * FROM public.t_md_uom x WHERE x.a = m.a) u ON true"),
-        ("IS DISTINCT FROM (giu NULL)", "LEFT JOIN public.t_md_uom u ON u.a = m.x AND u.i_state IS DISTINCT FROM 'DELETED'"),
-        ("loc alias khac", "LEFT JOIN public.t_md_uom u ON u.a = m.x AND m.i_state <> 'DELETED'"),
-    ]
-    for name, sql in bad_reads:
-        seen, bad = s4_scan(sql, t, col, val)
-        check("T2 S4 bat cach doc KHONG loc: %s (seen=%d, bad=%s)" % (name, seen, bad), seen > 0 and bad != [])
-    good_reads = [
-        ("alias co loc", "LEFT JOIN public.t_md_uom u ON u.i_uom_id = m.x AND u.i_state <> 'DELETED'"),
-        ("CTE NOT IN", "uo AS (SELECT i_uom_id FROM public.t_md_uom WHERE i_state NOT IN ('DELETED'))"),
-        ("dau phay alias", "FROM public.t_md_material_master m, public.t_md_uom uo WHERE uo.i_state <> 'DELETED'"),
-        ("AS alias co loc", "LEFT JOIN public.t_md_uom AS u ON u.i_uom_id = m.x AND u.i_state <> 'DELETED'"),
-    ]
-    for name, sql in good_reads:
-        seen, bad = s4_scan(sql, t, col, val)
-        check("T2 S4 DAT cach doc co loc: %s (seen=%d, bad=%s)" % (name, seen, bad), seen == 1 and bad == [])
-
-    # T3: so lan nhac ten bang trong ma (bo chu thich) == so cho S4 dem duoc
-    with open(os.path.join(BACKEND, "app", "dw", "build_core.py"), encoding="utf-8") as f:
-        py = f.read()
-    py_code = "\n".join(re.sub(r"#[^\n]*$", "", ln) if not ln.lstrip().startswith("#") else ""
-                        for ln in py.split("\n"))
-    srcs = {"build_core.py": py_code}
-    for n in sorted(os.listdir(SQL_DIR)):
-        if n.startswith("core_") and n.endswith(".sql"):
-            with open(os.path.join(SQL_DIR, n), encoding="utf-8") as f:
-                srcs[n] = re.sub(r"--[^\n]*", "", f.read())
-    for tb in bc.CATALOG_ROW_FILTER:
-        fm = re.match(r"(\w+) <> '(\w+)'$", bc.CATALOG_ROW_FILTER[tb])
-        for name, txt in srcs.items():
-            # tru hang Python "t_md_uom" dung mot minh (CATALOG_UNIQUE / CATALOG_ROW_FILTER), con lai phai la cho doc
-            mention = (len(re.findall(r"\b%s\b" % tb, txt, re.I))
-                       - len(re.findall(r"(?<![.\w])[\"']%s[\"'](?!\s*\w)" % tb, txt, re.I)))
-            seen, bad = s4_scan(txt, tb, fm.group(1), fm.group(2))
-            check("T3 %s %s: moi lan nhac trong ma (%d) deu la cho doc S4 dem (%d), khong cho nao thieu loc %s"
-                  % (name, tb, mention, seen, bad), mention == seen and bad == [])
-
     # T4
     check("T4 CATALOG_ROW_FILTER[t_md_uom] == STATE_LIVE (%r)" % bc.CATALOG_ROW_FILTER.get("t_md_uom"),
           bc.CATALOG_ROW_FILTER.get("t_md_uom") == bc.STATE_LIVE == "i_state <> 'DELETED'")

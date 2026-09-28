@@ -144,7 +144,7 @@ UNIT = [
      ["tests/test_build_core_defect_tram_pha2.py"], "docker"),
     ("B39b/B38d — kiểm thử độc lập (_KG_PO từng byte, CATALOG_UNIQUE đủ bảng, lặp NULL/hoa thường/DELETED)",
      ["tests/test_build_core_b39b_tester.py"], "docker"),
-    ("B38e — kiểm thử độc lập (S4 bắt mọi cách viết t_md_uom, uom chết/sống lặp, ví dụ fl NULL đủ trường)",
+    ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",
      ["tests/test_build_core_b38e_tester.py"], "docker"),
     ("B31b — kiểm thử độc lập (đột biến DELETED/serial+model, check_api trừ lỗi sau chụp)", ["tests/test_tester_b31b.py"], "docker"),
     ("B31b vòng 2 — kiểm thử độc lập (po_factory_code NULL/chữ thường, đột biến core_30/core_35/_LATE)", ["tests/test_tester_b31b_v2.py"], "docker"),

@@ -1668,7 +1668,8 @@ CATALOG_UNIQUE = (
 # B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen
 # kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
 # cung bi loai). Dict rieng, khong them cot vao CATALOG_UNIQUE vi nhieu cho unpack `t, _i, _f`. Bang moi vao day thi
-# moi `JOIN public.<bang>` phai co dieu kien nay (tests/test_build_core_b39b_tester.py S4 do).
+# moi `JOIN public.<bang>` phai co dieu kien nay (tests/test_build_core_b39b_tester.py D10/D11 so so dong moi bang
+# mes_core khi co ban chep dong chet — JOIN quen loc se nhan dong).
 CATALOG_ROW_FILTER = {"t_md_uom": STATE_LIVE}
 
 

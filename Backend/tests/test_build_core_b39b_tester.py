@@ -6,8 +6,6 @@ Tinh (khong docker):
   S2 moi JOIN public.t_md_* cua core_*.sql + nguon nut KG_NODE_SOURCE phai nam trong CATALOG_UNIQUE; bang khac JOIN
      theo khoa chinh (t_label, ...) chi ghi chu (D6-D9 kiem --check van bat)
   S3 KG_REL_N_ROWS dung bang tap KG_REL_DAILY (khong thua, khong thieu); docs nhac du bon rel dung
-  S4 (B38e) moi cho doc public.<bang> cua CATALOG_ROW_FILTER (JOIN / FROM / dau phay) trong core_*.sql va build_core.py
-     phai loc dong chet cua chinh bang do — neu khong, bo loc o phep kiem khoa se giau lap ma JOIN van nhan dong
 
 Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CREATE DATABASE ... TEMPLATE):
   D1 id NULL lap / nha may NULL lap (bo NOT NULL trong DB tam)       -> khong SAI danh muc (JOIN = khong khop NULL)
@@ -19,8 +17,9 @@ Docker (container tam sun_test_<ngau nhien>; moi ca mot DB tao tu DB mau bang CR
   D7 t_maintenance_equipment 30 lap       -> --check phai SAI (phieu bao tri nhan dong)
   D8 t_label_detail 9101 lap              -> --check phai SAI
   D9 t_pm_schedule 50 lap                 -> --check phai SAI
-  D10 (B38e) ban chep t_md_uom DELETED trung (id, nha may) dong RUNNING -> khong SAI; fact_stock_move/onhand khong doi
-  D11 (B38e) ban chep t_md_uom i_state NULL (bo NOT NULL trong DB tam)  -> khong SAI (JOIN `<>` cung loai NULL)
+  D10 (B38e) ban chep t_md_uom DELETED trung (id, nha may) dong RUNNING -> khong SAI; so dong MOI bang mes_core
+      (lay tu information_schema) bang DB sach — JOIN uom nao quen loc dong chet se nhan dong va lo ra o day
+  D11 (B38e) ban chep t_md_uom i_state NULL (bo NOT NULL trong DB tam)  -> nhu D10 (JOIN `<>` cung loai NULL)
 
 Chay: python tests/test_build_core_b39b_tester.py (tu Backend). Container tam xoa dung ten.
 """
@@ -112,50 +111,6 @@ def static():
           "KG_REL_N_ROWS" in doc and all("`%s`" % r in doc for r in bc.KG_REL_LOSS)
           and "sum(minutes) FILTER (WHERE is_valid)" in doc)
 
-    # S4 — cua so = tu cho doc bang toi JOIN ke tiep (dieu kien nam o ON hoac WHERE ngay sau); ma Python giu nguyen
-    # dau nhay / xuong dong giua cac chuoi noi nhau, regex van khop qua do
-    # build_core.py bo chu thich `#` (giu so dong) de chu thich nhac ten bang khong bi tinh la cho doc
-    with open(os.path.join(BACKEND, "app", "dw", "build_core.py"), encoding="utf-8") as f:
-        srcs = {"build_core.py": "\n".join("" if ln.lstrip().startswith("#") else re.sub(r"#[^\n]*$", "", ln)
-                                           for ln in f.read().split("\n"))}
-    # tung file rieng de bao dung so dong (bo chu thich `--` khong doi so dong)
-    srcs.update((n, _sql([n])) for n in sorted(os.listdir(SQL_DIR)) if n.startswith("core_") and n.endswith(".sql"))
-    kw = {"ON", "WHERE", "GROUP", "ORDER", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "NATURAL", "JOIN", "USING",
-          "AS", "LIMIT", "HAVING", "UNION"}
-    # doc bang sau JOIN / FROM / dau phay / `(`: co ONLY, co hoac khong schema, ten co ngoac kep; hang Python
-    # "t_md_uom" dung mot minh (khong kem alias) khong phai cho doc. `AS u` -> alias u; `(public.t) u` -> alias u
-    rx_read = r"(?:\bJOIN\b|\bFROM\b|,|\()\s*(?:ONLY\s+)?(?:\"?public\"?\s*\.\s*\"?%s\b\"?|%s\b|\"%s\"(?=\s*\w))[\s\"]*\)?\s*(?:AS\s+)?(\w+)?"
-    # ten cot / NOT IN khong phan biet hoa thuong, gia tri trang thai PHAN BIET ('deleted' khong loc gi o JOIN `<>`)
-    rx_ok = r"(?i:%s%s)\s*(?:<>\s*'%s'|(?i:NOT\s+IN)\s*\(\s*'%s'\s*\))"
-    for t, filt in bc.CATALOG_ROW_FILTER.items():
-        fm = re.match(r"(\w+) <> '(\w+)'$", filt)
-        check("S4 %s: dieu kien CATALOG_ROW_FILTER dang `cot <> 'GIA_TRI'` (%r)" % (t, filt), fm is not None)
-        if not fm:
-            continue
-        col, val = fm.groups()
-        seen, bad, lech = 0, [], []
-        for src, txt in srcs.items():
-            n_src = 0
-            for m in re.finditer(rx_read % (t, t, t), txt, re.I):
-                al = m.group(1) if m.group(1) and m.group(1).upper() not in kw else None
-                rest = txt[m.end():m.end() + 600]
-                nj = re.search(r"\bJOIN\b", rest, re.I)
-                win = txt[m.start():m.end() + (nj.start() if nj else len(rest))]
-                pre = re.escape(al) + r"\." if al else r"(?<![\w.])"
-                ok = re.search(rx_ok % (pre, col, val, val), win)
-                n_src += 1
-                if not ok:
-                    bad.append("%s:%d" % (src, txt.count("\n", 0, m.start()) + 1))
-            seen += n_src
-            # chot: moi lan nhac ten bang trong ma (tru hang Python dung mot minh) phai la cho doc regex tren thay —
-            # cach viet regex chua biet thi so lan nhac > so cho doc
-            mention = (len(re.findall(r"\b%s\b" % t, txt, re.I))
-                       - len(re.findall(r"(?<![.\w])[\"']%s[\"'](?!\s*\w)" % t, txt, re.I)))
-            if mention != n_src:
-                lech.append("%s: nhac %d, doc %d" % (src, mention, n_src))
-        check("S4 %s: moi cho doc (%d) loc %s (thieu o %s)" % (t, seen, filt, bad), seen >= 5 and not bad)
-        check("S4 %s: moi lan nhac ten bang trong ma deu la cho doc S4 nhan ra (lech %s)" % (t, lech), not lech)
-
 
 def cat_errs(e):
     return [x for x in e if x.startswith("danh muc raw")]
@@ -188,8 +143,11 @@ def docker_cases():
         e0 = bc.check_db(db0, FAC, st)
         check("D0 DB sach -> --check DAT, catalog_dup rong %s" % e0, e0 == [] and st.get("catalog_dup") == {})
         cnt = lambda db, t: int(q("SELECT count(*) FROM mes_core.%s" % t, db)[0])  # noqa: E731
-        base_n = {t: cnt(db0, t) for t in ("fact_stock_onhand", "fact_maintenance", "dim_org", "fact_defect",
-                                           "fact_stock_move")}
+        base_n = {t: cnt(db0, t) for t in ("fact_stock_onhand", "fact_maintenance", "dim_org", "fact_defect")}
+        # D10/D11: moi bang cua mes_core, khong liet ke tay — bang moi / JOIN uom moi tu dong duoc do
+        tables = lambda db: q("SELECT table_name FROM information_schema.tables WHERE table_schema = %s "  # noqa: E731
+                              "AND table_type = 'BASE TABLE' ORDER BY 1" % lr._lit(bc.SCHEMA), db)
+        all_n = {t: cnt(db0, t) for t in tables(db0)}
 
         # D1 NULL
         db = fresh()
@@ -279,7 +237,9 @@ def docker_cases():
 
         # D10 / D11 (B38e) dong uom chet trung khoa dong song: JOIN core bo dong chet -> khong nhan dong, khong SAI
         n_uom = int(q("SELECT count(*) FROM public.t_md_uom WHERE i_state <> 'DELETED'", db0)[0])
-        check("D10/D11 fixture co dong t_md_uom song (%d)" % n_uom, n_uom > 0)
+        check("D10/D11 fixture co dong t_md_uom song (%d), DB sach co %d bang mes_core, fact_stock_move %d dong"
+              % (n_uom, len(all_n), all_n.get("fact_stock_move", 0)),
+              n_uom > 0 and len(all_n) >= 10 and all_n.get("fact_stock_move", 0) > 0)
         for tag, st_sql, pre in (("D10", "'DELETED'", None),
                                  ("D11", "NULL", "ALTER TABLE public.t_md_uom ALTER COLUMN i_state DROP NOT NULL")):
             db = fresh()
@@ -294,13 +254,14 @@ def docker_cases():
                 pass
             st = {}
             e = bc.check_db(db, FAC, st)
-            got = {t: cnt(db, t) for t in ("fact_stock_move", "fact_stock_onhand")}
-            exp = {t: base_n[t] for t in got}
+            got = {t: cnt(db, t) for t in tables(db)}
+            lech = ["%s %s -> %s" % (t, all_n.get(t), got.get(t)) for t in sorted(set(all_n) | set(got))
+                    if all_n.get(t) != got.get(t)]
             check("%s t_md_uom ban chep i_state=%s -> --check khong SAI danh muc, catalog_dup rong %s %s"
                   % (tag, st_sql, cat_errs(e), st.get("catalog_dup")),
                   cat_errs(e) == [] and st.get("catalog_dup") == {})
             check("%s --check DAT toan bo %s" % (tag, e), e == [])
-            check("%s fact_stock_move / onhand khong doi %s == %s" % (tag, got, exp), got == exp)
+            check("%s so dong moi bang mes_core (%d bang) bang DB sach (lech: %s)" % (tag, len(got), lech), not lech)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
