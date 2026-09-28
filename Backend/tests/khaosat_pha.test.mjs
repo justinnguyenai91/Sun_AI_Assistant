@@ -337,3 +337,37 @@ test('pha 15: QuotaExceeded khi luuPhien / themHangDoi nem dung ten loi (App dua
   st2.day = true
   assert.equal(L.locHangDoi(st2, K, () => true), 0)
 })
+
+test('pha 16 (vong 3): bo nho VAN DAY suot, mat mang roi co mang -> gui du, ban tam tu bo, banner tat; dut giua chung giu dung phan con', async () => {
+  const st = boNhoDay(), sv = serverGia()
+  const loi = []
+  const bao = (e) => loi.push(e.name)
+  sv.mang = false
+  await chonTop3v2(st, sv, ['A', 'B'], bao)       // ghi duoc xuong localStorage
+  st.day = true
+  await luu2(st, sv, k1('A'), bao)
+  await luu2(st, sv, k1('B'), bao)
+  assert.ok(L.coBanTam(st, K))
+  assert.equal(L.docHangDoi(st, K).length, 3)
+  // co mang nhung server chi nhan 2 lan roi dut: con 1, van day -> ban tam giu dung phan con
+  sv.mang = true
+  let n = 0
+  const gui1 = async (b) => (++n > 2 ? { ok: false, status: 0, loiMang: true } : sv.gui(b))
+  await assert.rejects(() => L.guiHangDoi(st, K, gui1), { name: 'QuotaExceededError' })
+  assert.deepEqual(L.docHangDoi(st, K).map((b) => b.item), ['B'])
+  // mang lai, bo nho van day: hang doi rong -> removeItem khong nem -> bo ban tam, localStorage khong con rac cu
+  const r = await L.guiHangDoi(st, K, sv.gui)
+  assert.equal(r.con, 0)
+  assert.ok(!L.coBanTam(st, K), 'banner bo_nho_day phai tat')
+  assert.equal(st.getItem('khaosat:hangdoi:' + K), null)
+  assert.deepEqual(sv.top3, ['A', 'B'])
+  assert.ok(!sv.nhan.some((x) => x.startsWith('422')), sv.nhan.join(','))
+  // xoaPhien bo ban tam
+  st.day = true
+  assert.throws(() => L.themHangDoi(st, K, { k: K, token: 't', question_id: 'K4-GOP-Y', item: '', value: 'x' }, 'K2-TOP3'),
+    { name: 'QuotaExceededError' })
+  assert.ok(L.coBanTam(st, K))
+  L.xoaPhien(st, K)
+  assert.ok(!L.coBanTam(st, K))
+  assert.deepEqual(L.docHangDoi(st, K), [])
+})
