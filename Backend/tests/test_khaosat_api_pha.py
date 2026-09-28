@@ -1,0 +1,545 @@
+# -*- coding: utf-8 -*-
+"""B45 — ca PHA cua tester cho API khao sat (Khaosat/api.py, Khaosat/db.py).
+
+A. Khong Docker: che() khong che nham so luong / ma lenh; che du SDT dang hay go; CSV mo lai dung so ban ghi.
+B. Docker: container tam sun_test_<hex> (image sun-postgres, KHONG -p, noi IP bridge), tao schema khaosat:
+   SQL injection qua job_title / question_id / text / k / token / name; unicode la trong name (emoji, RTL,
+   zero-width, surrogate le); NUL trong k / token / question_id; body thieu truong / sai kieu / khong phai JSON;
+   request ~1 MB; vong dong giua chung; hai nguoi trung ten; thoi gian 404 token dung dang vs rac; CSV so ban ghi
+   khi text co dau phay / ngoac kep / xuong dong; doi top3 sau khi da tra loi K1-CACH-LAY.
+   finally `docker rm -f -v` dung ten container da tao.
+
+Chay: python tests/test_khaosat_api_pha.py (tu thu muc Backend).
+"""
+import copy
+import csv
+import io
+import json
+import os
+import secrets
+import statistics
+import sys
+import time
+import uuid
+
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(BACKEND)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from _fact_base import IMAGE, sh, wait_container  # noqa: E402
+from Khaosat import cau_hoi as ch  # noqa: E402
+
+_ENVS = ("KHAOSAT_DATABASE_URL", "KHAOSAT_ADMIN_TOKEN", "KHAOSAT_RATE_LIMIT")
+_SAVED = {k: os.environ.get(k) for k in _ENVS}
+for _k in _ENVS:
+    os.environ.pop(_k, None)
+
+from Khaosat import api  # noqa: E402
+from Khaosat import db  # noqa: E402
+
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def restore_env():
+    for k, v in _SAVED.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+DATA = ch.load()
+PRODUCT = "chatbox_ai"
+
+# ============================================================================ A. khong Docker
+# che() KHONG duoc che so luong / ma lenh / tien
+for _raw in ["1000 con", "PO00001234", "lenh PO00000248 duoc 1000 con", "SL 1.200.000 cai",
+             "ngay 31/12/2026 - 01/01/2027", "2026-12-31", "ca 06:00-14:00", "12 PO, 3 lot",
+             "84.000.000.000 dong", "doanh thu 820.000.000", "0 con loi, 100%"]:
+    _o = db.che(_raw)
+    check("che khong che nham %r (ra %r)" % (_raw, _o), _o == _raw)
+# che() PHAI che SDT dang hay go
+for _raw in ["0912345678", "84912345678", "+84912345678", "(+84) 912 345 678", "091 234 5678", "010 1234 5678",
+             "010.1234.5678", "+82-10-1234-5678", "(028) 3823 4567", "0912 345 678",
+             "A.B@DONGJIN.VN", "sdt:0912345678,cam on"]:
+    _o = db.che(_raw)
+    check("che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o or "[email]" in _o)
+check("che(None) -> None", db.che(None) is None)
+check("che('') -> ''", db.che("") == "")
+
+# CSV mo lai dung so ban ghi voi dau phay / ngoac kep / CRLF / CR le / BOM trong o
+_nasty = ['a,b,c', 'noi "ro" nhe', 'dong1\r\ndong2', 'dong1\rdong2', '"', ',', '\n', '﻿bom', '""",,,"""',
+          '-5', '+84 x', '=1+1', '@SUM(A1)', '\tx', '김철수, "좋아요"\n2']
+_rows = [{"a": s, "b": i} for i, s in enumerate(_nasty)]
+_b = api.tao_csv(_rows, ["a", "b"])
+_rec = list(csv.reader(io.StringIO(_b.decode("utf-8-sig"), newline="")))
+check("CSV la: %d ban ghi = 1 + %d (%d)" % (len(_rec), len(_nasty), len(_rec)), len(_rec) == 1 + len(_nasty))
+check("CSV la: cot b dung thu tu 0..n", [r[1] for r in _rec[1:]] == [str(i) for i in range(len(_nasty))])
+_back = [r[0] for r in _rec[1:]]
+check("CSV la: o khong cong thuc giu nguyen",
+      all(_back[i] == _nasty[i] for i in range(len(_nasty)) if not _nasty[i].startswith(api._CONG_THUC)))
+check("CSV la: o cong thuc co ' dau", all(_back[i] == "'" + _nasty[i] for i in range(len(_nasty))
+                                           if _nasty[i].startswith(api._CONG_THUC)))
+# gia tri la trong kiem_gia_tri khong nem TypeError (-> 500)
+_qn = dict(next(q for q in DATA["questions"] if q["id"] == "K4-AI-LAM"))
+_qn["_opts"] = {o["id"] for o in _qn.get("options") or []}
+for _v in ([{"a": 1}], [["x"]], {"a": 1}, [None], 1e308, [1, 1.0]):
+    try:
+        api.kiem_gia_tri(_qn, _v, set())
+        _ok = False
+    except ValueError:
+        _ok = True
+    except Exception as e:  # noqa: BLE001
+        _ok = False
+        print("   kiem_gia_tri(%r) nem %s" % (_v, type(e).__name__))
+    check("multi gia tri la %r -> ValueError" % (_v,), _ok)
+
+
+# ---------------------------------------------------------------------------- A2. vong 2 (tester)
+# ten_hop_le: ky tu Hangul "trong" (U+3164 HANGUL FILLER, U+115F/U+1160) va U+2800 BRAILLE BLANK la chu (Lo/So), khong
+# phai Cf, nhung hien thi trong — Kakao/Zalo hay dung de dat "ten trong". Phai coi nhu name rong.
+for _nm in ["\u3164", "\u115f\u1160", "\u2800", "\u3164 \u3164", " \u3164\u200b "]:
+    check("v2 ten_hop_le(%r) -> None (chi ky tu trong)" % _nm, api.ten_hop_le(_nm) is None)
+# ten hop le co ky tu Hangul filler xen giua ten that van giu
+check("v2 ten_hop_le('Kim Min') giu nguyen", api.ten_hop_le("Kim Min") == "Kim Min")
+check("v2 ten_hop_le chi U+202E + khoang trang -> None", api.ten_hop_le(" \u202e \u202d ") is None)
+check("v2 ten_hop_le 200 ky tu + 5 U+202E -> giu 200", api.ten_hop_le("a" * 200 + "\u202e" * 5) == "a" * 200)
+check("v2 ten_hop_le 201 ky tu -> None", api.ten_hop_le("a" * 201) is None)
+# che(): SDT go bang chu so toan chieu (IME Han/Nhat) van la SDT
+for _raw in ["\uff10\uff19\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18",
+             "\uff0b\uff18\uff14\uff19\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v2 che phai che SDT toan chieu %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o)
+# che(): NNBSP U+202F, ky tu dao chieu chen giua so, SDT dinh chu
+for _raw in ["0912\u202f345\u202f678", "\u202e0912345678", "091\u202e2345678", "SDT0912345678.", "(84) 912 345 678"]:
+    _o = db.che(_raw)
+    check("v2 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "912" not in _o)
+# che(): khong che nham tien / ngay ranh gioi / ma lenh
+for _raw in ["84.000.000.000", "1.084.000.000.000 dong", "31/12/2026-01/01/2027", "PO-20261231-0001",
+             "-84.000.000.000", "SL -1.200.000", "84,000,000,000"]:
+    _o = db.che(_raw)
+    check("v2 che khong che nham %r (ra %r)" % (_raw, _o), _o == _raw)
+
+
+# ---------------------------------------------------------------------------- A3. vong 3 (tester)
+# Ten co ky tu trong + chu that -> nhan va giu nguyen (khong bi bo filler khi luu)
+for _nm, _ky in [("\u3164\uae40", "\u3164\uae40"), ("\uae40\u3164", "\uae40\u3164"), (" \u3164\uae40 ", "\u3164\uae40"),
+                 ("\u2800A", "\u2800A"), ("Kim\u3164Min", "Kim\u3164Min")]:
+    check("v3 ten_hop_le(%r) -> %r (ra %r)" % (_nm, _ky, api.ten_hop_le(_nm)), api.ten_hop_le(_nm) == _ky)
+for _nm in ["\u3000", "\u3164\u3000\u2800", "\uffa0\u200b\u115f"]:
+    check("v3 ten_hop_le(%r) -> None" % _nm, api.ten_hop_le(_nm) is None)
+# GHI NHAN: chu so toan chieu trong text duoc luu thanh ASCII (chap nhan)
+_o = db.che("s\u1ed1 l\u01b0\u1ee3ng \uff11\uff10\uff10\uff10 c\u00e1i")
+check("v3 che 'so luong \uff11\uff10\uff10\uff10 cai' -> '1000' ASCII, khong che (ra %r)" % _o,
+      _o == "s\u1ed1 l\u01b0\u1ee3ng 1000 c\u00e1i")
+_o = db.che("ng\u00e0y \uff13\uff11/\uff11\uff12/\uff12\uff10\uff12\uff16")
+check("v3 che ngay toan chieu 31/12/2026 khong bi che (ra %r)" % _o, "[so-dien-thoai]" not in _o)
+# SDT toan chieu co dau noi toan chieu (IME Han o che do toan chieu go ca '－', '．', '（）')
+for _raw in ["\uff10\uff11\uff10\uff0d\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18",
+             "\uff10\uff19\uff11\uff12\uff0e\uff13\uff14\uff15\uff0e\uff16\uff17\uff18",
+             "\uff08\uff10\uff12\uff18\uff09\uff13\uff18\uff12\uff13\uff14\uff15\uff16\uff17",
+             "\uff10\uff19\uff11\uff12\u3000\uff13\uff14\uff15\u3000\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v3 che phai che SDT toan chieu co dau noi %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o)
+_o = db.che("kim\uff20dongjin.com")
+check("v3 che phai che email co '\uff20' toan chieu (ra %r)" % _o, "dongjin" not in _o)
+
+
+# ---------------------------------------------------------------------------- A4. B45c vong 1 (tester)
+# SDT co dau cach ASCII / email toan chieu ca '@' lan '.' ten mien -> phai che
+for _raw in ["010 1234 5678", "\uff10\uff11\uff10\uff0d\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18",
+             "\uff08\uff10\uff11\uff10\uff09\uff11\uff12\uff13\uff14\uff0d\uff15\uff16\uff17\uff18"]:
+    _o = db.che(_raw)
+    check("v4 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "1234" not in _o)
+for _raw in ["kim\uff20dongjin\uff0ecom", "kim\uff0elee\uff20dongjin\uff0eco\uff0ekr", "kim@dongjin\uff0ecom"]:
+    _o = db.che(_raw)
+    check("v4 che phai che email toan chieu %r (ra %r)" % (_raw, _o), _o == "[email]")
+# SDT noi bang gach Unicode (Word/PDF/IME tu doi '-' thanh U+2010/2011/2013/2212) -> phai che
+for _raw in ["\uff10\uff11\uff10\u2010\uff11\uff12\uff13\uff14\u2010\uff15\uff16\uff17\uff18",
+             "010\u20101234\u20105678", "010\u20111234\u20115678", "010\u20131234\u20135678",
+             "010\u22121234\u22125678"]:
+    _o = db.che(_raw)
+    check("v4 che phai che SDT gach Unicode %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "1234" not in _o)
+# Khong che nham: khoang ngay / ma lenh noi bang gach Unicode, tien toan chieu co dau phay
+for _raw, _ky in [("31/12/2026\u201301/01/2027", "31/12/2026\u201301/01/2027"),
+                  ("PO\u201020261231\u20100001", "PO\u201020261231\u20100001"),
+                  ("\uff11\uff12\uff0c\uff10\uff10\uff10 \u0111\u1ed3ng", "12\uff0c000 \u0111\u1ed3ng")]:
+    _o = db.che(_raw)
+    check("v4 che khong che nham %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" not in _o and "[email]" not in _o)
+
+# ---------------------------------------------------------------------------- A5. B45c vong 2 (tester)
+# Khong che nham so luong / tien / ngay / ma lenh noi bang gach Unicode hoac cham giua
+for _raw in ["S\u1ea3n l\u01b0\u1ee3ng 1.200.000 c\u00e1i, l\u1ed7i 3\u20135%",
+             "Doanh thu 84.000.000.000 \u0111\u1ed3ng",
+             "Ng\u00e0y 31\u201312\u20132025 \u0111\u1ebfn 01\u201301\u20132026",
+             "N\u0103m 2024\u20132025 t\u0103ng 12,5%",
+             "Ca 06:00\u201314:00", "Nhi\u1ec7t \u22125 \u0111\u1ebfn 30",
+             "Gi\u00e1 150.000 VND \u00b7 20 c\u00e1i",
+             "\u0110\u01a1n 20251231\u22120101", "lot DJVN1\u2011240101\u20110005",
+             "PO\u201420250101\u2014001 giao 2.500 pcs"]:
+    _o = db.che(_raw)
+    check("v5 che khong che nham %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" not in _o)
+# SDT VN / Han pho bien voi gach Unicode, cham giua
+for _raw in ["0912\u2011345\u2011678", "g\u1ecdi 0912\u2013345\u2013678 nh\u00e9", "010\u00b71234\u00b75678",
+             "010\u30fb1234\u30fb5678", "+82 10\u20131234\u20135678", "02\u2013123\u20134567",
+             "(028) 3823\u20134567", "+84 912 345 678"]:
+    _o = db.che(_raw)
+    check("v5 che phai che %r (ra %r)" % (_raw, _o), "[so-dien-thoai]" in _o and "345" not in _o and "1234" not in _o
+          and "4567" not in _o)
+
+
+# ============================================================================ B. Docker
+def docker_ok():
+    try:
+        if sh(["docker", "version", "--format", "{{.Server.Version}}"], timeout=20).returncode != 0:
+            return False
+        return sh(["docker", "image", "inspect", IMAGE], timeout=20).returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def docker_part():
+    import psycopg2
+
+    cname = "sun_test_" + secrets.token_hex(5)
+    pw = secrets.token_hex(12)
+    try:
+        r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw", "-e", "POSTGRES_PASSWORD=" + pw,
+                "-e", "POSTGRES_DB=sun_dw", IMAGE])
+        if r.returncode != 0:
+            check("docker run: " + r.stderr.strip(), False)
+            return
+        if not wait_container(cname):
+            check("postgres trong %s khong san sang" % cname, False)
+            return
+        ip = sh(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                 cname]).stdout.strip()
+        dsn = "postgresql://sun_dw:%s@%s:5432/sun_dw?connect_timeout=5" % (pw, ip)
+        conn = psycopg2.connect(dsn)
+        conn.autocommit = True
+        _cases(conn, dsn)
+        conn.close()
+    finally:
+        sh(["docker", "rm", "-f", "-v", cname])
+
+
+def _cases(conn, dsn):
+    def q1(sql, args=()):
+        with conn.cursor() as cur:
+            cur.execute(sql, args)
+            return cur.fetchall()
+
+    db.tao_schema(conn)
+    ra, ka = db.mo_vong("vong-A", conn)
+    rz, kz = db.mo_vong("vong-dong", conn)
+    data = copy.deepcopy(DATA)
+    app = api.tao_app(data=data, dsn=dsn, rate_limit=100000)
+    c = TestClient(app, raise_server_exceptions=False)
+    base = {"k": ka, "name": "Nguyễn Văn A", "job_title": "Line Leader", "level": "Staff", "factory": "TMS",
+            "lang": "vi"}
+
+    def moi(**kw):
+        return c.post("/nguoi-tra-loi", json=dict(base, **kw))
+
+    def tl(token, qid, value, item="", k=ka):
+        return c.post("/tra-loi", json={"k": k, "token": token, "question_id": qid, "item": item, "value": value})
+
+    def raw_post(path, text):
+        return c.post(path, content=text.encode("utf-8"), headers={"Content-Type": "application/json"})
+
+    def n_ans():
+        return q1("SELECT count(*) FROM khaosat.answer")[0][0]
+
+    tok = moi().json()["token"]
+
+    # ---- SQL injection
+    inj = "Line Leader'; DROP TABLE khaosat.answer; --"
+    check("SQLi job_title (nguoi) -> 422", moi(job_title=inj).status_code == 422)
+    check("SQLi job_title (cau-hoi) -> 422", c.get("/cau-hoi", params={"k": ka, "job_title": inj, "level": "Staff"})
+          .status_code == 422)
+    check("SQLi question_id -> 422", tl(tok, "K2-SX-01' OR '1'='1", "rat_can").status_code == 422)
+    check("SQLi k -> 403", tl(tok, "K2-SX-01", "rat_can", k="' OR '1'='1").status_code == 403)
+    check("SQLi k (cau-hoi) -> 403", c.get("/cau-hoi", params={"k": "' OR 1=1 --", "job_title": "Line Leader",
+                                                               "level": "Staff"}).status_code == 403)
+    check("SQLi token -> 404", tl("' OR 1=1 --", "K2-SX-01", "rat_can").status_code == 404)
+    na = n_ans()
+    txt = "'); DELETE FROM khaosat.answer; --"
+    r = tl(tok, "K4-GOP-Y", txt)
+    check("SQLi text -> 200 luu nguyen van", r.status_code == 200 and q1(
+        "SELECT value_text FROM khaosat.answer WHERE question_id = 'K4-GOP-Y'")[0][0] == txt)
+    check("SQLi text khong xoa gi", n_ans() == na + 1)
+    rn = moi(name="Robert'); DROP TABLE khaosat.respondent;--")
+    check("SQLi name -> 200, bang con", rn.status_code == 200 and q1("SELECT count(*) FROM khaosat.respondent")[0][0] >= 2)
+    check("SQLi round_id xuat -> 422", c.get("/xuat.json", params={"round_id": "1 OR 1=1"},
+                                             headers={"Authorization": "Bearer x"}).status_code in (422, 503))
+
+    # ---- unicode la trong name
+    for nm in ["Nguyễn 😀👍🏽", "‮EVIL‬", "علي", "Kim‍Min", "김철수 🇰🇷", "Nguyễn"]:
+        r = moi(name=nm)
+        ok = r.status_code == 200
+        if ok:
+            got = q1("SELECT name FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0]
+            # vong 2 (dieu phoi): U+202D/U+202E (dao chieu) bi bo khi luu, con lai giu nguyen
+            ok = got == nm.replace("‭", "").replace("‮", "")
+        check("name unicode %r -> 200, luu nguyen van (tru ky tu dao chieu)" % nm, ok)
+    r = moi(name="‮‭")
+    check("name chi co ky tu dao chieu -> 422", r.status_code == 422)
+    r = tl(tok, "K4-GOP-Y", "a‮b‭c")
+    check("text bo ky tu dao chieu khi luu", r.status_code == 200 and q1(
+        "SELECT a.value_text FROM khaosat.answer a JOIN khaosat.respondent p ON p.id = a.respondent_id "
+        "WHERE p.token = %s AND a.question_id = 'K4-GOP-Y'", (tok,))[0][0] == "abc")
+    for nm in ["​​", "​", "﻿", "　", "  "]:
+        check("name chi co ky tu vo hinh %r -> 422 (nhu name rong)" % nm, moi(name=nm).status_code == 422)
+    # surrogate le: JSON hop le nhung Postgres UTF-8 khong nhan
+    body = json.dumps(dict(base, name="\\ud800X")).replace("\\\\ud800", "\\ud800")
+    r = raw_post("/nguoi-tra-loi", body)
+    check("name surrogate le -> 422 (khong 500) (%s)" % r.status_code, r.status_code == 422)
+    body = json.dumps({"k": ka, "token": tok, "question_id": "K4-GOP-Y", "item": "", "value": "a\\udfffb"}) \
+        .replace("\\\\udfff", "\\udfff")
+    r = raw_post("/tra-loi", body)
+    check("text surrogate le -> 422 (khong 500) (%s)" % r.status_code, r.status_code == 422)
+
+    # ---- NUL o cac truong chuoi
+    check("k co NUL (tra-loi) -> 403 khong 500 (%s)" % tl(tok, "K2-SX-01", "rat_can", k=ka + "\x00").status_code,
+          tl(tok, "K2-SX-01", "rat_can", k=ka + "\x00").status_code == 403)
+    rr = c.get("/cau-hoi", params={"k": "a\x00b", "job_title": "Line Leader", "level": "Staff"})
+    check("k co NUL (cau-hoi) -> 403 khong 500 (%s)" % rr.status_code, rr.status_code == 403)
+    rr = moi(k="\x00")
+    check("k co NUL (nguoi) -> 403 khong 500 (%s)" % rr.status_code, rr.status_code == 403)
+    check("token co NUL -> 404", tl(tok[:-1] + "\x00", "K2-SX-01", "rat_can").status_code == 404)
+    check("question_id co NUL -> 422", tl(tok, "K2-SX-01\x00", "rat_can").status_code == 422)
+    check("item co NUL -> 422", tl(tok, "K2-SX-01", "rat_can", item="\x00").status_code == 422)
+    check("name co NUL giua -> 422", moi(name="a\x00b").status_code == 422)
+
+    # ---- body thieu truong / sai kieu / khong phai JSON
+    check("body {} nguoi -> 403", c.post("/nguoi-tra-loi", json={}).status_code == 403)
+    check("body {} tra-loi -> 403", c.post("/tra-loi", json={}).status_code == 403)
+    check("body khong phai JSON -> 422", raw_post("/tra-loi", "abc").status_code == 422)
+    check("body JSON la mang -> 422", raw_post("/tra-loi", "[]").status_code == 422)
+    check("body rong -> 422", raw_post("/nguoi-tra-loi", "").status_code == 422)
+    check("name la so -> 422", moi(name=123).status_code == 422)
+    check("k la list -> 422", moi(k=[ka]).status_code == 422)
+    check("job_title null -> 422", moi(job_title=None).status_code == 422)
+    check("question_id la so -> 422", tl(tok, 5, "rat_can").status_code == 422)
+    check("token la dict -> 422", tl({"a": 1}, "K2-SX-01", "rat_can").status_code == 422)
+    check("value dict o need3 -> 422", tl(tok, "K2-SX-01", {"x": 1}).status_code == 422)
+    check("value list chua dict o pick3 -> 422", tl(tok, "K2-TOP3", [{"a": 1}]).status_code == 422)
+    check("value float o scale5 cau khong co -> 422", tl(tok, "K4-KHONG-CO", 3.5).status_code == 422)
+    check("truong thua trong body -> van xu ly", c.post("/tra-loi", json={
+        "k": ka, "token": tok, "question_id": "K2-SX-01", "item": "", "value": "rat_can", "admin": True})
+        .status_code == 200)
+
+    # ---- request ~1 MB: vong 2 (dieu phoi) gioi han body 64 KB -> 413 truoc khi parse
+    big = "x" * (1 << 20)
+    check("text 1 MB -> 413", tl(tok, "K4-GOP-Y", big).status_code == 413)
+    check("name 1 MB -> 413", moi(name=big).status_code == 413)
+    check("k 1 MB -> 413", tl(tok, "K2-SX-01", "rat_can", k=big).status_code == 413)
+    check("question_id 1 MB -> 413", tl(tok, big, "rat_can").status_code == 413)
+    check("multi list 100k phan tu -> 413", tl(tok, "K4-AI-LAM", ["tra_so"] * 100000).status_code == 413)
+    check("pick3 list 100k -> 413", tl(tok, "K2-TOP3", ["K2-SX-01"] * 100000).status_code == 413)
+    check("text 2001 ky tu (duoi 64 KB) -> 422", tl(tok, "K4-GOP-Y", "x" * 2001).status_code == 422)
+    check("multi list 200 phan tu (duoi 64 KB) -> 422", tl(tok, "K4-AI-LAM", ["tra_so"] * 200).status_code == 422)
+
+    # body chunked khong Content-Length -> dem byte, van 413
+    def _chunks():
+        yield b'{"k": "' + ka.encode() + b'", "name": "'
+        for _ in range(80):
+            yield b"x" * 1024
+        yield b'"}'
+    r = c.post("/nguoi-tra-loi", content=_chunks(), headers={"Content-Type": "application/json"})
+    check("body chunked > 64 KB -> 413 (%s)" % r.status_code, r.status_code == 413)
+    check("text 2000 ky tu 4 byte (emoji) -> 200", tl(tok, "K4-GOP-Y", "😀" * 2000).status_code == 200)
+
+    # ---- vong dong giua chung
+    tz = moi(k=kz).json()["token"]
+    check("vong-dong: tra loi truoc khi dong -> 200", tl(tz, "K2-SX-01", "rat_can", k=kz).status_code == 200)
+    db.dong_vong(rz, conn)
+    check("vong-dong: tra loi sau khi dong -> 403", tl(tz, "K2-SX-02", "rat_can", k=kz).status_code == 403)
+    check("vong-dong: sua cau cu sau khi dong -> 403, gia tri cu giu",
+          tl(tz, "K2-SX-01", "khong_can", k=kz).status_code == 403 and q1(
+              "SELECT a.value_text FROM khaosat.answer a JOIN khaosat.respondent r ON r.id = a.respondent_id "
+              "WHERE r.token = %s", (tz,)) == [("rat_can",)])
+    check("vong-dong: dung k vong mo + token vong dong -> 403", tl(tz, "K2-SX-02", "rat_can", k=ka).status_code == 403)
+    check("vong-dong: dong lan 2 -> 0 dong", db.dong_vong(rz, conn) == 0)
+    os.environ["KHAOSAT_ADMIN_TOKEN"] = adm = secrets.token_urlsafe(16)
+    h = {"Authorization": "Bearer " + adm}
+    jz = c.get("/xuat.json", params={"round_id": rz}, headers=h).json()
+    check("vong-dong: van xuat duoc bai da lam", jz.get("so_dong") == 1)
+    check("xuat round_id am -> 200 rong", c.get("/xuat.json", params={"round_id": -1}, headers=h).json()
+          .get("so_dong") == 0)
+    check("xuat round_id la -> 422", c.get("/xuat.json", params={"round_id": "abc"}, headers=h).status_code == 422)
+    check("Bearer chu thuong + khoang trang thua -> 200",
+          c.get("/xuat.json", headers={"Authorization": "bearer   %s  " % adm}).status_code == 200)
+    check("Basic thay Bearer -> 401", c.get("/xuat.json", headers={"Authorization": "Basic " + adm}).status_code == 401)
+
+    # ---- hai nguoi trung ten
+    t1 = moi(name="Trần Thị B").json()["token"]
+    t2 = moi(name="Trần Thị B").json()["token"]
+    check("trung ten: 2 token khac nhau", t1 != t2)
+    tl(t1, "K2-SX-01", "rat_can")
+    tl(t2, "K2-SX-01", "khong_can")
+    g1 = c.get("/tra-loi", params={"k": ka, "token": t1}).json()["answers"]
+    g2 = c.get("/tra-loi", params={"k": ka, "token": t2}).json()["answers"]
+    check("trung ten: bai tach rieng", [a["value"] for a in g1] == ["rat_can"] and
+          [a["value"] for a in g2] == ["khong_can"])
+    ex = c.get("/xuat.json", params={"round_id": ra}, headers=h).json()["rows"]
+    ids = {r["respondent_id"] for r in ex if r["name"] == "Trần Thị B"}
+    check("trung ten: xuat co 2 respondent_id khac nhau", len(ids) == 2)
+
+    # ---- thoi gian GET /tra-loi: token khong ton tai (dung dang uuid) vs rac; ca hai 404
+    def do(tk, lan=25):
+        ts = []
+        for _ in range(lan):
+            t0 = time.perf_counter()
+            st = c.get("/tra-loi", params={"k": ka, "token": tk}).status_code
+            ts.append(time.perf_counter() - t0)
+        return st, statistics.median(ts)
+
+    s_ok, m_ok = do(tok)
+    s_uuid, m_uuid = do(str(uuid.uuid4()))
+    s_rac, m_rac = do("khong-phai-uuid")
+    s_gan, m_gan = do(tok[:-1] + ("0" if tok[-1] != "0" else "1"))
+    print("   thoi gian median: dung %.1f ms, uuid la %.1f ms, rac %.1f ms, sai 1 ky tu %.1f ms"
+          % (m_ok * 1e3, m_uuid * 1e3, m_rac * 1e3, m_gan * 1e3))
+    check("token: dung 200, la/rac/sai 1 ky tu 404", (s_ok, s_uuid, s_rac, s_gan) == (200, 404, 404, 404))
+    check("token: sai 1 ky tu va uuid la cung thoi gian (lech < 5 ms)", abs(m_gan - m_uuid) < 0.005)
+
+    # ---- CSV qua API: text co dau phay / ngoac kep / xuong dong -> so ban ghi dung
+    tt = moi(name='Lê, "Văn"\nC').json()["token"]
+    check("CSV API: text la -> 200", tl(tt, "K4-GOP-Y", 'a, "b"\r\nc,\rd""').status_code == 200)
+    rc_ = c.get("/xuat.csv", headers=h)
+    rec = list(csv.DictReader(io.StringIO(rc_.content.decode("utf-8-sig"), newline="")))
+    n_db = q1("SELECT (SELECT count(*) FROM khaosat.answer) + (SELECT count(*) FROM khaosat.respondent r WHERE NOT "
+              "EXISTS (SELECT 1 FROM khaosat.answer a WHERE a.respondent_id = r.id))")[0][0]
+    check("CSV API: so ban ghi = DB (%d / %d)" % (len(rec), n_db), len(rec) == n_db)
+    check("CSV API: ten va text doc lai nguyen van", any(r["name"] == 'Lê, "Văn"\nC' and
+                                                         r["value_text"] == 'a, "b"\r\nc,\rd""' for r in rec))
+    check("CSV API: moi ban ghi du cot", all(None not in r and len(r) == len(db.XUAT_COT) + 2 for r in rec))
+
+    # ---- doi top3 sau khi da tra loi K1-CACH-LAY: muc cu khong con trong top3 thi khong duoc o lai
+    tk = moi(name="Top3").json()["token"]
+    tl(tk, "K2-TOP3", ["K2-SX-01", "K2-SX-02", "K2-SX-03"])
+    check("top3: CACH-LAY item SX-01 -> 200", tl(tk, "K1-CACH-LAY", ["excel"], item="K2-SX-01").status_code == 200)
+    tl(tk, "K2-TOP3", ["K2-SX-02", "K2-SX-03", "K2-SX-04"])
+    items = [a["item"] for a in c.get("/tra-loi", params={"k": ka, "token": tk}).json()["answers"]
+             if a["question_id"] == "K1-CACH-LAY"]
+    check("top3 doi: K1-CACH-LAY item K2-SX-01 (da bo khoi top3) khong con trong bai (con %s)" % items,
+          "K2-SX-01" not in items)
+
+    # ================================================================ vong 2 (tester)
+    def k1_items(t):
+        return sorted(a["item"] for a in c.get("/tra-loi", params={"k": ka, "token": t}).json()["answers"]
+                      if a["question_id"] == "K1-CACH-LAY")
+    # doi top3 giu lai muc cu -> o K1 cua muc do con
+    check("v2 top3 doi: SX-02 van trong top3 -> K1 SX-02 con",
+          tl(tk, "K1-CACH-LAY", ["excel"], item="K2-SX-02").status_code == 200 and
+          tl(tk, "K2-TOP3", ["K2-SX-02", "K2-SX-05"]).status_code == 200 and k1_items(tk) == ["K2-SX-02"])
+    # luu lai top3 y het -> khong xoa gi
+    check("v2 top3 luu lai y het -> K1 giu",
+          tl(tk, "K2-TOP3", ["K2-SX-02", "K2-SX-05"]).status_code == 200 and k1_items(tk) == ["K2-SX-02"])
+    # doi top3 cua nguoi A khong dung toi K1 cua nguoi B
+    tb = moi(name="Top3-B").json()["token"]
+    tl(tb, "K2-TOP3", ["K2-SX-01", "K2-SX-02"])
+    tl(tb, "K1-CACH-LAY", ["excel"], item="K2-SX-01")
+    tl(tk, "K2-TOP3", ["K2-SX-03"])
+    check("v2 top3 doi cua A khong xoa K1 cua B (B con %s)" % k1_items(tb), k1_items(tb) == ["K2-SX-01"])
+    check("v2 top3 A doi con 1 cau -> K1 cua A rong (%s)" % k1_items(tk), k1_items(tk) == [])
+    # top3 sai (422) khong duoc xoa K1 cu
+    tl(tb, "K1-CACH-LAY", ["excel"], item="K2-SX-02")
+    r = tl(tb, "K2-TOP3", ["K2-KHONG-CO"])
+    check("v2 top3 sai -> 422 va K1 cu giu nguyen (%s, %s)" % (r.status_code, k1_items(tb)),
+          r.status_code == 422 and k1_items(tb) == ["K2-SX-01", "K2-SX-02"])
+    # cac cau khac (khong repeat_for) khong bi xoa khi doi top3
+    tl(tb, "K4-GOP-Y", "giu toi")
+    tl(tb, "K2-TOP3", ["K2-SX-04"])
+    check("v2 top3 doi khong xoa cau khong phai K1 (K4-GOP-Y con)",
+          any(a["question_id"] == "K4-GOP-Y" for a in c.get("/tra-loi", params={"k": ka, "token": tb}).json()["answers"]))
+
+    # ten chi ky tu Hangul/Braille trong -> 422 nhu name rong
+    for nm in ["\u3164", "\u3164\u3164\u3164", "\u2800"]:
+        r = moi(name=nm)
+        check("v2 name chi ky tu trong %r -> 422 (%s)" % (nm, r.status_code), r.status_code == 422)
+    # U+202E + SDT trong ten -> bo dao chieu va che
+    r = moi(name="\u202e0912345678")
+    check("v2 name U+202E+SDT -> luu '[so-dien-thoai]'", r.status_code == 200 and q1(
+        "SELECT name FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "[so-dien-thoai]")
+    # NUL o lang/factory/level/job_title -> 422
+    for f in ("lang", "factory", "level", "job_title"):
+        r = moi(**{f: "vi\x00"})
+        check("v2 %s co NUL -> 422 (%s)" % (f, r.status_code), r.status_code == 422)
+    # surrogate le trong khoa dict / phan tu list cua value -> 422 khong 500
+    body = json.dumps({"k": ka, "token": tok, "question_id": "K2-SX-01", "item": "", "value": {"@@": 1}}) \
+        .replace("@@", "\\ud800")
+    r = raw_post("/tra-loi", body)
+    check("v2 value dict khoa surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)
+    body = json.dumps({"k": ka, "token": tok, "question_id": "K4-AI-LAM", "item": "", "value": ["@@"]}) \
+        .replace("@@", "\\udc00")
+    r = raw_post("/tra-loi", body)
+    check("v2 value list phan tu surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)
+    body = json.dumps(dict(base, k="@@")).replace("@@", "\\ud800")
+    r = raw_post("/nguoi-tra-loi", body)
+    check("v2 k surrogate -> 422 hoac 403 (%s)" % r.status_code, r.status_code in (403, 422))
+    # query GET co %-escape UTF-8 hong / NUL -> khong 500
+    r = c.get("/cau-hoi?k=%ED%A0%80&job_title=Line+Leader&level=Staff")
+    check("v2 GET cau-hoi k UTF-8 hong -> 403 (%s)" % r.status_code, r.status_code == 403)
+    r = c.get("/tra-loi?k=%s&token=%%ED%%A0%%80" % ka)
+    check("v2 GET tra-loi token UTF-8 hong -> 404 (%s)" % r.status_code, r.status_code == 404)
+    r = c.get("/tra-loi?k=%s&token=%%00" % ka)
+    check("v2 GET tra-loi token NUL -> 404 (%s)" % r.status_code, r.status_code == 404)
+    r = c.get("/cau-hoi", params={"k": ka, "job_title": "Line Leader", "level": "Staff", "lang": "vi\x00"})
+    check("v2 GET cau-hoi lang NUL -> 422 (%s)" % r.status_code, r.status_code == 422)
+    # ranh gioi body: dung 64 KB -> khong 413; 64 KB + 1 -> 413
+    def _pad(nbytes):
+        head = json.dumps({"k": ka, "token": tok, "question_id": "K2-SX-01", "item": "", "value": "rat_can"})
+        return (head[:-1] + " " * (nbytes - len(head)) + "}").encode("utf-8")
+    b0 = _pad(api.MAX_BODY)
+    r = c.post("/tra-loi", content=b0, headers={"Content-Type": "application/json"})
+    check("v2 body dung %d byte -> 200 (%s)" % (len(b0), r.status_code), len(b0) == api.MAX_BODY and r.status_code == 200)
+    b1 = _pad(api.MAX_BODY + 1)
+    r = c.post("/tra-loi", content=b1, headers={"Content-Type": "application/json"})
+    check("v2 body %d byte -> 413 (%s)" % (len(b1), r.status_code), r.status_code == 413)
+    # chunked dung nguong -> khong 413
+    def _ch(nbytes):
+        b = _pad(nbytes)
+        for i in range(0, len(b), 4096):
+            yield b[i:i + 4096]
+    r = c.post("/tra-loi", content=_ch(api.MAX_BODY), headers={"Content-Type": "application/json"})
+    check("v2 chunked dung 64 KB -> 200 (%s)" % r.status_code, r.status_code == 200)
+    r = c.post("/tra-loi", content=_ch(api.MAX_BODY + 1), headers={"Content-Type": "application/json"})
+    check("v2 chunked 64 KB + 1 -> 413 (%s)" % r.status_code, r.status_code == 413)
+    # GET khong bi middleware lam hong
+    check("v2 GET /health sau middleware -> 200", c.get("/health").status_code == 200)
+    # 422 handler: loc so nguyen (chi so list) van render duoc
+    r = raw_post("/tra-loi", json.dumps({"k": ka, "token": tok, "question_id": ["a", "b"]}))
+    check("v2 422 loc la list -> 422 JSON (%s)" % r.status_code, r.status_code == 422 and "detail" in r.json())
+    # ================================================================ vong 3 (tester)
+    r = moi(name="\u3164\uae40")
+    check("v3 name '\u3164\uae40' -> 200 va luu nguyen (%s)" % r.status_code, r.status_code == 200 and q1(
+        "SELECT name FROM khaosat.respondent WHERE token = %s", (r.json()["token"],))[0][0] == "\u3164\uae40")
+    r = moi(name="\uffa0\u115f\u1160")
+    check("v3 name chi U+FFA0/U+115F/U+1160 -> 422 (%s)" % r.status_code, r.status_code == 422)
+    os.environ.pop("KHAOSAT_ADMIN_TOKEN", None)
+
+
+if docker_ok():
+    docker_part()
+else:
+    print("BO QUA phan B — khong co docker (hoac khong co image %s)" % IMAGE)
+restore_env()
+
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)
