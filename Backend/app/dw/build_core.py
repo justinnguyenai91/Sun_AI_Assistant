@@ -390,6 +390,9 @@ MOVE_RT_CANCEL = "D026013"
 MOVE_RT_OPS = (MOVE_RT_RETURN, MOVE_RT_CANCEL)
 # Ma loai phieu nhap SX RETURN — dong RT tren phieu loai khac van giu, --check chi dem
 MOVE_RT_GR_TYPE = "D020004"
+# B04n (chu SP 29/09): RETURN am truoc moc nay (ngay VN) la du lieu nhap sai hoi dau trien khai -> giu so MES, --check
+# chi dem rieng de nguoi doc khong nham voi RETURN am moi phat sinh (dem rieng, khong gan nhan)
+MOVE_RT_DAU_TRIEN_KHAI = "2024-09-01"
 # Ma loai phieu (gr_type/gi_type) da gap o raw 20/09. Ma khac (TMS D070001: 28 dong nhap) giu nguyen, --check
 # chi dem — chua co ten ma (cho B03h) nen khong biet la loai gi
 MOVE_OBJECT_TYPES = frozenset({"D020001", "D020002", "D020003", "D020004", "D020005", "D020006"})
@@ -3637,6 +3640,19 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     log.info("  %s kind=RT (nhap SX RETURN, B04k): %d dong CANCEL, %d dong tren phieu khac %s, %d dong RETURN/CANCEL "
              "thieu phieu (bo), %d dong y het dong khac (giu)", t, rt_note["cancel"], rt_note["not_return_type"],
              MOVE_RT_GR_TYPE, rt_note["no_plan"], rt_note["dup"])
+    # B04n: RETURN (khong tinh CANCEL — CANCEL am la binh thuong) mang so am. Truoc moc: du lieu dau trien khai, giu so
+    # MES. Tu moc tro di: dem rieng, khong gan nhan — neu con phat sinh thi can chu SP xem. Chi dem, khong SAI.
+    r = _psql("SELECT count(*) FILTER (WHERE {d} < {moc}) || '|' || coalesce(sum({a}.stock_qty_change) FILTER "
+              "(WHERE {d} < {moc}), 0) || '|' || count(*) FILTER (WHERE {d} >= {moc}) || '|' || "
+              "coalesce(sum({a}.stock_qty_change) FILTER (WHERE {d} >= {moc}), 0) FROM public.{s} {a} WHERE {f} "
+              "AND {a}.operation_type = {ret} AND {a}.stock_qty_change < 0"
+              .format(d=dx, moc=lr._lit(MOVE_RT_DAU_TRIEN_KHAI), a=a, s=lr._q(src), f=move_filter("RT", factory),
+                      ret=lr._lit(MOVE_RT_RETURN)), db)[0].split("|")
+    rt_note["dau_trien_khai"] = (int(r[0]), float(r[1]))
+    rt_note["am_sau_moc"] = (int(r[2]), float(r[3]))
+    log.info("  %s kind=RT: %d dong RETURN am truoc %s, tong %s — du lieu dau trien khai (giu so MES); %d dong RETURN "
+             "am tu %s, tong %s", t, rt_note["dau_trien_khai"][0], MOVE_RT_DAU_TRIEN_KHAI, r[1],
+             rt_note["am_sau_moc"][0], MOVE_RT_DAU_TRIEN_KHAI, r[3])
     if stats is not None:
         stats.update(move_rt=rt_note)
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,

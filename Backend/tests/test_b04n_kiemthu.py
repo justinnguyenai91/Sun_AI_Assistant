@@ -1,0 +1,173 @@
+# -*- coding: utf-8 -*-
+"""Kiem thu doc lap B04n — --check dem RETURN am truoc / tu moc 2024-09-01 (ngay VN). Ca co tinh lam hong.
+
+(n1) ranh gioi: 2024-08-31 16:59:59.999 UTC = 31/08 VN -> truoc moc; 2024-08-31 17:00 UTC = 01/09 VN -> sau moc.
+(n2) CANCEL am truoc va sau moc -> khong dem.   (n3) RETURN am DELETED -> khong dem.
+(n4) RETURN am thieu phieu (i_gr_plan_id NULL) -> khong dem.   (n5) RETURN duong / bang 0 -> khong dem.
+(n6) RETURN am HIDDEN -> dem (dong song); so le (double) cong dung.   (n7) ma ADJUST am -> khong dem.
+(n8) nam UTC 2023-12-31 17:00 = 01/01/2024 VN -> truoc moc.   (n9) core giu nguyen so MES (qty am), --check sach.
+(n10) RETURN am process_time NULL -> ghi nhan (khong o bucket nao).
+(n11) DJVN: RETURN am 2024 bi moc go-live cat -> khong dem va khong o core; RETURN am sau go-live -> am_sau_moc.
+(n12) bang lich su khong co dong RETURN am -> (0, 0.0) ca hai, khong loi.
+
+Chay:  python tests/test_b04n_kiemthu.py   (tu thu muc Backend). Khong goi Groq / MES.
+Container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp xoa qua dung bien do.
+"""
+import io
+import logging
+import os
+import secrets
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+
+from _fact_base import ENV_KEYS, FIXTURE, IMAGE, Env, docker_ok, insert, restore_env, sh, start_db  # noqa: E402
+from _move_base import DJ, ids, move_errs, seed_plans  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
+fails = 0
+n_checks = 0
+RETURN, CANCEL = "D026012", "D026013"
+
+
+def check(name, cond):
+    global fails, n_checks
+    n_checks += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def rt(db, fac, hid, **kw):
+    base = dict(stock_mov_adj_his_id=hid, i_gr_plan_id=3, label_id=800, bin_id=1, operation_type=RETURN,
+                stock_qty_change=-1, process_time="2024-03-01 03:00", i_dte_log_i="2024-03-01 03:00",
+                i_state="RUNNING")
+    base.update(kw)
+    insert(db, "t_stock_movement_adjustment_history", fac, **base)
+
+
+def seed_rt_plan(db, fac):
+    ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
+    ins("t_md_good_receipt_plan", i_gr_plan_id=3, gr_no="GR3RT", plan_date="2024-01-01", plan_qty=10,
+        gr_type="D020004", material_id=40, i_state="RUNNING")
+    ins("t_md_production_gr_plan", i_gr_plan_id=3, line_id=1, prod_order_id=500)
+    ins("t_label", label_id=800, label_no="TL800", i_state="RUNNING")
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    tmp = tempfile.mkdtemp(prefix="sun_test_b04nkt_")
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    try:
+        if not start_db(cname, check):
+            return
+        E = Env(tmp)
+        db = E.db
+        q = E.q
+        E.seed_base()
+        seed_plans(db, "FAC01")
+        seed_rt_plan(db, "FAC01")
+
+        # (n12) chua co dong RT nao
+        rc = E.run()
+        st = {}
+        e = move_errs(db, "FAC01", st)
+        mr = st.get("move_rt") or {}
+        check("(n12) bang rong: rc=%s --check sach %s, dau_trien_khai/am_sau_moc = (0, 0.0) %s" % (rc, e, mr),
+              rc == 0 and e == [] and mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (0, 0.0))
+
+        r = lambda hid, **kw: rt(db, "FAC01", hid, **kw)  # noqa: E731
+        r(1, stock_qty_change=-1, process_time="2024-08-31 16:59:59.999")    # (n1) 23:59:59 VN 31/08 -> truoc
+        r(2, stock_qty_change=-2, process_time="2024-08-31 17:00")           # (n1) 00:00 VN 01/09 -> sau
+        r(3, operation_type=CANCEL, stock_qty_change=-7)                      # (n2) CANCEL truoc
+        r(4, operation_type=CANCEL, stock_qty_change=-8, process_time="2026-08-01 03:00")  # (n2) CANCEL sau
+        r(5, i_state="DELETED", stock_qty_change=-9)                          # (n3)
+        r(6, i_gr_plan_id=None, stock_qty_change=-11)                         # (n4)
+        r(7, stock_qty_change=5)                                              # (n5) duong
+        r(8, stock_qty_change=0)                                              # (n5) bang 0
+        r(9, i_state="HIDDEN", stock_qty_change=-1.5, process_time="2024-05-01 03:00")  # (n6)
+        r(10, stock_qty_change=-0.25, process_time="2023-12-31 17:00")        # (n8) 01/01/2024 VN
+        r(11, operation_type="D026006", stock_qty_change=-13)                 # (n7) ADJUST
+        r(12, stock_qty_change=-17, process_time=None)                        # (n10)
+        rc = E.run()
+        st = {}
+        e = move_errs(db, "FAC01", st)
+        mr = st.get("move_rt") or {}
+        check("(n9) dung rc=%s, --check sach %s" % (rc, e), rc == 0 and e == [])
+        check("(n1..n8) dau_trien_khai = (3, -2.75) %s" % (mr.get("dau_trien_khai"),),
+              mr.get("dau_trien_khai") == (3, -2.75))
+        check("(n1)(n2) am_sau_moc = (1, -2) (khong lan CANCEL 2026) %s" % (mr.get("am_sau_moc"),),
+              mr.get("am_sau_moc") == (1, -2.0))
+        got = ids(db, "kind = 'RT'")
+        check("(n9) core giu RT1,2,3,4,7,8,9,10,12; bo 5 (DELETED), 6 (thieu phieu), 11 (ADJUST): %s" % got,
+              got == "RT1,RT2,RT3,RT4,RT7,RT8,RT9,RT10,RT12")
+        qq = q("SELECT src_id || '|' || qty || '|' || coalesce(date::text, '<NULL>') FROM mes_core.fact_stock_move "
+               "WHERE kind = 'RT' AND src_id IN (1, 2, 9, 10, 12) ORDER BY src_id")
+        check("(n9) so MES giu nguyen, ngay VN dung %s" % qq,
+              qq == ["1|-1|2024-08-31", "2|-2|2024-09-01", "9|-1.5|2024-05-01", "10|-0.25|2024-01-01",
+                     "12|-17|<NULL>"])
+        # (n10) chi ghi nhan: dong RETURN am khong ngay khong vao bucket nao
+        tong = (mr.get("dau_trien_khai") or (0, 0))[0] + (mr.get("am_sau_moc") or (0, 0))[0]
+        print("  GHI NHAN (n10) RETURN am process_time NULL: tong hai bucket %d dong (co 5 dong RETURN am song co "
+              "phieu, 1 dong khong ngay) -> dong khong ngay %s" % (tong, "KHONG duoc dem o dau" if tong == 4 else
+                                                                  "duoc dem"))
+
+        # dot bien: moc lui ve 2024-09-02 -> dong 2 (01/09 VN) chuyen sang truoc moc (bat loi dung <= / >)
+        real = bc.MOVE_RT_DAU_TRIEN_KHAI
+        bc.MOVE_RT_DAU_TRIEN_KHAI = "2024-09-02"
+        try:
+            st2 = {}
+            move_errs(db, "FAC01", st2)
+        finally:
+            bc.MOVE_RT_DAU_TRIEN_KHAI = real
+        m2 = st2.get("move_rt") or {}
+        check("(n1) dot bien moc 2024-09-02 -> (4, -4.75) / (0, 0) %s" % m2,
+              m2.get("dau_trien_khai") == (4, -4.75) and m2.get("am_sau_moc") == (0, 0.0))
+
+        # ------------------------------------------------------------------ (n11) DJVN truoc go-live
+        lr.psql("CREATE DATABASE %s" % DJ)
+        with open(FIXTURE, "r", encoding="utf-8") as f:
+            schema = f.read()
+        res = sh(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d", DJ, "-X", "-q", "-v", "ON_ERROR_STOP=1",
+                  "-f", "-"], input=schema, stdin=None)
+        check("nap fixture DJVN: %s" % res.stderr.strip()[-300:], res.returncode == 0)
+        dins = lambda t, **kw: insert(DJ, t, "DJVN1", **kw)  # noqa: E731
+        dins("t_md_line", line_id=1, part_id=1, i_code="L01", i_name="l1", i_state="RUNNING")
+        dins("t_md_material_master", i_material_master_id=40, i_code="M1", i_name="m1", i_state="RUNNING")
+        dins("t_md_production_order", i_prod_order_id=500, i_prod_order_no="PO1", line_id=1, model_id=42,
+             i_plan_date="2026-06-17", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=10, i_state="RUNNING")
+        seed_plans(DJ, "DJVN1")
+        seed_rt_plan(DJ, "DJVN1")
+        dr = lambda hid, **kw: rt(DJ, "DJVN1", hid, **kw)  # noqa: E731
+        dr(30, stock_qty_change=-4, process_time="2024-03-01 03:00")   # truoc moc dau trien khai + truoc go-live
+        dr(31, stock_qty_change=-6, process_time="2026-05-31 16:59")   # 31/05 VN -> go-live cat
+        dr(32, stock_qty_change=-3, process_time="2026-05-31 17:00")   # 01/06 VN -> giu, am_sau_moc
+        dr(33, operation_type=CANCEL, stock_qty_change=-2, process_time="2026-07-01 03:00")  # CANCEL -> khong dem
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e = move_errs(DJ, "DJVN1", st)
+        mr = st.get("move_rt") or {}
+        check("(n11) DJVN --check sach %s" % e, e == [])
+        check("(n11) DJVN core chi RT32,33: %s" % ids(DJ, "kind = 'RT'"), ids(DJ, "kind = 'RT'") == "RT32,RT33")
+        check("(n11) DJVN dau_trien_khai (0, 0) va am_sau_moc (1, -3) %s" % mr,
+              mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (1, -3.0))
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+_ENV0 = {k: os.environ.get(k) for k in ENV_KEYS}
+if docker_ok():
+    docker_part()
+else:
+    print("BO QUA — khong co docker (hoac khong co image %s)" % IMAGE)
+restore_env(_ENV0)
+print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
+sys.exit(1 if fails else 0)

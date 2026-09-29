@@ -4,6 +4,7 @@ luat khong nap *_history (chu SP duyet 29/09). Phieu RETURN (gr_type D020004) kh
 
 Ca: (r1) RETURN + CANCEL RETURN ra so nhap rong, giu dau, ngay VN = process_time + 7 gio, so nhan tu t_label, move_type
 theo bang con cua phieu; bo DELETED, bo thieu phieu, bo ma thao tac khac; dong y het giu; --check dem (khong SAI).
+B04n: RETURN am truoc 2024-09-01 dem rieng la du lieu dau trien khai, sau moc dem rieng; CANCEL am khong dem; ca hai giu.
 (r2) sua tay qty / ngay RT trong core -> --check SAI; dot bien SQL bo dau CANCEL / bo +7 gio -> SAI.
 (r3) raw cu thieu bang -> dung va --check bao loi ro ten bang. (r4) DJVN: RT truoc go-live bi cat theo ngay VN.
 
@@ -87,11 +88,20 @@ def docker_part():
         r(6, i_gr_plan_id=1, stock_qty_change=2, label_id=None)               # RETURN tren phieu mua D020001 -> giu, dem
         r(7, i_dte_log_i="2026-08-10 18:00:00.5")                             # y het dong 1 -> giu, dem
         r(8, i_state="HIDDEN", stock_qty_change=1, process_time="2026-08-20 03:00")  # HIDDEN la dong song
+        # B04n: RETURN am tren phieu mua — truoc moc 2024-09-01 la du lieu dau trien khai, sau moc dem rieng; ca hai giu
+        r(9, i_gr_plan_id=1, stock_qty_change=-3, label_id=None, process_time="2024-03-05 03:00")
+        r(10, i_gr_plan_id=1, stock_qty_change=-5, label_id=None, process_time="2026-08-15 03:00")
+        # CANCEL am nam 2024 la binh thuong -> khong dem vao dau trien khai
+        r(11, i_gr_plan_id=1, operation_type=CANCEL, stock_qty_change=-2, label_id=None, process_time="2024-04-01 03:00")
         rc = E.run()
         st = {}
         e = move_errs(db, "FAC01", st)
         check("(r1) dung 0, --check sach %s rc=%s" % (e, rc), rc == 0 and e == [])
-        check("(r1) giu RT1,2,6,7,8: %s" % ids(db, "kind = 'RT'"), ids(db, "kind = 'RT'") == "RT1,RT2,RT6,RT7,RT8")
+        check("(r1) giu RT1,2,6,7,8,9,10,11: %s" % ids(db, "kind = 'RT'"),
+              ids(db, "kind = 'RT'") == "RT1,RT2,RT6,RT7,RT8,RT9,RT10,RT11")
+        q9 = q("SELECT src_id || '|' || qty || '|' || date FROM mes_core.fact_stock_move WHERE kind = 'RT' "
+               "AND src_id IN (9, 10) ORDER BY src_id")
+        check("(r1) RETURN am giu nguyen so MES trong core %s" % q9, q9 == ["9|-3|2024-03-05", "10|-5|2026-08-15"])
         row = q("SELECT move_type || '|' || object_type || '|' || date || '|' || qty || '|' || qty_source || '|' "
                 "|| label_no || '|' || plan_no || '|' || material_code || '|' || bin_code || '|' || coalesce(line_code, '') "
                 "FROM mes_core.fact_stock_move WHERE kind = 'RT' AND src_id = 1")
@@ -106,10 +116,21 @@ def docker_part():
                "FROM mes_core.fact_stock_move WHERE kind = 'RT' AND src_id = 6")
         check("(r1) RETURN tren phieu mua -> purchase, nhan NULL %s" % m6, m6 == ["purchase|D020001|<NULL>|PT60"])
         check("(r1) dem RT %s" % (st.get("move_rt"),),
-              st.get("move_rt") == {"no_plan": 1, "not_return_type": 1, "cancel": 1, "dup": 1})
-        check("(r1) move_by_kind RT 5 %s" % (st.get("move_by_kind"),), (st.get("move_by_kind") or {}).get("RT") == 5)
+              st.get("move_rt") == {"no_plan": 1, "not_return_type": 4, "cancel": 2, "dup": 1,
+                                    "dau_trien_khai": (1, -3), "am_sau_moc": (1, -5)})
+        check("(r1) move_by_kind RT 8 %s" % (st.get("move_by_kind"),), (st.get("move_by_kind") or {}).get("RT") == 8)
         check("(r1) nguon so luong RT %s" % (st.get("move_qty_source"),),
-              (st.get("move_qty_source") or {}).get("RT") == {"adj_history": 5})
+              (st.get("move_qty_source") or {}).get("RT") == {"adj_history": 8})
+        # dot bien moc: doi thanh 2024-01-01 thi dong 2024-03 khong con la dau trien khai
+        real_moc = bc.MOVE_RT_DAU_TRIEN_KHAI
+        bc.MOVE_RT_DAU_TRIEN_KHAI = "2024-01-01"
+        try:
+            st2 = {}
+            move_errs(db, "FAC01", st2)
+        finally:
+            bc.MOVE_RT_DAU_TRIEN_KHAI = real_moc
+        dt = (st2.get("move_rt") or {}).get("dau_trien_khai")
+        check("(r1) dot bien moc 2024-01-01 -> dau trien khai 0 dong %s" % (dt,), dt is not None and dt[0] == 0)
         # facts_daily_move cong RT rieng (kind la cot khoa)
         fd = q("SELECT rows || '|' || qty FROM mes_core.facts_daily_move WHERE kind = 'RT' AND plan_no = 'GR3RT' "
                "AND date = '2026-08-11'")
@@ -127,7 +148,7 @@ def docker_part():
         q("DELETE FROM mes_core.fact_stock_move WHERE kind = 'RT' AND src_id = 7")
         e = move_errs(db, "FAC01")
         check("(r2) xoa dong RT y het -> SAI (dem thang + doc lap) %s" % e,
-              any("RT 2026-08 core 4 != raw 5" in x for x in e) and any("doc lap" in x for x in e))
+              any("RT 2026-08 core 5 != raw 6" in x for x in e) and any("doc lap" in x for x in e))
         d = sql_dir(tmp, "abs", [("h.stock_qty_change::numeric,", "abs(h.stock_qty_change)::numeric,")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = move_errs(db, "FAC01")
@@ -139,7 +160,7 @@ def docker_part():
         d = sql_dir(tmp, "ops", [("WHERE :rt_filter;", "WHERE h.i_state <> 'DELETED' AND h.i_gr_plan_id IS NOT NULL;")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = move_errs(db, "FAC01")
-        check("(r2) dot bien bo loc ma thao tac -> SAI %s" % e, any("RT 2026-08 core 6 != raw 5" in x for x in e))
+        check("(r2) dot bien bo loc ma thao tac -> SAI %s" % e, any("RT 2026-08 core 7 != raw 6" in x for x in e))
         # bo ma thao tac o CA build lan dem (move_filter) -> chi phep doc lap (ma viet tay) con bat
         real_ops = bc.MOVE_RT_OPS
         bc.MOVE_RT_OPS = (RETURN,)
@@ -163,7 +184,7 @@ def docker_part():
                 msg = str(x)
             check("(r3) dung tren raw thieu bang -> CoreError neu ten bang %r" % msg[-300:],
                   "raw thieu bang t_stock_movement_adjustment_history" in msg)
-            check("(r3) mes_core cu giu nguyen", ids(db, "kind = 'RT'") == "RT1,RT2,RT6,RT7,RT8")
+            check("(r3) mes_core cu giu nguyen", ids(db, "kind = 'RT'") == "RT1,RT2,RT6,RT7,RT8,RT9,RT10,RT11")
             e = move_errs(db, "FAC01")
             check("(r3) --check tren raw thieu bang -> SAI ro ten %s" % e,
                   any("thieu bang t_stock_movement_adjustment_history" in x and "load_raw" in x for x in e))
