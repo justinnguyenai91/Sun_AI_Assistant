@@ -1405,6 +1405,50 @@ CREATE TABLE public.t_stock_movement (
 
 
 --
+-- Name: t_stock_movement_adjustment_history; Type: TABLE; Schema: public; Owner: -
+-- (B04k: pg_restore -s tu TMS_backup_2026-09-28_2210.sql, DJVN giong het)
+--
+
+CREATE TABLE public.t_stock_movement_adjustment_history (
+    stock_mov_adj_his_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    detail_reason character varying(255),
+    gr_date timestamp without time zone,
+    gr_pic character varying(255),
+    gr_qty double precision,
+    last_gi_date timestamp without time zone,
+    last_gi_pic character varying(255),
+    operation_date character varying(255),
+    operation_no character varying(255),
+    process_time timestamp without time zone,
+    stock_qty double precision,
+    stock_qty_change double precision,
+    total_gi_qty double precision,
+    bin_id bigint,
+    bin_factory_code character varying(255),
+    i_gi_plan_id bigint,
+    gi_plan_factory_code character varying(255),
+    i_gr_plan_id bigint,
+    gr_plan_factory_code character varying(255),
+    label_id bigint,
+    label_factory_code character varying(255),
+    line_id bigint,
+    line_i_factory_code character varying(255),
+    operation_type character varying(255),
+    reason character varying(255),
+    stock_movement_id bigint,
+    stock_movement_factory_code character varying(255),
+    stock_status character varying(255)
+);
+
+
+--
 -- Name: t_label; Type: TABLE; Schema: public; Owner: -
 --
 

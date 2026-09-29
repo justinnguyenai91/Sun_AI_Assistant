@@ -693,15 +693,20 @@ def c_loss(scope, path, key_api, key_kho):
     return run
 
 
+# B04k: nhap cua mot phieu = dong result (GR) + nhap SX RETURN tu bang lich su (RT, CANCEL mang so am). Phieu RETURN
+# khong co dong GR nao -> chi dem GR thi kho 0 ma API co so.
+GR_KINDS = ("GR", "RT")
+
+
 def _gr_kho(p, move_type, plan_nos):
-    """Kho khong co ngay ke hoach cua phieu -> chon phieu theo grNo cua API, cong MOI dong nhap cua phieu (moi ngay):
-    so sanh la tong tung phieu, khong phai tap phieu."""
+    """Kho khong co ngay ke hoach cua phieu -> chon phieu theo grNo cua API, cong MOI dong nhap cua phieu (moi ngay,
+    kind GR_KINDS): so sanh la tong tung phieu, khong phai tap phieu."""
     if not plan_nos:
         return OrderedDict()
     t, n = ("core.facts_daily_move", "sum(rows)") if _nguon == NGUON_FACTS else ("core.fact_stock_move", "count(*)")
-    return kho("SELECT plan_no, sum(qty), %s FROM %s WHERE factory = %s AND kind = 'GR' "
+    return kho("SELECT plan_no, sum(qty), %s FROM %s WHERE factory = %s AND kind IN (%s) "
                "AND move_type = %s AND plan_no IN (%s) GROUP BY 1"
-               % (n, t, lr._lit(p.fac), lr._lit(move_type), _lits(sorted(plan_nos))), ["qty", "dong"])
+               % (n, t, lr._lit(p.fac), _lits(GR_KINDS), lr._lit(move_type), _lits(sorted(plan_nos))), ["qty", "dong"])
 
 
 def c_gr_purchase(snap, p):
@@ -725,8 +730,9 @@ GR_PLANNED = "D019001"
 
 
 def c_gr_production(snap, p):
-    """So tren phieu KHAC D019001. Phieu D019001 ('chua nhap') co actualQty la so ke hoach MES tu dien, khong co dong
-    nhap that trong kho -> in rieng lam ghi chu, khong tinh SAI (quyet dinh B04, xem kho-du-lieu-MES.md muc 5)."""
+    """So tren phieu KHAC D019001; kho cong GR + RT (B04k: phieu nhap SX RETURN chi co dong RT). Phieu D019001 van in
+    rieng lam ghi chu, khong tinh SAI (quyet dinh B04, kho-du-lieu-MES.md muc 5). B04k da thay ly do cu SAI: phieu
+    D019001 co actualQty deu la RETURN co nhap that (dong RT) — bo viec loai D019001 la viec B04l, chua lam o day."""
     rows = api_gr(snap, p.fac, "/gr/production/search", p.frm, p.to)
     live = [r for r in rows if _get(r, "grStatus", "code") != GR_PLANNED]
     planned = [r for r in rows if _get(r, "grStatus", "code") == GR_PLANNED]
