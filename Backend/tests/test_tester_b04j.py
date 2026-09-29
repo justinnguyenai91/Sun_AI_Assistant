@@ -70,6 +70,19 @@ for v in (" ", "\t", Decimal("1.5"), Decimal("NaN"), 10 ** 400, -(10 ** 400), "0
         good = o[0] == "cant"
     check("_num(%s) -> CantCheck hoac dung gia tri, khong 0 / traceback (%s)" % (repr(v)[:30], str(o)[:80]), good)
 
+# ---- (b2) vong 2: quanh cho bat OverflowError
+for v in (Decimal("1e400"), Decimal("-1e400"), Decimal("Infinity"), Decimal("sNaN"), -(10 ** 309), 2 ** 1024,
+          "1e400", "-1e400", "1E400", " -1e309 "):
+    o = outcome(v)
+    check("vong 2: _num(%s) -> CantCheck (%s)" % (repr(v)[:30], str(o)[:80]), o[0] == "cant")
+for v, want in ((2 ** 1023, float(2 ** 1023)), ("-1.7976931348623157e308", -1.7976931348623157e308),
+                (-(10 ** 308), -1e308)):
+    o = outcome(v)
+    check("vong 2: _num(%s) huu han sat bien doc dung (%s)" % (repr(v)[:30], str(o)[:60]), o == ("ok", want))
+# tong nhieu so huu han sat bien vuot float -> inf: compare phai ra lech, khong DAT gia
+_g = ca.group([{"q": 1.7e308}, {"q": 1.7e308}], lambda r: "L01", {"q": lambda r: ca._num(r["q"])})
+check("vong 2: tong tran thanh inf -> compare lech (%s)" % _g, ca.compare(_g, {"L01": {"q": 1.0}}) != [])
+
 # ---- (c) compare
 check("-0.0 kho vs 0.0 API -> DAT", ca.compare({"k": {"x": 0.0}}, {"k": {"x": -0.0}}) == [])
 check("0.0 kho vs -0.0 API -> DAT", ca.compare({"k": {"x": -0.0}}, {"k": {"x": 0.0}}) == [])
@@ -143,6 +156,18 @@ try:
     write_po(t, "1e400")
     rc, lines = run_k01(t, "L01|10|1|1|0")
     check("K01: API planQty 1e400 (json -> inf) -> ma 2 (%s %s)" % (rc, lines[-1:]), rc == 2)
+    # vong 2 (sau khi bat OverflowError)
+    write_po(t, "-1" + "0" * 400)
+    rc, lines = run_k01(t, "L01|10|1|1|0")
+    check("K01: API planQty so nguyen AM 401 chu so -> ma 2 (%s %s)" % (rc, lines[-1:]), rc == 2)
+    write_po(t, "1" + "0" * 5000)
+    rc, lines = run_k01(t, "L01|10|1|1|0")
+    check("K01: API planQty 5001 chu so (vuot gioi han int->str 4300) -> ma 2, khong traceback (%s %s)"
+          % (rc, lines[-1:]), rc == 2)
+    write_po(t, "10")
+    for kho_v in ("1e400", "-1e400", "1E400", " 1e400 ", "-1e309"):
+        rc, lines = run_k01(t, "L01|%s|1|1|0" % kho_v)
+        check("K01: kho %r -> ma 2 (%s %s)" % (kho_v, rc, lines[-1:]), rc == 2)
 finally:
     ca.reader_sql = real_reader
     shutil.rmtree(t, ignore_errors=True)
