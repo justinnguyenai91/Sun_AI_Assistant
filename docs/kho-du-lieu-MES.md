@@ -315,7 +315,7 @@ Số thật DJVN (view `eq.thong_so`): 472.108 serial khác nhau; 1.688.057 dòn
 
 | Câu | Kỳ | So | Khoá | Số (tổng) |
 |---|---|---|---|---|
-| K01 | TMS 08 | `fact_production_order` lọc `plan_date` ↔ PO | line | kế hoạch 55.406 / thực tế 50.153 / 77 lệnh / lỗi 382 *(B31b, cột `loi` = `defectQty`; K02, K04–K06 cũng có — TMS 07 320, DJVN 07 0)* |
+| K01 | TMS 08 | `fact_production_order` lọc `plan_date` ↔ PO | line | kế hoạch 55.406 / thực tế 50.153 / 77 lệnh / lỗi 383 (snapshot 28/09) *(B31b, cột `loi` = `defectQty`; K02, K04–K06 cũng có — TMS 07 320, DJVN 07 0)* |
 | K02 | DJVN 07 | như trên | line (16) | 12.413.110 / 4.306.140 / 1.283 |
 | K03 | TMS 08 | tỷ lệ đạt kế hoạch `actual/plan` | line | 90,52% |
 | K04 | TMS 08 | như K01 | model (`modelId.parentCode.code` = `model_code`) | 15 model |
@@ -331,7 +331,7 @@ Số thật DJVN (view `eq.thong_so`): 472.108 serial khác nhau; 1.688.057 dòn
 | K14 | TMS 07 | dừng line | trạm | 235 / 3.787 |
 | K15 | DJVN 07 | máy | máy | 28 / 3.294,07 |
 | K16 | TMS 08 | `fact_stock_move kind='GR' move_type='purchase'` ↔ `/gr/purchase/search` | `plan_no` = `grNo` | 75 phiếu, 331.901,44 |
-| K17 | TMS 08 | `move_type='production'` ↔ `/gr/production/search`, phiếu **khác D019001** | `plan_no` = `grNo` | 69 phiếu, 46.772 |
+| K17 | TMS 08 | `move_type='production'` ↔ `/gr/production/search`, phiếu **khác D019001** | `plan_no` = `grNo` | 79 phiếu, kho 46.772 / API 48.311,46 (snapshot 28/09) — **SAI**, lệch 1.539,46 là phiếu RETURN (nhập thật nằm ở `t_stock_movement_adjustment_history`, xem B04k) |
 | K18 | TMS 08 | `fact_stock_month scope='warehouse' month='2026-08'` ↔ `/stock-closing-report` | vật tư | 1.024.806,564 |
 | K19 | TMS 08 | `scope='line'` ↔ `/line-stock-report`; `scope='supplier'` ↔ `/supplier-stock-report` | (nơi, vật tư) | line 41.652,59; gia công 143.299,472 |
 | K20 | TMS 08, DJVN 07 | `fact_work_calendar` **không lọc `is_valid`** ↔ `/work-calendar/search` | line | TMS 1.722 đoạn / 378.465 phút; DJVN 6.382 / 1.481.220 (snapshot 28/09) |
