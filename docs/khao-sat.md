@@ -100,11 +100,11 @@ rm -r -- "$D"      # chỉ xoá đúng thư mục tạm vừa tạo, qua biến
 ```
 
 - File ra: `Khaosat/ket-qua/<round_name>.md` nếu tên vòng chỉ gồm `a-z 0-9 -` (vd `vong-1.md`), không thì `vong-<id>.md`. Thư mục `Khaosat/ket-qua/` nằm trong `.gitignore` và `.dockerignore` — có trích dẫn của người trả lời, **không commit, không đưa vào image**.
-- **Không có tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; tên của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ) thay bằng `[ten]`, email (kể cả phần có dấu trước `@`) / SĐT che lại. Luật che tên:
-  - So khớp không phân biệt dấu; tên tách từ theo dấu cách / `-` / `.`; giữa các từ chấp nhận cách, gạch, chấm hoặc viết liền (`Nguyen-Van-Hung`, `nguyenvanhung`, `Min-jun`); tên Hàn khớp cả dạng viết liền lẫn cách (`김철수` ↔ `김 철수`).
-  - **Họ tên đầy đủ** (≥ 2 chữ): che mọi dạng hoa / thường.
-  - **Tên 1 chữ, hoặc cụm ngắn hơn họ tên** (`Hùng`, `Văn Hùng`, `철수`): chỉ che khi chữ đầu viết hoa hoặc là chữ không có hoa/thường (chữ Hàn) — để "an toàn", "dự án", "tạm thời", "tiến độ sản xuất", "thanh toán" viết thường không bị che nát. Chữ 1 ký tự (tên đệm viết tắt) không che riêng.
-  - Giới hạn chấp nhận: chữ **đầu câu** trùng một chữ của tên vẫn bị che (vd tên có chữ "An" → "An toàn là…" thành "[ten] toàn là…"); tên **1 chữ gõ viết thường** vẫn lọt. Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
+- **Không có họ tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; **họ tên đầy đủ** của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ) thay bằng `[ten]`; email (kể cả phần có dấu trước `@`, tên miền phải là chữ — "5pcs@1.200đ", "QA@2025.10" không bị coi là email) / SĐT che lại. Luật che tên (B48 vòng 3, đơn giản hoá):
+  - **Tên đăng ký ≥ 2 chữ:** chỉ che khi khớp **đủ họ tên**, ở mọi dạng: có/không dấu, hoa/thường; giữa các chữ là dấu cách, `-`, `.`, `_` hoặc viết liền (`Nguyen-Van-Hung`, `nguyen_van_hung`, `NguyenVanHung88`). Dạng viết liền chỉ nhận khi chuỗi ghép không dấu ≥ 6 ký tự (tên "Hồ An" → "hoan" không che nhầm "hoàn thành"; "Lê An" → không che "lean"). Biên chỉ xét chữ cái nên tên dính số vẫn bị che. Tên Hàn khớp cả dạng viết liền lẫn cách (`김철수` ↔ `김 철수`).
+  - **Tên đăng ký 1 chữ:** che đúng chữ đó, chỉ khi chữ đầu không viết thường (viết hoa, hoặc chữ Hàn).
+  - **Giới hạn chấp nhận:** **không che một phần tên** — gõ riêng tên gọi ("Hùng", "철수"), họ + tên đệm, tên đệm viết tắt ("Nguyen V. Hung") thì **không bị che**. Che một phần tên là nguồn che nhầm ("an toàn", "hoàn thành", "toàn bộ", "dự đoán"…); chấp nhận vì báo cáo chỉ chủ SP đọc và trích dẫn đã ghi vai trò + cấp thay cho tên.
+  - Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
 - Luật trong file: xếp hạng = **Rất cần** ↓ → **Có thì tốt** ↓ → số lần vào top 3 ↓; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối 4 (khối cuối). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
 - Câu không còn trong `cau-hoi.yaml`, lựa chọn lạ, nhà máy lạ → mục "Không khớp" ở cuối file (không bỏ im).
 - Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người, không cần Docker).
