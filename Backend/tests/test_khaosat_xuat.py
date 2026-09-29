@@ -1,0 +1,557 @@
+# -*- coding: utf-8 -*-
+"""B48 — bao cao vong khao sat Khaosat/bao_cao.py (tu /xuat.json -> Markdown).
+
+1. doc_tu_file(): 70 ma khop cau_hoi.codes_from_doc(); canh / trang thai mot so dong kho (SX-05 hai trang thai,
+   GD-06 khoang "N1–N3", KO-05 khong canh).
+2. Du lieu gia 30 nguoi (rng co dinh, khong DB): co nguoi chon "TMS,DJVN", nguoi vao roi bo (0 cau / chua toi
+   khoi 4), question_id khong con trong YAML, lua chon la, K1-CACH-LAY hoi lai cau la, nha may la
+   -> tao_bao_cao khong loi, dem dung, cac muc a-f co mat, cau / lua chon la vao "khong khop".
+3. Khong lot HO TEN DAY DU: tu go vao o chu (co/khong dau, chu thuong, viet lien, dinh so, ten Han) -> [ten];
+   gioi han chap nhan B48 vong 3: go rieng ten goi / mot phan ten khong che;
+   email / SDT che; trich dan chi vai tro + cap.
+4. Luat xep hang rat_can -> co_thi_tot -> top3.
+5. CLI: ten file theo round_name / vong-<id>; ghi vao thu muc mkdtemp (xoa bang dung bien).
+6. .gitignore / .dockerignore co Khaosat/ket-qua/.
+
+Khong Docker, khong mang. Chay: python tests/test_khaosat_xuat.py (tu thu muc Backend).
+"""
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(BACKEND)
+sys.path.insert(0, ROOT)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from Khaosat import bao_cao as bc  # noqa: E402
+from Khaosat import cau_hoi as ch  # noqa: E402
+
+fails = 0
+n = 0
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+DATA = ch.load()
+DOC = bc.doc_tu_file()
+LUC = datetime(2026, 9, 29, 3, 5, tzinfo=timezone.utc)
+
+# ============================================================================ 1. tai lieu vai tro
+_codes = [c for cs in ch.codes_from_doc().values() for c in cs]
+check("doc_tu_file: 70 ma (%d)" % len(DOC), len(DOC) == 70)
+check("doc_tu_file khop codes_from_doc", list(DOC) == _codes)
+check("SX-01 canh N1,E3 ✅ (%s)" % DOC["SX-01"], DOC["SX-01"]["canh"] == ["N1", "E3"]
+      and DOC["SX-01"]["trang_thai"] == "✅")
+check("SX-05 '✅ TMS · 🔶 DJVN' -> 🔶", DOC["SX-05"]["trang_thai"] == "🔶")
+check("SX-12 ❌, canh N15,N1 (bo **)", DOC["SX-12"]["trang_thai"] == "❌" and DOC["SX-12"]["canh"] == ["N15", "N1"])
+check("GD-06 khoang N1–N3 + N11 (%s)" % DOC["GD-06"]["canh"], DOC["GD-06"]["canh"] == ["N1", "N2", "N3", "N11"])
+check("KO-05 khong canh", DOC["KO-05"]["canh"] == [] and DOC["KO-05"]["trang_thai"] == "✅")
+check("MH-06 E5,N4,N27", DOC["MH-06"]["canh"] == ["E5", "N4", "N27"])
+check("moi ma co trang thai ✅/🔶/❌", all(v["trang_thai"] in ("✅", "🔶", "❌") for v in DOC.values()))
+check("cau khong con **", all("**" not in v["cau"] for v in DOC.values()))
+
+# ============================================================================ 2. du lieu gia 30 nguoi
+TITLES = [x["id"] for x in DATA["meta"]["job_titles"]]
+LEVELS = [x["id"] for x in DATA["meta"]["levels"]]
+HO = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ"]
+DEM = ["Văn", "Thị", "Minh", "Đức", "Thu"]
+TEN = ["Hùng", "Lan", "Tuấn", "Hương", "Dũng", "Quỳnh", "Phong", "Ngọc"]
+
+
+def gia(so=30, seed=48):
+    rng = random.Random(seed)
+    rows = []
+    names = []
+    for i in range(so):
+        rid = 100 + i
+        t = TITLES[i % len(TITLES)]
+        lv = LEVELS[(i // len(TITLES)) % len(LEVELS)]
+        fac = ["TMS", "DJVN", "TMS,DJVN"][i % 3]
+        name = "%s %s %s" % (HO[i % len(HO)], DEM[i % len(DEM)], TEN[i % len(TEN)])
+        if i == 29:
+            name = "김철수"
+        names.append(name)
+        base = {"round_id": 2, "round_name": "vong-1", "respondent_id": rid, "name": name, "job_title": t,
+                "level": lv, "factory": fac, "lang": "vi", "created_at": "2026-09-28T10:00:00+00:00"}
+
+        def them(qid, v, item=""):
+            rows.append(dict(base, question_id=qid, item=item, value_num=None, value_text=v,
+                             answered_at="2026-09-28T10:05:00+00:00"))
+        if i in (3, 17):  # vao roi di, khong cau nao
+            rows.append(dict(base, question_id=None, item=None, value_num=None, value_text=None, answered_at=None))
+            continue
+        ds = ch.danh_sach(DATA, t, lv, "chatbox_ai", "vi")
+        need3 = [q["id"] for q in ds if q["type"] == "need3"]
+        for q in ds:
+            if q["type"] == "need3":
+                them(q["id"], rng.choice(["rat_can", "rat_can", "co_thi_tot", "khong_can"]))
+        if i in (5, 22):  # bo giua chung: xong khoi 2 need3 roi thoi
+            continue
+        top = rng.sample(need3, min(3, len(need3)))
+        if top:
+            them("K2-TOP3", ",".join(top))
+            for x in top:
+                them("K1-CACH-LAY", ",".join(rng.sample(["mes_tu_xem", "excel", "hoi_nguoi", "so_sach"], 2)), x)
+        them("K2-THEM", "Em là %s, cần xem tồn kho nhanh. Gọi 0912 345 678 hoặc a.b@dongjin.vn" % name
+             if i == 1 else "")
+        them("K1-THOI-GIAN", rng.choice(["duoi_15p", "15_30p", "30_60p", "1_2h"]))
+        them("K4-AI-LAM", "tra_so,vi_sao")
+        them("K4-LO-NGAI", "sai_so")
+        gy = {0: "Tôi tên %s, mong Sun trả lời đúng số." % name,
+              4: "Ý kiến của %s: an toàn là trên hết, thị trường ổn." % name.split()[-1],
+              29: "저는 %s입니다. 좋아요 <b>x</b> | cot" % name}.get(i)
+        if gy:
+            them("K4-GOP-Y", gy)
+    return rows, names
+
+
+def _khong_dau(s):
+    return bc._gap_chuoi(s)
+
+
+ROWS, NAMES = gia()
+# nguoi 2 tu go ten khong dau chu thuong; nguoi 6 go ho + ten dem (2 tu)
+ROWS.append(dict([r for r in ROWS if r["respondent_id"] == 102][0], question_id="K4-GOP-Y", item="",
+                 value_text="%s gop y: can bao cao ca." % _khong_dau(NAMES[2]).lower()))
+ROWS.append(dict([r for r in ROWS if r["respondent_id"] == 106][0], question_id="K2-THEM", item="",
+                 value_text="Hỏi %s về tồn." % " ".join(NAMES[6].split()[:2])))
+_r0 = [r for r in ROWS if r["respondent_id"] == 107][0]
+ROWS.append(dict(_r0, question_id="K2-XX-99", item="", value_text="rat_can"))          # cau khong con trong YAML
+ROWS.append(dict(_r0, question_id="K1-THOI-GIAN", item="", value_text="ca_ngay"))      # ghi de: lua chon la
+ROWS.append(dict(_r0, question_id="K1-CACH-LAY", item="K2-ZZ-01", value_text="excel"))  # hoi lai cau la
+for r in ROWS:
+    if r["respondent_id"] == 108:
+        r["factory"] = "TMS,FAC99"
+
+_out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_out):
+        MD = bc.tao_bao_cao(ROWS, DATA, DOC, luc=LUC)
+    ok = True
+except Exception as e:  # noqa: BLE001
+    ok = False
+    MD = ""
+    print("  loi:", type(e).__name__, e)
+check("tao_bao_cao 30 nguoi khong loi", ok and isinstance(MD, str) and len(MD) > 1000)
+check("tao_bao_cao khong in gi ra stdout", _out.getvalue() == "")
+check("dau file: ten vong", "vong-1" in MD.splitlines()[0])
+check("gio VN 29/09/2026 10:05", "29/09/2026 10:05 (giờ VN" in MD)
+check("da vao 30", "Số người đã vào: **30**" in MD)
+check("co it nhat 1 cau 28", "Số người có ít nhất 1 câu: **28**" in MD)
+check("bo giua chung 4 (2 khong cau + 2 chua toi khoi 4)", "Số người bỏ giữa chừng: **4**" in MD
+      and "trong đó 2 người chưa trả lời câu nào" in MD)
+check("luat xep hang o dau file", "Rất cần** giảm dần → **Có thì tốt** giảm dần" in MD)
+check("canh bao o duoi 3 nguoi", "Cảnh báo — ô dưới 3 người" in MD)
+for muc in ("## 1. Người trả lời", "## 2. Từng câu", "## 3. Trích dẫn", "## 4. Theo từng vai trò",
+            "## 5. Câu \"Rất cần\"", "## 6. Cạnh", "## 7. Không khớp"):
+    check("co muc %s" % muc, muc in MD)
+
+# bang nguoi: tong cot TMS/DJVN, ca hai
+_tong = [ln for ln in MD.splitlines() if ln.startswith("| **Tổng** | |")][0]
+_hdr = [ln for ln in MD.splitlines() if ln.startswith("| Vai trò | Cấp |")][0]
+_cot = [c.strip() for c in _hdr.strip("|").split("|")]
+_val = [c.strip() for c in _tong.strip("|").split("|")]
+_m = dict(zip(_cot, _val))
+# i%3: 0 TMS (10), 1 DJVN (10), 2 ca hai (10); nguoi 108 (i=8, i%3=2 -> TMS,DJVN) doi thanh TMS,FAC99
+check("tong TMS = 20 (%s)" % _m, _m.get("TMS") == "20")
+check("tong DJVN = 19 (%s)" % _m, _m.get("DJVN") == "19")
+check("ca hai = 9", _m.get("cả hai") == "9")
+check("tong nguoi 30", _m.get("Tổng người") == "30")
+check("cot nha may la FAC99 hien rieng", _m.get("FAC99") == "1")
+check("dong 'cả hai' giai thich", "Dòng **cả hai**" in MD)
+
+# tung cau
+check("need3 co nhan tieng Viet", "| Mã | Câu | n | Rất cần | Có thì tốt | Không cần / không liên quan |" in MD)
+check("phan tram co mat", re.search(r"\| \d+ \(\d+%\) \|", MD) is not None)
+check("K1-THOI-GIAN nhan vi", "| Dưới 15 phút |" in MD)
+check("K1-CACH-LAY gom theo item", "| Câu (trong top 3) | lượt |" in MD)
+check("pick3 hien ma nguon", re.search(r"\| [A-Z]{2}-\d{2} — ", MD) is not None)
+
+# khong khop
+_kk = MD.split("## 7. Không khớp", 1)[-1]
+check("cau K2-XX-99 vao khong khop", "câu không còn trong YAML: K2-XX-99" in _kk)
+check("lua chon la ca_ngay", "lựa chọn lạ ở K1-THOI-GIAN: ca_ngay" in _kk)
+check("K1-CACH-LAY item la", "hỏi lại cho câu lạ K2-ZZ-01" in _kk)
+check("nha may la FAC99", "nhà máy lạ FAC99" in _kk)
+check("dau file bao co khong khop", "chỗ không khớp YAML" in MD)
+
+# ============================================================================ 3. khong lot ten
+_g = bc._gap_chuoi(MD)
+for i, nm in enumerate(NAMES):
+    check("khong co ten nguoi %d (ca ten)" % i, nm not in MD)
+    check("khong co ten nguoi %d (khong dau)" % i, bc._gap_chuoi(nm) not in _g)
+# Gioi han chap nhan B48 vong 3: chi che HO TEN DAY DU; go rieng ten goi / ho + ten dem thi khong che
+check("gioi han B48 v3: ten goi rieng khong che ('Ý kiến của %s')" % TEN[4 % len(TEN)],
+      "Ý kiến của %s:" % TEN[4 % len(TEN)] in MD)
+check("chu thuong 'an toàn', 'thị trường' khong bi che nat", "an toàn là trên hết, thị trường ổn" in MD)
+check("ten Han dinh tro tu bi che", "저는 [ten]입니다" in MD)
+check("gioi han B48 v3: ho + ten dem (khong du ho ten) khong che",
+      "Hỏi %s về tồn." % " ".join(NAMES[6].split()[:2]) in MD)
+check("khong dau chu thuong bi che", "[ten] gop y" in MD)
+check("SDT che", "[so-dien-thoai]" in MD and "0912 345 678" not in MD)
+check("email che", "[email]" in MD and "@dongjin.vn" not in MD)
+check("HTML / '|' trong o chu da thoat", "<b>" not in MD and "&lt;b>" in MD and "\\| cot" in MD)
+_tr = MD.split("## 3. Trích dẫn", 1)[1].split("## 4.", 1)[0]
+check("trich dan ghi vai tro + cap", "> — *Tổ trưởng chuyền, Nhân viên*" in _tr)
+check("khong co respondent_id trong trich dan", not re.search(r"\b1[0-2]\d\b", _tr))
+
+# ============================================================================ 4. luat xep hang
+def _r(rid, qid, v, item=""):
+    return {"round_id": 9, "round_name": "Vòng thử!", "respondent_id": rid, "name": "Người %d" % rid,
+            "job_title": "Plant Manager", "level": "Manager", "factory": "TMS", "lang": "vi",
+            "question_id": qid, "item": item, "value_num": None, "value_text": v}
+
+
+# GD-01: 2 rat_can; GD-02: 1 rat_can 2 co_thi_tot; GD-03: 1 rat_can 1 co_thi_tot, top3 x3;
+# GD-04: 1 rat_can 1 co_thi_tot, top3 x1 -> thu tu 01, 02, 03, 04
+_x = []
+for rid, (a, b, c, d) in {1: ("rat_can", "rat_can", "rat_can", "rat_can"),
+                          2: ("rat_can", "co_thi_tot", "co_thi_tot", "co_thi_tot"),
+                          3: ("khong_can", "co_thi_tot", "khong_can", "khong_can")}.items():
+    for qid, v in zip(("K2-GD-01", "K2-GD-02", "K2-GD-03", "K2-GD-04"), (a, b, c, d)):
+        _x.append(_r(rid, qid, v))
+_x += [_r(1, "K2-TOP3", "K2-GD-03,K2-GD-04"), _r(2, "K2-TOP3", "K2-GD-03"), _r(3, "K2-TOP3", "K2-GD-03")]
+for rid in (1, 2, 3):
+    _x.append(_r(rid, "K4-AI-LAM", "tra_so"))
+MD2 = bc.tao_bao_cao(_x, DATA, DOC, luc=LUC)
+_vt = MD2.split("## 4.", 1)[1].split("## 5.", 1)[0]
+_thu_tu = re.findall(r"^\| \d+ \| (GD-\d\d) \|", _vt, re.M)
+check("xep hang rat_can -> co_thi_tot -> top3 (%s)" % _thu_tu, _thu_tu == ["GD-01", "GD-02", "GD-03", "GD-04"])
+check("vai tro co trang thai + canh", re.search(r"\| GD-04 \|.*\| ❌ \(B29\) \| N26, E3, N1 \|", _vt) is not None)
+_f = MD2.split("## 5.", 1)[1].split("## 6.", 1)[0]
+# rat_can: GD-01 ✅ 2, GD-02 ('✅ TMS · 🔶 DJVN' -> 🔶) 1, GD-03 ('🔶 ... · ❌ quy ra tien' -> ❌) 1, GD-04 ❌ 1
+# -> 3 cau, 3 phieu
+check("muc 5: 3 cau ❌/🔶, 3 phieu (%s)" % _f.strip().splitlines()[2:4],
+      "**3 câu**, **3 phiếu Rất cần** (❌: 2 câu, 🔶: 1 câu)" in _f)
+_e = MD2.split("## 6.", 1)[1].split("## 7.", 1)[0]
+_canh = re.findall(r"^\| ([NE]\d+) \| (\d+) \|", _e, re.M)
+check("muc 6: canh xep theo phieu, N1 dau (%s)" % _canh[:3], _canh and _canh[0] == ("N1", "3"))
+check("ban 3 nguoi Plant Manager: khong canh bao o", "Cảnh báo — ô dưới" not in MD2)
+check("rows rong khong loi", "Số người đã vào: **0**" in bc.tao_bao_cao([], DATA, DOC, luc=LUC))
+
+# ============================================================================ 5. CLI + ten file
+check("ten file theo round_name", bc.ten_file(ROWS) == "vong-1.md")
+check("round_name co dau -> vong-<id>", bc.ten_file(_x) == "vong-9.md")
+check("round_name '../x' -> vong-<id>", bc.ten_file([dict(_x[0], round_name="../x")]) == "vong-9.md")
+check("nhieu vong", bc.ten_file(ROWS + _x) == "nhieu-vong.md")
+t = tempfile.mkdtemp()
+try:
+    js = os.path.join(t, "x.json")
+    with open(js, "w", encoding="utf-8") as f:
+        json.dump({"so_dong": len(ROWS), "rows": ROWS}, f, ensure_ascii=False)
+    ra = os.path.join(t, "ket-qua")
+    _o = io.StringIO()
+    with contextlib.redirect_stdout(_o):
+        rc = bc.main(["--json", js, "--ra", ra])
+    check("CLI ma 0", rc == 0)
+    check("CLI ghi vong-1.md", os.path.isfile(os.path.join(ra, "vong-1.md")))
+    check("CLI khong in ten", not any(nm in _o.getvalue() for nm in NAMES))
+    with open(os.path.join(ra, "vong-1.md"), encoding="utf-8") as f:
+        _md = f.read()
+    check("file .md khong co ten", not any(nm in _md for nm in NAMES))
+    p = subprocess.run([sys.executable, "-m", "Khaosat.bao_cao", "--json", js, "--ra", ra], cwd=ROOT,
+                       capture_output=True, text=True)
+    check("python -m Khaosat.bao_cao chay (%s)" % p.stderr[-200:], p.returncode == 0)
+finally:
+    shutil.rmtree(t)
+
+# ============================================================================ 6. ignore
+p = subprocess.run(["git", "check-ignore", "-q", "Khaosat/ket-qua/vong-1.md"], cwd=ROOT)
+check(".gitignore bo Khaosat/ket-qua/", p.returncode == 0)
+with open(os.path.join(ROOT, ".dockerignore"), encoding="utf-8") as f:
+    _di = [x.strip() for x in f.read().splitlines()]
+check(".dockerignore loai Khaosat/ket-qua sau !Khaosat",
+      "Khaosat/ket-qua" in _di and _di.index("Khaosat/ket-qua") > _di.index("!Khaosat"))
+
+# ============================================================================ 7. tester B48: co tinh lam hong
+# Ten deu la ten gia. Moi ca: (ten dang ky, chu go vao) -> ky vong.
+def _che(names, text):
+    return bc.CheTen(names)(text)
+
+
+# 7a. phai che (lot ten = loi)
+check("T: chu HOA khong dau ca ten", _che(["Nguyễn Văn Hùng"], "NGUYEN VAN HUNG noi") == "[ten] noi")
+check("T: NFD (dau tach) ca ten", "Hu" not in _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng noi"))
+check("T: ten noi gach '-'", "Hùng" not in _che(["Nguyễn Văn Hùng"], "Nguyễn-Văn-Hùng"))
+# gioi han chap nhan B48 vong 3: ten dem viet tat / ten goi rieng khong phai ho ten day du -> khong che
+check("T: gioi han B48 v3: ten viet tat dem 'Nguyen V. Hung' khong che",
+      _che(["Nguyễn Văn Hùng"], "Nguyen V. Hung") == "Nguyen V. Hung")
+check("T: gioi han B48 v3: ten goi rieng 'Lan' khong che",
+      _che(["Nguyễn Văn Hùng", "Trần Thị Lan"], "Hỏi chị Lan kho") == "Hỏi chị Lan kho")
+check("T: ho ten day du nguoi khac trong K2-THEM",
+      _che(["Nguyễn Văn Hùng", "Trần Thị Lan"], "Hỏi chị Trần Thị Lan kho") == "Hỏi chị [ten] kho")
+check("T: email ASCII chua ten", "hung" not in _che(["Nguyễn Văn Hùng"], "mail hung.nguyen@dongjin.vn"))
+check("T: ten Han dang ky lien, go lien + tro tu", _che(["김철수"], "저는 김철수입니다") == "저는 [ten]입니다")
+check("T: gioi han B48 v3: ten Han dang ky '김 철수', chi go ten goi '철수입니다' khong che",
+      _che(["김 철수"], "철수입니다") == "철수입니다")
+check("T: ten Han dang ky '김 철수', go lien '김철수' (lot)", "철수" not in _che(["김 철수"], "저는 김철수입니다"))
+# gioi han chap nhan B48b: ten Han dang ky lien, go cach -> khong che (\s* giua ky tu vat qua tro tu '이')
+check("T: gioi han B48b: ten Han dang ky '김철수', go cach '김 철수' khong che",
+      _che(["김철수"], "김 철수 입니다") == "김 철수 입니다")
+check("T: gioi han B48 v3: ten goi 'Min-jun' rieng khong che", _che(["Kim Min-jun"], "Min-jun here") == "Min-jun here")
+check("T: ho ten La-tinh co gach 'Kim Min-jun' moi dang",
+      _che(["Kim Min-jun"], "KIM MIN JUN, kim_min-jun, KimMinJun") == "[ten], [ten], [ten]")
+check("T: ca ten viet lien 'nguyenvanhung' (lot)", "nguyenvanhung" not in _che(["Nguyễn Văn Hùng"],
+                                                                                 "zalo nguyenvanhung"))
+check("T: email co dau 'hùng.nguyễn@' (lot mot phan)",
+      "hùng" not in _che(["Nguyễn Văn Hùng"], "mail hùng.nguyễn@dongjin.vn"))
+check("T: ten 1 ky tu 'A' khong loi", _che(["A"], "A nói") == "A nói")
+check("T: ten rong / None khong loi", _che(["", "  ", None], "x") == "x")
+
+# 7b. khong duoc che qua tay lam hong noi dung
+check("T: ten 1 chu 'An' khong che 'an toàn', 'dự án' (che qua tay)",
+      "an toàn" in _che(["An"], "an toàn, dự án") and "dự án" in _che(["An"], "an toàn, dự án"))
+check("T: ten 1 chu 'Tâm' khong che 'tạm thời' (che qua tay)", "tạm thời" in _che(["Tâm"], "tạm thời"))
+check("T: ten 1 chu 'Anh' khong che 'anh chị' (che qua tay)", "anh chị" in _che(["Anh"], "anh chị cần"))
+check("T: 'Nguyễn Thanh Toán' khong che 'thanh toán' chu thuong (che qua tay)",
+      "thanh toán" in _che(["Nguyễn Thanh Toán"], "thanh toán chậm"))
+check("T: 'Trần Tiến Độ' khong che 'tiến độ' chu thuong (che qua tay)",
+      "tiến độ" in _che(["Trần Tiến Độ"], "tiến độ sản xuất trễ"))
+check("T: 'Nguyễn Văn An' khong che 'an toàn' chu thuong", "an toàn" in _che(["Nguyễn Văn An"], "an toàn"))
+
+# 7c. so dem
+_T0, _L0 = TITLES[0], LEVELS[0]
+_N3 = [q["id"] for q in DATA["questions"] if q.get("type") == "need3"]
+
+
+def _q(rid, fac, qid, v, item=""):
+    return {"round_id": 7, "round_name": "vong-7", "respondent_id": rid, "name": "Người thử %d" % rid,
+            "job_title": _T0, "level": _L0, "factory": fac, "question_id": qid, "item": item,
+            "value_num": None, "value_text": v}
+
+
+_y = []
+for rid, fac in ((1, "TMS,DJVN"), (2, "TMS"), (3, "DJVN"), (4, "TMS,DJVN")):
+    _y.append(_q(rid, fac, _N3[0], "rat_can"))
+    _y.append(_q(rid, fac, "K4-AI-LAM", "tra_so"))
+_y.append(_q(1, "TMS,DJVN", "K2-TOP3", ",".join(_N3[:3])))
+_y.append(_q(2, "TMS", "K2-TOP3", _N3[0]))
+_y.append(_q(1, "TMS,DJVN", "K1-CACH-LAY", "excel,hoi_nguoi", _N3[0]))
+_y.append(_q(1, "TMS,DJVN", "K1-CACH-LAY", "excel", _N3[1]))
+_y.append(_q(2, "TMS", "K1-CACH-LAY", "excel", _N3[0]))
+MD3 = bc.tao_bao_cao(_y, DATA, DOC, luc=LUC)
+_h = [ln for ln in MD3.splitlines() if ln.startswith("| Vai trò |")][0]
+_t = [ln for ln in MD3.splitlines() if ln.startswith("| **Tổng** | |")][0]
+_m3 = dict(zip([c.strip() for c in _h.strip("|").split("|")], [c.strip() for c in _t.strip("|").split("|")]))
+check("S: TMS,DJVN -> TMS 3, DJVN 3, ca hai 2, nguoi 4 (%s)" % _m3,
+      (_m3.get("TMS"), _m3.get("DJVN"), _m3.get("cả hai"), _m3.get("Tổng người")) == ("3", "3", "2", "4"))
+_ma0, _ma1 = bc._Bo(DATA).ma(_N3[0]), bc._Bo(DATA).ma(_N3[1])
+check("S: pick3 %s 2 nguoi / n=2 -> 100%%" % _ma0, re.search(r"\| %s — .* \| 2 \(100%%\) \|" % _ma0, MD3))
+check("S: pick3 %s 1/2 -> 50%%" % _ma1, re.search(r"\| %s — .* \| 1 \(50%%\) \|" % _ma1, MD3))
+check("S: K1-CACH-LAY %s 2 luot, excel 2 (100%%), hoi_nguoi 1 (50%%)" % _ma0,
+      re.search(r"^\| %s \| 2 \| 0 \(0%%\) \| 2 \(100%%\) \| 1 \(50%%\) \|" % _ma0, MD3, re.M))
+check("S: K1-CACH-LAY %s 1 luot" % _ma1, re.search(r"^\| %s \| 1 \| 0 \(0%%\) \| 1 \(100%%\) \|" % _ma1, MD3, re.M))
+check("S: K1-CACH-LAY tong 3 luot", re.search(r"^\| \*\*Tổng\*\* \| 3 \| 0 \(0%\) \| 3 \(100%\) \|", MD3, re.M))
+check("S: bo giua chung 0 (ca 4 tra K4-AI-LAM)", "Số người bỏ giữa chừng: **0**" in MD3)
+check("S: %% lam tron nua len 1/8 -> 13%% (%s; round() lam tron chan)" % bc._pt(1, 8), bc._pt(1, 8) == "1 (13%)")
+check("S: % 3/8 -> 38%", bc._pt(3, 8) == "3 (38%)")
+check("S: % n=0 khong chia 0", bc._pt(0, 0) == "0")
+
+# 7d. YAML doi giua vong
+import copy  # noqa: E402
+_D2 = copy.deepcopy(DATA)
+_D2["questions"].append({"id": "K4-MOI", "block": 4, "type": "choice", "options": [{"id": "a", "vi": "A"}],
+                         "product": "chatbox_ai", "roles": ["*"], "levels": LEVELS})
+_D2["questions"] = [q for q in _D2["questions"] if q["id"] != _N3[1]]
+_z = [_q(1, "TMS", _N3[0], "rat_can"), _q(1, "TMS", "K4-AI-LAM", "tra_so"),     # lam xong bo cu
+      _q(2, "TMS", _N3[0], "rat_can"), _q(2, "TMS", "K4-MOI", "a"),             # vao sau, chi tra cau moi
+      _q(3, "TMS", _N3[1], "rat_can"), _q(3, "TMS", "K2-TOP3", "%s,%s" % (_N3[0], _N3[1]))]
+MD4 = bc.tao_bao_cao(_z, _D2, DOC, luc=LUC)
+check("Y: bo cu + bo moi deu xong, nguoi 3 bo do -> 1", "Số người bỏ giữa chừng: **1**" in MD4)
+_kk4 = MD4.split("## 7.", 1)[1]
+check("Y: need3 bi bo khoi YAML vao khong khop", "câu không còn trong YAML: %s" % _N3[1] in _kk4)
+check("Y: top3 tro cau da bo -> lua chon la", "lựa chọn lạ ở K2-TOP3: %s" % _N3[1] in _kk4)
+
+# ============================================================================ 7e. tester B48 vong 2: luat che moi
+# 7e-1. van phai che
+# B48b: ten dang ky co dau cach -> khop moi loai khoang trang (NBSP, U+3000) o dung cho do, hoac viet lien;
+# ten dang ky viet lien, go cach -> gioi han chap nhan B48b (khong che)
+check("T2: ten Han dang ky '김 철수', go NBSP / U+3000 / lien",
+      _che(["김 철수"], "김 철수 입니다 김　철수 김철수") == "[ten] 입니다 [ten] [ten]")
+check("T2: gioi han B48b: ten Han dang ky lien '김철수', go NBSP / U+3000 khong che",
+      _che(["김철수"], "김 철수 김　철수") == "김 철수 김　철수")
+check("T2: email co dau truoc @", "hùng" not in _che(["Nguyễn Văn Hùng"], "mail hùng.nguyễn@dongjin.vn"))
+check("T2: ho ten + SDT dinh lien hai phia",
+      _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng0912345678 / 0912345678Nguyễn Văn Hùng")
+      == "[ten][so-dien-thoai] / [so-dien-thoai][ten]")
+check("T2: gioi han B48 v3: ten goi rieng dinh SDT -> chi che SDT",
+      _che(["Nguyễn Văn Hùng"], "Hùng0912345678 / 0912345678Hùng") == "Hùng[so-dien-thoai] / [so-dien-thoai]Hùng")
+check("T2: ten dang ky co cham 'N.V.Hùng'", "hung" not in _che(["N.V.Hùng"], "n.v.hung noi").lower())
+check("T2: ho ten day du dinh so 'NguyenVanHung88' (lot: (?!\\w) sau ten gap chu so)",
+      "NguyenVanHung88" not in _che(["Nguyễn Văn Hùng"], "zalo NguyenVanHung88"))
+check("T2: gioi han B48 v3: ten goi rieng dinh so 'Hùng2024' khong che",
+      _che(["Nguyễn Văn Hùng"], "nick Hùng2024") == "nick Hùng2024")
+check("T2: ho ten day du dinh so 'Nguyễn Văn Hùng2024'",
+      _che(["Nguyễn Văn Hùng"], "nick Nguyễn Văn Hùng2024") == "nick [ten]2024")
+check("T2: ten dang ky 1 chu 'Hùng' dinh so, viet hoa -> che", _che(["Hùng"], "nick Hùng2024") == "nick [ten]2024")
+check("T2: email: '5pcs@1.200đ', 'QA@2025.10' khong phai email",
+      _che(["Nguyễn Văn Hùng"], "5pcs@1.200đ, QA@2025.10") == "5pcs@1.200đ, QA@2025.10")
+check("T2: ho ten noi gach duoi 'nguyen_van_hung' (lot: '_' khong trong _NOI)",
+      "nguyen_van_hung" not in _che(["Nguyễn Văn Hùng"], "user nguyen_van_hung"))
+
+# 7e-2. khong che qua tay
+check("T2: chu Viet khong bi \\s* tung ky tu: 'H ù n g' giu nguyen",
+      _che(["Nguyễn Văn Hùng"], "H ù n g nói") == "H ù n g nói")
+check("T2: 'hùng vĩ' viet thuong giu nguyen", "hùng vĩ" in _che(["Nguyễn Văn Hùng"], "hùng vĩ"))
+check("T2: ho ten Han 1 tu khong che trong tu dai '하나하나'", "하나하나" in _che(["최하나"], "하나하나 확인"))
+check("T2: ten Han khong che vat qua dau cach '보내지 원인' (che qua tay: \\s* giua tung ky tu)",
+      "보내지 원인" in _che(["박 지원"], "요청을 보내지 원인 분석"))
+check("T2: 'Hồ An' viet lien khong che 'hoàn thành' (che qua tay)",
+      "hoàn thành" in _che(["Hồ An"], "hoàn thành đơn hàng"))
+check("T2: 'Tô An' viet lien khong che 'toàn bộ' (che qua tay)", "toàn bộ" in _che(["Tô An"], "toàn bộ chuyền"))
+check("T2: 'Đỗ An' viet lien khong che 'dự đoán' (che qua tay)", "dự đoán" in _che(["Đỗ An"], "dự đoán"))
+check("T2: 'Lê An' viet lien khong che 'lean' (che qua tay)", "lean" in _che(["Lê An"], "áp dụng lean"))
+
+# 7e-3. hieu nang: 320 ten, o chu 5.000 ky tu kieu xau
+import time as _time  # noqa: E402
+_rg = random.Random(7)
+_nm = ["%s %s %s" % (_rg.choice(HO), _rg.choice(DEM), _rg.choice(TEN)) for _ in range(300)] + ["김철수", "박 지원"] * 10
+_a = _time.time()
+_ct = bc.CheTen(_nm)
+for _s in (("an toàn thị trường Nguyễn " * 250)[:5000], ("김 철 수 지 원 " * 500)[:5000], "김" + " " * 4998 + "x",
+           "nguyen" + "-. " * 1660 + "x", "." * 5000, "0" * 5000, "a" * 4990 + "@b", ("ù" * 2500 + ".") * 2):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T2: 320 ten x 8 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
+
+# ============================================================================ 7f. tester B48 vong 3: chi che ho ten day du
+# 7f-1. ho ten day du phai che o moi dang
+check("T3: ho ten cach bang '·' / nhieu khoang trang / xuong dong",
+      _che(["Nguyễn Văn Hùng"], "Nguyễn·Văn·Hùng, Nguyễn  Văn\n\tHùng") == "[ten], [ten]")
+check("T3: ho ten trong email gia '(at)' / ' @ '", "nguyen" not in _che(
+    ["Nguyễn Văn Hùng"], "nguyen.van.hung(at)gmail.com, nguyen van hung @ gmail . com"))
+check("T3: ten Han dang ky La-tinh + Han 'Kim 철수'", _che(["Kim 철수"], "Kim 철수 / kim철수") == "[ten] / [ten]")
+check("T3: ho ten Han La-tinh ten goi viet lien 'Kim Chulsoo' (lot: tach tung tu nhung khong nhan tron cach/lien)",
+      "Chulsoo" not in _che(["Kim Chul-soo"], "Kim Chulsoo noi"))
+check("T3: 'Kim Minjun' voi ten dang ky 'Kim Min-jun' (lot)", "Minjun" not in _che(["Kim Min-jun"], "Kim Minjun here"))
+
+# 7f-2. khong che nham tu thuong
+check("T3: 'Chu Yến' viet lien 6 ky tu khong che 'chuyền' (che qua tay: 'chuyen' = am tiet Viet)",
+      "chuyền 3 dừng" in _che(["Chu Yến"], "chuyền 3 dừng"))
+check("T3: ten Han 1 tu 2 ky tu '지원' khong vat qua dau cach '보내지 원인' (che qua tay)",
+      "보내지 원인" in _che(["지원"], "요청을 보내지 원인 분석"))
+
+# 7f-3. hieu nang: 515 ten, o 5.000 ky tu kieu email xau
+_rg = random.Random(3)
+_nm = ["%s %s %s" % (_rg.choice(HO), _rg.choice(DEM), _rg.choice(TEN)) for _ in range(500)] + ["김철수", "지원"] * 5
+_a = _time.time()
+_ct = bc.CheTen(_nm)
+for _s in ("a" * 4990 + "@b", ("a" * 50 + "@") * 98, "a@" + "b." * 2499, "nguyen" + "-._ " * 1250 + "x"):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T3: 510 ten x 4 o 5.000 ky tu kieu email xau < 10 s (%.1f s)" % _dt, _dt < 10)
+
+# ============================================================================ 7g. tester B48b: nguong 8, ten Han \s*, email
+# 7g-1. ho ten day du phai che
+check("T4: 'Hoàng Anh' ghep dung 8 ky tu: lien / cham / HOA",
+      _che(["Hoàng Anh"], "hoanganh, Hoàng.Anh, HOANG ANH") == "[ten], [ten], [ten]")
+check("T4: 'Đỗ Văn Anh' viet lien 'dovananh' (8 ky tu)", _che(["Đỗ Văn Anh"], "zalo dovananh") == "zalo [ten]")
+check("T4: tron cach/lien 'le.vanhung', hashtag '#nguyenvanhung'",
+      _che(["Lê Văn Hùng", "Nguyễn Văn Hùng"], "le.vanhung #nguyenvanhung") == "[ten] #[ten]")
+check("T4: cach bang NBSP / khoang trang CJK U+3000",
+      _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng; Nguyễn　Văn Hùng") == "[ten]; [ten]")
+check("T4: email Unicode duoi 2 chu cai che, duoi 1 chu cai khong",
+      _che(["X Y"], "hùng@dongjin.com.vn, x@y.co, a@b.c") == "[email], [email], a@b.c")
+
+# 7g-2. khong che nham: nguong 8 voi tu Anh / Viet khong dau
+_nm8 = ["Hoàng Anh", "Trần Thanh", "Lê Văn Hùng", "Phạm Minh", "Kim Min-jun", "Park Sung-ho", "Mai Lan", "Lâm Tâm"]
+_txt8 = "maintenance, leadership, transport, thanh toan, hoan thanh, chuyen hang, kiem tra, mainland, lamtam"
+check("T4: nguong 8 khong che tu thuong Anh / Viet khong dau", _che(_nm8, _txt8) == _txt8)
+# 7g-3. ten Han 1 tu 3 ky tu: \s* vat qua dau cach sau tro tu '이' (ho 이 = tro tu chu ngu '이') -> che nham cau thuong
+for _nm_h, _t_h in (("이지연", "생산이 지연되었습니다"), ("이지원", "시스템이 지원하지 않는 기능"),
+                    ("이수정", "파일이 수정되면 알림"), ("정해진", "일정 해진 시간"), ("이진우", "LOT이 진우")):
+    check("T4: ten Han '%s' khong che cau thuong '%s' (che qua tay: \\s* vat qua dau cach)" % (_nm_h, _t_h),
+          _che([_nm_h], _t_h) == _t_h)
+# gioi han chap nhan B48b: "저는 이 지연입니다" (go cach khac luc dang ky) khong che
+check("T4: ten Han '이지연' go lien che; go cach (gioi han B48b) khong che",
+      _che(["이지연"], "이지연 대리, 저는 이 지연입니다") == "[ten] 대리, 저는 이 지연입니다")
+check("T4: ten Han dinh chu truoc '팀장김철수' van che", _che(["김철수"], "팀장김철수 확인") == "팀장[ten] 확인")
+check("T4: ten dang ky co ',' tach dung tu", _che(["Nguyễn, Văn Hùng"], "Nguyễn Văn Hùng noi") == "[ten] noi")
+
+# 7g-4. hieu nang: 300 ten Han + 300 ten La-tinh, o 5.000 ky tu kieu xau
+_rg = random.Random(11)
+_sy = "김이박최정강조윤장임지원수철민준영현우서연"
+_nm = ["".join(_rg.choice(_sy) for _ in range(3)) for _ in range(300)] + \
+      ["%s %s %s" % (_rg.choice(HO), _rg.choice(DEM), _rg.choice(TEN)) for _ in range(300)]
+_a = _time.time()
+_ct = bc.CheTen(_nm)
+for _s in (("이 지 원 수 철 " * 1000)[:5000], "이" + " \t" * 2500 + "x", "a." * 2499 + "@b", "a@" + "b-" * 2499 + "!",
+           ("a.b@c." * 900)[:5000], "@" * 5000, "ù." * 2499 + "@ù"):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T4: 600 ten x 7 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
+
+# ============================================================================ 7h. tester B48b vong 2: ten dang ky co dau tach
+# 7h-1. ten Han dang ky CO dau cach: \s* tai cho tach, khong bien -> van vat qua tro tu '이' (che nham cau thuong)
+for _nm_h, _t_h in (("이 지원", "시스템이 지원하지 않는 기능"), ("이 수정", "파일이 수정되면 알림"),
+                    ("정 해진", "일정 해진 시간"), ("이-지연", "생산이 지연되었습니다")):
+    check("T5: ten Han dang ky '%s' khong che cau thuong '%s' (che qua tay)" % (_nm_h, _t_h),
+          _che([_nm_h], _t_h) == _t_h)
+check("T5: ten Han dang ky '이 지원' go lien / go cach / dinh tro tu van che",
+      _che(["이 지원"], "저는 이지원입니다, 이 지원입니다") == "저는 [ten]입니다, [ten]입니다")
+check("T5: ten Han dang ky lien '이지원' khong che '시스템이 지원'",
+      _che(["이지원"], "시스템이 지원하지 않는 기능") == "시스템이 지원하지 않는 기능")
+# 7h-2. ten tron La-tinh + Han: phan La-tinh phai co bien chu cai
+check("T5: 'Park 지원' khong che trong 'carpark 지원' (che qua tay: phan La-tinh khong co bien)",
+      _che(["Park 지원"], "carpark 지원 확대") == "carpark 지원 확대")
+check("T5: '이 Jiwon' khong che '시스템이 jiwon' (che qua tay)",
+      _che(["이 Jiwon"], "시스템이 jiwon 확인") == "시스템이 jiwon 확인")
+check("T5: 'Kim 철수' moi dang van che", _che(["Kim 철수"], "Kim 철수 / kim철수 / KIM  철수") == "[ten] / [ten] / [ten]")
+check("T5: 'Lee 지원' khong che 'employee 지원'", _che(["Lee 지원"], "employee 지원") == "employee 지원")
+# 7h-3. ten dang ky co ','
+check("T5: dang ky 'Nguyễn, Văn Hùng' / 'Nguyễn Văn Hùng,' / 'Nguyễn,,Văn Hùng' che du ho ten",
+      _che(["Nguyễn, Văn Hùng"], "Nguyễn Văn Hùng nói") == "[ten] nói"
+      and _che(["Nguyễn Văn Hùng,"], "nguyen van hung") == "[ten]"
+      and _che(["Nguyễn,,Văn Hùng"], "NguyenVanHung") == "[ten]")
+check("T5: dang ky '김,철수' che lien / cach, khong che rieng '철수'",
+      _che(["김,철수"], "김철수, 김 철수, 철수") == "[ten], [ten], 철수")
+
+# ============================================================================ 7i. tester B48b vong 3: nhanh B, bien truoc, ten tron 3 chu
+# 7i-1. nhanh B (co dau tach + bien truoc) voi tro tu khac dinh lien truoc ho
+for _p in "가은는을를의에이":
+    check("T6: ten '이 지원' khong che '시스템%s 지원하지'" % _p,
+          _che(["이 지원"], "시스템%s 지원하지" % _p) == "시스템%s 지원하지" % _p)
+# 7i-2. bien truoc: so / '_' dinh lien truoc ho Han (tro tu '이' sau so: "라인3이" doc "삼이") -> che nham
+# gioi han B48b: so/_ lien truoc ho Han — che thua (khong lot ten; _TRUOC chi xet chu cai)
+check("T6: gioi han B48b: ten '이 지원', '라인3이 지원 안 됨' bi che (so lien truoc ho Han — che thua)",
+      _che(["이 지원"], "라인3이 지원 안 됨") == "라인3[ten] 안 됨")
+check("T6: gioi han B48b: ten '이 지원', 'LOT_이 지원' bi che ('_' lien truoc ho Han — che thua)",
+      _che(["이 지원"], "LOT_이 지원") == "LOT_[ten]")
+check("T6: dau cau / ngoac / so thu tu truoc ten van che",
+      _che(["이 지원"], "(이 지원), 1. 이 지원 건") == "([ten]), 1. [ten] 건")
+# 7i-3. ten tron 3 chu La-tinh + Han
+check("T6: 'Kim Min 철수' moi dang che, khong che 'skim min 철수'",
+      _che(["Kim Min 철수"], "Kim Min 철수, kimmin철수, skim min 철수, Kim Min 철수님")
+      == "[ten], [ten], skim min 철수, [ten]님")
+check("T6: '이 Ji Won' che, khong che '시스템이 ji won' / 'ji wonder'",
+      _che(["이 Ji Won"], "이 Ji Won, 이jiwon, 시스템이 ji won, 이 ji wonder")
+      == "[ten], [ten], 시스템이 ji won, 이 ji wonder")
+check("T6: 'Kim 철 Soo' che, khong che 'Kim 철 Sook'", _che(["Kim 철 Soo"], "Kim 철 Soo, kim철soo, Kim 철 Sook")
+      == "[ten], [ten], Kim 철 Sook")
+check("T6: gioi han: 'Park 지 원' go 'Park 지원' (tron cach/lien khac dang ky) khong che",
+      _che(["Park 지 원"], "Park 지원님") == "Park 지원님")
+# 7i-4. hieu nang
+_a = _time.time()
+_ct = bc.CheTen(["이 지원", "Kim Min 철수"] * 200)
+for _s in ("이 " * 2500, "이" + "　" * 4999, "kim " * 1250):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T6: 400 ten tron x 3 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
+
+print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
+sys.exit(1 if fails else 0)

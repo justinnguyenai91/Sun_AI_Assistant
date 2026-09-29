@@ -92,6 +92,8 @@ UNIT = [
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),
     # <1 s: tester B47 — che SDT dinh chu co dau tach, BoQueryLog args la, dist la, quan_tri doi so la
     ("Triển khai khảo sát — thử phá (B47)", ["tests/test_khaosat_trien_khai_pha.py"], ""),
+    # ~1 s: bao cao vong tu /xuat.json tren du lieu gia 30 nguoi (khong DB, khong mang), che ten, xep hang
+    ("Báo cáo vòng khảo sát Khaosat/bao_cao.py (B48)", ["tests/test_khaosat_xuat.py"], ""),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan

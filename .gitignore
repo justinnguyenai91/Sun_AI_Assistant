@@ -57,3 +57,6 @@ deploy/tunnel/*.rar
 .continue/
 /deploy.py
 /test_build_core_hong.py
+
+# B48: bao cao vong khao sat co trich dan chu tu do cua nguoi tra loi
+Khaosat/ket-qua/

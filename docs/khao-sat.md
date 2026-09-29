@@ -83,6 +83,36 @@ Cột `factory` (B49b): người trả lời chọn một hoặc cả hai nhà m
 
 Gọi từ chính server (127.0.0.1) để token không đi qua mạng ngoài.
 
+### Xuất báo cáo vòng (B48)
+
+Biến JSON xuất thành một file Markdown đọc được: số người, bảng vai trò × cấp × nhà máy, phân bố từng câu, trích dẫn chữ tự do (đã che), câu nghiệp vụ xếp hạng theo từng vai trò kèm trạng thái / cạnh trong `docs/cau-hoi-theo-vai-tro.md`, và các câu "Rất cần" mà dữ liệu chưa sẵn sàng (❌/🔶). Chạy **trên server, ngoài container** (cần `docs/`).
+
+Token đi qua **file header** (quyền 600, trong thư mục tạm 700), không nằm trên dòng lệnh (`ps` thấy được) và không nằm trong lịch sử shell:
+
+```bash
+cd /home/sun_agent/sun
+docker exec sun_khaosat python -m Khaosat.quan_tri ds-vong | cut -f1-5     # lấy id vòng (bỏ cột link_key)
+D=$(mktemp -d) && chmod 700 "$D"
+( umask 077; printf 'Authorization: Bearer %s\n' "$(grep '^KHAOSAT_ADMIN_TOKEN=' Backend/.env.khaosat | cut -d= -f2-)" > "$D/h" )
+curl -s -H @"$D/h" 'http://127.0.0.1:18082/xuat.json?round_id=<id>' -o "$D/vong.json"
+.venv/bin/python -m Khaosat.bao_cao --json "$D/vong.json" --ra Khaosat/ket-qua
+rm -r -- "$D"      # chỉ xoá đúng thư mục tạm vừa tạo, qua biến
+```
+
+- File ra: `Khaosat/ket-qua/<round_name>.md` nếu tên vòng chỉ gồm `a-z 0-9 -` (vd `vong-1.md`), không thì `vong-<id>.md`. Thư mục `Khaosat/ket-qua/` nằm trong `.gitignore` và `.dockerignore` — có trích dẫn của người trả lời, **không commit, không đưa vào image**.
+- **Không có họ tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; **họ tên đầy đủ** của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ) thay bằng `[ten]`; email (kể cả phần có dấu trước `@`; tên miền phải là chữ và đuôi ≥ 2 chữ cái — "5pcs@1.200đ", "QA@2025.10", "a@b.c", "lỗi@chuyền.A2" không bị coi là email) / SĐT che lại. Luật che tên (B48 vòng 3 + B48b, đơn giản hoá):
+  - **Tên đăng ký ≥ 2 chữ:** chỉ che khi khớp **đủ họ tên**, ở mọi dạng: có/không dấu, hoa/thường. Nếu họ tên ghép không dấu **≥ 8 ký tự**: giữa **mọi cặp chữ** là dấu cách, `-`, `.`, `_` hoặc viết liền, trộn tuỳ ý (`Nguyen-Van-Hung`, `nguyen_van_hung`, `nguyenvanhung`, `Nguyễn VănHùng`, `Kim Chulsoo` với tên đăng ký `Kim Chul-soo`). Ngắn hơn 8: bắt buộc có dấu tách — âm tiết Việt dài tới 7 ký tự, tên "Chu Yến" viết liền = "chuyen" sẽ che nhầm "chuyền", "chuyển"; "Hồ An" → "hoan", "Lê An" → "lean". Biên chỉ xét chữ cái nên tên dính số (`NguyenVanHung88`) vẫn bị che.
+  - **Tên có chữ Hàn (B48b):** khớp **viết liền** đúng như lúc đăng ký, không đặt biên (`팀장김철수`, `김철수입니다` vẫn bị che). Chỉ tại **đúng chỗ tên đăng ký có dấu cách** mới chấp nhận thêm mọi loại khoảng trắng (cả NBSP, U+3000) hoặc viết liền: đăng ký `김 철수` → che `김 철수`, `김철수`; đăng ký `Kim 철수` → che `kim철수`. Dạng có dấu tách phải có **biên chữ cái phía trước** (tên `이 지원` không che "시스템이 지원하지…" vì trước "이" là chữ "템"); dạng viết liền không đặt biên (`팀장이지원`, `이지원입니다` vẫn bị che). Phần La-tinh của tên trộn luôn có biên chữ cái (`Park 지원` không che "carpark 지원", `Lee 지원` không che "employee 지원"). Không cho khoảng trắng giữa mọi ký tự vì họ 이 trùng trợ từ chủ ngữ "이": tên `이지연` sẽ che nhầm "생산이 지연되었습니다".
+  - **Tên đăng ký 1 chữ:** che đúng chữ đó, chỉ khi chữ đầu không viết thường (viết hoa, hoặc chữ Hàn).
+  - Tên đăng ký tách chữ theo dấu cách, `-`, `.`, `_`, `,`.
+  - **Giới hạn chấp nhận — KHÔNG che:** tên gọi riêng ("Hùng", "철수") hoặc họ + tên đệm; tên đệm viết tắt ("Nguyen V. Hung"); họ tên đảo thứ tự ("Hùng Nguyễn Văn"); họ tên chen ký tự vô hình (U+200B…); tên có dấu nháy ("O'Brien" gõ "OBrien", "Hùng's"); **họ tên Hàn gõ khoảng trắng khác lúc đăng ký** (đăng ký `김철수`, gõ `김 철수` hoặc "저는 이 지연입니다" với tên `이지연`); họ tên **gõ** ngăn cách bằng dấu phẩy ("Nguyễn, Văn Hùng" — dấu phẩy chỉ dùng để tách tên đăng ký).
+  - **Chiều ngược lại (che thừa, chấp nhận):** chuỗi trùng **đúng họ tên đầy đủ** đã đăng ký thì vẫn bị che dù là câu thường — vd tên `이 지원` và câu "이 지원 요청은…" ở đầu câu; tên "Thanh Toán" và "Thanh Toán" viết hoa đầu câu; tên `정 해진` và "정해진 시간"; tên `나 지원` và "나 지원했어". Ngoài ra **chữ số hoặc `_` dính liền trước họ Hàn** không chặn dạng có dấu tách (biên chỉ xét chữ cái): tên `이 지원` vẫn che "라인3이 지원 안 됨" → "라인3[ten] 안 됨", "LOT_이 지원" → "LOT_[ten]". Đây là che thừa, không làm lọt tên.
+  - Che một phần tên / đoán dạng biến thể là nguồn che nhầm ("an toàn", "hoàn thành", "chuyền"…); chấp nhận vì báo cáo chỉ chủ SP đọc và trích dẫn đã ghi vai trò + cấp thay cho tên.
+  - Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
+- Luật trong file: xếp hạng = **Rất cần** ↓ → **Có thì tốt** ↓ → số lần vào top 3 ↓; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối 4 (khối cuối). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
+- Câu không còn trong `cau-hoi.yaml`, lựa chọn lạ, nhà máy lạ → mục "Không khớp" ở cuối file (không bỏ im).
+- Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người, không cần Docker).
+
 ## 6. Giới hạn tần suất và reverse proxy (`FORWARDED_ALLOW_IPS`)
 
 Giới hạn `KHAOSAT_RATE_LIMIT` (mặc định 300 request/phút) tính **theo IP** mà uvicorn thấy (`request.client`).
