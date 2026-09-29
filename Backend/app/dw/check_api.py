@@ -355,7 +355,8 @@ def _num(v) -> float:
         raise CantCheck("gia tri so khong doc duoc: %r" % (v,))
     try:
         x = float(v)
-    except ValueError:
+    # OverflowError: int qua lon cho float (vd 10**400) — khong bat thi traceback = ma 1, trung ma 'lech'
+    except (ValueError, OverflowError):
         raise CantCheck("gia tri so khong doc duoc: %r" % (v,))
     if not math.isfinite(x):
         raise CantCheck("gia tri so khong huu han: %r" % (v,))
