@@ -166,6 +166,7 @@ UNIT = [
     # <1 s, Python thuan (mkdtemp, reader_sql gia)
     ("Kiểm khớp kho–API — số không đọc được / NaN / inf ra mã 2 hoặc lệch (B04j)",
      ["tests/test_check_api_b04j.py"], ""),
+    ("Kiểm khớp kho–API — _num / compare bị phá (B04j, kiểm thử độc lập)", ["tests/test_tester_b04j.py"], ""),
     ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
