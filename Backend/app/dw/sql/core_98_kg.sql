@@ -221,6 +221,8 @@ FROM (
     -- 'GR', move_type 'purchase': da bo DELETED + moc go-live DJVN) vat tu do tu NCC do.
     -- n_rows = so lan nhap, first/last_date = ngay nhap dau / cuoi (ngay NULL khong tinh vao hai moc).
     -- Su kien: cap chi co lan nhap khong ngay thi first/last NULL (khong doan ngay) -> --check chi dem.
+    -- B04n: CO Y chi kind 'GR' (khac K16/K17 cong GR + RT): canh dem lan nhap theo dong ket qua nhap
+    -- (t_good_receipt_result); nghia RT tren phieu mua (RETURN duong va am) chua ro — cho chu SP, B04n muc 4.
     SELECT 'partner', m.partner_id::bigint, 'ncc_da_nhap', 'material', m.material_id::bigint, count(*), min(m.date),
            max(m.date), 'su_kien', NULL
     FROM mes_core_new.fact_stock_move m

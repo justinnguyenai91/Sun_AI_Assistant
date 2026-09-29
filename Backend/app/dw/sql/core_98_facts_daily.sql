@@ -87,7 +87,8 @@ FROM mes_core_new.fact_loss_time l
 GROUP BY l.date, l.scope, l.is_valid, l.productivity, l.line_id, l.line_code, l.workstation_code, l.equipment_code;
 CREATE INDEX ON mes_core_new.facts_daily_loss (date);
 
--- 5. Nhap / xuat: kind (GR / GI) la cot khoa — cong nhap voi xuat khong ra so nao co nghia. Dong nhap thieu ngay +
+-- 5. Nhap / xuat: kind (GR nhap / RT nhap RETURN tu lich su, B04k / GI xuat) la cot khoa — cong nhap voi xuat khong
+-- ra so nao co nghia; tong nhap cua phieu = GR + RT. Dong nhap thieu ngay +
 -- so luong la lan nhap that (B03e2b) -> nhom ngay NULL giu nguyen; qty_null_rows dem dong khong co so luong (sum bo
 -- qua NULL, khong co cot nay thi "qty" trong nhu du ma thieu).
 CREATE TABLE mes_core_new.facts_daily_move AS
