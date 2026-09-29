@@ -600,7 +600,9 @@ KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_T
     # B39: dung may (scope machine) va dung chuyen (scope production) la HAI rel rieng, khong bao gio chung mot canh
     # (luat 20/09: 30 phut dung mot may khong bang 30 phut dung ca chuyen)
     + [("line", "may_dung", "equipment"), ("equipment", "may_dung_vi", "loss_cause"), ("po", "line_dung", "line"),
-       ("line", "line_dung_vi", "loss_cause")])
+       ("line", "line_dung_vi", "loss_cause")]
+    # B40a (N5): xuat kho cho san xuat — PO / chuyen cua ke hoach xuat nhan vat tu (core_98_kg_n4.sql)
+    + [("po", "po_nhan_vat_tu", "material"), ("line", "line_nhan_vat_tu", "material")])
 # B36: loai moc thoi gian cua TUNG rel, khai tuong minh: rel moi trong KG_RELS ma quen khai -> --check SAI (khong duoc
 # lot khoi phep kiem ngay chi vi quen them ten). 'su_kien' = ngay cua su kien, bat buoc du first_date + last_date;
 # 'hieu_luc' = khoang hieu luc danh muc, first tu du lieu, last NULL = con hieu luc hoac xoa khong ro ngay.
@@ -608,7 +610,8 @@ KG_TIME_KINDS = ("su_kien", "hieu_luc")
 KG_REL_TIME = {KG_TREE_REL: "hieu_luc", "bom_con": "hieu_luc", "po_tren_line": "su_kien", "po_lam_model": "su_kien",
                "ncc_da_nhap": "su_kien", "po_quet_tram": "su_kien", "po_co_loi": "su_kien",
                "loi_hien_tuong": "su_kien", "loi_linh_kien": "su_kien", "may_dung": "su_kien",
-               "may_dung_vi": "su_kien", "line_dung": "su_kien", "line_dung_vi": "su_kien"}
+               "may_dung_vi": "su_kien", "line_dung": "su_kien", "line_dung_vi": "su_kien",
+               "po_nhan_vat_tu": "su_kien", "line_nhan_vat_tu": "su_kien"}
 # B39: bon rel dung may (core_98_kg_n3.sql). n_rows = so LAN DUNG, khong co cot phut: so phut doc tu fact_loss_time
 # (sum(minutes) FILTER is_valid, tach scope) — phut trong graph se bi cong lan qua duong di.
 KG_REL_LOSS = ("may_dung", "may_dung_vi", "line_dung", "line_dung_vi")
@@ -619,16 +622,23 @@ KG_LOSS_SCOPE = {"may_dung": "machine", "may_dung_vi": "machine", "line_dung": "
 # khoa trung; bat bien first_date = last_date NOT NULL, shift NOT NULL. Rel ngoai tuple nay KHONG duoc mang ca.
 # B38: + ba rel loi (core_98_kg_n2.sql), mot canh moi (hai dau, ngay, ca, level).
 # B39: + bon rel dung may, ca LUON co (fact_loss_time gom ma ca la ve ca 1 + shift_defaulted nhu luot quet)
-KG_REL_DAILY = ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien") + KG_REL_LOSS
+# B40a: hai rel xuat kho cho san xuat (core_98_kg_n4.sql). Bang xuat KHONG ghi ca -> canh muc ngay KHONG ca: shift
+# NULL, shift_defaulted false (bat bien rieng, KHONG phai KG_REL_SHIFT_OPTIONAL — o do ca NULL la thieu that tren
+# dong co cot ca; o day khong co cot ca nao de thieu).
+KG_REL_MOVE = ("po_nhan_vat_tu", "line_nhan_vat_tu")
+KG_REL_DAILY = ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien") + KG_REL_LOSS + KG_REL_MOVE
 # B39b: DON VI cua kg_edge.n_rows theo tung rel muc ngay — cho tool / LLM doc graph biet n_rows dem cai gi. Rel dung
 # may: n_rows la so LAN DUNG, khong phai thoi gian; cau "dung bao lau" phai lay sum(minutes) FILTER (WHERE is_valid) cua
 # fact_loss_time theo DUNG scope (machine / production khong bao gio cong chung), KHONG bao gio lay n_rows. Rel muc ngay
 # moi ma quen khai don vi -> test tinh do.
 _KG_LOSS_UNIT = ("so lan dung — thoi gian dung = sum(minutes) FILTER (WHERE is_valid) cua fact_loss_time theo scope, "
                  "KHONG lay n_rows")
+# B40a: rel xuat kho — n_rows la so DONG XUAT; "xuat bao nhieu" lay sum(qty) cua fact_stock_move, khong bao gio n_rows
+_KG_MOVE_UNIT = "so dong xuat — so luong = sum(qty) cua fact_stock_move, KHONG lay n_rows"
 KG_REL_N_ROWS = {"po_quet_tram": "so luot quet", "po_co_loi": "so dong loi", "loi_hien_tuong": "so dong loi",
                  "loi_linh_kien": "so dong loi", "may_dung": _KG_LOSS_UNIT, "may_dung_vi": _KG_LOSS_UNIT,
-                 "line_dung": _KG_LOSS_UNIT, "line_dung_vi": _KG_LOSS_UNIT}
+                 "line_dung": _KG_LOSS_UNIT, "line_dung_vi": _KG_LOSS_UNIT, "po_nhan_vat_tu": _KG_MOVE_UNIT,
+                 "line_nhan_vat_tu": _KG_MOVE_UNIT}
 # B38: rel muc ngay ma ca DUOC NULL: loi ghi khong ca giu NULL (core_30 khong gom ve ca 1 nhu luot quet — NULL o loi la
 # thieu that, xem core_30) va shift_defaulted = false. Rel muc ngay ngoai tuple nay van bat buoc co ca.
 KG_REL_SHIFT_OPTIONAL = ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
@@ -657,6 +667,11 @@ _KG_LOSS_EQ = "{a}.equipment_code IS NOT NULL"
 _KG_LOSS_LINE = "{a}.line_code IS NOT NULL"
 _KG_LOSS_CAUSE = "{a}.cause_name IS NOT NULL"
 _KG_LOSS_KEY = (("first_date", "date"), ("shift", "shift"), ("shift_defaulted", "shift_defaulted"))
+# B40a: dong xuat nao thanh canh (chung hai rel): xuat cho SAN XUAT (khong xuat ban), co ngay, vat tu noi duoc danh muc
+# (material_code khac NULL = core_80 noi theo (id, nha may)). Chuyen noi duoc = line_code khac NULL; PO = _KG_PO.
+_KG_MOVE_OK = ("{a}.kind = 'GI' AND {a}.move_type = 'production' AND {a}.date IS NOT NULL AND "
+               "{a}.material_code IS NOT NULL")
+_KG_MOVE_LINE = "{a}.line_code IS NOT NULL"
 # B37: phep cong nguoc canh muc ngay ve fact goc, dang dang ky chung (B38/B39 them MOT dong): (rel, fact, cap cot
 # (cot kg_edge, cot fact) cua khoa cong, dieu kien fact "luot nao thanh canh" — {a} = bi danh bang fact, {s} = schema;
 # GIONG HET WHERE cua file SQL tao canh, test kiem). sum(n_rows) cua canh theo khoa phai = count(*) fact theo khoa do;
@@ -685,6 +700,11 @@ KG_EDGE_SUM = (
      _KG_LOSS_OK + "'production' AND " + _KG_LOSS_LINE + " AND " + _KG_PO),
     ("line_dung_vi", "fact_loss_time", _KG_LOSS_KEY + (("src_id", "line_id"), ("dst_id", "cause_id")),
      _KG_LOSS_OK + "'production' AND " + _KG_LOSS_LINE + " AND " + _KG_LOSS_CAUSE),
+    # B40a: khong co ca -> khoa (ngay, hai dau); shift NULL kiem rieng o _check_kg_daily
+    ("po_nhan_vat_tu", MOVE_TABLE, (("first_date", "date"), ("src_id", "po_id"), ("dst_id", "material_id")),
+     _KG_MOVE_OK + " AND " + _KG_PO),
+    ("line_nhan_vat_tu", MOVE_TABLE, (("first_date", "date"), ("src_id", "line_id"), ("dst_id", "material_id")),
+     _KG_MOVE_OK + " AND " + _KG_MOVE_LINE),
 )
 ALL_TABLES =DIM_TABLES + FACT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
@@ -850,6 +870,11 @@ EXPECTED_TYPES = {
     "fact_stock_move.log_time": _TS,
     # B03e2b: cau hoi "nhap bao nhieu" can biet so nao lay tu ban ghi ton; mat kieu thi --check doc lap so text
     "fact_stock_move.qty_source": frozenset({"text"}),
+    # B40a: hai dau canh xuat kho cua kg_edge (bigint nhu kg_edge.src_id) va nha may PO so voi cot factory (text) o _KG_PO
+    "fact_stock_move.line_id": frozenset({"bigint"}),
+    "fact_stock_move.po_id": frozenset({"bigint"}),
+    "fact_stock_move.material_id": frozenset({"bigint"}),
+    "fact_stock_move.po_factory_code": frozenset({"character varying", "text"}),
     # ton theo nhan: raw la double -> numeric (cong ton khong sai so float); as_of la ngay anh chup
     "fact_stock_onhand.stock_qty": frozenset({"numeric"}),
     "fact_stock_onhand.gr_qty": frozenset({"numeric"}),
@@ -4684,6 +4709,17 @@ def _kg_edge_src_sql(factory: str, rels=None) -> str:
         parts.append((rel, "SELECT {h}, count(*), q.d, q.d, {tk}, NULL, q.sh, q.sd, NULL::text FROM ({lq}) q "
                            "WHERE q.v AND {c} GROUP BY {g}, q.d, q.sh, q.sd"
                       .format(h=head, tk=_kg_tk(rel), lq=lq, c=cond, g=grp)))
+    # B40a: hai rel xuat kho doc thang public.t_good_issue_result (core_98_kg_n4: fact_stock_move) qua CUNG
+    # move_filter('GI'); xuat SX / vat tu / PO / chuyen tinh lai o _kg_move_src_sql, KHONG doc cot line_id / po_id /
+    # po_factory_code cua core (cot moi cua core_80 sai thi lech o day)
+    mq = _kg_move_src_sql(factory)
+    for rel, head, cond, grp in (
+            ("po_nhan_vat_tu", "'po', q.po, 'po_nhan_vat_tu', 'material', q.mt", "q.po IS NOT NULL", "q.po, q.mt"),
+            ("line_nhan_vat_tu", "'line', q.ln, 'line_nhan_vat_tu', 'material', q.mt", "q.ln IS NOT NULL",
+             "q.ln, q.mt")):
+        parts.append((rel, "SELECT {h}, count(*), q.d, q.d, {tk}, NULL, NULL::text, false, NULL::text FROM ({mq}) q "
+                           "WHERE q.d IS NOT NULL AND q.mt IS NOT NULL AND {c} GROUP BY {g}, q.d"
+                      .format(h=head, tk=_kg_tk(rel), mq=mq, c=cond, g=grp)))
     return " UNION ALL ".join(q for r, q in parts if rels is None or r in rels)
 
 
@@ -4726,6 +4762,28 @@ def _kg_loss_src_sql(factory: str) -> str:
         "LEFT JOIN public.t_md_process pr ON pr.process_id = w.process_id AND pr.i_factory_code = w.pr_i_factory_code "
         "WHERE {lf}"
         .format(dt=FACT_DATE["fact_loss_time"], fac=fac, ln=ln, s=SCHEMA, lf=fact_filter("fact_loss_time", factory)))
+
+
+def _kg_move_src_sql(factory: str) -> str:
+    """B40a: moi dong xuat CHO SAN XUAT raw qua move_filter('GI') -> (d, mt, po, ln): ngay (MOVE_SOURCE — cung bieu
+    thuc moc go-live cat), vat tu noi duoc, PO noi duoc (id, nha may cua PO tren ke hoach), chuyen noi duoc. Xuat SX =
+    ke hoach co dong o t_md_production_gi_plan va KHONG o t_md_shipping_gi_plan (core_80: shipping xet truoc). Moi
+    phep noi = IN (id, nha may) tren danh muc raw (core_80: LEFT JOIN roi xet *_code / cot o bang PO)."""
+    fac = lr._lit(factory)
+    return (
+        "SELECT {dt} AS d, "
+        "(CASE WHEN (p.material_id, p.material_factory_code) IN (SELECT i_material_master_id, i_factory_code "
+        "FROM public.t_md_material_master) THEN p.material_id END)::bigint AS mt, "
+        "(CASE WHEN pg.prod_order_factory_code = {fac} AND pg.i_prod_order_id IN (SELECT c.po_id "
+        "FROM {s}.fact_production_order c) THEN pg.i_prod_order_id END)::bigint AS po, "
+        "(CASE WHEN (pg.line_id, pg.line_factory_code) IN (SELECT line_id, i_factory_code FROM public.t_md_line) "
+        "THEN pg.line_id END)::bigint AS ln "
+        "FROM public.t_good_issue_result g "
+        "JOIN public.t_md_good_issue_plan p ON (p.i_gi_plan_id, p.i_factory_code) = (g.i_gi_plan_id, g.gi_plan_factory_code) "
+        "JOIN public.t_md_production_gi_plan pg ON (pg.i_gi_plan_id, pg.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code) "
+        "WHERE {mf} AND NOT EXISTS (SELECT 1 FROM public.t_md_shipping_gi_plan sh "
+        "WHERE (sh.i_gi_plan_id, sh.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code))"
+        .format(dt=MOVE_SOURCE["GI"][3], fac=fac, s=SCHEMA, mf=move_filter("GI", factory)))
 
 
 def _kg_defect_src_sql(factory: str) -> str:
@@ -4907,25 +4965,33 @@ def _check_kg_daily(db: str, stats) -> list:
     rel KG_REL_LEVEL phai co level trong tap cho phep, rel khac level NULL -> SAI. stats kg_level = {"nha may|rel|level":
     (canh, sum n_rows)}; so dong loi khong thanh canh (chi log) + chuyen lech (SAI tu B38c) o _check_kg_defect.
     B39: bon rel dung may (KG_REL_LOSS) la rel muc ngay ca bat buoc, level NULL; lan dung khong thanh canh + do phu o
-    _check_kg_loss (chi log)."""
+    _check_kg_loss (chi log).
+    B40a: hai rel xuat kho (KG_REL_MOVE) la rel muc ngay KHONG ca: shift NULL + shift_defaulted false, khac -> SAI; dong
+    xuat khong thanh canh + do phu o _check_kg_move (chi log)."""
     errs, daily, sums, levels = [], {}, {}, {}
     lv_bad = " OR ".join("(rel = %s AND (level IS NULL OR level NOT IN (%s)))" % (lr._lit(r), _lits(v))
                          for r, v in sorted(KG_REL_LEVEL.items())) or "false"
     rows = _psql("SELECT concat_ws('|', coalesce(factory, '<NULL>'), coalesce(rel, '<NULL>'), count(*), "
                  "count(*) FILTER (WHERE {d} AND (first_date IS NULL OR last_date IS DISTINCT FROM first_date)), "
-                 "count(*) FILTER (WHERE {d} AND (shift_defaulted IS NULL OR (shift IS NULL AND NOT {o}) "
+                 "count(*) FILTER (WHERE {d} AND NOT {ns} AND (shift_defaulted IS NULL OR (shift IS NULL AND NOT {o}) "
                  "OR ({o} AND shift_defaulted))), "
                  "count(*) FILTER (WHERE NOT {d} AND (shift IS NOT NULL OR shift_defaulted IS NOT NULL)), "
                  "coalesce(sum(n_rows) FILTER (WHERE {d}), 0), count(DISTINCT first_date) FILTER (WHERE {d}), "
                  "count(*) FILTER (WHERE {d} AND shift_defaulted), "
                  "count(*) FILTER (WHERE {lb}), count(*) FILTER (WHERE NOT {lr} AND level IS NOT NULL), "
-                 "count(*) FILTER (WHERE {d} AND shift IS NULL)) FROM {s}.{te} GROUP BY factory, rel"
+                 "count(*) FILTER (WHERE {d} AND shift IS NULL), "
+                 # B40a: rel xuat kho khong co ca -> shift phai NULL va shift_defaulted false
+                 "count(*) FILTER (WHERE {ns} AND (shift IS NOT NULL OR shift_defaulted IS DISTINCT FROM false))) "
+                 "FROM {s}.{te} GROUP BY factory, rel"
                  .format(d=_kg_in(KG_REL_DAILY), o=_kg_in(KG_REL_SHIFT_OPTIONAL), lb=lv_bad, lr=_kg_in(tuple(KG_REL_LEVEL)),
-                         s=SCHEMA, te=KG_EDGE_TABLE), db)
+                         ns=_kg_in(KG_REL_MOVE), s=SCHEMA, te=KG_EDGE_TABLE), db)
     for row in sorted(rows):
-        fac, rel, n, n_day, n_sh, n_leak, n_sum, n_days, n_def, n_lv, n_lv_leak, n_sh0 = row.split("|")
+        fac, rel, n, n_day, n_sh, n_leak, n_sum, n_days, n_def, n_lv, n_lv_leak, n_sh0, n_ns = row.split("|")
         n, n_day, n_sh, n_leak, n_def = int(n), int(n_day), int(n_sh), int(n_leak), int(n_def)
-        n_lv, n_lv_leak, n_sh0 = int(n_lv), int(n_lv_leak), int(n_sh0)
+        n_lv, n_lv_leak, n_sh0, n_ns = int(n_lv), int(n_lv_leak), int(n_sh0), int(n_ns)
+        if n_ns:
+            errs.append("%s %s %s: %d/%d canh rel xuat kho mang ca (shift phai NULL, shift_defaulted false)"
+                        % (KG_EDGE_TABLE, fac, rel, n_ns, n))
         if n_day:
             errs.append("%s %s %s: %d/%d canh muc ngay first_date NULL hoac last_date khac first_date"
                         % (KG_EDGE_TABLE, fac, rel, n_day, n))
@@ -4944,6 +5010,7 @@ def _check_kg_daily(db: str, stats) -> list:
             daily["%s|%s" % (fac, rel)] = (n, int(n_sum), int(n_days), n_def)
             what = ("dong loi (n_rows, KHONG phai so luong loi)" if rel in KG_REL_LEVEL
                     else "lan dung (n_rows, KHONG phai phut)" if rel in KG_REL_LOSS
+                    else "dong xuat (n_rows, KHONG phai so luong)" if rel in KG_REL_MOVE
                     else "luot quet (n_rows, KHONG phai san luong)")
             log.info("  %s.%s %s %s (muc ngay): %d canh, %s %s, %s ngay, %d canh ca mac dinh, %d canh ca NULL", SCHEMA,
                      KG_EDGE_TABLE, fac, rel, n, n_sum, what, n_days, n_def, n_sh0)
@@ -4987,6 +5054,7 @@ def _check_kg_daily(db: str, stats) -> list:
         stats.update(kg_daily=daily, kg_sum=sums, kg_level=levels)
     errs.extend(_check_kg_defect(db, stats))
     _check_kg_loss(db, stats)
+    _check_kg_move(db, stats)
     return errs
 
 
@@ -5053,6 +5121,56 @@ def _check_kg_loss(db: str, stats) -> None:
         stats["kg_loss"] = dict(invalid=invalid, none=none, machine=n_m, production=n_p, no_eq=no_eq,
                                 no_line_m=no_line_m, no_cause_m=no_cause_m, no_line_p=no_line_p, no_po=no_po,
                                 no_cause_p=no_cause_p, cover=cover)
+
+
+# B40a: rel xuat kho co ty le dong xuat SX thanh canh duoi nguong nay (%) -> WARNING do phu (khong SAI)
+KG_MOVE_COVER_WARN = 50.0
+
+
+def _check_kg_move(db: str, stats) -> None:
+    """B40a: CHI LOG (khong SAI) dong xuat cho san xuat (kind 'GI', move_type 'production') khong thanh canh, theo ly
+    do — moi ly do dem DOC LAP tren tap dong xuat SX (mot dong co the thieu nhieu thu):
+      * khong ngay / vat tu khong noi duoc danh muc -> khong canh nao;
+      * PO: khong noi duoc raw (po_id NULL — ke hoach khong ghi PO hoac PO mo coi), PO nha may khac (po_factory_code
+        khac nha may cua DB — id trung giua nha may), PO co trong raw nhung khong trong fact_production_order (DELETED /
+        truoc moc go-live) -> khong po_nhan_vat_tu;
+      * chuyen khong noi duoc danh muc -> khong line_nhan_vat_tu.
+    Kem so dong xuat BAN (shipping) de nguoi doc biet phan xuat khong bao gio vao graph. Do phu = dong thanh canh /
+    dong xuat SX; < KG_MOVE_COVER_WARN% -> WARNING. stats kg_move = {gi_prod, gi_ship, no_date, no_material, no_po,
+    po_other_factory, po_not_live, no_line, cover: {rel: (dong thanh canh, dong xuat SX)}}."""
+    conds = {rel: _kg_sub(w, "f") for rel, _f, _p, w in KG_EDGE_SUM if rel in KG_REL_MOVE}
+    base = "f.kind = 'GI' AND f.move_type = 'production'"
+    try:
+        r = _psql("SELECT concat_ws('|', count(*) FILTER (WHERE {b}), "
+                  "count(*) FILTER (WHERE f.kind = 'GI' AND f.move_type = 'shipping'), "
+                  "count(*) FILTER (WHERE {b} AND f.date IS NULL), "
+                  "count(*) FILTER (WHERE {b} AND f.material_code IS NULL), "
+                  "count(*) FILTER (WHERE {b} AND f.po_id IS NULL), "
+                  "count(*) FILTER (WHERE {b} AND f.po_id IS NOT NULL AND f.po_factory_code IS DISTINCT FROM f.factory), "
+                  "count(*) FILTER (WHERE {b} AND f.po_id IS NOT NULL AND f.po_factory_code = f.factory AND f.po_id NOT IN "
+                  "(SELECT c.po_id FROM {s}.fact_production_order c WHERE c.po_id IS NOT NULL)), "
+                  "count(*) FILTER (WHERE {b} AND f.line_code IS NULL), {n}) FROM {s}.{t} f"
+                  .format(b=base, s=SCHEMA, t=MOVE_TABLE,
+                          n=", ".join("count(*) FILTER (WHERE coalesce((%s), false))" % conds.get(rel, "false")
+                                      for rel in KG_REL_MOVE)), db)[0].split("|")
+    except CoreError as e:
+        log.warning("  %s.%s: khong dem duoc dong xuat ngoai graph (%s)", SCHEMA, KG_EDGE_TABLE, str(e)[-200:])
+        return
+    n, n_ship, no_date, no_mat, no_po, po_other, po_dead, no_line = (int(x) for x in r[:8])
+    cover = {rel: (int(x), n) for rel, x in zip(KG_REL_MOVE, r[8:])}
+    log.info("  %s.%s xuat kho -> graph: %d dong xuat SX (xuat ban %d dong khong vao graph); loai ra: khong ngay %d, "
+             "vat tu khong noi duoc %d, khong PO %d, PO nha may khac %d, PO DELETED/truoc moc %d, chuyen khong noi duoc "
+             "%d", SCHEMA, KG_EDGE_TABLE, n, n_ship, no_date, no_mat, no_po, po_other, po_dead, no_line)
+    for rel in KG_REL_MOVE:
+        n_ok, _n = cover[rel]
+        pct = 100.0 * n_ok / n if n else 0.0
+        log.info("  %s.%s %s do phu: %d/%d dong xuat SX (%.1f%%)", SCHEMA, KG_EDGE_TABLE, rel, n_ok, n, pct)
+        if not n or pct < KG_MOVE_COVER_WARN:
+            log.warning("  %s.%s %s do phu thap: %d/%d dong xuat SX (%.1f%%) — MES ghi thieu, KHONG phai kho hong",
+                        SCHEMA, KG_EDGE_TABLE, rel, n_ok, n, pct)
+    if stats is not None:
+        stats["kg_move"] = dict(gi_prod=n, gi_ship=n_ship, no_date=no_date, no_material=no_mat, no_po=no_po,
+                                po_other_factory=po_other, po_not_live=po_dead, no_line=no_line, cover=cover)
 
 
 def _check_kg_defect(db: str, stats) -> list:

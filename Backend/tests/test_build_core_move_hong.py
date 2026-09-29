@@ -89,7 +89,7 @@ def docker_part():
               cols == ["factory", "src_id", "kind", "move_type", "object_type", "date", "log_time", "plan_id", "plan_no",
                        "order_no", "material_id", "material_code", "material_name", "unit", "qty", "qty_source", "bin_code",
                        "bin_name", "label_no", "lot_no", "partner_id", "partner_code", "pur_order_no", "so_no", "line_code", "po_no",
-                       "state"])
+                       "state", "line_id", "po_id", "po_factory_code"])
         # Bo log_time: seed lay now() cho cot timestamp NOT NULL -> "...12.5..." / "...25000..." trong phan giay
         # thinh thoang khop -> SAI gia ~1/600 lan (B05p). Cot timestamp khong the chua gia ban / ty gia.
         check("(v1) khong lot chuoi canh gac / gia ban / ty gia",
