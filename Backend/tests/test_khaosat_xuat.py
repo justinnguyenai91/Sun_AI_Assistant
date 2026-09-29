@@ -274,5 +274,95 @@ with open(os.path.join(ROOT, ".dockerignore"), encoding="utf-8") as f:
 check(".dockerignore loai Khaosat/ket-qua sau !Khaosat",
       "Khaosat/ket-qua" in _di and _di.index("Khaosat/ket-qua") > _di.index("!Khaosat"))
 
+# ============================================================================ 7. tester B48: co tinh lam hong
+# Ten deu la ten gia. Moi ca: (ten dang ky, chu go vao) -> ky vong.
+def _che(names, text):
+    return bc.CheTen(names)(text)
+
+
+# 7a. phai che (lot ten = loi)
+check("T: chu HOA khong dau ca ten", _che(["Nguyễn Văn Hùng"], "NGUYEN VAN HUNG noi") == "[ten] noi")
+check("T: NFD (dau tach) ca ten", "Hu" not in _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng noi"))
+check("T: ten noi gach '-'", "Hùng" not in _che(["Nguyễn Văn Hùng"], "Nguyễn-Văn-Hùng"))
+check("T: ten viet tat dem 'Nguyen V. Hung'", "Hung" not in _che(["Nguyễn Văn Hùng"], "Nguyen V. Hung"))
+check("T: ten nguoi khac trong K2-THEM", "Lan" not in _che(["Nguyễn Văn Hùng", "Trần Thị Lan"], "Hỏi chị Lan kho"))
+check("T: email ASCII chua ten", "hung" not in _che(["Nguyễn Văn Hùng"], "mail hung.nguyen@dongjin.vn"))
+check("T: ten Han dang ky lien, go lien + tro tu", _che(["김철수"], "저는 김철수입니다") == "저는 [ten]입니다")
+check("T: ten Han dang ky '김 철수', chi go ten '철수입니다' (lot)",
+      "철수" not in _che(["김 철수"], "철수입니다"))
+check("T: ten Han dang ky '김 철수', go lien '김철수' (lot)", "철수" not in _che(["김 철수"], "저는 김철수입니다"))
+check("T: ten Han dang ky '김철수', go cach '김 철수' (lot)", "철수" not in _che(["김철수"], "김 철수 입니다"))
+check("T: ten Han La-tinh co gach 'Min-jun' (lot)", "Min-jun" not in _che(["Kim Min-jun"], "Min-jun here"))
+check("T: ca ten viet lien 'nguyenvanhung' (lot)", "nguyenvanhung" not in _che(["Nguyễn Văn Hùng"],
+                                                                                 "zalo nguyenvanhung"))
+check("T: email co dau 'hùng.nguyễn@' (lot mot phan)",
+      "hùng" not in _che(["Nguyễn Văn Hùng"], "mail hùng.nguyễn@dongjin.vn"))
+check("T: ten 1 ky tu 'A' khong loi", _che(["A"], "A nói") == "A nói")
+check("T: ten rong / None khong loi", _che(["", "  ", None], "x") == "x")
+
+# 7b. khong duoc che qua tay lam hong noi dung
+check("T: ten 1 chu 'An' khong che 'an toàn', 'dự án' (che qua tay)",
+      "an toàn" in _che(["An"], "an toàn, dự án") and "dự án" in _che(["An"], "an toàn, dự án"))
+check("T: ten 1 chu 'Tâm' khong che 'tạm thời' (che qua tay)", "tạm thời" in _che(["Tâm"], "tạm thời"))
+check("T: ten 1 chu 'Anh' khong che 'anh chị' (che qua tay)", "anh chị" in _che(["Anh"], "anh chị cần"))
+check("T: 'Nguyễn Thanh Toán' khong che 'thanh toán' chu thuong (che qua tay)",
+      "thanh toán" in _che(["Nguyễn Thanh Toán"], "thanh toán chậm"))
+check("T: 'Trần Tiến Độ' khong che 'tiến độ' chu thuong (che qua tay)",
+      "tiến độ" in _che(["Trần Tiến Độ"], "tiến độ sản xuất trễ"))
+check("T: 'Nguyễn Văn An' khong che 'an toàn' chu thuong", "an toàn" in _che(["Nguyễn Văn An"], "an toàn"))
+
+# 7c. so dem
+_T0, _L0 = TITLES[0], LEVELS[0]
+_N3 = [q["id"] for q in DATA["questions"] if q.get("type") == "need3"]
+
+
+def _q(rid, fac, qid, v, item=""):
+    return {"round_id": 7, "round_name": "vong-7", "respondent_id": rid, "name": "Người thử %d" % rid,
+            "job_title": _T0, "level": _L0, "factory": fac, "question_id": qid, "item": item,
+            "value_num": None, "value_text": v}
+
+
+_y = []
+for rid, fac in ((1, "TMS,DJVN"), (2, "TMS"), (3, "DJVN"), (4, "TMS,DJVN")):
+    _y.append(_q(rid, fac, _N3[0], "rat_can"))
+    _y.append(_q(rid, fac, "K4-AI-LAM", "tra_so"))
+_y.append(_q(1, "TMS,DJVN", "K2-TOP3", ",".join(_N3[:3])))
+_y.append(_q(2, "TMS", "K2-TOP3", _N3[0]))
+_y.append(_q(1, "TMS,DJVN", "K1-CACH-LAY", "excel,hoi_nguoi", _N3[0]))
+_y.append(_q(1, "TMS,DJVN", "K1-CACH-LAY", "excel", _N3[1]))
+_y.append(_q(2, "TMS", "K1-CACH-LAY", "excel", _N3[0]))
+MD3 = bc.tao_bao_cao(_y, DATA, DOC, luc=LUC)
+_h = [ln for ln in MD3.splitlines() if ln.startswith("| Vai trò |")][0]
+_t = [ln for ln in MD3.splitlines() if ln.startswith("| **Tổng** | |")][0]
+_m3 = dict(zip([c.strip() for c in _h.strip("|").split("|")], [c.strip() for c in _t.strip("|").split("|")]))
+check("S: TMS,DJVN -> TMS 3, DJVN 3, ca hai 2, nguoi 4 (%s)" % _m3,
+      (_m3.get("TMS"), _m3.get("DJVN"), _m3.get("cả hai"), _m3.get("Tổng người")) == ("3", "3", "2", "4"))
+_ma0, _ma1 = bc._Bo(DATA).ma(_N3[0]), bc._Bo(DATA).ma(_N3[1])
+check("S: pick3 %s 2 nguoi / n=2 -> 100%%" % _ma0, re.search(r"\| %s — .* \| 2 \(100%%\) \|" % _ma0, MD3))
+check("S: pick3 %s 1/2 -> 50%%" % _ma1, re.search(r"\| %s — .* \| 1 \(50%%\) \|" % _ma1, MD3))
+check("S: K1-CACH-LAY %s 2 luot, excel 2 (100%%), hoi_nguoi 1 (50%%)" % _ma0,
+      re.search(r"^\| %s \| 2 \| 0 \(0%%\) \| 2 \(100%%\) \| 1 \(50%%\) \|" % _ma0, MD3, re.M))
+check("S: K1-CACH-LAY %s 1 luot" % _ma1, re.search(r"^\| %s \| 1 \| 0 \(0%%\) \| 1 \(100%%\) \|" % _ma1, MD3, re.M))
+check("S: K1-CACH-LAY tong 3 luot", re.search(r"^\| \*\*Tổng\*\* \| 3 \| 0 \(0%\) \| 3 \(100%\) \|", MD3, re.M))
+check("S: bo giua chung 0 (ca 4 tra K4-AI-LAM)", "Số người bỏ giữa chừng: **0**" in MD3)
+check("S: %% lam tron nua len 1/8 -> 13%% (%s; round() lam tron chan)" % bc._pt(1, 8), bc._pt(1, 8) == "1 (13%)")
+check("S: % 3/8 -> 38%", bc._pt(3, 8) == "3 (38%)")
+check("S: % n=0 khong chia 0", bc._pt(0, 0) == "0")
+
+# 7d. YAML doi giua vong
+import copy  # noqa: E402
+_D2 = copy.deepcopy(DATA)
+_D2["questions"].append({"id": "K4-MOI", "block": 4, "type": "choice", "options": [{"id": "a", "vi": "A"}],
+                         "product": "chatbox_ai", "roles": ["*"], "levels": LEVELS})
+_D2["questions"] = [q for q in _D2["questions"] if q["id"] != _N3[1]]
+_z = [_q(1, "TMS", _N3[0], "rat_can"), _q(1, "TMS", "K4-AI-LAM", "tra_so"),     # lam xong bo cu
+      _q(2, "TMS", _N3[0], "rat_can"), _q(2, "TMS", "K4-MOI", "a"),             # vao sau, chi tra cau moi
+      _q(3, "TMS", _N3[1], "rat_can"), _q(3, "TMS", "K2-TOP3", "%s,%s" % (_N3[0], _N3[1]))]
+MD4 = bc.tao_bao_cao(_z, _D2, DOC, luc=LUC)
+check("Y: bo cu + bo moi deu xong, nguoi 3 bo do -> 1", "Số người bỏ giữa chừng: **1**" in MD4)
+_kk4 = MD4.split("## 7.", 1)[1]
+check("Y: need3 bi bo khoi YAML vao khong khop", "câu không còn trong YAML: %s" % _N3[1] in _kk4)
+check("Y: top3 tro cau da bo -> lua chon la", "lựa chọn lạ ở K2-TOP3: %s" % _N3[1] in _kk4)
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
