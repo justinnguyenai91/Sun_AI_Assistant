@@ -4768,14 +4768,16 @@ def _kg_move_src_sql(factory: str) -> str:
     """B40a: moi dong xuat CHO SAN XUAT raw qua move_filter('GI') -> (d, mt, po, ln): ngay (MOVE_SOURCE — cung bieu
     thuc moc go-live cat), vat tu noi duoc, PO noi duoc (id, nha may cua PO tren ke hoach), chuyen noi duoc. Xuat SX =
     ke hoach co dong o t_md_production_gi_plan va KHONG o t_md_shipping_gi_plan (core_80: shipping xet truoc). Moi
-    phep noi = IN (id, nha may) tren danh muc raw (core_80: LEFT JOIN roi xet *_code / cot o bang PO)."""
+    phep noi = IN (id, nha may) tren danh muc raw (core_80: LEFT JOIN roi xet *_code / cot o bang PO).
+    B40e: tap PO lay tu raw qua CUNG fact_filter cua PO (nhu _po_defect_raw_sql), khong doc fact_production_order cua
+    core: sua tay bang PO cua core khong duoc keo phep tinh lai lech theo (tinh lai phai doc lap)."""
     fac = lr._lit(factory)
     return (
         "SELECT {dt} AS d, "
         "(CASE WHEN (p.material_id, p.material_factory_code) IN (SELECT i_material_master_id, i_factory_code "
         "FROM public.t_md_material_master) THEN p.material_id END)::bigint AS mt, "
-        "(CASE WHEN pg.prod_order_factory_code = {fac} AND pg.i_prod_order_id IN (SELECT c.po_id "
-        "FROM {s}.fact_production_order c) THEN pg.i_prod_order_id END)::bigint AS po, "
+        "(CASE WHEN pg.prod_order_factory_code = {fac} AND pg.i_prod_order_id IN (SELECT o.i_prod_order_id "
+        "FROM public.t_md_production_order o WHERE {pf}) THEN pg.i_prod_order_id END)::bigint AS po, "
         "(CASE WHEN (pg.line_id, pg.line_factory_code) IN (SELECT line_id, i_factory_code FROM public.t_md_line) "
         "THEN pg.line_id END)::bigint AS ln "
         "FROM public.t_good_issue_result g "
@@ -4783,7 +4785,8 @@ def _kg_move_src_sql(factory: str) -> str:
         "JOIN public.t_md_production_gi_plan pg ON (pg.i_gi_plan_id, pg.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code) "
         "WHERE {mf} AND NOT EXISTS (SELECT 1 FROM public.t_md_shipping_gi_plan sh "
         "WHERE (sh.i_gi_plan_id, sh.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code))"
-        .format(dt=MOVE_SOURCE["GI"][3], fac=fac, s=SCHEMA, mf=move_filter("GI", factory)))
+        .format(dt=MOVE_SOURCE["GI"][3], fac=fac, mf=move_filter("GI", factory),
+                pf=fact_filter("fact_production_order", factory)))
 
 
 def _kg_defect_src_sql(factory: str) -> str:
