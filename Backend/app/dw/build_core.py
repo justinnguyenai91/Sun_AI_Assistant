@@ -3626,33 +3626,41 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     # B04k: so cua MES o nhanh RT — chi dem, khong SAI. Thieu phieu: dong RETURN/CANCEL song ma i_gr_plan_id NULL (bi
     # move_filter bo, khong biet nhap cho phieu nao). Phieu khac D020004: RETURN ghi len phieu loai khac, van giu.
     # CANCEL: so dong huy (qty am). Y het: cung phieu/nhan/ma/so luong/gio/vi tri — nhieu kha nang bam hai lan, giu so raw.
+    # B04n: RETURN (khong tinh CANCEL — CANCEL am la binh thuong) mang so am. Truoc moc: du lieu dau trien khai, giu so
+    # MES. Tu moc tro di: dem rieng, khong gan nhan — neu con phat sinh thi can chu SP xem. Khong ngay (process_time
+    # NULL, B04o): so < / >= deu ra NULL nen roi khoi ca hai bucket -> dem rieng de khong mat dong. Chi dem, khong SAI.
+    # B04o: MOT lan quet bang lich su. move_filter nam trong tung FILTER, KHONG o WHERE: no_plan dem chinh cac dong
+    # i_gr_plan_id NULL ma move_filter bo. dup va not_return_type khac nguon/khac nhom nen la truy van con.
     src, a, key, dx = MOVE_SOURCE["RT"]
-    r = _psql("SELECT (SELECT count(*) FROM public.{s} {a} WHERE {a}.{live} AND {a}.operation_type IN ({ops}) "
-              "AND {a}.i_gr_plan_id IS NULL) || '|' || (SELECT count(*) FROM {sc}.{t} WHERE kind = 'RT' AND object_type "
-              "IS DISTINCT FROM {rt}) || '|' || (SELECT count(*) FROM public.{s} {a} WHERE {f} AND {a}.operation_type = "
-              "{cancel}) || '|' || (SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM public.{s} {a} "
+    neg = "{f} AND {a}.operation_type = {ret} AND {a}.stock_qty_change < 0".format(
+        f=move_filter("RT", factory), a=a, ret=lr._lit(MOVE_RT_RETURN))
+    r = _psql("SELECT count(*) FILTER (WHERE {a}.{live} AND {a}.operation_type IN ({ops}) "
+              "AND {a}.i_gr_plan_id IS NULL) || '|' || (SELECT count(*) FROM {sc}.{t} WHERE kind = 'RT' AND object_type IS DISTINCT FROM {rt}) "
+              "|| '|' || count(*) FILTER (WHERE {f} AND {a}.operation_type = {cancel}) "
+              "|| '|' || (SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM public.{s} {a} "
               "WHERE {f} GROUP BY {a}.i_gr_plan_id, {a}.label_id, {a}.operation_type, {a}.stock_qty_change, "
-              "{a}.process_time, {a}.bin_id HAVING count(*) > 1) x)"
+              "{a}.process_time, {a}.bin_id HAVING count(*) > 1) x) "
+              "|| '|' || count(*) FILTER (WHERE {neg} AND {d} < {moc}) "
+              "|| '|' || coalesce(sum({a}.stock_qty_change) FILTER (WHERE {neg} AND {d} < {moc}), 0) "
+              "|| '|' || count(*) FILTER (WHERE {neg} AND {d} >= {moc}) "
+              "|| '|' || coalesce(sum({a}.stock_qty_change) FILTER (WHERE {neg} AND {d} >= {moc}), 0) "
+              "|| '|' || count(*) FILTER (WHERE {neg} AND {d} IS NULL) "
+              "|| '|' || coalesce(sum({a}.stock_qty_change) FILTER (WHERE {neg} AND {d} IS NULL), 0) "
+              "FROM public.{s} {a}"
               .format(s=lr._q(src), a=a, live=STATE_LIVE, ops=", ".join(lr._lit(x) for x in MOVE_RT_OPS), sc=SCHEMA,
-                      t=t, rt=lr._lit(MOVE_RT_GR_TYPE), f=move_filter("RT", factory), cancel=lr._lit(MOVE_RT_CANCEL)),
+                      t=t, rt=lr._lit(MOVE_RT_GR_TYPE), f=move_filter("RT", factory), cancel=lr._lit(MOVE_RT_CANCEL),
+                      neg=neg, d=dx, moc=lr._lit(MOVE_RT_DAU_TRIEN_KHAI)),
               db)[0].split("|")
-    rt_note = {"no_plan": int(r[0]), "not_return_type": int(r[1]), "cancel": int(r[2]), "dup": int(r[3])}
+    rt_note = {"no_plan": int(r[0]), "not_return_type": int(r[1]), "cancel": int(r[2]), "dup": int(r[3]),
+               "dau_trien_khai": (int(r[4]), float(r[5])), "am_sau_moc": (int(r[6]), float(r[7])),
+               "khong_ngay": (int(r[8]), float(r[9]))}
     log.info("  %s kind=RT (nhap SX RETURN, B04k): %d dong CANCEL, %d dong tren phieu khac %s, %d dong RETURN/CANCEL "
              "thieu phieu (bo), %d dong y het dong khac (giu)", t, rt_note["cancel"], rt_note["not_return_type"],
              MOVE_RT_GR_TYPE, rt_note["no_plan"], rt_note["dup"])
-    # B04n: RETURN (khong tinh CANCEL — CANCEL am la binh thuong) mang so am. Truoc moc: du lieu dau trien khai, giu so
-    # MES. Tu moc tro di: dem rieng, khong gan nhan — neu con phat sinh thi can chu SP xem. Chi dem, khong SAI.
-    r = _psql("SELECT count(*) FILTER (WHERE {d} < {moc}) || '|' || coalesce(sum({a}.stock_qty_change) FILTER "
-              "(WHERE {d} < {moc}), 0) || '|' || count(*) FILTER (WHERE {d} >= {moc}) || '|' || "
-              "coalesce(sum({a}.stock_qty_change) FILTER (WHERE {d} >= {moc}), 0) FROM public.{s} {a} WHERE {f} "
-              "AND {a}.operation_type = {ret} AND {a}.stock_qty_change < 0"
-              .format(d=dx, moc=lr._lit(MOVE_RT_DAU_TRIEN_KHAI), a=a, s=lr._q(src), f=move_filter("RT", factory),
-                      ret=lr._lit(MOVE_RT_RETURN)), db)[0].split("|")
-    rt_note["dau_trien_khai"] = (int(r[0]), float(r[1]))
-    rt_note["am_sau_moc"] = (int(r[2]), float(r[3]))
     log.info("  %s kind=RT: %d dong RETURN am truoc %s, tong %s — du lieu dau trien khai (giu so MES); %d dong RETURN "
-             "am tu %s, tong %s", t, rt_note["dau_trien_khai"][0], MOVE_RT_DAU_TRIEN_KHAI, r[1],
-             rt_note["am_sau_moc"][0], MOVE_RT_DAU_TRIEN_KHAI, r[3])
+             "am tu %s, tong %s; %d dong RETURN am khong ngay, tong %s", t, rt_note["dau_trien_khai"][0],
+             MOVE_RT_DAU_TRIEN_KHAI, r[5], rt_note["am_sau_moc"][0], MOVE_RT_DAU_TRIEN_KHAI, r[7],
+             rt_note["khong_ngay"][0], r[9])
     if stats is not None:
         stats.update(move_rt=rt_note)
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,

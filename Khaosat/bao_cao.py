@@ -31,8 +31,6 @@ from datetime import datetime, timedelta, timezone
 from Khaosat import cau_hoi as ch
 from Khaosat import db
 
-# Trung api.LIST_SEP; khong import api vi import la dung app (nap YAML, gan log) ngay
-LIST_SEP = ","
 GIO_VN = timezone(timedelta(hours=7))
 TEN_FILE_RX = re.compile(r"[a-z0-9-]+")
 NGUONG_O = 3
@@ -134,6 +132,8 @@ class CheTen:
       - ho ten Han go khoang trang khac luc dang ky (dang ky "김철수", go "김 철수") — cho khoang trang giua moi ky tu
         se vat qua tro tu "이" va che nham cau thuong;
       - ho ten go ngan cach bang dau phay ("Nguyễn, Văn Hùng") — dau phay chi dung de tach ten DANG KY.
+      Gap lo moi: GHI them vao danh sach nay, KHONG them nhanh regex (dieu phoi chot 29/09 theo reviewer B48) — moi
+      nhanh them la mot nguon che nham moi, ma bao cao chi chu SP doc.
     Nguoc lai (che thua, chap nhan): chuoi trung DUNG ho ten day du da dang ky van bi che du la cau thuong
     ("이 지원 요청은" dau cau voi ten "이 지원", "Thanh Toán" viet hoa voi ten "Thanh Toán", "정해진 시간" voi ten
     "정 해진", "나 지원했어" voi ten "나 지원"); chu so / '_' dinh lien truoc ho Han cung khong chan nhanh co dau tach
@@ -232,7 +232,7 @@ class _Bo:
 
 
 def _chia(v):
-    return [x for x in (v or "").split(LIST_SEP) if x]
+    return [x for x in (v or "").split(db.LIST_SEP) if x]
 
 
 def tao_bao_cao(rows, data, doc, luc=None):
@@ -304,7 +304,7 @@ def tao_bao_cao(rows, data, doc, luc=None):
             hop = bo.opts(q)
             la = [x for x in vals if x not in hop]
             if la:
-                khong_khop.append("lựa chọn lạ ở %s: %s (%s)" % (_o(qid), _o(che(LIST_SEP.join(map(str, la)))),
+                khong_khop.append("lựa chọn lạ ở %s: %s (%s)" % (_o(qid), _o(che(db.LIST_SEP.join(map(str, la)))),
                                                                  _o(ai(rid))))
             vals = [x for x in vals if x in hop]
             if q.get("repeat_for"):
@@ -583,8 +583,18 @@ def ten_file(rows):
     ids = OrderedDict()
     for r in rows:
         ids.setdefault(r.get("round_id"), r.get("round_name"))
-    if len(ids) != 1:
-        return "nhieu-vong.md" if ids else "vong-rong.md"
+    if not ids:
+        return "vong-rong.md"
+    if len(ids) > 1:
+        # B48c: ten co dinh "nhieu-vong.md" lam lan xuat sau ghi de lan truoc -> gan id vong; id la (tu /xuat.json
+        # sua tay) thi khong dua vao ten file duoc, dung gio VN de van khong ghi de
+        if all(isinstance(k, int) and not isinstance(k, bool) for k in ids):
+            ten = "nhieu-vong-%s.md" % "-".join(str(k) for k in sorted(ids))
+            # /xuat.json khong loc vong tra MOI vong: ~84 vong la ten vuot 255 byte (OSError 36) -> rut gon
+            if len(ids) > 5 or len(ten.encode()) > 100:
+                ten = "nhieu-vong-%d-den-%d-%dvong.md" % (min(ids), max(ids), len(ids))
+            return ten
+        return "nhieu-vong-%s.md" % datetime.now(GIO_VN).strftime("%Y%m%d-%H%M")
     rid, name = next(iter(ids.items()))
     if isinstance(name, str) and TEN_FILE_RX.fullmatch(name):
         return name + ".md"

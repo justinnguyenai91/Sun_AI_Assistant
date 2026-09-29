@@ -155,6 +155,9 @@ def _chuoi_pg_duoc(s):
 _DANG_MO = "opened_at <= now() AND (closed_at IS NULL OR closed_at > now())"
 # Nhieu nha may trong mot o factory (B49b, khong doi schema): "TMS,DJVN"
 FACTORY_SEP = ","
+# Nhieu lua chon trong mot o value_text (cau chon nhieu / top 3). Dinh nghia MOT cho o day vi api va bao_cao cung
+# can; bao_cao khong import api duoc (import api la dung app: nap YAML, gan log)
+LIST_SEP = ","
 
 
 def vong_mo(conn, link_key):
