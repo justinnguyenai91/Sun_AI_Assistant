@@ -36,6 +36,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -345,10 +346,20 @@ class Snapshots:
 
 
 def _num(v) -> float:
-    try:
-        return float(v) if v is not None else 0.0
-    except (TypeError, ValueError):
+    """None / "" = 0 (MES bo trong = chua co so). Gia tri khong doc duoc -> CantCheck (ma 2): tinh no la 0 thi hai
+    ben cung 0 van DAT gia, con NaN lam moi phep so sanh ra False nen lech cung thanh DAT (B04j)."""
+    if v is None or v == "":
         return 0.0
+    # bool la con cua int: float(True) = 1.0 se lot qua nhu mot so that
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise CantCheck("gia tri so khong doc duoc: %r" % (v,))
+    try:
+        x = float(v)
+    except ValueError:
+        raise CantCheck("gia tri so khong doc duoc: %r" % (v,))
+    if not math.isfinite(x):
+        raise CantCheck("gia tri so khong huu han: %r" % (v,))
+    return x
 
 
 def _get(r, *path):
@@ -861,7 +872,8 @@ def compare(a: dict, k: dict) -> list:
         va, vk = a.get(key, {}), k.get(key, {})
         for c in list(va) + [x for x in vk if x not in va]:
             x, y = vk.get(c, 0.0), va.get(c, 0.0)
-            if abs(x - y) > tol(y):
+            # NaN > gi cung False: khong chan thi NaN o mot / hai ben thanh DAT gia (B04j)
+            if not (math.isfinite(x) and math.isfinite(y)) or abs(x - y) > tol(y):
                 out.append((key, c, x, y))
     return out
 
