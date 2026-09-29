@@ -162,6 +162,19 @@ try:
 except ca.CantCheck:
     _dup = True
 check("B04h-T: grNo trung giua hai trang thai -> CantCheck (ma 2), khong chon bua", _dup)
+# ---- B04h tester vong 2: nguong tuyet doi 1e-6, so lon, actualQty dang chuoi
+check("B04h-T2: lech dung 1e-6 -> nhom (b); lech 2e-6 (tren / duoi) -> van so",
+      ca._plan_filled(_ex("E1", 10.0, 10.000001)) and not ca._plan_filled(_ex("E1", 10.0, 10.000002))
+      and not ca._plan_filled(_ex("E1", 10.0, 9.999998)))
+check("B04h-T2: float cong don 0,1+0,2 / tong 11000 x 0,1 = 1100 -> nhom (b)",
+      ca._plan_filled(_ex("E1", 0.3, 0.1 + 0.2)) and ca._plan_filled(_ex("E1", 1100.0, sum([0.1] * 11000))))
+_a, _k, _note, _sai = _k17([_ex("E1", 1e9, 1e9 + 0.001)], {})
+check("B04h-T2: so lon plan 1e9 / actual 1e9+0,001, kho 0 dong -> van so (c) (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", "317.32", "317.32")], {})
+check("B04h-T2: planQty / actualQty dang chuoi bang nhau -> nhom (b)", _sai == [] and "E1" not in _a)
+_a, _k, _note, _sai = _k17([_ex("E1", "317.32", " 317.33 ")], {})
+check("B04h-T2: actualQty chuoi ' 317.33 ' khac plan -> van so, SAI API 317,33", ("E1", "qty", 0.0, 317.33) in _sai)
 
 # ---- snapshot gia: phan trang, trung trang, chup truoc het ky
 t = tempfile.mkdtemp(prefix="sun_test_check_api_")
