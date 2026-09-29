@@ -113,9 +113,17 @@ CREATE INDEX ON mes_core_new.facts_daily_move (date);
 --    KHONG cong lich moi process). Line x ngay KHONG co lich -> NULL (khong phai 0): 0 phut lich se thanh OA chia 0
 --    hoac "line nghi" trong khi line co san luong that; NULL buoc cau hoi noi "khong co lich".
 --  * line_loss_minutes = dung CA LINE (scope 'production'), is_valid, productivity = 'Y'. KHONG cong dung may.
---  * out_qty = san luong quet trong ngay (fact_production_scan, cung ngay voi lich / dung), khong phai actual_qty
---    cua lenh theo plan_date.
+--  * out_qty = san luong quet theo NGAY QUET (fact_production_scan.date = i_scan_date) — tu so OQ cung nguon voi
+--    oee_service sau B08d (production-result/details/search, actualDate), chu san pham chot 27/09 "OEE theo ngay quet".
 --  * defect_qty_manual = loi level 'product' input_type 'MANUAL' (luat B04c) cua line tram ghi loi.
+--  Cho con lech voi oee_service (so live) — ghi ra de doi chieu kho / API khong tuong la loi:
+--    - dung line: kho chi dung productivity = 'Y' + is_valid; oee_service cong MOI dong production/search-v2.
+--    - mau so OA: kho = lich process cuoi; oee_service = max lich cac process cua line x ngay x ca.
+--    - line cua luot quet: kho = tram -> cong doan -> line; oee_service = lineCode tren dong quet.
+--    - ngay loi: kho = defect_date, NULL thi ngay cua defect_time; oee_service = defectDate (khong du phong).
+--    - so luong loi: kho tinh lai tu bang con (serial / model / none = 1); oee_service = defectQty cua API
+--      (khong phai so thi 1). Line loi hai ben cung la line cua tram ghi loi.
+--    - moc go-live (DJVN): kho bo dong truoc moc o moi fact (build_core.fact_filter); oee_service khong co moc.
 --  * co cua lich (NULL khi khong co lich): fixed_shifts = so ca co doan da sua (B03v3), overlap = co ca chong gio,
 --    night_scan_no_calendar = co quet ca dem ma process cuoi khong co lich dem (luat d, 26/09) -> OEE phai kem canh bao.
 -- Moi nguon mot nhanh UNION ALL roi GROUP BY (line_id, date): khong JOIN nen khong nhan dong; line x ngay chi co o

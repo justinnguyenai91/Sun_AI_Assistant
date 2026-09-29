@@ -5372,8 +5372,9 @@ def check(sources) -> bool:
                  "%d/%d" % stats["claim_no_dup"] if stats.get("claim_no_dup") else "?",
                  "%d/%d" % stats["claim_key_diff"] if stats.get("claim_key_diff") else "?")
         fd = stats.get("facts_daily") or {}
-        # B08: so dong bang gop + lech tong theo thang (chi o bang gop / chi o fact goc)
-        log.info("%s: %s.%s bang gop theo ngay (dong, lech tong thang): %s", src, db, SCHEMA,
+        # B08: so dong bang gop + so dong lech o muc khoa day du (chi o bang gop / chi o fact goc) — tu vong 2
+        # _check_facts_daily so tung dong theo moi cot khoa, khong con so tong thang
+        log.info("%s: %s.%s bang gop theo ngay (dong, lech muc khoa): %s", src, db, SCHEMA,
                  ", ".join("%s %d (%d/%d)" % (k, v[0], v[1][0], v[1][1]) for k, v in sorted(fd.items())) or "?")
         kn, ke = stats.get("kg_nodes"), stats.get("kg_edges")
         log.info("%s: %s.%s graph danh muc: nut theo loai %s; canh theo quan he %s; lech tinh lai doc lap nut / canh: %s / "

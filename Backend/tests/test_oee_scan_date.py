@@ -882,5 +882,57 @@ check("X1 TMS: 'TMS: Da bo 1/2 ...'", _n == ["TMS: Đã bỏ 1/2 lượt quét c
                                             "(MES có thể không lọc theo ngày quét)."], _n)
 check("W7 tat ca rac: khong vo, khong san luong", all(not r.get("actual_qty") for r in rows), rows)
 
+# Y. B08c — tinh: chu thich kho (core_98 muc 6) va oee_service cung noi mot dieu "tu so OQ = san luong theo ngay
+# quet". Truoc B08c chu thich van ghi "khac oee_service / actualQty theo planDate" sau khi B08d da doi -> nguoi doc
+# so kho tuong hai ben lech nguon. Ham tra danh sach loi de thu dot bien bang chinh ham nay.
+import inspect  # noqa: E402
+import re  # noqa: E402
+
+SQL98 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "dw", "sql", "core_98_facts_daily.sql")
+# Cau cu: chuan hoa (bo '--', gop khoang trang, chu thuong) nen cau bi xuong dong van bi bat
+OLD_PHRASES = ("khac oee_service", "khác oee_service", "actualqty theo plandate", "actual_qty cua lenh theo plan_date")
+
+
+def oee_comment(sql):
+    m = re.search(r"^-- 6\. OEE.*?(?=^CREATE TABLE mes_core_new\.facts_daily_line_oee)", sql, re.S | re.M)
+    if not m:
+        return None
+    return " ".join(ln.strip().lstrip("-").strip() for ln in m.group(0).splitlines()).lower()
+
+
+def scan_date_errs(sql, load_src, view_src, scan_path):
+    errs = []
+    c = oee_comment(sql)
+    if c is None:
+        return ["khong tim thay khoi chu thich muc 6 (OEE) trong core_98"]
+    errs += ["chu thich core_98 con cau cu %r" % p for p in OLD_PHRASES if p in c]
+    if "i_scan_date" not in c or "oee_service" not in c:
+        errs.append("chu thich core_98 khong ghi out_qty theo i_scan_date cung nguon oee_service")
+    if scan_path != "/production-result/details/search":
+        errs.append("SCAN_PATH doi: %r" % scan_path)
+    if "SCAN_PATH" not in load_src or 'r.get("actualDate")' not in load_src:
+        errs.append("oee_service._load khong con lay luot quet theo actualDate")
+    if 'data["scans"]' not in view_src or 'actual[k] += r["qty"]' not in view_src:
+        errs.append("oee_service._view_oee: tu so OQ khong con tu luot quet")
+    return errs
+
+
+with open(SQL98, encoding="utf-8") as f:
+    _sql98 = f.read()
+_load_src = inspect.getsource(OeeService._load)
+_view_src = inspect.getsource(OeeService._view_oee)
+_e = scan_date_errs(_sql98, _load_src, _view_src, SCAN_PATH)
+check("Y1 chu thich core_98 + oee_service cung ngay quet", not _e, _e)
+# Dot bien: chep lai cau cu vao chu thich / tro tu so ve lenh -> ca Y phai do (khong thi Y1 xanh vo nghia)
+_old = _sql98.replace("--  * defect_qty_manual", "--  * out_qty khac oee_service (actualQty theo planDate)\n"
+                      "--  * defect_qty_manual", 1)
+check("Y2 dot bien: cau 'khac oee_service' trong chu thich -> do",
+      _old != _sql98 and scan_date_errs(_old, _load_src, _view_src, SCAN_PATH))
+_old2 = _sql98.replace("i_scan_date", "plan_date")
+check("Y3 dot bien: chu thich bo i_scan_date -> do", scan_date_errs(_old2, _load_src, _view_src, SCAN_PATH))
+check("Y4 dot bien: SCAN_PATH khac -> do", scan_date_errs(_sql98, _load_src, _view_src, "/productionOrder/search"))
+check("Y5 dot bien: tu so tu lenh (data['po']) -> do",
+      scan_date_errs(_sql98, _load_src, _view_src.replace('data["scans"]', 'data["po"]'), SCAN_PATH))
+
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
