@@ -2891,7 +2891,10 @@ def _insp_keys_sql(factory: str) -> str:
         "WITH r AS MATERIALIZED (SELECT inspection_id AS id, i_factory_code AS f, inspection_time AS ts "
         "FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
         "w AS (SELECT x.id, x.f FROM r x {since}), "
-        # Don vi: uom DELETED khong dung (viet NOT IN, core_60 viet <>); chuoi rong -> NULL bang CASE (core: nullif)
+        # Don vi: uom DELETED khong dung (viet NOT IN, core_60 viet <>); chuoi rong -> NULL bang CASE (core: nullif).
+        # NOT IN ('DELETED') CO Y viet tay, khong lay tu STATE_LIVE / CATALOG_ROW_FILTER: --check phai doc lap voi
+        # core de bat loi cua chinh hang do (test_build_core ca "insp: --check doc lap" cam STATE_LIVE). Nghia
+        # giong <> 'DELETED' ke ca i_state NULL (NULL NOT IN -> NULL -> loai), nen khong lech so voi core.
         "uo AS (SELECT i_uom_id AS uid, i_factory_code AS uf, CASE WHEN btrim(i_code) = '' THEN NULL "
         "ELSE upper(btrim(i_code)) END AS un FROM public.t_md_uom WHERE i_state NOT IN ('DELETED')), "
         "mm AS (SELECT x.i_material_master_id AS mid, x.i_factory_code AS mf, x.i_code AS mc, x.i_name AS mn, uo.un "

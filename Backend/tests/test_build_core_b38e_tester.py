@@ -9,7 +9,7 @@ Tinh (khong docker):
 Docker (container tam sun_test_<ngau nhien>, DB tam TEMPLATE):
   E1 hai ban chep DELETED + dong RUNNING (3 dong 1 khoa)            -> khong SAI, fact_stock_move/onhand khong doi
   E2 DELETED + RUNNING + RUNNING                                       -> SAI dung t_md_uom 1 khoa, 1/FAC01
-  E3 chi toan dong chet: RUNNING doi DELETED + ban chep DELETED       -> khong SAI danh muc
+  E3 chi toan dong chet: RUNNING doi DELETED + ban chep DELETED       -> khong SAI danh muc, fact khong doi
   E4 ban chep i_state 'deleted' (chu thuong: JOIN `<> 'DELETED'` giu) -> SAI (JOIN core that su nhan dong)
   E5 ban chep i_state '' (rong)                                       -> SAI
   E6 ban chep DELETED o nha may khac (DJVN1) + RUNNING o FAC01 trung -> SAI chi FAC01
@@ -118,8 +118,10 @@ def docker_cases():
                 "WHERE i_uom_id = 1 AND i_state = 'RUNNING')")
         run("E1 RUNNING + DELETED + DELETED", [ins, last % "'DELETED'", ins, last % "'DELETED'"], False, True)
         run("E2 DELETED + RUNNING + RUNNING", [ins, last % "'DELETED'", ins], True, False)
+        # E3: uom 1 chet het -> fact noi uom bang LEFT JOIN (JOIN trong CTE don vi danh muc cung duoc LEFT JOIN vao
+        # fact) nen don vi mat nhung so dong giu nguyen; JOIN uom nao lam roi dong fact se lo o day
         run("E3 chi dong chet (DELETED + DELETED)", [ins, "UPDATE public.t_md_uom SET i_state = 'DELETED' "
-                                                           "WHERE i_uom_id = 1"], False, False)
+                                                           "WHERE i_uom_id = 1"], False, True)
         e, got = run("E4 RUNNING + 'deleted' chu thuong", [ins, last % "'deleted'"], True, False)
         run("E5 RUNNING + '' rong", [ins, last % "''"], True, False)
         # E6: ban chep DELETED o DJVN1 khong lien quan; ban chep RUNNING o FAC01 thi SAI chi FAC01
