@@ -521,5 +521,37 @@ check("T5: dang ky 'Nguyễn, Văn Hùng' / 'Nguyễn Văn Hùng,' / 'Nguyễn,,
 check("T5: dang ky '김,철수' che lien / cach, khong che rieng '철수'",
       _che(["김,철수"], "김철수, 김 철수, 철수") == "[ten], [ten], 철수")
 
+# ============================================================================ 7i. tester B48b vong 3: nhanh B, bien truoc, ten tron 3 chu
+# 7i-1. nhanh B (co dau tach + bien truoc) voi tro tu khac dinh lien truoc ho
+for _p in "가은는을를의에이":
+    check("T6: ten '이 지원' khong che '시스템%s 지원하지'" % _p,
+          _che(["이 지원"], "시스템%s 지원하지" % _p) == "시스템%s 지원하지" % _p)
+# 7i-2. bien truoc: so / '_' dinh lien truoc ho Han (tro tu '이' sau so: "라인3이" doc "삼이") -> che nham
+# gioi han B48b: so/_ lien truoc ho Han — che thua (khong lot ten; _TRUOC chi xet chu cai)
+check("T6: gioi han B48b: ten '이 지원', '라인3이 지원 안 됨' bi che (so lien truoc ho Han — che thua)",
+      _che(["이 지원"], "라인3이 지원 안 됨") == "라인3[ten] 안 됨")
+check("T6: gioi han B48b: ten '이 지원', 'LOT_이 지원' bi che ('_' lien truoc ho Han — che thua)",
+      _che(["이 지원"], "LOT_이 지원") == "LOT_[ten]")
+check("T6: dau cau / ngoac / so thu tu truoc ten van che",
+      _che(["이 지원"], "(이 지원), 1. 이 지원 건") == "([ten]), 1. [ten] 건")
+# 7i-3. ten tron 3 chu La-tinh + Han
+check("T6: 'Kim Min 철수' moi dang che, khong che 'skim min 철수'",
+      _che(["Kim Min 철수"], "Kim Min 철수, kimmin철수, skim min 철수, Kim Min 철수님")
+      == "[ten], [ten], skim min 철수, [ten]님")
+check("T6: '이 Ji Won' che, khong che '시스템이 ji won' / 'ji wonder'",
+      _che(["이 Ji Won"], "이 Ji Won, 이jiwon, 시스템이 ji won, 이 ji wonder")
+      == "[ten], [ten], 시스템이 ji won, 이 ji wonder")
+check("T6: 'Kim 철 Soo' che, khong che 'Kim 철 Sook'", _che(["Kim 철 Soo"], "Kim 철 Soo, kim철soo, Kim 철 Sook")
+      == "[ten], [ten], Kim 철 Sook")
+check("T6: gioi han: 'Park 지 원' go 'Park 지원' (tron cach/lien khac dang ky) khong che",
+      _che(["Park 지 원"], "Park 지원님") == "Park 지원님")
+# 7i-4. hieu nang
+_a = _time.time()
+_ct = bc.CheTen(["이 지원", "Kim Min 철수"] * 200)
+for _s in ("이 " * 2500, "이" + "　" * 4999, "kim " * 1250):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T6: 400 ten tron x 3 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
