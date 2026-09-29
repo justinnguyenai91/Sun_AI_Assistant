@@ -496,5 +496,30 @@ for _s in (("이 지 원 수 철 " * 1000)[:5000], "이" + " \t" * 2500 + "x", "
 _dt = _time.time() - _a
 check("T4: 600 ten x 7 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
 
+# ============================================================================ 7h. tester B48b vong 2: ten dang ky co dau tach
+# 7h-1. ten Han dang ky CO dau cach: \s* tai cho tach, khong bien -> van vat qua tro tu '이' (che nham cau thuong)
+for _nm_h, _t_h in (("이 지원", "시스템이 지원하지 않는 기능"), ("이 수정", "파일이 수정되면 알림"),
+                    ("정 해진", "일정 해진 시간"), ("이-지연", "생산이 지연되었습니다")):
+    check("T5: ten Han dang ky '%s' khong che cau thuong '%s' (che qua tay)" % (_nm_h, _t_h),
+          _che([_nm_h], _t_h) == _t_h)
+check("T5: ten Han dang ky '이 지원' go lien / go cach / dinh tro tu van che",
+      _che(["이 지원"], "저는 이지원입니다, 이 지원입니다") == "저는 [ten]입니다, [ten]입니다")
+check("T5: ten Han dang ky lien '이지원' khong che '시스템이 지원'",
+      _che(["이지원"], "시스템이 지원하지 않는 기능") == "시스템이 지원하지 않는 기능")
+# 7h-2. ten tron La-tinh + Han: phan La-tinh phai co bien chu cai
+check("T5: 'Park 지원' khong che trong 'carpark 지원' (che qua tay: phan La-tinh khong co bien)",
+      _che(["Park 지원"], "carpark 지원 확대") == "carpark 지원 확대")
+check("T5: '이 Jiwon' khong che '시스템이 jiwon' (che qua tay)",
+      _che(["이 Jiwon"], "시스템이 jiwon 확인") == "시스템이 jiwon 확인")
+check("T5: 'Kim 철수' moi dang van che", _che(["Kim 철수"], "Kim 철수 / kim철수 / KIM  철수") == "[ten] / [ten] / [ten]")
+check("T5: 'Lee 지원' khong che 'employee 지원'", _che(["Lee 지원"], "employee 지원") == "employee 지원")
+# 7h-3. ten dang ky co ','
+check("T5: dang ky 'Nguyễn, Văn Hùng' / 'Nguyễn Văn Hùng,' / 'Nguyễn,,Văn Hùng' che du ho ten",
+      _che(["Nguyễn, Văn Hùng"], "Nguyễn Văn Hùng nói") == "[ten] nói"
+      and _che(["Nguyễn Văn Hùng,"], "nguyen van hung") == "[ten]"
+      and _che(["Nguyễn,,Văn Hùng"], "NguyenVanHung") == "[ten]")
+check("T5: dang ky '김,철수' che lien / cach, khong che rieng '철수'",
+      _che(["김,철수"], "김철수, 김 철수, 철수") == "[ten], [ten], 철수")
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
