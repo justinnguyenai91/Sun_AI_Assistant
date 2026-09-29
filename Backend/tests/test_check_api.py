@@ -109,6 +109,60 @@ check("B04c: ten cau co loi deu ghi MANUAL (K01, K02, K04..K10)",
 check("khong dung lai tests/eval/expected.py", "expected" not in open(ca.__file__, encoding="utf-8").read()
       .split('"""', 2)[2])
 
+# ---- B04h tester: c_gr_production tren phieu EXPIRED (thuan, gia api_gr / _gr_kho — khong docker, khong kho)
+def _k17(rows, kho_rows):
+    """rows: dong API; kho_rows: {grNo: qty} kho co dong nhap. Tra (a, k, note, sai)."""
+    oa, ok = ca.api_gr, ca._gr_kho
+    try:
+        ca.api_gr = lambda _s, _f, _p, _fr, _to: list(rows)
+        ca._gr_kho = lambda _p, _mt, nos: ca.OrderedDict(
+            (g, {"qty": kho_rows[g], "dong": 1.0}) for g in sorted(set(nos)) if g in kho_rows)
+        a, k, note = ca.c_gr_production(None, ca.Period("FAC01", "2026-08-01", "2026-08-31"))
+    finally:
+        ca.api_gr, ca._gr_kho = oa, ok
+    return a, k, note, ca.compare(a, k)
+
+
+def _ex(no, plan, act):
+    return {"grNo": no, "planDate": "2026-08-20", "planQty": plan, "actualQty": act, "grStatus": {"code": "D019007"}}
+
+
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.32000000000005)], {})
+check("B04h-T: float cong don 317.32000000000005 = plan -> nhom (b), khong so", "E1" not in _a and _sai == [])
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.33)], {})
+check("B04h-T: lech 0,01 -> nhom (c), SAI", ("E1", "qty", 0.0, 317.33) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.3203)], {})
+check("B04h-T: lech thap phan nho 0,0003 (plan 317,32) -> van so (c), khong giau (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", 2002.0, 2001.999)], {})
+check("B04h-T: plan 2002 / actual 2001,999 kg, kho 0 dong -> van so (c), khong giau (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", 5.0, -5.0)], {})
+check("B04h-T: actualQty am -> nhom (c), SAI", ("E1", "qty", 0.0, -5.0) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", None, 3.0)], {})
+check("B04h-T: planQty rong, actualQty 3 -> van so, SAI", ("E1", "qty", 0.0, 3.0) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", None, None), _ex("E2", "", "")], {})
+check("B04h-T: planQty + actualQty rong -> nhom (b), khong SAI", _sai == [] and "E1" not in _a and "E2" not in _a)
+_a, _k, _note, _sai = _k17([_ex("E1", 8.0, 8.0)], {"E1": 0.0})
+check("B04h-T: EXPIRED co dong nhap qty 0, actual = plan 8 -> nhom (a), SAI kho 0 / API 8 (%s)" % _sai,
+      ("E1", "qty", 0.0, 8.0) in _sai and "0 phieu khong co dong nhap ma" in _note[-1])
+_a, _k, _note, _sai = _k17([_ex(None, 7.0, 4.0), _ex("", 7.0, None)], {})
+check("B04h-T: EXPIRED khong grNo -> van so (khoa '-', API 4), ghi chu 2 phieu khong grNo (%s)" % _sai,
+      ("-", "qty", 0.0, 4.0) in _sai and "2 phieu khong co grNo" in _note[-1])
+_a, _k, _note, _sai = _k17([_ex("E1", 10.0, 10.0)], {})
+check("B04h-T: (gioi han da biet) phieu nhap DU roi het han ma kho mat dong -> bi bo o nhom (b), chi con ghi chu",
+      _sai == [] and "1 phieu khong co dong nhap, actualQty = planQty/rong, tong 10" in _note[-1])
+_a, _k, _note, _sai = _k17([dict(_ex("E1", 10.0, 10.0), grStatus={"code": "D019003"})], {})
+check("B04h-T: phieu D019003 (khong EXPIRED) actual = plan, kho mat dong -> van SAI", ("E1", "qty", 0.0, 10.0) in _sai)
+_a, _k, _note, _sai = _k17([], {})
+check("B04h-T: bang trong -> khong SAI, khong ghi chu EXPIRED", _sai == [] and len(_note) == 1)
+try:
+    ca.uniq([_ex("X", 5.0, 5.0), dict(_ex("X", 5.0, 5.0), grStatus={"code": "D019003"})], lambda r: r.get("grNo"))
+    _dup = False
+except ca.CantCheck:
+    _dup = True
+check("B04h-T: grNo trung giua hai trang thai -> CantCheck (ma 2), khong chon bua", _dup)
+
 # ---- snapshot gia: phan trang, trung trang, chup truoc het ky
 t = tempfile.mkdtemp(prefix="sun_test_check_api_")
 try:

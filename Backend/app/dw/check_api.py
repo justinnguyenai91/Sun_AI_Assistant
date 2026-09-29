@@ -715,9 +715,10 @@ GR_EXPIRED = "D019007"
 
 def _plan_filled(r) -> bool:
     """actualQty rong/0 hoac bang planQty: MES tu dien so ke hoach, khong phai so nhap that. So sanh gan dung vi API
-    tra float cong don (317.32000000000005 cho ke hoach 317.32)."""
+    tra float cong don (317.32000000000005 cho ke hoach 317.32, nhieu ~6e-14). Sai so TUYET DOI 1e-6: sai so tuong
+    doi theo planQty se rong ra o phieu lon va che phieu actual != plan that (vd 2001.999 / 2002 — tester B04h)."""
     act, plan = _num(r.get("actualQty")), _num(r.get("planQty"))
-    return not act or abs(act - plan) <= 1e-6 * max(1.0, abs(plan))
+    return not act or abs(act - plan) <= 1e-6
 
 
 def c_gr_production(snap, p):
