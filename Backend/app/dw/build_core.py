@@ -376,9 +376,20 @@ MOVE_SOURCE = {
            "THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END"),
     "GI": ("t_good_issue_result", "g", "gi_result_id",
            "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"),
+    # B04k (chu SP 29/09): nhap kho SX RETURN khong co dong result, so nhap that chi nam o bang lich su dieu chinh.
+    # process_time la gio UTC (nhu gr_date) -> +7 gio ra ngay VN.
+    "RT": ("t_stock_movement_adjustment_history", "h", "stock_mov_adj_his_id",
+           "(h.process_time + interval '7 hours')::date"),
 }
 # move_type hop le theo kind = bang con cua ke hoach (core_80)
-MOVE_TYPES = {"GR": ("purchase", "production"), "GI": ("shipping", "production")}
+MOVE_TYPES = {"GR": ("purchase", "production"), "GI": ("shipping", "production"), "RT": ("purchase", "production")}
+# B04k: chi hai ma thao tac nay cua bang lich su la nhap/huy nhap that (t_common_code nhom D026000). CANCEL mang
+# stock_qty_change am -> cong ca hai ra so nhap rong. Ma khac (dieu chinh ton, chuyen vi tri...) khong phai nhap.
+MOVE_RT_RETURN = "D026012"
+MOVE_RT_CANCEL = "D026013"
+MOVE_RT_OPS = (MOVE_RT_RETURN, MOVE_RT_CANCEL)
+# Ma loai phieu nhap SX RETURN — dong RT tren phieu loai khac van giu, --check chi dem
+MOVE_RT_GR_TYPE = "D020004"
 # Ma loai phieu (gr_type/gi_type) da gap o raw 20/09. Ma khac (TMS D070001: 28 dong nhap) giu nguyen, --check
 # chi dem — chua co ten ma (cho B03h) nen khong biet la loai gi
 MOVE_OBJECT_TYPES = frozenset({"D020001", "D020002", "D020003", "D020004", "D020005", "D020006"})
@@ -390,12 +401,23 @@ MOVE_GI_DUP_SECONDS = 2
 def move_filter(kind: str, factory: str) -> str:
     """Dieu kien loc raw cua MOT nhanh fact_stock_move: bo DELETED + moc go-live theo ngay cua chinh dong
     (ngay NULL di qua). Build (-v gr_filter / gi_filter) va --check (dem raw) cung goi ham nay."""
+    base = _move_base(kind)
+    cond = go_live_cond(factory, MOVE_SOURCE[kind][3])
+    return base + " AND " + cond if cond else base
+
+
+def _move_base(kind: str) -> str:
+    """Phan loc KHONG co moc go-live cua mot nhanh: bo DELETED, rieng RT chi RETURN / CANCEL RETURN co phieu. Dem dong
+    bi moc cat (check go-live) cung dung phan nay, neu khong dong ADJUST/SPLIT cua bang lich su bi dem la 'bi cat'."""
     if kind not in MOVE_SOURCE:
         raise CoreError("khong co bo loc nhap/xuat cho %r" % (kind,))
-    _src, alias, _key, date_expr = MOVE_SOURCE[kind]
+    alias = MOVE_SOURCE[kind][1]
     base = "%s.%s" % (alias, STATE_LIVE)
-    cond = go_live_cond(factory, date_expr)
-    return base + " AND " + cond if cond else base
+    if kind == "RT":
+        # Bang lich su chua moi loai dieu chinh ton: chi RETURN / CANCEL RETURN co phieu nhap moi la nhap kho
+        base += " AND %s.operation_type IN (%s) AND %s.i_gr_plan_id IS NOT NULL" % (
+            alias, ", ".join(lr._lit(x) for x in MOVE_RT_OPS), alias)
+    return base
 
 
 def _move_from(kind: str, factory: str) -> str:
@@ -2059,8 +2081,8 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
         # B03e2a: nhap/xuat cat theo ngay nhap/xuat cua chinh dong; phan moc = go_live_cond tren cung bieu thuc
         # ma move_filter dung (khu nhan trung khong lien quan moc -> khong can o day). B03e2b: ngay nhap co the
         # lay tu sm -> FROM phai noi sm nhu lan dung, neu khong dong nhap ngay tu sm bi dem vao thang sai
-        srcs += [(MOVE_TABLE, src, _move_from(kind, factory), dx, "%s.%s" % (alias, STATE_LIVE), go_live_cond(factory, dx))
-                 for kind, (src, alias, _k, dx) in MOVE_SOURCE.items()]
+        srcs += [(MOVE_TABLE, src, _move_from(kind, factory), dx, _move_base(kind), go_live_cond(factory, dx))
+                 for kind, (src, _alias, _k, dx) in MOVE_SOURCE.items()]
     if WF_TABLE in have:
         # B27c: nguoi truc gom dong nen khong nam trong FACT_SOURCE, nhung moc cat theo ngay lam cua tung dong raw
         srcs.append((WF_TABLE, WF_SOURCE[0], "public.%s %s" % (lr._q(WF_SOURCE[0]), WF_SOURCE[1]), FACT_DATE[WF_TABLE],
@@ -3348,7 +3370,9 @@ def _move_keys_sql(factory: str) -> str:
     gio UTC -> ngay VN bang AT TIME ZONE (core_80 cong 7 gio) — lan dung bo +7 gio hay bo loc DELETED/khu nhan o sm
     thi hai ben lech ngay/so luong. sm khu theo label_id KHONG kem nha may (nhu core_80): moi DB raw chi mot nha may;
     gop nhieu nha may vao mot DB thi ca hai ben phai khu theo (label_id, nha may). B03e2f: chi thay the khi sm co
-    gr_qty; so ca label_no (dong thay the lay so nhan tu t_label)."""
+    gr_qty; so ca label_no (dong thay the lay so nhan tu t_label).
+    B04k: nhanh RT viet lai rieng — ma RETURN/CANCEL RETURN viet tay, ngay VN bang AT TIME ZONE, khong khu nhan — lan
+    dung doi ma thao tac, bo dau CANCEL, bo +7 gio hay lo khu nhan thi lech."""
     d = go_live_date(factory)
     since = ("WHERE x.dt IS NULL OR x.dt >= DATE %s" % lr._lit(d)) if d else ""
     vn = "AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh'"
@@ -3376,6 +3400,14 @@ def _move_keys_sql(factory: str) -> str:
         "WHERE i_state NOT IN ('DELETED')), "
         "gi AS MATERIALIZED (SELECT x.* FROM (SELECT id, pid, pf, q, coalesce(ds::date, (lt {vn})::date) AS dt, "
         "CASE WHEN q IS NOT NULL THEN 'result' END AS qs, ln FROM gi0) x {since}), "
+        # B04k: nhap SX RETURN tu bang lich su — ma thao tac viet tay (khong qua MOVE_RT_OPS), giu dau, khong khu nhan
+        "rt0 AS MATERIALIZED (SELECT stock_mov_adj_his_id AS id, i_gr_plan_id AS pid, gr_plan_factory_code AS pf, "
+        "label_id AS lab, label_factory_code AS lf, stock_qty_change AS q, process_time AS pt "
+        "FROM public.t_stock_movement_adjustment_history WHERE i_state NOT IN ('DELETED') "
+        "AND operation_type IN ('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL), "
+        "rt AS MATERIALIZED (SELECT x.* FROM (SELECT rt0.id, rt0.pid, rt0.pf, rt0.q::numeric AS q, (rt0.pt {vn})::date "
+        "AS dt, 'adj_history'::text AS qs, tl.label_no AS ln FROM rt0 LEFT JOIN public.t_label tl "
+        "ON (tl.label_id, tl.i_factory_code) = (rt0.lab, rt0.lf)) x {since}), "
         "mm AS (SELECT i_material_master_id AS mid, i_factory_code AS mf, i_code AS code FROM public.t_md_material_master), "
         "pu AS (SELECT DISTINCT i_gr_plan_id AS pid, i_factory_code AS pf FROM public.t_md_purchase_gr_plan), "
         "pgr AS (SELECT DISTINCT i_gr_plan_id AS pid, i_factory_code AS pf FROM public.t_md_production_gr_plan), "
@@ -3394,7 +3426,14 @@ def _move_keys_sql(factory: str) -> str:
         "LEFT JOIN public.t_md_good_issue_plan p ON (p.i_gi_plan_id, p.i_factory_code) = (gi.pid, gi.pf) "
         "LEFT JOIN mm ON (mm.mid, mm.mf) = (p.material_id, p.material_factory_code) "
         "LEFT JOIN shp ON (shp.pid, shp.pf) = (p.i_gi_plan_id, p.i_factory_code) "
-        "LEFT JOIN pgi ON (pgi.pid, pgi.pf) = (p.i_gi_plan_id, p.i_factory_code)), "
+        "LEFT JOIN pgi ON (pgi.pid, pgi.pf) = (p.i_gi_plan_id, p.i_factory_code) "
+        "UNION ALL SELECT 'RT'::text, rt.id, mm.code, "
+        "coalesce(CASE WHEN pu.pid IS NOT NULL THEN 'purchase' END, CASE WHEN pgr.pid IS NOT NULL THEN 'production' END), "
+        "round(rt.q, {r}), rt.dt, rt.qs, rt.ln FROM rt "
+        "LEFT JOIN public.t_md_good_receipt_plan p ON (p.i_gr_plan_id, p.i_factory_code) = (rt.pid, rt.pf) "
+        "LEFT JOIN mm ON (mm.mid, mm.mf) = (p.material_id, p.material_factory_code) "
+        "LEFT JOIN pu ON (pu.pid, pu.pf) = (p.i_gr_plan_id, p.i_factory_code) "
+        "LEFT JOIN pgr ON (pgr.pid, pgr.pf) = (p.i_gr_plan_id, p.i_factory_code)), "
         "c AS (SELECT kind, src_id, material_code, move_type, round(qty, {r}) AS q, date AS dt, qty_source AS qs, "
         "label_no AS lab FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT SELECT * FROM w), b AS (SELECT * FROM w EXCEPT SELECT * FROM c) "
@@ -3413,6 +3452,11 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     xuat vuot nhap. `factory` bat buoc (B03e2i): de trong thi dem t_label trung loc i_factory_code = '' ra 0 lang le."""
     errs = []
     t = MOVE_TABLE
+    # B04k: DB raw nap truoc B04k thieu bang nhap RETURN -> moi phep dem RT ben duoi chi ra loi psql kho doc
+    rt_src = MOVE_SOURCE["RT"][0]
+    if _psql("SELECT to_regclass(%s) IS NULL" % lr._lit("public." + rt_src), db)[0] == "t":
+        return errs + ["%s: DB raw %s thieu bang %s (nap truoc B04k) — chay load_raw de nap lai roi dung lai"
+                       % (t, db, rt_src)]
     r = _psql("SELECT count(*) - count(DISTINCT (kind, src_id)) FROM %s.%s" % (SCHEMA, t), db)[0]
     if int(r):
         errs.append("%s trung (kind, src_id): %s dong thua" % (t, r))
@@ -3572,7 +3616,25 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     if any(v[0] or v[1] for v in label_diff.values()):
         log.warning("  %s: vat tu theo nhan so voi theo ke hoach (dong khac / dong khong di duoc duong nhan): %s — giu "
                     "vat tu theo ke hoach, chi dem", t, ", ".join("%s %d/%d" % ((k,) + v) for k, v in sorted(label_diff.items())))
+    # B04k: so cua MES o nhanh RT — chi dem, khong SAI. Thieu phieu: dong RETURN/CANCEL song ma i_gr_plan_id NULL (bi
+    # move_filter bo, khong biet nhap cho phieu nao). Phieu khac D020004: RETURN ghi len phieu loai khac, van giu.
+    # CANCEL: so dong huy (qty am). Y het: cung phieu/nhan/ma/so luong/gio/vi tri — nhieu kha nang bam hai lan, giu so raw.
+    src, a, key, dx = MOVE_SOURCE["RT"]
+    r = _psql("SELECT (SELECT count(*) FROM public.{s} {a} WHERE {a}.{live} AND {a}.operation_type IN ({ops}) "
+              "AND {a}.i_gr_plan_id IS NULL) || '|' || (SELECT count(*) FROM {sc}.{t} WHERE kind = 'RT' AND object_type "
+              "IS DISTINCT FROM {rt}) || '|' || (SELECT count(*) FROM public.{s} {a} WHERE {f} AND {a}.operation_type = "
+              "{cancel}) || '|' || (SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM public.{s} {a} "
+              "WHERE {f} GROUP BY {a}.i_gr_plan_id, {a}.label_id, {a}.operation_type, {a}.stock_qty_change, "
+              "{a}.process_time, {a}.bin_id HAVING count(*) > 1) x)"
+              .format(s=lr._q(src), a=a, live=STATE_LIVE, ops=", ".join(lr._lit(x) for x in MOVE_RT_OPS), sc=SCHEMA,
+                      t=t, rt=lr._lit(MOVE_RT_GR_TYPE), f=move_filter("RT", factory), cancel=lr._lit(MOVE_RT_CANCEL)),
+              db)[0].split("|")
+    rt_note = {"no_plan": int(r[0]), "not_return_type": int(r[1]), "cancel": int(r[2]), "dup": int(r[3])}
+    log.info("  %s kind=RT (nhap SX RETURN, B04k): %d dong CANCEL, %d dong tren phieu khac %s, %d dong RETURN/CANCEL "
+             "thieu phieu (bo), %d dong y het dong khac (giu)", t, rt_note["cancel"], rt_note["not_return_type"],
+             MOVE_RT_GR_TYPE, rt_note["no_plan"], rt_note["dup"])
     if stats is not None:
+        stats.update(move_rt=rt_note)
         stats.update(move_by_kind=by_kind, move_label_dup=label_dup, move_key_diff=(n_core, n_raw), move_missing=miss,
                      move_nonpositive=nonpos, move_object_type_odd=odd_type, move_gi_dup=gi_dup, move_label_over=over,
                      move_label_diff=label_diff, move_qty_source=qsrc, move_gr_date_vs_sm=date_vs_sm,

@@ -955,11 +955,21 @@ _mv = re.sub(r"\s+", " ", _code_of("core_80_move.sql"))
 _GR_DX = ("CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NOT NULL AND sm.gr_qty IS NOT NULL "
           "THEN (sm.gr_date + interval '7 hours')::date ELSE r.i_good_receipt_date::date END")
 _GI_DX = "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"
-check("move: 2 nguon, bi danh, khoa, ngay da chot",
+# B04k: nhap SX RETURN tu bang lich su, gio UTC + 7 ra ngay VN
+_RT_DX = "(h.process_time + interval '7 hours')::date"
+_RT_BASE = "h.i_state <> 'DELETED' AND h.operation_type IN ('D026012', 'D026013') AND h.i_gr_plan_id IS NOT NULL"
+check("move: 3 nguon, bi danh, khoa, ngay da chot",
       bc.MOVE_TABLE == "fact_stock_move" and bc.MOVE_TABLE in bc.FACT_TABLES
       and bc.MOVE_SOURCE == {"GR": ("t_good_receipt_result", "r", "gr_result_id", _GR_DX),
-                             "GI": ("t_good_issue_result", "g", "gi_result_id", _GI_DX)}
-      and bc.MOVE_TYPES == {"GR": ("purchase", "production"), "GI": ("shipping", "production")})
+                             "GI": ("t_good_issue_result", "g", "gi_result_id", _GI_DX),
+                             "RT": ("t_stock_movement_adjustment_history", "h", "stock_mov_adj_his_id", _RT_DX)}
+      and bc.MOVE_TYPES == {"GR": ("purchase", "production"), "GI": ("shipping", "production"),
+                            "RT": ("purchase", "production")}
+      and bc.MOVE_RT_OPS == ("D026012", "D026013") and bc.MOVE_RT_CANCEL == "D026013")
+check("move_filter RT: chi RETURN/CANCEL RETURN co phieu, TMS khong moc, DJVN moc theo ngay VN cua process_time",
+      bc.move_filter("RT", "FAC01") == _RT_BASE
+      and bc.move_filter("RT", "DJVN1") == _RT_BASE + " AND (%s IS NULL OR %s >= DATE '2026-06-01')" % (_RT_DX, _RT_DX)
+      and bc._move_from("RT", "DJVN1") == 'public."t_stock_movement_adjustment_history" h')
 check("move_filter TMS chi bo DELETED", bc.move_filter("GR", "FAC01") == "r.i_state <> 'DELETED'"
       and bc.move_filter("GI", "FAC01") == "g.i_state <> 'DELETED'")
 check("move_filter DJVN = bo DELETED + moc theo ngay cua chinh dong, NULL di qua",
@@ -989,10 +999,18 @@ bc.GO_LIVE_MONTH.clear()
 bc.GO_LIVE_MONTH.update(_gl0)
 check("move: moi nhanh loc bang bien psql, ngay trung MOVE_SOURCE",
       "on tl.label_id = r.label_id and tl.i_factory_code = r.label_factory_code where :gr_filter )" in _mv
-      and "where :gi_filter;" in _mv
-      and _mv.count(":gr_filter") == 1 and _mv.count(":gi_filter") == 1
+      and "where :gi_filter union all" in _mv and "where :rt_filter;" in _mv
+      and _mv.count(":gr_filter") == 1 and _mv.count(":gi_filter") == 1 and _mv.count(":rt_filter") == 1
       and _GR_DX.lower() + " as mv_date," in _mv and "r.mv_date as date," in _mv and _GI_DX.lower() + "," in _mv
-      and _mv.count("union all") == 1)
+      and _RT_DX.lower() + "," in _mv and _mv.count("union all") == 2)
+# B04k: RT giu dau (khong abs), khong khu nhan, nguon so luong rieng, so nhan tu t_label
+_mv_rt = _mv.split("union all")[2]
+check("move: nhanh RT giu dau qty, khong khu nhan, qty_source adj_history",
+      "h.stock_qty_change::numeric, 'adj_history'::text," in _mv_rt and "abs(" not in _mv_rt
+      and "row_number" not in _mv_rt and "distinct" not in _mv_rt and "tl.label_no," in _mv_rt
+      and "on tl.label_id = h.label_id and tl.i_factory_code = h.label_factory_code" in _mv_rt
+      and "p.gr_type," in _mv_rt and "p.gr_no," in _mv_rt
+      and "from public.t_stock_movement_adjustment_history h" in _mv_rt)
 # B03e2b: sm = t_stock_movement qua CUNG onhand_filter voi core_90, khu nhan (id nho nhat) sau loc, noi rn = 1 theo
 # nhan + nha may; ngay/so luong/so nhan cung MOT dieu kien thay the; qty_source o ca hai nhanh
 check("move: sm loc truoc khu sau, noi theo nhan + nha may",
@@ -1014,17 +1032,19 @@ check("move: thieu so luong -> ngay/qty/so nhan tu sm + t_label, qty_source",
 check("move: khu nhan nhap trung sau khi loc, giu id nho nhat",
       "row_number() over (partition by r.label_id order by r.gr_result_id) as rn from public.t_good_receipt_result r "
       "left join sm" in _mv and "where r.rn = 1 or r.label_id is null union all" in _mv
-      and "label_id" not in _mv.split("union all", 1)[1])
+      and "label_id" not in _mv.split("union all")[1])
 check("move: qty numeric o ca hai nhanh, move_type theo bang con",
       "then sm.gr_qty::numeric else r.i_good_receipt_qty::numeric end" in _mv and "g.gi_qty::numeric," in _mv
       and "when pu.i_gr_plan_id is not null then 'purchase' when pg.i_gr_plan_id is not null then 'production' end" in _mv
-      and "when sh.i_gi_plan_id is not null then 'shipping' when pg.i_gi_plan_id is not null then 'production' end" in _mv)
+      and "when sh.i_gi_plan_id is not null then 'shipping' when pg.i_gi_plan_id is not null then 'production' end" in _mv
+      and _mv.count("when pu.i_gr_plan_id is not null then 'purchase' when pg.i_gr_plan_id is not null then 'production' "
+                    "end") == 2)
 check("move: vat tu noi theo id bigint (khong i_material_id), don vi qua t_md_uom nhu buoc cu",
-      _mv.count("on m.i_material_master_id = p.material_id and m.i_factory_code = p.material_factory_code") == 2
+      _mv.count("on m.i_material_master_id = p.material_id and m.i_factory_code = p.material_factory_code") == 3
       and "i_material_id" not in _mv
       and _mv.count("on u.i_uom_id = m.i_main_unit and u.i_factory_code = m.main_i_factory_code "
-                    "and u.i_state <> 'deleted'") == 2
-      and _mv.count("nullif(upper(trim(u.i_code)), '')") == 2)
+                    "and u.i_state <> 'deleted'") == 3
+      and _mv.count("nullif(upper(trim(u.i_code)), '')") == 3)
 check("move: khong lay gia/ty gia/duyet/html/ghi chu/nguoi ghi",
       not re.search(r"exchangerate|\bcurrency\b|i_exchange_rate|i_nat_currency|approval|html_content|remark|i_usr_log|"
                     r"i_unit_price|i_person_in_charge", _mv))
@@ -1053,6 +1073,12 @@ check("move: --check doc lap thay the khi sm.gr_qty co so, so label_no",
       "gr0.q IS NULL AND sm.id IS NOT NULL AND sm.gq IS NOT NULL" in _seen[0]
       and "kind, src_id, material_code, move_type, round(qty, 6) AS q, date AS dt, qty_source AS qs, label_no AS lab"
           in _seen[0])
+# B04k: nhanh RT cua phep doc lap viet tay ma thao tac, ngay VN bang AT TIME ZONE, co moc DJVN
+check("move: --check doc lap co nhanh RT viet tay",
+      "FROM public.t_stock_movement_adjustment_history WHERE i_state NOT IN ('DELETED') AND operation_type IN "
+      "('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL" in _seen[0]
+      and "(rt0.pt AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh')::date" in _seen[0]
+      and "UNION ALL SELECT 'RT'::text, rt.id," in _seen[0] and _seen[0].count("x.dt >= DATE '2026-06-01'") == 3)
 # B03e3: ton theo nhan (anh chup t_stock_movement)
 _oh = re.sub(r"\s+", " ", _code_of("core_90_onhand.sql"))
 check("onhand: nguon, bang, ma trang thai",
@@ -1795,7 +1821,7 @@ def docker_part():
                   and st.get("onhand_vs_move") == (2, 2, 1, 1))
             # fact_stock_move giu vat tu theo ke hoach; 8100/8101 (nhan 9003 -> M2, ke hoach 810 -> M1) chi dem
             check("%s nhap/xuat: vat tu theo nhan khac ke hoach chi dem %s" % (db, st.get("move_label_diff")),
-                  st.get("move_label_diff") == {"GR": (0, 0), "GI": (2, 0)}
+                  st.get("move_label_diff") == {"GR": (0, 0), "GI": (2, 0), "RT": (0, 0)}
                   and q("SELECT string_agg(src_id || ':' || material_code, ',' ORDER BY src_id) FROM "
                         "mes_core.fact_stock_move WHERE kind = 'GI'") == ["8100:M1,8101:M1"])
             # Nhat ky thao tac (B03f2a): date = ngay VN cua MES, start_time giu UTC, ms giu so MES; DJVN bo 11002

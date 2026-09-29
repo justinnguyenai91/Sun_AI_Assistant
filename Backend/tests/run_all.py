@@ -109,6 +109,9 @@ UNIT = [
     ("Nhập/xuất kho — ca hỏng", ["tests/test_build_core_move_hong.py"], "nang"),
     ("Nhập/xuất kho — ca hỏng (DJVN/B03e2b)", ["tests/test_build_core_move_hong_djvn.py"], "nang"),
     ("Nhập/xuất kho — kiểm thử độc lập", ["tests/test_build_core_move_kiemthu.py"], "docker"),
+    # ~2 phut: nhap SX RETURN tu t_stock_movement_adjustment_history (B04k)
+    ("Nhập/xuất kho — nhập SX RETURN (B04k)", ["tests/test_build_core_move_rt.py"], "docker"),
+    ("Nhập/xuất kho — nhập SX RETURN, kiểm thử độc lập (B04k)", ["tests/test_b04k_kiemthu.py"], "docker"),
     ("Tồn theo nhãn — ca hỏng", ["tests/test_build_core_onhand_hong.py"], "nang"),
     ("Tồn theo nhãn — ca hỏng (cột/o12)", ["tests/test_build_core_onhand_hong_cot.py"], "nang"),
     ("Tồn theo nhãn — ca hỏng (đột biến/DJVN)", ["tests/test_build_core_onhand_hong_dot.py"], "nang"),

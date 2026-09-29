@@ -89,7 +89,8 @@ check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
 # 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t) + t_md_uom (B03y)
 # + t_label, t_label_detail (B03e3c, duyet 23/09) + 14 bang nhan/nguoi/sua chua (B27a, duyet 23/09)
-check("CORE_TABLES 89 ten", len(lr.CORE_TABLES) == 89)
+# + t_stock_movement_adjustment_history (B04k, duyet 29/09)
+check("CORE_TABLES 90 ten", len(lr.CORE_TABLES) == 90)
 # B03y: bang TEN don vi (khong phai t_md_unit_id), co i_factory_code o ca hai dump -> loc nha may
 check("t_md_uom trong CORE_TABLES", "t_md_uom" in lr.CORE_TABLES)
 check("t_md_uom khong nam trong NO_FACTORY_FILTER", "t_md_uom" not in lr.NO_FACTORY_FILTER)
@@ -108,7 +109,12 @@ B27A = {
 }
 check("B27a: 14 bang", len(B27A) == 14)
 check("B27a: ca 14 bang nam trong CORE_TABLES", B27A <= set(lr.CORE_TABLES))
-check("CORE_TABLES khong co _history", not [t for t in lr.CORE_TABLES if t.endswith("_history")])
+# B04k: ngoai le DUY NHAT cua luat *_history (chu SP duyet 29/09) — nhap SX RETURN chi nam o bang nay.
+# Them *_history khac phai qua chu SP va sua test nay.
+B04K = {"t_stock_movement_adjustment_history"}
+check("*_history trong CORE_TABLES chi dung t_stock_movement_adjustment_history",
+      {t for t in lr.CORE_TABLES if t.endswith("_history")} == B04K)
+check("B04k: bang history loc nha may (khong nam trong NO_FACTORY_FILTER)", not (B04K & set(lr.NO_FACTORY_FILTER)))
 check("bang nhan trong CORE_TABLES chi dung {t_label, t_label_detail}",
       {t for t in lr.CORE_TABLES if t.startswith("t_label")} == LABEL_23_09)
 _NHAN_TIEN_TO = ("t_box_label", "t_serial_label", "t_intertrade_label")
@@ -142,9 +148,16 @@ check("CORE_TABLES ten thuong dang t_[a-z0-9_]", not [
 check("16 bang moi doi chu ky so voi 56 ten cu",
       lr.tables_sig([t for t in lr.CORE_TABLES if t not in NEW_21_09]) != lr.tables_sig(lr.CORE_TABLES)
       and len([t for t in lr.CORE_TABLES
-               if t not in NEW_21_09 and t != "t_md_uom" and t not in LABEL_23_09 and t not in B27A]) == 56)
+               if t not in NEW_21_09 and t != "t_md_uom" and t not in LABEL_23_09 and t not in B27A
+               and t not in B04K]) == 56)
 check("B27a doi chu ky so voi 75 ten truoc do",
-      lr.tables_sig([t for t in lr.CORE_TABLES if t not in B27A]) != lr.tables_sig(lr.CORE_TABLES))
+      len([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K]) == 75
+      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K]) != lr.tables_sig(
+          [t for t in lr.CORE_TABLES if t not in B04K]))
+# B04k: them bang doi chu ky -> DB raw 89 bang cu tu nap lai o lan chay sau, khong can --force
+check("B04k doi chu ky so voi 89 ten truoc do",
+      len([t for t in lr.CORE_TABLES if t not in B04K]) == 89
+      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B04K]) != lr.tables_sig(lr.CORE_TABLES))
 check("chi t_common_code trong 16 bang moi la khong loc",
       set(NEW_21_09) & set(lr.NO_FACTORY_FILTER) == {"t_common_code"})
 

@@ -7,6 +7,11 @@
 --       t_md_production_gr_plan -> 'production' (nhap thanh pham tu san xuat: line, PO)
 --   GI: t_md_shipping_gi_plan  -> 'shipping'   (xuat ban: khach, so SO)
 --       t_md_production_gi_plan -> 'production' (xuat cho san xuat: line, PO)
+--   RT: t_stock_movement_adjustment_history (B04k, chu SP 29/09 — ngoai le duy nhat cua luat khong nap *_history):
+--       nhap kho SX RETURN (gr_type D020004) KHONG ghi dong nao vao t_good_receipt_result, so nhap that chi co o day.
+--       Chi operation_type D026012 RETURN / D026013 CANCEL RETURN co i_gr_plan_id (:rt_filter), qty = stock_qty_change
+--       GIU DAU (CANCEL am), date = (process_time UTC + 7 gio)::date, qty_source 'adj_history', move_type theo bang
+--       con cua ke hoach nhu GR. Cong nhap cua mot phieu = GR + RT.
 -- Raw 20/09: 0 dong result mo coi ke hoach, 0 ke hoach nam o ca hai bang con; ke hoach khong co bang con
 -- (TMS 55) khong co dong result nao. Noi LEFT JOIN: mo coi van giu dong (dem khop raw), material_code /
 -- move_type NULL -> --check bao NOT NULL thay vi mat dong am tham.
@@ -50,6 +55,9 @@
 -- KHONG lay: gia ban va ty gia/tien te cua ke hoach xuat (chu san pham 21/09: gia khong vao mes_core), luong
 -- duyet va noi dung HTML cua ke hoach, ghi chu tu do (remark/teco_remark), nguoi phu trach vi tri kho,
 -- i_usr_log_* (danh tinh nguoi ghi).
+-- B04k: DB raw nap truoc B04k khong co bang lich su -> bao dung ten bang va cach sua thay vi loi "relation does not exist"
+DO $$BEGIN IF to_regclass('public.t_stock_movement_adjustment_history') IS NULL THEN RAISE EXCEPTION
+'raw thieu bang t_stock_movement_adjustment_history (nap truoc B04k) - chay load_raw de nap lai roi dung lai'; END IF; END$$;
 CREATE TABLE mes_core_new.fact_stock_move AS
 WITH sm AS (
     SELECT s.stock_movement_id, s.label_id, s.label_factory_code, s.gr_date, s.gr_qty,
@@ -178,7 +186,61 @@ LEFT JOIN public.t_md_line l
        ON l.line_id = pg.line_id AND l.i_factory_code = pg.line_factory_code
 LEFT JOIN public.t_md_production_order o
        ON o.i_prod_order_id = pg.i_prod_order_id AND o.i_factory_code = pg.prod_order_factory_code
-WHERE :gi_filter;
+WHERE :gi_filter
+UNION ALL
+-- B04k: nhap SX RETURN (xem dau file). Moi dong lich su la mot lan nhap (RETURN, qty duong) hoac huy nhap (CANCEL
+-- RETURN, qty am) — giu dau de cong ra so nhap rong. KHONG khu theo nhan: mot nhan RETURN roi CANCEL roi RETURN lai la
+-- ba dong that. Bang lich su khong co lo, khong co so nhan -> so nhan lay tu t_label.
+SELECT :'factory'::text,
+       h.stock_mov_adj_his_id,
+       'RT'::text,
+       CASE WHEN pu.i_gr_plan_id IS NOT NULL THEN 'purchase'
+            WHEN pg.i_gr_plan_id IS NOT NULL THEN 'production' END::text,
+       p.gr_type,
+       (h.process_time + interval '7 hours')::date,
+       h.i_dte_log_i,
+       p.i_gr_plan_id,
+       p.gr_no,
+       p.order_no,
+       p.material_id,
+       m.i_code,
+       m.i_name,
+       nullif(upper(trim(u.i_code)), ''),
+       h.stock_qty_change::numeric,
+       'adj_history'::text,
+       b.i_code,
+       b.i_name,
+       tl.label_no,
+       NULL::text,
+       pt.i_partner_code_id,
+       pt.i_code,
+       pu.pur_order_no,
+       NULL::text,
+       l.i_code,
+       o.i_prod_order_no,
+       h.i_state
+FROM public.t_stock_movement_adjustment_history h
+LEFT JOIN public.t_md_good_receipt_plan p
+       ON p.i_gr_plan_id = h.i_gr_plan_id AND p.i_factory_code = h.gr_plan_factory_code
+LEFT JOIN public.t_md_purchase_gr_plan pu
+       ON pu.i_gr_plan_id = p.i_gr_plan_id AND pu.i_factory_code = p.i_factory_code
+LEFT JOIN public.t_md_production_gr_plan pg
+       ON pg.i_gr_plan_id = p.i_gr_plan_id AND pg.i_factory_code = p.i_factory_code
+LEFT JOIN public.t_md_material_master m
+       ON m.i_material_master_id = p.material_id AND m.i_factory_code = p.material_factory_code
+LEFT JOIN public.t_md_uom u
+       ON u.i_uom_id = m.i_main_unit AND u.i_factory_code = m.main_i_factory_code AND u.i_state <> 'DELETED'
+LEFT JOIN public.t_md_bin b
+       ON b.i_bin_id = h.bin_id AND b.i_factory_code = h.bin_factory_code
+LEFT JOIN public.t_label tl
+       ON tl.label_id = h.label_id AND tl.i_factory_code = h.label_factory_code
+LEFT JOIN public.t_partner_code pt
+       ON pt.i_partner_code_id = pu.supplier_id AND pt.i_factory_code = pu.supplier_factory_code
+LEFT JOIN public.t_md_line l
+       ON l.line_id = pg.line_id AND l.i_factory_code = pg.line_factory_code
+LEFT JOIN public.t_md_production_order o
+       ON o.i_prod_order_id = pg.prod_order_id AND o.i_factory_code = pg.prod_order_factory_code
+WHERE :rt_filter;
 CREATE INDEX ON mes_core_new.fact_stock_move (kind, date);
 CREATE INDEX ON mes_core_new.fact_stock_move (material_code);
 CREATE INDEX ON mes_core_new.fact_stock_move (label_no);

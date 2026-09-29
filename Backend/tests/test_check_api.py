@@ -271,6 +271,11 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
     check("nhap SX TMS 08: 79 phieu khac D019001, D019001 12 phieu (8 co actualQty) tong 1.528,2",
           len(gpr) - len(pl) == 79 and len(pl) == 12 and len([r for r in pl if ca._num(r.get("actualQty"))]) == 8
           and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 1528.2) < 1e-6)
+    # B04k: day la so kho phai bang cho K17 DAT. Kho that (raw 28/09, GR + RT) = 48.311,46 — do khi dung that 29/09;
+    # tang 1 khong doc sun_dw nen phia kho kiem o phan (b) bang phieu chi co dong RT
+    live = [r for r in gpr if ca._get(r, "grStatus", "code") != ca.GR_PLANNED]
+    check("nhap SX TMS 08 (K17 API): 79 phieu khac D019001 tong 48.311,46",
+          len(live) == 79 and abs(sum(ca._num(r.get("actualQty")) for r in live) - 48311.46) < 1e-6)
     check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
         "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
     cal = ca.api_calendar(s, *T8)
@@ -341,6 +346,13 @@ def seed(T, D):
     gr(T.db, "FAC01", 100, i_good_receipt_qty=5, i_good_receipt_date="2026-08-10")
     gr(T.db, "FAC01", 101, i_good_receipt_qty=7, i_good_receipt_date="2026-09-02")
     gr(T.db, "FAC01", 102, i_gr_plan_id=2, i_good_receipt_qty=4, i_good_receipt_date="2026-08-11")
+    # B04k: GR5 nhap SX RETURN (D020004) KHONG co dong result, chi co lich su: RETURN 6 roi CANCEL 1 -> rong 5
+    ins("t_md_good_receipt_plan", i_gr_plan_id=5, gr_no="GR5", plan_date="2026-08-13", plan_qty=5, gr_type="D020004",
+        material_id=40, i_state="RUNNING")
+    ins("t_md_production_gr_plan", i_gr_plan_id=5, line_id=1, prod_order_id=510)
+    for hid, op, qty in ((6100, "D026012", 6), (6101, "D026013", -1)):
+        ins("t_stock_movement_adjustment_history", stock_mov_adj_his_id=hid, i_gr_plan_id=5, operation_type=op,
+            stock_qty_change=qty, process_time="2026-08-13 02:00", i_state="RUNNING")
     stk = dict(month="2026-08", material_id="40", material_code="M1", material_desc="m1", unit_id="EA",
                lot_no="LOT1", i_state="RUNNING")
     ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=7000, stock="WH1", closing_qty=10,
@@ -390,6 +402,7 @@ def write_fake(root, loss_secs=1800, loi510=4.0):
               [{"grNo": "GR1", "planDate": "2026-08-10", "actualQty": 12.0, "grStatus": {"code": "D019003"}}])
     write_rec(root, tms, "grs", "/api/rest/v1/gr/production/search", period("2026-08-01", "2026-08-31"),
               [{"grNo": "GR2", "planDate": "2026-08-11", "actualQty": 4.0, "grStatus": {"code": "D019002"}},
+               {"grNo": "GR5", "planDate": "2026-08-13", "actualQty": 5.0, "grStatus": {"code": "D019003"}},
                {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}}])
     m = [["month", "2026-08"], ["page", "0"], ["size", "500"]]
     write_rec(root, tms, "wh", "/api/rest/v1/stock-closing-report/search", m,
@@ -464,6 +477,17 @@ def docker_part():
                                                       for ln in lines))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
                                                                for ln in lines))
+        # B04k: GR5 chi co dong RT (RETURN 6 + CANCEL -1) -> K17 = GR2 4 + GR5 5 = 9
+        check("K17 (B04k): phieu SX chi co RT van khop, qty kho 9 / API 9",
+              any(ln.startswith("K17 DAT") and "qty kho 9 / API 9" in ln for ln in lines))
+        real_kinds = ca.GR_KINDS
+        try:
+            ca.GR_KINDS = ("GR",)
+            rc_rt, rt_lines = run_capture(snap)
+        finally:
+            ca.GR_KINDS = real_kinds
+        sai = [ln[:3] for ln in rt_lines if ln[:3] in CODES and " SAI " in ln]
+        check("dot bien bo 'RT' khoi _gr_kho -> ma 1, chi K17 SAI (%s)" % sai, rc_rt == 1 and sai == ["K17"])
         # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 20/20 DAT, cung dong so nhu bang goc
         core_lines = lines
         lines = []
