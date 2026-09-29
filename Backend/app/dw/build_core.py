@@ -3595,10 +3595,10 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
                     "raw", t, gi_dup, MOVE_GI_DUP_SECONDS)
     # Nhan xuat vuot nhap (tren core, theo so nhan): xuat tung phan la binh thuong, vuot tong nhap thi khong.
     # B04n: nhap = GR + RT (nhap RETURN tu lich su cung la nhap that cua nhan, B04k); chi doi so trong log
-    r = _psql("WITH n AS (SELECT trim(label_no) AS l, sum(qty) FILTER (WHERE kind IN ('GR', 'RT')) AS gr, "
+    r = _psql("WITH n AS (SELECT trim(label_no) AS l, sum(qty) FILTER (WHERE kind IN ('GR', 'RT')) AS nhap, "
               "sum(qty) FILTER (WHERE kind = 'GI') AS gi FROM %s.%s WHERE nullif(trim(label_no), '') IS NOT NULL "
-              "GROUP BY trim(label_no)) SELECT count(*) FILTER (WHERE gi > gr) || '|' "
-              "|| count(*) FILTER (WHERE gi IS NOT NULL AND gr IS NULL) FROM n" % (SCHEMA, t), db)[0].split("|")
+              "GROUP BY trim(label_no)) SELECT count(*) FILTER (WHERE gi > nhap) || '|' "
+              "|| count(*) FILTER (WHERE gi IS NOT NULL AND nhap IS NULL) FROM n" % (SCHEMA, t), db)[0].split("|")
     over = (int(r[0]), int(r[1]))
     if over[0] or over[1]:
         log.warning("  %s: %d nhan xuat vuot tong nhap, %d nhan co xuat ma khong co dong nhap co so luong (chi dem)",
