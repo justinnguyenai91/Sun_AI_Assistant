@@ -726,28 +726,16 @@ def _status_count(rows) -> str:
     return ", ".join("%s %d" % kv for kv in sorted(c.items()))
 
 
-GR_PLANNED = "D019001"
-
-
 def c_gr_production(snap, p):
-    """So tren phieu KHAC D019001; kho cong GR + RT (B04k: phieu nhap SX RETURN chi co dong RT). Phieu D019001 van in
-    rieng lam ghi chu, khong tinh SAI (quyet dinh B04, kho-du-lieu-MES.md muc 5). B04k da thay ly do cu SAI: phieu
-    D019001 co actualQty deu la RETURN co nhap that (dong RT) — bo viec loai D019001 la viec B04l, chua lam o day."""
+    """So MOI phieu, khong mien theo trang thai (B04l, giong K16); kho cong GR + RT. Truoc B04l phieu D019001 bi loai
+    vi tuong actualQty chi la ke hoach — B04k chung minh phieu D019001 co actualQty deu la RETURN co nhap that (dong
+    RT), phieu actualQty null thi kho cung khong co dong nao -> so ca hai phia van khop."""
     rows = api_gr(snap, p.fac, "/gr/production/search", p.frm, p.to)
-    live = [r for r in rows if _get(r, "grStatus", "code") != GR_PLANNED]
-    planned = [r for r in rows if _get(r, "grStatus", "code") == GR_PLANNED]
-    a = _add_total(group(live, lambda r: r.get("grNo"), {"qty": lambda r: _num(r.get("actualQty"))}), ["qty"])
+    a = _add_total(group(rows, lambda r: r.get("grNo"), {"qty": lambda r: _num(r.get("actualQty"))}), ["qty"])
     k = _add_total(OrderedDict((key, {"qty": v["qty"]}) for key, v in
-                               _gr_kho(p, "production", [r.get("grNo") for r in live if r.get("grNo")]).items()),
+                               _gr_kho(p, "production", [r.get("grNo") for r in rows if r.get("grNo")]).items()),
                    ["qty"])
-    pk = _gr_kho(p, "production", [r.get("grNo") for r in planned if r.get("grNo")])
-    with_qty = [r for r in planned if _num(r.get("actualQty"))]
-    note = ["so tren %d phieu khac %s (%s); rieng %s: %d phieu, %d co actualQty ke hoach tong %s, kho co %d dong nhap "
-            "(%s) — khong tinh SAI"
-            % (len(live), GR_PLANNED, _status_count(live), GR_PLANNED, len(planned), len(with_qty),
-               fmt(sum(_num(r.get("actualQty")) for r in planned)), int(sum(v["dong"] for v in pk.values())),
-               fmt(sum(v["qty"] for v in pk.values())))]
-    return a, k, note
+    return a, k, ["%d phieu API (trang thai %s)" % (len(rows), _status_count(rows))]
 
 
 STOCK_PATHS = {"warehouse": ("/stock-closing-report/search", None),
@@ -830,7 +818,7 @@ CAU = [
     Cau("K15", "dung MAY theo may (phut)", DJVN07,
         c_loss("machine", "/loss-time/machine/search-v2", lambda r: _get(r, "equipmentID", "code"), "equipment_code")),
     Cau("K16", "nhap MUA theo phieu (plan_no = grNo)", TMS08, c_gr_purchase),
-    Cau("K17", "nhap SAN XUAT theo phieu (plan_no = grNo, bo D019001)", TMS08, c_gr_production),
+    Cau("K17", "nhap SAN XUAT theo phieu (plan_no = grNo, moi trang thai)", TMS08, c_gr_production),
     Cau("K18", "ton cuoi ky kho (warehouse) theo vat tu, thang " + MONTH, TMS08, c_stock_wh),
     Cau("K19", "ton cuoi ky line / gia cong theo (noi, vat tu), thang " + MONTH, TMS08, c_stock_line_sup),
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),

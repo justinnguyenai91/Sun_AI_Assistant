@@ -267,15 +267,14 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
     check("nhap mua TMS 08: 75 phieu, 331.901,44", len(gp) == 75
           and abs(sum(ca._num(r.get("actualQty")) for r in gp) - 331901.44) < 1e-6)
     gpr = ca.api_gr(s, "FAC01", "/gr/production/search", "2026-08-01", "2026-08-31")
-    pl = [r for r in gpr if ca._get(r, "grStatus", "code") == ca.GR_PLANNED]
-    check("nhap SX TMS 08: 79 phieu khac D019001, D019001 12 phieu (8 co actualQty) tong 1.528,2",
-          len(gpr) - len(pl) == 79 and len(pl) == 12 and len([r for r in pl if ca._num(r.get("actualQty"))]) == 8
+    # B04l: K17 so moi phieu. Day la so kho phai bang cho K17 DAT (kho that raw 28/09, GR + RT = 49.839,66 — do khi
+    # chay that 29/09); tang 1 khong doc sun_dw nen phia kho kiem o phan (b)
+    check("nhap SX TMS 08 (K17 API): 91 phieu tong 49.839,66", len(gpr) == 91
+          and abs(sum(ca._num(r.get("actualQty")) for r in gpr) - 49839.66) < 1e-6)
+    pl = [r for r in gpr if ca._get(r, "grStatus", "code") == "D019001"]
+    check("nhap SX TMS 08: trong do D019001 12 phieu (8 co actualQty) tong 1.528,2",
+          len(pl) == 12 and len([r for r in pl if ca._num(r.get("actualQty"))]) == 8
           and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 1528.2) < 1e-6)
-    # B04k: day la so kho phai bang cho K17 DAT. Kho that (raw 28/09, GR + RT) = 48.311,46 — do khi dung that 29/09;
-    # tang 1 khong doc sun_dw nen phia kho kiem o phan (b) bang phieu chi co dong RT
-    live = [r for r in gpr if ca._get(r, "grStatus", "code") != ca.GR_PLANNED]
-    check("nhap SX TMS 08 (K17 API): 79 phieu khac D019001 tong 48.311,46",
-          len(live) == 79 and abs(sum(ca._num(r.get("actualQty")) for r in live) - 48311.46) < 1e-6)
     check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
         "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
     cal = ca.api_calendar(s, *T8)
@@ -353,6 +352,15 @@ def seed(T, D):
     for hid, op, qty in ((6100, "D026012", 6), (6101, "D026013", -1)):
         ins("t_stock_movement_adjustment_history", stock_mov_adj_his_id=hid, i_gr_plan_id=5, operation_type=op,
             stock_qty_change=qty, process_time="2026-08-13 02:00", i_state="RUNNING")
+    # B04l: phieu D019001 nhu that — GR9 co actualQty 9 va nhap RETURN 9 (dong RT), GR10 actualQty null va khong co
+    # dong nhap nao. K17 so moi phieu: bo lai loc D019001 thi ca hai phia cung mat GR9 -> van DAT, nen test phai
+    # kiem so phieu va qty trong dong tom tat
+    for pid, no in ((9, "GR9"), (10, "GR10")):
+        ins("t_md_good_receipt_plan", i_gr_plan_id=pid, gr_no=no, plan_date="2026-08-12", plan_qty=9,
+            gr_type="D020004", material_id=40, i_state="RUNNING")
+        ins("t_md_production_gr_plan", i_gr_plan_id=pid, line_id=1, prod_order_id=510)
+    ins("t_stock_movement_adjustment_history", stock_mov_adj_his_id=6102, i_gr_plan_id=9, operation_type="D026012",
+        stock_qty_change=9, process_time="2026-08-12 02:00", i_state="RUNNING")
     stk = dict(month="2026-08", material_id="40", material_code="M1", material_desc="m1", unit_id="EA",
                lot_no="LOT1", i_state="RUNNING")
     ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=7000, stock="WH1", closing_qty=10,
@@ -379,7 +387,8 @@ def defect_row(i, d, reg, qty):
 
 
 def write_fake(root, loss_secs=1800, loi510=4.0):
-    """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 co actualQty ke hoach, kho khong co."""
+    """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 (RETURN 9, kho co dong RT) va GR10
+    (actualQty null, kho khong co dong)."""
     tms, dj = "TMS", "DJVN"
     write_rec(root, tms, "po", "/api/rest/v1/productionOrder/search", period("2026-07-01", "2026-08-31"),
               [po_row(510, "2026-08-05", 100, 90, loi510), po_row(511, "2026-07-10", 50, 45, 1.0)])
@@ -403,7 +412,8 @@ def write_fake(root, loss_secs=1800, loi510=4.0):
     write_rec(root, tms, "grs", "/api/rest/v1/gr/production/search", period("2026-08-01", "2026-08-31"),
               [{"grNo": "GR2", "planDate": "2026-08-11", "actualQty": 4.0, "grStatus": {"code": "D019002"}},
                {"grNo": "GR5", "planDate": "2026-08-13", "actualQty": 5.0, "grStatus": {"code": "D019003"}},
-               {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}}])
+               {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}},
+               {"grNo": "GR10", "planDate": "2026-08-12", "actualQty": None, "grStatus": {"code": "D019001"}}])
     m = [["month", "2026-08"], ["page", "0"], ["size", "500"]]
     write_rec(root, tms, "wh", "/api/rest/v1/stock-closing-report/search", m,
               [{"material": {"code": "M1"}, "bin": {"code": "B1"}, "closingQty": 10.0}])
@@ -473,13 +483,16 @@ def docker_part():
               rc == 1 and sai == ["K01", "K04", "K05", "K07", "K08", "K09"])
         check("dot bien: LECH K07 in so that kho 3 / API 2",
               any("LECH K07 khoa=L01 cot=dong kho=3 API=2" in ln for ln in mlines))
-        check("K17: D019001 in rieng, khong SAI", any("rieng D019001: 1 phieu, 1 co actualQty ke hoach tong 9" in ln
-                                                      for ln in lines))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
                                                                for ln in lines))
-        # B04k: GR5 chi co dong RT (RETURN 6 + CANCEL -1) -> K17 = GR2 4 + GR5 5 = 9
-        check("K17 (B04k): phieu SX chi co RT van khop, qty kho 9 / API 9",
-              any(ln.startswith("K17 DAT") and "qty kho 9 / API 9" in ln for ln in lines))
+        # B04k + B04l: GR5 chi co dong RT (RETURN 6 + CANCEL -1), GR9 D019001 RETURN 9, GR10 null -> 4 + 5 + 9 = 18.
+        # Kiem so khoa va qty: bo lai loc D019001 van DAT (mat GR9 ca hai phia) nhung ra 2 khoa / 9
+        k17 = [ln for ln in lines if ln.startswith("K17")]
+        check("K17 (B04l): so moi phieu ke ca D019001 -> 4 khoa, qty kho 18 / API 18 %s" % k17,
+              k17 and k17[0].startswith("K17 DAT") and "4 khoa" in k17[0] and "qty kho 18 / API 18" in k17[0])
+        check("K17: ghi chu dem phieu theo trang thai",
+              any("4 phieu API (trang thai D019001 2, D019002 1, D019003 1)" in ln for ln in lines))
+        check("K17: khong con ghi chu 'rieng D019001'", not any("rieng D019001" in ln for ln in lines))
         real_kinds = ca.GR_KINDS
         try:
             ca.GR_KINDS = ("GR",)

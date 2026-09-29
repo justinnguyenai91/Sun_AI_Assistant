@@ -3593,8 +3593,9 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     if gi_dup:
         log.warning("  %s: %d dong xuat y het dong truoc cach < %ds (cung ke hoach/nhan/so luong/vi tri/ngay) — giu so "
                     "raw", t, gi_dup, MOVE_GI_DUP_SECONDS)
-    # Nhan xuat vuot nhap (tren core, theo so nhan): xuat tung phan la binh thuong, vuot tong nhap thi khong
-    r = _psql("WITH n AS (SELECT trim(label_no) AS l, sum(qty) FILTER (WHERE kind = 'GR') AS gr, "
+    # Nhan xuat vuot nhap (tren core, theo so nhan): xuat tung phan la binh thuong, vuot tong nhap thi khong.
+    # B04n: nhap = GR + RT (nhap RETURN tu lich su cung la nhap that cua nhan, B04k); chi doi so trong log
+    r = _psql("WITH n AS (SELECT trim(label_no) AS l, sum(qty) FILTER (WHERE kind IN ('GR', 'RT')) AS gr, "
               "sum(qty) FILTER (WHERE kind = 'GI') AS gi FROM %s.%s WHERE nullif(trim(label_no), '') IS NOT NULL "
               "GROUP BY trim(label_no)) SELECT count(*) FILTER (WHERE gi > gr) || '|' "
               "|| count(*) FILTER (WHERE gi IS NOT NULL AND gr IS NULL) FROM n" % (SCHEMA, t), db)[0].split("|")
