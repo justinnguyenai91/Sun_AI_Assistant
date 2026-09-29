@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (20 cau lop A).
 
-(a) Thuan: parser tren snapshot THAT (18/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
+(a) Thuan: parser tren snapshot THAT (28/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
     nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky, moi ky chi MOT nhom chup moi
     nhat (B04e); dung sai dung bien 0,2%;
     sun_core thieu / cu -> ma 2. Snapshot that nam ngoai git (tests/eval/snapshots hoac $DW_API_SNAPSHOTS) — khong
@@ -234,7 +234,7 @@ finally:
     ca.reader_sql = real_reader
     shutil.rmtree(t, ignore_errors=True)
 
-# ---- parser tren snapshot THAT (so planner do 26/09)
+# ---- parser tren snapshot THAT (snapshot 28/09; so planner do 26/09, B04j cap nhat loi / nhap SX / lich)
 REAL = os.getenv(ca.SNAP_ENV, "").strip() or ca.DEFAULT_SNAP
 if os.path.isdir(os.path.join(REAL, "TMS")):
     s = ca.Snapshots(REAL)
@@ -246,8 +246,8 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
           and near(sum(ca._num(r.get("actualQty")) for r in po), 50153))
     # B31b: cot loi = defectQty cua lenh (so planner do 26/09)
     _loi = {k: sum(ca.PO_COLS["loi"](r) for r in ca.api_po(s, *p)) for k, p in (("T8", T8), ("T7", T7), ("D7", D7))}
-    check("PO defectQty TMS 08 382, TMS 07 320, DJVN 07 0 (%s)" % _loi,
-          near(_loi["T8"], 382) and near(_loi["T7"], 320) and near(_loi["D7"], 0))
+    check("PO defectQty TMS 08 383, TMS 07 320, DJVN 07 0 (%s)" % _loi,
+          near(_loi["T8"], 383) and near(_loi["T7"], 320) and near(_loi["D7"], 0))
     check("PO DJVN 07: 1.283 lenh, 16 line", len(ca.api_po(s, *D7)) == 1283
           and len(ca.group(ca.api_po(s, *D7), lambda r: ca._get(r, "line", "code"), ca.PO_COLS)) == 16)
     df = ca.api_defect(s, *T8)
@@ -268,16 +268,17 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
           and abs(sum(ca._num(r.get("actualQty")) for r in gp) - 331901.44) < 1e-6)
     gpr = ca.api_gr(s, "FAC01", "/gr/production/search", "2026-08-01", "2026-08-31")
     pl = [r for r in gpr if ca._get(r, "grStatus", "code") == ca.GR_PLANNED]
-    check("nhap SX TMS 08: 69 phieu khac D019001, D019001 co actualQty 3.067,66",
-          len(gpr) - len(pl) == 69 and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 3067.66) < 1e-6)
+    check("nhap SX TMS 08: 79 phieu khac D019001, D019001 12 phieu (8 co actualQty) tong 1.528,2",
+          len(gpr) - len(pl) == 79 and len(pl) == 12 and len([r for r in pl if ca._num(r.get("actualQty"))]) == 8
+          and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 1528.2) < 1e-6)
     check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
         "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
     cal = ca.api_calendar(s, *T8)
-    check("lich TMS 08: 1.724 doan / 378.915 phut", len(cal) == 1724
-          and near(sum(ca._num(i.get("workTime")) for i in cal), 378915))
+    check("lich TMS 08: 1.722 doan / 378.465 phut", len(cal) == 1722
+          and near(sum(ca._num(i.get("workTime")) for i in cal), 378465))
     cal = ca.api_calendar(s, *D7)
-    check("lich DJVN 07: 6.393 doan / 1.477.898 phut", len(cal) == 6393
-          and near(sum(ca._num(i.get("workTime")) for i in cal), 1477898))
+    check("lich DJVN 07: 6.382 doan / 1.481.220 phut", len(cal) == 6382
+          and near(sum(ca._num(i.get("workTime")) for i in cal), 1481220))
     try:
         s.period("FAC01", "/process-defect/search-v2", "2026-09-01", "2026-09-30")
         check("thang 09 (chup 18/09) -> khong dung", False)
