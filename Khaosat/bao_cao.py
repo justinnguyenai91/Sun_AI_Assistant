@@ -135,7 +135,9 @@ class CheTen:
         se vat qua tro tu "이" va che nham cau thuong;
       - ho ten go ngan cach bang dau phay ("Nguyễn, Văn Hùng") — dau phay chi dung de tach ten DANG KY.
     Nguoc lai (che thua, chap nhan): chuoi trung DUNG ho ten day du da dang ky van bi che du la cau thuong
-    ("이 지원 요청은" dau cau voi ten "이 지원", "Thanh Toán" viet hoa voi ten "Thanh Toán").
+    ("이 지원 요청은" dau cau voi ten "이 지원", "Thanh Toán" viet hoa voi ten "Thanh Toán", "정해진 시간" voi ten
+    "정 해진", "나 지원했어" voi ten "나 지원"); chu so / '_' dinh lien truoc ho Han cung khong chan nhanh co dau tach
+    (bien chi xet chu cai) -> "라인3이 지원", "LOT_이 지원" voi ten "이 지원" bi che.
     Chap nhan vi bao cao chi chu SP doc va trich dan da ghi vai tro + cap thay cho ten."""
 
     def __init__(self, names):
