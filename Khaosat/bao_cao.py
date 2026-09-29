@@ -88,39 +88,59 @@ def _gap_chuoi(s):
     return "".join(_gap(c) for c in s)
 
 
+_TACH_TEN_RX = re.compile(r"[\s\-.]+")
+# Giua cac tu cua ten: cach, gach, cham hoac viet lien ("Nguyen-Van-Hung", "nguyenvanhung", "Min-jun")
+_NOI = r"[\s\-.]*"
+# db.che chi bat email phan truoc @ ASCII -> "hùng.nguyễn@x.vn" con lot "hùng.nguyễ"; bat ca chu co dau
+_EMAIL_UNI_RX = re.compile(r"[\w.%+\-]+@[\w.\-]+\.\w{2,}")
+
+
+def _mau_tu(t):
+    # Tu khong ASCII (ten Han): cho khoang trang giua tung ky tu -> "김철수" khop "김 철수" va nguoc lai
+    return re.escape(t) if t.isascii() else r"\s*".join(re.escape(c) for c in t)
+
+
 class CheTen:
     """Thay ten moi nguoi tra loi trong chu tu do bang [ten].
-    - ca ten, va moi cum >= 2 tu lien tiep cua ten ("Van An"): khong phan biet hoa/thuong, co/khong dau.
-    - mot tu don cua ten: chi khi viet hoa trong van ban ("An noi..."); khong thi "an toan", "thi truong" bi che
-      nat (Van/Thi/An la tu thuong gap). Che thua chap nhan, lot ten thi khong."""
+    So khop tren chuoi da bo dau + chu thuong; tach tu cua ten theo cach / '-' / '.'; giua cac tu cho phep cach,
+    gach, cham hoac viet lien.
+    - Ho ten DAY DU (>= 2 tu): che moi dang hoa/thuong, co/khong dau, viet lien ("nguyenvanhung").
+    - Ten 1 tu, va moi cum ngan hon ho ten (1 tu, "Van Hung"...): chi che khi chu dau trong van ban KHONG phai chu
+      thuong — tuc viet hoa, hoac chu khong co hoa/thuong (chu Han). Nho vay "an toan", "du an", "tam thoi",
+      "tien do san xuat", "thanh toan" viet thuong khong bi che nat.
+    - Tu 1 ky tu (ten dem viet tat, ho Han "김" dung rieng) khong che rieng.
+    Gioi han chap nhan: chu dau cau trung mot tu cua ten van bi che ("An toan la tren het" -> "[ten] toan...");
+    ten 1 tu go viet thuong van lot. Che thua chap nhan, lot ho ten day du thi khong."""
 
     def __init__(self, names):
         self._rx = []
         for name in sorted({n for n in names if isinstance(n, str)}, key=len, reverse=True):
-            toks = [t for t in _gap_chuoi(unicodedata.normalize("NFC", name)).split() if re.fullmatch(r"\w+", t)]
+            g = _gap_chuoi(unicodedata.normalize("NFC", name))
+            toks = [t for t in _TACH_TEN_RX.split(g) if re.fullmatch(r"\w+", t)]
             if not toks or len("".join(toks)) < 2:
                 continue
             for dai in range(len(toks), 0, -1):
                 for i in range(len(toks) - dai + 1):
                     cum = toks[i:i + dai]
-                    if dai == 1 and len(toks) > 1 and len(cum[0]) < 2:
+                    if dai == 1 and len(cum[0]) < 2:
                         continue
+                    pat = _NOI.join(_mau_tu(t) for t in cum)
                     # ten Han dinh tro tu ("김철수입니다") -> bien \w lam lot; chi dat bien cho tu ASCII
-                    ascii_ = all(t.isascii() for t in cum)
-                    pat = r"\s+".join(re.escape(t) for t in cum)
-                    if ascii_:
+                    if all(t.isascii() for t in cum):
                         pat = r"(?<!\w)" + pat + r"(?!\w)"
-                    self._rx.append((re.compile(pat), dai == 1 and len(toks) > 1))
+                    day_du = dai == len(toks) and dai >= 2
+                    self._rx.append((re.compile(pat), not day_du))
 
     def __call__(self, text):
         if not text:
             return text
-        text = unicodedata.normalize("NFC", db.che(text))
+        text = unicodedata.normalize("NFC", text)
+        text = db.che(_EMAIL_UNI_RX.sub("[email]", text))
         g = _gap_chuoi(text)
         spans = []
         for rx, can_hoa in self._rx:
             for m in rx.finditer(g):
-                if can_hoa and not text[m.start()].isupper():
+                if can_hoa and text[m.start()].islower():
                     continue
                 spans.append((m.start(), m.end()))
         if not spans:
@@ -145,7 +165,8 @@ def _o(s):
 
 
 def _pt(k, n):
-    return "%d (%d%%)" % (k, round(100.0 * k / n)) if n else str(k)
+    # round() cua Python lam tron chan (12,5 -> 12); bao cao cho nguoi doc can lam tron nua len
+    return "%d (%d%%)" % (k, int(100.0 * k / n + 0.5)) if n else str(k)
 
 
 # ============================================================================ bao cao
