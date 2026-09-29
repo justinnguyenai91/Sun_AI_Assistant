@@ -98,10 +98,12 @@ _NOI = r"[\s\-._]+"
 # hon ("Chu Yến" = "chuyen") viet lien se trung tu thuong ("chuyền", "chuyển", "chương"...) -> bat buoc co dau tach
 _LIEN_TOI_THIEU = 8
 _NOI_TUY = r"[\s\-._]*"
-# Ten Han: KHONG cho khoang trang giua ky tu (B48b): ho 이 trung tro tu chu ngu '이' -> ten "이지연" vat qua dau cach
-# se che nham "생산이 지연되었습니다". Chi cho khoang trang (moi loai, ke ca NBSP / U+3000) hoac viet lien o DUNG cho
-# ten dang ky co dau tach ("김 철수" <-> "김철수"). Khong dat bien: "팀장김철수", "김철수입니다" van che.
-_HAN_NOI = r"\s*"
+# Ten Han (B48b): ho 이 trung tro tu chu ngu '이' -> cho khoang trang giua moi ky tu thi "이지연" che nham
+# "생산이 지연되었습니다". Ten co chu Han, >= 2 tu -> hai nhanh:
+#   A viet lien, KHONG bien ("팀장이지원", "이지원입니다" van che);
+#   B co dau tach (cach moi loai / - . _) CHI o dung cho ten dang ky co dau tach, va phai co bien chu cai phia truoc
+#     -> "시스템이 지원" (ten "이 지원") khong khop vi truoc '이' la chu '템'.
+# Phan La-tinh cua ten tron ("Park 지원", "이 Jiwon") luon co bien chu cai o dau / cuoi ("carpark 지원" khong che).
 # Bien chi xet CHU CAI (khong \w): "NguyenVanHung88", "nguyen_van_hung" van che; so / '_' dinh ten khong chan
 _TRUOC = r"(?<![^\W\d_])"
 _SAU = r"(?![^\W\d_])"
@@ -119,7 +121,8 @@ class CheTen:
       Ngan hon 8: bat buoc co dau tach (viet lien trung am tiet Viet: "Chu Yến" -> "chuyen" = "chuyền").
       Bien chi xet chu cai -> "NguyenVanHung88" van che.
     - Ten co chu Han: khop viet lien, khong dat bien ("팀장김철수", "김철수입니다"); chi o DUNG cho ten dang ky co dau
-      tach moi cho khoang trang (moi loai) hoac viet lien ("김 철수" <-> "김철수", "Kim 철수" <-> "kim철수").
+      tach moi cho dau tach (cach moi loai, - . _), va khi do phai co bien chu cai phia truoc ("김 철수" <-> "김철수",
+      "Kim 철수" <-> "kim철수"; ten "이 지원" khong che "시스템이 지원"). Phan La-tinh cua ten tron luon co bien.
     - Ten dang ky 1 tu (>= 2 ky tu): che dung tu do, chi khi chu dau trong van ban khong viet thuong (viet hoa, hoac
       chu Han).
     Gioi han chap nhan (lot, co y — che mot phan ten la nguon che nham "an toan", "hoan thanh", "chuyen"...):
@@ -129,7 +132,10 @@ class CheTen:
       - ky tu vo hinh chen giua ten (U+200B...);
       - ten co dau nhay ("Nguyễn Văn Hùng's", "O'Brien" go "OBrien");
       - ho ten Han go khoang trang khac luc dang ky (dang ky "김철수", go "김 철수") — cho khoang trang giua moi ky tu
-        se vat qua tro tu "이" va che nham cau thuong.
+        se vat qua tro tu "이" va che nham cau thuong;
+      - ho ten go ngan cach bang dau phay ("Nguyễn, Văn Hùng") — dau phay chi dung de tach ten DANG KY.
+    Nguoc lai (che thua, chap nhan): chuoi trung DUNG ho ten day du da dang ky van bi che du la cau thuong
+    ("이 지원 요청은" dau cau voi ten "이 지원", "Thanh Toán" viet hoa voi ten "Thanh Toán").
     Chap nhan vi bao cao chi chu SP doc va trich dan da ghi vai tro + cap thay cho ten."""
 
     def __init__(self, names):
@@ -144,11 +150,15 @@ class CheTen:
             if len(toks) == 1:
                 pat = re.escape(ghep)
             elif not ascii_:
-                pat = _HAN_NOI.join(re.escape(t) for t in toks)
+                dau = _TRUOC if toks[0].isascii() else ""
+                cuoi = _SAU if toks[-1].isascii() else ""
+                lien = "".join(re.escape(t) for t in toks)
+                tach = _NOI.join(re.escape(t) for t in toks)
+                pat = "(?:%s%s%s)|(?:%s%s%s)" % (dau, lien, cuoi, _TRUOC, tach, cuoi)
             else:
                 noi = _NOI_TUY if len(ghep) >= _LIEN_TOI_THIEU else _NOI
                 pat = noi.join(re.escape(t) for t in toks)
-            # ten Han dinh tro tu ("김철수입니다") -> bien chu cai lam lot; chi dat bien cho ten ASCII
+            # ten Han dinh tro tu ("김철수입니다") -> bien chu cai lam lot; ten thuan Han / 1 tu Han khong dat bien
             if ascii_:
                 pat = _TRUOC + pat + _SAU
             self._rx.append((re.compile(pat), len(toks) < 2))
@@ -350,7 +360,9 @@ def tao_bao_cao(rows, data, doc, luc=None):
     L.append("- Trích dẫn chỉ ghi vai trò và cấp; họ tên đầy đủ của người trả lời (kể cả tự gõ vào ô chữ) thay bằng %s"
              ", email / số điện thoại đã che. Giới hạn chấp nhận — KHÔNG che: tên gọi riêng / họ + tên đệm,"
              " tên đệm viết tắt (\"Nguyen V. Hung\"), họ tên đảo thứ tự, họ tên chen ký tự vô hình, tên có dấu nháy,"
-             " họ tên Hàn gõ khoảng trắng khác lúc đăng ký (đăng ký viết liền, gõ có dấu cách)."
+             " họ tên Hàn gõ khoảng trắng khác lúc đăng ký (đăng ký viết liền, gõ có dấu cách),"
+             " họ tên gõ ngăn cách bằng dấu phẩy. Ngược lại, chuỗi trùng đúng họ tên đầy đủ đã đăng ký vẫn bị che"
+             " dù là câu thường."
              % DAU_TEN)
     if it:
         L.append("")
