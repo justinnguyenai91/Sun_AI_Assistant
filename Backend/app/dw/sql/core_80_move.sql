@@ -115,7 +115,13 @@ SELECT :'factory'::text                   AS factory,
        NULL::text                         AS so_no,
        l.i_code                           AS line_code,
        o.i_prod_order_no                  AS po_no,
-       r.i_state                          AS state
+       r.i_state                          AS state,
+       -- B40a: id chuyen / PO + nha may cua PO cho canh xuat kho cua kg_edge (core_98_kg_n4): noi theo (id, nha may),
+       -- khong theo ma (line_code / po_no trung giua nha may). line_id la id tran cua ke hoach: line_code NULL = khong
+       -- noi duoc danh muc. po_id / po_factory_code chi co khi PO noi duoc raw (ke ca PO DELETED — _KG_PO loai sau).
+       pg.line_id::bigint                 AS line_id,
+       o.i_prod_order_id::bigint          AS po_id,
+       o.i_factory_code::text             AS po_factory_code
 FROM r
 LEFT JOIN public.t_md_good_receipt_plan p
        ON p.i_gr_plan_id = r.i_gr_plan_id AND p.i_factory_code = r.gr_plan_factory_code
@@ -166,7 +172,11 @@ SELECT :'factory'::text                   AS factory,
        sh.so_no,
        l.i_code,
        o.i_prod_order_no,
-       g.i_state
+       g.i_state,
+       -- ke hoach xuat cho SX ghi PO o cot i_prod_order_id (ke hoach nhap: prod_order_id)
+       pg.line_id::bigint,
+       o.i_prod_order_id::bigint,
+       o.i_factory_code::text
 FROM public.t_good_issue_result g
 LEFT JOIN public.t_md_good_issue_plan p
        ON p.i_gi_plan_id = g.i_gi_plan_id AND p.i_factory_code = g.gi_plan_factory_code
@@ -218,7 +228,10 @@ SELECT :'factory'::text,
        NULL::text,
        l.i_code,
        o.i_prod_order_no,
-       h.i_state
+       h.i_state,
+       pg.line_id::bigint,
+       o.i_prod_order_id::bigint,
+       o.i_factory_code::text
 FROM public.t_stock_movement_adjustment_history h
 LEFT JOIN public.t_md_good_receipt_plan p
        ON p.i_gr_plan_id = h.i_gr_plan_id AND p.i_factory_code = h.gr_plan_factory_code
