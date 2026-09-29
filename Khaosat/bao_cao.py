@@ -589,7 +589,11 @@ def ten_file(rows):
         # B48c: ten co dinh "nhieu-vong.md" lam lan xuat sau ghi de lan truoc -> gan id vong; id la (tu /xuat.json
         # sua tay) thi khong dua vao ten file duoc, dung gio VN de van khong ghi de
         if all(isinstance(k, int) and not isinstance(k, bool) for k in ids):
-            return "nhieu-vong-%s.md" % "-".join(str(k) for k in sorted(ids))
+            ten = "nhieu-vong-%s.md" % "-".join(str(k) for k in sorted(ids))
+            # /xuat.json khong loc vong tra MOI vong: ~84 vong la ten vuot 255 byte (OSError 36) -> rut gon
+            if len(ids) > 5 or len(ten.encode()) > 100:
+                ten = "nhieu-vong-%d-den-%d-%dvong.md" % (min(ids), max(ids), len(ids))
+            return ten
         return "nhieu-vong-%s.md" % datetime.now(GIO_VN).strftime("%Y%m%d-%H%M")
     rid, name = next(iter(ids.items()))
     if isinstance(name, str) and TEN_FILE_RX.fullmatch(name):
