@@ -100,7 +100,11 @@ rm -r -- "$D"      # chỉ xoá đúng thư mục tạm vừa tạo, qua biến
 ```
 
 - File ra: `Khaosat/ket-qua/<round_name>.md` nếu tên vòng chỉ gồm `a-z 0-9 -` (vd `vong-1.md`), không thì `vong-<id>.md`. Thư mục `Khaosat/ket-qua/` nằm trong `.gitignore` và `.dockerignore` — có trích dẫn của người trả lời, **không commit, không đưa vào image**.
-- **Không có tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; tên của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ — có dấu hay không dấu; một chữ lẻ của tên chỉ bị che khi viết hoa) thay bằng `[ten]`, email / SĐT che lại. Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
+- **Không có tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; tên của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ) thay bằng `[ten]`, email (kể cả phần có dấu trước `@`) / SĐT che lại. Luật che tên:
+  - So khớp không phân biệt dấu; tên tách từ theo dấu cách / `-` / `.`; giữa các từ chấp nhận cách, gạch, chấm hoặc viết liền (`Nguyen-Van-Hung`, `nguyenvanhung`, `Min-jun`); tên Hàn khớp cả dạng viết liền lẫn cách (`김철수` ↔ `김 철수`).
+  - **Họ tên đầy đủ** (≥ 2 chữ): che mọi dạng hoa / thường.
+  - **Tên 1 chữ, hoặc cụm ngắn hơn họ tên** (`Hùng`, `Văn Hùng`, `철수`): chỉ che khi chữ đầu viết hoa hoặc là chữ không có hoa/thường (chữ Hàn) — để "an toàn", "dự án", "tạm thời", "tiến độ sản xuất", "thanh toán" viết thường không bị che nát. Chữ 1 ký tự (tên đệm viết tắt) không che riêng.
+  - Giới hạn chấp nhận: chữ **đầu câu** trùng một chữ của tên vẫn bị che (vd tên có chữ "An" → "An toàn là…" thành "[ten] toàn là…"); tên **1 chữ gõ viết thường** vẫn lọt. Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
 - Luật trong file: xếp hạng = **Rất cần** ↓ → **Có thì tốt** ↓ → số lần vào top 3 ↓; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối 4 (khối cuối). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
 - Câu không còn trong `cau-hoi.yaml`, lựa chọn lạ, nhà máy lạ → mục "Không khớp" ở cuối file (không bỏ im).
 - Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người, không cần Docker).
