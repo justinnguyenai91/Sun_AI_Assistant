@@ -11,6 +11,8 @@
     DB raw moi hon nguon sun_core -> ma 2.
 (c) B04c: fixture tron loi AUTO + MANUAL (co PO / khong PO, trong ky / sau lan chup) -> check_api chi dem MANUAL;
     dot bien bo loc MANUAL -> moi cau co loi (K01/K04/K05/K07/K08/K09) phai SAI.
+(d) B04h: phieu nhap SX D019007 (EXPIRED) nhom (a) co dong nhap -> so; (b) khong dong nhap, actualQty = planQty ->
+    chi ghi chu; (c) khong dong nhap, actualQty != planQty -> K17 SAI, ma 1 (ca hai nguon core / facts).
 
 Container tam sun_test_<ngau nhien>, thu muc mkdtemp (xoa qua dung bien do). Khong dung sun_dw, khong goi Groq / MES.
 Chay:  python tests/test_check_api.py   (tu thu muc Backend).
@@ -106,6 +108,73 @@ check("B04c: ten cau co loi deu ghi MANUAL (K01, K02, K04..K10)",
                                                            "K10")))
 check("khong dung lai tests/eval/expected.py", "expected" not in open(ca.__file__, encoding="utf-8").read()
       .split('"""', 2)[2])
+
+# ---- B04h tester: c_gr_production tren phieu EXPIRED (thuan, gia api_gr / _gr_kho — khong docker, khong kho)
+def _k17(rows, kho_rows):
+    """rows: dong API; kho_rows: {grNo: qty} kho co dong nhap. Tra (a, k, note, sai)."""
+    oa, ok = ca.api_gr, ca._gr_kho
+    try:
+        ca.api_gr = lambda _s, _f, _p, _fr, _to: list(rows)
+        ca._gr_kho = lambda _p, _mt, nos: ca.OrderedDict(
+            (g, {"qty": kho_rows[g], "dong": 1.0}) for g in sorted(set(nos)) if g in kho_rows)
+        a, k, note = ca.c_gr_production(None, ca.Period("FAC01", "2026-08-01", "2026-08-31"))
+    finally:
+        ca.api_gr, ca._gr_kho = oa, ok
+    return a, k, note, ca.compare(a, k)
+
+
+def _ex(no, plan, act):
+    return {"grNo": no, "planDate": "2026-08-20", "planQty": plan, "actualQty": act, "grStatus": {"code": "D019007"}}
+
+
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.32000000000005)], {})
+check("B04h-T: float cong don 317.32000000000005 = plan -> nhom (b), khong so", "E1" not in _a and _sai == [])
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.33)], {})
+check("B04h-T: lech 0,01 -> nhom (c), SAI", ("E1", "qty", 0.0, 317.33) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", 317.32, 317.3203)], {})
+check("B04h-T: lech thap phan nho 0,0003 (plan 317,32) -> van so (c), khong giau (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", 2002.0, 2001.999)], {})
+check("B04h-T: plan 2002 / actual 2001,999 kg, kho 0 dong -> van so (c), khong giau (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", 5.0, -5.0)], {})
+check("B04h-T: actualQty am -> nhom (c), SAI", ("E1", "qty", 0.0, -5.0) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", None, 3.0)], {})
+check("B04h-T: planQty rong, actualQty 3 -> van so, SAI", ("E1", "qty", 0.0, 3.0) in _sai)
+_a, _k, _note, _sai = _k17([_ex("E1", None, None), _ex("E2", "", "")], {})
+check("B04h-T: planQty + actualQty rong -> nhom (b), khong SAI", _sai == [] and "E1" not in _a and "E2" not in _a)
+_a, _k, _note, _sai = _k17([_ex("E1", 8.0, 8.0)], {"E1": 0.0})
+check("B04h-T: EXPIRED co dong nhap qty 0, actual = plan 8 -> nhom (a), SAI kho 0 / API 8 (%s)" % _sai,
+      ("E1", "qty", 0.0, 8.0) in _sai and "0 phieu khong co dong nhap ma" in _note[-1])
+_a, _k, _note, _sai = _k17([_ex(None, 7.0, 4.0), _ex("", 7.0, None)], {})
+check("B04h-T: EXPIRED khong grNo -> van so (khoa '-', API 4), ghi chu 2 phieu khong grNo (%s)" % _sai,
+      ("-", "qty", 0.0, 4.0) in _sai and "2 phieu khong co grNo" in _note[-1])
+_a, _k, _note, _sai = _k17([_ex("E1", 10.0, 10.0)], {})
+check("B04h-T: (gioi han da biet) phieu nhap DU roi het han ma kho mat dong -> bi bo o nhom (b), chi con ghi chu",
+      _sai == [] and "1 phieu khong co dong nhap, actualQty = planQty/rong, tong 10" in _note[-1])
+_a, _k, _note, _sai = _k17([dict(_ex("E1", 10.0, 10.0), grStatus={"code": "D019003"})], {})
+check("B04h-T: phieu D019003 (khong EXPIRED) actual = plan, kho mat dong -> van SAI", ("E1", "qty", 0.0, 10.0) in _sai)
+_a, _k, _note, _sai = _k17([], {})
+check("B04h-T: bang trong -> khong SAI, khong ghi chu EXPIRED", _sai == [] and len(_note) == 1)
+try:
+    ca.uniq([_ex("X", 5.0, 5.0), dict(_ex("X", 5.0, 5.0), grStatus={"code": "D019003"})], lambda r: r.get("grNo"))
+    _dup = False
+except ca.CantCheck:
+    _dup = True
+check("B04h-T: grNo trung giua hai trang thai -> CantCheck (ma 2), khong chon bua", _dup)
+# ---- B04h tester vong 2: nguong tuyet doi 1e-6, so lon, actualQty dang chuoi
+check("B04h-T2: lech dung 1e-6 -> nhom (b); lech 2e-6 (tren / duoi) -> van so",
+      ca._plan_filled(_ex("E1", 10.0, 10.000001)) and not ca._plan_filled(_ex("E1", 10.0, 10.000002))
+      and not ca._plan_filled(_ex("E1", 10.0, 9.999998)))
+check("B04h-T2: float cong don 0,1+0,2 / tong 11000 x 0,1 = 1100 -> nhom (b)",
+      ca._plan_filled(_ex("E1", 0.3, 0.1 + 0.2)) and ca._plan_filled(_ex("E1", 1100.0, sum([0.1] * 11000))))
+_a, _k, _note, _sai = _k17([_ex("E1", 1e9, 1e9 + 0.001)], {})
+check("B04h-T2: so lon plan 1e9 / actual 1e9+0,001, kho 0 dong -> van so (c) (%s)" % _sai,
+      any(s[0] == "E1" for s in _sai))
+_a, _k, _note, _sai = _k17([_ex("E1", "317.32", "317.32")], {})
+check("B04h-T2: planQty / actualQty dang chuoi bang nhau -> nhom (b)", _sai == [] and "E1" not in _a)
+_a, _k, _note, _sai = _k17([_ex("E1", "317.32", " 317.33 ")], {})
+check("B04h-T2: actualQty chuoi ' 317.33 ' khac plan -> van so, SAI API 317,33", ("E1", "qty", 0.0, 317.33) in _sai)
 
 # ---- snapshot gia: phan trang, trung trang, chup truoc het ky
 t = tempfile.mkdtemp(prefix="sun_test_check_api_")
@@ -268,8 +337,17 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
           and abs(sum(ca._num(r.get("actualQty")) for r in gp) - 331901.44) < 1e-6)
     gpr = ca.api_gr(s, "FAC01", "/gr/production/search", "2026-08-01", "2026-08-31")
     pl = [r for r in gpr if ca._get(r, "grStatus", "code") == ca.GR_PLANNED]
-    check("nhap SX TMS 08: 69 phieu khac D019001, D019001 co actualQty 3.067,66",
-          len(gpr) - len(pl) == 69 and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 3067.66) < 1e-6)
+    # Snapshot 28/09: 79 phieu khac D019001, trong do 17 D019007 (EXPIRED); 9 phieu EXPIRED actualQty = planQty
+    # (LR00003370..78) tong 1.539,46 -> K17 so tren 70 phieu (B04h)
+    ex = [r for r in gpr if ca._get(r, "grStatus", "code") == ca.GR_EXPIRED]
+    ex_pf = [r for r in ex if r.get("grNo") and ca._plan_filled(r)]
+    check("nhap SX TMS 08: 79 phieu khac D019001, D019001 co actualQty 1.528,2; 17 D019007, 9 actualQty = planQty "
+          "tong 1.539,46 (%d, %s, %d, %d, %s)" % (len(gpr) - len(pl), ca.fmt(sum(ca._num(r.get("actualQty")) for r in pl)),
+                                                  len(ex), len(ex_pf),
+                                                  ca.fmt(sum(ca._num(r.get("actualQty")) for r in ex_pf))),
+          len(gpr) - len(pl) == 79 and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 1528.2) < 1e-6
+          and len(ex) == 17 and len(ex_pf) == 9
+          and abs(sum(ca._num(r.get("actualQty")) for r in ex_pf) - 1539.46) < 1e-6)
     check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
         "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
     cal = ca.api_calendar(s, *T8)
@@ -340,6 +418,11 @@ def seed(T, D):
     gr(T.db, "FAC01", 100, i_good_receipt_qty=5, i_good_receipt_date="2026-08-10")
     gr(T.db, "FAC01", 101, i_good_receipt_qty=7, i_good_receipt_date="2026-09-02")
     gr(T.db, "FAC01", 102, i_gr_plan_id=2, i_good_receipt_qty=4, i_good_receipt_date="2026-08-11")
+    # B04h: GR3 phieu EXPIRED (D019007) nhom (a) — co dong nhap that trong kho nen van so nhu thuong
+    T.ins("t_md_good_receipt_plan", i_gr_plan_id=3, gr_no="GR3", plan_date="2026-08-13", plan_qty=8,
+          gr_type="D070001", material_id=40, i_state="RUNNING")
+    T.ins("t_md_production_gr_plan", i_gr_plan_id=3, line_id=1, prod_order_id=500)
+    gr(T.db, "FAC01", 103, i_gr_plan_id=3, i_good_receipt_qty=6, i_good_receipt_date="2026-08-13")
     stk = dict(month="2026-08", material_id="40", material_code="M1", material_desc="m1", unit_id="EA",
                lot_no="LOT1", i_state="RUNNING")
     ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=7000, stock="WH1", closing_qty=10,
@@ -365,8 +448,19 @@ def defect_row(i, d, reg, qty):
                               "defectSymptomDetail": {"code": "S1"}}}
 
 
-def write_fake(root, loss_secs=1800, loi510=4.0):
-    """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 co actualQty ke hoach, kho khong co."""
+def write_fake(root, loss_secs=1800, loi510=4.0, expired_c=False):
+    """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 co actualQty ke hoach, kho khong co.
+    Phieu D019007 (B04h): GR3 (a) co dong nhap kho 6; GR4 (b) khong dong nhap, actualQty = planQty 11.
+    expired_c -> them GR5 (c) khong dong nhap, actualQty 3 != planQty 7: phai ra SAI K17."""
+    grs = [{"grNo": "GR2", "planDate": "2026-08-11", "actualQty": 4.0, "grStatus": {"code": "D019002"}},
+           {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}},
+           {"grNo": "GR3", "planDate": "2026-08-13", "planQty": 8.0, "actualQty": 6.0,
+            "grStatus": {"code": "D019007"}},
+           {"grNo": "GR4", "planDate": "2026-08-14", "planQty": 11.0, "actualQty": 11.0,
+            "grStatus": {"code": "D019007"}}]
+    if expired_c:
+        grs.append({"grNo": "GR5", "planDate": "2026-08-15", "planQty": 7.0, "actualQty": 3.0,
+                    "grStatus": {"code": "D019007"}})
     tms, dj = "TMS", "DJVN"
     write_rec(root, tms, "po", "/api/rest/v1/productionOrder/search", period("2026-07-01", "2026-08-31"),
               [po_row(510, "2026-08-05", 100, 90, loi510), po_row(511, "2026-07-10", 50, 45, 1.0)])
@@ -387,9 +481,7 @@ def write_fake(root, loss_secs=1800, loi510=4.0):
                       "workStation": {"code": "W1"}}]))
     write_rec(root, tms, "grp", "/api/rest/v1/gr/purchase/search", period("2026-08-01", "2026-08-31"),
               [{"grNo": "GR1", "planDate": "2026-08-10", "actualQty": 12.0, "grStatus": {"code": "D019003"}}])
-    write_rec(root, tms, "grs", "/api/rest/v1/gr/production/search", period("2026-08-01", "2026-08-31"),
-              [{"grNo": "GR2", "planDate": "2026-08-11", "actualQty": 4.0, "grStatus": {"code": "D019002"}},
-               {"grNo": "GR9", "planDate": "2026-08-12", "actualQty": 9.0, "grStatus": {"code": "D019001"}}])
+    write_rec(root, tms, "grs", "/api/rest/v1/gr/production/search", period("2026-08-01", "2026-08-31"), grs)
     m = [["month", "2026-08"], ["page", "0"], ["size", "500"]]
     write_rec(root, tms, "wh", "/api/rest/v1/stock-closing-report/search", m,
               [{"material": {"code": "M1"}, "bin": {"code": "B1"}, "closingQty": 10.0}])
@@ -461,6 +553,28 @@ def docker_part():
               any("LECH K07 khoa=L01 cot=dong kho=3 API=2" in ln for ln in mlines))
         check("K17: D019001 in rieng, khong SAI", any("rieng D019001: 1 phieu, 1 co actualQty ke hoach tong 9" in ln
                                                       for ln in lines))
+        # ---- B04h: phieu EXPIRED. GR3 (a) so nhu thuong -> 2 khoa GR2 + GR3, qty 10; GR4 (b) chi o ghi chu
+        k17 = [ln for ln in lines if ln.startswith("K17")]
+        check("K17 (a): GR3 EXPIRED co dong nhap van so, DAT 2 khoa qty 10 / 10 %s" % k17,
+              k17 and k17[0].startswith("K17 DAT") and "2 khoa" in k17[0] and "qty kho 10 / API 10" in k17[0]
+              and "bo D019001 + D019007 khong dong nhap" in k17[0])
+        check("K17 (b): GR4 EXPIRED khong dong nhap, actualQty = planQty -> ghi chu, khong so",
+              any("rieng D019007 (EXPIRED, khong tinh la da nhap): 2 phieu, 1 co dong nhap trong kho" in ln
+                  and "1 phieu khong co dong nhap, actualQty = planQty/rong, tong 11" in ln
+                  and "0 phieu khong co dong nhap ma actualQty khac planQty" in ln for ln in lines)
+              and not any("GR4" in ln for ln in lines))
+        snap4 = os.path.join(tmp, "snap4")
+        write_fake(snap4, expired_c=True)
+        for ng in ("core", "facts"):
+            lines4 = []
+            rc = ca.run(snap4, out=lines4.append, nguon=ng)
+            sai = [ln[:3] for ln in lines4 if ln[:3] in CODES and " SAI " in ln]
+            check("%s K17 (c): GR5 EXPIRED khong dong nhap, actualQty 3 != planQty 7 -> ma 1, chi K17 SAI (%s)"
+                  % (ng, sai), rc == 1 and sai == ["K17"])
+            check("%s K17 (c): LECH in so that GR5 kho 0 / API 3, tong kho 10 / API 13" % ng,
+                  any("LECH K17 khoa=GR5 cot=qty kho=0 API=3 " in ln for ln in lines4)
+                  and any(ln.startswith("K17 SAI") and "qty kho 10 / API 13" in ln for ln in lines4)
+                  and any("1 phieu khong co dong nhap ma actualQty khac planQty — van so" in ln for ln in lines4))
         check("K16: phieu GR1 cong ca dong thang 09 (12)", any(ln.startswith("K16 DAT") and "qty kho 12 / API 12" in ln
                                                                for ln in lines))
         # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 20/20 DAT, cung dong so nhu bang goc
