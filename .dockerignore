@@ -10,3 +10,5 @@
 **/__pycache__
 **/*.pyc
 Frontend/src/khaosat/*.test.mjs
+# B48: bao cao vong (trich dan nguoi tra loi) khong vao image
+Khaosat/ket-qua

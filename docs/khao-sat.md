@@ -83,6 +83,28 @@ Cột `factory` (B49b): người trả lời chọn một hoặc cả hai nhà m
 
 Gọi từ chính server (127.0.0.1) để token không đi qua mạng ngoài.
 
+### Xuất báo cáo vòng (B48)
+
+Biến JSON xuất thành một file Markdown đọc được: số người, bảng vai trò × cấp × nhà máy, phân bố từng câu, trích dẫn chữ tự do (đã che), câu nghiệp vụ xếp hạng theo từng vai trò kèm trạng thái / cạnh trong `docs/cau-hoi-theo-vai-tro.md`, và các câu "Rất cần" mà dữ liệu chưa sẵn sàng (❌/🔶). Chạy **trên server, ngoài container** (cần `docs/`).
+
+Token đi qua **file header** (quyền 600, trong thư mục tạm 700), không nằm trên dòng lệnh (`ps` thấy được) và không nằm trong lịch sử shell:
+
+```bash
+cd /home/sun_agent/sun
+docker exec sun_khaosat python -m Khaosat.quan_tri ds-vong | cut -f1-5     # lấy id vòng (bỏ cột link_key)
+D=$(mktemp -d) && chmod 700 "$D"
+( umask 077; printf 'Authorization: Bearer %s\n' "$(grep '^KHAOSAT_ADMIN_TOKEN=' Backend/.env.khaosat | cut -d= -f2-)" > "$D/h" )
+curl -s -H @"$D/h" 'http://127.0.0.1:18082/xuat.json?round_id=<id>' -o "$D/vong.json"
+.venv/bin/python -m Khaosat.bao_cao --json "$D/vong.json" --ra Khaosat/ket-qua
+rm -r -- "$D"      # chỉ xoá đúng thư mục tạm vừa tạo, qua biến
+```
+
+- File ra: `Khaosat/ket-qua/<round_name>.md` nếu tên vòng chỉ gồm `a-z 0-9 -` (vd `vong-1.md`), không thì `vong-<id>.md`. Thư mục `Khaosat/ket-qua/` nằm trong `.gitignore` và `.dockerignore` — có trích dẫn của người trả lời, **không commit, không đưa vào image**.
+- **Không có tên người trả lời** trong file: trích dẫn chỉ ghi vai trò + cấp; tên của mọi người trả lời trong vòng (kể cả khi tự gõ vào ô chữ — có dấu hay không dấu; một chữ lẻ của tên chỉ bị che khi viết hoa) thay bằng `[ten]`, email / SĐT che lại. Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
+- Luật trong file: xếp hạng = **Rất cần** ↓ → **Có thì tốt** ↓ → số lần vào top 3 ↓; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối 4 (khối cuối). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
+- Câu không còn trong `cau-hoi.yaml`, lựa chọn lạ, nhà máy lạ → mục "Không khớp" ở cuối file (không bỏ im).
+- Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người, không cần Docker).
+
 ## 6. Giới hạn tần suất và reverse proxy (`FORWARDED_ALLOW_IPS`)
 
 Giới hạn `KHAOSAT_RATE_LIMIT` (mặc định 300 request/phút) tính **theo IP** mà uvicorn thấy (`request.client`).
