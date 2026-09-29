@@ -271,6 +271,17 @@ check("B48c: id am -> ten an toan, khac 1 vong (%s)" % _t, _ok(_t) and _t.starts
 _t = bc.ten_file([_R(1.0), _R(2)])
 check("B48c: id float -> gio VN (%s)" % _t, re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _t) is not None)
 check("B48c: rows rong -> vong-rong.md", bc.ten_file([]) == "vong-rong.md")
+# B48c tester vong 2: bien rut gon (> 5 id hoac > 100 byte)
+check("B48c v2: dung 5 id -> liet ke", bc.ten_file([_R(i) for i in range(1, 6)]) == "nhieu-vong-1-2-3-4-5.md")
+check("B48c v2: 6 id -> rut gon", bc.ten_file([_R(i) for i in range(1, 7)]) == "nhieu-vong-1-den-6-6vong.md")
+_d = 10 ** 27
+_t = bc.ten_file([_R(_d + j) for j in range(3)])  # 11 + 3*28 + 2 + 3 = 100 byte -> van liet ke
+check("B48c v2: dung 100 byte -> liet ke (%d)" % len(_t), len(_t) == 100 and "-den-" not in _t)
+_t = bc.ten_file([_R(10 ** 20 + j) for j in range(4)])  # 11 + 4*21 + 3 + 3 = 101 byte -> rut gon
+check("B48c v2: 101 byte -> rut gon (%s)" % _t, _t == "nhieu-vong-%d-den-%d-4vong.md" % (10 ** 20, 10 ** 20 + 3))
+_t = bc.ten_file([_R(2147483647 - j) for j in range(300)])  # id serial toi da
+check("B48c v2: id serial toi da, 300 vong -> ten ngan (%s)" % _t, _ok(_t) and len(_t) < 60)
+check("B48c v2: id am + 0 rut gon an toan", _ok(bc.ten_file([_R(i) for i in (-5, -1, 0, 3, 9, 12)])))
 # /xuat.json khong round_id tra MOI vong: so vong lon dan theo thoi gian -> ten file khong duoc vuot 255 byte
 _t = bc.ten_file([_R(i) for i in range(1, 120)])
 check("B48c: 119 vong -> ten file <= 255 byte (dai %d)" % len(_t), _ok(_t))
