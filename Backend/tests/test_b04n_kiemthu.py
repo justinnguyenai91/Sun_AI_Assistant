@@ -60,6 +60,44 @@ def seed_rt_plan(db, fac):
     ins("t_label", label_id=800, label_no="TL800", i_state="RUNNING")
 
 
+# B04o kiem thu doc lap: SQL cua 1e4082c (truoc khi gop mot lan quet), chep nguyen de so khoa cu
+OLD_KEYS = ("no_plan", "not_return_type", "cancel", "dup", "dau_trien_khai", "am_sau_moc")
+
+
+def old_rt(db, factory):
+    ms = bc.MOVE_SOURCE["RT"]
+    src, a, dx = ms[0], ms[1], ms[3]
+    f = bc.move_filter("RT", factory)
+    r = lr.psql("SELECT (SELECT count(*) FROM public.{s} {a} WHERE {a}.{live} AND {a}.operation_type IN ({ops}) "
+                "AND {a}.i_gr_plan_id IS NULL) || '|' || (SELECT count(*) FROM {sc}.{t} WHERE kind = 'RT' AND "
+                "object_type IS DISTINCT FROM {rt}) || '|' || (SELECT count(*) FROM public.{s} {a} WHERE {f} AND "
+                "{a}.operation_type = {cancel}) || '|' || (SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n "
+                "FROM public.{s} {a} WHERE {f} GROUP BY {a}.i_gr_plan_id, {a}.label_id, {a}.operation_type, "
+                "{a}.stock_qty_change, {a}.process_time, {a}.bin_id HAVING count(*) > 1) x)"
+                .format(s=lr._q(src), a=a, live=bc.STATE_LIVE, ops=", ".join(lr._lit(x) for x in bc.MOVE_RT_OPS),
+                        sc=bc.SCHEMA, t=bc.MOVE_TABLE, rt=lr._lit(bc.MOVE_RT_GR_TYPE), f=f,
+                        cancel=lr._lit(bc.MOVE_RT_CANCEL)), db)[0].split("|")
+    out = {"no_plan": int(r[0]), "not_return_type": int(r[1]), "cancel": int(r[2]), "dup": int(r[3])}
+    base = "FROM public.{s} {a} WHERE {f} AND {a}.operation_type = {ret} AND {a}.stock_qty_change < 0".format(
+        s=lr._q(src), a=a, f=f, ret=lr._lit(bc.MOVE_RT_RETURN))
+    moc = lr._lit(bc.MOVE_RT_DAU_TRIEN_KHAI)
+    r = lr.psql("SELECT count(*) FILTER (WHERE {d} < {m}) || '|' || coalesce(sum({a}.stock_qty_change) FILTER "
+                "(WHERE {d} < {m}), 0) || '|' || count(*) FILTER (WHERE {d} >= {m}) || '|' || "
+                "coalesce(sum({a}.stock_qty_change) FILTER (WHERE {d} >= {m}), 0) || '|' || count(*) FILTER "
+                "(WHERE {d} IS NULL) || '|' || coalesce(sum({a}.stock_qty_change) FILTER (WHERE {d} IS NULL), 0) {b}"
+                .format(d=dx, m=moc, a=a, b=base), db)[0].split("|")
+    out["dau_trien_khai"] = (int(r[0]), float(r[1]))
+    out["am_sau_moc"] = (int(r[2]), float(r[3]))
+    out["khong_ngay_doc_lap"] = (int(r[4]), float(r[5]))
+    return out
+
+
+def st_now(db, factory):
+    st = {}
+    move_errs(db, factory, st)
+    return st.get("move_rt") or {}
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_b04nkt_")
@@ -129,6 +167,40 @@ def docker_part():
         check("(n1) dot bien moc 2024-09-02 -> (4, -4.75) / (0, 0) %s" % m2,
               m2.get("dau_trien_khai") == (4, -4.75) and m2.get("am_sau_moc") == (0, 0.0))
 
+        # ------------------------------------------------------------------ B04o kiem thu doc lap (FAC01)
+        # (o1) no_plan van dem dong i_gr_plan_id NULL (move_filter bo) — RETURN/CANCEL song, HIDDEN; khong DELETED/ADJUST
+        # (o2) khong_ngay khong lan CANCEL / DELETED / thieu phieu / RETURN duong; HIDDEN co phieu thi dem
+        # (o3) SQL cu (1e4082c, hai lenh) va SQL moi (mot lenh) ra cung so cho moi khoa cu
+        o_old = old_rt(db, "FAC01")
+        o_new = st_now(db, "FAC01")
+        check("(o3) truoc khi them dong: khoa cu giu nguyen cu=%s moi=%s" % (o_old, o_new),
+              all(o_old[k] == o_new[k] for k in OLD_KEYS))
+        r(20, operation_type=CANCEL, i_gr_plan_id=None, stock_qty_change=-3)              # no_plan +1
+        r(21, i_state="HIDDEN", i_gr_plan_id=None, stock_qty_change=-4)                   # no_plan +1
+        r(22, i_state="DELETED", i_gr_plan_id=None, stock_qty_change=-5)                  # khong dem
+        r(23, operation_type="D026006", i_gr_plan_id=None, stock_qty_change=-6)           # ADJUST khong dem
+        r(24, i_gr_plan_id=None, stock_qty_change=-7, process_time=None)                  # no_plan +1, khong khong_ngay
+        r(25, operation_type=CANCEL, stock_qty_change=-8, process_time=None, label_id=801)  # CANCEL khong ngay
+        r(26, i_state="DELETED", stock_qty_change=-9, process_time=None)                  # DELETED khong ngay
+        r(27, stock_qty_change=10, process_time=None)                                     # RETURN duong khong ngay
+        r(28, i_state="HIDDEN", stock_qty_change=-0.5, process_time=None, label_id=802)   # khong_ngay +1
+        rc = E.run()
+        st = {}
+        e = move_errs(db, "FAC01", st)
+        mr = st.get("move_rt") or {}
+        check("(o) dung rc=%s, --check sach %s" % (rc, e), rc == 0 and e == [])
+        check("(o1) no_plan = 4 (6,20,21,24) %s" % (mr.get("no_plan"),), mr.get("no_plan") == 4)
+        check("(o2) khong_ngay = (2, -17.5) (12,28; khong 24,25,26,27) %s" % (mr.get("khong_ngay"),),
+              mr.get("khong_ngay") == (2, -17.5))
+        check("(o2) cancel = 3 (3,4,25; khong 20 thieu phieu) %s" % (mr.get("cancel"),), mr.get("cancel") == 3)
+        check("(o2) dau_trien_khai/am_sau_moc khong doi %s" % mr,
+              mr.get("dau_trien_khai") == (3, -2.75) and mr.get("am_sau_moc") == (1, -2.0))
+        o_old = old_rt(db, "FAC01")
+        check("(o3) sau khi them dong: khoa cu giu nguyen cu=%s moi=%s" % (o_old, mr),
+              all(o_old[k] == mr[k] for k in OLD_KEYS))
+        check("(o3) khong_ngay khop dem doc lap %s" % (o_old["khong_ngay_doc_lap"],),
+              o_old["khong_ngay_doc_lap"] == mr["khong_ngay"])
+
         # ------------------------------------------------------------------ (n11) DJVN truoc go-live
         lr.psql("CREATE DATABASE %s" % DJ)
         with open(FIXTURE, "r", encoding="utf-8") as f:
@@ -157,6 +229,22 @@ def docker_part():
         check("(n11) DJVN dau_trien_khai (0, 0), am_sau_moc (1, -3), khong_ngay (0, 0) %s" % mr,
               mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (1, -3.0)
               and mr.get("khong_ngay") == (0, 0.0))
+        # (o4) B04o DJVN: RETURN am khong ngay di qua moc go-live (ngay NULL di qua) -> khong_ngay; khoa cu == SQL cu
+        dr(34, stock_qty_change=-5, process_time=None, label_id=803)       # khong_ngay
+        dr(35, operation_type=CANCEL, stock_qty_change=-1, process_time=None, label_id=804)  # CANCEL -> khong
+        dr(36, i_gr_plan_id=None, stock_qty_change=-2, process_time="2024-03-01 03:00")  # no_plan (truoc go-live)
+        bc.build_db(DJ, "DJVN1")
+        st = {}
+        e = move_errs(DJ, "DJVN1", st)
+        mr = st.get("move_rt") or {}
+        o_old = old_rt(DJ, "DJVN1")
+        check("(o4) DJVN --check sach %s" % e, e == [])
+        check("(o4) DJVN khong_ngay (1, -5), am_sau_moc (1, -3), dau_trien_khai (0, 0) %s" % mr,
+              mr.get("khong_ngay") == (1, -5.0) and mr.get("am_sau_moc") == (1, -3.0)
+              and mr.get("dau_trien_khai") == (0, 0.0))
+        check("(o4) DJVN khoa cu giu nguyen cu=%s moi=%s" % (o_old, mr), all(o_old[k] == mr[k] for k in OLD_KEYS))
+        check("(o4) DJVN no_plan = 1 (khong co moc go-live, giong cu) %s" % (mr.get("no_plan"),),
+              mr.get("no_plan") == 1)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
