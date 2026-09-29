@@ -422,5 +422,32 @@ for _s in (("an toàn thị trường Nguyễn " * 250)[:5000], ("김 철 수 �
 _dt = _time.time() - _a
 check("T2: 320 ten x 8 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
 
+# ============================================================================ 7f. tester B48 vong 3: chi che ho ten day du
+# 7f-1. ho ten day du phai che o moi dang
+check("T3: ho ten cach bang '·' / nhieu khoang trang / xuong dong",
+      _che(["Nguyễn Văn Hùng"], "Nguyễn·Văn·Hùng, Nguyễn  Văn\n\tHùng") == "[ten], [ten]")
+check("T3: ho ten trong email gia '(at)' / ' @ '", "nguyen" not in _che(
+    ["Nguyễn Văn Hùng"], "nguyen.van.hung(at)gmail.com, nguyen van hung @ gmail . com"))
+check("T3: ten Han dang ky La-tinh + Han 'Kim 철수'", _che(["Kim 철수"], "Kim 철수 / kim철수") == "[ten] / [ten]")
+check("T3: ho ten Han La-tinh ten goi viet lien 'Kim Chulsoo' (lot: tach tung tu nhung khong nhan tron cach/lien)",
+      "Chulsoo" not in _che(["Kim Chul-soo"], "Kim Chulsoo noi"))
+check("T3: 'Kim Minjun' voi ten dang ky 'Kim Min-jun' (lot)", "Minjun" not in _che(["Kim Min-jun"], "Kim Minjun here"))
+
+# 7f-2. khong che nham tu thuong
+check("T3: 'Chu Yến' viet lien 6 ky tu khong che 'chuyền' (che qua tay: 'chuyen' = am tiet Viet)",
+      "chuyền 3 dừng" in _che(["Chu Yến"], "chuyền 3 dừng"))
+check("T3: ten Han 1 tu 2 ky tu '지원' khong vat qua dau cach '보내지 원인' (che qua tay)",
+      "보내지 원인" in _che(["지원"], "요청을 보내지 원인 분석"))
+
+# 7f-3. hieu nang: 515 ten, o 5.000 ky tu kieu email xau
+_rg = random.Random(3)
+_nm = ["%s %s %s" % (_rg.choice(HO), _rg.choice(DEM), _rg.choice(TEN)) for _ in range(500)] + ["김철수", "지원"] * 5
+_a = _time.time()
+_ct = bc.CheTen(_nm)
+for _s in ("a" * 4990 + "@b", ("a" * 50 + "@") * 98, "a@" + "b." * 2499, "nguyen" + "-._ " * 1250 + "x"):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T3: 510 ten x 4 o 5.000 ky tu kieu email xau < 10 s (%.1f s)" % _dt, _dt < 10)
+
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
