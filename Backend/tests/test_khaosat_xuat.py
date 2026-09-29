@@ -300,7 +300,9 @@ check("T: ten Han dang ky lien, go lien + tro tu", _che(["김철수"], "저는 �
 check("T: gioi han B48 v3: ten Han dang ky '김 철수', chi go ten goi '철수입니다' khong che",
       _che(["김 철수"], "철수입니다") == "철수입니다")
 check("T: ten Han dang ky '김 철수', go lien '김철수' (lot)", "철수" not in _che(["김 철수"], "저는 김철수입니다"))
-check("T: ten Han dang ky '김철수', go cach '김 철수' (lot)", "철수" not in _che(["김철수"], "김 철수 입니다"))
+# gioi han chap nhan B48b: ten Han dang ky lien, go cach -> khong che (\s* giua ky tu vat qua tro tu '이')
+check("T: gioi han B48b: ten Han dang ky '김철수', go cach '김 철수' khong che",
+      _che(["김철수"], "김 철수 입니다") == "김 철수 입니다")
 check("T: gioi han B48 v3: ten goi 'Min-jun' rieng khong che", _che(["Kim Min-jun"], "Min-jun here") == "Min-jun here")
 check("T: ho ten La-tinh co gach 'Kim Min-jun' moi dang",
       _che(["Kim Min-jun"], "KIM MIN JUN, kim_min-jun, KimMinJun") == "[ten], [ten], [ten]")
@@ -377,7 +379,12 @@ check("Y: top3 tro cau da bo -> lua chon la", "lựa chọn lạ ở K2-TOP3: %s
 
 # ============================================================================ 7e. tester B48 vong 2: luat che moi
 # 7e-1. van phai che
-check("T2: ten Han cach bang NBSP / U+3000", "철수" not in _che(["김철수"], "김 철수 입니다 김　철수"))
+# B48b: ten dang ky co dau cach -> khop moi loai khoang trang (NBSP, U+3000) o dung cho do, hoac viet lien;
+# ten dang ky viet lien, go cach -> gioi han chap nhan B48b (khong che)
+check("T2: ten Han dang ky '김 철수', go NBSP / U+3000 / lien",
+      _che(["김 철수"], "김 철수 입니다 김　철수 김철수") == "[ten] 입니다 [ten] [ten]")
+check("T2: gioi han B48b: ten Han dang ky lien '김철수', go NBSP / U+3000 khong che",
+      _che(["김철수"], "김 철수 김　철수") == "김 철수 김　철수")
 check("T2: email co dau truoc @", "hùng" not in _che(["Nguyễn Văn Hùng"], "mail hùng.nguyễn@dongjin.vn"))
 check("T2: ho ten + SDT dinh lien hai phia",
       _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng0912345678 / 0912345678Nguyễn Văn Hùng")
@@ -448,6 +455,46 @@ for _s in ("a" * 4990 + "@b", ("a" * 50 + "@") * 98, "a@" + "b." * 2499, "nguyen
     _ct(_s)
 _dt = _time.time() - _a
 check("T3: 510 ten x 4 o 5.000 ky tu kieu email xau < 10 s (%.1f s)" % _dt, _dt < 10)
+
+# ============================================================================ 7g. tester B48b: nguong 8, ten Han \s*, email
+# 7g-1. ho ten day du phai che
+check("T4: 'Hoàng Anh' ghep dung 8 ky tu: lien / cham / HOA",
+      _che(["Hoàng Anh"], "hoanganh, Hoàng.Anh, HOANG ANH") == "[ten], [ten], [ten]")
+check("T4: 'Đỗ Văn Anh' viet lien 'dovananh' (8 ky tu)", _che(["Đỗ Văn Anh"], "zalo dovananh") == "zalo [ten]")
+check("T4: tron cach/lien 'le.vanhung', hashtag '#nguyenvanhung'",
+      _che(["Lê Văn Hùng", "Nguyễn Văn Hùng"], "le.vanhung #nguyenvanhung") == "[ten] #[ten]")
+check("T4: cach bang NBSP / khoang trang CJK U+3000",
+      _che(["Nguyễn Văn Hùng"], "Nguyễn Văn Hùng; Nguyễn　Văn Hùng") == "[ten]; [ten]")
+check("T4: email Unicode duoi 2 chu cai che, duoi 1 chu cai khong",
+      _che(["X Y"], "hùng@dongjin.com.vn, x@y.co, a@b.c") == "[email], [email], a@b.c")
+
+# 7g-2. khong che nham: nguong 8 voi tu Anh / Viet khong dau
+_nm8 = ["Hoàng Anh", "Trần Thanh", "Lê Văn Hùng", "Phạm Minh", "Kim Min-jun", "Park Sung-ho", "Mai Lan", "Lâm Tâm"]
+_txt8 = "maintenance, leadership, transport, thanh toan, hoan thanh, chuyen hang, kiem tra, mainland, lamtam"
+check("T4: nguong 8 khong che tu thuong Anh / Viet khong dau", _che(_nm8, _txt8) == _txt8)
+# 7g-3. ten Han 1 tu 3 ky tu: \s* vat qua dau cach sau tro tu '이' (ho 이 = tro tu chu ngu '이') -> che nham cau thuong
+for _nm_h, _t_h in (("이지연", "생산이 지연되었습니다"), ("이지원", "시스템이 지원하지 않는 기능"),
+                    ("이수정", "파일이 수정되면 알림"), ("정해진", "일정 해진 시간"), ("이진우", "LOT이 진우")):
+    check("T4: ten Han '%s' khong che cau thuong '%s' (che qua tay: \\s* vat qua dau cach)" % (_nm_h, _t_h),
+          _che([_nm_h], _t_h) == _t_h)
+# gioi han chap nhan B48b: "저는 이 지연입니다" (go cach khac luc dang ky) khong che
+check("T4: ten Han '이지연' go lien che; go cach (gioi han B48b) khong che",
+      _che(["이지연"], "이지연 대리, 저는 이 지연입니다") == "[ten] 대리, 저는 이 지연입니다")
+check("T4: ten Han dinh chu truoc '팀장김철수' van che", _che(["김철수"], "팀장김철수 확인") == "팀장[ten] 확인")
+check("T4: ten dang ky co ',' tach dung tu", _che(["Nguyễn, Văn Hùng"], "Nguyễn Văn Hùng noi") == "[ten] noi")
+
+# 7g-4. hieu nang: 300 ten Han + 300 ten La-tinh, o 5.000 ky tu kieu xau
+_rg = random.Random(11)
+_sy = "김이박최정강조윤장임지원수철민준영현우서연"
+_nm = ["".join(_rg.choice(_sy) for _ in range(3)) for _ in range(300)] + \
+      ["%s %s %s" % (_rg.choice(HO), _rg.choice(DEM), _rg.choice(TEN)) for _ in range(300)]
+_a = _time.time()
+_ct = bc.CheTen(_nm)
+for _s in (("이 지 원 수 철 " * 1000)[:5000], "이" + " \t" * 2500 + "x", "a." * 2499 + "@b", "a@" + "b-" * 2499 + "!",
+           ("a.b@c." * 900)[:5000], "@" * 5000, "ù." * 2499 + "@ù"):
+    _ct(_s)
+_dt = _time.time() - _a
+check("T4: 600 ten x 7 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)
