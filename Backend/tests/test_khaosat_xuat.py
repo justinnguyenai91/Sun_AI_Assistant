@@ -255,6 +255,40 @@ _la = bc.ten_file(ROWS + [dict(_x[0], round_id="9")])
 check("nhieu vong co id khong phai int -> nhieu-vong-<gio VN> (%s)" % _la,
       re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _la) is not None)
 check("LIST_SEP chi dinh nghia o db", bc.db.LIST_SEP == "," and not hasattr(bc, "LIST_SEP"))
+# B48c kiem thu doc lap: ten_file nhieu vong — co tinh lam hong
+_R = lambda i, nm="vong-x": {"round_id": i, "round_name": nm}  # noqa: E731
+_ok = lambda s: isinstance(s, str) and s.endswith(".md") and "/" not in s and "\\" not in s and len(s.encode()) <= 255  # noqa: E731,E501
+check("B48c: 1 vong lap nhieu lan -> ten vong, khong nhieu-vong (%s)" % bc.ten_file([_R(5, "vong-5")] * 10),
+      bc.ten_file([_R(5, "vong-5")] * 10) == "vong-5.md")
+check("B48c: id trung + id khac -> moi id mot lan (%s)" % bc.ten_file([_R(3), _R(3), _R(2)]),
+      bc.ten_file([_R(3), _R(3), _R(2)]) == "nhieu-vong-2-3.md")
+_t = bc.ten_file([_R(None), _R(2)])
+check("B48c: id None + int -> gio VN (%s)" % _t, re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _t) is not None)
+_t = bc.ten_file([_R(False), _R(2)])
+check("B48c: id bool + int -> gio VN (%s)" % _t, re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _t) is not None)
+_t = bc.ten_file([_R(-1), _R(2)])
+check("B48c: id am -> ten an toan, khac 1 vong (%s)" % _t, _ok(_t) and _t.startswith("nhieu-vong-"))
+_t = bc.ten_file([_R(1.0), _R(2)])
+check("B48c: id float -> gio VN (%s)" % _t, re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _t) is not None)
+check("B48c: rows rong -> vong-rong.md", bc.ten_file([]) == "vong-rong.md")
+# /xuat.json khong round_id tra MOI vong: so vong lon dan theo thoi gian -> ten file khong duoc vuot 255 byte
+_t = bc.ten_file([_R(i) for i in range(1, 120)])
+check("B48c: 119 vong -> ten file <= 255 byte (dai %d)" % len(_t), _ok(_t))
+t = tempfile.mkdtemp()
+try:
+    js = os.path.join(t, "nhieu.json")
+    with open(js, "w", encoding="utf-8") as f:
+        json.dump({"rows": [dict(ROWS[0], round_id=i) for i in range(1, 120)]}, f, ensure_ascii=False)
+    _o = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(_o):
+            rc = bc.main(["--json", js, "--ra", os.path.join(t, "ra")])
+        _e = None
+    except Exception as ex:  # noqa: BLE001
+        rc, _e = None, ex
+    check("B48c: CLI xuat 119 vong ghi duoc file (rc=%s, loi=%r)" % (rc, _e), rc == 0 and _e is None)
+finally:
+    shutil.rmtree(t)
 t = tempfile.mkdtemp()
 try:
     js = os.path.join(t, "x.json")
