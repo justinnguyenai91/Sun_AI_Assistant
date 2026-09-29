@@ -248,7 +248,13 @@ check("rows rong khong loi", "Số người đã vào: **0**" in bc.tao_bao_cao(
 check("ten file theo round_name", bc.ten_file(ROWS) == "vong-1.md")
 check("round_name co dau -> vong-<id>", bc.ten_file(_x) == "vong-9.md")
 check("round_name '../x' -> vong-<id>", bc.ten_file([dict(_x[0], round_name="../x")]) == "vong-9.md")
-check("nhieu vong", bc.ten_file(ROWS + _x) == "nhieu-vong.md")
+check("nhieu vong -> nhieu-vong-<id tang dan>", bc.ten_file(ROWS + _x) == "nhieu-vong-2-9.md")
+check("nhieu vong nguoc thu tu, id lap -> nhieu-vong-1-9.md",
+      bc.ten_file(_x + [dict(ROWS[0], round_id=1)] + _x) == "nhieu-vong-1-9.md")
+_la = bc.ten_file(ROWS + [dict(_x[0], round_id="9")])
+check("nhieu vong co id khong phai int -> nhieu-vong-<gio VN> (%s)" % _la,
+      re.fullmatch(r"nhieu-vong-\d{8}-\d{4}\.md", _la) is not None)
+check("LIST_SEP chi dinh nghia o db", bc.db.LIST_SEP == "," and not hasattr(bc, "LIST_SEP"))
 t = tempfile.mkdtemp()
 try:
     js = os.path.join(t, "x.json")

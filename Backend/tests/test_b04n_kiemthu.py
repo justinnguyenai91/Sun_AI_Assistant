@@ -6,9 +6,9 @@
 (n4) RETURN am thieu phieu (i_gr_plan_id NULL) -> khong dem.   (n5) RETURN duong / bang 0 -> khong dem.
 (n6) RETURN am HIDDEN -> dem (dong song); so le (double) cong dung.   (n7) ma ADJUST am -> khong dem.
 (n8) nam UTC 2023-12-31 17:00 = 01/01/2024 VN -> truoc moc.   (n9) core giu nguyen so MES (qty am), --check sach.
-(n10) RETURN am process_time NULL -> ghi nhan (khong o bucket nao).
+(n10) RETURN am process_time NULL -> khong o bucket theo moc, dem rieng khong_ngay = (1, -17) (B04o).
 (n11) DJVN: RETURN am 2024 bi moc go-live cat -> khong dem va khong o core; RETURN am sau go-live -> am_sau_moc.
-(n12) bang lich su khong co dong RETURN am -> (0, 0.0) ca hai, khong loi.
+(n12) bang lich su khong co dong RETURN am -> (0, 0.0) ca ba, khong loi.
 
 Chay:  python tests/test_b04n_kiemthu.py   (tu thu muc Backend). Khong goi Groq / MES.
 Container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp xoa qua dung bien do.
@@ -79,8 +79,10 @@ def docker_part():
         st = {}
         e = move_errs(db, "FAC01", st)
         mr = st.get("move_rt") or {}
-        check("(n12) bang rong: rc=%s --check sach %s, dau_trien_khai/am_sau_moc = (0, 0.0) %s" % (rc, e, mr),
-              rc == 0 and e == [] and mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (0, 0.0))
+        check("(n12) bang rong: rc=%s --check sach %s, dau_trien_khai/am_sau_moc/khong_ngay = (0, 0.0) %s"
+              % (rc, e, mr),
+              rc == 0 and e == [] and mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (0, 0.0)
+              and mr.get("khong_ngay") == (0, 0.0))
 
         r = lambda hid, **kw: rt(db, "FAC01", hid, **kw)  # noqa: E731
         r(1, stock_qty_change=-1, process_time="2024-08-31 16:59:59.999")    # (n1) 23:59:59 VN 31/08 -> truoc
@@ -112,11 +114,8 @@ def docker_part():
         check("(n9) so MES giu nguyen, ngay VN dung %s" % qq,
               qq == ["1|-1|2024-08-31", "2|-2|2024-09-01", "9|-1.5|2024-05-01", "10|-0.25|2024-01-01",
                      "12|-17|<NULL>"])
-        # (n10) chi ghi nhan: dong RETURN am khong ngay khong vao bucket nao
-        tong = (mr.get("dau_trien_khai") or (0, 0))[0] + (mr.get("am_sau_moc") or (0, 0))[0]
-        print("  GHI NHAN (n10) RETURN am process_time NULL: tong hai bucket %d dong (co 5 dong RETURN am song co "
-              "phieu, 1 dong khong ngay) -> dong khong ngay %s" % (tong, "KHONG duoc dem o dau" if tong == 4 else
-                                                                  "duoc dem"))
+        # (n10) B04o: dong RETURN am khong ngay khong roi vao hai bucket theo moc -> dem rieng khong_ngay
+        check("(n10) khong_ngay = (1, -17) %s" % (mr.get("khong_ngay"),), mr.get("khong_ngay") == (1, -17.0))
 
         # dot bien: moc lui ve 2024-09-02 -> dong 2 (01/09 VN) chuyen sang truoc moc (bat loi dung <= / >)
         real = bc.MOVE_RT_DAU_TRIEN_KHAI
@@ -155,8 +154,9 @@ def docker_part():
         mr = st.get("move_rt") or {}
         check("(n11) DJVN --check sach %s" % e, e == [])
         check("(n11) DJVN core chi RT32,33: %s" % ids(DJ, "kind = 'RT'"), ids(DJ, "kind = 'RT'") == "RT32,RT33")
-        check("(n11) DJVN dau_trien_khai (0, 0) va am_sau_moc (1, -3) %s" % mr,
-              mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (1, -3.0))
+        check("(n11) DJVN dau_trien_khai (0, 0), am_sau_moc (1, -3), khong_ngay (0, 0) %s" % mr,
+              mr.get("dau_trien_khai") == (0, 0.0) and mr.get("am_sau_moc") == (1, -3.0)
+              and mr.get("khong_ngay") == (0, 0.0))
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

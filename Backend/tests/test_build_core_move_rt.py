@@ -117,7 +117,8 @@ def docker_part():
         check("(r1) RETURN tren phieu mua -> purchase, nhan NULL %s" % m6, m6 == ["purchase|D020001|<NULL>|PT60"])
         check("(r1) dem RT %s" % (st.get("move_rt"),),
               st.get("move_rt") == {"no_plan": 1, "not_return_type": 4, "cancel": 2, "dup": 1,
-                                    "dau_trien_khai": (1, -3), "am_sau_moc": (1, -5)})
+                                    "dau_trien_khai": (1, -3), "am_sau_moc": (1, -5),
+                                    "khong_ngay": (0, 0.0)})
         check("(r1) move_by_kind RT 8 %s" % (st.get("move_by_kind"),), (st.get("move_by_kind") or {}).get("RT") == 8)
         check("(r1) nguon so luong RT %s" % (st.get("move_qty_source"),),
               (st.get("move_qty_source") or {}).get("RT") == {"adj_history": 8})

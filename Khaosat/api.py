@@ -119,7 +119,6 @@ DIST_MAC_DINH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 RATE_MAC_DINH = 300
 MAX_TEXT = 2000
 MAX_NAME = 200
-LIST_SEP = ","
 # Excel/LibreOffice coi o bat dau bang cac ky tu nay la cong thuc -> "=HYPERLINK(...)" go vao o chu thanh link doc
 _CONG_THUC = ("=", "+", "-", "@", "\t", "\r")
 _DAO_CHIEU = dict.fromkeys(map(ord, "‭‮"))
@@ -304,7 +303,7 @@ def kiem_gia_tri(q, value, need3_ids):
         la = [v for v in value if not isinstance(v, str) or v not in need3_ids]
         if la:
             raise ValueError("pick3 co cau khong hien voi nguoi nay: %s" % la)
-        return None, LIST_SEP.join(value)
+        return None, db.LIST_SEP.join(value)
     if q.get("multi"):
         if not isinstance(value, list) or not value:
             raise ValueError("cau chon nhieu can danh sach khong rong")
@@ -313,7 +312,7 @@ def kiem_gia_tri(q, value, need3_ids):
         la = [v for v in value if not isinstance(v, str) or v not in opts]
         if la:
             raise ValueError("lua chon la: %s" % la)
-        return None, LIST_SEP.join(value)
+        return None, db.LIST_SEP.join(value)
     if not isinstance(value, str) or value not in opts:
         raise ValueError("lua chon la: %r" % (value,))
     return None, value
@@ -327,7 +326,7 @@ def doc_gia_tri(q, value_num, value_text):
     if t == "scale5":
         return None if value_num is None else int(value_num)
     if t == "pick3" or (t != "text" and q.get("multi")):
-        return value_text.split(LIST_SEP) if value_text else []
+        return value_text.split(db.LIST_SEP) if value_text else []
     return value_text
 
 
@@ -513,7 +512,7 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                 pick = [x for x in ch.questions_for(data, p["job_title"], p["level"], product) if x["type"] == "pick3"]
                 saved = db.lay(conn, p["id"], pick[0]["id"]) if pick else None
                 top3 = (saved or {}).get("value_text") or ""
-                _can(body.item and body.item in top3.split(LIST_SEP), "item khong nam trong 3 cau da chon")
+                _can(body.item and body.item in top3.split(db.LIST_SEP), "item khong nam trong 3 cau da chon")
             else:
                 _can(body.item == "", "cau nay khong co item")
             need3 = _need3_da_hien(p, product) if q.get("type") == "pick3" else set()
