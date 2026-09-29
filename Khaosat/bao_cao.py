@@ -89,7 +89,8 @@ def _gap_chuoi(s):
     return "".join(_gap(c) for c in s)
 
 
-_TACH_TEN_RX = re.compile(r"[\s\-._]+")
+# ',' de ten dang ky kieu "Nguyễn, Văn Hùng" van tach dung tu
+_TACH_TEN_RX = re.compile(r"[\s\-._,]+")
 # Giua cac tu cua ho ten: cach, gach, cham, gach duoi ("Nguyen-Van-Hung", "nguyen_van_hung")
 _NOI = r"[\s\-._]+"
 # Ho ten ghep khong dau >= 8 ky tu: MOT mau, dau tach tuy chon giua MOI cap tu -> bat ca dang tron cach/lien
@@ -97,9 +98,10 @@ _NOI = r"[\s\-._]+"
 # hon ("Chu Yến" = "chuyen") viet lien se trung tu thuong ("chuyền", "chuyển", "chương"...) -> bat buoc co dau tach
 _LIEN_TOI_THIEU = 8
 _NOI_TUY = r"[\s\-._]*"
-# Ten Han 1 tu: "지원" 2 ky tu go cach se trung cau thuong ("보내지 원인") -> khop lien; tu 3 ky tu ("김철수") cho
-# khoang trang giua ky tu (ho + ten Han hay go cach "김 철수") — xac suat trung cau thuong thap
-_HAN_CACH_TOI_THIEU = 3
+# Ten Han: KHONG cho khoang trang giua ky tu (B48b): ho 이 trung tro tu chu ngu '이' -> ten "이지연" vat qua dau cach
+# se che nham "생산이 지연되었습니다". Chi cho khoang trang (moi loai, ke ca NBSP / U+3000) hoac viet lien o DUNG cho
+# ten dang ky co dau tach ("김 철수" <-> "김철수"). Khong dat bien: "팀장김철수", "김철수입니다" van che.
+_HAN_NOI = r"\s*"
 # Bien chi xet CHU CAI (khong \w): "NguyenVanHung88", "nguyen_van_hung" van che; so / '_' dinh ten khong chan
 _TRUOC = r"(?<![^\W\d_])"
 _SAU = r"(?![^\W\d_])"
@@ -109,11 +111,6 @@ _SAU = r"(?![^\W\d_])"
 _EMAIL_UNI_RX = re.compile(r"(?<![\w.%+\-])[\w.%+\-]+@[^\W\d_][\w-]*(?:\.[^\W\d_][\w-]*)*\.[^\W\d_]{2,}(?![\w-])")
 
 
-def _han(t, cach):
-    # Chu khong ASCII (Han): tuy chon khoang trang giua tung ky tu
-    return r"\s*".join(re.escape(c) for c in t) if cach else re.escape(t)
-
-
 class CheTen:
     """Thay HO TEN DAY DU cua moi nguoi tra loi trong chu tu do bang [ten] (B48/B48b, chu SP chot don gian).
     So khop tren chuoi da bo dau + chu thuong; ten dang ky tach tu theo cach / '-' / '.' / '_'.
@@ -121,15 +118,18 @@ class CheTen:
       MOI cap tu la cach, '-', '.', '_' hoac viet lien ("nguyenvanhung", "Nguyễn VănHùng", "Kim Chulsoo").
       Ngan hon 8: bat buoc co dau tach (viet lien trung am tiet Viet: "Chu Yến" -> "chuyen" = "chuyền").
       Bien chi xet chu cai -> "NguyenVanHung88" van che.
-    - Ten co chu Han, >= 2 tu: khoang trang tuy chon giua moi ky tu ("김 철수" <-> "김철수", "Kim 철수" <-> "kim철수").
+    - Ten co chu Han: khop viet lien, khong dat bien ("팀장김철수", "김철수입니다"); chi o DUNG cho ten dang ky co dau
+      tach moi cho khoang trang (moi loai) hoac viet lien ("김 철수" <-> "김철수", "Kim 철수" <-> "kim철수").
     - Ten dang ky 1 tu (>= 2 ky tu): che dung tu do, chi khi chu dau trong van ban khong viet thuong (viet hoa, hoac
-      chu Han). Ten Han 1 tu: 2 ky tu khop lien; >= 3 ky tu cho khoang trang giua ky tu.
+      chu Han).
     Gioi han chap nhan (lot, co y — che mot phan ten la nguon che nham "an toan", "hoan thanh", "chuyen"...):
       - go rieng ten goi ("Hùng", "철수"), ho + ten dem;
       - ten dem viet tat ("Nguyen V. Hung");
       - ho ten dao thu tu ("Hùng Nguyễn Văn");
       - ky tu vo hinh chen giua ten (U+200B...);
-      - ten co dau nhay ("Nguyễn Văn Hùng's", "O'Brien" go "OBrien").
+      - ten co dau nhay ("Nguyễn Văn Hùng's", "O'Brien" go "OBrien");
+      - ho ten Han go khoang trang khac luc dang ky (dang ky "김철수", go "김 철수") — cho khoang trang giua moi ky tu
+        se vat qua tro tu "이" va che nham cau thuong.
     Chap nhan vi bao cao chi chu SP doc va trich dan da ghi vai tro + cap thay cho ten."""
 
     def __init__(self, names):
@@ -142,9 +142,9 @@ class CheTen:
             ghep = "".join(toks)
             ascii_ = ghep.isascii()
             if len(toks) == 1:
-                pat = re.escape(ghep) if ascii_ else _han(ghep, len(ghep) >= _HAN_CACH_TOI_THIEU)
+                pat = re.escape(ghep)
             elif not ascii_:
-                pat = _han(ghep, True)
+                pat = _HAN_NOI.join(re.escape(t) for t in toks)
             else:
                 noi = _NOI_TUY if len(ghep) >= _LIEN_TOI_THIEU else _NOI
                 pat = noi.join(re.escape(t) for t in toks)
@@ -349,7 +349,8 @@ def tao_bao_cao(rows, data, doc, luc=None):
     L.append("- Người chọn cả hai nhà máy (TMS,DJVN) được đếm vào cả hai cột nhà máy.")
     L.append("- Trích dẫn chỉ ghi vai trò và cấp; họ tên đầy đủ của người trả lời (kể cả tự gõ vào ô chữ) thay bằng %s"
              ", email / số điện thoại đã che. Giới hạn chấp nhận — KHÔNG che: tên gọi riêng / họ + tên đệm,"
-             " tên đệm viết tắt (\"Nguyen V. Hung\"), họ tên đảo thứ tự, họ tên chen ký tự vô hình, tên có dấu nháy."
+             " tên đệm viết tắt (\"Nguyen V. Hung\"), họ tên đảo thứ tự, họ tên chen ký tự vô hình, tên có dấu nháy,"
+             " họ tên Hàn gõ khoảng trắng khác lúc đăng ký (đăng ký viết liền, gõ có dấu cách)."
              % DAU_TEN)
     if it:
         L.append("")
