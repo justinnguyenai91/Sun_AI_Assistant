@@ -17,6 +17,8 @@ Du lieu (tren nen _sun_core_base.start: line 1 / process 10 / tram 100 / vat tu 
   B40a canh xuat kho (po_nhan_vat_tu / line_nhan_vat_tu): xem seed_move_tms / seed_move_djvn (trung id ke hoach, dong
   xuat, PO, chuyen). Dot bien: n_rows + 1, dong lap, ca khac NULL, shift_defaulted true, first != last, xoa nut vat tu,
   KG_EDGE_SUM bo _KG_PO -> SAI.
+  B40e walk_sql loc ngay / stop_types: mac dinh = chuoi vang (4 bo tham so); tren sun_core: on_date / khoang ngay bo
+  canh ngoai khoang, canh moc NULL van di, nut loai bi chan co trong ket qua nhung khong lan; _check_walk WARNING.
   Dot bien: doi level, level NULL, level o po_quet_tram, n_rows + 1, dong lap, cong lan product + part, xoa nut
   symptom, ca mac dinh o rel loi, po_quet_tram mat ca, first != last, WHERE KG_EDGE_SUM lech SQL -> SAI.
 
@@ -225,6 +227,71 @@ except bc.CoreError:
 _w = bsc.walk_sql("FAC01", "line", 1)
 check("walk_sql: WITH RECURSIVE, 4 buoc, factory o ca hai chieu",
       _w.startswith("WITH RECURSIVE") and "w.d < 4" in _w and _w.count("e.factory = 'FAC01'") == 2)
+# B40e: khong truyen tham so moi -> SQL giong het tung byte ban truoc (chuoi vang chup tu sun/job 4990745)
+_GOLD = ("WITH RECURSIVE w(t, i, d) AS (SELECT '{t}'::text, ({i})::bigint, 0 UNION SELECT n.t, n.i, w.d + 1 FROM w "
+         "CROSS JOIN LATERAL (SELECT e.dst_type AS t, e.dst_id AS i FROM \"core\".kg_edge e WHERE e.factory = '{f}' AND "
+         "e.src_type = w.t AND e.src_id = w.i UNION ALL SELECT e.src_type, e.src_id FROM \"core\".kg_edge e WHERE "
+         "e.factory = '{f}' AND e.dst_type = w.t AND e.dst_id = w.i) n WHERE w.d < {s}) SELECT DISTINCT t || ':' || i "
+         "FROM w")
+for _a, _k, _g in ((("FAC01", "line", 1), {}, dict(t="line", i=1, f="FAC01", s=4)),
+                   (("DJVN1", "po", 500), dict(steps=1), dict(t="po", i=500, f="DJVN1", s=1)),
+                   (("FAC01", "material", -9223372036854775808), dict(steps=0),
+                    dict(t="material", i=-9223372036854775808, f="FAC01", s=0)),
+                   (("DJVN1", "work_station", "42"), dict(steps=10), dict(t="work_station", i=42, f="DJVN1", s=10))):
+    _k0 = dict(_k, on_date=None, date_from=None, date_to=None, stop_types=None)
+    check("B40e walk_sql%r %r mac dinh = chuoi vang (ke ca truyen None tuong minh)" % (_a, _k),
+          bsc.walk_sql(*_a, **_k) == _GOLD.format(**_g) == bsc.walk_sql(*_a, **_k0))
+import datetime as _dt  # noqa: E402
+_wd = bsc.walk_sql("FAC01", "line", 1, on_date=_dt.date(2026, 9, 18))
+_EDGE_D = (" AND (e.first_date IS NULL OR e.first_date <= DATE '2026-09-18') AND (e.last_date IS NULL OR "
+           "e.last_date >= DATE '2026-09-18')")
+check("B40e on_date: dieu kien ngay o CA HAI nhanh UNION ALL, NULL di qua",
+      _wd.count(_EDGE_D) == 2 and _wd.replace(_EDGE_D, "") == _GOLD.format(t="line", i=1, f="FAC01", s=4))
+_wr = bsc.walk_sql("FAC01", "line", 1, date_from=_dt.date(2026, 7, 1), date_to=_dt.date(2026, 8, 29))
+check("B40e date_from/date_to: first_date <= date_to, last_date >= date_from",
+      _wr.count("e.first_date <= DATE '2026-08-29') AND (e.last_date IS NULL OR e.last_date >= DATE '2026-07-01')") == 2)
+_ws = bsc.walk_sql("FAC01", "line", 1, stop_types=["material", "line", "material"])
+check("B40e stop_types: nut dau luon lan, loai sap xep + bo trung, chi o phan de quy",
+      _ws == _GOLD.format(t="line", i=1, f="FAC01", s=4).replace(
+          "WHERE w.d < 4)", "WHERE w.d < 4 AND (w.d = 0 OR w.t NOT IN ('line', 'material')))")
+      and bsc.walk_sql("FAC01", "line", 1, stop_types=("line", "material")) == _ws)
+check("B40e KG_WALK_WARN_MS = 500 < KG_WALK_MAX_MS", bsc.KG_WALK_WARN_MS == 500 and bsc.KG_WALK_WARN_MS < bsc.KG_WALK_MAX_MS)
+
+
+class _Grab(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.recs = []
+
+    def emit(self, record):
+        self.recs.append(record)
+
+
+def _walk_with_ms(ms):
+    """_check_walk voi _psql / _reader gia (khong Postgres): moi nha may do ra `ms` -> (errs, cac WARNING)."""
+    p0, r0, lv0, pr0 = bsc._psql, bsc._reader, bsc.log.level, bsc.log.propagate
+    g = _Grab()
+    bsc.log.addHandler(g)
+    bsc.log.setLevel(logging.DEBUG)
+    # ban ghi da qua muc cua logger con van toi handler cua root bat ke muc root -> tat de khong in ra
+    bsc.log.propagate = False
+    try:
+        bsc._psql = lambda sql, *a, **k: ["line|4"]
+        bsc._reader = lambda sql, what: ("12" if sql.startswith("SELECT count(*)") else
+                                         "Planning Time: 0.1 ms\nExecution Time: %.3f ms" % ms)
+        errs = bsc._check_walk({})
+    finally:
+        bsc._psql, bsc._reader = p0, r0
+        bsc.log.removeHandler(g)
+        bsc.log.setLevel(lv0)
+        bsc.log.propagate = pr0
+    return errs, [r.getMessage() for r in g.recs if r.levelno == logging.WARNING]
+
+
+for _ms, _nw, _ne in ((499.9, 0, 0), (500.0, 2, 0), (999.9, 2, 0), (1000.0, 0, 2)):
+    _e, _wn = _walk_with_ms(_ms)
+    check("B40e _check_walk %.1f ms -> %d WARNING, %d loi (%s | %s)" % (_ms, _nw, _ne, _wn, _e),
+          len(_wn) == _nw and len(_e) == _ne and all("nguong canh bao" in x for x in _wn))
 
 # B38: canh loi them hien tuong 70 / 71 (tram 100), vat tu 41 (cong doan 10) -> NCC 60 o buoc 4
 TMS_WALK = {"line:1", "part:1", "process:10", "po:500", "group:1", "line:2", "work_station:100", "material:40", "team:1",
@@ -973,6 +1040,57 @@ def docker_part():
             rc, out, err = H.reader(bsc.walk_sql(fac, "po", 500, steps=1))
             check("%s 1 buoc tu po:500 qua po_quet_tram / po_co_loi %s %s" % (fac, out.splitlines(), err),
                   rc == 0 and set(out.splitlines()) == want)
+        # ---- B40e: loc ngay / chan loai nut (sun_reader tren view core.kg_edge)
+        def walk(*a, **k):
+            rc, out, err = H.reader(bsc.walk_sql(*a, **k))
+            return set(out.splitlines()) if rc == 0 else {"LOI " + err}
+        D17, D18 = _dt.date(2026, 9, 17), _dt.date(2026, 9, 18)
+        # PO 500 TMS: tren line / lam model 15/09..20/09; quet tram 100 17 + 18/09, tram 101 17/09; loi cong doan 10
+        # 17/09; line_dung chuyen 1 + 2 17/09; nhan vat tu 41 17 + 18/09
+        _got = walk("FAC01", "po", 500, steps=1, on_date=D18)
+        check("B40e FAC01 po:500 1 buoc on_date 18/09: bo canh chi co 17/09 (tram 101, cong doan 10, chuyen 2) %s"
+              % sorted(_got), _got == {"po:500", "line:1", "material:40", "work_station:100", "material:41"})
+        _got = walk("FAC01", "po", 500, steps=1, on_date=D17)
+        check("B40e FAC01 po:500 on_date 17/09 = khong loc (moi canh cham 17/09) %s" % sorted(_got),
+              _got == walk("FAC01", "po", 500, steps=1))
+        _got = walk("FAC01", "po", 500, steps=1, date_from=_dt.date(2026, 9, 19), date_to=_dt.date(2026, 9, 30))
+        check("B40e FAC01 po:500 19/09..30/09: chi canh PO keo toi 20/09 %s" % sorted(_got),
+              _got == {"po:500", "line:1", "material:40"})
+        _got = walk("FAC01", "po", 500, steps=1, on_date=_dt.date(2026, 9, 21))
+        check("B40e FAC01 po:500 on_date 21/09: khong canh nao, chi nut dau %s" % sorted(_got), _got == {"po:500"})
+        # bom_con 42 -> 43 first/last NULL van di; 40 -> 42 first 05/10/2025 thi khong (ngay 2020)
+        _got = walk("FAC01", "material", 42, steps=1, on_date=_dt.date(2020, 1, 1))
+        check("B40e FAC01 material:42 on_date 2020: canh first_date NULL van di, canh bat dau sau thi khong %s"
+              % sorted(_got), _got == {"material:42", "material:43"})
+        # canh cay 'chua' last_date NULL (con hieu luc) van di o ngay xa ve sau; canh su kien PO thi khong
+        _got = walk("FAC01", "line", 1, steps=1, on_date=_dt.date(2030, 1, 1))
+        check("B40e FAC01 line:1 on_date 2030: canh cay last NULL van di, canh su kien khong %s" % sorted(_got),
+              "part:1" in _got and "process:10" in _got and "po:500" not in _got and "material:41" not in _got)
+        _got = walk("DJVN1", "po", 500, steps=1, on_date=D17)
+        check("B40e DJVN1 po:500 on_date 17/09: khong lan sang canh TMS %s" % sorted(_got),
+              _got == {"po:500", "line:1", "material:40", "work_station:100", "work_station:105"})
+        # stop_types material: nut vat tu van co trong ket qua nhung khong lan -> NCC 60 (chi noi qua vat tu 41) va
+        # vat tu 43 (chi qua bom 42 -> 43) mat; nut dau la vat tu van lan
+        _full = walk("FAC01", "line", 1)
+        _got = walk("FAC01", "line", 1, stop_types=("material",))
+        check("B40e FAC01 line:1 4 buoc stop material: con material:40/41/42, mat partner:60 + material:43, la tap con "
+              "%s" % sorted(_full - _got),
+              _full == TMS_WALK and _got < _full and {"material:40", "material:41", "material:42"} <= _got
+              and not {"partner:60", "material:43"} & _got)
+        _got = walk("FAC01", "material", 41, steps=1, stop_types=("material",))
+        check("B40e nut dau thuoc loai bi chan van lan %s" % sorted(_got),
+              _got == walk("FAC01", "material", 41, steps=1) and "partner:60" in _got and len(_got) > 1)
+        # 2 buoc = nut dau + ke cua no + ke cua moi ke KHONG phai vat tu (vat tu toi o buoc 1 khong lan)
+        _n1 = walk("FAC01", "material", 42, steps=1)
+        _want = set(_n1)
+        for x in _n1:
+            if not x.startswith("material:"):
+                _t, _i = x.split(":")
+                _want |= walk("FAC01", _t, int(_i), steps=1)
+        _got = walk("FAC01", "material", 42, steps=2, stop_types=("material",))
+        check("B40e material:42 2 buoc stop material (bom 40, 43 khong lan) = ke + ke cua ke khong phai vat tu: "
+              "thieu %s, thua %s" % (sorted(_want - _got), sorted(_got - _want)),
+              _got == _want and _got < walk("FAC01", "material", 42, steps=2))
         rc, out, err = H.reader("SELECT string_agg(factory || ':' || count || ':' || s, ',' ORDER BY factory) FROM "
                                 "(SELECT factory, count(*), sum(n_rows) AS s FROM core.kg_edge WHERE rel = 'po_quet_tram' "
                                 "GROUP BY factory) x")

@@ -17,6 +17,8 @@ DJVN: ke hoach 2000 (40, line 1, PO 500): 9000 31/05 (truoc moc, cat); 9001 NULL
 Dot bien (sql_dir tam, chep tu app/dw/sql): MA GI line_id lay nham i_prod_order_id; MB n4 bo dieu kien nha may PO;
 MC GI ngay du phong khong +7 gio (core_80 lech MOVE_SOURCE); MD n4 bo dieu kien chuyen noi duoc -> --check phai SAI.
 (Vat tu mo coi khong seed: core_80 da bao material_code NULL la SAI tu truoc B40a.)
+B40e: tinh lai xuat kho khong doc fact_production_order cua core — sua tay bang do (doi po_id 500, 510) thi tap canh
+tinh lai khong doi.
 Chay: python tests/test_build_core_kg_b40a_tester.py (tu Backend). Khong goi Groq / MES.
 """
 import io
@@ -165,6 +167,23 @@ def docker_part():
               and st.get("kg_edges", {}).get("po|po_nhan_vat_tu|material") == 5
               and st.get("kg_edges_src", {}).get("po|po_nhan_vat_tu|material") == 5
               and st.get("kg_edges_src", {}).get("line|line_nhan_vat_tu|material") == 5)
+        # B40e: tinh lai xuat kho lay tap PO tu raw (fact_filter cua PO), khong doc fact_production_order cua core ->
+        # sua tay bang PO cua core khong doi tap tinh lai (truoc B40e: doi po_id 500 thi canh PO 500 mat khoi tinh lai)
+        for fac in ("FAC01", "DJVN1"):
+            check("B40e %s _kg_move_src_sql khong nhac fact_production_order" % fac,
+                  "fact_production_order" not in bc._kg_move_src_sql(fac)
+                  and "public.t_md_production_order o WHERE " + bc.fact_filter("fact_production_order", fac)
+                  in bc._kg_move_src_sql(fac))
+        # chon rels thi nhanh dau khong dat ten cot (st, si...) -> doc ca dong dang text
+        src = "SELECT x::text FROM (%s) x" % bc._kg_edge_src_sql("FAC01", bc.KG_REL_MOVE)
+        before = sorted(q(src))
+        q("UPDATE mes_core.fact_production_order SET po_id = po_id + 100000 WHERE po_id IN (500, 510)")
+        after = sorted(q(src))
+        q("UPDATE mes_core.fact_production_order SET po_id = po_id - 100000 WHERE po_id IN (100500, 100510)")
+        check("B40e sua tay mes_core.fact_production_order (PO 500, 510) -> tap tinh lai xuat kho khong doi (%d canh, "
+              "co PO 500 + 510)" % len(before),
+              before == after and len(before) == 10 and any(x.startswith("(po,500,") for x in before)
+              and any(x.startswith("(po,510,") for x in before))
         km = st.get("kg_move") or {}
         check("TMS kg_move: xuat ban 2 (9030, 9040 o ca hai bang), PO khac nha may 1, PO DELETED 1, "
               "chuyen mo coi 1 %s" % km,

@@ -26,6 +26,7 @@ nao truoc do thi view cu van doc duoc, schema tam de lai se duoc don o lan dung 
 Doc lap voi app.settings (giong load_raw / build_core).
 """
 import argparse
+import datetime
 import logging
 import math
 import numbers
@@ -58,6 +59,9 @@ APP_PREFIX = "sun_build_sun_core_"
 # giay nen mot lan di graph phai duoi 1 giay ngay ca tu nut nhieu canh nhat
 KG_WALK_STEPS = 4
 KG_WALK_MAX_MS = 1000.0
+# B40e: nua nguong van con cho du tru; cham toi day la graph dang day dan (nhieu canh su kien moi ngay) -> bao som
+# bang WARNING de kip loc ngay / chan loai nut truoc khi --check bat dau SAI
+KG_WALK_WARN_MS = 500.0
 # Tran so buoc walk_sql nhan: cao hon nhieu KG_WALK_STEPS (test di 10 buoc qua vong BOM) nhung chan so khong lo lam
 # cau WITH RECURSIVE chay toi statement_timeout
 KG_WALK_MAX_STEPS = 50
@@ -312,11 +316,34 @@ def _node_id(v) -> int:
     return n
 
 
-def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_STEPS) -> str:
+def _shown(v) -> str:
+    # repr() cua doi tuong la co the nem loi bat ky -> thong bao loi khong duoc tu no lam hong (nhu _node_id)
+    try:
+        return repr(v)[:80]
+    except Exception:  # noqa: BLE001
+        return "<%s>" % type(v).__name__
+
+
+def _walk_date(v, name: str) -> datetime.date:
+    """Ngay loc cua walk_sql: CHI dung kieu datetime.date. datetime la lop con cua date (isinstance van dung) nhung
+    mang gio -> cat ve ngay la doan y nguoi goi; str thi phai tu parse. Lop con khac cung khong: isoformat() cua no
+    di thang vao SQL, ghi de duoc thanh chuoi bat ky."""
+    if type(v) is not datetime.date:
+        raise CoreError("%s phai la datetime.date: %s" % (name, _shown(v)))
+    return v
+
+
+def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_STEPS, *, on_date=None, date_from=None,
+             date_to=None, stop_types=None) -> str:
     """Cac nut (node_type:node_id) di toi duoc tu mot nut trong `steps` buoc theo core.kg_edge, CA HAI chieu, trong MOT
     nha may (ke ca nut dau). UNION (khong ALL) tren (loai, id, buoc): moi nut chi mo rong mot lan moi buoc, vong trong
     graph khong lam no. Moi buoc la hai lan tra index (src_type, src_id) / (dst_type, dst_id); factory la hang so cua
-    nhanh view nen planner bo han nhanh nha may kia."""
+    nhanh view nen planner bo han nhanh nha may kia.
+
+    B40e: on_date (mot ngay) HOAC date_from + date_to (ca hai): chi di canh co [first_date, last_date] giao khoang ngay.
+    Moc NULL = khong gioi han phia do (canh danh muc 'chua' khong last_date, bom_con khong first_date van di duoc).
+    stop_types: nut loai nay van co trong ket qua nhung khong lan tiep (vat tu noi toi hang nghin PO / NCC); nut dau
+    luon lan. Khong truyen gi -> SQL giong het tung byte ban truoc B40e."""
     if factory not in lr.LIVE.values():
         raise CoreError("ma nha may la: %r" % (factory,))
     if not isinstance(node_type, str):
@@ -326,16 +353,45 @@ def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_ST
         raise CoreError("so buoc phai la so nguyen 0..%d: %r" % (KG_WALK_MAX_STEPS, steps))
     node_id = _node_id(node_id)
     f = lr._lit(factory)
+    d0 = d1 = None
+    if on_date is not None:
+        # Hai cach noi ngay cung luc -> khong biet nguoi goi muon cai nao
+        if date_from is not None or date_to is not None:
+            raise CoreError("on_date khong dung chung voi date_from / date_to")
+        d0 = d1 = _walk_date(on_date, "on_date")
+    elif date_from is not None or date_to is not None:
+        # Mot dau khoang bo trong thuong la quen truyen, khong phai "tu dau thoi gian" -> bat truyen du
+        if date_from is None or date_to is None:
+            raise CoreError("can ca date_from lan date_to (%s, %s)" % (_shown(date_from), _shown(date_to)))
+        d0, d1 = _walk_date(date_from, "date_from"), _walk_date(date_to, "date_to")
+        if d0 > d1:
+            raise CoreError("date_from %s sau date_to %s" % (d0, d1))
+    edge = ""
+    if d0 is not None:
+        edge = (" AND (e.first_date IS NULL OR e.first_date <= DATE '%s') AND (e.last_date IS NULL OR e.last_date >= "
+                "DATE '%s')" % (d1.isoformat(), d0.isoformat()))
+    stop = ""
+    if stop_types is not None:
+        # str cung lap duoc (tung ky tu) -> "material" thanh m, a, t... ; chi nhan tuple / list / set
+        if not isinstance(stop_types, (tuple, list, set, frozenset)) or not stop_types:
+            raise CoreError("stop_types phai la tuple/list loai nut, khong rong: %s" % _shown(stop_types))
+        # type is str: lop con cua str ghi de __eq__ thi `in KG_NODE_TYPES` dung voi gia tri bat ky
+        bad = [x for x in stop_types if type(x) is not str or x not in bc.KG_NODE_TYPES]
+        if bad:
+            raise CoreError("stop_types co loai nut la: %s (hop le: %s)" % (", ".join(_shown(x) for x in bad),
+                                                                            ", ".join(bc.KG_NODE_TYPES)))
+        # sorted: cung tap loai -> cung chuoi SQL (set khong co thu tu)
+        stop = " AND (w.d = 0 OR w.t NOT IN (%s))" % ", ".join(lr._lit(x) for x in sorted(set(stop_types)))
     # Ngoac quanh so: `::` lien ket chat hon dau tru mot ngoi, -9223372036854775808::bigint la -(9223372036854775808::bigint)
     # -> tran bigint o dung gia tri nho nhat
     return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, ({i})::bigint, 0 UNION "
             "SELECT n.t, n.i, w.d + 1 FROM w CROSS JOIN LATERAL ("
             "SELECT e.dst_type AS t, e.dst_id AS i FROM {v}.kg_edge e WHERE e.factory = {f} AND e.src_type = w.t "
-            "AND e.src_id = w.i UNION ALL "
+            "AND e.src_id = w.i{g} UNION ALL "
             "SELECT e.src_type, e.src_id FROM {v}.kg_edge e WHERE e.factory = {f} AND e.dst_type = w.t "
-            "AND e.dst_id = w.i) n WHERE w.d < {s}) "
+            "AND e.dst_id = w.i{g}) n WHERE w.d < {s}{p}) "
             "SELECT DISTINCT t || ':' || i FROM w"
-            .format(t=lr._lit(node_type), i=int(node_id), v=_q(VIEW), f=f, s=int(steps)))
+            .format(t=lr._lit(node_type), i=int(node_id), v=_q(VIEW), f=f, s=int(steps), g=edge, p=stop))
 
 
 def _reader(sql: str, what: str) -> str:
@@ -377,6 +433,10 @@ def _check_walk(stats) -> list:
         log.info("%s: di %d buoc tu %s:%s (nut nhieu canh nhat) -> %d nut, %.1f ms", fac, KG_WALK_STEPS, t, i, n, ms)
         if ms >= KG_WALK_MAX_MS:
             errs.append("di %d buoc tu %s %s:%s mat %.1f ms >= %.0f ms" % (KG_WALK_STEPS, fac, t, i, ms, KG_WALK_MAX_MS))
+        elif ms >= KG_WALK_WARN_MS:
+            # Chua SAI: chi bao som de kip loc ngay / stop_types truoc khi cham KG_WALK_MAX_MS
+            log.warning("%s: di %d buoc tu %s:%s mat %.1f ms >= %.0f ms (nguong canh bao, SAI tu %.0f ms)", fac,
+                        KG_WALK_STEPS, t, i, ms, KG_WALK_WARN_MS, KG_WALK_MAX_MS)
     stats["kg_walk"] = out
     return errs
 

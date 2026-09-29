@@ -7,6 +7,8 @@ Nhom ca:
   * dot bien tay tren mes_core (--check phai SAI);
   * dot bien core_98_kg.sql (ban sao trong mkdtemp, build_db(sql_dir=...)) -> --check phai SAI;
   * walk_sql: vong BOM khong treo, khong nhay nha may, 0 buoc, chuoi loai nut co dau nhay.
+  * B40e walk_sql loc ngay / stop_types: ngay str / datetime / int / bool / lop con date, date_from > date_to, thieu
+    mot dau khoang, on_date cung date_*, loai nut la / co dau nhay / chuoi tran / rong -> CoreError.
   * B36 moc thoi gian: valid_from rac ('abc', '2026-02-30', '46083') dung xong ra NULL; dot bien tay (PO mat ngay,
     dao first/last, doi time_kind, gan last cho canh cay con RUNNING) va dot bien SQL (PO chi ngay ke hoach, cay chi
     ngay cha, bom max thay min, bo dieu kien u > i) -> SAI; rel moi chua khai KG_REL_TIME -> SAI.
@@ -192,6 +194,62 @@ for label, s, want in (("5000 so 0 + '1'", "0" * 5000 + "1", 1), ("'-' + 5000 so
 class _ReprHong:
     def __repr__(self):
         raise RuntimeError("repr hong")
+
+
+# ---- B40e: tham so loc ngay / stop_types sai kieu -> CoreError (khong TypeError, khong chen vao SQL)
+import datetime as _dt  # noqa: E402
+
+
+class _DateGhiDe(_dt.date):
+    def isoformat(self):
+        return "2026-01-01' OR '1'='1"
+
+
+_D = _dt.date(2026, 9, 18)
+_BAD_WALK = (
+    ("on_date str", dict(on_date="2026-09-18")),
+    ("on_date datetime", dict(on_date=_dt.datetime(2026, 9, 18, 8, 0))),
+    ("on_date int", dict(on_date=20260918)),
+    ("on_date bool", dict(on_date=True)),
+    ("on_date False", dict(on_date=False)),
+    ("on_date lop con date ghi de isoformat", dict(on_date=_DateGhiDe(2026, 9, 18))),
+    ("on_date repr nem loi", dict(on_date=_ReprHong())),
+    ("date_from str", dict(date_from="2026-09-01", date_to=_D)),
+    ("date_to datetime", dict(date_from=_D, date_to=_dt.datetime(2026, 9, 30))),
+    ("date_from int", dict(date_from=1, date_to=_D)),
+    ("date_to bool", dict(date_from=_D, date_to=True)),
+    ("date_from > date_to", dict(date_from=_dt.date(2026, 9, 19), date_to=_D)),
+    ("chi date_from", dict(date_from=_D)),
+    ("chi date_to", dict(date_to=_D)),
+    ("on_date cung date_from", dict(on_date=_D, date_from=_D, date_to=_D)),
+    ("on_date cung date_to", dict(on_date=_D, date_to=_D)),
+    ("stop_types loai la", dict(stop_types=("materiel",))),
+    ("stop_types co dau nhay", dict(stop_types=("material') OR ('1'='1",))),
+    ("stop_types chuoi tran (lap tung ky tu)", dict(stop_types="material")),
+    ("stop_types rong", dict(stop_types=())),
+    ("stop_types so", dict(stop_types=(1,))),
+    ("stop_types None trong tuple", dict(stop_types=(None,))),
+    ("stop_types dict", dict(stop_types={"material": 1})),
+    ("stop_types phan tu repr nem loi", dict(stop_types=[_ReprHong()])),
+)
+for name, kw in _BAD_WALK:
+    try:
+        _s = bsc.walk_sql("FAC01", "line", 1, **kw)
+        check("B40e walk_sql tu choi %s (duoc SQL %s)" % (name, _s[-160:]), False)
+    except bc.CoreError:
+        check("B40e walk_sql tu choi %s" % name, True)
+    except Exception as ex:  # noqa: BLE001
+        check("B40e walk_sql tu choi %s bang CoreError (duoc %s)" % (name, type(ex).__name__), False)
+try:
+    bsc.walk_sql("FAC01", "line", 1, 4, _D)
+    check("B40e on_date chi keyword (khong nhan vi tri)", False)
+except TypeError:
+    check("B40e on_date chi keyword (khong nhan vi tri)", True)
+_ok = bsc.walk_sql("FAC01", "line", 1, date_from=_D, date_to=_D)
+check("B40e date_from = date_to nhan, giong on_date", _ok == bsc.walk_sql("FAC01", "line", 1, on_date=_D))
+check("B40e stop_types frozenset / list moi loai nut hop le nhan",
+      all("'%s'" % t in bsc.walk_sql("FAC01", "line", 1, stop_types=[t]) for t in bc.KG_NODE_TYPES)
+      and bsc.walk_sql("FAC01", "line", 1, stop_types=frozenset({"po"})).count("NOT IN ('po')") == 1)
 
 
 class _IntReprHong(int):
