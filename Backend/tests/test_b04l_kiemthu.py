@@ -247,7 +247,7 @@ def part_label_over():
         real = bc._psql
 
         def psql_gr_only(sql, db_):
-            return real(sql.replace("kind IN ('GR', 'RT')) AS gr", "kind = 'GR') AS gr"), db_)
+            return real(sql.replace("kind IN ('GR', 'RT')) AS nhap", "kind = 'GR') AS nhap"), db_)
         bc._psql = psql_gr_only
         try:
             ln_m = over_line(db)
