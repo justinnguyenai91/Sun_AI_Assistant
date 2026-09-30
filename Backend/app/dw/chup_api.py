@@ -31,7 +31,7 @@ import os
 import sys
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 import httpx
 
@@ -54,6 +54,10 @@ EXIT_OK, EXIT_PART, EXIT_CONFIG = 0, 1, 2
 # Ten thu muc chup theo ngay VN cho khop ten log job_dem (113 chay UTC: 01:30 VN Chu nhat = 18:30 UTC Thu bay)
 VN = gio_vn.VN
 MASK = "***"
+# Feature code ngan hon muc nay khong che (xem config)
+MIN_SECRET = 6
+# requestId MES dai hon muc nay thi cat: chi de doi chieu log gateway, khong phai de chua du lieu
+RID_MAX = 80
 
 
 class ChupError(Exception):
@@ -149,17 +153,52 @@ def config(env=None) -> dict:
     prefix = str(env.get("EXTERNAL_API_PREFIX") or "").strip() or PREFIX_DEFAULT
     # Gia tri phai che khi in than loi MES (gateway co the doi lai header): token ca dang co 'Bearer ' lan dang tran
     raw_tok = token[7:].strip() if token.lower().startswith("bearer ") else token
-    secrets = sorted({s for s in (token, raw_tok, headers["Authorization"], feature) if s}, key=len, reverse=True)
+    # Feature code ngan (vd "AB") che vao giua tu thuong ("ABC" -> "***C") lam than loi kho doc ma gan nhu khong phai
+    # bi mat -> bo chuoi < MIN_SECRET; token thi LUON che du ngan (lot token la lo quyen goi MES)
+    must = {s for s in (token, raw_tok, headers["Authorization"]) if s}
+    secrets = sorted(must | ({feature} if len(feature) >= MIN_SECRET else set()), key=len, reverse=True)
     return {"facs": facs, "headers": headers, "prefix": "/" + prefix.strip("/") if prefix.strip("/") else "",
             "secrets": secrets}
 
 
+def _variants(s: str) -> set:
+    """Cac dang token co the xuat hien trong than loi: gateway doi lai URL (query da urlencode, '/' giu hoac khong,
+    dau cach thanh '+') hay nhung header vao JSON ('"' -> '\\"', '/' -> '\\/')."""
+    js = json.dumps(s)[1:-1]
+    return {s, quote(s), quote(s, safe=""), quote_plus(s), js, js.replace("/", "\\/")}
+
+
 def mask(text: str, secrets) -> str:
-    """Che MOI lan xuat hien cua token / feature code; chuoi dai truoc de 'Bearer <tok>' khong con lai nua 'Bearer'."""
+    """Che MOI lan xuat hien cua token / feature code o moi dang (_variants); gop het bien the roi thay chuoi dai
+    truoc: 'Bearer%20<tok>' phai het truoc khi '<tok>' bi thay, khong thi con lai 'Bearer%20***' — va nguoc lai
+    thay '<tok>' truoc se lam vo dang dai hon khong con khop."""
+    pats = set()
     for s in secrets or ():
         if s:
-            text = text.replace(s, MASK)
+            pats |= _variants(s)
+    for p in sorted((p for p in pats if p), key=len, reverse=True):
+        text = text.replace(p, MASK)
     return text
+
+
+def _request_id(body: str, secrets) -> str:
+    """requestId cua MES trong than loi JSON (goc, data, error) — de doi chieu log gateway khi luot hong. `body` da
+    che; che lai gia tri sau khi giai ma JSON (dang '\\u..' khong khop luc che than). Khong phai JSON / khong co /
+    khong phai chuoi-so -> ''."""
+    try:
+        doc = json.loads(body)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(doc, dict):
+        return ""
+    for node in (doc, doc.get("data"), doc.get("error")):
+        if not isinstance(node, dict):
+            continue
+        v = node.get("requestId")
+        # bool la int trong Python; dict / list khong phai ma yeu cau -> bo qua
+        if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip():
+            return mask(str(v), secrets).replace("\n", " ").replace("\r", " ")[:RID_MAX]
+    return ""
 
 
 def rec_key(folder: str, path: str, params, method: str = "GET") -> str:
@@ -208,7 +247,10 @@ def chup_one(client, cfg: dict, yc, d: str, budget: Budget, clock=_utcnow) -> in
             # Than loi co the dai; 401 = token het han (rui ro da biet cua B05). Che TRUOC khi cat 160 ky tu: cat
             # truoc thi token nam vat ngang moc cat khong con khop nguyen chuoi -> nua dau lot vao log
             body = mask(r.text or "", cfg.get("secrets"))
-            raise ChupError("%s: HTTP %d %s" % (where, r.status_code, body[:160].replace("\n", " ")))
+            # requestId hay nam cuoi than (sau message dai) -> lay rieng, khong phu thuoc moc cat
+            rid = _request_id(body, cfg.get("secrets"))
+            raise ChupError("%s: HTTP %d %s%s" % (where, r.status_code, body[:160].replace("\n", " "),
+                                                  " requestId=" + rid if rid else ""))
         try:
             body = json.loads(r.text)
         except ValueError as e:

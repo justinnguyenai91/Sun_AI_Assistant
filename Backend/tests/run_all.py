@@ -203,6 +203,8 @@ UNIT = [
     # <1 s, Python thuan (mkdtemp, MockTransport)
     ("Job đêm — giờ VN chung, xoay vòng jsonl/thư mục tạm chụp, che token (B05g/B05i)", ["tests/test_b05g.py"], ""),
     ("Job đêm — kiểm thử độc lập B05g/B05i (xoá thư mục tạm, che token, chữ ký bảng)", ["tests/test_tester_b05g.py"], ""),
+    # <1 s, Python thuan (mkdtemp, MockTransport)
+    ("Vụn B05k (che token, dọn dẹp, ngày VN)", ["tests/test_b05k.py"], ""),
     # ~20 s, sinh tien trinh + ngu (heartbeat/qua gio) -> nhom chay song song
     ("Job đêm — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b05.py"], "docker"),
     # ~15 s, sinh tien trinh (job that bi SIGKILL, buoc ngu) -> nhom chay song song
