@@ -73,7 +73,9 @@ for bad in ("tms_review", "djvn_review", "sun_mes", "sun_dw", "postgres", "raw_t
     except bc.CoreError as e:
         check("build_db tu choi truoc khi goi psql %r" % (bad,), "tu choi" in str(e))
 
-check("7 bang dim", len(bc.DIM_TABLES) == 7 and len(set(bc.DIM_TABLES)) == 7)
+# B09a: + dim_period (khong nam trong DIM_SOURCE: loc DONE / moc go-live, so dong != raw)
+check("8 bang dim", len(bc.DIM_TABLES) == 8 and len(set(bc.DIM_TABLES)) == 8
+      and "dim_period" in bc.DIM_TABLES and "dim_period" not in bc.DIM_SOURCE)
 # B08: +6 bang gop theo ngay facts_daily_* (core_98)
 check("20 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                          "fact_work_calendar", "fact_inspection", "fact_user_action",
@@ -82,8 +84,8 @@ check("20 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_producti
                                          "fact_line_workforce", "fact_quality_claim", "fact_line_work_minutes",
                                          "facts_daily_output", "facts_daily_po", "facts_daily_defect",
                                          "facts_daily_loss", "facts_daily_move", "facts_daily_line_oee"))
-check("29 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi)",
-      len(bc.ALL_TABLES) == 29 and len(set(bc.ALL_TABLES)) == 29 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
+check("30 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period)",
+      len(bc.ALL_TABLES) == 30 and len(set(bc.ALL_TABLES)) == 30 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -170,7 +172,7 @@ check("newest_db khong chon ten chu so Unicode",
       lr.newest_db(["raw_tms_20260918", "raw_tms_2026091９"], "TMS") == "raw_tms_20260918")
 files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
-      files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_20_production.sql",
+      files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_12_period.sql", "core_20_production.sql",
                 "core_30_defect.sql", "core_35_po_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_55_line_minutes.sql",
                 "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
@@ -183,9 +185,9 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 25 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
-      "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5 sau core_98_kg)",
-      len(files) == 25
+check("SQL co du 26 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+      "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5 sau core_98_kg, B09a core_12_period)",
+      len(files) == 26
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
       == files.index("core_98_kg_n3.sql") - 2 == files.index("core_98_kg_n4.sql") - 3
       == files.index("core_98_kg_n5.sql") - 4 == files.index("core_99_swap.sql") - 5
@@ -232,8 +234,8 @@ check("moi bang tao trong mes_core_new %s" % created,
 # -> 29 lan cho 27 bang; B06 kg_node + kg_edge (factory o cau ngoai) -> 31 lan cho 29 bang; B37 INSERT canh luot quet
 # vao kg_edge (core_98_kg_n1) -> 32 lan; B38 3 INSERT canh loi (core_98_kg_n2) -> 35 lan; B39 4 INSERT canh dung may
 # (core_98_kg_n3) -> 39 lan; B40a 2 INSERT canh xuat kho (core_98_kg_n4) -> 41 lan; B40b 2 INSERT canh NCC
-# (core_98_kg_n5) -> 43 lan
-check("29 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 43)
+# (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang
+check("30 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 44)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC

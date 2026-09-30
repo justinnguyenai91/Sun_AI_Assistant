@@ -1923,6 +1923,53 @@ CREATE TABLE public.t_pqc_defect (
 
 
 --
+-- Name: t_period_closing; Type: TABLE; Schema: public; Owner: -
+-- (B09a: pg_restore -s tu TMS_backup_2026-09-28_2210.sql, DJVN_backup_2026-09-29_2230.sql giong het)
+--
+
+CREATE TABLE public.t_period_closing (
+    period_closing_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    item character varying(255),
+    month character varying(255),
+    number_of_run integer,
+    process character varying(255),
+    process_time timestamp without time zone,
+    status character varying(255),
+    i_type character varying(255),
+    start_time timestamp without time zone,
+    i_period_closing_item_id bigint,
+    i_period_closing_item_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_period_closing; Type: TABLE; Schema: public; Owner: -
+-- (B09a: pg_restore -s tu TMS_backup_2026-09-28_2210.sql, DJVN giong het)
+--
+
+CREATE TABLE public.t_md_period_closing (
+    i_period_closing_item_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_item character varying(255),
+    i_rank integer,
+    i_type character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

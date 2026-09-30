@@ -61,7 +61,8 @@ NO_FACTORY_FILTER = frozenset({"t_user_action_log", "t_common_code"})
 
 # Muc 2 docs/kho-du-lieu-MES.md. Tai lieu ghi "34 bang" nhung liet ke tach cac cap "+" thanh
 # 55 ten, +1 (B03c), +16 (duyet 21/09), +1 t_md_uom (B03y), +2 bang nhan (B03e3c), +14 (B27a)
-# = 89 ten, +1 t_stock_movement_adjustment_history (B04k) = 90; bang khong co trong dump thi ghi `missing`.
+# = 89 ten, +1 t_stock_movement_adjustment_history (B04k) = 90, +2 bang ky dong so (B09a) = 92; bang khong co
+# trong dump thi ghi `missing`.
 # +1 (B03c): t_model_process_defect — tai lieu bo sot. Loi cong doan co hai bang con: serial (moi
 # dong mot san pham) va model (giu SO LUONG hong); thieu bang model thi so luong loi dang ky theo
 # model bi coi la 1. Co i_factory_code nen loc nha may nhu moi bang khac (DDL doc tu djvn_review).
@@ -122,6 +123,9 @@ CORE_TABLES = (
     # KHONG ghi dong nao vao t_good_receipt_result — so nhap that chi nam o day (operation_type D026012 RETURN /
     # D026013 CANCEL RETURN). Co i_factory_code -> loc nha may nhu bang thuong. Cac *_history khac van cam.
     "t_stock_movement_adjustment_history",
+    # B09a, chu SP duyet 30/09: ky dong so (dim_period). Bang su kien dong ky + danh muc loai ky (INVENTORY,
+    # PRODUCTION...). Ca hai co i_factory_code o hai dump -> loc nha may nhu bang thuong. KHONG nap *_history.
+    "t_period_closing", "t_md_period_closing",
 )
 
 # Moi regex ten deu dung fullmatch: `$` cua re khop ca truoc `\n` cuoi, "raw_tms_20260918\n" se lot.

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v, B03v3, B06 — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
+"""B03a..B03f1, B03e1, B03e2a, B03e3, B03f2a, B03f2b, B03x, B27c, B03o, B03v, B03v3, B06, B09a — Dung schema `mes_core` (bang dim_*, fact_*) ben trong DB raw moi nhat cua tung nguon.
 
   python -m app.dw.build_core                  # dung cho moi nguon (TMS, DJVN)
   python -m app.dw.build_core --source TMS     # chi mot nguon
@@ -98,7 +98,10 @@ DIM_SOURCE = {
     "dim_defect_symptom": ("t_md_defect_symptom_detail", "symptom_id"),
     "dim_loss_cause": ("t_loss_cause", "loss_cause_id"),
 }
-DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE)
+# B09a (chu SP 30/09): ky dong so, core_12_period.sql. Khong nam trong DIM_SOURCE: loc DONE / DELETED / moc go-live
+# nen so dong != so dong raw; --check tinh lai doc lap (_check_period).
+PERIOD_TABLE = "dim_period"
+DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE) + (PERIOD_TABLE,)
 
 # Bang fact -> (bang raw nguon, bi danh trong dieu kien loc). So dong fact phai bang so dong raw qua
 # CUNG dieu kien voi SQL: dieu kien = fact_filter(bang, nha may) (bo loc *_FILTER duoi day + moc go-live),
@@ -358,6 +361,21 @@ def stock_filter(factory: str) -> str:
         # month NULL: NOT (NULL ~ ...) = NULL -> dong bi loai AM THAM (TMS thi --check SAI). IS NULL cho no
         # di tiep de month_start NULL bi --check bat giong het TMS.
         cond += " AND (k.month IS NULL OR NOT (k.month ~ '%s' AND k.month < '%s'))" % (MONTH_RX, mark)
+    return cond
+
+
+# B09a (chu SP 30/09): ky da dong = dong DONE, khong DELETED cua t_period_closing. Chi build dung (-v period_filter);
+# --check viet lai rieng (_period_keys_sql) de dot bien bo DONE / bo moc o day phai lo ra.
+PERIOD_FILTER = "p.status = 'DONE' AND p." + STATE_LIVE
+
+
+def period_filter(factory: str) -> str:
+    """Dieu kien loc ky dong so cua MOT nha may: PERIOD_FILTER + bo ky co thang DUNG DANG truoc moc go-live (DJVN
+    2026-05 la ky chay thu). Thang NULL / rac di tiep de --check bao sai MONTH_RX thay vi bi moc nuot."""
+    cond = PERIOD_FILTER
+    d = go_live_date(factory)
+    if d:
+        cond += " AND (p.month IS NULL OR NOT (p.month ~ '%s' AND p.month < '%s'))" % (MONTH_RX, d[:7])
     return cond
 # Lech cho phep giua sum(closing_qty) core va raw: ca hai cong cung cac so double -> numeric, chi
 # khac thu tu cong
@@ -1235,6 +1253,8 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     for src in CLAIM_SOURCE:
         fv += ["-v", "claim_%s_filter=%s" % (src, claim_filter(src, factory))]
     fv += ["-v", "claim_go_live=" + claim_go_live(factory)]
+    # Ky dong so (B09a): DONE + khong DELETED + moc go-live theo thang ky
+    fv += ["-v", "period_filter=" + period_filter(factory)]
     args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
@@ -1729,7 +1749,7 @@ def build(sources) -> dict:
 # B38e: t_label, t_label_detail, t_maintenance_equipment, t_pm_schedule cung JOIN theo khoa chinh nhung CO Y nam ngoai
 # danh sach: lap o bon bang nay nhan dong fact (ton theo nhan, phieu bao tri) va phep dem fact cua --check da bat
 # (test_build_core_b39b_tester D6-D9) — them vao day chi ra hai dong SAI cho cung mot loi.
-# Do kho that 28/09 (raw_tms_20260926, raw_djvn_20260927): 0 khoa lap o ca 28 bang.
+# Do kho that 28/09 (raw_tms_20260926, raw_djvn_20260927): 0 khoa lap o ca 28 bang. B09a +1 (t_md_period_closing) = 29.
 CATALOG_UNIQUE = (
     ("t_md_factory", "factory_id", "i_factory_code"), ("t_md_plant", "plant_id", "i_factory_code"),
     ("t_md_team", "team_id", "i_factory_code"), ("t_md_group", "group_id", "i_factory_code"),
@@ -1752,6 +1772,8 @@ CATALOG_UNIQUE = (
     ("t_md_production_order", "i_prod_order_id", "i_factory_code"),
     ("t_md_work_calendar", "i_work_calendar_id", "i_factory_code"),
     ("t_partner_code", "i_partner_code_id", "i_factory_code"), ("t_loss_cause", "loss_cause_id", "i_factory_code"),
+    # B09a: loai ky cua dim_period (core_12). Lap (id, nha may) thi nhan doi ky. Dump 28-29/09: id 1..8, 0 lap.
+    ("t_md_period_closing", "i_period_closing_item_id", "i_factory_code"),
 )
 # B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen
 # kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
@@ -1800,6 +1822,122 @@ def _check_catalog_unique(db: str, factory: str, stats) -> list:
         stats["catalog_dup"] = {t: (n, extra) for t, (n, extra, _ex) in dup.items()}
     return ["danh muc raw %s: %d khoa (id, nha may) lap, %d dong thua — moi JOIN vao bang nay nhan dong (vd %s)"
             % (t, n, extra, ex) for t, (n, extra, ex) in sorted(dup.items())]
+
+
+# B09a: kieu cot dim_period — lech thi EXCEPT / so sanh gio o _check_period se lam ca --check vang loi psql
+PERIOD_TYPES = {
+    "factory": ("text",), "closing_type": ("character varying", "text"), "month": ("character varying", "text"),
+    "start_utc": ("timestamp without time zone",), "end_utc": ("timestamp without time zone",),
+    "start_vn": ("timestamp without time zone",), "end_vn": ("timestamp without time zone",),
+    "number_of_run": ("integer",), "src_id": ("bigint",),
+}
+
+
+def _period_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG dong dim_period tu raw, DOC LAP voi core_12 va PERIOD_FILTER / period_filter: DONE / DELETED viet
+    bang IN / NOT IN trong CTE MATERIALIZED, moc go-live viet tay (coalesce thay IS NULL OR), gio VN bang AT TIME ZONE
+    (core cong 7 gio). Loai ky noi danh muc theo (id, nha may) — khong loc id. EXCEPT ALL hai chieu tren moi cot."""
+    d = go_live_date(factory)
+    cut = ("WHERE NOT coalesce(r.mo ~ %s AND r.mo < %s, false)" % (lr._lit(MONTH_RX), lr._lit(d[:7]))) if d else ""
+    vn = "AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh'"
+    return (
+        "WITH r AS MATERIALIZED (SELECT period_closing_id AS id, month AS mo, start_time AS s, process_time AS e, "
+        "number_of_run AS n, i_period_closing_item_id AS it, i_period_closing_item_factory_code AS itf "
+        "FROM public.t_period_closing WHERE status IN ('DONE') AND i_state NOT IN ('DELETED') "
+        "AND i_factory_code = {f}), "
+        "md AS MATERIALIZED (SELECT i_period_closing_item_id AS it, i_factory_code AS itf, i_type AS ty "
+        "FROM public.t_md_period_closing), "
+        "k AS (SELECT {f}::text AS f, md.ty, r.mo, r.s AS su, r.e AS eu, (r.s {vn}) AS sv, (r.e {vn}) AS ev, r.n, r.id "
+        "FROM r LEFT JOIN md ON md.it = r.it AND md.itf = r.itf {cut}), "
+        "c AS (SELECT factory AS f, closing_type AS ty, month AS mo, start_utc AS su, end_utc AS eu, start_vn AS sv, "
+        "end_vn AS ev, number_of_run AS n, src_id AS id FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) || '|' || (SELECT count(*) FROM c) "
+        "|| '|' || (SELECT count(*) FROM k) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {lim}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {lim})"
+        .format(f=lr._lit(factory), vn=vn, cut=cut, s=SCHEMA, t=PERIOD_TABLE, lim=STOCK_KEY_SHOW,
+                cols=_show_cols("id, ty, mo, su, eu, sv, ev, n")))
+
+
+def _check_period(db: str, factory: str, stats) -> list:
+    """dim_period (B09a). SAI: lech phep tinh lai doc lap (EXCEPT hai chieu), trung (nha may, loai, thang), thang sai
+    MONTH_RX, ranh gioi thieu / start >= end, ky khong noi duoc loai. Chi log: ky khong lien nhau (gio dong ky truoc !=
+    gio mo ky sau, hoac thieu thang) — tru MATERIAL — va so ky bi moc go-live cat (so MES, khong phai loi kho).
+    Chu SP 30/09: INVENTORY la can cu mo/dong ky; MATERIAL = Actual Costing chay doc lap bat ky luc nao trong thang ->
+    chong ky la binh thuong, khong do dut ky."""
+    errs = []
+    t = PERIOD_TABLE
+    types = dict(r.split("|", 1) for r in _psql(
+        "SELECT column_name || '|' || data_type FROM information_schema.columns WHERE table_schema = %s "
+        "AND table_name = %s" % (lr._lit(SCHEMA), lr._lit(t)), db))
+    bad = ["%s.%s kieu %s, can %s" % (t, c, types.get(c, "<khong co cot>"), "|".join(ok))
+           for c, ok in sorted(PERIOD_TYPES.items()) if types.get(c) not in ok]
+    if bad:
+        return bad
+    rows = _psql(_period_keys_sql(factory), db)
+    head = rows[0].split("|")
+    n_core, n_raw, rows_core, rows_raw = (int(x) for x in head[1:5])
+    only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+    only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+    log.info("  %s.%s %d ky / tinh lai tu raw %d ky", SCHEMA, t, rows_core, rows_raw)
+    if n_core or n_raw:
+        errs.append("%s lech phep tinh lai doc lap (src_id:closing_type:month:start_utc:end_utc:start_vn:end_vn:"
+                    "number_of_run): %d dong chi co o core%s; %d dong chi co o raw%s"
+                    % (t, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
+                       " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    dup = _psql("SELECT coalesce(closing_type, '<NULL>') || ':' || coalesce(month, '<NULL>') || ' x' || count(*) "
+                "FROM %s.%s GROUP BY factory, closing_type, month HAVING count(*) > 1 ORDER BY 1" % (SCHEMA, t), db)
+    if dup:
+        errs.append("%s trung (factory, closing_type, month): %d nhom (%s)" % (t, len(dup), _few(dup)))
+    rx = lr._lit(MONTH_RX)
+    r = _psql("SELECT coalesce(string_agg(src_id::text, ',' ORDER BY src_id) FILTER (WHERE month IS NULL "
+              "OR month !~ {rx}), '') || '|' || coalesce(string_agg(src_id::text, ',' ORDER BY src_id) FILTER (WHERE "
+              "start_utc IS NULL OR end_utc IS NULL OR start_utc >= end_utc), '') || '|' || coalesce(string_agg("
+              "src_id::text, ',' ORDER BY src_id) FILTER (WHERE closing_type IS NULL), '') FROM {s}.{t}"
+              .format(rx=rx, s=SCHEMA, t=t), db)[0].split("|")
+    bad_month, bad_range, no_type = ([x for x in v.split(",") if x] for v in r)
+    if bad_month:
+        errs.append("%s %d ky month sai dang YYYY-MM (src_id %s)" % (t, len(bad_month), _few(bad_month)))
+    if bad_range:
+        errs.append("%s %d ky thieu ranh gioi hoac start_utc >= end_utc (src_id %s)" % (t, len(bad_range),
+                                                                                         _few(bad_range)))
+    if no_type:
+        errs.append("%s %d ky khong noi duoc loai ky t_md_period_closing (src_id %s)" % (t, len(no_type),
+                                                                                         _few(no_type)))
+    by_type = {}
+    for x in _psql("SELECT coalesce(closing_type, '<NULL>') || '|' || count(*) || '|' || coalesce(min(month), '') "
+                   "|| '|' || coalesce(max(month), '') FROM %s.%s GROUP BY closing_type ORDER BY 1" % (SCHEMA, t), db):
+        ty, n, lo, hi = x.split("|")
+        by_type[ty] = (int(n), lo, hi)
+        log.info("  %s %s: %s ky (%s .. %s)", t, ty, n, lo, hi)
+    # Ky khong lien nhau: so MES (vd bo mot thang, dong lai giua chung) -> chi log. Chi xet thang dung dang (thang rac
+    # da SAI o tren). MATERIAL (Actual Costing) chay bat ky luc nao -> chong ky la binh thuong, khong xet (chu SP 30/09).
+    gaps = _psql("WITH o AS (SELECT closing_type AS ty, month AS mo, start_utc AS su, lag(end_utc) OVER w AS pe, "
+                 "lag(month) OVER w AS pm FROM {s}.{t} WHERE month ~ {rx} "
+                 "AND closing_type IS DISTINCT FROM 'MATERIAL' "
+                 "WINDOW w AS (PARTITION BY factory, closing_type ORDER BY month)) "
+                 "SELECT coalesce(ty, '<NULL>') || ':' || pm || '->' || mo FROM o WHERE pm IS NOT NULL AND "
+                 "(pe IS DISTINCT FROM su OR to_char(to_date(pm, 'YYYY-MM') + interval '1 month', 'YYYY-MM') <> mo) "
+                 "ORDER BY 1".format(s=SCHEMA, t=t, rx=rx), db)
+    if gaps:
+        log.warning("  %s %d cho ky khong lien nhau (so MES, giu nguyen): %s", t, len(gaps), _few(gaps))
+    cut = {}
+    d = go_live_date(factory)
+    if d:
+        for x in _psql("SELECT month || '|' || count(*) FROM public.t_period_closing WHERE status IN ('DONE') "
+                       "AND i_state NOT IN ('DELETED') AND i_factory_code = %s AND month ~ %s AND month < %s "
+                       "GROUP BY month ORDER BY month" % (lr._lit(factory), rx, lr._lit(d[:7])), db):
+            mo, n = x.split("|")
+            cut[mo] = int(n)
+        if cut:
+            log.info("  %s moc go-live %s cat %d dong ky (%s)", t, d[:7], sum(cut.values()),
+                     ", ".join("%s: %d" % kv for kv in sorted(cut.items())))
+    if stats is not None:
+        stats.update(period_rows=rows_core, period_key_diff=(n_core, n_raw), period_by_type=by_type,
+                     period_dup=len(dup), period_bad_month=len(bad_month), period_bad_range=len(bad_range),
+                     period_no_type=len(no_type), period_gaps=gaps, period_before_go_live=cut)
+    return errs
 
 
 def check_db(db: str, factory: str, stats=None) -> list:
@@ -1928,6 +2066,8 @@ def _check_db_all(db: str, factory: str, stats=None) -> list:
         if n_ws_d != raw_ws:
             errs.append("dim_org %d workstation != t_md_work_station %d" % (n_ws_d, raw_ws))
     errs.extend(_check_catalog_unique(db, factory, stats))
+    if PERIOD_TABLE in have:
+        errs.extend(_check_period(db, factory, stats))
     errs.extend(_check_facts(db, have, bad_type, stats, factory))
     # Thieu mot trong hai bang da la loi "thieu bang" o tren; kieu lech thi EXCEPT bigint/text se lam ca --check vang
     if set(KG_TABLES) <= have and not set(KG_TABLES) & bad_type:
