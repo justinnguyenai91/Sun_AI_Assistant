@@ -1720,7 +1720,8 @@ def docker_part():
                     "WHERE table_schema='mes_core' AND table_name='fact_inspection'")
                   == ["factory,src_id,inspection_time,date,qty,sample_qty,ng_qty,qc_result,remark,inspect_kind,"
                       "parent_src_id,plan_id,plan_no,object_type,move_type,material_id,material_code,material_name,unit,"
-                      "material_source,partner_code,partner_name,pur_order_no,state,partner_id"])
+                      "material_source,partner_code,partner_name,pur_order_no,state,partner_id,first_time,first_date,"
+                      "action,app_status,sorted_qty,first_ng"])
             check("%s kiem tra khong co danh tinh nguoi kiem" % db,
                   q("SELECT count(*) FROM information_schema.columns WHERE table_schema='mes_core' AND "
                     "table_name='fact_inspection' AND (column_name LIKE 'user%' OR column_name LIKE 'i\\_usr%')") == ["0"])

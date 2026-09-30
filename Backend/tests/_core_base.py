@@ -483,6 +483,50 @@ def seed(db, fac):
         root_cause="goi 0912345678", **cl)
 
 
+def seed_b40g(db, fac):
+    """B40g: lan kiem dau NG va ket qua cuoi. Goi SAU seed() (can vat tu 40, NCC 60, bin 1). Tach khoi seed() vi ~20
+    bo dung chung seed() dem dung so lan kiem / canh ncc_kiem_nhap — them dong vao do la doi so cua ca 20 bo.
+    MES sua de len dung mot dong: inspection_time / qc_result la trang thai cuoi, i_dte_log_i la luc tao (lan dau).
+    Moi lan kiem mot ke hoach nhap mua rieng (vat tu 40, NCC 60):
+      6100 SORTING duyet, PASS, 100 -> sorted 70; tao 16/09 20:00 UTC (17/09 VN), kiem cuoi 18/09 -> ngay khac nhau;
+           GR 70 + GR 30 DELETED -> khong vuot
+      6101 SPECIAL duyet, PASS dac cach (khong sorted)   6102 RETURN duyet, FAIL
+      6103 SORTING dang duyet (IN-APPROVAL), PLANNED     6106 SORTING duyet, FAIL chua nhap sorted -> cho
+      6104 SORTING duyet, PASS 119 -> sorted 118, GR 100 + 19 = 119 > 118 -> WARNING (nhu TMS 348)
+      6105 SORTING bi tu choi (REJECTED) ma van PASS, sorted 120 > qty 100 -> tinh la tu choi, hao hut am
+    DJVN them (moc go-live 01/06): 6107 kiem cuoi 02/06 nhung tao 30/05 -> giu, first_date truoc moc; 6108 kiem 20/05
+    (cat) nhung i_dte_log_i 05/06 -> bi cat du first_date sau moc. Hai dong chi de dem, khong doi moc."""
+    ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
+
+    def lot(iid, gid, action, app, qc, sorted_qty=None, qty=100, ts="2026-09-17 03:00", first="2026-09-17 01:00"):
+        ins("t_md_good_receipt_plan", i_gr_plan_id=gid, gr_no="GR%d" % gid, gr_type="D020001", material_id=40,
+            i_state="RUNNING")
+        ins("t_md_purchase_gr_plan", i_gr_plan_id=gid, supplier_id=60, pur_order_no="PUR%d" % gid)
+        ins("t_inspection_gr_result", inspection_id=iid, inspection_time=ts, i_dte_log_i=first, qty=qty, sample_qty=5,
+            ng_qty=1, qc_result=qc, i_state="RUNNING")
+        ins("t_inspection_gr_plan_result", inspection_id=iid, i_gr_plan_id=gid, action=action, app_status=app,
+            sorted_qty=sorted_qty)
+
+    def gr(rid, gid, q, **kw):
+        ins("t_good_receipt_result", **dict(dict(gr_result_id=rid, i_gr_plan_id=gid, label_id=rid, label_no="LB%d" % rid,
+                                                 bin_id=1, i_good_receipt_qty=q, i_good_receipt_date="2026-09-18",
+                                                 i_state="RUNNING"), **kw))
+    lot(6100, 6910, "D047001", "D018003", "D024002", 70, ts="2026-09-18 02:00", first="2026-09-16 20:00")
+    gr(8100, 6910, 70)
+    gr(8101, 6910, 30, i_state="DELETED")
+    lot(6101, 6912, "D047003", "D018003", "D024002")
+    lot(6102, 6913, "D047002", "D018003", "D024003")
+    lot(6103, 6914, "D047001", "D018002", "D024001")
+    lot(6104, 6911, "D047001", "D018003", "D024002", 118, qty=119)
+    gr(8102, 6911, 100)
+    gr(8103, 6911, 19)
+    lot(6105, 6915, "D047001", "D018004", "D024002", 120)
+    lot(6106, 6916, "D047001", "D018003", "D024003")
+    if fac == "DJVN1":
+        lot(6107, 6917, None, None, "D024002", ts="2026-06-02 03:00", first="2026-05-30 03:00")
+        lot(6108, 6918, None, None, "D024002", ts="2026-05-20 03:00", first="2026-06-05 03:00")
+
+
 def snapshot(db):
     out = {}
     for t in bc.ALL_TABLES:
