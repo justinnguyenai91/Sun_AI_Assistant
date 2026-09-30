@@ -1255,7 +1255,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     fv += ["-v", "claim_go_live=" + claim_go_live(factory)]
     # Ky dong so (B09a): DONE + khong DELETED + moc go-live theo thang ky
     fv += ["-v", "period_filter=" + period_filter(factory)]
-    args =lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
+    args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", "dbname=%s application_name=%s" % (db, app),
                                 "-X", "-q", "-v", "ON_ERROR_STOP=1", "-v", "factory=" + factory] + fv + [
                                 "-v", "stock_filter=" + stock_filter(factory), "-f", "-"]
     first, last = deadline_guards(timeout)
@@ -1863,7 +1863,9 @@ def _period_keys_sql(factory: str) -> str:
 def _check_period(db: str, factory: str, stats) -> list:
     """dim_period (B09a). SAI: lech phep tinh lai doc lap (EXCEPT hai chieu), trung (nha may, loai, thang), thang sai
     MONTH_RX, ranh gioi thieu / start >= end, ky khong noi duoc loai. Chi log: ky khong lien nhau (gio dong ky truoc !=
-    gio mo ky sau, hoac thieu thang) va so ky bi moc go-live cat (so MES, khong phai loi kho)."""
+    gio mo ky sau, hoac thieu thang) — tru MATERIAL — va so ky bi moc go-live cat (so MES, khong phai loi kho).
+    Chu SP 30/09: INVENTORY la can cu mo/dong ky; MATERIAL = Actual Costing chay doc lap bat ky luc nao trong thang ->
+    chong ky la binh thuong, khong do dut ky."""
     errs = []
     t = PERIOD_TABLE
     types = dict(r.split("|", 1) for r in _psql(
@@ -1910,9 +1912,10 @@ def _check_period(db: str, factory: str, stats) -> list:
         by_type[ty] = (int(n), lo, hi)
         log.info("  %s %s: %s ky (%s .. %s)", t, ty, n, lo, hi)
     # Ky khong lien nhau: so MES (vd bo mot thang, dong lai giua chung) -> chi log. Chi xet thang dung dang (thang rac
-    # da SAI o tren).
+    # da SAI o tren). MATERIAL (Actual Costing) chay bat ky luc nao -> chong ky la binh thuong, khong xet (chu SP 30/09).
     gaps = _psql("WITH o AS (SELECT closing_type AS ty, month AS mo, start_utc AS su, lag(end_utc) OVER w AS pe, "
                  "lag(month) OVER w AS pm FROM {s}.{t} WHERE month ~ {rx} "
+                 "AND closing_type IS DISTINCT FROM 'MATERIAL' "
                  "WINDOW w AS (PARTITION BY factory, closing_type ORDER BY month)) "
                  "SELECT coalesce(ty, '<NULL>') || ':' || pm || '->' || mo FROM o WHERE pm IS NOT NULL AND "
                  "(pe IS DISTINCT FROM su OR to_char(to_date(pm, 'YYYY-MM') + interval '1 month', 'YYYY-MM') <> mo) "
@@ -1923,8 +1926,8 @@ def _check_period(db: str, factory: str, stats) -> list:
     d = go_live_date(factory)
     if d:
         for x in _psql("SELECT month || '|' || count(*) FROM public.t_period_closing WHERE status IN ('DONE') "
-                       "AND i_state NOT IN ('DELETED') AND month ~ %s AND month < %s GROUP BY month ORDER BY month"
-                       % (rx, lr._lit(d[:7])), db):
+                       "AND i_state NOT IN ('DELETED') AND i_factory_code = %s AND month ~ %s AND month < %s "
+                       "GROUP BY month ORDER BY month" % (lr._lit(factory), rx, lr._lit(d[:7])), db):
             mo, n = x.split("|")
             cut[mo] = int(n)
         if cut:
