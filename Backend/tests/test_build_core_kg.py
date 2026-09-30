@@ -273,7 +273,8 @@ check("B40b: kieu cot partner_id cua hai fact nguon",
       bc.EXPECTED_TYPES.get("fact_stock_move.partner_id") == frozenset({"bigint"})
       and bc.EXPECTED_TYPES.get("fact_inspection.partner_id") == frozenset({"bigint"}))
 check("B40b: phep tinh lai fact_inspection so ca partner_id",
-      "partner_id AS pid FROM" in bc._insp_keys_sql("FAC01") and "pt.i_partner_code_id AS pid" in bc._insp_keys_sql("FAC01"))
+      # B40g: cot lan kiem dau noi sau partner_id trong CTE c
+      "pur_order_no AS po, partner_id AS pid" in bc._insp_keys_sql("FAC01") and "pt.i_partner_code_id AS pid" in bc._insp_keys_sql("FAC01"))
 check("B40a: kieu cot moi fact_stock_move",
       bc.EXPECTED_TYPES.get("fact_stock_move.line_id") == frozenset({"bigint"})
       and bc.EXPECTED_TYPES.get("fact_stock_move.po_id") == frozenset({"bigint"})

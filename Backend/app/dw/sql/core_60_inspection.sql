@@ -26,6 +26,16 @@
 -- KHONG lay tu ke hoach / ket qua ke hoach: tep dinh kem, luong duyet noi bo, ghi chu tu do (remark, teco_remark);
 -- partner chi lay ma + ten giao dich (i_national_name) + id (B40b, cot cuoi).
 -- Moi buoc LEFT JOIN, khong loc trang thai o bang con / ke hoach / nhan / danh muc (nhu core_80, core_90).
+--
+-- B40g: LAN KIEM DAU. MES sua de len DUNG MOT dong kiem: PLANNED -> FAIL (da duyet action) -> PASS (da nhap
+-- sorted_qty); khi PASS thi inspection_time va qc_result bi ghi de -> date / qc_result la trang thai CUOI, khong phai
+-- lan kiem dau. Con lai cua lan dau:
+--  * first_time = i_dte_log_i (luc tao dong, gio UTC nhu inspection_time) — khong bi ghi de; first_date = ngay VN.
+--  * action / app_status / sorted_qty cua ket qua ke hoach: action co gia tri = lan dau NG (phai chon SORTING /
+--    RETURN / SPECIAL / PURCHASE-IQC moi di tiep duoc) -> first_ng. Giu MA MES (D047xxx / D018xxx) nhu qc_result.
+--    Lan kiem theo nhan khong co dong ke hoach -> action NULL, first_ng false.
+-- Khong can bang *_history: action + sorted_qty con nguyen tren dong cuoi, i_dte_log_i giu moc lan dau.
+-- Moc go-live DJVN van cat theo date (inspection_time) — --check chi log so lan kiem lech moc theo first_date.
 CREATE TABLE mes_core_new.fact_inspection AS
 SELECT :'factory'::text                AS factory,
        i.inspection_id                 AS src_id,
@@ -57,7 +67,14 @@ SELECT :'factory'::text                AS factory,
        i.i_state                       AS state,
        -- B40b: id doi tac cho canh ncc_kiem_nhap cua kg_edge (core_98_kg_n5): ma doi tac TRUNG (TMS PT60 hai id) nen
        -- canh noi theo id nhu fact_stock_move.partner_id. NULL = khong noi duoc t_partner_code (id, nha may).
-       pt.i_partner_code_id::bigint    AS partner_id
+       pt.i_partner_code_id::bigint    AS partner_id,
+       -- B40g: lan kiem dau (xem dau file). Cot cuoi bang de khong xo thu tu cot cu.
+       i.i_dte_log_i                   AS first_time,
+       (i.i_dte_log_i + interval '7 hours')::date AS first_date,
+       pr.action,
+       pr.app_status,
+       pr.sorted_qty::numeric          AS sorted_qty,
+       (pr.action IS NOT NULL)         AS first_ng
 FROM public.t_inspection_gr_result i
 LEFT JOIN public.t_inspection_gr_plan_result pr
        ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code
