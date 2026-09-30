@@ -21,7 +21,7 @@
 -- theo i_code (TMS 106 ma trung -> phinh dong); don vi nhu core_80 (t_md_uom, uom DELETED khong dung).
 -- KHONG dung t_md_gr_planning: raw 20/09 khop 0 dong; noi theo id trung so ra 1.569 dong sai.
 -- KHONG lay tu ke hoach / ket qua ke hoach: tep dinh kem, luong duyet noi bo, ghi chu tu do (remark, teco_remark);
--- partner chi lay ma + ten giao dich (i_national_name).
+-- partner chi lay ma + ten giao dich (i_national_name) + id (B40b, cot cuoi).
 -- Moi buoc LEFT JOIN, khong loc trang thai o bang con / ke hoach / nhan / danh muc (nhu core_80, core_90).
 CREATE TABLE mes_core_new.fact_inspection AS
 SELECT :'factory'::text                AS factory,
@@ -51,7 +51,10 @@ SELECT :'factory'::text                AS factory,
        pt.i_code                       AS partner_code,
        pt.i_national_name              AS partner_name,
        pu.pur_order_no,
-       i.i_state                       AS state
+       i.i_state                       AS state,
+       -- B40b: id doi tac cho canh ncc_kiem_nhap cua kg_edge (core_98_kg_n5): ma doi tac TRUNG (TMS PT60 hai id) nen
+       -- canh noi theo id nhu fact_stock_move.partner_id. NULL = khong noi duoc t_partner_code (id, nha may).
+       pt.i_partner_code_id::bigint    AS partner_id
 FROM public.t_inspection_gr_result i
 LEFT JOIN public.t_inspection_gr_plan_result pr
        ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code

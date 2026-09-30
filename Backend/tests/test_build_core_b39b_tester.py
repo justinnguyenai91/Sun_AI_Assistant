@@ -2,7 +2,8 @@
 """B39b + B38d — sun-tester (doc lap): co tinh lam hong _KG_PO / KG_REL_N_ROWS / CATALOG_UNIQUE / _check_catalog_unique.
 
 Tinh (khong docker):
-  S1 WHERE cua 8 rel KG_EDGE_SUM (thay {a}/{s}) == WHERE cua INSERT tuong ung trong core_98_kg_n1..n4.sql (B40a: + 2 rel xuat kho)
+  S1 WHERE cua moi rel KG_EDGE_SUM (thay {a}/{s}) == WHERE cua INSERT tuong ung trong core_98_kg_n1..n5.sql (B40a: + 2 rel
+     xuat kho; B40b: + 2 rel NCC)
   S2 moi JOIN public.t_md_* cua core_*.sql + nguon nut KG_NODE_SOURCE phai nam trong CATALOG_UNIQUE; bang khac JOIN
      theo khoa chinh (t_label, ...) chi ghi chu (D6-D9 kiem --check van bat)
   S3 KG_REL_N_ROWS dung bang tap KG_REL_DAILY (khong thua, khong thieu); docs nhac du bon rel dung
@@ -70,8 +71,8 @@ def _sql(names):
 
 def static():
     # S1
-    # B40a: + n4 (xuat kho)
-    sql = _sql("core_98_kg_n%d.sql" % i for i in (1, 2, 3, 4))
+    # B40a: + n4 (xuat kho); B40b: + n5 (NCC -> vat tu)
+    sql = _sql("core_98_kg_n%d.sql" % i for i in (1, 2, 3, 4, 5))
     found = {}
     for b in sql.split("INSERT INTO"):
         if "kg_edge" not in b:
@@ -85,7 +86,7 @@ def static():
         exp = " ".join(w.replace("{a}", a).replace("{s}", "mes_core_new").split())
         check("S1 %s: WHERE sinh tu KG_EDGE_SUM == core_98_kg_n*.sql (bang %s)" % (rel, tbl),
               tbl == fact and exp == ws)
-    check("S1 moi rel KG_EDGE_SUM co INSERT trong n1..n4 %s" % sorted(set(r[0] for r in bc.KG_EDGE_SUM) - set(found)),
+    check("S1 moi rel KG_EDGE_SUM co INSERT trong n1..n5 %s" % sorted(set(r[0] for r in bc.KG_EDGE_SUM) - set(found)),
           set(r[0] for r in bc.KG_EDGE_SUM) <= set(found))
 
     # S2

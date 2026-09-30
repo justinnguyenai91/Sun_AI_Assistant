@@ -153,6 +153,8 @@ UNIT = [
      ["tests/test_build_core_b39b_tester.py"], "docker"),
     ("B40a — kiểm thử độc lập (xuất kho: PO khác nhà máy/DELETED, bán, ranh giới UTC+7, go-live, GR/RT cột mới)",
      ["tests/test_build_core_kg_b40a_tester.py"], "docker"),
+    ("B40b — kiểm thử độc lập (cạnh NCC → vật tư: RT không thành cạnh, qc_result lạ/NULL chỉ log, sửa tay cạnh/fact → SAI)",
+     ["tests/test_build_core_kg_b40b_tester.py"], "docker"),
     ("B40e — kiểm thử độc lập (walk_sql lọc ngày biên 31/12, mốc NULL, hiệu lực còn, stop_types nút đầu, injection)",
      ["tests/test_build_sun_core_b40e_tester.py"], "docker"),
     ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",

@@ -19,6 +19,9 @@ Du lieu (tren nen _sun_core_base.start: line 1 / process 10 / tram 100 / vat tu 
   KG_EDGE_SUM bo _KG_PO -> SAI.
   B40e walk_sql loc ngay / stop_types: mac dinh = chuoi vang (4 bo tham so); tren sun_core: on_date / khoang ngay bo
   canh ngoai khoang, canh moc NULL van di, nut loai bi chan co trong ket qua nhung khong lan; _check_walk WARNING.
+  B40b canh NCC -> vat tu (ncc_giao_vat_tu / ncc_kiem_nhap): phan thuan kiem WHERE core_98_kg_n5 giong tung byte
+  KG_EDGE_SUM, khai TIME / LEVEL / N_ROWS, level loi va level ma QC khong lan nghia; fixture nhap mua 8000 / 8001 ra
+  canh giao (kiem va dot bien o test_build_core_kg_b40b_tester.py).
   Dot bien: doi level, level NULL, level o po_quet_tram, n_rows + 1, dong lap, cong lan product + part, xoa nut
   symptom, ca mac dinh o rel loi, po_quet_tram mat ca, first != last, WHERE KG_EDGE_SUM lech SQL -> SAI.
 
@@ -63,8 +66,9 @@ check("14 loai nut (B38 + symptom, B39 + loss_cause)",
       bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
                            "material", "partner", "po", "symptom", "loss_cause"))
 check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may + 2 xuat kho "
-      "(khong con ncc_cap)",
-      len(bc.KG_RELS) == 26 and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_MOVE} == {
+      "+ 2 NCC theo ngay (khong con ncc_cap)",
+      len(bc.KG_RELS) == 28 and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_RECEIPT} == {
+          ("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_MOVE} == {
           ("po", "po_nhan_vat_tu", "material"), ("line", "line_nhan_vat_tu", "material")} and ("po", "po_quet_tram", "work_station") in bc.KG_RELS
       and {x for x in bc.KG_RELS if x[1] in ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")} == {
           ("po", "po_co_loi", "work_station"), ("po", "po_co_loi", "process"), ("po", "po_co_loi", "line"),
@@ -93,10 +97,12 @@ check("KG_EDGE_SUM po_quet_tram: WHERE giong core_98_kg_n1, khoa (ngay, ca, tram
 check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
       {r for _s, r, _d in bc.KG_RELS} == set(bc.KG_REL_TIME) and set(bc.KG_REL_TIME.values()) <= set(bc.KG_TIME_KINDS)
       and bc.KG_TIME_KINDS == ("su_kien", "hieu_luc"))
-check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram + 3 rel loi + 4 rel dung may + 2 xuat kho",
+check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram + 3 rel loi + 4 rel dung may + 2 xuat kho "
+      "+ 2 NCC",
       sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == [
           "line_dung", "line_dung_vi", "line_nhan_vat_tu", "loi_hien_tuong", "loi_linh_kien", "may_dung",
-          "may_dung_vi", "ncc_da_nhap", "po_co_loi", "po_lam_model", "po_nhan_vat_tu", "po_quet_tram", "po_tren_line"])
+          "may_dung_vi", "ncc_da_nhap", "ncc_giao_vat_tu", "ncc_kiem_nhap", "po_co_loi", "po_lam_model",
+          "po_nhan_vat_tu", "po_quet_tram", "po_tren_line"])
 # B38: ba INSERT cua core_98_kg_n2 — WHERE giong het KG_EDGE_SUM, gop theo (hai dau, ngay, ca, level), n_rows = count(*)
 _n2 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n2.sql"),
                                                    encoding="utf-8").read().splitlines())
@@ -120,15 +126,29 @@ check("KG_EDGE_SUM loi: tham chieu noi ghi bang bieu thuc dung chung",
           for x in bc.KG_EDGE_SUM if x[1] == "fact_defect"))
 check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38 + B39 (dung may: ca bat buoc, khong level)",
       bc.KG_REL_DAILY == ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien", "may_dung", "may_dung_vi",
-                          "line_dung", "line_dung_vi", "po_nhan_vat_tu", "line_nhan_vat_tu")
+                          "line_dung", "line_dung_vi", "po_nhan_vat_tu", "line_nhan_vat_tu", "ncc_giao_vat_tu",
+                          "ncc_kiem_nhap")
       and not set(bc.KG_REL_LOSS) & (set(bc.KG_REL_SHIFT_OPTIONAL) | set(bc.KG_REL_LEVEL))
       # B40a: xuat kho khong co ca nhung KHONG nam trong SHIFT_OPTIONAL (bat bien rieng: shift phai NULL)
       and bc.KG_REL_MOVE == ("po_nhan_vat_tu", "line_nhan_vat_tu")
       and not set(bc.KG_REL_MOVE) & (set(bc.KG_REL_SHIFT_OPTIONAL) | set(bc.KG_REL_LEVEL))
+      # B40b: hai rel NCC cung khong ca (bat bien shift NULL), chi ncc_kiem_nhap mang level
+      and bc.KG_REL_RECEIPT == ("ncc_giao_vat_tu", "ncc_kiem_nhap")
+      and bc.KG_REL_NO_SHIFT == bc.KG_REL_MOVE + bc.KG_REL_RECEIPT
+      and not set(bc.KG_REL_RECEIPT) & set(bc.KG_REL_SHIFT_OPTIONAL)
       and bc.KG_REL_SHIFT_OPTIONAL == ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
       and bc.KG_REL_LEVEL == {"po_co_loi": ("product", "part"), "loi_hien_tuong": ("product",),
-                              "loi_linh_kien": ("part",)}
+                              "loi_linh_kien": ("part",), "ncc_kiem_nhap": ("D024001", "D024002", "D024003")}
       and bc.EXPECTED_TYPES.get("kg_edge.level") == frozenset({"text"}))
+# B40b: level mang HAI nghia tach bach — muc loi (product / part) chi o rel loi, ma QC (D024xxx) chi o ncc_kiem_nhap;
+# hai tap khong giao nhau, khong rel nao tron ca hai (loc `level = 'product'` khong bao gio vo canh kiem nhap)
+_lv_defect = {v for r, vs in bc.KG_REL_LEVEL.items() if r != "ncc_kiem_nhap" for v in vs}
+_lv_qc = set(bc.KG_REL_LEVEL["ncc_kiem_nhap"])
+check("B40b: level loi {product, part} va level ma QC {D024001..3} khong giao nhau, moi rel chi mot nghia",
+      _lv_defect == {"product", "part"} and _lv_qc == {"D024001", "D024002", "D024003"} and not _lv_defect & _lv_qc
+      and all(set(vs) <= _lv_defect or set(vs) <= _lv_qc for vs in bc.KG_REL_LEVEL.values())
+      and all(r in ("po_co_loi", "loi_hien_tuong", "loi_linh_kien") for r, vs in bc.KG_REL_LEVEL.items()
+              if set(vs) & _lv_defect))
 # B39b: MOT hang PO dung chung cho ca ba rel co PO (ban chep tay de lech nhau) + don vi n_rows khai du
 _sum_w = {x[0]: x[3] for x in bc.KG_EDGE_SUM}
 _PO_STR = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
@@ -204,6 +224,56 @@ check("B40a: tinh lai xuat kho doc public.t_good_issue_result qua move_filter('G
       "public.t_good_issue_result g" in _mv and bc.move_filter("GI", "FAC01") in _mv
       and "public.t_md_production_gi_plan pg" in _mv and "t_md_shipping_gi_plan" in _mv
       and "fact_stock_move" not in _mv and "po_factory_code" not in _mv and ".po_id IS" not in _mv)
+# B40b: hai INSERT cua core_98_kg_n5 — WHERE giong het KG_EDGE_SUM tung byte, gop theo (hai dau, ngay[, level]),
+# n_rows = count(*) (khong qty), khong ca, level = qc_result tho; tinh lai doc public.* khong doc fact cua core
+_n5 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n5.sql"),
+                                                   encoding="utf-8").read().splitlines())
+_n5 = " ".join(_n5.split())
+_ins5 = _n5.split("INSERT INTO mes_core_new.kg_edge")[1:]
+check("core_98_kg_n5 dung 2 INSERT, khong nhac qty", len(_ins5) == 2 and "qty" not in _n5)
+for _rel, _a, _fact, _grp, _lv, _keys in (
+        ("ncc_giao_vat_tu", "m", "fact_stock_move", "GROUP BY m.partner_id, m.material_id, m.date;", "NULL::text",
+         (("first_date", "date"), ("src_id", "partner_id"), ("dst_id", "material_id"))),
+        ("ncc_kiem_nhap", "i", "fact_inspection", "GROUP BY i.partner_id, i.material_id, i.date, i.qc_result;",
+         "i.qc_result::text", (("first_date", "date"), ("level", "qc_result"), ("src_id", "partner_id"),
+                               ("dst_id", "material_id")))):
+    _s = [x for x in bc.KG_EDGE_SUM if x[0] == _rel]
+    _i = [x for x in _ins5 if "'%s'::text" % _rel in x]
+    check("KG_EDGE_SUM %s: WHERE giong tung byte core_98_kg_n5, khoa %s, khong ca" % (_rel, [e for e, _f in _keys]),
+          len(_s) == 1 and len(_i) == 1 and _s[0][1] == _fact
+          and "FROM mes_core_new.%s %s WHERE %s GROUP BY" % (_fact, _a, _s[0][3].replace("{a}", _a)) in _i[0]
+          and _i[0].split(" WHERE ", 1)[1].split(" GROUP BY", 1)[0] == _s[0][3].replace("{a}", _a)
+          and _grp in _i[0]
+          and ("count(*)::bigint, %s.date, %s.date, 'su_kien'::text, NULL::integer, NULL::text, false, %s FROM"
+               % (_a, _a, _lv)) in _i[0]
+          and "'partner'::text, %s.partner_id::bigint" % _a in _i[0]
+          and _s[0][2] == _keys and bc.KG_REL_TIME.get(_rel) == "su_kien" and bc.KG_REL_N_ROWS.get(_rel)
+          and "KHONG lay n_rows" in bc.KG_REL_N_ROWS[_rel])
+check("B40b: nhap thanh canh NCC chi GR mua (khong RT), co ngay, vat tu + NCC noi duoc",
+      bc._KG_RECEIPT_GR == "{a}.kind = 'GR' AND {a}.move_type = 'purchase' AND {a}.date IS NOT NULL AND "
+                           "{a}.material_code IS NOT NULL AND {a}.partner_id IS NOT NULL" and "RT" not in bc._KG_RECEIPT_GR)
+check("B40b: kiem thanh canh = theo ke hoach mua, qc_result IN dung ba ma KG_REL_LEVEL (sinh tu hang so)",
+      bc._KG_RECEIPT_QC.endswith("{a}.qc_result IN (%s)" % bc._lits(bc.KG_REL_LEVEL["ncc_kiem_nhap"]))
+      and bc._KG_RECEIPT_QC.startswith("{a}.inspect_kind = 'plan' AND {a}.move_type = 'purchase' AND ")
+      and "{a}.partner_id IS NOT NULL" in bc._KG_RECEIPT_QC)
+check("B40b: n_rows don vi rieng (dong nhap mua / lan kiem), khong phai so luong",
+      bc.KG_REL_N_ROWS["ncc_giao_vat_tu"].startswith("so dong nhap mua")
+      and bc.KG_REL_N_ROWS["ncc_kiem_nhap"].startswith("so lan kiem"))
+for _fac in ("FAC01", "DJVN1"):
+    _rc = bc._kg_edge_src_sql(_fac, bc.KG_REL_RECEIPT)
+    check("B40b %s: tinh lai NCC doc public.t_good_receipt_result qua move_filter('GR') + t_inspection_gr_plan_result "
+          "qua fact_filter, khong doc fact cua core / bang RT" % _fac,
+          "public.\"t_good_receipt_result\" r" in _rc and bc.move_filter("GR", _fac) in _rc
+          and "public.t_inspection_gr_result i JOIN public.t_inspection_gr_plan_result pr" in _rc
+          and bc.fact_filter("fact_inspection", _fac) in _rc and "public.t_md_purchase_gr_plan pu" in _rc
+          and "fact_stock_move" not in _rc and "fact_inspection" not in _rc and "move_type" not in _rc
+          and "partner_id" not in _rc and "t_stock_movement_adjustment_history" not in _rc
+          and "q.qc IN ('D024001', 'D024002', 'D024003')" in _rc)
+check("B40b: kieu cot partner_id cua hai fact nguon",
+      bc.EXPECTED_TYPES.get("fact_stock_move.partner_id") == frozenset({"bigint"})
+      and bc.EXPECTED_TYPES.get("fact_inspection.partner_id") == frozenset({"bigint"}))
+check("B40b: phep tinh lai fact_inspection so ca partner_id",
+      "partner_id AS pid FROM" in bc._insp_keys_sql("FAC01") and "pt.i_partner_code_id AS pid" in bc._insp_keys_sql("FAC01"))
 check("B40a: kieu cot moi fact_stock_move",
       bc.EXPECTED_TYPES.get("fact_stock_move.line_id") == frozenset({"bigint"})
       and bc.EXPECTED_TYPES.get("fact_stock_move.po_id") == frozenset({"bigint"})
@@ -315,7 +385,9 @@ TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1
              "line|may_dung|equipment": 3, "equipment|may_dung_vi|loss_cause": 3, "po|line_dung|line": 2,
              "line|line_dung_vi|loss_cause": 4,
              # B40a
-             "po|po_nhan_vat_tu|material": 2, "line|line_nhan_vat_tu|material": 3}
+             "po|po_nhan_vat_tu|material": 2, "line|line_nhan_vat_tu|material": 3,
+             # B40b: nhap mua 8000 (05/09) + 8001 (01/09) NCC 60 -> vat tu 41 -> hai ngay, hai canh; fixture khong kiem
+             "partner|ncc_giao_vat_tu|material": 2}
 
 
 # B36: [so canh, co first_date, co last_date] theo "nha may|rel"
@@ -324,11 +396,11 @@ TMS_TIME = {"FAC01|chua": [13, 13, 1], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tre
             "FAC01|po_co_loi": [5, 5, 5], "FAC01|loi_hien_tuong": [2, 2, 2], "FAC01|loi_linh_kien": [6, 6, 6],
             "FAC01|may_dung": [3, 3, 3], "FAC01|may_dung_vi": [3, 3, 3], "FAC01|line_dung": [2, 2, 2],
             "FAC01|line_dung_vi": [4, 4, 4], "FAC01|po_nhan_vat_tu": [2, 2, 2],
-            "FAC01|line_nhan_vat_tu": [3, 3, 3]}
+            "FAC01|line_nhan_vat_tu": [3, 3, 3], "FAC01|ncc_giao_vat_tu": [2, 2, 2]}
 DJVN_TIME = {"DJVN1|chua": [4, 4, 0], "DJVN1|po_tren_line": [2, 2, 2], "DJVN1|po_lam_model": [2, 2, 2],
              "DJVN1|ncc_da_nhap": [1, 1, 1], "DJVN1|po_quet_tram": [1, 1, 1], "DJVN1|po_co_loi": [1, 1, 1],
              "DJVN1|loi_linh_kien": [1, 1, 1], "DJVN1|may_dung": [1, 1, 1], "DJVN1|po_nhan_vat_tu": [1, 1, 1],
-             "DJVN1|line_nhan_vat_tu": [1, 1, 1]}
+             "DJVN1|line_nhan_vat_tu": [1, 1, 1], "DJVN1|ncc_giao_vat_tu": [1, 1, 1]}
 _TREE_TABLES = ("t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
                 "t_md_work_station", "t_md_equipment_id")
 
@@ -613,7 +685,7 @@ def docker_part():
                                       "partner|ncc_da_nhap|material": 1, "po|po_quet_tram|work_station": 1,
                                       "po|po_co_loi|work_station": 1, "work_station|loi_linh_kien|material": 1,
                                       "line|may_dung|equipment": 1, "po|po_nhan_vat_tu|material": 1,
-                                      "line|line_nhan_vat_tu|material": 1})
+                                      "line|line_nhan_vat_tu|material": 1, "partner|ncc_giao_vat_tu|material": 1})
         check("main --check hai nguon -> 0", bc.main(["--check"]) == 0)
         # ---- B36: moc thoi gian
         check("TMS ty le co ngay theo rel %s" % st.get("kg_time"), st.get("kg_time") == TMS_TIME)
@@ -624,7 +696,8 @@ def docker_part():
                                                      "line_dung_vi:su_kien,line_nhan_vat_tu:su_kien,"
                                                      "loi_hien_tuong:su_kien,"
                                                      "loi_linh_kien:su_kien,may_dung:su_kien,may_dung_vi:su_kien,"
-                                                     "ncc_da_nhap:su_kien,po_co_loi:su_kien,"
+                                                     "ncc_da_nhap:su_kien,ncc_giao_vat_tu:su_kien,"
+                                                     "po_co_loi:su_kien,"
                                                      "po_lam_model:su_kien,po_nhan_vat_tu:su_kien,"
                                                      "po_quet_tram:su_kien,po_tren_line:su_kien"])
         _tree = q("SELECT string_agg(concat_ws(':', src_type, src_id, dst_type, dst_id, first_date, "
@@ -683,11 +756,13 @@ def docker_part():
                                      "FAC01|loi_hien_tuong": (2, 3, 2, 0), "FAC01|loi_linh_kien": (6, 6, 3, 0),
                                      "FAC01|may_dung": (3, 5, 2, 1), "FAC01|may_dung_vi": (3, 4, 1, 1),
                                      "FAC01|line_dung": (2, 2, 1, 0), "FAC01|line_dung_vi": (4, 4, 2, 0),
-                                     "FAC01|po_nhan_vat_tu": (2, 3, 2, 0), "FAC01|line_nhan_vat_tu": (3, 4, 2, 0)})
+                                     "FAC01|po_nhan_vat_tu": (2, 3, 2, 0), "FAC01|line_nhan_vat_tu": (3, 4, 2, 0),
+                                     "FAC01|ncc_giao_vat_tu": (2, 2, 2, 0)})
         check("kg_daily DJVN %s" % std.get("kg_daily"),
               std.get("kg_daily") == {"DJVN1|po_quet_tram": (1, 4, 1, 0), "DJVN1|po_co_loi": (1, 1, 1, 0),
                                       "DJVN1|loi_linh_kien": (1, 1, 1, 0), "DJVN1|may_dung": (1, 1, 1, 0),
-                                      "DJVN1|po_nhan_vat_tu": (1, 1, 1, 0), "DJVN1|line_nhan_vat_tu": (1, 1, 1, 0)})
+                                      "DJVN1|po_nhan_vat_tu": (1, 1, 1, 0), "DJVN1|line_nhan_vat_tu": (1, 1, 1, 0),
+                                      "DJVN1|ncc_giao_vat_tu": (1, 1, 1, 0)})
         # luot PO 502 (DELETED) va luot PO nha may khac van trong fact_production_scan nhung khong thanh canh -> loai 2.
         # B38: fact_defect TMS 13 dong (6 thanh pham + 7 linh kien khong DELETED)
         check("cong nguoc TMS lech 0/0, 7 = 7 luot, loai ra 2 (PO 502, PO DJVN1); loi 6 / 3 / 6 %s" % st.get("kg_sum"),
@@ -697,19 +772,23 @@ def docker_part():
                                    "may_dung": (0, 0, 5, 5, 10), "may_dung_vi": (0, 0, 4, 4, 11),
                                    "line_dung": (0, 0, 2, 2, 13), "line_dung_vi": (0, 0, 4, 4, 11),
                                    # B40a: fact_stock_move TMS 10 dong (4 nhap + 6 xuat, 7006 DELETED ngoai)
-                                   "po_nhan_vat_tu": (0, 0, 3, 3, 7), "line_nhan_vat_tu": (0, 0, 4, 4, 6)})
+                                   "po_nhan_vat_tu": (0, 0, 3, 3, 7), "line_nhan_vat_tu": (0, 0, 4, 4, 6),
+                                   # B40b: 2 nhap mua NCC 60 (8000, 8001) thanh canh; fixture khong co lan kiem
+                                   "ncc_giao_vat_tu": (0, 0, 2, 2, 8), "ncc_kiem_nhap": (0, 0, 0, 0, 0)})
         check("cong nguoc DJVN (khong thanh pham: loi_hien_tuong 0 canh, khong SAI) %s" % std.get("kg_sum"),
               std.get("kg_sum") == {"po_quet_tram": (0, 0, 4, 4, 0), "po_co_loi": (0, 0, 1, 1, 0),
                                     "loi_hien_tuong": (0, 0, 0, 0, 1), "loi_linh_kien": (0, 0, 1, 1, 0),
                                     "may_dung": (0, 0, 1, 1, 0), "may_dung_vi": (0, 0, 0, 0, 1),
                                     "line_dung": (0, 0, 0, 0, 1), "line_dung_vi": (0, 0, 0, 0, 1),
-                                    "po_nhan_vat_tu": (0, 0, 1, 1, 1), "line_nhan_vat_tu": (0, 0, 1, 1, 1)})
+                                    "po_nhan_vat_tu": (0, 0, 1, 1, 1), "line_nhan_vat_tu": (0, 0, 1, 1, 1),
+                                    "ncc_giao_vat_tu": (0, 0, 1, 1, 1), "ncc_kiem_nhap": (0, 0, 0, 0, 0)})
         check("rel khong theo ngay khong mang ca, rel khong phai loi khong mang level",
               q("SELECT count(*) FROM mes_core.kg_edge WHERE rel NOT IN ('po_quet_tram', 'po_co_loi', 'loi_hien_tuong', "
                 "'loi_linh_kien', 'may_dung', 'may_dung_vi', 'line_dung', 'line_dung_vi', 'po_nhan_vat_tu', "
-                "'line_nhan_vat_tu') AND (shift IS NOT NULL OR shift_defaulted IS NOT NULL)") == ["0"]
+                "'line_nhan_vat_tu', 'ncc_giao_vat_tu', 'ncc_kiem_nhap') AND (shift IS NOT NULL OR shift_defaulted "
+                "IS NOT NULL)") == ["0"]
               and q("SELECT count(*) FROM mes_core.kg_edge WHERE rel NOT IN ('po_co_loi', 'loi_hien_tuong', "
-                    "'loi_linh_kien') AND level IS NOT NULL") == ["0"])
+                    "'loi_linh_kien', 'ncc_kiem_nhap') AND level IS NOT NULL") == ["0"])
         check("kieu kg_edge.shift text / shift_defaulted boolean",
               bc.EXPECTED_TYPES.get("kg_edge.shift") == frozenset({"text"})
               and bc.EXPECTED_TYPES.get("kg_edge.shift_defaulted") == frozenset({"boolean"})
@@ -983,7 +1062,8 @@ def docker_part():
             ["kg_edge FAC01 line_nhan_vat_tu: 1/3 canh muc ngay first_date NULL hoac last_date khac first_date", LECH])
         mut("xoa nut vat tu 41", "DELETE FROM mes_core.kg_node WHERE node_type = 'material' AND node_id = 41",
             "INSERT INTO mes_core.kg_node VALUES ('FAC01', 'danh_muc', 'material', 41, 'M1', 'm1 trung ma', 'RUNNING')",
-            ["kg_node material 4 nut != bang nguon 5 dong", "kg_edge 6 canh tro nut khong ton tai",
+            # B40b: + 2 canh ncc_giao_vat_tu toi vat tu 41 -> 8
+            ["kg_node material 4 nut != bang nguon 5 dong", "kg_edge 8 canh tro nut khong ton tai",
              "line:1:line_nhan_vat_tu:material:41"])
         # WHERE cua KG_EDGE_SUM bo _KG_PO -> 7003 (PO 502 DELETED) va 7004 (PO khong noi duoc) lot vao ve fact
         try:
@@ -1024,7 +1104,8 @@ def docker_part():
         check("29 view core.* (B08 + 6 facts_daily_*)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
                                        "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["29"])
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
-              sst.get("kg_edge") == {"FAC01": 53, "DJVN1": 15})
+              # B40b: + 2 / + 1 canh ncc_giao_vat_tu
+              sst.get("kg_edge") == {"FAC01": 55, "DJVN1": 16})
         for fac, start_node, want in (("FAC01", ("line", 1), TMS_WALK), ("DJVN1", ("line", 1), DJVN_WALK)):
             rc, out, err = H.reader(bsc.walk_sql(fac, *start_node))
             got_set = set(out.splitlines()) if rc == 0 else set()
