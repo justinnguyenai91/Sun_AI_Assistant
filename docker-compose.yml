@@ -27,10 +27,17 @@ services:
     container_name: sun_backend
     ports:
       - "19000:9000"
+    # B10a: .env.dw_reader chi co DW_READER_PASSWORD (mat khau sun_reader) de doc kho sun_core.
+    # required: false — thieu file thi backend van len, dw_reader khong noi duoc -> quay ve API MES.
     env_file:
       - ./Backend/.env.docker
+      - path: ./Backend/.env.dw_reader
+        required: false
     command: uvicorn app.main:app --host 0.0.0.0 --port 9000
     logging: *sun-logging
+    # B10a: mang dw de backend goi sun_dw:5432 (khong publish cong). Mang ngoai phai co san; mat mang ->
+    # backend khong khoi dong duoc.
+    networks: [default, dw]
     depends_on:
       - redis
       - postgres
@@ -114,6 +121,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+networks:
+  # B10a: mang mac dinh cua project compose sun_dw (container sun_dw dang chay trong do)
+  dw:
+    external: true
+    name: sun_dw_default
 
 volumes:
   redis_data:
