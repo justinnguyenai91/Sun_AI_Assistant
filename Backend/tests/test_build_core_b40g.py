@@ -69,11 +69,11 @@ check("core_60: first_time / first_date (+7 gio) / action / app_status / sorted_
       "i.i_dte_log_i                   AS first_time" in _sql
       and "(i.i_dte_log_i + interval '7 hours')::date AS first_date" in _sql
       and "pr.action," in _sql and "pr.app_status," in _sql and "pr.sorted_qty::numeric          AS sorted_qty" in _sql
-      and "coalesce(i.ng_qty > 0, false)   AS first_ng" in _sql and "action IS NOT NULL" not in _sql)
+      and "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng" in _sql and "action IS NOT NULL" not in _sql)
 _k = bc._insp_keys_sql("DJVN1")
 check("_insp_keys_sql tinh lai cot moi doc lap (AT TIME ZONE, CASE tren ng_qty; khong ::date / coalesce cua core)",
       "i_dte_log_i AS lg" in _k and "AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd" in _k
-      and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 THEN true ELSE false END AS ng" in _k and "::date" not in _k
+      and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 AND w.nq <> 'NaN' THEN true ELSE false END AS ng" in _k and "::date" not in _k
       and "first_ng AS ng FROM" in _k and "pr.sorted_qty AS sq" in _k)
 check("EXPECTED_TYPES cot moi",
       bc.EXPECTED_TYPES["fact_inspection.first_date"] == {"date"}
@@ -130,11 +130,11 @@ def docker_part():
         # B40g3: 6100..6106 (ng 1) + 6000 + 6002 (ng > 0, khong action) / 10 lo co qc_result
         check("TMS lan dau NG 9 / 10 lo co ket qua %s" % (st.get("inspection_first_ng"),),
               st.get("inspection_first_ng") == (9, 10))
-        # 6105 REJECTED + PASS + SORTING + sorted -> pass_sau_sorting (luat 30/09); 6000 PASS khong action -> khac;
+        # 6105 REJECTED + PASS + SORTING + sorted -> pass_sau_sorting (luat 30/09); 6000 PASS khong action -> pass (B40g4);
         # 6002 FAIL chua sorted -> cho
         check("TMS bang ket qua cuoi %s" % st.get("inspection_outcome"),
               st.get("inspection_outcome") == {"pass_sau_sorting": 3, "pass_dac_cach": 1, "tra_hang": 1, "cho": 3,
-                                               "khac": 1})
+                                               "pass": 1})
         check("TMS hao hut: 3 lo sorted, 30 + 1 - 20 = 11, 1 lo sorted > qty %s" % (st.get("inspection_sorted"),),
               st.get("inspection_sorted") == (3, "11", 1))
         check("TMS GR vuot sorted chi 6104 (6100: GR DELETED khong tinh) %s" % st.get("inspection_gr_over"),
@@ -146,7 +146,7 @@ def docker_part():
         check("TMS log theo nha may: ty le va bang ket qua cuoi theo thu tu %s" % inf,
               any("FAC01 lan dau NG: 9 / 10" in m for m in inf)
               and any("FAC01 ket qua cuoi cua lo lan dau NG: tra_hang 1, pass_dac_cach 1, "
-                      "pass_sau_sorting 3, cho 3, khac 1" in m for m in inf))
+                      "pass_sau_sorting 3, pass 1, cho 3" in m for m in inf))
         check("TMS khong moc go-live -> khong dem lech moc", st.get("inspection_first_golive") is None)
 
         e, st, logs = check_logged(D, "DJVN1")

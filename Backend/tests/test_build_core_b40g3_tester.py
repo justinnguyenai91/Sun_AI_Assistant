@@ -74,7 +74,7 @@ def seed_tester(db, fac):
       6409 + 6410 cung ke hoach 6989: sorted 50 / 40; GR 50 + 40 + 30 DELETED -> khong WARNING
       6411 (sorted 50) + 6412 DELETED (sorted 40) cung ke hoach 6990; GR 60 -> WARNING (60 > 50, lan kiem DELETED
            khong cong sorted), chi 6411 trong danh sach
-      6413 kiem theo NHAN (khong ke hoach), ng 4, FAIL -> first_ng true, khong vao GR vuot"""
+      6413 kiem theo NHAN (khong ke hoach), ng 4, FAIL -> first_ng true, khong_dat (B40g4), khong vao GR vuot"""
     ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
 
     def plan(gid):
@@ -159,11 +159,12 @@ def docker_part():
         oc0, oc = st0.get("inspection_outcome") or {}, st.get("inspection_outcome") or {}
         d = {k: oc.get(k, 0) - oc0.get(k, 0) for k in set(oc) | set(oc0)}
         d = {k: v for k, v in d.items() if v}
-        # tu_choi_duyet: 6403 6404 6405; cho: 6401 (FAIL chua sorted) 6406 6407 6413; pass_sau_sorting: 6408 6409
+        # tu_choi_duyet: 6403 6404 6405; cho: 6401 (FAIL chua sorted) 6406 6407; khong_dat (B40g4): 6413 (nhan FAIL);
+        # pass_sau_sorting: 6408 6409
         # 6410 6411
         check("bang ket qua cuoi (chenh lech): REJECTED+FAIL/PLANNED/NULL tu choi, SAVED+PLANNED/FAIL cho, "
               "SAVED+PASS pass_sau_sorting %s" % d,
-              d == {"tu_choi_duyet": 3, "cho": 4, "pass_sau_sorting": 4})
+              d == {"tu_choi_duyet": 3, "cho": 3, "khong_dat": 1, "pass_sau_sorting": 4})
         over = st.get("inspection_gr_over") or []
         check("ke hoach 6989: GR DELETED khong cong -> khong WARNING %s" % over,
               "6409" not in over and "6410" not in over)

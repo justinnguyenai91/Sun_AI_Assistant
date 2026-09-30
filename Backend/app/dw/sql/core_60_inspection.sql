@@ -35,6 +35,8 @@
 --    Lan kiem theo nhan khong co dong ke hoach -> action NULL.
 --  * B40g3 (luat chu SP 30/09): first_ng = ng_qty > 0 (ng_qty la so MAU NG, khong bi ghi de khi PASS), KHONG theo
 --    action: lo co action ma ng 0 (TMS 5 lo) chi log o --check. ng_qty NULL -> false (coalesce, khong de NULL).
+--    B40g4: ng_qty NaN -> false. Postgres xep NaN lon hon moi so nen NaN > 0 la true, ma NaN khong phai so mau NG
+--    (raw 30/09 ca hai nha may 0 dong NaN; --check log so lo neu co).
 -- Khong can bang *_history: action + sorted_qty con nguyen tren dong cuoi, i_dte_log_i giu moc lan dau.
 -- Moc go-live DJVN van cat theo date (inspection_time) — --check chi log so lan kiem lech moc theo first_date.
 CREATE TABLE mes_core_new.fact_inspection AS
@@ -75,7 +77,7 @@ SELECT :'factory'::text                AS factory,
        pr.action,
        pr.app_status,
        pr.sorted_qty::numeric          AS sorted_qty,
-       coalesce(i.ng_qty > 0, false)   AS first_ng
+       coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng
 FROM public.t_inspection_gr_result i
 LEFT JOIN public.t_inspection_gr_plan_result pr
        ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code
