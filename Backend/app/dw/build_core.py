@@ -112,8 +112,11 @@ DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE)
 # tra nguoc ma cu), day chi ap cho fact.
 # Bo DELETED that su doi so: PO raw 18/09 TMS 3.300 -> 3.292 (bot 8 dong, 8.888 san pham ke hoach),
 # DJVN 4.792 -> 4.790 (bot 400).
+# B08e2: luot quet chi tinh khi i_reflect = 'Y' — kho loc i_reflect='Y' nhu API (chu SP 30/09): oee_service va
+# production-result gui reflect=Y, kho khong loc thi so kho lech so live (raw DJVN 06/2026 299 luot / 5.980 sp
+# reflect='N', TMS 9 / 9). '= Y' (khong phai '<> N') de NULL cung bi loai: API khong tra luot khong co co reflect.
 STATE_LIVE = "i_state <> 'DELETED'"
-SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL" % STATE_LIVE
+SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL AND s.i_reflect = 'Y'" % STATE_LIVE
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
 LOSS_FILTER = "l." + STATE_LIVE
@@ -1981,6 +1984,7 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         if n_def:
             # Khong phai loi: TMS that ~44% luot quet khong ghi ca -> da gan ca dau tien (core_20)
             log.warning("  fact_production_scan %d luot quet lay ca mac dinh", n_def)
+        errs.extend(_check_scan_reflect(db, stats, factory))
     if "fact_production_scan" in have and "fact_production_scan" not in bad_type:
         # NaN/Infinity lam sum(qty) thanh NaN/Infinity -> loi. qty am co the la dieu chinh cua MES -> chi bao so.
         r = _psql("SELECT count(*) FILTER (WHERE qty = 'NaN' OR qty IN ('Infinity', '-Infinity')), "
@@ -2206,16 +2210,45 @@ def _check_go_live(db: str, factory: str, have: set, bad_type: set, stats) -> li
     return errs
 
 
+def _check_scan_reflect(db: str, stats, factory: str) -> list:
+    """B08e2 (chu SP 30/09): kho chi tinh luot quet i_reflect = 'Y' nhu API. Kiem DOC LAP voi SCAN_FILTER (so dong
+    fact = so dong raw qua CUNG SCAN_FILTER nen bo reflect khoi SCAN_FILTER thi hai ben van khop): noi thang fact vao
+    raw theo scan_id, luot nao raw co reflect khac 'Y' (ke ca NULL) ma van nam trong fact la loi. Kem so luot / so san
+    pham reflect != 'Y' da bi loai (qua cac loc con lai + moc go-live) de nguoi van hanh thay quy mo, chi ghi log."""
+    errs = []
+    r = _psql("SELECT count(*) || '|' || coalesce(string_agg(x.scan_id::text, ',' ORDER BY x.scan_id) "
+              "FILTER (WHERE x.rn <= {n}), '') FROM (SELECT f.scan_id, row_number() OVER (ORDER BY f.scan_id) AS rn "
+              "FROM {s}.fact_production_scan f JOIN public.t_production_scan r ON r.i_scan_id = f.scan_id "
+              "WHERE r.i_reflect IS DISTINCT FROM 'Y') x"
+              .format(s=SCHEMA, n=STOCK_KEY_SHOW), db)[0].split("|")
+    if int(r[0]):
+        errs.append("fact_production_scan con %s luot quet raw i_reflect khac 'Y' (API khong tra) — vd scan_id %s"
+                    % (r[0], r[1]))
+    # MATERIALIZED: loc truoc roi moi ::date (dong bi loai duoc phep mang ngay rac)
+    d = go_live_date(factory)
+    x = _psql("WITH r AS MATERIALIZED (SELECT i_scan_date AS sd, i_serial_qty AS q FROM public.t_production_scan "
+              "WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL "
+              "AND i_reflect IS DISTINCT FROM 'Y') "
+              "SELECT count(*) || '|' || coalesce(sum(q::numeric), 0) FROM r%s"
+              % ((" WHERE sd::date >= DATE %s" % lr._lit(d)) if d else ""), db)[0].split("|")
+    if stats is not None:
+        stats["scan_reflect_dropped"], stats["scan_reflect_dropped_qty"] = int(x[0]), x[1]
+    if int(x[0]):
+        log.info("  fact_production_scan bo %s luot quet / %s san pham i_reflect khac 'Y' (loc nhu API)", x[0], x[1])
+    return errs
+
+
 def _check_po_go_live(db: str, factory: str, d: str) -> list:
     """Luat giu PO qua moc (phuong an B) tinh lai DOC LAP voi fact_filter (B03z): khong dung PO_FILTER /
     SCAN_FILTER / ANY(ARRAY) — dieu kien viet lai, PO co quet lay bang JOIN + DISTINCT — roi so TAP po_id voi
     core hai chieu. Sua tay core (xoa PO duoc giu vi co quet) hoac sua luat o fact_filter ma quen o day -> SAI.
     CTE MATERIALIZED: loc DELETED / quet khong cuoi TRUOC ::date — dong bi loai duoc phep mang ngay rac
-    (Postgres khong hua thu tu AND trong mot WHERE)."""
+    (Postgres khong hua thu tu AND trong mot WHERE). B08e2: reflect viet `IN ('Y')` (SCAN_FILTER viet `= 'Y'`) de
+    bo reflect khoi SCAN_FILTER ma quen o day thi hai ben lech nhau va --check bat duoc."""
     r = _psql("WITH o AS MATERIALIZED (SELECT i_prod_order_id AS id, i_plan_date AS pd FROM public.t_md_production_order "
               "WHERE i_state NOT IN ('DELETED')), "
               "s AS MATERIALIZED (SELECT i_prod_order_id AS id, i_scan_date AS sd FROM public.t_production_scan "
-              "WHERE final_yn = 'Y' AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL "
+              "WHERE final_yn = 'Y' AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL AND i_reflect IN ('Y') "
               "AND i_prod_order_factory_code = {f} AND i_prod_order_id IS NOT NULL), "
               "q AS (SELECT DISTINCT id FROM s WHERE sd::date >= DATE '{d}'), "
               "w AS (SELECT DISTINCT o.id FROM o LEFT JOIN q ON q.id = o.id "
@@ -2768,7 +2801,7 @@ def _line_min_keys_sql(factory: str) -> str:
     t_md_shift_info + t_md_process + t_md_line + t_production_scan + t_md_work_station), DOC LAP voi core_50/core_55 va
     fact_filter / CAL_FILTER / SCAN_FILTER / FACT_DATE: luat sua lich qua _cal_fix_sql (so da sua tung doan), tong phut
     da sua tren fok, tong tho = tong giay work_time hop le / 60 (core: cong tung doan da chia), chong gio bang tsrange
-    (&&) tren (fs, fe) (core: so moc), quet dem tu raw t_production_scan (loc final/DELETED/huy bang NOT IN / IN,
+    (&&) tren (fs, fe) (core: so moc), quet dem tu raw t_production_scan (loc final/DELETED/huy/reflect bang NOT IN / IN,
     moc go-live chu DATE '...' theo i_scan_date, gio VN bang make_interval). Danh muc line lay MOT dong moi khoa
     (DISTINCT ON). EXCEPT ALL hai chieu tren moi cot (phut lam tron LINE_MIN_ROUND): khoa trung cung ra dong thua."""
     d = go_live_date(factory)
@@ -2794,7 +2827,7 @@ def _line_min_keys_sql(factory: str) -> str:
         # Quet dem: gio VN ngoai [06:00, 18:00), ngay san xuat = gio VN - 6 gio
         "sc AS MATERIALIZED (SELECT workstation_id AS wsid, workstation_i_factory_code AS wf, "
         "i_scan_time + make_interval(hours => {tz}) AS vn, i_scan_date AS sdd FROM public.t_production_scan "
-        "WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL), "
+        "WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL AND i_reflect IN ('Y')), "
         "ns AS (SELECT DISTINCT li.lid, (sc.vn - interval '6 hours')::date AS d FROM (SELECT sc.*, sc.sdd::date AS sd "
         "FROM sc) sc JOIN public.t_md_work_station ws ON ws.workstation_id = sc.wsid AND ws.i_factory_code = sc.wf "
         "JOIN public.t_md_process pr ON pr.process_id = ws.process_id AND pr.i_factory_code = ws.pr_i_factory_code "

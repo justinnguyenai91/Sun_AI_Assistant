@@ -911,9 +911,11 @@ def scan_date_errs(sql, load_src, view_src, scan_path):
     m = re.search(r"\* out_qty(.*?)(?= \* |$)", c)
     if not m or "i_scan_date" not in m.group(1) or "oee_service" not in m.group(1):
         errs.append("gach '* out_qty' cua core_98 khong ghi i_scan_date cung ngay quet voi oee_service")
-    # Vong 2 (tester B08c): bo loc reflect la cho lech that (DJVN 06/2026 299 luot) -> phai con ghi
-    if "i_reflect" not in c:
-        errs.append("chu thich core_98 khong ghi lech bo loc i_reflect cua luot quet")
+    # B08e2 (chu SP 30/09): kho da loc reflect nhu API -> chu thich phai noi dung luat moi, khong con "cho chu SP"
+    if "kho loc i_reflect='y' nhu api" not in c:
+        errs.append("chu thich core_98 khong ghi kho loc i_reflect='Y' nhu API")
+    if "khong loc i_reflect" in c or "cho chu san pham" in c:
+        errs.append("chu thich core_98 con cau cu 'khong loc i_reflect' / 'cho chu san pham'")
     if scan_path != "/production-result/details/search":
         errs.append("SCAN_PATH doi: %r" % scan_path)
     if "SCAN_PATH" not in load_src or 'r.get("actualDate")' not in load_src:
@@ -944,7 +946,12 @@ check("Y3b dot bien: i_scan_date roi khoi gach '* out_qty' (van con o gach khac)
 _en = _sql98.replace("--  * defect_qty_manual", "--  * out_qty differs from the API\n--  * defect_qty_manual", 1)
 check("Y3c dot bien: cau 'differs from' -> do", _en != _sql98 and scan_date_errs(_en, _load_src, _view_src, SCAN_PATH))
 _nr = _sql98.replace("i_reflect", "i_xxx")
-check("Y3d dot bien: bo gach lech i_reflect -> do", scan_date_errs(_nr, _load_src, _view_src, SCAN_PATH))
+check("Y3d dot bien: bo cau kho loc i_reflect -> do", scan_date_errs(_nr, _load_src, _view_src, SCAN_PATH))
+# Dot bien 2: tra lai cau cu "KHONG loc i_reflect ... cho chu san pham (B08e2)" (van giu cau moi) -> do
+_cu = _sql98.replace("--  * defect_qty_manual", "--  * KHONG loc i_reflect: cho\n--      chu san pham (B08e2)\n"
+                     "--  * defect_qty_manual", 1)
+check("Y3d dot bien: cau cu 'khong loc i_reflect / cho chu san pham' -> do",
+      _cu != _sql98 and scan_date_errs(_cu, _load_src, _view_src, SCAN_PATH))
 check("Y4 dot bien: SCAN_PATH khac -> do", scan_date_errs(_sql98, _load_src, _view_src, "/productionOrder/search"))
 check("Y5 dot bien: tu so tu lenh (data['po']) -> do",
       scan_date_errs(_sql98, _load_src, _view_src.replace('data["scans"]', 'data["po"]'), SCAN_PATH))

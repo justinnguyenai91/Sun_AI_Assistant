@@ -108,6 +108,8 @@ LEFT JOIN mes_core_new.fact_production_order o
        ON o.po_id = s.i_prod_order_id AND s.i_prod_order_factory_code = :'factory'
 -- Dieu kien loc do build_core.SCAN_FILTER truyen qua `-v scan_filter=`: chi mot noi dinh nghia,
 -- nen --check dem raw bang dung dieu kien nay (bien rong -> loi cu phap -> ROLLBACK, ban cu nguyen).
+-- B08e2: kho loc i_reflect='Y' nhu API (chu SP 30/09) — luot reflect 'N' / NULL khong vao kho (DJVN 06/2026 299
+-- luot / 5.980 sp, TMS 9 / 9); --check noi fact vao raw kiem lai doc lap (_check_scan_reflect).
 -- Nha may co moc go-live: them moc theo i_scan_date::date (cung bieu thuc cot date o tren).
 WHERE :scan_filter;
 CREATE INDEX ON mes_core_new.fact_production_scan (date);

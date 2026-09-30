@@ -680,7 +680,7 @@ CREATE TABLE public.t_production_scan (
     final_yn character varying(255),
     input_yn character varying(255),
     i_reason_cancle_detail character varying(255),
-    i_reflect character varying(255),
+    i_reflect character varying(255) DEFAULT 'Y',
     i_remark character varying(255),
     i_scan_date character varying(255),
     i_scan_time timestamp without time zone NOT NULL,

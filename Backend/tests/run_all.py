@@ -122,6 +122,7 @@ UNIT = [
     ("Tồn theo nhãn — kiểm thử độc lập", ["tests/test_build_core_onhand_kiemthu.py"], "docker"),
     ("Mốc go-live DJVN — ca hỏng", ["tests/test_build_core_golive_hong.py"], "docker"),
     ("Mốc go-live DJVN — kiểm thử độc lập", ["tests/test_build_core_golive_kiemthu.py"], "docker"),
+    ("Lượt quét chỉ i_reflect='Y' như API (B08e2)", ["tests/test_build_core_reflect.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
