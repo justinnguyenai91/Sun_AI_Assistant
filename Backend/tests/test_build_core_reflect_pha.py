@@ -7,7 +7,8 @@ dem 31/12 gio VN khong vao facts_daily_output ngay nao; (r3) cot night_scan_no_c
 gio VN khong duoc bat co dem; dot bien bo reflect khoi phan quet dem cua _line_min_keys_sql -> --check phai bao;
 (r4) canh po_quet_tram: PO chi co luot N -> khong co canh; (r5) DJVN: PO ke hoach truoc moc, luot Y TRUOC moc + luot
 N SAU moc -> PO bi loai, --check sach; PO ke hoach sau moc chi co luot N -> PO giu, khong luot nao; (r6) DJVN luot N
-sau moc mang ngay quet rac (dong bi loai duoc phep mang ngay rac) -> build + --check khong duoc vo.
+sau moc mang ngay quet rac (dong bi loai duoc phep mang ngay rac) -> build + --check khong duoc vo. Vong 2: (r7) TMS
+(khong moc) va (r8) DJVN (co moc) dem "da bo" gom luot ngay NULL / rac / khoang trang / 2026-02-30 / 2026/06/01.
 
 Chay:  python tests/test_build_core_reflect_pha.py   (tu thu muc Backend). Khong goi Groq / MES.
 Container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do. Khong dung sun_dw / _data.
@@ -108,6 +109,22 @@ def main():
             bc._line_min_keys_sql = real_lm
         check("(r3) dot bien bo reflect o _line_min_keys_sql -> --check bao %s %s" % (e, ex), ex is None and bool(e))
 
+        # (r7) vong 2: TMS (khong moc go-live) — luot N ngay NULL / rac / khoang trang / 30-02 / dang 2026/06/01 deu
+        # dem vao "da bo" (khong co moc thi moi luot N deu bi loai vi reflect), build + --check khong vo
+        for sid, d, qty in ((3001, None, 100), (3002, "rac", 200), (3003, " 2026-06-01 ", 400),
+                            (3004, "2026-02-30", 800), (3005, "2026/06/01", 1600)):
+            E.scan(sid, i_reflect="N", i_scan_date=d, i_serial_qty=qty)
+        _, ex_b = safe(lambda: bc.build_db(E.db, "FAC01"))
+        check("(r7) TMS luot N ngay rac: build khong vo %s" % ex_b, ex_b is None)
+        st = {}
+        e, ex = safe(lambda: bc.check_db(E.db, "FAC01", st))
+        check("(r7) TMS --check khong vo va sach %s %s" % (ex, e), ex is None and not e)
+        check("(r7) TMS dem bo 14 luot / 3201 sp (9 / 101 cu + 5 luot ngay NULL/rac 3100) %s"
+              % ((st.get("scan_reflect_dropped"), st.get("scan_reflect_dropped_qty")),),
+              st.get("scan_reflect_dropped") == 14 and str(st.get("scan_reflect_dropped_qty")) in ("3201", "3201.0"))
+        check("(r7) TMS fact van chi 4 luot Y %s" % ids(E.db, "fact_production_scan", "scan_id"),
+              ids(E.db, "fact_production_scan", "scan_id") == "1001,1002,1003,2011")
+
         # (r5)(r6) DJVN
         lr.psql("CREATE DATABASE %s" % DJ)
         with open(FIXTURE, "r", encoding="utf-8") as f:
@@ -160,6 +177,29 @@ def main():
         check("(r6) luot N ngay rac: build khong vo %s" % ex_b, ex_b is None)
         e_c, ex_c = safe(lambda: bc.check_db(DJ, "DJVN1"))
         check("(r6) luot N ngay rac: --check khong vo va sach %s %s" % (ex_c, e_c), ex_c is None and not e_c)
+
+        # (r8) vong 2: DJVN (moc 2026-06-01) — dem "da bo" = luot N co ngay >= moc HOAC ngay NULL / rac (nhu
+        # go_live_cond cho ngay NULL qua moc). Truoc moc (ke ca co khoang trang) khong dem.
+        for sid, d, qty in ((8020, None, 100), (8021, " 2026-06-02 ", 200), (8022, " 2026-05-02 ", 400),
+                            (8023, "2026-02-30", 800), (8024, "2026/06/01", 1600)):
+            sc(sid, 803, "N", "2026-06-02", qty, i_scan_date=d)
+        _, ex_b = safe(lambda: bc.build_db(DJ, "DJVN1"))
+        check("(r8) DJVN luot N ngay NULL/khoang trang/30-02/dang /: build khong vo %s" % ex_b, ex_b is None)
+        st = {}
+        e_c, ex_c = safe(lambda: bc.check_db(DJ, "DJVN1", st))
+        check("(r8) DJVN --check khong vo va sach %s %s" % (ex_c, e_c), ex_c is None and not e_c)
+        # 8002 (20), 8003 (30), 8011 rac-02 (1), 8020 NULL (100), 8021 ' 2026-06-02 ' (200), 8023 30-02 (800),
+        # 8024 '2026/06/01' (1600) -> 7 luot / 2751; 8022 ' 2026-05-02 ' truoc moc khong dem
+        check("(r8) DJVN dem bo 7 luot / 2751 sp %s"
+              % ((st.get("scan_reflect_dropped"), st.get("scan_reflect_dropped_qty")),),
+              st.get("scan_reflect_dropped") == 7 and str(st.get("scan_reflect_dropped_qty")) in ("2751", "2751.0"))
+        # Ghi nhan: '2026/05/01' — Postgres ::date doc duoc (01/05, truoc moc) nhung _claim_date_ok coi la rac -> dem
+        sc(8025, 803, "N", "2026-06-02", 3200, i_scan_date="2026/05/01")
+        st = {}
+        e_c, ex_c = safe(lambda: bc.check_db(DJ, "DJVN1", st))
+        check("(r8) DJVN them '2026/05/01': --check khong vo va sach %s %s" % (ex_c, e_c), ex_c is None and not e_c)
+        print("  ghi nhan (r8) '2026/05/01' truoc moc -> dem bo %s luot / %s sp (7 / 2751 neu doc nhu ::date)"
+              % (st.get("scan_reflect_dropped"), st.get("scan_reflect_dropped_qty")))
     finally:
         bc._line_min_keys_sql = real_lm
         sh(["docker", "rm", "-f", "-v", cname])
