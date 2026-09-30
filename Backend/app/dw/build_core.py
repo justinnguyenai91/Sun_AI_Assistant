@@ -2224,13 +2224,17 @@ def _check_scan_reflect(db: str, stats, factory: str) -> list:
     if int(r[0]):
         errs.append("fact_production_scan con %s luot quet raw i_reflect khac 'Y' (API khong tra) — vd scan_id %s"
                     % (r[0], r[1]))
-    # MATERIALIZED: loc truoc roi moi ::date (dong bi loai duoc phep mang ngay rac)
+    # Chinh cac luot nay la dong bi loai -> duoc phep mang ngay rac (vong 2 B08e2: "rac-02" lam --check vo, job dem
+    # dung). Chi ep ::date khi chuoi dung la ngay (CASE, _claim_date_ok); ngay NULL / rac van dem, nhu go_live_cond
+    # cho ngay NULL di qua moc — so "da bo" khong duoc thieu am tham.
     d = go_live_date(factory)
     x = _psql("WITH r AS MATERIALIZED (SELECT i_scan_date AS sd, i_serial_qty AS q FROM public.t_production_scan "
               "WHERE final_yn IN ('Y') AND i_state NOT IN ('DELETED') AND i_cancel_time IS NULL "
-              "AND i_reflect IS DISTINCT FROM 'Y') "
-              "SELECT count(*) || '|' || coalesce(sum(q::numeric), 0) FROM r%s"
-              % ((" WHERE sd::date >= DATE %s" % lr._lit(d)) if d else ""), db)[0].split("|")
+              "AND i_reflect IS DISTINCT FROM 'Y'), "
+              "v AS (SELECT q, CASE WHEN %s THEN btrim(sd)::date END AS dd FROM r) "
+              "SELECT count(*) || '|' || coalesce(sum(q::numeric), 0) FROM v%s"
+              % (_claim_date_ok("sd"), (" WHERE dd IS NULL OR dd >= DATE %s" % lr._lit(d)) if d else ""),
+              db)[0].split("|")
     if stats is not None:
         stats["scan_reflect_dropped"], stats["scan_reflect_dropped_qty"] = int(x[0]), x[1]
     if int(x[0]):
