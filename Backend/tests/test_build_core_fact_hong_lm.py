@@ -217,8 +217,9 @@ def docker_part():
               run() == 0 and chk() == 0 and cv(5023, "date") == ["2025-12-31"] and cv(5024, "date") == ["2026-01-01"]
               and cv(5024, "start_at") == ["2025-12-31 23:00:00"])
         q("DELETE FROM public.t_md_work_calendar_summary WHERE i_work_calendar_summary_id IN (5023, 5024)")
-        # (m6) kiem tra: 31/12 23:59:59 -> date 31/12; remark Anh/Han + email + dai -> che roi cat 200; qty am giu
-        ins("t_inspection_gr_result", inspection_id=6020, inspection_time="2025-12-31 23:59:59", qty=-5, ng_qty=0,
+        # (m6) kiem tra: 31/12 16:59:59 UTC = 31/12 23:59:59 VN -> date 31/12 (B40b vong 2: inspection_time la UTC, ngay
+        # theo gio VN); remark Anh/Han + email + dai -> che roi cat 200; qty am giu
+        ins("t_inspection_gr_result", inspection_id=6020, inspection_time="2025-12-31 16:59:59", qty=-5, ng_qty=0,
             qc_result="D024001", remark="검사 불합격 NG see qc.lead@dongjin.vn or +84912345678 " + "x" * 190,
             user_id=77, i_state="RUNNING")
         run()
