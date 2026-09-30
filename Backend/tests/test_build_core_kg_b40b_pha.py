@@ -15,6 +15,7 @@ khong goi MES / Groq. Ca (TMS, doi tac 70..73, vat tu 71/72, ke hoach 900..905):
   P7 DJVN truoc go-live: kiem 31/05 17:30 UTC (= 01/06 00:30 VN) va GR 31/05 -> GR cat; kiem nen giu (ngay VN 01/06)
   P8 bad_type: fact_stock_move.partner_id / line_id -> text, fact_inspection.date -> text, partner_id -> numeric, moi ca
      KEM kg_edge ncc_* n_rows + 1: --check van SAI o cot kieu VA o kg_edge (tinh lai doc lap tu raw), khong vang loi
+  P10 dot bien core_60 bo +7 gio (ngay UTC) -> --check SAI (vong 2)
   P9 bang trong: nha may khong co nhap / kiem mua -> --check sach, do phu WARNING (khong SAI)
 Chay: python tests/test_build_core_kg_b40b_pha.py (tu Backend).
 """
@@ -131,6 +132,9 @@ def seed(T, D):
     # P6: 31/12 23:30 UTC = 01/01 06:30 VN; 01/01 01:00 UTC = 01/01 08:00 VN -> ca hai ngay 2027-01-01
     insp(ins, 7030, 903, "2026-12-31 23:30", "D024002")
     insp(ins, 7031, 903, "2027-01-01 01:00", "D024002")
+    # P6b (vong 2): giay cuoi 01/01 VN (16:59:59 UTC) van 01/01; giay dau 02/01 VN (17:00:00 UTC) sang 02/01
+    insp(ins, 7032, 903, "2027-01-01 16:59:59", "D024002")
+    insp(ins, 7033, 903, "2027-01-01 17:00:00", "D024002")
     # DJVN (P7)
     D.ins("t_partner_code", i_partner_code_id=70, i_code="PT70D", i_national_name="NCC 70 DJVN", i_state="RUNNING")
     D.ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
@@ -201,8 +205,16 @@ def docker_part():
               (kr.get("gr_no_date") or 0) >= 1 and not any("None" in x for x in gv))
         check("P5 GR qty NULL lay ngay VN tu gr_date UTC 17/09 18:00 -> 18/09 %s" % gv, "73|72|2026-09-18|1|-" in gv)
         # P6
-        check("P6 kiem 31/12 23:30 UTC (01/01 06:30 VN) + 01/01 01:00 UTC -> MOT canh 2027-01-01 n2 %s" % kn,
-              "73|72|2027-01-01|2|D024002" in kn)
+        check("P6 kiem 31/12 23:30 UTC (01/01 06:30 VN) + 01/01 01:00 + 01/01 16:59:59 UTC -> MOT canh 2027-01-01 n3, "
+              "khong con canh 31/12 %s" % kn,
+              "73|72|2027-01-01|3|D024002" in kn and not any("2026-12-31" in x for x in kn))
+        check("P6b 01/01 17:00:00 UTC (= 02/01 00:00 VN) -> canh 2027-01-02 n1 %s" % kn, "73|72|2027-01-02|1|D024002" in kn)
+        fd = q("SELECT string_agg(src_id || ':' || date, ',' ORDER BY src_id) FROM mes_core.fact_inspection "
+               "WHERE src_id BETWEEN 7030 AND 7033")
+        check("P6 fact_inspection.date theo gio VN, inspection_time giu UTC %s" % fd,
+              fd == ["7030:2027-01-01,7031:2027-01-01,7032:2027-01-01,7033:2027-01-02"]
+              and q("SELECT inspection_time::text FROM mes_core.fact_inspection WHERE src_id = 7030")
+              == ["2026-12-31 23:30:00"])
         # P7
         ed = bc.check_db(DJVN, "DJVN1")
         check("P7 DJVN --check sach %s" % ed, ed == [])
@@ -253,6 +265,30 @@ def docker_part():
               not any(x.startswith("VANG LOI") for x in e))
         e = bc.check_db(DB, "FAC01")
         check("tra lai sau P8 -> sach %s" % [x[:160] for x in e][:3], e == [])
+        # P10 (vong 2): core_60 quay lai ngay UTC (bo +7 gio) trong khi FACT_DATE giu +7 -> --check phai SAI
+        # (canh ncc_kiem_nhap tinh lai tu raw theo ngay VN lech canh dung tu fact)
+        sd = tempfile.mkdtemp(prefix="sun_test_b40b_pha_sql_")
+        try:
+            sub = os.path.join(sd, "sql")
+            shutil.copytree(bc.SQL_DIR, sub)
+            p = os.path.join(sub, "core_60_inspection.sql")
+            with open(p, encoding="utf-8") as f:
+                s = f.read()
+            old = "(i.inspection_time + interval '7 hours')::date AS date"
+            check("P10 tim thay bieu thuc ngay VN o core_60", s.count(old) == 1)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(s.replace(old, "i.inspection_time::date AS date"))
+            try:
+                bc.build_db(DB, "FAC01", sql_dir=sub)
+                e = bc.check_db(DB, "FAC01")
+            except bc.CoreError as ex:
+                e = ["loi dung: %s" % str(ex)[-200:]]
+            check("P10 core_60 bo +7 gio -> --check SAI %s" % [x[:160] for x in e][:3], bool(e))
+        finally:
+            shutil.rmtree(sd, ignore_errors=True)
+        bc.build_db(DB, "FAC01")
+        e = bc.check_db(DB, "FAC01")
+        check("P10 dung lai sach %s" % [x[:160] for x in e][:3], e == [])
         # P3 (cuoi cung, lam ban raw)
         seed_p3(T)
         bc.build_db(DB, "FAC01")
