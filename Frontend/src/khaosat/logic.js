@@ -1,13 +1,19 @@
-// Logic thuan cua giao dien khao sat (B46) — khong React, khong DOM, khong fetch: test bang `node --test`.
+// Logic thuan cua giao dien khao sat (B46, v2 B50) — khong React, khong DOM, khong fetch: test bang `node --test`.
 // localStorage duoc truyen vao duoi dang `store` (getItem/setItem/removeItem) de test dung bo nho gia.
+// Hop dong API: docs/khao-sat-v2.md §9.
 
 export const LANGS = ['vi', 'en', 'ko']
-// K1-CACH-LAY hoi lai cho tung cau trong top3; truoc khi chon top3 van dem 3 buoc cho de tien do khong nhay
-export const LAP_TOP3 = 3
 export const MAX_TEXT = 2000
+// rank khong ghi max -> 3 (dac ta: "xep 3 cau")
+export const RANK_MAX = 3
 
 export function khoa(qid, item = '') {
   return `${qid}|${item || ''}`
+}
+
+function tachKhoa(k) {
+  const i = k.indexOf('|')
+  return i < 0 ? [k, ''] : [k.slice(0, i), k.slice(i + 1)]
 }
 
 // ---------------------------------------------------------------- chu giao dien
@@ -21,31 +27,124 @@ export function nhan(x, lang) {
   return x[lang] || x.vi || x.id || ''
 }
 
+// YAML dung **...** cho tu khoa -> doan {dam, chu}. App ve <strong> tung doan: khong dung innerHTML de chu tu
+// server khong bao gio thanh HTML. Dau ** le (khong dong) giu nguyen la chu thuong.
+export function tachDam(s) {
+  const src = String(s == null ? '' : s)
+  const out = []
+  const re = /\*\*(.+?)\*\*/g
+  let i = 0
+  let m
+  while ((m = re.exec(src)) !== null) {
+    if (m.index > i) out.push({ dam: false, chu: src.slice(i, m.index) })
+    out.push({ dam: true, chu: m[1] })
+    i = re.lastIndex
+  }
+  if (i < src.length) out.push({ dam: false, chu: src.slice(i) })
+  return out
+}
+
+// {item} trong cau repeat_for -> nhan muc dang hoi; split/join de nhan co ky tu dac biet ($&...) khong bi hieu nham
+export function thayItem(text, nhanMuc) {
+  return String(text == null ? '' : text).split('{item}').join(nhanMuc == null ? '' : String(nhanMuc))
+}
+
+// ---------------------------------------------------------------- san pham (§3)
+export function sanPhamActive(dm) {
+  return ((dm && dm.products) || []).filter((p) => p && p.active)
+}
+
+// Server dat product_default khi chi 1 san pham active; server cu (v1) khong co products -> null, khong gui product
+export function sanPhamMacDinh(dm) {
+  if (dm && dm.product_default) return dm.product_default
+  const a = sanPhamActive(dm)
+  return a.length === 1 ? a[0].id : null
+}
+
+export function canChonSanPham(dm) {
+  return !sanPhamMacDinh(dm) && sanPhamActive(dm).length >= 2
+}
+
 // ---------------------------------------------------------------- cau hoi -> buoc
-export function cauPick3(questions) {
-  return questions.find((q) => q.type === 'pick3') || null
+export function timCau(questions, id) {
+  return (questions || []).find((q) => q.id === id) || null
 }
 
-// Lua chon K2-TOP3 = moi cau need3 nguoi do da thay (API chi nhan dung tap nay, options_from: need3_da_hien)
-export function luaChonTop3(questions) {
-  return questions.filter((q) => q.type === 'need3').map((q) => ({ id: q.id, label: q.text }))
+// rank lay lua chon tu cau pick_list (options_from = id cau), khong phai "fixed"
+export function laRankDong(q) {
+  return !!q && q.type === 'rank' && !!q.options_from && q.options_from !== 'fixed'
 }
 
-export function layTop3(questions, answers) {
-  const p = cauPick3(questions)
-  const v = p ? answers[khoa(p.id)] : null
-  return Array.isArray(v) && v.length ? v : null
+function laList(v) {
+  return Array.isArray(v)
 }
 
-export function moRong(questions, top3) {
+export function maxRank(q) {
+  return Number.isInteger(q && q.max) && q.max > 0 ? q.max : RANK_MAX
+}
+
+// Lua chon cua cau rank: fixed -> options; dong -> cac muc cua cau pick_list nguoi do DA chon, theo thu tu items
+export function luaChonRank(questions, q, answers) {
+  if (!laRankDong(q)) return (q.options || []).map((o) => ({ id: o.id, label: o.label, note: o.note || null }))
+  const p = timCau(questions, q.options_from)
+  const chon = p ? answers[khoa(p.id)] : null
+  if (!p || !laList(chon)) return []
+  return (p.items || []).filter((x) => chon.includes(x.id)).map((x) => ({ id: x.id, label: x.label, note: null }))
+}
+
+// Nhan muc cua cau repeat_for: tim trong nguon cua cau rank (options neu fixed, items cua pick_list neu dong).
+// Tim trong TOAN BO items chu khong chi muc da chon: doi ngon ngu / dang sua van ra dung nhan.
+export function nhanMuc(questions, q, item) {
+  const r = q && q.repeat_for ? timCau(questions, q.repeat_for) : null
+  let kho = []
+  if (r && laRankDong(r)) kho = (timCau(questions, r.options_from) || {}).items || []
+  else if (r) kho = r.options || []
+  const x = kho.find((o) => o.id === item)
+  return x ? x.label : item || ''
+}
+
+// Cau bi bo qua: rank dong khi pick_list da tra loi RONG (hoac khong co pick_list nguon trong bo cau);
+// repeat_for khi rank nguon bi bo qua / khong co. De quy co nho de YAML xep lung tung van dung.
+function boQuaCua(questions, answers) {
+  const nho = new Map()
+  const bq = (q, sau = 0) => {
+    if (nho.has(q.id)) return nho.get(q.id)
+    let kq = false
+    if (sau > 20) kq = true
+    else if (laRankDong(q)) {
+      const p = timCau(questions, q.options_from)
+      const v = p ? answers[khoa(p.id)] : null
+      kq = !p || (laList(v) && v.length === 0) || bq(p, sau + 1)
+    } else if (q.repeat_for) {
+      const r = timCau(questions, q.repeat_for)
+      kq = !r || bq(r, sau + 1)
+    }
+    nho.set(q.id, kq)
+    return kq
+  }
+  return bq
+}
+
+// Mo rong bo cau thanh buoc (mot man mot buoc). repeat_for: mot buoc cho moi muc da xep o cau rank nguon; rank
+// chua tra loi -> giu cho du so muc toi da (max, khong qua so muc pick_list da chon) de tien do / thoi gian khong
+// nhay. Buoc giu cho (cho: true) khong bao gio tinh la da tra loi.
+export function moRong(questions, answers = {}) {
+  const bq = boQuaCua(questions, answers)
   const steps = []
-  for (const q of questions) {
-    if (q.repeat_for === 'top3') {
-      if (Array.isArray(top3) && top3.length) {
-        for (const item of top3) steps.push({ key: khoa(q.id, item), q, item })
+  for (const q of questions || []) {
+    if (bq(q)) continue
+    if (q.repeat_for) {
+      const r = timCau(questions, q.repeat_for)
+      const v = answers[khoa(r.id)]
+      if (laList(v) && v.length) {
+        for (const item of v) steps.push({ key: khoa(q.id, item), q, item })
       } else {
-        // cho giu cho: chua biet 3 cau nao nhung phai dem vao tong so buoc / thoi gian
-        for (let i = 0; i < LAP_TOP3; i++) steps.push({ key: khoa(q.id, `?${i}`), q, item: null, cho: true })
+        let n = maxRank(r)
+        if (laRankDong(r)) {
+          const pv = answers[khoa(r.options_from)]
+          if (laList(pv)) n = Math.min(n, pv.length)
+        }
+        for (let i = 0; i < n; i++) steps.push({ key: khoa(q.id, `?${i}`), q, item: null, cho: true })
       }
     } else {
       steps.push({ key: khoa(q.id), q, item: '' })
@@ -54,13 +153,66 @@ export function moRong(questions, top3) {
   return steps
 }
 
-export function nhanItem(questions, item) {
-  const q = questions.find((x) => x.id === item)
-  return q ? q.text : item || ''
+// q -> moi cau phu thuoc (bac cau): pick_list -> rank dong -> repeat_for. Dung de xep hang doi gui lai.
+export function phuThuoc(questions) {
+  const con = {}
+  for (const q of questions || []) {
+    const cha = laRankDong(q) ? q.options_from : q.repeat_for || null
+    if (cha) (con[cha] = con[cha] || []).push(q.id)
+  }
+  const out = {}
+  for (const id of Object.keys(con)) {
+    const thay = new Set()
+    const hang = [...con[id]]
+    while (hang.length) {
+      const x = hang.shift()
+      if (thay.has(x) || x === id) continue
+      thay.add(x)
+      for (const y of con[x] || []) hang.push(y)
+    }
+    out[id] = [...thay]
+  }
+  return out
+}
+
+// Luu mot cau -> bo dap an phu thuoc khong con hop le, DUNG luat server (§9, xoa day chuyen cung giao dich):
+//   - rank dong: gia tri phai rong-khong va nam tron trong pick_list da luu, khong thi bo CA cau rank;
+//   - repeat_for: item phai thuoc rank da luu, khong thi bo o do.
+// Lap toi khi on dinh (bo rank -> bo tiep cac repeat cua no). Tra { answers moi, xoa: [khoa bi bo] }.
+export function sauKhiLuu(questions, answers, key, value) {
+  const moi = { ...answers, [key]: value }
+  let doi = true
+  while (doi) {
+    doi = false
+    for (const k of Object.keys(moi)) {
+      const [qid, item] = tachKhoa(k)
+      const q = timCau(questions, qid)
+      if (!q) continue
+      let hong = false
+      if (q.repeat_for) {
+        const rv = moi[khoa(q.repeat_for)]
+        hong = !laList(rv) || !rv.includes(item)
+      } else if (laRankDong(q)) {
+        const pv = moi[khoa(q.options_from)]
+        const v = moi[k]
+        hong = !laList(pv) || !laList(v) || !v.length || !v.every((x) => pv.includes(x))
+      }
+      if (hong) {
+        delete moi[k]
+        doi = true
+      }
+    }
+  }
+  const xoa = Object.keys(answers).filter((k) => k !== key && !(k in moi))
+  return { answers: moi, xoa }
 }
 
 export function daTraLoi(step, answers) {
   return !step.cho && Object.prototype.hasOwnProperty.call(answers, step.key)
+}
+
+export function demDaTraLoi(steps, answers) {
+  return steps.filter((s) => daTraLoi(s, answers)).length
 }
 
 export function cauChuaTraLoi(steps, answers) {
@@ -68,32 +220,104 @@ export function cauChuaTraLoi(steps, answers) {
   return i < 0 ? steps.length : i
 }
 
-// soGiay: tong giay server tinh (so_giay, K1 x3) -> chia deu theo buoc
+// soGiay: tong giay server tinh (so_giay, repeat_for x max) -> chia deu theo buoc
 export function tienDo(steps, answers, soGiay) {
   const tong = steps.length
-  const xong = steps.filter((s) => daTraLoi(s, answers)).length
+  const xong = demDaTraLoi(steps, answers)
   const con = tong - xong
-  const phut = con && tong ? Math.max(1, Math.ceil((soGiay * con) / tong / 60)) : 0
+  const g = Number.isFinite(soGiay) && soGiay > 0 ? soGiay : 0
+  const phut = con && tong ? Math.max(1, Math.ceil((g * con) / tong / 60)) : 0
   return { xong, tong, con, phut, phanTram: tong ? Math.round((100 * xong) / tong) : 100 }
 }
 
-// need3 / scale5 / choice don: mot cham la xong -> tu sang cau sau; con lai can nut Tiep
+// Thanh tien do theo khoi A/B/C/D: moi khoi mot doan. trangThai: 'dang' (khoi cua buoc hien tai), 'xong' (moi buoc
+// da tra loi), 'chua'. Khoi khong con buoc nao (bi loc het) van giu doan de 4 doan khong nhay; tong 0 -> 'xong'.
+export function tienDoKhoi(steps, answers, blocks, viTri) {
+  const hienTai = steps[viTri] ? steps[viTri].q.block : null
+  const ds = (blocks && blocks.length ? blocks : [...new Set(steps.map((s) => s.q.block))].map((id) => ({ id, label: '' })))
+  return ds.map((b) => {
+    const cua = steps.filter((s) => s.q.block === b.id)
+    const xong = demDaTraLoi(cua, answers)
+    const tong = cua.length
+    let trangThai = 'chua'
+    if (b.id === hienTai) trangThai = 'dang'
+    else if (xong === tong) trangThai = 'xong'
+    return { id: b.id, label: b.label || '', tong, xong, trangThai, phanTram: tong ? Math.round((100 * xong) / tong) : 100 }
+  })
+}
+
+// choice / scale: mot cham la xong -> tu sang cau sau; con lai can nut Tiep
 export function tuDongSang(q) {
-  return q.type === 'need3' || q.type === 'scale5' || (q.type === 'choice' && !q.multi)
+  return q.type === 'choice' || q.type === 'scale'
 }
 
-export function hopLe(q, v) {
-  if (q.type === 'pick3') return Array.isArray(v) && v.length >= 1 && v.length <= 3
-  if (q.type === 'text') {
-    if (typeof v !== 'string' || v.length > MAX_TEXT) return false
-    return q.required === false || v.trim() !== ''
+// ---------------------------------------------------------------- so (type number)
+function lamTron(x) {
+  return Math.round(x * 1e6) / 1e6
+}
+
+// Chuoi nguoi dung go -> so hoac null. Nhan dau phay thap phan (ban phim so tieng Viet / Han).
+export function docSo(s) {
+  if (typeof s === 'number') return Number.isFinite(s) ? s : null
+  const t = String(s == null ? '' : s).trim().replace(',', '.')
+  if (!t) return null
+  const v = Number(t)
+  return Number.isFinite(v) ? v : null
+}
+
+export function kepSo(v, q) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null
+  let x = v
+  if (Number.isFinite(q.min) && x < q.min) x = q.min
+  if (Number.isFinite(q.max) && x > q.max) x = q.max
+  return lamTron(x)
+}
+
+// Nut -/+: o dang trong -> "+" ra min+step, "-" ra min (0 phut / 0 lan la cau tra loi hop le, chi can mot cham)
+export function buocSo(v, q, huong) {
+  const step = Number.isFinite(q.step) && q.step > 0 ? q.step : 1
+  const min = Number.isFinite(q.min) ? q.min : 0
+  if (typeof v !== 'number' || !Number.isFinite(v)) return kepSo(huong > 0 ? min + step : min, q)
+  return kepSo(v + (huong > 0 ? step : -step), q)
+}
+
+// ---------------------------------------------------------------- kiem gia tri truoc khi gui (giong luat server §9)
+function khongTrung(v) {
+  return new Set(v).size === v.length
+}
+
+// ds: lua chon cua cau rank (luaChonRank) — rank dong phu thuoc cau tra loi truoc nen App truyen vao
+export function hopLe(q, v, ds = null) {
+  switch (q.type) {
+    case 'number':
+      return typeof v === 'number' && Number.isFinite(v)
+        && !(Number.isFinite(q.min) && v < q.min) && !(Number.isFinite(q.max) && v > q.max)
+    case 'choice':
+      return typeof v === 'string' && (q.options || []).some((o) => o.id === v)
+    case 'multi':
+      return laList(v) && v.length >= 1 && khongTrung(v) && v.every((x) => (q.options || []).some((o) => o.id === x))
+    case 'scale': {
+      const lo = Number.isInteger(q.min) ? q.min : 1
+      const hi = Number.isInteger(q.max) ? q.max : 5
+      return Number.isInteger(v) && v >= lo && v <= hi
+    }
+    case 'pick_list':
+      return laList(v) && khongTrung(v) && v.every((x) => (q.items || []).some((o) => o.id === x))
+    case 'rank': {
+      const luaChon = ds || q.options || []
+      return laList(v) && v.length >= 1 && v.length <= maxRank(q) && khongTrung(v)
+        && v.every((x) => luaChon.some((o) => o.id === x))
+    }
+    case 'text':
+      if (typeof v !== 'string' || v.length > MAX_TEXT) return false
+      return q.required === false || v.trim() !== ''
+    default:
+      return false
   }
-  if (q.multi) return Array.isArray(v) && v.length >= 1
-  if (q.type === 'scale5') return Number.isInteger(v) && v >= 1 && v <= 5
-  return typeof v === 'string' && (q.options || []).some((o) => o.id === v)
 }
 
-// Bat/tat mot lua chon trong danh sach; pick3 gioi han 3
+// Bat/tat mot lua chon trong danh sach; rank dung luon ham nay: thu tu trong mang = thu hang (bo mot muc thi cac
+// muc sau don len)
 export function batTat(ds, id, toiDa = Infinity) {
   const cu = Array.isArray(ds) ? ds : []
   if (cu.includes(id)) return cu.filter((x) => x !== id)
@@ -108,23 +332,9 @@ export function boNhaMay(ds, id, thuTu = null) {
   return Array.isArray(thuTu) ? thuTu.filter((x) => moi.includes(x)) : moi
 }
 
-// API xoa o K1-CACH-LAY cua cau bi bo khoi top3 -> giao dien bo theo, roi dung lai cac buoc
-export function sauKhiLuuTop3(questions, answers, top3) {
-  const p = cauPick3(questions)
-  const lap = new Set(questions.filter((q) => q.repeat_for === 'top3').map((q) => q.id))
-  const moi = {}
-  for (const [k, v] of Object.entries(answers)) {
-    const [qid, item] = k.split('|')
-    if (lap.has(qid) && !top3.includes(item)) continue
-    moi[k] = v
-  }
-  if (p) moi[khoa(p.id)] = top3
-  return { answers: moi, steps: moRong(questions, top3) }
-}
-
 // Doi ngon ngu: dap an theo id nen giu nguyen; chi dung lai buoc va dat lai vi tri theo khoa
 export function doiNgonNgu(stepsCu, viTri, questionsMoi, answers) {
-  const steps = moRong(questionsMoi, layTop3(questionsMoi, answers))
+  const steps = moRong(questionsMoi, answers)
   const cu = stepsCu[viTri]
   let i = cu ? steps.findIndex((s) => s.key === cu.key) : -1
   if (i < 0) i = Math.min(viTri, steps.length)
@@ -247,20 +457,23 @@ function ghiHangDoi(store, k, l) {
   tam.delete(k)
 }
 
-// Cung (cau, item) chi giu ban moi nhat, THAY TAI CHO: dua xuong cuoi thi K2-TOP3 sua lai co the dung sau K1 cua
-// chinh no -> server 422 K1. pick3Id (id cau pick3): top3 moi chen truoc moi muc lap theo top3 (item != '' — chi
-// cau repeat_for top3 co item), vi server chi nhan K1 co item nam trong top3 DA LUU.
-export function themHangDoi(store, k, body, pick3Id = null) {
+// Cung (cau, item) chi giu ban moi nhat, THAY TAI CHO: dua xuong cuoi thi rank sua lai co the dung sau cau lap cua
+// chinh no -> server 422. conCua = phuThuoc(questions): cau nguon (pick_list / rank) moi luu duoc chen truoc cau
+// phu thuoc dau tien trong hang doi, vi server kiem rank / repeat_for theo cau nguon DA LUU. Cau phu thuoc con lai
+// trong hang doi da duoc App loc cho hop le voi gia tri nguon moi (sauKhiLuu -> locHangDoi), nen dat nguon len
+// truoc la dung.
+export function themHangDoi(store, k, body, conCua = null) {
   const l = docHangDoi(store, k)
   const i = l.findIndex((b) => b.question_id === body.question_id && (b.item || '') === (body.item || ''))
   if (i >= 0) l[i] = body
   else l.push(body)
-  if (pick3Id && body.question_id === pick3Id) {
-    const viTriTop3 = l.findIndex((b) => b.question_id === pick3Id)
-    const dauLap = l.findIndex((b) => (b.item || '') !== '')
-    if (dauLap >= 0 && dauLap < viTriTop3) {
-      l.splice(viTriTop3, 1)
-      l.splice(dauLap, 0, body)
+  const con = conCua && conCua[body.question_id]
+  if (con && con.length) {
+    const viTriNguon = l.findIndex((b) => b.question_id === body.question_id && (b.item || '') === (body.item || ''))
+    const dauCon = l.findIndex((b) => con.includes(b.question_id))
+    if (dauCon >= 0 && dauCon < viTriNguon) {
+      l.splice(viTriNguon, 1)
+      l.splice(dauCon, 0, body)
     }
   }
   ghiHangDoi(store, k, l)
