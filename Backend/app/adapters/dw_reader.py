@@ -32,6 +32,8 @@ COMMAND_TIMEOUT_S = 5
 STATEMENT_TIMEOUT_MS = "5000"
 APP_NAME = "sun_backend"
 PERIOD_CACHE_S = 600
+# Khoa (factory, month) den tu cau hoi nguoi dung -> tran so khoa, vuot thi bo khoa cu nhat
+PERIOD_CACHE_MAX = 256
 
 # Nhieu dong cung (factory, INVENTORY, month) la loi du lieu (--check cua build_core bat) — van chon mot dong co
 # dinh (dong ket thuc muon nhat) thay vi tra ngau nhien.
@@ -154,6 +156,9 @@ async def closed_period(factory: str, month: str) -> Optional[Dict[str, Any]]:
         r = rows[0]
         val = {"start_utc": r["start_utc"], "end_utc": r["end_utc"],
                "start_vn": r["start_vn"], "end_vn": r["end_vn"]}
+    _period_cache.pop(key, None)
+    while len(_period_cache) >= PERIOD_CACHE_MAX:
+        _period_cache.pop(next(iter(_period_cache)))  # dict giu thu tu chen -> khoa dau la khoa cu nhat
     _period_cache[key] = (time.monotonic(), val)
     return val
 

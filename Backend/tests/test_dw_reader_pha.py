@@ -116,6 +116,14 @@ async def fake_fetch(self, factory, path, params, token=None):
 ss.SupplyService._fetch = fake_fetch
 
 
+async def fake_token_ok(self, factory, token, month):
+    return True
+
+
+# B10b2: kiem token MES co bo rieng (test_dw_reader_token.py); o day giu nghia cu "co token la doc kho"
+ss.SupplyService._token_ok = fake_token_ok
+
+
 def env(enabled="true", dsn="postgresql://sun_reader@sun_dw:5432/sun_core", pw=PW, timeout=None):
     for k, v in (("DW_READ_ENABLED", enabled), ("DW_READ_DSN", dsn), ("DW_READER_PASSWORD", pw),
                  ("DW_READ_TIMEOUT_S", timeout)):

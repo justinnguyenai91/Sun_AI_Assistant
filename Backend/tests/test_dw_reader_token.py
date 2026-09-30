@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""B10b2 — chi doc kho khi MES xac nhan token nguoi hoi hop le cho DUNG nha may (supply_service._token_ok).
+
+Chay `_stock_from_dw` / `execute` THAT (khong stub _token_ok, khong stub _fetch); chi thay mes_gateway.request va
+asyncpg.connect bang ban gia dem so lan goi:
+  (a) 401 / 403 / 601 -> MesAuthError, 0 lan noi kho, khong nho vao cache
+  (b) 500 / 404 / qua gio / loi mang -> 0 lan noi kho, roi ve duong API (_fetch that)
+  (c) 200 -> doc kho; lan 2 trong 10 phut 0 luot MES; qua 10 phut kiem lai
+  (d) token khac / nha may khac -> kiem lai
+  (e) tham so gui di: dung path, factoryCode = api_code(factory), page 0, size 1, Bearer dung token, timeout <= 5
+  (f) log, loi, cache khong co token tho
+  (g) hai cache (token, ky) khong vuot tran
+  (h) tat kho / khong token -> khong them luot MES nao
+Chay:  python tests/test_dw_reader_token.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import sys
+from datetime import datetime
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+import httpx  # noqa: E402
+
+from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
+from app.adapters import supply_service as ss  # noqa: E402
+from app.adapters.errors import MesAuthError  # noqa: E402
+from app.planner.factory_registry import api_code  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+SAVED = {k: os.environ.get(k) for k in DSN_ENV}
+TOKEN = "tokB10b2-Nguoi-Hoi-9f3a"
+
+
+class LogCap(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.msgs = []
+
+    def emit(self, record):
+        self.msgs.append(record.getMessage())
+
+
+CAP = LogCap()
+ROOT = logging.getLogger()
+ROOT.addHandler(CAP)
+ROOT.setLevel(logging.DEBUG)
+
+# ------------------------------------------------------------------ kho gia
+PERIOD = [{"start_utc": datetime(2026, 6, 30, 9, 11, 1), "end_utc": datetime(2026, 7, 31, 9, 3, 54),
+           "start_vn": datetime(2026, 6, 30, 16, 11, 1), "end_vn": datetime(2026, 7, 31, 16, 3, 54)}]
+STOCK = [{"material_code": "A", "material_name": "Vat tu A", "scope": "warehouse", "unit": "PCS", "closing_qty": 10}]
+
+
+class Conn:
+    async def fetch(self, sql, *args):
+        if "core.dim_period" in sql:
+            return list(PERIOD)
+        if "core.fact_stock_month" in sql:
+            return list(STOCK)
+        return [("raw_tms_20260918",)]
+
+    async def close(self):
+        pass
+
+
+class Kho:
+    connects = 0
+
+    async def connect(self, dsn, **kw):
+        Kho.connects += 1
+        return Conn()
+
+
+dw_reader.asyncpg.connect = Kho().connect
+
+
+# ------------------------------------------------------------------ MES gia
+class Mes:
+    """Lan kiem token = size 1; con lai la _fetch cua duong API (luon 200)."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self, mode=200):
+        self.mode = mode
+        self.checks = []   # (url, params, headers, kw)
+        self.fetches = []
+
+    async def request(self, method, url, *, params=None, headers=None, timeout=60, retries=3, cacheable=True, **kw):
+        if (params or {}).get("size") == 1:
+            self.checks.append((url, dict(params or {}), dict(headers or {}),
+                                {"timeout": timeout, "retries": retries, "cacheable": cacheable, "method": method}))
+            if self.mode == "sleep":
+                await asyncio.sleep(5)
+            if self.mode == "net":
+                raise httpx.ConnectError("khong noi duoc")
+            code = int(self.mode)
+            body = json.dumps({"statusCode": "unauthorized_invalid_token"} if code in (401, 403, 601)
+                              else {"data": {"content": [], "totalPages": 0}})
+            return mes_gateway.CachedResponse(code, body)
+        self.fetches.append(url)
+        return mes_gateway.CachedResponse(200, json.dumps(
+            {"data": [{"material": {"code": "API1", "name": "tu api"}, "currentQty": 5}]}))
+
+
+MES = Mes()
+REAL_REQUEST = mes_gateway.request
+mes_gateway.request = MES.request
+
+
+def env(enabled="true"):
+    os.environ["DW_READ_ENABLED"] = enabled
+    os.environ["DW_READ_DSN"] = "postgresql://sun_reader@sun_dw:5432/sun_core"
+    os.environ["DW_READER_PASSWORD"] = "Pw!b10b2#x"
+    os.environ.pop("DW_READ_TIMEOUT_S", None)
+
+
+def plan(factory="FAC01", token=TOKEN):
+    p = {"filters": {"factoryCode": factory, "from": "2026-07-01", "to": "2026-07-31"},
+         "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7"}
+    if token is not None:
+        p["auth"] = {"mes_token": token}
+    return p
+
+
+def run(p, mode=200, clear_token=True):
+    """Tra (rows | MesAuthError, so lan kiem token, so lan _fetch, so lan noi kho)."""
+    if clear_token:
+        ss._token_cache.clear()
+    dw_reader._period_cache.clear()
+    MES.reset(mode)
+    Kho.connects = 0
+    data_notes.begin()
+    try:
+        out = asyncio.run(ss.SupplyService().execute(p))
+    except MesAuthError as e:
+        out = e
+    return out, len(MES.checks), len(MES.fetches), Kho.connects
+
+
+def main_cases():
+    env()
+    # (a) bi tu choi
+    for code in (401, 403, 601):
+        out, nchk, nfetch, conn = run(plan(), code)
+        check("(a) %d -> MesAuthError (%r)" % (code, type(out).__name__), isinstance(out, MesAuthError))
+        check("(a) %d -> 0 lan noi kho (%d)" % (code, conn), conn == 0)
+        check("(a) %d -> 1 lan kiem, 0 lan _fetch (%d, %d)" % (code, nchk, nfetch), nchk == 1 and nfetch == 0)
+        check("(a) %d -> khong nho vao cache token" % code, not ss._token_cache)
+        check("(a) %d -> thong bao loi khong co token" % code, TOKEN not in str(out))
+    # bi tu choi hai lan lien -> hai lan kiem (khong nho tu choi)
+    run(plan(), 401)
+    out, nchk, _, conn = run(plan(), 401, clear_token=False)
+    check("(a) tu choi lan 2 van kiem lai (%d)" % nchk, nchk == 1 and conn == 0)
+
+    # (b) khong chung minh duoc quyen -> duong API
+    ss_timeout = ss.TOKEN_CHECK_TIMEOUT_S
+    for mode in (500, 502, 404, "net", "sleep"):
+        if mode == "sleep":
+            ss.TOKEN_CHECK_TIMEOUT_S = 0.2  # ca that doi 5 s; o day rut ngan de bo test nhanh
+        out, nchk, nfetch, conn = run(plan(), mode)
+        ss.TOKEN_CHECK_TIMEOUT_S = ss_timeout
+        check("(b) %s -> 0 lan noi kho (%d)" % (mode, conn), conn == 0)
+        check("(b) %s -> ve duong API: 3 bao cao ton (%d)" % (mode, nfetch), nfetch == 3)
+        check("(b) %s -> bang tu API" % mode, isinstance(out, list) and any(
+            r.get("Mã vật tư") == "API1" for r in out))
+        check("(b) %s -> khong nho vao cache token" % mode, not ss._token_cache)
+
+    # (c) hop le -> doc kho; lan 2 0 luot MES
+    out, nchk, nfetch, conn = run(plan(), 200)
+    check("(c) 200 -> doc kho (noi %d lan)" % conn, conn == 2 and nfetch == 0 and nchk == 1)
+    check("(c) 200 -> bang tu kho", isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out))
+    out, nchk, nfetch, conn = run(plan(), 500, clear_token=False)
+    check("(c) lan 2 trong 10 phut: 0 luot MES (kiem %d, fetch %d)" % (nchk, nfetch), nchk == 0 and nfetch == 0)
+    check("(c) lan 2 van doc kho (%d)" % conn, conn == 2)
+    # qua 10 phut -> kiem lai; lan kiem nay bi tu choi -> MesAuthError du truoc do da hop le
+    for k in list(ss._token_cache):
+        ss._token_cache[k] -= ss.TOKEN_CHECK_S + 1
+    out, nchk, _, conn = run(plan(), 401, clear_token=False)
+    check("(c) qua 10 phut kiem lai (%d)" % nchk, nchk == 1)
+    check("(c) qua 10 phut, token da bi thu -> MesAuthError, 0 noi kho", isinstance(out, MesAuthError) and conn == 0)
+
+    # (d) token khac / nha may khac -> kiem lai
+    run(plan(), 200)
+    _, nchk, _, _ = run(plan(token="token-khac-B10b2"), 200, clear_token=False)
+    check("(d) token khac -> kiem lai (%d)" % nchk, nchk == 1)
+    _, nchk, _, _ = run(plan(factory="DJVN1"), 200, clear_token=False)
+    check("(d) nha may khac -> kiem lai (%d)" % nchk, nchk == 1)
+    out, nchk, _, conn = run(plan(factory="DJVN1", token="token-chi-FAC01"), 403, clear_token=False)
+    check("(d) token hop le FAC01 khong mo kho DJVN1", isinstance(out, MesAuthError) and conn == 0)
+
+    # (e) tham so gui di
+    for fac in ("FAC01", "DJVN1"):
+        run(plan(factory=fac), 200)
+        url, params, headers, kw = MES.checks[0]
+        check("(e) %s path /stock-closing-report/search (%s)" % (fac, url), url.endswith("/stock-closing-report/search"))
+        check("(e) %s factoryCode = api_code (%s)" % (fac, params.get("factoryCode")),
+              params.get("factoryCode") == api_code(fac))
+        check("(e) %s page 0, size 1, month (%s)" % (fac, params),
+              params.get("page") == 0 and params.get("size") == 1 and params.get("month") == "2026-07")
+        check("(e) %s cung factoryPks voi duong API" % fac, params.get("factoryPks") == ss.SupplyService._common(fac)["factoryPks"])
+        check("(e) %s Bearer dung token" % fac, headers.get("Authorization") == "Bearer " + TOKEN)
+        check("(e) %s ScreenId cua bao cao ton" % fac, headers.get("ScreenId") == ss.SCREEN_IDS["/stock-closing-report/search"][0])
+        check("(e) %s GET, timeout <= 5, 1 lan thu, khong cache gateway (%s)" % (fac, kw),
+              kw["method"] == "GET" and kw["timeout"] <= 5 and kw["retries"] == 1 and kw["cacheable"] is False)
+    check("(e) hang so timeout <= 5", ss.TOKEN_CHECK_TIMEOUT_S <= 5)
+
+    # (f) token tho khong nam trong log / cache
+    check("(f) log khong co token tho", not any(TOKEN in m for m in CAP.msgs))
+    check("(f) cache token khong co token tho", TOKEN not in repr(ss._token_cache))
+    check("(f) khoa cache la sha256 (64 hex)", all(len(k[0]) == 64 for k in ss._token_cache))
+    check("(f) cache ky khong co token tho", TOKEN not in repr(dw_reader._period_cache))
+
+    # (h) tat kho / khong token -> khong them luot MES
+    env("false")
+    _, nchk, nfetch, conn = run(plan(), 200)
+    check("(h) DW_READ_ENABLED=false -> 0 lan kiem, 0 noi kho", nchk == 0 and conn == 0 and nfetch == 3)
+    env()
+    _, nchk, nfetch, conn = run(plan(token=None), 200)
+    check("(h) khong token -> 0 lan kiem, 0 noi kho", nchk == 0 and conn == 0 and nfetch == 3)
+    _, nchk, _, conn = run(plan(factory="FAC01_CLOUD"), 200)
+    check("(h) nha may ngoai kho -> 0 lan kiem", nchk == 0 and conn == 0)
+
+
+def caps():
+    env()
+    # (g) cache token co tran; khoa cu nhat bi bo truoc
+    ss._token_cache.clear()
+    MES.reset(200)
+    svc = ss.SupplyService()
+    n = ss.TOKEN_CACHE_MAX + 50
+    for i in range(n):
+        asyncio.run(svc._token_ok("FAC01", "tok-%d" % i, "2026-07"))
+    check("(g) cache token <= %d (%d)" % (ss.TOKEN_CACHE_MAX, len(ss._token_cache)),
+          len(ss._token_cache) <= ss.TOKEN_CACHE_MAX)
+    MES.reset(200)
+    asyncio.run(svc._token_ok("FAC01", "tok-%d" % (n - 1), "2026-07"))
+    asyncio.run(svc._token_ok("FAC01", "tok-0", "2026-07"))
+    check("(g) token moi nhat con trong cache, token cu nhat da bi bo (%d)" % len(MES.checks), len(MES.checks) == 1)
+
+    # (g) cache ky co tran
+    dw_reader._period_cache.clear()
+    m = dw_reader.PERIOD_CACHE_MAX + 50
+    for i in range(m):
+        asyncio.run(dw_reader.closed_period("FAC01", "k%04d" % i))
+    check("(g) cache ky <= %d (%d)" % (dw_reader.PERIOD_CACHE_MAX, len(dw_reader._period_cache)),
+          len(dw_reader._period_cache) <= dw_reader.PERIOD_CACHE_MAX)
+    check("(g) cache ky giu khoa moi nhat, bo khoa cu nhat",
+          ("FAC01", "k%04d" % (m - 1)) in dw_reader._period_cache and ("FAC01", "k0000") not in dw_reader._period_cache)
+    ss._token_cache.clear()
+    dw_reader._period_cache.clear()
+
+
+def main():
+    try:
+        main_cases()
+        caps()
+    finally:
+        mes_gateway.request = REAL_REQUEST
+        for k, v in SAVED.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    print("%d/%d ca dung" % (total - fails, total))
+    print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
