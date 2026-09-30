@@ -170,6 +170,8 @@ UNIT = [
     ("B03o2/B05c — kiểm thử độc lập (SĐT Hàn, URL, khoảng trắng)", ["tests/test_tester_b03o2.py"], "docker"),
     ("Role chỉ đọc sun_reader", ["tests/test_dw_reader.py"], "docker"),
     ("Role chỉ đọc sun_reader — lách quyền", ["tests/test_dw_reader_lach.py"], "docker"),
+    # ~25 s: asyncpg gia (ky dong/mo, fallback, che mat khau) + container tam chay that 2 cau SQL bang sun_reader qua TCP
+    ("Backend đọc kho: tồn chốt kỳ INVENTORY đã đóng (B10a)", ["tests/test_dw_reader_backend.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
