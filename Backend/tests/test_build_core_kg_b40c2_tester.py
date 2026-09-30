@@ -1,0 +1,284 @@
+# -*- coding: utf-8 -*-
+"""B40c2 — kiem thu doc lap (tester): canh khieu_nai iqc tro vao LINH KIEN (part_id) theo luat chu SP 30/09.
+
+Nen: _core_base.seed + seed_x duoi day (ids 15200..). Container tam sun_test_<ngau nhien>, thu muc mkdtemp xoa qua dung
+bien do. Khong dung sun_dw, khong goi Groq / MES.
+Ca pha:
+  X1 linh kien thuoc nha may khac (44 chi co o FAC02 trong danh muc) -> noi duoc theo (id, nha may) nhu doi tac 63
+     FAC02 cua B40c T7 (dim_material giu moi dong danh muc) -> canh + nut 44 ton tai, khong canh treo, --check sach.
+  X2 linh kien DELETED (45) -> van la canh (nut giu moi trang thai), nut 45 ton tai state DELETED.
+  X3 hai linh kien trung ma (40, 41 cung M1) cung NCC cung ngay -> hai canh theo id.
+  X4 iqc part NULL, vat tu noi duoc -> KHONG canh (khong lui ve material).
+  X5 part_factory_code NULL / 'FAC01 ' (dau cach) / part_id am -> khong canh, dem no_material.
+  X6 hai phieu cung (NCC, linh kien, ngay), vat tu khac nhau -> MOT canh n_rows 2.
+  X7 iqc co linh kien nhung vat tu NULL -> VAN la canh (dich la linh kien).
+  X8 ranh 31/12 / 01/01 -> ca hai la canh (khieu nai khong co luat tuong lai).
+  M  sua tay fact (market co part_id, iqc mat part_id) -> --check SAI.
+  S  dot bien SQL: n6 coalesce(part_id, material_id); core_93 noi linh kien bo dieu kien nha may -> --check SAI.
+  R  hoi quy so voi 0f0ffac (B40c truoc B40c2): md5 moi bang (cot cu), kg_edge tru khieu_nai (ca may_bao_tri), va
+     khieu_nai pqc/market trung het; SQL bao tri / _pm_keys_sql cua module cu va moi trung tung byte.
+Chay: python tests/test_build_core_kg_b40c2_tester.py (tu Backend).
+"""
+import io
+import logging
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.join(BACKEND, "tests"))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import build_core as bc  # noqa: E402
+from app.dw import load_raw as lr  # noqa: E402
+from _core_base import insert, load_fixture, seed, sh, start_container  # noqa: E402
+from _fact_base import ENV_KEYS, docker_ok, restore_env  # noqa: E402
+
+logging.basicConfig(level=logging.CRITICAL)
+fails = 0
+n = 0
+BASE_COMMIT = "0f0ffac"
+
+
+def check(name, cond):
+    global fails, n
+    n += 1
+    print(("DAT  " if cond else "SAI  ") + name)
+    if not cond:
+        fails += 1
+
+
+# ---- R (khong can DB): SQL bao tri / pm keys cua module cu vs moi trung tung byte
+_PROBE = (
+    "import sys, json; sys.path.insert(0, sys.argv[1]); from app.dw import build_core as b; "
+    "out = {}\n"
+    "for f in ('FAC01', 'DJVN1'):\n"
+    "    out[f + '|pm_edge'] = b._kg_edge_src_sql(f, ('may_bao_tri',), as_of='2026-12-31')\n"
+    "    out[f + '|pm_keys'] = b._pm_keys_sql(f, '2026-12-31')\n"
+    "    out[f + '|other'] = b._kg_edge_src_sql(f, tuple(r for r in [x[1] for x in b.KG_RELS] "
+    "if r not in ('khieu_nai',)), as_of='2026-12-31')\n"
+    "print(json.dumps(out, sort_keys=True))\n")
+
+
+def probe(root):
+    r = subprocess.run([sys.executable, "-c", _PROBE, root], capture_output=True, text=True, cwd=root)
+    return r.returncode, r.stdout, r.stderr[-400:]
+
+
+def seed_x(db, fac):
+    ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
+    # 44 chi ton tai o FAC02; 45 DELETED o nha may nay
+    ins("t_md_material_master", i_material_master_id=44, i_material_group_id=1, i_code="M44", i_name="m44 fac02",
+        i_state="RUNNING", i_factory_code="FAC02")
+    ins("t_md_material_master", i_material_master_id=45, i_material_group_id=1, i_code="M45", i_name="m45 xoa",
+        i_state="DELETED")
+    cl = dict(i_state="RUNNING", supplier_id=60)
+
+    def iqc(i, d, part, mat=40, **kw):
+        ins("t_iqc_defect_report", **dict(dict(iqc_defect_report_id=i, open_claim_date=d, material_id=mat,
+                                               part_id=part, ng_qty=1, **cl), **kw))
+    iqc(15200, "2026-09-20", 44, part_factory_code="FAC02")      # X1
+    iqc(15201, "2026-09-20", 45)                                 # X2
+    iqc(15202, "2026-09-21", 40)                                 # X3
+    iqc(15203, "2026-09-21", 41)                                 # X3
+    iqc(15204, "2026-09-22", None)                               # X4
+    iqc(15205, "2026-09-23", 41, part_factory_code=None)         # X5
+    iqc(15206, "2026-09-23", 41, part_factory_code="FAC01 " if fac == "FAC01" else "DJVN1 ")  # X5
+    iqc(15207, "2026-09-23", -41)                                # X5
+    iqc(15208, "2026-09-24", 43, mat=40)                         # X6
+    iqc(15209, "2026-09-24", 43, mat=41)                         # X6
+    iqc(15210, "2026-09-25", 42, mat=None)                       # X7
+    iqc(15211, "2026-12-31", 41)                                 # X8
+    iqc(15212, "2027-01-01", 41)                                 # X8
+    # R: market / pqc de so khieu_nai khac iqc voi 0f0ffac khong rong
+    ins("t_market_defect", market_defect_id=15213, open_claim_date="2026-09-26", material_master_id=41,
+        partner_code_id=60, i_state="RUNNING")
+    ins("t_pqc_defect", i_pqc_defect_id=15214, i_defect_date="2026-09-26", i_material_defect_id=43, i_supplier_id=60,
+        i_state="RUNNING")
+
+
+WANT = sorted(["partner|60|material|44|2026-09-20|1|iqc",
+               "partner|60|material|45|2026-09-20|1|iqc",
+               "partner|60|material|40|2026-09-21|1|iqc",
+               "partner|60|material|41|2026-09-21|1|iqc",
+               "partner|60|material|43|2026-09-24|2|iqc",
+               "partner|60|material|42|2026-09-25|1|iqc",
+               "partner|60|material|41|2026-12-31|1|iqc",
+               "partner|60|material|41|2027-01-01|1|iqc"])
+
+
+def edges(q):
+    return sorted(q("SELECT concat_ws('|', src_type, src_id, dst_type, dst_id, first_date, n_rows, level) "
+                    "FROM mes_core.kg_edge WHERE rel = 'khieu_nai' AND level = 'iqc' AND first_date >= '2026-09-20'"))
+
+
+def table_md5(q, cols_by_table, extra_where=None):
+    out = {}
+    for t, cols in sorted(cols_by_table.items()):
+        w = (extra_where or {}).get(t, "")
+        out[t] = q("SELECT count(*) || ':' || coalesce(md5(string_agg(x, E'\\n' ORDER BY x)), '-') FROM "
+                   "(SELECT concat_ws('|', %s) AS x FROM mes_core.%s %s) z"
+                   % (", ".join("coalesce(%s::text, '<N>')" % lr._q(c) for c in cols), t, w))[0]
+    return out
+
+
+def columns(q):
+    rows = q("SELECT table_name || '|' || string_agg(column_name, ',' ORDER BY ordinal_position) FROM "
+             "information_schema.columns WHERE table_schema = 'mes_core' GROUP BY table_name")
+    return {r.split("|")[0]: r.split("|")[1].split(",") for r in rows}
+
+
+def mutate(sql_dir, name, old, new):
+    p = os.path.join(sql_dir, name)
+    with open(p, encoding="utf-8") as f:
+        s = f.read()
+    k = s.count(old)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s.replace(old, new))
+    return k
+
+
+def docker_part():
+    cname = "sun_test_" + secrets.token_hex(5)
+    saved = {k: os.environ.get(k) for k in ENV_KEYS}
+    old_dir = tempfile.mkdtemp(prefix="sun_test_b40c2_old_")
+    try:
+        arc = subprocess.run(["git", "-C", BACKEND, "archive", BASE_COMMIT, "app"], capture_output=True)
+        check("git archive %s app" % BASE_COMMIT, arc.returncode == 0)
+        subprocess.run(["tar", "-x", "-C", old_dir], input=arc.stdout, check=True)
+        old_sql = os.path.join(old_dir, "app", "dw", "sql")
+
+        # R: module cu vs moi (khong DB)
+        ro, so, eo = probe(old_dir)
+        rn, sn, en = probe(BACKEND)
+        check("R probe module cu/moi chay duoc %s %s" % (eo, en), ro == 0 and rn == 0)
+        check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
+              ro == 0 and so == sn)
+
+        if not start_container(cname, check):
+            return
+        dbs = {"FAC01": "raw_tms_20261231", "DJVN1": "raw_djvn_20261231"}
+        for fac, db in dbs.items():
+            lr.psql("CREATE DATABASE %s" % db)
+            load_fixture(cname, db, check)
+            seed(db, fac)
+            seed_x(db, fac)
+
+        for fac, db in dbs.items():
+            q = lambda s, db=db: lr.psql(s, db)  # noqa: E731
+            # ---- R: SQL 0f0ffac vs moi tren cung DB
+            bc.build_db(db, fac, sql_dir=old_sql)
+            cold = columns(q)
+            m_old = table_md5(q, cold)
+            k_old = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
+                      "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
+            bc.build_db(db, fac)
+            cnew = columns(q)
+            added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
+            added = {t: v for t, v in added.items() if v}
+            check("R %s chi them fact_quality_claim.part_id o cuoi %s" % (fac, added),
+                  set(cnew) == set(cold) and added == {"fact_quality_claim": ["part_id"]}
+                  and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
+            m_new = table_md5(q, cold, {"kg_edge": "WHERE rel <> 'khieu_nai'"})
+            diff = sorted(t for t in cold if t != "kg_edge" and m_old[t] != m_new[t])
+            check("R %s md5 moi bang (cot cu) trung 0f0ffac, tru kg_edge %s" % (fac, diff),
+                  diff == [] and len(cold) > 20)
+            k_new = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
+                      "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
+            check("R %s khieu_nai pqc/market trung 0f0ffac (%d canh)" % (fac, len(k_new)), k_old == k_new and len(k_new) == 2)
+            # kg_edge rel khac: dung lai SQL cu de lay md5 tru khieu_nai (md5 m_old tren da gom khieu_nai)
+            bc.build_db(db, fac, sql_dir=old_sql)
+            e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel <> 'khieu_nai'"})["kg_edge"]
+            mb_old = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
+            bc.build_db(db, fac)
+            mb_new = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
+            check("R %s kg_edge tru khieu_nai (gom may_bao_tri %s) trung 0f0ffac %s / %s"
+                  % (fac, mb_new, e_old, m_new["kg_edge"]), e_old == m_new["kg_edge"] and mb_old == mb_new)
+
+            # ---- canh
+            st = {}
+            e = bc.check_db(db, fac, st)
+            check("%s --check sach %s" % (fac, [x[:200] for x in e][:3]), e == [])
+            got = edges(q)
+            check("X1-X8 %s canh iqc %s" % (fac, got), got == WANT)
+            n44 = q("SELECT count(*) FROM mes_core.kg_node WHERE node_type = 'material' AND node_id = 44")
+            check("X1 %s linh kien FAC02 (44): canh + nut ton tai, khong canh treo (kg_dangling %s)"
+                  % (fac, st.get("kg_dangling")), n44 == ["1"] and st.get("kg_dangling") == 0)
+            pk = q("SELECT string_agg(src_id || ':' || coalesce(part_id::text, '-'), ',' ORDER BY src_id) "
+                   "FROM mes_core.fact_quality_claim WHERE src_id BETWEEN 15200 AND 15212")
+            check("X %s fact part_id %s" % (fac, pk),
+                  pk == ["15200:44,15201:45,15202:40,15203:41,15204:-,15205:-,15206:-,15207:-,15208:43,15209:43,"
+                         "15210:42,15211:41,15212:41"])
+            nd = q("SELECT coalesce(state, '-') FROM mes_core.kg_node WHERE node_type = 'material' AND node_id = 45")
+            check("X2 %s nut linh kien DELETED 45 ton tai %s" % (fac, nd), nd == ["DELETED"])
+            cl = ((st.get("kg_claim_maint") or {}).get("claim") or {}).get("%s|iqc" % fac, {})
+            check("X4/X5 %s no_material iqc dem >= 4 (15204-15207) %s" % (fac, cl), cl.get("no_material", 0) >= 4)
+            ks = st.get("kg_sum") or {}
+            check("%s cong nguoc khieu_nai 0/0 + tinh lai doc lap 0/0 %s %s"
+                  % (fac, ks.get("khieu_nai"), st.get("kg_edge_diff")),
+                  (ks.get("khieu_nai") or (1, 1))[:2] == (0, 0) and st.get("kg_edge_diff") == (0, 0)
+                  and st.get("claim_key_diff") == (0, 0))
+
+        T = dbs["FAC01"]
+        q = lambda s: lr.psql(s, T)  # noqa: E731
+
+        # ---- M: sua tay fact
+        for tag, bad, good in (
+                ("market 14003 co part_id 40", "UPDATE mes_core.fact_quality_claim SET part_id = 40 WHERE src_id = 14003",
+                 "UPDATE mes_core.fact_quality_claim SET part_id = NULL WHERE src_id = 14003"),
+                ("iqc 15210 mat part_id (vat tu NULL)",
+                 "UPDATE mes_core.fact_quality_claim SET part_id = NULL WHERE src_id = 15210",
+                 "UPDATE mes_core.fact_quality_claim SET part_id = 42 WHERE src_id = 15210"),
+                ("iqc 15204 part NULL -> 40 (lui ve vat tu)",
+                 "UPDATE mes_core.fact_quality_claim SET part_id = 40 WHERE src_id = 15204",
+                 "UPDATE mes_core.fact_quality_claim SET part_id = NULL WHERE src_id = 15204")):
+            q(bad)
+            try:
+                e = bc.check_db(T, "FAC01")
+            finally:
+                q(good)
+            check("M %s -> --check SAI %s" % (tag, [x[:160] for x in e][:2]), e != [])
+        check("M tra lai -> sach", bc.check_db(T, "FAC01") == [])
+
+        # ---- S: dot bien SQL
+        for tag, fname, old, new, times in (
+                ("n6 coalesce(part_id, material_id) (lui ve vat tu khi part NULL)", "core_98_kg_n6.sql",
+                 "THEN c.part_id ELSE", "THEN coalesce(c.part_id, c.material_id) ELSE", 3),
+                ("core_93 noi linh kien bo dieu kien nha may", "core_93_quality_claim.sql",
+                 "ON mp.i_material_master_id = iq.part_id AND mp.i_factory_code = iq.part_factory_code",
+                 "ON mp.i_material_master_id = iq.part_id", 1),
+                ("core_93 part_id lui ve vat tu khi linh kien NULL", "core_93_quality_claim.sql",
+                 "mp.i_material_master_id         AS part_id",
+                 "coalesce(mp.i_material_master_id, m.i_material_master_id) AS part_id", 1)):
+            sd = tempfile.mkdtemp(prefix="sun_test_b40c2_sql_")
+            try:
+                sub = os.path.join(sd, "sql")
+                shutil.copytree(bc.SQL_DIR, sub)
+                check("S %s: tim thay cho sua" % tag, mutate(sub, fname, old, new) == times)
+                try:
+                    bc.build_db(T, "FAC01", sql_dir=sub)
+                    e = bc.check_db(T, "FAC01")
+                except bc.CoreError as ex:
+                    e = ["loi dung: %s" % str(ex)[-200:]]
+                check("S %s -> --check SAI %s" % (tag, [x[:160] for x in e][:2]), e != [])
+            finally:
+                shutil.rmtree(sd, ignore_errors=True)
+        bc.build_db(T, "FAC01")
+        check("S dung lai -> sach", bc.check_db(T, "FAC01") == [])
+    finally:
+        restore_env(saved)
+        sh(["docker", "rm", "-f", "-v", cname])
+        shutil.rmtree(old_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    if docker_ok():
+        docker_part()
+    else:
+        check("docker co san", False)
+    print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, n))
+    sys.exit(1 if fails else 0)
