@@ -183,6 +183,9 @@ UNIT = [
     ("B40g4 — kết quả cuối lô lần đầu NG: nhóm pass (luật 5, REJECTED/SAVED + PASS, SORTING chưa sorted), khong_dat "
      "(lô theo nhãn FAIL), ng_qty NaN -> first_ng false + log; đột biến first_ng / bỏ <> 'NaN' / bỏ nhánh pass",
      ["tests/test_build_core_b40g4.py"], "docker"),
+    ("B40g4 — kiểm thử độc lập (thứ tự CASE SPECIAL/SORTING/RETURN + PASS, nhãn FAIL có cha, nhãn PLANNED / qc NULL, "
+     "action lạ, ng_qty ±Infinity / NaN, qty NaN)",
+     ["tests/test_build_core_b40g4_tester.py"], "docker"),
     ("B40e — kiểm thử độc lập (walk_sql lọc ngày biên 31/12, mốc NULL, hiệu lực còn, stop_types nút đầu, injection)",
      ["tests/test_build_sun_core_b40e_tester.py"], "docker"),
     ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",
