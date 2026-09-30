@@ -1101,8 +1101,8 @@ def docker_part():
         kw = sst.get("kg_walk") or {}
         check("do 4 buoc hai nha may < 1000 ms %s" % kw,
               set(kw) == {"FAC01", "DJVN1"} and all(v[2] < bsc.KG_WALK_MAX_MS and v[1] > 1 for v in kw.values()))
-        check("29 view core.* (B08 + 6 facts_daily_*)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
-                                       "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["29"])
+        check("30 view core.* (B08 + 6 facts_daily_*, B09a + dim_period)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
+                                       "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["30"])
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
               # B40b: + 2 / + 1 canh ncc_giao_vat_tu
               sst.get("kg_edge") == {"FAC01": 55, "DJVN1": 16})

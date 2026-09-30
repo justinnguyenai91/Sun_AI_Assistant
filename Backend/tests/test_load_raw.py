@@ -89,8 +89,12 @@ check("LIVE chi TMS/DJVN", lr.LIVE == {"TMS": "FAC01", "DJVN": "DJVN1"})
 check("CORE_TABLES khong trung", len(set(lr.CORE_TABLES)) == len(lr.CORE_TABLES))
 # 55 cua tai lieu + t_model_process_defect (B03c) + 16 bang duyet 21/09 (B03t) + t_md_uom (B03y)
 # + t_label, t_label_detail (B03e3c, duyet 23/09) + 14 bang nhan/nguoi/sua chua (B27a, duyet 23/09)
-# + t_stock_movement_adjustment_history (B04k, duyet 29/09)
-check("CORE_TABLES 90 ten", len(lr.CORE_TABLES) == 90)
+# + t_stock_movement_adjustment_history (B04k, duyet 29/09) + t_period_closing, t_md_period_closing (B09a, duyet 30/09)
+check("CORE_TABLES 92 ten", len(lr.CORE_TABLES) == 92)
+check("B09a: hai bang ky dong so trong CORE_TABLES, loc nha may, khong *_history",
+      {"t_period_closing", "t_md_period_closing"} <= set(lr.CORE_TABLES)
+      and not {"t_period_closing", "t_md_period_closing"} & lr.NO_FACTORY_FILTER
+      and "t_period_closing_history" not in lr.CORE_TABLES)
 # B03y: bang TEN don vi (khong phai t_md_unit_id), co i_factory_code o ca hai dump -> loc nha may
 check("t_md_uom trong CORE_TABLES", "t_md_uom" in lr.CORE_TABLES)
 check("t_md_uom khong nam trong NO_FACTORY_FILTER", "t_md_uom" not in lr.NO_FACTORY_FILTER)
@@ -145,19 +149,26 @@ check("CORE_TABLES khong co bang cam (raw_data/interface/qrtz/document/HR/gia)",
     t for t in lr.CORE_TABLES if t.startswith(_CAM_TIEN_TO) or t in _CAM_TEN])
 check("CORE_TABLES ten thuong dang t_[a-z0-9_]", not [
     t for t in lr.CORE_TABLES if not isinstance(t, str) or re.fullmatch(r"t_[a-z0-9_]+", t) is None])
+# B09a: hai bang ky dong so (chu SP duyet 30/09) — cac phep dem theo dot cu bo chung ra
+B09A = {"t_period_closing", "t_md_period_closing"}
 check("16 bang moi doi chu ky so voi 56 ten cu",
       lr.tables_sig([t for t in lr.CORE_TABLES if t not in NEW_21_09]) != lr.tables_sig(lr.CORE_TABLES)
       and len([t for t in lr.CORE_TABLES
                if t not in NEW_21_09 and t != "t_md_uom" and t not in LABEL_23_09 and t not in B27A
-               and t not in B04K]) == 56)
+               and t not in B04K and t not in B09A]) == 56)
 check("B27a doi chu ky so voi 75 ten truoc do",
-      len([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K]) == 75
-      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K]) != lr.tables_sig(
-          [t for t in lr.CORE_TABLES if t not in B04K]))
+      len([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K and t not in B09A]) == 75
+      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B27A and t not in B04K and t not in B09A])
+      != lr.tables_sig([t for t in lr.CORE_TABLES if t not in B04K and t not in B09A]))
 # B04k: them bang doi chu ky -> DB raw 89 bang cu tu nap lai o lan chay sau, khong can --force
 check("B04k doi chu ky so voi 89 ten truoc do",
-      len([t for t in lr.CORE_TABLES if t not in B04K]) == 89
-      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B04K]) != lr.tables_sig(lr.CORE_TABLES))
+      len([t for t in lr.CORE_TABLES if t not in B04K and t not in B09A]) == 89
+      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B04K and t not in B09A]) != lr.tables_sig(
+          [t for t in lr.CORE_TABLES if t not in B09A]))
+# B09a: cung vay — DB raw 90 bang (truoc 30/09) tu nap lai o lan chay sau (rui ro da biet: nap lai toan bo raw)
+check("B09a doi chu ky so voi 90 ten truoc do",
+      len([t for t in lr.CORE_TABLES if t not in B09A]) == 90
+      and lr.tables_sig([t for t in lr.CORE_TABLES if t not in B09A]) != lr.tables_sig(lr.CORE_TABLES))
 check("chi t_common_code trong 16 bang moi la khong loc",
       set(NEW_21_09) & set(lr.NO_FACTORY_FILTER) == {"t_common_code"})
 

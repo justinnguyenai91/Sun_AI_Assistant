@@ -51,11 +51,13 @@ check("ten hang", (bsc.CORE_DB, bsc.VIEW, bsc.SRC) == ("sun_core", "core", {"TMS
 check("schema tam chi mes_core va *_new", bsc.TMP_SCHEMAS == ("mes_core", "core_tms_new", "core_djvn_new"))
 _cols = {t: [("factory", "text"), ("a_id", "bigint"), ("b", "text")] for t in bc.ALL_TABLES}
 _v = bsc.view_sql(_cols)
-check("view: 29 view security_invoker (B03v + fact_line_work_minutes, B08 + 6 facts_daily_*, B06 + kg_node, kg_edge)",
-      _v.count("WITH (security_invoker = true)") == len(bc.ALL_TABLES) == 29)
+check("view: 30 view security_invoker (B03v + fact_line_work_minutes, B08 + 6 facts_daily_*, B06 + kg_node, kg_edge, "
+      "B09a + dim_period)",
+      _v.count("WITH (security_invoker = true)") == len(bc.ALL_TABLES) == 30
+      and "CREATE VIEW %s.%s WITH" % (bsc._q("core"), bsc._q("dim_period")) in _v)
 check("view: hang so nha may lay tu lr.LIVE, factory khong lay tu cot",
-      _v.count("SELECT 'FAC01'::text AS factory, \"a_id\", \"b\" FROM \"core_tms\".") == 29
-      and _v.count("SELECT 'DJVN1'::text AS factory, \"a_id\", \"b\" FROM \"core_djvn\".") == 29
+      _v.count("SELECT 'FAC01'::text AS factory, \"a_id\", \"b\" FROM \"core_tms\".") == 30
+      and _v.count("SELECT 'DJVN1'::text AS factory, \"a_id\", \"b\" FROM \"core_djvn\".") == 30
       and "\"factory\" FROM" not in _v)
 _s = bsc.swap_sql({"TMS": "raw_tms_20260918", "DJVN": DJVN}, _cols)
 _lo = _s.lower()
