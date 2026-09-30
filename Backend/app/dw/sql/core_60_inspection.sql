@@ -4,7 +4,10 @@
 -- khong bat buoc nhung nguoi dung van co the ghi ket qua.
 -- Mot dong = mot lan kiem, khoa la inspection_id.
 -- qc_result giu MA MES (D024001/D024002/D024003), chua co ten (cho B03h) — khong tu dat ten doan.
--- date = ngay cua inspection_time. Raw 20/09 TMS co 1 dong khong co moc kiem (va khong co so
+-- date = ngay VIET NAM cua inspection_time (B40b vong 2): inspection_time la gio UTC (raw that: gio 0..10 + 23 = 7..17
+-- gio VN) -> +7 gio nhu GI / RT cua core_80; truoc day ::date tran ghi lan kiem 00:00-06:59 VN sang ngay hom truoc
+-- (raw 28-29/09: TMS 78, DJVN 56 lan). Bieu thuc GIONG HET build_core.FACT_DATE (moc go-live cat theo no).
+-- inspection_time giu nguyen gio UTC nhu MES ghi. Raw 20/09 TMS co 1 dong khong co moc kiem (va khong co so
 -- luong) -> date NULL, chi dem trong --check, khong lay tam ngay ghi log.
 -- ng_qty > qty la vo ly nhung la so MES ghi -> giu, --check chi ghi log.
 -- remark la chu nguoi kiem tu go -> clean_text() (che lien lac, cat 200 ky tu) nhu reason_text.
@@ -27,7 +30,7 @@ CREATE TABLE mes_core_new.fact_inspection AS
 SELECT :'factory'::text                AS factory,
        i.inspection_id                 AS src_id,
        i.inspection_time,
-       i.inspection_time::date         AS date,
+       (i.inspection_time + interval '7 hours')::date AS date,
        i.qty::numeric                  AS qty,
        i.sample_qty::numeric           AS sample_qty,
        i.ng_qty::numeric               AS ng_qty,
