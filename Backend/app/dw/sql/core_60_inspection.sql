@@ -4,7 +4,10 @@
 -- khong bat buoc nhung nguoi dung van co the ghi ket qua.
 -- Mot dong = mot lan kiem, khoa la inspection_id.
 -- qc_result giu MA MES (D024001/D024002/D024003), chua co ten (cho B03h) — khong tu dat ten doan.
--- date = ngay cua inspection_time. Raw 20/09 TMS co 1 dong khong co moc kiem (va khong co so
+-- date = ngay VIET NAM cua inspection_time (B40b vong 2): inspection_time la gio UTC (raw that: gio 0..10 + 23 = 7..17
+-- gio VN) -> +7 gio nhu GI / RT cua core_80; truoc day ::date tran ghi lan kiem 00:00-06:59 VN sang ngay hom truoc
+-- (raw 28-29/09: TMS 78, DJVN 56 lan). Bieu thuc GIONG HET build_core.FACT_DATE (moc go-live cat theo no).
+-- inspection_time giu nguyen gio UTC nhu MES ghi. Raw 20/09 TMS co 1 dong khong co moc kiem (va khong co so
 -- luong) -> date NULL, chi dem trong --check, khong lay tam ngay ghi log.
 -- ng_qty > qty la vo ly nhung la so MES ghi -> giu, --check chi ghi log.
 -- remark la chu nguoi kiem tu go -> clean_text() (che lien lac, cat 200 ky tu) nhu reason_text.
@@ -21,13 +24,13 @@
 -- theo i_code (TMS 106 ma trung -> phinh dong); don vi nhu core_80 (t_md_uom, uom DELETED khong dung).
 -- KHONG dung t_md_gr_planning: raw 20/09 khop 0 dong; noi theo id trung so ra 1.569 dong sai.
 -- KHONG lay tu ke hoach / ket qua ke hoach: tep dinh kem, luong duyet noi bo, ghi chu tu do (remark, teco_remark);
--- partner chi lay ma + ten giao dich (i_national_name).
+-- partner chi lay ma + ten giao dich (i_national_name) + id (B40b, cot cuoi).
 -- Moi buoc LEFT JOIN, khong loc trang thai o bang con / ke hoach / nhan / danh muc (nhu core_80, core_90).
 CREATE TABLE mes_core_new.fact_inspection AS
 SELECT :'factory'::text                AS factory,
        i.inspection_id                 AS src_id,
        i.inspection_time,
-       i.inspection_time::date         AS date,
+       (i.inspection_time + interval '7 hours')::date AS date,
        i.qty::numeric                  AS qty,
        i.sample_qty::numeric           AS sample_qty,
        i.ng_qty::numeric               AS ng_qty,
@@ -51,7 +54,10 @@ SELECT :'factory'::text                AS factory,
        pt.i_code                       AS partner_code,
        pt.i_national_name              AS partner_name,
        pu.pur_order_no,
-       i.i_state                       AS state
+       i.i_state                       AS state,
+       -- B40b: id doi tac cho canh ncc_kiem_nhap cua kg_edge (core_98_kg_n5): ma doi tac TRUNG (TMS PT60 hai id) nen
+       -- canh noi theo id nhu fact_stock_move.partner_id. NULL = khong noi duoc t_partner_code (id, nha may).
+       pt.i_partner_code_id::bigint    AS partner_id
 FROM public.t_inspection_gr_result i
 LEFT JOIN public.t_inspection_gr_plan_result pr
        ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code
