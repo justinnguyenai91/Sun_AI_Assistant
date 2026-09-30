@@ -693,8 +693,11 @@ KG_REL_N_ROWS = {"po_quet_tram": "so luot quet", "po_co_loi": "so dong loi", "lo
                                   "n_rows",
                  # B40c: n_rows dem PHIEU. ng_qty ba source la ba don vi (vat tu / loi SX / hang khach tra) -> chi cong
                  # trong MOT source (level cua canh), khong bao gio cong chung
+                 # B40c3: dich khac nhau theo source (KG_CLAIM_DST) -> ghi vao mo ta de LLM khong doc canh iqc la
+                 # "model bi khieu nai"
                  "khieu_nai": "so phieu khieu nai — so luong = sum(ng_qty) cua fact_quality_claim CUNG source (level), "
-                              "KHONG lay n_rows, khong cong giua source",
+                              "KHONG lay n_rows, khong cong giua source; dich: iqc = linh kien loi NCC giao (part_id), "
+                              "pqc / market = model / vat tu (material_id)",
                  "may_bao_tri": "so phieu bao tri dinh ky (fact_maintenance) — khong co so luong / thoi gian"}
 # B38: rel muc ngay ma ca DUOC NULL: loi ghi khong ca giu NULL (core_30 khong gom ve ca 1 nhu luot quet — NULL o loi la
 # thieu that, xem core_30) va shift_defaulted = false. Rel muc ngay ngoai tuple nay van bat buoc co ca.
@@ -3236,9 +3239,10 @@ def _insp_keys_sql(factory: str) -> str:
         "coalesce(pl.pid, lb.pid) AS pid, "
         # B40g: lan kiem dau. Gio VN = UTC -> Asia/Ho_Chi_Minh (khong DST). B40g3: first_ng = co mau NG (ng_qty > 0,
         # luat chu SP 30/09), khong theo action; ng NULL -> ELSE false (core viet coalesce). B40g4: Postgres xep NaN
-        # LON HON moi so -> NaN > 0 la true; NaN khong phai mau NG -> false
+        # LON HON moi so -> NaN > 0 la true; NaN khong phai mau NG -> false. B40g5: +Infinity cung khong phai so mau
+        # dem duoc -> false; `< 'Infinity'` loai ca NaN (NaN > Infinity), phai doi CUNG core_60 de EXCEPT khong lech
         "w.lg AS ft, CAST(w.lg AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd, pl.act, pl.ast, "
-        "CAST(pl.sq AS numeric) AS sq, CASE WHEN w.nq > 0 AND w.nq <> 'NaN' THEN true ELSE false END AS ng "
+        "CAST(pl.sq AS numeric) AS sq, CASE WHEN w.nq > 0 AND w.nq < 'Infinity' THEN true ELSE false END AS ng "
         "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f "
         "AND pl.id IS NULL), "
         "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms, "
@@ -3358,8 +3362,9 @@ def _check_insp_first(db: str, factory: str) -> dict:
     ng_no_res = _psql("SELECT src_id::text FROM %s WHERE first_ng AND qc_result IS NULL ORDER BY src_id" % st, db)
     act_no_ng = _psql("SELECT src_id::text FROM %s WHERE action IS NOT NULL AND coalesce(ng_qty, 0) <= 0 "
                       "ORDER BY src_id" % st, db)
-    # B40g4: ng_qty NaN -> first_ng false (core_60); chi dem de biet MES co ghi NaN (raw 30/09: 0 dong)
-    ng_nan = _psql("SELECT src_id::text FROM %s WHERE ng_qty = 'NaN' ORDER BY src_id" % st, db)
+    # B40g4: ng_qty NaN -> first_ng false (core_60); chi dem de biet MES co ghi NaN (raw 30/09: 0 dong). B40g5: them
+    # +Infinity (cung first_ng false); `>= 'Infinity'` bat ca NaN vi Postgres xep NaN tren Infinity
+    ng_nan = _psql("SELECT src_id::text FROM %s WHERE ng_qty >= 'Infinity' ORDER BY src_id" % st, db)
     outcome = {}
     for row in _psql(
             # REJECTED ma PASS la da PASS (luat 30/09) -> roi xuong cac nhanh duoi nhu lo PASS khac
@@ -3381,9 +3386,14 @@ def _check_insp_first(db: str, factory: str) -> dict:
                     fl=lr._lit(INSP_QC_FAIL), lb=lr._lit("label"), t=st), db):
         k, n = row.split("|")
         outcome[k] = int(n)
-    n_sorted, loss, n_neg = _psql("SELECT count(*) || '|' || coalesce(sum(qty - sorted_qty), 0) || '|' || "
-                                  "count(*) FILTER (WHERE sorted_qty > qty) FROM %s WHERE sorted_qty IS NOT NULL"
-                                  % st, db)[0].split("|")
+    # B40g5: mot lo qty / sorted_qty NaN hay +-Infinity lam ca tong thanh NaN / Infinity -> tong va dem sorted > qty
+    # chi tren lo huu han, lo bi bo dem rieng (so MES giu nguyen trong kho). NULL van roi khoi sum nhu truoc.
+    fin = "qty > '-Infinity' AND qty < 'Infinity' AND sorted_qty > '-Infinity' AND sorted_qty < 'Infinity'"
+    n_sorted, loss, n_neg = _psql("SELECT count(*) || '|' || coalesce(sum(qty - sorted_qty) FILTER (WHERE {f}), 0) "
+                                  "|| '|' || count(*) FILTER (WHERE sorted_qty > qty AND {f}) FROM {t} "
+                                  "WHERE sorted_qty IS NOT NULL".format(f=fin, t=st), db)[0].split("|")
+    loss_bad = _psql("SELECT src_id::text FROM {t} WHERE sorted_qty IS NOT NULL AND NOT ({f}) ORDER BY src_id"
+                     .format(f=fin, t=st), db)
     # Tong nhap theo ke hoach: GR DELETED khong phai hang da nhap. B40g3: GR khong co cot inspection_id -> so theo KE
     # HOACH, tong sorted_qty cua moi lan kiem cung ke hoach (kiem 2 lan sorted 50 + 40, GR 90 la dung); so tung lan
     # kiem voi tong GR cua ca ke hoach tung ra WARNING gia. Nhieu lan kiem noi bang '+' (tach lai o stats).
@@ -3412,18 +3422,20 @@ def _check_insp_first(db: str, factory: str) -> dict:
         log.info("  %s %s %d lo co action nhung ng_qty 0 / NULL, khong tinh lan dau NG: %s", INSP_TABLE, factory,
                  len(act_no_ng), _few(act_no_ng))
     if ng_nan:
-        log.info("  %s %s %d lo ng_qty NaN, khong tinh lan dau NG: %s", INSP_TABLE, factory, len(ng_nan),
+        log.info("  %s %s %d lo ng_qty NaN / +Infinity, khong tinh lan dau NG: %s", INSP_TABLE, factory, len(ng_nan),
                  _few(ng_nan))
     log.info("  %s %s ket qua cuoi cua lo lan dau NG: %s", INSP_TABLE, factory,
              ", ".join("%s %d" % (k, outcome[k]) for k in INSP_OUTCOMES if k in outcome)
              + "".join(", %s %d" % (k, n) for k, n in sorted(outcome.items()) if k not in INSP_OUTCOMES) or "-")
-    log.info("  %s %s hao hut sau sorting: %s lo co sorted_qty, tong qty - sorted_qty = %s, %s lo sorted_qty > qty",
-             INSP_TABLE, factory, n_sorted, loss, n_neg)
+    # Chu "khong huu han" thay vi in chu NaN / Infinity: dong nay la so tong nguoi doc chep lai
+    log.info("  %s %s hao hut sau sorting: %s lo co sorted_qty, tong qty - sorted_qty = %s (bo %d lo qty / sorted_qty "
+             "khong huu han%s), %s lo sorted_qty > qty", INSP_TABLE, factory, n_sorted, loss, len(loss_bad),
+             ": " + _few(loss_bad) if loss_bad else "", n_neg)
     if over:
         log.warning("  %s %s %d ke hoach co tong nhap (t_good_receipt_result) > tong sorted_qty cac lan kiem: %s",
                     INSP_TABLE, factory, len(over), _few(over))
     return dict(inspection_first_ng=(ng, res), inspection_outcome=outcome,
-                inspection_sorted=(int(n_sorted), loss, int(n_neg)),
+                inspection_sorted=(int(n_sorted), loss, int(n_neg)), inspection_sorted_bad=loss_bad,
                 inspection_gr_over=[i for x in over for i in x.split(" ", 1)[0].split("+")],
                 inspection_first_golive=golive, inspection_ng_no_result=ng_no_res,
                 inspection_action_no_ng=act_no_ng, inspection_ng_nan=ng_nan)
@@ -5768,6 +5780,29 @@ def _check_kg_receipt(db: str, stats) -> None:
 KG_CLAIM_MAINT_COVER_WARN = 50.0
 
 
+def _kg_claim_cross_sql(factory: str, cond: str) -> str:
+    """B40c3: dem tu RAW (ba nhanh _CLAIM_RAW + _claim_live nhu _kg_claim_maint_src_sql) theo nha may x source, phieu co
+    dich (iqc: linh kien part_*, nguon khac: vat tu) hoac doi tac ghi ma nha may KHAC nha may cua phieu, va trong do bao
+    nhieu phieu van thanh canh (noi core theo (source, src_id, nha may), `cond` = dieu kien canh khieu_nai tren bi danh
+    f). Khac = id co VA ma khac (IS DISTINCT FROM); id co ma ma NULL dem RIENG — NULL khong phai "nha may khac", gop vao
+    se thoi phong so. Dong ra: nha may|source|khac|khac thanh canh|ma NULL|ma NULL thanh canh."""
+    r = " UNION ALL ".join(
+        "SELECT {s}::text AS s, {key}::bigint AS id, i_factory_code::text AS fac, ({tid})::bigint AS ti, "
+        "({tf})::text AS tf, ({pid})::bigint AS pi, ({pf})::text AS pf {frm}"
+        .format(s=lr._lit(s), key=key, tid=kid if s == "iqc" else mid, tf=kf if s == "iqc" else mf, pid=pid, pf=pf,
+                frm=_claim_live(tbl, factory))
+        for s, tbl, key, _ds, _cd, _dd, _cl, _q, mid, mf, pid, pf, kid, kf, _st, _cs, _tx in _CLAIM_RAW)
+    return ("WITH r AS MATERIALIZED ({r}), x AS (SELECT r.*, "
+            "((r.ti IS NOT NULL AND r.tf IS NOT NULL AND r.tf IS DISTINCT FROM r.fac) "
+            "OR (r.pi IS NOT NULL AND r.pf IS NOT NULL AND r.pf IS DISTINCT FROM r.fac)) AS khac, "
+            "((r.ti IS NOT NULL AND r.tf IS NULL) OR (r.pi IS NOT NULL AND r.pf IS NULL)) AS nul FROM r) "
+            "SELECT concat_ws('|', x.fac, x.s, count(*) FILTER (WHERE x.khac), "
+            "count(*) FILTER (WHERE x.khac AND coalesce(({c}), false)), count(*) FILTER (WHERE x.nul), "
+            "count(*) FILTER (WHERE x.nul AND coalesce(({c}), false))) FROM x "
+            "LEFT JOIN {sc}.{t} f ON f.source = x.s AND f.src_id = x.id AND f.factory = x.fac "
+            "GROUP BY x.fac, x.s".format(r=r, c=cond, sc=SCHEMA, t=CLAIM_TABLE))
+
+
 def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
     """B40c: CHI LOG (khong SAI) phieu khieu nai / bao tri khong thanh canh, theo ly do — moi ly do dem DOC LAP tren tap
     goc (mot phieu co the thieu nhieu thu), theo nha may:
@@ -5780,7 +5815,8 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
     Do phu = phieu thanh canh / tap goc theo (nha may, rel); < KG_CLAIM_MAINT_COVER_WARN% hoac tap goc rong -> WARNING.
     stats kg_claim_maint = {claim: {"nha may|source": {n, no_date, no_material, no_partner, before_go_live, ok,
     ok_before}}, maint: {nha may: {n, no_date, future, no_equipment, no_line, status_null, status_odd: {ma: n}, ok}},
-    cover: {"nha may|rel": (phieu thanh canh, tap goc)}}."""
+    cover: {"nha may|rel": (phieu thanh canh, tap goc)}, cross: {"nha may|source": {other, other_edge, null_code,
+    null_edge}}} — cross (B40c3) dem tu raw bang _kg_claim_cross_sql, chi khi biet nha may."""
     conds = {rel: _kg_sub(w, "f") for rel, _f, _p, w in KG_EDGE_SUM if rel in KG_REL_CLAIM_MAINT}
     ok_st = _lits(KG_REL_LEVEL.get("may_bao_tri", ()))
     try:
@@ -5802,6 +5838,8 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
         odd_rows = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), f.app_status, count(*)) FROM {s}.{t} f "
                          "WHERE f.app_status IS NOT NULL AND f.app_status NOT IN ({ok}) GROUP BY f.factory, f.app_status"
                          .format(ok=ok_st, s=SCHEMA, t=PM_TABLE), db)
+        # B40c3: _claim_live loc theo nha may -> khong biet nha may thi khong co tap raw de dem
+        x_rows = _psql(_kg_claim_cross_sql(factory, conds.get("khieu_nai", "false")), db) if factory else []
     except CoreError as e:
         log.warning("  %s.%s: khong dem duoc phieu khieu nai / bao tri ngoai graph (%s)", SCHEMA, KG_EDGE_TABLE,
                     str(e)[-200:])
@@ -5820,6 +5858,16 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
         log.info("  %s.%s khieu nai -> graph %s %s: %d/%d phieu thanh canh; loai ra: khong ngay %d, vat tu khong noi duoc "
                  "%d, doi tac khong noi duoc %d; claim_before_go_live %d phieu (%d van thanh canh — luat C)", SCHEMA,
                  KG_EDGE_TABLE, fac, src, ok, n, nd, nm, npa, nb, okb)
+    # B40c3: phieu tro danh muc nha may khac — core noi theo (id, ma nha may ghi tren phieu) nen van co the thanh canh
+    # toi nut cua nha may kia; chi log de chu san pham quyet (so MES ghi, khong phai loi kho)
+    cross = {}
+    for row in sorted(x_rows):
+        fac, src, *v = row.split("|")
+        oth, oth_e, nul, nul_e = (int(x) for x in v)
+        cross["%s|%s" % (fac, src)] = dict(other=oth, other_edge=oth_e, null_code=nul, null_edge=nul_e)
+        log.info("  %s.%s khieu nai %s %s: %d phieu co %s / doi tac ghi ma nha may khac (%d van thanh canh); %d phieu "
+                 "co id ma ma nha may NULL (%d van thanh canh)", SCHEMA, KG_EDGE_TABLE, fac, src, oth,
+                 "linh kien" if src == "iqc" else "vat tu", oth_e, nul, nul_e)
     odd = {}
     for row in odd_rows:
         fac, code, v = row.split("|")
@@ -5847,7 +5895,7 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
             log.warning("  %s.%s %s %s do phu thap: %d/%d phieu (%.1f%%) — MES ghi thieu, KHONG phai kho hong",
                         SCHEMA, KG_EDGE_TABLE, fac, rel, n_ok, base, pct)
     if stats is not None:
-        stats["kg_claim_maint"] = dict(claim=claim, maint=maint, cover=cover)
+        stats["kg_claim_maint"] = dict(claim=claim, maint=maint, cover=cover, cross=cross)
 
 
 def _check_kg_defect(db: str, stats) -> list:

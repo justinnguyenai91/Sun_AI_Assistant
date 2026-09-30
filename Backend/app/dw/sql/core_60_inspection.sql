@@ -37,6 +37,8 @@
 --    action: lo co action ma ng 0 (TMS 5 lo) chi log o --check. ng_qty NULL -> false (coalesce, khong de NULL).
 --    B40g4: ng_qty NaN -> false. Postgres xep NaN lon hon moi so nen NaN > 0 la true, ma NaN khong phai so mau NG
 --    (raw 30/09 ca hai nha may 0 dong NaN; --check log so lo neu co).
+--    B40g5: ng_qty +Infinity cung -> false: khong phai so mau dem duoc. Viet `< 'Infinity'` thay `<> 'NaN'` vi NaN
+--    lon hon ca Infinity nen mot phep so loai ca hai (-Infinity da rot o > 0). Chay duoc cho ca double va numeric.
 -- Khong can bang *_history: action + sorted_qty con nguyen tren dong cuoi, i_dte_log_i giu moc lan dau.
 -- Moc go-live DJVN van cat theo date (inspection_time) — --check chi log so lan kiem lech moc theo first_date.
 CREATE TABLE mes_core_new.fact_inspection AS
@@ -77,7 +79,7 @@ SELECT :'factory'::text                AS factory,
        pr.action,
        pr.app_status,
        pr.sorted_qty::numeric          AS sorted_qty,
-       coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng
+       coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng
 FROM public.t_inspection_gr_result i
 LEFT JOIN public.t_inspection_gr_plan_result pr
        ON pr.inspection_id = i.inspection_id AND pr.i_factory_code = i.i_factory_code

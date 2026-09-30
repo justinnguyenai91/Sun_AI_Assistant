@@ -119,8 +119,9 @@ check("V2 _kg_edge_keys_sql as_of_date(raw_tms_20280229) -> SQL co DATE '2028-02
 
 
 def _cm_fake(rows_c, rows_m, rows_o, fac):
-    # _psql gia: tra lan luot 3 truy van cua _check_kg_claim_maint (khong can DB)
-    seq = [rows_c, rows_m, rows_o]
+    # _psql gia: tra lan luot cac truy van cua _check_kg_claim_maint (khong can DB); B40c3 them truy van thu 4 (phieu
+    # khac nha may) -> rong
+    seq = [rows_c, rows_m, rows_o, []]
     old, g = bc._psql, _Grab()
     lv0, pr0 = bc.log.level, bc.log.propagate
     bc._psql = lambda sql, db: seq.pop(0)
