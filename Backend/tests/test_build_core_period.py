@@ -240,11 +240,18 @@ def main():
 
         # ---- (e) ky khong lien nhau: so MES -> chi log
         lr.psql("UPDATE public.t_period_closing SET start_time = '2026-07-01 00:00:00' WHERE period_closing_id = 203", DJ)
+        # MATERIAL (Actual Costing, id 8) chong ky nhu DJVN that 29/09: ky 06 dong 08-07, ky 07 mo tu 07-23 -> binh
+        # thuong (chu SP 30/09), khong duoc dem la dut ky
+        pc(DJ, "DJVN1", 205, 8, "2026-06", "2026-05-31 08:16:24", "2026-08-07 07:19:01")
+        pc(DJ, "DJVN1", 206, 8, "2026-07", "2026-07-23 08:11:10", "2026-08-13 02:16:44")
         bc.build_db(DJ, "DJVN1")
         st = {}
         e = perr(bc.check_db(DJ, "DJVN1", st))
         check("(e) ky khong lien nhau -> khong SAI, chi dem %s / %s" % (e, st.get("period_gaps")),
               not e and st.get("period_gaps") == ["INVENTORY:2026-06->2026-07"])
+        check("(e) MATERIAL chong ky khong bi do dut ky %s" % st.get("period_gaps"),
+              (st.get("period_by_type") or {}).get("MATERIAL") == (2, "2026-06", "2026-07")
+              and not any(g.startswith("MATERIAL:") for g in st.get("period_gaps") or []))
     finally:
         sh(["docker", "rm", "-f", "-v", cname])
         restore_env(saved)
