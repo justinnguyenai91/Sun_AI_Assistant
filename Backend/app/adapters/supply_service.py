@@ -331,23 +331,23 @@ class SupplyService:
         rows = []
         for m in mats:
             w, l, s = round(wh.get(m, 0.0), 2), round(line.get(m, 0.0), 2), round(sup.get(m, 0.0), 2)
-            if only_line and not l:
-                continue
-            if only_sup and not s:
+            if not self._stock_keep(only_line, only_sup, l, s):
                 continue
             row = {"Mã vật tư": m, "Tên vật tư": names.get(m, "")}
+            # Hoi ca "line va NCC" (hai co cung bat): giu ca hai cot — truoc day moi cot so luong bi bo
             if not only_sup:
                 row["Tồn kho"] = w
+            if only_line or not only_sup:
                 row["Tồn trên line"] = l
-            if not only_line:
+            if only_sup or not only_line:
                 row["Tồn ở NCC"] = s
             if not (only_line or only_sup):
                 # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
                 row["Tồn tại nhà máy"] = round(w + l, 2)
             row["factoryCode"] = factory
             rows.append(row)
-        key = "Tồn tại nhà máy" if not (only_line or only_sup) else ("Tồn trên line" if only_line else "Tồn ở NCC")
-        rows.sort(key=lambda r: -(r.get(key) or 0))
+        keys = ("Tồn tại nhà máy",) if not (only_line or only_sup) else self._stock_sort_keys(only_line, only_sup)
+        rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys))
         logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
         return rows
 
@@ -359,6 +359,23 @@ class SupplyService:
         only_line = bool(_re.search(r"(tr[êe]n\s*line|t[ồo]n\s*line|line\s*stock)", raw))
         only_sup = bool(_re.search(r"(nh[àa]\s*cung\s*c[ấa]p|\bncc\b|supplier)", raw))
         return only_line, only_sup
+
+    @staticmethod
+    def _stock_keep(only_line: bool, only_sup: bool, line_qty: float, sup_qty: float) -> bool:
+        """Giu dong khong: hoi ca line lan NCC -> can MOT trong hai khac 0, khong phai ca hai."""
+        if only_line and only_sup:
+            return bool(line_qty or sup_qty)
+        if only_line:
+            return bool(line_qty)
+        if only_sup:
+            return bool(sup_qty)
+        return True
+
+    @staticmethod
+    def _stock_sort_keys(only_line: bool, only_sup: bool) -> Tuple[str, ...]:
+        if only_line and only_sup:
+            return ("Tồn trên line", "Tồn ở NCC")
+        return ("Tồn trên line",) if only_line else ("Tồn ở NCC",)
 
     def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str) -> List[Dict[str, Any]]:
         """Ton chot ky tu kho: mot dong = vat tu x don vi, moi scope mot cot.
@@ -383,18 +400,19 @@ class SupplyService:
             row[c] = round(row[c] + r["closing_qty"], 2)
         rows = []
         for row in grouped.values():
-            if only_line and not row["Tồn trên line"]:
+            if not self._stock_keep(only_line, only_sup, row["Tồn trên line"], row["Tồn ở NCC"]):
                 continue
-            if only_sup and not row["Tồn ở NCC"]:
-                continue
+            # Cung luat cot voi _view_stock: hai co cung bat -> giu ca line lan NCC
             if only_sup:
                 row.pop("Tồn kho")
-                row.pop("Tồn trên line")
-            if only_line:
+                if not only_line:
+                    row.pop("Tồn trên line")
+            if only_line and not only_sup:
                 row.pop("Tồn ở NCC")
             row["factoryCode"] = factory
             rows.append(row)
-        keys = ("Tồn trên line",) if only_line else (("Tồn ở NCC",) if only_sup else ("Tồn kho", "Tồn trên line"))
+        keys = (self._stock_sort_keys(only_line, only_sup) if (only_line or only_sup)
+                else ("Tồn kho", "Tồn trên line"))
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["Mã vật tư"], r["Đơn vị"]))
         return rows
 
@@ -414,14 +432,19 @@ class SupplyService:
             period = await dw_reader.closed_period(factory, month)
             if period is None:
                 return None  # ky mo / chua co trong kho: so dang chay phai lay tu API
+            if period.get("start_vn") is None or period.get("end_vn") is None:
+                # Ky thieu gio mo/dong: khong ghi duoc "tu .. den .." -> khong coi la da dong
+                logger.warning("[DW] fallback ky %s %s thieu gio mo/dong", factory, month)
+                return None
             got = await dw_reader.stock_month(factory, month)
         except dw_reader.DwUnavailable as e:
             logger.warning("[DW] fallback %s", e)
             return None
-        if not got["rows"]:
+        # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
+        rows = self._view_stock_dw(got["rows"], factory, raw)
+        if not rows and not any(self._stock_only(raw)):
             logger.warning("[DW] fallback kho khong co dong ton %s %s", factory, month)
             return None
-        rows = self._view_stock_dw(got["rows"], factory, raw)
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
         data_notes.mark_note(
