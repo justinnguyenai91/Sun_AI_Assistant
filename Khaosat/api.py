@@ -23,15 +23,17 @@ Vong (B49b): link tron (khong k) -> vong DANG MO mo sau cung (db.vong_mo_moi_nha
 Nhung giao dien khoa phien theo round_id cua /danh-muc: nguoi bat dau bang link tron o vong 1, khi vong 2 mo thi mo
 lai link tron se vao vong 2 va lam bai MOI; bai vong 1 van con tren server (va trong file xuat vong 1).
 Ma loi chung: khong k va khong co vong mo -> 403 detail "chua mo vong"; k sai / vong cua k da dong -> 403; token khong
-co -> 404; vong cua token da dong -> 403;
+co -> 404; vong cua token da dong -> 403; POST /tra-loi vao bai da nop -> 409 detail "da nop" (B50b);
 gia tri sai (vai tro la, lua chon la, cau khong thuoc vai tro, san pham khong mo, chuoi co NUL / surrogate le...)
 -> 422; body > 64 KB -> 413; vuot tan suat -> 429; DB chua cau hinh -> 503.
 Ten va chu tu go: bo ky tu dao chieu U+202D/U+202E, che email/SDT khi luu.
 B50 (v2): moi lan luu la MOT giao dich (db.giao_dich, khoa bai): doc cau nguon -> kiem -> luu -> xoa day chuyen:
   luu lai pick_list P -> cau rank lay muc tu P ma co muc khong con trong P thi bi xoa, kem moi o repeat_for cua no;
   luu lai rank R -> o repeat_for cua R co item khong con trong R bi xoa. Loi o bat ky buoc nao -> khong doi gi.
+B50b: POST /nop khoa bai (respondent.submitted_at). Giao dich luu kiem lai submitted_at SAU khi khoa dong respondent
+  -> /nop chen giua khong lot mot cau luu vao bai da nop.
 
---- Mau cho giao dien (hop dong §9 docs/khao-sat-v2.md) ---------------------------------------------------------
+--- Mau cho giao dien (hop dong §9 + §10.2 docs/khao-sat-v2.md) -------------------------------------------------
 GET /health -> {"ok": true, "version": 2}
 
 GET /danh-muc[?k=<link_key>]   (man 1 — can vong mo nhu moi duong khac, co gioi han tan suat)
@@ -40,7 +42,9 @@ GET /danh-muc[?k=<link_key>]   (man 1 — can vong mo nhu moi duong khac, co gio
       "products": [{"id": "chat_ai", "vi": "Trợ lý AI Sun", "en": "...", "ko": "...", "active": true}],
                                                       (chi san pham dang mo)
       "product_default": "chat_ai",                   (None khi >= 2 san pham mo -> giao dien hien man chon)
-      "intro": {"vi": "...", "en": "...", "ko": "..."},
+      "intro": {"vi": "## Sun là gì<LF>Sun là ...<LF><LF>## ...", "en": "...", "ko": "..."},
+                      (§10.1: dong "## " = tieu de nho, "- " = gach dau dong, dong trong = ngat doan, **...** = dam;
+                       moi ban du 4 tieu de)
       "job_titles": [{"id": "Line Leader", "vi": "Tổ trưởng chuyền", "en": "...", "ko": "..."}, ...],
       "levels": [...], "factories": [...]}            (cung dang, du ca 3 ngon ngu: doi ngon ngu khong goi lai)
 
@@ -84,16 +88,25 @@ POST /tra-loi  {"token": "...", "question_id": "<id>", "item": "", "value": <gia
   item: "" voi moi cau, TRU cau repeat_for: item = mot muc trong cau tra loi DA LUU cua cau rank nguon.
   Gui lai cung (token, question_id, item) = ghi de, van mot dong (autosave).
   -> {"ok": true, "question_id": "...", "item": "", "answered_at": "2026-09-28T05:00:00+00:00"}
+  Bai da nop -> 409 {"detail": "da nop"} (khong sua duoc bai da nop).
+
+POST /nop  {"token": "..."}   (B50b; k gui kem thi bo qua)
+  -> {"ok": true, "submitted_at": "2026-09-30T05:00:00+00:00", "thieu": ["A1-PHUT-NGAY", ...]}
+  Goi lai khi da nop -> 200, submitted_at CU (khong doi). Token la -> 404; vong da dong -> 403.
+  Thieu cau bat buoc van nop duoc; "thieu" = id cau bat buoc chua co dap an theo thu tu hien thi ([] khi du):
+  khong tinh required: false, rank lay muc tu pick_list khi nguon rong, repeat_for khi rank nguon rong;
+  repeat_for co trong "thieu" khi CO MOT muc da xep chua tra loi.
 
 GET /tra-loi?token=...  (chi bai cua chinh token do; k gui kem thi bo qua)
   -> {"name": "...", "job_title": "...", "level": "...", "factories": ["TMS", "DJVN"], "factory": "TMS,DJVN",
       "lang": "vi", "product": "chat_ai",             (factory: chuoi nguyen o DB cho ban build cu)
+      "submitted_at": null | "2026-09-30T05:00:00+00:00",   (B50b: khac null -> giao dien hien man Cam on)
       "answers": [{"question_id": "A1-PHUT-NGAY", "item": "", "value": 30, "answered_at": "..."}, ...]}
   value tra ve dung dang da gui (so voi number/scale, id voi choice, list voi multi/pick_list/rank).
 
 GET /xuat.csv?round_id=<tuy chon>   Authorization: Bearer <KHAOSAT_ADMIN_TOKEN>
   -> text/csv UTF-8 co BOM (Excel mo dung tieng Viet/Han); khong co token nguoi tra loi; o bat dau = + - @ co ' dau
-     Cot: db.XUAT_COT (co product, value_num) + block, type.
+     Cot: db.XUAT_COT (co product, submitted_at, value_num) + block, type.
 GET /xuat.json?round_id=<tuy chon>  cung token -> {"so_dong": n, "rows": [...]}
   Khong co header -> 401; token sai -> 403; KHAOSAT_ADMIN_TOKEN chua dat -> 503.
 
@@ -244,6 +257,11 @@ class TraLoiVao(_Vao):
     question_id: str = ""
     item: str = ""
     value: Any = None
+
+
+class NopVao(_Vao):
+    k: str = ""
+    token: str = ""
 
 
 def ten_hop_le(name):
@@ -489,6 +507,10 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
         if not ok:
             raise HTTPException(422, msg)
 
+    def _chua_nop(p):
+        if p.get("submitted_at") is not None:
+            raise HTTPException(409, "da nop")
+
     def _san_pham(product):
         """"" -> san pham mac dinh; khong mo / khong co mac dinh (>= 2 dang mo, giao dien chua chon) -> 422."""
         product = product or pdef
@@ -508,6 +530,35 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                 if cu is not None and not set(db.doc_list(cu.get("value_text"))) <= set(moi):
                     db.xoa(conn, rid, [did])
                     _day_chuyen(conn, rid, d, [])
+
+    def _thieu(conn, p):
+        """Id cau BAT BUOC chua co dap an cua bai p, theo thu tu hien thi (man xac nhan gui liet ke / nhay toi).
+        Khong tinh la thieu (bo qua hop le, giao dien cung khong hoi):
+          rank lay muc tu pick_list ma nguon chua luu / luu rong (khong co gi de xep);
+          repeat_for ma cau rank nguon chua co muc nao; con co muc thi thieu khi CO MOT muc chua tra loi.
+        required: false khong tinh."""
+        ans = db.bai_cua(conn, p["id"])
+        co = {(a["question_id"], a["item"]) for a in ans}
+        gia = {(a["question_id"], a["item"]): a.get("value_text") for a in ans}
+
+        def muc_nguon(qid):
+            return db.doc_list(gia.get((qid, "")))
+        out = []
+        for q in ch.danh_sach(data, p["job_title"], p["level"], p["product"], "vi"):
+            if not q["required"]:
+                continue
+            rf = q.get("repeat_for")
+            if rf:
+                ms = muc_nguon(rf)
+                if ms and any((q["id"], m) not in co for m in ms):
+                    out.append(q["id"])
+                continue
+            if q["type"] == "rank" and q.get("options_from") not in (None, ch.FIXED) and not muc_nguon(
+                    q["options_from"]):
+                continue
+            if (q["id"], "") not in co:
+                out.append(q["id"])
+        return out
 
     def _admin(request):
         tok = os.environ.get(ENV_ADMIN, "").strip()
@@ -601,12 +652,16 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
         conn = _conn()
         try:
             p = _nguoi(conn, body.token)
+            # B50b: bai da nop khong sua duoc -> 409 truoc khi xet cau (giao dien biet ngay la bai da khoa)
+            _chua_nop(p)
             q = qmap.get(body.question_id)
             # cau cua san pham khac (bai chat_ai gui cau mes) cung la "khong thuoc" nguoi nay
             _can(q is not None and q.get("product") == p.get("product") and ch.visible(q, p["job_title"], p["level"]),
                  "cau khong thuoc vai tro nay")
             t = q.get("type")
-            with db.giao_dich(conn, p["id"]):
+            with db.giao_dich(conn, p["id"]) as khoa:
+                # kiem lai SAU khi khoa: /nop chay chen giua lan doc p o tren va luc khoa
+                _chua_nop(khoa)
                 rf = q.get("repeat_for")
                 if rf:
                     nguon = db.lay(conn, p["id"], rf)
@@ -646,9 +701,24 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
         return {"name": p["name"], "job_title": p["job_title"], "level": p["level"],
                 "factories": [f for f in p["factory"].split(db.FACTORY_SEP) if f], "factory": p["factory"],
                 "lang": p["lang"], "product": p["product"],
-                "answers":[{"question_id": a["question_id"], "item": a["item"],
+                "submitted_at": p["submitted_at"].isoformat() if p.get("submitted_at") else None,
+                "answers": [{"question_id": a["question_id"], "item": a["item"],
                              "value": doc_gia_tri(qmap.get(a["question_id"]), a["value_num"], a["value_text"]),
                              "answered_at": a["answered_at"].isoformat()} for a in ans]}
+
+    @app.post("/nop")
+    @lim.limit(rl)
+    def nop(request: Request, body: NopVao = Body(...)):
+        # Thieu cau bat buoc van cho nop (giao dien da canh bao o man xac nhan); tra "thieu" de ghi nhan / hien lai.
+        # Nop truoc roi moi tinh thieu: UPDATE cho /tra-loi dang khoa bai chay xong -> "thieu" khop dung bai da nop
+        conn = _conn()
+        try:
+            p = _nguoi(conn, body.token)
+            at = db.nop(conn, p["id"])
+            thieu = _thieu(conn, p)
+        finally:
+            conn.close()
+        return {"ok": True, "submitted_at": at.isoformat(), "thieu": thieu}
 
     @app.get("/xuat.csv")
     @lim.limit(rl)

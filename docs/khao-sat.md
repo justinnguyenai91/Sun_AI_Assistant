@@ -51,6 +51,18 @@ docker compose -p sun up -d --no-deps khaosat
 docker exec sun_khaosat python -m Khaosat.quan_tri mo-vong <tên vòng v2>
 ```
 
+**Lên bản B50b (nút Gửi, cột `respondent.submitted_at`) trên DB đã chạy B50** — cùng lý do: API mới đọc cột `submitted_at` ở mọi đường có token (`/tra-loi`, `/nop`); thiếu cột thì lỗi 500. Thêm cột bằng image mới **trước** khi `up`:
+
+```bash
+docker compose -p sun build khaosat
+# 1. ALTER ... ADD COLUMN IF NOT EXISTS submitted_at — bằng IMAGE MỚI (container tạm), KHÔNG `docker exec sun_khaosat`
+#    (container đang chạy là bản cũ, schema.sql cũ không có câu ALTER này)
+docker compose -p sun run --rm --no-deps khaosat python -m Khaosat.quan_tri tao-schema
+# 2. rồi mới thay container. Vòng đang mở GIỮ NGUYÊN — không cần đóng/mở vòng: bài đang làm dở vẫn làm tiếp,
+#    bài cũ có submitted_at = NULL (= chưa nộp, người đó bấm Gửi khi mở lại link)
+docker compose -p sun up -d --no-deps khaosat
+```
+
 Cập nhật sau khi sửa `Khaosat/cau-hoi.yaml` hoặc giao diện: chạy lại hai lệnh `build` + `up -d --no-deps khaosat`. YAML lỗi → container không lên (uvicorn thoát, xem `docker logs sun_khaosat`) — bộ câu hỏi cũ không bị phục vụ nửa vời.
 
 Image: stage 1 `node:18` chạy `npm ci && npm run build:khaosat` (Vite 7 in cảnh báo "Node.js 20.19+" nhưng vẫn build được — đổi image node là việc phải hỏi chủ SP); stage 2 `python:3.11-slim` + `Khaosat/requirements.txt` (cùng phiên bản ghim với `Backend/requirements.txt`), chạy bằng user không phải root. Context build là gốc repo nhưng `.dockerignore` gốc là danh sách trắng: chỉ `Khaosat/` và phần `Frontend/` cần cho `build:khaosat` được gửi vào (không `_data/`, không `Backend/.env.*`).
@@ -61,7 +73,7 @@ Image: stage 1 `node:18` chạy `npm ci && npm run build:khaosat` (Vite 7 in c�
 docker exec sun_khaosat python -m Khaosat.quan_tri tao-schema
 ```
 
-`CREATE ... IF NOT EXISTS` — chạy lại không mất dữ liệu. API không tự tạo bảng. B50: thêm cột `respondent.product` bằng `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... DEFAULT 'chat_ai'` — bài và câu trả lời vòng 1 giữ nguyên, bài cũ mang `product = 'chat_ai'`.
+`CREATE ... IF NOT EXISTS` — chạy lại không mất dữ liệu. API không tự tạo bảng. B50: thêm cột `respondent.product` bằng `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... DEFAULT 'chat_ai'` — bài và câu trả lời vòng 1 giữ nguyên, bài cũ mang `product = 'chat_ai'`. B50b: thêm cột `respondent.submitted_at timestamptz` (`ADD COLUMN IF NOT EXISTS`, không default) — bài cũ `NULL` = chưa nộp, không đoán là đã nộp.
 
 ## 3b. Bộ câu v2 (B50) — khác v1 ở đâu
 
@@ -73,6 +85,15 @@ docker exec sun_khaosat python -m Khaosat.quan_tri tao-schema
 - **Sản phẩm:** `meta.products` (`chat_ai` mở, `mes` tắt). Một sản phẩm mở → giao diện không hỏi, API tự gán (`product_default`). Cột mới `respondent.product`.
 - **Lưu:** `value_num` = số (number/scale) hoặc `option.value` (choice); danh sách (multi/pick_list/rank) lưu JSON trong `value_text`. Lưu lại B1 / B2 → **xoá dây chuyền** trong cùng giao dịch: B2 có mục không còn trong B1 thì xoá B2 và mọi ô B3/B4; đổi B2 thì xoá ô B3/B4 của mục bị bỏ.
 - **Vòng 1 (v1)** vẫn nằm nguyên trong DB và file xuất; báo cáo đưa các câu v1 vào mục "Không khớp" (không lỗi, không đếm).
+
+## 3c. Giới thiệu và nút Gửi (B50b, `docs/khao-sat-v2.md` §10)
+
+- **Màn giới thiệu** lấy từ `meta.intro` trong `Khaosat/cau-hoi.yaml` (chủ SP sửa tay được, vi/en/ko). Cú pháp theo dòng: `## ` = tiêu đề nhỏ, `- ` = gạch đầu dòng, dòng trống = ngắt đoạn, `**…**` = đậm. Mỗi bản **phải có đủ 4 tiêu đề `## `** (Sun là gì / Khảo sát này để làm gì / Cách làm / Dữ liệu dùng thế nào) và `**` chẵn trên từng dòng — thiếu thì container không lên (test `test_khaosat_yaml.py` chặn trước). Bản `ko` vẫn là nháp (`ko_draft: true`).
+- **`POST /nop {"token"}`** → `200 {"ok": true, "submitted_at": "<iso>", "thieu": [...]}`. Gọi lại khi đã nộp → 200, `submitted_at` **cũ** (không đổi). Token lạ → 404; vòng đã đóng → 403.
+  - Thiếu câu bắt buộc **vẫn cho nộp** (giao diện đã cảnh báo ở màn xác nhận); `thieu` = id câu bắt buộc chưa có đáp án theo thứ tự hiển thị (`[]` khi đủ). Không tính: câu `required: false` (B1, B5, D4); B2 khi B1 chưa lưu / rỗng; B3/B4 khi B2 chưa có mục. B3/B4 có trong `thieu` khi **một** mục đã xếp ở B2 chưa được trả lời.
+- **Bài đã nộp khoá lại:** `POST /tra-loi` → **409** `{"detail": "da nop"}`. Kiểm lại sau khi khoá dòng bài nên `/nop` chen giữa một lần lưu cũng không lọt câu nào vào bài đã nộp. `GET /tra-loi` vẫn đọc được, có thêm `submitted_at` (`null` = chưa nộp) → giao diện mở lại link thấy màn Cảm ơn.
+- **File xuất** có cột `submitted_at` (ngay sau `created_at`; rỗng = chưa nộp).
+- **Báo cáo** (`bao_cao.py`): dòng đầu "Đã nộp: n / Chưa nộp: m" (file xuất trước B50b không có cột → ghi "không rõ", không đoán). Mục 2 "Mốc & chỉ số" tính trên **mọi** bài có câu trả lời — cả bài chưa bấm Gửi — và ghi rõ số bài / số đã nộp.
 
 ## 4. Mở / xem / đóng vòng
 
@@ -157,7 +178,7 @@ Giới hạn `KHAOSAT_RATE_LIMIT` (mặc định 300 request/phút) tính **theo
 cd Backend
 ../.venv/bin/python tests/test_khaosat_trien_khai.py   # compose/Dockerfile/.dockerignore, mount giao diện, log bỏ query, quan_tri trên Postgres tạm
 ../.venv/bin/python tests/test_khaosat_yaml.py         # bộ câu v2: in bảng số câu / giây từng vai trò × cấp
-../.venv/bin/python tests/test_khaosat_api.py          # API (Postgres tạm)
+../.venv/bin/python tests/test_khaosat_api.py          # API (Postgres tạm); /nop + 409 + "thieu" chạy cả không Docker (DB giả)
 ../.venv/bin/python tests/test_khaosat_api_pha.py      # API — thử phá, xoá dây chuyền (Postgres tạm)
 ../.venv/bin/python tests/test_khaosat_ui.py           # giao diện (node --test + bản build nếu có)
 ```

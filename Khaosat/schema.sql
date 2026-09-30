@@ -24,10 +24,13 @@ CREATE TABLE IF NOT EXISTS khaosat.respondent (
     factory     text NOT NULL,   -- B49b: mot hoac nhieu nha may, noi phay theo thu tu YAML ("TMS,DJVN")
     lang        text NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
-    product     text NOT NULL DEFAULT 'chat_ai'   -- B50: san pham cua bai (meta.products)
+    product     text NOT NULL DEFAULT 'chat_ai',  -- B50: san pham cua bai (meta.products)
+    submitted_at timestamptz                      -- B50b: luc bam Gui (POST /nop); NULL = chua nop
 );
 -- B50: DB da co tu v1 (bang tao truoc khi co cot product) -> them cot, bai cu nhan 'chat_ai'; chay lai vo hai
 ALTER TABLE khaosat.respondent ADD COLUMN IF NOT EXISTS product text NOT NULL DEFAULT 'chat_ai';
+-- B50b: bai cu (truoc khi co nut Gui) de NULL — khong doan la da nop; bao cao dem rieng da nop / chua nop
+ALTER TABLE khaosat.respondent ADD COLUMN IF NOT EXISTS submitted_at timestamptz;
 
 -- item: '' voi cau thuong; voi cau repeat_for (v2: B3/B4 hoi lai theo B2-TOP3) la id muc dang hoi lai.
 -- value_num: so (number / scale) hoac option.value (choice); value_text: id lua chon, chu tu go, hoac danh sach

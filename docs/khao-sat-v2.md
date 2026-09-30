@@ -216,3 +216,35 @@ Giữ nguyên luật che tên, cảnh báo ô < 3 người, mục "Không khớp
 - `value_num` = số (number/scale) hoặc `option.value` (choice, nếu có).
 
 `GET /tra-loi?token=` → như v1, thêm `"product"`. `GET /xuat.csv|json` → thêm cột `product`, `value_num`.
+
+## 10. Sửa sau lần chủ SP làm thử (30/09/2026) — B50b
+
+Chủ SP báo 3 lỗi:
+1. **Xem lại bị kẹt từ A sang B.** Câu `choice` / `scale` tự sang câu sau khi chạm và KHÔNG có nút Tiếp → khi xem lại (đã có đáp án) không có cách đi tiếp nếu không chạm lại. Sửa: câu tự sang **đã có đáp án** thì hiện nút **Tiếp** (giữ đáp án, không gửi lại).
+2. **Không có giới thiệu Sun là gì, khảo sát để làm gì.** Thêm **màn giới thiệu** trước màn hồ sơ.
+3. **Cuối khảo sát không hỏi có muốn gửi (submit) không.** Thêm **màn xác nhận gửi** + trạng thái "đã nộp".
+
+### 10.1 Nội dung giới thiệu — `meta.intro` (YAML, chủ SP sửa được)
+
+`intro` = `{"vi": "<chuỗi>", "en": "...", "ko": "..."}`. Chuỗi nhiều dòng; giao diện hiểu:
+- dòng bắt đầu `## ` → tiêu đề nhỏ; dòng bắt đầu `- ` → gạch đầu dòng; dòng trống → ngắt đoạn; `**…**` → đậm.
+Nội dung phải có 4 phần: **Sun là gì** (trợ lý AI gắn vào MES của TMS và DJVN; hỏi bằng tiếng Việt / Anh / Hàn, trả lời bằng số liệu MES kèm nguồn; đang phát triển giai đoạn 1), **Khảo sát này để làm gì** (đo thời gian anh/chị đang mất để tìm số liệu → làm mốc; chọn việc Sun nên làm trước; đặt tiêu chuẩn Sun phải đạt — % đúng, thời gian trả lời), **Cách làm** (4 phần A–D, khoảng 6 phút, mỗi câu tự lưu, cuối cùng bấm Gửi), **Dữ liệu dùng thế nào** (không ẩn danh; chỉ nhóm phát triển sản phẩm đọc; không dùng để đánh giá cá nhân). Giọng của Giám đốc sản phẩm AI, ngắn, rõ.
+
+### 10.2 API
+
+- `GET /danh-muc` → `intro` như 10.1 (vẫn là chuỗi theo ngôn ngữ).
+- `POST /nop` `{"token": "..."}` → `200 {"ok": true, "submitted_at": "<iso>"}`. Gọi lại khi đã nộp → 200, trả `submitted_at` cũ (không đổi). Token lạ → 404; vòng đã đóng → 403. Chưa trả lời đủ câu bắt buộc → vẫn cho nộp (giao diện đã cảnh báo), nhưng trả thêm `"thieu": ["A1-PHUT-NGAY", ...]` (id câu bắt buộc chưa có đáp án, không tính câu repeat_for bị bỏ qua hợp lệ).
+- `POST /tra-loi` sau khi đã nộp → **409** `{"detail": "da nop"}` (không sửa được bài đã nộp).
+- `GET /tra-loi?token=` → thêm `"submitted_at": null | "<iso>"`.
+- `/xuat.csv|json` → thêm cột `submitted_at`.
+- DB: `respondent.submitted_at timestamptz` — `ADD COLUMN IF NOT EXISTS`, NULL cho bài cũ.
+- Báo cáo: đầu file thêm "Đã nộp: n / Chưa nộp: m"; mục Mốc & chỉ số tính trên **mọi** bài có câu trả lời (ghi rõ), kèm số đã nộp.
+
+### 10.3 Giao diện
+
+- Luồng: (chọn sản phẩm nếu ≥ 2) → **Giới thiệu** (nút "Bắt đầu") → Hồ sơ → câu hỏi → **Xác nhận gửi** → Cảm ơn.
+- Người quay lại bài dở: bỏ qua màn giới thiệu, vào thẳng câu chưa trả lời (như hiện nay). Có nút nhỏ "Giới thiệu" ở màn hồ sơ để xem lại.
+- **Màn xác nhận gửi**: tiêu đề "Gửi khảo sát?"; bảng 4 dòng A–D: số câu đã trả lời / tổng; nếu còn câu bắt buộc chưa trả lời → danh sách, chạm để nhảy tới câu đó; nút **"Xem lại câu trả lời"** (về câu đầu) và **"Gửi khảo sát"** (nút chính). Bấm Gửi: chờ hàng đợi lưu gửi hết; còn câu chưa gửi được (mất mạng) → báo "Chưa gửi được n câu, kiểm tra mạng rồi thử lại", không gọi /nop.
+- Sau khi nộp: màn Cảm ơn **không** còn nút sửa; mở lại link → thấy màn Cảm ơn (đã nộp lúc …).
+- Câu tự sang (choice / scale) **đã có đáp án** → hiện nút Tiếp.
+- Nút Quay lại ở câu đầu của khối B/C/D vẫn về câu cuối khối trước.

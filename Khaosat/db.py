@@ -9,8 +9,10 @@
   vong_mo_moi_nhat(conn)            -> vong dang mo mo sau cung (link tron khong ?k=, B49b) hoac None
   vong_theo_id_mo(conn, round_id)   -> dict vong neu con mo, khong thi None
   them_nguoi(conn, round_id, ..., product) -> token (chuoi uuid); factory nhan list -> luu "TMS,DJVN"
-  nguoi_theo_token(conn, token)     -> dict hoac None (co product)
-  giao_dich(conn, respondent_id)    -> context manager: BEGIN + khoa dong respondent; loi -> ROLLBACK
+  nguoi_theo_token(conn, token)     -> dict hoac None (co product, submitted_at)
+  nop(conn, respondent_id)          -> submitted_at (B50b; goi lai giu thoi diem nop dau)
+  giao_dich(conn, respondent_id)    -> context manager: BEGIN + khoa dong respondent, yield {id, submitted_at};
+                                       loi -> ROLLBACK
   luu(conn, respondent_id, question_id, item, value_num, value_text) -> answered_at (upsert)
   xoa(conn, respondent_id, question_ids, giu_item=None) -> xoa o cua cac cau (giu_item: chi xoa o co item ngoai)
   doc_list(value_text)              -> list tu o danh sach (JSON v2, hoac "a,b" cua v1)
@@ -204,8 +206,19 @@ def nguoi_theo_token(conn, token):
         token = str(uuid.UUID(str(token)))
     except (ValueError, TypeError, AttributeError):
         return None
-    return _mot(conn, "SELECT id, round_id, name, job_title, level, factory, lang, product FROM khaosat.respondent "
-                      "WHERE token = %s", (token,))
+    return _mot(conn, "SELECT id, round_id, name, job_title, level, factory, lang, product, submitted_at "
+                      "FROM khaosat.respondent WHERE token = %s", (token,))
+
+
+def nop(conn, respondent_id):
+    """Danh dau bai da nop (B50b, POST /nop) -> submitted_at. Goi lai giu thoi diem nop DAU (COALESCE): giao dien
+    bam Gui hai lan / mang chap chon gui lai khong lam doi luc nop. UPDATE khoa dong respondent nhu giao_dich ->
+    /tra-loi dang chay xong truoc roi moi nop; /tra-loi den sau thay submitted_at va bi tu choi."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE khaosat.respondent SET submitted_at = COALESCE(submitted_at, now()) WHERE id = %s "
+                    "RETURNING submitted_at", (respondent_id,))
+        r = cur.fetchone()
+        return r[0] if r else None
 
 
 @contextlib.contextmanager
@@ -213,12 +226,15 @@ def giao_dich(conn, respondent_id):
     """Mot giao dich cho moi lan luu cau tra loi (B50): doc cau nguon (pick_list / rank) -> kiem -> luu -> xoa day
     chuyen cau phu thuoc. Khoa dong respondent (FOR UPDATE) nen hai request song song cua CUNG mot nguoi chay lan
     luot: khong co cua so "rank vua kiem theo B1 cu thi B1 doi" lam lot muc ngoai danh sach. Nguoi khac khong bi
-    cho. Ket noi dang autocommit -> BEGIN / COMMIT tay; bat ky loi nao (ke ca HTTPException 422) -> ROLLBACK."""
-    with conn.cursor() as cur:
+    cho. Ket noi dang autocommit -> BEGIN / COMMIT tay; bat ky loi nao (ke ca HTTPException 422) -> ROLLBACK.
+    Yield {"id", "submitted_at"} doc SAU khi khoa (B50b): submitted_at doc truoc khoa co the da cu neu /nop chay
+    chen giua -> api kiem lai o day de khong luu vao bai da nop."""
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("BEGIN")
         try:
-            cur.execute("SELECT id FROM khaosat.respondent WHERE id = %s FOR UPDATE", (respondent_id,))
-            yield
+            cur.execute("SELECT id, submitted_at FROM khaosat.respondent WHERE id = %s FOR UPDATE", (respondent_id,))
+            r = cur.fetchone()
+            yield dict(r) if r else {"id": respondent_id, "submitted_at": None}
         except BaseException:
             try:
                 cur.execute("ROLLBACK")
@@ -290,14 +306,14 @@ def bai_cua(conn, respondent_id):
 
 # Khong chon r.token: token la khoa lam tiep bai, lo ra file xuat thi ai cam file cung sua duoc bai nguoi khac
 XUAT_COT = ("round_id", "round_name", "respondent_id", "name", "job_title", "level", "factory", "lang", "product",
-            "created_at", "question_id", "item", "value_num", "value_text", "answered_at")
+            "created_at", "submitted_at", "question_id", "item", "value_num", "value_text", "answered_at")
 
 
 def xuat(conn, round_id=None):
     """Moi cau tra loi mot dong; nguoi da vao ma chua tra loi cau nao van co mot dong (cot cau trong) de dem
     duoc so nguoi bo giua chung."""
     sql = ("SELECT v.id AS round_id, v.name AS round_name, r.id AS respondent_id, r.name, r.job_title, r.level, "
-           "r.factory, r.lang, r.product, r.created_at, a.question_id, a.item, a.value_num, a.value_text, "
+           "r.factory, r.lang, r.product, r.created_at, r.submitted_at, a.question_id, a.item, a.value_num, a.value_text, "
            "a.answered_at "
            "FROM khaosat.respondent r JOIN khaosat.round v ON v.id = r.round_id "
            "LEFT JOIN khaosat.answer a ON a.respondent_id = r.id")

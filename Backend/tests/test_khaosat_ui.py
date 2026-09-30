@@ -67,7 +67,7 @@ if node:
         print(out[-3000:])
     check("node --test ma thoat 0 (%s)" % (r.returncode if r else "qua gio"), r is not None and r.returncode == 0)
     check("node --test 0 ca hong (%s)" % so, so.get("fail") == 0)
-    check("node --test chay du 18 nhom (%s)" % so, so.get("pass", 0) >= 18 and so.get("tests") == so.get("pass"))
+    check("node --test chay du 26 nhom (%s)" % so, so.get("pass", 0) >= 26 and so.get("tests") == so.get("pass"))
 
 # ============================================================================ 2. kiem tinh ma nguon
 CHU = json.loads(doc(os.path.join(SRC, "chu.json")))
@@ -131,7 +131,9 @@ check("B50: App.jsx / logic.js khong con kieu cau v1 (%s)" % _kieu_v1, not _kieu
 _kieu = [x for x in ("'number'", "'choice'", "'multi'", "'scale'", "'pick_list'", "'rank'", "'text'") if x not in _app]
 check("B50: App.jsx ve du 7 kieu cau §2 (thieu %s)" % _kieu, not _kieu)
 check("B50: App.jsx gui product (nguoi-tra-loi + cau-hoi) va co man chon san pham",
-      "product: sanPham" in _app and "&product=" in _app and "L.canChonSanPham(" in _app and "'san-pham'" in _app)
+      "product: sanPham" in _app and "&product=" in _app and "'san-pham'" in _app
+      # B50b: App chon man dau qua L.manMoDau (goi canChonSanPham trong logic.js)
+      and ("L.canChonSanPham(" in _app or ("L.manMoDau(" in _app and "canChonSanPham(dm) ? 'san-pham'" in _logic)))
 check("B50: App.jsx doc intro tu /danh-muc", "dm.intro" in _app)
 check("B50: App.jsx khong dung dangerouslySetInnerHTML / innerHTML", "innerHTML" not in _app.replace("khong dung innerHTML", ""))
 check("B50: App.jsx xoa day chuyen o giao dien + loc hang doi theo khoa bi xoa",
@@ -147,6 +149,36 @@ check("B50: css khong font / anh ngoai, khong @import, khong gradient tim",
       "@import" not in _css and "@font-face" not in _css and "url(" not in _css and "gradient" not in _css)
 _nho = [m for m in re.findall(r"min-height:\s*(\d+)px", _css) if int(m) < 48 and int(m) != 24]
 check("B50: nut / o nhap >= 48 px (min-height nho hon: %s)" % _nho, not _nho)
+
+# B50b (§10): nut Tiep khi xem lai, man Gioi thieu, man Xac nhan gui, da nop (409 / submitted_at)
+check("B50b: logic.js co ham §10 (coNutTiep, buocSau, buocTruoc, phanTichGioiThieu, manMoDau, thieuBatBuoc, "
+      "tomTatGui, laDaNop, gioNop, nopBai)",
+      all("export function %s(" % f in _logic or "export async function %s(" % f in _logic
+          for f in ("coNutTiep", "buocSau", "buocTruoc", "phanTichGioiThieu", "manMoDau", "thieuBatBuoc", "tomTatGui",
+                    "laDaNop", "gioNop", "nopBai")))
+check("B50b loi 1: App.jsx cau tu sang da co dap an co nut Tiep (L.coNutTiep + onTiep, khong gui lai)",
+      "L.coNutTiep(" in _app and "onTiep={diTiep}" in _app and "L.buocSau(" in _app)
+check("B50b loi 1: App.jsx khong con an nut Tiep vo dieu kien cho cau tu sang",
+      re.search(r"\{!tuSang && <button type=\"submit\"[^\n]*\}\s*\n\s*</div>", _app) is None)
+check("B50b loi 2: App.jsx co man gioi thieu dung intro qua L.phanTichGioiThieu (khong innerHTML), vao tu man chon "
+      "san pham, nut xem lai o ho so",
+      "'gioi-thieu'" in _app and "L.phanTichGioiThieu(" in _app and "onXemGioiThieu" in _app
+      and "setMan('gioi-thieu')" in _app and "L.manMoDau(" in _app)
+check("B50b loi 3: App.jsx co man xac nhan + POST 'nop' qua L.nopBai, 409 -> da nop, man cam-on khong nut sua",
+      "'xac-nhan'" in _app and "goi('nop'" in _app and "L.nopBai(" in _app and "L.laDaNop" in _app
+      and "'cam-on'" in _app and "man === 'xong'" not in _app)
+_cam_on = _app[_app.find("man === 'cam-on'"):]
+_cam_on = _cam_on[:_cam_on.find("} else {")]
+check("B50b loi 3: man cam-on khong co nut sua / xem lai", "sua_lai" not in _cam_on and "<button" not in _cam_on)
+_moi = {"gt_nhan", "gt_bon_phan", "khoi_a", "khoi_b", "khoi_c", "khoi_d", "xem_gioi_thieu", "gui_tieu_de", "gui_goi_y",
+        "gui_phan", "gui_da_tra_loi", "gui_thieu", "gui_du", "gui_nut", "dang_gui", "chua_gui_duoc", "loi_nop",
+        "da_gui_luc", "da_nop"}
+check("B50b: chu.json co chuoi §10 o ca vi/en/ko (thieu %s)" % {lg: sorted(_moi - _khoa[lg]) for lg in LANGS},
+      all(_moi <= _khoa[lg] for lg in LANGS))
+check("B50b: chuoi §10 ko / en khac vi", all(CHU["ko"][x] != CHU["vi"][x] and CHU["en"][x] != CHU["vi"][x]
+                                           for x in ("gui_tieu_de", "gui_nut", "chua_gui_duoc", "gt_bon_phan")))
+check("B50b: css co man gioi thieu + xac nhan (ks-gt, ks-bang, ks-thieu)",
+      all(x in _css for x in (".ks-gt-chip", ".ks-gt-ds", ".ks-bang", ".ks-thieu-nut")))
 
 _vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
 check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)
@@ -196,7 +228,7 @@ if node:
         print("  hong:", _dong)
     so = {k: int(v) for k, v in re.findall(r"^# (pass|fail|tests) (\d+)$", out, re.M)}
     check("ca pha tester: node --test tests/khaosat_pha.test.mjs 0 ca hong (%s)" % so,
-          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 35)
+          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 40)
 
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)

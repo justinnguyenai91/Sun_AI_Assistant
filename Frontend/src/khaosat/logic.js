@@ -251,6 +251,23 @@ export function tuDongSang(q) {
   return q.type === 'choice' || q.type === 'scale'
 }
 
+// B50b (§10): cau tu sang ma DA co dap an (xem lai) van phai co nut Tiep, neu khong nguoi dung ket o cau do tru khi
+// cham lai. Cau khong tu sang luon co nut Tiep (nut gui gia tri dang nhap).
+export function coNutTiep(q, dapAn) {
+  return !tuDongSang(q) || dapAn !== undefined
+}
+
+// Nut Tiep cua cau tu sang da tra loi: chi di tiep, KHONG gui lai. Het buoc -> man xac nhan gui.
+export function buocSau(steps, viTri) {
+  const i = viTri + 1
+  return i >= steps.length ? { viTri: steps.length, man: 'xac-nhan' } : { viTri: i, man: 'cau' }
+}
+
+// Quay lai: vi tri lien truoc, ke ca qua ranh gioi khoi (dau B -> cuoi A); cau dau tien -> khong quay duoc (null)
+export function buocTruoc(viTri) {
+  return viTri > 0 ? viTri - 1 : null
+}
+
 // ---------------------------------------------------------------- so (type number)
 function lamTron(x) {
   return Math.round(x * 1e6) / 1e6
@@ -526,4 +543,109 @@ export function gopHangDoi(answers, hangDoi) {
   const out = { ...answers }
   for (const b of hangDoi) out[khoa(b.question_id, b.item)] = b.value
   return out
+}
+
+// ---------------------------------------------------------------- B50b: gioi thieu, xac nhan gui, da nop (§10)
+// meta.intro (§10.1) -> khoi de App dung phan tu React (khong innerHTML): '## ' tieu de, '- ' gach dau dong (lien tiep
+// gop thanh mot danh sach), dong trong ngat doan, dong thuong lien tiep gop thanh mot doan. '**' de ChuDam xu ly.
+export function phanTichGioiThieu(s) {
+  const out = []
+  let doan = null
+  let ds = null
+  const dong = () => {
+    doan = null
+    ds = null
+  }
+  for (const raw of String(s == null ? '' : s).split(/\r?\n/)) {
+    const d = raw.trim()
+    if (!d) {
+      dong()
+    } else if (d.startsWith('## ')) {
+      dong()
+      out.push({ loai: 'tieu_de', chu: d.slice(3).trim() })
+    } else if (d.startsWith('- ')) {
+      doan = null
+      if (!ds) {
+        ds = { loai: 'ds', muc: [] }
+        out.push(ds)
+      }
+      ds.muc.push(d.slice(2).trim())
+    } else {
+      ds = null
+      if (doan) doan.chu += ' ' + d
+      else {
+        doan = { loai: 'doan', chu: d }
+        out.push(doan)
+      }
+    }
+  }
+  return out
+}
+
+// Man dau sau /danh-muc. baiCu = body GET /tra-loi cua phien da luu (null = chua co bai):
+//   da nop -> 'cam-on'; bai do -> 'bai-do' (App vao thang cau chua tra loi, BO QUA gioi thieu);
+//   chua co bai -> chon san pham (>= 2 active) hoac 'gioi-thieu'.
+export function manMoDau(dm, baiCu) {
+  if (baiCu && baiCu.submitted_at) return 'cam-on'
+  if (baiCu) return 'bai-do'
+  return canChonSanPham(dm) ? 'san-pham' : 'gioi-thieu'
+}
+
+// Cau bat buoc (required khac false) chua co dap an. Bo buoc giu cho (rank nguon chua xep): nhay toi do khong tra
+// loi duoc — chinh cau rank nguon da nam trong danh sach. Cau bi bo qua hop le khong co buoc nen tu khong tinh.
+export function thieuBatBuoc(steps, answers) {
+  const out = []
+  steps.forEach((s, viTri) => {
+    if (s.cho || s.q.required === false || daTraLoi(s, answers)) return
+    out.push({ viTri, key: s.key, q: s.q, item: s.item })
+  })
+  return out
+}
+
+// Bang A-D cua man xac nhan: da tra loi / tong theo khoi (cung cach dem voi thanh tien do)
+export function tomTatGui(steps, answers, blocks) {
+  return tienDoKhoi(steps, answers, blocks, -1).map((k) => ({ id: k.id, label: k.label, xong: k.xong, tong: k.tong }))
+}
+
+// POST /tra-loi sau khi nop -> 409 (§10.2): bai da nop, App chuyen man Cam on
+export function laDaNop(r) {
+  return !!r && r.status === 409
+}
+
+// Gio nop cho nguoi doc (theo ngon ngu giao dien); iso hong / thieu -> '' (App an dong "da gui luc")
+export function gioNop(iso, lang) {
+  if (!iso || typeof iso !== 'string') return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  try {
+    return d.toLocaleString(lang || 'vi', { dateStyle: 'medium', timeStyle: 'short' })
+  } catch {
+    return d.toISOString()
+  }
+}
+
+// Bam Gui (§10.3): xa hang doi truoc; con cau chua gui duoc (mat mang) -> KHONG goi /nop, tra { chuaGui: n }.
+// gui(body) nhu guiHangDoi; nop() -> Promise<{ok,status,data}> (POST /nop). Ket qua:
+//   { daNop: true, submitted_at, thieu }  — nop xong (hoac hang doi gap 409: server da co bai nop);
+//   { chuaGui: n } ; { loi: khoa chu.json }.
+export async function nopBai(store, k, gui, nop) {
+  if (docHangDoi(store, k).length) {
+    const r = await guiHangDoi(store, k, gui)
+    if (r.boQua.some((b) => b.status === 409)) {
+      ghiHangDoi(store, k, [])
+      return { daNop: true, submitted_at: null, thieu: [] }
+    }
+    if (r.con) return { chuaGui: r.con }
+  }
+  const r = await nop()
+  if (r && r.ok) {
+    const d = r.data || {}
+    return { daNop: true, submitted_at: d.submitted_at || null, thieu: Array.isArray(d.thieu) ? d.thieu : [] }
+  }
+  return { loi: khoaLoi(r, 'loi_nop') }
+}
+
+// Da nop: hang doi con lai (neu co) chi nhan 409 -> bo, giu phien de mo lai link thay man Cam on
+export function boHangDoi(store, k) {
+  ghiHangDoi(store, k, [])
 }

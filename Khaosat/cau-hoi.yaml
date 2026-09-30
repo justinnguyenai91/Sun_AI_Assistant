@@ -56,11 +56,64 @@ meta:
       ko: "MES 시스템"
       ko_draft: true
 
-  # Hai câu giới thiệu ở màn đầu
+  # Màn giới thiệu (trước màn hồ sơ) — docs/khao-sat-v2.md §10.1. Giao diện hiểu: dòng "## " = tiêu đề nhỏ,
+  # dòng "- " = gạch đầu dòng, dòng trống = ngắt đoạn, **…** = đậm. Mỗi bản PHẢI có đủ 4 tiêu đề "## " (test chặn).
+  # Viết dạng khối "|-": xuống dòng giữ nguyên, không cần ngoặc kép. Đổi thời gian ở đây nếu bộ câu dài/ngắn đi.
   intro:
-    vi: "Khảo sát này đo thời gian anh/chị đang mất để tra số liệu và đặt mục tiêu cụ thể cho trợ lý AI Sun. Mất khoảng 8 phút; khảo sát không ẩn danh và chỉ dùng để cải tiến sản phẩm."
-    en: "This survey measures how much time you spend finding numbers today and sets concrete targets for the Sun AI assistant. It takes about 8 minutes; it is not anonymous and is used only to improve the product."
-    ko: "이 설문은 현재 수치를 찾는 데 드는 시간을 측정하고 AI 비서 Sun의 구체적인 목표를 정하기 위한 것입니다. 약 8분 걸리며, 익명이 아니고 제품 개선에만 사용됩니다."
+    vi: |-
+      ## Sun là gì
+      Sun là trợ lý AI gắn vào MES của **TMS** và **DJVN**. Anh/chị hỏi bằng tiếng Việt, tiếng Anh hoặc tiếng Hàn; Sun trả lời bằng **số liệu MES, kèm nguồn** để anh/chị kiểm lại được. Sun đang ở **giai đoạn 1** phát triển.
+
+      ## Khảo sát này để làm gì
+      - Đo thời gian anh/chị **đang mất để tìm số liệu** — đây là mốc để đo Sun giúp được bao nhiêu.
+      - Chọn việc Sun **nên làm trước**.
+      - Đặt tiêu chuẩn Sun phải đạt: **bao nhiêu % câu trả lời đúng**, **trả lời trong bao lâu**.
+
+      ## Cách làm
+      - 4 phần A–D: Hiện trạng, Nhu cầu, Mốc & kỳ vọng, Niềm tin — khoảng **6 phút**.
+      - Mỗi câu **tự lưu** ngay khi trả lời; dừng giữa chừng thì mở lại link trên cùng máy để làm tiếp.
+      - Cuối cùng bấm **Gửi khảo sát**.
+
+      ## Dữ liệu dùng thế nào
+      - Khảo sát **không ẩn danh**.
+      - Chỉ **nhóm phát triển sản phẩm** đọc câu trả lời.
+      - **Không** dùng để đánh giá cá nhân.
+    en: |-
+      ## What Sun is
+      Sun is an AI assistant built into the MES of **TMS** and **DJVN**. Ask in Vietnamese, English or Korean; Sun answers with **MES data and its source**, so you can check it. Sun is in **phase 1** of development.
+
+      ## Why this survey
+      - Measure how much time you **spend finding numbers today** — the baseline for how much Sun helps.
+      - Decide what Sun **should do first**.
+      - Set the bar Sun must meet: **what % of answers are correct** and **how fast it answers**.
+
+      ## How it works
+      - 4 parts A–D: Current state, Needs, Milestones & expectations, Trust — about **6 minutes**.
+      - Every answer is **saved automatically**; if you stop halfway, reopen the link on the same device to continue.
+      - At the end, press **Submit survey**.
+
+      ## How your data is used
+      - The survey is **not anonymous**.
+      - Only the **product team** reads the answers.
+      - It is **never** used to evaluate individuals.
+    ko: |-
+      ## Sun이란
+      Sun은 **TMS**와 **DJVN**의 MES에 연결된 AI 비서입니다. 베트남어, 영어, 한국어로 질문하면 Sun이 **MES 데이터와 출처**로 답하므로 직접 확인할 수 있습니다. Sun은 현재 **1단계** 개발 중입니다.
+
+      ## 이 설문의 목적
+      - 현재 **수치를 찾는 데 드는 시간**을 측정합니다 — Sun의 효과를 재는 기준점입니다.
+      - Sun이 **먼저 해야 할 일**을 정합니다.
+      - Sun이 달성해야 할 기준을 정합니다: **정답률(%)**, **응답 시간**.
+
+      ## 진행 방법
+      - A–D 4개 파트: 현황, 필요, 목표와 기대, 신뢰 — 약 **6분**.
+      - 답은 **자동 저장**됩니다. 중간에 멈추면 같은 기기에서 링크를 다시 열어 이어서 하세요.
+      - 마지막에 **설문 제출**을 누르세요.
+
+      ## 데이터 사용
+      - 설문은 **익명이 아닙니다**.
+      - **제품 개발팀**만 답변을 읽습니다.
+      - 개인 평가에는 **사용하지 않습니다**.
     ko_draft: true
 
   levels:

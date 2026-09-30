@@ -82,9 +82,33 @@ check("product_default = chat_ai (1 san pham mo)", ch.product_default(DATA) == "
 _d = copy.deepcopy(DATA)
 _d["meta"]["products"][1]["active"] = True
 check("2 san pham mo -> product_default None", ch.product_default(_d) is None)
-check("intro du vi/en/ko, 3 ban khac nhau, nhac ~8 phut",
-      len({META["intro"][lg] for lg in ch.LANGS}) == 3 and "8 phút" in META["intro"]["vi"]
-      and "ẩn danh" in META["intro"]["vi"] and "8 minutes" in META["intro"]["en"])
+check("intro du vi/en/ko, 3 ban khac nhau, nhac ~6 phut",
+      len({META["intro"][lg] for lg in ch.LANGS}) == 3 and "6 phút" in META["intro"]["vi"]
+      and "ẩn danh" in META["intro"]["vi"] and "6 minutes" in META["intro"]["en"] and "6분" in META["intro"]["ko"])
+# B50b §10.1: 4 phan theo dung thu tu, cu phap dong giao dien hieu
+_TD = {lg: [x[3:] for x in META["intro"][lg].splitlines() if x.startswith("## ")] for lg in ch.LANGS}
+check("intro vi: 4 tieu de dung §10.1 (%s)" % _TD["vi"], _TD["vi"] == [
+    "Sun là gì", "Khảo sát này để làm gì", "Cách làm", "Dữ liệu dùng thế nào"])
+check("intro en/ko: 4 tieu de (%s)" % _TD, len(_TD["en"]) == 4 and len(_TD["ko"]) == 4)
+for _lg in ch.LANGS:
+    _iv = META["intro"][_lg]
+    _dong = _iv.splitlines()
+    check("intro %s: co gach dau dong '- ', dong trong ngat doan, co **dam**" % _lg,
+          any(x.startswith("- ") for x in _dong) and "" in _dong and "**" in _iv)
+    check("intro %s: khong dong trong o dau/cuoi, khong khoang trang cuoi dong" % _lg,
+          _dong[0] and _dong[-1] and not any(x != x.rstrip() for x in _dong))
+    check("intro %s: '**' chan tung dong" % _lg, all(x.count("**") % 2 == 0 for x in _dong))
+_iv = META["intro"]["vi"]
+check("intro vi du y §10.1 (TMS, DJVN, 3 ngon ngu, nguon, giai doan 1, % dung, Gui, khong danh gia ca nhan)",
+      all(s in _iv for s in ("TMS", "DJVN", "tiếng Việt", "tiếng Anh", "tiếng Hàn", "nguồn", "giai đoạn 1",
+                             "% câu trả lời đúng", "trả lời trong bao lâu", "tự lưu", "Gửi khảo sát",
+                             "không ẩn danh", "nhóm phát triển sản phẩm", "đánh giá cá nhân")))
+check("intro vi: khong con 'nháp' / TODO", not re.search(r"(?i)nháp|todo|xxx", _iv))
+check("intro ko van danh dau nhap (ko_draft: true)", META["intro"].get("ko_draft") is True)
+_ks = [b["ko"] for b in META["blocks"]]
+check("intro ko: ten 4 phan khop nhan khoi ko %s" % _ks, all(k in META["intro"]["ko"] for k in _ks))
+check("intro en: ten 4 phan khop nhan khoi en", all(b["en"] in META["intro"]["en"] for b in META["blocks"]))
+check("intro vi: ten 4 phan khop nhan khoi vi", all(b["vi"] in _iv for b in META["blocks"]))
 check("khoi A B C D dung nhan vi", [(b["id"], b["vi"]) for b in META["blocks"]]
       == [("A", "Hiện trạng"), ("B", "Nhu cầu"), ("C", "Mốc & kỳ vọng"), ("D", "Niềm tin")])
 _sec = {t: v["seconds"] for t, v in META["answer_types"].items()}
@@ -299,6 +323,16 @@ _bat("mes mo nhung khong co cau", lambda d: d["meta"]["products"][1].update(acti
 _bat("product id chu hoa", lambda d: d["meta"]["products"][0].update(id="Chat_AI"), "meta.products[0]: id sai mau")
 _bat("intro thieu ko", lambda d: d["meta"]["intro"].pop("ko"), "meta.intro: thieu/rong 'ko'")
 _bat("intro la chuoi", lambda d: d["meta"].update(intro="Xin chào"), "meta.intro: phai la mapping")
+# B50b: chu SP xoa nham mot phan / quen dau dong dam
+_bat("intro vi mat mot tieu de", lambda d: d["meta"]["intro"].update(
+    vi=d["meta"]["intro"]["vi"].replace("## Dữ liệu dùng thế nào", "Dữ liệu dùng thế nào")),
+    "meta.intro 'vi': can du 4 tieu de '## ' (co 3)")
+_bat("intro en tieu de khong dau cach", lambda d: d["meta"]["intro"].update(
+    en=d["meta"]["intro"]["en"].replace("## Why", "##Why")), "meta.intro 'en': can du 4 tieu de")
+_bat("intro ko mot dong", lambda d: d["meta"]["intro"].update(ko="Sun 설문"), "meta.intro 'ko': can du 4 tieu de")
+_bat("intro vi '**' le", lambda d: d["meta"]["intro"].update(
+    vi=d["meta"]["intro"]["vi"].replace("**6 phút**", "**6 phút")), "meta.intro 'vi' dong")
+_bat("intro thieu ko_draft", lambda d: d["meta"]["intro"].pop("ko_draft"), "meta.intro: thieu ko_draft")
 _bat("meta mat Director", lambda d: d["meta"]["levels"].pop(), "meta.levels thieu Director")
 _bat("factory co dau phay", lambda d: d["meta"]["factories"][0].update(id="TMS,X"), "meta.factories: id co dau phay")
 # number

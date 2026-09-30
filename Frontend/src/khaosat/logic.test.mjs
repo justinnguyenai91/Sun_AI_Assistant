@@ -420,3 +420,146 @@ test('B49b: bat/tat nha may — mot hoac ca hai, giu thu tu danh-muc', () => {
   assert.deepEqual(r, ['M3', 'M1', 'M4'])
   assert.deepEqual(L.batTat(r, 'M3', 3), ['M1', 'M4'])
 })
+
+// ---------------------------------------------------------------- B50b (§10): xem lai, gioi thieu, xac nhan gui
+// Bai lam du (moi buoc co dap an) cho bo Q o dau file
+const DU = {
+  'A1-PHUT-NGAY|': 30, 'A3-THOI-GIAN-1-CAU|': 'lt1', 'B1-CAU-CAN|': ['SX-01', 'SX-02'], 'B2-TOP3|': ['SX-02', 'SX-01'],
+  'B3-TAN-SUAT|SX-02': 'ngay', 'B3-TAN-SUAT|SX-01': 'ngay', 'B4-PHUT-MOI-LAN|SX-02': 'lt1', 'B4-PHUT-MOI-LAN|SX-01': 'p1_5',
+  'B5-THEM|': '', 'C1-UU-TIEN|': ['M1'], 'D1-TIN-MES|': 4, 'D2-DE-TIN|': ['nguon'], 'D4-GOP-Y|': '',
+}
+
+test('B50b loi 1: cau tu sang (choice / scale) co nut Tiep khi DA co dap an, chua co thi khong', () => {
+  assert.ok(!L.coNutTiep(q['A3-THOI-GIAN-1-CAU'], undefined), 'cau moi: cham la sang, khong can nut')
+  assert.ok(L.coNutTiep(q['A3-THOI-GIAN-1-CAU'], 'lt1'))
+  assert.ok(!L.coNutTiep(q['D1-TIN-MES'], undefined))
+  assert.ok(L.coNutTiep(q['D1-TIN-MES'], 1))
+  for (const id of ['A1-PHUT-NGAY', 'B1-CAU-CAN', 'B2-TOP3', 'B5-THEM', 'C1-UU-TIEN', 'D2-DE-TIN']) {
+    assert.ok(L.coNutTiep(q[id], undefined), id + ' luon co nut Tiep')
+  }
+})
+
+test('B50b loi 1: xong -> Xem lai -> di het A→B→C→D chi bang nut Tiep, khong chon lai, khong gui lai cau tu sang', () => {
+  const steps = L.moRong(Q, DU)
+  assert.equal(L.cauChuaTraLoi(steps, DU), steps.length, 'bai du')
+  // Xem lai = ve cau dau (viTri 0)
+  let viTri = 0
+  let man = 'cau'
+  const khoiDaQua = []
+  const guiLai = []
+  let buoc = 0
+  while (man === 'cau' && buoc++ < 100) {
+    const s = steps[viTri]
+    if (khoiDaQua[khoiDaQua.length - 1] !== s.q.block) khoiDaQua.push(s.q.block)
+    const dapAn = DU[s.key]
+    assert.ok(L.coNutTiep(s.q, dapAn), 'ket o ' + s.key + ': khong co nut Tiep')
+    if (L.tuDongSang(s.q)) {
+      const b = L.buocSau(steps, viTri)
+      viTri = b.viTri
+      man = b.man
+    } else {
+      // nut submit cua cau khong tu sang: gia tri dang nhap = dap an cu, hop le -> App.traLoi tien 1 buoc
+      const ds = s.q.type === 'rank' ? L.luaChonRank(Q, s.q, DU) : null
+      assert.ok(L.hopLe(s.q, dapAn, ds), 'dap an cu cua ' + s.key + ' phai hop le de bam Tiep')
+      guiLai.push(s.key)
+      viTri += 1
+      man = viTri >= steps.length ? 'xac-nhan' : 'cau'
+    }
+  }
+  assert.equal(man, 'xac-nhan')
+  assert.deepEqual(khoiDaQua, ['A', 'B', 'C', 'D'])
+  assert.ok(guiLai.every((k) => !L.tuDongSang(L.timCau(Q, k.split('|')[0]))), 'cau tu sang bi gui lai: ' + guiLai)
+})
+
+test('B50b loi 1: Quay lai qua ranh gioi khoi — dau B ve cuoi A, dau C ve cuoi B, cau dau khong quay', () => {
+  const steps = L.moRong(Q, DU)
+  for (const [khoi, truoc] of [['B', 'A'], ['C', 'B'], ['D', 'C']]) {
+    const dau = steps.findIndex((s) => s.q.block === khoi)
+    const i = L.buocTruoc(dau)
+    assert.equal(steps[i].q.block, truoc)
+    assert.equal(i, steps.map((s) => s.q.block).lastIndexOf(truoc))
+    assert.ok(L.coNutTiep(steps[i].q, DU[steps[i].key]))
+    assert.equal(L.buocSau(steps, i).viTri, dau)
+  }
+  assert.equal(L.buocTruoc(0), null)
+  assert.deepEqual(L.buocSau(steps, steps.length - 1), { viTri: steps.length, man: 'xac-nhan' })
+})
+
+test('B50b loi 2: phanTichGioiThieu — ## tieu de, - gach dau dong, dong trong ngat doan, ** de ChuDam', () => {
+  const s = '## Sun là gì\nSun là **trợ lý AI** gắn vào MES.\nHỏi bằng tiếng Việt.\n\n## Khảo sát để làm gì\n' +
+    '- Đo **thời gian** tìm số\n- Chọn việc làm trước\n\nĐoạn cuối\r\n'
+  const k = L.phanTichGioiThieu(s)
+  assert.deepEqual(k.map((x) => x.loai), ['tieu_de', 'doan', 'tieu_de', 'ds', 'doan'])
+  assert.equal(k[0].chu, 'Sun là gì')
+  assert.equal(k[1].chu, 'Sun là **trợ lý AI** gắn vào MES. Hỏi bằng tiếng Việt.')
+  assert.deepEqual(k[3].muc, ['Đo **thời gian** tìm số', 'Chọn việc làm trước'])
+  assert.deepEqual(L.tachDam(k[3].muc[0]).filter((d) => d.dam).map((d) => d.chu), ['thời gian'])
+  assert.equal(k[4].chu, 'Đoạn cuối')
+  // chuoi mot dong (intro cu) -> mot doan; rong / null -> khong khoi nao; '<b>' giu la chu (khong HTML)
+  assert.deepEqual(L.phanTichGioiThieu('Một dòng'), [{ loai: 'doan', chu: 'Một dòng' }])
+  assert.deepEqual(L.phanTichGioiThieu(null), [])
+  assert.deepEqual(L.phanTichGioiThieu('\n\n'), [])
+  assert.equal(L.phanTichGioiThieu('<b>x</b>')[0].chu, '<b>x</b>')
+  // doan ngay sau danh sach (khong dong trong) la doan moi, khong dinh vao muc cuoi
+  assert.deepEqual(L.phanTichGioiThieu('- a\nb').map((x) => x.loai), ['ds', 'doan'])
+})
+
+test('B50b loi 2: manMoDau — bai moi vao Gioi thieu (hoac chon san pham), bai do bo qua, da nop -> Cam on', () => {
+  const mot = { products: [{ id: 'chat_ai', active: true }], product_default: 'chat_ai' }
+  const hai = { products: [{ id: 'a', active: true }, { id: 'b', active: true }], product_default: null }
+  assert.equal(L.manMoDau(mot, null), 'gioi-thieu')
+  assert.equal(L.manMoDau(hai, null), 'san-pham')
+  assert.equal(L.manMoDau(mot, { answers: [], submitted_at: null }), 'bai-do')
+  assert.equal(L.manMoDau(mot, { answers: [] }), 'bai-do', 'server chua co submitted_at -> van la bai do')
+  assert.equal(L.manMoDau(hai, { answers: [], submitted_at: '2026-09-30T08:00:00+00:00' }), 'cam-on')
+})
+
+test('B50b loi 3: thieuBatBuoc + tomTatGui — bang A-D, bo buoc giu cho va cau khong bat buoc', () => {
+  const ans = { 'A1-PHUT-NGAY|': 30 }
+  const steps = L.moRong(Q, ans)
+  const thieu = L.thieuBatBuoc(steps, ans)
+  assert.deepEqual(thieu.map((x) => x.key), ['A3-THOI-GIAN-1-CAU|', 'B2-TOP3|', 'C1-UU-TIEN|', 'D1-TIN-MES|', 'D2-DE-TIN|'])
+  for (const x of thieu) assert.equal(steps[x.viTri].key, x.key)
+  const bang = L.tomTatGui(steps, ans, BLOCKS)
+  assert.deepEqual(bang.map((k) => k.id), ['A', 'B', 'C', 'D'])
+  assert.deepEqual(bang[0], { id: 'A', label: 'Hiện trạng', xong: 1, tong: 2 })
+  assert.equal(bang[1].xong, 0)
+  // pick_list rong -> rank + lap bi bo qua hop le, khong tinh la thieu
+  const ans2 = { ...DU, 'B1-CAU-CAN|': [] }
+  delete ans2['B2-TOP3|']
+  const st2 = L.moRong(Q, ans2)
+  assert.deepEqual(L.thieuBatBuoc(st2, ans2), [])
+  const st3 = L.moRong(Q, DU)
+  assert.deepEqual(L.thieuBatBuoc(st3, DU), [])
+  assert.ok(L.tomTatGui(st3, DU, BLOCKS).every((k) => k.xong === k.tong && k.tong > 0))
+})
+
+test('B50b loi 3: gioNop / laDaNop', () => {
+  assert.ok(L.gioNop('2026-09-30T08:15:00+00:00', 'vi').includes('2026'))
+  assert.ok(L.gioNop('2026-09-30T08:15:00+00:00', 'ko').length > 0)
+  for (const x of [null, '', 'khong-phai-ngay', 123]) assert.equal(L.gioNop(x, 'vi'), '')
+  assert.ok(L.laDaNop({ status: 409 }))
+  assert.ok(!L.laDaNop({ status: 422 }) && !L.laDaNop(null))
+})
+
+test('B50b loi 3: nopBai — hang doi con (mat mang) thi KHONG goi /nop; het hang doi moi nop', async () => {
+  const st = boNho()
+  const K = 'r5'
+  let goiNop = 0
+  const nop = async () => {
+    goiNop++
+    return { ok: true, status: 200, data: { ok: true, submitted_at: '2026-09-30T08:00:00+00:00', thieu: ['D1-TIN-MES'] } }
+  }
+  L.themHangDoi(st, K, { token: 't', question_id: 'D4-GOP-Y', item: '', value: 'x' })
+  const matMang = async () => ({ ok: false, status: 0, loiMang: true })
+  assert.deepEqual(await L.nopBai(st, K, matMang, nop), { chuaGui: 1 })
+  assert.equal(goiNop, 0)
+  const coMang = async () => ({ ok: true, status: 200 })
+  const r = await L.nopBai(st, K, coMang, nop)
+  assert.deepEqual(r, { daNop: true, submitted_at: '2026-09-30T08:00:00+00:00', thieu: ['D1-TIN-MES'] })
+  assert.equal(goiNop, 1)
+  assert.deepEqual(L.docHangDoi(st, K), [])
+  assert.deepEqual(await L.nopBai(st, K, coMang, async () => ({ ok: false, status: 404 })), { loi: 'loi_nop' })
+  assert.deepEqual(await L.nopBai(st, K, coMang, async () => ({ ok: false, status: 403 })), { loi: 'loi_link_sai' })
+  assert.deepEqual(await L.nopBai(st, K, coMang, async () => ({ ok: false, status: 0, loiMang: true })), { loi: 'loi_mat_mang' })
+})

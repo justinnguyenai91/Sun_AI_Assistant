@@ -13,6 +13,8 @@
    C2/C3 >= 80% nguoi, tiem nang A1 x 22 x C4, C5, C6, D1..D3; canh xep theo diem top 3.
 5. CLI: ten file theo round_name / vong-<id>; ghi vao thu muc mkdtemp (xoa bang dung bien).
 6. .gitignore / .dockerignore co Khaosat/ket-qua/.
+8. B50b: dong "Da nop: n / Chua nop: m" o dau (file cu khong cot submitted_at -> "khong ro"); muc 2 tinh tren moi
+   bai co cau (so lieu khong doi khi co / khong co cot submitted_at), ghi so bai + so da nop.
 
 Khong Docker, khong mang. Chay: python tests/test_khaosat_xuat.py (tu thu muc Backend).
 """
@@ -720,6 +722,47 @@ for _s in ("이 " * 2500, "이" + "　" * 4999, "kim " * 1250):
     _ct(_s)
 _dt = _time.time() - _a
 check("T6: 400 ten tron x 3 o 5.000 ky tu < 10 s (%.1f s)" % _dt, _dt < 10)
+
+# ============================================================================ 8. B50b da nop / chua nop
+# File xuat cu (khong cot submitted_at): khong duoc bao "chua nop: 31" (sai) -> "khong ro"
+
+
+def _muc(md, so):
+    """Than muc "## <so>." (tach theo dau dong: "### 2.1" cung chua chuoi "## 2.")."""
+    return md.split("\n## %d. " % so, 1)[1].split("\n## %d. " % (so + 1), 1)[0]
+
+
+_dau = MD.split("\n## 1. ")[0]
+check("B50b file cu: dong da nop 'khong ro', khong doan so",
+      "Đã nộp: **không rõ** — file xuất trước B50b" in _dau and "Chưa nộp:" not in _dau)
+check("B50b dong da nop o dau file (dong bullet dau tien)", MD.splitlines()[2].startswith("- Đã nộp:"))
+check("B50b file cu: muc 2 ghi ro tinh tren moi bai co cau (29), khong ro so da nop",
+      "Tính trên **mọi** bài có câu trả lời (đã nộp và chưa nộp): **29** bài, trong đó không rõ bao nhiêu đã nộp"
+      in _muc(MD, 2))
+# File moi: moi dong co cot submitted_at (None = chua nop, nhu /xuat.json). Nop: 100, 101, 102 + 103 (0 cau)
+_NOP = {100: "2026-10-01T10:30:00+00:00", 101: "2026-10-01T10:31:00+00:00", 102: "2026-10-01T11:00:00+00:00",
+        103: "2026-10-01T10:02:00+00:00"}
+_rows2 = [dict(r, submitted_at=_NOP.get(r["respondent_id"])) for r in ROWS]
+with contextlib.redirect_stdout(io.StringIO()):
+    _md2 = bc.tao_bao_cao(_rows2, DATA, DOC, luc=LUC)
+check("B50b: 'Đã nộp: 4 / Chưa nộp: 27' o dau", "- Đã nộp: **4** / Chưa nộp: **27**" in _md2.split("\n## 1. ")[0])
+check("B50b: muc 2 tinh tren 29 bai co cau, 3 da nop (103 nop ma 0 cau khong tinh)",
+      "(đã nộp và chưa nộp): **29** bài, trong đó **3** đã nộp." in _muc(_md2, 2))
+# So lieu muc 2 giong het file khong co cot submitted_at: chua nop van duoc tinh (khong loc). Bo dong "Tinh tren"
+_m2a = _muc(MD, 2).split("\n", 3)[3]
+_m2b = _muc(_md2, 2).split("\n", 3)[3]
+check("B50b: so lieu muc 2 khong doi khi co cot submitted_at (tinh tren moi bai, %d ky tu)" % len(_m2a),
+      _m2a == _m2b and len(_m2a) > 500 and "Tính trên" not in _m2a)
+check("B50b: muc 3 tro di khong doi", MD.split("\n## 3. ")[1] == _md2.split("\n## 3. ")[1])
+# Mot so dong co cot, dong khac khong (file ghep tay): van coi la co cot; dong thieu = chua nop
+_rows3 = [dict(r, submitted_at="2026-10-01T10:30:00+00:00") if r["respondent_id"] == 100 else r for r in ROWS]
+with contextlib.redirect_stdout(io.StringIO()):
+    _md3 = bc.tao_bao_cao(_rows3, DATA, DOC, luc=LUC)
+check("B50b: file ghep co mot phan cot -> 1 / 30", "- Đã nộp: **1** / Chưa nộp: **30**" in _md3)
+# Khong dong nao (vong rong)
+with contextlib.redirect_stdout(io.StringIO()):
+    _md4 = bc.tao_bao_cao([], DATA, DOC, luc=LUC)
+check("B50b: file rong khong loi", "Đã nộp: **không rõ**" in _md4 and "**0** bài" in _md4)
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)

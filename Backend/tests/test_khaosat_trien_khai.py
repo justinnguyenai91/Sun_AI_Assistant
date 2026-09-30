@@ -13,6 +13,8 @@ D. db.che: 'FAC01-2025-0012' khong bi che (B45d-1); _GACH viet san trung ket qua
 E. Docker (co image sun-postgres): Khaosat/quan_tri tren container Postgres tam KHONG publish cong — B50: tao-schema
    tren DB v1 co du lieu them cot respondent.product ('chat_ai'), giu bai cu; tao-schema chay lai duoc, mo-vong cung
    ten in lai key cu, ds-vong, dong-vong. Khong dung sun_postgres that.
+   B50b: tao-schema tren DB trang thai B50 (co product, chua co submitted_at) co bai + cau tra loi -> them cot
+   submitted_at NULL, giu du lieu, chay lai duoc; db.nop tren bai cu giu thoi diem nop dau.
 
 Chay: python tests/test_khaosat_trien_khai.py (tu thu muc Backend).
 """
@@ -421,6 +423,34 @@ def _cases(conn, dsn):
         cur.execute("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = "
                     "'khaosat' AND table_name = 'respondent' AND column_name = 'product'")
         check("B50 cot product NOT NULL DEFAULT 'chat_ai'", cur.fetchall() == [("NO", "'chat_ai'::text")])
+        cur.execute("SELECT submitted_at FROM khaosat.respondent")
+        check("B50b tao-schema tren DB v1: bai cu submitted_at NULL", cur.fetchall() == [(None,)])
+        # B50b: DB dang o trang thai B50 (co product, CHUA co submitted_at) + co bai dang lam do va cau tra loi v2
+        # -> tao-schema bang image moi them cot, giu nguyen du lieu, bai cu chua nop (NULL)
+        cur.execute("ALTER TABLE khaosat.respondent DROP COLUMN submitted_at")
+        cur.execute("INSERT INTO khaosat.round (name, link_key) VALUES ('chat-v2', 'k-v2')")
+        cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang, product) "
+                    "VALUES ('22222222-2222-2222-2222-222222222222', 2, 'Nguoi v2', 'Line Leader', 'Staff', "
+                    "'TMS,DJVN', 'vi', 'chat_ai')")
+        cur.execute("INSERT INTO khaosat.answer (respondent_id, question_id, item, value_num) VALUES "
+                    "(2, 'A1-PHUT-NGAY', '', 30)")
+    rc, out = chay(["tao-schema"], conn)
+    check("B50b tao-schema tren DB B50 co du lieu (%s)" % out.strip(), rc == 0 and "OK" in out)
+    rc, out = chay(["tao-schema"], conn)
+    check("B50b tao-schema chay lai van OK", rc == 0 and "OK" in out)
+    with conn.cursor() as cur:
+        cur.execute("SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'khaosat' "
+                    "AND table_name = 'respondent' AND column_name = 'submitted_at'")
+        check("B50b cot submitted_at timestamptz NULL duoc", cur.fetchall() == [("timestamp with time zone", "YES")])
+        cur.execute("SELECT name, product, submitted_at FROM khaosat.respondent ORDER BY id")
+        check("B50b hai bai cu con nguyen, chua nop", cur.fetchall() == [("Nguoi v1", "chat_ai", None),
+                                                                        ("Nguoi v2", "chat_ai", None)])
+        cur.execute("SELECT count(*) FROM khaosat.answer")
+        check("B50b cau tra loi con nguyen (3 dong)", cur.fetchone()[0] == 3)
+        # bai cu nop duoc sau khi them cot (API moi tren DB cu)
+        rid2 = 2
+        at = db.nop(conn, rid2)
+        check("B50b db.nop bai cu -> thoi diem, goi lai giu nguyen", at is not None and db.nop(conn, rid2) == at)
         # bang v1 dung lai tu dau cho cac ca ben duoi (dem vong tu 0); xoa TRONG container tam cua chinh test nay
         cur.execute("DROP SCHEMA khaosat CASCADE")
     rc, out = chay(["tao-schema"], conn)

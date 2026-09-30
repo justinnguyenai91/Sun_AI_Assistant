@@ -657,3 +657,131 @@ test('B49b v3: khoa cu hang doi rong, khoa vong co hang doi mo coi (khong phien)
   assert.equal(L.chuyenPhienCu(st, 'linkCu', 7), true)
   assert.deepEqual(ids(st, 'r7'), ['A=rat_can'])
 })
+
+// ---------------------------------------------------------------- B50b (§10): nop bai, 409 sau nop, submitted_at
+// Server gia theo §10.2 boc serverGia: POST /nop (goi lai giu submitted_at cu, tra "thieu"), POST /tra-loi sau nop ->
+// 409, GET /tra-loi co submitted_at.
+function serverNop(p0 = null, batBuoc = ['A1-PHUT-NGAY']) {
+  const s = serverGia(p0)
+  s.submitted_at = null
+  s.goiNop = 0
+  const guiGoc = s.gui
+  s.gui = async (b) => {
+    if (!s.mang) return { ok: false, status: 0, loiMang: true }
+    if (s.submitted_at) {
+      s.nhan.push('409:' + L.khoa(b.question_id, b.item))
+      return { ok: false, status: 409, data: { detail: 'da nop' } }
+    }
+    return guiGoc(b)
+  }
+  s.nop = async () => {
+    if (!s.mang) return { ok: false, status: 0, loiMang: true }
+    s.goiNop++
+    if (!s.submitted_at) s.submitted_at = '2026-09-30T08:0' + s.goiNop + ':00+00:00'
+    return { ok: true, status: 200, data: { ok: true, submitted_at: s.submitted_at,
+      thieu: batBuoc.filter((id) => !(L.khoa(id) in s.luu)) } }
+  }
+  s.traLoiGet = () => ({ ok: true, status: 200, data: { answers: Object.keys(s.luu).map((k) => ({
+    question_id: k.split('|')[0], item: k.split('|')[1], value: s.luu[k] })), submitted_at: s.submitted_at } })
+  return s
+}
+
+test('B50b pha 1: mat mang luc bam Gui -> KHONG goi /nop, bao so cau chua gui; co mang -> gui het roi moi nop', async () => {
+  const st = boNho(), sv = serverNop()
+  const c = khach(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 30)
+  sv.mang = false
+  await c.traLoi(P, '', ['A', 'B'])
+  await c.traLoi(R, '', ['B'])
+  await c.traLoi(T, 'B', 'ngay')
+  const r1 = await L.nopBai(st, K, sv.gui, sv.nop)
+  assert.deepEqual(r1, { chuaGui: 3 })
+  assert.equal(sv.goiNop, 0, 'khong duoc nop khi con cau chua gui')
+  sv.mang = true
+  const r2 = await L.nopBai(st, K, sv.gui, sv.nop)
+  assert.equal(r2.daNop, true)
+  assert.equal(r2.submitted_at, sv.submitted_at)
+  assert.deepEqual(r2.thieu, [])
+  assert.deepEqual(sv.luu, c.ans, 'nop truoc khi server co du cau tra loi')
+  assert.deepEqual(L.docHangDoi(st, K), [])
+  assert.ok(!sv.nhan.some((x) => x.startsWith('422')), sv.nhan.join(','))
+})
+
+test('B50b pha 2: sau khi nop — POST /tra-loi tra 409 (App coi nhu da nop), goi /nop lai giu gio cu, mo lai link -> Cam on', async () => {
+  const st = boNho(), sv = serverNop()
+  const c = khach(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 30)
+  const r = await L.nopBai(st, K, sv.gui, sv.nop)
+  const gio = r.submitted_at
+  assert.ok(gio)
+  // tab khac van mo bai cu, sua mot cau -> 409, khong vao hang doi gui lai
+  const kq = await luu(st, sv, { token: 't', question_id: 'A1-PHUT-NGAY', item: '', value: 45 })
+  assert.equal(kq.boQua[0].status, 409)
+  assert.ok(L.laDaNop(kq.boQua[0]))
+  assert.deepEqual(L.docHangDoi(st, K), [], '409 khong duoc vao hang doi gui lai')
+  assert.equal(sv.luu[L.khoa('A1-PHUT-NGAY')], 30, 'bai da nop bi sua')
+  // bam Gui lan nua (tab cu) -> van gio cu
+  const r2 = await L.nopBai(st, K, sv.gui, sv.nop)
+  assert.equal(r2.submitted_at, gio)
+  // mo lai link: GET /tra-loi co submitted_at -> man Cam on, gio doc duoc
+  const b = sv.traLoiGet()
+  assert.equal(L.manMoDau({ product_default: 'chat_ai' }, b.data), 'cam-on')
+  assert.ok(L.gioNop(b.data.submitted_at, 'vi'))
+})
+
+test('B50b pha 3: tab khac da nop, tab nay con hang doi -> 409 trong hang doi: coi nhu da nop, khong goi /nop, hang doi rong', async () => {
+  const st = boNho(), sv = serverNop()
+  const c = khach(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 30)
+  sv.mang = false
+  await c.traLoi('D4-GOP-Y', '', 'tab nay')
+  sv.mang = true
+  await sv.nop()                               // tab khac nop truoc
+  const n = sv.goiNop
+  const r = await L.nopBai(st, K, sv.gui, sv.nop)
+  assert.equal(r.daNop, true)
+  assert.equal(sv.goiNop, n, 'khong goi /nop lan nua')
+  assert.deepEqual(L.docHangDoi(st, K), [])
+  // chua biet gio -> App hoi GET /tra-loi
+  assert.equal(r.submitted_at, null)
+  assert.ok(sv.traLoiGet().data.submitted_at)
+})
+
+test('B50b pha 4: nop khi thieu cau bat buoc -> server van nhan, tra "thieu" (giao dien da canh bao o man xac nhan)', async () => {
+  const st = boNho(), sv = serverNop(null, ['A1-PHUT-NGAY', P])
+  const c = khach(st, sv)
+  await c.traLoi(P, '', [])
+  const steps = L.moRong(Q, c.ans)
+  assert.deepEqual(L.thieuBatBuoc(steps, c.ans).map((x) => x.q.id), ['A1-PHUT-NGAY'])
+  const r = await L.nopBai(st, K, sv.gui, sv.nop)
+  assert.deepEqual(r.thieu, ['A1-PHUT-NGAY'])
+})
+
+test('B50b pha 5: xem lai bai du bang nut Tiep khong gui gi len server (cau tu sang), du A->B->D, Quay lai qua ranh gioi', async () => {
+  const st = boNho(), sv = serverNop()
+  const c = khach(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 30)
+  await c.traLoi(P, '', ['A', 'B'])
+  await c.traLoi(R, '', ['B', 'A'])
+  await c.traLoi(T, 'B', 'ngay')
+  await c.traLoi(T, 'A', 'tuan')
+  await c.traLoi('D4-GOP-Y', '', '')
+  const steps = L.moRong(Q, c.ans)
+  assert.equal(L.cauChuaTraLoi(steps, c.ans), steps.length)
+  const daNhan = sv.nhan.length
+  let v = 0
+  const khoi = []
+  for (let i = 0; i < 50 && v < steps.length; i++) {
+    const s = steps[v]
+    khoi.push(s.q.block)
+    assert.ok(L.coNutTiep(s.q, c.ans[s.key]), 'ket o ' + s.key)
+    if (L.tuDongSang(s.q)) v = L.buocSau(steps, v).viTri
+    else v += 1
+  }
+  assert.equal(v, steps.length)
+  assert.deepEqual([...new Set(khoi)], ['A', 'B', 'D'])
+  // choice (lap B3) khong gui lai; cau khong tu sang App gui lai cung gia tri (upsert vo hai) — o day khong gui gi
+  assert.equal(sv.nhan.length, daNhan)
+  const dauD = steps.findIndex((s) => s.q.block === 'D')
+  assert.equal(steps[L.buocTruoc(dauD)].key, T + '|A')
+})

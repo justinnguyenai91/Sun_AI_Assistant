@@ -13,6 +13,10 @@ B. Docker: container tam sun_test_<hex> (image sun-postgres, KHONG publish cong 
    Khong dung sun_postgres that; finally `docker rm -f -v` dung ten container da tao.
    B49b: link tron (khong k) -> vong mo sau cung; khong vong mo -> 403 "chua mo vong"; /tra-loi theo token (k bo
    qua); factories 1-2 nha may luu "TMS,DJVN" theo thu tu YAML, ban cu factory chuoi van nhan; CSV/JSON; 429.
+A2/B. B50b (§10.2): POST /nop (lan dau, goi lai giu thoi diem, token la 404, vong dong 403, "thieu" dung: bo cau
+   khong bat buoc, B2 khi B1 rong, B3/B4 khi B2 rong), /tra-loi sau nop 409 (ca khi /nop chen giua — kiem lai sau
+   khoa), GET /tra-loi submitted_at, xuat co cot submitted_at, nop / tra-loi song song. A2 chay khong Docker bang DB
+   gia trong bo nho (thay ham db.*, tra lai nguyen goc).
 
 Chay: python tests/test_khaosat_api.py (tu thu muc Backend).
 """
@@ -24,6 +28,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import uuid
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -238,6 +243,205 @@ _c3b = TestClient(api.tao_app(data=DATA))
 _st = [_c3b.get("/danh-muc", params={"k": "x"}).status_code for _ in range(4)]
 check("danh-muc cung bi gioi han: lan 4 -> 429 (%s)" % _st, _st == [503, 503, 503, 429])
 os.environ.pop("KHAOSAT_RATE_LIMIT")
+
+
+# ============================================================================ A2. B50b /nop khong Docker (DB gia)
+# Thay cac ham db.* ma api goi bang ban trong bo nho: kiem luong /nop, 409, "thieu" ngay tai may khong co Docker.
+# Luong that (khoa dong, COALESCE, ALTER) kiem o phan B.
+check("B50b XUAT_COT co submitted_at sau created_at", "submitted_at" in db.XUAT_COT
+      and db.XUAT_COT.index("submitted_at") == db.XUAT_COT.index("created_at") + 1)
+_cn = TestClient(api.tao_app(data=DATA, rate_limit=1000))
+check("B50b /nop DB chua cau hinh -> 503", _cn.post("/nop", json={"token": "x"}).status_code == 503)
+check("B50b /nop body > 64 KB -> 413", _cn.post("/nop", content=b'{"token": "' + b"a" * 70000 + b'"}',
+                                                headers={"content-type": "application/json"}).status_code == 413)
+check("B50b /nop body khong phai JSON object -> 422", _cn.post("/nop", json=["x"]).status_code == 422)
+
+
+class _GiaDB:
+    """Mot bai trong bo nho. mo = vong con mo; khoa_nop = submitted_at ma giao_dich thay SAU khi khoa (gia lap /nop
+    chay chen giua)."""
+
+    def __init__(self, jt="Line Leader", lv="Staff", mo=True):
+        self.p = {"id": 7, "round_id": 1, "name": "A", "job_title": jt, "level": lv, "factory": "TMS", "lang": "vi",
+                  "product": PRODUCT, "submitted_at": None}
+        self.ans = {}
+        self.mo = mo
+        self.khoa_nop = None
+        self.so_lan_nop = 0
+
+    def cai(self):
+        import contextlib
+        import datetime as _dt
+        goc = {k: getattr(db, k) for k in ("connect", "nguoi_theo_token", "vong_theo_id_mo", "nop", "bai_cua",
+                                           "giao_dich", "lay", "luu", "xoa")}
+        self.goc = goc
+        tok = self.tok = str(uuid.uuid4())
+
+        class _C:
+            def close(self):
+                pass
+
+        def nguoi(conn, token):
+            return dict(self.p) if token == tok else None
+
+        def nop(conn, rid):
+            self.so_lan_nop += 1
+            if self.p["submitted_at"] is None:
+                self.p["submitted_at"] = _dt.datetime(2026, 9, 30, 5, 0, self.so_lan_nop, tzinfo=_dt.timezone.utc)
+            return self.p["submitted_at"]
+
+        def bai_cua(conn, rid):
+            t = _dt.datetime(2026, 9, 30, 4, 0, tzinfo=_dt.timezone.utc)
+            return [{"question_id": q, "item": i, "value_num": vn, "value_text": vt, "answered_at": t}
+                    for (q, i), (vn, vt) in self.ans.items()]
+
+        @contextlib.contextmanager
+        def giao_dich(conn, rid):
+            yield {"id": rid, "submitted_at": self.khoa_nop or self.p["submitted_at"]}
+
+        def lay(conn, rid, qid, item=""):
+            v = self.ans.get((qid, item))
+            return None if v is None else {"value_num": v[0], "value_text": v[1]}
+
+        def luu(conn, rid, qid, item, vn, vt):
+            self.ans[(qid, item)] = (vn, vt)
+            return _dt.datetime(2026, 9, 30, 4, 30, tzinfo=_dt.timezone.utc)
+
+        db.connect = lambda dsn=None: _C()
+        db.nguoi_theo_token = nguoi
+        db.vong_theo_id_mo = lambda conn, rid: {"id": rid} if self.mo else None
+        db.nop = nop
+        db.bai_cua = bai_cua
+        db.giao_dich = giao_dich
+        db.lay = lay
+        db.luu = luu
+        db.xoa = lambda conn, rid, qids, giu_item=None: 0
+        return self
+
+    def go(self):
+        for k, v in self.goc.items():
+            setattr(db, k, v)
+
+    def dat(self, qid, value, item=""):
+        """Luu nhu API (value_text JSON cho list)."""
+        if isinstance(value, list):
+            self.ans[(qid, item)] = (None, db.list_text(value))
+        elif isinstance(value, str):
+            self.ans[(qid, item)] = (None, value)
+        else:
+            self.ans[(qid, item)] = (value, None)
+
+
+def _du(jt="Line Leader", lv="Staff"):
+    """Dap an hop le cho moi cau bat buoc khong phu thuoc (B1 = [] -> B2..B4 bo qua hop le)."""
+    out = {}
+    for q in ds(jt, lv):
+        t = q["type"]
+        if q["repeat_for"] or (t == "rank" and q["options_from"] != ch.FIXED) or not q["required"]:
+            continue
+        out[q["id"]] = {"number": q["min"], "scale": q["min"], "choice": (q["options"] or [{}])[0].get("id"),
+                        "multi": [o["id"] for o in q["options"][:1]], "pick_list": [],
+                        "rank": [o["id"] for o in q["options"][:q["max"] or 1]], "text": "x"}[t]
+    return out
+
+
+_BB = [q["id"] for q in ds("Line Leader", "Staff") if q["required"] and not q["repeat_for"]
+       and not (q["type"] == "rank" and q["options_from"] != ch.FIXED)]
+check("B50b: B1, B5, D4 khong bat buoc theo YAML (thieu tinh dung dua vao day)",
+      [q["id"] for q in ds("Line Leader", "Staff") if not q["required"]] == ["B1-CAU-CAN", "B5-THEM", "D4-GOP-Y"])
+_g = _GiaDB().cai()
+try:
+    _ca = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000))
+    _r = _ca.get("/tra-loi", params={"token": _g.tok})
+    check("B50b GET tra-loi chua nop -> submitted_at null", _r.status_code == 200 and "submitted_at" in _r.json()
+          and _r.json()["submitted_at"] is None)
+    _r = _ca.post("/nop", json={"token": _g.tok})
+    _j = _r.json()
+    check("B50b nop bai trong -> 200 ok, submitted_at iso (%s)" % _r.text[:120],
+          _r.status_code == 200 and _j.get("ok") is True and _j.get("submitted_at") == "2026-09-30T05:00:01+00:00")
+    check("B50b thieu bai trong = moi cau bat buoc, khong B1/B5/D4, khong B2 (B1 chua luu), khong B3/B4 (%s)"
+          % _j.get("thieu"), _j.get("thieu") == _BB and "B2-TOP3" not in _BB and "A1-PHUT-NGAY" in _BB)
+    _r2 = _ca.post("/nop", json={"token": _g.tok, "k": "bo-qua"})
+    check("B50b nop lan 2 -> 200, submitted_at CU", _r2.status_code == 200
+          and _r2.json().get("submitted_at") == _j.get("submitted_at") and _g.so_lan_nop == 2)
+    _r = _ca.get("/tra-loi", params={"token": _g.tok})
+    check("B50b GET tra-loi sau nop -> submitted_at", _r.json().get("submitted_at") == _j.get("submitted_at"))
+    _r = _ca.post("/tra-loi", json={"token": _g.tok, "question_id": "A1-PHUT-NGAY", "item": "", "value": 30})
+    check("B50b tra-loi sau nop -> 409 {'detail': 'da nop'} (%s)" % _r.text[:80],
+          _r.status_code == 409 and _r.json() == {"detail": "da nop"} and not _g.ans)
+    _r = _ca.post("/tra-loi", json={"token": _g.tok, "question_id": "K9-KHONG-CO", "item": "", "value": 1})
+    check("B50b tra-loi sau nop, cau la -> van 409 (bai khoa truoc khi xet cau)", _r.status_code == 409)
+    check("B50b nop token la -> 404", _ca.post("/nop", json={"token": str(uuid.uuid4())}).status_code == 404)
+    check("B50b nop token rong / thieu -> 404", _ca.post("/nop", json={"token": ""}).status_code == 404
+          and _ca.post("/nop", json={}).status_code == 404)
+    check("B50b nop token sai kieu -> 422", _ca.post("/nop", json={"token": 5}).status_code == 422)
+finally:
+    _g.go()
+
+# thieu theo tung truong hop B1 -> B2 -> B3/B4
+for _ten, _sua, _muon in (
+        ("du het, B1 = [] -> thieu []", lambda g: None, []),
+        ("B1 co muc, chua B2 -> thieu [B2]", lambda g: g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), ["B2-TOP3"]),
+        ("B2 [SX-01, SX-02], B3 chi SX-01, B4 du -> thieu [B3]",
+         lambda g: [g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), g.dat("B2-TOP3", ["SX-01", "SX-02"]),
+                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01"),
+                    g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-02")], ["B3-TAN-SUAT"]),
+        ("B2 du, B3/B4 du -> thieu []",
+         lambda g: [g.dat("B1-CAU-CAN", ["SX-01"]), g.dat("B2-TOP3", ["SX-01"]),
+                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01")], []),
+        ("B3/B4 cua muc cu ngoai top (du lieu la) khong bu cho muc thieu",
+         lambda g: [g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), g.dat("B2-TOP3", ["SX-02"]),
+                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01")],
+         ["B3-TAN-SUAT", "B4-PHUT-MOI-LAN"]),
+        ("thieu A1 + D1, theo thu tu hien thi", lambda g: [g.ans.pop(("D1-TIN-MES", "")),
+                                                          g.ans.pop(("A1-PHUT-NGAY", ""))],
+         ["A1-PHUT-NGAY", "D1-TIN-MES"])):
+    _g = _GiaDB().cai()
+    try:
+        for _q, _v in _du().items():
+            _g.dat(_q, _v)
+        _sua(_g)
+        _r = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000)).post("/nop", json={"token": _g.tok})
+        check("B50b thieu: %s (%s)" % (_ten, _r.json().get("thieu")), _r.status_code == 200
+              and _r.json().get("thieu") == _muon)
+    finally:
+        _g.go()
+# Director: B1 co them GD; cau khong bat buoc van khong tinh
+_g = _GiaDB(lv="Director").cai()
+try:
+    for _q, _v in _du(lv="Director").items():
+        _g.dat(_q, _v)
+    _r = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000)).post("/nop", json={"token": _g.tok})
+    check("B50b thieu Director du -> []", _r.json().get("thieu") == [])
+finally:
+    _g.go()
+# vong da dong -> 403, khong nop
+_g = _GiaDB(mo=False).cai()
+try:
+    _r = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000)).post("/nop", json={"token": _g.tok})
+    check("B50b nop vong da dong -> 403, khong goi db.nop", _r.status_code == 403 and _g.so_lan_nop == 0)
+finally:
+    _g.go()
+# /nop chen giua: p doc truoc khoa chua nop, giao_dich (sau khoa) thay da nop -> 409, khong luu
+_g = _GiaDB().cai()
+try:
+    import datetime as _dtm
+    _g.khoa_nop = _dtm.datetime(2026, 9, 30, 5, 0, tzinfo=_dtm.timezone.utc)
+    _r = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000)).post(
+        "/tra-loi", json={"token": _g.tok, "question_id": "A1-PHUT-NGAY", "item": "", "value": 30})
+    check("B50b nop chen giua (kiem lai sau khoa) -> 409, khong luu", _r.status_code == 409 and not _g.ans)
+finally:
+    _g.go()
+# gioi han tan suat ap cho /nop
+_g = _GiaDB().cai()
+try:
+    _c2 = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=2))
+    _st = [_c2.post("/nop", json={"token": _g.tok}).status_code for _ in range(3)]
+    check("B50b /nop rate_limit=2: lan 3 -> 429 (%s)" % _st, _st == [200, 200, 429])
+finally:
+    _g.go()
+check("B50b db.* tra lai nguyen goc sau test gia", db.connect.__module__ == "Khaosat.db"
+      and db.giao_dich.__module__ == "Khaosat.db")
 
 
 # ============================================================================ B. Docker
@@ -627,8 +831,145 @@ def _docker_cases(conn, dsn):
                                            for x in jj["rows"]))
     check("xuat.json khong token", not any(t in rj.text for t in toks))
     check("xuat.json token sai -> 403", c.get("/xuat.json", headers={"Authorization": "Bearer z"}).status_code == 403)
+    _b50b(c, conn, dsn, data, h, tp, q1)
     _b49b(c, conn, dsn, data, h, ka, kb, kc, ra, rb, rc, tp, q1)
     os.environ.pop("KHAOSAT_ADMIN_TOKEN")
+
+
+def _b50b(c, conn, dsn, data, h, tp, q1):
+    """B50b (§10.2): POST /nop, 409 sau nop, GET /tra-loi submitted_at, xuat co cot submitted_at, "thieu".
+    Mo vong-E rieng va DONG lai cuoi ham -> _b49b van thay A, B la hai vong mo (link tron vao B)."""
+    check("B50b cot respondent.submitted_at timestamptz NULL duoc",
+          q1("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = "
+             "'khaosat' AND table_name = 'respondent' AND column_name = 'submitted_at'")
+          == [("timestamp with time zone", "YES", None)])
+    check("B50b bai truoc do (tp) chua nop -> NULL",
+          q1("SELECT submitted_at FROM khaosat.respondent WHERE token = %s", (tp,)) == [(None,)])
+    re_, ke = db.mo_vong("vong-E", conn)
+
+    def moi(**kw):
+        body = dict({"k": ke, "name": "Người B50b", "job_title": "Line Leader", "level": "Staff",
+                     "factories": ["TMS"], "lang": "vi"}, **kw)
+        r = c.post("/nguoi-tra-loi", json=body)
+        return r.json()["token"]
+
+    def tl(token, qid, value, item=""):
+        return c.post("/tra-loi", json={"token": token, "question_id": qid, "item": item, "value": value})
+
+    def nop(token):
+        return c.post("/nop", json={"token": token})
+
+    def o_nop(token):
+        return q1("SELECT submitted_at FROM khaosat.respondent WHERE token = %s", (token,))[0][0]
+
+    bb = [q["id"] for q in ds("Line Leader", "Staff") if q["required"] and not q["repeat_for"]
+          and not (q["type"] == "rank" and q["options_from"] != ch.FIXED)]
+
+    # ---- bai trong -> thieu moi cau bat buoc (khong B2..B4 vi B1 chua luu)
+    t1 = moi()
+    check("B50b GET tra-loi bai moi -> submitted_at null", c.get("/tra-loi", params={"token": t1}).json()
+          .get("submitted_at", "x") is None)
+    r = nop(t1)
+    j = r.json()
+    check("B50b nop bai trong -> 200, thieu = cau bat buoc (%s)" % r.text[:160],
+          r.status_code == 200 and j.get("ok") is True and j.get("thieu") == bb)
+    check("B50b submitted_at DB khop phan hoi", o_nop(t1) is not None and o_nop(t1).isoformat() == j["submitted_at"])
+
+    # ---- B1 co muc, chua B2 -> thieu co B2; B2 [SX-01, SX-02], B3 thieu SX-02 -> thieu co B3, khong B4
+    t2 = moi()
+    tl(t2, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03"])
+    t3 = moi()
+    tl(t3, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03"])
+    tl(t3, "B2-TOP3", ["SX-01", "SX-02"])
+    for it_ in ("SX-01", "SX-02"):
+        tl(t3, "B4-PHUT-MOI-LAN", "p1_5", it_)
+    tl(t3, "B3-TAN-SUAT", "hang_ngay", "SX-01")
+    j2, j3 = nop(t2).json(), nop(t3).json()
+    check("B50b B1 co muc, chua B2 -> thieu co B2-TOP3, khong B3/B4 (%s)" % j2.get("thieu"),
+          "B2-TOP3" in j2.get("thieu", []) and "B3-TAN-SUAT" not in j2["thieu"] and "B4-PHUT-MOI-LAN" not in j2["thieu"])
+    check("B50b B3 thieu mot muc -> thieu co B3, khong B2 / B4 (%s)" % j3.get("thieu"),
+          "B3-TAN-SUAT" in j3.get("thieu", []) and "B2-TOP3" not in j3["thieu"]
+          and "B4-PHUT-MOI-LAN" not in j3["thieu"])
+
+    # ---- bai du -> thieu []; nop lai giu thoi diem; 409 sau nop
+    t4 = moi()
+    for q in ds("Line Leader", "Staff"):
+        t = q["type"]
+        if q["repeat_for"] or (t == "rank" and q["options_from"] != ch.FIXED):
+            continue
+        v = {"number": q["min"], "scale": q["min"], "choice": (q["options"] or [{}])[0].get("id"),
+             "multi": [o["id"] for o in q["options"][:1]], "pick_list": [],
+             "rank": [o["id"] for o in q["options"][:q["max"] or 1]], "text": "góp ý"}[t]
+        check("B50b bai du: luu %s -> 200" % q["id"], tl(t4, q["id"], v).status_code == 200)
+    n_ans = q1("SELECT count(*) FROM khaosat.answer a JOIN khaosat.respondent r ON r.id = a.respondent_id "
+               "WHERE r.token = %s", (t4,))[0][0]
+    r = nop(t4)
+    j4 = r.json()
+    check("B50b bai du (B1 = []) -> thieu [] (%s)" % r.text[:160], r.status_code == 200 and j4.get("thieu") == [])
+    at4 = j4.get("submitted_at")
+    time.sleep(0.05)
+    r = nop(t4)
+    check("B50b nop lai -> 200, submitted_at CU (%s / %s)" % (at4, r.json().get("submitted_at")),
+          r.status_code == 200 and r.json().get("submitted_at") == at4 and o_nop(t4).isoformat() == at4)
+    r = tl(t4, "A1-PHUT-NGAY", 60)
+    check("B50b tra-loi sau nop -> 409 da nop (%s)" % r.text[:80], r.status_code == 409 and r.json() == {"detail": "da nop"})
+    check("B50b tra-loi sau nop: B1 (day chuyen) cung 409", tl(t4, "B1-CAU-CAN", ["SX-01"]).status_code == 409)
+    check("B50b sau 409 khong doi gi (A1 van la min, so dong giu)",
+          q1("SELECT count(*) FROM khaosat.answer a JOIN khaosat.respondent r ON r.id = a.respondent_id "
+             "WHERE r.token = %s", (t4,))[0][0] == n_ans
+          and float(q1("SELECT a.value_num FROM khaosat.answer a JOIN khaosat.respondent r ON r.id = a.respondent_id "
+                       "WHERE r.token = %s AND a.question_id = 'A1-PHUT-NGAY'", (t4,))[0][0]) == 0)
+    g = c.get("/tra-loi", params={"token": t4}).json()
+    check("B50b GET tra-loi sau nop -> submitted_at, answers van tra", g.get("submitted_at") == at4
+          and len(g.get("answers", [])) == n_ans)
+    check("B50b nop token la -> 404", nop(str(uuid.uuid4())).status_code == 404)
+    check("B50b nop token rac -> 404", nop("abc'--").status_code == 404)
+
+    # ---- /nop chen voi /tra-loi: khong cau nao luu SAU luc nop
+    t6 = moi()
+    rao = threading.Barrier(8)
+    st = []
+
+    def luong(i):
+        cl = TestClient(c.app)
+        rao.wait()
+        if i % 2:
+            st.append(("nop", cl.post("/nop", json={"token": t6}).status_code))
+        else:
+            st.append(("tl", cl.post("/tra-loi", json={"token": t6, "question_id": "A%d-%s" % (1, "PHUT-NGAY"),
+                                                      "item": "", "value": 10 * i}).status_code))
+
+    ths = [threading.Thread(target=luong, args=(i,)) for i in range(8)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    check("B50b nop / tra-loi song song: nop deu 200, tra-loi 200 hoac 409 (%s)" % st,
+          all(s == 200 for k, s in st if k == "nop") and all(s in (200, 409) for k, s in st if k == "tl"))
+    sau = q1("SELECT count(*) FROM khaosat.answer a JOIN khaosat.respondent r ON r.id = a.respondent_id "
+             "WHERE r.token = %s AND a.answered_at > r.submitted_at", (t6,))[0][0]
+    check("B50b song song: khong cau nao luu sau submitted_at (%d)" % sau, sau == 0 and o_nop(t6) is not None)
+
+    # ---- xuat co submitted_at
+    rec = list(csv.DictReader(io.StringIO(c.get("/xuat.csv", params={"round_id": re_}, headers=h)
+                                          .content.decode("utf-8-sig"), newline="")))
+    check("B50b xuat.csv co cot submitted_at sau created_at",
+          rec and list(rec[0].keys()).index("submitted_at") == list(rec[0].keys()).index("created_at") + 1)
+    check("B50b xuat.csv submitted_at bai da nop khong rong", rec and all(x["submitted_at"] for x in rec))
+    jr = c.get("/xuat.json", params={"round_id": re_}, headers=h).json()["rows"]
+    check("B50b xuat.json submitted_at = luc nop", jr and {x["submitted_at"] for x in jr if x["question_id"] ==
+                                                           "A1-PHUT-NGAY" and x["respondent_id"] == q1(
+        "SELECT id FROM khaosat.respondent WHERE token = %s", (t4,))[0][0]} == {at4})
+    t5 = moi()
+    rows_all = c.get("/xuat.json", params={"round_id": re_}, headers=h).json()["rows"]
+    check("B50b xuat.json bai chua nop -> submitted_at null",
+          any(x["submitted_at"] is None and x["question_id"] is None for x in rows_all))
+
+    # ---- vong dong -> 403, khong nop
+    db.dong_vong(re_, conn)
+    r = nop(t5)
+    check("B50b nop vong da dong -> 403, van NULL (%s)" % r.status_code, r.status_code == 403 and o_nop(t5) is None)
+    check("B50b nop lai bai da nop khi vong dong -> 403", nop(t4).status_code == 403)
 
 
 def _b49b(c, conn, dsn, data, h, ka, kb, kc, ra, rb, rc, tp, q1):

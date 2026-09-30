@@ -99,21 +99,66 @@ function ManSanPham({ dm, lang, t, onChon }) {
   )
 }
 
-function ManHoSo({ dm, lang, t, onBatDau, dangGui, loi }) {
-  const [name, setName] = useState('')
-  const [jobTitle, setJobTitle] = useState('')
-  const [level, setLevel] = useState('')
-  // B49b: mot hoac ca hai nha may; thu tu theo danh-muc de gui dung thu tu server luu
-  const [factories, setFactories] = useState([])
-  const thuTuNhaMay = dm.factories.map((x) => x.id)
-  const du = name.trim() && jobTitle && level && factories.length >= 1
+// B50b (§10.1): meta.intro la chuoi co '## ', '- ', dong trong, '**' -> dung phan tu React tu L.phanTichGioiThieu
+function NoiDungGioiThieu({ text }) {
+  return L.phanTichGioiThieu(text).map((k, i) => {
+    if (k.loai === 'tieu_de') return <h3 key={i} className="ks-gt-muc"><ChuDam text={k.chu} /></h3>
+    if (k.loai === 'ds') {
+      return (
+        <ul key={i} className="ks-gt-ds">
+          {k.muc.map((m, j) => <li key={j}><ChuDam text={m} /></li>)}
+        </ul>
+      )
+    }
+    return <p key={i} className="ks-gt-doan"><ChuDam text={k.chu} /></p>
+  })
+}
+
+const KHOI_GT = [['A', 'khoi_a'], ['B', 'khoi_b'], ['C', 'khoi_c'], ['D', 'khoi_d']]
+
+function ManGioiThieu({ dm, lang, t, onBatDau }) {
+  const tieuDe = useRef(null)
+  useEffect(() => {
+    if (tieuDe.current) tieuDe.current.focus({ preventScroll: true })
+  }, [])
   const gioiThieu = String((dm.intro && (dm.intro[lang] || dm.intro.vi)) || t('gioi_thieu'))
   return (
+    <section className="ks-the ks-gt">
+      <p className="ks-muc">{t('gt_nhan')}</p>
+      <h2 className="ks-gt-tieude" tabIndex={-1} ref={tieuDe}>{t('tieu_de')}</h2>
+      <div className="ks-gt-phan">
+        <p className="ks-gt-phan-nhan">{t('gt_bon_phan')}</p>
+        <ol className="ks-gt-chip">
+          {KHOI_GT.map(([id, ten]) => (
+            <li key={id}><b>{id}</b><span>{t(ten)}</span></li>
+          ))}
+        </ol>
+      </div>
+      <div className="ks-gt-than">
+        <NoiDungGioiThieu text={gioiThieu} />
+      </div>
+      <div className="ks-hanhdong">
+        <span />
+        <button type="button" className="ks-nut ks-chinh" onClick={onBatDau}>{t('bat_dau')}</button>
+      </div>
+    </section>
+  )
+}
+
+// giu = ref o App: sang man Gioi thieu roi quay lai khong mat thong tin da nhap
+function ManHoSo({ dm, lang, t, onBatDau, onXemGioiThieu, giu, dangGui, loi }) {
+  const [name, setName] = useState(giu.current.name)
+  const [jobTitle, setJobTitle] = useState(giu.current.jobTitle)
+  const [level, setLevel] = useState(giu.current.level)
+  // B49b: mot hoac ca hai nha may; thu tu theo danh-muc de gui dung thu tu server luu
+  const [factories, setFactories] = useState(giu.current.factories)
+  useEffect(() => {
+    giu.current = { name, jobTitle, level, factories }
+  }, [giu, name, jobTitle, level, factories])
+  const thuTuNhaMay = dm.factories.map((x) => x.id)
+  const du = name.trim() && jobTitle && level && factories.length >= 1
+  return (
     <>
-      <section className="ks-gioithieu">
-        <h2>{t('tieu_de')}</h2>
-        {gioiThieu.split(/\n+/).filter(Boolean).map((d, i) => <p key={i}><ChuDam text={d} /></p>)}
-      </section>
       <form
         className="ks-the"
         onSubmit={(e) => {
@@ -121,7 +166,10 @@ function ManHoSo({ dm, lang, t, onBatDau, dangGui, loi }) {
           if (du && !dangGui) onBatDau({ name: name.trim(), job_title: jobTitle, level, factories })
         }}
       >
-        <h3 className="ks-muc">{t('ho_so')}</h3>
+        <div className="ks-hoso-dau">
+          <h3 className="ks-muc">{t('ho_so')}</h3>
+          <button type="button" className="ks-nut-chu" onClick={onXemGioiThieu}>{t('xem_gioi_thieu')}</button>
+        </div>
         <label className="ks-nhan" htmlFor="ks-ten">{t('ho_ten')}</label>
         <input id="ks-ten" className="ks-o" value={name} maxLength={200} autoComplete="name"
           placeholder={t('ho_ten_goi_y')} onChange={(e) => setName(e.target.value)} />
@@ -163,7 +211,7 @@ function macDinhNhap(q, dapAn) {
 }
 
 // key = step.key o noi goi -> doi cau thi nhap lai tu dau (khong keo lua chon cau truoc sang)
-function ManCau({ step, questions, answers, khoi, soTrongKhoi, tongKhoi, t, onTraLoi, onQuayLai }) {
+function ManCau({ step, questions, answers, khoi, soTrongKhoi, tongKhoi, t, onTraLoi, onTiep, onQuayLai }) {
   const q = step.q
   const dapAn = answers[step.key]
   const [nhap, setNhap] = useState(() => macDinhNhap(q, dapAn))
@@ -304,9 +352,71 @@ function ManCau({ step, questions, answers, khoi, soTrongKhoi, tongKhoi, t, onTr
       </article>
       <div className="ks-hanhdong">
         {onQuayLai ? <button type="button" className="ks-nut ks-phu" onClick={onQuayLai}>{t('quay_lai')}</button> : <span />}
+        {/* B50b: cau tu sang da co dap an (xem lai) -> nut Tiep chi di tiep, khong gui lai; truoc day khong co nut
+            nao nen nguoi xem lai ket o moi cau choice / scale (A3, A5, A6...) tru khi cham lai */}
         {!tuSang && <button type="submit" className="ks-nut ks-chinh" disabled={!hopLe}>{nutTiep}</button>}
+        {tuSang && L.coNutTiep(q, dapAn) && (
+          <button type="button" className="ks-nut ks-chinh" onClick={onTiep}>{t('tiep')}</button>
+        )}
       </div>
     </form>
+  )
+}
+
+// B50b (§10.3): man xac nhan gui — bang A-D, cau bat buoc con thieu (cham de nhay toi), Xem lai / Gui khao sat
+function ManXacNhan({ steps, answers, bo, t, onNhay, onXemLai, onGui, dangNop, loiNop }) {
+  const tieuDe = useRef(null)
+  useEffect(() => {
+    if (tieuDe.current) tieuDe.current.focus({ preventScroll: true })
+  }, [])
+  const bang = L.tomTatGui(steps, answers, bo.blocks)
+  const thieu = L.thieuBatBuoc(steps, answers)
+  return (
+    <section className="ks-the ks-xacnhan">
+      <h2 className="ks-cau" tabIndex={-1} ref={tieuDe}>{t('gui_tieu_de')}</h2>
+      <p className="ks-goiy">{t('gui_goi_y')}</p>
+      <table className="ks-bang">
+        <thead>
+          <tr><th scope="col">{t('gui_phan')}</th><th scope="col">{t('gui_da_tra_loi')}</th></tr>
+        </thead>
+        <tbody>
+          {bang.map((k) => (
+            <tr key={k.id} className={k.xong === k.tong ? 'ks-du' : ''}>
+              <th scope="row"><b>{k.id}</b> {k.label}</th>
+              <td>{k.xong}/{k.tong}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {thieu.length > 0 ? (
+        <div className="ks-thieu">
+          <p className="ks-thieu-nhan">{t('gui_thieu', { n: thieu.length })}</p>
+          <ul>
+            {thieu.map((x) => {
+              const so = steps.slice(0, x.viTri + 1).filter((s) => s.q.block === x.q.block).length
+              const nhanItem = x.item ? L.nhanMuc(bo.questions, x.q, x.item) : ''
+              return (
+                <li key={x.key}>
+                  <button type="button" className="ks-thieu-nut" onClick={() => onNhay(x.viTri)}>
+                    <span className="ks-ma">{x.q.block} · {so}</span>
+                    <span className="ks-thieu-chu"><ChuDam text={L.thayItem(x.q.text, nhanItem)} /></span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ) : (
+        <p className="ks-tongket">{t('gui_du')}</p>
+      )}
+      {loiNop && <p className="ks-loi" role="alert">{t(loiNop.khoa, { n: loiNop.n })}</p>}
+      <div className="ks-hanhdong">
+        <button type="button" className="ks-nut ks-phu" onClick={onXemLai}>{t('sua_lai')}</button>
+        <button type="button" className="ks-nut ks-chinh" onClick={onGui} disabled={dangNop}>
+          {dangNop ? t('dang_gui') : t('gui_nut')}
+        </button>
+      </div>
+    </section>
   )
 }
 
@@ -338,6 +448,15 @@ export default function App() {
   const [loiLuu, setLoiLuu] = useState('')
   const [dangGui, setDangGui] = useState(false)
   const [boNhoDay, setBoNhoDay] = useState(false)
+  // B50b: null = chua nop; chuoi = da nop (submitted_at iso, '' khi chua biet gio)
+  const [daNop, setDaNop] = useState(null)
+  const [soDaTraLoi, setSoDaTraLoi] = useState(0)
+  const [dangNop, setDangNop] = useState(false)
+  const [loiNop, setLoiNop] = useState(null)
+  const nhapHoSo = useRef({ name: '', jobTitle: '', level: '', factories: [] })
+  // token cho viec chay trong chuoi luu (409 -> doc gio nop), khong doc closure cu
+  const tokenHienTai = useRef('')
+  const klHienTai = useRef('')
   const chuoi = useRef(Promise.resolve())
   // Ban moi nhat cua (answers, steps, viTri) — ham async (doi ngon ngu) doc o day sau await, khong doc closure cu:
   // tra loi cau rank trong luc dang tai lai cau hoi khong duoc bi ghi de bang buoc cu (cau lap ket o buoc cho)
@@ -388,12 +507,40 @@ export default function App() {
     const st = L.moRong(r.data.questions, ans)
     const i = L.cauChuaTraLoi(st, ans)
     setToken(tok)
+    tokenHienTai.current = tok
     setHoSo(hs)
     setBo(r.data)
     conCua.current = L.phuThuoc(r.data.questions)
     datBuoc({ answers: ans, steps: st, viTri: i })
-    setMan(i >= st.length ? 'xong' : 'cau')
+    // da tra loi het nhung chua nop -> man xac nhan gui (khong con man "xong" truoc khi nop)
+    setMan(i >= st.length ? 'xac-nhan' : 'cau')
   }, [taiCauHoi, datBuoc])
+
+  // Da nop (POST /nop xong, hoac server tra 409 / GET /tra-loi co submitted_at): hang doi con lai chi nhan 409 -> bo;
+  // giu phien de mo lai link thay man Cam on
+  // doc khoa luu qua ref (khong phu thuoc kl): khoiDong goi ham nay ngay sau setKl, va khoiDong khong duoc doi theo
+  // kl (useEffect [khoiDong] se tai lai trang)
+  const xongNop = useCallback((sa, n) => {
+    try {
+      if (klHienTai.current) L.boHangDoi(store, klHienTai.current)
+    } catch {
+      // khong ghi duoc localStorage: vo hai, hang doi gui lai chi nhan 409
+    }
+    setChoGui(0)
+    setLoiLuu('')
+    setLoiNop(null)
+    setDaNop(sa || '')
+    const cur = moiNhat.current
+    setSoDaTraLoi(Number.isInteger(n) ? n : L.demDaTraLoi(cur.steps, cur.answers))
+    setMan('cam-on')
+  }, [])
+
+  // POST /tra-loi -> 409: bai da nop (tab khac / may khac) -> hoi gio nop roi sang man Cam on
+  const daNopTuServer = useCallback(async () => {
+    const b = await goi(`tra-loi?token=${enc(tokenHienTai.current)}`)
+    const d = b.ok && b.data ? b.data : null
+    xongNop(d && d.submitted_at, d && Array.isArray(d.answers) ? d.answers.length : undefined)
+  }, [xongNop])
 
   const khoiDong = useCallback(async () => {
     setMan('tai')
@@ -415,10 +562,18 @@ export default function App() {
       baoLoi(e)
     }
     setKl(khoa)
+    klHienTai.current = khoa
     setChoGui(L.docHangDoi(store, khoa).length)
     const p = L.docPhien(store, khoa)
     if (p) {
       const b = await goi(`tra-loi?token=${enc(p.token)}`)
+      if (b.ok && L.manMoDau(r.data, b.data) === 'cam-on') {
+        // mo lai link sau khi nop: man Cam on "da gui luc ...", khong cho sua
+        tokenHienTai.current = p.token
+        if (L.LANGS.includes(p.lang)) setLang(p.lang)
+        xongNop(b.data.submitted_at, Array.isArray(b.data.answers) ? b.data.answers.length : 0)
+        return
+      }
       if (b.ok) {
         // ban server cu chi co factory chuoi -> tach lai thanh list
         const fs = Array.isArray(b.data.factories) ? b.data.factories : String(b.data.factory || '').split(',').filter(Boolean)
@@ -440,9 +595,9 @@ export default function App() {
         return
       }
     }
-    // >= 2 san pham active (product_default null): chon san pham truoc ho so
-    setMan(L.canChonSanPham(r.data) ? 'san-pham' : 'ho-so')
-  }, [k, kq, vaoKhaoSat, baoLoi])
+    // bai moi: (chon san pham neu >= 2 active) -> Gioi thieu -> Ho so
+    setMan(L.manMoDau(r.data, null))
+  }, [k, kq, vaoKhaoSat, baoLoi, xongNop])
 
   useEffect(() => {
     khoiDong()
@@ -452,8 +607,9 @@ export default function App() {
     if (!kl || !L.docHangDoi(store, kl).length) return
     const r = await L.guiHangDoi(store, kl, guiTraLoi)
     setChoGui(r.con)
-    if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
-  }), [kl, noiChuoi])
+    if (r.boQua.some(L.laDaNop)) await daNopTuServer()
+    else if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
+  }), [kl, noiChuoi, daNopTuServer])
 
   useEffect(() => {
     // mo lai trang khi con cau chua gui: gui ngay, khong doi 15 s
@@ -476,17 +632,21 @@ export default function App() {
       L.themHangDoi(store, kl, body, conCua.current)
       const r = await L.guiHangDoi(store, kl, guiTraLoi)
       setChoGui(r.con)
-      if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
+      if (r.boQua.some(L.laDaNop)) await daNopTuServer()
+      else if (r.boQua.length) setLoiLuu(L.khoaLoi(r.boQua[0], 'loi_luu'))
       return
     }
     const r = await guiTraLoi(body)
     if (r.ok) return
-    if (L.nenGuiLai(r)) {
+    if (L.laDaNop(r)) {
+      // §10.2: bai da nop khong sua duoc -> coi nhu da nop, sang man Cam on
+      await daNopTuServer()
+    } else if (L.nenGuiLai(r)) {
       setChoGui(L.themHangDoi(store, kl, body, conCua.current))
     } else {
       setLoiLuu(L.khoaLoi(r, 'loi_luu'))
     }
-  }), [kl, noiChuoi])
+  }), [kl, noiChuoi, daNopTuServer])
 
   const batDau = async (hs) => {
     setDangGui(true)
@@ -538,13 +698,51 @@ export default function App() {
     const next = i >= 0 ? i + 1 : cur.viTri + 1
     datBuoc({ answers: r.answers, steps: st, viTri: next })
     luu(body)
-    if (next >= st.length) setMan('xong')
+    if (next >= st.length) setMan('xac-nhan')
+    window.scrollTo(0, 0)
+  }
+
+  // Nut Tiep cua cau tu sang da co dap an: chi di tiep, khong gui lai (L.buocSau)
+  const diTiep = () => {
+    const b = L.buocSau(moiNhat.current.steps, moiNhat.current.viTri)
+    datBuoc({ viTri: b.viTri })
+    setMan(b.man)
     window.scrollTo(0, 0)
   }
 
   const quayLai = () => {
-    datBuoc({ viTri: Math.max(0, moiNhat.current.viTri - 1) })
+    const i = L.buocTruoc(moiNhat.current.viTri)
+    if (i === null) return
+    datBuoc({ viTri: i })
     window.scrollTo(0, 0)
+  }
+
+  const denCau = (i) => {
+    datBuoc({ viTri: i })
+    setLoiNop(null)
+    setMan('cau')
+    window.scrollTo(0, 0)
+  }
+
+  // §10.3: Gui — noi vao chuoi luu (doi moi lan luu dang chay), xa hang doi; con cau chua gui -> bao, khong goi /nop
+  const nop = async () => {
+    if (dangNop) return
+    setDangNop(true)
+    setLoiNop(null)
+    let kq = null
+    await noiChuoi(async () => {
+      kq = await L.nopBai(store, kl, guiTraLoi, () => goi('nop', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+      }))
+      setChoGui(L.docHangDoi(store, kl).length)
+    })
+    setDangNop(false)
+    if (!kq) setLoiNop({ khoa: 'loi_nop' })
+    else if (kq.chuaGui) setLoiNop({ khoa: 'chua_gui_duoc', n: kq.chuaGui })
+    else if (kq.loi) setLoiNop({ khoa: kq.loi })
+    else if (kq.submitted_at) xongNop(kq.submitted_at)
+    // 409 trong hang doi: server da co bai nop nhung chua biet gio -> hoi lai
+    else await daNopTuServer()
   }
 
   const doiNgonNgu = async (lg) => {
@@ -584,22 +782,29 @@ export default function App() {
       </section>
     )
   } else if (man === 'san-pham') {
-    than = <ManSanPham dm={dm} lang={lang} t={t} onChon={(sp) => { setSanPham(sp); setMan('ho-so') }} />
+    than = <ManSanPham dm={dm} lang={lang} t={t} onChon={(sp) => { setSanPham(sp); setMan('gioi-thieu') }} />
+  } else if (man === 'gioi-thieu') {
+    than = <ManGioiThieu dm={dm} lang={lang} t={t} onBatDau={() => { setMan('ho-so'); window.scrollTo(0, 0) }} />
   } else if (man === 'ho-so') {
-    than = <ManHoSo dm={dm} lang={lang} t={t} onBatDau={batDau} dangGui={dangGui} loi={loi} />
-  } else if (man === 'xong') {
+    than = (
+      <ManHoSo dm={dm} lang={lang} t={t} onBatDau={batDau} giu={nhapHoSo} dangGui={dangGui} loi={loi}
+        onXemGioiThieu={() => { setMan('gioi-thieu'); window.scrollTo(0, 0) }} />
+    )
+  } else if (man === 'xac-nhan') {
+    than = (
+      <ManXacNhan steps={steps} answers={answers} bo={bo} t={t} onNhay={denCau} onXemLai={() => denCau(0)}
+        onGui={nop} dangNop={dangNop} loiNop={loiNop} />
+    )
+  } else if (man === 'cam-on') {
+    // §10.3: da nop -> khong con nut sua
+    const gio = L.gioNop(daNop, lang)
     than = (
       <section className="ks-the ks-xong">
         <span className="ks-tich" aria-hidden="true" />
         <h2 className="ks-cau">{t('cam_on_tieu_de')}</h2>
         <p>{t('cam_on')}</p>
-        <p className="ks-tongket">{t('da_tra_loi', { n: L.demDaTraLoi(steps, answers) })}</p>
-        <div className="ks-hanhdong">
-          <button type="button" className="ks-nut ks-phu" onClick={() => { datBuoc({ viTri: 0 }); setMan('cau') }}>
-            {t('sua_lai')}
-          </button>
-          <span />
-        </div>
+        <p className="ks-tongket">{t('da_tra_loi', { n: soDaTraLoi })}</p>
+        <p className="ks-goiy">{gio ? t('da_gui_luc', { t: gio }) : t('da_nop')}</p>
       </section>
     )
   } else {
@@ -611,7 +816,7 @@ export default function App() {
       <>
         <TienDo steps={steps} answers={answers} bo={bo} viTri={viTri} choGui={choGui} t={t} />
         <ManCau key={s.key} step={s} questions={bo.questions} answers={answers} khoi={khoi} soTrongKhoi={soTrongKhoi} tongKhoi={tongKhoi}
-          t={t} onTraLoi={traLoi} onQuayLai={viTri > 0 ? quayLai : null} />
+          t={t} onTraLoi={traLoi} onTiep={diTiep} onQuayLai={L.buocTruoc(viTri) !== null ? quayLai : null} />
       </>
     )
   }

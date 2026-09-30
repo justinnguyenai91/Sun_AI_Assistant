@@ -369,19 +369,19 @@ textarea {
   margin: 0;
 }
 
-/* ------------------------------------------------------------------ man dau */
-.ks-gioithieu {
-  margin: 4px 0 16px;
+/* ------------------------------------------------------------------ man gioi thieu (B50b §10.1) */
+.ks-gt {
+  gap: 14px;
 }
 
-.ks-gioithieu h2 {
-  margin: 0 0 8px;
+.ks-gt-tieude {
+  margin: -6px 0 0;
   font-size: 24px;
   line-height: 1.3;
   color: var(--ks-navy);
 }
 
-.ks-gioithieu h2::after {
+.ks-gt-tieude::after {
   content: "";
   display: block;
   width: 36px;
@@ -390,9 +390,208 @@ textarea {
   background: var(--ks-nhan);
 }
 
-.ks-gioithieu p {
-  margin: 0 0 6px;
+.ks-gt-phan {
+  padding: 12px;
+  border: 1px solid var(--ks-vien);
+  border-radius: 8px;
+  background: var(--ks-nen);
+}
+
+.ks-gt-phan-nhan {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ks-mo);
+}
+
+.ks-gt-chip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ks-gt-chip li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid var(--ks-vien-dam);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.ks-gt-chip b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ks-navy);
+  color: #fff;
+  font-size: 12px;
+}
+
+.ks-gt-than {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ks-gt-muc {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--ks-nhan);
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--ks-navy);
+}
+
+.ks-gt-doan {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.ks-gt-ds {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.ks-gt-ds li + li {
+  margin-top: 4px;
+}
+
+.ks-gt-ds li::marker {
+  color: var(--ks-nhan-dam);
+}
+
+.ks-gt strong {
+  color: var(--ks-navy);
+}
+
+/* ho so: tieu de + nut chu "Gioi thieu" cung hang */
+.ks-hoso-dau {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.ks-nut-chu {
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ks-nhan-dam);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ man xac nhan gui (B50b §10.3) */
+.ks-bang {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.ks-bang th,
+.ks-bang td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--ks-vien);
+  text-align: left;
+}
+
+.ks-bang thead th {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ks-mo);
+}
+
+.ks-bang td {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ks-bang thead th:last-child {
+  text-align: right;
+}
+
+.ks-bang tbody th {
+  font-weight: 500;
+}
+
+.ks-bang tbody th b {
+  display: inline-block;
+  min-width: 18px;
+  color: var(--ks-navy);
+}
+
+.ks-bang tr.ks-du td {
+  color: var(--ks-ok);
+}
+
+.ks-thieu {
+  padding: 12px;
+  border-left: 4px solid #e5a100;
+  border-radius: 6px;
+  background: var(--ks-canh-nhat);
+}
+
+.ks-thieu-nhan {
+  margin: 0 0 8px;
+  color: var(--ks-canh);
+  font-weight: 600;
+}
+
+.ks-thieu ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ks-thieu-nut {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--ks-vien-dam);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ks-thieu-nut:hover {
+  background: var(--ks-hover);
+}
+
+/* 360 px + chu Han / Anh dai: hai nut xuong hang thay vi tran */
+.ks-xacnhan .ks-hanhdong {
+  flex-wrap: wrap;
+}
+
+.ks-thieu-chu {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ks-muc {

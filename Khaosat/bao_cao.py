@@ -11,6 +11,8 @@ Ten file = round_name neu khop [a-z0-9-]+, khong thi vong-<round_id>. Khaosat/ke
 trich dan chu tu do cua nguoi tra loi (da che) -> khong commit.
 
 Luat (ghi ca vao dau file bao cao):
+  - B50b: dong dau "Da nop: n / Chua nop: m" theo cot submitted_at (file xuat cu khong co cot -> "khong ro").
+    Muc 2 "Moc & chi so" tinh tren MOI bai co cau tra loi (ca bai chua nop), ghi ro so bai va so da nop.
   - v2 (B50): muc 2 "Moc & chi so" theo §6 docs/khao-sat-v2.md — M0 (trung vi / trung binh khoi A), chi phi phut/thang
     tung cau nghiep vu = B3.value x B4.value, diem xep hang 3/2/1 (B2, C1), chi tieu C2/C3 dat >= 80% nguoi, tiem nang
     tiet kiem A1 x 22 x C4, D1..D3. Lua chon nhom tinh bang option.value trong YAML.
@@ -312,13 +314,16 @@ def tao_bao_cao(rows, data, doc, luc=None):
     tra = defaultdict(dict)  # rid -> {(qid, item): (value_num, value_text)}
     vong = OrderedDict()
     san_pham = Counter()
+    # file xuat truoc B50b khong co cot submitted_at -> khong biet ai da nop; khong dem la "chua nop" (sai)
+    co_cot_nop = any("submitted_at" in r for r in rows)
     for r in rows:
         rid = r.get("respondent_id")
         vong.setdefault(r.get("round_id"), r.get("round_name"))
         if rid not in nguoi:
             fs = [f for f in str(r.get("factory") or "").split(db.FACTORY_SEP) if f]
             # file xuat truoc B50 khong co cot product: bai do la chat_ai (mac dinh cua cot moi)
-            nguoi[rid] = {"job_title": r.get("job_title"), "level": r.get("level"), "factories": fs}
+            nguoi[rid] = {"job_title": r.get("job_title"), "level": r.get("level"), "factories": fs,
+                          "nop": bool(r.get("submitted_at"))}
             san_pham[str(r.get("product") or "chat_ai")] += 1
         qid = r.get("question_id")
         if qid is None:
@@ -408,6 +413,12 @@ def tao_bao_cao(rows, data, doc, luc=None):
     ten_vong = ", ".join("%s (id %s)" % (_o(che(str(v))), k) for k, v in vong.items()) or "(không có dòng nào)"
     L.append("# Báo cáo khảo sát — %s" % ten_vong)
     L.append("")
+    da_nop = sum(1 for p in nguoi.values() if p["nop"])
+    if co_cot_nop:
+        L.append("- Đã nộp: **%d** / Chưa nộp: **%d** (chưa nộp = đã vào nhưng chưa bấm Gửi, kể cả bài chưa trả lời"
+                 " câu nào)" % (da_nop, len(nguoi) - da_nop))
+    else:
+        L.append("- Đã nộp: **không rõ** — file xuất trước B50b, chưa có cột submitted_at (%d bài)" % len(nguoi))
     L.append("- Xuất lúc: %s (giờ VN, GMT+7)" % luc.astimezone(GIO_VN).strftime("%d/%m/%Y %H:%M"))
     if len(vong) > 1:
         L.append("- **Cảnh báo:** file gồm %d vòng — số dưới đây là gộp các vòng." % len(vong))
@@ -461,6 +472,12 @@ def tao_bao_cao(rows, data, doc, luc=None):
 
     # ---- 2. moc & chi so
     L += ["", "## 2. Mốc & chỉ số", ""]
+    # Tinh tren moi bai co cau tra loi, khong chi bai da nop: nguoi quen bam Gui van cho so lieu that; loc theo nop
+    # se lam mat mau nho ma khong ai thay
+    nop_co_cau = sum(1 for rid in co_cau if nguoi[rid]["nop"])
+    L.append("Tính trên **mọi** bài có câu trả lời (đã nộp và chưa nộp): **%d** bài, trong đó %s đã nộp."
+             % (len(co_cau), ("**%d**" % nop_co_cau) if co_cot_nop else "không rõ bao nhiêu"))
+    L.append("")
     _m0(L, bo, gt, nguoi, vai_tro, vt)
     chi_phi = _chi_phi(bo, gt, lap, set(nguoi))
     _bang_chi_phi(L, bo, doc, chi_phi)

@@ -37,6 +37,9 @@ ITEMS_FOR = ("role",)
 FIXED = "fixed"
 # Mau cau lap lai: hoi lai cau nay cho tung muc; giao dien thay {item} bang nhan muc dang hoi
 ITEM_MARK = "{item}"
+# meta.intro (§10.1): Sun la gi / de lam gi / cach lam / du lieu dung the nao
+INTRO_TIEU_DE = "## "
+INTRO_SO_PHAN = 4
 
 _CODE_RX = re.compile(r"^\| ([A-Z]{2}-\d{2}) \|", re.M)
 _ITEM_RX = re.compile(r"[A-Z]{2}-\d{2}")
@@ -328,8 +331,9 @@ def _v_meta(meta, ctx, loi):
             loi.append("meta.products %s: active phai la true/false (%r)" % (p.get("id"), p.get("active")))
     if ctx["products"] and not any(isinstance(p, dict) and p.get("active") is True for p in meta["products"]):
         loi.append("meta.products: khong co san pham nao active")
-    # Man dau giao dien: 2 cau gioi thieu, du 3 ngon ngu
+    # Man gioi thieu (§10.1): du 3 ngon ngu, moi ban du 4 phan
     _check_langs(meta.get("intro"), "meta.intro", loi)
+    _check_intro(meta.get("intro"), loi)
     ctx["levels"] = _check_labels(meta.get("levels"), "levels", loi)
     _check_labels(meta.get("factories"), "factories", loi)
     for f in _list(meta.get("factories")):
@@ -354,6 +358,21 @@ def _v_meta(meta, ctx, loi):
         elif not isinstance(spec, dict) or not _so_duong(spec.get("seconds")):
             loi.append("meta.answer_types.%s: seconds phai la so nguyen > 0" % t)
     _an_toan(loi, "meta.role_items", _v_role_items, meta.get("role_items"), ctx, loi)
+
+
+def _check_intro(intro, loi):
+    """Chu SP sua tay: mat mot phan (vd xoa nham "## Du lieu dung the nao") thi nguoi tra loi khong con biet bai
+    khong an danh / khong dung de danh gia -> chan. "**" le -> giao dien in nguyen dau sao ra man hinh."""
+    for lang in LANGS:
+        v = _dict(intro).get(lang)
+        if not isinstance(v, str):
+            continue  # _check_langs da bao
+        tieu_de = [x for x in v.splitlines() if x.startswith(INTRO_TIEU_DE)]
+        if len(tieu_de) < INTRO_SO_PHAN:
+            loi.append("meta.intro '%s': can du %d tieu de '## ' (co %d)" % (lang, INTRO_SO_PHAN, len(tieu_de)))
+        for i, dong in enumerate(v.splitlines(), 1):
+            if dong.count("**") % 2:
+                loi.append("meta.intro '%s' dong %d: '**' le (thieu dau dong dam)" % (lang, i))
 
 
 def _v_role_items(ri, ctx, loi):
