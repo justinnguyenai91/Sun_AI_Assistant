@@ -174,6 +174,7 @@ UNIT = [
     ("Backend đọc kho: tồn chốt kỳ INVENTORY đã đóng (B10a)", ["tests/test_dw_reader_backend.py"], "docker"),
     # vai giay, Python thuan (asyncpg/MES gia): tester B10a — mat khau chua '@', loc line+NCC, ky thieu gio
     ("Backend đọc kho — kiểm thử phá (B10a)", ["tests/test_dw_reader_pha.py"], ""),
+    ("Backend đọc kho — kiểm thử phá vòng 2 (che DSN, so đường API cũ)", ["tests/test_dw_reader_pha2.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
