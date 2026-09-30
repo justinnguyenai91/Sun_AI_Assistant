@@ -322,14 +322,11 @@ class SupplyService:
 
         Nguoi dung noi ro "tren line" hoac "nha cung cap" thi chi giu nguon do.
         """
-        import re as _re
-
         wh = self._stock_by_material(wh_rows)
         line = self._stock_by_material(line_rows)
         sup = self._stock_by_material(sup_rows)
         names = self._material_names(wh_rows, line_rows, sup_rows)
-        only_line = bool(_re.search(r"(tr[êe]n\s*line|t[ồo]n\s*line|line\s*stock)", raw))
-        only_sup = bool(_re.search(r"(nh[àa]\s*cung\s*c[ấa]p|\bncc\b|supplier)", raw))
+        only_line, only_sup = self._stock_only(raw)
         mats = set(wh) | set(line) | set(sup)
         rows = []
         for m in mats:
@@ -352,6 +349,89 @@ class SupplyService:
         key = "Tồn tại nhà máy" if not (only_line or only_sup) else ("Tồn trên line" if only_line else "Tồn ở NCC")
         rows.sort(key=lambda r: -(r.get(key) or 0))
         logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
+        return rows
+
+    @staticmethod
+    def _stock_only(raw: str) -> Tuple[bool, bool]:
+        """(chi hoi ton tren line, chi hoi ton o NCC) theo loi nguoi dung."""
+        import re as _re
+
+        only_line = bool(_re.search(r"(tr[êe]n\s*line|t[ồo]n\s*line|line\s*stock)", raw))
+        only_sup = bool(_re.search(r"(nh[àa]\s*cung\s*c[ấa]p|\bncc\b|supplier)", raw))
+        return only_line, only_sup
+
+    def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str) -> List[Dict[str, Any]]:
+        """Ton chot ky tu kho: mot dong = vat tu x don vi, moi scope mot cot.
+
+        KHONG co cot "Tồn tại nhà máy": do la cong kho + line (khac scope), luat kho cam (kho-du-lieu-MES.md).
+        Vat tu ghi hai don vi -> hai dong, khong cong kg voi cai."""
+        col = {"warehouse": "Tồn kho", "line": "Tồn trên line", "supplier": "Tồn ở NCC"}
+        only_line, only_sup = self._stock_only(raw)
+        grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for r in dw_rows:
+            c = col.get(r["scope"])
+            if not c or not r["material_code"]:
+                continue
+            key = (r["material_code"], r["unit"])
+            row = grouped.get(key)
+            if row is None:
+                row = grouped[key] = {"Mã vật tư": key[0], "Tên vật tư": r["material_name"], "Đơn vị": key[1],
+                                      "Tồn kho": 0.0, "Tồn trên line": 0.0, "Tồn ở NCC": 0.0}
+            if not row["Tên vật tư"] and r["material_name"]:
+                row["Tên vật tư"] = r["material_name"]
+            # (vat tu, scope, don vi) la khoa cua cau SQL -> moi o chi nhan mot dong; cong phong khi kho tra trung
+            row[c] = round(row[c] + r["closing_qty"], 2)
+        rows = []
+        for row in grouped.values():
+            if only_line and not row["Tồn trên line"]:
+                continue
+            if only_sup and not row["Tồn ở NCC"]:
+                continue
+            if only_sup:
+                row.pop("Tồn kho")
+                row.pop("Tồn trên line")
+            if only_line:
+                row.pop("Tồn ở NCC")
+            row["factoryCode"] = factory
+            rows.append(row)
+        keys = ("Tồn trên line",) if only_line else (("Tồn ở NCC",) if only_sup else ("Tồn kho", "Tồn trên line"))
+        rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["Mã vật tư"], r["Đơn vị"]))
+        return rows
+
+    async def _stock_from_dw(self, plan: Dict[str, Any], factory: str, month: str,
+                             raw: str) -> Optional[List[Dict[str, Any]]]:
+        """B10a: ton cua ky INVENTORY DA DONG doc tu kho (closing_qty). None = khong du dieu kien / loi -> goi API.
+
+        Chi khi request co token MES cua nguoi dung (chu SP 30/09): token la bang chung nguoi hoi co quyen xem
+        MES; request khong token (eval, goi noi bo) giu duong API nhu cu."""
+        from app.adapters import dw_reader
+
+        auth = plan.get("auth") or {}
+        token = str(auth.get("mes_token") or auth.get("token") or "").strip() if isinstance(auth, dict) else ""
+        if not dw_reader.enabled() or not token or factory not in ("FAC01", "DJVN1"):
+            return None
+        try:
+            period = await dw_reader.closed_period(factory, month)
+            if period is None:
+                return None  # ky mo / chua co trong kho: so dang chay phai lay tu API
+            got = await dw_reader.stock_month(factory, month)
+        except dw_reader.DwUnavailable as e:
+            logger.warning("[DW] fallback %s", e)
+            return None
+        if not got["rows"]:
+            logger.warning("[DW] fallback kho khong co dong ton %s %s", factory, month)
+            return None
+        rows = self._view_stock_dw(got["rows"], factory, raw)
+        start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
+        snap = got["snapshot"]
+        data_notes.mark_note(
+            "Tồn kho tháng %s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %s đến %s (giờ VN); "
+            "tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho, bản sao %s."
+            % (month, start, end, snap or "không rõ ngày"),
+            "Stock for %s is the period-closing figure (closing_qty) of the closed inventory period, %s to %s "
+            "(Vietnam time); split by unit, warehouse / line / supplier not added together. Source: data "
+            "warehouse, copy of %s." % (month, start, end, snap or "unknown date"))
+        logger.info("[DW] ton chot ky %s %s: %d dong (ban sao %s)", factory, month, len(rows), snap or "?")
         return rows
 
     def _view_demand(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -403,6 +483,9 @@ class SupplyService:
         # Truoc day cau nay khong khop loai du lieu nao va bi mac dinh thanh SAN
         # LUONG -> nguoi hoi ton kho nhan ve bang san xuat.
         if str((plan.get("fixed_params") or {}).get("view") or "") == "stock":
+            dw_rows = await self._stock_from_dw(plan, factory, month, raw)
+            if dw_rows is not None:
+                return dw_rows
             wh_rows, line_rows, sup_rows = await asyncio.gather(
                 self._fetch(factory, "/stock-closing-report/search", {**common, "month": month}),
                 self._fetch(factory, "/line-stock-report/search", {**common, "month": month, "searchType": "line"}),
