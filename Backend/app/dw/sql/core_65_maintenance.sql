@@ -27,6 +27,8 @@
 -- KHONG lay: tep dinh kem (attached_file_pks, attached_file_pks_after, attached_document_pks), luong duyet noi
 -- bo, phong ban (department_id), nguoi nhan thong bao cua lich (notice_pic), i_usr_log_* (danh tinh nguoi ghi).
 -- TMS co 25 nhom phieu giong het nhau (du 50 dong): giu so raw, --check chi dem.
+-- B40c (N8): line_id = id chuyen cua MAY (eql, noi theo (id, nha may)) — dau nguon canh may_bao_tri (core_98_kg_n6);
+-- NULL khi may khong gan chuyen / khong ra may. Cot o CUOI bang (them cot giua lam lech view / bang cu).
 CREATE TABLE mes_core_new.fact_maintenance AS
 SELECT :'factory'::text                AS factory,
        p.pm_result_id                  AS src_id,
@@ -48,7 +50,8 @@ SELECT :'factory'::text                AS factory,
        sc.pm_cycle,
        mes_core_new.clean_text(sc.pm_content) AS pm_content,
        p.i_maintenance_request_id      AS request_id,
-       p.i_state                       AS state
+       p.i_state                       AS state,
+       eql.line_id                     AS line_id
 FROM public.t_pm_result p
 LEFT JOIN public.t_maintenance_equipment me
        ON me.maintenance_equipment_id = p.maintenance_equipment_id AND me.i_factory_code = p.equipment_factory_code

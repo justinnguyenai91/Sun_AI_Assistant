@@ -634,7 +634,9 @@ KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_T
     # B40a (N5): xuat kho cho san xuat — PO / chuyen cua ke hoach xuat nhan vat tu (core_98_kg_n4.sql)
     + [("po", "po_nhan_vat_tu", "material"), ("line", "line_nhan_vat_tu", "material")]
     # B40b (N4 + N6): NCC giao / kiem nhap vat tu theo ngay (core_98_kg_n5.sql) — khong nut phieu
-    + [("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")])
+    + [("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")]
+    # B40c (N7 + N8): khieu nai doi tac -> vat tu, bao tri chuyen -> may (core_98_kg_n6.sql) — khong nut phieu
+    + [("partner", "khieu_nai", "material"), ("line", "may_bao_tri", "equipment")])
 # B36: loai moc thoi gian cua TUNG rel, khai tuong minh: rel moi trong KG_RELS ma quen khai -> --check SAI (khong duoc
 # lot khoi phep kiem ngay chi vi quen them ten). 'su_kien' = ngay cua su kien, bat buoc du first_date + last_date;
 # 'hieu_luc' = khoang hieu luc danh muc, first tu du lieu, last NULL = con hieu luc hoac xoa khong ro ngay.
@@ -644,7 +646,7 @@ KG_REL_TIME = {KG_TREE_REL: "hieu_luc", "bom_con": "hieu_luc", "po_tren_line": "
                "loi_hien_tuong": "su_kien", "loi_linh_kien": "su_kien", "may_dung": "su_kien",
                "may_dung_vi": "su_kien", "line_dung": "su_kien", "line_dung_vi": "su_kien",
                "po_nhan_vat_tu": "su_kien", "line_nhan_vat_tu": "su_kien", "ncc_giao_vat_tu": "su_kien",
-               "ncc_kiem_nhap": "su_kien"}
+               "ncc_kiem_nhap": "su_kien", "khieu_nai": "su_kien", "may_bao_tri": "su_kien"}
 # B39: bon rel dung may (core_98_kg_n3.sql). n_rows = so LAN DUNG, khong co cot phut: so phut doc tu fact_loss_time
 # (sum(minutes) FILTER is_valid, tach scope) — phut trong graph se bi cong lan qua duong di.
 KG_REL_LOSS = ("may_dung", "may_dung_vi", "line_dung", "line_dung_vi")
@@ -661,10 +663,12 @@ KG_LOSS_SCOPE = {"may_dung": "machine", "may_dung_vi": "machine", "line_dung": "
 KG_REL_MOVE = ("po_nhan_vat_tu", "line_nhan_vat_tu")
 # B40b: hai rel NCC -> vat tu (core_98_kg_n5.sql), cung KHONG ca nhu xuat kho (bang nhap / kiem khong ghi ca)
 KG_REL_RECEIPT = ("ncc_giao_vat_tu", "ncc_kiem_nhap")
+# B40c: khieu nai / bao tri (core_98_kg_n6.sql), moi dong fact la MOT phieu; bang phieu khong ghi ca nhu xuat kho
+KG_REL_CLAIM_MAINT = ("khieu_nai", "may_bao_tri")
 # Rel muc ngay KHONG co cot ca nao: shift NULL + shift_defaulted false la bat bien (_check_kg_daily)
-KG_REL_NO_SHIFT = KG_REL_MOVE + KG_REL_RECEIPT
+KG_REL_NO_SHIFT = KG_REL_MOVE + KG_REL_RECEIPT + KG_REL_CLAIM_MAINT
 KG_REL_DAILY = ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien") + KG_REL_LOSS + KG_REL_MOVE + \
-    KG_REL_RECEIPT
+    KG_REL_RECEIPT + KG_REL_CLAIM_MAINT
 # B39b: DON VI cua kg_edge.n_rows theo tung rel muc ngay — cho tool / LLM doc graph biet n_rows dem cai gi. Rel dung
 # may: n_rows la so LAN DUNG, khong phai thoi gian; cau "dung bao lau" phai lay sum(minutes) FILTER (WHERE is_valid) cua
 # fact_loss_time theo DUNG scope (machine / production khong bao gio cong chung), KHONG bao gio lay n_rows. Rel muc ngay
@@ -681,7 +685,12 @@ KG_REL_N_ROWS = {"po_quet_tram": "so luot quet", "po_co_loi": "so dong loi", "lo
                  # sum(ng_qty) cua fact_inspection — n_rows chi dem dong
                  "ncc_giao_vat_tu": "so dong nhap mua (GR) — so luong = sum(qty) cua fact_stock_move, KHONG lay n_rows",
                  "ncc_kiem_nhap": "so lan kiem — so luong = sum(qty) / sum(ng_qty) cua fact_inspection, KHONG lay "
-                                  "n_rows"}
+                                  "n_rows",
+                 # B40c: n_rows dem PHIEU. ng_qty ba source la ba don vi (vat tu / loi SX / hang khach tra) -> chi cong
+                 # trong MOT source (level cua canh), khong bao gio cong chung
+                 "khieu_nai": "so phieu khieu nai — so luong = sum(ng_qty) cua fact_quality_claim CUNG source (level), "
+                              "KHONG lay n_rows, khong cong giua source",
+                 "may_bao_tri": "so phieu bao tri dinh ky (fact_maintenance) — khong co so luong / thoi gian"}
 # B38: rel muc ngay ma ca DUOC NULL: loi ghi khong ca giu NULL (core_30 khong gom ve ca 1 nhu luot quet — NULL o loi la
 # thieu that, xem core_30) va shift_defaulted = false. Rel muc ngay ngoai tuple nay van bat buoc co ca.
 KG_REL_SHIFT_OPTIONAL = ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
@@ -690,7 +699,11 @@ KG_REL_SHIFT_OPTIONAL = ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
 KG_REL_LEVEL = {"po_co_loi": ("product", "part"), "loi_hien_tuong": ("product",), "loi_linh_kien": ("part",),
                 # B40b: level cua kiem nhap la MA qc_result MES giu nguyen (khong suy dat / khong dat — luat cho chu
                 # san pham); nghia khac han product/part cua rel loi, hai tap khong bao gio giao nhau (test kiem)
-                "ncc_kiem_nhap": ("D024001", "D024002", "D024003")}
+                "ncc_kiem_nhap": ("D024001", "D024002", "D024003"),
+                # B40c: khieu nai level = nguon phieu (ba don vi ng_qty khac nhau -> khong chung canh); bao tri level =
+                # MA app_status MES giu nguyen (SAVED / IN-APPROVAL / APPROVED / REJECTED — "da bao tri" chua chot)
+                "khieu_nai": ("iqc", "pqc", "market"),
+                "may_bao_tri": ("D018001", "D018002", "D018003", "D018004")}
 # B38: noi ghi loi cua mot dong fact_defect = tram, khong co tram thi cong doan, roi chuyen. Cot *_code khac NULL
 # nghia la core_30 noi duoc theo (id, nha may) -> nut ton tai; id tran co the tro dong nha may khac. {a} = bi danh.
 KG_DEFECT_PLACE_TYPE = ("CASE WHEN {a}.workstation_code IS NOT NULL THEN 'work_station' WHEN {a}.process_code IS NOT NULL "
@@ -727,6 +740,16 @@ _KG_RECEIPT_GR = ("{a}.kind = 'GR' AND {a}.move_type = 'purchase' AND {a}.date I
 _KG_RECEIPT_QC = ("{a}.inspect_kind = 'plan' AND {a}.move_type = 'purchase' AND {a}.date IS NOT NULL AND "
                   "{a}.material_code IS NOT NULL AND {a}.partner_id IS NOT NULL AND "
                   "{a}.qc_result IN ('D024001', 'D024002', 'D024003')")
+# B40c: phieu khieu nai nao thanh canh khieu_nai: co ngay, vat tu + doi tac NOI DUOC (material_id / partner_id cua
+# core_93 lay tu dong danh muc -> khac NULL = noi duoc theo (id, nha may)), source la mot trong ba nguon. KHONG loc
+# claim_before_go_live (luat C). Thieu gi chi dem o _check_kg_claim_maint.
+_KG_CLAIM_OK = ("{a}.date IS NOT NULL AND {a}.material_id IS NOT NULL AND {a}.partner_id IS NOT NULL AND "
+                "{a}.source IN ('iqc', 'pqc', 'market')")
+# B40c: phieu PM nao thanh canh may_bao_tri: co ngay lam VA khong sau anh chup (is_future false — ngay tuong lai la ke
+# hoach), may noi duoc danh muc (equipment_code: equipment_id cua core_65 la id tren BANG NOI, co ca khi may mo coi),
+# chuyen cua may noi duoc, app_status la mot trong bon ma KG_REL_LEVEL (ma la / NULL chi dem)
+_KG_MAINT_OK = ("{a}.date IS NOT NULL AND {a}.is_future = false AND {a}.equipment_code IS NOT NULL AND "
+                "{a}.line_id IS NOT NULL AND {a}.app_status IN ('D018001', 'D018002', 'D018003', 'D018004')")
 # B37: phep cong nguoc canh muc ngay ve fact goc, dang dang ky chung (B38/B39 them MOT dong): (rel, fact, cap cot
 # (cot kg_edge, cot fact) cua khoa cong, dieu kien fact "luot nao thanh canh" — {a} = bi danh bang fact, {s} = schema;
 # GIONG HET WHERE cua file SQL tao canh, test kiem). sum(n_rows) cua canh theo khoa phai = count(*) fact theo khoa do;
@@ -766,6 +789,13 @@ KG_EDGE_SUM = (
     ("ncc_kiem_nhap", INSP_TABLE, (("first_date", "date"), ("level", "qc_result"), ("src_id", "partner_id"),
                                    ("dst_id", "material_id")),
      _KG_RECEIPT_QC),
+    # B40c: khong ca; level (source / app_status) trong khoa — hai nguon / hai trang thai cung ngay la hai canh
+    ("khieu_nai", CLAIM_TABLE, (("first_date", "date"), ("level", "source"), ("src_id", "partner_id"),
+                                ("dst_id", "material_id")),
+     _KG_CLAIM_OK),
+    ("may_bao_tri", PM_TABLE, (("first_date", "date"), ("level", "app_status"), ("src_id", "line_id"),
+                               ("dst_id", "equipment_id")),
+     _KG_MAINT_OK),
 )
 ALL_TABLES =DIM_TABLES + FACT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
@@ -963,6 +993,9 @@ EXPECTED_TYPES = {
     # bao tri: loc/so sanh theo ngay lam va ngay ke hoach
     "fact_maintenance.date": frozenset({"date"}),
     "fact_maintenance.plan_date": frozenset({"date"}),
+    # B40c: dau canh may_bao_tri (bigint nhu kg_edge.src_id; thanh text thi cong nguoc loi kieu)
+    "fact_maintenance.line_id": frozenset({"bigint"}),
+    "fact_maintenance.equipment_id": frozenset({"bigint"}),
     # nguoi truc: khoa noi (line_id, date) phai cung kieu voi fact_production_scan; hai so dem la bigint (count)
     "fact_line_workforce.line_id": frozenset({"bigint"}),
     "fact_line_workforce.date": frozenset({"date"}),
@@ -981,6 +1014,8 @@ EXPECTED_TYPES = {
     "fact_quality_claim.lot_qty": frozenset({"numeric"}),
     "fact_quality_claim.production_qty": frozenset({"numeric"}),
     "fact_quality_claim.material_id": frozenset({"bigint"}),
+    # B40c: dau nguon canh khieu_nai
+    "fact_quality_claim.partner_id": frozenset({"bigint"}),
     # gio lam line (mau so OEE line): khoa noi (line_id, date) cung kieu voi fact_production_scan, phut numeric (cong
     # khong sai so float), hai co boolean
     "fact_line_work_minutes.line_id": frozenset({"bigint"}),
@@ -4317,8 +4352,9 @@ def _pm_keys_sql(factory: str, as_of: str) -> str:
     TO (khong phai regex cua core), moc viet tay tren ngay da ep. May PHAI di qua bang noi t_maintenance_equipment ->
     sua core de noi thang maintenance_equipment_id = id may thi equipment_code lech o dong co id trung so -> SAI.
     EXCEPT hai chieu tren (src_id, equipment_id, equipment_code, date, plan_date, done, pm_type, is_future, line_code,
-    plan_code, pm_cycle, app_status, request_id): bang nho (~500 dong moi nha may) nen khong can FULL JOIN nhu nhat
-    ky thao tac. is_future so voi ngay trong ten DB (as_of_date) — ngay anh chup, khong phai hom nay."""
+    plan_code, pm_cycle, app_status, request_id, line_id — B40c, id chuyen cua may qua danh muc li): bang nho (~500
+    dong moi nha may) nen khong can FULL JOIN nhu nhat ky thao tac. is_future so voi ngay trong ten DB (as_of_date) —
+    ngay anh chup, khong phai hom nay."""
     d = go_live_date(factory)
     since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
     return (
@@ -4340,20 +4376,20 @@ def _pm_keys_sql(factory: str, as_of: str) -> str:
         "CASE WHEN w.pd SIMILAR TO '[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}' AND pg_input_is_valid(w.pd, 'date') "
         "THEN w.pd::date END AS pd, "
         "coalesce(w.ok, false) AS ok, sc.pt, CASE WHEN w.d IS NULL THEN NULL ELSE w.d > DATE {asof} END AS fu, "
-        "li.lc, sc.pc, sc.cy, w.st, w.rq FROM w "
+        "li.lc, sc.pc, sc.cy, w.st, w.rq, li.lid AS ln FROM w "
         "LEFT JOIN me ON me.mid = w.mid AND me.mf = w.mf "
         "LEFT JOIN eq ON eq.eid = me.eid AND eq.ef = me.ef "
         "LEFT JOIN li ON li.lid = eq.lid AND li.lf = eq.lf "
         "LEFT JOIN sc ON sc.sid = me.sid AND sc.sf = me.sf), "
         "c AS (SELECT src_id AS id, equipment_id AS eid, equipment_code AS code, date AS d, plan_date AS pd, "
         "done AS ok, pm_type AS pt, is_future AS fu, line_code AS lc, plan_code AS pc, pm_cycle AS cy, "
-        "app_status AS st, request_id AS rq FROM {s}.{t}), "
+        "app_status AS st, request_id AS rq, line_id AS ln FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
         .format(since=since, s=SCHEMA, t=PM_TABLE, n=STOCK_KEY_SHOW, asof=lr._lit(as_of),
-                cols=_show_cols("id, eid, code, d, pd, ok, pt, fu, lc, pc, cy, st, rq")))
+                cols=_show_cols("id, eid, code, d, pd, ok, pt, fu, lc, pc, cy, st, rq, ln")))
 
 
 def _check_maintenance(db: str, bad_type: set, stats, factory: str = "") -> list:
@@ -4375,7 +4411,8 @@ def _check_maintenance(db: str, bad_type: set, stats, factory: str = "") -> list
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if n_core or n_raw:
             errs.append("%s lech phep tinh lai doc lap (src_id:equipment_id:equipment_code:date:plan_date:done:pm_type:"
-                        "is_future:line_code:plan_code:pm_cycle:app_status:request_id): %d dong chi co o core%s; %d dong "
+                        "is_future:line_code:plan_code:pm_cycle:app_status:request_id:line_id): %d dong chi co o core%s; "
+                        "%d dong "
                         "chi co o raw%s" % (t, n_core, " (%s)" % ", ".join(only_core) if only_core else "", n_raw,
                                             " (%s)" % ", ".join(only_raw) if only_raw else ""))
     # Bang noi mo coi (khong ra equipment_id) va may mo coi (co equipment_id, khong ra danh muc) tach rieng: cach sua
@@ -4715,7 +4752,8 @@ def _claim_keys_sql(factory: str) -> str:
     """Tinh lai TUNG phieu fact_quality_claim tu raw, DOC LAP voi core_93 va claim_filter / CLAIM_SOURCE: ba nhanh viet
     tay (_CLAIM_RAW), loc DELETED + nha may trong CTE MATERIALIZED (truoc moi ep kieu), ngay bang SIMILAR TO, co moc
     viet tay tu go_live_date. EXCEPT ALL hai chieu tren (source, src_id, date, ng_qty, material_code, partner_code,
-    status, claim_status, claim_before_go_live): bang nho (vai chuc dong) nen EXCEPT la du."""
+    status, claim_status, claim_before_go_live, partner_id — B40c, id doi tac noi duoc): bang nho (vai chuc dong) nen
+    EXCEPT la du."""
     d = go_live_date(factory)
     gl = ("CASE WHEN x.d IS NULL THEN false ELSE x.d < DATE %s END" % lr._lit(d)) if d else "false"
     r = " UNION ALL ".join(
@@ -4728,15 +4766,15 @@ def _claim_keys_sql(factory: str) -> str:
         "r.q::numeric AS q, r.mid, r.mf, r.pid, r.pf, r.st, r.cs FROM r), "
         "mm AS (SELECT i_material_master_id AS mid, i_factory_code AS mf, i_code AS mc FROM public.t_md_material_master), "
         "pt AS (SELECT i_partner_code_id AS pid, i_factory_code AS pf, i_code AS pc FROM public.t_partner_code), "
-        "k AS (SELECT x.s, x.id, x.d, x.q, mm.mc, pt.pc, x.st, x.cs, {gl} AS gl FROM x "
+        "k AS (SELECT x.s, x.id, x.d, x.q, mm.mc, pt.pc, x.st, x.cs, {gl} AS gl, pt.pid AS pa FROM x "
         "LEFT JOIN mm ON mm.mid = x.mid AND mm.mf = x.mf LEFT JOIN pt ON pt.pid = x.pid AND pt.pf = x.pf), "
         "c AS (SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, partner_code AS pc, "
-        "status AS st, claim_status AS cs, claim_before_go_live AS gl FROM {s}.{t}), "
+        "status AS st, claim_status AS cs, claim_before_go_live AS gl, partner_id AS pa FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl")))
+        .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl, pa")))
 
 
 def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
@@ -4774,7 +4812,7 @@ def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if key_diff != (0, 0):
             errs.append("%s lech phep tinh lai doc lap (source:src_id:date:ng_qty:material_code:partner_code:status:"
-                        "claim_status:claim_before_go_live): %d dong chi co o core%s; %d dong chi co o raw%s"
+                        "claim_status:claim_before_go_live:partner_id): %d dong chi co o core%s; %d dong chi co o raw%s"
                         % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "", key_diff[1],
                            " (%s)" % ", ".join(only_raw) if only_raw else ""))
         # Co tren chinh core: luat C = giu dong, co = ngay khieu nai < moc (date NULL -> false); khong co moc -> false
@@ -4900,7 +4938,7 @@ def _kg_node_keys_sql() -> str:
                 cols=_show_cols(_KG_NODE_COLS)))
 
 
-def _kg_edge_src_sql(factory: str, rels=None) -> str:
+def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
     """Tinh lai TUNG canh, DOC LAP voi core_98: cay to chuc va BOM tu public.* bang IN (id, nha may) (core_98: JOIN /
     dim_bom), PO noi lai tu t_md_production_order -> t_md_line / t_md_bom -> t_md_material_master (core_98: line_code /
     model_code cua fact_production_order), NCC -> vat tu tu dong nhap cua fact_stock_move noi lai ke hoach -> ke hoach
@@ -4916,7 +4954,9 @@ def _kg_edge_src_sql(factory: str, rels=None) -> str:
     fact_production_order nhu nhanh po_tren_line (tap do da so voi raw o _check_facts; tinh lai bang fact_filter cua PO
     thi ANY(ARRAY) lot vao truy van con -> het gio o 20.000 PO) — core: po_id + po_no cua fact_production_scan; ca tinh lai bang EXISTS tren danh muc ca (core_20: LEFT JOIN DISTINCT) -> can
     `factory` (ma nha may cua DB, cho moc go-live va ca mac dinh).
-    B38 — them cot dl (level); ba rel loi tinh lai tu public.t_process_defect / t_part_defect (_kg_defect_src_sql)."""
+    B38 — them cot dl (level); ba rel loi tinh lai tu public.t_process_defect / t_part_defect (_kg_defect_src_sql).
+    B40c — khieu_nai / may_bao_tri tu raw (_kg_claim_maint_src_sql); may_bao_tri can `as_of` (ngay anh chup, cho
+    is_future) — thieu thi CoreError, khong ngam dinh ngay nao."""
     if factory not in lr.LIVE.values():
         raise CoreError("ma nha may la: %r" % (factory,))
     mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
@@ -5032,7 +5072,56 @@ def _kg_edge_src_sql(factory: str, rels=None) -> str:
                   "{tk}, NULL, NULL::text, false, q.qc FROM ({iq}) q WHERE q.d IS NOT NULL AND q.pa IS NOT NULL "
                   "AND q.mt IS NOT NULL AND q.qc IN ({lv}) GROUP BY q.pa, q.mt, q.d, q.qc"
                   .format(tk=_kg_tk("ncc_kiem_nhap"), iq=iq, lv=_lits(KG_REL_LEVEL["ncc_kiem_nhap"]))))
+    # B40c: khieu nai / bao tri doc thang ba bang khieu nai raw / t_pm_result (+ bang noi) viet tay, KHONG doc cot
+    # partner_id / material_id / line_id / equipment_code / is_future cua core. Bao tri can ngay anh chup (is_future).
+    want_pm = rels is None or "may_bao_tri" in rels
+    if want_pm and as_of is None:
+        raise CoreError("tinh lai canh may_bao_tri can ngay anh chup (as_of)")
+    cq, pq = _kg_claim_maint_src_sql(factory, as_of or "1970-01-01")
+    parts.append(("khieu_nai", "SELECT 'partner', q.pa, 'khieu_nai', 'material', q.mt, count(*), q.d, q.d, {tk}, NULL, "
+                  "NULL::text, false, q.s FROM ({cq}) q WHERE q.d IS NOT NULL AND q.pa IS NOT NULL AND q.mt IS NOT NULL "
+                  "AND q.s IN ({lv}) GROUP BY q.pa, q.mt, q.d, q.s"
+                  .format(tk=_kg_tk("khieu_nai"), cq=cq, lv=_lits(KG_REL_LEVEL["khieu_nai"]))))
+    parts.append(("may_bao_tri", "SELECT 'line', q.ln, 'may_bao_tri', 'equipment', q.eq, count(*), q.d, q.d, {tk}, "
+                  "NULL, NULL::text, false, q.st FROM ({pq}) q WHERE q.d IS NOT NULL AND NOT q.fu AND q.eq IS NOT NULL "
+                  "AND q.ln IS NOT NULL AND q.st IN ({lv}) GROUP BY q.ln, q.eq, q.d, q.st"
+                  .format(tk=_kg_tk("may_bao_tri"), pq=pq, lv=_lits(KG_REL_LEVEL["may_bao_tri"]))))
     return " UNION ALL ".join(q for r, q in parts if rels is None or r in rels)
+
+
+def _kg_claim_maint_src_sql(factory: str, as_of: str) -> tuple:
+    """B40c: (khieu nai, bao tri) — hai truy van raw cho canh khieu_nai / may_bao_tri, DOC LAP voi core_93 / core_65,
+    moi phep noi = IN (id, nha may) tren danh muc raw (core: LEFT JOIN roi lay cot cua dong danh muc).
+      * khieu nai: ba nhanh viet tay _CLAIM_RAW (loc DELETED + nha may bang _claim_live, KHONG moc go-live — luat C) ->
+        (s, d, mt, pa): ngay bang _claim_date_ok (SIMILAR TO; core_93 dung ~), vat tu / doi tac chi khi noi duoc.
+      * bao tri: t_pm_result bo DELETED bang NOT IN + moc go-live viet tay tren ngay da ep (nhu _pm_keys_sql) -> (d, fu,
+        st, eq, ln): may PHAI qua bang noi t_maintenance_equipment (noi thang maintenance_equipment_id = id may la SAI
+        MAY), eq chi khi may co trong danh muc, ln = chuyen cua may khi noi duoc; fu = ngay sau anh chup `as_of`."""
+    mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
+    pt = "(SELECT i_partner_code_id, i_factory_code FROM public.t_partner_code)"
+    cq = " UNION ALL ".join(
+        "SELECT {s}::text AS s, CASE WHEN {ok} THEN btrim({ds})::date END AS d, "
+        "(CASE WHEN ({mid}, {mf}) IN {mm} THEN {mid} END)::bigint AS mt, "
+        "(CASE WHEN ({pid}, {pf}) IN {pt} THEN {pid} END)::bigint AS pa {frm}"
+        .format(s=lr._lit(s), ok=_claim_date_ok(ds), ds=ds, mid=mid, mf=mf, pid=pid, pf=pf, mm=mm, pt=pt,
+                frm=_claim_live(tbl, factory))
+        for s, tbl, _key, ds, _cd, _dd, _cl, _q, mid, mf, pid, pf, _st, _cs, _tx in _CLAIM_RAW)
+    d = go_live_date(factory)
+    since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
+    pq = ("WITH r AS MATERIALIZED (SELECT maintenance_equipment_id AS mid, equipment_factory_code AS mf, "
+          "actual_pm_date AS ad, app_status AS st FROM public.t_pm_result WHERE i_state NOT IN ('DELETED')), "
+          "x AS (SELECT r.*, CASE WHEN r.ad IS NULL OR btrim(r.ad) = '' THEN NULL ELSE btrim(r.ad)::date END AS d FROM r), "
+          "w AS (SELECT x.* FROM x {since}) "
+          "SELECT w.d, CASE WHEN w.d IS NULL THEN NULL ELSE w.d > DATE {asof} END AS fu, w.st::text AS st, "
+          "(CASE WHEN (me.equipment_id, me.equipment_factory_code) IN (SELECT i_equipment_id_id, i_factory_code "
+          "FROM public.t_md_equipment_id) THEN me.equipment_id END)::bigint AS eq, "
+          "(CASE WHEN (e.i_equipment_line_id, e.line_i_factory_code) IN (SELECT line_id, i_factory_code "
+          "FROM public.t_md_line) THEN e.i_equipment_line_id END)::bigint AS ln FROM w "
+          "LEFT JOIN public.t_maintenance_equipment me ON (me.maintenance_equipment_id, me.i_factory_code) = (w.mid, w.mf) "
+          "LEFT JOIN public.t_md_equipment_id e ON (e.i_equipment_id_id, e.i_factory_code) = "
+          "(me.equipment_id, me.equipment_factory_code)"
+          .format(since=since, asof=lr._lit(as_of)))
+    return cq, pq
 
 
 def _kg_receipt_src_sql(factory: str) -> tuple:
@@ -5163,7 +5252,7 @@ def _kg_defect_src_sql(factory: str) -> str:
                 df=fact_filter(DEFECT_TABLE, factory)))
 
 
-def _kg_edge_keys_sql(factory: str) -> str:
+def _kg_edge_keys_sql(factory: str, as_of=None) -> str:
     """EXCEPT ALL hai chieu giua kg_edge va _kg_edge_src_sql() tren moi cot; kem so canh theo (nguon, rel, dich) o core
     ('k|') va tinh lai ('r|')."""
     return (
@@ -5179,7 +5268,7 @@ def _kg_edge_keys_sql(factory: str) -> str:
         "UNION ALL (SELECT 'k|' || concat_ws('|', coalesce(st, '<NULL>'), coalesce(r, '<NULL>'), coalesce(dt, '<NULL>')) "
         "|| '|' || count(*) FROM c GROUP BY st, r, dt) "
         "UNION ALL (SELECT 'r|' || st || '|' || r || '|' || dt || '|' || count(*) FROM k GROUP BY st, r, dt)"
-        .format(k=_kg_edge_src_sql(factory), s=SCHEMA, te=KG_EDGE_TABLE, layer=lr._lit(KG_LAYER), n=STOCK_KEY_SHOW,
+        .format(k=_kg_edge_src_sql(factory, as_of=as_of), s=SCHEMA, te=KG_EDGE_TABLE, layer=lr._lit(KG_LAYER), n=STOCK_KEY_SHOW,
                 cols=_show_cols(_KG_EDGE_COLS)))
 
 
@@ -5214,7 +5303,7 @@ def _check_kg(db: str, stats, factory: str, bad_type=frozenset()) -> list:
     B37: khoa trung them (first_date neu rel muc ngay, shift, shift_defaulted); bat bien muc ngay va phep cong nguoc
     ve fact goc o _check_kg_daily."""
     errs = []
-    node_sql, edge_sql = _kg_node_keys_sql(), _kg_edge_keys_sql(factory)
+    node_sql, edge_sql = _kg_node_keys_sql(), _kg_edge_keys_sql(factory, as_of_date(db))
     na, nb, nca, ncb, n_core, n_raw = _kg_parse(_psql(node_sql, db))
     ea, eb, eca, ecb, e_core, e_raw = _kg_parse(_psql(KG_CHECK_PLAN + edge_sql, db))
     for t in sorted(set(n_core) | set(n_raw)):
@@ -5313,7 +5402,9 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
     B40a: hai rel xuat kho (KG_REL_MOVE) la rel muc ngay KHONG ca: shift NULL + shift_defaulted false, khac -> SAI; dong
     xuat khong thanh canh + do phu o _check_kg_move (chi log).
     B40b: hai rel NCC (KG_REL_RECEIPT) cung KHONG ca (KG_REL_NO_SHIFT); ncc_kiem_nhap level = ma qc_result trong
-    KG_REL_LEVEL; dong nhap / lan kiem khong thanh canh + do phu o _check_kg_receipt (chi log)."""
+    KG_REL_LEVEL; dong nhap / lan kiem khong thanh canh + do phu o _check_kg_receipt (chi log).
+    B40c: khieu_nai (level = source) / may_bao_tri (level = ma app_status) KHONG ca; phieu khong thanh canh + do phu o
+    _check_kg_claim_maint (chi log)."""
     errs, daily, sums, levels = [], {}, {}, {}
     lv_bad = " OR ".join("(rel = %s AND (level IS NULL OR level NOT IN (%s)))" % (lr._lit(r), _lits(v))
                          for r, v in sorted(KG_REL_LEVEL.items())) or "false"
@@ -5337,7 +5428,8 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
         n_lv, n_lv_leak, n_sh0, n_ns = int(n_lv), int(n_lv_leak), int(n_sh0), int(n_ns)
         if n_ns:
             errs.append("%s %s %s: %d/%d canh rel %s mang ca (shift phai NULL, shift_defaulted false)"
-                        % (KG_EDGE_TABLE, fac, rel, n_ns, n, "NCC" if rel in KG_REL_RECEIPT else "xuat kho"))
+                        % (KG_EDGE_TABLE, fac, rel, n_ns, n, "NCC" if rel in KG_REL_RECEIPT else "khieu nai / bao tri"
+                           if rel in KG_REL_CLAIM_MAINT else "xuat kho"))
         if n_day:
             errs.append("%s %s %s: %d/%d canh muc ngay first_date NULL hoac last_date khac first_date"
                         % (KG_EDGE_TABLE, fac, rel, n_day, n))
@@ -5357,6 +5449,9 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
             # B40b: rel NCC xet TRUOC KG_REL_LEVEL — ncc_kiem_nhap co level (ma QC) nhung khong dem dong loi
             what = ("dong nhap mua (n_rows, KHONG phai so luong)" if rel == "ncc_giao_vat_tu"
                     else "lan kiem (n_rows, KHONG phai so luong)" if rel == "ncc_kiem_nhap"
+                    # B40c: xet TRUOC KG_REL_LEVEL nhu ncc_kiem_nhap (co level nhung khong dem dong loi)
+                    else "phieu khieu nai (n_rows, KHONG phai ng_qty)" if rel == "khieu_nai"
+                    else "phieu bao tri (n_rows)" if rel == "may_bao_tri"
                     else "dong loi (n_rows, KHONG phai so luong loi)" if rel in KG_REL_LEVEL
                     else "lan dung (n_rows, KHONG phai phut)" if rel in KG_REL_LOSS
                     else "dong xuat (n_rows, KHONG phai so luong)" if rel in KG_REL_MOVE
@@ -5370,7 +5465,9 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
             fac, rel, lv, n, n_sum = row.split("|")
             levels["%s|%s|%s" % (fac, rel, lv)] = (int(n), int(n_sum))
             log.info("  %s.%s %s %s level=%s: %s canh, %s %s", SCHEMA, KG_EDGE_TABLE, fac, rel, lv, n, n_sum,
-                     "lan kiem (ma qc_result MES, khong suy dat/khong dat)" if rel == "ncc_kiem_nhap" else "dong loi")
+                     "lan kiem (ma qc_result MES, khong suy dat/khong dat)" if rel == "ncc_kiem_nhap"
+                     else "phieu khieu nai (level = source, khong cong ng_qty giua source)" if rel == "khieu_nai"
+                     else "phieu bao tri (ma app_status MES giu nguyen)" if rel == "may_bao_tri" else "dong loi")
     for rel, fact, pairs, where in KG_EDGE_SUM:
         # B40b: fact nguon co cot lech kieu (da la loi o check_db) -> bo phep cong nguoc nhu _check_inspection: EXCEPT
         # bigint/text se vang loi psql ma chu loi khac nhau giua hai che do phien (B05r)
@@ -5411,6 +5508,7 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
     _check_kg_loss(db, stats)
     _check_kg_move(db, stats)
     _check_kg_receipt(db, stats)
+    _check_kg_claim_maint(db, stats)
     return errs
 
 
@@ -5596,6 +5694,86 @@ def _check_kg_receipt(db: str, stats) -> None:
         stats["kg_receipt"] = dict(gr=n_gr, rt=n_rt, gr_no_date=gr_nd, gr_no_material=gr_nm, gr_no_partner=gr_np,
                                    qc=n_qc, qc_label=n_lb, qc_no_date=qc_nd, qc_no_material=qc_nm, qc_no_partner=qc_np,
                                    qc_null=qc_null, qc_odd=odd, cover=cover)
+
+
+# B40c: rel khieu nai / bao tri co ty le phieu thanh canh duoi nguong nay (%) -> WARNING do phu (khong SAI)
+KG_CLAIM_MAINT_COVER_WARN = 50.0
+
+
+def _check_kg_claim_maint(db: str, stats) -> None:
+    """B40c: CHI LOG (khong SAI) phieu khieu nai / bao tri khong thanh canh, theo ly do — moi ly do dem DOC LAP tren tap
+    goc (mot phieu co the thieu nhieu thu), theo nha may:
+      * khieu_nai, tap goc = moi phieu fact_quality_claim, theo source: khong ngay / vat tu khong noi duoc / doi tac khong
+        noi duoc. Kem so phieu claim_before_go_live va so phieu do VAN thanh canh (luat C: khong cat).
+      * may_bao_tri, tap goc = moi phieu fact_maintenance: khong ngay lam / ngay sau anh chup (is_future — ke hoach) /
+        khong ra may (bang noi hoac may mo coi) / co may ma may khong gan chuyen / app_status NULL / app_status ngoai
+        bon ma KG_REL_LEVEL (in tung ma — khong doan nghia).
+    Do phu = phieu thanh canh / tap goc theo (nha may, rel); < KG_CLAIM_MAINT_COVER_WARN% hoac tap goc rong -> WARNING.
+    stats kg_claim_maint = {claim: {"nha may|source": {n, no_date, no_material, no_partner, before_go_live, ok,
+    ok_before}}, maint: {nha may: {n, no_date, future, no_equipment, no_line, status_null, status_odd: {ma: n}, ok}},
+    cover: {"nha may|rel": (phieu thanh canh, tap goc)}}."""
+    conds = {rel: _kg_sub(w, "f") for rel, _f, _p, w in KG_EDGE_SUM if rel in KG_REL_CLAIM_MAINT}
+    ok_st = _lits(KG_REL_LEVEL.get("may_bao_tri", ()))
+    try:
+        c = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), coalesce(f.source, '<NULL>'), count(*), "
+                  "count(*) FILTER (WHERE f.date IS NULL), count(*) FILTER (WHERE f.material_id IS NULL), "
+                  "count(*) FILTER (WHERE f.partner_id IS NULL), count(*) FILTER (WHERE f.claim_before_go_live), "
+                  "count(*) FILTER (WHERE coalesce(({c}), false)), "
+                  "count(*) FILTER (WHERE coalesce(({c}), false) AND f.claim_before_go_live)) FROM {s}.{t} f "
+                  "GROUP BY f.factory, f.source"
+                  .format(c=conds.get("khieu_nai", "false"), s=SCHEMA, t=CLAIM_TABLE), db)
+        m = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), count(*), count(*) FILTER (WHERE f.date IS NULL), "
+                  "count(*) FILTER (WHERE f.is_future), count(*) FILTER (WHERE f.equipment_code IS NULL), "
+                  "count(*) FILTER (WHERE f.equipment_code IS NOT NULL AND f.line_id IS NULL), "
+                  "count(*) FILTER (WHERE f.app_status IS NULL), count(*) FILTER (WHERE coalesce(({c}), false))) "
+                  "FROM {s}.{t} f GROUP BY f.factory".format(c=conds.get("may_bao_tri", "false"), s=SCHEMA, t=PM_TABLE),
+                  db)
+        odd_rows = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), f.app_status, count(*)) FROM {s}.{t} f "
+                         "WHERE f.app_status IS NOT NULL AND f.app_status NOT IN ({ok}) GROUP BY f.factory, f.app_status"
+                         .format(ok=ok_st, s=SCHEMA, t=PM_TABLE), db)
+    except CoreError as e:
+        log.warning("  %s.%s: khong dem duoc phieu khieu nai / bao tri ngoai graph (%s)", SCHEMA, KG_EDGE_TABLE,
+                    str(e)[-200:])
+        return
+    claim, maint, cover = {}, {}, {}
+    for row in sorted(c):
+        fac, src, *v = row.split("|")
+        n, nd, nm, npa, nb, ok, okb = (int(x) for x in v)
+        claim["%s|%s" % (fac, src)] = dict(n=n, no_date=nd, no_material=nm, no_partner=npa, before_go_live=nb, ok=ok,
+                                          ok_before=okb)
+        k = cover.setdefault("%s|khieu_nai" % fac, (0, 0))
+        cover["%s|khieu_nai" % fac] = (k[0] + ok, k[1] + n)
+        log.info("  %s.%s khieu nai -> graph %s %s: %d/%d phieu thanh canh; loai ra: khong ngay %d, vat tu khong noi duoc "
+                 "%d, doi tac khong noi duoc %d; claim_before_go_live %d phieu (%d van thanh canh — luat C)", SCHEMA,
+                 KG_EDGE_TABLE, fac, src, ok, n, nd, nm, npa, nb, okb)
+    odd = {}
+    for row in odd_rows:
+        fac, code, v = row.split("|")
+        odd.setdefault(fac, {})[code] = int(v)
+    for row in sorted(m):
+        fac, *v = row.split("|")
+        n, nd, fu, ne, nl, sn, ok = (int(x) for x in v)
+        so = odd.get(fac, {})
+        maint[fac] = dict(n=n, no_date=nd, future=fu, no_equipment=ne, no_line=nl, status_null=sn, status_odd=so, ok=ok)
+        cover["%s|may_bao_tri" % fac] = (ok, n)
+        log.info("  %s.%s bao tri -> graph %s: %d/%d phieu thanh canh; loai ra: khong ngay lam %d, ngay sau anh chup "
+                 "(is_future) %d, khong ra may %d, may khong gan chuyen %d, app_status NULL %d, app_status la %s", SCHEMA,
+                 KG_EDGE_TABLE, fac, ok, n, nd, fu, ne, nl, sn,
+                 ", ".join("%s %d phieu" % (k, x) for k, x in sorted(so.items())) or "0")
+        if so:
+            log.warning("  %s.%s %s may_bao_tri: app_status ngoai %s — khong thanh canh, cho chu san pham dat nghia: %s",
+                        SCHEMA, KG_EDGE_TABLE, fac, "/".join(KG_REL_LEVEL.get("may_bao_tri", ())),
+                        ", ".join("%s %d phieu" % (k, x) for k, x in sorted(so.items())))
+    for key in sorted(cover):
+        n_ok, base = cover[key]
+        pct = 100.0 * n_ok / base if base else 0.0
+        fac, rel = key.split("|")
+        log.info("  %s.%s %s %s do phu: %d/%d phieu (%.1f%%)", SCHEMA, KG_EDGE_TABLE, fac, rel, n_ok, base, pct)
+        if not base or pct < KG_CLAIM_MAINT_COVER_WARN:
+            log.warning("  %s.%s %s %s do phu thap: %d/%d phieu (%.1f%%) — MES ghi thieu, KHONG phai kho hong",
+                        SCHEMA, KG_EDGE_TABLE, fac, rel, n_ok, base, pct)
+    if stats is not None:
+        stats["kg_claim_maint"] = dict(claim=claim, maint=maint, cover=cover)
 
 
 def _check_kg_defect(db: str, stats) -> list:

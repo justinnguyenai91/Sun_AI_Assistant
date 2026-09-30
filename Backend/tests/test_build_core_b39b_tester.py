@@ -72,7 +72,8 @@ def _sql(names):
 def static():
     # S1
     # B40a: + n4 (xuat kho); B40b: + n5 (NCC -> vat tu)
-    sql = _sql("core_98_kg_n%d.sql" % i for i in (1, 2, 3, 4, 5))
+    # B40c: + n6 (khieu nai / bao tri)
+    sql = _sql("core_98_kg_n%d.sql" % i for i in (1, 2, 3, 4, 5, 6))
     found = {}
     for b in sql.split("INSERT INTO"):
         if "kg_edge" not in b:

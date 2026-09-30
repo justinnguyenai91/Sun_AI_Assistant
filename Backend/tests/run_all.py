@@ -161,6 +161,9 @@ UNIT = [
      ["tests/test_build_core_kg_b40b_tester.py"], "docker"),
     ("B40b — kiểm thử phá (nhà máy/mã QC bẩn, RT, ranh giới UTC+7 ngày kiểm, go-live DJVN)",
      ["tests/test_build_core_kg_b40b_pha.py"], "docker"),
+    ("B40c — cạnh khiếu nại (level = source) và bảo trì (chuyền → máy qua bảng nối, level = app_status), độ phủ, "
+     "sửa tay cạnh/fact, nối thẳng id máy → SAI",
+     ["tests/test_build_core_kg_b40c.py"], "docker"),
     ("B40g — lần kiểm đầu (first_date/action/sorted_qty, kết quả cuối, GR vượt sorted, lệch mốc go-live)",
      ["tests/test_build_core_b40g.py"], "docker"),
     ("B40g — kiểm thử độc lập (qc NULL có action, i_dte_log_i NULL, UTC+7 31/12, moc DJVN, cột mới không đổi số/cạnh)",

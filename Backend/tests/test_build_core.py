@@ -178,19 +178,20 @@ check("file SQL theo thu tu %s" % files,
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_80_move.sql", "core_90_onhand.sql",
                 "core_93_quality_claim.sql", "core_95_user_action.sql",
                 "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_98_kg_n1.sql", "core_98_kg_n2.sql",
-                "core_98_kg_n3.sql", "core_98_kg_n4.sql", "core_98_kg_n5.sql", "core_99_swap.sql"])
+                "core_98_kg_n3.sql", "core_98_kg_n4.sql", "core_98_kg_n5.sql", "core_98_kg_n6.sql", "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
       files.index("core_05_util.sql") == 1 and files.index("core_05_util.sql") < files.index("core_30_defect.sql")
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 26 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
-      "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5 sau core_98_kg, B09a core_12_period)",
-      len(files) == 26
+check("SQL co du 27 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+      "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5, B40c core_98_kg_n6 sau core_98_kg, B09a core_12_period)",
+      len(files) == 27
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
       == files.index("core_98_kg_n3.sql") - 2 == files.index("core_98_kg_n4.sql") - 3
-      == files.index("core_98_kg_n5.sql") - 4 == files.index("core_99_swap.sql") - 5
+      == files.index("core_98_kg_n5.sql") - 4 == files.index("core_98_kg_n6.sql") - 5
+      == files.index("core_99_swap.sql") - 6
       and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
@@ -204,12 +205,12 @@ check("DROP khac chi DROP SCHEMA", len(re.findall(r"\bdrop\b", code)) == len(dro
 _upd = re.findall(r"\bupdate\s+([a-z_0-9.]+)", code)
 # B37: them MOT INSERT — core_98_kg_n1 chen canh luot quet vao kg_edge vua tao (cung transaction) cua core_98_kg;
 # B38: + 3 INSERT canh loi (core_98_kg_n2); B39: + 4 INSERT canh dung may (core_98_kg_n3); B40a: + 2 INSERT canh xuat
-# kho (core_98_kg_n4); B40b: + 2 INSERT canh NCC -> vat tu (core_98_kg_n5)
+# kho (core_98_kg_n4); B40b: + 2 INSERT canh NCC -> vat tu (core_98_kg_n5); B40c: + 2 INSERT khieu nai / bao tri (n6)
 _ins = re.findall(r"\binsert\s+into\s+([a-z_0-9.]+)", code)
-check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE cua core_35, 12 INSERT kg_edge %s %s"
+check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE cua core_35, 14 INSERT kg_edge %s %s"
       % (_upd, _ins),
-      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update"] + ["insert"] * 12 + ["alter"]
-      and _upd == ["mes_core_new.fact_production_order"] * 2 and _ins == ["mes_core_new.kg_edge"] * 12
+      re.findall(r"\b(alter|delete|update|insert|truncate)\b", code) == ["update", "update"] + ["insert"] * 14 + ["alter"]
+      and _upd == ["mes_core_new.fact_production_order"] * 2 and _ins == ["mes_core_new.kg_edge"] * 14
       and "insert into mes_core_new.kg_edge" in open(os.path.join(bc.SQL_DIR, "core_98_kg_n1.sql"),
                                                     encoding="utf-8").read().lower()
       and open(os.path.join(bc.SQL_DIR, "core_98_kg_n2.sql"), encoding="utf-8").read().lower().count(
@@ -219,6 +220,8 @@ check("khong ALTER/DELETE/UPDATE/INSERT/TRUNCATE ngoai RENAME schema, 2 UPDATE c
       and open(os.path.join(bc.SQL_DIR, "core_98_kg_n4.sql"), encoding="utf-8").read().lower().count(
           "insert into mes_core_new.kg_edge") == 2
       and open(os.path.join(bc.SQL_DIR, "core_98_kg_n5.sql"), encoding="utf-8").read().lower().count(
+          "insert into mes_core_new.kg_edge") == 2
+      and open(os.path.join(bc.SQL_DIR, "core_98_kg_n6.sql"), encoding="utf-8").read().lower().count(
           "insert into mes_core_new.kg_edge") == 2
       and len(re.findall(r"\bupdate\b", "\n".join(ln.split("--", 1)[0] for ln in open(
           os.path.join(bc.SQL_DIR, "core_35_po_defect.sql"), encoding="utf-8").read().lower().splitlines()))) == 2
@@ -234,8 +237,9 @@ check("moi bang tao trong mes_core_new %s" % created,
 # -> 29 lan cho 27 bang; B06 kg_node + kg_edge (factory o cau ngoai) -> 31 lan cho 29 bang; B37 INSERT canh luot quet
 # vao kg_edge (core_98_kg_n1) -> 32 lan; B38 3 INSERT canh loi (core_98_kg_n2) -> 35 lan; B39 4 INSERT canh dung may
 # (core_98_kg_n3) -> 39 lan; B40a 2 INSERT canh xuat kho (core_98_kg_n4) -> 41 lan; B40b 2 INSERT canh NCC
-# (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang
-check("30 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 44)
+# (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang; B40c 2 INSERT canh khieu nai /
+# bao tri (core_98_kg_n6) -> 46 lan
+check("30 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 46)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -724,7 +728,9 @@ check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE /
       and "SIMILAR TO" in _qk("FAC01") and " ~ '" not in _qk("FAC01")
       and "ELSE x.d < DATE '2026-06-01' END AS gl" in _qk("DJVN1") and "false AS gl" in _qk("FAC01")
       and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
-                    r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl FROM", _qk("FAC01")))
+                    r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl, "
+                    # B40c: + partner_id cuoi CTE c
+                    r"partner_id AS pa FROM", _qk("FAC01")))
 # B05c vong 3: --check cot chu khieu nai = phep kiem chat: moi o core bang clean_text(o raw cung (source, src_id)),
 # khong regex so may rieng, khong heuristic bo duoi so; doi ten cot raw -> core viet tay (doc lap core_93)
 _ckc = inspect.getsource(bc._check_claim)
@@ -1888,7 +1894,7 @@ def docker_part():
                     "WHERE table_schema='mes_core' AND table_name='fact_maintenance'")
                   == ["factory,src_id,pm_no,date,plan_date,is_future,done,app_status,maintenance_equipment_id,"
                       "equipment_id,equipment_code,equipment_name,line_code,pm_schedule_id,plan_code,pm_type,pm_cycle,"
-                      "pm_content,request_id,state"])
+                      "pm_content,request_id,state,line_id"])
             check("%s bao tri: stats %s" % (db, {k: v for k, v in st.items() if k.startswith("pm_")}),
                   st.get("pm_key_diff") == (0, 0) and st.get("pm_no_equipment") == (1, 1)
                   and st.get("pm_date_null") == 2 and st.get("pm_done") == 1 and st.get("pm_no_schedule") == 1
