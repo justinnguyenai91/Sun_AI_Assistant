@@ -12,12 +12,16 @@ Them (ca hai nha may, cung id):
      12103 (bang noi 40, 16/09, D018002) -> chuyen 2 -> may 32; 12104 ngay 2027 (tuong lai) -> khong canh; 12105 may 34
      khong chuyen; 12106 khong ngay; 12107 app_status la D018009; 12108 app_status NULL; 12109 bang noi 31 (DELETED van
      dung) 17/09 D018004. DJVN them 12110 ngay 20/05 (truoc moc -> cat khoi fact).
-  khieu nai: iqc 15000 + 15001 (ngay kiem thay ngay khieu nai rong) 60 -> 40 10/09 -> MOT canh n2; iqc 15002 62 -> 41
-     (trung ma, rieng id); pqc 15003 60 -> 40 10/09 -> canh RIENG level pqc; pqc 15004 khong vat tu; market 15005 61 ->
+  khieu nai: iqc 15000 + 15001 (ngay kiem thay ngay khieu nai rong) 60 -> linh kien 41 10/09 -> MOT canh n2; iqc 15002
+     62 -> linh kien 40 (trung ma, rieng id); pqc 15003 60 -> 40 10/09 -> canh RIENG level pqc; pqc 15004 khong vat tu; market 15005 61 ->
      40 15/03 (DJVN: claim_before_go_live, VAN thanh canh); market 15006 ngay rac; market 15007 doi tac (60, FAC02);
      iqc 15008 DELETED; iqc 15009 NCC (62, FAC02) khong noi duoc.
+  B40c2 (luat chu SP 30/09: iqc -> LINH KIEN part_id, market / pqc -> material_id): iqc 15000/15001 vat tu 40 linh kien
+     41 -> canh 60 -> 41; 15002 vat tu 41 linh kien 40 -> canh 62 -> 40; 15010 linh kien NULL, 15011 linh kien (41, FAC02)
+     -> khong canh, dem no_material.
 Dot bien du lieu (sua tay mes_core roi tra lai) va dot bien SQL (core_65 noi may thang bang maintenance_equipment_id,
-n6 bo is_future / partner_id IS NOT NULL, core_93 lay supplier_id tho) -> --check SAI.
+n6 bo is_future / partner_id IS NOT NULL / iqc quay lai material_id, core_93 lay supplier_id tho / part_id = vat tu)
+-> --check SAI.
 Chay: python tests/test_build_core_kg_b40c.py (tu Backend).
 """
 import io
@@ -86,7 +90,8 @@ _ins6 = _n6.split("INSERT INTO mes_core_new.kg_edge")[1:]
 check("core_98_kg_n6 dung 2 INSERT, khong nhac ng_qty / ma (partner_code / equipment_code chi o dieu kien)",
       len(_ins6) == 2 and "ng_qty" not in _n6 and "partner_code" not in _n6 and "line_code" not in _n6)
 for _rel, _a, _fact, _grp, _lv, _src in (
-        ("khieu_nai", "c", "fact_quality_claim", "GROUP BY c.partner_id, c.material_id, c.date, c.source;",
+        ("khieu_nai", "c", "fact_quality_claim",
+         "GROUP BY c.partner_id, (CASE WHEN c.source = 'iqc' THEN c.part_id ELSE c.material_id END), c.date, c.source;",
          "c.source::text", "'partner'::text, c.partner_id::bigint"),
         ("may_bao_tri", "p", "fact_maintenance", "GROUP BY p.line_id, p.equipment_id, p.date, p.app_status;",
          "p.app_status::text", "'line'::text, p.line_id::bigint")):
@@ -99,6 +104,34 @@ for _rel, _a, _fact, _grp, _lv, _src in (
           and ("count(*)::bigint, %s.date, %s.date, 'su_kien'::text, NULL::integer, NULL::text, false, %s FROM"
                % (_a, _a, _lv)) in _i[0]
           and [e for e, _f in _s[0][2]] == ["first_date", "level", "src_id", "dst_id"])
+# B40c2 (luat chu SP 30/09): dich khieu_nai iqc = linh kien (part_id), pqc / market = material_id — MOT bieu thuc
+# dung chung cho SELECT / WHERE / GROUP BY cua n6, khoa cong nguoc va dem no_material
+_dst = bc.KG_CLAIM_DST.replace("{a}", "c")
+_ik = [x for x in _ins6 if "'khieu_nai'::text" in x]
+check("B40c2 KG_CLAIM_DST: iqc -> part_id, con lai material_id; n6 dung dung bieu thuc o SELECT + WHERE + GROUP BY",
+      bc.KG_CLAIM_DST == "(CASE WHEN {a}.source = 'iqc' THEN {a}.part_id ELSE {a}.material_id END)"
+      and len(_ik) == 1 and _ik[0].count(_dst) == 3 and "'material'::text, %s::bigint," % _dst in _ik[0]
+      and "WHERE c.date IS NOT NULL AND %s IS NOT NULL AND" % _dst in _ik[0]
+      and "c.material_id IS NOT NULL" not in _ik[0] and "GROUP BY c.partner_id, c.material_id" not in _ik[0])
+check("B40c2 KG_EDGE_SUM khieu_nai: dst_id = KG_CLAIM_DST, _KG_CLAIM_OK loc KG_CLAIM_DST IS NOT NULL",
+      dict([x for x in bc.KG_EDGE_SUM if x[0] == "khieu_nai"][0][2]).get("dst_id") == bc.KG_CLAIM_DST
+      and (bc.KG_CLAIM_DST + " IS NOT NULL") in bc._KG_CLAIM_OK and "{a}.material_id IS NOT NULL" not in bc._KG_CLAIM_OK)
+_ck = bc._kg_edge_src_sql("FAC01", ("khieu_nai",))
+_br = {b.split("::text AS s", 1)[0].split("SELECT ")[-1]: b for b in _ck.split(" UNION ALL ")}
+check("B40c2 tinh lai doc lap: nhanh iqc lay linh kien (part_id, part_factory_code), pqc / market lay vat tu; khong "
+      "doc part_id cua core, khong CASE source %s" % sorted(_br),
+      "(part_id, part_factory_code) IN" in _br.get("'iqc'", "")
+      and "(material_id, material_factory_code) IN" not in _br.get("'iqc'", "")
+      and "(i_material_defect_id, i_material_defect_factory_code) IN" in _br.get("'pqc'", "")
+      and "(material_master_id, material_factory_code) IN" in _br.get("'market'", "")
+      and "part_id" not in _br.get("'pqc'", "") + _br.get("'market'", "") and "source = 'iqc'" not in _ck)
+check("B40c2 chi khieu_nai: khong dung truy van bao tri (khong ngay gia 1970-01-01)",
+      "t_pm_result" not in _ck and "1970" not in _ck
+      and bc._kg_claim_maint_src_sql("FAC01", None)[1] is None
+      and "DATE '2026-09-18'" in bc._kg_claim_maint_src_sql("FAC01", "2026-09-18")[1])
+_cmsrc = __import__("inspect").getsource(bc._check_kg_claim_maint)
+check("B40c2 _check_kg_claim_maint: no_material dem theo KG_CLAIM_DST (khong con material_id IS NULL)",
+      "dst=_kg_sub(KG_CLAIM_DST, \"f\")" in _cmsrc and "f.material_id IS NULL" not in _cmsrc)
 check("khai bao: KG_RELS / TIME / DAILY / NO_SHIFT / N_ROWS / LEVEL cho hai rel moi",
       ("partner", "khieu_nai", "material") in bc.KG_RELS and ("line", "may_bao_tri", "equipment") in bc.KG_RELS
       and bc.KG_REL_CLAIM_MAINT == ("khieu_nai", "may_bao_tri")
@@ -136,11 +169,14 @@ for _bad in (None, "", "rac", "2026-9-18", "2026-02-30", " 2026-09-18", 20260918
 check("khieu_nai khong can as_of (khong co luat is_future)",
       "khieu_nai" in bc._kg_edge_src_sql("FAC01", ("khieu_nai",), as_of=""))
 check("kieu cot moi", bc.EXPECTED_TYPES.get("fact_quality_claim.partner_id") == frozenset({"bigint"})
+      and bc.EXPECTED_TYPES.get("fact_quality_claim.part_id") == frozenset({"bigint"})
       and bc.EXPECTED_TYPES.get("fact_maintenance.line_id") == frozenset({"bigint"}))
 check("phep tinh lai fact so ca cot moi",
       "li.lid AS ln FROM w" in bc._pm_keys_sql("FAC01", "2026-09-18") and "line_id AS ln FROM" in
-      bc._pm_keys_sql("FAC01", "2026-09-18") and "pt.pid AS pa FROM x" in bc._claim_keys_sql("FAC01")
-      and "partner_id AS pa FROM" in bc._claim_keys_sql("FAC01"))
+      bc._pm_keys_sql("FAC01", "2026-09-18") and "pt.pid AS pa, mk.mid AS pk FROM x" in bc._claim_keys_sql("FAC01")
+      and "partner_id AS pa, part_id AS pk FROM" in bc._claim_keys_sql("FAC01")
+      and "(part_id, part_factory_code)" not in bc._claim_keys_sql("FAC01")
+      and "part_id AS kid, part_factory_code AS kf" in bc._claim_keys_sql("FAC01"))
 
 
 def seed_b40c(db, fac):
@@ -170,16 +206,22 @@ def seed_b40c(db, fac):
     if fac == "DJVN1":
         pm(12110, 32, "2026-05-20")
     cl = dict(i_state="RUNNING")
-    ins("t_iqc_defect_report", iqc_defect_report_id=15000, open_claim_date="2026-09-10", material_id=40, supplier_id=60,
-        ng_qty=1, **cl)
+    # B40c2: iqc tro vao LINH KIEN (part_id) — material / part khac nhau de canh lech neu ai quay lai material_id
+    ins("t_iqc_defect_report", iqc_defect_report_id=15000, open_claim_date="2026-09-10", material_id=40, part_id=41,
+        supplier_id=60, ng_qty=1, **cl)
     ins("t_iqc_defect_report", iqc_defect_report_id=15001, open_claim_date=" ", checking_date="2026-09-10",
-        material_id=40, supplier_id=60, ng_qty=2, **cl)
-    ins("t_iqc_defect_report", iqc_defect_report_id=15002, open_claim_date="2026-09-10", material_id=41, supplier_id=62,
-        **cl)
-    ins("t_iqc_defect_report", iqc_defect_report_id=15008, open_claim_date="2026-09-10", material_id=40, supplier_id=60,
-        i_state="DELETED")
-    ins("t_iqc_defect_report", iqc_defect_report_id=15009, open_claim_date="2026-09-11", material_id=40, supplier_id=62,
-        supplier_factory_code="FAC02", **cl)
+        material_id=40, part_id=41, supplier_id=60, ng_qty=2, **cl)
+    ins("t_iqc_defect_report", iqc_defect_report_id=15002, open_claim_date="2026-09-10", material_id=41, part_id=40,
+        supplier_id=62, **cl)
+    ins("t_iqc_defect_report", iqc_defect_report_id=15008, open_claim_date="2026-09-10", material_id=40, part_id=41,
+        supplier_id=60, i_state="DELETED")
+    ins("t_iqc_defect_report", iqc_defect_report_id=15009, open_claim_date="2026-09-11", material_id=40, part_id=41,
+        supplier_id=62, supplier_factory_code="FAC02", **cl)
+    # vat tu noi duoc nhung linh kien NULL / (41, FAC02) khong noi duoc -> khong canh, dem no_material
+    ins("t_iqc_defect_report", iqc_defect_report_id=15010, open_claim_date="2026-09-10", material_id=40, part_id=None,
+        supplier_id=60, **cl)
+    ins("t_iqc_defect_report", iqc_defect_report_id=15011, open_claim_date="2026-09-10", material_id=40, part_id=41,
+        part_factory_code="FAC02", supplier_id=60, **cl)
     ins("t_pqc_defect", i_pqc_defect_id=15003, i_defect_date="2026-09-10", i_material_defect_id=40, i_supplier_id=60,
         i_defect_qty=5, **cl)
     ins("t_pqc_defect", i_pqc_defect_id=15004, i_defect_date="2026-09-10", i_supplier_id=60, **cl)
@@ -200,17 +242,18 @@ MAINT_EDGES = sorted(["line|1|equipment|30|2026-09-15|2026-09-15|2|-|f|D018003",
                       "line|1|equipment|30|2026-09-15|2026-09-15|1|-|f|D018001",
                       "line|2|equipment|32|2026-09-16|2026-09-16|1|-|f|D018002",
                       "line|1|equipment|30|2026-09-17|2026-09-17|1|-|f|D018004"])
-CLAIM_EDGES = sorted(["partner|60|material|40|2026-09-10|2026-09-10|2|-|f|iqc",
-                      "partner|62|material|41|2026-09-10|2026-09-10|1|-|f|iqc",
+# iqc -> linh kien (15000/15001 vat tu 40 linh kien 41; 15002 vat tu 41 linh kien 40); pqc / market -> vat tu
+CLAIM_EDGES = sorted(["partner|60|material|41|2026-09-10|2026-09-10|2|-|f|iqc",
+                      "partner|62|material|40|2026-09-10|2026-09-10|1|-|f|iqc",
                       "partner|60|material|40|2026-09-10|2026-09-10|1|-|f|pqc",
                       "partner|61|material|40|2026-03-15|2026-03-15|1|-|f|market"])
 
 
-def mutate(sql_dir, name, old, new):
+def mutate(sql_dir, name, old, new, times=1):
     p = os.path.join(sql_dir, name)
     with open(p, encoding="utf-8") as f:
         s = f.read()
-    ok = s.count(old) == 1
+    ok = s.count(old) == times
     with open(p, "w", encoding="utf-8") as f:
         f.write(s.replace(old, new))
     return ok
@@ -232,7 +275,7 @@ def docker_part():
         T, D = dbs["FAC01"], dbs["DJVN1"]
         q = lambda s, db=T: lr.psql(s, db)  # noqa: E731
 
-        for t, tail in (("fact_quality_claim", ",state,partner_id"), ("fact_maintenance", ",state,line_id")):
+        for t, tail in (("fact_quality_claim", ",state,partner_id,part_id"), ("fact_maintenance", ",state,line_id")):
             cols = q("SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns "
                      "WHERE table_schema='mes_core' AND table_name='%s'" % t)[0]
             check("%s: cot moi o CUOI bang (...%s)" % (t, cols[-40:]), cols.endswith(tail))
@@ -241,8 +284,16 @@ def docker_part():
                "WHERE src_id >= 15000")
         check("fact_quality_claim.partner_id theo (id, nha may): 62 trung ma PT60 giu id 62, (62, FAC02) / (60, FAC02) "
               "-> NULL %s" % pa,
-              pa == ["iqc:15000:60:PT60,iqc:15001:60:PT60,iqc:15002:62:PT60,iqc:15009:-:-,market:15005:61:PT61,"
-                     "market:15006:61:PT61,market:15007:-:-,pqc:15003:60:PT60,pqc:15004:60:PT60"])
+              pa == ["iqc:15000:60:PT60,iqc:15001:60:PT60,iqc:15002:62:PT60,iqc:15009:-:-,iqc:15010:60:PT60,"
+                     "iqc:15011:60:PT60,market:15005:61:PT61,market:15006:61:PT61,market:15007:-:-,pqc:15003:60:PT60,"
+                     "pqc:15004:60:PT60"])
+        pk = q("SELECT string_agg(source || ':' || src_id || ':' || coalesce(material_id::text, '-') || ':' "
+               "|| coalesce(part_id::text, '-'), ',' ORDER BY source, src_id) FROM mes_core.fact_quality_claim "
+               "WHERE src_id >= 15000")
+        check("B40c2 fact_quality_claim.part_id = linh kien iqc noi duoc (15010 NULL, 15011 (41, FAC02) -> NULL), "
+              "pqc / market luon NULL %s" % pk,
+              pk == ["iqc:15000:40:41,iqc:15001:40:41,iqc:15002:41:40,iqc:15009:40:41,iqc:15010:40:-,iqc:15011:40:-,"
+                     "market:15005:40:-,market:15006:40:-,market:15007:40:-,pqc:15003:40:-,pqc:15004:-:-"])
         ml = q("SELECT string_agg(src_id || ':' || coalesce(equipment_id::text, '-') || ':' || coalesce(line_id::text, '-'),"
                " ',' ORDER BY src_id) FROM mes_core.fact_maintenance WHERE src_id >= 12100")
         check("fact_maintenance.line_id = chuyen cua may qua bang noi (32 -> may 30 chuyen 1, 40 -> may 32 chuyen 2, "
@@ -256,6 +307,14 @@ def docker_part():
               "/ ma la / NULL %s" % edges(q, "may_bao_tri"), edges(q, "may_bao_tri") == MAINT_EDGES)
         check("TMS khieu_nai: partner -> material, level = source, 62 rieng 60 du trung ma %s" % edges(q, "khieu_nai"),
               edges(q, "khieu_nai") == CLAIM_EDGES)
+        _ke = edges(q, "khieu_nai")
+        check("B40c2 iqc part != material -> canh tro vao LINH KIEN (60 -> 41, 62 -> 40), khong co 60 -> 40 iqc",
+              "partner|60|material|41|2026-09-10|2026-09-10|2|-|f|iqc" in _ke
+              and "partner|62|material|40|2026-09-10|2026-09-10|1|-|f|iqc" in _ke
+              and not [x for x in _ke if x.startswith("partner|60|material|40|") and x.endswith("|iqc")])
+        check("B40c2 market van tro model (material_master_id 40), pqc van material_id 40",
+              "partner|61|material|40|2026-03-15|2026-03-15|1|-|f|market" in _ke
+              and "partner|60|material|40|2026-09-10|2026-09-10|1|-|f|pqc" in _ke)
         ks = st.get("kg_sum") or {}
         check("TMS cong nguoc 0/0 (khieu_nai 5/5, may_bao_tri 5/5) + tinh lai doc lap 0/0 %s %s"
               % ({r: ks.get(r) for r in bc.KG_REL_CLAIM_MAINT}, st.get("kg_edge_diff")),
@@ -266,10 +325,11 @@ def docker_part():
               and st.get("kg_edges_src", {}).get("line|may_bao_tri|equipment") == 4
               and st.get("claim_key_diff") == (0, 0) and st.get("pm_key_diff") == (0, 0))
         cm = st.get("kg_claim_maint") or {}
-        check("TMS do phu khieu nai theo source: iqc 3/5 (NCC khong noi 2), pqc 1/3 (khong vat tu 2), market 1/4 "
-              "(ngay rac 1, doi tac FAC02) %s" % cm.get("claim"),
+        check("TMS do phu khieu nai theo source: iqc 3/7 (NCC khong noi 2; linh kien khong noi 3 = 14000, 15010 NULL, "
+              "15011 FAC02 — B40c2 dem theo part), pqc 1/3 (khong vat tu 2), market 1/4 (ngay rac 1, doi tac FAC02) %s"
+              % cm.get("claim"),
               cm.get("claim") == {
-                  "FAC01|iqc": dict(n=5, no_date=0, no_material=0, no_partner=2, before_go_live=0, ok=3, ok_before=0),
+                  "FAC01|iqc": dict(n=7, no_date=0, no_material=3, no_partner=2, before_go_live=0, ok=3, ok_before=0),
                   "FAC01|pqc": dict(n=3, no_date=0, no_material=2, no_partner=1, before_go_live=0, ok=1, ok_before=0),
                   "FAC01|market": dict(n=4, no_date=1, no_material=1, no_partner=2, before_go_live=0, ok=1,
                                        ok_before=0)})
@@ -277,11 +337,11 @@ def docker_part():
               % cm.get("maint"),
               cm.get("maint") == {"FAC01": dict(n=19, no_date=3, future=3, no_equipment=2, no_line=7, status_null=1,
                                                 status_odd={"D018009": 1}, ok=5)}
-              and cm.get("cover") == {"FAC01|khieu_nai": (5, 12), "FAC01|may_bao_tri": (5, 19)})
+              and cm.get("cover") == {"FAC01|khieu_nai": (5, 14), "FAC01|may_bao_tri": (5, 19)})
         wn = [m for lv, m in logs if lv == logging.WARNING]
         check("TMS WARNING (khong SAI): do phu thap hai rel + ma app_status la %s"
               % [m for m in wn if "khieu_nai" in m or "may_bao_tri" in m],
-              any("FAC01 khieu_nai do phu thap: 5/12" in m for m in wn)
+              any("FAC01 khieu_nai do phu thap: 5/14" in m for m in wn)
               and any("FAC01 may_bao_tri do phu thap: 5/19" in m for m in wn)
               and any("may_bao_tri: app_status ngoai" in m and "D018009 1 phieu" in m for m in wn))
         check("TMS kg_level hai rel moi %s" % {k: v for k, v in (st.get("kg_level") or {}).items()
@@ -331,18 +391,25 @@ def docker_part():
         mut("xoa canh khieu_nai 62", "DELETE FROM mes_core.kg_edge WHERE rel = 'khieu_nai' AND src_id = 62",
             "INSERT INTO mes_core.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, "
             "last_date, time_kind, bom_level, shift, shift_defaulted, level) VALUES ('FAC01', 'danh_muc', 'partner', 62, "
-            "'khieu_nai', 'material', 41, 1, '2026-09-10', '2026-09-10', 'su_kien', NULL, NULL, false, 'iqc')",
+            "'khieu_nai', 'material', 40, 1, '2026-09-10', '2026-09-10', 'su_kien', NULL, NULL, false, 'iqc')",
             "cong nguoc")
         mut("fact_quality_claim 15002 partner_id 62 -> 60 (nhu noi theo ma PT60)",
             "UPDATE mes_core.fact_quality_claim SET partner_id = 60 WHERE src_id = 15002",
             "UPDATE mes_core.fact_quality_claim SET partner_id = 62 WHERE src_id = 15002", "fact_quality_claim lech")
+        mut("B40c2 kg_edge khieu_nai iqc 60 dich 41 -> 40 (nhu tro vat tu thay linh kien)",
+            E + "dst_id = 40 WHERE rel = 'khieu_nai' AND level = 'iqc' AND src_id = 60",
+            E + "dst_id = 41 WHERE rel = 'khieu_nai' AND level = 'iqc' AND src_id = 60", "cong nguoc")
+        mut("B40c2 fact_quality_claim 15002 part_id 40 -> 41",
+            "UPDATE mes_core.fact_quality_claim SET part_id = 41 WHERE src_id = 15002",
+            "UPDATE mes_core.fact_quality_claim SET part_id = 40 WHERE src_id = 15002", "fact_quality_claim lech")
         mut("fact_maintenance 12103 line_id 2 -> 1",
             "UPDATE mes_core.fact_maintenance SET line_id = 1 WHERE src_id = 12103",
             "UPDATE mes_core.fact_maintenance SET line_id = 2 WHERE src_id = 12103", "fact_maintenance lech")
         mut("fact_maintenance 12104 is_future true -> false (ke hoach thanh da lam)",
             "UPDATE mes_core.fact_maintenance SET is_future = false WHERE src_id = 12104",
             "UPDATE mes_core.fact_maintenance SET is_future = true WHERE src_id = 12104", "cong nguoc")
-        check("tra lai sau dot bien du lieu -> sach", bc.check_db(T, "FAC01") == [])
+        e = bc.check_db(T, "FAC01")
+        check("tra lai sau dot bien du lieu -> sach %s" % [x[:200] for x in e][:3], e == [])
 
         # Vong 2 (tester): tap goc rong -> do phu van in 0/0 + WARNING (truoc day GROUP BY khong ra dong, mat khoa)
         # (bang trong DB tam cua container test; dung lai ngay sau)
@@ -359,7 +426,13 @@ def docker_part():
         check("dung lai sau tap goc rong -> sach", bc.check_db(T, "FAC01") == [])
 
         # ---- dot bien SQL (thu muc tam chep tu app/dw/sql)
-        for tag, fname, old, new, want in (
+        for tag, fname, old, new, want, *times in (
+                # B40c2: quay lai luat cu (iqc -> vat tu) o ca SELECT / WHERE / GROUP BY cua n6
+                ("n6 iqc quay lai material_id (bo luat linh kien 30/09)", "core_98_kg_n6.sql",
+                 "THEN c.part_id ELSE", "THEN c.material_id ELSE", "cong nguoc", 3),
+                ("core_93 part_id = vat tu (m thay mp)", "core_93_quality_claim.sql",
+                 "mp.i_material_master_id         AS part_id", "m.i_material_master_id          AS part_id",
+                 "fact_quality_claim lech"),
                 ("core_65 noi may thang maintenance_equipment_id = id may (sai may / sai chuyen)",
                  "core_65_maintenance.sql",
                  "ON eq.i_equipment_id_id = me.equipment_id AND eq.i_factory_code = me.equipment_factory_code",
@@ -376,7 +449,7 @@ def docker_part():
             try:
                 sub = os.path.join(sd, "sql")
                 shutil.copytree(bc.SQL_DIR, sub)
-                check("%s: tim thay cho sua" % tag, mutate(sub, fname, old, new))
+                check("%s: tim thay cho sua" % tag, mutate(sub, fname, old, new, *times))
                 try:
                     bc.build_db(T, "FAC01", sql_dir=sub)
                     e = bc.check_db(T, "FAC01")

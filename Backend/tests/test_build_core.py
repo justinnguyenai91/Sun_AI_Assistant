@@ -729,8 +729,8 @@ check("qc: --check doc lap khong dung claim_filter / CLAIM_SOURCE / STATE_LIVE /
       and "ELSE x.d < DATE '2026-06-01' END AS gl" in _qk("DJVN1") and "false AS gl" in _qk("FAC01")
       and re.search(r"c AS \(SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, "
                     r"partner_code AS pc, status AS st, claim_status AS cs, claim_before_go_live AS gl, "
-                    # B40c: + partner_id cuoi CTE c
-                    r"partner_id AS pa FROM", _qk("FAC01")))
+                    # B40c: + partner_id cuoi CTE c; B40c2: + part_id (linh kien iqc)
+                    r"partner_id AS pa, part_id AS pk FROM", _qk("FAC01")))
 # B05c vong 3: --check cot chu khieu nai = phep kiem chat: moi o core bang clean_text(o raw cung (source, src_id)),
 # khong regex so may rieng, khong heuristic bo duoi so; doi ten cot raw -> core viet tay (doc lap core_93)
 _ckc = inspect.getsource(bc._check_claim)

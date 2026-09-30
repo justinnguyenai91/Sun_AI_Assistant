@@ -15,6 +15,7 @@ Doc lap voi app.settings (giong load_raw).
 """
 import argparse
 import contextlib
+import datetime
 import decimal
 import glob
 import logging
@@ -743,7 +744,12 @@ _KG_RECEIPT_QC = ("{a}.inspect_kind = 'plan' AND {a}.move_type = 'purchase' AND 
 # B40c: phieu khieu nai nao thanh canh khieu_nai: co ngay, vat tu + doi tac NOI DUOC (material_id / partner_id cua
 # core_93 lay tu dong danh muc -> khac NULL = noi duoc theo (id, nha may)), source la mot trong ba nguon. KHONG loc
 # claim_before_go_live (luat C). Thieu gi chi dem o _check_kg_claim_maint.
-_KG_CLAIM_OK = ("{a}.date IS NOT NULL AND {a}.material_id IS NOT NULL AND {a}.partner_id IS NOT NULL AND "
+# B40c2 (luat chu SP 30/09): dich canh theo source — iqc la LINH KIEN loi NCC giao (part_id; material_id cua phieu iqc
+# la vat tu/thanh pham ghi tren phieu, TMS 9/18 phieu khac part), market la model (material_id), pqc giu material_id
+# (i_material_defect_id — cot vat tu duy nhat cua t_pqc_defect). Mot bieu thuc dung chung cho SQL n6 (test kiem tung
+# byte), khoa cong nguoc va dem no_material, de ba noi khong the lech nghia.
+KG_CLAIM_DST = "(CASE WHEN {a}.source = 'iqc' THEN {a}.part_id ELSE {a}.material_id END)"
+_KG_CLAIM_OK = ("{a}.date IS NOT NULL AND " + KG_CLAIM_DST + " IS NOT NULL AND {a}.partner_id IS NOT NULL AND "
                 "{a}.source IN ('iqc', 'pqc', 'market')")
 # B40c: phieu PM nao thanh canh may_bao_tri: co ngay lam VA khong sau anh chup (is_future false — ngay tuong lai la ke
 # hoach), may noi duoc danh muc (equipment_code: equipment_id cua core_65 la id tren BANG NOI, co ca khi may mo coi),
@@ -791,7 +797,7 @@ KG_EDGE_SUM = (
      _KG_RECEIPT_QC),
     # B40c: khong ca; level (source / app_status) trong khoa — hai nguon / hai trang thai cung ngay la hai canh
     ("khieu_nai", CLAIM_TABLE, (("first_date", "date"), ("level", "source"), ("src_id", "partner_id"),
-                                ("dst_id", "material_id")),
+                                ("dst_id", KG_CLAIM_DST)),
      _KG_CLAIM_OK),
     ("may_bao_tri", PM_TABLE, (("first_date", "date"), ("level", "app_status"), ("src_id", "line_id"),
                                ("dst_id", "equipment_id")),
@@ -1016,6 +1022,8 @@ EXPECTED_TYPES = {
     "fact_quality_claim.material_id": frozenset({"bigint"}),
     # B40c: dau nguon canh khieu_nai
     "fact_quality_claim.partner_id": frozenset({"bigint"}),
+    # B40c2: dich canh khieu_nai iqc (linh kien)
+    "fact_quality_claim.part_id": frozenset({"bigint"}),
     # gio lam line (mau so OEE line): khoa noi (line_id, date) cung kieu voi fact_production_scan, phut numeric (cong
     # khong sai so float), hai co boolean
     "fact_line_work_minutes.line_id": frozenset({"bigint"}),
@@ -4713,26 +4721,27 @@ _CLAIM_TEXT_RENAME = {
 # bo dau cach). Viet bang btrim(x, <ky tu>) (core_93 dung regexp_replace + nullif) de hai ben khong chung mot bieu thuc.
 CLAIM_BLANK_CHARS = r"E' \t\n\r\x0b\f\u00a0\u3000'"
 # Ba nhanh raw viet TAY cho --check, DOC LAP voi claim_filter / CLAIM_SOURCE / core_93: (source, bang, cot khoa, chuoi
-# ngay khieu nai, ngay mo phieu, han, ngay dong, so luong, vat tu (id, nha may), doi tac (id, nha may), status,
-# claim_status, cac cot chu tu go). "Rong thi lay cot sau" viet bang CASE (core_93 dung coalesce/nullif).
+# ngay khieu nai, ngay mo phieu, han, ngay dong, so luong, vat tu (id, nha may), doi tac (id, nha may), linh kien loi
+# (id, nha may — B40c2, chi iqc; nguon khac NULL), status, claim_status, cac cot chu tu go). "Rong thi lay cot sau"
+# viet bang CASE (core_93 dung coalesce/nullif).
 _CLAIM_RAW = (
     ("iqc", "t_iqc_defect_report", "iqc_defect_report_id",
      "CASE WHEN open_claim_date IS NULL OR btrim(open_claim_date, %s) = '' THEN checking_date ELSE open_claim_date END"
      % CLAIM_BLANK_CHARS,
      "open_claim_date", "due_date", "NULL::text", "ng_qty", "material_id", "material_factory_code", "supplier_id",
-     "supplier_factory_code", "NULL::text", "NULL::text",
+     "supplier_factory_code", "part_id", "part_factory_code", "NULL::text", "NULL::text",
      ("i_detail", "root_cause", "root_cause_non_detection", "preventive_action", "preventive_action_non_detection",
       "remark", "answer_one", "answer_two", "answer_three", "answer_four", "answer_five", "answer_six", "answer_seven")),
     ("pqc", "t_pqc_defect", "i_pqc_defect_id", "i_defect_date", "i_open_claim_date", "i_due_date", "NULL::text",
      "i_defect_qty", "i_material_defect_id", "i_material_defect_factory_code", "i_supplier_id", "i_supplier_factory_code",
-     "NULL::text", "NULL::text",
+     "NULL::bigint", "NULL::text", "NULL::text", "NULL::text",
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "i_detail", "root_cause",
       "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "i_remark")),
     ("market", "t_market_defect", "market_defect_id", "open_claim_date", "open_claim_date", "due_date",
      "CASE WHEN completion_date IS NULL OR btrim(completion_date, %s) = '' THEN processing_date ELSE completion_date END"
      % CLAIM_BLANK_CHARS,
-     "ng_qty", "material_master_id", "material_factory_code", "partner_code_id", "partner_factory_code", "status",
-     "claim_status",
+     "ng_qty", "material_master_id", "material_factory_code", "partner_code_id", "partner_factory_code", "NULL::bigint",
+     "NULL::text", "status", "claim_status",
      ("i_what", "i_when", "i_where", "i_who", "i_why", "i_how", "i_how_many", "content", "root_cause",
       "root_cause_non_detection", "preventive_action", "preventive_action_non_detection", "remark")),
 )
@@ -4752,29 +4761,32 @@ def _claim_keys_sql(factory: str) -> str:
     """Tinh lai TUNG phieu fact_quality_claim tu raw, DOC LAP voi core_93 va claim_filter / CLAIM_SOURCE: ba nhanh viet
     tay (_CLAIM_RAW), loc DELETED + nha may trong CTE MATERIALIZED (truoc moi ep kieu), ngay bang SIMILAR TO, co moc
     viet tay tu go_live_date. EXCEPT ALL hai chieu tren (source, src_id, date, ng_qty, material_code, partner_code,
-    status, claim_status, claim_before_go_live, partner_id — B40c, id doi tac noi duoc): bang nho (vai chuc dong) nen
-    EXCEPT la du."""
+    status, claim_status, claim_before_go_live, partner_id — B40c, id doi tac noi duoc; part_id — B40c2, id linh kien
+    loi noi duoc, dich canh khieu_nai iqc): bang nho (vai chuc dong) nen EXCEPT la du."""
     d = go_live_date(factory)
     gl = ("CASE WHEN x.d IS NULL THEN false ELSE x.d < DATE %s END" % lr._lit(d)) if d else "false"
     r = " UNION ALL ".join(
-        "SELECT %s::text AS s, %s AS id, %s AS ds, %s AS q, %s AS mid, %s AS mf, %s AS pid, %s AS pf, %s AS st, "
-        "%s AS cs %s" % (lr._lit(s), key, ds, q, mid, mf, pid, pf, st, cs, _claim_live(tbl, factory))
-        for s, tbl, key, ds, _cd, _dd, _cl, q, mid, mf, pid, pf, st, cs, _tx in _CLAIM_RAW)
+        "SELECT %s::text AS s, %s AS id, %s AS ds, %s AS q, %s AS mid, %s AS mf, %s AS pid, %s AS pf, %s AS kid, "
+        "%s AS kf, %s AS st, %s AS cs %s" % (lr._lit(s), key, ds, q, mid, mf, pid, pf, kid, kf, st, cs,
+                                             _claim_live(tbl, factory))
+        for s, tbl, key, ds, _cd, _dd, _cl, q, mid, mf, pid, pf, kid, kf, st, cs, _tx in _CLAIM_RAW)
     return (
         "WITH r AS MATERIALIZED (" + r + "), "
         "x AS (SELECT r.s, r.id, CASE WHEN " + _claim_date_ok("r.ds") + " THEN btrim(r.ds)::date END AS d, "
-        "r.q::numeric AS q, r.mid, r.mf, r.pid, r.pf, r.st, r.cs FROM r), "
+        "r.q::numeric AS q, r.mid, r.mf, r.pid, r.pf, r.kid, r.kf, r.st, r.cs FROM r), "
         "mm AS (SELECT i_material_master_id AS mid, i_factory_code AS mf, i_code AS mc FROM public.t_md_material_master), "
         "pt AS (SELECT i_partner_code_id AS pid, i_factory_code AS pf, i_code AS pc FROM public.t_partner_code), "
-        "k AS (SELECT x.s, x.id, x.d, x.q, mm.mc, pt.pc, x.st, x.cs, {gl} AS gl, pt.pid AS pa FROM x "
-        "LEFT JOIN mm ON mm.mid = x.mid AND mm.mf = x.mf LEFT JOIN pt ON pt.pid = x.pid AND pt.pf = x.pf), "
+        "k AS (SELECT x.s, x.id, x.d, x.q, mm.mc, pt.pc, x.st, x.cs, {gl} AS gl, pt.pid AS pa, mk.mid AS pk FROM x "
+        "LEFT JOIN mm ON mm.mid = x.mid AND mm.mf = x.mf LEFT JOIN pt ON pt.pid = x.pid AND pt.pf = x.pf "
+        "LEFT JOIN mm mk ON mk.mid = x.kid AND mk.mf = x.kf), "
         "c AS (SELECT source AS s, src_id AS id, date AS d, ng_qty AS q, material_code AS mc, partner_code AS pc, "
-        "status AS st, claim_status AS cs, claim_before_go_live AS gl, partner_id AS pa FROM {s}.{t}), "
+        "status AS st, claim_status AS cs, claim_before_go_live AS gl, partner_id AS pa, part_id AS pk FROM {s}.{t}), "
         "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
         "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
         "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl, pa")))
+        .format(gl=gl, s=SCHEMA, t=CLAIM_TABLE, n=STOCK_KEY_SHOW,
+                cols=_show_cols("s, id, d, q, mc, pc, st, cs, gl, pa, pk")))
 
 
 def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
@@ -4812,7 +4824,7 @@ def _check_claim(db: str, bad_type: set, stats, factory: str) -> list:
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if key_diff != (0, 0):
             errs.append("%s lech phep tinh lai doc lap (source:src_id:date:ng_qty:material_code:partner_code:status:"
-                        "claim_status:claim_before_go_live:partner_id): %d dong chi co o core%s; %d dong chi co o raw%s"
+                        "claim_status:claim_before_go_live:partner_id:part_id): %d dong chi co o core%s; %d dong chi co o raw%s"
                         % (t, key_diff[0], " (%s)" % ", ".join(only_core) if only_core else "", key_diff[1],
                            " (%s)" % ", ".join(only_raw) if only_raw else ""))
         # Co tren chinh core: luat C = giu dong, co = ngay khieu nai < moc (date NULL -> false); khong co moc -> false
@@ -4940,7 +4952,6 @@ def _kg_node_keys_sql() -> str:
 
 def _valid_ymd(s: str) -> bool:
     # Dung dang ma khong co that ('2026-02-30') cung phai bi chan truoc khi thanh DATE '...' trong SQL
-    import datetime
     try:
         datetime.date.fromisoformat(s)
     except ValueError:
@@ -5089,35 +5100,44 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
     if want_pm and not (isinstance(as_of, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of)
                         and _valid_ymd(as_of)):
         raise CoreError("tinh lai canh may_bao_tri can ngay anh chup YYYY-MM-DD (as_of): %r" % (as_of,))
-    cq, pq = _kg_claim_maint_src_sql(factory, as_of or "1970-01-01")
+    # Khong can bao tri thi KHONG dung truy van bao tri (as_of None): ngay gia kieu '1970-01-01' se lot vao SQL neu
+    # sau nay ai bo dieu kien loc rels o cuoi ham
+    cq, pq = _kg_claim_maint_src_sql(factory, as_of if want_pm else None)
     parts.append(("khieu_nai", "SELECT 'partner', q.pa, 'khieu_nai', 'material', q.mt, count(*), q.d, q.d, {tk}, NULL, "
                   "NULL::text, false, q.s FROM ({cq}) q WHERE q.d IS NOT NULL AND q.pa IS NOT NULL AND q.mt IS NOT NULL "
                   "AND q.s IN ({lv}) GROUP BY q.pa, q.mt, q.d, q.s"
                   .format(tk=_kg_tk("khieu_nai"), cq=cq, lv=_lits(KG_REL_LEVEL["khieu_nai"]))))
-    parts.append(("may_bao_tri", "SELECT 'line', q.ln, 'may_bao_tri', 'equipment', q.eq, count(*), q.d, q.d, {tk}, "
-                  "NULL, NULL::text, false, q.st FROM ({pq}) q WHERE q.d IS NOT NULL AND NOT q.fu AND q.eq IS NOT NULL "
-                  "AND q.ln IS NOT NULL AND q.st IN ({lv}) GROUP BY q.ln, q.eq, q.d, q.st"
-                  .format(tk=_kg_tk("may_bao_tri"), pq=pq, lv=_lits(KG_REL_LEVEL["may_bao_tri"]))))
+    if pq is not None:
+        parts.append(("may_bao_tri", "SELECT 'line', q.ln, 'may_bao_tri', 'equipment', q.eq, count(*), q.d, q.d, {tk}, "
+                      "NULL, NULL::text, false, q.st FROM ({pq}) q WHERE q.d IS NOT NULL AND NOT q.fu AND q.eq IS NOT "
+                      "NULL AND q.ln IS NOT NULL AND q.st IN ({lv}) GROUP BY q.ln, q.eq, q.d, q.st"
+                      .format(tk=_kg_tk("may_bao_tri"), pq=pq, lv=_lits(KG_REL_LEVEL["may_bao_tri"]))))
     return " UNION ALL ".join(q for r, q in parts if rels is None or r in rels)
 
 
-def _kg_claim_maint_src_sql(factory: str, as_of: str) -> tuple:
+def _kg_claim_maint_src_sql(factory: str, as_of) -> tuple:
     """B40c: (khieu nai, bao tri) — hai truy van raw cho canh khieu_nai / may_bao_tri, DOC LAP voi core_93 / core_65,
     moi phep noi = IN (id, nha may) tren danh muc raw (core: LEFT JOIN roi lay cot cua dong danh muc).
       * khieu nai: ba nhanh viet tay _CLAIM_RAW (loc DELETED + nha may bang _claim_live, KHONG moc go-live — luat C) ->
-        (s, d, mt, pa): ngay bang _claim_date_ok (SIMILAR TO; core_93 dung ~), vat tu / doi tac chi khi noi duoc.
+        (s, d, mt, pa): ngay bang _claim_date_ok (SIMILAR TO; core_93 dung ~), vat tu / doi tac chi khi noi duoc;
+        mt = linh kien loi (part) voi iqc, vat tu voi pqc / market (B40c2, luat chu SP 30/09).
       * bao tri: t_pm_result bo DELETED bang NOT IN + moc go-live viet tay tren ngay da ep (nhu _pm_keys_sql) -> (d, fu,
         st, eq, ln): may PHAI qua bang noi t_maintenance_equipment (noi thang maintenance_equipment_id = id may la SAI
-        MAY), eq chi khi may co trong danh muc, ln = chuyen cua may khi noi duoc; fu = ngay sau anh chup `as_of`."""
+        MAY), eq chi khi may co trong danh muc, ln = chuyen cua may khi noi duoc; fu = ngay sau anh chup `as_of`.
+        as_of None -> khong dung truy van bao tri (pq None)."""
     mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
     pt = "(SELECT i_partner_code_id, i_factory_code FROM public.t_partner_code)"
+    # B40c2: dich chon theo nhanh o PYTHON (iqc -> cot linh kien cua _CLAIM_RAW, nguon khac -> cot vat tu), khong dung
+    # lai bieu thuc CASE source cua core (KG_CLAIM_DST) — viet sai mot ben thi hai ben lech, --check bat duoc
     cq = " UNION ALL ".join(
         "SELECT {s}::text AS s, CASE WHEN {ok} THEN btrim({ds})::date END AS d, "
         "(CASE WHEN ({mid}, {mf}) IN {mm} THEN {mid} END)::bigint AS mt, "
         "(CASE WHEN ({pid}, {pf}) IN {pt} THEN {pid} END)::bigint AS pa {frm}"
-        .format(s=lr._lit(s), ok=_claim_date_ok(ds), ds=ds, mid=mid, mf=mf, pid=pid, pf=pf, mm=mm, pt=pt,
-                frm=_claim_live(tbl, factory))
-        for s, tbl, _key, ds, _cd, _dd, _cl, _q, mid, mf, pid, pf, _st, _cs, _tx in _CLAIM_RAW)
+        .format(s=lr._lit(s), ok=_claim_date_ok(ds), ds=ds, mid=kid if s == "iqc" else mid,
+                mf=kf if s == "iqc" else mf, pid=pid, pf=pf, mm=mm, pt=pt, frm=_claim_live(tbl, factory))
+        for s, tbl, _key, ds, _cd, _dd, _cl, _q, mid, mf, pid, pf, kid, kf, _st, _cs, _tx in _CLAIM_RAW)
+    if as_of is None:
+        return cq, None
     d = go_live_date(factory)
     since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
     pq = ("WITH r AS MATERIALIZED (SELECT maintenance_equipment_id AS mid, equipment_factory_code AS mf, "
@@ -5716,7 +5736,8 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
     """B40c: CHI LOG (khong SAI) phieu khieu nai / bao tri khong thanh canh, theo ly do — moi ly do dem DOC LAP tren tap
     goc (mot phieu co the thieu nhieu thu), theo nha may:
       * khieu_nai, tap goc = moi phieu fact_quality_claim, theo source: khong ngay / vat tu khong noi duoc / doi tac khong
-        noi duoc. Kem so phieu claim_before_go_live va so phieu do VAN thanh canh (luat C: khong cat).
+        noi duoc (no_material = dich KG_CLAIM_DST NULL: iqc tinh theo linh kien part_id, B40c2). Kem so phieu
+        claim_before_go_live va so phieu do VAN thanh canh (luat C: khong cat).
       * may_bao_tri, tap goc = moi phieu fact_maintenance: khong ngay lam / ngay sau anh chup (is_future — ke hoach) /
         khong ra may (bang noi hoac may mo coi) / co may ma may khong gan chuyen / app_status NULL / app_status ngoai
         bon ma KG_REL_LEVEL (in tung ma — khong doan nghia).
@@ -5728,12 +5749,14 @@ def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
     ok_st = _lits(KG_REL_LEVEL.get("may_bao_tri", ()))
     try:
         c = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), coalesce(f.source, '<NULL>'), count(*), "
-                  "count(*) FILTER (WHERE f.date IS NULL), count(*) FILTER (WHERE f.material_id IS NULL), "
+                  "count(*) FILTER (WHERE f.date IS NULL), count(*) FILTER (WHERE {dst} IS NULL), "
                   "count(*) FILTER (WHERE f.partner_id IS NULL), count(*) FILTER (WHERE f.claim_before_go_live), "
                   "count(*) FILTER (WHERE coalesce(({c}), false)), "
                   "count(*) FILTER (WHERE coalesce(({c}), false) AND f.claim_before_go_live)) FROM {s}.{t} f "
                   "GROUP BY f.factory, f.source"
-                  .format(c=conds.get("khieu_nai", "false"), s=SCHEMA, t=CLAIM_TABLE), db)
+                  # B40c2: "vat tu khong noi duoc" = dich canh (iqc: linh kien) khong noi duoc, cung bieu thuc canh
+                  .format(c=conds.get("khieu_nai", "false"), dst=_kg_sub(KG_CLAIM_DST, "f"), s=SCHEMA,
+                          t=CLAIM_TABLE), db)
         m = _psql("SELECT concat_ws('|', coalesce(f.factory, '<NULL>'), count(*), count(*) FILTER (WHERE f.date IS NULL), "
                   "count(*) FILTER (WHERE f.is_future), count(*) FILTER (WHERE f.equipment_code IS NULL), "
                   "count(*) FILTER (WHERE f.equipment_code IS NOT NULL AND f.line_id IS NULL), "

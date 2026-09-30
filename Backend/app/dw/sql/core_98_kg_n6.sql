@@ -10,9 +10,13 @@
 --    doi tac / ma may trung giua id; bao tri noi thang maintenance_equipment_id = id may tung ra 100 dong SAI MAY).
 --      - khieu_nai   : partner -> material. level = source ('iqc' / 'pqc' / 'market') nam trong khoa canh: ng_qty ba
 --                      nguon la ba don vi dem khac nhau (vat tu / loi SX / hang khach tra) -> khong bao gio chung canh.
+--                      DICH theo source (luat chu SP 30/09, B40c2): iqc -> part_id (LINH KIEN loi NCC giao; material_id
+--                      cua phieu iqc la vat tu/thanh pham, TMS 9/18 phieu khac part, vd id 40: 10106-MO0 vs TE78986);
+--                      market -> material_id (model khach khieu nai); pqc -> material_id (i_material_defect_id = vat tu
+--                      loi, cot vat tu DUY NHAT cua t_pqc_defect).
 --                      Ngay = date cua fact (ngay khieu nai). GIU ca phieu claim_before_go_live (luat C 25/09: khieu nai
---                      truoc moc nhap sau go-live la that). Phieu thieu ngay / vat tu / doi tac noi duoc -> khong canh,
---                      --check chi dem (pqc TMS raw 20/09: 0/6 phieu co vat tu).
+--                      truoc moc nhap sau go-live la that). Phieu thieu ngay / vat tu dich / doi tac noi duoc -> khong
+--                      canh, --check chi dem (pqc TMS raw 20/09: 0/6 phieu co vat tu).
 --      - may_bao_tri : line -> equipment, nhu may_dung. Ngay = date (ngay lam thuc te); CHI phieu co date va is_future
 --                      false (ngay sau anh chup la ke hoach, chua lam). level = MA app_status MES (D018001..004 = SAVED /
 --                      IN-APPROVAL / APPROVED / REJECTED) GIU NGUYEN — "da bao tri" dung cot nao chua chot (B10).
@@ -22,7 +26,8 @@
 --    -> shift NULL, shift_defaulted false. bom_level NULL, time_kind 'su_kien'.
 --  * n_rows = so PHIEU, KHONG phai so luong: ng_qty la sum(ng_qty) cua fact_quality_claim THEO source (di qua nhieu
 --    canh se cong lan). Hai phieu PM giong het (TMS 25 nhom) = n_rows 2 — giu so raw nhu fact.
---  * WHERE cua hai INSERT GIONG HET build_core.KG_EDGE_SUM (test kiem) -> phep cong nguoc so dung tap dong.
+--  * WHERE cua hai INSERT GIONG HET build_core.KG_EDGE_SUM (test kiem) -> phep cong nguoc so dung tap dong; bieu thuc
+--    dich khieu_nai GIONG HET build_core.KG_CLAIM_DST.
 INSERT INTO mes_core_new.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date,
                                   time_kind, bom_level, shift, shift_defaulted, level)
 SELECT :'factory'::text   AS factory,
@@ -31,7 +36,7 @@ SELECT :'factory'::text   AS factory,
        c.partner_id::bigint,
        'khieu_nai'::text,
        'material'::text,
-       c.material_id::bigint,
+       (CASE WHEN c.source = 'iqc' THEN c.part_id ELSE c.material_id END)::bigint,
        count(*)::bigint,
        c.date,
        c.date,
@@ -41,8 +46,8 @@ SELECT :'factory'::text   AS factory,
        false,
        c.source::text
 FROM mes_core_new.fact_quality_claim c
-WHERE c.date IS NOT NULL AND c.material_id IS NOT NULL AND c.partner_id IS NOT NULL AND c.source IN ('iqc', 'pqc', 'market')
-GROUP BY c.partner_id, c.material_id, c.date, c.source;
+WHERE c.date IS NOT NULL AND (CASE WHEN c.source = 'iqc' THEN c.part_id ELSE c.material_id END) IS NOT NULL AND c.partner_id IS NOT NULL AND c.source IN ('iqc', 'pqc', 'market')
+GROUP BY c.partner_id, (CASE WHEN c.source = 'iqc' THEN c.part_id ELSE c.material_id END), c.date, c.source;
 
 INSERT INTO mes_core_new.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date,
                                   time_kind, bom_level, shift, shift_defaulted, level)

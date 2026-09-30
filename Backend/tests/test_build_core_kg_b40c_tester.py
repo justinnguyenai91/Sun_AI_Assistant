@@ -185,8 +185,9 @@ def seed_t(db, fac):
         partner_code_id=60, **cl)
     ins("t_market_defect", market_defect_id=15103, open_claim_date="2026-06-01", material_master_id=41,
         partner_code_id=60, **cl)
+    # B40c2: iqc tro vao linh kien (part_id) — dat linh kien 41 de giu canh 60 -> 41 cua ca T8
     ins("t_iqc_defect_report", iqc_defect_report_id=15104, open_claim_date=None, checking_date="2026-05-31",
-        material_id=41, supplier_id=60, **cl)
+        material_id=41, part_id=41, supplier_id=60, **cl)
     ins("t_pqc_defect", i_pqc_defect_id=15105, i_defect_date="2026-12-31", i_material_defect_id=40, i_supplier_id=None,
         **cl)
     ins("t_iqc_defect_report", iqc_defect_report_id=15106, open_claim_date="2026-12-31", material_id=40, supplier_id=60,
@@ -261,9 +262,9 @@ def docker_part():
             cnew = columns(q)
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
-            check("T10 %s: chi them cot partner_id / line_id, o CUOI bang, khong bang moi / mat bang %s"
+            check("T10 %s: chi them cot partner_id + part_id (B40c2) / line_id, o CUOI bang, khong bang moi / mat bang %s"
                   % (fac, added),
-                  set(cnew) == set(cold) and added == {"fact_quality_claim": ["partner_id"],
+                  set(cnew) == set(cold) and added == {"fact_quality_claim": ["partner_id", "part_id"],
                                                        "fact_maintenance": ["line_id"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
             m_new = table_md5(q, cold, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
