@@ -310,7 +310,8 @@ def _resolve_latest(client: httpx.Client, source: str, root_entries: list):
     day = (backup_key(latest[1]) or ("", ""))[0]
     log.info("%s: %d muc, %d file backup, moi nhat %s", source, len(entries), n_backup, latest[1])
     try:
-        if dt.date.fromisoformat(day) < dt.date.today() - dt.timedelta(days=2):
+        # Ngay VN: ten backup theo ngay VN, 113 chay UTC -> 00:00-07:00 VN date.today() con hom qua, canh bao tre 1 ngay
+        if dt.date.fromisoformat(day) < gio_vn.hom_nay() - dt.timedelta(days=2):
             log.warning("%s: backup moi nhat la %s — cu hon 2 ngay, kiem tra job backup tren MES", source, day)
     except ValueError:
         pass

@@ -76,6 +76,11 @@ def pick_backups(dest: str, out=print) -> list:
     """Duong dan backup can xoa: moi nha may da nap OK ban moi nhat -> moi ban CU HON ban do (ten hop le, file
     thuong); ban vua nap giu lai toi dem sau (chu san pham 27/09)."""
     dest = os.path.abspath(dest)
+    if not os.path.isdir(dest):
+        # --dest go sai / o dia chua gan: khong co gi de xoa, nhung van phai de don_dep xoay log / thu muc tam
+        # (truoc day listdir nem FileNotFoundError -> traceback, buoc cuoi job dem hong)
+        out("CANH BAO: thu muc backup %s khong ton tai — khong xoa backup nao" % dest)
+        return []
     lm = lr.read_load_manifest(dest)
     drive = drive_fetch.read_manifest(dest)
     # {ten file: [(db, id Drive)]}: cung ten co the da nap tu ban Drive khac (Drive thay noi dung giu nguyen ten)
@@ -177,7 +182,9 @@ def pick_jsonl(log_dir: str, today: dt.date, keep_nights: int = GIU_LOG_DEM) -> 
 def pick_snap_tmps(snap: str, today: dt.date, keep_days: int = GIU_TMP_NGAY, out=print) -> list:
     """[(thu muc tam, [file ben trong])] cua chup_api hong cu hon `keep_days` ngay. Chi thu muc nha may TMS/DJVN
     (khong symlink) va thu muc tam that; ben trong co bat cu gi khac file `<20 hex>.json.gz` -> khong phai (chi) thu
-    chup_api ghi -> giu ca thu muc, CANH BAO."""
+    chup_api ghi -> giu ca thu muc, CANH BAO.
+    Goc `snap` thi DI THEO symlink (os.path.isdir / listdir): $DW_API_SNAPSHOTS tro sang dia khac van xoay vong
+    duoc; chi thu muc nha may, thu muc tam va file ben trong la symlink moi bi bo qua."""
     if not snap or not os.path.isdir(snap):
         return []
     limit = today - dt.timedelta(days=max(1, int(keep_days)))

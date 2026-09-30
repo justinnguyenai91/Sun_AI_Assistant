@@ -236,9 +236,10 @@ bad = [p for p in range(120, 175) if lot(JWT, loi_http(env, "x" * p + JWT + "y" 
 check("token vat moc 160 o moi vi tri 120..174 -> khong lot doan >= 6 ky tu (%s)" % bad[:5], bad == [])
 msg = loi_http(env, "token=%s&ft=%s" % (JWT, "FEAT_SUN"))
 check("token + feature kieu query -> che (%s)" % msg, JWT not in msg and "FEAT_SUN" not in msg)
-# Feature code la chuoi con cua token: token dai che truoc, khong con nua token
-env2 = dict(BASE, EXTERNAL_API_TOKEN="abcFEATxyz123456", EXTERNAL_API_FEATURE_CODE="FEAT")
-msg = loi_http(env2, "Bearer abcFEATxyz123456 | FEAT")
+# Feature code la chuoi con cua token: token dai che truoc, khong con nua token. B05k: feature < 6 ky tu khong con
+# che -> dung feature 6 ky tu de giu y ca nay
+env2 = dict(BASE, EXTERNAL_API_TOKEN="abcFEATUPxyz123456", EXTERNAL_API_FEATURE_CODE="FEATUP")
+msg = loi_http(env2, "Bearer abcFEATUPxyz123456 | FEATUP")
 check("feature la chuoi con cua token -> che het (%s)" % msg, "abc" not in msg and "xyz" not in msg
       and "FEAT" not in msg)
 # Feature chi dau cach -> khong vao secrets (khong che chuoi rong / dau cach)
