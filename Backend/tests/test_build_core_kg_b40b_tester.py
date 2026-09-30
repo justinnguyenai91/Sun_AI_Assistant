@@ -14,7 +14,7 @@ Nen: vat tu 40 o ca hai nha may. Them (TMS):
   kiem: 6000 + 6001 (800, 17/09, D024001) -> MOT canh n_rows 2; 6002 (800, 17/09, D024003) -> canh rieng level
      D024003; 6003 (801, 18/09, D024002); 6004 ma la D024009, 6005 qc_result NULL -> khong canh, chi log; 6006 (802,
      NCC FAC02); 6007 (804, SX); 6008 DELETED; 6009 khong moc kiem -> khong canh
-DJVN (moc go-live 01/06): cung id 800 / 8000 / 6000 / 6001 nhung vat tu 40; 6000 kiem 31/05 -> cat; 6001 17/09 D024002.
+DJVN (moc go-live 01/06): cung id 800 / 8000 / 6000 / 6001 nhung vat tu 40; 6000 kiem 31/05 16:00 UTC (23:00 VN) -> cat; 6001 17/09 D024002.
 Dot bien du lieu (sua tay mes_core, roi tra lai): kg_edge n_rows + 1, doi level, level 'product', mang ca, xoa canh;
 fact_stock_move doi NCC / doi kind GR -> RT; fact_inspection doi qc_result / partner_id NULL -> --check SAI.
 Dot bien SQL (sql_dir tam): n5 bo dieu kien kind = 'GR' (RT thanh canh), bo dieu kien qc_result IN (ma la / NULL
@@ -124,7 +124,8 @@ def seed(T, D):
     D.ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
     gr_plan(D.ins, 800, 40, supplier=60)
     gr_res(D.ins, 8000, 800, "2026-09-17")
-    insp(D.ins, 6000, 800, "2026-05-31 23:00", "D024001")
+    # vong 2: inspection_time la UTC, ngay theo gio VN -> 31/05 16:00 UTC = 31/05 23:00 VN (truoc moc, cat)
+    insp(D.ins, 6000, 800, "2026-05-31 16:00", "D024001")
     insp(D.ins, 6001, 800, "2026-09-17 09:00", "D024002")
 
 
