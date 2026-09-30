@@ -183,9 +183,9 @@ def docker_part():
               and any("1 lo lan dau NG (ng_qty > 0) chua co qc_result" in m and "6200" in m
                       for lv, m in logs if lv == logging.INFO))
         oc = st.get("inspection_outcome") or {}
-        # khac: 6200 (qc NULL) + 6000, 6204, 6205 (PASS khong action); pass_sau_sorting: 3 + 6202/6211/6212/6209/6210
+        # khac: 6200 (qc NULL); pass (B40g4): 6000, 6204, 6205 (PASS khong action); pass_sau_sorting: 3 + 6202/6211/6212/6209/6210
         check("TMS 6200 (qc NULL) roi vao khac, pass_sau_sorting them 5 %s" % oc,
-              oc.get("khac") == 4 and oc.get("pass_sau_sorting") == 8)
+              oc.get("khac") == 1 and oc.get("pass") == 3 and oc.get("pass_sau_sorting") == 8)
         check("TMS hao hut: 3 + 5 lo sorted; 11 + 105 + 90 + 90 + 10 + 10 = 316; 1 lo > qty %s"
               % (st.get("inspection_sorted"),), st.get("inspection_sorted") == (8, "316", 1))
         over = st.get("inspection_gr_over")

@@ -73,10 +73,10 @@ def seed_b40g3(db, fac):
       6304 SORTING PASS sorted 100 nhung ng 0 -> first_ng false, log 'action ma ng 0'
       6305 SORTING FAIL, ng NULL -> first_ng false (khong NULL), log 'action ma ng 0 / NULL'
       6306 khong action, ng NULL, PASS -> false, khong log
-      6307 ng 3 khong action, PASS -> first_ng true, ket qua cuoi khac
+      6307 ng 3 khong action, PASS -> first_ng true, ket qua cuoi pass (B40g4)
       6308 SAVED + PASS + SPECIAL -> pass_dac_cach        6309 REJECTED + FAIL + SORTING -> tu_choi_duyet
       6310 ng 2, SORTING, qc NULL -> khong vao tu / mau, log rieng, ket qua cuoi khac
-      6311 REJECTED + PASS khong action -> khac           6312 REJECTED + PASS + SORTING sorted 95 -> pass_sau_sorting"""
+      6311 REJECTED + PASS khong action -> pass (B40g4)          6312 REJECTED + PASS + SORTING sorted 95 -> pass_sau_sorting"""
     ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
 
     def plan(gid):
@@ -154,7 +154,7 @@ def docker_part():
               and not any("qc_result, khong vao ty le" in m or "ng_qty 0 / NULL" in m for m in warn))
         oc = st.get("inspection_outcome")
         check("bang ket qua cuoi: SAVED+PASS+SPECIAL dac cach, REJECTED+FAIL tu choi, REJECTED+PASS theo action %s" % oc,
-              oc == {"tu_choi_duyet": 1, "pass_dac_cach": 1, "pass_sau_sorting": 5, "cho": 1, "khac": 4})
+              oc == {"tu_choi_duyet": 1, "pass_dac_cach": 1, "pass_sau_sorting": 5, "cho": 1, "pass": 3, "khac": 1})
         # Dot bien du lieu: 6309 thanh PASS -> het tu_choi_duyet (REJECTED + PASS la PASS, luat 30/09)
         q("UPDATE mes_core.fact_inspection SET qc_result = '%s' WHERE src_id = 6309" % PASS)
         try:
@@ -162,8 +162,8 @@ def docker_part():
         finally:
             q("UPDATE mes_core.fact_inspection SET qc_result = '%s' WHERE src_id = 6309" % FAIL)
         oc2 = st2.get("inspection_outcome") or {}
-        check("REJECTED + FAIL -> PASS: tu_choi_duyet 0, sang khac (SORTING PASS chua sorted) %s" % oc2,
-              "tu_choi_duyet" not in oc2 and oc2.get("khac") == 5)
+        check("REJECTED + FAIL -> PASS: tu_choi_duyet 0, sang pass (SORTING PASS chua sorted, B40g4) %s" % oc2,
+              "tu_choi_duyet" not in oc2 and oc2.get("pass") == 4)
         over = st.get("inspection_gr_over")
         check("GR theo ke hoach: 6300+6301 (90 = 50 + 40) khong, 6302+6303 (91 > 90) co %s" % over,
               over == ["6302", "6303"])
@@ -196,7 +196,7 @@ def docker_part():
             p = os.path.join(sub, "core_60_inspection.sql")
             with open(p, encoding="utf-8") as f:
                 s = f.read()
-            new = "coalesce(i.ng_qty > 0, false)   AS first_ng"
+            new = "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng"
             check("dot bien SQL: tim thay cho sua", s.count(new) == 1)
             with open(p, "w", encoding="utf-8") as f:
                 f.write(s.replace(new, "(pr.action IS NOT NULL)         AS first_ng"))

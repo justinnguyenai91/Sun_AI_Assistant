@@ -217,9 +217,12 @@ INSP_QC_PLANNED, INSP_QC_PASS, INSP_QC_FAIL = "D024001", "D024002", "D024003"
 INSP_ACT_SORTING, INSP_ACT_RETURN, INSP_ACT_SPECIAL = "D047001", "D047002", "D047003"
 INSP_APP_REJECTED = "D018004"
 # Thu tu uu tien khi xep. B40g3 (luat chu SP 30/09): lo REJECTED / SAVED ma qc_result PASS la da PASS (MES van cho
-# nhap) -> xep theo action nhu lo PASS khac (pass_sau_sorting / pass_dac_cach, khong action -> khac); tu_choi_duyet
+# nhap) -> xep theo action nhu lo PASS khac (pass_sau_sorting / pass_dac_cach, khong action -> pass tu B40g4); tu_choi_duyet
 # chi con lo REJECTED ma qc_result khac PASS (ke ca NULL).
-INSP_OUTCOMES = ("tu_choi_duyet", "tra_hang", "pass_dac_cach", "pass_sau_sorting", "cho", "khac")
+# B40g4: 'pass' = lo PASS khong qua dac cach / sorting da nhap so (khong action, hoac SORTING chua co sorted_qty) — luat 5
+# cua chu SP: PASS la PASS, truoc day roi vao 'khac' (DJVN raw 30/09: 3497, 3584). 'khong_dat' = lo kiem theo NHAN ma
+# FAIL: nhan khong co dong ke hoach nen khong co action / sorted -> khong bao gio "cho" duoc (de xuat cua kho).
+INSP_OUTCOMES = ("tu_choi_duyet", "tra_hang", "pass_dac_cach", "pass_sau_sorting", "pass", "khong_dat", "cho", "khac")
 # fact_user_action (B03f2a): nhat ky thao tac. Nguong log: ms (so MES) lech hieu end - start qua 5 ms, va gio lech
 # giua ngay VN MES ghi (date) va start_time UTC
 UA_TABLE = "fact_user_action"
@@ -3232,9 +3235,10 @@ def _insp_keys_sql(factory: str) -> str:
         # B40b: id NCC (nguon canh ncc_kiem_nhap) — cung duong ke hoach / nhan nhu ma NCC
         "coalesce(pl.pid, lb.pid) AS pid, "
         # B40g: lan kiem dau. Gio VN = UTC -> Asia/Ho_Chi_Minh (khong DST). B40g3: first_ng = co mau NG (ng_qty > 0,
-        # luat chu SP 30/09), khong theo action; ng NULL -> ELSE false (core viet coalesce)
+        # luat chu SP 30/09), khong theo action; ng NULL -> ELSE false (core viet coalesce). B40g4: Postgres xep NaN
+        # LON HON moi so -> NaN > 0 la true; NaN khong phai mau NG -> false
         "w.lg AS ft, CAST(w.lg AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd, pl.act, pl.ast, "
-        "CAST(pl.sq AS numeric) AS sq, CASE WHEN w.nq > 0 THEN true ELSE false END AS ng "
+        "CAST(pl.sq AS numeric) AS sq, CASE WHEN w.nq > 0 AND w.nq <> 'NaN' THEN true ELSE false END AS ng "
         "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f "
         "AND pl.id IS NULL), "
         "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms, "
@@ -3354,6 +3358,8 @@ def _check_insp_first(db: str, factory: str) -> dict:
     ng_no_res = _psql("SELECT src_id::text FROM %s WHERE first_ng AND qc_result IS NULL ORDER BY src_id" % st, db)
     act_no_ng = _psql("SELECT src_id::text FROM %s WHERE action IS NOT NULL AND coalesce(ng_qty, 0) <= 0 "
                       "ORDER BY src_id" % st, db)
+    # B40g4: ng_qty NaN -> first_ng false (core_60); chi dem de biet MES co ghi NaN (raw 30/09: 0 dong)
+    ng_nan = _psql("SELECT src_id::text FROM %s WHERE ng_qty = 'NaN' ORDER BY src_id" % st, db)
     outcome = {}
     for row in _psql(
             # REJECTED ma PASS la da PASS (luat 30/09) -> roi xuong cac nhanh duoi nhu lo PASS khac
@@ -3362,12 +3368,17 @@ def _check_insp_first(db: str, factory: str) -> dict:
             "WHEN action = {rt} THEN 'tra_hang' "
             "WHEN action = {sp} AND qc_result = {ps} THEN 'pass_dac_cach' "
             "WHEN action = {so} AND qc_result = {ps} AND sorted_qty IS NOT NULL THEN 'pass_sau_sorting' "
+            # B40g4: PASS con lai (khong action / SORTING chua co sorted) la PASS (luat 5) — dat SAU hai nhom PASS co
+            # action de khong nuot dac cach / sorting da nhap; action la (ma khac) van roi xuong 'khac'
+            "WHEN qc_result = {ps} AND (action IS NULL OR (action = {so} AND sorted_qty IS NULL)) THEN 'pass' "
+            # lo theo nhan khong co action / sorted -> FAIL la ket qua cuoi, dat TRUOC 'cho' (FAIL + sorted NULL)
+            "WHEN inspect_kind = {lb} AND qc_result = {fl} THEN 'khong_dat' "
             # cho: chua duyet xong (PLANNED) hoac da duyet ma chua nhap so luong sau sorting
             "WHEN qc_result = {pl} OR (qc_result = {fl} AND sorted_qty IS NULL) THEN 'cho' ELSE 'khac' END AS k "
             "FROM {t} WHERE first_ng) x GROUP BY k"
             .format(rj=lr._lit(INSP_APP_REJECTED), rt=lr._lit(INSP_ACT_RETURN), sp=lr._lit(INSP_ACT_SPECIAL),
                     so=lr._lit(INSP_ACT_SORTING), ps=lr._lit(INSP_QC_PASS), pl=lr._lit(INSP_QC_PLANNED),
-                    fl=lr._lit(INSP_QC_FAIL), t=st), db):
+                    fl=lr._lit(INSP_QC_FAIL), lb=lr._lit("label"), t=st), db):
         k, n = row.split("|")
         outcome[k] = int(n)
     n_sorted, loss, n_neg = _psql("SELECT count(*) || '|' || coalesce(sum(qty - sorted_qty), 0) || '|' || "
@@ -3400,6 +3411,9 @@ def _check_insp_first(db: str, factory: str) -> dict:
     if act_no_ng:
         log.info("  %s %s %d lo co action nhung ng_qty 0 / NULL, khong tinh lan dau NG: %s", INSP_TABLE, factory,
                  len(act_no_ng), _few(act_no_ng))
+    if ng_nan:
+        log.info("  %s %s %d lo ng_qty NaN, khong tinh lan dau NG: %s", INSP_TABLE, factory, len(ng_nan),
+                 _few(ng_nan))
     log.info("  %s %s ket qua cuoi cua lo lan dau NG: %s", INSP_TABLE, factory,
              ", ".join("%s %d" % (k, outcome[k]) for k in INSP_OUTCOMES if k in outcome)
              + "".join(", %s %d" % (k, n) for k, n in sorted(outcome.items()) if k not in INSP_OUTCOMES) or "-")
@@ -3412,7 +3426,7 @@ def _check_insp_first(db: str, factory: str) -> dict:
                 inspection_sorted=(int(n_sorted), loss, int(n_neg)),
                 inspection_gr_over=[i for x in over for i in x.split(" ", 1)[0].split("+")],
                 inspection_first_golive=golive, inspection_ng_no_result=ng_no_res,
-                inspection_action_no_ng=act_no_ng)
+                inspection_action_no_ng=act_no_ng, inspection_ng_nan=ng_nan)
 
 
 def _qty_differs(a: str, b: str) -> bool:
