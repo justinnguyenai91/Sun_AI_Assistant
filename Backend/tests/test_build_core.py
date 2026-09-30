@@ -128,6 +128,9 @@ _FILTERS = (bc.PO_FILTER, bc.SCAN_FILTER, bc.DEFECT_FILTER, bc.LOSS_FILTER, bc.C
 check("bang su kien chi bo DELETED, giu HIDDEN", bc.STATE_LIVE == "i_state <> 'DELETED'"
       and all(bc.STATE_LIVE in f for f in _FILTERS) and not any("RUNNING" in f for f in _FILTERS))
 check("scan van giu final_yn/chua huy", "final_yn = 'Y'" in bc.SCAN_FILTER and "i_cancel_time IS NULL" in bc.SCAN_FILTER)
+# B08e2 (chu SP 30/09): chi luot reflect = 'Y' nhu API; '= Y' chu khong '<> N' de NULL cung bi loai
+check("scan chi tinh i_reflect = 'Y' (nhu API)", "s.i_reflect = 'Y'" in bc.SCAN_FILTER
+      and "<> 'N'" not in bc.SCAN_FILTER)
 check("po_no/model_code khong con la khoa bat buoc cua scan",
       not {"po_no", "model_code"} & set(bc.FACT_NOT_NULL["fact_production_scan"]))
 check("DATE_HINT la lenh dan-la-chay cho ca 7 cot ngay (ca work_date cua lich, ngay nhap/xuat)",

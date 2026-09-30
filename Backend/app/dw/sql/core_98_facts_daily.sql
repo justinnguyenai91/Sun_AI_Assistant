@@ -115,16 +115,16 @@ CREATE INDEX ON mes_core_new.facts_daily_move (date);
 --  * line_loss_minutes = dung CA LINE (scope 'production'), is_valid, productivity = 'Y'. KHONG cong dung may.
 --  * out_qty = san luong quet theo NGAY QUET (fact_production_scan.date = i_scan_date) — tu so OQ cung dung ngay
 --    quet nhu oee_service sau B08d (production-result/details/search, actualDate), chu san pham chot 27/09 "OEE theo
---    ngay quet"; bo loc reflect cua luot quet con khac (xem duoi).
+--    ngay quet"; ca hai cung chi tinh luot reflect = 'Y' (B08e2, xem duoi).
 --  * defect_qty_manual = loi level 'product' input_type 'MANUAL' (luat B04c) cua line tram ghi loi.
 --  Cho con lech voi oee_service (so live) — ghi ra de doi chieu kho / API khong tuong la loi:
 --    - dung line: kho chi dung productivity = 'Y' + is_valid; oee_service cong MOI dong production/search-v2.
 --    - mau so OA: kho = lich process cuoi; oee_service = max lich cac process cua line x ngay x ca.
 --    - line cua luot quet: kho = tram -> cong doan -> line; oee_service = lineCode tren dong quet.
---    - loc luot quet: kho loc final_yn = 'Y', i_state <> 'DELETED', i_cancel_time NULL (build_core.SCAN_FILTER) nhung
---      KHONG loc i_reflect; oee_service gui reflect=Y, state=RUNNING. Do tren raw: DJVN 06/2026 co 299 luot / 5.980 sp
---      reflect = 'N' nam trong kho ma API khong tra; TMS 9 luot / 9 sp (06/2023). Loc them i_reflect hay khong: cho
---      chu san pham (B08e2).
+--    - loc luot quet: kho loc final_yn = 'Y', i_state <> 'DELETED', i_cancel_time NULL va kho loc i_reflect='Y'
+--      nhu API (chu SP 30/09, B08e2; build_core.SCAN_FILTER); oee_service gui reflect=Y, state=RUNNING. Truoc B08e2
+--      kho con giu luot reflect = 'N' ma API khong tra: do tren raw DJVN 06/2026 299 luot / 5.980 sp, TMS 9 luot /
+--      9 sp (06/2023). Con lech: kho giu HIDDEN (chi bo DELETED), API chi RUNNING.
 --    - ngay loi: kho = defect_date, NULL thi ngay cua defect_time; oee_service = defectDate (khong du phong).
 --    - so luong loi: kho tinh lai tu bang con (serial / model / none = 1); oee_service = defectQty cua API
 --      (khong phai so thi 1). Line loi hai ben cung la line cua tram ghi loi.
