@@ -166,28 +166,34 @@ def docker_part():
             "SELECT src_id || '|' || concat_ws(':', coalesce(first_date::text, '-'), first_ng, coalesce(qc_result, '-'))"
             " FROM mes_core.fact_inspection WHERE src_id >= 6200"))
         check("action co, qc_result NULL -> first_ng true %s" % got.get("6200"), got.get("6200") == "2026-09-17:t:-")
-        check("UTC+7 31/12 16:59:59 UTC -> 31/12 %s" % got.get("6204"), got.get("6204") == "2025-12-31:f:D024002")
+        # B40g3: 6204 / 6205 khong action nhung ng 1 -> first_ng true (luat 30/09: theo ng_qty)
+        check("UTC+7 31/12 16:59:59 UTC -> 31/12 %s" % got.get("6204"), got.get("6204") == "2025-12-31:t:D024002")
         check("UTC+7 31/12 17:00:00 UTC -> 01/01 nam sau %s" % got.get("6205"),
-              got.get("6205") == "2026-01-01:f:D024002")
+              got.get("6205") == "2026-01-01:t:D024002")
 
         e, st, logs = check_logged(T, "FAC01")
         check("TMS --check sach %s" % e, e == [])
         check("TMS doc lap 0/0 %s" % (st.get("inspection_key_diff"),), st.get("inspection_key_diff") == (0, 0))
-        # coder: 7/10; them 6200 (ng, khong ket qua), 6202, 6211, 6212, 6209, 6210 (ng + ket qua), 6204, 6205 (ket qua)
-        check("TMS lan dau NG 13 / 17 (6200 dem ng, khong vao mau) %s" % (st.get("inspection_first_ng"),),
-              st.get("inspection_first_ng") == (13, 17))
+        # coder: 9/10; them 6202, 6211, 6212, 6209, 6210, 6204, 6205 (ng 1 + ket qua). B40g3: 6200 (ng, qc NULL) KHONG
+        # vao tu so (ty le luon <= 100%) — log rieng
+        check("TMS lan dau NG 16 / 17 (6200 qc NULL khong vao tu lan mau) %s" % (st.get("inspection_first_ng"),),
+              st.get("inspection_first_ng") == (16, 17))
+        check("TMS 6200 log rieng: lan dau NG chua co qc_result %s" % st.get("inspection_ng_no_result"),
+              st.get("inspection_ng_no_result") == ["6200"]
+              and any("1 lo lan dau NG (ng_qty > 0) chua co qc_result" in m and "6200" in m
+                      for lv, m in logs if lv == logging.INFO))
         oc = st.get("inspection_outcome") or {}
+        # khac: 6200 (qc NULL) + 6000, 6204, 6205 (PASS khong action); pass_sau_sorting: 3 + 6202/6211/6212/6209/6210
         check("TMS 6200 (qc NULL) roi vao khac, pass_sau_sorting them 5 %s" % oc,
-              oc.get("khac") == 1 and oc.get("pass_sau_sorting") == 7)
+              oc.get("khac") == 4 and oc.get("pass_sau_sorting") == 8)
         check("TMS hao hut: 3 + 5 lo sorted; 11 + 105 + 90 + 90 + 10 + 10 = 316; 1 lo > qty %s"
               % (st.get("inspection_sorted"),), st.get("inspection_sorted") == (8, "316", 1))
         over = st.get("inspection_gr_over")
         check("GR DELETED / khong GR khong WARNING (6211, 6212) %s" % over,
               "6211" not in (over or []) and "6212" not in (over or []))
-        # GHI NHAN (khong tinh loi): GR khong co cot inspection_id -> cong theo ke hoach; ke hoach co >1 lan kiem thi
-        # tong GR bi so voi sorted_qty cua TUNG lan -> WARNING gia. Raw TMS 28/09 / DJVN 29/09: 0 ke hoach co >1 lan kiem.
-        print("GHI NHAN hai lan kiem chung ke hoach (sorted 50 + 50, GR 100) -> WARNING nhap vuot: %s"
-              % ("co (gia)" if "6209" in (over or []) else "khong"))
+        # Tester B40g ghi nhan WARNING gia khi ke hoach co >1 lan kiem; B40g3 so theo ke hoach -> nay la ca kiem
+        check("hai lan kiem chung ke hoach (sorted 50 + 50, GR 100) -> khong WARNING %s" % over,
+              "6209" not in (over or []) and "6210" not in (over or []))
         check("6104 van WARNING nhu coder %s" % over, "6104" in (over or []))
 
         # ---- DJVN quanh moc

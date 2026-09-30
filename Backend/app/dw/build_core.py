@@ -216,8 +216,9 @@ INSP_KINDS = ("plan", "label")
 INSP_QC_PLANNED, INSP_QC_PASS, INSP_QC_FAIL = "D024001", "D024002", "D024003"
 INSP_ACT_SORTING, INSP_ACT_RETURN, INSP_ACT_SPECIAL = "D047001", "D047002", "D047003"
 INSP_APP_REJECTED = "D018004"
-# Thu tu uu tien khi xep (lo bi tu choi duyet ma van co PASS + sorted_qty — TMS 28/09: 15 lo — van tinh la bi tu
-# choi, de nguoi doc thay chu khong lan vao PASS)
+# Thu tu uu tien khi xep. B40g3 (luat chu SP 30/09): lo REJECTED / SAVED ma qc_result PASS la da PASS (MES van cho
+# nhap) -> xep theo action nhu lo PASS khac (pass_sau_sorting / pass_dac_cach, khong action -> khac); tu_choi_duyet
+# chi con lo REJECTED ma qc_result khac PASS (ke ca NULL).
 INSP_OUTCOMES = ("tu_choi_duyet", "tra_hang", "pass_dac_cach", "pass_sau_sorting", "cho", "khac")
 # fact_user_action (B03f2a): nhat ky thao tac. Nguong log: ms (so MES) lech hieu end - start qua 5 ms, va gio lech
 # giua ngay VN MES ghi (date) va start_time UTC
@@ -3184,15 +3185,16 @@ def _insp_keys_sql(factory: str) -> str:
     hoach va duong nhan la hai CTE rieng (core_60 noi mot lan bang CASE tren khoa). EXCEPT ALL hai chieu tren
     (src_id, material_code, partner_code, move_type, material_source, inspect_kind, plan_id, parent_src_id, unit,
     material_id, material_name, pur_order_no, partner_id — B40b; first_time, first_date, action, app_status, sorted_qty,
-    first_ng — B40g: ngay VN bang AT TIME ZONE, first_ng bang CASE, khong qua bieu thuc +7 gio / IS NOT NULL cua core)."""
+    first_ng — B40g: ngay VN bang AT TIME ZONE, first_ng bang CASE tren ng_qty (B40g3), khong qua bieu thuc +7 gio /
+    coalesce cua core)."""
     d = go_live_date(factory)
     # B40b vong 2: moc la 00:00 NGAY VN = 17:00 UTC hom truoc (inspection_time la UTC); so tren timestamp, khong qua
     # bieu thuc +7 gio ::date cua FACT_DATE -> van doc lap voi core
     since = ("WHERE x.ts IS NULL OR x.ts >= %s::timestamp - interval '7 hours'" % lr._lit(d)) if d else ""
     return (
         "WITH r AS MATERIALIZED (SELECT inspection_id AS id, i_factory_code AS f, inspection_time AS ts, "
-        "i_dte_log_i AS lg FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
-        "w AS (SELECT x.id, x.f, x.lg FROM r x {since}), "
+        "i_dte_log_i AS lg, ng_qty AS nq FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
+        "w AS (SELECT x.id, x.f, x.lg, x.nq FROM r x {since}), "
         # Don vi: uom DELETED khong dung (viet NOT IN, core_60 viet <>); chuoi rong -> NULL bang CASE (core: nullif).
         # NOT IN ('DELETED') CO Y viet tay, khong lay tu STATE_LIVE / CATALOG_ROW_FILTER: --check phai doc lap voi
         # core de bat loi cua chinh hang do (test_build_core ca "insp: --check doc lap" cam STATE_LIVE). Nghia
@@ -3229,9 +3231,10 @@ def _insp_keys_sql(factory: str) -> str:
         "lb.par, coalesce(pl.un, lb.un) AS un, coalesce(pl.mid, lb.mid) AS mid, coalesce(pl.mn, lb.mn) AS mn, pl.po, "
         # B40b: id NCC (nguon canh ncc_kiem_nhap) — cung duong ke hoach / nhan nhu ma NCC
         "coalesce(pl.pid, lb.pid) AS pid, "
-        # B40g: lan kiem dau. Gio VN = UTC -> Asia/Ho_Chi_Minh (khong DST); first_ng = co action (duong nhan: false)
+        # B40g: lan kiem dau. Gio VN = UTC -> Asia/Ho_Chi_Minh (khong DST). B40g3: first_ng = co mau NG (ng_qty > 0,
+        # luat chu SP 30/09), khong theo action; ng NULL -> ELSE false (core viet coalesce)
         "w.lg AS ft, CAST(w.lg AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd, pl.act, pl.ast, "
-        "CAST(pl.sq AS numeric) AS sq, CASE WHEN pl.act IS NULL THEN false ELSE true END AS ng "
+        "CAST(pl.sq AS numeric) AS sq, CASE WHEN w.nq > 0 THEN true ELSE false END AS ng "
         "FROM w LEFT JOIN pl ON pl.id = w.id AND pl.f = w.f LEFT JOIN lb ON lb.id = w.id AND lb.f = w.f "
         "AND pl.id IS NULL), "
         "c AS (SELECT src_id AS id, material_code AS mc, partner_code AS pc, move_type AS mt, material_source AS ms, "
@@ -3339,15 +3342,23 @@ def _check_inspection(db: str, bad_type: set, stats, factory: str = "") -> list:
 
 def _check_insp_first(db: str, factory: str) -> dict:
     """B40g: lan kiem dau va ket qua cuoi cua lo lan dau NG — chi log, khong phai loi cua kho (so MES ghi).
-    Ty le de xuat (cho chu SP chot): lo first_ng / lo co qc_result, luon kem bang ket qua cuoi — PASS cuoi cung khong
-    noi gi ve chat luong lan dau. GR vuot sorted_qty = nhap nhieu hon so con lai sau sorting -> WARNING (TMS 28/09: 348,
-    1012). Moc go-live van cat theo inspection_time; dem lan kiem ma cat theo first_date se cho ket qua khac."""
+    Ty le (luat chu SP 30/09, B40g2): lo lan dau NG co ket qua / lo co qc_result, theo first_date, luon kem bang ket qua
+    cuoi — PASS cuoi cung khong noi gi ve chat luong lan dau. Tu so chi dem lo first_ng CO qc_result de ty le luon
+    <= 100%; lo first_ng ma qc NULL log rieng. GR vuot sorted_qty = nhap nhieu hon so con lai sau sorting -> WARNING
+    (TMS 28/09: 348, 1012) — chi canh bao, khong sua so (luat 30/09). Moc go-live van cat theo inspection_time; dem
+    lan kiem ma cat theo first_date se cho ket qua khac."""
     st = SCHEMA + "." + INSP_TABLE
-    ng, res = (int(x) for x in _psql("SELECT count(*) FILTER (WHERE first_ng) || '|' || count(*) FILTER (WHERE "
-                                     "qc_result IS NOT NULL) FROM %s" % st, db)[0].split("|"))
+    ng, res = (int(x) for x in _psql("SELECT count(*) FILTER (WHERE first_ng AND qc_result IS NOT NULL) || '|' || "
+                                     "count(*) FILTER (WHERE qc_result IS NOT NULL) FROM %s" % st, db)[0].split("|"))
+    # B40g3: first_ng theo ng_qty, khong theo action -> hai nhom lech nhau chi log (so MES ghi, khong phai loi kho)
+    ng_no_res = _psql("SELECT src_id::text FROM %s WHERE first_ng AND qc_result IS NULL ORDER BY src_id" % st, db)
+    act_no_ng = _psql("SELECT src_id::text FROM %s WHERE action IS NOT NULL AND coalesce(ng_qty, 0) <= 0 "
+                      "ORDER BY src_id" % st, db)
     outcome = {}
     for row in _psql(
-            "SELECT k || '|' || count(*) FROM (SELECT CASE WHEN app_status = {rj} THEN 'tu_choi_duyet' "
+            # REJECTED ma PASS la da PASS (luat 30/09) -> roi xuong cac nhanh duoi nhu lo PASS khac
+            "SELECT k || '|' || count(*) FROM (SELECT CASE WHEN app_status = {rj} AND qc_result IS DISTINCT FROM "
+            "{ps} THEN 'tu_choi_duyet' "
             "WHEN action = {rt} THEN 'tra_hang' "
             "WHEN action = {sp} AND qc_result = {ps} THEN 'pass_dac_cach' "
             "WHEN action = {so} AND qc_result = {ps} AND sorted_qty IS NOT NULL THEN 'pass_sau_sorting' "
@@ -3362,12 +3373,15 @@ def _check_insp_first(db: str, factory: str) -> dict:
     n_sorted, loss, n_neg = _psql("SELECT count(*) || '|' || coalesce(sum(qty - sorted_qty), 0) || '|' || "
                                   "count(*) FILTER (WHERE sorted_qty > qty) FROM %s WHERE sorted_qty IS NOT NULL"
                                   % st, db)[0].split("|")
-    # Tong nhap theo ke hoach cua lan kiem: GR DELETED khong phai hang da nhap
+    # Tong nhap theo ke hoach: GR DELETED khong phai hang da nhap. B40g3: GR khong co cot inspection_id -> so theo KE
+    # HOACH, tong sorted_qty cua moi lan kiem cung ke hoach (kiem 2 lan sorted 50 + 40, GR 90 la dung); so tung lan
+    # kiem voi tong GR cua ca ke hoach tung ra WARNING gia. Nhieu lan kiem noi bang '+' (tach lai o stats).
     over = _psql("WITH g AS (SELECT i_gr_plan_id AS gid, sum(i_good_receipt_qty) AS q FROM public.t_good_receipt_result "
-                 "WHERE gr_plan_factory_code = {f} AND i_state <> 'DELETED' GROUP BY 1) "
-                 "SELECT c.src_id || ' (nhap ' || g.q || ' > sorted ' || c.sorted_qty || ')' FROM {t} c "
-                 "JOIN g ON g.gid = c.plan_id WHERE c.sorted_qty IS NOT NULL AND g.q > c.sorted_qty ORDER BY c.src_id"
-                 .format(f=lr._lit(factory), t=st), db)
+                 "WHERE gr_plan_factory_code = {f} AND i_state <> 'DELETED' GROUP BY 1), "
+                 "s AS (SELECT plan_id AS gid, sum(sorted_qty) AS sq, string_agg(src_id::text, '+' ORDER BY src_id) "
+                 "AS ids, min(src_id) AS id0 FROM {t} WHERE sorted_qty IS NOT NULL AND plan_id IS NOT NULL GROUP BY 1) "
+                 "SELECT s.ids || ' (nhap ' || g.q || ' > sorted ' || s.sq || ')' FROM s JOIN g ON g.gid = s.gid "
+                 "WHERE g.q > s.sq ORDER BY s.id0".format(f=lr._lit(factory), t=st), db)
     golive = None
     d = go_live_date(factory)
     if d:
@@ -3380,17 +3394,25 @@ def _check_insp_first(db: str, factory: str) -> dict:
                  "kiem bi cat co first_date tu moc (khong doi moc)", INSP_TABLE, factory, early, late)
     log.info("  %s %s lan dau NG: %d / %d lo co ket qua (%.1f%%)", INSP_TABLE, factory, ng, res,
              100.0 * ng / res if res else 0.0)
+    if ng_no_res:
+        log.info("  %s %s %d lo lan dau NG (ng_qty > 0) chua co qc_result, khong vao ty le: %s", INSP_TABLE, factory,
+                 len(ng_no_res), _few(ng_no_res))
+    if act_no_ng:
+        log.info("  %s %s %d lo co action nhung ng_qty 0 / NULL, khong tinh lan dau NG: %s", INSP_TABLE, factory,
+                 len(act_no_ng), _few(act_no_ng))
     log.info("  %s %s ket qua cuoi cua lo lan dau NG: %s", INSP_TABLE, factory,
              ", ".join("%s %d" % (k, outcome[k]) for k in INSP_OUTCOMES if k in outcome)
              + "".join(", %s %d" % (k, n) for k, n in sorted(outcome.items()) if k not in INSP_OUTCOMES) or "-")
     log.info("  %s %s hao hut sau sorting: %s lo co sorted_qty, tong qty - sorted_qty = %s, %s lo sorted_qty > qty",
              INSP_TABLE, factory, n_sorted, loss, n_neg)
     if over:
-        log.warning("  %s %s %d lan kiem co tong nhap (t_good_receipt_result) > sorted_qty: %s", INSP_TABLE, factory,
-                    len(over), _few(over))
+        log.warning("  %s %s %d ke hoach co tong nhap (t_good_receipt_result) > tong sorted_qty cac lan kiem: %s",
+                    INSP_TABLE, factory, len(over), _few(over))
     return dict(inspection_first_ng=(ng, res), inspection_outcome=outcome,
                 inspection_sorted=(int(n_sorted), loss, int(n_neg)),
-                inspection_gr_over=[x.split(" ", 1)[0] for x in over], inspection_first_golive=golive)
+                inspection_gr_over=[i for x in over for i in x.split(" ", 1)[0].split("+")],
+                inspection_first_golive=golive, inspection_ng_no_result=ng_no_res,
+                inspection_action_no_ng=act_no_ng)
 
 
 def _qty_differs(a: str, b: str) -> bool:
