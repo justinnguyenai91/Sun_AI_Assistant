@@ -95,6 +95,68 @@ check("T1 as_of rong '' -> CoreError (khong de SQL vang loi DATE '')",
       raises(lambda: bc._kg_edge_src_sql("FAC01", ("may_bao_tri",), as_of="")))
 check("T1 nha may la -> CoreError", raises(lambda: bc._kg_edge_src_sql("FAC02", ("khieu_nai",), as_of="2026-12-31")))
 
+# ---- Vong 2 (tester 2): pha cach sua as_of / do phu tap goc rong
+import datetime as _dt  # noqa: E402
+check("V2 as_of datetime.date (khong phai chuoi) -> CoreError, khong vang loi khac",
+      raises(lambda: bc._kg_edge_src_sql("FAC01", ("may_bao_tri",), as_of=_dt.date(2026, 12, 31))))
+for _ok in ("2028-02-29", "2026-12-31", "2027-01-01", "2024-02-29"):
+    _s = bc._kg_edge_src_sql("DJVN1", ("may_bao_tri",), as_of=_ok)
+    check("V2 as_of hop le %s (nhuan / ranh nam) -> DATE '%s' trong SQL" % (_ok, _ok), "DATE '%s'" % _ok in _s)
+for _bad in ("2027-02-29", "2100-02-29", "2026-12-32", "2026-00-10", "0000-01-01", "2026-09-18\n", "2026-09-18 ",
+             "2026-09-18T00:00", "20260918", "２０２６-09-18", b"2026-09-18", "2026-09-18' OR 'a'='a"):
+    check("V2 as_of rac %r -> CoreError" % (_bad,),
+          raises(lambda b=_bad: bc._kg_edge_src_sql("FAC01", ("may_bao_tri",), as_of=b)))
+check("V2 rels=None (moi rel) + as_of rac -> CoreError",
+      raises(lambda: bc._kg_edge_src_sql("FAC01", None, as_of="2026-02-30")))
+_s = bc._kg_edge_src_sql("FAC01", ("khieu_nai",), as_of="x' OR 'a'='a")
+check("V2 chi khieu_nai + as_of rac: SQL khong mang as_of, khong doc t_pm_result",
+      "x'" not in _s and "OR 'a'" not in _s and "t_pm_result" not in _s)
+check("V2 factory None -> CoreError (khong AttributeError)",
+      raises(lambda: bc._kg_edge_src_sql(None, ("khieu_nai",), as_of="2026-12-31")))
+check("V2 _kg_edge_keys_sql as_of rac -> CoreError", raises(lambda: bc._kg_edge_keys_sql("FAC01", "2026-13-01")))
+check("V2 _kg_edge_keys_sql as_of_date(raw_tms_20280229) -> SQL co DATE '2028-02-29'",
+      "DATE '2028-02-29'" in bc._kg_edge_keys_sql("FAC01", bc.as_of_date("raw_tms_20280229")))
+
+
+def _cm_fake(rows_c, rows_m, rows_o, fac):
+    # _psql gia: tra lan luot 3 truy van cua _check_kg_claim_maint (khong can DB)
+    seq = [rows_c, rows_m, rows_o]
+    old, g = bc._psql, _Grab()
+    lv0, pr0 = bc.log.level, bc.log.propagate
+    bc._psql = lambda sql, db: seq.pop(0)
+    bc.log.addHandler(g)
+    bc.log.setLevel(logging.DEBUG)
+    bc.log.propagate = False
+    st = {}
+    try:
+        bc._check_kg_claim_maint("raw_djvn_20261231", st, fac)
+    finally:
+        bc._psql = old
+        bc.log.removeHandler(g)
+        bc.log.setLevel(lv0)
+        bc.log.propagate = pr0
+    return st.get("kg_claim_maint") or {}, [r.getMessage() for r in g.recs if r.levelno == logging.WARNING]
+
+
+_cm, _wn = _cm_fake([], [], [], "DJVN1")
+check("V2 DJVN1 ca hai tap goc rong -> cover DJVN1 hai rel (0, 0) + 2 WARNING %s" % _cm.get("cover"),
+      _cm.get("cover") == {"DJVN1|khieu_nai": (0, 0), "DJVN1|may_bao_tri": (0, 0)}
+      and sum("do phu thap: 0/0" in m for m in _wn) == 2)
+_cm, _wn = _cm_fake(["FAC01|iqc|4|0|0|0|0|4|0", "FAC01|market|6|0|0|0|0|1|0"], [], [], "FAC01")
+check("V2 khieu nai 5/10 (=50%%, khong duoi nguong) + bao tri rong -> chi WARNING bao tri %s" % _cm.get("cover"),
+      _cm.get("cover") == {"FAC01|khieu_nai": (5, 10), "FAC01|may_bao_tri": (0, 0)}
+      and [m for m in _wn if "do phu" in m] and all("may_bao_tri" in m for m in _wn if "do phu" in m))
+_cm, _wn = _cm_fake(["DJVN1|iqc|2|0|0|0|0|2|0"], ["DJVN1|3|0|0|0|0|0|3"], [], "FAC01")
+check("V2 goi voi nha may khac hang (FAC01) -> van giu so DJVN1, FAC01 0/0 canh bao %s" % _cm.get("cover"),
+      _cm.get("cover", {}).get("DJVN1|khieu_nai") == (2, 2) and _cm.get("cover", {}).get("DJVN1|may_bao_tri") == (3, 3)
+      and _cm.get("cover", {}).get("FAC01|khieu_nai") == (0, 0))
+import inspect  # noqa: E402
+check("V2 tham so factory truyen het chuoi goi: check_db -> _check_db_all -> _check_kg -> _check_kg_daily -> _check_kg_claim_maint",
+      "_check_db_all(db, factory, stats)" in inspect.getsource(bc.check_db)
+      and "_check_kg(db, stats, factory, bad_type)" in inspect.getsource(bc._check_db_all)
+      and "_check_kg_daily(db, stats, bad_type, factory)" in inspect.getsource(bc._check_kg)
+      and "_check_kg_claim_maint(db, stats, factory)" in inspect.getsource(bc._check_kg_daily))
+
 
 def seed_t(db, fac):
     ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731
@@ -267,6 +329,25 @@ def docker_part():
         check("bang khieu nai rong -> co WARNING do phu khieu_nai (docstring: tap goc rong -> WARNING)",
               any("khieu_nai do phu" in m for m in wn))
         check("tra lai -> sach", bc.check_db(T, "FAC01") == [])
+
+        # ---- V2: DJVN1 bang bao tri rong qua check_db that -> factory DJVN1 di het chuoi goi, 0/0 + WARNING
+        qd = lambda s: lr.psql(s, D)  # noqa: E731
+        qd("CREATE TABLE public.zz_pm_bak AS SELECT * FROM mes_core.fact_maintenance")
+        qd("DELETE FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
+        qd("DELETE FROM mes_core.fact_maintenance")
+        try:
+            e, st, logs = check_logged(D, "DJVN1")
+        finally:
+            qd("INSERT INTO mes_core.fact_maintenance SELECT * FROM public.zz_pm_bak")
+            qd("DROP TABLE public.zz_pm_bak")
+        cv = (st.get("kg_claim_maint") or {}).get("cover") or {}
+        check("V2 DJVN1 fact_maintenance rong -> cover DJVN1|may_bao_tri (0, 0), khieu_nai van dem %s" % cv,
+              cv.get("DJVN1|may_bao_tri") == (0, 0) and (cv.get("DJVN1|khieu_nai") or (0, 0))[1] > 0
+              and not any(k.startswith("FAC01|") or k.startswith("|") for k in cv))
+        check("V2 DJVN1 bao tri rong -> WARNING 'DJVN1 may_bao_tri do phu thap: 0/0'",
+              any(lv == logging.WARNING and "DJVN1 may_bao_tri do phu thap: 0/0" in m for lv, m in logs))
+        bc.build_db(D, "DJVN1")
+        check("V2 DJVN1 dung lai -> sach", bc.check_db(D, "DJVN1") == [])
 
         # ---- T11: may 30 trung (id, nha may) voi chuyen 2 -> phai SAI, khong im lang nhan canh
         insert(T, "t_md_equipment_id", "FAC01", i_equipment_id_id=30, i_equipment_code_id=20, i_equipment_group_id=1,
