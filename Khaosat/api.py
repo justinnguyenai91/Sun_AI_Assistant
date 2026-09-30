@@ -305,8 +305,14 @@ def chuan_bi(q):
 
 
 def _so(v):
-    # bool la con cua int; nan/inf qua duoc JSON cua Python (NaN, Infinity) nhung lam hong so sanh / Postgres numeric
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    # bool la con cua int; nan/inf qua duoc JSON cua Python (NaN, Infinity) nhung lam hong so sanh / Postgres numeric.
+    # int rat lon (vd 10**400) lam math.isfinite nem OverflowError -> coi la khong hop le (422), khong de thanh 500.
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
 
 
 def _ds_id(value, ten, toi_da=None, toi_thieu=1):

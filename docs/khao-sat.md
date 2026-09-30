@@ -37,7 +37,19 @@ docker compose -p sun ps khaosat            # STATUS phải là (healthy) sau ~1
 curl -s http://127.0.0.1:18082/health       # {"ok":true,"version":2}
 ```
 
-**Lên bản v2 (B50) trên DB đã có vòng 1:** chạy `tao-schema` (mục 3) **trước** khi `up` image mới — API v2 đọc/ghi cột `respondent.product`; thiếu cột thì `/nguoi-tra-loi`, `/tra-loi` lỗi 500.
+**Lên bản v2 (B50) trên DB đã có vòng 1** — đúng thứ tự này (API v2 đọc/ghi cột `respondent.product`; thiếu cột thì `/nguoi-tra-loi`, `/tra-loi` lỗi 500):
+
+```bash
+docker compose -p sun build khaosat
+# 1. Thêm cột bằng IMAGE MỚI (container tạm) — KHÔNG dùng `docker exec sun_khaosat`: container đang chạy là bản v1,
+#    schema.sql cũ không có câu ALTER nên không thêm cột.
+docker compose -p sun run --rm --no-deps khaosat python -m Khaosat.quan_tri tao-schema
+# 2. Đóng vòng v1 để bài cũ không bị nạp câu v2 và lẫn vào báo cáo vòng 1, rồi mới lên v2 và mở vòng mới
+docker exec sun_khaosat python -m Khaosat.quan_tri ds-vong | cut -f1-5
+docker exec sun_khaosat python -m Khaosat.quan_tri dong-vong <id vòng v1>
+docker compose -p sun up -d --no-deps khaosat
+docker exec sun_khaosat python -m Khaosat.quan_tri mo-vong <tên vòng v2>
+```
 
 Cập nhật sau khi sửa `Khaosat/cau-hoi.yaml` hoặc giao diện: chạy lại hai lệnh `build` + `up -d --no-deps khaosat`. YAML lỗi → container không lên (uvicorn thoát, xem `docker logs sun_khaosat`) — bộ câu hỏi cũ không bị phục vụ nửa vời.
 

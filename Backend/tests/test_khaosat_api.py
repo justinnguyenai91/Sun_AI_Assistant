@@ -116,7 +116,7 @@ def loi_gt(q, v, cho_phep=frozenset()):
 
 
 _A1 = q_("A1-PHUT-NGAY")
-for _v in (-1, 481, "30", True, None, float("nan"), float("inf"), [30]):
+for _v in (-1, 481, "30", True, None, float("nan"), float("inf"), [30], 10 ** 400, -(10 ** 400)):
     check("number %r -> loi" % (_v,), loi_gt(_A1, _v))
 check("number 0 / 480 bien dat", api.kiem_gia_tri(_A1, 0) == (0, None) and api.kiem_gia_tri(_A1, 480) == (480, None))
 check("number 12.5 dat (step khong ep)", api.kiem_gia_tri(_A1, 12.5) == (12.5, None))
@@ -601,9 +601,16 @@ def _docker_cases(conn, dsn):
     check("xuat.csv cot product, value_num, block, type", rec and all(k in rec[0] for k in ("product", "value_num",
                                                                                             "block", "type")))
     check("xuat.csv product chat_ai + mes", {x["product"] for x in rec} == {"chat_ai", "mes"})
-    check("xuat.csv A3 value_num / block A / type choice",
-          any(x["question_id"] == "B3-TAN-SUAT" and x["value_num"] in ("22", "22.0") and x["block"] == "B"
+    # B3 cua SX-01 da bi test doi sang "hang_tuan" o buoc truoc -> value_num phai bang value cua lua chon DANG LUU
+    # (4 lan/thang), khong phai 22 cua lan luu dau.
+    _gt_b3 = {o["id"]: o.get("value") for o in q_("B3-TAN-SUAT").get("options") or []}
+    check("xuat.csv B3 value_num = value cua lua chon dang luu / block B / type choice",
+          any(x["question_id"] == "B3-TAN-SUAT" and x["value_text"] in _gt_b3 and x["value_num"] != ""
+              and float(x["value_num"]) == float(_gt_b3[x["value_text"]]) and x["block"] == "B"
               and x["type"] == "choice" for x in rec))
+    check("xuat.csv A3 value_num 0.5 / block A", any(x["question_id"] == "A3-THOI-GIAN-1-CAU" and x["value_text"] == "lt1"
+                                                     and x["value_num"] in ("0.5", "0.50") and x["block"] == "A"
+                                                     for x in rec))
     check("xuat.csv doc lai dung Viet + Han", any(x["name"] == "Nguyễn Văn A [so-dien-thoai]" for x in rec)
           and any(x["name"] == "김철수" for x in rec))
     check("xuat.csv text xuong dong la 1 ban ghi", sum(1 for x in rec if x["value_text"] == "dòng 1\n좋아요 2") == 1)

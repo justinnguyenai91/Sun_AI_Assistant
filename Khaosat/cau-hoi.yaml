@@ -839,6 +839,13 @@ questions:
     ko: "“{item}” — 이 답이 **얼마나 자주** 필요하신가요?"
     ko_draft: true
     options:
+      # 3 lần × 22 ngày làm việc — câu hỏi theo ca (vd SX-01) không bị chặn trần 22 lần/tháng (reviewer B50)
+      - id: "nhieu_lan_ngay"
+        value: 66
+        vi: "Nhiều lần mỗi ngày"
+        en: "Several times a day"
+        ko: "하루에 여러 번"
+        ko_draft: true
       - id: "hang_ngay"
         value: 22
         vi: "Hằng ngày"

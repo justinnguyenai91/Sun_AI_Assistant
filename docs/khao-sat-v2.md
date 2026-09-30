@@ -96,7 +96,7 @@ Tên khối hiển thị: **A. Hiện trạng · B. Nhu cầu · C. Mốc & kỳ
 |---|---|---|---|
 | B1-CAU-CAN | pick_list | Trong công việc, anh/chị **thật sự phải trả lời** những câu hỏi nào dưới đây? (chọn tất cả câu đúng) | items_for: role; được chọn 0 |
 | B2-TOP3 | rank | Xếp **3 câu quan trọng nhất** (chạm theo thứ tự 1 → 2 → 3) | options_from: B1-CAU-CAN, max 3; bỏ qua nếu B1 < 1 |
-| B3-TAN-SUAT | choice | "{mục}" — anh/chị cần câu trả lời này **thường xuyên thế nào**? | repeat_for: B2-TOP3. Hằng ngày (22) · 2–3 lần/tuần (10) · Hằng tuần (4) · Hằng tháng (1) · Hiếm khi (0.3) — đơn vị lần/tháng |
+| B3-TAN-SUAT | choice | "{mục}" — anh/chị cần câu trả lời này **thường xuyên thế nào**? | repeat_for: B2-TOP3. Nhiều lần mỗi ngày (66) · Hằng ngày (22) · 2–3 lần/tuần (10) · Hằng tuần (4) · Hằng tháng (1) · Hiếm khi (0.3) — đơn vị lần/tháng |
 | B4-PHUT-MOI-LAN | choice | "{mục}" — hiện nay **mỗi lần mất bao lâu** để có câu trả lời? | repeat_for: B2-TOP3. Cùng bucket A3 |
 | B5-THEM | text | Còn câu nào anh/chị đang phải tra tay mà chưa có ở trên? (không bắt buộc) | |
 

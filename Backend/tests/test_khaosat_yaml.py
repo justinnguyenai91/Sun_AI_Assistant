@@ -121,7 +121,7 @@ check("B4 cung bucket A3 (ca nhan vi)", _opt("B4-PHUT-MOI-LAN") == _A3 and [o["v
       == [o["vi"] for o in QS["A3-THOI-GIAN-1-CAU"]["options"]])
 _LAN = [("n0", 0), ("n1_2", 1.5), ("n3_5", 4), ("n6_10", 8), ("gt10", 15)]
 check("A5 / A6 value dung §5", _opt("A5-LECH-SO") == _LAN == _opt("A6-CHAM-QUYET-DINH"))
-check("B3 tan suat lan/thang 22/10/4/1/0.3", [v for _, v in _opt("B3-TAN-SUAT")] == [22, 10, 4, 1, 0.3])
+check("B3 tan suat lan/thang 66/22/10/4/1/0.3", [v for _, v in _opt("B3-TAN-SUAT")] == [66, 22, 10, 4, 1, 0.3])
 check("C2 80/90/95/99/100", [v for _, v in _opt("C2-DO-CHINH-XAC")] == [80, 90, 95, 99, 100])
 check("C3 5/15/30/60/180 giay", [v for _, v in _opt("C3-TOC-DO")] == [5, 15, 30, 60, 180])
 check("C4 10/25/50/75/90", [v for _, v in _opt("C4-GIAM-THOI-GIAN")] == [10, 25, 50, 75, 90])
