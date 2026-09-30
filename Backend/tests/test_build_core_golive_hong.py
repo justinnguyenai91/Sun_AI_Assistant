@@ -128,7 +128,8 @@ def seed(db, fac, djvn):
         ins("t_inspection_gr_plan_result", inspection_id=iid, i_gr_plan_id=6900)
     lo(4001, "2026-05-31")
     cal(5001, "2026-05-31")
-    insp(6001, "2026-05-31 23:59:59")
+    # B40b vong 2: inspection_time la UTC, moc cat theo ngay VN -> 31/05 16:59:59 UTC = 31/05 23:59:59 VN (truoc moc)
+    insp(6001, "2026-05-31 16:59:59")
     if not djvn:
         return
     # PO khac: 503 quet sau moc nhung khong phai quet cuoi, 506 quet sau moc DELETED, 507 quet sau moc tro khoa
@@ -149,7 +150,8 @@ def seed(db, fac, djvn):
             shift="D001001", i_state="RUNNING")
     lo(4002, "2026-06-01")
     cal(5002, "2026-06-01")
-    insp(6002, "2026-06-01 00:00:00")
+    # 31/05 17:00 UTC = 01/06 00:00 VN (giay dau tien sau moc)
+    insp(6002, "2026-05-31 17:00:00")
     insp(6003, None)
 
 
