@@ -241,7 +241,8 @@ FACT_DATE = {
     "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
     "fact_loss_time": "l.loss_date::date",
     "fact_work_calendar": "c.work_date::date",
-    "fact_inspection": "i.inspection_time::date",
+    # B40b vong 2: inspection_time la gio UTC -> ngay VN (+7 gio) nhu GI / RT cua MOVE_SOURCE
+    "fact_inspection": "(i.inspection_time + interval '7 hours')::date",
     # Ngay GIO VIET NAM do MES ghi; start_time la UTC nen start_time::date lech ngay o request 17..23 gio UTC
     "fact_user_action": "u.i_action_date::date",
     # Ngay lam thuc te; chuoi rong la phieu chua lam -> NULL (di qua moc nhu moi ngay NULL)
@@ -2948,7 +2949,9 @@ def _insp_keys_sql(factory: str) -> str:
     (src_id, material_code, partner_code, move_type, material_source, inspect_kind, plan_id, parent_src_id, unit,
     material_id, material_name, pur_order_no, partner_id — B40b)."""
     d = go_live_date(factory)
-    since = ("WHERE x.ts IS NULL OR x.ts >= %s::timestamp" % lr._lit(d)) if d else ""
+    # B40b vong 2: moc la 00:00 NGAY VN = 17:00 UTC hom truoc (inspection_time la UTC); so tren timestamp, khong qua
+    # bieu thuc +7 gio ::date cua FACT_DATE -> van doc lap voi core
+    since = ("WHERE x.ts IS NULL OR x.ts >= %s::timestamp - interval '7 hours'" % lr._lit(d)) if d else ""
     return (
         "WITH r AS MATERIALIZED (SELECT inspection_id AS id, i_factory_code AS f, inspection_time AS ts "
         "FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
