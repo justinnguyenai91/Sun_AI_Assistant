@@ -73,7 +73,7 @@ def seed_tester(db, fac):
       6605 ke hoach SORTING + FAIL + sorted 70     -> khac ; 6606 NHAN FAIL cha 6605 -> khong_dat
       6607 NHAN PLANNED                            -> cho  ; 6608 NHAN qc NULL -> khac (log qc NULL)
       6609 action la + PASS                        -> khac
-      6610 ng +Infinity PASS khong action          -> xem first_ng (key diff phai 0/0)
+      6610 ng +Infinity PASS khong action          -> first_ng false (B40g5), key diff 0/0
       6611 ng -Infinity FAIL                       -> first_ng false
       6612 ng NaN, NHAN FAIL                       -> first_ng false, khong vao khong_dat
       6613 qty NaN, SORTING PASS sorted 50         -> pass_sau_sorting; hao hut
@@ -159,8 +159,8 @@ def docker_part():
         check("6606 NHAN co cha ke hoach -> label, first_ng true %s" % got.get("6606"), got.get("6606") == "label:true")
         check("6611 ng -Infinity -> first_ng false %s" % got.get("6611"), got.get("6611") == "plan:false")
         check("6612 ng NaN (NHAN FAIL) -> first_ng false %s" % got.get("6612"), got.get("6612") == "label:false")
-        # Infinity khong phai so mau NG that; ghi nhan hanh vi (khong bat buoc) de bao cao
-        print("GHI CHU  6610 ng +Infinity -> %s" % got.get("6610"))
+        # B40g5: +Infinity khong phai so mau NG dem duoc -> false (truoc chi ghi chu hanh vi)
+        check("6610 ng +Infinity -> first_ng false %s" % got.get("6610"), got.get("6610") == "plan:false")
         check("ng / qty Infinity, NaN giu nguyen trong kho",
               q("SELECT string_agg(src_id || ':' || ng_qty::text || ':' || qty::text, ',' ORDER BY src_id) "
                 "FROM mes_core.fact_inspection WHERE src_id IN (6610, 6611, 6612, 6613)")
@@ -170,7 +170,9 @@ def docker_part():
         check("--check sach (khong loi kho) %s" % [x[:200] for x in e][:3], e == [])
         check("phep tinh lai doc lap 0/0 voi +-Infinity / NaN %s" % (st.get("inspection_key_diff"),),
               st.get("inspection_key_diff") == (0, 0))
-        check("inspection_ng_nan chi 6612 %s" % st.get("inspection_ng_nan"), st.get("inspection_ng_nan") == ["6612"])
+        # B40g5: dem ng_qty >= 'Infinity' (+Infinity va NaN); -Infinity (6611) khong vao
+        check("inspection_ng_nan 6610 + 6612 %s" % st.get("inspection_ng_nan"),
+              st.get("inspection_ng_nan") == ["6610", "6612"])
 
         per = outcome_by_id(q)
         want = {"6600": "pass_dac_cach", "6601": "pass_sau_sorting", "6602": "tra_hang", "6603": "pass_dac_cach",
@@ -179,7 +181,7 @@ def docker_part():
         for k, v in sorted(want.items()):
             check("lo %s -> %s (tinh tay %s)" % (k, v, per.get(k)), per.get(k) == v)
 
-        # Dem cua --check phai khop tinh tay: nen seed (6000 pass, 6002 cho) + cac lo tren (+ 6610 neu first_ng true)
+        # Dem cua --check phai khop tinh tay: nen seed (6000 pass, 6002 cho) + cac lo tren (6610 first_ng false, B40g5)
         exp = {"pass": 1, "cho": 1}
         for v in per.values():
             exp[v] = exp.get(v, 0) + 1

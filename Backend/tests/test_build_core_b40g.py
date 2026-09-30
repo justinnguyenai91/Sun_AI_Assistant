@@ -69,11 +69,11 @@ check("core_60: first_time / first_date (+7 gio) / action / app_status / sorted_
       "i.i_dte_log_i                   AS first_time" in _sql
       and "(i.i_dte_log_i + interval '7 hours')::date AS first_date" in _sql
       and "pr.action," in _sql and "pr.app_status," in _sql and "pr.sorted_qty::numeric          AS sorted_qty" in _sql
-      and "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng" in _sql and "action IS NOT NULL" not in _sql)
+      and "coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng" in _sql and "action IS NOT NULL" not in _sql)
 _k = bc._insp_keys_sql("DJVN1")
 check("_insp_keys_sql tinh lai cot moi doc lap (AT TIME ZONE, CASE tren ng_qty; khong ::date / coalesce cua core)",
       "i_dte_log_i AS lg" in _k and "AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd" in _k
-      and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 AND w.nq <> 'NaN' THEN true ELSE false END AS ng" in _k and "::date" not in _k
+      and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 AND w.nq < 'Infinity' THEN true ELSE false END AS ng" in _k and "::date" not in _k
       and "first_ng AS ng FROM" in _k and "pr.sorted_qty AS sq" in _k)
 check("EXPECTED_TYPES cot moi",
       bc.EXPECTED_TYPES["fact_inspection.first_date"] == {"date"}

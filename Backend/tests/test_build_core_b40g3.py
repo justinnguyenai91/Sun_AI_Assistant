@@ -196,7 +196,7 @@ def docker_part():
             p = os.path.join(sub, "core_60_inspection.sql")
             with open(p, encoding="utf-8") as f:
                 s = f.read()
-            new = "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng"
+            new = "coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng"
             check("dot bien SQL: tim thay cho sua", s.count(new) == 1)
             with open(p, "w", encoding="utf-8") as f:
                 f.write(s.replace(new, "(pr.action IS NOT NULL)         AS first_ng"))

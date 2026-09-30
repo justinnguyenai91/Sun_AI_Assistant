@@ -69,9 +69,10 @@ def check_logged(db, fac):
 
 # ---- phan thuan
 _sql = open(os.path.join(bc.SQL_DIR, "core_60_inspection.sql"), encoding="utf-8").read()
-check("core_60: first_ng loai NaN", "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng" in _sql)
+check("core_60: first_ng loai NaN (B40g5: < 'Infinity')",
+      "coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng" in _sql)
 check("_insp_keys_sql: first_ng loai NaN bang CASE rieng",
-      "CASE WHEN w.nq > 0 AND w.nq <> 'NaN' THEN true ELSE false END AS ng" in bc._insp_keys_sql("FAC01"))
+      "CASE WHEN w.nq > 0 AND w.nq < 'Infinity' THEN true ELSE false END AS ng" in bc._insp_keys_sql("FAC01"))
 check("INSP_OUTCOMES: pass sau pass_sau_sorting, khong_dat truoc cho %s" % (bc.INSP_OUTCOMES,),
       bc.INSP_OUTCOMES == ("tu_choi_duyet", "tra_hang", "pass_dac_cach", "pass_sau_sorting", "pass", "khong_dat",
                            "cho", "khac"))
@@ -168,7 +169,8 @@ def docker_part():
             p = os.path.join(sub, "core_60_inspection.sql")
             with open(p, encoding="utf-8") as f:
                 s = f.read()
-            new = "coalesce(i.ng_qty > 0 AND i.ng_qty <> 'NaN', false) AS first_ng"
+            # B40g5: dieu kien loai NaN nay la `< 'Infinity'` (bat ca NaN lan +Infinity)
+            new = "coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng"
             check("dot bien SQL: tim thay cho sua", s.count(new) == 1)
             with open(p, "w", encoding="utf-8") as f:
                 f.write(s.replace(new, "coalesce(i.ng_qty > 0, false) AS first_ng"))
