@@ -173,7 +173,10 @@ def docker_part():
             # ---- R: SQL 0f0ffac vs moi tren cung DB
             bc.build_db(db, fac, sql_dir=old_sql)
             cold = columns(q)
-            m_old = table_md5(q, cold)
+            # B40g3 doi CO Y luat fact_inspection.first_ng (ng_qty > 0, luat chu SP 30/09) -> bo rieng cot do khoi
+            # phep so md5; moi cot / bang khac van phai trung 0f0ffac
+            cmp = {t: [c for c in v if (t, c) != ("fact_inspection", "first_ng")] for t, v in cold.items()}
+            m_old = table_md5(q, cmp)
             k_old = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             bc.build_db(db, fac)
@@ -183,7 +186,7 @@ def docker_part():
             check("R %s chi them fact_quality_claim.part_id o cuoi %s" % (fac, added),
                   set(cnew) == set(cold) and added == {"fact_quality_claim": ["part_id"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            m_new = table_md5(q, cold, {"kg_edge": "WHERE rel <> 'khieu_nai'"})
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel <> 'khieu_nai'"})
             diff = sorted(t for t in cold if t != "kg_edge" and m_old[t] != m_new[t])
             check("R %s md5 moi bang (cot cu) trung 0f0ffac, tru kg_edge %s" % (fac, diff),
                   diff == [] and len(cold) > 20)

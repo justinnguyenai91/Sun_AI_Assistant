@@ -174,6 +174,9 @@ UNIT = [
      ["tests/test_build_core_b40g.py"], "docker"),
     ("B40g — kiểm thử độc lập (qc NULL có action, i_dte_log_i NULL, UTC+7 31/12, moc DJVN, cột mới không đổi số/cạnh)",
      ["tests/test_build_core_b40g_tester.py"], "docker"),
+    ("B40g3 — luật lần kiểm đầu 30/09 (first_ng = ng_qty > 0, REJECTED/SAVED + PASS là PASS, tử số có qc_result, "
+     "GR vượt sorted theo kế hoạch 50+40 / 91, đột biến first_ng / core_60 về action)",
+     ["tests/test_build_core_b40g3.py"], "docker"),
     ("B40e — kiểm thử độc lập (walk_sql lọc ngày biên 31/12, mốc NULL, hiệu lực còn, stop_types nút đầu, injection)",
      ["tests/test_build_sun_core_b40e_tester.py"], "docker"),
     ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",

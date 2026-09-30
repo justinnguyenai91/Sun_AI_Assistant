@@ -69,11 +69,11 @@ check("core_60: first_time / first_date (+7 gio) / action / app_status / sorted_
       "i.i_dte_log_i                   AS first_time" in _sql
       and "(i.i_dte_log_i + interval '7 hours')::date AS first_date" in _sql
       and "pr.action," in _sql and "pr.app_status," in _sql and "pr.sorted_qty::numeric          AS sorted_qty" in _sql
-      and "(pr.action IS NOT NULL)         AS first_ng" in _sql)
+      and "coalesce(i.ng_qty > 0, false)   AS first_ng" in _sql and "action IS NOT NULL" not in _sql)
 _k = bc._insp_keys_sql("DJVN1")
-check("_insp_keys_sql tinh lai cot moi doc lap (AT TIME ZONE, CASE; khong ::date / IS NOT NULL cua core)",
+check("_insp_keys_sql tinh lai cot moi doc lap (AT TIME ZONE, CASE tren ng_qty; khong ::date / coalesce cua core)",
       "i_dte_log_i AS lg" in _k and "AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd" in _k
-      and "CASE WHEN pl.act IS NULL THEN false ELSE true END AS ng" in _k and "::date" not in _k
+      and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 THEN true ELSE false END AS ng" in _k and "::date" not in _k
       and "first_ng AS ng FROM" in _k and "pr.sorted_qty AS sq" in _k)
 check("EXPECTED_TYPES cot moi",
       bc.EXPECTED_TYPES["fact_inspection.first_date"] == {"date"}
@@ -117,19 +117,24 @@ def docker_part():
                       "6104:2026-09-17:2026-09-17:2026-09-17 01:00:00:D047001:D018003:118:t,"
                       "6105:2026-09-17:2026-09-17:2026-09-17 01:00:00:D047001:D018004:120:t,"
                       "6106:2026-09-17:2026-09-17:2026-09-17 01:00:00:D047001:D018003:-:t"])
-        check("lan kiem khong action (6000 ke hoach, 6004 nhan) -> first_ng false, khong NULL",
+        # B40g3: first_ng theo ng_qty, khong theo action — 6000 (ng 2) / 6002 (ng 5) khong action van NG; 6003 ng NULL,
+        # 6004 (nhan) ng 0 -> false, khong NULL
+        check("lan kiem khong action: first_ng theo ng_qty (6000 ng 2, 6002 ng 5 true; 6003 NULL, 6004 ng 0 false)",
               q("SELECT string_agg(src_id || ':' || first_ng, ',' ORDER BY src_id) FROM mes_core.fact_inspection "
-                "WHERE src_id < 6100") == ["6000:false,6002:false,6003:false,6004:false"])
+                "WHERE src_id < 6100") == ["6000:true,6002:true,6003:false,6004:false"])
 
         e, st, logs = check_logged(T, "FAC01")
         check("TMS --check sach %s" % e, e == [])
         check("TMS phep tinh lai doc lap 0/0 %s" % (st.get("inspection_key_diff"),),
               st.get("inspection_key_diff") == (0, 0))
-        check("TMS lan dau NG 7 / 10 lo co ket qua %s" % (st.get("inspection_first_ng"),),
-              st.get("inspection_first_ng") == (7, 10))
+        # B40g3: 6100..6106 (ng 1) + 6000 + 6002 (ng > 0, khong action) / 10 lo co qc_result
+        check("TMS lan dau NG 9 / 10 lo co ket qua %s" % (st.get("inspection_first_ng"),),
+              st.get("inspection_first_ng") == (9, 10))
+        # 6105 REJECTED + PASS + SORTING + sorted -> pass_sau_sorting (luat 30/09); 6000 PASS khong action -> khac;
+        # 6002 FAIL chua sorted -> cho
         check("TMS bang ket qua cuoi %s" % st.get("inspection_outcome"),
-              st.get("inspection_outcome") == {"pass_sau_sorting": 2, "pass_dac_cach": 1, "tra_hang": 1, "cho": 2,
-                                               "tu_choi_duyet": 1})
+              st.get("inspection_outcome") == {"pass_sau_sorting": 3, "pass_dac_cach": 1, "tra_hang": 1, "cho": 3,
+                                               "khac": 1})
         check("TMS hao hut: 3 lo sorted, 30 + 1 - 20 = 11, 1 lo sorted > qty %s" % (st.get("inspection_sorted"),),
               st.get("inspection_sorted") == (3, "11", 1))
         check("TMS GR vuot sorted chi 6104 (6100: GR DELETED khong tinh) %s" % st.get("inspection_gr_over"),
@@ -139,15 +144,15 @@ def docker_part():
               len(wn) == 1 and "6104 (nhap 119 > sorted 118)" in wn[0] and "FAC01" in wn[0])
         inf = [m for lv, m in logs if "lan dau NG" in m or "ket qua cuoi" in m]
         check("TMS log theo nha may: ty le va bang ket qua cuoi theo thu tu %s" % inf,
-              any("FAC01 lan dau NG: 7 / 10" in m for m in inf)
-              and any("FAC01 ket qua cuoi cua lo lan dau NG: tu_choi_duyet 1, tra_hang 1, pass_dac_cach 1, "
-                      "pass_sau_sorting 2, cho 2" in m for m in inf))
+              any("FAC01 lan dau NG: 9 / 10" in m for m in inf)
+              and any("FAC01 ket qua cuoi cua lo lan dau NG: tra_hang 1, pass_dac_cach 1, "
+                      "pass_sau_sorting 3, cho 3, khac 1" in m for m in inf))
         check("TMS khong moc go-live -> khong dem lech moc", st.get("inspection_first_golive") is None)
 
         e, st, logs = check_logged(D, "DJVN1")
         check("DJVN --check sach %s" % e, e == [])
-        check("DJVN lan dau NG 7 / 11 (6107 giu, 6108 cat) %s" % (st.get("inspection_first_ng"),),
-              st.get("inspection_first_ng") == (7, 11) and st.get("inspection_key_diff") == (0, 0))
+        check("DJVN lan dau NG 10 / 11 (6107 giu, ng 1 khong action; 6108 cat) %s" % (st.get("inspection_first_ng"),),
+              st.get("inspection_first_ng") == (10, 11) and st.get("inspection_key_diff") == (0, 0))
         check("DJVN lech moc theo first_date: 1 giu truoc moc, 1 bi cat sau moc %s" % (st.get("inspection_first_golive"),),
               st.get("inspection_first_golive") == (1, 1)
               and any("DJVN1 moc go-live" in m and "1 lan kiem giu lai" in m for _, m in logs))
@@ -157,7 +162,8 @@ def docker_part():
 
         # ---- dot bien du lieu: sua tay mes_core roi tra lai -> phep tinh lai doc lap bat
         for tag, bad, undo in (
-                ("first_ng 6000 -> true", "first_ng = true WHERE src_id = 6000", "first_ng = false WHERE src_id = 6000"),
+                ("first_ng 6000 -> false (ng 2)", "first_ng = false WHERE src_id = 6000",
+                 "first_ng = true WHERE src_id = 6000"),
                 ("sorted_qty 6100 -> 71", "sorted_qty = 71 WHERE src_id = 6100", "sorted_qty = 70 WHERE src_id = 6100"),
                 ("first_date 6100 -> 16/09 (quen +7 gio)", "first_date = '2026-09-16' WHERE src_id = 6100",
                  "first_date = '2026-09-17' WHERE src_id = 6100"),

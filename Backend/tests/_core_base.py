@@ -493,7 +493,8 @@ def seed_b40g(db, fac):
       6101 SPECIAL duyet, PASS dac cach (khong sorted)   6102 RETURN duyet, FAIL
       6103 SORTING dang duyet (IN-APPROVAL), PLANNED     6106 SORTING duyet, FAIL chua nhap sorted -> cho
       6104 SORTING duyet, PASS 119 -> sorted 118, GR 100 + 19 = 119 > 118 -> WARNING (nhu TMS 348)
-      6105 SORTING bi tu choi (REJECTED) ma van PASS, sorted 120 > qty 100 -> tinh la tu choi, hao hut am
+      6105 SORTING bi tu choi (REJECTED) ma van PASS, sorted 120 > qty 100 -> hao hut am; B40g3 (luat 30/09) xep
+           pass_sau_sorting, khong con tu_choi_duyet
     DJVN them (moc go-live 01/06): 6107 kiem cuoi 02/06 nhung tao 30/05 -> giu, first_date truoc moc; 6108 kiem 20/05
     (cat) nhung i_dte_log_i 05/06 -> bi cat du first_date sau moc. Hai dong chi de dem, khong doi moc."""
     ins = lambda t, **kw: insert(db, t, fac, **kw)  # noqa: E731

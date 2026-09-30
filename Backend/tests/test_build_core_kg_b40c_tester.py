@@ -257,7 +257,10 @@ def docker_part():
             q = lambda s, db=db: lr.psql(s, db)  # noqa: E731
             bc.build_db(db, fac, sql_dir=old_sql)
             cold = columns(q)
-            m_old = table_md5(q, cold)
+            # B40g3 doi CO Y luat fact_inspection.first_ng (ng_qty > 0, luat chu SP 30/09) -> bo rieng cot do khoi
+            # phep so md5; moi cot / bang khac van phai trung SQL cu
+            cmp = {t: [c for c in v if (t, c) != ("fact_inspection", "first_ng")] for t, v in cold.items()}
+            m_old = table_md5(q, cmp)
             bc.build_db(db, fac)
             cnew = columns(q)
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
@@ -267,7 +270,7 @@ def docker_part():
                   set(cnew) == set(cold) and added == {"fact_quality_claim": ["partner_id", "part_id"],
                                                        "fact_maintenance": ["line_id"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            m_new = table_md5(q, cold, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
             m_old_kg = m_old.get("kg_edge")
             diff = sorted(t for t in cold if m_old[t] != m_new[t])
             check("T10 %s: md5 moi bang (cot cu) trung SQL cu; kg_edge tru rel moi trung (%s -> %s) %s"
