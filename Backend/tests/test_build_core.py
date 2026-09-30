@@ -423,7 +423,7 @@ check("insp loc bang bien psql", [w.strip() for w in re.findall(r"\bwhere\b([^;(
 check("insp cot so luong numeric, qc_result giu ma, remark qua clean_text",
       "i.qty::numeric as qty" in _insp and "i.sample_qty::numeric as sample_qty" in _insp
       and "i.ng_qty::numeric as ng_qty" in _insp and "i.qc_result," in _insp
-      and "mes_core_new.clean_text(i.remark) as remark" in _insp and "i.inspection_time::date as date" in _insp)
+      and "mes_core_new.clean_text(i.remark) as remark" in _insp and "(i.inspection_time + interval '7 hours')::date as date" in _insp)
 check("insp khong lay danh tinh nguoi kiem", not re.search(r"user_id|user_factory_code|i_usr_log", _insp))
 check("insp khoa + vat tu bat buoc, ngay/so luong KHONG (raw that co dong thieu)",
       bc.FACT_NOT_NULL["fact_inspection"] == ("src_id", "material_code"))
@@ -457,7 +457,8 @@ check("insp: --check doc lap khong dung fact_filter / INSP_FILTER / FACT_DATE / 
       and not any("core_60" in c or "insp_filter" in c.lower() or "::date" in c
                   for c in _ic.co_consts if isinstance(c, str) and c != bc._insp_keys_sql.__doc__)
       and "i_state NOT IN ('DELETED')" in bc._insp_keys_sql("FAC01")
-      and "x.ts >= '2026-06-01'::timestamp" in bc._insp_keys_sql("DJVN1") and "x.ts >=" not in bc._insp_keys_sql("FAC01")
+      # B40b vong 2: moc 00:00 VN = 17:00 UTC hom truoc
+      and "x.ts >= '2026-06-01'::timestamp - interval '7 hours'" in bc._insp_keys_sql("DJVN1") and "x.ts >=" not in bc._insp_keys_sql("FAC01")
       # B03f2c: so ca loai lan kiem, ke hoach, lan kiem cha, vat tu (id/ten/don vi), so don mua
       and all(re.search(r"c AS \(SELECT [^)]*\b%s\b" % c, bc._insp_keys_sql("FAC01"))
               for c in ("inspect_kind", "plan_id", "parent_src_id", "unit", "material_id", "material_name",
@@ -846,7 +847,7 @@ _BASE = {"fact_production_order": bc.PO_FILTER, "fact_production_scan": bc.SCAN_
          "fact_line_workforce": bc.WF_FILTER}
 _DATE = {"fact_production_order": "o.i_plan_date::date", "fact_production_scan": "s.i_scan_date::date",
          "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)", "fact_loss_time": "l.loss_date::date",
-         "fact_work_calendar": "c.work_date::date", "fact_inspection": "i.inspection_time::date",
+         "fact_work_calendar": "c.work_date::date", "fact_inspection": "(i.inspection_time + interval '7 hours')::date",
          "fact_user_action": "u.i_action_date::date", "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
          "fact_line_workforce": "w.i_work_date::date"}
 check("go-live: du 9 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
