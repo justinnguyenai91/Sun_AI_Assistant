@@ -74,9 +74,15 @@ def _secrets() -> List[str]:
     pw = os.getenv("DW_READER_PASSWORD") or ""
     if pw:
         out.append(pw)
-    m = re.match(r"^[a-z0-9+]+://[^:/@]*:([^@]*)@", os.getenv("DW_READ_DSN") or "", re.I)
-    if m and m.group(1):
-        out.append(m.group(1))
+    dsn = os.getenv("DW_READ_DSN") or ""
+    if "://" in dsn:
+        # Mat khau chua '@' khong ma hoa URL: tach theo '@' CUOI CUNG, neu khong chi che duoc mot mau dau (vd "p")
+        # roi thay moi chu "p" trong thong bao bang *** ma phan con lai van lo.
+        head = dsn.split("://", 1)[1].split("?", 1)[0]
+        userinfo = head.rpartition("@")[0]
+        pw_dsn = userinfo.partition(":")[2]
+        if pw_dsn:
+            out.append(pw_dsn)
     return out
 
 
@@ -85,8 +91,8 @@ def _scrub(text: str) -> str:
     s = str(text or "")
     for sec in _secrets():
         s = s.replace(sec, "***")
-    # DSN dang user:pw@host lot vao thong bao loi cua driver
-    s = re.sub(r"(://[^:/@\s]*):[^@\s]*@", r"\1:***@", s)
+    # DSN dang user:pw@host lot vao thong bao loi cua driver; \S* tham lam -> khop toi '@' cuoi (pw chua '@')
+    s = re.sub(r"(://[^:/@\s]*):\S*@", r"\1:***@", s)
     return s[:200]
 
 
