@@ -31,6 +31,12 @@
 -- Vat tu / doi tac noi theo ID kem ma nha may (nhu core_60): iqc material_id (thanh pham) + part_id (linh kien loi,
 -- part_material_code) + supplier_id; pqc i_material_defect_id + i_supplier_id; market material_master_id +
 -- partner_code_id. Doi tac chi lay ma + ten giao dich (i_national_name). Moi buoc LEFT JOIN, danh muc giu moi trang thai.
+-- B40c (N7): partner_id = i_partner_code_id cua doi tac NOI DUOC (NULL khi khong noi duoc) — dau nguon canh khieu_nai
+-- (core_98_kg_n6). Ma doi tac trung giua cac id (PT60 hai dong) nen canh noi theo id, khong theo partner_code. Cot o
+-- CUOI bang (them cot giua lam lech view / bang cu).
+-- B40c2: part_id = id linh kien loi cua phieu iqc NOI DUOC (part_id + part_factory_code qua t_md_material_master; NULL
+-- khi khong noi duoc; pqc / market luon NULL) — dich canh khieu_nai iqc (luat chu SP 30/09: NCC -> LINH KIEN NCC giao,
+-- material_id cua iqc la vat tu/thanh pham ghi tren phieu, TMS 9/18 phieu khac part). Cot cuoi bang, sau partner_id.
 -- Chu tu go (5W2H, mo ta, nguyen nhan, bien phap, ghi chu, cau tra loi iqc) -> clean_text() (che lien lac, cat 200 ky
 -- tu; raw 20/09 dai toi TMS 549 / DJVN 505 ky tu, --check dem so o bi cat). what..how_many chi pqc/market co; answer_1..7 chi iqc.
 -- KHONG lay: tep dinh kem (attached_file_pks, attached_file_ok_pks, attached_file_not_good_pks,
@@ -54,6 +60,7 @@ WITH cc AS (
            mp.i_code                       AS part_material_code,
            pt.i_code                       AS partner_code,
            pt.i_national_name              AS partner_name,
+           pt.i_partner_code_id            AS partner_id,
            NULL::text                      AS partner_type,
            iq.ng_qty::numeric              AS ng_qty,
            iq.inspection_qty::numeric      AS inspection_qty,
@@ -77,7 +84,8 @@ WITH cc AS (
            iq.remark,
            iq.answer_one AS answer_1, iq.answer_two AS answer_2, iq.answer_three AS answer_3, iq.answer_four AS answer_4,
            iq.answer_five AS answer_5, iq.answer_six AS answer_6, iq.answer_seven AS answer_7,
-           iq.i_state                      AS state
+           iq.i_state                      AS state,
+           mp.i_material_master_id         AS part_id
     FROM public.t_iqc_defect_report iq
     LEFT JOIN public.t_md_material_master m
            ON m.i_material_master_id = iq.material_id AND m.i_factory_code = iq.material_factory_code
@@ -101,6 +109,7 @@ WITH cc AS (
            NULL::text,
            pt.i_code,
            pt.i_national_name,
+           pt.i_partner_code_id,
            NULL::text,
            pq.i_defect_qty::numeric,
            NULL::numeric,
@@ -122,7 +131,8 @@ WITH cc AS (
            pq.preventive_action_non_detection,
            pq.i_remark,
            NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text,
-           pq.i_state
+           pq.i_state,
+           NULL::bigint
     FROM public.t_pqc_defect pq
     LEFT JOIN public.t_md_material_master m
            ON m.i_material_master_id = pq.i_material_defect_id AND m.i_factory_code = pq.i_material_defect_factory_code
@@ -144,6 +154,7 @@ WITH cc AS (
            NULL::text,
            pt.i_code,
            pt.i_national_name,
+           pt.i_partner_code_id,
            mk.partner_type,
            mk.ng_qty::numeric,
            NULL::numeric,
@@ -165,7 +176,8 @@ WITH cc AS (
            mk.preventive_action_non_detection,
            mk.remark,
            NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text,
-           mk.i_state
+           mk.i_state,
+           NULL::bigint
     FROM public.t_market_defect mk
     LEFT JOIN public.t_md_material_master m
            ON m.i_material_master_id = mk.material_master_id AND m.i_factory_code = mk.material_factory_code
@@ -231,7 +243,9 @@ SELECT :'factory'::text                AS factory,
        mes_core_new.clean_text(b.answer_5) AS answer_5,
        mes_core_new.clean_text(b.answer_6) AS answer_6,
        mes_core_new.clean_text(b.answer_7) AS answer_7,
-       b.state
+       b.state,
+       b.partner_id,
+       b.part_id
 FROM b
 CROSS JOIN LATERAL (
     SELECT CASE WHEN btrim(b.date_s) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(btrim(b.date_s), 'date')

@@ -194,9 +194,10 @@ def docker_part():
                   and "fact_quality_claim.user_id" in x for x in e))
         d = sql_dir(tmp, "c4", [("iq.i_state                      AS state",
                                  "iq.i_state AS state, iq.i_usr_log_i AS i_usr_log_i, iq.is_send_email AS \"Is_Send_Email \""),
-                                ("mk.i_state\n", "mk.i_state, mk.i_usr_log_i, mk.is_send_email\n"),
-                                ("pq.i_state\n", "pq.i_state, pq.i_usr_log_i, pq.is_send_email\n"),
-                                ("       b.state\n", "       b.state, b.i_usr_log_i, b.\"Is_Send_Email \"\n")])
+                                ("mk.i_state,\n", "mk.i_state, mk.i_usr_log_i, mk.is_send_email,\n"),
+                                ("pq.i_state,\n", "pq.i_state, pq.i_usr_log_i, pq.is_send_email,\n"),
+                                # B40c: partner_id sau b.state; B40c2: part_id la cot cuoi cua cau ngoai
+                                ("       b.part_id\n", "       b.part_id, b.i_usr_log_i, b.\"Is_Send_Email \"\n")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = errs()
         check("(c4) SQL lay i_usr_log_i / is_send_email (ten doi hoa + khoang trang) -> cot cam %s" % e,
@@ -276,7 +277,7 @@ def docker_part():
         e = bc.check_db(DJ, "DJVN1")
         check("(c7) cat nham khieu nai DJVN truoc moc -> SAI (luat C la giu) %s" % qc_errs(e),
               any(COUNT in x and "market core 2 != raw 3" in x for x in e)
-              and any(DIFF in x and "1 dong chi co o raw (market:10:2026-01-05:1:<NULL>:<NULL>:<NULL>:<NULL>:true)" in x for x in e))
+              and any(DIFF in x and "1 dong chi co o raw (market:10:2026-01-05:1:<NULL>:<NULL>:<NULL>:<NULL>:true:<NULL>:<NULL>)" in x for x in e))
         _cf = bc.claim_filter
         bc.claim_filter = lambda s, f: _cf(s, f) + (" AND iq.open_claim_date >= '2026-06-01'" if s == "iqc" else "")
         try:
@@ -303,7 +304,7 @@ def docker_part():
         e = bc.check_db(DJ, "DJVN1")
         check("(c7) sua tay co -> SAI %s" % qc_errs(e),
               any("1 dong claim_before_go_live sai" in x for x in e)
-              and any(DIFF in x and "(market:11:2026-06-10:1:<NULL>:<NULL>:<NULL>:<NULL>:true)" in x for x in e))
+              and any(DIFF in x and "(market:11:2026-06-10:1:<NULL>:<NULL>:<NULL>:<NULL>:true:<NULL>:<NULL>)" in x for x in e))
         bc.build_db(DJ, "DJVN1")
         check("(c7) DJVN dung lai -> sach", bc.check_db(DJ, "DJVN1") == [] and rows(DJ) == dgood)
         # TMS khong co moc: co luon false
