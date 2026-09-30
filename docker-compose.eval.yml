@@ -12,5 +12,7 @@ services:
       MES_CACHE_TTL_CLOSED: "0"
       OEE_CACHE_TTL: "0"
       TOOL_SCHEMA_ENABLED: "true"
+      # B10a: eval phat lai ban ghi API MES -> khong doc kho, ket qua khong phu thuoc ban sao kho
+      DW_READ_ENABLED: "false"
     extra_hosts:
       - "host.docker.internal:host-gateway"
