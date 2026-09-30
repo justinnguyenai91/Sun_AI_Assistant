@@ -4938,6 +4938,16 @@ def _kg_node_keys_sql() -> str:
                 cols=_show_cols(_KG_NODE_COLS)))
 
 
+def _valid_ymd(s: str) -> bool:
+    # Dung dang ma khong co that ('2026-02-30') cung phai bi chan truoc khi thanh DATE '...' trong SQL
+    import datetime
+    try:
+        datetime.date.fromisoformat(s)
+    except ValueError:
+        return False
+    return True
+
+
 def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
     """Tinh lai TUNG canh, DOC LAP voi core_98: cay to chuc va BOM tu public.* bang IN (id, nha may) (core_98: JOIN /
     dim_bom), PO noi lai tu t_md_production_order -> t_md_line / t_md_bom -> t_md_material_master (core_98: line_code /
@@ -5075,8 +5085,10 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
     # B40c: khieu nai / bao tri doc thang ba bang khieu nai raw / t_pm_result (+ bang noi) viet tay, KHONG doc cot
     # partner_id / material_id / line_id / equipment_code / is_future cua core. Bao tri can ngay anh chup (is_future).
     want_pm = rels is None or "may_bao_tri" in rels
-    if want_pm and as_of is None:
-        raise CoreError("tinh lai canh may_bao_tri can ngay anh chup (as_of)")
+    # Chuoi rong / rac se thanh DATE '' va vo giua --check (loi psql) -> chan o day, khong ngam dinh ngay nao
+    if want_pm and not (isinstance(as_of, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of)
+                        and _valid_ymd(as_of)):
+        raise CoreError("tinh lai canh may_bao_tri can ngay anh chup YYYY-MM-DD (as_of): %r" % (as_of,))
     cq, pq = _kg_claim_maint_src_sql(factory, as_of or "1970-01-01")
     parts.append(("khieu_nai", "SELECT 'partner', q.pa, 'khieu_nai', 'material', q.mt, count(*), q.d, q.d, {tk}, NULL, "
                   "NULL::text, false, q.s FROM ({cq}) q WHERE q.d IS NOT NULL AND q.pa IS NOT NULL AND q.mt IS NOT NULL "
@@ -5362,7 +5374,7 @@ def _check_kg(db: str, stats, factory: str, bad_type=frozenset()) -> list:
     log.info("  %s.%s %d nut, %s.%s %d canh; lech tinh lai doc lap nut %d/%d, canh %d/%d; canh tro nut khong co %d",
              SCHEMA, KG_NODE_TABLE, sum(n_core.values()), SCHEMA, KG_EDGE_TABLE, sum(e_core.values()), na, nb, ea, eb,
              n_dang)
-    errs.extend(_check_kg_daily(db, stats, bad_type))
+    errs.extend(_check_kg_daily(db, stats, bad_type, factory))
     errs.extend(_check_kg_time(db, stats, factory))
     if stats is not None:
         stats.update(kg_nodes=n_core, kg_nodes_src=n_raw, kg_edges=e_core, kg_edges_src=e_raw, kg_node_diff=(na, nb),
@@ -5387,7 +5399,7 @@ def _kg_fx(col: str) -> str:
     return _kg_sub(col, "f") if "{a}" in col else "f." + col
 
 
-def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
+def _check_kg_daily(db: str, stats, bad_type=frozenset(), factory: str = "") -> list:
     """B37: canh muc ngay (KG_REL_DAILY). Bat bien theo (nha may, rel): rel muc ngay phai first_date NOT NULL,
     last_date = first_date, shift va shift_defaulted NOT NULL; rel khac KHONG duoc mang shift / shift_defaulted.
     Phep cong nguoc (KG_EDGE_SUM): sum(n_rows) cua canh theo khoa cong = count(*) cua fact goc (qua dieu kien "luot nao
@@ -5508,7 +5520,7 @@ def _check_kg_daily(db: str, stats, bad_type=frozenset()) -> list:
     _check_kg_loss(db, stats)
     _check_kg_move(db, stats)
     _check_kg_receipt(db, stats)
-    _check_kg_claim_maint(db, stats)
+    _check_kg_claim_maint(db, stats, factory)
     return errs
 
 
@@ -5700,7 +5712,7 @@ def _check_kg_receipt(db: str, stats) -> None:
 KG_CLAIM_MAINT_COVER_WARN = 50.0
 
 
-def _check_kg_claim_maint(db: str, stats) -> None:
+def _check_kg_claim_maint(db: str, stats, factory: str = "") -> None:
     """B40c: CHI LOG (khong SAI) phieu khieu nai / bao tri khong thanh canh, theo ly do — moi ly do dem DOC LAP tren tap
     goc (mot phieu co the thieu nhieu thu), theo nha may:
       * khieu_nai, tap goc = moi phieu fact_quality_claim, theo source: khong ngay / vat tu khong noi duoc / doi tac khong
@@ -5735,7 +5747,10 @@ def _check_kg_claim_maint(db: str, stats) -> None:
         log.warning("  %s.%s: khong dem duoc phieu khieu nai / bao tri ngoai graph (%s)", SCHEMA, KG_EDGE_TABLE,
                     str(e)[-200:])
         return
-    claim, maint, cover = {}, {}, {}
+    # Tap goc rong (bang khong co dong nao) -> GROUP BY khong ra dong, do phu phai van in 0/0 + WARNING: dung san
+    # khoa cho nha may cua DB (factory) truoc vong lap
+    claim, maint = {}, {}
+    cover = {"%s|%s" % (factory, rel): (0, 0) for rel in KG_REL_CLAIM_MAINT} if factory else {}
     for row in sorted(c):
         fac, src, *v = row.split("|")
         n, nd, nm, npa, nb, ok, okb = (int(x) for x in v)

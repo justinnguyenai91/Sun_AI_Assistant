@@ -164,6 +164,9 @@ UNIT = [
     ("B40c — cạnh khiếu nại (level = source) và bảo trì (chuyền → máy qua bảng nối, level = app_status), độ phủ, "
      "sửa tay cạnh/fact, nối thẳng id máy → SAI",
      ["tests/test_build_core_kg_b40c.py"], "docker"),
+    ("B40c — kiểm thử độc lập (as_of thiếu/rỗng, ranh 31/12–01/01, DELETED/HIDDEN, go-live 31/05–01/06, đối tác "
+     "nhà máy khác, SQL cũ vs mới md5, máy trùng khoá, bảng khiếu nại rỗng)",
+     ["tests/test_build_core_kg_b40c_tester.py"], "docker"),
     ("B40g — lần kiểm đầu (first_date/action/sorted_qty, kết quả cuối, GR vượt sorted, lệch mốc go-live)",
      ["tests/test_build_core_b40g.py"], "docker"),
     ("B40g — kiểm thử độc lập (qc NULL có action, i_dte_log_i NULL, UTC+7 31/12, moc DJVN, cột mới không đổi số/cạnh)",

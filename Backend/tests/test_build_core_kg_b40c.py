@@ -126,11 +126,15 @@ for _fac in ("FAC01", "DJVN1"):
           and "fact_quality_claim" not in _k and "fact_maintenance" not in _k and "partner_id" not in _k
           and "is_future" not in _k and "DATE '2026-09-18'" in _k
           and ("DATE '2026-06-01'" in _k) == (_fac == "DJVN1"))
-try:
-    bc._kg_edge_src_sql("FAC01", ("may_bao_tri",))
-    check("may_bao_tri thieu as_of -> CoreError", False)
-except bc.CoreError:
-    check("may_bao_tri thieu as_of -> CoreError", True)
+# Vong 2 (tester): as_of rong / rac / dung dang ma khong co that tung sinh DATE '' -> loi psql giua --check
+for _bad in (None, "", "rac", "2026-9-18", "2026-02-30", " 2026-09-18", 20260918):
+    try:
+        bc._kg_edge_src_sql("FAC01", ("may_bao_tri",), as_of=_bad)
+        check("may_bao_tri as_of %r -> CoreError" % (_bad,), False)
+    except bc.CoreError:
+        check("may_bao_tri as_of %r -> CoreError" % (_bad,), True)
+check("khieu_nai khong can as_of (khong co luat is_future)",
+      "khieu_nai" in bc._kg_edge_src_sql("FAC01", ("khieu_nai",), as_of=""))
 check("kieu cot moi", bc.EXPECTED_TYPES.get("fact_quality_claim.partner_id") == frozenset({"bigint"})
       and bc.EXPECTED_TYPES.get("fact_maintenance.line_id") == frozenset({"bigint"}))
 check("phep tinh lai fact so ca cot moi",
@@ -339,6 +343,20 @@ def docker_part():
             "UPDATE mes_core.fact_maintenance SET is_future = false WHERE src_id = 12104",
             "UPDATE mes_core.fact_maintenance SET is_future = true WHERE src_id = 12104", "cong nguoc")
         check("tra lai sau dot bien du lieu -> sach", bc.check_db(T, "FAC01") == [])
+
+        # Vong 2 (tester): tap goc rong -> do phu van in 0/0 + WARNING (truoc day GROUP BY khong ra dong, mat khoa)
+        # (bang trong DB tam cua container test; dung lai ngay sau)
+        for tbl, rel in (("fact_quality_claim", "khieu_nai"), ("fact_maintenance", "may_bao_tri")):
+            q("DELETE FROM mes_core.%s" % tbl)
+            _e, st, logs = check_logged(T, "FAC01")
+            cv = (st.get("kg_claim_maint") or {}).get("cover")
+            other = "may_bao_tri" if rel == "khieu_nai" else "khieu_nai"
+            check("%s rong -> cover FAC01|%s = (0, 0), rel kia van dem %s" % (tbl, rel, cv),
+                  cv is not None and cv.get("FAC01|%s" % rel) == (0, 0) and cv.get("FAC01|%s" % other, (0, 0))[1] > 0)
+            check("%s rong -> WARNING do phu 0/0 %s" % (tbl, [m for lv, m in logs if rel in m and "do phu" in m]),
+                  any(lv == logging.WARNING and "FAC01 %s do phu thap: 0/0 phieu" % rel in m for lv, m in logs))
+            bc.build_db(T, "FAC01")
+        check("dung lai sau tap goc rong -> sach", bc.check_db(T, "FAC01") == [])
 
         # ---- dot bien SQL (thu muc tam chep tu app/dw/sql)
         for tag, fname, old, new, want in (
