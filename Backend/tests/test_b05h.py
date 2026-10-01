@@ -3,12 +3,15 @@
 
 Ket luan lay tu job_dem.trang_thai (khong viet lai): ma 0 -> xanh, 1/4 -> do, 5 -> vang. Thu muc khong co -> vang,
 khong 500. Can admin key (thieu ADMIN_API_KEY -> 503, sai/thieu key -> 403). Chi tra dong tom tat.
+Vong 2: endpoint la def (threadpool, khong treo event loop); trang-thai.json khong phai file thuong (FIFO, thu muc)
+-> vang ma khong mo, <= 2 s; dong che token MES bang chup_api.mask roi cat <= 1000 ky tu.
 Kiem them: docker-compose mount CA THU MUC (khong mount file — os.replace doi inode), trang HTML dung textContent.
 
 TestClient tren FastAPI nho chi gan admin_api.router. Chi thu muc mkdtemp (xoa bang bien do). Khong Docker, khong
 MES, khong Groq. Chay: python tests/test_b05h.py (tu thu muc Backend).
 """
 import datetime as dt
+import inspect
 import io
 import json
 import os
@@ -16,7 +19,9 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
+from urllib.parse import quote
 
 BACKEND = os.getcwd()
 sys.path.insert(0, BACKEND)
@@ -32,12 +37,12 @@ fails = 0
 n = 0
 
 
-def check(name, cond):
+def check(name, cond, extra=""):
     global fails, n
     n += 1
     if not cond:
         fails += 1
-        print("SAI ", name)
+        print("SAI ", name, extra)
 
 
 KEY = "khoa-thu-b05h"
@@ -46,7 +51,11 @@ app.include_router(admin_api.router)
 client = TestClient(app, raise_server_exceptions=False)
 H = {"X-Admin-Key": KEY}
 
-_env_cu = {k: os.environ.get(k) for k in ("ADMIN_API_KEY", "JOB_DEM_DIR")}
+_TOK_ENV = ("EXTERNAL_API_TOKEN", "MES_API_TOKEN", "EXTERNAL_API_FEATURE_CODE")
+_env_cu = {k: os.environ.get(k) for k in ("ADMIN_API_KEY", "JOB_DEM_DIR") + _TOK_ENV}
+# Token MES cua shell (neu co) se bi che trong dong -> so dong voi trang_thai lech gia; ca che token tu dat env
+for _k in _TOK_ENV:
+    os.environ.pop(_k, None)
 t = tempfile.mkdtemp(prefix="sun_b05h_")
 
 
@@ -169,6 +178,70 @@ try:
     jd._write_atomic(os.path.join(d, jd.STATUS_NAME), json.dumps(st_of(jd.KQ_DAT)))
     check("os.replace doi inode (dung kich ban mount)", os.stat(os.path.join(d, jd.STATUS_NAME)).st_ino != ino)
     ca("sau os.replace", d, 0, "xanh", "DAT")
+
+    # ---------------------------------------------------------------- vong 2: FIFO, cat dong, che token, threadpool
+    check("job_status la def (FastAPI chay trong threadpool), khong async",
+          not inspect.iscoroutinefunction(admin_api.job_status))
+
+    # trang-thai.json la FIFO: open() se cho nguoi ghi mai mai -> endpoint phai tra vang ma khong mo
+    d = os.path.join(t, "fifo")
+    os.makedirs(d)
+    fifo = os.path.join(d, jd.STATUS_NAME)
+    os.mkfifo(fifo)
+    kq = {}
+    th = threading.Thread(target=lambda: kq.update(r=get(d)), daemon=True)
+    t0 = time.time()
+    th.start()
+    th.join(2)
+    treo = th.is_alive()
+    check("FIFO: tra ve trong <= 2 s (mat %.2f s)" % (time.time() - t0), not treo)
+    if treo:
+        # go treo: mo dau ghi khong chan roi dong -> ben doc nhan EOF, luong ket thuc
+        try:
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        th.join(5)
+    r = kq.get("r")
+    check("FIFO: 200 vang ma 5", r is not None and r.status_code == 200 and r.json().get("muc") == "vang"
+          and r.json().get("ma") == 5 and "khong phai file thuong" in r.json().get("dong", ""))
+    # thu muc ten trang-thai.json cung khong phai file thuong
+    d = os.path.join(t, "status_dir")
+    os.makedirs(os.path.join(d, jd.STATUS_NAME))
+    r = get(d)
+    check("trang-thai.json la thu muc: vang", r.status_code == 200 and r.json().get("muc") == "vang")
+
+    # dong cat toi da 1000 ky tu (thong_diep stderr dai)
+    d = os.path.join(t, "dai")
+    write_status(d, st_of(jd.KQ_HONG, buoc_hong="3 build_core", thong_diep="E" * 50000))
+    r = get(d)
+    check("dong <= 1000 ky tu (duoc %d)" % len(r.json().get("dong", "")),
+          r.status_code == 200 and r.json()["muc"] == "do" and len(r.json()["dong"]) == 1000)
+
+    # token MES trong thong_diep -> che bang chup_api.mask, ca dang tran / urlencode / Bearer
+    tok = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzdW4ifQ.Q2hhdS1raG9uZy1sby10b2tlbg"
+    feat = "FEATURE-B05H-XYZ"
+    os.environ["EXTERNAL_API_TOKEN"] = "Bearer " + tok
+    os.environ["EXTERNAL_API_FEATURE_CODE"] = feat
+    d = os.path.join(t, "token")
+    write_status(d, st_of(jd.KQ_HONG, buoc_hong="7 chup_api", thong_diep="GET https://mes/api?token=%s&f=%s %s"
+                          % (tok, feat, quote(tok, safe=""))))
+    r = get(d)
+    dong = r.json().get("dong", "")
+    check("token: khong con token trong dong", r.status_code == 200 and tok not in dong and tok[:20] not in dong
+          and feat not in dong, dong)
+    check("token: con dau vet ?token=*** de nguoi doc biet bi che", "?token=***" in dong)
+    # token nam vat qua moc 1000: che truoc khi cat -> khong lot nua token
+    write_status(d, st_of(jd.KQ_HONG, buoc_hong="7 chup_api", thong_diep="x" * 950 + "?token=" + tok))
+    r = get(d)
+    check("token vat moc 1000: khong lot mau nao", tok[:12] not in r.json().get("dong", ""))
+    os.environ["EXTERNAL_API_TOKEN"] = tok  # dang tran, khong 'Bearer '
+    os.environ.pop("EXTERNAL_API_FEATURE_CODE", None)
+    write_status(d, st_of(jd.KQ_HONG, buoc_hong="7 chup_api", thong_diep="Authorization: Bearer " + tok))
+    r = get(d)
+    check("token tran: che", tok not in r.json().get("dong", "") and "***" in r.json().get("dong", ""))
+    for _k in _TOK_ENV:
+        os.environ.pop(_k, None)
 
     # ---------------------------------------------------------------- admin key
     os.environ["JOB_DEM_DIR"] = os.path.join(t, "dat")
