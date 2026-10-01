@@ -149,7 +149,12 @@ def api_params_cases():
 
 # ------------------------------------------------------------ token la
 def token_cases():
+    # B10d vong 2: _token_ok chi kiem khi routing key prod co base rieng; thieu base -> False, 0 luot MES
     os.environ.pop("MES_FACTORY_BASE_URLS", None)
+    out, n = tok_ok("TMS", "abc")
+    check("thieu MES_FACTORY_BASE_URLS -> False, 0 luot MES, khong lui ve EXTERNAL_API_BASE_URL",
+          out is False and n == 0 and not ss._token_cache)
+    os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://mes-prod.gia", "DJVN": "http://mes-prod.gia"})
     # 1. "Bearer xxx" -> header "Bearer Bearer xxx", giong duong API (_headers nhan token tho). MES tu choi -> MesAuthError
     MES.reset()
     out, n = tok_ok("TMS", "Bearer abc", code=601)
@@ -251,7 +256,8 @@ def code_cases():
 # ------------------------------------------------------------ gateway THAT, khong ra mang
 def real_gateway_cases():
     mes_gateway.request = REAL_REQUEST
-    os.environ.pop("MES_FACTORY_BASE_URLS", None)
+    # Cong dong cho base prod cua TMS: gateway that phai thu ket noi va that bai nhanh
+    os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://127.0.0.1:9"})
     os.environ["EXTERNAL_API_BASE_URL"] = "http://127.0.0.1:9"
     ss._token_cache.clear()
     t0 = time.monotonic()

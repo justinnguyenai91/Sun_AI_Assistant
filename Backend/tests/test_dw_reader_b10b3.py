@@ -42,7 +42,10 @@ def check(name, cond):
             print("SAI ", name)
 
 
-DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S",
+           "MES_FACTORY_BASE_URLS")
+# B10d vong 2: _token_ok chi kiem khi routing key prod co base rieng (khong lui ve EXTERNAL_API_BASE_URL)
+PROD_BASES = json.dumps({k: "http://mes-prod.gia" for k in ("TMS", "FAC01_PROD", "DJVN", "DJVN1_PROD")})
 SAVED = {k: os.environ.get(k) for k in DSN_ENV}
 TOKEN = "tokB10b3-Nguoi-Hoi-7c1e"
 
@@ -152,6 +155,7 @@ mes_gateway.request = MES.request
 def env(timeout=None):
     os.environ["DW_READ_ENABLED"] = "true"
     os.environ["DW_READ_DSN"] = "postgresql://sun_reader@sun_dw:5432/sun_core"
+    os.environ["MES_FACTORY_BASE_URLS"] = PROD_BASES
     os.environ["DW_READER_PASSWORD"] = "Pw!b10b3#x"
     if timeout is None:
         os.environ.pop("DW_READ_TIMEOUT_S", None)

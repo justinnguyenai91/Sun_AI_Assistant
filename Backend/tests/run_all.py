@@ -230,6 +230,8 @@ UNIT = [
     # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
     ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
      ["tests/test_dw_reader_b10d.py"], ""),
+    ("Backend đọc kho — B10d kiểm thử độc lập (khoảng trắng, mã lạ, thiếu URL production, cache bí danh)",
+     ["tests/test_dw_reader_b10d_kiemthu.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),

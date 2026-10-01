@@ -167,7 +167,14 @@ class SupplyService:
         if not is_production(factory):
             return False
         factory = factory.strip().upper()
-        key = (hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
+        # B10d vong 2: thieu base rieng cho routing key prod thi _url lui ve EXTERNAL_API_BASE_URL — tren prod do la
+        # MES TEST (9082) -> token duoc MES test xac nhan lai mo so kho production. Khong co base prod = khong kiem.
+        base = self._base_urls.get(factory) if isinstance(self._base_urls, dict) else None
+        if not (isinstance(base, str) and base.strip()):
+            logger.warning("[DW] kiem token MES %s khong co base production trong MES_FACTORY_BASE_URLS -> duong API",
+                           factory)
+            return False
+        key =(hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
         hit = _token_cache.get(key)
         now = time.monotonic()
         if hit is not None and now - hit < TOKEN_CHECK_S:
