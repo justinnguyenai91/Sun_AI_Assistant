@@ -214,6 +214,8 @@ UNIT = [
      ["tests/test_dw_reader_token.py"], ""),
     ("Backend đọc kho — kiểm token MES, kiểm thử phá (so _common/_url cũ, token lạ, MES chậm) (B10b2)",
      ["tests/test_dw_reader_token_pha.py"], ""),
+    ("Backend đọc kho — kiểm token MES song song, kiểm thử phá vòng 2 (huỷ giữa chừng, 30 request, asyncpg thật) (B10b2)",
+     ["tests/test_dw_reader_token_pha2.py"], "docker"),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
