@@ -138,7 +138,8 @@ class Mes:
                 raise self.exc
             code = self.codes.get(tok, 601)
             body = json.dumps({"statusCode": "unauthorized_invalid_token"} if code in (401, 403, 601)
-                              else {"data": {"content": [], "totalPages": 0}})
+                              else {"data": {"content": [{"material": {"code": "M1"}, "currentQty": 1}],
+                                                  "totalPages": 1}})  # B10b3: 200 rong khong con hop le
             return mes_gateway.CachedResponse(code, body)
         self.fetches += 1
         if self.codes.get(tok, 601) in (401, 403, 601):

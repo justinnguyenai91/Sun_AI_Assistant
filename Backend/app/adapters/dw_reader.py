@@ -3,6 +3,7 @@
 Nguyen tac:
   * Moi lan goi mot `asyncpg.connect` rieng, KHONG pool: kho nam tren may dung chung, it khi duoc hoi; pool giu
     ket noi mo 24/24 va hong am tham khi sun_dw khoi dong lai (job dem dung lai sun_core).
+    Toi da DW_MAX_CONCURRENT ket noi cung luc (B10b3); close treo -> terminate.
   * Chi chay cau SQL la HANG SO trong module nay (tham so qua $1/$2, khong ghep chuoi) va chi doc quan he core.*.
     Viec LLM tu sinh SQL la B10s, khong o day.
   * Moi loi (thieu cau hinh, mang, quyen, qua gio, sai kieu) doi thanh DwUnavailable -> nguoi goi quay ve API MES.
@@ -34,6 +35,11 @@ APP_NAME = "sun_backend"
 PERIOD_CACHE_S = 600
 # Khoa (factory, month) den tu cau hoi nguoi dung -> tran so khoa, vuot thi bo khoa cu nhat
 PERIOD_CACHE_MAX = 256
+# B10b3: sun_dw nam tren may dung chung, khong pool -> nhieu cau hoi cung luc = nhieu ket noi cung luc. Tran 4 o phia
+# backend (khong dat CONNECTION LIMIT tren DB). Cho luot van tinh vao timeout: het luot qua lau thi quay ve API.
+DW_MAX_CONCURRENT = 4
+CLOSE_TIMEOUT_S = 2
+_sem: Optional[Tuple[Any, asyncio.Semaphore]] = None
 
 # Nhieu dong cung (factory, INVENTORY, month) la loi du lieu (--check cua build_core bat) — van chon mot dong co
 # dinh (dong ket thuc muon nhat) thay vi tra ngau nhien.
@@ -98,6 +104,29 @@ def _scrub(text: str) -> str:
     return s[:200]
 
 
+def _semaphore() -> asyncio.Semaphore:
+    """Semaphore cua vong lap dang chay. Semaphore gan vao vong lap dau tien phai cho; tao lai khi vong lap doi
+    (test chay nhieu asyncio.run) de khong vo 'bound to a different event loop'. Backend chi co mot vong lap."""
+    global _sem
+    loop = asyncio.get_running_loop()
+    if _sem is None or _sem[0] is not loop:
+        _sem = (loop, asyncio.Semaphore(DW_MAX_CONCURRENT))
+    return _sem[1]
+
+
+async def _close(conn: Any) -> None:
+    """Dong ket noi; close treo qua CLOSE_TIMEOUT_S (hoac bi huy giua chung) -> terminate de khong ro ket noi."""
+    try:
+        await asyncio.wait_for(conn.close(), CLOSE_TIMEOUT_S)
+    except (Exception, asyncio.CancelledError) as e:  # noqa: BLE001
+        try:
+            conn.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+        if isinstance(e, asyncio.CancelledError):
+            raise
+
+
 async def _run(*queries: Tuple[str, Tuple[Any, ...]]) -> List[List[Any]]:
     """Mot ket noi cho cac cau hang so `queries` ((sql, tham so), ...), roi dong ket noi. Tra ket qua theo thu tu
     cau. Loi nao cung thanh DwUnavailable."""
@@ -119,24 +148,35 @@ async def _run(*queries: Tuple[str, Tuple[Any, ...]]) -> List[List[Any]]:
     pw = os.getenv("DW_READER_PASSWORD") or ""
     if pw:
         kw["password"] = pw
-    conn = None
+    sem = _semaphore()
+    # Thoi gian cho luot + noi kho chung mot tran (timeout + 1) nhu truoc B10b3: cho luot khong duoc keo dai cau hoi.
+    deadline = time.monotonic() + timeout + 1
     try:
-        # timeout / command_timeout cua driver chi phu tung buoc; wait_for chan ca khi driver treo ngoai hai buoc do
-        conn = await asyncio.wait_for(asyncpg.connect(dsn, **kw), timeout + 1)
-        out = []
-        for sql, args in queries:
-            out.append(await asyncio.wait_for(conn.fetch(sql, *args), COMMAND_TIMEOUT_S + 1))
-        return out
+        # Python >= 3.12: wait_for dung asyncio.timeout -> huy dung luc acquire vua xong khong mat luot
+        await asyncio.wait_for(sem.acquire(), timeout + 1)
     except (asyncio.TimeoutError, TimeoutError):
-        raise DwUnavailable("qua thoi gian") from None
-    except Exception as e:  # noqa: BLE001 — moi loi driver/mang deu la "kho khong dung duoc"
-        raise DwUnavailable("%s: %s" % (type(e).__name__, _scrub(str(e)))) from None
+        raise DwUnavailable("qua thoi gian cho luot ket noi kho (toi da %d)" % DW_MAX_CONCURRENT) from None
+    try:
+        conn = None
+        try:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise asyncio.TimeoutError()
+            # timeout / command_timeout cua driver chi phu tung buoc; wait_for chan ca khi driver treo ngoai hai buoc
+            conn = await asyncio.wait_for(asyncpg.connect(dsn, **kw), left)
+            out = []
+            for sql, args in queries:
+                out.append(await asyncio.wait_for(conn.fetch(sql, *args), COMMAND_TIMEOUT_S + 1))
+            return out
+        except (asyncio.TimeoutError, TimeoutError):
+            raise DwUnavailable("qua thoi gian") from None
+        except Exception as e:  # noqa: BLE001 — moi loi driver/mang deu la "kho khong dung duoc"
+            raise DwUnavailable("%s: %s" % (type(e).__name__, _scrub(str(e)))) from None
+        finally:
+            if conn is not None:
+                await _close(conn)
     finally:
-        if conn is not None:
-            try:
-                await asyncio.wait_for(conn.close(), 2)
-            except Exception:  # noqa: BLE001
-                pass
+        sem.release()
 
 
 def fmt_vn(dt: Any) -> str:

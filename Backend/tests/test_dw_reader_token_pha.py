@@ -51,7 +51,7 @@ class Mes:
             self.checks.append((dict(params or {}), dict(headers or {})))
             if self.delay:
                 await asyncio.sleep(self.delay)
-            body = self.body if self.body is not None else json.dumps({"statusCode": "success", "data": []})
+            body = self.body if self.body is not None else json.dumps({"statusCode": "success", "data": [{"material": {"code": "M1"}, "currentQty": 1}]})
             return mes_gateway.CachedResponse(self.code, body)
         self.fetches.append((url, dict(params or {}), dict(headers or {})))
         return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
@@ -241,11 +241,11 @@ def code_cases():
     for code in (201, 204, 302, 400, 429, 599, 600, 602, 0, -1):
         out, n = tok_ok("FAC01", "t", code=code)
         check("HTTP %d -> False, khong cache" % code, out is False and not ss._token_cache)
-    # MES that tra 601 bang MA HTTP (do 30/09); body 200 bao loi -> ghi nhan: coi la hop le, giong duong API
+    # MES that tra 601 bang MA HTTP (do 30/09). B10b3: body 200 khong co dong ton -> khong chung minh duoc quyen
     out, _ = tok_ok("FAC01", "t", code=200, body=json.dumps({"statusCode": "unauthorized_invalid_token"}))
-    check("GHI NHAN: HTTP 200 + body loi -> True (nhu duong API chi xem ma HTTP)", out is True)
+    check("B10b3: HTTP 200 + body loi -> False, khong cache", out is False and not ss._token_cache)
     out, _ = tok_ok("FAC01", "t", code=200, body="<html>login</html>")
-    check("GHI NHAN: HTTP 200 + HTML -> True", out is True)
+    check("B10b3: HTTP 200 + HTML -> False, khong cache", out is False and not ss._token_cache)
 
 
 # ------------------------------------------------------------ gateway THAT, khong ra mang
