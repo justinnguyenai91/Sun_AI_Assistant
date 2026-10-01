@@ -257,6 +257,8 @@ UNIT = [
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
     ("Job đêm B05h — kiểm thử độc lập (HTML, symlink, quyền, JSON lớn, compose)", ["tests/test_tester_b05h.py"], ""),
+    ("Job đêm B05h vòng 2 — kiểm thử độc lập (symlink FIFO, TOCTOU, token khoảng trắng, mask 8 MB, log)",
+     ["tests/test_tester_b05h_v2.py"], ""),
     # ~20 s, sinh tien trinh + ngu (heartbeat/qua gio) -> nhom chay song song
     ("Job đêm — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b05.py"], "docker"),
     # ~15 s, sinh tien trinh (job that bi SIGKILL, buoc ngu) -> nhom chay song song
