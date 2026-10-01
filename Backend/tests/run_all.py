@@ -212,6 +212,8 @@ UNIT = [
     # vai giay, Python thuan (MES/asyncpg gia): B10b2 — chi doc kho khi MES xac nhan token dung nha may
     ("Backend đọc kho — kiểm token MES trước khi đọc (401/403/601, lỗi mạng, cache 10 phút có trần) (B10b2)",
      ["tests/test_dw_reader_token.py"], ""),
+    ("Backend đọc kho — kiểm token MES, kiểm thử phá (so _common/_url cũ, token lạ, MES chậm) (B10b2)",
+     ["tests/test_dw_reader_token_pha.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),

@@ -3,14 +3,18 @@
 
 Chay `_stock_from_dw` / `execute` THAT (khong stub _token_ok, khong stub _fetch); chi thay mes_gateway.request va
 asyncpg.connect bang ban gia dem so lan goi:
-  (a) 401 / 403 / 601 -> MesAuthError, 0 lan noi kho, khong nho vao cache
-  (b) 500 / 404 / qua gio / loi mang -> 0 lan noi kho, roi ve duong API (_fetch that)
-  (c) 200 -> doc kho; lan 2 trong 10 phut 0 luot MES; qua 10 phut kiem lai
+  (a) 401 / 403 / 601 -> MesAuthError, khong tra so kho, khong nho vao cache
+  (b) 500 / 404 / qua gio / loi mang -> bo so kho, roi ve duong API (_fetch that)
+  (c) 200 -> doc kho; lan 2 trong 10 phut 0 luot MES (kho khong cho MES); qua 10 phut kiem lai
   (d) token khac / nha may khac -> kiem lai
-  (e) tham so gui di: dung path, factoryCode = api_code(factory), page 0, size 1, Bearer dung token, timeout <= 5
+  (e) tham so gui di: dung path, factoryCode = api_code(factory), page 0, size 1, Bearer dung token, tran 15 s
   (f) log, loi, cache khong co token tho
   (g) hai cache (token, ky) khong vuot tran
   (h) tat kho / khong token -> khong them luot MES nao
+  (i) song song (B10b2 vong 2, MES that do 7 s): MES gia cham 7 s + kho cham -> tong ~ max, so tu kho; kiem 601
+      SAU khi kho doc xong -> khong tra so kho; kiem cham hon tran -> duong API, dem so lan qua gio
+Kiem token va doc kho chay song song nen token bi tu choi VAN co the da noi kho (so doc ra bi bo, khong tra) —
+bo nay kiem "khong tra so kho", khong kiem "0 lan noi kho".
 Chay:  python tests/test_dw_reader_token.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
 import asyncio
@@ -19,6 +23,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -73,6 +78,7 @@ class Conn:
         if "core.dim_period" in sql:
             return list(PERIOD)
         if "core.fact_stock_month" in sql:
+            Kho.done += 1
             return list(STOCK)
         return [("raw_tms_20260918",)]
 
@@ -82,9 +88,13 @@ class Conn:
 
 class Kho:
     connects = 0
+    delay = 0.0
+    done = 0  # so lan doc ton (stock_month) xong
 
     async def connect(self, dsn, **kw):
         Kho.connects += 1
+        if Kho.delay:
+            await asyncio.sleep(Kho.delay)
         return Conn()
 
 
@@ -98,10 +108,11 @@ class Mes:
     def __init__(self):
         self.reset()
 
-    def reset(self, mode=200):
-        self.mode = mode
+    def reset(self, mode=200, delay=0.0):
+        self.mode, self.delay = mode, delay
         self.checks = []   # (url, params, headers, kw)
         self.fetches = []
+        self.kho_done_at_reply = None  # luc MES tra loi kiem token, kho da doc xong chua
 
     async def request(self, method, url, *, params=None, headers=None, timeout=60, retries=3, cacheable=True, **kw):
         if (params or {}).get("size") == 1:
@@ -109,6 +120,9 @@ class Mes:
                                 {"timeout": timeout, "retries": retries, "cacheable": cacheable, "method": method}))
             if self.mode == "sleep":
                 await asyncio.sleep(5)
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            self.kho_done_at_reply = Kho.done
             if self.mode == "net":
                 raise httpx.ConnectError("khong noi duoc")
             code = int(self.mode)
@@ -140,13 +154,18 @@ def plan(factory="FAC01", token=TOKEN):
     return p
 
 
-def run(p, mode=200, clear_token=True):
+def from_kho(out):
+    """Ket qua co so tu kho (vat tu A chi co trong kho gia, API gia tra API1)."""
+    return isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out)
+
+
+def run(p, mode=200, clear_token=True, delay=0.0, kho_delay=0.0):
     """Tra (rows | MesAuthError, so lan kiem token, so lan _fetch, so lan noi kho)."""
     if clear_token:
         ss._token_cache.clear()
     dw_reader._period_cache.clear()
-    MES.reset(mode)
-    Kho.connects = 0
+    MES.reset(mode, delay)
+    Kho.connects, Kho.done, Kho.delay = 0, 0, kho_delay
     data_notes.begin()
     try:
         out = asyncio.run(ss.SupplyService().execute(p))
@@ -161,23 +180,23 @@ def main_cases():
     for code in (401, 403, 601):
         out, nchk, nfetch, conn = run(plan(), code)
         check("(a) %d -> MesAuthError (%r)" % (code, type(out).__name__), isinstance(out, MesAuthError))
-        check("(a) %d -> 0 lan noi kho (%d)" % (code, conn), conn == 0)
+        check("(a) %d -> khong tra so kho" % code, not from_kho(out))
         check("(a) %d -> 1 lan kiem, 0 lan _fetch (%d, %d)" % (code, nchk, nfetch), nchk == 1 and nfetch == 0)
         check("(a) %d -> khong nho vao cache token" % code, not ss._token_cache)
         check("(a) %d -> thong bao loi khong co token" % code, TOKEN not in str(out))
     # bi tu choi hai lan lien -> hai lan kiem (khong nho tu choi)
     run(plan(), 401)
     out, nchk, _, conn = run(plan(), 401, clear_token=False)
-    check("(a) tu choi lan 2 van kiem lai (%d)" % nchk, nchk == 1 and conn == 0)
+    check("(a) tu choi lan 2 van kiem lai (%d)" % nchk, nchk == 1 and isinstance(out, MesAuthError))
 
     # (b) khong chung minh duoc quyen -> duong API
     ss_timeout = ss.TOKEN_CHECK_TIMEOUT_S
     for mode in (500, 502, 404, "net", "sleep"):
         if mode == "sleep":
-            ss.TOKEN_CHECK_TIMEOUT_S = 0.2  # ca that doi 5 s; o day rut ngan de bo test nhanh
+            ss.TOKEN_CHECK_TIMEOUT_S = 0.2  # ca that doi 15 s; o day rut ngan de bo test nhanh
         out, nchk, nfetch, conn = run(plan(), mode)
         ss.TOKEN_CHECK_TIMEOUT_S = ss_timeout
-        check("(b) %s -> 0 lan noi kho (%d)" % (mode, conn), conn == 0)
+        check("(b) %s -> khong tra so kho" % mode, not from_kho(out))
         check("(b) %s -> ve duong API: 3 bao cao ton (%d)" % (mode, nfetch), nfetch == 3)
         check("(b) %s -> bang tu API" % mode, isinstance(out, list) and any(
             r.get("Mã vật tư") == "API1" for r in out))
@@ -195,7 +214,7 @@ def main_cases():
         ss._token_cache[k] -= ss.TOKEN_CHECK_S + 1
     out, nchk, _, conn = run(plan(), 401, clear_token=False)
     check("(c) qua 10 phut kiem lai (%d)" % nchk, nchk == 1)
-    check("(c) qua 10 phut, token da bi thu -> MesAuthError, 0 noi kho", isinstance(out, MesAuthError) and conn == 0)
+    check("(c) qua 10 phut, token da bi thu -> MesAuthError, khong tra so kho", isinstance(out, MesAuthError))
 
     # (d) token khac / nha may khac -> kiem lai
     run(plan(), 200)
@@ -204,7 +223,7 @@ def main_cases():
     _, nchk, _, _ = run(plan(factory="DJVN1"), 200, clear_token=False)
     check("(d) nha may khac -> kiem lai (%d)" % nchk, nchk == 1)
     out, nchk, _, conn = run(plan(factory="DJVN1", token="token-chi-FAC01"), 403, clear_token=False)
-    check("(d) token hop le FAC01 khong mo kho DJVN1", isinstance(out, MesAuthError) and conn == 0)
+    check("(d) token hop le FAC01 khong mo kho DJVN1", isinstance(out, MesAuthError))
 
     # (e) tham so gui di
     for fac in ("FAC01", "DJVN1"):
@@ -218,9 +237,11 @@ def main_cases():
         check("(e) %s cung factoryPks voi duong API" % fac, params.get("factoryPks") == ss.SupplyService._common(fac)["factoryPks"])
         check("(e) %s Bearer dung token" % fac, headers.get("Authorization") == "Bearer " + TOKEN)
         check("(e) %s ScreenId cua bao cao ton" % fac, headers.get("ScreenId") == ss.SCREEN_IDS["/stock-closing-report/search"][0])
-        check("(e) %s GET, timeout <= 5, 1 lan thu, khong cache gateway (%s)" % (fac, kw),
-              kw["method"] == "GET" and kw["timeout"] <= 5 and kw["retries"] == 1 and kw["cacheable"] is False)
-    check("(e) hang so timeout <= 5", ss.TOKEN_CHECK_TIMEOUT_S <= 5)
+        check("(e) %s GET, timeout = tran, 1 lan thu, khong cache gateway (%s)" % (fac, kw),
+              kw["method"] == "GET" and kw["timeout"] == ss.TOKEN_CHECK_TIMEOUT_S and kw["retries"] == 1
+              and kw["cacheable"] is False)
+    # MES that do 01/10: ~7 s -> tran phai hon han 7 s (tran cu 5 s lam moi lan kiem qua gio), va khong qua 15 s
+    check("(e) tran kiem token trong (7, 15] s (%s)" % ss.TOKEN_CHECK_TIMEOUT_S, 7 < ss.TOKEN_CHECK_TIMEOUT_S <= 15)
 
     # (f) token tho khong nam trong log / cache
     check("(f) log khong co token tho", not any(TOKEN in m for m in CAP.msgs))
@@ -237,6 +258,56 @@ def main_cases():
     check("(h) khong token -> 0 lan kiem, 0 noi kho", nchk == 0 and conn == 0 and nfetch == 3)
     _, nchk, _, conn = run(plan(factory="FAC01_CLOUD"), 200)
     check("(h) nha may ngoai kho -> 0 lan kiem", nchk == 0 and conn == 0)
+
+
+def parallel_cases():
+    """(i) Kiem token chay song song voi doc kho (MES that ~7 s, khong phan trang)."""
+    env()
+    # MES cham 7 s (dung so do that) + kho cham 2 x 1 s: noi tiep la 9 s, song song ~7 s
+    t0 = time.monotonic()
+    out, nchk, nfetch, conn = run(plan(), 200, delay=7.0, kho_delay=1.0)
+    dt = time.monotonic() - t0
+    check("(i) MES 7 s + kho 2 s -> tong ~ max = 7 s, khong cong don (%.2f s)" % dt, 7.0 <= dt < 8.0)
+    check("(i) MES 7 s -> so tu kho, 0 lan _fetch (%d)" % nfetch, from_kho(out) and nfetch == 0 and nchk == 1)
+    check("(i) kho da doc xong truoc khi MES tra loi (%r)" % MES.kho_done_at_reply, MES.kho_done_at_reply == 1)
+    # cache am: MES van cham 7 s nhung khong bi goi -> chi con thoi gian doc kho
+    t0 = time.monotonic()
+    out, nchk, _, _ = run(plan(), 200, clear_token=False, delay=7.0)
+    dt = time.monotonic() - t0
+    check("(i) cache am -> 0 luot MES, khong cho MES (%.2f s)" % dt, nchk == 0 and dt < 1.0 and from_kho(out))
+    # kho cham hon MES: van cho kho, so tu kho
+    out, nchk, nfetch, _ = run(plan(), 200, delay=0.05, kho_delay=0.3)
+    check("(i) kho cham hon MES -> van cho kho, so tu kho", from_kho(out) and nfetch == 0)
+
+    # 601 den SAU khi kho da doc xong -> khong tra so kho
+    for code in (601, 401, 403):
+        out, nchk, nfetch, _ = run(plan(), code, delay=0.3)
+        check("(i) %d sau khi kho doc xong (kho xong=%r) -> MesAuthError, khong tra so kho"
+              % (code, MES.kho_done_at_reply),
+              MES.kho_done_at_reply == 1 and isinstance(out, MesAuthError) and not from_kho(out) and nfetch == 0)
+        check("(i) %d sau khi kho doc xong -> khong ghi chu nguon kho" % code,
+              not any("Nguồn: kho" in w for w in data_notes.warnings(True, False)))
+    # 500 sau khi kho doc xong -> bo so kho, ve API
+    out, _, nfetch, _ = run(plan(), 500, delay=0.3)
+    check("(i) 500 sau khi kho doc xong -> so tu API (fetch %d)" % nfetch,
+          MES.kho_done_at_reply == 1 and not from_kho(out) and nfetch == 3)
+
+    # cham hon tran (ca that: > 15 s; o day rut tran xuong 0.3 s de bo test nhanh, giu y) -> ve API, dem qua gio
+    saved = ss.TOKEN_CHECK_TIMEOUT_S
+    before = ss.token_check_timeouts
+    ss.TOKEN_CHECK_TIMEOUT_S = 0.3
+    try:
+        t0 = time.monotonic()
+        out, nchk, nfetch, _ = run(plan(), 200, delay=1.0)
+        dt = time.monotonic() - t0
+    finally:
+        ss.TOKEN_CHECK_TIMEOUT_S = saved
+    check("(i) cham hon tran -> so tu API, khong tu kho (fetch %d)" % nfetch, not from_kho(out) and nfetch == 3)
+    check("(i) cham hon tran -> cat o tran, khong cho MES (%.2f s)" % dt, dt < 0.9)
+    check("(i) cham hon tran -> dem qua gio tang 1 (%d -> %d)" % (before, ss.token_check_timeouts),
+          ss.token_check_timeouts == before + 1)
+    check("(i) cham hon tran -> log ghi qua gio", any("qua gio" in m for m in CAP.msgs))
+    check("(i) cham hon tran -> khong nho vao cache", not ss._token_cache)
 
 
 def caps():
@@ -271,6 +342,7 @@ def caps():
 def main():
     try:
         main_cases()
+        parallel_cases()
         caps()
     finally:
         mes_gateway.request = REAL_REQUEST
