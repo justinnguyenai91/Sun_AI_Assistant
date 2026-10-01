@@ -187,10 +187,12 @@ _, snap = run(svc, "2026-09-01", "2026-09-03", group_by=("line",), view="loss_li
 check("loss_line khong goi luot quet", not any(c[0] == SCAN_PATH for c in calls), [c[0] for c in calls])
 check("loss_line khong ghi chu", snap["notes"] == [], snap["notes"])
 
-# 8b. Khong luot quet: OP 0 van la so that
+# 8b. Khong luot quet (B08e1): khong phan biet duoc thieu quyen PP01010101 voi chua quet -> OP trong + ghi chu,
+# khong ra 0% gia (truoc B08e1 test nay doi OP = 0)
 svc, _ = make({"/work-calendar/search": BASE["/work-calendar/search"]})
 rows, snap = run(svc, "2026-09-01", "2026-09-03")
-check("khong luot quet: OP 0 van la so", any(r["op_pct"] == 0 for r in rows), rows)
+check("khong luot quet: OP trong", rows and all(r["op_pct"] is None for r in rows), rows)
+check("khong luot quet: ghi chu", any("PP01010101" in vi for vi, _ in snap["notes"]), snap["notes"])
 
 # 8c. Vong 2: MES tra dong actualDate ngoai ky (vd MES quay ve loc planDate) -> bo, dem vao data
 svc, _ = make(BASE)

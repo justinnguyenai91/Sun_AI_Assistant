@@ -178,15 +178,26 @@ class OeeService:
                 raise MesAuthError(path, str(detail))
             resp.raise_for_status()
             d = resp.json()
+            if isinstance(d, dict) and "data" not in d and "content" not in d:
+                # Body la (vd {"status": ..., "message": ...}) khong phai ban ghi: truoc day bi nhet vao
+                # danh sach nhu mot dong -> _load doc ra rong / sai am tham
+                logger.warning("[OEE] %s factory=%s: body khong co data/content (khoa: %s) -> 0 dong",
+                               path, factory, sorted(d)[:8])
+                break
             data = d.get("data", d) if isinstance(d, dict) else d
+            if data is None:
+                break  # {"data": null}: MES khong co du lieu, khong phai mot ban ghi None
             if isinstance(data, list):
-                items.extend(data)
+                # Phan tu khong phai dict lam _load vang AttributeError o .get()
+                items.extend(x for x in data if isinstance(x, dict))
                 break
             content = data.get("content") if isinstance(data, dict) else None
             if content is None:
-                items.append(data)
+                # Endpoint tra dung 1 ban ghi trong data -> giu
+                if isinstance(data, dict):
+                    items.append(data)
                 break
-            items.extend(content)
+            items.extend(x for x in content if isinstance(x, dict))
             tp = data.get("totalPages") or 1
             if page + 1 >= tp or not content:
                 break
@@ -357,6 +368,7 @@ class OeeService:
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
                 "po": po_rows, "defects": defects, "scans": scans, "scan_off_range": off_range,
+                "scan_rows": len(scan),
                 "scan_truncated": bool(getattr(scan, "truncated", 0)),
                 "defect_truncated": bool(getattr(pdef, "truncated", 0))}
 
@@ -489,6 +501,11 @@ class OeeService:
         for r in data["defects"]:
             dq[self._key(r, po_dims)] += r["qty"]
         scan_cut, defect_cut = data.get("scan_truncated"), data.get("defect_truncated")
+        by_shift = "shift" in dims
+        # 0 dong quet ma lich co gio lam: MES tra rong khi token thieu quyen PP01010101 HOAC that su chua
+        # quet -> khong phan biet duoc, nen OP de trong thay vi 0% gia va chi noi "co the"
+        no_scan = (not data.get("scan_rows", len(data["scans"])) and not scan_cut
+                   and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
@@ -496,8 +513,17 @@ class OeeService:
         elif defect_cut:
             data_notes.mark_note("OQ để trống vì dữ liệu lỗi từ MES bị cắt.",
                                  "OQ left blank because the MES defect data was cut off.")
+        if no_scan:
+            data_notes.mark_note(
+                "OP/OEE để trống: không đọc được sản lượng (có thể thiếu quyền PP01010101 hoặc chưa có lượt quét).",
+                "OP/OEE left blank: could not read output (possibly missing permission PP01010101 or no scans yet).")
+        if by_shift and work:
+            data_notes.mark_note("Sản lượng/kế hoạch/lỗi MES không tách theo ca: dòng theo ca chỉ có OA.",
+                                 "MES output/plan/defects are not split by shift: shift rows only show OA.")
         rows = []
-        for k in sorted(set(work) | set(actual), key=lambda x: tuple(str(v) for v in x)):
+        # Theo ca: khoa san luong khong co ca -> khong duoc them dong "line khong ca" lac vao bang
+        keys = set(work) if by_shift else set(work) | set(actual)
+        for k in sorted(keys, key=lambda x: tuple(str(v) for v in x)):
             w = work.get(k, 0.0)
             l = loss.get(k, 0.0)
             oper = w - l
@@ -513,7 +539,7 @@ class OeeService:
                 g = " / ".join(str(v) for v in pk)
                 if g not in no_tact_groups:
                     no_tact_groups.append(g)
-            if scan_cut:
+            if scan_cut or no_scan:
                 op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
             # lich. Thuong la lich lam viec thieu ngay, NHUNG cung co the la cai
@@ -526,16 +552,19 @@ class OeeService:
                     "OP=%.1f%% cho %s: lich lam viec %.0f phut < %.0f phut can de "
                     "lam ra san luong da ghi nhan -> tra ra kem canh bao du lieu",
                     op, k, oper, im)
-            oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut) else None
+            oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut and not by_shift) else None
             oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
             row = dict(zip(dims, k))
+            # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
                 "work_minutes": round(w, 1), "loss_minutes": round(l, 1), "operating_minutes": round(oper, 1),
                 "work_days": len(days.get(k, ())),
                 "oa_pct": round(oa, 2) if oa is not None else None,
-                "actual_qty": a, "plan_qty": plan.get(pk, 0.0), "ideal_minutes": round(im, 1),
+                "actual_qty": None if by_shift else a,
+                "plan_qty": None if by_shift else plan.get(pk, 0.0),
+                "ideal_minutes": None if by_shift else round(im, 1),
                 "op_pct": round(op, 2) if op is not None else None,
-                "defect_count": d_,
+                "defect_count": None if by_shift else d_,
                 "oq_pct": round(oq, 2) if oq is not None else None,
                 "oee_pct": round(oee, 2) if oee is not None else None,
             })
