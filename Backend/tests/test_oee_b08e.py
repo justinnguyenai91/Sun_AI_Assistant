@@ -143,9 +143,10 @@ items, err, _ = fetch({"data": [{"a": 1}, None, "x", 3, {"b": 2}]}, "c")
 check("list: bo phan tu khong phai dict", err is None and items == [{"a": 1}, {"b": 2}], (items, err))
 items, err, _ = fetch({"data": {"content": [{"a": 1}, None], "totalPages": 1}}, "d")
 check("content: bo phan tu khong phai dict", err is None and items == [{"a": 1}], (items, err))
-# Endpoint tra 1 ban ghi trong data van giu nguyen (khong lam hong)
-items, err, _ = fetch({"data": {"code": "E1"}}, "e")
-check("data la 1 ban ghi -> giu 1 dong", err is None and items == [{"code": "E1"}], (items, err))
+# Vong 3: bo nhanh ban ghi don — data la dict khong co content dang list -> 0 dong + warning
+items, err, logs = fetch({"data": {"code": "E1"}}, "e")
+check("data dict khong content -> 0 dong", err is None and items is not None and len(items) == 0, (items, err))
+check("data dict khong content -> warning", any(lv >= logging.WARNING for lv, _ in logs), logs)
 items, err, _ = fetch([{"a": 1}, None], "f")
 check("body la list tron -> bo None", err is None and items == [{"a": 1}], (items, err))
 

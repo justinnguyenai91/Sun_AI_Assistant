@@ -191,16 +191,13 @@ class OeeService:
                 # Phan tu khong phai dict lam _load vang AttributeError o .get()
                 items.extend(x for x in data if isinstance(x, dict))
                 break
-            if not isinstance(data, dict):
-                break
-            if "content" not in data:
-                # Endpoint tra dung 1 ban ghi trong data -> giu
-                items.append(data)
-                break
-            content = data.get("content")
+            content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, list):
-                # Vo trang rong ({"content": null, "totalPages": 0}) khong phai ban ghi: nhet vao thi
-                # scan_rows = 1 -> OP 0% gia + ghi chu "bo 1/1 luot quet" sai
+                # Bo han nhanh "ban ghi don trong data" (B08e1 vong 3): ca 7 endpoint OEE deu tra list hoac
+                # trang co content; con vo trang ({}, {"totalPages": 0}, {"content": null}...) thi khong
+                # phan biet duoc voi ban ghi -> nhet vao la scan_rows = 1, OP 0% gia + ghi chu "bo 1/1" sai
+                logger.warning("[OEE] %s factory=%s: data khong co content dang list (%s) -> 0 dong",
+                               path, factory, sorted(data)[:8] if isinstance(data, dict) else type(data).__name__)
                 break
             items.extend(x for x in content if isinstance(x, dict))
             tp = data.get("totalPages") or 1

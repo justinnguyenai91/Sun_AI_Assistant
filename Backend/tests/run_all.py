@@ -79,6 +79,7 @@ UNIT = [
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
+    ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     ("Đối chiếu lời gốc (schema)", ["tests/test_reconcile.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
