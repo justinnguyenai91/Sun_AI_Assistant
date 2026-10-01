@@ -36,11 +36,31 @@ def mark_note(vi: str, en: str) -> None:
             notes.append((vi, en))
 
 
-def mark_truncated(path: str, pages_read: int, total_pages: Optional[int] = None) -> None:
+# Ly do bang bi cat (B10f vong 3). Mac dinh "cap" = cham tran MES_MAX_PAGES nhu truoc.
+REASON_CAP = "cap"
+REASON_ERROR = "error"            # MES loi giua chung (trang sau tra ma khac 200)
+REASON_UNREADABLE = "unreadable"  # trang sau tra 200 nhung than khong doc duoc (HTML, khong phai JSON)
+
+
+def mark_truncated(path: str, pages_read: int, total_pages: Optional[int] = None,
+                   reason: str = REASON_CAP) -> None:
     st = _state.get()
-    if st is not None:
-        st["truncated"].append({"path": str(path), "pages": int(pages_read),
-                                "total_pages": int(total_pages) if total_pages else None})
+    if st is None:
+        return
+    # Cung mot url bi danh dau hai lan (cham tran 5/100 roi dut o trang 3): giu MOT muc voi so trang THAT da doc
+    # (nho hon) va ly do cua lan dut — truoc day muc dau "5 / 100, qua nhieu trang" thang, noi sai ca hai.
+    for t in st["truncated"]:
+        if t.get("path") == str(path):
+            if int(pages_read) < int(t.get("pages") or 0):
+                t["pages"] = int(pages_read)
+                t["reason"] = reason
+            elif reason != REASON_CAP:
+                t["reason"] = reason
+            if total_pages and not t.get("total_pages"):
+                t["total_pages"] = int(total_pages)
+            return
+    st["truncated"].append({"path": str(path), "pages": int(pages_read),
+                            "total_pages": int(total_pages) if total_pages else None, "reason": reason})
 
 
 def mark_fetch(fetched_at: float) -> None:
@@ -64,12 +84,25 @@ def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None) -> Lis
     if snap["truncated"]:
         t = snap["truncated"][0]
         of = (" / %d" % t["total_pages"]) if t.get("total_pages") else ""
-        out.append(
-            "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %d%s trang nên số liệu "
-            "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ." % (t["pages"], of)
-            if is_vi else
-            "⚠️ Incomplete data: the MES returned too many pages; only %d%s were read, so figures below "
-            "may be understated. Narrow the period or pick a factory / line for complete numbers." % (t["pages"], of))
+        reason = t.get("reason") or REASON_CAP
+        if reason == REASON_CAP:
+            out.append(
+                "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %d%s trang nên số liệu "
+                "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ."
+                % (t["pages"], of)
+                if is_vi else
+                "⚠️ Incomplete data: the MES returned too many pages; only %d%s were read, so figures below "
+                "may be understated. Narrow the period or pick a factory / line for complete numbers." % (t["pages"], of))
+        else:
+            # Dut giua chung khong phai do cau hoi qua rong -> khong khuyen thu hep ky, khuyen hoi lai
+            why_vi = "MES lỗi giữa chừng" if reason == REASON_ERROR else "MES trả dữ liệu không đọc được"
+            why_en = "the MES failed mid-way" if reason == REASON_ERROR else "the MES returned unreadable data"
+            out.append(
+                "⚠️ Dữ liệu chưa đầy đủ: %s, mình mới đọc %d%s trang nên số liệu bên dưới có thể thấp hơn "
+                "thực tế. Bạn thử hỏi lại sau ít phút." % (why_vi, t["pages"], of)
+                if is_vi else
+                "⚠️ Incomplete data: %s; only %d%s pages were read, so figures below may be understated. "
+                "Please retry in a few minutes." % (why_en, t["pages"], of))
     fetched = snap["oldest_fetch"]
     fresh = int(os.getenv("MES_FRESH_SECONDS", "120"))
     if period_open and fetched and (now or time.time()) - fetched > fresh:

@@ -75,13 +75,26 @@ check("ban ghi cu chua co gio", mes_gateway._unstamp('{"a": 1}') == '{"a": 1}')
 async def child_tasks():
     data_notes.begin()
 
-    async def adapter():
-        data_notes.mark_truncated("/wh", 40, 99)
+    async def adapter(path):
+        data_notes.mark_truncated(path, 40, 99)
 
-    await asyncio.gather(adapter(), adapter())
+    # B10f vong 3: cung path thi gop thanh mot muc -> hai task con ghi hai path khac nhau
+    await asyncio.gather(adapter("/wh"), adapter("/gr"))
     return len(data_notes.snapshot()["truncated"])
 
 check("task con", asyncio.run(child_tasks()) == 2)
+
+
+# 8. B10f vong 3: cung path danh dau hai lan -> mot muc, so trang nho hon, ly do cua lan dut
+def same_path():
+    data_notes.begin()
+    data_notes.mark_truncated("/x", 5, 100)
+    data_notes.mark_truncated("/x", 2, 100, data_notes.REASON_ERROR)
+    data_notes.mark_truncated("/x", 4, 100)  # lan sau lon hon, ly do cap -> khong de len
+    return data_notes.snapshot()["truncated"]
+
+_t = same_path()
+check("cung path gop mot muc (%s)" % _t, len(_t) == 1 and _t[0]["pages"] == 2 and _t[0]["reason"] == "error")
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)

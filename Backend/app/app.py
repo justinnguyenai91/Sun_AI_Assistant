@@ -1583,7 +1583,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             #    cua he thong -> dung bao ho di "cap lai token".
             #  - Dung token dich vu: day moi la su co tich hop cua ben minh.
             _user_token = bool(_mes_user_token)
-            if _user_token:
+            # B10f vong 3: 601 unauthorized_missing_feature_code = FeatureCode Sun gui sai -> loi CAU HINH cua Sun,
+            # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
+            _detail_lc = str(getattr(e, "detail", "") or "").lower()
+            _cfg_err = "feature_code" in _detail_lc or "featurecode" in _detail_lc
+            if _cfg_err:
+                msg = (
+                    f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
+                    f"không phải do quyền của bạn. Đã ghi nhận để quản trị Sun sửa; bạn thử lại sau."
+                    if locale == "vi" else
+                    f"Sun called the MES with a wrong FeatureCode configuration "
+                    f"({_endpoint_label(e.endpoint, locale)}); this is not about your permissions. "
+                    "It has been logged for the Sun administrator; please retry later."
+                )
+                logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", e.endpoint, e.detail)
+            elif _user_token:
                 msg = (
                     f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
                     f"({_endpoint_label(e.endpoint, locale)}). Nếu cần, đề nghị quản trị MES "
@@ -1605,7 +1619,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
-                    "error": "no_permission" if _mes_user_token else "mes_unauthorized"}
+                    "error": "mes_unauthorized" if _cfg_err else (
+                        "no_permission" if _mes_user_token else "mes_unauthorized")}
         latency_ms = int((time.time() - start_time) * 1000)
         
         decision = planner_response
@@ -2056,16 +2071,18 @@ async def mes_file(factory: str, path: str, authorization: str | None = Header(N
     if not base:
         raise HTTPException(400, "Nh\u00e0 m\u00e1y kh\u00f4ng h\u1ee3p l\u1ec7.")
     prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
-    token = (x_mes_token or "").strip() or os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+    # B10f vong 3: cung ham lam sach voi /analyze -> X-Mes-Token "Bearer xyz" khong thanh "Bearer Bearer xyz"
+    from app.adapters import mes_token as _mt
+    _auth = _mt.bearer(x_mes_token, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
     url = f"{base}{prefix}/file-storage/static/download"
     try:
         async with httpx.AsyncClient(timeout=60) as client:
             r = await client.get(url, params={"filePath": rel},
-                                 headers={"Authorization": f"Bearer {token}"} if token else {})
+                                 headers={"Authorization": _auth} if _auth != "Bearer " else {})
     except httpx.HTTPError as e:
         logger.warning("Tai file MES loi %s: %s", rel, e)
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")
-    if r.status_code in (401, 403):
+    if r.status_code in (401, 403, 601):  # 601 = MES tu choi token (giong cac adapter)
         raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")
     if r.status_code == 404 or (r.status_code == 200 and not r.content):
         raise HTTPException(404, "Kh\u00f4ng t\u00ecm th\u1ea5y file tr\u00ean MES.")

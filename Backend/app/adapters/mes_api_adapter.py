@@ -231,10 +231,18 @@ class ApiDataAdapter:
                 _raise_if_auth(resp, url)
                 logger.warning("MES pagination stopped at page %d of %d (status %s) for %s",
                                page, total_pages, resp.status_code, url)
-                data_notes.mark_truncated(url, page, total_pages)
+                data_notes.mark_truncated(url, page, total_pages, data_notes.REASON_ERROR)
                 break
-            d2 = resp.json()
-            inner2 = d2.get("data") if isinstance(d2.get("data"), dict) else d2
+            try:
+                d2 = resp.json()
+                inner2 = d2.get("data") if isinstance(d2.get("data"), dict) else d2
+            except Exception as e:  # noqa: BLE001
+                # B10f vong 3: trang sau 200 nhung than la HTML / khong phai JSON object. Truoc day loi nay noi len
+                # except cua execute -> mat CA trang 1 thanh [] im lang. Giu cac trang da doc, noi ro bi cat.
+                logger.warning("MES pagination: trang %d of %d khong doc duoc (%s) for %s",
+                               page, total_pages, type(e).__name__, url)
+                data_notes.mark_truncated(url, page, total_pages, data_notes.REASON_UNREADABLE)
+                break
             rows2 = inner2.get("content") if isinstance(inner2, dict) else None
             if not rows2:
                 break
