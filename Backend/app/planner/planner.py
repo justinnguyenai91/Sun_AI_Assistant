@@ -539,6 +539,12 @@ class Planner:
             return response
         except Exception as e:
             logger.warning("Khong ghep duoc OEE that (bo qua): %s: %s", type(e).__name__, e)
+            # Bang thieu cot OEE ma khong noi gi thi nguoi doc tuong nha may khong co OEE; chi tiet loi
+            # (URL, token...) chi o log, khong dua ra man hinh
+            from app.adapters import data_notes
+            data_notes.mark_note("Không ghép được OEE: MES lỗi khi lấy dữ liệu OEE, bảng chỉ có sản lượng.",
+                                 "Could not attach OEE: the MES failed while fetching OEE data; "
+                                 "the table shows output only.")
             return response
 
         index = {}

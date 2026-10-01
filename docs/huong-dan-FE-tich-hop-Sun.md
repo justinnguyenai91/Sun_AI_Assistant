@@ -515,7 +515,7 @@ Sun tự thêm khối này khi bảng là dạng **đối tượng × thời gia
 | Cân đối vật tư | `PP01020101` (nhu cầu), `PP05010103`, `MM01010601` |
 | Hàng đang về | `MM01010601` |
 
-Bảng trên là **nút dẫn** sang MES, không phải danh sách quyền. Riêng **OEE**, token người dùng (`context.mesToken`) phải có quyền đọc đủ **4 màn hình**: `MD01010203` (lịch làm việc), `PP02030101` (dừng line), `PP01010101` (lệnh SX + lượt quét sản lượng theo ngày quét, B08d) và `PP03020304` (lỗi công đoạn). Thiếu `PP01010101` thì sản lượng về 0 → OP/OEE ra 0 %, OQ rỗng; thiếu `PP03020304` thì OQ tính như không có lỗi (MES trả bảng rỗng, không báo lỗi — xem mục 7).
+Bảng trên là **nút dẫn** sang MES, không phải danh sách quyền. Riêng **OEE**, token người dùng (`context.mesToken`) phải có quyền đọc đủ **4 màn hình**: `MD01010203` (lịch làm việc), `PP02030101` (dừng line), `PP01010101` (lệnh SX + lượt quét sản lượng theo ngày quét, B08d) và `PP03020304` (lỗi công đoạn). Thiếu `PP01010101` thì MES trả 0 lượt quét → OP/OEE = `null`, OQ rỗng, kèm ghi chú "có thể thiếu quyền PP01010101 hoặc chưa có lượt quét" (Sun không phân biệt được hai trường hợp); thiếu `PP03020304` thì OQ tính như không có lỗi (MES trả bảng rỗng, không báo lỗi — xem mục 7).
 
 Địa chỉ gốc: TMS / DJVN → `http://192.168.1.49`; môi trường cloud/test → `http://113.161.32.179:9080`. Tham số `factory`: TMS = `FAC01-6`, DJVN = `DJVN1-13`.
 
