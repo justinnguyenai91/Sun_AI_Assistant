@@ -141,10 +141,10 @@ check("pct", dk.pct(1, 2) == "50.0%" and dk.pct(0, 0) == "-")
 t = tempfile.mkdtemp(prefix="test_doi_chieu_ky.")
 try:
     # ======================================================================== (6) doc_api
-    def ghi(d, ten, month, data, luc, page=0, size=500, path="/api/rest/v1/stock-closing-report/search"):
+    def ghi(d, ten, month, data, luc, page=0, size=500, path="/api/rest/v1/stock-closing-report/search", fac="FAC01"):
         os.makedirs(d, exist_ok=True)
         rec = {"status": 200, "path": path, "method": "GET", "recorded_at": luc,
-               "params": [["factoryCode", "FAC01"], ["month", month], ["page", str(page)], ["size", str(size)]],
+               "params": [["factoryCode", fac], ["month", month], ["page", str(page)], ["size", str(size)]],
                "body": json.dumps({"data": data})}
         with gzip.open(os.path.join(d, ten + ".json.gz"), "wt", encoding="utf-8") as f:
             json.dump(rec, f)
@@ -179,6 +179,72 @@ try:
     except dk.KhongDoiChieu:
         khong = True
     check("khong co thang -> KhongDoiChieu", khong)
+
+    def loi_doc(paths, thang, *a):
+        try:
+            dk.doc_api(paths, thang, *a)
+            return ""
+        except dk.KhongDoiChieu as e:
+            return str(e) or "?"
+
+    # Vong 2 (tester B09c1): nha may, number la, ky rong, hai lan chup trong mot thu muc
+    nm = os.path.join(t, "nha_may")
+    ghi(os.path.join(nm, "tms"), "a", "2026-08", [nhan("T", "LT")], "2026-10-01T10:00:00Z")
+    ghi(os.path.join(nm, "dj"), "a", "2026-08", [nhan("D", "LD")], "2026-10-01T11:00:00Z", fac="DJVN1")
+    rows, _ = dk.doc_api([nm], "2026-08")
+    check("TMS (mac dinh FAC01) bo ban DJVN1 moi hon", [r["labelNo"] for r in rows] == ["LT"])
+    rows, _ = dk.doc_api([nm], "2026-08", "DJVN1")
+    check("DJVN1 chi lay ban DJVN1", [r["labelNo"] for r in rows] == ["LD"])
+    check("nha may khong co ban nao -> KhongDoiChieu", "factoryCode=XX" in loi_doc([nm], "2026-08", "XX"))
+    la = os.path.join(t, "la")
+    ghi(la, "a", "2026-08", {"content": [], "number": None, "totalPages": 1}, "2026-10-01T00:00:00Z")
+    check("number None -> KhongDoiChieu, khong TypeError", "number / totalPages" in loi_doc([la], "2026-08"))
+    la2 = os.path.join(t, "la2")
+    ghi(la2, "a", "2026-08", {"content": [], "number": 0, "totalPages": True}, "2026-10-01T00:00:00Z")
+    check("totalPages bool -> KhongDoiChieu", "number / totalPages" in loi_doc([la2], "2026-08"))
+    rong = os.path.join(t, "rong")
+    ghi(rong, "a", "2026-08", {"content": [], "number": 0, "totalPages": 0}, "2026-10-01T00:00:00Z")
+    rows, _ = dk.doc_api([rong], "2026-08")
+    check("ky rong hop le (totalPages 0) -> 0 dong, khong 'thieu trang'", rows == [])
+    hai = os.path.join(t, "hai_lan")
+    ghi(hai, "p0", "2026-08", {"content": [nhan("A", "L1")], "number": 0, "totalPages": 2}, "2026-09-01T10:00:00Z")
+    ghi(hai, "p1", "2026-08", {"content": [nhan("A", "L2")], "number": 1, "totalPages": 2}, "2026-09-02T10:00:00Z",
+        page=1)
+    check("hai trang cach 24 gio = hai lan chup, khong tron", "thieu trang" in loi_doc([hai], "2026-08"))
+    ghi(hai, "q0", "2026-08", {"content": [nhan("A", "M1")], "number": 0, "totalPages": 1}, "2026-09-03T10:00:00Z")
+    rows, _ = dk.doc_api([hai], "2026-08")
+    check("lan chup du moi nhat duoc chon", [r["labelNo"] for r in rows] == ["M1"])
+    du = os.path.join(t, "du_roi_thieu")
+    ghi(du, "p0", "2026-08", {"content": [nhan("A", "L1")], "number": 0, "totalPages": 2}, "2026-09-01T10:00:00Z")
+    ghi(du, "p1", "2026-08", {"content": [nhan("A", "L2")], "number": 1, "totalPages": 2}, "2026-09-01T10:00:05Z",
+        page=1)
+    ghi(du, "r1", "2026-08", {"content": [nhan("A", "N2")], "number": 1, "totalPages": 2}, "2026-09-05T10:00:00Z",
+        page=1)
+    rows, nguon = dk.doc_api([du], "2026-08")
+    check("lan moi hon thieu trang bi bo, ghi ro; lay lan cu du trang", [r["labelNo"] for r in rows] == ["L1", "L2"]
+          and "thieu trang" in nguon)
+    gan = os.path.join(t, "gan")
+    ghi(gan, "p0", "2026-08", {"content": [nhan("A", "L1")], "number": 0, "totalPages": 2}, "2026-09-01T10:00:00Z")
+    ghi(gan, "p1", "2026-08", {"content": [nhan("A", "L2")], "number": 1, "totalPages": 2}, "2026-09-01T10:00:05Z",
+        page=1)
+    rows, _ = dk.doc_api([gan], "2026-08")
+    check("hai trang cach 5 giay = mot lan chup", [r["labelNo"] for r in rows] == ["L1", "L2"])
+
+    # Ky dau khong co ton thang truoc -> CANH BAO (DB gia qua thay ham)
+    goc_kho, goc_raw = dk.doc_kho, dk.raw_db
+    dk.raw_db = lambda folder, ten=None: "raw_gia"
+    dk.doc_kho = lambda folder, thang, raw: ([], {}, {"T": 1.0}, ("a", "b"))
+    try:
+        out = []
+        dk.run("2026-08", [nm], out=out.append, chi_tiet=False)
+        check("ky dau khong co ton thang truoc -> CANH BAO", any(x.startswith("CANH BAO") and "2026-07" in x
+                                                              for x in out))
+        out = []
+        dk.run("2026-08", [nm], folder="DJVN", out=out.append, chi_tiet=False)
+        check("run(folder=DJVN) doc snapshot DJVN1", any("1 dong" in x for x in out if x.startswith("API:"))
+              and any("== thang 2026-08: 1 vat tu API" in x for x in out))
+    finally:
+        dk.doc_kho, dk.raw_db = goc_kho, goc_raw
 
     # ======================================================================== (7) SQL
     sk = dk.sql_ky("core_tms", "2026-08")

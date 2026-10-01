@@ -4,6 +4,7 @@
   python -m app.dw.doi_chieu_ky --thang 2026-08 --snap <file/thu muc .json.gz> ...
   python -m app.dw.doi_chieu_ky --chup 2026-07 2026-06 [--env-mes <file>]   # goi MES that, tran 4 luot, ghi mkdtemp
   python -m app.dw.doi_chieu_ky --thang 2026-08 --snap ... --bo-deleted khong # thu tinh ca dong DELETED
+  python -m app.dw.doi_chieu_ky --nha-may DJVN --thang 2026-08 --snap ...     # raw_djvn_*, core_djvn, factoryCode DJVN1
 
 Cach tinh (chu SP 01/10: bao cao ton kho MES tong hop tu chinh bang lich su nay, cat theo GIO dong ky):
   * Ky = core_<nm>.dim_period closing_type = 'INVENTORY' (BAT BUOC loc loai ky: moi thang co 4 loai ky
@@ -60,7 +61,9 @@ ANH_XA = OrderedDict([
     ("D026006", (("adjustIncrease", "+", 1), ("adjustDecrease", "-", -1))),  # ADJUST
 ])
 # Ma da thay trong ky nhung KHONG vao cot nao: BLOCK/RELEASE luon ghi 0; SPLIT / MERGE la cap -/+ giua hai nhan cung
-# vat tu (MERGE chi co o TMS 2024-07, ky do moi cot nhap/xuat/adjust khop khi bo no). D026014 chua gap -> ngoai.
+# vat tu — gop theo vat tu thi bu nhau, xep vao cot nao cung "khop", nen ty le theo vat tu KHONG chung minh duoc (muon
+# chot phai so theo nhan). MERGE chi co o TMS 2024-07. D026014 chua gap -> ngoai.
+CHUA_CHUNG_MINH = ("D026003", "D026004")
 BO_QUA = OrderedDict([("D026003", "SPLIT"), ("D026004", "MERGE"), ("D026005", "BLOCK/RELEASE")])
 TEN_MA = {"D026001": "NORMAL G/R", "D026002": "NORMAL G/I", "D026003": "SPLIT", "D026004": "MERGE",
           "D026005": "BLOCK/RELEASE", "D026006": "ADJUST", "D026007": "GI w/t PO", "D026008": "GR w/t PO",
@@ -98,7 +101,7 @@ def ap_anh_xa(dong, bo_deleted=True, anh_xa=None):
                     v = kho.setdefault(vt, {c: 0.0 for c in COLS_API})
                     v[cot] += he * q
         elif ma in BO_QUA:
-            # Van ghi vat tu cham toi: ma "khong vao cot nao" cung phai chung minh bang cot nhap/xuat khop
+            # Van ghi vat tu cham toi de in so vat tu (SPLIT/MERGE: chi la so dem, khong phai bang chung)
             if q:
                 cham.setdefault(ma, set()).add(vt)
         else:
@@ -164,7 +167,7 @@ def so_sanh(api, kho, cols=COLS_API):
 
 def ty_le_theo_ma(api, kho, cham, anh_xa=None):
     """{ma: (khop, tong)}: tren cac vat tu ma do cham toi (so khac 0), vat tu khop khi MOI cot ma do do vao deu khop.
-    Ma BO_QUA: khop khi moi cot nhap/xuat deu khop (neu ma do le ra phai vao cot nao, cot do se lech)."""
+    Ma BO_QUA: khop khi moi cot nhap/xuat deu khop — voi CHUA_CHUNG_MINH (cap +/- cung vat tu) luon dung, vo nghia."""
     anh_xa = ANH_XA if anh_xa is None else anh_xa
     out = OrderedDict()
     muc = [(ma, sorted({c for c, _, _ in dich})) for ma, dich in anh_xa.items()]
@@ -193,10 +196,12 @@ def _files(paths):
             yield p
 
 
-def doc_api(paths, thang: str):
-    """Dong API cua /stock-closing-report thang `thang` tu cac file/thu muc. Nhieu lan chup -> lay lan moi nhat (theo
-    thu muc chua file: mot thu muc = mot lan chup); thieu trang -> KhongDoiChieu. Tra (dong, mo ta nguon)."""
-    nhom = {}
+def doc_api(paths, thang: str, nha_may: str = "FAC01"):
+    """Dong API cua /stock-closing-report thang `thang`, nha may `nha_may` (factoryCode) tu cac file/thu muc.
+    Nhom = (thu muc chua file, lan chup); trong mot thu muc, trang cach trang lien truoc > ca.CAPTURE_GAP la lan chup
+    khac (nhu check_api) — khong bao gio tron trang cua hai lan chup. Lay nhom DU trang moi nhat; khong nhom nao du
+    -> KhongDoiChieu. Tra (dong, mo ta nguon)."""
+    trangs = {}  # thu muc -> [(luc, so, tong, rows, size)]
     for f in _files(paths):
         try:
             with gzip.open(f, "rt", encoding="utf-8") as fh:
@@ -204,8 +209,9 @@ def doc_api(paths, thang: str):
             params = dict((str(k), str(v)) for k, v in rec.get("params") or [])
         except (OSError, EOFError, ValueError, TypeError, AttributeError) as e:
             raise KhongDoiChieu("snapshot hong %s: %s" % (f, e))
+        # Thu muc snap co the chua ca hai nha may cung thang: ban DJVN1 moi hon lot vao doi chieu TMS la so sai am tham
         if not str(rec.get("path") or "").endswith(STOCK_PATH) or params.get("month") != thang \
-                or rec.get("status") != 200:
+                or params.get("factoryCode") != nha_may or rec.get("status") != 200:
             continue
         try:
             data = json.loads(rec["body"]).get("data")
@@ -213,27 +219,54 @@ def doc_api(paths, thang: str):
             raise KhongDoiChieu("snapshot hong %s: %s" % (f, e))
         if isinstance(data, dict) and isinstance(data.get("content"), list):
             so, tong, rows = data.get("number"), data.get("totalPages"), data["content"]
+            # bool la int; None / chuoi lam sorted() va so sanh trang vo bang TypeError (traceback = ma 1, trung 'lech')
+            if not all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in (so, tong)):
+                raise KhongDoiChieu("snapshot %s: number / totalPages khong phai so nguyen >= 0 (%r / %r)"
+                                    % (f, so, tong))
         elif isinstance(data, list):
-            so, tong, rows = int(params.get("page") or 0), None, data
+            try:
+                so = int(params.get("page") or 0)
+            except ValueError:
+                raise KhongDoiChieu("snapshot %s: page %r khong phai so" % (f, params.get("page")))
+            tong, rows = None, data
         else:
             raise KhongDoiChieu("snapshot %s: data khong phai danh sach / trang" % f)
-        g = nhom.setdefault(os.path.dirname(f), {"trang": {}, "tong": set(), "luc": "", "size": params.get("size")})
-        g["trang"][so] = rows
-        g["tong"].add(tong)
-        g["luc"] = max(g["luc"], str(rec.get("recorded_at") or ""))
-    if not nhom:
-        raise KhongDoiChieu("khong co snapshot %s month=%s trong %s" % (STOCK_PATH, thang, ", ".join(paths)))
-    d, g = max(nhom.items(), key=lambda kv: kv[1]["luc"])
-    tong = [t for t in g["tong"] if t is not None]
-    can = max(tong) if tong else 1
-    if len(set(tong)) > 1 or sorted(g["trang"]) != list(range(can)):
-        raise KhongDoiChieu("snapshot %s thang %s thieu trang (co %s, can %d)" % (d, thang, sorted(g["trang"]), can))
-    rows = [r for so in sorted(g["trang"]) for r in g["trang"][so] if isinstance(r, dict)]
-    canh_bao = ""
-    # API tra danh sach tran (khong phan trang): dung bang size co the da bi cat — khong co totalPages de biet
-    if not tong and g["size"] and len(rows) >= int(g["size"]):
-        canh_bao = " CANH BAO: %d dong = size, co the bi cat" % len(rows)
-    return rows, "%s (chup %s, %d dong)%s" % (d, g["luc"], len(rows), canh_bao)
+        luc = str(rec.get("recorded_at") or "")
+        trangs.setdefault(os.path.dirname(f), []).append((luc, so, tong, rows, params.get("size")))
+    if not trangs:
+        raise KhongDoiChieu("khong co snapshot %s month=%s factoryCode=%s trong %s"
+                            % (STOCK_PATH, thang, nha_may, ", ".join(paths)))
+    nhom = []
+    for d, ds in trangs.items():
+        ds.sort(key=lambda x: x[0])
+        lan, truoc = [], None
+        for x in ds:
+            when = ca.Snapshots._when(x[0])
+            if lan and (when is None or truoc is None or when - truoc > ca.CAPTURE_GAP):
+                nhom.append((d, lan))
+                lan = []
+            lan.append(x)
+            truoc = when
+        nhom.append((d, lan))
+    hong = []
+    for d, lan in sorted(nhom, key=lambda dl: dl[1][-1][0], reverse=True):
+        tong = {x[2] for x in lan if x[2] is not None}
+        # Ky rong hop le: totalPages 0, content [] -> van can trang 0 (giong chup_one: max(total, 1))
+        can = max(max(tong), 1) if tong else 1
+        so = sorted(x[1] for x in lan)
+        if len(tong) > 1 or so != list(range(can)):
+            hong.append("%s chup %s: co trang %s, can %d" % (d, lan[-1][0], so, can))
+            continue
+        rows = [r for x in sorted(lan, key=lambda x: x[1]) for r in x[3] if isinstance(r, dict)]
+        canh_bao = ""
+        size = lan[0][4]
+        # API tra danh sach tran (khong phan trang): dung bang size co the da bi cat — khong co totalPages de biet
+        if not tong and size and size.isdigit() and len(rows) >= int(size):
+            canh_bao = " CANH BAO: %d dong = size, co the bi cat" % len(rows)
+        if hong:
+            canh_bao += " (bo lan chup moi hon nhung thieu trang: %s)" % "; ".join(hong)
+        return rows, "%s (chup %s, %d dong)%s" % (d, lan[-1][0], len(rows), canh_bao)
+    raise KhongDoiChieu("snapshot thang %s thieu trang o moi lan chup: %s" % (thang, "; ".join(hong)))
 
 
 # ----------------------------------------------------------------------------- kho (chi doc)
@@ -345,7 +378,7 @@ def doc_kho(folder: str, thang: str, raw: str):
 
 
 # ----------------------------------------------------------------------------- chup (goi MES that)
-def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, goc=None):
+def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, goc=None, folder="TMS"):
     """Chup /stock-closing-report tung thang vao MOT thu muc mkdtemp moi, chung mot Budget(<= TRAN_MES). Tra
     (thu muc, so luot da dung, loi hoac ''). Khong xoa gi: thu muc giu de doi chieu lai khong ton them luot."""
     from app.dw import chup_api, job_dem
@@ -367,13 +400,13 @@ def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, 
     loi = ""
     try:
         for thang in thangs:
-            yc = ca.YeuCau("TMS", STOCK_PATH, (("month", thang),))
+            yc = ca.YeuCau(folder, STOCK_PATH, (("month", thang),))
             truoc = budget.used
             try:
                 trang = chup_api.chup_one(client, cfg, yc, d, budget)
-                out("luot MES %d-%d/%d: TMS %s month=%s -> %d trang (%s)" % (
-                    truoc + 1, budget.used, budget.limit, STOCK_PATH, thang, trang,
-                    chup_api.safe_url(cfg["facs"]["TMS"]["base"])))
+                out("luot MES %d-%d/%d: %s %s month=%s -> %d trang (%s)" % (
+                    truoc + 1, budget.used, budget.limit, folder, STOCK_PATH, thang, trang,
+                    chup_api.safe_url(cfg["facs"][folder]["base"])))
             except chup_api.ChupError as e:
                 loi = "thang %s: %s" % (thang, e)
                 out("luot MES %d/%d: HONG %s" % (budget.used, budget.limit, loi))
@@ -398,7 +431,9 @@ def bao_cao(thang, api, kho, ngoai, cham, dong, out=print, bo_deleted=True):
                                                                        fmt(tong[c][1])))
     out("-- theo ma (vat tu ma cham toi, khop khi moi cot cua ma khop)")
     for ma, (ok, n) in ty_le_theo_ma(api, kho, cham).items():
-        out("  %s %-14s %3d/%3d (%s)" % (ma, TEN_MA.get(ma, "?"), ok, n, pct(ok, n)))
+        out("  %s %-14s %3d/%3d (%s)%s" % (ma, TEN_MA.get(ma, "?"), ok, n, pct(ok, n),
+                                            " — cap +/- cung vat tu, khong chung minh duoc theo vat tu"
+                                            if ma in CHUA_CHUNG_MINH and n else ""))
     dem = OrderedDict()
     for vt, ma, dau, dl, n, q in dong:
         g = dem.setdefault((ma, dau, dl), [0, 0.0])
@@ -424,7 +459,7 @@ def bao_cao(thang, api, kho, ngoai, cham, dong, out=print, bo_deleted=True):
 
 def run(thang, snaps, raw=None, folder="TMS", out=print, bo_deleted=True, chi_tiet=True) -> int:
     try:
-        rows, nguon = doc_api(snaps, thang)
+        rows, nguon = doc_api(snaps, thang, ca.FOLDERS[folder])
         out("API: %s" % nguon)
         db = raw_db(folder, raw)
         dong, ton_dau, ton_chot, (tu, den) = doc_kho(folder, thang, db)
@@ -435,6 +470,11 @@ def run(thang, snaps, raw=None, folder="TMS", out=print, bo_deleted=True, chi_ti
         return EXIT_CANT
     api = api_theo_vat_tu(rows)
     kho, ngoai, cham = ap_anh_xa(dong, bo_deleted)
+    if not ton_dau:
+        # Ky dau (TMS 2022-10, DJVN go-live 2026-06) hay thang truoc chua dung: monthStartQty = 0 am tham thi moi vat
+        # tu co ton dau tren API lech ca monthStartQty lan currentQty — bao ro nguyen nhan thay vi de nguoi doc doan
+        out("CANH BAO: khong co ton chot %s (fact_stock_month warehouse) — monthStartQty kho = 0, so voi API co the "
+            "lech o ton dau / currentQty" % thang_truoc(thang))
     them_ton(kho, ton_dau, ton_chot)
     ss, lech_vt = bao_cao(thang, api, kho, ngoai, cham, dong, out, bo_deleted)
     if chi_tiet and (ngoai or lech_vt):
@@ -457,12 +497,14 @@ def main(argv=None) -> int:
     ap.add_argument("--env-mes", default=None, help="file env MES (mac dinh .env.docker cua checkout chinh)")
     ap.add_argument("--raw", default=None, help="DB raw (mac dinh raw_<nm>_* moi nhat)")
     ap.add_argument("--bo-deleted", choices=("co", "khong"), default="co")
+    ap.add_argument("--nha-may", choices=tuple(ca.FOLDERS), default="TMS",
+                    help="nha may: raw_<nm>_*, core_<nm>, snapshot loc theo factoryCode (mac dinh TMS)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     snaps, thangs = list(a.snap), list(a.thang)
     if a.chup:
-        d, used, loi = chup(a.chup)
+        d, used, loi = chup(a.chup, env_mes=a.env_mes, folder=a.nha_may)
         print("MES: %d luot, thu muc %s%s" % (used, d, (" — " + loi) if loi else ""))
         if d is None:
             return EXIT_CANT
@@ -472,7 +514,7 @@ def main(argv=None) -> int:
         ap.error("can --thang + --snap, hoac --chup")
     rc = EXIT_OK
     for t in thangs:
-        rc = max(rc, run(t, snaps, a.raw, out=print, bo_deleted=a.bo_deleted == "co"))
+        rc = max(rc, run(t, snaps, a.raw, folder=a.nha_may, out=print, bo_deleted=a.bo_deleted == "co"))
     return rc
 
 

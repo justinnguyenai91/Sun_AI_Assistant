@@ -263,6 +263,9 @@ UNIT = [
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
     # <1 s: du lieu gia, khong DB / MES — dau, STOCK MOVE +/-, CANCEL, DELETED, dung sai, tran 4 luot
     ("Đối chiếu mã D026 ↔ cột /stock-closing-report theo vật tư (B09c1)", ["tests/test_doi_chieu_ky.py"], ""),
+    # <1 s: phan A du lieu gia (phan B --db khong chay o day) — tron nha may, trang la, ky rong, hai lan chup
+    ("B09c1 — kiểm thử độc lập (trộn nhà máy, trang lạ, kỳ rỗng, hai lần chụp)",
+     ["tests/test_doi_chieu_ky_b09c1_tester.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
     ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
