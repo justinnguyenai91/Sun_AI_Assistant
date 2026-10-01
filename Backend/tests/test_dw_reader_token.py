@@ -48,7 +48,10 @@ def check(name, cond):
         print("SAI ", name)
 
 
-DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S",
+           "MES_FACTORY_BASE_URLS")
+# B10d vong 2: _token_ok chi kiem khi routing key prod co base rieng (khong lui ve EXTERNAL_API_BASE_URL)
+PROD_BASES = json.dumps({k: "http://mes-prod.gia" for k in ("TMS", "FAC01_PROD", "DJVN", "DJVN1_PROD")})
 SAVED = {k: os.environ.get(k) for k in DSN_ENV}
 TOKEN = "tokB10b2-Nguoi-Hoi-9f3a"
 
@@ -146,11 +149,12 @@ mes_gateway.request = MES.request
 def env(enabled="true"):
     os.environ["DW_READ_ENABLED"] = enabled
     os.environ["DW_READ_DSN"] = "postgresql://sun_reader@sun_dw:5432/sun_core"
+    os.environ["MES_FACTORY_BASE_URLS"] = PROD_BASES
     os.environ["DW_READER_PASSWORD"] = "Pw!b10b2#x"
     os.environ.pop("DW_READ_TIMEOUT_S", None)
 
 
-def plan(factory="FAC01", token=TOKEN):
+def plan(factory="TMS", token=TOKEN):
     p = {"filters": {"factoryCode": factory, "from": "2026-07-01", "to": "2026-07-31"},
          "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7"}
     if token is not None:
@@ -224,13 +228,13 @@ def main_cases():
     run(plan(), 200)
     _, nchk, _, _ = run(plan(token="token-khac-B10b2"), 200, clear_token=False)
     check("(d) token khac -> kiem lai (%d)" % nchk, nchk == 1)
-    _, nchk, _, _ = run(plan(factory="DJVN1"), 200, clear_token=False)
+    _, nchk, _, _ = run(plan(factory="DJVN"), 200, clear_token=False)
     check("(d) nha may khac -> kiem lai (%d)" % nchk, nchk == 1)
-    out, nchk, _, conn = run(plan(factory="DJVN1", token="token-chi-FAC01"), 403, clear_token=False)
-    check("(d) token hop le FAC01 khong mo kho DJVN1", isinstance(out, MesAuthError))
+    out, nchk, _, conn = run(plan(factory="DJVN", token="token-chi-TMS"), 403, clear_token=False)
+    check("(d) token hop le TMS khong mo kho DJVN", isinstance(out, MesAuthError))
 
     # (e) tham so gui di
-    for fac in ("FAC01", "DJVN1"):
+    for fac in ("TMS", "DJVN"):
         run(plan(factory=fac), 200)
         url, params, headers, kw = MES.checks[0]
         check("(e) %s path /stock-closing-report/search (%s)" % (fac, url), url.endswith("/stock-closing-report/search"))
@@ -322,12 +326,12 @@ def caps():
     svc = ss.SupplyService()
     n = ss.TOKEN_CACHE_MAX + 50
     for i in range(n):
-        asyncio.run(svc._token_ok("FAC01", "tok-%d" % i, "2026-07"))
+        asyncio.run(svc._token_ok("TMS", "tok-%d" % i, "2026-07"))
     check("(g) cache token <= %d (%d)" % (ss.TOKEN_CACHE_MAX, len(ss._token_cache)),
           len(ss._token_cache) <= ss.TOKEN_CACHE_MAX)
     MES.reset(200)
-    asyncio.run(svc._token_ok("FAC01", "tok-%d" % (n - 1), "2026-07"))
-    asyncio.run(svc._token_ok("FAC01", "tok-0", "2026-07"))
+    asyncio.run(svc._token_ok("TMS", "tok-%d" % (n - 1), "2026-07"))
+    asyncio.run(svc._token_ok("TMS", "tok-0", "2026-07"))
     check("(g) token moi nhat con trong cache, token cu nhat da bi bo (%d)" % len(MES.checks), len(MES.checks) == 1)
 
     # (g) cache ky co tran

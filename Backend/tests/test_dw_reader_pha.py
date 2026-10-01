@@ -133,7 +133,7 @@ def env(enabled="true", dsn="postgresql://sun_reader@sun_dw:5432/sun_core", pw=P
             os.environ[k] = v
 
 
-def plan(factory="FAC01", auth="default", raw="tồn kho tháng 7", month_from="2026-07-01"):
+def plan(factory="TMS", auth="default", raw="tồn kho tháng 7", month_from="2026-07-01"):
     p = {"filters": {"factoryCode": factory, "from": month_from, "to": "2026-07-31"},
          "fixed_params": {"view": "stock"}, "raw_query": raw}
     if auth == "default":
@@ -198,7 +198,7 @@ def main():
     # auth khong phai dict: execute() (ma cu, dong _REQ_TOKEN.set) no truoc; rieng _stock_from_dw phai tra None
     for auth in ("tok", ["tok"]):
         FAKE.reset()
-        r = asyncio.run(ss.SupplyService()._stock_from_dw({"auth": auth}, "FAC01", "2026-07", ""))
+        r = asyncio.run(ss.SupplyService()._stock_from_dw({"auth": auth}, "TMS", "2026-07", ""))
         check("[token] _stock_from_dw auth=%r -> None, khong noi kho" % (auth,), r is None and FAKE.connects == 0)
     rows, mes, _ = run(plan(auth={"token": "abc"}))
     check("[token] khoa 'token' cung duoc -> doc kho", mes == 0 and FAKE.connects == 2)

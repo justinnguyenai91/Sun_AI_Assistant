@@ -155,8 +155,26 @@ class SupplyService:
         """B10b2: MES co cho token nay xem ton cua nha may nay khong? True = hop le (doc kho duoc).
 
         401/403/601 -> MesAuthError nhu duong API (nguoi hoi bi tu choi thi kho cung tu choi). Loi mang / 5xx /
-        qua gio / ma khac -> False: khong chung minh duoc quyen thi khong doc kho, de duong API tu xu ly."""
-        key = (hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
+        qua gio / ma khac -> False: khong chung minh duoc quyen thi khong doc kho, de duong API tu xu ly.
+
+        B10d: `factory` la ROUTING KEY (TMS / FAC01_PROD / ...), khong phai ma goc: routing key quyet dinh base URL
+        (_url -> tunnel production) con _common tu doi sang ma goc cho factoryCode/factoryPks. Kho la ban sao MES
+        PRODUCTION nen chi kiem voi MES production; ma test/cloud/la tra False ngay, khong goi MES.
+        Cache khoa theo (sha256, routing key viet hoa): routing key gan voi dung mot base URL, nen token da dat o
+        MES test (FAC01) khong bao gio trung khoa cua prod (TMS / FAC01_PROD)."""
+        from app.planner.factory_registry import is_production
+
+        if not is_production(factory):
+            return False
+        factory = factory.strip().upper()
+        # B10d vong 2: thieu base rieng cho routing key prod thi _url lui ve EXTERNAL_API_BASE_URL — tren prod do la
+        # MES TEST (9082) -> token duoc MES test xac nhan lai mo so kho production. Khong co base prod = khong kiem.
+        base = self._base_urls.get(factory) if isinstance(self._base_urls, dict) else None
+        if not (isinstance(base, str) and base.strip()):
+            logger.warning("[DW] kiem token MES %s khong co base production trong MES_FACTORY_BASE_URLS -> duong API",
+                           factory)
+            return False
+        key =(hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
         hit = _token_cache.get(key)
         now = time.monotonic()
         if hit is not None and now - hit < TOKEN_CHECK_S:
@@ -541,17 +559,24 @@ class SupplyService:
         Chi khi request co token MES cua nguoi dung (chu SP 30/09): token la bang chung nguoi hoi co quyen xem
         MES; request khong token (eval, goi noi bo) giu duong API nhu cu.
         B10b2: token khac rong chua du — MES phai xac nhan token do xem duoc ton cua DUNG nha may (_token_ok), neu
-        khong bat DW_READ_ENABLED la mo loi di vong qua quyen MES."""
+        khong bat DW_READ_ENABLED la mo loi di vong qua quyen MES.
+        B10d: `factory` la routing key. Kho sun_core la ban sao MES PRODUCTION -> chi routing key production (TMS,
+        FAC01_PROD, DJVN, DJVN1_PROD) duoc doc kho. FAC01/DJVN1/*_CLOUD/*_TEST la MES TEST tren 113: tra so prod cho
+        nguoi dung test la sai nguon, va token test khong chung minh duoc quyen tren prod -> di API, khong kiem token.
+        Truoc B10d dieu kien la `factory in (FAC01, DJVN1)` — nguoc hoan toan."""
         from app.adapters import dw_reader
+        from app.planner.factory_registry import api_code, is_production
 
         auth = plan.get("auth") or {}
         token = str(auth.get("mes_token") or auth.get("token") or "").strip() if isinstance(auth, dict) else ""
-        if not dw_reader.enabled() or not token or factory not in ("FAC01", "DJVN1"):
+        if not dw_reader.enabled() or not token or not is_production(factory):
             return None
+        # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key
+        code = api_code(factory)
         # Kiem token (~7 s khi cache nguoi) va doc kho chay SONG SONG: tong thoi gian ~ max(hai viec), khong cong
         # don. So kho chi duoc tra khi lan kiem xong va dat; kiem bi tu choi / loi -> bo ket qua kho du da doc xong.
         chk = asyncio.ensure_future(self._token_ok(factory, token, month))
-        rd = asyncio.ensure_future(self._read_dw(factory, month))
+        rd = asyncio.ensure_future(self._read_dw(code, month))
         try:
             ok = await chk
         except BaseException:
@@ -567,18 +592,18 @@ class SupplyService:
         # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
         rows = self._view_stock_dw(got["rows"], factory, raw)
         if not rows and not any(self._stock_only(raw)):
-            logger.warning("[DW] fallback kho khong co dong ton %s %s", factory, month)
+            logger.warning("[DW] fallback kho khong co dong ton %s %s", code, month)
             return None
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
         data_notes.mark_note(
             "Tồn kho tháng %s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %s đến %s (giờ VN); "
-            "tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho, bản sao %s."
-            % (month, start, end, snap or "không rõ ngày"),
+            "tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho %s (MES production), bản sao %s."
+            % (month, start, end, code, snap or "không rõ ngày"),
             "Stock for %s is the period-closing figure (closing_qty) of the closed inventory period, %s to %s "
             "(Vietnam time); split by unit, warehouse / line / supplier not added together. Source: data "
-            "warehouse, copy of %s." % (month, start, end, snap or "unknown date"))
-        logger.info("[DW] ton chot ky %s %s: %d dong (ban sao %s)", factory, month, len(rows), snap or "?")
+            "warehouse %s (MES production), copy of %s." % (month, start, end, code, snap or "unknown date"))
+        logger.info("[DW] ton chot ky %s (%s) %s: %d dong (ban sao %s)", code, factory, month, len(rows), snap or "?")
         return rows
 
     def _view_demand(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:

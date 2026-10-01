@@ -227,6 +227,13 @@ UNIT = [
      ["tests/test_dw_reader_b10b3.py"], ""),
     ("Backend đọc kho — B10b3 kiểm thử độc lập (huỷ sát acquire, hết giờ khi chờ lượt, close+terminate cùng lỗi)",
      ["tests/test_dw_reader_b10b3_kiemthu.py"], ""),
+    # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
+    ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
+     ["tests/test_dw_reader_b10d.py"], ""),
+    ("Backend đọc kho — B10d kiểm thử độc lập (khoảng trắng, mã lạ, thiếu URL production, cache bí danh)",
+     ["tests/test_dw_reader_b10d_kiemthu.py"], ""),
+    ("Backend đọc kho — B10d vòng 2 kiểm thử (base rỗng/lạ, khoá viết thường, env đổi lúc chạy, base trỏ MES test)",
+     ["tests/test_dw_reader_b10d_kiemthu2.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),

@@ -149,10 +149,15 @@ def api_params_cases():
 
 # ------------------------------------------------------------ token la
 def token_cases():
+    # B10d vong 2: _token_ok chi kiem khi routing key prod co base rieng; thieu base -> False, 0 luot MES
     os.environ.pop("MES_FACTORY_BASE_URLS", None)
+    out, n = tok_ok("TMS", "abc")
+    check("thieu MES_FACTORY_BASE_URLS -> False, 0 luot MES, khong lui ve EXTERNAL_API_BASE_URL",
+          out is False and n == 0 and not ss._token_cache)
+    os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://mes-prod.gia", "DJVN": "http://mes-prod.gia"})
     # 1. "Bearer xxx" -> header "Bearer Bearer xxx", giong duong API (_headers nhan token tho). MES tu choi -> MesAuthError
     MES.reset()
-    out, n = tok_ok("FAC01", "Bearer abc", code=601)
+    out, n = tok_ok("TMS", "Bearer abc", code=601)
     check("'Bearer abc' + MES 601 -> MesAuthError", isinstance(out, MesAuthError) and n == 1)
     check("'Bearer abc' header gui di (%r)" % MES.checks[0][1].get("Authorization"),
           MES.checks[0][1].get("Authorization") == "Bearer Bearer abc")
@@ -163,7 +168,7 @@ def token_cases():
         fresh()
         MES.reset()
         data_notes.begin()
-        plan = {"filters": {"factoryCode": "FAC01", "from": "2026-08-01"}, "fixed_params": {"view": "stock"},
+        plan = {"filters": {"factoryCode": "TMS", "from": "2026-08-01"}, "fixed_params": {"view": "stock"},
                 "raw_query": "tồn kho", "auth": {"mes_token": t}}
         try:
             asyncio.run(ss.SupplyService().execute(plan))
@@ -176,36 +181,36 @@ def token_cases():
 
     async def two():
         svc = ss.SupplyService()
-        a = await svc._token_ok("FAC01", "abc", "2026-08")
-        b = await svc._token_ok("FAC01", "abc", "2026-08")
+        a = await svc._token_ok("TMS", "abc", "2026-08")
+        b = await svc._token_ok("TMS", "abc", "2026-08")
         return a, b
     check("token sach 2 lan -> 1 lan kiem", asyncio.run(two()) == (True, True) and len(MES.checks) == 1)
     # 4. token tieng Han / Viet: sha256 utf-8 khong vo
-    out, n = tok_ok("FAC01", "토큰-tồn-kho")
+    out, n = tok_ok("TMS", "토큰-tồn-kho")
     check("token Unicode -> khong vo, co kiem (%r)" % (out,), out is True and n == 1)
     # 5. token rat dai (1 MB) -> cache van la sha256 64 hex
-    out, n = tok_ok("FAC01", "x" * (1 << 20))
+    out, n = tok_ok("TMS", "x" * (1 << 20))
     check("token 1 MB -> khoa cache 64 hex", out is True and all(len(k[0]) == 64 for k in ss._token_cache))
 
 
 # ------------------------------------------------------------ cache
 def cache_cases():
     # thang khac, cung token + nha may -> dung cache (quyen theo nha may, khong theo thang)
-    out, n = tok_ok("FAC01", "t1", month="2025-12")
-    out2, n2 = tok_ok("FAC01", "t1", month="2026-01", clear=False)
+    out, n = tok_ok("TMS", "t1", month="2025-12")
+    out2, n2 = tok_ok("TMS", "t1", month="2026-01", clear=False)
     check("doi thang (31/12 -> 01/01) cung token: 0 lan kiem them", out and out2 is True and n2 == 0)
     # ranh gioi 600 s: dung 600 -> het han
     ss._token_cache.clear()
-    tok_ok("FAC01", "t2")
+    tok_ok("TMS", "t2")
     for k in list(ss._token_cache):
         ss._token_cache[k] = time.monotonic() - ss.TOKEN_CHECK_S
-    _, n = tok_ok("FAC01", "t2", clear=False)
+    _, n = tok_ok("TMS", "t2", clear=False)
     check("dung 600 s -> kiem lai (%d)" % n, n == 1)
     # tu choi khong ghi de cache hop le cua token KHAC
     ss._token_cache.clear()
-    tok_ok("FAC01", "good")
-    out, _ = tok_ok("FAC01", "bad", code=401, clear=False)
-    _, n = tok_ok("FAC01", "good", clear=False)
+    tok_ok("TMS", "good")
+    out, _ = tok_ok("TMS", "bad", code=401, clear=False)
+    _, n = tok_ok("TMS", "good", clear=False)
     check("token xau bi tu choi khong xoa cache token tot", isinstance(out, MesAuthError) and n == 0)
     # hai request dong thoi cung token: khong vo, ca hai True, cache 1 khoa
     ss._token_cache.clear()
@@ -213,7 +218,7 @@ def cache_cases():
 
     async def conc():
         svc = ss.SupplyService()
-        return await asyncio.gather(*[svc._token_ok("FAC01", "same", "2026-08") for _ in range(5)])
+        return await asyncio.gather(*[svc._token_ok("TMS", "same", "2026-08") for _ in range(5)])
     res = asyncio.run(conc())
     check("5 request dong thoi -> tat ca True, cache 1 khoa (%d lan kiem)" % len(MES.checks),
           all(r is True for r in res) and len(ss._token_cache) == 1)
@@ -223,44 +228,45 @@ def cache_cases():
     async def mixed():
         svc = ss.SupplyService()
         MES.reset(code=200)
-        a = await svc._token_ok("FAC01", "ok", "2026-08")
+        a = await svc._token_ok("TMS", "ok", "2026-08")
         MES.reset(code=403)
         try:
-            await svc._token_ok("DJVN1", "ok", "2026-08")
+            await svc._token_ok("DJVN", "ok", "2026-08")
             b = None
         except MesAuthError as e:
             b = e
         return a, b
     a, b = asyncio.run(mixed())
-    check("token hop le FAC01 bi 403 o DJVN1 -> MesAuthError, cache chi FAC01",
-          a is True and isinstance(b, MesAuthError) and {k[1] for k in ss._token_cache} == {"FAC01"})
+    check("token hop le TMS bi 403 o DJVN -> MesAuthError, cache chi TMS",
+          a is True and isinstance(b, MesAuthError) and {k[1] for k in ss._token_cache} == {"TMS"})
 
 
 # ------------------------------------------------------------ ma / body la
 def code_cases():
     for code in (201, 204, 302, 400, 429, 599, 600, 602, 0, -1):
-        out, n = tok_ok("FAC01", "t", code=code)
+        out, n = tok_ok("TMS", "t", code=code)
         check("HTTP %d -> False, khong cache" % code, out is False and not ss._token_cache)
     # MES that tra 601 bang MA HTTP (do 30/09). B10b3: body 200 khong co dong ton -> khong chung minh duoc quyen
-    out, _ = tok_ok("FAC01", "t", code=200, body=json.dumps({"statusCode": "unauthorized_invalid_token"}))
+    out, _ = tok_ok("TMS", "t", code=200, body=json.dumps({"statusCode": "unauthorized_invalid_token"}))
     check("B10b3: HTTP 200 + body loi -> False, khong cache", out is False and not ss._token_cache)
-    out, _ = tok_ok("FAC01", "t", code=200, body="<html>login</html>")
+    out, _ = tok_ok("TMS", "t", code=200, body="<html>login</html>")
     check("B10b3: HTTP 200 + HTML -> False, khong cache", out is False and not ss._token_cache)
 
 
 # ------------------------------------------------------------ gateway THAT, khong ra mang
 def real_gateway_cases():
     mes_gateway.request = REAL_REQUEST
-    os.environ.pop("MES_FACTORY_BASE_URLS", None)
+    # Cong dong cho base prod cua TMS: gateway that phai thu ket noi va that bai nhanh
+    os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://127.0.0.1:9"})
     os.environ["EXTERNAL_API_BASE_URL"] = "http://127.0.0.1:9"
     ss._token_cache.clear()
     t0 = time.monotonic()
-    out = asyncio.run(ss.SupplyService()._token_ok("FAC01", "abc", "2026-08"))
+    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "abc", "2026-08"))
     dt = time.monotonic() - t0
     check("gateway that, cong dong -> False nhanh (%.2fs), 1 lan thu" % dt, out is False and dt < 1.5)
-    out = asyncio.run(ss.SupplyService()._token_ok("FAC01", "토큰", "2026-08"))
+    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "토큰", "2026-08"))
     check("gateway that, token khong ASCII -> False (khong nem)", out is False and not ss._token_cache)
-    out = asyncio.run(ss.SupplyService()._token_ok("FAC01", "a\nb", "2026-08"))
+    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "a\nb", "2026-08"))
     check("gateway that, token co xuong dong -> False (khong nem)", out is False)
     mes_gateway.request = MES.request
 
@@ -273,11 +279,11 @@ def slow_cases():
     # Thu nho thang do (tran 15 s -> 0.15 s) de bo test nhanh, giu ti le: 7 s lot, > tran thi qua gio
     ss.TOKEN_CHECK_TIMEOUT_S = 0.15
     try:
-        out, n = tok_ok("FAC01", "slow", delay=0.07)
+        out, n = tok_ok("TMS", "slow", delay=0.07)
         check("MES cham ~7/15 tran -> True, co cache", out is True and len(ss._token_cache) == 1 and n == 1)
-        out, n = tok_ok("FAC01", "slow", delay=0.3)
+        out, n = tok_ok("TMS", "slow", delay=0.3)
         check("MES cham hon tran -> False, khong cache", out is False and not ss._token_cache and n == 1)
-        out, n = tok_ok("FAC01", "slow", delay=0.3, clear=False)
+        out, n = tok_ok("TMS", "slow", delay=0.3, clear=False)
         check("MES cham: lan 2 van kiem lai (khong nho 'cham')", out is False and n == 1)
     finally:
         ss.TOKEN_CHECK_TIMEOUT_S = saved

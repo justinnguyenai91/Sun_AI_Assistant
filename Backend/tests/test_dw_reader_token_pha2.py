@@ -43,7 +43,10 @@ def check(name, cond):
         print("SAI ", name)
 
 
-DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+DSN_ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S",
+           "MES_FACTORY_BASE_URLS")
+# B10d vong 2: _token_ok chi kiem khi routing key prod co base rieng (khong lui ve EXTERNAL_API_BASE_URL)
+PROD_BASES = json.dumps({k: "http://mes-prod.gia" for k in ("TMS", "FAC01_PROD", "DJVN", "DJVN1_PROD")})
 SAVED = {k: os.environ.get(k) for k in DSN_ENV}
 GOOD = "tokGood-7b1e-Pha2-XyZ"
 BAD = "tokBad-601-Pha2-QwE"
@@ -154,11 +157,12 @@ MES = Mes()
 def env():
     os.environ["DW_READ_ENABLED"] = "true"
     os.environ["DW_READ_DSN"] = "postgresql://sun_reader@sun_dw:5432/sun_core"
+    os.environ["MES_FACTORY_BASE_URLS"] = PROD_BASES
     os.environ["DW_READER_PASSWORD"] = "Pw!pha2#x"
     os.environ["DW_READ_TIMEOUT_S"] = "1"
 
 
-def plan(token=GOOD, factory="FAC01"):
+def plan(token=GOOD, factory="TMS"):
     return {"filters": {"factoryCode": factory, "from": "2026-07-01", "to": "2026-07-31"},
             "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7", "auth": {"mes_token": token}}
 
@@ -319,7 +323,7 @@ def cancel_cases():
             ("token da dat (cache), kho dang chay cau", 0.0, 0.0, 0.8, 0.2)):
         fresh(delay=mes_delay)
         if label.startswith("token da dat"):
-            ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "FAC01")] = time.monotonic()
+            ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "TMS")] = time.monotonic()
         Kho.connect_delay, Kho.fetch_delay = conn_d, fetch_d
         st, alive, lost = asyncio.run(_with_leak(lambda: _cancel_after(plan(), at)))
         check("(c) huy %s -> CancelledError lan ra (%s)" % (label, st), st == "huy")
@@ -350,17 +354,17 @@ def concurrent_cases():
           Kho.open == 0)
     check("(n) khong ro task / loi bo quen (%d, %s)" % (len(alive), lost[:2]), not alive and not lost)
     check("(n) cache chi co token dat", list(ss._token_cache) ==
-          [(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "FAC01")])
+          [(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "TMS")])
 
     # cung token BAD, nha may khac nhau, dong thoi voi GOOD trong cache am
     fresh(delay=0.2, codes={GOOD: 200, BAD: 601})
-    ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "FAC01")] = time.monotonic()
+    ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "TMS")] = time.monotonic()
 
     async def mixed():
-        return await asyncio.gather(_one(plan(GOOD, "DJVN1")), _one(plan(BAD, "FAC01")), _one(plan(GOOD, "FAC01")))
+        return await asyncio.gather(_one(plan(GOOD, "DJVN")), _one(plan(BAD, "TMS")), _one(plan(GOOD, "TMS")))
 
     outs, alive, lost = asyncio.run(_with_leak(mixed))
-    check("(n) GOOD cache FAC01 khong mo cua DJVN1: DJVN1 phai kiem lai (checks=%d)" % MES.checks, MES.checks == 2)
+    check("(n) GOOD cache TMS khong mo cua DJVN: DJVN phai kiem lai (checks=%d)" % MES.checks, MES.checks == 2)
     check("(n) BAD giua hai GOOD -> MesAuthError", isinstance(outs[1], MesAuthError))
 
 
@@ -468,7 +472,7 @@ def real_pg_cases():
 
             # client huy giua luc kho dang chay cau (token cache am)
             fresh()
-            ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "FAC01")] = time.monotonic()
+            ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "TMS")] = time.monotonic()
             dw_reader._period_cache.clear()
 
             async def go_cancel():
