@@ -539,6 +539,27 @@ async def usage_compare(
                      if not rows else None)}
 
 
+# B05h: ma cua job_dem.trang_thai -> mau bang canh bao. 1 HONG / 4 qua 26 gio (ke ca job chet giua chung -> 1)
+# la do: kho dang cu that. 5 (thieu / hong file, mount sai) la vang: chua biet kho co cu khong, nhung admin can xem.
+_JOB_MUC = {0: "xanh", 1: "do", 4: "do", 5: "vang"}
+
+
+@router.get("/admin/api/job-status")
+async def job_status(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    # Import trong ham: job_dem keo theo load_raw/chup_api — khong de loi o do lam hong ca router admin luc khoi dong
+    from app.dw import job_dem
+
+    lines: List[str] = []
+    try:
+        ma = job_dem.trang_thai(os.getenv("JOB_DEM_DIR") or "/job_dem", out=lines.append)
+    except Exception as e:  # file la (vd quyen doc, thu muc la file) -> van tra vang, khong 500
+        lines = ["KHONG DOC DUOC TRANG THAI — %s" % type(e).__name__]
+        ma = job_dem.EXIT_NO_STATUS
+    # Chi dong tom tat — khong tra nguyen trang-thai.json (thong_diep day du / duong dan backup o trong do)
+    return {"ma": ma, "muc": _JOB_MUC.get(ma, "vang"), "dong": lines[-1] if lines else ""}
+
+
 @router.get("/admin/usage", response_class=HTMLResponse)
 async def usage_page():
     page = Path(__file__).parent / "static" / "usage_report.html"

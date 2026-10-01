@@ -254,6 +254,8 @@ UNIT = [
     # <1 s, Python thuan (mkdtemp, MockTransport)
     ("Vụn B05k (che token, dọn dẹp, ngày VN)", ["tests/test_b05k.py"], ""),
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
+    # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
+    ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
     # ~20 s, sinh tien trinh + ngu (heartbeat/qua gio) -> nhom chay song song
     ("Job đêm — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b05.py"], "docker"),
     # ~15 s, sinh tien trinh (job that bi SIGKILL, buoc ngu) -> nhom chay song song
