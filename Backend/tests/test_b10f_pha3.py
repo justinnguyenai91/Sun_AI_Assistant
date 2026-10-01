@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""B10f vong 3 — ca co tinh lam hong (tester vong 3): token JWT/base64, nhanh FeatureCode trong app,
+gop truncated theo path, _token_ok cua supply_service gap 601 thieu FeatureCode.
+
+Khong goi Groq / MES / DB. Chay: python tests/test_b10f_pha3.py (tu thu muc Backend).
+Ca `known=True` = loi da biet / can chu SP quyet, in BIET, khong tinh la hong.
+"""
+import asyncio
+import io
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.adapters import data_notes, mes_gateway  # noqa: E402
+from app.adapters import mes_token as mt  # noqa: E402
+from app.adapters.errors import MesAuthError  # noqa: E402
+
+fails = 0
+total = 0
+KNOWN = []
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def check(name, cond, known=False):
+    global fails, total
+    total += 1
+    if not cond:
+        if known:
+            KNOWN.append(name)
+            print("BIET", name)
+        else:
+            fails += 1
+            print("SAI ", name)
+
+
+# 1. Token hop le phai qua nguyen ven
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMiLCJleHAiOjE3OTk5OTk5OTl9.aB-cD_eF-0123456789xyz"
+for raw, want in [
+    (JWT, JWT),
+    ("Bearer " + JWT, JWT),
+    ("bearer\t" + JWT + "\r\n", JWT),
+    ("﻿Bearer " + JWT + "​", JWT),
+    ("ab+cd/ef==", "ab+cd/ef=="),           # base64 chuan
+    ("Bearer ab+cd/ef==", "ab+cd/ef=="),
+    ("a~b!c#d$e%f&g*h", "a~b!c#d$e%f&g*h"),  # ASCII in duoc 33-126
+    ("x" * 4096, "x" * 4096),                # token dai
+    ("Bearer-abc", "Bearer-abc"),            # khong co khoang trang sau "Bearer" -> la token
+]:
+    got = mt.clean(raw)
+    check("1 clean(%r) = %r (duoc %r)" % (raw[:40], want[:40], (got or "")[:40]), got == want)
+check("1 bearer(JWT) = 'Bearer '+JWT", mt.bearer(JWT, "svc") == "Bearer " + JWT)
+check("1 bearer('ab+cd/ef==')", mt.bearer("ab+cd/ef==") == "Bearer ab+cd/ef==")
+
+# 1b. Token khong hop le -> None, roi xuong ung vien sau (khong vo, khong lot ky tu la vao header)
+for raw in ("ab cd", "abc ", "аbc", "ab\tcd", "ab\x7fcd", "Bearer  ab cd"):
+    got = mt.clean(raw)
+    check("1b clean(%r) -> None (duoc %r)" % (raw, got), got is None)
+    h = mt.bearer(raw, "svc")
+    check("1b bearer(%r,'svc') -> 'Bearer svc' (duoc %r)" % (raw, h), h == "Bearer svc")
+# "Bearer Bearer xyz" (FE tu ghep hai lan): hien thanh None -> roi ve token dich vu im lang. Ghi nhan, khong chan.
+check("1b clean('Bearer Bearer xyz') -> 'xyz' (duoc %r)" % mt.clean("Bearer Bearer xyz"),
+      mt.clean("Bearer Bearer xyz") == "xyz", known=True)
+
+
+# 2. app.py nhanh MesAuthError: tai hien bieu thuc _cfg_err tu ma nguon, chay voi cac detail
+_APP = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
+_i = _APP.find("except MesAuthError as e:")
+_br = _APP[_i:_APP.find("latency_ms", _i)]
+_m = re.search(r"_cfg_err = (.+)\n", _br)
+check("2 tim thay bieu thuc _cfg_err", _m is not None)
+
+
+def cfg_err(detail):
+    _detail_lc = str(detail or "").lower()
+    return eval(_m.group(1), {}, {"_detail_lc": _detail_lc})  # noqa: S307 — bieu thuc lay tu ma nguon
+
+
+if _m:
+    check("2 'unauthorized_missing_feature_code' -> loi cau hinh", cfg_err("unauthorized_missing_feature_code"))
+    check("2 'UNAUTHORIZED_MISSING_FEATURE_CODE' -> loi cau hinh", cfg_err("UNAUTHORIZED_MISSING_FEATURE_CODE"))
+    check("2 'unauthorized_invalid_token' -> KHONG phai loi cau hinh", not cfg_err("unauthorized_invalid_token"))
+    check("2 detail rong -> KHONG", not cfg_err(""))
+    check("2 detail '601' -> KHONG", not cfg_err("601"))
+    # Detail co chu feature_code nhung la LOI QUYEN (ma gia dinh, MES chua cong bo) -> khop chuoi con nen bi coi la
+    # loi cau hinh va noi voi nguoi dung "khong phai do quyen cua ban". So khop dung ma se an toan hon.
+    for d in ("forbidden_feature_code_not_granted", "user has no permission for featureCode user.get",
+              '<html>403 feature_code denied</html>'):
+        check("2 detail %r (loi quyen) KHONG bi coi la loi cau hinh" % d, not cfg_err(d), known=True)
+    # Ma MES chua kiem: chi "unauthorized_missing_feature_code" duoc tai lieu (docs/api-mes-da-cung-cap.md:15)
+    check("2 so khop dung ma 'unauthorized_missing_feature_code' (khong khop chuoi con)",
+          "== \"unauthorized_missing_feature_code\"" in _br or "in (\"unauthorized_missing_feature_code\"" in _br,
+          known=True)
+
+# 2b. Thu tu: xet _cfg_err truoc token nguoi hoi; error code dung hop dong FE
+check("2b if _cfg_err truoc elif _user_token",
+      0 < _br.find("if _cfg_err:") < _br.find("elif _user_token:"))
+check("2b error = mes_unauthorized khi _cfg_err",
+      '"mes_unauthorized" if _cfg_err else' in _br)
+_FE = open(os.path.join(HERE, "..", "..", "docs", "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8").read()
+check("2b hop dong FE con no_permission + mes_unauthorized", "`no_permission`" in _FE and "`mes_unauthorized`" in _FE)
+
+
+# 3. data_notes.mark_truncated gop theo path
+def notes(*calls):
+    data_notes.begin()
+    for c in calls:
+        data_notes.mark_truncated(*c)
+    return data_notes.snapshot()["truncated"], data_notes.warnings(True, False), data_notes.warnings(False, False)
+
+
+# 3a. thu tu nguoc: dut truoc, cham tran sau (khong xay ra trong 1 lan goi, nhung gop phai on dinh)
+t, w, we = notes(("/x", 2, 100, data_notes.REASON_ERROR), ("/x", 5, 100))
+check("3a error 2 roi cap 5 -> 2 trang, error (%s)" % t, len(t) == 1 and t[0]["pages"] == 2 and t[0]["reason"] == "error")
+# 3b. unreadable
+t, w, we = notes(("/x", 5, 100), ("/x", 3, 100, data_notes.REASON_UNREADABLE))
+check("3b canh bao vi 'không đọc được', 3 / 100 (%r)" % w[:1], w and "không đọc được" in w[0] and "3 / 100" in w[0])
+check("3b canh bao en 'unreadable', 3 / 100 (%r)" % we[:1], we and "unreadable" in we[0] and "3 / 100" in we[0])
+# 3c. pages = 0 / total None / reason la
+t, w, we = notes(("/y", 0, None, data_notes.REASON_ERROR))
+check("3c 0 trang, khong total -> khong vo, khong ' / ' (%r)" % w[:1], w and "đọc 0 trang" in w[0] and " / " not in w[0])
+t, w, we = notes(("/y", 3, 10, "la_lung"))
+check("3c reason la -> van canh bao (%r)" % w[:1], bool(w) and "chưa đầy đủ" in w[0])
+# 3d. total_pages bo sung khi muc dau khong co
+t, w, we = notes(("/z", 4, None, data_notes.REASON_ERROR), ("/z", 6, 50))
+check("3d total bo sung 50, pages giu 4 (%s)" % t, t[0]["pages"] == 4 and t[0]["total_pages"] == 50)
+# 3e. CUNG path, KHAC query (vd so sanh thang 8 va thang 9 cung endpoint): thang 8 cham tran 40/100, thang 9 dut o
+#     trang 3 / 50. Gop theo path -> mot muc "3 / 100, MES loi giua chung": 100 la cua thang 8, 3 la cua thang 9.
+t, w, we = notes(("http://mes/api/rest/v1/production/search-v2", 40, 100),
+                 ("http://mes/api/rest/v1/production/search-v2", 3, 50, data_notes.REASON_ERROR))
+check("3e cung path khac query: canh bao khong ghep so trang cua hai truy van (%r)" % w[:1],
+      not (len(t) == 1 and t[0]["pages"] == 3 and t[0]["total_pages"] == 100), known=True)
+# 3f. ly do va so trang phai cung mot lan: error o trang 2, roi unreadable o trang 4 (lan khac) -> giu 2 + error
+t, w, we = notes(("/p", 2, 10, data_notes.REASON_ERROR), ("/p", 4, 10, data_notes.REASON_UNREADABLE))
+check("3f so trang va ly do tu cung mot lan (%s)" % t, t[0]["pages"] == 2 and t[0]["reason"] == "error", known=True)
+# 3g. ngoai request (chua begin) -> khong vo
+data_notes._state.set(None)
+try:
+    data_notes.mark_truncated("/q", 1, 2, data_notes.REASON_ERROR)
+    check("3g ngoai request khong vo", True)
+except Exception as e:  # noqa: BLE001
+    check("3g ngoai request khong vo (%r)" % e, False)
+
+
+# 4. supply_service._token_ok: 601 unauthorized_missing_feature_code -> detail chi "601" -> app noi "khong co quyen"
+try:
+    from app.adapters import supply_service as ss
+    real_req = mes_gateway.request
+
+    async def fake(method, url, **kw):
+        return mes_gateway.CachedResponse(601, json.dumps({"statusCode": "unauthorized_missing_feature_code"}))
+
+    async def go():
+        svc = ss.SupplyService() if hasattr(ss, "SupplyService") else None
+        if svc is None:
+            return None
+        svc._base_urls = {"TMS": "http://mes-prod.invalid"}
+        ss._token_cache.clear()
+        try:
+            await svc._token_ok("TMS", "tok", "2026-09")
+        except MesAuthError as e:
+            return e
+        return "khong nem"
+    mes_gateway.request = fake
+    try:
+        o = asyncio.run(go())
+    finally:
+        mes_gateway.request = real_req
+    if o is None:
+        print("bo qua 4: khong tim thay SupplyService")
+    else:
+        check("4 _token_ok 601 -> MesAuthError (duoc %r)" % o, isinstance(o, MesAuthError))
+        check("4 _token_ok 601 thieu FeatureCode -> detail mang statusCode (duoc %r)" % getattr(o, "detail", o),
+              isinstance(o, MesAuthError) and "feature_code" in o.detail, known=True)
+except Exception as e:  # noqa: BLE001
+    check("4 dung duoc SupplyService (%r)" % e, False)
+
+if KNOWN:
+    print("Loi da biet (khong tinh): %d" % len(KNOWN))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+sys.exit(1 if fails else 0)
