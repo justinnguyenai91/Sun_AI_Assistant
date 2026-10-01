@@ -1082,10 +1082,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         locale = _effective_locale(user_input, context.get("locale", "vi"))
         # MES co the truyen token RIENG cua tung user; khi do moi truy van MES
         # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
-        _mes_user_token = next(
-            (str(context.get(k)).strip() for k in
-             ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
-             if isinstance(context.get(k), str) and str(context.get(k)).strip()), None)
+        # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
+        from app.adapters.mes_token import pick_user_token as _pick_user_token
+        _mes_user_token = _pick_user_token(context)
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -1253,14 +1252,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Data path requires MES access token (env or per-request)
         # ------------------------------------------------------
         try:
-            token_ctx = None
-            if isinstance(context, dict):
-                token_ctx = (
-                    context.get("mesToken")
-                    or context.get("mes_token")
-                    or context.get("externalApiToken")
-                    or context.get("external_api_token")
-                )
+            token_ctx = _mes_user_token
             token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
             if (not isinstance(token_env, str) or not token_env.strip()) and (
                 not isinstance(token_ctx, str) or not token_ctx.strip()

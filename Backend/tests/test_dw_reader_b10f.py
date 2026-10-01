@@ -318,11 +318,12 @@ try:
     cls = planner_mod.Planner
     real_fn = cls.__dict__["_semantic_phase"]
     src = textwrap.dedent(inspect.getsource(real_fn))
-    start = src.find("            for k in (\"mesToken\"".strip())
-    end = src.find("auth[\"token\"] = ctx[\"token\"]")
-    check("(e) ma nguon con dung mot cho de dot bien", start > 0 and end > start)
-    if start > 0 and end > start:
-        end += len("auth[\"token\"] = ctx[\"token\"]")
+    new = "tok = pick_user_token(ctx)\n        if tok:\n            auth[\"mes_token\"] = tok"
+    start = src.find(new)
+    end = start + len(new)
+    check("(e) ma nguon con dung mot cho de dot bien", start > 0 and src.count(new) == 1)
+    if start > 0:
+        # ban cu dat o cung muc thut le (8 cot sau dedent)
         old = "for k in (\"mes_token\", \"token\"):\n            if ctx.get(k):\n                auth[k] = ctx[k]"
         mut = src[:start] + old + src[end:]
         ns = {}

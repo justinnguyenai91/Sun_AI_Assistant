@@ -155,12 +155,13 @@ def token_cases():
     check("thieu MES_FACTORY_BASE_URLS -> False, 0 luot MES, khong lui ve EXTERNAL_API_BASE_URL",
           out is False and n == 0 and not ss._token_cache)
     os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://mes-prod.gia", "DJVN": "http://mes-prod.gia"})
-    # 1. "Bearer xxx" -> header "Bearer Bearer xxx", giong duong API (_headers nhan token tho). MES tu choi -> MesAuthError
+    # 1. "Bearer xxx" -> B10f vong 2: _headers lam sach qua mes_token.bearer -> header "Bearer xxx" (truoc la
+    #    "Bearer Bearer xxx", giong duong API cu). MES tu choi -> MesAuthError
     MES.reset()
     out, n = tok_ok("TMS", "Bearer abc", code=601)
     check("'Bearer abc' + MES 601 -> MesAuthError", isinstance(out, MesAuthError) and n == 1)
     check("'Bearer abc' header gui di (%r)" % MES.checks[0][1].get("Authorization"),
-          MES.checks[0][1].get("Authorization") == "Bearer Bearer abc")
+          MES.checks[0][1].get("Authorization") == "Bearer abc")
     # 2. token khoang trang: _stock_from_dw da strip, token rong -> khong kiem
     os.environ.update({"DW_READ_ENABLED": "true", "DW_READ_DSN": "postgresql://sun_reader@x:5432/sun_core",
                        "DW_READER_PASSWORD": "p"})

@@ -2,13 +2,31 @@ import os
 import json
 import httpx
 
-from . import data_notes, mes_gateway
+from . import data_notes, mes_gateway, mes_token
+from .errors import MesAuthError
 import asyncio
 import time
 from typing import Dict, Any, List
 import logging
 
 logger = logging.getLogger(__name__)
+
+# Ma MES tu choi token (601 = unauthorized_invalid_token). Giong oee/wh/supply_service.
+AUTH_STATUSES = (401, 403, 601)
+
+
+def _raise_if_auth(resp, url: str) -> None:
+    """B10f: 401/403/601 -> MesAuthError de app tra no_permission (token nguoi hoi) / mes_unauthorized.
+
+    Truoc day 601 (>= 500) bi doi thanh ConnectError -> nguoi dung thay "khong ket noi duoc MES", con 401/403 thanh
+    RuntimeError -> loi 500 chung chung. Tu B10f duong schema goi MES bang token nguoi hoi nen ca nay gap thuong."""
+    if resp.status_code in AUTH_STATUSES:
+        try:
+            detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
+        except Exception:
+            detail = (resp.text or "")[:120]
+        path = url.split("?", 1)[0].rsplit("/api/rest/v1", 1)[-1] or url
+        raise MesAuthError(path, str(detail or resp.status_code))
 
 
 class ApiDataAdapter:
@@ -208,7 +226,12 @@ class ApiDataAdapter:
                 timeout=self.timeout, verify=self.verify_tls, retries=retries,
             )
             if resp.status_code != 200:
-                logger.warning("MES pagination stopped at page %d (status %s)", page, resp.status_code)
+                # B10f: truoc day ngat im lang -> bang thieu cac trang sau ma khong ai biet.
+                # Token bi tu choi giua chung -> loi quyen; ma khac -> giu cac trang da doc nhung danh dau bi cat.
+                _raise_if_auth(resp, url)
+                logger.warning("MES pagination stopped at page %d of %d (status %s) for %s",
+                               page, total_pages, resp.status_code, url)
+                data_notes.mark_truncated(url, page, total_pages)
                 break
             d2 = resp.json()
             inner2 = d2.get("data") if isinstance(d2.get("data"), dict) else d2
@@ -247,15 +270,9 @@ class ApiDataAdapter:
         auth = execution_plan.get("auth") if isinstance(execution_plan, dict) else None
         if isinstance(auth, dict):
             bearer = auth.get("mes_token") or auth.get("token")
-        if isinstance(bearer, str) and bearer.strip():
-            bearer = bearer.strip()
-            # Allow passing full "Bearer <token>" or raw token.
-            if bearer.lower().startswith("bearer "):
-                headers["Authorization"] = bearer
-            else:
-                headers["Authorization"] = f"Bearer {bearer}"
-        elif self.bearer:
-            headers["Authorization"] = f"Bearer {self.bearer}"
+        # B10f: cung ham lam sach voi oee/wh/supply ("Bearer x" hay "x" deu ra "Bearer x")
+        if mes_token.clean(bearer) or mes_token.clean(self.bearer):
+            headers["Authorization"] = mes_token.bearer(bearer, self.bearer)
 
         # If no token is available, fail fast so callers don't mistake it for "no data".
         if "Authorization" not in headers:
@@ -471,6 +488,8 @@ class ApiDataAdapter:
                     params,
                     safe_headers,
                 )
+                # Phai dung TRUOC nhanh >= 500: 601 la token bi tu choi, khong phai MES mat ket noi
+                _raise_if_auth(r, url)
                 # MES loi phia may chu (5xx/599) khong phai loi cua nguoi hoi: bao
                 # "khong ket noi duoc MES" nhu khi dut mang, thay vi tra HTTP 500.
                 if r.status_code >= 500:
@@ -487,6 +506,9 @@ class ApiDataAdapter:
                     data, method, url, params,
                     (payload if method == "POST" else None), headers, retries,
                 )
+            except (MesAuthError, httpx.TransportError):
+                # Trang sau bi tu choi / dut mang: phai noi ra, khong duoc nuot thanh "khong co du lieu"
+                raise
             except Exception as e:
                 logger.warning("MES response not JSON: %s", e)
                 return []
@@ -606,6 +628,7 @@ class ApiDataAdapter:
                     params,
                     safe_headers,
                 )
+                _raise_if_auth(r, url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
                 # Handle 404 gracefully - no data available
                 if r.status_code == 404:
                     logger.info("MES API returned 404 - no data available for query")
@@ -657,6 +680,7 @@ class ApiDataAdapter:
                     self.base_url,
                     safe_headers,
                 )
+                _raise_if_auth(r, self.base_url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
                 # Handle 404 gracefully - no data available
                 if r.status_code == 404:
                     logger.info("MES API returned 404 - no data available for query")
