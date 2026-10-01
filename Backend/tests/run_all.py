@@ -261,6 +261,8 @@ UNIT = [
      ["tests/test_check_api_b04j.py"], ""),
     ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
+    # <1 s: du lieu gia, khong DB / MES — dau, STOCK MOVE +/-, CANCEL, DELETED, dung sai, tran 4 luot
+    ("Đối chiếu mã D026 ↔ cột /stock-closing-report theo vật tư (B09c1)", ["tests/test_doi_chieu_ky.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
     ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
