@@ -37,7 +37,7 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.adapters import data_notes, mes_gateway
+from app.adapters import data_notes, mes_gateway, mes_token
 from app.adapters.errors import MesAuthError
 
 logger = logging.getLogger(__name__)
@@ -127,7 +127,8 @@ class SupplyService:
     def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
         screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))
         return {
-            "Authorization": f"Bearer {token or _REQ_TOKEN.get() or self._token}",
+            # mes_token.bearer: "Bearer xyz" tu client khong thanh "Bearer Bearer xyz"; rong thi xuong ung vien sau
+            "Authorization": mes_token.bearer(token, _REQ_TOKEN.get(), self._token),
             "FeatureCode": feature,
             "ScreenId": screen,
             "Accept": "application/json, text/plain, */*",
@@ -568,7 +569,9 @@ class SupplyService:
         from app.planner.factory_registry import api_code, is_production
 
         auth = plan.get("auth") or {}
-        token = str(auth.get("mes_token") or auth.get("token") or "").strip() if isinstance(auth, dict) else ""
+        # B10f: cung ham lam sach voi header -> token kiem quyen la token gui MES ("Bearer x" -> "x", rong -> khong)
+        token = ((mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or "")
+                 if isinstance(auth, dict) else "")
         if not dw_reader.enabled() or not token or not is_production(factory):
             return None
         # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key

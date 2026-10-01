@@ -33,7 +33,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from . import data_notes, mes_gateway
+from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class WhService:
     def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
         screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))
         return {
-            "Authorization": f"Bearer {token or _REQ_TOKEN.get() or self._token}",
+            "Authorization": mes_token.bearer(token, _REQ_TOKEN.get(), self._token),  # B10f: khong "Bearer Bearer"
             "FeatureCode": feature,
             "ScreenId": screen,
             "Accept": "application/json, text/plain, */*",

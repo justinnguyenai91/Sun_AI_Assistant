@@ -93,15 +93,12 @@ class SemanticResolver:
 
             # Per-request MES token support (service mode).
             # Keep this out of params/filters to avoid leaking to logs or query params.
-            token = (
-                ctx.get("mesToken")
-                or ctx.get("mes_token")
-                or ctx.get("externalApiToken")
-                or ctx.get("external_api_token")
-                or ctx.get("externalApiBearer")
-            )
-            if isinstance(token, str) and token.strip():
-                auth["mes_token"] = token.strip()
+            # B10f: chuoi `or` cu lay mesToken="   " (hoac so) roi bo qua mes_token that -> mat token.
+            from app.adapters.mes_token import pick_user_token
+
+            token = pick_user_token(ctx)
+            if token:
+                auth["mes_token"] = token
 
         # Nha may neu THANG trong cau phai thang ngu canh cu: "how about DJVN?" giua
         # phien dang xem TMS phai doi nha may, khong duoc giu factoryCode da merge.
