@@ -44,7 +44,20 @@ GET /danh-muc[?k=<link_key>]   (man 1 — can vong mo nhu moi duong khac, co gio
       "product_default": "chat_ai",                   (None khi >= 2 san pham mo -> giao dien hien man chon)
       "intro": {"vi": "## Sun là gì<LF>Sun là ...<LF><LF>## ...", "en": "...", "ko": "..."},
                       (§10.1: dong "## " = tieu de nho, "- " = gach dau dong, dong trong = ngat doan, **...** = dam;
-                       moi ban du 4 tieu de)
+                       moi ban du 4 tieu de; giu cho giao dien cu)
+      "gioi_thieu": {"vi": {"nhan": "GIỚI THIỆU", "tieu_de": "Khảo sát về Sun", "phu_de": "...",
+                            "thoi_gian_nhan": "...", "thoi_gian": "khoảng **6 phút**", "so_phan": "...",
+                            "cau_mau": "...",
+                            "the": [{"so": "01", "tieu_de": "Sun là gì?", "doan": "...", "tinh_nang_tieu_de": "...",
+                                     "tinh_nang": [{"icon": "tim", "chu": "Tra cứu thông tin"}, ...5],
+                                     "ghi_chu_dam": "...", "ghi_chu": "..."},
+                                    {"so": "02", ..., "chu_de": [{"icon", "tieu_de", "chu"} x4], "ket_qua": "..."},
+                                    {"so": "03", ..., "buoc": ["Hiện trạng", ...4 = nhan meta.blocks],
+                                     "tong_thoi_gian": "...", "cach_lam_tieu_de": "...", "cach_lam": ["..." x4]},
+                                    {"so": "04", "tieu_de": "Lưu ý", "muc": [{"icon", "tieu_de", "chu"} x4]}],
+                            "cta_tieu_de": "...", "cta_chu": "...", "cta_nut": "Bắt đầu khảo sát"},
+                     "en": {...}, "ko": {...}}
+                      (§11.2: khong co ko_draft; YAML khong co meta.gioi_thieu -> null, giao dien ve "intro")
       "job_titles": [{"id": "Line Leader", "vi": "Tổ trưởng chuyền", "en": "...", "ko": "..."}, ...],
       "levels": [...], "factories": [...]}            (cung dang, du ca 3 ngon ngu: doi ngon ngu khong goi lai)
 
@@ -596,7 +609,8 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                      "products": [dict(x, active=True) for x in _nhan3(p for p in meta["products"]
                                                                         if p["id"] in products)],
                      "product_default": pdef,
-                     "intro": {lang: meta["intro"].get(lang) for lang in ch.LANGS}}
+                     "intro": {lang: meta["intro"].get(lang) for lang in ch.LANGS},
+                     "gioi_thieu": ch.gioi_thieu(data)}
 
     @app.get("/danh-muc")
     @lim.limit(rl)

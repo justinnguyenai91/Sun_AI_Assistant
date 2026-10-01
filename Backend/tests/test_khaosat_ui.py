@@ -67,7 +67,7 @@ if node:
         print(out[-3000:])
     check("node --test ma thoat 0 (%s)" % (r.returncode if r else "qua gio"), r is not None and r.returncode == 0)
     check("node --test 0 ca hong (%s)" % so, so.get("fail") == 0)
-    check("node --test chay du 26 nhom (%s)" % so, so.get("pass", 0) >= 26 and so.get("tests") == so.get("pass"))
+    check("node --test chay du 28 nhom (%s)" % so, so.get("pass", 0) >= 28 and so.get("tests") == so.get("pass"))
 
 # ============================================================================ 2. kiem tinh ma nguon
 CHU = json.loads(doc(os.path.join(SRC, "chu.json")))
@@ -179,6 +179,43 @@ check("B50b: chuoi §10 ko / en khac vi", all(CHU["ko"][x] != CHU["vi"][x] and C
                                            for x in ("gui_tieu_de", "gui_nut", "chua_gui_duoc", "gt_bon_phan")))
 check("B50b: css co man gioi thieu + xac nhan (ks-gt, ks-bang, ks-thieu)",
       all(x in _css for x in (".ks-gt-chip", ".ks-gt-ds", ".ks-bang", ".ks-thieu-nut")))
+
+# B50c (§11): trang gioi thieu theo mau — gioi_thieu neu co, khong thi intro; icon SVG tu ve dung bo §11.2
+sys.path.insert(0, ROOT)
+from Khaosat import cau_hoi as _ch  # noqa: E402
+
+_hinh = _app[_app.find("const HINH = {"):]
+_hinh = _hinh[:_hinh.find("\n}\n")]
+_ten_icon = set(re.findall(r"^  (\w+): <", _hinh, re.M))
+check("B50c: App.jsx ve du bo icon §11.2 (thieu %s)" % sorted(set(_ch.GT_ICONS) - _ten_icon),
+      set(_ch.GT_ICONS) <= _ten_icon)
+check("B50c: icon noi bo cua giao dien bat dau '_' (khong trung ten YAML chon duoc) (%s)"
+      % sorted(_ten_icon - set(_ch.GT_ICONS)), all(x.startswith("_") for x in _ten_icon - set(_ch.GT_ICONS)))
+check("B50c: icon la <svg> inline aria-hidden, khong ky tu / emoji / anh",
+      "<svg" in _app and 'aria-hidden="true" focusable="false"' in _app and "<img" not in _app
+      and not re.search(r"[ϟ←-⇿⌀-⏿■-➿\U0001F300-\U0001FAFF]", _app))
+check("B50c: App.jsx chon trang gioi thieu qua L.gioiThieuTrang, khong co thi ve intro cu",
+      "L.gioiThieuTrang(dm, lang)" in _app and "<ManGioiThieuTrang" in _app and "<ManGioiThieuCu" in _app)
+check("B50c: logic.js co gioiThieuTrang", "export function gioiThieuTrang(" in _logic)
+check("B50c: man gioi thieu rong (ks-than-rong + thanh dau ks-dau-rong) chi khi man === 'gioi-thieu'",
+      "const rong = man === 'gioi-thieu' && !!L.gioiThieuTrang(dm, lang)" in _app
+      and "(rong ? ' ks-than-rong' : '')" in _app and "(rong ? ' ks-dau-rong' : '')" in _app)
+check("B50c: khong alert() / confirm()", not re.search(r"\b(?:alert|confirm)\(", _app))
+_gtm = _app[_app.find("function ManGioiThieuTrang"):_app.find("function ManGioiThieu(")]
+check("B50c: trang gioi thieu dung moi khoa §11.2 (khong chu cung trong ma)",
+      all("g.%s" % k in _gtm for k in _ch.GT_CHU)
+      and all(k in _gtm for k in ("tinh_nang", "chu_de", "buoc", "cach_lam", "muc", "ket_qua", "ghi_chu_dam")))
+check("B50c: nut CTA goi onBatDau (sang Ho so)", "onClick={onBatDau}>{g.cta_nut}" in _gtm)
+_css_gtm = _css[_css.find(".ks-than.ks-than-rong"):]
+check("B50c: css trang mau boc trong .ks-gtm (mau §11.1) + rong ~1100 px",
+      "--gtm-navy: #123d6b" in _css_gtm and "#1769aa" in _css_gtm and "#2b86d3" in _css_gtm
+      and "#f0f7fd" in _css_gtm and "#cfe1f1" in _css_gtm and re.search(r"max-width: 11\d\dpx", _css_gtm))
+_m620 = _css_gtm[_css_gtm.find("@media (max-width: 620px)"):]
+check("B50c: <= 620 px an the minh hoa, luoi 1 cot (tu <= 900 px)",
+      re.search(r"\.ks-gtm-mock \{\s*display: none;", _m620) is not None
+      and re.search(r"@media \(max-width: 900px\)[^@]*\.ks-gtm-luoi \{\s*grid-template-columns: 1fr;", _css_gtm))
+check("B50c: thanh dau giu cot 632 px (khong doi theo man gioi thieu)",
+      re.search(r"\.ks-dau-trong \{\s*max-width: 632px;", _css) is not None)
 
 _vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
 check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)

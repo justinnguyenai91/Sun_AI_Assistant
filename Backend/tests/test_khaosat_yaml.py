@@ -111,6 +111,58 @@ check("intro en: ten 4 phan khop nhan khoi en", all(b["en"] in META["intro"]["en
 check("intro vi: ten 4 phan khop nhan khoi vi", all(b["vi"] in _iv for b in META["blocks"]))
 check("khoi A B C D dung nhan vi", [(b["id"], b["vi"]) for b in META["blocks"]]
       == [("A", "Hiện trạng"), ("B", "Nhu cầu"), ("C", "Mốc & kỳ vọng"), ("D", "Niềm tin")])
+
+# B50c (§11.2): meta.gioi_thieu — vi NGUYEN VAN trang mau cua chu SP, en/ko du khuon, ko nhap
+_GT = META.get("gioi_thieu") or {}
+check("gioi_thieu co vi/en/ko + ko_draft true", all(isinstance(_GT.get(lg), dict) for lg in ch.LANGS)
+      and _GT.get("ko_draft") is True)
+check("gioi_thieu(): 3 ngon ngu, bo ko_draft", list(ch.gioi_thieu(DATA) or {}) == list(ch.LANGS))
+check("gioi_thieu(): YAML khong co khoi -> None", ch.gioi_thieu({"meta": {}}) is None)
+for _lg in ch.LANGS:
+    _g = _GT.get(_lg) or {}
+    _the = _g.get("the") or [{}] * 4
+    check("gioi_thieu %s: 4 the 01..04" % _lg, [t.get("so") for t in _the] == ["01", "02", "03", "04"])
+    check("gioi_thieu %s: 5 tinh nang / 4 chu de / 4 buoc / 4 cach lam / 4 luu y" % _lg,
+          [len(_the[0].get("tinh_nang", [])), len(_the[1].get("chu_de", [])), len(_the[2].get("buoc", [])),
+           len(_the[2].get("cach_lam", [])), len(_the[3].get("muc", []))] == [5, 4, 4, 4, 4])
+    check("gioi_thieu %s: buoc = nhan meta.blocks" % _lg, _the[2].get("buoc") == [b[_lg] for b in META["blocks"]])
+    check("gioi_thieu %s: chu de 02 = nhan meta.blocks" % _lg,
+          [x.get("tieu_de") for x in _the[1].get("chu_de", [])] == [b[_lg] for b in META["blocks"]])
+check("gioi_thieu: 3 ban khac nhau", len({_GT.get(lg, {}).get("tieu_de") for lg in ch.LANGS}) == 3)
+check("gioi_thieu: icon dung bo trang mau (tinh nang / chu de / luu y)",
+      [[x["icon"] for x in _GT["vi"]["the"][i][k]] for i, k in ((0, "tinh_nang"), (1, "chu_de"), (3, "muc"))]
+      == [["tim", "tong_hop", "hoi_dap", "nhanh", "lien_ket"], ["dong_ho", "muc_tieu", "mui_ten", "kim_cuong"],
+          ["chu_y", "nguoi", "cam", "tai_lieu"]])
+check("gioi_thieu: icon en/ko giong vi", all(
+    [x["icon"] for x in _GT[lg]["the"][i][k]] == [x["icon"] for x in _GT["vi"]["the"][i][k]]
+    for lg in ("en", "ko") for i, k in ((0, "tinh_nang"), (1, "chu_de"), (3, "muc"))))
+_MAU = os.path.join(ROOT, "docs", "khao-sat-hero-mau.html")
+check("co trang mau docs/khao-sat-hero-mau.html", os.path.isfile(_MAU))
+if os.path.isfile(_MAU):
+    import html as _html
+    with open(_MAU, encoding="utf-8") as _f:
+        _m = _f.read()
+    # <br> la cho xuong dong trong mau (vd "Tra cứu<br>thông tin"); the khac (<b>) nam giua chu -> bo han
+    _m = re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", " ", _m[_m.find("<body"):]))
+    _m = re.sub(r"\s+", " ", _html.unescape(_m))
+
+    def _chuoi(x, out):
+        if isinstance(x, str):
+            out.append(x)
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                if k != "icon":
+                    _chuoi(v, out)
+        elif isinstance(x, list):
+            for v in x:
+                _chuoi(v, out)
+        return out
+    _thieu = [s for s in _chuoi(_GT.get("vi"), []) if re.sub(r"\s+", " ", s.replace("**", "")) not in _m]
+    check("gioi_thieu vi: moi chuoi co NGUYEN VAN trong trang mau (khac: %s)" % _thieu[:3], not _thieu)
+    check("gioi_thieu vi: chu dam dung mau (6 phut, uu tien phat trien, tieu chuan, Gui khao sat)",
+          "**ưu tiên phát triển**" in _GT["vi"]["the"][1]["ket_qua"]
+          and "**tiêu chuẩn đánh giá Sun**" in _GT["vi"]["the"][1]["ket_qua"]
+          and "**Gửi khảo sát**" in _GT["vi"]["the"][2]["cach_lam"][3] and "**6 phút**" in _GT["vi"]["thoi_gian"])
 _sec = {t: v["seconds"] for t, v in META["answer_types"].items()}
 check("giay tung kieu dung §2 %s" % _sec, _sec == {"number": 12, "choice": 10, "multi": 15, "scale": 8,
                                                    "pick_list": 30, "rank": 25, "text": 40})
@@ -333,6 +385,54 @@ _bat("intro ko mot dong", lambda d: d["meta"]["intro"].update(ko="Sun 설문"), 
 _bat("intro vi '**' le", lambda d: d["meta"]["intro"].update(
     vi=d["meta"]["intro"]["vi"].replace("**6 phút**", "**6 phút")), "meta.intro 'vi' dong")
 _bat("intro thieu ko_draft", lambda d: d["meta"]["intro"].pop("ko_draft"), "meta.intro: thieu ko_draft")
+# B50c (§11.2): chu SP sua tay meta.gioi_thieu
+_GV = lambda d: d["meta"]["gioi_thieu"]  # noqa: E731
+_bat("gioi_thieu thieu cta_nut", lambda d: _GV(d)["vi"].pop("cta_nut"), "meta.gioi_thieu.vi.cta_nut: thieu/rong")
+_bat("gioi_thieu thieu ko", lambda d: _GV(d).pop("ko"), "meta.gioi_thieu.ko: thieu hoac khong phai mapping")
+_bat("gioi_thieu thieu ko_draft", lambda d: _GV(d).pop("ko_draft"), "meta.gioi_thieu: thieu ko_draft")
+_bat("gioi_thieu la chuoi", lambda d: d["meta"].update(gioi_thieu="Xin chào"), "meta.gioi_thieu: phai la mapping")
+_bat("gioi_thieu the 01 thieu ghi_chu", lambda d: _GV(d)["en"]["the"][0].pop("ghi_chu"),
+     "meta.gioi_thieu.en.the[0].ghi_chu: thieu/rong")
+_bat("gioi_thieu chi 3 the", lambda d: _GV(d)["vi"]["the"].pop(), "meta.gioi_thieu.vi.the: can 4 the")
+_bat("gioi_thieu the doi cho 01 <-> 02", lambda d: _GV(d)["vi"]["the"].reverse(), "meta.gioi_thieu.vi.the[0]")
+_bat("gioi_thieu icon la", lambda d: _GV(d)["vi"]["the"][0]["tinh_nang"][0].update(icon="kinh_lup"),
+     "meta.gioi_thieu.vi.the[0].tinh_nang[0].icon: la 'kinh_lup'")
+_bat("gioi_thieu icon thieu", lambda d: _GV(d)["ko"]["the"][3]["muc"][1].pop("icon"),
+     "meta.gioi_thieu.ko.the[3].muc[1].icon: la None")
+_bat("gioi_thieu icon la list", lambda d: _GV(d)["vi"]["the"][1]["chu_de"][0].update(icon=["tim"]),
+     "meta.gioi_thieu.vi.the[1].chu_de[0].icon")
+_bat("gioi_thieu 4 tinh nang", lambda d: _GV(d)["vi"]["the"][0]["tinh_nang"].pop(),
+     "meta.gioi_thieu.vi.the[0].tinh_nang: can 5 muc (co 4)")
+_bat("gioi_thieu luu y la chuoi", lambda d: _GV(d)["vi"]["the"][3].update(muc="Lưu ý"),
+     "meta.gioi_thieu.vi.the[3].muc: can 4 muc (co khong)")
+_bat("gioi_thieu buoc lech blocks vi", lambda d: _GV(d)["vi"]["the"][2]["buoc"].__setitem__(2, "Mốc và kỳ vọng"),
+     "meta.gioi_thieu.vi.the[2].buoc: khong khop nhan meta.blocks 'vi'")
+_bat("gioi_thieu buoc dung khi doi nhan blocks en", lambda d: d["meta"]["blocks"][3].update(en="Confidence"),
+     "meta.gioi_thieu.en.the[2].buoc: khong khop nhan meta.blocks 'en'")
+_bat("gioi_thieu '**' le", lambda d: _GV(d)["vi"]["the"][1].update(
+    ket_qua=_GV(d)["vi"]["the"][1]["ket_qua"].replace("**ưu tiên phát triển**", "**ưu tiên phát triển")),
+    "meta.gioi_thieu.vi.the[1].ket_qua: '**' le")
+_bat("gioi_thieu cach lam '**' le", lambda d: _GV(d)["en"]["the"][2]["cach_lam"].__setitem__(3, "Press **Submit"),
+     "meta.gioi_thieu.en.the[2].cach_lam[3]: '**' le")
+_bat("gioi_thieu chu NFD", lambda d: _GV(d)["vi"].update(tieu_de=unicodedata.normalize("NFD", "Khảo sát về Sun")),
+     "meta.gioi_thieu.vi.tieu_de: khong o dang NFC")
+_bat("gioi_thieu so la so", lambda d: _GV(d)["vi"]["the"][0].update(so=1), "meta.gioi_thieu.vi.the[0].so")
+_d = copy.deepcopy(DATA)
+del _d["meta"]["gioi_thieu"]
+check("gioi_thieu khong co -> khong loi (giao dien ve intro)", ch.validate(_d, DOC) == [])
+for _ten, _sua in [("the la dict", lambda d: _GV(d)["vi"].update(the={"so": "01"})),
+                   ("the[0] la chuoi", lambda d: _GV(d)["vi"]["the"].__setitem__(0, "01")),
+                   ("tinh_nang[0] la chuoi", lambda d: _GV(d)["vi"]["the"][0]["tinh_nang"].__setitem__(0, "tim")),
+                   ("blocks la chuoi", lambda d: d["meta"].update(blocks="A")),
+                   ("gioi_thieu None", lambda d: d["meta"].update(gioi_thieu=None))]:
+    _d = copy.deepcopy(DATA)
+    _sua(_d)
+    try:
+        _l = ch.validate(_d, DOC)
+        check("pha gioi_thieu %s: co loi, khong nem (%s)" % (_ten, _l[:1]), bool(_l)
+              and not any("cau truc YAML sai o meta.gioi_thieu" in x for x in _l))
+    except Exception as e:  # noqa: BLE001
+        check("pha gioi_thieu %s: nem %s: %s" % (_ten, type(e).__name__, e), False)
 _bat("meta mat Director", lambda d: d["meta"]["levels"].pop(), "meta.levels thieu Director")
 _bat("factory co dau phay", lambda d: d["meta"]["factories"][0].update(id="TMS,X"), "meta.factories: id co dau phay")
 # number

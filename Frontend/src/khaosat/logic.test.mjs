@@ -514,6 +514,61 @@ test('B50b loi 2: manMoDau — bai moi vao Gioi thieu (hoac chon san pham), bai 
   assert.equal(L.manMoDau(hai, { answers: [], submitted_at: '2026-09-30T08:00:00+00:00' }), 'cam-on')
 })
 
+// B50c (§11.2): mau rut gon dung khuon GET /danh-muc -> gioi_thieu
+function gtMau(ten) {
+  const muc = (n, icon) => Array.from({ length: n }, (_, i) => ({ icon, tieu_de: ten + ' muc ' + i, chu: 'chu ' + i }))
+  return {
+    nhan: 'NHAN ' + ten, tieu_de: 'Khảo sát về Sun ' + ten, phu_de: 'phu', thoi_gian_nhan: 'TG', thoi_gian: '**6 phút**',
+    so_phan: '4 phần', cau_mau: 'Hỏi?', cta_tieu_de: 'Sẵn sàng?', cta_chu: 'cta', cta_nut: 'Bắt đầu ' + ten,
+    the: [
+      { so: '01', tieu_de: 'Sun là gì?', doan: 'd', tinh_nang_tieu_de: 'tn', tinh_nang: muc(5, 'tim'), ghi_chu_dam: 'g',
+        ghi_chu: 'gc' },
+      { so: '02', tieu_de: 'Để làm gì?', doan: 'd', chu_de: muc(4, 'dong_ho'), ket_qua: '**kq**' },
+      { so: '03', tieu_de: 'Có gì?', doan: 'd', buoc: ['A', 'B', 'C', 'D'], tong_thoi_gian: 't', cach_lam_tieu_de: 'c',
+        cach_lam: ['1', '2', '3', '4'] },
+      { so: '04', tieu_de: 'Lưu ý', muc: muc(4, 'chu_y') },
+    ],
+  }
+}
+
+test('B50c: gioiThieuTrang — co gioi_thieu thi dung (dung ngon ngu, thieu ban -> vi), khong co / sai khuon -> null (ve intro)', () => {
+  const dm = { intro: { vi: '## A' }, gioi_thieu: { vi: gtMau('vi'), en: gtMau('en'), ko: gtMau('ko') } }
+  const g = L.gioiThieuTrang(dm, 'en')
+  assert.equal(g.cta_nut, 'Bắt đầu en')
+  assert.deepEqual(g.the.map((x) => x.so), ['01', '02', '03', '04'])
+  assert.equal(g.the[0].tinh_nang.length, 5)
+  assert.deepEqual(g.the[0].tinh_nang[0], { icon: 'tim', tieu_de: 'en muc 0', chu: 'chu 0' })
+  assert.deepEqual(g.the[2].buoc, ['A', 'B', 'C', 'D'])
+  assert.equal(g.the[3].muc.length, 4)
+  assert.equal(L.gioiThieuTrang(dm, 'ko').nhan, 'NHAN ko')
+  // doi ngon ngu tai cho: cung dm, khac lang -> khac chu, khong goi lai server
+  assert.notEqual(L.gioiThieuTrang(dm, 'vi').tieu_de, L.gioiThieuTrang(dm, 'ko').tieu_de)
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { vi: gtMau('vi') } }, 'ko').cta_nut, 'Bắt đầu vi')
+  for (const x of [null, {}, { intro: { vi: 'x' } }, { gioi_thieu: null }, { gioi_thieu: 'chuoi' }, { gioi_thieu: [] },
+    { gioi_thieu: { vi: null } }, { gioi_thieu: { vi: { ...gtMau('vi'), the: [] } } },
+    { gioi_thieu: { vi: { ...gtMau('vi'), the: gtMau('vi').the.slice(0, 3) } } },
+    { gioi_thieu: { vi: { ...gtMau('vi'), the: [null, 1, 2, 3] } } }]) {
+    assert.equal(L.gioiThieuTrang(x, 'vi'), null, JSON.stringify(x))
+  }
+})
+
+test('B50c: gioiThieuTrang — o thieu / sai kieu thanh chuoi rong / mang rong, khong nem', () => {
+  const v = gtMau('vi')
+  delete v.cta_nut
+  v.the[0] = { so: 1, tinh_nang: 'tim' }
+  v.the[1] = { chu_de: [null, { icon: 3, tieu_de: null, chu: 'c' }] }
+  v.the[2] = { buoc: 'ABCD', cach_lam: [1, null] }
+  v.the[3] = { muc: { icon: 'cam' } }
+  const g = L.gioiThieuTrang({ gioi_thieu: { vi: v } }, 'vi')
+  assert.equal(g.cta_nut, '')
+  assert.equal(g.the[0].so, '1')
+  assert.deepEqual(g.the[0].tinh_nang, [])
+  assert.deepEqual(g.the[1].chu_de, [{ icon: '3', tieu_de: '', chu: 'c' }])
+  assert.deepEqual(g.the[2].buoc, [])
+  assert.deepEqual(g.the[2].cach_lam, ['1', ''])
+  assert.deepEqual(g.the[3].muc, [])
+})
+
 test('B50b loi 3: thieuBatBuoc + tomTatGui — bang A-D, bo buoc giu cho va cau khong bat buoc', () => {
   const ans = { 'A1-PHUT-NGAY|': 30 }
   const steps = L.moRong(Q, ans)

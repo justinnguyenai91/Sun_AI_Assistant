@@ -248,3 +248,62 @@ Nội dung phải có 4 phần: **Sun là gì** (trợ lý AI gắn vào MES c�
 - Sau khi nộp: màn Cảm ơn **không** còn nút sửa; mở lại link → thấy màn Cảm ơn (đã nộp lúc …).
 - Câu tự sang (choice / scale) **đã có đáp án** → hiện nút Tiếp.
 - Nút Quay lại ở câu đầu của khối B/C/D vẫn về câu cuối khối trước.
+
+## 11. Màn giới thiệu theo mẫu của chủ SP (01/10/2026) — B50c
+
+Chủ SP: "mọi thứ tạm OK ngoài trang hero" — gửi trang mẫu `preview.html` (lưu tại `docs/khao-sat-hero-mau.html`). Làm lại màn Giới thiệu **theo đúng bố cục và nội dung của mẫu**, giữ 3 ngôn ngữ.
+
+### 11.1 Bố cục (theo mẫu)
+1. **Hero**: nhãn nhỏ "GIỚI THIỆU" có gạch ngang dưới; tiêu đề lớn "Khảo sát về Sun"; câu phụ; 2 thẻ meta ("Thời gian thực hiện · khoảng 6 phút", "4 phần khảo sát") có icon tròn; bên phải là **thẻ minh hoạ** (logo Sun + một câu hỏi mẫu + 4 cột biểu đồ nhỏ) — ẩn trên điện thoại.
+2. **Lưới 2 cột** (1 cột trên điện thoại) gồm 4 thẻ đánh số **01–04** (ô số navy góc trên trái như mẫu):
+   - 01 **Sun là gì?** — đoạn mô tả; khung "Sun có thể hỗ trợ:" với 5 ô tính năng có icon; khung ghi chú "đang trong giai đoạn phát triển ban đầu…".
+   - 02 **Khảo sát để làm gì?** — câu dẫn; 4 dòng chủ đề A–D (icon tròn + tiêu đề + mô tả); khung kết quả "➜ … ưu tiên phát triển … tiêu chuẩn đánh giá Sun".
+   - 03 **Khảo sát có những gì?** — dòng 4 bước A→B→C→D có số tròn và mũi tên; nhãn "Tổng thời gian: khoảng 6 phút"; danh sách đánh số "Cách thực hiện" (4 ý).
+   - 04 **Lưu ý** — 4 dòng (icon tròn + tiêu đề đậm + mô tả).
+3. **Dải CTA** cuối: nền navy chéo, "Sẵn sàng bắt đầu?", câu phụ, nút "Bắt đầu khảo sát →" → sang màn Hồ sơ.
+
+Màu theo mẫu (navy #123d6b, xanh #1769aa / #2b86d3, nền thẻ #f0f7fd, viền #cfe1f1) **chỉ trong màn này**; thanh đầu trang (Sun · Survey + EN/VI/KO) giữ như hiện tại. Icon vẽ bằng **SVG inline** (không ký tự Unicode lạ, không emoji, không thư viện, không font/ảnh ngoài). Không `alert()`. Màn này rộng tới ~1100 px trên máy tính (các màn câu hỏi giữ ~632 px). Tôn trọng `prefers-reduced-motion`; chữ trên nền màu đạt tương phản ≥ 4.5:1.
+
+### 11.2 Dữ liệu — `meta.gioi_thieu` trong YAML (chủ SP sửa chữ được)
+Mỗi ngôn ngữ `vi` / `en` / `ko` (ko nháp, `ko_draft: true`) là một object:
+```yaml
+gioi_thieu:
+  vi:
+    nhan: "GIỚI THIỆU"
+    tieu_de: "Khảo sát về Sun"
+    phu_de: "Cùng chúng tôi tìm hiểu cách Sun có thể hỗ trợ công việc trên hệ thống MES."
+    thoi_gian_nhan: "Thời gian thực hiện"
+    thoi_gian: "khoảng 6 phút"
+    so_phan: "4 phần khảo sát"
+    cau_mau: "Hôm nay có bao nhiêu lệnh sản xuất đang chạy?"
+    the:
+      - so: "01"
+        tieu_de: "Sun là gì?"
+        doan: "Sun là trợ lý AI cho hệ thống MES, …"
+        tinh_nang_tieu_de: "Sun có thể hỗ trợ:"
+        tinh_nang: [{icon: "tim", chu: "Tra cứu thông tin"}, ...]      # 5 mục
+        ghi_chu_dam: "Sun hiện đang trong giai đoạn phát triển ban đầu."
+        ghi_chu: "Ý kiến thực tế của anh/chị …"
+      - so: "02"
+        tieu_de: "Khảo sát để làm gì?"
+        doan: "…"
+        chu_de: [{icon: "dong_ho", tieu_de: "Hiện trạng", chu: "…"}, ...]   # 4 mục
+        ket_qua: "Kết quả khảo sát được dùng để xác định **ưu tiên phát triển** và **tiêu chuẩn đánh giá Sun**."
+      - so: "03"
+        tieu_de: "Khảo sát có những gì?"
+        doan: "Khảo sát gồm 4 phần, theo trình tự:"
+        buoc: ["Hiện trạng", "Nhu cầu", "Mốc & kỳ vọng", "Niềm tin"]          # khớp meta.blocks
+        tong_thoi_gian: "Tổng thời gian: khoảng **6 phút**"
+        cach_lam_tieu_de: "Cách thực hiện:"
+        cach_lam: ["…", "…", "…", "Hoàn thành cả 4 phần và bấm **Gửi khảo sát**."]
+      - so: "04"
+        tieu_de: "Lưu ý"
+        muc: [{icon: "chu_y", tieu_de: "Không có câu trả lời đúng hay sai", chu: "…"}, ...]  # 4 mục
+    cta_tieu_de: "Sẵn sàng bắt đầu?"
+    cta_chu: "Khoảng 6 phút để giúp chúng tôi hiểu Sun nên được xây dựng như thế nào."
+    cta_nut: "Bắt đầu khảo sát"
+```
+- Nội dung tiếng Việt lấy **nguyên văn** từ mẫu; tiếng Anh viết tay tương đương; tiếng Hàn nháp.
+- `icon` là tên trong bộ icon cố định của giao diện: `dong_ho, phan, tim, tong_hop, hoi_dap, nhanh, lien_ket, muc_tieu, mui_ten, kim_cuong, chu_y, nguoi, cam, tai_lieu, sun`. Tên lạ → validator báo lỗi.
+- `**…**` = đậm. Validator kiểm đủ khoá, đủ 3 ngôn ngữ, số mục (5 tính năng, 4 chủ đề, 4 bước khớp nhãn `meta.blocks`, 4 cách làm, 4 lưu ý), `**` chẵn.
+- `GET /danh-muc` trả thêm `"gioi_thieu": {"vi": {...}, "en": {...}, "ko": {...}}` (bỏ `ko_draft`). Giữ `intro` cũ (chuỗi) để tương thích; giao diện dùng `gioi_thieu` nếu có, không thì quay về `intro`.

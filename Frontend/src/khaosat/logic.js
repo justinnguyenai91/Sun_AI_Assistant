@@ -582,6 +582,41 @@ export function phanTichGioiThieu(s) {
   return out
 }
 
+// B50c (§11.2): gioi_thieu dang trang cua /danh-muc cho ngon ngu lang (thieu ban do -> ban vi). Tra null khi server
+// khong gui (YAML chua co khoi nay / ban API cu) hoac sai khuon -> App ve intro cu thay vi vo trang. Chuan hoa moi o
+// thanh chuoi / mang de App ve theo vi tri ma khong phai kiem tung truong.
+const GT_CHU = ['nhan', 'tieu_de', 'phu_de', 'thoi_gian_nhan', 'thoi_gian', 'so_phan', 'cau_mau', 'cta_tieu_de',
+  'cta_chu', 'cta_nut']
+
+function laObject(x) {
+  return x !== null && typeof x === 'object' && !Array.isArray(x)
+}
+
+export function gioiThieuTrang(dm, lang) {
+  const gt = dm && laObject(dm.gioi_thieu) ? dm.gioi_thieu : null
+  if (!gt) return null
+  // ban cua lang hong thi van con ban vi; chi lay khoa that cua gt (lang = '__proto__' / 'constructor' khong lot)
+  const dung = (x) => laObject(x) && Array.isArray(x.the) && x.the.length === 4 && x.the.every(laObject)
+  const g = [lang, 'vi'].map((lg) => (Object.prototype.hasOwnProperty.call(gt, lg) ? gt[lg] : null)).find(dung)
+  if (!g) return null
+  const s = (x) => (x == null ? '' : String(x))
+  const ds = (x) => (Array.isArray(x) ? x : [])
+  const muc = (x) => ds(x).filter(laObject).map((m) => ({ icon: s(m.icon), tieu_de: s(m.tieu_de), chu: s(m.chu) }))
+  const out = {}
+  for (const k of GT_CHU) out[k] = s(g[k])
+  const [t1, t2, t3, t4] = g.the
+  const chung = (t) => ({ so: s(t.so), tieu_de: s(t.tieu_de), doan: s(t.doan) })
+  out.the = [
+    { ...chung(t1), tinh_nang_tieu_de: s(t1.tinh_nang_tieu_de), tinh_nang: muc(t1.tinh_nang),
+      ghi_chu_dam: s(t1.ghi_chu_dam), ghi_chu: s(t1.ghi_chu) },
+    { ...chung(t2), chu_de: muc(t2.chu_de), ket_qua: s(t2.ket_qua) },
+    { ...chung(t3), buoc: ds(t3.buoc).map(s), tong_thoi_gian: s(t3.tong_thoi_gian),
+      cach_lam_tieu_de: s(t3.cach_lam_tieu_de), cach_lam: ds(t3.cach_lam).map(s) },
+    { ...chung(t4), muc: muc(t4.muc) },
+  ]
+  return out
+}
+
 // Man dau sau /danh-muc. baiCu = body GET /tra-loi cua phien da luu (null = chua co bai):
 //   da nop -> 'cam-on'; bai do -> 'bai-do' (App vao thang cau chua tra loi, BO QUA gioi thieu);
 //   chua co bai -> chon san pham (>= 2 active) hoac 'gioi-thieu'.

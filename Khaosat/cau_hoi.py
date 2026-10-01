@@ -8,6 +8,8 @@
   danh_sach(data, job_title, level, product, lang) -> cau hien cho nguoi do theo thu tu khoi, dung dang §9
   items_for(data, job_title, level) -> muc cau nghiep vu (meta.role_items) cho cau pick_list cua nguoi do
   active_products(data) / product_default(data) -> san pham dang mo / san pham mac dinh (None neu >= 2 mo)
+  gioi_thieu(data)                 -> {"vi": {...}, "en": {...}, "ko": {...}} cua meta.gioi_thieu (§11.2, bo ko_draft)
+                                      hoac None khi YAML khong co khoi nay
   codes_from_doc(path=None)        -> {"SX": ["SX-01", ...], ...} doc tu docs/cau-hoi-theo-vai-tro.md
 
 Luat loc (API va giao dien dung dung luat nay, vi gioi han 25 man hinh / 600 s duoc kiem theo no):
@@ -40,6 +42,19 @@ ITEM_MARK = "{item}"
 # meta.intro (§10.1): Sun la gi / de lam gi / cach lam / du lieu dung the nao
 INTRO_TIEU_DE = "## "
 INTRO_SO_PHAN = 4
+# meta.gioi_thieu (§11.2): giao dien ve dung bo cuc trang mau -> so muc moi khung la co dinh, icon phai co trong bo
+# SVG cua giao dien (ten la -> o tron trong, chu SP khong biet vi sao)
+GT_ICONS = ("dong_ho", "phan", "tim", "tong_hop", "hoi_dap", "nhanh", "lien_ket", "muc_tieu", "mui_ten", "kim_cuong",
+            "chu_y", "nguoi", "cam", "tai_lieu", "sun")
+GT_CHU = ("nhan", "tieu_de", "phu_de", "thoi_gian_nhan", "thoi_gian", "so_phan", "cau_mau", "cta_tieu_de", "cta_chu",
+          "cta_nut")
+# Tung the theo thu tu 01..04: (khoa chuoi, {khoa danh sach: (so muc, khoa cua moi muc hoac None = chuoi tron)})
+GT_THE = (
+    (("so", "tieu_de", "doan", "tinh_nang_tieu_de", "ghi_chu_dam", "ghi_chu"), {"tinh_nang": (5, ("icon", "chu"))}),
+    (("so", "tieu_de", "doan", "ket_qua"), {"chu_de": (4, ("icon", "tieu_de", "chu"))}),
+    (("so", "tieu_de", "doan", "tong_thoi_gian", "cach_lam_tieu_de"), {"buoc": (4, None), "cach_lam": (4, None)}),
+    (("so", "tieu_de"), {"muc": (4, ("icon", "tieu_de", "chu"))}),
+)
 
 _CODE_RX = re.compile(r"^\| ([A-Z]{2}-\d{2}) \|", re.M)
 _ITEM_RX = re.compile(r"[A-Z]{2}-\d{2}")
@@ -153,6 +168,14 @@ def product_default(data):
     """Mot san pham dang mo -> id do (giao dien khong hoi); >= 2 -> None (giao dien hien man chon san pham)."""
     a = active_products(data)
     return a[0] if len(a) == 1 else None
+
+
+def gioi_thieu(data):
+    """Man gioi thieu cho /danh-muc: ko_draft la co cho nguoi duyet ban dich, giao dien khong can."""
+    gt = _meta(data).get("gioi_thieu")
+    if not isinstance(gt, dict):
+        return None
+    return {lang: gt.get(lang) for lang in LANGS}
 
 
 def items_for(data, job_title, level):
@@ -334,6 +357,9 @@ def _v_meta(meta, ctx, loi):
     # Man gioi thieu (§10.1): du 3 ngon ngu, moi ban du 4 phan
     _check_langs(meta.get("intro"), "meta.intro", loi)
     _check_intro(meta.get("intro"), loi)
+    # Man gioi thieu dang trang (§11.2): khong bat buoc (khong co -> giao dien ve intro), co thi phai dung khuon
+    if "gioi_thieu" in meta:
+        _an_toan(loi, "meta.gioi_thieu", _check_gioi_thieu, meta.get("gioi_thieu"), meta.get("blocks"), loi)
     ctx["levels"] = _check_labels(meta.get("levels"), "levels", loi)
     _check_labels(meta.get("factories"), "factories", loi)
     for f in _list(meta.get("factories")):
@@ -373,6 +399,71 @@ def _check_intro(intro, loi):
         for i, dong in enumerate(v.splitlines(), 1):
             if dong.count("**") % 2:
                 loi.append("meta.intro '%s' dong %d: '**' le (thieu dau dong dam)" % (lang, i))
+
+
+def _gt_chu(v, w, loi):
+    if not isinstance(v, str) or not v.strip():
+        loi.append("%s: thieu/rong" % w)
+    elif unicodedata.normalize("NFC", v) != v:
+        loi.append("%s: khong o dang NFC" % w)
+    elif v.count("**") % 2:
+        loi.append("%s: '**' le (thieu dau dong dam)" % w)
+
+
+def _check_gioi_thieu(gt, blocks, loi):
+    """Chu SP sua tay: giao dien ve theo vi tri (the 01..04, 5 tinh nang, 4 buoc...) -> thieu khoa / sai so muc thi
+    mat mot khung ma khong ai thay. buoc phai trung nhan meta.blocks: nguoi tra loi thay ten phan o day roi gap lai
+    tren thanh tien do."""
+    w0 = "meta.gioi_thieu"
+    if not isinstance(gt, dict):
+        loi.append("%s: phai la mapping vi/en/ko (%s)" % (w0, type(gt).__name__))
+        return
+    if not isinstance(gt.get("ko_draft"), bool):
+        loi.append("%s: thieu ko_draft (true/false)" % w0)
+    nhan_khoi = {lang: [_dict(b).get(lang) for b in _list(blocks)] for lang in LANGS}
+    for lang in LANGS:
+        g = gt.get(lang)
+        wl = "%s.%s" % (w0, lang)
+        if not isinstance(g, dict):
+            loi.append("%s: thieu hoac khong phai mapping" % wl)
+            continue
+        for k in GT_CHU:
+            _gt_chu(g.get(k), "%s.%s" % (wl, k), loi)
+        the = g.get("the")
+        if not isinstance(the, list) or len(the) != len(GT_THE):
+            loi.append("%s.the: can %d the 01..%02d (co %s)" % (wl, len(GT_THE), len(GT_THE),
+                                                                 len(the) if isinstance(the, list) else "khong"))
+            continue
+        for i, (t, (khoa, ds)) in enumerate(zip(the, GT_THE)):
+            wt = "%s.the[%d]" % (wl, i)
+            if not isinstance(t, dict):
+                loi.append("%s: khong phai mapping" % wt)
+                continue
+            for k in khoa:
+                _gt_chu(t.get(k), "%s.%s" % (wt, k), loi)
+            if t.get("so") != "%02d" % (i + 1):
+                loi.append("%s.so: phai la \"%02d\" (%r)" % (wt, i + 1, t.get("so")))
+            for k, (so_muc, khoa_muc) in ds.items():
+                muc = t.get(k)
+                wk = "%s.%s" % (wt, k)
+                if not isinstance(muc, list) or len(muc) != so_muc:
+                    loi.append("%s: can %d muc (co %s)" % (wk, so_muc, len(muc) if isinstance(muc, list) else "khong"))
+                    continue
+                for j, m in enumerate(muc):
+                    wm = "%s[%d]" % (wk, j)
+                    if khoa_muc is None:
+                        _gt_chu(m, wm, loi)
+                        continue
+                    if not isinstance(m, dict):
+                        loi.append("%s: khong phai mapping" % wm)
+                        continue
+                    for km in khoa_muc:
+                        if km != "icon":
+                            _gt_chu(m.get(km), "%s.%s" % (wm, km), loi)
+                        elif not isinstance(m.get("icon"), str) or m["icon"] not in GT_ICONS:
+                            loi.append("%s.icon: la %r (bo icon: %s)" % (wm, m.get("icon"), ", ".join(GT_ICONS)))
+                if k == "buoc" and muc != nhan_khoi[lang]:
+                    loi.append("%s: khong khop nhan meta.blocks '%s' %s" % (wk, lang, nhan_khoi[lang]))
 
 
 def _v_role_items(ri, ctx, loi):

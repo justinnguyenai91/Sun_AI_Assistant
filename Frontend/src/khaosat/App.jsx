@@ -116,7 +116,163 @@ function NoiDungGioiThieu({ text }) {
 
 const KHOI_GT = [['A', 'khoi_a'], ['B', 'khoi_b'], ['C', 'khoi_c'], ['D', 'khoi_d']]
 
+// B50c (§11.2): bo icon co dinh cua meta.gioi_thieu — tu ve tren luoi 24x24, net theo currentColor (khong font / anh
+// ngoai). Ten la (YAML sua tay lot validator) -> o tron trong, khong vo trang.
+const HINH = {
+  dong_ho: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  phan: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" />
+    <rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>,
+  tim: <><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></>,
+  tong_hop: <path d="M4 20h16M7 16.5v-5M12 16.5v-10M17 16.5v-7" />,
+  hoi_dap: <><path d="M4 5.5h16v10.5H10l-4.5 3.5V16H4z" /><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" /></>,
+  nhanh: <path d="M13 3L5.5 13.5h5.5L10 21l8-10.5h-5.5z" />,
+  lien_ket: <path d="M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6" />,
+  muc_tieu: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" /></>,
+  mui_ten: <path d="M4 17l5.5-5.5 4 4L20 9M15 9h5v5" />,
+  kim_cuong: <path d="M7 4h10l4 5-9 11L3 9zM3 9h18M10 4l-2 5 4 11 4-11-2-5" />,
+  chu_y: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5.5M12 16.5h.01" /></>,
+  nguoi: <><circle cx="12" cy="8" r="3.8" /><path d="M4.5 20c.8-3.8 3.7-6 7.5-6s6.7 2.2 7.5 6" /></>,
+  cam: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
+  tai_lieu: <path d="M6 3h8.5L19 7.5V21H6zM14 3v5h5M9 12.5h7M9 16.5h7" />,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" /></>,
+  // noi bo giao dien (khong cho YAML chon): mui ten nut CTA / khung ket qua, dau > giua cac buoc
+  _phai: <path d="M4 12h15M13 6l6 6-6 6" />,
+  _cheo: <path d="M9 5l7 7-7 7" />,
+}
+
+function Icon({ ten }) {
+  return (
+    <svg className="ks-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {HINH[ten] || null}
+    </svg>
+  )
+}
+
+function TronIcon({ ten }) {
+  return <span className="ks-gtm-tron" aria-hidden="true"><Icon ten={ten} /></span>
+}
+
+const BUOC_GT = ['A', 'B', 'C', 'D']
+
+// B50c (§11.1): trang gioi thieu theo mau cua chu SP — hero + the minh hoa, luoi 4 the 01..04, dai CTA.
+// Moi chu lay tu meta.gioi_thieu (chu SP sua YAML, khong sua ma); class ks-gtm boc mau rieng cua man nay.
+function ManGioiThieuTrang({ g, onBatDau }) {
+  const tieuDe = useRef(null)
+  useEffect(() => {
+    if (tieuDe.current) tieuDe.current.focus({ preventScroll: true })
+  }, [])
+  const [t1, t2, t3, t4] = g.the
+  return (
+    <article className="ks-gtm" aria-labelledby="ks-gtm-tieude">
+      <header className="ks-gtm-hero">
+        <div className="ks-gtm-hero-chu">
+          <p className="ks-gtm-nhan">{g.nhan}</p>
+          <h2 id="ks-gtm-tieude" className="ks-gtm-tieude" tabIndex={-1} ref={tieuDe}>{g.tieu_de}</h2>
+          <p className="ks-gtm-phu">{g.phu_de}</p>
+          <ul className="ks-gtm-meta">
+            <li>
+              <TronIcon ten="dong_ho" />
+              <span className="ks-gtm-meta-chu"><span>{g.thoi_gian_nhan}</span><span><ChuDam text={g.thoi_gian} /></span></span>
+            </li>
+            <li>
+              <TronIcon ten="phan" />
+              <strong>{g.so_phan}</strong>
+            </li>
+          </ul>
+        </div>
+        <div className="ks-gtm-mock" aria-hidden="true">
+          <div className="ks-gtm-mock-dau"><span className="ks-gtm-logo"><Icon ten="sun" /></span>Sun</div>
+          <p className="ks-gtm-mock-hoi">{g.cau_mau}</p>
+          <div className="ks-gtm-cot"><i /><i /><i /><i /></div>
+        </div>
+      </header>
+
+      <div className="ks-gtm-luoi">
+        <section className="ks-gtm-the" aria-labelledby="ks-gtm-t1">
+          <span className="ks-gtm-so" aria-hidden="true">{t1.so}</span>
+          <h3 id="ks-gtm-t1">{t1.tieu_de}</h3>
+          <p className="ks-gtm-doan"><ChuDam text={t1.doan} /></p>
+          <div className="ks-gtm-tn">
+            <p className="ks-gtm-tn-tieude">{t1.tinh_nang_tieu_de}</p>
+            <ul className="ks-gtm-tn-ds">
+              {t1.tinh_nang.map((x, i) => (
+                <li key={i}><span className="ks-gtm-tn-icon"><Icon ten={x.icon} /></span><ChuDam text={x.chu} /></li>
+              ))}
+            </ul>
+          </div>
+          <p className="ks-gtm-ghichu"><strong><ChuDam text={t1.ghi_chu_dam} /></strong><br /><ChuDam text={t1.ghi_chu} /></p>
+        </section>
+
+        <section className="ks-gtm-the" aria-labelledby="ks-gtm-t2">
+          <span className="ks-gtm-so" aria-hidden="true">{t2.so}</span>
+          <h3 id="ks-gtm-t2">{t2.tieu_de}</h3>
+          <p className="ks-gtm-doan"><ChuDam text={t2.doan} /></p>
+          <ul className="ks-gtm-dong">
+            {t2.chu_de.map((x, i) => (
+              <li key={i}>
+                <TronIcon ten={x.icon} />
+                <span><strong><ChuDam text={x.tieu_de} /></strong><span><ChuDam text={x.chu} /></span></span>
+              </li>
+            ))}
+          </ul>
+          <p className="ks-gtm-ketqua"><span className="ks-gtm-ketqua-mui"><Icon ten="_phai" /></span><span><ChuDam text={t2.ket_qua} /></span></p>
+        </section>
+
+        <section className="ks-gtm-the" aria-labelledby="ks-gtm-t3">
+          <span className="ks-gtm-so" aria-hidden="true">{t3.so}</span>
+          <h3 id="ks-gtm-t3">{t3.tieu_de}</h3>
+          <p className="ks-gtm-doan"><ChuDam text={t3.doan} /></p>
+          <ol className="ks-gtm-buoc">
+            {t3.buoc.map((x, i) => (
+              <li key={i}>
+                <b>{BUOC_GT[i] || i + 1}</b>{x}
+                {i < t3.buoc.length - 1 && <span className="ks-gtm-buoc-mui"><Icon ten="_cheo" /></span>}
+              </li>
+            ))}
+          </ol>
+          <p className="ks-gtm-tong"><Icon ten="dong_ho" /><span><ChuDam text={t3.tong_thoi_gian} /></span></p>
+          <div className="ks-gtm-cach">
+            <p className="ks-gtm-cach-tieude">{t3.cach_lam_tieu_de}</p>
+            <ol>
+              {t3.cach_lam.map((x, i) => <li key={i}><ChuDam text={x} /></li>)}
+            </ol>
+          </div>
+        </section>
+
+        <section className="ks-gtm-the" aria-labelledby="ks-gtm-t4">
+          <span className="ks-gtm-so" aria-hidden="true">{t4.so}</span>
+          <h3 id="ks-gtm-t4">{t4.tieu_de}</h3>
+          <ul className="ks-gtm-dong ks-gtm-luuy">
+            {t4.muc.map((x, i) => (
+              <li key={i}>
+                <TronIcon ten={x.icon} />
+                <span><strong><ChuDam text={x.tieu_de} /></strong><span><ChuDam text={x.chu} /></span></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <footer className="ks-gtm-cta">
+        <div>
+          <h3>{g.cta_tieu_de}</h3>
+          <p>{g.cta_chu}</p>
+        </div>
+        <button type="button" className="ks-gtm-nut" onClick={onBatDau}>{g.cta_nut}<Icon ten="_phai" /></button>
+      </footer>
+    </article>
+  )
+}
+
+// Co meta.gioi_thieu (§11.2) -> trang theo mau; khong co (YAML / API cu) -> ve intro chuoi nhu B50b
 function ManGioiThieu({ dm, lang, t, onBatDau }) {
+  const g = L.gioiThieuTrang(dm, lang)
+  if (g) return <ManGioiThieuTrang g={g} onBatDau={onBatDau} />
+  return <ManGioiThieuCu dm={dm} lang={lang} t={t} onBatDau={onBatDau} />
+}
+
+function ManGioiThieuCu({ dm, lang, t, onBatDau }) {
   const tieuDe = useRef(null)
   useEffect(() => {
     if (tieuDe.current) tieuDe.current.focus({ preventScroll: true })
@@ -821,10 +977,13 @@ export default function App() {
     )
   }
 
+  // trang gioi thieu theo mau rong ~1100 px -> thanh dau rong theo, khong bi don vao cot 632 px o giua
+  const rong = man === 'gioi-thieu' && !!L.gioiThieuTrang(dm, lang)
+
   return (
     <div className="ks-trang">
       <header className="ks-dau">
-        <div className="ks-dau-trong">
+        <div className={'ks-dau-trong' + (rong ? ' ks-dau-rong' : '')}>
           <div className="ks-thuonghieu">
             <span className="ks-logo">Sun<span className="ks-logo-cham" aria-hidden="true"> · </span>Survey</span>
             <h1>{t('tieu_de')}</h1>
@@ -832,7 +991,8 @@ export default function App() {
           <ChonNgonNgu lang={lang} onDoi={doiNgonNgu} t={t} />
         </div>
       </header>
-      <main className="ks-than">
+      {/* §11.1: chi trang gioi thieu theo mau rong ~1100 px; cac man cau hoi giu cot 632 px */}
+      <main className={'ks-than' + (rong ? ' ks-than-rong' : '')}>
         {choGui > 0 && <p className="ks-bao ks-bao-canh" role="status">{t('cho_mang', { n: choGui })}</p>}
         {loiLuu && <p className="ks-bao ks-bao-loi" role="alert">{t(loiLuu)}</p>}
         {boNhoDay && <p className="ks-bao ks-bao-loi" role="alert">{t('bo_nho_day')}</p>}

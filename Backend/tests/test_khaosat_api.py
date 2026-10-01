@@ -17,6 +17,8 @@ A2/B. B50b (§10.2): POST /nop (lan dau, goi lai giu thoi diem, token la 404, vo
    khong bat buoc, B2 khi B1 rong, B3/B4 khi B2 rong), /tra-loi sau nop 409 (ca khi /nop chen giua — kiem lai sau
    khoa), GET /tra-loi submitted_at, xuat co cot submitted_at, nop / tra-loi song song. A2 chay khong Docker bang DB
    gia trong bo nho (thay ham db.*, tra lai nguyen goc).
+A1. B50c (§11.2): /danh-muc tra gioi_thieu vi/en/ko (bo ko_draft), van giu intro; YAML khong co gioi_thieu -> null;
+   gioi_thieu sai khuon -> app khong khoi dong (DB gia: chi thay db.connect / db.vong_mo_moi_nhat).
 
 Chay: python tests/test_khaosat_api.py (tu thu muc Backend).
 """
@@ -243,6 +245,42 @@ _c3b = TestClient(api.tao_app(data=DATA))
 _st = [_c3b.get("/danh-muc", params={"k": "x"}).status_code for _ in range(4)]
 check("danh-muc cung bi gioi han: lan 4 -> 429 (%s)" % _st, _st == [503, 503, 503, 429])
 os.environ.pop("KHAOSAT_RATE_LIMIT")
+
+
+# ============================================================================ A1. B50c /danh-muc gioi_thieu (DB gia)
+# Chi thay db.connect / db.vong_mo_moi_nhat (link tron) trong khoi nay, tra lai nguyen goc ngay sau.
+def _danh_muc_gia(data):
+    class _C:
+        def close(self):
+            pass
+    goc = (db.connect, db.vong_mo_moi_nhat)
+    db.connect = lambda dsn=None: _C()
+    db.vong_mo_moi_nhat = lambda conn: {"id": 5, "name": "chat-v2"}
+    try:
+        return TestClient(api.tao_app(data=data, rate_limit=1000)).get("/danh-muc")
+    finally:
+        db.connect, db.vong_mo_moi_nhat = goc
+
+
+_r = _danh_muc_gia(DATA)
+_dm = _r.json() if _r.status_code == 200 else {}
+check("B50c danh-muc (DB gia) -> 200 (%s)" % _r.status_code, _r.status_code == 200 and _dm.get("round_id") == 5)
+_gt = _dm.get("gioi_thieu") or {}
+check("B50c danh-muc gioi_thieu du vi/en/ko, khong ko_draft (%s)" % list(_gt), list(_gt) == ["vi", "en", "ko"])
+check("B50c danh-muc gioi_thieu = YAML tung ngon ngu",
+      all(_gt.get(lg) == DATA["meta"]["gioi_thieu"][lg] for lg in ch.LANGS))
+check("B50c danh-muc gioi_thieu vi: tieu de + nut + 4 the",
+      _gt.get("vi", {}).get("tieu_de") == "Khảo sát về Sun" and _gt["vi"].get("cta_nut") == "Bắt đầu khảo sát"
+      and [t["so"] for t in _gt["vi"]["the"]] == ["01", "02", "03", "04"])
+check("B50c danh-muc van giu intro cu", _dm.get("intro") == {lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS})
+_d0 = copy.deepcopy(DATA)
+del _d0["meta"]["gioi_thieu"]
+_r = _danh_muc_gia(_d0)
+check("B50c YAML khong co gioi_thieu -> app van chay, gioi_thieu null (%s)" % _r.status_code,
+      _r.status_code == 200 and "gioi_thieu" in _r.json() and _r.json()["gioi_thieu"] is None)
+_d0 = copy.deepcopy(DATA)
+_d0["meta"]["gioi_thieu"]["vi"]["the"][0]["tinh_nang"][0]["icon"] = "kinh_lup"
+check("B50c gioi_thieu icon la -> khong khoi dong", raises(lambda: api.tao_app(data=_d0), RuntimeError))
 
 
 # ============================================================================ A2. B50b /nop khong Docker (DB gia)
@@ -535,6 +573,8 @@ def _docker_cases(conn, dsn):
                                   "ko": DATA["meta"]["products"][0]["ko"], "active": True}])
     check("danh-muc product_default chat_ai", dm.get("product_default") == "chat_ai")
     check("danh-muc intro du 3 ngon ngu", dm.get("intro") == {lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS})
+    check("B50c danh-muc gioi_thieu du 3 ngon ngu, bo ko_draft",
+          dm.get("gioi_thieu") == {lg: DATA["meta"]["gioi_thieu"][lg] for lg in ch.LANGS})
     check("danh-muc bo need3_prompt", "need3_prompt" not in dm)
     check("danh-muc khong lo link_key / token", ka not in rd.text and "token" not in rd.text)
 

@@ -785,3 +785,43 @@ test('B50b pha 5: xem lai bai du bang nut Tiep khong gui gi len server (cau tu s
   const dauD = steps.findIndex((s) => s.q.block === 'D')
   assert.equal(steps[L.buocTruoc(dauD)].key, T + '|A')
 })
+
+// B50c (§11.2): /danh-muc la co the den tu ban API cu (khong gioi_thieu) hoac YAML sua tay lot -> giao dien phai chon
+// dung gioi_thieu / intro, khong nem, khong bien chu thanh HTML
+function gtDu(ten) {
+  const m = (n) => Array.from({ length: n }, (_, i) => ({ icon: 'tim', tieu_de: 't' + i, chu: ten + i }))
+  return { nhan: 'N', tieu_de: 'T ' + ten, phu_de: 'P', thoi_gian_nhan: 'TG', thoi_gian: '6', so_phan: '4', cau_mau: 'Q',
+    cta_tieu_de: 'C', cta_chu: 'c', cta_nut: 'Go ' + ten,
+    the: [{ so: '01', tinh_nang: m(5) }, { so: '02', chu_de: m(4) }, { so: '03', buoc: ['a', 'b', 'c', 'd'], cach_lam: ['1', '2', '3', '4'] },
+      { so: '04', muc: m(4) }] }
+}
+
+test('pha B50c: chon gioi_thieu hay intro', () => {
+  // ban API cu: chi intro -> null (App ve intro); ca hai -> gioi_thieu
+  assert.equal(L.gioiThieuTrang({ intro: { vi: '## Sun' } }, 'vi'), null)
+  assert.equal(L.gioiThieuTrang({ intro: { vi: '## Sun' }, gioi_thieu: { vi: gtDu('vi') } }, 'vi').cta_nut, 'Go vi')
+  // gioi_thieu: null (YAML khong co khoi) -> intro
+  assert.equal(L.gioiThieuTrang({ intro: { vi: 'x' }, gioi_thieu: null }, 'en'), null)
+  // lang la / thieu -> vi; ca vi cung thieu -> null
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { vi: gtDu('vi'), en: gtDu('en') } }, 'fr').cta_nut, 'Go vi')
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { en: gtDu('en') } }, 'ko'), null)
+  // ban en hong (the khong du 4) -> roi ve vi chu khong ve trang nua voi
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { vi: gtDu('vi'), en: 'hong' } }, 'en').cta_nut, 'Go vi')
+  // gia mang: {length: 4} khong phai mang
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { vi: { ...gtDu('vi'), the: { length: 4 } } } }, 'vi'), null)
+  // khoa __proto__ / constructor khong lam vo
+  const dm = JSON.parse('{"gioi_thieu": {"__proto__": {"x": 1}, "vi": ' + JSON.stringify(gtDu('vi')) + '}}')
+  assert.equal(L.gioiThieuTrang(dm, '__proto__').cta_nut, 'Go vi')
+  assert.equal(L.gioiThieuTrang(dm, 'constructor').cta_nut, 'Go vi')
+  // chu co the HTML van la chu (App ve qua ChuDam, khong innerHTML)
+  const html = gtDu('vi')
+  html.tieu_de = '<img src=x onerror=alert(1)>'
+  assert.equal(L.gioiThieuTrang({ gioi_thieu: { vi: html } }, 'vi').tieu_de, '<img src=x onerror=alert(1)>')
+  // so / bool / object trong o chuoi -> chuoi, khong nem
+  const la = gtDu('vi')
+  la.cta_nut = 5
+  la.phu_de = { a: 1 }
+  const g = L.gioiThieuTrang({ gioi_thieu: { vi: la } }, 'vi')
+  assert.equal(g.cta_nut, '5')
+  assert.equal(typeof g.phu_de, 'string')
+})
