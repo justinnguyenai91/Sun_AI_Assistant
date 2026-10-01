@@ -29,9 +29,11 @@ Chua dua vao cong thuc:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -46,6 +48,19 @@ from contextvars import ContextVar
 _REQ_TOKEN: ContextVar = ContextVar("mes_user_token", default=None)
 
 PAGE_SIZE = 500
+
+# B10b2: kho khong biet quyen MES -> truoc khi doc kho phai de MES xac nhan token nguoi hoi xem duoc ton cua DUNG nha
+# may. Chi nho ket qua "hop le" (khong nho tu choi / loi) theo sha256(token): token tho khong bao gio nam trong RAM
+# lau hon request, cache co tran de token rac khong lam phinh bo nho.
+TOKEN_CHECK_PATH = "/stock-closing-report/search"
+TOKEN_CHECK_S = 600
+# Do that 01/10 (FAC01, 2026-08): endpoint nay KHONG phan trang (size=1 van tra du 8 dong), mat ~7 s -> tran 5 s cu
+# lam moi lan kiem qua gio. Lan kiem chay SONG SONG voi doc kho nen tran 15 s khong cong them vao thoi gian tra loi.
+TOKEN_CHECK_TIMEOUT_S = 15
+TOKEN_CACHE_MAX = 256
+_token_cache: Dict[Tuple[str, str], float] = {}
+# So lan kiem token qua gio tu khi tien trinh chay: tang deu -> MES cham hon tran, kho khong bao gio duoc doc
+token_check_timeouts = 0
 
 SCREEN_IDS = {
     "/demand/detail/search-v2": ("PP01020101", "user.get"),
@@ -71,6 +86,12 @@ def _code(obj: Any) -> str:
 
 def _name(obj: Any) -> str:
     return str((obj or {}).get("name") or "") if isinstance(obj, dict) else ""
+
+
+def _drop(task: "asyncio.Future") -> None:
+    """Huy task doc kho khong con can; doc loi cua no (neu da xong) de asyncio khong canh bao loi bi bo quen."""
+    task.cancel()
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
 
 def _f(v: Any) -> float:
@@ -99,9 +120,63 @@ class SupplyService:
             "User-Agent": "Mozilla/5.0 (sun-mes-assistant)",
         }
 
-    async def _fetch(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
+    def _url(self, factory: str, path: str) -> str:
         base = (self._base_urls.get(factory.upper()) or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
-        url = f"{base}{self._prefix}{path}"
+        return f"{base}{self._prefix}{path}"
+
+    @staticmethod
+    def _common(factory: str) -> Dict[str, str]:
+        """factoryCode / factoryPks gui MES — dung chung cho duong API va lan kiem token (phai cung tham so)."""
+        try:
+            fdef = (json.loads(os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}") or {}).get(factory.upper()) or {}
+        except Exception:
+            fdef = {}
+        from app.planner.factory_registry import api_code
+
+        mes_code = api_code(factory)
+        fpk = fdef.get("factoryPks") or f"{mes_code}-6"
+        return {"factoryCode": mes_code, "factoryPks": fpk}
+
+    async def _token_ok(self, factory: str, token: str, month: str) -> bool:
+        """B10b2: MES co cho token nay xem ton cua nha may nay khong? True = hop le (doc kho duoc).
+
+        401/403/601 -> MesAuthError nhu duong API (nguoi hoi bi tu choi thi kho cung tu choi). Loi mang / 5xx /
+        qua gio / ma khac -> False: khong chung minh duoc quyen thi khong doc kho, de duong API tu xu ly."""
+        key = (hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
+        hit = _token_cache.get(key)
+        now = time.monotonic()
+        if hit is not None and now - hit < TOKEN_CHECK_S:
+            return True
+        q = {**self._common(factory), "month": month, "page": 0, "size": 1}
+        try:
+            # retries=1: thu lai se vuot tran; cacheable=False: cache gateway khoa theo header -> nho token
+            resp = await asyncio.wait_for(
+                mes_gateway.request("GET", self._url(factory, TOKEN_CHECK_PATH), params=q,
+                                    headers=self._headers(TOKEN_CHECK_PATH, token), timeout=TOKEN_CHECK_TIMEOUT_S,
+                                    retries=1, cacheable=False),
+                TOKEN_CHECK_TIMEOUT_S)
+        except (asyncio.TimeoutError, TimeoutError):
+            global token_check_timeouts
+            token_check_timeouts += 1
+            logger.warning("[DW] kiem token MES %s qua gio %ss (lan thu %d) -> duong API", factory,
+                           TOKEN_CHECK_TIMEOUT_S, token_check_timeouts)
+            return False
+        except Exception as e:  # noqa: BLE001 — loi mang nao cung la "chua chung minh duoc quyen"
+            logger.warning("[DW] kiem token MES %s loi %s -> duong API", factory, type(e).__name__)
+            return False
+        if resp.status_code in (401, 403, 601):
+            raise MesAuthError(TOKEN_CHECK_PATH, str(resp.status_code))
+        if resp.status_code != 200:
+            logger.warning("[DW] kiem token MES %s ma %s -> duong API", factory, resp.status_code)
+            return False
+        _token_cache.pop(key, None)
+        while len(_token_cache) >= TOKEN_CACHE_MAX:
+            _token_cache.pop(next(iter(_token_cache)))  # dict giu thu tu chen -> khoa dau la khoa cu nhat
+        _token_cache[key] = now
+        return True
+
+    async def _fetch(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
+        url = self._url(factory, path)
         items: List[dict] = []
         max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
         page = 0
@@ -416,18 +491,11 @@ class SupplyService:
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["Mã vật tư"], r["Đơn vị"]))
         return rows
 
-    async def _stock_from_dw(self, plan: Dict[str, Any], factory: str, month: str,
-                             raw: str) -> Optional[List[Dict[str, Any]]]:
-        """B10a: ton cua ky INVENTORY DA DONG doc tu kho (closing_qty). None = khong du dieu kien / loi -> goi API.
-
-        Chi khi request co token MES cua nguoi dung (chu SP 30/09): token la bang chung nguoi hoi co quyen xem
-        MES; request khong token (eval, goi noi bo) giu duong API nhu cu."""
+    @staticmethod
+    async def _read_dw(factory: str, month: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        """(ky da dong, ton chot ky) tu kho; None = ky mo / thieu gio / kho loi -> duong API."""
         from app.adapters import dw_reader
 
-        auth = plan.get("auth") or {}
-        token = str(auth.get("mes_token") or auth.get("token") or "").strip() if isinstance(auth, dict) else ""
-        if not dw_reader.enabled() or not token or factory not in ("FAC01", "DJVN1"):
-            return None
         try:
             period = await dw_reader.closed_period(factory, month)
             if period is None:
@@ -440,6 +508,38 @@ class SupplyService:
         except dw_reader.DwUnavailable as e:
             logger.warning("[DW] fallback %s", e)
             return None
+        return period, got
+
+    async def _stock_from_dw(self, plan: Dict[str, Any], factory: str, month: str,
+                             raw: str) -> Optional[List[Dict[str, Any]]]:
+        """B10a: ton cua ky INVENTORY DA DONG doc tu kho (closing_qty). None = khong du dieu kien / loi -> goi API.
+
+        Chi khi request co token MES cua nguoi dung (chu SP 30/09): token la bang chung nguoi hoi co quyen xem
+        MES; request khong token (eval, goi noi bo) giu duong API nhu cu.
+        B10b2: token khac rong chua du — MES phai xac nhan token do xem duoc ton cua DUNG nha may (_token_ok), neu
+        khong bat DW_READ_ENABLED la mo loi di vong qua quyen MES."""
+        from app.adapters import dw_reader
+
+        auth = plan.get("auth") or {}
+        token = str(auth.get("mes_token") or auth.get("token") or "").strip() if isinstance(auth, dict) else ""
+        if not dw_reader.enabled() or not token or factory not in ("FAC01", "DJVN1"):
+            return None
+        # Kiem token (~7 s khi cache nguoi) va doc kho chay SONG SONG: tong thoi gian ~ max(hai viec), khong cong
+        # don. So kho chi duoc tra khi lan kiem xong va dat; kiem bi tu choi / loi -> bo ket qua kho du da doc xong.
+        chk = asyncio.ensure_future(self._token_ok(factory, token, month))
+        rd = asyncio.ensure_future(self._read_dw(factory, month))
+        try:
+            ok = await chk
+        except BaseException:
+            _drop(rd)
+            raise
+        if not ok:
+            _drop(rd)
+            return None
+        res = await rd
+        if res is None:
+            return None
+        period, got = res
         # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
         rows = self._view_stock_dw(got["rows"], factory, raw)
         if not rows and not any(self._stock_only(raw)):
@@ -490,15 +590,7 @@ class SupplyService:
             logger.info("[SUPPLY] thieu moc thoi gian -> lay thang hien tai %s", date_from)
         month = date_from[:7]
 
-        try:
-            fdef = (json.loads(os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}") or {}).get(factory.upper()) or {}
-        except Exception:
-            fdef = {}
-        from app.planner.factory_registry import api_code
-
-        mes_code = api_code(factory)
-        fpk = fdef.get("factoryPks") or f"{mes_code}-6"
-        common = {"factoryCode": mes_code, "factoryPks": fpk}
+        common = self._common(factory)
 
         raw = str(plan.get("raw_query") or "").lower()
 
