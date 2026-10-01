@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import stat
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -537,6 +538,56 @@ async def usage_compare(
             "by_purpose": by_purpose, "providers": rows,
             "hint": ("Chua nhap bang gia nha cung cap nao — vao tab 'So sanh nha cung cap' de them."
                      if not rows else None)}
+
+
+# B05h: ma cua job_dem.trang_thai -> mau bang canh bao. 1 HONG / 4 qua 26 gio (ke ca job chet giua chung -> 1)
+# la do: kho dang cu that. 5 (thieu / hong file, mount sai) la vang: chua biet kho co cu khong, nhung admin can xem.
+_JOB_MUC = {0: "xanh", 1: "do", 4: "do", 5: "vang"}
+# thong_diep cua job co the dai vai MB (stderr buoc hong) — bang chi can doc duoc, khong can ca log
+_JOB_DONG_MAX = 1000
+
+
+def _job_secrets(chup_api) -> List[str]:
+    """Token / feature code MES cua backend — cung bo chup_api.config dua cho mask (job doc chung .env.docker), nhung
+    khong goi config(): config doi ca URL MES production, thieu thi nem loi ma van can che."""
+    tok = (os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN") or "").strip()
+    raw = tok[7:].strip() if tok.lower().startswith("bearer ") else tok
+    feat = (os.getenv("EXTERNAL_API_FEATURE_CODE") or "").strip()
+    out = {s for s in (tok, raw, "Bearer " + raw if raw else "") if s}
+    if len(feat) >= chup_api.MIN_SECRET:
+        out.add(feat)
+    return sorted(out, key=len, reverse=True)
+
+
+# def (khong async): trang_thai doc file dong bo — FastAPI chay def trong threadpool, mount mang treo / file la chi
+# giu mot luong, khong treo event loop (ca worker chat)
+@router.get("/admin/api/job-status")
+def job_status(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    # Import trong ham: job_dem keo theo load_raw/chup_api — khong de loi o do lam hong ca router admin luc khoi dong
+    from app.dw import chup_api, job_dem
+
+    log_dir = os.getenv("JOB_DEM_DIR") or "/job_dem"
+    path = os.path.join(os.path.abspath(log_dir), job_dem.STATUS_NAME)
+    lines: List[str] = []
+    try:
+        st_mode = os.stat(path).st_mode
+    except OSError:
+        st_mode = None  # khong co / symlink vong / khong quyen: de trang_thai tu ket luan (ma 5)
+    if st_mode is not None and not stat.S_ISREG(st_mode):
+        # FIFO: open() cho nguoi ghi mai mai; thiet bi / thu muc cung khong phai trang thai -> khong mo
+        lines = ["KHONG CO TRANG THAI — %s khong phai file thuong" % path]
+        ma = job_dem.EXIT_NO_STATUS
+    else:
+        try:
+            ma = job_dem.trang_thai(log_dir, out=lines.append)
+        except Exception as e:  # file la (vd quyen doc, thu muc la file) -> van tra vang, khong 500
+            lines = ["KHONG DOC DUOC TRANG THAI — %s" % type(e).__name__]
+            ma = job_dem.EXIT_NO_STATUS
+    # Chi dong tom tat — khong tra nguyen trang-thai.json (thong_diep day du / duong dan backup o trong do).
+    # Che TRUOC khi cat: cat truoc co the de lai nua token khong con khop de che
+    dong = chup_api.mask(lines[-1] if lines else "", _job_secrets(chup_api))[:_JOB_DONG_MAX]
+    return {"ma": ma, "muc": _JOB_MUC.get(ma, "vang"), "dong": dong}
 
 
 @router.get("/admin/usage", response_class=HTMLResponse)

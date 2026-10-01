@@ -45,6 +45,9 @@
   .warn { background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
           color: var(--ink); border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; }
   .err { color: var(--bad); }
+  .jobban { border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; font-weight: 600; color: var(--ink); }
+  .jobban.do { background: color-mix(in srgb, var(--bad) 14%, transparent); border: 1px solid var(--bad); }
+  .jobban.vang { background: color-mix(in srgb, var(--warn) 14%, transparent); border: 1px solid var(--warn); }
   .tablewrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -76,6 +79,8 @@
       <button id="saveKey">Lưu key</button>
     </div>
   </header>
+
+  <div id="jobBanner" class="jobban hide"></div>
 
   <div class="panel filters">
     <label>Từ ngày <input id="from" type="date"></label>
@@ -233,8 +238,22 @@
   $("saveKey").onclick = () => {
     key = $("key").value.trim();
     try { localStorage.setItem("sunAdminKey", key); } catch (e) {}
-    loadUsers(); loadAll();
+    loadJob(); loadUsers(); loadAll();
   };
+
+  // ------------------------------------------------------------ B05h: bang canh bao job dem
+  // textContent: dong tom tat co thong_diep loi tu job (chuoi tuy y) — khong duoc thanh HTML
+  async function loadJob() {
+    const b = $("jobBanner");
+    if (!key) { b.classList.add("hide"); return; }
+    try {
+      const d = await (await api("/admin/api/job-status")).json();
+      if (d.muc === "xanh") { b.classList.add("hide"); return; }
+      b.className = "jobban " + (d.muc === "do" ? "do" : "vang");
+      b.textContent = (d.muc === "do" ? "Job đêm kho dữ liệu HỎNG — số kho có thể cũ: " : "Không đọc được trạng thái job đêm: ")
+                      + (d.dong || "");
+    } catch (e) { b.classList.add("hide"); /* key sai da bao o loadAll */ }
+  }
 
   // ------------------------------------------------------------ tabs
   document.querySelectorAll(".tab").forEach((b) => b.onclick = () => {
@@ -475,7 +494,7 @@
 
   $("load").onclick = () => { loadAll(); if (!$("tab-logs").classList.contains("hide")) loadLogs(0); };
   addEventListener("resize", () => { if (lastDay) renderChart(lastDay); });
-  if (key) { loadUsers(); loadAll(); } else setStatus("Nhập admin key để xem báo cáo.", true);
+  if (key) { loadJob(); loadUsers(); loadAll(); } else setStatus("Nhập admin key để xem báo cáo.", true);
 })();
 </script>
 </body>

@@ -34,6 +34,13 @@ services:
       - path: ./Backend/.env.dw_reader
         required: false
     command: uvicorn app.main:app --host 0.0.0.0 --port 9000
+    # B05h: /admin/usage doc trang-thai.json + job_dem.lock cua job dem (chi doc). Mount CA THU MUC: job ghi
+    # bang os.replace (doi inode) — mount rieng file se ket o ban cu. Tren 113 dat
+    # SUN_JOB_DEM_DIR=/home/sun_agent/sun/_data/job_dem (cron ghi --log-dir vao do).
+    volumes:
+      - ${SUN_JOB_DEM_DIR:-./_data/job_dem}:/job_dem:ro
+    environment:
+      - JOB_DEM_DIR=/job_dem
     logging: *sun-logging
     # B10a: mang dw de backend goi sun_dw:5432 (khong publish cong). Mang ngoai phai co san; mat mang ->
     # backend khong khoi dong duoc.
