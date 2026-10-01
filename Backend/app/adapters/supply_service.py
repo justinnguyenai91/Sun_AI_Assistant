@@ -94,6 +94,20 @@ def _drop(task: "asyncio.Future") -> None:
     task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
 
+def _has_rows(resp: Any) -> bool:
+    """Body MES co it nhat mot dong (dict) khong. Doc cung khoa voi _fetch: `data` (hoac ca body) la list, hoac
+    dict co `content` la list. Dict khong co content (_fetch coi la mot ban ghi) KHONG tinh: co the la thong bao
+    loi boc trong 200, khong chung minh duoc quyen."""
+    try:
+        d = resp.json()
+    except Exception:  # noqa: BLE001 — body khong phai JSON
+        return False
+    data = d.get("data", d) if isinstance(d, dict) else d
+    if isinstance(data, dict):
+        data = data.get("content")
+    return isinstance(data, list) and any(isinstance(r, dict) and r for r in data)
+
+
 def _f(v: Any) -> float:
     try:
         return float(v or 0)
@@ -168,6 +182,12 @@ class SupplyService:
             raise MesAuthError(TOKEN_CHECK_PATH, str(resp.status_code))
         if resp.status_code != 200:
             logger.warning("[DW] kiem token MES %s ma %s -> duong API", factory, resp.status_code)
+            return False
+        # B10b3: chua kiem chung MES tra 403/601 cho token khong co quyen nha may; neu MES tra 200 kem danh sach
+        # rong thi chi "200" se mo so kho cho nguoi khong co quyen. Chi tin khi body co it nhat mot dong ton.
+        # Thang that su khong co dong nao cung ve API — an toan, chap nhan.
+        if not _has_rows(resp):
+            logger.warning("[DW] kiem token MES %s: 200 nhung khong co dong ton -> duong API", factory)
             return False
         _token_cache.pop(key, None)
         while len(_token_cache) >= TOKEN_CACHE_MAX:
@@ -507,6 +527,10 @@ class SupplyService:
             got = await dw_reader.stock_month(factory, month)
         except dw_reader.DwUnavailable as e:
             logger.warning("[DW] fallback %s", e)
+            return None
+        except Exception as e:  # noqa: BLE001 — loi la (sai kieu dong, bug) khong duoc lam vo cau hoi
+            # Chi ghi ten loi: noi dung co the chua tham so/khoa. CancelledError la BaseException -> van ne tiep.
+            logger.warning("[DW] fallback loi khong luong truoc %s", type(e).__name__)
             return None
         return period, got
 

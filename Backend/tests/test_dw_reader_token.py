@@ -102,6 +102,10 @@ dw_reader.asyncpg.connect = Kho().connect
 
 
 # ------------------------------------------------------------------ MES gia
+# B10b3: 200 chi la hop le khi body co it nhat mot dong ton
+ROW_OK = {"material": {"code": "M1", "name": "m"}, "currentQty": 1}
+
+
 class Mes:
     """Lan kiem token = size 1; con lai la _fetch cua duong API (luon 200)."""
 
@@ -127,7 +131,7 @@ class Mes:
                 raise httpx.ConnectError("khong noi duoc")
             code = int(self.mode)
             body = json.dumps({"statusCode": "unauthorized_invalid_token"} if code in (401, 403, 601)
-                              else {"data": {"content": [], "totalPages": 0}})
+                              else {"data": {"content": [ROW_OK], "totalPages": 1}})
             return mes_gateway.CachedResponse(code, body)
         self.fetches.append(url)
         return mes_gateway.CachedResponse(200, json.dumps(
