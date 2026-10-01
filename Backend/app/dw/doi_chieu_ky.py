@@ -200,18 +200,30 @@ def doc_api(paths, thang: str, nha_may: str = "FAC01"):
     """Dong API cua /stock-closing-report thang `thang`, nha may `nha_may` (factoryCode) tu cac file/thu muc.
     Nhom = (thu muc chua file, lan chup); trong mot thu muc, trang cach trang lien truoc > ca.CAPTURE_GAP la lan chup
     khac (nhu check_api) — khong bao gio tron trang cua hai lan chup. Lay nhom DU trang moi nhat; khong nhom nao du
-    -> KhongDoiChieu. Tra (dong, mo ta nguon)."""
-    trangs = {}  # thu muc -> [(luc, so, tong, rows, size)]
+    -> KhongDoiChieu. Tra (dong, mo ta nguon).
+    Chi nhan ban ghi co DUNG bo tham so cua bao cao day du (ngoai page/size): factoryCode, factoryPks =
+    chup_api.DEFAULT_PKS[nha_may], month. Ban co them bo loc (vd materialCode) hay factoryPks khac la tap con / pham vi
+    khac — moi hon thi truoc day duoc chon am tham thay ban day du (cung loai loi tron nha may)."""
+    from app.dw import chup_api
+    pks = chup_api.DEFAULT_PKS.get(nha_may)
+    can_khoa = {"factoryCode": nha_may, "factoryPks": pks, "month": thang}
+    trangs = {}  # (thu muc, bo tham so tru trang) -> [(luc, so, tong, rows, size)]
+    bo = 0
     for f in _files(paths):
         try:
             with gzip.open(f, "rt", encoding="utf-8") as fh:
                 rec = json.load(fh)
-            params = dict((str(k), str(v)) for k, v in rec.get("params") or [])
+            cap = [(str(k), str(v)) for k, v in rec.get("params") or []]
         except (OSError, EOFError, ValueError, TypeError, AttributeError) as e:
             raise KhongDoiChieu("snapshot hong %s: %s" % (f, e))
-        # Thu muc snap co the chua ca hai nha may cung thang: ban DJVN1 moi hon lot vao doi chieu TMS la so sai am tham
+        params = dict(cap)
         if not str(rec.get("path") or "").endswith(STOCK_PATH) or params.get("month") != thang \
                 or params.get("factoryCode") != nha_may or rec.get("status") != 200:
+            continue
+        loc = sorted(kv for kv in cap if kv[0] not in ca.PAGE_KEYS)
+        # Khoa lap (hai factoryCode...) cung la ban ghi la: dict() giu gia tri cuoi, so sanh tap khoa se lot
+        if dict(loc) != can_khoa or len(loc) != len(can_khoa):
+            bo += 1
             continue
         try:
             data = json.loads(rec["body"]).get("data")
@@ -232,12 +244,17 @@ def doc_api(paths, thang: str, nha_may: str = "FAC01"):
         else:
             raise KhongDoiChieu("snapshot %s: data khong phai danh sach / trang" % f)
         luc = str(rec.get("recorded_at") or "")
-        trangs.setdefault(os.path.dirname(f), []).append((luc, so, tong, rows, params.get("size")))
+        trangs.setdefault((os.path.dirname(f), tuple(loc)), []).append((luc, so, tong, rows, params.get("size")))
     if not trangs:
-        raise KhongDoiChieu("khong co snapshot %s month=%s factoryCode=%s trong %s"
-                            % (STOCK_PATH, thang, nha_may, ", ".join(paths)))
+        raise KhongDoiChieu("khong co snapshot %s month=%s factoryCode=%s factoryPks=%s (dung bo tham so day du) trong "
+                            "%s%s" % (STOCK_PATH, thang, nha_may, pks, ", ".join(paths),
+                                      " — bo %d ban ghi co tham so loc / factoryPks khac" % bo if bo else ""))
+    # Bo loc tren chi de lot MOT bo tham so; con nhieu bo la mau thuan (khong biet ban nao la bao cao day du)
+    if len({k[1] for k in trangs}) > 1:
+        raise KhongDoiChieu("snapshot thang %s co %d bo tham so khac nhau: %s" % (
+            thang, len({k[1] for k in trangs}), "; ".join(sorted({repr(k[1]) for k in trangs}))))
     nhom = []
-    for d, ds in trangs.items():
+    for (d, _), ds in trangs.items():
         ds.sort(key=lambda x: x[0])
         lan, truoc = [], None
         for x in ds:
@@ -265,6 +282,8 @@ def doc_api(paths, thang: str, nha_may: str = "FAC01"):
             canh_bao = " CANH BAO: %d dong = size, co the bi cat" % len(rows)
         if hong:
             canh_bao += " (bo lan chup moi hon nhung thieu trang: %s)" % "; ".join(hong)
+        if bo:
+            canh_bao += " (bo %d ban ghi co tham so loc / factoryPks khac)" % bo
         return rows, "%s (chup %s, %d dong)%s" % (d, lan[-1][0], len(rows), canh_bao)
     raise KhongDoiChieu("snapshot thang %s thieu trang o moi lan chup: %s" % (thang, "; ".join(hong)))
 

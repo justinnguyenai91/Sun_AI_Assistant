@@ -144,7 +144,8 @@ try:
     def ghi(d, ten, month, data, luc, page=0, size=500, path="/api/rest/v1/stock-closing-report/search", fac="FAC01"):
         os.makedirs(d, exist_ok=True)
         rec = {"status": 200, "path": path, "method": "GET", "recorded_at": luc,
-               "params": [["factoryCode", fac], ["month", month], ["page", str(page)], ["size", str(size)]],
+               "params": [["factoryCode", fac], ["factoryPks", {"FAC01": "FAC01-6", "DJVN1": "DJVN1-13"}.get(fac, fac)],
+                          ["month", month], ["page", str(page)], ["size", str(size)]],
                "body": json.dumps({"data": data})}
         with gzip.open(os.path.join(d, ten + ".json.gz"), "wt", encoding="utf-8") as f:
             json.dump(rec, f)
@@ -229,6 +230,29 @@ try:
         page=1)
     rows, _ = dk.doc_api([gan], "2026-08")
     check("hai trang cach 5 giay = mot lan chup", [r["labelNo"] for r in rows] == ["L1", "L2"])
+
+    # Vong 3: chi nhan bo tham so day du {factoryCode, factoryPks = DEFAULT_PKS, month}
+    def sua_params(f, fn):
+        with gzip.open(f, "rt", encoding="utf-8") as fh:
+            rec = json.load(fh)
+        rec["params"] = fn(rec["params"])
+        with gzip.open(f, "wt", encoding="utf-8") as fh:
+            json.dump(rec, fh)
+
+    for ten, fn in (("loc", lambda ps: ps + [["materialCode", "V1"]]),
+                    ("pks", lambda ps: [["factoryPks", "FAC01-7"] if k == "factoryPks" else [k, v] for k, v in ps]),
+                    ("lap", lambda ps: ps + [["factoryCode", "FAC01"]]),
+                    ("thieu_pks", lambda ps: [[k, v] for k, v in ps if k != "factoryPks"])):
+        tp = os.path.join(t, "tham_so_" + ten)
+        ghi(os.path.join(tp, "du"), "a", "2026-08", [nhan("V%d" % i, "L%d" % i) for i in range(3)],
+            "2026-09-18T02:00:00Z")
+        ghi(os.path.join(tp, "moi"), "b", "2026-08", [nhan("V1", "X1")], "2026-09-28T02:00:00Z")
+        sua_params(os.path.join(tp, "moi", "b.json.gz"), fn)
+        rows, nguon = dk.doc_api([tp], "2026-08")
+        check("ban moi hon co tham so %s bi bo, dung ban day du" % ten,
+              [r["labelNo"] for r in rows] == ["L0", "L1", "L2"] and "bo 1 ban ghi" in nguon)
+        check("chi co ban %s -> KhongDoiChieu" % ten, "factoryPks=FAC01-6" in loi_doc([os.path.join(tp, "moi")],
+                                                                                     "2026-08"))
 
     # Ky dau khong co ton thang truoc -> CANH BAO (DB gia qua thay ham)
     goc_kho, goc_raw = dk.doc_kho, dk.raw_db

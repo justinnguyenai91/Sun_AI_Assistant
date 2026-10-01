@@ -46,7 +46,9 @@ def nhan(vt, label, **cols):
 def ghi(d, ten, month, data, fac="FAC01", page=0, luc="2026-10-01T10:00:00Z", status=200, size=500):
     os.makedirs(d, exist_ok=True)
     rec = {"status": status, "path": "/api/rest/v1" + dk.STOCK_PATH, "method": "GET",
-           "params": [["factoryCode", fac], ["factoryPks", fac + "-6"], ["month", month], ["page", str(page)],
+           # factoryPks that cua tung nha may (snapshot 18/09-28/09: FAC01-6, DJVN1-13) — doc_api chi nhan bo day du
+           "params": [["factoryCode", fac], ["factoryPks", {"FAC01": "FAC01-6", "DJVN1": "DJVN1-13"}.get(fac, fac + "-6")],
+                      ["month", month], ["page", str(page)],
                       ["size", str(size)]],
            "recorded_at": luc, "body": json.dumps({"data": data})}
     with gzip.open(os.path.join(d, ten), "wt", encoding="utf-8") as fh:
@@ -216,6 +218,213 @@ try:
         check("dong 07 + dong 08 = dong ca hai ky (khong roi/trung o moc)", c7 + c8 == n78, (c7, c8, n78))
 finally:
     shutil.rmtree(t, ignore_errors=True)
+
+
+# ============================================================================ C (vong 2): pha cac cho vua sua
+def thu(fn):
+    """('ok', ket qua) | ('KhongDoiChieu', loi) | ('EXC', loi khac)."""
+    try:
+        return "ok", fn()
+    except dk.KhongDoiChieu as e:
+        return "KhongDoiChieu", str(e)
+    except Exception as e:  # noqa: BLE001
+        return "EXC", "%s: %s" % (type(e).__name__, e)
+
+
+def nhans(kq):
+    return [r["labelNo"] for r in kq[1][0]] if kq[0] == "ok" else kq
+
+
+t2 = tempfile.mkdtemp(prefix="test_b09c1_tester_v2.")
+try:
+    # C1 factoryCode viet thuong / co hau to: khong duoc coi la FAC01 (ke ca moi hon)
+    for ten, fac in (("thuong", "fac01"), ("prod", "FAC01_PROD"), ("cach", " FAC01")):
+        d = os.path.join(t2, "c1_" + ten)
+        ghi(os.path.join(d, "cu"), "a.json.gz", "2026-08", [nhan("T", "L_DUNG")], luc="2026-09-01T10:00:00Z")
+        ghi(os.path.join(d, "moi"), "b.json.gz", "2026-08", [nhan("T", "L_LA")], fac=fac, luc="2026-09-05T10:00:00Z")
+        kq = thu(lambda: dk.doc_api([d], "2026-08"))
+        check("C1 factoryCode %r moi hon bi bo, dung ban FAC01" % fac, nhans(kq) == ["L_DUNG"], kq)
+        kq = thu(lambda: dk.doc_api([os.path.join(d, "moi")], "2026-08"))
+        check("C1 chi co factoryCode %r -> KhongDoiChieu" % fac, kq[0] == "KhongDoiChieu", kq)
+
+    # C2 nha_may DJVN1: thu muc chung -> chi lay DJVN1, ke ca khi FAC01 moi hon
+    d = os.path.join(t2, "c2")
+    ghi(os.path.join(d, "dj"), "a.json.gz", "2026-08", [nhan("D", "L_DJ")], fac="DJVN1", luc="2026-09-01T10:00:00Z")
+    ghi(os.path.join(d, "tms"), "b.json.gz", "2026-08", [nhan("T", "L_TMS")], luc="2026-09-05T10:00:00Z")
+    check("C2 nha_may=DJVN1 bo FAC01 moi hon", nhans(thu(lambda: dk.doc_api([d], "2026-08", "DJVN1"))) == ["L_DJ"])
+    check("C2 nha_may=FAC01 bo DJVN1", nhans(thu(lambda: dk.doc_api([d], "2026-08", "FAC01"))) == ["L_TMS"])
+
+    # C3 hai trang cach dung CAPTURE_GAP (60 phut) -> cung lan chup (nhu check_api: '>'); +1 giay -> tach
+    d = os.path.join(t2, "c3_dung")
+    ghi(d, "p0.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="2026-09-01T10:00:00Z")
+    ghi(d, "p1.json.gz", "2026-08", trang([nhan("A", "L2")], 1, 2), page=1, luc="2026-09-01T11:00:00Z")
+    check("C3 cach dung 60 phut -> mot lan chup, 2 dong", nhans(thu(lambda: dk.doc_api([d], "2026-08")))
+          == ["L1", "L2"])
+    d = os.path.join(t2, "c3_qua")
+    ghi(d, "p0.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="2026-09-01T10:00:00Z")
+    ghi(d, "p1.json.gz", "2026-08", trang([nhan("A", "L2")], 1, 2), page=1, luc="2026-09-01T11:00:01Z")
+    kq = thu(lambda: dk.doc_api([d], "2026-08"))
+    check("C3 cach 60 phut 1 giay -> hai lan chup thieu trang -> KhongDoiChieu", kq[0] == "KhongDoiChieu", kq)
+    # Lan chup vat qua 0 gio UTC khong bi xe doi
+    d = os.path.join(t2, "c3_nua_dem")
+    ghi(d, "p0.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="2026-08-31T23:59:50Z")
+    ghi(d, "p1.json.gz", "2026-08", trang([nhan("A", "L2")], 1, 2), page=1, luc="2026-09-01T00:00:05Z")
+    check("C3 lan chup vat qua 0 gio UTC 31/08->01/09 -> mot lan", nhans(thu(lambda: dk.doc_api([d], "2026-08")))
+          == ["L1", "L2"])
+
+    # C4 lan cu du trang + lan moi du trang, CUNG thu muc -> phai chon lan moi
+    d = os.path.join(t2, "c4")
+    ghi(d, "a0.json.gz", "2026-08", trang([nhan("A", "CU0")], 0, 2), luc="2026-09-01T10:00:00Z")
+    ghi(d, "a1.json.gz", "2026-08", trang([nhan("A", "CU1")], 1, 2), page=1, luc="2026-09-01T10:00:05Z")
+    ghi(d, "b0.json.gz", "2026-08", trang([nhan("A", "MOI0")], 0, 2), luc="2026-09-02T10:00:00Z")
+    ghi(d, "b1.json.gz", "2026-08", trang([nhan("A", "MOI1")], 1, 2), page=1, luc="2026-09-02T10:00:05Z")
+    check("C4 hai lan du trang cung thu muc -> lan moi", nhans(thu(lambda: dk.doc_api([d], "2026-08")))
+          == ["MOI0", "MOI1"])
+    # Thu tu ten file nguoc thoi gian (ten file la hash) khong duoc anh huong
+    d = os.path.join(t2, "c4_nguoc")
+    ghi(d, "z0.json.gz", "2026-08", trang([nhan("A", "CU0")], 0, 1), luc="2026-09-01T10:00:00Z")
+    ghi(d, "a0.json.gz", "2026-08", trang([nhan("A", "MOI0")], 0, 1), luc="2026-09-02T10:00:00Z")
+    check("C4 ten file nguoc thoi gian -> van lan moi", nhans(thu(lambda: dk.doc_api([d], "2026-08"))) == ["MOI0"])
+    # Hai thu muc, thu muc ten sau chua lan cu hon
+    d = os.path.join(t2, "c4_hai_tm")
+    ghi(os.path.join(d, "a_moi"), "x.json.gz", "2026-08", [nhan("A", "MOI")], luc="2026-09-02T10:00:00Z")
+    ghi(os.path.join(d, "z_cu"), "x.json.gz", "2026-08", [nhan("A", "CU")], luc="2026-09-01T10:00:00Z")
+    check("C4 hai thu muc -> lan moi theo recorded_at, khong theo ten", nhans(thu(lambda: dk.doc_api([d], "2026-08")))
+          == ["MOI"])
+
+    # C5 lan moi THIEU trang, lan cu du -> lay lan cu va noi ro da bo lan moi
+    d = os.path.join(t2, "c5")
+    ghi(d, "a0.json.gz", "2026-08", trang([nhan("A", "CU0")], 0, 1), luc="2026-09-01T10:00:00Z")
+    ghi(d, "b0.json.gz", "2026-08", trang([nhan("A", "MOI0")], 0, 3), luc="2026-09-02T10:00:00Z")
+    kq = thu(lambda: dk.doc_api([d], "2026-08"))
+    check("C5 lan moi thieu trang -> lan cu, nguon ghi 'bo lan chup moi hon'", kq[0] == "ok"
+          and nhans(kq) == ["CU0"] and "bo lan chup moi hon" in kq[1][1], kq)
+
+    # C6 cung trang chup hai lan trong mot lan (chay lai trang 0): KHONG duoc dem dong hai lan
+    d = os.path.join(t2, "c6")
+    ghi(d, "p0a.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="2026-09-01T10:00:00Z")
+    ghi(d, "p0b.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="2026-09-01T10:00:10Z")
+    ghi(d, "p1.json.gz", "2026-08", trang([nhan("A", "L2")], 1, 2), page=1, luc="2026-09-01T10:00:20Z")
+    kq = thu(lambda: dk.doc_api([d], "2026-08"))
+    check("C6 trang 0 chup lai trong mot lan -> khong nhan doi dong (ok 2 dong hoac KhongDoiChieu)",
+          kq[0] == "KhongDoiChieu" or nhans(kq) == ["L1", "L2"], kq)
+
+    # C7 number / totalPages la: bool, am, float, chuoi -> KhongDoiChieu, khong traceback
+    for ten, so, tong in (("bool", 0, True), ("am", -1, 1), ("float", 0, 1.0), ("chuoi", "0", 1),
+                          ("tong_am", 0, -1)):
+        d = os.path.join(t2, "c7_" + ten)
+        ghi(d, "p0.json.gz", "2026-08", trang([nhan("A", "L1")], so, tong))
+        kq = thu(lambda: dk.doc_api([d], "2026-08"))
+        check("C7 number=%r totalPages=%r -> KhongDoiChieu" % (so, tong), kq[0] == "KhongDoiChieu", kq)
+    # page la / size la voi data danh sach
+    d = os.path.join(t2, "c7_page")
+    ghi(d, "p0.json.gz", "2026-08", [nhan("A", "L1")], page="abc")
+    kq = thu(lambda: dk.doc_api([d], "2026-08"))
+    check("C7 page='abc' (data danh sach) -> KhongDoiChieu", kq[0] == "KhongDoiChieu", kq)
+    d = os.path.join(t2, "c7_size")
+    ghi(d, "p0.json.gz", "2026-08", [nhan("A", "L1")], size="tat-ca")
+    check("C7 size khong phai so -> van doc, khong traceback", nhans(thu(lambda: dk.doc_api([d], "2026-08")))
+          == ["L1"])
+    # recorded_at thieu o mot trang -> lan chup rieng -> KhongDoiChieu, khong tron
+    d = os.path.join(t2, "c7_luc")
+    ghi(d, "p0.json.gz", "2026-08", trang([nhan("A", "L1")], 0, 2), luc="")
+    ghi(d, "p1.json.gz", "2026-08", trang([nhan("A", "L2")], 1, 2), page=1, luc="2026-09-01T10:00:00Z")
+    kq = thu(lambda: dk.doc_api([d], "2026-08"))
+    check("C7 recorded_at rong o trang 0 -> KhongDoiChieu (khong tron)", kq[0] == "KhongDoiChieu", kq)
+    # danh sach duong dan rong
+    kq = thu(lambda: dk.doc_api([], "2026-08"))
+    check("C7 khong co duong dan snapshot -> KhongDoiChieu", kq[0] == "KhongDoiChieu", kq)
+
+    # C9 snapshot cung thang + factoryCode nhung co THAM SO LOC THEM (materialCode) hoac factoryPks khac, moi hon:
+    # la tap con / pham vi khac cua bao cao -> khong duoc dung am tham thay ban day du (cung loai loi tron nha may)
+    for ten, them in (("loc_vat_tu", [["materialCode", "V1"]]), ("pks_khac", None)):
+        d = os.path.join(t2, "c9_" + ten)
+        ghi(os.path.join(d, "du"), "a.json.gz", "2026-08", [nhan("V%d" % i, "L%d" % i) for i in range(5)],
+            luc="2026-09-18T02:00:00Z")
+        ghi(os.path.join(d, "loc"), "b.json.gz", "2026-08", [nhan("V1", "L1")], luc="2026-09-28T02:00:00Z")
+        f = os.path.join(d, "loc", "b.json.gz")
+        with gzip.open(f, "rt", encoding="utf-8") as fh:
+            rec = json.load(fh)
+        if them:
+            rec["params"] = rec["params"][:3] + them + rec["params"][3:]
+        else:
+            rec["params"][1] = ["factoryPks", "FAC01-7"]
+        with gzip.open(f, "wt", encoding="utf-8") as fh:
+            json.dump(rec, fh)
+        kq = thu(lambda: dk.doc_api([d], "2026-08"))
+        check("C9 snapshot %s moi hon -> khong dung am tham (5 dong ban day du hoac KhongDoiChieu)" % ten,
+              kq[0] == "KhongDoiChieu" or nhans(kq) == ["L%d" % i for i in range(5)],
+              kq if kq[0] != "ok" else (nhans(kq), kq[1][1]))
+
+    # C8 CLI --chup --env-mes --nha-may DJVN qua MES gia: token lay tu file env, khong lo ra stdout / file chup
+    import contextlib
+    import httpx
+    from app.dw import job_dem
+    TOK = "tokBiMat_9f8e7d6c5b4a3"
+    envf = os.path.join(t2, "mes.env")
+    with open(envf, "w", encoding="utf-8") as fh:
+        fh.write("MES_FACTORY_BASE_URLS='" + json.dumps({"TMS": "http://mes-gia-tms:9", "DJVN": "http://mes-gia-dj:9"})
+                 + "'\n")
+        fh.write("EXTERNAL_API_TOKEN=%s\n" % TOK)
+    nhan_duoc = []
+
+    def mes_gia(req):
+        nhan_duoc.append((str(req.url), req.headers.get("authorization")))
+        if "2026-07" in str(req.url):  # thang thu hai: 401 doi lai token trong than loi
+            return httpx.Response(401, text="Unauthorized: token %s het han" % TOK)
+        return httpx.Response(200, json={"data": [nhan("D", "LD", grToWH=1.0)]})
+
+    chay = []
+    goc_client, goc_mkdtemp, goc_run = httpx.Client, dk.tempfile.mkdtemp, dk.run
+    # Chan an toan: neu --env-mes bi bo qua (hoi quy), KHONG duoc doc .env.docker that cua checkout chinh
+    goc_env_md = job_dem.DEFAULT_MES_ENV
+    job_dem.DEFAULT_MES_ENV = os.path.join(t2, "mac_dinh_khong_co.env")
+    giu_env = {k: os.environ.pop(k) for k in list(os.environ) if k in job_dem.MES_KEYS or k == "MES_API_TOKEN"}
+    try:
+        httpx.Client = lambda *a, **k: goc_client(transport=httpx.MockTransport(mes_gia))
+        dk.tempfile.mkdtemp = lambda prefix="tmp", dir=None, **k: goc_mkdtemp(prefix=prefix, dir=t2)
+        dk.run = lambda thang, snaps, raw=None, folder="TMS", **k: (chay.append((thang, folder, list(snaps))), 0)[1]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = thu(lambda: dk.main(["--chup", "2026-08", "2026-07", "--env-mes", envf, "--nha-may", "DJVN"]))
+        log = buf.getvalue()
+    finally:
+        httpx.Client, dk.tempfile.mkdtemp, dk.run = goc_client, goc_mkdtemp, goc_run
+        os.environ.update(giu_env)
+    check("C8 --env-mes duoc dung: MES nhan Authorization = Bearer <token file>",
+          bool(nhan_duoc) and nhan_duoc[0][1] == "Bearer " + TOK, nhan_duoc[:1])
+    check("C8 --nha-may DJVN -> goi base DJVN, factoryCode=DJVN1", bool(nhan_duoc)
+          and all(u.startswith("http://mes-gia-dj:9") and "factoryCode=DJVN1" in u for u, _ in nhan_duoc), nhan_duoc)
+    check("C8 token KHONG lo ra stdout (ke ca than loi 401 doi lai token)", TOK not in log and rc[0] == "ok",
+          (rc, log))
+    lo = []
+    for dd, _, ns in os.walk(t2):
+        for nn in ns:
+            if nn.endswith(".json.gz") and os.path.basename(dd).startswith("doi_chieu_ky."):
+                with gzip.open(os.path.join(dd, nn), "rt", encoding="utf-8") as fh:
+                    if TOK in fh.read():
+                        lo.append(nn)
+    check("C8 token KHONG nam trong file snapshot vua chup", not lo, lo)
+    check("C8 run nhan folder DJVN cho thang da chup", [(a, b) for a, b, _ in chay][:1] == [("2026-08", "DJVN")],
+          chay)
+    # --env-mes tro file khong ton tai -> ma 2, khong traceback, khong goi MES
+    nhan_duoc[:] = []
+    giu_env = {k: os.environ.pop(k) for k in list(os.environ) if k in job_dem.MES_KEYS or k == "MES_API_TOKEN"}
+    try:
+        httpx.Client = lambda *a, **k: goc_client(transport=httpx.MockTransport(mes_gia))
+        dk.tempfile.mkdtemp = lambda prefix="tmp", dir=None, **k: goc_mkdtemp(prefix=prefix, dir=t2)
+        dk.run = lambda thang, snaps, raw=None, folder="TMS", **k: (chay.append((thang, folder, list(snaps))), 0)[1]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = thu(lambda: dk.main(["--chup", "2026-08", "--env-mes", os.path.join(t2, "khong_co.env")]))
+    finally:
+        httpx.Client, dk.tempfile.mkdtemp, dk.run = goc_client, goc_mkdtemp, goc_run
+        job_dem.DEFAULT_MES_ENV = goc_env_md
+        os.environ.update(giu_env)
+    check("C8 --env-mes file khong co -> ma 2, khong goi MES", rc == ("ok", dk.EXIT_CANT) and not nhan_duoc,
+          (rc, buf.getvalue()[-200:]))
+finally:
+    shutil.rmtree(t2, ignore_errors=True)
 
 # Dong ket theo mau run_all doc duoc ("DAT|HONG — n loi"); "a/b dung" khong khop regex nao
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
