@@ -191,11 +191,16 @@ class OeeService:
                 # Phan tu khong phai dict lam _load vang AttributeError o .get()
                 items.extend(x for x in data if isinstance(x, dict))
                 break
-            content = data.get("content") if isinstance(data, dict) else None
-            if content is None:
+            if not isinstance(data, dict):
+                break
+            if "content" not in data:
                 # Endpoint tra dung 1 ban ghi trong data -> giu
-                if isinstance(data, dict):
-                    items.append(data)
+                items.append(data)
+                break
+            content = data.get("content")
+            if not isinstance(content, list):
+                # Vo trang rong ({"content": null, "totalPages": 0}) khong phai ban ghi: nhet vao thi
+                # scan_rows = 1 -> OP 0% gia + ghi chu "bo 1/1 luot quet" sai
                 break
             items.extend(x for x in content if isinstance(x, dict))
             tp = data.get("totalPages") or 1
