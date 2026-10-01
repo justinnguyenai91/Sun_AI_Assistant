@@ -741,9 +741,16 @@ class Planner:
 
             auth = {}
             ctx = request.get("context") or {}
-            for k in ("mes_token", "token"):
-                if ctx.get(k):
-                    auth[k] = ctx[k]
+            # B10f: frontend MES gui `mesToken` (camelCase). Truoc day duong schema chi doc `mes_token`/`token`
+            # -> auth rong: supply_service roi ve token dich vu va _stock_from_dw khong bao gio doc kho.
+            # Dung cung bo khoa voi semantic_resolver (duong regex) de hai duong mang token nhu nhau.
+            for k in ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer"):
+                v = ctx.get(k)
+                if isinstance(v, str) and v.strip():
+                    auth["mes_token"] = v.strip()
+                    break
+            if ctx.get("token"):
+                auth["token"] = ctx["token"]
             plan = tool_selector.to_semantic_plan(tp, str(request.get("original_input")
                                                           or request.get("user_input") or ""), auth or None)
             # Nha may co the den tu context cua trang MES chu khong tu cau hoi.

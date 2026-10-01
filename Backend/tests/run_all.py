@@ -234,6 +234,9 @@ UNIT = [
      ["tests/test_dw_reader_b10d_kiemthu.py"], ""),
     ("Backend đọc kho — B10d vòng 2 kiểm thử (base rỗng/lạ, khoá viết thường, env đổi lúc chạy, base trỏ MES test)",
      ["tests/test_dw_reader_b10d_kiemthu2.py"], ""),
+    # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
+    ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
+     ["tests/test_dw_reader_b10f.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
