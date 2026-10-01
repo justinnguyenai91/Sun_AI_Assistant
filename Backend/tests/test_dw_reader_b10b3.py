@@ -159,7 +159,7 @@ def env(timeout=None):
         os.environ["DW_READ_TIMEOUT_S"] = str(timeout)
 
 
-def plan(factory="FAC01"):
+def plan(factory="TMS"):
     return {"filters": {"factoryCode": factory, "from": "2026-07-01", "to": "2026-07-31"},
             "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7", "auth": {"mes_token": TOKEN}}
 

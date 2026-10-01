@@ -139,7 +139,7 @@ def env(enabled="true", dsn="postgresql://sun_reader@sun_dw:5432/sun_core", pw=P
             os.environ[k] = v
 
 
-def plan(factory="FAC01", token="tok-user", raw="tồn kho tháng 7", month_from="2026-07-01"):
+def plan(factory="TMS", token="tok-user", raw="tồn kho tháng 7", month_from="2026-07-01"):
     p = {"filters": {"factoryCode": factory, "from": month_from, "to": "2026-07-31"},
          "fixed_params": {"view": "stock"}, "raw_query": raw}
     if token is not None:
@@ -171,7 +171,7 @@ def pure():
           and by[("A", "KG")]["Tồn trên line"] == 0)
     check("(a) B/EA NCC 7", by.get(("B", "EA"), {}).get("Tồn ở NCC") == 7)
     check("(a) khong cot tong khac scope", all("Tồn tại nhà máy" not in r and "Khả dụng" not in r for r in rows))
-    check("(a) factoryCode", all(r.get("factoryCode") == "FAC01" for r in rows))
+    check("(a) factoryCode giu routing key nhu duong API (TMS)", all(r.get("factoryCode") == "TMS" for r in rows))
     check("(a) ten vat tu tu kho", by[("A", "PCS")]["Tên vật tư"] == "Vat tu A")
     check("(a) khong dong API lot vao", not any(r["Mã vật tư"] == "API1" for r in rows))
     note = [w for w in warn if "closing_qty" in w]
@@ -179,7 +179,7 @@ def pure():
     n = note[0] if note else ""
     check("(d) ghi chu khoang gio VN 30/06/2026 16:11 -> 31/07/2026 16:03: %s" % n,
           "từ 30/06/2026 16:11 đến 31/07/2026 16:03 (giờ VN)" in n)
-    check("(d) ghi chu so chot ky + nguon kho ban sao 18/09", "số chốt kỳ (closing_qty)" in n and "kho, bản sao 18/09" in n)
+    check("(d) ghi chu so chot ky + nguon kho ban sao 18/09", "số chốt kỳ (closing_qty)" in n and "kho FAC01 (MES production), bản sao 18/09" in n)
     check("(d) ghi chu tieng Anh", any("closing_qty" in w for w in data_notes.warnings(False, False)))
     check("(a) tham so cau ky: FAC01, 2026-07", FAKE.sqls and FAKE.sqls[0][1] == ("FAC01", "2026-07"))
 
@@ -217,8 +217,8 @@ def pure():
     check("(b) ky mo -> khong doc ton trong kho", not any("fact_stock_month" in s for s, _ in FAKE.sqls))
     rows, mes, _ = run(plan(factory="FAC01_CLOUD"))
     check("(b) FAC01_CLOUD -> API, khong noi kho (%d, %d)" % (mes, FAKE.connects), mes == 3 and FAKE.connects == 0)
-    rows, mes, _ = run(plan(factory="TMS"))
-    check("(b) TMS (khong phai FAC01/DJVN1) -> API", mes == 3 and FAKE.connects == 0)
+    rows, mes, _ = run(plan(factory="FAC01"))
+    check("(b) FAC01 (MES test, B10d) -> API", mes == 3 and FAKE.connects == 0)
     env(enabled="false")
     rows, mes, _ = run(plan())
     check("(b) DW_READ_ENABLED=false -> API, khong noi kho", mes == 3 and FAKE.connects == 0)
@@ -264,8 +264,8 @@ def pure():
     # (d) ngay ban sao khong doc duoc -> van dung kho, ghi "khong ro ngay"
     rows, mes, warn = run(plan(), snap=None)
     check("(d) khong co comment ban sao -> 'không rõ ngày'", mes == 0 and any("bản sao không rõ ngày" in w for w in warn))
-    rows, mes, warn = run(plan(factory="DJVN1"), snap="raw_djvn_20260929")
-    check("(d) DJVN1 doc schema core_djvn, ban sao 29/09",
+    rows, mes, warn = run(plan(factory="DJVN"), snap="raw_djvn_20260929")
+    check("(d) DJVN doc schema core_djvn, ban sao 29/09",
           mes == 0 and ("core_djvn",) in [a for _, a in FAKE.sqls] and any("bản sao 29/09" in w for w in warn))
 
     # (d) cache ky 10 phut: lan hai khong hoi lai dim_period
