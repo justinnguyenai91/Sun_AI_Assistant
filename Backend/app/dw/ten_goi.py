@@ -4,11 +4,18 @@
   python -m app.dw.ten_goi --kiem ../docs/ten-goi/ung-vien-B07.csv   # chi kiem lai mot file co san
   python -m app.dw.ten_goi --xuat <csv> --tu-khoa FAC01=raw_tms_20260930,DJVN1=raw_djvn_20261001
 
---tu-khoa (B07d gop vao, chu SP dong y 02/10): them tu khoa nguoi dung go o o tim kiem MES — t_user_action_log.i_param
-cua ban sao raw, MOT lan quet moi DB trong BEGIN READ ONLY, 365 ngay tinh tu ngay ban sao, chi cac khoa tham so trong
-TU_KHOA_KEYS, gop dem ngay trong SQL. Khong doc user / url / gio tung dong, khong ghi dong tho nao ra file, khong ghi
-gi vao kho. Chi tu khoa khop khoa cua mot nut danh muc (ma, ten, ten luat) moi vao CSV: nguon = tu_khoa (mo_ho neu
-khop nhieu nut), so_lan_dung = so lan go. Thu tu uu tien trong o: tu_khoa > chat > eval > tan_suat.
+  python -m app.dw.ten_goi --xuat <csv> --tu-khoa-file /tmp/sun_b07_tu_khoa_*/tu_khoa_da_khop.json  # khong quet raw
+
+--tu-khoa (B07d gop vao, chu SP dong y 02/10): them tu khoa nguoi dung tren MES — t_user_action_log.i_param cua ban
+sao raw, MOT lan quet moi DB trong BEGIN READ ONLY, 365 ngay tinh tu ngay ban sao, chi cac khoa tham so TU_KHOA_GO_TAY /
+TU_KHOA_CHON / *Name (tru TU_KHOA_NAME_CAM), gop dem theo (khoa tham so, gia tri) ngay trong SQL. Khong doc user / url /
+gio tung dong, khong ghi dong tho nao, khong ghi gi vao kho. Tu khoa khop danh muc (+ ten khoa tham so, so dem) duoc
+ghi vao file trong mkdtemp de lan sau chinh luat xep dung --tu-khoa-file, khong quet raw nua (file do khong commit).
+  * go tay (searchKeyword / keyword / search / *Name) khac ma cua nut -> nhom rieng, nguon = go_tay, so_lan_dung = so
+    lan go.
+  * chon (materialCode, supplier...) va go tay trung dung ma -> chi la tan suat chon cua nut: xep nut, nguon = chon,
+    so_lan_dung = so lan chon.
+  * Thu tu trong o (chu SP 02/10): go tay > chat > eval > tan suat chon > tan suat fact. Khop nhieu nut van la mo_ho.
 
 Ten goi SINH THEO LUAT (khong LLM): "CA02" -> "chuyen 2" / "line 2"; ma may -> "may <loai may> so N"; "10101-RA1" ->
 "model RA1"... Luat co the sai cach xuong goi — chinh phan do chu SP se danh dau (cot dung_sai / sua_thanh de trong).
@@ -266,7 +273,13 @@ _NOI_BO_TEN = re.compile(r"dong\s*-?\s*jin")
 _NOI_BO_MA = re.compile(r"^\d*dj", re.I)
 
 
+# Ban ghi doi tac thuc ra la bo phan noi bo (chu SP xac nhan 02/10): ten khong mang chu Dongjin nen phai liet ke
+NCC_NOI_BO = {("DJVN1", "PRTM"), ("DJVN1", "GL01")}
+
+
 def la_ncc_noi_bo(node: dict) -> bool:
+    if (node.get("factory"), str(node.get("code") or "").strip()) in NCC_NOI_BO:
+        return True
     return bool(_NOI_BO_TEN.search(khoa(node.get("name"))) or _NOI_BO_MA.match(str(node.get("code") or "")))
 
 
@@ -351,13 +364,28 @@ def sinh_ung_vien(nodes: list, chat: list, eval_q: list, toan_bo: list = None, t
             continue
         for v in n["variants"]:
             nhom((n["factory"], n["loai"], khoa(v)), v)
+    for ns in index.values():
+        for n in ns:
+            n["chon"] = 0  # goi lai nhieu lan tren cung dict nut (test) khong duoc cong don
     for fac, kws in (tu_khoa or {}).items():
         for k, kw in kws.items():
             if "@" in kw["hien"] or len(k) < KHOA_MIN:
                 continue
+            go, chon = so_go_chon(kw)
             for loai in LOAI:
-                if (fac, loai, k) in index:
-                    nhom((fac, loai, k), kw["hien"])["tu_khoa"] += kw["n"]
+                ns = index.get((fac, loai, k))
+                if not ns:
+                    continue
+                # Go dung ma (sau chuan hoa) = chon ma bang tay: chi la tan suat, khong cho chu SP biet cach goi moi
+                c = chon
+                if go and not any(khoa(n.get("code")) == k for n in ns):
+                    nhom((fac, loai, k), kw["hien"])["tu_khoa"] += go
+                else:
+                    c += go
+                for n in ns:
+                    n["chon"] += c
+    for g in groups.values():
+        g["nodes"].sort(key=_thu_tu)  # thu tu theo so lan chon chi biet sau khi cong tu khoa
     return list(groups.values())
 
 
@@ -384,19 +412,22 @@ def _ten_dai(n: dict) -> bool:
 
 
 def _thu_tu(n: dict) -> tuple:
-    """Thu tu nut trong o: co dung trong 90 ngay truoc (may TMS phan lon 0 luot), ten ngan truoc, roi theo so lan."""
-    return (n["freq"] <= 0, _ten_dai(n), -n["freq"], n["node_id"])
+    """Thu tu nut trong o: so lan nguoi dung chon ma tren MES truoc (tan suat chon > tan suat fact, chu SP 02/10), roi
+    co dung trong 90 ngay (may TMS phan lon 0 luot), ten ngan, theo so lan."""
+    return (-(n.get("chon") or 0), n["freq"] <= 0, _ten_dai(n), -n["freq"], n["node_id"])
 
 
 def nguon_cua(g: dict) -> str:
     if len(g["nodes"]) > 1:
         return "mo_ho"
     if g.get("tu_khoa"):
-        return "tu_khoa"
+        return "go_tay"
     if g["chat"]:
         return "chat"
     if g["eval"]:
         return "eval"
+    if g["nodes"][0].get("chon"):
+        return "chon"
     return "tan_suat"
 
 
@@ -466,6 +497,15 @@ def so_dong_o(cell: list, q: int = SO_DONG_MOI_O) -> int:
     return max(O_MIN, min(q, n))
 
 
+def so_lan(g: dict, n: dict, src: str) -> int:
+    """so_lan_dung: go tay -> so lan go ten nay; chon -> so lan chon ma cua nut; con lai -> tan suat fact 90 ngay."""
+    if g.get("tu_khoa"):
+        return g["tu_khoa"]
+    if src == "chon":
+        return n["chon"]
+    return n["freq"]
+
+
 def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
     """Chia theo o (nha may x loai) roi dat thanh dong CSV (chua stt). Dong co '@' bi bo o day — lop chan cuoi."""
     rows = []
@@ -478,7 +518,7 @@ def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
                     r = {"nha_may": fac, "loai": loai, "ten_goi": g["ten_goi"], "ma": n["code"],
                          "ten_danh_muc": n.get("ten_danh_muc") or n.get("name") or "", "node_id": n["node_id"],
                          # tu khoa: so lan go (chu SP can biet ten nay duoc go bao nhieu lan), con lai: tan suat ma
-                         "nguon": src, "so_lan_dung": g.get("tu_khoa") or n["freq"], "dung_sai": "",
+                         "nguon": src, "so_lan_dung": so_lan(g, n, src), "dung_sai": "",
                          "sua_thanh": ""}
                     if not co_email(r):
                         rows.append(r)
@@ -587,11 +627,19 @@ def doc_chat() -> list:
 
 
 # B07d (gop vao B07a, chu SP dong y 02/10): tu khoa nguoi dung go tren MES, tu t_user_action_log.i_param cua BAN SAO
-# raw trong sun_dw. CHI cac khoa tham so la o tim kiem / chon ma (danh sach trang) — i_param con chua password, email,
-# noi dung phieu: khong bao gio doc khoa nao ngoai danh sach nay. Khong doc i_user_id / i_url / gio cua tung dong.
-TU_KHOA_KEYS = ("materialCode", "exactMaterialCode", "materialName", "modelCode", "supplier", "partnerCode",
-                "equipmentCode", "equipmentCodes", "lineCode", "processCode", "searchKeyword", "keyword", "search",
-                "code")
+# raw trong sun_dw. CHI cac khoa tham so la o tim kiem / chon ma — i_param con chua password, email, noi dung phieu:
+# khong bao gio doc khoa nao ngoai mau nay. Khong doc i_user_id / i_url / gio cua tung dong.
+# Hai nhom (B07a vong 4): "go tay" = o chu tu do (searchKeyword, keyword, search, moi khoa *Name) — cach nguoi dung
+# goi; "chon" = ma chon tu o chon (materialCode, supplier, lineCode...) — chi la tan suat. Khoa danh sach
+# (equipmentCodes...) KHONG doc: man hinh tu gui ca danh sach moi lan lam moi (vong 3: 11 may TMS ~21.57x lan).
+TU_KHOA_GO_TAY = ("searchKeyword", "keyword", "search")
+TU_KHOA_CHON = ("materialCode", "exactMaterialCode", "modelCode", "supplier", "partnerCode", "equipmentCode",
+                "lineCode", "processCode", "code")
+# *Name ma la ten nguoi / trang / file: khong doc (ten nguoi khong duoc vao bo nho chu dung noi gi file)
+TU_KHOA_NAME_CAM = ("user", "employee", "full", "first", "last", "worker", "person", "member", "creat", "updat",
+                    "modif", "approv", "login", "account", "page", "file", "sheet", "table", "sort", "column", "display",
+                    "nick", "contact", "manager", "owner", "staff", "operator", "inspector", "request", "receiv",
+                    "send", "sign", "writer", "author", "charge", "leader", "host", "role", "group", "dept", "department")
 TU_KHOA_NGAY = 365
 # i_param dai toi 29 MB (phieu, danh sach nhan) — o tim kiem khong bao gio dai vay
 TU_KHOA_PARAM_MAX = 4000
@@ -599,11 +647,23 @@ TU_KHOA_GIA_TRI_MAX = 100
 TU_KHOA_TIMEOUT = 1200
 
 
+def la_khoa_go_tay(k: str) -> bool:
+    return k in TU_KHOA_GO_TAY or (k.endswith("Name") and len(k) > 4)
+
+
+def khoa_tham_so_hop_le(k: str) -> bool:
+    """Cung luat voi SQL (lop chan thu hai o Python: VALUES gia / file tam sua tay khong lot khoa cam)."""
+    if k in TU_KHOA_GO_TAY or k in TU_KHOA_CHON:
+        return True
+    return (bool(re.fullmatch(r"[A-Za-z]+Name", k)) and len(k) > 4
+            and not any(k.lower().startswith(c) for c in TU_KHOA_NAME_CAM))
+
+
 def sql_tu_khoa(moc: str, rel: str = "t_user_action_log", ngay: int = TU_KHOA_NGAY) -> str:
     """Mot lan quet, GOP DEM ngay trong SQL: ra (src, k, v, n) — khong co dong tho nao roi DB. rel thay duoc de chay
     cung cau SQL tren VALUES gia. Ca kich ban chay trong BEGIN READ ONLY ... ROLLBACK."""
-    keys = "|".join(TU_KHOA_KEYS)
-    inlist = ", ".join(_lit(k) for k in TU_KHOA_KEYS)
+    keys = "|".join(TU_KHOA_GO_TAY + TU_KHOA_CHON + ("[A-Za-z]+Name",))
+    cam = "|".join(TU_KHOA_NAME_CAM)
     return """BEGIN READ ONLY;
 SET LOCAL statement_timeout = '{to}s';
 WITH src AS (SELECT i_param, i_start_time_request FROM {rel}),
@@ -617,39 +677,76 @@ qs AS (SELECT 'q'::text AS src, m[1] AS k, m[2] AS v
 js AS (SELECT 'j'::text AS src, kv.key AS k, kv.value #>> '{{}}' AS v
        FROM p CROSS JOIN LATERAL jsonb_each(
               CASE WHEN p.s ~ '^\\s*[{{]' AND pg_input_is_valid(p.s, 'jsonb') THEN p.s::jsonb ELSE '{{}}'::jsonb END) kv
-       WHERE kv.key IN ({inlist}) AND jsonb_typeof(kv.value) = 'string')
+       WHERE kv.key ~ '^({keys})$' AND jsonb_typeof(kv.value) = 'string')
 SELECT coalesce(json_agg(t), '[]') FROM (
   SELECT src, k, v, count(*) AS n FROM (SELECT * FROM qs UNION ALL SELECT * FROM js) u
   WHERE v IS NOT NULL AND length(v) BETWEEN 2 AND {vmax} * 3
+    AND NOT (k ~ 'Name$' AND (k = 'Name' OR k ~* '^({cam})'))
   GROUP BY 1, 2, 3) t;
 ROLLBACK;
-""".format(to=TU_KHOA_TIMEOUT, rel=rel, moc=moc, ngay=int(ngay), pmax=TU_KHOA_PARAM_MAX, keys=keys, inlist=inlist,
+""".format(to=TU_KHOA_TIMEOUT, rel=rel, moc=moc, ngay=int(ngay), pmax=TU_KHOA_PARAM_MAX, keys=keys, cam=cam,
            vmax=TU_KHOA_GIA_TRI_MAX)
 
 
 def gop_tu_khoa(rows: list) -> dict:
-    """(src, k, v, n) -> {khoa: {"hien": dang go nhieu nhat, "n": tong so lan}}. Query string thi giai ma %xx / '+';
-    nhieu ma mot o ("A,B") tach ra. Bo gia tri co '@', qua dai, hoac khong co chu/so."""
+    """(src, k, v, n) -> {khoa: {"hien": dang go nhieu nhat, "keys": {ten khoa tham so: so lan}}}. Query string thi
+    giai ma %xx / '+'. Bo gia tri co dau phay (danh sach man hinh tu gui), co '@', qua dai, khong co chu/so, va khoa
+    tham so ngoai luat."""
     from urllib.parse import unquote_plus
     out, forms = {}, {}
     for r in rows:
+        key = str(r.get("k") or "")
+        if not khoa_tham_so_hop_le(key):
+            continue
         v = str(r.get("v") or "")
         if r.get("src") == "q":
             v = unquote_plus(v)
-        for part in v.split(","):
-            s = re.sub(r"\s+", " ", unicodedata.normalize("NFC", part)).strip()
-            if not s or "@" in s or len(s) > TU_KHOA_GIA_TRI_MAX or not re.search(r"\w", s):
-                continue
-            k = khoa(s)
-            if len(k) < KHOA_MIN:
-                continue
-            n = int(r.get("n") or 0)
-            out.setdefault(k, {"hien": s, "n": 0})["n"] += n
-            f = forms.setdefault(k, {})
-            f[s] = f.get(s, 0) + n
+        s = re.sub(r"\s+", " ", unicodedata.normalize("NFC", v)).strip()
+        if not s or "," in s or "@" in s or len(s) > TU_KHOA_GIA_TRI_MAX or not re.search(r"\w", s):
+            continue
+        k = khoa(s)
+        if len(k) < KHOA_MIN:
+            continue
+        n = int(r.get("n") or 0)
+        e = out.setdefault(k, {"hien": s, "keys": {}})
+        e["keys"][key] = e["keys"].get(key, 0) + n
+        f = forms.setdefault(k, {})
+        f[s] = f.get(s, 0) + n
     for k, f in forms.items():
         out[k]["hien"] = sorted(f.items(), key=lambda x: (-x[1], x[0]))[0][0]
     return out
+
+
+def so_go_chon(kw: dict) -> tuple:
+    """(so lan go tay, so lan chon) cua mot tu khoa da gop."""
+    go = sum(n for k, n in kw["keys"].items() if la_khoa_go_tay(k))
+    return go, sum(kw["keys"].values()) - go
+
+
+def loc_da_khop(kws: dict, toan_bo: list) -> dict:
+    """Chi giu tu khoa khop khoa cua mot nut danh muc cung nha may (o bat ky loai nao). Ket qua nay moi duoc giu lai /
+    ghi file tam — tu khoa khong khop co the la bat cu gi nguoi dung go."""
+    keys = {(f, k) for (f, _l, k) in lap_chi_muc(toan_bo)}
+    return {fac: {k: v for k, v in d.items() if (fac, k) in keys} for fac, d in (kws or {}).items()}
+
+
+def ghi_tu_khoa_tam(kws: dict) -> str:
+    """Ghi tu khoa DA KHOP vao thu muc mkdtemp (khong commit, khong nam trong repo). Tra ve duong dan file."""
+    import tempfile
+    d = tempfile.mkdtemp(prefix="sun_b07_tu_khoa_")
+    p = os.path.join(d, "tu_khoa_da_khop.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(kws, f, ensure_ascii=False, sort_keys=True)
+    os.chmod(p, 0o600)
+    return p
+
+
+def doc_tu_khoa_tam(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    if not isinstance(d, dict) or not all(isinstance(v, dict) for v in d.values()):
+        raise ValueError("file tu khoa la: %s" % path)
+    return d
 
 
 def doc_tu_khoa(raw_dbs: dict) -> dict:
@@ -802,9 +899,13 @@ def main(argv=None) -> int:
     g.add_argument("--kiem", metavar="CSV")
     ap.add_argument("--tu-khoa", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD",
                     help="kem --xuat: them tu khoa nguoi dung go tren MES (i_param cua ban sao raw, doc mot lan)")
+    ap.add_argument("--tu-khoa-file", metavar="JSON",
+                    help="kem --xuat: dung tu khoa da khop luu tu lan --tu-khoa truoc (file mkdtemp), khong quet raw")
     a = ap.parse_args(argv)
-    if a.tu_khoa and not a.xuat:
-        ap.error("--tu-khoa chi dung kem --xuat")
+    if (a.tu_khoa or a.tu_khoa_file) and not a.xuat:
+        ap.error("--tu-khoa / --tu-khoa-file chi dung kem --xuat")
+    if a.tu_khoa and a.tu_khoa_file:
+        ap.error("chon mot: --tu-khoa (quet raw) hoac --tu-khoa-file")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.xuat:
         here = os.path.dirname(os.path.abspath(__file__))
@@ -812,10 +913,16 @@ def main(argv=None) -> int:
         chat = doc_chat()
         log.info("eval %d cau, chat %d tin nhan nguoi dung", len(eval_q), len(chat))
         toan_bo = doc_danh_muc()
-        kw = doc_tu_khoa(phan_tich_raw(a.tu_khoa)) if a.tu_khoa else None
+        kw = None
+        if a.tu_khoa:
+            # loc + ghi file tam NGAY sau khi doc: buoc sau hong thi chinh luat roi chay --tu-khoa-file, khong quet lai
+            kw = loc_da_khop(doc_tu_khoa(phan_tich_raw(a.tu_khoa)), toan_bo)
+            log.info("tu khoa da khop luu o %s (khong commit)", ghi_tu_khoa_tam(kw))
+        elif a.tu_khoa_file:
+            kw = loc_da_khop(doc_tu_khoa_tam(a.tu_khoa_file), toan_bo)
         groups = sinh_ung_vien(ung_vien(toan_bo), chat, eval_q, toan_bo, kw)
         khop = sorted((g for g in groups if g.get("tu_khoa")), key=lambda g: (-g["tu_khoa"], g["factory"], g["khoa"]))
-        log.info("tu khoa khop danh muc: %d nhom", len(khop))
+        log.info("tu khoa go tay khop danh muc (khac ma): %d nhom", len(khop))
         for g in khop[:15]:  # chi tu khoa DA KHOP danh muc moi duoc in
             log.info("  %s / %s: '%s' go %d lan -> %d nut", g["factory"], g["loai"], g["ten_goi"], g["tu_khoa"],
                      len(g["nodes"]))
