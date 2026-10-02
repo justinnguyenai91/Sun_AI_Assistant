@@ -1098,6 +1098,8 @@ questions:
     ko_draft: true
     options:
       - id: "chi_so"
+        # "Chỉ con số" loại trừ các dạng khác (reviewer B50c) — B6 là tiêu chí eval, không để "chỉ số" + "biểu đồ"
+        exclusive: true
         vi: "Chỉ con số"
         en: "Just the number"
         ko: "숫자만"
@@ -1331,9 +1333,9 @@ questions:
         ko: "상세 표"
         ko_draft: true
       - id: "thoi_gian_pham_vi"
-        vi: "Chỉ ghi thời gian / phạm vi dữ liệu"
-        en: "Just the time range / scope of the data"
-        ko: "데이터 기간 / 범위만 표시"
+        vi: "Ghi thời gian / phạm vi dữ liệu"
+        en: "The time range / scope of the data"
+        ko: "데이터 기간 / 범위 표시"
         ko_draft: true
       - id: "khong_can"
         exclusive: true
@@ -1409,6 +1411,7 @@ questions:
       ko_draft: true
     options:
       - id: "chi_thong_tin"
+        exclusive: true
         vi: "Chỉ đưa thông tin"
         en: "Just give the information"
         ko: "정보만 제공"
@@ -1613,7 +1616,7 @@ questions:
     block: "D"
     product: "chat_ai"
     type: "multi"
-    cap: ["08", "13"]
+    cap: ["08"]
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Điều gì khiến anh/chị **tin nhất** vào câu trả lời của Sun? (chọn nhiều)"
@@ -1704,7 +1707,8 @@ questions:
     block: "D"
     product: "chat_ai"
     type: "multi"
-    cap: []
+    # lựa chọn "Lộ dữ liệu nhà máy" đo nhu cầu capability 13 (quyền dữ liệu) — reviewer B50c
+    cap: ["13"]
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Anh/chị **lo ngại** điều gì?"

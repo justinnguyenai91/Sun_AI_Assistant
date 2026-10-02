@@ -208,8 +208,9 @@ _CAP = {"A1-PHUT-NGAY": [], "A3-THOI-GIAN-1-CAU": [], "A4-MAN-HINH": [], "A5-LEC
         "B2-TOP3": [], "B6-TRA-LOI": ["06", "08", "10"], "B5-THEM": [], "C1-HOI-TIEP": ["02", "07"],
         "C2-XUYEN-MIEN": ["03"], "C3-TRUY-XUAT": ["05"], "C4-NGUON": ["08"], "C5-HINH-THUC-NGUON": ["08"],
         "C6-THOI-GIAN": ["12"], "C7-SAU-PHAN-TICH": ["06", "10"], "C8-CANH-BAO": ["09"], "C9-LOAI-CANH-BAO": ["09"],
-        "C10-CA-NHAN": ["11"], "C11-DO-CHINH-XAC": [], "D2-YEU-TO-TIN": ["08", "13"], "D5-NGUYEN-NHAN": ["06"],
-        "D3-LO-NGAI": [], "D4-GOP-Y": []}
+        "C10-CA-NHAN": ["11"], "C11-DO-CHINH-XAC": [], "D2-YEU-TO-TIN": ["08"], "D5-NGUYEN-NHAN": ["06"],
+        # reviewer B50c: cap 13 (quyen du lieu) do o D3 ("Lo du lieu nha may"), khong o D2
+        "D3-LO-NGAI": ["13"], "D4-GOP-Y": []}
 check("cap tung cau dung §12.1 (khai ro ca [] )", {q["id"]: q.get("cap") for q in DATA["questions"]} == _CAP)
 check("meta.capabilities: dung 13 ma 01..13, ten ROADMAP 7.10",
       list(META["capabilities"]) == list(ch.CAPS) and META["capabilities"]["10"] == "Hành động / đề xuất"
@@ -241,8 +242,10 @@ check("C4 Luon luon 3 / Thuong xuyen 2 / Chi khi quan trong 1 / Khong can 0",
       and [o["vi"] for o in QS["C4-NGUON"]["options"]] == ["Luôn luôn", "Thường xuyên", "Chỉ khi quan trọng",
                                                             "Không cần"])
 _EXCL = {(q["id"], o["id"]) for q in DATA["questions"] for o in q.get("options") or [] if o.get("exclusive")}
-check("exclusive dung C5 'Khong can' + D3 'Khong lo ngai gi' (%s)" % _EXCL,
-      _EXCL == {("C5-HINH-THUC-NGUON", "khong_can"), ("D3-LO-NGAI", "khong_lo")})
+# reviewer B50c: them B6 "Chi con so" va C7 "Chi dua thong tin" — chu "Chi" mau thuan khi chon kem lua chon khac
+check("exclusive dung C5 'Khong can', D3 'Khong lo ngai gi', B6 'Chi con so', C7 'Chi dua thong tin' (%s)" % _EXCL,
+      _EXCL == {("C5-HINH-THUC-NGUON", "khong_can"), ("D3-LO-NGAI", "khong_lo"), ("B6-TRA-LOI", "chi_so"),
+                ("C7-SAU-PHAN-TICH", "chi_thong_tin")})
 check("C9 show_if C8 in [rat_can, can]; chi C9 co show_if",
       QS["C9-LOAI-CANH-BAO"]["show_if"] == {"question": "C8-CANH-BAO", "in": ["rat_can", "can"]}
       and [q["id"] for q in DATA["questions"] if q.get("show_if")] == ["C9-LOAI-CANH-BAO"])
