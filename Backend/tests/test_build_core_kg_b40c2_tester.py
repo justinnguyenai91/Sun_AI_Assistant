@@ -180,7 +180,8 @@ def docker_part():
             k_old = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             bc.build_db(db, fac)
-            cnew = columns(q)
+            # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL 0f0ffac / moi nay
+            cnew = {t: v for t, v in columns(q).items() if t != bc.STOCK_PERIOD_TABLE}
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("R %s chi them fact_quality_claim.part_id o cuoi %s" % (fac, added),

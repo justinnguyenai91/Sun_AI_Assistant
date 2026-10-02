@@ -512,6 +512,20 @@ def as_of_date(db: str) -> str:
     return "%s-%s-%s" % (d[:4], d[4:6], d[6:])
 
 
+# fact_stock_period (B09c2a, chu SP 01-02/10): bien dong ton kho theo ky INVENTORY da dong x vat tu, 10 cot nhu
+# /stock-closing-report (core_75). Nguon t_stock_movement_adjustment_history cat theo gio dong ky — CUNG nguon voi
+# dong RT cua fact_stock_move -> hai bang khong bao gio cong chung. --check (_check_stock_period) tinh lai bang
+# doi_chieu_ky (ANH_XA + sql_dong + them_ton), khong doc core_75.
+# Cot so theo thu tu cot API (doi_chieu_ky.COLS_API); ten cot kho o doi_chieu_ky.COT_KHO — test so hai danh sach.
+STOCK_PERIOD_TABLE = "fact_stock_period"
+STOCK_PERIOD_QTY = ("month_start_qty", "gr_to_wh", "except_gr", "adj_increase", "gi_to_line", "except_gi",
+                    "adj_decrease", "current_qty", "closing_qty", "gap_qty")
+STOCK_PERIOD_KEYS = ("month", "start_utc", "end_utc", "material_code")
+STOCK_PERIOD_TYPE = "INVENTORY"
+# Ma RETURN: dong am chi log (chu SP 02/10: giu so MES, TMS 2024-02 101 dong TA24653)
+STOCK_PERIOD_RETURN = "D026012"
+
+
 # fact_quality_claim (B03o): khieu nai / bao loi chat luong, ba bang raw gop mot bang (core_93), khoa (source, src_id).
 # source -> (bang raw, bi danh trong core_93, cot khoa). Khong nam trong FACT_SOURCE: dem rieng tung source.
 CLAIM_TABLE = "fact_quality_claim"
@@ -576,8 +590,8 @@ FACTS_OEE_COLS = ("work_minutes", "line_loss_minutes", "out_qty", "defect_qty_ma
 FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
-FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE, CLAIM_TABLE,
-                                    LINE_MIN_TABLE) + FACTS_DAILY_TABLES
+FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, STOCK_PERIOD_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE,
+                                    CLAIM_TABLE, LINE_MIN_TABLE) + FACTS_DAILY_TABLES
 # B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
 # moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
 KG_NODE_TABLE = "kg_node"
@@ -825,6 +839,7 @@ GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
+    STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
     CLAIM_TABLE: "khong cat, gan co claim_before_go_live (chu san pham 25/09, phuong an C)",
 }
@@ -859,6 +874,9 @@ FACT_NOT_NULL = {
     # SQL gom don vi da hong.
     STOCK_TABLE: ("scope", "month_start", "material_code", "unit", "unit_filled", "closing_qty", "src_rows",
                   "is_latest"),
+    # ton theo ky: moi o la so cong duoc (coalesce 0) — NULL nghia la core_75 mat coalesce, sum() bo dong am tham.
+    # start_known NULL = dong bien mat khoi ca `WHERE start_known` lan `WHERE NOT start_known`
+    STOCK_PERIOD_TABLE: STOCK_PERIOD_KEYS + STOCK_PERIOD_QTY + ("src_rows", "start_known"),
     # nhap/xuat: raw 20/09 moi dong noi duoc ke hoach -> vat tu va bang con -> thieu la phep noi da gay.
     # date/qty KHONG o day: dong nhap thieu ngay + so luong la that (TMS 10.122 / DJVN 73.577, cho B03e2b).
     MOVE_TABLE: ("src_id", "kind", "move_type", "material_code"),
@@ -968,6 +986,13 @@ EXPECTED_TYPES = {
     "fact_stock_month.is_latest": frozenset({"boolean"}),
     "fact_stock_month.src_rows": frozenset({"bigint"}),
     "fact_stock_month.unit_filled": frozenset({"boolean"}),
+    # B09c2a: 10 cot ton theo ky numeric (raw double -> numeric: cong ton khong sai so float, giong fact_stock_month);
+    # ranh gioi ky cung kieu dim_period de noi / so sanh khong ep kieu
+    **{"fact_stock_period.%s" % c: frozenset({"numeric"}) for c in STOCK_PERIOD_QTY},
+    "fact_stock_period.start_utc": frozenset({"timestamp without time zone"}),
+    "fact_stock_period.end_utc": frozenset({"timestamp without time zone"}),
+    "fact_stock_period.src_rows": frozenset({"bigint"}),
+    "fact_stock_period.start_known": frozenset({"boolean"}),
     # nhap/xuat: GI raw la double -> qty phai ra numeric o ca hai nhanh, khong thi cong nhap - xuat lech float
     "fact_stock_move.qty": frozenset({"numeric"}),
     "fact_stock_move.date": frozenset({"date"}),
@@ -2215,6 +2240,10 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_inspection(db, bad_type, stats, factory))
     if STOCK_TABLE in have:
         errs.extend(_check_stock(db, bad_type, stats, factory))
+    # Can ca ky (dim_period) lan ton (fact_stock_month); thieu bang da la loi "thieu bang", kieu cot sai da SAI o tren
+    # (doc so tu cot text/double se so nham)
+    if {STOCK_PERIOD_TABLE, STOCK_TABLE, PERIOD_TABLE} <= have and not {STOCK_PERIOD_TABLE, STOCK_TABLE} & bad_type:
+        errs.extend(_check_stock_period(db, stats, factory))
     if MOVE_TABLE in have:
         errs.extend(_check_move(db, bad_type, stats, factory))
     if ONHAND_TABLE in have:
@@ -3764,6 +3793,126 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
                      stock_unit_filled_catalog=from_cat, stock_unit_filled_line=from_line,
                      stock_unit_odd=unit_odd, stock_dup=dup, stock_before_go_live=before, stock_label_dup=label_dup,
                      stock_supplier_dup=supplier_dup)
+    return errs
+
+
+def _check_stock_period(db: str, stats, factory: str) -> list:
+    """fact_stock_period (B09c2a). Tinh lai DOC LAP voi core_75 bang duong cua doi_chieu_ky (da khop API 100% theo vat
+    tu tren 5 ky TMS): moi ky INVENTORY da dong cua dim_period -> sql_dong (raw gom vat tu x ma x dau x DELETED) ->
+    ap_anh_xa (ANH_XA, khong phai CASE cua core_75) -> them dong vat tu chi co ma khong vao cot -> them_ton (ton chot
+    thang truoc / thang nay tu fact_stock_month warehouse). So tung o voi bang.
+    SAI: khoa (month, material_code) trung hoac chi co o mot ben; o so lech > STOCK_QTY_TOL; src_rows / start_known /
+    ranh gioi ky khac; ma thao tac la (khong co trong ANH_XA / BO_QUA: core_75 khong dua vao cot nao -> so cot thieu
+    ma khong ai biet). Chi log: RETURN am (chu SP 02/10 giu so MES), vat tu ton chot nhieu don vi (bang cong chung nhu
+    API), so o gap khac 0."""
+    # Tre: doi_chieu_ky -> check_api -> build_core; import o dau file la vong
+    from app.dw import doi_chieu_ky as dk
+    errs = []
+    t = STOCK_PERIOD_TABLE
+    src_t = MOVE_SOURCE["RT"][0]
+    if _psql("SELECT to_regclass(%s) IS NULL" % lr._lit("public." + src_t), db)[0] == "t":
+        return ["%s: DB raw %s thieu bang %s — chay load_raw de nap lai roi dung lai" % (t, db, src_t)]
+    ky = [r.split("|") for r in _psql(
+        "SELECT month, coalesce(start_utc::text, ''), end_utc FROM %s.%s WHERE closing_type = %s "
+        "AND end_utc IS NOT NULL ORDER BY month, start_utc" % (SCHEMA, PERIOD_TABLE, lr._lit(STOCK_PERIOD_TYPE)), db)]
+    ton, units = {}, []
+    for r in _psql("SELECT month, coalesce(material_code, '-'), sum(closing_qty), count(DISTINCT unit) FROM %s.%s "
+                   "WHERE scope = 'warehouse' GROUP BY 1, 2" % (SCHEMA, STOCK_TABLE), db):
+        mo, vt, q, nu = r.split("|")
+        ton.setdefault(mo, {})[vt] = float(q or 0)
+        if int(nu) > 1:
+            units.append("%s:%s" % (mo, vt))
+    want, unknown, neg_ret = {}, {}, {}
+    for mo, su, eu in ky:
+        dong = []
+        # start_utc NULL: core_75 khong noi duoc dong raw nao vao ky -> chi con dong ton (dim_period da SAI rieng)
+        if su:
+            for ln in _psql(dk.sql_dong(factory, su, eu), db):
+                vt, ma, dau, dl, n, q = ln.split("|")
+                dong.append((vt, ma, dau, dl == "t", int(n), float(q)))
+        kho, ngoai, _cham = dk.ap_anh_xa(dong)
+        for ma, (n, q) in ngoai.items():
+            u = unknown.setdefault(ma, [0, 0.0, []])
+            u[0] += n
+            u[1] += q
+            u[2].append(mo)
+        src = {}
+        for vt, ma, dau, dl, n, q in dong:
+            if dl:
+                continue
+            src[vt] = src.get(vt, 0) + n
+            # Vat tu chi co ma khong vao cot nao (BLOCK, SPLIT...) van la mot dong cua ky (src_rows), so 0
+            kho.setdefault(vt, {c: 0.0 for c in dk.COLS_API})
+            if ma == STOCK_PERIOD_RETURN and dau == "-":
+                g = neg_ret.setdefault(mo, [0, 0.0])
+                g[0] += n
+                g[1] += q
+        truoc = dk.thang_truoc(mo) if re.match(MONTH_RX, mo) else None
+        ton_dau = ton.get(truoc, {}) if truoc else {}
+        dk.them_ton(kho, ton_dau, ton.get(mo, {}))
+        for vt, v in kho.items():
+            want[(mo, vt)] = (su, eu, tuple(v[c] for c in dk.COLS_API), src.get(vt, 0), bool(ton_dau))
+    got, dup = {}, []
+    for r in _psql("SELECT month, material_code, coalesce(start_utc::text, ''), coalesce(end_utc::text, ''), %s, "
+                   "src_rows, start_known FROM %s.%s" % (", ".join("coalesce(%s, 'NaN')" % c for c in STOCK_PERIOD_QTY),
+                                                         SCHEMA, t), db):
+        p = r.split("|")
+        k = (p[0], p[1])
+        if k in got:
+            dup.append("%s:%s" % k)
+        got[k] = (p[2], p[3], tuple(float(x) for x in p[4:14]), int(p[14]), p[15] == "t")
+    only_core = sorted("%s:%s" % k for k in set(got) - set(want))
+    only_raw = sorted("%s:%s" % k for k in set(want) - set(got))
+    cells = []
+    for k in sorted(set(got) & set(want)):
+        g, w = got[k], want[k]
+        pre = "%s:%s " % k
+        if (g[0], g[1]) != (w[0], w[1]):
+            cells.append(pre + "ky %s..%s != dim_period %s..%s" % (g[0], g[1], w[0], w[1]))
+        for c, x, y in zip(STOCK_PERIOD_QTY, g[2], w[2]):
+            # NaN (cot NULL) khong qua duoc phep <=: khong lot thanh khop
+            if not abs(x - y) <= STOCK_QTY_TOL:
+                cells.append(pre + "%s %s != %s" % (c, x, y))
+        if g[3] != w[3]:
+            cells.append(pre + "src_rows %d != %d" % (g[3], w[3]))
+        if g[4] != w[4]:
+            cells.append(pre + "start_known %s != %s" % (g[4], w[4]))
+    log.info("  %s.%s %d dong / tinh lai tu raw (doi_chieu_ky) %d dong, %d ky INVENTORY da dong", SCHEMA, t, len(got),
+             len(want), len(ky))
+    if dup:
+        errs.append("%s trung khoa (month, material_code): %d (%s)" % (t, len(dup), _few(dup)))
+    if only_core or only_raw or cells:
+        errs.append("%s lech phep tinh lai doc lap (doi_chieu_ky.ANH_XA): %d khoa chi co o core%s; %d khoa chi co o "
+                    "raw%s; %d o lech%s" % (
+                        t, len(only_core), " (%s)" % _few(only_core, STOCK_KEY_SHOW) if only_core else "",
+                        len(only_raw), " (%s)" % _few(only_raw, STOCK_KEY_SHOW) if only_raw else "",
+                        len(cells), " (%s)" % _few(cells, STOCK_KEY_SHOW) if cells else ""))
+    if unknown:
+        errs.append("%s ma thao tac la (khong co trong doi_chieu_ky.ANH_XA / BO_QUA -> core_75 khong dua vao cot "
+                    "nao): %s"
+                    % (t, "; ".join("%s %s: %d dong, tong %s, ky %s" % (ma, dk.TEN_MA.get(ma, "?"), n, dk.fmt(q),
+                                                                         _few(sorted(set(mos)), 5))
+                                    for ma, (n, q, mos) in sorted(unknown.items()))))
+    if neg_ret:
+        # Chu SP 02/10: giu so MES (giam except_gr), chi ghi lai de nguoi doc so biet
+        log.warning("  %s RETURN (%s) am giu nguyen so MES: %s", t, STOCK_PERIOD_RETURN,
+                    ", ".join("%s %d dong %s" % (mo, n, dk.fmt(q)) for mo, (n, q) in sorted(neg_ret.items())))
+    if units:
+        log.warning("  %s %d (thang, vat tu) ton kho chot nhieu don vi — bang cong chung nhu API: %s", t, len(units),
+                    _few(sorted(units)))
+    gap = sorted("%s:%s" % k for k, v in got.items() if abs(v[2][STOCK_PERIOD_QTY.index("gap_qty")]) > STOCK_QTY_TOL)
+    unknown_start = sorted({k[0] for k, v in got.items() if not v[4]})
+    if gap:
+        log.info("  %s %d o gap_qty khac 0 (ton chot != ton tinh, so MES): %s", t, len(gap), _few(gap))
+    if unknown_start:
+        log.info("  %s ky khong co ton chot thang truoc (month_start_qty = 0, start_known false): %s", t,
+                 ", ".join(unknown_start))
+    if stats is not None:
+        stats.update(stock_period_rows=len(got), stock_period_diff=(len(only_core), len(only_raw), len(cells)),
+                     stock_period_unknown={ma: (n, q) for ma, (n, q, _m) in unknown.items()},
+                     stock_period_neg_return={mo: tuple(v) for mo, v in neg_ret.items()},
+                     stock_period_multi_unit=len(units), stock_period_gap=len(gap),
+                     stock_period_start_unknown=unknown_start)
     return errs
 
 

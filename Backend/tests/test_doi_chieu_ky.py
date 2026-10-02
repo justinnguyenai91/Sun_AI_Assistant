@@ -5,7 +5,8 @@
     G/R (-) giam grToWH; CANCEL RETURN duong (TMS 2024-07) van cong vao exceptGR.
 (2) STOCK MOVE: dong + vao exceptGR, dong - vao exceptGI (ca hai duong), dong 0 khong doi gi.
 (3) ADJUST tach theo dau; DELETED bi bo (mac dinh) — tinh ca DELETED thi lech; SPLIT/MERGE/BLOCK khong vao cot nao;
-    ma la (D026014) vao danh sach `ngoai`, khong doan cot.
+    B09c2a: D026014 PM ALLOCATION (chu SP 02/10: bo) khong vao cot nao, khong la ma la; ma la that (D026099) vao
+    danh sach `ngoai`, khong doan cot.
 (4) Ton: monthStartQty = chot ky truoc, currentQty = cong thuc, closingQty = chot ky nay, gap = chot - tinh.
 (5) Gop vat tu tu nhieu nhan API; dung sai max(0,2%|API|, 1e-6) dung bien; vat tu 0/0 khong dem; ty le theo ma.
 (6) doc_api: chon lan chup moi nhat, thieu trang -> KhongDoiChieu, danh sach = size -> canh bao cat.
@@ -85,14 +86,17 @@ check("tinh ca DELETED thi ra so khac (TMS 05: lech 238 o)", kho_d["J"]["adjustD
       and kho_d["J"]["adjustIncrease"] == 903.0)
 kho, ngoai, cham = dk.ap_anh_xa([dong("K", "D026003", 10.0), dong("K2", "D026003", -10.0),
                                  dong("K", "D026004", 3.0), dong("K", "D026004", -3.0),
-                                 dong("K", "D026005", 0.0, so=99), dong("K", "D026014", -5.0, so=2)])
+                                 dong("K", "D026005", 0.0, so=99), dong("K", "D026014", -5.0, so=2),
+                                 dong("K", "D026099", 7.0, so=3)])
 check("SPLIT / MERGE / BLOCK khong tao vat tu nao", not kho)
 check("SPLIT / MERGE van ghi vat tu cham (de chung minh bang cot nhap/xuat)", cham.get("D026003") == {"K", "K2"}
       and cham.get("D026004") == {"K"} and "D026005" not in cham)
-check("ma la D026014 vao ngoai voi so dong / tong", ngoai == {"D026014": [2, -5.0]})
+check("ma la D026099 vao ngoai voi so dong / tong; D026014 khong (BO_QUA)", ngoai == {"D026099": [3, 7.0]})
+check("B09c2a: D026014 trong BO_QUA (chu SP 02/10 bo), khong cot nao, khong tao vat tu",
+      dk.BO_QUA.get("D026014") == "PM ALLOCATION" and "D026014" not in dk.ANH_XA and not kho)
 check("ANH_XA va BO_QUA khong chung ma", not set(dk.ANH_XA) & set(dk.BO_QUA))
-check("moi ma D026001..D026014 tru D026014 deu duoc xep", set(dk.ANH_XA) | set(dk.BO_QUA)
-      == {"D0260%02d" % i for i in range(1, 14)})
+check("moi ma D026001..D026014 deu duoc xep (B09c2a: ca D026014)", set(dk.ANH_XA) | set(dk.BO_QUA)
+      == {"D0260%02d" % i for i in range(1, 15)})
 
 # ============================================================================ (4) ton
 kho, _, _ = dk.ap_anh_xa([dong("A", "D026001", 50.0), dong("A", "D026002", -20.0)])

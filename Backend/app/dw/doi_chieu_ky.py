@@ -18,6 +18,8 @@ Cach tinh (chu SP 01/10: bao cao ton kho MES tong hop tu chinh bang lich su nay,
     CHOT cua thang (t_stock_closing_report_closing_qty = fact_stock_month thang do), KHONG phai cong thuc; gap =
     closingQty - currentQty. Hai so lech nhau khi ton chot khac ton tinh (vd TMS 07 T66640C nhan o PCNG: +42).
   * API tra theo NHAN -> gop theo material.code. Dung sai giong check_api: max(0,2% |API|, 1e-6).
+  * B09c2a: mes_core.fact_stock_period (core_75) dung bang CASE viet tay; build_core --check tinh lai bang ANH_XA /
+    ap_anh_xa / them_ton / sql_dong cua file nay (hai duong doc lap) -> sua anh xa phai sua CA HAI noi.
 
 DB: raw (moi nhat hoac --raw) va sun_core, deu qua `BEGIN READ ONLY` bang DW_PG_EXEC / DW_PG_USER nhu lenh dw khac.
 --chup: chup_api.chup_one + Budget(4) — MOT tran cho ca lan chay (nhieu thang chung 4 luot), ghi vao thu muc
@@ -63,9 +65,14 @@ ANH_XA = OrderedDict([
 ])
 # Ma da thay trong ky nhung KHONG vao cot nao: BLOCK/RELEASE luon ghi 0; SPLIT / MERGE la cap -/+ giua hai nhan cung
 # vat tu — gop theo vat tu thi bu nhau, xep vao cot nao cung "khop", nen ty le theo vat tu KHONG chung minh duoc (muon
-# chot phai so theo nhan). MERGE chi co o TMS 2024-07. D026014 chua gap -> ngoai.
+# chot phai so theo nhan). MERGE chi co o TMS 2024-07. D026014 PM ALLOCATION: chu SP 02/10 "bo" (0 dong o ca hai nha
+# may toi raw 30/09 - 01/10) -> khong vao cot nao, khong con la ma la.
 CHUA_CHUNG_MINH = ("D026003", "D026004")
-BO_QUA = OrderedDict([("D026003", "SPLIT"), ("D026004", "MERGE"), ("D026005", "BLOCK/RELEASE")])
+BO_QUA = OrderedDict([("D026003", "SPLIT"), ("D026004", "MERGE"), ("D026005", "BLOCK/RELEASE"),
+                      ("D026014", "PM ALLOCATION")])
+# Cot API -> cot cua mes_core.fact_stock_period (B09c2a): cung thu tu voi build_core.STOCK_PERIOD_QTY (--check so
+# theo vi tri) va check_api.STOCK_PERIOD_COLS (K21)
+COT_KHO = OrderedDict(zip(COLS_API, ca.bc.STOCK_PERIOD_QTY))
 TEN_MA = {"D026001": "NORMAL G/R", "D026002": "NORMAL G/I", "D026003": "SPLIT", "D026004": "MERGE",
           "D026005": "BLOCK/RELEASE", "D026006": "ADJUST", "D026007": "GI w/t PO", "D026008": "GR w/t PO",
           "D026009": "STOCK MOVE", "D026010": "CANCEL G/R", "D026011": "CANCEL G/I", "D026012": "RETURN",
