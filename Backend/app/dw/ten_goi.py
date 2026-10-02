@@ -13,8 +13,8 @@ gio tung dong, khong ghi dong tho nao, khong ghi gi vao kho. Tu khoa khop danh m
 ghi vao file trong mkdtemp de lan sau chinh luat xep dung --tu-khoa-file, khong quet raw nua (file do khong commit).
   * go tay (searchKeyword / keyword / search / *Name) khac ma cua nut -> nhom rieng, nguon = go_tay, so_lan_dung = so
     lan go.
-  * chon (materialCode, supplier...) va go tay trung dung ma -> chi la tan suat chon cua nut: xep nut, nguon = chon,
-    so_lan_dung = so lan chon.
+  * chon (materialCode, supplier...), go tay trung dung ma, va go tay trung het ten danh muc DAY DU (> 3 tu hoac co
+    [ ( _ — o chon tu dien) -> chi la tan suat chon cua nut: xep nut, nguon = chon, so_lan_dung = so lan chon.
   * Thu tu trong o (chu SP 02/10): go tay > chat > eval > tan suat chon > tan suat fact. Khop nhieu nut van la mo_ho.
 
 Ten goi SINH THEO LUAT (khong LLM): "CA02" -> "chuyen 2" / "line 2"; ma may -> "may <loai may> so N"; "10101-RA1" ->
@@ -329,6 +329,21 @@ def khoa_cua_nut(n: dict) -> set:
     return {k for k in ks if k}
 
 
+def la_ten_day_du(name) -> bool:
+    """Ten danh muc kieu "do may tu dien": dai hon 3 tu hoac co quy cach ([ ( _)."""
+    s = chuan_hoa(name)
+    return len(s.split()) > 3 or any(c in s for c in "[(_")
+
+
+def trung_danh_muc(k: str, n: dict) -> bool:
+    """Tu khoa (da qua khoa()) trung het ma cua nut, hoac trung het ten day du cua nut -> chi la tan suat chon."""
+    if k == khoa(n.get("code")):
+        return True
+    # cong doan: ten trong danh muc la ma chung D016xxx, ten doc duoc nam o tram (ws_names) — o chon cung tu dien no
+    names = [n.get("name")] + list(n.get("ws_names") or [])
+    return any(k == khoa(x) and la_ten_day_du(x) for x in names)
+
+
 def lap_chi_muc(nodes: list) -> dict:
     """(nha may, loai, khoa) -> [nut]. Dung chung cho sinh_ung_vien va kiem_mo_ho de hai ben cung mot dinh nghia mo ho."""
     index, seen = {}, set()
@@ -376,9 +391,10 @@ def sinh_ung_vien(nodes: list, chat: list, eval_q: list, toan_bo: list = None, t
                 ns = index.get((fac, loai, k))
                 if not ns:
                     continue
-                # Go dung ma (sau chuan hoa) = chon ma bang tay: chi la tan suat, khong cho chu SP biet cach goi moi
+                # Go dung ma (sau chuan hoa) = chon ma bang tay: chi la tan suat, khong cho chu SP biet cach goi moi.
+                # Ten danh muc dai trung het cung vay (vong 5): o chon tu dien, khong ai go tay ca chuoi quy cach
                 c = chon
-                if go and not any(khoa(n.get("code")) == k for n in ns):
+                if go and not any(trung_danh_muc(k, n) for n in ns):
                     nhom((fac, loai, k), kw["hien"])["tu_khoa"] += go
                 else:
                     c += go

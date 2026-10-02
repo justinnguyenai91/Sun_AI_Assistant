@@ -335,6 +335,40 @@ check("khoa_cua_nut bo tu goi", "ra1" in tg.khoa_cua_nut({"factory": "FAC01", "l
 check("khoa ngan khong lay", "2" not in tg.khoa_cua_nut({"factory": "FAC01", "loai": "line", "node_id": 1,
                                                          "code": "CA02", "name": "CASE", "freq": 1}))
 
+# vong 5: go tay trung het ten danh muc DAY DU (> 3 tu hoac co [ ( _) -> chi la tan suat chon
+check("ten day du > 3 tu", tg.la_ten_day_du("CÔNG TY TNHH SX VÀ TM THANH LUÂN"))
+check("ten day du co [", tg.la_ten_day_du("EOLE MOTOR [P42QR]") and tg.la_ten_day_du("A (B)")
+      and tg.la_ten_day_du("S/A BRACKET_STEEL"))
+check("ten ngan khong phai day du", not tg.la_ten_day_du("FRONT FLANGE") and not tg.la_ten_day_du("MOTOR CASE AB"))
+fn = [vt(41, "EOLE BRUSHLESS MOTOR [P42QR NISSAN M2]", 5), vt(42, "CÔNG TY TNHH SX VÀ TM THANH LUÂN", 4),
+      vt(43, "FRONT FLANGE", 3), vt(44, "MAGNET BONDING SHEET", 2)]
+fk = {"DJVN1": {tg.khoa(fn[0]["name"]): K(go=14, chon=1, hien=fn[0]["name"]),
+                tg.khoa(fn[1]["name"]): K(go=5, hien=fn[1]["name"]),
+                "front flange": K(go=9, hien="front flange"),
+                "magnet bonding sheet": K(go=6, hien="magnet bonding sheet"),
+                "eole brushless motor": K(go=3, hien="EOLE BRUSHLESS MOTOR")}}
+gs = tg.sinh_ung_vien(fn, [], [], fn, fk)
+gk = {g["khoa"]: g for g in gs}
+by_id = {n["node_id"]: n for n in fn}
+check("ten day du co [ -> khong go tay", not gk.get(tg.khoa(fn[0]["name"]), {}).get("tu_khoa"))
+check("ten day du co [ -> tan suat chon", by_id[41]["chon"] == 15)
+check("ten day du > 3 tu -> tan suat chon", by_id[42]["chon"] == 5
+      and not gk.get(tg.khoa(fn[1]["name"]), {}).get("tu_khoa"))
+check("ten ngan trung het van la go tay", gk.get("front flange", {}).get("tu_khoa") == 9 and by_id[43]["chon"] == 0)
+check("3 tu khong ngoac van la go tay", gk.get("magnet bonding sheet", {}).get("tu_khoa") == 6)
+check("go mot phan ten dai van la go tay", gk.get("eole brushless motor", {}).get("tu_khoa") == 3
+      or "eole brushless motor" not in {k for (_f, _l, k) in tg.lap_chi_muc(fn)})
+cd5 = {"factory": "FAC01", "loai": "công đoạn", "node_id": 51, "code": "0428", "name": "D016028", "freq": 1,
+       "ws_names": ["Assemble Cass Ass'y and Stator Assy and bolting"]}
+check("cong doan: ten tram day du -> trung danh muc", tg.trung_danh_muc(tg.khoa(cd5["ws_names"][0]), cd5))
+check("cong doan: ten tram ngan khong", not tg.trung_danh_muc("balance machine",
+                                                               dict(cd5, ws_names=["Balance machine"])))
+rows5 = tg.chon_dong(gs, 8)
+check("dong ten day du nguon chon", any(r["node_id"] == 41 and r["nguon"] == "chon" and r["so_lan_dung"] == 15
+                                        for r in rows5))
+check("khong dong go_tay nao la ten day du", not any(r["nguon"] == "go_tay" and tg.la_ten_day_du(r["ten_goi"])
+                                                      for r in rows5))
+
 # NCC noi bo chu SP xac nhan
 for code, name in (("PRTM", "PRESS-TMS"), ("GL01", "G-Line")):
     check("noi bo DJVN %s" % code, tg.la_ncc_noi_bo({"factory": "DJVN1", "code": code, "name": name}))
