@@ -134,6 +134,8 @@ UNIT = [
     ("B09a — kiểm thử độc lập (ranh giới giờ UTC, loại lạ/NULL, go-live DJVN)", ["tests/test_b09a_tester.py"], "docker"),
     ("Biến động tồn kho theo kỳ fact_stock_period (B09c2a) — mã D026, kỳ đầu, gap, đột biến",
      ["tests/test_build_core_stock_period.py"], "docker"),
+    ("B09c2a — kiểm thử độc lập (2 mã sống / mã lạ / hoa-thường / kỳ đầu qua năm 31/12–01/01 / kỳ trùng tháng / sun_reader)",
+     ["tests/test_b09c2a_tester.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
