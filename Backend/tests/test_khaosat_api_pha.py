@@ -6,8 +6,8 @@ B. Docker: container tam sun_test_<hex> (image sun-postgres, KHONG -p, noi IP br
    SQL injection qua job_title / question_id / text / k / token / name; unicode la trong name (emoji, RTL,
    zero-width, surrogate le); NUL trong k / token / question_id; body thieu truong / sai kieu / khong phai JSON;
    request ~1 MB; vong dong giua chung; hai nguoi trung ten; thoi gian 404 token dung dang vs rac; CSV so ban ghi
-   khi text co dau phay / ngoac kep / xuong dong; B50: doi B1 / B2 sau khi da tra loi B3 / B4 (xoa day chuyen,
-   khong dung toi nguoi khac, 422 khong xoa gi, luu lai y het khong xoa gi).
+   khi text co dau phay / ngoac kep / xuong dong; B50: doi B1 / B2 sau khi da tra loi B6 (xoa day chuyen,
+   khong dung toi nguoi khac, 422 khong xoa gi, luu lai y het khong xoa gi; B50c: B2 phai du min(3, so muc B1)).
    finally `docker rm -f -v` dung ten container da tao.
    B49b: factories rac (chu thuong, khoang trang, dau phay, null, dict, trung, NUL, surrogate, 100k) -> 422/413;
    dong vong moi nhat -> link tron lui ve vong con mo.
@@ -98,7 +98,7 @@ check("CSV la: o khong cong thuc giu nguyen",
 check("CSV la: o cong thuc co ' dau", all(_back[i] == "'" + _nasty[i] for i in range(len(_nasty))
                                            if _nasty[i].startswith(api._CONG_THUC)))
 # gia tri la trong kiem_gia_tri khong nem TypeError (-> 500)
-_qn = api.chuan_bi(next(q for q in DATA["questions"] if q["id"] == "D2-DE-TIN"))
+_qn = api.chuan_bi(next(q for q in DATA["questions"] if q["id"] == "D2-YEU-TO-TIN"))
 for _v in ([{"a": 1}], [["x"]], {"a": 1}, [None], 1e308, [1, 1.0]):
     try:
         api.kiem_gia_tri(_qn, _v, set())
@@ -111,7 +111,9 @@ for _v in ([{"a": 1}], [["x"]], {"a": 1}, [None], 1e308, [1, 1.0]):
     check("multi gia tri la %r -> ValueError" % (_v,), _ok)
 # B50: moi kieu v2 nhan gia tri rac -> ValueError (422), khong TypeError (500)
 _RAC = ([{"a": 1}], [["x"]], {"a": 1}, [None], 1e308, -1e308, [1, 1.0], "", None, True, float("nan"), [True])
-for _qid in ("A1-PHUT-NGAY", "A3-THOI-GIAN-1-CAU", "B1-CAU-CAN", "B2-TOP3", "C1-UU-TIEN", "D1-TIN-MES", "D4-GOP-Y"):
+# B50c: them B6 (multi lap), C5 / D3 (multi co exclusive), C9 (show_if) — v3 khong con C1 rank fixed / D1 scale
+for _qid in ("A1-PHUT-NGAY", "A3-THOI-GIAN-1-CAU", "B1-CAU-CAN", "B2-TOP3", "B6-TRA-LOI", "C5-HINH-THUC-NGUON",
+             "C9-LOAI-CANH-BAO", "D3-LO-NGAI", "D4-GOP-Y"):
     _qq = api.chuan_bi(next(q for q in DATA["questions"] if q["id"] == _qid))
     for _v in _RAC:
         if _qid == "D4-GOP-Y" and _v == "":
@@ -233,14 +235,14 @@ for _path in ("/?k=abcSECRET", "/tra-loi?token=SECRETtok", "/danh-muc?k=abcSECRE
 check("T7 BoQueryLog gan tren uvicorn.access",
       any(isinstance(x, api.BoQueryLog) for x in logging.getLogger("uvicorn.access").filters))
 # B50 (§0: v1 hoi IT/MES Admin 6 cau GD, ho cham "Khong can" ca 6): IT/MES Admin duoi Director chi thay IT-01..06,
-# cap Director them GD; 25 man hinh / 376 s moi cap
+# cap Director them GD; 25 man hinh / 394 s moi cap (v3)
 _IT = ["IT-0%d" % i for i in range(1, 7)]
 _GD = ["GD-0%d" % i for i in range(1, 7)]
 for _lv in [x["id"] for x in DATA["meta"]["levels"]]:
     _m = [x["id"] for x in ch.items_for(DATA, "IT/MES Admin", _lv)]
     _cnt = ch.count_for("IT/MES Admin", _lv, PRODUCT, DATA)
-    check("T8 IT/MES Admin/%s: 25 cau / 376 s (%s), B1 %s" % (_lv, _cnt, _m),
-          _cnt == (25, 376) and _m == (_IT + _GD if _lv == "Director" else _IT))
+    check("T8 IT/MES Admin/%s: 25 cau / 394 s (%s), B1 %s" % (_lv, _cnt, _m),
+          _cnt == (25, 394) and _m == (_IT + _GD if _lv == "Director" else _IT))
 # Chuc vu khac (tru Plant Manager — GD la nhom cua chinh ho) KHONG thay GD duoi cap Director
 for _t in [x["id"] for x in DATA["meta"]["job_titles"] if x["id"] != "Plant Manager"]:
     for _lv in ("Staff", "Supervisor", "Manager"):
@@ -402,10 +404,13 @@ def _cases(conn, dsn):
     check("name 1 MB -> 413", moi(name=big).status_code == 413)
     check("k 1 MB -> 413", tl(tok, "A3-THOI-GIAN-1-CAU", "lt1", k=big).status_code == 413)
     check("question_id 1 MB -> 413", tl(tok, big, "rat_can").status_code == 413)
-    check("multi list 100k phan tu -> 413", tl(tok, "D2-DE-TIN", ["nguon"] * 100000).status_code == 413)
+    check("multi list 100k phan tu -> 413", tl(tok, "D2-YEU-TO-TIN", ["link_mes"] * 100000).status_code == 413)
     check("pick_list list 100k -> 413", tl(tok, "B1-CAU-CAN", ["SX-01"] * 100000).status_code == 413)
     check("text 2001 ky tu (duoi 64 KB) -> 422", tl(tok, "D4-GOP-Y", "x" * 2001).status_code == 422)
-    check("multi list 200 phan tu (duoi 64 KB) -> 422", tl(tok, "D2-DE-TIN", ["nguon"] * 200).status_code == 422)
+    check("multi list 200 phan tu (duoi 64 KB) -> 422", tl(tok, "D2-YEU-TO-TIN", ["link_mes"] * 200).status_code
+          == 422)
+    check("B50c exclusive lap 200 lan [khong_can]*200 -> 422 (trung)", tl(tok, "C5-HINH-THUC-NGUON",
+                                                                       ["khong_can"] * 200).status_code == 422)
 
     # body chunked khong Content-Length -> dem byte, van 413
     def _chunks():
@@ -483,47 +488,48 @@ def _cases(conn, dsn):
                                                          r["value_text"] == 'a, "b"\r\nc,\rd""' for r in rec))
     check("CSV API: moi ban ghi du cot", all(None not in r and len(r) == len(db.XUAT_COT) + 2 for r in rec))
 
-    # ---- B50 xoa day chuyen: doi B2 sau khi da tra loi B3/B4 -> muc bi bo khoi top khong duoc o lai
+    # ---- B50 xoa day chuyen: doi B2 sau khi da tra loi B6 -> muc bi bo khoi top khong duoc o lai
     tk = moi(name="Top3").json()["token"]
 
     def bai(t):
         return {(a["question_id"], a["item"]): a["value"]
                 for a in c.get("/tra-loi", params={"k": ka, "token": t}).json()["answers"]}
 
-    def lap(t, qid="B3-TAN-SUAT"):
+    def lap(t, qid="B6-TRA-LOI"):
         return sorted(i for (q, i) in bai(t) if q == qid)
 
     tl(tk, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03", "SX-04", "SX-05"])
     tl(tk, "B2-TOP3", ["SX-01", "SX-02", "SX-03"])
-    check("top: B3 item SX-01 -> 200", tl(tk, "B3-TAN-SUAT", "hang_ngay", item="SX-01").status_code == 200)
+    check("top: B6 item SX-01 -> 200", tl(tk, "B6-TRA-LOI", ["chi_so"], item="SX-01").status_code == 200)
     tl(tk, "B2-TOP3", ["SX-02", "SX-03", "SX-04"])
-    check("top doi: B3 item SX-01 (da bo khoi top) khong con trong bai (con %s)" % lap(tk), "SX-01" not in lap(tk))
-    # doi top giu lai muc cu -> o B3/B4 cua muc do con
-    check("B50 top doi: SX-02 van trong top -> B3/B4 SX-02 con",
-          tl(tk, "B3-TAN-SUAT", "hang_tuan", item="SX-02").status_code == 200 and
-          tl(tk, "B4-PHUT-MOI-LAN", "p1_5", item="SX-02").status_code == 200 and
-          tl(tk, "B2-TOP3", ["SX-02", "SX-05"]).status_code == 200 and lap(tk) == ["SX-02"]
-          and lap(tk, "B4-PHUT-MOI-LAN") == ["SX-02"])
+    check("top doi: B6 item SX-01 (da bo khoi top) khong con trong bai (con %s)" % lap(tk), "SX-01" not in lap(tk))
+    # doi top giu lai muc cu -> o B6 cua muc do con
+    check("B50 top doi: SX-02 van trong top -> B6 SX-02 con",
+          tl(tk, "B6-TRA-LOI", ["bieu_do"], item="SX-02").status_code == 200 and
+          tl(tk, "B2-TOP3", ["SX-02", "SX-05", "SX-01"]).status_code == 200 and lap(tk) == ["SX-02"])
+    # B50c rank.min: B1 co 5 -> B2 phai du 3; 2 muc -> 422 va khong xoa gi
+    r = tl(tk, "B2-TOP3", ["SX-02", "SX-05"])
+    check("B50c B2 2 muc khi B1 co 5 -> 422, B2 / B6 giu (%s)" % r.status_code, r.status_code == 422
+          and bai(tk).get(("B2-TOP3", "")) == ["SX-02", "SX-05", "SX-01"] and lap(tk) == ["SX-02"])
     # luu lai y het -> khong xoa gi (B2 lan B1)
-    check("B50 luu lai B2 y het -> B3 giu",
-          tl(tk, "B2-TOP3", ["SX-02", "SX-05"]).status_code == 200 and lap(tk) == ["SX-02"])
-    check("B50 luu lai B1 y het -> B2, B3 giu",
+    check("B50 luu lai B2 y het -> B6 giu",
+          tl(tk, "B2-TOP3", ["SX-02", "SX-05", "SX-01"]).status_code == 200 and lap(tk) == ["SX-02"])
+    check("B50 luu lai B1 y het -> B2, B6 giu",
           tl(tk, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03", "SX-04", "SX-05"]).status_code == 200
-          and bai(tk).get(("B2-TOP3", "")) == ["SX-02", "SX-05"] and lap(tk) == ["SX-02"])
+          and bai(tk).get(("B2-TOP3", "")) == ["SX-02", "SX-05", "SX-01"] and lap(tk) == ["SX-02"])
     check("B50 B1 doi thu tu, cung tap -> B2 giu",
           tl(tk, "B1-CAU-CAN", ["SX-05", "SX-04", "SX-03", "SX-02", "SX-01"]).status_code == 200
-          and bai(tk).get(("B2-TOP3", "")) == ["SX-02", "SX-05"])
+          and bai(tk).get(("B2-TOP3", "")) == ["SX-02", "SX-05", "SX-01"])
     # doi cua nguoi A khong dung toi nguoi B
     tb = moi(name="Top3-B").json()["token"]
     tl(tb, "B1-CAU-CAN", ["SX-01", "SX-02"])
     tl(tb, "B2-TOP3", ["SX-01", "SX-02"])
-    tl(tb, "B3-TAN-SUAT", "hang_ngay", item="SX-01")
-    tl(tk, "B2-TOP3", ["SX-03"])
-    check("B50 doi B2 cua A khong xoa B3 cua B (B con %s)" % lap(tb), lap(tb) == ["SX-01"])
-    check("B50 A doi con 1 muc khac -> B3/B4 cua A rong (%s)" % lap(tk), lap(tk) == [] and
-          lap(tk, "B4-PHUT-MOI-LAN") == [])
+    tl(tb, "B6-TRA-LOI", ["chi_so"], item="SX-01")
+    tl(tk, "B2-TOP3", ["SX-03", "SX-04", "SX-05"])
+    check("B50 doi B2 cua A khong xoa B6 cua B (B con %s)" % lap(tb), lap(tb) == ["SX-01"])
+    check("B50 A doi sang 3 muc khac -> B6 cua A rong (%s)" % lap(tk), lap(tk) == [])
     # B2 / B1 sai (422) khong duoc xoa gi
-    tl(tb, "B3-TAN-SUAT", "hang_tuan", item="SX-02")
+    tl(tb, "B6-TRA-LOI", ["de_xuat"], item="SX-02")
     r = tl(tb, "B2-TOP3", ["SX-99"])
     check("B50 B2 sai -> 422 va B3 cu giu nguyen (%s, %s)" % (r.status_code, lap(tb)),
           r.status_code == 422 and lap(tb) == ["SX-01", "SX-02"])
@@ -532,13 +538,22 @@ def _cases(conn, dsn):
           r.status_code == 422 and bai(tb).get(("B2-TOP3", "")) == ["SX-01", "SX-02"] and lap(tb) == ["SX-01", "SX-02"])
     # cac cau khac (khong phu thuoc) khong bi xoa khi doi B1 / B2
     tl(tb, "D4-GOP-Y", "giu toi")
-    tl(tb, "C1-UU-TIEN", ["M1"])
+    tl(tb, "C5-HINH-THUC-NGUON", ["khong_can"])
+    tl(tb, "C8-CANH-BAO", "rat_can")
+    tl(tb, "C9-LOAI-CANH-BAO", ["loi_tang"])
     tl(tb, "B1-CAU-CAN", [])
-    check("B50 B1 rong -> B2, B3 xoa; D4, C1 (rank fixed) con",
+    check("B50 B1 rong -> B2, B6 xoa; D4, C5, C9 (show_if, nguon khac) con",
           ("B2-TOP3", "") not in bai(tb) and lap(tb) == [] and ("D4-GOP-Y", "") in bai(tb)
-          and bai(tb).get(("C1-UU-TIEN", "")) == ["M1"])
-    check("B50 B3 item rac (dict / SQLi) -> 422", tl(tk, "B3-TAN-SUAT", "hang_ngay", item="' OR 1=1 --").status_code
+          and bai(tb).get(("C5-HINH-THUC-NGUON", "")) == ["khong_can"]
+          and bai(tb).get(("C9-LOAI-CANH-BAO", "")) == ["loi_tang"])
+    check("B50 B6 item rac (dict / SQLi) -> 422", tl(tk, "B6-TRA-LOI", ["chi_so"], item="' OR 1=1 --").status_code
           == 422)
+    # B50c show_if: C8 gui rac (422) khong xoa C9; C9 item khac "" -> 422; doi C8 sang khong_can -> xoa C9
+    check("B50c C8 rac -> 422, C9 giu", tl(tb, "C8-CANH-BAO", ["rat_can"]).status_code == 422
+          and ("C9-LOAI-CANH-BAO", "") in bai(tb))
+    check("B50c C9 co item -> 422", tl(tb, "C9-LOAI-CANH-BAO", ["loi_tang"], item="x").status_code == 422)
+    check("B50c C8 khong_can -> C9 xoa, C5 / D4 giu", tl(tb, "C8-CANH-BAO", "khong_can").status_code == 200
+          and ("C9-LOAI-CANH-BAO", "") not in bai(tb) and ("C5-HINH-THUC-NGUON", "") in bai(tb))
 
     # ten chi ky tu Hangul/Braille trong -> 422 nhu name rong
     for nm in ["\u3164", "\u3164\u3164\u3164", "\u2800"]:
@@ -557,7 +572,7 @@ def _cases(conn, dsn):
         .replace("@@", "\\ud800")
     r = raw_post("/tra-loi", body)
     check("v2 value dict khoa surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)
-    body = json.dumps({"k": ka, "token": tok, "question_id": "D2-DE-TIN", "item": "", "value": ["@@"]}) \
+    body = json.dumps({"k": ka, "token": tok, "question_id": "D2-YEU-TO-TIN", "item": "", "value": ["@@"]}) \
         .replace("@@", "\\udc00")
     r = raw_post("/tra-loi", body)
     check("v2 value list phan tu surrogate -> 422 (%s)" % r.status_code, r.status_code == 422)

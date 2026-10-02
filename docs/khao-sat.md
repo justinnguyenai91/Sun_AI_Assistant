@@ -86,6 +86,15 @@ docker exec sun_khaosat python -m Khaosat.quan_tri tao-schema
 - **Lưu:** `value_num` = số (number/scale) hoặc `option.value` (choice); danh sách (multi/pick_list/rank) lưu JSON trong `value_text`. Lưu lại B1 / B2 → **xoá dây chuyền** trong cùng giao dịch: B2 có mục không còn trong B1 thì xoá B2 và mọi ô B3/B4; đổi B2 thì xoá ô B3/B4 của mục bị bỏ.
 - **Vòng 1 (v1)** vẫn nằm nguyên trong DB và file xuất; báo cáo đưa các câu v1 vào mục "Không khớp" (không lỗi, không đếm).
 
+## 3b'. Bộ câu v3 (B50c, `docs/khao-sat-v2.md` §12) — thay cho bộ v2 ở trên
+
+- **Mục tiêu:** ngoài "người dùng hỏi gì" (B1/B2), đo "Sun phải trả lời thế nào / cần tính năng gì" theo **13 capability** của ROADMAP 7.10. Mỗi câu có `cap: ["06", ...]`; tên 13 capability nằm ở `meta.capabilities` (chỉ dùng cho báo cáo).
+- **Bộ câu (thứ tự hiển thị):** A1, A3, A4 (nhắc lại ví dụ của A3), A5 · B1, B2 (bắt buộc xếp đủ `min(3, số câu đã giữ)`), B6 "mong Sun trả lời thế nào" (hỏi lại cho từng câu top 3), B5 · C1…C11 (thang 4 mức Rất cần 3 / Cần 2 / Không quan trọng 1 / Không cần 0 cho C1, C2, C3, C8, C10; C4 khi nào xem nguồn 3/2/1/0; C5, C6, C7, C9 chọn nhiều; C11 ngưỡng % đúng) · D2, D5, D3, D4.
+- **Chốt cắt để giữ ≤ 25 màn hình:** bỏ D1-TIN-MES (niềm tin vào MES, ngoài trọng tâm) và C12-TOC-DO (tốc độ đo khi chạy thử); C9 "cảnh báo những gì" chỉ hỏi khi C8 = Rất cần / Cần (`show_if`). Trường hợp xấu nhất (C9 hiện, B2 đủ 3): **25 màn hình, 394 giây** cho mọi vai trò × cấp → màn giới thiệu ghi "khoảng **7 phút**".
+- **Số phút ở giới thiệu:** YAML viết `{phut}`; `/danh-muc` thay bằng số phút làm tròn lên của tổ hợp vai trò × cấp dài nhất (giao diện nhận chữ đã có số). Đổi bộ câu thì số phút tự đổi.
+- **API mới (§12.2):** lựa chọn `exclusive` ("Không cần" ở C5, "Không lo ngại gì" ở D3) phải đứng một mình (sai → 422); B2 thiếu so với `min` → 422; câu `show_if` đang ẩn → 422; lưu lại C8 sang mức làm C9 ẩn → **xoá câu trả lời C9 trong cùng giao dịch**; `/nop` không tính câu đang ẩn vào `thieu`. `/cau-hoi` trả thêm `cap`, `show_if`, `exclusive` (mỗi lựa chọn), `min` (rank).
+- **Câu trả lời v2 trong vòng thử** (A2, A6, B3, B4, C1-UU-TIEN…C6, D1, D2-DE-TIN, C2-DO-CHINH-XAC) → mục "Không khớp" của báo cáo, không lỗi. Không đổi schema DB.
+
 ## 3c. Giới thiệu và nút Gửi (B50b, `docs/khao-sat-v2.md` §10)
 
 - **Màn giới thiệu** lấy từ `meta.intro` trong `Khaosat/cau-hoi.yaml` (chủ SP sửa tay được, vi/en/ko). Cú pháp theo dòng: `## ` = tiêu đề nhỏ, `- ` = gạch đầu dòng, dòng trống = ngắt đoạn, `**…**` = đậm. Mỗi bản **phải có đủ 4 tiêu đề `## `** (Sun là gì / Khảo sát này để làm gì / Cách làm / Dữ liệu dùng thế nào) và `**` chẵn trên từng dòng — thiếu thì container không lên (test `test_khaosat_yaml.py` chặn trước). Bản `ko` vẫn là nháp (`ko_draft: true`).
@@ -131,7 +140,7 @@ Gọi từ chính server (127.0.0.1) để token không đi qua mạng ngoài.
 
 ### Xuất báo cáo vòng (B48)
 
-Biến JSON xuất thành một file Markdown đọc được: số người, bảng vai trò × cấp × nhà máy, **mục 2 "Mốc & chỉ số"** (v2): M0 trung vị / trung bình khối A (toàn bộ và theo vai trò, % "không lấy được"), chi phí hiện tại từng câu nghiệp vụ = B3 × B4 phút/tháng kèm điểm top 3 (hạng 1 = 3, 2 = 2, 3 = 1), ưu tiên M1…M7, chỉ tiêu mốc từ C2/C3 (mức đáp ứng ≥ 80% người, vd "đúng ≥ 95%, ≤ 15 giây"), tiềm năng tiết kiệm Σ(A1 × 22 ngày × C4%), C5, C6, D1…D3; rồi phân bố từng câu, trích dẫn chữ tự do (đã che), câu nghiệp vụ theo từng vai trò kèm trạng thái / cạnh trong `docs/cau-hoi-theo-vai-tro.md`, cạnh xếp theo điểm top 3. Chạy **trên server, ngoài container** (cần `docs/`).
+Biến JSON xuất thành một file Markdown đọc được: số người, bảng vai trò × cấp × nhà máy, **mục 2 "Mốc & chỉ số"** (v3): 2.1 M0 trung vị / trung bình A1, A3, A4, A5 (toàn bộ và theo vai trò, % "không lấy được"); 2.2 câu nghiệp vụ B1 → B2 kèm điểm top 3 (hạng 1 = 3, 2 = 2, 3 = 1); **2.3 Theo capability (ROADMAP 7.10)** — mỗi capability 01–13: các câu đo nó, điểm trung bình thang 4 mức (0–3) và % Rất cần + Cần, % người chọn từng lựa chọn của câu chọn nhiều, xếp hạng theo điểm; **2.4 Expected Answer** — vai trò × câu nghiệp vụ trong top 3 → % lượt chọn từng dạng trả lời ở B6 (tiêu chí eval); 2.5 chỉ tiêu mốc từ C11 (mức đáp ứng ≥ 80% người, vd "đúng ≥ 95%"; C12 nếu YAML có lại); 2.6 D2, D5, D3; rồi phân bố từng câu, trích dẫn chữ tự do (đã che), câu nghiệp vụ theo từng vai trò kèm trạng thái / cạnh trong `docs/cau-hoi-theo-vai-tro.md`, cạnh xếp theo điểm top 3. Chạy **trên server, ngoài container** (cần `docs/`).
 
 Token đi qua **file header** (quyền 600, trong thư mục tạm 700), không nằm trên dòng lệnh (`ps` thấy được) và không nằm trong lịch sử shell:
 
@@ -156,9 +165,9 @@ rm -r -- "$D"      # chỉ xoá đúng thư mục tạm vừa tạo, qua biến
   - **Chiều ngược lại (che thừa, chấp nhận):** chuỗi trùng **đúng họ tên đầy đủ** đã đăng ký thì vẫn bị che dù là câu thường — vd tên `이 지원` và câu "이 지원 요청은…" ở đầu câu; tên "Thanh Toán" và "Thanh Toán" viết hoa đầu câu; tên `정 해진` và "정해진 시간"; tên `나 지원` và "나 지원했어". Ngoài ra **chữ số hoặc `_` dính liền trước họ Hàn** không chặn dạng có dấu tách (biên chỉ xét chữ cái): tên `이 지원` vẫn che "라인3이 지원 안 됨" → "라인3[ten] 안 됨", "LOT_이 지원" → "LOT_[ten]". Đây là che thừa, không làm lọt tên.
   - Che một phần tên / đoán dạng biến thể là nguồn che nhầm ("an toàn", "hoàn thành", "chuyền"…); chấp nhận vì báo cáo chỉ chủ SP đọc và trích dẫn đã ghi vai trò + cấp thay cho tên.
   - Ô vai trò × cấp × nhà máy dưới 3 người được cảnh báo ở đầu file (dễ đoán ra ai).
-- Luật trong file: xếp hạng câu nghiệp vụ = **phút/tháng** ↓ → **điểm top 3** ↓ → số người chọn ở B1 ↓; lựa chọn nhóm tính bằng `value` trong YAML; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối cuối (D). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
+- Luật trong file: xếp hạng câu nghiệp vụ = **điểm top 3** ↓ → số người chọn ở B1 ↓ (v3 bỏ B3 × B4 phút/tháng); thang 4 mức = câu chọn một có `value` đúng 0/1/2/3; lựa chọn nhóm tính bằng `value` trong YAML; người chọn `TMS,DJVN` đếm vào cả hai cột; "bỏ giữa chừng" = đã vào nhưng chưa trả lời câu bắt buộc nào của khối cuối (D). Trạng thái một câu lấy mức nặng nhất trong ô tình trạng (❌ > 🔶 > ✅, vd "✅ TMS · 🔶 DJVN" tính 🔶).
 - Câu không còn trong `cau-hoi.yaml` (gồm mọi câu vòng 1), lựa chọn / mục lạ, số ngoài khoảng, nhà máy lạ → mục "Không khớp" ở cuối file (không bỏ im).
-- Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người v2 + 1 người v1, số liệu mục 2 tính tay, không cần Docker).
+- Kiểm thử: `cd Backend && ../.venv/bin/python tests/test_khaosat_xuat.py` (dữ liệu giả 30 người v3 + 1 người v1 + câu v2 đã bỏ, số liệu mục 2 — capability, Expected Answer — tính tay, không cần Docker).
 
 ## 6. Giới hạn tần suất và reverse proxy (`FORWARDED_ALLOW_IPS`)
 
@@ -177,7 +186,7 @@ Giới hạn `KHAOSAT_RATE_LIMIT` (mặc định 300 request/phút) tính **theo
 ```bash
 cd Backend
 ../.venv/bin/python tests/test_khaosat_trien_khai.py   # compose/Dockerfile/.dockerignore, mount giao diện, log bỏ query, quan_tri trên Postgres tạm
-../.venv/bin/python tests/test_khaosat_yaml.py         # bộ câu v2: in bảng số câu / giây từng vai trò × cấp
+../.venv/bin/python tests/test_khaosat_yaml.py         # bộ câu v3: in bảng số câu / giây từng vai trò × cấp (≤ 25 / ≤ 600)
 ../.venv/bin/python tests/test_khaosat_api.py          # API (Postgres tạm); /nop + 409 + "thieu" chạy cả không Docker (DB giả)
 ../.venv/bin/python tests/test_khaosat_api_pha.py      # API — thử phá, xoá dây chuyền (Postgres tạm)
 ../.venv/bin/python tests/test_khaosat_ui.py           # giao diện (node --test + bản build nếu có)

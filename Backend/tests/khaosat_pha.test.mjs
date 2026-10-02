@@ -3,6 +3,7 @@
 // Mo phong dung trinh tu App.jsx (traLoi -> sauKhiLuu -> locHangDoi -> luu -> themHangDoi / guiHangDoi) voi server
 // gia co luat §9 cua docs/khao-sat-v2.md: rank chi nhan muc nam trong pick_list DA LUU, cau repeat_for chi nhan item
 // nam trong rank DA LUU (nguoc lai 422); luu pick_list / rank -> xoa day chuyen dap an phu thuoc khong con hop le.
+// v3 (§12, cuoi file): serverV3 them exclusive / rank.min / show_if (422 + xoa day chuyen), bao cau bi tu choi truoc khi nop.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as L from '../../Frontend/src/khaosat/logic.js'
@@ -824,4 +825,256 @@ test('pha B50c: chon gioi_thieu hay intro', () => {
   const g = L.gioiThieuTrang({ gioi_thieu: { vi: la } }, 'vi')
   assert.equal(g.cta_nut, '5')
   assert.equal(typeof g.phu_de, 'string')
+})
+
+// ================================================================ v3 (§12): server gia theo hop dong moi
+// POST /tra-loi 422 khi: multi co option exclusive cung lua chon khac; rank thieu so voi min(min, so lua chon);
+// tra loi cau show_if dang an. Luu xong xoa day chuyen: rank ngoai pick_list, repeat_for ngoai rank, cau show_if sai.
+// /nop: thieu khong tinh cau show_if dang an. Khach gia lam dung trinh tu App.traLoi / luu / nop.
+const THANG4 = ['rat_can', 'can', 'khong_quan_trong', 'khong_can'].map((id) => ({ id, label: id }))
+const Q3 = [
+  { id: 'A1-PHUT-NGAY', block: 'A', type: 'number', text: 'A1', min: 0, max: 480 },
+  { id: P, block: 'B', type: 'pick_list', text: 'B1', required: false, items: ['A', 'B', 'C', 'D'].map((x) => ({ id: x, label: 'Câu ' + x })) },
+  { id: R, block: 'B', type: 'rank', text: 'B2', options_from: P, max: 3, min: 3, options: [] },
+  { id: 'B6-TRA-LOI', block: 'B', type: 'multi', text: '“{item}”?', repeat_for: R,
+    options: ['so', 'bieu_do', 'link'].map((id) => ({ id, label: id })) },
+  { id: 'C5-HINH-THUC-NGUON', block: 'C', type: 'multi', text: 'C5',
+    options: [{ id: 'link', label: 'link' }, { id: 'bang', label: 'bang' }, { id: 'khong_can', label: 'Không cần', exclusive: true }] },
+  { id: 'C8-CANH-BAO', block: 'C', type: 'choice', text: 'C8', options: THANG4 },
+  { id: 'C9-LOAI-CANH-BAO', block: 'C', type: 'multi', text: 'C9', options: [{ id: 'dt', label: 'dt' }, { id: 'sl', label: 'sl' }],
+    show_if: { question: 'C8-CANH-BAO', in: ['rat_can', 'can'] } },
+  { id: 'D4-GOP-Y', block: 'D', type: 'text', text: 'D4', required: false },
+]
+const CON3 = L.phuThuoc(Q3)
+const tim3 = (id) => Q3.find((x) => x.id === id)
+
+function serverV3() {
+  const s = { luu: {}, nhan: [], mang: true, submitted_at: null, goiNop: 0 }
+  const dk = (q) => !q.show_if || L.dieuKienDung(q.show_if, s.luu)
+  s.gui = async (b) => {
+    if (!s.mang) return { ok: false, status: 0, loiMang: true }
+    const key = L.khoa(b.question_id, b.item)
+    if (s.submitted_at) return { ok: false, status: 409 }
+    const q = tim3(b.question_id)
+    let hong = !q || !dk(q)
+    if (!hong && q.type === 'multi') {
+      const rieng = q.options.filter((o) => o.exclusive).map((o) => o.id)
+      hong = !Array.isArray(b.value) || !b.value.length || (b.value.length > 1 && b.value.some((x) => rieng.includes(x)))
+    }
+    if (!hong && q.type === 'rank') {
+      const pv = s.luu[L.khoa(P)] || []
+      hong = !Array.isArray(b.value) || !b.value.every((x) => pv.includes(x)) || b.value.length > q.max
+        || b.value.length < Math.max(1, Math.min(q.min, pv.length))
+    }
+    if (!hong && q.repeat_for) hong = !(s.luu[L.khoa(R)] || []).includes(b.item)
+    if (hong) {
+      s.nhan.push('422:' + key)
+      return { ok: false, status: 422 }
+    }
+    s.luu[key] = b.value
+    let doi = true
+    while (doi) {
+      doi = false
+      for (const k of Object.keys(s.luu)) {
+        const [qid, item] = k.split('|')
+        const x = tim3(qid)
+        const pv = s.luu[L.khoa(P)] || []
+        const bo = !dk(x) || (qid === R && !s.luu[k].every((y) => pv.includes(y)))
+          || (x.repeat_for && !(s.luu[L.khoa(R)] || []).includes(item))
+        if (bo) {
+          delete s.luu[k]
+          doi = true
+        }
+      }
+    }
+    s.nhan.push(key)
+    return { ok: true, status: 200 }
+  }
+  s.nop = async () => {
+    s.goiNop++
+    if (!s.submitted_at) s.submitted_at = '2026-10-02T08:00:00+00:00'
+    const thieu = Q3.filter((q) => q.required !== false && !q.repeat_for && q.type !== 'rank' && dk(q)
+      && !(L.khoa(q.id) in s.luu)).map((q) => q.id)
+    return { ok: true, status: 200, data: { submitted_at: s.submitted_at, thieu } }
+  }
+  return s
+}
+
+// Khach gia v3 = App: traLoi (bo tu choi cu cua khoa nay, sauKhiLuu, loc hang doi, luu) + tuChoi nhu state App
+function khach3(store, sv) {
+  const c = { ans: {}, tuChoi: [] }
+  const ghi = (boQua) => { c.tuChoi = L.themTuChoi(c.tuChoi, boQua) }
+  c.traLoi = async (qid, item, value) => {
+    const key = L.khoa(qid, item)
+    c.tuChoi = L.boTuChoi(c.tuChoi, key)
+    const r = L.sauKhiLuu(Q3, c.ans, key, value)
+    c.ans = r.answers
+    if (r.xoa.length) {
+      const xoa = new Set(r.xoa)
+      L.locHangDoi(store, K, (b) => !xoa.has(L.khoa(b.question_id, b.item)))
+    }
+    const body = { token: 't', question_id: qid, item, value }
+    if (L.docHangDoi(store, K).length) {
+      L.themHangDoi(store, K, body, CON3)
+      ghi((await L.guiHangDoi(store, K, sv.gui)).boQua)
+      return
+    }
+    const g = await sv.gui(body)
+    if (!g.ok && L.nenGuiLai(g)) L.themHangDoi(store, K, body, CON3)
+    else if (!g.ok) ghi([{ body, status: g.status }])
+  }
+  c.steps = () => L.moRong(Q3, c.ans)
+  c.nop = (vanGui = false) => L.nopBai(store, K, sv.gui, sv.nop, { tuChoi: L.tuChoiCon(c.tuChoi, c.steps()), vanGui })
+  return c
+}
+
+test('pha v3-1: exclusive — giao dien khong bao gio gui "Khong can" kem lua chon khac; body cu sai -> 422 bi bao truoc khi nop', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  const o = tim3('C5-HINH-THUC-NGUON').options
+  // moi chuoi cham bat ky (3 lua chon, 6 lan cham) -> gia tri giao dien luon duoc server nhan
+  const ids = o.map((x) => x.id)
+  for (let m = 0; m < 3 ** 6; m++) {
+    let v = []
+    for (let i = 0, x = m; i < 6; i++, x = Math.floor(x / 3)) v = L.chonNhieu(o, v, ids[x % 3])
+    if (v.length) assert.equal(L.hopLe(tim3('C5-HINH-THUC-NGUON'), v), true, String(v))
+  }
+  await c.traLoi('C5-HINH-THUC-NGUON', '', L.chonNhieu(o, ['link', 'bang'], 'khong_can'))
+  assert.deepEqual(sv.luu['C5-HINH-THUC-NGUON|'], ['khong_can'])
+  // ban giao dien cu / localStorage sua tay de lai body sai trong hang doi -> 422 khi xa hang doi luc bam Gui
+  L.themHangDoi(st, K, { token: 't', question_id: 'C5-HINH-THUC-NGUON', item: '', value: ['khong_can', 'link'] })
+  const r = await c.nop()
+  assert.deepEqual(r.tuChoi.map((x) => x.key), ['C5-HINH-THUC-NGUON|'])
+  assert.equal(sv.goiNop, 0, 'khong nop im lang khi co cau bi tu choi')
+  c.tuChoi = r.tuChoi
+  // tra loi lai -> het tu choi -> nop duoc
+  await c.traLoi('C5-HINH-THUC-NGUON', '', ['link'])
+  assert.deepEqual(L.tuChoiCon(c.tuChoi, c.steps()), [])
+  assert.equal((await c.nop()).daNop, true)
+})
+
+test('pha v3-2: show_if — C9 tra loi online, mat mang doi C8 sang "khong can" -> C9 bo ca hai phia, 0 lan 422', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  await c.traLoi('C8-CANH-BAO', '', 'rat_can')
+  await c.traLoi('C9-LOAI-CANH-BAO', '', ['dt'])
+  assert.deepEqual(sv.luu['C9-LOAI-CANH-BAO|'], ['dt'])
+  sv.mang = false
+  await c.traLoi('C8-CANH-BAO', '', 'khong_can')
+  assert.ok(!('C9-LOAI-CANH-BAO|' in c.ans))
+  assert.ok(!c.steps().some((s) => s.q.id === 'C9-LOAI-CANH-BAO'), 'C9 roi khoi danh sach buoc')
+  sv.mang = true
+  const r = await L.guiHangDoi(st, K, sv.gui)
+  assert.deepEqual(r.boQua, [])
+  assert.deepEqual(sv.luu, c.ans, 'server xoa day chuyen C9 giong giao dien')
+  assert.ok(!sv.nhan.some((x) => x.startsWith('422')), sv.nhan.join(','))
+})
+
+test('pha v3-3: show_if — mat mang tu dau, C8 -> C9 -> doi C8 (van dung) -> hang doi C8 truoc C9, server nhan het', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  sv.mang = false
+  await c.traLoi('C8-CANH-BAO', '', 'khong_can')
+  await c.traLoi('C8-CANH-BAO', '', 'rat_can')
+  await c.traLoi('C9-LOAI-CANH-BAO', '', ['sl'])
+  await c.traLoi('C8-CANH-BAO', '', 'can')
+  assert.deepEqual(hd(st), ['C8-CANH-BAO|', 'C9-LOAI-CANH-BAO|'])
+  sv.mang = true
+  assert.deepEqual((await L.guiHangDoi(st, K, sv.gui)).boQua, [])
+  assert.deepEqual(sv.luu, c.ans)
+  // C8 -> "khong can" roi lai "can": C9 da bi xoa, phai tra loi lai (buoc C9 trong) — khong tu khoi phuc
+  await c.traLoi('C8-CANH-BAO', '', 'khong_can')
+  await c.traLoi('C8-CANH-BAO', '', 'can')
+  const s9 = c.steps().find((s) => s.q.id === 'C9-LOAI-CANH-BAO')
+  assert.ok(s9 && !L.daTraLoi(s9, c.ans))
+  assert.ok(!('C9-LOAI-CANH-BAO|' in sv.luu))
+  // tra loi cau dang an (body truc tiep) -> 422
+  await c.traLoi('C8-CANH-BAO', '', 'khong_quan_trong')
+  assert.equal((await sv.gui({ token: 't', question_id: 'C9-LOAI-CANH-BAO', item: '', value: ['dt'] })).status, 422)
+})
+
+test('pha v3-4: rank.min — nut Tiep cua giao dien (hopLe) bat dung khi server nhan, moi so cau giu lai 1..4', async () => {
+  const tat = ['A', 'B', 'C', 'D']
+  for (let n = 1; n <= 4; n++) {
+    const sv = serverV3()
+    const giu = tat.slice(0, n)
+    await sv.gui({ token: 't', question_id: P, item: '', value: giu })
+    const ds = L.luaChonRank(Q3, tim3(R), { [L.khoa(P)]: giu })
+    for (let k = 1; k <= n; k++) {
+      const v = giu.slice(0, k)
+      const ui = L.hopLe(tim3(R), v, ds)
+      const r = await sv.gui({ token: 't', question_id: R, item: '', value: v })
+      assert.equal(ui, r.ok, `giu ${n}, xep ${k}: giao dien ${ui} / server ${r.status}`)
+      assert.equal(ui, k >= Math.min(3, n) && k <= 3)
+    }
+  }
+})
+
+test('pha v3-5: /nop thieu khong tinh C9 dang an; giao dien (thieuBatBuoc) khop server', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 10)
+  await c.traLoi(P, '', [])
+  await c.traLoi('C5-HINH-THUC-NGUON', '', ['link'])
+  await c.traLoi('C8-CANH-BAO', '', 'khong_can')
+  assert.deepEqual(L.thieuBatBuoc(c.steps(), c.ans), [])
+  await c.traLoi('C8-CANH-BAO', '', 'rat_can')
+  assert.deepEqual(L.thieuBatBuoc(c.steps(), c.ans).map((x) => x.q.id), ['C9-LOAI-CANH-BAO'])
+  await c.traLoi('C8-CANH-BAO', '', 'khong_quan_trong')
+  const r = await c.nop()
+  assert.deepEqual(r.thieu, [])
+})
+
+test('pha v3-6: Ve man gui — xem lai tu man xac nhan; doi C8 sinh C9 trong thi an nut toi khi tra loi C9', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 10)
+  await c.traLoi(P, '', ['A', 'B', 'C'])
+  await c.traLoi(R, '', ['C', 'A', 'B'])
+  for (const it of ['C', 'A', 'B']) await c.traLoi('B6-TRA-LOI', it, ['so'])
+  await c.traLoi('C5-HINH-THUC-NGUON', '', ['khong_can'])
+  await c.traLoi('C8-CANH-BAO', '', 'khong_can')
+  await c.traLoi('D4-GOP-Y', '', '')
+  let steps = c.steps()
+  assert.equal(L.cauChuaTraLoi(steps, c.ans), steps.length, 'xong -> man xac nhan')
+  const xemLai = true
+  // moi cau khi xem lai deu co nut tat
+  for (let i = 0; i < steps.length; i++) assert.ok(L.coNutVeGui(xemLai, steps, c.ans))
+  // doi C8 -> C9 hien, chua tra loi -> khong tat duoc (phai di tiep)
+  await c.traLoi('C8-CANH-BAO', '', 'can')
+  steps = c.steps()
+  assert.ok(!L.coNutVeGui(xemLai, steps, c.ans))
+  await c.traLoi('C9-LOAI-CANH-BAO', '', ['dt'])
+  assert.ok(L.coNutVeGui(xemLai, c.steps(), c.ans))
+  // doi B2 sang muc moi -> B6 cua muc moi trong -> an nut
+  await c.traLoi(R, '', ['C', 'A', 'B'].reverse())
+  assert.ok(L.coNutVeGui(xemLai, c.steps(), c.ans), 'cung tap muc, doi thu tu -> B6 giu nguyen')
+  await c.traLoi(P, '', ['A', 'B', 'C', 'D'])
+  await c.traLoi(R, '', ['D', 'A', 'B'])
+  assert.ok(!L.coNutVeGui(xemLai, c.steps(), c.ans))
+  assert.deepEqual(sv.luu, c.ans)
+})
+
+test('pha v3-7: hang doi co cau bi tu choi luc bam Gui (mat mang truoc do) -> bao dung cau, khong nop; "Van gui" moi nop', async () => {
+  const st = boNho(), sv = serverV3()
+  const c = khach3(st, sv)
+  await c.traLoi('A1-PHUT-NGAY', '', 10)
+  await c.traLoi('C8-CANH-BAO', '', 'rat_can')
+  sv.mang = false
+  await c.traLoi('C9-LOAI-CANH-BAO', '', ['dt'])
+  await c.traLoi('D4-GOP-Y', '', 'ok')
+  sv.mang = true
+  // tab khac doi C8 -> "khong can" (server xoa C9, C9 dang an): hang doi tab nay gui C9 -> 422
+  await sv.gui({ token: 't', question_id: 'C8-CANH-BAO', item: '', value: 'khong_can' })
+  const r = await c.nop()
+  assert.deepEqual(r.tuChoi.map((x) => x.key), ['C9-LOAI-CANH-BAO|'])
+  assert.equal(sv.goiNop, 0)
+  assert.equal(sv.luu['D4-GOP-Y|'], 'ok', 'cau con lai van gui')
+  c.tuChoi = r.tuChoi
+  // giao dien van tuong C8 = rat_can (chua tai lai) -> C9 con buoc -> bao; nguoi dung bam "Van gui"
+  assert.equal(L.tuChoiCon(c.tuChoi, c.steps()).length, 1)
+  assert.deepEqual((await c.nop()).tuChoi.length, 1, 'bam Gui lan nua van chan')
+  const r2 = await c.nop(true)
+  assert.equal(r2.daNop, true)
+  assert.equal(sv.goiNop, 1)
 })

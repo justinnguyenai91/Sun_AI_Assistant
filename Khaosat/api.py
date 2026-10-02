@@ -32,6 +32,9 @@ B50 (v2): moi lan luu la MOT giao dich (db.giao_dich, khoa bai): doc cau nguon -
   luu lai rank R -> o repeat_for cua R co item khong con trong R bi xoa. Loi o bat ky buoc nao -> khong doi gi.
 B50b: POST /nop khoa bai (respondent.submitted_at). Giao dich luu kiem lai submitted_at SAU khi khoa dong respondent
   -> /nop chen giua khong lot mot cau luu vao bai da nop.
+B50c (bo cau v3, §12): lua chon exclusive phai dung mot minh; rank.min; cau show_if dang an -> 422; luu lai cau nguon
+  show_if lam dieu kien sai -> xoa cau an (va cau an theo no) trong cung giao dich; /nop bo cau dang an khoi "thieu";
+  "{phut}" trong intro / gioi_thieu cua /danh-muc thay bang ch.so_phut (to hop vai tro x cap dai nhat, lam tron len).
 
 --- Mau cho giao dien (hop dong §9 + §10.2 docs/khao-sat-v2.md) -------------------------------------------------
 GET /health -> {"ok": true, "version": 2}
@@ -58,26 +61,35 @@ GET /danh-muc[?k=<link_key>]   (man 1 — can vong mo nhu moi duong khac, co gio
                             "cta_tieu_de": "...", "cta_chu": "...", "cta_nut": "Bắt đầu khảo sát"},
                      "en": {...}, "ko": {...}}
                       (§11.2: khong co ko_draft; YAML khong co meta.gioi_thieu -> null, giao dien ve "intro")
+                      (B50c: "{phut}" trong YAML da duoc thay bang so phut, vd "khoảng **7 phút**" — ca intro)
       "job_titles": [{"id": "Line Leader", "vi": "Tổ trưởng chuyền", "en": "...", "ko": "..."}, ...],
       "levels": [...], "factories": [...]}            (cung dang, du ca 3 ngon ngu: doi ngon ngu khong goi lai)
 
 GET /cau-hoi?[k=<link_key>&]job_title=Line%20Leader&level=Staff&lang=vi[&product=chat_ai]   (thieu product ->
   product_default; san pham khong mo -> 422)
-  -> {"product": "chat_ai", "lang": "vi", "so_cau": 25, "so_giay": 376,
+  -> {"product": "chat_ai", "lang": "vi", "so_cau": 25, "so_giay": 394,
       "blocks": [{"id": "A", "label": "Hiện trạng"}, {"id": "B", ...}, {"id": "C", ...}, {"id": "D", ...}],
       "questions": [   moi cau DU khoa: id, block, type, text, hint, options, items, unit, min, max, step,
-                       min_label, max_label, options_from, repeat_for, required (khoa khong dung = null / [])
+                       min_label, max_label, options_from, repeat_for, required, cap, show_if
+                       (khoa khong dung = null / [])
+        B50c: "cap": ["06", "08"] (ma capability ROADMAP 7.10, co the []);
+              "show_if": null | {"question": "C8-CANH-BAO", "in": ["rat_can", "can"]} (an khi cau nguon chua tra loi
+              hoac lua chon ngoai "in");
+              moi option co "exclusive": true/false; rank co "min" (null = 1; hop le khi so muc da chon
+              >= min(min, so lua chon dang co)). so_cau / so_giay tinh cau show_if nhu luon hien (xau nhat).
         {"id": "A1-PHUT-NGAY", "block": "A", "type": "number", "text": "... **mỗi ngày làm việc** ...",
          "unit": "phút", "min": 0, "max": 480, "step": 5, "required": true, ...},
         {"id": "A3-THOI-GIAN-1-CAU", "type": "choice",
          "options": [{"id": "lt1", "label": "Dưới 1 phút", "value": 0.5, "note": null}, ...], ...},
         {"id": "B1-CAU-CAN", "type": "pick_list", "items": [{"id": "SX-01", "label": "..."}, ...],
          "required": false, ...},                      (items: nhom cua vai tro + GD neu cap Director)
-        {"id": "B2-TOP3", "type": "rank", "options_from": "B1-CAU-CAN", "max": 3, "options": [], ...},
-        {"id": "B3-TAN-SUAT", "type": "choice", "text": "“{item}” — ...", "repeat_for": "B2-TOP3", ...},
-        {"id": "C1-UU-TIEN", "type": "rank", "options_from": "fixed", "max": 3,
-         "options": [{"id": "M1", "label": "...", "value": null, "note": "Giai đoạn 1 — đang làm"}, ...]},
-        {"id": "D1-TIN-MES", "type": "scale", "min": 1, "max": 5, "min_label": "...", "max_label": "..."}, ...]}
+        {"id": "B2-TOP3", "type": "rank", "options_from": "B1-CAU-CAN", "min": 3, "max": 3, "options": [], ...},
+        {"id": "B6-TRA-LOI", "type": "multi", "text": "“{item}” — ...", "repeat_for": "B2-TOP3",
+         "cap": ["06", "08", "10"], ...},
+        {"id": "C5-HINH-THUC-NGUON", "type": "multi", "options": [..., {"id": "khong_can", "label": "Không cần",
+         "value": null, "note": null, "exclusive": true}], ...},
+        {"id": "C9-LOAI-CANH-BAO", "type": "multi", "show_if": {"question": "C8-CANH-BAO", "in": ["rat_can", "can"]},
+         ...}, ...]}
   Thu tu = thu tu hien thi (khoi theo meta.blocks, trong khoi theo YAML). so_cau / so_giay dem cau repeat_for
   `max` lan cua cau rank nguon (dung cho "con ~N phut"). "max" cua rank = so muc duoc xep; cua number/scale = gia
   tri lon nhat.
@@ -98,6 +110,8 @@ POST /tra-loi  {"token": "...", "question_id": "<id>", "item": "", "value": <gia
     pick_list  ["SX-01", ...] (0..n muc trong items cua nguoi do) -> value_text JSON
     rank       1..max id khong trung, thuoc options (fixed) hoac thuoc cau tra loi DA LUU cua cau options_from
     text       chuoi <= 2000 ky tu ("" duoc neu required: false); email / SDT bi che khi luu
+    B50c: multi co lua chon exclusive -> lua chon do phai la phan tu duy nhat; rank thieu so voi min -> 422;
+          cau show_if dang an -> 422; luu lai cau nguon lam dieu kien sai -> xoa cau an cung giao dich.
   item: "" voi moi cau, TRU cau repeat_for: item = mot muc trong cau tra loi DA LUU cua cau rank nguon.
   Gui lai cung (token, question_id, item) = ghi de, van mot dong (autosave).
   -> {"ok": true, "question_id": "...", "item": "", "answered_at": "2026-09-28T05:00:00+00:00"}
@@ -108,7 +122,7 @@ POST /nop  {"token": "..."}   (B50b; k gui kem thi bo qua)
   Goi lai khi da nop -> 200, submitted_at CU (khong doi). Token la -> 404; vong da dong -> 403.
   Thieu cau bat buoc van nop duoc; "thieu" = id cau bat buoc chua co dap an theo thu tu hien thi ([] khi du):
   khong tinh required: false, rank lay muc tu pick_list khi nguon rong, repeat_for khi rank nguon rong;
-  repeat_for co trong "thieu" khi CO MOT muc da xep chua tra loi.
+  repeat_for co trong "thieu" khi CO MOT muc da xep chua tra loi. B50c: khong tinh cau show_if dang an.
 
 GET /tra-loi?token=...  (chi bai cua chinh token do; k gui kem thi bo qua)
   -> {"name": "...", "job_title": "...", "level": "...", "factories": ["TMS", "DJVN"], "factory": "TMS,DJVN",
@@ -329,9 +343,12 @@ def tao_csv(rows, cot):
 
 
 def chuan_bi(q):
-    """Ban sao cau YAML kem "_opts" = {id lua chon: value} (choice / multi / rank fixed) de kiem nhanh."""
+    """Ban sao cau YAML kem "_opts" = {id lua chon: value} (choice / multi / rank fixed) va "_excl" = id lua chon
+    exclusive (B50c) de kiem nhanh."""
     q2 = dict(q)
     q2["_opts"] = {o["id"]: o.get("value") for o in q.get("options") or [] if isinstance(o, dict) and "id" in o}
+    q2["_excl"] = {o["id"] for o in q.get("options") or [] if isinstance(o, dict) and "id" in o
+                   and o.get("exclusive") is True}
     return q2
 
 
@@ -360,6 +377,14 @@ def _ds_id(value, ten, toi_da=None, toi_thieu=1):
     return value
 
 
+def _doc_quyen(q, value):
+    """B50c: lua chon exclusive ("Khong can", "Khong lo ngai gi") phai dung mot minh — cung luc "Khong lo ngai gi" va
+    "Sai so" la cau tra loi mau thuan, bao cao khong dem duoc."""
+    ex = [v for v in value if v in (q.get("_excl") or ())]
+    if ex and len(value) > 1:
+        raise ValueError("lua chon %s chi duoc chon mot minh" % ex[0])
+
+
 def kiem_gia_tri(q, value, cho_phep=frozenset()):
     """(value_num, value_text) de luu, hoac ValueError -> 422. q: tu chuan_bi(). cho_phep: id duoc chon cua pick_list
     (muc cua vai tro) hoac cua rank lay muc tu pick_list (cau tra loi da luu cua cau nguon)."""
@@ -382,6 +407,7 @@ def kiem_gia_tri(q, value, cho_phep=frozenset()):
         la = [v for v in value if v not in opts]
         if la:
             raise ValueError("lua chon la: %s" % la)
+        _doc_quyen(q, value)
         return None, db.list_text(value)
     if t == "pick_list":
         # duoc bo trong: nguoi do khong phai tra loi cau nao trong danh sach
@@ -389,6 +415,7 @@ def kiem_gia_tri(q, value, cho_phep=frozenset()):
         la = [v for v in value if v not in cho_phep]
         if la:
             raise ValueError("pick_list co muc khong thuoc vai tro nay: %s" % la)
+        _doc_quyen(q, value)
         return None, db.list_text(value)
     if t == "rank":
         _ds_id(value, "rank", toi_da=q.get("max"))
@@ -396,6 +423,10 @@ def kiem_gia_tri(q, value, cho_phep=frozenset()):
         la = [v for v in value if v not in hop]
         if la:
             raise ValueError("rank co muc khong duoc chon: %s" % la)
+        # B50c rank.min: B1 giu 2 cau thi chi bat xep 2 (min(min, so lua chon dang co)) — khong bat nguoi do chon them
+        mn = q.get("min")
+        if isinstance(mn, int) and not isinstance(mn, bool) and len(value) < min(mn, len(hop)):
+            raise ValueError("rank can xep it nhat %d muc" % min(mn, len(hop)))
         return None, db.list_text(value)
     if t == "text":
         if not isinstance(value, str):
@@ -455,7 +486,14 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
         for k in ("options_from", "repeat_for"):
             if q.get(k) in qmap:
                 phu_thuoc.setdefault(q[k], []).append(q["id"])
+    # B50c: cau an theo dieu kien cua moi cau nguon (show_if.question -> [id cau an])
+    an_theo = {}
+    for q in data["questions"]:
+        if isinstance(q.get("show_if"), dict):
+            an_theo.setdefault(q["show_if"]["question"], []).append(q["id"])
     blocks = [b for b in meta["blocks"]]
+    # {phut} o man gioi thieu: so phut cua to hop dai nhat (validate da chan bo cau > 600 s)
+    phut = ch.so_phut(data)
     rl = _rate(rate_limit)
 
     app = FastAPI(title="Sun khao sat", docs_url=None, redoc_url=None, openapi_url=None)
@@ -544,11 +582,26 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                     db.xoa(conn, rid, [did])
                     _day_chuyen(conn, rid, d, [])
 
+    def _chon(q, value_text):
+        """List id lua chon DA LUU cua cau nguon show_if (choice: [id]; multi: list; chua tra loi: [])."""
+        if not value_text:
+            return []
+        return db.doc_list(value_text) if q.get("type") == "multi" else [value_text]
+
+    def _day_chuyen_an(conn, rid, qid, value_text):
+        """B50c: sau khi luu cau nguon qid (value_text moi; None = cau nguon vua bi xoa): cau show_if theo qid ma dieu
+        kien thanh sai -> xoa, va lan tiep cac cau an theo chinh no (chuoi C8 -> C9 -> ...). Cung giao dich voi luu."""
+        for did in an_theo.get(qid, []):
+            if not ch.show_if_dung(qmap[did], _chon(qmap[qid], value_text)):
+                db.xoa(conn, rid, [did])
+                _day_chuyen_an(conn, rid, did, None)
+
     def _thieu(conn, p):
         """Id cau BAT BUOC chua co dap an cua bai p, theo thu tu hien thi (man xac nhan gui liet ke / nhay toi).
         Khong tinh la thieu (bo qua hop le, giao dien cung khong hoi):
           rank lay muc tu pick_list ma nguon chua luu / luu rong (khong co gi de xep);
-          repeat_for ma cau rank nguon chua co muc nao; con co muc thi thieu khi CO MOT muc chua tra loi.
+          repeat_for ma cau rank nguon chua co muc nao; con co muc thi thieu khi CO MOT muc chua tra loi;
+          cau show_if dang an (cau nguon chua tra loi hoac lua chon ngoai show_if.in — B50c).
         required: false khong tinh."""
         ans = db.bai_cua(conn, p["id"])
         co = {(a["question_id"], a["item"]) for a in ans}
@@ -559,6 +612,9 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
         out = []
         for q in ch.danh_sach(data, p["job_title"], p["level"], p["product"], "vi"):
             if not q["required"]:
+                continue
+            si = q.get("show_if")
+            if si and not ch.show_if_dung(q, _chon(qmap.get(si["question"]) or {}, gia.get((si["question"], "")))):
                 continue
             rf = q.get("repeat_for")
             if rf:
@@ -609,8 +665,9 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                      "products": [dict(x, active=True) for x in _nhan3(p for p in meta["products"]
                                                                         if p["id"] in products)],
                      "product_default": pdef,
-                     "intro": {lang: meta["intro"].get(lang) for lang in ch.LANGS},
-                     "gioi_thieu": ch.gioi_thieu(data)}
+                     # B50c: "{phut}" thay ngay o day — giao dien nhan chu da co so, khong phai tinh lai
+                     "intro": ch.thay_phut({lang: meta["intro"].get(lang) for lang in ch.LANGS}, phut),
+                     "gioi_thieu": ch.thay_phut(ch.gioi_thieu(data), phut)}
 
     @app.get("/danh-muc")
     @lim.limit(rl)
@@ -683,6 +740,13 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                          "item khong nam trong cac muc da xep o %s" % rf)
                 else:
                     _can(body.item == "", "cau nay khong co item")
+                si = q.get("show_if")
+                if si:
+                    # B50c: cau dang an (nguon chua tra loi / lua chon ngoai `in`) khong nhan dap an — doc nguon SAU
+                    # khi khoa: hai request doi C8 va luu C9 song song khong lot C9 vao bai co C8 = Khong can
+                    nguon = db.lay(conn, p["id"], si["question"])
+                    _can(ch.show_if_dung(q, _chon(qmap[si["question"]], (nguon or {}).get("value_text"))),
+                         "cau dang an (show_if %s)" % si["question"])
                 cho_phep = set()
                 if t == "pick_list":
                     cho_phep = {x["id"] for x in ch.items_for(data, p["job_title"], p["level"])}
@@ -697,6 +761,8 @@ def tao_app(data=None, dsn=None, rate_limit=None, dist=None):
                 at = db.luu(conn, p["id"], q["id"], body.item, num, text)
                 if t in ("pick_list", "rank"):
                     _day_chuyen(conn, p["id"], q, body.value)
+                if q["id"] in an_theo:
+                    _day_chuyen_an(conn, p["id"], q["id"], text)
             return {"ok": True, "question_id": q["id"], "item": body.item, "answered_at": at.isoformat()}
         finally:
             conn.close()

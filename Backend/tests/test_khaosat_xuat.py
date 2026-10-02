@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
-"""B48 / B50 — bao cao vong khao sat Khaosat/bao_cao.py (tu /xuat.json -> Markdown), bo cau v2.
+"""B48 / B50 / B50c — bao cao vong khao sat Khaosat/bao_cao.py (tu /xuat.json -> Markdown), bo cau v3.
 
 1. doc_tu_file(): 70 ma khop cau_hoi.codes_from_doc(); canh / trang thai mot so dong kho (SX-05 hai trang thai,
    GD-06 khoang "N1–N3", KO-05 khong canh).
-2. Du lieu gia 30 nguoi v2 (rng co dinh, khong DB) + 1 nguoi tra loi kieu v1 (K2-/K1-/K4-): co nguoi chon
-   "TMS,DJVN", nguoi vao roi bo (0 cau / chua toi khoi D), cau khong con trong YAML, lua chon la, B3 hoi lai muc la,
+2. Du lieu gia 30 nguoi v3 (rng co dinh, khong DB) + 1 nguoi tra loi kieu v1 (K2-/K1-/K4-) + cau v2 da bo (B3, C2,
+   D1...): co nguoi chon "TMS,DJVN", nguoi vao roi bo (0 cau / chua toi khoi D), lua chon la, B6 hoi lai muc la,
    so ngoai khoang, nha may la -> tao_bao_cao khong loi, dem dung, cac muc co mat, cau v1 vao "khong khop".
 3. Khong lot HO TEN DAY DU: tu go vao o chu (co/khong dau, chu thuong, viet lien, dinh so, ten Han) -> [ten];
    gioi han chap nhan B48 vong 3: go rieng ten goi / mot phan ten khong che;
    email / SDT che; trich dan chi vai tro + cap.
-4. Muc 2 "Moc & chi so" tinh tay tren 4 nguoi: M0 trung vi / trung binh, phut/thang B3 x B4, diem 3/2/1, chi tieu
-   C2/C3 >= 80% nguoi, tiem nang A1 x 22 x C4, C5, C6, D1..D3; canh xep theo diem top 3.
+4. Muc 2 "Moc & chi so" tinh tay tren 4 nguoi: M0 trung vi / trung binh, diem top 3 (3/2/1), THEO CAPABILITY (diem
+   TB thang 4 muc, % Rat can + Can, xep hang, % nguoi chon cau multi — B6 chi tinh muc trong top cua chinh nguoi do),
+   EXPECTED ANSWER (vai tro x cau top 3 -> % luot chon dang tra loi), chi tieu C11 >= 80% nguoi, D2 / D5 / D3;
+   canh xep theo diem top 3.
 5. CLI: ten file theo round_name / vong-<id>; ghi vao thu muc mkdtemp (xoa bang dung bien).
 6. .gitignore / .dockerignore co Khaosat/ket-qua/.
 8. B50b: dong "Da nop: n / Chua nop: m" o dau (file cu khong cot submitted_at -> "khong ro"); muc 2 tinh tren moi
@@ -19,6 +21,7 @@
 Khong Docker, khong mang. Chay: python tests/test_khaosat_xuat.py (tu thu muc Backend).
 """
 import contextlib
+import copy
 import io
 import json
 import os
@@ -75,7 +78,7 @@ HO = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Vũ"]
 DEM = ["Văn", "Thị", "Minh", "Đức", "Thu"]
 TEN = ["Hùng", "Lan", "Tuấn", "Hương", "Dũng", "Quỳnh", "Phong", "Ngọc"]
 QS = {q["id"]: q for q in DATA["questions"]}
-MOC = [o["id"] for o in QS["C1-UU-TIEN"]["options"]]
+T4 = ["rat_can", "can", "khong_quan_trong", "khong_can"]
 
 
 def _val(qid, oid):
@@ -83,8 +86,8 @@ def _val(qid, oid):
 
 
 def gia(so=30, seed=50):
-    """Du lieu dung dang /xuat.json v2: choice -> value_text = id, value_num = option.value (nhu API luu);
-    number / scale -> value_num; multi / pick_list / rank -> value_text JSON."""
+    """Du lieu dung dang /xuat.json, bo cau v3: choice -> value_text = id, value_num = option.value (nhu API luu);
+    number -> value_num; multi / pick_list / rank -> value_text JSON (B6 lap theo item = ma cau nghiep vu)."""
     rng = random.Random(seed)
     rows = []
     names = []
@@ -108,38 +111,40 @@ def gia(so=30, seed=50):
         def chon(qid, oid, item=""):
             them(qid, _val(qid, oid), oid, item)
 
-        def ds(qid, lst):
-            them(qid, None, json.dumps(lst, ensure_ascii=False))
+        def ds(qid, lst, item=""):
+            them(qid, None, json.dumps(lst, ensure_ascii=False), item)
 
         if i in (3, 17):  # vao roi di, khong cau nao
             rows.append(dict(base, question_id=None, item=None, value_num=None, value_text=None, answered_at=None))
             continue
         them("A1-PHUT-NGAY", rng.choice([10, 30, 45, 60, 120]))
-        them("A2-LAN-TUAN", rng.choice([5, 10, 20]))
         chon("A3-THOI-GIAN-1-CAU", rng.choice(["p1_5", "p5_15", "p15_30", "khong_lay_duoc"]))
         them("A4-MAN-HINH", rng.choice([2, 3, 5]))
         chon("A5-LECH-SO", rng.choice(["n0", "n1_2", "n3_5"]))
-        chon("A6-CHAM-QUYET-DINH", rng.choice(["n0", "n1_2", "gt10"]))
         muc = [x["id"] for x in ch.items_for(DATA, t, lv)]
         b1 = rng.sample(muc, min(len(muc), rng.choice([3, 4, 6])))
         ds("B1-CAU-CAN", b1)
         top = b1[:3]
         ds("B2-TOP3", top)
         for x in top:
-            chon("B3-TAN-SUAT", rng.choice(["hang_ngay", "tuan_2_3", "hang_tuan"]), x)
-            chon("B4-PHUT-MOI-LAN", rng.choice(["p1_5", "p5_15", "khong_lay_duoc"]), x)
+            ds("B6-TRA-LOI", rng.sample(["chi_so", "nguyen_nhan", "bieu_do", "link_mes", "de_xuat"], 2), x)
         them("B5-THEM", None, "Em là %s, cần xem tồn kho nhanh. Gọi 0912 345 678 hoặc a.b@dongjin.vn" % name
              if i == 1 else "")
         if i in (5, 22):  # bo giua chung: xong A, B roi thoi
             continue
-        ds("C1-UU-TIEN", rng.sample(MOC, 3))
-        chon("C2-DO-CHINH-XAC", rng.choice(["p90", "p95", "p99"]))
-        chon("C3-TOC-DO", rng.choice(["s15", "s30", "s60"]))
-        chon("C4-GIAM-THOI-GIAN", rng.choice(["p25", "p50"]))
-        them("C5-LAN-DUNG", rng.choice([5, 10, 20]))
-        chon("C6-THU-NGHIEM", rng.choice(["co_ngay", "sau_demo", "chua"]))
-        them("D1-TIN-MES", rng.choice([2, 3, 4]))
-        ds("D2-DE-TIN", ["nguon", "bang_so"])
+        for qid in ("C1-HOI-TIEP", "C2-XUYEN-MIEN", "C3-TRUY-XUAT", "C10-CA-NHAN"):
+            chon(qid, rng.choice(T4))
+        chon("C4-NGUON", rng.choice(["luon_luon", "thuong_xuyen", "khi_quan_trong"]))
+        ds("C5-HINH-THUC-NGUON", rng.choice([["khong_can"], ["link_mes", "bang_chi_tiet"]]))
+        ds("C6-THOI-GIAN", ["hom_nay", "ca_truoc"])
+        ds("C7-SAU-PHAN-TICH", ["nguyen_nhan", "de_xuat"])
+        c8 = rng.choice(T4)
+        chon("C8-CANH-BAO", c8)
+        if c8 in ("rat_can", "can"):
+            ds("C9-LOAI-CANH-BAO", ["loi_tang"])
+        chon("C11-DO-CHINH-XAC", rng.choice(["p90", "p95", "p99"]))
+        ds("D2-YEU-TO-TIN", ["du_lieu_nguon", "cach_tinh"])
+        chon("D5-NGUYEN-NHAN", rng.choice(T4[:2]))
         ds("D3-LO-NGAI", ["sai_so"])
         gy = {0: "Tôi tên %s, mong Sun trả lời đúng số." % name,
               4: "Ý kiến của %s: an toàn là trên hết, thị trường ổn." % name.split()[-1],
@@ -162,7 +167,11 @@ ROWS.append(dict([r for r in ROWS if r["respondent_id"] == 106][0], question_id=
 _r0 = [r for r in ROWS if r["respondent_id"] == 107][0]
 ROWS.append(dict(_r0, question_id="A9-KHONG-CO", item="", value_num=None, value_text="x"))     # cau khong con
 ROWS.append(dict(_r0, question_id="A5-LECH-SO", item="", value_num=None, value_text="ca_ngay"))  # lua chon la
-ROWS.append(dict(_r0, question_id="B3-TAN-SUAT", item="ZZ-01", value_num=22, value_text="hang_ngay"))  # muc la
+ROWS.append(dict(_r0, question_id="B6-TRA-LOI", item="ZZ-01", value_num=None, value_text='["chi_so"]'))  # muc la
+# cau v2 da bo o v3 (vong thu) -> "Khong khop", khong loi
+for _qid, _vn, _vt, _it in (("C2-DO-CHINH-XAC", 95, "p95", ""), ("B3-TAN-SUAT", 22, "hang_ngay", "SX-01"),
+                            ("D1-TIN-MES", 4, None, ""), ("C1-UU-TIEN", None, '["M1","M2"]', "")):
+    ROWS.append(dict(_r0, question_id=_qid, item=_it, value_num=_vn, value_text=_vt))
 ROWS.append(dict(_r0, question_id="A1-PHUT-NGAY", item="", value_num=9999, value_text=None))  # ngoai [0, 480]
 for r in ROWS:
     if r["respondent_id"] == 108:
@@ -196,11 +205,13 @@ check("bo giua chung 5 (2 khong cau + 2 chua toi khoi D + 1 chi co cau v1)", "S�
       and "trong đó 2 người chưa trả lời câu nào, 1 người chỉ có câu không còn trong YAML" in MD)
 # nguoi v1 khong co cot product (file xuat truoc B50) -> tinh la chat_ai (mac dinh cua cot moi)
 check("dong san pham", "sản phẩm: chat_ai (31 người)" in MD and "YAML v2" in MD)
-check("luat xep hang o dau file", "**phút/tháng** (B3 lần/tháng × B4 phút/lần) giảm dần" in MD)
+check("luat xep hang o dau file", "**điểm top 3** (hạng 1 = 3, hạng 2 = 2, hạng 3 = 1) giảm dần" in MD
+      and "Thang 4 mức: Rất cần = 3" in MD)
 check("canh bao o duoi 3 nguoi", "Cảnh báo — ô dưới 3 người" in MD)
-for muc in ("## 1. Người trả lời", "## 2. Mốc & chỉ số", "### 2.1 M0", "### 2.2 Chi phí", "### 2.3 Ưu tiên",
-            "### 2.4 Chỉ tiêu", "### 2.5 Tiềm năng", "### 2.6 Niềm tin", "## 3. Từng câu", "## 4. Trích dẫn",
-            "## 5. Theo từng vai trò", "## 6. Cạnh", "## 7. Không khớp"):
+for muc in ("## 1. Người trả lời", "## 2. Mốc & chỉ số", "### 2.1 M0", "### 2.2 Câu nghiệp vụ",
+            "### 2.3 Theo capability (ROADMAP 7.10)", "### 2.4 Expected Answer", "### 2.5 Chỉ tiêu",
+            "### 2.6 Niềm tin", "## 3. Từng câu", "## 4. Trích dẫn", "## 5. Theo từng vai trò", "## 6. Cạnh",
+            "## 7. Không khớp"):
     check("co muc %s" % muc, muc in MD)
 
 # bang nguoi: tong cot TMS/DJVN, ca hai
@@ -222,7 +233,17 @@ check("M0 dong Toan bo co trung vi / trung binh", re.search(r"^\| \*\*Toàn bộ
 check("M0 cot A3 khong lay duoc", "| A3 không lấy được |" in MD)
 check("chi tieu moc co cau ket", "**Chỉ tiêu mốc (đạt yêu cầu của ≥ 80% người trả lời): đúng ≥ " in MD)
 check("choice co nhan vi + gia tri", "| 5–15 phút | 10 |" in MD)
-check("C1 co M1..M7", all("| %s |" % m in MD for m in MOC))
+_cap = MD.split("### 2.3", 1)[1].split("### 2.4", 1)[0]
+check("capability: bang xep hang du 13 ma 01..13", sorted(re.findall(r"^\| \d+ \| (\d\d) \|", _cap, re.M))
+      == ["%02d" % i for i in range(1, 14)])
+check("capability: 01, 04 chua co cau do, xep cuoi", re.search(r"\| 01 \| Hỏi bằng ngôn ngữ tự nhiên \| chưa có câu đo \| — \|",
+                                                              _cap) is not None)
+_ea = MD.split("### 2.4", 1)[1].split("### 2.5", 1)[0]
+check("Expected Answer: cot = 7 dang tra loi B6, co dong theo vai tro", "| Vai trò | Mã | Câu | n | Chỉ con số |" in _ea
+      and "| Đề xuất xử lý |" in _ea and "| Tổ trưởng chuyền | SX-" in _ea and "| Giám đốc nhà máy | GD-" in _ea)
+check("Expected Answer: muc la ZZ-01 khong vao bang", "ZZ-01" not in _ea)
+check("muc 3: B6 multi lap dem theo luot", re.search(r"B6-TRA-LOI — .*\n\nn = \d+ người, \d+ lượt", MD) is not None)
+check("muc 3: C9 ghi dieu kien hien", "Chỉ hỏi khi C8-CANH-BAO ∈ {rat_can, can}." in MD)
 check("muc 5: IT/MES Admin co muc IT-xx, ghi muc moi", re.search(r"\| IT-0\d \| .* \| mục mới, chưa có trong tài liệu \|",
                                                                   MD) is not None)
 
@@ -230,7 +251,9 @@ check("muc 5: IT/MES Admin co muc IT-xx, ghi muc moi", re.search(r"\| IT-0\d \| 
 _kk = MD.split("## 7. Không khớp", 1)[-1]
 check("cau A9-KHONG-CO vao khong khop", "câu không còn trong YAML: A9-KHONG-CO" in _kk)
 check("lua chon la ca_ngay", "lựa chọn lạ ở A5-LECH-SO: ca_ngay" in _kk)
-check("B3 muc la ZZ-01", "B3-TAN-SUAT hỏi lại cho mục lạ ZZ-01" in _kk)
+check("B6 muc la ZZ-01", "B6-TRA-LOI hỏi lại cho mục lạ ZZ-01" in _kk)
+for _qid in ("C2-DO-CHINH-XAC", "B3-TAN-SUAT", "D1-TIN-MES", "C1-UU-TIEN"):
+    check("cau v2 da bo %s -> khong khop, khong loi" % _qid, "câu không còn trong YAML: %s" % _qid in _kk)
 check("A1 9999 ngoai khoang", "giá trị lạ ở A1-PHUT-NGAY: 9999" in _kk)
 check("nha may la FAC99", "nhà máy lạ FAC99" in _kk)
 for _qid in ("K2-GD-01", "K2-TOP3", "K1-CACH-LAY", "K1-THOI-GIAN", "K4-GOP-Y"):
@@ -271,8 +294,8 @@ def _c(rid, qid, oid, item=""):
     return _r(rid, qid, _val(qid, oid), oid, item)
 
 
-def _l(rid, qid, lst):
-    return _r(rid, qid, None, json.dumps(lst))
+def _l(rid, qid, lst, item=""):
+    return _r(rid, qid, None, json.dumps(lst), item)
 
 
 _x = []
@@ -281,56 +304,114 @@ for rid, a1, a3 in ((1, 10, "lt1"), (2, 20, "p5_15"), (3, 30, "khong_lay_duoc"),
 _x += [_l(1, "B1-CAU-CAN", ["GD-01", "GD-02", "GD-03"]), _l(2, "B1-CAU-CAN", ["GD-01", "GD-02"]),
        _l(3, "B1-CAU-CAN", ["GD-02"]), _l(4, "B1-CAU-CAN", []),
        _l(1, "B2-TOP3", ["GD-01", "GD-02", "GD-03"]), _l(2, "B2-TOP3", ["GD-02", "GD-01"]), _l(3, "B2-TOP3", ["GD-02"])]
-# phut/thang: r1 GD-01 22x10=220, GD-02 4x22=88, GD-03 khong lay duoc; r2 GD-02 22x3=66, GD-01 10x45=450; r3 GD-02
-# 4x90=360 -> GD-01 670 (diem 5), GD-02 514 (diem 8), GD-03 — (diem 1)
-for rid, ma, f, m in ((1, "GD-01", "hang_ngay", "p5_15"), (1, "GD-02", "hang_tuan", "p15_30"),
-                      (1, "GD-03", "hang_thang", "khong_lay_duoc"), (2, "GD-02", "hang_ngay", "p1_5"),
-                      (2, "GD-01", "tuan_2_3", "p30_60"), (3, "GD-02", "hang_tuan", "gt60")):
-    _x += [_c(rid, "B3-TAN-SUAT", f, ma), _c(rid, "B4-PHUT-MOI-LAN", m, ma)]
-_x += [_l(1, "C1-UU-TIEN", ["M1", "M2", "M4"]), _l(2, "C1-UU-TIEN", ["M2", "M1"]), _l(3, "C1-UU-TIEN", ["M4"]),
-       _l(4, "C1-UU-TIEN", ["M1"])]
-for rid, c2, c3, c4, c5, c6, d1 in ((1, "p90", "s15", "p50", 5, "co_ngay", 2), (2, "p95", "s30", "p25", 10, "sau_demo", 3),
-                                    (3, "p99", "s5", "tren_75", 20, "chua", 4), (4, "p95", "s60", None, None, "co_ngay", 5)):
-    _x += [_c(rid, "C2-DO-CHINH-XAC", c2), _c(rid, "C3-TOC-DO", c3), _c(rid, "C6-THU-NGHIEM", c6),
-           _r(rid, "D1-TIN-MES", d1), _l(rid, "D2-DE-TIN", ["nguon"] + (["mo_mes"] if rid == 1 else [])),
+# diem top 3: GD-01 3 + 2 = 5, GD-02 2 + 3 + 3 = 8, GD-03 1 -> GD-02, GD-01, GD-03
+# B6: r3 co o GD-01 nhung GD-01 KHONG trong top cua r3 (o sot) -> khong tinh vao Expected Answer / capability
+for rid, ma, ds_ in ((1, "GD-01", ["chi_so", "bieu_do"]), (1, "GD-02", ["nguyen_nhan"]), (1, "GD-03", ["chi_so"]),
+                     (2, "GD-02", ["chi_so", "link_mes"]), (2, "GD-01", ["chi_so"]),
+                     (3, "GD-02", ["nguyen_nhan", "de_xuat"]), (3, "GD-01", ["chi_tiet"])):
+    _x.append(_l(rid, "B6-TRA-LOI", ds_, ma))
+# thang 4 muc: C1 3/2/0/3 (TB 2, cao 3/4); C2 2/2/1/- (TB 1,7, cao 2/3); C3 0/1/0/3 (TB 1, cao 1/4);
+# C4 3/2/1/0 (TB 1,5, cao 2/4); C8 3/2/0/3 (TB 2, cao 3/4); C10 3/3/3/3 (TB 3, cao 4/4); D5 3/3/2/2 (TB 2,5, cao 4/4)
+for rid, c1, c2, c3, c4, c8, c10, d5, c11 in (
+        (1, "rat_can", "can", "khong_can", "luon_luon", "rat_can", "rat_can", "rat_can", "p90"),
+        (2, "can", "can", "khong_quan_trong", "thuong_xuyen", "can", "rat_can", "rat_can", "p95"),
+        (3, "khong_can", "khong_quan_trong", "khong_can", "khi_quan_trong", "khong_can", "rat_can", "can", "p99"),
+        (4, "rat_can", None, "rat_can", "khong_can", "rat_can", "rat_can", "can", "p95")):
+    _x += [_c(rid, "C1-HOI-TIEP", c1), _c(rid, "C3-TRUY-XUAT", c3), _c(rid, "C4-NGUON", c4), _c(rid, "C8-CANH-BAO", c8),
+           _c(rid, "C10-CA-NHAN", c10), _c(rid, "D5-NGUYEN-NHAN", d5), _c(rid, "C11-DO-CHINH-XAC", c11),
+           _l(rid, "D2-YEU-TO-TIN", ["du_lieu_nguon"] + (["link_mes"] if rid == 1 else [])),
            _l(rid, "D3-LO-NGAI", ["khong_lo"] if rid == 4 else ["sai_so"])]
-    if c4:
-        _x += [_c(rid, "C4-GIAM-THOI-GIAN", c4), _r(rid, "C5-LAN-DUNG", c5)]
+    if c2:
+        _x.append(_c(rid, "C2-XUYEN-MIEN", c2))
+# C5 multi (cap 08): r1 [link_mes, bang_chi_tiet], r2 [khong_can], r3 [link_mes]; C9 (cap 09, chi khi C8 cao)
+_x += [_l(1, "C5-HINH-THUC-NGUON", ["link_mes", "bang_chi_tiet"]), _l(2, "C5-HINH-THUC-NGUON", ["khong_can"]),
+       _l(3, "C5-HINH-THUC-NGUON", ["link_mes"]),
+       _l(1, "C9-LOAI-CANH-BAO", ["loi_tang", "lenh_tre"]), _l(2, "C9-LOAI-CANH-BAO", ["loi_tang"]),
+       _l(4, "C9-LOAI-CANH-BAO", ["may_bat_thuong"])]
 MD2 = bc.tao_bao_cao(_x, DATA, DOC, luc=LUC)
 _m0 = MD2.split("### 2.1", 1)[1].split("### 2.2", 1)[0]
 check("M0: A1 10/20/30/100 -> trung vi 25, trung binh 40 (n=4)",
       re.search(r"^\| \*\*Toàn bộ\*\* \| 4 \| 25 / 40 \(n=4\) \|", _m0, re.M) is not None)
 check("M0: A3 0,5/10/10 -> trung vi 10, trung binh 6,8 (n=3); khong lay duoc 1/4 = 25%",
       re.search(r"\| 10 / 6,8 \(n=3\) \|.* \| 1 \(25%\) \|$", _m0, re.M) is not None)
+check("M0: chi A1, A3, A4, A5 (v3 bo A2, A6)", "| A1 phút/ngày | A3 phút/câu | A4 màn hình | A5 lần lệch/tháng |" in _m0
+      and "A2" not in _m0 and "A6" not in _m0)
 _cp = MD2.split("### 2.2", 1)[1].split("### 2.3", 1)[0]
 _hang = re.findall(r"^\| \d+ \| (GD-\d\d) \|", _cp, re.M)
-check("chi phi: xep GD-01 (670) -> GD-02 (514) -> GD-03 (%s)" % _hang, _hang == ["GD-01", "GD-02", "GD-03"])
-check("chi phi GD-01: B1 2, top 2, diem 5, hang1 1, tong 670, trung vi 335 (2), khong lay 0",
-      re.search(r"\| GD-01 \| .* \| 2 \| 2 \| 5 \| 1 \| 670 \| 335 \(2\) \| 0 \|", _cp) is not None)
-check("chi phi GD-02: B1 3, top 3, diem 8, hang1 2, tong 514, trung vi 88 (3)",
-      re.search(r"\| GD-02 \| .* \| 3 \| 3 \| 8 \| 2 \| 514 \| 88 \(3\) \| 0 \|", _cp) is not None)
-check("chi phi GD-03: diem 1, khong co phut, khong lay 1",
-      re.search(r"\| GD-03 \| .* \| 1 \| 1 \| 1 \| 0 \| — \| — \| 1 \|", _cp) is not None)
-_ut = MD2.split("### 2.3", 1)[1].split("### 2.4", 1)[0]
-check("C1: M1 8 diem hang1 2, M2 5, M4 4 (thu tu M1, M2, M4)",
-      re.findall(r"^\| \d \| (M\d) \|", _ut, re.M)[:3] == ["M1", "M2", "M4"]
-      and re.search(r"\| M1 \| .* \| Giai đoạn 1 — đang làm \| 8 \| 2 \| 3 \(75%\) \|", _ut) is not None
-      and re.search(r"\| M2 \| .* \| 5 \| 1 \| 2 \(50%\) \|", _ut) is not None)
-_ct = MD2.split("### 2.4", 1)[1].split("### 2.5", 1)[0]
-check("chi tieu: C2 [90,95,99,95] -> 99%%; C3 [15,30,5,60] -> 5 giay (%s)" % _ct.strip().splitlines()[-1],
-      "đúng ≥ 99%, trả lời ≤ 5 giây." in _ct)
+check("cau nghiep vu: xep theo diem GD-02 (8) -> GD-01 (5) -> GD-03 (1) (%s)" % _hang,
+      _hang == ["GD-02", "GD-01", "GD-03"])
+check("GD-02: B1 3, top 3, diem 8, hang1 2", re.search(r"\| 1 \| GD-02 \| .* \| 3 \| 3 \| 8 \| 2 \| ", _cp) is not None)
+check("GD-01: B1 2, top 2, diem 5, hang1 1", re.search(r"\| 2 \| GD-01 \| .* \| 2 \| 2 \| 5 \| 1 \| ", _cp) is not None)
+check("GD-03: B1 1, top 1, diem 1, hang1 0", re.search(r"\| 3 \| GD-03 \| .* \| 1 \| 1 \| 1 \| 0 \| ", _cp) is not None)
+check("khong con cot phut/thang (B3 x B4 da bo)", "Phút/tháng" not in MD2)
+# ---- 2.3 theo capability
+_cap = MD2.split("### 2.3", 1)[1].split("### 2.4", 1)[0]
+_xh = re.findall(r"^\| \d+ \| (\d\d) \|", _cap, re.M)[:13]
+check("capability: xep hang 11 (3) > 06 (2,5) > 02 = 07 = 09 (2; 75%%) > 03 (1,7) > 08 (1,5) > 05 (1) > chua co diem"
+      " 01 04 10 12 13 (%s)" % _xh,
+      _xh == ["11", "06", "02", "07", "09", "03", "08", "05", "01", "04", "10", "12", "13"])
+for _dong in ("| 1 | 11 | Cá nhân hoá | C10-CA-NHAN | 3 | 4 (100%) | 4 |",
+              "| 2 | 06 | Phân tích nguyên nhân | B6-TRA-LOI, C7-SAU-PHAN-TICH, D5-NGUYEN-NHAN | 2,5 | 4 (100%) | 4 |",
+              "| 3 | 02 | Hội thoại theo ngữ cảnh | C1-HOI-TIEP | 2 | 3 (75%) | 4 |",
+              "| 5 | 09 | Chủ động cảnh báo | C8-CANH-BAO, C9-LOAI-CANH-BAO | 2 | 3 (75%) | 4 |",
+              "| 6 | 03 | Tìm xuyên miền | C2-XUYEN-MIEN | 1,7 | 2 (67%) | 3 |",
+              "| 7 | 08 | Dẫn chứng / giải thích | A5-LECH-SO, B6-TRA-LOI, C4-NGUON, C5-HINH-THUC-NGUON, D2-YEU-TO-TIN | 1,5 |"
+              " 2 (50%) | 4 |",
+              "| 8 | 05 | Truy xuất nguồn gốc | C3-TRUY-XUAT | 1 | 1 (25%) | 4 |",
+              "| 9 | 01 | Hỏi bằng ngôn ngữ tự nhiên | chưa có câu đo | — | — | 0 |",
+              "| 11 | 10 | Hành động / đề xuất | B6-TRA-LOI, C7-SAU-PHAN-TICH | — | — | 0 |"):
+    check("capability dong: %s" % _dong, _dong in _cap)
+_c08 = _cap.split("#### 08", 1)[1].split("####", 1)[0]
+check("cap 08: C4 thang 4 muc n 4, TB 1,5, cao 2 (50%)", re.search(r"\| C4-NGUON — .* \| 4 \| 1,5 \| 2 \(50%\) \|", _c08)
+      is not None)
+_c5 = _c08.split("C5-HINH-THUC-NGUON —", 1)[1].split("\n\n", 2)[1]
+check("cap 08: C5 % nguoi chon (n = 3): link_mes 2 (67%), bang 1 (33%), khong_can 1 (33%), ds_record 0",
+      "| Link mở đúng màn hình MES | 2 (67%) |" in _c5 and "| Bảng chi tiết | 1 (33%) |" in _c5
+      and "| Không cần | 1 (33%) |" in _c5 and "| Danh sách bản ghi (record) | 0 (0%) |" in _c5)
+check("cap 08: B6 % nguoi (n = 3; chi muc trong top cua chinh nguoi do -> 'Du lieu chi tiet' cua r3 o GD-01 khong tinh)",
+      "B6-TRA-LOI — % người chọn (n = 3 người, tính người chọn ở ít nhất 1 lượt; chọn nhiều)" in _c08
+      and "| Chỉ con số | 2 (67%) |" in _c08 and "| Nguyên nhân chính | 2 (67%) |" in _c08
+      and "| Dữ liệu chi tiết | 0 (0%) |" in _c08 and "| Đề xuất xử lý | 1 (33%) |" in _c08)
+check("cap 08: A5 (khong thang 4 / multi) ghi tro sang muc 3", "Câu khác đo capability này" in _c08
+      and "A5-LECH-SO" in _c08.split("Câu khác", 1)[1])
+_c09 = _cap.split("#### 09", 1)[1].split("####", 1)[0]
+check("cap 09: C9 (show_if) % nguoi n = 3: loi_tang 2 (67%), lenh_tre 1, may 1",
+      "C9-LOAI-CANH-BAO — % người chọn (n = 3 người; chọn nhiều)" in _c09 and "| Tỷ lệ lỗi tăng | 2 (67%) |" in _c09
+      and "| Lệnh có nguy cơ trễ | 1 (33%) |" in _c09 and "| Máy chạy bất thường | 1 (33%) |" in _c09)
+# ---- 2.4 Expected Answer
+_ea = MD2.split("### 2.4", 1)[1].split("### 2.5", 1)[0]
+_eah = re.findall(r"^\| Giám đốc nhà máy \| (GD-\d\d) \| .* \| (\d+)( ⚠)? \|", _ea, re.M)
+check("Expected: GD-02 (3 luot) -> GD-01 (2, r3 sot khong tinh) -> GD-03 (1) (%s)" % _eah,
+      [(m, k) for m, k, _ in _eah] == [("GD-02", "3"), ("GD-01", "2"), ("GD-03", "1")])
+check("Expected GD-02: chi_so 1/3, nguyen_nhan 2/3, link_mes 1/3, de_xuat 1/3",
+      re.search(r"\| GD-02 \| .* \| 3 \| 1 \(33%\) \| 2 \(67%\) \| 0 \(0%\) \| 0 \(0%\) \| 0 \(0%\) \| 1 \(33%\) \|"
+                r" 1 \(33%\) \|", _ea) is not None)
+check("Expected GD-01: 2 luot ⚠, chi_so 2/2, bieu_do 1/2, chi_tiet 0 (o sot r3)",
+      re.search(r"\| GD-01 \| .* \| 2 ⚠ \| 2 \(100%\) \| 0 \(0%\) \| 0 \(0%\) \| 1 \(50%\) \| 0 \(0%\) \| 0 \(0%\) \|"
+                r" 0 \(0%\) \|", _ea) is not None)
+# ---- 2.5 chi tieu
+_ct = MD2.split("### 2.5", 1)[1].split("### 2.6", 1)[0]
+check("chi tieu: C11 [90,95,99,95] -> 99%% (%s)" % _ct.strip().splitlines()[-3:],
+      "**Chỉ tiêu mốc (đạt yêu cầu của ≥ 80% người trả lời): đúng ≥ 99%.**" in _ct)
 check("chi tieu: 95% dap ung 3/4 (75%)", re.search(r"^\| 95% \| 2 \(50%\) \| 3 \(75%\) \|", _ct, re.M) is not None)
-_tn = MD2.split("### 2.5", 1)[1].split("### 2.6", 1)[0]
-check("tiem nang: 3 nguoi co A1 + C4, hien tai 1320, tiet kiem 814 phut/thang",
-      "Người có cả A1 và C4: **3**" in _tn and "**1320 phút/tháng**" in _tn and "**814 phút/tháng**" in _tn)
-check("tiem nang: C5 trung vi 10, TB 11,7 (n=3), tong 35", "10 / 11,7 (n=3); tổng 35 lần/tuần" in _tn)
-check("tiem nang: C6 muon dung thu 3/4", "muốn dùng thử giai đoạn 1: **3 (75%)** người" in _tn)
+check("chi tieu: ghi ro C12 da cat", "C12-TOC-DO đã cắt khỏi bộ câu v3" in _ct)
+_d12 = copy.deepcopy(DATA)
+_d12["questions"].append({"id": "C12-TOC-DO", "block": "C", "type": "choice", "product": "chat_ai", "roles": ["*"],
+                          "levels": LEVELS, "vi": "Chờ tối đa?",
+                          "options": [{"id": "s5", "vi": "5 giây", "value": 5}, {"id": "s30", "vi": "30 giây",
+                                                                                 "value": 30}]})
+_ct12 = bc.tao_bao_cao(_x + [_r(i, "C12-TOC-DO", 30, "s30") for i in (1, 2, 3)] + [_r(4, "C12-TOC-DO", 5, "s5")],
+                       _d12, DOC, luc=LUC).split("### 2.5", 1)[1].split("### 2.6", 1)[0]
+check("chi tieu: YAML co lai C12 -> tinh ca toc do (30,30,30,5 -> <= 5 giay)",
+      "đúng ≥ 99%, trả lời ≤ 5 giây.**" in _ct12 and "đã cắt" not in _ct12)
+# ---- 2.6 niem tin
 _nt = MD2.split("### 2.6", 1)[1].split("## 3.", 1)[0]
-check("D1 2/3/4/5 -> 3,5 / 3,5", "3,5 / 3,5 (n=4)" in _nt)
-check("D2 nguon 4/4, mo_mes 1/4", "| Ghi rõ nguồn (bảng, bộ lọc, kỳ) | — | 4 (100%) |" in _nt
-      and "| Nút mở đúng màn hình MES | — | 1 (25%) |" in _nt)
+check("D5 3/3/2/2 -> TB 2,5, Rat can + Can 4 (100%)", "điểm TB 2,5 (0–3), Rất cần + Cần 4 (100%) (n=4)" in _nt)
+check("D2 du_lieu_nguon 4/4, link_mes 1/4", "| Có dữ liệu nguồn | — | 4 (100%) |" in _nt
+      and "| Có link về MES | — | 1 (25%) |" in _nt)
+check("D3 khong_lo 1/4", "| Không lo ngại gì | — | 1 (25%) |" in _nt)
 check("khong khop rong", "## 7. Không khớp YAML / tài liệu\n\n(không có)" in MD2)
-check("bo giua chung 0 (ca 4 tra D1)", "Số người bỏ giữa chừng: **0**" in MD2)
+check("bo giua chung 0 (ca 4 tra D2/D3/D5)", "Số người bỏ giữa chừng: **0**" in MD2)
 _vt = MD2.split("## 5.", 1)[1].split("## 6.", 1)[0]
 check("muc 5 co trang thai + canh tai lieu", re.search(r"\| GD-01 \|.*\| ✅ \| N1, N3, N10, N2 \|", _vt) is not None)
 _e = MD2.split("## 6.", 1)[1].split("## 7.", 1)[0]
@@ -339,20 +420,26 @@ _canh = re.findall(r"^\| ([NE]\d+) \| (\d+) \|", _e, re.M)
 check("muc 6: canh theo diem top 3, N3 dau (%s)" % _canh[:3], _canh[:2] == [("N3", "13"), ("N2", "6")])
 check("ban 4 nguoi Plant Manager: khong canh bao o", "Cảnh báo — ô dưới" not in MD2)
 check("rows rong khong loi", "Số người đã vào: **0**" in bc.tao_bao_cao([], DATA, DOC, luc=LUC))
+_dnc = copy.deepcopy(DATA)
+del _dnc["meta"]["capabilities"]
+check("YAML khong co meta.capabilities -> bao cao van chay, ghi ma", "| 1 | 11 | — | C10-CA-NHAN |"
+      in bc.tao_bao_cao(_x, _dnc, DOC, luc=LUC))
 # /xuat.json cu (truoc B50) khong co cot product -> van chay, tinh la chat_ai
 _x_cu = [{k: v for k, v in r.items() if k != "product"} for r in _x]
 check("file xuat khong cot product -> van chay, chat_ai",
       "sản phẩm: chat_ai (4 người)" in bc.tao_bao_cao(_x_cu, DATA, DOC, luc=LUC))
 # value_num dang chuoi (file sua tay) / rac khong nem
 _rac = [_r(1, "A1-PHUT-NGAY", "15"), _r(2, "A1-PHUT-NGAY", "abc"), _r(3, "A1-PHUT-NGAY", True),
-        _r(4, "B1-CAU-CAN", None, "{khong phai json"), _r(5, "C1-UU-TIEN", None, "[1, 2]"),
-        _r(6, "B3-TAN-SUAT", 22, "hang_ngay", item="")]
+        _r(4, "B1-CAU-CAN", None, "{khong phai json"), _r(5, "C5-HINH-THUC-NGUON", None, "[1, 2]"),
+        _r(6, "B6-TRA-LOI", None, '["chi_so"]', item=""), _r(7, "C1-HOI-TIEP", None, "rat-can"),
+        _r(8, "C9-LOAI-CANH-BAO", None, '{"a": 1}'), _r(9, "B2-TOP3", None, '["GD-01"]')]
 try:
     _md_rac = bc.tao_bao_cao(_rac, DATA, DOC, luc=LUC)
     check("o rac khong nem; '15' dung duoc, 'abc'/True vao khong khop",
           "15 / 15 (n=1)" in _md_rac and "giá trị lạ ở A1-PHUT-NGAY: abc" in _md_rac
           and "giá trị lạ ở A1-PHUT-NGAY: True" in _md_rac)
-    check("B3 thieu item -> khong khop", "B3-TAN-SUAT hỏi lại cho mục lạ" in _md_rac)
+    check("B6 thieu item -> khong khop", "B6-TRA-LOI hỏi lại cho mục lạ" in _md_rac)
+    check("C1 lua chon la 'rat-can' -> khong khop", "lựa chọn lạ ở C1-HOI-TIEP: rat-can" in _md_rac)
 except Exception as e:  # noqa: BLE001
     check("o rac khong nem (%r)" % e, False)
 
@@ -500,44 +587,44 @@ def _q(rid, fac, qid, num=None, text=None, item=""):
 _y = []
 for rid, fac in ((1, "TMS,DJVN"), (2, "TMS"), (3, "DJVN"), (4, "TMS,DJVN")):
     _y.append(_q(rid, fac, "A1-PHUT-NGAY", 30))
-    _y.append(_q(rid, fac, "D1-TIN-MES", 3))
+    _y.append(_q(rid, fac, "D5-NGUYEN-NHAN", 2, "can"))
 _y.append(_q(1, "TMS,DJVN", "B2-TOP3", None, '["SX-01","SX-02","SX-03"]'))
 _y.append(_q(2, "TMS", "B2-TOP3", None, '["SX-01"]'))
-_y.append(_q(1, "TMS,DJVN", "B3-TAN-SUAT", 22, "hang_ngay", "SX-01"))
-_y.append(_q(1, "TMS,DJVN", "B3-TAN-SUAT", 4, "hang_tuan", "SX-02"))
-_y.append(_q(2, "TMS", "B3-TAN-SUAT", 22, "hang_ngay", "SX-01"))
+_y.append(_q(1, "TMS,DJVN", "B6-TRA-LOI", None, '["chi_so"]', "SX-01"))
+_y.append(_q(1, "TMS,DJVN", "B6-TRA-LOI", None, '["chi_so","bieu_do"]', "SX-02"))
+_y.append(_q(2, "TMS", "B6-TRA-LOI", None, '["bieu_do"]', "SX-01"))
 MD3 = bc.tao_bao_cao(_y, DATA, DOC, luc=LUC)
 _h = [ln for ln in MD3.splitlines() if ln.startswith("| Vai trò |")][0]
 _t = [ln for ln in MD3.splitlines() if ln.startswith("| **Tổng** | |")][0]
 _m3 = dict(zip([c.strip() for c in _h.strip("|").split("|")], [c.strip() for c in _t.strip("|").split("|")]))
 check("S: TMS,DJVN -> TMS 3, DJVN 3, ca hai 2, nguoi 4 (%s)" % _m3,
       (_m3.get("TMS"), _m3.get("DJVN"), _m3.get("cả hai"), _m3.get("Tổng người")) == ("3", "3", "2", "4"))
-_b3 = MD3.split("B3-TAN-SUAT —", 1)[1].split("###", 1)[0]
-check("S: B3 hoi lai: 2 nguoi, 3 luot; Hang ngay 2/3 (67%%) (%s)" % _b3.strip().splitlines()[0],
-      "n = 2 người, 3 lượt" in _b3 and "| Hằng ngày | 22 | 2 (67%) |" in _b3 and "| Hằng tuần | 4 | 1 (33%) |" in _b3)
-check("S: SX-01 diem 3+3=6, hang 1 x2, chua tra B4 -> khong co phut",
-      re.search(r"^\| 1 \| SX-01 \| .* \| 0 \| 2 \| 6 \| 2 \| — \| — \| 0 \|", MD3, re.M) is not None)
-check("S: bo giua chung 0 (ca 4 tra D1)", "Số người bỏ giữa chừng: **0**" in MD3)
+_b6 = MD3.split("## 3. Từng câu", 1)[1].split("B6-TRA-LOI —", 1)[1].split("###", 1)[0]
+check("S: B6 hoi lai (multi): 2 nguoi, 3 luot; Chi con so 2/3 (67%%), Bieu do 2/3 (%s)" % _b6.strip().splitlines()[0],
+      "n = 2 người, 3 lượt" in _b6 and "| Chỉ con số | — | 2 (67%) |" in _b6 and "| Biểu đồ | — | 2 (67%) |" in _b6
+      and "| Đề xuất xử lý | — | 0 (0%) |" in _b6)
+check("S: SX-01 diem 3+3=6, hang 1 x2, khong chon o B1",
+      re.search(r"^\| 1 \| SX-01 \| .* \| 0 \| 2 \| 6 \| 2 \| ", MD3, re.M) is not None)
+check("S: bo giua chung 0 (ca 4 tra D5)", "Số người bỏ giữa chừng: **0**" in MD3)
 check("S: %% lam tron nua len 1/8 -> 13%% (%s; round() lam tron chan)" % bc._pt(1, 8), bc._pt(1, 8) == "1 (13%)")
 check("S: % 3/8 -> 38%", bc._pt(3, 8) == "3 (38%)")
 check("S: % n=0 khong chia 0", bc._pt(0, 0) == "0")
 check("S: _so 12.5 -> '12,5', 30.0 -> '30', None -> '—'", (bc._so(12.5), bc._so(30.0), bc._so(None)) == ("12,5", "30", "—"))
 
 # 7d. YAML doi giua vong
-import copy  # noqa: E402
 _D2 = copy.deepcopy(DATA)
-_D2["questions"].append({"id": "D5-MOI", "block": "D", "type": "choice", "options": [{"id": "a", "vi": "A"}],
+_D2["questions"].append({"id": "D6-MOI", "block": "D", "type": "choice", "options": [{"id": "a", "vi": "A"}],
                          "product": "chat_ai", "roles": ["*"], "levels": LEVELS})
-_D2["questions"] = [q for q in _D2["questions"] if q["id"] != "A2-LAN-TUAN"]
-_z = [_q(1, "TMS", "A2-LAN-TUAN", 5), _q(1, "TMS", "D1-TIN-MES", 3),     # lam xong bo cu
-      _q(2, "TMS", "A1-PHUT-NGAY", 5), _q(2, "TMS", "D5-MOI", None, "a"),  # vao sau, chi tra cau moi o khoi D
-      _q(3, "TMS", "A1-PHUT-NGAY", 5), _q(3, "TMS", "C1-UU-TIEN", None, '["M1","M9"]')]
+_D2["questions"] = [q for q in _D2["questions"] if q["id"] != "A4-MAN-HINH"]
+_z = [_q(1, "TMS", "A4-MAN-HINH", 5), _q(1, "TMS", "D5-NGUYEN-NHAN", 2, "can"),  # lam xong bo cu
+      _q(2, "TMS", "A1-PHUT-NGAY", 5), _q(2, "TMS", "D6-MOI", None, "a"),        # vao sau, chi tra cau moi o khoi D
+      _q(3, "TMS", "A1-PHUT-NGAY", 5), _q(3, "TMS", "C6-THOI-GIAN", None, '["hom_nay","xyz"]')]
 MD4 = bc.tao_bao_cao(_z, _D2, DOC, luc=LUC)
 check("Y: bo cu + bo moi deu xong, nguoi 3 bo do -> 1", "Số người bỏ giữa chừng: **1**" in MD4)
 _kk4 = MD4.split("## 7.", 1)[1]
-check("Y: cau bi bo khoi YAML vao khong khop", "câu không còn trong YAML: A2-LAN-TUAN" in _kk4)
-check("Y: rank co muc la M9 -> lua chon la, M1 van dem", "lựa chọn lạ ở C1-UU-TIEN: M9" in _kk4
-      and re.search(r"^\| 1 \| M1 \| .* \| 3 \| 1 \| 1 \(100%\) \|", MD4, re.M) is not None)
+check("Y: cau bi bo khoi YAML vao khong khop", "câu không còn trong YAML: A4-MAN-HINH" in _kk4)
+check("Y: multi co lua chon la xyz -> lua chon la, hom_nay van dem", "lựa chọn lạ ở C6-THOI-GIAN: xyz" in _kk4
+      and "| Hôm nay | — | 1 (100%) |" in MD4.split("## 3. Từng câu", 1)[1].split("C6-THOI-GIAN —", 1)[1].split("###", 1)[0])
 # bo muc khoi role_items giua vong: muc B1 cu vao khong khop
 _D3 = copy.deepcopy(DATA)
 _D3["meta"]["role_items"]["items"] = [x for x in _D3["meta"]["role_items"]["items"] if x["id"] != "SX-02"]

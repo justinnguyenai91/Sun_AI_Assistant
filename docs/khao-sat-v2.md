@@ -307,3 +307,68 @@ gioi_thieu:
 - `icon` là tên trong bộ icon cố định của giao diện: `dong_ho, phan, tim, tong_hop, hoi_dap, nhanh, lien_ket, muc_tieu, mui_ten, kim_cuong, chu_y, nguoi, cam, tai_lieu, sun`. Tên lạ → validator báo lỗi.
 - `**…**` = đậm. Validator kiểm đủ khoá, đủ 3 ngôn ngữ, số mục (5 tính năng, 4 chủ đề, 4 bước khớp nhãn `meta.blocks`, 4 cách làm, 4 lưu ý), `**` chẵn.
 - `GET /danh-muc` trả thêm `"gioi_thieu": {"vi": {...}, "en": {...}, "ko": {...}}` (bỏ `ko_draft`). Giữ `intro` cũ (chuỗi) để tương thích; giao diện dùng `gioi_thieu` nếu có, không thì quay về `intro`.
+
+## 12. Khảo sát v3 — B50c (chủ SP 01/10/2026, ghi ở BACKLOG B50c + ROADMAP 7.10)
+
+> Lưu ý mã: commit `f5e4789` ("B50c: màn giới thiệu") là phần **hero**, làm trước khi thấy dòng BACKLOG B50c. **B50c thật = v3 dưới đây.**
+
+Mục tiêu: ngoài "người dùng hỏi gì" (bộ 70 câu), đo **"Sun phải trả lời thế nào / cần tính năng gì"** theo **13 capability** (ROADMAP 7.10). Kết quả xuất **theo capability 01–13** để 113 xếp B53/B54/B55/B12 và quyết capability 10. Giữ **≤ 25 màn hình, ≤ 10 phút**; vượt thì cắt câu, không thêm trang.
+
+### 12.1 Bộ câu v3 (thứ tự A → B → C → D). `cap` = capability đo được.
+
+**Thang 4 mức chung** (id cố định, `value` 3/2/1/0): `rat_can` Rất cần · `can` Cần · `khong_quan_trong` Không quan trọng · `khong_can` Không cần.
+
+| id | type | vi (ý chính — viết lại cho tự nhiên) | tuỳ chọn | cap |
+|---|---|---|---|---|
+| **A. Hiện trạng (pain point)** |||||
+| A1-PHUT-NGAY | number | Mỗi ngày làm việc mất khoảng bao nhiêu phút để tìm / tra / tổng hợp số liệu? | phút 0–480 | — |
+| A3-THOI-GIAN-1-CAU | choice | Một câu hỏi số liệu thường gặp (vd "sản lượng chuyền X hôm qua") — mất bao lâu mới có số? | như v2 | — |
+| A4-MAN-HINH | number | Để có con số **ở câu vừa rồi**, anh/chị phải mở bao nhiêu màn hình / file? (nhắc lại ví dụ) | 0–30 | — |
+| A5-LECH-SO | choice | Tháng vừa rồi bao nhiêu lần thấy cùng một số liệu mà các màn hình ra khác nhau? | như v2 | 08 |
+| **B. Nhu cầu** |||||
+| B1-CAU-CAN | pick_list | Trong công việc, câu nào dưới đây anh/chị **thật sự cần hỏi** (giữ lại)? Câu không cần thì bỏ qua. | items_for role | — |
+| B2-TOP3 | rank | Xếp **3 câu quan trọng nhất** | **bắt buộc đủ min(3, số câu đã giữ)** | — |
+| B6-TRA-LOI | multi | "{item}" — anh/chị **mong Sun trả lời thế nào**? (chọn nhiều) | repeat_for B2-TOP3: chỉ con số · nguyên nhân chính · phân tích từng yếu tố · biểu đồ · dữ liệu chi tiết · link nguồn MES · đề xuất xử lý | 06,08,10 |
+| B5-THEM | text | Còn câu nào anh/chị đang phải tra tay mà chưa có ở trên? | không bắt buộc | — |
+| **C. Kỳ vọng — Sun cần làm được gì** (mỗi nhóm 1 câu chính) |||||
+| C1-HOI-TIEP | choice 4 mức | Hỏi tiếp / đi sâu **mà không phải nhắc lại câu trước** (vd hỏi sản lượng rồi hỏi "tại sao?", "chuyền nào thấp nhất?") | thang 4 mức | 02,07 |
+| C2-XUYEN-MIEN | choice 4 mức | Một câu trả lời **ghép nhiều mảng** (sản xuất + chất lượng + vật tư) | thang 4 mức | 03 |
+| C3-TRUY-XUAT | choice 4 mức | **Truy xuất nguồn gốc** (lô vật tư → con hàng → khách) | thang 4 mức | 05 |
+| C4-NGUON | choice | Anh/chị muốn **xem dữ liệu nguồn** của câu trả lời khi nào? | Luôn luôn (3) · Thường xuyên (2) · Chỉ khi quan trọng (1) · Không cần (0) | 08 |
+| C5-HINH-THUC-NGUON | multi | Dữ liệu nguồn nên hiện dưới dạng nào? | link mở đúng màn hình MES · danh sách record · bảng chi tiết · chỉ ghi thời gian/phạm vi · không cần (**loại trừ**) | 08 |
+| C6-THOI-GIAN | multi | Anh/chị hay hỏi theo **mốc thời gian** nào? | hôm nay · ca hiện tại · ca trước · tuần này/tuần trước · tháng này/tháng trước · khoảng tự chọn · khác | 12 |
+| C7-SAU-PHAN-TICH | multi | Sau khi phân tích, anh/chị muốn Sun **làm gì tiếp**? | chỉ đưa thông tin · nêu nguyên nhân có thể · đề xuất xử lý · cảnh báo · tạo task/issue · thao tác trên hệ thống — kèm chú thích: *giai đoạn này Sun chỉ đọc, không thao tác MES; câu này chỉ để đo nhu cầu* | 06,10 |
+| C8-CANH-BAO | choice 4 mức | Sun **chủ động cảnh báo** khi có bất thường | thang 4 mức | 09 |
+| C9-LOAI-CANH-BAO | multi | Cảnh báo những gì? (bỏ qua nếu C8 = Không cần / Không quan trọng) | sản lượng thấp hơn kế hoạch · downtime tăng · tỷ lệ lỗi tăng · lệnh có nguy cơ trễ · vật tư có nguy cơ thiếu · máy bất thường | 09 |
+| C10-CA-NHAN | choice 4 mức | Sun **nhớ phạm vi của anh/chị** ("chuyền tôi", model, nhà máy phụ trách) — không phải nhập lại | thang 4 mức | 11 |
+| C11-DO-CHINH-XAC | choice | Sun phải đúng ít nhất bao nhiêu % thì mới dùng thay cách hiện tại? | như v2 C2 (sửa câu en) | — |
+| C12-TOC-DO | choice | Chờ một câu trả lời tối đa bao lâu? | như v2 C3 | — |
+| **D. Niềm tin** |||||
+| D1-TIN-MES | scale | Mức tin số liệu MES hiện nay | 1–5 như v2 | — |
+| D2-YEU-TO-TIN | multi | Yếu tố nào khiến anh/chị **tin nhất** câu trả lời của Sun? | dữ liệu nguồn · link về MES · cách tính rõ ràng · thời gian/phạm vi dữ liệu · giải thích cách ra kết luận · mức độ chắc chắn · có người/bộ phận xác nhận · khác | 08,13 |
+| D5-NGUYEN-NHAN | choice | Khi Sun nêu nguyên nhân, anh/chị cần Sun **tách rõ** "có số liệu chứng minh" với "gợi ý theo kinh nghiệm" không? | thang 4 mức | 06 |
+| D3-LO-NGAI | multi | Anh/chị lo ngại điều gì? | như v2; "Không lo ngại gì" **loại trừ** | — |
+| D4-GOP-Y | text | Góp ý thêm (không bắt buộc) | | — |
+
+Đếm tối đa trước khi cắt: A 4 + B 6 (B1, B2, 3×B6, B5) + C 12 + D 5 = **27 > 25**. **Chốt cắt** (ghi lý do vào chú thích YAML):
+1. Bỏ **D1-TIN-MES** (niềm tin vào MES, không phải vào Sun — ngoài trọng tâm v3).
+2. Bỏ **C12-TOC-DO** (tốc độ đo được khi chạy thử; ngưỡng độ chính xác C11 vẫn giữ).
+3. **C9-LOAI-CANH-BAO** có `show_if` C8 ∈ {rat_can, can}.
+→ Trường hợp xấu nhất (C9 hiện, giữ đủ 3 câu ở B2): A 4 + B 6 + C 11 + D 4 = **25 màn hình**; test phải chứng minh ≤ 25 và ≤ 600 s cho mọi vai trò × cấp.
+
+Bỏ khỏi v2: A2, A6, B3, B4, C1 rank M1–M7, C4 % giảm thời gian, C5 lần/tuần, C6 dùng thử, D2-DE-TIN (thay bằng D2-YEU-TO-TIN). Câu trả lời v2 trong vòng thử → "Không khớp" của báo cáo, không lỗi.
+
+### 12.2 Tính năng mới cần thêm
+- `option.exclusive: true` — chọn nó thì bỏ các lựa chọn khác và ngược lại (UI + API kiểm). Dùng cho "Không cần" (C5), "Không lo ngại gì" (D3).
+- `show_if: {question: "C8-CANH-BAO", in: ["rat_can","can"]}` — câu chỉ hiện khi điều kiện đúng; API không bắt câu bị ẩn; xoá dây chuyền khi đổi câu điều kiện; `/nop` không tính vào "thieu".
+- `rank.min` — bắt buộc chọn đủ `min(max, số lựa chọn có)` (B2).
+- Mỗi câu có `cap: ["06","08"]` (mã capability 01–13) — validator kiểm mã hợp lệ.
+
+### 12.3 Báo cáo theo capability (bao_cao.py)
+Mục mới **"Theo capability (ROADMAP 7.10)"**: với mỗi capability 01–13 — các câu đo nó; điểm trung bình thang 4 mức (0–3) và % Rất cần + Cần; với câu multi: % người chọn từng lựa chọn; xếp hạng capability theo điểm. Mục **"Expected Answer"**: theo vai trò × câu nghiệp vụ trong top 3 → % chọn từng dạng trả lời (để 113 đưa vào tiêu chí eval). Giữ M0 (A1, A3, A4, A5), ngưỡng C11/C12 ≥ 80% người, đã nộp/chưa nộp, che tên, cảnh báo ô < 3 người.
+
+### 12.4 Sửa vụn đi kèm (từ review B50/B50b)
+- Nút tắt **"Về màn gửi"** khi xem lại từ màn xác nhận.
+- Hàng đợi có câu bị server từ chối (4xx ≠ 409) → báo người dùng trước khi nộp, không nộp im lặng.
+- "khoảng N phút" ở giới thiệu: lấy từ `so_giay` của bộ câu (làm tròn lên phút), không gõ tay.
+- Sửa câu en của ngưỡng độ chính xác: "What share of answers must Sun get right before you'd switch to it?".

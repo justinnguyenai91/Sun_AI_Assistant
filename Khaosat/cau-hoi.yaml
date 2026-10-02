@@ -1,10 +1,12 @@
-# Bộ câu hỏi khảo sát người dùng Sun — v2 (B50, đặc tả docs/khao-sat-v2.md)
+# Bộ câu hỏi khảo sát người dùng Sun — bộ câu v3 (B50c, đặc tả docs/khao-sat-v2.md §12; khuôn file vẫn là
+# meta.version 2 — API /health giữ "version": 2 theo hợp đồng §9).
 #
 # Ai sửa: chủ sản phẩm sửa tay được. Giữ cấu trúc phẳng: mỗi câu một khối "- id: ...", không dùng
 # anchor (&) / alias (*) — test chặn. Chuỗi để trong ngoặc kép; dấu "*" trong roles PHẢI có ngoặc kép.
 # Sửa xong chạy:  cd Backend && ../.venv/bin/python tests/test_khaosat_yaml.py   (in bảng số câu / giây).
 #
-# Mục tiêu v2: MỌI câu ra số (phút, lần, %, điểm) để báo cáo tính trung vị / trung bình và đặt mốc M0…M7.
+# Mục tiêu v3: ngoài "người dùng hỏi gì" (B1/B2), đo "Sun phải trả lời thế nào / cần tính năng gì" theo 13
+# capability của ROADMAP 7.10 (meta.capabilities). Câu chọn ra số (value) để báo cáo tính trung vị / điểm.
 #
 # Trường của một câu:
 #   id          khoá duy nhất, dạng <khối><số>-<CHỮ HOA>, vd "A1-PHUT-NGAY". API/DB lưu câu trả lời theo id —
@@ -25,9 +27,19 @@
 #               hoặc id một câu pick_list đứng trước (xếp trong các mục người đó đã chọn)
 #   repeat_for: id một câu rank đứng trước — hỏi lại câu này cho TỪNG mục đã xếp (tính max lần);
 #               nội dung phải có {item} (giao diện thay bằng nhãn mục đang hỏi)
+#   v3 (B50c, §12.2):
+#   cap         danh sách mã capability ROADMAP 7.10 mà câu đo ("01".."13", xem meta.capabilities); [] = không đo
+#               capability nào. Báo cáo gom câu theo mã này.
+#   exclusive: true  (trong một lựa chọn của câu multi) — chọn nó thì không được chọn gì khác, vd "Không cần"
+#   show_if:    {question: <id câu choice/multi đứng trước>, in: [<id lựa chọn>, ...]} — câu chỉ hiện khi câu nguồn
+#               có lựa chọn trong `in`. Đổi câu nguồn làm điều kiện sai -> API xoá câu trả lời của câu này.
+#   rank min:   phải xếp đủ min(min, số mục đang có) mục
+#   {phut}      trong meta.intro / meta.gioi_thieu: API thay bằng số phút (làm tròn lên) của tổ hợp vai trò × cấp
+#               dài nhất — không gõ tay số phút nữa.
 #
 # RÀNG BUỘC (test tính theo đúng luật này): câu hiện khi (job_title ∈ roles hoặc "*" ∈ roles) và level ∈ levels.
-# Mọi tổ hợp vai trò × cấp <= 25 màn hình và <= 600 giây (câu repeat_for tính max lần của câu rank nguồn).
+# Mọi tổ hợp vai trò × cấp <= 25 màn hình và <= 600 giây (câu repeat_for tính max lần của câu rank nguồn; câu show_if
+# tính như luôn hiện — trường hợp xấu nhất). Vượt thì CẮT câu, không thêm trang (lý do cắt ghi ngay chỗ câu bị cắt).
 # Danh sách B1 (pick_list) = các mục của nhóm vai trò (meta.role_items.groups); cấp Director của MỌI vai trò có
 # thêm các nhóm trong meta.role_items.director_groups (GD).
 #
@@ -58,7 +70,7 @@ meta:
 
   # Màn giới thiệu (trước màn hồ sơ) — docs/khao-sat-v2.md §10.1. Giao diện hiểu: dòng "## " = tiêu đề nhỏ,
   # dòng "- " = gạch đầu dòng, dòng trống = ngắt đoạn, **…** = đậm. Mỗi bản PHẢI có đủ 4 tiêu đề "## " (test chặn).
-  # Viết dạng khối "|-": xuống dòng giữ nguyên, không cần ngoặc kép. Đổi thời gian ở đây nếu bộ câu dài/ngắn đi.
+  # Viết dạng khối "|-": xuống dòng giữ nguyên, không cần ngoặc kép. Số phút viết {phut} (API tự điền theo bộ câu).
   intro:
     vi: |-
       ## Sun là gì
@@ -67,10 +79,10 @@ meta:
       ## Khảo sát này để làm gì
       - Đo thời gian anh/chị **đang mất để tìm số liệu** — đây là mốc để đo Sun giúp được bao nhiêu.
       - Chọn việc Sun **nên làm trước**.
-      - Đặt tiêu chuẩn Sun phải đạt: **bao nhiêu % câu trả lời đúng**, **trả lời trong bao lâu**.
+      - Đặt tiêu chuẩn Sun phải đạt: **bao nhiêu % câu trả lời đúng**, **cần làm được gì**.
 
       ## Cách làm
-      - 4 phần A–D: Hiện trạng, Nhu cầu, Mốc & kỳ vọng, Niềm tin — khoảng **6 phút**.
+      - 4 phần A–D: Hiện trạng, Nhu cầu, Mốc & kỳ vọng, Niềm tin — khoảng **{phut} phút**.
       - Mỗi câu **tự lưu** ngay khi trả lời; dừng giữa chừng thì mở lại link trên cùng máy để làm tiếp.
       - Cuối cùng bấm **Gửi khảo sát**.
 
@@ -85,10 +97,10 @@ meta:
       ## Why this survey
       - Measure how much time you **spend finding numbers today** — the baseline for how much Sun helps.
       - Decide what Sun **should do first**.
-      - Set the bar Sun must meet: **what % of answers are correct** and **how fast it answers**.
+      - Set the bar Sun must meet: **what % of answers are correct** and **what it must be able to do**.
 
       ## How it works
-      - 4 parts A–D: Current state, Needs, Milestones & expectations, Trust — about **6 minutes**.
+      - 4 parts A–D: Current state, Needs, Milestones & expectations, Trust — about **{phut} minutes**.
       - Every answer is **saved automatically**; if you stop halfway, reopen the link on the same device to continue.
       - At the end, press **Submit survey**.
 
@@ -103,10 +115,10 @@ meta:
       ## 이 설문의 목적
       - 현재 **수치를 찾는 데 드는 시간**을 측정합니다 — Sun의 효과를 재는 기준점입니다.
       - Sun이 **먼저 해야 할 일**을 정합니다.
-      - Sun이 달성해야 할 기준을 정합니다: **정답률(%)**, **응답 시간**.
+      - Sun이 달성해야 할 기준을 정합니다: **정답률(%)**, **필요한 기능**.
 
       ## 진행 방법
-      - A–D 4개 파트: 현황, 필요, 목표와 기대, 신뢰 — 약 **6분**.
+      - A–D 4개 파트: 현황, 필요, 목표와 기대, 신뢰 — 약 **{phut}분**.
       - 답은 **자동 저장**됩니다. 중간에 멈추면 같은 기기에서 링크를 다시 열어 이어서 하세요.
       - 마지막에 **설문 제출**을 누르세요.
 
@@ -128,7 +140,7 @@ meta:
       tieu_de: "Khảo sát về Sun"
       phu_de: "Cùng chúng tôi tìm hiểu cách Sun có thể hỗ trợ công việc trên hệ thống MES."
       thoi_gian_nhan: "Thời gian thực hiện"
-      thoi_gian: "khoảng **6 phút**"
+      thoi_gian: "khoảng **{phut} phút**"
       so_phan: "4 phần khảo sát"
       cau_mau: "Hôm nay có bao nhiêu lệnh sản xuất đang chạy?"
       the:
@@ -170,7 +182,7 @@ meta:
           tieu_de: "Khảo sát có những gì?"
           doan: "Khảo sát gồm 4 phần, theo trình tự:"
           buoc: ["Hiện trạng", "Nhu cầu", "Mốc & kỳ vọng", "Niềm tin"]
-          tong_thoi_gian: "Tổng thời gian: khoảng **6 phút**"
+          tong_thoi_gian: "Tổng thời gian: khoảng **{phut} phút**"
           cach_lam_tieu_de: "Cách thực hiện:"
           cach_lam:
             - "Đọc câu hỏi và chọn câu trả lời phù hợp với thực tế công việc của anh/chị."
@@ -193,14 +205,14 @@ meta:
               tieu_de: "Vui lòng trả lời theo công việc thực tế"
               chu: "Nếu chưa từng sử dụng một chức năng nào, hãy trả lời dựa trên cách anh/chị đang thực hiện công việc hiện tại."
       cta_tieu_de: "Sẵn sàng bắt đầu?"
-      cta_chu: "Khoảng 6 phút để giúp chúng tôi hiểu Sun nên được xây dựng như thế nào."
+      cta_chu: "Khoảng {phut} phút để giúp chúng tôi hiểu Sun nên được xây dựng như thế nào."
       cta_nut: "Bắt đầu khảo sát"
     en:
       nhan: "INTRODUCTION"
       tieu_de: "The Sun survey"
       phu_de: "Help us understand how Sun can support your work in the MES."
       thoi_gian_nhan: "Time needed"
-      thoi_gian: "about **6 minutes**"
+      thoi_gian: "about **{phut} minutes**"
       so_phan: "4 survey parts"
       cau_mau: "How many production orders are running today?"
       the:
@@ -242,7 +254,7 @@ meta:
           tieu_de: "What is in the survey?"
           doan: "The survey has 4 parts, in this order:"
           buoc: ["Current state", "Needs", "Milestones & expectations", "Trust"]
-          tong_thoi_gian: "Total time: about **6 minutes**"
+          tong_thoi_gian: "Total time: about **{phut} minutes**"
           cach_lam_tieu_de: "How to take part:"
           cach_lam:
             - "Read each question and pick the answer that best fits your actual work."
@@ -265,14 +277,14 @@ meta:
               tieu_de: "Answer based on your actual work"
               chu: "If you have never used a feature, answer based on how you do the work today."
       cta_tieu_de: "Ready to start?"
-      cta_chu: "About 6 minutes to help us understand how Sun should be built."
+      cta_chu: "About {phut} minutes to help us understand how Sun should be built."
       cta_nut: "Start the survey"
     ko:
       nhan: "소개"
       tieu_de: "Sun 설문"
       phu_de: "Sun이 MES 업무를 어떻게 도울 수 있는지 함께 알아봐 주세요."
       thoi_gian_nhan: "소요 시간"
-      thoi_gian: "약 **6분**"
+      thoi_gian: "약 **{phut}분**"
       so_phan: "설문 4개 파트"
       cau_mau: "오늘 진행 중인 생산 오더는 몇 건인가요?"
       the:
@@ -314,7 +326,7 @@ meta:
           tieu_de: "설문 구성"
           doan: "설문은 다음 순서의 4개 파트로 구성됩니다:"
           buoc: ["현황", "필요", "목표와 기대", "신뢰"]
-          tong_thoi_gian: "총 소요 시간: 약 **6분**"
+          tong_thoi_gian: "총 소요 시간: 약 **{phut}분**"
           cach_lam_tieu_de: "진행 방법:"
           cach_lam:
             - "질문을 읽고 실제 업무에 맞는 답을 고르세요."
@@ -337,7 +349,7 @@ meta:
               tieu_de: "실제 업무를 기준으로 답해 주세요"
               chu: "사용해 본 적 없는 기능이면 현재 업무 방식을 기준으로 답해 주세요."
       cta_tieu_de: "시작할 준비가 되셨나요?"
-      cta_chu: "약 6분이면 Sun을 어떻게 만들어야 할지 이해하는 데 큰 도움이 됩니다."
+      cta_chu: "약 {phut}분이면 Sun을 어떻게 만들어야 할지 이해하는 데 큰 도움이 됩니다."
       cta_nut: "설문 시작"
     ko_draft: true
 
@@ -463,6 +475,23 @@ meta:
       en: "Trust"
       ko: "신뢰"
       ko_draft: true
+
+  # 13 capability của ROADMAP 7.10 (chủ SP duyệt 01/10/2026) — khoá "01".."13" cố định, câu tham chiếu qua `cap`.
+  # Chỉ dùng cho báo cáo (không hiện cho người trả lời) nên chỉ có tên tiếng Việt. Đủ đúng 13 mã (test chặn).
+  capabilities:
+    "01": "Hỏi bằng ngôn ngữ tự nhiên"
+    "02": "Hội thoại theo ngữ cảnh"
+    "03": "Tìm xuyên miền"
+    "04": "So sánh & xu hướng"
+    "05": "Truy xuất nguồn gốc"
+    "06": "Phân tích nguyên nhân"
+    "07": "Đi sâu (drill-down)"
+    "08": "Dẫn chứng / giải thích"
+    "09": "Chủ động cảnh báo"
+    "10": "Hành động / đề xuất"
+    "11": "Cá nhân hoá"
+    "12": "Hiểu thời gian & ngữ cảnh nghiệp vụ"
+    "13": "Quyền dữ liệu"
 
   # Danh sách câu nghiệp vụ cho câu pick_list (items_for: role).
   #   groups: nhóm mã -> vai trò thấy nhóm đó (test so khớp đủ mã SX/KH/MH/QA/BT/KO/GD với tài liệu vai trò)
@@ -878,11 +907,13 @@ meta:
 questions:
 
   # ---------------------------------------------------------------- A. Hiện trạng — mốc nền M0
+  # v3 bỏ A2 (lần/tuần) và A6 (chậm quyết định): M0 chỉ còn A1, A3, A4, A5 (docs/khao-sat-v2.md §12.1)
 
   - id: "A1-PHUT-NGAY"
     block: "A"
     product: "chat_ai"
     type: "number"
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Trung bình **mỗi ngày làm việc**, anh/chị mất khoảng **bao nhiêu phút** để tìm / tra / tổng hợp số liệu (MES, Excel, hỏi người)?"
@@ -898,29 +929,11 @@ questions:
     max: 480
     step: 5
 
-  - id: "A2-LAN-TUAN"
-    block: "A"
-    product: "chat_ai"
-    type: "number"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "**Mỗi tuần** anh/chị cần tra một con số (sản lượng, lỗi, tồn, dừng máy…) khoảng **bao nhiêu lần**?"
-    en: "**Each week**, about **how many times** do you need to look up a number (output, defects, stock, downtime…)?"
-    ko: "**매주** 수치(생산량, 불량, 재고, 설비 정지 등)를 약 **몇 번** 조회해야 하나요?"
-    ko_draft: true
-    unit:
-      vi: "lần/tuần"
-      en: "times/week"
-      ko: "회/주"
-      ko_draft: true
-    min: 0
-    max: 200
-    step: 1
-
   - id: "A3-THOI-GIAN-1-CAU"
     block: "A"
     product: "chat_ai"
     type: "choice"
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Một câu hỏi số liệu thường gặp (vd “sản lượng chuyền X hôm qua”) — từ lúc cần đến lúc có số **mất bao lâu**?"
@@ -971,15 +984,17 @@ questions:
         ko: "보통 구할 수 없음"
         ko_draft: true
 
+  # Nhắc lại ví dụ của A3: người trả lời đếm màn hình cho ĐÚNG câu vừa nghĩ tới, không đếm chung chung
   - id: "A4-MAN-HINH"
     block: "A"
     product: "chat_ai"
     type: "number"
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Để trả lời câu đó, anh/chị phải mở **bao nhiêu màn hình / file**?"
-    en: "To answer that question, **how many screens / files** do you have to open?"
-    ko: "그 질문에 답하려면 **화면 / 파일을 몇 개** 열어야 하나요?"
+    vi: "Với câu ở trên (vd “sản lượng chuyền X hôm qua”), anh/chị phải mở **bao nhiêu màn hình / file** mới có con số?"
+    en: "For that same question (e.g. “yesterday's output of line X”), **how many screens / files** do you open to get the number?"
+    ko: "위 질문(예: “어제 X 라인 생산량”)의 숫자를 얻으려면 **화면 / 파일을 몇 개** 열어야 하나요?"
     ko_draft: true
     unit:
       vi: "màn hình"
@@ -994,6 +1009,7 @@ questions:
     block: "A"
     product: "chat_ai"
     type: "choice"
+    cap: ["08"]
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "**Tháng vừa rồi**, bao nhiêu lần anh/chị thấy **cùng một số liệu nhưng các màn hình / báo cáo ra khác nhau**?"
@@ -1032,49 +1048,8 @@ questions:
         ko: "10회 초과"
         ko_draft: true
 
-  - id: "A6-CHAM-QUYET-DINH"
-    block: "A"
-    product: "chat_ai"
-    type: "choice"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "**Tháng vừa rồi**, bao nhiêu lần một việc / quyết định **bị chậm vì chờ số liệu**?"
-    en: "**Last month**, how many times was a task / decision **delayed while waiting for numbers**?"
-    ko: "**지난달** 업무나 의사결정이 **수치를 기다리느라 늦어진** 경우가 몇 번 있었나요?"
-    ko_draft: true
-    options:
-      - id: "n0"
-        value: 0
-        vi: "0 lần"
-        en: "Never"
-        ko: "0회"
-        ko_draft: true
-      - id: "n1_2"
-        value: 1.5
-        vi: "1–2 lần"
-        en: "1–2 times"
-        ko: "1–2회"
-        ko_draft: true
-      - id: "n3_5"
-        value: 4
-        vi: "3–5 lần"
-        en: "3–5 times"
-        ko: "3–5회"
-        ko_draft: true
-      - id: "n6_10"
-        value: 8
-        vi: "6–10 lần"
-        en: "6–10 times"
-        ko: "6–10회"
-        ko_draft: true
-      - id: "gt10"
-        value: 15
-        vi: "Trên 10 lần"
-        en: "More than 10 times"
-        ko: "10회 초과"
-        ko_draft: true
-
   # ---------------------------------------------------------------- B. Nhu cầu — theo vai trò
+  # v3 bỏ B3 (tần suất) và B4 (phút mỗi lần): thay bằng B6 "Sun trả lời thế nào" cho từng câu top 3 (Expected Answer)
 
   # Danh sách mục = meta.role_items của vai trò người trả lời (+ GD ở cấp Director). Được chọn 0 mục.
   - id: "B1-CAU-CAN"
@@ -1083,20 +1058,24 @@ questions:
     type: "pick_list"
     items_for: "role"
     required: false
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Trong công việc, anh/chị **thật sự phải trả lời** những câu hỏi nào dưới đây? (chọn tất cả câu đúng)"
-    en: "In your work, which of the questions below do you **actually have to answer**? (select all that apply)"
-    ko: "업무에서 아래 질문 중 **실제로 답해야 하는** 것은 무엇인가요? (해당하는 것 모두 선택)"
+    vi: "Trong công việc, anh/chị **thật sự cần hỏi** những câu nào dưới đây? Chọn các câu cần, câu không cần thì bỏ qua."
+    en: "In your work, which of the questions below do you **really need to ask**? Select the ones you need and skip the rest."
+    ko: "업무에서 아래 질문 중 **실제로 물어봐야 하는** 것은 무엇인가요? 필요한 질문만 선택하고 나머지는 건너뛰세요."
     ko_draft: true
 
-  # Giao diện bỏ qua câu này khi B1 không chọn mục nào
+  # min: phải xếp đủ min(3, số câu đã giữ ở B1) — xếp 1 câu rồi bỏ thì B6 chỉ hỏi 1 lần, mất dữ liệu Expected Answer.
+  # Giao diện bỏ qua câu này khi B1 không chọn mục nào.
   - id: "B2-TOP3"
     block: "B"
     product: "chat_ai"
     type: "rank"
     options_from: "B1-CAU-CAN"
+    min: 3
     max: 3
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Xếp **3 câu quan trọng nhất** (chạm theo thứ tự 1 → 2 → 3)"
@@ -1104,110 +1083,54 @@ questions:
     ko: "**가장 중요한 질문 3개**의 순위를 정해 주세요 (1 → 2 → 3 순서로 누르기)"
     ko_draft: true
 
-  # Báo cáo: phút/tháng của từng mục = B3.value (lần/tháng) × B4.value (phút/lần)
-  - id: "B3-TAN-SUAT"
+  # Expected Answer (ROADMAP 7.10): dạng trả lời mong muốn cho từng câu top 3 -> tiêu chí chấm trong eval
+  - id: "B6-TRA-LOI"
     block: "B"
     product: "chat_ai"
-    type: "choice"
+    type: "multi"
     repeat_for: "B2-TOP3"
+    cap: ["06", "08", "10"]
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "“{item}” — anh/chị cần câu trả lời này **thường xuyên thế nào**?"
-    en: "“{item}” — **how often** do you need this answer?"
-    ko: "“{item}” — 이 답이 **얼마나 자주** 필요하신가요?"
+    vi: "“{item}” — anh/chị **mong Sun trả lời thế nào**? (chọn nhiều)"
+    en: "“{item}” — **how would you like Sun to answer**? (select all that apply)"
+    ko: "“{item}” — Sun이 **어떻게 답하기를** 원하시나요? (복수 선택)"
     ko_draft: true
     options:
-      # 3 lần × 22 ngày làm việc — câu hỏi theo ca (vd SX-01) không bị chặn trần 22 lần/tháng (reviewer B50)
-      - id: "nhieu_lan_ngay"
-        value: 66
-        vi: "Nhiều lần mỗi ngày"
-        en: "Several times a day"
-        ko: "하루에 여러 번"
+      - id: "chi_so"
+        vi: "Chỉ con số"
+        en: "Just the number"
+        ko: "숫자만"
         ko_draft: true
-      - id: "hang_ngay"
-        value: 22
-        vi: "Hằng ngày"
-        en: "Every day"
-        ko: "매일"
+      - id: "nguyen_nhan"
+        vi: "Nguyên nhân chính"
+        en: "The main cause"
+        ko: "주요 원인"
         ko_draft: true
-      - id: "tuan_2_3"
-        value: 10
-        vi: "2–3 lần/tuần"
-        en: "2–3 times a week"
-        ko: "주 2–3회"
+      - id: "phan_tich"
+        vi: "Phân tích từng yếu tố"
+        en: "A breakdown by factor"
+        ko: "요인별 분석"
         ko_draft: true
-      - id: "hang_tuan"
-        value: 4
-        vi: "Hằng tuần"
-        en: "Every week"
-        ko: "매주"
+      - id: "bieu_do"
+        vi: "Biểu đồ"
+        en: "A chart"
+        ko: "차트"
         ko_draft: true
-      - id: "hang_thang"
-        value: 1
-        vi: "Hằng tháng"
-        en: "Every month"
-        ko: "매월"
+      - id: "chi_tiet"
+        vi: "Dữ liệu chi tiết"
+        en: "Detailed data"
+        ko: "상세 데이터"
         ko_draft: true
-      - id: "hiem_khi"
-        value: 0.3
-        vi: "Hiếm khi"
-        en: "Rarely"
-        ko: "거의 없음"
+      - id: "link_mes"
+        vi: "Link nguồn MES"
+        en: "A link to the MES source"
+        ko: "MES 출처 링크"
         ko_draft: true
-
-  - id: "B4-PHUT-MOI-LAN"
-    block: "B"
-    product: "chat_ai"
-    type: "choice"
-    repeat_for: "B2-TOP3"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "“{item}” — hiện nay **mỗi lần mất bao lâu** để có câu trả lời?"
-    en: "“{item}” — today, **how long does it take each time** to get the answer?"
-    ko: "“{item}” — 현재 답을 얻는 데 **매번 얼마나 걸리나요**?"
-    ko_draft: true
-    options:
-      - id: "lt1"
-        value: 0.5
-        vi: "Dưới 1 phút"
-        en: "Under 1 minute"
-        ko: "1분 미만"
-        ko_draft: true
-      - id: "p1_5"
-        value: 3
-        vi: "1–5 phút"
-        en: "1–5 minutes"
-        ko: "1–5분"
-        ko_draft: true
-      - id: "p5_15"
-        value: 10
-        vi: "5–15 phút"
-        en: "5–15 minutes"
-        ko: "5–15분"
-        ko_draft: true
-      - id: "p15_30"
-        value: 22
-        vi: "15–30 phút"
-        en: "15–30 minutes"
-        ko: "15–30분"
-        ko_draft: true
-      - id: "p30_60"
-        value: 45
-        vi: "30–60 phút"
-        en: "30–60 minutes"
-        ko: "30–60분"
-        ko_draft: true
-      - id: "gt60"
-        value: 90
-        vi: "Trên 1 giờ"
-        en: "More than 1 hour"
-        ko: "1시간 이상"
-        ko_draft: true
-      - id: "khong_lay_duoc"
-        value: null
-        vi: "Thường không lấy được"
-        en: "Usually I can't get it"
-        ko: "보통 구할 수 없음"
+      - id: "de_xuat"
+        vi: "Đề xuất xử lý"
+        en: "A suggested action"
+        ko: "조치 제안"
         ko_draft: true
 
   - id: "B5-THEM"
@@ -1215,6 +1138,7 @@ questions:
     product: "chat_ai"
     type: "text"
     required: false
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Còn câu nào anh/chị đang phải tra tay mà chưa có ở trên? (không bắt buộc)"
@@ -1222,101 +1146,431 @@ questions:
     ko: "위에 없지만 지금 수작업으로 확인하는 질문이 더 있나요? (선택)"
     ko_draft: true
 
-  # ---------------------------------------------------------------- C. Mốc & kỳ vọng — milestone
+  # ---------------------------------------------------------------- C. Kỳ vọng — Sun cần làm được gì
+  # Mỗi nhóm capability (ROADMAP 7.10) một câu chính. Thang 4 mức dùng chung: id rat_can / can / khong_quan_trong /
+  # khong_can, value 3 / 2 / 1 / 0 (báo cáo tính điểm trung bình 0–3 và % Rất cần + Cần theo value).
+  # v3 bỏ C1 xếp M1…M7, C4 % giảm thời gian, C5 lần/tuần, C6 dùng thử (v2).
+  # CẮT (giữ <= 25 màn hình): bỏ C12-TOC-DO "chờ tối đa bao lâu" — tốc độ đo được khi chạy thử, không cần hỏi;
+  # ngưỡng độ chính xác C11 vẫn giữ.
 
-  # id lựa chọn = mã mốc M1…M7 (lộ trình của Sun); note = giai đoạn
-  - id: "C1-UU-TIEN"
-    block: "C"
-    product: "chat_ai"
-    type: "rank"
-    options_from: "fixed"
-    max: 3
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Sun nên làm được gì **trước**? Xếp **3 việc** quan trọng nhất với anh/chị"
-    en: "What should Sun be able to do **first**? Rank the **3 things** that matter most to you"
-    ko: "Sun이 **먼저** 할 수 있어야 하는 것은? 가장 중요한 **3가지**의 순위를 정해 주세요"
-    ko_draft: true
-    options:
-      - id: "M1"
-        vi: "Hỏi là có số ngay (sản lượng, lỗi, dừng máy, tồn kho)"
-        en: "Ask and get the number right away (output, defects, downtime, stock)"
-        ko: "물으면 바로 숫자 제공 (생산량, 불량, 설비 정지, 재고)"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 1 — đang làm"
-          en: "Phase 1 — in progress"
-          ko: "1단계 — 진행 중"
-          ko_draft: true
-      - id: "M2"
-        vi: "Số khớp nhau, có ghi nguồn (bảng, bộ lọc, kỳ)"
-        en: "Consistent numbers with the source stated (table, filter, period)"
-        ko: "숫자 일치, 출처 표시 (테이블, 필터, 기간)"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 1"
-          en: "Phase 1"
-          ko: "1단계"
-          ko_draft: true
-      - id: "M3"
-        vi: "So sánh kỳ, xu hướng (tháng này vs tháng trước)"
-        en: "Period comparison and trends (this month vs last month)"
-        ko: "기간 비교, 추세 (이번 달 vs 지난달)"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 1"
-          en: "Phase 1"
-          ko: "1단계"
-          ko_draft: true
-      - id: "M4"
-        vi: "Giải thích vì sao số xấu đi, kèm bằng chứng"
-        en: "Explain why a number got worse, with evidence"
-        ko: "수치가 나빠진 이유를 근거와 함께 설명"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 2"
-          en: "Phase 2"
-          ko: "2단계"
-          ko_draft: true
-      - id: "M5"
-        vi: "Cảnh báo sớm khi có bất thường"
-        en: "Early warning when something is abnormal"
-        ko: "이상 발생 시 조기 경보"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 2"
-          en: "Phase 2"
-          ko: "2단계"
-          ko_draft: true
-      - id: "M6"
-        vi: "Truy vết con hàng / lô vật tư"
-        en: "Trace units / material lots"
-        ko: "제품 / 자재 로트 추적"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 2"
-          en: "Phase 2"
-          ko: "2단계"
-          ko_draft: true
-      - id: "M7"
-        vi: "Tự làm báo cáo giao ban"
-        en: "Prepare the shift / meeting report automatically"
-        ko: "회의 보고서 자동 작성"
-        ko_draft: true
-        note:
-          vi: "Giai đoạn 3"
-          en: "Phase 3"
-          ko: "3단계"
-          ko_draft: true
-
-  - id: "C2-DO-CHINH-XAC"
+  - id: "C1-HOI-TIEP"
     block: "C"
     product: "chat_ai"
     type: "choice"
+    cap: ["02", "07"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Hỏi tiếp, đi sâu **mà không phải nhắc lại câu trước** (vd hỏi sản lượng rồi hỏi “Tại sao?”, “Chuyền nào thấp nhất?”) — anh/chị cần đến mức nào?"
+    en: "Asking follow-ups and drilling down **without repeating the previous question** (e.g. ask for output, then “Why?”, “Which line is lowest?”) — how much do you need this?"
+    ko: "**이전 질문을 반복하지 않고** 이어서 묻고 깊이 들어가기 (예: 생산량을 물은 뒤 “왜?”, “가장 낮은 라인은?”) — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  - id: "C2-XUYEN-MIEN"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["03"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Một câu trả lời **ghép nhiều mảng** (vd sản xuất + chất lượng + vật tư của cùng một lệnh) — anh/chị cần đến mức nào?"
+    en: "One answer that **combines several areas** (e.g. production + quality + materials for the same order) — how much do you need this?"
+    ko: "**여러 영역을 합친** 하나의 답변 (예: 같은 오더의 생산 + 품질 + 자재) — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  - id: "C3-TRUY-XUAT"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["05"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "**Truy xuất nguồn gốc**: từ lô vật tư → con hàng → khách hàng — anh/chị cần đến mức nào?"
+    en: "**Traceability**: from material lot → unit → customer — how much do you need this?"
+    ko: "**이력 추적**: 자재 로트 → 제품 → 고객 — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  # value 3/2/1/0 như thang 4 mức -> báo cáo tính chung điểm 0–3 cho capability 08
+  - id: "C4-NGUON"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["08"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Anh/chị muốn **xem dữ liệu nguồn** của câu trả lời khi nào?"
+    en: "When do you want to **see the source data** behind an answer?"
+    ko: "답변의 **원본 데이터**를 언제 보고 싶으신가요?"
+    ko_draft: true
+    options:
+      - id: "luon_luon"
+        value: 3
+        vi: "Luôn luôn"
+        en: "Always"
+        ko: "항상"
+        ko_draft: true
+      - id: "thuong_xuyen"
+        value: 2
+        vi: "Thường xuyên"
+        en: "Often"
+        ko: "자주"
+        ko_draft: true
+      - id: "khi_quan_trong"
+        value: 1
+        vi: "Chỉ khi quan trọng"
+        en: "Only when it matters"
+        ko: "중요할 때만"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Never"
+        ko: "필요 없음"
+        ko_draft: true
+
+  # exclusive: chọn "Không cần" thì bỏ các lựa chọn khác và ngược lại (giao diện + API kiểm)
+  - id: "C5-HINH-THUC-NGUON"
+    block: "C"
+    product: "chat_ai"
+    type: "multi"
+    cap: ["08"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Dữ liệu nguồn nên hiện **dưới dạng nào**? (chọn nhiều)"
+    en: "In **what form** should the source data be shown? (select all that apply)"
+    ko: "원본 데이터는 **어떤 형태로** 보여야 하나요? (복수 선택)"
+    ko_draft: true
+    options:
+      - id: "link_mes"
+        vi: "Link mở đúng màn hình MES"
+        en: "A link that opens the right MES screen"
+        ko: "해당 MES 화면을 여는 링크"
+        ko_draft: true
+      - id: "ds_record"
+        vi: "Danh sách bản ghi (record)"
+        en: "A list of records"
+        ko: "레코드 목록"
+        ko_draft: true
+      - id: "bang_chi_tiet"
+        vi: "Bảng chi tiết"
+        en: "A detailed table"
+        ko: "상세 표"
+        ko_draft: true
+      - id: "thoi_gian_pham_vi"
+        vi: "Chỉ ghi thời gian / phạm vi dữ liệu"
+        en: "Just the time range / scope of the data"
+        ko: "데이터 기간 / 범위만 표시"
+        ko_draft: true
+      - id: "khong_can"
+        exclusive: true
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  - id: "C6-THOI-GIAN"
+    block: "C"
+    product: "chat_ai"
+    type: "multi"
+    cap: ["12"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Anh/chị hay hỏi số liệu theo **mốc thời gian** nào? (chọn nhiều)"
+    en: "Which **time periods** do you usually ask about? (select all that apply)"
+    ko: "주로 어떤 **기간** 기준으로 수치를 물으시나요? (복수 선택)"
+    ko_draft: true
+    options:
+      - id: "hom_nay"
+        vi: "Hôm nay"
+        en: "Today"
+        ko: "오늘"
+        ko_draft: true
+      - id: "ca_hien_tai"
+        vi: "Ca hiện tại"
+        en: "Current shift"
+        ko: "현재 교대"
+        ko_draft: true
+      - id: "ca_truoc"
+        vi: "Ca trước"
+        en: "Previous shift"
+        ko: "이전 교대"
+        ko_draft: true
+      - id: "tuan"
+        vi: "Tuần này / tuần trước"
+        en: "This week / last week"
+        ko: "이번 주 / 지난주"
+        ko_draft: true
+      - id: "thang"
+        vi: "Tháng này / tháng trước"
+        en: "This month / last month"
+        ko: "이번 달 / 지난달"
+        ko_draft: true
+      - id: "tu_chon"
+        vi: "Khoảng tự chọn"
+        en: "A custom range"
+        ko: "직접 지정한 기간"
+        ko_draft: true
+      - id: "khac"
+        vi: "Khác"
+        en: "Other"
+        ko: "기타"
+        ko_draft: true
+
+  # Capability 10 (hành động): giai đoạn này Sun chỉ đọc MES — câu này chỉ đo nhu cầu, ghi rõ ở hint để không hứa
+  - id: "C7-SAU-PHAN-TICH"
+    block: "C"
+    product: "chat_ai"
+    type: "multi"
+    cap: ["06", "10"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Sau khi phân tích, anh/chị muốn Sun **làm gì tiếp**? (chọn nhiều)"
+    en: "After the analysis, what would you like Sun to **do next**? (select all that apply)"
+    ko: "분석 후 Sun이 **다음에 무엇을** 하기를 원하시나요? (복수 선택)"
+    ko_draft: true
+    hint:
+      vi: "Giai đoạn này Sun chỉ đọc, không thao tác MES — câu này chỉ để đo nhu cầu."
+      en: "For now Sun only reads data and does not act in the MES — this question only measures the need."
+      ko: "현 단계에서 Sun은 읽기만 하며 MES를 조작하지 않습니다 — 이 질문은 필요도를 파악하기 위한 것입니다."
+      ko_draft: true
+    options:
+      - id: "chi_thong_tin"
+        vi: "Chỉ đưa thông tin"
+        en: "Just give the information"
+        ko: "정보만 제공"
+        ko_draft: true
+      - id: "nguyen_nhan"
+        vi: "Nêu nguyên nhân có thể"
+        en: "Point out likely causes"
+        ko: "가능한 원인 제시"
+        ko_draft: true
+      - id: "de_xuat"
+        vi: "Đề xuất cách xử lý"
+        en: "Suggest how to fix it"
+        ko: "조치 방법 제안"
+        ko_draft: true
+      - id: "canh_bao"
+        vi: "Cảnh báo"
+        en: "Raise an alert"
+        ko: "경보"
+        ko_draft: true
+      - id: "tao_task"
+        vi: "Tạo task / issue"
+        en: "Create a task / issue"
+        ko: "작업 / 이슈 생성"
+        ko_draft: true
+      - id: "thao_tac"
+        vi: "Thao tác trên hệ thống"
+        en: "Take action in the system"
+        ko: "시스템에서 직접 조치"
+        ko_draft: true
+
+  - id: "C8-CANH-BAO"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["09"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Sun **chủ động cảnh báo** khi có bất thường, không cần anh/chị hỏi — anh/chị cần đến mức nào?"
+    en: "Sun **proactively alerts you** when something is abnormal, without you asking — how much do you need this?"
+    ko: "이상이 생기면 묻지 않아도 Sun이 **먼저 경보** — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  # CẮT (giữ <= 25 màn hình): chỉ hỏi khi C8 = Rất cần / Cần — người không cần cảnh báo không phải chọn loại cảnh báo.
+  # Đổi C8 sang mức khác -> API xoá câu trả lời C9 trong cùng giao dịch; /nop không tính C9 đang ẩn là thiếu.
+  - id: "C9-LOAI-CANH-BAO"
+    block: "C"
+    product: "chat_ai"
+    type: "multi"
+    show_if:
+      question: "C8-CANH-BAO"
+      in: ["rat_can", "can"]
+    cap: ["09"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Anh/chị muốn Sun **cảnh báo những gì**? (chọn nhiều)"
+    en: "What should Sun **alert you about**? (select all that apply)"
+    ko: "Sun이 **무엇을 경보**하기를 원하시나요? (복수 선택)"
+    ko_draft: true
+    options:
+      - id: "san_luong_thap"
+        vi: "Sản lượng thấp hơn kế hoạch"
+        en: "Output below plan"
+        ko: "계획 대비 생산량 부족"
+        ko_draft: true
+      - id: "downtime_tang"
+        vi: "Thời gian dừng máy tăng"
+        en: "Downtime going up"
+        ko: "설비 정지 시간 증가"
+        ko_draft: true
+      - id: "loi_tang"
+        vi: "Tỷ lệ lỗi tăng"
+        en: "Defect rate going up"
+        ko: "불량률 증가"
+        ko_draft: true
+      - id: "lenh_tre"
+        vi: "Lệnh có nguy cơ trễ"
+        en: "Orders at risk of being late"
+        ko: "지연 위험 오더"
+        ko_draft: true
+      - id: "thieu_vat_tu"
+        vi: "Vật tư có nguy cơ thiếu"
+        en: "Materials at risk of running short"
+        ko: "자재 부족 위험"
+        ko_draft: true
+      - id: "may_bat_thuong"
+        vi: "Máy chạy bất thường"
+        en: "Machines behaving abnormally"
+        ko: "설비 이상 동작"
+        ko_draft: true
+
+  - id: "C10-CA-NHAN"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["11"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Sun **nhớ phạm vi của anh/chị** (“chuyền tôi”, model, nhà máy phụ trách) để không phải nhập lại — anh/chị cần đến mức nào?"
+    en: "Sun **remembers your scope** (“my line”, models, the plant you cover) so you don't have to type it again — how much do you need this?"
+    ko: "Sun이 **내 담당 범위**(“내 라인”, 모델, 담당 공장)를 기억해 다시 입력할 필요 없음 — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  # Như C2 của v2 (id mới: câu trả lời v2 "C2-DO-CHINH-XAC" vào "Không khớp" của báo cáo, không lẫn)
+  - id: "C11-DO-CHINH-XAC"
+    block: "C"
+    product: "chat_ai"
+    type: "choice"
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Sun phải trả lời **đúng ít nhất bao nhiêu %** số câu thì anh/chị mới dùng thay cách hiện tại?"
-    en: "Sun must answer **at least what % of questions correctly** before you would use it instead of your current way?"
+    en: "What share of answers must Sun get right before you'd switch to it?"
     ko: "Sun이 질문의 **최소 몇 %를 정확히** 답해야 지금 방식 대신 사용하시겠습니까?"
     ko_draft: true
     options:
@@ -1351,205 +1605,106 @@ questions:
         ko: "100% — 한 번이라도 틀리면 사용하지 않음"
         ko_draft: true
 
-  - id: "C3-TOC-DO"
-    block: "C"
-    product: "chat_ai"
-    type: "choice"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Một câu trả lời số liệu, anh/chị chấp nhận **chờ tối đa** bao lâu?"
-    en: "For one numbers answer, what is the **longest wait** you would accept?"
-    ko: "수치 답변 하나에 **최대 얼마나** 기다릴 수 있으신가요?"
-    ko_draft: true
-    options:
-      - id: "s5"
-        value: 5
-        vi: "5 giây"
-        en: "5 seconds"
-        ko: "5초"
-        ko_draft: true
-      - id: "s15"
-        value: 15
-        vi: "15 giây"
-        en: "15 seconds"
-        ko: "15초"
-        ko_draft: true
-      - id: "s30"
-        value: 30
-        vi: "30 giây"
-        en: "30 seconds"
-        ko: "30초"
-        ko_draft: true
-      - id: "s60"
-        value: 60
-        vi: "1 phút"
-        en: "1 minute"
-        ko: "1분"
-        ko_draft: true
-      - id: "vai_phut"
-        value: 180
-        vi: "Vài phút, miễn đúng"
-        en: "A few minutes, as long as it's right"
-        ko: "정확하다면 몇 분도 괜찮음"
-        ko_draft: true
+  # ---------------------------------------------------------------- D. Niềm tin
+  # CẮT (giữ <= 25 màn hình): bỏ D1-TIN-MES "tin số liệu MES hiện nay" — đo niềm tin vào MES, không phải vào Sun,
+  # ngoài trọng tâm v3. D2-DE-TIN (v2) thay bằng D2-YEU-TO-TIN.
 
-  - id: "C4-GIAM-THOI-GIAN"
-    block: "C"
-    product: "chat_ai"
-    type: "choice"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Nếu Sun đạt các mức trên, anh/chị kỳ vọng **giảm bao nhiêu %** thời gian tra số hằng ngày?"
-    en: "If Sun meets those levels, **by what %** do you expect your daily time spent looking up numbers to drop?"
-    ko: "Sun이 위 수준을 달성한다면, 매일 수치를 찾는 시간이 **몇 % 줄어들** 것으로 기대하시나요?"
-    ko_draft: true
-    options:
-      - id: "p10"
-        value: 10
-        vi: "10%"
-        en: "10%"
-        ko: "10%"
-        ko_draft: true
-      - id: "p25"
-        value: 25
-        vi: "25%"
-        en: "25%"
-        ko: "25%"
-        ko_draft: true
-      - id: "p50"
-        value: 50
-        vi: "50%"
-        en: "50%"
-        ko: "50%"
-        ko_draft: true
-      - id: "p75"
-        value: 75
-        vi: "75%"
-        en: "75%"
-        ko: "75%"
-        ko_draft: true
-      - id: "tren_75"
-        value: 90
-        vi: "Trên 75%"
-        en: "More than 75%"
-        ko: "75% 초과"
-        ko_draft: true
-
-  - id: "C5-LAN-DUNG"
-    block: "C"
-    product: "chat_ai"
-    type: "number"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Khi đạt các mức trên, anh/chị **dự kiến hỏi Sun bao nhiêu lần mỗi tuần**?"
-    en: "Once those levels are met, **how many times a week do you expect to ask Sun**?"
-    ko: "위 수준이 달성되면 **일주일에 Sun에게 몇 번 질문할** 것 같으신가요?"
-    ko_draft: true
-    unit:
-      vi: "lần/tuần"
-      en: "times/week"
-      ko: "회/주"
-      ko_draft: true
-    min: 0
-    max: 200
-    step: 1
-
-  - id: "C6-THU-NGHIEM"
-    block: "C"
-    product: "chat_ai"
-    type: "choice"
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Anh/chị có muốn **dùng thử giai đoạn 1** (M1–M3) không?"
-    en: "Would you like to **try phase 1** (M1–M3)?"
-    ko: "**1단계**(M1–M3)를 **시범 사용**해 보시겠습니까?"
-    ko_draft: true
-    options:
-      - id: "co_ngay"
-        value: 1
-        vi: "Có, dùng ngay"
-        en: "Yes, right away"
-        ko: "예, 바로 사용"
-        ko_draft: true
-      - id: "sau_demo"
-        value: 0.5
-        vi: "Có, sau khi xem demo"
-        en: "Yes, after seeing a demo"
-        ko: "예, 데모를 본 후"
-        ko_draft: true
-      - id: "chua"
-        value: 0
-        vi: "Chưa"
-        en: "Not yet"
-        ko: "아직 아님"
-        ko_draft: true
-
-  # ---------------------------------------------------------------- D. Niềm tin & rủi ro
-
-  - id: "D1-TIN-MES"
-    block: "D"
-    product: "chat_ai"
-    type: "scale"
-    min: 1
-    max: 5
-    roles: ["*"]
-    levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Anh/chị **tin số liệu MES hiện nay** ở mức nào?"
-    en: "How much do you **trust the numbers in MES today**?"
-    ko: "**현재 MES 수치**를 어느 정도 **신뢰**하시나요?"
-    ko_draft: true
-    min_label:
-      vi: "Hay phải kiểm lại"
-      en: "I often have to double-check"
-      ko: "자주 다시 확인해야 함"
-      ko_draft: true
-    max_label:
-      vi: "Dùng thẳng, không kiểm"
-      en: "I use them as is, no checking"
-      ko: "확인 없이 그대로 사용"
-      ko_draft: true
-
-  - id: "D2-DE-TIN"
+  - id: "D2-YEU-TO-TIN"
     block: "D"
     product: "chat_ai"
     type: "multi"
+    cap: ["08", "13"]
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
-    vi: "Để **tin câu trả lời của Sun**, Sun cần kèm theo gì?"
-    en: "To **trust Sun's answers**, what should Sun include?"
-    ko: "**Sun의 답변을 신뢰**하려면 무엇이 함께 있어야 하나요?"
+    vi: "Điều gì khiến anh/chị **tin nhất** vào câu trả lời của Sun? (chọn nhiều)"
+    en: "What would make you **trust** Sun's answers **most**? (select all that apply)"
+    ko: "Sun의 답변을 **가장 믿게** 만드는 것은 무엇인가요? (복수 선택)"
     ko_draft: true
     options:
-      - id: "nguon"
-        vi: "Ghi rõ nguồn (bảng, bộ lọc, kỳ)"
-        en: "The source stated clearly (table, filter, period)"
-        ko: "출처 명시 (테이블, 필터, 기간)"
+      - id: "du_lieu_nguon"
+        vi: "Có dữ liệu nguồn"
+        en: "The source data is shown"
+        ko: "원본 데이터 제시"
         ko_draft: true
-      - id: "mo_mes"
-        vi: "Nút mở đúng màn hình MES"
-        en: "A button that opens the right MES screen"
-        ko: "해당 MES 화면을 여는 버튼"
+      - id: "link_mes"
+        vi: "Có link về MES"
+        en: "A link back to the MES"
+        ko: "MES로 가는 링크"
         ko_draft: true
-      - id: "bang_so"
-        vi: "Bảng số chi tiết để tự kiểm"
-        en: "A detailed table so I can check myself"
-        ko: "직접 확인할 수 있는 상세 표"
+      - id: "cach_tinh"
+        vi: "Cách tính rõ ràng"
+        en: "A clear calculation"
+        ko: "명확한 계산 방법"
         ko_draft: true
-      - id: "noi_ro"
-        vi: "Nói rõ khi không chắc / thiếu dữ liệu"
-        en: "Saying clearly when it is unsure / data is missing"
-        ko: "확실하지 않거나 데이터가 부족하면 분명히 알림"
+      - id: "thoi_gian_pham_vi"
+        vi: "Ghi rõ thời gian / phạm vi dữ liệu"
+        en: "The time range / scope of the data is stated"
+        ko: "데이터 기간 / 범위 명시"
         ko_draft: true
-      - id: "ngan_gon"
-        vi: "Trả lời ngắn, đúng trọng tâm"
-        en: "Short, to-the-point answers"
-        ko: "짧고 핵심적인 답변"
+      - id: "giai_thich"
+        vi: "Giải thích cách ra kết luận"
+        en: "An explanation of how it reached the conclusion"
+        ko: "결론에 이른 과정 설명"
+        ko_draft: true
+      - id: "muc_chac_chan"
+        vi: "Nói rõ mức độ chắc chắn"
+        en: "How certain it is"
+        ko: "확실성 정도 표시"
+        ko_draft: true
+      - id: "nguoi_xac_nhan"
+        vi: "Có người / bộ phận xác nhận"
+        en: "A person / team has confirmed it"
+        ko: "담당자 / 부서 확인"
+        ko_draft: true
+      - id: "khac"
+        vi: "Khác"
+        en: "Other"
+        ko: "기타"
         ko_draft: true
 
+  - id: "D5-NGUYEN-NHAN"
+    block: "D"
+    product: "chat_ai"
+    type: "choice"
+    cap: ["06"]
+    roles: ["*"]
+    levels: ["Staff", "Supervisor", "Manager", "Director"]
+    vi: "Khi Sun nêu nguyên nhân, việc **tách rõ** “có số liệu chứng minh” với “gợi ý theo kinh nghiệm” — anh/chị cần đến mức nào?"
+    en: "When Sun gives a cause, **clearly separating** “backed by data” from “suggested from experience” — how much do you need this?"
+    ko: "Sun이 원인을 제시할 때 “데이터로 입증됨”과 “경험상 추정”을 **명확히 구분**하는 것 — 얼마나 필요하신가요?"
+    ko_draft: true
+    options:
+      - id: "rat_can"
+        value: 3
+        vi: "Rất cần"
+        en: "Essential"
+        ko: "매우 필요"
+        ko_draft: true
+      - id: "can"
+        value: 2
+        vi: "Cần"
+        en: "Needed"
+        ko: "필요"
+        ko_draft: true
+      - id: "khong_quan_trong"
+        value: 1
+        vi: "Không quan trọng"
+        en: "Not important"
+        ko: "중요하지 않음"
+        ko_draft: true
+      - id: "khong_can"
+        value: 0
+        vi: "Không cần"
+        en: "Not needed"
+        ko: "필요 없음"
+        ko_draft: true
+
+  # "Không lo ngại gì" loại trừ (exclusive): chọn cùng lo ngại khác là mâu thuẫn, API trả 422
   - id: "D3-LO-NGAI"
     block: "D"
     product: "chat_ai"
     type: "multi"
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Anh/chị **lo ngại** điều gì?"
@@ -1583,6 +1738,7 @@ questions:
         ko: "사용법을 배울 시간이 없음"
         ko_draft: true
       - id: "khong_lo"
+        exclusive: true
         vi: "Không lo ngại gì"
         en: "No concerns"
         ko: "우려 없음"
@@ -1593,6 +1749,7 @@ questions:
     product: "chat_ai"
     type: "text"
     required: false
+    cap: []
     roles: ["*"]
     levels: ["Staff", "Supervisor", "Manager", "Director"]
     vi: "Góp ý thêm (không bắt buộc)"

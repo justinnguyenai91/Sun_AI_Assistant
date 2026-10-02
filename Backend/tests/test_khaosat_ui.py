@@ -4,7 +4,8 @@
 1. Logic thuan (logic.js) qua `node --test src/khaosat/logic.test.mjs` (v2 B50, docs/khao-sat-v2.md): mo rong
    repeat_for theo rank, rank lay lua chon tu pick_list, bo qua khi pick_list rong, xoa day chuyen giong server,
    tien do theo khoi A/B/C/D + "con ~N phut", kep so, chon san pham khi >= 2 active, doi ngon ngu giu dap an,
-   hang doi gui lai khi mat mang (cau nguon truoc cau phu thuoc). Khong co node -> SAI (khong lang im bo qua).
+   hang doi gui lai khi mat mang (cau nguon truoc cau phu thuoc); v3 (§12): exclusive, show_if, rank.min, chu thich,
+   {phut}, Ve man gui, bao cau bi server tu choi truoc khi nop. Khong co node -> SAI (khong lang im bo qua).
 2. Kiem tinh ma nguon: chu.json du vi/en/ko cung khoa, cung bien {x}; khong goi /xuat, khong URL ngoai, API goi
    bang duong dan tuong doi; vite.khaosat.config.js base './' + outDir dist-khaosat; `npm run build` cua
    sun_frontend giu nguyen; dist-khaosat bi .gitignore.
@@ -67,7 +68,7 @@ if node:
         print(out[-3000:])
     check("node --test ma thoat 0 (%s)" % (r.returncode if r else "qua gio"), r is not None and r.returncode == 0)
     check("node --test 0 ca hong (%s)" % so, so.get("fail") == 0)
-    check("node --test chay du 28 nhom (%s)" % so, so.get("pass", 0) >= 28 and so.get("tests") == so.get("pass"))
+    check("node --test chay du 38 nhom (%s)" % so, so.get("pass", 0) >= 38 and so.get("tests") == so.get("pass"))
 
 # ============================================================================ 2. kiem tinh ma nguon
 CHU = json.loads(doc(os.path.join(SRC, "chu.json")))
@@ -217,6 +218,34 @@ check("B50c: <= 620 px an the minh hoa, luoi 1 cot (tu <= 900 px)",
 check("B50c: thanh dau giu cot 632 px (khong doi theo man gioi thieu)",
       re.search(r"\.ks-dau-trong \{\s*max-width: 632px;", _css) is not None)
 
+# B50c v3 (§12): exclusive, show_if, rank.min, chu thich, {phut}, Ve man gui, bao cau bi tu choi truoc khi nop
+check("v3: logic.js co ham §12 (dieuKienDung, chonNhieu, canXep, tachChuThich, phutKhaoSat, thayPhut, themTuChoi, "
+      "boTuChoi, tuChoiCon, coNutVeGui)",
+      all("export function %s(" % f in _logic for f in ("dieuKienDung", "chonNhieu", "canXep", "tachChuThich",
+                                                         "phutKhaoSat", "thayPhut", "themTuChoi", "boTuChoi",
+                                                         "tuChoiCon", "coNutVeGui")))
+check("v3: show_if trong moRong (boQuaCua) + sauKhiLuu + phuThuoc",
+      "q.show_if && !dieuKienDung(q.show_if, answers)" in _logic and "hong = !dieuKienDung(q.show_if, moi)" in _logic
+      and "q.show_if.question" in _logic[_logic.find("export function phuThuoc("):])
+check("v3: App.jsx multi dung L.chonNhieu + duong ke ks-ke truoc lua chon exclusive",
+      "L.chonNhieu(ds, nhap, o.id)" in _app and 'className="ks-ke"' in _app and "o.exclusive" in _app)
+check("v3: App.jsx rank hien 'xep_du' tu L.canXep", "L.canXep(q, dsRank.length)" in _app and "t('xep_du'" in _app)
+check("v3: App.jsx chu thich duoi cau qua L.tachChuThich (hint + text), khong con {q.hint} tho",
+      "L.tachChuThich(q)" in _app and "ks-chuthich" in _app and "{q.hint}" not in _app)
+check("v3: App.jsx nut Ve man gui (L.coNutVeGui + ve_man_gui), traLoi(value, veGui)",
+      "L.coNutVeGui(xemLai, steps, answers)" in _app and "t('ve_man_gui')" in _app and "veGui = false" in _app)
+check("v3: App.jsx bao cau bi tu choi truoc khi nop (L.themTuChoi o luu + xaHangDoi, nopBai nhan tuChoi/vanGui)",
+      _app.count("L.themTuChoi(") >= 3 and "L.tuChoiCon(tuChoiRef.current, cur.steps), vanGui" in _app
+      and "'loi_tu_choi'" in _app and "'gui_van'" in _app)
+check("v3: App.jsx {phut} cua gioi thieu tu so_giay (L.phutKhaoSat(bo))",
+      "phut={L.phutKhaoSat(bo)}" in _app and "L.gioiThieuTrang(dm, lang, phut)" in _app and "L.thayPhut(" in _app)
+_v3 = {"ve_man_gui", "xep_du", "tu_choi_nhan", "loi_tu_choi", "gui_van"}
+check("v3: chu.json co chuoi §12 o ca vi/en/ko (thieu %s)" % {lg: sorted(_v3 - _khoa[lg]) for lg in LANGS},
+      all(_v3 <= _khoa[lg] for lg in LANGS))
+check("v3: chuoi §12 ko / en khac vi", all(CHU["ko"][x] != CHU["vi"][x] and CHU["en"][x] != CHU["vi"][x] for x in _v3))
+check("v3: css co .ks-ke, .ks-lua-rieng, .ks-chuthich, .ks-ve-gui, .ks-tuchoi",
+      all(x in _css for x in (".ks-ke {", ".ks-lua-rieng", ".ks-chuthich {", ".ks-ve-gui {", ".ks-tuchoi")))
+
 _vc = doc(os.path.join(FE, "vite.khaosat.config.js"))
 check("vite.khaosat.config.js: base './'", re.search(r"base:\s*'\./'", _vc) is not None)
 check("vite.khaosat.config.js: root src/khaosat, outDir dist-khaosat",
@@ -265,7 +294,7 @@ if node:
         print("  hong:", _dong)
     so = {k: int(v) for k, v in re.findall(r"^# (pass|fail|tests) (\d+)$", out, re.M)}
     check("ca pha tester: node --test tests/khaosat_pha.test.mjs 0 ca hong (%s)" % so,
-          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 40)
+          r is not None and r.returncode == 0 and so.get("fail") == 0 and so.get("pass", 0) >= 48)
 
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
 sys.exit(1 if fails else 0)

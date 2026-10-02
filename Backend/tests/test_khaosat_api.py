@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B45 / B50 — API khao sat Khaosat/api.py + Khaosat/db.py, bo cau v2 (hop dong §9 docs/khao-sat-v2.md).
+"""B45 / B50 / B50c — API khao sat Khaosat/api.py + Khaosat/db.py, bo cau v3 (hop dong §9 + §12 docs/khao-sat-v2.md).
 
 A. Khong Docker: danh_sach theo job_title x level (muc B1 theo vai tro, GD cho Director), thu tu khoi A -> D, khoa §9,
    kiem gia tri tung type v2 (number / choice / multi / scale / pick_list / rank / text), doc lai dung dang,
@@ -7,18 +7,21 @@ A. Khong Docker: danh_sach theo job_title x level (muc B1 theo vai tro, GD cho D
    vuot tan suat 429 (env KHAOSAT_RATE_LIMIT=3), DB chua cau hinh -> 503.
 B. Docker: container tam sun_test_<hex> (image sun-postgres, KHONG publish cong — noi thang IP bridge lay tu
    docker inspect), tao schema khaosat, chay API qua fastapi.testclient: danh-muc (products, product_default,
-   intro), cau-hoi (25 man hinh / 376 s), nguoi-tra-loi (product), tra-loi tung type + value_num, XOA DAY CHUYEN
-   (B1 -> B2 -> B3/B4) trong mot giao dich, autosave idempotent (ca 8 luong song song), link_key sai/thieu/vong khac/
+   intro), cau-hoi (25 man hinh / 394 s), nguoi-tra-loi (product), tra-loi tung type + value_num, XOA DAY CHUYEN
+   (B1 -> B2 -> B6; C8 -> C9 show_if) trong mot giao dich, autosave idempotent (ca 8 luong song song), link_key sai/thieu/vong khac/
    vong dong -> 403, token la -> 404, ca pha 422, xuat CSV/JSON co product + value_num, khong cot email/phone.
    Khong dung sun_postgres that; finally `docker rm -f -v` dung ten container da tao.
    B49b: link tron (khong k) -> vong mo sau cung; khong vong mo -> 403 "chua mo vong"; /tra-loi theo token (k bo
    qua); factories 1-2 nha may luu "TMS,DJVN" theo thu tu YAML, ban cu factory chuoi van nhan; CSV/JSON; 429.
 A2/B. B50b (§10.2): POST /nop (lan dau, goi lai giu thoi diem, token la 404, vong dong 403, "thieu" dung: bo cau
-   khong bat buoc, B2 khi B1 rong, B3/B4 khi B2 rong), /tra-loi sau nop 409 (ca khi /nop chen giua — kiem lai sau
+   khong bat buoc, B2 khi B1 rong, B6 khi B2 rong, C9 khi C8 khong can), /tra-loi sau nop 409 (ca khi /nop chen giua — kiem lai sau
    khoa), GET /tra-loi submitted_at, xuat co cot submitted_at, nop / tra-loi song song. A2 chay khong Docker bang DB
    gia trong bo nho (thay ham db.*, tra lai nguyen goc).
 A1. B50c (§11.2): /danh-muc tra gioi_thieu vi/en/ko (bo ko_draft), van giu intro; YAML khong co gioi_thieu -> null;
    gioi_thieu sai khuon -> app khong khoi dong (DB gia: chi thay db.connect / db.vong_mo_moi_nhat).
+A3. B50c v3 (§12, DB gia trong bo nho): {phut} da thay o /danh-muc (7 phut), /cau-hoi co cap / show_if / exclusive /
+   rank min (25 man hinh / 394 s); POST /tra-loi: exclusive dung mot minh, rank.min = min(min, so muc B1), cau
+   show_if dang an -> 422, doi C8 lam C9 an -> xoa C9 (va chuoi D6 -> C9 -> C8 tren YAML gia), /nop "thieu" bo C9 an.
 
 Chay: python tests/test_khaosat_api.py (tu thu muc Backend).
 """
@@ -104,7 +107,7 @@ for _t in [x["id"] for x in DATA["meta"]["job_titles"]]:
     for _lv in [x["id"] for x in DATA["meta"]["levels"]]:
         _l = ds(_t, _lv)
         check("%s/%s: thu tu A1..D4 (khoi A -> D, trong khoi theo YAML)" % (_t, _lv), [q["id"] for q in _l] == IDS)
-        check("%s/%s: 25 man hinh, 376 s" % (_t, _lv), ch.count_for(_t, _lv, PRODUCT, DATA) == (25, 376))
+        check("%s/%s: 25 man hinh, 394 s" % (_t, _lv), ch.count_for(_t, _lv, PRODUCT, DATA) == (25, 394))
 _ko = {q["id"]: q for q in ds("Line Leader", "Staff", "ko")}
 check("nhan tieng Han dung cau", all(q["text"] == SRC[i]["ko"] for i, q in _ko.items()))
 check("nhan tieng Han lua chon", _ko["A3-THOI-GIAN-1-CAU"]["options"][0]["label"] == "1분 미만")
@@ -132,16 +135,28 @@ check("choice -> (option.value, id)", api.kiem_gia_tri(_A3, "p5_15") == (10, "p5
 check("choice value null -> value_num None", api.kiem_gia_tri(_A3, "khong_lay_duoc") == (None, "khong_lay_duoc"))
 check("choice la -> loi", loi_gt(_A3, "p5_16"))
 check("choice gui list -> loi", loi_gt(_A3, ["p5_15"]))
-_D1 = q_("D1-TIN-MES")
+# v3 khong con cau scale (D1 da cat) — luat scale van giu trong API, kiem tren cau gia
+_D1 = q_("D9-SCALE", type="scale", min=1, max=5)
 for _v in (0, 6, 3.5, "3", True):
     check("scale %r -> loi" % (_v,), loi_gt(_D1, _v))
 check("scale 3 -> (3, None)", api.kiem_gia_tri(_D1, 3) == (3, None))
-_D2 = q_("D2-DE-TIN")
+_D2 = q_("D2-YEU-TO-TIN")
 check("multi rong -> loi", loi_gt(_D2, []))
-check("multi trung -> loi", loi_gt(_D2, ["nguon", "nguon"]))
-check("multi la -> loi", loi_gt(_D2, ["nguon", "xyz"]))
-check("multi chuoi -> loi", loi_gt(_D2, "nguon"))
-check("multi dat -> JSON", api.kiem_gia_tri(_D2, ["nguon", "mo_mes"]) == (None, '["nguon","mo_mes"]'))
+check("multi trung -> loi", loi_gt(_D2, ["link_mes", "link_mes"]))
+check("multi la -> loi", loi_gt(_D2, ["link_mes", "xyz"]))
+check("multi chuoi -> loi", loi_gt(_D2, "link_mes"))
+check("multi dat -> JSON", api.kiem_gia_tri(_D2, ["link_mes", "cach_tinh"]) == (None, '["link_mes","cach_tinh"]'))
+# B50c: lua chon exclusive phai dung mot minh
+_C5, _D3 = q_("C5-HINH-THUC-NGUON"), q_("D3-LO-NGAI")
+check("B50c chuan_bi: _excl C5 = {khong_can}, D3 = {khong_lo}, D2 rong",
+      (_C5["_excl"], _D3["_excl"], _D2["_excl"]) == ({"khong_can"}, {"khong_lo"}, set()))
+check("B50c exclusive mot minh dat", api.kiem_gia_tri(_C5, ["khong_can"]) == (None, '["khong_can"]')
+      and api.kiem_gia_tri(_D3, ["khong_lo"]) == (None, '["khong_lo"]'))
+check("B50c exclusive + lua chon khac -> loi (ca hai thu tu)", loi_gt(_C5, ["khong_can", "link_mes"])
+      and loi_gt(_C5, ["link_mes", "khong_can"]) and loi_gt(_D3, ["sai_so", "khong_lo"]))
+check("B50c khong exclusive: chon nhieu van dat", api.kiem_gia_tri(_C5, ["link_mes", "bang_chi_tiet"])[1]
+      == '["link_mes","bang_chi_tiet"]')
+check("B50c exclusive trung lap [khong_can, khong_can] -> loi trung", loi_gt(_C5, ["khong_can", "khong_can"]))
 _B1 = q_("B1-CAU-CAN")
 _SX = set(DOC["SX"])
 check("pick_list rong dat (duoc bo trong)", api.kiem_gia_tri(_B1, [], _SX) == (None, "[]"))
@@ -153,13 +168,23 @@ _B2 = q_("B2-TOP3")
 _S = {"SX-01", "SX-02", "SX-03", "SX-04"}
 check("rank 4 muc -> loi", loi_gt(_B2, sorted(_S), _S))
 check("rank rong -> loi", loi_gt(_B2, [], _S))
-check("rank muc chua chon o B1 -> loi", loi_gt(_B2, ["SX-01", "SX-09"], _S))
-check("rank trung -> loi", loi_gt(_B2, ["SX-01", "SX-01"], _S))
-check("rank giu thu tu", api.kiem_gia_tri(_B2, ["SX-03", "SX-01"], _S) == (None, '["SX-03","SX-01"]'))
-_C1 = q_("C1-UU-TIEN")
-check("rank fixed dat", api.kiem_gia_tri(_C1, ["M4", "M1", "M7"]) == (None, '["M4","M1","M7"]'))
-check("rank fixed muc la -> loi", loi_gt(_C1, ["M1", "M8"]))
-check("rank fixed khong dung cho_phep", loi_gt(_C1, ["SX-01"], {"SX-01"}))
+check("rank muc chua chon o B1 -> loi", loi_gt(_B2, ["SX-01", "SX-02", "SX-09"], _S))
+check("rank trung -> loi", loi_gt(_B2, ["SX-01", "SX-01", "SX-02"], _S))
+check("rank giu thu tu", api.kiem_gia_tri(_B2, ["SX-03", "SX-01", "SX-04"], _S) == (None, '["SX-03","SX-01","SX-04"]'))
+# B50c rank.min: hop le khi so muc >= min(min, so lua chon dang co)
+check("B50c rank min 3, B1 co 4: 2 muc -> loi, 1 muc -> loi", loi_gt(_B2, ["SX-01", "SX-02"], _S)
+      and loi_gt(_B2, ["SX-01"], _S))
+check("B50c rank min 3, B1 co 2: 2 muc dat, 1 muc -> loi", api.kiem_gia_tri(_B2, ["SX-02", "SX-01"], {"SX-01", "SX-02"})
+      == (None, '["SX-02","SX-01"]') and loi_gt(_B2, ["SX-01"], {"SX-01", "SX-02"}))
+check("B50c rank min 3, B1 co 1: 1 muc dat", api.kiem_gia_tri(_B2, ["SX-04"], {"SX-04"}) == (None, '["SX-04"]'))
+check("B50c rank khong min: 1 muc dat (nhu v2)", api.kiem_gia_tri(q_("B2-TOP3", min=None), ["SX-01"], _S)[1]
+      == '["SX-01"]')
+# v3 khong con rank fixed (C1 M1..M7 da bo) — luat van giu, kiem tren cau gia lay lua chon C6
+_C1 = q_("C6-THOI-GIAN", type="rank", options_from="fixed", max=3, min=2)
+check("rank fixed dat", api.kiem_gia_tri(_C1, ["thang", "hom_nay", "khac"]) == (None, '["thang","hom_nay","khac"]'))
+check("rank fixed muc la -> loi", loi_gt(_C1, ["hom_nay", "M8"]))
+check("rank fixed khong dung cho_phep", loi_gt(_C1, ["SX-01", "SX-02"], {"SX-01", "SX-02"}))
+check("B50c rank fixed min 2 (7 lua chon): 1 muc -> loi", loi_gt(_C1, ["hom_nay"]))
 _D4 = q_("D4-GOP-Y")
 check("text 2001 ky tu -> loi", loi_gt(_D4, "a" * 2001))
 check("text 2000 ky tu dat", api.kiem_gia_tri(_D4, "a" * 2000) == (None, "a" * 2000))
@@ -177,7 +202,7 @@ check("doc lai scale int", api.doc_gia_tri(_D1, Decimal("4"), None) == 4)
 check("doc lai choice -> id", api.doc_gia_tri(_A3, Decimal("10"), "p5_15") == "p5_15")
 check("doc lai rank -> list co thu tu", api.doc_gia_tri(_B2, None, '["SX-03","SX-01"]') == ["SX-03", "SX-01"])
 check("doc lai pick_list rong", api.doc_gia_tri(_B1, None, "[]") == [])
-check("doc lai list v1 'a,b' van doc", api.doc_gia_tri(_D2, None, "nguon,mo_mes") == ["nguon", "mo_mes"])
+check("doc lai list v1 'a,b' van doc", api.doc_gia_tri(_D2, None, "link_mes,khac") == ["link_mes", "khac"])
 check("doc lai cau khong con (v1) -> nguyen van", api.doc_gia_tri(None, None, "rat_can") == "rat_can")
 
 # che email / SDT (chu SP: khong luu)
@@ -249,7 +274,7 @@ os.environ.pop("KHAOSAT_RATE_LIMIT")
 
 # ============================================================================ A1. B50c /danh-muc gioi_thieu (DB gia)
 # Chi thay db.connect / db.vong_mo_moi_nhat (link tron) trong khoi nay, tra lai nguyen goc ngay sau.
-def _danh_muc_gia(data):
+def _danh_muc_gia(data, duong="/danh-muc", params=None):
     class _C:
         def close(self):
             pass
@@ -257,7 +282,7 @@ def _danh_muc_gia(data):
     db.connect = lambda dsn=None: _C()
     db.vong_mo_moi_nhat = lambda conn: {"id": 5, "name": "chat-v2"}
     try:
-        return TestClient(api.tao_app(data=data, rate_limit=1000)).get("/danh-muc")
+        return TestClient(api.tao_app(data=data, rate_limit=1000)).get(duong, params=params)
     finally:
         db.connect, db.vong_mo_moi_nhat = goc
 
@@ -267,12 +292,25 @@ _dm = _r.json() if _r.status_code == 200 else {}
 check("B50c danh-muc (DB gia) -> 200 (%s)" % _r.status_code, _r.status_code == 200 and _dm.get("round_id") == 5)
 _gt = _dm.get("gioi_thieu") or {}
 check("B50c danh-muc gioi_thieu du vi/en/ko, khong ko_draft (%s)" % list(_gt), list(_gt) == ["vi", "en", "ko"])
-check("B50c danh-muc gioi_thieu = YAML tung ngon ngu",
-      all(_gt.get(lg) == DATA["meta"]["gioi_thieu"][lg] for lg in ch.LANGS))
+check("B50c danh-muc gioi_thieu = YAML tung ngon ngu ({phut} -> 7)",
+      all(_gt.get(lg) == ch.thay_phut(DATA["meta"]["gioi_thieu"][lg], 7) for lg in ch.LANGS))
+# B50c §12.4: so phut tinh tu bo cau (394 s -> 7), khong con {phut} tho lot ra giao dien
+check("B50c danh-muc: khong con '{phut}' trong phan hoi", "{phut}" not in _r.text)
+check("B50c danh-muc: 'khoảng **7 phút**' / 'about **7 minutes**' / '약 **7분**' o gioi_thieu + intro",
+      _gt.get("vi", {}).get("thoi_gian") == "khoảng **7 phút**" and _gt["en"]["thoi_gian"] == "about **7 minutes**"
+      and _gt["ko"]["thoi_gian"] == "약 **7분**" and "khoảng **7 phút**" in _dm["intro"]["vi"]
+      and "Tổng thời gian: khoảng **7 phút**" == _gt["vi"]["the"][2]["tong_thoi_gian"]
+      and _gt["vi"]["cta_chu"].startswith("Khoảng 7 phút"))
 check("B50c danh-muc gioi_thieu vi: tieu de + nut + 4 the",
       _gt.get("vi", {}).get("tieu_de") == "Khảo sát về Sun" and _gt["vi"].get("cta_nut") == "Bắt đầu khảo sát"
       and [t["so"] for t in _gt["vi"]["the"]] == ["01", "02", "03", "04"])
-check("B50c danh-muc van giu intro cu", _dm.get("intro") == {lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS})
+check("B50c danh-muc van giu intro cu ({phut} -> 7)",
+      _dm.get("intro") == ch.thay_phut({lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS}, 7))
+_d0 = copy.deepcopy(DATA)
+_d0["meta"]["answer_types"]["text"]["seconds"] = 143
+_r0 = _danh_muc_gia(_d0)
+check("B50c danh-muc: bo cau dai hon (600 s) -> 10 phut, tu dong",
+      _r0.status_code == 200 and _r0.json()["gioi_thieu"]["vi"]["thoi_gian"] == "khoảng **10 phút**")
 _d0 = copy.deepcopy(DATA)
 del _d0["meta"]["gioi_thieu"]
 _r = _danh_muc_gia(_d0)
@@ -353,7 +391,13 @@ class _GiaDB:
         db.giao_dich = giao_dich
         db.lay = lay
         db.luu = luu
-        db.xoa = lambda conn, rid, qids, giu_item=None: 0
+        def xoa(conn, rid, qids, giu_item=None):
+            bo = [k for k in self.ans if k[0] in qids and (giu_item is None or k[1] not in giu_item)]
+            for k in bo:
+                del self.ans[k]
+            return len(bo)
+
+        db.xoa = xoa
         return self
 
     def go(self):
@@ -371,7 +415,8 @@ class _GiaDB:
 
 
 def _du(jt="Line Leader", lv="Staff"):
-    """Dap an hop le cho moi cau bat buoc khong phu thuoc (B1 = [] -> B2..B4 bo qua hop le)."""
+    """Dap an hop le cho moi cau bat buoc khong phu thuoc (B1 = [] -> B2, B6 bo qua hop le). Lua chon dau: C8 =
+    rat_can -> C9 hien, can tra loi (co trong out)."""
     out = {}
     for q in ds(jt, lv):
         t = q["type"]
@@ -384,7 +429,7 @@ def _du(jt="Line Leader", lv="Staff"):
 
 
 _BB = [q["id"] for q in ds("Line Leader", "Staff") if q["required"] and not q["repeat_for"]
-       and not (q["type"] == "rank" and q["options_from"] != ch.FIXED)]
+       and not (q["type"] == "rank" and q["options_from"] != ch.FIXED) and not q["show_if"]]
 check("B50b: B1, B5, D4 khong bat buoc theo YAML (thieu tinh dung dua vao day)",
       [q["id"] for q in ds("Line Leader", "Staff") if not q["required"]] == ["B1-CAU-CAN", "B5-THEM", "D4-GOP-Y"])
 _g = _GiaDB().cai()
@@ -397,8 +442,9 @@ try:
     _j = _r.json()
     check("B50b nop bai trong -> 200 ok, submitted_at iso (%s)" % _r.text[:120],
           _r.status_code == 200 and _j.get("ok") is True and _j.get("submitted_at") == "2026-09-30T05:00:01+00:00")
-    check("B50b thieu bai trong = moi cau bat buoc, khong B1/B5/D4, khong B2 (B1 chua luu), khong B3/B4 (%s)"
-          % _j.get("thieu"), _j.get("thieu") == _BB and "B2-TOP3" not in _BB and "A1-PHUT-NGAY" in _BB)
+    check("B50b thieu bai trong = moi cau bat buoc, khong B1/B5/D4, khong B2 (B1 chua luu), khong B6, khong C9 (C8"
+          " chua tra loi -> an) (%s)" % _j.get("thieu"), _j.get("thieu") == _BB and "B2-TOP3" not in _BB
+          and "A1-PHUT-NGAY" in _BB and "C8-CANH-BAO" in _BB and "C9-LOAI-CANH-BAO" not in _BB)
     _r2 = _ca.post("/nop", json={"token": _g.tok, "k": "bo-qua"})
     check("B50b nop lan 2 -> 200, submitted_at CU", _r2.status_code == 200
           and _r2.json().get("submitted_at") == _j.get("submitted_at") and _g.so_lan_nop == 2)
@@ -416,24 +462,30 @@ try:
 finally:
     _g.go()
 
-# thieu theo tung truong hop B1 -> B2 -> B3/B4
+# thieu theo tung truong hop B1 -> B2 -> B6 va C8 -> C9 (show_if)
 for _ten, _sua, _muon in (
         ("du het, B1 = [] -> thieu []", lambda g: None, []),
         ("B1 co muc, chua B2 -> thieu [B2]", lambda g: g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), ["B2-TOP3"]),
-        ("B2 [SX-01, SX-02], B3 chi SX-01, B4 du -> thieu [B3]",
+        ("B2 [SX-01, SX-02], B6 chi SX-01 -> thieu [B6]",
          lambda g: [g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), g.dat("B2-TOP3", ["SX-01", "SX-02"]),
-                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01"),
-                    g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-02")], ["B3-TAN-SUAT"]),
-        ("B2 du, B3/B4 du -> thieu []",
+                    g.dat("B6-TRA-LOI", ["chi_so"], "SX-01")], ["B6-TRA-LOI"]),
+        ("B2 du, B6 du -> thieu []",
          lambda g: [g.dat("B1-CAU-CAN", ["SX-01"]), g.dat("B2-TOP3", ["SX-01"]),
-                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01")], []),
-        ("B3/B4 cua muc cu ngoai top (du lieu la) khong bu cho muc thieu",
+                    g.dat("B6-TRA-LOI", ["chi_so", "link_mes"], "SX-01")], []),
+        ("B6 cua muc cu ngoai top (du lieu la) khong bu cho muc thieu",
          lambda g: [g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), g.dat("B2-TOP3", ["SX-02"]),
-                    g.dat("B3-TAN-SUAT", "hang_ngay", "SX-01"), g.dat("B4-PHUT-MOI-LAN", "p1_5", "SX-01")],
-         ["B3-TAN-SUAT", "B4-PHUT-MOI-LAN"]),
-        ("thieu A1 + D1, theo thu tu hien thi", lambda g: [g.ans.pop(("D1-TIN-MES", "")),
+                    g.dat("B6-TRA-LOI", ["chi_so"], "SX-01")], ["B6-TRA-LOI"]),
+        ("C8 khong_can, C9 chua tra loi -> C9 an, khong thieu",
+         lambda g: [g.dat("C8-CANH-BAO", "khong_can"), g.ans.pop(("C9-LOAI-CANH-BAO", ""))], []),
+        ("C8 khong_quan_trong, C9 con sot -> van khong thieu",
+         lambda g: g.dat("C8-CANH-BAO", "khong_quan_trong"), []),
+        ("C8 can, C9 chua tra loi -> thieu [C9]",
+         lambda g: [g.dat("C8-CANH-BAO", "can"), g.ans.pop(("C9-LOAI-CANH-BAO", ""))], ["C9-LOAI-CANH-BAO"]),
+        ("C8 chua tra loi -> thieu [C8], khong C9 (an)",
+         lambda g: [g.ans.pop(("C8-CANH-BAO", "")), g.ans.pop(("C9-LOAI-CANH-BAO", ""))], ["C8-CANH-BAO"]),
+        ("thieu A1 + D5, theo thu tu hien thi", lambda g: [g.ans.pop(("D5-NGUYEN-NHAN", "")),
                                                           g.ans.pop(("A1-PHUT-NGAY", ""))],
-         ["A1-PHUT-NGAY", "D1-TIN-MES"])):
+         ["A1-PHUT-NGAY", "D5-NGUYEN-NHAN"])):
     _g = _GiaDB().cai()
     try:
         for _q, _v in _du().items():
@@ -480,6 +532,99 @@ finally:
     _g.go()
 check("B50b db.* tra lai nguyen goc sau test gia", db.connect.__module__ == "Khaosat.db"
       and db.giao_dich.__module__ == "Khaosat.db")
+
+
+# ============================================================================ A3. B50c v3 (DB gia)
+# /cau-hoi: hop dong moi (cap, show_if, exclusive, rank min), dem xau nhat
+_r = _danh_muc_gia(DATA, "/cau-hoi", {"job_title": "Warehouse Keeper", "level": "Director", "lang": "en"})
+_j = _r.json() if _r.status_code == 200 else {}
+check("B50c cau-hoi (DB gia) 200, so_cau 25, so_giay 394 (C9 show_if tinh nhu hien) (%s)" % _r.status_code,
+      (_j.get("so_cau"), _j.get("so_giay")) == (25, 394))
+_jq = {q["id"]: q for q in _j.get("questions", [])}
+check("B50c cau-hoi: moi cau co cap + show_if, moi option co exclusive", _jq and all(
+    "cap" in q and "show_if" in q and all("exclusive" in o for o in q["options"]) for q in _jq.values()))
+check("B50c cau-hoi: C9 show_if, B2 min 3, C5 khong_can exclusive, B6 cap",
+      _jq.get("C9-LOAI-CANH-BAO", {}).get("show_if") == {"question": "C8-CANH-BAO", "in": ["rat_can", "can"]}
+      and _jq["B2-TOP3"]["min"] == 3 and _jq["C5-HINH-THUC-NGUON"]["options"][-1]["exclusive"] is True
+      and _jq["B6-TRA-LOI"]["cap"] == ["06", "08", "10"])
+check("B50c cau-hoi en: C11 dung cau chu SP", _jq.get("C11-DO-CHINH-XAC", {}).get("text")
+      == "What share of answers must Sun get right before you'd switch to it?")
+
+
+def _tl(c, g, qid, value, item=""):
+    return c.post("/tra-loi", json={"token": g.tok, "question_id": qid, "item": item, "value": value})
+
+
+_g = _GiaDB().cai()
+try:
+    _ca = TestClient(api.tao_app(data=DATA, dsn="gia", rate_limit=1000))
+    # exclusive
+    check("B50c tra-loi C5 [khong_can, link_mes] -> 422", _tl(_ca, _g, "C5-HINH-THUC-NGUON",
+                                                              ["khong_can", "link_mes"]).status_code == 422)
+    check("B50c tra-loi C5 [khong_can] -> 200", _tl(_ca, _g, "C5-HINH-THUC-NGUON", ["khong_can"]).status_code == 200)
+    check("B50c tra-loi D3 [sai_so, khong_lo] -> 422, khong luu", _tl(_ca, _g, "D3-LO-NGAI", ["sai_so", "khong_lo"])
+          .status_code == 422 and ("D3-LO-NGAI", "") not in _g.ans)
+    check("B50c tra-loi D3 [sai_so, cham] -> 200", _tl(_ca, _g, "D3-LO-NGAI", ["sai_so", "cham"]).status_code == 200)
+    # rank min = min(3, so muc B1)
+    _tl(_ca, _g, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03", "SX-04"])
+    check("B50c B1 co 4, B2 2 muc -> 422", _tl(_ca, _g, "B2-TOP3", ["SX-01", "SX-02"]).status_code == 422)
+    check("B50c B1 co 4, B2 3 muc -> 200", _tl(_ca, _g, "B2-TOP3", ["SX-03", "SX-01", "SX-02"]).status_code == 200)
+    check("B50c B6 muc trong top -> 200", _tl(_ca, _g, "B6-TRA-LOI", ["chi_so", "bieu_do"], "SX-03").status_code == 200)
+    check("B50c B6 muc ngoai top -> 422", _tl(_ca, _g, "B6-TRA-LOI", ["chi_so"], "SX-04").status_code == 422)
+    _tl(_ca, _g, "B1-CAU-CAN", ["SX-02", "SX-03"])
+    check("B50c B1 bo SX-01 -> xoa day chuyen B2 + B6 (B6 la multi lap)", ("B2-TOP3", "") not in _g.ans
+          and ("B6-TRA-LOI", "SX-03") not in _g.ans)
+    check("B50c B1 con 2, B2 1 muc -> 422 (can min(3, 2) = 2)", _tl(_ca, _g, "B2-TOP3", ["SX-02"]).status_code == 422)
+    check("B50c B1 con 2, B2 2 muc -> 200", _tl(_ca, _g, "B2-TOP3", ["SX-03", "SX-02"]).status_code == 200)
+    # show_if C8 -> C9
+    check("B50c C9 khi C8 chua tra loi -> 422 (cau dang an)", _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang"])
+          .status_code == 422 and ("C9-LOAI-CANH-BAO", "") not in _g.ans)
+    _tl(_ca, _g, "C8-CANH-BAO", "khong_can")
+    _r = _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang"])
+    check("B50c C9 khi C8 = khong_can -> 422 detail show_if (%s)" % _r.text[:80],
+          _r.status_code == 422 and "show_if" in _r.json().get("detail", ""))
+    _tl(_ca, _g, "C8-CANH-BAO", "can")
+    check("B50c C9 khi C8 = can -> 200", _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang", "lenh_tre"]).status_code == 200)
+    check("B50c doi C8 can -> rat_can (van hien) -> C9 giu", _tl(_ca, _g, "C8-CANH-BAO", "rat_can").status_code == 200
+          and ("C9-LOAI-CANH-BAO", "") in _g.ans)
+    check("B50c C8 gia tri sai (422) -> C9 giu", _tl(_ca, _g, "C8-CANH-BAO", "rat-can").status_code == 422
+          and ("C9-LOAI-CANH-BAO", "") in _g.ans)
+    check("B50c doi C8 -> khong_quan_trong -> 200, C9 bi xoa (cung giao dich)",
+          _tl(_ca, _g, "C8-CANH-BAO", "khong_quan_trong").status_code == 200 and ("C9-LOAI-CANH-BAO", "") not in _g.ans
+          and _g.ans.get(("C8-CANH-BAO", "")) == (1, "khong_quan_trong"))
+    check("B50c xoa C9 khong dung cau khac (C5, D3, B2 giu)", all(
+        (k, "") in _g.ans for k in ("C5-HINH-THUC-NGUON", "D3-LO-NGAI", "B2-TOP3", "C8-CANH-BAO")))
+    check("B50c C9 sau khi an -> 422", _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang"]).status_code == 422)
+    _r = _ca.post("/nop", json={"token": _g.tok})
+    check("B50c /nop: C9 dang an khong nam trong thieu, C8 da tra loi (%s)" % _r.json().get("thieu"),
+          _r.status_code == 200 and "C9-LOAI-CANH-BAO" not in _r.json()["thieu"]
+          and "C8-CANH-BAO" not in _r.json()["thieu"] and "A1-PHUT-NGAY" in _r.json()["thieu"])
+finally:
+    _g.go()
+# chuoi show_if D6 -> C9 -> C8 (YAML gia): doi C8 lam C9 an -> xoa ca D6
+_d6 = copy.deepcopy(DATA)
+_d6["questions"] = [q for q in _d6["questions"] if q["id"] != "D4-GOP-Y"]
+_d6["questions"].append(dict(copy.deepcopy(SRC["C9-LOAI-CANH-BAO"]), id="D6-CHUOI", block="D",
+                             show_if={"question": "C9-LOAI-CANH-BAO", "in": ["loi_tang"]}))
+_g = _GiaDB().cai()
+try:
+    _ca = TestClient(api.tao_app(data=_d6, dsn="gia", rate_limit=1000))
+    _tl(_ca, _g, "C8-CANH-BAO", "can")
+    _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang"])
+    check("B50c chuoi: D6 hien khi C9 co loi_tang -> 200", _tl(_ca, _g, "D6-CHUOI", ["lenh_tre"]).status_code == 200)
+    _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["lenh_tre"])
+    check("B50c chuoi: doi C9 bo loi_tang -> D6 bi xoa, C9 giu", ("D6-CHUOI", "") not in _g.ans
+          and ("C9-LOAI-CANH-BAO", "") in _g.ans)
+    _tl(_ca, _g, "C9-LOAI-CANH-BAO", ["loi_tang"])
+    _tl(_ca, _g, "D6-CHUOI", ["lenh_tre"])
+    _tl(_ca, _g, "C8-CANH-BAO", "khong_can")
+    check("B50c chuoi: doi C8 -> khong_can -> xoa ca C9 va D6 (lan tiep)", ("C9-LOAI-CANH-BAO", "") not in _g.ans
+          and ("D6-CHUOI", "") not in _g.ans)
+    _r = _ca.post("/nop", json={"token": _g.tok})
+    check("B50c chuoi: /nop khong tinh C9, D6 dang an", not {"C9-LOAI-CANH-BAO", "D6-CHUOI"} & set(_r.json()["thieu"]))
+finally:
+    _g.go()
+check("B50c db.* tra lai nguyen goc", db.xoa.__module__ == "Khaosat.db" and db.lay.__module__ == "Khaosat.db")
 
 
 # ============================================================================ B. Docker
@@ -572,9 +717,11 @@ def _docker_cases(conn, dsn):
           dm.get("products") == [{"id": "chat_ai", "vi": "Trợ lý AI Sun", "en": "Sun AI assistant",
                                   "ko": DATA["meta"]["products"][0]["ko"], "active": True}])
     check("danh-muc product_default chat_ai", dm.get("product_default") == "chat_ai")
-    check("danh-muc intro du 3 ngon ngu", dm.get("intro") == {lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS})
-    check("B50c danh-muc gioi_thieu du 3 ngon ngu, bo ko_draft",
-          dm.get("gioi_thieu") == {lg: DATA["meta"]["gioi_thieu"][lg] for lg in ch.LANGS})
+    check("danh-muc intro du 3 ngon ngu ({phut} -> %d)" % ch.so_phut(DATA),
+          dm.get("intro") == ch.thay_phut({lg: DATA["meta"]["intro"][lg] for lg in ch.LANGS}, ch.so_phut(DATA)))
+    check("B50c danh-muc gioi_thieu du 3 ngon ngu, bo ko_draft, {phut} da thay",
+          dm.get("gioi_thieu") == ch.thay_phut({lg: DATA["meta"]["gioi_thieu"][lg] for lg in ch.LANGS},
+                                               ch.so_phut(DATA)) and "{phut}" not in rd.text)
     check("danh-muc bo need3_prompt", "need3_prompt" not in dm)
     check("danh-muc khong lo link_key / token", ka not in rd.text and "token" not in rd.text)
 
@@ -591,12 +738,14 @@ def _docker_cases(conn, dsn):
                                                          {"id": "C", "label": "Mốc & kỳ vọng"},
                                                          {"id": "D", "label": "Niềm tin"}])
     check("cau-hoi: thu tu A1..D4", [q["id"] for q in j["questions"]] == IDS)
-    check("cau-hoi: so_cau 25, so_giay 376", (j["so_cau"], j["so_giay"]) == (25, 376))
-    check("cau-hoi: B1 items SX", [x["id"] for x in j["questions"][6]["items"]] == DOC["SX"])
+    check("cau-hoi: so_cau 25, so_giay 394", (j["so_cau"], j["so_giay"]) == (25, 394))
+    check("cau-hoi: B1 items SX", [x["id"] for x in j["questions"][IDS.index("B1-CAU-CAN")]["items"]] == DOC["SX"])
+    check("B50c cau-hoi: moi cau co cap + show_if", all("cap" in q and "show_if" in q for q in j["questions"]))
     check("cau-hoi: product=chat_ai tuong minh -> 200",
           c.get("/cau-hoi", params=dict(p, k=ka, product="chat_ai")).status_code == 200)
     jd = c.get("/cau-hoi", params={"k": ka, "job_title": "Line Leader", "level": "Director", "lang": "ko"}).json()
-    check("cau-hoi: Line Leader/Director B1 co GD", [x["id"] for x in jd["questions"][6]["items"]][-6:] == DOC["GD"])
+    check("cau-hoi: Line Leader/Director B1 co GD", [x["id"] for x in jd["questions"][IDS.index("B1-CAU-CAN")]["items"]]
+          [-6:] == DOC["GD"])
     check("cau-hoi: nhan ko", jd["blocks"][0]["label"] == DATA["meta"]["blocks"][0]["ko"])
     for bad in ({"job_title": "CEO"}, {"level": "Boss"}, {"lang": "fr"}, {"product": "xyz"}, {"product": "mes"},
                 {"product": "chatbox_ai"}, {"job_title": ""}):
@@ -653,57 +802,94 @@ def _docker_cases(conn, dsn):
           tl(tp, "A3-THOI-GIAN-1-CAU", "khong_lay_duoc").status_code == 200
           and dong(tp, "A3-THOI-GIAN-1-CAU") == [(None, "khong_lay_duoc")])
     check("choice la -> 422", tl(tp, "A5-LECH-SO", "n11").status_code == 422)
-    for v in (0, 6, 3.5):
-        check("scale D1 %r -> 422" % v, tl(tp, "D1-TIN-MES", v).status_code == 422)
-    check("scale D1 5 -> 200", tl(tp, "D1-TIN-MES", 5).status_code == 200 and dong(tp, "D1-TIN-MES") == [(5.0, None)])
-    check("multi D2 [] -> 422", tl(tp, "D2-DE-TIN", []).status_code == 422)
-    check("multi D2 dat -> JSON", tl(tp, "D2-DE-TIN", ["nguon", "mo_mes"]).status_code == 200
-          and dong(tp, "D2-DE-TIN") == [(None, '["nguon","mo_mes"]')])
-    check("rank C1 fixed dat", tl(tp, "C1-UU-TIEN", ["M4", "M1", "M7"]).status_code == 200)
-    check("rank C1 muc la -> 422", tl(tp, "C1-UU-TIEN", ["M1", "M8"]).status_code == 422)
-    check("rank C1 4 muc -> 422", tl(tp, "C1-UU-TIEN", ["M1", "M2", "M3", "M4"]).status_code == 422)
+    # v3: thang 4 muc (choice, value 3..0) thay cho scale D1 da cat; exclusive (C5, D3)
+    check("choice thang 4 C1 rat_can -> value_num 3", tl(tp, "C1-HOI-TIEP", "rat_can").status_code == 200
+          and dong(tp, "C1-HOI-TIEP") == [(3.0, "rat_can")])
+    check("choice thang 4 C1 so 3 (khong phai id) -> 422", tl(tp, "C1-HOI-TIEP", 3).status_code == 422)
+    check("cau da cat D1-TIN-MES -> 422", tl(tp, "D1-TIN-MES", 5).status_code == 422)
+    check("multi D2 [] -> 422", tl(tp, "D2-YEU-TO-TIN", []).status_code == 422)
+    check("multi D2 dat -> JSON", tl(tp, "D2-YEU-TO-TIN", ["du_lieu_nguon", "link_mes"]).status_code == 200
+          and dong(tp, "D2-YEU-TO-TIN") == [(None, '["du_lieu_nguon","link_mes"]')])
+    check("B50c exclusive C5 [khong_can, link_mes] -> 422, khong luu",
+          tl(tp, "C5-HINH-THUC-NGUON", ["khong_can", "link_mes"]).status_code == 422
+          and dong(tp, "C5-HINH-THUC-NGUON") == [])
+    check("B50c exclusive C5 [khong_can] -> 200", tl(tp, "C5-HINH-THUC-NGUON", ["khong_can"]).status_code == 200)
+    check("B50c exclusive D3 [khong_lo, sai_so] -> 422", tl(tp, "D3-LO-NGAI", ["khong_lo", "sai_so"]).status_code == 422)
+    # B50c show_if C8 -> C9, xoa C9 cung giao dich khi C8 doi sang muc an
+    check("B50c C9 khi C8 chua tra loi -> 422", tl(tp, "C9-LOAI-CANH-BAO", ["loi_tang"]).status_code == 422)
+    check("B50c C8 can -> C9 200", tl(tp, "C8-CANH-BAO", "can").status_code == 200
+          and tl(tp, "C9-LOAI-CANH-BAO", ["loi_tang"]).status_code == 200)
+    check("B50c C8 rat_can -> C9 giu", tl(tp, "C8-CANH-BAO", "rat_can").status_code == 200
+          and len(dong(tp, "C9-LOAI-CANH-BAO")) == 1)
+    check("B50c C8 khong_can -> C9 bi xoa", tl(tp, "C8-CANH-BAO", "khong_can").status_code == 200
+          and dong(tp, "C9-LOAI-CANH-BAO") == [] and dong(tp, "C8-CANH-BAO") == [(0.0, "khong_can")])
+    check("B50c C9 khi C8 khong_can -> 422", tl(tp, "C9-LOAI-CANH-BAO", ["loi_tang"]).status_code == 422)
+    rid_ = q1("SELECT id FROM khaosat.respondent WHERE token = %s", (tp,))[0][0]
+    db.luu(conn, rid_, "C9-LOAI-CANH-BAO", "", None, '["loi_tang"]')
+    db.luu(conn, rid_, "C8-CANH-BAO", "", 2, "can")
+    _goc_xoa = db.xoa
 
-    # ---- B1 -> B2 -> B3/B4 va xoa day chuyen
+    def _xoa_hong(*a, **k):
+        raise RuntimeError("gia lap mat ket noi giua giao dich")
+    db.xoa = _xoa_hong
+    try:
+        try:
+            tl(tp, "C8-CANH-BAO", "khong_quan_trong")
+        except RuntimeError:
+            pass
+    finally:
+        db.xoa = _goc_xoa
+    check("B50c loi khi xoa C9 -> ROLLBACK ca luu C8 (C8 van can, C9 van con)",
+          dong(tp, "C8-CANH-BAO") == [(2.0, "can")] and len(dong(tp, "C9-LOAI-CANH-BAO")) == 1)
+    check("B50c sau rollback van luu duoc", tl(tp, "C8-CANH-BAO", "khong_quan_trong").status_code == 200
+          and dong(tp, "C9-LOAI-CANH-BAO") == [])
+
+    # ---- B1 -> B2 -> B6 va xoa day chuyen
     check("B2 truoc khi luu B1 -> 422 (khong co muc de xep)", tl(tp, "B2-TOP3", ["SX-01"]).status_code == 422)
     check("B1 muc GD o cap Staff -> 422", tl(tp, "B1-CAU-CAN", ["SX-01", "GD-01"]).status_code == 422)
     check("B1 rong -> 200", tl(tp, "B1-CAU-CAN", []).status_code == 200 and dong(tp, "B1-CAU-CAN") == [(None, "[]")])
     check("B1 4 muc -> 200", tl(tp, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03", "SX-04"]).status_code == 200)
-    check("B2 muc ngoai B1 -> 422", tl(tp, "B2-TOP3", ["SX-01", "SX-05"]).status_code == 422)
+    check("B2 muc ngoai B1 -> 422", tl(tp, "B2-TOP3", ["SX-01", "SX-02", "SX-05"]).status_code == 422)
     check("B2 4 muc -> 422", tl(tp, "B2-TOP3", ["SX-01", "SX-02", "SX-03", "SX-04"]).status_code == 422)
-    check("B3 truoc B2 -> 422", tl(tp, "B3-TAN-SUAT", "hang_ngay", item="SX-01").status_code == 422)
+    check("B50c B2 2 muc khi B1 co 4 (min 3) -> 422", tl(tp, "B2-TOP3", ["SX-01", "SX-02"]).status_code == 422)
+    check("B6 truoc B2 -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"], item="SX-01").status_code == 422)
     check("B2 dat", tl(tp, "B2-TOP3", ["SX-01", "SX-02", "SX-03"]).status_code == 200)
-    check("B3 item rong -> 422", tl(tp, "B3-TAN-SUAT", "hang_ngay").status_code == 422)
-    check("B3 item ngoai top -> 422", tl(tp, "B3-TAN-SUAT", "hang_ngay", item="SX-04").status_code == 422)
+    check("B6 item rong -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"]).status_code == 422)
+    check("B6 item ngoai top -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"], item="SX-04").status_code == 422)
     for it_ in ("SX-01", "SX-02", "SX-03"):
-        check("B3/B4 %s -> 200" % it_, tl(tp, "B3-TAN-SUAT", "hang_ngay", item=it_).status_code == 200
-              and tl(tp, "B4-PHUT-MOI-LAN", "p5_15", item=it_).status_code == 200)
-    check("B3 value_num 22 (lan/thang)", dong(tp, "B3-TAN-SUAT", "SX-01") == [(22.0, "hang_ngay")])
-    check("B3 hiem khi -> 0.3", tl(tp, "B3-TAN-SUAT", "hiem_khi", item="SX-03").status_code == 200
-          and dong(tp, "B3-TAN-SUAT", "SX-03") == [(0.3, "hiem_khi")])
-    # doi top: bo SX-01 -> o B3/B4 cua SX-01 bi xoa, SX-02/SX-03 giu
+        check("B6 %s -> 200" % it_, tl(tp, "B6-TRA-LOI", ["chi_so", "link_mes"], item=it_).status_code == 200)
+    check("B6 luu JSON, value_num NULL", dong(tp, "B6-TRA-LOI", "SX-01") == [(None, '["chi_so","link_mes"]')])
+    check("B6 doi dang tra loi -> ghi de", tl(tp, "B6-TRA-LOI", ["de_xuat"], item="SX-03").status_code == 200
+          and dong(tp, "B6-TRA-LOI", "SX-03") == [(None, '["de_xuat"]')])
+    # doi top: bo SX-01 -> o B6 cua SX-01 bi xoa, SX-02/SX-03 giu
     check("doi B2 -> 200", tl(tp, "B2-TOP3", ["SX-02", "SX-03", "SX-04"]).status_code == 200)
-    check("day chuyen B2: B3 con SX-02, SX-03 (%s)" % items(tp, "B3-TAN-SUAT"),
-          items(tp, "B3-TAN-SUAT") == ["SX-02", "SX-03"] and items(tp, "B4-PHUT-MOI-LAN") == ["SX-02", "SX-03"])
+    check("day chuyen B2: B6 con SX-02, SX-03 (%s)" % items(tp, "B6-TRA-LOI"),
+          items(tp, "B6-TRA-LOI") == ["SX-02", "SX-03"])
     # B1 doi nhung van chua du B2 -> khong xoa gi
-    check("B1 mo rong (van chua B2) -> B2, B3, B4 giu",
+    check("B1 mo rong (van chua B2) -> B2, B6 giu",
           tl(tp, "B1-CAU-CAN", ["SX-02", "SX-03", "SX-04", "SX-05"]).status_code == 200
-          and dong(tp, "B2-TOP3") == [(None, '["SX-02","SX-03","SX-04"]')] and items(tp, "B3-TAN-SUAT") == ["SX-02",
-                                                                                                          "SX-03"])
+          and dong(tp, "B2-TOP3") == [(None, '["SX-02","SX-03","SX-04"]')] and items(tp, "B6-TRA-LOI") == ["SX-02",
+                                                                                                         "SX-03"])
     # B1 sai (422) -> khong xoa gi
     check("B1 sai -> 422, B2 giu", tl(tp, "B1-CAU-CAN", ["SX-99"]).status_code == 422 and len(dong(tp, "B2-TOP3")) == 1)
-    # B1 bo muc dang trong top -> B2 xoa ca, kem moi o B3/B4; cau khac giu
+    # B1 bo muc dang trong top -> B2 xoa ca, kem moi o B6; cau khac giu
     check("B1 bo SX-02 -> 200", tl(tp, "B1-CAU-CAN", ["SX-03", "SX-05"]).status_code == 200)
     check("day chuyen B1: B2 bi xoa", dong(tp, "B2-TOP3") == [])
-    check("day chuyen B1: B3 / B4 bi xoa het", items(tp, "B3-TAN-SUAT") == [] and items(tp, "B4-PHUT-MOI-LAN") == [])
-    check("day chuyen B1: A1, C1, D1 giu", dong(tp, "A1-PHUT-NGAY") == [(30.0, None)] and len(dong(tp, "C1-UU-TIEN"))
-          == 1 and dong(tp, "D1-TIN-MES") == [(5.0, None)])
-    check("B3 sau khi B2 bi xoa -> 422", tl(tp, "B3-TAN-SUAT", "hang_ngay", item="SX-03").status_code == 422)
+    check("day chuyen B1: B6 bi xoa het", items(tp, "B6-TRA-LOI") == [])
+    check("day chuyen B1: A1, C1, C5 giu", dong(tp, "A1-PHUT-NGAY") == [(30.0, None)]
+          and dong(tp, "C1-HOI-TIEP") == [(3.0, "rat_can")] and len(dong(tp, "C5-HINH-THUC-NGUON")) == 1)
+    check("B6 sau khi B2 bi xoa -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"], item="SX-03").status_code == 422)
+    check("B50c B1 con 2 -> B2 2 muc dat (min(3, 2))", tl(tp, "B2-TOP3", ["SX-05", "SX-03"]).status_code == 200)
     # nguoi khac khong bi anh huong
     tl(tb, "B1-CAU-CAN", ["SX-01", "SX-02"], k=kb)
-    tl(tb, "B2-TOP3", ["SX-01"], k=kb)
-    tl(tb, "B3-TAN-SUAT", "hang_tuan", item="SX-01", k=kb)
+    tl(tb, "B2-TOP3", ["SX-01", "SX-02"], k=kb)
+    tl(tb, "B6-TRA-LOI", ["bieu_do"], item="SX-01", k=kb)
+    tl(tb, "C8-CANH-BAO", "can", k=kb)
+    tl(tb, "C9-LOAI-CANH-BAO", ["lenh_tre"], k=kb)
     tl(tp, "B1-CAU-CAN", ["SX-06"])
-    check("day chuyen cua A khong dung toi B", items(tb, "B3-TAN-SUAT") == ["SX-01"] and len(dong(tb, "B2-TOP3")) == 1)
+    tl(tp, "C8-CANH-BAO", "khong_can")
+    check("day chuyen cua A khong dung toi B (B6, C9 cua B giu)", items(tb, "B6-TRA-LOI") == ["SX-01"]
+          and len(dong(tb, "B2-TOP3")) == 1 and len(dong(tb, "C9-LOAI-CANH-BAO")) == 1)
     # Director / IT
     check("Director: B1 co GD-01 -> 200", tl(tq, "B1-CAU-CAN", ["SX-01", "GD-01"]).status_code == 200)
     check("IT/Staff: B1 IT-01 -> 200, GD-01 -> 422", tl(ti, "B1-CAU-CAN", ["IT-01"]).status_code == 200
@@ -739,7 +925,7 @@ def _docker_cases(conn, dsn):
                        .status_code)
         else:
             st2.append(cl.post("/tra-loi", json={"token": tp, "question_id": "B2-TOP3", "item": "",
-                                                 "value": ["SX-01", "SX-02"]}).status_code)
+                                                 "value": ["SX-01", "SX-02", "SX-03"]}).status_code)
 
     ths = [threading.Thread(target=luong2, args=(i,)) for i in range(8)]
     for t in ths:
@@ -811,10 +997,11 @@ def _docker_cases(conn, dsn):
     gj = g.json()
     vals = {(a["question_id"], a["item"]): a["value"] for a in gj.get("answers", [])}
     check("GET tra-loi 200, product chat_ai", g.status_code == 200 and gj.get("product") == "chat_ai")
-    check("GET tra-loi: number int, choice id, scale int, list", vals.get(("A1-PHUT-NGAY", "")) == 30
+    check("GET tra-loi: number int, choice id, list", vals.get(("A1-PHUT-NGAY", "")) == 30
           and isinstance(vals.get(("A1-PHUT-NGAY", "")), int) and vals.get(("A3-THOI-GIAN-1-CAU", "")) == "lt1"
-          and vals.get(("D1-TIN-MES", "")) == 5 and vals.get(("D2-DE-TIN", "")) == ["nguon", "mo_mes"]
-          and vals.get(("C1-UU-TIEN", "")) == ["M4", "M1", "M7"])
+          and vals.get(("C1-HOI-TIEP", "")) == "rat_can"
+          and vals.get(("D2-YEU-TO-TIN", "")) == ["du_lieu_nguon", "link_mes"]
+          and vals.get(("C5-HINH-THUC-NGUON", "")) == ["khong_can"] and ("C9-LOAI-CANH-BAO", "") not in vals)
     check("GET tra-loi khong lo token/id", "token" not in gj and "id" not in gj and gj["job_title"] == "Line Leader")
     check("GET tra-loi token ngau nhien -> 404",
           c.get("/tra-loi", params={"k": ka, "token": str(uuid.uuid4())}).status_code == 404)
@@ -845,13 +1032,15 @@ def _docker_cases(conn, dsn):
     check("xuat.csv cot product, value_num, block, type", rec and all(k in rec[0] for k in ("product", "value_num",
                                                                                             "block", "type")))
     check("xuat.csv product chat_ai + mes", {x["product"] for x in rec} == {"chat_ai", "mes"})
-    # B3 cua SX-01 da bi test doi sang "hang_tuan" o buoc truoc -> value_num phai bang value cua lua chon DANG LUU
-    # (4 lan/thang), khong phai 22 cua lan luu dau.
-    _gt_b3 = {o["id"]: o.get("value") for o in q_("B3-TAN-SUAT").get("options") or []}
-    check("xuat.csv B3 value_num = value cua lua chon dang luu / block B / type choice",
-          any(x["question_id"] == "B3-TAN-SUAT" and x["value_text"] in _gt_b3 and x["value_num"] != ""
-              and float(x["value_num"]) == float(_gt_b3[x["value_text"]]) and x["block"] == "B"
+    # C8 da doi nhieu lan (can -> rat_can -> khong_can -> ...) -> value_num phai bang value cua lua chon DANG LUU
+    _gt_c8 = {o["id"]: o.get("value") for o in q_("C8-CANH-BAO").get("options") or []}
+    check("xuat.csv C8 value_num = value cua lua chon dang luu / block C / type choice",
+          any(x["question_id"] == "C8-CANH-BAO" and x["value_text"] in _gt_c8 and x["value_num"] != ""
+              and float(x["value_num"]) == float(_gt_c8[x["value_text"]]) and x["block"] == "C"
               and x["type"] == "choice" for x in rec))
+    check("xuat.csv B6 multi lap: item = ma cau, block B, type multi", any(
+        x["question_id"] == "B6-TRA-LOI" and x["item"] == "SX-01" and x["block"] == "B" and x["type"] == "multi"
+        for x in rec))
     check("xuat.csv A3 value_num 0.5 / block A", any(x["question_id"] == "A3-THOI-GIAN-1-CAU" and x["value_text"] == "lt1"
                                                      and x["value_num"] in ("0.5", "0.50") and x["block"] == "A"
                                                      for x in rec))
@@ -903,9 +1092,9 @@ def _b50b(c, conn, dsn, data, h, tp, q1):
         return q1("SELECT submitted_at FROM khaosat.respondent WHERE token = %s", (token,))[0][0]
 
     bb = [q["id"] for q in ds("Line Leader", "Staff") if q["required"] and not q["repeat_for"]
-          and not (q["type"] == "rank" and q["options_from"] != ch.FIXED)]
+          and not (q["type"] == "rank" and q["options_from"] != ch.FIXED) and not q["show_if"]]
 
-    # ---- bai trong -> thieu moi cau bat buoc (khong B2..B4 vi B1 chua luu)
+    # ---- bai trong -> thieu moi cau bat buoc (khong B2, B6 vi B1 chua luu; khong C9 vi C8 chua tra loi)
     t1 = moi()
     check("B50b GET tra-loi bai moi -> submitted_at null", c.get("/tra-loi", params={"token": t1}).json()
           .get("submitted_at", "x") is None)
@@ -915,21 +1104,22 @@ def _b50b(c, conn, dsn, data, h, tp, q1):
           r.status_code == 200 and j.get("ok") is True and j.get("thieu") == bb)
     check("B50b submitted_at DB khop phan hoi", o_nop(t1) is not None and o_nop(t1).isoformat() == j["submitted_at"])
 
-    # ---- B1 co muc, chua B2 -> thieu co B2; B2 [SX-01, SX-02], B3 thieu SX-02 -> thieu co B3, khong B4
+    # ---- B1 co muc, chua B2 -> thieu co B2; B2 [SX-01, SX-02], B6 thieu SX-02 -> thieu co B6
     t2 = moi()
     tl(t2, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03"])
+    tl(t2, "C8-CANH-BAO", "can")
     t3 = moi()
-    tl(t3, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03"])
+    tl(t3, "B1-CAU-CAN", ["SX-01", "SX-02"])
     tl(t3, "B2-TOP3", ["SX-01", "SX-02"])
-    for it_ in ("SX-01", "SX-02"):
-        tl(t3, "B4-PHUT-MOI-LAN", "p1_5", it_)
-    tl(t3, "B3-TAN-SUAT", "hang_ngay", "SX-01")
+    tl(t3, "B6-TRA-LOI", ["chi_so"], "SX-01")
+    tl(t3, "C8-CANH-BAO", "khong_quan_trong")
     j2, j3 = nop(t2).json(), nop(t3).json()
-    check("B50b B1 co muc, chua B2 -> thieu co B2-TOP3, khong B3/B4 (%s)" % j2.get("thieu"),
-          "B2-TOP3" in j2.get("thieu", []) and "B3-TAN-SUAT" not in j2["thieu"] and "B4-PHUT-MOI-LAN" not in j2["thieu"])
-    check("B50b B3 thieu mot muc -> thieu co B3, khong B2 / B4 (%s)" % j3.get("thieu"),
-          "B3-TAN-SUAT" in j3.get("thieu", []) and "B2-TOP3" not in j3["thieu"]
-          and "B4-PHUT-MOI-LAN" not in j3["thieu"])
+    check("B50b B1 co muc, chua B2 -> thieu co B2-TOP3, khong B6; C8 can -> thieu co C9 (%s)" % j2.get("thieu"),
+          "B2-TOP3" in j2.get("thieu", []) and "B6-TRA-LOI" not in j2["thieu"]
+          and "C9-LOAI-CANH-BAO" in j2["thieu"])
+    check("B50b B6 thieu mot muc -> thieu co B6, khong B2; C8 khong_quan_trong -> khong C9 (%s)" % j3.get("thieu"),
+          "B6-TRA-LOI" in j3.get("thieu", []) and "B2-TOP3" not in j3["thieu"]
+          and "C9-LOAI-CANH-BAO" not in j3["thieu"])
 
     # ---- bai du -> thieu []; nop lai giu thoi diem; 409 sau nop
     t4 = moi()

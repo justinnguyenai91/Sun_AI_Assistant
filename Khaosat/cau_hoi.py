@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Nap va kiem bo cau hoi khao sat v2 (B50, dac ta docs/khao-sat-v2.md).
+"""Nap va kiem bo cau hoi khao sat (khuon v2 B50, bo cau v3 B50c — dac ta docs/khao-sat-v2.md §9, §12).
 
   load(path=None)                  -> dict tu cau-hoi.yaml (yaml.safe_load)
   validate(data, doc_codes=None)   -> list loi (rong = dat), khong bao gio nem; doc_codes tu codes_from_doc()
@@ -11,11 +11,16 @@
   gioi_thieu(data)                 -> {"vi": {...}, "en": {...}, "ko": {...}} cua meta.gioi_thieu (§11.2, bo ko_draft)
                                       hoac None khi YAML khong co khoi nay
   codes_from_doc(path=None)        -> {"SX": ["SX-01", ...], ...} doc tu docs/cau-hoi-theo-vai-tro.md
+  so_phut(data)                    -> so phut (lam tron len) cua to hop vai tro x cap dai nhat, moi san pham mo
+  thay_phut(x, phut)               -> ban sao x (chuoi / dict / list) voi moi "{phut}" thay bang so phut
+  show_if_dung(q, chon)            -> True neu cau q hien: khong co show_if, hoac `chon` (list id lua chon DA LUU cua
+                                      cau nguon) co mot id trong show_if.in
 
 Luat loc (API va giao dien dung dung luat nay, vi gioi han 25 man hinh / 600 s duoc kiem theo no):
   mot cau hien voi (job_title, level) khi (job_title trong roles HOAC "*" trong roles) VA level trong levels.
   Muc cua pick_list: cac nhom trong role_items.groups co job_title; cap Director them role_items.director_groups.
   repeat_for: <id cau rank> -> hoi lai cho tung muc da xep -> tinh `max` cua cau rank do (man hinh va giay).
+  show_if: cau van duoc dem nhu luon hien (truong hop xau nhat) — gioi han 25 / 600 phai dung ca khi cau hien.
 """
 import math
 import os
@@ -37,6 +42,16 @@ TYPES = ("number", "choice", "multi", "scale", "pick_list", "rank", "text")
 TYPES_CO_OPTIONS = ("choice", "multi")
 ITEMS_FOR = ("role",)
 FIXED = "fixed"
+# 13 capability ROADMAP 7.10 — ma co dinh; bao cao gom cau theo ma, go "6" thay "06" la mat cau khoi nhom ma khong ai
+# thay -> validator chan
+CAPS = tuple("%02d" % i for i in range(1, 14))
+# show_if chi tro cau mot lan tra loi, chon tu lua chon co san: number/text khong co id de so "in"
+TYPES_NGUON_AN = ("choice", "multi")
+# pick_list / rank la nguon cua cau khac (xoa day chuyen theo muc): an chung theo dieu kien se thanh hai luat xoa
+# chong nhau -> chi cho an cau "la"
+TYPES_DUOC_AN = ("number", "choice", "multi", "scale", "text")
+# So phut o man gioi thieu: chu SP go tay "6 phut" roi doi bo cau -> lech; API thay bang so tinh tu bo cau
+PHUT_MARK = "{phut}"
 # Mau cau lap lai: hoi lai cau nay cho tung muc; giao dien thay {item} bang nhan muc dang hoi
 ITEM_MARK = "{item}"
 # meta.intro (§10.1): Sun la gi / de lam gi / cach lam / du lieu dung the nao
@@ -178,6 +193,36 @@ def gioi_thieu(data):
     return {lang: gt.get(lang) for lang in LANGS}
 
 
+def so_phut(data):
+    """So phut ghi o man gioi thieu: lay to hop vai tro x cap DAI NHAT (so_giay xau nhat) cua moi san pham dang mo,
+    lam tron len — /danh-muc goi truoc khi biet vai tro, noi "khoang 7 phut" ma nguoi dai nhat mat 7 phut van dung."""
+    meta = _meta(data)
+    titles = [x.get("id") for x in _list(meta.get("job_titles")) if isinstance(x, dict)]
+    levels = [x.get("id") for x in _list(meta.get("levels")) if isinstance(x, dict)]
+    giay = [count_for(t, lv, p, data)[1] for p in active_products(data) for t in titles for lv in levels]
+    return int(math.ceil(max(giay) / 60.0)) if giay else 0
+
+
+def thay_phut(x, phut):
+    """Ban sao voi moi PHUT_MARK thay bang so phut; khoa / gia tri khong phai chuoi giu nguyen."""
+    if isinstance(x, str):
+        return x.replace(PHUT_MARK, str(phut))
+    if isinstance(x, dict):
+        return {k: thay_phut(v, phut) for k, v in x.items()}
+    if isinstance(x, list):
+        return [thay_phut(v, phut) for v in x]
+    return x
+
+
+def show_if_dung(q, chon):
+    """Cau q co hien khong, voi `chon` = list id lua chon DA LUU cua cau nguon (choice: [id], multi: list; chua tra
+    loi: []). Khong co show_if -> luon hien."""
+    si = q.get("show_if")
+    if not isinstance(si, dict):
+        return True
+    return any(c in _list(si.get("in")) for c in chon or [])
+
+
 def items_for(data, job_title, level):
     """Muc cau nghiep vu (dict YAML) cho pick_list cua mot nguoi: nhom cua vai tro (thu tu groups trong YAML), cap
     Director them director_groups (khong lap nhom da co — Plant Manager cap Director khong thay GD hai lan)."""
@@ -242,8 +287,10 @@ def danh_sach(data, job_title, level, product, lang):
         t = q.get("type")
         opts = []
         if t in TYPES_CO_OPTIONS or (t == "rank" and q.get("options_from") == FIXED):
-            opts = [{"id": o.get("id"), "label": o.get(lang), "value": o.get("value"), "note": _nhan(o.get("note"), lang)}
+            opts = [{"id": o.get("id"), "label": o.get(lang), "value": o.get("value"), "note": _nhan(o.get("note"), lang),
+                     "exclusive": o.get("exclusive") is True}
                     for o in _list(q.get("options")) if isinstance(o, dict)]
+        si = q.get("show_if")
         items = []
         if t == "pick_list":
             items = [{"id": x["id"], "label": x.get(lang)} for x in items_for(data, job_title, level)]
@@ -257,7 +304,8 @@ def danh_sach(data, job_title, level, product, lang):
             "options": opts,
             "items": items,
             "unit": _nhan(q.get("unit"), lang) if t == "number" else None,
-            "min": q.get("min") if so else None,
+            # rank: min = so muc toi thieu phai xep (hop le khi >= min(min, so lua chon dang co)); None = 1
+            "min": q.get("min") if (so or t == "rank") else None,
             # rank dung "max" = so muc duoc xep; number/scale = gia tri lon nhat (mot khoa, theo §9)
             "max": q.get("max") if (so or t == "rank") else None,
             "step": q.get("step") if t == "number" else None,
@@ -266,6 +314,9 @@ def danh_sach(data, job_title, level, product, lang):
             "options_from": q.get("options_from") if t == "rank" else None,
             "repeat_for": q.get("repeat_for"),
             "required": q.get("required", True) is not False,
+            "cap": [c for c in _list(q.get("cap")) if isinstance(c, str)],
+            "show_if": ({"question": si.get("question"), "in": list(_list(si.get("in")))}
+                        if isinstance(si, dict) else None),
         })
     return out
 
@@ -368,6 +419,16 @@ def _v_meta(meta, ctx, loi):
             loi.append("meta.factories: id co dau phay (%r)" % f["id"])
     ctx["titles"] = _check_labels(meta.get("job_titles"), "job_titles", loi)
     ctx["blocks"] = _check_labels(meta.get("blocks"), "blocks", loi, _BID_RX)
+    # Ten capability cho bao cao (§12.3): khong co -> bao cao ghi ma tran; co thi phai du dung 13 ma ROADMAP 7.10
+    if "capabilities" in meta:
+        caps = meta.get("capabilities")
+        if not isinstance(caps, dict) or sorted(caps, key=str) != list(CAPS):
+            loi.append("meta.capabilities: can mapping dung 13 ma \"01\"..\"13\" (co %s)"
+                       % (sorted(map(str, caps)) if isinstance(caps, dict) else type(caps).__name__))
+        else:
+            for k, v in caps.items():
+                if not isinstance(v, str) or not v.strip():
+                    loi.append("meta.capabilities.%s: ten rong" % k)
     if DIRECTOR not in ctx["levels"]:
         loi.append("meta.levels thieu %s (luat director_groups dua vao no)" % DIRECTOR)
 
@@ -588,7 +649,7 @@ def _v_question(q, w, ctx, loi, ids):
         _check_langs(q.get("min_label"), "%s / min_label" % w, loi)
         _check_langs(q.get("max_label"), "%s / max_label" % w, loi)
     elif t in TYPES_CO_OPTIONS:
-        _check_options(q.get("options"), w, loi)
+        _check_options(q.get("options"), w, loi, exclusive=(t == "multi"))
     elif t == "pick_list":
         if q.get("items_for") not in ITEMS_FOR:
             loi.append("%s: items_for la %r (can mot trong %s)" % (w, q.get("items_for"), list(ITEMS_FOR)))
@@ -596,6 +657,9 @@ def _v_question(q, w, ctx, loi, ids):
         mx = q.get("max")
         if not _so_duong(mx):
             loi.append("%s: rank can max la so nguyen > 0 (%r)" % (w, mx))
+        mn = q.get("min")
+        if mn is not None and not (_so_duong(mn) and (not _so_duong(mx) or mn <= mx)):
+            loi.append("%s: rank min phai la so nguyen 1..max (%r)" % (w, mn))
         of = q.get("options_from")
         if of == FIXED:
             _check_options(q.get("options"), w, loi, note=True)
@@ -614,6 +678,11 @@ def _v_question(q, w, ctx, loi, ids):
         loi.append("%s: options_from chi dung cho rank" % w)
     if t != "pick_list" and q.get("items_for") is not None:
         loi.append("%s: items_for chi dung cho pick_list" % w)
+    if t not in ("rank", "number", "scale") and q.get("min") is not None:
+        loi.append("%s: min chi dung cho number / scale / rank" % w)
+    _check_cap(q.get("cap"), w, loi)
+    if q.get("show_if") is not None:
+        _check_show_if(q, t, w, ctx, loi)
 
     rf = q.get("repeat_for")
     co_mark = [lang for lang in LANGS if isinstance(q.get(lang), str) and ITEM_MARK in q[lang]]
@@ -633,7 +702,53 @@ def _v_question(q, w, ctx, loi, ids):
         loi.append("%s: co %s nhung khong co repeat_for" % (w, ITEM_MARK))
 
 
-def _check_options(opts, where, loi, note=False):
+def _check_cap(cap, w, loi):
+    """cap khong bat buoc (thieu = []); co thi la list ma ROADMAP 7.10, khong trung. 6 (so) / "6" (thieu so 0) la loi:
+    bao cao gom theo dung chuoi ma."""
+    if cap is None:
+        return
+    if not isinstance(cap, list):
+        loi.append("%s: cap phai la danh sach ma \"01\"..\"13\" (%r)" % (w, cap))
+        return
+    for c in cap:
+        if not isinstance(c, str) or c not in CAPS:
+            loi.append("%s: cap la %r (can \"01\"..\"13\")" % (w, c))
+    if len(set(map(str, cap))) != len(cap):
+        loi.append("%s: cap trung ma" % w)
+
+
+def _check_show_if(q, t, w, ctx, loi):
+    """show_if: {question: <id cau choice/multi DUNG TRUOC, cung san pham>, in: [<id lua chon co that>, ...]}.
+    Nguon dung truoc: giao dien hoi lan luot, cau an phai biet dieu kien luc toi no. Nguon khong duoc repeat_for (tra
+    loi theo tung muc -> khong co mot gia tri de so)."""
+    si = q.get("show_if")
+    if not isinstance(si, dict) or set(si) != {"question", "in"}:
+        loi.append("%s: show_if can dung hai khoa question / in (%r)" % (w, si))
+        return
+    if t is not None and t not in TYPES_DUOC_AN:
+        loi.append("%s: show_if khong dung cho %s" % (w, t))
+    if q.get("repeat_for") is not None:
+        loi.append("%s: show_if khong dung chung voi repeat_for" % w)
+    src_id = si.get("question")
+    src = ctx["seen"].get(src_id) if isinstance(src_id, str) else None
+    if not isinstance(src, dict) or src.get("type") not in TYPES_NGUON_AN or src.get("repeat_for") is not None:
+        loi.append("%s: show_if.question la %r (can id cau choice / multi dung truoc, khong repeat_for)" % (w, src_id))
+        return
+    if src.get("product") != q.get("product"):
+        loi.append("%s: show_if.question %s khac san pham" % (w, src_id))
+    vao = si.get("in")
+    if not isinstance(vao, list) or not vao:
+        loi.append("%s: show_if.in phai la danh sach id lua chon khong rong (%r)" % (w, vao))
+        return
+    oids = [o.get("id") for o in _list(src.get("options")) if isinstance(o, dict)]
+    for x in vao:
+        if not isinstance(x, str) or x not in oids:
+            loi.append("%s: show_if.in co %r khong phai lua chon cua %s" % (w, x, src_id))
+    if len(set(map(str, vao))) != len(vao):
+        loi.append("%s: show_if.in trung" % w)
+
+
+def _check_options(opts, where, loi, note=False, exclusive=False):
     if not isinstance(opts, list) or not opts:
         loi.append("%s: thieu options" % where)
         return
@@ -654,6 +769,12 @@ def _check_options(opts, where, loi, note=False):
             loi.append("%s / lua chon %s: value phai la so hoac null (%r)" % (where, o["id"], o["value"]))
         if note and o.get("note") is not None:
             _check_langs(o["note"], "%s / lua chon %s / note" % (where, o["id"]), loi)
+        if "exclusive" in o:
+            # choice da chon mot; rank lam exclusive thi thu tu xep vo nghia -> chi multi
+            if not exclusive:
+                loi.append("%s / lua chon %s: exclusive chi dung cho multi" % (where, o["id"]))
+            elif not isinstance(o["exclusive"], bool):
+                loi.append("%s / lua chon %s: exclusive phai la true/false (%r)" % (where, o["id"], o["exclusive"]))
         # hai lua chon cung nhan: nguoi tra loi khong phan biet duoc, thong ke chia doi mot y
         for lang in LANGS:
             v = o.get(lang)
@@ -707,8 +828,9 @@ def _check_combos(data, ctx):
                     loi.append("%s: %d s > %d s" % (w, giay, MAX_GIAY))
                 for q in qs:
                     # nguon khong hien voi nguoi nay -> cau phu thuoc khong bao gio tra loi duoc
-                    for k in ("repeat_for", "options_from"):
-                        src = q.get(k)
+                    si = q.get("show_if")
+                    for k, src in (("repeat_for", q.get("repeat_for")), ("options_from", q.get("options_from")),
+                                   ("show_if", si.get("question") if isinstance(si, dict) else None)):
                         if isinstance(src, str) and src in qmap and src not in ids:
                             loi.append("%s: %s %s tro toi %s khong hien" % (w, q.get("id"), k, src))
                     if q.get("type") == "pick_list" and not items_for(data, t, lv):

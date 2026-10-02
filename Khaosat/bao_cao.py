@@ -13,14 +13,18 @@ trich dan chu tu do cua nguoi tra loi (da che) -> khong commit.
 Luat (ghi ca vao dau file bao cao):
   - B50b: dong dau "Da nop: n / Chua nop: m" theo cot submitted_at (file xuat cu khong co cot -> "khong ro").
     Muc 2 "Moc & chi so" tinh tren MOI bai co cau tra loi (ca bai chua nop), ghi ro so bai va so da nop.
-  - v2 (B50): muc 2 "Moc & chi so" theo §6 docs/khao-sat-v2.md — M0 (trung vi / trung binh khoi A), chi phi phut/thang
-    tung cau nghiep vu = B3.value x B4.value, diem xep hang 3/2/1 (B2, C1), chi tieu C2/C3 dat >= 80% nguoi, tiem nang
-    tiet kiem A1 x 22 x C4, D1..D3. Lua chon nhom tinh bang option.value trong YAML.
-  - xep hang cau nghiep vu: phut/thang giam dan -> diem top 3 giam dan -> so nguoi chon o B1 giam dan.
+  - v3 (B50c, §12.3 docs/khao-sat-v2.md): muc 2 "Moc & chi so" — M0 (trung vi / trung binh A1, A3, A4, A5), cau
+    nghiep vu B1 -> B2 (diem xep hang 3/2/1), "Theo capability (ROADMAP 7.10)" (cau co `cap`: diem trung binh thang
+    4 muc 0-3 + % Rat can + Can, % nguoi chon tung lua chon cua cau multi, xep hang capability theo diem), "Expected
+    Answer" (vai tro x cau nghiep vu trong top 3 -> % chon tung dang tra loi o B6), chi tieu C11 (C12 neu YAML con)
+    dat >= 80% nguoi, niem tin D2 / D5 / D3. Lua chon nhom tinh bang option.value trong YAML. Thang 4 muc = cau
+    choice co value dung {0, 1, 2, 3} (Rat can 3 ... Khong can 0; C4-NGUON Luon luon 3 ... Khong can 0).
+  - xep hang cau nghiep vu: diem top 3 giam dan -> so nguoi chon o B1 giam dan.
   - bo giua chung = da vao nhung chua tra loi cau bat buoc nao cua khoi cuoi (meta.blocks, v2: D).
     Khong dem theo "thieu cau bat buoc theo YAML hien tai": YAML doi giua vong thi nguoi lam xong theo bo cu se bi
     tinh sai la bo do.
-  - cau tra loi vong 1 (v1: K2-..., need3...) khong con trong YAML -> muc "Khong khop", khong loi, khong dem.
+  - cau tra loi vong 1 (v1: K2-..., need3...) va cau v2 da bo (A2, A6, B3, B4, C1-UU-TIEN..C6, D1, D2-DE-TIN) khong
+    con trong YAML -> muc "Khong khop", khong loi, khong dem.
   - o factory "TMS,DJVN" dem vao ca hai cot nha may.
   - khong bao gio ghi ten nguoi tra loi: trich dan chi ghi vai tro + cap; HO TEN DAY DU (ca khi tu go vao o chu)
     -> [ten]. Go rieng ten goi thi khong che (gioi han chap nhan, xem CheTen).
@@ -211,25 +215,26 @@ def _pt(k, n):
     return "%d (%d%%)" % (k, int(100.0 * k / n + 0.5)) if n else str(k)
 
 
-# ============================================================================ bao cao (v2)
+# ============================================================================ bao cao (v3)
 
-# A1 phut/ngay -> phut/thang (tiem nang tiet kiem §6.5)
-NGAY_LAM = 22
-# Chi tieu moc: muc dap ung yeu cau cua >= 80% nguoi tra loi (§6.4)
+# Chi tieu moc: muc dap ung yeu cau cua >= 80% nguoi tra loi (§6.4, giu o v3 cho C11 / C12)
 NGUONG_DAT = 0.8
-# Hang 1 = 3 diem, 2 = 2, 3 = 1 (§6.2, §6.3); hang ngoai 3 (YAML doi max) khong cong diem
+# Hang 1 = 3 diem, 2 = 2, 3 = 1 (§6.2); hang ngoai 3 (YAML doi max) khong cong diem
 DIEM_HANG = (3, 2, 1)
+# Thang 4 muc (§12.1): value 3/2/1/0; "muc cao" = value >= 2 (Rat can + Can; C4-NGUON: Luon luon + Thuong xuyen)
+THANG4 = (0, 1, 2, 3)
+MUC_CAO = 2
 
-# Chi so §6 gan voi Y NGHIA tung cau (phut, %, giay...) nen tinh theo id; YAML doi id -> muc do ghi ro "khong co cau"
-# thay vi tinh sai tren cau khac.
-Q_M0 = ("A1-PHUT-NGAY", "A2-LAN-TUAN", "A3-THOI-GIAN-1-CAU", "A4-MAN-HINH", "A5-LECH-SO", "A6-CHAM-QUYET-DINH")
-TEN_M0 = {"A1-PHUT-NGAY": "A1 phút/ngày", "A2-LAN-TUAN": "A2 lần/tuần", "A3-THOI-GIAN-1-CAU": "A3 phút/câu",
-          "A4-MAN-HINH": "A4 màn hình", "A5-LECH-SO": "A5 lần lệch/tháng", "A6-CHAM-QUYET-DINH": "A6 lần chậm/tháng"}
+# Chi so gan voi Y NGHIA tung cau (phut, %, ...) nen tinh theo id; YAML doi id -> muc do ghi ro "khong co cau" thay vi
+# tinh sai tren cau khac. Capability thi KHONG theo id: theo `cap` trong YAML (chu SP them cau la tu vao nhom).
+Q_M0 = ("A1-PHUT-NGAY", "A3-THOI-GIAN-1-CAU", "A4-MAN-HINH", "A5-LECH-SO")
+TEN_M0 = {"A1-PHUT-NGAY": "A1 phút/ngày", "A3-THOI-GIAN-1-CAU": "A3 phút/câu", "A4-MAN-HINH": "A4 màn hình",
+          "A5-LECH-SO": "A5 lần lệch/tháng"}
 Q_A1, Q_A3 = "A1-PHUT-NGAY", "A3-THOI-GIAN-1-CAU"
-Q_B1, Q_TOP, Q_TAN_SUAT, Q_PHUT = "B1-CAU-CAN", "B2-TOP3", "B3-TAN-SUAT", "B4-PHUT-MOI-LAN"
-Q_UU_TIEN, Q_DUNG, Q_TOC_DO = "C1-UU-TIEN", "C2-DO-CHINH-XAC", "C3-TOC-DO"
-Q_GIAM, Q_LAN_DUNG, Q_THU = "C4-GIAM-THOI-GIAN", "C5-LAN-DUNG", "C6-THU-NGHIEM"
-Q_TIN, Q_DE_TIN, Q_LO_NGAI = "D1-TIN-MES", "D2-DE-TIN", "D3-LO-NGAI"
+Q_B1, Q_TOP, Q_TRA_LOI = "B1-CAU-CAN", "B2-TOP3", "B6-TRA-LOI"
+# C12 da cat khoi bo v3 (§12.1) — van tinh neu YAML co lai cau nay
+Q_DUNG, Q_TOC_DO = "C11-DO-CHINH-XAC", "C12-TOC-DO"
+Q_YEU_TO, Q_NGUYEN_NHAN, Q_LO_NGAI = "D2-YEU-TO-TIN", "D5-NGUYEN-NHAN", "D3-LO-NGAI"
 
 
 def _so(x):
@@ -272,7 +277,16 @@ class _Bo:
         ri = meta.get("role_items") or {}
         self.items = OrderedDict((x["id"], x.get("vi") or x["id"]) for x in ri.get("items") or []
                                  if isinstance(x, dict) and x.get("id"))
+        caps = meta.get("capabilities") if isinstance(meta.get("capabilities"), dict) else {}
+        self.caps = OrderedDict((c, caps.get(c) or "") for c in ch.CAPS)
         self.data = data
+
+    def thang4(self, q):
+        """Cau choice co value dung {0, 1, 2, 3} -> tinh diem thang 4 muc."""
+        if q.get("type") != "choice":
+            return False
+        vs = sorted(_so_vao(self.gia_tri(q, x)) if _so_vao(self.gia_tri(q, x)) is not None else -1 for x in self.opts(q))
+        return vs == list(THANG4)
 
     def opts(self, q):
         return OrderedDict((o["id"], o.get("vi") or o["id"]) for o in q.get("options") or [] if isinstance(o, dict))
@@ -430,11 +444,11 @@ def tao_bao_cao(rows, data, doc, luc=None):
     L.append("- Số người bỏ giữa chừng: **%d** (đã vào nhưng chưa trả lời câu bắt buộc nào của khối %s — khối cuối;"
              " trong đó %d người chưa trả lời câu nào, %d người chỉ có câu không còn trong YAML — bộ câu cũ)"
              % (len(bo_do), _o(cuoi), len(nguoi) - len(co_cau), len(chi_cu)))
-    L.append("- Luật xếp hạng câu nghiệp vụ: **phút/tháng** (B3 lần/tháng × B4 phút/lần) giảm dần → **điểm top 3**"
-             " (hạng 1 = 3, hạng 2 = 2, hạng 3 = 1) giảm dần.")
+    L.append("- Luật xếp hạng câu nghiệp vụ: **điểm top 3** (hạng 1 = 3, hạng 2 = 2, hạng 3 = 1) giảm dần → số người"
+             " chọn ở B1 giảm dần.")
     L.append("- Số liệu: trung vị / trung bình (n = số người có câu trả lời dùng được). Lựa chọn nhóm (vd \"5–15 phút\")"
              " tính bằng giá trị đại diện trong YAML (option.value); \"Thường không lấy được\" không có giá trị,"
-             " đếm riêng.")
+             " đếm riêng. Thang 4 mức: Rất cần = 3, Cần = 2, Không quan trọng = 1, Không cần = 0.")
     L.append("- Người chọn cả hai nhà máy (TMS,DJVN) được đếm vào cả hai cột nhà máy.")
     L.append("- Trích dẫn chỉ ghi vai trò và cấp; họ tên đầy đủ của người trả lời (kể cả tự gõ vào ô chữ) thay bằng %s"
              ", email / số điện thoại đã che. Giới hạn chấp nhận — KHÔNG che: tên gọi riêng / họ + tên đệm,"
@@ -479,11 +493,11 @@ def tao_bao_cao(rows, data, doc, luc=None):
              % (len(co_cau), ("**%d**" % nop_co_cau) if co_cot_nop else "không rõ bao nhiêu"))
     L.append("")
     _m0(L, bo, gt, nguoi, vai_tro, vt)
-    chi_phi = _chi_phi(bo, gt, lap, set(nguoi))
+    chi_phi = _chi_phi(bo, gt, set(nguoi))
     _bang_chi_phi(L, bo, doc, chi_phi)
-    _uu_tien(L, bo, gt)
+    _capability(L, bo, gt, lap)
+    _expected(L, bo, gt, lap, nguoi, vai_tro, vt)
     _chi_tieu(L, bo, gt)
-    _tiem_nang(L, bo, gt)
     _niem_tin(L, bo, gt)
 
     # ---- 3. tung cau
@@ -495,12 +509,17 @@ def tao_bao_cao(rows, data, doc, luc=None):
             continue
         so_muc += 1
         L += ["", "### 3.%d %s — %s" % (so_muc, _o(qid), _o(q.get("vi"))), ""]
+        si = q.get("show_if")
+        if isinstance(si, dict):
+            L.append("Chỉ hỏi khi %s ∈ {%s}." % (_o(si.get("question")), _o(", ".join(map(str, si.get("in") or [])))))
         if q.get("repeat_for"):
             m = lap.get(qid) or {}
             vals = [v for d in m.values() for v in d.values()]
-            L.append("n = %d người, %d lượt (hỏi lại cho từng mục trong %s của người đó)."
-                     % (len({rid for d in m.values() for rid in d}), len(vals), _o(q["repeat_for"])))
-            _bang_lua_chon(L, bo, q, vals, len(vals))
+            L.append("n = %d người, %d lượt (hỏi lại cho từng mục trong %s của người đó)%s."
+                     % (len({rid for d in m.values() for rid in d}), len(vals), _o(q["repeat_for"]),
+                        "; chọn nhiều → tổng % có thể > 100" if t == "multi" else ""))
+            # multi: moi luot la mot list -> dem tung lua chon, % tren so luot
+            _bang_lua_chon(L, bo, q, [x for v in vals for x in v] if t == "multi" else vals, len(vals))
             continue
         d = gt.get(qid) or {}
         n = len(d)
@@ -523,8 +542,11 @@ def tao_bao_cao(rows, data, doc, luc=None):
             L.append("n = %d người; số mục chọn trung vị / trung bình: %s; %d người không chọn mục nào."
                      " Chi tiết theo mục: mục 5." % (n, _tv_tb(so_muc_chon), sum(1 for v in so_muc_chon if not v)))
         elif t == "rank":
-            L.append("n = %d người. Điểm xếp hạng: mục %s." % (n, "2.3" if q.get("options_from") == ch.FIXED
-                                                                 else "2.2 và 5"))
+            if q.get("options_from") == ch.FIXED:
+                L.append("n = %d người" % n)
+                _bang_lua_chon(L, bo, q, [x for v in d.values() for x in v], n)
+            else:
+                L.append("n = %d người. Điểm xếp hạng: mục 2.2 và 5." % n)
 
     # ---- 4. trich dan
     L += ["", "## 4. Trích dẫn chữ tự do (đã che)", ""]
@@ -547,8 +569,8 @@ def tao_bao_cao(rows, data, doc, luc=None):
 
     # ---- 5. theo vai tro
     L += ["", "## 5. Theo từng vai trò — câu nghiệp vụ", ""]
-    L.append("Xếp theo: phút/tháng ↓ → điểm top 3 ↓ → số người chọn ở B1 ↓. Trạng thái và cạnh lấy từ "
-             "`docs/cau-hoi-theo-vai-tro.md`.")
+    L.append("Xếp theo: điểm top 3 ↓ → số người chọn ở B1 ↓. Trạng thái và cạnh lấy từ "
+             "`docs/cau-hoi-theo-vai-tro.md`. Dạng trả lời mong muốn của từng câu: mục 2.4 Expected Answer.")
     for t in vai_tro:
         ng = [rid for rid, p in nguoi.items() if p["job_title"] == t]
         cap = Counter(nguoi[rid]["level"] for rid in ng)
@@ -556,7 +578,7 @@ def tao_bao_cao(rows, data, doc, luc=None):
             _o(vt(t)), len(ng),
             ", ".join("%s: %d" % (_o(cp(lv)), cap[lv]) for lv in sorted(cap, key=lambda x: thu_tu((t, x)))),
             " ⚠ dưới %d người" % NGUONG_O if len(ng) < NGUONG_O else ""), ""]
-        bang = _chi_phi(bo, gt, lap, set(ng))
+        bang = _chi_phi(bo, gt, set(ng))
         if not bang:
             L.append("(chưa ai trong vai trò này chọn câu nghiệp vụ)")
         else:
@@ -683,19 +705,18 @@ def _m0(L, bo, gt, nguoi, vai_tro, vt):
         L.append(dong)
 
 
-def _chi_phi(bo, gt, lap, rids):
-    """Moi muc cau nghiep vu (co trong B1 hoac B2 cua rids): so nguoi chon B1, vao top 3, diem, hang 1, phut/thang
-    tung nguoi = B3.value x B4.value (chi nguoi tra loi du hai cau, B4 co gia tri)."""
+def _chi_phi(bo, gt, rids):
+    """Moi muc cau nghiep vu (co trong B1 hoac B2 cua rids): so nguoi chon B1, vao top 3, diem, hang 1.
+    v3 bo B3 / B4 (phut/thang) -> xep theo diem top 3 roi so nguoi chon B1."""
     out = {}
 
     def muc(ma):
-        return out.setdefault(ma, {"ma": ma, "b1": 0, "top": 0, "diem": 0, "hang1": 0, "phut": [], "khong_lay": 0})
+        return out.setdefault(ma, {"ma": ma, "b1": 0, "top": 0, "diem": 0, "hang1": 0})
 
     for rid, ds in (gt.get(Q_B1) or {}).items():
         if rid in rids:
             for ma in ds:
                 muc(ma)["b1"] += 1
-    qf, qm = bo.qs.get(Q_TAN_SUAT), bo.qs.get(Q_PHUT)
     for rid, ds in (gt.get(Q_TOP) or {}).items():
         if rid not in rids:
             continue
@@ -704,16 +725,8 @@ def _chi_phi(bo, gt, lap, rids):
             x["top"] += 1
             x["diem"] += DIEM_HANG[i] if i < len(DIEM_HANG) else 0
             x["hang1"] += 1 if i == 0 else 0
-            f = lap.get(Q_TAN_SUAT, {}).get(ma, {}).get(rid)
-            m = lap.get(Q_PHUT, {}).get(ma, {}).get(rid)
-            fv = _so_vao(bo.gia_tri(qf, f)) if (qf and f is not None) else None
-            mv = _so_vao(bo.gia_tri(qm, m)) if (qm and m is not None) else None
-            if m is not None and mv is None:
-                x["khong_lay"] += 1
-            if fv is not None and mv is not None:
-                x["phut"].append(fv * mv)
     bang = list(out.values())
-    bang.sort(key=lambda x: (-sum(x["phut"]), -x["diem"], -x["b1"], x["ma"]))
+    bang.sort(key=lambda x: (-x["diem"], -x["b1"], x["ma"]))
     return bang
 
 
@@ -726,45 +739,135 @@ def _trang_thai(doc, ma):
 
 def _bang_chi_phi(L, bo, doc, bang, canh=False):
     if not canh:
-        L += ["", "### 2.2 Chi phí hiện tại theo câu nghiệp vụ (B1 → B2 top 3 → B3 × B4)", ""]
-        if _thieu(L, Q_B1, Q_TOP, Q_TAN_SUAT, Q_PHUT, bo):
+        L += ["", "### 2.2 Câu nghiệp vụ người dùng cần hỏi (B1 → B2 top 3)", ""]
+        if _thieu(L, Q_B1, Q_TOP, bo):
             return
-        L.append("Phút/tháng mỗi người = B3 (lần/tháng) × B4 (phút/lần). \"Không lấy được\" = B4 chọn lựa chọn không"
-                 " có giá trị. Điểm: hạng 1 = 3, hạng 2 = 2, hạng 3 = 1.")
+        L.append("Điểm: hạng 1 = 3, hạng 2 = 2, hạng 3 = 1. Dạng trả lời mong muốn cho từng câu: mục 2.4.")
         L.append("")
         if not bang:
             L.append("(chưa ai chọn câu nghiệp vụ)")
             return
-    L.append("| # | Mã | Câu | Chọn ở B1 | Vào top 3 | Điểm | Hạng 1 | Phút/tháng tổng | Phút/tháng trung vị (n)"
-             " | Không lấy được | Trạng thái |" + (" Cạnh |" if canh else ""))
-    L.append("|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---|" + ("---|" if canh else ""))
+    L.append("| # | Mã | Câu | Chọn ở B1 | Vào top 3 | Điểm | Hạng 1 | Trạng thái |" + (" Cạnh |" if canh else ""))
+    L.append("|---:|---|---|---:|---:|---:|---:|---|" + ("---|" if canh else ""))
     for i, x in enumerate(bang, 1):
         tt, cc = _trang_thai(doc, x["ma"])
-        ph = x["phut"]
-        L.append("| %d | %s | %s | %d | %d | %d | %d | %s | %s | %d | %s |%s" % (
-            i, _o(x["ma"]), _o(bo.items.get(x["ma"], x["ma"])), x["b1"], x["top"], x["diem"], x["hang1"],
-            _so(sum(ph)) if ph else "—", ("%s (%d)" % (_so(statistics.median(ph)), len(ph))) if ph else "—",
-            x["khong_lay"], _o(tt), (" %s |" % _o(cc)) if canh else ""))
+        L.append("| %d | %s | %s | %d | %d | %d | %d | %s |%s" % (
+            i, _o(x["ma"]), _o(bo.items.get(x["ma"], x["ma"])), x["b1"], x["top"], x["diem"], x["hang1"], _o(tt),
+            (" %s |" % _o(cc)) if canh else ""))
 
 
-def _uu_tien(L, bo, gt):
-    L += ["", "### 2.3 Ưu tiên năng lực M1…M7 (C1)", ""]
-    q = bo.qs.get(Q_UU_TIEN)
-    if _thieu(L, Q_UU_TIEN, bo):
+def _diem4(bo, q, gt):
+    """Gia tri thang 4 muc (0..3) cua moi nguoi tra loi cau q."""
+    out = []
+    for v in (gt.get(q["id"]) or {}).values():
+        x = _so_vao(bo.gia_tri(q, v))
+        if x is not None:
+            out.append(x)
+    return out
+
+
+def _tb(vals):
+    return _so(statistics.fmean(vals)) if vals else "—"
+
+
+def _ti_le_cao(vals):
+    return _pt(sum(1 for v in vals if v >= MUC_CAO), len(vals)) if vals else "—"
+
+
+def _nguoi_chon(bo, q, gt, lap):
+    """Cau multi -> (so nguoi tra loi, Counter{lua chon: so NGUOI chon}). repeat_for: mot nguoi tra loi nhieu luot ->
+    dem nguoi chon lua chon do o IT NHAT mot luot (de % theo nguoi, khong thoi phong boi so luot). Chi tinh luot co
+    item nam trong cau rank nguon CUA CHINH nguoi do (giong muc Expected Answer)."""
+    if q.get("repeat_for"):
+        theo = defaultdict(set)
+        nguon = gt.get(q["repeat_for"]) or {}
+        for ma, d in (lap.get(q["id"]) or {}).items():
+            for rid, v in d.items():
+                if ma in (nguon.get(rid) or []):
+                    theo[rid].update(v)
+    else:
+        theo = {rid: set(v) for rid, v in (gt.get(q["id"]) or {}).items()}
+    c = Counter(x for s in theo.values() for x in s)
+    return len(theo), c
+
+
+def _capability(L, bo, gt, lap):
+    """§12.3: moi capability 01..13 — cau do no (theo `cap` trong YAML); diem trung binh gop moi cau thang 4 muc cua
+    capability (moi cau tra loi la mot luot) va % muc cao; cau multi: % nguoi chon tung lua chon. Xep hang theo diem;
+    capability chua co cau thang 4 xep cuoi (khong co diem thi khong doan)."""
+    L += ["", "### 2.3 Theo capability (ROADMAP 7.10)", ""]
+    theo_cap = OrderedDict((c, [q for q in bo.qs.values() if c in (q.get("cap") or [])]) for c in bo.caps)
+    hang = []
+    for c, qs in theo_cap.items():
+        vals = [v for q in qs if bo.thang4(q) for v in _diem4(bo, q, gt)]
+        hang.append((c, qs, vals))
+    hang.sort(key=lambda x: (not x[2], -(statistics.fmean(x[2]) if x[2] else 0),
+                             -(sum(1 for v in x[2] if v >= MUC_CAO) / len(x[2]) if x[2] else 0), x[0]))
+    L.append("Điểm trung bình gộp mọi câu thang 4 mức đo capability đó (0–3; mỗi câu trả lời một lượt); % mức cao ="
+             " Rất cần + Cần (C4-NGUON: Luôn luôn + Thường xuyên). Xếp theo điểm ↓ → % mức cao ↓; capability chưa"
+             " có câu thang 4 mức xếp cuối. Mục 3 có phân bố đủ từng câu.")
+    L += ["", "| # | Mã | Capability | Câu đo | Điểm TB (0–3) | % Rất cần + Cần | n lượt |",
+          "|---:|---|---|---|---:|---:|---:|"]
+    for i, (c, qs, vals) in enumerate(hang, 1):
+        L.append("| %d | %s | %s | %s | %s | %s | %d |" % (
+            i, c, _o(bo.caps.get(c) or "—"), _o(", ".join(q["id"] for q in qs) or "chưa có câu đo"), _tb(vals),
+            _ti_le_cao(vals), len(vals)))
+    for c, qs, vals in hang:
+        if not qs:
+            continue
+        L += ["", "#### %s %s" % (c, _o(bo.caps.get(c) or "")), ""]
+        t4 = [q for q in qs if bo.thang4(q)]
+        if t4:
+            L += ["| Câu (thang 4 mức) | n | Điểm TB | % Rất cần + Cần |", "|---|---:|---:|---:|"]
+            for q in t4:
+                v = _diem4(bo, q, gt)
+                L.append("| %s — %s | %d | %s | %s |" % (_o(q["id"]), _o(q.get("vi")), len(v), _tb(v), _ti_le_cao(v)))
+        for q in qs:
+            if q.get("type") != "multi":
+                continue
+            so, c_ = _nguoi_chon(bo, q, gt, lap)
+            if L[-1] != "":
+                L.append("")
+            L += ["%s — %% người chọn (n = %d người%s; chọn nhiều)" % (
+                _o(q["id"]), so, ", tính người chọn ở ít nhất 1 lượt" if q.get("repeat_for") else ""), "",
+                "| Lựa chọn | Số người |", "|---|---:|"]
+            for x, nh in bo.opts(q).items():
+                L.append("| %s | %s |" % (_o(nh), _pt(c_.get(x, 0), so)))
+        khac = [q["id"] for q in qs if not bo.thang4(q) and q.get("type") != "multi"]
+        if khac:
+            L += ["", "Câu khác đo capability này (không phải thang 4 mức / chọn nhiều): %s — xem mục 2.1 / 3."
+                  % _o(", ".join(khac))]
+
+
+def _expected(L, bo, gt, lap, nguoi, vai_tro, vt):
+    """§12.3 Expected Answer: vai tro x cau nghiep vu NGUOI DO xep trong top 3 -> % luot chon tung dang tra loi (B6).
+    Chi dem luot co item nam trong B2 cua chinh nguoi do (o B6 con sot cua muc da bo khoi top khong tinh)."""
+    L += ["", "### 2.4 Expected Answer — dạng trả lời mong muốn (B6, theo vai trò × câu nghiệp vụ trong top 3)", ""]
+    if _thieu(L, Q_TOP, Q_TRA_LOI, bo):
         return
-    diem, hang1, so = Counter(), Counter(), Counter()
-    for ds in (gt.get(Q_UU_TIEN) or {}).values():
-        for i, m in enumerate(ds):
-            diem[m] += DIEM_HANG[i] if i < len(DIEM_HANG) else 0
-            hang1[m] += 1 if i == 0 else 0
-            so[m] += 1
-    n = len(gt.get(Q_UU_TIEN) or {})
-    L.append("n = %d người. Điểm: hạng 1 = 3, hạng 2 = 2, hạng 3 = 1." % n)
-    L += ["", "| # | Mốc | Năng lực | Giai đoạn | Điểm | Hạng 1 | Số người xếp |", "|---:|---|---|---|---:|---:|---:|"]
-    note = {o["id"]: (o.get("note") or {}).get("vi") for o in q.get("options") or [] if isinstance(o, dict)}
-    for i, (m, nh) in enumerate(sorted(bo.opts(q).items(), key=lambda kv: (-diem[kv[0]], -hang1[kv[0]], kv[0])), 1):
-        L.append("| %d | %s | %s | %s | %d | %d | %s |" % (i, _o(m), _o(nh), _o(note.get(m) or "—"), diem[m], hang1[m],
-                                                        _pt(so[m], n)))
+    q = bo.qs[Q_TRA_LOI]
+    opts = bo.opts(q)
+    L.append("Mỗi ô: %% lượt chọn dạng đó (chọn nhiều → tổng > 100). ⚠ = dưới %d lượt. Dùng làm tiêu chí chấm"
+             " Expected Answer trong eval (ROADMAP 7.10)." % NGUONG_O)
+    L += ["", "| Vai trò | Mã | Câu | n | " + " | ".join(_o(nh) for nh in opts.values()) + " |",
+          "|---|---|---|---:|" + "---:|" * len(opts)]
+    co = False
+    top = gt.get(Q_TOP) or {}
+    for t in vai_tro:
+        theo = defaultdict(list)
+        for ma, d in (lap.get(Q_TRA_LOI) or {}).items():
+            for rid, v in d.items():
+                if nguoi[rid]["job_title"] == t and ma in (top.get(rid) or []):
+                    theo[ma].append(v)
+        for ma in sorted(theo, key=lambda m: (-len(theo[m]), m)):
+            ds = theo[ma]
+            c = Counter(x for v in ds for x in v)
+            co = True
+            L.append("| %s | %s | %s | %d%s | %s |" % (
+                _o(vt(t)), _o(ma), _o(bo.items.get(ma, ma)), len(ds), " ⚠" if len(ds) < NGUONG_O else "",
+                " | ".join(_pt(c.get(x, 0), len(ds)) for x in opts)))
+    if not co:
+        L.append("| (chưa có) | | | 0 |" + " |" * len(opts))
 
 
 def _nguong(vals, muc, chieu):
@@ -784,12 +887,14 @@ def _nguong(vals, muc, chieu):
 
 
 def _chi_tieu(L, bo, gt):
-    L += ["", "### 2.4 Chỉ tiêu cho mốc (C2 độ chính xác, C3 tốc độ)", ""]
-    if _thieu(L, Q_DUNG, Q_TOC_DO, bo):
+    L += ["", "### 2.5 Chỉ tiêu cho mốc (C11 độ chính xác%s)" % (", C12 tốc độ" if Q_TOC_DO in bo.qs else ""), ""]
+    if _thieu(L, Q_DUNG, bo):
         return
     kq = {}
     for qid, chieu, cot in ((Q_DUNG, "tren", "% người chấp nhận nếu Sun đạt độ chính xác này"),
                             (Q_TOC_DO, "duoi", "% người chấp nhận nếu Sun trả lời trong mức này")):
+        if qid not in bo.qs:
+            continue
         q = bo.qs[qid]
         vals = list(_gia_tri_chon(bo, qid, gt, set(r for r in gt.get(qid) or {})).values())
         muc = sorted({_so_vao(bo.gia_tri(q, x)) for x in bo.opts(q)} - {None})
@@ -803,44 +908,28 @@ def _chi_tieu(L, bo, gt):
             L.append("| %s | %s | %s |" % (_o(nh), _pt(c.get(v, 0), len(vals)), _pt(dat, len(vals))))
         L.append("")
         kq[qid] = _nguong(vals, muc, chieu)
-    d, s = kq.get(Q_DUNG), kq.get(Q_TOC_DO)
-    if d is None or s is None:
-        L.append("**Chỉ tiêu mốc:** chưa đủ dữ liệu (cần câu trả lời C2 và C3).")
-    else:
-        L.append("**Chỉ tiêu mốc (đạt yêu cầu của ≥ %d%% người trả lời): đúng ≥ %s%%, trả lời ≤ %s giây.**"
-                 % (int(NGUONG_DAT * 100), _so(d), _so(s)))
-
-
-def _tiem_nang(L, bo, gt):
-    L += ["", "### 2.5 Tiềm năng tiết kiệm (A1 × %d ngày × C4)" % NGAY_LAM, ""]
-    if _thieu(L, Q_A1, Q_GIAM, Q_LAN_DUNG, Q_THU, bo):
+    d = kq.get(Q_DUNG)
+    if d is None:
+        L.append("**Chỉ tiêu mốc:** chưa đủ dữ liệu (cần câu trả lời %s)." % Q_DUNG)
         return
-    a1 = gt.get(Q_A1) or {}
-    c4 = _gia_tri_chon(bo, Q_GIAM, gt, set(gt.get(Q_GIAM) or {}))
-    du = [r for r in a1 if r in c4]
-    hien = sum(a1[r] * NGAY_LAM for r in du)
-    tk = sum(a1[r] * NGAY_LAM * c4[r] / 100.0 for r in du)
-    L.append("- Người có cả A1 và C4: **%d**" % len(du))
-    L.append("- Thời gian tra số hiện tại của nhóm này: **%s phút/tháng** (≈ %s giờ)" % (_so(hien), _so(hien / 60.0)))
-    L.append("- Tiết kiệm kỳ vọng Σ(A1 × %d × C4%%): **%s phút/tháng** (≈ %s giờ)" % (NGAY_LAM, _so(tk),
-                                                                                    _so(tk / 60.0)))
-    c5 = list((gt.get(Q_LAN_DUNG) or {}).values())
-    L.append("- C5 dự kiến hỏi Sun (lần/tuần): trung vị / trung bình %s; tổng %s lần/tuần" % (
-        _tv_tb(c5), _so(sum(c5)) if c5 else "—"))
-    q6 = bo.qs[Q_THU]
-    c6 = gt.get(Q_THU) or {}
-    muon = sum(1 for v in c6.values() if (_so_vao(bo.gia_tri(q6, v)) or 0) > 0)
-    L.append("- C6 muốn dùng thử giai đoạn 1: **%s** người" % _pt(muon, len(c6)))
-    _bang_lua_chon(L, bo, q6, list(c6.values()), len(c6))
+    cau = "đúng ≥ %s%%" % _so(d)
+    if Q_TOC_DO in bo.qs:
+        s = kq.get(Q_TOC_DO)
+        cau += ", trả lời ≤ %s giây" % _so(s) if s is not None else ", tốc độ chưa đủ dữ liệu"
+    L.append("**Chỉ tiêu mốc (đạt yêu cầu của ≥ %d%% người trả lời): %s.**" % (int(NGUONG_DAT * 100), cau))
+    if Q_TOC_DO not in bo.qs:
+        L.append("")
+        L.append("(%s đã cắt khỏi bộ câu v3 — tốc độ đo khi chạy thử, không hỏi.)" % Q_TOC_DO)
 
 
 def _niem_tin(L, bo, gt):
-    L += ["", "### 2.6 Niềm tin (D1) và điều kiện / lo ngại (D2, D3)", ""]
-    if _thieu(L, Q_TIN, Q_DE_TIN, Q_LO_NGAI, bo):
+    L += ["", "### 2.6 Niềm tin (D2 yếu tố tin, D5 tách nguyên nhân, D3 lo ngại)", ""]
+    if _thieu(L, Q_YEU_TO, Q_NGUYEN_NHAN, Q_LO_NGAI, bo):
         return
-    d1 = list((gt.get(Q_TIN) or {}).values())
-    L.append("- D1 tin số liệu MES (1–5): trung vị / trung bình %s" % _tv_tb(d1))
-    for qid in (Q_DE_TIN, Q_LO_NGAI):
+    d5 = _diem4(bo, bo.qs[Q_NGUYEN_NHAN], gt)
+    L.append("- D5 cần tách \"có số liệu chứng minh\" / \"gợi ý theo kinh nghiệm\": điểm TB %s (0–3), Rất cần + Cần %s"
+             " (n=%d)" % (_tb(d5), _ti_le_cao(d5), len(d5)))
+    for qid in (Q_YEU_TO, Q_LO_NGAI):
         d = gt.get(qid) or {}
         L += ["", "%s — n = %d người (chọn nhiều)" % (_o(qid), len(d))]
         _bang_lua_chon(L, bo, bo.qs[qid], [x for v in d.values() for x in v], len(d))

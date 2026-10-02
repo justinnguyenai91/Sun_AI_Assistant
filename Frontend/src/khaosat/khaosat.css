@@ -364,6 +364,42 @@ textarea {
   font-weight: 600;
 }
 
+/* v3: chu thich dai cua cau (hint / dong sau cua text) — nho hon cau hoi, gach trai de khong lan voi lua chon */
+.ks-chuthich {
+  padding: 8px 12px;
+  border-left: 3px solid var(--ks-vien-dam);
+  border-radius: 4px;
+  background: var(--ks-nen);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ks-mo);
+}
+
+.ks-chuthich p {
+  margin: 0;
+}
+
+.ks-chuthich p + p {
+  margin-top: 4px;
+}
+
+/* §12.4 nut tat "Ve man gui" o dau the cau (thanh hanh dong day da co Quay lai + Tiep, them nut se tran o 360 px) */
+.ks-ve-gui {
+  margin-left: auto;
+  min-height: 48px;
+  margin-block: -12px;
+}
+
+/* cau server khong nhan: cung khuon danh sach cau thieu, mau loi */
+.ks-thieu.ks-tuchoi {
+  border-left-color: var(--ks-loi);
+  background: var(--ks-loi-nhat);
+}
+
+.ks-tuchoi .ks-thieu-nhan {
+  color: var(--ks-loi);
+}
+
 .ks-loi {
   color: var(--ks-loi);
   margin: 0;
@@ -642,6 +678,21 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* v3 §12.2: lua chon exclusive ("Không cần") tach khoi nhom lua chon thuong bang mot duong ke nhe */
+.ks-ke {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--ks-vien);
+}
+
+.ks-lua-rieng .ks-lua-chu {
+  color: var(--ks-mo);
+}
+
+.ks-lua-rieng.ks-chon .ks-lua-chu {
+  color: var(--ks-chu);
 }
 
 /* ------------------------------------------------------------------ lua chon dang the */
