@@ -21,6 +21,7 @@
 --    Khong cot nao: D026005 BLOCK/RELEASE (luon 0), D026003 SPLIT / D026004 MERGE (cap -/+ cung vat tu), D026014 PM
 --    ALLOCATION (chu SP 02/10: bo). Ma la cung khong vao cot nao -> --check SAI (khong doan cot).
 --  * RETURN am (TMS 2024-02, 101 dong TA24653): giu so MES (giam except_gr), chu SP 02/10 — --check chi log.
+--  * Ma vat tu cua ton chot lay tu DANH MUC qua material_id (CTE dm), khong lay chuoi material_code cua bang chot.
 --  * month_start_qty = ton CHOT thang truoc (fact_stock_month scope warehouse, gop moi don vi / noi). Thang truoc khong
 --    co dong ton kho nao (ky dau: TMS 2022-10, DJVN 2026-06) -> 0 va start_known = false: tren API so dau ky co the
 --    khac 0, cau hoi phai noi ro.
@@ -75,11 +76,25 @@ WITH ky AS (
            count(*)                                                                              AS src_rows
     FROM d
     GROUP BY month, material_code
+), dm AS (
+    -- Ma vat tu cua ton chot = ma DANH MUC qua material_id (= t_md_material_master.i_material_id, khoa that), KHONG
+    -- phai chuoi material_code chep lai trong bang chot (dieu phoi 02/10: DJVN ghi '9664504080 IndB', danh muc id 5870
+    -- la '9664504080 INDB', API va duong nhan cua lich su ra ma danh muc). Khong upper(). i_material_id lap (TMS: dong
+    -- DELETED doi ma) -> uu tien dong song; nhieu ma song / khong ma nao -> NULL -> 'id:<material_id>' (giu so, khong
+    -- doan, khong lay chuoi cua bang chot)
+    SELECT i_material_id, i_factory_code,
+           CASE WHEN count(DISTINCT i_code) FILTER (WHERE i_state <> 'DELETED') = 1
+                THEN min(i_code) FILTER (WHERE i_state <> 'DELETED')
+                WHEN count(*) FILTER (WHERE i_state <> 'DELETED') = 0 AND count(DISTINCT i_code) = 1
+                THEN min(i_code) END AS code
+    FROM public.t_md_material_master
+    GROUP BY i_material_id, i_factory_code
 ), t AS (
-    SELECT month, material_code, sum(closing_qty) AS qty
-    FROM mes_core_new.fact_stock_month
-    WHERE scope = 'warehouse'
-    GROUP BY month, material_code
+    SELECT s.month, coalesce(dm.code, 'id:' || s.material_id, '-') AS material_code, sum(s.closing_qty) AS qty
+    FROM mes_core_new.fact_stock_month s
+    LEFT JOIN dm ON dm.i_material_id = s.material_id AND dm.i_factory_code = s.factory
+    WHERE s.scope = 'warehouse'
+    GROUP BY 1, 2
 ), k AS (
     SELECT g.month, g.material_code FROM g
     UNION

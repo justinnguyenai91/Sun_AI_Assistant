@@ -3815,13 +3815,18 @@ def _check_stock_period(db: str, stats, factory: str) -> list:
     ky = [r.split("|") for r in _psql(
         "SELECT month, coalesce(start_utc::text, ''), end_utc FROM %s.%s WHERE closing_type = %s "
         "AND end_utc IS NOT NULL ORDER BY month, start_utc" % (SCHEMA, PERIOD_TABLE, lr._lit(STOCK_PERIOD_TYPE)), db)]
-    ton, units = {}, []
-    for r in _psql("SELECT month, coalesce(material_code, '-'), sum(closing_qty), count(DISTINCT unit) FROM %s.%s "
-                   "WHERE scope = 'warehouse' GROUP BY 1, 2" % (SCHEMA, STOCK_TABLE), db):
-        mo, vt, q, nu = r.split("|")
+    # Ton chot theo ma DANH MUC qua material_id (doi_chieu_ky.sql_ton_dm, viet rieng voi CTE dm cua core_75); khong
+    # lay chuoi material_code cua bang chot (DJVN 'IndB' / danh muc 'INDB')
+    ton, units, no_dm, many_id = {}, [], [], []
+    for r in _psql(dk.sql_ton_dm(SCHEMA), db):
+        mo, vt, q, nu, ni = r.split("|")
         ton.setdefault(mo, {})[vt] = float(q or 0)
         if int(nu) > 1:
             units.append("%s:%s" % (mo, vt))
+        if vt.startswith("id:") or vt == "-":
+            no_dm.append("%s:%s" % (mo, vt))
+        if int(ni) > 1:
+            many_id.append("%s:%s" % (mo, vt))
     want, unknown, neg_ret = {}, {}, {}
     for mo, su, eu in ky:
         dong = []
@@ -3900,6 +3905,13 @@ def _check_stock_period(db: str, stats, factory: str) -> list:
     if units:
         log.warning("  %s %d (thang, vat tu) ton kho chot nhieu don vi — bang cong chung nhu API: %s", t, len(units),
                     _few(sorted(units)))
+    if no_dm:
+        # material_id khong ra dung mot ma danh muc: giu so duoi 'id:<material_id>', khong doan ma
+        log.warning("  %s %d (thang, vat tu) ton chot khong ra ma danh muc qua material_id: %s", t, len(no_dm),
+                    _few(sorted(no_dm)))
+    if many_id:
+        log.warning("  %s %d (thang, ma danh muc) gom ton cua nhieu material_id: %s", t, len(many_id),
+                    _few(sorted(many_id)))
     gap = sorted("%s:%s" % k for k, v in got.items() if abs(v[2][STOCK_PERIOD_QTY.index("gap_qty")]) > STOCK_QTY_TOL)
     unknown_start = sorted({k[0] for k, v in got.items() if not v[4]})
     if gap:
@@ -3912,6 +3924,7 @@ def _check_stock_period(db: str, stats, factory: str) -> list:
                      stock_period_unknown={ma: (n, q) for ma, (n, q, _m) in unknown.items()},
                      stock_period_neg_return={mo: tuple(v) for mo, v in neg_ret.items()},
                      stock_period_multi_unit=len(units), stock_period_gap=len(gap),
+                     stock_period_no_catalog=len(no_dm), stock_period_many_id=len(many_id),
                      stock_period_start_unknown=unknown_start)
     return errs
 

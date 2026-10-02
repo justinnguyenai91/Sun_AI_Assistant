@@ -62,6 +62,10 @@ check("(s) cot kho = doi_chieu_ky.COT_KHO = check_api.STOCK_PERIOD_COLS, theo th
 check("(s) NOT NULL moi o so + khoa + start_known",
       set(bc.FACT_NOT_NULL[T]) >= set(bc.STOCK_PERIOD_QTY) | {"month", "material_code", "src_rows", "start_known"})
 check("(s) D026014 trong BO_QUA, khong trong ANH_XA", "D026014" in dk.BO_QUA and "D026014" not in dk.ANH_XA)
+_st = re.sub(r"\s+", " ", dk.sql_ton_dm("mes_core", "2026-07"))
+check("(s) doi_chieu_ky: ton chot theo ma danh muc qua material_id, khong upper(), khong chuoi material_code %s" % _st,
+      "dm.i_material_id = s.material_id" in _st and "upper(" not in _st.lower()
+      and "material_code" not in _st and "s.month = '2026-07'" in _st)
 _names = set(bc._check_stock_period.__code__.co_names)
 check("(s) --check tinh lai bang doi_chieu_ky (sql_dong, ap_anh_xa, them_ton), khong doc core_75",
       {"sql_dong", "ap_anh_xa", "them_ton"} <= _names and "load_sql" not in _names and "SQL_DIR" not in _names)
@@ -88,10 +92,10 @@ def h(hid, op, q, at, label=900, plan=None, state="RUNNING"):
         process_time=at, label_id=label, i_gr_plan_id=plan, i_state=state, i_dte_log_i=at)
 
 
-def wh(sid, month, code, qty, unit="EA"):
+def wh(sid, month, code, qty, unit="EA", mid=None):
     ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=sid, month=month, material_code=code,
-        material_id="0", material_desc=code, unit_id=unit, closing_qty=qty, stock="WH1", label_no="LB%d" % sid,
-        i_state="RUNNING")
+        material_id=mid or "R" + {"M1": "40", "M2": "41", "M3": "43"}.get(code.upper(), "99"), material_desc=code,
+        unit_id=unit, closing_qty=qty, stock="WH1", label_no="LB%d" % sid, i_state="RUNNING")
 
 
 def seed():
@@ -108,8 +112,13 @@ def seed():
     pc(102, 1, "2026-07", "2026-06-30 10:00:00", "2026-07-31 10:00:00")
     pc(103, 2, "2026-07", "2026-06-30 00:00:00", "2026-07-31 20:00:00")
     pc(104, 1, "2026-08", "2026-07-31 10:00:00", "2026-08-31 10:00:00", status="RUNNING")
+    # i_material_id = khoa ma bang ton chot ghi o material_id (vd DJVN 'R002977'). R40 co them dong DELETED doi ma
+    # (nhu TMS S000004 -> '9004' DELETED) -> phai lay ma cua dong song
     for mid, code in ((40, "M1"), (41, "M2"), (43, "M3")):
-        ins("t_md_material_master", i_material_master_id=mid, i_code=code, i_name=code.lower(), i_state="RUNNING")
+        ins("t_md_material_master", i_material_master_id=mid, i_code=code, i_name=code.lower(), i_state="RUNNING",
+            i_material_id="R%d" % mid)
+    ins("t_md_material_master", i_material_master_id=44, i_code="ZZ_M1_CU", i_name="cu", i_state="DELETED",
+        i_material_id="R40")
     # Nhan 900 -> M1, 901 -> M3; ke hoach 1 -> M2 (dung khi dong khong co nhan)
     ins("t_label", label_id=900, label_detail_id=9100, label_no="TL900", i_state="RUNNING")
     ins("t_label_detail", label_detail_id=9100, i_material_id=40, i_state="RUNNING")
@@ -151,13 +160,17 @@ def seed():
     h(40, "D026012", -12, "2026-07-15 03:00", label=None, plan=1)
     # khong nhan, khong ke hoach -> '-'
     h(41, "D026001", 1, "2026-07-16 03:00", label=None)
-    # Ton chot kho: M4 chi co ton 06; M3 thang 07 hai don vi (gop nhu API, chi log)
-    wh(7001, "2026-06", "M1", 100)
+    # Ton chot kho. Ma vat tu lay tu DANH MUC qua material_id, khong lay chuoi material_code cua bang chot:
+    #  M3 thang 07 hai dong ghi 'M3' / 'm3' (chi khac hoa/thuong, nhu DJVN 'IndB' / danh muc 'INDB') CUNG material_id
+    #  R43 -> mot dong 'M3' (khong tach, khong can upper()), hai don vi (gop nhu API, chi log);
+    #  M1 thang 06 ghi chuoi sai han 'M1-CU' nhung material_id R40 -> 'M1';
+    #  M4 material_id R99 khong co trong danh muc -> 'id:R99' (giu so, khong lay chuoi 'M4')
+    wh(7001, "2026-06", "M1-CU", 100, mid="R40")
     wh(7002, "2026-06", "M3", 5)
     wh(7003, "2026-06", "M4", 7)
     wh(7011, "2026-07", "M1", 130)
     wh(7012, "2026-07", "M3", 2, unit="EA")
-    wh(7013, "2026-07", "M3", 3, unit="KG")
+    wh(7013, "2026-07", "m3", 3, unit="KG")
 
 
 COLS = ", ".join(bc.STOCK_PERIOD_QTY)
@@ -204,15 +217,15 @@ def main():
         want = {
             ("2026-06", "M1"): [0, 100, 0, 0, 0, 0, 0, 100, 100, 0, 2, "f"],
             ("2026-06", "M3"): [0, 5, 0, 0, 0, 0, 0, 5, 5, 0, 1, "f"],
-            ("2026-06", "M4"): [0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0, "f"],
+            ("2026-06", "id:R99"): [0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0, "f"],
             ("2026-07", "M1"): [100, 47, 11, 3, 25, 7, 2, 127, 130, 3, 20, "t"],
             ("2026-07", "M2"): [0, 0, -12, 0, 0, 0, 0, -12, 0, 12, 1, "t"],
             ("2026-07", "-"): [0, 1, 0, 0, 0, 0, 0, 1, 0, -1, 1, "t"],
             ("2026-07", "M3"): [5, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, "t"],
-            ("2026-07", "M4"): [7, 0, 0, 0, 0, 0, 0, 7, 0, -7, 0, "t"],
+            ("2026-07", "id:R99"): [7, 0, 0, 0, 0, 0, 0, 7, 0, -7, 0, "t"],
         }
         got = {k: num(v) for k, v in r.items()}
-        check("(a) dung 8 dong (06: M1/M3/M4; 07: M1/M2/-/M3/M4), khong ky 08, khong nhan doi theo ky PRODUCTION %s"
+        check("(a) dung 8 dong (06: M1/M3/id:R99; 07: M1/M2/-/M3/id:R99), khong ky 08, khong nhan doi theo ky PRODUCTION %s"
               % sorted(got), sorted(got) == sorted(want))
         for k, w in want.items():
             check("(a) %s:%s = %s (got %s)" % (k + (w, got.get(k))), got.get(k) == [float(x) for x in w[:10]] + w[10:])
@@ -223,6 +236,11 @@ def main():
                                                               st.get("stock_period_unknown")),),
               st.get("stock_period_rows") == 8 and st.get("stock_period_diff") == (0, 0, 0)
               and st.get("stock_period_unknown") == {})
+        check("(a) ma ton chot theo danh muc qua material_id: khong con 'm3' / 'M1-CU' / 'M4' / ma DELETED %s"
+              % sorted(got), not {k[1] for k in got} & {"m3", "M1-CU", "M4", "ZZ_M1_CU"})
+        check("(a) stats: 1 (thang, vat tu) khong ra ma danh muc (id:R99 thang 06), 0 gom nhieu material_id %s"
+              % ((st.get("stock_period_no_catalog"), st.get("stock_period_many_id")),),
+              st.get("stock_period_no_catalog") == 1 and st.get("stock_period_many_id") == 0)
         check("(a) RETURN am chi log: 2026-07 1 dong -12 %s" % st.get("stock_period_neg_return"),
               st.get("stock_period_neg_return") == {"2026-07": (1, -12.0)})
         check("(a) ton nhieu don vi chi log (07:M3), gap khac 0: 5 o, ky dau 2026-06 %s" % (
@@ -243,6 +261,8 @@ def main():
                               ("op IN ('D026012', 'D026013', 'D026008')", "op IN ('D026012', 'D026013')")]),
                 ("bo_inventory", [("WHERE closing_type = 'INVENTORY' AND end_utc", "WHERE end_utc")]),
                 ("chot_thang_truoc", [("LEFT JOIN t tc ON tc.month = k.month", "LEFT JOIN t tc ON tc.month = ky.prev_month")]),
+                ("ma_chu_bang_chot", [("coalesce(dm.code, 'id:' || s.material_id, '-') AS material_code",
+                                       "s.material_code AS material_code")]),
                 ("bo_dau_xuat", [("WHEN op IN ('D026002', 'D026011') THEN -q", "WHEN op IN ('D026002', 'D026011') THEN q")]),
         ):
             bc.build_db(DB, "FAC01", sql_dir=sql_mutant(tmp, name, pairs))
@@ -263,9 +283,10 @@ def main():
         lr.psql("UPDATE mes_core.%s SET gap_qty = gap_qty + 1 WHERE month = '2026-07' AND material_code = 'M1'" % T, DB)
         e = perr(bc.check_db(DB, "FAC01"))
         check("(b) sua tay gap_qty -> SAI 1 o %s" % e, any("1 o lech" in x and "gap_qty" in x for x in e))
-        lr.psql("DELETE FROM mes_core.%s WHERE month = '2026-07' AND material_code = 'M4'" % T, DB)
+        lr.psql("DELETE FROM mes_core.%s WHERE month = '2026-07' AND material_code = 'id:R99'" % T, DB)
         e = perr(bc.check_db(DB, "FAC01"))
-        check("(b) xoa dong M4 07 -> SAI chi co o raw %s" % e, any("1 khoa chi co o raw (2026-07:M4)" in x for x in e))
+        check("(b) xoa dong id:R99 07 -> SAI chi co o raw %s" % e,
+              any("1 khoa chi co o raw (2026-07:id:R99)" in x for x in e))
         lr.psql("UPDATE mes_core.%s SET start_known = true WHERE month = '2026-06'" % T, DB)
         e = perr(bc.check_db(DB, "FAC01"))
         check("(b) sua tay start_known ky dau -> SAI %s" % e, any("start_known" in x for x in e))

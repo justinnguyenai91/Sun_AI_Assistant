@@ -383,6 +383,8 @@ def seed(T, D):
     # B09c2a (K21): ky INVENTORY 08 da dong (+ ky PRODUCTION cung thang, khong duoc noi). Lich su 6100-6102 (RETURN 6,
     # CANCEL -1, RETURN 9, vat tu M1 qua ke hoach) -> exceptGR 14; ton chot 08 = 10; khong co ton 07 -> ky dau cua kho:
     # monthStartQty 0, currentQty 14, gap -4 (start_known false, K21 in ghi chu)
+    # Ton chot lay ma DANH MUC qua material_id (= t_md_material_master.i_material_id): bang chot ghi material_id '40'
+    T.q("UPDATE public.t_md_material_master SET i_material_id = i_material_master_id::text")
     for iid, ty in ((1, "INVENTORY"), (2, "PRODUCTION")):
         ins("t_md_period_closing", i_period_closing_item_id=iid, i_item=ty, i_rank=iid, i_type=ty, i_state="RUNNING")
         ins("t_period_closing", period_closing_id=100 + iid, i_period_closing_item_id=iid, month="2026-08",
