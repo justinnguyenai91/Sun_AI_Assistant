@@ -2,6 +2,13 @@
 
   python -m app.dw.ten_goi --xuat ../docs/ten-goi/ung-vien-B07.csv   # doc sun_core + chat, ghi CSV, tu kiem
   python -m app.dw.ten_goi --kiem ../docs/ten-goi/ung-vien-B07.csv   # chi kiem lai mot file co san
+  python -m app.dw.ten_goi --xuat <csv> --tu-khoa FAC01=raw_tms_20260930,DJVN1=raw_djvn_20261001
+
+--tu-khoa (B07d gop vao, chu SP dong y 02/10): them tu khoa nguoi dung go o o tim kiem MES — t_user_action_log.i_param
+cua ban sao raw, MOT lan quet moi DB trong BEGIN READ ONLY, 365 ngay tinh tu ngay ban sao, chi cac khoa tham so trong
+TU_KHOA_KEYS, gop dem ngay trong SQL. Khong doc user / url / gio tung dong, khong ghi dong tho nao ra file, khong ghi
+gi vao kho. Chi tu khoa khop khoa cua mot nut danh muc (ma, ten, ten luat) moi vao CSV: nguon = tu_khoa (mo_ho neu
+khop nhieu nut), so_lan_dung = so lan go. Thu tu uu tien trong o: tu_khoa > chat > eval > tan_suat.
 
 Ten goi SINH THEO LUAT (khong LLM): "CA02" -> "chuyen 2" / "line 2"; ma may -> "may <loai may> so N"; "10101-RA1" ->
 "model RA1"... Luat co the sai cach xuong goi — chinh phan do chu SP se danh dau (cot dung_sai / sua_thanh de trong).
@@ -293,33 +300,64 @@ def _gop_cau(texts: list) -> dict:
     return out
 
 
-def sinh_ung_vien(nodes: list, chat: list, eval_q: list, toan_bo: list = None) -> list:
-    """nodes: ung vien (dict factory, loai, node_id, code, name, freq, class_name | ws_names | ten_danh_muc).
-    toan_bo: MOI nut RUNNING cua cac loai do (mac dinh = nodes) — chi de tinh mo ho: nhom cua mot ten gom moi nut
-    trong toan_bo co cung ten, ke ca nut ngoai top. Tra ve nhom {factory, loai, ten_goi, khoa, nodes, chat, eval}
-    cho moi ten cua ung vien."""
-    chat_k, eval_k = _gop_cau(chat), _gop_cau(eval_q)
-    index = {}
-    seen = set()
-    for n in list(nodes) + list(toan_bo or []):
+_TU_GOI = re.compile(r"^(line|chuyền|máy|model|vật tư|công đoạn|ncc) ")
+KHOA_MIN = 3
+
+
+def khoa_cua_nut(n: dict) -> set:
+    """Moi khoa ma nut tra loi: ten sinh theo luat, ma, ten danh muc, va ten luat bo tu goi dau ("model RA1" ->
+    "ra1", "ncc posco" -> "posco") — nguoi dung go o o tim kiem MES khong kem tu goi. Khoa ngan hon KHOA_MIN ("2"
+    cua "chuyen 2") khong lay: khop moi so le nguoi dung go."""
+    if "variants" not in n:
+        n["variants"] = _bien_the(n)
+    ks = {khoa(v) for v in n["variants"]}
+    extra = [n.get("code"), n.get("name")] + [_TU_GOI.sub("", chuan_hoa(v)) for v in n["variants"]]
+    ks |= {khoa(x) for x in extra if len(khoa(x)) >= KHOA_MIN}
+    return {k for k in ks if k}
+
+
+def lap_chi_muc(nodes: list) -> dict:
+    """(nha may, loai, khoa) -> [nut]. Dung chung cho sinh_ung_vien va kiem_mo_ho de hai ben cung mot dinh nghia mo ho."""
+    index, seen = {}, set()
+    for n in nodes:
         key_n = (n["factory"], n["loai"], n["node_id"])
         if key_n in seen or bi_loc(n):
             continue
         seen.add(key_n)
-        n["variants"] = _bien_the(n)
-        for v in n["variants"]:
-            index.setdefault((n["factory"], n["loai"], khoa(v)), []).append(n)
+        for k in khoa_cua_nut(n):
+            index.setdefault((n["factory"], n["loai"], k), []).append(n)
+    return index
+
+
+def sinh_ung_vien(nodes: list, chat: list, eval_q: list, toan_bo: list = None, tu_khoa: dict = None) -> list:
+    """nodes: ung vien (dict factory, loai, node_id, code, name, freq, class_name | ws_names | ten_danh_muc).
+    toan_bo: MOI nut RUNNING cua cac loai do (mac dinh = nodes) — chi de tinh mo ho: nhom cua mot ten gom moi nut
+    trong toan_bo co cung ten, ke ca nut ngoai top. tu_khoa: {nha may: {khoa: {"hien": chuoi, "n": so lan go}}}
+    (doc_tu_khoa) — tu khoa khop khoa cua nut nao (o bat ky loai nao, ke ca nut ngoai top) thanh nhom rieng.
+    Tra ve nhom {factory, loai, ten_goi, khoa, nodes, chat, eval, tu_khoa} cho moi ten cua ung vien."""
+    chat_k, eval_k = _gop_cau(chat), _gop_cau(eval_q)
+    index = lap_chi_muc(list(nodes) + list(toan_bo or []))
     groups = {}
+
+    def nhom(key, ten):
+        if key not in groups:
+            groups[key] = {"factory": key[0], "loai": key[1], "ten_goi": ten, "khoa": key[2],
+                           "nodes": sorted(index[key], key=_thu_tu), "chat": dem_xuat_hien(ten, chat_k),
+                           "eval": dem_xuat_hien(ten, eval_k), "tu_khoa": 0}
+        return groups[key]
+
     for n in nodes:
-        if "variants" not in n or bi_loc(n):
+        if bi_loc(n):
             continue
         for v in n["variants"]:
-            key = (n["factory"], n["loai"], khoa(v))
-            if key in groups:
+            nhom((n["factory"], n["loai"], khoa(v)), v)
+    for fac, kws in (tu_khoa or {}).items():
+        for k, kw in kws.items():
+            if "@" in kw["hien"] or len(k) < KHOA_MIN:
                 continue
-            members = sorted(index[key], key=_thu_tu)
-            groups[key] = {"factory": n["factory"], "loai": n["loai"], "ten_goi": v, "khoa": key[2],
-                           "nodes": members, "chat": dem_xuat_hien(v, chat_k), "eval": dem_xuat_hien(v, eval_k)}
+            for loai in LOAI:
+                if (fac, loai, k) in index:
+                    nhom((fac, loai, k), kw["hien"])["tu_khoa"] += kw["n"]
     return list(groups.values())
 
 
@@ -353,6 +391,8 @@ def _thu_tu(n: dict) -> tuple:
 def nguon_cua(g: dict) -> str:
     if len(g["nodes"]) > 1:
         return "mo_ho"
+    if g.get("tu_khoa"):
+        return "tu_khoa"
     if g["chat"]:
         return "chat"
     if g["eval"]:
@@ -373,7 +413,7 @@ def chon_o(groups: list, q: int = SO_DONG_MOI_O, max_per_node: int = None) -> li
         size = len(g["nodes"])
         if g["khoa"] in taken or used + size > q:
             return False
-        if size > mo_ho_max and not (g["chat"] or g["eval"]):
+        if size > mo_ho_max and not (g.get("tu_khoa") or g["chat"] or g["eval"]):
             return False
         ids = [n["node_id"] for n in g["nodes"]]
         if max_per_node is not None and any(count.get(i, 0) >= max_per_node for i in ids):
@@ -389,7 +429,13 @@ def chon_o(groups: list, q: int = SO_DONG_MOI_O, max_per_node: int = None) -> li
     # "line case" cung la CA01) se lap day o bang mot hai line
     # Ma tran ("ca01") xep sau ten co tu goi kem ("line CA01"): ma tran khop moi cau co ten kia nen luon dem nhieu hon,
     # nhung khong cho chu SP biet them gi ve cach goi
-    heard = [g for g in groups if g["chat"] or g["eval"]]
+    # Tu khoa nguoi dung go tren MES dung truoc het (chu SP chot thu tu tu_khoa > chat > tan_suat, 02/10), cung moi
+    # nut mot ten. Tu khoa thuong la ma tran — khong ap luat "ma tran xep sau" cho no: do chinh la cach ho goi.
+    typed = [g for g in groups if g.get("tu_khoa")]
+    for g in sorted(typed, key=lambda g: (-g["tu_khoa"], _thu_tu(g["nodes"][0]), g["khoa"])):
+        if not any(count.get(n["node_id"], 0) for n in g["nodes"]):
+            take(g)
+    heard = [g for g in groups if (g["chat"] or g["eval"]) and not g.get("tu_khoa")]
     for g in sorted(heard, key=lambda g: (" " not in g["ten_goi"], -g["chat"], -g["eval"], _thu_tu(g["nodes"][0]),
                                           g["khoa"])):
         if not any(count.get(n["node_id"], 0) for n in g["nodes"]):
@@ -431,7 +477,9 @@ def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
                 for n in g["nodes"]:
                     r = {"nha_may": fac, "loai": loai, "ten_goi": g["ten_goi"], "ma": n["code"],
                          "ten_danh_muc": n.get("ten_danh_muc") or n.get("name") or "", "node_id": n["node_id"],
-                         "nguon": src, "so_lan_dung": n["freq"], "dung_sai": "", "sua_thanh": ""}
+                         # tu khoa: so lan go (chu SP can biet ten nay duoc go bao nhieu lan), con lai: tan suat ma
+                         "nguon": src, "so_lan_dung": g.get("tu_khoa") or n["freq"], "dung_sai": "",
+                         "sua_thanh": ""}
                     if not co_email(r):
                         rows.append(r)
     for i, r in enumerate(rows, 1):
@@ -442,12 +490,7 @@ def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
 def kiem_mo_ho(rows: list, toan_bo: list) -> list:
     """Kiem SAU khi chon, tren toan bo danh muc RUNNING: moi ten_goi trong file phai co du moi nut cung ten (cung nha
     may, cung loai), va nguon = mo_ho khi va chi khi co hon mot nut."""
-    index = {}
-    for n in toan_bo:
-        if bi_loc(n):
-            continue
-        for v in n.get("variants") or _bien_the(n):
-            index.setdefault((n["factory"], n["loai"], khoa(v)), set()).add(int(n["node_id"]))
+    index = {k: {int(n["node_id"]) for n in ns} for k, ns in lap_chi_muc(toan_bo).items()}
     file_ids = {}
     for r in rows:
         file_ids.setdefault((r["nha_may"], r["loai"], khoa(r["ten_goi"])), []).append(r)
@@ -541,6 +584,96 @@ def doc_chat() -> list:
     if p.returncode != 0:
         raise RuntimeError("doc chat thoat %d: %s" % (p.returncode, (p.stderr or "").strip()[-500:]))
     return [t for t in json.loads(p.stdout or "[]") if t]
+
+
+# B07d (gop vao B07a, chu SP dong y 02/10): tu khoa nguoi dung go tren MES, tu t_user_action_log.i_param cua BAN SAO
+# raw trong sun_dw. CHI cac khoa tham so la o tim kiem / chon ma (danh sach trang) — i_param con chua password, email,
+# noi dung phieu: khong bao gio doc khoa nao ngoai danh sach nay. Khong doc i_user_id / i_url / gio cua tung dong.
+TU_KHOA_KEYS = ("materialCode", "exactMaterialCode", "materialName", "modelCode", "supplier", "partnerCode",
+                "equipmentCode", "equipmentCodes", "lineCode", "processCode", "searchKeyword", "keyword", "search",
+                "code")
+TU_KHOA_NGAY = 365
+# i_param dai toi 29 MB (phieu, danh sach nhan) — o tim kiem khong bao gio dai vay
+TU_KHOA_PARAM_MAX = 4000
+TU_KHOA_GIA_TRI_MAX = 100
+TU_KHOA_TIMEOUT = 1200
+
+
+def sql_tu_khoa(moc: str, rel: str = "t_user_action_log", ngay: int = TU_KHOA_NGAY) -> str:
+    """Mot lan quet, GOP DEM ngay trong SQL: ra (src, k, v, n) — khong co dong tho nao roi DB. rel thay duoc de chay
+    cung cau SQL tren VALUES gia. Ca kich ban chay trong BEGIN READ ONLY ... ROLLBACK."""
+    keys = "|".join(TU_KHOA_KEYS)
+    inlist = ", ".join(_lit(k) for k in TU_KHOA_KEYS)
+    return """BEGIN READ ONLY;
+SET LOCAL statement_timeout = '{to}s';
+WITH src AS (SELECT i_param, i_start_time_request FROM {rel}),
+p AS (SELECT i_param AS s FROM src
+      WHERE i_start_time_request > DATE '{moc}' - {ngay}
+        AND length(i_param) BETWEEN 3 AND {pmax}
+        AND i_param ~ '({keys})'),
+qs AS (SELECT 'q'::text AS src, m[1] AS k, m[2] AS v
+       FROM p CROSS JOIN LATERAL regexp_matches(p.s, '(?:^|[?&])({keys})=([^&]*)', 'g') m
+       WHERE p.s !~ '^\\s*[\\[{{]'),
+js AS (SELECT 'j'::text AS src, kv.key AS k, kv.value #>> '{{}}' AS v
+       FROM p CROSS JOIN LATERAL jsonb_each(
+              CASE WHEN p.s ~ '^\\s*[{{]' AND pg_input_is_valid(p.s, 'jsonb') THEN p.s::jsonb ELSE '{{}}'::jsonb END) kv
+       WHERE kv.key IN ({inlist}) AND jsonb_typeof(kv.value) = 'string')
+SELECT coalesce(json_agg(t), '[]') FROM (
+  SELECT src, k, v, count(*) AS n FROM (SELECT * FROM qs UNION ALL SELECT * FROM js) u
+  WHERE v IS NOT NULL AND length(v) BETWEEN 2 AND {vmax} * 3
+  GROUP BY 1, 2, 3) t;
+ROLLBACK;
+""".format(to=TU_KHOA_TIMEOUT, rel=rel, moc=moc, ngay=int(ngay), pmax=TU_KHOA_PARAM_MAX, keys=keys, inlist=inlist,
+           vmax=TU_KHOA_GIA_TRI_MAX)
+
+
+def gop_tu_khoa(rows: list) -> dict:
+    """(src, k, v, n) -> {khoa: {"hien": dang go nhieu nhat, "n": tong so lan}}. Query string thi giai ma %xx / '+';
+    nhieu ma mot o ("A,B") tach ra. Bo gia tri co '@', qua dai, hoac khong co chu/so."""
+    from urllib.parse import unquote_plus
+    out, forms = {}, {}
+    for r in rows:
+        v = str(r.get("v") or "")
+        if r.get("src") == "q":
+            v = unquote_plus(v)
+        for part in v.split(","):
+            s = re.sub(r"\s+", " ", unicodedata.normalize("NFC", part)).strip()
+            if not s or "@" in s or len(s) > TU_KHOA_GIA_TRI_MAX or not re.search(r"\w", s):
+                continue
+            k = khoa(s)
+            if len(k) < KHOA_MIN:
+                continue
+            n = int(r.get("n") or 0)
+            out.setdefault(k, {"hien": s, "n": 0})["n"] += n
+            f = forms.setdefault(k, {})
+            f[s] = f.get(s, 0) + n
+    for k, f in forms.items():
+        out[k]["hien"] = sorted(f.items(), key=lambda x: (-x[1], x[0]))[0][0]
+    return out
+
+
+def doc_tu_khoa(raw_dbs: dict) -> dict:
+    """{nha may: ten DB raw} -> {nha may: gop_tu_khoa(...)}. Doc bang role chu kho (sun_reader khong co quyen schema
+    public cua raw), trong transaction READ ONLY, mot lan quet moi DB."""
+    from app.dw import load_raw as lr
+    out = {}
+    for fac, db in raw_dbs.items():
+        m = re.fullmatch(r"raw_[a-z]+_(\d{4})(\d{2})(\d{2})", db or "")
+        if not m:
+            raise ValueError("ten DB raw la: %r" % db)
+        # moc 365 ngay = ngay cua ban sao (ten DB), khong max() tren bang: them mot lan quet 12 trieu dong
+        moc = "%s-%s-%s" % m.groups()
+        args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", db, "-X", "-q", "-A", "-t", "-v",
+                                    "ON_ERROR_STOP=1", "-f", "-"]
+        p = subprocess.run(args, input=sql_tu_khoa(moc), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=TU_KHOA_TIMEOUT + 60)
+        if p.returncode != 0:
+            raise RuntimeError("doc tu khoa %s thoat %d: %s" % (db, p.returncode, (p.stderr or "").strip()[-500:]))
+        rows = json.loads((p.stdout or "").strip() or "[]")
+        out[fac] = gop_tu_khoa(rows)
+        # chi so luong — gia tri chua khop danh muc co the la bat cu gi nguoi dung go, khong ghi ra log
+        log.info("%s (%s): %d nhom (khoa, gia tri), %d tu khoa sau chuan hoa", fac, db, len(rows), len(out[fac]))
+    return out
 
 
 def _json(sql: str, what: str) -> list:
@@ -652,12 +785,26 @@ def kiem_db(rows: list) -> list:
     return ["khong khop: " + r["x"] for r in _json(sql, "kiem (factory, node_id)")]
 
 
+def phan_tich_raw(s: str) -> dict:
+    out = {}
+    for part in (s or "").split(","):
+        fac, _, db = part.partition("=")
+        if fac.strip() not in FACTORIES or not db.strip():
+            raise ValueError("--tu-khoa: can dang FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD, nhan %r" % part)
+        out[fac.strip()] = db.strip()
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--xuat", metavar="CSV")
     g.add_argument("--kiem", metavar="CSV")
+    ap.add_argument("--tu-khoa", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD",
+                    help="kem --xuat: them tu khoa nguoi dung go tren MES (i_param cua ban sao raw, doc mot lan)")
     a = ap.parse_args(argv)
+    if a.tu_khoa and not a.xuat:
+        ap.error("--tu-khoa chi dung kem --xuat")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.xuat:
         here = os.path.dirname(os.path.abspath(__file__))
@@ -665,7 +812,14 @@ def main(argv=None) -> int:
         chat = doc_chat()
         log.info("eval %d cau, chat %d tin nhan nguoi dung", len(eval_q), len(chat))
         toan_bo = doc_danh_muc()
-        rows = chon_dong(sinh_ung_vien(ung_vien(toan_bo), chat, eval_q, toan_bo))
+        kw = doc_tu_khoa(phan_tich_raw(a.tu_khoa)) if a.tu_khoa else None
+        groups = sinh_ung_vien(ung_vien(toan_bo), chat, eval_q, toan_bo, kw)
+        khop = sorted((g for g in groups if g.get("tu_khoa")), key=lambda g: (-g["tu_khoa"], g["factory"], g["khoa"]))
+        log.info("tu khoa khop danh muc: %d nhom", len(khop))
+        for g in khop[:15]:  # chi tu khoa DA KHOP danh muc moi duoc in
+            log.info("  %s / %s: '%s' go %d lan -> %d nut", g["factory"], g["loai"], g["ten_goi"], g["tu_khoa"],
+                     len(g["nodes"]))
+        rows = chon_dong(groups)
         errs = kiem_dong(rows) + kiem_mo_ho(rows, toan_bo)
         if errs:
             for e in errs:

@@ -231,6 +231,73 @@ for s in ("-RA1", "=1+1", "'abc", "''=x", "@x", "\tx", "binh thuong", ""):
     check("boc/mo khu nhau %r" % s, tg.mo_o(tg.boc_o(s)) == s)
 check("boc o nguy hiem", tg.boc_o("-RA1") == "'-RA1" and tg.boc_o(5) == "5")
 
+# ------------------------------------------------------------------ 4c. vong 3: tu khoa nguoi dung go tren MES
+s = tg.sql_tu_khoa("2026-09-30")
+check("sql tu khoa read only + rollback", s.startswith("BEGIN READ ONLY;") and s.rstrip().endswith("ROLLBACK;"))
+check("sql tu khoa moc 365 ngay", "DATE '2026-09-30' - 365" in s)
+low = s.lower()
+check("sql khong doc cot nguoi dung / url", not any(c in low for c in ("i_user_id", "i_url", "i_remote_address",
+                                                                        "additional_info", "i_description")))
+check("sql khong co khoa password/email", "password" not in low and "email" not in low)
+check("sql gop dem trong DB", "count(*)" in s and "group by" in low)
+check("sql gioi han do dai param", "length(i_param) BETWEEN 3 AND %d" % tg.TU_KHOA_PARAM_MAX in s)
+
+kw = tg.gop_tu_khoa([
+    {"src": "q", "k": "materialCode", "v": "lower+gasket", "n": 3},
+    {"src": "j", "k": "searchKeyword", "v": "Lower Gasket", "n": 5},
+    {"src": "q", "k": "materialCode", "v": "G5591%2DF03", "n": 2},
+    {"src": "q", "k": "equipmentCodes", "v": "TMS-012-0001%2CTMS-016-0001", "n": 4},
+    {"src": "q", "k": "supplier", "v": "ban%40hang.vn", "n": 9},
+    {"src": "j", "k": "searchKeyword", "v": "  ", "n": 1},
+    {"src": "q", "k": "code", "v": "ab", "n": 7},
+    {"src": "q", "k": "code", "v": "x" * 200, "n": 1},
+])
+check("gop tu khoa cong don khong dau/hoa", kw.get("lower gasket", {}).get("n") == 8)
+check("gop tu khoa dang hien nhieu nhat", kw.get("lower gasket", {}).get("hien") == "Lower Gasket")
+check("giai ma %xx", kw.get("g5591-f03", {}).get("n") == 2)
+check("tach nhieu ma", kw.get("tms-012-0001", {}).get("n") == 4 and kw.get("tms-016-0001", {}).get("n") == 4)
+check("bo email", not any("@" in v["hien"] or "hang.vn" in k for k, v in kw.items()))
+check("bo ngan / rong / qua dai", "ab" not in kw and not any(len(k) > tg.TU_KHOA_GIA_TRI_MAX for k in kw))
+check("phan_tich_raw", tg.phan_tich_raw("FAC01=raw_tms_20260930,DJVN1=raw_djvn_20261001")
+      == {"FAC01": "raw_tms_20260930", "DJVN1": "raw_djvn_20261001"})
+try:
+    tg.phan_tich_raw("TMS=raw_tms_20260930")
+    check("phan_tich_raw nha may la phai loi", False)
+except ValueError:
+    pass
+
+# tu khoa vao nhom: chi khop danh muc moi vao; nguon tu_khoa; so_lan_dung = so lan go; xep truoc chat
+kn = [vt(11, "LOWER GASKET", 5), vt(12, "LOWER GASKET", 0), vt(13, "UPPER CASE", 100), vt(14, "FAN NATURAL", 50)]
+kn += [vt(20 + i, "PART %d" % i, 40 - i) for i in range(8)]
+kws = {"DJVN1": {"lower gasket": {"hien": "Lower Gasket", "n": 8}, "g14-f03": {"hien": "G14-F03", "n": 3},
+                 "khong co trong danh muc": {"hien": "khong co trong danh muc", "n": 99},
+                 "nguyen van a": {"hien": "Nguyen Van A", "n": 50}},
+       "FAC01": {"g14-f03": {"hien": "G14-F03", "n": 77}}}
+gs = tg.sinh_ung_vien(kn[:6], ["upper case dang loi"], [], kn, kws)
+gk = {g["khoa"]: g for g in gs}
+check("tu khoa khop ma -> nhom tu_khoa", gk.get("g14-f03", {}).get("tu_khoa") == 3
+      and tg.nguon_cua(gk["g14-f03"]) == "tu_khoa")
+check("tu khoa khop ten mo ho -> du 2 nut", {n["node_id"] for n in gk.get("lower gasket", {}).get("nodes", [])}
+      == {11, 12})
+check("tu khoa khong khop danh muc khong vao", "khong co trong danh muc" not in gk and "nguyen van a" not in gk)
+check("tu khoa nha may kia khong lan", gk.get("g14-f03", {}).get("tu_khoa") == 3)
+dong = tg.chon_dong(gs)
+dv = [r for r in dong if r["nha_may"] == "DJVN1" and r["loai"] == "vật tư"]
+check("o vat tu dong dau la tu khoa (%s)" % [(r["ten_goi"], r["nguon"]) for r in dv[:3]],
+      dv and tg.khoa(dv[0]["ten_goi"]) in ("lower gasket", "g14-f03"))
+check("tu khoa mo ho: so lan go o ca hai dong", all(r["so_lan_dung"] == 8 for r in dv if r["node_id"] in (11, 12)))
+r14 = [r for r in dv if r["node_id"] == 14]
+check("so_lan_dung = so lan go", r14 and r14[0]["so_lan_dung"] == 3 and r14[0]["nguon"] == "tu_khoa")
+check("tu khoa truoc chat: upper case van co nhung sau",
+      [r["nguon"] for r in dv].index("tu_khoa") < [r["nguon"] for r in dv].index("chat"))
+check("khong dong tu khoa nao chua khop", not any("khong co" in r["ten_goi"] or "nguyen" in tg.khoa(r["ten_goi"])
+                                                   for r in dong))
+check("kiem_mo_ho nhan nhom tu khoa", tg.kiem_mo_ho(dv, kn) == [])
+check("khoa_cua_nut bo tu goi", "ra1" in tg.khoa_cua_nut({"factory": "FAC01", "loai": "model", "node_id": 1,
+                                                          "code": "10101-RA1", "name": "ROTOR", "freq": 1}))
+check("khoa ngan khong lay", "2" not in tg.khoa_cua_nut({"factory": "FAC01", "loai": "line", "node_id": 1,
+                                                         "code": "CA02", "name": "CASE", "freq": 1}))
+
 # ------------------------------------------------------------------ 5. CSV + nguon doc (tam, tu xoa)
 t = tempfile.mkdtemp(prefix="sun_test_ten_goi_")
 try:
@@ -286,6 +353,26 @@ try:
     sql = open(sqlf, encoding="utf-8").read()
     check("doc_chat chi cot content, role user", "json_agg(content)" in sql and "role = 'user'" in sql)
     check("doc_chat khong lay nguoi dung", not any(w in sql.lower() for w in ("user_id", "email", "conversation", "name")))
+
+    # doc_tu_khoa: DW_PG_EXEC gia — ghi SQL nhan duoc, tra JSON gop dem; ten DB la bi chan truoc khi chay gi
+    sqlk = os.path.join(t, "kw.sql")
+    old_exec = os.environ.get("DW_PG_EXEC")
+    os.environ["DW_PG_EXEC"] = ("sh -c 'cat > \"%s\"; printf \"%%s\" \"[{\\\"src\\\":\\\"q\\\",\\\"k\\\":\\\"materialCode\\\","
+                                "\\\"v\\\":\\\"G5591%%2DF03\\\",\\\"n\\\":4}]\"' x" % sqlk)
+    try:
+        got = tg.doc_tu_khoa({"DJVN1": "raw_djvn_20261001"})
+        try:
+            tg.doc_tu_khoa({"DJVN1": "sun_core; DROP"})
+            check("ten DB la phai loi", False)
+        except ValueError:
+            pass
+    finally:
+        if old_exec is None:
+            os.environ.pop("DW_PG_EXEC", None)
+        else:
+            os.environ["DW_PG_EXEC"] = old_exec
+    check("doc_tu_khoa (%s)" % got, got == {"DJVN1": {"g5591-f03": {"hien": "G5591-F03", "n": 4}}})
+    check("doc_tu_khoa moc tu ten DB", "DATE '2026-10-01' - 365" in open(sqlk, encoding="utf-8").read())
 finally:
     shutil.rmtree(t)
 
