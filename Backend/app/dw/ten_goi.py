@@ -580,6 +580,37 @@ def kiem_dong(rows: list) -> list:
                 errs.append("o %s / %s chi %d dong (can >= %d)" % (fac, loai, k, O_MIN))
     if any(co_email(r) for r in rows):
         errs.append("co dong chua '@'")
+    # Vong 6: file da qua tay nguoi (Excel) — gia tri la thi kiem_mo_ho / kiem_db se nem loi giua chung
+    seen = set()
+    for i, r in enumerate(rows, 1):
+        if r.get("nguon") not in NGUON:
+            errs.append("dong %d: nguon la %r" % (i, r.get("nguon")))
+        if r.get("loai") not in LOAI or r.get("nha_may") not in FACTORIES:
+            errs.append("dong %d: nha_may/loai la %r/%r" % (i, r.get("nha_may"), r.get("loai")))
+        if not str(r.get("node_id", "")).isdigit():
+            errs.append("dong %d: node_id khong phai so (%r)" % (i, r.get("node_id")))
+        key = (r.get("nha_may"), r.get("loai"), r.get("ten_goi"), str(r.get("node_id")))
+        if key in seen:
+            errs.append("dong %d: trung (nha_may, loai, ten_goi, node_id) %s" % (i, key))
+        seen.add(key)
+    return errs
+
+
+NGUON = ("go_tay", "mo_ho", "chon", "chat", "eval", "tan_suat")
+
+
+def kiem_tho(header: list, raw: list) -> list:
+    """Kiem file NGUYEN TREN DIA (truoc mo_o): tieu de dung COLUMNS, moi dong du cot, khong o nao bat dau bang ky tu
+    cong thuc ma thieu "'" (file sua tay bang Excel / script khac roi gui di se chay cong thuc)."""
+    errs = []
+    if header != COLUMNS:
+        errs.append("tieu de %s, can %s" % (header, COLUMNS))
+    for i, row in enumerate(raw, 2):
+        if len(row) != len(header):
+            errs.append("dong %d (tinh ca tieu de): %d cot, tieu de %d cot" % (i, len(row), len(header)))
+        bad = [c for c in row if c[:1] in _NGUY_HIEM]
+        if bad:
+            errs.append("dong %d: o chua boc \"'\" (CSV injection): %r" % (i, bad[0][:30]))
     return errs
 
 
@@ -611,8 +642,19 @@ def ghi_csv(rows: list, path: str) -> None:
 
 def doc_csv(path: str) -> list:
     """Doc lai file ghi_csv: bo tien to "'" chong CSV injection (ma "-RA1" phai so dung voi kg_node)."""
+    return doc_csv_tho(path)[2]
+
+
+def doc_csv_tho(path: str) -> tuple:
+    """(tieu de, cac dong nguyen tren dia, dong dict da mo_o). Sai ma hoa / khong co file -> UnicodeError / OSError
+    (main --kiem bat va bao mot dong)."""
     with open(path, encoding="utf-8-sig", newline="") as f:
-        return [{k: mo_o(v) if isinstance(v, str) else v for k, v in r.items()} for r in csv.DictReader(f)]
+        raw = list(csv.reader(f))
+    if not raw:
+        return [], [], []
+    header, body = raw[0], raw[1:]
+    rows = [{k: mo_o(v) for k, v in zip(header, row)} for row in body]
+    return header, body, rows
 
 
 # ----------------------------------------------------------------------------------------------- doc nguon
@@ -734,9 +776,21 @@ def gop_tu_khoa(rows: list) -> dict:
 
 
 def so_go_chon(kw: dict) -> tuple:
-    """(so lan go tay, so lan chon) cua mot tu khoa da gop."""
-    go = sum(n for k, n in kw["keys"].items() if la_khoa_go_tay(k))
-    return go, sum(kw["keys"].values()) - go
+    """(so lan go tay, so lan chon) cua mot tu khoa da gop. Khoa ngoai luat (password, userName...) va so khong phai
+    nguyen >= 0 bi bo: file --tu-khoa-file co the da bi sua tay, khong duoc dua khoa cam vao lai qua duong nay."""
+    go = chon = 0
+    for k, n in (kw.get("keys") or {}).items():
+        if not _so_dem_hop_le(n) or not khoa_tham_so_hop_le(str(k)):
+            continue
+        if la_khoa_go_tay(k):
+            go += n
+        else:
+            chon += n
+    return go, chon
+
+
+def _so_dem_hop_le(n) -> bool:
+    return isinstance(n, int) and not isinstance(n, bool) and n >= 0
 
 
 def loc_da_khop(kws: dict, toan_bo: list) -> dict:
@@ -758,11 +812,24 @@ def ghi_tu_khoa_tam(kws: dict) -> str:
 
 
 def doc_tu_khoa_tam(path: str) -> dict:
+    """Doc file ghi_tu_khoa_tam. Sai dang bat ky cho nao -> ValueError (main thoat 2); khoa tham so ngoai luat bi bo."""
     with open(path, encoding="utf-8") as f:
-        d = json.load(f)
-    if not isinstance(d, dict) or not all(isinstance(v, dict) for v in d.values()):
-        raise ValueError("file tu khoa la: %s" % path)
-    return d
+        d = json.load(f)  # rong / hong -> JSONDecodeError (la ValueError)
+    if not isinstance(d, dict):
+        raise ValueError("file tu khoa la (khong phai object): %s" % path)
+    out = {}
+    for fac, kws in d.items():
+        if fac not in FACTORIES or not isinstance(kws, dict):
+            raise ValueError("file tu khoa la: nha may %r" % fac)
+        out[fac] = {}
+        for k, kw in kws.items():
+            if not (isinstance(kw, dict) and isinstance(kw.get("hien"), str) and isinstance(kw.get("keys"), dict)
+                    and all(isinstance(x, str) and _so_dem_hop_le(n) for x, n in kw["keys"].items())):
+                raise ValueError("file tu khoa la: muc %s/%r can {hien: str, keys: {str: so nguyen >= 0}}" % (fac, k))
+            keys = {x: n for x, n in kw["keys"].items() if khoa_tham_so_hop_le(x)}
+            if keys:
+                out[fac][k] = {"hien": kw["hien"], "keys": keys}
+    return out
 
 
 def doc_tu_khoa(raw_dbs: dict) -> dict:
@@ -892,10 +959,27 @@ def kiem_db(rows: list) -> list:
         return ["file rong"]
     vals = ",".join("(%s, %s, %d, %s)" % (_lit(r["nha_may"]), _lit(LOAI[r["loai"]]), int(r["node_id"]), _lit(r["ma"]))
                     for r in rows)
-    sql = ("SELECT v.f || ' ' || v.t || ' ' || v.i || ' ' || v.c || ' -> ' || coalesce(n.code, '<khong co nut>') AS x "
+    # Ten cot KHONG duoc la "t": _json boc "FROM (...) t" va json_agg(t) se lay cot t thay vi ca dong
+    sql = ("SELECT v.f AS f, v.t AS typ, v.i AS i, v.c AS c, n.code AS code "
            "FROM (VALUES %s) v(f, t, i, c) LEFT JOIN core.kg_node n ON n.factory = v.f AND n.node_type = v.t "
            "AND n.node_id = v.i WHERE n.code IS DISTINCT FROM v.c" % vals)
-    return ["khong khop: " + r["x"] for r in _json(sql, "kiem (factory, node_id)")]
+    errs, mat_0 = [], []
+    for r in _json(sql, "kiem (factory, node_id)"):
+        if mat_so_0(r["c"], r["code"]):
+            mat_0.append(r)
+            continue
+        errs.append("khong khop: %s %s %s %s -> %s" % (r["f"], r["typ"], r["i"], r["c"], r["code"] or "<khong co nut>"))
+    if mat_0:
+        # Excel doc "0208" la so 208 roi luu lai: noi theo node_id van dung nut, chi canh bao (dieu phoi quyet 02/10)
+        log.warning("%d ma mat so 0 dau (Excel): %s", len(mat_0),
+                    ", ".join("%s->%s" % (r["c"], r["code"]) for r in mat_0[:10]) + (" ..." if len(mat_0) > 10 else ""))
+    return errs
+
+
+def mat_so_0(ma_file, ma_kg) -> bool:
+    """ma trong file chi khac ma kg_node o so 0 dau ("208" vs "0208") — dau vet Excel, khong phai ma sai."""
+    a, b = str(ma_file or ""), str(ma_kg or "")
+    return bool(b) and a != b and b.startswith("0") and b.lstrip("0") == a.lstrip("0") and len(a) < len(b)
 
 
 def phan_tich_raw(s: str) -> dict:
@@ -904,6 +988,9 @@ def phan_tich_raw(s: str) -> dict:
         fac, _, db = part.partition("=")
         if fac.strip() not in FACTORIES or not db.strip():
             raise ValueError("--tu-khoa: can dang FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD, nhan %r" % part)
+        if fac.strip() in out:
+            # ghi de im lang = quet nham ban sao cua nha may do ma khong ai biet
+            raise ValueError("--tu-khoa: nha may %s lap lai" % fac.strip())
         out[fac.strip()] = db.strip()
     return out
 
@@ -923,6 +1010,13 @@ def main(argv=None) -> int:
     if a.tu_khoa and a.tu_khoa_file:
         ap.error("chon mot: --tu-khoa (quet raw) hoac --tu-khoa-file")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # doi so / file tu khoa sai -> thoat 2 nhu loi doi so, TRUOC khi doc chat / danh muc / raw
+    try:
+        raw_dbs = phan_tich_raw(a.tu_khoa) if a.tu_khoa else None
+        kw_file = doc_tu_khoa_tam(a.tu_khoa_file) if a.tu_khoa_file else None
+    except (OSError, ValueError) as e:
+        log.error("%s", e)
+        return 2
     if a.xuat:
         here = os.path.dirname(os.path.abspath(__file__))
         eval_q = doc_eval(os.path.join(here, "..", "..", "tests", "eval"))
@@ -930,12 +1024,12 @@ def main(argv=None) -> int:
         log.info("eval %d cau, chat %d tin nhan nguoi dung", len(eval_q), len(chat))
         toan_bo = doc_danh_muc()
         kw = None
-        if a.tu_khoa:
+        if raw_dbs:
             # loc + ghi file tam NGAY sau khi doc: buoc sau hong thi chinh luat roi chay --tu-khoa-file, khong quet lai
-            kw = loc_da_khop(doc_tu_khoa(phan_tich_raw(a.tu_khoa)), toan_bo)
+            kw = loc_da_khop(doc_tu_khoa(raw_dbs), toan_bo)
             log.info("tu khoa da khop luu o %s (khong commit)", ghi_tu_khoa_tam(kw))
-        elif a.tu_khoa_file:
-            kw = loc_da_khop(doc_tu_khoa_tam(a.tu_khoa_file), toan_bo)
+        elif kw_file is not None:
+            kw = loc_da_khop(kw_file, toan_bo)
         groups = sinh_ung_vien(ung_vien(toan_bo), chat, eval_q, toan_bo, kw)
         khop = sorted((g for g in groups if g.get("tu_khoa")), key=lambda g: (-g["tu_khoa"], g["factory"], g["khoa"]))
         log.info("tu khoa go tay khop danh muc (khac ma): %d nhom", len(khop))
@@ -953,10 +1047,22 @@ def main(argv=None) -> int:
         path = a.xuat
     else:
         path = a.kiem
-        toan_bo = doc_danh_muc()
-    rows = doc_csv(path)
-    # doc lai tu file (qua boc/mo CSV) va kiem mo ho lan nua tren toan bo danh muc, doc lap voi buoc chon
-    errs = kiem_dong(rows) + kiem_mo_ho(rows, toan_bo) + kiem_db(rows)
+        toan_bo = None
+    # --kiem nhan file da qua tay nguoi: khong co file / sai ma hoa (Excel luu UTF-16, ANSI) -> mot dong loi, rc 1
+    try:
+        header, raw, rows = doc_csv_tho(path)
+    except (OSError, UnicodeError, csv.Error) as e:
+        log.error("khong doc duoc %s: %s", path, e)
+        return 1
+    # hinh dang truoc: cot thieu / node_id chu thi cac buoc sau nem loi giua chung
+    errs = kiem_tho(header, raw)
+    if not errs:
+        errs = kiem_dong(rows)
+    if not errs:
+        if toan_bo is None:
+            toan_bo = doc_danh_muc()
+        # doc lai tu file (qua boc/mo CSV) va kiem mo ho lan nua tren toan bo danh muc, doc lap voi buoc chon
+        errs = kiem_mo_ho(rows, toan_bo) + kiem_db(rows)
     for e in errs:
         log.error(e)
     log.info("kiem %s: %d dong, %d loi", path, len(rows), len(errs))

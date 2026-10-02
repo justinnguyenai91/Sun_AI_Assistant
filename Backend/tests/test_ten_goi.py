@@ -4,6 +4,7 @@
 Chay:  python tests/test_ten_goi.py      (tu thu muc Backend)
 """
 import io
+import json
 import os
 import shutil
 import sys
@@ -276,11 +277,12 @@ check("bo email", not any("@" in v["hien"] or "hang.vn" in k for k, v in kw.item
 check("bo ngan / rong / qua dai", "ab" not in kw and not any(len(k) > tg.TU_KHOA_GIA_TRI_MAX for k in kw))
 check("phan_tich_raw", tg.phan_tich_raw("FAC01=raw_tms_20260930,DJVN1=raw_djvn_20261001")
       == {"FAC01": "raw_tms_20260930", "DJVN1": "raw_djvn_20261001"})
-try:
-    tg.phan_tich_raw("TMS=raw_tms_20260930")
-    check("phan_tich_raw nha may la phai loi", False)
-except ValueError:
-    pass
+for bad in ("TMS=raw_tms_20260930", "FAC01=raw_tms_20260930,FAC01=raw_tms_20261001"):
+    try:
+        tg.phan_tich_raw(bad)
+        check("phan_tich_raw phai loi: %s" % bad, False)
+    except ValueError:
+        pass
 
 
 def K(go=0, chon=0, hien="x"):
@@ -395,7 +397,10 @@ try:
 
     def fake_json(sql, what):
         seen["sql"] = sql
-        return [{"x": "FAC01 line 1 TL01 -> TL02"}]
+        return [{"f": "FAC01", "typ": "line", "i": 1, "c": "TL01", "code": "TL02"},
+                {"f": "FAC01", "typ": "process", "i": 10, "c": "208", "code": "0208"},   # Excel lam roi so 0 dau
+                {"f": "FAC01", "typ": "process", "i": 11, "c": "99", "code": "0499"},    # khac that, khong phai so 0
+                {"f": "FAC01", "typ": "line", "i": 9, "c": "X9", "code": None}]
 
     old = tg._json
     tg._json = fake_json
@@ -403,6 +408,21 @@ try:
         errs = tg.kiem_db(back[:3])
     finally:
         tg._json = old
+    check("kiem_db mat so 0 dau chi canh bao (%s)" % errs, not any(" 208 " in e for e in errs))
+    check("kiem_db khac that van loi", any(" 99 " in e for e in errs) and any("<khong co nut>" in e for e in errs)
+          and len(errs) == 3)
+    check("mat_so_0", tg.mat_so_0("208", "0208") and tg.mat_so_0("8", "0008") and not tg.mat_so_0("0208", "0208")
+          and not tg.mat_so_0("2080", "0208") and not tg.mat_so_0("208", None) and not tg.mat_so_0("0208", "208"))
+
+    # kiem_tho: tieu de, so cot, o chua boc tren dia
+    check("kiem_tho sach", tg.kiem_tho(tg.COLUMNS, [["1"] * len(tg.COLUMNS)]) == [])
+    check("kiem_tho tieu de sai", tg.kiem_tho(tg.COLUMNS[:-1], []) != [])
+    check("kiem_tho thieu cot", tg.kiem_tho(tg.COLUMNS, [["1"]]) != [])
+    check("kiem_tho o chua boc", tg.kiem_tho(tg.COLUMNS, [["=1"] + [""] * (len(tg.COLUMNS) - 1)]) != [])
+    check("kiem_tho o da boc", tg.kiem_tho(tg.COLUMNS, [["'=1"] + [""] * (len(tg.COLUMNS) - 1)]) == [])
+    # --kiem tren file that: doc_csv_tho tra dung tieu de va dong nguyen
+    hd, rw, rr = tg.doc_csv_tho(p)
+    check("doc_csv_tho", hd == tg.COLUMNS and len(rw) == len(rr) == len(rows))
     s = seen.get("sql", "")
     check("kiem_db noi factory + node_id", "n.factory = v.f" in s and "n.node_id = v.i" in s and "n.node_type = v.t" in s)
     check("kiem_db so ma", "IS DISTINCT FROM v.c" in s)
@@ -457,6 +477,25 @@ try:
               and not os.path.abspath(kp).startswith(os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))))
         check("file tu khoa doc lai", tg.doc_tu_khoa_tam(kp) == got)
         check("file tu khoa quyen 600", (os.stat(kp).st_mode & 0o777) == 0o600)
+        # file sua tay: khoa cam bi bo khi doc, muc chi con khoa cam thi bo ca muc; so am / chuoi -> ValueError
+        with open(kp, "w", encoding="utf-8") as f:
+            json.dump({"DJVN1": {"a1": {"hien": "A1", "keys": {"password": 3, "materialCode": 2}},
+                                 "b1": {"hien": "B1", "keys": {"userName": 9}}}}, f)
+        check("file tu khoa bo khoa cam", tg.doc_tu_khoa_tam(kp) == {"DJVN1": {"a1": {"hien": "A1",
+                                                                                      "keys": {"materialCode": 2}}}})
+        for bad in ({"DJVN1": {"a1": {"hien": "A1", "keys": {"materialCode": -1}}}},
+                    {"DJVN1": {"a1": {"hien": 5, "keys": {}}}}, {"TMS": {}}, [1]):
+            with open(kp, "w", encoding="utf-8") as f:
+                json.dump(bad, f)
+            try:
+                tg.doc_tu_khoa_tam(kp)
+                check("file tu khoa sai phai ValueError: %s" % bad, False)
+            except ValueError:
+                pass
+        check("main --tu-khoa-file sai -> 2", tg.main(["--xuat", os.path.join(t, "x.csv"), "--tu-khoa-file", kp]) == 2)
+        check("so_go_chon bo khoa cam / so am", tg.so_go_chon({"hien": "x", "keys": {"password": 5, "search": 2,
+                                                                                    "supplier": -3, "code": 4}})
+              == (2, 4))
     finally:
         shutil.rmtree(os.path.dirname(kp))
     check("doc_tu_khoa moc tu ten DB", "DATE '2026-10-01' - 365" in open(sqlk, encoding="utf-8").read())
