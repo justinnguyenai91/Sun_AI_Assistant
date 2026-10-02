@@ -13,11 +13,13 @@ Cach tinh (chu SP 01/10: bao cao ton kho MES tong hop tu chinh bang lich su nay,
   * Raw gom theo vat tu x operation_type x dau(stock_qty_change) x DELETED; vat tu = nhan -> chi tiet nhan -> vat tu
     (du phong ke hoach nhap), cung duong noi voi core_90_onhand.
   * ANH_XA dat tung (ma, dau) vao mot cot API kem he so; monthStartQty = ton cuoi ky truoc o fact_stock_month
-    (scope warehouse).
+    (scope warehouse), ma vat tu = ma DANH MUC qua material_id (_DM_MA), khong lay chuoi material_code cua bang chot.
   * Do tren TMS 2024-07 + 2026-05..08 (moi nhan): currentQty = dau ky + cac cot nhap - cac cot xuat (ton TINH); closingQty = ton
     CHOT cua thang (t_stock_closing_report_closing_qty = fact_stock_month thang do), KHONG phai cong thuc; gap =
     closingQty - currentQty. Hai so lech nhau khi ton chot khac ton tinh (vd TMS 07 T66640C nhan o PCNG: +42).
   * API tra theo NHAN -> gop theo material.code. Dung sai giong check_api: max(0,2% |API|, 1e-6).
+  * B09c2a: mes_core.fact_stock_period (core_75) dung bang CASE viet tay; build_core --check tinh lai bang ANH_XA /
+    ap_anh_xa / them_ton / sql_dong cua file nay (hai duong doc lap) -> sua anh xa phai sua CA HAI noi.
 
 DB: raw (moi nhat hoac --raw) va sun_core, deu qua `BEGIN READ ONLY` bang DW_PG_EXEC / DW_PG_USER nhu lenh dw khac.
 --chup: chup_api.chup_one + Budget(4) — MOT tran cho ca lan chay (nhieu thang chung 4 luot), ghi vao thu muc
@@ -63,9 +65,14 @@ ANH_XA = OrderedDict([
 ])
 # Ma da thay trong ky nhung KHONG vao cot nao: BLOCK/RELEASE luon ghi 0; SPLIT / MERGE la cap -/+ giua hai nhan cung
 # vat tu — gop theo vat tu thi bu nhau, xep vao cot nao cung "khop", nen ty le theo vat tu KHONG chung minh duoc (muon
-# chot phai so theo nhan). MERGE chi co o TMS 2024-07. D026014 chua gap -> ngoai.
+# chot phai so theo nhan). MERGE chi co o TMS 2024-07. D026014 PM ALLOCATION: chu SP 02/10 "bo" (0 dong o ca hai nha
+# may toi raw 30/09 - 01/10) -> khong vao cot nao, khong con la ma la.
 CHUA_CHUNG_MINH = ("D026003", "D026004")
-BO_QUA = OrderedDict([("D026003", "SPLIT"), ("D026004", "MERGE"), ("D026005", "BLOCK/RELEASE")])
+BO_QUA = OrderedDict([("D026003", "SPLIT"), ("D026004", "MERGE"), ("D026005", "BLOCK/RELEASE"),
+                      ("D026014", "PM ALLOCATION")])
+# Cot API -> cot cua mes_core.fact_stock_period (B09c2a): cung thu tu voi build_core.STOCK_PERIOD_QTY (--check so
+# theo vi tri) va check_api.STOCK_PERIOD_COLS (K21)
+COT_KHO = OrderedDict(zip(COLS_API, ca.bc.STOCK_PERIOD_QTY))
 TEN_MA = {"D026001": "NORMAL G/R", "D026002": "NORMAL G/I", "D026003": "SPLIT", "D026004": "MERGE",
           "D026005": "BLOCK/RELEASE", "D026006": "ADJUST", "D026007": "GI w/t PO", "D026008": "GR w/t PO",
           "D026009": "STOCK MOVE", "D026010": "CANCEL G/R", "D026011": "CANCEL G/I", "D026012": "RETURN",
@@ -330,10 +337,33 @@ def sql_ky(schema: str, thang: str) -> str:
             "AND month = %s" % (schema, lr._lit(thang)))
 
 
+# Ma vat tu cua dong ton chot = ma DANH MUC qua material_id (= t_md_material_master.i_material_id, khoa that cua
+# bang chot), KHONG phai chuoi material_code chep lai trong t_stock_closing_report_closing_qty (dieu phoi 02/10: DJVN
+# ghi '9664504080 IndB' trong khi danh muc id 5870 la '9664504080 INDB' — API tra ma danh muc). Khong upper().
+# i_material_id lap trong danh muc (TMS: dong DELETED doi ma, vd S000004 -> '9004' DELETED / '10106-LA0' RUNNING) ->
+# uu tien dong song; chi mot ma song (hoac khong dong song nao va chi mot ma) moi dung, con lai la mo ho -> 'id:<id>'
+# (giu so, khong doan ma, khong lay chuoi cua bang chot). Raw 30/09-01/10: moi dong ton kho deu ra ma, 0 mo ho; duong
+# nhan (label_no -> chi tiet -> danh muc) cho cung ket qua 100%.
+_DM_MA = """(SELECT i_material_id, i_factory_code,
+        CASE WHEN count(DISTINCT i_code) FILTER (WHERE i_state <> 'DELETED') = 1
+             THEN min(i_code) FILTER (WHERE i_state <> 'DELETED')
+             WHEN count(*) FILTER (WHERE i_state <> 'DELETED') = 0 AND count(DISTINCT i_code) = 1 THEN min(i_code)
+        END AS ma
+     FROM public.t_md_material_master GROUP BY 1, 2)"""
+
+
+def sql_ton_dm(schema: str, thang=None) -> str:
+    """Ton chot kho (warehouse) theo (thang, ma danh muc): `thang|ma|tong|so don vi|so material_id`. Chay tren DB RAW
+    (`schema` = mes_core cua chinh DB do, cung nguon voi core_<nm> cua sun_core): danh muc chi co o raw."""
+    return ("SELECT s.month, coalesce(dm.ma, 'id:' || s.material_id, '-'), sum(s.closing_qty), count(DISTINCT s.unit), "
+            "count(DISTINCT s.material_id) FROM %s.fact_stock_month s LEFT JOIN %s dm ON dm.i_material_id = "
+            "s.material_id AND dm.i_factory_code = s.factory WHERE s.scope = 'warehouse'%s GROUP BY 1, 2"
+            % (schema, _DM_MA, "" if thang is None else " AND s.month = %s" % lr._lit(thang)))
+
+
 def sql_ton(schema: str, thang: str) -> str:
-    """Ton chot kho (warehouse) theo vat tu cua `thang` — goi voi thang truoc de co monthStartQty."""
-    return ("SELECT coalesce(material_code, '-'), sum(closing_qty) FROM %s.fact_stock_month WHERE scope = "
-            "'warehouse' AND month = %s GROUP BY 1" % (schema, lr._lit(thang)))
+    """Ton chot kho theo ma danh muc cua `thang` (`ma|tong`) — goi voi thang truoc de co monthStartQty."""
+    return "SELECT x.ma, x.q FROM (%s) x(m, ma, q, nu, ni)" % sql_ton_dm(schema, thang)
 
 
 # Vat tu cua nhan: cung duong core_90_onhand (nhan -> chi tiet -> vat tu; nhan khong ra thi ke hoach nhap)
@@ -396,7 +426,8 @@ def doc_kho(folder: str, thang: str, raw: str):
     ton = []
     for t in (thang_truoc(thang), thang):
         d = {}
-        for ln in _sql(ca.CORE_DB, sql_ton(schema, t)):
+        # Raw (mes_core + danh muc), khong phai sun_core: ma vat tu lay tu danh muc qua material_id
+        for ln in _sql(raw, sql_ton(ca.bc.SCHEMA, t)):
             vt, q = ln.split("|")
             d[vt] = float(q or 0)
         ton.append(d)

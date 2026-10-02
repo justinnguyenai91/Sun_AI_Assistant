@@ -263,7 +263,8 @@ def docker_part():
             cmp = {t: [c for c in v if (t, c) != ("fact_inspection", "first_ng")] for t, v in cold.items()}
             m_old = table_md5(q, cmp)
             bc.build_db(db, fac)
-            cnew = columns(q)
+            # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay
+            cnew = {t: v for t, v in columns(q).items() if t != bc.STOCK_PERIOD_TABLE}
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("T10 %s: chi them cot partner_id + part_id (B40c2) / line_id, o CUOI bang, khong bang moi / mat bang %s"

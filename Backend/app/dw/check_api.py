@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""B04 — Kiem khop kho <-> API: 20 cau lop A tinh tu `sun_core` (view core.*) so voi snapshot API MES da ghi.
+"""B04 — Kiem khop kho <-> API: 21 cau lop A tinh tu `sun_core` (view core.*) so voi snapshot API MES da ghi.
 
   python -m app.dw.check_api                      # snapshot mac dinh (DW_API_SNAPSHOTS hoac tests/eval/snapshots)
   python -m app.dw.check_api --snap <thu muc>     # thu muc co TMS/*.json.gz, DJVN/*.json.gz
-  python -m app.dw.check_api --nguon facts        # B08: K01-K17 tinh tu bang gop core.facts_daily_* (K18-K20 van
+  python -m app.dw.check_api --nguon facts        # B08: K01-K17 tinh tu bang gop core.facts_daily_* (K18-K21 van
                                                   # doc bang goc: ton / lich khong co bang gop)
 
 Ma thoat: 0 = moi cau DAT; 1 = co cau lech (in cau / khoa / cot / so kho / so API); 2 = KHONG kiem duoc (sun_core
@@ -534,7 +534,7 @@ def source_of_core() -> dict:
     return {s: got[s] for s in bc.SUN_CORE_SRC.values()}
 
 
-# ----------------------------------------------------------------------------- 20 cau
+# ----------------------------------------------------------------------------- 21 cau
 Period = namedtuple("Period", "fac frm to")
 TMS08 = Period("FAC01", "2026-08-01", "2026-08-31")
 TMS07 = Period("FAC01", "2026-07-01", "2026-07-31")
@@ -775,6 +775,30 @@ def c_stock_line_sup(snap, p):
     return a, k, []
 
 
+# B09c2a: cot /stock-closing-report -> cot core.fact_stock_period (phai bang doi_chieu_ky.COT_KHO; test so hai ben).
+# Khong import doi_chieu_ky o day: no import check_api -> vong.
+STOCK_PERIOD_COLS = OrderedDict(zip(("monthStartQty", "grToWH", "exceptGR", "adjustIncrease", "giToLine", "exceptGI",
+                                     "adjustDecrease", "currentQty", "closingQty", "gap"), bc.STOCK_PERIOD_QTY))
+
+
+def c_stock_period(snap, p):
+    """K21: bien dong ton kho cua ky INVENTORY thang MONTH theo vat tu, 10 cot. Cung nhom snapshot voi K18 (API tra
+    theo NHAN, kho theo vat tu -> gop API theo material.code)."""
+    rows = snap.month(p.fac, STOCK_PATHS["warehouse"][0], MONTH)
+    a = group(rows, lambda r: _get(r, "material", "code"),
+              OrderedDict((c, (lambda r, c=c: _num(r.get(c)))) for c in STOCK_PERIOD_COLS))
+    k = kho("SELECT material_code, %s FROM core.fact_stock_period WHERE factory = %s AND month = %s"
+            % (", ".join(STOCK_PERIOD_COLS.values()), lr._lit(p.fac), lr._lit(MONTH)), list(STOCK_PERIOD_COLS))
+    notes = []
+    r = reader_sql("SELECT count(*) || '|' || coalesce(bool_and(start_known)::text, '') FROM core.fact_stock_period "
+                   "WHERE factory = %s AND month = %s" % (lr._lit(p.fac), lr._lit(MONTH)))[0].split("|")
+    if r[1] == "false":
+        # Ky dau: kho khong co ton chot thang truoc -> monthStartQty / currentQty / gap lech API la do thieu so, khong
+        # phai anh xa sai
+        notes.append("ky %s khong co ton chot thang truoc trong kho (start_known false): monthStartQty kho = 0" % MONTH)
+    return _add_total(a, list(STOCK_PERIOD_COLS)), _add_total(k, list(STOCK_PERIOD_COLS)), notes
+
+
 def c_calendar(snap, _p):
     """KHONG loc is_valid: API tra moi doan. Luat rieng cua kho (bao cao loc is_valid) in trong ghi chu."""
     cols = {"doan": lambda i: 1.0, "phut": lambda i: _num(i.get("workTime"))}
@@ -822,9 +846,11 @@ CAU = [
     Cau("K18", "ton cuoi ky kho (warehouse) theo vat tu, thang " + MONTH, TMS08, c_stock_wh),
     Cau("K19", "ton cuoi ky line / gia cong theo (noi, vat tu), thang " + MONTH, TMS08, c_stock_line_sup),
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
+    Cau("K21", "bien dong ton kho ky INVENTORY theo vat tu (10 cot /stock-closing-report), thang " + MONTH, TMS08,
+        c_stock_period),
 ]
 
-# Yeu cau API ma job dem (chup_api, B05) chup de 20 cau tren co nhom dung duoc. Dat canh CAU de sua cau nao thi thay
+# Yeu cau API ma job dem (chup_api, B05) chup de 21 cau tren co nhom dung duoc. Dat canh CAU de sua cau nao thi thay
 # ngay phai sua ca day; test_chup_api chay tung cau tren snapshot gia de chac moi (nha may, duong dan, ky) deu duoc phu.
 # folder = thu muc snapshot (TMS/DJVN); params them sau factoryCode + factoryPks, "{pks}" = factoryPks cua nha may.
 # TMS 07 va 08 chung mot yeu cau 07-01..08-31: period() chi can from/to phu kin ky -> it luot MES hon.
@@ -967,7 +993,7 @@ def _run(snap_dir: str, only, out, warn_days: int) -> int:
     raw = raw_days(src)
     out("NGUON %s (sun_reader): %s" % (CORE_DB, nguon))
     if _nguon == NGUON_FACTS:
-        out("SO KHO: K01-K17 tu bang gop %s.facts_daily_* (B08); K18-K20 tu bang goc" % bc.SUN_CORE_VIEW)
+        out("SO KHO: K01-K17 tu bang gop %s.facts_daily_* (B08); K18-K21 tu bang goc" % bc.SUN_CORE_VIEW)
     out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
     out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
     ok, bad, old = [], [], []
@@ -1011,7 +1037,7 @@ def _run(snap_dir: str, only, out, warn_days: int) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (20 cau lop A)")
+    ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (21 cau lop A)")
     ap.add_argument("--snap", default=None, help="thu muc snapshot (mac dinh $%s hoac tests/eval/snapshots)" % SNAP_ENV)
     ap.add_argument("--cau", action="append", default=None, help="chi cau nay (vd K07), lap lai duoc")
     ap.add_argument("--canh-bao-ngay", type=int, default=WARN_DAYS,

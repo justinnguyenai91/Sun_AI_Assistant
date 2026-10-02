@@ -132,6 +132,10 @@ UNIT = [
     ("Lượt quét i_reflect — kiểm thử độc lập (B08e2)", ["tests/test_build_core_reflect_pha.py"], "docker"),
     ("Kỳ đóng sổ dim_period (B09a)", ["tests/test_build_core_period.py"], "docker"),
     ("B09a — kiểm thử độc lập (ranh giới giờ UTC, loại lạ/NULL, go-live DJVN)", ["tests/test_b09a_tester.py"], "docker"),
+    ("Biến động tồn kho theo kỳ fact_stock_period (B09c2a) — mã D026, kỳ đầu, gap, đột biến",
+     ["tests/test_build_core_stock_period.py"], "docker"),
+    ("B09c2a — kiểm thử độc lập (2 mã sống / mã lạ / hoa-thường / kỳ đầu qua năm 31/12–01/01 / kỳ trùng tháng / sun_reader)",
+     ["tests/test_b09c2a_tester.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
@@ -253,7 +257,7 @@ UNIT = [
      ["tests/test_tester_b36.py"], "nang"),
     ("Cạnh lượt quét po_quet_tram (B37) — tester: PO số lệnh NULL khác nhà máy, trạm/PO xoá, qua đêm 31/12, ca lạ, go-live, +10k cạnh",
      ["tests/test_tester_b37.py"], "nang"),
-    ("Kiểm khớp kho–API 20 câu (check_api)", ["tests/test_check_api.py"], "docker"),
+    ("Kiểm khớp kho–API 21 câu (check_api)", ["tests/test_check_api.py"], "docker"),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
     # <1 s, Python thuan (mkdtemp, reader_sql gia)
     # B04m: gop ca bo kiem thu doc lap (cu test_tester_b04j.py) vao day

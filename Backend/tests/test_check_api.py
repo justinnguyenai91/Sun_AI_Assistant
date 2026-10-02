@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (20 cau lop A).
+"""B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (21 cau lop A).
 
 (a) Thuan: parser tren snapshot THAT (28/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
     nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky, moi ky chi MOT nhom chup moi
@@ -7,7 +7,7 @@
     sun_core thieu / cu -> ma 2. Snapshot that nam ngoai git (tests/eval/snapshots hoac $DW_API_SNAPSHOTS) — khong
     co thi GHI NHAN va bo qua phan do.
 (b) Docker: container tam qua _sun_core_base.start(), them du lieu ky 07/08 vao hai DB raw fixture, dung mes_core +
-    sun_core; snapshot GIA trong mkdtemp khop fixture -> 20/20 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
+    sun_core; snapshot GIA trong mkdtemp khop fixture -> 21/21 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
     DB raw moi hon nguon sun_core -> ma 2.
 (c) B04c: fixture tron loi AUTO + MANUAL (co PO / khong PO, trong ky / sau lan chup) -> check_api chi dem MANUAL;
     dot bien bo loc MANUAL -> moi cau co loi (K01/K04/K05/K07/K08/K09) phai SAI.
@@ -87,7 +87,11 @@ check("qty loi: model lay defectQty, serial la 1",
       ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": 3.0}}) == 3.0
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062001"}, "defectQty": None}}) == 1.0
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": None}}) == 1.0)
-check("20 cau K01..K20", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 21)])
+check("21 cau K01..K21", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 22)])
+# B09c2a: K21 cung nhom snapshot voi K18 (job dem khong ton them luot MES), cot = doi_chieu_ky.COT_KHO
+check("K21: ky TMS 08, cot API -> cot fact_stock_period dung COT_KHO",
+      ca.CAU[20].period == ca.TMS08 and ca.CAU[20].run is ca.c_stock_period
+      and list(ca.STOCK_PERIOD_COLS.values()) == list(bc.STOCK_PERIOD_QTY))
 # B31b: nhom chup SAU ngay raw (gio VN) -> LECH ghi "(du lieu moi hon kho)"; cung ngay / truoc -> khong
 import datetime as _dt  # noqa: E402
 _raw = {"FAC01": _dt.date(2026, 9, 20), "DJVN1": _dt.date(2026, 9, 25)}
@@ -277,6 +281,15 @@ if os.path.isdir(os.path.join(REAL, "TMS")):
           and abs(sum(ca._num(r.get("actualQty")) for r in pl) - 1528.2) < 1e-6)
     check("ton kho 08: 1.024.806,564", abs(sum(ca._num(r.get("closingQty")) for r in s.month(
         "FAC01", "/stock-closing-report/search", "2026-08")) - 1024806.564) < 1e-6)
+    # B09c2a: phia API cua K21 (cung nhom K18) ra dung tong docs muc 5b va 120 vat tu
+    _k21 = ca.group(s.month("FAC01", "/stock-closing-report/search", "2026-08"), lambda r: ca._get(r, "material", "code"),
+                    {c: (lambda r, c=c: ca._num(r.get(c))) for c in ca.STOCK_PERIOD_COLS})
+    _t21 = {c: sum(v[c] for v in _k21.values()) for c in ca.STOCK_PERIOD_COLS}
+    check("K21 API TMS 08: 120 vat tu, grToWH 382.019,44 exceptGR 3.410,66 giToLine 539.639,27 exceptGI 9.655 "
+          "adjustDecrease 9 closingQty 1.024.806,564 (%d, %s)" % (len(_k21), _t21),
+          len(_k21) == 120 and near(_t21["grToWH"], 382019.44) and near(_t21["exceptGR"], 3410.66)
+          and near(_t21["giToLine"], 539639.27) and near(_t21["exceptGI"], 9655) and near(_t21["adjustDecrease"], 9)
+          and near(_t21["closingQty"], 1024806.564))
     cal = ca.api_calendar(s, *T8)
     check("lich TMS 08: 1.722 doan / 378.465 phut", len(cal) == 1722
           and near(sum(ca._num(i.get("workTime")) for i in cal), 378465))
@@ -367,6 +380,16 @@ def seed(T, D):
         label_no="LB1", **stk)
     ins(bc.STOCK_SOURCE["line"], line_stock_report_closing_id=7100, line="L01", closing_qty=20, **stk)
     ins(bc.STOCK_SOURCE["supplier"], supplier_stock_report_closing_id=7200, supplier="PT60", closing_qty=2.5, **stk)
+    # B09c2a (K21): ky INVENTORY 08 da dong (+ ky PRODUCTION cung thang, khong duoc noi). Lich su 6100-6102 (RETURN 6,
+    # CANCEL -1, RETURN 9, vat tu M1 qua ke hoach) -> exceptGR 14; ton chot 08 = 10; khong co ton 07 -> ky dau cua kho:
+    # monthStartQty 0, currentQty 14, gap -4 (start_known false, K21 in ghi chu)
+    # Ton chot lay ma DANH MUC qua material_id (= t_md_material_master.i_material_id): bang chot ghi material_id '40'
+    T.q("UPDATE public.t_md_material_master SET i_material_id = i_material_master_id::text")
+    for iid, ty in ((1, "INVENTORY"), (2, "PRODUCTION")):
+        ins("t_md_period_closing", i_period_closing_item_id=iid, i_item=ty, i_rank=iid, i_type=ty, i_state="RUNNING")
+        ins("t_period_closing", period_closing_id=100 + iid, i_period_closing_item_id=iid, month="2026-08",
+            start_time="2026-07-31 10:00", process_time="2026-08-31 10:00", status="DONE", i_state="RUNNING",
+            number_of_run=1)
     D.ins("t_md_production_order", i_prod_order_id=520, i_prod_order_no="PO20", line_id=1, model_id=42,
           i_plan_date="2026-07-20", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=30, i_actual_qty=30,
           i_state="RUNNING")
@@ -386,7 +409,7 @@ def defect_row(i, d, reg, qty):
                               "defectSymptomDetail": {"code": "S1"}}}
 
 
-def write_fake(root, loss_secs=1800, loi510=4.0):
+def write_fake(root, loss_secs=1800, loi510=4.0, ex_gr=14.0):
     """Snapshot gia khop seed(). API khong ghi AUTO (2102); phieu D019001 GR9 (RETURN 9, kho co dong RT) va GR10
     (actualQty null, kho khong co dong)."""
     tms, dj = "TMS", "DJVN"
@@ -416,7 +439,9 @@ def write_fake(root, loss_secs=1800, loi510=4.0):
                {"grNo": "GR10", "planDate": "2026-08-12", "actualQty": None, "grStatus": {"code": "D019001"}}])
     m = [["month", "2026-08"], ["page", "0"], ["size", "500"]]
     write_rec(root, tms, "wh", "/api/rest/v1/stock-closing-report/search", m,
-              [{"material": {"code": "M1"}, "bin": {"code": "B1"}, "closingQty": 10.0}])
+              [{"material": {"code": "M1"}, "bin": {"code": "B1"}, "closingQty": 10.0, "monthStartQty": 0.0,
+                "grToWH": 0.0, "exceptGR": ex_gr, "adjustIncrease": 0.0, "giToLine": 0.0, "exceptGI": 0.0,
+                "adjustDecrease": 0.0, "currentQty": 14.0, "gap": -4.0}])
     write_rec(root, tms, "ln", "/api/rest/v1/line-stock-report/search", m,
               [{"material": {"code": "M1"}, "line": {"code": "L01"}, "closingQty": 20.0}])
     write_rec(root, tms, "sp", "/api/rest/v1/supplier-stock-report/search", m,
@@ -433,7 +458,7 @@ def write_fake(root, loss_secs=1800, loi510=4.0):
               [{"workItems": 1, "workCalendarSummaryItem": [cal(5200, "2026-07-02", 240)]}])
 
 
-CODES = frozenset("K%02d" % i for i in range(1, 21))
+CODES = frozenset("K%02d" % i for i in range(1, 22))
 
 
 def docker_part():
@@ -454,8 +479,8 @@ def docker_part():
         write_fake(snap)
         rc, lines = run_capture(snap)
         dat = [ln for ln in lines if ln[:3] in CODES and " DAT " in ln]
-        check("snapshot gia khop fixture -> 20/20 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
-              rc == 0 and len(dat) == 20 and lines[-1].startswith("KET QUA: DAT 20/20"))
+        check("snapshot gia khop fixture -> 21/21 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and len(dat) == 21 and lines[-1].startswith("KET QUA: DAT 21/21"))
         check("in nguon sun_core (COMMENT schema)", any("core_tms=raw_tms_20260918" in ln and
                                                          "core_djvn=raw_djvn_20260918" in ln for ln in lines[:2])
               and "core_tms=raw_tms_20260918" in lines[-1])
@@ -493,6 +518,20 @@ def docker_part():
         check("K17: ghi chu dem phieu theo trang thai",
               any("4 phieu API (trang thai D019001 2, D019002 1, D019003 1)" in ln for ln in lines))
         check("K17: khong con ghi chu 'rieng D019001'", not any("rieng D019001" in ln for ln in lines))
+        # B09c2a: K21 so 10 cot theo vat tu; ky dau cua kho -> ghi chu start_known
+        k21 = [ln for ln in lines if ln.startswith("K21")]
+        check("K21 DAT: exceptGR 14, currentQty 14, closingQty 10, gap -4 %s" % k21,
+              k21 and k21[0].startswith("K21 DAT") and "1 khoa" in k21[0] and "exceptGR kho 14 / API 14" in k21[0]
+              and "currentQty kho 14 / API 14" in k21[0] and "closingQty kho 10 / API 10" in k21[0]
+              and "gap kho -4 / API -4" in k21[0])
+        check("K21 ghi chu ky khong co ton chot thang truoc",
+              any("ghi chu: ky 2026-08 khong co ton chot thang truoc" in ln for ln in lines))
+        snap4 = os.path.join(tmp, "snap4")
+        write_fake(snap4, ex_gr=15.0)
+        rc4, l4 = run_capture(snap4)
+        sai = [ln[:3] for ln in l4 if ln[:3] in CODES and " SAI " in ln]
+        check("API exceptGR 15 (kho 14) -> ma 1, chi K21 SAI, in so that (%s)" % sai,
+              rc4 == 1 and sai == ["K21"] and any("LECH K21 khoa=M1 cot=exceptGR kho=14 API=15" in ln for ln in l4))
         real_kinds = ca.GR_KINDS
         try:
             ca.GR_KINDS = ("GR",)
@@ -501,16 +540,16 @@ def docker_part():
             ca.GR_KINDS = real_kinds
         sai = [ln[:3] for ln in rt_lines if ln[:3] in CODES and " SAI " in ln]
         check("dot bien bo 'RT' khoi _gr_kho -> ma 1, chi K17 SAI (%s)" % sai, rc_rt == 1 and sai == ["K17"])
-        # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 20/20 DAT, cung dong so nhu bang goc
+        # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 21/21 DAT, cung dong so nhu bang goc
         core_lines = lines
         lines = []
         rc = ca.run(snap, out=lines.append, nguon="facts")
-        check("facts: snapshot gia -> 20/20 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
-              rc == 0 and lines[-1].startswith("KET QUA: DAT 20/20") and "(facts_daily)" in lines[-1]
+        check("facts: snapshot gia -> 21/21 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and lines[-1].startswith("KET QUA: DAT 21/21") and "(facts_daily)" in lines[-1]
               and any(ln.startswith("SO KHO: K01-K17 tu bang gop") for ln in lines))
         _k = lambda ls: [ln for ln in ls if ln[:3] in CODES]  # noqa: E731
-        check("facts: moi dong K01..K20 giong het nguon core (so + ghi chu)",
-              _k(lines) == _k(core_lines) and len(_k(lines)) == 20)
+        check("facts: moi dong K01..K21 giong het nguon core (so + ghi chu)",
+              _k(lines) == _k(core_lines) and len(_k(lines)) == 21)
         check("facts: ghi chu loi sau lan chup va AUTO bi loc giu nguyen",
               any("tru 1 dong / 2 loi ghi ngay > 2026-09-18" in ln for ln in lines)
               and any("bo 1 dong AUTO" in ln for ln in lines))

@@ -86,9 +86,14 @@ def with_d019001_filter(fn):
         ca.api_gr = real
 
 
+# B09c2a: K21 (ton theo ky) ngoai pham vi bo nay — dong ADJUST 6202 cua bo co y nam trong ky INVENTORY 08 cua fixture
+# test_check_api nen K21 lech; bo chi chay K01..K20 nhu luc viet
+CAU_B04L = ["K%02d" % i for i in range(1, 21)]
+
+
 def run_n(snap, nguon="core"):
     lines = []
-    rc = ca.run(snap, out=lines.append, nguon=nguon)
+    rc = ca.run(snap, only=CAU_B04L, out=lines.append, nguon=nguon)
     return rc, lines
 
 
