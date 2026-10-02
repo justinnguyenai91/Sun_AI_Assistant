@@ -406,6 +406,47 @@ Số thật DJVN (view `eq.thong_so`): 472.108 serial khác nhau; 1.688.057 dòn
 
 **Nguồn bảng gộp (B08):** `python -m app.dw.check_api --nguon facts` chạy **cùng 20 câu, cùng snapshot**, nhưng K01–K17 lấy số kho từ `core.facts_daily_*` (K01–K06 `facts_daily_po`, K07–K10 `facts_daily_defect`, K11–K15 `facts_daily_loss`, K16–K17 `facts_daily_move`); K18–K20 vẫn đọc bảng gốc (`fact_stock_month`, `fact_work_calendar` — không có bảng gộp). Cột `loi` của lệnh vẫn trừ lỗi ghi sau lần chụp từ `core.fact_defect` (cần ngày lỗi của từng lệnh; khoá line/model lấy từ `fact_production_order`). Thiếu view `facts_daily_*` → mã 2. Dòng cuối ghi `(facts_daily)`. Job đêm chạy bước này **sau** `check_api` (bước 11). Bản thật 27/09: `--nguon core` DAT 20/20, `--nguon facts` DAT 20/20, mọi dòng K01–K20 cùng số.
 
+### 5b. Ánh xạ mã D026 → cột `/stock-closing-report` (B09c1, đo 01–02/10/2026)
+
+**Lệnh:** `python -m app.dw.doi_chieu_ky --thang 2026-08 --snap <file/thư mục .json.gz>` (chỉ đọc: raw + `sun_core` trong giao dịch `BEGIN READ ONLY`); `--chup <tháng>...` gọi MES thật qua `chup_api.chup_one`, **một** `Budget(4)` cho cả lần chạy, ghi vào `mkdtemp` riêng (không vào `DW_API_SNAPSHOTS` / snapshot eval). Hằng `ANH_XA`, `BO_QUA` trong `Backend/app/dw/doi_chieu_ky.py`; test `tests/test_doi_chieu_ky.py` + `tests/test_doi_chieu_ky_b09c1_tester.py`. `--nha-may TMS|DJVN` (mặc định TMS) chọn `raw_<nm>_*`, `core_<nm>` và chỉ đọc snapshot có `factoryCode` của nhà máy đó (thư mục snapshot chung hai nhà máy không bị trộn); chỉ nhận bản ghi có **đúng** bộ tham số báo cáo đầy đủ ngoài page/size — `factoryCode`, `factoryPks` = `chup_api.DEFAULT_PKS` (FAC01-6 / DJVN1-13), `month` — bản có thêm bộ lọc (vd `materialCode`) hay `factoryPks` khác bị bỏ và đếm trong dòng nguồn. Snapshot gom theo (thư mục, lần chụp): trang cách trang liền trước > `CAPTURE_GAP` (60 phút, như `check_api`) là lần chụp khác, không bao giờ trộn; lấy lần chụp **đủ trang** mới nhất, kỳ rỗng `totalPages = 0` là hợp lệ; `number`/`totalPages` không phải số nguyên → mã 2. Không có tồn chốt tháng trước (kỳ đầu: TMS 2022-10, DJVN 2026-06) → in `CANH BAO`, `monthStartQty` kho = 0.
+
+**Cách tính:** dòng `t_stock_movement_adjustment_history` của nhà máy, `i_state <> 'DELETED'`, `start_utc <= process_time < end_utc` của `core_tms.dim_period` **`closing_type = 'INVENTORY'`** (bắt buộc lọc: mỗi tháng có 4 loại kỳ, quên lọc là số nhân 4). Vật tư của dòng = nhãn → `t_label_detail` → `t_md_material_master` (dự phòng kế hoạch nhập), cùng đường `core_90_onhand`. API trả **theo nhãn** (TMS 08: 135 nhãn / 120 vật tư) → gộp theo `material.code`. Dung sai giống `check_api`: `max(0,2% × |API|, 1e-6)`. Tỷ lệ khớp đếm **vật tư mà mã đó chạm tới** (`stock_qty_change ≠ 0`); vật tư khớp khi **mọi cột mã đó đổ vào** đều khớp. Với SPLIT/MERGE tỷ lệ này **không có nghĩa** (CLI vẫn in, nhưng không tính là bằng chứng): hai dòng ± cùng vật tư triệt tiêu khi gộp theo vật tư.
+
+**Dữ liệu:** raw `raw_tms_20260930` + `sun_core.core_tms` (dựng từ `raw_tms_20260930`). API: kỳ 08 = snapshot 28/09 `tests/eval/snapshots/TMS/2026-09-28/98908fc561d729efa74d.json.gz` (bản 18/09 cùng tên ở thư mục cha cũng khớp 100% theo vật tư — nhãn lệch giToLine giữa hai bản bù nhau trong cùng vật tư); kỳ 2026-07, 2026-06, 2026-05, 2024-07 chụp 01/10 20:35–20:38 UTC (**4 lượt MES**, mỗi kỳ 1 trang, 140–151 nhãn). Chọn 2024-07 cho lượt cuối vì là kỳ duy nhất có MERGE (D026004) và CANCEL RETURN dương.
+
+| Mã | Tên | Cột API | Dấu / hệ số | `i_state` | TMS 2026-08 | 2026-07 | 2026-06 | 2026-05 | 2024-07 | Cộng |
+|---|---|---|---|---|---|---|---|---|---|---|
+| D026001 | NORMAL G/R | `grToWH` | +1 (dòng dương) | bỏ DELETED | 57/57 | 92/92 | 92/92 | 86/86 | 104/104 | **431/431 (100%)** |
+| D026010 | CANCEL G/R | `grToWH` | +1 (dòng âm → giảm nhập) | bỏ DELETED | – | – | 2/2 | – | 2/2 | **4/4 (100%)** — mẫu nhỏ (06: 17 dòng −805; 2024-07: 2 dòng −64) |
+| D026002 | NORMAL G/I | `giToLine` | −1 (raw âm → API dương) | bỏ DELETED | 73/73 | 91/91 | 86/86 | 88/88 | 96/96 | **434/434 (100%)** |
+| D026011 | CANCEL G/I | `giToLine` | −1 (dòng dương → giảm xuất) | bỏ DELETED | 29/29 | 20/20 | 18/18 | 24/24 | 16/16 | **107/107 (100%)** |
+| D026012 | RETURN | `exceptGR` | +1 | bỏ DELETED | 11/11 | 8/8 | 5/5 | 6/6 | 22/22 | **52/52 (100%)** |
+| D026013 | CANCEL RETURN | `exceptGR` | +1, **giữ dấu** (thường âm; 2024-07 có 9 dòng dương +8.761,26 — API cũng cộng) | bỏ DELETED | 1/1 | – | – | 1/1 | 6/6 | **8/8 (100%)** |
+| D026008 | GR w/t PO | `exceptGR` (không vào `grToWH` — đúng lời chủ SP 01/10) | +1 | bỏ DELETED | – | 2/2 | 1/1 | 1/1 | 8/8 | **12/12 (100%)** |
+| D026007 | GI w/t PO | `exceptGI` | −1 | bỏ DELETED | 24/24 | 27/27 | 27/27 | 24/24 | 32/32 | **134/134 (100%)** |
+| D026009 | STOCK MOVE | dòng **dương** → `exceptGR` (+1); dòng **âm** → `exceptGI` (−1); dòng 0 (cùng kho) không vào đâu | tách theo dấu | bỏ DELETED | 5/5 | 8/8 | 4/4 | 5/5 | 12/12 | **34/34 (100%)** |
+| D026006 | ADJUST | dương → `adjustIncrease`; âm → `adjustDecrease` (−1) | tách theo dấu | **bỏ DELETED — bắt buộc** (xem dưới) | 4/4 | 3/3 | 5/5 | 4/4 | 5/5 | **21/21 (100%)** |
+| D026003 | SPLIT | không cột nào (cặp −/+ giữa hai nhãn cùng vật tư) | – | – | 1 | 2 | – | 3 | 5 vật tư | **không chứng minh được bằng tỷ lệ theo vật tư** (11 vật tư chạm tới) — cặp ± cùng vật tư bù nhau nên xếp vào cột nào cũng khớp theo vật tư; muốn chốt phải so theo nhãn (chưa làm) |
+| D026004 | MERGE | không cột nào (cặp +/− cùng vật tư) | – | – | – | – | – | – | 2 vật tư | **không chứng minh được bằng tỷ lệ theo vật tư** (như SPLIT: cặp ± cùng vật tư bù nhau) — chỉ 4 dòng trong cả raw TMS, đều kỳ 2024-07 |
+| D026005 | BLOCK/RELEASE | không cột nào (`stock_qty_change` luôn 0: 08 6.705 dòng, 07 5.547, 06 4.860, 05 5.126, 2024-07 191) | – | – | – | – | – | – | – | không có vật tư nào có số |
+| D026014 | PM ALLOCATION | **chưa kiểm được** | – | – | 0 dòng | 0 | 0 | 0 | 0 | **0 dòng trong cả `raw_tms_20260930` và `raw_djvn_20261001`** |
+
+Tất cả mã trên đều qua **cùng một** lọc `i_state <> 'DELETED'` (không có lọc riêng theo mã). Trong 5 kỳ chỉ gặp DELETED ở: 2026-05 D026006 2.694 dòng (+532 dòng +165.499,69 / −2.162 dòng −278.197,35), 2024-07 D026006 239 dòng (−8.320) và D026002 1 dòng (−80). Tính cả DELETED thì 2026-05 lệch **238 ô** (`adjustIncrease` 0/44, `adjustDecrease` 3/52 vật tư), 2024-07 lệch 15 ô — API **không** tính dòng DELETED.
+
+**Ba cột tồn (đo trên từng nhãn của cả 5 kỳ, không ngoại lệ):**
+- `monthStartQty` = tồn chốt kỳ trước = `fact_stock_month scope='warehouse'` tháng trước (theo vật tư): 108/108, 101/101, 102/102, 101/101, 102/102.
+- `currentQty` = `monthStartQty + grToWH + exceptGR + adjustIncrease − giToLine − exceptGI − adjustDecrease` (**tồn tính**) — khớp mọi nhãn API và theo vật tư 108/108, 108/108, 101/101, 102/102, 117/117.
+- `closingQty` = **tồn chốt** của chính tháng (`t_stock_closing_report_closing_qty` = `fact_stock_month` tháng đó), **không phải** công thức trên; `gap = closingQty − currentQty`. Khớp 108/108, 108/108, 101/101, 102/102, 117/117. Kỳ 08 và 05 `gap` = 0 nên hai cột trùng nhau; 07 `gap` +42, 06 −42, 2024-07 −8.048,26 (8 vật tư).
+  (Kế hoạch B09c1 ghi `closingQty` = công thức — đúng ở TMS 08 vì `gap` = 0, sai ở kỳ có `gap`.)
+
+**Tổng cột (kho = API, cả 5 kỳ khớp tuyệt đối):** TMS 08 `grToWH` 382.019,44 · `exceptGR` 3.410,66 · `giToLine` 539.639,27 · `exceptGI` 9.655 · `adjustDecrease` 9 · tồn chốt 1.024.806,564. 2026-07: 899.905,6 · 17.557,52 · 1.011.748,882 · 26.541 · 21. 2026-06: 709.425,14 · 2.667,9 · 759.270,128 · 12.959 · `adjustIncrease` 1 · 18. 2026-05: 824.299,99 · 5.719,76 · 736.069,534 · 14.324 · 111. 2024-07: 1.945.128,89 · 56.786,45 · 1.667.301,136 · 30.122 · `adjustIncrease` 2.108 · 16.
+
+**Còn hỏi chủ sản phẩm (B09c1, dòng thật từ `raw_tms_20260930`):**
+1. **Tồn cuối kỳ Sun trả là `closingQty` (tồn chốt) hay `currentQty` (tồn tính)?** Hai số khác nhau khi `gap ≠ 0`. Ví dụ vật tư `T66640C`, nhãn `VNR000051DMEG26041510290`, bin `0101` (kho PCNG): kỳ 2026-06 tồn tính 42 / tồn chốt 0 (`gap` −42); kỳ 2026-07 tồn đầu 0, không có phát sinh, tồn tính 0 / tồn chốt 42 (`gap` +42). Kỳ 2024-07 `gap` tổng −8.048,26 trên 8 vật tư. Đề xuất: tồn cuối = `closingQty` (đúng con số MES chốt, cũng là `fact_stock_month` đang dùng ở K18), in thêm `gap` khi khác 0.
+2. **D026014 PM ALLOCATION** — chưa gặp dòng nào ở cả hai nhà máy nên chưa kiểm được. Có phải chỉ phát sinh ở kho bảo trì (`t_md_maintenance_stock_adjustment_history`, chưa nạp) và không bao giờ vào `/stock-closing-report`? Tạm thời `doi_chieu_ky` đưa mã này vào danh sách "CHUA ANH XA" nếu gặp, không đoán cột.
+3. **RETURN (D026012) âm** — 101 dòng, tổng −1.203, chỉ trong kỳ 2024-02, cùng một vật tư `TA24653`, không có `operation_no`. Ví dụ: `VNR000089V00223121610027` 2024-02-17 02:02:52 UTC −12 bin 0212; `…610033` 02:03:05 −12; `…610006` 02:03:18 −10 bin 0112; `…610021` 2024-02-28 06:07:51 −12; `…610022` 06:08:01 −12. Kỳ 2024-02 chưa gọi API (hết 4 lượt) — theo `ANH_XA` hiện tại các dòng này **giảm** `exceptGR`. Cần một lượt API kỳ 2024-02 nếu muốn chốt.
+4. **DJVN chưa đối chiếu** (0 lượt MES cho DJVN trong B09c1). `raw_djvn_20261001` có các mã D026001/2/3/5/6/7/8/9/10/11/12/13 (không có D026004, D026014) — áp `ANH_XA` của TMS cần ít nhất 1 lượt API DJVN để xác nhận.
+
 ## 6. Việc cụ thể (đã đưa vào BACKLOG B01–B05)
 
 B01 tải Drive → B02 nạp `mes_raw` (chỉ 34 bảng lõi, lọc nhà máy sống) → B03 `mes_core` 12 bảng → B04 kiểm khớp 20 câu → B05 job đêm. Sau đó G10 (đồ thị từ `dim_org` + `dim_equipment` + `dim_bom` + `dim_partner`), G14 (kỳ đã đóng sổ đọc từ kho).
