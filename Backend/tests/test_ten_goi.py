@@ -1,0 +1,220 @@
+# -*- coding: utf-8 -*-
+"""Kiem thu B07a — ung vien ten goi thuc the (app/dw/ten_goi.py) tren du lieu GIA, khong docker / DB / LLM.
+
+Chay:  python tests/test_ten_goi.py      (tu thu muc Backend)
+"""
+import io
+import os
+import shutil
+import sys
+import tempfile
+import unicodedata
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import ten_goi as tg  # noqa: E402
+
+fails = 0
+
+
+def check(name, cond):
+    global fails
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+EMAIL = "banhang.abc@example.vn"
+
+# ------------------------------------------------------------------ 1. chuoi
+check("khoa bo dau + gop khoang", tg.khoa("  Chuyền   2 ") == "chuyen 2")
+check("khoa NFD = NFC", tg.khoa(unicodedata.normalize("NFD", "Công đoạn")) == tg.khoa("Công đoạn"))
+check("khoa đ", tg.khoa("Đầu") == "dau")
+texts = [tg.khoa(t) for t in ["xem line CA01 hôm qua", "line ca010 thôi", "Chuyen 2 sao roi", "LINE CA01!"]]
+check("dem tron tu", tg.dem_xuat_hien("line CA01", texts) == 2)
+check("dem khong dau", tg.dem_xuat_hien("chuyền 2", texts) == 1)
+check("dem chuoi rong", tg.dem_xuat_hien("", texts) == 0)
+
+# ------------------------------------------------------------------ 2. luat bien the
+v = tg.bien_the_line("CA02", "CASE ASS'Y - B")
+for want in ("chuyền 2", "line 2", "ca02", "line CA02", "line case b", "line case"):
+    check("line CA02 co '%s' (%s)" % (want, v), want in v)
+v = tg.bien_the_line("ASSA", "ASS-Line A")
+check("line ASSA khong co 'chuyen N' (%s)" % v, not any(x.startswith("chuyền ") and x[-1].isdigit() for x in v))
+check("line ASSA co 'line ass a'", "line ass a" in v)
+v = tg.bien_the_may("TMS-012-0001", "ROT01-010", "Laser marking")
+check("may so N (%s)" % v, "máy laser marking số 12" in v and "máy TMS-012-0001" in v)
+v = tg.bien_the_may("1709BL04-054-0001", "Balance 054C", "")
+check("may khong loai -> lay ten (%s)" % v, "máy balance 054c số 54" in v)
+check("may khong so", not any("số" in x for x in tg.bien_the_may("ENV-SERVER-0001", "ENV", "ENV")))
+check("model RA1", "model RA1" in tg.bien_the_model("10101-RA1"))
+check("model ho G5097", "model G5097" in tg.bien_the_model("G5097-HA0-LHD"))
+check("model T66638C chi mot", tg.bien_the_model("T66638C") == ["model T66638C"])
+check("cong doan mot tram", tg.bien_the_cong_doan("0201", ["Laser printer Rotor"])[0] == "công đoạn laser printer rotor")
+check("cong doan nhieu tram -> chi ma", tg.bien_the_cong_doan("1508", ["BAL 1", "BAL 2"]) == ["công đoạn 1508"])
+check("ten ngan NCC", tg.ten_ngan_ncc("CTY TNHH DAECHANG RUBBER VIETNAM") == "daechang rubber vietnam")
+check("ten ngan NCC 2", tg.ten_ngan_ncc("Hitech mould co.,ltd") == "hitech mould")
+check("bien the khong trung", len(tg.bien_the_line("L1", "L1")) == len(set(tg.khoa(x) for x in tg.bien_the_line("L1", "L1"))))
+
+# ------------------------------------------------------------------ 3. loc
+check("ten nguoi", tg.giong_ten_nguoi("Nguyen Van An") and tg.giong_ten_nguoi("Huynh Lai"))
+check("cong ty khong phai ten nguoi", not tg.giong_ten_nguoi("CTY TNHH ABC VIET NAM"))
+check("mot chu khong phai ten nguoi", not tg.giong_ten_nguoi("POSCO"))
+check("co so khong phai ten nguoi", not tg.giong_ten_nguoi("ABC 123"))
+check("cong ty mang ten nguoi", tg.giong_ten_nguoi("CTY CỔ PHẦN NGÔ HAN"))
+check("cong ty ten thuong", not tg.giong_ten_nguoi("CTY TNHH DAECHANG RUBBER VIETNAM"))
+check("nut HR", tg.la_nut_hr({"code": "HR01", "name": "Phòng nhân sự"}))
+check("nut HR ten", tg.la_nut_hr({"code": "T01", "name": "HR Office"}))
+check("ro le HR705 khong phai HR", not tg.la_nut_hr({"code": "SPP-RL", "name": "RƠ LE AC 220V-HR705-4PL"}))
+check("co_email", tg.co_email({"a": "x", "b": "y@z"}) and not tg.co_email({"a": 1}))
+
+
+# ------------------------------------------------------------------ 4. du lieu gia day du
+def fake_nodes():
+    nodes, nid = [], 0
+
+    def add(fac, loai, code, name, freq, **kw):
+        nonlocal nid
+        nid += 1
+        d = {"factory": fac, "loai": loai, "node_id": nid, "code": code, "name": name, "freq": freq}
+        d.update(kw)
+        nodes.append(d)
+        return d
+
+    for fac in tg.FACTORIES:
+        p = "T" if fac == "FAC01" else "D"
+        for i in range(1, 8):
+            add(fac, "line", "%sL%02d" % (p, i), "LINE%s%d ASS'Y - A" % (p, i), 1000 - i)
+            add(fac, "máy", "%sM-%03d-0001" % (p, i), "MC%d" % i, 500 - i, class_name="Press %s%d" % (p, i))
+            add(fac, "model", "1010%d-%sA%d" % (i, p, i), "MODEL %d" % i, 900 - i)
+            add(fac, "vật tư", "%sV%03d" % (p, i), "BEARING %s%d" % (p, i), 800 - i)
+            add(fac, "công đoạn", "%sP%02d" % (p, i), "D0160%02d" % i, 700 - i, ws_names=["Tram %s %d" % (p, i)])
+            add(fac, "NCC", "%sN%02d" % (p, i), "CTY TNHH NHA CUNG CAP %s%d" % (p, i), 600 - i)
+    # ma line KHONG duy nhat (nhu line TMS): hai nut cung ma TL99 -> "line TL99" mo ho, phai ra ca hai node_id
+    a = add("FAC01", "line", "TL99", "ZETA ASS'Y", 5)
+    b = add("FAC01", "line", "TL99", "ZETA ASS'Y", 4)
+    # cung ma o nha may kia: KHONG duoc gop vao nhom mo ho cua FAC01
+    c = add("DJVN1", "line", "TL99", "ZETA ASS'Y", 3)
+    # nut tan suat thap nhung co trong chat -> phai duoc chon, nguon chat
+    low = add("DJVN1", "máy", "DM-999-0001", "MC999", 0, class_name="Rare press")
+    # rac phai bi loc
+    hr = add("FAC01", "line", "HR01", "HR Office", 99999)
+    mail = add("FAC01", "NCC", "MAIL", "ABC Co., Ltd " + EMAIL, 99999)
+    person = add("DJVN1", "NCC", "PERS", "Nguyen Van An", 99999)
+    return nodes, (a, b, c, low, hr, mail, person)
+
+
+nodes, (a, b, c, low, hr, mail, person) = fake_nodes()
+chat = ["sản lượng line TL99 hôm qua", "máy DM-999-0001 dừng mấy lần", "gửi " + EMAIL]
+groups = tg.sinh_ung_vien(nodes, chat, ["chuyền 2 sao rồi?"])
+g99 = [g for g in groups if g["factory"] == "FAC01" and g["loai"] == "line" and g["khoa"] == "line tl99"]
+check("nhom line TL99 FAC01 co 2 nut", len(g99) == 1 and {n["node_id"] for n in g99[0]["nodes"]} == {a["node_id"], b["node_id"]})
+check("TL99 nha may kia tach rieng", all(c["node_id"] not in {n["node_id"] for n in g["nodes"]}
+                                         for g in groups if g["factory"] == "FAC01"))
+check("nguon mo ho", g99 and tg.nguon_cua(g99[0]) == "mo_ho")
+check("khong nhom nao cua nut HR / ten nguoi",
+      not any(n["node_id"] in (hr["node_id"], person["node_id"]) for g in groups for n in g["nodes"]))
+
+rows = tg.chon_dong(groups)
+check("tong 96 dong (%d)" % len(rows), len(rows) == 96)
+check("kiem_dong sach (%s)" % tg.kiem_dong(rows), tg.kiem_dong(rows) == [])
+check("stt lien tuc", [r["stt"] for r in rows] == list(range(1, len(rows) + 1)))
+ids = {(r["nha_may"], r["node_id"]) for r in rows}
+check("mo ho ra du hai nut", ("FAC01", a["node_id"]) in ids and ("FAC01", b["node_id"]) in ids)
+check("mo ho cung ten_goi", {r["nguon"] for r in rows if r["ma"] == "TL99" and r["nha_may"] == "FAC01"
+                             and r["ten_goi"] == "line TL99"} == {"mo_ho"})
+check("nut it dung nhung co trong chat duoc chon",
+      any(r["node_id"] == low["node_id"] and r["nguon"] == "chat" for r in rows))
+check("eval 'chuyen 2' -> nguon eval",
+      any(r["ten_goi"] == "chuyền 2" and r["nguon"] == "eval" for r in rows))
+check("HR khong ra", ("FAC01", hr["node_id"]) not in ids)
+check("ten nguoi khong ra", ("DJVN1", person["node_id"]) not in ids and not any("nguyen van" in tg.khoa(r["ten_goi"])
+                                                                                 for r in rows))
+check("email khong ra", not any(EMAIL in str(v) or "@" in str(v) for r in rows for v in r.values()))
+check("node co email (ten nha cung cap) bi bo", ("FAC01", mail["node_id"]) not in ids)
+check("moi dong co node_id that", all(isinstance(r["node_id"], int) for r in rows))
+for fac in tg.FACTORIES:
+    for loai in tg.LOAI:
+        k = sum(1 for r in rows if r["nha_may"] == fac and r["loai"] == loai)
+        check("o %s/%s >= 5 (%d)" % (fac, loai, k), k >= 5)
+
+# mot nut khong chiem het o: o line FAC01 phai co it nhat 4 nut khac nhau
+check("o line da dang", len({r["node_id"] for r in rows if r["nha_may"] == "FAC01" and r["loai"] == "line"}) >= 4)
+
+# kiem_dong bat loi
+check("kiem_dong bat o thieu", any("o FAC01 / line" in e for e in
+                                   tg.kiem_dong([r for r in rows if not (r["nha_may"] == "FAC01" and r["loai"] == "line")])))
+check("kiem_dong bat tong", any("tong" in e for e in tg.kiem_dong(rows[:50])))
+bad = [dict(r) for r in rows]
+bad[0]["ten_goi"] = "x@y"
+check("kiem_dong bat @", any("@" in e for e in tg.kiem_dong(bad)))
+
+# mo ho qua nua o khong ai noi -> bo; nghe trong chat thi van lay
+big = [{"factory": "FAC01", "loai": "line", "node_id": i, "code": "X%d" % i, "name": "BIG", "freq": 10 - i,
+        "variants": ["line big", "line X%d" % i]} for i in range(6)]
+gs = tg.sinh_ung_vien([dict(n) for n in big], [], [])
+check("mo ho lon khong nghe -> bo", all(g["khoa"] != "line big" for g in tg.chon_o(gs, 8)))
+gs = tg.sinh_ung_vien([dict(n) for n in big], ["line BIG dau"], [])
+check("mo ho lon co trong chat -> lay", any(g["khoa"] == "line big" for g in tg.chon_o(gs, 8)))
+
+# ------------------------------------------------------------------ 5. CSV + nguon doc (tam, tu xoa)
+t = tempfile.mkdtemp(prefix="sun_test_ten_goi_")
+try:
+    p = os.path.join(t, "sub", "ung-vien.csv")
+    tg.ghi_csv(rows, p)
+    raw = open(p, "rb").read()
+    check("BOM", raw.startswith(b"\xef\xbb\xbf"))
+    check("khong @ trong file", b"@" not in raw)
+    back = tg.doc_csv(p)
+    check("cot dung thu tu", list(back[0].keys()) == tg.COLUMNS)
+    check("so dong doc lai", len(back) == len(rows))
+    check("dung_sai / sua_thanh trong", all(r["dung_sai"] == "" and r["sua_thanh"] == "" for r in back))
+    check("tieng Viet giu nguyen", any(r["loai"] == "công đoạn" for r in back))
+    check("kiem_dong tren file doc lai", tg.kiem_dong(back) == [])
+
+    # kiem_db: SQL noi theo (factory, node_type, node_id) va so ma — gia lap _json, khong DB
+    seen = {}
+
+    def fake_json(sql, what):
+        seen["sql"] = sql
+        return [{"x": "FAC01 line 1 TL01 -> TL02"}]
+
+    old = tg._json
+    tg._json = fake_json
+    try:
+        errs = tg.kiem_db(back[:3])
+    finally:
+        tg._json = old
+    s = seen.get("sql", "")
+    check("kiem_db noi factory + node_id", "n.factory = v.f" in s and "n.node_id = v.i" in s and "n.node_type = v.t" in s)
+    check("kiem_db so ma", "IS DISTINCT FROM v.c" in s)
+    check("kiem_db model -> material", "'material'" in s or not any(r["loai"] == "model" for r in back[:3]))
+    check("kiem_db bao loi", errs and errs[0].startswith("khong khop"))
+    check("kiem_db file rong", tg.kiem_db([]) == ["file rong"])
+
+    ev = os.path.join(t, "eval")
+    os.makedirs(ev)
+    with open(os.path.join(ev, "cases_a.yaml"), "w", encoding="utf-8") as f:
+        f.write('cases:\n  - id: A1\n    question: "chuyền 2 sao rồi?"\n    expect:\n      note: "line CA01"\n'
+                "  - question: 'máy TMS-012-0001'\n")
+    q = tg.doc_eval(ev)
+    check("doc_eval chi question (%s)" % q, q == ["chuyền 2 sao rồi?", "máy TMS-012-0001"])
+
+    # doc_chat: lenh gia thay psql — ghi lai SQL nhan duoc, tra JSON
+    sqlf = os.path.join(t, "sql.txt")
+    os.environ[tg.CHAT_EXEC_ENV] = ("sh -c 'cat > \"%s\"; printf \"%%s\" \"[\\\"line CA01\\\", null, \\\"\\\"]\"' x"
+                                    % sqlf)
+    try:
+        msgs = tg.doc_chat()
+    finally:
+        os.environ.pop(tg.CHAT_EXEC_ENV, None)
+    check("doc_chat parse (%s)" % msgs, msgs == ["line CA01"])
+    sql = open(sqlf, encoding="utf-8").read()
+    check("doc_chat chi cot content, role user", "json_agg(content)" in sql and "role = 'user'" in sql)
+    check("doc_chat khong lay nguoi dung", not any(w in sql.lower() for w in ("user_id", "email", "conversation", "name")))
+finally:
+    shutil.rmtree(t)
+
+print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
+sys.exit(1 if fails else 0)
