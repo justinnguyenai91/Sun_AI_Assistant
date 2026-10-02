@@ -17,14 +17,19 @@ Nguon:
     (line, cong doan; may theo tram cua may; model theo ma model, cong so PO theo plan_date), dong loi (line, cong doan, vat tu linh kien), dong
     nhap/xuat (vat tu; NCC chi tinh nhap mua). Day la thuoc do "ma nay hay xuat hien", dung de xep hang.
 
-Chon dong (chon_o): moi o (nha may x loai) SO_DONG_MOI_O dong. Truoc het ten goi co trong chat, roi eval; sau do lan
-luot tung nut theo so_lan_dung, moi vong lay mot bien the cua moi nut (de mot nut khong chiem het o). Ten goi mo ho
-(mot ten khop nhieu nut cung nha may cung loai) thi lay TAT CA nut cua no, nguon = mo_ho; khong vua cho con lai cua o
-thi bo ca ten (khong cat nua chung — chu SP can thay du cac nut ma ten do co the chi); ten mo ho khong ai noi ma
-qua nua o cung bo, de o con cho ten khac.
+Chon dong (chon_o): moi o (nha may x loai) SO_DONG_MOI_O dong (it nut RUNNING hon thi bang so nut, toi thieu O_MIN).
+Truoc het ten goi co trong chat, roi eval — moi nut mot ten; sau do lan luot tung nut (co so_lan_dung > 0 truoc, vat tu
+ten ngan truoc, roi theo so_lan_dung), moi vong moi nut them toi da mot ten (de mot nut khong chiem het o). Model:
+moi nut chi mot ten trong o. Ten goi mo ho (mot ten khop nhieu nut cung nha may cung loai) thi lay TAT CA nut cua no,
+nguon = mo_ho. Do mo ho tinh tren TOAN BO danh muc RUNNING (khong chi TOP_CANDIDATES nut dung nhieu nhat): "lower
+gasket" DJVN co 4 nut RUNNING, 3 nut ngoai top — chi xet top thi ghi nham la ten rieng cua mot nut. Khong vua cho
+con lai cua o thi bo ca ten (khong cat nua chung — chu SP can thay du cac nut ma ten do co the chi); ten mo ho khong
+ai noi ma qua nua o cung bo, de o con cho ten khac.
 
-Loc truoc khi ghi: bo moi dong co "@" o bat ky cot nao, bo nut HR (to chuc nhan su), bo NCC trong giong ten nguoi
-(2-4 chu, khong co dau hieu cong ty) — NCC ca the la ten nguoi that, khong duoc lot ra file chia se.
+Loc truoc khi ghi: bo moi dong co "@" o bat ky cot nao, bo nut HR (to chuc nhan su), bo NCC noi bo (Dongjin), bo NCC
+giong ten nguoi (2-4 chu, khong dau hieu cong ty; ho kinh doanh / DNTN / cua hang; cong ty mang ho Viet) — NCC ca
+the la ten nguoi that, khong duoc lot ra file chia se. O van ban bat dau bang = + - @ tab thi them "'" (Excel khong
+chay nhu cong thuc); doc_csv bo lai tien to do.
 """
 import argparse
 import csv
@@ -47,10 +52,12 @@ COLUMNS = ["stt", "nha_may", "loai", "ten_goi", "ma", "ten_danh_muc", "node_id",
 LOAI = {"line": "line", "máy": "equipment", "model": "material", "vật tư": "material", "công đoạn": "process",
         "NCC": "partner"}
 SO_DONG_MOI_O = 8
-HEARD_PER_NODE = 2
+# Moi nut toi da bao nhieu ten trong mot o (khong co = khong gioi han, van chia vong): "model RA1" va "model 10101-RA1"
+# cung mot nut thi chu SP chi duyet mot lan
+MAX_TEN_MOI_NUT = {"model": 1}
 TONG_MIN, TONG_MAX, O_MIN = 90, 110, 5
 NGAY = 90
-# Ung vien vat tu / NCC: chi top theo tan suat (DJVN 4.395 vat tu RUNNING — doc het chi de bo di)
+# Ung vien (duoc xep vao o) chi la top theo tan suat (DJVN 4.395 vat tu RUNNING); do mo ho van tinh tren toan bo
 TOP_CANDIDATES = 300
 
 EVAL_FILES = ("cases_a.yaml", "cases_b.yaml", "cases_c.yaml")
@@ -76,13 +83,15 @@ def khoa(s) -> str:
     return bo_dau(chuan_hoa(s))
 
 
-def dem_xuat_hien(ten_goi: str, texts: list) -> int:
-    """So cau (da qua khoa()) chua ten_goi tron tu: "line ca01" khong duoc khop "line ca010"."""
+def dem_xuat_hien(ten_goi: str, texts) -> int:
+    """So cau (da qua khoa()) chua ten_goi tron tu: "line ca01" khong duoc khop "line ca010". texts: list cau, hoac
+    dict cau -> so lan (chat lap mot cau hang chuc lan — gop truoc cho nhanh, ket qua nhu nhau)."""
     k = khoa(ten_goi)
     if not k:
         return 0
     pat = re.compile(r"(?<!\w)" + re.escape(k) + r"(?!\w)")
-    return sum(1 for t in texts if pat.search(t))
+    items = texts.items() if isinstance(texts, dict) else ((t, 1) for t in texts)
+    return sum(n for t, n in items if k in t and pat.search(t))
 
 
 def _tu_dau(name: str) -> str:
@@ -142,10 +151,23 @@ def bien_the_model(code: str) -> list:
     return _uniq(out)
 
 
+TU_VAT_TU = 3
+
+
+def ten_ngan_vat_tu(name: str) -> str:
+    """Phan dau ten danh muc truoc quy cach: "S/A HYBRID [IPI90] [600W] ..." -> "s/a hybrid", "CASING ( Black
+    painting)" -> "casing". Xuong goi vat tu bang ten loai, quy cach trong ngoac thi khong ai doc ra."""
+    s = re.split(r"[\[(]", chuan_hoa(name), maxsplit=1)[0]
+    s = re.sub(r"[_,;]+", " ", s)
+    words = s.split()[:TU_VAT_TU]
+    return " ".join(words).strip(" -/.:")
+
+
 def bien_the_vat_tu(code: str, name: str) -> list:
     out = []
-    if name:
-        out.append(chuan_hoa(name))
+    short = ten_ngan_vat_tu(name)
+    if short:
+        out.append(short)
     if code:
         out.append("vật tư " + code)
     return _uniq(out)
@@ -168,8 +190,17 @@ _CONG_TY = re.compile(
     re.I)
 
 
+# Cat khi rut gon ten NCC: chi hinh thuc phap ly. _CONG_TY (nhan dien "co phai cong ty") con co electronics /
+# industry...: cat ca nhung chu do thi "Integrated Micro-Electronics" thanh "integrated micro-".
+_HAU_TO = re.compile(
+    r"(?<![\w-])(c[oô]ng ty|cty|ct|tnhh|mtv|m[oộ]t th[aà]nh vi[eê]n|c[oổ] ph[aầ]n|cp|li[eê]n doanh|co\.?|ltd\.?|"
+    r"limited|pte\.?|inc\.?|gmbh|corp\.?|corporation|jsc|company)(?![\w-])[.,]*", re.I)
+
+
 def ten_ngan_ncc(name: str) -> str:
-    s = _CONG_TY.sub(" ", chuan_hoa(name))
+    # "... | Botevgrad, Bulgaria": sau '|' la dia chi chi nhanh, khong phai ten
+    s = chuan_hoa(name).split("|")[0]
+    s = _HAU_TO.sub(" ", s)
     s = re.sub(r"[(),.]+", " ", s)
     return re.sub(r"\s+", " ", s).strip(" -&")
 
@@ -208,6 +239,11 @@ def giong_ten_nguoi(name: str) -> bool:
     hoac cong ty ma phan ten rieng bat dau bang ho Viet. Bo nham mot so ten cong ty ngan ("SINO STEEL") — chap nhan:
     lot ten nguoi ra file chia se te hon thieu mot NCC."""
     s = chuan_hoa(name)
+    m = _CA_NHAN.match(s)
+    if m:
+        # ho kinh doanh / DNTN / cua hang: phap ly la mot ca nhan — phan con lai la ten nguoi tru khi ro la ten hieu
+        rest = ten_ngan_ncc(s[m.end():]).split()
+        return 1 <= len(rest) <= 4 and all(re.fullmatch(r"[^\W\d_]+", w) for w in rest)
     if not s or re.search(r"\d", s):
         return False
     if _CONG_TY.search(s):
@@ -215,6 +251,16 @@ def giong_ten_nguoi(name: str) -> bool:
         short = khoa(ten_ngan_ncc(s)).split()
         return 2 <= len(short) <= 4 and short[0] in _HO_VIET
     return _hai_bon_chu(s)
+
+
+_CA_NHAN = re.compile(r"(h[oộ] kinh doanh|hkd|dntn|doanh nghi[eệ]p t[uư] nh[aâ]n|c[uử]a h[aà]ng)(?!\w)[\s.:,\-]*")
+# NCC noi bo tap doan: khong phai ten xuong can hoc, chi lam nhieu o NCC
+_NOI_BO_TEN = re.compile(r"dong\s*-?\s*jin")
+_NOI_BO_MA = re.compile(r"^\d*dj", re.I)
+
+
+def la_ncc_noi_bo(node: dict) -> bool:
+    return bool(_NOI_BO_TEN.search(khoa(node.get("name"))) or _NOI_BO_MA.match(str(node.get("code") or "")))
 
 
 _HO_VIET = {"nguyen", "tran", "le", "pham", "hoang", "huynh", "phan", "vu", "vo", "dang", "bui", "do", "ho", "ngo",
@@ -231,27 +277,49 @@ def co_email(row: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------------------------- sinh + chon
-def sinh_ung_vien(nodes: list, chat: list, eval_q: list) -> list:
-    """nodes: dict factory, loai, node_id, code, name, freq, (class_name | ws_names | ten_danh_muc). Tra ve danh sach
-    nhom {factory, loai, ten_goi, khoa, nodes:[...], chat, eval, rank} — mot nhom = mot ten goi trong mot o."""
-    chat_k = [khoa(t) for t in chat]
-    eval_k = [khoa(t) for t in eval_q]
+def bi_loc(n: dict) -> bool:
+    """Nut khong bao gio vao file: HR, co '@' (loc o day, khong chi o chon_dong: nut bi bo SAU khi chon thi o thieu
+    dong), NCC noi bo, NCC giong ten nguoi."""
+    if la_nut_hr(n) or co_email(n):
+        return True
+    return n.get("loai") == "NCC" and (la_ncc_noi_bo(n) or giong_ten_nguoi(n.get("name")))
+
+
+def _gop_cau(texts: list) -> dict:
+    out = {}
+    for t in texts:
+        k = khoa(t)
+        out[k] = out.get(k, 0) + 1
+    return out
+
+
+def sinh_ung_vien(nodes: list, chat: list, eval_q: list, toan_bo: list = None) -> list:
+    """nodes: ung vien (dict factory, loai, node_id, code, name, freq, class_name | ws_names | ten_danh_muc).
+    toan_bo: MOI nut RUNNING cua cac loai do (mac dinh = nodes) — chi de tinh mo ho: nhom cua mot ten gom moi nut
+    trong toan_bo co cung ten, ke ca nut ngoai top. Tra ve nhom {factory, loai, ten_goi, khoa, nodes, chat, eval}
+    cho moi ten cua ung vien."""
+    chat_k, eval_k = _gop_cau(chat), _gop_cau(eval_q)
+    index = {}
+    seen = set()
+    for n in list(nodes) + list(toan_bo or []):
+        key_n = (n["factory"], n["loai"], n["node_id"])
+        if key_n in seen or bi_loc(n):
+            continue
+        seen.add(key_n)
+        n["variants"] = _bien_the(n)
+        for v in n["variants"]:
+            index.setdefault((n["factory"], n["loai"], khoa(v)), []).append(n)
     groups = {}
     for n in nodes:
-        # loc "@" ngay o day (khong chi o chon_dong): nut bi bo sau khi chon thi o thieu dong
-        if la_nut_hr(n) or co_email(n) or (n["loai"] == "NCC" and giong_ten_nguoi(n.get("name"))):
+        if "variants" not in n or bi_loc(n):
             continue
-        n["variants"] = _bien_the(n)
-        for i, v in enumerate(n["variants"]):
-            g = groups.setdefault((n["factory"], n["loai"], khoa(v)),
-                                  {"factory": n["factory"], "loai": n["loai"], "ten_goi": v, "khoa": khoa(v),
-                                   "nodes": []})
-            if all((m["node_id"] != n["node_id"]) for m in g["nodes"]):
-                g["nodes"].append(n)
-    for g in groups.values():
-        g["nodes"].sort(key=lambda m: (-m["freq"], m["node_id"]))
-        g["chat"] = dem_xuat_hien(g["ten_goi"], chat_k)
-        g["eval"] = dem_xuat_hien(g["ten_goi"], eval_k)
+        for v in n["variants"]:
+            key = (n["factory"], n["loai"], khoa(v))
+            if key in groups:
+                continue
+            members = sorted(index[key], key=_thu_tu)
+            groups[key] = {"factory": n["factory"], "loai": n["loai"], "ten_goi": v, "khoa": key[2],
+                           "nodes": members, "chat": dem_xuat_hien(v, chat_k), "eval": dem_xuat_hien(v, eval_k)}
     return list(groups.values())
 
 
@@ -272,6 +340,16 @@ def _bien_the(n: dict) -> list:
     raise ValueError("loai la: %r" % loai)
 
 
+def _ten_dai(n: dict) -> bool:
+    # vat tu ma ten phai cat moi thanh ten goi: chu SP duyet ten ngan san co de hon ten bi cat
+    return n.get("loai") == "vật tư" and khoa(ten_ngan_vat_tu(n.get("name"))) != khoa(n.get("name"))
+
+
+def _thu_tu(n: dict) -> tuple:
+    """Thu tu nut trong o: co dung trong 90 ngay truoc (may TMS phan lon 0 luot), ten ngan truoc, roi theo so lan."""
+    return (n["freq"] <= 0, _ten_dai(n), -n["freq"], n["node_id"])
+
+
 def nguon_cua(g: dict) -> str:
     if len(g["nodes"]) > 1:
         return "mo_ho"
@@ -282,10 +360,10 @@ def nguon_cua(g: dict) -> str:
     return "tan_suat"
 
 
-def chon_o(groups: list, q: int = SO_DONG_MOI_O) -> list:
+def chon_o(groups: list, q: int = SO_DONG_MOI_O, max_per_node: int = None) -> list:
     """Chon nhom cho MOT o, tong so dong (= tong so nut cua cac nhom) toi da q. Tra ve danh sach nhom da chon."""
     picked, used = [], 0
-    taken = set()
+    taken, count = set(), {}
     # Ten mo ho chi nghe tu luat (khong ai noi) toi da nua o: "model G5097" 7 nut / "magnet" 8 nut se chiem tron o,
     # chu SP khong con thay ten nao khac cua loai do
     mo_ho_max = max(2, q // 2)
@@ -297,39 +375,49 @@ def chon_o(groups: list, q: int = SO_DONG_MOI_O) -> list:
             return False
         if size > mo_ho_max and not (g["chat"] or g["eval"]):
             return False
+        ids = [n["node_id"] for n in g["nodes"]]
+        if max_per_node is not None and any(count.get(i, 0) >= max_per_node for i in ids):
+            return False
         taken.add(g["khoa"])
         picked.append(g)
         used += size
+        for i in ids:
+            count[i] = count.get(i, 0) + 1
         return True
 
-    # Ten nghe trong chat/eval truoc, nhung moi nut toi da HEARD_PER_NODE ten: chat lap mot cau 39 lan ("line CA01",
-    # "ca01", "line case" cung la CA01) se lap day o bang mot hai line
+    # Ten nghe trong chat/eval truoc, nhung moi nut mot ten o vong nay: chat lap mot cau 39 lan ("line CA01", "ca01",
+    # "line case" cung la CA01) se lap day o bang mot hai line
+    # Ma tran ("ca01") xep sau ten co tu goi kem ("line CA01"): ma tran khop moi cau co ten kia nen luon dem nhieu hon,
+    # nhung khong cho chu SP biet them gi ve cach goi
     heard = [g for g in groups if g["chat"] or g["eval"]]
-    per_node = {}
-    for g in sorted(heard, key=lambda g: (-g["chat"], -g["eval"], -g["nodes"][0]["freq"], g["khoa"])):
-        ids = [n["node_id"] for n in g["nodes"]]
-        if any(per_node.get(i, 0) >= HEARD_PER_NODE for i in ids):
-            continue
-        if take(g):
-            for i in ids:
-                per_node[i] = per_node.get(i, 0) + 1
+    for g in sorted(heard, key=lambda g: (" " not in g["ten_goi"], -g["chat"], -g["eval"], _thu_tu(g["nodes"][0]),
+                                          g["khoa"])):
+        if not any(count.get(n["node_id"], 0) for n in g["nodes"]):
+            take(g)
     by_key = {g["khoa"]: g for g in groups}
     nodes = {}
     for g in groups:
         for n in g["nodes"]:
-            nodes[(n["node_id"])] = n
-    order = sorted(nodes.values(), key=lambda n: (-n["freq"], n["node_id"]))
-    rnd = 0
-    while used < q and any(rnd < len(n["variants"]) for n in order):
+            nodes[n["node_id"]] = n
+    order = sorted(nodes.values(), key=_thu_tu)
+    # Vong r: chi nut dang co <= r ten moi duoc them mot ten -> moi nut co mot ten truoc khi nut nao co ten thu hai
+    for rnd in range(max([len(n.get("variants") or []) for n in order] + [0]) + 1):
         for n in order:
             if used >= q:
-                break
-            if rnd < len(n["variants"]):
-                g = by_key.get(khoa(n["variants"][rnd]))
-                if g is not None:
-                    take(g)
-        rnd += 1
+                return picked
+            if count.get(n["node_id"], 0) > rnd:
+                continue
+            for v in n.get("variants") or []:
+                g = by_key.get(khoa(v))
+                if g is not None and take(g):
+                    break
     return picked
+
+
+def so_dong_o(cell: list, q: int = SO_DONG_MOI_O) -> int:
+    """It nut hon q (line TMS: 5 RUNNING) thi o bang so nut, toi thieu O_MIN — khong lap ten cua cung nut cho du."""
+    n = len({m["node_id"] for g in cell for m in g["nodes"]})
+    return max(O_MIN, min(q, n))
 
 
 def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
@@ -338,7 +426,7 @@ def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
     for fac in FACTORIES:
         for loai in LOAI:
             cell = [g for g in groups if g["factory"] == fac and g["loai"] == loai]
-            for g in chon_o(cell, q):
+            for g in chon_o(cell, so_dong_o(cell, q), MAX_TEN_MOI_NUT.get(loai)):
                 src = nguon_cua(g)
                 for n in g["nodes"]:
                     r = {"nha_may": fac, "loai": loai, "ten_goi": g["ten_goi"], "ma": n["code"],
@@ -349,6 +437,36 @@ def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
     for i, r in enumerate(rows, 1):
         r["stt"] = i
     return rows
+
+
+def kiem_mo_ho(rows: list, toan_bo: list) -> list:
+    """Kiem SAU khi chon, tren toan bo danh muc RUNNING: moi ten_goi trong file phai co du moi nut cung ten (cung nha
+    may, cung loai), va nguon = mo_ho khi va chi khi co hon mot nut."""
+    index = {}
+    for n in toan_bo:
+        if bi_loc(n):
+            continue
+        for v in n.get("variants") or _bien_the(n):
+            index.setdefault((n["factory"], n["loai"], khoa(v)), set()).add(int(n["node_id"]))
+    file_ids = {}
+    for r in rows:
+        file_ids.setdefault((r["nha_may"], r["loai"], khoa(r["ten_goi"])), []).append(r)
+    errs = []
+    for key, rs in file_ids.items():
+        want = index.get(key, set())
+        got = {int(r["node_id"]) for r in rs}
+        if not want or not got <= want:
+            # ten / nut khong sinh ra tu toan_bo (vd toan_bo rong khi kiem file cu): bao, khong doan
+            errs.append("%s/%s '%s': nut %s khong co trong danh muc RUNNING" % (key[0], key[1], rs[0]["ten_goi"],
+                                                                              sorted(got - want)))
+            continue
+        if got != want:
+            errs.append("%s/%s '%s' thieu nut cung ten: %s" % (key[0], key[1], rs[0]["ten_goi"], sorted(want - got)))
+        mo_ho = len(want) > 1
+        if any((r["nguon"] == "mo_ho") != mo_ho for r in rs):
+            errs.append("%s/%s '%s': %d nut nhung nguon %s" % (key[0], key[1], rs[0]["ten_goi"], len(want),
+                                                             sorted({r["nguon"] for r in rs})))
+    return errs
 
 
 def kiem_dong(rows: list) -> list:
@@ -366,6 +484,21 @@ def kiem_dong(rows: list) -> list:
     return errs
 
 
+# Excel coi o bat dau bang cac ky tu nay la cong thuc (CSV injection). "'" cung duoc boc de doc lai khong mat chu.
+_NGUY_HIEM = ("=", "+", "-", "@", "\t", "\r")
+
+
+def boc_o(v) -> str:
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in _NGUY_HIEM or s[:1] == "'" else s
+
+
+def mo_o(s: str) -> str:
+    if s and s[0] == "'" and len(s) > 1 and (s[1] in _NGUY_HIEM or s[1] == "'"):
+        return s[1:]
+    return s
+
+
 def ghi_csv(rows: list, path: str) -> None:
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
@@ -374,12 +507,13 @@ def ghi_csv(rows: list, path: str) -> None:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         for r in rows:
-            w.writerow({c: r.get(c, "") for c in COLUMNS})
+            w.writerow({c: boc_o(r.get(c, "")) for c in COLUMNS})
 
 
 def doc_csv(path: str) -> list:
+    """Doc lai file ghi_csv: bo tien to "'" chong CSV injection (ma "-RA1" phai so dung voi kg_node)."""
     with open(path, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+        return [{k: mo_o(v) if isinstance(v, str) else v for k, v in r.items()} for r in csv.DictReader(f)]
 
 
 # ----------------------------------------------------------------------------------------------- doc nguon
@@ -462,7 +596,7 @@ def doc_danh_muc() -> list:
                                                                 WHERE factory = {f}) - {ngay}
                            GROUP BY 1) p ON p.id = n.node_id
                 LEFT JOIN (SELECT model_code AS code, count(*) c FROM {scan} GROUP BY 1) s ON s.code = n.code
-                WHERE n.state = 'RUNNING' ORDER BY freq DESC, n.node_id LIMIT {top}""",
+                WHERE n.state = 'RUNNING' ORDER BY freq DESC, n.node_id""",
             "vật tư": """SELECT n.node_id, n.code, n.name, coalesce(mv.c, 0) + coalesce(d.c, 0) AS freq
                 FROM core.kg_node n
                 LEFT JOIN (SELECT material_id AS id, count(*) c FROM {move} GROUP BY 1) mv ON mv.id = n.node_id
@@ -470,16 +604,16 @@ def doc_danh_muc() -> list:
                 WHERE n.factory = {f} AND n.node_type = 'material' AND n.state = 'RUNNING'
                   AND n.node_id NOT IN (SELECT model_material_id FROM core.fact_production_order
                                         WHERE factory = {f} AND model_material_id IS NOT NULL)
-                ORDER BY freq DESC, n.node_id LIMIT {top}""",
+                ORDER BY freq DESC, n.node_id""",
             "NCC": """SELECT n.node_id, n.code, n.name, coalesce(mv.c, 0) AS freq
                 FROM core.kg_node n
                 LEFT JOIN (SELECT partner_id AS id, count(*) c FROM {move} AND move_type = 'purchase' GROUP BY 1) mv
                        ON mv.id = n.node_id
                 WHERE n.factory = {f} AND n.node_type = 'partner' AND n.state = 'RUNNING'
-                ORDER BY freq DESC, n.node_id LIMIT {top}""",
+                ORDER BY freq DESC, n.node_id""",
         }
         for loai, sql in q.items():
-            rows = _json(sql.format(f=f, scan=scan, defect=defect, move=move, top=TOP_CANDIDATES, ngay=NGAY),
+            rows = _json(sql.format(f=f, scan=scan, defect=defect, move=move, ngay=NGAY),
                          "danh muc %s %s" % (fac, loai))
             for r in rows:
                 r.update(factory=fac, loai=loai, node_id=int(r["node_id"]), freq=int(r["freq"] or 0))
@@ -492,8 +626,18 @@ def doc_danh_muc() -> list:
                 if loai == "máy" and r.get("class_name"):
                     r["ten_danh_muc"] = "%s (%s)" % (r.get("name") or "", r["class_name"])
                 nodes.append(r)
-            log.info("%s %s: %d nut", fac, loai, len(rows))
+            log.info("%s %s: %d nut RUNNING", fac, loai, len(rows))
     return nodes
+
+
+def ung_vien(toan_bo: list, top: int = TOP_CANDIDATES) -> list:
+    """Top `top` nut theo so_lan_dung moi (nha may, loai) — chi nhung nut nay duoc xep vao o."""
+    out = []
+    for fac in FACTORIES:
+        for loai in LOAI:
+            cell = [n for n in toan_bo if n["factory"] == fac and n["loai"] == loai]
+            out += sorted(cell, key=lambda n: (-n["freq"], n["node_id"]))[:top]
+    return out
 
 
 def kiem_db(rows: list) -> list:
@@ -520,8 +664,9 @@ def main(argv=None) -> int:
         eval_q = doc_eval(os.path.join(here, "..", "..", "tests", "eval"))
         chat = doc_chat()
         log.info("eval %d cau, chat %d tin nhan nguoi dung", len(eval_q), len(chat))
-        rows = chon_dong(sinh_ung_vien(doc_danh_muc(), chat, eval_q))
-        errs = kiem_dong(rows)
+        toan_bo = doc_danh_muc()
+        rows = chon_dong(sinh_ung_vien(ung_vien(toan_bo), chat, eval_q, toan_bo))
+        errs = kiem_dong(rows) + kiem_mo_ho(rows, toan_bo)
         if errs:
             for e in errs:
                 log.error(e)
@@ -531,8 +676,10 @@ def main(argv=None) -> int:
         path = a.xuat
     else:
         path = a.kiem
+        toan_bo = doc_danh_muc()
     rows = doc_csv(path)
-    errs = kiem_dong(rows) + kiem_db(rows)
+    # doc lai tu file (qua boc/mo CSV) va kiem mo ho lan nua tren toan bo danh muc, doc lap voi buoc chon
+    errs = kiem_dong(rows) + kiem_mo_ho(rows, toan_bo) + kiem_db(rows)
     for e in errs:
         log.error(e)
     log.info("kiem %s: %d dong, %d loi", path, len(rows), len(errs))

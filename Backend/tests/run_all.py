@@ -307,6 +307,7 @@ UNIT = [
      ["tests/test_tester_b05f_v2.py"], ""),
     # <1 s, Python thuan (du lieu gia, khong DB)
     ("Ứng viên tên gọi thực thể (B07a)", ["tests/test_ten_goi.py"], ""),
+    ("Ứng viên tên gọi thực thể — kiểm thử độc lập (B07a)", ["tests/test_ten_goi_tester.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

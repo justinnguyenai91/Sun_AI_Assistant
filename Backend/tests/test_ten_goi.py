@@ -84,7 +84,7 @@ def fake_nodes():
 
     for fac in tg.FACTORIES:
         p = "T" if fac == "FAC01" else "D"
-        for i in range(1, 8):
+        for i in range(1, 9):
             add(fac, "line", "%sL%02d" % (p, i), "LINE%s%d ASS'Y - A" % (p, i), 1000 - i)
             add(fac, "máy", "%sM-%03d-0001" % (p, i), "MC%d" % i, 500 - i, class_name="Press %s%d" % (p, i))
             add(fac, "model", "1010%d-%sA%d" % (i, p, i), "MODEL %d" % i, 900 - i)
@@ -157,6 +157,79 @@ gs = tg.sinh_ung_vien([dict(n) for n in big], [], [])
 check("mo ho lon khong nghe -> bo", all(g["khoa"] != "line big" for g in tg.chon_o(gs, 8)))
 gs = tg.sinh_ung_vien([dict(n) for n in big], ["line BIG dau"], [])
 check("mo ho lon co trong chat -> lay", any(g["khoa"] == "line big" for g in tg.chon_o(gs, 8)))
+
+# model: moi nut mot ten trong o
+for fac in tg.FACTORIES:
+    mids = [r["node_id"] for r in rows if r["nha_may"] == fac and r["loai"] == "model"]
+    check("model %s khong lap nut (%s)" % (fac, mids), len(mids) == len(set(mids)))
+
+# ------------------------------------------------------------------ 4b. vong 2: mo ho tren TOAN BO danh muc
+def vt(i, name, freq):
+    return {"factory": "DJVN1", "loai": "vật tư", "node_id": i, "code": "G%d-F03" % i, "name": name, "freq": freq}
+
+
+cand = [vt(1, "LOWER GASKET", 100), vt(2, "UPPER CASE", 90)]
+full = [vt(1, "LOWER GASKET", 100), vt(2, "UPPER CASE", 90), vt(3, "LOWER GASKET ", 0), vt(4, "lower gasket", 0)]
+gs = tg.sinh_ung_vien(cand, [], [], full)
+glg = [g for g in gs if g["khoa"] == "lower gasket"]
+check("lower gasket gom ca nut ngoai top", glg and {n["node_id"] for n in glg[0]["nodes"]} == {1, 3, 4})
+check("lower gasket mo_ho", glg and tg.nguon_cua(glg[0]) == "mo_ho")
+check("chi sinh nhom cho ung vien", not any(g["khoa"] == "vat tu g3-f03" for g in gs))
+picked = tg.chon_o(gs, 8)
+ids_lg = [n["node_id"] for g in picked if g["khoa"] == "lower gasket" for n in g["nodes"]]
+check("chon mo ho thi xuat du 3 nut", sorted(ids_lg) == [1, 3, 4])
+rr = [{"nha_may": "DJVN1", "loai": "vật tư", "ten_goi": g["ten_goi"], "node_id": n["node_id"],
+       "nguon": tg.nguon_cua(g)} for g in picked for n in g["nodes"]]
+check("kiem_mo_ho sach", tg.kiem_mo_ho(rr, full) == [])
+check("kiem_mo_ho bat thieu nut", any("thieu" in e for e in tg.kiem_mo_ho([r for r in rr if r["node_id"] != 4], full)))
+bad = [dict(r, nguon="tan_suat") if r["node_id"] == 1 and r["ten_goi"] == "lower gasket" else r for r in rr]
+check("kiem_mo_ho bat nguon sai", any("nguon" in e for e in tg.kiem_mo_ho(bad, full)))
+# lo ra ban vong 1: chi xet ung vien -> 1 nut, tan_suat; kiem tren toan bo phai bat
+v1 = [{"nha_may": "DJVN1", "loai": "vật tư", "ten_goi": "lower gasket", "node_id": 1, "nguon": "tan_suat"}]
+check("kiem_mo_ho bat loi vong 1", tg.kiem_mo_ho(v1, full) != [])
+check("kiem_mo_ho nut la", any("khong co" in e for e in tg.kiem_mo_ho([dict(v1[0], node_id=99)], full)))
+
+# vat tu: ten ngan
+check("vt cat quy cach", tg.ten_ngan_vat_tu("S/A HYBRID [IPI90] [600W] (P42QR NISSAN) M2") == "s/a hybrid")
+check("vt ngoac tron", tg.ten_ngan_vat_tu("CASING ( Black painting)") == "casing")
+check("vt toi da 3 chu", tg.ten_ngan_vat_tu("CONDENSER MPFC Blue 1.0?") == "condenser mpfc blue")
+check("vt gach duoi", tg.ten_ngan_vat_tu("S/A BRACKET_STEEL SHAFT") == "s/a bracket steel")
+check("vt bien the", tg.bien_the_vat_tu("G5591-F03", "LOWER GASKET") == ["lower gasket", "vật tư G5591-F03"])
+check("vt ten ngan xep truoc", tg._thu_tu(vt(5, "LOWER GASKET", 10)) < tg._thu_tu(vt(6, "WIRE HARNESS [NISSAN]", 999)))
+check("co dung xep truoc khong dung", tg._thu_tu(dict(vt(7, "A", 1), loai="máy")) < tg._thu_tu(dict(vt(8, "A", 0),
+                                                                                                    loai="máy")))
+
+# NCC: noi bo + cat hau to
+for name, code in (("DONGJIN VIETNAM JSC", "1DJV"), ("Dong Jin Electric & Machinery Co., Ltd", "DJEM"),
+                   ("DJVN-TEMP", "DJVN"), ("DONG JIN MOTOR INDUSTRY CO.,LTD", "DJMS")):
+    check("noi bo: %s" % name, tg.la_ncc_noi_bo({"name": name, "code": code}))
+check("POSCO khong noi bo", not tg.la_ncc_noi_bo({"name": "POSCO", "code": "POSC"}))
+check("ten ngan IMI (%s)" % tg.ten_ngan_ncc("Integrated Micro-Electronics Inc. (IMI) | Botevgrad, Bulgaria"),
+      tg.ten_ngan_ncc("Integrated Micro-Electronics Inc. (IMI) | Botevgrad, Bulgaria") == "integrated micro-electronics imi")
+check("ten ngan box-pak", tg.ten_ngan_ncc("CTY TNHH BOX-PAK VN") == "box-pak vn")
+check("ho kinh doanh", tg.giong_ten_nguoi("HỘ KINH DOANH TRẦN NGỌC QUÝ") and tg.giong_ten_nguoi("Cửa hàng Lan"))
+check("ncc noi bo khong ra", not any(tg.la_ncc_noi_bo({"name": r["ten_danh_muc"], "code": r["ma"]})
+                                     for r in tg.chon_dong(tg.sinh_ung_vien(
+                                         [{"factory": "FAC01", "loai": "NCC", "node_id": 1, "code": "1DJV",
+                                           "name": "DONGJIN VIETNAM JSC", "freq": 9}], [], []))))
+
+# o it nut: 5 line -> 5 dong, moi line mot lan, du chat nhac mot line nhieu ten
+five = [{"factory": "FAC01", "loai": "line", "node_id": i, "code": "%s01" % c, "name": "%s ASS'Y - A" % c,
+         "freq": 100 - i} for i, c in enumerate(["SA", "RA", "CA", "MO", "BA"], 1)]
+gs = tg.sinh_ung_vien(five, ["line CA01", "line CA01 nhe", "ca01", "line case"], [])
+cell = [g for g in gs if g["factory"] == "FAC01" and g["loai"] == "line"]
+check("so_dong_o = so nut", tg.so_dong_o(cell) == 5)
+pk = tg.chon_o(cell, tg.so_dong_o(cell))
+pid = [n["node_id"] for g in pk for n in g["nodes"]]
+check("5 line moi line mot lan (%s)" % pid, sorted(pid) == [1, 2, 3, 4, 5])
+check("ten co tu goi truoc ma tran", any(g["ten_goi"] == "line CA01" for g in pk)
+      and not any(g["ten_goi"] == "ca01" for g in pk))
+check("so_dong_o toi thieu O_MIN", tg.so_dong_o(cell[:1]) == tg.O_MIN)
+
+# boc / mo o CSV
+for s in ("-RA1", "=1+1", "'abc", "''=x", "@x", "\tx", "binh thuong", ""):
+    check("boc/mo khu nhau %r" % s, tg.mo_o(tg.boc_o(s)) == s)
+check("boc o nguy hiem", tg.boc_o("-RA1") == "'-RA1" and tg.boc_o(5) == "5")
 
 # ------------------------------------------------------------------ 5. CSV + nguon doc (tam, tu xoa)
 t = tempfile.mkdtemp(prefix="sun_test_ten_goi_")
