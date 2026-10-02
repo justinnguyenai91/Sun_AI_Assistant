@@ -471,7 +471,7 @@ for _ten, _sua, _muon in (
                     g.dat("B6-TRA-LOI", ["chi_so"], "SX-01")], ["B6-TRA-LOI"]),
         ("B2 du, B6 du -> thieu []",
          lambda g: [g.dat("B1-CAU-CAN", ["SX-01"]), g.dat("B2-TOP3", ["SX-01"]),
-                    g.dat("B6-TRA-LOI", ["chi_so", "link_mes"], "SX-01")], []),
+                    g.dat("B6-TRA-LOI", ["nguyen_nhan", "link_mes"], "SX-01")], []),
         ("B6 cua muc cu ngoai top (du lieu la) khong bu cho muc thieu",
          lambda g: [g.dat("B1-CAU-CAN", ["SX-01", "SX-02"]), g.dat("B2-TOP3", ["SX-02"]),
                     g.dat("B6-TRA-LOI", ["chi_so"], "SX-01")], ["B6-TRA-LOI"]),
@@ -569,7 +569,7 @@ try:
     _tl(_ca, _g, "B1-CAU-CAN", ["SX-01", "SX-02", "SX-03", "SX-04"])
     check("B50c B1 co 4, B2 2 muc -> 422", _tl(_ca, _g, "B2-TOP3", ["SX-01", "SX-02"]).status_code == 422)
     check("B50c B1 co 4, B2 3 muc -> 200", _tl(_ca, _g, "B2-TOP3", ["SX-03", "SX-01", "SX-02"]).status_code == 200)
-    check("B50c B6 muc trong top -> 200", _tl(_ca, _g, "B6-TRA-LOI", ["chi_so", "bieu_do"], "SX-03").status_code == 200)
+    check("B50c B6 muc trong top -> 200", _tl(_ca, _g, "B6-TRA-LOI", ["nguyen_nhan", "bieu_do"], "SX-03").status_code == 200)
     check("B50c B6 muc ngoai top -> 422", _tl(_ca, _g, "B6-TRA-LOI", ["chi_so"], "SX-04").status_code == 422)
     _tl(_ca, _g, "B1-CAU-CAN", ["SX-02", "SX-03"])
     check("B50c B1 bo SX-01 -> xoa day chuyen B2 + B6 (B6 la multi lap)", ("B2-TOP3", "") not in _g.ans
@@ -857,8 +857,10 @@ def _docker_cases(conn, dsn):
     check("B6 item rong -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"]).status_code == 422)
     check("B6 item ngoai top -> 422", tl(tp, "B6-TRA-LOI", ["chi_so"], item="SX-04").status_code == 422)
     for it_ in ("SX-01", "SX-02", "SX-03"):
-        check("B6 %s -> 200" % it_, tl(tp, "B6-TRA-LOI", ["chi_so", "link_mes"], item=it_).status_code == 200)
-    check("B6 luu JSON, value_num NULL", dong(tp, "B6-TRA-LOI", "SX-01") == [(None, '["chi_so","link_mes"]')])
+        check("B6 %s -> 200" % it_, tl(tp, "B6-TRA-LOI", ["nguyen_nhan", "link_mes"], item=it_).status_code == 200)
+    check("B6 'Chi con so' kem lua chon khac -> 422 (exclusive, reviewer B50c)",
+          tl(tp, "B6-TRA-LOI", ["chi_so", "bieu_do"], item="SX-01").status_code == 422)
+    check("B6 luu JSON, value_num NULL", dong(tp, "B6-TRA-LOI", "SX-01") == [(None, '["nguyen_nhan","link_mes"]')])
     check("B6 doi dang tra loi -> ghi de", tl(tp, "B6-TRA-LOI", ["de_xuat"], item="SX-03").status_code == 200
           and dong(tp, "B6-TRA-LOI", "SX-03") == [(None, '["de_xuat"]')])
     # doi top: bo SX-01 -> o B6 cua SX-01 bi xoa, SX-02/SX-03 giu
