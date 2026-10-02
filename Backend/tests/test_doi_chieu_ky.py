@@ -335,6 +335,15 @@ try:
     # Thang sai dang: kiem truoc config / Budget -> 0 luot MES, ma 2
     check("thang_sai", dk.thang_sai(["2026-08", "2026-8", "08/2026", "2026-13", "2026-00", "2026-08 ", "2026-08\n", None])
           == ["2026-8", "08/2026", "2026-13", "2026-00", "2026-08 ", "2026-08\n", None])
+    check("chu so Unicode bi chan", dk.thang_sai(["２０２６-08", "٢٠٢٦-08", "2026-０８"]) == ["２０２６-08", "٢٠٢٦-08",
+                                                                                         "2026-０８"])
+    check("nam ngoai 2000-2099 bi chan, bien 2000/2099 nhan", dk.thang_sai(
+        ["0000-01", "1999-12", "2100-01", "9999-12", "2000-01", "2099-12", "2024-07"]) == ["0000-01", "1999-12",
+                                                                                         "2100-01", "9999-12"])
+    goi[:] = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as cl:
+        d4, used4, _ = dk.chup(["0000-01"], out=out.append, client=cl, env=ENV, goc=t)
+    check("chup nam 0000 -> 0 luot MES", not goi and used4 == 0 and d4 is None)
     goi[:] = []
     out = []
     with httpx.Client(transport=httpx.MockTransport(handler)) as cl:

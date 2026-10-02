@@ -75,7 +75,9 @@ TRAN_MES = 4
 QUERY_TIMEOUT = 300
 EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
 # Thang ky dang MES ghi (YYYY-MM). '2026-8' / '08/2026' MES van tra 200 rong -> ton luot ma chac chan KhongDoiChieu
-THANG_RX = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# [0-9] chu khong \d: \d khop ca chu so Unicode ('２０２６', '٢٠٢٦') -> lot qua kiem, ton luot MES. Nam 2000-2099: ngoai
+# khoang (vd '0000-01') chac chan ky rong ma van ton luot (dieu phoi chot 02/10)
+THANG_RX = re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
 
 
 def thang_sai(thangs) -> list:

@@ -542,6 +542,93 @@ finally:
     shutil.rmtree(t3, ignore_errors=True)
 
 
+
+# ============================================================================ D (B09c1b): pha kiem dang thang
+t4 = tempfile.mkdtemp(prefix="test_b09c1_tester_v4.")
+try:
+    import httpx
+    from app.dw import chup_api
+    goi4 = []
+
+    def mes_gia4(req):
+        goi4.append(str(req.url))
+        return httpx.Response(200, json={"data": []})
+
+    env4 = {"MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-gia:9", "DJVN": "http://mes-gia-dj:9"}),
+            "EXTERNAL_API_TOKEN": "tok"}
+
+    def chup_dem(thangs):
+        goi4[:] = []
+        with httpx.Client(transport=httpx.MockTransport(mes_gia4)) as cl:
+            kq = thu(lambda: dk.chup(thangs, client=cl, env=env4, goc=t4, out=lambda s: None))
+        return len(goi4), kq
+
+    # D1 cac dang sai: khoang trang, full-width, ngay day du, gach ngang khac, chu so Unicode khac ASCII
+    for ten, th in [("khoang trang cuoi", "2026-08 "), ("khoang trang dau", " 2026-08"), ("\\r cuoi", "2026-08\r"),
+                    ("full-width ca chuoi", "２０２６-０８"),
+                    ("full-width nam, thang ASCII", "２０２６-08"),
+                    ("chu so A-rap nam", "٢٠٢٦-08"),
+                    ("chu so Devanagari nam", "२०२६-08"),
+                    ("ngay day du", "2026-08-01"), ("en dash", "2026–08"), ("chuoi rong", "")]:
+        so, kq = chup_dem([th])
+        check("D1 chup %s %r -> 0 luot MES, d None" % (ten, th), so == 0 and kq[0] == "ok" and kq[1][0] is None,
+              (so, kq))
+
+    # D2 chuoi thay vi list: lap theo ky tu -> phai bi chan, khong goi MES
+    so, kq = chup_dem("2026-08")
+    check("D2 chup('2026-08') (chuoi, khong phai list) -> 0 luot", so == 0, (so, kq))
+
+    # D3 nam 0000 / thang ranh gioi: ghi nhan hanh vi (0000-01 khong co ky that; 2026-12/2027-01 phai qua)
+    so, kq = chup_dem(["2026-12", "2027-01"])
+    check("D3 ranh gioi 2026-12 + 2027-01 dung dang -> 2 luot", so == 2, (so, kq))
+    so, kq = chup_dem(["2026-08", "2026-8"])
+    check("D3b mot thang sai trong danh sach -> 0 luot (khong goi thang dung truoc)", so == 0, (so, kq))
+
+    # D4 main: thang sai + --env-mes khong ton tai -> ma 2, chup/httpx khong duoc goi
+    goc_chup, goc_client, goc_raw, goc_doc = dk.chup, httpx.Client, dk.raw_db, dk.doc_api
+    bi_goi = []
+
+    def ghi_goi(ten):
+        def f(*a, **k):
+            bi_goi.append(ten)
+            raise RuntimeError("khong duoc goi " + ten)
+        return f
+
+    dk.chup, httpx.Client, dk.raw_db, dk.doc_api = ghi_goi("chup"), ghi_goi("httpx"), ghi_goi("raw_db"), ghi_goi("doc_api")
+    try:
+        def main_kq(argv):
+            bi_goi[:] = []
+            buf = io.StringIO()
+            goc_out, sys.stdout = sys.stdout, buf
+            try:
+                rc = thu(lambda: dk.main(argv))
+            finally:
+                sys.stdout = goc_out
+            return rc, list(bi_goi), buf.getvalue()
+
+        khong_env = os.path.join(t4, "khong_co.env")
+        for argv in (["--chup", "2026-08 ", "--env-mes", khong_env],
+                     ["--env-mes", khong_env, "--chup", "2026-08-01"],
+                     ["--chup", "0000-1", "--env-mes", khong_env, "--nha-may", "DJVN"],
+                     ["--chup", "2026-08", "--thang", "2026-8", "--env-mes", khong_env],
+                     ["--thang", "２０２６-08", "--snap", t4],
+                     ["--thang", "٢٠٢٦-08", "--chup", "2026-08", "--env-mes", khong_env]):
+            rc, g, txt = main_kq(argv)
+            check("D4 main %r -> ma 2, khong goi chup/MES/DB" % (argv,), rc == ("ok", dk.EXIT_CANT) and not g,
+                  (rc, g, txt[-200:]))
+
+        # D5 run() truc tiep: khong duoc cham doc_api / raw_db khi thang sai
+        for th in ("2026-08 ", "2026-08-01", None, 202608, "２０２６-08", "٢٠٢٦-08"):
+            bi_goi[:] = []
+            o = []
+            rc = thu(lambda: dk.run(th, [t4], out=o.append))
+            check("D5 run(%r) -> ma 2, khong doc snapshot/DB" % (th,), rc == ("ok", dk.EXIT_CANT) and not bi_goi,
+                  (rc, bi_goi, o[-1:]))
+    finally:
+        dk.chup, httpx.Client, dk.raw_db, dk.doc_api = goc_chup, goc_client, goc_raw, goc_doc
+finally:
+    shutil.rmtree(t4, ignore_errors=True)
+
 # Dong ket theo mau run_all doc duoc ("DAT|HONG — n loi"); "a/b dung" khong khop regex nao
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)
