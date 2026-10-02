@@ -29,6 +29,7 @@ import gzip
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,14 @@ TEN_MA = {"D026001": "NORMAL G/R", "D026002": "NORMAL G/I", "D026003": "SPLIT", 
 TRAN_MES = 4
 QUERY_TIMEOUT = 300
 EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
+# Thang ky dang MES ghi (YYYY-MM). '2026-8' / '08/2026' MES van tra 200 rong -> ton luot ma chac chan KhongDoiChieu
+THANG_RX = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def thang_sai(thangs) -> list:
+    """Cac thang khong dung dang YYYY-MM (giu thu tu) — kiem TRUOC moi buoc ton luot MES / hoi DB."""
+    # fullmatch: '$' cua match() van nhan '2026-08\n'
+    return [t for t in thangs if not isinstance(t, str) or not THANG_RX.fullmatch(t)]
 
 
 class KhongDoiChieu(Exception):
@@ -400,6 +409,11 @@ def doc_kho(folder: str, thang: str, raw: str):
 def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, goc=None, folder="TMS"):
     """Chup /stock-closing-report tung thang vao MOT thu muc mkdtemp moi, chung mot Budget(<= TRAN_MES). Tra
     (thu muc, so luot da dung, loi hoac ''). Khong xoa gi: thu muc giu de doi chieu lai khong ton them luot."""
+    sai = thang_sai(thangs)
+    if sai:
+        # Truoc config / Budget / mkdtemp: thang sai dang khong duoc ton luot MES nao
+        out("thang sai dang (can YYYY-MM): %s — khong goi MES" % ", ".join(repr(t) for t in sai))
+        return None, 0, "thang sai dang (can YYYY-MM): %s" % ", ".join(repr(t) for t in sai)
     from app.dw import chup_api, job_dem
     import httpx
     if env is None:
@@ -477,6 +491,9 @@ def bao_cao(thang, api, kho, ngoai, cham, dong, out=print, bo_deleted=True):
 
 
 def run(thang, snaps, raw=None, folder="TMS", out=print, bo_deleted=True, chi_tiet=True) -> int:
+    if thang_sai([thang]):
+        out("KET QUA: KHONG DOI CHIEU — thang sai dang (can YYYY-MM): %r" % (thang,))
+        return EXIT_CANT
     try:
         rows, nguon = doc_api(snaps, thang, ca.FOLDERS[folder])
         out("API: %s" % nguon)
@@ -522,6 +539,11 @@ def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     snaps, thangs = list(a.snap), list(a.thang)
+    sai = thang_sai(list(a.chup) + thangs)
+    if sai:
+        print("KET QUA: KHONG DOI CHIEU — thang sai dang (can YYYY-MM): %s — khong goi MES, khong hoi DB"
+              % ", ".join(repr(t) for t in sai))
+        return EXIT_CANT
     if a.chup:
         d, used, loi = chup(a.chup, env_mes=a.env_mes, folder=a.nha_may)
         print("MES: %d luot, thu muc %s%s" % (used, d, (" — " + loi) if loi else ""))

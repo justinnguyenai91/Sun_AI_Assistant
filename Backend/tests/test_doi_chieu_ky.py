@@ -331,6 +331,25 @@ try:
     check("in moi luot goi", sum(1 for s in out if s.startswith("luot MES")) == 4)
     d2, used2, loi2 = dk.chup(["2026-07"], out=out.append, env={}, goc=t)
     check("thieu cau hinh -> 0 luot, khong tao thu muc", d2 is None and used2 == 0 and "thieu cau hinh" in loi2)
+
+    # Thang sai dang: kiem truoc config / Budget -> 0 luot MES, ma 2
+    check("thang_sai", dk.thang_sai(["2026-08", "2026-8", "08/2026", "2026-13", "2026-00", "2026-08 ", "2026-08\n", None])
+          == ["2026-8", "08/2026", "2026-13", "2026-00", "2026-08 ", "2026-08\n", None])
+    goi[:] = []
+    out = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as cl:
+        d3, used3, loi3 = dk.chup(["2026-07", "2026-8"], out=out.append, client=cl, env=ENV, goc=t)
+    check("chup co thang sai -> 0 luot, khong mkdtemp", not goi and used3 == 0 and d3 is None and "'2026-8'" in loi3)
+    out = []
+    check("run thang sai -> ma 2", dk.run("08/2026", [t], out=out.append) == dk.EXIT_CANT
+          and "08/2026" in out[-1])
+    buf = io.StringIO()
+    goc_out, sys.stdout = sys.stdout, buf
+    try:
+        rc_main = dk.main(["--chup", "2026-8", "--env-mes", os.path.join(t, "khong_co.env")])
+    finally:
+        sys.stdout = goc_out
+    check("main --chup thang sai -> ma 2, in thang sai", rc_main == dk.EXIT_CANT and "'2026-8'" in buf.getvalue())
 finally:
     shutil.rmtree(t, ignore_errors=True)
 
