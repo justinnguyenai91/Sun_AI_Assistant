@@ -1573,6 +1573,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _tg and _tg.get("filters"):
             planner_request["_ten_goi"] = dict(_tg["filters"])
             logger.info("[TenGoi] %s", _tg["filters"])
+        if _tg and _tg.get("ghi_chu"):
+            # hai ten cung khoa khong loc duoc / cau bi cat 500 ky tu: noi ra cung dong canh bao du lieu
+            from app.adapters import data_notes as _dn_tg
+
+            for _vi_n, _en_n in _tg["ghi_chu"]:
+                _dn_tg.mark_note(_vi_n, _en_n)
+            logger.info("[TenGoi] ghi chu: %s", [g[0] for g in _tg["ghi_chu"]])
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}):

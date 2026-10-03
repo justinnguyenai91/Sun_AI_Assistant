@@ -336,9 +336,36 @@ r = tim(q2, "TMS", chon="10106-C04")
 check("chuoi don (FE cu) = danh sach mot ma", len(r["mo_ho"]) == 5)
 q3 = "so sánh sản lượng CAS01-110 và STA01-040 tháng 8/2026"
 r = tim(q3, "TMS", chon=["TMS-029-0001", "TMS-020-0001"])
-check("hai may mo ho: du hai ma -> het hoi (%s)" % r, not r["mo_ho"] and r["filters"] == {
-    "equipmentCode": "TMS-029-0001"})
-check("hai may cung khoa: ma dau giu (setdefault)", r["filters"]["equipmentCode"] == "TMS-029-0001")
+# vong 4: hai ma cung khoa -> KHONG loc khoa do (truoc la setdefault giu ma dau = so cua mot may) + ghi chu
+check("hai may mo ho: du hai ma -> het hoi, khong loc may (%s)" % r, not r["mo_ho"] and r["filters"] == {})
+check("hai may mo ho: ghi chu ca hai ma", len(r.get("ghi_chu") or []) == 1
+      and "TMS-029-0001, TMS-020-0001" in r["ghi_chu"][0][0] and "toàn nhà máy FAC01" in r["ghi_chu"][0][0])
+for q, khoa, ma, ten in [
+        ("so sánh sản lượng STA01-010 và máy magnet bonding số 16 tháng 8/2026", "equipmentCode",
+         "TMS-013-0001, TMS-016-0001", "2 máy"),
+        ("so sánh nhập kho ncc balakan và ncc moretto tháng 8/2026", "partnerCode", "BALA, MRTO", "2 nhà cung cấp"),
+        ("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "lineCode", "RA01, SA01", "2 line")]:
+    r = tim(q, "TMS")
+    g = r.get("ghi_chu") or []
+    check("hai ten cung khoa '%s': khong loc %s (%s)" % (q, khoa, r), khoa not in r["filters"] and not r["mo_ho"])
+    check("hai ten cung khoa '%s': ghi chu '%s (%s)' (%s)" % (q, ten, ma, g), len(g) == 1
+          and ("Câu có %s (%s)" % (ten, ma)) in g[0][0] and "chưa tách được" in g[0][0] and g[0][1])
+r = tim("nhập kho ncc balakan và ncc moretto line rotor a tháng 8/2026", "TMS")
+check("hai NCC + mot line: van loc line, pham vi la line (%s)" % r, r["filters"] == {"lineCode": "RA01"}
+      and "toàn line RA01" in r["ghi_chu"][0][0])
+r = tim("so sánh line rotor a và line rotor a tháng 8/2026", "TMS")
+check("cung mot ten hai lan -> mot ma, khong ghi chu", r == {"filters": {"lineCode": "RA01"}, "mo_ho": []})
+check("cau binh thuong khong co khoa ghi_chu", "ghi_chu" not in tim("line rotor a", "TMS"))
+r = tim("so sánh line rotor a và main box tháng 8/2026", "TMS")
+check("con mo ho -> chi hoi, khong ghi chu", len(r["mo_ho"]) == 5 and "ghi_chu" not in r)
+# cau bi cat 500 ky tu
+r = tim("sản lượng " + "x " * 300 + "line rotor a", "TMS")
+check("ten sau 500 ky tu -> ghi chu cau dai (%s)" % r, any("500 ký tự đầu" in g[0] for g in r.get("ghi_chu") or []))
+_app = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
+_i = _app.find('_tg.get("ghi_chu")')
+check("app.py dua ghi_chu ten goi vao data_notes.mark_note", _i > 0 and "mark_note(" in _app[_i:_i + 400])
+r = tim("sản lượng line rotor a " + "x " * 300, "TMS")
+check("cau dai khong co ten o phan cat -> khong ghi chu", r == {"filters": {"lineCode": "RA01"}, "mo_ho": []})
 r = tim("tồn kho vật tư main box T695201-PB1-A tháng 8/2026", "TMS")
 check("ma go san trong cau -> chon luon (%s)" % r, r["filters"] == {"materialCode": "T695201-PB1-A"}
       and not r["mo_ho"])

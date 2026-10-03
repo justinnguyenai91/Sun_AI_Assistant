@@ -102,11 +102,30 @@ Planner._merge_ten_goi(plan, {"_ten_goi": "RA01"})
 check("_ten_goi khong phai dict -> bo qua", plan["params"] == {"lineName": "rotor"})
 Planner._merge_ten_goi(None, {"_ten_goi": {"lineCode": "RA01"}})
 check("plan None khong vo", True)
-# hai ten CUNG khoa: setdefault giu ten dau, ten sau mat im lang (so sanh 2 line chi ra 1 line).
-# Truoc B07b cung chi lineName dau ("rotor") nen khong phai hoi quy — ghi BIET, NEN SUA SAU.
-r = tim("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "TMS")
-check("hai line cung khoa khong duoc mat im lang mot line (%s)" % r,
-      r["mo_ho"] or set(r["filters"].values()) >= {"RA01", "SA01"}, known=True)
+# hai ten CUNG khoa -> hai ma khac nhau: setdefault giu ma dau, ma sau mat IM LANG (so sanh 2 may chi ra so 1 may).
+# Vong 3 (dieu phoi + luat "khong giau" cua chu SP): la LOI. Chap nhan: hoi lai (mo_ho), loc du ca hai ma, hoac ket qua
+# mang them mot khoa canh bao khac rong (vd "ghi_chu") de app noi ra.
+
+
+def khong_giau(r, codes):
+    if r["mo_ho"]:
+        return True
+    vals = set()
+    for v in r["filters"].values():
+        vals |= set(v) if isinstance(v, (list, tuple, set)) else {v}
+    if set(codes) <= vals:
+        return True
+    return any(r.get(k) for k in set(r) - {"filters", "mo_ho"})
+
+
+for q, codes, chon in [("so sánh sản lượng line rotor a và line stator a tháng 8/2026", ("RA01", "SA01"), None),
+                       ("so sánh sản lượng STA01-010 và máy magnet bonding số 16 tháng 8/2026",
+                        ("TMS-013-0001", "TMS-016-0001"), None),
+                       ("so sánh nhập kho ncc balakan và ncc moretto tháng 8/2026", ("BALA", "MRTO"), None),
+                       ("so sánh sản lượng CAS01-110 và STA01-040 tháng 8/2026", ("TMS-030-0001", "TMS-021-0001"),
+                        ["TMS-030-0001", "TMS-021-0001"])]:
+    r = tim(q, "TMS", chon=chon)
+    check("hai ten cung khoa '%s' (chon %s) khong duoc mat im lang ma thu hai (%s)" % (q, chon, r), khong_giau(r, codes))
 
 # ============================================================ 3. context.ten_goi FE gui lai: khong tin mu
 r = tim("main box", "TMS", chon="G5095-A00-002")
@@ -140,6 +159,8 @@ for q in ("so sánh sản lượng CAS01-110 và STA01-040 tháng 8/2026", "tồ
         r = tim(q, "TMS", chon=ctx_chon)
         rounds += 1
     check("hai ten mo ho '%s': het hoi sau <=3 lan bam (bam %s, con hoi %s)" % (q, seen, mh(r)), not r["mo_ho"])
+    # tester vong 3: het hoi chua du — moi ma da bam phai con trong ket qua (hoac duoc noi ra), khong roi mat
+    check("hai ten mo ho '%s': ca %s deu duoc dung (%s)" % (q, seen, r), khong_giau(r, seen))
 
 # ============================================================ 4. nha may
 for fac in ("XYZ", "XYZ9", "", None, 123, "tms ", "FAC02"):
@@ -295,6 +316,54 @@ for name in ("cases_a.yaml", "cases_b.yaml", "cases_c.yaml"):
         r = tim(q, c.get("factory") or fac)
         ok = rong(r) or (r == {"filters": {"lineCode": "CA01"}, "mo_ho": []} and re.search(r"line CA01", q, re.I))
         check("%s %s khong bi ten goi doi (%s)" % (name, c.get("id"), r), ok)
+
+# ============================================================ 11. vong 3: danh sach chon, ma go san, 500 ky tu, 2 nha may
+MB = ["T695046-PB1-A", "T695201-PB1-A", "10106-PB1-A", "10109-PB1-A", "10112-PB1-A"]
+for chon, want, mo_ta in [(["G5095-A00-002"], None, "list chi ma DJVN"),
+                          (["G5095-A00-002", "T695201-PB1-A"], "T695201-PB1-A", "list ma DJVN + ma dung"),
+                          (["T695201-PB1-A", "T695201-PB1-A"], "T695201-PB1-A", "ma trung"),
+                          (["T695201-PB1-A", "10106-PB1-A"], None, "hai ma cung mot ten -> hoi lai, khong chon bua"),
+                          (["X%05d" % i for i in range(100000)] + ["T695201-PB1-A"], "T695201-PB1-A", "list 100k"),
+                          ([["T695201-PB1-A"]], None, "list long nhau"), ([True], None, "bool"), ([None, ""], None, "rong"),
+                          ("T695201-PB1-A,10106-PB1-A", None, "chuoi co dau phay"),
+                          (("T695201-PB1-A",), "T695201-PB1-A", "tuple")]:
+    t0 = time.time()
+    r = tim("tồn kho main box tháng 8/2026", "TMS", chon=chon)
+    dt = time.time() - t0
+    if want:
+        check("chon %s -> %s (%s)" % (mo_ta, want, r["filters"]), r["filters"] == {"materialCode": want} and not r["mo_ho"])
+    else:
+        check("chon %s -> van hoi du 5 ma (%s)" % (mo_ta, mh(r)), mh(r) == sorted(MB) and not r["filters"])
+    check("chon %s nhanh (%.2f s)" % (mo_ta, dt), dt < 1)
+r = tim("công đoạn 1457", "DJVN", chon=[1457])
+check("chon so nguyen khong vo", r["filters"] == {"processCode": "1457"})
+# ma go san trong cau
+check("go san ma trong lua chon -> chot", tim("tồn kho vật tư main box T695201-PB1-A tháng 8/2026", "TMS")["filters"]
+      == {"materialCode": "T695201-PB1-A"})
+check("go san ma thuong -> chot", tim("main box t695201-pb1-a", "TMS")["filters"] == {"materialCode": "T695201-PB1-A"})
+check("go ma dai hon (T695201-PB1-AX) -> khong chot", mh(tim("main box T695201-PB1-AX", "TMS")) == sorted(MB))
+check("go hai ma cung ten -> hoi, khong chon bua", mh(tim("main box T695201-PB1-A và 10106-PB1-A", "TMS")) == sorted(MB))
+check("go ma may -> chot", tim("CAS01-110 TMS-030-0001", "TMS")["filters"] == {"equipmentCode": "TMS-030-0001"})
+check("ma DJVN go trong cau TMS khong chot", mh(tim("main box G5095-A00-002", "TMS")) == sorted(MB))
+# 500 ky tu / cua so tu loai 40
+t0 = time.time()
+tim("main box " * 5000, "TMS")
+check("45k ky tu < 0.5 s (%.2f s)" % (time.time() - t0), time.time() - t0 < 0.5)
+check("ten nam trong 500 ky tu dau van khop", mh(tim("x" * 480 + " main box", "TMS")) == sorted(MB))
+r = tim("sản lượng " + "x " * 260 + "line rotor a", "TMS")
+# ten sau ky tu 500 bi bo qua -> so toan nha may ma khong noi. Hiem (cau > 500 ky tu) — BIET, NEN SUA SAU (ghi chu).
+check("ten sau ky tu 500 khong bi bo qua im lang (%s)" % r, not rong(r), known=True)
+check("tu loai xa hon 40 ky tu khong chon loai", mh(tim("công đoạn " + "a " * 25 + "shaft", "TMS")) == ["06S1", "10101-C02"])
+check("tu loai trong 40 ky tu van chon loai", tim("công đoạn   shaft", "TMS")["filters"] == {"processCode": "06S1"})
+# hai nha may trong cau: app.py dung _first_factory_code, resolver dung _find_factory — phai cung regex, cung "lay dau"
+rs_src = open(os.path.join(BACKEND, "app", "planner", "semantic_resolver.py"), encoding="utf-8").read()
+_rx = 'r"[A-Z][A-Z0-9_]{1,15}(?!-)"'
+fn = src[src.index("def _first_factory_code"):src.index("def _keep_user_factory")]
+check("app._first_factory_code va resolver._find_factory cung regex", _rx in fn and _rx in rs_src)
+check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in re.findall" in fn)
+check("app.py ten goi: thu tu cau > context > phien",
+      0 <= blk.find("_first_factory_code(user_input)") < blk.find('_mc.get("factoryCode")')
+      < blk.find("context_manager.get_context(session_id)"))
 
 print("%d/%d ca dung" % (cases - fails - len(KNOWN), cases))
 if KNOWN:

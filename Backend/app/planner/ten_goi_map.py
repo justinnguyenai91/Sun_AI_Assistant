@@ -146,13 +146,15 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     chon = danh sach ma nguoi dung da bam o khoi clarify (field "ten_goi"). Moi ten mo ho tu tim ma cua no trong
     danh sach — cau co hai ten mo ho thi bam hai lan la xong, khong hoi lai ten da chot. Ma go thang trong cau
     ("main box T695201-PB1-A") cung tinh la da chon.
+    Them khoa ghi_chu = [(vi, en)] CHI khi co dieu can noi: hai ten cung khoa (khoa do khong loc), cau bi cat.
     """
     out: Dict[str, Any] = {"filters": {}, "mo_ho": []}
     fac = api_code(str(factory or ""))
     names = _load().get(fac)
     if not names:
         return out
-    s = chuan(text)[:MAX_KY_TU]
+    full = chuan(text)
+    s = full[:MAX_KY_TU]
     if not s:
         return out
     taken: List[tuple] = []
@@ -175,6 +177,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
             found.append((a, _lua_chon(cands)))
     found.sort(key=lambda x: x[0])
     want = set(_ds_chon(chon))
+    theo_khoa: Dict[str, List[Dict[str, Any]]] = {}
     for _, opts in found:
         if len(opts) > 1:
             hit = [o for o in opts if o["ma"].upper() in want]
@@ -184,13 +187,57 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 opts = hit
         if len(opts) == 1:
             o = opts[0]
-            out["filters"].setdefault(o["khoa"], o["ma"])
+            lst = theo_khoa.setdefault(o["khoa"], [])
+            if all(x["ma"] != o["ma"] for x in lst):
+                lst.append(o)
         elif not out["mo_ho"]:
             out["mo_ho"] = opts
     if out["mo_ho"]:
         # con mot ten chua chot thi chua loc gi: hoi xong se chay lai ca cau
-        out["filters"] = {}
+        return out
+    # Hai ten cung mot khoa ("line rotor a va line stator a"): bo loc chi nhan MOT ma moi khoa (scope_filters chua loc
+    # danh sach ma) -> giu ma dau la tra so cua mot thu cho cau hoi hai thu. Khong loc khoa do va noi ro (luat "khong
+    # giau", dieu phoi B07b vong 4); khong hoi lai vi nguoi dung da noi ro ca hai.
+    for khoa, lst in theo_khoa.items():
+        if len(lst) == 1:
+            out["filters"][khoa] = lst[0]["ma"]
+    ghi_chu = []
+    nhieu = {khoa: lst for khoa, lst in theo_khoa.items() if len(lst) > 1}
+    if nhieu:
+        line = out["filters"].get("lineCode")
+        pv_vi = "toàn line %s" % line if line else "toàn nhà máy %s" % fac
+        pv_en = "the whole line %s" % line if line else "the whole factory %s" % fac
+        for khoa, lst in nhieu.items():
+            vi, en = _TEN_KHOA[khoa]
+            ma = ", ".join(o["ma"] for o in lst)
+            ghi_chu.append((
+                "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
+                % (len(lst), vi, ma, vi, pv_vi, vi),
+                "The question names %d %ss (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
+                % (len(lst), en, ma, en, pv_en, en)))
+    if len(full) > MAX_KY_TU:
+        tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
+        # chi bao khi phan bi cat CO THE chua ten (so chuoi con, tuyen tinh) — cau dai thuong khong can lam on
+        if any(k in tail for k, _ in names):
+            ghi_chu.append(("Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được "
+                            "dùng để lọc." % MAX_KY_TU,
+                            "Long question: Sun only reads the first %d characters for entity names — names after "
+                            "that are not used as filters." % MAX_KY_TU))
+    if ghi_chu:
+        # chi them khoa khi co: ket qua khong co gi van dung bang {filters: {}, mo_ho: []}
+        out["ghi_chu"] = ghi_chu
     return out
+
+
+# khoa bo loc -> (ten tieng Viet, tieng Anh) cho ghi chu
+_TEN_KHOA = {
+    "lineCode": ("line", "line"),
+    "equipmentCode": ("máy", "machine"),
+    "modelCode": ("model", "model"),
+    "materialCode": ("vật tư", "material"),
+    "processCode": ("công đoạn", "process"),
+    "partnerCode": ("nhà cung cấp", "supplier"),
+}
 
 
 def nhan_lua_chon(o: Dict[str, Any]) -> str:
