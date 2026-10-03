@@ -16,7 +16,7 @@ import csv
 import io
 import os
 import stat
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -377,6 +377,85 @@ async def pricing_delete(plan_id: int, authorization: Optional[str] = Header(Non
             raise HTTPException(503, "Database dang tat.")
         await db.execute(delete(PricingPlan).where(PricingPlan.id == plan_id))
     return {"ok": True}
+
+
+# ------------------------------------------------------------ phieu danh gia
+def _ngay(s: Optional[str], ten: str) -> Optional[date]:
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        raise HTTPException(400, "%s phai co dang YYYY-MM-DD" % ten)
+
+
+@router.get("/admin/api/feedback")
+async def feedback_list(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    vote: Optional[str] = None,
+    limit: int = 200,
+    offset: int = 0,
+    authorization: Optional[str] = Header(None),
+    x_admin_key: Optional[str] = Header(None),
+):
+    """Phieu up/down cua nguoi dung (B56a) kem cau hoi goc — de ra cau tra loi bi che.
+
+    KHONG tra user_id: muc dich la sua cau tra loi, khong phai xem ai che; bang
+    nay co the dua cho nguoi ngoai nhom van hanh xem.
+    """
+    _require_admin(authorization, x_admin_key)
+    from app.models.conversation import MessageFeedback, RequestLog
+    from app.models.database import get_db_session
+    from app.usage import meter
+
+    if vote is not None and vote not in ("up", "down"):
+        raise HTTPException(422, "vote chi nhan up hoac down")
+    # "Hom nay" theo gio Viet Nam: may chu chay UTC, 00:00-07:00 VN se lech mot ngay
+    today = (datetime.utcnow() + timedelta(hours=7)).date()
+    d_from = _ngay(date_from, "date_from") or today.replace(day=1)
+    d_to = _ngay(date_to, "date_to") or today
+    if d_from > d_to:
+        d_from, d_to = d_to, d_from
+    # Ngay theo gio Viet Nam (nhu usage_date); created_at luu UTC -> ngay D = [D-1 17:00, D 17:00) UTC
+    lo = datetime.combine(d_from, datetime.min.time()) - timedelta(hours=7)
+    hi = datetime.combine(d_to + timedelta(days=1), datetime.min.time()) - timedelta(hours=7)
+    limit = max(1, min(int(limit), 1000))
+
+    await meter.flush_now()  # cau hoi nam o request_log, co the con trong hang doi
+    MF = MessageFeedback
+    in_range = (MF.created_at >= lo, MF.created_at < hi)
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        # Mot request_id co the co nhieu dong request_log: lay dong moi nhat, khong nhan doi phieu
+        question = (select(RequestLog.question).where(RequestLog.request_id == MF.request_id)
+                    .order_by(RequestLog.id.desc()).limit(1).scalar_subquery())
+        q = (select(MF.request_id, MF.vote, MF.ly_do, MF.created_at, MF.updated_at, MF.factory_code,
+                    question.label("question"))
+             .where(*in_range))
+        cq = select(func.count(MF.id)).where(*in_range)
+        if vote:
+            q = q.where(MF.vote == vote)
+            cq = cq.where(MF.vote == vote)
+        rows = (await db.execute(q.order_by(MF.created_at.desc(), MF.id.desc())
+                                 .limit(limit).offset(max(0, int(offset))))).all()
+        total = int((await db.execute(cq)).scalar() or 0)
+        # Dem up/down tren ca khoang ngay (bo qua loc vote) de luon thay ty le
+        counts = {v: int(c or 0) for v, c in (await db.execute(
+            select(MF.vote, func.count(MF.id)).where(*in_range).group_by(MF.vote))).all()}
+
+    def _t(dt):
+        return dt.isoformat(timespec="seconds") + "Z" if dt else None
+
+    return {
+        "date_from": d_from.isoformat(), "date_to": d_to.isoformat(), "vote": vote,
+        "total": total, "limit": limit, "offset": offset,
+        "up": counts.get("up", 0), "down": counts.get("down", 0),
+        "items": [{"request_id": r.request_id, "vote": r.vote, "ly_do": r.ly_do,
+                   "created_at": _t(r.created_at), "updated_at": _t(r.updated_at),
+                   "factory_code": r.factory_code, "question": r.question} for r in rows],
+    }
 
 
 # -------------------------------------------------------------- trang bao cao

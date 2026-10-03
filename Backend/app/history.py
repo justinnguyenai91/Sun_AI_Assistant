@@ -7,6 +7,8 @@ Hai phan:
      an/hien cot) con khong luu gi -> bo sung luon ca cau hoi lan cau tra loi.
   2. API /history/*: danh sach cuoc tro chuyen cua mot user, chi tiet tung cuoc,
      xoa cuoc tro chuyen.
+  3. POST /feedback (B56a): phieu up/down + ly do cho mot cau tra loi. Phieu
+     KHONG bi xoa cung cuoc tro chuyen — la nguon de Sun tu ra va cai tien.
 
 Phan quyen: bat buoc API key (nhu /analyze) VA user_id phai trung voi chu cuoc
 tro chuyen. user_id do client gui len -> an toan that su chi khi MES goi qua
@@ -14,17 +16,21 @@ backend cua MES (xem tai lieu FE, muc Bao mat).
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from sqlalchemy import func, select
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _TITLE_LEN = 80
+_LY_DO_MAX = 500
+# Mot cau cho ca "khong co" lan "cua nguoi khac": khong de do request_id cua nguoi khac.
+_FEEDBACK_404 = "Khong tim thay cau tra loi."
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -109,6 +115,91 @@ def _require_key(authorization: Optional[str]) -> None:
     require_bearer(authorization)
 
 
+async def _votes_for(db, user_id: str, request_ids) -> Dict[str, str]:
+    from app.models.conversation import MessageFeedback
+
+    ids = sorted(set(request_ids))
+    if not ids:
+        return {}
+    rows = (await db.execute(
+        select(MessageFeedback.request_id, MessageFeedback.vote)
+        .where(MessageFeedback.user_id == user_id, MessageFeedback.request_id.in_(ids)))).all()
+    return {r: v for r, v in rows}
+
+
+def _chuoi(payload: Dict[str, Any], ten: str, max_len: int, bat_buoc: bool) -> Optional[str]:
+    v = payload.get(ten)
+    if v is None:
+        if bat_buoc:
+            raise HTTPException(422, "Thieu %s." % ten)
+        return None
+    if not isinstance(v, str):
+        raise HTTPException(422, "%s phai la chuoi." % ten)
+    # Postgres tu choi NUL va chuoi khong ma hoa UTF-8 duoc (surrogate le) -> 500 neu de lot xuong DB
+    if "\x00" in v:
+        raise HTTPException(422, "%s khong duoc chua ky tu NUL." % ten)
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        raise HTTPException(422, "%s khong phai UTF-8 hop le." % ten)
+    if ten == "ly_do":
+        v = v.strip()
+    if len(v) > max_len:
+        raise HTTPException(422, "%s toi da %d ky tu." % (ten, max_len))
+    if bat_buoc and not v:
+        raise HTTPException(422, "Thieu %s." % ten)
+    return v or None
+
+
+@router.post("/feedback")
+async def post_feedback(request: Request, authorization: Optional[str] = Header(None)):
+    """Nguoi dung bam up/down (kem ly do tuy chon) cho mot cau tra loi cua chinh ho.
+
+    Tu doc body thay vi model Pydantic: loi 422 mac dinh cua FastAPI chep lai dau vao,
+    dau vao co surrogate le thi chinh trang loi do vo (500). Kiem key TRUOC khi doc body.
+    """
+    _require_key(authorization)
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from app.models.conversation import Conversation, Message, MessageFeedback
+    from app.models.database import get_db_session
+
+    try:
+        payload = json.loads(await request.body())
+    except (ValueError, RecursionError):  # JSON hong, byte khong phai UTF-8, long qua sau
+        raise HTTPException(422, "Body phai la JSON.")
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Body phai la doi tuong JSON.")
+    user_id = _chuoi(payload, "user_id", 100, True)
+    request_id = _chuoi(payload, "request_id", 40, True)
+    vote = payload.get("vote")
+    if vote not in ("up", "down"):
+        raise HTTPException(422, "vote chi nhan up hoac down.")
+    ly_do = _chuoi(payload, "ly_do", _LY_DO_MAX, False)
+
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        conv = (await db.execute(
+            select(Conversation.factory_code)
+            .join(Message, Message.conversation_id == Conversation.id)
+            .where(Message.request_id == request_id, Message.role == "assistant",
+                   Conversation.user_id == user_id)
+            .limit(1))).first()
+        if conv is None:
+            raise HTTPException(404, _FEEDBACK_404)
+        now = datetime.utcnow()
+        stmt = pg_insert(MessageFeedback).values(
+            request_id=request_id, user_id=user_id, vote=vote, ly_do=ly_do,
+            factory_code=conv[0], created_at=now, updated_at=now)
+        # Upsert nguyen tu: hai lan bam gan nhau (2 tab, mang cham) khong sinh 2 dong hay loi trung khoa
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_message_feedback_request_user",
+            set_={"vote": stmt.excluded.vote, "ly_do": stmt.excluded.ly_do,
+                  "updated_at": stmt.excluded.updated_at})
+        await db.execute(stmt)
+    return {"ok": True, "request_id": request_id, "vote": vote}
+
+
 @router.get("/history/conversations")
 async def list_conversations(
     user_id: str = Query(..., description="Email nguoi dung (trung context.userId)"),
@@ -180,12 +271,16 @@ async def get_conversation(
         msgs = list((await db.execute(
             select(Message).where(Message.conversation_id == conv.id).order_by(Message.id.asc())
         )).scalars().all())
+        votes = await _votes_for(db, user_id, [m.request_id for m in msgs
+                                               if m.role == "assistant" and m.request_id])
     out = []
     for m in msgs:
         item = {"id": m.id, "role": m.role, "created_at": _iso(m.created_at), "request_id": m.request_id}
         if m.role == "user":
             item["content"] = m.content
         else:
+            # FE to sang nut da bam khi mo lai lich su
+            item["feedback"] = votes.get(m.request_id) if m.request_id else None
             resp = m.response_json if isinstance(m.response_json, dict) else None
             if resp and resp.get("blocks"):
                 item["response"] = resp
