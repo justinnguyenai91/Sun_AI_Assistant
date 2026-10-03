@@ -64,7 +64,23 @@ SQL_STOCK_MONTH = (
 SQL_SNAPSHOT = "SELECT obj_description(to_regnamespace($1)::oid, 'pg_namespace')"
 SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
 
-ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT)
+# B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
+# vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,
+# cung cach chon voi SQL_CLOSED_PERIOD, de khong cong hai ky vao nhau. Ten vat tu: dim_material co the lap ma (dong
+# DELETED doi ma) -> gop theo ma truoc khi noi, neu khong mot vat tu thanh nhieu dong.
+SQL_STOCK_PERIOD = (
+    "SELECT p.material_code, n.material_name, p.month_start_qty, p.gr_to_wh, p.except_gr, p.adj_increase, "
+    "p.gi_to_line, p.except_gi, p.adj_decrease, p.current_qty, p.closing_qty, p.gap_qty, p.start_known "
+    "FROM core.fact_stock_period p "
+    "LEFT JOIN (SELECT material_code, max(material_name) AS material_name FROM core.dim_material "
+    "WHERE factory = $1 GROUP BY material_code) n ON n.material_code = p.material_code "
+    "WHERE p.factory = $1 AND p.month = $2 AND p.end_utc = "
+    "(SELECT max(end_utc) FROM core.fact_stock_period WHERE factory = $1 AND month = $2)"
+)
+STOCK_PERIOD_NUM = ("month_start_qty", "gr_to_wh", "except_gr", "adj_increase", "gi_to_line", "except_gi",
+                    "adj_decrease", "current_qty", "closing_qty", "gap_qty")
+
+ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD)
 
 _period_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
 
@@ -223,4 +239,26 @@ async def stock_month(factory: str, month: str) -> Dict[str, Any]:
             raise DwUnavailable("closing_qty khong doc duoc") from None
         out.append({"material_code": str(r["material_code"] or ""), "material_name": str(r["material_name"] or ""),
                     "scope": str(r["scope"] or ""), "unit": str(r["unit"] or ""), "closing_qty": qty})
+    return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+async def stock_period(factory: str, month: str) -> Dict[str, Any]:
+    """B09c2b1: nhap/xuat/ton theo vat tu cua ky INVENTORY da dong (core.fact_stock_period), kem ngay ban sao kho.
+
+    Tra {"rows": [{material_code, material_name, <10 cot STOCK_PERIOD_NUM: float>, start_known: bool}],
+    "snapshot": "dd/mm" hoac ""}. numeric -> float o day de lop tren khong cham Decimal."""
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    rows, snap = await _run((SQL_STOCK_PERIOD, (str(factory), str(month))), (SQL_SNAPSHOT, (schema,)))
+    out = []
+    for r in rows:
+        rec: Dict[str, Any] = {"material_code": str(r["material_code"] or ""),
+                               "material_name": str(r["material_name"] or "")}
+        for c in STOCK_PERIOD_NUM:
+            try:
+                rec[c] = float(r[c]) if r[c] is not None else 0.0
+            except (TypeError, ValueError):
+                raise DwUnavailable("%s khong doc duoc" % c) from None
+        # NULL = khong biet -> coi nhu khong co ton dau ky (an toan: cau tra loi se canh bao thay vi im lang)
+        rec["start_known"] = r["start_known"] is True
+        out.append(rec)
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}

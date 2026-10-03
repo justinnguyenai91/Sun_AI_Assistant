@@ -127,6 +127,24 @@ cases:
       entity: inventory
       min_rows: 5
 
+  # B09c2b1: nhap/xuat/ton theo ky (eval khong token -> duong API /stock-closing-report, gop theo vat tu)
+  - id: A11b
+    question: "nhập xuất tồn kho tháng 8/2026"
+    expect:
+      entity: inventory
+      factory: TMS
+      min_rows: 5
+      required_columns: [Nhập kho, Xuất cho line, Tồn cuối kỳ]
+
+  # Ky mo (khong thuoc lop A dong bang): chi kiem hinh bang, khong kiem so. Can ban ghi MES thang 10/2026.
+  - id: A11c
+    question: "nhập xuất tồn tháng 10/2026"
+    expect:
+      entity: inventory
+      factory: TMS
+      min_rows: 5
+      required_columns: [Nhập kho, Xuất cho line, Tồn cuối kỳ]
+
   - id: A12
     question: "với lượng hàng còn lại tháng 8/2026 có đủ để sản xuất không"
     expect:
