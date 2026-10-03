@@ -4,7 +4,7 @@
   python -m app.dw.chup_api                       # chup vao $DW_API_SNAPSHOTS (hoac tests/eval/snapshots)
   python -m app.dw.chup_api --root <thu muc> --tran 10
 
-Chi chup danh sach check_api.YEU_CAU_CHUP (hang so dung chung, test buoc phu moi cau/ky cua 20 cau). Bo cuc theo
+Chi chup danh sach check_api.YEU_CAU_CHUP (hang so dung chung, test buoc phu moi cau/ky cua 21 cau). Bo cuc theo
 docs/kho-du-lieu-MES.md muc 5 (B04e/B04f):
   * moi nha may ghi vao thu muc tam `<root>/<TMS|DJVN>/.<YYYY-MM-DD>.<ngau nhien>.tmp/` (mkdtemp: hai lan chay khong
     bao gio ghi chung mot thu muc), dinh dang ban ghi giong tests/eval/mes_recorder.py (ten file = cung ham bam);
@@ -38,7 +38,7 @@ import httpx
 from app.dw import check_api as ca
 from app.dw import gio_vn
 
-# 20 cau hien can ~15 luot (14 yeu cau, loi TMS 07..08 co 2 trang). Tran cung chan vong lat trang hong (totalPages
+# 21 cau hien can ~16 luot (15 yeu cau, loi TMS 07..08 co 2 trang). Tran cung chan vong lat trang hong (totalPages
 # khong ngung tang) hay danh sach yeu cau phinh ra lam cham MES that
 MAX_CALLS = 25
 PAGE_SIZE = 500

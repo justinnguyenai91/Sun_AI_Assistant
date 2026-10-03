@@ -752,8 +752,27 @@ check("stock: 4 nguon, moi nhanh loc bang bien psql",
       bc.STOCK_SOURCE == {"warehouse": "t_stock_closing_report_closing_qty", "line": "t_line_stock_report_closing",
                           "supplier": "t_supplier_stock_report_closing",
                           "maintenance": "t_maintenance_stock_closing_report_closing_qty"}
-      and all(("from public.%s k where :stock_filter" % t) in _stk for t in bc.STOCK_SOURCE.values())
+      and all(re.search(r"from public\.%s k (left join dm on [^()]*? )?where :stock_filter" % t, _stk)
+              for t in bc.STOCK_SOURCE.values())
       and _stk.count("where :stock_filter") == 4 and _stk.count("union all") == 3)
+# B09c2b2: kho + bao tri lay ma danh muc qua material_id (CTE dm, cung luat doi_chieu_ky._DM_MA / core_75), line +
+# gia cong giu chuoi raw; STOCK_DM_SCOPES (--check) phai bang danh sach nhanh o core_70
+_dmj = "left join dm on dm.i_material_id = k.material_id and dm.i_factory_code = :'factory'"
+check("stock: STOCK_DM_SCOPES = kho + bao tri, dung %d nhanh noi dm, line/gia cong giu k.material_code"
+      % _stk.count(_dmj),
+      bc.STOCK_DM_SCOPES == ("warehouse", "maintenance") and _stk.count(_dmj) == len(bc.STOCK_DM_SCOPES)
+      and "'warehouse'::text as scope, k.month, k.material_id, coalesce(dm.code, 'id:' || k.material_id, '-') "
+          "as material_code" in _stk
+      and "'maintenance'::text, k.month, k.material_id, coalesce(dm.code, 'id:' || k.material_id, '-')," in _stk
+      and "'supplier'::text, k.month, k.material_id, k.material_code," in _stk
+      and bc.STOCK_DM_CODE % "x" == "coalesce(dm.ma, 'id:' || x, '-')"
+      and "upper(" not in _stk.split("with dm as (", 1)[1].split("), wh as (", 1)[0]
+      and "count(distinct i_code) filter (where i_state <> 'deleted') = 1" in _stk)
+check("stock: --check dem khoa / tinh lai nhom kho + bao tri theo ma danh muc (_DM_MA qua _stock_dm_join)",
+      "STOCK_DM_SCOPES" in bc._raw_stock_sql.__code__.co_names
+      and "STOCK_DM_SCOPES" in bc._stock_keys_sql.__code__.co_names
+      and "_stock_dm_join" in bc._stock_keys_sql.__code__.co_names
+      and "_DM_MA" in inspect.getsource(bc._stock_dm_join))
 check("stock: noi dung cot tung scope (stock/line/supplier/stock)",
       "'warehouse'::text as scope" in _stk and "k.stock as location" in _stk
       and bc.STOCK_LOCATION == {"warehouse": "stock", "line": "line", "supplier": "supplier", "maintenance": "stock"}
@@ -828,7 +847,8 @@ check("stock: khu nhan trung o kho, loc truoc khu sau",
       bc.STOCK_LABEL_SCOPES == ("warehouse",)
       and "row_number() over (partition by k.month, trim(k.label_no) order by k.stock_closing_report_closing_qty_id) "
           "as rn from public.t_stock_closing_report_closing_qty k where :stock_filter" in _stk
-      and "from wh k where k.rn = 1 or nullif(trim(k.label_no), '') is null" in _stk)
+      and "from wh k left join dm on dm.i_material_id = k.material_id and dm.i_factory_code = :'factory' "
+          "where k.rn = 1 or nullif(trim(k.label_no), '') is null" in _stk)
 # Gia cong: moi khoa giu dong ghi SAU CUNG; loc truoc khu sau; --check viet lai cung khoa
 check("stock: khu trung gia cong, giu dong ghi sau cung",
       "partition by k.month, k.material_code, k.supplier, k.production_supplier, coalesce(trim(k.lot_no), ''), "
@@ -950,12 +970,14 @@ check("stock: thang kiem regex truoc ::date, chuoi sai -> loi",
       "case when month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then (month || '-01')::date" in _stk
       and "else ('thang-sai:' || month)::date end as month_start" in _stk)
 # Danh muc vat tu/doi tac trung ma lam phinh dong (TMS kho 156.456 -> 167.166)
-# -> chi noi bang da gom theo ma (cu, lu); JOIN duy nhat voi danh muc nam TRONG cu (truoc GROUP BY)
-check("stock: khong join thang danh muc, chi noi cu/lu (da gom theo ma)",
-      re.findall(r"\bjoin\b", _stk) == ["join", "join", "join"]
+# -> chi noi bang da gom theo ma (cu, lu); JOIN duy nhat voi danh muc nam TRONG cu (truoc GROUP BY).
+# B09c2b2: them dm (danh muc da gom theo i_material_id, moi id mot dong) noi o nhanh kho + bao tri -> khong nhan dong
+check("stock: khong join thang danh muc, chi noi cu/lu (da gom theo ma) va dm (da gom theo i_material_id)",
+      re.findall(r"\bjoin\b", _stk) == ["join"] * 5 and _stk.count("left join dm on") == 2
+      and "from public.t_md_material_master group by i_material_id, i_factory_code )" in _stk
       and "left join cu on k.scope = 'line' and k.unit = '' and cu.material_code = k.material_code" in _stk
       and "left join lu on k.scope = 'line' and k.unit = '' and lu.material_code = k.material_code" in _stk
-      and _stk.count("t_md_material_master") == 1 and _stk.count("join public.") == 1
+      and _stk.count("t_md_material_master") == 2 and _stk.count("join public.") == 1
       and "dim_material" not in _stk and "t_partner_code" not in _stk)
 # lot_no / i_dte_log_i chi duoc dung lam khoa/thu tu khu trung gia cong (dung mot lan moi cot), khong ra cot.
 # Cot dau ra da kiem bang information_schema o phan Docker.
@@ -1757,7 +1779,8 @@ def docker_part():
                       "line:2026-08:M1:L02:EA:true:-2:1:true,line:2026-08:M4:L01::false:3:1:true,"
                       "line:2026-08:M4:L01:EA:false:1:1:true,line:2026-08:M5:L03:KG:true:4:1:true,"
                       "line:2026-08:M6:L01:BA:false:5:1:true,"
-                      "maintenance:2026-06:M3:MT1:EA:false:0:1:false,maintenance:2026-07:M3:MT1:EA:false:4:1:true,"
+                      "maintenance:2026-06:id:99:MT1:EA:false:0:1:false,"
+                      "maintenance:2026-07:id:99:MT1:EA:false:4:1:true,"
                       "supplier:2026-07:M1:PT60:KG:false:4:1:false,supplier:2026-08:M1:PT60:KG:false:11.25:2:true," + wh05 +
                       "warehouse:2026-07:M1:WH1:EA:false:7:1:false,warehouse:2026-08:M1:WH1::false:3:1:true,"
                       "warehouse:2026-08:M1:WH1:EA:false:10:1:true,warehouse:2026-08:M1:WH2:EA:false:1:1:true,"

@@ -314,12 +314,23 @@ def main():
             check("nap fixture %s: %s" % (db, r.stderr.strip()[-300:]), r.returncode == 0)
         wh, ln, sp, mt = (bc.STOCK_SOURCE[s] for s in ("warehouse", "line", "supplier", "maintenance"))
 
+        cat_ids = {}
+
         def mk(db, fac):
             def stk(tbl, sid, **kw):
                 base = {tbl[2:] + "_id": sid, "month": "2026-08", "material_id": "40", "material_code": "M1",
                         "material_desc": "m1", "unit_id": "EA", "closing_qty": 1, "current_qty": 777,
                         "i_state": "RUNNING"}
                 base.update(kw)
+                code = base["material_code"]
+                if tbl in (wh, mt) and "material_id" not in kw and code is not None:
+                    # B09c2b2: kho / bao tri lay ma DANH MUC qua material_id -> moi chuoi ma cua ca la mot vat tu
+                    # danh muc rieng (khong don vi: buoc don vi danh muc cua line can i_main_unit -> khong anh huong)
+                    if (db, code) not in cat_ids:
+                        cat_ids[(db, code)] = "R:" + code
+                        insert(db, "t_md_material_master", fac, i_material_master_id=90000 + len(cat_ids),
+                               i_code=code, i_name=code, i_state="RUNNING", i_material_id="R:" + code)
+                    base["material_id"] = cat_ids[(db, code)]
                 insert(db, tbl, fac, **base)
             return stk
 

@@ -46,8 +46,27 @@
 -- tien to loi -> ca lan dung ROLLBACK (DATE_HINT chi dong hong). Khong kiem thi '2026-8' > '2026-12'
 -- theo chuoi va is_latest chon nham.
 -- is_latest theo TUNG scope: DJVN bao tri chot toi 2026-07 trong khi ba scope kia toi 2026-08.
+--
+-- MA VAT TU (B09c2b2): scope warehouse va maintenance lay ma DANH MUC qua material_id (CTE dm, cung luat CTE dm cua
+-- core_75 / doi_chieu_ky._DM_MA), KHONG lay chuoi material_code chep lai trong bang chot: DJVN kho ghi
+-- '9664504080 IndB' (material_id R002977, danh muc '9664504080 INDB') -> API va K18/K21 ra ma danh muc. Khong
+-- upper(). Do raw 02/10: hai scope nay material_id khop danh muc 100% (TMS 0 dong lech; DJVN kho 4 dong chi khac
+-- hoa/thuong). material_id khong ra dung mot ma song -> 'id:<material_id>' (giu so, khong doan).
+-- build_core.STOCK_DM_SCOPES phai giong danh sach o day.
+-- line va supplier GIU chuoi raw: TMS material_id khong tin duoc o hai bang nay (line 2022-10..2024-02: 20 dong
+-- material_id rong + S000001 ra hai ma song; supplier 13 dong material_id tro sang vat tu khac han, vd R000023 ghi cho
+-- '10101-S01' / '10106-C04' ma danh muc la '10101-C06') -> khoa theo id se doi ma dung thanh ma sai.
 CREATE TABLE mes_core_new.fact_stock_month AS
-WITH wh AS (
+WITH dm AS (
+    -- i_material_id lap (TMS: dong DELETED doi ma) -> uu tien dong song; nhieu ma song / khong ma nao -> NULL
+    SELECT i_material_id, i_factory_code,
+           CASE WHEN count(DISTINCT i_code) FILTER (WHERE i_state <> 'DELETED') = 1
+                THEN min(i_code) FILTER (WHERE i_state <> 'DELETED')
+                WHEN count(*) FILTER (WHERE i_state <> 'DELETED') = 0 AND count(DISTINCT i_code) = 1
+                THEN min(i_code) END AS code
+    FROM public.t_md_material_master
+    GROUP BY i_material_id, i_factory_code
+), wh AS (
     -- Kho ghi theo NHAN; mot nhan khong the co hai lan trong cung mot nha may (chu san pham 21/09) ->
     -- moi (thang, nhan) chi giu dong id nho nhat. Raw 20/09: dung mot nhan trung, DJVN 2026-07
     -- (id 480032/480035, cach 22 ms) -> bo 480035. Dong khong co nhan thi
@@ -74,10 +93,12 @@ WITH wh AS (
     FROM public.t_supplier_stock_report_closing k
     WHERE :stock_filter
 ), k AS (
-    SELECT 'warehouse'::text AS scope, k.month, k.material_id, k.material_code, k.material_desc,
+    SELECT 'warehouse'::text AS scope, k.month, k.material_id,
+           coalesce(dm.code, 'id:' || k.material_id, '-') AS material_code, k.material_desc,
            k.stock AS location, upper(trim(coalesce(k.unit_id, ''))) AS unit,
            k.closing_qty::numeric AS closing_qty
     FROM wh k
+    LEFT JOIN dm ON dm.i_material_id = k.material_id AND dm.i_factory_code = :'factory'
     WHERE k.rn = 1 OR nullif(trim(k.label_no), '') IS NULL
     UNION ALL
     -- ::numeric o TUNG nhanh: mot bang raw doi kieu closing_qty (vd sang chuoi) thi UNION ALL
@@ -92,9 +113,10 @@ WITH wh AS (
     FROM sp k
     WHERE k.rn = 1
     UNION ALL
-    SELECT 'maintenance'::text, k.month, k.material_id, k.material_code, k.material_desc,
-           k.stock, upper(trim(coalesce(k.unit_id, ''))), k.closing_qty::numeric
+    SELECT 'maintenance'::text, k.month, k.material_id, coalesce(dm.code, 'id:' || k.material_id, '-'),
+           k.material_desc, k.stock, upper(trim(coalesce(k.unit_id, ''))), k.closing_qty::numeric
     FROM public.t_maintenance_stock_closing_report_closing_qty k
+    LEFT JOIN dm ON dm.i_material_id = k.material_id AND dm.i_factory_code = :'factory'
     WHERE :stock_filter
 ), lu AS (
     -- Don vi duy nhat cua tung vat tu tren ton line (moi thang, moi line). Vat tu co hon mot don vi thi

@@ -781,22 +781,38 @@ STOCK_PERIOD_COLS = OrderedDict(zip(("monthStartQty", "grToWH", "exceptGR", "adj
                                      "adjustDecrease", "currentQty", "closingQty", "gap"), bc.STOCK_PERIOD_QTY))
 
 
-def c_stock_period(snap, p):
-    """K21: bien dong ton kho cua ky INVENTORY thang MONTH theo vat tu, 10 cot. Cung nhom snapshot voi K18 (API tra
-    theo NHAN, kho theo vat tu -> gop API theo material.code)."""
-    rows = snap.month(p.fac, STOCK_PATHS["warehouse"][0], MONTH)
-    a = group(rows, lambda r: _get(r, "material", "code"),
-              OrderedDict((c, (lambda r, c=c: _num(r.get(c)))) for c in STOCK_PERIOD_COLS))
-    k = kho("SELECT material_code, %s FROM core.fact_stock_period WHERE factory = %s AND month = %s"
-            % (", ".join(STOCK_PERIOD_COLS.values()), lr._lit(p.fac), lr._lit(MONTH)), list(STOCK_PERIOD_COLS))
-    notes = []
-    r = reader_sql("SELECT count(*) || '|' || coalesce(bool_and(start_known)::text, '') FROM core.fact_stock_period "
-                   "WHERE factory = %s AND month = %s" % (lr._lit(p.fac), lr._lit(MONTH)))[0].split("|")
-    if r[1] == "false":
-        # Ky dau: kho khong co ton chot thang truoc -> monthStartQty / currentQty / gap lech API la do thieu so, khong
-        # phai anh xa sai
-        notes.append("ky %s khong co ton chot thang truoc trong kho (start_known false): monthStartQty kho = 0" % MONTH)
-    return _add_total(a, list(STOCK_PERIOD_COLS)), _add_total(k, list(STOCK_PERIOD_COLS)), notes
+# K21 (B09c2b2): TMS 08 (cung nhom snapshot voi K18) + DJVN 07 (ky dong thu hai sau go-live, raw 02/10 co 25 o gap
+# khac 0 — kho phai ra DUNG so do, khong phai 0)
+STOCK_PERIOD_PERIODS = (TMS08, DJVN07)
+
+
+def c_stock_period(snap, _p):
+    """K21: bien dong ton kho cua ky INVENTORY theo vat tu, 10 cot, moi ky trong STOCK_PERIOD_PERIODS. API tra theo
+    NHAN, kho theo vat tu -> gop API theo material.code. Khoa mang tien to nha may + thang (nhu K20): cung ma vat tu
+    o hai nha may la hai khoa."""
+    cols = list(STOCK_PERIOD_COLS)
+    a, k, notes = OrderedDict(), OrderedDict(), []
+    for p in STOCK_PERIOD_PERIODS:
+        month = p.frm[:7]
+        pre = "%s %s " % (p.fac, month)
+        ga = group(snap.month(p.fac, STOCK_PATHS["warehouse"][0], month), lambda r: _get(r, "material", "code"),
+                   OrderedDict((c, (lambda r, c=c: _num(r.get(c)))) for c in STOCK_PERIOD_COLS))
+        gk = kho("SELECT material_code, %s FROM core.fact_stock_period WHERE factory = %s AND month = %s"
+                 % (", ".join(STOCK_PERIOD_COLS.values()), lr._lit(p.fac), lr._lit(month)), cols)
+        for src, dst in ((ga, a), (gk, k)):
+            for key, v in src.items():
+                dst[pre + key] = v
+            # get(): giong _add_total — khoa thieu cot (dong kho ngan) tinh 0, khong KeyError
+            dst[pre + TOTAL] = {c: sum(v.get(c, 0.0) for v in src.values()) for c in cols}
+        r = reader_sql("SELECT count(*) || '|' || coalesce(bool_and(start_known)::text, '') "
+                       "FROM core.fact_stock_period WHERE factory = %s AND month = %s"
+                       % (lr._lit(p.fac), lr._lit(month)))[0].split("|")
+        if r[1] == "false":
+            # Ky dau: kho khong co ton chot thang truoc -> monthStartQty / currentQty / gap lech API la do thieu so,
+            # khong phai anh xa sai
+            notes.append("%s: ky %s khong co ton chot thang truoc trong kho (start_known false): monthStartQty kho = 0"
+                         % (p.fac, month))
+    return a, k, notes
 
 
 def c_calendar(snap, _p):
@@ -846,7 +862,7 @@ CAU = [
     Cau("K18", "ton cuoi ky kho (warehouse) theo vat tu, thang " + MONTH, TMS08, c_stock_wh),
     Cau("K19", "ton cuoi ky line / gia cong theo (noi, vat tu), thang " + MONTH, TMS08, c_stock_line_sup),
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
-    Cau("K21", "bien dong ton kho ky INVENTORY theo vat tu (10 cot /stock-closing-report), thang " + MONTH, TMS08,
+    Cau("K21", "bien dong ton kho ky INVENTORY theo vat tu (10 cot /stock-closing-report), TMS 08 + DJVN 07", None,
         c_stock_period),
 ]
 
@@ -876,6 +892,8 @@ YEU_CAU_CHUP = (
     YeuCau("DJVN", "/process-defect/search-v2", _DJVN07),
     YeuCau("DJVN", "/loss-time/machine/search-v2", _DJVN07),
     YeuCau("DJVN", "/work-calendar/search", _DJVN07),
+    # K21 DJVN 07 (B09c2b2)
+    YeuCau("DJVN", STOCK_PATHS["warehouse"][0], (("month", DJVN07.frm[:7]),)),
 )
 # Nhom chon duoc chup som hon raw moi nhat qua so ngay nay -> CANH BAO (job dem ngung chup ma van DAT tren ban cu)
 WARN_DAYS = 8
