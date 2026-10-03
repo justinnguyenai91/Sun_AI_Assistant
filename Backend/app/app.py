@@ -1534,18 +1534,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # B07b: ten goi chu SP da duyet ("main box", "line rotor a") -> ma. Ten tro nhieu ma -> HOI LAI, khong doan.
         # Doc tren loi NGUYEN VAN: bo viet lai cau co the lam mat / doi ten. FE bam nut -> gui lai cung cau kem
-        # context.ten_goi = ma da chon.
+        # context.ten_goi = DANH SACH ma da chon (noi them moi lan bam; chuoi don cua FE cu van nhan).
         try:
             from app.planner import ten_goi_map as _tgm
-            from app.planner.scope_filters import is_factory_code as _is_fc2
 
-            _mc = planner_request.get("context") or {}
-            _fc_tg = _mc.get("factoryCode") or _mc.get("factory")
+            # Cung thu tu voi semantic_resolver: nha may NGUOI DUNG GO trong cau thang ngu canh / phien. Nguoc lai
+            # thi phien dang TMS + "line base DJVN" tra ra BA00 (ma TMS) roi loc tren du lieu DJVN.
+            _fc_tg = _first_factory_code(user_input)
+            if not _fc_tg:
+                _mc = planner_request.get("context") or {}
+                _fc_tg = _mc.get("factoryCode") or _mc.get("factory")
             if not _fc_tg:
                 _fc_tg = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
-            if not _fc_tg:
-                _fc_tg = next((c for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(user_input).upper())
-                               if _is_fc2(c)), None)
             _tg = _tgm.tim_ten_goi(user_input, _fc_tg, chon=context.get("ten_goi")) if _fc_tg else None
         except Exception as _e:
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)

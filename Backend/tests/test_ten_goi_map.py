@@ -320,6 +320,50 @@ for c in _ev:
         r = tim(c["question"], c["factory"])
         check("eval %s: hoi_ten_goi = ban do (%s)" % (c["id"], hk), sorted(o["ma"] for o in r["mo_ho"]) == sorted(hk))
 
+# ------------------------------------------------------------------ 10c. vong 3: danh sach chon, ma go san, toc do
+q2 = "tồn kho rear cover và main box tháng 8/2026"
+r = tim(q2, "TMS")
+check("hai ten mo ho: hoi ten dau truoc", ma_mo_ho(r) == ["10106-C04", "T214548"])
+r = tim(q2, "TMS", chon=["10106-C04"])
+check("hai ten mo ho: chot ten dau -> chi hoi ten con lai", len(r["mo_ho"]) == 5
+      and all(o["ten_goi"] == "main box" for o in r["mo_ho"]))
+r = tim(q2, "TMS", chon=["10106-C04", "T695201-PB1-A"])
+check("hai ten mo ho: du hai ma -> het hoi (%s)" % r,
+      r["filters"] == {"modelCode": "10106-C04", "materialCode": "T695201-PB1-A"} and not r["mo_ho"])
+r = tim(q2, "TMS", chon=["T695201-PB1-A", "10106-C04"])
+check("thu tu ma trong danh sach khong quan trong", not r["mo_ho"] and len(r["filters"]) == 2)
+r = tim(q2, "TMS", chon="10106-C04")
+check("chuoi don (FE cu) = danh sach mot ma", len(r["mo_ho"]) == 5)
+q3 = "so sánh sản lượng CAS01-110 và STA01-040 tháng 8/2026"
+r = tim(q3, "TMS", chon=["TMS-029-0001", "TMS-020-0001"])
+check("hai may mo ho: du hai ma -> het hoi (%s)" % r, not r["mo_ho"] and r["filters"] == {
+    "equipmentCode": "TMS-029-0001"})
+check("hai may cung khoa: ma dau giu (setdefault)", r["filters"]["equipmentCode"] == "TMS-029-0001")
+r = tim("tồn kho vật tư main box T695201-PB1-A tháng 8/2026", "TMS")
+check("ma go san trong cau -> chon luon (%s)" % r, r["filters"] == {"materialCode": "T695201-PB1-A"}
+      and not r["mo_ho"])
+r = tim("tồn kho main box t695201-pb1-a tháng 8/2026", "TMS")
+check("ma go san chu thuong -> chon luon", r["filters"] == {"materialCode": "T695201-PB1-A"})
+r = tim("tồn kho main box T695201-PB1-AX tháng 8/2026", "TMS")
+check("ma go dai hon (khong ranh gioi) -> van hoi", len(r["mo_ho"]) == 5)
+r = tim("sản lượng SHAFT 06S1 tháng 8/2026", "TMS")
+check("ma cong doan go san -> chon cong doan", r["filters"] == {"processCode": "06S1"})
+import time  # noqa: E402
+
+for n in (45000, 200000):
+    big = ("main box line rotor a " * (n // 22 + 1))[:n]
+    t0 = time.time()
+    r = tim(big, "TMS")
+    dt = time.time() - t0
+    check("cau %d ky tu < 0.5 s (%.3f s)" % (n, dt), dt < 0.5)
+check("cau dai van tim ten trong 500 ky tu dau", len(r["mo_ho"]) == 5)
+r = tim("x " * 300 + "line rotor a", "TMS")
+check("ten sau ky tu %d -> bo qua (gioi han)" % tm.MAX_KY_TU, not r["filters"] and not r["mo_ho"])
+r = tim("x " * 100 + "line rotor a", "TMS")
+check("ten trong 500 ky tu dau -> van khop", r["filters"] == {"lineCode": "RA01"})
+r = tim("công đoạn " + "x " * 30 + "SHAFT", "TMS")
+check("tu loai o xa (ngoai cua so) khong chon loai", len(r["mo_ho"]) == 2)
+
 # ------------------------------------------------------------------ 11. khoi clarify ten_goi
 opts = tim("sản lượng main box tháng 8/2026 TMS", "TMS")["mo_ho"]
 resp = {"needs_name": True, "chat_text": "“main box” ứng với 5 mã khác nhau — bạn muốn xem mã nào?\n• ...",

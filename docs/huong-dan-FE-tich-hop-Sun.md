@@ -315,13 +315,13 @@ send(lastUserInput, { ...context, [block.field]: option.value });
 - **Không** gửi chữ "TMS" như một tin nhắn mới.
 - Nếu trang MES luôn gửi `factoryCode` thì khối này hầu như không xuất hiện.
 
-Các giá trị `field` hiện có — FE xử lý **giống hệt nhau** (gửi lại câu cũ, `context[field] = option.value`), không cần biết riêng từng loại:
+Các giá trị `field` hiện có — FE xử lý giống nhau (gửi lại câu cũ, `context[field] = option.value`), **trừ `ten_goi`: nối vào danh sách**:
 
 | `field` | Khi nào | `option.value` |
 |---|---|---|
 | `factoryCode` | Câu hỏi dữ liệu chưa biết nhà máy | Mã nhà máy (`TMS`, `DJVN`, ...) |
 | `period` | Câu hỏi dữ liệu không có mốc thời gian | Cụm thời gian (`hôm nay`, `tháng này`, ...) |
-| `ten_goi` | Tên gọi trong câu ứng với **nhiều mã** (vd. "main box" TMS = 5 mã vật tư, "SHAFT" TMS = model hoặc công đoạn) | Mã đã chọn (`T695201-PB1-A`, `06S1`, ...) |
+| `ten_goi` | Tên gọi trong câu ứng với **nhiều mã** (vd. "main box" TMS = 5 mã vật tư, "SHAFT" TMS = model hoặc công đoạn) | Mã đã chọn (`T695201-PB1-A`, `06S1`, ...) — **ngoại lệ:** FE **nối** vào danh sách, không ghi đè (xem dưới) |
 
 Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `group` là loại (`line`, `máy`, `model`, `vật tư`, `công đoạn`, `NCC`):
 
@@ -337,7 +337,18 @@ Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `
 }
 ```
 
-Bấm nút → `send(lastUserInput, { ...context, ten_goi: "T695201-PB1-A" })`. Sun đọc lại cùng câu, thấy `ten_goi` trùng một lựa chọn thì lọc theo mã đó.
+`context.ten_goi` là **danh sách mã**. Bấm nút → **nối** mã vào danh sách đã gửi lần trước của cùng câu hỏi, **không ghi đè**:
+
+```js
+const chosen = [...(lastContext.ten_goi || []), option.value];
+send(lastUserInput, { ...context, ten_goi: chosen });
+```
+
+- Một câu có thể có **hai tên mơ hồ** (vd. "tồn kho rear cover và main box"): Sun hỏi tên thứ nhất, FE gửi `["10106-C04"]`; Sun hỏi tiếp tên thứ hai, FE gửi `["10106-C04", "T695201-PB1-A"]` → có số. Ghi đè bằng mã cuối cùng thì Sun lại hỏi tên thứ nhất, lặp mãi.
+- Mỗi mã chỉ chốt cho tên có mã đó trong danh sách lựa chọn; Sun chỉ hỏi tên còn mơ hồ.
+- Chuỗi đơn (`ten_goi: "T695201-PB1-A"`) vẫn được nhận như danh sách một mã.
+- Câu hỏi mới (người dùng gõ) thì **xoá** `ten_goi` khỏi context.
+- Người dùng gõ sẵn mã nằm trong các lựa chọn (vd. "vật tư main box T695201-PB1-A") thì Sun chọn luôn mã đó, không hỏi.
 
 ---
 

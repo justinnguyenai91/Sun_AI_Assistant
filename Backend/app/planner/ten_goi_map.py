@@ -119,17 +119,40 @@ def _lua_chon(muc: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
-    """{filters: {khoa: ma}, mo_ho: [lua chon]} cho ten goi dau tien mo ho.
+# Chi do ten tren ngan nay ky tu dau cau. Cau dai bat thuong (dan ca bang vao o chat, 45k ky tu) tung mat 25 s vi
+# moi lan khop lai quet ca phan dau cau -> chan worker. Cau hoi that ngan hon nhieu.
+MAX_KY_TU = 500
+# Tu chi loai chi xet trong cua so ngay truoc ten ("cong doan" + khoang trang + ":" deu ngan hon)
+_CUA_SO_TU_LOAI = 40
 
-    chon = ma nguoi dung bam o khoi clarify (field "ten_goi"): khop mot lua chon thi het mo ho.
+
+def _ds_chon(chon: Any) -> List[str]:
+    """context.ten_goi: danh sach ma FE noi dan sau moi lan bam; chuoi don (FE cu) van nhan. Kieu khac -> bo."""
+    if isinstance(chon, str):
+        chon = [chon]
+    if not isinstance(chon, (list, tuple)):
+        return []
+    return [str(c).strip().upper() for c in chon if isinstance(c, (str, int)) and str(c).strip()]
+
+
+def _co_trong_cau(ma: str, s: str) -> bool:
+    k = chuan(ma)
+    return bool(k) and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s) is not None
+
+
+def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
+    """{filters: {khoa: ma}, mo_ho: [lua chon]} cho ten goi dau tien CON mo ho.
+
+    chon = danh sach ma nguoi dung da bam o khoi clarify (field "ten_goi"). Moi ten mo ho tu tim ma cua no trong
+    danh sach — cau co hai ten mo ho thi bam hai lan la xong, khong hoi lai ten da chot. Ma go thang trong cau
+    ("main box T695201-PB1-A") cung tinh la da chon.
     """
     out: Dict[str, Any] = {"filters": {}, "mo_ho": []}
     fac = api_code(str(factory or ""))
     names = _load().get(fac)
     if not names:
         return out
-    s = chuan(text)
+    s = chuan(text)[:MAX_KY_TU]
     if not s:
         return out
     taken: List[tuple] = []
@@ -139,8 +162,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
             a, b = m.span()
             if any(a < y and x < b for x, y in taken):
                 continue
-            prefix = s[:a]
-            loai = _loai_truoc(prefix)
+            loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
             cands = muc
             if loai and any(c["loai"] == loai for c in muc):
                 cands = [c for c in muc if c["loai"] == loai]
@@ -152,10 +174,12 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
             taken.append((a, b))
             found.append((a, _lua_chon(cands)))
     found.sort(key=lambda x: x[0])
-    want = str(chon or "").strip().upper()
+    want = set(_ds_chon(chon))
     for _, opts in found:
-        if len(opts) > 1 and want:
-            hit = [o for o in opts if o["ma"].upper() == want]
+        if len(opts) > 1:
+            hit = [o for o in opts if o["ma"].upper() in want]
+            if len(hit) != 1:
+                hit = [o for o in opts if _co_trong_cau(o["ma"], s)]
             if len(hit) == 1:
                 opts = hit
         if len(opts) == 1:

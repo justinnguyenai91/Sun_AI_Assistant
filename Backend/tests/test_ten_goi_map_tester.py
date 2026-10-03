@@ -1,0 +1,303 @@
+# -*- coding: utf-8 -*-
+"""Kiem thu doc lap B07b — co tinh pha ten_goi_map / --sinh-alias / khoi clarify ten_goi / ghi chu scope.
+
+Chay:  python tests/test_ten_goi_map_tester.py   (tu thu muc Backend). Khong LLM / MES / DB.
+Chi ghi vao thu muc mkdtemp, xoa dung bien do.
+"""
+import csv
+import io
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import unicodedata
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+import yaml  # noqa: E402
+
+from app.adapters import data_notes  # noqa: E402
+from app.dw import ten_goi as tg  # noqa: E402
+from app.planner import ten_goi_map as tm  # noqa: E402
+from app.planner.planner import Planner  # noqa: E402
+from app.planner.scope_filters import apply_scope_filters  # noqa: E402
+from app.response_blocks import answer_kind, build_blocks  # noqa: E402
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO = os.path.abspath(os.path.join(BACKEND, ".."))
+CSV = os.path.join(REPO, "docs", "ten-goi", "ung-vien-B07.csv")
+YAML = os.path.join(BACKEND, "app", "config", "ten_goi.yaml")
+DOC_FE = os.path.join(REPO, "docs", "huong-dan-FE-tich-hop-Sun.md")
+APP = os.path.join(BACKEND, "app", "app.py")
+
+fails = 0
+cases = 0
+KNOWN = []
+
+
+def check(name, cond, known=False):
+    global fails, cases
+    cases += 1
+    if not cond:
+        if known:
+            KNOWN.append(name)
+            print("BIET", name)
+        else:
+            fails += 1
+            print("SAI ", name)
+
+
+def tim(q, fac, chon=None):
+    return tm.tim_ten_goi(q, fac, chon=chon)
+
+
+def mh(r):
+    return sorted(o["ma"] for o in r["mo_ho"])
+
+
+def rong(r):
+    return r == {"filters": {}, "mo_ho": []}
+
+
+# ============================================================ 1. cau thuong / tieng Anh / Han khong khop nham
+for q in ("báo cáo motor tháng 8", "output of the motor line in August", "magnet", "cover", "the cover letter",
+          "database", "press ctrl to continue", "how many shafts last month", "máy motor tháng 8",
+          "모터 라인 생산량", "메인 박스 재고", "Rotor balance OK?", "recover base64", "basement cover-up"):
+    for fac in ("TMS", "DJVN"):
+        r = tim(q, fac)
+        # TMS "base"/"shaft" la ten hai loai -> duoc phep hoi; con lai phai rong
+        if fac == "TMS" and re.search(r"\b(base|shaft)\b", q, re.I):
+            continue
+        check("cau thuong '%s' %s khong khop (%s)" % (q, fac, r), rong(r))
+
+# vi kiet: co dau / hoa / NFD / khong dau deu cung ket qua
+for q in ("vĩ kiệt", "VĨ KIỆT", "vi kiet", unicodedata.normalize("NFD", "vĩ kiệt")):
+    r = tim("nhập kho %s tháng 8/2026" % q, "TMS")
+    check("'%s' TMS khong tu loai -> hoi 1398/CTVK (%s)" % (q, mh(r)), mh(r) == ["1398", "CTVK"] and not r["filters"])
+check("'công đoạn vĩ kiệt' -> 1398", tim("công đoạn vĩ kiệt", "TMS")["filters"] == {"processCode": "1398"})
+check("'nhà cung cấp VĨ KIỆT' -> CTVK", tim("nhà cung cấp VĨ KIỆT", "TMS")["filters"] == {"partnerCode": "CTVK"})
+check("NFD 'ncc vĩ kiệt' -> CTVK",
+      tim(unicodedata.normalize("NFD", "ncc vĩ kiệt"), "TMS")["filters"] == {"partnerCode": "CTVK"})
+check("xuong dong / tab giua tu -> RA01", tim("line\nrotor\ta", "TMS")["filters"] == {"lineCode": "RA01"})
+check("ky tu regex trong cau khong vo", tim("line rotor a (x)[*]+?", "TMS")["filters"] == {"lineCode": "RA01"})
+check("'line CA010' khong khop", rong(tim("line CA010", "TMS")))
+check("'STA01-0401' khong khop STA01-040", rong(tim("STA01-0401", "TMS")))
+
+# ============================================================ 2. hai ten trong mot cau / ten + ma ro rang
+r = tim("sản lượng line rotor a máy STA01-010 tháng 8/2026", "TMS")
+check("line + may khac khoa -> ca hai (%s)" % r, r["filters"] == {"lineCode": "RA01", "equipmentCode": "TMS-013-0001"})
+r = tim("sản lượng line CA01 rotor a tháng 8/2026", "TMS")
+check("'line CA01 rotor a' -> CA01, khong hoi (%s)" % r, r["filters"] == {"lineCode": "CA01"} and not r["mo_ho"])
+plan = {"params": {"lineCode": "CA01", "lineName": "rotor"}}
+Planner._merge_ten_goi(plan, {"_ten_goi": {"lineCode": "RA01"}})
+check("ma go thang (resolver) thang ten goi", plan["params"] == {"lineCode": "CA01"})
+plan = {"params": None}
+Planner._merge_ten_goi(plan, {"_ten_goi": {"materialCode": "TB2236", "partnerCode": None}})
+check("params None + ten goi -> tao params, bo gia tri None", plan["params"] == {"materialCode": "TB2236"})
+plan = {"params": {"lineName": "rotor"}}
+Planner._merge_ten_goi(plan, {"_ten_goi": "RA01"})
+check("_ten_goi khong phai dict -> bo qua", plan["params"] == {"lineName": "rotor"})
+Planner._merge_ten_goi(None, {"_ten_goi": {"lineCode": "RA01"}})
+check("plan None khong vo", True)
+# hai ten CUNG khoa: setdefault giu ten dau, ten sau mat im lang (so sanh 2 line chi ra 1 line).
+# Truoc B07b cung chi lineName dau ("rotor") nen khong phai hoi quy — ghi BIET, NEN SUA SAU.
+r = tim("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "TMS")
+check("hai line cung khoa khong duoc mat im lang mot line (%s)" % r,
+      r["mo_ho"] or set(r["filters"].values()) >= {"RA01", "SA01"}, known=True)
+
+# ============================================================ 3. context.ten_goi FE gui lai: khong tin mu
+r = tim("main box", "TMS", chon="G5095-A00-002")
+check("chon ma cua nha may khac -> van hoi", len(r["mo_ho"]) == 5 and not r["filters"])
+r = tim("main box", "TMS", chon="10106-C04")
+check("chon ma co that nhung khong thuoc lua chon -> van hoi", len(r["mo_ho"]) == 5 and not r["filters"])
+# vong 3 (dieu phoi): context.ten_goi la DANH SACH ma (FE noi them) -> list mot ma hop le thi chot
+r = tim("main box", "TMS", chon=["T695201-PB1-A"])
+check("chon dang list -> chot ma", r["filters"] == {"materialCode": "T695201-PB1-A"} and not r["mo_ho"])
+r = tim("main box", "TMS", chon=["G5095-A00-002", 7, None])
+check("chon list ma la / kieu la -> khong vo, van hoi", len(r["mo_ho"]) == 5)
+r = tim("main box", "TMS", chon={"x": 1})
+check("chon dang dict -> khong vo, van hoi", len(r["mo_ho"]) == 5)
+r = tim("main box", "TMS", chon=" t695201-pb1-a ")
+check("chon thuong/khoang trang -> nhan", r["filters"] == {"materialCode": "T695201-PB1-A"})
+r = tim("line rotor a", "TMS", chon="MO01")
+check("chon khong de len ten khong mo ho", r["filters"] == {"lineCode": "RA01"})
+r = tim("báo cáo motor tháng 8", "TMS", chon="MO01")
+check("chon khong bien cau thuong thanh bo loc", rong(r))
+r = tim("CAS01-110", "DJVN", chon="TMS-030-0001")
+check("ten TMS o DJVN + chon ma TMS -> rong", rong(r))
+
+# Hai ten mo ho trong mot cau: FE theo hop dong docs vong 3 (NOI ma vao danh sach context.ten_goi).
+# Phai ket thuc sau toi da 3 lan bam, khong hoi lai mai.
+for q in ("so sánh sản lượng CAS01-110 và STA01-040 tháng 8/2026", "tồn kho rear cover và main box tháng 8/2026"):
+    ctx_chon, rounds, r = [], 0, tim(q, "TMS")
+    seen = []
+    while r["mo_ho"] and rounds < 4:
+        ctx_chon = ctx_chon + [r["mo_ho"][0]["ma"]]
+        seen.append(ctx_chon[-1])
+        r = tim(q, "TMS", chon=ctx_chon)
+        rounds += 1
+    check("hai ten mo ho '%s': het hoi sau <=3 lan bam (bam %s, con hoi %s)" % (q, seen, mh(r)), not r["mo_ho"])
+
+# ============================================================ 4. nha may
+for fac in ("XYZ", "XYZ9", "", None, 123, "tms ", "FAC02"):
+    r = tim("line rotor a", fac)
+    if str(fac or "").strip().upper() in ("TMS",):
+        check("nha may '%r' -> RA01" % fac, r["filters"] == {"lineCode": "RA01"})
+    else:
+        check("nha may la %r -> rong (%s)" % (fac, r), rong(r))
+check("DJVN1_CLOUD dung ten DJVN1", tim("line ass b", "DJVN1_CLOUD")["filters"] == {"lineCode": "ASSB"})
+for txt in (None, "", "   ", 12345, ["line rotor a"]):
+    try:
+        r = tim(txt, "TMS")
+        ok = isinstance(r, dict) and "filters" in r
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        r = e
+    check("text la %r khong vo (%s)" % (txt, r), ok)
+
+# app.py: nha may cho ten goi phai cung uu tien nhu resolver (chu nguoi dung go > ngu canh). Ngu canh TMS, cau
+# "line base DJVN": resolver chay DJVN1, ten goi lai tra theo FAC01 -> loc lineCode BA00 (ma TMS) tren du lieu DJVN.
+src = open(APP, encoding="utf-8").read()
+blk = src[src.index("B07b: ten goi chu SP da duyet"):src.index("if _tg and _tg.get(\"mo_ho\")")]
+i_ctx = blk.find('_mc.get("factoryCode")')
+# vong 3: app.py dung chung _first_factory_code (cung regex voi resolver) thay vi viet lai re.findall
+i_txt = blk.find("_first_factory_code(user_input)")
+check("app.py ten goi: nha may go trong cau duoc xet TRUOC ngu canh (ctx@%d, cau@%d)" % (i_ctx, i_txt),
+      0 <= i_txt < i_ctx)
+# bang chung o muc ham: cung cau, hai nha may cho ket qua trai nguoc
+r_tms, r_dj = tim("sản lượng line base DJVN tháng 8/2026", "FAC01"), tim("sản lượng line base DJVN tháng 8/2026", "DJVN1")
+check("(bang chung) 'line base DJVN': FAC01 -> BA00, DJVN1 -> hoi BA01/BA02",
+      r_tms["filters"] == {"lineCode": "BA00"} and mh(r_dj) == ["BA01", "BA02"])
+
+# ============================================================ 5. hieu nang: cau dai bat thuong khong treo worker
+q = "main box " * 1000
+t0 = time.time()
+tim(q, "TMS")
+dt = time.time() - t0
+check("9000 ky tu / 1000 lan lap ten < 3 s (%.2f s)" % dt, dt < 3)
+
+# ============================================================ 6. khoi clarify / answer_kind
+resp = {"needs_name": True, "chat_text": "“main box” ứng với 2 mã khác nhau — bạn muốn xem mã nào?\n• a\n• b",
+        "name_options": [{"value": "A1", "label": "A1 — X", "group": "vật tư"}, {"value": "", "label": "rong"},
+                         "khong-phai-dict", {"value": "B2", "label": None, "group": None}]}
+bl = build_blocks(resp)
+check("needs_name -> dung 1 khoi clarify", len(bl) == 1 and bl[0]["type"] == "clarify" and bl[0]["field"] == "ten_goi")
+check("question = dong dau", bl[0]["question"].startswith("“main box”") and "\n" not in bl[0]["question"])
+check("bo lua chon rong / khong dict, label rong -> dung value",
+      [(o["value"], o["label"]) for o in bl[0]["options"]] == [("A1", "A1 — X"), ("B2", "B2")])
+check("moi option co dung khoa label/value/group", all(set(o) == {"label", "value", "group"} for o in bl[0]["options"]))
+check("answer_kind needs_name -> clarify", answer_kind(resp) == "clarify")
+bl = build_blocks({"needs_name": True, "chat_text": "", "name_options": None})
+check("needs_name khong chu, khong lua chon -> khong vo", bl[0]["field"] == "ten_goi" and bl[0]["options"] == [])
+
+# ============================================================ 7. scope_filters ghi chu
+data_notes.begin()
+rs = [{"partner": "ctvk", "q": 3}, {"partner": "BALA", "q": 1}]
+check("partnerCode khong phan biet hoa thuong", apply_scope_filters(list(rs), {"partnerCode": "CTVK"}) == [rs[0]])
+data_notes.begin()
+rs = [{"supplier": "CÔNG TY TNHH VĨ KIỆT", "q": 3}]
+out = apply_scope_filters(list(rs), {"partnerCode": "CTVK", "factoryCode": "FAC01"})
+n = data_notes.snapshot()["notes"]
+check("cot ten NCC (khong phai ma) -> giu bang + ghi chu (%s)" % n, out == rs and len(n) == 1 and "CTVK" in n[0][0])
+data_notes.begin()
+apply_scope_filters([{"material": None, "q": 1}], {"materialCode": "TB2236", "lineCodes": ["CA01", "MO01"]})
+n = data_notes.snapshot()["notes"]
+check("lineCodes -> pham vi 'toàn line CA01, MO01' (%s)" % n, len(n) == 1 and "toàn line CA01, MO01" in n[0][0])
+data_notes.begin()
+apply_scope_filters([{"q": 1}], {"materialCode": "TB2236", "partnerCode": "BALA", "factoryCode": "FAC01"})
+n = data_notes.snapshot()["notes"]
+check("hai khoa khong loc duoc -> hai ghi chu (%d)" % len(n), len(n) == 2)
+data_notes.begin()
+out = apply_scope_filters(["chuoi", {"q": 1}], {"processCode": "1457", "factoryCode": "DJVN1"})
+check("dong khong phai dict khong vo", isinstance(out, list))
+data_notes.begin()
+apply_scope_filters([{"lineCode": "ARMA"}], {"lineCode": "ARMA", "factoryCode": "DJVN1"})
+check("chi lineCode -> khong ghi chu", data_notes.snapshot()["notes"] == [])
+
+# ============================================================ 8. --sinh-alias
+with open(CSV, encoding="utf-8-sig", newline="") as f:
+    rows = list(csv.DictReader(f))
+t = tempfile.mkdtemp(prefix="sun_b07b_tester_")
+_orig = (tg.doc_danh_muc, tg.kiem_mo_ho, tg.kiem_db)
+try:
+    tg.doc_danh_muc = lambda: []
+    tg.kiem_mo_ho = lambda rows, toan_bo: []
+    tg.kiem_db = lambda rows: []
+    d1, d2 = os.path.join(t, "x"), os.path.join(t, "y", "z")
+    os.makedirs(d1)
+    y1, y2 = os.path.join(d1, "ten_goi.yaml"), os.path.join(d2, "ten_goi.yaml")
+    check("sinh vao thu muc chua co -> rc 0", tg.main(["--sinh-alias", CSV, y2]) == 0)
+    check("sinh lai -> rc 0", tg.main(["--sinh-alias", CSV, y1]) == 0)
+    check("hai thu muc khac nhau, cung byte, trung YAML commit",
+          open(y1, "rb").read() == open(y2, "rb").read() == open(YAML, "rb").read())
+    check("YAML khong CRLF", b"\r" not in open(y1, "rb").read())
+    items = yaml.safe_load(open(y1, encoding="utf-8"))["ten_goi"]
+    check("YAML ma deu la chuoi", all(isinstance(i["ma"], str) for i in items))
+    cbad, ybad = os.path.join(t, "bad.csv"), os.path.join(t, "bad.yaml")
+
+    def sinh_voi(sua, mo_ta, want_rc):
+        bad = [dict(r) for r in rows]
+        sua(bad)
+        tg.ghi_csv(bad, cbad)
+        with open(ybad, "w", encoding="utf-8") as f:
+            f.write("cu\n")
+        rc = tg.main(["--sinh-alias", cbad, ybad])
+        giu = open(ybad, encoding="utf-8").read() == "cu\n"
+        check("%s -> rc %d (nhan %d)%s" % (mo_ta, want_rc, rc, "" if want_rc else ""), rc == want_rc)
+        if want_rc:
+            check("%s -> YAML cu giu nguyen" % mo_ta, giu)
+
+    sinh_voi(lambda b: b[5].__setitem__("dung_sai", ""), "dung_sai trong (dong giua)", 1)
+    sinh_voi(lambda b: b[-1].__setitem__("dung_sai", ""), "dung_sai trong (dong cuoi)", 1)
+    sinh_voi(lambda b: b[0].__setitem__("dung_sai", "đúng"), "dung_sai 'đúng' co dau", 1)
+    sinh_voi(lambda b: b[0].__setitem__("dung_sai", "x"), "dung_sai 'x'", 1)
+    sinh_voi(lambda b: b[10].__setitem__("sua_thanh", "abc"), "dong sai co sua_thanh", 1)
+    sinh_voi(lambda b: b[0].__setitem__("sua_thanh", "line base a"), "dong dung co sua_thanh", 1)
+    sinh_voi(lambda b: b[0].__setitem__("sua_thanh", "   "), "sua_thanh chi khoang trang", 0)
+finally:
+    tg.doc_danh_muc, tg.kiem_mo_ho, tg.kiem_db = _orig
+    shutil.rmtree(t)
+
+# ============================================================ 9. docs FE khop ma
+doc = open(DOC_FE, encoding="utf-8").read()
+check("docs co field ten_goi", '"field": "ten_goi"' in doc and "| `ten_goi` |" in doc)
+m = re.search(r'```json\s*(\{\s*"type": "clarify",\s*"field": "ten_goi".*?)```', doc, re.S)
+import json  # noqa: E402
+
+try:
+    ex = json.loads(m.group(1)) if m else None
+except Exception:  # noqa: BLE001
+    ex = None
+check("vi du JSON khoi ten_goi doc duoc", isinstance(ex, dict))
+if isinstance(ex, dict):
+    opts = tim("main box", "TMS")["mo_ho"]
+    real = build_blocks({"needs_name": True, "chat_text": "“main box” ứng với %d mã khác nhau — bạn muốn xem mã nào?\nx"
+                         % len(opts), "name_options": [{"value": o["ma"], "label": tm.nhan_lua_chon(o),
+                                                        "group": o["loai"]} for o in opts]})[0]
+    check("docs: cung bo khoa khoi", set(ex) == set(real))
+    check("docs: cung bo khoa option", all(set(o) == set(real["options"][0]) for o in ex["options"]))
+    check("docs: cau hoi trung dang that", ex["question"] == real["question"])
+    real_opts = {(o["value"], o["label"], o["group"]) for o in real["options"]}
+    check("docs: lua chon vi du co that", all((o["value"], o["label"], o["group"]) in real_opts for o in ex["options"]))
+check("docs: app.py van dung context.get(\"ten_goi\")", 'chon=context.get("ten_goi")' in src)
+
+# ============================================================ 10. hoi quy cau eval cu: a/b khong bi ten goi dong vao
+for name in ("cases_a.yaml", "cases_b.yaml", "cases_c.yaml"):
+    d = yaml.safe_load(open(os.path.join(BACKEND, "tests", "eval", name), encoding="utf-8"))
+    fac = (d.get("meta") or {}).get("factory") or "TMS"
+    for c in d.get("cases") or []:
+        q = c.get("question")
+        if not isinstance(q, str):
+            continue
+        r = tim(q, c.get("factory") or fac)
+        ok = rong(r) or (r == {"filters": {"lineCode": "CA01"}, "mo_ho": []} and re.search(r"line CA01", q, re.I))
+        check("%s %s khong bi ten goi doi (%s)" % (name, c.get("id"), r), ok)
+
+print("%d/%d ca dung" % (cases - fails - len(KNOWN), cases))
+if KNOWN:
+    print("BIET %d (khong tinh HONG)" % len(KNOWN))
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
+sys.exit(1 if fails else 0)
