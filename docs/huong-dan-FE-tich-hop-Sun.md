@@ -315,6 +315,30 @@ send(lastUserInput, { ...context, [block.field]: option.value });
 - **Không** gửi chữ "TMS" như một tin nhắn mới.
 - Nếu trang MES luôn gửi `factoryCode` thì khối này hầu như không xuất hiện.
 
+Các giá trị `field` hiện có — FE xử lý **giống hệt nhau** (gửi lại câu cũ, `context[field] = option.value`), không cần biết riêng từng loại:
+
+| `field` | Khi nào | `option.value` |
+|---|---|---|
+| `factoryCode` | Câu hỏi dữ liệu chưa biết nhà máy | Mã nhà máy (`TMS`, `DJVN`, ...) |
+| `period` | Câu hỏi dữ liệu không có mốc thời gian | Cụm thời gian (`hôm nay`, `tháng này`, ...) |
+| `ten_goi` | Tên gọi trong câu ứng với **nhiều mã** (vd. "main box" TMS = 5 mã vật tư, "SHAFT" TMS = model hoặc công đoạn) | Mã đã chọn (`T695201-PB1-A`, `06S1`, ...) |
+
+Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `group` là loại (`line`, `máy`, `model`, `vật tư`, `công đoạn`, `NCC`):
+
+```json
+{
+  "type": "clarify",
+  "field": "ten_goi",
+  "question": "“main box” ứng với 5 mã khác nhau — bạn muốn xem mã nào?",
+  "options": [
+    { "label": "T695201-PB1-A — MAIN BOX", "value": "T695201-PB1-A", "group": "vật tư" },
+    { "label": "10106-PB1-A — MAIN BOX",   "value": "10106-PB1-A",   "group": "vật tư" }
+  ]
+}
+```
+
+Bấm nút → `send(lastUserInput, { ...context, ten_goi: "T695201-PB1-A" })`. Sun đọc lại cùng câu, thấy `ten_goi` trùng một lựa chọn thì lọc theo mã đó.
+
 ---
 
 ### 4.7 `suggestions` — gợi ý câu hỏi tiếp

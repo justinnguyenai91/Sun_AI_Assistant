@@ -758,11 +758,33 @@ class Planner:
                 fc = ctx.get("factoryCode") or ctx.get("factory")
                 if fc:
                     plan["params"]["factoryCode"] = str(fc).upper()
+            self._merge_ten_goi(plan, request)
             logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], plan["params"])
             return plan
         result = self.semantic_resolver.resolve(request)
+        self._merge_ten_goi(result, request)
         logger.debug("Planner.semantic.done", extra={"semantic_plan": self._redact_for_log(result)})
         return result
+
+    @staticmethod
+    def _merge_ten_goi(plan: Dict[str, Any], request: Dict[str, Any]) -> None:
+        """B07b: ma tu ten goi da duyet (app.py tra truoc) vao params. setdefault: ma nguoi dung go thang
+        ("line CA01") van thang. Co lineCode thi bo lineName: "line rotor a" de lai lineName='rotor' se loc
+        lan theo ten (ca ROTOR ASS'Y - B) chen len ma RA01."""
+        tg = request.get("_ten_goi") if isinstance(request, dict) else None
+        if not isinstance(plan, dict):
+            return
+        params = plan.get("params")
+        if not isinstance(params, dict):
+            if not tg:
+                return
+            params = plan["params"] = {}
+        if isinstance(tg, dict):
+            for k, v in tg.items():
+                if v:
+                    params.setdefault(k, v)
+        if params.get("lineCode"):
+            params.pop("lineName", None)
 
     def _decision_phase(self, semantic_plan: Dict[str, Any]) -> Dict[str, Any]:
         logger.debug("Planner.decision.start")

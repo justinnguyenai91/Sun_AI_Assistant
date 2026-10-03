@@ -94,6 +94,18 @@ class Checker:
         got = self.filters.get("factoryCode")
         return [] if got == want else ["nha may: can %s, nhan %s" % (want, got)]
 
+    def filters(self, want: dict) -> list:
+        """B07b: bo loc ma tu ten goi. Gia tri null = khoa do KHONG duoc co (1457 khong kem lineCode)."""
+        errs = []
+        for k, v in (want or {}).items():
+            got = self.filters.get(k)
+            if v is None:
+                if got not in (None, "", []):
+                    errs.append("bo loc %s phai trong, nhan %s" % (k, got))
+            elif str(got or "") != str(v):
+                errs.append("bo loc %s: can %s, nhan %s" % (k, v, got))
+        return errs
+
     # --- hinh dang -------------------------------------------------------
     def min_rows(self, n) -> list:
         return [] if len(self.rows) >= n else ["can it nhat %s dong, nhan %d" % (n, len(self.rows))]

@@ -126,6 +126,18 @@ _ROW_KEYS = {
     "lineCode": ("line", "lineCode", "line_code", "lineName", "line_name"),
     "equipmentCode": ("equipment", "equipmentCode", "equipment_code", "machine", "machineCode"),
     "processCode": ("process", "processCode", "process_code", "processType"),
+    # B07b: ten goi vat tu / NCC / model -> ma. Chi cot mang MA (wh_service: material/partner/model = code);
+    # cot ten (supplier, material_name) so voi ma se loai sach bang.
+    "materialCode": ("material", "materialCode", "material_code"),
+    "partnerCode": ("partner", "partnerCode", "partner_code"),
+    "modelCode": ("model", "modelCode", "model_code"),
+}
+
+# Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang.
+_NOTE_KEYS = {
+    "materialCode": ("vật tư", "material"),
+    "partnerCode": ("nhà cung cấp", "supplier"),
+    "modelCode": ("model", "model"),
 }
 
 
@@ -170,6 +182,16 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
     active = {k: str(filters.get(k)).strip().upper() for k in _ROW_KEYS if filters.get(k)}
     if not active:
         return rows
+    dicts = [r for r in rows if isinstance(r, dict)]
+    for fk, (vi, en) in _NOTE_KEYS.items():
+        if fk in active and dicts and not any(_row_value(r, _ROW_KEYS[fk]) for r in dicts):
+            from app.adapters import data_notes
+
+            data_notes.mark_note(
+                "Bảng này không có cột %s nên chưa lọc được theo mã %s %s — số liệu bên dưới là toàn bộ, "
+                "không riêng mã đó." % (vi, vi, active[fk]),
+                "This table has no %s column, so it could not be filtered to %s %s — figures below cover "
+                "everything, not just that code." % (en, en, active[fk]))
     out: List[Dict[str, Any]] = []
     for r in rows:
         if not isinstance(r, dict):
