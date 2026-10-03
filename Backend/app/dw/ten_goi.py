@@ -587,9 +587,11 @@ def kiem_dong(rows: list) -> list:
             errs.append("dong %d: nguon la %r" % (i, r.get("nguon")))
         if r.get("loai") not in LOAI or r.get("nha_may") not in FACTORIES:
             errs.append("dong %d: nha_may/loai la %r/%r" % (i, r.get("nha_may"), r.get("loai")))
-        if not str(r.get("node_id", "")).isdigit():
+        # [0-9] chu khong isdigit(): "²", "①" la digit voi Python nhung int() nem loi
+        if not re.fullmatch(r"[0-9]+", str(r.get("node_id", ""))):
             errs.append("dong %d: node_id khong phai so (%r)" % (i, r.get("node_id")))
-        key = (r.get("nha_may"), r.get("loai"), r.get("ten_goi"), str(r.get("node_id")))
+        # trung theo khoa(ten_goi): "base " va "BASE" la cung mot ten voi chu SP va voi kiem_mo_ho
+        key = (r.get("nha_may"), r.get("loai"), khoa(r.get("ten_goi")), str(r.get("node_id")))
         if key in seen:
             errs.append("dong %d: trung (nha_may, loai, ten_goi, node_id) %s" % (i, key))
         seen.add(key)
@@ -611,6 +613,10 @@ def kiem_tho(header: list, raw: list) -> list:
         bad = [c for c in row if c[:1] in _NGUY_HIEM]
         if bad:
             errs.append("dong %d: o chua boc \"'\" (CSV injection): %r" % (i, bad[0][:30]))
+        # ky tu dieu khien (NUL...) trong o: psql cua kiem_db se tu choi ca cau -> CoreError traceback thay vi loi gon
+        ctl = [c for c in row if any(ord(ch) < 32 and ch not in "\t\r\n" or ord(ch) == 127 for ch in c)]
+        if ctl:
+            errs.append("dong %d: o co ky tu dieu khien: %r" % (i, ctl[0][:30]))
     return errs
 
 
@@ -979,7 +985,10 @@ def kiem_db(rows: list) -> list:
 def mat_so_0(ma_file, ma_kg) -> bool:
     """ma trong file chi khac ma kg_node o so 0 dau ("208" vs "0208") — dau vet Excel, khong phai ma sai."""
     a, b = str(ma_file or ""), str(ma_kg or "")
-    return bool(b) and a != b and b.startswith("0") and b.lstrip("0") == a.lstrip("0") and len(a) < len(b)
+    # chi ma TOAN SO ASCII: Excel chi doi o trong giong so; "6S1" / "1E5" khac "06S1" / "01E5" la ma sai that
+    if not (re.fullmatch(r"[0-9]+", a) and re.fullmatch(r"[0-9]+", b)):
+        return False
+    return a != b and b.startswith("0") and b.lstrip("0") == a.lstrip("0") and len(a) < len(b)
 
 
 def phan_tich_raw(s: str) -> dict:

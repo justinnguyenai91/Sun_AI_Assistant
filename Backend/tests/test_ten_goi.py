@@ -420,6 +420,17 @@ try:
     check("kiem_tho thieu cot", tg.kiem_tho(tg.COLUMNS, [["1"]]) != [])
     check("kiem_tho o chua boc", tg.kiem_tho(tg.COLUMNS, [["=1"] + [""] * (len(tg.COLUMNS) - 1)]) != [])
     check("kiem_tho o da boc", tg.kiem_tho(tg.COLUMNS, [["'=1"] + [""] * (len(tg.COLUMNS) - 1)]) == [])
+    check("kiem_tho NUL", tg.kiem_tho(tg.COLUMNS, [["a\x00b"] + [""] * (len(tg.COLUMNS) - 1)]) != [])
+    check("kiem_tho xuong dong trong o van duoc", tg.kiem_tho(tg.COLUMNS, [["a\nb"] + [""] * (len(tg.COLUMNS) - 1)]) == [])
+    # vong 7: mat_so_0 chi cho ma toan so; node_id chi [0-9]; trung theo khoa(ten_goi)
+    check("mat_so_0 ma co chu la ma sai", not any(tg.mat_so_0(a_, b_) for a_, b_ in
+                                                  (("6S1", "06S1"), ("A", "0A"), ("1E5", "01E5"), ("", "0"),
+                                                   ("", "00"), ("²", "0²"))))
+    r7 = [dict(r) for r in rows]
+    r7[0]["node_id"] = "²"
+    check("kiem_dong node_id '²'", any("node_id" in e for e in tg.kiem_dong(r7)))
+    r7 = [dict(r) for r in rows] + [dict(rows[0], ten_goi=" " + str(rows[0]["ten_goi"]).upper() + " ")]
+    check("kiem_dong trung theo khoa(ten_goi)", any("trung" in e for e in tg.kiem_dong(r7)))
     # --kiem tren file that: doc_csv_tho tra dung tieu de va dong nguyen
     hd, rw, rr = tg.doc_csv_tho(p)
     check("doc_csv_tho", hd == tg.COLUMNS and len(rw) == len(rr) == len(rows))
