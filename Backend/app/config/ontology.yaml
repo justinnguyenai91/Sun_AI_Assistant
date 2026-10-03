@@ -150,6 +150,13 @@ entities:
       - ton ncc
       - hàng tồn
       - hang ton
+      # B09c2b3: viet tat / thieu chu "ton" cua bao cao nhap-xuat-ton. Phai la tu UU TIEN: khong co thi
+      # "nhap xuat kho" khop goods_receipt/goods_issue truoc, "NXT" khong khop gi.
+      - nxt
+      - nhập xuất kho
+      - nhap xuat kho
+      - xuất nhập kho
+      - xuat nhap kho
     synonyms:
       - tồn kho
       - ton kho
@@ -167,6 +174,11 @@ entities:
       - stock on hand
       - nhập xuất tồn
       - nhap xuat ton
+      - nxt
+      - nhập xuất kho
+      - nhap xuat kho
+      - xuất nhập kho
+      - xuat nhap kho
   material_demand:
     canonical: material_demand
     synonyms:

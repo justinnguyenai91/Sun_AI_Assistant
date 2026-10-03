@@ -630,11 +630,13 @@ class SupplyService:
     @staticmethod
     def _stock_inout(raw: str) -> bool:
         """Cau hoi bien dong ton ("nhap xuat ton", "xuat nhap ton", "bien dong ton") thay vi ton tai mot thoi diem.
-        Phai co ca nhap lan xuat (hoac "bien dong"): "nhap kho thang 8" / "xuat kho" la cau khac, giu bang ton cu."""
+        Phai co ca nhap lan xuat (hoac "bien dong"): "nhap kho thang 8" / "xuat kho" la cau khac, giu bang ton cu.
+        B09c2b3: "NXT" (viet tat quen tay) va "nhap xuat kho" (khong chu "ton") cung la bao cao nay — nhap va xuat
+        phai lien nhau: "nhap kho, xuat kho" la hai cau hoi rieng, khong nhan."""
         import re as _re
 
-        return bool(_re.search(r"(nh[ậa]p\W{0,3}xu[ấa]t|xu[ấa]t\W{0,3}nh[ậa]p)\W{0,3}t[ồo]n"
-                               r"|bi[ếe]n\s*[đd][ộo]ng\s*(c[ủu]a\s*)?t[ồo]n", raw))
+        return bool(_re.search(r"(nh[ậa]p\W{0,3}xu[ấa]t|xu[ấa]t\W{0,3}nh[ậa]p)\W{0,3}(t[ồo]n|kho)"
+                               r"|bi[ếe]n\s*[đd][ộo]ng\s*(c[ủu]a\s*)?t[ồo]n|\bnxt\b", raw, _re.IGNORECASE))
 
     @staticmethod
     def _inout_cols() -> List[Tuple[str, str, str]]:
@@ -658,8 +660,9 @@ class SupplyService:
             row: Dict[str, Any] = {"Mã vật tư": code, "Tên vật tư": name}
             for api, _kho, label in cols:
                 src = "currentQty" if (api == "closingQty" and current_as_closing) else api
-                # So am (vd RETURN am, chu SP 02/10) giu nguyen so MES, khong cat ve 0
-                row[label] = round(v.get(src, 0.0), 3)
+                # So am (vd RETURN am, chu SP 02/10) giu nguyen so MES, khong cat ve 0.
+                # "+ 0.0": round(-0.0004, 3) = -0.0, bang se hien "-0.0" — cong 0.0 bien -0.0 thanh 0.0
+                row[label] = round(v.get(src, 0.0), 3) + 0.0
             rows.append(row)
         show_gap = not current_as_closing and any(abs(r["Chênh lệch"]) > 1e-9 for r in rows)
         for r in rows:
@@ -669,20 +672,35 @@ class SupplyService:
         rows.sort(key=lambda r: (-(r["Tồn cuối kỳ"] or 0), r["Mã vật tư"]))
         return rows, show_gap
 
-    def _view_inout_dw(self, dw_rows: List[Dict[str, Any]], factory: str) -> Tuple[List[Dict[str, Any]], bool, int]:
-        """Dong fact_stock_period -> (bang, co cot Chenh lech, so vat tu khong co ton dau ky trong kho)."""
+    def _view_inout_dw(self, dw_rows: List[Dict[str, Any]],
+                       factory: str) -> Tuple[List[Dict[str, Any]], bool, int, int]:
+        """Dong fact_stock_period -> (bang, co cot Chenh lech, so vat tu khong co ton dau ky trong kho,
+        so vat tu bi trung dong)."""
         cols = self._inout_cols()
-        recs = []
-        unknown = 0
+        recs: Dict[str, Tuple[str, Dict[str, float]]] = {}
+        unknown_codes = set()
+        dup_codes = set()
         for r in dw_rows:
-            if not r.get("material_code"):
+            mc = r.get("material_code")
+            if not mc:
                 continue
-            recs.append((r["material_code"], r.get("material_name") or "",
-                         {api: _f(r.get(kho)) for api, kho, _l in cols}))
+            vals = {api: _f(r.get(kho)) for api, kho, _l in cols}
+            if mc in recs:
+                # SQL chi lay ky co end_utc muon nhat, nhung hai ky cung end_utc van ra hai dong cung ma. Bang
+                # khong duoc co hai dong mot vat tu -> cong don va bao (B09c2b3), khong lang le bo mot ky.
+                dup_codes.add(mc)
+                acc = recs[mc][1]
+                for k, x in vals.items():
+                    acc[k] += x
+            else:
+                recs[mc] = (r.get("material_name") or "", vals)
             if not r.get("start_known"):
-                unknown += 1
-        rows, show_gap = self._inout_table(recs, factory)
-        return rows, show_gap, unknown
+                unknown_codes.add(mc)
+        if dup_codes:
+            logger.warning("[DW] fact_stock_period %s: %d vat tu trung dong (hai ky cung end_utc?), da cong don: %s",
+                           factory, len(dup_codes), sorted(dup_codes)[:10])
+        rows, show_gap = self._inout_table([(mc, nm, v) for mc, (nm, v) in recs.items()], factory)
+        return rows, show_gap, len(unknown_codes), len(dup_codes)
 
     async def _inout_from_dw(self, plan: Dict[str, Any], factory: str, month: str) -> Optional[List[Dict[str, Any]]]:
         """Nhap/xuat/ton ky INVENTORY da dong tu kho (fact_stock_period). Cung cong _dw_checked voi ton chot ky."""
@@ -692,7 +710,7 @@ class SupplyService:
         if res is None:
             return None
         code, period, got = res
-        rows, show_gap, unknown = self._view_inout_dw(got["rows"], factory)
+        rows, show_gap, unknown, dups = self._view_inout_dw(got["rows"], factory)
         if not rows:
             logger.warning("[DW] fallback kho khong co dong nhap/xuat/ton %s %s", code, month)
             return None
@@ -714,6 +732,12 @@ class SupplyService:
                 "ghi 0, số trên MES có thể khác." % (month, unknown),
                 "Period %s has no opening stock in the data warehouse (no closing stock of the previous month) for "
                 "%d materials: opening stock shows 0, MES may differ." % (month, unknown))
+        if dups:
+            data_notes.mark_note(
+                "Kho có %d vật tư ghi ở hai kỳ cùng thời điểm đóng (dữ liệu kỳ trùng, đã cộng): số của các vật tư "
+                "này là tổng hai kỳ, nên đối chiếu với MES." % dups,
+                "%d materials appear in two periods with the same closing time (duplicate period data, summed): "
+                "their figures are the total of both periods, check against MES." % dups)
         logger.info("[DW] nhap/xuat/ton %s (%s) %s: %d vat tu (ban sao %s)", code, factory, month, len(rows),
                     snap or "?")
         return rows
@@ -737,8 +761,12 @@ class SupplyService:
             and any(abs(v["currentQty"]) > 1e-9 for v in agg.values())
         # Thang VN hien tai tro di chac chan chua dong ky; thang cu ma closingQty rong cung coi la chua chot
         is_open = month >= _dt.now(_tz(_td(hours=7))).strftime("%Y-%m") or no_closing
-        rows, _gap = self._inout_table([(mc, names.get(mc, ""), v) for mc, v in agg.items()], factory,
-                                       current_as_closing=no_closing)
+        rows, show_gap = self._inout_table([(mc, names.get(mc, ""), v) for mc, v in agg.items()], factory,
+                                           current_as_closing=no_closing)
+        # Ky mo, MES moi chot mot phan vat tu: dong chua chot co closingQty 0 du con hang. Khong doi so (so MES),
+        # chi noi ro de nguoi doc khong hieu la het hang (B09c2b3)
+        part_open = 0 if no_closing else sum(1 for v in agg.values()
+                                             if abs(v["closingQty"]) < 1e-9 and abs(v["currentQty"]) > 1e-9)
         if no_closing:
             data_notes.mark_note(
                 "Kỳ %s chưa chốt: Tồn cuối kỳ là tồn hiện tại (currentQty = tồn đầu kỳ + nhập − xuất), chưa phải "
@@ -750,12 +778,21 @@ class SupplyService:
                 "Kỳ %s chưa chốt: số còn thay đổi tới khi đóng kỳ. Nguồn: API MES, gộp theo vật tư." % month,
                 "Period %s is not closed yet: figures may change until the period closes. Source: MES API, grouped "
                 "by material." % month)
+            if part_open:
+                data_notes.mark_note(
+                    "Kỳ %s MES mới chốt tồn một phần: %d vật tư chưa có tồn chốt. Tồn cuối kỳ 0 ở dòng chưa chốt = "
+                    "MES chưa chốt, không phải hết hàng." % (month, part_open),
+                    "Period %s is only partly closed in MES: %d materials have no closing stock yet. Ending stock 0 "
+                    "on those rows = not closed in MES yet, not out of stock." % (month, part_open))
         else:
+            # Cung cau giai thich cot Chenh lech nhu duong kho: cot nay chi hien khi co o khac 0
+            gap_vi = " Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất (MES ghi như vậy)." if show_gap else ""
+            gap_en = " Difference = closing stock − stock computed from in/out (as recorded by MES)." if show_gap else ""
             data_notes.mark_note(
                 "Nhập/xuất/tồn tháng %s từ API MES (báo cáo chốt tồn kho), gộp theo vật tư; Tồn cuối kỳ là tồn chốt "
-                "(closingQty)." % month,
+                "(closingQty).%s" % (month, gap_vi),
                 "Stock in/out for %s from the MES API (stock closing report), grouped by material; ending stock is "
-                "the closing figure (closingQty)." % month)
+                "the closing figure (closingQty).%s" % (month, gap_en))
         logger.info("[SUPPLY] nhap/xuat/ton %s %s qua API: %d vat tu (ky %s)", factory, month, len(rows),
                     "mo" if is_open else "dong")
         return rows
@@ -781,8 +818,11 @@ class SupplyService:
 
     # ----------------------------------------------------------------- entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        _REQ_TOKEN.set(((plan.get("auth") or {}) or {}).get("mes_token")
-                       or ((plan.get("auth") or {}) or {}).get("token"))
+        # auth khong phai dict (vd chuoi tu goi noi bo) = khong co token nguoi hoi -> token dich vu nhu cu,
+        # khong duoc AttributeError lam hong ca cau tra loi (B09c2b3)
+        auth = plan.get("auth")
+        auth = auth if isinstance(auth, dict) else {}
+        _REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
         filters = plan.get("filters") or {}
         factory = str(filters.get("factoryCode") or "FAC01")
         date_from = str(filters.get("from") or "")
