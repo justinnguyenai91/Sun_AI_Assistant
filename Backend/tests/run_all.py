@@ -246,6 +246,8 @@ UNIT = [
      ["tests/test_dw_reader_b09c2.py"], ""),
     ("Nhập/xuất/tồn kỳ X: kỳ đóng + token → kho, kỳ mở/không token/MES TEST/kho lỗi → API, gap ẩn/hiện (B09c2b1)",
      ["tests/test_supply_inout.py"], ""),
+    ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
+     ["tests/test_b09c2b1_pha.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
