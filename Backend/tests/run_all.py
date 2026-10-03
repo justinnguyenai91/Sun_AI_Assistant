@@ -98,6 +98,9 @@ UNIT = [
     # ~20 s: tester B56a — so huu (hoa/thuong, NFD, SQLi), do qua thoi gian, body lon, admin tham so bien,
     # create_all tren schema cu, nginx co /feedback (Postgres tam rieng, khong cong)
     ("Phiếu đánh giá /feedback — thử phá (B56a)", ["tests/test_feedback_pha.py"], "docker"),
+    # ~15 s: tester B56a vong 2 — nginx tam (sun-frontend, --add-host backend:127.0.0.1, khong cong): nginx -t, 413 >16k;
+    # kep ngay/offset bien, cau hoi theo dung user (Postgres tam rieng)
+    ("Phiếu đánh giá /feedback — thử phá vòng 2 (B56a)", ["tests/test_feedback_pha2.py"], "docker"),
     # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
     # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),
