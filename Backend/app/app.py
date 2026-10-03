@@ -926,6 +926,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             context = {}
         if not user_input:
             return JSONResponse(status_code=400, content={"error": "input is required"})
+        # B09c2b3: go tu Mac/iOS hay dan tu Word co the ra NFD ("a" + dau rieng) -> regex va tu dong nghia viet
+        # bang chu dung san (nhap xuat ton, ton kho...) truot het. Chuan hoa MOT lan o cua vao nay, moi lop sau
+        # (raw_query, original_input) deu nhan ban NFC; hinh chu nguoi dung thay khong doi.
+        if isinstance(user_input, str):
+            user_input = unicodedata.normalize("NFC", user_input)
 
         def _parse_ui_command(text: str) -> dict | None:
             """Parse simple UI-only commands so we don't call LLM/MES.

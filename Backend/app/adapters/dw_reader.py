@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 import time
@@ -258,6 +259,9 @@ async def stock_period(factory: str, month: str) -> Dict[str, Any]:
                 rec[c] = float(r[c]) if r[c] is not None else 0.0
             except (TypeError, ValueError):
                 raise DwUnavailable("%s khong doc duoc" % c) from None
+            # numeric Postgres cho phep 'NaN' (va Infinity tu PG14): so do khong phai so MES -> roi ve API
+            if not math.isfinite(rec[c]):
+                raise DwUnavailable("%s khong huu han" % c)
         # NULL = khong biet -> coi nhu khong co ton dau ky (an toan: cau tra loi se canh bao thay vi im lang)
         rec["start_known"] = r["start_known"] is True
         out.append(rec)

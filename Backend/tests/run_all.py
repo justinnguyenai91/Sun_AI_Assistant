@@ -250,6 +250,8 @@ UNIT = [
      ["tests/test_supply_inout.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
      ["tests/test_b09c2b1_pha.py"], ""),
+    ("Nhập/xuất/tồn — ca phá độc lập B09c2b3 (nxt đứng riêng, ontology trên câu eval, trùng mã, Infinity, NFC, auth)",
+     ["tests/test_b09c2b3_pha.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

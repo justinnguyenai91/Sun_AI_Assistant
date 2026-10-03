@@ -136,6 +136,15 @@ cases:
       min_rows: 5
       required_columns: [Nhập kho, Xuất cho line, Tồn cuối kỳ]
 
+  # B09c2b3: viet tat "NXT" phai ra cung bang voi A11b (tu uu tien inventory trong ontology + regex _stock_inout)
+  - id: A11d
+    question: "NXT tháng 8/2026"
+    expect:
+      entity: inventory
+      factory: TMS
+      min_rows: 5
+      required_columns: [Nhập kho, Xuất cho line, Tồn cuối kỳ]
+
   # Ky mo (khong thuoc lop A dong bang): chi kiem hinh bang, khong kiem so. Can ban ghi MES thang 10/2026.
   - id: A11c
     question: "nhập xuất tồn tháng 10/2026"
