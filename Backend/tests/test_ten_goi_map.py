@@ -238,6 +238,88 @@ data_notes.begin()
 apply_scope_filters([], {"materialCode": "TB2236"})
 check("bang rong -> khong ghi chu", data_notes.snapshot()["notes"] == [])
 
+# cong doan / may (vong 2): bang khong co cot -> giu bang + noi ro pham vi THAT cua so
+data_notes.begin()
+rs = [{"lineCode": "ARMA", "qty": 1}, {"lineCode": "ARMB", "qty": 2}]
+out = apply_scope_filters(list(rs), {"processCode": "1457", "factoryCode": "DJVN1"})
+notes = data_notes.snapshot()["notes"]
+check("khong cot cong doan -> giu bang", out == rs)
+check("khong cot cong doan -> ghi chu toan nha may (%s)" % notes, len(notes) == 1
+      and "chưa lọc được theo công đoạn 1457" in notes[0][0] and "toàn nhà máy DJVN1" in notes[0][0])
+check("ghi chu tieng Anh", "whole factory DJVN1" in notes[0][1])
+data_notes.begin()
+rs = [{"lineCode": "CA01", "qty": 1}, {"lineCode": "MO01", "qty": 2}]
+out = apply_scope_filters(list(rs), {"equipmentCode": "TMS-016-0001", "lineCode": "CA01", "factoryCode": "FAC01"})
+notes = data_notes.snapshot()["notes"]
+check("line van loc duoc khi may khong loc duoc", out == [rs[0]])
+check("khong cot may, co line -> pham vi la line (%s)" % notes, len(notes) == 1
+      and "chưa lọc được theo máy TMS-016-0001" in notes[0][0] and "toàn line CA01" in notes[0][0])
+data_notes.begin()
+apply_scope_filters([{"qty": 1}], {"processCode": "1457"})
+notes = data_notes.snapshot()["notes"]
+check("khong nha may -> toan bang (%s)" % notes, len(notes) == 1 and "toàn bảng" in notes[0][0])
+data_notes.begin()
+out = apply_scope_filters([{"processCode": "1457", "q": 1}, {"processCode": "1411", "q": 2}],
+                          {"processCode": "1457", "factoryCode": "DJVN1"})
+check("co cot cong doan -> loc, khong ghi chu", out == [{"processCode": "1457", "q": 1}]
+      and data_notes.snapshot()["notes"] == [])
+data_notes.begin()
+apply_scope_filters([{"equipment": {"code": "TMS-016-0001"}}], {"equipmentCode": "TMS-016-0001"})
+check("co cot may (dict) -> khong ghi chu", data_notes.snapshot()["notes"] == [])
+
+# modelCode o duong schema (tool_selector da dat modelCode tu truoc B07b): bang khong co cot model -> khong mat
+# dong, co ghi chu
+from app.planner import tool_selector  # noqa: E402
+from app.planner.decision_engine import DecisionEngine  # noqa: E402
+
+sp = tool_selector.to_semantic_plan({"entity": "production", "args": {
+    "factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31", "model": "10101-C02", "group_by": ["line"]}},
+    "sản lượng model 10101-C02 tháng 8/2026 theo line")
+ep = DecisionEngine().decide(sp)
+check("schema -> filters co modelCode (%s)" % ep.get("filters"), (ep.get("filters") or {}).get("modelCode") == "10101-C02")
+data_notes.begin()
+rs = [{"lineCode": "CA01", "totalActualQty": 10}, {"lineCode": "MO01", "totalActualQty": 20},
+      {"lineCode": "RA01", "totalActualQty": 30}]
+out = apply_scope_filters([dict(r) for r in rs], dict(ep["filters"]))
+notes = data_notes.snapshot()["notes"]
+check("schema modelCode, bang theo line khong cot model -> du 3 dong", out == rs)
+check("schema modelCode -> ghi chu (%s)" % notes, len(notes) == 1 and "model 10101-C02" in notes[0][0]
+      and "toàn nhà máy FAC01" in notes[0][0])
+
+# ------------------------------------------------------------------ 10b. checker eval (khong goi Sun)
+sys.path.insert(0, os.path.join(BACKEND, "tests", "eval"))
+import run_eval  # noqa: E402
+
+opts = tim("sản lượng main box tháng 8/2026 TMS", "TMS")["mo_ho"]
+_name_resp = {"needs_name": True, "chat_text": "q",
+              "name_options": [{"value": o["ma"], "label": tm.nhan_lua_chon(o), "group": o["loai"]} for o in opts]}
+_name_resp["blocks"] = build_blocks(_name_resp)
+ma5 = [o["ma"] for o in opts]
+ck = run_eval.Checker({"id": "x"}, _name_resp)
+check("checker hoi_ten_goi du ma -> dat", ck.hoi_ten_goi(list(reversed(ma5))) == [])
+check("checker hoi_ten_goi thieu ma -> sai", ck.hoi_ten_goi(ma5[:4]) != [])
+check("checker hoi_ten_goi thua ma -> sai", ck.hoi_ten_goi(ma5 + ["X"]) != [])
+_r2 = dict(_name_resp, blocks=[])
+check("checker hoi_ten_goi thieu khoi clarify -> sai", run_eval.Checker({}, _r2).hoi_ten_goi(ma5) != [])
+_r3 = {"decision": {"filters": {"lineCode": "RA01"}}, "planner_result": {"data": [{"a": 1}]}}
+check("checker hoi_ten_goi khong needs_name -> sai", run_eval.Checker({}, _r3).hoi_ten_goi(ma5) != [])
+ck = run_eval.Checker({}, _r3)
+check("checker bo_loc dung ma -> dat", ck.bo_loc({"lineCode": "RA01"}) == [])
+check("checker bo_loc sai ma -> sai", ck.bo_loc({"lineCode": "RA02"}) != [])
+check("checker bo_loc null + khong co -> dat", ck.bo_loc({"processCode": None}) == [])
+check("checker bo_loc null + co -> sai", ck.bo_loc({"lineCode": None}) != [])
+check("checker bo_loc thieu khoa -> sai", ck.bo_loc({"materialCode": "TB2236"}) != [])
+with open(os.path.join(BACKEND, "tests", "eval", "cases_tengoi.yaml"), encoding="utf-8") as f:
+    _ev = yaml.safe_load(f)["cases"]
+_known = {n for n in dir(run_eval.Checker) if not n.startswith("_")}
+check("moi khoa expect cua cases_tengoi co checker",
+      all(k in _known for c in _ev for k in (c.get("expect") or {})))
+for c in _ev:
+    hk = (c.get("expect") or {}).get("hoi_ten_goi")
+    if hk:
+        r = tim(c["question"], c["factory"])
+        check("eval %s: hoi_ten_goi = ban do (%s)" % (c["id"], hk), sorted(o["ma"] for o in r["mo_ho"]) == sorted(hk))
+
 # ------------------------------------------------------------------ 11. khoi clarify ten_goi
 opts = tim("sản lượng main box tháng 8/2026 TMS", "TMS")["mo_ho"]
 resp = {"needs_name": True, "chat_text": "“main box” ứng với 5 mã khác nhau — bạn muốn xem mã nào?\n• ...",

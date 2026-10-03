@@ -1,6 +1,6 @@
 # B07b — ten goi chu SP da duyet (docs/ten-goi/ung-vien-B07.csv, 89 dong dung) + cau kho / doi chung.
 # CHUA CHAY (ton quota Groq + MES). Chay:  python run_eval.py --cases cases_tengoi.yaml
-# dong = stt trong CSV. filters: gia tri null = khoa do KHONG duoc co.
+# dong = stt trong CSV. bo_loc: gia tri null = khoa do KHONG duoc co.
 # Sinh mot lan tu CSV + luat cua app/planner/ten_goi_map.py (ten ngan / trung loai them tu loai dung truoc).
 
 meta:
@@ -13,7 +13,7 @@ cases:
     question: "sản lượng line BASE tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "BA00"}
+      bo_loc: {lineCode: "BA00"}
 
   - id: TG02
     dong: 2
@@ -21,7 +21,7 @@ cases:
     question: "sản lượng line MOTOR tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "MO01"}
+      bo_loc: {lineCode: "MO01"}
 
   - id: TG03
     dong: 3
@@ -29,7 +29,7 @@ cases:
     question: "sản lượng line CA01 tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "CA01"}
+      bo_loc: {lineCode: "CA01"}
 
   - id: TG04
     dong: 4
@@ -37,7 +37,7 @@ cases:
     question: "sản lượng line rotor a tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "RA01"}
+      bo_loc: {lineCode: "RA01"}
 
   - id: TG05
     dong: 5
@@ -45,7 +45,7 @@ cases:
     question: "sản lượng line stator a tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "SA01"}
+      bo_loc: {lineCode: "SA01"}
 
   - id: TG06
     dong: 6
@@ -54,7 +54,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["TMS-030-0001"]
+      hoi_ten_goi: ["TMS-029-0001", "TMS-030-0001"]
 
   - id: TG07
     dong: 7
@@ -63,7 +63,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["TMS-030-0001"]
+      hoi_ten_goi: ["TMS-029-0001", "TMS-030-0001"]
 
   - id: TG08
     dong: 8
@@ -72,7 +72,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["TMS-021-0001"]
+      hoi_ten_goi: ["TMS-020-0001", "TMS-021-0001"]
 
   - id: TG09
     dong: 9
@@ -81,7 +81,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["TMS-021-0001"]
+      hoi_ten_goi: ["TMS-020-0001", "TMS-021-0001"]
 
   - id: TG10
     dong: 10
@@ -89,7 +89,7 @@ cases:
     question: "sản lượng STA01-010 tháng 8/2026"
     expect:
       factory: TMS
-      filters: {equipmentCode: "TMS-013-0001"}
+      bo_loc: {equipmentCode: "TMS-013-0001"}
 
   - id: TG12
     dong: 12
@@ -97,7 +97,7 @@ cases:
     question: "sản lượng máy magnet bonding số 16 tháng 8/2026"
     expect:
       factory: TMS
-      filters: {equipmentCode: "TMS-016-0001"}
+      bo_loc: {equipmentCode: "TMS-016-0001"}
 
   - id: TG13
     dong: 13
@@ -105,7 +105,7 @@ cases:
     question: "sản lượng máy eol test số 35 tháng 8/2026"
     expect:
       factory: TMS
-      filters: {equipmentCode: "TMS-035-0001"}
+      bo_loc: {equipmentCode: "TMS-035-0001"}
 
   - id: TG14
     dong: 14
@@ -113,7 +113,7 @@ cases:
     question: "sản lượng model SHAFT tháng 8/2026"
     expect:
       factory: TMS
-      filters: {modelCode: "10101-C02"}
+      bo_loc: {modelCode: "10101-C02"}
 
   - id: TG15
     dong: 15
@@ -121,7 +121,7 @@ cases:
     question: "sản lượng model REAR COVER tháng 8/2026"
     expect:
       factory: TMS
-      filters: {modelCode: "10106-C04"}
+      bo_loc: {modelCode: "10106-C04"}
 
   - id: TG16
     dong: 16
@@ -129,7 +129,7 @@ cases:
     question: "sản lượng ROTOR BELL tháng 8/2026"
     expect:
       factory: TMS
-      filters: {modelCode: "10101-R01"}
+      bo_loc: {modelCode: "10101-R01"}
 
   - id: TG17
     dong: 17
@@ -138,7 +138,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["10109-LA0"]
+      hoi_ten_goi: ["10106-LA0", "10109-LA0"]
 
   - id: TG18
     dong: 18
@@ -147,7 +147,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["10109-LA0"]
+      hoi_ten_goi: ["10106-LA0", "10109-LA0"]
 
   - id: TG19
     dong: 19
@@ -155,7 +155,7 @@ cases:
     question: "sản lượng ROTOR BELL-BTP tháng 8/2026"
     expect:
       factory: TMS
-      filters: {modelCode: "10101-R01-BTP"}
+      bo_loc: {modelCode: "10101-R01-BTP"}
 
   - id: TG22
     dong: 22
@@ -163,7 +163,7 @@ cases:
     question: "tồn kho magnet bonding tháng 8/2026"
     expect:
       factory: TMS
-      filters: {materialCode: "TB2236"}
+      bo_loc: {materialCode: "TB2236"}
 
   - id: TG23
     dong: 23
@@ -171,7 +171,7 @@ cases:
     question: "tồn kho vật tư rear cover tháng 8/2026"
     expect:
       factory: TMS
-      filters: {materialCode: "T214548"}
+      bo_loc: {materialCode: "T214548"}
 
   - id: TG24
     dong: 24
@@ -179,7 +179,7 @@ cases:
     question: "tồn kho PACKING CMP-ZARAGOZA tháng 8/2026"
     expect:
       factory: TMS
-      filters: {materialCode: "10109-PK0-Z"}
+      bo_loc: {materialCode: "10109-PK0-Z"}
 
   - id: TG25
     dong: 25
@@ -188,7 +188,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["T695201-PB1-A"]
+      hoi_ten_goi: ["10106-PB1-A", "10109-PB1-A", "10112-PB1-A", "T695046-PB1-A", "T695201-PB1-A"]
 
   - id: TG26
     dong: 26
@@ -197,7 +197,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["T695201-PB1-A"]
+      hoi_ten_goi: ["10106-PB1-A", "10109-PB1-A", "10112-PB1-A", "T695046-PB1-A", "T695201-PB1-A"]
 
   - id: TG27
     dong: 27
@@ -206,7 +206,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["T695201-PB1-A"]
+      hoi_ten_goi: ["10106-PB1-A", "10109-PB1-A", "10112-PB1-A", "T695046-PB1-A", "T695201-PB1-A"]
 
   - id: TG28
     dong: 28
@@ -215,7 +215,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["T695201-PB1-A"]
+      hoi_ten_goi: ["10106-PB1-A", "10109-PB1-A", "10112-PB1-A", "T695046-PB1-A", "T695201-PB1-A"]
 
   - id: TG29
     dong: 29
@@ -224,7 +224,7 @@ cases:
     expect:
       factory: TMS
       behavior: clarify
-      text_contains_any: ["T695201-PB1-A"]
+      hoi_ten_goi: ["10106-PB1-A", "10109-PB1-A", "10112-PB1-A", "T695046-PB1-A", "T695201-PB1-A"]
 
   - id: TG30
     dong: 30
@@ -232,7 +232,7 @@ cases:
     question: "sản lượng công đoạn SHAFT tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "06S1", lineCode: null}
+      bo_loc: {processCode: "06S1", lineCode: null}
 
   - id: TG31
     dong: 31
@@ -240,7 +240,7 @@ cases:
     question: "sản lượng Balance machine tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "0208", lineCode: null}
+      bo_loc: {processCode: "0208", lineCode: null}
 
   - id: TG32
     dong: 32
@@ -248,7 +248,7 @@ cases:
     question: "sản lượng FINAL INSPECTION MOTOR tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "0499", lineCode: null}
+      bo_loc: {processCode: "0499", lineCode: null}
 
   - id: TG33
     dong: 33
@@ -256,7 +256,7 @@ cases:
     question: "sản lượng EOL test machine tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "0433", lineCode: null}
+      bo_loc: {processCode: "0433", lineCode: null}
 
   - id: TG34
     dong: 34
@@ -264,7 +264,7 @@ cases:
     question: "sản lượng công đoạn BASE tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "10BA", lineCode: null}
+      bo_loc: {processCode: "10BA", lineCode: null}
 
   - id: TG35
     dong: 35
@@ -272,7 +272,7 @@ cases:
     question: "sản lượng thanh luân tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "11TL", lineCode: null}
+      bo_loc: {processCode: "11TL", lineCode: null}
 
   - id: TG36
     dong: 36
@@ -280,7 +280,7 @@ cases:
     question: "sản lượng Rheegend tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "12RH", lineCode: null}
+      bo_loc: {processCode: "12RH", lineCode: null}
 
   - id: TG37
     dong: 37
@@ -288,7 +288,7 @@ cases:
     question: "sản lượng công đoạn vĩ kiet tháng 8/2026"
     expect:
       factory: TMS
-      filters: {processCode: "1398", lineCode: null}
+      bo_loc: {processCode: "1398", lineCode: null}
 
   - id: TG38
     dong: 38
@@ -296,7 +296,7 @@ cases:
     question: "nhập kho balakan tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "BALA"}
+      bo_loc: {partnerCode: "BALA"}
 
   - id: TG39
     dong: 39
@@ -304,7 +304,7 @@ cases:
     question: "nhập kho moretto tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "MRTO"}
+      bo_loc: {partnerCode: "MRTO"}
 
   - id: TG40
     dong: 40
@@ -312,7 +312,7 @@ cases:
     question: "nhập kho metalis tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "META"}
+      bo_loc: {partnerCode: "META"}
 
   - id: TG41
     dong: 41
@@ -320,7 +320,7 @@ cases:
     question: "nhập kho tanatar tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "TANA"}
+      bo_loc: {partnerCode: "TANA"}
 
   - id: TG42
     dong: 42
@@ -328,7 +328,7 @@ cases:
     question: "nhập kho ncc vĩ kiet tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "CTVK"}
+      bo_loc: {partnerCode: "CTVK"}
 
   - id: TG43
     dong: 43
@@ -336,7 +336,7 @@ cases:
     question: "nhập kho ncc box-pak việt nam tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "BPVN"}
+      bo_loc: {partnerCode: "BPVN"}
 
   - id: TG44
     dong: 44
@@ -344,7 +344,7 @@ cases:
     question: "nhập kho ncc sx hút ẩm gia phát tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "HAGP"}
+      bo_loc: {partnerCode: "HAGP"}
 
   - id: TG45
     dong: 45
@@ -352,7 +352,7 @@ cases:
     question: "nhập kho ncc phương phương linh tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "PPLC"}
+      bo_loc: {partnerCode: "PPLC"}
 
   - id: TG46
     dong: 46
@@ -360,7 +360,7 @@ cases:
     question: "sản lượng line SHAFT tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "SH01"}
+      bo_loc: {lineCode: "SH01"}
 
   - id: TG47
     dong: 47
@@ -369,7 +369,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["BA01"]
+      hoi_ten_goi: ["BA01", "BA02"]
 
   - id: TG48
     dong: 48
@@ -378,7 +378,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["BA01"]
+      hoi_ten_goi: ["BA01", "BA02"]
 
   - id: TG49
     dong: 49
@@ -386,7 +386,7 @@ cases:
     question: "sản lượng line press tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "PR01"}
+      bo_loc: {lineCode: "PR01"}
 
   - id: TG50
     dong: 50
@@ -394,7 +394,7 @@ cases:
     question: "sản lượng line Magnet tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "MAG1"}
+      bo_loc: {lineCode: "MAG1"}
 
   - id: TG51
     dong: 51
@@ -402,7 +402,7 @@ cases:
     question: "sản lượng line ass b tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "ASSB"}
+      bo_loc: {lineCode: "ASSB"}
 
   - id: TG52
     dong: 52
@@ -410,7 +410,7 @@ cases:
     question: "sản lượng line arm c tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "ARMC"}
+      bo_loc: {lineCode: "ARMC"}
 
   - id: TG53
     dong: 53
@@ -418,7 +418,7 @@ cases:
     question: "sản lượng line gline a tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: "GL01"}
+      bo_loc: {lineCode: "GL01"}
 
   - id: TG54
     dong: 54
@@ -426,7 +426,7 @@ cases:
     question: "sản lượng Fusing B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0404FS02-079-0001"}
+      bo_loc: {equipmentCode: "0404FS02-079-0001"}
 
   - id: TG55
     dong: 55
@@ -434,7 +434,7 @@ cases:
     question: "sản lượng Balance fan 1 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "1712GB05-071-0001"}
+      bo_loc: {equipmentCode: "1712GB05-071-0001"}
 
   - id: TG56
     dong: 56
@@ -442,7 +442,7 @@ cases:
     question: "sản lượng ATS B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0312AM04-082-0001"}
+      bo_loc: {equipmentCode: "0312AM04-082-0001"}
 
   - id: TG57
     dong: 57
@@ -450,7 +450,7 @@ cases:
     question: "sản lượng Balance fan 067B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0901BL03-067-0001"}
+      bo_loc: {equipmentCode: "0901BL03-067-0001"}
 
   - id: TG58
     dong: 58
@@ -458,7 +458,7 @@ cases:
     question: "sản lượng Performance test 061B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0604MF03-061-0001"}
+      bo_loc: {equipmentCode: "0604MF03-061-0001"}
 
   - id: TG59
     dong: 59
@@ -466,7 +466,7 @@ cases:
     question: "sản lượng Winding 077B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0404WD04-077-0001"}
+      bo_loc: {equipmentCode: "0404WD04-077-0001"}
 
   - id: TG60
     dong: 60
@@ -474,7 +474,7 @@ cases:
     question: "sản lượng Balance fan 069B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0901BL04-069-0001"}
+      bo_loc: {equipmentCode: "0901BL04-069-0001"}
 
   - id: TG61
     dong: 61
@@ -482,7 +482,7 @@ cases:
     question: "sản lượng Caulking Motor B tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {equipmentCode: "0803HP10-057-0001"}
+      bo_loc: {equipmentCode: "0803HP10-057-0001"}
 
   - id: TG62
     dong: 62
@@ -491,7 +491,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG63
     dong: 63
@@ -500,7 +500,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG64
     dong: 64
@@ -509,7 +509,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG65
     dong: 65
@@ -518,7 +518,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG66
     dong: 66
@@ -527,7 +527,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG67
     dong: 67
@@ -536,7 +536,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["G5576-H01"]
+      hoi_ten_goi: ["5020-H01-V", "B5528-H01-BTP", "B5528-H01-S", "G5571-H01", "G5576-H01", "G5591-H01"]
 
   - id: TG68
     dong: 68
@@ -544,7 +544,7 @@ cases:
     question: "sản lượng REAR COVER tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {modelCode: "10106-C04"}
+      bo_loc: {modelCode: "10106-C04"}
 
   - id: TG69
     dong: 69
@@ -552,7 +552,7 @@ cases:
     question: "sản lượng model COVER tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {modelCode: "5020-C04"}
+      bo_loc: {modelCode: "5020-C04"}
 
   - id: TG70
     dong: 70
@@ -561,7 +561,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG71
     dong: 71
@@ -570,7 +570,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG72
     dong: 72
@@ -579,7 +579,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG73
     dong: 73
@@ -588,7 +588,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG74
     dong: 74
@@ -597,7 +597,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG75
     dong: 75
@@ -606,7 +606,7 @@ cases:
     expect:
       factory: DJVN
       behavior: clarify
-      text_contains_any: ["8056-C04-F"]
+      hoi_ten_goi: ["4407-C04-F-002", "4407-C04-F-002-P", "8023-C04-F-003", "8033-C04-F-001", "8056-C04-F", "8060-C04-F"]
 
   - id: TG76
     dong: 76
@@ -614,7 +614,7 @@ cases:
     question: "tồn kho MOTOR CASE tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {materialCode: "G5095-A00-002"}
+      bo_loc: {materialCode: "G5095-A00-002"}
 
   - id: TG77
     dong: 77
@@ -622,7 +622,7 @@ cases:
     question: "tồn kho MOTOR ASS'Y tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {materialCode: "5503-M00-000"}
+      bo_loc: {materialCode: "5503-M00-000"}
 
   - id: TG78
     dong: 78
@@ -630,7 +630,7 @@ cases:
     question: "sản lượng FUSING tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1411", lineCode: null}
+      bo_loc: {processCode: "1411", lineCode: null}
 
   - id: TG79
     dong: 79
@@ -638,7 +638,7 @@ cases:
     question: "sản lượng công đoạn rotor balance tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG80
     dong: 80
@@ -646,7 +646,7 @@ cases:
     question: "sản lượng công đoạn balance 126a tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG81
     dong: 81
@@ -654,7 +654,7 @@ cases:
     question: "sản lượng công đoạn 1457 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG82
     dong: 82
@@ -662,7 +662,7 @@ cases:
     question: "sản lượng công đoạn 1457 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG83
     dong: 83
@@ -670,7 +670,7 @@ cases:
     question: "sản lượng công đoạn 1457 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG84
     dong: 84
@@ -678,7 +678,7 @@ cases:
     question: "sản lượng công đoạn 1457 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TG86
     dong: 86
@@ -686,7 +686,7 @@ cases:
     question: "nhập kho POSCO tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "POSC"}
+      bo_loc: {partnerCode: "POSC"}
 
   - id: TG87
     dong: 87
@@ -694,7 +694,7 @@ cases:
     question: "nhập kho THUẬN PHÁT HƯNG tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "THUA"}
+      bo_loc: {partnerCode: "THUA"}
 
   - id: TG88
     dong: 88
@@ -702,7 +702,7 @@ cases:
     question: "nhập kho SEYANG POLYMER tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "SEYA"}
+      bo_loc: {partnerCode: "SEYA"}
 
   - id: TG89
     dong: 89
@@ -710,7 +710,7 @@ cases:
     question: "nhập kho ANHSANGVIET tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "ASVN"}
+      bo_loc: {partnerCode: "ASVN"}
 
   - id: TG90
     dong: 90
@@ -718,7 +718,7 @@ cases:
     question: "nhập kho SGC tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "SGC1"}
+      bo_loc: {partnerCode: "SGC1"}
 
   - id: TG91
     dong: 91
@@ -726,7 +726,7 @@ cases:
     question: "nhập kho VINASTAR tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "VINA"}
+      bo_loc: {partnerCode: "VINA"}
 
   - id: TG92
     dong: 92
@@ -734,7 +734,7 @@ cases:
     question: "nhập kho kaizhong tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "KAIZ"}
+      bo_loc: {partnerCode: "KAIZ"}
 
   - id: TG93
     dong: 93
@@ -742,35 +742,35 @@ cases:
     question: "nhập kho ACHILLES tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {partnerCode: "ASC1"}
+      bo_loc: {partnerCode: "ASC1"}
 
   - id: TGK01
     factory: TMS
     question: "báo cáo motor tháng 8 có gì"
     expect:
       factory: TMS
-      filters: {lineCode: null}
+      bo_loc: {lineCode: null}
 
   - id: TGK02
     factory: TMS
     question: "tồn kho tháng 8/2026"
     expect:
       factory: TMS
-      filters: {materialCode: null, partnerCode: null}
+      bo_loc: {materialCode: null, partnerCode: null}
 
   - id: TGK03
     factory: DJVN
     question: "OEE theo line tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: null}
+      bo_loc: {lineCode: null}
 
   - id: TGK04
     factory: TMS
     question: "sản lượng line rotor a tháng 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "RA01", lineName: null}
+      bo_loc: {lineCode: "RA01", lineName: null}
       min_rows: 1
 
   - id: TGK05
@@ -778,47 +778,47 @@ cases:
     question: "sản lượng SHAFT tháng 8/2026"
     expect:
       factory: TMS
-      behavior: clarify
+      hoi_ten_goi: ["06S1", "10101-C02"]
 
   - id: TGK06
     factory: TMS
     question: "nhập kho vĩ kiet tháng 8/2026"
     expect:
       factory: TMS
-      behavior: clarify
+      hoi_ten_goi: ["1398", "CTVK"]
 
   - id: TGK07
     factory: TMS
     question: "tồn kho REAR COVER tháng 8/2026"
     expect:
       factory: TMS
-      behavior: clarify
+      hoi_ten_goi: ["10106-C04", "T214548"]
 
   - id: TGK08
     factory: DJVN
     question: "sản lượng công đoạn 1457 tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {processCode: "1457", lineCode: null}
+      bo_loc: {processCode: "1457", lineCode: null}
 
   - id: TGK09
     factory: DJVN
     question: "lỗi magnet bonding tháng 8/2026"
     expect:
       factory: DJVN
-      filters: {lineCode: null}
+      bo_loc: {lineCode: null}
 
   - id: TGK10
     factory: TMS
     question: "SAN LUONG LINE ROTOR A THANG 8/2026"
     expect:
       factory: TMS
-      filters: {lineCode: "RA01"}
+      bo_loc: {lineCode: "RA01"}
 
   - id: TGK11
     factory: TMS
     question: "nhập kho ncc vi kiet tháng 8/2026"
     expect:
       factory: TMS
-      filters: {partnerCode: "CTVK"}
+      bo_loc: {partnerCode: "CTVK"}
       text_contains_any: ["CTVK", "VĨ KIỆT", "vĩ kiệt"]

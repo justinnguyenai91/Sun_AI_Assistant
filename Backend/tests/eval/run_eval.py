@@ -94,8 +94,9 @@ class Checker:
         got = self.filters.get("factoryCode")
         return [] if got == want else ["nha may: can %s, nhan %s" % (want, got)]
 
-    def filters(self, want: dict) -> list:
-        """B07b: bo loc ma tu ten goi. Gia tri null = khoa do KHONG duoc co (1457 khong kem lineCode)."""
+    def bo_loc(self, want: dict) -> list:
+        """B07b: bo loc ma tu ten goi. Gia tri null = khoa do KHONG duoc co (1457 khong kem lineCode).
+        Ten KHONG la `filters`: self.filters (dict bo loc) se che mat phuong thuc, getattr tra dict."""
         errs = []
         for k, v in (want or {}).items():
             got = self.filters.get(k)
@@ -104,6 +105,19 @@ class Checker:
                     errs.append("bo loc %s phai trong, nhan %s" % (k, got))
             elif str(got or "") != str(v):
                 errs.append("bo loc %s: can %s, nhan %s" % (k, v, got))
+        return errs
+
+    def hoi_ten_goi(self, want) -> list:
+        """B07b: ten goi nhieu ma -> needs_name, name_options DU dung cac ma (thieu / thua mot ma la sai), kem
+        khoi clarify field=ten_goi cho FE."""
+        if not self.resp.get("needs_name"):
+            return ["can hoi lai ten goi (needs_name), nhan %s" % (self.resp.get("needs_name"),)]
+        got = sorted(str(o.get("value")) for o in (self.resp.get("name_options") or []) if isinstance(o, dict))
+        errs = []
+        if got != sorted(str(x) for x in (want or [])):
+            errs.append("lua chon ten goi: can %s, nhan %s" % (sorted(str(x) for x in want or []), got))
+        if not any(b.get("type") == "clarify" and b.get("field") == "ten_goi" for b in self.blocks):
+            errs.append("thieu khoi clarify field=ten_goi")
         return errs
 
     # --- hinh dang -------------------------------------------------------

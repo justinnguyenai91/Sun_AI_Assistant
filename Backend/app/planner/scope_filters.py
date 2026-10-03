@@ -133,12 +133,29 @@ _ROW_KEYS = {
     "modelCode": ("model", "modelCode", "model_code"),
 }
 
-# Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang.
+# Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang
+# ("san luong cong doan 1457" ma bang theo line = so toan nha may). lineCode khong o day: line da co luong rieng.
 _NOTE_KEYS = {
+    "processCode": ("công đoạn", "process"),
+    "equipmentCode": ("máy", "machine"),
     "materialCode": ("vật tư", "material"),
     "partnerCode": ("nhà cung cấp", "supplier"),
     "modelCode": ("model", "model"),
 }
+
+
+def _note_scope(filters: Dict[str, Any], active: Dict[str, str], rows: List[Dict[str, Any]]):
+    """Pham vi THAT cua so lieu khi mot bo loc khong ap duoc: bo loc line con ap duoc thi la line do, khong thi ca
+    nha may — noi dung pham vi chu khong chi 'toan bo'."""
+    lines = filters.get("lineCodes") or ([active["lineCode"]] if "lineCode" in active
+                                         and any(_row_value(r, _ROW_KEYS["lineCode"]) for r in rows) else [])
+    if lines:
+        s = ", ".join(str(x) for x in lines)
+        return "toàn line %s" % s, "the whole line %s" % s
+    fc = str(filters.get("factoryCode") or "").strip()
+    if fc:
+        return "toàn nhà máy %s" % fc, "the whole factory %s" % fc
+    return "toàn bảng", "the whole table"
 
 
 def _row_value(row: Dict[str, Any], keys: Iterable[str]) -> str:
@@ -183,15 +200,19 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
     if not active:
         return rows
     dicts = [r for r in rows if isinstance(r, dict)]
-    for fk, (vi, en) in _NOTE_KEYS.items():
-        if fk in active and dicts and not any(_row_value(r, _ROW_KEYS[fk]) for r in dicts):
-            from app.adapters import data_notes
+    missing = [fk for fk in _NOTE_KEYS if fk in active and dicts
+               and not any(_row_value(r, _ROW_KEYS[fk]) for r in dicts)]
+    if missing:
+        from app.adapters import data_notes
 
+        scope_vi, scope_en = _note_scope(filters, active, dicts)
+        for fk in missing:
+            vi, en = _NOTE_KEYS[fk]
             data_notes.mark_note(
-                "Bảng này không có cột %s nên chưa lọc được theo mã %s %s — số liệu bên dưới là toàn bộ, "
-                "không riêng mã đó." % (vi, vi, active[fk]),
-                "This table has no %s column, so it could not be filtered to %s %s — figures below cover "
-                "everything, not just that code." % (en, en, active[fk]))
+                "Bảng này không có cột %s nên chưa lọc được theo %s %s — số là %s, không riêng mã đó."
+                % (vi, vi, active[fk], scope_vi),
+                "This table has no %s column, so it could not be filtered to %s %s — figures cover %s, "
+                "not just that code." % (en, en, active[fk], scope_en))
     out: List[Dict[str, Any]] = []
     for r in rows:
         if not isinstance(r, dict):
