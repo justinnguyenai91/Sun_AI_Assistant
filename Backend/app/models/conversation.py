@@ -3,7 +3,7 @@ Database models for conversation history and session management.
 """
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON, Boolean, Index
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, JSON, Boolean, Index, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
@@ -199,6 +199,31 @@ class ProviderPrice(Base):
     currency = Column(String(10), nullable=False, default="USD")
     note = Column(String(300), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MessageFeedback(Base):
+    """Phieu up/down cua nguoi dung cho mot cau tra loi (B56a).
+
+    Khong FK toi messages/conversations: xoa cuoc tro chuyen KHONG duoc mat phieu —
+    phieu la du lieu de Sun tu ra va cai tien, giong request_log giu lai de tinh phi.
+    factory_code chep tu cuoc tro chuyen luc bo phieu vi cuoc do co the bi xoa sau.
+    """
+    __tablename__ = "message_feedback"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    request_id = Column(String(40), nullable=False)
+    user_id = Column(String(100), nullable=False)
+    vote = Column(String(4), nullable=False)  # up / down
+    ly_do = Column(Text, nullable=True)
+    factory_code = Column(String(40), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        # Moi nguoi mot phieu cho mot cau tra loi; bo phieu lai = ghi de (ON CONFLICT).
+        UniqueConstraint("request_id", "user_id", name="uq_message_feedback_request_user"),
+        Index("idx_message_feedback_created", "created_at"),
+    )
 
 
 class PricingPlan(Base):

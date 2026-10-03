@@ -16,6 +16,7 @@ Tài liệu này mô tả **cách gọi Sun** và **cách hiển thị từng lo
 5. [Các loại dữ liệu chưa có](#5-các-loại-dữ-liệu-chưa-có)
 6. [Xử lý lỗi, thời gian chờ, giới hạn](#6-xử-lý-lỗi-thời-gian-chờ-giới-hạn)
 6b. [Lịch sử chat theo người dùng](#6b-lịch-sử-chat-theo-người-dùng)
+6c. [Đánh giá câu trả lời 👍 / 👎](#6c-đánh-giá-câu-trả-lời---)
 7. [Phân quyền theo người dùng](#7-phân-quyền-theo-người-dùng)
 8. [Bảo mật](#8-bảo-mật)
 9. [Mã mẫu React](#9-mã-mẫu-react)
@@ -594,6 +595,7 @@ Cả 3 API dùng cùng API key với `/analyze` và **bắt buộc `user_id`** (
     { "id": 901, "role": "user", "created_at": "2026-09-17T05:20:11Z", "request_id": "a386ae67a9b74449",
       "content": "sản lượng tháng 8 theo line" },
     { "id": 902, "role": "assistant", "created_at": "2026-09-17T05:20:15Z", "request_id": "a386ae67a9b74449",
+      "feedback": "up",
       "response": { "response_version": 2, "request_id": "a386ae67a9b74449",
                     "blocks": [ { "type": "text", "...": "..." }, { "type": "table", "...": "..." } ],
                     "usage": { "total_tokens": 4491 } } }
@@ -604,6 +606,7 @@ Cả 3 API dùng cùng API key với `/analyze` và **bắt buộc `user_id`** (
 - `role: "user"` → hiển thị `content` như bong bóng tin nhắn người dùng.
 - `role: "assistant"` → đưa `response` vào **đúng bộ vẽ khối** như phản hồi `/analyze` (component `SunMessage` ở mục 9.2).
 - Tin nhắn **cũ trước ngày 17/09/2026** chưa lưu khối: `response` có `"legacy": true` và chỉ một khối `text`.
+- Mỗi tin `assistant` có thêm `"feedback": "up" | "down" | null` — phiếu người dùng này đã bấm (mục 6c) → tô sáng nút tương ứng khi mở lại.
 - Khi xem lịch sử: **ẩn** `suggestions` và `file` ở mọi tin (truyền `isLatest=false`) — nút tải file luôn ra bảng mới nhất của phiên, không phải bảng của tin cũ.
 - **Hỏi tiếp trong cuộc cũ:** đặt `context.session_id` = `session_id` của cuộc đó rồi gọi `/analyze` như bình thường — Sun nhớ ngữ cảnh (nhà máy, kỳ, chủ đề) của cuộc đó.
 
@@ -620,6 +623,58 @@ Cả 3 API dùng cùng API key với `/analyze` và **bắt buộc `user_id`** (
 - Cột trái (hoặc menu trượt trong widget): danh sách cuộc trò chuyện, nhóm "Hôm nay / 7 ngày qua / Cũ hơn".
 - Nút **"Cuộc trò chuyện mới"** → tạo `session_id` mới, khung chat trống.
 - Bấm một cuộc → tải chi tiết, vẽ lại, cho hỏi tiếp.
+
+---
+
+## 6c. Đánh giá câu trả lời 👍 / 👎
+
+Dưới **mỗi** câu trả lời của Sun đặt hai nút 👍 / 👎. Phiếu giúp bên Sun tìm ra câu trả lời sai để sửa — đây là nguồn chính để Sun tự rà và cải tiến.
+
+`POST /feedback` — cùng API key với `/analyze` (header `Authorization: Bearer <key>`).
+
+```json
+{
+  "user_id": "nguyen.van.a@dongjin.vn",
+  "request_id": "a386ae67a9b74449",
+  "vote": "down",
+  "ly_do": "Số tháng 8 lệch với báo cáo line 3"
+}
+```
+
+→ `200 { "ok": true, "request_id": "a386ae67a9b74449", "vote": "down" }`
+
+| Trường | Bắt buộc | Ghi chú |
+|---|---|---|
+| `user_id` | có | Email, **trùng `context.userId`** đã gửi khi hỏi |
+| `request_id` | có | Lấy từ `request_id` của phản hồi `/analyze` (mục 3), hoặc của tin `assistant` trong `/history/conversations/<session_id>` (mục 6b.2) |
+| `vote` | có | Chỉ `"up"` hoặc `"down"` (chữ thường) |
+| `ly_do` | không | Ô nhập tuỳ chọn, **tối đa 500 ký tự** (sau khi bỏ khoảng trắng đầu/cuối). Để trống → không lưu lý do |
+
+- **Bấm lại = ghi đè:** mỗi người chỉ có một phiếu cho một câu trả lời. Đổi 👍 sang 👎 (hoặc sửa lý do) cứ gọi lại; phiếu mới thay phiếu cũ, kể cả `ly_do` (không gửi `ly_do` → lý do cũ bị xoá).
+- Chỉ đánh giá được câu trả lời **của chính người đó**, trong cuộc trò chuyện có gửi `session_id` + `userId` lúc hỏi.
+- **Xoá cuộc trò chuyện (6b.3) KHÔNG xoá phiếu** — phiếu được giữ lại để bên Sun rà soát. Sau khi xoá thì không bỏ phiếu mới cho các câu của cuộc đó được nữa (`404`).
+- Mở lại lịch sử: trường `feedback` của tin `assistant` cho biết nút nào đã bấm.
+- Gợi ý giao diện: bấm 👎 → mở ô "Sai ở đâu? (không bắt buộc)" có đếm ký tự /500; bấm 👍 → gửi ngay. Khoá nút trong lúc gửi; lỗi thì để nút về trạng thái cũ, không tự gửi lại liên tục.
+
+| HTTP | Nghĩa | FE làm gì |
+|---|---|---|
+| `200` | Đã lưu | Tô sáng nút đã chọn |
+| `401` / `403` | Thiếu / sai API key | Lỗi cấu hình — báo quản trị |
+| `404` | Không có câu trả lời này **hoặc** không phải của người dùng này (một câu báo chung, cố ý không phân biệt) | Ẩn nút đánh giá ở tin đó |
+| `422` | `vote` khác `up`/`down`, `ly_do` quá 500 ký tự hoặc chứa ký tự NUL, thiếu trường, body không phải JSON | Lỗi lập trình / chặn ở ô nhập |
+| `503` | Cơ sở dữ liệu của Sun đang tắt | Hiện "chưa gửi được, thử lại sau" |
+
+```jsx
+export async function voteSun(apiKey, userId, requestId, vote, lyDo) {
+  const res = await fetch(`${SUN_BASE}/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ user_id: userId, request_id: requestId, vote, ly_do: lyDo?.trim() || undefined }),
+  });
+  if (!res.ok) throw new Error(`Sun feedback HTTP ${res.status}`);
+  return res.json(); // { ok, request_id, vote }
+}
+```
 
 ---
 
@@ -742,6 +797,7 @@ export function formatCell(value, col) {
 - [ ] Chờ tối đa 180s, khóa ô nhập khi đang chờ, không tự thử lại
 - [ ] Hiện `request_id` để người dùng báo lỗi
 - [ ] Lịch sử: danh sách, mở lại (vẽ bằng cùng bộ vẽ khối, ẩn `suggestions`/`file`), hỏi tiếp trong cuộc cũ, xóa có xác nhận
+- [ ] Nút 👍 / 👎 dưới mỗi câu trả lời gọi `POST /feedback` với `request_id` của tin đó; ô lý do tuỳ chọn ≤ 500 ký tự; bấm lại thì ghi đè; mở lại lịch sử thì tô theo `feedback`; `404` → ẩn nút
 
 ### Câu hỏi thử cho từng loại khối
 
