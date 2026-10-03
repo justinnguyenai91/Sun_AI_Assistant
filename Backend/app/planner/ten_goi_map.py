@@ -146,7 +146,9 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     chon = danh sach ma nguoi dung da bam o khoi clarify (field "ten_goi"). Moi ten mo ho tu tim ma cua no trong
     danh sach — cau co hai ten mo ho thi bam hai lan la xong, khong hoi lai ten da chot. Ma go thang trong cau
     ("main box T695201-PB1-A") cung tinh la da chon.
-    Them khoa ghi_chu = [(vi, en)] CHI khi co dieu can noi: hai ten cung khoa (khoa do khong loc), cau bi cat.
+    Them khoa CHI khi co: bo = {khoa: [ma...]} (cau neu >= 2 ma cung khoa -> khoa do khong loc), cau_dai = True (cau bi
+    cat ma phan cat co ten), ghi_chu = [(vi, en)] uoc theo bo loc cua rieng ten goi. Ghi chu THAT (pham vi theo bo loc
+    cuoi cung) do planner._merge_ten_goi tao.
     """
     out: Dict[str, Any] = {"filters": {}, "mo_ho": []}
     fac = api_code(str(factory or ""))
@@ -201,43 +203,79 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     for khoa, lst in theo_khoa.items():
         if len(lst) == 1:
             out["filters"][khoa] = lst[0]["ma"]
-    ghi_chu = []
-    nhieu = {khoa: lst for khoa, lst in theo_khoa.items() if len(lst) > 1}
-    if nhieu:
-        line = out["filters"].get("lineCode")
-        pv_vi = "toàn line %s" % line if line else "toàn nhà máy %s" % fac
-        pv_en = "the whole line %s" % line if line else "the whole factory %s" % fac
-        for khoa, lst in nhieu.items():
-            vi, en = _TEN_KHOA[khoa]
-            ma = ", ".join(o["ma"] for o in lst)
-            ghi_chu.append((
-                "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
-                % (len(lst), vi, ma, vi, pv_vi, vi),
-                "The question names %d %ss (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
-                % (len(lst), en, ma, en, pv_en, en)))
-    if len(full) > MAX_KY_TU:
-        tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
-        # chi bao khi phan bi cat CO THE chua ten (so chuoi con, tuyen tinh) — cau dai thuong khong can lam on
-        if any(k in tail for k, _ in names):
-            ghi_chu.append(("Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được "
-                            "dùng để lọc." % MAX_KY_TU,
-                            "Long question: Sun only reads the first %d characters for entity names — names after "
-                            "that are not used as filters." % MAX_KY_TU))
+    bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
+    ghi_chu = ghi_chu_nhieu_ma(bo, out["filters"], fac)
+    cau_dai = len(full) > MAX_KY_TU and _con_ten_bi_cat(full, names)
+    if cau_dai:
+        ghi_chu.append(GHI_CHU_CAU_DAI)
+    # chi them khoa khi co: ket qua khong co gi van dung bang {filters: {}, mo_ho: []}
+    if bo:
+        out["bo"] = bo          # planner._merge_ten_goi go khoa nay khoi bo loc resolver tu dat
+    if cau_dai:
+        out["cau_dai"] = True
     if ghi_chu:
-        # chi them khoa khi co: ket qua khong co gi van dung bang {filters: {}, mo_ho: []}
         out["ghi_chu"] = ghi_chu
     return out
 
 
-# khoa bo loc -> (ten tieng Viet, tieng Anh) cho ghi chu
+GHI_CHU_CAU_DAI = (
+    "Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được dùng để lọc." % MAX_KY_TU,
+    "Long question: Sun only reads the first %d characters for entity names — names after that are not used as "
+    "filters." % MAX_KY_TU)
+
+
+def _con_ten_bi_cat(full: str, names) -> bool:
+    """Phan bi cat co ten goi nao tron tu khong. `in` loc truoc (C, tuyen tinh) roi moi regex ranh gioi tu:
+    "database" sau ky tu 500 khong phai ten "base"."""
+    tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
+    return any(k in tail and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", tail) for k, _ in names)
+
+
+# khoa bo loc -> (tieng Viet, tieng Anh so it, tieng Anh so nhieu) cho ghi chu
 _TEN_KHOA = {
-    "lineCode": ("line", "line"),
-    "equipmentCode": ("máy", "machine"),
-    "modelCode": ("model", "model"),
-    "materialCode": ("vật tư", "material"),
-    "processCode": ("công đoạn", "process"),
-    "partnerCode": ("nhà cung cấp", "supplier"),
+    "lineCode": ("line", "line", "lines"),
+    "equipmentCode": ("máy", "machine", "machines"),
+    "modelCode": ("model", "model", "models"),
+    "materialCode": ("vật tư", "material", "materials"),
+    "processCode": ("công đoạn", "process", "processes"),
+    "partnerCode": ("nhà cung cấp", "supplier", "suppliers"),
 }
+
+# Khoa ten goi bo (>= 2 ma) -> moi khoa cung chieu ma resolver / lop schema co the tu dat tu cau
+KHOA_ANH_EM = {
+    "lineCode": ("lineCode", "lineName", "lineCodes"),
+    "equipmentCode": ("equipmentCode", "equipment"),
+    "modelCode": ("modelCode", "modelCodes"),
+    "materialCode": ("materialCode",),
+    "processCode": ("processCode",),
+    "partnerCode": ("partnerCode",),
+}
+
+
+def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any) -> List[tuple]:
+    """Ghi chu cho khoa khong loc vi cau neu >= 2 ma. Pham vi doc tu `filters` dua vao — planner goi lai voi bo loc
+    CUOI CUNG (sau resolver), khong doan."""
+    out = []
+    if not bo:
+        return out
+    f = filters if isinstance(filters, dict) else {}
+    lines = [str(x) for x in (f.get("lineCodes") or []) if x] or ([str(f["lineCode"])] if f.get("lineCode") else [])
+    if not lines and f.get("lineName"):
+        lines = [str(f["lineName"])]
+    fac = api_code(str(f.get("factoryCode") or factory or "")) or str(factory or "")
+    if lines:
+        pv_vi, pv_en = "toàn line %s" % ", ".join(lines), "the whole line %s" % ", ".join(lines)
+    else:
+        pv_vi, pv_en = "toàn nhà máy %s" % fac, "the whole factory %s" % fac
+    for khoa, codes in bo.items():
+        vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
+        ma = ", ".join(codes)
+        out.append((
+            "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
+            % (len(codes), vi, ma, vi, pv_vi, vi),
+            "The question names %d %s (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
+            % (len(codes), ens, ma, en, pv_en, en)))
+    return out
 
 
 def nhan_lua_chon(o: Dict[str, Any]) -> str:

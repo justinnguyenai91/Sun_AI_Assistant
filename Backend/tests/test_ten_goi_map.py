@@ -362,8 +362,44 @@ check("con mo ho -> chi hoi, khong ghi chu", len(r["mo_ho"]) == 5 and "ghi_chu" 
 r = tim("sản lượng " + "x " * 300 + "line rotor a", "TMS")
 check("ten sau 500 ky tu -> ghi chu cau dai (%s)" % r, any("500 ký tự đầu" in g[0] for g in r.get("ghi_chu") or []))
 _app = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
-_i = _app.find('_tg.get("ghi_chu")')
-check("app.py dua ghi_chu ten goi vao data_notes.mark_note", _i > 0 and "mark_note(" in _app[_i:_i + 400])
+check("app.py chuyen khoa bo cho planner", 'planner_request["_ten_goi_bo"]' in _app)
+_i = _app.find('_tg.get("cau_dai")')
+check("app.py ghi chu cau dai qua data_notes.mark_note", _i > 0 and "mark_note(*_tgm.GHI_CHU_CAU_DAI)" in _app[_i:_i + 300])
+
+# B07b2: khoa bo (>= 2 ma) -> _merge_ten_goi go ca khoa anh em resolver tu dat; ghi chu theo bo loc CUOI CUNG
+data_notes.begin()
+plan = {"params": {"factoryCode": "TMS", "lineCode": "CA01"}}
+Planner._merge_ten_goi(plan, {"_ten_goi": {}, "_ten_goi_bo": {"lineCode": ["CA01", "MO01"]},
+                              "context": {"factoryCode": "TMS"}})
+notes = data_notes.snapshot()["notes"]
+check("bo lineCode -> go lineCode resolver dat (%s)" % plan["params"], plan["params"] == {"factoryCode": "TMS"})
+check("ghi chu theo bo loc cuoi: toan nha may FAC01 (%s)" % notes, len(notes) == 1
+      and "Câu có 2 line (CA01, MO01)" in notes[0][0] and "toàn nhà máy FAC01" in notes[0][0])
+data_notes.begin()
+plan = {"params": {"factoryCode": "TMS", "lineCode": "RA01", "equipmentCode": "TMS-013-0001", "equipment": "x"}}
+Planner._merge_ten_goi(plan, {"_ten_goi": {"lineCode": "RA01"},
+                              "_ten_goi_bo": {"equipmentCode": ["TMS-013-0001", "TMS-016-0001"]}})
+notes = data_notes.snapshot()["notes"]
+check("bo may -> go equipmentCode/equipment, giu line", plan["params"] == {"factoryCode": "TMS", "lineCode": "RA01"})
+check("ghi chu theo bo loc cuoi: toan line RA01 (%s)" % notes, len(notes) == 1 and "toàn line RA01" in notes[0][0]
+      and "2 machines" in notes[0][1])
+# duong khong qua app.py: tinh lai tu loi nguoi dung
+data_notes.begin()
+plan = {"params": {"factoryCode": "TMS", "lineName": "rotor"}}
+Planner._merge_ten_goi(plan, {"original_input": "so sánh sản lượng line rotor a và line stator a tháng 8/2026",
+                              "context": {"factoryCode": "TMS"}})
+check("khong _ten_goi_bo -> tinh lai, go lineName (%s)" % plan["params"], plan["params"] == {"factoryCode": "TMS"})
+check("tinh lai -> van ghi chu", len(data_notes.snapshot()["notes"]) == 1)
+plan = {"params": {"factoryCode": "TMS", "lineCode": "CA01"}}
+Planner._merge_ten_goi(plan, {"_ten_goi_bo": {}, "original_input": "line CA01 và line motor",
+                              "context": {"factoryCode": "TMS"}})
+check("_ten_goi_bo rong (app da tinh) -> khong tinh lai, giu nguyen", plan["params"]["lineCode"] == "CA01")
+r = tim("so sánh công đoạn shaft và công đoạn base", "TMS")
+check("tieng Anh so nhieu 'processes' (%s)" % r.get("ghi_chu"), "2 processes" in r["ghi_chu"][0][1]
+      and "processs" not in r["ghi_chu"][0][1])
+check("tim tra khoa bo", r.get("bo") == {"processCode": ["06S1", "10BA"]})
+check("cau dai: 'database' sau 500 ky tu khong ghi chu", "ghi_chu" not in tim("x " * 260 + " database", "TMS"))
+check("cau dai: ' base ' sau 500 ky tu co ghi chu", tim("x " * 260 + " line base", "TMS").get("cau_dai") is True)
 r = tim("sản lượng line rotor a " + "x " * 300, "TMS")
 check("cau dai khong co ten o phan cat -> khong ghi chu", r == {"filters": {"lineCode": "RA01"}, "mo_ho": []})
 r = tim("tồn kho vật tư main box T695201-PB1-A tháng 8/2026", "TMS")
