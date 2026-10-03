@@ -241,6 +241,13 @@ UNIT = [
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
+    # vai giay, Python thuan (asyncpg/MES gia): B09c2b1 — nhap/xuat/ton ky dong doc fact_stock_period, con lai API
+    ("Backend đọc kho — nhập/xuất/tồn kỳ INVENTORY đã đóng (fact_stock_period, đổi kiểu, lỗi → DwUnavailable) (B09c2b1)",
+     ["tests/test_dw_reader_b09c2.py"], ""),
+    ("Nhập/xuất/tồn kỳ X: kỳ đóng + token → kho, kỳ mở/không token/MES TEST/kho lỗi → API, gap ẩn/hiện (B09c2b1)",
+     ["tests/test_supply_inout.py"], ""),
+    ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
+     ["tests/test_b09c2b1_pha.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
