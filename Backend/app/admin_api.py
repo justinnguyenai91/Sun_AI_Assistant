@@ -389,6 +389,11 @@ def _ngay(s: Optional[str], ten: str) -> Optional[date]:
         raise HTTPException(400, "%s phai co dang YYYY-MM-DD" % ten)
 
 
+_NGAY_MIN = date(1, 1, 2)
+_NGAY_MAX = date(9999, 12, 30)
+_OFFSET_MAX = 10 ** 9
+
+
 @router.get("/admin/api/feedback")
 async def feedback_list(
     date_from: Optional[str] = None,
@@ -417,10 +422,15 @@ async def feedback_list(
     d_to = _ngay(date_to, "date_to") or today
     if d_from > d_to:
         d_from, d_to = d_to, d_from
+    # Kep ngay: 0001-01-01 - 7 gio / 9999-12-31 + 1 ngay tran datetime -> 500. Ngay bien = "het moc" nen kep la du
+    d_from = min(max(d_from, _NGAY_MIN), _NGAY_MAX)
+    d_to = min(max(d_to, _NGAY_MIN), _NGAY_MAX)
     # Ngay theo gio Viet Nam (nhu usage_date); created_at luu UTC -> ngay D = [D-1 17:00, D 17:00) UTC
     lo = datetime.combine(d_from, datetime.min.time()) - timedelta(hours=7)
     hi = datetime.combine(d_to + timedelta(days=1), datetime.min.time()) - timedelta(hours=7)
     limit = max(1, min(int(limit), 1000))
+    # offset qua bigint lam Postgres bao loi (500); tra ve gia tri da kep de client thay dung trang dang xem
+    offset = max(0, min(int(offset), _OFFSET_MAX))
 
     await meter.flush_now()  # cau hoi nam o request_log, co the con trong hang doi
     MF = MessageFeedback
@@ -429,7 +439,9 @@ async def feedback_list(
         if db is None:
             raise HTTPException(503, "Database dang tat.")
         # Mot request_id co the co nhieu dong request_log: lay dong moi nhat, khong nhan doi phieu
-        question = (select(RequestLog.question).where(RequestLog.request_id == MF.request_id)
+        # Loc ca user_id: request_id co the trung giua 2 nguoi -> khong gan cau hoi cua nguoi khac
+        question = (select(RequestLog.question)
+                    .where(RequestLog.request_id == MF.request_id, RequestLog.user_id == MF.user_id)
                     .order_by(RequestLog.id.desc()).limit(1).scalar_subquery())
         q = (select(MF.request_id, MF.vote, MF.ly_do, MF.created_at, MF.updated_at, MF.factory_code,
                     question.label("question"))
@@ -439,7 +451,7 @@ async def feedback_list(
             q = q.where(MF.vote == vote)
             cq = cq.where(MF.vote == vote)
         rows = (await db.execute(q.order_by(MF.created_at.desc(), MF.id.desc())
-                                 .limit(limit).offset(max(0, int(offset))))).all()
+                                 .limit(limit).offset(offset))).all()
         total = int((await db.execute(cq)).scalar() or 0)
         # Dem up/down tren ca khoang ngay (bo qua loc vote) de luon thay ty le
         counts = {v: int(c or 0) for v, c in (await db.execute(

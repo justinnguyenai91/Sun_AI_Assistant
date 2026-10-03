@@ -95,6 +95,9 @@ UNIT = [
     ("API khảo sát — thử phá (B45)", ["tests/test_khaosat_api_pha.py"], "docker"),
     # ~15 s: phieu up/down POST /feedback + /admin/api/feedback + feedback trong lich su (Postgres tam, khong cong)
     ("Phiếu đánh giá câu trả lời /feedback (B56a)", ["tests/test_feedback.py"], "docker"),
+    # ~20 s: tester B56a — so huu (hoa/thuong, NFD, SQLi), do qua thoi gian, body lon, admin tham so bien,
+    # create_all tren schema cu, nginx co /feedback (Postgres tam rieng, khong cong)
+    ("Phiếu đánh giá /feedback — thử phá (B56a)", ["tests/test_feedback_pha.py"], "docker"),
     # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
     # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),

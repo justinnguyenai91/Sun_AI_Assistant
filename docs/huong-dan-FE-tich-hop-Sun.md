@@ -595,6 +595,7 @@ Cả 3 API dùng cùng API key với `/analyze` và **bắt buộc `user_id`** (
     { "id": 901, "role": "user", "created_at": "2026-09-17T05:20:11Z", "request_id": "a386ae67a9b74449",
       "content": "sản lượng tháng 8 theo line" },
     { "id": 902, "role": "assistant", "created_at": "2026-09-17T05:20:15Z", "request_id": "a386ae67a9b74449",
+      "feedback": "up",
       "response": { "response_version": 2, "request_id": "a386ae67a9b74449",
                     "blocks": [ { "type": "text", "...": "..." }, { "type": "table", "...": "..." } ],
                     "usage": { "total_tokens": 4491 } } }
