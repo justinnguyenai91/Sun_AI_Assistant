@@ -171,6 +171,18 @@ def seed():
     wh(7011, "2026-07", "M1", 130)
     wh(7012, "2026-07", "M3", 2, unit="EA")
     wh(7013, "2026-07", "m3", 3, unit="KG")
+    # B09c2b2 — fact_stock_month cung khoa ma danh muc: 'm1' (chi khac hoa/thuong nhu 'IndB'/'INDB') cung R40, cung
+    # don vi / kho -> GOP vao mot dong 'M1' cua thang 07 (src_rows 2, closing 130 khong doi vi so 0)
+    wh(7014, "2026-07", "m1", 0, mid="R40")
+    # R45 co HAI ma song trong danh muc (M5, M5B) -> 'id:R45' o ca fact_stock_month lan fact_stock_period
+    for mid, code in ((45, "M5"), (46, "M5B")):
+        ins("t_md_material_master", i_material_master_id=mid, i_code=code, i_name=code.lower(), i_state="RUNNING",
+            i_material_id="R45")
+    wh(7015, "2026-07", "M5", 9, mid="R45")
+    # Bao tri cung khoa ma danh muc: 'm1' R40 -> 'M1' (khong vao fact_stock_period: chi scope warehouse)
+    ins(bc.STOCK_SOURCE["maintenance"], maintenance_stock_closing_report_closing_qty_id=7020, month="2026-07",
+        material_code="m1", material_id="R40", material_desc="m1", unit_id="EA", closing_qty=4, stock="MT1",
+        i_state="RUNNING")
 
 
 COLS = ", ".join(bc.STOCK_PERIOD_QTY)
@@ -185,11 +197,12 @@ def num(xs):
     return [float(x) for x in xs[:10]] + [int(xs[10]), xs[11]]
 
 
-def sql_mutant(tmp, name, pairs):
-    """Ban sao moi core_*.sql trong `tmp` (mkdtemp cua bo), thay tung cap trong core_75; tra thu muc."""
+def sql_mutant(tmp, name, pairs, fname=SQL75):
+    """Ban sao moi core_*.sql trong `tmp` (mkdtemp cua bo), thay tung cap trong `fname` (mac dinh core_75); tra thu
+    muc."""
     d = os.path.join(tmp, "sql_" + name)
     shutil.copytree(bc.SQL_DIR, d)
-    p = os.path.join(d, SQL75)
+    p = os.path.join(d, fname)
     with open(p, encoding="utf-8") as f:
         s = f.read()
     for a, b in pairs:
@@ -223,29 +236,45 @@ def main():
             ("2026-07", "-"): [0, 1, 0, 0, 0, 0, 0, 1, 0, -1, 1, "t"],
             ("2026-07", "M3"): [5, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, "t"],
             ("2026-07", "id:R99"): [7, 0, 0, 0, 0, 0, 0, 7, 0, -7, 0, "t"],
+            ("2026-07", "id:R45"): [0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0, "t"],
         }
         got = {k: num(v) for k, v in r.items()}
-        check("(a) dung 8 dong (06: M1/M3/id:R99; 07: M1/M2/-/M3/id:R99), khong ky 08, khong nhan doi theo ky PRODUCTION %s"
+        check("(a) dung 9 dong (06: M1/M3/id:R99; 07: M1/M2/-/M3/id:R99/id:R45), khong ky 08, khong nhan doi theo "
+              "ky PRODUCTION %s"
               % sorted(got), sorted(got) == sorted(want))
         for k, w in want.items():
             check("(a) %s:%s = %s (got %s)" % (k + (w, got.get(k))), got.get(k) == [float(x) for x in w[:10]] + w[10:])
         st = {}
         e = bc.check_db(DB, "FAC01", st)
         check("(a) --check sach %s" % e, e == [])
-        check("(a) stats: 8 dong, lech 0, khong ma la %s" % ((st.get("stock_period_rows"), st.get("stock_period_diff"),
+        check("(a) stats: 9 dong, lech 0, khong ma la %s" % ((st.get("stock_period_rows"), st.get("stock_period_diff"),
                                                               st.get("stock_period_unknown")),),
-              st.get("stock_period_rows") == 8 and st.get("stock_period_diff") == (0, 0, 0)
+              st.get("stock_period_rows") == 9 and st.get("stock_period_diff") == (0, 0, 0)
               and st.get("stock_period_unknown") == {})
         check("(a) ma ton chot theo danh muc qua material_id: khong con 'm3' / 'M1-CU' / 'M4' / ma DELETED %s"
               % sorted(got), not {k[1] for k in got} & {"m3", "M1-CU", "M4", "ZZ_M1_CU"})
-        check("(a) stats: 1 (thang, vat tu) khong ra ma danh muc (id:R99 thang 06), 0 gom nhieu material_id %s"
-              % ((st.get("stock_period_no_catalog"), st.get("stock_period_many_id")),),
-              st.get("stock_period_no_catalog") == 1 and st.get("stock_period_many_id") == 0)
+        check("(a) stats: 2 (thang, vat tu) khong ra ma danh muc (id:R99 thang 06, id:R45 thang 07), 0 gom nhieu "
+              "material_id %s" % ((st.get("stock_period_no_catalog"), st.get("stock_period_many_id")),),
+              st.get("stock_period_no_catalog") == 2 and st.get("stock_period_many_id") == 0)
+        # B09c2b2: fact_stock_month kho khoa theo ma danh muc qua material_id
+        sm = sorted(lr.psql("SELECT month || ':' || material_code || ':' || unit || ':' || closing_qty || ':' "
+                            "|| src_rows FROM mes_core.fact_stock_month WHERE scope = 'warehouse'", DB))
+        check("(a) fact_stock_month kho: 'm1' gop vao 'M1' 07 (src_rows 2), 'M1-CU' -> 'M1', 'M4' -> 'id:R99', R45 hai "
+              "ma song -> 'id:R45', 'm3' -> 'M3' %s" % sm,
+              sm == ["2026-06:M1:EA:100:1", "2026-06:M3:EA:5:1", "2026-06:id:R99:EA:7:1", "2026-07:M1:EA:130:2",
+                     "2026-07:M3:EA:2:1", "2026-07:M3:KG:3:1", "2026-07:id:R45:EA:9:1"])
+        mt = lr.psql("SELECT material_code || ':' || closing_qty FROM mes_core.fact_stock_month "
+                     "WHERE scope = 'maintenance'", DB)
+        check("(a) fact_stock_month bao tri: 'm1' R40 -> 'M1' %s" % mt, mt == ["M1:4"])
+        check("(a) stats --check: kho 1 material_id co > 1 ma song (R45), 2 nhom khong ra ma (id:R99, id:R45) %s"
+              % ((st.get("stock_dm_many_live"), st.get("stock_dm_no_code")),),
+              st.get("stock_dm_many_live") == {"warehouse": 1, "maintenance": 0}
+              and st.get("stock_dm_no_code") == {"warehouse": 2, "maintenance": 0})
         check("(a) RETURN am chi log: 2026-07 1 dong -12 %s" % st.get("stock_period_neg_return"),
               st.get("stock_period_neg_return") == {"2026-07": (1, -12.0)})
-        check("(a) ton nhieu don vi chi log (07:M3), gap khac 0: 5 o, ky dau 2026-06 %s" % (
+        check("(a) ton nhieu don vi chi log (07:M3), gap khac 0: 6 o, ky dau 2026-06 %s" % (
             (st.get("stock_period_multi_unit"), st.get("stock_period_gap"), st.get("stock_period_start_unknown")),),
-              st.get("stock_period_multi_unit") == 1 and st.get("stock_period_gap") == 5
+              st.get("stock_period_multi_unit") == 1 and st.get("stock_period_gap") == 6
               and st.get("stock_period_start_unknown") == ["2026-06"])
         rng = lr.psql("SELECT DISTINCT start_utc || '|' || end_utc FROM mes_core.%s WHERE month = '2026-07'" % T, DB)
         check("(a) ranh gioi ky 07 lay tu ky INVENTORY %s" % rng, rng == ["2026-06-30 10:00:00|2026-07-31 10:00:00"])
@@ -261,14 +290,29 @@ def main():
                               ("op IN ('D026012', 'D026013', 'D026008')", "op IN ('D026012', 'D026013')")]),
                 ("bo_inventory", [("WHERE closing_type = 'INVENTORY' AND end_utc", "WHERE end_utc")]),
                 ("chot_thang_truoc", [("LEFT JOIN t tc ON tc.month = k.month", "LEFT JOIN t tc ON tc.month = ky.prev_month")]),
-                ("ma_chu_bang_chot", [("coalesce(dm.code, 'id:' || s.material_id, '-') AS material_code",
-                                       "s.material_code AS material_code")]),
                 ("bo_dau_xuat", [("WHEN op IN ('D026002', 'D026011') THEN -q", "WHEN op IN ('D026002', 'D026011') THEN q")]),
         ):
             bc.build_db(DB, "FAC01", sql_dir=sql_mutant(tmp, name, pairs))
             e = perr(bc.check_db(DB, "FAC01"))
             check("(b) dot bien %s -> SAI %s" % (name, e), any("lech phep tinh lai doc lap" in x or "trung khoa" in x
                                                               for x in e))
+        # B09c2b2: core_70 da khoa ma kho theo danh muc -> core_75 lay s.material_code thay CTE dm la dot bien TUONG
+        # DUONG (khong con kiem duoc o day). Dot bien that nam o core_70: kho quay ve chuoi bang chot -> --check cua
+        # fact_stock_month (_stock_keys_sql) SAI; fact_stock_period van dung (core_75 tu noi material_id)
+        bc.build_db(DB, "FAC01", sql_dir=sql_mutant(tmp, "ma_raw_kho", [(
+            "coalesce(dm.code, 'id:' || k.material_id, '-') AS material_code", "k.material_code AS material_code")],
+            "core_70_stock.sql"))
+        e = bc.check_db(DB, "FAC01")
+        check("(b) dot bien core_70 kho lay chuoi bang chot -> SAI fact_stock_month (06:M1-CU chi co o core) %s" % e,
+              any(bc.STOCK_TABLE in x and "lech phep tinh lai doc lap" in x and "warehouse:2026-06:M1-CU" in x
+                  for x in e) and perr(e) == [])
+        bc.build_db(DB, "FAC01", sql_dir=sql_mutant(tmp, "bt_raw_kho", [(
+            "k.material_id, coalesce(dm.code, 'id:' || k.material_id, '-'),", "k.material_id, k.material_code,")],
+            "core_70_stock.sql"))
+        e = bc.check_db(DB, "FAC01")
+        check("(b) dot bien core_70 bao tri lay chuoi bang chot ('m1') -> SAI fact_stock_month, fact_stock_period "
+              "khong doi %s" % e, any(bc.STOCK_TABLE in x and "lech phep tinh lai doc lap" in x and "maintenance" in x
+                                      for x in e) and perr(e) == [])
         bc.build_db(DB, "FAC01")
         check("(b) dung lai that -> sach", perr(bc.check_db(DB, "FAC01")) == [])
         # Phia --check: ANH_XA doi (D026008 vao grToWH) thi bang dung (CASE viet tay) phai lech -> hai duong doc lap

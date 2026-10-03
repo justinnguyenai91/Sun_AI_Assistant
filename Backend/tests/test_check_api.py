@@ -89,8 +89,10 @@ check("qty loi: model lay defectQty, serial la 1",
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": None}}) == 1.0)
 check("21 cau K01..K21", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 22)])
 # B09c2a: K21 cung nhom snapshot voi K18 (job dem khong ton them luot MES), cot = doi_chieu_ky.COT_KHO
-check("K21: ky TMS 08, cot API -> cot fact_stock_period dung COT_KHO",
-      ca.CAU[20].period == ca.TMS08 and ca.CAU[20].run is ca.c_stock_period
+# B09c2b2: K21 them DJVN 07 (khoa co tien to nha may, nhu K20), van mot cau
+check("K21: ky TMS 08 + DJVN 07, cot API -> cot fact_stock_period dung COT_KHO",
+      ca.CAU[20].period is None and ca.CAU[20].run is ca.c_stock_period
+      and ca.STOCK_PERIOD_PERIODS == (ca.TMS08, ca.DJVN07)
       and list(ca.STOCK_PERIOD_COLS.values()) == list(bc.STOCK_PERIOD_QTY))
 # B31b: nhom chup SAU ngay raw (gio VN) -> LECH ghi "(du lieu moi hon kho)"; cung ngay / truoc -> khong
 import datetime as _dt  # noqa: E402
@@ -396,6 +398,26 @@ def seed(T, D):
     D.ins("t_md_work_calendar_summary", i_work_calendar_summary_id=5200, process_id=10, work_date="2026-07-02",
           i_shift_code="D001001", i_type="D045001", work_time=14400, rest_time=0, over_time=0, start_time="07:30",
           end_time="11:30", over_type_type="N", i_state="RUNNING")
+    # B09c2b2 (K21 DJVN 07): vat tu nhu raw that — bang chot ghi '9664504080 IndB' VA '9664504080 INDB' cung material_id
+    # R002977, danh muc '9664504080 INDB' -> kho mot khoa, khop API. Ky 06 + 07 da dong; ton chot 06 = 50 (dau ky
+    # 07), nhap 20 qua nhan 960, ton chot 07 = 30 + 12 = 42 -> currentQty 70, gap -28 (khac 0 nhu 25 o DJVN that)
+    D.ins("t_md_material_master", i_material_master_id=60, i_code="9664504080 INDB", i_name="indb", i_state="RUNNING",
+          i_material_id="R002977")
+    D.ins("t_label", label_id=960, label_detail_id=9600, label_no="DL960", i_state="RUNNING")
+    D.ins("t_label_detail", label_detail_id=9600, i_material_id=60, i_state="RUNNING")
+    D.ins("t_md_period_closing", i_period_closing_item_id=1, i_item="INVENTORY", i_rank=1, i_type="INVENTORY",
+          i_state="RUNNING")
+    for pid, mo, st, en in ((201, "2026-06", "2026-05-31 10:00", "2026-06-30 10:00"),
+                            (202, "2026-07", "2026-06-30 10:00", "2026-07-31 10:00")):
+        D.ins("t_period_closing", period_closing_id=pid, i_period_closing_item_id=1, month=mo, start_time=st,
+              process_time=en, status="DONE", i_state="RUNNING", number_of_run=1)
+    D.ins("t_stock_movement_adjustment_history", stock_mov_adj_his_id=6200, label_id=960, operation_type="D026001",
+          stock_qty_change=20, process_time="2026-07-10 02:00", i_state="RUNNING")
+    for sid, mo, code, q in ((7300, "2026-06", "9664504080 INDB", 50), (7301, "2026-07", "9664504080 IndB", 30),
+                             (7302, "2026-07", "9664504080 INDB", 12)):
+        D.ins(bc.STOCK_SOURCE["warehouse"], stock_closing_report_closing_qty_id=sid, month=mo, material_id="R002977",
+              material_code=code, material_desc="indb", unit_id="EA", closing_qty=q, stock="WH1",
+              label_no="DLB%d" % sid, i_state="RUNNING")
 
 
 def po_row(i, d, plan, actual, loi=0.0):
@@ -456,6 +478,13 @@ def write_fake(root, loss_secs=1800, loi510=4.0, ex_gr=14.0):
     write_rec(root, dj, "lm", "/api/rest/v1/loss-time/machine/search-v2", d7, paged([], 0, 0))
     write_rec(root, dj, "cal", "/api/rest/v1/work-calendar/search", d7,
               [{"workItems": 1, "workCalendarSummaryItem": [cal(5200, "2026-07-02", 240)]}])
+    # K21 DJVN 07: API tra theo NHAN (hai nhan cua cung vat tu), ma danh muc 'INDB'
+    z = {c: 0.0 for c in ca.STOCK_PERIOD_COLS}
+    write_rec(root, dj, "wh", "/api/rest/v1/stock-closing-report/search",
+              [["month", "2026-07"], ["page", "0"], ["size", "500"]],
+              [dict(z, material={"code": "9664504080 INDB"}, monthStartQty=50.0, grToWH=20.0, currentQty=70.0,
+                    closingQty=30.0, gap=-40.0),
+               dict(z, material={"code": "9664504080 INDB"}, closingQty=12.0, gap=12.0)])
 
 
 CODES = frozenset("K%02d" % i for i in range(1, 22))
@@ -519,19 +548,31 @@ def docker_part():
               any("4 phieu API (trang thai D019001 2, D019002 1, D019003 1)" in ln for ln in lines))
         check("K17: khong con ghi chu 'rieng D019001'", not any("rieng D019001" in ln for ln in lines))
         # B09c2a: K21 so 10 cot theo vat tu; ky dau cua kho -> ghi chu start_known
+        # B09c2b2: + DJVN 07 — 'IndB' / 'INDB' cung material_id thanh MOT khoa danh muc, gap -28 khac 0 khop API
         k21 = [ln for ln in lines if ln.startswith("K21")]
-        check("K21 DAT: exceptGR 14, currentQty 14, closingQty 10, gap -4 %s" % k21,
-              k21 and k21[0].startswith("K21 DAT") and "1 khoa" in k21[0] and "exceptGR kho 14 / API 14" in k21[0]
-              and "currentQty kho 14 / API 14" in k21[0] and "closingQty kho 10 / API 10" in k21[0]
-              and "gap kho -4 / API -4" in k21[0])
-        check("K21 ghi chu ky khong co ton chot thang truoc",
-              any("ghi chu: ky 2026-08 khong co ton chot thang truoc" in ln for ln in lines))
+        check("K21 DAT: TMS 08 exceptGR 14, currentQty 14, closingQty 10, gap -4; DJVN 07 dau 50, nhap 20, ton 42, "
+              "gap -28; 2 khoa %s" % k21,
+              k21 and k21[0].startswith("K21 DAT") and "2 khoa" in k21[0]
+              and "FAC01 2026-08 exceptGR kho 14 / API 14" in k21[0]
+              and "FAC01 2026-08 currentQty kho 14 / API 14" in k21[0]
+              and "FAC01 2026-08 closingQty kho 10 / API 10" in k21[0] and "FAC01 2026-08 gap kho -4 / API -4" in k21[0]
+              and "DJVN1 2026-07 monthStartQty kho 50 / API 50" in k21[0]
+              and "DJVN1 2026-07 grToWH kho 20 / API 20" in k21[0]
+              and "DJVN1 2026-07 closingQty kho 42 / API 42" in k21[0]
+              and "DJVN1 2026-07 gap kho -28 / API -28" in k21[0])
+        check("K21 kho DJVN 07: mot khoa ma danh muc '9664504080 INDB' (khong 'IndB')",
+              lr.psql("SELECT string_agg(material_code || ':' || closing_qty, ',') FROM mes_core.fact_stock_period "
+                      "WHERE month = '2026-07'", DJVN) == ["9664504080 INDB:42"])
+        check("K21 ghi chu ky khong co ton chot thang truoc: chi TMS 08 (DJVN 07 co ton 06)",
+              any("ghi chu: FAC01: ky 2026-08 khong co ton chot thang truoc" in ln for ln in lines)
+              and not any("DJVN1: ky 2026-07 khong co ton chot" in ln for ln in lines))
         snap4 = os.path.join(tmp, "snap4")
         write_fake(snap4, ex_gr=15.0)
         rc4, l4 = run_capture(snap4)
         sai = [ln[:3] for ln in l4 if ln[:3] in CODES and " SAI " in ln]
         check("API exceptGR 15 (kho 14) -> ma 1, chi K21 SAI, in so that (%s)" % sai,
-              rc4 == 1 and sai == ["K21"] and any("LECH K21 khoa=M1 cot=exceptGR kho=14 API=15" in ln for ln in l4))
+              rc4 == 1 and sai == ["K21"]
+              and any("LECH K21 khoa=FAC01 2026-08 M1 cot=exceptGR kho=14 API=15" in ln for ln in l4))
         real_kinds = ca.GR_KINDS
         try:
             ca.GR_KINDS = ("GR",)

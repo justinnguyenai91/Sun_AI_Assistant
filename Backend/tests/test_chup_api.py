@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """B05a — chup_api: chup snapshot API MES cho check_api. KHONG goi MES that: httpx.MockTransport tra loi gia.
 
-(1) Tinh: YEU_CAU_CHUP phu moi (nha may, duong dan, ky/thang) ma 20 cau cua check_api doi (chay tung cau tren mot
+(1) Tinh: YEU_CAU_CHUP phu moi (nha may, duong dan, ky/thang) ma 21 cau cua check_api doi (chay tung cau tren mot
     snapshot gia ghi lai loi goi), va khong co yeu cau thua (luot MES that phai tiet kiem).
-(2) Lat trang tuan tu 3 trang -> du, doi ten <ngay>/, check_api doc dung MOT lan chup (nhan dir:<ngay>), 20 cau chay
+(2) Lat trang tuan tu 3 trang -> du, doi ten <ngay>/, check_api doc dung MOT lan chup (nhan dir:<ngay>), 21 cau chay
     het khong CantCheck; dinh dang recorder (ten file = bam cua mes_recorder._key).
 (3) Trang 2 loi -> nha may do KHONG doi ten, thu muc tam '.<ngay>.*.tmp' con nguyen va check_api bo qua no; nha may
     kia van du.
@@ -53,7 +53,7 @@ ENV = {"MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-tms.gia:9082", "D
 NOW = datetime(2026, 9, 26, 1, 30)
 
 
-# ============================================================================ (1) tinh: YEU_CAU_CHUP phu 20 cau
+# ============================================================================ (1) tinh: YEU_CAU_CHUP phu 21 cau
 class GhiLoiGoi:
     """Snapshot gia: ghi moi loi goi period/month cua cac cau, tra rong."""
 
@@ -90,11 +90,16 @@ try:
         c.run(g, c.period)
 finally:
     ca.reader_sql = real_reader
-check("20 cau goi snapshot (%d loi goi)" % len(g.calls), len(g.calls) >= 20)
+check("21 cau goi snapshot (%d loi goi)" % len(g.calls), len(g.calls) >= 20)
 miss = sorted({c for c in g.calls if not any(covers(y, c) for y in ca.YEU_CAU_CHUP)})
-check("moi (nha may, duong dan, ky) cua 20 cau duoc YEU_CAU_CHUP phu: thieu %s" % miss, not miss)
+check("moi (nha may, duong dan, ky) cua 21 cau duoc YEU_CAU_CHUP phu: thieu %s" % miss, not miss)
 spare = [y for y in ca.YEU_CAU_CHUP if not any(covers(y, c) for c in g.calls)]
 check("khong co yeu cau thua (ton luot MES): %s" % spare, not spare)
+# B09c2b2: K21 them DJVN 07 -> mot yeu cau ton kho DJVN thang 07, va K21 thuc su goi no
+_k21_dj = ("DJVN1", ca.STOCK_PATHS["warehouse"][0], "month", ca.DJVN07.frm[:7], None)
+check("K21 DJVN 07: YEU_CAU_CHUP co /stock-closing-report month=2026-07 cho DJVN va K21 goi no",
+      ca.YeuCau("DJVN", "/stock-closing-report/search", (("month", "2026-07"),)) in ca.YEU_CAU_CHUP
+      and _k21_dj in g.calls)
 check("15 yeu cau hay it hon, TMS/DJVN (%d: TMS %d, DJVN %d)" % (
     len(ca.YEU_CAU_CHUP), sum(y.folder == "TMS" for y in ca.YEU_CAU_CHUP),
     sum(y.folder == "DJVN" for y in ca.YEU_CAU_CHUP)),
@@ -192,7 +197,7 @@ try:
     check("check_api: %d file" % s.files, s.files == N_REQ + 2)
     rows = ca.api_defect(s, "FAC01", "2026-08-01", "2026-08-31")
     check("check_api: nhom loi TMS du 3 trang, dung (khong CantCheck)", "2026-09-26" in s.used[-1])
-    # 20 cau chay het tren snapshot vua chup (kho gia) -> khong cau nao KHONG KIEM DUOC
+    # 21 cau chay het tren snapshot vua chup (kho gia) -> khong cau nao KHONG KIEM DUOC
     try:
         ca.reader_sql = lambda sql: ["0|0|0|0"]
         bad = []
@@ -203,7 +208,7 @@ try:
                 bad.append("%s: %s" % (c.code, e))
     finally:
         ca.reader_sql = real_reader
-    check("20 cau dung duoc snapshot vua chup: %s" % bad[:3], not bad)
+    check("21 cau dung duoc snapshot vua chup: %s" % bad[:3], not bad)
 
     # (5) chay lai cung ngay -> <ngay>T<HHMM>, lan chup moi duoc chon
     h2, log2 = mes_gia()
@@ -234,7 +239,8 @@ for kind, kw in (("HTTP 500 trang 2", {"fail": ("TMS", DEFECT, 2)}),
         check("%s -> DJVN van du, doi ten (%s)" % (kind, listing(t, "DJVN")), listing(t, "DJVN") == ["2026-09-26"])
         s = ca.Snapshots(t)
         check("%s -> check_api bo qua .tmp: chi doc DJVN (%d file)" % (kind, s.files),
-              s.files == 4 and not [k for k in s.groups if k[0] == "FAC01"])
+              s.files == sum(y.folder == "DJVN" for y in ca.YEU_CAU_CHUP) == 5
+              and not [k for k in s.groups if k[0] == "FAC01"])
     finally:
         shutil.rmtree(t, ignore_errors=True)
 

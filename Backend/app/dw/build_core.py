@@ -360,6 +360,10 @@ STOCK_SUPPLIER_DEDUP_KEY = ("k.month", "k.material_code", "k.supplier", "k.produ
                             "coalesce(trim(k.lot_no), '')", "upper(trim(coalesce(k.unit_id, '')))")
 # Scope da co luat khu trung rieng -> khong dem "nhom trung y het" o do nua
 STOCK_DEDUP_SCOPES = STOCK_LABEL_SCOPES + ("supplier",)
+# B09c2b2: scope lay ma DANH MUC qua material_id (doi_chieu_ky._DM_MA, cung luat CTE dm cua core_70 / core_75) thay vi
+# chuoi material_code cua bang chot. Raw 02/10: hai scope nay material_id khop danh muc 100%; line / supplier TMS co
+# material_id rong / tro sang vat tu khac -> giu chuoi raw. core_70 viet cung danh sach — test kiem khop.
+STOCK_DM_SCOPES = ("warehouse", "maintenance")
 
 
 def stock_filter(factory: str) -> str:
@@ -3482,10 +3486,23 @@ def _qty_differs(a: str, b: str) -> bool:
     return abs(da - db_) > decimal.Decimal(str(STOCK_QTY_TOL))
 
 
-def _raw_stock_sql(scope: str, cond: str) -> str:
+def _stock_dm_join(factory: str, mid: str) -> str:
+    """LEFT JOIN ma danh muc qua material_id cho --check (STOCK_DM_SCOPES). Dung doi_chieu_ky._DM_MA — CHUNG luat voi
+    CTE dm cua core_70 (ban chep), nen phan nay KHONG doc lap: --check chi bat core_70 quen noi / noi sai cot."""
+    # Tre: doi_chieu_ky -> check_api -> build_core; import o dau file la vong
+    from app.dw import doi_chieu_ky as dk
+    return " LEFT JOIN %s dm ON dm.i_material_id = %s AND dm.i_factory_code = %s" % (dk._DM_MA, mid, lr._lit(factory))
+
+
+# Ma cua dong STOCK_DM_SCOPES sau _stock_dm_join: khong ra dung mot ma -> 'id:<material_id>' (material_id NULL -> '-')
+STOCK_DM_CODE = "coalesce(dm.ma, 'id:' || %s, '-')"
+
+
+def _raw_stock_sql(scope: str, cond: str, factory: str = "") -> str:
     """Mot nhanh UNION ALL cua --check: theo thang, so dong / tong closing_qty / so khoa / dong suy duoc don
     vi / dong van rong, cua mot bang raw qua dieu kien `cond`. Luat suy don vi viet lai DOC LAP voi core_70
-    (nullif/coalesce thay vi CASE + JOIN ben kia): sua mot ben ma quen ben kia thi so khoa lech -> SAI."""
+    (nullif/coalesce thay vi CASE + JOIN ben kia): sua mot ben ma quen ben kia thi so khoa lech -> SAI.
+    STOCK_DM_SCOPES dem khoa theo ma danh muc qua material_id cua nha may `factory`."""
     src = lr._q(STOCK_SOURCE[scope])
     loc = lr._q(STOCK_LOCATION[scope])
     rows, where = "public.%s k" % src, cond
@@ -3494,7 +3511,8 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
         # them id vao khoa -> moi dong la mot nhom, khong bi khu.
         key = lr._q(STOCK_SOURCE[scope][2:] + "_id")
         rows = ("(SELECT DISTINCT ON (k.month, trim(k.label_no), CASE WHEN nullif(trim(k.label_no), '') IS NULL "
-                "THEN k.%s END) k.month, k.material_code, k.%s, k.unit_id, k.closing_qty FROM public.%s k WHERE %s "
+                "THEN k.%s END) k.month, k.material_id, k.material_code, k.%s, k.unit_id, k.closing_qty "
+                "FROM public.%s k WHERE %s "
                 "ORDER BY k.month, trim(k.label_no), CASE WHEN nullif(trim(k.label_no), '') IS NULL THEN k.%s END, k.%s) k"
                 % (key, loc, src, cond, key, key))
         where = "true"
@@ -3521,15 +3539,19 @@ def _raw_stock_sql(scope: str, cond: str) -> str:
                  "AND nullif(trim(unit_id), '') IS NOT NULL GROUP BY material_code "
                  "HAVING count(DISTINCT upper(trim(unit_id))) = 1) f ON f.mc = k.material_code" % (src, cond))
         cat, fill = "c.u", "coalesce(c.u, f.u)"
+    mc = "k.material_code"
+    if scope in STOCK_DM_SCOPES:
+        join += _stock_dm_join(factory, "k.material_id")
+        mc = STOCK_DM_CODE % "k.material_id"
     empty = "nullif(trim(k.unit_id), '') IS NULL"
     # Cot: scope|thang|dong|tong|khoa|suy duoc (tong)|van rong|suy tu danh muc
     return ("SELECT %s || '|' || coalesce(k.month, '<NULL>') || '|' || count(*) || '|' "
             "|| coalesce(sum(k.closing_qty::numeric)::text, '<NULL>') || '|' "
-            "|| count(DISTINCT (k.material_code, k.%s, coalesce(nullif(upper(trim(k.unit_id)), ''), %s, ''))) || '|' "
+            "|| count(DISTINCT (%s, k.%s, coalesce(nullif(upper(trim(k.unit_id)), ''), %s, ''))) || '|' "
             "|| count(*) FILTER (WHERE %s AND %s IS NOT NULL) || '|' || count(*) FILTER (WHERE %s AND %s IS NULL) "
             "|| '|' || count(*) FILTER (WHERE %s AND %s IS NOT NULL) "
             "FROM %s%s WHERE %s GROUP BY k.month"
-            % (lr._lit(scope), loc, fill, empty, fill, empty, fill, empty, cat, rows, join, where))
+            % (lr._lit(scope), mc, loc, fill, empty, fill, empty, fill, empty, cat, rows, join, where))
 
 
 def _stock_keys_sql(factory: str) -> str:
@@ -3547,8 +3569,12 @@ def _stock_keys_sql(factory: str) -> str:
     parts = []
     for scope, src in STOCK_SOURCE.items():
         loc, key = lr._q(STOCK_LOCATION[scope]), lr._q(src[2:] + "_id")
-        cols = "k.month, k.material_code, k.%s AS loc, %s AS u, k.closing_qty::numeric AS q" % (loc, unit)
-        base = "FROM public.%s k WHERE %s" % (lr._q(src), live)
+        mc, dmj = "k.material_code", ""
+        if scope in STOCK_DM_SCOPES:
+            # Ma danh muc qua material_id (B09c2b2): khu nhan van theo (thang, nhan) nhu cu, chi doi ma cua dong
+            mc, dmj = STOCK_DM_CODE % "k.material_id", _stock_dm_join(factory, "k.material_id")
+        cols = "k.month, %s, k.%s AS loc, %s AS u, k.closing_qty::numeric AS q" % (mc, loc, unit)
+        base = "FROM public.%s k%s WHERE %s" % (lr._q(src), dmj, live)
         if scope in STOCK_LABEL_SCOPES:
             lab = "nullif(btrim(k.label_no), '')"
             parts.append("SELECT %s, x.* FROM (SELECT DISTINCT ON (k.month, %s) %s %s AND %s IS NOT NULL ORDER BY "
@@ -3641,7 +3667,7 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
     # Bon bang raw trong MOT lenh psql (moi lenh la mot `docker exec`, ~0,3 giay)
     raw_all = {}
     filled, still_empty, from_cat = {}, {}, {}
-    for row in _psql(" UNION ALL ".join(_raw_stock_sql(scope, cond) for scope in STOCK_SOURCE), db):
+    for row in _psql(" UNION ALL ".join(_raw_stock_sql(scope, cond, factory) for scope in STOCK_SOURCE), db):
         sc, m, n, s, n_key, n_fill, n_empty, n_cat = row.split("|")
         raw_all.setdefault(sc, {})[m] = (int(n), s, int(n_key))
         filled[sc] = filled.get(sc, 0) + int(n_fill)
@@ -3757,6 +3783,20 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
     if n_nan:
         errs.append("%s.closing_qty NaN/Infinity %d dong" % (t, n_nan))
     errs.extend(_check_stock_keys(db, factory, stats))
+    # B09c2b2: ma danh muc qua material_id — material_id co > 1 ma SONG trong danh muc va nhom khong ra ma (vao
+    # 'id:<material_id>' / '-'): so MES giu nguyen, chi log de nguoi doc biet vi sao mot vat tu mang ma 'id:'
+    dm_many, dm_none = {}, {}
+    for row in _psql("SELECT s.scope || '|' || count(DISTINCT s.material_id) FILTER (WHERE m.n > 1) || '|' "
+                     "|| count(*) FILTER (WHERE s.material_code LIKE 'id:%%' OR s.material_code = '-') "
+                     "FROM %s.%s s LEFT JOIN (SELECT i_material_id, i_factory_code, count(DISTINCT i_code) "
+                     "FILTER (WHERE i_state <> 'DELETED') AS n FROM public.t_md_material_master GROUP BY 1, 2) m "
+                     "ON m.i_material_id = s.material_id AND m.i_factory_code = s.factory WHERE s.scope IN (%s) "
+                     "GROUP BY s.scope ORDER BY 1" % (SCHEMA, t, ", ".join(lr._lit(s) for s in STOCK_DM_SCOPES)), db):
+        sc, n_many, n_none = row.split("|")
+        dm_many[sc], dm_none[sc] = int(n_many), int(n_none)
+        if int(n_many) or int(n_none):
+            log.warning("  %s scope=%s: %s material_id co > 1 ma song trong danh muc, %s nhom khong ra ma danh muc "
+                        "(giu so duoi 'id:<material_id>')", t, sc, n_many, n_none)
     # Don vi la (khong trong STOCK_UNIT_KNOWN): giu nguyen, chi dem so dong raw (chu san pham 21/09)
     unit_odd = {}
     for row in _psql("SELECT scope || '|' || unit || '|' || sum(src_rows) FROM %s.%s WHERE unit <> '' AND unit NOT IN "
@@ -3792,7 +3832,7 @@ def _check_stock(db: str, bad_type: set, stats, factory: str = "") -> list:
                      stock_unit_empty=unit_empty, stock_unit_filled_rows=filled, stock_unit_empty_rows=still_empty,
                      stock_unit_filled_catalog=from_cat, stock_unit_filled_line=from_line,
                      stock_unit_odd=unit_odd, stock_dup=dup, stock_before_go_live=before, stock_label_dup=label_dup,
-                     stock_supplier_dup=supplier_dup)
+                     stock_supplier_dup=supplier_dup, stock_dm_many_live=dm_many, stock_dm_no_code=dm_none)
     return errs
 
 

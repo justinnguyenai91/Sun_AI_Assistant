@@ -319,6 +319,9 @@ def docker_part():
             base.update(kw)
             insert(DB, tbl, "FAC01", **base)
 
+        # B09c2b2: ton kho lay ma danh muc qua material_id -> danh muc phai co vat tu '40' = M1
+        insert(DB, "t_md_material_master", "FAC01", i_material_master_id=40, i_code="M1", i_name="m1",
+               i_state="RUNNING", i_material_id="40")
         stk(wh, 1, closing_qty=10, stock="K1")
         stk(wh, 2, closing_qty=5, stock="K2")            # hai kho -> gom thanh 15
         stk(wh, 3, closing_qty=2.5, unit_id="kg ")       # don vi khac -> dong rieng

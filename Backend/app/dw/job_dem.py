@@ -121,7 +121,7 @@ STEPS = (
     Buoc("build_sun_core --check", "build_sun_core", ("--check",)),
     Buoc("chup_api", "chup_api", ()),
     Buoc("check_api", "check_api", ()),
-    # B08: cung 20 cau, so kho tu bang gop facts_daily_* — chatbot doc bang gop phai ra dung so nhu bang goc
+    # B08: cung 21 cau, so kho tu bang gop facts_daily_* — chatbot doc bang gop phai ra dung so nhu bang goc
     Buoc("check_api --nguon facts", "check_api", ("--nguon", "facts")),
     # B30c: du lieu may SAU check_api — eq hong / cham khong lam mat kiem khop kho-API cua dem do
     Buoc("load_eq", "load_eq", ()),

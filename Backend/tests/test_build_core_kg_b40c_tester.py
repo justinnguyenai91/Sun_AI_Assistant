@@ -260,7 +260,10 @@ def docker_part():
             cold = columns(q)
             # B40g3 doi CO Y luat fact_inspection.first_ng (ng_qty > 0, luat chu SP 30/09) -> bo rieng cot do khoi
             # phep so md5; moi cot / bang khac van phai trung SQL cu
-            cmp = {t: [c for c in v if (t, c) != ("fact_inspection", "first_ng")] for t, v in cold.items()}
+            # B09c2b2 doi CO Y ma ton kho / bao tri sang ma danh muc qua material_id -> bo cot
+            # fact_stock_month.material_code (gop nhom doi theo thi cac cot con lai van lech -> van bat)
+            bo = (("fact_inspection", "first_ng"), ("fact_stock_month", "material_code"))
+            cmp = {t: [c for c in v if (t, c) not in bo] for t, v in cold.items()}
             m_old = table_md5(q, cmp)
             bc.build_db(db, fac)
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay

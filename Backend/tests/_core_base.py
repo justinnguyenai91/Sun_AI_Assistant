@@ -108,13 +108,15 @@ def seed(db, fac):
     ins("t_md_equipment_id", i_equipment_id_id=31, i_equipment_code_id=20, i_equipment_group_id=1,
         i_code="EQ31", i_name="may 31", i_state="DELETED")
     ins("t_md_material_group", i_material_group_id=1, i_code="MG1", i_name="mg", i_state="RUNNING")
+    # B09c2b2: i_material_id = khoa ma bang ton chot ghi o material_id (ton kho / bao tri lay ma danh muc qua no)
     ins("t_md_material_master", i_material_master_id=40, i_material_group_id=1, i_code="M1", i_name="m1",
-        i_state="RUNNING")
+        i_state="RUNNING", i_material_id="40")
     ins("t_md_material_master", i_material_master_id=41, i_material_group_id=1, i_code="M1", i_name="m1b",
-        i_state="RUNNING")
-    ins("t_md_material_master", i_material_master_id=42, i_code="M2", i_name="m2", i_state="HIDDEN")
+        i_state="RUNNING", i_material_id="41")
+    ins("t_md_material_master", i_material_master_id=42, i_code="M2", i_name="m2", i_state="HIDDEN", i_material_id="42")
     # B03y: M5 co don vi danh muc (i_main_unit -> t_md_uom 'Kg ') -> dong ton line rong 7106 lay KG
-    ins("t_md_material_master", i_material_master_id=43, i_code="M5", i_name="m5", i_state="RUNNING", i_main_unit=1)
+    ins("t_md_material_master", i_material_master_id=43, i_code="M5", i_name="m5", i_state="RUNNING", i_main_unit=1,
+        i_material_id="43")
     ins("t_md_uom", i_uom_id=1, i_code="Kg ", i_name="kilogram", i_state="RUNNING")
     ins("t_md_flatting_bom", i_bom_id=50, material_top_model_code_id=40, material_parent_code_id=40,
         material_child_code_id=42, level=1, total_qty=2.5, i_state="RUNNING")
@@ -305,9 +307,10 @@ def seed(db, fac):
     stk(sp, 7201, supplier="PT60", unit_id="kg ", lot_no="LOTB", closing_qty=2.25)
     stk(sp, 7203, supplier="PT60", unit_id="KG", lot_no="LOTA", month="2026-07", closing_qty=4,
         i_dte_log_i="2026-08-31 10:00")
-    # Bao tri chot toi 2026-07 (cu hon kho) -> is_latest cua bao tri van la 2026-07
-    stk(mt, 7300, stock="MT1", month="2026-07", material_code="M3", closing_qty=4)
-    stk(mt, 7301, stock="MT1", month="2026-06", material_code="M3", closing_qty=0)
+    # Bao tri chot toi 2026-07 (cu hon kho) -> is_latest cua bao tri van la 2026-07. B09c2b2: material_id 99 khong co
+    # trong danh muc -> ma 'id:99' (khong lay chuoi 'M3' cua bang chot)
+    stk(mt, 7300, stock="MT1", month="2026-07", material_code="M3", material_id="99", closing_qty=4)
+    stk(mt, 7301, stock="MT1", month="2026-06", material_code="M3", material_id="99", closing_qty=0)
     # Ton theo nhan (B03e3). Ke hoach nhap 800 -> M5 (don vi danh muc 'Kg ' -> KG), ke hoach xuat 810 -> M1.
     # Dong nhap/xuat o day cung vao fact_stock_move (co bang con -> move_type) nen --check van sach.
     ins("t_md_bin", i_bin_id=1, i_code="B1", i_name="Bin 1", i_state="RUNNING")
