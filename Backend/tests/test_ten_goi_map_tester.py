@@ -365,6 +365,56 @@ check("app.py ten goi: thu tu cau > context > phien",
       0 <= blk.find("_first_factory_code(user_input)") < blk.find('_mc.get("factoryCode")')
       < blk.find("context_manager.get_context(session_id)"))
 
+# ============================================================ 12. vong 4: ghi chu hai ten cung khoa phai DUNG voi bo loc that
+# Ghi chu noi "so la toan nha may/toan line X" -> bo loc cuoi cung (sau resolver + _merge_ten_goi + DecisionEngine)
+# khong duoc con line nao khac X. Resolver tu doc "line CA01" / "line rotor" tu cau nen co the van loc mot line.
+import asyncio  # noqa: E402
+import logging  # noqa: E402
+
+from app.intent.llm_intent_parser import LLMIntentParser  # noqa: E402
+from app.planner import scope_filters as _sf  # noqa: E402
+from app.planner.decision_engine import DecisionEngine  # noqa: E402
+from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+
+_kfc = _sf.known_factory_codes
+_sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
+logging.disable(logging.CRITICAL)
+try:
+    _ip = LLMIntentParser(enable_llm=False)
+    for q, fac in [("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "TMS"),
+                   ("so sánh sản lượng line CA01 và line motor tháng 8/2026", "TMS"),
+                   ("so sánh sản lượng line CA01 và line rotor a tháng 8/2026", "TMS"),
+                   ("so sánh sản lượng line ass b và line arm c tháng 8/2026", "DJVN"),
+                   ("so sánh sản lượng máy STA01-010 và máy magnet bonding số 16 tháng 8/2026", "TMS"),
+                   ("sản lượng line rotor a, máy STA01-010 và máy magnet bonding số 16 tháng 8/2026", "TMS")]:
+        r = tim(q, fac)
+        req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)),
+               "context": {"factoryCode": fac}}
+        if r["filters"]:
+            req["_ten_goi"] = dict(r["filters"])
+        sp = SemanticResolver().resolve(req)
+        Planner._merge_ten_goi(sp, req)
+        fl = DecisionEngine().decide(sp).get("filters") or {}
+        notes = [g[0] for g in r.get("ghi_chu") or []]
+        m = re.search(r"số là toàn (nhà máy \S+|line (\S+?)),", " ".join(notes))
+        if not m:
+            check("'%s' co ghi chu pham vi (%s)" % (q, notes), False)
+            continue
+        line_note = m.group(2)
+        lines_plan = {str(fl.get(k)) for k in ("lineCode", "lineName") if fl.get(k)} | set(fl.get("lineCodes") or [])
+        want = {line_note} if line_note else set()
+        check("'%s': ghi chu '%s' khop bo loc that %s" % (q, m.group(0), lines_plan), lines_plan <= want)
+finally:
+    _sf.known_factory_codes = _kfc
+    logging.disable(logging.NOTSET)
+# ban tieng Anh: so nhieu dung chinh ta
+for q in ("so sánh công đoạn shaft và công đoạn base", "so sánh ncc balakan và ncc moretto"):
+    en = " ".join(g[1] for g in tim(q, "TMS").get("ghi_chu") or [])
+    check("ghi chu tieng Anh khong sai chinh ta so nhieu ('%s')" % en, en and "processs" not in en, known=True)
+check("ghi chu cau dai khong bat nham tu thuong ('database')",
+      not tim("x " * 260 + " database", "TMS").get("ghi_chu"), known=True)
+check("cau ngan khong co khoa ghi_chu", "ghi_chu" not in tim("line rotor a", "TMS"))
+
 print("%d/%d ca dung" % (cases - fails - len(KNOWN), cases))
 if KNOWN:
     print("BIET %d (khong tinh HONG)" % len(KNOWN))
