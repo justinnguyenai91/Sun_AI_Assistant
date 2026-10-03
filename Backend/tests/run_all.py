@@ -136,6 +136,8 @@ UNIT = [
      ["tests/test_build_core_stock_period.py"], "docker"),
     ("B09c2a — kiểm thử độc lập (2 mã sống / mã lạ / hoa-thường / kỳ đầu qua năm 31/12–01/01 / kỳ trùng tháng / sun_reader)",
      ["tests/test_b09c2a_tester.py"], "docker"),
+    ("B09c2b2 — kiểm thử độc lập (mã danh mục qua material_id: rỗng/NULL/2 mã sống/hoa-thường/nhà máy khác; line, gia công giữ chuỗi raw; đột biến core_70)",
+     ["tests/test_build_core_stock_dm_b09c2b2_tester.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
