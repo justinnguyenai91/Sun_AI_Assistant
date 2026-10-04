@@ -357,6 +357,9 @@ UNIT = [
     ("Tên gọi đã duyệt — kiểm thử độc lập (B07b)", ["tests/test_ten_goi_map_tester.py"], ""),
     # <2 s, Python thuan (httpx.post gia, snapshots MES neu co; khong Sun / Groq / MES that)
     ("Eval hội thoại nhiều lượt — khung chuỗi, session, chấm chuỗi, 599/429 (B53a)", ["tests/test_b53a_hoithoai.py"], ""),
+    # ~40 s, container tam sun_test_<ngau nhien> (core.* seed tay, khong dung mes_core); khong Groq / MES
+    ("Hỏi sâu — nghi phạm, chấm điểm nền 28 ngày, lịch/nhân lực, walk chặn nút (B11a)", ["tests/test_hoi_sau.py"],
+     "docker"),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
