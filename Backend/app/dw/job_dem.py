@@ -407,7 +407,39 @@ def _kg_quality(text: str):
         q = json.loads(hit)
     except ValueError:
         return None
-    return q if isinstance(q, dict) else None
+    # Sai dang ma van luu vao jsonl thi moi bao cao cac dem sau deu nem loi -> chan ngay tu luc doc
+    return q if _kg_shape_ok(q) else None
+
+
+def _kg_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _kg_pair(v) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) >= 2 and _kg_num(v[0]) and _kg_num(v[1])
+
+
+def _kg_shape_ok(q) -> bool:
+    """Dung dang ma _kg_tot / _kg_quality_lines doc: nut{fac:{loai:so}}, canh/mo_coi{fac:{k:[so, so]}},
+    bom{fac:[so, so]}, trung_tam[[...]]. Thieu khoa = rong (ban cu chua in du); co khoa ma sai kieu = hong."""
+    if not isinstance(q, dict):
+        return False
+    for key, leaf in (("nut", _kg_num), ("canh", _kg_pair), ("mo_coi", _kg_pair)):
+        v = q.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, dict):
+            return False
+        for per in v.values():
+            if not isinstance(per, dict) or not all(leaf(x) for x in per.values()):
+                return False
+    bom = q.get("bom")
+    if bom is not None and (not isinstance(bom, dict) or not all(_kg_pair(x) for x in bom.values())):
+        return False
+    tt = q.get("trung_tam")
+    if tt is not None and (not isinstance(tt, list) or not all(isinstance(r, (list, tuple)) for r in tt)):
+        return False
+    return True
 
 
 def run_step(cmd: list, env: dict, log_path: str, lock: str, token, timeout=None) -> tuple:
@@ -623,10 +655,14 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
             # B42: doc lai doan log cua buoc (run_step chi tra dong KET QUA/KIEM) de lay dong KG_QUALITY
             with open(log_path, "rb") as f:
                 f.seek(pos)
-                q = _kg_quality(f.read().decode("utf-8", errors="replace"))
+                seg = f.read().decode("utf-8", errors="replace")
+            q = _kg_quality(seg)
             if q is not None:
                 rec["kg_quality"] = q
                 kg_warn = kg_quality_warn(q, _prev_kg_quality(log_dir, run_id))
+            elif KG_QUALITY_TAG in seg:
+                # co in dong so do ma JSON hong / sai dang: bao ro, khong im lang coi nhu "khong co so do"
+                kg_warn = ["dong %s hong hoac sai dang — khong luu so do dem nay (xem log)" % KG_QUALITY_TAG]
         if st.module == "load_raw" and not st.args:
             rec.update(_load_info(dest, start))
         if st.module == "drive_fetch":
@@ -827,7 +863,7 @@ def _prev_kg_quality(log_dir: str, run_id: str):
     for name in names:
         for r in _read_jsonl(os.path.join(log_dir, name)):
             rid = str(r.get("run") or "")
-            if isinstance(r.get("kg_quality"), dict) and rid < str(run_id) and (best is None or rid > best[0]):
+            if _kg_shape_ok(r.get("kg_quality")) and rid < str(run_id) and (best is None or rid > best[0]):
                 best = (rid, r["kg_quality"])
     return best[1] if best else None
 
@@ -848,9 +884,20 @@ def _kg_tot(q: dict) -> dict:
     return out
 
 
+# Loi co the gap khi so do sai dang (jsonl cu, ban build_sun_core khac) — bat de job/bao cao khong chet
+_KG_ERR = (TypeError, ValueError, AttributeError, IndexError, KeyError)
+
+
 def kg_quality_warn(cur: dict, prev) -> list:
     """Canh bao khi graph dem nay xau hon dem truoc qua nguong (KG_Q_COUNT_DROP_WARN / KG_Q_PCT_WARN). Khong co dem
-    truoc -> khong canh bao (chua co moc so)."""
+    truoc -> khong canh bao (chua co moc so). So do sai dang -> mot dong canh bao noi ro, khong nem."""
+    try:
+        return _kg_quality_warn(cur, prev)
+    except _KG_ERR as e:
+        return ["so do KG_QUALITY sai dang, khong so sanh duoc voi dem truoc (%s: %s)" % (type(e).__name__, e)]
+
+
+def _kg_quality_warn(cur: dict, prev) -> list:
     if not isinstance(prev, dict):
         return []
     a, b = _kg_tot(cur), _kg_tot(prev)
@@ -866,7 +913,8 @@ def kg_quality_warn(cur: dict, prev) -> list:
         # (chi so, ten, +1 = tang la xau)
         for k, what, sign in ((2, "% nut mo coi", 1), (3, "% canh co ngay", -1), (4, "% vat tu trong bom_con", -1)):
             x, y = a[fac][k], b[fac][k]
-            if x is not None and y is not None and sign * (x - y) > KG_Q_PCT_WARN:
+            # round: tang dung 2 diem tren float ra 2,0000000000000004 — khong duoc tinh la vuot nguong
+            if x is not None and y is not None and round(sign * (x - y), 6) > KG_Q_PCT_WARN:
                 out.append("%s %s %.1f -> %.1f (xau hon > %.0f diem)" % (fac, what, y, x, KG_Q_PCT_WARN))
     return out
 
@@ -889,7 +937,17 @@ def _delta(x, y, pct=False) -> str:
 
 
 def _kg_quality_lines(q: dict, prev) -> list:
-    """Muc "Chat luong graph" cua mot lan chay; so trong ngoac la thay doi so voi lan chay truoc co so do."""
+    """Muc "Chat luong graph" cua mot lan chay; so trong ngoac la thay doi so voi lan chay truoc co so do. So do sai
+    dang -> ghi ro trong bao cao thay vi lam hong ca bao-cao.md."""
+    try:
+        return _kg_quality_lines_raw(q, prev)
+    except _KG_ERR as e:
+        return ["### Chất lượng graph (`build_sun_core --check`)", "",
+                "- **CANH BAO graph**: số đo `%s` sai dạng, không dựng được bảng (%s: %s) — xem log." % (
+                    KG_QUALITY_TAG, type(e).__name__, e), ""]
+
+
+def _kg_quality_lines_raw(q: dict, prev) -> list:
     a, b = _kg_tot(q), _kg_tot(prev) if isinstance(prev, dict) else {}
     facs = sorted(a)
     lines = ["### Chất lượng graph (`build_sun_core --check`)", "",
