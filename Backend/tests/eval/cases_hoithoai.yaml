@@ -1,0 +1,577 @@
+# LOP H — HOI THOAI NHIEU LUOT (B53a). Moi chuoi chay voi CUNG mot session_id: luot 2-4 chi dung khi Sun nho
+# ngu canh luot truoc ("the con thang 7?", "line nao?", "tai sao?").
+#
+# Chay:  python record_and_eval.py --mode replay --cases cases_hoithoai.yaml
+#        python run_eval.py --cases cases_hoithoai.yaml --only H03      (mot chuoi)
+#
+# Chi dung ky DA DONG SO co ban ghi MES trong snapshots/: TMS thang 6/7/8/2026 (san xuat / dung may co ban ghi
+# rieng thang 8 va gop 07-01..08-31, KHONG co rieng thang 7), DJVN thang 7/2026. Luot hoi ky khong co ban ghi
+# -> MES phat lai tra 599 -> bao cao dem rieng "thieu ban ghi", khong tinh la Sun sai.
+# Dap an so: expected.compute (tinh doc lap tu du lieu tho). Mot so luot kiem ten line / may bang
+# text_contains_any: gia tri do tinh tu snapshot (ghi o chu thich canh do), khong phai doan.
+#
+# Lo con lai (chua do duoc): "ca truoc", "lenh nay" (chua co ban ghi theo ca / theo lenh); so loi theo
+# trieu chung / theo line (expected.defect_by_* tra rong tren ban ghi hien tai: ma trieu chung nam o
+# processDefect.defectSymptomDetail, ham chua doc duong nay) -> chuoi loi chi kiem hanh vi + so san luong.
+#
+# Khoa luot: question, context_extra (tron vao context nhu FE gui, vd ten_goi), expect (Checker nhu lop A/C).
+# numbers.factory: dap an theo nha may khac nha may cua chuoi (chuoi doi nha may giua chung).
+
+meta:
+  factory: TMS
+
+chains:
+  # ------------------------------------------------------------ di sau
+  - id: H01
+    topic: "san luong di sau nha may -> line -> model -> line thap nhat (TMS T8)"
+    turns:
+      - question: "tổng sản lượng kế hoạch và thực tế tháng 8/2026 của TMS"
+        expect:
+          entity: production
+          factory: TMS
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {plan: totalPlanQty, actual: totalActualQty}
+            tolerance: 1
+      - question: "chia theo line thì sao?"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "còn theo model?"
+        expect:
+          entity: production
+          group_by_contains: [model]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 2
+      - question: "line nào đạt kế hoạch thấp nhất?"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          # snapshot: CA01 82,24% (MO01 83,41%) — thap nhat trong 5 line
+          text_contains_any: ["CA01"]
+          language: vi
+
+  - id: H02
+    topic: "\"the con rieng thang 8?\" sau bang T7+T8 theo line, roi ty le dat va tong"
+    turns:
+      - question: "sản lượng tháng 7 và tháng 8/2026 theo line"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {plan: totalPlanQty, actual: totalActualQty}
+            tolerance: 1
+      - question: "thế còn riêng tháng 8?"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {actual: totalActualQty}
+      - question: "tỷ lệ đạt kế hoạch từng line?"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {achievement_pct: plan_attainment_percent}
+            tolerance: 0.2
+      - question: "cộng cả nhà máy là bao nhiêu?"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {actual: totalActualQty}
+            tolerance: 1
+
+  - id: H03
+    topic: "so T7/T8 -> giam bao nhieu? -> line nao? -> tai sao?"
+    turns:
+      - question: "so sánh tổng sản lượng tháng 7 và tháng 8/2026"
+        expect:
+          entity: production
+          group_by_contains: [month]
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          # snapshot: T7 thuc te 93.986, T8 50.153 -> giam 43.833
+          numbers:
+            fn: prod_by_month
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: month
+            map: {plan: totalPlanQty, actual: totalActualQty}
+            tolerance: 1
+      - question: "giảm bao nhiêu?"
+        expect:
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          text_contains_any: ["giảm", "chênh", "ít hơn"]
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {actual: totalActualQty}
+            tolerance: 1
+      - question: "line nào giảm nhiều nhất?"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {actual: totalActualQty}
+            tolerance: 1
+      - question: "tại sao?"
+        expect:
+          text_not_contains: ["[tên", "[ngày", "$$", "\\text{"]
+          language: vi
+
+  # ------------------------------------------------------------ dung may
+  - id: H04
+    topic: "dung may T8 theo may -> may nao nhieu nhat -> theo line -> so lan dung"
+    turns:
+      - question: "thời gian dừng máy tháng 8/2026 theo máy"
+        expect:
+          entity: loss_time
+          group_by_contains: [equipment]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 3
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "máy nào dừng nhiều nhất?"
+        expect:
+          entity: loss_time
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          # snapshot: TMS-024-0001 67.168 phut
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 1
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "theo line thì sao?"
+        expect:
+          entity: loss_time
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 1
+      - question: "mỗi máy dừng bao nhiêu lần?"
+        expect:
+          entity: loss_time
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 5
+            map: {minutes: loss_minutes, count: loss_count}
+            tolerance: 1
+
+  - id: H10
+    topic: "dung may T7+T8 -> may nhieu nhat -> so lan -> tai sao"
+    turns:
+      - question: "thời gian dừng máy tháng 7 và tháng 8/2026 theo máy"
+        expect:
+          entity: loss_time
+          group_by_contains: [equipment]
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 3
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "máy nào nhiều nhất?"
+        expect:
+          entity: loss_time
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          # snapshot: TMS-022-0001 110.472 phut
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 1
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "máy đó dừng bao nhiêu lần?"
+        expect:
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          # snapshot: TMS-022-0001 dung 12 lan
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 1
+            map: {minutes: loss_minutes, count: loss_count}
+            tolerance: 1
+      - question: "tại sao máy đó dừng nhiều vậy?"
+        expect:
+          text_not_contains: ["[tên", "[ngày", "$$", "\\text{"]
+          language: vi
+
+  # ------------------------------------------------------------ ten goi mo ho
+  - id: H05
+    topic: "ten goi mo ho STA01-040 -> hoi lai -> chon ma (context ten_goi) -> doi chu de san luong"
+    turns:
+      - question: "thời gian dừng máy STA01-040 tháng 8/2026"
+        expect:
+          factory: TMS
+          behavior: clarify
+          hoi_ten_goi: ["TMS-020-0001", "TMS-021-0001"]
+      # FE bam nut: gui lai CUNG cau kem context.ten_goi = danh sach ma da chon (app.py doc context.get("ten_goi"))
+      - question: "thời gian dừng máy STA01-040 tháng 8/2026"
+        context_extra: {ten_goi: ["TMS-020-0001"]}
+        expect:
+          entity: loss_time
+          factory: TMS
+          bo_loc: {equipmentCode: "TMS-020-0001"}
+          period: {from: "2026-08-01", to: "2026-08-31"}
+      - question: "sản lượng tháng 8/2026 theo line"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          # bo loc may cua luot truoc KHONG duoc dinh sang cau san luong
+          bo_loc: {equipmentCode: null}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "line nào thấp nhất so với kế hoạch?"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          # snapshot: CA01 82,24%
+          text_contains_any: ["CA01"]
+
+  # ------------------------------------------------------------ DJVN
+  - id: H06
+    factory: DJVN
+    topic: "DJVN T7: tong -> theo line -> line thap nhat -> dung may thang do"
+    turns:
+      - question: "tổng sản lượng tháng 7/2026 của DJVN"
+        expect:
+          entity: production
+          factory: DJVN
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: null
+            map: {plan: totalPlanQty, actual: totalActualQty}
+            tolerance: 1
+      - question: "theo line?"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: lineCode
+            top: 5
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "line nào đạt kế hoạch thấp nhất?"
+        expect:
+          entity: production
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          # snapshot: PR01 28,42% (MAG1 31,98%)
+          text_contains_any: ["PR01"]
+      - question: "thời gian dừng máy tháng đó theo máy"
+        expect:
+          entity: loss_time
+          factory: DJVN
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: equipment
+            map: {minutes: loss_minutes}
+            tolerance: 1
+
+  - id: H14
+    factory: DJVN
+    topic: "DJVN T7: dung may -> may nhieu nhat -> san luong thang do -> tai sao"
+    turns:
+      - question: "thời gian dừng máy tháng 7/2026 theo máy"
+        expect:
+          entity: loss_time
+          factory: DJVN
+          group_by_contains: [equipment]
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: equipment
+            map: {minutes: loss_minutes, count: loss_count}
+            tolerance: 1
+      - question: "máy nào dừng lâu nhất?"
+        expect:
+          entity: loss_time
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          # snapshot: 0605GB03-085-0001 114.100 phut
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: equipment
+            top: 1
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "sản lượng tháng đó theo line"
+        expect:
+          entity: production
+          factory: DJVN
+          group_by_contains: [line]
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: lineCode
+            top: 5
+            map: {actual: totalActualQty}
+      - question: "tại sao đạt kế hoạch thấp vậy?"
+        expect:
+          text_not_contains: ["[tên", "[ngày", "$$", "\\text{"]
+          language: vi
+
+  - id: H07
+    topic: "doi sang DJVN giua chung: TMS T8 theo line -> ty le dat -> con DJVN T7? -> theo model"
+    turns:
+      - question: "sản lượng tháng 8/2026 theo line"
+        expect:
+          entity: production
+          factory: TMS
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {actual: totalActualQty}
+      - question: "tỷ lệ đạt kế hoạch từng line thì sao?"
+        expect:
+          entity: production
+          factory: TMS
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {achievement_pct: plan_attainment_percent}
+            tolerance: 0.2
+      # context gui Sun van la TMS (nha may cua chuoi): Sun phai theo nha may nguoi dung go trong cau
+      - question: "còn DJVN tháng 7/2026 thì sao?"
+        expect:
+          entity: production
+          factory: DJVN
+          group_by_contains: [line]
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          numbers:
+            factory: DJVN
+            fn: prod_by_line
+            args: {d_from: "2026-07-01", d_to: "2026-07-31"}
+            key_col: lineCode
+            top: 5
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "theo model thì sao?"
+        expect:
+          entity: production
+          factory: DJVN
+          group_by_contains: [model]
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          min_rows: 2
+
+  # ------------------------------------------------------------ tieng Anh
+  - id: H08
+    locale: en
+    topic: "tieng Anh: production by line T8 -> attainment -> lowest line -> why"
+    turns:
+      - question: "production by line in August 2026"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          language: en
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "what about plan attainment per line?"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          language: en
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {achievement_pct: plan_attainment_percent}
+            tolerance: 0.2
+      - question: "which line had the lowest attainment?"
+        expect:
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          language: en
+          # snapshot: CA01 82.24%
+          text_contains_any: ["CA01"]
+      - question: "why?"
+        expect:
+          language: en
+          text_not_contains: ["[line", "[date", "$$", "\\text{"]
+
+  # ------------------------------------------------------------ nhay chu de
+  - id: H09
+    topic: "nhay chu de trong mot phien: IQC T6 -> bao tri T7 -> nhap kho T8 -> san luong T8 (ngu canh khong dinh)"
+    turns:
+      - question: "kết quả kiểm tra IQC tháng 6/2026"
+        expect:
+          entity: inspection
+          period: {from: "2026-06-01", to: "2026-06-30"}
+          min_rows: 1
+      - question: "tỷ lệ bảo trì đúng hạn tháng 7/2026"
+        expect:
+          entity: maintenance
+          period: {from: "2026-07-01", to: "2026-07-31"}
+          min_rows: 1
+      - question: "nhập kho tháng 8/2026"
+        expect:
+          entity: goods_receipt
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 1
+      - question: "tổng sản lượng kế hoạch và thực tế tháng 8/2026"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {plan: totalPlanQty, actual: totalActualQty}
+            tolerance: 1
+
+  # ------------------------------------------------------------ loi
+  - id: H11
+    topic: "top loi T8 -> line nao? -> ty le loi -> doi chieu san luong theo line"
+    turns:
+      - question: "top 5 lỗi nhiều nhất tháng 8/2026"
+        expect:
+          entity: defect
+          group_by_contains: [symptom]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 3
+      - question: "line nào bị lỗi nhiều nhất?"
+        expect:
+          entity: defect
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 1
+      - question: "tỷ lệ lỗi theo line thì sao?"
+        expect:
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 2
+      - question: "cho xem sản lượng tháng 8/2026 theo line để đối chiếu"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {plan: totalPlanQty, actual: totalActualQty}
+
+  # ------------------------------------------------------------ OEE
+  - id: H12
+    topic: "OEE T8 theo line -> line thap nhat -> dung may thang do -> san luong thang do"
+    turns:
+      - question: "OEE theo line tháng 8/2026"
+        expect:
+          entity: oee
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 2
+          required_columns: [oa_pct, op_pct, oq_pct, oee_pct]
+      - question: "line nào thấp nhất?"
+        expect:
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          min_rows: 1
+      - question: "thời gian dừng máy tháng đó theo máy"
+        expect:
+          entity: loss_time
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: loss_by_machine
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: equipment
+            top: 3
+            map: {minutes: loss_minutes}
+            tolerance: 1
+      - question: "sản lượng tháng đó theo line"
+        expect:
+          entity: production
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {actual: totalActualQty}
+
+  # ------------------------------------------------------------ thieu moc thoi gian
+  - id: H13
+    topic: "thieu moc thoi gian -> hoi lai -> tra loi 'thang 8/2026' -> mo rong T7+T8 -> rieng line MO01"
+    turns:
+      - question: "sản lượng theo line"
+        expect:
+          behavior: clarify
+      - question: "tháng 8/2026"
+        expect:
+          entity: production
+          group_by_contains: [line]
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            key_col: lineCode
+            map: {plan: totalPlanQty, actual: totalActualQty}
+      - question: "thế còn tháng 7 và tháng 8/2026 gộp lại?"
+        expect:
+          entity: production
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          numbers:
+            fn: prod_total
+            args: {d_from: "2026-07-01", d_to: "2026-08-31"}
+            key_col: null
+            map: {actual: totalActualQty}
+            tolerance: 1
+      - question: "riêng line MO01 thì sao?"
+        expect:
+          entity: production
+          period: {from: "2026-07-01", to: "2026-08-31"}
+          bo_loc: {lineCode: "MO01"}

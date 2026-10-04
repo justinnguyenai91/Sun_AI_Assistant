@@ -350,6 +350,8 @@ UNIT = [
     ("Tên gọi đã duyệt -> mã, hỏi lại khi mơ hồ (B07b)", ["tests/test_ten_goi_map.py"], ""),
     # <1 s, Python thuan (YAML + CSV that, mkdtemp; khong DB / LLM)
     ("Tên gọi đã duyệt — kiểm thử độc lập (B07b)", ["tests/test_ten_goi_map_tester.py"], ""),
+    # <2 s, Python thuan (httpx.post gia, snapshots MES neu co; khong Sun / Groq / MES that)
+    ("Eval hội thoại nhiều lượt — khung chuỗi, session, chấm chuỗi, 599/429 (B53a)", ["tests/test_b53a_hoithoai.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
@@ -408,6 +410,7 @@ def _limited(argv: list, mem_bytes) -> list:
 EVAL = [
     ("Eval A — số liệu kỳ cũ", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_a.yaml"]),
     ("Eval C — ranh giới", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_c.yaml"]),
+    ("Eval hội thoại", ["record_and_eval.py", "--mode", "replay", "--cases", "cases_hoithoai.yaml"]),
 ]
 LEGACY = [
     ("Hội thoại (22)", ["tests/run_chat_tests.py", "--cases", "tests/chat_test_cases_conversational.yaml"]),

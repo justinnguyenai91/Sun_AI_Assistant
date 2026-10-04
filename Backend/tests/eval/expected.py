@@ -142,6 +142,22 @@ def prod_by_model(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, f
     return out
 
 
+def prod_by_month(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """Ke hoach / thuc te / loi theo thang 'YYYY-MM' (B53a: chuoi "so T7/T8 -> giam bao nhieu?").
+    Thang lay tu planDate cua lenh, khong tu tham so goi: mot lan goi 07-01..08-31 phai tach dung hai thang.
+    Chenh lech giua hai thang = hieu hai dong nay -> kiem duoc ca so "giam bao nhieu" ma khong can cot rieng."""
+    out: Dict[str, Dict[str, float]] = {}
+    for r in _po_rows(factory, d_from, d_to):
+        k = str(r.get("planDate") or "")[:7]
+        if len(k) != 7:
+            continue
+        g = out.setdefault(k, {"plan": 0.0, "actual": 0.0, "defect": 0.0})
+        g["plan"] += _f(r.get("planQty"))
+        g["actual"] += _f(r.get("actualQty"))
+        g["defect"] += _f(r.get("defectQty"))
+    return out
+
+
 def prod_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
     t = {"plan": 0.0, "actual": 0.0, "defect": 0.0}
     for g in prod_by_line(factory, d_from, d_to).values():
@@ -245,6 +261,7 @@ def pm_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]
 CALCULATORS = {
     "prod_by_line": prod_by_line,
     "prod_by_model": prod_by_model,
+    "prod_by_month": prod_by_month,
     "prod_total": prod_total,
     "defect_by_symptom": defect_by_symptom,
     "defect_by_line": defect_by_line,
