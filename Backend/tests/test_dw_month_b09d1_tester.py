@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B09d1 — ca kiem thu doc lap (tester): co tinh lam hong luat thang lich da dong / doc loi tu kho.
 
-Dung lai bo gia cua tests/test_dw_month_b09d1.py (MES gia, kho gia, enrich gia). Khong goi Groq / MES / sun_dw.
+Dung lai bo gia cua tests/test_dw_month_b09d1.py (MES gia, kho gia, enrich gia). Khong goi Groq / MES / sun_dw. Ca PG-ten (vong 2) dung container Postgres tam sun_test_*.
 Chay:  python tests/test_dw_month_b09d1_tester.py   (tu thu muc Backend).
 """
 import asyncio
@@ -194,6 +194,99 @@ def case_symptom_name():
           "state" in sub.lower())
 
 
+def case_name_sql_pg():
+    # Vong 2 (N1 da sua): chay THAT SQL_DEFECT_RANGE / SQL_STOCK_PERIOD tren Postgres tam (container sun_test_*,
+    # khong dung sun_dw). Danh muc lap ma co tinh lam kho: RUNNING+DELETED, nhieu RUNNING khac ten, chi DELETED,
+    # ten NULL, state NULL / HIDDEN, ma chi co o nha may khac. Ten phai chon dung; so (qty / 10 cot ton) khong doi
+    # va khong nhan doi dong khi danh muc lap ma.
+    import secrets
+    import _fact_base as fb
+    if not fb.docker_ok():
+        print("BO QUA PG-ten: khong co docker / image %s" % fb.IMAGE)
+        return
+    cname = "sun_test_b09d1n_" + secrets.token_hex(4)
+    try:
+        r = fb.sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw",
+                   "-e", "POSTGRES_PASSWORD=" + secrets.token_hex(12), "-e", "POSTGRES_DB=sun_dw", fb.IMAGE])
+        if r.returncode != 0 or not fb.wait_container(cname):
+            check("PG-ten: container tam khong san sang %s" % r.stderr.strip(), False)
+            return
+        num = dw_reader.STOCK_PERIOD_NUM
+        ddl = [
+            "CREATE SCHEMA core",
+            "CREATE TABLE core.dim_defect_symptom (factory text, symptom_id bigint, symptom_code varchar, "
+            "symptom_name varchar, state varchar)",
+            "CREATE TABLE core.facts_daily_defect (factory text, date date, level text, input_type text, "
+            "line_code varchar, model_code varchar, symptom_code varchar, qty numeric)",
+            "CREATE TABLE core.dim_material (factory text, material_id bigint, material_code varchar, "
+            "material_name varchar, state varchar)",
+            "CREATE TABLE core.fact_stock_period (factory text, month varchar, end_utc timestamp, material_code varchar, "
+            + ", ".join("%s numeric" % c for c in num) + ", start_known boolean)",
+        ]
+        dim = [  # (ma, id, ten, state) — FAC01
+            ("S1", 5, "A chay", "RUNNING"), ("S1", 9, "Z da xoa", "DELETED"),        # DELETED id lon hon + max chu cai
+            ("S2", 3, "Z cu", "RUNNING"), ("S2", 7, "A moi", "RUNNING"),              # nhieu RUNNING -> id moi nhat
+            ("S3", 2, "D hai", "DELETED"), ("S3", 4, "D bon", "DELETED"),             # chi DELETED -> id moi nhat
+            ("S4", 10, None, "RUNNING"), ("S4", 1, "Ten xoa", "DELETED"),            # ten NULL bi bo -> lui ve DELETED
+            ("S5", 3, "Khong state", None), ("S5", 8, "Xoa", "DELETED"),             # state NULL = khong DELETED
+            ("S6", 2, "Chay", "RUNNING"), ("S6", 6, "An", "HIDDEN"),                 # HIDDEN moi hon RUNNING
+            ("S8", 1, None, "RUNNING"),                                              # chi ten NULL -> NULL, van giu so
+            ("S9", 1, "Cung ten", "RUNNING"), ("S9", 2, "Cung ten", "RUNNING"), ("S9", 3, "Cung ten", "DELETED"),
+        ]
+        want = {"S1": "A chay", "S2": "A moi", "S3": "D bon", "S4": "Ten xoa", "S5": "Khong state", "S6": "An",
+                "S7": None, "S8": None, "S9": "Cung ten"}
+
+        def lit(v):
+            return "NULL" if v is None else "'%s'" % str(v).replace("'", "''")
+
+        ins = []
+        for code, i, nm, st in dim:
+            ins.append("INSERT INTO core.dim_defect_symptom VALUES ('FAC01', %d, %s, %s, %s)" % (i, lit(code), lit(nm), lit(st)))
+            ins.append("INSERT INTO core.dim_material VALUES ('FAC01', %d, %s, %s, %s)" % (i, lit(code), lit(nm), lit(st)))
+        # S7: chi co ten o DJVN1 -> FAC01 ra NULL (loc nha may truoc khi noi); DJVN1 S1 ten RUNNING khac khong lan sang
+        for t, c in (("dim_defect_symptom", "symptom"), ("dim_material", "material")):
+            ins.append("INSERT INTO core.%s VALUES ('DJVN1', 99, 'S7', 'Ten DJVN', 'RUNNING')" % t)
+            ins.append("INSERT INTO core.%s VALUES ('DJVN1', 98, 'S1', 'S1 cua DJVN', 'RUNNING')" % t)
+        codes = sorted(want)
+        for k, code in enumerate(codes, 1):
+            ins.append("INSERT INTO core.facts_daily_defect VALUES ('FAC01', '2026-12-31', 'product', 'MANUAL', 'L1', "
+                       "'M1', '%s', %d)" % (code, k))
+            ins.append("INSERT INTO core.facts_daily_defect VALUES ('FAC01', '2027-01-01', 'product', 'MANUAL', 'L1', "
+                       "'M1', '%s', 1000)" % code)  # ngoai khoang (ranh 31/12-01/01)
+            ins.append("INSERT INTO core.fact_stock_period VALUES ('FAC01', '2026-12', '2026-12-31 17:00', '%s', %s, true)"
+                       % (code, ", ".join(str(k * 10 + j) for j in range(len(num)))))
+            ins.append("INSERT INTO core.fact_stock_period VALUES ('FAC01', '2026-12', '2026-12-15 17:00', '%s', %s, true)"
+                       % (code, ", ".join("777" for _ in num)))  # ky som hon cung thang -> bo
+        q_def = ("PREPARE qd(text, date, date) AS " + dw_reader.SQL_DEFECT_RANGE + ";\n"
+                 "EXECUTE qd('FAC01', '2026-12-01', '2026-12-31');\n")
+        q_stk = ("PREPARE qs(text, text) AS " + dw_reader.SQL_STOCK_PERIOD + ";\n"
+                 "EXECUTE qs('FAC01', '2026-12');\n")
+        sql = ";\n".join(ddl + ins) + ";\n\\echo ==D\n" + q_def + "\\echo ==S\n" + q_stk
+        r = fb.sh(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d", "sun_dw", "-XAtq", "-F", "\t",
+                   "-v", "ON_ERROR_STOP=1"], input=sql, stdin=None)
+        check("PG-ten: SQL chay duoc tren Postgres %s" % r.stderr.strip()[:300], r.returncode == 0)
+        if r.returncode != 0:
+            return
+        out = r.stdout.split("==S\n")
+        drows = [x.split("\t") for x in out[0].split("==D\n")[1].splitlines() if x]
+        srows = [x.split("\t") for x in out[1].splitlines() if x]
+        dname = {x[3]: (x[4] or None) for x in drows}
+        sname = {x[0]: (x[1] or None) for x in srows}
+        for code in codes:
+            check("PG-ten loi %s -> %r (duoc %r)" % (code, want[code], dname.get(code, "<mat dong>")),
+                  dname.get(code, "<mat dong>") == want[code])
+            check("PG-ten ton %s -> %r (duoc %r)" % (code, want[code], sname.get(code, "<mat dong>")),
+                  sname.get(code, "<mat dong>") == want[code])
+        check("PG-so loi: moi ma 1 dong, qty dung, khong lay 01/01 %r" % drows,
+              len(drows) == len(codes) and all(float(x[5]) == codes.index(x[3]) + 1 for x in drows))
+        check("PG-so ton: moi ma 1 dong, 10 cot dung, chi ky muon nhat (khong nhan doi khi lap ma) %r" % srows[:3],
+              len(srows) == len(codes) and all(
+                  [float(v) for v in x[2:2 + len(num)]] == [(codes.index(x[0]) + 1) * 10 + j for j in range(len(num))]
+                  and x[-1] == "t" for x in srows))
+    finally:
+        fb.sh(["docker", "rm", "-f", "-v", cname])
+
+
 def case_permission_note():
     # Quyen: lan kiem token goi /stock-closing-report (ScreenId PP05010103). Nguoi co quyen ton nhung KHONG co quyen
     # man hinh loi van nhan so loi tu kho. Ghi lai hanh vi hien tai (khong tinh SAI) — xem CAN HOI trong bao cao.
@@ -212,6 +305,7 @@ def main():
         case_adapter()
         case_planner_scope()
         case_symptom_name()
+        case_name_sql_pg()
         case_permission_note()
     finally:
         mes_gateway.request = B.REAL["request"]
