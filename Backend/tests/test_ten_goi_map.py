@@ -427,6 +427,47 @@ check("ten trong 500 ky tu dau -> van khop", r["filters"] == {"lineCode": "RA01"
 r = tim("công đoạn " + "x " * 30 + "SHAFT", "TMS")
 check("tu loai o xa (ngoai cua so) khong chon loai", len(r["mo_ho"]) == 2)
 
+# ------------------------------------------------------------------ 10d. reviewer: loc dong THAT, so nguyen ma
+r = tim("sản lượng ROTOR BELL tháng 8/2026 TMS", "TMS")
+check("ROTOR BELL -> modelCode 10101-R01", r["filters"] == {"modelCode": "10101-R01"})
+rs = [{"model": "10101-R01", "qty": 1}, {"model": "10101-R01-BTP", "qty": 2}, {"modelCode": "10101-R01", "qty": 4}]
+out = apply_scope_filters([dict(x) for x in rs], dict(r["filters"]))
+check("ROTOR BELL khong giu dong 10101-R01-BTP (%s)" % out, out == [rs[0], rs[2]])
+r = tim("tồn kho vật tư front flange 4407-C04-F-002 tháng 8/2026 DJVN", "DJVN")
+check("front flange go ma 4407-C04-F-002 -> materialCode", r["filters"] == {"materialCode": "4407-C04-F-002"})
+rs = [{"material": "4407-C04-F-002", "qty": 1}, {"material": "4407-C04-F-002-P", "qty": 2},
+      {"material_code": "4407-c04-f-002 ", "qty": 3}]
+out = apply_scope_filters([dict(x) for x in rs], dict(r["filters"]))
+check("4407-C04-F-002 khong giu dong -P, van strip/upper (%s)" % out, out == [rs[0], rs[2]])
+out = apply_scope_filters([{"partner": "BALA"}, {"partner": "BALAX"}], {"partnerCode": "BALA"})
+check("NCC so nguyen ma", out == [{"partner": "BALA"}])
+out = apply_scope_filters([{"equipment": "TMS-013-0001"}, {"equipment": "TMS-013-00011"}],
+                          {"equipmentCode": "TMS-013-0001"})
+check("may so nguyen ma", out == [{"equipment": "TMS-013-0001"}])
+out = apply_scope_filters([{"lineCode": "CA01"}, {"lineCode": "CA012"}, {"lineCode": "MO01"}], {"lineCode": "CA01"})
+check("line giu luat tien to nhu cu", out == [{"lineCode": "CA01"}, {"lineCode": "CA012"}])
+out = apply_scope_filters([{"processCode": "1457"}, {"processCode": "14571"}, {"processCode": "1411"}],
+                          {"processCode": "1457"})
+check("cong doan giu luat tien to nhu cu", out == [{"processCode": "1457"}, {"processCode": "14571"}])
+
+# reviewer (b): nha may cua phien da vao context qua merge_context_with_request -> app.py khong doc phien lan nua
+import asyncio  # noqa: E402
+
+from app.planner.context_manager import ContextManager  # noqa: E402
+
+_cm = ContextManager()
+
+
+async def _saved(session_id):
+    return {"factory_code": "DJVN"}
+
+
+_cm.get_context = _saved
+req = asyncio.run(_cm.merge_context_with_request("s1", {"user_input": "line base", "context": {}}))
+check("phien DJVN -> context.factoryCode DJVN (%s)" % req.get("context"), req["context"].get("factoryCode") == "DJVN")
+req = asyncio.run(_cm.merge_context_with_request("s1", {"user_input": "x", "context": {"factoryCode": "TMS"}}))
+check("context gui TMS thang phien", req["context"]["factoryCode"] == "TMS")
+
 # ------------------------------------------------------------------ 11. khoi clarify ten_goi
 opts = tim("sản lượng main box tháng 8/2026 TMS", "TMS")["mo_ho"]
 resp = {"needs_name": True, "chat_text": "“main box” ứng với 5 mã khác nhau — bạn muốn xem mã nào?\n• ...",

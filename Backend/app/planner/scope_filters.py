@@ -133,6 +133,11 @@ _ROW_KEYS = {
     "modelCode": ("model", "modelCode", "model_code"),
 }
 
+# So NGUYEN ma (khong tien to): ma vat tu / model / NCC / may co bien the noi duoi — 10101-R01 vs 10101-R01-BTP,
+# 4407-C04-F-002 vs 4407-C04-F-002-P la hai ma that khac nhau; khop tien to se gop hai ma ma khong ai biet.
+# lineCode / processCode giu luat tien to nhu truoc.
+_EXACT_KEYS = {"materialCode", "partnerCode", "modelCode", "equipmentCode"}
+
 # Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang
 # ("san luong cong doan 1457" ma bang theo line = so toan nha may). lineCode khong o day: line da co luong rieng.
 _NOTE_KEYS = {
@@ -224,7 +229,7 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
                 # Row has no such dimension (e.g. grouped without line) -> cannot
                 # assert a mismatch; keep it only when nothing else filters it.
                 continue
-            if have != want and not have.startswith(want):
+            if have != want and (fk in _EXACT_KEYS or not have.startswith(want)):
                 ok = False
                 break
         if ok:

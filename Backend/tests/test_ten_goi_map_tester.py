@@ -361,9 +361,11 @@ _rx = 'r"[A-Z][A-Z0-9_]{1,15}(?!-)"'
 fn = src[src.index("def _first_factory_code"):src.index("def _keep_user_factory")]
 check("app._first_factory_code va resolver._find_factory cung regex", _rx in fn and _rx in rs_src)
 check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in re.findall" in fn)
-check("app.py ten goi: thu tu cau > context > phien",
+# reviewer B07b2 (b): bo lan doc phien thua — merge_context_with_request da dua factory_code cua phien vao
+# context.factoryCode (tests/test_ten_goi_map.py kiem). Kiem con: cau > context, va KHONG con doc phien rieng.
+check("app.py ten goi: thu tu cau > context (phien da gop vao context)",
       0 <= blk.find("_first_factory_code(user_input)") < blk.find('_mc.get("factoryCode")')
-      < blk.find("context_manager.get_context(session_id)"))
+      and blk.find("context_manager.get_context(session_id)") == -1)
 
 # ============================================================ 12. vong 4: ghi chu hai ten cung khoa phai DUNG voi bo loc that
 # Ghi chu noi "so la toan nha may/toan line X" -> bo loc cuoi cung (sau resolver + _merge_ten_goi + DecisionEngine)

@@ -804,8 +804,9 @@ class Planner:
 
     @staticmethod
     def _ten_goi_bo(request: Any, params: Dict[str, Any]) -> Dict[str, List[str]]:
-        """{khoa: [ma...]} ten goi bo. app.py dua san (_ten_goi_bo); duong khac (goi thang planner) thi tinh lai tu loi
-        nguoi dung — re, chi la tra YAML da nap."""
+        """{khoa: [ma...]} ten goi bo. app.py LUON dua san _ten_goi_bo (ke ca rong) -> duong chat khong bao gio tinh lai.
+        Nhanh tinh lai ben duoi CHI danh cho nguoi goi Planner truc tiep (khong qua app.py: script, kiem thu) — re, chi
+        la tra YAML da nap."""
         if not isinstance(request, dict):
             return {}
         if "_ten_goi_bo" in request:

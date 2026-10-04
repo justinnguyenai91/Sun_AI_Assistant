@@ -1540,12 +1540,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
             # Cung thu tu voi semantic_resolver: nha may NGUOI DUNG GO trong cau thang ngu canh / phien. Nguoc lai
             # thi phien dang TMS + "line base DJVN" tra ra BA00 (ma TMS) roi loc tren du lieu DJVN.
+            # Nha may cua phien da nam trong context: merge_context_with_request (o tren) dat factoryCode tu
+            # factory_code da luu khi request khong gui (tests/test_ten_goi_map.py kiem) -> khong doc phien lan nua.
             _fc_tg = _first_factory_code(user_input)
             if not _fc_tg:
                 _mc = planner_request.get("context") or {}
                 _fc_tg = _mc.get("factoryCode") or _mc.get("factory")
-            if not _fc_tg:
-                _fc_tg = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
             _tg = _tgm.tim_ten_goi(user_input, _fc_tg, chon=context.get("ten_goi")) if _fc_tg else None
         except Exception as _e:
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
