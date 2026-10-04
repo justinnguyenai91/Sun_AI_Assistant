@@ -215,6 +215,9 @@ UNIT = [
     ("B40c3 + B40g5 — kiểm thử độc lập (Infinity/NaN trên numeric và double, mã nhà máy chữ thường / dấu cách / "
      "rỗng, iqc linh kiện khác nhà máy + NCC cùng nhà máy, market partner_factory_code NULL, sorted âm / qty NULL)",
      ["tests/test_build_core_b40c3_b40g5_tester.py"], "docker"),
+    ("B40d1 — cạnh ncc_dat_mua (NCC -> vật tư theo ngày đặt, PO mua raw): tính tay, go-live DJVN, đếm ngày hẹn về; "
+     "đột biến bỏ DELETED / sai chiều / bỏ mã nhà máy NCC / n_rows + 1 / tính lại bỏ DELETED",
+     ["tests/test_build_core_kg_b40d1.py"], "docker"),
     ("B40e — kiểm thử độc lập (walk_sql lọc ngày biên 31/12, mốc NULL, hiệu lực còn, stop_types nút đầu, injection)",
      ["tests/test_build_sun_core_b40e_tester.py"], "docker"),
     ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",
