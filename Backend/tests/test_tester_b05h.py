@@ -255,7 +255,15 @@ try:
         for s in set(old["services"]) | set(new["services"]):
             if s == "backend":
                 continue
-            check("compose: service %s khong doi" % s, old["services"].get(s) == new["services"].get(s))
+            os_, ns_ = old["services"].get(s), new["services"].get(s)
+            if s in ("postgres", "redis") and os_ and ns_:
+                # B56q (chu SP duyet 04/10): cong chi nghe 127.0.0.1 — cho phep doi dung ports sang 127.0.0.1:
+                check("compose: %s ports chi 127.0.0.1" % s,
+                      all(str(p).startswith("127.0.0.1:") for p in ns_.get("ports", [])))
+                os_, ns_ = dict(os_), dict(ns_)
+                os_.pop("ports", None)
+                ns_.pop("ports", None)
+            check("compose: service %s khong doi" % s, os_ == ns_)
         ob, nb = dict(old["services"]["backend"]), dict(new["services"]["backend"])
         for k in ("volumes", "environment"):
             ob.pop(k, None)
