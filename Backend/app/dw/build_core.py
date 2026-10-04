@@ -493,7 +493,11 @@ def _move_base(kind: str) -> str:
         # Bang lich su chua moi loai dieu chinh ton: chi RETURN / CANCEL RETURN co phieu nhap moi la nhap kho
         base += " AND %s.operation_type IN (%s) AND %s.i_gr_plan_id IS NOT NULL" % (
             alias, ", ".join(lr._lit(x) for x in MOVE_RT_OPS), alias)
-    return base
+    # B09c2b6 (chu SP 04/10, dieu phoi xac nhan ap ca fact_stock_move): bo dong cua nhan / dot in DELETED o ca ba
+    # nhanh, cung dinh nghia voi core_75 de nhap/xuat theo ngay khop bien dong theo ky. Nam trong bo loc (khong viet
+    # vao core_80) -> dem raw / moc go-live / kg cua --check cung bo dung dong do; nhap van LOC TRUOC KHU SAU. `sm` cua
+    # core_80 giu onhand_filter tran (dong nhap cua nhan chet da bi bo truoc khi can toi sm).
+    return base + " AND " + label_live(alias)
 
 
 def _move_from(kind: str, factory: str) -> str:
@@ -4047,12 +4051,18 @@ def _move_keys_sql(factory: str) -> str:
     since = ("WHERE x.dt IS NULL OR x.dt >= DATE %s" % lr._lit(d)) if d else ""
     vn = "AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh'"
     return (
-        "WITH sm0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
+        # B09c2b6: nhan chet = nhan DELETED hoac dot in DELETED, viet tay ('DELETED' IN (...) + NOT EXISTS), KHONG goi
+        # label_dead / label_live / move_filter: bo dieu kien o lan dung thi phep tinh nay phai lech
+        "WITH dlab AS MATERIALIZED (SELECT DISTINCT t.label_id AS lab, t.i_factory_code AS lf FROM public.t_label t "
+        "LEFT JOIN public.t_label_detail dt ON dt.label_detail_id = t.label_detail_id "
+        "AND dt.i_factory_code = t.label_detail_factory_code WHERE 'DELETED' IN (t.i_state, dt.i_state)), "
+        "sm0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
         "gr_date AS gd, gr_qty AS gq FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
         "sm AS MATERIALIZED (SELECT DISTINCT ON (lab) lab, lf, id, gd, gq FROM sm0 WHERE lab IS NOT NULL ORDER BY lab, id), "
         "gr0 AS MATERIALIZED (SELECT gr_result_id AS id, label_id AS lab, label_factory_code AS lf, i_gr_plan_id AS pid, "
         "gr_plan_factory_code AS pf, i_good_receipt_qty AS q, i_good_receipt_date AS ds, label_no AS ln "
-        "FROM public.t_good_receipt_result WHERE i_state NOT IN ('DELETED')), "
+        "FROM public.t_good_receipt_result z WHERE i_state NOT IN ('DELETED') AND NOT EXISTS (SELECT 1 FROM dlab "
+        "WHERE dlab.lab = z.label_id AND dlab.lf = z.label_factory_code)), "
         # u = thay the bang ban ghi ton: result thieu so luong, co sm VA sm co so luong (B03e2f)
         "gr1 AS MATERIALIZED (SELECT x.id, x.lab, x.pid, x.pf, CASE WHEN x.u THEN x.gq::numeric ELSE x.q END AS q, "
         "CASE WHEN x.u THEN (x.gd {vn})::date ELSE x.ds::date END AS dt, "
@@ -4066,15 +4076,17 @@ def _move_keys_sql(factory: str) -> str:
         "gr AS (SELECT * FROM (SELECT DISTINCT ON (lab) id, pid, pf, q, dt, qs, ln FROM gr2 WHERE lab IS NOT NULL "
         "ORDER BY lab, id) y UNION ALL SELECT id, pid, pf, q, dt, qs, ln FROM gr2 WHERE lab IS NULL), "
         "gi0 AS MATERIALIZED (SELECT gi_result_id AS id, i_gi_plan_id AS pid, gi_plan_factory_code AS pf, "
-        "gi_qty AS q, i_good_issue_date AS ds, i_dte_log_i AS lt, label_no AS ln FROM public.t_good_issue_result "
-        "WHERE i_state NOT IN ('DELETED')), "
+        "gi_qty AS q, i_good_issue_date AS ds, i_dte_log_i AS lt, label_no AS ln FROM public.t_good_issue_result z "
+        "WHERE i_state NOT IN ('DELETED') AND NOT EXISTS (SELECT 1 FROM dlab "
+        "WHERE dlab.lab = z.label_id AND dlab.lf = z.label_factory_code)), "
         "gi AS MATERIALIZED (SELECT x.* FROM (SELECT id, pid, pf, q, coalesce(ds::date, (lt {vn})::date) AS dt, "
         "CASE WHEN q IS NOT NULL THEN 'result' END AS qs, ln FROM gi0) x {since}), "
         # B04k: nhap SX RETURN tu bang lich su — ma thao tac viet tay (khong qua MOVE_RT_OPS), giu dau, khong khu nhan
         "rt0 AS MATERIALIZED (SELECT stock_mov_adj_his_id AS id, i_gr_plan_id AS pid, gr_plan_factory_code AS pf, "
         "label_id AS lab, label_factory_code AS lf, stock_qty_change AS q, process_time AS pt "
-        "FROM public.t_stock_movement_adjustment_history WHERE i_state NOT IN ('DELETED') "
-        "AND operation_type IN ('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL), "
+        "FROM public.t_stock_movement_adjustment_history z WHERE i_state NOT IN ('DELETED') "
+        "AND operation_type IN ('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dlab "
+        "WHERE dlab.lab = z.label_id AND dlab.lf = z.label_factory_code)), "
         "rt AS MATERIALIZED (SELECT x.* FROM (SELECT rt0.id, rt0.pid, rt0.pf, rt0.q::numeric AS q, (rt0.pt {vn})::date "
         "AS dt, 'adj_history'::text AS qs, tl.label_no AS ln FROM rt0 LEFT JOIN public.t_label tl "
         "ON (tl.label_id, tl.i_factory_code) = (rt0.lab, rt0.lf)) x {since}), "

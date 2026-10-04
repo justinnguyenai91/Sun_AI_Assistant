@@ -159,6 +159,9 @@ def docker_part():
         # B09c2b6 doi CO Y INSP_FILTER (bo lan kiem theo nhan cua nhan / dot in DELETED). Canh kiem nhap cua graph chi
         # lay lan kiem CO dong ke hoach nen dieu kien them khong doi so -> thay lai bo loc cu roi so tung byte
         sn_cmp = sn.replace(bc.INSP_FILTER, "i." + bc.STATE_LIVE)
+        # ... va move_filter (ca ba nhanh them bo nhan / dot in DELETED)
+        for _a in ("r", "g", "h"):
+            sn_cmp = sn_cmp.replace(" AND " + bc.label_live(_a), "")
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
               ro == 0 and so == sn_cmp)
 

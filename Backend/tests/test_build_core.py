@@ -1003,7 +1003,11 @@ _GR_DX = ("CASE WHEN r.i_good_receipt_qty IS NULL AND sm.stock_movement_id IS NO
 _GI_DX = "coalesce(g.i_good_issue_date::date, (g.i_dte_log_i + interval '7 hours')::date)"
 # B04k: nhap SX RETURN tu bang lich su, gio UTC + 7 ra ngay VN
 _RT_DX = "(h.process_time + interval '7 hours')::date"
-_RT_BASE = "h.i_state <> 'DELETED' AND h.operation_type IN ('D026012', 'D026013') AND h.i_gr_plan_id IS NOT NULL"
+# B09c2b6: moi nhanh them dieu kien bo nhan / dot in DELETED (build_core.label_live) o cuoi phan khong moc
+_RT_BASE = ("h.i_state <> 'DELETED' AND h.operation_type IN ('D026012', 'D026013') AND h.i_gr_plan_id IS NOT NULL"
+            " AND " + bc.label_live("h"))
+_GR_BASE = "r.i_state <> 'DELETED' AND " + bc.label_live("r")
+_GI_BASE = "g.i_state <> 'DELETED' AND " + bc.label_live("g")
 check("move: 3 nguon, bi danh, khoa, ngay da chot",
       bc.MOVE_TABLE == "fact_stock_move" and bc.MOVE_TABLE in bc.FACT_TABLES
       and bc.MOVE_SOURCE == {"GR": ("t_good_receipt_result", "r", "gr_result_id", _GR_DX),
@@ -1016,12 +1020,12 @@ check("move_filter RT: chi RETURN/CANCEL RETURN co phieu, TMS khong moc, DJVN mo
       bc.move_filter("RT", "FAC01") == _RT_BASE
       and bc.move_filter("RT", "DJVN1") == _RT_BASE + " AND (%s IS NULL OR %s >= DATE '2026-06-01')" % (_RT_DX, _RT_DX)
       and bc._move_from("RT", "DJVN1") == 'public."t_stock_movement_adjustment_history" h')
-check("move_filter TMS chi bo DELETED", bc.move_filter("GR", "FAC01") == "r.i_state <> 'DELETED'"
-      and bc.move_filter("GI", "FAC01") == "g.i_state <> 'DELETED'")
+check("move_filter TMS chi bo DELETED (+ nhan chet)", bc.move_filter("GR", "FAC01") == _GR_BASE
+      and bc.move_filter("GI", "FAC01") == _GI_BASE)
 check("move_filter DJVN = bo DELETED + moc theo ngay cua chinh dong, NULL di qua",
-      bc.move_filter("GR", "DJVN1") == "r.i_state <> 'DELETED' AND (%s IS NULL OR %s >= DATE '2026-06-01')"
+      bc.move_filter("GR", "DJVN1") == _GR_BASE + " AND (%s IS NULL OR %s >= DATE '2026-06-01')"
       % (_GR_DX, _GR_DX)
-      and bc.move_filter("GI", "DJVN1") == "g.i_state <> 'DELETED' AND (%s IS NULL OR %s >= DATE '2026-06-01')"
+      and bc.move_filter("GI", "DJVN1") == _GI_BASE + " AND (%s IS NULL OR %s >= DATE '2026-06-01')"
       % (_GI_DX, _GI_DX))
 # B03e2b: FROM cua nhanh nhap noi sm GIONG core_80 (cung onhand_filter, rn = 1, nhan + nha may); xuat khong noi
 check("move: _move_from nhap noi sm qua onhand_filter, xuat khong",
@@ -1112,7 +1116,9 @@ finally:
     lr.psql = _psql0
 check("move: --check doc lap co moc DJVN, loc DELETED truoc ::date",
       "WHERE x.dt IS NULL OR x.dt >= DATE '2026-06-01'" in _seen[0]
-      and "WHERE i_state NOT IN ('DELETED')), gr1 AS MATERIALIZED" in _seen[0]
+      # B09c2b6: + anti-join nhan / dot in DELETED (dlab) viet tay
+      and "WHERE i_state NOT IN ('DELETED') AND NOT EXISTS (SELECT 1 FROM dlab WHERE dlab.lab = z.label_id AND "
+          "dlab.lf = z.label_factory_code)), gr1 AS MATERIALIZED" in _seen[0]
       and "x.dt >=" not in bc._move_keys_sql("FAC01"))
 # B03e2f: phep doc lap chi thay the khi sm co so luong (nhu core_80) va so ca label_no
 check("move: --check doc lap thay the khi sm.gr_qty co so, so label_no",
@@ -1121,8 +1127,8 @@ check("move: --check doc lap thay the khi sm.gr_qty co so, so label_no",
           in _seen[0])
 # B04k: nhanh RT cua phep doc lap viet tay ma thao tac, ngay VN bang AT TIME ZONE, co moc DJVN
 check("move: --check doc lap co nhanh RT viet tay",
-      "FROM public.t_stock_movement_adjustment_history WHERE i_state NOT IN ('DELETED') AND operation_type IN "
-      "('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL" in _seen[0]
+      "FROM public.t_stock_movement_adjustment_history z WHERE i_state NOT IN ('DELETED') AND operation_type IN "
+      "('D026012', 'D026013') AND i_gr_plan_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dlab" in _seen[0]
       and "(rt0.pt AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh')::date" in _seen[0]
       and "UNION ALL SELECT 'RT'::text, rt.id," in _seen[0] and _seen[0].count("x.dt >= DATE '2026-06-01'") == 3)
 # B03e3: ton theo nhan (anh chup t_stock_movement)
