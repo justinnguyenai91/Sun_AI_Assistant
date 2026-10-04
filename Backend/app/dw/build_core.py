@@ -1897,6 +1897,9 @@ CATALOG_UNIQUE = (
     ("t_partner_code", "i_partner_code_id", "i_factory_code"), ("t_loss_cause", "loss_cause_id", "i_factory_code"),
     # B09a: loai ky cua dim_period (core_12). Lap (id, nha may) thi nhan doi ky. Dump 28-29/09: id 1..8, 0 lap.
     ("t_md_period_closing", "i_period_closing_item_id", "i_factory_code"),
+    # B40d1: don PO mua (core_98_kg_n7 JOIN dong -> don). Lap (id, nha may) thi nhan doi canh ncc_dat_mua. Raw 03/10:
+    # 0 lap ca hai nha may (TMS 1.119 / DJVN 1.513 dong)
+    ("t_md_purchase_order", "i_purchase_order_id", "i_factory_code"),
 )
 # B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen
 # kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
@@ -6169,7 +6172,7 @@ def _check_kg_pur(db: str, stats, factory: str = "") -> None:
     goc = dong chi tiet song (don + dong khong DELETED, tu moc go-live) cua _kg_pur_src_sql: khong ngay dat hop le / NCC
     khong noi duoc / vat tu khong noi duoc. Kem: dong chi tiet khong noi duoc don, dong DELETED (don hoac dong), dong bi
     moc go-live cat, va do phu NGAY HEN VE (chua vao graph — co ngay hop le / chuoi rac / hen truoc ngay dat). Do phu =
-    dong thanh canh / tap goc; < KG_PUR_COVER_WARN% hoac tap goc rong -> WARNING. stats kg_pur = {base, no_date,
+    dong thanh canh / tap goc; < KG_PUR_COVER_WARN% -> WARNING (tap goc rong chi INFO). stats kg_pur = {base, no_date,
     no_partner, no_material, ok, orphan, deleted, before_go_live, due, due_bad, due_before, edge_rows}."""
     if factory not in lr.LIVE.values():
         log.warning("  %s.%s ncc_dat_mua: khong biet nha may (%r) -> bo dem dong PO mua ngoai graph", SCHEMA,
@@ -6204,7 +6207,9 @@ def _check_kg_pur(db: str, stats, factory: str = "") -> None:
              due_bad, due_before)
     pct = 100.0 * ok / base if base else 0.0
     log.info("  %s.%s ncc_dat_mua do phu: %d/%d dong PO mua (%.1f%%)", SCHEMA, KG_EDGE_TABLE, ok, base, pct)
-    if not base or pct < KG_PUR_COVER_WARN:
+    # Tap goc rong chi INFO (dong tren): raw that luon co hang nghin dong PO mua (03/10: 2.214 / 3.133), con DB thu /
+    # fixture khong nap PO mua thi WARNING 0/0 lam nhieu moi --check cua cac phan khac
+    if base and pct < KG_PUR_COVER_WARN:
         log.warning("  %s.%s ncc_dat_mua do phu thap: %d/%d dong PO mua (%.1f%%) — MES ghi thieu, KHONG phai kho hong",
                     SCHEMA, KG_EDGE_TABLE, ok, base, pct)
     if stats is not None:
