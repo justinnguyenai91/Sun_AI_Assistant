@@ -148,6 +148,8 @@ UNIT = [
      ["tests/test_build_core_stock_dm_b09c2b2_tester.py"], "docker"),
     ("B09c2b6 — bỏ biến động của nhãn / đợt in DELETED (kỳ, tồn tại chỗ, kiểm nhập; đột biến core_75/core_90/INSP_FILTER)",
      ["tests/test_build_core_label_deleted_b09c2b6.py"], "docker"),
+    ("B09c2b6 — kiểm thử độc lập (nhãn mồ côi, nhà máy khác, i_state lạ, đột biến label_dead)",
+     ["tests/test_build_core_label_deleted_b09c2b6_tester.py"], "docker"),
     ("B03z — kiểm thử độc lập", ["tests/test_build_core_b03z_kiemthu.py"], "docker"),
     ("Người trực line × ngày — ca hỏng", ["tests/test_build_core_workforce_hong.py"], "docker"),
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
