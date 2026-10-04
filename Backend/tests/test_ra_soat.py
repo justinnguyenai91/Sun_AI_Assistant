@@ -319,7 +319,7 @@ try:
               seen["arg"][1] == NOW - dt.timedelta(hours=24, minutes=30) and seen["arg"][2] == NOW)
         ngay = "2026-10-04"  # 18:30 UTC = 01:30 VN hom sau
         check("ten file theo ngay VN (%s)" % sorted(os.listdir(out)),
-              sorted(os.listdir(out)) == [ngay + ".json", ngay + ".md"])
+              sorted(os.listdir(out)) == [ngay + "-hoi.csv", ngay + "-viec.md", ngay + ".json", ngay + ".md"])
         with open(os.path.join(out, ngay + ".json"), encoding="utf-8") as f:
             raw = f.read()
         rep = json.loads(raw)
@@ -357,7 +357,8 @@ try:
         check("khoa dang giu -> ma 3, khong goi LLM", rc == 3 and not calls)
         check("khoa dang giu -> khong ghi bao cao", os.path.getmtime(os.path.join(out, ngay + ".json")) == mt)
         job_dem.release_lock(lock, tok)
-        check("chay xong khong de lai khoa / tmp", sorted(os.listdir(out)) == [ngay + ".json", ngay + ".md"])
+        check("chay xong khong de lai khoa / tmp", sorted(os.listdir(out)) == [ngay + "-hoi.csv", ngay + "-viec.md",
+                                                                              ngay + ".json", ngay + ".md"])
 
         # DB hong -> ma 1, bao cao HONG, khong lo mat khau
         def doc_hong(dsn, tu, den):
