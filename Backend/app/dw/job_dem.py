@@ -54,6 +54,7 @@ Doc lap voi app.settings (giong load_raw).
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -412,7 +413,8 @@ def _kg_quality(text: str):
 
 
 def _kg_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    # json.loads nhan NaN/Infinity/1e400 -> so khong huu han coi la sai dang, khong de lot vao jsonl lam moc dem sau
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _kg_pair(v) -> bool:
@@ -885,7 +887,8 @@ def _kg_tot(q: dict) -> dict:
 
 
 # Loi co the gap khi so do sai dang (jsonl cu, ban build_sun_core khac) — bat de job/bao cao khong chet
-_KG_ERR = (TypeError, ValueError, AttributeError, IndexError, KeyError)
+# OverflowError: "%d" % inf (so vo han lot qua jsonl cu) — khong de lam chet job
+_KG_ERR = (TypeError, ValueError, AttributeError, IndexError, KeyError, OverflowError)
 
 
 def kg_quality_warn(cur: dict, prev) -> list:
