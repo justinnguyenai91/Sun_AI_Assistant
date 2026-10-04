@@ -68,13 +68,15 @@ SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
 # B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
 # vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,
 # cung cach chon voi SQL_CLOSED_PERIOD, de khong cong hai ky vao nhau. Ten vat tu: dim_material co the lap ma (dong
-# DELETED doi ma) -> gop theo ma truoc khi noi, neu khong mot vat tu thanh nhieu dong.
+# DELETED doi ma) -> gop theo ma truoc khi noi, neu khong mot vat tu thanh nhieu dong. Ten lay tu dong khong DELETED,
+# id moi nhat (khong max theo chu cai: max co luc ra ten cua dong da xoa, lech voi ten API tra).
 SQL_STOCK_PERIOD = (
     "SELECT p.material_code, n.material_name, p.month_start_qty, p.gr_to_wh, p.except_gr, p.adj_increase, "
     "p.gi_to_line, p.except_gi, p.adj_decrease, p.current_qty, p.closing_qty, p.gap_qty, p.start_known "
     "FROM core.fact_stock_period p "
-    "LEFT JOIN (SELECT material_code, max(material_name) AS material_name FROM core.dim_material "
-    "WHERE factory = $1 GROUP BY material_code) n ON n.material_code = p.material_code "
+    "LEFT JOIN (SELECT material_code, (array_agg(material_name ORDER BY state IS DISTINCT FROM 'DELETED' DESC, "
+    "material_id DESC))[1] AS material_name FROM core.dim_material "
+    "WHERE factory = $1 AND material_name IS NOT NULL GROUP BY material_code) n ON n.material_code = p.material_code "
     "WHERE p.factory = $1 AND p.month = $2 AND p.end_utc = "
     "(SELECT max(end_utc) FROM core.fact_stock_period WHERE factory = $1 AND month = $2)"
 )
@@ -84,12 +86,14 @@ STOCK_PERIOD_NUM = ("month_start_qty", "gr_to_wh", "except_gr", "adj_increase", 
 # B09d1: loi THANH PHAM theo khoang ngay lich (tung thang lich da dong). Chi level='product' AND input_type='MANUAL':
 # API /process-defect chi tra MANUAL (B04c) — K07..K10 cua check_api doi chieu dung dieu kien nay voi API. Gop theo
 # (ngay, line, model, trieu chung) de lop tren tu nhom theo line / trieu chung / thang nhu voi ban ghi API.
-# Ten trieu chung: dim_defect_symptom co the lap ma (dong DELETED) -> gop theo ma truoc khi noi, cung cach ten vat tu.
+# Ten trieu chung: dim_defect_symptom co the lap ma (dong DELETED) -> gop theo ma truoc khi noi, cung cach ten vat tu
+# (FAC01 co 25 ma lap; max theo chu cai ra ten dong DELETED, vd AE00006).
 SQL_DEFECT_RANGE = (
     "SELECT d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name, sum(d.qty) AS qty "
     "FROM core.facts_daily_defect d "
-    "LEFT JOIN (SELECT symptom_code, max(symptom_name) AS symptom_name FROM core.dim_defect_symptom "
-    "WHERE factory = $1 GROUP BY symptom_code) n ON n.symptom_code = d.symptom_code "
+    "LEFT JOIN (SELECT symptom_code, (array_agg(symptom_name ORDER BY state IS DISTINCT FROM 'DELETED' DESC, "
+    "symptom_id DESC))[1] AS symptom_name FROM core.dim_defect_symptom "
+    "WHERE factory = $1 AND symptom_name IS NOT NULL GROUP BY symptom_code) n ON n.symptom_code = d.symptom_code "
     "WHERE d.factory = $1 AND d.level = 'product' AND d.input_type = 'MANUAL' AND d.date BETWEEN $2 AND $3 "
     "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name"
 )

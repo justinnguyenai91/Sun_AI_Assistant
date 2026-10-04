@@ -97,8 +97,10 @@ def main():
     check("(a) doc fact_stock_period + dim_material", "core.fact_stock_period" in s and "core.dim_material" in s)
     check("(a) loc nha may + thang bang tham so", "p.factory = $1" in s and "p.month = $2" in s)
     check("(a) chi ky ket thuc muon nhat (khong cong hai ky cung thang)", "max(end_utc)" in s)
+    # B09d1: ten lay dong khong DELETED, id moi nhat (max theo chu cai ra ten dong da xoa — 12 ma FAC01)
     check("(a) ten vat tu gop theo ma truoc khi noi",
-          "max(material_name)" in s and "GROUP BY material_code" in s and "LEFT JOIN" in s)
+          "state IS DISTINCT FROM 'DELETED' DESC, material_id DESC" in s and "max(material_name)" not in s
+          and "GROUP BY material_code" in s and "LEFT JOIN" in s)
     check("(a) du 10 cot so = build_core.STOCK_PERIOD_QTY", dw_reader.STOCK_PERIOD_NUM == bc.STOCK_PERIOD_QTY
           and all("p.%s" % c in s for c in dw_reader.STOCK_PERIOD_NUM) and "p.start_known" in s)
     check("(a) cau la bi tu choi", isinstance(asyncio.run(_raises(("SELECT 1 FROM public.t_x", ()))),

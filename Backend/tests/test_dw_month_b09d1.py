@@ -243,6 +243,12 @@ def case_sql():
           "d.factory = $1" in s and "BETWEEN $2 AND $3" in s and "%" not in s and "{" not in s)
     check("(b) gop theo ngay/line/model/trieu chung",
           "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code" in s and "sum(d.qty)" in s)
+    # Danh muc lap ma (dong DELETED + RUNNING): max theo chu cai co luc ra ten dong da xoa -> phai uu tien dong khong
+    # DELETED roi id moi nhat, ca ten trieu chung lan ten vat tu (fact_stock_period).
+    for nm, q, col, idc in (("trieu chung", s, "symptom_name", "symptom_id"),
+                            ("vat tu", dw_reader.SQL_STOCK_PERIOD, "material_name", "material_id")):
+        check("(b) ten %s uu tien dong khong DELETED, id moi nhat (khong max)" % nm,
+              "max(%s)" % col not in q and "state IS DISTINCT FROM 'DELETED' DESC" in q and "%s DESC" % idc in q)
 
     KHO.reset(snap="raw_tms_20260902")
     got = asyncio.run(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
