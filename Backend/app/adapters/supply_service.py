@@ -531,15 +531,18 @@ class SupplyService:
         return rows
 
     @staticmethod
-    async def _read_dw(factory: str, month: str, read: Any = None) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    async def _read_dw(factory: str, month: str, read: Any = None,
+                       period: Any = None) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
         """(ky da dong, du lieu ky) tu kho; None = ky mo / thieu gio / kho loi -> duong API.
 
         `read` = ham doc kho (factory, month) sau khi biet ky da dong; mac dinh ton chot ky (stock_month). B09c2b1
-        truyen dw_reader.stock_period: cung luat ky dong / fallback, chi khac bang doc."""
+        truyen dw_reader.stock_period: cung luat ky dong / fallback, chi khac bang doc.
+        `period` = ham (factory, month) -> ky da dong {start_vn, end_vn, ...} hoac None; mac dinh ky INVENTORY
+        (closed_period). B09d1 truyen thang lich da dong (calendar_range_closed) — cung luat fallback."""
         from app.adapters import dw_reader
 
         try:
-            period = await dw_reader.closed_period(factory, month)
+            period = await (period or dw_reader.closed_period)(factory, month)
             if period is None:
                 return None  # ky mo / chua co trong kho: so dang chay phai lay tu API
             if period.get("start_vn") is None or period.get("end_vn") is None:
@@ -556,10 +559,11 @@ class SupplyService:
             return None
         return period, got
 
-    async def _dw_checked(self, plan: Dict[str, Any], factory: str, month: str,
-                          read: Any = None) -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
-        """Cong vao kho chung cho moi cau hoi ton (B10a ton chot ky, B09c2b1 nhap/xuat/ton): (ma goc, ky, du lieu)
-        hoac None = khong du dieu kien / loi -> goi API. `read` nhu _read_dw.
+    async def _dw_checked(self, plan: Dict[str, Any], factory: str, month: str, read: Any = None,
+                          period: Any = None) -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+        """Cong vao kho chung cho moi cau hoi ton (B10a ton chot ky, B09c2b1 nhap/xuat/ton) va B09d1 (loi theo thang
+        lich): (ma goc, ky, du lieu) hoac None = khong du dieu kien / loi -> goi API. `read`, `period` nhu _read_dw;
+        `month` con la thang gui kem lan kiem token /stock-closing-report.
 
         Chi khi request co token MES cua nguoi dung (chu SP 30/09): token la bang chung nguoi hoi co quyen xem
         MES; request khong token (eval, goi noi bo) giu duong API nhu cu.
@@ -583,8 +587,13 @@ class SupplyService:
         # Kiem token (~7 s khi cache nguoi) va doc kho chay SONG SONG: tong thoi gian ~ max(hai viec), khong cong
         # don. So kho chi duoc tra khi lan kiem xong va dat; kiem bi tu choi / loi -> bo ket qua kho du da doc xong.
         chk = asyncio.ensure_future(self._token_ok(factory, token, month))
-        # Khong truyen read khi mac dinh: ban gia _read_dw(code, month) trong test cu van dung duoc
-        rd = asyncio.ensure_future(self._read_dw(code, month) if read is None else self._read_dw(code, month, read))
+        # Khong truyen read/period khi mac dinh: ban gia _read_dw(code, month) trong test cu van dung duoc
+        if period is not None:
+            rd = asyncio.ensure_future(self._read_dw(code, month, read, period))
+        elif read is not None:
+            rd = asyncio.ensure_future(self._read_dw(code, month, read))
+        else:
+            rd = asyncio.ensure_future(self._read_dw(code, month))
         try:
             ok = await chk
         except BaseException:

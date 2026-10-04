@@ -14,6 +14,18 @@ logger = logging.getLogger(__name__)
 # Ma MES tu choi token (601 = unauthorized_invalid_token). Giong oee/wh/supply_service.
 AUTH_STATUSES = (401, 403, 601)
 
+# B09d1: template loi THANH PHAM duoc doc kho (facts_daily_defect) khi khoang ngay nam tron trong thang lich da dong.
+# Chi template provides KHONG co defect_percent: ty le loi can san luong lam mau so — buoc san luong van goi MES, kho
+# + API trong mot ty le la ghep hai nguon (tu ke hoach B09d1). Vi vay quality.defect_rate.line / .month.line / .model /
+# quality.defect.symptom.pareto (deu provides defect_percent) o NGOAI. quality.process_defect.symptom la template tinh,
+# buoc cua no la quality.process_defect.raw -> chi can raw trong danh sach.
+DW_DEFECT_TEMPLATES = frozenset({"quality.process_defect.raw", "quality.defect.symptom.line"})
+# Chieu nhom ma ban ghi kho dung duoc (co cot / suy tu ngay). Chieu khac (ca, cong doan, ...) kho khong co cot -> API.
+DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year", "quarter", "week"})
+# Tham so thu hep pham vi gui MES (line/xuong/to/cong doan/model). SQL kho chi loc nha may + ngay -> co mot trong so
+# nay (tu cau hoi hay MES_FACTORY_DEFAULT_PARAMS) thi so kho rong hon so API -> API.
+DW_DEFECT_SCOPE_PARAMS = ("linePks", "plantPks", "teamPks", "groupPks", "partPks", "processPks", "modelId")
+
 
 def _raise_if_auth(resp, url: str) -> None:
     """B10f: 401/403/601 -> MesAuthError de app tra no_permission (token nguoi hoi) / mes_unauthorized.
@@ -420,6 +432,11 @@ class ApiDataAdapter:
             url = _build_endpoint_url(str(endpoint))
             effective_filters = _build_effective_filters()
 
+            # B09d1: loi thanh pham thang lich da dong -> kho, 0 luot MES lay du lieu, khong enrich
+            dw_rows = await self._defect_from_dw(execution_plan, effective_filters)
+            if dw_rows is not None:
+                return dw_rows
+
             # Build params/body from fixed_params + query_params mapping
             payload: Dict[str, Any] = {}
             params: Dict[str, Any] = {}
@@ -799,10 +816,103 @@ class ApiDataAdapter:
         logger.warning("MES returned unexpected JSON structure: %s", type(data))
         return []
 
+    async def _defect_from_dw(self, execution_plan: Dict[str, Any],
+                              effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
+        """B09d1: loi thanh pham MANUAL tu kho cho template trong DW_DEFECT_TEMPLATES khi [from, to] nam tron trong
+        thang lich da dong. None = khong du dieu kien / kho loi / kho khong co dong -> duong API nhu cu.
+
+        Cong token + routing production + DW_READ_ENABLED + chay song song: dung chung supply_service._dw_checked
+        (lan kiem token /stock-closing-report, cache 10 phut). Ban ghi tra ve la ban ghi PHANG (moi dong = mot nhom
+        ngay x line x model x trieu chung) khop dimension_fields / measure san co cua template, nen planner gop theo
+        line / trieu chung / thang nhu voi ban ghi API."""
+        from datetime import date as _date, datetime as _dt
+
+        tid = execution_plan.get("template_id")
+        if tid not in DW_DEFECT_TEMPLATES:
+            return None
+        # Cau "liet ke" can tung ban ghi loi; kho chi co nhom theo ngay -> chi cau thong ke co chieu nhom
+        if str(execution_plan.get("action") or "").lower() != "statistic":
+            return None
+        gb = execution_plan.get("group_by")
+        gb = [gb] if isinstance(gb, str) and gb.strip() else (gb if isinstance(gb, list) else [])
+        gb = [str(g).strip() for g in gb if str(g).strip()]
+        if not gb or any(g not in DW_DEFECT_DIMS for g in gb):
+            return None
+        scoped = [k for k in DW_DEFECT_SCOPE_PARAMS if str(effective_filters.get(k) or "").strip()]
+        if scoped:
+            logger.info("[DW] loi %s co tham so pham vi %s -> duong API", tid, scoped)
+            return None
+        f = execution_plan.get("filters") or {}
+        routing = f.get("factoryCode") if isinstance(f, dict) else None
+        if not isinstance(routing, str) or not routing.strip():
+            return None
+        try:
+            d_from = _date.fromisoformat(str(effective_filters.get("from") or "")[:10])
+            d_to = _date.fromisoformat(str(effective_filters.get("to") or "")[:10])
+        except ValueError:
+            return None
+        if d_from > d_to:
+            return None
+        from . import dw_reader
+
+        if not dw_reader.enabled():
+            return None
+        # Loc som theo dong ho (khong DB, khong MES): thang chua qua het thi chac chan mo -> API, khoi kiem token
+        now = _dt.now(dw_reader.VN_TZ)
+        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+            return None
+
+        async def period(code: str, _month: str):
+            return await dw_reader.calendar_range_closed(code, d_from, d_to)
+
+        async def read(code: str, _month: str):
+            return await dw_reader.defect_range(code, d_from, d_to)
+
+        from .supply_service import get_supply_service
+
+        try:
+            res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
+                                                        read, period)
+        except MesAuthError:
+            # Token bi MES tu choi: de duong API goi that va tra loi quyen y nhu truoc B09d1
+            logger.info("[DW] loi %s: token bi tu choi khi kiem -> duong API", tid)
+            return None
+        if res is None:
+            return None
+        code, rng, got = res
+        recs = []
+        for r in got.get("rows") or []:
+            sym, sym_name = r.get("symptom_code") or "", r.get("symptom_name") or ""
+            recs.append({
+                "defectDate": r.get("date") or "",
+                "lineCode": r.get("line_code") or "",
+                "modelCode": r.get("model_code") or "",
+                "symptom": sym,
+                "defectQty": r.get("qty") or 0.0,
+                # quality.defect.symptom.line chi doc trieu chung o duong long nhau nay (ma + ten nhu ban ghi API)
+                "processDefect": {"defectSymptomDetail": {"code": sym, "name": sym_name}},
+            })
+        if not recs:
+            logger.warning("[DW] loi %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
+            return None
+        # Co danh dau nguon: _enrich_defect_with_line_info khong duoc chay tren so kho
+        execution_plan["dw_source"] = "sun_core"
+        snap = got.get("snapshot") or rng.get("snapshot") or ""
+        frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
+        data_notes.mark_note(
+            "Lỗi thành phẩm từ %s đến %s (ngày lịch, các tháng đã đóng), chỉ lỗi nhập tay (MANUAL) như màn hình MES. "
+            "Nguồn: kho bản sao %s (%s, MES production)." % (frm_s, to_s, snap or "không rõ ngày", code),
+            "Finished-product defects from %s to %s (calendar days, closed months), manual entries (MANUAL) only, "
+            "as on the MES screen. Source: data warehouse copy of %s (%s, MES production)."
+            % (frm_s, to_s, snap or "unknown date", code))
+        logger.info("[DW] loi %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to, len(recs),
+                    snap or "?")
+        return recs
+
     async def _enrich_defect_with_line_info(
-        self, 
-        execution_plan: Dict[str, Any], 
-        defect_rows: List[Dict[str, Any]], 
+        self,
+        execution_plan: Dict[str, Any],
+        defect_rows: List[Dict[str, Any]],
         headers: Dict[str, str]
     ) -> None:
         """
@@ -815,7 +925,10 @@ class ApiDataAdapter:
         """
         if not defect_rows:
             return
-        
+        # B09d1: so kho da co line/model theo tram; ghep them PO tu MES la sai nguon va ton luot goi
+        if execution_plan.get("dw_source"):
+            return
+
         # Check if this is a defect query that needs line enrichment
         endpoint = execution_plan.get("endpoint", "")
         group_by = execution_plan.get("group_by") or []
