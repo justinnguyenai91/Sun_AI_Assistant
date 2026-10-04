@@ -415,6 +415,73 @@ check("ghi chu cau dai khong bat nham tu thuong ('database')",
       not tim("x " * 260 + " database", "TMS").get("ghi_chu"), known=True)
 check("cau ngan khong co khoa ghi_chu", "ghi_chu" not in tim("line rotor a", "TMS"))
 
+# ============================================================ 13. B07b2 vong 1: ba line, line + may cung bo, _ten_goi_bo gia
+_sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
+logging.disable(logging.CRITICAL)
+try:
+    def _ke_hoach(q, fac, mode="app", bo_gia=None):
+        data_notes.begin()
+        r = tim(q, fac)
+        req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)), "context": {"factoryCode": fac}}
+        if r["filters"]:
+            req["_ten_goi"] = dict(r["filters"])
+        if mode == "app":
+            req["_ten_goi_bo"] = dict(r.get("bo") or {})
+        if bo_gia is not None:
+            req["_ten_goi_bo"] = bo_gia
+        sp = SemanticResolver().resolve(req)
+        Planner._merge_ten_goi(sp, req)
+        fl = DecisionEngine().decide(sp).get("filters") or {}
+        return r, fl, [n[0] for n in data_notes.snapshot()["notes"]]
+
+    def _line_cua(fl):
+        return {str(fl.get(k)) for k in ("lineCode", "lineName") if fl.get(k)} | set(fl.get("lineCodes") or [])
+
+    for q, fac, khoa_bo, mode in [
+            ("so sánh sản lượng line rotor a, line stator a và line CA01 tháng 8/2026", "TMS", ["lineCode"], "app"),
+            ("so sánh sản lượng line rotor a, line stator a, máy STA01-010 và máy magnet bonding số 16 tháng 8/2026",
+             "TMS", ["lineCode", "equipmentCode"], "app"),
+            ("so sánh sản lượng line CA01 và line rotor a, máy STA01-010 tháng 8/2026", "TMS", ["lineCode"], "app"),
+            ("so sánh sản lượng line CA01 và line motor tháng 8/2026", "TMS", ["lineCode"], "direct"),
+            ("so sánh sản lượng line ass b và line arm c tháng 8/2026", "DJVN", ["lineCode"], "app")]:
+        r, fl, notes = _ke_hoach(q, fac, mode)
+        check("B07b2 '%s' (%s): bo %s (%s)" % (q, mode, khoa_bo, r.get("bo")), sorted(r.get("bo") or {}) == sorted(khoa_bo))
+        for k in khoa_bo:
+            for kk in tm.KHOA_ANH_EM[k]:
+                check("B07b2 '%s': bo loc cuoi khong con %s (%s)" % (q, kk, fl), not fl.get(kk))
+        check("B07b2 '%s': moi khoa bo mot ghi chu (%d)" % (q, len(notes)), len(notes) == len(khoa_bo))
+        lines = _line_cua(fl)
+        for n in notes:
+            m = re.search(r"số là toàn (nhà máy \S+|line (.+?)), không riêng", n)
+            ok = bool(m) and ((m.group(2) is None and not lines) or (m.group(2) and set(m.group(2).split(", ")) == lines))
+            check("B07b2 '%s': pham vi ghi chu khop bo loc that %s (%s)" % (q, lines, n), ok)
+        check("B07b2 '%s': factoryCode van con" % q, bool(fl.get("factoryCode")))
+    # cau mot ten / khong ten -> khong ghi chu, khong go gi
+    r, fl, notes = _ke_hoach("sản lượng line CA01 tháng 8/2026", "TMS")
+    check("B07b2 mot line -> giu CA01, khong ghi chu (%s %s)" % (fl.get("lineCode"), notes),
+          fl.get("lineCode") == "CA01" and not notes)
+    r, fl, notes = _ke_hoach("sản lượng theo line tháng 8/2026", "TMS", "direct")
+    check("B07b2 khong ten goi (duong tinh lai) -> khong ghi chu", not notes)
+    # _ten_goi_bo do server dat (client khong gui duoc khoa top-level nay). Gia tri la/ khoa la: khong vo; khoa ngoai
+    # bang (factoryCode) khong nen duoc go — hien dang go (NEN SUA SAU: chi nhan khoa trong KHOA_ANH_EM, gia tri list).
+    for gia in ("lineCode", ["lineCode"], None, {"lineCode": []}):
+        try:
+            r, fl, notes = _ke_hoach("sản lượng line CA01 tháng 8/2026", "TMS", bo_gia=gia)
+            ok = fl.get("lineCode") == "CA01" and not notes
+        except Exception as e:  # noqa: BLE001
+            ok, fl = False, e
+        check("B07b2 _ten_goi_bo kieu la %r -> khong vo, khong go (%s)" % (gia, fl), ok)
+    r, fl, notes = _ke_hoach("sản lượng line CA01 tháng 8/2026", "TMS", bo_gia={"factoryCode": ["X", "Y"]})
+    check("B07b2 _ten_goi_bo khoa ngoai bang (factoryCode) khong duoc go factoryCode (%s)" % fl,
+          bool(fl.get("factoryCode")), known=True)
+    # hai line ma ca hai deu la MA go thang (khong ten goi): truoc B07b da chi loc CA01 (sun/job cung vay) — BIET
+    r, fl, notes = _ke_hoach("so sánh sản lượng line CA01 và line MO01 tháng 8/2026", "TMS")
+    check("B07b2 'line CA01 và line MO01' khong mat im lang MO01 (%s %s)" % (fl, notes),
+          not fl.get("lineCode") or notes, known=True)
+finally:
+    _sf.known_factory_codes = _kfc
+    logging.disable(logging.NOTSET)
+
 print("%d/%d ca dung" % (cases - fails - len(KNOWN), cases))
 if KNOWN:
     print("BIET %d (khong tinh HONG)" % len(KNOWN))
