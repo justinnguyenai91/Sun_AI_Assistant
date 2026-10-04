@@ -60,7 +60,8 @@ _PROBE = (
     "    out[f + '|pm_edge'] = b._kg_edge_src_sql(f, ('may_bao_tri',), as_of='2026-12-31')\n"
     "    out[f + '|pm_keys'] = b._pm_keys_sql(f, '2026-12-31')\n"
     "    out[f + '|other'] = b._kg_edge_src_sql(f, tuple(r for r in [x[1] for x in b.KG_RELS] "
-    "if r not in ('khieu_nai',)), as_of='2026-12-31')\n"
+    # B40d1: ncc_dat_mua la rel moi (khong co o 0f0ffac) -> ngoai phep so tung byte, kiem o test_build_core_kg_b40d1
+    "if r not in ('khieu_nai', 'ncc_dat_mua')), as_of='2026-12-31')\n"
     "print(json.dumps(out, sort_keys=True))\n")
 
 
@@ -156,8 +157,14 @@ def docker_part():
         ro, so, eo = probe(old_dir)
         rn, sn, en = probe(BACKEND)
         check("R probe module cu/moi chay duoc %s %s" % (eo, en), ro == 0 and rn == 0)
+        # B09c2b6 doi CO Y INSP_FILTER (bo lan kiem theo nhan cua nhan / dot in DELETED). Canh kiem nhap cua graph chi
+        # lay lan kiem CO dong ke hoach nen dieu kien them khong doi so -> thay lai bo loc cu roi so tung byte
+        sn_cmp = sn.replace(bc.INSP_FILTER, "i." + bc.STATE_LIVE)
+        # ... va move_filter (ca ba nhanh them bo nhan / dot in DELETED)
+        for _a in ("r", "g", "h"):
+            sn_cmp = sn_cmp.replace(" AND " + bc.label_live(_a), "")
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
-              ro == 0 and so == sn)
+              ro == 0 and so == sn_cmp)
 
         if not start_container(cname, check):
             return

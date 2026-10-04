@@ -85,8 +85,9 @@ def seed(db, fac):
     # 9001 -> M5 (trung ke hoach 800)
     lab(9001, 9101)
     det(9101, 43)
-    # 9002: nhan DELETED -> M1, KHAC ke hoach 800 (M5): lay theo nhan
-    lab(9002, 9102, i_state="DELETED")
+    # 9002: nhan HIDDEN -> M1, KHAC ke hoach 800 (M5): lay theo nhan (nhan khong RUNNING van noi vat tu). Truoc B09c2b6
+    # la DELETED; tu luat 04/10 nhan DELETED bi bo han dong ton (test_build_core_label_deleted_b09c2b6)
+    lab(9002, 9102, i_state="HIDDEN")
     det(9102, 40)
     # 9003 khong ke hoach nhap -> M1 chi qua nhan
     lab(9003, 9103)

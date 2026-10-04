@@ -130,11 +130,12 @@ def docker_part():
             gi(g, 30, 810)
         lab(30, 130)
         det(130, 43)
-        # nhan 31: nhan DELETED, chi tiet HIDDEN van ra vat tu (M6); lan xuat (ke hoach M5) khong con dung
+        # nhan 31: nhan HIDDEN, chi tiet HIDDEN van ra vat tu (M6); lan xuat (ke hoach M5) khong con dung. Truoc
+        # B09c2b6 nhan la DELETED; tu luat 04/10 nhan DELETED bi bo han dong ton
         smv(31, i_gr_plan_id=None, stock_qty=4)
         gi(3101, 31, 810, i_state="DELETED")
         gi(3102, 31, 810)
-        lab(31, 131, i_state="DELETED")
+        lab(31, 131, i_state="HIDDEN")
         det(131, 44, i_state="HIDDEN")
         # nhan 32: chi tiet tro vat tu khong co, ke hoach nhap cung tro vat tu khong co -> NULL, plan_id van 801
         smv(32, i_gr_plan_id=801, stock_qty=6)

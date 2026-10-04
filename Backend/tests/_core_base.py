@@ -367,8 +367,9 @@ def seed(db, fac):
     #  9001 -> M5 (trung ke hoach, don vi KG qua danh muc cua nhan)
     lab(9001, 9101)
     det(9101, 43)
-    #  9002: nhan DELETED, chi tiet HIDDEN van ra vat tu; nhan noi M1 KHAC ke hoach 800 (M5) -> lay theo nhan
-    lab(9002, 9102, i_state="DELETED")
+    #  9002: nhan HIDDEN, chi tiet HIDDEN van ra vat tu; nhan noi M1 KHAC ke hoach 800 (M5) -> lay theo nhan. Truoc
+    #  B09c2b6 nhan la DELETED; tu luat 04/10 nhan DELETED bi bo han dong ton (test_build_core_label_deleted_b09c2b6)
+    lab(9002, 9102, i_state="HIDDEN")
     det(9102, 40, i_state="HIDDEN")
     #  9003 khong ke hoach nhap: nhan -> M2 (danh muc HIDDEN van dung). Xuat 8100/8101 theo ke hoach 810 la M1 ->
     #  fact_stock_move giu M1, --check chi dem 2 dong GI khac vat tu theo nhan
