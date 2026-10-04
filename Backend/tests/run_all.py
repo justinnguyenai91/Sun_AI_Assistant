@@ -112,6 +112,7 @@ UNIT = [
     # <1 s: bang tinh PHAM_VI, gop viec, tran 10 / ngay, che, CSV hoi BOM 10 cot (Python thuan, LLM gia, mkdtemp)
     ("Job rà soát — phân loại phạm vi + sinh việc (B56c)", ["tests/test_ra_soat_phan_loai.py"], ""),
     ("Job rà soát — phân loại phạm vi, thử phá (B56c)", ["tests/test_ra_soat_phan_loai_pha.py"], ""),
+    ("Job rà soát — phân loại phạm vi, thử phá vòng 2 (B56c)", ["tests/test_ra_soat_phan_loai_pha2.py"], ""),
     # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
     # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),

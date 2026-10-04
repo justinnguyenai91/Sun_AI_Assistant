@@ -107,8 +107,9 @@ PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:(?:\s{1,3}|[.\-])?[0-9]){8,10}(?!
 PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9\s.\-()+]{7,24}[0-9](?![\w])")
 # Khoa / token nguoi dung dan vao cau hoi (quyet dinh dieu phoi B56c): tien to da biet, va moi chuoi chu+so (cho
 # phep _ - .) dai >= 32 khong dau cach. Ma nghiep vu (ma may, ma lot) ngan hon 32 nen khong bi dong.
+# Bearer chi che khi theo sau la token >= 8 ky tu: "bearer tokens là gì" la cau hoi, khong phai khoa.
 KHOA_TIEN_TO_RX = re.compile(r"(?<![\w.\-])(?:gsk_|sk-|sk_|ghp_|gho_|ghu_|ghs_|github_pat_|xox[a-z]-)[\w.\-]{6,512}"
-                             r"|\bBearer\s+[\w.\-~+/]{6,512}=*", re.IGNORECASE)
+                             r"|\bBearer\s+[\w.\-~+/]{8,512}=*", re.IGNORECASE)
 KHOA_DAI_RX = re.compile(r"(?<![\w.\-])[\w.\-]{32,}(?![\w.\-])")
 
 
@@ -153,8 +154,12 @@ def _cat(text: str, n: int) -> str:
 
 def _che_cat(text, n: int, ten=()) -> str:
     """Cat TRUOC khi che (che chay tren chuoi ngan), du 100 ky tu de email / sdt nam vat qua moc n van che tron roi
-    moi cat lan cuoi — khong de lai mau "abc@dong" do cat ngang."""
-    return _cat(che(str(text or "")[:n + 100], ten), n)
+    moi cat lan cuoi — khong de lai mau "abc@dong" do cat ngang.
+    Gop khoang trang TRUOC khi che (cung thu tu voi _mot_dong): PHONE_RX chi chiu \\s{1,3} giua nhom so, sdt ngat boi
+    >= 4 khoang trang se lot vao .json / payload Groq roi bi gop thanh doc duoc. Cua so tho rong gap 4 de chuoi nhieu
+    khoang trang van con du n + 100 ky tu sau khi gop; cat lai n + 100 giu regex chay tren chuoi ngan."""
+    gon = " ".join(str(text or "")[:4 * n + 400].split())[:n + 100]
+    return _cat(che(gon, ten), n)
 
 
 # ----------------------------------------------------------------------------- luat (ham thuan)
@@ -674,7 +679,8 @@ def _o(s) -> str:
 
 
 def _viec_md(v: dict, ngay: str) -> list:
-    rid = ", ".join("`%s`" % r for r in v["request_ids"])
+    # request_id null (ban ghi cu) khong in "`None`": nguoi doc tuong co id that ten None
+    rid = ", ".join("`%s`" % r for r in v["request_ids"] if r) or "không có"
     L = ["### %d. %s — `%s` · %d câu" % (v["stt"], v["tieu_de"], v["nguyen_nhan"], v["so_cau"]),
          "- Dòng BACKLOG nháp: `| B?? | %s: \"%s\" | chờ | ca eval tái hiện đạt | eval | job ra_soat %s |`"
          % (_o(v["tieu_de"]), _o(v["cau_hoi"]), ngay),
@@ -682,9 +688,16 @@ def _viec_md(v: dict, ngay: str) -> list:
     L += ["- Câu cùng cụm: %s" % c for c in v["cau_khac"]]
     L += ["- request_id: %s" % rid, "- Nhóm luật: %s" % ", ".join(v["nhom"]),
           "- Chẩn đoán: `%s`%s" % (v["nguyen_nhan"], (" — " + v["giai_thich"]) if v["giai_thich"] else ""),
-          # Hai backtick: cau co '`' van nam tron trong mot doan code, JSON giu nguyen cau de chep vao eval
-          "- Ca eval tái hiện: `` %s ``" % json.dumps(v["ca_eval"], ensure_ascii=False), ""]
+          "- Ca eval tái hiện: %s" % _code_span(json.dumps(v["ca_eval"], ensure_ascii=False)), ""]
     return L
+
+
+def _code_span(s: str) -> str:
+    """Code span CommonMark giu nguyen s (JSON de chep vao eval): rao dai hon chuoi backtick lien dai nhat trong s
+    thi s khong dong span som. Luon them dau cach hai dau — CommonMark bo dung mot dau cach moi ben, nen s bat dau /
+    ket thuc bang backtick khong dinh vao rao."""
+    f = "`" * (max((len(m) for m in re.findall("`+", s)), default=0) + 1)
+    return "%s %s %s" % (f, s, f)
 
 
 def _hoi_cau(h: dict, ngay: str) -> str:
