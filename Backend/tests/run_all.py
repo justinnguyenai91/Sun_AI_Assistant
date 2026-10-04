@@ -218,6 +218,8 @@ UNIT = [
     ("B40d1 — cạnh ncc_dat_mua (NCC -> vật tư theo ngày đặt, PO mua raw): tính tay, go-live DJVN, đếm ngày hẹn về; "
      "đột biến bỏ DELETED / sai chiều / bỏ mã nhà máy NCC / n_rows + 1 / tính lại bỏ DELETED",
      ["tests/test_build_core_kg_b40d1.py"], "docker"),
+    ("B40d1 — kiểm thử độc lập (đơn HIDDEN, dòng/đơn DELETED chéo, NCC/vật tư lạ, mã nhà máy chữ thường, đơn nhà máy khác, ngày đặt rác/NULL/dấu cách, 31/12–01/01, ranh go-live DJVN, gộp n_rows, partner/đơn lặp, rel cũ không đổi khi thêm n7)",
+     ["tests/test_build_core_kg_b40d1_tester.py"], "docker"),
     ("B40e — kiểm thử độc lập (walk_sql lọc ngày biên 31/12, mốc NULL, hiệu lực còn, stop_types nút đầu, injection)",
      ["tests/test_build_sun_core_b40e_tester.py"], "docker"),
     ("B38e — kiểm thử độc lập (uom chết/sống lặp, ví dụ fl NULL đủ trường)",
