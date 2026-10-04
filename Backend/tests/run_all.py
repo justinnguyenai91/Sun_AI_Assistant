@@ -277,6 +277,11 @@ UNIT = [
      ["tests/test_b09c2b1_pha.py"], ""),
     ("Nhập/xuất/tồn — ca phá độc lập B09c2b3 (nxt đứng riêng, ontology trên câu eval, trùng mã, Infinity, NFC, auth)",
      ["tests/test_b09c2b3_pha.py"], ""),
+    # vai giay, Python thuan (MES/kho gia): B09d1 — loi thanh pham thang lich da dong doc facts_daily_defect
+    ("Lỗi thành phẩm tháng lịch đã đóng từ kho (facts_daily_defect, MANUAL); tháng mở/không token/MES TEST/kho lỗi → API (B09d1)",
+     ["tests/test_dw_month_b09d1.py"], ""),
+    ("Lỗi thành phẩm tháng lịch — ca phá độc lập B09d1 (ranh năm, giờ UTC/VN, from/to có giờ, phạm vi, tên triệu chứng RUNNING)",
+     ["tests/test_dw_month_b09d1_tester.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

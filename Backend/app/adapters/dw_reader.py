@@ -23,7 +23,7 @@ import math
 import os
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import asyncpg
@@ -68,20 +68,40 @@ SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
 # B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
 # vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,
 # cung cach chon voi SQL_CLOSED_PERIOD, de khong cong hai ky vao nhau. Ten vat tu: dim_material co the lap ma (dong
-# DELETED doi ma) -> gop theo ma truoc khi noi, neu khong mot vat tu thanh nhieu dong.
+# DELETED doi ma) -> gop theo ma truoc khi noi, neu khong mot vat tu thanh nhieu dong. Ten lay tu dong khong DELETED,
+# id moi nhat (khong max theo chu cai: max co luc ra ten cua dong da xoa, lech voi ten API tra).
 SQL_STOCK_PERIOD = (
     "SELECT p.material_code, n.material_name, p.month_start_qty, p.gr_to_wh, p.except_gr, p.adj_increase, "
     "p.gi_to_line, p.except_gi, p.adj_decrease, p.current_qty, p.closing_qty, p.gap_qty, p.start_known "
     "FROM core.fact_stock_period p "
-    "LEFT JOIN (SELECT material_code, max(material_name) AS material_name FROM core.dim_material "
-    "WHERE factory = $1 GROUP BY material_code) n ON n.material_code = p.material_code "
+    "LEFT JOIN (SELECT material_code, (array_agg(material_name ORDER BY state IS DISTINCT FROM 'DELETED' DESC, "
+    "material_id DESC))[1] AS material_name FROM core.dim_material "
+    "WHERE factory = $1 AND material_name IS NOT NULL GROUP BY material_code) n ON n.material_code = p.material_code "
     "WHERE p.factory = $1 AND p.month = $2 AND p.end_utc = "
     "(SELECT max(end_utc) FROM core.fact_stock_period WHERE factory = $1 AND month = $2)"
 )
 STOCK_PERIOD_NUM = ("month_start_qty", "gr_to_wh", "except_gr", "adj_increase", "gi_to_line", "except_gi",
                     "adj_decrease", "current_qty", "closing_qty", "gap_qty")
 
-ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD)
+# B09d1: loi THANH PHAM theo khoang ngay lich (tung thang lich da dong). Chi level='product' AND input_type='MANUAL':
+# API /process-defect chi tra MANUAL (B04c) — K07..K10 cua check_api doi chieu dung dieu kien nay voi API. Gop theo
+# (ngay, line, model, trieu chung) de lop tren tu nhom theo line / trieu chung / thang nhu voi ban ghi API.
+# Ten trieu chung: dim_defect_symptom co the lap ma (dong DELETED) -> gop theo ma truoc khi noi, cung cach ten vat tu
+# (FAC01 co 25 ma lap; max theo chu cai ra ten dong DELETED, vd AE00006).
+SQL_DEFECT_RANGE = (
+    "SELECT d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name, sum(d.qty) AS qty "
+    "FROM core.facts_daily_defect d "
+    "LEFT JOIN (SELECT symptom_code, (array_agg(symptom_name ORDER BY state IS DISTINCT FROM 'DELETED' DESC, "
+    "symptom_id DESC))[1] AS symptom_name FROM core.dim_defect_symptom "
+    "WHERE factory = $1 AND symptom_name IS NOT NULL GROUP BY symptom_code) n ON n.symptom_code = d.symptom_code "
+    "WHERE d.factory = $1 AND d.level = 'product' AND d.input_type = 'MANUAL' AND d.date BETWEEN $2 AND $3 "
+    "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name"
+)
+
+ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE)
+
+# Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
+VN_TZ = timezone(timedelta(hours=7))
 
 _period_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
 
@@ -265,4 +285,101 @@ async def stock_period(factory: str, month: str) -> Dict[str, Any]:
         # NULL = khong biet -> coi nhu khong co ton dau ky (an toan: cau tra loi se canh bao thay vi im lang)
         rec["start_known"] = r["start_known"] is True
         out.append(rec)
+    return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+# ------------------------------------------------------------------ B09d1: thang lich da dong
+def _snapshot_date(comment: Any) -> Optional[date]:
+    """Ngay ban sao (date) tu comment schema 'raw_*_YYYYMMDD'; khong co / ngay hong -> None (coi nhu khong biet)."""
+    m = re.search(r"_(\d{4})(\d{2})(\d{2})$", str(comment or ""))
+    if not m:
+        return None
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+def _next_month_start(month: str) -> Optional[date]:
+    m = re.fullmatch(r"(\d{4})-(\d{2})", str(month or "").strip())
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        return None
+    y, mo = int(m.group(1)), int(m.group(2))
+    return date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
+
+
+def month_closed(month: str, now_vn: datetime, snap: Optional[date]) -> bool:
+    """Luat chu SP 01/10: thang lich M da dong <=> gio VN da qua het M VA ban sao kho co ngay >= ngay 1 thang M+1.
+    Dieu kien hai: ban sao chup trong thang M (vd 30/09) chua co nhung dong MES ghi cuoi ngay cuoi thang.
+    Thieu ngay ban sao (comment hong) -> coi la MO: khong chung minh duoc kho da du thang thi di API."""
+    nxt = _next_month_start(month)
+    if nxt is None or snap is None or not isinstance(now_vn, datetime):
+        return False
+    # Gio co mui gio -> doi sang VN; gio tran coi la gio VN (nguoi goi da tinh san)
+    now_d = (now_vn.astimezone(VN_TZ) if now_vn.tzinfo else now_vn).date()
+    return now_d >= nxt and snap >= nxt
+
+
+def months_between(frm: date, to: date) -> List[str]:
+    """Moi thang 'YYYY-MM' ma khoang [frm, to] cham toi (ca hai dau)."""
+    out = []
+    y, m = frm.year, frm.month
+    while (y, m) <= (to.year, to.month):
+        out.append("%04d-%02d" % (y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+async def snapshot_date(factory: str) -> Optional[date]:
+    """Ngay ban sao cua nha may (ma goc) doc tu COMMENT schema; ma la / khong comment -> None."""
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    if not schema:
+        return None
+    snap = (await _run((SQL_SNAPSHOT, (schema,))))[0]
+    return _snapshot_date(snap[0][0] if snap else "")
+
+
+async def calendar_month_closed(factory: str, month: str, now_vn: Optional[datetime] = None) -> bool:
+    """Thang lich `month` ('YYYY-MM') cua nha may (ma goc) da dong chua — xem month_closed."""
+    return month_closed(month, now_vn or datetime.now(VN_TZ), await snapshot_date(factory))
+
+
+async def calendar_range_closed(factory: str, frm: date, to: date,
+                                now_vn: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Khoang ngay lich [frm, to] doc kho duoc khong: MOI thang trong khoang da dong (mot lan doc ngay ban sao).
+    Vat sang thang mo -> None: ca khoang di API, khong ghep kho + API trong mot cau tra loi.
+    Tra {start_vn, end_vn (date), months, snapshot 'dd/mm'} — cung khoa start_vn/end_vn voi ky INVENTORY de
+    supply_service._read_dw dung chung."""
+    if not isinstance(frm, date) or not isinstance(to, date) or frm > to:
+        return None
+    snap = await snapshot_date(factory)
+    now = now_vn or datetime.now(VN_TZ)
+    months = months_between(frm, to)
+    if not all(month_closed(m, now, snap) for m in months):
+        return None
+    return {"start_vn": frm, "end_vn": to, "months": months,
+            "snapshot": "%02d/%02d" % (snap.day, snap.month) if snap else ""}
+
+
+async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
+    """B09d1: loi thanh pham MANUAL trong [frm, to] (ngay lich) tu facts_daily_defect, kem ngay ban sao.
+
+    Tra {"rows": [{date 'YYYY-MM-DD', line_code, model_code, symptom_code, symptom_name, qty: float}],
+    "snapshot": "dd/mm" hoac ""}. So khong doc duoc / NaN / Infinity -> DwUnavailable (nguoi goi ve API)."""
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    rows, snap = await _run((SQL_DEFECT_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    out = []
+    for r in rows:
+        try:
+            qty = float(r["qty"]) if r["qty"] is not None else 0.0
+        except (TypeError, ValueError):
+            raise DwUnavailable("qty loi khong doc duoc") from None
+        # numeric Postgres cho phep 'NaN' / Infinity: khong phai so MES -> roi ve API (cung luat stock_period)
+        if not math.isfinite(qty):
+            raise DwUnavailable("qty loi khong huu han")
+        d = r["date"]
+        out.append({"date": d.isoformat() if isinstance(d, (date, datetime)) else str(d or ""),
+                    "line_code": str(r["line_code"] or ""), "model_code": str(r["model_code"] or ""),
+                    "symptom_code": str(r["symptom_code"] or ""), "symptom_name": str(r["symptom_name"] or ""),
+                    "qty": qty})
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
