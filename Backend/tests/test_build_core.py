@@ -1155,7 +1155,9 @@ try:
 except bc.CoreError:
     pass
 check("onhand: mot bo loc psql, khu nhan sau loc (row_number id nho nhat), nhan NULL giu",
-      _oh.count(":onhand_filter") == 1 and "from public.t_stock_movement s where :onhand_filter )" in _oh
+      _oh.count(":onhand_filter") == 1
+      # B09c2b6: bo nhan / dot in DELETED cung o buoc loc, truoc khu nhan
+      and "from public.t_stock_movement s where :onhand_filter and :label_live_s )" in _oh
       and "row_number() over (partition by s.label_id order by s.stock_movement_id) as rn" in _oh
       and "from s where s.rn = 1 or s.label_id is null" in _oh)
 check("onhand: so ton cua MES, numeric; blocked theo ONHAND_BLOCKED; as_of + co truoc moc qua bien psql",
@@ -1195,7 +1197,8 @@ _ok = bc._onhand_keys_sql.__code__
 check("onhand: --check doc lap khong dung onhand_filter / STATE_LIVE / core_90 %s" % (_ok.co_names,),
       not {"onhand_filter", "STATE_LIVE", "ONHAND_SOURCE", "_onhand_raw_sql", "load_sql", "SQL_DIR"} & set(_ok.co_names)
       and not any("row_number" in c for c in _ok.co_consts if isinstance(c, str) and c != bc._onhand_keys_sql.__doc__)
-      and "WHERE i_state NOT IN ('DELETED')), s AS" in bc._onhand_keys_sql()
+      # B09c2b6: them anti-join nhan / dot in DELETED (dz) viet tay
+      and "WHERE m.i_state NOT IN ('DELETED') AND dz.lab IS NULL), s AS" in bc._onhand_keys_sql()
       # B03e3c: vat tu theo nhan tinh lai bang JOIN + GROUP BY rieng, khong dung chung doan noi cua phan chi log
       and not {"_LABEL_MAT_JOIN", "_LABEL_MISS_CASE"} & set(_ok.co_names)
       # (tester B03e3c) doc core_90 bang duong dan tu dung (os.path.dirname(__file__)) lot qua co_names -> chan ca

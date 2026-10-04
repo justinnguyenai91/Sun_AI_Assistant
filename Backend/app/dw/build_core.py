@@ -120,12 +120,46 @@ DIM_TABLES = ("dim_org",) + tuple(DIM_SOURCE) + (PERIOD_TABLE,)
 # production-result gui reflect=Y, kho khong loc thi so kho lech so live (raw DJVN 06/2026 299 luot / 5.980 sp
 # reflect='N', TMS 9 / 9). '= Y' (khong phai '<> N') de NULL cung bi loai: API khong tra luot khong co co reflect.
 STATE_LIVE = "i_state <> 'DELETED'"
+# B09c2b6 (chu SP 04/10): nhan (t_label) DELETED HOAC dot in cua nhan (t_label_detail) DELETED -> moi bien dong kho
+# cua nhan do coi nhu khong ton tai, du chinh dong la RUNNING: MES bo, Sun cong vao thi lech API (job dem 04/10, K21
+# DJVN 07: 19 dong RUNNING cua dot in 121407 / 91949 da DELETED -> 8040-B12 grToWH/adjustDecrease +8000,
+# G5591-E12-CCW adjustDecrease +594). Ap cho core_75 (bien dong ky), core_90 (ton tai cho), core_60 (kiem nhap theo
+# nhan) va doi_chieu_ky (duong --check / doi chieu API cua core_75). MOT dinh nghia o day, cac noi chi goi ham.
+# `= 'DELETED'` (khong `<>`): i_state NULL / HIDDEN cua nhan khong phai "da xoa" -> giu. Dong khong nhan (label_id
+# NULL) hoac nhan mo coi khong khop t_label -> giu nhu cu (khong co gi de biet la da xoa).
+# Bi danh trong menh de con la xl / xd: bang ngoai khong duoc dat trung hai ten nay.
+LABEL_ALIAS_RX = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def label_dead(alias: str) -> str:
+    """Dieu kien SQL: dong cua bang `alias` (co label_id + label_factory_code) thuoc nhan DELETED hoac dot in
+    DELETED."""
+    if not isinstance(alias, str) or not LABEL_ALIAS_RX.match(alias) or alias in ("xl", "xd"):
+        raise ValueError("bi danh la: %r" % (alias,))
+    return ("EXISTS (SELECT 1 FROM public.t_label xl LEFT JOIN public.t_label_detail xd "
+            "ON xd.label_detail_id = xl.label_detail_id AND xd.i_factory_code = xl.label_detail_factory_code "
+            "WHERE xl.label_id = {a}.label_id AND xl.i_factory_code = {a}.label_factory_code "
+            "AND (xl.i_state = 'DELETED' OR xd.i_state = 'DELETED'))".format(a=alias))
+
+
+def label_live(alias: str) -> str:
+    """Nguoc cua label_dead: dong giu lai (nhan song, khong nhan, hoac nhan mo coi)."""
+    return "NOT " + label_dead(alias)
+
+
 SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL AND s.i_reflect = 'Y'" % STATE_LIVE
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
 LOSS_FILTER = "l." + STATE_LIVE
 CAL_FILTER = "c." + STATE_LIVE
-INSP_FILTER = "i." + STATE_LIVE
+# B09c2b6: lan kiem THEO NHAN (khong co dong ke hoach — core_60 chi di duong nhan khi do) cua nhan / dot in DELETED
+# -> bo ca lan kiem. Nam trong bo loc (khong viet them vao core_60) de dem dong raw cua --check cung bo dung dong do.
+# Raw 03/10: TMS 2 lan kiem theo nhan, DJVN 0 -> 0 lan bi bo.
+INSP_FILTER = ("i." + STATE_LIVE + " AND NOT EXISTS (SELECT 1 FROM public.t_inspection_gr_label_result xr "
+               "WHERE xr.inspection_id = i.inspection_id AND xr.i_factory_code = i.i_factory_code "
+               "AND NOT EXISTS (SELECT 1 FROM public.t_inspection_gr_plan_result xp "
+               "WHERE xp.inspection_id = i.inspection_id AND xp.i_factory_code = i.i_factory_code) AND "
+               + label_dead("xr") + ")")
 # B03f2a: t_user_action_log khong co i_state (va khong co cot nha may) -> khong co gi de bo ngoai moc go-live.
 # Van phai la mot dieu kien that (khoa NOT NULL trong DDL, luon dung) de fact_filter ghep "AND moc" nhu fact khac.
 UA_FILTER = "u.i_user_action_log_id IS NOT NULL"
@@ -1344,6 +1378,9 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     # Ton theo nhan (B03e3): bo loc chi DELETED, moc go-live chi de gan co, ngay anh chup tu ten DB
     fv += ["-v", "onhand_filter=" + onhand_filter(factory), "-v", "onhand_go_live=" + onhand_go_live(factory),
            "-v", "as_of=" + as_of_date(db), "-v", "onhand_blocked=" + ONHAND_BLOCKED]
+    # B09c2b6: bo nhan / dot in DELETED — core_75 (bi danh h cua bang lich su) va core_90 (bi danh s cua
+    # t_stock_movement); core_60 da co trong insp_filter
+    fv += ["-v", "label_live_h=" + label_live("h"), "-v", "label_live_s=" + label_live(ONHAND_SOURCE[1])]
     # Khieu nai (B03o): bo loc chi DELETED + nha may, moc go-live chi de gan co
     for src in CLAIM_SOURCE:
         fv += ["-v", "claim_%s_filter=%s" % (src, claim_filter(src, factory))]
@@ -3229,11 +3266,19 @@ def _insp_keys_sql(factory: str) -> str:
     d = go_live_date(factory)
     # B40b vong 2: moc la 00:00 NGAY VN = 17:00 UTC hom truoc (inspection_time la UTC); so tren timestamp, khong qua
     # bieu thuc +7 gio ::date cua FACT_DATE -> van doc lap voi core
-    since = ("WHERE x.ts IS NULL OR x.ts >= %s::timestamp - interval '7 hours'" % lr._lit(d)) if d else ""
+    since = (" AND (x.ts IS NULL OR x.ts >= %s::timestamp - interval '7 hours')" % lr._lit(d)) if d else ""
     return (
         "WITH r AS MATERIALIZED (SELECT inspection_id AS id, i_factory_code AS f, inspection_time AS ts, "
         "i_dte_log_i AS lg, ng_qty AS nq FROM public.t_inspection_gr_result WHERE i_state NOT IN ('DELETED')), "
-        "w AS (SELECT x.id, x.f, x.lg, x.nq FROM r x {since}), "
+        # B09c2b6: lan kiem co dong nhan cua nhan / dot in DELETED (dli) bi bo khi KHONG co dong ke hoach (hp). Viet
+        # tay ('DELETED' IN (...) + anti-join), KHONG goi label_dead: bo dieu kien o INSP_FILTER thi phai lech
+        "dli AS (SELECT DISTINCT q.inspection_id AS id, q.i_factory_code AS f FROM public.t_inspection_gr_label_result q "
+        "JOIN public.t_label t ON t.label_id = q.label_id AND t.i_factory_code = q.label_factory_code "
+        "LEFT JOIN public.t_label_detail dt ON dt.label_detail_id = t.label_detail_id "
+        "AND dt.i_factory_code = t.label_detail_factory_code WHERE 'DELETED' IN (t.i_state, dt.i_state)), "
+        "hp AS (SELECT DISTINCT inspection_id AS id, i_factory_code AS f FROM public.t_inspection_gr_plan_result), "
+        "w AS (SELECT x.id, x.f, x.lg, x.nq FROM r x LEFT JOIN dli ON dli.id = x.id AND dli.f = x.f "
+        "LEFT JOIN hp ON hp.id = x.id AND hp.f = x.f WHERE (dli.id IS NULL OR hp.id IS NOT NULL){since}), "
         # Don vi: uom DELETED khong dung (viet NOT IN, core_60 viet <>); chuoi rong -> NULL bang CASE (core: nullif).
         # NOT IN ('DELETED') CO Y viet tay, khong lay tu STATE_LIVE / CATALOG_ROW_FILTER: --check phai doc lap voi
         # core de bat loi cua chinh hang do (test_build_core ca "insp: --check doc lap" cam STATE_LIVE). Nghia
@@ -4289,13 +4334,19 @@ def _check_move(db: str, bad_type: set, stats, factory: str) -> list:
     return errs
 
 
+def onhand_live(factory: str) -> str:
+    """Bo loc dong raw ma core_90 giu: onhand_filter + bo nhan / dot in DELETED (B09c2b6, -v label_live_s). Chi --check
+    dem raw dung; core_80 van dung onhand_filter tran cho ban ghi ton `sm` (khong thuoc luat 04/10)."""
+    return "%s AND %s" % (onhand_filter(factory), label_live(ONHAND_SOURCE[1]))
+
+
 def _onhand_raw_sql(factory: str, select: str, group: str = "") -> str:
-    """Dong raw ton theo nhan qua CUNG onhand_filter nhu lan dung, khu nhan trung (moi label_id giu id nho nhat,
+    """Dong raw ton theo nhan qua CUNG bo loc nhu lan dung (onhand_live), khu nhan trung (moi label_id giu id nho nhat,
     nhan NULL khong khu) bang DISTINCT ON — core_90 dung row_number. `select`/`group` chay tren bang con `x`."""
     src, a, key = ONHAND_SOURCE
     return ("SELECT {sel} FROM (SELECT DISTINCT ON ({a}.label_id, CASE WHEN {a}.label_id IS NULL THEN {a}.{k} END) "
             "{a}.* FROM public.{s} {a} WHERE {f} ORDER BY {a}.label_id, CASE WHEN {a}.label_id IS NULL THEN {a}.{k} END, "
-            "{a}.{k}) x{g}".format(sel=select, a=a, k=lr._q(key), s=lr._q(src), f=onhand_filter(factory),
+            "{a}.{k}) x{g}".format(sel=select, a=a, k=lr._q(key), s=lr._q(src), f=onhand_live(factory),
                                    g=" GROUP BY " + group if group else ""))
 
 
@@ -4325,9 +4376,16 @@ def _onhand_keys_sql() -> str:
     bin_code): sua tay so ton / id-ma-ten-don vi vat tu / nguon vat tu / xoa hay chen dong -> SAI, in 5 dong dau moi
     chieu."""
     return (
-        "WITH s0 AS MATERIALIZED (SELECT stock_movement_id AS id, label_id AS lab, label_factory_code AS lf, "
-        "i_gr_plan_id AS pid, gr_plan_factory_code AS pf, bin_id AS bid, bin_factory_code AS bf, stock_status AS st, "
-        "stock_qty AS q FROM public.t_stock_movement WHERE i_state NOT IN ('DELETED')), "
+        # B09c2b6: nhan chet = nhan DELETED hoac dot in DELETED. Viet tay ('DELETED' IN (...) + anti-join), KHONG goi
+        # label_dead / label_live: bo dieu kien o core_90 thi phep tinh nay phai lech
+        "WITH dlab AS MATERIALIZED (SELECT t.label_id AS lab, t.i_factory_code AS lf FROM public.t_label t "
+        "LEFT JOIN public.t_label_detail dt ON dt.label_detail_id = t.label_detail_id "
+        "AND dt.i_factory_code = t.label_detail_factory_code WHERE 'DELETED' IN (t.i_state, dt.i_state)), "
+        "s0 AS MATERIALIZED (SELECT m.stock_movement_id AS id, m.label_id AS lab, m.label_factory_code AS lf, "
+        "m.i_gr_plan_id AS pid, m.gr_plan_factory_code AS pf, m.bin_id AS bid, m.bin_factory_code AS bf, "
+        "m.stock_status AS st, m.stock_qty AS q FROM public.t_stock_movement m LEFT JOIN (SELECT DISTINCT lab, lf "
+        "FROM dlab) dz ON dz.lab = m.label_id AND dz.lf = m.label_factory_code "
+        "WHERE m.i_state NOT IN ('DELETED') AND dz.lab IS NULL), "
         "s AS (SELECT * FROM (SELECT DISTINCT ON (lab) * FROM s0 WHERE lab IS NOT NULL ORDER BY lab, id) y "
         "UNION ALL SELECT * FROM s0 WHERE lab IS NULL), "
         # ten don vi cua danh muc: uom DELETED (hoac i_state NULL) khong dung, gom cach viet nhu cot unit cua core
@@ -4375,7 +4433,7 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     n_core = int(_psql("SELECT count(*) FROM %s.%s" % (SCHEMA, t), db)[0])
     n_raw = int(_psql(_onhand_raw_sql(factory, "count(*)"), db)[0])
     log.info("  %s.%s %d dong / public.%s %d dong (loc: %s, khu nhan trung)", SCHEMA, t, n_core, src, n_raw,
-             onhand_filter(factory))
+             onhand_live(factory))
     if n_core != n_raw:
         errs.append("%s %d dong != %s %d dong theo dieu kien loc + khu nhan trung" % (t, n_core, src, n_raw))
     # count(label_id)/count(DISTINCT label_id) deu bo NULL: dong khong nhan (giu co y) khong bi coi la trung nhau
@@ -4435,7 +4493,7 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     # Nhan trung sau loc: so nhan, so dong bo
     r = _psql("SELECT count(*) || '|' || coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM public.{s} {a} "
               "WHERE {f} AND {a}.label_id IS NOT NULL GROUP BY {a}.label_id HAVING count(*) > 1) d"
-              .format(s=lr._q(src), a=a, f=onhand_filter(factory)), db)[0].split("|")
+              .format(s=lr._q(src), a=a, f=onhand_live(factory)), db)[0].split("|")
     label_dup = (int(r[0]), int(r[1]))
     if label_dup[0]:
         log.info("  %s: %d nhan trung -> bo %d dong (giu id nho nhat)", t, label_dup[0], label_dup[1])

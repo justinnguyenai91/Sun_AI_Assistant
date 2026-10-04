@@ -156,8 +156,11 @@ def docker_part():
         ro, so, eo = probe(old_dir)
         rn, sn, en = probe(BACKEND)
         check("R probe module cu/moi chay duoc %s %s" % (eo, en), ro == 0 and rn == 0)
+        # B09c2b6 doi CO Y INSP_FILTER (bo lan kiem theo nhan cua nhan / dot in DELETED). Canh kiem nhap cua graph chi
+        # lay lan kiem CO dong ke hoach nen dieu kien them khong doi so -> thay lai bo loc cu roi so tung byte
+        sn_cmp = sn.replace(bc.INSP_FILTER, "i." + bc.STATE_LIVE)
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
-              ro == 0 and so == sn)
+              ro == 0 and so == sn_cmp)
 
         if not start_container(cname, check):
             return

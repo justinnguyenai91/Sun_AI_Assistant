@@ -26,6 +26,8 @@
 -- KHONG lay tu ke hoach / ket qua ke hoach: tep dinh kem, luong duyet noi bo, ghi chu tu do (remark, teco_remark);
 -- partner chi lay ma + ten giao dich (i_national_name) + id (B40b, cot cuoi).
 -- Moi buoc LEFT JOIN, khong loc trang thai o bang con / ke hoach / nhan / danh muc (nhu core_80, core_90).
+-- Ngoai le B09c2b6 (chu SP 04/10): lan kiem theo NHAN ma nhan DELETED hoac dot in (t_label_detail) DELETED bi bo
+-- ca lan — dieu kien nam trong :insp_filter (build_core.INSP_FILTER, dung build_core.label_dead) chu khong o day.
 --
 -- B40g: LAN KIEM DAU. MES sua de len DUNG MOT dong kiem: PLANNED -> FAIL (da duyet action) -> PASS (da nhap
 -- sorted_qty); khi PASS thi inspection_time va qc_result bi ghi de -> date / qc_result la trang thai CUOI, khong phai

@@ -8,6 +8,8 @@
 --    go-live (period_filter) -> khong can moc rieng o day.
 --  * Dong vao ky khi start_utc <= process_time < end_utc (ca hai la UTC): dong ghi DUNG gio dong ky thuoc ky SAU.
 --  * Bo dong DELETED: API khong tinh (TMS 2026-05 tinh ca DELETED thi lech 238 o).
+--  * B09c2b6 (chu SP 04/10): bo ca dong RUNNING cua nhan DELETED hoac dot in (t_label_detail) DELETED — MES bo
+--    (DJVN 07: 19 dong dot in 121407 / 91949). Dieu kien chung build_core.label_live, vao day qua -v label_live_h.
 --  * Vat tu = nhan -> chi tiet nhan -> danh muc; nhan khong ra vat tu thi ke hoach nhap; khong ra gi -> '-' (giu so,
 --    khong de dong mat am tham). Cung duong voi core_90_onhand / doi_chieu_ky._NOI_VAT_TU.
 --  * Ma -> cot (VIET TAY o day; build_core --check tinh lai bang doi_chieu_ky.ANH_XA — hai duong doc lap). Raw ghi xuat
@@ -63,7 +65,8 @@ WITH ky AS (
           AND ml.i_material_master_id IS NULL
     LEFT JOIN public.t_md_material_master m
            ON m.i_material_master_id = p.material_id AND m.i_factory_code = p.material_factory_code
-    WHERE h.i_state <> 'DELETED' AND h.i_factory_code = :'factory'
+    -- :label_live_h = build_core.label_live('h'): bo dong cua nhan / dot in DELETED (B09c2b6)
+    WHERE h.i_state <> 'DELETED' AND h.i_factory_code = :'factory' AND :label_live_h
 ), g AS (
     SELECT month, material_code,
            sum(CASE WHEN op IN ('D026001', 'D026010') THEN q ELSE 0 END)                         AS gr_to_wh,

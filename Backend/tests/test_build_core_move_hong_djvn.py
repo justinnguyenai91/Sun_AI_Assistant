@@ -259,8 +259,11 @@ def docker_part():
               and not any(LABEL_DUP_HINT in x for x in lg))
         e_all = bc.check_db(db, "FAC01")
         oh = [x for x in e_all if x.startswith("fact_stock_onhand")]
-        check("(v6k) ghi nhan: t_label trung nhan dong onhand -> --check onhand SAI %s" % [x[:160] for x in oh[:3]],
-              len(oh) > 0)
+        # Truoc B09c2b6: t_label trung nhan dong ton 700 -> --check onhand SAI (ghi nhan). Tu luat 04/10, nhan 960 co
+        # dong DELETED = nhan da xoa -> dong ton 700 bi bo o ca core_90 lan --check, khong con gi de nhan dong
+        oh700 = lr.psql("SELECT count(*) FROM mes_core.fact_stock_onhand WHERE src_id = 700", db)
+        check("(v6k) nhan 960 co dong DELETED -> ton 700 bi bo (B09c2b6), onhand khong SAI %s %s"
+              % (oh700, [x[:160] for x in oh[:3]]), oh == [] and oh700 == ["0"])
         q("DELETE FROM public.t_label WHERE label_id = 99001 OR (label_id = 960 AND i_state = 'DELETED')")
         check("sau (v6k) TMS sach", run() == 0 and move_errs(db, "FAC01") == []
               and not [x for x in bc.check_db(db, "FAC01") if x.startswith("fact_stock_onhand")])

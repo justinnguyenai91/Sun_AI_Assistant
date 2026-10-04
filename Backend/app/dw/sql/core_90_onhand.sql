@@ -25,8 +25,10 @@
 -- (s.label_id, s.label_factory_code) -> t_label (label_id, i_factory_code) -> (label_detail_id,
 -- label_detail_factory_code) -> t_label_detail (label_detail_id, i_factory_code) -> (i_material_id,
 -- i_material_factory_code) -> t_md_material_master (i_material_master_id, i_factory_code) -> t_md_uom.
--- KHONG loc i_state o nhan / chi tiet / danh muc (nhu core_80): nhan DELETED/HIDDEN van noi dung vat tu cua dong
--- ton song; danh muc giu moi trang thai de van ra ma vat tu cu.
+-- KHONG loc i_state o chi tiet / danh muc khi NOI vat tu (nhu core_80): danh muc giu moi trang thai de van ra ma vat
+-- tu cu. NHUNG (B09c2b6, chu SP 04/10) dong ton cua nhan DELETED hoac dot in (t_label_detail) DELETED bi BO truoc khi
+-- khu nhan trung: :label_live_s = build_core.label_live('s'), cung dinh nghia voi core_75 / core_60. Raw 03/10: DJVN
+-- 24 dong (ton 0), TMS 0. onhand_filter giu nguyen vi core_80 dung chung no cho ban ghi ton `sm`.
 -- Ke hoach nhap (i_gr_plan_id -> t_md_good_receipt_plan -> danh muc) CHI la duong du phong khi nhan khong ra vat
 -- tu (nhan mo coi, chi tiet tro nha may khac...). material_source = 't_label' / 'gr_plan' / NULL.
 -- Raw 20/09 moi dong ton ca hai nha may di duoc duong nhan. Ke hoach xuat khong con dung (vat tu cua nhan khong
@@ -44,7 +46,7 @@ WITH s AS (
            s.last_gi_date, s.i_state,
            row_number() OVER (PARTITION BY s.label_id ORDER BY s.stock_movement_id) AS rn
     FROM public.t_stock_movement s
-    WHERE :onhand_filter
+    WHERE :onhand_filter AND :label_live_s
 ),
 s1 AS (
     -- nhan NULL khong co gi de biet la trung -> khong khu (raw 20/09: 0 dong)
