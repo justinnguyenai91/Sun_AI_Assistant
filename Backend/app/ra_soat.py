@@ -41,6 +41,7 @@ import argparse
 import csv
 import datetime as dt
 import difflib
+import hashlib
 import io
 import json
 import os
@@ -98,10 +99,17 @@ URL_USER_RX = re.compile(r"(?<=://)[^\s/?#@]{1,256}@")
 # So dien thoai VN: 0 / +84 / 84 + 8-10 chu so, cho phep cach / cham / gach giua nhom. [0-9] chu khong \d (chu so
 # Unicode — da NFKC truoc nen chu so toan goc thanh ASCII). Thua con hon sot: ma lenh bat dau bang 0 dai 9-11 so cung
 # bi che — chap nhan.
-PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:[ .\-]?[0-9]){8,10}(?![\w])")
+# Giua nhom so cho \s{1,3} (xuong dong / tab / 2 dau cach): cau goc chua gop khoang trang van che duoc (tester B56c:
+# "0912\n345\n678" lot roi bi gop thanh "0912 345 678" doc duoc). Tran {1,3} giu regex khong chay bac 2.
+PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:(?:\s{1,3}|[.\-])?[0-9]){8,10}(?![\w])")
 # Dang co ngoac: (+84) 912345678, +84 (0) 912 345 678, (0912) 345 678 — bat ung vien bat dau bang '+' / '(' roi kiem
 # chu so trong do (_sdt_ngoac); ung vien khong ra so dien thoai thi giu nguyen
-PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9 .\-()+]{7,24}[0-9](?![\w])")
+PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9\s.\-()+]{7,24}[0-9](?![\w])")
+# Khoa / token nguoi dung dan vao cau hoi (quyet dinh dieu phoi B56c): tien to da biet, va moi chuoi chu+so (cho
+# phep _ - .) dai >= 32 khong dau cach. Ma nghiep vu (ma may, ma lot) ngan hon 32 nen khong bi dong.
+KHOA_TIEN_TO_RX = re.compile(r"(?<![\w.\-])(?:gsk_|sk-|sk_|ghp_|gho_|ghu_|ghs_|github_pat_|xox[a-z]-)[\w.\-]{6,512}"
+                             r"|\bBearer\s+[\w.\-~+/]{6,512}=*", re.IGNORECASE)
+KHOA_DAI_RX = re.compile(r"(?<![\w.\-])[\w.\-]{32,}(?![\w.\-])")
 
 
 def _sdt_ngoac(m) -> str:
@@ -125,12 +133,16 @@ def che(text, ten=()) -> str:
     (so lieu, ma line) ma khong lo ai. Van ban duoc NFKC truoc khi do: ten NFD va chu so toan goc khong lot.
     Nguoi goi nen cat chuoi truoc (_che_cat): regex chay tren do dai dau vao."""
     t = unicodedata.normalize("NFKC", str(text or ""))
+    # Email / dang nhap URL truoc ten: ten trung phan truoc '@' ma che truoc thi con lai "[người dùng]@dongjin.vn"
+    t = URL_USER_RX.sub("[đăng nhập]@", t)
+    t = EMAIL_RX.sub("[email]", t)
+    # Khoa truoc ten / sdt: che ten giua khoa se cat khoa thanh manh ngan hon 32 va lot
+    t = KHOA_TIEN_TO_RX.sub("[khoá]", t)
+    t = KHOA_DAI_RX.sub("[khoá]", t)
     for s in sorted({str(x).strip() for x in ten if x}, key=len, reverse=True):
         rx = _mau_ten(s)
         if rx is not None:
             t = rx.sub("[người dùng]", t)
-    t = URL_USER_RX.sub("[đăng nhập]@", t)
-    t = EMAIL_RX.sub("[email]", t)
     t = PHONE_RX.sub("[sđt]", t)
     return PHONE_NGOAC_RX.sub(_sdt_ngoac, t)
 
@@ -486,7 +498,9 @@ def _gom(recs: list) -> list:
 
 
 def _mot_dong(s) -> str:
-    return " ".join(che(s).split())
+    """Duong duy nhat dua cau goc ra file. Gop khoang trang TRUOC khi che: che truoc thi sdt bi xuong dong lot roi
+    sau khi gop thanh doc duoc."""
+    return che(" ".join(str(s or "").split()))
 
 
 def _muc(ma: str, ds: list) -> dict:
@@ -522,7 +536,9 @@ def sinh_viec(recs: list) -> dict:
         v = _muc(ma, ds)
         v["stt"] = i
         v["tieu_de"] = TIEU_DE.get(ma, "Sửa lỗi rà soát")
-        v["ca_eval"] = {"id": "RS-%s" % ds[0].get("request_id"), "question": v["cau_hoi"],
+        # request_id null (ban ghi cu): id theo bam cau da che — on dinh giua cac lan chay, khong ra "RS-None"
+        rid = ds[0].get("request_id") or "q" + hashlib.sha1(v["cau_hoi"].encode("utf-8")).hexdigest()[:10]
+        v["ca_eval"] = {"id": "RS-%s" % rid, "question": v["cau_hoi"],
                         "factory": NHA_MAY_EVAL.get(v["nha_may"], v["nha_may"]),
                         "nguon": {"request_id": ds[0].get("request_id"), "nguyen_nhan": ma}, "expect": {}}
         viec.append(v)
@@ -633,7 +649,7 @@ def _md(rep: dict) -> str:
                 continue
             L.append("- **%s** · %s · %s · `%s`" % (cd.get("nguyen_nhan") or "LỖI", ", ".join(c["nhom"]), c["phien"],
                                                    c["request_id"]))
-            L.append("  - Hỏi: %s" % " ".join(str(c["cau_hoi"]).split()))
+            L.append("  - Hỏi: %s" % _mot_dong(c["cau_hoi"]))
             if cd.get("loi") and not cd.get("nguyen_nhan"):
                 L.append("  - Lỗi: %s" % cd["loi"])
             elif cd.get("giai_thich"):
@@ -647,14 +663,14 @@ def _md(rep: dict) -> str:
         L.append("### %s — %d" % (NHAN[g], len(cs)))
         for c in cs[:20]:
             L.append("- %s · %s · %s · `%s`" % (c["luc"], c["phien"], c.get("answer_kind") or "—", c["request_id"]))
-            L.append("  - Hỏi: %s" % " ".join(str(c["cau_hoi"]).split()))
+            L.append("  - Hỏi: %s" % _mot_dong(c["cau_hoi"]))
         L.append("")
     return "\n".join(L) + "\n"
 
 
 def _o(s) -> str:
-    """O bang markdown: '|' trong cau nguoi dung lam vo cot."""
-    return str(s or "").replace("|", "/")
+    """O bang markdown trong khoi code: '|' lam vo cot, '`' dong khoi code som, xuong dong cat dong."""
+    return " ".join(str(s or "").replace("|", "/").replace("`", "'").split())
 
 
 def _viec_md(v: dict, ngay: str) -> list:
@@ -666,7 +682,8 @@ def _viec_md(v: dict, ngay: str) -> list:
     L += ["- Câu cùng cụm: %s" % c for c in v["cau_khac"]]
     L += ["- request_id: %s" % rid, "- Nhóm luật: %s" % ", ".join(v["nhom"]),
           "- Chẩn đoán: `%s`%s" % (v["nguyen_nhan"], (" — " + v["giai_thich"]) if v["giai_thich"] else ""),
-          "- Ca eval tái hiện: `%s`" % json.dumps(v["ca_eval"], ensure_ascii=False), ""]
+          # Hai backtick: cau co '`' van nam tron trong mot doan code, JSON giu nguyen cau de chep vao eval
+          "- Ca eval tái hiện: `` %s ``" % json.dumps(v["ca_eval"], ensure_ascii=False), ""]
     return L
 
 

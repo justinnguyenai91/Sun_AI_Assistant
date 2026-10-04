@@ -222,5 +222,15 @@ finally:
     rs.doc_du_lieu = goc
     shutil.rmtree(t)
 
+# Vong 1: khoa / token (quyet dinh dieu phoi) — che tien to + chuoi >= 32, giu ma nghiep vu ngan
+for s in ("gsk_abc123XYZdef", "sk-proj-12345678", "Bearer abc.def-ghi", "xoxb-1234-5678", "ab12" * 8):
+    check("che khoa %r" % s, s not in rs.che("dan " + s + " vao"))
+for s in ("LOT-2026-10-04-A123", "CNC-01", "FAC01", "a1" * 15):
+    check("giu ma ngan %r" % s, s in rs.che("ma " + s + " hom nay"))
+import time as _time
+_t0 = _time.time()
+rs.che("a" * 100000 + " " + "a." * 50000 + "@x")
+check("che chuoi dai khong bac 2 (%.2f s)" % (_time.time() - _t0), _time.time() - _t0 < 1)
+
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, n))
 sys.exit(1 if fails else 0)
