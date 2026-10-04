@@ -452,9 +452,36 @@ def answer_kind(resp: Dict[str, Any]) -> str:
     if src in ("capability", "chart"):
         return src
     d = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    # B56b: truoc day nhanh tu choi (mode abstain, khong co dong) roi xuong "empty" -> job ra soat dem nham thanh
+    # "khong co du lieu" va khong dem duoc cau ngoai pham vi
+    if d.get("mode") == "abstain":
+        return "abstain"
     if d.get("mode") == "ui":
         return "ui"
     if d.get("mode") == "chat":
         return "chat"
     rows = ((resp.get("planner_result") or {}).get("data") or []) if isinstance(resp.get("planner_result"), dict) else []
     return "data" if rows else "empty"
+
+
+# B56b — luat phu cho du lieu CU (truoc khi answer_kind co "abstain"): nhan cau tu choi qua NOI DUNG tra loi.
+# _TU_CHOI_CO_DINH = cau duoi co dinh app.py gan vao moi lan tu choi (ngoai pham vi / nha may la) -> chac chan la
+# abstain; _TU_CHOI_LOI = cach LLM chat noi "ngoai pham vi" -> chi dung cho answer_kind chat/empty.
+_TU_CHOI_CO_DINH = re.compile(
+    r"(Mình trả lời được: sản lượng|I can answer: output, plan vs actual|Mình không biết nhà máy \"|"
+    r"I do not know factory \")")
+_TU_CHOI_LOI = re.compile(
+    # Khong them "khong co du lieu": do la cau tra loi RONG (dung pham vi, ky do khong co dong), khong phai tu choi
+    r"(ngoài phạm vi|nằm ngoài khả năng|chưa hỗ trợ|không hỗ trợ|"
+    r"out of (my )?scope|not supported|outside (of )?(my|the) scope)", re.IGNORECASE)
+
+
+def tu_choi_co_dinh(text: Any) -> bool:
+    """Cau tra loi la ban tu choi co dinh cua app.py (du lieu cu ghi answer_kind = empty)."""
+    return bool(_TU_CHOI_CO_DINH.search(str(text or "")))
+
+
+def noi_dung_ngoai_pham_vi(text: Any) -> bool:
+    """Cau tra loi (chat / du lieu cu) noi thang la ngoai pham vi Sun."""
+    t = str(text or "")
+    return bool(_TU_CHOI_CO_DINH.search(t) or _TU_CHOI_LOI.search(t))
