@@ -194,19 +194,23 @@ class Checker:
                 return True
             nm = names.get(code) or ""
             return len(nm.strip()) >= 4 and nm != skip_name and _norm(nm) in text
-        return hit, sorted(set(candidates) | set(names)), names
+        # khoa co the la so (int) lan chuoi -> sorted() tron int/str se TypeError, ep het ve str
+        return hit, sorted({str(c) for c in candidates} | {str(n) for n in names}), names
 
     def _singled(self, top, factory, kind, candidates, max_others, key_col=None) -> list:
         """Cau tra loi phai CHI RA `top`, khong duoc tra lai ca danh sach: liet ke du moi line thi chu "CA01" nao
         cung co mat -> kiem 'co nhac' se dat gia. Cho phep nhac them toi da `max_others` doi tuong khac (vd "thap
         nhat CA01, sau do MO01")."""
         hit, cands, names = self._mentioned(factory, kind, candidates)
-        one_row = (len(self.rows) == 1 and key_col is not None
-                   and str((self.rows[0] or {}).get(key_col)) == str(top))
+        # Bang nhieu dong CUNG mot khoa (vd may x thang, numbers() cong lai) van la "chi ra mot doi tuong"
+        # Dong None (phan tu loi) bo qua, nhung phai con it nhat 1 dong that: bang rong / chi None khong duoc dat oan
+        real = [r for r in (self.rows or []) if r is not None]
+        one_row = bool(real and key_col is not None
+                       and all(str(r.get(key_col)) == str(top) for r in real))
         errs = []
         if not (hit(top) or one_row):
             errs.append("khong chi ra %s%s" % (top, (" (%s)" % names[top]) if names.get(top) else ""))
-        others = [c for c in cands if c != top and hit(c, skip_name=names.get(top))]
+        others = [c for c in cands if c != str(top) and hit(c, skip_name=names.get(top))]
         if len(others) > max_others:
             errs.append("liet ke them %d doi tuong khac (%s) — can chi ra mot, khong tra lai ca bang"
                         % (len(others), ", ".join(others[:6])))

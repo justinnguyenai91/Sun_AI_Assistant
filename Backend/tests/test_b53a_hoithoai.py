@@ -737,6 +737,161 @@ _px.shutdown()
 _up.shutdown()
 mr.SNAP_DIR, mr.GHI_TOI_DA = _snap_mr, _max_old
 
+
+# ---------------------------------------------------------------- 10. B53a tester vong 1: them ca co tinh lam hong (giu so ca 9.x)
+# 9.1 nha may la (khong phai TMS/DJVN) -> khong vo, tra rong thay vi nem loi
+check("names: nha may la -> rong (khong vo)", exp.names("XYZ-NHAMAY-LA", "line") == {})
+check("prod_drop_by_line: nha may la -> rong", exp.prod_drop_by_line("XYZ-NHAMAY-LA", "2026-07-01", "2026-08-31") == {})
+_ck_la = run_eval.Checker({"factory": "XYZ-NHAMAY-LA"}, resp(text="khong co du lieu"))
+check("chi_ra_top nha may la, khong fn -> SAI ro rang (khong crash)",
+      _ck_la.chi_ra_top({"kind": "line"}) != [])
+
+# 9.2 van ban tieng Han / tieng Anh khong trung ma/ten nao -> bao SAI ro, khong nham la dat
+exp.SNAP_DIR = os.path.join(TMP, "snap")  # khop thu muc _write_snap dung (TMP/snap/<fac>)
+_write_snap("FKR", "/api/rest/v1/productionOrder/search", [["from", "2026-08-01"], ["to", "2026-08-31"]],
+            [_po("a", "2026-08-02", "L1", 100, 50)])
+exp._INDEX.clear()
+spec_kr = {"fn": "prod_by_line", "args": {"d_from": "2026-08-01", "d_to": "2026-08-31"}, "metric": "actual",
+           "order": "desc", "kind": "line"}
+ck_kr = run_eval.Checker({"factory": "FKR"}, resp(text="데이터가 없습니다 (Korean: no data)"))
+check("chi_ra_top: van ban Han khong nhac line nao -> SAI", ck_kr.chi_ra_top(spec_kr) != [])
+ck_en_wrong = run_eval.Checker({"factory": "FKR"}, resp(text="There is no line data available in English."))
+check("chi_ra_top: van ban Anh khong nhac line nao -> SAI", ck_en_wrong.chi_ra_top(spec_kr) != [])
+
+# 9.3 ranh gioi nam 31/12 -> 01/01: khoa thang van tach dung qua nam
+_write_snap("FNY", "/api/rest/v1/productionOrder/search", [["from", "2025-12-01"], ["to", "2026-01-31"]],
+            [_po("a", "2025-12-31", "L1", 100, 90), _po("b", "2026-01-01", "L1", 50, 10)])
+exp._INDEX.clear()
+pd_ny = exp.prod_drop_by_line("FNY", "2025-12-01", "2026-01-31")
+check("prod_drop_by_line qua ranh gioi nam: T12 90 -> T1 10, giam 80", pd_ny["L1"]["drop"] == 80.0)
+_write_snap("FNY", "/api/rest/v1/productionOrder/search", [["from", "2025-12-01"], ["to", "2025-12-31"]],
+            [_po("c", "2025-12-05", "L1", 100, 90), _po("d", "2025-12-20", "L1", 50, 30)])
+exp._INDEX.clear()
+pd_1m = exp.prod_drop_by_line("FNY", "2025-12-01", "2025-12-31")
+check("prod_drop_by_line ky gon 1 thang -> drop=0 (khong coi ca san luong la muc giam)",
+      pd_1m["L1"]["drop"] == 0.0)
+exp._INDEX.clear()
+pm_ny = exp.prod_by_month("FNY", "2025-12-01", "2026-01-31")
+check("prod_by_month qua ranh gioi nam: tach dung '2025-12' / '2026-01'", sorted(pm_ny) == ["2025-12", "2026-01"])
+
+# 9.4 bang rong (rows=[]) voi top:1 -> phai bao SAI (thieu dong), khong duoc coi la dat
+exp._INDEX.clear()
+ck_rong = run_eval.Checker({"factory": "FNY"}, resp("production", rows=[], text=""))
+spec_top1_rong = {"fn": "prod_by_line", "args": {"d_from": "2025-12-01", "d_to": "2026-01-31"},
+                  "key_col": "lineCode", "map": {"actual": "totalActualQty"}, "top": 1}
+check("numbers top:1 bang rong + loi van rong -> SAI", ck_rong.numbers(spec_top1_rong) != [])
+
+# 9.5 so am trong cau tra loi (dau '-') van nhan dung tri tuyet doi
+spec_so_ny = {"fn": "prod_drop_total", "args": {"d_from": "2025-12-01", "d_to": "2026-01-31"}, "metric": "drop",
+              "tolerance": 1}
+ck_neg = run_eval.Checker({"factory": "FNY"}, resp(text="sản lượng giảm -80 sản phẩm"))
+check("so_trong_tra_loi: so am '-80' trong van ban van nhan dung (|drop|=80)",
+      ck_neg.so_trong_tra_loi(spec_so_ny) == [])
+
+# 9.6 cot trung ten trong map (2 khoa metric -> cung mot cot Sun): phai bao sai ro rang khi 2 gia tri dap an
+# khac nhau nhung Sun chi tra 1 cot dung chung
+exp._INDEX.clear()
+ck_dup = run_eval.Checker({"factory": "FNY"}, resp("production", rows=[{"lineCode": "L1", "qty": 90}]))
+# L1 ca ky (2025-12-01..2026-01-31, khop tham so da ghi snapshot FNY): actual = 90+10=100, plan = 100+50=150
+spec_dup_col = {"fn": "prod_by_line", "args": {"d_from": "2025-12-01", "d_to": "2026-01-31"}, "key_col": "lineCode",
+                "map": {"actual": "qty", "plan": "qty"}}       # 2 metric -> cung 1 cot "qty" (loi khai bao YAML)
+_e_dup = ck_dup.numbers(spec_dup_col)
+check("numbers: map 2 metric trung 1 cot Sun, dap an khac nhau -> bao SAI (khong im lang dat gia)",
+      _e_dup != [])
+
+# 9.7 top:1 + bang NHIEU dong CUNG khoa (vd may x thang, numbers() cong dung ve 1 may), loi van khong nhac lai
+# ma/ten -> bang da chi dung 1 doi tuong nen phai DAT (giong H10.2 that); bang 2 khoa khac nhau van SAI
+exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+spec_top1_multi = {"fn": "loss_by_machine", "args": {}, "key_col": "equipment", "map": {"minutes": "loss_minutes"},
+                   "tolerance": 1, "top": 1}
+ck_multi_same_key = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                                      rows=[{"equipment": "E1", "loss_minutes": 45},
+                                            {"equipment": "E1", "loss_minutes": 45}],
+                                      text="Dưới đây là bảng kết quả"))
+check("numbers top:1: 2 dong CUNG khoa E1 cong dung = dap an, loi van khong nhac ma -> DAT",
+      ck_multi_same_key.numbers(spec_top1_multi) == [])
+ck_multi_2key = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                                  rows=[{"equipment": "E1", "loss_minutes": 90},
+                                        {"equipment": "E2", "loss_minutes": 10}],
+                                  text="Dưới đây là bảng kết quả"))
+check("numbers top:1: bang 2 khoa khac nhau (E1, E2), loi van khong chi ra may -> SAI",
+      ck_multi_2key.numbers(spec_top1_multi) != [])
+
+# 9.8 tester vong sua reviewer — them ca co tinh lam hong nham vao _singled (one_row) va numbers()
+# 9.8.1 rows rong -> van phai bao SAI (khong duoc coi la "chi ra mot doi tuong" khi khong co dong nao)
+exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+exp.names = lambda factory, kind: {}
+ck_98_rong = run_eval.Checker({"factory": "FNY"}, resp("loss_time", rows=[],
+                               text="Duoi day la bang ket qua"))
+check("9.8.1 numbers top:1 rows rong -> SAI (khong duoc dat oan)",
+      ck_98_rong.numbers(spec_top1_multi) != [])
+
+# 9.8.2 dong None lan trong bang, cac dong that deu cung khoa E1 -> _singled bo qua dong None, phai DAT
+ck_98_none = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                               rows=[None, {"equipment": "E1", "loss_minutes": 45},
+                                     {"equipment": "E1", "loss_minutes": 45}],
+                               text="Duoi day la bang ket qua"))
+_e_98_none = ck_98_none.numbers(spec_top1_multi)
+check("9.8.2 dong None + bang cung khoa E1 -> DAT (cham la %s)" % _e_98_none, _e_98_none == [])
+ck_98_chi_none = run_eval.Checker({"factory": "FNY"}, resp("loss_time", rows=[None],
+                                   text="Duoi day la bang ket qua"))
+check("9.8.2b bang chi co dong None -> SAI (khong dat oan)", ck_98_chi_none.numbers(spec_top1_multi) != [])
+
+# 9.8.3 key_col thieu o mot dong (dong con lai khong co truong 'equipment') -> mo ho, dung la phai bao SAI
+ck_98_miss = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                               rows=[{"equipment": "E1", "loss_minutes": 45}, {"loss_minutes": 45}],
+                               text="Duoi day la bang ket qua"))
+check("9.8.3 numbers top:1: 1 dong thieu cot equipment -> SAI (mo ho, dung hanh vi)",
+      ck_98_miss.numbers(spec_top1_multi) != [])
+
+# 9.8.4 khoa dang so (int) cho ca key_col va ten dap an -> PHAT HIEN: sorted(set(candidates) | set(names))
+# trong _mentioned so sanh int voi str -> TypeError, lam vo ca bai cham (crash) thay vi tra SAI/DAT ro rang.
+exp.compute = lambda fn, factory, args: {1: {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+ck_98_intkey = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                                 rows=[{"equipment": 1, "loss_minutes": 90}],
+                                 text="Duoi day la bang ket qua"))
+try:
+    _e_98_intkey = ck_98_intkey.numbers(spec_top1_multi)
+    _crash = None
+except TypeError as exc:
+    _e_98_intkey, _crash = None, exc
+check("9.8.4 khoa dang so (int) tron str -> khong crash (%s)" % (_crash or _e_98_intkey), _crash is None)
+exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+
+# 9.8.5 top la TEN thay vi MA trong bang (dung hanh vi: khong duoc tinh la "da chi ra", van phai SAI)
+exp.names = lambda factory, kind: {"E1": "May ep so mot"}
+ck_98_name = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                               rows=[{"equipment": "May ep so mot", "loss_minutes": 90}],
+                               text="Duoi day la bang ket qua"))
+check("9.8.5 numbers top:1: bang ghi TEN thay ma trong cot equipment -> SAI (khong duoc coi la chi ra dung ma)",
+      ck_98_name.numbers(spec_top1_multi) != [])
+exp.names = lambda factory, kind: {}
+
+# 9.9 tester vong sua reviewer — ca giu duong bien cho prod_drop_by_line (ky 1 thang = 0)
+# 9.9.1 ky vat 2 thang CUNG mot nam (khong qua ranh gioi nam) -> drop PHAI tinh binh thuong, KHONG duoc ve 0
+_write_snap("FMM", "/api/rest/v1/productionOrder/search", [["from", "2026-01-15"], ["to", "2026-02-10"]],
+            [_po("a", "2026-01-20", "L1", 100, 80), _po("b", "2026-02-05", "L1", 50, 20)])
+exp._INDEX.clear()
+pd_mm = exp.prod_drop_by_line("FMM", "2026-01-15", "2026-02-10")
+check("9.9.1 prod_drop_by_line 2 thang cung nam (khong qua ranh gioi nam): T1 80 -> T2 20, giam 60 (khong ve 0)",
+      pd_mm["L1"]["drop"] == 60.0)
+
+# 9.9.2 so am trong actualQty (du lieu loi / tra hang) -> van tru dung dau, khong lay tri tuyet doi nham
+_write_snap("FNEG", "/api/rest/v1/productionOrder/search", [["from", "2026-03-01"], ["to", "2026-04-30"]],
+            [_po("a", "2026-03-10", "L1", 100, -20), _po("b", "2026-04-10", "L1", 50, 30)])
+exp._INDEX.clear()
+pd_neg = exp.prod_drop_by_line("FNEG", "2026-03-01", "2026-04-30")
+check("9.9.2 prod_drop_by_line actualQty am: first=-20, last=30, drop=-50 (dung dau, khong crash)",
+      pd_neg["L1"]["drop"] == -50.0)
+
+# 9.9.3 nha may la (khong co snapshot nao) -> tra bang rong, khong crash
+exp._INDEX.clear()
+pd_la = exp.prod_drop_by_line("FACKHONGTONTAI_9_9_3", "2026-01-01", "2026-02-28")
+check("9.9.3 prod_drop_by_line nha may la (khong co du lieu) -> {} , khong crash", pd_la == {})
+
+exp.SNAP_DIR = _snap_old if "_snap_old" in dir() else exp.SNAP_DIR
+
+
 shutil.rmtree(TMP, ignore_errors=True)       # TMP do mkdtemp o tren tao
 print("%d/%d ca dung" % (cases - fails, cases))
 print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
