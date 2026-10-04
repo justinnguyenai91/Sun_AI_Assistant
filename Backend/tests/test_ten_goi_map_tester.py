@@ -484,6 +484,48 @@ finally:
     _sf.known_factory_codes = _kfc
     logging.disable(logging.NOTSET)
 
+# ============================================================ 14. reviewer B07b2: ma vat tu/NCC/model/may so NGUYEN ma
+for fk, col, vals, want, keep in [
+        ("materialCode", "material", ["4407-C04-F-002", "4407-C04-F-002-P"], " 4407-c04-f-002 ", ["4407-C04-F-002"]),
+        ("modelCode", "model", ["10101-R01", "10101-R01-BTP"], "10101-r01", ["10101-R01"]),
+        ("modelCode", "model", ["10101-R01", "10101-R01-BTP"], "10101-R01-BTP", ["10101-R01-BTP"]),
+        ("partnerCode", "partner", ["CTVK", "CTVK2"], "ctvk", ["CTVK"]),
+        ("equipmentCode", "equipment", [{"code": "TMS-016-0001"}, {"code": "TMS-016-00011"}], "tms-016-0001",
+         [{"code": "TMS-016-0001"}]),
+        ("lineCode", "lineCode", ["ARMA", "ARMA2", "ARMB"], "arma", ["ARMA", "ARMA2"]),
+        ("processCode", "processCode", ["1457", "14571", "1411"], "1457", ["1457", "14571"])]:
+    data_notes.begin()
+    out = apply_scope_filters([{col: v, "q": i} for i, v in enumerate(vals)], {fk: want})
+    check("reviewer %s %r -> %s (nhan %s)" % (fk, want, keep, [r[col] for r in out]), [r[col] for r in out] == keep)
+data_notes.begin()
+out = apply_scope_filters([{"material": " 4407-c04-f-002 "}, {"material": "4407-C04-F-002-P"}], {"materialCode": "4407-C04-F-002"})
+check("reviewer o du lieu co khoang trang / chu thuong van khop nguyen ma", len(out) == 1)
+
+# Duong tool-schema: LLM dua model la TEN ("ROTOR BELL") du ten goi da biet ma 10101-R01. setdefault giu ten cua LLM ->
+# loc nguyen ma "ROTOR BELL" tren cot model -> bang RONG, khong ghi chu ("khong co du lieu" la sai).
+_P = Planner(SemanticResolver(), None, None)
+_rows = [{"model": "10101-R01", "lineCode": "RA01", "totalActualQty": 10},
+         {"model": "10101-R01-BTP", "lineCode": "RA01", "totalActualQty": 5}]
+logging.disable(logging.CRITICAL)
+try:
+    for q, m_llm in [("sản lượng ROTOR BELL tháng 8/2026", "ROTOR BELL"), ("sản lượng model rotor bell tháng 8/2026", "rotor bell"),
+                     ("sản lượng ROTOR BELL tháng 8/2026", None)]:
+        r = tim(q, "TMS")
+        args = {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31"}
+        if m_llm:
+            args["model"] = m_llm
+        req = {"_tool_plan": {"kind": "data", "entity": "production", "tool": "san_luong", "args": args},
+               "context": {"factoryCode": "TMS"}, "user_input": q, "original_input": q,
+               "_ten_goi": dict(r["filters"]), "_ten_goi_bo": dict(r.get("bo") or {})}
+        data_notes.begin()
+        f = dict(DecisionEngine().decide(_P._semantic_phase(req)).get("filters") or {})
+        out = apply_scope_filters([dict(x) for x in _rows], f)
+        notes = data_notes.snapshot()["notes"]
+        check("schema: LLM model=%r, ten goi 10101-R01 -> bang khong rong im lang (modelCode=%r, %d dong, ghi chu %s)"
+              % (m_llm, f.get("modelCode"), len(out), notes), len(out) == 1 or bool(notes))
+finally:
+    logging.disable(logging.NOTSET)
+
 print("%d/%d ca dung" % (cases - fails - len(KNOWN), cases))
 if KNOWN:
     print("BIET %d (khong tinh HONG)" % len(KNOWN))

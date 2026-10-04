@@ -450,6 +450,30 @@ out = apply_scope_filters([{"processCode": "1457"}, {"processCode": "14571"}, {"
                           {"processCode": "1457"})
 check("cong doan giu luat tien to nhu cu", out == [{"processCode": "1457"}, {"processCode": "14571"}])
 
+# tester muc 14: LLM dua TEN vao modelCode -> _merge_ten_goi thay bang ma; ma that thi giu
+check("la_ten_cua_ma ROTOR BELL", tm.la_ten_cua_ma("rotor bell", "modelCode", "10101-R01"))
+check("la_ten_cua_ma ten danh muc (MOTOR ASS'Y - A)", tm.la_ten_cua_ma("MOTOR ASS'Y - A", "lineCode", "MO01"))
+check("la_ten_cua_ma: ma khac khong phai ten", not tm.la_ten_cua_ma("10101-R01-BTP", "modelCode", "10101-R01"))
+check("la_ten_cua_ma: sai khoa", not tm.la_ten_cua_ma("rotor bell", "materialCode", "10101-R01"))
+for llm in ("ROTOR BELL", "rotor bell"):
+    plan = {"params": {"factoryCode": "FAC01", "modelCode": llm}}
+    Planner._merge_ten_goi(plan, {"_ten_goi": {"modelCode": "10101-R01"}, "_ten_goi_bo": {}})
+    check("LLM modelCode=%r -> 10101-R01 (%s)" % (llm, plan["params"]), plan["params"]["modelCode"] == "10101-R01")
+plan = {"params": {"modelCode": "10101-R01-BTP"}}
+Planner._merge_ten_goi(plan, {"_ten_goi": {"modelCode": "10101-R01"}, "_ten_goi_bo": {}})
+check("ma nguoi dung go (khac ten) -> giu", plan["params"]["modelCode"] == "10101-R01-BTP")
+data_notes.begin()
+out = apply_scope_filters([{"model": "10101-R01"}, {"model": "X"}], {"modelCode": "ROTOR BELL"})
+notes = data_notes.snapshot()["notes"]
+check("cot co du lieu, 0 dong khop -> ghi chu (%s)" % notes, out == [] and len(notes) == 1
+      and "Không có dòng nào mang mã model ROTOR BELL" in notes[0][0])
+data_notes.begin()
+apply_scope_filters([{"model": "10101-R01"}], {"modelCode": "10101-R01"})
+check("co dong khop -> khong ghi chu", data_notes.snapshot()["notes"] == [])
+data_notes.begin()
+apply_scope_filters([{"lineCode": "CA01"}], {"lineCode": "ZZ01"})
+check("line (khong thuoc so nguyen ma) -> khong them ghi chu moi", data_notes.snapshot()["notes"] == [])
+
 # reviewer (b): nha may cua phien da vao context qua merge_context_with_request -> app.py khong doc phien lan nua
 import asyncio  # noqa: E402
 

@@ -278,6 +278,22 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     return out
 
 
+def la_ten_cua_ma(gia_tri: Any, khoa: str, ma: Any) -> bool:
+    """gia_tri (LLM / resolver dat vao params) co phai TEN cua `ma` khong — trung mot ten goi da duyet hoac ten danh
+    muc cua ma do. Lop schema tung dua model="ROTOR BELL" thay vi 10101-R01 -> loc nguyen ma ra 0 dong."""
+    k = chuan(gia_tri)
+    m = str(ma or "").strip().upper()
+    if not k or not m or k == chuan(m):
+        return False
+    for names in _load().values():
+        for ten, muc in names:
+            for it in muc:
+                if it["ma"].upper() == m and KHOA_LOC.get(it["loai"]) == khoa \
+                        and (k == ten or k == chuan(it["ten_danh_muc"])):
+                    return True
+    return False
+
+
 def nhan_lua_chon(o: Dict[str, Any]) -> str:
     """'ma — ten danh muc' cho nut hoi lai (main box: 5 nut cung ten danh muc, ma moi phan biet duoc)."""
     return "%s — %s" % (o["ma"], o["ten_danh_muc"] or o["ten_goi"])

@@ -784,14 +784,20 @@ class Planner:
             if not tg and not bo:
                 return
             params = plan["params"] = {}
-        from .ten_goi_map import KHOA_ANH_EM, ghi_chu_nhieu_ma
+        from .ten_goi_map import KHOA_ANH_EM, ghi_chu_nhieu_ma, la_ten_cua_ma
 
         for khoa in bo:
             for k in KHOA_ANH_EM.get(khoa, (khoa,)):
                 params.pop(k, None)
         if isinstance(tg, dict):
             for k, v in tg.items():
-                if v and k not in bo:
+                if not v or k in bo:
+                    continue
+                # Gia tri co san la TEN cua chinh ma ten goi tim duoc (LLM: model="ROTOR BELL") -> thay bang ma; loc
+                # nguyen ma theo ten ra 0 dong. Gia tri la ma nguoi dung go (khac ten) thi van giu (setdefault).
+                if k in params and la_ten_cua_ma(params[k], k, v):
+                    params[k] = v
+                else:
                     params.setdefault(k, v)
         if params.get("lineCode"):
             params.pop("lineName", None)

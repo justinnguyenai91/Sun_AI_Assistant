@@ -234,4 +234,19 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
                 break
         if ok:
             out.append(r)
+    # So nguyen ma ma cot co du lieu nhung KHONG dong nao mang ma do: noi ra. Bang rong im lang doc nhu "khong co du
+    # lieu" trong khi co the la ma sai (vd LLM dua ten "ROTOR BELL" vao modelCode).
+    for fk in _EXACT_KEYS:
+        if fk not in active or fk in missing:
+            continue
+        have_any = [_row_value(r, _ROW_KEYS[fk]) for r in dicts]
+        if any(have_any) and active[fk] not in have_any:
+            from app.adapters import data_notes
+
+            vi, en = _NOTE_KEYS.get(fk, ("mã", "code"))
+            data_notes.mark_note(
+                "Không có dòng nào mang mã %s %s trong dữ liệu trả về — kiểm lại mã, hoặc kỳ này không phát sinh."
+                % (vi, active[fk]),
+                "No row carries %s code %s in the returned data — check the code, or nothing happened in this period."
+                % (en, active[fk]))
     return out
