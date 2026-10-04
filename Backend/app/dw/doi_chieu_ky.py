@@ -11,7 +11,8 @@ Cach tinh (chu SP 01/10: bao cao ton kho MES tong hop tu chinh bang lich su nay,
     INVENTORY/PRODUCTION/PURCHASE/MATERIAL, quen loc la noi 4 lan -> so nhan 4). Dong vao ky khi
     start_utc <= process_time < end_utc (process_time luu UTC).
   * Raw gom theo vat tu x operation_type x dau(stock_qty_change) x DELETED; vat tu = nhan -> chi tiet nhan -> vat tu
-    (du phong ke hoach nhap), cung duong noi voi core_90_onhand.
+    (du phong ke hoach nhap), cung duong noi voi core_90_onhand. B09c2b6 (chu SP 04/10): bo dong cua nhan DELETED
+    hoac dot in (t_label_detail) DELETED — MES bo (build_core.label_live).
   * ANH_XA dat tung (ma, dau) vao mot cot API kem he so; monthStartQty = ton cuoi ky truoc o fact_stock_month
     (scope warehouse), ma vat tu = ma DANH MUC qua material_id (_DM_MA), khong lay chuoi material_code cua bang chot.
   * Do tren TMS 2024-07 + 2026-05..08 (moi nhan): currentQty = dau ky + cac cot nhap - cac cot xuat (ton TINH); closingQty = ton
@@ -378,8 +379,10 @@ LEFT JOIN public.t_md_bin b ON b.i_bin_id = h.bin_id AND b.i_factory_code = h.bi
 
 
 def _trong_ky(fac: str, tu: str, den: str) -> str:
-    return ("h.i_factory_code = %s AND h.process_time >= %s::timestamp AND h.process_time < %s::timestamp"
-            % (lr._lit(fac), lr._lit(tu), lr._lit(den)))
+    # B09c2b6 (chu SP 04/10): dong cua nhan / dot in DELETED khong ton tai voi MES -> bo o ca doi chieu API lan
+    # --check cua core_75 (cung dinh nghia build_core.label_live)
+    return ("h.i_factory_code = %s AND h.process_time >= %s::timestamp AND h.process_time < %s::timestamp AND %s"
+            % (lr._lit(fac), lr._lit(tu), lr._lit(den), ca.bc.label_live("h")))
 
 
 def sql_dong(fac: str, tu: str, den: str) -> str:

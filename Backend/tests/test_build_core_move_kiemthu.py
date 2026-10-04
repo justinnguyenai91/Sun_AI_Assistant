@@ -49,12 +49,13 @@ check("(k1) kind la 'XX' -> CoreError", raises(lambda: bc.move_filter("XX", "FAC
 check("(k1) kind chu thuong 'gr' -> CoreError", raises(lambda: bc.move_filter("gr", "FAC01")))
 check("(k1) kind rong -> CoreError", raises(lambda: bc.move_filter("", "DJVN1")))
 f = bc.move_filter("GR", "FAC01")
-check("(k1) TMS khong moc: %s" % f, f == "r.i_state <> 'DELETED'")
+check("(k1) TMS khong moc (B09c2b6: + bo nhan chet): %s" % f, f == "r.i_state <> 'DELETED' AND " + bc.label_live("r"))
 f = bc.move_filter("GI", "DJVN1")
 check("(k1) DJVN GI co moc 2026-06-01 tren ngay xuat, ngay NULL di qua: %s" % f,
       f.startswith("g.i_state <> 'DELETED' AND ") and "2026-06-01" in f and "g.i_good_issue_date::date" in f
       and "IS NULL" in f)
-check("(k1) nha may la -> khong moc (nhu cac fact khac)", bc.move_filter("GI", "XYZ") == "g.i_state <> 'DELETED'")
+check("(k1) nha may la -> khong moc (nhu cac fact khac)",
+      bc.move_filter("GI", "XYZ") == "g.i_state <> 'DELETED' AND " + bc.label_live("g"))
 _old = dict(bc.GO_LIVE_MONTH)
 try:
     bc.GO_LIVE_MONTH["DJVN1"] = "2026-13"

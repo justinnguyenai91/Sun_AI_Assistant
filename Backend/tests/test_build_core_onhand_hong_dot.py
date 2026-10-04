@@ -100,12 +100,13 @@ def docker_part():
         bc.build_db(db, "FAC01", sql_dir=d)
         e = oh_errs(db)
         check("(m4b) bo nha may o chi tiet -> SAI %s" % e, any("doc lap" in x and "9004" in x for x in e))
-        # (m4c) loc DELETED o nhan (khac core_80) -> 9002 (nhan DELETED) ve ke hoach M5: doc lap bat
+        # (m4c) chi noi nhan RUNNING (khac core_80) -> 9002 (nhan HIDDEN) ve ke hoach M5: doc lap bat. B09c2b6: nhan
+        # DELETED da bi bo ca dong o buoc loc nen dot bien cu (`<> 'DELETED'` o phep noi) tuong duong, khong con kiem duoc
         d = sql_dir(tmp, "m4c", [("AND l.i_factory_code = s1.label_factory_code",
-                                  "AND l.i_factory_code = s1.label_factory_code AND l.i_state <> 'DELETED'")])
+                                  "AND l.i_factory_code = s1.label_factory_code AND l.i_state = 'RUNNING'")])
         bc.build_db(db, "FAC01", sql_dir=d)
         e = oh_errs(db)
-        check("(m4c) loc nhan DELETED -> SAI %s" % e, any("doc lap" in x and "9002" in x for x in e))
+        check("(m4c) chi noi nhan RUNNING -> SAI %s" % e, any("doc lap" in x and "9002" in x for x in e))
         # (m4d) nguon vat tu ghi sai ('gr_plan' cho dong theo nhan) -> doc lap bat
         d = sql_dir(tmp, "m4d", [("THEN 't_label'", "THEN 'gr_plan'")])
         bc.build_db(db, "FAC01", sql_dir=d)

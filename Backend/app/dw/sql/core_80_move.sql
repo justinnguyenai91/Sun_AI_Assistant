@@ -19,6 +19,8 @@
 --
 -- :gr_filter / :gi_filter = build_core.move_filter(kind, nha may): bo DELETED (giu HIDDEN) + moc go-live
 -- (DJVN tu 2026-06, cat theo ngay cua CHINH dong = cot `date` duoi day). Ngay NULL DI QUA moc.
+-- B09c2b6 (chu SP 04/10): bo loc ca ba nhanh con bo dong cua nhan DELETED hoac dot in (t_label_detail) DELETED
+-- (build_core.label_live, cung luat core_75 / core_90). Raw 03/10: DJVN 59 dong nhap + 9 dong xuat, TMS 0.
 --
 -- NHAN NHAP KHONG TRUNG (chu san pham 21/09: nhan khong the trung trong mot nha may): moi label_id chi giu
 -- lan nhap id nho nhat. LOC TRUOC, KHU SAU: dong DELETED / truoc moc co id nho hon khong duoc gianh cho.
