@@ -126,7 +126,41 @@ _ROW_KEYS = {
     "lineCode": ("line", "lineCode", "line_code", "lineName", "line_name"),
     "equipmentCode": ("equipment", "equipmentCode", "equipment_code", "machine", "machineCode"),
     "processCode": ("process", "processCode", "process_code", "processType"),
+    # B07b: ten goi vat tu / NCC / model -> ma. Chi cot mang MA (wh_service: material/partner/model = code);
+    # cot ten (supplier, material_name) so voi ma se loai sach bang.
+    "materialCode": ("material", "materialCode", "material_code"),
+    "partnerCode": ("partner", "partnerCode", "partner_code"),
+    "modelCode": ("model", "modelCode", "model_code"),
 }
+
+# So NGUYEN ma (khong tien to): ma vat tu / model / NCC / may co bien the noi duoi — 10101-R01 vs 10101-R01-BTP,
+# 4407-C04-F-002 vs 4407-C04-F-002-P la hai ma that khac nhau; khop tien to se gop hai ma ma khong ai biet.
+# lineCode / processCode giu luat tien to nhu truoc.
+_EXACT_KEYS = {"materialCode", "partnerCode", "modelCode", "equipmentCode"}
+
+# Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang
+# ("san luong cong doan 1457" ma bang theo line = so toan nha may). lineCode khong o day: line da co luong rieng.
+_NOTE_KEYS = {
+    "processCode": ("công đoạn", "process"),
+    "equipmentCode": ("máy", "machine"),
+    "materialCode": ("vật tư", "material"),
+    "partnerCode": ("nhà cung cấp", "supplier"),
+    "modelCode": ("model", "model"),
+}
+
+
+def _note_scope(filters: Dict[str, Any], active: Dict[str, str], rows: List[Dict[str, Any]]):
+    """Pham vi THAT cua so lieu khi mot bo loc khong ap duoc: bo loc line con ap duoc thi la line do, khong thi ca
+    nha may — noi dung pham vi chu khong chi 'toan bo'."""
+    lines = filters.get("lineCodes") or ([active["lineCode"]] if "lineCode" in active
+                                         and any(_row_value(r, _ROW_KEYS["lineCode"]) for r in rows) else [])
+    if lines:
+        s = ", ".join(str(x) for x in lines)
+        return "toàn line %s" % s, "the whole line %s" % s
+    fc = str(filters.get("factoryCode") or "").strip()
+    if fc:
+        return "toàn nhà máy %s" % fc, "the whole factory %s" % fc
+    return "toàn bảng", "the whole table"
 
 
 def _row_value(row: Dict[str, Any], keys: Iterable[str]) -> str:
@@ -170,6 +204,20 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
     active = {k: str(filters.get(k)).strip().upper() for k in _ROW_KEYS if filters.get(k)}
     if not active:
         return rows
+    dicts = [r for r in rows if isinstance(r, dict)]
+    missing = [fk for fk in _NOTE_KEYS if fk in active and dicts
+               and not any(_row_value(r, _ROW_KEYS[fk]) for r in dicts)]
+    if missing:
+        from app.adapters import data_notes
+
+        scope_vi, scope_en = _note_scope(filters, active, dicts)
+        for fk in missing:
+            vi, en = _NOTE_KEYS[fk]
+            data_notes.mark_note(
+                "Bảng này không có cột %s nên chưa lọc được theo %s %s — số là %s, không riêng mã đó."
+                % (vi, vi, active[fk], scope_vi),
+                "This table has no %s column, so it could not be filtered to %s %s — figures cover %s, "
+                "not just that code." % (en, en, active[fk], scope_en))
     out: List[Dict[str, Any]] = []
     for r in rows:
         if not isinstance(r, dict):
@@ -181,9 +229,24 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
                 # Row has no such dimension (e.g. grouped without line) -> cannot
                 # assert a mismatch; keep it only when nothing else filters it.
                 continue
-            if have != want and not have.startswith(want):
+            if have != want and (fk in _EXACT_KEYS or not have.startswith(want)):
                 ok = False
                 break
         if ok:
             out.append(r)
+    # So nguyen ma ma cot co du lieu nhung KHONG dong nao mang ma do: noi ra. Bang rong im lang doc nhu "khong co du
+    # lieu" trong khi co the la ma sai (vd LLM dua ten "ROTOR BELL" vao modelCode).
+    for fk in _EXACT_KEYS:
+        if fk not in active or fk in missing:
+            continue
+        have_any = [_row_value(r, _ROW_KEYS[fk]) for r in dicts]
+        if any(have_any) and active[fk] not in have_any:
+            from app.adapters import data_notes
+
+            vi, en = _NOTE_KEYS.get(fk, ("mã", "code"))
+            data_notes.mark_note(
+                "Không có dòng nào mang mã %s %s trong dữ liệu trả về — kiểm lại mã, hoặc kỳ này không phát sinh."
+                % (vi, active[fk]),
+                "No row carries %s code %s in the returned data — check the code, or nothing happened in this period."
+                % (en, active[fk]))
     return out

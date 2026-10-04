@@ -39,6 +39,12 @@ Hai bảng loại trừ nhau (0 dòng có cả hai). Vì vậy `fact_loss_time` 
 - Mã ca lạ không có trong danh mục (`D001007`, `D001008` — 3 dòng TMS) là **người dùng định nghĩa sai → gom vào ca 1**, như trường hợp ca NULL.
   - *(B03r)* Khi tra mã ca trong `t_md_shift_info` (`fact_production_scan`, `fact_loss_time`) chỉ tính dòng **`i_state <> 'DELETED'`** (giữ `HIDDEN`): mã ca chỉ còn ở dòng đã xoá coi như mã lạ → gom về ca 1, `shift_defaulted = true`. "Ca 1" (ca mặc định) chỉ lấy từ dòng `RUNNING`. Đo 22/09: mọi mã ca TMS/DJVN đều có dòng `RUNNING` → không đổi số nào.
 
+### Mã công đoạn (process) — chủ sản phẩm 03/10/2026
+
+- Mã process **4 ký tự** = **2 ký tự đầu là process type** + **2 ký tự sau là process code**, cả hai đều nằm trong common code.
+- **Cùng một mã process có thể xuất hiện ở nhiều line** và đó là đúng: các line cùng bản chất (ví dụ các line ARM) làm cùng một công đoạn. Ví dụ `1457` (ROTOR BALANCE) có ở ARMA, ARMB, ARMC, ARMD.
+- Hệ quả: tên gọi một công đoạn trỏ về mã process **không xác định line** — câu hỏi theo công đoạn mà không nêu line thì gộp mọi line có mã đó, hoặc hỏi lại line nếu cần tách.
+
 ### Quy tắc `i_state` (chủ sản phẩm chốt 20/09/2026)
 
 Mọi bảng MES đều có `i_state` = `RUNNING` · `HIDDEN` · `DELETED`.

@@ -1,0 +1,299 @@
+"""B07b: ten goi chu SP da duyet (config/ten_goi.yaml) -> bo loc theo ma.
+
+  tim_ten_goi("san luong line rotor a thang 8/2026", "TMS")
+      -> {"filters": {"lineCode": "RA01"}, "mo_ho": []}
+  tim_ten_goi("san luong main box thang 8/2026", "TMS")
+      -> {"filters": {}, "mo_ho": [{"ma": "T695201-PB1-A", ...}, ... 5 lua chon]}
+
+Luat (chu SP duyet B07):
+  * Mot ten -> mot ma: loc theo ma do. Ten -> nhieu ma cung nha may: KHONG doan, tra mo_ho de Sun hoi lai.
+  * Cung ma tren nhieu dong (cong doan 1457 o ARMA/B/C/D): mot ma -> mot processCode, khong them lineCode (ma cong
+    doan dung chung nhieu line, docs/kho-du-lieu-MES.md muc "Ma cong doan").
+  * Ten trung giua hai loai (SHAFT model / cong doan): tu dung ngay truoc ("line", "may", "model", "cong doan",
+    "ncc", "vat tu") chon loai. Khong co tu do -> hoi lai.
+  * Ten la tu thong dung (MOTOR, press...) chi khop khi co tu loai dung truoc: "bao cao motor thang 8" khong phai
+    line MO01. Ngoai le: ten do thuoc hai loai tro len (SHAFT, BASE cua TMS) -> van hoi lai.
+  * Khop cum dai nhat truoc, theo ranh gioi tu: "ROTOR BELL-BTP" khong bi "ROTOR BELL" an mat.
+File YAML nap mot lan (nhu planner/lookup.py); sinh lai bang `python -m app.dw.ten_goi --sinh-alias`.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from typing import Any, Dict, List, Optional
+
+try:
+    import yaml
+except Exception:  # pragma: no cover
+    yaml = None
+
+from .factory_registry import api_code
+from .scope_filters import _fold
+
+logger = logging.getLogger(__name__)
+
+_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "ten_goi.yaml")
+
+# loai trong CSV -> khoa bo loc cua planner / scope_filters._ROW_KEYS
+KHOA_LOC = {
+    "line": "lineCode",
+    "máy": "equipmentCode",
+    "model": "modelCode",
+    "vật tư": "materialCode",
+    "công đoạn": "processCode",
+    "NCC": "partnerCode",
+}
+
+# Tu dung truoc ten -> loai. Da _fold (khong dau, chu thuong).
+_TU_LOAI = [
+    (r"line|chuyen|day chuyen", "line"),
+    (r"may|machine|thiet bi|equipment", "máy"),
+    (r"model|ma model", "model"),
+    (r"vat tu|material|linh kien|nguyen lieu", "vật tư"),
+    (r"cong doan|process", "công đoạn"),
+    (r"ncc|nha cung cap|supplier", "NCC"),
+]
+_TU_TRUOC_RE = [(re.compile(r"(?:^|\W)(?:%s)\s*[:=]?\s*$" % p), loai) for p, loai in _TU_LOAI]
+
+# Ten chi la mot tu thong dung (co trong cau binh thuong / ten bo phan): bat buoc co tu loai dung truoc.
+# Do tren cau doi chung B07b: "bao cao motor thang 8 co gi" khop nham line MO01.
+TEN_CAN_TU_TRUOC = {"motor", "base", "press", "magnet", "cover", "shaft"}
+
+_data: Optional[Dict[str, Any]] = None
+
+
+def chuan(s: Any) -> str:
+    """Khoa so khop: bo dau, chu thuong, bo nhay don (ASS'Y = ASSY), gop khoang trang."""
+    t = _fold(str(s or "")).replace("'", "").replace("’", "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _load() -> Dict[str, Any]:
+    """{nha_may: [(khoa_ten, [muc...])]} — ten dai truoc de khop cum dai nhat."""
+    global _data
+    if _data is not None:
+        return _data
+    items: List[Dict[str, Any]] = []
+    if yaml is None:
+        logger.warning("PyYAML chua cai; khong co ten goi")
+    else:
+        try:
+            with open(_PATH, "r", encoding="utf-8") as f:
+                items = (yaml.safe_load(f) or {}).get("ten_goi") or []
+        except Exception as e:
+            logger.exception("Khong nap duoc ten_goi.yaml: %s", e)
+            items = []
+    by_fac: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for it in items:
+        if not isinstance(it, dict) or it.get("loai") not in KHOA_LOC:
+            continue
+        # ma luon la chuoi: YAML co the doc "1457" thanh so neu ai sua tay bo nhay
+        m = {k: str(it.get(k) if it.get(k) is not None else "").strip()
+             for k in ("nha_may", "loai", "ten_goi", "ma", "ten_danh_muc")}
+        m["dong"] = it.get("dong")
+        k = chuan(m["ten_goi"])
+        if k and m["ma"]:
+            by_fac.setdefault(m["nha_may"].upper(), {}).setdefault(k, []).append(m)
+    _data = {fac: sorted(d.items(), key=lambda kv: (-len(kv[0]), kv[0])) for fac, d in by_fac.items()}
+    return _data
+
+
+def _loai_truoc(prefix: str) -> Optional[str]:
+    for rx, loai in _TU_TRUOC_RE:
+        if rx.search(prefix):
+            return loai
+    return None
+
+
+def _lua_chon(muc: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Gop theo (loai, ma): 1457 bon dong -> mot lua chon."""
+    out, seen = [], set()
+    for m in muc:
+        key = (m["loai"], m["ma"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"ma": m["ma"], "loai": m["loai"], "khoa": KHOA_LOC[m["loai"]], "ten_goi": m["ten_goi"],
+                    "ten_danh_muc": m["ten_danh_muc"], "dong": m["dong"]})
+    return out
+
+
+# Chi do ten tren ngan nay ky tu dau cau. Cau dai bat thuong (dan ca bang vao o chat, 45k ky tu) tung mat 25 s vi
+# moi lan khop lai quet ca phan dau cau -> chan worker. Cau hoi that ngan hon nhieu.
+MAX_KY_TU = 500
+# Tu chi loai chi xet trong cua so ngay truoc ten ("cong doan" + khoang trang + ":" deu ngan hon)
+_CUA_SO_TU_LOAI = 40
+
+
+def _ds_chon(chon: Any) -> List[str]:
+    """context.ten_goi: danh sach ma FE noi dan sau moi lan bam; chuoi don (FE cu) van nhan. Kieu khac -> bo."""
+    if isinstance(chon, str):
+        chon = [chon]
+    if not isinstance(chon, (list, tuple)):
+        return []
+    return [str(c).strip().upper() for c in chon if isinstance(c, (str, int)) and str(c).strip()]
+
+
+def _co_trong_cau(ma: str, s: str) -> bool:
+    k = chuan(ma)
+    return bool(k) and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s) is not None
+
+
+def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
+    """{filters: {khoa: ma}, mo_ho: [lua chon]} cho ten goi dau tien CON mo ho.
+
+    chon = danh sach ma nguoi dung da bam o khoi clarify (field "ten_goi"). Moi ten mo ho tu tim ma cua no trong
+    danh sach — cau co hai ten mo ho thi bam hai lan la xong, khong hoi lai ten da chot. Ma go thang trong cau
+    ("main box T695201-PB1-A") cung tinh la da chon.
+    Them khoa CHI khi co: bo = {khoa: [ma...]} (cau neu >= 2 ma cung khoa -> khoa do khong loc), cau_dai = True (cau bi
+    cat ma phan cat co ten), ghi_chu = [(vi, en)] uoc theo bo loc cua rieng ten goi. Ghi chu THAT (pham vi theo bo loc
+    cuoi cung) do planner._merge_ten_goi tao.
+    """
+    out: Dict[str, Any] = {"filters": {}, "mo_ho": []}
+    fac = api_code(str(factory or ""))
+    names = _load().get(fac)
+    if not names:
+        return out
+    full = chuan(text)
+    s = full[:MAX_KY_TU]
+    if not s:
+        return out
+    taken: List[tuple] = []
+    found = []
+    for k, muc in names:
+        for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
+            a, b = m.span()
+            if any(a < y and x < b for x, y in taken):
+                continue
+            loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
+            cands = muc
+            if loai and any(c["loai"] == loai for c in muc):
+                cands = [c for c in muc if c["loai"] == loai]
+            elif k in TEN_CAN_TU_TRUOC and len({c["loai"] for c in muc}) < 2:
+                # tu thong dung, khong co tu loai -> coi la chu thuong, khong loc. Rieng ten cua hai loai tro len
+                # (SHAFT, BASE TMS) van hoi lai (ke hoach B07b: trung loai ma khong noi loai thi hoi) — hoi thua
+                # mot lan con hon loc nham.
+                continue
+            taken.append((a, b))
+            found.append((a, _lua_chon(cands)))
+    found.sort(key=lambda x: x[0])
+    want = set(_ds_chon(chon))
+    theo_khoa: Dict[str, List[Dict[str, Any]]] = {}
+    for _, opts in found:
+        if len(opts) > 1:
+            hit = [o for o in opts if o["ma"].upper() in want]
+            if len(hit) != 1:
+                hit = [o for o in opts if _co_trong_cau(o["ma"], s)]
+            if len(hit) == 1:
+                opts = hit
+        if len(opts) == 1:
+            o = opts[0]
+            lst = theo_khoa.setdefault(o["khoa"], [])
+            if all(x["ma"] != o["ma"] for x in lst):
+                lst.append(o)
+        elif not out["mo_ho"]:
+            out["mo_ho"] = opts
+    if out["mo_ho"]:
+        # con mot ten chua chot thi chua loc gi: hoi xong se chay lai ca cau
+        return out
+    # Hai ten cung mot khoa ("line rotor a va line stator a"): bo loc chi nhan MOT ma moi khoa (scope_filters chua loc
+    # danh sach ma) -> giu ma dau la tra so cua mot thu cho cau hoi hai thu. Khong loc khoa do va noi ro (luat "khong
+    # giau", dieu phoi B07b vong 4); khong hoi lai vi nguoi dung da noi ro ca hai.
+    for khoa, lst in theo_khoa.items():
+        if len(lst) == 1:
+            out["filters"][khoa] = lst[0]["ma"]
+    bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
+    ghi_chu = ghi_chu_nhieu_ma(bo, out["filters"], fac)
+    cau_dai = len(full) > MAX_KY_TU and _con_ten_bi_cat(full, names)
+    if cau_dai:
+        ghi_chu.append(GHI_CHU_CAU_DAI)
+    # chi them khoa khi co: ket qua khong co gi van dung bang {filters: {}, mo_ho: []}
+    if bo:
+        out["bo"] = bo          # planner._merge_ten_goi go khoa nay khoi bo loc resolver tu dat
+    if cau_dai:
+        out["cau_dai"] = True
+    if ghi_chu:
+        out["ghi_chu"] = ghi_chu
+    return out
+
+
+GHI_CHU_CAU_DAI = (
+    "Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được dùng để lọc." % MAX_KY_TU,
+    "Long question: Sun only reads the first %d characters for entity names — names after that are not used as "
+    "filters." % MAX_KY_TU)
+
+
+def _con_ten_bi_cat(full: str, names) -> bool:
+    """Phan bi cat co ten goi nao tron tu khong. `in` loc truoc (C, tuyen tinh) roi moi regex ranh gioi tu:
+    "database" sau ky tu 500 khong phai ten "base"."""
+    tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
+    return any(k in tail and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", tail) for k, _ in names)
+
+
+# khoa bo loc -> (tieng Viet, tieng Anh so it, tieng Anh so nhieu) cho ghi chu
+_TEN_KHOA = {
+    "lineCode": ("line", "line", "lines"),
+    "equipmentCode": ("máy", "machine", "machines"),
+    "modelCode": ("model", "model", "models"),
+    "materialCode": ("vật tư", "material", "materials"),
+    "processCode": ("công đoạn", "process", "processes"),
+    "partnerCode": ("nhà cung cấp", "supplier", "suppliers"),
+}
+
+# Khoa ten goi bo (>= 2 ma) -> moi khoa cung chieu ma resolver / lop schema co the tu dat tu cau
+KHOA_ANH_EM = {
+    "lineCode": ("lineCode", "lineName", "lineCodes"),
+    "equipmentCode": ("equipmentCode", "equipment"),
+    "modelCode": ("modelCode", "modelCodes"),
+    "materialCode": ("materialCode",),
+    "processCode": ("processCode",),
+    "partnerCode": ("partnerCode",),
+}
+
+
+def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any) -> List[tuple]:
+    """Ghi chu cho khoa khong loc vi cau neu >= 2 ma. Pham vi doc tu `filters` dua vao — planner goi lai voi bo loc
+    CUOI CUNG (sau resolver), khong doan."""
+    out = []
+    if not bo:
+        return out
+    f = filters if isinstance(filters, dict) else {}
+    lines = [str(x) for x in (f.get("lineCodes") or []) if x] or ([str(f["lineCode"])] if f.get("lineCode") else [])
+    if not lines and f.get("lineName"):
+        lines = [str(f["lineName"])]
+    fac = api_code(str(f.get("factoryCode") or factory or "")) or str(factory or "")
+    if lines:
+        pv_vi, pv_en = "toàn line %s" % ", ".join(lines), "the whole line %s" % ", ".join(lines)
+    else:
+        pv_vi, pv_en = "toàn nhà máy %s" % fac, "the whole factory %s" % fac
+    for khoa, codes in bo.items():
+        vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
+        ma = ", ".join(codes)
+        out.append((
+            "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
+            % (len(codes), vi, ma, vi, pv_vi, vi),
+            "The question names %d %s (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
+            % (len(codes), ens, ma, en, pv_en, en)))
+    return out
+
+
+def la_ten_cua_ma(gia_tri: Any, khoa: str, ma: Any) -> bool:
+    """gia_tri (LLM / resolver dat vao params) co phai TEN cua `ma` khong — trung mot ten goi da duyet hoac ten danh
+    muc cua ma do. Lop schema tung dua model="ROTOR BELL" thay vi 10101-R01 -> loc nguyen ma ra 0 dong."""
+    k = chuan(gia_tri)
+    m = str(ma or "").strip().upper()
+    if not k or not m or k == chuan(m):
+        return False
+    for names in _load().values():
+        for ten, muc in names:
+            for it in muc:
+                if it["ma"].upper() == m and KHOA_LOC.get(it["loai"]) == khoa \
+                        and (k == ten or k == chuan(it["ten_danh_muc"])):
+                    return True
+    return False
+
+
+def nhan_lua_chon(o: Dict[str, Any]) -> str:
+    """'ma — ten danh muc' cho nut hoi lai (main box: 5 nut cung ten danh muc, ma moi phan biet duoc)."""
+    return "%s — %s" % (o["ma"], o["ten_danh_muc"] or o["ten_goi"])

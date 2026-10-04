@@ -6,6 +6,13 @@
 
   python -m app.dw.ten_goi --xuat <csv> --tu-khoa-file /tmp/sun_b07_tu_khoa_*/tu_khoa_da_khop.json  # khong quet raw
 
+  python -m app.dw.ten_goi --sinh-alias ../docs/ten-goi/ung-vien-B07.csv app/config/ten_goi.yaml   # B07b
+
+--sinh-alias (B07b): CSV chu SP da danh dau -> YAML ma planner nap (app/planner/ten_goi_map.py). Chay het --kiem
+truoc; co loi thi KHONG ghi (YAML cu giu nguyen). Chi lay dong dung_sai = dung, moi muc ghi so dong nguon (stt). Cot
+dung_sai phai du (dung/sai) va sua_thanh phai trong: dong chua duyet hay can sua ma sinh im lang thi chatbot
+dung ten chu SP chua chot.
+
 --tu-khoa (B07d gop vao, chu SP dong y 02/10): them tu khoa nguoi dung tren MES — t_user_action_log.i_param cua ban
 sao raw, MOT lan quet moi DB trong BEGIN READ ONLY, 365 ngay tinh tu ngay ban sao, chi cac khoa tham so TU_KHOA_GO_TAY /
 TU_KHOA_CHON / *Name (tru TU_KHOA_NAME_CAM), gop dem theo (khoa tham so, gia tri) ngay trong SQL. Khong doc user / url /
@@ -1009,6 +1016,8 @@ def main(argv=None) -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--xuat", metavar="CSV")
     g.add_argument("--kiem", metavar="CSV")
+    g.add_argument("--sinh-alias", nargs=2, metavar=("CSV", "YAML"),
+                   help="CSV da duyet -> YAML ten goi cho planner (chay --kiem truoc, loi thi khong ghi)")
     ap.add_argument("--tu-khoa", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD",
                     help="kem --xuat: them tu khoa nguoi dung go tren MES (i_param cua ban sao raw, doc mot lan)")
     ap.add_argument("--tu-khoa-file", metavar="JSON",
@@ -1054,15 +1063,28 @@ def main(argv=None) -> int:
         ghi_csv(rows, a.xuat)
         log.info("ghi %d dong -> %s", len(rows), a.xuat)
         path = a.xuat
+    elif a.sinh_alias:
+        return sinh_alias(*a.sinh_alias)
     else:
         path = a.kiem
         toan_bo = None
+    errs, rows = kiem_file(path, toan_bo)
+    if rows is None:
+        return 1
+    for e in errs:
+        log.error(e)
+    log.info("kiem %s: %d dong, %d loi", path, len(rows), len(errs))
+    return 1 if errs else 0
+
+
+def kiem_file(path: str, toan_bo: list = None) -> tuple:
+    """(loi, dong) cua --kiem. Khong doc duoc file -> (loi, None)."""
     # --kiem nhan file da qua tay nguoi: khong co file / sai ma hoa (Excel luu UTF-16, ANSI) -> mot dong loi, rc 1
     try:
         header, raw, rows = doc_csv_tho(path)
     except (OSError, UnicodeError, csv.Error) as e:
         log.error("khong doc duoc %s: %s", path, e)
-        return 1
+        return ["khong doc duoc %s: %s" % (path, e)], None
     # hinh dang truoc: cot thieu / node_id chu thi cac buoc sau nem loi giua chung
     errs = kiem_tho(header, raw)
     if not errs:
@@ -1072,10 +1094,65 @@ def main(argv=None) -> int:
             toan_bo = doc_danh_muc()
         # doc lai tu file (qua boc/mo CSV) va kiem mo ho lan nua tren toan bo danh muc, doc lap voi buoc chon
         errs = kiem_mo_ho(rows, toan_bo) + kiem_db(rows)
-    for e in errs:
-        log.error(e)
-    log.info("kiem %s: %d dong, %d loi", path, len(rows), len(errs))
-    return 1 if errs else 0
+    return errs, rows
+
+
+# ----------------------------------------------------------------------------------------------- B07b: CSV -> YAML
+DUNG_SAI = ("dung", "sai")
+
+
+def kiem_duyet(rows: list) -> list:
+    """Moi dong phai da duoc chu SP danh dau; sua_thanh chua co luat ap -> bao loi chu khong bo qua."""
+    errs = []
+    for r in rows:
+        if r.get("dung_sai") not in DUNG_SAI:
+            errs.append("stt %s: dung_sai la %r, can dung/sai" % (r.get("stt"), r.get("dung_sai")))
+        if (r.get("sua_thanh") or "").strip():
+            errs.append("stt %s: co sua_thanh %r — --sinh-alias chua ap sua_thanh, sua CSV truoc"
+                        % (r.get("stt"), r.get("sua_thanh")))
+    return errs
+
+
+def muc_alias(rows: list) -> list:
+    """Dong dung -> muc YAML, giu thu tu stt. Ma lay nguyen chuoi (06S1, 0208 khong duoc thanh so)."""
+    out = []
+    for r in sorted(rows, key=lambda r: int(r["stt"])):
+        if r["dung_sai"] != "dung":
+            continue
+        out.append({"dong": int(r["stt"]), "nha_may": r["nha_may"], "loai": r["loai"],
+                    "ten_goi": r["ten_goi"].strip(), "ma": r["ma"].strip(), "ten_danh_muc": r["ten_danh_muc"].strip()})
+    return out
+
+
+def ghi_alias(items: list, csv_path: str) -> str:
+    """YAML co dinh: cung CSV -> cung tung byte (git diff chi hien dong doi that)."""
+    import yaml
+
+    head = ("# SINH TU DONG — khong sua tay. Nguon: %s (chu SP duyet).\n"
+            "# python -m app.dw.ten_goi --sinh-alias <csv> <yaml>. dong = cot stt cua CSV.\n"
+            % os.path.basename(csv_path))
+    body = yaml.safe_dump({"ten_goi": items}, allow_unicode=True, sort_keys=False, width=200)
+    return head + body
+
+
+def sinh_alias(csv_path: str, yaml_path: str, toan_bo: list = None) -> int:
+    errs, rows = kiem_file(csv_path, toan_bo)
+    if rows is None:
+        return 1
+    errs = errs + kiem_duyet(rows)
+    if errs:
+        for e in errs:
+            log.error(e)
+        log.error("khong sinh %s: %d loi", yaml_path, len(errs))
+        return 1
+    items = muc_alias(rows)
+    text = ghi_alias(items, csv_path)
+    d = os.path.dirname(os.path.abspath(yaml_path))
+    os.makedirs(d, exist_ok=True)
+    with open(yaml_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    log.info("ghi %d ten goi (bo %d dong sai) -> %s", len(items), len(rows) - len(items), yaml_path)
+    return 0
 
 
 if __name__ == "__main__":

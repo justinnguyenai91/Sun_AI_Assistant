@@ -1537,6 +1537,58 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "needs_factory": True,
                 }
 
+        # B07b: ten goi chu SP da duyet ("main box", "line rotor a") -> ma. Ten tro nhieu ma -> HOI LAI, khong doan.
+        # Doc tren loi NGUYEN VAN: bo viet lai cau co the lam mat / doi ten. FE bam nut -> gui lai cung cau kem
+        # context.ten_goi = DANH SACH ma da chon (noi them moi lan bam; chuoi don cua FE cu van nhan).
+        try:
+            from app.planner import ten_goi_map as _tgm
+
+            # Cung thu tu voi semantic_resolver: nha may NGUOI DUNG GO trong cau thang ngu canh / phien. Nguoc lai
+            # thi phien dang TMS + "line base DJVN" tra ra BA00 (ma TMS) roi loc tren du lieu DJVN.
+            # Nha may cua phien da nam trong context: merge_context_with_request (o tren) dat factoryCode tu
+            # factory_code da luu khi request khong gui (tests/test_ten_goi_map.py kiem) -> khong doc phien lan nua.
+            _fc_tg = _first_factory_code(user_input)
+            if not _fc_tg:
+                _mc = planner_request.get("context") or {}
+                _fc_tg = _mc.get("factoryCode") or _mc.get("factory")
+            _tg = _tgm.tim_ten_goi(user_input, _fc_tg, chon=context.get("ten_goi")) if _fc_tg else None
+        except Exception as _e:
+            logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
+            _tg = None
+        if _tg and _tg.get("mo_ho"):
+            _vi = str(locale or "vi").lower().startswith("vi")
+            _opts = _tg["mo_ho"]
+            _ten = _opts[0].get("ten_goi") or ""
+            ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
+                     if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
+            ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
+            logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            await _persist_exchange(ask_n)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "ten_goi"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "needs_name": True,
+                "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
+                                 for o in _opts],
+                "chat_text": ask_n,
+                "session_id": session_id,
+            })
+        if _tg and _tg.get("filters"):
+            planner_request["_ten_goi"] = dict(_tg["filters"])
+            logger.info("[TenGoi] %s", _tg["filters"])
+        if _tg is not None:
+            # Khoa bo vi cau neu >= 2 ma: planner._merge_ten_goi go ca khoa resolver tu dat va ghi chu theo bo loc
+            # CUOI CUNG (pham vi that). Luon dat (ke ca rong) de planner khong phai tinh lai.
+            planner_request["_ten_goi_bo"] = dict(_tg.get("bo") or {})
+        if _tg and _tg.get("cau_dai"):
+            from app.adapters import data_notes as _dn_tg
+
+            _dn_tg.mark_note(*_tgm.GHI_CHU_CAU_DAI)
+        if _tg and _tg.get("ghi_chu"):
+            logger.info("[TenGoi] ghi chu: %s", [g[0] for g in _tg["ghi_chu"]])
+
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}):
             _vi = str(locale or "vi").lower().startswith("vi")

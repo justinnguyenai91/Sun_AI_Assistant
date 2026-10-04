@@ -4,7 +4,7 @@ import re
 import os
 import copy
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict
+from typing import Any, Dict, List
 from . import lookup
 from .scope_filters import apply_scope_filters
 
@@ -758,11 +758,78 @@ class Planner:
                 fc = ctx.get("factoryCode") or ctx.get("factory")
                 if fc:
                     plan["params"]["factoryCode"] = str(fc).upper()
+            self._merge_ten_goi(plan, request)
             logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], plan["params"])
             return plan
         result = self.semantic_resolver.resolve(request)
+        self._merge_ten_goi(result, request)
         logger.debug("Planner.semantic.done", extra={"semantic_plan": self._redact_for_log(result)})
         return result
+
+    @staticmethod
+    def _merge_ten_goi(plan: Dict[str, Any], request: Dict[str, Any]) -> None:
+        """B07b: ma tu ten goi da duyet (app.py tra truoc) vao params. setdefault: ma nguoi dung go thang
+        ("line CA01") van thang. Co lineCode thi bo lineName: "line rotor a" de lai lineName='rotor' se loc
+        lan theo ten (ca ROTOR ASS'Y - B) chen len ma RA01.
+
+        B07b2: khoa ten goi BO vi cau neu >= 2 ma ("line CA01 va line motor") -> go ca khoa do lan cac khoa anh em
+        resolver tu doc tu cau (_LINE_RE ra lineCode=CA01, _LINE_NAME_RE ra lineName='rotor'): khong thi bang chi con
+        mot line trong khi ghi chu noi "toan nha may". Ghi chu tao O DAY tu bo loc cuoi cung, khong tu doan."""
+        tg = request.get("_ten_goi") if isinstance(request, dict) else None
+        if not isinstance(plan, dict):
+            return
+        params = plan.get("params")
+        bo = Planner._ten_goi_bo(request, params if isinstance(params, dict) else {})
+        if not isinstance(params, dict):
+            if not tg and not bo:
+                return
+            params = plan["params"] = {}
+        from .ten_goi_map import KHOA_ANH_EM, ghi_chu_nhieu_ma, la_ten_cua_ma
+
+        for khoa in bo:
+            for k in KHOA_ANH_EM.get(khoa, (khoa,)):
+                params.pop(k, None)
+        if isinstance(tg, dict):
+            for k, v in tg.items():
+                if not v or k in bo:
+                    continue
+                # Gia tri co san la TEN cua chinh ma ten goi tim duoc (LLM: model="ROTOR BELL") -> thay bang ma; loc
+                # nguyen ma theo ten ra 0 dong. Gia tri la ma nguoi dung go (khac ten) thi van giu (setdefault).
+                if k in params and la_ten_cua_ma(params[k], k, v):
+                    params[k] = v
+                else:
+                    params.setdefault(k, v)
+        if params.get("lineCode"):
+            params.pop("lineName", None)
+        if bo:
+            from app.adapters import data_notes
+
+            ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
+            for vi, en in ghi_chu_nhieu_ma(bo, params, ctx.get("factoryCode")):
+                data_notes.mark_note(vi, en)
+
+    @staticmethod
+    def _ten_goi_bo(request: Any, params: Dict[str, Any]) -> Dict[str, List[str]]:
+        """{khoa: [ma...]} ten goi bo. app.py LUON dua san _ten_goi_bo (ke ca rong) -> duong chat khong bao gio tinh lai.
+        Nhanh tinh lai ben duoi CHI danh cho nguoi goi Planner truc tiep (khong qua app.py: script, kiem thu) — re, chi
+        la tra YAML da nap."""
+        if not isinstance(request, dict):
+            return {}
+        if "_ten_goi_bo" in request:
+            bo = request.get("_ten_goi_bo")
+            return {str(k): list(v) for k, v in bo.items() if v} if isinstance(bo, dict) else {}
+        text = request.get("original_input") or request.get("user_input")
+        ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
+        fac = params.get("factoryCode") or ctx.get("factoryCode") or ctx.get("factory")
+        if not text or not fac:
+            return {}
+        from .ten_goi_map import tim_ten_goi
+
+        try:
+            return tim_ten_goi(text, fac, chon=ctx.get("ten_goi")).get("bo") or {}
+        except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
+            logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
+            return {}
 
     def _decision_phase(self, semantic_plan: Dict[str, Any]) -> Dict[str, Any]:
         logger.debug("Planner.decision.start")

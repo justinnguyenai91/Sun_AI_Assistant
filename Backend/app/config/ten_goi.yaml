@@ -1,0 +1,537 @@
+# SINH TU DONG — khong sua tay. Nguon: ung-vien-B07.csv (chu SP duyet).
+# python -m app.dw.ten_goi --sinh-alias <csv> <yaml>. dong = cot stt cua CSV.
+ten_goi:
+- dong: 1
+  nha_may: FAC01
+  loai: line
+  ten_goi: BASE
+  ma: BA00
+  ten_danh_muc: BASE
+- dong: 2
+  nha_may: FAC01
+  loai: line
+  ten_goi: MOTOR
+  ma: MO01
+  ten_danh_muc: MOTOR ASS'Y - A
+- dong: 3
+  nha_may: FAC01
+  loai: line
+  ten_goi: line CA01
+  ma: CA01
+  ten_danh_muc: CASE ASS'Y - A
+- dong: 4
+  nha_may: FAC01
+  loai: line
+  ten_goi: line rotor a
+  ma: RA01
+  ten_danh_muc: ROTOR ASS'Y - A
+- dong: 5
+  nha_may: FAC01
+  loai: line
+  ten_goi: line stator a
+  ma: SA01
+  ten_danh_muc: STATOR ASS'Y - A
+- dong: 6
+  nha_may: FAC01
+  loai: máy
+  ten_goi: CAS01-110
+  ma: TMS-030-0001
+  ten_danh_muc: CAS01-110 (Air leak test 2)
+- dong: 7
+  nha_may: FAC01
+  loai: máy
+  ten_goi: CAS01-110
+  ma: TMS-029-0001
+  ten_danh_muc: CAS01-110 (Air Leak Test)
+- dong: 8
+  nha_may: FAC01
+  loai: máy
+  ten_goi: STA01-040
+  ma: TMS-021-0001
+  ten_danh_muc: STA01-040 (ATS test)
+- dong: 9
+  nha_may: FAC01
+  loai: máy
+  ten_goi: STA01-040
+  ma: TMS-020-0001
+  ten_danh_muc: STA01-040 (Fusing)
+- dong: 10
+  nha_may: FAC01
+  loai: máy
+  ten_goi: STA01-010
+  ma: TMS-013-0001
+  ten_danh_muc: STA01-010 (Laser marking (Stator))
+- dong: 12
+  nha_may: FAC01
+  loai: máy
+  ten_goi: máy magnet bonding số 16
+  ma: TMS-016-0001
+  ten_danh_muc: ROT01-020 (Magnet bonding)
+- dong: 13
+  nha_may: FAC01
+  loai: máy
+  ten_goi: máy eol test số 35
+  ma: TMS-035-0001
+  ten_danh_muc: MOT01-110 (EOL test)
+- dong: 14
+  nha_may: FAC01
+  loai: model
+  ten_goi: SHAFT
+  ma: 10101-C02
+  ten_danh_muc: SHAFT
+- dong: 15
+  nha_may: FAC01
+  loai: model
+  ten_goi: REAR COVER
+  ma: 10106-C04
+  ten_danh_muc: REAR COVER
+- dong: 16
+  nha_may: FAC01
+  loai: model
+  ten_goi: ROTOR BELL
+  ma: 10101-R01
+  ten_danh_muc: ROTOR BELL
+- dong: 17
+  nha_may: FAC01
+  loai: model
+  ten_goi: LEAD WIRE ASSY
+  ma: 10109-LA0
+  ten_danh_muc: LEAD WIRE ASSY
+- dong: 18
+  nha_may: FAC01
+  loai: model
+  ten_goi: LEAD WIRE ASSY
+  ma: 10106-LA0
+  ten_danh_muc: LEAD WIRE ASSY
+- dong: 19
+  nha_may: FAC01
+  loai: model
+  ten_goi: ROTOR BELL-BTP
+  ma: 10101-R01-BTP
+  ten_danh_muc: ROTOR BELL-BTP
+- dong: 22
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: magnet bonding
+  ma: TB2236
+  ten_danh_muc: MAGNET BONDING
+- dong: 23
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: rear cover
+  ma: T214548
+  ten_danh_muc: REAR COVER
+- dong: 24
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: PACKING CMP-ZARAGOZA
+  ma: 10109-PK0-Z
+  ten_danh_muc: PACKING CMP-ZARAGOZA
+- dong: 25
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: main box
+  ma: T695201-PB1-A
+  ten_danh_muc: MAIN BOX
+- dong: 26
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: main box
+  ma: T695046-PB1-A
+  ten_danh_muc: MAIN BOX
+- dong: 27
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: main box
+  ma: 10106-PB1-A
+  ten_danh_muc: MAIN BOX
+- dong: 28
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: main box
+  ma: 10109-PB1-A
+  ten_danh_muc: MAIN BOX
+- dong: 29
+  nha_may: FAC01
+  loai: vật tư
+  ten_goi: main box
+  ma: 10112-PB1-A
+  ten_danh_muc: MAIN BOX
+- dong: 30
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: SHAFT
+  ma: 06S1
+  ten_danh_muc: 'D0160S1 (line SL01; trạm: SHAFT)'
+- dong: 31
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: Balance machine
+  ma: 0208
+  ten_danh_muc: 'D016008 (line MO01; trạm: Balance machine)'
+- dong: 32
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: FINAL INSPECTION MOTOR
+  ma: 0499
+  ten_danh_muc: 'D016099 (line MO01; trạm: FINAL INSPECTION MOTOR)'
+- dong: 33
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: EOL test machine
+  ma: '0433'
+  ten_danh_muc: 'D016033 (line MO01; trạm: EOL test machine)'
+- dong: 34
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: BASE
+  ma: 10BA
+  ten_danh_muc: 'D0160BA (line BA01; trạm: BASE)'
+- dong: 35
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: thanh luân
+  ma: 11TL
+  ten_danh_muc: 'D0160TL (line TL01; trạm: THANH LUAN)'
+- dong: 36
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: Rheegend
+  ma: 12RH
+  ten_danh_muc: 'D0160RH (line RH01; trạm: RHEEGEND)'
+- dong: 37
+  nha_may: FAC01
+  loai: công đoạn
+  ten_goi: vĩ kiet
+  ma: '1398'
+  ten_danh_muc: 'D016098 (line VK01; trạm: VI KIET)'
+- dong: 38
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: balakan
+  ma: BALA
+  ten_danh_muc: Balakan
+- dong: 39
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: moretto
+  ma: MRTO
+  ten_danh_muc: Moretto
+- dong: 40
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: metalis
+  ma: META
+  ten_danh_muc: Metalis
+- dong: 41
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: tanatar
+  ma: TANA
+  ten_danh_muc: Tanatar
+- dong: 42
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: vĩ kiet
+  ma: CTVK
+  ten_danh_muc: CÔNG TY TNHH VĨ KIỆT
+- dong: 43
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: ncc box-pak việt nam
+  ma: BPVN
+  ten_danh_muc: BOX-PAK (VIỆT NAM) CO.,LTD
+- dong: 44
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: ncc sx hút ẩm gia phát
+  ma: HAGP
+  ten_danh_muc: CÔNG TY TNHH SX HÚT ẨM GIA PHÁT
+- dong: 45
+  nha_may: FAC01
+  loai: NCC
+  ten_goi: ncc phương phương linh
+  ma: PPLC
+  ten_danh_muc: Công Ty TNHH MTV Phương Phương Linh
+- dong: 46
+  nha_may: DJVN1
+  loai: line
+  ten_goi: SHAFT
+  ma: SH01
+  ten_danh_muc: SHAFT-Line A
+- dong: 47
+  nha_may: DJVN1
+  loai: line
+  ten_goi: BASE
+  ma: BA01
+  ten_danh_muc: BASE-ECM
+- dong: 48
+  nha_may: DJVN1
+  loai: line
+  ten_goi: BASE
+  ma: BA02
+  ten_danh_muc: BASE-BL
+- dong: 49
+  nha_may: DJVN1
+  loai: line
+  ten_goi: press
+  ma: PR01
+  ten_danh_muc: PRESS-Line A
+- dong: 50
+  nha_may: DJVN1
+  loai: line
+  ten_goi: Magnet
+  ma: MAG1
+  ten_danh_muc: MAGNET-Line A
+- dong: 51
+  nha_may: DJVN1
+  loai: line
+  ten_goi: line ass b
+  ma: ASSB
+  ten_danh_muc: ASS-Line B
+- dong: 52
+  nha_may: DJVN1
+  loai: line
+  ten_goi: line arm c
+  ma: ARMC
+  ten_danh_muc: ARM-Line C
+- dong: 53
+  nha_may: DJVN1
+  loai: line
+  ten_goi: line gline a
+  ma: GL01
+  ten_danh_muc: GLINE-Line A
+- dong: 54
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Fusing B
+  ma: 0404FS02-079-0001
+  ten_danh_muc: Fusing B (Fusing - B)
+- dong: 55
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Balance fan 1
+  ma: 1712GB05-071-0001
+  ten_danh_muc: Balance fan 1 (Balance fan 071B)
+- dong: 56
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: ATS B
+  ma: 0312AM04-082-0001
+  ten_danh_muc: ATS B (ATS - B)
+- dong: 57
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Balance fan 067B
+  ma: 0901BL03-067-0001
+  ten_danh_muc: Balance fan 067B (Balance fan 067B)
+- dong: 58
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Performance test 061B
+  ma: 0604MF03-061-0001
+  ten_danh_muc: Performance test 061B (Performance test 061B - B)
+- dong: 59
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Winding 077B
+  ma: 0404WD04-077-0001
+  ten_danh_muc: Winding 077B (Winding M/C 1 - B)
+- dong: 60
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Balance fan 069B
+  ma: 0901BL04-069-0001
+  ten_danh_muc: Balance fan 069B (Balance fan 069B)
+- dong: 61
+  nha_may: DJVN1
+  loai: máy
+  ten_goi: Caulking Motor B
+  ma: 0803HP10-057-0001
+  ten_danh_muc: Caulking Motor B (Caulking Motor - B)
+- dong: 62
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: G5576-H01
+  ten_danh_muc: YOKE
+- dong: 63
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: G5571-H01
+  ten_danh_muc: YOKE
+- dong: 64
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: G5591-H01
+  ten_danh_muc: YOKE
+- dong: 65
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: 5020-H01-V
+  ten_danh_muc: YOKE
+- dong: 66
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: B5528-H01-BTP
+  ten_danh_muc: YOKE
+- dong: 67
+  nha_may: DJVN1
+  loai: model
+  ten_goi: YOKE
+  ma: B5528-H01-S
+  ten_danh_muc: YOKE
+- dong: 68
+  nha_may: DJVN1
+  loai: model
+  ten_goi: REAR COVER
+  ma: 10106-C04
+  ten_danh_muc: REAR COVER
+- dong: 69
+  nha_may: DJVN1
+  loai: model
+  ten_goi: COVER
+  ma: 5020-C04
+  ten_danh_muc: COVER
+- dong: 70
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 8056-C04-F
+  ten_danh_muc: FRONT FLANGE (Black painting)
+- dong: 71
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 4407-C04-F-002-P
+  ten_danh_muc: FRONT FLANGE - PLATING
+- dong: 72
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 4407-C04-F-002
+  ten_danh_muc: FRONT FLANGE
+- dong: 73
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 8023-C04-F-003
+  ten_danh_muc: FRONT FLANGE
+- dong: 74
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 8060-C04-F
+  ten_danh_muc: FRONT FLANGE
+- dong: 75
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: front flange
+  ma: 8033-C04-F-001
+  ten_danh_muc: FRONT FLANGE
+- dong: 76
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: MOTOR CASE
+  ma: G5095-A00-002
+  ten_danh_muc: MOTOR CASE
+- dong: 77
+  nha_may: DJVN1
+  loai: vật tư
+  ten_goi: MOTOR ASS'Y
+  ma: 5503-M00-000
+  ten_danh_muc: MOTOR ASS'Y
+- dong: 78
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: FUSING
+  ma: '1411'
+  ten_danh_muc: 'D016011 (line ARMB; trạm: FUSING)'
+- dong: 79
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn rotor balance
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMB; trạm: ROTOR BALANCE)'
+- dong: 80
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn balance 126a
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMA; trạm: Balance 126A)'
+- dong: 81
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn 1457
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMB; trạm: ROTOR BALANCE)'
+- dong: 82
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn 1457
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMA; trạm: Balance 126A)'
+- dong: 83
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn 1457
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMC; trạm: Balance 053C; Balance 054C)'
+- dong: 84
+  nha_may: DJVN1
+  loai: công đoạn
+  ten_goi: công đoạn 1457
+  ma: '1457'
+  ten_danh_muc: 'D016057 (line ARMD; trạm: ARM Balance 033D; ARM Balance M/C)'
+- dong: 86
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: POSCO
+  ma: POSC
+  ten_danh_muc: POSCO
+- dong: 87
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: THUẬN PHÁT HƯNG
+  ma: THUA
+  ten_danh_muc: CÔNG TY TNHH THUẬN PHÁT HƯNG
+- dong: 88
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: SEYANG POLYMER
+  ma: SEYA
+  ten_danh_muc: SEYANG POLYMER CO., LTD
+- dong: 89
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: ANHSANGVIET
+  ma: ASVN
+  ten_danh_muc: ANHSANGVIET
+- dong: 90
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: SGC
+  ma: SGC1
+  ten_danh_muc: SGC
+- dong: 91
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: VINASTAR
+  ma: VINA
+  ten_danh_muc: VINASTAR
+- dong: 92
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: kaizhong
+  ma: KAIZ
+  ten_danh_muc: KAIZHONG
+- dong: 93
+  nha_may: DJVN1
+  loai: NCC
+  ten_goi: ACHILLES
+  ma: ASC1
+  ten_danh_muc: ACHILLES COMPANY CO., LTD

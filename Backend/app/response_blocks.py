@@ -366,6 +366,17 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
             ],
         })
         return blocks
+    # B07b: ten goi tro nhieu ma -> moi ma mot nut "ma — ten danh muc"; cung dang khoi clarify, field moi.
+    if resp.get("needs_name"):
+        blocks.append({
+            "type": "clarify",
+            "field": "ten_goi",
+            "question": text.split("\n")[0] if text else "Bạn muốn xem mã nào?",
+            "options": [{"label": str(o.get("label") or o.get("value")), "value": str(o.get("value")),
+                         "group": o.get("group")}
+                        for o in (resp.get("name_options") or []) if isinstance(o, dict) and o.get("value")],
+        })
+        return blocks
 
     if error:
         code = error  # no_permission | mes_unauthorized | mes_unreachable | ...
@@ -443,7 +454,7 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
 
 def answer_kind(resp: Dict[str, Any]) -> str:
     """Phan loai cau tra loi de ghi log (bao cao su dung)."""
-    if resp.get("needs_factory") or resp.get("needs_period"):
+    if resp.get("needs_factory") or resp.get("needs_period") or resp.get("needs_name"):
         return "clarify"
     if resp.get("error"):
         return "error"
