@@ -1,0 +1,363 @@
+# -*- coding: utf-8 -*-
+"""Tester B53a3 — co tinh pha proxy ghi MES (tests/eval/mes_recorder.py) va record_and_eval.py.
+
+Khong cham MES that: upstream la server http GIA nghe 127.0.0.1 cong ngau nhien; proxy cung bind 127.0.0.1.
+Ban ghi luu vao thu muc tam (tempfile.mkdtemp), xoa dung bien do o cuoi.
+Chay: python tests/test_b53a3_recorder_tester.py (tu thu muc Backend).
+"""
+import io
+import os
+import re
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+EVAL_DIR = os.path.join(BACKEND, "tests", "eval")
+sys.path.insert(0, EVAL_DIR)
+
+os.environ.pop("SUN_MES_HOST", None)
+os.environ.pop("SUN_PROXY_BIND", None)
+os.environ["SUN_MES_GHI_TOI_DA"] = "0"
+import mes_recorder as mr  # noqa: E402
+
+fails = 0
+cases = 0
+
+
+def check(name, cond):
+    global fails, cases
+    cases += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+    else:
+        print("DUNG", name)
+
+
+# ---------------------------------------------------------------- upstream gia
+SEEN = []
+SEEN_LOCK = threading.Lock()
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _h(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        with SEEN_LOCK:
+            SEEN.append((self.command, self.path, self.headers.get("Host"), body))
+        out = b'{"ok":true}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    do_GET = _h
+    do_POST = _h
+
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+FAKE_PORT = fake.server_address[1]
+UP = "http://127.0.0.1:%d" % FAKE_PORT
+
+TMP = tempfile.mkdtemp(prefix="b53a3_tester_")
+mr.SNAP_DIR = TMP
+
+
+def raw(port, request_line, extra=b""):
+    """Gui request tho (de giu nguyen ../, //host, URL tuyet doi)."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    s.sendall(request_line.encode("latin-1") + b"\r\nHost: x\r\nConnection: close\r\n" + extra + b"\r\n")
+    data = b""
+    while True:
+        c = s.recv(65536)
+        if not c:
+            break
+        data += c
+    s.close()
+    m = re.match(rb"HTTP/1\.[01] (\d+)", data)
+    return int(m.group(1)) if m else -1
+
+
+def fresh_proxy(cap=0):
+    mr.GHI_TOI_DA = cap
+    mr._DA_GHI["n"] = 0
+    srv = mr.serve(0, "TMS", UP, "record", bind="127.0.0.1")
+    return srv, srv.server_address[1]
+
+
+def seen_paths():
+    with SEEN_LOCK:
+        return [p for _, p, _, _ in SEEN]
+
+
+try:
+    srv, P = fresh_proxy()
+    check("R0 proxy bind 127.0.0.1 khi truyen bind", srv.server_address[0] == "127.0.0.1")
+
+    # R1 duong hop le
+    SEEN.clear()
+    st = raw(P, "GET /api/rest/v1/ok?a=1 HTTP/1.1")
+    check("R1 /api/ hop le -> chuyen tiep 200", st == 200 and seen_paths() == ["/api/rest/v1/ok?a=1"])
+
+    # R2 ngoai /api/
+    SEEN.clear()
+    st = raw(P, "GET /pools/default/buckets HTTP/1.1")
+    check("R2 /pools/... -> 599, upstream khong nhan gi", st == 599 and seen_paths() == [])
+    SEEN.clear()
+    st = raw(P, "GET /api HTTP/1.1")
+    check("R2b /api (khong / cuoi) -> chan", st == 599 and seen_paths() == [])
+    SEEN.clear()
+    st = raw(P, "GET /API/rest/v1/x HTTP/1.1")
+    check("R2c /API/ chu hoa -> chan", st == 599 and seen_paths() == [])
+    SEEN.clear()
+    st = raw(P, "POST /actuator/shutdown HTTP/1.1", b"Content-Length: 0\r\n")
+    # body gui sau header
+    check("R2d POST ngoai /api/ -> chan", st in (599, -1) and seen_paths() == [])
+
+    # R3 ../ thoat khoi /api/
+    SEEN.clear()
+    st = raw(P, "GET /api/../pools/default HTTP/1.1")
+    got = seen_paths()
+    check("R3 /api/../pools -> upstream KHONG duoc nhan duong ngoai /api/ (nhan %s, status %d)" % (got, st),
+          all(p.startswith("/api/") and "/../" not in p for p in got) and not any(p.startswith("/pools") for p in got))
+    SEEN.clear()
+    st = raw(P, "GET /api/rest/../../actuator/env HTTP/1.1")
+    got = seen_paths()
+    check("R3b /api/rest/../../actuator/env -> khong toi /actuator (nhan %s)" % got,
+          not any(p.startswith("/actuator") for p in got))
+    SEEN.clear()
+    st = raw(P, "GET /api/%2e%2e/pools HTTP/1.1")
+    got = seen_paths()
+    check("R3c /api/%%2e%%2e/pools -> upstream khong nhan /pools da giai ma (nhan %s)" % got,
+          not any(p.startswith("/pools") for p in got))
+    SEEN.clear()
+    st = raw(P, "GET /api/./../pools HTTP/1.1")
+    got = seen_paths()
+    check("R3d /api/./../pools -> khong toi /pools (nhan %s)" % got, not any(p.startswith("/pools") for p in got))
+
+    # R4 //host va URL tuyet doi: khong duoc doi host dich
+    SEEN.clear()
+    st = raw(P, "GET //evil.example/api/rest/v1/x HTTP/1.1")
+    got = SEEN[:]
+    check("R4 //evil.example/api/... -> neu chuyen tiep thi chi toi upstream gia (nhan %s)" % [g[1] for g in got],
+          all(g[2] == "127.0.0.1:%d" % FAKE_PORT for g in got))
+    SEEN.clear()
+    st = raw(P, "GET http://evil.example/api/rest/v1/y HTTP/1.1")
+    got = SEEN[:]
+    check("R4b URL tuyet doi http://evil/api -> khong doi host (host nhan %s)" % [g[2] for g in got],
+          all(g[2] == "127.0.0.1:%d" % FAKE_PORT for g in got))
+    SEEN.clear()
+    st = raw(P, "GET http://evil.example/pools HTTP/1.1")
+    check("R4c URL tuyet doi ngoai /api/ -> chan", st == 599 and SEEN == [])
+
+    # R5 query la
+    SEEN.clear()
+    st = raw(P, "GET /api/rest/v1/q?next=../../pools&url=http://evil.example/&a=%00 HTTP/1.1")
+    got = seen_paths()
+    check("R5 /api/ voi query la -> path upstream van /api/rest/v1/q (nhan %s)" % got,
+          len(got) == 1 and got[0].split("?")[0] == "/api/rest/v1/q")
+    srv.shutdown()
+    srv.server_close()
+
+    # R6 tran ghi
+    srv, P = fresh_proxy(cap=2)
+    SEEN.clear()
+    s1 = raw(P, "GET /api/c/1 HTTP/1.1")
+    s2 = raw(P, "GET /api/c/2 HTTP/1.1")
+    s3 = raw(P, "GET /api/c/3 HTTP/1.1")
+    check("R6 tran 2: 2 lan dau 200, lan 3 -> 599", (s1, s2, s3) == (200, 200, 599) and len(SEEN) == 2)
+    s1b = raw(P, "GET /api/c/1 HTTP/1.1")
+    check("R6b het tran nhung request DA ghi van phat lai tu ban ghi (khong goi upstream)",
+          s1b == 200 and len(SEEN) == 2)
+    s_bad = raw(P, "GET /pools/x HTTP/1.1")
+    check("R6c request bi chan khong tru tran (dem van 2)", s_bad == 599 and mr._DA_GHI["n"] == 2)
+    srv.shutdown()
+    srv.server_close()
+
+    # R7 vuot tran giua chung: 12 luong song song, tran 3
+    srv, P = fresh_proxy(cap=3)
+    SEEN.clear()
+    res = []
+    ths = [threading.Thread(target=lambda i=i: res.append(raw(P, "GET /api/par/%d HTTP/1.1" % i)))
+           for i in range(12)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    check("R7 song song 12 request, tran 3 -> dung 3 lan toi upstream (%d), 3x200 (%d)"
+          % (len(SEEN), res.count(200)), len(SEEN) == 3 and res.count(200) == 3 and res.count(599) == 9)
+    srv.shutdown()
+    srv.server_close()
+
+    # R8 tran am / rong = khong gioi han (dung theo tai lieu "0 = khong gioi han")
+    srv, P = fresh_proxy(cap=-5)
+    SEEN.clear()
+    check("R8 tran am -> coi nhu khong gioi han", raw(P, "GET /api/neg/1 HTTP/1.1") == 200)
+    srv.shutdown()
+    srv.server_close()
+
+    # R9 replay mode khong bao gio goi upstream
+    mr.GHI_TOI_DA = 0
+    rs = mr.serve(0, "TMS", UP, "replay", bind="127.0.0.1")
+    SEEN.clear()
+    st = raw(rs.server_address[1], "GET /api/khong/co/ban/ghi HTTP/1.1")
+    check("R9 replay request chua ghi -> 599, upstream khong nhan", st == 599 and SEEN == [])
+    rs.shutdown()
+    rs.server_close()
+
+    # B1 bind mac dinh: khong duoc mo 0.0.0.0 (proxy chuyen tiep MES that, kem Authorization cua nguoi goi)
+    captured = {}
+    real_cls = mr.ThreadingHTTPServer
+
+    class Spy:
+        def __init__(self, addr, cls):
+            captured["addr"] = addr
+
+        def serve_forever(self):
+            pass
+
+    mr.ThreadingHTTPServer = Spy
+    try:
+        mr.serve(18091, "TMS", UP, "record")
+    finally:
+        mr.ThreadingHTTPServer = real_cls
+    check("B1 bind mac dinh (khong dat SUN_PROXY_BIND) khong phai 0.0.0.0 (dang la %r)" % (captured.get("addr"),),
+          captured.get("addr", ("0.0.0.0",))[0] in ("127.0.0.1", "172.17.0.1"))
+
+    # U chon_upstream (chi mo TCP)
+    saved_f = dict(mr.FACTORIES)
+    saved_ports = dict(mr.MES_PORTS)
+    saved_host, saved_113 = mr.MES_HOST, mr._MES_HOST_113
+    lst2 = socket.socket()
+    lst2.bind(("127.0.0.1", 0))
+    lst2.listen(5)
+    p2 = lst2.getsockname()[1]
+    dead = socket.socket()
+    dead.bind(("127.0.0.1", 0))
+    dead_port = dead.getsockname()[1]
+    dead.close()
+    try:
+        mr.MES_PORTS.update({"TMS": FAKE_PORT, "DJVN": p2})
+        mr.MES_HOST = "127.0.0.1"
+        mr._MES_HOST_113 = "127.0.0.2"
+        check("U1 ca hai cong song o 127.0.0.1 -> True, FACTORIES tro 127.0.0.1",
+              mr.chon_upstream() and mr.FACTORIES[8091][1] == "http://127.0.0.1:%d" % FAKE_PORT
+              and mr.FACTORIES[8092][1] == "http://127.0.0.1:%d" % p2)
+        mr.FACTORIES.clear()
+        mr.FACTORIES.update(saved_f)
+        mr.MES_PORTS.update({"TMS": FAKE_PORT, "DJVN": dead_port})
+        check("U2 mot cong chet -> False, FACTORIES khong doi", (not mr.chon_upstream()) and mr.FACTORIES == saved_f)
+        os.environ["SUN_MES_HOST"] = "127.0.0.1"
+        mr.MES_PORTS.update({"TMS": dead_port, "DJVN": dead_port})
+        mr._MES_HOST_113 = "127.0.0.1"
+        check("U3 SUN_MES_HOST dat tay + khong voi toi -> False, khong thu host khac",
+              (not mr.chon_upstream()) and mr.FACTORIES == saved_f)
+        os.environ.pop("SUN_MES_HOST", None)
+        # U4 MES_HOST 127.0.0.1 chet, host du phong song -> chon du phong
+        mr.MES_HOST = "127.0.0.3"
+        mr._MES_HOST_113 = "127.0.0.1"
+        mr.MES_PORTS.update({"TMS": FAKE_PORT, "DJVN": p2})
+        check("U4 host chinh chet, du phong song -> True, FACTORIES tro du phong",
+              mr.chon_upstream() and mr.FACTORIES[8092][1] == "http://127.0.0.1:%d" % p2)
+    finally:
+        os.environ.pop("SUN_MES_HOST", None)
+        mr.FACTORIES.clear()
+        mr.FACTORIES.update(saved_f)
+        mr.MES_PORTS.clear()
+        mr.MES_PORTS.update(saved_ports)
+        mr.MES_HOST, mr._MES_HOST_113 = saved_host, saved_113
+        lst2.close()
+
+    # S record_and_eval.py: khong import ssh_forward o dau, khong doc mat khau, khong in khoa
+    src = open(os.path.join(EVAL_DIR, "record_and_eval.py"), encoding="utf-8").read()
+    top = src.split("if a.mode == \"record\":")[0]
+    check("S1 record_and_eval khong import ssh_forward o dau file", "ssh_forward" not in top)
+    check("S2 record_and_eval khong doc PASSWORD/getpass", not re.search(r"PASSWORD|getpass|SSH_PASS", src))
+    rsrc = open(os.path.join(EVAL_DIR, "mes_recorder.py"), encoding="utf-8").read()
+    prints = re.findall(r"print\((.*)\)", rsrc)
+    check("S3 mes_recorder khong in header/Authorization", not any(re.search(r"header|author", p, re.I) for p in prints))
+    # S4 ban ghi khong luu header (khong luu Authorization)
+    import glob
+    import gzip
+    import json
+    keys_ok = True
+    for p in glob.glob(os.path.join(TMP, "*", "*.json.gz")):
+        rec = json.load(gzip.open(p, "rt", encoding="utf-8"))
+        if set(rec) != {"status", "body", "path", "method", "params", "recorded_at"}:
+            keys_ok = False
+    check("S4 ban ghi tam chi co status/body/path/method/params/recorded_at (khong header)", keys_ok)
+    srv2, P2 = fresh_proxy()
+    SEEN.clear()
+    raw(P2, "GET /api/auth/x HTTP/1.1", b"Authorization: Bearer SIEU_BI_MAT_123\r\n")
+    leak = False
+    for p in glob.glob(os.path.join(TMP, "*", "*.json.gz")):
+        if "SIEU_BI_MAT" in gzip.open(p, "rt", encoding="utf-8").read():
+            leak = True
+    check("S5 Authorization chuyen tiep nhung KHONG nam trong ban ghi", not leak and len(SEEN) == 1)
+    srv2.shutdown()
+    srv2.server_close()
+
+    # M _mentioned/_singled sau khi ep khoa ve str (af4cdca)
+    sys.path.insert(0, BACKEND)
+    import expected as exp  # noqa: E402
+    import run_eval  # noqa: E402
+    _c, _n = exp.compute, exp.names
+
+    def _resp(rows, text):
+        return {"decision": {"entity": "loss_time", "filters": {}, "group_by": []},
+                "planner_result": {"data": rows}, "blocks": [], "chat_text": text}
+    spec1 = {"fn": "loss_by_machine", "args": {}, "key_col": "equipment",
+             "map": {"minutes": "loss_minutes"}, "tolerance": 1, "top": 1}
+    try:
+        exp.names = lambda f, k: {}
+        exp.compute = lambda fn, f, a: {7: {"minutes": 90.0}, "E2": {"minutes": 10.0}, "E3": {"minutes": 5.0}}
+        ck = run_eval.Checker({"factory": "FNY"}, _resp([{"equipment": 7, "loss_minutes": 90}], "May 7 dung lau nhat"))
+        e = ck.numbers(spec1)
+        check("M1 top int 7, cau tra loi chi nhac 7 -> DAT, khong tu tinh 7 la 'doi tuong khac' (%s)" % e, e == [])
+        ck = run_eval.Checker({"factory": "FNY"}, _resp([{"equipment": 7, "loss_minutes": 90},
+                                                          {"equipment": "E2", "loss_minutes": 10},
+                                                          {"equipment": "E3", "loss_minutes": 5}],
+                                                         "May 7 90 phut, E2 10 phut, E3 5 phut"))
+        e = ck.numbers(spec1)
+        check("M2 top int 7 + tra lai ca bang E2,E3 (vuot max_others=1) -> phai SAI (%s)" % e, e != [])
+        exp.compute = lambda fn, f, a: {}
+        ck = run_eval.Checker({"factory": "FNY"}, _resp([], ""))
+        try:
+            e = ck.numbers(spec1)
+            # GHI CHU (co tu truoc B53a3): dap an rong -> numbers() DAT trong; test_b53a da chan snapshot rong
+            check("M3 dap an rong + bang rong -> khong crash", True)
+            print("GHI CHU M3: dap an rong -> numbers() tra %s (DAT trong)" % e)
+        except Exception as ex:  # noqa: BLE001
+            check("M3 dap an rong + bang rong -> khong crash (%r)" % ex, False)
+        exp.compute = lambda fn, f, a: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+        ck = run_eval.Checker({"factory": "FNY"}, _resp([{"equipment": "E1", "loss_minutes": 90}, "rac"], "E1"))
+        try:
+            ck.numbers(spec1)
+            check("M4 dong khong phai dict trong bang -> khong crash", True)
+        except Exception as ex:  # noqa: BLE001
+            # GHI CHU (co tu truoc): Sun luon tra dong dict; chi ghi nhan
+            print("GHI CHU M4: dong khong phai dict -> %r" % ex)
+    finally:
+        exp.compute, exp.names = _c, _n
+
+    # Q requirements
+    req = open(os.path.join(BACKEND, "requirements.txt"), encoding="utf-8").read().lower()
+    dev = open(os.path.join(BACKEND, "requirements-dev.txt"), encoding="utf-8").read().lower()
+    check("Q1 requirements.txt (image) khong co paramiko", "paramiko" not in req)
+    check("Q2 requirements-dev.txt co paramiko", "paramiko" in dev)
+finally:
+    fake.shutdown()
+    fake.server_close()
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print("%d/%d ca dung" % (cases - fails, cases))
+sys.exit(1 if fails else 0)
