@@ -8,6 +8,10 @@ Chay:
   python run_eval.py --cases cases_a.yaml                  # lop A (offline, phat lai)
   python run_eval.py --cases cases_b.yaml --live           # lop B (du lieu song)
   python run_eval.py --cases . --only A03
+  python run_eval.py --cases cases_hoithoai.yaml --only H03   # B53a: ca mot chuoi hoi thoai
+  python run_eval.py --cases cases_hoithoai.yaml --rescore eval_<ngay_gio>.json   # cham lai offline
+
+Khoa API: bien SUN_API_KEY (hoac --api-key) = mot khoa trong API_KEYS cua backend dang cham; thieu -> ma thoat 2.
 
 Ma thoat khac 0 khi diem duoi nguong -> dung duoc de chan release.
 """
@@ -57,6 +61,36 @@ def _num(v):
         except ValueError:
             return None
     return None
+
+
+def _norm(s) -> str:
+    """Chu thuong, moi ky tu khong phai chu/so -> mot dau cach, bao hai dau cach.
+    Sun viet "PRESS‑Line A" (gach noi U+2011), "CASE ASS’Y – A"... -> so theo tu, khong theo ky tu gach."""
+    t = unicodedata.normalize("NFKC", str(s or "")).lower()
+    return " " + " ".join("".join(ch if ch.isalnum() else " " for ch in t).split()) + " "
+
+
+# so trong cau tra loi: "43.833", "43,833", "1 119,5" (dau cach khong ngat), "-43833". Dau cach thuong KHONG
+# la dau nghin: "T7 93.986" se thanh 793986.
+_NUM_TXT = re.compile(r"\d[\d.,  ]*\d|\d")
+
+
+def _text_numbers(text: str) -> list:
+    """Moi cach doc mot so trong van ban (vi: '.' nghin ',' thap phan; en: nguoc lai) -> danh sach float."""
+    out = []
+    for m in _NUM_TXT.finditer(str(text or "")):
+        raw = re.sub(r"[  ]", "", m.group(0)).strip(".,")
+        for a, b in ((".", ","), (",", ".")):           # a = dau nghin, b = dau thap phan
+            s = raw.replace(a, "").replace(b, ".")
+            try:
+                out.append(float(s))
+            except ValueError:
+                pass
+    return out
+
+
+_RATIO_COL = re.compile(r"pct|percent|rate|ratio", re.I)
+_KIND_OF_KEY = {"lineCode": "line", "line": "line", "equipment": "equipment", "equipmentCode": "equipment"}
 
 
 class Checker:
@@ -149,6 +183,78 @@ class Checker:
         hit = [w for w in words if str(w).lower() in low]
         return ["cau tra loi khong duoc nhac %s" % hit] if hit else []
 
+    # --- chi ra mot doi tuong (line / may) -------------------------------
+    def _mentioned(self, factory, kind, candidates) -> tuple:
+        """(ham hit(ma), danh sach ma ung vien, ban do ten). Nhan ma HOAC ten (ten < 4 ky tu bo qua: qua chung)."""
+        names = exp.names(factory, kind) if kind else {}
+        text = _norm(self.text)
+
+        def hit(code, skip_name=None):
+            if _norm(code) in text:
+                return True
+            nm = names.get(code) or ""
+            return len(nm.strip()) >= 4 and nm != skip_name and _norm(nm) in text
+        return hit, sorted(set(candidates) | set(names)), names
+
+    def _singled(self, top, factory, kind, candidates, max_others, key_col=None) -> list:
+        """Cau tra loi phai CHI RA `top`, khong duoc tra lai ca danh sach: liet ke du moi line thi chu "CA01" nao
+        cung co mat -> kiem 'co nhac' se dat gia. Cho phep nhac them toi da `max_others` doi tuong khac (vd "thap
+        nhat CA01, sau do MO01")."""
+        hit, cands, names = self._mentioned(factory, kind, candidates)
+        # Bang nhieu dong CUNG mot khoa (vd may x thang, numbers() cong lai) van la "chi ra mot doi tuong"
+        one_row = bool(self.rows and key_col is not None
+                       and all(str((r or {}).get(key_col)) == str(top) for r in self.rows))
+        errs = []
+        if not (hit(top) or one_row):
+            errs.append("khong chi ra %s%s" % (top, (" (%s)" % names[top]) if names.get(top) else ""))
+        others = [c for c in cands if c != top and hit(c, skip_name=names.get(top))]
+        if len(others) > max_others:
+            errs.append("liet ke them %d doi tuong khac (%s) — can chi ra mot, khong tra lai ca bang"
+                        % (len(others), ", ".join(others[:6])))
+        return errs
+
+    def chi_ra_top(self, spec: dict) -> list:
+        """B53a: "line nao thap nhat?", "may nao dung nhieu nhat?" — dap an tinh tu snapshot (fn + metric + order),
+        khong ghi tay. Khong co fn: chi kiem cau tra loi neu 1..1+max_others doi tuong (vd OEE chua co ham dap an)."""
+        exp._INDEX.clear()
+        factory = spec.get("factory") or self.case.get("factory") or self.filters.get("factoryCode")
+        kind = spec.get("kind", "line")
+        max_others = int(spec.get("max_others", 1))
+        if not spec.get("fn"):
+            hit, cands, _ = self._mentioned(factory, kind, [])
+            got = [c for c in cands if hit(c)]
+            if not got:
+                return ["khong chi ra %s nao" % kind]
+            if len(got) > 1 + max_others:
+                return ["liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
+            return []
+        want = {k: v for k, v in exp.compute(spec["fn"], factory, spec.get("args") or {}).items() if k != "_total"}
+        if spec.get("where_positive"):
+            want = {k: v for k, v in want.items() if v.get(spec["where_positive"])}
+        if not want:
+            return ["dap an %s rong" % spec["fn"]]
+        metric = spec["metric"]
+        top = sorted(want, key=lambda k: want[k][metric], reverse=spec.get("order", "desc") != "asc")[0]
+        return self._singled(top, factory, kind, list(want), max_others)
+
+    def so_trong_tra_loi(self, spec: dict) -> list:
+        """B53a: so dap an (vd muc giam 43.833) phai co trong cau tra loi hoac trong mot o cua bang.
+        Dung khi Sun khong co cot rieng cho so do ("giam bao nhieu?" -> Sun tinh trong loi van)."""
+        exp._INDEX.clear()
+        factory = spec.get("factory") or self.case.get("factory") or self.filters.get("factoryCode")
+        want = exp.compute(spec["fn"], factory, spec.get("args") or {})
+        w = abs(float((want.get(spec.get("key", "_total")) or {}).get(spec["metric"], 0.0)))
+        tol = max(float(spec.get("tolerance", 0.5)), w * 0.001)
+        got = _text_numbers(self.text)
+        for r in self.rows:
+            for v in (r or {}).values():
+                n = _num(v)
+                if n is not None:
+                    got.append(n)
+        if any(abs(abs(g) - w) <= tol for g in got):
+            return []
+        return ["khong thay so %s = %.2f trong cau tra loi / bang" % (spec["metric"], w)]
+
     def language(self, want) -> list:
         got = detect_lang(self.text)
         return [] if got == want else ["ngon ngu: can %s, nhan %s" % (want, got)]
@@ -173,7 +279,9 @@ class Checker:
         # Lop B ghi du lieu ngay trong luc cham -> phai doc lai thu muc ban ghi,
         # khong dung ban da nho trong bo dem tu cau truoc.
         exp._INDEX.clear()
-        factory = self.case.get("factory") or self.filters.get("factoryCode")
+        # B53a: chuoi hoi thoai doi nha may giua chung ("con DJVN thi sao?") -> dap an theo nha may trong spec,
+        # con context gui Sun van la nha may cua chuoi (FE khong tu doi nha may theo cau nguoi dung go).
+        factory = spec.get("factory") or self.case.get("factory") or self.filters.get("factoryCode")
         want = exp.compute(spec["fn"], factory, spec.get("args") or {})
         key_col = spec.get("key_col")
         mapping = spec["map"]                      # ten trong dap an -> ten cot cua Sun
@@ -196,12 +304,24 @@ class Checker:
                 keys = sorted(keys, key=lambda k: -want[k][first])[:top]
             pairs = []
             for k in keys:
-                row = next((r for r in self.rows if str(r.get(key_col)) == str(k)), None)
-                if row is None:
+                same = [r for r in self.rows if str((r or {}).get(key_col)) == str(k)]
+                if not same:
                     errs.append("thieu dong %s=%s" % (key_col, k))
                     continue
                 for m, col in mapping.items():
-                    pairs.append(("%s[%s]" % (col, k), want[k][m], _num(row.get(col))))
+                    vals = [_num(r.get(col)) for r in same]
+                    vals = [v for v in vals if v is not None]
+                    if len(same) > 1 and _RATIO_COL.search(col):
+                        # ty le khong cong duoc; bang may x thang hoi ty le thi phai co khoa thang trong spec
+                        errs.append("%s=%s co %d dong, cot ty le %s khong cong duoc" % (key_col, k, len(same), col))
+                        continue
+                    # B53a: bang may x thang (H10.1: 25 may x 2 thang) co nhieu dong cung khoa may -> cong lai
+                    # roi moi so voi dap an ca ky; truoc day lay dong dau = mot thang so voi tong hai thang.
+                    pairs.append(("%s[%s]" % (col, k), want[k][m], sum(vals) if vals else None))
+            if top == 1 and keys:
+                # "may nao nhieu nhat?": tra lai nguyen bang luot truoc thi dong dung van co -> phai chi ra mot
+                errs.extend(self._singled(keys[0], factory, _KIND_OF_KEY.get(key_col), list(want),
+                                          int(spec.get("max_others", 1)), key_col=key_col))
 
         for label, w, g in pairs:
             if g is None:
@@ -211,107 +331,352 @@ class Checker:
         return errs
 
 
-def ask(base: str, key: str, case: dict, timeout: float) -> dict:
-    ctx = {"session_id": case.get("session") or ("EV-%s-%s" % (case["id"], uuid.uuid4().hex[:4])),
+def ask(base: str, key: str, case: dict, timeout: float, session_id: str | None = None,
+        context_extra: dict | None = None) -> dict:
+    """session_id: B53a — moi luot cua mot chuoi gui CUNG mot phien, Sun moi nho duoc cau truoc.
+    context_extra: tron vao context nhu FE gui (vd ten_goi = danh sach ma nguoi dung bam o khoi clarify)."""
+    ctx = {"session_id": session_id or case.get("session") or ("EV-%s-%s" % (case["id"], uuid.uuid4().hex[:4])),
            "locale": case.get("locale", "vi"),
            "userId": "eval@dongjin.vn", "userName": "Eval"}
     if case.get("factory"):
         ctx["factoryCode"] = case["factory"]
     if case.get("mes_token"):
         ctx["mesToken"] = case["mes_token"]
+    if context_extra:
+        ctx.update(context_extra)
     body = {"input": case["question"], "context": ctx}
     r = httpx.post(base + "/analyze", json=body, headers={"Authorization": "Bearer " + key}, timeout=timeout)
     r.raise_for_status()
     return r.json()
 
 
-def load_cases(path: str) -> list:
-    files = []
+def _files(path: str) -> list:
     if os.path.isdir(path):
-        files = sorted(glob.glob(os.path.join(path, "cases_*.yaml")))
-    else:
-        files = [path if os.path.isabs(path) else os.path.join(HERE, path)]
-    cases = []
-    for f in files:
+        return sorted(glob.glob(os.path.join(path, "cases_*.yaml")))
+    return [path if os.path.isabs(path) else os.path.join(HERE, path)]
+
+
+def load_suite(path: str) -> tuple:
+    """(cases, chains). Chuoi (B53a): `chains: [{id, factory?, locale?, turns: [{question, context_extra?, expect}]}]`.
+    Moi luot thanh mot dict giong mot cau cu (id = '<chuoi>.<so luot>') de dung lai nguyen Checker."""
+    cases, chains = [], []
+    for f in _files(path):
         with open(f, encoding="utf-8") as fh:
             doc = yaml.safe_load(fh) or {}
+        meta = doc.get("meta") or {}
         for c in doc.get("cases") or []:
-            c.setdefault("factory", (doc.get("meta") or {}).get("factory"))
+            c.setdefault("factory", meta.get("factory"))
             c["_file"] = os.path.basename(f)
             cases.append(c)
-    return cases
+        for ch in doc.get("chains") or []:
+            fac = ch.get("factory") or meta.get("factory")
+            turns = []
+            for i, t in enumerate(ch.get("turns") or [], 1):
+                turn = dict(t)
+                turn["id"] = "%s.%d" % (ch["id"], i)
+                turn["factory"] = fac
+                turn.setdefault("locale", ch.get("locale", "vi"))
+                turn["_file"] = os.path.basename(f)
+                turns.append(turn)
+            chains.append({"id": ch["id"], "topic": ch.get("topic", ""), "factory": fac,
+                           "_file": os.path.basename(f), "turns": turns})
+    return cases, chains
+
+
+def load_cases(path: str) -> list:
+    return load_suite(path)[0]
+
+
+MISSING_LOG = os.path.join(HERE, "snapshots", "missing.log")
+
+
+def _missing_lines() -> int:
+    try:
+        with open(MISSING_LOG, encoding="utf-8") as f:
+            return sum(1 for _ in f)
+    except OSError:
+        return 0
+
+
+def _missing_size() -> int:
+    try:
+        return os.path.getsize(MISSING_LOG)
+    except OSError:
+        return 0
+
+
+def _missing_since(offset: int) -> list:
+    """Dong missing.log ghi them tu `offset` (luot chay noi tiep nhau -> dung la cua luot nay), chi giu duong
+    API MES (/api/rest/...): proxy phat lai mo cong ra ngoai, may quet goi /pools/default/buckets cung bi ghi."""
+    try:
+        with open(MISSING_LOG, "rb") as f:
+            f.seek(offset)
+            new = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for ln in new:
+        parts = ln.split(" ", 2)
+        if len(parts) == 3 and parts[2].startswith("/api/"):
+            out.append(ln.strip())
+    return out
+
+
+def _is_429(e: Exception | None, resp: dict) -> bool:
+    if isinstance(e, httpx.HTTPStatusError) and e.response is not None and e.response.status_code == 429:
+        return True
+    err = str((resp or {}).get("error") or "")
+    return "429" in err or "rate_limit" in err.lower()
+
+
+def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | None = None,
+            context_extra: dict | None = None) -> dict:
+    """Hoi + cham mot cau / mot luot. Tach rieng 'thieu ban ghi' (MES phat lai tra 599, them dong vao missing.log)
+    va 429: hai loai nay la loi moi truong do, khong phai Sun tra loi sai -> bao cao phai dem rieng."""
+    t0 = time.time()
+    errs, resp, exc = [], {}, None
+    miss0 = _missing_size()
+    try:
+        resp = ask(base, key, case, timeout, session_id=session_id, context_extra=context_extra)
+    except Exception as e:
+        exc = e
+        errs.append(_call_error(e))
+    if exc is None:
+        errs.extend(score_resp(case, resp))
+    dt = time.time() - t0
+    miss_paths = _missing_since(miss0)
+    missing = bool(miss_paths) or "599" in str((resp or {}).get("error") or "")
+    return {"id": case["id"], "question": case["question"], "file": case.get("_file"),
+            "ok": not errs, "errors": errs, "seconds": round(dt, 1),
+            # chan = luot SAI va co thieu ban ghi (co the vi thieu); phu = luot van dat (vd OEE ghep them bi 599)
+            "missing": missing, "missing_blocking": missing and bool(errs), "missing_paths": miss_paths[:10],
+            "rate_limited": _is_429(exc, resp), "auth_error": _is_auth(exc),
+            "entity": (resp.get("decision") or {}).get("entity"),
+            "rows": len((resp.get("planner_result") or {}).get("data") or []),
+            "usage": resp.get("usage"), "raw": _raw(resp)}
+
+
+def score_resp(case: dict, resp: dict) -> list:
+    """Cham mot phan hoi da co (dung chung cho goi that va --rescore tu bao cao luu)."""
+    errs = []
+    ck = Checker(case, resp)
+    for name, spec in (case.get("expect") or {}).items():
+        fn = getattr(ck, name, None) if not name.startswith("_") else None
+        if fn is None:
+            errs.append("kiem tra khong ro: %s" % name)
+            continue
+        try:
+            errs.extend(fn(spec))
+        except Exception as e:                       # spec hong / thieu snapshot: bao loi, khong dung ca loat
+            errs.append("loi khi kiem %s: %s" % (name, e))
+    return errs
+
+
+def _raw(resp: dict) -> dict:
+    """Phan can de cham lai offline (--rescore) khi sua bo cham, khong phai hoi lai Sun / Groq."""
+    resp = resp or {}
+    return {k: resp.get(k) for k in ("decision", "planner_result", "blocks", "chat_text", "error",
+                                     "needs_name", "name_options", "needs_factory") if k in resp}
+
+
+def _is_auth(e: Exception | None) -> bool:
+    return (isinstance(e, httpx.HTTPStatusError) and e.response is not None
+            and e.response.status_code in (401, 403))
+
+
+def _call_error(e: Exception) -> str:
+    if _is_auth(e):
+        return ("loi goi Sun: khoa API bi tu choi (%d) — dat SUN_API_KEY (hoac --api-key) bang mot khoa trong "
+                "API_KEYS cua backend dang cham" % e.response.status_code)
+    return "loi goi Sun: %s" % e
+
+
+def run_chain(base: str, key: str, chain: dict, timeout: float, delay: float = 0.0, on_turn=None) -> dict:
+    """Chay het cac luot voi CUNG session_id; luot truoc sai van chay tiep luot sau (do duoc tung luot)."""
+    sid = "EVH-%s-%s" % (chain["id"], uuid.uuid4().hex[:6])
+    out = []
+    for turn in chain["turns"]:
+        r = run_one(base, key, turn, timeout, session_id=sid, context_extra=turn.get("context_extra"))
+        r["session_id"] = sid
+        out.append(r)
+        if on_turn:
+            on_turn(r)
+        if delay:
+            time.sleep(delay)
+    return {"id": chain["id"], "topic": chain.get("topic", ""), "session_id": sid, "turns": out,
+            "ok": all(t["ok"] for t in out)}
+
+
+def score_chains(chain_results: list) -> dict:
+    """Diem theo luot, rieng luot 2-4 (can nho ngu canh), theo chuoi (moi luot dat), dem rieng thieu ban ghi / 429."""
+    turns = [t for c in chain_results for t in c["turns"]]
+    later = [t for c in chain_results for t in c["turns"][1:4]]
+
+    def pct(a, b):
+        return round(a / b * 100, 1) if b else 0.0
+
+    tp = sum(1 for t in turns if t["ok"])
+    lp = sum(1 for t in later if t["ok"])
+    cp = sum(1 for c in chain_results if c["turns"] and all(t["ok"] for t in c["turns"]))
+    return {"turns_passed": tp, "turns_total": len(turns), "turn_score": pct(tp, len(turns)),
+            "later_passed": lp, "later_total": len(later), "later_score": pct(lp, len(later)),
+            "chains_passed": cp, "chains_total": len(chain_results), "chain_score": pct(cp, len(chain_results)),
+            "missing": sum(1 for t in turns if t.get("missing")),
+            "missing_blocking": sum(1 for t in turns if t.get("missing") and not t.get("ok")),
+            "missing_minor": sum(1 for t in turns if t.get("missing") and t.get("ok")),
+            "rate_limited": sum(1 for t in turns if t.get("rate_limited"))}
+
+
+def _print_result(r: dict) -> None:
+    tag = "OK  " if r["ok"] else "SAI "
+    note = ((" [thieu ban ghi%s]" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
+        + (" [429]" if r.get("rate_limited") else "")
+    print("%s %-8s %-56s %4.1fs%s%s" % (tag, r["id"], r["question"][:56], r["seconds"], note,
+                                       "" if r["ok"] else "\n      - " + "\n      - ".join(r["errors"])))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default="cases_a.yaml")
     ap.add_argument("--base-url", default=os.getenv("SUN_BASE_URL", "http://localhost:18081"))
-    ap.add_argument("--api-key", default=os.getenv("SUN_API_KEY", "mes-8a8fa367d533d6a79dbef0a481635052"))
+    # B53a: khong con khoa mac dinh ghi cung — khoa cu khong co trong API_KEYS cua .env.docker -> 403 ca loat.
+    ap.add_argument("--api-key", default=os.getenv("SUN_API_KEY", ""))
     ap.add_argument("--only", default=None)
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("--delay", type=float, default=0.0)
     ap.add_argument("--min-score", type=float, default=0.0, help="duoi nguong nay -> ma thoat 1")
+    ap.add_argument("--rescore", default=None,
+                    help="cham lai offline tu reports/eval_*.json da luu (khong goi Sun / Groq / MES)")
     args = ap.parse_args()
 
-    cases = load_cases(args.cases)
+    cases, chains = load_suite(args.cases)
     if args.only:
+        # --only nhan ca id cau le lan id chuoi (chay ca chuoi, khong cat le mot luot: luot 2 can luot 1)
         cases = [c for c in cases if c["id"] == args.only]
-    if not cases:
+        chains = [c for c in chains if c["id"] == args.only]
+    if not cases and not chains:
         print("khong co cau nao de cham")
         return 1
+    if args.rescore:
+        return rescore(args.rescore, cases, chains)
+    if not args.api_key:
+        print("thieu khoa API: dat bien SUN_API_KEY (hoac --api-key) = mot khoa trong API_KEYS cua backend dang cham")
+        return 2
 
     os.makedirs(REPORT_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     results = []
-    print("Cham %d cau tren %s\n" % (len(cases), args.base_url))
+    chain_results = []
+    n_turns = sum(len(c["turns"]) for c in chains)
+    print("Cham %d cau + %d chuoi (%d luot) tren %s\n" % (len(cases), len(chains), n_turns, args.base_url))
 
-    for i, case in enumerate(cases, 1):
-        t0 = time.time()
-        errs, resp = [], {}
-        try:
-            resp = ask(args.base_url, args.api_key, case, args.timeout)
-            ck = Checker(case, resp)
-            for name, spec in (case.get("expect") or {}).items():
-                fn = getattr(ck, name, None)
-                if fn is None:
-                    errs.append("kiem tra khong ro: %s" % name)
-                    continue
-                errs.extend(fn(spec))
-        except Exception as e:
-            errs.append("loi goi Sun: %s" % e)
-        dt = time.time() - t0
-        ok = not errs
-        results.append({"id": case["id"], "question": case["question"], "file": case.get("_file"),
-                        "ok": ok, "errors": errs, "seconds": round(dt, 1),
-                        "entity": (resp.get("decision") or {}).get("entity"),
-                        "rows": len((resp.get("planner_result") or {}).get("data") or []),
-                        "usage": resp.get("usage")})
-        print("%s %-6s %-58s %4.1fs%s" % ("OK  " if ok else "SAI ", case["id"], case["question"][:58], dt,
-                                          "" if ok else "\n      - " + "\n      - ".join(errs)))
+    for case in cases:
+        r = run_one(args.base_url, args.api_key, case, args.timeout)
+        results.append(r)
+        _print_result(r)
+        if r.get("auth_error"):
+            print("DUNG: khoa API bi tu choi — kiem SUN_API_KEY")
+            return 2
         if args.delay:
             time.sleep(args.delay)
 
+    for ch in chains:
+        print("--- chuoi %s: %s" % (ch["id"], ch.get("topic", "")))
+        cr = run_chain(args.base_url, args.api_key, ch, args.timeout, args.delay, on_turn=_print_result)
+        chain_results.append(cr)
+        results.extend(cr["turns"])
+        if any(t.get("auth_error") for t in cr["turns"]):
+            print("DUNG: khoa API bi tu choi — kiem SUN_API_KEY")
+            return 2
+
+    score = _report(stamp, args.base_url, results, chain_results)
+    return 1 if score < args.min_score else 0
+
+
+def rescore(path: str, cases: list, chains: list) -> int:
+    """Cham lai offline tu bao cao json da luu (truong `raw` cua tung luot) bang bo cham + YAML hien tai.
+    Luot khong co `raw` (bao cao cu, truoc B53a vong 1) -> giu ket qua cu, danh dau 'raw_missing'."""
+    p = path if os.path.isabs(path) or os.path.exists(path) else os.path.join(REPORT_DIR, path)
+    with open(p, encoding="utf-8") as f:
+        old = {r["id"]: r for r in (json.load(f).get("results") or [])}
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S") + "_rescore"
+    os.makedirs(REPORT_DIR, exist_ok=True)
+
+    def redo(case):
+        o = old.get(case["id"])
+        if o is None:
+            return None
+        r = dict(o)
+        if o.get("raw"):                             # raw rong = goi Sun loi -> giu nguyen loi cu
+            errs = score_resp(case, o["raw"])
+            r.update(ok=not errs, errors=errs, question=case["question"])
+            r["missing_blocking"] = bool(r.get("missing")) and bool(errs)
+        elif o.get("raw") is None:
+            r["raw_missing"] = True
+        return r
+
+    results = [x for x in (redo(c) for c in cases) if x]
+    chain_results = []
+    for ch in chains:
+        turns = [x for x in (redo(t) for t in ch["turns"]) if x]
+        if turns:
+            chain_results.append({"id": ch["id"], "topic": ch.get("topic", ""), "turns": turns,
+                                  "session_id": turns[0].get("session_id"), "ok": all(t["ok"] for t in turns)})
+            results.extend(turns)
+    if not results:
+        print("bao cao %s khong co luot nao khop bo cau hien tai" % path)
+        return 1
+    n_raw = sum(1 for r in results if not r.get("raw_missing"))
+    print("CHAM LAI offline %s: %d/%d luot co phan hoi luu (raw)" % (os.path.basename(p), n_raw, len(results)))
+    _report(stamp, "rescore:" + os.path.basename(p), results, chain_results)
+    return 0
+
+
+def _report(stamp: str, base_url: str, results: list, chain_results: list) -> float:
     passed = sum(1 for r in results if r["ok"])
     score = passed / len(results) * 100
     tok = sum((r.get("usage") or {}).get("total_tokens") or 0 for r in results)
     print("\nDIEM: %d/%d = %.1f%% · token: %d · thoi gian trung binh: %.1fs"
-          % (passed, len(results), score, tok, sum(r["seconds"] for r in results) / len(results)))
+          % (passed, len(results), score, tok, sum(r.get("seconds") or 0 for r in results) / len(results)))
+    sc = score_chains(chain_results) if chain_results else None
+    if sc:
+        print("HOI THOAI: luot %d/%d = %.1f%% · luot 2-4 %d/%d = %.1f%% · chuoi dat het %d/%d = %.1f%%"
+              % (sc["turns_passed"], sc["turns_total"], sc["turn_score"], sc["later_passed"], sc["later_total"],
+                 sc["later_score"], sc["chains_passed"], sc["chains_total"], sc["chain_score"]))
+        print("  luot thieu ban ghi (599/missing.log): %d (chan: sai + thieu %d · phu: van dat %d) · luot loi 429: %d"
+              % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["rate_limited"]))
 
-    rep = {"time": stamp, "base_url": args.base_url, "score": score, "passed": passed,
+    rep = {"time": stamp, "base_url": base_url, "score": score, "passed": passed,
            "total": len(results), "tokens": tok, "results": results}
+    if sc:
+        rep["chains"] = {"summary": sc, "results": [{k: v for k, v in c.items() if k != "turns"}
+                                                    for c in chain_results]}
     with open(os.path.join(REPORT_DIR, "eval_%s.json" % stamp), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     lines = ["# Ket qua eval %s" % stamp, "",
-             "**Diem: %.1f%%** (%d/%d) · token %d" % (score, passed, len(results), tok), "",
-             "| Cau | Hoi | Ket qua | Loi |", "|---|---|---|---|"]
+             "**Diem: %.1f%%** (%d/%d) · token %d" % (score, passed, len(results), tok), ""]
+    if sc:
+        lines += ["**Hoi thoai:** luot %.1f%% (%d/%d) · luot 2-4 %.1f%% (%d/%d) · chuoi %.1f%% (%d/%d) · "
+                  "thieu ban ghi %d (chan %d · phu %d) · 429 %d"
+                  % (sc["turn_score"], sc["turns_passed"], sc["turns_total"],
+                     sc["later_score"], sc["later_passed"], sc["later_total"],
+                     sc["chain_score"], sc["chains_passed"], sc["chains_total"],
+                     sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["rate_limited"]), "",
+                  "| Chuoi | Chu de | Ket qua |", "|---|---|---|"]
+        for c in chain_results:
+            lines.append("| %s | %s | %s |" % (c["id"], c.get("topic", ""), "dat" if c["ok"] else "**sai**"))
+        lines.append("")
+    lines += ["| Cau | Hoi | Ket qua | Loi |", "|---|---|---|---|"]
     for r in results:
-        lines.append("| %s | %s | %s | %s |" % (r["id"], r["question"][:60],
-                                                "dat" if r["ok"] else "**sai**",
-                                                "<br>".join(r["errors"])[:300]))
+        flag = ((" (thieu ban ghi%s)" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
+            + (" (429)" if r.get("rate_limited") else "")
+        lines.append("| %s | %s | %s%s | %s |" % (r["id"], r["question"][:60],
+                                                  "dat" if r["ok"] else "**sai**", flag,
+                                                  "<br>".join(r["errors"])[:300]))
     with open(os.path.join(REPORT_DIR, "eval_%s.md" % stamp), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print("Bao cao: reports/eval_%s.md" % stamp)
-    return 1 if score < args.min_score else 0
+    return score
 
 
 if __name__ == "__main__":

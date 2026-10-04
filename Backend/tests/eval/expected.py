@@ -142,6 +142,67 @@ def prod_by_model(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, f
     return out
 
 
+def prod_by_month(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """Ke hoach / thuc te / loi theo thang 'YYYY-MM' (B53a: chuoi "so T7/T8 -> giam bao nhieu?").
+    Thang lay tu planDate cua lenh, khong tu tham so goi: mot lan goi 07-01..08-31 phai tach dung hai thang.
+    Chenh lech giua hai thang = hieu hai dong nay -> kiem duoc ca so "giam bao nhieu" ma khong can cot rieng."""
+    out: Dict[str, Dict[str, float]] = {}
+    for r in _po_rows(factory, d_from, d_to):
+        k = str(r.get("planDate") or "")[:7]
+        if len(k) != 7:
+            continue
+        g = out.setdefault(k, {"plan": 0.0, "actual": 0.0, "defect": 0.0})
+        g["plan"] += _f(r.get("planQty"))
+        g["actual"] += _f(r.get("actualQty"))
+        g["defect"] += _f(r.get("defectQty"))
+    return out
+
+
+def prod_drop_by_line(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """Thuc te thang dau ky tru thang cuoi ky, theo line (B53a: "line nao giam nhieu nhat?").
+    Thang dau / cuoi lay tu tham so ky chu khong tu du lieu: line khong chay thang cuoi phai tinh la giam het."""
+    m_first, m_last = d_from[:7], d_to[:7]
+    out: Dict[str, Dict[str, float]] = {}
+    for r in _po_rows(factory, d_from, d_to):
+        k = _code(r.get("line"))
+        m = str(r.get("planDate") or "")[:7]
+        if not k or m not in (m_first, m_last):
+            continue
+        g = out.setdefault(k, {"first": 0.0, "last": 0.0})
+        g["first" if m == m_first else "last"] += _f(r.get("actualQty"))
+    for g in out.values():
+        # Ky nam gon trong 1 thang: khong co "dau ky -> cuoi ky" de so, khong duoc coi ca san luong la muc giam
+        g["drop"] = 0.0 if m_first == m_last else g["first"] - g["last"]
+    return out
+
+
+def prod_drop_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """Muc giam thuc te ca nha may thang dau -> thang cuoi (B53a: "giam bao nhieu?")."""
+    t = {"first": 0.0, "last": 0.0, "drop": 0.0}
+    for g in prod_drop_by_line(factory, d_from, d_to).values():
+        for k in t:
+            t[k] += g[k]
+    return {"_total": t}
+
+
+def names(factory: str, kind: str) -> Dict[str, str]:
+    """Ma -> ten cua line / may, lay tu moi ban ghi trong snapshot (khong theo ky): Sun hay goi line bang ten
+    ("PRESS-Line A") thay vi ma (PR01) -> cham chi nhan ma la sai gia."""
+    out: Dict[str, str] = {}
+    if kind == "line":
+        for r in rows(factory, "/productionOrder/search"):
+            k = _code(r.get("line"))
+            if k:
+                out.setdefault(k, _name(r.get("line")))
+    elif kind == "equipment":
+        for r in rows(factory, "/loss-time/machine/search-v2"):
+            eq = r.get("equipmentID") or r.get("equipment") or {}
+            k = _code(eq)
+            if k:
+                out.setdefault(k, _name(eq))
+    return out
+
+
 def prod_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
     t = {"plan": 0.0, "actual": 0.0, "defect": 0.0}
     for g in prod_by_line(factory, d_from, d_to).values():
@@ -218,7 +279,12 @@ def loss_by_machine(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str,
         if not k:
             continue
         g = out.setdefault(k, {"minutes": 0.0, "count": 0.0})
-        g["minutes"] += _f(r.get("lossTime") or r.get("lossMinutes"))
+        # lossTime cua MES la GIAY (oee_service.py, check_api.py deu chia 60); lossMinutes (neu co) da la phut.
+        # B53a: truoc day cong giay vao khoa "minutes" -> dap an lech dung 60 lan so cot loss_minutes cua Sun.
+        if r.get("lossTime") is not None:
+            g["minutes"] += _f(r.get("lossTime")) / 60.0
+        else:
+            g["minutes"] += _f(r.get("lossMinutes"))
         g["count"] += 1
     return out
 
@@ -245,6 +311,9 @@ def pm_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]
 CALCULATORS = {
     "prod_by_line": prod_by_line,
     "prod_by_model": prod_by_model,
+    "prod_by_month": prod_by_month,
+    "prod_drop_by_line": prod_drop_by_line,
+    "prod_drop_total": prod_drop_total,
     "prod_total": prod_total,
     "defect_by_symptom": defect_by_symptom,
     "defect_by_line": defect_by_line,
