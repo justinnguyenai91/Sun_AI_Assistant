@@ -1970,6 +1970,86 @@ CREATE TABLE public.t_md_period_closing (
 
 
 --
+-- Name: t_md_purchase_order; Type: TABLE; Schema: public; Owner: -
+-- (B40d1: pg_dump -s raw_tms_20261003, DJVN giong het)
+--
+
+CREATE TABLE public.t_md_purchase_order (
+    i_purchase_order_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_description character varying(255),
+    html_content oid,
+    i_purchase_order_date character varying(255),
+    i_purchase_order_no character varying(255),
+    i_request_delivery_date character varying(255),
+    approval_id bigint,
+    approval_factory_code character varying(255),
+    i_apr_status character varying(255),
+    i_incoterm character varying(255),
+    i_payment character varying(255),
+    i_purchase_order_class character varying(255),
+    i_purchase_order_type character varying(255),
+    i_purchaser_id bigint,
+    purchaser_factory_code character varying(255),
+    i_vendor_id bigint,
+    vendor_factory_code character varying(255),
+    i_purchase_order_status character varying(255),
+    i_edi_status character varying(255),
+    i_department_factory_code character varying(255),
+    i_department_id bigint,
+    i_requester_id bigint,
+    requester_factory_code character varying(255)
+);
+
+
+--
+-- Name: t_md_purchase_order_detail; Type: TABLE; Schema: public; Owner: -
+-- (B40d1: pg_dump -s raw_tms_20261003, DJVN giong het)
+--
+
+CREATE TABLE public.t_md_purchase_order_detail (
+    i_purchase_order_detail_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_currency character varying(255),
+    i_exchange_rate double precision,
+    i_quantity double precision,
+    i_nat_currency character varying(255),
+    i_national_amount double precision,
+    i_number integer,
+    i_convert_unit_qty double precision,
+    i_qty_by_purchase_unit double precision,
+    i_remark character varying(255),
+    i_request_amount double precision,
+    i_tax_amount double precision,
+    i_total double precision,
+    i_unit_price double precision,
+    i_uom character varying(255),
+    i_material_master_id bigint,
+    material_factory_code character varying(255),
+    i_purchase_order_id bigint,
+    purchase_order_factory_code character varying(255),
+    i_tax_rate_id bigint,
+    tax_rate_factory_code character varying(255),
+    i_requester_id bigint,
+    requester_factory_code character varying(255),
+    i_department_id bigint,
+    i_department_factory_code character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

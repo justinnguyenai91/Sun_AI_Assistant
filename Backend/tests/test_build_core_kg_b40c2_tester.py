@@ -60,7 +60,8 @@ _PROBE = (
     "    out[f + '|pm_edge'] = b._kg_edge_src_sql(f, ('may_bao_tri',), as_of='2026-12-31')\n"
     "    out[f + '|pm_keys'] = b._pm_keys_sql(f, '2026-12-31')\n"
     "    out[f + '|other'] = b._kg_edge_src_sql(f, tuple(r for r in [x[1] for x in b.KG_RELS] "
-    "if r not in ('khieu_nai',)), as_of='2026-12-31')\n"
+    # B40d1: ncc_dat_mua la rel moi (khong co o 0f0ffac) -> ngoai phep so tung byte, kiem o test_build_core_kg_b40d1
+    "if r not in ('khieu_nai', 'ncc_dat_mua')), as_of='2026-12-31')\n"
     "print(json.dumps(out, sort_keys=True))\n")
 
 

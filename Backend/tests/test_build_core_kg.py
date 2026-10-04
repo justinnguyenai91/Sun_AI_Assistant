@@ -66,8 +66,9 @@ check("14 loai nut (B38 + symptom, B39 + loss_cause)",
       bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
                            "material", "partner", "po", "symptom", "loss_cause"))
 check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may + 2 xuat kho "
-      "+ 2 NCC theo ngay + khieu nai + bao tri (khong con ncc_cap)",
-      len(bc.KG_RELS) == 30 and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_CLAIM_MAINT} == {
+      "+ 2 NCC theo ngay + khieu nai + bao tri + dat mua B40d1 (khong con ncc_cap)",
+      len(bc.KG_RELS) == 31 and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
+          ("partner", "ncc_dat_mua", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_CLAIM_MAINT} == {
           ("partner", "khieu_nai", "material"), ("line", "may_bao_tri", "equipment")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_RECEIPT} == {
           ("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_MOVE} == {
           ("po", "po_nhan_vat_tu", "material"), ("line", "line_nhan_vat_tu", "material")} and ("po", "po_quet_tram", "work_station") in bc.KG_RELS
@@ -99,10 +100,11 @@ check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
       {r for _s, r, _d in bc.KG_RELS} == set(bc.KG_REL_TIME) and set(bc.KG_REL_TIME.values()) <= set(bc.KG_TIME_KINDS)
       and bc.KG_TIME_KINDS == ("su_kien", "hieu_luc"))
 check("su_kien = po_tren_line, po_lam_model, ncc_da_nhap, po_quet_tram + 3 rel loi + 4 rel dung may + 2 xuat kho "
-      "+ 2 NCC",
+      "+ 2 NCC + dat mua",
       sorted(r for r, k in bc.KG_REL_TIME.items() if k == "su_kien") == [
           "khieu_nai", "line_dung", "line_dung_vi", "line_nhan_vat_tu", "loi_hien_tuong", "loi_linh_kien",
-          "may_bao_tri", "may_dung", "may_dung_vi", "ncc_da_nhap", "ncc_giao_vat_tu", "ncc_kiem_nhap", "po_co_loi",
+          "may_bao_tri", "may_dung", "may_dung_vi", "ncc_da_nhap", "ncc_dat_mua", "ncc_giao_vat_tu", "ncc_kiem_nhap",
+          "po_co_loi",
           "po_lam_model", "po_nhan_vat_tu", "po_quet_tram", "po_tren_line"])
 # B38: ba INSERT cua core_98_kg_n2 — WHERE giong het KG_EDGE_SUM, gop theo (hai dau, ngay, ca, level), n_rows = count(*)
 _n2 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "core_98_kg_n2.sql"),
@@ -128,14 +130,14 @@ check("KG_EDGE_SUM loi: tham chieu noi ghi bang bieu thuc dung chung",
 check("KG_REL_DAILY / SHIFT_OPTIONAL / LEVEL cua B38 + B39 (dung may: ca bat buoc, khong level)",
       bc.KG_REL_DAILY == ("po_quet_tram", "po_co_loi", "loi_hien_tuong", "loi_linh_kien", "may_dung", "may_dung_vi",
                           "line_dung", "line_dung_vi", "po_nhan_vat_tu", "line_nhan_vat_tu", "ncc_giao_vat_tu",
-                          "ncc_kiem_nhap", "khieu_nai", "may_bao_tri")
+                          "ncc_kiem_nhap", "khieu_nai", "may_bao_tri", "ncc_dat_mua")
       and not set(bc.KG_REL_LOSS) & (set(bc.KG_REL_SHIFT_OPTIONAL) | set(bc.KG_REL_LEVEL))
       # B40a: xuat kho khong co ca nhung KHONG nam trong SHIFT_OPTIONAL (bat bien rieng: shift phai NULL)
       and bc.KG_REL_MOVE == ("po_nhan_vat_tu", "line_nhan_vat_tu")
       and not set(bc.KG_REL_MOVE) & (set(bc.KG_REL_SHIFT_OPTIONAL) | set(bc.KG_REL_LEVEL))
       # B40b: hai rel NCC cung khong ca (bat bien shift NULL), chi ncc_kiem_nhap mang level
       and bc.KG_REL_RECEIPT == ("ncc_giao_vat_tu", "ncc_kiem_nhap")
-      and bc.KG_REL_NO_SHIFT == bc.KG_REL_MOVE + bc.KG_REL_RECEIPT + bc.KG_REL_CLAIM_MAINT
+      and bc.KG_REL_NO_SHIFT == bc.KG_REL_MOVE + bc.KG_REL_RECEIPT + bc.KG_REL_CLAIM_MAINT + bc.KG_REL_PUR
       and not set(bc.KG_REL_RECEIPT) & set(bc.KG_REL_SHIFT_OPTIONAL)
       and bc.KG_REL_SHIFT_OPTIONAL == ("po_co_loi", "loi_hien_tuong", "loi_linh_kien")
       and bc.KG_REL_LEVEL == {"po_co_loi": ("product", "part"), "loi_hien_tuong": ("product",),
