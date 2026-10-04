@@ -35,10 +35,47 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SNAP_DIR = os.path.join(HERE, "snapshots")
 
 # Cong cua proxy tren may chay test -> nha may + dia chi MES that (qua tunnel).
+# May dev: 127.0.0.1 (ssh_forward mo cong). Tren chinh server 113: MES nghe o
+# 172.17.0.1 -> dat SUN_MES_HOST hoac de chon_upstream() tu do (B53a3).
+MES_HOST = os.getenv("SUN_MES_HOST", "127.0.0.1")
+MES_PORTS = {"TMS": 19083, "DJVN": 19084}
+# Dia chi thu khi MES_HOST khong voi toi: cong MES ben trong 113.
+_MES_HOST_113 = "172.17.0.1"
 FACTORIES = {
-    8091: ("TMS", "http://127.0.0.1:19083"),
-    8092: ("DJVN", "http://127.0.0.1:19084"),
+    8091: ("TMS", "http://%s:%d" % (MES_HOST, MES_PORTS["TMS"])),
+    8092: ("DJVN", "http://%s:%d" % (MES_HOST, MES_PORTS["DJVN"])),
 }
+
+# Tran so lan goi MES that trong mot lan ghi (0 = khong gioi han). Moi lan thu
+# chi duoc ~20 luot MES -> chan cung o proxy thay vi dem tay.
+GHI_TOI_DA = int(os.getenv("SUN_MES_GHI_TOI_DA", "0") or 0)
+_DA_GHI = {"n": 0}
+_GHI_LOCK = threading.Lock()
+
+
+def _reachable(host: str, port: int, timeout: float = 3.0) -> bool:
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def chon_upstream() -> bool:
+    """True khi voi toi MES truc tiep (khong can ssh_forward).
+
+    SUN_MES_HOST dat tay -> chi thu host do. Khong dat -> thu 127.0.0.1 roi
+    172.17.0.1 (chay tren 113); host nao du ca hai cong thi sua FACTORIES theo.
+    Chi mo TCP, khong gui request -> khong ton luot MES.
+    """
+    hosts = [MES_HOST] if os.getenv("SUN_MES_HOST") else [MES_HOST, _MES_HOST_113]
+    for h in hosts:
+        if all(_reachable(h, p) for p in MES_PORTS.values()):
+            for port, (factory, _) in list(FACTORIES.items()):
+                FACTORIES[port] = (factory, "http://%s:%d" % (h, MES_PORTS[factory]))
+            return True
+    return False
 
 # Tham so khong anh huong noi dung tra ve nhung hay doi -> bo khoi khoa luu tru.
 _IGNORED_PARAMS = {"_t", "timestamp"}
@@ -99,6 +136,19 @@ class Handler(BaseHTTPRequestHandler):
         rec = _load(self.factory, key)
 
         if rec is None and self.mode == "record":
+            # Proxy mo 0.0.0.0 -> may quet ngoai goi /pools/... ; khong duoc chuyen tiep
+            # nhung request do sang MES that, va khong vuot tran luot ghi.
+            with _GHI_LOCK:
+                cho_phep = u.path.startswith("/api/") and (GHI_TOI_DA <= 0 or _DA_GHI["n"] < GHI_TOI_DA)
+                if cho_phep:
+                    _DA_GHI["n"] += 1
+            if not cho_phep:
+                print("  CHAN %s %s %s (ngoai /api/ hoac het tran %d)" % (self.factory, method, u.path, GHI_TOI_DA))
+                self.send_response(599)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": "proxy chan: ngoai /api/ hoac het tran ghi"}).encode())
+                return
             try:
                 headers = {k: v for k, v in self.headers.items()
                            if k.lower() in ("authorization", "screenid", "featurecode", "feature-code",
@@ -133,9 +183,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def serve(port: int, factory: str, upstream: str, mode: str) -> ThreadingHTTPServer:
+def serve(port: int, factory: str, upstream: str, mode: str, bind: str = "") -> ThreadingHTTPServer:
     cls = type("H_%s" % factory, (Handler,), {"mode": mode, "factory": factory, "upstream": upstream})
-    srv = ThreadingHTTPServer(("0.0.0.0", port), cls)
+    # SUN_PROXY_BIND=172.17.0.1: chi container tren cung may goi duoc (khong lo ra internet).
+    srv = ThreadingHTTPServer((bind or os.getenv("SUN_PROXY_BIND", "0.0.0.0"), port), cls)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -159,6 +210,8 @@ def main() -> int:
         print(stats())
         return 0
 
+    if args.mode == "record" and not chon_upstream():
+        print("canh bao: chua voi toi MES truc tiep — tren may dev can mo ssh_forward truoc")
     for port, (factory, upstream) in FACTORIES.items():
         serve(port, factory, upstream, args.mode)
         print("cong %d -> %s (%s)" % (port, factory, "ghi tu " + upstream if args.mode == "record" else "phat lai"))

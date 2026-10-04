@@ -6,7 +6,7 @@ Can: tunnel toi MES dang song, Sun chay o che do eval (docker-compose.eval.yml).
 """
 import argparse, os, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mes_recorder, ssh_forward
+import mes_recorder
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--cases", default="cases_a.yaml")
@@ -17,9 +17,15 @@ a, _rest = ap.parse_known_args()
 a.extra = list(a.extra) + _rest
 
 if a.mode == "record":
-    if not ssh_forward.start():
-        sys.exit("khong mo duoc duong toi MES")
-    time.sleep(1)
+    # Tren chinh 113 (hoac SUN_MES_HOST tro toi MES) cong MES voi toi truc tiep ->
+    # khong SSH vao lai chinh minh, khong can mat khau (B53a3).
+    if mes_recorder.chon_upstream():
+        print("MES voi toi truc tiep: " + ", ".join(u for _, u in mes_recorder.FACTORIES.values()))
+    else:
+        import ssh_forward  # chi may dev can paramiko (requirements-dev.txt)
+        if not ssh_forward.start():
+            sys.exit("khong mo duoc duong toi MES")
+        time.sleep(1)
 for port, (factory, upstream) in mes_recorder.FACTORIES.items():
     mes_recorder.serve(port, factory, upstream, a.mode)
     print("cong %d -> %s (%s)" % (port, factory, a.mode))

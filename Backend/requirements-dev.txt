@@ -1,2 +1,4 @@
 pytest
 pytest-asyncio
+# B53a3: ghi ban ghi MES tu may dev (tests/eval/ssh_forward.py)
+paramiko
