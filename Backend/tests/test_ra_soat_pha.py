@@ -66,19 +66,33 @@ for s in ("liên hệ nguyễn.văn.a@dongjin.vn nhé", "mail tuấn@dongjin.com
           "EMAIL: AN.NGUYEN@DONGJIN.VN", "xem https://mes.vn/x?email=a.b@c.com&y=1"):
     out = rs.che(s)
     check("che email %r -> %r" % (s, out), "@" not in out and "[email]" in out)
-ghi_nhan("email ma hoa URL %40 duoc che", "abc" not in rs.che("https://mes.vn/u?mail=abc%40gmail.com"))
-ghi_nhan("ten dang nhap trong URL user:pass@host duoc che",
-         "tuananh" not in rs.che("https://tuananh:pw@mes.dongjin.vn/x"))
+# Vong 2 (dieu phoi chuyen PHAI SUA): cac ca BIET da sua -> thanh ca chan
+check("email ma hoa URL %40 duoc che", "abc" not in rs.che("https://mes.vn/u?mail=abc%40gmail.com"))
+check("email ma hoa URL %40 viet hoa / trong cau", "an.b" not in rs.che("gửi an.b%40Dongjin.VN nhé"))
+_u = rs.che("https://tuananh:matkhau9@mes.dongjin.vn/x")
+check("ten dang nhap trong URL user:pass@host duoc che (%r)" % _u,
+      "tuananh" not in _u and "matkhau9" not in _u and "mes.dongjin.vn" in _u)
+check("URL chi co user@host cung che", "tuananh" not in rs.che("ftp://tuananh@files.vn/a"))
+# Cat truoc khi che (_che_cat): email vat qua moc cat khong de lai "ab@dong"
+_s = "x" * 495 + " ab.cd@dongjin.vn hết"
+check("_che_cat: email vat moc cat khong lo (%r)" % rs._che_cat(_s, 500)[-12:],
+      "ab.cd" not in rs._che_cat(_s, 500) and "@" not in rs._che_cat(_s, 500))
 
 # ============================================================================ che: so dien thoai
 for s in ("+84 912 345 678", "+84912345678", "0912.345.678", "091 234 5678", "0912-345-678", "84-912-345-678",
           "024 3555 1234", "02435551234", "sđt:0912345678.", "0912345678😀"):
     out = rs.che("gọi " + s)
     check("che sdt %r -> %r" % (s, out), "345" not in out and "[sđt]" in out)
-ghi_nhan("che sdt (0912) 345 678", "345 678" not in rs.che("gọi (0912) 345 678"))
-ghi_nhan("che sdt (+84) 912345678", "912345678" not in rs.che("gọi (+84) 912345678"))
-ghi_nhan("che sdt +84 (0) 912 345 678", "345 678" not in rs.che("gọi +84 (0) 912 345 678"))
-ghi_nhan("che sdt chu so toan goc ０９１２３４５６７８", "３４５" not in rs.che("gọi ０９１２３４５６７８"))
+check("che sdt (0912) 345 678", "345 678" not in rs.che("gọi (0912) 345 678"))
+check("che sdt (+84) 912345678", "912345678" not in rs.che("gọi (+84) 912345678"))
+check("che sdt +84 (0) 912 345 678", "345 678" not in rs.che("gọi +84 (0) 912 345 678"))
+_fw = rs.che("gọi ０９１２３４５６７８")
+check("che sdt chu so toan goc ０９１２３４５６７８ (%r)" % _fw, "３４５" not in _fw and "345" not in _fw
+      and "[sđt]" in _fw)
+check("che sdt toan goc co dau +８４", "345" not in rs.che("gọi ＋８４ ９１２ ３４５ ６７８"))
+for s in ("(2026) 10 01", "(OEE 84.5%)", "(line 12) 3500", "(+5) 12345678", "(1234) 567 890"):
+    check("ngoac khong phai sdt giu nguyen %r -> %r" % (s, rs.che(s)), rs.che(s) == s)
+check("hai sdt lien nhau deu che", "987" not in rs.che("0912345678 0987654321"))
 # Khong che nham so lieu
 for s in ("ngày 01.10.2026 tới 03.10.2026", "sản lượng 840123456 cái", "line 12 được 3500 sp", "OEE 84.5%",
           "từ 2026-10-01 đến 2026-10-03", "model 10101-RA1", "máy TMS-012-0001"):
@@ -91,9 +105,12 @@ check("ten la user_id email: che ca chuoi", "an.nguyen" not in rs.che("của an.
 check("ten dai truoc ten ngan (khong de lai mau)",
       rs.che("Nguyễn Văn Anh", ["Nguyễn Văn An", "Nguyễn Văn Anh"]) == "[người dùng]")
 check("ten None / rong khong vo", rs.che("abc", [None, "", "  "]) == "abc")
-ghi_nhan("ten NFD van duoc che", "Nguy" not in rs.che(unicodedata.normalize("NFD", "Hỏi bởi Nguyễn Văn A"),
+check("ten NFD van duoc che", "Nguy" not in rs.che(unicodedata.normalize("NFD", "Hỏi bởi Nguyễn Văn A"),
                                                        ["Nguyễn Văn A"]))
-ghi_nhan("ten co hai dau cach van duoc che", "Nguy" not in rs.che("Hỏi bởi Nguyễn  Văn A", ["Nguyễn Văn A"]))
+check("ten co hai dau cach van duoc che", "Nguy" not in rs.che("Hỏi bởi Nguyễn  Văn A", ["Nguyễn Văn A"]))
+check("ten xuong dong / TAB van duoc che", "Nguy" not in rs.che("Hỏi bởi Nguyễn\nVăn\tA", ["Nguyễn Văn A"]))
+check("ten NFD trong danh sach ten van che van ban NFC",
+      "Nguy" not in rs.che("Hỏi bởi Nguyễn Văn A", [unicodedata.normalize("NFD", "Nguyễn  Văn A")]))
 ghi_nhan("ten nguoi thu ba (khong co trong request_log) duoc che",
          "Hoa" not in rs.che("chị Nguyễn Thị Hoa hỏi sản lượng"))
 check("che None / so", rs.che(None) == "" and rs.che(123) == "123")
@@ -107,7 +124,11 @@ check("che 14k ky tu < 2 s (%.2f s)" % dt_che, dt_che < 2)
 t = time.time()
 rs.che("a" * 16000 + "@" + "b" * 100)
 dt_che = time.time() - t
-ghi_nhan("che chuoi 16k khong dau cach + '@' < 1 s (%.2f s, regex email bac 2)" % dt_che, dt_che < 1)
+check("che chuoi 16k khong dau cach + '@' < 1 s (%.2f s, regex email bac 2)" % dt_che, dt_che < 1)
+t = time.time()
+rs.che(("a" * 60 + ".") * 300 + "@" + "b." * 2000)
+dt_che = time.time() - t
+check("che chuoi cham / '@' / domain dai < 1 s (%.2f s)" % dt_che, dt_che < 1)
 
 # an_danh: phien khong co session_id, user_id None, ten trong tra_loi / cau_ke / ly_do
 _id[0] = 0
@@ -126,9 +147,13 @@ check("payload Groq khong lo ten / sdt", "Trần Thị Bình" not in json.dumps(
       and "345 678" not in json.dumps(p, ensure_ascii=False))
 
 # 429 nhan qua chuoi con "429": loi 413 co so token chua "429" khong duoc coi la 429 (dung som ca bao cao)
-ghi_nhan("Groq 413 'Requested 14290 tokens' KHONG phai 429",
-         not rs._la_429(RuntimeError("Groq HTTP 413: Request too large: Limit 8000, Requested 14290 tokens")))
+check("Groq 413 'Requested 14290 tokens' KHONG phai 429",
+      not rs._la_429(RuntimeError("Groq HTTP 413: Request too large: Limit 8000, Requested 14290 tokens")))
 check("Groq 429 that duoc nhan", rs._la_429(RuntimeError("Groq HTTP 429: rate limit")))
+check("'HTTP 429' khong kem chu rate limit van nhan", rs._la_429(RuntimeError("Groq HTTP 429: too many")))
+check("chat_sync het key (dang bi gioi han) van nhan",
+      rs._la_429(RuntimeError("Toan bo 3 key Groq dang bi gioi han (key som nhat con 50s): khong ro")))
+check("loi 500 co id chua 429 khong phai 429", not rs._la_429(RuntimeError("Groq HTTP 500: req_4290abc")))
 
 # ============================================================================ luat: ranh gioi
 check("cham 15000 khong, 15001 co", rs.luat_don(row(T0, latency_ms=15000)) == set()
@@ -229,10 +254,26 @@ check("answer_kind 'abstain' vua cot String(40)", len("abstain") <= 40)
 D = T0 + dt.timedelta(hours=24)
 _id[0] = 0
 r = [row(D - 10 * M, "hôm qua", kind="clarify")]
-_, d1, _ = rs.phan_loai(r, D - dt.timedelta(hours=24), D, D)
-_, d2, _ = rs.phan_loai(r, D, D + dt.timedelta(hours=24), D + dt.timedelta(hours=24))
-ghi_nhan("clarify 10 phut cuoi cua so duoc dem o mot trong hai lan chay (hom nay %d, mai %d)"
-         % (d1["clarify_bo"], d2["clarify_bo"]), d1["clarify_bo"] + d2["clarify_bo"] == 1)
+# Vong 2: cua so mac dinh den = luc chay - 30 phut (rs.cua_so) -> hai lan chay hang ngay noi lien, khong mat cau
+for lech in (10 * M, 40 * M, 29 * M + 59 * S, 0 * M):
+    _id[0] = 0
+    now1 = D                       # lan chay hom nay
+    now2 = D + dt.timedelta(hours=24)
+    r = [row(D - lech, "hôm qua", kind="clarify")]
+    tu1, den1, het1 = rs.cua_so(now1)
+    tu2, den2, het2 = rs.cua_so(now2)
+    check("cua_so noi lien (den1 = tu2)", den1 == tu2 and het1 == now1)
+    _, d1, _ = rs.phan_loai(r, tu1, den1, het1)
+    _, d2, _ = rs.phan_loai(r, tu2, den2, het2)
+    check("clarify %s truoc luc chay duoc dem dung mot lan (hom nay %d, mai %d)"
+          % (lech, d1["clarify_bo"], d2["clarify_bo"]), d1["clarify_bo"] + d2["clarify_bo"] == 1)
+# Hoi lai cung y o 2 phut cuoi truoc luc chay: lan chay sau thay du hai cau
+_id[0] = 0
+r = [row(D - 2 * M, "sản lượng line 1"), row(D - M, "sản lượng line 1?")]
+_, d1, _ = rs.phan_loai(r, *rs.cua_so(D))
+_, d2, _ = rs.phan_loai(r, *rs.cua_so(D + dt.timedelta(hours=24)))
+check("hoi lai cung y sat luc chay dem dung mot lan (%d + %d)" % (d1["hoi_lai_cung_y"], d2["hoi_lai_cung_y"]),
+      d1["hoi_lai_cung_y"] + d2["hoi_lai_cung_y"] == 1)
 
 # ============================================================================ ngay VN, ranh gioi nam
 t = tempfile.mkdtemp(prefix="ra_soat_pha_")
@@ -312,9 +353,9 @@ try:
         os.chmod(ro, 0o500)
         try:
             rc = rs.run(ro, den=den, khong_llm=True, dsn="x", now=den, out=lambda s: None)
-            ghi_nhan("thu muc ra chi doc -> ma loi ro rang (ma %s)" % rc, rc != 0)
+            check("thu muc ra chi doc -> ma 2 (ma %s)" % rc, rc == 2)
         except Exception as e:  # noqa: BLE001
-            ghi_nhan("thu muc ra chi doc -> nem %s thay vi ma loi" % type(e).__name__, False)
+            check("thu muc ra chi doc -> nem %s thay vi ma loi" % type(e).__name__, False)
         finally:
             os.chmod(ro, 0o700)
     finally:

@@ -315,8 +315,8 @@ try:
         rc = rs.run(out, khong_llm=True, dsn="postgresql://x", llm=llm_tot, now=NOW, out=lines.append)
         check("--khong-llm -> ma 0 (%s)" % lines, rc == 0)
         check("--khong-llm -> 0 luot LLM", not calls)
-        check("cua so mac dinh [now-24h, now), doc toi now",
-              seen["arg"][1] == NOW - dt.timedelta(hours=24) and seen["arg"][2] == NOW)
+        check("cua so mac dinh [now-30p-24h, now-30p), doc them toi now (%s)" % (seen["arg"][1:],),
+              seen["arg"][1] == NOW - dt.timedelta(hours=24, minutes=30) and seen["arg"][2] == NOW)
         ngay = "2026-10-04"  # 18:30 UTC = 01:30 VN hom sau
         check("ten file theo ngay VN (%s)" % sorted(os.listdir(out)),
               sorted(os.listdir(out)) == [ngay + ".json", ngay + ".md"])
@@ -368,6 +368,39 @@ try:
         raw = open(os.path.join(out, ngay + ".json"), encoding="utf-8").read()
         check("DB hong -> ma 1, HONG, khong lo mat khau", rc == 1 and '"HONG"' in raw and "matkhau9" not in raw)
         check("tu >= den -> ma 2", rs.run(out, tu=NOW, den=NOW, dsn="x", now=NOW, out=lambda s: None) == 2)
+
+        # Luu luong eval (userId co dinh run_eval): loai truoc khi xet luat, ke ca lam ngu canh; ghi so da loai
+        _id[0] = 0
+        ev = "eval@dongjin.vn"
+        rows[:] = [row(NOW - 3 * dt.timedelta(hours=1), "sản lượng line 1 hôm qua", user=ev, sess="E", vote="down"),
+                   row(NOW - 3 * dt.timedelta(hours=1) + M, "sản lượng line 1 hôm qua?", user=ev, sess="E",
+                       status_code=500),
+                   row(NOW - 2 * dt.timedelta(hours=1), "OEE", user="EVAL@dongjin.vn ", sess="E2", kind="clarify"),
+                   row(NOW - dt.timedelta(hours=1), "tồn kho", sess="T", status_code=500)]
+        rs.doc_du_lieu = fake_doc
+        rc = rs.run(out, khong_llm=True, dsn="x", now=NOW, out=lambda s: None)
+        rep = json.load(open(os.path.join(out, ngay + ".json"), encoding="utf-8"))
+        md = open(os.path.join(out, ngay + ".md"), encoding="utf-8").read()
+        check("eval: loai 3 cau (hoa thuong / khoang trang), chi con cau that (%s)" % rep["dem"],
+              rc == 0 and rep["loai_eval"] == 3 and rep["tong_cau"] == 1 and rep["dem"]["loi"] == 1
+              and rep["dem"]["down"] == 0 and rep["dem"]["clarify_bo"] == 0 and rep["dem"]["hoi_lai_cung_y"] == 0)
+        check("eval: md ghi so cau da loai, khong in email eval", "Đã loại 3 câu eval" in md and "eval@" not in md)
+        check("tach_eval: cau eval ngoai cua so khong dem",
+              rs.tach_eval([row(NOW, user=ev)], NOW - dt.timedelta(hours=2), NOW - M)[1] == 0)
+
+        # Thu muc ra khong ghi duoc -> ma 2 + thong diep, khong traceback
+        ro = os.path.join(t, "chi_doc")
+        os.makedirs(ro)
+        os.chmod(ro, 0o500)
+        try:
+            msgs = []
+            rc = rs.run(os.path.join(ro, "con"), khong_llm=True, dsn="x", now=NOW, out=msgs.append)
+            check("thu muc cha chi doc -> ma 2 (%s %s)" % (rc, msgs), rc == 2 and any("khong ghi duoc" in m
+                                                                                       for m in msgs))
+            rc = rs.run(ro, khong_llm=True, dsn="x", now=NOW, out=msgs.append)
+            check("thu muc ra chi doc -> ma 2", rc == 2)
+        finally:
+            os.chmod(ro, 0o700)
     finally:
         rs.doc_du_lieu = goc
     check("CLI moc sai -> ma 2", rs.main(["--tu", "khong-phai-ngay", "--out-dir", os.path.join(t, "o2")]) == 2)

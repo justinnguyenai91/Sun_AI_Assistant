@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B56b — Job ra soat hang ngay: loc cau tra loi "co van de" cua Sun bang LUAT, roi LLM chan doan toi da 30 cau/ngay.
 
-  python -m app.ra_soat                       # 24h toi luc chay, LLM chan doan toi da 30 cau
+  python -m app.ra_soat                       # 24h toi (luc chay - 30 phut), LLM chan doan toi da 30 cau
   python -m app.ra_soat --khong-llm           # chi luat, 0 luot Groq
   python -m app.ra_soat --tu 2026-10-02T17:00 --den 2026-10-03T17:00 --toi-da 10
   python -m app.ra_soat --out-dir <thu muc> --env-docker <.env.docker> --db-port 15432
@@ -9,10 +9,12 @@
 Chay NGOAI container nhu job dem: doc sun_postgres qua 127.0.0.1:<--db-port> trong giao dich READ ONLY — DATABASE_URL
 doc tu .env.docker (job_dem.read_env_file), doi host/port, KHONG bao gio in ra. Groq qua app.ai.groq_keys.chat_sync.
 
-Cua so [--tu, --den) gio UTC (mac dinh [luc chay - 24h, luc chay)). request_log la goc (moi (request_id, user_id) lay
-dong moi nhat), noi cau tra loi (messages role assistant cua cuoc tro chuyen cung user) va phieu (message_feedback)
-theo request_id + user_id (DB chua co bang message_feedback — ban dang chay chua co B56a — thi van chay, 👎 = 0, ghi
-CANH BAO trong json / md). Nhom luat (mot cau co the dinh nhieu nhom), THU TU = thu tu chan doan:
+Cua so [--tu, --den) gio UTC (mac dinh den = luc chay - 30 phut, tu = den - 24h: cau trong 30 phut cuoi de lan chay
+sau xet, khi da biet co cau ke hay chua). Cau eval (userId EVAL_USERS) bi loai, dem vao loai_eval. request_log la goc
+(moi (request_id, user_id) lay dong moi nhat), noi cau tra loi (messages role assistant cua cuoc tro chuyen cung
+user) va phieu (message_feedback) theo request_id + user_id (DB chua co bang message_feedback — ban dang chay chua
+co B56a — thi van chay, 👎 = 0, ghi CANH BAO trong json / md). Nhom luat (mot cau co the dinh nhieu nhom), THU TU =
+thu tu chan doan:
   down            phieu 👎 (vote = 'down')
   loi             status_code >= 500
   hoi_lai_cung_y  cau ke cung phien trong <= 3 phut, giong >= 0,6 (difflib sau NFC + thuong + bo dau cau), cau truoc
@@ -29,7 +31,8 @@ Du lieu ca nhan: user_id / user_name / session_id KHONG BAO GIO ra khoi ham doc 
 thoai / ten nguoi dung trong cau hoi, cau tra loi, ly do bi che TRUOC khi gui Groq va truoc khi ghi file.
 
 Ra: <out-dir>/<ngay VN cua --den>.json + .md (tmp + os.replace). Khoa O_EXCL `ra_soat.lock` trong out-dir: lan chay khac
-dang giu -> ma 3. Ma thoat: 0 DAT, 1 HONG (doc DB loi), 2 cau hinh sai, 3 dang co lan chay khac, 6 HONG mot phan.
+dang giu -> ma 3. Ma thoat: 0 DAT, 1 HONG (doc DB loi), 2 cau hinh sai / thu muc ra khong ghi duoc, 3 dang co lan
+chay khac, 6 HONG mot phan.
 Thu muc ra_soat/ nam DUOI log-dir cua job dem: don_dep chi fullmatch ten o cap dau log-dir nen khong dong toi.
 """
 import argparse
@@ -59,6 +62,8 @@ CLARIFY_CHO = dt.timedelta(minutes=30)
 HOI_LAI_TRONG = dt.timedelta(minutes=3)
 GIONG = 0.6
 CUA_SO = dt.timedelta(hours=24)
+# userId co dinh tests/eval/run_eval.py gui len (B56e): luu luong eval khong phai nguoi dung that
+EVAL_USERS = frozenset(("eval@dongjin.vn",))
 
 # Thu tu = thu tu uu tien chan doan (chu san pham / planner B56b)
 NHOM = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi")
@@ -77,28 +82,63 @@ DAT, MOT_PHAN = "DAT", "HONG một phần"
 CAU_HOI_MAX = 500
 TRA_LOI_PROMPT_MAX = 1500
 TRA_LOI_FILE_MAX = 800
+LY_DO_MAX = 500  # = history._LY_DO_MAX
 
 
 # ----------------------------------------------------------------------------- che du lieu ca nhan
-EMAIL_RX = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Lap co tran ({1,64} / {1,63}) va lookbehind: chuoi dai khong dau cach truoc '@' khong lam regex chay bac 2 (tester
+# B56b: 16k ky tu mat 1,4 s). %40 = '@' ma hoa trong URL (?mail=abc%40gmail.com).
+EMAIL_RX = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
+# Ten dang nhap / mat khau trong URL https://user:pw@host — che ca hai, giu host (khong phai du lieu ca nhan)
+URL_USER_RX = re.compile(r"(?<=://)[^\s/?#@]{1,256}@")
 # So dien thoai VN: 0 / +84 / 84 + 8-10 chu so, cho phep cach / cham / gach giua nhom. [0-9] chu khong \d (chu so
-# Unicode). Thua con hon sot: ma lenh bat dau bang 0 dai 9-11 so cung bi che — chap nhan.
+# Unicode — da NFKC truoc nen chu so toan goc thanh ASCII). Thua con hon sot: ma lenh bat dau bang 0 dai 9-11 so cung
+# bi che — chap nhan.
 PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:[ .\-]?[0-9]){8,10}(?![\w])")
+# Dang co ngoac: (+84) 912345678, +84 (0) 912 345 678, (0912) 345 678 — bat ung vien bat dau bang '+' / '(' roi kiem
+# chu so trong do (_sdt_ngoac); ung vien khong ra so dien thoai thi giu nguyen
+PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9 .\-()+]{7,24}[0-9](?![\w])")
+
+
+def _sdt_ngoac(m) -> str:
+    d = re.sub(r"[^0-9]", "", m.group(0))
+    la_sdt = (d.startswith("84") and 10 <= len(d) <= 12) or (d.startswith("0") and 9 <= len(d) <= 11)
+    return "[sđt]" if la_sdt else m.group(0)
+
+
+def _mau_ten(s: str):
+    """Regex cho mot ten / ma nguoi dung: NFKC, khoang trang bat ky (hai dau cach, xuong dong) van khop."""
+    parts = unicodedata.normalize("NFKC", s).split()
+    joined = " ".join(parts)
+    if len(joined) < 4 or joined.isdigit():
+        return None
+    return re.compile(r"\s+".join(re.escape(p) for p in parts), re.IGNORECASE)
 
 
 def che(text, ten=()) -> str:
-    """Che email, so dien thoai, va cac chuoi ten / ma nguoi dung `ten` (khong phan biet hoa thuong). Ten ngan hon 4 ky
-    tu hoac toan chu so bo qua: che chung lam nat cau hoi (so lieu, ma line) ma khong lo ai."""
-    t = str(text or "")
+    """Che email (ca %40), ten dang nhap trong URL, so dien thoai, va cac chuoi ten / ma nguoi dung `ten` (khong phan
+    biet hoa thuong, NFC / NFD, khoang trang). Ten ngan hon 4 ky tu hoac toan chu so bo qua: che chung lam nat cau hoi
+    (so lieu, ma line) ma khong lo ai. Van ban duoc NFKC truoc khi do: ten NFD va chu so toan goc khong lot.
+    Nguoi goi nen cat chuoi truoc (_che_cat): regex chay tren do dai dau vao."""
+    t = unicodedata.normalize("NFKC", str(text or ""))
     for s in sorted({str(x).strip() for x in ten if x}, key=len, reverse=True):
-        if len(s) >= 4 and not s.isdigit():
-            t = re.sub(re.escape(s), "[người dùng]", t, flags=re.IGNORECASE)
+        rx = _mau_ten(s)
+        if rx is not None:
+            t = rx.sub("[người dùng]", t)
+    t = URL_USER_RX.sub("[đăng nhập]@", t)
     t = EMAIL_RX.sub("[email]", t)
-    return PHONE_RX.sub("[sđt]", t)
+    t = PHONE_RX.sub("[sđt]", t)
+    return PHONE_NGOAC_RX.sub(_sdt_ngoac, t)
 
 
 def _cat(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def _che_cat(text, n: int, ten=()) -> str:
+    """Cat TRUOC khi che (che chay tren chuoi ngan), du 100 ky tu de email / sdt nam vat qua moc n van che tron roi
+    moi cat lan cuoi — khong de lai mau "abc@dong" do cat ngang."""
+    return _cat(che(str(text or "")[:n + 100], ten), n)
 
 
 # ----------------------------------------------------------------------------- luat (ham thuan)
@@ -232,10 +272,10 @@ def an_danh(flagged: list, rows: list) -> list:
             "error_code": r.get("error_code"),
             "latency_ms": _int(r.get("latency_ms")),
             "vote": r.get("vote"),
-            "ly_do": che(r.get("ly_do"), ten) if r.get("ly_do") else None,
-            "cau_hoi": _cat(che(r.get("question"), ten), CAU_HOI_MAX),
-            "tra_loi": che(r.get("tra_loi"), ten),
-            "cau_ke": _cat(che(ke.get("question"), ten), CAU_HOI_MAX) if ke else None,
+            "ly_do": _che_cat(r.get("ly_do"), LY_DO_MAX, ten) if r.get("ly_do") else None,
+            "cau_hoi": _che_cat(r.get("question"), CAU_HOI_MAX, ten),
+            "tra_loi": _che_cat(r.get("tra_loi"), TRA_LOI_PROMPT_MAX, ten),
+            "cau_ke": _che_cat(ke.get("question"), CAU_HOI_MAX, ten) if ke else None,
             "chan_doan": None,
         }
         out.append(rec)
@@ -317,15 +357,19 @@ def doc_tra_loi(data) -> dict:
         out["loi"] = "ma_la"
     gt = obj.get("giai_thich")
     # LLM khong duoc dua so: chu so nao lot vao deu thay — so chi lay tu du lieu (quy tac 5)
-    gt = SO_RX.sub("…", che(gt if isinstance(gt, str) else ""))
+    gt = SO_RX.sub("…", _che_cat(gt if isinstance(gt, str) else "", 4 * GIAI_THICH_MAX))
     out["giai_thich"] = _cat(" ".join(gt.split()), GIAI_THICH_MAX)
     return out
 
 
+HTTP_429_RX = re.compile(r"\b(?:http|status|code)[\s:=]*429\b", re.IGNORECASE)
+
+
 def _la_429(e: Exception) -> bool:
+    """Chi ma HTTP 429 / 'rate limit' (chat_sync: moi key 429 -> "rate limit" / "dang bi gioi han"). KHONG khop chuoi
+    con "429": loi 413 "Requested 14290 tokens" ma coi la 429 thi dung som ca bao cao (tester B56b)."""
     s = str(e).lower()
-    # chat_sync: moi key 429 -> "rate limit" / "dang bi gioi han"
-    return "rate limit" in s or "bi gioi han" in s or "429" in s
+    return "rate limit" in s or "bi gioi han" in s or bool(HTTP_429_RX.search(s))
 
 
 def chan_doan(recs: list, llm, toi_da: int, out=print) -> dict:
@@ -345,7 +389,7 @@ def chan_doan(recs: list, llm, toi_da: int, out=print) -> dict:
                 break
             st["loi_groq"] += 1
             rec["chan_doan"] = {"nguyen_nhan": None, "giai_thich": None, "pham_vi": None,
-                                "loi": _cat(che("%s: %s" % (type(e).__name__, e)), 160)}
+                                "loi": _che_cat("%s: %s" % (type(e).__name__, e), 160)}
             continue
         cd = doc_tra_loi(data)
         if cd["nguyen_nhan"] == KHONG_RO:
@@ -437,7 +481,9 @@ def _md(rep: dict) -> str:
          "Cửa sổ %s → %s (UTC) · %d câu · %s" % (rep["tu"], rep["den"], rep["tong_cau"],
                                                  "không LLM" if rep["che_do"] == "khong_llm" else
                                                  "LLM %d/%d lượt" % (rep["llm"]["so_luot"], rep["llm"]["toi_da"])),
-         ""]
+         # Khong in chinh userId eval: dau ra khong duoc co chuoi email nao (ke ca tai khoan thu)
+         "", "Đã loại %d câu eval (userId cố định của tests/eval/run_eval.py) trước khi xét luật."
+         % (rep.get("loai_eval") or 0), ""]
     L += ["CẢNH BÁO: %s" % c for c in rep.get("canh_bao") or []]
     L += ["", "| Nhóm | Số câu |", "|---|---:|"] if rep.get("canh_bao") else ["| Nhóm | Số câu |", "|---|---:|"]
     for g in NHOM:
@@ -482,20 +528,46 @@ def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
 
 
+def cua_so(now: dt.datetime, tu=None, den=None) -> tuple:
+    """(tu, den, het_han). Mac dinh den = luc chay - 30 phut: clarify / hoi lai trong 30 phut cuoi chua the ket luan,
+    nen de no o cua so cua lan chay SAU (hai lan chay hang ngay noi lien, khong mat cau nao); het_han = min(luc chay,
+    den + 30 phut) = moc du lieu doc them de xet "cau ke"."""
+    den = den or now - CLARIFY_CHO
+    tu = tu or den - CUA_SO
+    return tu, den, min(now, den + CLARIFY_CHO)
+
+
+def tach_eval(rows: list, tu: dt.datetime, den: dt.datetime) -> tuple:
+    """(dong khong phai eval, so cau eval trong [tu, den)). Eval (tests/eval/run_eval.py) hoi bang userId co dinh: loai
+    TRUOC khi xet luat, ke ca lam ngu canh — cau eval khong duoc keo so 👎 / loi / hoi lai cua nguoi dung that."""
+    giu, loai = [], 0
+    for r in rows:
+        if str(r.get("user_id") or "").strip().lower() in EVAL_USERS:
+            if tu <= r["created_at"] < den:
+                loai += 1
+            continue
+        giu.append(r)
+    return giu, loai
+
+
 def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA, khong_llm: bool = False,
         env_docker: str = DEFAULT_ENV, db_port: int = DEFAULT_DB_PORT, dsn=None, llm=None, now=None,
         out=print) -> int:
     """`tu` / `den` / `now`: datetime UTC khong mui gio. `dsn` (test) bo qua env_docker; `llm` (test) thay Groq."""
     now = now or _utcnow()
-    den = den or now
-    tu = tu or den - CUA_SO
+    tu, den, het_han = cua_so(now, tu, den)
     if tu >= den:
         out("LOI: --tu phai truoc --den")
         return EXIT_CONFIG
     toi_da = max(0, int(toi_da))
-    os.makedirs(out_dir, exist_ok=True)
     lock = os.path.join(out_dir, LOCK_NAME)
-    token = job_dem.acquire_lock(lock, out)
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        token = job_dem.acquire_lock(lock, out)
+    except OSError as e:
+        # Thu muc ra chi doc / o dia day: bao ro, khong traceback (cron chi doc dong cuoi)
+        out("LOI: khong ghi duoc thu muc ra %s: %s" % (out_dir, type(e).__name__))
+        return EXIT_CONFIG
     if not token:
         out("DANG CO lan ra soat khac giu %s — thoat" % lock)
         return EXIT_KHOA
@@ -509,35 +581,39 @@ def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA,
         ngay = gio_vn.hom_nay(den.replace(tzinfo=dt.timezone.utc)).isoformat()
         rep = {"ngay": ngay, "tu": _luc(tu), "den": _luc(den), "luc_chay": _luc(now),
                "che_do": "khong_llm" if khong_llm else "llm", "ket_qua": DAT, "ly_do": None,
-               "commit": job_dem.commit_of(job_dem.BACKEND), "tong_cau": 0, "dem": {g: 0 for g in NHOM},
-               "canh_bao": [], "so_cau_dinh": 0, "llm": {"toi_da": 0 if khong_llm else toi_da, "so_luot": 0, "loi_groq": 0,
-                                         "khong_ro": 0, "dung_som": None}, "cau": []}
-        # Doc them toi den + 30 phut (khong qua luc chay) de nhin cau ke cua cau gan cuoi cua so
-        het_han = min(now, den + CLARIFY_CHO)
+               "commit": job_dem.commit_of(job_dem.BACKEND), "tong_cau": 0, "loai_eval": 0,
+               "dem": {g: 0 for g in NHOM}, "canh_bao": [], "so_cau_dinh": 0,
+               "llm": {"toi_da": 0 if khong_llm else toi_da, "so_luot": 0, "loi_groq": 0, "khong_ro": 0,
+                       "dung_som": None}, "cau": []}
         try:
-            rows, rep["canh_bao"] = doc_du_lieu(dsn, tu, max(het_han, den))
-        except Exception as e:  # noqa: BLE001
-            rep["ket_qua"], rep["ly_do"] = "HONG", "doc DB: " + _loi_an(e, dsn)
-            ghi_bao_cao(out_dir, rep)
-            out("HONG — doc DB: %s" % _loi_an(e, dsn))
-            return EXIT_HONG
-        flagged, dem, tong = phan_loai(rows, tu, den, het_han)
-        recs = an_danh(xep_uu_tien(flagged), rows)
-        del rows  # tu day khong con user_id / session_id trong bo nho cua bao cao
-        rep.update(tong_cau=tong, dem=dem, so_cau_dinh=len(recs))
-        if not khong_llm and toi_da > 0 and recs:
-            st = chan_doan(recs, llm or groq_llm(), toi_da, out)
-            rep["llm"] = st
-            if st["loi_groq"]:
-                rep["ket_qua"] = MOT_PHAN
-                rep["ly_do"] = "%d câu lỗi Groq%s" % (st["loi_groq"],
-                                                      ", dừng sớm vì 429" if st["dung_som"] else "")
-        for r in recs:
-            r["tra_loi"] = _cat(r.get("tra_loi") or "", TRA_LOI_FILE_MAX)
-        rep["cau"] = recs
-        pj, pm = ghi_bao_cao(out_dir, rep)
-        out("%s — %d cau, %d dinh nhom: %s; LLM %d luot -> %s" % (
-            rep["ket_qua"], tong, len(recs), ", ".join("%s=%d" % (g, dem[g]) for g in NHOM),
+            try:
+                rows, rep["canh_bao"] = doc_du_lieu(dsn, tu, max(het_han, den))
+            except Exception as e:  # noqa: BLE001
+                rep["ket_qua"], rep["ly_do"] = "HONG", "doc DB: " + _loi_an(e, dsn)
+                ghi_bao_cao(out_dir, rep)
+                out("HONG — doc DB: %s" % _loi_an(e, dsn))
+                return EXIT_HONG
+            rows, rep["loai_eval"] = tach_eval(rows, tu, den)
+            flagged, dem, tong = phan_loai(rows, tu, den, het_han)
+            recs = an_danh(xep_uu_tien(flagged), rows)
+            del rows  # tu day khong con user_id / session_id trong bo nho cua bao cao
+            rep.update(tong_cau=tong, dem=dem, so_cau_dinh=len(recs))
+            if not khong_llm and toi_da > 0 and recs:
+                st = chan_doan(recs, llm or groq_llm(), toi_da, out)
+                rep["llm"] = st
+                if st["loi_groq"]:
+                    rep["ket_qua"] = MOT_PHAN
+                    rep["ly_do"] = "%d câu lỗi Groq%s" % (st["loi_groq"],
+                                                          ", dừng sớm vì 429" if st["dung_som"] else "")
+            for r in recs:
+                r["tra_loi"] = _cat(r.get("tra_loi") or "", TRA_LOI_FILE_MAX)
+            rep["cau"] = recs
+            pj, pm = ghi_bao_cao(out_dir, rep)
+        except OSError as e:
+            out("LOI: khong ghi duoc bao cao vao %s: %s" % (out_dir, type(e).__name__))
+            return EXIT_CONFIG
+        out("%s — %d cau (loai %d cau eval), %d dinh nhom: %s; LLM %d luot -> %s" % (
+            rep["ket_qua"], tong, rep["loai_eval"], len(recs), ", ".join("%s=%d" % (g, dem[g]) for g in NHOM),
             rep["llm"]["so_luot"], pj))
         return EXIT_OK if rep["ket_qua"] == DAT else EXIT_MOT_PHAN
     finally:
@@ -555,7 +631,7 @@ def _moc(s: str) -> dt.datetime:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Ra soat cau tra loi cua Sun 24h qua: luat loc + LLM chan doan")
     ap.add_argument("--tu", default=None, help="moc dau (UTC, ISO), mac dinh --den - 24h")
-    ap.add_argument("--den", default=None, help="moc cuoi (UTC, ISO), mac dinh luc chay")
+    ap.add_argument("--den", default=None, help="moc cuoi (UTC, ISO), mac dinh luc chay - 30 phut")
     ap.add_argument("--toi-da", type=int, default=TOI_DA, help="so luot Groq toi da (mac dinh %d)" % TOI_DA)
     ap.add_argument("--khong-llm", action="store_true", help="chi chay luat, khong goi Groq")
     ap.add_argument("--out-dir", default=DEFAULT_OUT_DIR)

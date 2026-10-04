@@ -466,7 +466,8 @@ def answer_kind(resp: Dict[str, Any]) -> str:
 
 # B56b — luat phu cho du lieu CU (truoc khi answer_kind co "abstain"): nhan cau tu choi qua NOI DUNG tra loi.
 # _TU_CHOI_CO_DINH = cau duoi co dinh app.py gan vao moi lan tu choi (ngoai pham vi / nha may la) -> chac chan la
-# abstain; _TU_CHOI_LOI = cach LLM chat noi "ngoai pham vi" -> chi dung cho answer_kind chat/empty.
+# abstain (ra_soat dung cho answer_kind empty); _TU_CHOI_LOI = cach LLM chat noi "ngoai pham vi" -> ra_soat CHI
+# dung cho answer_kind chat (empty ma co "chua ho tro" van la rong: cau loi qua rong de ket luan tu choi).
 _TU_CHOI_CO_DINH = re.compile(
     r"(Mình trả lời được: sản lượng|I can answer: output, plan vs actual|Mình không biết nhà máy \"|"
     r"I do not know factory \")")
