@@ -232,6 +232,28 @@ try:
         mr.ThreadingHTTPServer = real_cls
     check("B1 bind mac dinh (khong dat SUN_PROXY_BIND) khong phai 0.0.0.0 (dang la %r)" % (captured.get("addr"),),
           captured.get("addr", ("0.0.0.0",))[0] in ("127.0.0.1", "172.17.0.1"))
+    # B2 (coder vong 1) luat bind va tran ghi doc tu env
+    check("B2 upstream 172.17.0.1 -> bind 172.17.0.1", mr.bind_mac_dinh("http://172.17.0.1:19083") == "172.17.0.1")
+    check("B2b upstream 127.0.0.1 -> bind 127.0.0.1", mr.bind_mac_dinh(UP) == "127.0.0.1")
+    os.environ["SUN_PROXY_BIND"] = "0.0.0.0"
+    check("B2c dat tay SUN_PROXY_BIND=0.0.0.0 -> 0.0.0.0", mr.bind_mac_dinh(UP) == "0.0.0.0")
+    os.environ.pop("SUN_PROXY_BIND", None)
+    check("B3 tran env: khong dat / rong / 0 / am / sai -> 20; 50 -> 50",
+          [mr._doc_tran(v) for v in (None, "", "0", "-3", "abc", "50")] == [20, 20, 20, 20, 20, 50])
+    # B4 duong bi chan khong tru tran, khong ghi ban ghi
+    srv, P = fresh_proxy(cap=5)
+    SEEN.clear()
+    nfile = sum(len(fs) for _, _, fs in os.walk(TMP))
+    for bad in ("/api/../pools", "/api/%2E%2E/x", "/api/a%2fb", "/api/a\\b", "/api/./x"):
+        raw(P, "GET %s HTTP/1.1" % bad)
+    check("B4 5 duong xau -> upstream 0, tran van 0, khong them ban ghi (SEEN %d, dem %d)"
+          % (len(SEEN), mr._DA_GHI["n"]), SEEN == [] and mr._DA_GHI["n"] == 0
+          and nfile == sum(len(fs) for _, _, fs in os.walk(TMP)))
+    st = raw(P, "GET /api/rest/v1/ok2?next=../x HTTP/1.1")
+    check("B4b duong sach + query co ../ -> van chuyen tiep, path giu nguyen",
+          st == 200 and [p.split("?")[0] for p in seen_paths()] == ["/api/rest/v1/ok2"])
+    srv.shutdown()
+    srv.server_close()
 
     # U chon_upstream (chi mo TCP)
     saved_f = dict(mr.FACTORIES)
@@ -360,4 +382,5 @@ finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
 print("%d/%d ca dung" % (cases - fails, cases))
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
 sys.exit(1 if fails else 0)

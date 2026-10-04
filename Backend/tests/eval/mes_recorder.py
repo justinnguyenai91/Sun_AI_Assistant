@@ -23,11 +23,12 @@ import gzip
 import hashlib
 import json
 import os
+import posixpath
 import sys
 import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
 import httpx
 
@@ -46,9 +47,22 @@ FACTORIES = {
     8092: ("DJVN", "http://%s:%d" % (MES_HOST, MES_PORTS["DJVN"])),
 }
 
-# Tran so lan goi MES that trong mot lan ghi (0 = khong gioi han). Moi lan thu
-# chi duoc ~20 luot MES -> chan cung o proxy thay vi dem tay.
-GHI_TOI_DA = int(os.getenv("SUN_MES_GHI_TOI_DA", "0") or 0)
+# Tran so lan goi MES that trong mot lan ghi. Moi lan thu chi duoc ~20 luot MES
+# -> chan cung o proxy thay vi dem tay. Khong dat / rong / 0 / am / sai -> 20:
+# truoc day 0 = khong gioi han, quen dat la goi MES vo han (tester B53a3).
+# Muon hon 20 phai dat tay so cu the.
+_TRAN_MAC_DINH = 20
+
+
+def _doc_tran(v) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return _TRAN_MAC_DINH
+    return n if n > 0 else _TRAN_MAC_DINH
+
+
+GHI_TOI_DA = _doc_tran(os.getenv("SUN_MES_GHI_TOI_DA"))
 _DA_GHI = {"n": 0}
 _GHI_LOCK = threading.Lock()
 
@@ -113,6 +127,29 @@ def _log_missing(line: str) -> None:
         f.write(line + "\n")
 
 
+def duong_an_toan(path: str):
+    """Tra duong da kiem (gui nguyen cho upstream) hoac None neu phai chan.
+
+    Proxy kiem startswith("/api/") tren duong tho, nhung httpx rut gon dau cham
+    truoc khi gui -> /api/../pools lot ra ngoai /api/ (tester B53a3). Duong hop le
+    cua MES khong bao gio co doan "." / ".." hay ky tu ma hoa dau cham, gach cheo
+    -> chan han thay vi co doan ket qua sau khi rut gon.
+    """
+    thap = path.lower()
+    if "\\" in path or any(m in thap for m in ("%2e", "%2f", "%5c")):
+        return None
+    giai = unquote(path)
+    if any(d in (".", "..") for d in giai.split("/")):
+        return None
+    return path
+
+
+def trong_api(path: str) -> bool:
+    # Kiem ca duong tho lan duong da giai ma + chuan hoa: hai cach doc phai cung
+    # nam trong /api/ thi moi chuyen tiep.
+    return path.startswith("/api/") and posixpath.normpath(unquote(path)).startswith("/api/")
+
+
 class Handler(BaseHTTPRequestHandler):
     mode = "replay"
     factory = "TMS"
@@ -132,18 +169,28 @@ class Handler(BaseHTTPRequestHandler):
         params = parse_qsl(u.query, keep_blank_values=True)
         n = int(self.headers.get("Content-Length") or 0)
         body_in = self.rfile.read(n) if n else b""
-        key = _key(self.factory, u.path, params, method, body_in)
+        duong = duong_an_toan(u.path)
+        if duong is None:
+            # Chan truoc moi viec: khong goi upstream, khong tru tran, khong ghi ban ghi.
+            print("  CHAN %s %s (doan . / .. / ky tu ma hoa trong duong dan)" % (self.factory, method))
+            self.send_response(599)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "proxy chan: duong dan co doan . / .. hoac ky tu ma hoa"}).encode())
+            return
+        key = _key(self.factory, duong, params, method, body_in)
         rec = _load(self.factory, key)
 
         if rec is None and self.mode == "record":
-            # Proxy mo 0.0.0.0 -> may quet ngoai goi /pools/... ; khong duoc chuyen tiep
-            # nhung request do sang MES that, va khong vuot tran luot ghi.
+            # May quet goi /pools/... ; khong duoc chuyen tiep nhung request do sang
+            # MES that, va khong vuot tran luot ghi. Tran <= 0 chi dat duoc tu ma
+            # (test), env luon ra so duong (_doc_tran).
             with _GHI_LOCK:
-                cho_phep = u.path.startswith("/api/") and (GHI_TOI_DA <= 0 or _DA_GHI["n"] < GHI_TOI_DA)
+                cho_phep = trong_api(duong) and (GHI_TOI_DA <= 0 or _DA_GHI["n"] < GHI_TOI_DA)
                 if cho_phep:
                     _DA_GHI["n"] += 1
             if not cho_phep:
-                print("  CHAN %s %s %s (ngoai /api/ hoac het tran %d)" % (self.factory, method, u.path, GHI_TOI_DA))
+                print("  CHAN %s %s %s (ngoai /api/ hoac het tran %d)" % (self.factory, method, duong, GHI_TOI_DA))
                 self.send_response(599)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -153,12 +200,12 @@ class Handler(BaseHTTPRequestHandler):
                 headers = {k: v for k, v in self.headers.items()
                            if k.lower() in ("authorization", "screenid", "featurecode", "feature-code",
                                             "x-feature-code", "accept", "user-agent", "content-type")}
-                r = httpx.request(method, self.upstream + u.path, params=params, headers=headers,
+                r = httpx.request(method, self.upstream + duong, params=params, headers=headers,
                                   content=body_in or None, timeout=120)
-                rec = {"status": r.status_code, "body": r.text, "path": u.path, "method": method,
+                rec = {"status": r.status_code, "body": r.text, "path": duong, "method": method,
                        "params": params, "recorded_at": datetime.utcnow().isoformat() + "Z"}
                 _save(self.factory, key, rec)
-                print("  ghi  %s %s %s (%d byte)" % (self.factory, method, u.path, len(r.text)))
+                print("  ghi  %s %s %s (%d byte)" % (self.factory, method, duong, len(r.text)))
             except Exception as e:
                 self.send_response(599)
                 self.end_headers()
@@ -166,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
         if rec is None:
-            line = "%s %s %s?%s" % (self.factory, method, u.path, u.query)
+            line = "%s %s %s?%s" % (self.factory, method, duong, u.query)
             _log_missing(line)
             print("  THIEU %s" % line)
             self.send_response(599)
@@ -183,10 +230,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def bind_mac_dinh(upstream: str) -> str:
+    """Dia chi nghe cua proxy khi khong truyen bind.
+
+    Proxy ghi chuyen tiep sang MES that kem Authorization -> khong mo 0.0.0.0 tru
+    khi dat tay SUN_PROXY_BIND. Upstream 172.17.0.1 = dang chay tren 113, container
+    eval goi qua host-gateway -> nghe 172.17.0.1 (chi container cung may toi duoc).
+    Con lai 127.0.0.1.
+    """
+    tay = os.getenv("SUN_PROXY_BIND")
+    if tay:
+        return tay
+    host = urlparse(upstream).hostname or ""
+    return _MES_HOST_113 if host == _MES_HOST_113 else "127.0.0.1"
+
+
 def serve(port: int, factory: str, upstream: str, mode: str, bind: str = "") -> ThreadingHTTPServer:
     cls = type("H_%s" % factory, (Handler,), {"mode": mode, "factory": factory, "upstream": upstream})
-    # SUN_PROXY_BIND=172.17.0.1: chi container tren cung may goi duoc (khong lo ra internet).
-    srv = ThreadingHTTPServer((bind or os.getenv("SUN_PROXY_BIND", "0.0.0.0"), port), cls)
+    srv = ThreadingHTTPServer((bind or bind_mac_dinh(upstream), port), cls)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -213,8 +274,10 @@ def main() -> int:
     if args.mode == "record" and not chon_upstream():
         print("canh bao: chua voi toi MES truc tiep — tren may dev can mo ssh_forward truoc")
     for port, (factory, upstream) in FACTORIES.items():
-        serve(port, factory, upstream, args.mode)
-        print("cong %d -> %s (%s)" % (port, factory, "ghi tu " + upstream if args.mode == "record" else "phat lai"))
+        bind = bind_mac_dinh(upstream)
+        serve(port, factory, upstream, args.mode, bind=bind)
+        print("cong %s:%d -> %s (%s)" % (bind, port, factory,
+                                        "ghi tu " + upstream if args.mode == "record" else "phat lai"))
     print("da luu: " + stats())
     print("Ctrl+C de dung.")
     try:

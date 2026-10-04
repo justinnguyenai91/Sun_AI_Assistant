@@ -24,8 +24,12 @@ set SUN_SSH_PASSWORD=...
 python record_and_eval.py --cases cases_a.yaml
 python record_and_eval.py --cases cases_b.yaml     # lop B luon chay o che do ghi
 # Tren chinh server 113 (B53a3): MES nghe o 172.17.0.1:19083/19084 -> record_and_eval tu thay, BO QUA ssh_forward
-# (hoac dat SUN_MES_HOST). SUN_MES_GHI_TOI_DA=20: tran luot goi MES that; SUN_PROXY_BIND=172.17.0.1: khong lo proxy
-# ra internet. Proxy ghi chi chuyen tiep duong /api/ (may quet goi /pools/... bi chan). paramiko: requirements-dev.txt.
+# (hoac dat SUN_MES_HOST). SUN_MES_GHI_TOI_DA: tran luot goi MES that, mac dinh 20 (khong dat / 0 / am deu = 20;
+# muon hon phai dat tay so cu the). Bind mac dinh: 172.17.0.1 khi MES o 172.17.0.1 (113, container eval goi qua
+# host-gateway), con lai 127.0.0.1; 0.0.0.0 chi khi dat tay SUN_PROXY_BIND. Replay tren 113 (MES khong voi toi
+# hoac upstream 127.0.0.1) can SUN_PROXY_BIND=172.17.0.1 de container toi duoc proxy.
+# Proxy ghi chi chuyen tiep duong /api/; duong co doan . / .. hoac %2e %2f %5c \ bi chan (599, khong goi MES,
+# khong tru tran, khong ghi ban ghi). paramiko: requirements-dev.txt.
 ```
 
 ### Lop H — hoi thoai nhieu luot

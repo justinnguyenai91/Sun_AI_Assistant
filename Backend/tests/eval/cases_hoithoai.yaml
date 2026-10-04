@@ -520,6 +520,9 @@ chains:
           group_by_contains: [line]
           period: {from: "2026-08-01", to: "2026-08-31"}
           min_rows: 1
+          # snapshot chua co dong loi T8 (defect_by_line rong) -> chua dat duoc fn dap an;
+          # tam chi kiem chi ra MOT line nhu H12.2. Ghi them /process-defect T8 thi doi sang fn.
+          chi_ra_top: {kind: line}
       - question: "tỷ lệ lỗi theo line thì sao?"
         expect:
           group_by_contains: [line]

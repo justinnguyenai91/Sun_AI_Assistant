@@ -352,6 +352,7 @@ UNIT = [
     ("Tên gọi đã duyệt — kiểm thử độc lập (B07b)", ["tests/test_ten_goi_map_tester.py"], ""),
     # <2 s, Python thuan (httpx.post gia, snapshots MES neu co; khong Sun / Groq / MES that)
     ("Eval hội thoại nhiều lượt — khung chuỗi, session, chấm chuỗi, 599/429 (B53a)", ["tests/test_b53a_hoithoai.py"], ""),
+    ("Proxy ghi MES — chặn ../, bind, trần ghi — kiểm thử độc lập (B53a3)", ["tests/test_b53a3_recorder_tester.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

@@ -27,8 +27,10 @@ if a.mode == "record":
             sys.exit("khong mo duoc duong toi MES")
         time.sleep(1)
 for port, (factory, upstream) in mes_recorder.FACTORIES.items():
-    mes_recorder.serve(port, factory, upstream, a.mode)
-    print("cong %d -> %s (%s)" % (port, factory, a.mode))
+    # Khong mo 0.0.0.0: 172.17.0.1 khi MES o 113, con lai 127.0.0.1 (SUN_PROXY_BIND de dat tay).
+    bind = mes_recorder.bind_mac_dinh(upstream)
+    mes_recorder.serve(port, factory, upstream, a.mode, bind=bind)
+    print("cong %s:%d -> %s (%s)" % (bind, port, factory, a.mode))
 print("truoc khi chay: " + mes_recorder.stats())
 
 rc = subprocess.call([sys.executable, "run_eval.py", "--cases", a.cases] + a.extra,
