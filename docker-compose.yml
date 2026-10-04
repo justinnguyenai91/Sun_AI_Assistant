@@ -55,7 +55,8 @@ services:
     image: dthausdockerhub/aichatbox:sun-redis
     container_name: sun_redis
     ports:
-      - "16379:6379"
+      # Chi nghe 127.0.0.1 (chu SP duyet 04/10/2026): truoc day mo 0.0.0.0, Redis khong mat khau.
+      - "127.0.0.1:16379:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
@@ -69,7 +70,8 @@ services:
     image: dthausdockerhub/aichatbox:sun-postgres
     container_name: sun_postgres
     ports:
-      - "15432:5432"
+      # Chi nghe 127.0.0.1 (chu SP duyet 04/10/2026): job dem / ra_soat noi qua 127.0.0.1:15432.
+      - "127.0.0.1:15432:5432"
     env_file:
       - ./Backend/.env.docker
     environment:
