@@ -171,7 +171,8 @@ def prod_drop_by_line(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[st
         g = out.setdefault(k, {"first": 0.0, "last": 0.0})
         g["first" if m == m_first else "last"] += _f(r.get("actualQty"))
     for g in out.values():
-        g["drop"] = g["first"] - g["last"]
+        # Ky nam gon trong 1 thang: khong co "dau ky -> cuoi ky" de so, khong duoc coi ca san luong la muc giam
+        g["drop"] = 0.0 if m_first == m_last else g["first"] - g["last"]
     return out
 
 

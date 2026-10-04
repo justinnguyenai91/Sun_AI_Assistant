@@ -647,6 +647,13 @@ _write_snap("FNY", "/api/rest/v1/productionOrder/search", [["from", "2025-12-01"
 exp._INDEX.clear()
 pd_ny = exp.prod_drop_by_line("FNY", "2025-12-01", "2026-01-31")
 check("prod_drop_by_line qua ranh gioi nam: T12 90 -> T1 10, giam 80", pd_ny["L1"]["drop"] == 80.0)
+_write_snap("FNY", "/api/rest/v1/productionOrder/search", [["from", "2025-12-01"], ["to", "2025-12-31"]],
+            [_po("c", "2025-12-05", "L1", 100, 90), _po("d", "2025-12-20", "L1", 50, 30)])
+exp._INDEX.clear()
+pd_1m = exp.prod_drop_by_line("FNY", "2025-12-01", "2025-12-31")
+check("prod_drop_by_line ky gon 1 thang -> drop=0 (khong coi ca san luong la muc giam)",
+      pd_1m["L1"]["drop"] == 0.0)
+exp._INDEX.clear()
 pm_ny = exp.prod_by_month("FNY", "2025-12-01", "2026-01-31")
 check("prod_by_month qua ranh gioi nam: tach dung '2025-12' / '2026-01'", sorted(pm_ny) == ["2025-12", "2026-01"])
 
@@ -675,21 +682,23 @@ _e_dup = ck_dup.numbers(spec_dup_col)
 check("numbers: map 2 metric trung 1 cot Sun, dap an khac nhau -> bao SAI (khong im lang dat gia)",
       _e_dup != [])
 
-# 9.7 PHAT HIEN: top:1 + bang co NHIEU dong CUNG khoa (vd 2 thang) cong dung ve 1 may, nhung loi van KHONG
-# nhac lai ma/ten -> _singled doi len 1 dong (len(self.rows)==1) nen bao SAI oan, du bang da chi dung 1 doi tuong
-# (giong dung bang chia theo thang nhu H10.1/H10.2 that). Day la lo cham (co the ha gia diem eval), khong phai
-# loi Sun tra sai.
-exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}}
+# 9.7 top:1 + bang NHIEU dong CUNG khoa (vd may x thang, numbers() cong dung ve 1 may), loi van khong nhac lai
+# ma/ten -> bang da chi dung 1 doi tuong nen phai DAT (giong H10.2 that); bang 2 khoa khac nhau van SAI
+exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
+spec_top1_multi = {"fn": "loss_by_machine", "args": {}, "key_col": "equipment", "map": {"minutes": "loss_minutes"},
+                   "tolerance": 1, "top": 1}
 ck_multi_same_key = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
                                       rows=[{"equipment": "E1", "loss_minutes": 45},
                                             {"equipment": "E1", "loss_minutes": 45}],
                                       text="Dưới đây là bảng kết quả"))
-spec_top1_multi = {"fn": "loss_by_machine", "args": {}, "key_col": "equipment", "map": {"minutes": "loss_minutes"},
-                   "tolerance": 1, "top": 1}
-_e_multi = ck_multi_same_key.numbers(spec_top1_multi)
-check("GHI NHAN (khong chan HONG): top:1, 2 dong CUNG khoa E1 cong dung = dap an, loi van khong nhac lai ma "
-      "-> hien bao SAI oan (xem LOI TIM THAY trong bao cao)", True)
-print("  -> top:1 + nhieu dong cung khoa, loi van khong nhac lai ma: cham la", _e_multi)
+check("numbers top:1: 2 dong CUNG khoa E1 cong dung = dap an, loi van khong nhac ma -> DAT",
+      ck_multi_same_key.numbers(spec_top1_multi) == [])
+ck_multi_2key = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
+                                  rows=[{"equipment": "E1", "loss_minutes": 90},
+                                        {"equipment": "E2", "loss_minutes": 10}],
+                                  text="Dưới đây là bảng kết quả"))
+check("numbers top:1: bang 2 khoa khac nhau (E1, E2), loi van khong chi ra may -> SAI",
+      ck_multi_2key.numbers(spec_top1_multi) != [])
 exp.SNAP_DIR = _snap_old if "_snap_old" in dir() else exp.SNAP_DIR
 
 

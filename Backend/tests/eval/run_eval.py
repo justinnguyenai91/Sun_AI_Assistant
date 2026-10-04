@@ -201,8 +201,9 @@ class Checker:
         cung co mat -> kiem 'co nhac' se dat gia. Cho phep nhac them toi da `max_others` doi tuong khac (vd "thap
         nhat CA01, sau do MO01")."""
         hit, cands, names = self._mentioned(factory, kind, candidates)
-        one_row = (len(self.rows) == 1 and key_col is not None
-                   and str((self.rows[0] or {}).get(key_col)) == str(top))
+        # Bang nhieu dong CUNG mot khoa (vd may x thang, numbers() cong lai) van la "chi ra mot doi tuong"
+        one_row = bool(self.rows and key_col is not None
+                       and all(str((r or {}).get(key_col)) == str(top) for r in self.rows))
         errs = []
         if not (hit(top) or one_row):
             errs.append("khong chi ra %s%s" % (top, (" (%s)" % names[top]) if names.get(top) else ""))
