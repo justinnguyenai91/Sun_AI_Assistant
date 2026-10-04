@@ -14,7 +14,7 @@
 --    ca) -> shift NULL, shift_defaulted false. level NULL, bom_level NULL, time_kind 'su_kien'.
 --  * n_rows = so DONG chi tiet PO mua, KHONG phai so luong dat (di qua nhieu canh se cong lan).
 --  * Ngay hen ve (i_request_delivery_date cua don) CHUA vao graph: kg_edge khong co cho dat ngay thu hai ma giu bat bien
---    canh muc ngay (first = last) — cho chu san pham chon cach (B40d1 CAN HOI). --check in do phu ngay hen ve.
+--    canh muc ngay (first = last) — chu SP chot 04/10: ngay hen ve de cho fact PO mua (viec sau). --check in do phu ngay hen ve.
 --  * Ngay dat: bieu thuc GIONG HET build_core.PUR_DATE (test kiem tung byte).
 INSERT INTO mes_core_new.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date,
                                   time_kind, bom_level, shift, shift_defaulted, level)
