@@ -106,6 +106,9 @@ UNIT = [
     ("Job rà soát hằng ngày — luật, LLM giả, che dữ liệu cá nhân (B56b)", ["tests/test_ra_soat.py"], ""),
     # ~15 s: ra_soat tren Postgres tam (init_db, khong cong): SQL noi request_id + user_id, READ ONLY, dem tung nhom
     ("Job rà soát hằng ngày — Postgres tạm (B56b)", ["tests/test_ra_soat_db.py"], "docker"),
+    # ~3 s: tester B56b — thu pha che du lieu ca nhan (email/SDT/ten/emoji/chuoi dai), ranh gioi 15 s / 3 / 30 phut,
+    # phien xen ke, nhieu nhom, du lieu cu empty, khoa song song / mo coi, ngay VN 31/12 (Python thuan, mkdtemp)
+    ("Job rà soát hằng ngày — thử phá (B56b)", ["tests/test_ra_soat_pha.py"], ""),
     # ~15 s: kiem tinh compose/Dockerfile/.dockerignore, giao dien mount sau API, log bo query (uvicorn that tren
     # 127.0.0.1), quan_tri tren Postgres tam (khong publish cong)
     ("Triển khai khảo sát sun_khaosat (B47)", ["tests/test_khaosat_trien_khai.py"], "docker"),
