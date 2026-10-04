@@ -49,7 +49,9 @@ run_eval.REPORT_DIR = os.path.join(TMP, "reports")
 cases_h, chains = run_eval.load_suite(YAML_H)
 known = {n for n in dir(run_eval.Checker) if not n.startswith("_")}
 check("lop H khong co cau le (chi chuoi)", cases_h == [])
-check(">= 12 chuoi (co %d)" % len(chains), len(chains) >= 12)
+# H11/H12/H14 bo (chu SP duyet H2 04/10: thieu ban ghi MES), de danh B53a3 -> con 11 chuoi
+check(">= 11 chuoi (co %d)" % len(chains), len(chains) >= 11)
+check("H11/H12/H14 da bo khoi bo (cho B53a3)", not {"H11", "H12", "H14"} & {c["id"] for c in chains})
 check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
 for ch in chains:
     cid = ch["id"]
@@ -241,7 +243,8 @@ check("khong co missing.log -> 0 dong", run_eval._missing_lines() >= 0)
 SCRIPT.clear()
 CALLS.clear()
 _argv = sys.argv
-sys.argv = ["run_eval.py", "--cases", YAML_H, "--only", chains[0]["id"], "--base-url", "http://gia"]
+sys.argv = ["run_eval.py", "--cases", YAML_H, "--only", chains[0]["id"], "--base-url", "http://gia",
+            "--api-key", "k"]
 _old = sys.stdout
 sys.stdout = io.StringIO()
 try:
@@ -324,8 +327,238 @@ spf = {"fn": "prod_by_line", "args": {"d_from": "2026-07-01", "d_to": "2026-08-3
        "map": {"actual": "totalActualQty"}}
 check("numbers.factory = FB -> dap an cua FB (dat)", ckf.numbers(dict(spf, factory="FB")) == [])
 check("khong co numbers.factory -> dap an cua nha may chuoi FA (sai)", ckf.numbers(spf) != [])
+
+
+# ---------------------------------------------------------------- 8. vong 1: loi cham tester tim thay
+def _loss(pk, eq, name, secs=None, mins=None):
+    r = {"factoryPk": pk, "lossDate": "2026-08-03", "equipmentID": {"code": eq, "name": name}}
+    if secs is not None:
+        r["lossTime"] = secs
+    if mins is not None:
+        r["lossMinutes"] = mins
+    return r
+
+
+P8 = [["from", "2026-08-01"], ["to", "2026-08-31"]]
+_write_snap("FC", "/api/rest/v1/loss-time/machine/search-v2", P8,
+            [_loss("1", "E1", "STA01-040", secs=3600), _loss("2", "E1", "STA01-040", secs=1800),
+             _loss("3", "E2", "STA01-040", secs=600), _loss("4", "E3", "CAS01-020", mins=5)])
+FC_PO = ([dict(_po("p1", "2026-07-02", "CA01", 100, 90), line={"code": "CA01", "name": "CASE ASS'Y - A"}),
+             dict(_po("p2", "2026-07-02", "PR01", 100, 30), line={"code": "PR01", "name": "PRESS-Line A"}),
+             dict(_po("p3", "2026-07-02", "BA00", 100, 95), line={"code": "BA00", "name": "BASE"}),
+             dict(_po("p4", "2026-08-02", "CA01", 100, 80), line={"code": "CA01", "name": "CASE ASS'Y - A"}),
+             dict(_po("p5", "2026-08-02", "PR01", 100, 20), line={"code": "PR01", "name": "PRESS-Line A"}),
+             dict(_po("p6", "2026-08-02", "BA00", 100, 15), line={"code": "BA00", "name": "BASE"}),
+             dict(_po("p7", "2026-08-02", "ZZ01", 0, 0), line={"code": "ZZ01", "name": "ZETA-Line Z"})])
+# MES tra theo tham so goi -> ghi cung danh sach cho ca ky gop, rieng T8, rieng T7 (_po_rows loc lai theo planDate)
+for _pp in (P, P8, [["from", "2026-07-01"], ["to", "2026-07-31"]]):
+    _write_snap("FC", "/api/rest/v1/productionOrder/search", _pp, FC_PO)
+exp._INDEX.clear()
+
+# 8.1 lossTime la GIAY -> phut (H04.1 truoc day can 67168, Sun dung 1119,5)
+lb = exp.loss_by_machine("FC", "2026-08-01", "2026-08-31")
+check("loss_by_machine: lossTime giay /60 (3600+1800 s = 90 phut)", lb["E1"]["minutes"] == 90.0)
+check("loss_by_machine: 600 s = 10 phut", lb["E2"]["minutes"] == 10.0)
+check("loss_by_machine: lossMinutes (khong co lossTime) giu nguyen phut", lb["E3"]["minutes"] == 5.0)
+check("loss_by_machine: so lan dung", lb["E1"]["count"] == 2.0)
+SPL = {"fn": "loss_by_machine", "args": {"d_from": "2026-08-01", "d_to": "2026-08-31"}, "key_col": "equipment",
+       "map": {"minutes": "loss_minutes"}, "tolerance": 1}
+ck = run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=[{"equipment": "E1", "loss_minutes": 90},
+                                                               {"equipment": "E2", "loss_minutes": 10},
+                                                               {"equipment": "E3", "loss_minutes": 5}]))
+check("numbers dung may theo phut cua Sun -> dat", ck.numbers(SPL) == [])
+ck = run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=[{"equipment": "E1", "loss_minutes": 5400},
+                                                               {"equipment": "E2", "loss_minutes": 600},
+                                                               {"equipment": "E3", "loss_minutes": 5}]))
+check("numbers dung may tra GIAY (lech 60 lan) -> sai", ck.numbers(SPL) != [])
+
+# 8.2 cong cac dong cung khoa (bang may x thang)
+mx = [{"equipment": "E1", "month": "2026-07", "loss_minutes": 60}, {"equipment": "E1", "month": "2026-08",
+                                                                    "loss_minutes": 30},
+      {"equipment": "E2", "month": "2026-08", "loss_minutes": 10}, {"equipment": "E3", "month": "2026-08",
+                                                                    "loss_minutes": 5}]
+ck = run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=mx))
+check("numbers: 2 dong cung may (2 thang) cong lai = 90 -> dat", ck.numbers(SPL) == [])
+ck = run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=mx[1:]))
+check("numbers: chi co mot thang (30) so voi ca ky 90 -> sai", ck.numbers(SPL) != [])
+ckr = run_eval.Checker({"factory": "FA"}, resp(rows=[{"lineCode": "L1", "plan_attainment_percent": 90},
+                                                      {"lineCode": "L1", "plan_attainment_percent": 75}]))
+_e = ckr.numbers({"fn": "prod_by_line", "args": {"d_from": "2026-07-01", "d_to": "2026-08-31"},
+                  "key_col": "lineCode", "map": {"achievement_pct": "plan_attainment_percent"}})
+check("numbers: cot ty le trung khoa khong cong -> bao loi ro", any("ty le" in e for e in _e))
+
+# 8.3 chi_ra_top: ma HOAC ten line, khong dat khi liet ke ca danh sach
+SPT = {"fn": "prod_by_line", "args": {"d_from": "2026-08-01", "d_to": "2026-08-31"}, "metric": "achievement_pct",
+       "order": "asc", "where_positive": "plan", "kind": "line"}
+
+
+def _top(text, spec=SPT, rows=None):
+    return run_eval.Checker({"factory": "FC"}, resp(rows=rows, text=text)).chi_ra_top(spec)
+
+
+check("names: ma -> ten line tu snapshot", exp.names("FC", "line").get("PR01") == "PRESS-Line A")
+check("names: ma -> ten may", exp.names("FC", "equipment").get("E3") == "CAS01-020")
+check("chi_ra_top: bo line ke hoach 0 (ZZ01 0%) -> thap nhat BA00 15%", _top("BA00 thấp nhất 15%") == [])
+check("chi_ra_top: goi bang ma -> dat", _top("Line BA00 đạt 15%, thấp nhất.") == [])
+check("chi_ra_top: goi bang ten 'BASE' -> dat", _top("Line BASE chỉ đạt 15%.") == [])
+check("chi_ra_top: ma + 1 line khac (max_others 1) -> dat", _top("BA00 15%, sau đó PRESS-Line A 20%") == [])
+check("chi_ra_top: liet ke ca 3 line -> SAI (dat gia truoc day)",
+      _top("CA01 80%, PRESS-Line A 20%, BA00 15%") != [])
+check("chi_ra_top: chi ra sai line -> SAI", _top("PR01 thấp nhất") != [])
+check("chi_ra_top: khong nhac line nao -> SAI", _top("Không có dữ liệu") != [])
+SPT7 = dict(SPT, args={"d_from": "2026-07-01", "d_to": "2026-07-31"})
+check("chi_ra_top: ten co gach noi U+2011 'PRESS‑Line A' -> dat (H06.3 sai gia truoc day)",
+      _top("Line PRESS‑Line A đạt thấp nhất 30%", SPT7) == [])
+check("chi_ra_top: ten khong phan biet hoa thuong / dau gach 'press line a' -> dat",
+      _top("press line a thấp nhất", SPT7) == [])
+_hit = run_eval.Checker({"factory": "FC"}, resp(text="CASE ASS’Y – A"))._mentioned("FC", "line", [])[0]
+check("'CASE ASS’Y – A' (dau nhay cong, gach dai) nhan la ten CA01", _hit("CA01") and not _hit("PR01"))
+_hit = run_eval.Checker({"factory": "FC"}, resp(text="PRESS-Line AB"))._mentioned("FC", "line", [])[0]
+check("so theo tu: 'PRESS-Line AB' khong khop ten 'PRESS-Line A'", not _hit("PR01"))
+check("chi_ra_top khong fn: dung 1 line -> dat", _top("CASE ASS'Y - A thấp nhất", {"kind": "line"}) == [])
+check("chi_ra_top khong fn: ca bang 3 line -> SAI", _top("CA01, PR01, BA00", {"kind": "line"}) != [])
+check("chi_ra_top khong fn: khong nhac line -> SAI", _top("OEE thấp", {"kind": "line"}) != [])
+
+# 8.4 numbers top: 1 phai chi ra mot dong, tra lai ca bang la SAI
+SP1 = dict(SPL, top=1)
+full = [{"equipment": "E1", "loss_minutes": 90}, {"equipment": "E2", "loss_minutes": 10},
+        {"equipment": "E3", "loss_minutes": 5}]
+
+
+def _t1(text, rows):
+    return run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=rows, text=text)).numbers(SP1)
+
+
+check("top 1: ca bang + loi van khong chi ra may -> SAI", _t1("Bảng thời gian dừng máy", full) != [])
+check("top 1: ca bang + loi van liet ke moi may -> SAI", _t1("E1 90, E2 10, E3 5 phút", full) != [])
+check("top 1: ca bang + loi van chi ra E1 -> dat", _t1("Máy E1 dừng nhiều nhất: 90 phút", full) == [])
+check("top 1: bang mot dong dung may -> dat", _t1("Kết quả", full[:1]) == [])
+check("top 1: bang mot dong sai may -> SAI", _t1("Kết quả", [{"equipment": "E2", "loss_minutes": 10}]) != [])
+check("top 1: ten may dung chung 2 ma (STA01-040) khong tinh la 'may khac'",
+      _t1("E1 (STA01-040) dừng 90 phút", full) == [])
+SP3 = dict(SPL, top=3)
+check("top 3 giu nhu cu: ca bang -> dat",
+      run_eval.Checker({"factory": "FC"}, resp("loss_time", rows=full, text="bảng")).numbers(SP3) == [])
+
+# 8.5 so_trong_tra_loi + muc giam theo line
+pd = exp.prod_drop_by_line("FC", "2026-07-01", "2026-08-31")
+check("prod_drop_by_line: BA00 95 -> 15 giam 80", pd["BA00"]["drop"] == 80.0)
+check("prod_drop_by_line: line chi co T8 -> giam am", pd["ZZ01"]["drop"] == 0.0 and pd["CA01"]["drop"] == 10.0)
+check("prod_drop_total: 215 - 115 = 100", exp.prod_drop_total("FC", "2026-07-01", "2026-08-31")["_total"]["drop"]
+      == 100.0)
+SPD = {"fn": "prod_drop_total", "args": {"d_from": "2026-07-01", "d_to": "2026-08-31"}, "metric": "drop",
+       "tolerance": 1}
+
+
+def _so(text, rows=None):
+    return run_eval.Checker({"factory": "FC"}, resp(rows=rows, text=text)).so_trong_tra_loi(SPD)
+
+
+check("so_trong_tra_loi: 'giảm 100 sản phẩm' -> dat", _so("Tháng 8 giảm 100 sản phẩm") == [])
+check("so_trong_tra_loi: chi neu tong 330 (dat gia H03.2 truoc day) -> SAI", _so("Tổng 2 tháng: 330") != [])
+check("so_trong_tra_loi: so nam trong bang (-100) -> dat", _so("xem bảng", [{"delta": -100}]) == [])
+check("_text_numbers: '43.833' (vi) -> 43833", 43833.0 in run_eval._text_numbers("giảm 43.833 sp"))
+check("_text_numbers: '43,833' (en) -> 43833", 43833.0 in run_eval._text_numbers("down 43,833 units"))
+check("_text_numbers: '1.119,5' -> 1119.5", 1119.5 in run_eval._text_numbers("1.119,5 phút"))
+check("_text_numbers: dau cach thuong khong noi hai so", 793986.0 not in run_eval._text_numbers("T7 93.986"))
+SPB = {"fn": "prod_drop_by_line", "args": {"d_from": "2026-07-01", "d_to": "2026-08-31"}, "metric": "drop",
+       "order": "desc", "kind": "line"}
+check("chi_ra_top giam nhieu nhat: BASE -> dat", _top("Line BASE giảm mạnh nhất (80)", SPB) == [])
+check("chi_ra_top giam nhieu nhat: tra lai tong (khong chi line) -> SAI", _top("Tổng giảm 100", SPB) != [])
 exp.SNAP_DIR = _snap_old
 exp._INDEX.clear()
+
+# 8.6 thieu ban ghi: chi dong /api/ cua chinh luot; tach chan / phu
+with open(run_eval.MISSING_LOG, "a", encoding="utf-8") as f:
+    f.write("TMS GET /api/rest/v1/cu?from=2026-01-01\n")           # cua luot truoc -> khong tinh
+
+
+def _scan(b):
+    with open(run_eval.MISSING_LOG, "a", encoding="utf-8") as f:
+        f.write("TMS GET /pools/default/buckets?skipMap=true\n")
+    return resp()
+
+
+def _phu(b):
+    with open(run_eval.MISSING_LOG, "a", encoding="utf-8") as f:
+        f.write("TMS GET /api/rest/v1/production-result/details/search?state=RUNNING\n")
+    return resp()
+
+
+def _chan(b):
+    with open(run_eval.MISSING_LOG, "a", encoding="utf-8") as f:
+        f.write("TMS POST /api/rest/v1/process-defect/search-v2?from=2026-08-01\n")
+    return resp(entity="defect", rows=[])
+
+
+SCRIPT.update({"q1": _scan, "q2": _phu, "q3": _chan, "q4": lambda b: resp()})
+mini_m = {"id": "M", "factory": "TMS", "turns": [
+    {"id": "M.%d" % i, "question": "q%d" % i, "factory": "TMS", "expect": {"entity": e}}
+    for i, e in ((1, "production"), (2, "production"), (3, "production"), (4, "production"))]}
+rm = run_eval.run_chain("http://gia", "k", mini_m, 5)
+mt = rm["turns"]
+check("may quet goi cong proxy (/pools/...) khong tinh thieu ban ghi", mt[0]["missing"] is False)
+check("dong missing cu (truoc luot) khong tinh", mt[3]["missing"] is False)
+check("OEE ghep them bi 599, luot van dat -> thieu PHU", mt[1]["missing"] and mt[1]["ok"]
+      and not mt[1]["missing_blocking"])
+check("luot sai + co thieu -> thieu CHAN", mt[2]["missing"] and mt[2]["missing_blocking"])
+check("ket qua ghi duong bi thieu cua luot", mt[2]["missing_paths"]
+      and "process-defect" in mt[2]["missing_paths"][0])
+sm = run_eval.score_chains([rm])
+check("score_chains dem chan 1 / phu 1", (sm["missing"], sm["missing_blocking"], sm["missing_minor"]) == (2, 1, 1))
+check("ket qua luu raw de cham lai offline", mt[0]["raw"].get("decision", {}).get("entity") == "production")
+
+# 8.7 khoa API: khong co mac dinh, 403 bao ro va dung ca loat
+_env_key = os.environ.pop("SUN_API_KEY", None)
+
+
+def _main(argv):
+    sys.argv = ["run_eval.py"] + argv
+    sys.stdout = io.StringIO()
+    try:
+        code = run_eval.main()
+        txt = sys.stdout.getvalue()
+    finally:
+        sys.stdout = _old
+        sys.argv = _argv
+    return code, txt
+
+
+CALLS.clear()
+code, txt = _main(["--cases", YAML_H, "--only", chains[0]["id"], "--base-url", "http://gia"])
+check("thieu SUN_API_KEY -> ma thoat 2, khong goi Sun", code == 2 and not CALLS)
+check("thieu khoa -> in huong dan SUN_API_KEY", "SUN_API_KEY" in txt)
+SCRIPT.clear()
+_old_post = run_eval.httpx.post
+run_eval.httpx.post = lambda *a, **k: (CALLS.append(1), _Resp({}, status=403))[1]
+CALLS.clear()
+code, txt = _main(["--cases", YAML_H, "--only", chains[0]["id"], "--base-url", "http://gia", "--api-key", "sai"])
+check("403 -> ma thoat 2 va dung (khong chay chuoi khac)", code == 2 and len(CALLS) <= len(chains[0]["turns"]))
+check("403 -> loi nhac SUN_API_KEY", "SUN_API_KEY" in txt and "403" in txt)
+run_eval.httpx.post = _old_post
+if _env_key is not None:
+    os.environ["SUN_API_KEY"] = _env_key
+
+# 8.8 --rescore: cham lai tu bao cao luu, khong goi Sun
+rs_dir = os.path.join(TMP, "rs")
+os.makedirs(rs_dir)
+ch0 = chains[0]
+saved = {"results": [{"id": t["id"], "question": t["question"], "ok": False, "errors": ["cu"], "seconds": 1,
+                      "missing": False, "session_id": "EVH-x",
+                      "raw": {"decision": {"entity": "khac"}, "planner_result": {"data": []}, "blocks": [],
+                              "chat_text": "x"}} for t in ch0["turns"]]}
+saved["results"][-1].pop("raw")                                      # luot thieu raw -> giu nguyen
+rs_file = os.path.join(rs_dir, "eval_cu.json")
+with open(rs_file, "w", encoding="utf-8") as f:
+    json.dump(saved, f)
+CALLS.clear()
+code, txt = _main(["--cases", YAML_H, "--only", ch0["id"], "--rescore", rs_file])
+check("--rescore khong goi Sun, khong can khoa", code == 0 and not CALLS)
+check("--rescore in so luot co raw", "CHAM LAI offline" in txt and "%d/%d" % (len(ch0["turns"]) - 1,
+                                                                              len(ch0["turns"])) in txt)
+check("--rescore cham bang bo cham hien tai (loi moi, khong phai 'cu')",
+      "loai du lieu" in open(sorted(os.path.join(run_eval.REPORT_DIR, f) for f in os.listdir(run_eval.REPORT_DIR)
+                                    if f.endswith("_rescore.md"))[-1], encoding="utf-8").read())
 
 # ---------------------------------------------------------------- 7. snapshot that: moi spec ra du lieu
 snap_ok = all(os.path.isdir(os.path.join(exp.SNAP_DIR, f)) and os.listdir(os.path.join(exp.SNAP_DIR, f))
@@ -360,6 +593,32 @@ else:
     check("snapshot: T8 = prod_total thang 8 (ban ghi rieng)",
           abs(pmj["2026-08"]["actual"] - exp.prod_total("TMS", "2026-08-01", "2026-08-31")["_total"]["actual"]) < 0.01)
     print("snapshot: %d spec numbers da kiem" % n_spec)
+    # vong 1: dap an dung may theo PHUT (truoc day giay), chi_ra_top / so_trong_tra_loi tinh duoc tu snapshot
+    lm8 = exp.loss_by_machine("TMS", "2026-08-01", "2026-08-31")
+    check("snapshot: TMS-024-0001 T8 = 1119,5 phut (khop Sun, khong phai 67168)",
+          abs(lm8["TMS-024-0001"]["minutes"] - 1119.47) < 0.1)
+    check("snapshot: muc giam T7->T8 = 43.833",
+          exp.prod_drop_total("TMS", "2026-07-01", "2026-08-31")["_total"]["drop"] == 43833.0)
+    check("snapshot: ten PR01 = PRESS-Line A", exp.names("DJVN", "line").get("PR01") == "PRESS-Line A")
+    for c in chains:
+        for t in c["turns"]:
+            sp = t["expect"].get("chi_ra_top")
+            if sp and sp.get("fn"):
+                want = exp.compute(sp["fn"], sp.get("factory") or c["factory"], sp["args"])
+                check("%s chi_ra_top %s co dap an va co metric %s" % (t["id"], sp["fn"], sp["metric"]),
+                      bool(want) and all(sp["metric"] in v for v in want.values()))
+            sp = t["expect"].get("so_trong_tra_loi")
+            if sp:
+                want = exp.compute(sp["fn"], sp.get("factory") or c["factory"], sp["args"])
+                check("%s so_trong_tra_loi co so khac 0" % t["id"],
+                      (want.get(sp.get("key", "_total")) or {}).get(sp["metric"]))
+    # H06.3: Sun goi bang ten (tester do that) -> phai dat; H01.4 liet ke ca 5 line -> phai sai
+    h06 = next(c for c in chains if c["id"] == "H06")["turns"][2]
+    ckh = run_eval.Checker(h06, resp(text="Line PRESS‑Line A đạt thấp nhất 28,42%"))
+    check("H06.3 that: 'PRESS‑Line A' -> dat", ckh.chi_ra_top(h06["expect"]["chi_ra_top"]) == [])
+    h01 = next(c for c in chains if c["id"] == "H01")["turns"][3]
+    ckh = run_eval.Checker(h01, resp(text="CA01 82,24% · MO01 83,41% · RA01 93,08% · BA00 99,65% · SA01 100%"))
+    check("H01.4 that: liet ke ca 5 line -> sai", ckh.chi_ra_top(h01["expect"]["chi_ra_top"]) != [])
 
 shutil.rmtree(TMP, ignore_errors=True)       # TMP do mkdtemp o tren tao
 print("%d/%d ca dung" % (cases - fails, cases))
