@@ -27,6 +27,7 @@ Doc lap voi app.settings (giong load_raw / build_core).
 """
 import argparse
 import datetime
+import json
 import logging
 import math
 import numbers
@@ -62,6 +63,9 @@ KG_WALK_MAX_MS = 1000.0
 # B40e: nua nguong van con cho du tru; cham toi day la graph dang day dan (nhieu canh su kien moi ngay) -> bao som
 # bang WARNING de kip loc ngay / chan loai nut truoc khi --check bat dau SAI
 KG_WALK_WARN_MS = 500.0
+# B42: so nut trung tam in vao dong KG_QUALITY (bao cao dem). Dau dong co dinh: job_dem tim dung chuoi nay trong log
+KG_QUALITY_TOP = 15
+KG_QUALITY_TAG = "KG_QUALITY:"
 # Tran so buoc walk_sql nhan: cao hon nhieu KG_WALK_STEPS (test di 10 buoc qua vong BOM) nhung chan so khong lo lam
 # cau WITH RECURSIVE chay toi statement_timeout
 KG_WALK_MAX_STEPS = 50
@@ -406,7 +410,7 @@ def _check_walk(stats) -> list:
     """B06: moi nha may, tu nut nhieu canh nhat (vao + ra), di KG_WALK_STEPS buoc bang sun_reader: EXPLAIN ANALYZE
     Execution Time phai < KG_WALK_MAX_MS. Dem nut di toi truoc (cung la lan lam nong cache: do lan lanh la do dia, khong
     phai do graph). stats['kg_walk'] = {nha may: (nut dau, so nut toi, ms)}."""
-    errs, out = [], {}
+    errs, out, out_d = [], {}, {}
     for fac in lr.LIVE.values():
         hub = _psql("WITH x AS (SELECT src_type AS t, src_id AS i FROM {v}.kg_edge WHERE factory = {f} UNION ALL "
                     "SELECT dst_type, dst_id FROM {v}.kg_edge WHERE factory = {f}) SELECT t || '|' || i FROM x "
@@ -431,6 +435,9 @@ def _check_walk(stats) -> list:
             continue
         out[fac] = ("%s:%s" % (t, i), n, ms)
         log.info("%s: di %d buoc tu %s:%s (nut nhieu canh nhat) -> %d nut, %.1f ms", fac, KG_WALK_STEPS, t, i, n, ms)
+        dated = _walk_dated(fac, t, int(i))
+        if dated:
+            out_d[fac] = dated
         if ms >= KG_WALK_MAX_MS:
             errs.append("di %d buoc tu %s %s:%s mat %.1f ms >= %.0f ms" % (KG_WALK_STEPS, fac, t, i, ms, KG_WALK_MAX_MS))
         elif ms >= KG_WALK_WARN_MS:
@@ -438,7 +445,37 @@ def _check_walk(stats) -> list:
             log.warning("%s: di %d buoc tu %s:%s mat %.1f ms >= %.0f ms (nguong canh bao, SAI tu %.0f ms)", fac,
                         KG_WALK_STEPS, t, i, ms, KG_WALK_WARN_MS, KG_WALK_MAX_MS)
     stats["kg_walk"] = out
+    stats["kg_walk_date"] = out_d
     return errs
+
+
+def _walk_dated(fac: str, t: str, i: int):
+    """B40f(3): do them walk co on_date (kieu G10b/G11 se goi) tu cung nut, ngay = first_date muon nhat cua canh su kien
+    cham nut do (cach do tay B40e 29/09). Chi ghi log, KHONG SAI: nguong SAI van dat tren walk khong loc (truong hop xau
+    nhat); con so nay de thay walk loc ngay co giu duoi 100 ms khi graph day dan. -> (ngay, so nut, ms) hoac None."""
+    try:
+        d = _psql("SELECT coalesce(max(first_date)::text, '') FROM {v}.kg_edge WHERE factory = {f} AND time_kind = "
+                  "'su_kien' AND ((src_type = {t} AND src_id = {i}) OR (dst_type = {t} AND dst_id = {i}))"
+                  .format(v=_q(VIEW), f=lr._lit(fac), t=lr._lit(t), i=int(i)))
+        d = d[0].strip() if d else ""
+        if not d:
+            log.info("%s: %s:%s khong co canh su kien nao -> khong do walk loc ngay", fac, t, i)
+            return None
+        sql = walk_sql(fac, t, i, on_date=datetime.date.fromisoformat(d))
+        n = int(_reader("SELECT count(*) FROM (%s) x" % sql, "dem nut di %d buoc ngay %s" % (KG_WALK_STEPS, d)).strip())
+        plan = _reader("EXPLAIN (ANALYZE, TIMING OFF) " + sql, "do %d buoc ngay %s" % (KG_WALK_STEPS, d))
+    except (bc.CoreError, ValueError) as e:
+        log.warning("%s: khong do duoc walk loc ngay tu %s:%s: %s", fac, t, i, str(e)[-300:])
+        return None
+    ms = None
+    for ln in plan.splitlines():
+        if ln.strip().startswith("Execution Time:"):
+            ms = float(ln.split(":", 1)[1].split()[0])
+    if ms is None:
+        log.warning("%s: khong doc duoc Execution Time cua walk loc ngay %s", fac, d)
+        return None
+    log.info("%s: di %d buoc tu %s:%s on_date %s -> %d nut, %.1f ms", fac, KG_WALK_STEPS, t, i, d, n, ms)
+    return d, n, ms
 
 
 def _check_objects() -> list:
@@ -616,7 +653,64 @@ def _check_errs_all(stats=None) -> list:
     # Thieu view kg_edge da la loi "thieu view" o tren
     if bc.KG_EDGE_TABLE in views:
         errs += _check_walk(stats)
+        if bc.KG_NODE_TABLE in views:
+            q = kg_quality()
+            if q is not None:
+                stats["kg_quality"] = q
     return errs
+
+
+def kg_quality() -> dict:
+    """B42: so do chat luong graph tren view core.kg_node / core.kg_edge (ca hai nha may), cho bao cao dem so voi dem
+    truoc. Chi do, KHONG SAI: graph thua / mo coi la tinh trang du lieu MES, khong phai loi dung kho; tut so do thi
+    job_dem canh bao. Loi doc view -> WARNING + None (bao cao ghi "khong co so do"), khong lam --check SAI vi mot
+    phep do.
+      nut      {nha may: {loai: so nut}}
+      canh     {nha may: {rel: [so canh, so canh co first_date hoac last_date]}}
+      mo_coi   {nha may: {loai: [so nut, so nut khong co canh nao (ca vao lan ra)]}}
+      trung_tam [[nha may, loai, id, bac, ma], ...] KG_QUALITY_TOP nut nhieu dong kg_edge cham nhat (canh muc ngay la
+               mot dong moi ngay/ca -> bac do muc "dong canh", cung cach do tay 27/09)
+      bom      {nha may: [so nut vat tu, so vat tu la cha hoac con trong it nhat mot canh bom_con]}"""
+    v, e, n = _q(VIEW), _q(bc.KG_EDGE_TABLE), _q(bc.KG_NODE_TABLE)
+    out = {"nut": {}, "canh": {}, "mo_coi": {}, "trung_tam": [], "bom": {}}
+    try:
+        for r in _psql("SELECT concat_ws('|', 'n', factory, node_type, count(*)) FROM {v}.{n} GROUP BY factory, "
+                       "node_type UNION ALL SELECT concat_ws('|', 'e', factory, rel, count(*), count(*) FILTER (WHERE "
+                       "first_date IS NOT NULL OR last_date IS NOT NULL)) FROM {v}.{e} GROUP BY factory, rel"
+                       .format(v=v, n=n, e=e)):
+            k, fac, name, cnt = r.split("|", 3)
+            if k == "n":
+                out["nut"].setdefault(fac, {})[name] = int(cnt)
+            else:
+                a, b = cnt.split("|")
+                out["canh"].setdefault(fac, {})[name] = [int(a), int(b)]
+        # UNION (khong ALL): nut chi can co MOT canh la het mo coi; ghep theo (factory, loai, id) vi id hai nha may
+        # trung nhau
+        for r in _psql("WITH d AS (SELECT factory, src_type AS t, src_id AS i FROM {v}.{e} UNION SELECT factory, "
+                       "dst_type, dst_id FROM {v}.{e}) SELECT concat_ws('|', x.factory, x.node_type, count(*), "
+                       "count(*) FILTER (WHERE d.i IS NULL)) FROM {v}.{n} x LEFT JOIN d ON d.factory = x.factory AND "
+                       "d.t = x.node_type AND d.i = x.node_id GROUP BY x.factory, x.node_type".format(v=v, n=n, e=e)):
+            fac, t, a, b = r.split("|")
+            out["mo_coi"].setdefault(fac, {})[t] = [int(a), int(b)]
+        # Ma de cuoi (co the chua '|'); min(code): nut trung (node_type, node_id) da la loi --check cua build_core
+        for r in _psql("WITH x AS (SELECT factory AS f, src_type AS t, src_id AS i FROM {v}.{e} UNION ALL SELECT "
+                       "factory, dst_type, dst_id FROM {v}.{e}), g AS (SELECT f, t, i, count(*) AS b FROM x GROUP BY "
+                       "f, t, i ORDER BY b DESC, f, t, i LIMIT {k}) SELECT concat_ws('|', g.f, g.t, g.i, g.b, "
+                       "coalesce((SELECT min(y.code) FROM {v}.{n} y WHERE y.factory = g.f AND y.node_type = g.t AND "
+                       "y.node_id = g.i), '')) FROM g ORDER BY g.b DESC, g.f, g.t, g.i"
+                       .format(v=v, n=n, e=e, k=int(KG_QUALITY_TOP))):
+            fac, t, i, b, code = r.split("|", 4)
+            out["trung_tam"].append([fac, t, int(i), int(b), code])
+        for r in _psql("WITH b AS (SELECT factory, src_id AS i FROM {v}.{e} WHERE rel = 'bom_con' UNION SELECT "
+                       "factory, dst_id FROM {v}.{e} WHERE rel = 'bom_con') SELECT concat_ws('|', x.factory, count(*), "
+                       "count(b.i)) FROM {v}.{n} x LEFT JOIN b ON b.factory = x.factory AND b.i = x.node_id "
+                       "WHERE x.node_type = 'material' GROUP BY x.factory".format(v=v, n=n, e=e)):
+            fac, a, b = r.split("|")
+            out["bom"][fac] = [int(a), int(b)]
+    except (bc.CoreError, ValueError) as ex:
+        log.warning("khong do duoc chat luong graph: %s", str(ex)[-300:])
+        return None
+    return out
 
 
 def check() -> bool:
@@ -635,7 +729,14 @@ def check() -> bool:
     for fac, (start, n, ms) in sorted((stats.get("kg_walk") or {}).items()):
         log.info("%s: %s di %d buoc tu %s: %d nut, %.1f ms (nguong %.0f ms)", CORE_DB, fac, KG_WALK_STEPS, start, n, ms,
                  KG_WALK_MAX_MS)
+    for fac, (d, n, ms) in sorted((stats.get("kg_walk_date") or {}).items()):
+        log.info("%s: %s di %d buoc loc on_date %s: %d nut, %.1f ms", CORE_DB, fac, KG_WALK_STEPS, d, n, ms)
     log.info("%s: %s", CORE_DB, "DAT" if not errs else "SAI (%d loi)" % len(errs))
+    # B42: mot dong JSON cuoi check(), job_dem doc lai gan vao ban ghi buoc va bao cao dem (khong co view kg_* ->
+    # khong in)
+    if stats.get("kg_quality") is not None:
+        log.info("%s %s", KG_QUALITY_TAG, json.dumps(stats["kg_quality"], ensure_ascii=False, sort_keys=True,
+                                                     separators=(",", ":")))
     return not errs
 
 

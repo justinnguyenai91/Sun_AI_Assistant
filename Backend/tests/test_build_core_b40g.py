@@ -74,7 +74,7 @@ _k = bc._insp_keys_sql("DJVN1")
 check("_insp_keys_sql tinh lai cot moi doc lap (AT TIME ZONE, CASE tren ng_qty; khong ::date / coalesce cua core)",
       "i_dte_log_i AS lg" in _k and "AT TIME ZONE 'Asia/Ho_Chi_Minh' AS date) AS fd" in _k
       and "ng_qty AS nq" in _k and "CASE WHEN w.nq > 0 AND w.nq < 'Infinity' THEN true ELSE false END AS ng" in _k and "::date" not in _k
-      and "first_ng AS ng FROM" in _k and "pr.sorted_qty AS sq" in _k)
+      and "first_ng AS ng, date AS dt FROM" in _k and "pr.sorted_qty AS sq" in _k)  # B40h(2): them cot date
 check("EXPECTED_TYPES cot moi",
       bc.EXPECTED_TYPES["fact_inspection.first_date"] == {"date"}
       and bc.EXPECTED_TYPES["fact_inspection.first_ng"] == {"boolean"}

@@ -102,7 +102,7 @@ def extra(db, fac):
                                                  i_state="RUNNING"), **kw))
     # action co ma qc_result NULL -> first_ng true, khong vao mau so, bang ket qua cuoi: khac
     lot(6200, 6930, "D047001", "D018003", None)
-    # sorted_qty am (so MES vo ly) -> giu, hao hut tang 105
+    # sorted_qty am (so MES vo ly) -> giu lo, B40g6(3): khong cong vao tong hao hut (truoc +105), dem rieng
     lot(6202, 6932, "D047001", "D018003", "D024002", sq=-5)
     # ranh gioi UTC+7 cuoi nam
     lot(6204, 6934, None, None, "D024002", ts="2026-01-02 03:00", first="2025-12-31 16:59:59")
@@ -186,8 +186,8 @@ def docker_part():
         # khac: 6200 (qc NULL); pass (B40g4): 6000, 6204, 6205 (PASS khong action); pass_sau_sorting: 3 + 6202/6211/6212/6209/6210
         check("TMS 6200 (qc NULL) roi vao khac, pass_sau_sorting them 5 %s" % oc,
               oc.get("khac") == 1 and oc.get("pass") == 3 and oc.get("pass_sau_sorting") == 8)
-        check("TMS hao hut: 3 + 5 lo sorted; 11 + 105 + 90 + 90 + 10 + 10 = 316; 1 lo > qty %s"
-              % (st.get("inspection_sorted"),), st.get("inspection_sorted") == (8, "316", 1))
+        check("TMS hao hut: 3 + 5 lo sorted; 11 + 90 + 90 + 10 + 10 = 211 (B40g6: bo 6202 sorted < 0); 1 lo > qty %s"
+              % (st.get("inspection_sorted"),), st.get("inspection_sorted") == (8, "211", 1))
         over = st.get("inspection_gr_over")
         check("GR DELETED / khong GR khong WARNING (6211, 6212) %s" % over,
               "6211" not in (over or []) and "6212" not in (over or []))

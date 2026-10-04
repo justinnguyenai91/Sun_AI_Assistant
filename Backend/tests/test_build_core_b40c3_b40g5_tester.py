@@ -174,7 +174,7 @@ def docker_part():
         e, st, logs = check_logged(T, "FAC01")
         check("--check sau seed tester sach (chi log) %s" % [x[:200] for x in e][:3], e == [])
         c = cross(st)
-        z = dict(other=0, other_edge=0, null_code=0, null_edge=0)
+        z = dict(other=0, other_edge=0, null_code=0, null_edge=0, odd_code=0, odd_edge=0)
 
         def delta(k):
             a, b = c.get(k) or z, base.get(k) or z
@@ -187,12 +187,15 @@ def docker_part():
         print("GHI CHU  phieu 17xxx thanh canh: %s" % edges)
         check("canh that: iqc 17000, market 17012, pqc 17020 (khong 17001-17004, 17010) %s" % edges,
               edges == ["iqc:17000,market:17012,pqc:17020"])
-        check("iqc: +4 khac (17000 FAC02, 17001 chu thuong, 17002 dau cach, 17003 rong), 1 canh; 17004 khong vao %s"
-              % delta("FAC01|iqc"), delta("FAC01|iqc") == dict(other=4, other_edge=1, null_code=0, null_edge=0))
+        # B40g6(2): chu thuong / dau cach / rong la ma LECH DANG (dem rieng), chi 17000 (FAC02) la nha may khac
+        check("iqc: +1 khac (17000 FAC02, 1 canh), +3 lech dang (17001 chu thuong, 17002 dau cach, 17003 rong, 0 canh); "
+              "17004 khong vao %s" % delta("FAC01|iqc"),
+              delta("FAC01|iqc") == dict(other=1, other_edge=1, null_code=0, null_edge=0, odd_code=3, odd_edge=0))
         check("market: +1 khac (17012 dem MOT lan du ca vat tu + doi tac), 1 canh; +1 NULL (17010) 0 canh %s"
-              % delta("FAC01|market"), delta("FAC01|market") == dict(other=1, other_edge=1, null_code=1, null_edge=0))
+              % delta("FAC01|market"), delta("FAC01|market") == dict(other=1, other_edge=1, null_code=1, null_edge=0,
+                                                                      odd_code=0, odd_edge=0))
         check("pqc: +1 khac (NCC FAC02) 1 canh %s" % delta("FAC01|pqc"),
-              delta("FAC01|pqc") == dict(other=1, other_edge=1, null_code=0, null_edge=0))
+              delta("FAC01|pqc") == dict(other=1, other_edge=1, null_code=0, null_edge=0, odd_code=0, odd_edge=0))
         check("khong dong nha may 'fac01' / FAC02 trong cross %s" % sorted(c), all(k.startswith("FAC01|") for k in c))
         in_core = q("SELECT count(*) FROM mes_core.fact_quality_claim WHERE src_id = 17004")
         check("phieu i_factory_code 'fac01' cung khong vao core (hai ben nhat quan) %s" % in_core, in_core == ["0"])
@@ -201,17 +204,26 @@ def docker_part():
         srt = st.get("inspection_sorted") or (None, "x", None)
         print("GHI CHU  hao hut nen %s -> sau %s; bad %s" % (srt0, srt, st.get("inspection_sorted_bad")))
         check("hao hut: +3 lo co sorted (6800, 6801, 6802) %s" % (srt,), srt[0] == srt0[0] + 3)
-        # 6800: 100 - (-5) = 105; 6801 qty NULL -> sum bo qua; 6802: 100
-        check("hao hut: tong +205 (sorted am cong nhu so MES, qty NULL roi khoi sum) %s" % (srt,),
-              float(srt[1]) - float(srt0[1]) == 205)
+        # B40g6(3): 6800 sorted -5 KHONG cong (dem rieng); 6801 qty NULL -> sum bo qua (dem rieng); 6802: 100
+        check("hao hut: tong +100 (sorted am bo khoi tong, qty NULL roi khoi sum) %s" % (srt,),
+              float(srt[1]) - float(srt0[1]) == 100)
+        check("hao hut: +1 lo sorted_qty < 0 (6800), +1 lo qty NULL (6801) dem rieng %s / %s"
+              % (st.get("inspection_sorted_negative"), st.get("inspection_sorted_qty_null")),
+              st.get("inspection_sorted_negative") == (st0.get("inspection_sorted_negative") or 0) + 1
+              and st.get("inspection_sorted_qty_null") == (st0.get("inspection_sorted_qty_null") or 0) + 1)
         check("hao hut: sorted > qty khong tang (6801 qty NULL khong dem) %s" % (srt,), srt[2] == srt0[2])
         check("lo qty NULL / sorted am KHONG vao danh sach khong huu han %s" % st.get("inspection_sorted_bad"),
               not any(x in (st.get("inspection_sorted_bad") or []) for x in ("6800", "6801", "6802")))
         hl = [m for _lv, m in logs if "hao hut sau sorting" in m]
         check("log hao hut 1 dong, khong NaN / Infinity %s" % hl,
               len(hl) == 1 and "NaN" not in hl[0] and "Infinity" not in hl[0])
+        # B40g6(3)(4): dong hao hut noi ro so lo bo / khong cong; them dong INFO rieng cho sorted_qty < 0
+        check("log hao hut ghi so lo sorted_qty < 0 va qty NULL %s" % hl,
+              len(hl) == 1 and "lo sorted_qty < 0;" in hl[0] and "lo qty NULL khong cong" in hl[0])
+        check("log INFO rieng lo sorted_qty < 0", any(lv == logging.INFO and "lo sorted_qty < 0 (so MES giu nguyen"
+                                                          in m for lv, m in logs))
         neg = q("SELECT count(*) FROM mes_core.fact_inspection WHERE sorted_qty < 0")
-        print("GHI CHU  lo sorted_qty < 0 trong kho: %s — --check khong log rieng" % neg)
+        print("GHI CHU  lo sorted_qty < 0 trong kho: %s — --check log rieng tu B40g6" % neg)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

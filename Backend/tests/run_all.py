@@ -305,6 +305,8 @@ UNIT = [
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
     ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
+    # <1 s, Python thuan (_psql gia, mkdtemp) — do chat luong graph + bao cao/so dem truoc
+    ("Job đêm — chất lượng graph KG_QUALITY + vụn B36c/B37b/B40f/B40h/B40g6 (B42b)", ["tests/test_b42b.py"], ""),
     # <1 s, Python thuan (mkdtemp, MockTransport)
     ("Job đêm — giờ VN chung, xoay vòng jsonl/thư mục tạm chụp, che token (B05g/B05i)", ["tests/test_b05g.py"], ""),
     ("Job đêm — kiểm thử độc lập B05g/B05i (xoá thư mục tạm, che token, chữ ký bảng)", ["tests/test_tester_b05g.py"], ""),

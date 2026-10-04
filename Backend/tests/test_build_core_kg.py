@@ -90,10 +90,11 @@ _n1 = " ".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, "cor
                                                    encoding="utf-8").read().splitlines())
 _n1 = " ".join(_n1.split())
 _sum = [x for x in bc.KG_EDGE_SUM if x[0] == "po_quet_tram"]
-check("KG_EDGE_SUM po_quet_tram: WHERE giong core_98_kg_n1, khoa (ngay, ca, tram)",
+# B37b(4): + src_id (PO) trong khoa; B37b(2): + date IS NOT NULL o ca hai noi
+check("KG_EDGE_SUM po_quet_tram: WHERE giong core_98_kg_n1, khoa (ngay, ca, PO, tram)",
       len(_sum) == 1 and "WHERE %s GROUP BY" % _sum[0][3].format(a="s", s="mes_core_new") in _n1
-      and _sum[0][1] == "fact_production_scan"
-      and _sum[0][2] == (("first_date", "date"), ("shift", "shift"), ("dst_id", "workstation_id"))
+      and _sum[0][1] == "fact_production_scan" and "s.date IS NOT NULL" in _n1
+      and _sum[0][2] == (("first_date", "date"), ("shift", "shift"), ("src_id", "po_id"), ("dst_id", "workstation_id"))
       and "GROUP BY s.po_id, s.workstation_id, s.date, s.shift, s.shift_defaulted" in _n1)
 # B36: moi rel khai loai moc; su kien = 3 rel sinh tu fact, hieu luc = danh muc
 check("KG_REL_TIME khai du moi rel cua KG_RELS, loai hop le",
@@ -162,7 +163,7 @@ _sum_w = {x[0]: x[3] for x in bc.KG_EDGE_SUM}
 _PO_STR = "{a}.po_factory_code = {a}.factory AND {a}.po_id IN (SELECT o.po_id FROM {s}.fact_production_order o)"
 check("B39b: _KG_PO dung chuoi PO, po_quet_tram / po_co_loi / line_dung ghep dung _KG_PO",
       bc._KG_PO == _PO_STR
-      and _sum_w.get("po_quet_tram") == "{a}.workstation_id IS NOT NULL AND " + bc._KG_PO
+      and _sum_w.get("po_quet_tram") == "{a}.workstation_id IS NOT NULL AND {a}.date IS NOT NULL AND " + bc._KG_PO
       and _sum_w.get("po_co_loi") == bc._KG_DEFECT_OK + " AND " + bc._KG_PO
       and _sum_w.get("line_dung") == bc._KG_LOSS_OK + "'production' AND " + bc._KG_LOSS_LINE + " AND " + bc._KG_PO)
 _bc_src = open(bc.__file__, encoding="utf-8").read()
@@ -355,7 +356,8 @@ def _walk_with_ms(ms):
     # ban ghi da qua muc cua logger con van toi handler cua root bat ke muc root -> tat de khong in ra
     bsc.log.propagate = False
     try:
-        bsc._psql = lambda sql, *a, **k: ["line|4"]
+        # B40f(3): cau tim ngay cho walk loc on_date -> rong (khong do them, khong log WARNING)
+        bsc._psql = lambda sql, *a, **k: [] if "max(first_date)" in sql else ["line|4"]
         bsc._reader = lambda sql, what: ("12" if sql.startswith("SELECT count(*)") else
                                          "Planning Time: 0.1 ms\nExecution Time: %.3f ms" % ms)
         errs = bsc._check_walk({})

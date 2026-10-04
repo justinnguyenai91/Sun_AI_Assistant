@@ -15,6 +15,8 @@ khong goi MES / Groq. Ca (TMS, doi tac 70..73, vat tu 71/72, ke hoach 900..905):
   P7 DJVN truoc go-live: kiem 31/05 17:30 UTC (= 01/06 00:30 VN) va GR 31/05 -> GR cat; kiem nen giu (ngay VN 01/06)
   P8 bad_type: fact_stock_move.partner_id / line_id -> text, fact_inspection.date -> text, partner_id -> numeric, moi ca
      KEM kg_edge ncc_* n_rows + 1: --check van SAI o cot kieu VA o kg_edge (tinh lai doc lap tu raw), khong vang loi
+  P8 (B40h): cot lech kieu chi bo cong nguoc rel doc cot do (SAI, ghi rel + cot); qty text khong vang loi _check_move
+  P11 (B40h) lan kiem nhan lech ngay (cot date) -> --check SAI o phep tinh lai doc lap fact_inspection
   P10 dot bien core_60 bo +7 gio (ngay UTC) -> --check SAI (vong 2)
   P9 bang trong: nha may khong co nhap / kiem mua -> --check sach, do phu WARNING (khong SAI)
 Chay: python tests/test_build_core_kg_b40b_pha.py (tu Backend).
@@ -237,16 +239,35 @@ def docker_part():
             check("%s -> kg_edge hong VAN bi bat (tinh lai doc lap) %s" % (tag, [x[:160] for x in e if "kg_edge" in x][:2]),
                   any("kg_edge" in x and "tinh lai doc lap" in x for x in e))
             check("%s -> khong vang loi psql" % tag, not any(x.startswith("VANG LOI") for x in e))
-            return wn
-        wn = bad("P8a fact_stock_move.partner_id -> text",
+            return e
+        e8 = bad("P8a fact_stock_move.partner_id -> text",
                  "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN partner_id TYPE text",
                  "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN partner_id TYPE bigint USING partner_id::bigint",
                  "ncc_giao_vat_tu", "fact_stock_move.partner_id")
-        check("P8a WARNING bo phep cong nguoc co ghi ro rel", any("ncc_giao_vat_tu" in x and "lech kieu" in x for x in wn))
-        bad("P8b fact_stock_move.line_id -> text (cot KHONG dung trong canh NCC)",
-            "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN line_id TYPE text",
-            "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN line_id TYPE bigint USING line_id::bigint",
-            "ncc_giao_vat_tu", "fact_stock_move.line_id")
+        # B40h(1): bo cong nguoc la SAI (truoc la WARNING), ghi ro rel + cot
+        check("P8a SAI bo cong nguoc ghi ro rel + cot %s" % [x[:160] for x in e8 if "bo cong nguoc" in x],
+              any("rel ncc_giao_vat_tu bo cong nguoc ve fact_stock_move: cot lech kieu fact_stock_move.partner_id" in x
+                  for x in e8))
+        e8 = bad("P8b fact_stock_move.line_id -> text (cot KHONG dung trong canh NCC)",
+                 "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN line_id TYPE text",
+                 "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN line_id TYPE bigint USING line_id::bigint",
+                 "ncc_giao_vat_tu", "fact_stock_move.line_id")
+        # B40h(1): cot lech kieu khong thuoc rel nay -> ncc_giao_vat_tu VAN cong nguoc (bat n_rows + 1 o phep cong),
+        # chi line_nhan_vat_tu (doc line_id) bi bo
+        check("P8b cot lech kieu khong thuoc rel -> ncc_giao_vat_tu van cong nguoc (bat n_rows + 1) %s"
+              % [x[:160] for x in e8 if "ncc_giao_vat_tu" in x][:2],
+              any("kg_edge ncc_giao_vat_tu cong nguoc sum(n_rows)" in x for x in e8)
+              and not any("rel ncc_giao_vat_tu bo cong nguoc" in x for x in e8))
+        check("P8b line_nhan_vat_tu (doc line_id) bo cong nguoc, SAI",
+              any("rel line_nhan_vat_tu bo cong nguoc ve fact_stock_move: cot lech kieu fact_stock_move.line_id" in x
+                  for x in e8))
+        # B40h(3): qty text -> _check_move khong goi _move_keys_sql (truoc: CoreError giua --check)
+        e8 = bad("P8f fact_stock_move.qty -> text",
+                 "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN qty TYPE text",
+                 "ALTER TABLE mes_core.fact_stock_move ALTER COLUMN qty TYPE numeric USING qty::numeric",
+                 "ncc_giao_vat_tu", "fact_stock_move.qty")
+        check("P8f qty text -> SAI 'bo phep tinh lai doc lap tung dong' %s" % [x[:120] for x in e8][:4],
+              any("fact_stock_move co cot lech kieu -> bo phep tinh lai doc lap tung dong" in x for x in e8))
         bad("P8c fact_inspection.date -> text",
             "ALTER TABLE mes_core.fact_inspection ALTER COLUMN date TYPE text",
             "ALTER TABLE mes_core.fact_inspection ALTER COLUMN date TYPE date USING date::date",
@@ -265,6 +286,20 @@ def docker_part():
               not any(x.startswith("VANG LOI") for x in e))
         e = bc.check_db(DB, "FAC01")
         check("tra lai sau P8 -> sach %s" % [x[:160] for x in e][:3], e == [])
+        # P11 B40h(2): lech ngay kiem (cot date) cua lan kiem theo nhan -> phep tinh lai doc lap fact_inspection bat
+        P11 = "UPDATE mes_core.fact_inspection SET date = date + %d WHERE src_id = 7030 AND date IS NOT NULL"
+        n11 = q("SELECT count(*) FROM mes_core.fact_inspection WHERE src_id = 7030 AND date IS NOT NULL")
+        q(P11 % 1)
+        try:
+            e, _st, _wn = grab_check(DB, "FAC01")
+        finally:
+            q(P11 % -1)
+        check("P11 lan kiem nhan lech ngay 1 ngay -> SAI tinh lai doc lap (co cot date) (%s dong src_id 7030) %s"
+              % (n11, [x[:200] for x in e if "fact_inspection" in x][:1]),
+              n11 != ["0"] and any("fact_inspection lech phep tinh lai doc lap" in x and ":first_ng:date)" in x
+                                   for x in e))
+        e = bc.check_db(DB, "FAC01")
+        check("tra lai sau P11 -> sach %s" % [x[:160] for x in e][:3], e == [])
         # P10 (vong 2): core_60 quay lai ngay UTC (bo +7 gio) trong khi FACT_DATE giu +7 -> --check phai SAI
         # (canh ncc_kiem_nhap tinh lai tu raw theo ngay VN lech canh dung tu fact)
         sd = tempfile.mkdtemp(prefix="sun_test_b40b_pha_sql_")
