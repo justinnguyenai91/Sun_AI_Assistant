@@ -208,6 +208,47 @@ def case_mutation():
     check("(g) ban that van gui %r" % ps, ps.get("factoryPk") == "DJVN1-13")
 
 
+# ---------------------------------------------------------------- (h) tester vong 1 them: ca co y lam hong
+def case_tester_them():
+    env()
+    # (h1) nhieu nha may cung luc trong mot factoryCode (chuoi phay) -> khong duoc doan 1 nha may, khong crash
+    url, ps = sent(plan("prod.query.raw", "line", "TMS,DJVN"))
+    check("(h1) factoryCode=TMS,DJVN -> khong pk, khong crash %r" % ps, "factoryPk" not in ps)
+    # (h1b) factoryCode la list hai nha may (JSON tu LLM hong dang) -> khong doan, khong crash
+    url, ps = sent(plan("prod.query.raw", "line", factory=None, extra={"factoryCode": ["TMS", "DJVN"]}))
+    check("(h1b) factoryCode=[TMS,DJVN] (list) -> khong pk, khong crash %r" % ps, "factoryPk" not in ps)
+    # (h2) ten nha may tieng Anh/Han ngau nhien -> khong khop ma nao, khong pk, khong roi ve TMS/DJVN
+    for fc in ("FACTORY", "공장1", "공장", "工場"):
+        url, ps = sent(plan("prod.query.raw", "line", fc))
+        check("(h2) factoryCode=%r la -> khong pk %r" % (fc, ps), "factoryPk" not in ps)
+        check("(h2) factoryCode=%r khong roi ve base TMS/DJVN %r" % (fc, url),
+              bool(url) and not url.startswith(H.PROD_TMS) and not url.startswith(H.PROD_DJVN))
+    # (h3) ranh gioi nam 31/12 -> 01/01: factoryPk van gui dung, khong bi logic ngay lam rot
+    f = {"from": "2026-12-31", "to": "2027-01-01", "factoryCode": "DJVN"}
+    p = QueryBuilder().build({"entity": "production", "action": "statistic", "group_by": "line",
+                              "filters": f, "metrics": None, "template_id": "prod.query.raw"})
+    url, ps = sent(p)
+    check("(h3) ranh gioi 31/12-01/01 van gui factoryPk=DJVN1-13 %r" % ps, ps.get("factoryPk") == "DJVN1-13")
+    check("(h3) ranh gioi: from/to khong doi %r" % ps, ps.get("from") == "2026-12-31" and ps.get("to") == "2027-01-01")
+    # (h4) template bi hong trung ten cot (params liet ke factoryPk 2 lan) -> van chi gui 1 gia tri, khong loi
+    p2 = plan("prod.query.raw", "line", "TMS")
+    p2["params"] = list(p2["params"]) + ["factoryPk"]
+    url, ps = sent(p2)
+    check("(h4) params trung factoryPk 2 lan -> van 1 gia tri dung %r" % ps, ps.get("factoryPk") == "FAC01-6")
+    # (h5) factoryPks la bang trong ([]) -> khong crash; dung dieu kien _dw_param_set ([] = "co hieu luc", khac None/chuoi
+    # trang) nen van chep sang factoryPk, _to_query_value noi bang rong thanh chuoi rong -> giong het cach he thong xu ly
+    # cac tham so list rong khac (linePks...), khong phai loi rieng cua B53b3.
+    env({"TMS": {"factoryPks": []}})
+    url, ps = sent(plan("prod.query.raw", "line", "TMS"))
+    check("(h5) factoryPks=[] -> khop _dw_param_set(True) + factoryPk='' (khong crash) %r" % ps,
+          ps.get("factoryPk") == "" and maa._dw_param_set([]) is True)
+    # (h6) factoryPks la so am (gia tri la, khong phai ma nha may hop le) -> van gui nguyen theo luat hien co (khong tu loc)
+    env({"TMS": {"factoryPks": -1}})
+    url, ps = sent(plan("prod.query.raw", "line", "TMS"))
+    check("(h6) factoryPks=-1 -> gui nguyen (-1 khong phai None/chuoi trang) %r" % ps, ps.get("factoryPk") == "-1")
+    env()
+
+
 REAL_REQ = mes_gateway.request
 REAL_RUN = dw_reader._run
 
@@ -222,6 +263,7 @@ def main():
         case_caller()
         case_dw_gate()
         case_mutation()
+        case_tester_them()
     finally:
         mes_gateway.request = REAL_REQ
         dw_reader._run = REAL_RUN
