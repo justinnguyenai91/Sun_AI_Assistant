@@ -309,6 +309,8 @@ UNIT = [
      ["tests/test_dw_month_b09d2_sua2.py"], ""),
     ("Lệnh SX tháng lịch — tester vòng 3 B09d2: phá cổng tact (TACT/takt-time/tact_time/택트, contact/intact/tactic, NBSP/ZWSP, raw_query không phải chuỗi, filters CONTACT)",
      ["tests/test_dw_month_b09d2_tester3.py"], ""),
+    ("Dừng máy / dừng line tháng lịch đã đóng đọc facts_daily_loss + lịch is_valid, bảo chứng K11–K15 trên kho thật (B09d3)",
+     ["tests/test_dw_month_b09d3.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
