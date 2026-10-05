@@ -314,6 +314,8 @@ Không thêm hệ thống mới cho tới khi Postgres tỏ ra không đủ. M�
 - **Dựng theo cửa sổ:** chỉ dựng lại 60 ngày gần nhất (MES còn sửa/ẩn/xoá/đóng sổ muộn); tháng cũ **đóng băng** thành phân vùng theo tháng, không đụng lại → thời gian mỗi đêm gần như không đổi dù lịch sử dài ra.
 - **Chặn nút trung tâm:** *ca, line, model, nhà máy* nối tới hàng triệu sản phẩm — coi là **thuộc tính để chấm điểm, không phải đường để đi tiếp**; mỗi bước lan có giới hạn số nhánh. Không chặn thì lan nở cấp số nhân, truy vấn treo.
 - **Đo từng khâu** trong job đêm, vượt ngưỡng thì báo.
+- *(B40x, chốt 04/10 "đủ dùng")* **Lịch làm việc (N10) và người trực (N11) không thành cạnh** — là thuộc tính line × ngày, đọc thẳng `fact_work_calendar` / `fact_line_workforce` khi chấm điểm. Đã đo nếu làm cạnh: lịch ≈ +3% cạnh (3.600 / 120.000), người trực ≈ +0,6%; xem lại theo chất lượng trả lời (job rà B56).
+- *(B11a)* **Chấm điểm nghi phạm** (`app/dw/hoi_sau.py`): nghi phạm lấy từ `facts_daily_*` (graph chỉ làm bằng chứng đường đi); nền 28 ngày liền trước cùng line × model; tỷ lệ = cộng tử / cộng mẫu rồi chia; chênh = tỷ lệ kỳ − nền; đủ mẫu khi cả kỳ và nền ≥ 30 sp và ≥ 5 ngày (thiếu vẫn in, xếp dưới); luôn kèm nhóm lịch / nhân lực. Chi tiết: `docs/kho-du-lieu-MES.md` mục 3 (B40x, B11a).
 
 **Nhịp chạy:** **hằng ngày** (Drive có backup mỗi ngày; chạy tuần thì truy vết/cảnh báo trễ tới 7 ngày). Việc nặng không cần mới từng ngày chạy **hằng tuần** (tối Chủ nhật): mức nền 12 tháng cho G12, chấm điểm lại toàn lịch sử.
 
