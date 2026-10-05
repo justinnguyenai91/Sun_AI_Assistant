@@ -529,12 +529,14 @@ try:
     check("W10 moi endpoint POST trong templates.yaml nam trong danh sach trang (/api/rest/v1 + ep) (%s)" % post_eps,
           post_eps and all(mr.post_duoc_phep("/api/rest/v1" + e) for e in post_eps))
 
-    # W11 cham diem: luot chi_ra_top khong fn nam trong mau so (khong cong vao 'dat' nhung keo diem xuong)
+    # W11 cham diem: B53a5 loai luot chi_ra_top khong fn ([chua co dap an]) khoi mau so -> luot 1/1, chuoi 1/1
     _ch = [{"id": "HX", "turns": [{"ok": True}, {"ok": False, "errors": ["[chua co dap an] x"]}], "ok": False}]
     _sc = run_eval.score_chains(_ch)
-    print("GHI CHU W11: 1 luot dat + 1 luot [chua co dap an] -> luot %s/%s, chuoi %s/%s"
-          % (_sc["turns_passed"], _sc["turns_total"], _sc["chains_passed"], _sc["chains_total"]))
-    check("W11 score_chains khong crash khi luot co '[chua co dap an]'", _sc["turns_total"] == 2)
+    print("GHI CHU W11: 1 luot dat + 1 luot [chua co dap an] -> luot %s/%s, chuoi %s/%s, chua cham %s"
+          % (_sc["turns_passed"], _sc["turns_total"], _sc["chains_passed"], _sc["chains_total"], _sc["unscored"]))
+    check("W11 luot [chua co dap an] bi loai khoi mau so",
+          _sc["turns_total"] == 1 and _sc["turns_passed"] == 1 and _sc["unscored"] == 1
+          and _sc["chains_passed"] == 1 and _sc["chains_total"] == 1)
 
     # Q requirements
     req = open(os.path.join(BACKEND, "requirements.txt"), encoding="utf-8").read().lower()

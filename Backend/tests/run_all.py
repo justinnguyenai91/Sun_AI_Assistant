@@ -399,6 +399,9 @@ UNIT = [
     # ~8 s, Python thuan (asyncpg.connect gia, ca qua gio / huy co ngu that; khong DB / Groq / MES)
     ("Hỏi sâu — đọc kho: cầu nối thread, chặn SQL lạ, line 0/2 nút, quá giờ/huỷ trả lượt (B11b1)",
      ["tests/test_hoi_sau_dw.py"], ""),
+    # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
+    ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
+    ("Eval lớp H + nạp thiếu — kiểm thử độc lập (B53a5)", ["tests/test_b53a5_tester.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

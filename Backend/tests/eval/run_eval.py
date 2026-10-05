@@ -35,6 +35,23 @@ import expected as exp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPORT_DIR = os.path.join(HERE, "reports")
+# B53a5: loi mang tien to nay = bo cham chua co dap an (vd chi_ra_top khong fn), khong phai Sun sai.
+UNSCORED_TAG = "[chua co dap an]"
+
+
+def is_unscored(r: dict) -> bool:
+    """Luot 'chua cham': SAI chi vi cac loi [chua co dap an]. Suy tu errors (khong chi doc co) de bao cao cu
+    (truoc B53a5, khong co truong unscored) va --rescore khong raw van loai dung khoi mau so."""
+    if r.get("unscored"):
+        return True
+    errs = r.get("errors") or []
+    return (not r.get("ok")) and bool(errs) and all(str(e).startswith(UNSCORED_TAG) for e in errs)
+
+
+def chain_ok(turns: list) -> bool:
+    """Chuoi dat = moi luot DA CHAM deu dat va co it nhat 1 luot da cham (toan luot chua cham -> khong 'dat')."""
+    scored = [t for t in turns if not is_unscored(t)]
+    return bool(scored) and all(t["ok"] for t in scored)
 
 _HANGUL = re.compile(r"[가-힣]")
 _VI_ONLY = re.compile(r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]")
@@ -226,11 +243,14 @@ class Checker:
         if not spec.get("fn"):
             # Khong co dap an thi khong biet Sun chi DUNG hay chi BAT KY -> khong bao gio cho DAT (tester
             # B53a3 V15): luon SAI kem ghi chu ro de bao cao khong lan voi loi that, va khong cong vao diem dat.
-            note = "[chua co dap an] chi_ra_top khong co fn — khong cham dung sai"
+            # B53a5: thong bao nhanh nay mang tien to -> luot chi co cac loi nay la "chua cham", bi loai khoi
+            # mau so. Rieng "liet ke qua max_others" KHONG tien to (dieu phoi chon b): tra lai ca bang thay vi chi
+            # ra mot la loi that cua cau tra loi, sai bat ke dap an la gi -> van tinh SAI.
+            note = UNSCORED_TAG + " chi_ra_top khong co fn — khong cham dung sai"
             hit, cands, _ = self._mentioned(factory, kind, [])
             got = [c for c in cands if hit(c)]
             if not got:
-                return [note, "khong chi ra %s nao" % kind]
+                return [note, UNSCORED_TAG + " khong chi ra %s nao" % kind]
             if len(got) > 1 + max_others:
                 return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
             return [note + "; Sun chi ra %s" % ", ".join(got)]
@@ -452,10 +472,13 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
     dt = time.time() - t0
     miss_paths = _missing_since(miss0)
     missing = bool(miss_paths) or "599" in str((resp or {}).get("error") or "")
+    unscored = exc is None and is_unscored({"ok": not errs, "errors": errs})
     return {"id": case["id"], "question": case["question"], "file": case.get("_file"),
-            "ok": not errs, "errors": errs, "seconds": round(dt, 1),
-            # chan = luot SAI va co thieu ban ghi (co the vi thieu); phu = luot van dat (vd OEE ghep them bi 599)
-            "missing": missing, "missing_blocking": missing and bool(errs), "missing_paths": miss_paths[:10],
+            "ok": not errs, "errors": errs, "seconds": round(dt, 1), "unscored": unscored,
+            # chan = luot SAI (da cham) va co thieu ban ghi (co the vi thieu); phu = luot van dat (vd OEE ghep them
+            # bi 599); luot chua cham + thieu ban ghi khong tinh chan (khong biet dung sai), van dem trong 'missing'
+            "missing": missing, "missing_blocking": missing and bool(errs) and not unscored,
+            "missing_paths": miss_paths[:10],
             "rate_limited": _is_429(exc, resp), "auth_error": _is_auth(exc),
             "entity": (resp.get("decision") or {}).get("entity"),
             "rows": len((resp.get("planner_result") or {}).get("data") or []),
@@ -510,31 +533,38 @@ def run_chain(base: str, key: str, chain: dict, timeout: float, delay: float = 0
         if delay:
             time.sleep(delay)
     return {"id": chain["id"], "topic": chain.get("topic", ""), "session_id": sid, "turns": out,
-            "ok": all(t["ok"] for t in out)}
+            "ok": chain_ok(out)}
+
+
+def _pct(a, b):
+    return round(a / b * 100, 1) if b else 0.0
 
 
 def score_chains(chain_results: list) -> dict:
-    """Diem theo luot, rieng luot 2-4 (can nho ngu canh), theo chuoi (moi luot dat), dem rieng thieu ban ghi / 429."""
-    turns = [t for c in chain_results for t in c["turns"]]
-    later = [t for c in chain_results for t in c["turns"][1:4]]
-
-    def pct(a, b):
-        return round(a / b * 100, 1) if b else 0.0
+    """Diem theo luot, rieng luot 2-4 (can nho ngu canh), theo chuoi (moi luot dat), dem rieng thieu ban ghi / 429.
+    B53a5: luot chua cham bi loai khoi CA tu lan mau (luot, luot 2-4); chuoi khong con luot da cham nao cung bi loai
+    khoi mau chuoi — de diem phan anh Sun, khong phan anh viec bo cham thieu dap an."""
+    all_turns = [t for c in chain_results for t in c["turns"]]
+    turns = [t for t in all_turns if not is_unscored(t)]
+    later = [t for c in chain_results for t in c["turns"][1:4] if not is_unscored(t)]
+    chains = [c for c in chain_results if any(not is_unscored(t) for t in c["turns"])]
 
     tp = sum(1 for t in turns if t["ok"])
     lp = sum(1 for t in later if t["ok"])
-    cp = sum(1 for c in chain_results if c["turns"] and all(t["ok"] for t in c["turns"]))
-    return {"turns_passed": tp, "turns_total": len(turns), "turn_score": pct(tp, len(turns)),
-            "later_passed": lp, "later_total": len(later), "later_score": pct(lp, len(later)),
-            "chains_passed": cp, "chains_total": len(chain_results), "chain_score": pct(cp, len(chain_results)),
-            "missing": sum(1 for t in turns if t.get("missing")),
+    cp = sum(1 for c in chains if chain_ok(c["turns"]))
+    return {"turns_passed": tp, "turns_total": len(turns), "turn_score": _pct(tp, len(turns)),
+            "later_passed": lp, "later_total": len(later), "later_score": _pct(lp, len(later)),
+            "chains_passed": cp, "chains_total": len(chains), "chain_score": _pct(cp, len(chains)),
+            "unscored": len(all_turns) - len(turns), "chains_unscored": len(chain_results) - len(chains),
+            "missing": sum(1 for t in all_turns if t.get("missing")),
             "missing_blocking": sum(1 for t in turns if t.get("missing") and not t.get("ok")),
             "missing_minor": sum(1 for t in turns if t.get("missing") and t.get("ok")),
-            "rate_limited": sum(1 for t in turns if t.get("rate_limited"))}
+            "missing_unscored": sum(1 for t in all_turns if t.get("missing") and is_unscored(t)),
+            "rate_limited": sum(1 for t in all_turns if t.get("rate_limited"))}
 
 
 def _print_result(r: dict) -> None:
-    tag = "OK  " if r["ok"] else "SAI "
+    tag = "OK  " if r["ok"] else ("CHUA" if is_unscored(r) else "SAI ")
     note = ((" [thieu ban ghi%s]" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
         + (" [429]" if r.get("rate_limited") else "")
     print("%s %-8s %-56s %4.1fs%s%s" % (tag, r["id"], r["question"][:56], r["seconds"], note,
@@ -616,9 +646,12 @@ def rescore(path: str, cases: list, chains: list) -> int:
         if o.get("raw"):                             # raw rong = goi Sun loi -> giu nguyen loi cu
             errs = score_resp(case, o["raw"])
             r.update(ok=not errs, errors=errs, question=case["question"])
-            r["missing_blocking"] = bool(r.get("missing")) and bool(errs)
         elif o.get("raw") is None:
             r["raw_missing"] = True
+        # co cu (neu co) co the sai theo bo cham moi -> tinh lai tu errors hien tai, ca khi khong co raw
+        r.pop("unscored", None)
+        r["unscored"] = is_unscored(r)
+        r["missing_blocking"] = bool(r.get("missing")) and not r["ok"] and not r["unscored"]
         return r
 
     results = [x for x in (redo(c) for c in cases) if x]
@@ -627,7 +660,7 @@ def rescore(path: str, cases: list, chains: list) -> int:
         turns = [x for x in (redo(t) for t in ch["turns"]) if x]
         if turns:
             chain_results.append({"id": ch["id"], "topic": ch.get("topic", ""), "turns": turns,
-                                  "session_id": turns[0].get("session_id"), "ok": all(t["ok"] for t in turns)})
+                                  "session_id": turns[0].get("session_id"), "ok": chain_ok(turns)})
             results.extend(turns)
     if not results:
         print("bao cao %s khong co luot nao khop bo cau hien tai" % path)
@@ -639,45 +672,61 @@ def rescore(path: str, cases: list, chains: list) -> int:
 
 
 def _report(stamp: str, base_url: str, results: list, chain_results: list) -> float:
-    passed = sum(1 for r in results if r["ok"])
-    score = passed / len(results) * 100
+    # B53a5: DIEM (va --min-score) tinh tren mau da tru luot chua cham; khong con luot da cham -> 0, khong chia 0
+    scored = [r for r in results if not is_unscored(r)]
+    unscored = len(results) - len(scored)
+    passed = sum(1 for r in scored if r["ok"])
+    score = passed / len(scored) * 100 if scored else 0.0
     tok = sum((r.get("usage") or {}).get("total_tokens") or 0 for r in results)
-    print("\nDIEM: %d/%d = %.1f%% · token: %d · thoi gian trung binh: %.1fs"
-          % (passed, len(results), score, tok, sum(r.get("seconds") or 0 for r in results) / len(results)))
+    avg = sum(r.get("seconds") or 0 for r in results) / len(results) if results else 0.0
+    print("\nDIEM: %d/%d = %.1f%% · chua cham %d · token: %d · thoi gian trung binh: %.1fs"
+          % (passed, len(scored), score, unscored, tok, avg))
     sc = score_chains(chain_results) if chain_results else None
     if sc:
-        print("HOI THOAI: luot %d/%d = %.1f%% · luot 2-4 %d/%d = %.1f%% · chuoi dat het %d/%d = %.1f%%"
+        print("HOI THOAI: luot %d/%d = %.1f%% · luot 2-4 %d/%d = %.1f%% · chuoi dat het %d/%d = %.1f%% · "
+              "chua cham %d luot, %d chuoi"
               % (sc["turns_passed"], sc["turns_total"], sc["turn_score"], sc["later_passed"], sc["later_total"],
-                 sc["later_score"], sc["chains_passed"], sc["chains_total"], sc["chain_score"]))
-        print("  luot thieu ban ghi (599/missing.log): %d (chan: sai + thieu %d · phu: van dat %d) · luot loi 429: %d"
-              % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["rate_limited"]))
+                 sc["later_score"], sc["chains_passed"], sc["chains_total"], sc["chain_score"],
+                 sc["unscored"], sc["chains_unscored"]))
+        print("  luot thieu ban ghi (599/missing.log): %d (chan: sai + thieu %d · phu: van dat %d · chua cham %d)"
+              " · luot loi 429: %d"
+              % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
+                 sc["rate_limited"]))
 
     rep = {"time": stamp, "base_url": base_url, "score": score, "passed": passed,
-           "total": len(results), "tokens": tok, "results": results}
+           "total": len(scored), "unscored": unscored, "tokens": tok, "results": results}
     if sc:
         rep["chains"] = {"summary": sc, "results": [{k: v for k, v in c.items() if k != "turns"}
                                                     for c in chain_results]}
     with open(os.path.join(REPORT_DIR, "eval_%s.json" % stamp), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     lines = ["# Ket qua eval %s" % stamp, "",
-             "**Diem: %.1f%%** (%d/%d) · token %d" % (score, passed, len(results), tok), ""]
+             "**Diem: %.1f%%** (%d/%d) · chua cham %d · token %d" % (score, passed, len(scored), unscored, tok), ""]
     if sc:
         lines += ["**Hoi thoai:** luot %.1f%% (%d/%d) · luot 2-4 %.1f%% (%d/%d) · chuoi %.1f%% (%d/%d) · "
-                  "thieu ban ghi %d (chan %d · phu %d) · 429 %d"
+                  "chua cham %d luot, %d chuoi · thieu ban ghi %d (chan %d · phu %d · chua cham %d) · 429 %d"
                   % (sc["turn_score"], sc["turns_passed"], sc["turns_total"],
                      sc["later_score"], sc["later_passed"], sc["later_total"],
                      sc["chain_score"], sc["chains_passed"], sc["chains_total"],
-                     sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["rate_limited"]), "",
+                     sc["unscored"], sc["chains_unscored"],
+                     sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
+                     sc["rate_limited"]), "",
                   "| Chuoi | Chu de | Ket qua |", "|---|---|---|"]
         for c in chain_results:
-            lines.append("| %s | %s | %s |" % (c["id"], c.get("topic", ""), "dat" if c["ok"] else "**sai**"))
+            n_un = sum(1 for t in c["turns"] if is_unscored(t))
+            if n_un == len(c["turns"]):
+                kq = "chua cham"
+            else:
+                kq = "dat" if chain_ok(c["turns"]) else "**sai**"
+            lines.append("| %s | %s | %s%s |" % (c["id"], c.get("topic", ""), kq,
+                                                 " (chua cham %d)" % n_un if n_un and kq != "chua cham" else ""))
         lines.append("")
     lines += ["| Cau | Hoi | Ket qua | Loi |", "|---|---|---|---|"]
     for r in results:
         flag = ((" (thieu ban ghi%s)" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
             + (" (429)" if r.get("rate_limited") else "")
-        lines.append("| %s | %s | %s%s | %s |" % (r["id"], r["question"][:60],
-                                                  "dat" if r["ok"] else "**sai**", flag,
+        kq = "dat" if r["ok"] else ("chua cham" if is_unscored(r) else "**sai**")
+        lines.append("| %s | %s | %s%s | %s |" % (r["id"], r["question"][:60], kq, flag,
                                                   "<br>".join(r["errors"])[:300]))
     with open(os.path.join(REPORT_DIR, "eval_%s.md" % stamp), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

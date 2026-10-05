@@ -228,8 +228,13 @@ class Handler(BaseHTTPRequestHandler):
                                   content=body_in or None, timeout=120)
                 rec = {"status": r.status_code, "body": r.text, "path": duong, "method": method,
                        "params": params, "recorded_at": datetime.utcnow().isoformat() + "Z"}
-                _save(self.factory, key, rec)
-                print("  ghi  %s %s %s (%d byte)" % (self.factory, method, duong, len(r.text)))
+                if r.status_code != 200 and os.getenv("SUN_GHI_CHI_200"):
+                    # B53a5 nap_thieu: 4xx (vd thieu featureCode / token het han) khong phai du lieu -> tra nguyen
+                    # cho ben goi nhung khong luu, de lan sau con thu lai duoc thay vi phat lai mai loi.
+                    print("  CANH BAO %s %s %s -> %d, khong luu" % (self.factory, method, duong, r.status_code))
+                else:
+                    _save(self.factory, key, rec)
+                    print("  ghi  %s %s %s (%d byte)" % (self.factory, method, duong, len(r.text)))
             except Exception as e:
                 self.send_response(599)
                 self.end_headers()

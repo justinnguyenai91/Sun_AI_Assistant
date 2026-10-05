@@ -1,0 +1,190 @@
+# -*- coding: utf-8 -*-
+"""Nap ban ghi MES con thieu tu missing.log (B53a5).
+
+Vi sao can: phat lai eval ma thieu ban ghi -> luot SAI vi moi truong, khong phai vi Sun. Thay vi chay lai ca
+eval (ton Groq) de proxy ghi bat duoc, ta doc missing.log, loc dung cac GET can, roi goi lai MOT LAN qua proxy ghi.
+
+Cach dung (tu Backend/tests/eval):
+  python nap_thieu.py [--log a/missing.log --log b/missing.log ...]        # chi liet ke, khong goi gi
+  python nap_thieu.py --ghi --log ...                                     # goi qua proxy ghi (trong container tam)
+
+Chi giu:
+  - GET duoi /api/ (POST khong co body trong missing.log -> khong tai tao duoc khoa, bao rieng; chi thu duoc khi
+    Sun goi lai o lan phat lai/ghi sau).
+  - factoryPks la pk HIEN HANH (FAC01-6 / DJVN1-13); DJVN1-6 la cua anh cu, Sun khong con gui.
+  - duong dan qua duoc duong_an_toan / trong_api cua proxy (khong "..", ";", ky tu ma hoa).
+  - chua co ban ghi khop _key trong thu muc snapshots.
+
+--ghi: Authorization lay qua app.adapters.mes_token.bearer tu env cua container (EXTERNAL_API_TOKEN), KHONG in
+token. Tran SUN_MES_GHI_TOI_DA (mac dinh 20, cung luat voi proxy). Status != 200 -> in canh bao; proxy chay voi
+SUN_GHI_CHI_200=1 de khong luu phan hoi do (thieu featureCode -> 4xx khong phai du lieu).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from urllib.parse import parse_qsl
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import mes_recorder as rec  # noqa: E402
+
+PK_HIEN_HANH = {"TMS": "FAC01-6", "DJVN": "DJVN1-13"}
+PROXY_MAC_DINH = {"TMS": "http://172.17.0.1:8093", "DJVN": "http://172.17.0.1:8094"}
+# NBSP / BOM / zero-width hay dinh khi chep log qua clipboard -> coi nhu khoang trang
+_VO_HINH = " ﻿​"
+
+
+def _lam_sach(ln: str) -> str:
+    for c in _VO_HINH:
+        ln = ln.replace(c, " ")
+    return " ".join(ln.split())
+
+
+def phan_tich(ln: str):
+    """(factory, method, path, query) hoac None neu dong khong dung dang 'FACTORY METHOD /duong?query'."""
+    ln = _lam_sach(ln)
+    if not ln:
+        return None
+    parts = ln.split(" ", 2)
+    if len(parts) != 3 or parts[0] not in PK_HIEN_HANH:
+        return None
+    factory, method, url = parts
+    path, _, query = url.partition("?")
+    return factory, method.upper(), path, query
+
+
+def _co_ban_ghi(snap_dir: str, factory: str, key: str) -> bool:
+    return os.path.exists(os.path.join(snap_dir, factory, key + ".json.gz"))
+
+
+def loc(lines, snap_dir: str) -> dict:
+    """Phan loai cac dong missing.log. Tra dict: can (list GET can nap, da khu trung), post, da_co, bo (ly do)."""
+    out = {"can": [], "post": [], "da_co": 0, "bo": {}}
+    seen = set()
+
+    def bo(ly_do):
+        out["bo"][ly_do] = out["bo"].get(ly_do, 0) + 1
+
+    for raw in lines:
+        p = phan_tich(raw)
+        if p is None:
+            bo("dong rong / sai dang")
+            continue
+        factory, method, path, query = p
+        if not path.startswith("/api/"):
+            bo("ngoai /api/")
+            continue
+        duong = rec.duong_an_toan(path)
+        if duong is None or not rec.trong_api(duong):
+            bo("duong xau (.. ; ma hoa)")
+            continue
+        if method not in ("GET", "POST"):
+            bo("method khac")
+            continue
+        params = parse_qsl(query, keep_blank_values=True)
+        # productionOrder dung factoryPk (so it), cac endpoint khac factoryPks -> xet ca hai
+        pks = [v for k, v in params if k in ("factoryPks", "factoryPk")]
+        # POST search-v2 cua TMS khong mang pk -> van bao (rieng); co pk thi phai la pk hien hanh
+        if (not pks and method == "GET") or any(v != PK_HIEN_HANH[factory] for v in pks):
+            bo("pk khong hien hanh")
+            continue
+        key = rec._key(factory, duong, params, method, b"")
+        if (method, key) in seen:
+            continue
+        seen.add((method, key))
+        item = {"factory": factory, "method": method, "path": duong, "query": query, "key": key}
+        if method == "POST":
+            # Khoa POST gom sha1(body); body khong co trong log -> khong biet ban ghi da co hay chua
+            out["post"].append(item)
+            continue
+        if _co_ban_ghi(snap_dir, factory, key):
+            out["da_co"] += 1
+            continue
+        out["can"].append(item)
+    return out
+
+
+def doc_log(paths) -> list:
+    lines = []
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                lines.extend(f.read().splitlines())
+        except OSError as e:
+            print("canh bao: khong doc duoc %s (%s)" % (p, e.__class__.__name__))
+    return lines
+
+
+def _auth_header() -> str:
+    # Import muon: che do liet ke / test khong can app; trong container tam app nam o thu muc lam viec.
+    sys.path.insert(0, os.getcwd())
+    from app.adapters import mes_token
+    return mes_token.bearer(os.getenv("EXTERNAL_API_TOKEN"), os.getenv("MES_API_TOKEN"))
+
+
+def ghi(items: list, proxy: dict, tran: int, auth: str, get=None) -> dict:
+    """Goi tung GET qua proxy ghi (proxy goi MES that + luu). Khong in header; chi in status + duong."""
+    if get is None:
+        import httpx
+        get = httpx.get
+    headers = {"Authorization": auth, "Accept": "application/json"}
+    fc = (os.getenv("EXTERNAL_API_FEATURE_CODE") or "").strip()
+    if fc:
+        headers.update({"Feature-Code": fc, "FeatureCode": fc, "X-Feature-Code": fc})
+    kq = {"ghi": 0, "canh_bao": 0, "bo_qua_tran": 0}
+    for it in items:
+        if kq["ghi"] + kq["canh_bao"] >= tran:
+            kq["bo_qua_tran"] += 1
+            continue
+        url = proxy[it["factory"]] + it["path"] + ("?" + it["query"] if it["query"] else "")
+        try:
+            r = get(url, headers=headers, timeout=180)
+            st = r.status_code
+        except Exception as e:                      # chi in ten loi: thong diep httpx khong chua header
+            st = "loi %s" % e.__class__.__name__
+        if st == 200:
+            kq["ghi"] += 1
+            print("  ghi  %s %s (200)" % (it["factory"], it["path"]))
+        else:
+            kq["canh_bao"] += 1
+            print("  CANH BAO %s %s -> %s, khong luu" % (it["factory"], it["path"], st))
+    return kq
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--log", action="append", default=None, help="missing.log (lap lai duoc)")
+    ap.add_argument("--snap-dir", default=rec.SNAP_DIR)
+    ap.add_argument("--ghi", action="store_true", help="goi MES that qua proxy ghi (ton luot MES)")
+    ap.add_argument("--proxy-tms", default=PROXY_MAC_DINH["TMS"])
+    ap.add_argument("--proxy-djvn", default=PROXY_MAC_DINH["DJVN"])
+    args = ap.parse_args(argv)
+    logs = args.log or [os.path.join(args.snap_dir, "missing.log")]
+
+    kq = loc(doc_log(logs), args.snap_dir)
+    print("GET can nap: %d · POST (bo, khong co body): %d · da co ban ghi: %d · bo: %s"
+          % (len(kq["can"]), len(kq["post"]), kq["da_co"],
+             ", ".join("%s %d" % kv for kv in sorted(kq["bo"].items())) or "0"))
+    for it in kq["can"]:
+        print("  GET  %s %s?%s" % (it["factory"], it["path"], it["query"]))
+    for it in kq["post"]:
+        print("  POST %s %s?%s (chi thu duoc khi Sun goi lai)" % (it["factory"], it["path"], it["query"]))
+    if not args.ghi:
+        return 0
+
+    tran = rec._doc_tran(os.getenv("SUN_MES_GHI_TOI_DA"))
+    auth = _auth_header()
+    if auth.strip() == "Bearer":
+        print("DUNG: khong co token MES trong env (EXTERNAL_API_TOKEN) — khong goi gi")
+        return 2
+    r = ghi(kq["can"], {"TMS": args.proxy_tms, "DJVN": args.proxy_djvn}, tran, auth)
+    print("KET QUA --ghi: ghi %d · canh bao %d · bo qua vi tran %d (tran %d)"
+          % (r["ghi"], r["canh_bao"], r["bo_qua_tran"], tran))
+    return 0 if not r["canh_bao"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -54,9 +54,25 @@ python run_eval.py --cases cases_hoithoai.yaml --only H03                  # mot
 - "Thieu ban ghi" chi tinh dong `/api/...` ghi them vao `missing.log` trong luc luot chay (bo may quet goi cong
   proxy), tach **chan** (luot sai + co thieu) voi **phu** (luot van dat, vd OEE ghep them bi 599).
 - Luot "line / may nao ...nhat?": `chi_ra_top` (dap an tinh tu snapshot, nhan ma HOAC ten tu `expected.names`,
-  SAI khi liet ke qua `max_others` doi tuong khac). Khong co `fn` (vd H11.2, H12.2) -> luon SAI, loi dau la
-  `[chua co dap an] ...` (khong biet Sun chi dung hay chi bat ky; khong cong vao diem dat). `numbers` voi `top: 1` cung kiem nhu vay. `numbers` cong
-  cac dong trung khoa (bang may x thang). `so_trong_tra_loi`: so dap an phai co trong loi van hoac bang.
+  SAI khi liet ke qua `max_others` doi tuong khac). Khong co `fn` (vd H11.2, H12.2) -> moi loi cua nhanh nay
+  mang tien to `[chua co dap an]` (khong biet Sun chi dung hay chi bat ky). `numbers` voi `top: 1` cung kiem nhu
+  vay. `numbers` cong cac dong trung khoa (bang may x thang). `so_trong_tra_loi`: so dap an phai co trong loi van
+  hoac bang.
+- **Luat "chua cham" (B53a5):** luot ma MOI loi deu bat dau bang `[chua co dap an]` = chua cham (co `unscored`
+  trong json, cot Ket qua ghi "chua cham"). Luot nay bi loai khoi CA tu lan mau: DIEM, luot, luot 2-4, chuoi, va
+  `--min-score` tinh tren mau da tru. Luot co them loi that (vd so lech, min_rows) van tinh SAI. Chuoi "dat" khi
+  moi luot da cham deu dat va co it nhat 1 luot da cham; chuoi toan luot chua cham ra khoi mau chuoi. Dong tong,
+  bang chuoi va bang cau deu in "chua cham N". Luot chua cham + thieu ban ghi khong tinh "chan" (dem rieng).
+  `--rescore` bao cao cu (ke ca khong co `raw`) suy lai co tu cot loi.
+- **Nap ban ghi thieu (`nap_thieu.py`, B53a5):** doc mot hay nhieu `missing.log` (`--log`, lap lai duoc), khu
+  trung, chi giu GET duoi `/api/` co `factoryPks`/`factoryPk` hien hanh (FAC01-6, DJVN1-13), bo duong co `..`/`;`/
+  ky tu ma hoa, bo dong da co ban ghi khop `_key`. POST chi liet ke rieng (log khong co body -> khong tao lai khoa;
+  chi thu duoc khi Sun goi lai). Mac dinh chi liet ke, khong goi gi. `--ghi`: goi tung GET qua proxy ghi
+  (`--proxy-tms/--proxy-djvn`, mac dinh 172.17.0.1:8093/8094), Authorization lay qua `mes_token.bearer` tu env
+  cua container (khong in token), tran `SUN_MES_GHI_TOI_DA` (mac dinh 20). Proxy chay voi `SUN_GHI_CHI_200=1` de
+  khong luu phan hoi khac 200 (thieu featureCode -> 4xx); khong dat co thi proxy luu ca 4xx nhu truoc.
+  Chay `--ghi` trong container tam tu anh prod (co env MES), mount `tests/eval` chi-doc, vd:
+  `docker exec -w /app sun_test_x python /eval/nap_thieu.py --ghi --log /eval/snapshots/missing.log`.
 - Bao cao json luu `raw` (phan hoi Sun) tung luot -> `--rescore reports/eval_<ngay_gio>.json` cham lai offline
   khi sua bo cham, khong goi Sun / Groq.
 - Bo hien co 14 chuoi. H11 (loi), H12 (OEE), H14 (DJVN dung may T7) bo o B53a vong 1 vi thieu ban ghi, **B53a3
