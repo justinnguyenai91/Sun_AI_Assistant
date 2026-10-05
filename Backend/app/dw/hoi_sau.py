@@ -248,16 +248,22 @@ def sql_lich():
 
 
 def sql_model_nut():
-    """$1 factory, $2 model_code -> id nut material cua model (toi da MODEL_NUT_TOI_DA, id nho truoc)."""
+    """$1 factory, $2 model_code -> id nut material cua model (toi da MODEL_NUT_TOI_DA, id nho truoc, bo DELETED).
+    Bo DELETED vi sun_core 05/10: ca 1.576 nut material DELETED co 0 canh, va DJVN1 114 ma co 3 id nho nhat deu
+    DELETED trong khi ban song nam sau -> walk chi xuat phat tu nut chet, mat het bang chung model."""
     return ("SELECT n.node_id FROM {v}.kg_node n WHERE n.factory = $1::text AND n.node_type = 'material' "
-            "AND n.code = $2::text ORDER BY n.node_id LIMIT {k}").format(v=V, k=int(MODEL_NUT_TOI_DA))
+            "AND n.code = $2::text AND n.state IS DISTINCT FROM 'DELETED' "
+            "ORDER BY n.node_id LIMIT {k}").format(v=V, k=int(MODEL_NUT_TOI_DA))
 
 
 def sql_line_nut():
     """$1 factory, $2 line_code -> id nut line trong kg_node (id nho truoc, toi da LINE_NUT_TOI_DA). Nguoi goi phai
-    nhan dung 1 id: 0 hoac >= 2 la loi kem danh sach (khong doan line)."""
+    nhan dung 1 id: 0 hoac >= 2 la loi kem danh sach (khong doan line).
+    Bo DELETED (ca-bien muc 4): sun_core 05/10 ca 13 nut line DELETED co 0 dong facts, ma DJVN1 FC01 co 45 DELETED +
+    50 RUNNING -> khong loc thi moi cau hoi sau FC01 bi tu choi. GIU HIDDEN: FAC01 13/19 line HIDDEN van co facts."""
     return ("SELECT n.node_id FROM {v}.kg_node n WHERE n.factory = $1::text AND n.node_type = 'line' "
-            "AND n.code = $2::text ORDER BY n.node_id LIMIT {k}").format(v=V, k=int(LINE_NUT_TOI_DA))
+            "AND n.code = $2::text AND n.state IS DISTINCT FROM 'DELETED' "
+            "ORDER BY n.node_id LIMIT {k}").format(v=V, k=int(LINE_NUT_TOI_DA))
 
 
 def _hang_loai(cot):

@@ -667,7 +667,22 @@ def b11b1_dw(ip):
     lr.psql("INSERT INTO core.kg_node VALUES ('FAC01', 'to_chuc', 'line', 10, 'L10', 'Line 10', 'RUNNING'), "
             "('DJVN1', 'to_chuc', 'line', 10, 'L10', 'Line 10', 'RUNNING'), "
             "('FAC01', 'to_chuc', 'line', 60, 'LDUP', 'a', 'RUNNING'), "
-            "('FAC01', 'to_chuc', 'line', 61, 'LDUP', 'b', 'DELETED')", "sun_dw")
+            "('FAC01', 'to_chuc', 'line', 61, 'LDUP', 'b', 'DELETED'), "
+            # hai ban song trung ma (RUNNING + HIDDEN) + mot ban DELETED -> van loi, danh sach chi ban song
+            "('FAC01', 'to_chuc', 'line', 62, 'LSONG', 'a', 'RUNNING'), "
+            "('FAC01', 'to_chuc', 'line', 63, 'LSONG', 'b', 'HIDDEN'), "
+            "('FAC01', 'to_chuc', 'line', 64, 'LSONG', 'c', 'DELETED'), "
+            # FAC01 13/19 line HIDDEN co facts -> HIDDEN / NULL phai giu
+            "('FAC01', 'to_chuc', 'line', 65, 'LHID', 'a', 'HIDDEN'), "
+            "('FAC01', 'to_chuc', 'line', 66, 'LNUL', 'a', NULL), "
+            # chi con ban DELETED -> 0 nut (khong lay nut chet)
+            "('FAC01', 'to_chuc', 'line', 67, 'LCHET', 'a', 'DELETED'), "
+            # DJVN1 114 ma model: 3 id nho nhat DELETED, ban song nam sau -> walk phai xuat phat tu ban song
+            "('FAC01', 'danh_muc', 'material', 410, 'MDEL', 'a', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 411, 'MDEL', 'b', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 412, 'MDEL', 'c', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 413, 'MDEL', 'd', 'RUNNING'), "
+            "('FAC01', 'danh_muc', 'material', 414, 'MDEL', 'e', NULL)", "sun_dw")
     keys = ("DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
     saved = {k: os.environ.get(k) for k in keys}
     os.environ.update({"DW_READ_DSN": "postgresql://t_reader@%s:5432/sun_dw" % ip,
@@ -699,8 +714,30 @@ def b11b1_dw(ip):
         e0 = goi("FAC01", "loi", "KHONG_CO", None, KY0, KY1)
         e2 = goi("FAC01", "loi", "LDUP", None, KY0, KY1)
         check("line 0 nut -> DwLineKhongRo []: %r" % (e0,), isinstance(e0, dw_reader.DwLineKhongRo) and e0.ids == [])
-        check("line 2 nut -> DwLineKhongRo [60, 61]: %r" % (e2,),
-              isinstance(e2, dw_reader.DwLineKhongRo) and e2.ids == [60, 61])
+        # B11b1 vong sua 1: DJVN1 FC01 = 45 DELETED + 50 RUNNING -> phai ra ban RUNNING, khong tu choi
+        check("line RUNNING + DELETED -> dung ban RUNNING 60: %r" % (e2 if not isinstance(e2, dict) else "",),
+              isinstance(e2, dict) and e2["line_id"] == 60 and e2["line_code"] == "LDUP")
+        es = goi("FAC01", "loi", "LSONG", None, KY0, KY1)
+        check("hai ban song trung ma -> DwLineKhongRo [62, 63] (khong kem DELETED 64): %r" % (es,),
+              isinstance(es, dw_reader.DwLineKhongRo) and es.ids == [62, 63])
+        for ma, i in (("LHID", 65), ("LNUL", 66)):
+            eh = goi("FAC01", "loi", ma, None, KY0, KY1)
+            check("line %s (HIDDEN / NULL) giu -> id %d: %r" % (ma, i, eh if not isinstance(eh, dict) else ""),
+                  isinstance(eh, dict) and eh["line_id"] == i)
+        ec = goi("FAC01", "loi", "LCHET", None, KY0, KY1)
+        check("line chi co ban DELETED -> DwLineKhongRo []: %r" % (ec,),
+              isinstance(ec, dw_reader.DwLineKhongRo) and ec.ids == [])
+        em = goi("FAC01", "loi", "L10", "MDEL", KY0, KY1)
+        check("model 3 id nho nhat DELETED -> nut dau walk la ban song 413, 414: %r"
+              % (em["walk"]["nut_dau"] if isinstance(em, dict) else em,),
+              isinstance(em, dict) and em["walk"]["nut_dau"] == ["line:10", "material:413", "material:414"])
+        # doi chung: bo dieu kien DELETED thi chinh du lieu nay bat duoc (ca tren khong xanh vo dieu kien)
+        bo = " AND n.state IS DISTINCT FROM 'DELETED'"
+        check("doi chung: cau line / model co dieu kien DELETED",
+              bo in hs.sql_line_nut() and bo in hs.sql_model_nut())
+        check("doi chung: bo DELETED -> LDUP ra [60, 61], MDEL ra [410, 411, 412]",
+              [int(r[0]) for r in run(hs.sql_line_nut().replace(bo, ""), ["FAC01", "LDUP"])] == [60, 61]
+              and [int(r[0]) for r in run(hs.sql_model_nut().replace(bo, ""), ["FAC01", "MDEL"])] == [410, 411, 412])
         check("dw_reader.hoi_sau that: tra du luot", dw_reader._sem[1]._value == dw_reader.DW_MAX_CONCURRENT)
     finally:
         dw_reader._sem = None
