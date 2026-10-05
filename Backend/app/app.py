@@ -1986,6 +1986,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     logger.info("[CanhBaoDuLieu] %s", " | ".join(_dn))
             except Exception as e:
                 logger.warning("Canh bao du lieu that bai: %s", e)
+            # B54a1: chep nguon so lieu ra day vi contextvar chi con song trong endpoint; middleware build_blocks
+            # chay sau, doc tu response_content["data_source"] chu khong doc contextvar.
+            try:
+                from app.adapters import data_notes
+                _snap_src = data_notes.snapshot()
+                response_content["data_source"] = {
+                    "origins": _snap_src.get("origins") or [],
+                    "snapshot_date": _snap_src.get("snapshot_date") or None,
+                    "oldest_fetch": _snap_src.get("oldest_fetch"),
+                    "truncated": _snap_src.get("truncated") or [],
+                }
+            except Exception as e:
+                logger.warning("Ghi nguon du lieu that bai: %s", e)
 
         # Surface the rewrite so the UI/debug can show how the follow-up was understood
         if effective_input != user_input:

@@ -24,7 +24,26 @@ _TZ = timezone(timedelta(hours=7))
 
 def begin() -> None:
     """Goi o dau moi cau hoi."""
-    _state.set({"truncated": [], "oldest_fetch": None, "notes": []})
+    _state.set({"truncated": [], "oldest_fetch": None, "notes": [], "origins": [], "snapshot_date": None})
+
+
+# B54a1: nguon so lieu cua cau tra loi, de block source noi ro "kho ban sao ngay nao" hay "API luc may gio".
+ORIGIN_KHO = "kho"
+ORIGIN_API = "mes_api"
+
+
+def mark_origin(origin: str, snapshot: Optional[str] = None) -> None:
+    """Ghi nguon da doc. Sua list tai cho (khong set dict moi) de task con trong asyncio.gather van ghi ve request.
+    snapshot: ngay ban sao kho ("dd/mm"); rong / khong doc duoc -> giu None, khong bia ngay."""
+    st = _state.get()
+    if st is None or origin not in (ORIGIN_KHO, ORIGIN_API):
+        return
+    origins = st.setdefault("origins", [])
+    if origin not in origins:
+        origins.append(origin)
+    snap = snapshot.strip() if isinstance(snapshot, str) else ""
+    if origin == ORIGIN_KHO and snap and not st.get("snapshot_date"):
+        st["snapshot_date"] = snap
 
 
 def mark_note(vi: str, en: str) -> None:
@@ -74,7 +93,8 @@ def mark_fetch(fetched_at: float) -> None:
 def snapshot() -> Dict[str, Any]:
     st = _state.get() or {}
     return {"truncated": list(st.get("truncated") or []), "oldest_fetch": st.get("oldest_fetch"),
-            "notes": list(st.get("notes") or [])}
+            "notes": list(st.get("notes") or []), "origins": list(st.get("origins") or []),
+            "snapshot_date": st.get("snapshot_date") or None}
 
 
 def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None) -> List[str]:

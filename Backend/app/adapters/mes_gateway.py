@@ -107,6 +107,8 @@ _STAMP = "\x00T"  # dau dong: gio MES tra du lieu (epoch), de bao "du lieu lay l
 
 def _unstamp(raw: str) -> str:
     """Tach gio lay du lieu khoi noi dung cache va ghi vao data_notes."""
+    # Cache trung van la so MES (gio lay cu): nguon van la mes_api, ca ban ghi cu chua co gio
+    data_notes.mark_origin(data_notes.ORIGIN_API)
     if raw.startswith(_STAMP):
         head, _, body = raw.partition("\n")
         try:
@@ -182,6 +184,9 @@ async def request(
                             r = await client.get(url, params=params, headers=headers)
                 resp = CachedResponse(r.status_code, r.text)
                 data_notes.mark_fetch(time.time())
+                # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
+                if cacheable:
+                    data_notes.mark_origin(data_notes.ORIGIN_API)
                 if use_cache and r.status_code == 200:
                     await _cache_set(key, r.text, _ttl_for(params))
                 return resp

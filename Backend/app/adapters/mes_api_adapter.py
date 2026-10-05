@@ -1065,6 +1065,7 @@ class ApiDataAdapter:
         # Co danh dau nguon: _enrich_defect_with_line_info khong duoc chay tren so kho
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         data_notes.mark_note(
             "Lỗi thành phẩm từ %s đến %s (ngày lịch, các tháng đã đóng), chỉ lỗi nhập tay (MANUAL) như màn hình MES. "
@@ -1160,6 +1161,7 @@ class ApiDataAdapter:
             return None
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         data_notes.mark_note(
             "Lệnh sản xuất có ngày kế hoạch từ %s đến %s (ngày lịch, các tháng đã đóng), mọi trạng thái. "

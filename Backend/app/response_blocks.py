@@ -372,6 +372,143 @@ def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, A
         out.append(b)
     return out
 
+# ---- B54a1: block source chuan (nguon, ngay ban sao / gio lay, pham vi, cach tinh, do phu) ----
+# Chi cac khoa bo loc pham vi nay duoc chep ra block; token / userId / khoa la khong bao gio lot ra ngoai.
+_SCOPE_KEYS = ("lineCode", "lineCodes", "lineName", "modelCode", "modelCodes",
+               "processCode", "processCodes", "processTypes")
+_SCOPE_MAX_LEN = 100     # ma line/model that ngan; chuoi dai bat thuong la rac -> cat
+_SCOPE_MAX_ITEMS = 50
+_ONTOLOGY_METRICS: Optional[Dict[str, Any]] = None
+
+
+def _clean_scope_str(v: Any) -> Optional[str]:
+    import unicodedata
+    if isinstance(v, bool) or not isinstance(v, (str, int)):
+        return None
+    out = []
+    for ch in str(v):
+        cat = unicodedata.category(ch)
+        # dieu khien / vo hinh (ZWSP) / surrogate le (lam vo ma hoa UTF-8 cua JSONResponse) -> bo
+        if cat in ("Cc", "Cf", "Cs"):
+            continue
+        out.append(" " if cat.startswith("Z") else ch)   # NBSP va khoang trang la -> dau cach thuong
+    s = " ".join("".join(out).split())
+    return s[:_SCOPE_MAX_LEN] or None
+
+
+def _source_scope(filters: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    scope: Dict[str, Any] = {}
+    for k in _SCOPE_KEYS:
+        v = filters.get(k)
+        if isinstance(v, (list, tuple)):
+            items = [c for c in (_clean_scope_str(x) for x in list(v)[:_SCOPE_MAX_ITEMS]) if c]
+            if items:
+                scope[k] = items
+        else:
+            c = _clean_scope_str(v)
+            if c:
+                scope[k] = c
+    return scope or None
+
+
+def _safe_int(v: Any) -> Optional[int]:
+    """So trang / so dong hong (NaN, chuoi la) -> None, khong bao gio thanh 0."""
+    import math
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v >= 0 else None
+    if isinstance(v, float):
+        return int(v) if math.isfinite(v) and v >= 0 and v == int(v) else None
+    if isinstance(v, str) and v.strip().isdigit():
+        return int(v.strip())
+    return None
+
+
+def _ontology_metrics() -> Dict[str, Any]:
+    """Doc metrics cua ontology.yaml MOT lan. Loi doc -> {} (block khong co method, khong bia cong thuc)."""
+    global _ONTOLOGY_METRICS
+    if _ONTOLOGY_METRICS is None:
+        try:
+            import yaml
+            path = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
+            with open(path, "r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+            m = doc.get("metrics")
+            _ONTOLOGY_METRICS = m if isinstance(m, dict) else {}
+        except Exception:
+            _ONTOLOGY_METRICS = {}
+    return _ONTOLOGY_METRICS
+
+
+def _method_for(metrics: Any) -> Optional[List[Dict[str, Any]]]:
+    """Cong thuc cua metric lay NGUYEN VAN tu ontology.yaml (khoa chuan, hoac khop dung mot synonym sau khi doi
+    '_' thanh dau cach — vd defect_rate -> "defect rate" cua defect_percent). Khong co -> None, khong bao gio de
+    LLM tu viet cong thuc."""
+    if isinstance(metrics, str):
+        metrics = [metrics]
+    if not isinstance(metrics, (list, tuple)):
+        return None
+    cfg = _ontology_metrics()
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for m in metrics:
+        if not isinstance(m, str) or not m.strip():
+            continue
+        key = m.strip()
+        d = cfg.get(key)
+        if not isinstance(d, dict):
+            want = key.lower().replace("_", " ")
+            d = next((v for v in cfg.values() if isinstance(v, dict)
+                      and any(isinstance(s, str) and s.strip().lower() == want for s in (v.get("synonyms") or []))),
+                     None)
+        f = d.get("formula") if isinstance(d, dict) else None
+        if not isinstance(f, str) or not f.strip() or key in seen:
+            continue
+        seen.add(key)
+        out.append({"metric": key, "formula": f.strip(),
+                    "unit": d.get("unit") if isinstance(d.get("unit"), str) else None})
+    return out or None
+
+
+def _fetched_at_vn(ts: Any) -> Optional[str]:
+    import math
+    from datetime import datetime, timedelta, timezone
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not math.isfinite(ts) or ts <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(ts, timezone(timedelta(hours=7))).isoformat(timespec="seconds")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _source_block(resp: Dict[str, Any], decision: Dict[str, Any], filters: Dict[str, Any], entity: str,
+                  rows: List[dict]) -> Dict[str, Any]:
+    ds = resp.get("data_source") if isinstance(resp.get("data_source"), dict) else {}
+    origins = [o for o in (ds.get("origins") or []) if o in ("kho", "mes_api")] \
+        if isinstance(ds.get("origins"), (list, tuple)) else []
+    origin = "+".join(o for o in ("kho", "mes_api") if o in origins) or None
+    snap = ds.get("snapshot_date")
+    snap = snap.strip() if isinstance(snap, str) and snap.strip() and "kho" in origins else None
+    truncated = [t for t in (ds.get("truncated") or []) if isinstance(t, dict)] \
+        if isinstance(ds.get("truncated"), (list, tuple)) else []
+    coverage: Dict[str, Any] = {"row_count": len(rows), "complete": not truncated}
+    if truncated:
+        coverage["pages_read"] = _safe_int(truncated[0].get("pages"))
+        coverage["total_pages"] = _safe_int(truncated[0].get("total_pages"))
+    ep = resp.get("execution_plan") if isinstance(resp.get("execution_plan"), dict) else {}
+    metrics = decision.get("metrics") or ep.get("metrics")
+    return {"type": "source", "entity": entity or None,
+            "factory": filters.get("factoryCode"),
+            "period": {"from": filters.get("from"), "to": filters.get("to")},
+            "row_count": len(rows),
+            "origin": origin,
+            "snapshot_date": snap,
+            "fetched_at": _fetched_at_vn(ds.get("oldest_fetch")) if "mes_api" in origins else None,
+            "scope": _source_scope(filters),
+            "method": _method_for(metrics),
+            "coverage": coverage}
+
 
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None) -> List[Dict[str, Any]]:
     blocks: List[Dict[str, Any]] = []
@@ -486,10 +623,7 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
     # 7) Nguon du lieu (minh bach: so lieu lay tu dau, ky nao)
     filters = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
     if rows and (filters.get("factoryCode") or filters.get("from")):
-        blocks.append({"type": "source", "entity": entity or None,
-                       "factory": filters.get("factoryCode"),
-                       "period": {"from": filters.get("from"), "to": filters.get("to")},
-                       "row_count": len(rows)})
+        blocks.append(_source_block(resp, decision, filters, entity, rows))
 
     # 8) Mo man hinh tuong ung tren MES (ca khi khong co dong nao — de nguoi dung tu kiem tra)
     if decision.get("mode") not in ("chat", "ui"):
