@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import os
+import math
 import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List
@@ -1556,6 +1557,19 @@ class Planner:
 
         group_by = _normalize_group_by(group_by)
 
+        def _dw_po_count(row):
+            """B09d2: so lenh cua dong gop tu kho (poCount); None = dong API (moi dong mot lenh, tinh nhu cu)."""
+            v = row.get("poCount") if isinstance(row, dict) else None
+            if v is None or isinstance(v, bool):
+                return None
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                return None
+            if not math.isfinite(n):
+                return None
+            return int(n) if n.is_integer() else n
+
         # Keep backwards-compatible line-only aggregation
         if group_by == "line" or group_by == ["line"]:
             # Aggregate numeric metrics by line id/name
@@ -1619,6 +1633,8 @@ class Planner:
                         "totalPlanQty": 0.0,
                         "totalDefectQty": 0.0,
                         "sumTactTime": 0.0,
+                        # B09d2: so lenh co dong gop vao tact; dong API = moi lenh (nhu cu), dong kho = 0
+                        "__tactCount": 0,
                         "totalActualQty": 0.0,
                         "prodStatusSet": set(),
                         "processTypeSet": set(),
@@ -1628,10 +1644,22 @@ class Planner:
                 item = agg[key]
 
                 order_key = _extract_order_key(row)
-                if order_key is not None:
+                po_count = _dw_po_count(row)
+                if po_count is not None:
+                    # B09d2: dong gop cua kho = nhieu lenh -> cong po_count, khong co tact. Khong co khoa lenh nen
+                    # khong khu trung (moi dong la mot nhom ngay x line x model rieng).
+                    item["orderCount"] += po_count
+                    for fld, col in (("totalPlanQty", "planQty"), ("totalDefectQty", "defectQty"),
+                                     ("totalActualQty", "actualQty")):
+                        try:
+                            item[fld] += float(row.get(col) or 0)
+                        except Exception:
+                            pass
+                elif order_key is not None:
                     if order_key not in item["__seenOrders"]:
                         item["__seenOrders"].add(order_key)
                         item["orderCount"] += 1
+                        item["__tactCount"] += 1
                         try:
                             item["totalPlanQty"] += float(row.get("planQty") or 0)
                         except Exception:
@@ -1650,6 +1678,7 @@ class Planner:
                             pass
                 else:
                     item["orderCount"] += 1
+                    item["__tactCount"] += 1
                     try:
                         item["totalPlanQty"] += float(row.get("planQty") or 0)
                     except Exception:
@@ -1731,7 +1760,8 @@ class Planner:
                 return code
 
             for k, v in agg.items():
-                avg_tact = v["sumTactTime"] / v["orderCount"] if v["orderCount"] else None
+                # Chi API thi __tactCount == orderCount -> so giu nguyen; chi kho -> None ("khong co"), khong ra 0
+                avg_tact = v["sumTactTime"] / v["__tactCount"] if v["__tactCount"] else None
                 # Lấy label cho productionStatusCodes từ từng row trong data
                 prod_status_labels = []
                 process_type_labels = []
@@ -2082,10 +2112,17 @@ class Planner:
                         "totalActualQty": 0.0,
                         "totalDefectQty": 0.0,
                         "sumTactTime": 0.0,
+                        "__tactCount": 0,
                     }
 
                 item = agg[key]
-                item["__orderCount"] += 1
+                po_count = _dw_po_count(row)
+                if po_count is not None:
+                    # B09d2: dong gop cua kho -> cong po_count, khong co tact (khong cong 0 vao trung binh)
+                    item["__orderCount"] += po_count
+                else:
+                    item["__orderCount"] += 1
+                    item["__tactCount"] += 1
                 try:
                     item["totalPlanQty"] += float(row.get("planQty") or 0)
                 except Exception:
@@ -2098,17 +2135,20 @@ class Planner:
                     item["totalDefectQty"] += float(row.get("defectQty") or 0)
                 except Exception:
                     pass
-                try:
-                    item["sumTactTime"] += float(row.get("tactTime") or 0)
-                except Exception:
-                    pass
+                if po_count is None:
+                    try:
+                        item["sumTactTime"] += float(row.get("tactTime") or 0)
+                    except Exception:
+                        pass
 
             result = []
             for _, v in agg.items():
-                cnt = v.get("__orderCount") or 0
+                # Chi API thi __tactCount == so dong nhu cu; chi kho -> None ("khong co"), khong ra 0
+                cnt = v.get("__tactCount") or 0
                 avg_tact = v["sumTactTime"] / cnt if cnt else None
                 v.pop("sumTactTime", None)
                 v.pop("__orderCount", None)
+                v.pop("__tactCount", None)
                 v["avgTactTime"] = avg_tact
                 result.append(v)
 

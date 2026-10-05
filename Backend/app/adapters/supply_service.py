@@ -587,13 +587,8 @@ class SupplyService:
         # Kiem token (~7 s khi cache nguoi) va doc kho chay SONG SONG: tong thoi gian ~ max(hai viec), khong cong
         # don. So kho chi duoc tra khi lan kiem xong va dat; kiem bi tu choi / loi -> bo ket qua kho du da doc xong.
         chk = asyncio.ensure_future(self._token_ok(factory, token, month))
-        # Khong truyen read/period khi mac dinh: ban gia _read_dw(code, month) trong test cu van dung duoc
-        if period is not None:
-            rd = asyncio.ensure_future(self._read_dw(code, month, read, period))
-        elif read is not None:
-            rd = asyncio.ensure_future(self._read_dw(code, month, read))
-        else:
-            rd = asyncio.ensure_future(self._read_dw(code, month))
+        # B09d1a: mot loi goi duy nhat (None = mac dinh cua _read_dw) -> mot cho de kiem/dot bien ma goc vs routing key
+        rd = asyncio.ensure_future(self._read_dw(code, month, read, period))
         try:
             ok = await chk
         except BaseException:

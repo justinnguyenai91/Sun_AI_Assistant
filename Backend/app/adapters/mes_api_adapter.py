@@ -1,5 +1,6 @@
 import os
 import json
+import re
 import httpx
 
 from . import data_notes, mes_gateway, mes_token
@@ -28,6 +29,70 @@ DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year",
 DW_DEFECT_SCOPE_PARAMS = ("linePks", "plantPks", "teamPks", "groupPks", "partPks", "processPks", "modelId")
 # B57: truong so luong loi khi plan khong co measure.field (thu tu nhu measure cua template loi)
 DEFECT_QTY_FIELDS = ("processDefect.defectQty", "defectQty", "defect_qty", "qty", "quantity")
+
+# B09d2: lenh SX doc kho (facts_daily_po) khi khoang ngay ke hoach nam tron trong thang lich da dong. Chi template
+# thong ke ma ban ghi gop (ngay x line x model) du de tinh: so lenh (cong po_count), ke hoach / thuc te / loi, % dat
+# (metrics_computer tinh tu tong). Template nhom theo trang thai / cong doan / ca o NGOAI: bang gop khong co cot do.
+DW_PO_TEMPLATES = frozenset({"prod.stat.line", "prod.stat.line.model", "prod.stat.model", "prod.stat.month.line",
+                             "prod.achievement.line", "prod.achievement.month", "prod.achievement.month.line"})
+# Chieu nhom ma ban ghi kho dung duoc: line_code, model_code, thang suy tu plan_date
+DW_PO_DIMS = frozenset({"line", "model", "month"})
+# Tham so thu hep pham vi / loc gui MES. SQL kho chi loc nha may + ngay (moi trang thai, moi cong doan) -> co mot
+# trong so nay thi so kho rong hon so API -> API.
+DW_PO_SCOPE_PARAMS = ("linePks", "plantPks", "teamPks", "groupPks", "processPks", "modelId", "prodStatus",
+                      "processType")
+# Khoa ke hoach do nguoi hoi quyet (sap xep / chi so / cot / loc). Khong gom `aggregates` cua template: prod.stat.*
+# luon khai bao avgTactTime trong do, neu quet ca no thi khong cau nao doc kho.
+DW_PO_USER_KEYS = ("order_by", "metrics", "columns", "select", "sort", "sort_by", "having", "filters")
+
+
+def _dw_param_set(v: Any) -> bool:
+    """Tham so pham vi co hieu luc khong — DUNG dieu kien _apply_fixed_and_mapped dung de gui sang MES (None / chuoi
+    rong = khong gui; con lai, ke ca 0 / False / [] / {}, deu gui). Lech dieu kien thi kho rong hon API."""
+    return not (v is None or (isinstance(v, str) and not v.strip()))
+
+
+def _dw_scoped(effective_filters: Dict[str, Any], names: Any) -> List[str]:
+    return [k for k in names if _dw_param_set(effective_filters.get(k))]
+
+
+# Chu "tact" / "takt" (ontology takt_time) / tieng Han. Ranh chu cai hai ben de "contact" / "CONTACT" khong khop;
+# dau gach duoi va so khong tinh la chu cai nen "takt_time" van khop. camelCase (avgTactTime) tach truoc khi so.
+_DW_TACT_RE = re.compile(r"(?<![^\W\d_])ta[ck]ts?(?![^\W\d_])|택트", re.IGNORECASE)
+_DW_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _dw_text_has_tact(s: str) -> bool:
+    return bool(_DW_TACT_RE.search(_DW_CAMEL_RE.sub(" ", s)))
+
+
+def _dw_plan_needs_tact(execution_plan: Dict[str, Any]) -> bool:
+    """Cau hoi ve tact: bang gop kho khong co tact (avgTactTime None) -> top-N / bang tact tren so kho la vo nghia ->
+    phai di API. Planner that (duong schema LLM, semantic "line nao tact cao nhat") KHONG dat order_by / metrics cho
+    cau tact, nen tin hieu chac chan duy nhat la cau goc `raw_query` (B09d2 tester vong 2) — quet ca no."""
+    for k in DW_PO_USER_KEYS + ("raw_query",):
+        v = execution_plan.get(k)
+        if v in (None, "", [], {}):
+            continue
+        if isinstance(v, str):
+            s = v
+        else:
+            try:
+                s = json.dumps(v, default=str, ensure_ascii=False)
+            except (TypeError, ValueError):
+                s = str(v)
+        if _dw_text_has_tact(s):
+            return True
+    return False
+
+
+def _dw_months_missing(d_from: Any, d_to: Any, dates: Any) -> List[str]:
+    """Thang trong [d_from, d_to] ma kho khong co dong nao (vd DJVN kho chi co tu 2026-05-07; TMS thieu 2025-01,
+    2025-12 — do sun_core 05/10). Kho tra phan co ma khong bao thieu -> so thieu; nguoi goi phai ve API."""
+    from . import dw_reader
+
+    have = {str(d or "")[:7] for d in dates}
+    return [m for m in dw_reader.months_between(d_from, d_to) if m not in have]
 
 
 def _raise_if_auth(resp, url: str) -> None:
@@ -443,6 +508,10 @@ class ApiDataAdapter:
 
             # B09d1: loi thanh pham thang lich da dong -> kho, 0 luot MES lay du lieu, khong enrich
             dw_rows = await self._defect_from_dw(execution_plan, effective_filters)
+            if dw_rows is not None:
+                return dw_rows
+            # B09d2: lenh SX thang lich da dong -> kho, cung luat
+            dw_rows = await self._po_from_dw(execution_plan, effective_filters)
             if dw_rows is not None:
                 return dw_rows
 
@@ -925,7 +994,7 @@ class ApiDataAdapter:
         gb = [str(g).strip() for g in gb if str(g).strip()]
         if not gb or any(g not in DW_DEFECT_DIMS for g in gb):
             return None
-        scoped = [k for k in DW_DEFECT_SCOPE_PARAMS if str(effective_filters.get(k) or "").strip()]
+        scoped = _dw_scoped(effective_filters, DW_DEFECT_SCOPE_PARAMS)
         if scoped:
             logger.info("[DW] loi %s co tham so pham vi %s -> duong API", tid, scoped)
             return None
@@ -982,6 +1051,13 @@ class ApiDataAdapter:
         if not recs:
             logger.warning("[DW] loi %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
             return None
+        # Thang khong co loi MANUAL nao co the la 0 that hoac kho thieu (DJVN chua co, TMS thieu 2023-05, 2023-11..
+        # 2024-02, 2025-12 — do 05/10); khong phan biet duoc tu kho -> API (an toan, chi cham hon)
+        missing = _dw_months_missing(d_from, d_to, (r["defectDate"] for r in recs))
+        if missing:
+            logger.warning("[DW] loi %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
+                           missing)
+            return None
         # Co danh dau nguon: _enrich_defect_with_line_info khong duoc chay tren so kho
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
@@ -994,6 +1070,102 @@ class ApiDataAdapter:
             % (frm_s, to_s, snap or "unknown date", code))
         logger.info("[DW] loi %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to, len(recs),
                     snap or "?")
+        return recs
+
+    async def _po_from_dw(self, execution_plan: Dict[str, Any],
+                          effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
+        """B09d2: lenh SX tu kho (facts_daily_po) cho template trong DW_PO_TEMPLATES khi [from, to] nam tron trong
+        thang lich da dong. None = khong du dieu kien / kho loi / kho khong co dong -> duong API nhu cu.
+
+        Cung cong voi B09d1 (supply_service._dw_checked: token dung nha may, routing production, DW_READ_ENABLED).
+        Ban ghi PHANG (moi dong = ngay ke hoach x line x model) mang poCount = so lenh that cua nhom: planner cong
+        poCount vao so lenh (khong dem dong) va khong tinh tact (kho khong co tact -> avgTactTime None)."""
+        from datetime import date as _date, datetime as _dt
+
+        tid = execution_plan.get("template_id")
+        if tid not in DW_PO_TEMPLATES:
+            return None
+        if str(execution_plan.get("action") or "").lower() != "statistic":
+            return None
+        gb = execution_plan.get("group_by")
+        gb = [gb] if isinstance(gb, str) and gb.strip() else (gb if isinstance(gb, list) else [])
+        gb = [str(g).strip() for g in gb if str(g).strip()]
+        if not gb or any(g not in DW_PO_DIMS for g in gb):
+            return None
+        scoped = _dw_scoped(effective_filters, DW_PO_SCOPE_PARAMS)
+        if scoped:
+            logger.info("[DW] lenh SX %s co tham so pham vi %s -> duong API", tid, scoped)
+            return None
+        if _dw_plan_needs_tact(execution_plan):
+            logger.info("[DW] lenh SX %s can tact (sap xep / cot / loc) -> duong API", tid)
+            return None
+        f = execution_plan.get("filters") or {}
+        routing = f.get("factoryCode") if isinstance(f, dict) else None
+        if not isinstance(routing, str) or not routing.strip():
+            return None
+        try:
+            d_from = _date.fromisoformat(str(effective_filters.get("from") or "")[:10])
+            d_to = _date.fromisoformat(str(effective_filters.get("to") or "")[:10])
+        except ValueError:
+            return None
+        if d_from > d_to:
+            return None
+        from . import dw_reader
+
+        if not dw_reader.enabled():
+            return None
+        # Loc som theo dong ho: thang chua qua het thi chac chan mo -> API, khoi kiem token
+        now = _dt.now(dw_reader.VN_TZ)
+        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+            return None
+
+        async def period(code: str, _month: str):
+            return await dw_reader.calendar_range_closed(code, d_from, d_to)
+
+        async def read(code: str, _month: str):
+            return await dw_reader.po_range(code, d_from, d_to)
+
+        from .supply_service import get_supply_service
+
+        try:
+            res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
+                                                        read, period)
+        except MesAuthError:
+            logger.info("[DW] lenh SX %s: token bi tu choi khi kiem -> duong API", tid)
+            return None
+        if res is None:
+            return None
+        code, rng, got = res
+        # Khong co khoa lenh (poId/orderCode...) trong ban ghi: planner phai di nhanh cong theo dong, khong khu trung
+        recs = [{
+            "planDate": r.get("plan_date") or "",
+            "lineCode": r.get("line_code") or "",
+            "modelCode": r.get("model_code") or "",
+            "planQty": r.get("plan_qty") or 0.0,
+            "actualQty": r.get("actual_qty") or 0.0,
+            "defectQty": r.get("defect_qty") or 0.0,
+            "poCount": r.get("po_count") or 0.0,
+        } for r in got.get("rows") or []]
+        if not recs:
+            logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
+            return None
+        missing = _dw_months_missing(d_from, d_to, (r["planDate"] for r in recs))
+        if missing:
+            logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
+                           missing)
+            return None
+        execution_plan["dw_source"] = "sun_core"
+        snap = got.get("snapshot") or rng.get("snapshot") or ""
+        frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
+        data_notes.mark_note(
+            "Lệnh sản xuất có ngày kế hoạch từ %s đến %s (ngày lịch, các tháng đã đóng), mọi trạng thái. "
+            "Nguồn: kho bản sao %s (%s, MES production) — chỉ có mã line/model, không có tact time (Tact TB: không có)."
+            % (frm_s, to_s, snap or "không rõ ngày", code),
+            "Production orders with plan date from %s to %s (calendar days, closed months), all statuses. "
+            "Source: data warehouse copy of %s (%s, MES production) — line/model codes only, no tact time "
+            "(Avg tact: not available)." % (frm_s, to_s, snap or "unknown date", code))
+        logger.info("[DW] lenh SX %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to,
+                    len(recs), snap or "?")
         return recs
 
     async def _enrich_defect_with_line_info(

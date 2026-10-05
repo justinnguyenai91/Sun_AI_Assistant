@@ -230,7 +230,7 @@ def mutation_cases():
             ("dieu kien cu FAC01/DJVN1",
              "or not is_production(factory):", 'or factory not in ("FAC01", "DJVN1"):'),
             ("doc kho bang routing key",
-             "self._read_dw(code, month)", "self._read_dw(factory, month)"),
+             "self._read_dw(code, month, read, period)", "self._read_dw(factory, month, read, period)"),
             ("bo chan production trong _token_ok",
              "        if not is_production(factory):\n            return False\n", ""),
     ):
