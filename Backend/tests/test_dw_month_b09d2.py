@@ -114,6 +114,9 @@ DW_ROWS = [prow(date(2026, 8, 3), "L1", "M1", 3, 300, 270, 4),
            prow(date(2026, 8, 3), "L1", "M2", 2, 200, 210, 1),
            prow(date(2026, 8, 31), "L1", "M1", 1, 100, 60, 0),
            prow(date(2026, 8, 31), "L2", "M1", 4, 400, 380, 5)]
+# Dong gia cho khoang vat nam 12/2025 -> 01/2026: moi thang mot dong (cong do phu kho cua vong sua 1)
+YEAR_ROWS = [prow(date(2025, 12, 31), "L1", "M1", 2, 200, 190, 1),
+             prow(date(2026, 1, 1), "L1", "M1", 1, 100, 100, 0)]
 
 
 class Kho:
@@ -270,8 +273,9 @@ def case_dw_path():
           and pcalls[0][0] == "FAC01")
 
     # Thang 12 -> 01 (vat nam): ban sao 01/02/2026 du dong ca hai thang
+    # Vong sua 1: kho phai co dong o MOI thang trong khoang (do phu) -> dong gia o ca 12/2025 va 01/2026
     rows, _, fetches, pcalls, notes = run(splan("prod.stat.line", "line", frm="2025-12-31", to="2026-01-01"),
-                                          snap="raw_tms_20260201")
+                                          snap="raw_tms_20260201", rows=YEAR_ROWS)
     check("(b) 31/12/2025..01/01/2026 + ban sao 01/02 -> kho %r" % (pcalls,),
           isinstance(rows, list) and fetches == [] and pcalls == [("FAC01", date(2025, 12, 31), date(2026, 1, 1))])
     check("(b) ... ghi chu khoang vat nam", notes and "từ 31/12/2025 đến 01/01/2026" in notes[0][0])

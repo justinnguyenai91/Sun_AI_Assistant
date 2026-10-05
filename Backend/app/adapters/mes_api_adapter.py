@@ -37,6 +37,44 @@ DW_PO_DIMS = frozenset({"line", "model", "month"})
 # trong so nay thi so kho rong hon so API -> API.
 DW_PO_SCOPE_PARAMS = ("linePks", "plantPks", "teamPks", "groupPks", "processPks", "modelId", "prodStatus",
                       "processType")
+# Khoa ke hoach do nguoi hoi quyet (sap xep / chi so / cot / loc). Khong gom `aggregates` cua template: prod.stat.*
+# luon khai bao avgTactTime trong do, neu quet ca no thi khong cau nao doc kho.
+DW_PO_USER_KEYS = ("order_by", "metrics", "columns", "select", "sort", "sort_by", "having", "filters")
+
+
+def _dw_param_set(v: Any) -> bool:
+    """Tham so pham vi co hieu luc khong — DUNG dieu kien _apply_fixed_and_mapped dung de gui sang MES (None / chuoi
+    rong = khong gui; con lai, ke ca 0 / False / [] / {}, deu gui). Lech dieu kien thi kho rong hon API."""
+    return not (v is None or (isinstance(v, str) and not v.strip()))
+
+
+def _dw_scoped(effective_filters: Dict[str, Any], names: Any) -> List[str]:
+    return [k for k in names if _dw_param_set(effective_filters.get(k))]
+
+
+def _dw_plan_needs_tact(execution_plan: Dict[str, Any]) -> bool:
+    """Cau sap xep / loc / chon cot theo tact: bang gop kho khong co tact (avgTactTime None) -> top-N theo tact tren
+    so kho la vo nghia -> phai di API. So khop chuoi 'tact' trong ca khoa lan gia tri (tactTime, avgTactTime, ...)."""
+    for k in DW_PO_USER_KEYS:
+        v = execution_plan.get(k)
+        if v in (None, "", [], {}):
+            continue
+        try:
+            s = json.dumps(v, default=str, ensure_ascii=False)
+        except (TypeError, ValueError):
+            s = str(v)
+        if "tact" in s.lower():
+            return True
+    return False
+
+
+def _dw_months_missing(d_from: Any, d_to: Any, dates: Any) -> List[str]:
+    """Thang trong [d_from, d_to] ma kho khong co dong nao (vd DJVN kho chi co tu 2026-05-07; TMS thieu 2025-01,
+    2025-12 — do sun_core 05/10). Kho tra phan co ma khong bao thieu -> so thieu; nguoi goi phai ve API."""
+    from . import dw_reader
+
+    have = {str(d or "")[:7] for d in dates}
+    return [m for m in dw_reader.months_between(d_from, d_to) if m not in have]
 
 
 def _raise_if_auth(resp, url: str) -> None:
@@ -854,7 +892,7 @@ class ApiDataAdapter:
         gb = [str(g).strip() for g in gb if str(g).strip()]
         if not gb or any(g not in DW_DEFECT_DIMS for g in gb):
             return None
-        scoped = [k for k in DW_DEFECT_SCOPE_PARAMS if str(effective_filters.get(k) or "").strip()]
+        scoped = _dw_scoped(effective_filters, DW_DEFECT_SCOPE_PARAMS)
         if scoped:
             logger.info("[DW] loi %s co tham so pham vi %s -> duong API", tid, scoped)
             return None
@@ -911,6 +949,13 @@ class ApiDataAdapter:
         if not recs:
             logger.warning("[DW] loi %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
             return None
+        # Thang khong co loi MANUAL nao co the la 0 that hoac kho thieu (DJVN chua co, TMS thieu 2023-05, 2023-11..
+        # 2024-02, 2025-12 — do 05/10); khong phan biet duoc tu kho -> API (an toan, chi cham hon)
+        missing = _dw_months_missing(d_from, d_to, (r["defectDate"] for r in recs))
+        if missing:
+            logger.warning("[DW] loi %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
+                           missing)
+            return None
         # Co danh dau nguon: _enrich_defect_with_line_info khong duoc chay tren so kho
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
@@ -945,9 +990,12 @@ class ApiDataAdapter:
         gb = [str(g).strip() for g in gb if str(g).strip()]
         if not gb or any(g not in DW_PO_DIMS for g in gb):
             return None
-        scoped = [k for k in DW_PO_SCOPE_PARAMS if str(effective_filters.get(k) or "").strip()]
+        scoped = _dw_scoped(effective_filters, DW_PO_SCOPE_PARAMS)
         if scoped:
             logger.info("[DW] lenh SX %s co tham so pham vi %s -> duong API", tid, scoped)
+            return None
+        if _dw_plan_needs_tact(execution_plan):
+            logger.info("[DW] lenh SX %s can tact (sap xep / cot / loc) -> duong API", tid)
             return None
         f = execution_plan.get("filters") or {}
         routing = f.get("factoryCode") if isinstance(f, dict) else None
@@ -998,6 +1046,11 @@ class ApiDataAdapter:
         } for r in got.get("rows") or []]
         if not recs:
             logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
+            return None
+        missing = _dw_months_missing(d_from, d_to, (r["planDate"] for r in recs))
+        if missing:
+            logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
+                           missing)
             return None
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""

@@ -40,13 +40,13 @@ def is_kho(res):
 def case_gate():
     tid, gb = "prod.stat.line", "line"
     # vat nam, ca hai thang da dong
-    r = H.run(H.splan(tid, gb, frm="2025-12-15", to="2026-01-10"), snap="raw_tms_20261004")
+    r = H.run(H.splan(tid, gb, frm="2025-12-15", to="2026-01-10"), snap="raw_tms_20261004", rows=H.YEAR_ROWS)
     check("vat nam 15/12..10/01 ban sao 04/10 -> kho, khoang dung %r" % (r[3],),
           is_kho(r) and r[3] == [("FAC01", date(2025, 12, 15), date(2026, 1, 10))])
     # ranh 31/12: ban sao dung ngay 31/12 -> chua du thang 12 -> API; ban sao 01/01 -> kho
     r = H.run(H.splan(tid, gb, frm="2025-12-01", to="2025-12-31"), snap="raw_tms_20251231")
     check("thang 12 + ban sao 31/12 -> API", is_api(r))
-    r = H.run(H.splan(tid, gb, frm="2025-12-01", to="2025-12-31"), snap="raw_tms_20260101")
+    r = H.run(H.splan(tid, gb, frm="2025-12-01", to="2025-12-31"), snap="raw_tms_20260101", rows=H.YEAR_ROWS[:1])
     check("thang 12 + ban sao 01/01 -> kho", is_kho(r))
     # gio co mui gio +07:00 -> lay ngay lich
     r = H.run(H.splan(tid, gb, extra={"from": "2026-08-01T00:00:00+07:00", "to": "2026-08-31T23:59:59+07:00"}),

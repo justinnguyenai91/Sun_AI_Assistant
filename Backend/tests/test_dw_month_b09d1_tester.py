@@ -101,7 +101,10 @@ def case_adapter():
     check("A1 vat sang thang dang chay -> API, 0 kiem token, 0 ket noi kho %r" % (B.KHO.calls,),
           is_api(res) and res[1] == [] and B.KHO.calls == [])
     # Ranh nam 31/12/2025..01/01/2026 (da dong, ban sao 02/09/2026)
-    res = B.run(sp(TID, GB, frm="2025-12-31", to="2026-01-01"))
+    # Vong sua 1: kho phai co dong o MOI thang trong khoang (do phu) -> dong gia o ca 12/2025 va 01/2026
+    res = B.run(sp(TID, GB, frm="2025-12-31", to="2026-01-01"),
+                rows=[B.drow(date(2025, 12, 31), "MO01", "MDL1", "S1", "Tray xuoc", 5),
+                      B.drow(date(2026, 1, 1), "MO01", "MDL1", "S1", "Tray xuoc", 2)])
     check("A2 vat nam 31/12..01/01 da dong -> kho, dung khoang %r" % (res[3],),
           is_dw(res) and res[3] == [("FAC01", date(2025, 12, 31), date(2026, 1, 1))]
           and res[1] and res[1][0][1].get("month") == "2026-01")
