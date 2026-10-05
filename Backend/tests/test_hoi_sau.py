@@ -491,6 +491,150 @@ def sql_part():
     check("khong cat: ghi chu S2 khong noi 'do cat'", "do cat" not in by(o, "S2")["bang_chung"]["ghi_chu"])
 
 
+def vong2_tester(cname):
+    """B11a tester vong 2: driver that (asyncpg, $n bind that) voi chuoi doc; ORDER BY on dinh; bien 5000/5001 nut;
+    ghi chu part khong model khop dem SQL doc lap (ca '' va ranh gioi ngay); '' + NULL cong don. Chay SAU sql_part
+    (them du lieu rieng line 40/41/50, khong doi so cua cac ca truoc)."""
+    import asyncio
+    import asyncpg
+
+    lr.psql("CREATE ROLE t_reader LOGIN PASSWORD 't_reader_pw'; GRANT USAGE ON SCHEMA core TO t_reader; "
+            "GRANT SELECT ON ALL TABLES IN SCHEMA core TO t_reader; "
+            "ALTER ROLE t_reader SET default_transaction_read_only = on", "sun_dw")
+    ip = sh(["docker", "exec", cname, "hostname", "-i"]).stdout.strip().split()[0]
+    loop = asyncio.new_event_loop()
+    conn = loop.run_until_complete(asyncpg.connect(host=ip, port=5432, user="t_reader", password="t_reader_pw",
+                                                   database="sun_dw", timeout=20))
+
+    def run_ap(sql, params):
+        run_ap.calls += 1
+        return [tuple(r) for r in loop.run_until_complete(conn.fetch(sql, *params))]
+    run_ap.calls = 0
+    try:
+        # --- A. driver that: ket qua M1 trung voi run PREPARE
+        a = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run_ap)
+        b = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
+        check("asyncpg = PREPARE: nghi pham M1",
+              [(x["loai"], x["ma"], x["so_ky"], x["so_nen"]) for x in a["nghi_pham"]]
+              == [(x["loai"], x["ma"], x["so_ky"], x["so_nen"]) for x in b["nghi_pham"]] and a["nghi_pham"])
+        check("asyncpg = PREPARE: walk so_nut / bi_cat / ghi chu",
+              (a["walk"]["so_nut"], a["walk"]["bi_cat"], a["ghi_chu"]) == (b["walk"]["so_nut"], b["walk"]["bi_cat"],
+                                                                          b["ghi_chu"]))
+        doc = ["M1'; DROP TABLE core.kg_edge; --", "$1", "$3::text); DROP TABLE core.kg_node; --", "\\", "a\\'b",
+               "M1\\", "%s%s%d", "' OR '1'='1", "모델", "Mẫu", " ", "​M1", "M1 ", " M1", " M1",
+               "M" * 100, "'" * 100, "\\" * 100]
+        ne0, nn0 = one("SELECT count(*) FROM core.kg_edge"), one("SELECT count(*) FROM core.kg_node")
+        for m in doc:
+            try:
+                o = hs.phan_tich("FAC01", "loi", 10, m, KY0, KY1, run_ap)
+                ok = o["model_code"] == m and o["nghi_pham"] == [] and o["mau_so"]["ky"]["so"] is None
+            except Exception as e:  # noqa: BLE001
+                print("     (model %r: %s: %s)" % (m, type(e).__name__, e))
+                ok = False
+            check("asyncpg: model doc %r qua $n, 0 khop, khong loi SQL" % (m[:40],), ok)
+        check("asyncpg: kg_edge / kg_node con nguyen sau chuoi doc",
+              ne0 == 1007 and one("SELECT count(*) FROM core.kg_edge") == ne0
+              and one("SELECT count(*) FROM core.kg_node") == nn0)
+        n0 = run_ap.calls
+        for m in ("M1\x00", "\x00", "M\n1", "M\t1", "M\r", "\x7f", "M\x85", "\x1b[31m", "M" * 101, "", "\x9f"):
+            check("Cc / do dai %r bi tu choi truoc SQL" % (m[:12],),
+                  raises(hs.phan_tich, "FAC01", "loi", 10, m, KY0, KY1, run_ap))
+        check("Cc: khong cau SQL nao chay", run_ap.calls == n0)
+        # surrogate le: khong ma hoa duoc UTF-8 -> phai la HoiSauError, khong phai loi driver
+        try:
+            hs.phan_tich("FAC01", "loi", 10, "M\ud800", KY0, KY1, run_ap)
+            sur = "khong loi"
+        except hs.HoiSauError:
+            sur = "HoiSauError"
+        except Exception as e:  # noqa: BLE001
+            sur = type(e).__name__
+        print("     (thong tin) surrogate le '\\ud800': %s" % sur)
+
+        # --- B. ORDER BY on dinh: cat 50 nut hub giong nhau duoi moi ke hoach, = 50 ma nho nhat
+        w50 = hs.sql_walk("FAC01", [("line", 20)], KY0, KY1, toi_da=50)
+        full = sorted(lr.psql(hs.sql_walk("FAC01", [("line", 20)], KY0, KY1, toi_da=100000), "sun_dw"))
+        sets = []
+        for pre in ("", "SET enable_hashagg = off; ", "SET enable_sort = off; SET enable_hashagg = off; ",
+                    "SET work_mem = '64kB'; SET enable_indexscan = off; SET enable_bitmapscan = off; "):
+            sets.append(lr.psql(pre + w50, "sun_dw"))
+        check("ORDER BY: cat 50 giong nhau duoi 4 ke hoach va = 50 ma nho nhat",
+              all(s == sets[0] for s in sets) and sets[0] == full[:50] and len(full) == 501)
+
+        # --- C. bien 5000 / 5001 nut that
+        q = []
+        for line, nm in ((40, 4999), (41, 5000)):
+            q.append("INSERT INTO core.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, "
+                     "first_date, last_date) SELECT 'FAC01', 'danh_muc', 'line', %d, 'line_nhan_vat_tu', 'material', "
+                     "g, 1, '2026-06-02', '2026-06-02' FROM generate_series(%d, %d) g"
+                     % (line, line * 100000, line * 100000 + nm - 1))
+            for d in days(KY0, 6) + days(D(2026, 5, 10), 10):
+                q.append("INSERT INTO core.facts_daily_output VALUES ('FAC01', '%s', 'D001001', %d, 'L%d', 'MX', 1, 10)"
+                         % (d, line, line))
+            q.append("INSERT INTO core.facts_daily_defect VALUES ('FAC01', '2026-06-02', 'product', 'MANUAL', %d, "
+                     "'L%d', 'MX', 'S1', NULL, 1, 3, 0)" % (line, line))
+        lr.psql(";\n".join(q) + ";\nANALYZE;", "sun_dw")
+        o40 = hs.phan_tich("FAC01", "loi", 40, None, KY0, KY1, run_ap)
+        o41 = hs.phan_tich("FAC01", "loi", 41, None, KY0, KY1, run_ap)
+        dem40 = len(lr.psql(hs.sql_walk("FAC01", [("line", 40)], KY0, KY1, toi_da=100000), "sun_dw"))
+        dem41 = len(lr.psql(hs.sql_walk("FAC01", [("line", 41)], KY0, KY1, toi_da=100000), "sun_dw"))
+        check("bien: dem doc lap 5000 / 5001 nut: %d / %d" % (dem40, dem41), dem40 == 5000 and dem41 == 5001)
+        check("5000 nut: so_nut 5000, bi_cat False: %s" % ((o40["walk"]["so_nut"], o40["walk"]["bi_cat"]),),
+              o40["walk"]["so_nut"] == 5000 and o40["walk"]["bi_cat"] is False)
+        check("5000 nut: khong ghi chu 'bi cat'", not any("bi cat" in g for g in o40["ghi_chu"])
+              and "do cat" not in by(o40, "S1")["bang_chung"]["ghi_chu"])
+        check("5001 nut: so_nut 5000, bi_cat True: %s" % ((o41["walk"]["so_nut"], o41["walk"]["bi_cat"]),),
+              o41["walk"]["so_nut"] == 5000 and o41["walk"]["bi_cat"] is True)
+        check("5001 nut: S1 toi False + ghi chu 'co the do cat' (ca bang chung lan ket qua)",
+              by(o41, "S1")["bang_chung"]["walk"][0]["toi_tu_nut_dau"] is False
+              and "co the do cat" in by(o41, "S1")["bang_chung"]["ghi_chu"]
+              and any("bi cat" in g for g in o41["ghi_chu"]))
+        check("so nghi pham / so_ky khong doi khi bi cat", by(o41, "S1")["so_ky"] == by(o40, "S1")["so_ky"] == 3)
+
+        # --- D. ghi chu part khong model: '' + NULL, ranh gioi ngay, khop dem SQL doc lap
+        q = []
+        for d, model, qty in (("2026-06-07", "''", 2), ("2026-06-08", "NULL", 50), ("2026-05-04", "''", 4),
+                              ("2026-05-03", "NULL", 70)):
+            q.append("INSERT INTO core.facts_daily_defect VALUES ('FAC01', '%s', 'part', NULL, 10, 'L10', %s, NULL, "
+                     "'P9', 1, %s, 0)" % (d, model, qty))
+        lr.psql(";\n".join(q), "sun_dw")
+        o = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run_ap)
+        base = ("FROM core.facts_daily_defect WHERE factory = 'FAC01' AND line_id = 10 AND level = 'part' "
+                "AND (model_code IS NULL OR model_code = '') AND date BETWEEN ")
+        nk, qk = one("SELECT count(*) " + base + "'2026-06-01' AND '2026-06-07'"), \
+            one("SELECT sum(qty) " + base + "'2026-06-01' AND '2026-06-07'")
+        nn, qn = one("SELECT count(*) " + base + "'2026-05-04' AND '2026-05-31'"), \
+            one("SELECT sum(qty) " + base + "'2026-05-04' AND '2026-05-31'")
+        gb = [g for g in o["ghi_chu"] if "khong ghi model" in g]
+        mong = "Loc model_code: %d dong loi linh kien (level='part') khong ghi model bi loai (ky %d dong / qty %g, " \
+               "nen %d dong / qty %g)" % (nk + nn, nk, qk, nn, qn)
+        check("ghi chu khop dem doc lap (ky %s/%s, nen %s/%s): %s" % (nk, qk, nn, qn, gb),
+              len(gb) == 1 and gb[0].startswith(mong) and nk == 2 and nn == 3)
+        check("dong '' / NULL khong vao tu part_material khi loc model",
+              all(x["ma"] != "P9" for x in o["nghi_pham"]))
+        od = hs.phan_tich("FAC01", "dung", 10, "M1", KY0, KY1, run_ap)
+        check("chi_so dung: khong ghi chu part", not any("khong ghi model" in g for g in od["ghi_chu"]))
+        oj = hs.phan_tich("DJVN1", "loi", 10, "M1", KY0, KY1, run_ap)
+        gj = [g for g in oj["ghi_chu"] if "khong ghi model" in g]
+        check("DJVN: chi dem dong DJVN (1 dong ky qty 9): %s" % gj,
+              len(gj) == 1 and gj[0].startswith("Loc model_code: 1 dong") and "ky 1 dong / qty 9" in gj[0])
+
+        # --- E. '' va NULL ma symptom cong don (line 50)
+        q = []
+        for d in days(KY0, 6) + days(D(2026, 5, 10), 10):
+            q.append("INSERT INTO core.facts_daily_output VALUES ('FAC01', '%s', 'D001001', 50, 'L50', 'MZ', 1, 10)" % d)
+        for sym, qty in (("''", 2), ("NULL", 5), ("''", 1)):
+            q.append("INSERT INTO core.facts_daily_defect VALUES ('FAC01', '2026-06-03', 'product', 'MANUAL', 50, "
+                     "'L50', 'MZ', %s, NULL, 1, %s, 0)" % (sym, qty))
+        lr.psql(";\n".join(q), "sun_dw")
+        oe = hs.phan_tich("FAC01", "loi", 50, None, KY0, KY1, run_ap)
+        sn = [x for x in oe["nghi_pham"] if x["loai"] == "symptom" and x["ma"] is None]
+        check("'' + NULL symptom cong don: 1 dong so_ky 8: %s" % [(x["so_ky"],) for x in sn],
+              len(sn) == 1 and sn[0]["so_ky"] == 8)
+    finally:
+        loop.run_until_complete(conn.close())
+        loop.close()
+
+
 def main():
     cname = "sun_test_" + secrets.token_hex(4)
     saved = {k: os.environ.get(k) for k in ENV_KEYS}
@@ -505,6 +649,7 @@ def main():
             return
         os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
         sql_part()
+        vong2_tester(cname)
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])
