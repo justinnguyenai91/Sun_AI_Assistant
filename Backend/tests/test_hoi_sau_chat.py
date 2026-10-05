@@ -808,6 +808,33 @@ try:
     blk_ko = rb._root_cause_tables(rows_all, "ko")
     check("14f locale ko: tieu de tieng Anh (khong rong)", blk_ko and all(b_["title"] for b_ in blk_ko))
     check("14f id bang t1..tn khong trung", [b_["id"] for b_ in blk_en] == ["t%d" % i for i in range(1, len(blk_en) + 1)])
+    # 14g. 25 + 25 nghi pham: moi bang cat 20 rieng, planner khong cat chung (limit) lam mat bang lich
+    def _run_nhieu(sql, params):
+        if sql == hs.sql_cham_diem("loi"):
+            rr = [("mau", None, None, True, 1000, 10, 1000), ("mau", None, None, False, 4000, 28, 4000)]
+            for i in range(25):
+                rr += [("tu", "symptom", "S%02d" % i, True, 50 + i, 5, None),
+                       ("tu", "symptom", "S%02d" % i, False, 1, 4, None),
+                       ("tu", "part_material", "P%02d" % i, True, 90 + i, 3, None)]
+            return rr
+        if sql == hs.sql_lich():
+            return [(date(2026, 9, 1), True, 480, "A,B", 30, 2, 3, 12, "A", 500)]
+        return []
+
+    async def _hs_nhieu(factory, chi_so, line_code, model, d0, d1):
+        Kho.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
+        o = hs.phan_tich(factory, chi_so, 50, model, d0, d1, _run_nhieu)
+        o["line_code"] = line_code
+        return o
+    dw_reader.hoi_sau = _hs_nhieu
+    try:
+        for q in (Q9, "top 3 nguyên nhân vì sao lỗi line FC01 tháng 9/2026 tăng"):
+            code, body = ask(q)
+            got = [(b_.get("role"), len(b_["rows"])) for b_ in tables(body)]
+            check("14g %r: 20 + 20 + 2 dong, khong bang nao bi cat chung (%s)" % (q, got),
+                  got == [("suspects", 20), ("suspects", 20), ("calendar_workforce", 2)])
+    finally:
+        dw_reader.hoi_sau = Kho.hoi_sau
 finally:
     restore()
 
