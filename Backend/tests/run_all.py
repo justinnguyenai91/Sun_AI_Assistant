@@ -375,6 +375,8 @@ UNIT = [
     # <1 s, Python thuan (run gia; khong DB / Groq / MES)
     ("Hỏi sâu — kiểm thử độc lập, phá đầu vào/cắt walk (B11a)", ["tests/test_hoi_sau_pha.py"], ""),
     ("Proxy ghi MES — chặn ../, bind, trần ghi — kiểm thử độc lập (B53a3)", ["tests/test_b53a3_recorder_tester.py"], ""),
+    # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
+    ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
