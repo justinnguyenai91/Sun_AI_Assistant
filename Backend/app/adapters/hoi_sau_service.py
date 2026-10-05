@@ -215,6 +215,17 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # app.py da hoi lai thieu line / ky truoc khi toi day; con lot la tham so hong -> duong cu, khong 500
         raise HoiSauVeDuongCu("Câu hỏi nguyên nhân thiếu chỉ số, line hoặc kỳ hợp lệ nên chưa phân tích trên kho.",
                               "The root-cause question lacks a valid metric, line or period.", "tham_so")
+    from app.dw.hoi_sau import KY_TOI_DA_NGAY
+
+    so_ngay = (d1 - d0).days + 1
+    if so_ngay > KY_TOI_DA_NGAY:
+        # Chan truoc kiem token / SQL: de lot xuong hs.kiem thi loi bi doi thanh DwUnavailable -> ghi chu "kho loi"
+        # (sai ly do, nguoi hoi tuong kho hong)
+        raise HoiSauTraLoi(
+            "Kỳ hỏi %s–%s dài %d ngày, quá dài để phân tích nguyên nhân (tối đa %d ngày). Bạn hỏi kỳ ngắn hơn nhé."
+            % (_dd(d0), _dd(d1), so_ngay, KY_TOI_DA_NGAY),
+            "The period %s–%s is %d days, too long for root-cause analysis (maximum %d days). Please ask for a "
+            "shorter period." % (_dd(d0), _dd(d1), so_ngay, KY_TOI_DA_NGAY), "ky_qua_dai")
 
     # Ly do cu the cho ghi chu (cung dieu kien _dw_checked; _dw_checked van la cong quyet dinh)
     auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}

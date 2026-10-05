@@ -835,6 +835,91 @@ try:
                   got == [("suspects", 20), ("suspects", 20), ("calendar_workforce", 2)])
     finally:
         dw_reader.hoi_sau = Kho.hoi_sau
+
+    # ------------------------------------------------------------------ 15. coder vong 2 (sua 4 loi tester vong 1)
+    # 15a. dau cham cuoi cau khong dinh vao model; dau cham GIUA ma van giu
+    for q, want in (("vì sao lỗi model AB12. line FC01", "AB12"), ("vì sao lỗi line FC01 model AB12...", "AB12"),
+                    ("vì sao lỗi line FC01 model AB1.2.", "AB1.2"), ("vì sao lỗi line FC01 model AB1.2", "AB1.2")):
+        p = ts.hoi_sau_plan(q, {})
+        check("15a %r -> model %r (%s)" % (q, want, (p or {}).get("args")), p and p["args"].get("model") == want)
+    code, body = ask("vì sao lỗi line FC01 tháng 9/2026 model AB12.")
+    hc = hoi_sau_calls()
+    check("15a qua /analyze: kho nhan model 'AB12' (%s)" % hc, code == 200 and hc and hc[0][4] == "AB12")
+
+    # 15b. liet ke nhieu ma line (va / , / '/' / & / and) -> hoi lai kem lua chon, khong chon ma dau
+    for q, want in (("vì sao lỗi tăng ở chuyền FC01 và FC02 tháng 9/2026", ["FC01", "FC02"]),
+                    ("vì sao lỗi line FC01/FC02 tháng 9/2026", ["FC01", "FC02"]),
+                    ("vì sao lỗi line FC01, FC02 tháng 9/2026", ["FC01", "FC02"]),
+                    ("vì sao lỗi line FC01 & FC02 & CA01 tháng 9/2026", ["CA01", "FC01", "FC02"]),
+                    ("why did defects rise on line FC01 and FC02 in september 2026", ["FC01", "FC02"]),
+                    ("vì sao lỗi chuyền 1 và 2 tháng 9/2026", ["1", "2"]),
+                    ("vì sao lỗi line FC01, line FC02 tháng 9/2026", ["FC01", "FC02"]),
+                    ("vì sao lỗi line FC01\xa0và\xa0FC02 tháng 9/2026", ["FC01", "FC02"]),
+                    ("VI SAO LOI LINE fc01 VA fc02 THANG 9/2026", ["FC01", "FC02"])):
+        p = ts.hoi_sau_plan(q, {})
+        check("15b %r -> hoi lai %s (%s / %s)" % (q, want, (p or {}).get("missing"), (p or {}).get("line_options")),
+              p is not None and p.get("missing") == ["line"] and p.get("line_options") == want
+              and "line" not in p["args"])
+    # khong lui: ngay / so luong sau dau phay khong bi doc thanh line thu hai
+    for q in ("vì sao lỗi line FC01, tháng 9/2026", "vì sao lỗi line FC01 và 3 ngày gần đây",
+              "vì sao lỗi line FC01, 9/2026", "vì sao lỗi line FC01 tháng 9/2026, và model AB12",
+              "vì sao lỗi line FC01 vào ca3 tháng 9/2026", "vì sao lỗi line FC01 vao2 tháng 9/2026"):
+        p = ts.hoi_sau_plan(q, {})
+        check("15b khong lui %r -> line FC01 (%s)" % (q, (p or {}).get("args")),
+              p and p["args"].get("line") == "FC01" and not p.get("missing"))
+    code, body = ask("vì sao lỗi line FC01/FC02 tháng 9/2026")
+    check("15b qua /analyze: hoi lai line, 0 SQL kho (%s)" % ((body.get("intent") or {}).get("source"),),
+          code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line"
+          and "FC01" in text_of(body) and "FC02" in text_of(body) and kho_sql() == 0)
+    for long_q in ("vì sao lỗi line FC01" + ", FC0" * 600, "vì sao lỗi line 1" + " và 1" * 500):
+        t0 = time.monotonic()
+        ts.hoi_sau_plan(long_q, {})
+        check("15b ReDoS liet ke %d ky tu < 0.5 s (%.3f)" % (len(long_q), time.monotonic() - t0),
+              time.monotonic() - t0 < 0.5)
+
+    # 15c. hoi ve loi cua chinh Sun (khong co chu the san xuat) -> duong cu
+    for q in ("tại sao báo lỗi vậy?", "vì sao tôi không dùng được chatbot, lỗi gì vậy", "why the error?",
+              "tại sao lại lỗi"):
+        check("15c %r -> khong phai hoi sau" % q, ts.hoi_sau_plan(q, {}) is None)
+    p = asyncio.run(ts.select("tại sao báo lỗi vậy?", {"factory_code": "TMS", "last_entity": "defect"}))
+    check("15c select 'tai sao bao loi vay?' khong ra hoi_sau (%s)" % p, not (p and p.get("tool") == "hoi_sau"))
+    # khong lui: cau hoi sau hop le van nhan
+    for q, ctx, want in (("vì sao lỗi line FC01 tăng", {}, "loi"), ("vì sao dừng máy nhiều", {}, "dung"),
+                         ("vì sao lỗi model AB12 tăng", {}, "loi"), ("vì sao lỗi tháng 9/2026 tăng?", {}, "loi"),
+                         ("why is machine downtime high", {}, "dung"), ("vì sao lỗi chuyền FC01", {}, "loi"),
+                         ("vì sao lỗi tăng vậy?", {"line_codes": ["FC01"]}, "loi"),
+                         ("root cause of defects on equipment E1", {}, "loi")):
+        p = ts.hoi_sau_plan(q, ctx)
+        check("15c khong lui %r -> hoi sau %s (%s)" % (q, want, (p or {}).get("args")),
+              p is not None and p["args"].get("chi_so") == want)
+
+    # 15d. ky > 366 ngay -> bao dung ly do, khong "kho loi"; 0 kiem token, 0 SQL kho. Mac dinh decision_engine kep
+    # ky ve 12 thang (<= 366 ngay) nen chi lot toi khi RANGE_LIMIT_MONTHS_JSON noi rong -> dat env cho root_cause
+    sv = {"factory_code": "TMS", "line_codes": ["FC01"], "last_entity": "defect",
+          "last_time_from": "2025-01-01", "last_time_to": "2026-09-30"}
+    _env_cu = os.environ.get("RANGE_LIMIT_MONTHS_JSON")
+    os.environ["RANGE_LIMIT_MONTHS_JSON"] = '{"root_cause": 36, "default": 36}'
+    try:
+        code, body = ask("vì sao lỗi line FC01 tăng?", saved=sv)
+        t = text_of(body)
+        check("15d ky 01/01/2025-30/09/2026 (638 ngay): bao 'toi da 366 ngay', khong 'kho loi' (%r)" % t[:200],
+              code == 200 and "366" in t and "638" in t and "Không đọc được kho" not in t)
+        check("15d 0 SQL kho, 0 kiem token (%s / %s)" % (Kho.calls, MES.checks), kho_sql() == 0 and not MES.checks)
+        for a, b, ok in (("2025-10-01", "2026-09-30", True), ("2024-01-01", "2024-12-31", True),
+                         ("2025-09-29", "2026-09-30", False)):
+            code, body = ask("vì sao lỗi line FC01 tăng?", saved=dict(sv, last_time_from=a, last_time_to=b))
+            chay_ = len(hoi_sau_calls()) == 1
+            check("15d ky %s..%s -> %s (goi kho %s)" % (a, b, "chay" if ok else "tu choi", chay_), chay_ == ok)
+    finally:
+        if _env_cu is None:
+            os.environ.pop("RANGE_LIMIT_MONTHS_JSON", None)
+        else:
+            os.environ["RANGE_LIMIT_MONTHS_JSON"] = _env_cu
+    # khong lui: env mac dinh -> ky 21 thang bi kep ve 12 thang va van chay (khong tu choi)
+    code, body = ask("vì sao lỗi line FC01 tăng?", saved=sv)
+    hc = hoi_sau_calls()
+    check("15d env mac dinh: kep ve 01/10/2025..30/09/2026 va chay (%s)" % hc,
+          code == 200 and len(hc) == 1 and hc[0][5:] == (date(2025, 10, 1), date(2026, 9, 30)))
 finally:
     restore()
 

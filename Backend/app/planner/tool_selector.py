@@ -380,8 +380,25 @@ _HOI_SAU_LOI_RE = re.compile(
 _HOI_SAU_LINE_RE = re.compile(
     r"(?<!\w)(?:line|chuy[eề]n)\s*(?:[:#]\s*)?([a-z]{0,6}\d[a-z0-9_\-]{0,15})(?![\w\-])",
     re.IGNORECASE)
+# Ma noi tiep sau ma line dau ("chuyen FC01 va FC02", "line FC01/FC02", "FC01, FC02"): match tung buoc tu vi tri
+# cuoi ma truoc (khong luong tu long nhau). Khong nhan ma dung truoc "/so" hay ".so" (ngay "9/2026") hoac don vi
+# thoi gian khi ma toan so ("FC01 va 3 ngay", xet o hoi_sau_plan) -> do bat nham ngay / so luong thanh line.
+_HOI_SAU_LINE_TIEP_RE = re.compile(
+    r"\s*(?:(?:v[aà]|and)(?!\w)|,|/|&|\+)\s*(?:(?:line|chuy[eề]n)\s*(?:[:#]\s*)?)?([a-z]{0,6}\d[a-z0-9_\-]{0,15})"
+    r"(?![\w\-]|[./]\d)",
+    re.IGNORECASE)
+# "3 ngay gan day" = so luong; "2 thang 9" = line 2 roi ten thang (don vi co so theo sau) -> van la ma line
+_DON_VI_TG_RE = re.compile(
+    r"\s*(?:ng[aà]y|th[aá]ng|tu[aầ]n|n[aă]m|gi[oờ]|days?|weeks?|months?|years?|hours?)(?!\w)(?!\s*\d)",
+    re.IGNORECASE)
+# Lop ky tu co '.' (ma model co the "AB1.2"), nhung dau cham cuoi cau ("model AB12.") khong thuoc ma: cat o
+# hoi_sau_plan, khong thi loc model_code = 'AB12.' ra 0 dong va bao nham "khong co nghi pham"
 _HOI_SAU_MODEL_RE = re.compile(
     r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![\w\-.])",
+    re.IGNORECASE)
+# Chu the san xuat: "vi sao" + "loi" chua du ("tai sao bao loi vay?" la hoi ve loi cua chinh Sun -> duong cu)
+_HOI_SAU_CHU_THE_RE = re.compile(
+    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y|machine|equipment)(?!\w)",
     re.IGNORECASE)
 HOI_SAU_CHI_SO = ("loi", "dung")
 HOI_SAU_CAU_TOI_DA = 2000
@@ -408,6 +425,13 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     if not chi_so:
         return None
     ctx = ctx if isinstance(ctx, dict) else {}
+    raw_ctx_lines = ctx.get("line_codes") or []
+    ctx_lines = [str(x).strip().upper() for x in raw_ctx_lines if _ma_ok(str(x or ""))]
+    p = time_expressions.find(t)
+    # Can chu the san xuat: tu line/model/may trong cau, ky ro rang ("loi thang 9/2026"), hoac ngu canh dang loc
+    # line (ke ca ma hong -> van hoi lai line). Khong co gi -> duong cu ("tai sao bao loi vay?").
+    if not (_HOI_SAU_CHU_THE_RE.search(t) or p or raw_ctx_lines):
+        return None
     args: Dict[str, Any] = {"chi_so": chi_so}
     fac = ""
     for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", t.upper()):
@@ -417,16 +441,26 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     fac = fac or str(ctx.get("factory_code") or "").strip().upper()
     if fac and is_factory_code(fac):
         args["factory"] = fac
-    p = time_expressions.find(t)
     if p:
         args["from"], args["to"] = p["from"], p["to"]
     elif ctx.get("last_time_from") and ctx.get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
-    lines = sorted({m.upper() for m in _HOI_SAU_LINE_RE.findall(t)})
+    found = set()
+    for m in _HOI_SAU_LINE_RE.finditer(t):
+        found.add(m.group(1).upper())
+        pos = m.end()
+        # Lay het ma liet ke sau ma dau: >= 2 ma -> hoi lai (truoc day lang le chon ma dau)
+        while True:
+            n = _HOI_SAU_LINE_TIEP_RE.match(t, pos)
+            # Ma toan so ngay truoc don vi thoi gian la so luong ("FC01 va 3 ngay"), khong phai line
+            if not n or (n.group(1).isdigit() and _DON_VI_TG_RE.match(t, n.end())):
+                break
+            found.add(n.group(1).upper())
+            pos = n.end()
+    lines = sorted(found)
     if not lines:
         # Ngu canh dang loc DUNG MOT line thi dung line do; >= 2 line -> hoi lai, khong chon ho
-        c = [str(x).strip().upper() for x in (ctx.get("line_codes") or []) if _ma_ok(str(x or ""))]
-        lines = sorted(set(c))
+        lines = sorted(set(ctx_lines))
     out: Dict[str, Any] = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": args}
     if len(lines) == 1:
         args["line"] = lines[0]
@@ -434,7 +468,7 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
         out["missing"] = ["line"]
         if lines:
             out["line_options"] = lines[:20]
-    models = sorted({m for m in _HOI_SAU_MODEL_RE.findall(t)})
+    models = sorted({m.rstrip(".") for m in _HOI_SAU_MODEL_RE.findall(t)})
     if len(models) == 1:
         args["model"] = models[0]
     return out
