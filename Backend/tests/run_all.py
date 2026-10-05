@@ -313,6 +313,8 @@ UNIT = [
      ["tests/test_planner_gb_chuoi_b09d2c.py"], ""),
     ("group_by chuỗi B09d2c — tester vòng 1: nhân chứng planner cũ 7652d91 (mọi template khác giữ y hệt, 5 template lệnh SX đổi), ranh 31/12–01/01, chuỗi Hàn/Anh/dấu phẩy thừa, pareto/limit, số âm",
      ["tests/test_planner_gb_chuoi_b09d2c_tester.py"], ""),
+    ("Điền tháng thiếu B09d2d: dòng điền số lượng 0 / tỉ lệ None / không chép line, tháng ≤ hiện tại, sắp month None cuối, so tập tháng, top-N không điền, data bẩn, 'Month'/ZWSP = 'month' (lệnh SX), đột biến",
+     ["tests/test_fill_thang_b09d2d.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

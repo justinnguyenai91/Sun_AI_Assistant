@@ -226,6 +226,48 @@ def _sanitize_rows(rows):
 _OEE_SLOW_UNTIL: Dict[tuple, float] = {}
 _OEE_SLOW_COOLDOWN = float(os.getenv("PROD_TABLE_REAL_OEE_COOLDOWN", "300"))
 
+_PO_SEARCH = "/productionOrder/search"
+
+
+# Ten chieu chuan cua nhanh gop lenh SX. Khong lower() tron: "processType"/"prodStatus" la camelCase,
+# lower() se bien chung thanh chieu la.
+_PO_DIMS = {d.lower(): d for d in ("line", "month", "year", "quarter", "week", "date", "prodStatus", "model",
+                                   "processType", "shift", "symptom")}
+
+
+def _norm_dim(x: Any) -> str:
+    """B09d2d: "Month", " month" + ZWSP, "MONTH" -> "month". Dung cung bo ky tu vo hinh voi token MES
+    (str.strip() khong cat ZWSP/BOM) de mot chieu dan tu clipboard khong bi coi la chieu la.
+    Ten khong nam trong _PO_DIMS giu nguyen chu hoa/thuong nhu truoc."""
+    from app.adapters.mes_token import _EDGE
+    s = str(x).strip(_EDGE)
+    return _PO_DIMS.get(s.lower(), s)
+
+
+# B09d2d: cot ty le / trung binh cua dong dien thang thieu phai la None ("khong co du lieu"), khong phai 0%:
+# 0% dat ke hoach nghia la co ke hoach ma khong lam, con thang thieu la khong co gi de chia.
+_RATE_KEY_RE = re.compile(r"(_percent|_pct|rate|ratio|ppm|%)\s*$|^avg", re.IGNORECASE)
+
+
+def _zero_month_row(template: Dict[str, Any], month: str) -> Dict[str, Any]:
+    """Dong cho thang thieu, dung tu tung khoa cua khuon thay vi template.copy(): truoc day dong dien chep
+    lineCode/modelCode cua dong dau va giu % dat = 0. Giu du khoa (gia tri None) de bang/FE khong lech cot."""
+    out: Dict[str, Any] = {}
+    for k, v in template.items():
+        if k == "month":
+            out[k] = month
+        elif k == "factoryCode":
+            out[k] = v
+        elif _RATE_KEY_RE.search(str(k)):
+            out[k] = None
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[k] = 0
+        else:
+            # chuoi (lineCode, modelName, date, week, "12.5%"...), dict, bool: khong co gi de chep cho thang trong
+            out[k] = None
+    out["month"] = month
+    return out
+
 class Planner:
     """
     Planner orchestrates execution flow:
@@ -589,9 +631,29 @@ class Planner:
                 return response
             # Only fill for time range queries with month grouping
             group_by = execution_plan.get("group_by")
+            # B09d2d: chuan hoa giong _normalize_group_by cua _response_phase ("Month", ZWSP -> "month"), chi cho
+            # lenh SX; endpoint khac giu so khop chinh xac vi _response_phase cua chung khong doi chuoi -> dong tho,
+            # dien them dong "month" vao bang tho la sai.
+            if execution_plan.get("endpoint") == _PO_SEARCH:
+                if isinstance(group_by, str):
+                    group_by = [p for p in (_norm_dim(s) for s in group_by.split(",")) if p]
+                elif isinstance(group_by, list):
+                    group_by = [_norm_dim(s) for s in group_by]
             if not group_by or (isinstance(group_by, list) and "month" not in group_by) or (isinstance(group_by, str) and group_by != "month"):
                 return response
-            
+            # B09d2d: co limit hoac sap theo cot khac month = cau top-N -> dong 0 chen vao se vuot limit va bi
+            # sap lai theo thang, pha thu tu. Doi lai: "thang thap nhat" khong thay thang trong (ghi de-xuat).
+            _lim = execution_plan.get("limit")
+            try:
+                if _lim is not None and not isinstance(_lim, bool) and int(_lim) > 0:
+                    return response
+            except (TypeError, ValueError):
+                pass
+            _ob = execution_plan.get("order_by")
+            _ob_field = _ob.get("field") if isinstance(_ob, dict) else _ob
+            if _ob_field and (not isinstance(_ob_field, str) or _norm_dim(_ob_field) != "month"):
+                return response
+
             # Date range might be at top level or in filters
             filters = execution_plan.get("filters") or {}
             from_date = execution_plan.get("from") or filters.get("from")
@@ -626,16 +688,19 @@ class Planner:
                 if isinstance(row, dict):
                     month = row.get("month")
                     if month:
-                        existing_months.add(month)
-            
-            # Add missing months with zero values
-            if len(existing_months) < len(all_months):
-                # Get template from first row, or create minimal template
-                if rows:
-                    template = rows[0].copy()
-                else:
+                        existing_months.add(str(month)[:7])
+
+            # B09d2d: so theo TAP thang, khong dem: dong thang lech UTC (vd 2025-09 khi hoi 10..01) lam so thang
+            # bang nhau du thang 12 van thieu -> truoc day khong dien.
+            # Never fabricate rows for months that have not happened yet ("no data" must stay "no data").
+            from datetime import date as _date
+            current_month = _date.today().strftime("%Y-%m")
+            missing = [m for m in all_months if m <= current_month and m not in existing_months]
+            if missing:
+                template = next((r for r in rows if isinstance(r, dict)), None)
+                if template is None:
                     # Create minimal template for empty response
-                    ctx = execution_plan.get("filters", {})
+                    ctx = execution_plan.get("filters") or {}
                     template = {
                         "month": "",
                         "totalActualQty": 0,
@@ -645,31 +710,18 @@ class Planner:
                     fc = ctx.get("factoryCode")
                     if fc:
                         template["factoryCode"] = fc
-                
-                from datetime import date as _date
-                current_month = _date.today().strftime("%Y-%m")
-                for month in all_months:
-                    # Never fabricate rows for months that have not happened yet
-                    # ("no data" must stay "no data" for future ranges).
-                    if month > current_month:
-                        continue
-                    if month not in existing_months:
-                        zero_row = template.copy()
-                        zero_row["month"] = month
-                        # Set numeric fields to 0
-                        for key in zero_row:
-                            if key not in ["month", "factoryCode", "line", "model", "date"]:
-                                if isinstance(zero_row[key], (int, float)):
-                                    zero_row[key] = 0
-                                elif isinstance(zero_row[key], str) and "%" in zero_row[key]:
-                                    zero_row[key] = "0.0%"
-                        rows.append(zero_row)
-                
-                # Sort by month
-                rows.sort(key=lambda x: x.get("month", ""))
+                for month in missing:
+                    rows.append(_zero_month_row(template, month))
+
+                # month None/rong (planDate hong) nam cuoi; truoc day so None voi chuoi -> TypeError, nuot mat
+                # ca buoc sap. Phan tu khong phai dict cung xuong cuoi thay vi lam vo .get.
+                def _mkey(x):
+                    m = x.get("month") if isinstance(x, dict) else None
+                    return (not m, str(m or ""))
+                rows.sort(key=_mkey)
                 response["data"] = rows
                 response["count"] = len(rows)
-                logger.info(f"Filled {len(all_months) - len(existing_months)} missing months in range {from_date} to {to_date}")
+                logger.info(f"Filled {len(missing)} missing months in range {from_date} to {to_date}")
         
         except Exception as e:
             logger.warning(f"Failed to fill missing periods: {e}")
@@ -1542,6 +1594,14 @@ class Planner:
         def _normalize_group_by(gb):
             if gb is None:
                 return None
+            # B09d2d: lenh SX: "Month", "MONTH", " month" + ZWSP/BOM/NBSP phai giong het "month" (truoc day ra dong
+            # tho hoac chieu la). Endpoint khac giu nhu cu: /process-defect co nhanh rieng phan biet chuoi/list.
+            if (execution_plan or {}).get("endpoint") == _PO_SEARCH:
+                if isinstance(gb, str):
+                    gb = gb.split(",")
+                if isinstance(gb, list):
+                    parts = [p for p in (_norm_dim(x) for x in gb) if p]
+                    return parts or None
             if isinstance(gb, list):
                 parts = [str(x).strip() for x in gb if str(x).strip()]
                 return parts or None
@@ -1578,6 +1638,8 @@ class Planner:
 
         # Keep backwards-compatible line-only aggregation
         if group_by == "line" or group_by == ["line"]:
+            # B09d2d: None/chuoi/so lan trong data (adapter loi, kho tra dong hong) lam .get vo ca bang
+            data = [r for r in data if isinstance(r, dict)] if isinstance(data, list) else data
             # Aggregate numeric metrics by line id/name
             agg = {}
 
@@ -1822,6 +1884,9 @@ class Planner:
 
         # Generic multi-dimension aggregation (config-driven group_by list)
         if isinstance(group_by, list) and len(group_by) > 0:
+            # B09d2d: chi gop phan tu dict; None/chuoi/so truoc day lam vo extract_* -> mat ca bang
+            data = [r for r in data if isinstance(r, dict)] if isinstance(data, list) else data
+
             def primitive_key(value):
                 """Return a hashable, stable key for grouping.
 

@@ -54,6 +54,13 @@ def new(p, rows):
     return run_with(Planner, p, rows)
 
 
+def resp_only(cls, p, rows):
+    """B09d2d: chi _response_phase (noi chuan hoa group_by). _fill_missing_periods da sua co chu dich o B09d2d
+    (dong dien khong chep line, ty le None, sap duoc month None) nen so ca pipeline voi 7652d91 se luon khac."""
+    pl = cls(None, None, maa.ApiDataAdapter())
+    return pl._response_phase([dict(r) if isinstance(r, dict) else r for r in rows], p)["data"]
+
+
 def plan(tid, gb, **kw):
     return C.plan(tid, gb, **kw)
 
@@ -120,17 +127,18 @@ def case_oracle():
                   any("poId" in r for r in a) and not any("poId" in r for r in b))
         else:
             n_same += 1
-            check("(A) %s %s %r: giong het ban cu" % (tid, ep, gb), repr(a) == repr(b))
+            check("(A) %s %s %r: giong het ban cu (response_phase)" % (tid, ep, gb),
+                  repr(resp_only(Old, p, rows)) == repr(resp_only(Planner, p, rows)))
     check("(A) da so >= 20 template giong het (%d) va dung 5 template doi (%d)" % (n_same, n_diff),
           n_same >= 20 and n_diff == 5)
     # process-defect voi moi chieu chuoi: giong het ban cu (khong chi month)
     for gb in ("month", "week", "date", "model", "processType", "line", "symptom", "Month", "월"):
         p = {"endpoint": C.DEF_EP, "group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
-        check("(A) process-defect %r giong het ban cu" % gb, repr(run_with(Old, p, C.DEF)) == repr(new(p, C.DEF)))
+        check("(A) process-defect %r giong het ban cu" % gb, repr(resp_only(Old, p, C.DEF)) == repr(resp_only(Planner, p, C.DEF)))
     # Plan ep template_id nhung thieu endpoint: giong het ban cu
     for gb in ("month", "week", "date"):
         p = {"group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
-        check("(A) khong endpoint %r giong het ban cu" % gb, repr(run_with(Old, p, C.API)) == repr(new(p, C.API)))
+        check("(A) khong endpoint %r giong het ban cu" % gb, repr(resp_only(Old, p, C.API)) == repr(resp_only(Planner, p, C.API)))
 
 
 # ---------------------------------------------------------------- (B) ranh gioi nam
@@ -159,15 +167,16 @@ def case_year():
           m.get("2025-12", {}).get("totalPlanQty") == 0 and m.get("2025-12", {}).get("totalActualQty") == 0)
     check("(B) kho 11: %% dat = 150/200 = 75 %r" % m["2025-11"].get("plan_attainment_percent"),
           m["2025-11"].get("plan_attainment_percent") == 75.0)
-    # Ghi nhan (khong tinh loi o viec nay): dong dien 0 mang % dat 0 thay vi None khi plan = 0
+    # B09d2d (truoc la [do]): dong dien thang 12 mang % dat / hieu suat / tact = None, khong phai 0
     z = m.get("2025-12", {})
-    print("  [do] dong dien 0 thang 12: plan_attainment_percent=%r yield_percent=%r avgTactTime=%r"
-          % (z.get("plan_attainment_percent"), z.get("yield_percent"), z.get("avgTactTime")))
-    # Ghi nhan (co tu truoc): >= 1 dong planDate hong (month None) lam rows.sort trong _fill_missing_periods vo ->
-    # thang dien 0 nam cuoi, khong sap
+    check("(B) dong dien 12: ty le None %r" % ((z.get("plan_attainment_percent"), z.get("yield_percent"),
+                                                z.get("avgTactTime")),),
+          all(z.get(k, 0) is None for k in ("plan_attainment_percent", "yield_percent", "avgTactTime")))
+    # B09d2d (truoc la [do]): dong planDate hong (month None) khong con lam vo buoc sap -> thang tang dan, None cuoi
     bad = C.API + [dict(C.API[0], planDate=""), dict(C.API[1], planDate="Invalid Date")]
     out = new(plan("prod.achievement.month", "month", frm="2026-06-01", to="2026-09-30"), bad)
-    print("  [do] planDate hong + dien thang: thu tu %r" % [r.get("month") for r in out])
+    check("(B) planDate hong + dien thang: thu tu %r" % [r.get("month") for r in out],
+          [r.get("month") for r in out] == ["2026-06", "2026-07", "2026-08", "2026-09", None])
     check("(B) planDate hong: thang 08 van 160, du 06..09", {r.get("month"): r.get("totalPlanQty") for r in out}.get(
         "2026-08") == 160.0 and {"2026-06", "2026-07", "2026-08", "2026-09"} <= {r.get("month") for r in out})
     # Mui gio trong planDate: lay thang theo chuoi (nhu nhanh list tu truoc), chuoi == list
