@@ -73,6 +73,9 @@ python run_eval.py --cases cases_hoithoai.yaml --only H03                  # mot
   khong luu phan hoi khac 200 (thieu featureCode -> 4xx); khong dat co thi proxy luu ca 4xx nhu truoc.
   Chay `--ghi` trong container tam tu anh prod (co env MES), mount `tests/eval` chi-doc, vd:
   `docker exec -w /app sun_test_x python /eval/nap_thieu.py --ghi --log /eval/snapshots/missing.log`.
+- **B53a6:** `nap_thieu` cho qua GET `productionOrder/search` khong pk (nha may theo tien to dong log), bo dong co
+  ky tu dieu khien, liet ke chi in duong + ten tham so + from/to/pk (khong in nguyen query), `--ghi` dung khi
+  `--proxy-tms` trung `--proxy-djvn`; `SUN_GHI_CHI_200` chi bat voi 1/true/yes; `_save` khong ghi de ban ghi da co.
 - Bao cao json luu `raw` (phan hoi Sun) tung luot -> `--rescore reports/eval_<ngay_gio>.json` cham lai offline
   khi sua bo cham, khong goi Sun / Groq.
 - Bo hien co 14 chuoi. H11 (loi), H12 (OEE), H14 (DJVN dung may T7) bo o B53a vong 1 vi thieu ban ghi, **B53a3

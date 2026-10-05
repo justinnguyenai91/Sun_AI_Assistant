@@ -205,8 +205,9 @@ try:
         r_nul, o_nul = chay(nap.ghi, kq["can"], {"TMS": "http://127.0.0.1:9"}, 20, "Bearer eyJx")
     finally:
         _hx.Client.send = _real_send
-    check("T4.2 dong co NUL -> --ghi: 0 lan gui, canh bao InvalidURL, khong lo token (%r)" % o_nul.splitlines()[:1],
-          not n_nul and r_nul["canh_bao"] == len(kq["can"]) and "InvalidURL" in o_nul
+    # B53a6: dong NUL bi bo ngay o loc() (ly do "ky tu dieu khien") -> khong vao 'can', khong an o tran
+    check("T4.2 dong co NUL -> bo o loc, 0 dong can, 0 lan gui, khong lo token (%r)" % kq["bo"],
+          not n_nul and not kq["can"] and kq["bo"].get("ky tu dieu khien") == 2 and r_nul["canh_bao"] == 0
           and not any(x in o_nul for x in BIMAT))
     # NBSP / BOM / zero-width o dau dong, giua cac truong, cuoi dong -> mot dong
     v = ["\ufeff" + base, base.replace(" ", "\u00a0"), base.replace(" ", "\u200b ") + "\u00a0", base + "\r", "\t" + base]

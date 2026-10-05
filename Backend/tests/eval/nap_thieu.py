@@ -12,6 +12,8 @@ Chi giu:
   - GET duoi /api/ (POST khong co body trong missing.log -> khong tai tao duoc khoa, bao rieng; chi thu duoc khi
     Sun goi lai o lan phat lai/ghi sau).
   - factoryPks la pk HIEN HANH (FAC01-6 / DJVN1-13); DJVN1-6 la cua anh cu, Sun khong con gui.
+    GET khong pk chi qua neu duong thuoc KHONG_PK_DUOC (productionOrder/search, B53a6).
+  - dong co ky tu dieu khien (NUL...) bi bo.
   - duong dan qua duoc duong_an_toan / trong_api cua proxy (khong "..", ";", ky tu ma hoa).
   - chua co ban ghi khop _key trong thu muc snapshots.
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import unicodedata
 from urllib.parse import parse_qsl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +36,12 @@ import mes_recorder as rec  # noqa: E402
 
 PK_HIEN_HANH = {"TMS": "FAC01-6", "DJVN": "DJVN1-13"}
 PROXY_MAC_DINH = {"TMS": "http://172.17.0.1:8093", "DJVN": "http://172.17.0.1:8094"}
+# GET duoc phep khong co pk (B53a6): Sun goi productionOrder theo nha may cua cong proxy, khong gui factoryPk
+# (cau TG46). Nha may lay tu tien to dong log = cong proxy da nhan -> khong gan nham sang nha may kia.
+# Duong khac khong pk van bo: khong biet MES tra pk nao.
+KHONG_PK_DUOC = {"/api/rest/v1/productionOrder/search"}
+# Tham so in ra khi liet ke: chi khoang ngay + pk. Gia tri khac (featureCode, ma nguoi dung...) khong in.
+_IN_GIA_TRI = ("from", "to", "factoryPk", "factoryPks")
 # NBSP / BOM / zero-width hay dinh khi chep log qua clipboard -> coi nhu khoang trang
 _VO_HINH = " ﻿​"
 
@@ -69,6 +78,11 @@ def loc(lines, snap_dir: str) -> dict:
         out["bo"][ly_do] = out["bo"].get(ly_do, 0) + 1
 
     for raw in lines:
+        # NUL / byte dieu khien = log hong (ghi do, chep loi) -> khong dung lam khoa, khong chiem o tran.
+        # Tab / CR la khoang trang chep qua clipboard (_lam_sach da xu ly, B53a5 T4.3) -> khong tinh.
+        if any(unicodedata.category(c) == "Cc" and not c.isspace() for c in raw):
+            bo("ky tu dieu khien")
+            continue
         p = phan_tich(raw)
         if p is None:
             bo("dong rong / sai dang")
@@ -88,7 +102,8 @@ def loc(lines, snap_dir: str) -> dict:
         # productionOrder dung factoryPk (so it), cac endpoint khac factoryPks -> xet ca hai
         pks = [v for k, v in params if k in ("factoryPks", "factoryPk")]
         # POST search-v2 cua TMS khong mang pk -> van bao (rieng); co pk thi phai la pk hien hanh
-        if (not pks and method == "GET") or any(v != PK_HIEN_HANH[factory] for v in pks):
+        khong_pk_xau = not pks and method == "GET" and duong not in KHONG_PK_DUOC
+        if khong_pk_xau or any(v != PK_HIEN_HANH[factory] for v in pks):
             bo("pk khong hien hanh")
             continue
         key = rec._key(factory, duong, params, method, b"")
@@ -105,6 +120,15 @@ def loc(lines, snap_dir: str) -> dict:
             continue
         out["can"].append(item)
     return out
+
+
+def tom_tat(it: dict) -> str:
+    """Mo ta dong can nap ma khong in nguyen query: duong + ten tham so + gia tri ngay/pk.
+    Query co the mang featureCode / ma nguoi dung -> bao cao chep ra ngoai khong duoc lo."""
+    params = parse_qsl(it["query"], keep_blank_values=True)
+    ten = ",".join(k for k, _ in params)
+    gia_tri = " ".join("%s=%s" % (k, v) for k, v in params if k in _IN_GIA_TRI)
+    return ("%s %s [%s] %s" % (it["factory"], it["path"], ten, gia_tri)).rstrip()
 
 
 def doc_log(paths) -> list:
@@ -169,11 +193,16 @@ def main(argv=None) -> int:
           % (len(kq["can"]), len(kq["post"]), kq["da_co"],
              ", ".join("%s %d" % kv for kv in sorted(kq["bo"].items())) or "0"))
     for it in kq["can"]:
-        print("  GET  %s %s?%s" % (it["factory"], it["path"], it["query"]))
+        print("  GET  " + tom_tat(it))
     for it in kq["post"]:
-        print("  POST %s %s?%s (chi thu duoc khi Sun goi lai)" % (it["factory"], it["path"], it["query"]))
+        print("  POST %s (chi thu duoc khi Sun goi lai)" % tom_tat(it))
     if not args.ghi:
         return 0
+
+    # Hai nha may chung mot proxy -> ban ghi DJVN se nam duoi khoa / thu muc TMS (hoac nguoc lai): dung han
+    if args.proxy_tms.strip().rstrip("/").lower() == args.proxy_djvn.strip().rstrip("/").lower():
+        print("DUNG: --proxy-tms trung --proxy-djvn — ban ghi se gan nham nha may, khong goi gi")
+        return 2
 
     tran = rec._doc_tran(os.getenv("SUN_MES_GHI_TOI_DA"))
     auth = _auth_header()

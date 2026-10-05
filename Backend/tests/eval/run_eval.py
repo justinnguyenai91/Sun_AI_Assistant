@@ -42,7 +42,8 @@ UNSCORED_TAG = "[chua co dap an]"
 def is_unscored(r: dict) -> bool:
     """Luot 'chua cham': SAI chi vi cac loi [chua co dap an]. Suy tu errors (khong chi doc co) de bao cao cu
     (truoc B53a5, khong co truong unscored) va --rescore khong raw van loai dung khoi mau so."""
-    if r.get("unscored"):
+    # Co cu chi tin khi luot SAI: luot da DAT ma mang co (bao cao sua tay / loi ghi) khong duoc rot khoi mau so
+    if r.get("unscored") and not r.get("ok"):
         return True
     errs = r.get("errors") or []
     return (not r.get("ok")) and bool(errs) and all(str(e).startswith(UNSCORED_TAG) for e in errs)
