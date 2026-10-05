@@ -115,6 +115,7 @@ def main():
     os.environ.pop("DW_READ_TIMEOUT_S", None)
     try:
         cases()
+        cases_tester()
     finally:
         dw_reader.asyncpg.connect = REAL_CONNECT
         hs.phan_tich = REAL_PHAN_TICH
@@ -317,6 +318,86 @@ def cases():
     dat(kho)
     snap = asyncio.run(dw_reader.snapshot_date("FAC01"))
     check("_run cu: snapshot_date qua _ket_noi, dong ket noi", kho.connects == 1 and kho.closed == 1 and snap is None)
+
+
+def cases_tester():
+    """B11b1 tester (05/10): ca co tinh lam hong ngoai bo cua coder."""
+    full = dw_reader.DW_MAX_CONCURRENT
+
+    # T1. sun_core 05/10 (sun_reader, chi doc): DJVN1 line FC01 co 2 nut kg_node — 45 DELETED (0 dong facts) / 50 RUNNING
+    # (153 dong loi, san luong toi 28/09); FAC01 SL01: 6 DELETED / 7 HIDDEN. Ca 13 nut line DELETED deu 0 dong facts.
+    # Khong loc DELETED -> hoi sau line FC01 luon bi tu choi (DwLineKhongRo [45, 50]). Luat ca-bien muc 4: chon ban song.
+    q = hs.sql_line_nut()
+    check("T1 sql_line_nut bo nut DELETED (DJVN1 FC01: 45 DELETED / 50 RUNNING): %s" % q, "DELETED" in q)
+
+    # T2. dau vao sai -> DwUnavailable, 0 ket noi, luot nguyen
+    sai = [("djvn1", "loi", "L41", None, K0, K1), ("DJVN", "loi", "L41", None, K0, K1),
+           (None, "loi", "L41", None, K0, K1), ("FAC01", "LOI", "L41", None, K0, K1),
+           ("FAC01", None, "L41", None, K0, K1), ("FAC01", "loi", "L41", None, K1, K0),
+           ("FAC01", "loi", "L41", "\ud800", K0, K1), ("FAC01", "loi", "\ud800", None, K0, K1),
+           ("FAC01", "loi", "L" * 101, None, K0, K1), ("FAC01", "loi", None, None, K0, K1),
+           ("FAC01", "loi", 41, None, K0, K1), ("FAC01", "loi", "L41", None, D(2025, 1, 1), D(2026, 1, 3)),
+           ("FAC01", "loi", "L41", None, "2026-06-01", K1), ("FAC01", "loi", "L\x00", None, K0, K1)]
+    for a in sai:
+        kho = Kho()
+        dat(kho)
+        r, sv = goi(*a)
+        check("T2 dau vao sai %r -> DwUnavailable, 0 ket noi: %r" % (a[:4], r),
+              isinstance(r, dw_reader.DwUnavailable) and kho.connects == 0 and sv in (None, full))
+
+    # T3. ky 31/12 -> 01/01 (qua nam), DJVN1 dung: tham so ngay dung, nen 28 ngay truoc, khong bang linh kien
+    kho = Kho(line_ids=[50])
+    dat(kho)
+    r, sv = goi("DJVN1", "dung", "FC01", None, D(2025, 12, 31), D(2026, 1, 1))
+    ok = isinstance(r, dict)
+    check("T3 qua nam: dict %r" % (r if not ok else "",), ok and sv == full)
+    if ok:
+        check("T3 nen = [03/12/2025, 30/12/2025]", r["nen"] == [D(2025, 12, 3), D(2025, 12, 30)])
+        check("T3 dung: khong khoa linh kien, line_code giu", "nghi_pham_linh_kien" not in r and r["line_code"] == "FC01")
+        check("T3 moi cau sau line_nut mang factory DJVN1 o $1",
+              all(a[0] == "DJVN1" for sq, a in kho.sqls[1:] if a))
+        check("T3 bang chung (neu co) qua loc", all(dw_reader._sql_hoi_sau_ok(sq) for sq, _a in kho.sqls[1:]))
+
+    # T4. phan_tich nem loi bat ky (ValueError / HoiSauError / KeyError) -> DwUnavailable, dong ket noi, tra luot
+    for exc in (ValueError("hong"), hs.HoiSauError("du lieu la"), KeyError("x")):
+        def no(*_a, _e=exc):
+            raise _e
+        hs.phan_tich = no
+        kho = Kho()
+        dat(kho)
+        r, sv = goi("FAC01", "loi", "L41", None, K0, K1)
+        check("T4 phan_tich nem %s -> DwUnavailable, dong, tra luot: %r" % (type(exc).__name__, r),
+              isinstance(r, dw_reader.DwUnavailable) and kho.closed == 1 and sv == full)
+    hs.phan_tich = REAL_PHAN_TICH
+
+    # T5. kg_node tra node_id la (None / chuoi) -> DwUnavailable, khong treo, tra luot
+    for ids in ([None], ["abc"]):
+        kho = Kho(line_ids=ids)
+        dat(kho)
+        r, sv = goi("FAC01", "loi", "L41", None, K0, K1)
+        check("T5 node_id hong %r -> DwUnavailable: %r" % (ids, r),
+              isinstance(r, dw_reader.DwUnavailable) and kho.closed == 1 and sv == full)
+
+    # T6. line_code zero-width / chi khoang trang: giu nguyen qua $2, 0 nut -> DwLineKhongRo [] (khong doan)
+    for lc in ("\u200bL41", " ", "\ufeff"):
+        kho = Kho(line_ids=[])
+        dat(kho)
+        r, sv = goi("FAC01", "loi", lc, None, K0, K1)
+        check("T6 line_code %r -> DwLineKhongRo [] va $2 giu nguyen" % lc,
+              isinstance(r, dw_reader.DwLineKhongRo) and r.ids == [] and kho.sqls[0][1] == ("FAC01", lc)
+              and sv == full)
+
+    # T7. hai hoi_sau song song tren hai ket noi rieng: khong lan ket qua / tham so
+    kho = Kho(line_ids=[41])
+    dat(kho)
+
+    async def _hai():
+        return await asyncio.gather(dw_reader.hoi_sau("FAC01", "loi", "A1", None, K0, K1),
+                                    dw_reader.hoi_sau("FAC01", "dung", "B2", None, K0, K1))
+    ra = asyncio.run(_hai())
+    check("T7 song song: hai dict dung chi_so / line_code, 2 ket noi dong",
+          [x["chi_so"] for x in ra] == ["loi", "dung"] and [x["line_code"] for x in ra] == ["A1", "B2"]
+          and kho.connects == 2 and kho.closed == 2)
 
 
 if __name__ == "__main__":

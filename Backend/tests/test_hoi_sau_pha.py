@@ -205,6 +205,7 @@ def main():
           any(g.startswith("Loc model_code: 5 dong") for g in out["ghi_chu"]) and out["so_nghi_pham"] == 0)
 
     b11b1(F, K0, K1)
+    b11b1_tester(F, K0, K1)
     print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, n))
     return 1 if fails else 0
 
@@ -310,6 +311,48 @@ def b11b1(F, K0, K1):
     check("sql_line_nut: chi $1 / $2, node_type line, co LIMIT",
           "$1::text" in s and "$2::text" in s and "n.node_type = 'line'" in s and "$3" not in s
           and s.endswith("LIMIT %d" % hs.LINE_NUT_TOI_DA))
+
+
+def b11b1_tester(F, K0, K1):
+    """B11b1 tester (05/10): ca co tinh lam hong (e) hai bang, (a) lich, cham_diem loc loai."""
+    M = [mau(True, 100, 7), mau(False, 400, 28)]
+    # E1. cung ma 'X1' o symptom va part_material -> hai bang, bang chung gan dung loai nut (symptom:300 / material:500)
+    r = Run(cham=M + [tu("symptom", "X1", True, 5), tu("part_material", "X1", True, 9)],
+            bang=[("symptom", 300, "X1", True, "loi_hien_tuong", "work_station", 200, 2, None, None, 7),
+                  ("material", 500, "X1", True, "dung_vat_tu", "po", 9, 1, None, None, 7)])
+    o = hs.phan_tich(F, "loi", 3, None, K0, K1, r)
+    s_, p_ = o["nghi_pham"], o["nghi_pham_linh_kien"]
+    check("E1 cung ma X1: moi bang 1 dong, so dung loai",
+          len(s_) == 1 and len(p_) == 1 and s_[0]["so_ky"] == 5 and p_[0]["so_ky"] == 9
+          and s_[0]["loai"] == "symptom" and p_[0]["loai"] == "part_material")
+    check("E1 bang chung khong lan: symptom id [300], linh kien id [500]: %r / %r" % (s_[0]["id"], p_[0]["id"]),
+          s_[0]["id"] == [300] and p_[0]["id"] == [500])
+    # E2. chi symptom -> khoa linh kien van co, rong, tong 0
+    o = hs.phan_tich(F, "loi", 3, None, K0, K1, Run(cham=M + [tu("symptom", "S1", True, 5)]))
+    check("E2 chi symptom: nghi_pham_linh_kien [] / 0",
+          o.get("nghi_pham_linh_kien") == [] and o.get("so_nghi_pham_linh_kien") == 0 and o["so_nghi_pham"] == 1)
+    # E3. 3 symptom + 25 part: tong rieng, part cat 20, symptom khong bi part chiem cho
+    rows = M + [tu("symptom", "S%d" % i, True, 1) for i in range(3)] + \
+        [tu("part_material", "P%02d" % i, True, 1000 + i) for i in range(25)]
+    o = hs.phan_tich(F, "loi", 3, None, K0, K1, Run(cham=rows))
+    check("E3 tong rieng 3 / 25, dai 3 / 20",
+          (o["so_nghi_pham"], o["so_nghi_pham_linh_kien"], len(o["nghi_pham"]), len(o["nghi_pham_linh_kien"]))
+          == (3, 25, 3, 20))
+    # E4. cham_diem loc loai rong / loai la -> 0 nghi pham, mau van doc
+    m4, ds, tg = hs.cham_diem(M + [tu("symptom", "S1", True, 5)], ())
+    check("E4 cham_diem loai=() -> [] / 0, mau giu", ds == [] and tg == 0 and m4["ky"]["so"] == 100)
+    # A1. moi ngay co lich deu thieu phut (None) -> tb None, khong 0
+    t = hs.tong_lich([(D(2026, 6, 1), True, None, "A", None, 1, 1, None, None, 5),
+                      (D(2026, 6, 2), True, None, "A", None, 1, 1, None, None, 5)], D(2026, 6, 1))
+    check("A1 ngay co lich khong co phut -> tb None (khong 0): %r" % t["ky"]["phut_tb_ngay_co_lich"],
+          t["ky"]["phut_tb_ngay_co_lich"] is None and t["ky"]["phut_ke_hoach"] is None)
+    # A2. 31/12 -> 01/01: ngay khong lich 01/01 co phut 999 -> khong vao tb, van vao tong
+    t = hs.tong_lich([(D(2025, 12, 31), True, 480, "A", None, 1, 1, None, None, 5),
+                      (D(2026, 1, 1), False, 999, None, None, 0, 0, None, None, 0)], D(2025, 12, 31))
+    check("A2 qua nam: tb 480, tong 1479", t["ky"]["phut_tb_ngay_co_lich"] == 480 and t["ky"]["phut_ke_hoach"] == 1479)
+    # A3. phut am (du lieu hong) khong bi doi dau / bo — in dung so (luat 5: khong giau)
+    t = hs.tong_lich([(D(2026, 6, 1), True, -60, "A", None, 1, 1, None, None, 5)], D(2026, 6, 1))
+    check("A3 phut am in dung so -60", t["ky"]["phut_tb_ngay_co_lich"] == -60)
 
 
 if __name__ == "__main__":
