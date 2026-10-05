@@ -315,6 +315,8 @@ UNIT = [
      ["tests/test_planner_gb_chuoi_b09d2c_tester.py"], ""),
     ("Điền tháng thiếu B09d2d: dòng điền số lượng 0 / tỉ lệ None / không chép line, tháng ≤ hiện tại, sắp month None cuối, so tập tháng, top-N không điền, data bẩn, 'Month'/ZWSP = 'month' (lệnh SX), đột biến",
      ["tests/test_fill_thang_b09d2d.py"], ""),
+    ("Điền tháng thiếu B09d2d — tester vòng 1: cột tỉ lệ tên lạ / year, hoa-thường camelCase, nhân chứng e915a24 (mọi template, /process-defect, nhánh line), limit/order_by month desc, vắt năm/tương lai, OEE sau điền, 5 đột biến",
+     ["tests/test_fill_thang_b09d2d_tester.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
