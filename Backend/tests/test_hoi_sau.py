@@ -655,6 +655,7 @@ def vong2_tester(cname):
 
         # --- F. B11b1: dw_reader.hoi_sau tren driver that (role chi doc, cau noi thread, line_code -> id kg_node)
         b11b1_dw(ip)
+        b11b1_tester2(ip)
     finally:
         loop.run_until_complete(conn.close())
         loop.close()
@@ -739,6 +740,94 @@ def b11b1_dw(ip):
               [int(r[0]) for r in run(hs.sql_line_nut().replace(bo, ""), ["FAC01", "LDUP"])] == [60, 61]
               and [int(r[0]) for r in run(hs.sql_model_nut().replace(bo, ""), ["FAC01", "MDEL"])] == [410, 411, 412])
         check("dw_reader.hoi_sau that: tra du luot", dw_reader._sem[1]._value == dw_reader.DW_MAX_CONCURRENT)
+    finally:
+        dw_reader._sem = None
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def b11b1_tester2(ip):
+    """B11b1 tester vong 2: pha bo loc DELETED cua sql_line_nut / sql_model_nut tren driver that. Id 900+ rieng."""
+    import asyncio
+    from app.adapters import dw_reader
+
+    q = ["('FAC01', 'to_chuc', 'line', %d, 'LNHIEU', 'x', 'DELETED')" % i for i in range(900, 925)]
+    q.append("('FAC01', 'to_chuc', 'line', 925, 'LNHIEU', 'song', 'RUNNING')")
+    q += ["('FAC01', 'to_chuc', 'line', 926, 'LCHAI', 'a', 'DELETED')",
+          "('FAC01', 'to_chuc', 'line', 927, 'LCHAI', 'b', NULL)",
+          # cung ma: FAC01 song, DJVN1 chi DELETED -> DJVN1 khong muon nut FAC01
+          "('FAC01', 'to_chuc', 'line', 928, 'LHAI', 'a', 'RUNNING')",
+          "('DJVN1', 'to_chuc', 'line', 929, 'LHAI', 'a', 'DELETED')",
+          # chu thuong / co khoang trang: kho that chi co 'DELETED' hoa -> giu dung chuoi
+          "('FAC01', 'to_chuc', 'line', 930, 'LTHUONG', 'a', 'deleted')",
+          # model chi co ban DELETED
+          "('FAC01', 'danh_muc', 'material', 931, 'MCHET', 'a', 'DELETED')",
+          "('FAC01', 'danh_muc', 'material', 932, 'MCHET', 'b', 'DELETED')"]
+    # model 4 ban DELETED + 5 ban song -> LIMIT 3 lay 3 ban song nho nhat (loc truoc LIMIT)
+    q += ["('FAC01', 'danh_muc', 'material', %d, 'MNHIEU', 'd', 'DELETED')" % i for i in range(940, 944)]
+    q += ["('FAC01', 'danh_muc', 'material', %d, 'MNHIEU', 's', %s)" % (i, "'HIDDEN'" if i == 945 else "'RUNNING'")
+          for i in range(944, 949)]
+    # model song o DJVN1, chi DELETED o FAC01 -> FAC01 khong lay nut DJVN1
+    q += ["('DJVN1', 'danh_muc', 'material', 950, 'MKHAC', 'a', 'RUNNING')",
+          "('FAC01', 'danh_muc', 'material', 951, 'MKHAC', 'a', 'DELETED')"]
+    lr.psql("INSERT INTO core.kg_node VALUES " + ", ".join(q), "sun_dw")
+
+    keys = ("DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update({"DW_READ_DSN": "postgresql://t_reader@%s:5432/sun_dw" % ip,
+                       "DW_READER_PASSWORD": "t_reader_pw", "DW_READ_TIMEOUT_S": "10"})
+    dw_reader._sem = None
+
+    def goi(*a):
+        async def _go():
+            try:
+                return await dw_reader.hoi_sau(*a)
+            except dw_reader.DwUnavailable as e:
+                return e
+        return asyncio.run(_go())
+
+    def lid(o):
+        return o["line_id"] if isinstance(o, dict) else o
+    try:
+        o = goi("FAC01", "loi", "LNHIEU", None, KY0, KY1)
+        check("T2 25 DELETED + 1 RUNNING (vuot LINE_NUT_TOI_DA 20) -> id 925: %r" % (lid(o),),
+              isinstance(o, dict) and o["line_id"] == 925)
+        o = goi("FAC01", "loi", "LCHAI", None, KY0, KY1)
+        check("T2 DELETED + NULL -> ban NULL 927: %r" % (lid(o),), isinstance(o, dict) and o["line_id"] == 927)
+        o = goi("FAC01", "dung", "LHAI", None, KY0, KY1)
+        check("T2 LHAI FAC01 song -> 928: %r" % (lid(o),), isinstance(o, dict) and o["line_id"] == 928)
+        o = goi("DJVN1", "dung", "LHAI", None, KY0, KY1)
+        check("T2 LHAI DJVN1 chi DELETED -> DwLineKhongRo [] (khong muon nut FAC01): %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "LTHUONG", None, KY0, KY1)
+        check("T2 state 'deleted' chu thuong khong bi loc (so dung chuoi; kho that 0 dong) -> 930: %r" % (lid(o),),
+              isinstance(o, dict) and o["line_id"] == 930)
+        o = goi("FAC01", "loi", " LDUP", None, KY0, KY1)
+        check("T2 line_code co khoang trang dau -> khong khop, DwLineKhongRo []: %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "ldup", None, KY0, KY1)
+        check("T2 line_code chu thuong -> khong khop (khong doan): %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "L10", "MCHET", KY0, KY1)
+        check("T2 model chi co ban DELETED -> nut dau chi line:10: %r" % (o["walk"]["nut_dau"] if isinstance(o, dict)
+                                                                      else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10"])
+        o = goi("FAC01", "loi", "L10", "MNHIEU", KY0, KY1)
+        check("T2 model 4 DELETED + 5 song -> 3 ban song nho nhat 944..946 (co HIDDEN 945): %r"
+              % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10", "material:944", "material:945",
+                                                                "material:946"])
+        o = goi("FAC01", "loi", "L10", "MKHAC", KY0, KY1)
+        check("T2 model song o DJVN1, FAC01 chi DELETED -> FAC01 khong lay 950: %r"
+              % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10"])
+        o = goi("DJVN1", "dung", "L10", "MKHAC", KY0, KY1)
+        check("T2 DJVN1 model MKHAC -> material:950: %r" % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10", "material:950"])
+        check("T2 tra du luot", dw_reader._sem[1]._value == dw_reader.DW_MAX_CONCURRENT)
     finally:
         dw_reader._sem = None
         for k, v in saved.items():
