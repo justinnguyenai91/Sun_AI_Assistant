@@ -1,0 +1,515 @@
+# -*- coding: utf-8 -*-
+"""B53b1 — ngu canh hoi thoai tat dinh (0 luot LLM quyet dinh cac thu sau):
+
+A. tool_selector.reconcile_with_text: ma line tu loi nguoi dung (H13.4) — chi ma co CA chu VA so, dung 1 ma.
+B. Chieu thang canh line khi hoi tang/giam/chenh tren ky >= 2 thang, ke ca ky ke thua (H03.3).
+C. Cau cho ky trong Redis (H13.2): hoi lai ky -> luu cau goc; luot sau chi co ky -> ghep, xoa khoa; Redis tat -> nhu cu.
+D. decision.filters {factoryCode, from, to} (+ entity) cho hoi lai ten goi (H05.1) va hoi ve bang cu (H03.2).
+E. Dot bien: bo tung dong sua -> bo test phai bat.
+
+Chay:  python tests/test_b53b1_ngu_canh.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+API_KEY = "khoa-thu-b53b1"
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tokB53b1-DichVu", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b53b1:x@127.0.0.1:1/khong_co",
+}
+SAVED = {k: os.environ.get(k) for k in ENV}
+os.environ.update(ENV)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.cache import redis_cache  # noqa: E402
+from app.planner import context_manager as cm_mod  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def rec(text, gb=None, ctx=None, tool="san_luong", line=None):
+    """reconcile_with_text tren ke hoach LLM gia (tool + group_by + line LLM tu dien)."""
+    t = ts.tool_by_name(tool)
+    args = {"factory": "TMS"}
+    if gb is not None:
+        args["group_by"] = list(gb)
+    if line:
+        args["line"] = line
+    plan = {"kind": "data", "tool": tool, "entity": t["entity"], "args": args}
+    return ts.reconcile_with_text(plan, text, ctx or {})["args"]
+
+
+# Ky tu vo hinh (Cf) / U+FFFD / Cc chen trong hoac dinh lien ma: viet bang chr() — khong dan ky tu that (quy tac 8)
+ZWNJ, SHY, WJ, FFFD, LRM, ZWJ, BOM = (chr(0x200C), chr(0x00AD), chr(0x2060), chr(0xFFFD), chr(0x200E),
+                                      chr(0x200D), chr(0xFEFF))
+CF_MA = ("line MO0" + ZWNJ + "1", "line M" + SHY + "O01", "line MO01" + WJ, "line MO" + FFFD + "01",
+         "line MO01" + LRM + " nhé", "line MO0" + ZWJ + "1", "line" + BOM + "MO01", "line MO" + chr(0) + "01")
+
+T78 = {"last_time_from": "2026-07-01", "last_time_to": "2026-08-31", "last_entity": "production"}
+T8 = {"last_time_from": "2026-08-01", "last_time_to": "2026-08-31", "last_entity": "production"}
+
+
+# ============================================================================ A. line tu cau
+def phan_a():
+    a = rec("riêng line MO01 thì sao?", ["line"], T78)
+    check("A1 'rieng line MO01' -> line=MO01 (%s)" % a, a.get("line") == "MO01")
+    check("A1 giu ky ke thua T7-T8", (a.get("from"), a.get("to")) == ("2026-07-01", "2026-08-31"))
+    a = rec("riêng line MO01 thì sao?", ["line"], T78, line="CA01")
+    check("A2 loi nguoi dung thang line LLM tu dien (%s)" % a.get("line"), a.get("line") == "MO01")
+    a = rec("riêng line mo01 thì sao?", ["line"], T78)
+    check("A3 chu thuong -> MO01 (%s)" % a.get("line"), a.get("line") == "MO01")
+    a = rec("chuyền\xa0SA01 tháng 8/2026", ["line"])
+    check("A4 NBSP sau 'chuyen' -> SA01 (%s)" % a.get("line"), a.get("line") == "SA01")
+    a = rec("line SH01 DJVN tháng 8/2026", ["line"])
+    check("A5 DJVN: factory DJVN + line SH01 (%s)" % a, a.get("factory") == "DJVN" and a.get("line") == "SH01")
+
+    for q in ("line SHAFT tháng 8/2026", "line nào giảm nhiều nhất?", "line 8 tháng 8/2026",
+              "line FC01 và FC02 tháng 8/2026", "line FC01/FC02", "line FC01, FC02", "chuyền FC01 & chuyền FC02",
+              "line MO\u200b01", "line\u200bMO01", "line \uff2d\uff2f\uff10\uff11", "line MO\uff10\uff11",
+              "line \u017f01", "line \u212a01", "line 2 tháng 9", "sản lượng theo line", "", "   ") + CF_MA:
+        a = rec(q, ["line"], T78)
+        check("A6 khong dat line: %r (%s)" % (q, a.get("line")), not a.get("line"))
+    # >= 2 ma: LLM tu chon mot ma -> bo, khong loc mot line
+    a = rec("line FC01 và FC02 tháng 8/2026", ["line"], line="FC01")
+    check("A7 2 ma + LLM chon FC01 -> bo line (%s)" % a.get("line"), not a.get("line"))
+    # Cau khong neu ma: giu line LLM (khong doi hanh vi cu)
+    a = rec("sản lượng tháng 8/2026", ["line"], line="CA01")
+    check("A8 cau khong neu ma -> giu line LLM (%s)" % a.get("line"), a.get("line") == "CA01")
+    # FC01 + "3 ngay" la so luong, khong phai ma thu hai
+    a = rec("line FC01 và 3 ngày gần đây", ["line"])
+    check("A9 'FC01 va 3 ngay' -> FC01 (%s)" % a.get("line"), a.get("line") == "FC01")
+    # hoi_sau_plan dung chung bo trich ma -> hanh vi cu giu nguyen
+    p = ts.hoi_sau_plan("vì sao lỗi line FC01 và FC02 tháng 9/2026 tăng?", {})
+    check("A10 hoi_sau 2 ma -> missing line + 2 lua chon (%s)" % p,
+          p and p.get("missing") == ["line"] and p.get("line_options") == ["FC01", "FC02"])
+    p = ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9/2026 tăng?", {})
+    check("A11 hoi_sau 1 ma -> line FC01", p and p["args"].get("line") == "FC01")
+    p = ts.hoi_sau_plan("vì sao lỗi line 3 tháng 9/2026 tăng?", {})
+    check("A12 hoi_sau 'line 3' van nhan (ma so thu tu, hanh vi cu)", p and p["args"].get("line") == "3")
+    # ke hoach khong phai data / text rong: khong dung
+    plan = {"kind": "about_result"}
+    check("A13 kind about_result -> nguyen ven", ts.reconcile_with_text(plan, "line MO01", {}) == {"kind": "about_result"})
+    # ReDoS: chuoi dai
+    for q in ("line " + "a1" * 1000, "line FC01" + " và FC0" * 300, "line " * 400, "riêng line MO01" + "\xa0" * 2000):
+        t0 = time.monotonic()
+        rec(q, ["line"], T78)
+        dt = time.monotonic() - t0
+        check("A14 ReDoS %d ky tu < 0.5 s (%.3f)" % (len(q), dt), dt < 0.5)
+    # Ma nam sau ky tu 2000: khong xet (cat truoc khi do)
+    a = rec("x" * 2000 + " line MO01", ["line"], T78)
+    check("A15 ma sau 2000 ky tu -> khong dat (%s)" % a.get("line"), not a.get("line"))
+
+
+# ============================================================================ B. chieu thang
+def phan_b():
+    a = rec("line nào giảm nhiều nhất?", ["line"], T78)
+    check("B1 giam + ky ke thua T7-T8 -> [line, month] (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
+    a = rec("line nào giảm nhiều nhất?", ["line"], T8)
+    check("B2 chi T8 -> [line] (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
+    a = rec("line nào giảm nhiều nhất?", None, dict(T78, last_group_by=["line"]))
+    check("B3 line ke thua tu cau truoc + T7-T8 -> [line, month] (%s)" % a.get("group_by"),
+          a.get("group_by") == ["line", "month"])
+    a = rec("line nào cao nhất?", ["line"], T78)
+    check("B4 khong co tu tang/giam -> [line] (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
+    for q in ("line nào tăng mạnh nhất?", "line nào chênh lệch lớn nhất?", "line nao giam nhieu nhat",
+              "which line dropped the most?", "LINE NÀO GIẢM?"):
+        a = rec(q, ["line"], T78)
+        check("B5 %r -> them month (%s)" % (q, a.get("group_by")), a.get("group_by") == ["line", "month"])
+    a = rec("tầng 2 line nào cao nhất?", ["line"], T78)
+    check("B6 'tang' (tầng) khong tinh (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
+    a = rec("line nào giảm nhiều nhất quý 3/2026?", ["line"])
+    check("B7 ky trong cau (quy 3) -> [line, month] (%s)" % a, a.get("group_by") == ["line", "month"])
+    a = rec("line nào giảm nhiều nhất?", ["line", "model"], T78)
+    check("B8 da du 2 chieu -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["line", "model"])
+    a = rec("model nào giảm nhiều nhất?", ["model"], T78)
+    check("B9 khong co line -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["model"])
+    a = rec("line nào giảm nhiều nhất?", ["line"], {"last_time_from": "Invalid Date", "last_time_to": "2026-08-31"})
+    check("B10 ky hong -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
+    a = rec("line nào giảm nhiều nhất?", ["line"], {"last_time_from": "2025-12-01", "last_time_to": "2026-01-31"})
+    check("B11 ky vat nam (T12-T1) -> [line, month] (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
+    a = rec("loại lỗi nào tăng nhiều nhất theo line?", ["line"], T78, tool="loi")
+    check("B12 cong cu loi: hoi loai loi -> [line, symptom], khong them month (%s)" % a.get("group_by"),
+          a.get("group_by") == ["line", "symptom"])
+    check("B13 _so_thang", (ts._so_thang("2026-07-01", "2026-08-31"), ts._so_thang("2026-08-01", "2026-08-31"),
+                             ts._so_thang("2026-08-31", "2026-07-01"), ts._so_thang(None, None),
+                             ts._so_thang("2025-12-31", "2026-01-01")) == (2, 1, 0, 0, 2))
+    q = "line nào giảm " + "giảm " * 400
+    t0 = time.monotonic()
+    rec(q, ["line"], T78)
+    check("B14 ReDoS cau dai < 0.5 s", time.monotonic() - t0 < 0.5)
+
+
+# ============================================================================ C/D. qua /analyze
+class FakeCache:
+    def __init__(self):
+        self.store, self.ttl, self.log = {}, {}, []
+
+    async def get(self, key):
+        self.log.append(("get", key))
+        return self.store.get(key)
+
+    async def set(self, key, value, ttl=3600):
+        self.log.append(("set", key))
+        self.store[key] = json.loads(json.dumps(value, ensure_ascii=False))
+        self.ttl[key] = ttl
+
+    async def delete(self, key):
+        self.log.append(("del", key))
+        self.store.pop(key, None)
+
+
+class Ctx:
+    saved = {}
+    users = []
+
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        if kw.get("role") == "user":
+            Ctx.users.append(kw.get("content"))
+
+    async def get_context(self, session_id):
+        return dict(Ctx.saved)
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+
+class Groq:
+    plan = None
+    asked = []
+
+    @staticmethod
+    async def chat_async(payload, timeout):
+        msgs = payload.get("messages") or []
+        if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
+            Groq.asked.append(str(msgs[-1].get("content")))
+            return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
+        raise RuntimeError("b53b1: khong goi LLM ngoai chon cong cu")
+
+
+async def fake_request(method, url, **kw):
+    return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
+
+
+async def fake_intent(query):
+    return {"intent": "statistic", "source": "b53b1"}
+
+
+async def fake_none(*a, **kw):
+    return None
+
+
+async def fake_analysis(**kw):
+    return "nhan xet gia"
+
+
+def fake_route(messages, *a, **kw):
+    return "TRA LOI GIA"
+
+
+FC = FakeCache()
+RC = redis_cache.cache
+REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
+        "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+        "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
+        "stale": cm_mod.CONTEXT_STALE_HOURS}
+
+
+def cache_gia(on=True):
+    if on:
+        RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+    else:
+        RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
+
+
+def install():
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = Groq.chat_async
+    ts.ENABLED = True
+    appmod.intent_parser.parse = fake_intent
+    appmod.context_manager = Ctx()
+    history.record_exchange = fake_none
+    llm_router.route_llm = fake_route
+    synthesis.generate_analysis = fake_analysis
+    mes_gateway.request = fake_request
+    cache_gia(True)
+
+
+def restore():
+    cache_gia(False)
+    groq_keys.has_keys = REAL["has_keys"]
+    groq_keys.chat_async = REAL["chat_async"]
+    ts.ENABLED = REAL["ENABLED"]
+    appmod.intent_parser.parse = REAL["parse"]
+    appmod.context_manager = REAL["ctx"]
+    history.record_exchange = REAL["record"]
+    llm_router.route_llm = REAL["route"]
+    synthesis.generate_analysis = REAL["analysis"]
+    mes_gateway.request = REAL["request"]
+    cm_mod.CONTEXT_STALE_HOURS = REAL["stale"]
+    for k, v in SAVED.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+client = TestClient(appmod.app, raise_server_exceptions=False)
+SID = "b53b1-phien"
+
+
+def ask(text, plan, saved=None, factory="TMS", sid=SID, extra=None):
+    Groq.plan, Groq.asked = plan, []
+    # ket qua chon cong cu da nho (toolsel:*) se bo qua LLM -> xoa de dem duoc cau LLM nhan
+    for k in [k for k in FC.store if k.startswith("toolsel:")]:
+        FC.store.pop(k, None)
+    Ctx.saved, Ctx.users = dict(saved or {}), []
+    ctx = {"locale": "vi", "session_id": sid}
+    if factory:
+        ctx["factoryCode"] = factory
+    ctx.update(extra or {})
+    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        return r.status_code, r.json()
+    except Exception:
+        return r.status_code, {}
+
+
+P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+KEY = "cho_ky:" + SID
+
+
+def phan_c():
+    # C1. H13.1 hoi lai ky -> luu cau cho, TTL = CONTEXT_STALE_HOURS
+    FC.store.clear()
+    cm_mod.CONTEXT_STALE_HOURS = 8.0
+    code, body = ask("sản lượng theo line", P_SL_LINE)
+    check("C1 needs_period (%s %s)" % (code, body.get("needs_period")), code == 200 and body.get("needs_period") is True)
+    check("C1 luu cau cho (%s)" % FC.store.get(KEY), FC.store.get(KEY) == "sản lượng theo line")
+    check("C1 TTL 8 gio (%s)" % FC.ttl.get(KEY), FC.ttl.get(KEY) == 8 * 3600)
+    # C2. H13.2 "thang 8/2026" -> ghep, xoa khoa, lich su giu cau goc
+    code, body = ask("tháng 8/2026", P_SL_LINE)
+    check("C2 LLM chon cong cu nhan cau ghep (%s)" % Groq.asked,
+          len(Groq.asked) == 1 and "CAU HOI: sản lượng theo line tháng 8/2026" in Groq.asked[0])
+    check("C2 xoa khoa sau khi dung", KEY not in FC.store)
+    check("C2 lich su luu cau goc 'tháng 8/2026' (%s)" % Ctx.users, Ctx.users[:1] == ["tháng 8/2026"])
+    check("C2 khong hoi lai ky nua", code == 200 and not body.get("needs_period"))
+    # C3. luot sau chi co ky nhung KHONG con cau cho -> nhu cu
+    code, body = ask("tháng 9/2026", P_SL_LINE)
+    check("C3 khong cau cho -> cau nguyen ban (%s)" % Groq.asked,
+          len(Groq.asked) == 1 and Groq.asked[0].endswith("CAU HOI: tháng 9/2026"))
+    # C4. doi chu de -> khong ghep, khoa bi xoa (luot sau 'thang 9' khong ghep cau cu)
+    FC.store[KEY] = "sản lượng theo line"
+    code, body = ask("lỗi theo line tháng 8/2026", {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}})
+    check("C4 cau co noi dung khac -> khong ghep (%s)" % Groq.asked,
+          Groq.asked and Groq.asked[0].endswith("CAU HOI: lỗi theo line tháng 8/2026"))
+    check("C4 khoa bi xoa khi doi chu de", KEY not in FC.store)
+    # C5. ky co dau cau, NBSP, tieng Anh, tieng Han -> van ghep
+    for ans, ky in (("tháng 8/2026.", "tháng 8/2026"), ("  tháng\xa08/2026 ?", "tháng\xa08/2026"),
+                    ("August 2026", "August 2026"), ("2026년 8월", "2026년 8월"),
+                    ("\u200btháng 8/2026\ufeff", "tháng 8/2026")):
+        FC.store[KEY] = "sản lượng theo line"
+        ask(ans, P_SL_LINE)
+        check("C5 %r -> ghep (%s)" % (ans, Groq.asked),
+              Groq.asked and Groq.asked[0].endswith("CAU HOI: sản lượng theo line " + ky) and KEY not in FC.store)
+    # C6. Redis tat (cache that, REDIS_ENABLED=false) -> chay nhu cu, khong loi
+    cache_gia(False)
+    try:
+        code, body = ask("sản lượng theo line", P_SL_LINE)
+        check("C6 Redis tat: van hoi lai ky (%s)" % code, code == 200 and body.get("needs_period") is True)
+        code, body = ask("tháng 8/2026", P_SL_LINE)
+        check("C6 Redis tat: luot sau nhu cu (%s)" % Groq.asked,
+              code == 200 and Groq.asked and Groq.asked[0].endswith("CAU HOI: tháng 8/2026"))
+    finally:
+        cache_gia(True)
+    # C7. session_id la (xuong dong / qua dai) -> khong dung lam khoa
+    FC.store.clear()
+    for sid in ("ab\ncd", "x" * 300):
+        ask("sản lượng theo line", P_SL_LINE, sid=sid)
+    check("C7 session la -> khong luu khoa (%s)" % list(FC.store), not any(k.startswith("cho_ky:") for k in FC.store))
+
+
+def phan_c_don_vi():
+    loop = asyncio.new_event_loop()
+    try:
+        f = appmod._chi_co_moc_thoi_gian
+        check("C8 chi co ky", f("tháng 8/2026") and f("Tháng 8/2026!") and f("(tháng 8/2026)"))
+        for q in ("tháng 8/2026 nhé", "sản lượng tháng 8/2026", "", "   ", "\u200b", None, "tháng 8/2026 " + "." * 300,
+                  "x" * 2000, "tháng 8/2026 2", "line 8"):
+            check("C9 khong phai cau chi co ky: %r" % (q if q is None else q[:30]), f(q) is None)
+        # TTL
+        for h, want in ((8.0, 28800), (0.5, 1800), (0.0, 28800), (-3, 28800), (float("nan"), 28800),
+                        (float("inf"), 28800), (0.001, 60)):
+            cm_mod.CONTEXT_STALE_HOURS = h
+            check("C10 TTL CONTEXT_STALE_HOURS=%s -> %d (%d)" % (h, want, appmod._cho_ky_ttl()),
+                  appmod._cho_ky_ttl() == want)
+        cm_mod.CONTEXT_STALE_HOURS = 8.0
+        # cache None / gia tri hong trong Redis
+        check("C11 cache None -> None",
+              loop.run_until_complete(appmod._cho_ky_ghep(SID, "tháng 8/2026", None)) is None)
+        for bad in ({"a": 1}, "   ", 5):
+            FC.store[KEY] = bad
+            r = loop.run_until_complete(appmod._cho_ky_ghep(SID, "tháng 8/2026", FC))
+            check("C12 gia tri hong %r -> None, xoa khoa" % (bad,), r is None and KEY not in FC.store)
+        loop.run_until_complete(appmod._cho_ky_luu(SID, "a" * 5000, FC))
+        check("C13 cau cho cat 2000 ky tu", len(FC.store.get(KEY) or "") == 2000)
+        FC.store.clear()
+        loop.run_until_complete(appmod._cho_ky_luu(SID, "  ", FC))
+        check("C14 cau rong khong luu", KEY not in FC.store)
+    finally:
+        loop.close()
+
+
+def phan_d():
+    b = appmod._bo_loc_quyet_dinh
+    check("D1 du", b("TMS", "2026-07-01", "2026-08-31") == {"factoryCode": "TMS", "from": "2026-07-01",
+                                                             "to": "2026-08-31"})
+    check("D2 DJVN, khoang trang + thuong", b(" djvn ", None, None) == {"factoryCode": "DJVN"})
+    check("D3 thieu het -> rong (khong FAC01 mac dinh)", b(None, None, None) == {})
+    check("D4 nha may la -> bo", b("XYZ", "2026-08-01", "2026-08-31") == {"from": "2026-08-01", "to": "2026-08-31"})
+    check("D5 ngay nguoc / hong / thieu mot dau -> bo ky",
+          b("TMS", "2026-08-31", "2026-08-01") == {"factoryCode": "TMS"}
+          and b("TMS", "Invalid Date", "2026-08-31") == {"factoryCode": "TMS"}
+          and b("TMS", "2026-08-01", None) == {"factoryCode": "TMS"})
+    check("D6 datetime -> cat ngay", b("TMS", "2026-07-01T00:00:00", "2026-08-31 23:59")["to"] == "2026-08-31")
+    check("D7 ma nha may co Cc -> bo", "factoryCode" not in b("TM\x00S", None, None))
+
+    # D8. H05.1 hoi lai ten goi -> decision.filters.factoryCode = TMS + ky tu cau
+    code, body = ask("thời gian dừng máy STA01-040 tháng 8/2026",
+                     {"kind": "data", "tool": "dung_may", "args": {}})
+    dec = body.get("decision") or {}
+    check("D8 needs_name (%s)" % body.get("needs_name"), code == 200 and body.get("needs_name") is True)
+    check("D8 filters TMS + T8 (%s)" % dec.get("filters"),
+          dec.get("filters") == {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"})
+    check("D8 entity loss_time (%s)" % dec.get("entity"), dec.get("entity") == "loss_time")
+    check("D8 khoi clarify khong them link/goi y", [x.get("type") for x in body.get("blocks") or []] == ["clarify"])
+    # D9. cung cau nhung LLM khong dung duoc (tool_plan None) -> ky van tu cau (bo doc tat dinh)
+    code, body = ask("thời gian dừng máy STA01-040 tháng 8/2026", None)
+    dec = body.get("decision") or {}
+    check("D9 tool_plan None -> filters van TMS + T8 (%s)" % dec.get("filters"),
+          dec.get("filters") == {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"})
+    # D10. H03.2 hoi ve bang cu -> filters tu ngu canh (ky T7-T8, TMS), ca khi co bang va khi khong
+    sv = dict(T78, factory_code="TMS", last_group_by=["month"])
+    FC.store["session:%s:last_result" % SID] = [{"month": "2026-07", "totalActualQty": 93986},
+                                                {"month": "2026-08", "totalActualQty": 50153}]
+    code, body = ask("giảm bao nhiêu?", {"kind": "about_result"}, saved=sv)
+    dec = body.get("decision") or {}
+    check("D10 about_result (%s)" % (body.get("intent"),), code == 200 and dec.get("mode") == "chat")
+    check("D10 filters TMS T7-T8 (%s)" % dec.get("filters"),
+          dec.get("filters") == {"factoryCode": "TMS", "from": "2026-07-01", "to": "2026-08-31"})
+    check("D10 entity production (%s)" % dec.get("entity"), dec.get("entity") == "production")
+    FC.store.pop("session:%s:last_result" % SID, None)
+    code, body = ask("giảm bao nhiêu?", {"kind": "about_result"}, saved=dict(sv, factory_code="DJVN"))
+    dec = body.get("decision") or {}
+    check("D11 khong co bang, DJVN -> filters DJVN T7-T8 (%s)" % dec.get("filters"),
+          dec.get("filters") == {"factoryCode": "DJVN", "from": "2026-07-01", "to": "2026-08-31"})
+    code, body = ask("giảm bao nhiêu?", {"kind": "about_result"},
+                     saved={"last_entity": "production", "last_time_from": "2026-08-01"})
+    dec = body.get("decision") or {}
+    check("D12 ngu canh thieu to + thieu nha may -> filters rong, khong bia (%s)" % dec.get("filters"),
+          dec.get("filters") == {})
+
+
+# ============================================================================ E. dot bien
+def phan_e():
+    # E1. bo yeu cau "co chu" -> "line 8" thanh line=8: bo test phai bat
+    real = ts._ma_line_chu_va_so
+    ts._ma_line_chu_va_so = lambda v: True
+    try:
+        bat = rec("line 8 tháng 8/2026", ["line"]).get("line") == "8"
+    finally:
+        ts._ma_line_chu_va_so = real
+    check("E1 dot bien (bo dieu kien chu+so) bi phat hien", bat)
+    # E1b. bo chan ky tu vo hinh canh ma -> "MO0<ZWNJ>1" thanh line MO0 (ma cat cut)
+    real_cf = ts._ky_tu_an_canh_ma
+    ts._ky_tu_an_canh_ma = lambda t: False
+    try:
+        bat = rec(CF_MA[0], ["line"]).get("line") == "MO0"
+    finally:
+        ts._ky_tu_an_canh_ma = real_cf
+    check("E1b dot bien (bo chan Cf canh ma) bi phat hien", bat)
+    # E2. bo buoc 7 (dem thang = 1) -> B1 hong
+    real_st = ts._so_thang
+    ts._so_thang = lambda a, b: 1
+    try:
+        bat = rec("line nào giảm nhiều nhất?", ["line"], T78).get("group_by") == ["line"]
+    finally:
+        ts._so_thang = real_st
+    check("E2 dot bien (khong dem thang) bi phat hien", bat)
+    # E3. khong ghep cau cho -> C2 hong
+    real_g = appmod._cho_ky_ghep
+
+    async def _khong(*a, **kw):
+        return None
+    appmod._cho_ky_ghep = _khong
+    try:
+        FC.store[KEY] = "sản lượng theo line"
+        ask("tháng 8/2026", P_SL_LINE)
+        bat = bool(Groq.asked) and Groq.asked[0].endswith("CAU HOI: tháng 8/2026")
+    finally:
+        appmod._cho_ky_ghep = real_g
+        FC.store.clear()
+    check("E3 dot bien (khong ghep cau cho) bi phat hien", bat)
+    # E4. bo filters -> D8 hong
+    real_b = appmod._bo_loc_quyet_dinh
+    appmod._bo_loc_quyet_dinh = lambda *a: {}
+    try:
+        _c, body = ask("thời gian dừng máy STA01-040 tháng 8/2026", {"kind": "data", "tool": "dung_may", "args": {}})
+        bat = ((body.get("decision") or {}).get("filters") or {}).get("factoryCode") != "TMS"
+    finally:
+        appmod._bo_loc_quyet_dinh = real_b
+    check("E4 dot bien (bo decision.filters) bi phat hien", bat)
+
+
+try:
+    logging.getLogger().setLevel(logging.WARNING)
+    install()
+    phan_a()
+    phan_b()
+    phan_c()
+    phan_c_don_vi()
+    phan_d()
+    phan_e()
+finally:
+    restore()
+
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+if fails == 0:
+    print("DAT — 0 loi")
+sys.exit(1 if fails else 0)
