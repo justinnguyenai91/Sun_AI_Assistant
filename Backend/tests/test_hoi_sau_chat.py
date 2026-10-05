@@ -920,6 +920,81 @@ try:
     hc = hoi_sau_calls()
     check("15d env mac dinh: kep ve 01/10/2025..30/09/2026 va chay (%s)" % hc,
           code == 200 and len(hc) == 1 and hc[0][5:] == (date(2025, 10, 1), date(2026, 9, 30)))
+
+    # ------------------------------------------------------------------ 16. tester vong 2: tim lui do cong "chu the"
+    # 16a. cau hoi sau KHONG noi "line" nhung co ky ro -> van la hoi sau, hoi lai line (khong lot ve duong cu)
+    for q in ("vì sao FC01 dừng nhiều tuần trước?", "vi sao FC01 dung may nhieu tuan truoc?",
+              "vì sao lỗi tăng tháng 9/2026?"):
+        p = ts.hoi_sau_plan(q, {})
+        check("16a %r -> hoi sau, hoi lai line (%s)" % (q, p),
+              p is not None and p.get("missing") == ["line"] and "line" not in p["args"])
+    code, body = ask("vì sao FC01 dừng nhiều tuần trước?")
+    check("16a qua /analyze: hoi lai line, 0 SQL kho, 0 Groq (%s)" % ((body.get("intent") or {}).get("source"),),
+          code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line" and kho_sql() == 0
+          and Groq.calls == 0)
+    # 16b. tieng Anh / khong dau / HOA
+    for q, want_cs, want_from in (("why did line FC01 stop so much last week?", "dung", None),
+                                  ("why line FC01 defects high in September 2026?", "loi", "2026-09-01"),
+                                  ("VI SAO LINE FC01 LOI NHIEU THANG 9/2026", "loi", "2026-09-01"),
+                                  ("vi sao line FC01 dung may nhieu thang 9/2026", "dung", "2026-09-01")):
+        p = ts.hoi_sau_plan(q, {})
+        check("16b %r -> %s line FC01 (%s)" % (q, want_cs, (p or {}).get("args")),
+              p is not None and p["args"].get("line") == "FC01" and p["args"].get("chi_so") == want_cs
+              and not p.get("missing") and (want_from is None or p["args"].get("from") == want_from))
+    # 16c. hoi tiep trong hoi thoai: line moi trong cau thang ngu canh; khong noi line -> dung line + ky ngu canh
+    ctx = {"line_codes": ["FC01"], "last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+    p = ts.hoi_sau_plan("còn line FC02 thì sao, vì sao dừng nhiều?", ctx)
+    check("16c hoi tiep line FC02 thang ngu canh FC01 (%s)" % (p or {}).get("args"),
+          p and p["args"].get("line") == "FC02" and p["args"].get("from") == "2026-09-01")
+    p = ts.hoi_sau_plan("thế vì sao lỗi nhiều vậy?", ctx)
+    check("16c hoi tiep khong noi line -> FC01, ky 09/2026 (%s)" % (p or {}).get("args"),
+          p and p["args"].get("line") == "FC01" and p["args"].get("to") == "2026-09-30")
+    sv16 = {"factory_code": "TMS", "line_codes": ["FC01"], "last_entity": "defect",
+            "last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+    code, body = ask("thế vì sao lỗi nhiều vậy?", saved=sv16)
+    hc = hoi_sau_calls()
+    check("16c qua /analyze: hoi tiep chay kho line FC01 09/2026 (%s)" % hc,
+          code == 200 and len(hc) == 1 and hc[0][5:] == (date(2026, 9, 1), date(2026, 9, 30)))
+    # 16d. cau chung ve Sun (khong chu the san xuat, khong ky, khong ngu canh line) -> khong bi gianh
+    for q in ("tại sao Sun trả lời lỗi?", "why does the chatbot show an error?", "vì sao bị lỗi đăng nhập",
+              "tai sao bao loi vay", "vì sao trang bị lỗi trắng?"):
+        check("16d %r -> khong phai hoi sau" % q, ts.hoi_sau_plan(q, {}) is None)
+    # 16e. "va" / "and" nam trong ten model / ma lap lai -> khong thanh hai line
+    for q in ("vì sao line FC01 lỗi model AB-và-12 tháng 9/2026", "vì sao line FC01 và FC01 lỗi tháng 9/2026",
+              "vì sao line FC01 lỗi model VA12 tháng 9/2026", "vì sao line FC01 lỗi và 2 máy dừng tháng 9/2026",
+              "vì sao line FC01 lỗi tháng 9/2026 và 10/2026", "vì sao line FC01 và máy 2 lỗi tháng 9/2026"):
+        p = ts.hoi_sau_plan(q, {})
+        check("16e %r -> line FC01, khong hoi lai (%s / %s)" % (q, (p or {}).get("args"), (p or {}).get("missing")),
+              p and p["args"].get("line") == "FC01" and not p.get("missing"))
+    p = ts.hoi_sau_plan("vì sao line FC01 lỗi model VA12 tháng 9/2026", {})
+    check("16e model VA12 giu nguyen (%s)" % (p or {}).get("args"), p and p["args"].get("model") == "VA12")
+    # 16f. ky tu la: fullwidth / ZWSP dinh vao ma -> khong doan line (hoi lai), khong 500
+    for q in ("vì sao line ＦＣ０１ lỗi tháng 9/2026", "vì sao line​FC01 lỗi tháng 9/2026"):
+        p = ts.hoi_sau_plan(q, {})
+        check("16f %r -> hoi lai line (%s)" % (q, p), p is not None and p.get("missing") == ["line"])
+    code, body = ask("vì sao line ＦＣ０１ lỗi tháng 9/2026")
+    check("16f qua /analyze fullwidth: 200, hoi lai, 0 SQL kho", code == 200 and kho_sql() == 0)
+    # 16g. ReDoS 10k ky tu (moi mau co cong / liet ke / chu the)
+    for long_q in ("vì sao " + "line FC01 và " * 800 + " lỗi", "vì sao lỗi line " + "1," * 5000,
+                   "vì sao lỗi line FC01" + " và" * 5000, "tại sao " + "lỗi máy " * 1500,
+                   "vì sao lỗi line " + "a" * 10000, "vì sao lỗi line FC01" + "\xa0/\xa0" * 3500):
+        t0 = time.monotonic()
+        ts.hoi_sau_plan(long_q, {})
+        dt = time.monotonic() - t0
+        check("16g ReDoS %d ky tu < 0.5 s (%.3f)" % (len(long_q), dt), dt < 0.5)
+    # 16h. ky dai: chan 366 ngay tinh tren ky TRUOC khi cat theo ban sao -> bao 'ky_qua_dai' chu khong 'kho loi'
+    os.environ["RANGE_LIMIT_MONTHS_JSON"] = '{"root_cause": 36, "default": 36}'
+    try:
+        code, body = ask("vì sao lỗi line FC01 tăng?", saved=dict(sv16, last_time_from="2024-01-01",
+                                                                  last_time_to="2026-09-30"))
+        t = text_of(body)
+        check("16h ky 1004 ngay -> bao 366, 0 SQL kho (%r)" % t[:160],
+              code == 200 and "366" in t and "1004" in t and kho_sql() == 0 and "Không đọc được kho" not in t)
+    finally:
+        if _env_cu is None:
+            os.environ.pop("RANGE_LIMIT_MONTHS_JSON", None)
+        else:
+            os.environ["RANGE_LIMIT_MONTHS_JSON"] = _env_cu
 finally:
     restore()
 
