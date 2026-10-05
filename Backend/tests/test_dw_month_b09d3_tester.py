@@ -489,12 +489,10 @@ def case_fake():
     cal = [crow("P1", "L1", D(2026, 8, 3), "S1", -480)]
     p = plan("loss_machine", "equipment", "TMS", "2026-08-01", "2026-08-31")
     rows, _n, _k = fake(p, cal=cal)
-    # VAT (tester B09d3 v1, ghi de-xuat): kho that khong co lich hop le am (luat minutes_am -> is_valid false) nen
-    # khong chan; nhung khac dong dung (phut hop le am -> API) va ra availability > 100. Ghi nhan, khong lam do.
-    check("(F) lich hop le am khong lam sap (tra bang)", isinstance(rows, list))
-    if isinstance(rows, list) and p.get("dw_source") and any(r["work_minutes"] < 0 for r in rows):
-        print("CANH BAO (vat) lich hop le am -> work_minutes %r, availability %r (dong dung am thi ve API)"
-              % (rows[0]["work_minutes"], rows[0]["availability_pct"]))
+    # Reviewer B09d3 v1: lich am phai ve API nhu phut dung am (truoc day ra availability 106,25 %)
+    check("(F) lich hop le am -> API, khong availability > 100 %r" % (rows if not isinstance(rows, list) else "",),
+          isinstance(rows, list) and not p.get("dw_source") and MES.fetches
+          and all((r.get("availability_pct") or 0) <= 100 for r in rows))
 
     # lich Infinity / chuoi -> API
     for bad in (Decimal("-Infinity"), "abc", float("nan")):

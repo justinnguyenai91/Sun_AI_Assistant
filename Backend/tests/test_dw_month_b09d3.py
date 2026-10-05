@@ -19,12 +19,14 @@ Chay OeeService.execute THAT; chi thay mes_gateway.request (kiem token + duong A
 Chay:  python tests/test_dw_month_b09d3.py   (tu thu muc Backend). Khong goi Groq / MES.
 """
 import asyncio
+import inspect
 import io
 import json
 import os
 import re
 import subprocess
 import sys
+import textwrap
 from datetime import date
 from decimal import Decimal
 
@@ -273,6 +275,15 @@ def case_loss_range():
     for bad in (Decimal("NaN"), Decimal("-Infinity")):
         check("(b) lich minutes %r -> DwUnavailable" % (bad,), raises(lambda: lr(cal=[dict(CAL[0], minutes=bad)])))
     check("(b) phut hop le am con sot -> DwUnavailable", raises(lambda: lr(loss=[dict(LOSS[0], minutes=Decimal(-5))])))
+    # Mau so (lich) phai chan nhu tu so: lich am -> availability > 100 % (reviewer B09d3 v1)
+    for bad in (Decimal(-480), Decimal("-0.5"), -1.0):
+        check("(b) lich hop le am %r -> DwUnavailable" % (bad,), raises(lambda: lr(cal=[dict(CAL[0], minutes=bad)])))
+    check("(b) lich am o khoa thu hai (khoa dau tot) -> DwUnavailable",
+          raises(lambda: lr(cal=[CAL[0], dict(CAL[2], minutes=Decimal(-1))])))
+    z = lr(cal=[dict(CAL[0], minutes=Decimal(0))])
+    check("(b) lich 0 phut -> nhan, 0.0 (khong chan nham) %r" % (z["cal"],),
+          len(z["cal"]) == 1 and z["cal"][0]["minutes"] == 0.0)
+    check("(b) lich NaN -> DwUnavailable", raises(lambda: lr(cal=[dict(CAL[0], minutes=float("nan"))])))
     check("(b) scope 'none' -> DwUnavailable, 0 cau", raises(lambda: lr("none")) and not KHO.calls)
     check("(b) scope rong -> DwUnavailable", raises(lambda: lr("")))
 
@@ -415,6 +426,50 @@ def case_api_paths():
     api("kho NaN", oplan(), loss=[dict(LOSS[0], minutes=Decimal("NaN"))], expect_db=True)
     api("kho phut hop le am", oplan(), loss=[dict(LOSS[0], minutes=Decimal("-1"))], expect_db=True)
     api("kho Infinity o lich", oplan(), cal=[dict(CAL[0], minutes=Decimal("Infinity"))], expect_db=True)
+    api("kho lich hop le am (may)", oplan(), cal=[dict(CAL[0], minutes=Decimal(-480))], expect_db=True)
+    api("kho lich hop le am (line)", oplan("loss_line", "line"), cal=[dict(CAL[0], minutes=Decimal(-480))],
+        expect_db=True)
+    api("kho lich NaN (line)", oplan("loss_line", "line"), cal=[dict(CAL[0], minutes=Decimal("NaN"))],
+        expect_db=True)
+
+    # lich 0 phut hop le -> van doc kho, availability None (khong chia 0, khong 100 %)
+    rows, _c, fetches, _l, _n = run(oplan("loss_line", "line"), cal=[dict(CAL[0], minutes=Decimal(0))])
+    l1 = [r for r in rows if r.get("line") == "L1"] if isinstance(rows, list) else []
+    check("(d) lich 0 phut -> kho, L1 work 0, availability None %r" % (l1,),
+          not fetches and len(l1) == 1 and l1[0]["work_minutes"] == 0 and l1[0]["availability_pct"] is None)
+
+
+def mutant_loss_range():
+    """loss_range bo dong chan phut lich am: test lich am phai do tren ban nay."""
+    src = textwrap.dedent(inspect.getsource(dw_reader.loss_range))
+    guard = ('        if m < 0:\n'
+             '            # Mau so phai bi chan dung nhu tu so (phut dung am o tren): lich am lam availability > 100 %\n'
+             '            raise DwUnavailable("phut lich hop le am")\n')
+    if guard not in src:
+        return None
+    ns = dict(vars(dw_reader))
+    exec(compile(src.replace(guard, ""), "<dot_bien>", "exec"), ns)  # noqa: S102
+    return ns["loss_range"]
+
+
+def case_mutant_cal():
+    mut = mutant_loss_range()
+    check("(g) tao duoc dot bien bo chan lich am", mut is not None)
+    if mut is None:
+        return
+    real = dw_reader.loss_range
+    dw_reader.loss_range = mut
+    try:
+        cal = [dict(CAL[0], minutes=Decimal(-480))]
+        check("(g) dot bien: (b) lich am khong con DwUnavailable -> test bat duoc", not raises(lambda: lr(cal=cal)))
+        # View may cong thang phut lich (view line lay max voi 0 nen an lich am) -> loi reviewer hien o day
+        p = oplan()
+        rows, _c, fetches, _l, _n = run(p, cal=cal)
+        check("(g) dot bien: view may ra kho, work am + availability > 100 (dung loi reviewer) %r" % (rows,),
+              bool(p.get("dw_source")) and not fetches and isinstance(rows, list) and len(rows) == 1
+              and rows[0]["work_minutes"] < 0 and (rows[0]["availability_pct"] or 0) > 100)
+    finally:
+        dw_reader.loss_range = real
 
 
 # ---------------------------------------------------------------- (c2) template that qua QueryBuilder + adapter
@@ -553,6 +608,7 @@ def main():
         case_loss_range()
         case_dw_path()
         case_api_paths()
+        case_mutant_cal()
         case_templates()
         case_live()
     finally:

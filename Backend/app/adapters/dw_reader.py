@@ -657,8 +657,11 @@ async def loss_range(factory: str, scope: str, frm: date, to: date) -> Dict[str,
         cal_bad += int(_finite(r, "bad_rows", "so doan lich khong hop le"))
         if r["minutes"] is None:
             continue  # moi doan cua khoa deu khong hop le -> khong co gio lam, khong tao khoa 0 phut
+        m = _finite(r, "minutes", "phut lich")
+        if m < 0:
+            # Mau so phai bi chan dung nhu tu so (phut dung am o tren): lich am lam availability > 100 %
+            raise DwUnavailable("phut lich hop le am")
         cal_out.append({"process_code": str(r["process_code"] or ""), "line_code": str(r["line_code"] or ""),
-                        "date": _iso(r["date"]), "shift": str(r["shift"] or ""),
-                        "minutes": _finite(r, "minutes", "phut lich")})
+                        "date": _iso(r["date"]), "shift": str(r["shift"] or ""), "minutes": m})
     return {"rows": out, "cal": cal_out, "bad_rows": bad_rows, "bad_minutes": bad_minutes, "cal_bad": cal_bad,
             "snapshot": _snapshot(snap[0][0] if snap else "")}
