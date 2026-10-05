@@ -90,6 +90,13 @@ def _month(d: Optional[str]) -> str:
     return str(d or "")[:7]
 
 
+def _fmt_min(m: float, dec: str) -> str:
+    """Phut lich cho ghi chu: 450.0 -> '450', 450.5 -> '450,5' (vi) / '450.5' (en)."""
+    s = "%.1f" % m
+    s = s[:-2] if s.endswith(".0") else s
+    return s.replace(".", dec)
+
+
 def _num(v: Any) -> Optional[float]:
     """So duong hoac None: tact 0 / rong / chuoi rac khong duoc coi la tact that."""
     try:
@@ -176,6 +183,12 @@ class OeeService:
                 except Exception:
                     detail = resp.text[:120]
                 raise MesAuthError(path, str(detail))
+            if resp.status_code >= 500:
+                # B53a2: MES/may B loi (5xx, 599 = gateway het han) -> app.py bat TransportError tra
+                # "khong ket noi duoc MES" thay vi HTTP 500. Cau loi chi co path + ma, khong URL/token
+                # vi app.py ghi nguyen cau vao log. Trang sau loi cung nem: khong tra nua bang.
+                logger.warning("[OEE] %s factory=%s trang %d: MES tra %d", path, factory, page, resp.status_code)
+                raise httpx.ConnectError("MES %s tra ma %d" % (path, resp.status_code))
             resp.raise_for_status()
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:
@@ -493,8 +506,11 @@ class OeeService:
         no_tact = defaultdict(float)
         plan = defaultdict(float)
         dq = defaultdict(float)
+        # B53a4: so ngay co luot quet cung khoa san luong -> ghi chu OP > 100% so duoc voi so ngay lich
+        scan_days: Dict[Tuple, set] = defaultdict(set)
         for r in data["scans"]:
             k = self._key(r, po_dims)
+            scan_days[k].add(str(r.get("date") or "")[:10])
             actual[k] += r["qty"]
             ideal[k] += r["ideal_minutes"]
             no_tact[k] += r["no_tact_qty"]
@@ -509,6 +525,7 @@ class OeeService:
         no_scan = (not data.get("scan_rows", len(data["scans"])) and not scan_cut
                    and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
+        over_groups: List[Tuple[str, str]] = []  # (vi, en) moi nhom OP/OEE > 100%
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
                                  "OP/OQ left blank because the MES scan data was cut off.")
@@ -543,6 +560,10 @@ class OeeService:
                     no_tact_groups.append(g)
             if scan_cut or no_scan:
                 op = None
+            if op is not None and not math.isfinite(op):
+                # ideal tran float (tact x so luong qua lon) -> inf lot vao JSON / so sanh; khong doan so
+                logger.warning("[OEE] OP khong huu han cho %s (ideal=%r, oper=%r) -> de trong", k, im, oper)
+                op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
             # lich. Thuong la lich lam viec thieu ngay, NHUNG cung co the la cai
             # tien san xuat chay nhanh hon tact chuan — khong tu ket luan duoc.
@@ -556,6 +577,23 @@ class OeeService:
                     op, k, oper, im)
             oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut and not by_shift) else None
             oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
+            # B53a4: giu nguyen so (quy tac 5) nhung ghi chu co dinh moi luot — loi binh cua LLM khong chac
+            # xuat hien. So trong ghi chu = so tren dong (cung lam tron), so ngay/phut lay tu lich va luot quet
+            # OEE = OA x OP x OQ: OP vuot thi OEE vuot theo -> chi neu OP; OEE chi neu rieng khi OP <= 100
+            # (OA > 100 do loss am)
+            over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee)) if v is not None and v > 100.0][:1]
+            if over:
+                g = " / ".join(str(v) for v in pk)
+                nd, ns = len(days.get(k, ())), len(scan_days.get(pk, ()))
+                mv = ", ".join("%s %s%%" % (n, ("%.2f" % v).replace(".", ",")) for n, v in over)
+                me = ", ".join("%s %.2f%%" % (n, v) for n, v in over)
+                wv, we = _fmt_min(w, ","), _fmt_min(w, ".")
+                lien_vi, lien_en = (" nhưng", " but") if ns > nd else (",", ",")
+                over_groups.append((
+                    "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
+                    % (g, mv, nd, wv, lien_vi, ns),
+                    "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
+                    % (g, me, nd, we, lien_en, ns)))
             row = dict(zip(dims, k))
             # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
@@ -578,6 +616,13 @@ class OeeService:
                                  % (len(no_tact_groups), shown),
                                  "OP left blank for %d groups (%s): some scanned units have no tact time."
                                  % (len(no_tact_groups), shown))
+        if over_groups:
+            # Gop mot dong, toi da 5 nhom: bang theo ngay co the co hang chuc nhom vuot 100%
+            more = len(over_groups) - 5
+            tv = "; ".join(v for v, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
+            te = "; ".join(e for _, e in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
+            data_notes.mark_note("Số vô lý: %s; kiểm tra lịch làm việc." % tv,
+                                 "Implausible figure: %s; check the work calendar." % te)
         return rows
 
     # ------------------------------------------------------------------ entry

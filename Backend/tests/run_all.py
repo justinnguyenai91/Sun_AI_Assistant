@@ -81,6 +81,7 @@ UNIT = [
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
+    ("OEE B53c: MES 5xx/599 -> mất kết nối, OP > 100% giữ số + ghi chú", ["tests/test_oee_b53c.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),
