@@ -465,6 +465,77 @@ try:
     finally:
         exp.compute, exp.names = _c, _n
 
+    # ------------------------------------------------ V3 (tester vong 3, sau 66d3759): pha danh sach trang POST
+    srv, P = fresh_proxy(cap=1000)
+    CL0 = b"Content-Length: 0\r\n"
+    W = "/api/rest/v1/process-defect/search-v2"
+    st, sp, dn = _qua("POST %s?factoryPks=1&x=%%2F HTTP/1.1" % W, CL0)
+    check("W1 POST search-v2 kem query -> di qua, giu query (%s %s)" % (st, sp),
+          st == 200 and len(sp) == 1 and sp[0].split("?")[0] == W and dn == 1)
+    for bad, ten in ((W + "/", "gach cuoi"), (W.replace("process-defect/search-v2", "Process-Defect/Search-V2"), "hoa/thuong"),
+                     ("/API/rest/v1/process-defect/search-v2", "/API hoa"),
+                     ("/api/rest/v1/process-defect%2Fsearch-v2", "%2F"), ("/api/rest/v1/process-defect%2fsearch-v2", "%2f"),
+                     ("/api/rest/v1/process%2Ddefect/search-v2", "%2D"), ("/api/rest/v1/process-defect/search-v2%00", "%00"),
+                     ("/api//rest/v1/process-defect/search-v2", "// giua"),
+                     ("/api/rest/v1/process-defect/search-v2/.", "/. cuoi"), ("/api/rest/v1/process-defect/./search-v2", "/./"),
+                     ("/api/rest/v1/x/../process-defect/search-v2", "../ ve danh sach"),
+                     ("/api/rest/v1/process-defect;a=1/search-v2", "; giua"), ("/api/rest/v1/process-defect/search-v2.json", ".json")):
+        st, sp, dn = _qua("POST %s HTTP/1.1" % bad, CL0)
+        check("W2 POST %s (%r) -> 599, upstream 0, khong tru tran (%s %s)" % (ten, bad, st, sp),
+              st in (599, 400, -1) and sp == [] and dn == 0)
+    # Cac dang http.server/urlparse chuan hoa ve dung W ("//" dau, dau cach thua, ";" doan cuoi, URL tuyet doi):
+    # chap nhan neu upstream chi nhan dung W (hoac 0 lan khi da co ban ghi cung khoa -> tra tu ban ghi).
+    for bad, ten in (("/" + W, "// dau"), (W + " ", "dau cach")):
+        st, sp, dn = _qua("POST %s HTTP/1.1" % bad, CL0)
+        check("W2b POST %s -> chi toi dung W hoac 599 (%s %s)" % (ten, st, sp), sp in ([], [W]) and dn <= 1)
+    # ";" o doan CUOI: urlparse tach thanh params -> duong da kiem khong con ";" -> chi chap nhan neu
+    # upstream nhan DUNG duong sach (khong co ";" va phan sau no).
+    st, sp, dn = _qua("POST %s;..;x HTTP/1.1" % W, CL0)
+    check("W3 POST search-v2;..;x -> 599 HOAC upstream nhan dung duong sach (%s %s)" % (st, sp),
+          sp in ([], [W]))
+    if st != 599:
+        print("GHI CHU W3: ';' o doan cuoi bi urlparse cat bo (status %s, upstream nhan %s) — khong lot, "
+              "nhung khong phai 599 nhu mo ta" % (st, sp))
+    st, sp, dn = _qua("POST http://evil.example%s HTTP/1.1" % W, CL0)
+    check("W4 POST URL tuyet doi host la -> khong bao gio toi host la (upstream nhan %s, %s)" % (sp, st),
+          sp in ([], [W]))
+    st, sp, dn = _qua("GET %s HTTP/1.1" % W)
+    check("W5 GET search-v2 -> van chuyen tiep (GET khong bi danh sach POST chan) (%s)" % st, st == 200 and sp == [W])
+    st, sp, dn = _qua("POST /api/rest/v1/productionOrder/search HTTP/1.1", CL0)
+    check("W6 POST productionOrder/search (Sun goi GET) -> 599 (%s)" % st, st == 599 and sp == [] and dn == 0)
+    check("W7 post_duoc_phep: chuoi rong / None-an-toan / co query -> False",
+          not mr.post_duoc_phep("") and not mr.post_duoc_phep(W + "?a=1") and not mr.post_duoc_phep(W.upper()))
+    check("W8 POST_DOC_DUOC_PHEP la frozenset (khong sua duoc luc chay)", isinstance(mr.POST_DOC_DUOC_PHEP, frozenset))
+    srv.shutdown()
+    srv.server_close()
+
+    # W9 phat lai: POST ghi -> 599, upstream 0, missing.log khong them
+    rp = mr.serve(0, "TMS", UP, "replay", bind="127.0.0.1")
+    miss = os.path.join(TMP, "missing.log")
+    m0 = os.path.getsize(miss) if os.path.exists(miss) else 0
+    SEEN.clear()
+    st = raw(rp.server_address[1], "POST /api/rest/v1/production/save HTTP/1.1", CL0)
+    st2 = raw(rp.server_address[1], "POST %s/ HTTP/1.1" % W, CL0)
+    check("W9 phat lai POST production/save va search-v2/ -> 599, upstream 0, missing.log khong them (%s %s)" % (st, st2),
+          st == 599 and st2 == 599 and SEEN == [] and (os.path.getsize(miss) if os.path.exists(miss) else 0) == m0)
+    rp.shutdown()
+    rp.server_close()
+
+    # W10 danh sach trang khop dung duong Sun gui: EXTERNAL_API_PREFIX + endpoint POST trong templates.yaml
+    import yaml
+    tpl = yaml.safe_load(open(os.path.join(BACKEND, "app", "config", "templates.yaml"), encoding="utf-8"))
+    tpl = tpl.get("templates", tpl) if isinstance(tpl, dict) else tpl
+    post_eps = sorted({t.get("endpoint") for t in tpl if isinstance(t, dict) and str(t.get("method", "")).upper() == "POST"})
+    check("W10 moi endpoint POST trong templates.yaml nam trong danh sach trang (/api/rest/v1 + ep) (%s)" % post_eps,
+          post_eps and all(mr.post_duoc_phep("/api/rest/v1" + e) for e in post_eps))
+
+    # W11 cham diem: luot chi_ra_top khong fn nam trong mau so (khong cong vao 'dat' nhung keo diem xuong)
+    _ch = [{"id": "HX", "turns": [{"ok": True}, {"ok": False, "errors": ["[chua co dap an] x"]}], "ok": False}]
+    _sc = run_eval.score_chains(_ch)
+    print("GHI CHU W11: 1 luot dat + 1 luot [chua co dap an] -> luot %s/%s, chuoi %s/%s"
+          % (_sc["turns_passed"], _sc["turns_total"], _sc["chains_passed"], _sc["chains_total"]))
+    check("W11 score_chains khong crash khi luot co '[chua co dap an]'", _sc["turns_total"] == 2)
+
     # Q requirements
     req = open(os.path.join(BACKEND, "requirements.txt"), encoding="utf-8").read().lower()
     dev = open(os.path.join(BACKEND, "requirements-dev.txt"), encoding="utf-8").read().lower()
