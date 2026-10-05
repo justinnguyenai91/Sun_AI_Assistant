@@ -194,7 +194,8 @@ class Checker:
                 return True
             nm = names.get(code) or ""
             return len(nm.strip()) >= 4 and nm != skip_name and _norm(nm) in text
-        return hit, sorted(set(candidates) | set(names)), names
+        # khoa co the la so (int) lan chuoi -> sorted() tron int/str se TypeError, ep het ve str
+        return hit, sorted({str(c) for c in candidates} | {str(n) for n in names}), names
 
     def _singled(self, top, factory, kind, candidates, max_others, key_col=None) -> list:
         """Cau tra loi phai CHI RA `top`, khong duoc tra lai ca danh sach: liet ke du moi line thi chu "CA01" nao
@@ -202,12 +203,14 @@ class Checker:
         nhat CA01, sau do MO01")."""
         hit, cands, names = self._mentioned(factory, kind, candidates)
         # Bang nhieu dong CUNG mot khoa (vd may x thang, numbers() cong lai) van la "chi ra mot doi tuong"
-        one_row = bool(self.rows and key_col is not None
-                       and all(str((r or {}).get(key_col)) == str(top) for r in self.rows))
+        # Dong None (phan tu loi) bo qua, nhung phai con it nhat 1 dong that: bang rong / chi None khong duoc dat oan
+        real = [r for r in (self.rows or []) if r is not None]
+        one_row = bool(real and key_col is not None
+                       and all(str(r.get(key_col)) == str(top) for r in real))
         errs = []
         if not (hit(top) or one_row):
             errs.append("khong chi ra %s%s" % (top, (" (%s)" % names[top]) if names.get(top) else ""))
-        others = [c for c in cands if c != top and hit(c, skip_name=names.get(top))]
+        others = [c for c in cands if c != str(top) and hit(c, skip_name=names.get(top))]
         if len(others) > max_others:
             errs.append("liet ke them %d doi tuong khac (%s) — can chi ra mot, khong tra lai ca bang"
                         % (len(others), ", ".join(others[:6])))
@@ -221,13 +224,16 @@ class Checker:
         kind = spec.get("kind", "line")
         max_others = int(spec.get("max_others", 1))
         if not spec.get("fn"):
+            # Khong co dap an thi khong biet Sun chi DUNG hay chi BAT KY -> khong bao gio cho DAT (tester
+            # B53a3 V15): luon SAI kem ghi chu ro de bao cao khong lan voi loi that, va khong cong vao diem dat.
+            note = "[chua co dap an] chi_ra_top khong co fn — khong cham dung sai"
             hit, cands, _ = self._mentioned(factory, kind, [])
             got = [c for c in cands if hit(c)]
             if not got:
-                return ["khong chi ra %s nao" % kind]
+                return [note, "khong chi ra %s nao" % kind]
             if len(got) > 1 + max_others:
-                return ["liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
-            return []
+                return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
+            return [note + "; Sun chi ra %s" % ", ".join(got)]
         want = {k: v for k, v in exp.compute(spec["fn"], factory, spec.get("args") or {}).items() if k != "_total"}
         if spec.get("where_positive"):
             want = {k: v for k, v in want.items() if v.get(spec["where_positive"])}

@@ -49,9 +49,9 @@ run_eval.REPORT_DIR = os.path.join(TMP, "reports")
 cases_h, chains = run_eval.load_suite(YAML_H)
 known = {n for n in dir(run_eval.Checker) if not n.startswith("_")}
 check("lop H khong co cau le (chi chuoi)", cases_h == [])
-# H11/H12/H14 bo (chu SP duyet H2 04/10: thieu ban ghi MES), de danh B53a3 -> con 11 chuoi
-check(">= 11 chuoi (co %d)" % len(chains), len(chains) >= 11)
-check("H11/H12/H14 da bo khoi bo (cho B53a3)", not {"H11", "H12", "H14"} & {c["id"] for c in chains})
+# B53a3: H11/H12/H14 dua lai sau khi ghi them ban ghi MES that tren 113 -> du 14 chuoi
+check(">= 14 chuoi (co %d)" % len(chains), len(chains) >= 14)
+check("H11/H12/H14 co lai trong bo (B53a3)", {"H11", "H12", "H14"} <= {c["id"] for c in chains})
 check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
 for ch in chains:
     cid = ch["id"]
@@ -415,7 +415,9 @@ _hit = run_eval.Checker({"factory": "FC"}, resp(text="CASE ASS’Y – A"))._men
 check("'CASE ASS’Y – A' (dau nhay cong, gach dai) nhan la ten CA01", _hit("CA01") and not _hit("PR01"))
 _hit = run_eval.Checker({"factory": "FC"}, resp(text="PRESS-Line AB"))._mentioned("FC", "line", [])[0]
 check("so theo tu: 'PRESS-Line AB' khong khop ten 'PRESS-Line A'", not _hit("PR01"))
-check("chi_ra_top khong fn: dung 1 line -> dat", _top("CASE ASS'Y - A thấp nhất", {"kind": "line"}) == [])
+_e = _top("CASE ASS'Y - A thấp nhất", {"kind": "line"})
+check("chi_ra_top khong fn: dung 1 line -> SAI '[chua co dap an]' (B53a3 vong 2, khong DAT oan)",
+      len(_e) == 1 and _e[0].startswith("[chua co dap an]") and "CA01" in _e[0])
 check("chi_ra_top khong fn: ca bang 3 line -> SAI", _top("CA01, PR01, BA00", {"kind": "line"}) != [])
 check("chi_ra_top khong fn: khong nhac line -> SAI", _top("OEE thấp", {"kind": "line"}) != [])
 
@@ -620,8 +622,127 @@ else:
     ckh = run_eval.Checker(h01, resp(text="CA01 82,24% · MO01 83,41% · RA01 93,08% · BA00 99,65% · SA01 100%"))
     check("H01.4 that: liet ke ca 5 line -> sai", ckh.chi_ra_top(h01["expect"]["chi_ra_top"]) != [])
 
+    # 9b. B53a3: ban ghi that ghi tren 113 (04/10 13:10 UTC) phai co de phat lai H12.1 / H14 ...
+    import mes_recorder as mr
+    _det = "/api/rest/v1/production-result/details/search"
+    for fac, pk, d1, d2 in (("TMS", "FAC01-6", "2026-08-01", "2026-08-31"),
+                            ("DJVN", "DJVN1-13", "2026-07-01", "2026-07-31")):
+        prm = [["factoryCode", pk.split("-")[0]], ["factoryPks", pk], ["from", d1], ["to", d2],
+               ["displayType", "actual"], ["finalYn", "Y"], ["reflect", "Y"], ["state", "RUNNING"],
+               ["page", "0"], ["size", "500"]]
+        rec = mr._load(fac, mr._key(fac, _det, prm, "GET"))
+        if rec is None:
+            # kho chinh chua co ban ghi B53a3 (may khac / chua chep) -> chi bao, khong tinh loi
+            print("BO QUA %s details %s..%s: chua co ban ghi B53a3" % (fac, d1, d2))
+            continue
+        check("ban ghi %s details %s..%s status 200, co du lieu" % (fac, d1, d2),
+              rec["status"] == 200 and len(rec["body"]) > 1000)
+    hc = {c["id"]: c for c in chains}
+    # ... va cham dung nhu tester do: H14.2 Sun tra ca bang 3 may -> SAI; chi ra may dau bang -> dat
+    lm7 = exp.loss_by_machine("DJVN", "2026-07-01", "2026-07-31")
+    top7 = max(lm7, key=lambda k: lm7[k]["minutes"])
+    check("snapshot: DJVN T7 may dung lau nhat = 0605GB03-085-0001 1901,7 phut (%s)" % top7,
+          top7 == "0605GB03-085-0001" and abs(lm7[top7]["minutes"] - 1901.7) < 0.1)
+    h142 = hc["H14"]["turns"][1]
+    bang = [{"equipment": k, "loss_minutes": round(lm7[k]["minutes"], 1)}
+            for k in sorted(lm7, key=lambda k: -lm7[k]["minutes"])[:3]]
+    ck = run_eval.Checker(h142, resp("loss_time", rows=bang, text="Bảng thời gian dừng máy"))
+    check("H14.2 that: tra ca bang 3 may -> SAI", ck.numbers(h142["expect"]["numbers"]) != [])
+    ck = run_eval.Checker(h142, resp("loss_time", rows=bang[:1], text="Máy dừng lâu nhất"))
+    check("H14.2: bang mot dong dung may -> dat", ck.numbers(h142["expect"]["numbers"]) == [])
+    # H12.2 chua co dap an OEE doc lap -> chi kiem chi ra MOT line
+    h122 = hc["H12"]["turns"][1]
+    check("H12.2 kiem chi_ra_top kind line", h122["expect"].get("chi_ra_top") == {"kind": "line"})
+    ck = run_eval.Checker(h122, resp("oee", text="BA00 · CA01 · MO01 · RA01 · SA01"))
+    check("H12.2 that: liet ke 5 line -> SAI", ck.chi_ra_top(h122["expect"]["chi_ra_top"]) != [])
+    ck = run_eval.Checker(h122, resp("oee", text="Line CA01 có OEE thấp nhất"))
+    _e = ck.chi_ra_top(h122["expect"]["chi_ra_top"])
+    check("H12.2: chi ra mot line -> SAI '[chua co dap an]' (chua co fn)",
+          len(_e) == 1 and _e[0].startswith("[chua co dap an]"))
+    # H11.4 doi chieu san luong T8: bang dung dap an -> dat, lech 10% -> SAI
+    h114 = hc["H11"]["turns"][3]
+    pl8 = exp.prod_by_line("TMS", "2026-08-01", "2026-08-31")
+    ok_rows = [{"lineCode": k, "totalPlanQty": v["plan"], "totalActualQty": v["actual"]} for k, v in pl8.items()
+               if k != "_total"]
+    ck = run_eval.Checker(h114, resp(rows=ok_rows))
+    check("H11.4: bang san luong T8 dung -> dat", ck.numbers(h114["expect"]["numbers"]) == [])
+    bad = [dict(r, totalActualQty=r["totalActualQty"] * 1.1 + 100) for r in ok_rows]
+    ck = run_eval.Checker(h114, resp(rows=bad))
+    check("H11.4: san luong lech -> SAI", ck.numbers(h114["expect"]["numbers"]) != [])
 
-# ---------------------------------------------------------------- 9. tester vong 1: them ca co tinh lam hong
+# ---------------------------------------------------------------- 9. B53a3: ghi tren 113 khong can SSH
+import mes_recorder as mr  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+import threading  # noqa: E402
+
+_src = open(os.path.join(EVAL_DIR, "record_and_eval.py"), encoding="utf-8").read()
+check("record_and_eval khong import ssh_forward o dau file (113 khong can paramiko)",
+      "import mes_recorder, ssh_forward" not in _src
+      and "mes_recorder.chon_upstream()" in _src)
+check("paramiko chi trong requirements-dev.txt",
+      "paramiko" in open(os.path.join(BACKEND, "requirements-dev.txt"), encoding="utf-8").read()
+      and "paramiko" not in open(os.path.join(BACKEND, "requirements.txt"), encoding="utf-8").read())
+
+# chon_upstream: 127.0.0.1 khong voi toi, 172.17.0.1 voi toi -> doi FACTORIES, khong SSH
+_fac_old, _r_old = dict(mr.FACTORIES), mr._reachable
+_env_old = os.environ.pop("SUN_MES_HOST", None)
+mr._reachable = lambda h, p, timeout=3.0: h == "172.17.0.1"
+check("chon_upstream: thay 172.17.0.1 -> True", mr.chon_upstream() is True)
+check("chon_upstream: FACTORIES tro 172.17.0.1:19083/19084",
+      mr.FACTORIES[8091][1] == "http://172.17.0.1:19083" and mr.FACTORIES[8092][1] == "http://172.17.0.1:19084")
+mr._reachable = lambda h, p, timeout=3.0: False
+check("chon_upstream: khong host nao -> False (may dev dung ssh_forward)", mr.chon_upstream() is False)
+os.environ["SUN_MES_HOST"] = "10.9.9.9"
+mr._reachable = lambda h, p, timeout=3.0: h == "172.17.0.1"
+check("chon_upstream: SUN_MES_HOST dat tay -> chi thu host do", mr.chon_upstream() is False)
+mr.FACTORIES.clear()
+mr.FACTORIES.update(_fac_old)
+mr._reachable = _r_old
+os.environ.pop("SUN_MES_HOST", None)
+if _env_old is not None:
+    os.environ["SUN_MES_HOST"] = _env_old
+
+# proxy ghi: chi chuyen /api/ sang MES, dung o tran luot ghi
+_hits = []
+
+
+class _Up(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        _hits.append(self.path)
+        b = b'{"content": []}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+
+_up = ThreadingHTTPServer(("127.0.0.1", 0), _Up)
+threading.Thread(target=_up.serve_forever, daemon=True).start()
+_snap_mr, _max_old = mr.SNAP_DIR, mr.GHI_TOI_DA
+mr.SNAP_DIR = os.path.join(TMP, "snap_mr")
+mr.GHI_TOI_DA = 2
+mr._DA_GHI["n"] = 0
+_px = mr.serve(0, "TMS", "http://127.0.0.1:%d" % _up.server_address[1], "record", bind="127.0.0.1")
+_pu = "http://127.0.0.1:%d" % _px.server_address[1]
+r1 = httpx.get(_pu + "/pools/default/buckets", timeout=10)
+check("proxy ghi: duong ngoai /api/ -> 599, khong goi MES", r1.status_code == 599 and _hits == [])
+r2 = httpx.get(_pu + "/api/rest/v1/a?x=1", timeout=10)
+r3 = httpx.get(_pu + "/api/rest/v1/a?x=1", timeout=10)
+check("proxy ghi: /api/ -> goi MES 1 lan, lan 2 lay ban ghi", r2.status_code == 200 and r3.status_code == 200
+      and len(_hits) == 1)
+r4 = httpx.get(_pu + "/api/rest/v1/b", timeout=10)
+r5 = httpx.get(_pu + "/api/rest/v1/c", timeout=10)
+check("proxy ghi: tran 2 luot -> luot 3 bi chan (599), MES chi nhan 2",
+      r4.status_code == 200 and r5.status_code == 599 and len(_hits) == 2)
+_px.shutdown()
+_up.shutdown()
+mr.SNAP_DIR, mr.GHI_TOI_DA = _snap_mr, _max_old
+
+
+# ---------------------------------------------------------------- 10. B53a tester vong 1: them ca co tinh lam hong (giu so ca 9.x)
 # 9.1 nha may la (khong phai TMS/DJVN) -> khong vo, tra rong thay vi nem loi
 check("names: nha may la -> rong (khong vo)", exp.names("XYZ-NHAMAY-LA", "line") == {})
 check("prod_drop_by_line: nha may la -> rong", exp.prod_drop_by_line("XYZ-NHAMAY-LA", "2026-07-01", "2026-08-31") == {})
@@ -709,18 +830,16 @@ ck_98_rong = run_eval.Checker({"factory": "FNY"}, resp("loss_time", rows=[],
 check("9.8.1 numbers top:1 rows rong -> SAI (khong duoc dat oan)",
       ck_98_rong.numbers(spec_top1_multi) != [])
 
-# 9.8.2 dong None lan trong bang (vd planner tra ve phan tu loi) du cac dong du lieu thuc deu cung khoa E1
-# -> PHAT HIEN: all(... for r in self.rows) quet nguyen self.rows ke ca dong None, dong None khong khop top
-# nen one_row bi keo ve False oan, _singled bao "khong chi ra E1" du bang chi co dung 1 doi tuong thuc.
-# Ghi nhan (khong chan HONG tang 1 - day la loi can sun-coder sua, khong phai loi cham sai cua tester):
+# 9.8.2 dong None lan trong bang, cac dong that deu cung khoa E1 -> _singled bo qua dong None, phai DAT
 ck_98_none = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
                                rows=[None, {"equipment": "E1", "loss_minutes": 45},
                                      {"equipment": "E1", "loss_minutes": 45}],
                                text="Duoi day la bang ket qua"))
 _e_98_none = ck_98_none.numbers(spec_top1_multi)
-check("9.8.2 GHI NHAN (khong chan HONG): dong None trong bang cung-khoa E1 -> _singled bao SAI oan "
-      "('khong chi ra E1') vi all() quet ca dong None (xem LOI TIM THAY trong bao cao)", True)
-print("  -> 9.8.2 dong None + bang cung khoa E1: cham la", _e_98_none)
+check("9.8.2 dong None + bang cung khoa E1 -> DAT (cham la %s)" % _e_98_none, _e_98_none == [])
+ck_98_chi_none = run_eval.Checker({"factory": "FNY"}, resp("loss_time", rows=[None],
+                                   text="Duoi day la bang ket qua"))
+check("9.8.2b bang chi co dong None -> SAI (khong dat oan)", ck_98_chi_none.numbers(spec_top1_multi) != [])
 
 # 9.8.3 key_col thieu o mot dong (dong con lai khong co truong 'equipment') -> mo ho, dung la phai bao SAI
 ck_98_miss = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
@@ -737,11 +856,10 @@ ck_98_intkey = run_eval.Checker({"factory": "FNY"}, resp("loss_time",
                                  text="Duoi day la bang ket qua"))
 try:
     _e_98_intkey = ck_98_intkey.numbers(spec_top1_multi)
-    check("9.8.4 GHI NHAN (khong chan HONG): khoa dang so (int) cho top -> khong crash, cham la %s"
-          % _e_98_intkey, True)
+    _crash = None
 except TypeError as exc:
-    check("9.8.4 GHI NHAN (khong chan HONG): khoa dang so (int) lam _mentioned crash TypeError (%s) "
-          "khi sorted(set(candidates) | set(names)) tron int/str (xem LOI TIM THAY trong bao cao)" % exc, True)
+    _e_98_intkey, _crash = None, exc
+check("9.8.4 khoa dang so (int) tron str -> khong crash (%s)" % (_crash or _e_98_intkey), _crash is None)
 exp.compute = lambda fn, factory, args: {"E1": {"minutes": 90.0}, "E2": {"minutes": 10.0}}
 
 # 9.8.5 top la TEN thay vi MA trong bang (dung hanh vi: khong duoc tinh la "da chi ra", van phai SAI)

@@ -23,12 +23,22 @@ python record_and_eval.py --mode replay --cases cases_c.yaml
 set SUN_SSH_PASSWORD=...
 python record_and_eval.py --cases cases_a.yaml
 python record_and_eval.py --cases cases_b.yaml     # lop B luon chay o che do ghi
+# Tren chinh server 113 (B53a3): MES nghe o 172.17.0.1:19083/19084 -> record_and_eval tu thay, BO QUA ssh_forward
+# (hoac dat SUN_MES_HOST). SUN_MES_GHI_TOI_DA: tran luot goi MES that, mac dinh 20 (khong dat / 0 / am deu = 20;
+# muon hon phai dat tay so cu the). Bind mac dinh: 172.17.0.1 khi MES o 172.17.0.1 (113, container eval goi qua
+# host-gateway), con lai 127.0.0.1; 0.0.0.0 chi khi dat tay SUN_PROXY_BIND. Replay tren 113 (MES khong voi toi
+# hoac upstream 127.0.0.1) can SUN_PROXY_BIND=172.17.0.1 de container toi duoc proxy.
+# Proxy ghi chi chuyen tiep duong /api/; duong co doan . / .. hoac %2e %2f %5c \ bi chan (599, khong goi MES,
+# khong tru tran, khong ghi ban ghi); duong co ";" (Tomcat doc "..;" la "..") cung bi chan nhu vay.
+# POST chi cho qua cac duong trong POST_DOC_DUOC_PHEP (mes_recorder.py) — hien chi
+# /api/rest/v1/process-defect/search-v2; POST khac (vd production/save) -> 599 nhu tren.
+# Sun them POST doc moi thi them vao hang so do. paramiko: requirements-dev.txt.
 ```
 
 ### Lop H — hoi thoai nhieu luot
 
 ```bash
-python record_and_eval.py --mode replay --cases cases_hoithoai.yaml        # ca 11 chuoi
+python record_and_eval.py --mode replay --cases cases_hoithoai.yaml        # ca 14 chuoi
 python run_eval.py --cases cases_hoithoai.yaml --only H03                  # mot chuoi (luon chay het chuoi)
 ```
 
@@ -44,13 +54,14 @@ python run_eval.py --cases cases_hoithoai.yaml --only H03                  # mot
 - "Thieu ban ghi" chi tinh dong `/api/...` ghi them vao `missing.log` trong luc luot chay (bo may quet goi cong
   proxy), tach **chan** (luot sai + co thieu) voi **phu** (luot van dat, vd OEE ghep them bi 599).
 - Luot "line / may nao ...nhat?": `chi_ra_top` (dap an tinh tu snapshot, nhan ma HOAC ten tu `expected.names`,
-  SAI khi liet ke qua `max_others` doi tuong khac). `numbers` voi `top: 1` cung kiem nhu vay. `numbers` cong
+  SAI khi liet ke qua `max_others` doi tuong khac). Khong co `fn` (vd H11.2, H12.2) -> luon SAI, loi dau la
+  `[chua co dap an] ...` (khong biet Sun chi dung hay chi bat ky; khong cong vao diem dat). `numbers` voi `top: 1` cung kiem nhu vay. `numbers` cong
   cac dong trung khoa (bang may x thang). `so_trong_tra_loi`: so dap an phai co trong loi van hoac bang.
 - Bao cao json luu `raw` (phan hoi Sun) tung luot -> `--rescore reports/eval_<ngay_gio>.json` cham lai offline
   khi sua bo cham, khong goi Sun / Groq.
-- Bo hien co 11 chuoi. **H11 (loi), H12 (OEE), H14 (DJVN dung may T7) da bo** (chu SP duyet H2 04/10): MES
-  phat lai thieu ban ghi (process-defect T8, production-result/details T8, loss-time/work-calendar DJVN T7).
-  De danh cho **B53a3**: ghi them ban ghi qua may dev roi dua ba chuoi tro lai.
+- Bo hien co 14 chuoi. H11 (loi), H12 (OEE), H14 (DJVN dung may T7) bo o B53a vong 1 vi thieu ban ghi, **B53a3
+  dua lai** sau khi ghi them tren 113 (04/10: production-result/details TMS T8 + DJVN T7 — 2 ban ghi moi, chep
+  vao snapshots/ cua repo chinh).
 - Kiem offline (khong goi Sun): `python tests/test_b53a_hoithoai.py` (trong tang 1).
 - Lo con lai: "ca truoc", "lenh nay" chua co ban ghi; so loi theo trieu chung / line chua co ham dap an doc duoc
   ban ghi hien tai.
