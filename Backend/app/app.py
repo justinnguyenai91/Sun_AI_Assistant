@@ -593,6 +593,118 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict) -> bool:
     return True
 
 
+# B53b1 (H13.2): "san luong theo line" -> Sun hoi ky -> nguoi dung chi tra "thang 8/2026". Truoc day luot sau
+# thanh cau moi khong chu de (raw_query nhom month). Luu cau cho trong Redis de luot chi-co-ky ghep lai.
+CHO_KY_PREFIX = "cho_ky:"
+# Cau tra loi "chi co ky" luon ngan; cau dai hon chac chan co noi dung khac (va khoi do regex tren chuoi dai)
+_CHO_KY_CAU_TOI_DA = 200
+_CHO_KY_LUU_TOI_DA = 2000
+
+
+def _cho_ky_key(session_id) -> str | None:
+    s = str(session_id or "")
+    # session_id do client gui: chuoi la (Cc, xuong dong, qua dai) thi khong dung lam khoa Redis
+    if not s or len(s) > 200 or not s.isprintable():
+        return None
+    return CHO_KY_PREFIX + s
+
+
+def _cho_ky_ttl() -> int:
+    from app.planner.context_manager import CONTEXT_STALE_HOURS
+
+    try:
+        h = float(CONTEXT_STALE_HOURS)
+    except (TypeError, ValueError):
+        h = 0.0
+    # CONTEXT_STALE_HOURS <= 0 = ngu canh khong bao gio cu, nhung khoa Redis van phai het han -> mac dinh 8 gio
+    if not (h > 0) or h > 24 * 30:
+        h = 8.0
+    return max(60, int(h * 3600))
+
+
+def _chi_co_moc_thoi_gian(text) -> dict | None:
+    """Cau CHI gom mot moc thoi gian (phan du chi con dau cau / khoang trang) -> moc do, nguoc lai None."""
+    t = unicodedata.normalize("NFC", str(text or "")).strip()
+    if not t or len(t) > _CHO_KY_CAU_TOI_DA:
+        return None
+    try:
+        from app.planner import time_expressions as _te
+
+        p = _te.find(t)
+    except Exception:
+        return None
+    if not p or not p.get("text"):
+        return None
+    # [\W_]: chu tieng Viet / so deu la \w -> "thang 8/2026 nhe" con "nhe" -> khong phai cau chi co ky
+    if not re.fullmatch(r"[\W_]*", t.replace(p["text"], " ", 1)):
+        return None
+    return p
+
+
+async def _cho_ky_luu(session_id, cau, cache) -> None:
+    key = _cho_ky_key(session_id)
+    cau = str(cau or "").strip()[:_CHO_KY_LUU_TOI_DA]
+    if not key or not cau or cache is None:
+        return
+    try:
+        await cache.set(key, cau, ttl=_cho_ky_ttl())
+    except Exception as e:
+        logger.warning("[ChoKy] khong luu duoc cau cho: %s", e)
+
+
+async def _cho_ky_ghep(session_id, text, cache) -> str | None:
+    """Cau cho + ky khi luot nay chi co ky; None = giu nguyen cau. Co cau cho thi luon xoa khoa: luot doi chu de
+    roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
+    key = _cho_ky_key(session_id)
+    if not key or cache is None:
+        return None
+    try:
+        cau = await cache.get(key)
+    except Exception:
+        return None
+    if not cau:
+        return None
+    try:
+        await cache.delete(key)
+    except Exception as e:
+        logger.warning("[ChoKy] khong xoa duoc khoa: %s", e)
+    if not isinstance(cau, str) or not cau.strip():
+        return None
+    p = _chi_co_moc_thoi_gian(text)
+    if not p:
+        return None
+    return cau.strip() + " " + p["text"]
+
+
+def _time_expressions_find(text) -> dict | None:
+    try:
+        from app.planner import time_expressions as _te
+
+        return _te.find(str(text or "")[:_CHO_KY_LUU_TOI_DA])
+    except Exception:
+        return None
+
+
+def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
+    """decision.filters cho cau tra loi khong chay planner (hoi lai, hoi ve bang cu): CHI gia tri da co, khong bia.
+    Thieu -> bo khoa (eval / FE doc None), khong dien nha may mac dinh."""
+    from datetime import date as _date
+
+    from app.planner.scope_filters import is_factory_code
+
+    out = {}
+    fc = str(factory or "").strip().upper()
+    if fc and is_factory_code(fc):
+        out["factoryCode"] = fc
+    try:
+        a, b = _date.fromisoformat(str(d_from)[:10]), _date.fromisoformat(str(d_to)[:10])
+        if a <= b:
+            out["from"], out["to"] = a.isoformat(), b.isoformat()
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
 def _self_contained_question(text: str) -> bool:
     t = str(text or "").strip()
     if len(t) < 12 or _FOLLOWUP_MARK.search(t):
@@ -1094,6 +1206,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if isinstance(context, dict):
             context["locale"] = locale
 
+        # B53b1 (H13.2): luot truoc Sun hoi ky va luot nay CHI tra loi ky -> ghep thanh cau day du TRUOC moi bo
+        # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
+        # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
+        _cau_goc_luot = user_input
+        try:
+            from app.cache.redis_cache import cache as _rc_ck
+        except Exception:
+            _rc_ck = None
+        _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck)
+        if _cau_ghep:
+            logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
+            user_input = _cau_ghep
+
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
             try:
@@ -1101,7 +1226,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     session_id=session_id, user_id=user_id,
                     factory_code=factory_code, locale=locale,
                 )
-                await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                await context_manager.save_message(session_id=session_id, role="user", content=_cau_goc_luot)
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
             except Exception as e:
@@ -1294,7 +1419,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         await context_manager.save_message(
             session_id=session_id,
             role="user",
-            content=user_input
+            content=_cau_goc_luot
         )
 
         # -----------------------
@@ -1434,19 +1559,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception:
                 last_rows = None
             qa_answer = None
+            # Bang gom theo line KHONG co cot factoryCode -> khong noi ro thi
+            # LLM bia ma nha may theo chu trong cau hoi cua nguoi dung.
+            # B53b1 (H03.2): doc ca khi khong co bang — decision.filters can ky / nha may dang xem.
+            _src = None
+            try:
+                _sc = await context_manager.get_context(session_id) or {}
+                _src = {"factory": _sc.get("factory_code"),
+                        "from": _sc.get("last_time_from"),
+                        "to": _sc.get("last_time_to"),
+                        "entity": _sc.get("last_entity")}
+            except Exception as _e:
+                logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
             if last_rows:
                 from app.ai.synthesis import answer_about_result
-                # Bang gom theo line KHONG co cot factoryCode -> khong noi ro thi
-                # LLM bia ma nha may theo chu trong cau hoi cua nguoi dung.
-                _src = None
-                try:
-                    _sc = await context_manager.get_context(session_id) or {}
-                    _src = {"factory": _sc.get("factory_code"),
-                            "from": _sc.get("last_time_from"),
-                            "to": _sc.get("last_time_to"),
-                            "entity": _sc.get("last_entity")}
-                except Exception as _e:
-                    logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
                 qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
                                                       source=_src)
             if not qa_answer and last_rows:
@@ -1480,11 +1606,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 await context_manager.save_message(
                     session_id=session_id, role="assistant", content=qa_answer[:4000]
                 )
+                _s = _src or {}
+                _dec_qa = {"mode": "chat", "viz": None, "target": None,
+                           "filters": _bo_loc_quyet_dinh(_s.get("factory"), _s.get("from"), _s.get("to"))}
+                if isinstance(_s.get("entity"), str) and _s["entity"].strip():
+                    _dec_qa["entity"] = _s["entity"].strip()
                 return JSONResponse(
                     content={
                         "user_input": user_input,
                         "intent": {"intent": "chat", "source": "hoi_sau_ve_duong_cu" if ghi_chu else "rewriter"},
-                        "decision": {"mode": "chat", "viz": None, "target": None},
+                        "decision": _dec_qa,
                         "planner_result": {"data": [], "count": 0},
                         "chat_text": qa_answer,
                         "session_id": session_id,
@@ -1576,10 +1707,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
             logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
             await _persist_exchange(ask_n)
+            # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
+            _tp_args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
+            _p_tg = None if _tp_args.get("from") else _time_expressions_find(user_input)
+            _dec_tg = {"mode": "clarify", "viz": None, "target": None,
+                       "filters": _bo_loc_quyet_dinh(_fc_tg, _tp_args.get("from") or (_p_tg or {}).get("from"),
+                                                     _tp_args.get("to") or (_p_tg or {}).get("to"))}
+            if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
+                _dec_tg["entity"] = tool_plan["entity"]
             return JSONResponse(content={
                 "user_input": user_input,
                 "intent": {"intent": "clarify", "source": "ten_goi"},
-                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "decision": _dec_tg,
                 "planner_result": {"data": [], "count": 0},
                 "needs_name": True,
                 "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
@@ -1612,6 +1751,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      "• **Today** · **Yesterday** · **This week**\n"
                      "• **This month** · **Last month** · or name it, e.g. *August 2026*")
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
+            await _cho_ky_luu(session_id, user_input, _rc_ck)
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,

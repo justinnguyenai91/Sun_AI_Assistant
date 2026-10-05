@@ -267,6 +267,19 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             args["factory"] = tok
             break
 
+    # 1b) B53b1: MA LINE nguoi dung go ("rieng line MO01 thi sao?") thang LLM — H13.4 LLM bo trong lineCode.
+    #     Chi nhan ma co CA chu VA so, ASCII: "line 8" (so thu tu) / "line SHAFT" (ten goi) de ten_goi_map lo.
+    #     >= 2 ma ("line FC01 va FC02") -> khong doan, bo ca ma LLM tu chon (loc mot line la sai pham vi).
+    t_line = str(text)[:HOI_SAU_CAU_TOI_DA]
+    ma_line = [] if _ky_tu_an_canh_ma(t_line) else _ma_line_trong_cau(t_line)
+    if len(ma_line) == 1 and _ma_line_chu_va_so(ma_line[0]):
+        if args.get("line") != ma_line[0]:
+            logger.info("[Schema] line theo cau goc: %s (thay cho %s)", ma_line[0], args.get("line"))
+        args["line"] = ma_line[0]
+    elif len(ma_line) >= 2 and args.get("line"):
+        logger.info("[Schema] cau neu %d ma line %s -> bo line LLM chon (%s)", len(ma_line), ma_line, args["line"])
+        args.pop("line", None)
+
     # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml),
     #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
     #    cau do lai bo trong -> Sun lay ca thang.
@@ -324,6 +337,15 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         if keep:
             logger.info("[Schema] giu chieu nhom cua cau truoc: %s", keep)
             gb = keep
+
+    # 7) B53b1: "line nao giam nhieu nhat?" tren ky >= 2 thang (ke ca ky ke thua) -> phai co chieu thang canh
+    #    line, khong thi bang chi con tong T7+T8 moi line va khong tinh duoc muc giam (H03.3). Xet SAU buoc 3
+    #    (buoc 3 bo chieu thoi gian LLM tu them) va sau buoc 6 (line ke thua tu cau truoc).
+    if ("line" in gb and "month" in allowed and "month" not in gb and len(gb) < 2
+            and _THAY_DOI_RE.search(str(text)[:HOI_SAU_CAU_TOI_DA])
+            and _so_thang(args.get("from"), args.get("to")) >= 2):
+        logger.info("[Schema] hoi muc tang/giam tren ky %s..%s -> them chieu thang", args.get("from"), args.get("to"))
+        gb.append("month")
 
     if gb:
         args["group_by"] = gb[:2]
@@ -402,6 +424,60 @@ _HOI_SAU_CHU_THE_RE = re.compile(
     re.IGNORECASE)
 HOI_SAU_CHI_SO = ("loi", "dung")
 HOI_SAU_CAU_TOI_DA = 2000
+# B53b1: tu hoi MUC THAY DOI. "tăng" khong lan "tầng" (lop [aă] khong co ầ); ranh \w (Unicode) hai dau.
+_THAY_DOI_RE = re.compile(
+    r"(?<!\w)(?:gi[aả]m|t[aă]ng|ch[eê]nh(?:\s*l[eệ]ch)?|decreas\w*|increas\w*|drop\w*|declin\w*|differ\w*)(?!\w)",
+    re.IGNORECASE)
+
+
+def _ma_line_trong_cau(t: str) -> List[str]:
+    """Moi ma line trong cau (sau 'line' / 'chuyen' va cac ma liet ke noi tiep), da UPPER, sap xep, khong trung.
+    Ma co ky tu ngoai ASCII giu nguyen (khong UPPER): 'ſ01'.upper() = 'S01' se thanh ma that ma nguoi dung khong go."""
+    def _up(c: str) -> str:
+        return c.upper() if c.isascii() else c
+
+    found = set()
+    for m in _HOI_SAU_LINE_RE.finditer(t):
+        found.add(_up(m.group(1)))
+        pos = m.end()
+        # Lay het ma liet ke sau ma dau: >= 2 ma -> hoi lai (truoc day lang le chon ma dau)
+        while True:
+            n = _HOI_SAU_LINE_TIEP_RE.match(t, pos)
+            # Ma toan so ngay truoc don vi thoi gian la so luong ("FC01 va 3 ngay"), khong phai line
+            if not n or (n.group(1).isdigit() and _DON_VI_TG_RE.match(t, n.end())):
+                break
+            found.add(_up(n.group(1)))
+            pos = n.end()
+    return sorted(found)
+
+
+def _ky_tu_an_canh_ma(t: str) -> bool:
+    """Co ky tu vo hinh (Cf: ZWSP/ZWNJ/WJ/SHY/LRM/BOM) hoac U+FFFD dinh lien chu/so ASCII khong. 'MO0<ZWNJ>1' thi
+    regex dung o ky tu vo hinh va bat 'MO0' -> ma cat cut trong hop le; gap dang nay thi khong lay ma tu cau."""
+    import unicodedata
+
+    for i, c in enumerate(t):
+        if c == "\ufffd" or unicodedata.category(c) == "Cf":
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(t) and t[j].isascii() and t[j].isalnum():
+                    return True
+    return False
+
+
+def _ma_line_chu_va_so(v: str) -> bool:
+    # isascii: [a-z] + IGNORECASE con khop 'ſ' / Kelvin 'K', \d khop so toan kho -> ma MES khong co nhung ky tu do
+    return (v.isascii() and any(c.isalpha() for c in v) and any(c.isdigit() for c in v))
+
+
+def _so_thang(d_from: Any, d_to: Any) -> int:
+    """So thang lich ky [from, to] cham toi; 0 khi thieu / hong / nguoc."""
+    try:
+        a, b = date.fromisoformat(str(d_from)[:10]), date.fromisoformat(str(d_to)[:10])
+    except (TypeError, ValueError):
+        return 0
+    if b < a:
+        return 0
+    return (b.year - a.year) * 12 + (b.month - a.month) + 1
 
 
 def _ma_ok(v: Any) -> bool:
@@ -445,19 +521,7 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
         args["from"], args["to"] = p["from"], p["to"]
     elif ctx.get("last_time_from") and ctx.get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
-    found = set()
-    for m in _HOI_SAU_LINE_RE.finditer(t):
-        found.add(m.group(1).upper())
-        pos = m.end()
-        # Lay het ma liet ke sau ma dau: >= 2 ma -> hoi lai (truoc day lang le chon ma dau)
-        while True:
-            n = _HOI_SAU_LINE_TIEP_RE.match(t, pos)
-            # Ma toan so ngay truoc don vi thoi gian la so luong ("FC01 va 3 ngay"), khong phai line
-            if not n or (n.group(1).isdigit() and _DON_VI_TG_RE.match(t, n.end())):
-                break
-            found.add(n.group(1).upper())
-            pos = n.end()
-    lines = sorted(found)
+    lines = _ma_line_trong_cau(t)
     if not lines:
         # Ngu canh dang loc DUNG MOT line thi dung line do; >= 2 line -> hoi lai, khong chon ho
         lines = sorted(set(ctx_lines))
