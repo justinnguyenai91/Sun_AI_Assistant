@@ -243,16 +243,16 @@ class Checker:
         if not spec.get("fn"):
             # Khong co dap an thi khong biet Sun chi DUNG hay chi BAT KY -> khong bao gio cho DAT (tester
             # B53a3 V15): luon SAI kem ghi chu ro de bao cao khong lan voi loi that, va khong cong vao diem dat.
-            # B53a5: moi thong bao cua nhanh nay deu mang tien to -> luot chi co cac loi nay la "chua cham",
-            # bi loai khoi mau so; loi cua kiem tra KHAC trong cung luot (khong tien to) van tinh SAI.
+            # B53a5: thong bao nhanh nay mang tien to -> luot chi co cac loi nay la "chua cham", bi loai khoi
+            # mau so. Rieng "liet ke qua max_others" KHONG tien to (dieu phoi chon b): tra lai ca bang thay vi chi
+            # ra mot la loi that cua cau tra loi, sai bat ke dap an la gi -> van tinh SAI.
             note = UNSCORED_TAG + " chi_ra_top khong co fn — khong cham dung sai"
             hit, cands, _ = self._mentioned(factory, kind, [])
             got = [c for c in cands if hit(c)]
             if not got:
                 return [note, UNSCORED_TAG + " khong chi ra %s nao" % kind]
             if len(got) > 1 + max_others:
-                return [note, UNSCORED_TAG + " liet ke %d %s (%s) — can chi ra mot"
-                        % (len(got), kind, ", ".join(got[:6]))]
+                return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
             return [note + "; Sun chi ra %s" % ", ".join(got)]
         want = {k: v for k, v in exp.compute(spec["fn"], factory, spec.get("args") or {}).items() if k != "_total"}
         if spec.get("where_positive"):

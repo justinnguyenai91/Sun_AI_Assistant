@@ -95,9 +95,26 @@ try:
         return {"decision": {"entity": "defect", "filters": {}, "group_by": ["line"]},
                 "planner_result": {"data": rows}, "blocks": [], "chat_text": text}
     exp.names = lambda f, k: {"CA01": "CASE ASS'Y - A", "MO01": "MOTOR ASS'Y - A", "RA01": "ROTOR ASS'Y - A"}
-    for ten, text in (("rong", ""), ("liet ke 3", "CA01, MO01, RA01"), ("chi ra 1", "MO01 nhieu nhat")):
+    for ten, text in (("rong", ""), ("chi ra 1", "MO01 nhieu nhat")):
         e = run_eval.Checker({"factory": "TMS"}, _rl([], text)).chi_ra_top({"kind": "line"})
         check("2 khong fn (%s) -> moi loi co tien to (%s)" % (ten, e), e and all(x.startswith(TAG) for x in e))
+    # Dieu phoi chon b: liet ke qua max_others la loi THAT -> SAI, khong phai "chua cham"
+    e = run_eval.Checker({"factory": "TMS"}, _rl([], "CA01, MO01, RA01")).chi_ra_top({"kind": "line"})
+    check("2.3 khong fn + liet ke 3 line -> SAI that, khong chua cham (%s)" % e,
+          e and not run_eval.is_unscored(t(False, e)) and any(x.startswith("liet ke 3 line") for x in e))
+    # H12.2: Sun tra lai ca bang OEE 5 line (BA00..SA01) cho "line nao thap nhat?"
+    _n5 = {"BA00": "BA00 LINE", "CA01": "CASE ASS'Y - A", "MO01": "MOTOR ASS'Y - A", "RA01": "ROTOR ASS'Y - A",
+           "SA01": "SA01 LINE"}
+    exp.names = lambda f, k: _n5
+    rows5 = [{"line": c, "oee_pct": 50 + i} for i, c in enumerate(_n5)]
+    e = run_eval.score_resp({"id": "H12.2", "factory": "TMS", "expect": {"chi_ra_top": {"kind": "line"}}},
+                            _rl(rows5, "OEE theo line: BA00, CA01, MO01, RA01, SA01"))
+    r12 = t(False, e, id="H12.2")
+    sc = run_eval.score_chains([{"id": "H12", "turns": [t(), r12]}])
+    check("2.5 H12.2 liet ke 5 line -> SAI, khong chua cham; chuoi 0/1, luot 1/2 (%s)" % e,
+          not run_eval.is_unscored(r12) and sc["turns_total"] == 2 and sc["chains_passed"] == 0
+          and sc["unscored"] == 0)
+    exp.names = lambda f, k: {"CA01": "CASE ASS'Y - A", "MO01": "MOTOR ASS'Y - A", "RA01": "ROTOR ASS'Y - A"}
     # min_rows hong cung luot -> loi that -> SAI
     e = run_eval.score_resp({"factory": "TMS", "expect": {"chi_ra_top": {"kind": "line"}, "min_rows": 3}},
                             _rl([{"line": "MO01"}], "MO01"))
@@ -166,7 +183,7 @@ try:
         f.write("meta: {factory: TMS}\nchains:\n  - id: HZ\n    turns:\n"
                 "      - question: a\n        expect: {min_rows: 1}\n"
                 "      - question: b\n        expect: {chi_ra_top: {kind: line}}\n")
-    run_eval.ask = lambda *a, **k: _rl([{"line": "CA01"}], "CA01, MO01, RA01")
+    run_eval.ask = lambda *a, **k: _rl([{"line": "CA01"}], "CA01 nhieu nhat")
     old_argv = sys.argv
     try:
         sys.argv = ["run_eval", "--cases", yml, "--api-key", "k", "--min-score", "90"]
@@ -197,6 +214,18 @@ try:
     finally:
         run_eval.is_unscored = _real
     check("7.1 dot bien (khong loai chua cham) bi phat hien", bat)
+    # 7.2 dot bien: gan lai tien to cho loi "liet ke qua max_others" -> ca 2.5 phai bat (luot thanh chua cham)
+    _real_cr = run_eval.Checker.chi_ra_top
+    run_eval.Checker.chi_ra_top = lambda self, spec: [
+        x if x.startswith(TAG) else TAG + " " + x for x in _real_cr(self, spec)]
+    try:
+        exp.names = lambda f, k: _n5
+        e = run_eval.score_resp({"id": "H12.2", "factory": "TMS", "expect": {"chi_ra_top": {"kind": "line"}}},
+                                _rl(rows5, "OEE theo line: BA00, CA01, MO01, RA01, SA01"))
+        bat = run_eval.is_unscored(t(False, e))
+    finally:
+        run_eval.Checker.chi_ra_top = _real_cr
+    check("7.2 dot bien (tien to cho 'liet ke qua') bi phat hien: H12.2 thanh chua cham", bat)
 
     # --- 8. nap_thieu: loc missing.log ---
     snap = os.path.join(TMP, "snap")
