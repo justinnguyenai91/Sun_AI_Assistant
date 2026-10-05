@@ -165,6 +165,7 @@ class OeeService:
         hit = self._cache.get(key)
         if hit and now - hit[0] < CACHE_TTL:
             data_notes.mark_fetch(hit[0])
+            data_notes.mark_origin(data_notes.ORIGIN_API)
             if len(hit) > 2 and hit[2]:
                 data_notes.mark_truncated(path, max(1, int(hit[2])))
             return hit[1]

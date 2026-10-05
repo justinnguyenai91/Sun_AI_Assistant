@@ -76,6 +76,8 @@ UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
+    ("Block source chuẩn: nguồn kho/API, giờ VN, phạm vi, cách tính, độ phủ (B54a1)",
+     ["tests/test_source_block_b54a1.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),

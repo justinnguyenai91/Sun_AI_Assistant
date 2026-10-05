@@ -620,6 +620,7 @@ class SupplyService:
             return None
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         data_notes.mark_note(
             "Tồn kho tháng %s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %s đến %s (giờ VN); "
             "tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho %s (MES production), bản sao %s."
@@ -720,6 +721,7 @@ class SupplyService:
             return None
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         gap_vi = " Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất (MES ghi như vậy)." if show_gap else ""
         gap_en = " Difference = closing stock − stock computed from in/out (as recorded by MES)." if show_gap else ""
         data_notes.mark_note(
