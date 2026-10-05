@@ -618,6 +618,196 @@ try:
                                "args": {"chi_so": "loi", "line": "FC01"}}, "x")
     check("12 to_semantic_plan chiSo + lineCode", sp_["params"].get("chiSo") == "loi"
           and sp_["params"].get("lineCode") == "FC01")
+
+    # ------------------------------------------------------------------ 14. tester B11b2 vong 1 (ca co tinh lam hong)
+    # 14a. dinh tuyen
+    p = ts.hoi_sau_plan("vì sao lỗi model AB12.", {})
+    check("14a model cuoi cau co dau cham -> 'AB12' (khong dinh '.'; kho that 0 model co '.') (%s)"
+          % (p or {}).get("args"), p and p["args"].get("model") == "AB12")
+    for q in ("vì sao lỗi tăng ở chuyền FC01 và FC02 tháng 9/2026", "vì sao lỗi line FC01/FC02 tháng 9/2026",
+              "vì sao lỗi line FC01, FC02 tháng 9/2026"):
+        p = ts.hoi_sau_plan(q, {})
+        check("14a hai line trong cau %r -> hoi lai, khong lang le chon FC01 (%s)" % (q, (p or {}).get("args")),
+              p is not None and p.get("missing") == ["line"])
+    p = ts.hoi_sau_plan("vì sao lỗi line FC01 và line FC02 tháng 9/2026", {})
+    check("14a 'line FC01 va line FC02' -> hoi lai kem 2 lua chon",
+          p and p.get("missing") == ["line"] and p.get("line_options") == ["FC01", "FC02"])
+    svd = {"factory_code": "TMS", "last_entity": "defect", "line_codes": ["FC01"],
+           "last_time_from": "2026-08-01", "last_time_to": "2026-08-31"}
+    p = asyncio.run(ts.select("vì sao thấp vậy?", svd))
+    check("14a 'vi sao thap' sau bang loi -> about_result (%s)" % p, p == {"kind": "about_result"})
+    check("14a 'danh sach loi line X thang 8' -> khong phai hoi sau",
+          ts.hoi_sau_plan("danh sách lỗi line FC01 tháng 8", svd) is None)
+    for q, want in (("WHY DID DEFECTS RISE ON LINE fc01 IN SEPTEMBER 2026", ("loi", "FC01")),
+                    ("tai sao loi line fc01 thang 9/2026 tang", ("loi", "FC01")),
+                    ("vì sao lỗi line FC01 tháng 9/2026", ("loi", "FC01")),
+                    ("vì sao dừng máy line\xa0CA01 tuần trước", ("dung", "CA01")),
+                    (__import__("unicodedata").normalize("NFD", "vì sao lỗi line FC01 tháng 9/2026"), ("loi", "FC01"))):
+        p = ts.hoi_sau_plan(q, {})
+        got = (p["args"].get("chi_so"), p["args"].get("line")) if p else None
+        check("14a %r -> %s (duoc %s)" % (q, want, got), got == want)
+    for q in ("왜 FC01 라인 불량이 증가했나요", "vì sao ng line FC01 tăng", "lỗi line FC01 tăng do đâu", ""):
+        check("14a khong nhan hoi sau, khong vo: %r" % q, ts.hoi_sau_plan(q, {}) is None)
+    for long_q in ("vì sao lỗi model " + "1-" * 1000, "vì sao lỗi line " + "a1" * 1000,
+                   "vì sao lỗi " + "line FC01 " * 200, "why " * 500, "vì sao lỗi " + "model 1. " * 220):
+        t0 = time.monotonic()
+        ts.hoi_sau_plan(long_q, {})
+        check("14a ReDoS %d ky tu < 0.5 s (%.3f)" % (len(long_q), time.monotonic() - t0),
+              time.monotonic() - t0 < 0.5)
+
+    # 14b. ky / ban sao: ranh gioi nam
+    code, body = ask("vì sao lỗi line FC01 tháng 12/2026 tăng?", snap=date(2027, 1, 1))
+    hc = hoi_sau_calls()
+    check("14b thang 12 + ban sao 01/01/2027: khong cat, d1 31/12 (%s)" % hc,
+          code == 200 and len(hc) == 1 and hc[0][5:] == (date(2026, 12, 1), date(2026, 12, 31))
+          and "vượt ngày bản sao" not in text_of(body))
+    check("14b token gui thang 2026-12 (%s)" % MES.checks, MES.checks and MES.checks[0][2] == "2026-12")
+    code, body = ask("vì sao lỗi line FC01 tháng 12/2026 tăng?", snap=date(2026, 12, 31))
+    hc = hoi_sau_calls()
+    check("14b ban sao 31/12: cat d1 30/12 + ghi chu (%s)" % hc,
+          len(hc) == 1 and hc[0][6] == date(2026, 12, 30) and "chỉ tính tới 30/12/2026" in text_of(body))
+    code, body = ask("vì sao lỗi line FC01 tháng 1/2027 tăng?", snap=date(2027, 1, 1))
+    t = text_of(body)
+    check("14b thang 1/2027 ma ban sao 01/01/2027: tu choi, neu 31/12/2026, 0 hoi_sau (%r)" % t[:200],
+          code == 200 and "31/12/2026" in t and "01/01/2027" in t and not hoi_sau_calls() and not suspects(body))
+    r = hss.cat_ky(date(2026, 10, 2), date(2026, 10, 31), date(2026, 10, 3))
+    check("14b d0 = ban sao - 1: chay 1 ngay (%s)" % r, r.get("d1") == date(2026, 10, 2) and r.get("cat") is True)
+    r = hss.cat_ky(date(2026, 10, 3), date(2026, 10, 3), date(2026, 10, 3))
+    check("14b d0 = ngay ban sao: tu choi (%s)" % r, r.get("tu_choi") == "sau_ban_sao")
+    r = hss.cat_ky(date(2024, 2, 29), date(2024, 3, 31), date(2024, 3, 1))
+    check("14b nam nhuan: ban sao 01/03/2024 -> d1 29/02 (%s)" % r, r.get("d1") == date(2024, 2, 29))
+    code, body = ask("vì sao lỗi line FC01 năm 2026 tăng?", snap=date(2026, 10, 3))
+    hc = hoi_sau_calls()
+    check("14b 'nam 2026' -> 01/01..02/10 (%s)" % hc,
+          len(hc) == 1 and hc[0][5:] == (date(2026, 1, 1), date(2026, 10, 2)))
+
+    # 14c. cong
+    code, body = ask(Q9, factory="djvn")
+    hc = hoi_sau_calls()
+    check("14c factoryCode chu thuong 'djvn' -> doc DJVN1 (%s)" % hc, code == 200 and hc and hc[0][1] == "DJVN1")
+    code, body = ask(Q9, factory="DJVN1_PROD")
+    hc = hoi_sau_calls()
+    check("14c DJVN1_PROD -> DJVN1, kiem token base PROD DJVN (%s)" % MES.checks,
+          code == 200 and hc and hc[0][1] == "DJVN1" and MES.checks and MES.checks[0][0].startswith(PROD_DJVN))
+    for tag, fac in (("nha may la XYZ9", "XYZ9"), ("DJVN1_TEST", "DJVN1_TEST"), ("FAC01_CLOUD", "FAC01_CLOUD")):
+        code, body = ask(Q9, factory=fac)
+        check("14c %s: HTTP 200, 0 SQL kho, 0 kiem token MES prod (%s / %s)" % (tag, Kho.calls, MES.checks),
+              code == 200 and kho_sql() == 0 and not any(c[0].startswith((PROD_TMS, PROD_DJVN)) for c in MES.checks))
+    for st in (500, 401, 601):
+        reset()
+        MES.status = st
+        r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                     "session_id": "b11b2"}},
+                        headers={"Authorization": "Bearer " + API_KEY})
+        b = r.json()
+        check("14c kiem token tra %d: HTTP 200, ve duong cu, 0 SQL kho (%s)" % (st, Kho.calls),
+              r.status_code == 200 and is_fallback(b) and kho_sql() == 0)
+    reset()
+    _req0 = mes_gateway.request
+
+    async def _treo(*a, **kw):
+        raise asyncio.TimeoutError()
+    mes_gateway.request = _treo
+    try:
+        r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                     "session_id": "b11b2"}},
+                        headers={"Authorization": "Bearer " + API_KEY})
+    finally:
+        mes_gateway.request = _req0
+    check("14c kiem token qua gio: HTTP 200, ve duong cu, 0 SQL kho",
+          r.status_code == 200 and is_fallback(r.json()) and kho_sql() == 0)
+
+    async def _chay(filters, auth=None):
+        Kho.calls = []
+        try:
+            await hss.chay({"adapter": "hoi_sau", "filters": filters, "auth": auth or {"mes_token": USER_TOK}})
+        except (hss.HoiSauVeDuongCu, hss.HoiSauTraLoi) as e:
+            return e.ly_do
+        except Exception as e:  # noqa: BLE001
+            return "khac:%s" % type(e).__name__
+        return "khong_nem"
+    base_f = {"lineCode": "FC01", "chiSo": "loi", "from": "2026-09-01", "to": "2026-09-30"}
+    reset()
+    for tag, f_ in (("khong factoryCode", dict(base_f)), ("factoryCode rong", dict(base_f, factoryCode="  ")),
+                    ("factoryCode None", dict(base_f, factoryCode=None)),
+                    ("factoryCode so", dict(base_f, factoryCode=1))):
+        ly = asyncio.run(_chay(f_))
+        check("14c chay() %s -> thieu_nha_may, khong lui FAC01, 0 SQL (%s)" % (tag, ly),
+              ly == "thieu_nha_may" and kho_sql() == 0 and not MES.checks)
+    for tag, f_ in (("from > to", dict(base_f, factoryCode="TMS", **{"from": "2026-10-01", "to": "2026-09-01"})),
+                    ("line rong", dict(base_f, factoryCode="TMS", lineCode="  ")),
+                    ("line 41 ky tu", dict(base_f, factoryCode="TMS", lineCode="L" * 41)),
+                    ("chiSo la", dict(base_f, factoryCode="TMS", chiSo="oee")),
+                    ("model NUL", dict(base_f, factoryCode="TMS", modelCode="A\x00B"))):
+        ly = asyncio.run(_chay(f_))
+        check("14c chay() %s -> tham_so, 0 SQL, 0 kiem token (%s)" % (tag, ly),
+              ly == "tham_so" and kho_sql() == 0 and not MES.checks)
+    ly = asyncio.run(_chay(dict(base_f, factoryCode="TMS", chiSo=None), {"mes_token": USER_TOK}))
+    check("14c chay() thieu chiSo + raw_query rong -> tham_so (%s)" % ly, ly == "tham_so")
+
+    # 14d. line
+    reset()
+    Kho.line_ids = [7, 45, 50]
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    t = text_of(r.json())
+    check("14d line 3 nut: liet ke du 7, 45, 50, khong bang (%r)" % t[:160],
+          r.status_code == 200 and "7, 45, 50" in t and not suspects(r.json()))
+    p = ts.hoi_sau_plan("vì sao lỗi tăng", {"line_codes": ["FC01", "fc01", " FC01 "]})
+    check("14d ngu canh ['FC01','fc01',' FC01 '] = 1 line -> FC01 (%s)" % (p or {}).get("args"),
+          p and p["args"].get("line") == "FC01")
+    p = ts.hoi_sau_plan("vì sao lỗi tăng", {"line_codes": "FC01"})
+    check("14d ngu canh line_codes la chuoi (khong phai list) -> khong vo (%s)" % (p or {}).get("args"),
+          p is not None)
+
+    # 14e. so / bang
+    from decimal import Decimal as _D
+    check("14e _f Decimal NaN / Infinity -> None", hss._f(_D("NaN")) is None and hss._f(_D("-Infinity")) is None)
+    check("14e _f so am giu nguyen (score am = giam)", hss._f(-0.5) == -0.5)
+    fr = hss.phang_hoa({})
+    check("14e phang_hoa({}) khong vo, chi 2 dong lich (%s)" % [r_["section"] for r_ in fr],
+          [r_["section"] for r_ in fr] == [hss.SECTION_LICH, hss.SECTION_LICH])
+    check("14e lich rong: so ngay None (khong phai 0) (%s)" % fr[0].get("days"), fr[0].get("days") is None)
+    reset()
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    sp = suspects(r.json())
+    if len(sp) == 2:
+        sym, lk = sp[0]["rows"], sp[1]["rows"]
+        check("14e bang loi sp khong chua ma linh kien P1", all(x.get("code") != "P1" for x in sym))
+        check("14e bang linh kien chi P1, hang bat dau lai tu 1 (%s)" % [(x["code"], x["rank"]) for x in lk],
+              [x["code"] for x in lk] == ["P1"] and lk[0]["rank"] == 1)
+        check("14e hang lien tuc 1..n trong bang loi sp", [x["rank"] for x in sym] == list(range(1, len(sym) + 1)))
+        check("14e moi dong linh kien co Don vi vat tu", all("vật tư" in str(x.get("unit")) for x in lk))
+        check("14e bang co title khac nhau", sp[0].get("title") != sp[1].get("title"))
+    else:
+        check("14e loi -> 2 bang nghi pham (%d)" % len(sp), False)
+
+    # 14f. hop dong: nhan VI/EN + tai lieu FE
+    rows_all = hss.phang_hoa({
+        "chi_so": "loi", "line_code": "FC01", "model_code": "M1", "ky": [date(2026, 9, 1), date(2026, 9, 30)],
+        "nen": [date(2026, 8, 4), date(2026, 8, 31)],
+        "nghi_pham": [{"loai": "symptom", "ma": "S", "so_ky": 1, "bang_chung": {"walk": []}}],
+        "nghi_pham_linh_kien": [{"loai": "part_material", "ma": "P", "so_ky": 1}],
+        "lich_nhan_luc": {"ky": {}, "nen": {}}})
+    keys = sorted({k for r_ in rows_all for k in r_ if k != "section"})
+    thieu_vi = [k for k in keys if k not in rb._LABELS_VI and k not in ("lineCode", "modelCode")]
+    thieu_en = [k for k in keys if k not in rb._LABELS_EN and k not in ("lineCode", "modelCode")]
+    check("14f moi cot hoi sau co nhan VI (%s) va EN (%s)" % (thieu_vi, thieu_en), not thieu_vi and not thieu_en)
+    _doc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs",
+                             "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8").read()
+    thieu_doc = [k for k in keys if "`%s`" % k not in _doc]
+    check("14f moi cot hoi sau co trong huong-dan-FE (%s)" % thieu_doc, not thieu_doc)
+    for v in ("hoi_sau_line", "hoi_sau_ve_duong_cu", "calendar_workforce", "suspects"):
+        check("14f tai lieu FE neu %r" % v, v in _doc)
+    blk_en = rb._root_cause_tables(rows_all, "en")
+    check("14f locale en: tieu de tieng Anh (%s)" % [b_["title"] for b_ in blk_en],
+          blk_en and all(b_["title"] in [s_[3] for s_ in rb.ROOT_CAUSE_SECTIONS] for b_ in blk_en))
+    blk_ko = rb._root_cause_tables(rows_all, "ko")
+    check("14f locale ko: tieu de tieng Anh (khong rong)", blk_ko and all(b_["title"] for b_ in blk_ko))
+    check("14f id bang t1..tn khong trung", [b_["id"] for b_ in blk_en] == ["t%d" % i for i in range(1, len(blk_en) + 1)])
 finally:
     restore()
 
