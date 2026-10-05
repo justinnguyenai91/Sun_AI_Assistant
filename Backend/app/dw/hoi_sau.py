@@ -16,8 +16,8 @@ moi dong la tuple / list cot theo thu tu SELECT; gia tri la so / chuoi / date / 
 """
 import datetime
 import math
-import re
 import time
+import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from app.dw import build_core as bc
@@ -42,7 +42,9 @@ STOP_TYPES_MAC_DINH = ("factory", "plant", "team", "group", "line", "material")
 WALK_NUT_TOI_DA = 5000
 MODEL_NUT_TOI_DA = 3  # ma model trung nhieu id vat tu (ma trung giua id) -> walk toi da tung nay nut
 CANH_MOI_NGHI_PHAM = 3
-_MODEL_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/()+#-]{0,99}")
+# Ma model chi di qua $n (khong bao gio noi vao SQL) -> chi chan do dai va ky tu dieu khien. Ma that co ky tu la
+# (sun_core FAC01 ' T66484C' co NBSP dau, 888 sp): giu nguyen, khong strip / chuan hoa — chuan hoa la viec cua kho.
+MODEL_DAI_TOI_DA = 100
 
 # loai nghi pham -> loai nut graph (ma trong facts_daily_* = code cua kg_node cung loai)
 NUT_CUA_LOAI = {"symptom": "symptom", "part_material": "material", "equipment": "equipment",
@@ -88,7 +90,9 @@ def kiem(factory, chi_so, line_id, model_code, date_from, date_to):
     # bool la con cua int; id di vao walk_sql (so nguyen bigint) va $n ::bigint
     if isinstance(line_id, bool) or not isinstance(line_id, int) or not bsc.BIGINT_MIN <= line_id <= bsc.BIGINT_MAX:
         raise HoiSauError("line_id phai la so nguyen bigint: %r" % (line_id,))
-    if model_code is not None and (not isinstance(model_code, str) or not _MODEL_RX.fullmatch(model_code)):
+    if model_code is not None and (
+            not isinstance(model_code, str) or not 1 <= len(model_code) <= MODEL_DAI_TOI_DA
+            or any(unicodedata.category(c) == "Cc" for c in model_code)):
         raise HoiSauError("model_code la: %r" % (model_code,))
     # Thieu ngay -> loi, khong mac dinh "hom nay" (CLAUDE.md quy tac 6: hoi lai khi thieu moc thoi gian)
     if date_from is None or date_to is None:
@@ -98,12 +102,16 @@ def kiem(factory, chi_so, line_id, model_code, date_from, date_to):
         raise HoiSauError("date_from %s sau date_to %s" % (d0, d1))
     if (d1 - d0).days + 1 > KY_TOI_DA_NGAY:
         raise HoiSauError("ky xet %d ngay, toi da %d" % ((d1 - d0).days + 1, KY_TOI_DA_NGAY))
+    nen_tu(d0)  # sat date.min -> nen tran; bao o day de khong lot OverflowError khi da goi run
     return d0, d1
 
 
 def nen_tu(date_from):
     """Ngay dau cua nen: NEN_NGAY ngay lien truoc date_from (nen = [nen_tu, date_from - 1])."""
-    return date_from - datetime.timedelta(days=NEN_NGAY)
+    try:
+        return date_from - datetime.timedelta(days=NEN_NGAY)
+    except OverflowError:
+        raise HoiSauError("date_from %s qua sat date.min: nen %d ngay truoc tran" % (date_from, NEN_NGAY))
 
 
 # ----------------------------------------------------------------------------- doc gia tri
@@ -182,9 +190,15 @@ def sql_cham_diem(chi_so):
             "WHERE " + _DK.format(a="d") + " AND ($3::text IS NULL OR d.model_code = $3::text) "
             # MANUAL chi cho product (luat B04c); dong part luon input_type NULL (sun_core 05/10: TMS 7.853 / DJVN
             # 6.984 dong part, 0 dong co input_type) -> loc MANUAL o part la bo sach loi linh kien
-            "AND ((d.level = 'product' AND d.input_type = 'MANUAL') OR d.level = 'part') GROUP BY 1, 2, 3) "
+            "AND ((d.level = 'product' AND d.input_type = 'MANUAL') OR d.level = 'part') GROUP BY 1, 2, 3), "
+            # Loc model thi dong part khong ghi model (sun_core 05/10: TMS 959 / DJVN 1.011 dong) bi loai im lang ->
+            # dem rieng de in ghi chu, khong cong vao tu
+            "bo AS (SELECT (d.date >= $4::date) AS ky, sum(d.qty) AS qty, sum(d.rows) AS rows "
+            "FROM {v}.facts_daily_defect d WHERE " + _DK.format(a="d") + " AND $3::text IS NOT NULL "
+            "AND d.level = 'part' AND (d.model_code IS NULL OR d.model_code = '') GROUP BY 1) "
             "SELECT 'mau', NULL::text, NULL::text, ky, qty, ngay, qty FROM den "
-            "UNION ALL SELECT 'tu', loai, ma, ky, qty, rows, NULL FROM num").format(v=V)
+            "UNION ALL SELECT 'tu', loai, ma, ky, qty, rows, NULL FROM num "
+            "UNION ALL SELECT 'bo', 'part_material', NULL::text, ky, qty, rows, NULL FROM bo").format(v=V)
     if chi_so == "dung":
         # $3 khong co trong bang dung nhung van khai bao kieu de mot bo tham so dung chung cho moi cau
         return (
@@ -240,30 +254,37 @@ def sql_walk(factory, nut_dau, date_from, date_to, stop_types=STOP_TYPES_MAC_DIN
         raise HoiSauError("walk can it nhat mot nut dau")
     parts = ["(%s)" % bsc.walk_sql(factory, t, i, buoc, date_from=date_from, date_to=date_to, stop_types=stop_types)
              for t, i in nut_dau]
-    return "SELECT k FROM (%s) x(k) LIMIT %d" % (" UNION ".join(parts), int(toi_da))
+    # ORDER BY truoc LIMIT: khong co thi tap nut giu lai khi bi cat doi theo ke hoach Postgres giua cac lan chay
+    return "SELECT k FROM (%s) x(k) ORDER BY k LIMIT %d" % (" UNION ".join(parts), int(toi_da))
 
 
 def sql_bang_chung(factory, nut_dau, date_from, date_to):
     """$1 factory, $2 text[] loai nut, $3 text[] ma, $4 date_from, $5 date_to. Dong ra: (node_type, node_id, code,
-    toi bool, rel, dau_kia_type, dau_kia_id, n_rows, first_date, last_date) — toi CANH_MOI_NGHI_PHAM canh / nut, chi
-    canh co dau kia nam trong tap walk va giao khoang ngay. Nut khong canh nao -> mot dong rel NULL."""
+    toi bool, rel, dau_kia_type, dau_kia_id, n_rows, first_date, last_date, so_nut_walk) — toi CANH_MOI_NGHI_PHAM canh
+    / nut, chi canh co dau kia nam trong tap walk va giao khoang ngay. Nut khong canh nao -> mot dong rel NULL.
+    so_nut_walk = so nut walk truoc khi cat, toi da WALK_NUT_TOI_DA + 1 (lay du mot nut de biet co bi cat). Khong nut
+    nghi pham nao khop kg_node -> mot dong node_type NULL chi mang so_nut_walk."""
     edge = ("e.factory = $1::text AND (e.first_date IS NULL OR e.first_date <= $5::date) "
             "AND (e.last_date IS NULL OR e.last_date >= $4::date)")
     return (
-        "WITH wk AS ({w}), "
+        "WITH wk1 AS ({w}), "
+        "wk AS (SELECT k FROM wk1 ORDER BY k LIMIT {t}), "
+        "dem AS (SELECT count(*) AS n FROM wk1), "
         "s AS (SELECT DISTINCT n.node_type, n.node_id, n.code FROM {v}.kg_node n "
         "JOIN unnest($2::text[], $3::text[]) u(t, c) ON n.node_type = u.t AND n.code = u.c "
         "WHERE n.factory = $1::text) "
         "SELECT s.node_type, s.node_id, s.code, (s.node_type || ':' || s.node_id) IN (SELECT k FROM wk), "
-        "e.rel, e.ot, e.oi, e.n_rows, e.first_date, e.last_date FROM s LEFT JOIN LATERAL ("
+        "e.rel, e.ot, e.oi, e.n_rows, e.first_date, e.last_date, dem.n FROM dem LEFT JOIN s ON true "
+        "LEFT JOIN LATERAL ("
         "SELECT x.* FROM (SELECT e.rel, e.src_type AS ot, e.src_id AS oi, e.n_rows, e.first_date, e.last_date "
         "FROM {v}.kg_edge e WHERE " + edge + " AND e.dst_type = s.node_type AND e.dst_id = s.node_id "
         "UNION ALL SELECT e.rel, e.dst_type, e.dst_id, e.n_rows, e.first_date, e.last_date "
         "FROM {v}.kg_edge e WHERE " + edge + " AND e.src_type = s.node_type AND e.src_id = s.node_id) x "
         "WHERE (x.ot || ':' || x.oi) IN (SELECT k FROM wk) "
         "ORDER BY x.last_date DESC NULLS LAST, x.n_rows DESC NULLS LAST, x.rel, x.ot, x.oi LIMIT {c}) e ON true "
-        "ORDER BY 1, 2, 5, 6, 7").format(w=sql_walk(factory, nut_dau, date_from, date_to), v=V,
-                                         c=int(CANH_MOI_NGHI_PHAM))
+        "ORDER BY 1, 2, 5, 6, 7").format(w=sql_walk(factory, nut_dau, date_from, date_to,
+                                                    toi_da=WALK_NUT_TOI_DA + 1), v=V,
+                                         c=int(CANH_MOI_NGHI_PHAM), t=int(WALK_NUT_TOI_DA))
 
 
 # ----------------------------------------------------------------------------- cham diem thuan Python
@@ -278,7 +299,8 @@ def cham_diem(rows):
         elif kieu == "tu":
             k = (loai, ma)
             x = tu.setdefault(k, {True: (0.0, 0), False: (0.0, 0)})
-            x[ky] = (_so(r[4]) or 0.0, int(_so(r[5]) or 0))
+            # '' va NULL la hai nhom trong SQL nhung cung khoa o day (_txt) -> cong don, gan se mat mot nhom
+            x[ky] = (x[ky][0] + (_so(r[4]) or 0.0), x[ky][1] + int(_so(r[5]) or 0))
     dm = du_mau(mau[True]["sp"], mau[True]["ngay"]) and du_mau(mau[False]["sp"], mau[False]["ngay"])
     out = []
     for (loai, ma), x in tu.items():
@@ -361,15 +383,30 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
         raise HoiSauError("run phai goi duoc: run(sql, params)")
     n0 = nen_tu(d0)
     p = [factory, line_id, model_code, d0, d1, n0]
-    mau, nghi_pham, tong = cham_diem(run(sql_cham_diem(chi_so), p))
+    rows = run(sql_cham_diem(chi_so), p)
+    bo = {True: [0.0, 0], False: [0.0, 0]}
+    for r in rows:
+        if _txt(r[0]) == "bo":
+            b = bo[_bool(r[3])]
+            b[0] += _so(r[4]) or 0.0
+            b[1] += int(_so(r[5]) or 0)
+    mau, nghi_pham, tong = cham_diem([r for r in rows if _txt(r[0]) != "bo"])
     lich = tong_lich(run(sql_lich(), p), d0)
+    ghi_chu = [GHI_CHU_LINE[chi_so]]
+    if model_code is not None and chi_so == "loi":
+        ghi_chu.append(
+            "Loc model_code: %d dong loi linh kien (level='part') khong ghi model bi loai (ky %d dong / qty %g, nen %d "
+            "dong / qty %g) — khong vao tu so cua nghi pham part_material."
+            % (bo[True][1] + bo[False][1], bo[True][1], bo[True][0], bo[False][1], bo[False][0]))
 
     nut_dau = [("line", line_id)]
     if model_code is not None:
         for r in run(sql_model_nut(), [factory, model_code]):
             nut_dau.append(("material", int(_so(r[0]))))
+    # so_nut / bi_cat: None / False khi khong walk (khong nghi pham co ma)
     walk = {"nut_dau": ["%s:%d" % x for x in nut_dau], "buoc": WALK_BUOC, "tu": d0, "den": d1,
-            "stop_types": list(STOP_TYPES_MAC_DINH), "gioi_han_nut": WALK_NUT_TOI_DA, "ms": None}
+            "stop_types": list(STOP_TYPES_MAC_DINH), "gioi_han_nut": WALK_NUT_TOI_DA, "ms": None,
+            "so_nut": None, "bi_cat": False}
     co_ma = [x for x in nghi_pham if x["ma"] is not None]
     canh = {}
     if co_ma:
@@ -378,6 +415,12 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
                    [factory, [NUT_CUA_LOAI[x["loai"]] for x in co_ma], [x["ma"] for x in co_ma], d0, d1])
         walk["ms"] = round((time.monotonic() - t0) * 1000.0, 1)
         for r in rows:
+            dem = _so(r[10]) if len(r) > 10 else None
+            if dem is not None:
+                walk["so_nut"] = int(min(dem, WALK_NUT_TOI_DA))
+                walk["bi_cat"] = dem > WALK_NUT_TOI_DA
+            if _txt(r[0]) is None:  # dong chi mang so nut (khong nut nghi pham nao khop kg_node)
+                continue
             k = (_txt(r[0]), _txt(r[2]))
             nut = canh.setdefault(k, {})
             i = int(_so(r[1]))
@@ -389,6 +432,12 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
         nt = NUT_CUA_LOAI[x["loai"]]
         nut = canh.get((nt, x["ma"]), {})
         x["id"] = sorted(nut)
+        gc = GHI_CHU_LINE[chi_so] if x["ma"] is not None else \
+            GHI_CHU_LINE[chi_so] + " Ma NULL = dong fact khong ghi ma, khong co nut graph."
+        # Bi cat thi "khong toi" co the chi la nut nam ngoai WALK_NUT_TOI_DA nut giu lai — khong khang dinh khong noi
+        if walk["bi_cat"] and any(not v["toi"] for v in nut.values()):
+            gc += (" Walk bi cat o %d nut: toi_tu_nut_dau=False co the do cat, khong chac la khong noi."
+                   % WALK_NUT_TOI_DA)
         x["bang_chung"] = {
             "tu_so": NGUON[x["loai"]],
             "mau_so": MAU_NGUON[chi_so],
@@ -397,9 +446,11 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
             "cong_thuc": "ty_le = sum(tu) / sum(mau) moi cua so; chenh_lech = ty_le_ky - ty_le_nen",
             "walk": [{"nut": "%s:%d" % (nt, i), "toi_tu_nut_dau": v["toi"], "canh": v["canh"]}
                      for i, v in sorted(nut.items())],
-            "ghi_chu": GHI_CHU_LINE[chi_so] if x["ma"] is not None else
-            GHI_CHU_LINE[chi_so] + " Ma NULL = dong fact khong ghi ma, khong co nut graph.",
+            "ghi_chu": gc,
         }
+    if walk["bi_cat"]:
+        ghi_chu.append("Walk bi cat o %d nut (thu tu theo ma nut): nghi pham toi_tu_nut_dau=False co the do cat."
+                       % WALK_NUT_TOI_DA)
     return {
         "nha_may": factory, "chi_so": chi_so, "line_id": line_id, "model_code": model_code,
         "ky": [d0, d1], "nen": [n0, d0 - datetime.timedelta(days=1)],
@@ -409,5 +460,5 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
                               nguon={"lich": "%s.fact_work_calendar + %s.facts_daily_line_oee.work_minutes" % (V, V),
                                      "nguoi_truc": "%s.fact_line_workforce (line x ngay, khong theo ca)" % V}),
         "walk": walk,
-        "ghi_chu": [GHI_CHU_LINE[chi_so]],
+        "ghi_chu": ghi_chu,
     }

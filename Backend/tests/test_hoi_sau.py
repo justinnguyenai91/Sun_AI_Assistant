@@ -66,8 +66,9 @@ def pure():
         ("FAC01", "loi", True, None, KY0, KY1),
         ("FAC01", "loi", "10", None, KY0, KY1),
         ("FAC01", "loi", 2 ** 63, None, KY0, KY1),
-        ("FAC01", "loi", 10, "M1'; DROP TABLE core.kg_edge; --", KY0, KY1),
         ("FAC01", "loi", 10, "", KY0, KY1),
+        ("FAC01", "loi", 10, "M\nX", KY0, KY1),
+        ("FAC01", "loi", 10, "M" * 101, KY0, KY1),
         ("FAC01", "loi", 10, 5, KY0, KY1),
         ("FAC01", "loi", 10, None, "2026-06-01", KY1),
         ("FAC01", "loi", 10, None, dt.datetime(2026, 6, 1), KY1),
@@ -81,6 +82,15 @@ def pure():
         check("phan_tich khong goi run khi %r" % (b,), raises(hs.phan_tich, *(b + (no_run,))))
     check("run khong goi duoc -> loi", raises(hs.phan_tich, *(ok + (None,))))
     check("ma model co dau gach / cham hop le", not raises(hs.kiem, "DJVN1", "dung", 3, "10106-MO0.A/2", KY0, KY0))
+    # Vong 1 sua: model chi qua $n -> chi chan Cc / do dai; ma that NBSP dau giu nguyen
+    check("ma model NBSP dau hop le", not raises(hs.kiem, "FAC01", "loi", 3, "\u00a0T66484C", KY0, KY0))
+    check("ma model 100 ky tu hop le", not raises(hs.kiem, "FAC01", "loi", 3, "M" * 100, KY0, KY0))
+    check("date_from sat date.min -> HoiSauError", raises(hs.phan_tich, "FAC01", "loi", 3, None, D(1, 1, 5),
+                                                          D(1, 1, 6), no_run))
+    w = hs.sql_walk("FAC01", [("line", 20)], KY0, KY1)
+    check("walk co ORDER BY truoc LIMIT", "ORDER BY k LIMIT %d" % hs.WALK_NUT_TOI_DA in w)
+    check("bang chung lay %d nut de biet bi cat" % (hs.WALK_NUT_TOI_DA + 1),
+          "LIMIT %d" % (hs.WALK_NUT_TOI_DA + 1) in hs.sql_bang_chung("FAC01", [("line", 20)], KY0, KY1))
 
     # SQL khong chua gia tri nguoi dung: moi gia tri vao qua $n
     for s in (hs.sql_cham_diem("loi"), hs.sql_cham_diem("dung"), hs.sql_lich()):
@@ -194,8 +204,9 @@ def seed():
                  % (f, d, line, line, "NULL" if model is None else "'%s'" % model, qty))
 
     def dfx(f, d, level, it, line, model, sym, part, qty):
-        q.append("INSERT INTO core.facts_daily_defect VALUES ('%s', '%s', '%s', %s, %d, 'L%d', '%s', %s, %s, 1, %s, 0)"
-                 % (f, d, level, "NULL" if it is None else "'%s'" % it, line, line, model, "NULL" if sym is None else "'%s'" % sym,
+        q.append("INSERT INTO core.facts_daily_defect VALUES ('%s', '%s', '%s', %s, %d, 'L%d', %s, %s, %s, 1, %s, 0)"
+                 % (f, d, level, "NULL" if it is None else "'%s'" % it, line, line,
+                    "NULL" if model is None else "'%s'" % model, "NULL" if sym is None else "'%s'" % sym,
                     "NULL" if part is None else "'%s'" % part, qty))
 
     def loss(f, d, scope, valid, prod, line, ws, eq, mins):
@@ -251,6 +262,11 @@ def seed():
     dfx("FAC01", D(2026, 5, 15), "product", "MANUAL", 10, "M1", "S2", None, 5)
     # part that luon input_type NULL (sun_core 05/10) -> khong duoc loc MANUAL o part
     dfx("FAC01", D(2026, 6, 3), "part", None, 10, "M1", None, "P1", 2.5)
+    # part khong ghi model: bi loai khi loc model -> dem vao ghi chu (ky 1 dong, nen 2 dong; DJVN khong tinh)
+    dfx("FAC01", D(2026, 6, 3), "part", None, 10, None, None, "P9", 1.5)
+    dfx("FAC01", D(2026, 5, 20), "part", None, 10, None, None, "P9", 4)
+    dfx("FAC01", D(2026, 5, 21), "part", None, 10, None, None, "P9", 1)
+    dfx("DJVN1", D(2026, 6, 3), "part", None, 10, None, None, "P9", 9)
     dfx("FAC01", D(2026, 6, 2), "product", "AUTO", 10, "M1", "S1", None, 100)   # AUTO: khong tinh
     dfx("FAC01", D(2026, 6, 2), "product", "MANUAL", 11, "M1", "S1", None, 100)  # line khac
     dfx("FAC01", D(2026, 6, 2), "product", "MANUAL", 10, "M2", "S1", None, 50)   # model khac
@@ -440,11 +456,39 @@ def sql_part():
     m = re.search(r"Execution Time: ([0-9.]+) ms", ex)
     check("hub walk < 1000 ms: %s" % (m and m.group(1)), m is not None and float(m.group(1)) < 1000.0)
     check("walk ms ghi trong ket qua", isinstance(o["walk"]["ms"], float) and not math.isnan(o["walk"]["ms"]))
-    # chuoi doc khong toi duoc SQL
-    n0 = run.calls
-    check("model doc bi tu choi truoc SQL", raises(hs.phan_tich, "FAC01", "loi", 10, "M1'; DROP TABLE core.kg_edge; --",
-                                                   KY0, KY1, run) and run.calls == n0)
+    # Vong 1 sua: model chi chan Cc / do dai -> chuoi doc di toi DB nhung chi qua $n (khop 0 dong, bang con nguyen)
+    od = hs.phan_tich("FAC01", "loi", 10, "M1'; DROP TABLE core.kg_edge; --", KY0, KY1, run)
+    check("model doc qua $n: 0 san luong, 0 nghi pham", od["mau_so"]["ky"]["so"] is None and od["nghi_pham"] == [])
     check("bang kg_edge con nguyen", one("SELECT count(*) FROM core.kg_edge") == 1007)
+
+    # dong part khong model bi loai khi loc model -> ghi chu dem tu du lieu (ky 1, nen 2; DJVN khong tinh)
+    nk = one("SELECT count(*) FROM core.facts_daily_defect WHERE factory = 'FAC01' AND line_id = 10 AND level = 'part' "
+             "AND model_code IS NULL AND date BETWEEN '2026-06-01' AND '2026-06-07'")
+    nn = one("SELECT count(*) FROM core.facts_daily_defect WHERE factory = 'FAC01' AND line_id = 10 AND level = 'part' "
+             "AND model_code IS NULL AND date BETWEEN '2026-05-04' AND '2026-05-31'")
+    gb = [g for g in o["ghi_chu"] if "khong ghi model" in g]
+    check("ghi chu part khong model: %d dong (ky %s / nen %s): %s" % (nk + nn, nk, nn, gb),
+          nk == 1 and nn == 2 and len(gb) == 1 and gb[0].startswith("Loc model_code: 3 dong")
+          and "ky 1 dong" in gb[0] and "nen 2 dong" in gb[0])
+    check("khong model -> khong ghi chu part bi loai", not any("khong ghi model" in g for g in o2["ghi_chu"]))
+    check("khong model: P9 (part khong model) vao bang", by(o2, "P9") is not None and by(o2, "P9")["so_ky"] == 1.5)
+
+    # walk: so nut / bi cat that tren DB
+    check("walk khong cat: so_nut > 0, bi_cat False: %s" % ((o["walk"]["so_nut"], o["walk"]["bi_cat"]),),
+          isinstance(o["walk"]["so_nut"], int) and o["walk"]["so_nut"] > 0 and o["walk"]["bi_cat"] is False)
+    goc = hs.WALK_NUT_TOI_DA
+    try:
+        hs.WALK_NUT_TOI_DA = 1  # chi giu nut dau tien theo ma -> nut nghi pham ngoai tap
+        oc = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
+    finally:
+        hs.WALK_NUT_TOI_DA = goc
+    s1c = by(oc, "S1")["bang_chung"]
+    check("walk cat o 1 nut: so_nut 1, bi_cat True: %s" % ((oc["walk"]["so_nut"], oc["walk"]["bi_cat"]),),
+          oc["walk"]["so_nut"] == 1 and oc["walk"]["bi_cat"] is True)
+    check("bi cat: S1 toi False kem ghi chu 'co the do cat'",
+          s1c["walk"][0]["toi_tu_nut_dau"] is False and "co the do cat" in s1c["ghi_chu"]
+          and any("bi cat" in g for g in oc["ghi_chu"]))
+    check("khong cat: ghi chu S2 khong noi 'do cat'", "do cat" not in by(o, "S2")["bang_chung"]["ghi_chu"])
 
 
 def main():

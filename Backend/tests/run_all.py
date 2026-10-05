@@ -360,6 +360,8 @@ UNIT = [
     # ~40 s, container tam sun_test_<ngau nhien> (core.* seed tay, khong dung mes_core); khong Groq / MES
     ("Hỏi sâu — nghi phạm, chấm điểm nền 28 ngày, lịch/nhân lực, walk chặn nút (B11a)", ["tests/test_hoi_sau.py"],
      "docker"),
+    # <1 s, Python thuan (run gia; khong DB / Groq / MES)
+    ("Hỏi sâu — kiểm thử độc lập, phá đầu vào/cắt walk (B11a)", ["tests/test_hoi_sau_pha.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
