@@ -5,6 +5,7 @@ import httpx
 from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
 import asyncio
+import math
 import time
 from typing import Dict, Any, List
 import logging
@@ -25,6 +26,8 @@ DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year",
 # Tham so thu hep pham vi gui MES (line/xuong/to/cong doan/model). SQL kho chi loc nha may + ngay -> co mot trong so
 # nay (tu cau hoi hay MES_FACTORY_DEFAULT_PARAMS) thi so kho rong hon so API -> API.
 DW_DEFECT_SCOPE_PARAMS = ("linePks", "plantPks", "teamPks", "groupPks", "partPks", "processPks", "modelId")
+# B57: truong so luong loi khi plan khong co measure.field (thu tu nhu measure cua template loi)
+DEFECT_QTY_FIELDS = ("processDefect.defectQty", "defectQty", "defect_qty", "qty", "quantity")
 
 
 def _raise_if_auth(resp, url: str) -> None:
@@ -265,7 +268,6 @@ class ApiDataAdapter:
         return data
 
     async def execute(self, execution_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        logger = logging.getLogger(__name__)
         # Composite OEE / loss-time views are served by a dedicated service
         # (joins calendar + loss + PO + defect with approved formulas).
         if str(execution_plan.get("adapter") or "").lower() == "oee":
@@ -283,6 +285,13 @@ class ApiDataAdapter:
         if str(execution_plan.get("adapter") or "").lower() == "views":
             from .views_service import get_views_service
             return await get_views_service().execute(execution_plan)
+        rows = await self._execute_api(execution_plan)
+        # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
+        await self._undeclared_defect_note(execution_plan, rows)
+        return rows
+
+    async def _execute_api(self, execution_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        logger = logging.getLogger(__name__)
         headers = {"Accept": "application/json"}
 
         # Per-request token override (service mode): MES calls chatbox and supplies a token.
@@ -815,6 +824,84 @@ class ApiDataAdapter:
 
         logger.warning("MES returned unexpected JSON structure: %s", type(data))
         return []
+
+    def _defect_rows_all_zero(self, execution_plan: Dict[str, Any], rows: Any) -> bool:
+        """B57: True khi rows rong hoac moi qty doc duoc va deu = 0 (thieu qty coi la 0). Mot qty khong doc duoc /
+        NaN / am / > 0 -> False: khong chac la "0" thi khong ghi chu."""
+        if not isinstance(rows, list):
+            return False
+        if not rows:
+            return True
+        meas = execution_plan.get("measure")
+        meas = meas if isinstance(meas, dict) else {}
+        # Planner dem moi dong la 1 (op count) / dong thieu qty la 1 (assume_one_if_missing): cau tra loi khong ra 0
+        if str(meas.get("op") or "").lower() == "count":
+            return False
+        one_if_missing = meas.get("assume_one_if_missing") is True
+        fields = meas.get("field")
+        if isinstance(fields, str):
+            fields = [fields]
+        if not isinstance(fields, list) or not fields:
+            fields = list(DEFECT_QTY_FIELDS)
+        for r in rows:
+            if not isinstance(r, dict):
+                return False
+            v = None
+            for f in fields:
+                v = self._get_nested_value(r, str(f))
+                if v is not None:
+                    break
+            if v is None:
+                if one_if_missing:
+                    return False
+                continue
+            if isinstance(v, bool):
+                return False
+            try:
+                q = float(v.strip()) if isinstance(v, str) else float(v)
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(q) or q != 0:
+                return False
+        return True
+
+    async def _undeclared_defect_note(self, execution_plan: Dict[str, Any], rows: Any) -> None:
+        """B57 (chu SP 05/10, phuong an c): nha may chua tung khai bao loi thanh pham tren MES (kho 0 dong product
+        MANUAL, hien la DJVN) thi ket qua rong/0 de bi doc thanh "khong co loi" -> gan mot ghi chu. Kho co tu 1 dong
+        la tu tat, khong sua ma. Loi kho nao cung nuot: khong ghi chu, rows giu nguyen."""
+        endpoint = str(execution_plan.get("endpoint") or "")
+        if "/process-defect/search" not in endpoint and "/processDefect/search" not in endpoint:
+            return
+        f = execution_plan.get("filters") or {}
+        routing = f.get("factoryCode") if isinstance(f, dict) else None
+        if not isinstance(routing, str) or not routing.strip():
+            return
+        from app.planner.factory_registry import api_code, display_name, is_production
+
+        # Kho la ban sao MES production: so dong cua no khong noi gi ve MES test/cloud
+        if not is_production(routing):
+            return
+        if not self._defect_rows_all_zero(execution_plan, rows):
+            return
+        from . import dw_reader
+
+        code = api_code(routing)
+        try:
+            if not dw_reader.enabled():
+                logger.warning("[B57] kho tat -> khong kiem duoc %s da khai bao loi thanh pham chua", code)
+                return
+            span = await dw_reader.product_defect_span(code)
+        except Exception as e:  # noqa: BLE001 — DwUnavailable / timeout / loi la: chi mat ghi chu, khong mat cau tra loi
+            logger.warning("[B57] khong doc duoc kho cho %s (%s) -> khong ghi chu", code, type(e).__name__)
+            return
+        if not isinstance(span, dict) or span.get("count") != 0:
+            return
+        name = display_name(routing)
+        data_notes.mark_note(
+            "%s: chưa khai báo lỗi thành phẩm (process defect) trên MES nên kết quả rỗng/0 này KHÔNG có nghĩa là "
+            "không có lỗi; lỗi linh kiện của %s thì có dữ liệu." % (name, name),
+            "%s: finished-product defects (process defect) are not declared on the MES, so this empty/0 result "
+            "does NOT mean there were no defects; part defects of %s do have data." % (name, name))
 
     async def _defect_from_dw(self, execution_plan: Dict[str, Any],
                               effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
