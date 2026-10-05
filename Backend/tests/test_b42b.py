@@ -156,6 +156,16 @@ check("K3 lay dong CUOI", jd._kg_quality('x KG_QUALITY: {"a":1}\ny KG_QUALITY: {
 check("K3 JSON hong -> None", jd._kg_quality("KG_QUALITY: {hong") is None)
 check("K3 khong phai dict -> None", jd._kg_quality("KG_QUALITY: [1,2]") is None)
 check("K3 khong co dong -> None", jd._kg_quality("KIEM: DAT") is None)
+# vong 4: int khong doi ra float huu han duoc -> sai dang (truoc day OverflowError lam job chet)
+check("K3 int 10**400 -> None, khong nem",
+      jd._kg_quality('KG_QUALITY: {"nut": {"FAC01": {"m": 1%s}}}' % ("0" * 400)) is None)
+check("K3 int 10**300 van nhan", jd._kg_quality('KG_QUALITY: {"nut": {"FAC01": {"m": 1%s}}}' % ("0" * 300))
+      == {"nut": {"FAC01": {"m": 10 ** 300}}})
+_tt = '{"nut": {"FAC01": {"m": 1}}, "trung_tam": [["FAC01", "m", 1, %s, "X"]]}'
+check("K3 trung_tam bac NaN/Infinity/10**400/chuoi -> None",
+      all(jd._kg_quality("KG_QUALITY: " + _tt % t) is None for t in ("NaN", "Infinity", "1" + "0" * 400, '"7"')))
+check("K3 trung_tam bac so huu han -> nhan", jd._kg_quality("KG_QUALITY: " + _tt % "7") is not None
+      and jd._kg_quality('KG_QUALITY: {"trung_tam": [["FAC01", "m", 1]]}') is not None)
 
 
 # --------------------------------------------------------------------------- K4

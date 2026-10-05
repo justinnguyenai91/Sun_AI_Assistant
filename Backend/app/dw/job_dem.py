@@ -414,7 +414,14 @@ def _kg_quality(text: str):
 
 def _kg_num(v) -> bool:
     # json.loads nhan NaN/Infinity/1e400 -> so khong huu han coi la sai dang, khong de lot vao jsonl lam moc dem sau
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    # int > ~1.8e308 (json.loads tra int, khong phai float): math.isfinite nem OverflowError -> job dem chet;
+    # coi la sai dang vi cac buoc sau (ty le %, so sanh) deu doi ra float
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:
+        return False
 
 
 def _kg_pair(v) -> bool:
@@ -440,6 +447,9 @@ def _kg_shape_ok(q) -> bool:
         return False
     tt = q.get("trung_tam")
     if tt is not None and (not isinstance(tt, list) or not all(isinstance(r, (list, tuple)) for r in tt)):
+        return False
+    # bac (phan tu thu 4) NaN/Infinity lot qua thi bang "Nut trung tam" in "nan" khong canh bao
+    if tt is not None and not all(len(r) < 4 or _kg_num(r[3]) for r in tt):
         return False
     return True
 
