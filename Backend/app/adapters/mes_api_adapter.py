@@ -1,5 +1,6 @@
 import os
 import json
+import re
 import httpx
 
 from . import data_notes, mes_gateway, mes_token
@@ -52,18 +53,32 @@ def _dw_scoped(effective_filters: Dict[str, Any], names: Any) -> List[str]:
     return [k for k in names if _dw_param_set(effective_filters.get(k))]
 
 
+# Chu "tact" / "takt" (ontology takt_time) / tieng Han. Ranh chu cai hai ben de "contact" / "CONTACT" khong khop;
+# dau gach duoi va so khong tinh la chu cai nen "takt_time" van khop. camelCase (avgTactTime) tach truoc khi so.
+_DW_TACT_RE = re.compile(r"(?<![^\W\d_])ta[ck]ts?(?![^\W\d_])|택트", re.IGNORECASE)
+_DW_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _dw_text_has_tact(s: str) -> bool:
+    return bool(_DW_TACT_RE.search(_DW_CAMEL_RE.sub(" ", s)))
+
+
 def _dw_plan_needs_tact(execution_plan: Dict[str, Any]) -> bool:
-    """Cau sap xep / loc / chon cot theo tact: bang gop kho khong co tact (avgTactTime None) -> top-N theo tact tren
-    so kho la vo nghia -> phai di API. So khop chuoi 'tact' trong ca khoa lan gia tri (tactTime, avgTactTime, ...)."""
-    for k in DW_PO_USER_KEYS:
+    """Cau hoi ve tact: bang gop kho khong co tact (avgTactTime None) -> top-N / bang tact tren so kho la vo nghia ->
+    phai di API. Planner that (duong schema LLM, semantic "line nao tact cao nhat") KHONG dat order_by / metrics cho
+    cau tact, nen tin hieu chac chan duy nhat la cau goc `raw_query` (B09d2 tester vong 2) — quet ca no."""
+    for k in DW_PO_USER_KEYS + ("raw_query",):
         v = execution_plan.get(k)
         if v in (None, "", [], {}):
             continue
-        try:
-            s = json.dumps(v, default=str, ensure_ascii=False)
-        except (TypeError, ValueError):
-            s = str(v)
-        if "tact" in s.lower():
+        if isinstance(v, str):
+            s = v
+        else:
+            try:
+                s = json.dumps(v, default=str, ensure_ascii=False)
+            except (TypeError, ValueError):
+                s = str(v)
+        if _dw_text_has_tact(s):
             return True
     return False
 

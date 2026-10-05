@@ -294,6 +294,8 @@ UNIT = [
      ["tests/test_dw_month_b09d2_tester2.py"], ""),
     ("Lỗi thành phẩm tháng lịch — tester vòng 2 B09d2: phạm vi NBSP/BOM, độ phủ vắt năm thiếu tháng giữa (B09d1 không lùi)",
      ["tests/test_dw_month_b09d1_tester2.py"], ""),
+    ("Lệnh SX tháng lịch — vòng sửa 2 B09d2: cổng tact quét raw_query (Việt/Anh/Hàn qua planner thật), contact không khớp, đột biến bỏ raw_query",
+     ["tests/test_dw_month_b09d2_sua2.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
