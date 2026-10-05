@@ -118,6 +118,8 @@ FROM (
     -- TAO dong, khong phai ngay gan vao cha — con doi cha sau nay thi first van la ngay tao (MES khong luu lich su cha).
     -- last = ngay sua cuoi CHI khi con DELETED va sua sau tao: MES xoa mem = sua i_state, nen dte_log_u luc do la ngay
     -- xoa. Con RUNNING/HIDDEN thi dte_log_u chi la lan sua gan nhat, khong phai ngay het hieu luc -> NULL.
+    -- Ca biet (B36c-1, dang hoi chu san pham): cha DELETED ma con van RUNNING -> last van NULL (chi xet state cua con);
+    -- giu nguyen hanh vi den khi chu san pham chot (last = ngay xoa cha, hay de nguoi doc kiem kg_node.state hai dau).
     SELECT 'factory'::text AS src_type, p.factory_id::bigint AS src_id, 'chua'::text AS rel, 'plant'::text AS dst_type,
            c.plant_id::bigint AS dst_id, 1::bigint AS n_rows,
            greatest(c.i_dte_log_i, p.i_dte_log_i)::date AS first_date,
@@ -199,7 +201,8 @@ FROM (
     GROUP BY b.parent_material_id, b.child_material_id
     UNION ALL
     -- PO: su kien. first = moc SOM NHAT, last = moc MUON NHAT trong (ke hoach, bat dau thuc te, ket thuc thuc te). Ket
-    -- thuc nam trong first de PO khong ke hoach / thieu ngay bat dau ma co ngay ket thuc van du hai moc (B36 vong 3). least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
+    -- thuc nam trong first de PO khong ke hoach / thieu ngay bat dau ma co ngay ket thuc van du hai moc (B36 vong 3).
+    -- least/greatest bo qua NULL: PO chua chay (actual_* NULL) van co ngay ke hoach; PO
     -- chay som hon ke hoach van mo tu ngay chay that. PO khong ke hoach (plan_date NULL — luat B03x cho di qua) ma chua
     -- chay -> first/last NULL, khong doan; --check chi dem (raw 26/09: 0 PO khong co plan_date ca hai nha may).
     SELECT 'po', o.po_id::bigint, 'po_tren_line', 'line', o.line_id::bigint, 1,

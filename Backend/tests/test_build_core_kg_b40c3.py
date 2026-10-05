@@ -31,9 +31,10 @@ fails = 0
 n = 0
 # 16000 (linh kien FAC02, thanh canh), 16001 (NCC ghi FAC02, 60 khong co o FAC02 -> khong canh); NULL: 16002 (ma linh
 # kien NULL), 16006 (ma NCC NULL). 16003 chi vat tu ghi FAC02 -> iqc KHONG dem (dich iqc la linh kien).
-WANT = {"FAC01|iqc": dict(other=2, other_edge=1, null_code=2, null_edge=0),
-        "FAC01|pqc": dict(other=1, other_edge=1, null_code=0, null_edge=0),
-        "FAC01|market": dict(other=1, other_edge=1, null_code=0, null_edge=0)}
+# B40g6(2): + odd_code / odd_edge (ma nha may lech dang) — nen nay khong co ca nao (ca lech dang o tester b40c3_b40g5)
+WANT = {"FAC01|iqc": dict(other=2, other_edge=1, null_code=2, null_edge=0, odd_code=0, odd_edge=0),
+        "FAC01|pqc": dict(other=1, other_edge=1, null_code=0, null_edge=0, odd_code=0, odd_edge=0),
+        "FAC01|market": dict(other=1, other_edge=1, null_code=0, null_edge=0, odd_code=0, odd_edge=0)}
 
 
 def check(name, cond):
@@ -167,7 +168,8 @@ def docker_part():
               not any("nha may khac" in m for lv, m in logs if lv >= logging.WARNING))
 
         # ---- ca pha 1: dem khac nha may luon ra 0
-        k, (e1, st1, _l) = with_sql([("r.tf IS DISTINCT FROM r.fac", "false"), ("r.pf IS DISTINCT FROM r.fac", "false")],
+        k, (e1, st1, _l) = with_sql([("upper(btrim(r.tf)) NOT IN", "false AND upper(btrim(r.tf)) NOT IN"),
+                                     ("upper(btrim(r.pf)) NOT IN", "false AND upper(btrim(r.pf)) NOT IN")],
                                     lambda: check_logged(T, "FAC01"))
         check("dot bien dem 0: tim thay (%d)" % k, k == 1)
         c1 = cross(st1) or {}
@@ -175,8 +177,10 @@ def docker_part():
               c1 != WANT and all(v["other"] == 0 for v in c1.values()))
 
         # ---- ca pha 2: gop NULL vao "khac" (bo dieu kien ma khac NULL) -> iqc thoi phong
-        k, (_e2, st2, _l) = with_sql([("r.tf IS NOT NULL AND r.tf IS DISTINCT", "r.tf IS DISTINCT"),
-                                      ("r.pf IS NOT NULL AND r.pf IS DISTINCT", "r.pf IS DISTINCT")],
+        k, (_e2, st2, _l) = with_sql([("r.tf IS NOT NULL AND upper(btrim(r.tf)) NOT IN",
+                                       "coalesce(upper(btrim(r.tf)), 'NULL') NOT IN"),
+                                      ("r.pf IS NOT NULL AND upper(btrim(r.pf)) NOT IN",
+                                       "coalesce(upper(btrim(r.pf)), 'NULL') NOT IN")],
                                      lambda: check_logged(T, "FAC01"))
         c2 = cross(st2) or {}
         check("dot bien gop NULL: tim thay (%d)" % k, k == 1)

@@ -154,8 +154,9 @@ check("V2 goi voi nha may khac hang (FAC01) -> van giu so DJVN1, FAC01 0/0 canh 
 import inspect  # noqa: E402
 check("V2 tham so factory truyen het chuoi goi: check_db -> _check_db_all -> _check_kg -> _check_kg_daily -> _check_kg_claim_maint",
       "_check_db_all(db, factory, stats)" in inspect.getsource(bc.check_db)
-      and "_check_kg(db, stats, factory, bad_type)" in inspect.getsource(bc._check_db_all)
-      and "_check_kg_daily(db, stats, bad_type, factory)" in inspect.getsource(bc._check_kg)
+      # B40h: + bad_col (cot lech kieu) o cuoi chuoi goi
+      and "_check_kg(db, stats, factory, bad_type, bad_col)" in inspect.getsource(bc._check_db_all)
+      and "_check_kg_daily(db, stats, bad_type, factory, bad_col)" in inspect.getsource(bc._check_kg)
       and "_check_kg_claim_maint(db, stats, factory)" in inspect.getsource(bc._check_kg_daily))
 
 

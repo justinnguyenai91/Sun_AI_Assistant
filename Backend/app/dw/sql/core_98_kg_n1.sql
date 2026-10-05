@@ -33,7 +33,7 @@ FROM mes_core_new.fact_production_scan s
 -- Luot "co PO" = PO noi duoc theo (id, ma nha may cua PO tren luot) nhu core_20: luot tro PO nha may khac ma trung id
 -- -> khong canh. B39 vong 2: truoc day suy tu po_no NOT NULL, ma PO so lenh NULL (TMS 26/09: 51 PO) thi khong phan
 -- biet duoc voi PO nha may khac trung id -> nay doc thang po_factory_code (B37b(1)). Dieu kien nay GIONG HET
--- build_core.KG_EDGE_SUM (test kiem).
-WHERE s.workstation_id IS NOT NULL AND s.po_factory_code = s.factory AND
+-- build_core.KG_EDGE_SUM (test kiem). B37b(2): luot ngay NULL khong thanh canh (canh muc ngay bat buoc co ngay).
+WHERE s.workstation_id IS NOT NULL AND s.date IS NOT NULL AND s.po_factory_code = s.factory AND
       s.po_id IN (SELECT o.po_id FROM mes_core_new.fact_production_order o)
 GROUP BY s.po_id, s.workstation_id, s.date, s.shift, s.shift_defaulted;

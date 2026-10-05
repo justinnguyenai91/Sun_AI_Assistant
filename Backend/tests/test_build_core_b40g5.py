@@ -36,7 +36,7 @@ PASS = "D024002"
 CORE_NG = "coalesce(i.ng_qty > 0 AND i.ng_qty < 'Infinity', false) AS first_ng"
 KEYS_NG = "CASE WHEN w.nq > 0 AND w.nq < 'Infinity' THEN true ELSE false END AS ng"
 FIN = "qty > '-Infinity' AND qty < 'Infinity' AND sorted_qty > '-Infinity' AND sorted_qty < 'Infinity'"
-LOSS_SUM = "sum(qty - sorted_qty) FILTER (WHERE %s)" % FIN
+LOSS_SUM = "sum(qty - sorted_qty) FILTER (WHERE %s AND sorted_qty >= 0)" % FIN  # B40g6(3): bo lo sorted_qty < 0
 BAD = ["6711", "6712", "6713", "6714", "6715", "6716"]
 
 

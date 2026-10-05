@@ -54,6 +54,7 @@ Doc lap voi app.settings (giong load_raw).
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -109,6 +110,16 @@ KQ_DAT, KQ_HONG, KQ_RUN = "DAT", "HONG", "DANG CHAY"
 STALE_HOURS = 26
 # Khoa khong duoc lam moi qua DEAD_BEATS nhip HEARTBEAT -> tien trinh job da chet (trang thai con DANG CHAY)
 DEAD_BEATS = 10
+
+# B42: dong so do graph cua build_sun_core --check (= build_sun_core.KG_QUALITY_TAG; khong import de job khong keo
+# build_core vao luc chi doc trang thai) va nguong canh bao khi so voi dem truoc. Lua chon ky thuat (agent dat 04/10,
+# chua phai luat chu san pham): so nut / so canh cua mot nha may giam > 5% trong mot dem la dung kho hong hoac MES xoa
+# hang loat (du lieu chi tang dan); ba ty le (mo coi, canh co ngay, vat tu trong BOM) xau di > 2 diem % moi dem la dau
+# hieu mot rel / mot nguon mat canh — nho hon thi la dao dong binh thuong.
+KG_QUALITY_TAG = "KG_QUALITY:"
+KG_Q_COUNT_DROP_WARN = 0.05
+KG_Q_PCT_WARN = 2.0
+KG_Q_STEP = "build_sun_core --check"
 
 Buoc = namedtuple("Buoc", "name module args")
 STEPS = (
@@ -384,6 +395,65 @@ def _last_result(text: str) -> str:
     return hit.strip()[:600]
 
 
+def _kg_quality(text: str):
+    """B42: dict JSON cua dong KG_QUALITY: cuoi cung trong log buoc build_sun_core --check (None khi khong co / hong —
+    bao cao ghi "khong co so do" chu khong doan)."""
+    hit = None
+    for ln in text.splitlines():
+        if KG_QUALITY_TAG in ln:
+            hit = ln[ln.index(KG_QUALITY_TAG) + len(KG_QUALITY_TAG):]
+    if hit is None:
+        return None
+    try:
+        q = json.loads(hit)
+    except ValueError:
+        return None
+    # Sai dang ma van luu vao jsonl thi moi bao cao cac dem sau deu nem loi -> chan ngay tu luc doc
+    return q if _kg_shape_ok(q) else None
+
+
+def _kg_num(v) -> bool:
+    # json.loads nhan NaN/Infinity/1e400 -> so khong huu han coi la sai dang, khong de lot vao jsonl lam moc dem sau
+    # int > ~1.8e308 (json.loads tra int, khong phai float): math.isfinite nem OverflowError -> job dem chet;
+    # coi la sai dang vi cac buoc sau (ty le %, so sanh) deu doi ra float
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:
+        return False
+
+
+def _kg_pair(v) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) >= 2 and _kg_num(v[0]) and _kg_num(v[1])
+
+
+def _kg_shape_ok(q) -> bool:
+    """Dung dang ma _kg_tot / _kg_quality_lines doc: nut{fac:{loai:so}}, canh/mo_coi{fac:{k:[so, so]}},
+    bom{fac:[so, so]}, trung_tam[[...]]. Thieu khoa = rong (ban cu chua in du); co khoa ma sai kieu = hong."""
+    if not isinstance(q, dict):
+        return False
+    for key, leaf in (("nut", _kg_num), ("canh", _kg_pair), ("mo_coi", _kg_pair)):
+        v = q.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, dict):
+            return False
+        for per in v.values():
+            if not isinstance(per, dict) or not all(leaf(x) for x in per.values()):
+                return False
+    bom = q.get("bom")
+    if bom is not None and (not isinstance(bom, dict) or not all(_kg_pair(x) for x in bom.values())):
+        return False
+    tt = q.get("trung_tam")
+    if tt is not None and (not isinstance(tt, list) or not all(isinstance(r, (list, tuple)) for r in tt)):
+        return False
+    # bac (phan tu thu 4) NaN/Infinity lot qua thi bang "Nut trung tam" in "nan" khong canh bao
+    if tt is not None and not all(len(r) < 4 or _kg_num(r[3]) for r in tt):
+        return False
+    return True
+
+
 def run_step(cmd: list, env: dict, log_path: str, lock: str, token, timeout=None) -> tuple:
     """(ma thoat, dong KET QUA). stdout+stderr noi thang vao log (khong qua pipe: buoc in nhieu khong bi treo).
     `timeout` None = STEP_TIMEOUT (doc luc goi de test doi duoc)."""
@@ -561,6 +631,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
 
     before = _backup_names(dest)
     failed, done, partial, more = None, 0, None, []
+    kg_warn = []
     for i, st in enumerate(steps, 1):
         if not chup and st.module == CHUP:
             emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": why_skip})
@@ -587,10 +658,23 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
                 lf.write(why + "\n")
             rc, line = EXIT_CONFIG, why
         else:
+            pos = os.path.getsize(log_path)
             rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token,
                                 STEP_TIMEOUT + (FETCH_TIMEOUT_THEM if st.module == "drive_fetch" else 0))
         rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
                "ma": rc, "ket_qua": line}
+        if st.name == KG_Q_STEP and not why:
+            # B42: doc lai doan log cua buoc (run_step chi tra dong KET QUA/KIEM) de lay dong KG_QUALITY
+            with open(log_path, "rb") as f:
+                f.seek(pos)
+                seg = f.read().decode("utf-8", errors="replace")
+            q = _kg_quality(seg)
+            if q is not None:
+                rec["kg_quality"] = q
+                kg_warn = kg_quality_warn(q, _prev_kg_quality(log_dir, run_id))
+            elif KG_QUALITY_TAG in seg:
+                # co in dong so do ma JSON hong / sai dang: bao ro, khong im lang coi nhu "khong co so do"
+                kg_warn = ["dong %s hong hoac sai dang — khong luu so do dem nay (xem log)" % KG_QUALITY_TAG]
         if st.module == "load_raw" and not st.args:
             rec.update(_load_info(dest, start))
         if st.module == "drive_fetch":
@@ -630,6 +714,8 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         warn.append("dia trong %.1f GB < %d GB" % (free_gb, DISK_WARN_GB))
     if not new:
         warn.append("khong co backup moi (van %s)" % (", ".join(sorted(n for n in after.values() if n)) or "-"))
+    # B42: graph tut so voi dem truoc -> vao canh bao chung (trang-thai.json dieu phoi doc moi luot), khong lam dem HONG
+    warn += ["graph: " + w for w in kg_warn]
     nguon = _nguon(dest, partial)
     hong_mp = None
     if partial:
@@ -777,6 +863,151 @@ def _read_jsonl(path: str) -> list:
     return out
 
 
+# ----------------------------------------------------------------------------- B42: chat luong graph
+def _prev_kg_quality(log_dir: str, run_id: str):
+    """So do graph cua lan chay gan nhat TRUOC `run_id` co so do (bat ke dem do DU hay HONG o buoc sau). Doc moi
+    <ngay>.jsonl cua log_dir: dem truoc co the cach vai ngay neu job lo dem."""
+    best = None
+    try:
+        names = sorted(n for n in os.listdir(log_dir) if n.endswith(".jsonl"))
+    except OSError:
+        return None
+    for name in names:
+        for r in _read_jsonl(os.path.join(log_dir, name)):
+            rid = str(r.get("run") or "")
+            if _kg_shape_ok(r.get("kg_quality")) and rid < str(run_id) and (best is None or rid > best[0]):
+                best = (rid, r["kg_quality"])
+    return best[1] if best else None
+
+
+def _kg_tot(q: dict) -> dict:
+    """{nha may: (nut, canh, % mo coi, % canh co ngay, % vat tu trong bom_con)} — ty le None khi mau so 0."""
+    def pct(a, b):
+        return 100.0 * a / b if b else None
+    out = {}
+    facs = set(q.get("nut") or {}) | set(q.get("canh") or {})
+    for fac in facs:
+        nut = sum((q.get("nut") or {}).get(fac, {}).values())
+        canh = (q.get("canh") or {}).get(fac, {}).values()
+        mc = (q.get("mo_coi") or {}).get(fac, {}).values()
+        bom = (q.get("bom") or {}).get(fac) or [0, 0]
+        out[fac] = (nut, sum(c[0] for c in canh), pct(sum(m[1] for m in mc), sum(m[0] for m in mc)),
+                    pct(sum(c[1] for c in canh), sum(c[0] for c in canh)), pct(bom[1], bom[0]))
+    return out
+
+
+# Loi co the gap khi so do sai dang (jsonl cu, ban build_sun_core khac) — bat de job/bao cao khong chet
+# OverflowError: "%d" % inf (so vo han lot qua jsonl cu) — khong de lam chet job
+_KG_ERR = (TypeError, ValueError, AttributeError, IndexError, KeyError, OverflowError)
+
+
+def kg_quality_warn(cur: dict, prev) -> list:
+    """Canh bao khi graph dem nay xau hon dem truoc qua nguong (KG_Q_COUNT_DROP_WARN / KG_Q_PCT_WARN). Khong co dem
+    truoc -> khong canh bao (chua co moc so). So do sai dang -> mot dong canh bao noi ro, khong nem."""
+    try:
+        return _kg_quality_warn(cur, prev)
+    except _KG_ERR as e:
+        return ["so do KG_QUALITY sai dang, khong so sanh duoc voi dem truoc (%s: %s)" % (type(e).__name__, e)]
+
+
+def _kg_quality_warn(cur: dict, prev) -> list:
+    if not isinstance(prev, dict):
+        return []
+    a, b = _kg_tot(cur), _kg_tot(prev)
+    out = []
+    for fac in sorted(b):
+        if fac not in a:
+            out.append("%s mat het nut/canh (dem truoc %d nut, %d canh)" % (fac, b[fac][0], b[fac][1]))
+            continue
+        for k, what in ((0, "nut"), (1, "canh")):
+            if b[fac][k] and (b[fac][k] - a[fac][k]) > KG_Q_COUNT_DROP_WARN * b[fac][k]:
+                out.append("%s so %s giam %d -> %d (> %.0f%%)" % (fac, what, b[fac][k], a[fac][k],
+                                                                   100 * KG_Q_COUNT_DROP_WARN))
+        # (chi so, ten, +1 = tang la xau)
+        for k, what, sign in ((2, "% nut mo coi", 1), (3, "% canh co ngay", -1), (4, "% vat tu trong bom_con", -1)):
+            x, y = a[fac][k], b[fac][k]
+            # round: tang dung 2 diem tren float ra 2,0000000000000004 — khong duoc tinh la vuot nguong
+            if x is not None and y is not None and round(sign * (x - y), 6) > KG_Q_PCT_WARN:
+                out.append("%s %s %.1f -> %.1f (xau hon > %.0f diem)" % (fac, what, y, x, KG_Q_PCT_WARN))
+    return out
+
+
+def _vn_int(n) -> str:
+    return "{:,}".format(n).replace(",", ".")
+
+
+def _vn_pct(p) -> str:
+    return "-" if p is None else ("%.1f%%" % p).replace(".", ",")
+
+
+def _delta(x, y, pct=False) -> str:
+    if y is None or x is None:
+        return ""
+    d = x - y
+    if pct:
+        return " (%s%s)" % ("+" if d >= 0 else "", ("%.1f" % d).replace(".", ","))
+    return " (%s%s)" % ("+" if d >= 0 else "-", _vn_int(abs(d)))
+
+
+def _kg_quality_lines(q: dict, prev) -> list:
+    """Muc "Chat luong graph" cua mot lan chay; so trong ngoac la thay doi so voi lan chay truoc co so do. So do sai
+    dang -> ghi ro trong bao cao thay vi lam hong ca bao-cao.md."""
+    try:
+        return _kg_quality_lines_raw(q, prev)
+    except _KG_ERR as e:
+        return ["### Chất lượng graph (`build_sun_core --check`)", "",
+                "- **CANH BAO graph**: số đo `%s` sai dạng, không dựng được bảng (%s: %s) — xem log." % (
+                    KG_QUALITY_TAG, type(e).__name__, e), ""]
+
+
+def _kg_quality_lines_raw(q: dict, prev) -> list:
+    a, b = _kg_tot(q), _kg_tot(prev) if isinstance(prev, dict) else {}
+    facs = sorted(a)
+    lines = ["### Chất lượng graph (`build_sun_core --check`)", "",
+             "So với lần chạy trước có số đo: %s." % ("có (số trong ngoặc là thay đổi)" if b else
+                                                       "không có (chưa lần chạy nào trước đó có số đo)"), "",
+             "| Nhà máy | Nút | Cạnh | % nút mồ côi | % cạnh có ngày | % vật tư trong bom_con |",
+             "|---|---|---|---|---|---|"]
+    for fac in facs:
+        x, y = a[fac], b.get(fac, (None,) * 5)
+        lines.append("| %s | %s%s | %s%s | %s%s | %s%s | %s%s |" % (
+            fac, _vn_int(x[0]), _delta(x[0], y[0]), _vn_int(x[1]), _delta(x[1], y[1]), _vn_pct(x[2]),
+            _delta(x[2], y[2], True), _vn_pct(x[3]), _delta(x[3], y[3], True), _vn_pct(x[4]), _delta(x[4], y[4], True)))
+    for w in kg_quality_warn(q, prev):
+        lines.append("")
+        lines.append("- **CANH BAO graph**: %s" % w)
+    nut, mc = q.get("nut") or {}, q.get("mo_coi") or {}
+    types = sorted({t for f in facs for t in nut.get(f, {})})
+    lines += ["", "Nút theo loại — số nút (mồ côi %):", "", "| Loại | " + " | ".join(facs) + " |",
+              "|---|" + "---|" * len(facs)]
+    for t in types:
+        cells = []
+        for f in facs:
+            n = nut.get(f, {}).get(t)
+            m = mc.get(f, {}).get(t) or [0, 0]
+            cells.append("-" if n is None else "%s (%s)" % (_vn_int(n), _vn_pct(100.0 * m[1] / m[0] if m[0] else None)))
+        lines.append("| %s | %s |" % (t, " | ".join(cells)))
+    canh = q.get("canh") or {}
+    rels = sorted({r for f in facs for r in canh.get(f, {})})
+    lines += ["", "Cạnh theo quan hệ — số cạnh (có ngày %):", "", "| Quan hệ | " + " | ".join(facs) + " |",
+              "|---|" + "---|" * len(facs)]
+    for r in rels:
+        cells = []
+        for f in facs:
+            c = canh.get(f, {}).get(r)
+            cells.append("-" if c is None else "%s (%s)" % (_vn_int(c[0]), _vn_pct(100.0 * c[1] / c[0] if c[0] else
+                                                                                   None)))
+        lines.append("| %s | %s |" % (r, " | ".join(cells)))
+    lines += ["", "Nút trung tâm (bậc = số dòng cạnh chạm nút):", "", "| # | Nhà máy | Nút | Mã | Bậc |",
+              "|---|---|---|---|---|"]
+    for k, row in enumerate(q.get("trung_tam") or [], 1):
+        fac, t, i, deg, code = (list(row) + [""] * 5)[:5]
+        lines.append("| %d | %s | %s:%s | %s | %s |" % (k, fac, t, i, str(code).replace("|", "/") or "-",
+                                                        _vn_int(deg) if isinstance(deg, int) else deg))
+    lines.append("")
+    return lines
+
+
 def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
     """Viet lai bao-cao.md tu JSONL cua `nights` dem gan nhat (moi lan chay mot muc, moi nhat truoc)."""
     days = sorted(n for n in os.listdir(log_dir) if n.endswith(".jsonl"))[-max(1, nights):]
@@ -822,6 +1053,14 @@ def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
                                                          r.get("ma"), r.get("giay", "-"),
                                                          (res + extra).replace("|", "/")))
         lines.append("")
+        # B42: buoc build_sun_core --check da chay ma khong co so do (ban cu / loi doc view) -> ghi ro, khong bo trong
+        kq = next((r for r in steps if r.get("buoc") == KG_Q_STEP and not r.get("bo_qua")), None)
+        if kq is not None:
+            if isinstance(kq.get("kg_quality"), dict):
+                lines += _kg_quality_lines(kq["kg_quality"], _prev_kg_quality(log_dir, str(rid)))
+            else:
+                lines += ["### Chất lượng graph (`build_sun_core --check`)", "", "Không có số đo (bước không in dòng "
+                          "`%s` — xem log)." % KG_QUALITY_TAG, ""]
     path = os.path.join(log_dir, REPORT_NAME)
     _write_atomic(path, "\n".join(lines))
     return path

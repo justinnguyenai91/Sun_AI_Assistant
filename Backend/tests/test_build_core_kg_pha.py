@@ -723,7 +723,7 @@ def docker_part():
         INS_B = ("INSERT INTO mes_core.kg_edge VALUES ('FAC01', 'danh_muc', 'po', 500, 'po_quet_tram', 'work_station', "
                  "100, 2, '2026-09-17', '2026-09-17', 'su_kien', NULL, 'D001002', false)")
         LECH, CONG = "kg_edge lech phep tinh lai doc lap", "kg_edge po_quet_tram cong nguoc sum(n_rows) theo " \
-                                                          "(first_date, shift, dst_id) != count(*) fact_production_scan"
+                                                          "(first_date, shift, src_id, dst_id) != count(*) fact_production_scan"
         mut("quet: n_rows + 1", E + "n_rows = n_rows + 1" + QA, E + "n_rows = n_rows - 1" + QA, LECH, CONG + ": 1 nhom")
         mut("quet: xoa canh B", "DELETE FROM mes_core.kg_edge" + QB, INS_B,
             "kg_edge po po_quet_tram work_station 2 canh != 3", LECH, CONG)
