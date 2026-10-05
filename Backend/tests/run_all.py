@@ -311,6 +311,8 @@ UNIT = [
      ["tests/test_dw_month_b09d2_tester3.py"], ""),
     ("Dừng máy / dừng line tháng lịch đã đóng đọc facts_daily_loss + lịch is_valid, bảo chứng K11–K15 trên kho thật (B09d3)",
      ["tests/test_dw_month_b09d3.py"], ""),
+    ("Dừng máy / dừng line tháng lịch — ca phá độc lập B09d3 (từng máy/line so bảng gốc fact_loss_time, 10 tháng, mã trùng, đường API thật, đột biến qua execute, view cũ 7652d91 = mới)",
+     ["tests/test_dw_month_b09d3_tester.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
