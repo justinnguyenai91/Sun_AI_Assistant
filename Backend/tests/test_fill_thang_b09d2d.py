@@ -135,13 +135,12 @@ def case_a():
               z.get("factoryCode") == "FAC01" and z.get("lineCode") is None and z.get("totalPlanQty") == 0)
         check("(a) dong 11: Rate/ratio/%%/ppm/'x%%'/bool/dict -> None %r" % z,
               all(z.get(k) is None for k in ("yieldRate", "scrap_ratio", "OA %", "defect_ppm", "note", "flag", "obj")))
-    # response rong -> khuon toi thieu, factoryCode tu filters
+    # coder2 (gop B09d2e): response rong -> KHONG dien thang toan 0 (so bia); de rong cho duong sau bao
+    # "khong co du lieu".
     p = {"endpoint": C.PO, "group_by": "month", "filters": {"from": "2025-10-01", "to": "2025-11-30",
                                                              "factoryCode": "DJVN1"}}
     out = pl()._fill_missing_periods({"data": [], "count": 0}, p)["data"]
-    check("(a) data rong: 2 dong 0, factoryCode DJVN1 %r" % out,
-          months_of(out) == ["2025-10", "2025-11"] and all(r.get("factoryCode") == "DJVN1"
-                                                            and r.get("totalPlanQty") == 0 for r in out))
+    check("(a) data rong: khong dien dong 0 %r" % out, out == [])
 
 
 # ---------------------------------------------------------------- (b) top-N: limit / order_by -> khong dien

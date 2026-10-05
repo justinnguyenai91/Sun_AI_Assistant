@@ -249,6 +249,16 @@ def _norm_dim(x: Any) -> str:
 _RATE_KEY_RE = re.compile(r"(_percent|_pct|rate|ratio|ppm|%)\s*$|^avg", re.IGNORECASE)
 
 
+# Cot chieu (lineCode, modelName, processTypeName, productionStatus...): gia tri la nhan, khong phai so.
+# Khong dung startswith tron: "lineCount" la cot dem, phai ra 0.
+_DIM_KEY_RE = re.compile(r"^(line|model|processtype|prodstatus|productionstatus|shift|symptom)_?(code|name|id)?$")
+
+
+def _is_dim_key(k: Any) -> bool:
+    s = str(k).strip().lower()
+    return s in _PO_DIMS or bool(_DIM_KEY_RE.match(s))
+
+
 def _zero_month_row(template: Dict[str, Any], month: str) -> Dict[str, Any]:
     """Dong cho thang thieu, dung tu tung khoa cua khuon thay vi template.copy(): truoc day dong dien chep
     lineCode/modelCode cua dong dau va giu % dat = 0. Giu du khoa (gia tri None) de bang/FE khong lech cot."""
@@ -258,6 +268,16 @@ def _zero_month_row(template: Dict[str, Any], month: str) -> Dict[str, Any]:
             out[k] = month
         elif k == "factoryCode":
             out[k] = v
+        elif _is_dim_key(k):
+            # Cot chieu (year tu extract_year la int) khong phai so luong: 0 o day la nam bia. year suy dung tu
+            # thang; cac chieu khac (quarter, week, line...) khong suy chac duoc dinh dang -> None.
+            if str(k).strip().lower() == "year":
+                try:
+                    out[k] = int(month[:4]) if isinstance(v, (int, float)) and not isinstance(v, bool) else month[:4]
+                except (TypeError, ValueError):
+                    out[k] = None
+            else:
+                out[k] = None
         elif _RATE_KEY_RE.search(str(k)):
             out[k] = None
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -644,6 +664,9 @@ class Planner:
             # B09d2d: co limit hoac sap theo cot khac month = cau top-N -> dong 0 chen vao se vuot limit va bi
             # sap lai theo thang, pha thu tu. Doi lai: "thang thap nhat" khong thay thang trong (ghi de-xuat).
             _lim = execution_plan.get("limit")
+            # limit=True: _apply_limit coi la 1 -> cung la cau top-N, khong dien.
+            if _lim is True:
+                return response
             try:
                 if _lim is not None and not isinstance(_lim, bool) and int(_lim) > 0:
                     return response
@@ -653,6 +676,8 @@ class Planner:
             _ob_field = _ob.get("field") if isinstance(_ob, dict) else _ob
             if _ob_field and (not isinstance(_ob_field, str) or _norm_dim(_ob_field) != "month"):
                 return response
+            # Sap lai sau khi dien phai giu chieu nguoi hoi: "month desc" ma tra 10,11,12,01 la sai thu tu.
+            _desc = isinstance(_ob, dict) and str(_ob.get("direction") or "").strip().lower() == "desc"
 
             # Date range might be at top level or in filters
             filters = execution_plan.get("filters") or {}
@@ -690,6 +715,14 @@ class Planner:
                     if month:
                         existing_months.add(str(month)[:7])
 
+            # B09d2d/B09d2e: khong co thang nao that thi khong co gi de "dien cho du":
+            #  - rows rong / khong co dong dict: dien thang toan 0 la bia so (luat 5); de rong, duong sau bao
+            #    "khong co du lieu".
+            #  - co dong ma khong dong nao mang month (vd dong loi /process-defect de ngay o defectDate): moi
+            #    thang deu bi coi la thieu -> chen dong 0 cho chinh thang dang co loi that.
+            if not existing_months:
+                return response
+
             # B09d2d: so theo TAP thang, khong dem: dong thang lech UTC (vd 2025-09 khi hoi 10..01) lam so thang
             # bang nhau du thang 12 van thieu -> truoc day khong dien.
             # Never fabricate rows for months that have not happened yet ("no data" must stay "no data").
@@ -697,28 +730,20 @@ class Planner:
             current_month = _date.today().strftime("%Y-%m")
             missing = [m for m in all_months if m <= current_month and m not in existing_months]
             if missing:
-                template = next((r for r in rows if isinstance(r, dict)), None)
-                if template is None:
-                    # Create minimal template for empty response
-                    ctx = execution_plan.get("filters") or {}
-                    template = {
-                        "month": "",
-                        "totalActualQty": 0,
-                        "totalPlanQty": 0,
-                        "totalDefectQty": 0,
-                    }
-                    fc = ctx.get("factoryCode")
-                    if fc:
-                        template["factoryCode"] = fc
+                # existing_months khac rong -> chac chan co dong dict lam khuon
+                template = next(r for r in rows if isinstance(r, dict))
                 for month in missing:
                     rows.append(_zero_month_row(template, month))
 
                 # month None/rong (planDate hong) nam cuoi; truoc day so None voi chuoi -> TypeError, nuot mat
                 # ca buoc sap. Phan tu khong phai dict cung xuong cuoi thay vi lam vo .get.
-                def _mkey(x):
+                # Sort on dinh 2 luot: luot 1 theo thang (dao neu desc), luot 2 day dong khong co thang xuong
+                # cuoi ma khong dao chung theo desc.
+                def _mval(x):
                     m = x.get("month") if isinstance(x, dict) else None
-                    return (not m, str(m or ""))
-                rows.sort(key=_mkey)
+                    return str(m) if m else ""
+                rows.sort(key=_mval, reverse=_desc)
+                rows.sort(key=lambda x: not _mval(x))
                 response["data"] = rows
                 response["count"] = len(rows)
                 logger.info(f"Filled {len(missing)} missing months in range {from_date} to {to_date}")

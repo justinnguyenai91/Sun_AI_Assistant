@@ -371,7 +371,9 @@ MUTANTS = (
      "parts = [p for p in (_norm_dim(x) for x in gb) if p]",
      "parts = [p for p in (str(x).strip() for x in gb) if p]", (case_case,)),
     ("sap theo x.get('month','') nhu cu",
-     "rows.sort(key=_mkey)", "rows.sort(key=lambda x: x.get(\"month\", \"\"))", (case_dirty,)),
+     # coder2: nguon sap doi sang 2 luot (_mval + reverse=_desc), dot bien thay ca 2 luot bang sap cu
+     "rows.sort(key=_mval, reverse=_desc)\n                rows.sort(key=lambda x: not _mval(x))",
+     "rows.sort(key=lambda x: x.get(\"month\", \"\"))", (case_dirty,)),
 )
 
 
