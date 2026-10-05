@@ -418,6 +418,9 @@ UNIT = [
     # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
     ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
     ("Eval lớp H + nạp thiếu — kiểm thử độc lập (B53a5)", ["tests/test_b53a5_tester.py"], ""),
+    # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
+    ("Lệnh SX gửi factoryPk theo nhà máy — TMS/DJVN, không nhà máy, env hỏng, cổng kho, đột biến (B53b3)",
+     ["tests/test_b53b3_factorypk.py"], ""),
     # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia; khong DB / Groq / MES that)
     ("Hỏi sâu vào chat — luật định tuyến, cổng token/DW, H7 cắt kỳ, 2 bảng nghi phạm (B11b2)",
      ["tests/test_hoi_sau_chat.py"], ""),
