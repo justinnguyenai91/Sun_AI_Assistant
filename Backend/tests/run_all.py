@@ -406,6 +406,9 @@ UNIT = [
     # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
     ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
     ("Eval lớp H + nạp thiếu — kiểm thử độc lập (B53a5)", ["tests/test_b53a5_tester.py"], ""),
+    # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia; khong DB / Groq / MES that)
+    ("Hỏi sâu vào chat — luật định tuyến, cổng token/DW, H7 cắt kỳ, 2 bảng nghi phạm (B11b2)",
+     ["tests/test_hoi_sau_chat.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

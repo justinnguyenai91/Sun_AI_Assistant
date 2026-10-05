@@ -15,6 +15,7 @@ from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
 from app.adapters.errors import MesAuthError
+from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.planner import planner
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
@@ -1423,7 +1424,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
-        if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
+        async def _tra_loi_bang_cu(ghi_chu=None):
+            """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
+            B11b2: hoi sau khong doc duoc kho cung ve day, `ghi_chu` (mot cau) dat dau cau tra loi va luon co cau
+            tra loi (it nhat la chinh ghi chu) — khong quay lai planner lan hai."""
             try:
                 from app.cache.redis_cache import cache as redis_cache
                 last_rows = await redis_cache.get_last_result(session_id)
@@ -1469,6 +1473,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
                     "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
                 )
+            if ghi_chu:
+                qa_answer = (ghi_chu + ("\n\n" + qa_answer if qa_answer else "")).strip()
 
             if qa_answer:
                 await context_manager.save_message(
@@ -1477,13 +1483,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return JSONResponse(
                     content={
                         "user_input": user_input,
-                        "intent": {"intent": "chat", "source": "rewriter"},
+                        "intent": {"intent": "chat", "source": "hoi_sau_ve_duong_cu" if ghi_chu else "rewriter"},
                         "decision": {"mode": "chat", "viz": None, "target": None},
                         "planner_result": {"data": [], "count": 0},
                         "chat_text": qa_answer,
                         "session_id": session_id,
                     }
                 )
+            return None
+
+        if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
+            _qa_resp = await _tra_loi_bang_cu()
+            if _qa_resp is not None:
+                return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
 
         # -----------------------
@@ -1611,6 +1623,35 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # B11b2: hoi sau thieu line (cau khong neu, ngu canh loc 0 hoac >= 2 line) -> HOI LAI, khong chon ho.
+        # Ten goi da duyet ("line rotor a" -> RA01) bu vao truoc khi hoi.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "hoi_sau":
+            _hs_args = tool_plan.setdefault("args", {})
+            _tg_line = ((planner_request.get("_ten_goi") or {}).get("lineCode")
+                        if isinstance(planner_request.get("_ten_goi"), dict) else None)
+            if not _hs_args.get("line") and isinstance(_tg_line, str) and _tg_line.strip():
+                _hs_args["line"] = _tg_line.strip().upper()
+            if not _hs_args.get("line"):
+                _vi = str(locale or "vi").lower().startswith("vi")
+                _opts_l = [str(x) for x in (tool_plan.get("line_options") or [])]
+                ask_l = ("Bạn muốn tìm nguyên nhân cho line nào? Ghi rõ mã line, ví dụ *vì sao lỗi line FC01 "
+                         "tháng 9/2026 tăng*." if _vi else
+                         "Which line should I analyse? Name the line code, e.g. *why did defects rise on line FC01 "
+                         "in September 2026*.")
+                if _opts_l:
+                    ask_l += ("\n• " if _vi else "\n• ") + "\n• ".join("**%s**" % x for x in _opts_l)
+                logger.info("[HoiLai] hoi sau thieu line: %s", str(user_input)[:120])
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask_l)
+                return JSONResponse(content={
+                    # surrogate le trong cau (vd "line FC\ud800") lam JSONResponse vo -> 500; thay bang "?"
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "clarify", "source": "hoi_sau_line"},
+                    "decision": {"mode": "clarify", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": ask_l,
+                    "session_id": session_id,
+                })
+
         # -----------------------
         # 2️⃣ Planner / Orchestrator
         # -----------------------
@@ -1633,6 +1674,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg,
                     "planner_result": {"data": [], "count": 0}, "error": "mes_unreachable"}
+        except HoiSauVeDuongCu as e:
+            # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
+            # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
+            logger.info("[HoiSau] ve duong cu: %s", e.ly_do)
+            _vi = str(locale or "vi").lower().startswith("vi")
+            return await _tra_loi_bang_cu(e.vi if _vi else e.en)
+        except HoiSauTraLoi as e:
+            # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
+            logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
+            msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "intent": {"intent": "chat", "source": "hoi_sau"}}
         except MesAuthError as e:
             # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
             #  - Dung token RIENG cua user (MES truyen sang): MES tu choi = nguoi

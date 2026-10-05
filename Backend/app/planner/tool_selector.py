@@ -186,6 +186,10 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
         pass
     if str(args.get("detail") or "").strip().lower() in ("true", "1", "yes"):
         out["args"]["detail"] = True
+    # B11b2: chi_so chi nhan khi cong cu khai bao (hoi_sau) va dung mot trong hai gia tri
+    cs = str(args.get("chi_so") or "").strip().lower()
+    if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
+        out["args"]["chi_so"] = cs
     return out
 
 
@@ -356,12 +360,130 @@ _ABOUT_RESULT_RE = re.compile(
     r"n[eê]n\s*l[aà]m\s*g[iì]|kh[aắ]c\s*ph[uụ]c|c[aả]i\s*thi[eệ]n)",
     re.IGNORECASE)
 
+# B11b2: HOI SAU = hoi NGUYEN NHAN loi / dung may cua mot line ("vi sao loi line FC01 thang 9 tang?"). Nhan bang luat
+# (0 luot LLM) va xet TRUOC _ABOUT_RESULT_RE: "vi sao" nam trong ca hai, hoi sau can doc kho chu khong chi doc lai
+# bang vua xem. Phai co CA tu hoi nguyen nhan VA chu de loi / dung: "vi sao san luong thap" van la about_result.
+# Moi mau chi co mot luong tu, khong long nhau (cau 2000 ky tu van tuyen tinh); \s khop ca NBSP.
+_HOI_SAU_RE = re.compile(
+    r"v[iì]\s*sao|t[aạ]i\s*sao|nguy[eê]n\s*nh[aâ]n|(?<!\w)why(?!\w)|root\s*cause",
+    re.IGNORECASE)
+# "dung" khong dau chi tinh khi di voi may / line / chuyen: "dung" tron con la "dùng" / "đúng".
+# Bien chu bang \w (Unicode) chu khong [a-z]: "tăng" co "ng" dung sau "ă" -> [a-z] tuong la dau tu.
+_HOI_SAU_DUNG_RE = re.compile(
+    r"d[ừ]ng|(?<!\w)dung\s*(?:m[aá]y|line|chuy[eề]n)|downtime|loss\s*time|(?<!\w)stop",
+    re.IGNORECASE)
+# "NG" chi tinh khi viet HOA (?-i:): khong thi khop "ng" cuoi moi tu tieng Viet
+_HOI_SAU_LOI_RE = re.compile(
+    r"(?<!\w)l[oỗ]i(?!\w)|(?<!\w)defect|(?-i:(?<!\w)NG(?!\w))|ph[eế]\s*ph[aẩ]m",
+    re.IGNORECASE)
+# Ma line phai co it nhat mot chu so (FC01, CA01, 3): "line rotor a" la TEN goi -> de ten_goi_map tra ma, khong doan
+_HOI_SAU_LINE_RE = re.compile(
+    r"(?<!\w)(?:line|chuy[eề]n)\s*(?:[:#]\s*)?([a-z]{0,6}\d[a-z0-9_\-]{0,15})(?![\w\-])",
+    re.IGNORECASE)
+# Ma noi tiep sau ma line dau ("chuyen FC01 va FC02", "line FC01/FC02", "FC01, FC02"): match tung buoc tu vi tri
+# cuoi ma truoc (khong luong tu long nhau). Khong nhan ma dung truoc "/so" hay ".so" (ngay "9/2026") hoac don vi
+# thoi gian khi ma toan so ("FC01 va 3 ngay", xet o hoi_sau_plan) -> do bat nham ngay / so luong thanh line.
+_HOI_SAU_LINE_TIEP_RE = re.compile(
+    r"\s*(?:(?:v[aà]|and)(?!\w)|,|/|&|\+)\s*(?:(?:line|chuy[eề]n)\s*(?:[:#]\s*)?)?([a-z]{0,6}\d[a-z0-9_\-]{0,15})"
+    r"(?![\w\-]|[./]\d)",
+    re.IGNORECASE)
+# "3 ngay gan day" = so luong; "2 thang 9" = line 2 roi ten thang (don vi co so theo sau) -> van la ma line
+_DON_VI_TG_RE = re.compile(
+    r"\s*(?:ng[aà]y|th[aá]ng|tu[aầ]n|n[aă]m|gi[oờ]|days?|weeks?|months?|years?|hours?)(?!\w)(?!\s*\d)",
+    re.IGNORECASE)
+# Lop ky tu co '.' (ma model co the "AB1.2"), nhung dau cham cuoi cau ("model AB12.") khong thuoc ma: cat o
+# hoi_sau_plan, khong thi loc model_code = 'AB12.' ra 0 dong va bao nham "khong co nghi pham"
+_HOI_SAU_MODEL_RE = re.compile(
+    r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![\w\-.])",
+    re.IGNORECASE)
+# Chu the san xuat: "vi sao" + "loi" chua du ("tai sao bao loi vay?" la hoi ve loi cua chinh Sun -> duong cu)
+_HOI_SAU_CHU_THE_RE = re.compile(
+    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y|machine|equipment)(?!\w)",
+    re.IGNORECASE)
+HOI_SAU_CHI_SO = ("loi", "dung")
+HOI_SAU_CAU_TOI_DA = 2000
+
+
+def _ma_ok(v: Any) -> bool:
+    import unicodedata
+
+    return (isinstance(v, str) and 1 <= len(v.strip()) <= 40
+            and not any(unicodedata.category(c) in ("Cc", "Cs") for c in v))
+
+
+def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
+    """Cau hoi sau -> ke hoach tool hoi_sau (kind=data), None = khong phai hoi sau. Thieu line -> 'missing': ['line']
+    (app.py hoi lai); thieu ky de app.py hoi nhu moi cau du lieu (_needs_period_question)."""
+    import unicodedata
+
+    from .scope_filters import is_factory_code
+
+    t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
+    if not _HOI_SAU_RE.search(t):
+        return None
+    chi_so = "dung" if _HOI_SAU_DUNG_RE.search(t) else ("loi" if _HOI_SAU_LOI_RE.search(t) else None)
+    if not chi_so:
+        return None
+    ctx = ctx if isinstance(ctx, dict) else {}
+    raw_ctx_lines = ctx.get("line_codes") or []
+    ctx_lines = [str(x).strip().upper() for x in raw_ctx_lines if _ma_ok(str(x or ""))]
+    p = time_expressions.find(t)
+    # Can chu the san xuat: tu line/model/may trong cau, ky ro rang ("loi thang 9/2026"), hoac ngu canh dang loc
+    # line (ke ca ma hong -> van hoi lai line). Khong co gi -> duong cu ("tai sao bao loi vay?").
+    if not (_HOI_SAU_CHU_THE_RE.search(t) or p or raw_ctx_lines):
+        return None
+    args: Dict[str, Any] = {"chi_so": chi_so}
+    fac = ""
+    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", t.upper()):
+        if is_factory_code(tok):
+            fac = tok
+            break
+    fac = fac or str(ctx.get("factory_code") or "").strip().upper()
+    if fac and is_factory_code(fac):
+        args["factory"] = fac
+    if p:
+        args["from"], args["to"] = p["from"], p["to"]
+    elif ctx.get("last_time_from") and ctx.get("last_time_to"):
+        args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
+    found = set()
+    for m in _HOI_SAU_LINE_RE.finditer(t):
+        found.add(m.group(1).upper())
+        pos = m.end()
+        # Lay het ma liet ke sau ma dau: >= 2 ma -> hoi lai (truoc day lang le chon ma dau)
+        while True:
+            n = _HOI_SAU_LINE_TIEP_RE.match(t, pos)
+            # Ma toan so ngay truoc don vi thoi gian la so luong ("FC01 va 3 ngay"), khong phai line
+            if not n or (n.group(1).isdigit() and _DON_VI_TG_RE.match(t, n.end())):
+                break
+            found.add(n.group(1).upper())
+            pos = n.end()
+    lines = sorted(found)
+    if not lines:
+        # Ngu canh dang loc DUNG MOT line thi dung line do; >= 2 line -> hoi lai, khong chon ho
+        lines = sorted(set(ctx_lines))
+    out: Dict[str, Any] = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": args}
+    if len(lines) == 1:
+        args["line"] = lines[0]
+    else:
+        out["missing"] = ["line"]
+        if lines:
+            out["line_options"] = lines[:20]
+    models = sorted({m.rstrip(".") for m in _HOI_SAU_MODEL_RE.findall(t)})
+    if len(models) == 1:
+        args["model"] = models[0]
+    return out
+
 
 async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Optional[dict]:
     """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc."""
     if not ENABLED:
         return None
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
+    # B11b2: hoi sau truoc about_result ("vi sao loi ... tang" khop ca hai)
+    _hs = hoi_sau_plan(user_input, _ctx0)
+    if _hs:
+        logger.info("[Schema] hoi sau (nhan bang luat, khong goi LLM): %s %s", _hs["args"], _hs.get("missing") or "")
+        return _hs
     if _ctx0.get("last_entity") and _ABOUT_RESULT_RE.search(str(user_input or "")):
         logger.info("[Schema] cau hoi ve bang vua xem (nhan bang luat, khong goi LLM)")
         return {"kind": "about_result"}
@@ -450,6 +572,8 @@ def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -
         params["equipment"] = args["equipment"]
     if args.get("top"):
         params["limit"] = args["top"]
+    if args.get("chi_so") in HOI_SAU_CHI_SO:
+        params["chiSo"] = args["chi_so"]
     if args.get("detail"):
         params["_list_detail"] = True
         params["group_by"] = []

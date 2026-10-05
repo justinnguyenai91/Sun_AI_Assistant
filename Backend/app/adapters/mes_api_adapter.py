@@ -350,6 +350,10 @@ class ApiDataAdapter:
         if str(execution_plan.get("adapter") or "").lower() == "views":
             from .views_service import get_views_service
             return await get_views_service().execute(execution_plan)
+        # B11b2: hoi sau (vi sao loi / dung tang) chi co tren kho sun_core, khong co API MES tuong ung
+        if str(execution_plan.get("adapter") or "").lower() == "hoi_sau":
+            from .hoi_sau_service import chay as _hoi_sau
+            return await _hoi_sau(execution_plan)
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)

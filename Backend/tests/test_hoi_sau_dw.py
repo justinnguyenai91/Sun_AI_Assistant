@@ -400,7 +400,59 @@ def cases_tester():
           and kho.connects == 2 and kho.closed == 2)
 
 
+def that():
+    """B11b2: ca sun_core THAT (chi doc, sun_reader). DSN lay tu DW_READ_DSN_THAT (+ DW_READER_PASSWORD_THAT neu co);
+    khong co bien hoac khong noi duoc -> BO QUA (khong tinh la loi). DJVN1 line FC01, 7 ngay truoc ban sao."""
+    import math
+    dsn = (os.environ.get("DW_READ_DSN_THAT") or "").strip()
+    if not dsn:
+        print("BO QUA ca sun_core that: khong co bien DW_READ_DSN_THAT")
+        return
+    saved = {k: os.environ.get(k) for k in ENV}
+    os.environ["DW_READ_DSN"] = dsn
+    os.environ["DW_READ_TIMEOUT_S"] = "30"
+    pw = os.environ.get("DW_READER_PASSWORD_THAT")
+    if pw:
+        os.environ["DW_READER_PASSWORD"] = pw
+    else:
+        os.environ.pop("DW_READER_PASSWORD", None)
+    dw_reader.asyncpg.connect = REAL_CONNECT
+    dw_reader._sem = None
+    try:
+        try:
+            snap = asyncio.run(dw_reader.snapshot_date("DJVN1"))
+        except dw_reader.DwUnavailable as e:
+            print("BO QUA ca sun_core that: khong noi duoc kho (%s)" % type(e).__name__)
+            return
+        if snap is None:
+            print("BO QUA ca sun_core that: DJVN1 chua co ngay ban sao")
+            return
+        d1 = snap - dt.timedelta(days=1)
+        d0 = d1 - dt.timedelta(days=6)
+        try:
+            out = asyncio.run(dw_reader.hoi_sau("DJVN1", "loi", "FC01", None, d0, d1))
+        except dw_reader.DwUnavailable as e:
+            check("that: hoi_sau DJVN1 FC01 %s..%s khong loi (%s)" % (d0, d1, type(e).__name__), False)
+            return
+        check("that: line FC01 -> nut 50 (%s)" % out.get("line_id"), out.get("line_id") == 50)
+        check("that: co nghi pham (%d)" % len(out.get("nghi_pham") or []), bool(out.get("nghi_pham")))
+        so = []
+        for x in (out.get("nghi_pham") or []) + (out.get("nghi_pham_linh_kien") or []):
+            so += [x.get(k) for k in ("so_ky", "so_nen", "ty_le_ky", "ty_le_nen", "chenh_lech", "he_so")]
+        check("that: moi so huu han hoac None", all(v is None or (isinstance(v, (int, float)) and math.isfinite(v))
+                                                   for v in so))
+        print("ca sun_core that: ban sao %s, ky %s..%s, %d nghi pham" % (snap, d0, d1, len(out.get("nghi_pham"))))
+    finally:
+        dw_reader._sem = None
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     main()
+    that()
     print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, n))
     sys.exit(1 if fails else 0)

@@ -213,6 +213,15 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 
 Các bảng tra cứu chứng từ (lịch bảo trì, IQC, nhập hàng...) vẫn dùng khoá tiếng Việt như `Bắt đầu KH`, `Tình trạng` — các khoá này cố định, không đổi theo ngôn ngữ.
 
+**Hỏi sâu "vì sao lỗi / dừng tăng" (B11b2) — nhiều bảng trong một phản hồi.** Câu như *vì sao lỗi line FC01 tháng 9/2026 tăng?* trả **2–3 khối `table`** (`id` `t1`, `t2`, `t3`), mỗi khối có thêm hai trường:
+
+- `title` — tiêu đề bảng, hiện phía trên bảng (vd. "Nghi phạm lỗi sản phẩm", "Nghi phạm linh kiện (đơn vị vật tư, xếp riêng)", "Nghi phạm dừng máy", "Lịch làm việc / nhân lực (kỳ xét so với nền)").
+- `role` — `suspects` (bảng xếp hạng nghi phạm) hoặc `calendar_workforce` (bảng lịch / nhân lực, 2 dòng: kỳ xét và nền 28 ngày).
+
+Hỏi về lỗi → 2 bảng nghi phạm (lỗi sản phẩm, linh kiện) **khác đơn vị, hạng đánh riêng — FE không được gộp hay cộng hai bảng**; hỏi về dừng → 1 bảng. Bảng không có nghi phạm thì không gửi (Sun nói rõ trong khối `text`). Cột của bảng nghi phạm: `rank`, `suspect_type`, `code`, `score` (tỷ lệ kỳ − nền), `period_rate`, `baseline_rate`, `ratio`, `period_qty`, `baseline_qty`, `unit`, `enough_sample` (boolean), `reached_from_line` (boolean hoặc `null` = không biết), `evidence_edges`, kèm `lineCode` (và `modelCode` khi lọc model). Bảng lịch: `window`, `days`, `days_with_calendar`, `days_without_calendar`, `plan_minutes_avg`, `overtime_minutes_avg`, `shifts`, `staffed_days`, `headcount_avg`, `staffing_coverage`, `output_qty`. Số không tính được là `null` → hiện `—`.
+
+Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, câu hỏi lại nằm ở `chat_text` (có thể kèm danh sách line gợi ý). Không phân tích được từ kho (MES test, không token, kho lỗi…) → `intent.source = "hoi_sau_ve_duong_cu"`: Sun trả lời như câu hỏi thường về kết quả, đầu `chat_text` có một câu giải thích.
+
 ---
 
 ### 4.3 `chart` — biểu đồ

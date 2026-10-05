@@ -585,7 +585,8 @@ class Planner:
         try:
             # Composite adapters carry their own column contract; injecting the
             # production-shaped zero rows (totalActualQty...) corrupts their result.
-            if str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views"):
+            # B11b2: hoi_sau cung vay (dong nghi pham khong co cot thang, bu dong 0 = nghi pham gia).
+            if str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views", "hoi_sau"):
                 return response
             # Only fill for time range queries with month grouping
             group_by = execution_plan.get("group_by")
@@ -982,7 +983,9 @@ class Planner:
             return {"data": _sanitize_rows(rows), "count": len(rows)}
         # Rows from composite adapters (e.g. OEE service) are already aggregated
         # and carry their own column contract -> pass through untouched.
-        if isinstance(execution_plan, dict) and str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views"):
+        # B11b2: hoi_sau tra dong phang nhieu bang (cot section) -> khong duoc gop lai
+        if isinstance(execution_plan, dict) and str(execution_plan.get("adapter") or "").lower() in (
+                "oee", "wh", "supply", "views", "hoi_sau"):
             rows = data if isinstance(data, list) else []
             order_by = execution_plan.get("order_by")
             limit = execution_plan.get("limit")

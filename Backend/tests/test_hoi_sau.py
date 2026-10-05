@@ -163,6 +163,15 @@ def pure():
     check("run gia: tham so $n dung thu tu", fake.calls[0][1] == ["DJVN1", 7, None, KY0, KY1, D(2026, 5, 4)])
     check("run gia: khong nghi pham -> khong goi walk", len(fake.calls) == 2)
 
+    # B11b2: model chi co ban DELETED (sql_model_nut tra rong) -> walk chi tu line va PHAI ghi chu, khong im lang
+    fake.calls = []
+    out = hs.phan_tich("FAC01", "loi", 10, "T66484C", KY0, KY1, fake)
+    check("model chi DELETED: nut_dau chi line:10 (%s)" % out["walk"]["nut_dau"], out["walk"]["nut_dau"] == ["line:10"])
+    check("model chi DELETED: co ghi chu 'khong co nut dang dung'",
+          any("khong co nut dang dung" in g and "T66484C" in g for g in out["ghi_chu"]))
+    out = hs.phan_tich("FAC01", "loi", 10, None, KY0, KY1, fake)
+    check("khong loc model: khong ghi chu nut model", not any("khong co nut dang dung" in g for g in out["ghi_chu"]))
+
 
 # ----------------------------------------------------------------------------- SQL
 DDL = """

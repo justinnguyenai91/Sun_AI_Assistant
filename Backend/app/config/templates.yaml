@@ -1185,6 +1185,14 @@ templates:
     provides: [report_file]
     fixed_params: {view: reports}
     viz: table
+  # B11b2: hoi sau — nghi pham xep hang tu kho sun_core (adapter hoi_sau, khong goi API MES)
+  - id: root_cause.default
+    entity: root_cause
+    action: statistic
+    adapter: hoi_sau
+    group_by: null
+    provides: [suspect_score]
+    viz: table
   # Ton kho theo vat tu: kho / line / nha cung cap
   - id: supply.stock.default
     entity: inventory
