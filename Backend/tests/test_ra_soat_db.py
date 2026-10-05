@@ -161,7 +161,8 @@ def part_b(dsn, t):
     check("co LLM: cau down truoc, roi loi", [c["nhom"][0] for c in rep["cau"][:2]] == ["down", "loi"])
     check("payload gui LLM khong lo email / session / ten / sdt",
           all(all(b not in p for b in (A, B, "sessA", "Nguyễn Văn An", "0912345678")) for p in calls))
-    check("pham_vi null", all(c["chan_doan"]["pham_vi"] is None for c in rep["cau"][:3]))
+    check("pham_vi tu bang tinh (B56c)", all(c["chan_doan"]["pham_vi"] == rs.pham_vi_cua(c["chan_doan"]["nguyen_nhan"])
+                                             for c in rep["cau"][:3]))
 
     # Ket noi cua job la READ ONLY: lenh ghi lo tay bi Postgres tu choi
     ro = rs.mo_ket_noi(dsn)

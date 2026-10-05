@@ -24,20 +24,25 @@ thu tu chan doan:
   clarify_bo      Sun hoi lai (clarify) ma cung phien khong co cau ke trong 30 phut -> nguoi dung bo di
   ngoai_pham_vi   answer_kind 'abstain', hoac chat / du lieu cu ma noi dung la cau tu choi (response_blocks)
 LLM chi chon MA nguyen nhan trong danh sach co dinh (ma la -> khong_ro) + giai thich <= 200 ky tu, khong tra so (chu so
-bi thay) va khong quyet pham vi (pham_vi = null, B56c lam). 429 -> dung som; Groq hong tung cau -> ghi loi cau do, ket
-qua "HONG một phần".
+bi thay) va khong quyet pham vi. 429 -> dung som; Groq hong tung cau -> ghi loi cau do, ket qua "HONG một phần".
+B56c: pham_vi (tu_lam / hoi / cam) lay tu BANG TINH PHAM_VI theo ma nguyen nhan (ma la -> hoi); cau chua chan doan giu
+null ("chưa phân loại"). TU LAM -> viec nhap + ca eval tai hien, HOI -> "CẦN CHỦ SẢN PHẨM DUYỆT", CAM -> chi dem.
 
 Du lieu ca nhan: user_id / user_name / session_id KHONG BAO GIO ra khoi ham doc — thay bang "phiên #n"; email / so dien
 thoai / ten nguoi dung trong cau hoi, cau tra loi, ly do bi che TRUOC khi gui Groq va truoc khi ghi file.
 
-Ra: <out-dir>/<ngay VN cua --den>.json + .md (tmp + os.replace). Khoa O_EXCL `ra_soat.lock` trong out-dir: lan chay khac
+Ra: <out-dir>/<ngay VN cua --den>.json + .md, kem de xuat <ngay>-viec.md + <ngay>-hoi.csv (tmp + os.replace; job KHONG
+sua docs/BACKLOG.md hay tests/eval — dieu phoi chep tay). Khoa O_EXCL `ra_soat.lock` trong out-dir: lan chay khac
 dang giu -> ma 3. Ma thoat: 0 DAT, 1 HONG (doc DB loi), 2 cau hinh sai / thu muc ra khong ghi duoc, 3 dang co lan
 chay khac, 6 HONG mot phan.
 Thu muc ra_soat/ nam DUOI log-dir cua job dem: don_dep chi fullmatch ten o cap dau log-dir nen khong dong toi.
 """
 import argparse
+import csv
 import datetime as dt
 import difflib
+import hashlib
+import io
 import json
 import os
 import re
@@ -94,10 +99,18 @@ URL_USER_RX = re.compile(r"(?<=://)[^\s/?#@]{1,256}@")
 # So dien thoai VN: 0 / +84 / 84 + 8-10 chu so, cho phep cach / cham / gach giua nhom. [0-9] chu khong \d (chu so
 # Unicode — da NFKC truoc nen chu so toan goc thanh ASCII). Thua con hon sot: ma lenh bat dau bang 0 dai 9-11 so cung
 # bi che — chap nhan.
-PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:[ .\-]?[0-9]){8,10}(?![\w])")
+# Giua nhom so cho \s{1,3} (xuong dong / tab / 2 dau cach): cau goc chua gop khoang trang van che duoc (tester B56c:
+# "0912\n345\n678" lot roi bi gop thanh "0912 345 678" doc duoc). Tran {1,3} giu regex khong chay bac 2.
+PHONE_RX = re.compile(r"(?<![\w])(?:\+?84|0)(?:(?:\s{1,3}|[.\-])?[0-9]){8,10}(?![\w])")
 # Dang co ngoac: (+84) 912345678, +84 (0) 912 345 678, (0912) 345 678 — bat ung vien bat dau bang '+' / '(' roi kiem
 # chu so trong do (_sdt_ngoac); ung vien khong ra so dien thoai thi giu nguyen
-PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9 .\-()+]{7,24}[0-9](?![\w])")
+PHONE_NGOAC_RX = re.compile(r"(?<![\w])[+(][0-9\s.\-()+]{7,24}[0-9](?![\w])")
+# Khoa / token nguoi dung dan vao cau hoi (quyet dinh dieu phoi B56c): tien to da biet, va moi chuoi chu+so (cho
+# phep _ - .) dai >= 32 khong dau cach. Ma nghiep vu (ma may, ma lot) ngan hon 32 nen khong bi dong.
+# Bearer chi che khi theo sau la token >= 8 ky tu: "bearer tokens là gì" la cau hoi, khong phai khoa.
+KHOA_TIEN_TO_RX = re.compile(r"(?<![\w.\-])(?:gsk_|sk-|sk_|ghp_|gho_|ghu_|ghs_|github_pat_|xox[a-z]-)[\w.\-]{6,512}"
+                             r"|\bBearer\s+[\w.\-~+/]{8,512}=*", re.IGNORECASE)
+KHOA_DAI_RX = re.compile(r"(?<![\w.\-])[\w.\-]{32,}(?![\w.\-])")
 
 
 def _sdt_ngoac(m) -> str:
@@ -121,12 +134,16 @@ def che(text, ten=()) -> str:
     (so lieu, ma line) ma khong lo ai. Van ban duoc NFKC truoc khi do: ten NFD va chu so toan goc khong lot.
     Nguoi goi nen cat chuoi truoc (_che_cat): regex chay tren do dai dau vao."""
     t = unicodedata.normalize("NFKC", str(text or ""))
+    # Email / dang nhap URL truoc ten: ten trung phan truoc '@' ma che truoc thi con lai "[người dùng]@dongjin.vn"
+    t = URL_USER_RX.sub("[đăng nhập]@", t)
+    t = EMAIL_RX.sub("[email]", t)
+    # Khoa truoc ten / sdt: che ten giua khoa se cat khoa thanh manh ngan hon 32 va lot
+    t = KHOA_TIEN_TO_RX.sub("[khoá]", t)
+    t = KHOA_DAI_RX.sub("[khoá]", t)
     for s in sorted({str(x).strip() for x in ten if x}, key=len, reverse=True):
         rx = _mau_ten(s)
         if rx is not None:
             t = rx.sub("[người dùng]", t)
-    t = URL_USER_RX.sub("[đăng nhập]@", t)
-    t = EMAIL_RX.sub("[email]", t)
     t = PHONE_RX.sub("[sđt]", t)
     return PHONE_NGOAC_RX.sub(_sdt_ngoac, t)
 
@@ -137,8 +154,12 @@ def _cat(text: str, n: int) -> str:
 
 def _che_cat(text, n: int, ten=()) -> str:
     """Cat TRUOC khi che (che chay tren chuoi ngan), du 100 ky tu de email / sdt nam vat qua moc n van che tron roi
-    moi cat lan cuoi — khong de lai mau "abc@dong" do cat ngang."""
-    return _cat(che(str(text or "")[:n + 100], ten), n)
+    moi cat lan cuoi — khong de lai mau "abc@dong" do cat ngang.
+    Gop khoang trang TRUOC khi che (cung thu tu voi _mot_dong): PHONE_RX chi chiu \\s{1,3} giua nhom so, sdt ngat boi
+    >= 4 khoang trang se lot vao .json / payload Groq roi bi gop thanh doc duoc. Cua so tho rong gap 4 de chuoi nhieu
+    khoang trang van con du n + 100 ky tu sau khi gop; cat lai n + 100 giu regex chay tren chuoi ngan."""
+    gon = " ".join(str(text or "")[:4 * n + 400].split())[:n + 100]
+    return _cat(che(gon, ten), n)
 
 
 # ----------------------------------------------------------------------------- luat (ham thuan)
@@ -406,6 +427,141 @@ def groq_llm():
     return lambda payload: groq_keys.chat_sync(payload, timeout=60)
 
 
+# ----------------------------------------------------------------------------- pham vi + sinh viec (B56c)
+# BANG TINH, chu san pham duyet 03/10 (BACKLOG "B56 PHAM VI"): LLM chi chon ma nguyen nhan, pham vi do bang nay quyet.
+# Ma la / khong_ro -> "hoi": khong biet thi hoi, khong tu sinh viec va khong tu bo qua.
+PHAM_VI = {
+    "tu_dong_nghia": "tu_lam", "y_dinh_sai": "tu_lam", "hoi_lai_chua_ro": "tu_lam", "thong_diep_kho_hieu": "tu_lam",
+    "loi_ma": "tu_lam", "cham": "tu_lam", "hien_thi": "tu_lam",
+    "thieu_du_lieu": "hoi", "luat_nghiep_vu": "hoi", "khac": "hoi", KHONG_RO: "hoi",
+    "ngoai_pham_vi": "cam",
+}
+PHAM_VI_MAC_DINH = "hoi"
+CHUA_PHAN_LOAI = "chua_phan_loai"
+DE_XUAT_TOI_DA = 10  # viec / ngay (va cau hoi / ngay): chu SP doc het moi sang, khong ngop
+CAU_KHAC_MAX = 5
+
+TIEU_DE = {
+    "tu_dong_nghia": "Thêm từ đồng nghĩa / tên gọi Sun chưa hiểu",
+    "y_dinh_sai": "Sửa nhận diện ý định (chọn sai loại dữ liệu)",
+    "hoi_lai_chua_ro": "Sửa câu hỏi lại khó hiểu / thừa",
+    "thong_diep_kho_hieu": "Sửa thông điệp / ghi chú khó hiểu",
+    "loi_ma": "Sửa lỗi mã (500 / sai định dạng)",
+    "cham": "Giảm thời gian trả lời (> 15 s)",
+    "hien_thi": "Sửa hiển thị cột / đơn vị",
+}
+# Lua chon / de xuat cho cau HOI: chu tinh, khong lay tu LLM (LLM khong de xuat pham vi)
+LUA_CHON_HOI = {
+    "thieu_du_lieu": ("a) thêm nguồn dữ liệu / bảng / API MES mới (cần duyệt); b) Sun nói rõ là chưa có dữ liệu cho "
+                      "câu này; c) chỉ ghi nhận", "b — không thêm nguồn khi chưa có nhu cầu lặp lại"),
+    "luat_nghiep_vu": ("a) chủ SP chốt luật nghiệp vụ mới rồi sinh việc; b) giữ luật hiện tại, chỉ ghi nhận",
+                       "a — nếu câu lặp lại; ghi luật vào docs/kho-du-lieu-MES.md"),
+}
+LUA_CHON_HOI_KHAC = ("a) xếp vào TỰ LÀM (sinh việc); b) chủ SP trả lời / chốt luật; c) chỉ ghi nhận",
+                     "b — chẩn đoán chưa rõ, cần người xem câu gốc")
+LY_DO_CAM = {"ngoai_pham_vi": "Ngoài phạm vi Sun (B56 PHẠM VI: CẤM — chỉ ghi nhận, không cải tiến)"}
+LY_DO_CAM_KHAC = "Thuộc nhóm CẤM theo bảng PHAM_VI — chỉ ghi nhận"
+NHA_MAY_EVAL = {"FAC01": "TMS", "DJVN1": "DJVN"}
+HOI_CSV_COT = ("ma_cau", "ngay", "nguon", "ma_viec", "cau_hoi", "lua_chon", "de_xuat", "trang_thai", "tra_loi",
+               "ngay_tra_loi")
+
+
+def pham_vi_cua(ma) -> str:
+    return PHAM_VI.get(ma, PHAM_VI_MAC_DINH)
+
+
+def gan_pham_vi(recs: list) -> dict:
+    """Gan chan_doan.pham_vi tu PHAM_VI. Cau chua chan doan (--khong-llm, ngoai tran toi_da, loi Groq) giu null va
+    dem la chua_phan_loai — khong doan pham vi khi khong co chan doan."""
+    dem = {"tu_lam": 0, "hoi": 0, "cam": 0, CHUA_PHAN_LOAI: 0}
+    for rec in recs:
+        cd = rec.get("chan_doan")
+        if not cd or not cd.get("nguyen_nhan"):
+            if cd:
+                cd["pham_vi"] = None
+            dem[CHUA_PHAN_LOAI] += 1
+            continue
+        cd["pham_vi"] = pham_vi_cua(cd["nguyen_nhan"])
+        dem[cd["pham_vi"]] += 1
+    return dem
+
+
+def _gom(recs: list) -> list:
+    """Gop cau cung nguyen nhan va giong >= GIONG voi cau dau cua cum (recs da xep uu tien -> cau dai dien la cau uu
+    tien nhat). Tra [(ma, [rec])] theo thu tu xuat hien."""
+    cum = []
+    for rec in recs:
+        ma = rec["chan_doan"]["nguyen_nhan"]
+        for m, ds in cum:
+            if m == ma and giong(ds[0].get("cau_hoi"), rec.get("cau_hoi")) >= GIONG:
+                ds.append(rec)
+                break
+        else:
+            cum.append((ma, [rec]))
+    # Cum nhieu cau truoc (anh huong nhieu nguoi hon); sorted on dinh giu thu tu uu tien khi bang nhau
+    return sorted(cum, key=lambda c: -len(c[1]))
+
+
+def _mot_dong(s) -> str:
+    """Duong duy nhat dua cau goc ra file. Gop khoang trang TRUOC khi che: che truoc thi sdt bi xuong dong lot roi
+    sau khi gop thanh doc duoc."""
+    return che(" ".join(str(s or "").split()))
+
+
+def _muc(ma: str, ds: list) -> dict:
+    """Mot muc de xuat tu mot cum. Chu duy nhat lay tu LLM la giai_thich (da thay chu so trong doc_tra_loi, qua che
+    lan nua); so cau / request_id / nhom lay tu du lieu."""
+    dau = ds[0]
+    return {
+        "nguyen_nhan": ma,
+        "so_cau": len(ds),
+        "nhom": [g for g in NHOM if any(g in r["nhom"] for r in ds)],
+        "request_ids": [r.get("request_id") for r in ds],
+        "cau_hoi": _mot_dong(dau.get("cau_hoi")),
+        "cau_khac": [_mot_dong(r.get("cau_hoi")) for r in ds[1:1 + CAU_KHAC_MAX]],
+        "giai_thich": SO_RX.sub("…", _mot_dong(dau["chan_doan"].get("giai_thich") or "")),
+        "nha_may": dau.get("nha_may"),
+    }
+
+
+def sinh_viec(recs: list) -> dict:
+    """{viec, hoi, cam, bo_qua_viec, bo_qua_hoi, chua_phan_loai} tu recs da gan_pham_vi. TU LAM -> viec nhap kem ca
+    eval tai hien; HOI -> cau cho chu SP; CAM -> chi dem theo nguyen nhan + ly do tinh."""
+    theo = {"tu_lam": [], "hoi": [], "cam": []}
+    chua = 0
+    for rec in recs:
+        cd = rec.get("chan_doan") or {}
+        if cd.get("pham_vi") in theo and cd.get("nguyen_nhan"):
+            theo[cd["pham_vi"]].append(rec)
+        else:
+            chua += 1
+    viec_cum, hoi_cum = _gom(theo["tu_lam"]), _gom(theo["hoi"])
+    viec = []
+    for i, (ma, ds) in enumerate(viec_cum[:DE_XUAT_TOI_DA], 1):
+        v = _muc(ma, ds)
+        v["stt"] = i
+        v["tieu_de"] = TIEU_DE.get(ma, "Sửa lỗi rà soát")
+        # request_id null (ban ghi cu): id theo bam cau da che — on dinh giua cac lan chay, khong ra "RS-None"
+        rid = ds[0].get("request_id") or "q" + hashlib.sha1(v["cau_hoi"].encode("utf-8")).hexdigest()[:10]
+        v["ca_eval"] = {"id": "RS-%s" % rid, "question": v["cau_hoi"],
+                        "factory": NHA_MAY_EVAL.get(v["nha_may"], v["nha_may"]),
+                        "nguon": {"request_id": ds[0].get("request_id"), "nguyen_nhan": ma}, "expect": {}}
+        viec.append(v)
+    hoi = []
+    for i, (ma, ds) in enumerate(hoi_cum[:DE_XUAT_TOI_DA], 1):
+        h = _muc(ma, ds)
+        h["stt"] = i
+        h["lua_chon"], h["de_xuat"] = LUA_CHON_HOI.get(ma, LUA_CHON_HOI_KHAC)
+        hoi.append(h)
+    cam = {}
+    for rec in theo["cam"]:
+        ma = rec["chan_doan"]["nguyen_nhan"]
+        c = cam.setdefault(ma, {"so_cau": 0, "ly_do": LY_DO_CAM.get(ma, LY_DO_CAM_KHAC)})
+        c["so_cau"] += 1
+    return {"viec": viec, "hoi": hoi, "cam": cam, "bo_qua_viec": max(0, len(viec_cum) - DE_XUAT_TOI_DA),
+            "bo_qua_hoi": max(0, len(hoi_cum) - DE_XUAT_TOI_DA), CHUA_PHAN_LOAI: chua}
+
+
 # ----------------------------------------------------------------------------- doc DB (READ ONLY)
 SQL = """
 SELECT rl.id, rl.created_at, rl.request_id, rl.session_id, rl.user_id, rl.user_name, rl.factory_code, rl.channel,
@@ -489,6 +645,7 @@ def _md(rep: dict) -> str:
     for g in NHOM:
         L.append("| %s (`%s`) | %d |" % (NHAN[g], g, rep["dem"][g]))
     L += ["", "Câu dính ít nhất một nhóm: %d" % rep["so_cau_dinh"], ""]
+    L += _md_pham_vi(rep)
     if rep["che_do"] != "khong_llm":
         L += ["## Chẩn đoán", ""]
         for c in rep["cau"]:
@@ -497,7 +654,7 @@ def _md(rep: dict) -> str:
                 continue
             L.append("- **%s** · %s · %s · `%s`" % (cd.get("nguyen_nhan") or "LỖI", ", ".join(c["nhom"]), c["phien"],
                                                    c["request_id"]))
-            L.append("  - Hỏi: %s" % " ".join(str(c["cau_hoi"]).split()))
+            L.append("  - Hỏi: %s" % _mot_dong(c["cau_hoi"]))
             if cd.get("loi") and not cd.get("nguyen_nhan"):
                 L.append("  - Lỗi: %s" % cd["loi"])
             elif cd.get("giai_thich"):
@@ -511,9 +668,91 @@ def _md(rep: dict) -> str:
         L.append("### %s — %d" % (NHAN[g], len(cs)))
         for c in cs[:20]:
             L.append("- %s · %s · %s · `%s`" % (c["luc"], c["phien"], c.get("answer_kind") or "—", c["request_id"]))
-            L.append("  - Hỏi: %s" % " ".join(str(c["cau_hoi"]).split()))
+            L.append("  - Hỏi: %s" % _mot_dong(c["cau_hoi"]))
         L.append("")
     return "\n".join(L) + "\n"
+
+
+def _o(s) -> str:
+    """O bang markdown trong khoi code: '|' lam vo cot, '`' dong khoi code som, xuong dong cat dong."""
+    return " ".join(str(s or "").replace("|", "/").replace("`", "'").split())
+
+
+def _viec_md(v: dict, ngay: str) -> list:
+    # request_id null (ban ghi cu) khong in "`None`": nguoi doc tuong co id that ten None
+    rid = ", ".join("`%s`" % r for r in v["request_ids"] if r) or "không có"
+    L = ["### %d. %s — `%s` · %d câu" % (v["stt"], v["tieu_de"], v["nguyen_nhan"], v["so_cau"]),
+         "- Dòng BACKLOG nháp: `| B?? | %s: \"%s\" | chờ | ca eval tái hiện đạt | eval | job ra_soat %s |`"
+         % (_o(v["tieu_de"]), _o(v["cau_hoi"]), ngay),
+         "- Câu gốc (đã che): %s" % v["cau_hoi"]]
+    L += ["- Câu cùng cụm: %s" % c for c in v["cau_khac"]]
+    L += ["- request_id: %s" % rid, "- Nhóm luật: %s" % ", ".join(v["nhom"]),
+          "- Chẩn đoán: `%s`%s" % (v["nguyen_nhan"], (" — " + v["giai_thich"]) if v["giai_thich"] else ""),
+          "- Ca eval tái hiện: %s" % _code_span(json.dumps(v["ca_eval"], ensure_ascii=False)), ""]
+    return L
+
+
+def _code_span(s: str) -> str:
+    """Code span CommonMark giu nguyen s (JSON de chep vao eval): rao dai hon chuoi backtick lien dai nhat trong s
+    thi s khong dong span som. Luon them dau cach hai dau — CommonMark bo dung mot dau cach moi ben, nen s bat dau /
+    ket thuc bang backtick khong dinh vao rao."""
+    f = "`" * (max((len(m) for m in re.findall("`+", s)), default=0) + 1)
+    return "%s %s %s" % (f, s, f)
+
+
+def _hoi_cau(h: dict, ngay: str) -> str:
+    return "Rà soát %s: %d câu, nguyên nhân `%s`. Ví dụ (đã che): \"%s\" (request_id %s).%s" % (
+        ngay, h["so_cau"], h["nguyen_nhan"], h["cau_hoi"], h["request_ids"][0],
+        (" Chẩn đoán: " + h["giai_thich"]) if h["giai_thich"] else "")
+
+
+def _md_pham_vi(rep: dict) -> list:
+    pv, dx = rep.get("pham_vi"), rep.get("de_xuat")
+    if not pv or not dx:
+        return []
+    L = ["## Phạm vi", "", "TỰ LÀM %d · HỎI %d · CẤM %d · chưa phân loại %d (chưa chẩn đoán / lỗi Groq)"
+         % (pv["tu_lam"], pv["hoi"], pv["cam"], pv[CHUA_PHAN_LOAI]), "",
+         "## TỰ LÀM — %d việc nháp" % len(dx["viec"]), ""]
+    for v in dx["viec"]:
+        L += _viec_md(v, rep["ngay"])
+    if dx["bo_qua_viec"]:
+        L += ["Còn %d cụm TỰ LÀM vượt trần %d việc / ngày — xem lại hôm sau." % (dx["bo_qua_viec"], DE_XUAT_TOI_DA), ""]
+    L += ["## HỎI", ""]
+    if dx["hoi"]:
+        # Danh sach thuong, khong khoi code: chu SP duyet tren dien thoai
+        L += ["**CẦN CHỦ SẢN PHẨM DUYỆT**", ""]
+        for h in dx["hoi"]:
+            L.append("- %s Lựa chọn: %s. Đề xuất: %s." % (_hoi_cau(h, rep["ngay"]), h["lua_chon"], h["de_xuat"]))
+        if dx["bo_qua_hoi"]:
+            L.append("- (còn %d cụm HỎI vượt trần %d / ngày)" % (dx["bo_qua_hoi"], DE_XUAT_TOI_DA))
+    else:
+        L.append("Không có câu cần hỏi.")
+    L += ["", "## CẤM — chỉ ghi nhận", ""]
+    if dx["cam"]:
+        L += ["- `%s`: %d câu — %s" % (ma, c["so_cau"], c["ly_do"]) for ma, c in sorted(dx["cam"].items())]
+    else:
+        L.append("Không có.")
+    return L + [""]
+
+
+def ghi_de_xuat(out_dir: str, rep: dict) -> tuple:
+    """<ngay>-viec.md (viec nhap TU LAM) + <ngay>-hoi.csv (cung 10 cot docs/hoi-chu-sp/cau-hoi.csv, UTF-8 BOM, LF).
+    Chi la DE XUAT: dieu phoi chep vao BACKLOG / CSV chung — job khong sua docs/ hay tests/eval."""
+    dx, ngay = rep["de_xuat"], rep["ngay"]
+    base = os.path.join(out_dir, ngay)
+    L = ["# Việc nháp từ rà soát %s" % ngay, "",
+         "TỰ LÀM %d việc (trần %d / ngày). Đề xuất — điều phối duyệt rồi mới chép vào docs/BACKLOG.md." %
+         (len(dx["viec"]), DE_XUAT_TOI_DA), ""]
+    for v in dx["viec"]:
+        L += _viec_md(v, ngay)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(HOI_CSV_COT)
+    for h in dx["hoi"]:
+        w.writerow(("", ngay, "job ra_soat", "", _hoi_cau(h, ngay), h["lua_chon"], h["de_xuat"], "mo", "", ""))
+    job_dem._write_atomic(base + "-viec.md", "\n".join(L) + "\n")
+    job_dem._write_atomic(base + "-hoi.csv", "﻿" + buf.getvalue())
+    return base + "-viec.md", base + "-hoi.csv"
 
 
 def ghi_bao_cao(out_dir: str, rep: dict) -> tuple:
@@ -605,10 +844,13 @@ def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA,
                     rep["ket_qua"] = MOT_PHAN
                     rep["ly_do"] = "%d câu lỗi Groq%s" % (st["loi_groq"],
                                                           ", dừng sớm vì 429" if st["dung_som"] else "")
+            rep["pham_vi"] = gan_pham_vi(recs)
+            rep["de_xuat"] = sinh_viec(recs)
             for r in recs:
                 r["tra_loi"] = _cat(r.get("tra_loi") or "", TRA_LOI_FILE_MAX)
             rep["cau"] = recs
             pj, pm = ghi_bao_cao(out_dir, rep)
+            ghi_de_xuat(out_dir, rep)
         except OSError as e:
             out("LOI: khong ghi duoc bao cao vao %s: %s" % (out_dir, type(e).__name__))
             return EXIT_CONFIG
