@@ -146,7 +146,7 @@ try:
           rc == 0 and "featureCode=user.create" not in out and "user.create" not in out
           and not any(x in out for x in BIMAT))
     check("4.2 liet ke van in duong, ten tham so, from/to/pk",
-          "DJVN %s [from,to,featureCode,token,key] from=2026-08-01 to=2026-08-31" % PO in out
+          "DJVN %s [from,to,featureCode,***,***] from=2026-08-01 to=2026-08-31" % PO in out
           and "factoryPks=DJVN1-13" in out and "GET can nap: 1" in out)
 
     # ===== 5. --ghi dung khi proxy_tms == proxy_djvn =====
@@ -286,9 +286,15 @@ try:
             s = dong_in(m, q)
             if any(x.lower() in s.lower() for x in BIMAT) or "٢" in s or "a=b" in s or "_x" in s or "a" * 42 in s:
                 loi.append(s)
-        # ten hop le dai dung 41 ky tu van in
-        if "a" * 41 not in dong_in(m, "%s=1" % ("a" * 41)):
-            loi.append("ten 41 ky tu bi che")
+        # vong 2: ten ngoai danh sach trang bi che du dung dang chu+so (token hex 40 ky tu khong tien to)
+        hexten = "a3f9" + "0123456789abcdef" * 2 + "beef"
+        s = dong_in(m, "from=2026-08-01&%s=1" % hexten)
+        if hexten in s or "[from,***]" not in s:
+            loi.append(s)
+        # ten Sun that su gui van in
+        s = dong_in(m, "factoryPks=DJVN1-13&lineCode=L1&page=0&size=50&grStatuses=A")
+        if "[factoryPks,lineCode,page,size,grStatuses]" not in s:
+            loi.append(s)
         return loi
 
     check("9.4 liet ke: ten tham so / gia tri from-to-pk sai dang -> '***' (%s)" % kiem_in(nap), not kiem_in(nap))
@@ -321,8 +327,90 @@ try:
     check("10.3 dot bien in nguyen ten tham so -> 9.4 do", m is not None and kiem_in(m))
     m = nap_dot_bien("gt", "(k, _gia_tri_in(k, v))", "(k, v)")
     check("10.4 dot bien in nguyen gia tri from/to/pk -> 9.4 do", m is not None and kiem_in(m))
-    m = nap_dot_bien("tiento", " and not k.lower().startswith(_TIEN_TO_BI_MAT)", "")
-    check("10.5 dot bien bo chan ten giong token (eyJ...) -> 9.4 do", m is not None and kiem_in(m))
+    # vong 2: danh sach trang ten -> dot bien quay ve doan theo dang (ban vong 1) phai lam 9.4 do
+    m = nap_dot_bien("tiento", 'return k if k in _TEN_BIET else "***"',
+                     'return k if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,40}", k) '
+                     'and not k.lower().startswith(_TIEN_TO_BI_MAT) else "***"')
+    check("10.5 dot bien ten theo dang thay danh sach trang -> 9.4 do (token hex lot)", m is not None and kiem_in(m))
+
+    # ===== 11. vong sua 2 (tester v2): ky tu la trong url, mien tru khong pk phai co from+to, #frag, che duong =====
+    def kiem_la(m):
+        loi = []
+        for c in ("‍", "‌", "⁠", "­", "‮", "‎", "�", "／", "é"):
+            for ln in ("DJVN GET /api/rest/v1/inspec%stion/search?factoryPks=DJVN1-13" % c,
+                       "DJVN GET %s?from=2026-08-01%s&to=2026-08-31" % (PO, c),
+                       "DJVN G%sET %s?%s" % (c, PO, Q46)):
+                k = m.loc([ln], snap)
+                if k["can"] or k["bo"].get("ky tu la trong url") != 1:
+                    loi.append((repr(c), k["bo"]))
+        # NBSP/BOM/U+3000 o ranh gioi truong van chap nhan
+        k = m.loc(["﻿DJVN GET　%s?%s " % (PO, Q46)], snap)
+        if len(k["can"]) != 1:
+            loi.append(("ranh gioi", k["bo"]))
+        return loi
+
+    def kiem_khoang(m):
+        loi = []
+        for q in ("", "?", "?featureCode=user.create", "?from=2026-08-01", "?to=2026-08-31",
+                  "?from=&to=2026-08-31", "?from=2026-08-01&to=", "?from=abc&to=2026-08-31",
+                  "?from=2026-08-01&to=2026-08-31&from=2020-01-01", "?From=2026-08-01&To=2026-08-31"):
+            k = m.loc(["DJVN GET " + PO + q], snap)
+            if k["can"] or k["bo"].get("pk khong hien hanh") != 1:
+                loi.append((q, k["bo"]))
+        k = m.loc([TG46], snap)
+        if [i["key"] for i in k["can"]] != [mr._key("DJVN", PO, parse_qsl(Q46), "GET", b"")]:
+            loi.append(("TG46", k["bo"]))
+        return loi
+
+    def kiem_frag(m):
+        k = m.loc(["DJVN GET %s?%s#x" % (PO, Q46), "DJVN GET %s#x?%s" % (PO, Q46)], snap)
+        return [] if not k["can"] and k["bo"].get("url co #") == 2 else [k["bo"]]
+
+    TOK = "a3f90123456789abcdef0123456789abcdefbeef"
+
+    def kiem_duong(m):
+        loi = []
+        s = m.tom_tat({"factory": "DJVN", "path": "/api/rest/v1/%s/search" % TOK, "query": "factoryPks=DJVN1-13"})
+        if TOK in s or "/api/rest/v1/***/search" not in s:
+            loi.append(s)
+        for d in ("eyJhbGci", "gsk_abc", "Bearer"):
+            s = m.tom_tat({"factory": "DJVN", "path": "/api/rest/v1/" + d, "query": ""})
+            if d in s:
+                loi.append(s)
+        s = m.tom_tat({"factory": "DJVN", "path": "/api/rest/v1/supplier-stock-report/123", "query": ""})
+        if s != "DJVN /api/rest/v1/supplier-stock-report/123 []":
+            loi.append(s)
+        _, out = chay(m.ghi, [{"factory": "DJVN", "path": "/api/rest/v1/" + TOK, "query": ""}],
+                      {"TMS": "http://t", "DJVN": "http://d"}, 5, "x", get=lambda url, **k: Resp(500))
+        if TOK in out or "CANH BAO" not in out:
+            loi.append(out)
+        return loi
+
+    check("11.1 Cf/U+FFFD/toan khoang/e-sac giua duong-query-method -> 'ky tu la trong url' (%s)" % kiem_la(nap),
+          not kiem_la(nap))
+    lg = os.path.join(TMP, "hong.log")
+    with open(lg, "wb") as f:
+        f.write(("DJVN GET /api/rest/v1/inspec").encode() + b"\xff\xfe" + b"tion/search?factoryPks=DJVN1-13\n")
+    k = nap.loc(nap.doc_log([lg]), snap)
+    check("11.1b byte UTF-8 hong (doc_log replace -> U+FFFD) -> bo (%s)" % k["bo"],
+          not k["can"] and k["bo"].get("ky tu la trong url") == 1)
+    check("11.2 productionOrder khong pk thieu/sai from-to -> bo, TG46 van dung khoa (%s)" % kiem_khoang(nap),
+          not kiem_khoang(nap))
+    check("11.3 url co #frag -> 'url co #' (%s)" % kiem_frag(nap), not kiem_frag(nap))
+    check("11.4 tom_tat / ghi che doan duong giong token (%s)" % kiem_duong(nap), not kiem_duong(nap))
+
+    m = nap_dot_bien("ascii", "if not (_URL_ASCII.fullmatch(method) and _URL_ASCII.fullmatch(path + query)):",
+                     "if False:")
+    check("11.5 dot bien bo kiem ASCII -> 11.1 do", m is not None and kiem_la(m))
+    m = nap_dot_bien("khoang", "and _co_khoang_ngay(params))", "and True)")
+    check("11.6 dot bien mien tru khong bat from/to -> 11.2 do", m is not None and kiem_khoang(m))
+    m = nap_dot_bien("tungay", "if len(vals) != 1 or not _NGAY.fullmatch(vals[0]):", "if not vals:")
+    check("11.6b dot bien chi can co from/to (khong kiem dang, cho trung) -> 11.2 do",
+          m is not None and kiem_khoang(m))
+    m = nap_dot_bien("frag", 'if "#" in path or "#" in query:', "if False:")
+    check("11.7 dot bien bo chan # -> 11.3 do", m is not None and kiem_frag(m))
+    m = nap_dot_bien("duong", '_duong_in(it["path"]), ten, gia_tri', 'it["path"], ten, gia_tri')
+    check("11.8 dot bien tom_tat in nguyen duong -> 11.4 do", m is not None and kiem_duong(m))
 finally:
     for s in srvs:
         s.shutdown()

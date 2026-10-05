@@ -12,7 +12,8 @@ Chi giu:
   - GET duoi /api/ (POST khong co body trong missing.log -> khong tai tao duoc khoa, bao rieng; chi thu duoc khi
     Sun goi lai o lan phat lai/ghi sau).
   - factoryPks la pk HIEN HANH (FAC01-6 / DJVN1-13); DJVN1-6 la cua anh cu, Sun khong con gui.
-    GET khong pk chi qua neu duong thuoc KHONG_PK_DUOC (productionOrder/search, B53a6).
+    GET khong pk chi qua neu duong thuoc KHONG_PK_DUOC (productionOrder/search, B53a6) VA co du from+to ngay.
+  - url chi gom ASCII in duoc (0x21-0x7e), khong co #fragment.
   - dong co ky tu dieu khien (NUL...) bi bo.
   - duong dan qua duoc duong_an_toan / trong_api cua proxy (khong "..", ";", ky tu ma hoa).
   - chua co ban ghi khop _key trong thu muc snapshots.
@@ -43,9 +44,20 @@ PROXY_MAC_DINH = {"TMS": "http://172.17.0.1:8093", "DJVN": "http://172.17.0.1:80
 KHONG_PK_DUOC = {"/api/rest/v1/productionOrder/search"}
 # Tham so in ra khi liet ke: chi khoang ngay + pk. Gia tri khac (featureCode, ma nguoi dung...) khong in.
 _IN_GIA_TRI = ("from", "to", "factoryPk", "factoryPks")
-# Dang duoc in khi liet ke (B53a6 tester): ngoai cac dang nay in "***". Dung [0-9] thay \d de khong khop so Unicode.
-_TEN_DUOC_IN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,40}")
+# Ten tham so in duoc khi liet ke (B53a6 tester v2): danh sach TRANG cac ten Sun that su gui (rut tu missing.log
+# + mes_api_adapter). Doan theo dang (chu+so) khong du: token hex 40 ky tu khong co tien to eyJ/gsk_ van lot.
+_TEN_BIET = frozenset((
+    "factoryPk", "factoryPks", "factoryCode", "from", "to", "page", "size", "pageNumber", "pageSize",
+    "featureCode", "lineCode", "modelCode", "processCode", "displayType", "finalYn", "grStatuses",
+    "approvalStatuses", "month", "reflect", "searchType", "skipMap", "state", "status", "poType", "poCodes",
+))
+# Doan duong in duoc: ten endpoint ngan (dai nhat that su la "supplier-stock-report", 21) hoac id so.
+# Doan khac (co the la token chep nham vao duong) in "***". Dung [0-9] thay \d de khong khop so Unicode.
+_DOAN_IN = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,29}|[0-9]{1,12}")
 _TIEN_TO_BI_MAT = ("eyj", "gsk_", "bearer")
+# Request line Sun gui qua httpx luon la ASCII in duoc (khong ASCII da ma hoa %XX) -> url ngoai \x21-\x7e la
+# log hong (U+FFFD tu byte UTF-8 hong, Cf vo hinh ZWJ/RLO..., chu toan khoang) -> khong gui toi MES that.
+_URL_ASCII = re.compile(r"[\x21-\x7e]+")
 _NGAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+)?")
 _PK = re.compile(r"[A-Z0-9]+-[0-9]+")
 # NBSP / BOM / zero-width hay dinh khi chep log qua clipboard -> coi nhu khoang trang
@@ -77,6 +89,14 @@ def _co_ban_ghi(snap_dir: str, factory: str, key: str) -> bool:
     return os.path.exists(os.path.join(snap_dir, factory, key + ".json.gz"))
 
 
+def _co_khoang_ngay(params) -> bool:
+    for ten in ("from", "to"):
+        vals = [v for k, v in params if k == ten]
+        if len(vals) != 1 or not _NGAY.fullmatch(vals[0]):
+            return False
+    return True
+
+
 def loc(lines, snap_dir: str) -> dict:
     """Phan loai cac dong missing.log. Tra dict: can (list GET can nap, da khu trung), post, da_co, bo (ly do)."""
     out = {"can": [], "post": [], "da_co": 0, "bo": {}}
@@ -98,6 +118,15 @@ def loc(lines, snap_dir: str) -> dict:
             bo("dong rong / sai dang")
             continue
         factory, method, path, query = p
+        # Kiem SAU phan_tich: NBSP/BOM/U+3000 o ranh gioi truong da thanh dau cach va bi tach ra (T2.3 van dat);
+        # con lai trong method/url la ky tu nam GIUA truong.
+        if not (_URL_ASCII.fullmatch(method) and _URL_ASCII.fullmatch(path + query)):
+            bo("ky tu la trong url")
+            continue
+        # httpx bo "#frag" khi gui -> ban ghi luu khoa khac khoa tinh o day, dong se "can" mai. Sun khong gui '#'.
+        if "#" in path or "#" in query:
+            bo("url co #")
+            continue
         if not path.startswith("/api/"):
             bo("ngoai /api/")
             continue
@@ -112,7 +141,9 @@ def loc(lines, snap_dir: str) -> dict:
         # productionOrder dung factoryPk (so it), cac endpoint khac factoryPks -> xet ca hai
         pks = [v for k, v in params if k in ("factoryPks", "factoryPk")]
         # POST search-v2 cua TMS khong mang pk -> van bao (rieng); co pk thi phai la pk hien hanh
-        khong_pk_xau = not pks and method == "GET" and duong not in KHONG_PK_DUOC
+        # Mien tru khong pk chi khi co DU from va to dung dang ngay (moi ten dung 1 lan): thieu mot trong hai
+        # thi MES tra ca bang productionOrder cua nha may -> trai "MES chi goi nhanh/hep" (B53a6 tester v2).
+        khong_pk_xau = not pks and method == "GET" and not (duong in KHONG_PK_DUOC and _co_khoang_ngay(params))
         if khong_pk_xau or any(v != PK_HIEN_HANH[factory] for v in pks):
             bo("pk khong hien hanh")
             continue
@@ -133,11 +164,14 @@ def loc(lines, snap_dir: str) -> dict:
 
 
 def _ten_in(k: str) -> str:
-    # Ten tham so cung co the la token ("?from=...&eyJhbGci..." khi chep log hong) -> chi in ten dang dinh danh
-    # ngan, va khong in ten trong giong token du khop dang (eyJ... van la chu+so).
-    if _TEN_DUOC_IN.fullmatch(k) and not k.lower().startswith(_TIEN_TO_BI_MAT):
-        return k
-    return "***"
+    # Ten tham so cung co the la token ("?from=...&eyJhbGci..." khi chep log hong) -> chi in ten Sun that su gui.
+    return k if k in _TEN_BIET else "***"
+
+
+def _duong_in(path: str) -> str:
+    # Duong cung co the mang token (/api/rest/v1/<token>?...) -> che tung doan la, giu khung de con doc duoc.
+    return "/".join(d if not d or (_DOAN_IN.fullmatch(d) and not d.lower().startswith(_TIEN_TO_BI_MAT))
+                    else "***" for d in path.split("/"))
 
 
 def _gia_tri_in(k: str, v: str) -> str:
@@ -152,7 +186,7 @@ def tom_tat(it: dict) -> str:
     params = parse_qsl(it["query"], keep_blank_values=True)
     ten = ",".join(_ten_in(k) for k, _ in params)
     gia_tri = " ".join("%s=%s" % (k, _gia_tri_in(k, v)) for k, v in params if k in _IN_GIA_TRI)
-    return ("%s %s [%s] %s" % (it["factory"], it["path"], ten, gia_tri)).rstrip()
+    return ("%s %s [%s] %s" % (it["factory"], _duong_in(it["path"]), ten, gia_tri)).rstrip()
 
 
 def doc_log(paths) -> list:
@@ -195,10 +229,10 @@ def ghi(items: list, proxy: dict, tran: int, auth: str, get=None) -> dict:
             st = "loi %s" % e.__class__.__name__
         if st == 200:
             kq["ghi"] += 1
-            print("  ghi  %s %s (200)" % (it["factory"], it["path"]))
+            print("  ghi  %s %s (200)" % (it["factory"], _duong_in(it["path"])))
         else:
             kq["canh_bao"] += 1
-            print("  CANH BAO %s %s -> %s, khong luu" % (it["factory"], it["path"], st))
+            print("  CANH BAO %s %s -> %s, khong luu" % (it["factory"], _duong_in(it["path"]), st))
     return kq
 
 
