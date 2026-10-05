@@ -372,6 +372,9 @@ UNIT = [
      "docker"),
     # <1 s, Python thuan (run gia; khong DB / Groq / MES)
     ("Hỏi sâu — kiểm thử độc lập, phá đầu vào/cắt walk (B11a)", ["tests/test_hoi_sau_pha.py"], ""),
+    # ~8 s, Python thuan (asyncpg.connect gia, ca qua gio / huy co ngu that; khong DB / Groq / MES)
+    ("Hỏi sâu — đọc kho: cầu nối thread, chặn SQL lạ, line 0/2 nút, quá giờ/huỷ trả lượt (B11b1)",
+     ["tests/test_hoi_sau_dw.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
