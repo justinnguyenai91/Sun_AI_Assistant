@@ -371,6 +371,100 @@ try:
     finally:
         exp.compute, exp.names = _c, _n
 
+    # ------------------------------------------------ V2 (tester vong 2, sau e894829)
+    srv, P = fresh_proxy(cap=1000)
+
+    def _qua(line, extra=b""):
+        SEEN.clear()
+        d0 = mr._DA_GHI["n"]
+        st = raw(P, line, extra)
+        return st, seen_paths(), mr._DA_GHI["n"] - d0
+
+    st, sp, dn = _qua("GET /api//..//x HTTP/1.1")
+    check("V1 /api//..//x -> 599, upstream 0, khong tru tran", st == 599 and sp == [] and dn == 0)
+    st, sp, dn = _qua("GET /api/x/. HTTP/1.1")
+    check("V2 /api/x/. (dau cham cuoi) -> 599", st == 599 and sp == [] and dn == 0)
+    st, sp, dn = _qua("GET /api/%252e%252e/pools HTTP/1.1")
+    check("V3 %%252e (ma hoa kep) -> neu chuyen tiep thi gui NGUYEN %%252e, khong giai 2 lan (%s %s)" % (st, sp),
+          st == 599 or sp == ["/api/%252e%252e/pools"])
+    st, sp, dn = _qua("GET /api/x%00/y HTTP/1.1")
+    check("V4 %%00 -> proxy khong chet, khong rut gon ra ngoai /api/ (%s %s)" % (st, sp),
+          st in (200, 599) and all(p.startswith("/api/") for p in sp))
+    st, sp, dn = _qua("GET /api/\xef\xbc\x8e\xef\xbc\x8e/pools HTTP/1.1")
+    check("V5 dau cham fullwidth (byte tho) -> khong thanh /pools (%s %s)" % (st, sp),
+          all(p.startswith("/api/") for p in sp))
+    st, sp, dn = _qua("GET /api/%EF%BC%8E%EF%BC%8E/pools HTTP/1.1")
+    check("V6 dau cham fullwidth (%%EF%%BC%%8E) -> giu nguyen trong /api/ (%s)" % sp,
+          st == 599 or sp == ["/api/%EF%BC%8E%EF%BC%8E/pools"])
+    st, sp, dn = _qua("GET /api/" + "a" * 20000 + " HTTP/1.1")
+    check("V7 duong 20000 ky tu -> khong crash (%s)" % st, st in (200, 414, 599))
+    for m in ("HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"):
+        st, sp, dn = _qua("%s /api/rest/v1/x HTTP/1.1" % m)
+        check("V8 %s qua proxy -> 501, upstream 0, khong tru tran (%s)" % (m, st), st == 501 and sp == [] and dn == 0)
+    # Tomcat/Spring coi "..;" la ".." (path parameter) -> /api/..;/pools = /pools phia upstream Java
+    st, sp, dn = _qua("GET /api/..;/pools HTTP/1.1")
+    check("V9 /api/..;/pools (dot-segment kieu Tomcat) -> 599, upstream 0 (%s %s)" % (st, sp),
+          st == 599 and sp == [] and dn == 0)
+    st, sp, dn = _qua("GET /api/rest/v1/a/..;jsessionid=1/x HTTP/1.1")
+    check("V9b ..;jsessionid=1 -> 599 (%s %s)" % (st, sp), st == 599 and sp == [])
+    st, sp, dn = _qua("GET /api/a//b HTTP/1.1")
+    check("V10 /api/a//b -> gui dung duong da kiem (%s)" % sp, st == 200 and sp == ["/api/a//b"])
+    st, sp, dn = _qua("POST /api/rest/v1/production/save HTTP/1.1", b"Content-Length: 0\r\n")
+    check("V11 POST production/save (ngoai danh sach POST doc) -> 599, upstream 0, khong tru tran (%s %s)"
+          % (st, sp), st == 599 and sp == [] and dn == 0)
+    st, sp, dn = _qua("POST /api/rest/v1/process-defect/search-v2 HTTP/1.1", b"Content-Length: 0\r\n")
+    check("V11b POST process-defect/search-v2 (trong danh sach) -> di qua (%s %s)" % (st, sp),
+          st == 200 and sp == ["/api/rest/v1/process-defect/search-v2"] and dn == 1)
+    st, sp, dn = _qua("POST /api/rest/v1/process-defect/search-v2/../save HTTP/1.1", b"Content-Length: 0\r\n")
+    check("V11c POST danh sach + ../ -> van 599", st == 599 and sp == [] and dn == 0)
+    check("V11d danh sach POST doc la hang so co process-defect/search-v2",
+          mr.post_duoc_phep("/api/rest/v1/process-defect/search-v2") and not mr.post_duoc_phep("/api/rest/v1/x"))
+    st0 = raw(P, "GET /api/rest/v1/ok HTTP/1.1")
+    check("V12 sau cac ca tren proxy van song", st0 == 200)
+    srv.shutdown()
+    srv.server_close()
+
+    # V13 che do phat lai: duong xau -> 599, khong ghi missing.log
+    rp = mr.serve(0, "TMS", UP, "replay", bind="127.0.0.1")
+    miss = os.path.join(TMP, "missing.log")
+    m0 = os.path.getsize(miss) if os.path.exists(miss) else 0
+    SEEN.clear()
+    st = raw(rp.server_address[1], "GET /api/%2e%2e/pools HTTP/1.1")
+    check("V13 phat lai + %%2e%%2e -> 599, upstream 0, missing.log khong them",
+          st == 599 and SEEN == [] and (os.path.getsize(miss) if os.path.exists(miss) else 0) == m0)
+    rp.shutdown()
+    rp.server_close()
+
+    # V14 tran / bind bien
+    check("V14 _doc_tran ' 30 '->30, '1e3'->20, '30.5'->20, '0x10'->20",
+          [mr._doc_tran(v) for v in (" 30 ", "1e3", "30.5", "0x10")] == [30, 20, 20, 20])
+    check("V14b upstream 172.17.0.1.evil -> 127.0.0.1", mr.bind_mac_dinh("http://172.17.0.1.evil:1") == "127.0.0.1")
+    os.environ["SUN_PROXY_BIND"] = ""
+    check("V14c SUN_PROXY_BIND rong -> mac dinh 127.0.0.1", mr.bind_mac_dinh(UP) == "127.0.0.1")
+    os.environ.pop("SUN_PROXY_BIND", None)
+
+    # V15 H11.2 chi_ra_top {kind: line} khong co fn
+    try:
+        def _rl(rows, text):
+            return {"decision": {"entity": "defect", "filters": {}, "group_by": ["line"]},
+                    "planner_result": {"data": rows}, "blocks": [], "chat_text": text}
+        exp.names = lambda f, k: {}
+        e = run_eval.Checker({"factory": "TMS"}, _rl([{"line": "CA01"}], "CA01 nhieu nhat")).chi_ra_top({"kind": "line"})
+        check("V15 khong fn + khong co ten line -> SAI ro rang, khong crash (%s)" % e, e != [])
+        exp.names = lambda f, k: {"CA01": "CASE ASS'Y - A", "MO01": "MOTOR ASS'Y - A", "RA01": "ROTOR ASS'Y - A"}
+        e = run_eval.Checker({"factory": "TMS"}, _rl([], "")).chi_ra_top({"kind": "line"})
+        check("V15b khong fn + tra loi rong -> SAI (%s)" % e, e != [])
+        e = run_eval.Checker({"factory": "TMS"}, _rl([], "CA01, MO01, RA01")).chi_ra_top({"kind": "line"})
+        check("V15c khong fn + liet ke 3 line -> SAI (%s)" % e, e != [])
+        e = run_eval.Checker({"factory": "TMS"}, _rl([{"line": "MO01"}], "MO01 nhieu nhat")).chi_ra_top({"kind": "line"})
+        check("V15d khong fn + chi ra mot line -> SAI kem '[chua co dap an]' (%s)" % e,
+              len(e) == 1 and e[0].startswith("[chua co dap an]") and "MO01" in e[0])
+        e = run_eval.Checker({"factory": "TMS"}, _rl([], "CA01, MO01, RA01")).chi_ra_top({"kind": "line"})
+        check("V15e khong fn + loi khac -> van co ghi chu '[chua co dap an]' dau danh sach",
+              len(e) == 2 and e[0].startswith("[chua co dap an]"))
+    finally:
+        exp.compute, exp.names = _c, _n
+
     # Q requirements
     req = open(os.path.join(BACKEND, "requirements.txt"), encoding="utf-8").read().lower()
     dev = open(os.path.join(BACKEND, "requirements-dev.txt"), encoding="utf-8").read().lower()

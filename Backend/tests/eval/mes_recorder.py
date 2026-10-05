@@ -139,9 +139,25 @@ def duong_an_toan(path: str):
     if "\\" in path or any(m in thap for m in ("%2e", "%2f", "%5c")):
         return None
     giai = unquote(path)
+    # Tomcat/Spring doc "..;x" la ".." (tham so path) -> /api/..;/pools ra ngoai /api/.
+    # Endpoint MES khong dung ";" -> chan han thay vi tach tham so roi doan.
+    if ";" in giai:
+        return None
     if any(d in (".", "..") for d in giai.split("/")):
         return None
     return path
+
+
+# POST duy nhat Sun goi toi MES: tra loi chat luong (templates.yaml quality.process_defect.*,
+# method POST). Moi POST khac co the la ghi (vd production/save) -> proxy ghi khong duoc
+# chuyen sang MES that. Sun them POST doc moi thi phai them vao day (va README).
+POST_DOC_DUOC_PHEP = frozenset({
+    "/api/rest/v1/process-defect/search-v2",
+})
+
+
+def post_duoc_phep(path: str) -> bool:
+    return path in POST_DOC_DUOC_PHEP
 
 
 def trong_api(path: str) -> bool:
@@ -177,6 +193,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"error": "proxy chan: duong dan co doan . / .. hoac ky tu ma hoa"}).encode())
+            return
+        if method == "POST" and not post_duoc_phep(duong):
+            # Cung muc chan voi duong xau: khong goi upstream, khong tru tran, khong ghi.
+            print("  CHAN %s POST %s (ngoai danh sach POST doc)" % (self.factory, duong))
+            self.send_response(599)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "proxy chan: POST ngoai danh sach POST doc"}).encode())
             return
         key = _key(self.factory, duong, params, method, body_in)
         rec = _load(self.factory, key)

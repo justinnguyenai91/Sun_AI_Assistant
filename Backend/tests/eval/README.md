@@ -29,7 +29,10 @@ python record_and_eval.py --cases cases_b.yaml     # lop B luon chay o che do gh
 # host-gateway), con lai 127.0.0.1; 0.0.0.0 chi khi dat tay SUN_PROXY_BIND. Replay tren 113 (MES khong voi toi
 # hoac upstream 127.0.0.1) can SUN_PROXY_BIND=172.17.0.1 de container toi duoc proxy.
 # Proxy ghi chi chuyen tiep duong /api/; duong co doan . / .. hoac %2e %2f %5c \ bi chan (599, khong goi MES,
-# khong tru tran, khong ghi ban ghi). paramiko: requirements-dev.txt.
+# khong tru tran, khong ghi ban ghi); duong co ";" (Tomcat doc "..;" la "..") cung bi chan nhu vay.
+# POST chi cho qua cac duong trong POST_DOC_DUOC_PHEP (mes_recorder.py) — hien chi
+# /api/rest/v1/process-defect/search-v2; POST khac (vd production/save) -> 599 nhu tren.
+# Sun them POST doc moi thi them vao hang so do. paramiko: requirements-dev.txt.
 ```
 
 ### Lop H — hoi thoai nhieu luot
@@ -51,7 +54,8 @@ python run_eval.py --cases cases_hoithoai.yaml --only H03                  # mot
 - "Thieu ban ghi" chi tinh dong `/api/...` ghi them vao `missing.log` trong luc luot chay (bo may quet goi cong
   proxy), tach **chan** (luot sai + co thieu) voi **phu** (luot van dat, vd OEE ghep them bi 599).
 - Luot "line / may nao ...nhat?": `chi_ra_top` (dap an tinh tu snapshot, nhan ma HOAC ten tu `expected.names`,
-  SAI khi liet ke qua `max_others` doi tuong khac). `numbers` voi `top: 1` cung kiem nhu vay. `numbers` cong
+  SAI khi liet ke qua `max_others` doi tuong khac). Khong co `fn` (vd H11.2, H12.2) -> luon SAI, loi dau la
+  `[chua co dap an] ...` (khong biet Sun chi dung hay chi bat ky; khong cong vao diem dat). `numbers` voi `top: 1` cung kiem nhu vay. `numbers` cong
   cac dong trung khoa (bang may x thang). `so_trong_tra_loi`: so dap an phai co trong loi van hoac bang.
 - Bao cao json luu `raw` (phan hoi Sun) tung luot -> `--rescore reports/eval_<ngay_gio>.json` cham lai offline
   khi sua bo cham, khong goi Sun / Groq.

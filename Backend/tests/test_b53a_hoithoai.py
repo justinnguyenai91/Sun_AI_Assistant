@@ -415,7 +415,9 @@ _hit = run_eval.Checker({"factory": "FC"}, resp(text="CASE ASS’Y – A"))._men
 check("'CASE ASS’Y – A' (dau nhay cong, gach dai) nhan la ten CA01", _hit("CA01") and not _hit("PR01"))
 _hit = run_eval.Checker({"factory": "FC"}, resp(text="PRESS-Line AB"))._mentioned("FC", "line", [])[0]
 check("so theo tu: 'PRESS-Line AB' khong khop ten 'PRESS-Line A'", not _hit("PR01"))
-check("chi_ra_top khong fn: dung 1 line -> dat", _top("CASE ASS'Y - A thấp nhất", {"kind": "line"}) == [])
+_e = _top("CASE ASS'Y - A thấp nhất", {"kind": "line"})
+check("chi_ra_top khong fn: dung 1 line -> SAI '[chua co dap an]' (B53a3 vong 2, khong DAT oan)",
+      len(_e) == 1 and _e[0].startswith("[chua co dap an]") and "CA01" in _e[0])
 check("chi_ra_top khong fn: ca bang 3 line -> SAI", _top("CA01, PR01, BA00", {"kind": "line"}) != [])
 check("chi_ra_top khong fn: khong nhac line -> SAI", _top("OEE thấp", {"kind": "line"}) != [])
 
@@ -654,7 +656,9 @@ else:
     ck = run_eval.Checker(h122, resp("oee", text="BA00 · CA01 · MO01 · RA01 · SA01"))
     check("H12.2 that: liet ke 5 line -> SAI", ck.chi_ra_top(h122["expect"]["chi_ra_top"]) != [])
     ck = run_eval.Checker(h122, resp("oee", text="Line CA01 có OEE thấp nhất"))
-    check("H12.2: chi ra mot line -> dat", ck.chi_ra_top(h122["expect"]["chi_ra_top"]) == [])
+    _e = ck.chi_ra_top(h122["expect"]["chi_ra_top"])
+    check("H12.2: chi ra mot line -> SAI '[chua co dap an]' (chua co fn)",
+          len(_e) == 1 and _e[0].startswith("[chua co dap an]"))
     # H11.4 doi chieu san luong T8: bang dung dap an -> dat, lech 10% -> SAI
     h114 = hc["H11"]["turns"][3]
     pl8 = exp.prod_by_line("TMS", "2026-08-01", "2026-08-31")

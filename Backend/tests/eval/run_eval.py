@@ -224,13 +224,16 @@ class Checker:
         kind = spec.get("kind", "line")
         max_others = int(spec.get("max_others", 1))
         if not spec.get("fn"):
+            # Khong co dap an thi khong biet Sun chi DUNG hay chi BAT KY -> khong bao gio cho DAT (tester
+            # B53a3 V15): luon SAI kem ghi chu ro de bao cao khong lan voi loi that, va khong cong vao diem dat.
+            note = "[chua co dap an] chi_ra_top khong co fn — khong cham dung sai"
             hit, cands, _ = self._mentioned(factory, kind, [])
             got = [c for c in cands if hit(c)]
             if not got:
-                return ["khong chi ra %s nao" % kind]
+                return [note, "khong chi ra %s nao" % kind]
             if len(got) > 1 + max_others:
-                return ["liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
-            return []
+                return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
+            return [note + "; Sun chi ra %s" % ", ".join(got)]
         want = {k: v for k, v in exp.compute(spec["fn"], factory, spec.get("args") or {}).items() if k != "_total"}
         if spec.get("where_positive"):
             want = {k: v for k, v in want.items() if v.get(spec["where_positive"])}
