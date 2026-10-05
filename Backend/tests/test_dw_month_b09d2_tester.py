@@ -128,11 +128,13 @@ def case_planner_more():
     check("achievement.month [month]: 1 dong 2026-08, plan 1000 actual 920, % dat 92",
           len(out) == 1 and out[0].get("month") == "2026-08" and out[0].get("totalPlanQty") == 1000.0
           and out[0].get("totalActualQty") == 920.0 and out[0].get("plan_attainment_percent") == 92.0)
-    # Diem 3 cua dieu phoi: group_by chuoi "month" (dung templates.yaml) -> dong tho ngay x line x model, khong tong
+    # Diem 3 cua dieu phoi: group_by chuoi "month" (dung templates.yaml) -> B09d2c: gop nhu ["month"], khong dong tho
     p = H.splan("prod.achievement.month", "month")
     r = H.run(p, snap="raw_tms_20261004")
     out = H.respond(p, r[0])["data"] if is_kho(r) else []
-    print("  [do] achievement.month group_by='month' kho: %d dong, cot %s" % (len(out), sorted(out[0]) if out else []))
+    check("achievement.month 'month' (chuoi): 1 dong 2026-08, plan 1000 actual 920, %% dat 92 %r" % (out,),
+          len(out) == 1 and out[0].get("month") == "2026-08" and out[0].get("totalPlanQty") == 1000.0
+          and out[0].get("totalActualQty") == 920.0 and out[0].get("plan_attainment_percent") == 92.0)
     # order_by tact tren duong kho: ket qua sap theo None (vo nghia) -> ghi nhan
     p = H.splan("prod.stat.line", "line")
     p["order_by"] = {"field": "avgTactTime", "direction": "desc"}
