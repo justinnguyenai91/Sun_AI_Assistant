@@ -38,6 +38,16 @@ _LABELS_VI = {
     "factoryCode": "Nhà máy",
     "plan_attainment_percent": "Tỷ lệ đạt %", "yield_percent": "Chất lượng %",
     "actualQty": "Thực tế", "planQty": "Kế hoạch", "defectQty": "Lỗi",
+    # B11b2: hoi sau (nghi pham xep hang + lich / nhan luc)
+    "rank": "Hạng", "suspect_type": "Loại", "code": "Mã", "score": "Điểm (tỷ lệ kỳ − nền)",
+    "period_rate": "Tỷ lệ kỳ xét", "baseline_rate": "Tỷ lệ nền", "ratio": "Hệ số (kỳ / nền)",
+    "period_qty": "Số kỳ xét", "baseline_qty": "Số nền", "unit": "Đơn vị", "enough_sample": "Đủ mẫu",
+    "reached_from_line": "Nối tới line (đồ thị)", "evidence_edges": "Số cạnh bằng chứng",
+    "window": "Cửa sổ", "days": "Số ngày", "days_with_calendar": "Ngày có lịch",
+    "days_without_calendar": "Ngày không lịch", "plan_minutes_avg": "Phút KH TB / ngày có lịch",
+    "overtime_minutes_avg": "Tăng ca TB (phút) / ngày có lịch", "shifts": "Ca",
+    "staffed_days": "Ngày có người trực", "headcount_avg": "Người trực TB / ngày có trực",
+    "staffing_coverage": "Độ phủ người trực (0–1)", "output_qty": "Sản lượng",
 }
 
 # Nhan tieng Anh (nguoi hoi bang tieng Anh / Han). Thieu thi dung chinh khoa.
@@ -58,6 +68,15 @@ _LABELS_EN = {
     "factoryCode": "Factory",
     "plan_attainment_percent": "Achievement %", "yield_percent": "Yield %",
     "actualQty": "Actual", "planQty": "Plan", "defectQty": "Defects",
+    "rank": "Rank", "suspect_type": "Type", "code": "Code", "score": "Score (period − baseline rate)",
+    "period_rate": "Period rate", "baseline_rate": "Baseline rate", "ratio": "Ratio (period / baseline)",
+    "period_qty": "Period qty", "baseline_qty": "Baseline qty", "unit": "Unit", "enough_sample": "Enough sample",
+    "reached_from_line": "Linked to line (graph)", "evidence_edges": "Evidence edges",
+    "window": "Window", "days": "Days", "days_with_calendar": "Days with calendar",
+    "days_without_calendar": "Days without calendar", "plan_minutes_avg": "Avg planned min / calendar day",
+    "overtime_minutes_avg": "Avg overtime min / calendar day", "shifts": "Shifts",
+    "staffed_days": "Staffed days", "headcount_avg": "Avg headcount / staffed day",
+    "staffing_coverage": "Staffing coverage (0–1)", "output_qty": "Output",
 }
 
 
@@ -329,6 +348,31 @@ def _suggestions(entity: str, rows: List[dict], viz: str, locale: str) -> List[D
     return out[:4]
 
 
+# B11b2: thu tu va tieu de cac bang hoi sau (section do hoi_sau_service gan)
+ROOT_CAUSE_SECTIONS = (
+    ("nghi_pham_loi", "suspects", "Nghi phạm lỗi sản phẩm", "Product defect suspects"),
+    ("nghi_pham_linh_kien", "suspects", "Nghi phạm linh kiện (đơn vị vật tư, xếp riêng)",
+     "Part / material suspects (material units, ranked separately)"),
+    ("nghi_pham_dung", "suspects", "Nghi phạm dừng máy", "Downtime suspects"),
+    ("lich_nhan_luc", "calendar_workforce", "Lịch làm việc / nhân lực (kỳ xét so với nền)",
+     "Work calendar / workforce (period vs baseline)"),
+)
+
+
+def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
+    vi = str(locale or "vi").lower().startswith("vi")
+    out: List[Dict[str, Any]] = []
+    for sec, role, t_vi, t_en in ROOT_CAUSE_SECTIONS:
+        part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]
+        if not part:
+            continue  # bang rong: hoi_sau_service da ghi chu "khong co nghi pham", khong ve bang 0 dong
+        b = _table_block(part, "t%d" % (len(out) + 1), locale)
+        b["title"] = t_vi if vi else t_en
+        b["role"] = role
+        out.append(b)
+    return out
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None) -> List[Dict[str, Any]]:
     blocks: List[Dict[str, Any]] = []
     decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
@@ -409,7 +453,15 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
     # 6) Bang + bieu do dung chung du lieu cua bang
     entity = str(decision.get("entity") or "")
     viz = str(decision.get("viz") or "")
-    if rows:
+    if rows and entity == "root_cause":
+        # B11b2: hoi sau = nhieu bang khac cot / khac don vi trong mot danh sach dong (cot section). Moi section mot
+        # khoi table rieng — gop chung thi bang linh kien (m/kg) xep cung loi san pham (sp).
+        blocks.extend(_root_cause_tables(rows, locale))
+        if session_id:
+            blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
+                           "url": f"/export/last-result.csv?session_id={session_id}",
+                           "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+    elif rows:
         blocks.append(_table_block(rows, "t1", locale))
         spec = decision.get("chart_spec")
         if viz == "chart" and isinstance(spec, dict):

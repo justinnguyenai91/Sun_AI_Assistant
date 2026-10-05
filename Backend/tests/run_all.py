@@ -378,6 +378,9 @@ UNIT = [
     # ~8 s, Python thuan (asyncpg.connect gia, ca qua gio / huy co ngu that; khong DB / Groq / MES)
     ("Hỏi sâu — đọc kho: cầu nối thread, chặn SQL lạ, line 0/2 nút, quá giờ/huỷ trả lượt (B11b1)",
      ["tests/test_hoi_sau_dw.py"], ""),
+    # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia; khong DB / Groq / MES that)
+    ("Hỏi sâu vào chat — luật định tuyến, cổng token/DW, H7 cắt kỳ, 2 bảng nghi phạm (B11b2)",
+     ["tests/test_hoi_sau_chat.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),

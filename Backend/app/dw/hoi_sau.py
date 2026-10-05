@@ -446,6 +446,10 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
     if model_code is not None:
         for r in run(sql_model_nut(), [factory, model_code]):
             nut_dau.append(("material", int(_so(r[0]))))
+        if len(nut_dau) == 1:
+            # sql_model_nut bo DELETED: model chi con ban chet (hoac khong co) -> walk chi tu line, phai noi ra
+            ghi_chu.append("Model %s khong co nut dang dung trong do thi (chi ban DELETED hoac khong co) -> bang "
+                           "chung chi theo line." % model_code)
     # so_nut / bi_cat: None / False khi khong walk (khong nghi pham co ma)
     walk = {"nut_dau": ["%s:%d" % x for x in nut_dau], "buoc": WALK_BUOC, "tu": d0, "den": d1,
             "stop_types": list(STOP_TYPES_MAC_DINH), "gioi_han_nut": WALK_NUT_TOI_DA, "ms": None,

@@ -248,6 +248,7 @@ _TIME_BASED_ENTITIES = {
     "goods_receipt", "goods_issue", "inspection", "maintenance",
     "material_coverage", "inventory",
     "production_schedule", "inbound_delivery", "maintenance_schedule", "inspection_report",
+    "root_cause",  # B11b2: hoi sau luon theo ky (app.py hoi lai khi thieu, day chi la chan cuoi)
 }
 
 

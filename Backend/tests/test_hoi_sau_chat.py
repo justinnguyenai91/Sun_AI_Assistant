@@ -1,0 +1,627 @@
+# -*- coding: utf-8 -*-
+"""B11b2 — noi hoi sau vao chat: POST /analyze THAT qua TestClient (app.app), tool_selector THAT (ENABLED).
+
+Chi thay: groq_keys (dem luot, moi luot = loi), llm_router.route_llm (tra loi bang cu gia), intent_parser.parse,
+generate_analysis, context_manager (bo nho), mes_gateway.request (kiem token: 200 / 403), dw_reader.snapshot_date
+va dw_reader.hoi_sau (dem cau SQL kho; hoi_sau gia chay hs.phan_tich THAT tren run gia -> moi so tu phan_tich).
+Phu: dinh tuyen bang luat (0 luot LLM), line tu cau / ngu canh, hoi lai thieu line / ky, cong token / routing /
+DW tat -> about_result cu + ghi chu + 0 SQL kho, DJVN -> DJVN1, H7=a (cat / tu choi / khong cat / ban sao None),
+line khong ro [45, 50], khong lui about_result / liet ke loi, regex (2000 ky tu, NBSP, khong dau, tieng Anh,
+surrogate / NUL), so NaN / Inf -> None, bang rong bao ro, linh kien khong cong chung loi san pham.
+Chay:  python tests/test_hoi_sau_chat.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
+"""
+import asyncio
+import io
+import json
+import logging
+import math
+import os
+import sys
+import time
+from datetime import date
+from decimal import Decimal
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+PROD_TMS = "http://172.17.0.1:19083"
+PROD_DJVN = "http://172.17.0.1:19084"
+TEST_FAC = "http://113.test:9082"
+TEST_DJVN = "http://113.test:9083"
+BASES = {"TMS": PROD_TMS, "FAC01_PROD": PROD_TMS, "DJVN": PROD_DJVN, "DJVN1_PROD": PROD_DJVN,
+         "FAC01": TEST_FAC, "FAC01_TEST": TEST_FAC, "FAC01_CLOUD": TEST_FAC,
+         "DJVN1": TEST_DJVN, "DJVN1_TEST": TEST_DJVN, "DJVN1_CLOUD": TEST_DJVN}
+USER_TOK = "tokB11b2-Nguoi-Hoi-77cd"
+SVC_TOK = "tokB11b2-DichVu-0000"
+API_KEY = "khoa-thu-b11b2"
+
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true",
+    "DW_READ_ENABLED": "true", "DW_READ_DSN": "postgresql://sun_reader@sun_dw:5432/sun_core",
+    "DW_READER_PASSWORD": "Pw!b11b2#x", "MES_FACTORY_BASE_URLS": json.dumps(BASES),
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": SVC_TOK,
+    "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b11b2:x@127.0.0.1:1/khong_co",
+}
+POP = ("DW_READ_TIMEOUT_S", "MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "OEE_API_TOKEN")
+SAVED = {k: os.environ.get(k) for k in list(ENV) + list(POP)}
+os.environ.update(ENV)
+for _k in POP:
+    os.environ.pop(_k, None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app import response_blocks as rb  # noqa: E402
+from app.adapters import dw_reader, hoi_sau_service as hss, mes_gateway  # noqa: E402
+from app.adapters import supply_service as ss  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.dw import hoi_sau as hs  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# ----------------------------------------------------------------------------- gia lap
+class Mes:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.checks = []    # (url, Authorization, month)
+        self.fetches = []
+        self.status = 200
+
+    async def request(self, method, url, *, params=None, headers=None, timeout=60, retries=3, cacheable=True, **kw):
+        auth = (headers or {}).get("Authorization") or ""
+        if url.endswith(ss.TOKEN_CHECK_PATH) and (params or {}).get("size") == 1:
+            self.checks.append((url, auth, (params or {}).get("month")))
+            if self.status != 200:
+                return mes_gateway.CachedResponse(self.status, json.dumps({"error": "x"}))
+            return mes_gateway.CachedResponse(200, json.dumps(
+                {"data": [{"material": {"code": "M1", "name": "m1"}, "currentQty": 1}]}))
+        self.fetches.append((url, auth))
+        return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
+
+
+def run_gia(chi_so, mode="du"):
+    """run(sql, params) gia cho hs.phan_tich: mau + tu co dinh. mode 'rong' = khong nghi pham, 'nan' = NaN o tu."""
+    def run(sql, params):
+        if sql == hs.sql_cham_diem(chi_so):
+            rows = [("mau", None, None, True, 1000, 10, 1000), ("mau", None, None, False, 4000, 28, 4000)]
+            if mode == "rong":
+                return rows
+            if chi_so == "loi":
+                rows += [("tu", "symptom", "S1", True, 50, 5, None), ("tu", "symptom", "S1", False, 40, 4, None),
+                         ("tu", "symptom", "S2", True, 5, 1, None), ("tu", "symptom", "S2", False, 40, 4, None),
+                         # linh kien: so rat lon (met) -> neu xep chung se chiem dau bang loi san pham
+                         ("tu", "part_material", "P1", True, 900.5, 3, None),
+                         ("tu", "part_material", "P1", False, 100, 3, None)]
+                if mode == "nan":
+                    rows.append(("tu", "symptom", "SNAN", True, Decimal("NaN"), 1, None))
+            else:
+                rows += [("tu", "equipment", "E1", True, 120, 4, None), ("tu", "equipment", "E1", False, 60, 2, None),
+                         ("tu", "work_station", "W1", True, 30, 1, None)]
+            return rows
+        if sql == hs.sql_lich():
+            return [(date(2026, 9, 1), True, 480, "A,B", 30, 2, 3, 12, "A", 500)]
+        return []
+    return run
+
+
+class Kho:
+    snap = date(2026, 10, 3)
+    snap_exc = None
+    line_ids = None      # None = dung 1 nut (50); list = DwLineKhongRo(ids)
+    mode = "du"
+    hoi_exc = None
+    calls = []
+
+    @staticmethod
+    async def snapshot_date(factory):
+        Kho.calls.append(("snap", factory))
+        if Kho.snap_exc:
+            raise Kho.snap_exc
+        return Kho.snap
+
+    @staticmethod
+    async def hoi_sau(factory, chi_so, line_code, model, d0, d1):
+        Kho.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
+        if Kho.hoi_exc:
+            raise Kho.hoi_exc
+        if Kho.line_ids is not None:
+            raise dw_reader.DwLineKhongRo(factory, line_code, Kho.line_ids)
+        out = hs.phan_tich(factory, chi_so, 50, model, d0, d1, run_gia(chi_so, Kho.mode))
+        out["line_code"] = line_code
+        return out
+
+
+class Groq:
+    calls = 0
+
+    @staticmethod
+    async def chat_async(payload, timeout):
+        Groq.calls += 1
+        raise RuntimeError("b11b2: hoi sau khong duoc goi LLM chon cong cu")
+
+
+class Ctx:
+    saved = {}
+
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return dict(Ctx.saved)
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+
+async def fake_intent(query):
+    return {"intent": "statistic", "source": "b11b2"}
+
+
+async def fake_record(**kw):
+    return None
+
+
+async def fake_analysis(**kw):
+    return "nhan xet gia"
+
+
+ROUTE_CALLS = []
+
+
+def fake_route(messages, *a, **kw):
+    ROUTE_CALLS.append(messages)
+    return "TRA LOI BANG CU GIA"
+
+
+class LogCap(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines = []
+
+    def emit(self, record):
+        try:
+            self.lines.append(record.getMessage())
+        except Exception:
+            self.lines.append(str(record.msg))
+
+
+MES = Mes()
+CAP = LogCap()
+REAL = {
+    "request": mes_gateway.request, "snapshot_date": dw_reader.snapshot_date, "hoi_sau": dw_reader.hoi_sau,
+    "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
+    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+}
+
+
+def install():
+    mes_gateway.request = MES.request
+    dw_reader.snapshot_date = Kho.snapshot_date
+    dw_reader.hoi_sau = Kho.hoi_sau
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = Groq.chat_async
+    ts.ENABLED = True
+    appmod.intent_parser.parse = fake_intent
+    synthesis.generate_analysis = fake_analysis
+    appmod.context_manager = Ctx()
+    history.record_exchange = fake_record
+    llm_router.route_llm = fake_route
+    logging.getLogger().addHandler(CAP)
+    logging.getLogger().setLevel(logging.INFO)
+
+
+def restore():
+    mes_gateway.request = REAL["request"]
+    dw_reader.snapshot_date = REAL["snapshot_date"]
+    dw_reader.hoi_sau = REAL["hoi_sau"]
+    groq_keys.has_keys = REAL["has_keys"]
+    groq_keys.chat_async = REAL["chat_async"]
+    ts.ENABLED = REAL["ENABLED"]
+    appmod.intent_parser.parse = REAL["parse"]
+    synthesis.generate_analysis = REAL["analysis"]
+    appmod.context_manager = REAL["ctx"]
+    history.record_exchange = REAL["record"]
+    llm_router.route_llm = REAL["route"]
+    logging.getLogger().removeHandler(CAP)
+    for k, v in SAVED.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+client = TestClient(appmod.app, raise_server_exceptions=False)
+
+
+def reset(snap=date(2026, 10, 3), saved=None):
+    ss._token_cache.clear()
+    MES.reset()
+    Kho.snap, Kho.snap_exc, Kho.line_ids, Kho.mode, Kho.hoi_exc = snap, None, None, "du", None
+    Kho.calls = []
+    Groq.calls = 0
+    CAP.lines = []
+    ROUTE_CALLS.clear()
+    Ctx.saved = dict(saved or {})
+
+
+def ask(text, factory="TMS", tok=USER_TOK, tok_key="mesToken", snap=date(2026, 10, 3), saved=None, sid="b11b2"):
+    reset(snap, saved)
+    ctx = {"locale": "vi", "session_id": sid}
+    if factory:
+        ctx["factoryCode"] = factory
+    if tok_key and tok is not None:
+        ctx[tok_key] = tok
+    r = client.post("/analyze", json={"input": text, "context": ctx},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    return r.status_code, body
+
+
+def tables(body):
+    return [b for b in (body.get("blocks") or []) if b.get("type") == "table"]
+
+
+def suspects(body):
+    return [b for b in tables(body) if b.get("role") == "suspects"]
+
+
+def kho_sql():
+    return len(Kho.calls)
+
+
+def hoi_sau_calls():
+    return [c for c in Kho.calls if c[0] == "hoi_sau"]
+
+
+def text_of(body):
+    return str(body.get("chat_text") or "")
+
+
+def is_fallback(body):
+    return ((body.get("intent") or {}).get("source") == "hoi_sau_ve_duong_cu"
+            and "TRA LOI BANG CU GIA" in text_of(body))
+
+
+Q9 = "vì sao lỗi line FC01 tháng 9/2026 tăng?"
+
+try:
+    install()
+
+    # ------------------------------------------------------------------ 1. co line, token dat (TMS -> FAC01)
+    code, body = ask(Q9)
+    check("1 HTTP 200 (%s)" % code, code == 200)
+    check("1 0 luot LLM chon cong cu (%d)" % Groq.calls, Groq.calls == 0)
+    check("1 log hoi sau bang luat", any("hoi sau (nhan bang luat" in ln for ln in CAP.lines))
+    check("1 1 lan kiem token qua base PROD TMS, token nguoi hoi, thang 2026-09 (%s)" % MES.checks,
+          len(MES.checks) == 1 and MES.checks[0][0] == PROD_TMS + "/api/rest/v1" + ss.TOKEN_CHECK_PATH
+          and MES.checks[0][1] == "Bearer " + USER_TOK and MES.checks[0][2] == "2026-09")
+    hc = hoi_sau_calls()
+    check("1 doc kho FAC01 loi FC01 2026-09-01..30 (%s)" % hc,
+          hc == [("hoi_sau", "FAC01", "loi", "FC01", None, date(2026, 9, 1), date(2026, 9, 30))])
+    check("1 0 goi API MES khac (%s)" % MES.fetches, not MES.fetches)
+    sp = suspects(body)
+    check("1 dung 2 bang nghi pham (%s)" % [b.get("title") for b in sp], len(sp) == 2)
+    if len(sp) == 2:
+        r0, r1 = sp[0]["rows"], sp[1]["rows"]
+        check("1 bang 1 = loi san pham S1, S2 (khong co P1) (%s)" % [(r["code"], r["rank"]) for r in r0],
+              [r["code"] for r in r0] == ["S1", "S2"])
+        check("1 bang 2 = linh kien P1 rieng, hang bat dau 1", [(r["code"], r["rank"]) for r in r1] == [("P1", 1)])
+        check("1 bang linh kien co cot Don vi (vat tu)", "vật tư" in str(r1[0].get("unit")))
+        check("1 bang loi sp don vi sp", r0[0].get("unit") == "sp lỗi / sp")
+        cols1 = [c["key"] for c in sp[1]["columns"]]
+        check("1 cot unit nhan 'Đơn vị'", any(c["key"] == "unit" and c["label"] == "Đơn vị" for c in sp[1]["columns"]))
+        check("1 khong lo cot section", "section" not in cols1)
+        # so tu phan_tich: ty le ky S1 = 50/1000, nen 40/4000 -> chenh 0.04
+        check("1 diem S1 = 0.05 - 0.01 (%r)" % r0[0].get("score"), abs(r0[0]["score"] - 0.04) < 1e-12)
+        check("1 he so S1 = 5 (%r)" % r0[0].get("ratio"), abs(r0[0]["ratio"] - 5.0) < 1e-12)
+        check("1 linh kien khong cong vao loi san pham: so ky S1 = 50", r0[0]["period_qty"] == 50.0)
+    cal = [b for b in tables(body) if b.get("role") == "calendar_workforce"]
+    check("1 co khoi lich / nhan luc (2 dong ky + nen)", len(cal) == 1 and len(cal[0]["rows"]) == 2)
+    t = text_of(body)
+    check("1 ghi chu nguon 'kho bản sao 03/10 (FAC01)' + 'lệch MES' (%r)" % t[:300],
+          "Nguồn: kho bản sao 03/10 (FAC01)" in t and "lệch MES" in t)
+    check("1 khong cat ky (d1 30/09 < ban sao 03/10)", "vượt ngày bản sao" not in t)
+    check("1 log [DW] hoi sau", any("[DW] hoi sau" in ln for ln in CAP.lines))
+    check("1 khong NaN trong JSON", "NaN" not in json.dumps(body))
+
+    # ------------------------------------------------------------------ 1b. chi_so dung -> 1 bang
+    code, body = ask("tại sao dừng máy line FC01 tháng 9/2026 nhiều vậy")
+    sp = suspects(body)
+    check("1b dung: HTTP 200, 1 bang nghi pham (%s)" % [b.get("title") for b in sp], code == 200 and len(sp) == 1)
+    check("1b dung: kho goi chi_so dung", [c[2] for c in hoi_sau_calls()] == ["dung"])
+    if sp:
+        check("1b dung: E1 xep dau, don vi phut", sp[0]["rows"][0]["code"] == "E1"
+              and "phút" in sp[0]["rows"][0]["unit"])
+
+    # ------------------------------------------------------------------ 2. line tu ngu canh (dung 1 line)
+    saved = {"factory_code": "TMS", "line_codes": ["FC01"], "last_entity": "defect",
+             "last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+    code, body = ask("vì sao lỗi tăng vậy?", saved=saved)
+    hc = hoi_sau_calls()
+    check("2 line FC01 + ky tu ngu canh (%s)" % hc,
+          code == 200 and len(hc) == 1 and hc[0][3] == "FC01" and hc[0][5:] == (date(2026, 9, 1), date(2026, 9, 30)))
+    check("2 0 luot LLM", Groq.calls == 0)
+
+    # ------------------------------------------------------------------ 3. thieu line -> hoi lai
+    code, body = ask("vì sao lỗi tháng 9/2026 tăng?")
+    check("3 thieu line: hoi lai (%s)" % (body.get("intent"),),
+          code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line" and "line nào" in text_of(body))
+    check("3 thieu line: 0 SQL kho, 0 kiem token", kho_sql() == 0 and not MES.checks)
+    saved2 = dict(saved, line_codes=["FC01", "FC02"])
+    code, body = ask("vì sao lỗi tăng vậy?", saved=saved2)
+    check("3 ngu canh 2 line -> hoi lai kem danh sach", (body.get("intent") or {}).get("source") == "hoi_sau_line"
+          and "FC01" in text_of(body) and "FC02" in text_of(body) and kho_sql() == 0)
+
+    # ------------------------------------------------------------------ 4. thieu ky -> hoi lai
+    code, body = ask("vì sao lỗi line FC01 tăng?")
+    check("4 thieu ky: needs_period (%s)" % body.get("needs_period"), code == 200 and body.get("needs_period") is True)
+    check("4 thieu ky: 0 SQL kho", kho_sql() == 0)
+
+    # ------------------------------------------------------------------ 5. ve duong cu (0 SQL kho)
+    for tag, kw in (("khong token", {"tok": None}), ("token khoang trang", {"tok": "   "}),
+                    ("token hong", {"tok": "ab cd"}), ("FAC01 (MES test)", {"factory": "FAC01"}),
+                    ("DJVN1 (MES test)", {"factory": "DJVN1"})):
+        code, body = ask(Q9, **kw)
+        check("5 %s: HTTP 200 + about_result cu + ghi chu (%r)" % (tag, text_of(body)[:160]),
+              code == 200 and is_fallback(body) and "Phân tích nguyên nhân" in text_of(body))
+        check("5 %s: 0 SQL kho (%s), 0 kiem token (%s)" % (tag, Kho.calls, MES.checks),
+              kho_sql() == 0 and not MES.checks)
+    # token bi MES tu choi: kiem TRUOC khi doc kho -> 0 SQL kho
+    reset()
+    MES_STATUS = 403
+    ss._token_cache.clear()
+    Kho.calls = []
+    MES.reset()
+    MES.status = 403
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    body = r.json()
+    check("5 token bi tu choi (403): about_result cu + ghi chu (%r)" % text_of(body)[:120],
+          r.status_code == 200 and is_fallback(body) and "MES không xác nhận quyền" in text_of(body))
+    check("5 token bi tu choi: 1 lan kiem, 0 SQL kho (%s)" % Kho.calls, len(MES.checks) == 1 and kho_sql() == 0)
+    # DW tat
+    os.environ["DW_READ_ENABLED"] = "0"
+    code, body = ask(Q9)
+    os.environ["DW_READ_ENABLED"] = "true"
+    check("5 DW tat: about_result cu + ghi chu, 0 SQL kho, 0 kiem token",
+          code == 200 and is_fallback(body) and kho_sql() == 0 and not MES.checks)
+    # kho loi
+    reset()
+    code, body = (None, None)
+    Kho.snap_exc = dw_reader.DwUnavailable("qua thoi gian")
+    ss._token_cache.clear()
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    body = r.json()
+    check("5 kho loi: about_result cu + ghi chu 'Không đọc được kho' (%r)" % text_of(body)[:120],
+          r.status_code == 200 and is_fallback(body) and "Không đọc được kho" in text_of(body))
+    check("5 kho loi: khong goi hoi_sau sau khi snapshot loi", not hoi_sau_calls())
+
+    # ------------------------------------------------------------------ 6. DJVN -> DJVN1 rieng; thieu nha may
+    code, body = ask(Q9, factory="DJVN")
+    hc = hoi_sau_calls()
+    check("6 DJVN: kho doc DJVN1, kiem token qua base PROD DJVN (%s / %s)" % (hc, MES.checks),
+          code == 200 and len(hc) == 1 and hc[0][1] == "DJVN1" and ("snap", "DJVN1") in Kho.calls
+          and MES.checks and MES.checks[0][0].startswith(PROD_DJVN))
+    check("6 DJVN: ghi chu nguon DJVN1", "(DJVN1)" in text_of(body))
+    code, body = ask(Q9, factory=None)
+    check("6 thieu factoryCode: hoi nha may, khong roi ve FAC01 (%s)" % body.get("needs_factory"),
+          code == 200 and body.get("needs_factory") is True and kho_sql() == 0 and not MES.checks)
+
+    # ------------------------------------------------------------------ 7. H7=a
+    code, body = ask("vì sao lỗi line FC01 tháng 10/2026 tăng?", snap=date(2026, 10, 3))
+    hc = hoi_sau_calls()
+    t = text_of(body)
+    check("7 vat qua ban sao: cat d1 = 02/10 (%s)" % hc,
+          len(hc) == 1 and hc[0][5:] == (date(2026, 10, 1), date(2026, 10, 2)))
+    check("7 vat qua ban sao: ghi chu ky da cat (%r)" % t[:400],
+          "vượt ngày bản sao kho 03/10/2026" in t and "chỉ tính tới 02/10/2026" in t)
+    check("7 thang mo: kiem token gui thang d1 2026-10 (%s)" % MES.checks,
+          len(MES.checks) == 1 and MES.checks[0][2] == "2026-10")
+    code, body = ask("vì sao lỗi line FC01 tháng 10/2026 tăng?", snap=date(2026, 9, 15))
+    t = text_of(body)
+    check("7 ca ky sau ban sao: tu choi, neu ngay ban sao, 0 hoi_sau (%r)" % t[:200],
+          code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau" and "15/09/2026" in t
+          and "14/09/2026" in t and not hoi_sau_calls())
+    code, body = ask(Q9, snap=date(2026, 10, 1))
+    hc = hoi_sau_calls()
+    check("7 d1 = ban sao - 1: khong cat (%s)" % hc,
+          len(hc) == 1 and hc[0][6] == date(2026, 9, 30) and "vượt ngày bản sao" not in text_of(body))
+    code, body = ask(Q9, snap=None)
+    check("7 ban sao None: ve duong cu + ghi chu ro, 0 hoi_sau (%r)" % text_of(body)[:120],
+          is_fallback(body) and "ngày bản sao" in text_of(body) and not hoi_sau_calls())
+
+    # ------------------------------------------------------------------ 8. line khong ro [45, 50]
+    reset()
+    Kho.line_ids = [45, 50]
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    body = r.json()
+    check("8 line 2 nut: bao danh sach 45, 50, khong doan (%r)" % text_of(body)[:200],
+          r.status_code == 200 and "45, 50" in text_of(body) and not suspects(body))
+    reset()
+    Kho.line_ids = []
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    check("8 line 0 nut: bao khong tim thay", "Không tìm thấy line FC01" in text_of(r.json()))
+
+    # ------------------------------------------------------------------ 9. khong lui
+    sv = {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-01",
+          "last_time_to": "2026-09-30"}
+    p = asyncio.run(ts.select("vì sao thấp vậy?", sv))
+    check("9 'vi sao thap' sau bang san luong -> about_result (%s)" % p, p == {"kind": "about_result"})
+    code, body = ask("vì sao thấp vậy?", saved=sv)
+    check("9 'vi sao thap' qua /analyze: tra loi bang cu, 0 SQL kho",
+          code == 200 and "TRA LOI BANG CU GIA" in text_of(body) and kho_sql() == 0
+          and (body.get("intent") or {}).get("source") == "rewriter")
+    for q in ("liệt kê lỗi line FC01 tháng 9/2026", "top 5 lỗi tháng 9/2026 theo line", "tỷ lệ lỗi line FC01",
+              "vì sao sản lượng line FC01 thấp", "tại sao số này không đúng", "vì sao phải dùng máy mới",
+              "nếu tăng ca thì sao", "khắc phục lỗi NG lực thế nào"):
+        check("9 khong phai hoi sau: %r" % q, ts.hoi_sau_plan(q, {}) is None)
+
+    # ------------------------------------------------------------------ 10. regex
+    for q, want in (("vì\xa0sao lỗi line\xa0FC01 tháng 9/2026", ("loi", "FC01")),
+                    ("vi sao loi line FC01 thang 9/2026", ("loi", "FC01")),
+                    ("tai sao dung may chuyen CA01", ("dung", "CA01")),
+                    ("why did defects rise on line FC01 in September 2026", ("loi", "FC01")),
+                    ("why so much downtime on line FC01", ("dung", "FC01")),
+                    ("nguyên nhân NG tăng ở line 3", ("loi", "3")),
+                    ("VÌ SAO LỖI LINE FC01 TĂNG", ("loi", "FC01")),
+                    ("vì sao lỗi model 10109-CA0 line FC01 tăng", ("loi", "FC01"))):
+        p = ts.hoi_sau_plan(q, {})
+        got = (p["args"].get("chi_so"), p["args"].get("line")) if p else None
+        check("10 %r -> %s (duoc %s)" % (q, want, got), got == want)
+    p = ts.hoi_sau_plan("vì sao lỗi model 10109-CA0 line FC01 tăng", {})
+    check("10 model 10109-CA0 (%s)" % (p or {}).get("args"), p and p["args"].get("model") == "10109-CA0")
+    check("10 'tang' khong bi coi la NG (dung chi_so loi chi khi co tu loi)",
+          ts.hoi_sau_plan("vì sao sản lượng tăng", {}) is None)
+    for bad in ("vì sao lỗi line FC\ud80001", "vì sao lỗi line \x00FC01", "vì sao lỗi line FC\x0001"):
+        p = ts.hoi_sau_plan(bad, {})
+        check("10 line hong %r -> thieu line (khong nhan ma la)" % bad,
+              p is not None and "line" in (p.get("missing") or []) or (p and p["args"].get("line", "").isalnum()))
+    p = ts.hoi_sau_plan("vì sao lỗi tăng", {"line_codes": ["\x00FC01", "FC\ud800"]})
+    check("10 line ngu canh co NUL / surrogate -> bo, hoi lai", p and p.get("missing") == ["line"])
+    for long_q in ("vì sao " + "line " * 400, "a" * 2000, "line" + " " * 1996 + "x", "vì sao lỗi " + "1" * 1990,
+                   "model" + "-" * 1995, "vì sao lỗi line " + "\xa0" * 1984):
+        t0 = time.monotonic()
+        ts.hoi_sau_plan(long_q, {})
+        check("10 cau dai %d ky tu < 0.5 s (%.3f s)" % (len(long_q), time.monotonic() - t0),
+              time.monotonic() - t0 < 0.5)
+    t0 = time.monotonic()
+    ts.hoi_sau_plan("vì sao lỗi " + "line " * 100000, {})
+    check("10 cau 500k ky tu cat o %d ky tu, < 0.5 s" % ts.HOI_SAU_CAU_TOI_DA, time.monotonic() - t0 < 0.5)
+    code, body = ask("vì sao lỗi line FC\ud80001 tháng 9/2026")
+    check("10 POST surrogate trong line: khong 500, hoi lai line (%s)" % code,
+          code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line" and kho_sql() == 0)
+    code, body = ask("vì sao lỗi line FC01\x00 tháng 9/2026")
+    check("10 POST NUL sau line: khong 500 (%s)" % code, code == 200)
+
+    # ------------------------------------------------------------------ 11. so: NaN / Inf, bang rong
+    reset()
+    Kho.mode = "nan"
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    body = r.json()
+    rows = [x for b in suspects(body) for x in b["rows"]]
+    nanr = [x for x in rows if x.get("code") == "SNAN"]
+    check("11 NaN trong tu: HTTP 200, khong 'NaN' trong JSON", r.status_code == 200 and "NaN" not in r.text)
+    check("11 NaN -> so ky 0 (phan_tich coi NULL), khong hien NaN (%s)" % nanr,
+          len(nanr) == 1 and all(not (isinstance(v, float) and not math.isfinite(v)) for v in nanr[0].values()))
+    fake = {"chi_so": "loi", "line_code": "FC01", "model_code": None, "ky": [date(2026, 9, 1), date(2026, 9, 30)],
+            "nen": [date(2026, 8, 4), date(2026, 8, 31)],
+            "nghi_pham": [{"loai": "symptom", "ma": "X", "chenh_lech": float("nan"), "ty_le_ky": float("inf"),
+                           "ty_le_nen": float("-inf"), "he_so": float("nan"), "so_ky": 1.0, "so_nen": None,
+                           "du_mau": True, "bang_chung": {"walk": []}}],
+            "nghi_pham_linh_kien": [], "lich_nhan_luc": {"ky": {"phut_tb_ngay_co_lich": float("nan")}, "nen": {}}}
+    fr = hss.phang_hoa(fake)
+    x = [r for r in fr if r["section"] == hss.SECTION_LOI_SP][0]
+    check("11 phang_hoa: NaN / Inf -> None (%s)" % x,
+          x["score"] is None and x["period_rate"] is None and x["baseline_rate"] is None and x["ratio"] is None)
+    check("11 phang_hoa: lich NaN -> None", [r for r in fr if r["section"] == hss.SECTION_LICH][0]
+          ["plan_minutes_avg"] is None)
+    check("11 phang_hoa: khong nut graph -> reached_from_line None (khong phai False)", x["reached_from_line"] is None)
+    blk = rb._root_cause_tables(fr)
+    check("11 bang linh kien rong -> khong ve bang 0 dong (%s)" % [b["title"] for b in blk],
+          [b["role"] for b in blk] == ["suspects", "calendar_workforce"])
+    reset()
+    Kho.mode = "rong"
+    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+                                                                 "session_id": "b11b2"}},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    body = r.json()
+    t = text_of(body)
+    check("11 khong nghi pham: 0 bang nghi pham, chi lich (%s)" % [b.get("title") for b in tables(body)],
+          not suspects(body) and len(tables(body)) == 1)
+    check("11 khong nghi pham: bao ro ca hai bang (%r)" % t[:300],
+          "Không có nghi phạm lỗi sản phẩm" in t and "Không có nghi phạm linh kiện" in t)
+
+    # ------------------------------------------------------------------ 12. H7 thuan
+    c = hss.cat_ky(date(2026, 9, 1), date(2026, 10, 31), date(2026, 10, 3))
+    check("12 cat_ky vat qua -> d1 02/10, cat", c.get("d1") == date(2026, 10, 2) and c.get("cat") is True)
+    c = hss.cat_ky(date(2026, 10, 3), date(2026, 10, 5), date(2026, 10, 3))
+    check("12 cat_ky d0 = ban sao -> tu choi", c.get("tu_choi") == "sau_ban_sao")
+    c = hss.cat_ky(date(2026, 10, 2), date(2026, 10, 2), date(2026, 10, 3))
+    check("12 cat_ky d0 = d1 = ban sao - 1 -> khong cat", c.get("d1") == date(2026, 10, 2) and c.get("cat") is False)
+    check("12 cat_ky ban sao None -> khong ro", hss.cat_ky(date(2026, 9, 1), date(2026, 9, 2), None)
+          == {"tu_choi": "khong_ro_ban_sao"})
+    # _validate nhan chi_so cho hoi_sau, bo gia tri la / cong cu khac
+    v = ts._validate({"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "dung", "line": "fc01"}}, {})
+    check("12 _validate hoi_sau chi_so dung (%s)" % v, v and v["args"].get("chi_so") == "dung"
+          and v["entity"] == "root_cause")
+    v = ts._validate({"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "abc"}}, {})
+    check("12 _validate chi_so la -> bo", v and "chi_so" not in v["args"])
+    v = ts._validate({"kind": "data", "tool": "loi", "args": {"chi_so": "loi"}}, {})
+    check("12 _validate cong cu khong khai chi_so -> bo", v and "chi_so" not in v["args"])
+    # ca bien bo sung (docs/ca-bien-thuong-gap.md)
+    check("13 _f chuoi hong -> None (khong phai 0)", hss._f("abc") is None and hss._f("") is None)
+    check("13 _f '1e400' / 1e308*10 -> None", hss._f("1e400") is None and hss._f(1e308 * 10) is None)
+    check("13 _f bool -> None, so lon giu", hss._f(True) is None and hss._f(10 ** 20) == 1e20)
+    check("13 cau rong / None -> khong hoi sau", ts.hoi_sau_plan("", {}) is None and ts.hoi_sau_plan(None, {}) is None)
+    p = ts.hoi_sau_plan("vì sao lỗi line​FC01 tăng", {})
+    check("13 zero-width giua 'line' va ma -> khong nhan ma la, hoi lai (%s)" % p,
+          p is not None and p.get("missing") == ["line"])
+    p = ts.hoi_sau_plan("vì sao lỗi\tline fc01\ntăng", {})
+    check("13 tab / xuong dong + ma thuong -> FC01 (%s)" % (p or {}).get("args"),
+          p and str(p["args"].get("line")).upper() == "FC01")
+    code, body = ask(Q9)
+    check("13 token nguoi hoi khong vao log", not any(USER_TOK in ln for ln in CAP.lines))
+
+    async def _ngay_hong():
+        Kho.calls = []
+        try:
+            await hss.chay({"adapter": "hoi_sau", "filters": {"factoryCode": "TMS", "lineCode": "FC01",
+                                                              "chiSo": "loi", "from": "2026-13-01",
+                                                              "to": "2026-09-30"},
+                            "auth": {"mes_token": USER_TOK}, "routing": "TMS"})
+        except hss.HoiSauVeDuongCu as e:
+            return e.ly_do
+        except Exception as e:  # noqa: BLE001
+            return "khac:%s" % type(e).__name__
+        return "khong_nem"
+    ly = asyncio.run(_ngay_hong())
+    check("13 ngay hong '2026-13-01' -> ve duong cu, 0 SQL kho (%s)" % ly, ly == "tham_so" and kho_sql() == 0)
+    sp_ = ts.to_semantic_plan({"kind": "data", "tool": "hoi_sau", "entity": "root_cause",
+                               "args": {"chi_so": "loi", "line": "FC01"}}, "x")
+    check("12 to_semantic_plan chiSo + lineCode", sp_["params"].get("chiSo") == "loi"
+          and sp_["params"].get("lineCode") == "FC01")
+finally:
+    restore()
+
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+if fails == 0:
+    print("DAT — 0 loi")
+sys.exit(1 if fails else 0)

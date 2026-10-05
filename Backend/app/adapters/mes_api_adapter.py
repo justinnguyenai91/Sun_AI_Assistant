@@ -283,6 +283,10 @@ class ApiDataAdapter:
         if str(execution_plan.get("adapter") or "").lower() == "views":
             from .views_service import get_views_service
             return await get_views_service().execute(execution_plan)
+        # B11b2: hoi sau (vi sao loi / dung tang) chi co tren kho sun_core, khong co API MES tuong ung
+        if str(execution_plan.get("adapter") or "").lower() == "hoi_sau":
+            from .hoi_sau_service import chay as _hoi_sau
+            return await _hoi_sau(execution_plan)
         headers = {"Accept": "application/json"}
 
         # Per-request token override (service mode): MES calls chatbox and supplies a token.
