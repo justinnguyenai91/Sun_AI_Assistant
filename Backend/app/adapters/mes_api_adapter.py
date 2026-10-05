@@ -443,6 +443,16 @@ class ApiDataAdapter:
                 from app.planner.factory_registry import api_code
                 effective["factoryCode"] = api_code(effective["factoryCode"])
 
+            # B53b3: template productionOrder khai params `factoryPk` (so it) con env/semantic chi co
+            # `factoryPks` -> truoc day khong lenh nao gui pk. Chep sang giong views_service/oee_service;
+            # gia tri factoryPk da co (nguoi goi dat rieng) thi giu nguyen. Da so T8/2026 TMS+DJVN: tap dong
+            # co/khong pk trung khop.
+            fpks = effective.get("factoryPks")
+            has_fpks = fpks is not None and not (isinstance(fpks, str) and not fpks.strip())
+            fpk = effective.get("factoryPk")
+            if has_fpks and (fpk is None or (isinstance(fpk, str) and not fpk.strip())):
+                effective["factoryPk"] = fpks
+
             # Convert time_range {value, unit} to from/to dates if not already present
             tr = effective.get("time_range")
             if tr and isinstance(tr, dict) and "from" not in effective:
