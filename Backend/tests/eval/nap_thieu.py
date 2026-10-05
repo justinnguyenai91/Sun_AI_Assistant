@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import unicodedata
 from urllib.parse import parse_qsl
@@ -42,6 +43,11 @@ PROXY_MAC_DINH = {"TMS": "http://172.17.0.1:8093", "DJVN": "http://172.17.0.1:80
 KHONG_PK_DUOC = {"/api/rest/v1/productionOrder/search"}
 # Tham so in ra khi liet ke: chi khoang ngay + pk. Gia tri khac (featureCode, ma nguoi dung...) khong in.
 _IN_GIA_TRI = ("from", "to", "factoryPk", "factoryPks")
+# Dang duoc in khi liet ke (B53a6 tester): ngoai cac dang nay in "***". Dung [0-9] thay \d de khong khop so Unicode.
+_TEN_DUOC_IN = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,40}")
+_TIEN_TO_BI_MAT = ("eyj", "gsk_", "bearer")
+_NGAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+)?")
+_PK = re.compile(r"[A-Z0-9]+-[0-9]+")
 # NBSP / BOM / zero-width hay dinh khi chep log qua clipboard -> coi nhu khoang trang
 _VO_HINH = " ﻿​"
 
@@ -57,7 +63,9 @@ def phan_tich(ln: str):
     ln = _lam_sach(ln)
     if not ln:
         return None
-    parts = ln.split(" ", 2)
+    # Bat buoc dung 3 truong: khoang trang chen GIUA url (B53a6 tester) thi tach ra >3 phan -> bo, khong gop
+    # thanh "/inspec tion/search" roi gui URL hong toi MES.
+    parts = ln.split()
     if len(parts) != 3 or parts[0] not in PK_HIEN_HANH:
         return None
     factory, method, url = parts
@@ -79,8 +87,10 @@ def loc(lines, snap_dir: str) -> dict:
 
     for raw in lines:
         # NUL / byte dieu khien = log hong (ghi do, chep loi) -> khong dung lam khoa, khong chiem o tran.
-        # Tab / CR la khoang trang chep qua clipboard (_lam_sach da xu ly, B53a5 T4.3) -> khong tinh.
-        if any(unicodedata.category(c) == "Cc" and not c.isspace() for c in raw):
+        # Chi mien tab / CR / LF o HAI DAU dong (chep qua clipboard, B53a5 T4.3). Khong dung isspace(): no
+        # cung dung voi \x0b \x0c \x1c-\x1f \x85 -> lot vao giua url (B53a6 tester).
+        # Surrogate le (Cs) lam _key no UnicodeEncodeError khi sha1 -> bo cung luc.
+        if any(unicodedata.category(c) in ("Cc", "Cs") for c in raw.strip("\t\r\n")):
             bo("ky tu dieu khien")
             continue
         p = phan_tich(raw)
@@ -122,12 +132,26 @@ def loc(lines, snap_dir: str) -> dict:
     return out
 
 
+def _ten_in(k: str) -> str:
+    # Ten tham so cung co the la token ("?from=...&eyJhbGci..." khi chep log hong) -> chi in ten dang dinh danh
+    # ngan, va khong in ten trong giong token du khop dang (eyJ... van la chu+so).
+    if _TEN_DUOC_IN.fullmatch(k) and not k.lower().startswith(_TIEN_TO_BI_MAT):
+        return k
+    return "***"
+
+
+def _gia_tri_in(k: str, v: str) -> str:
+    # Chi in gia tri dung dang ngay / pk; "to=Bearer_eyJ..." thi che.
+    mau = _NGAY if k in ("from", "to") else _PK
+    return v if mau.fullmatch(v) else "***"
+
+
 def tom_tat(it: dict) -> str:
     """Mo ta dong can nap ma khong in nguyen query: duong + ten tham so + gia tri ngay/pk.
     Query co the mang featureCode / ma nguoi dung -> bao cao chep ra ngoai khong duoc lo."""
     params = parse_qsl(it["query"], keep_blank_values=True)
-    ten = ",".join(k for k, _ in params)
-    gia_tri = " ".join("%s=%s" % (k, v) for k, v in params if k in _IN_GIA_TRI)
+    ten = ",".join(_ten_in(k) for k, _ in params)
+    gia_tri = " ".join("%s=%s" % (k, _gia_tri_in(k, v)) for k, v in params if k in _IN_GIA_TRI)
     return ("%s %s [%s] %s" % (it["factory"], it["path"], ten, gia_tri)).rstrip()
 
 

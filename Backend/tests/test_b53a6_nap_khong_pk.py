@@ -7,6 +7,7 @@ Chay: python tests/test_b53a6_nap_khong_pk.py (tu thu muc Backend).
 """
 import contextlib
 import gzip
+import importlib.util
 import io
 import json
 import os
@@ -226,6 +227,102 @@ try:
     sc = run_eval.score_chains([{"id": "A", "turns": [t(True, [], unscored=True), t(False, ["x"])]}])
     check("8.3 luot dat mang co unscored van vao mau: luot 1/2 (%s/%s)" % (sc["turns_passed"], sc["turns_total"]),
           (sc["turns_passed"], sc["turns_total"], sc["unscored"]) == (1, 2, 0))
+
+    # ===== 9. vong sua 1 (tester B53a6): trang/Cc chen GIUA url, liet ke khong lo ten/gia tri =====
+    IN = "/api/rest/v1/inspection/search"
+
+    def kiem_giua(m):
+        """Tra list loi; rong = dat. Chay tren module m (that hoac dot bien)."""
+        loi = []
+        # khoang trang khong phai Cc (space, NBSP, U+3000, U+2028) giua duong / query -> sai dang, khong gop
+        for c in (" ", " ", "　", " "):
+            for ln in ("DJVN GET /api/rest/v1/inspec%stion/search?factoryPks=DJVN1-13&from=2026-08-01" % c,
+                       "DJVN GET %s?from=2026-08-01%s&to=2026-08-31" % (PO, c)):
+                k = m.loc([ln], snap)
+                if k["can"] or k["bo"].get("dong rong / sai dang") != 1:
+                    loi.append(("trang", repr(c), k["bo"]))
+        return loi
+
+    def kiem_cc(m):
+        loi = []
+        # Cc giua dong (ke ca tab/CR/LF va nhung ky tu ma isspace() coi la trang) -> 'ky tu dieu khien'
+        for c in ("\t", "\r", "\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\x00", "\ud800"):
+            for ln in ("DJVN GET /api/rest/v1/inspec%stion/search?factoryPks=DJVN1-13" % c,
+                       "DJVN GET %s?from=2026-08-01%s&to=2026-08-31" % (PO, c)):
+                k = m.loc([ln], snap)
+                if k["can"] or k["bo"].get("ky tu dieu khien") != 1:
+                    loi.append(("cc", repr(c), k["bo"]))
+        return loi
+
+    check("9.1 trang (space/NBSP/U+3000/U+2028) chen giua duong/query -> 'dong rong / sai dang' (%s)"
+          % kiem_giua(nap), not kiem_giua(nap))
+    check("9.2 Cc chen giua duong/query (tab CR LF VT FF 1c-1f 85 NUL) -> 'ky tu dieu khien' (%s)" % kiem_cc(nap),
+          not kiem_cc(nap))
+    # tab/CR/LF o HAI DAU dong van chap nhan; TG46 hop le van vao 'can' dung khoa DJVN
+    kq = nap.loc(["\t" + TG46 + "\r\n", "\r\n\t" + TG46 + "\t\t", "  " + TG46.replace(" ", "  ") + "  "], snap)
+    check("9.3 TG46 + tab/CR/LF o hai dau, nhieu dau cach giua truong -> 1 'can', khoa DJVN (%s)" % kq["bo"],
+          len(kq["can"]) == 1 and kq["can"][0]["key"] == mr._key("DJVN", PO, parse_qsl(Q46), "GET", b"")
+          and kq["can"][0]["query"] == Q46 and not kq["bo"])
+    # Tab giua cac truong: Sun ghi missing.log bang dau cach -> tab o giua la dong da bi sua tay, bo cho chac
+    kq = nap.loc([TG46.replace(" ", "\t")], snap)
+    check("9.3b tab giua truong -> bo 'ky tu dieu khien' (%s)" % kq["bo"],
+          not kq["can"] and kq["bo"].get("ky tu dieu khien") == 1)
+
+    def dong_in(m, query, factory="DJVN"):
+        return m.tom_tat({"factory": factory, "path": PO, "query": query})
+
+    def kiem_in(m):
+        loi = []
+        ok = dong_in(m, Q46)
+        if ok != "DJVN %s [from,to,featureCode] from=2026-08-01 to=2026-08-31" % PO:
+            loi.append(ok)
+        ok2 = dong_in(m, "factoryPks=DJVN1-13&from=2026-08-01T00:00:00&to=2026-08-31 23:59:59.9")
+        if ok2 != "DJVN %s [factoryPks,from,to] factoryPks=DJVN1-13 from=2026-08-01T00:00:00 to=2026-08-31 23:59:59.9" % PO:
+            loi.append(ok2)
+        for q in ("from=2026-08-01&eyJhbGciOiJIUzI1NiJ9xyz", "from=2026-08-02&to=Bearer_eyJto",
+                  "from=2026-08-01&gsk_abc=1", "from=2026-08-01&BEARERx=1", "from=2026-08-01&bearer_tok",
+                  "from=eyJ2026-08-01", "to=2026-08-31eyJx", "factoryPk=DJVN1-13,eyJx", "factoryPks=Bearer-1",
+                  "from=٢٠٢٦-08-01", "a%3Db=1&from=2026-08-01", "_x=1", "%s=1" % ("a" * 42)):
+            s = dong_in(m, q)
+            if any(x.lower() in s.lower() for x in BIMAT) or "٢" in s or "a=b" in s or "_x" in s or "a" * 42 in s:
+                loi.append(s)
+        # ten hop le dai dung 41 ky tu van in
+        if "a" * 41 not in dong_in(m, "%s=1" % ("a" * 41)):
+            loi.append("ten 41 ky tu bi che")
+        return loi
+
+    check("9.4 liet ke: ten tham so / gia tri from-to-pk sai dang -> '***' (%s)" % kiem_in(nap), not kiem_in(nap))
+
+    # ===== 10. dot bien: bo tung cho sua cua vong 1 -> 9.x phai do =====
+    src = open(os.path.join(EVAL_DIR, "nap_thieu.py"), encoding="utf-8").read()
+
+    def nap_dot_bien(ten, cu, moi):
+        if src.count(cu) != 1:
+            return None
+        p = os.path.join(TMP, "nap_db_%s.py" % ten)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(src.replace(cu, moi))
+        spec = importlib.util.spec_from_file_location("nap_db_%s" % ten, p)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    m = nap_dot_bien("split", "parts = ln.split()\n", 'parts = ln.split(" ", 2)\n')
+    check("10.1 dot bien phan_tich split(' ', 2) -> 9.1 do", m is not None and kiem_giua(m))
+    m = nap_dot_bien("cc", 'for c in raw.strip("\\t\\r\\n")', "for c in raw if not c.isspace()")
+    check("10.2 dot bien loc Cc mien isspace() -> 9.2 do", m is not None and kiem_cc(m))
+    m = nap_dot_bien("cs", 'in ("Cc", "Cs") for', '== "Cc" for')
+    try:
+        do = bool(m is not None and kiem_cc(m))
+    except UnicodeEncodeError:
+        do = True
+    check("10.2b dot bien bo chan surrogate le (Cs) -> 9.2 do", do)
+    m = nap_dot_bien("ten", "ten = \",\".join(_ten_in(k) for", "ten = \",\".join(k for")
+    check("10.3 dot bien in nguyen ten tham so -> 9.4 do", m is not None and kiem_in(m))
+    m = nap_dot_bien("gt", "(k, _gia_tri_in(k, v))", "(k, v)")
+    check("10.4 dot bien in nguyen gia tri from/to/pk -> 9.4 do", m is not None and kiem_in(m))
+    m = nap_dot_bien("tiento", " and not k.lower().startswith(_TIEN_TO_BI_MAT)", "")
+    check("10.5 dot bien bo chan ten giong token (eyJ...) -> 9.4 do", m is not None and kiem_in(m))
 finally:
     for s in srvs:
         s.shutdown()
