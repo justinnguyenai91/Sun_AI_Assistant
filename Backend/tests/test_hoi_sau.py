@@ -88,7 +88,9 @@ def pure():
     check("date_from sat date.min -> HoiSauError", raises(hs.phan_tich, "FAC01", "loi", 3, None, D(1, 1, 5),
                                                           D(1, 1, 6), no_run))
     w = hs.sql_walk("FAC01", [("line", 20)], KY0, KY1)
-    check("walk co ORDER BY truoc LIMIT", "ORDER BY k LIMIT %d" % hs.WALK_NUT_TOI_DA in w)
+    check("walk co ORDER BY hang loai, k truoc LIMIT",
+          "ORDER BY CASE split_part(k, ':', 1) WHEN 'symptom' THEN 0" in w
+          and "ELSE 4 END, k LIMIT %d" % hs.WALK_NUT_TOI_DA in w)
     check("bang chung lay %d nut de biet bi cat" % (hs.WALK_NUT_TOI_DA + 1),
           "LIMIT %d" % (hs.WALK_NUT_TOI_DA + 1) in hs.sql_bang_chung("FAC01", [("line", 20)], KY0, KY1))
 
@@ -350,7 +352,8 @@ def one(sql):
 
 
 def by(out, ma):
-    return next((x for x in out["nghi_pham"] if x["ma"] == ma), None)
+    # B11b1: loi tach hai bang (symptom / part_material) -> tim ca hai
+    return next((x for x in out["nghi_pham"] + out.get("nghi_pham_linh_kien", []) if x["ma"] == ma), None)
 
 
 def sql_part():
@@ -375,7 +378,9 @@ def sql_part():
               x is not None and close(x["so_ky"], tk) and close(x["so_nen"], tn)
               and close(x["ty_le_ky"], tk / mk) and close(x["ty_le_nen"], tn / mn))
     check("S1 so 6 (AUTO / line / model / nha may / ngoai ky khong lot)", by(o, "S1")["so_ky"] == 6)
-    check("xep hang S1 > P1 > S2", [x["ma"] for x in o["nghi_pham"]] == ["S1", "P1", "S2"])
+    check("B11b1 hai bang: nghi_pham S1 > S2, linh kien P1, tong rieng",
+          [x["ma"] for x in o["nghi_pham"]] == ["S1", "S2"] and o["so_nghi_pham"] == 2
+          and [x["ma"] for x in o["nghi_pham_linh_kien"]] == ["P1"] and o["so_nghi_pham_linh_kien"] == 1)
     check("loai dung", by(o, "P1")["loai"] == "part_material" and by(o, "S1")["loai"] == "symptom")
     s1 = by(o, "S1")
     bc_ = s1["bang_chung"]
@@ -478,16 +483,29 @@ def sql_part():
           isinstance(o["walk"]["so_nut"], int) and o["walk"]["so_nut"] > 0 and o["walk"]["bi_cat"] is False)
     goc = hs.WALK_NUT_TOI_DA
     try:
-        hs.WALK_NUT_TOI_DA = 1  # chi giu nut dau tien theo ma -> nut nghi pham ngoai tap
+        # B11b1 (d): tap walk ky line 10 / M1 = symptom:300, work_station:200, equipment:500, material:400/401,
+        # line:10, process:100. Cat 1 nut -> giu symptom:300 (hang 0), khong phai line:10 (dau bang chu cai)
+        hs.WALK_NUT_TOI_DA = 1
         oc = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
+        hs.WALK_NUT_TOI_DA = 4  # giu symptom, work_station, equipment, material:400 -> material:401 (P1) bi cat
+        oc4 = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
+        hs.WALK_NUT_TOI_DA = 5
+        oc5 = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
     finally:
         hs.WALK_NUT_TOI_DA = goc
-    s1c = by(oc, "S1")["bang_chung"]
+    s1c, p1c = by(oc, "S1")["bang_chung"], by(oc, "P1")["bang_chung"]
     check("walk cat o 1 nut: so_nut 1, bi_cat True: %s" % ((oc["walk"]["so_nut"], oc["walk"]["bi_cat"]),),
           oc["walk"]["so_nut"] == 1 and oc["walk"]["bi_cat"] is True)
-    check("bi cat: S1 toi False kem ghi chu 'co the do cat'",
-          s1c["walk"][0]["toi_tu_nut_dau"] is False and "co the do cat" in s1c["ghi_chu"]
-          and any("bi cat" in g for g in oc["ghi_chu"]))
+    check("bi cat 1 nut: S1 (symptom, hang dau) van toi; P1 toi False kem 'co the do cat': %s / %s"
+          % (s1c["walk"], p1c["walk"]),
+          s1c["walk"][0]["toi_tu_nut_dau"] is True and "do cat" not in s1c["ghi_chu"]
+          and p1c["walk"][0]["toi_tu_nut_dau"] is False and "co the do cat" in p1c["ghi_chu"]
+          and any("bi cat" in g and "symptom > work_station > equipment > material" in g for g in oc["ghi_chu"]))
+    check("bi cat 4 nut: material:400 giu (ma nho), material:401 (P1) cat: %s" % by(oc4, "P1")["bang_chung"]["walk"],
+          by(oc4, "P1")["bang_chung"]["walk"][0]["toi_tu_nut_dau"] is False
+          and by(oc4, "S1")["bang_chung"]["walk"][0]["toi_tu_nut_dau"] is True)
+    check("bi cat 5 nut: P1 giu lai (line / process bi cat truoc)",
+          by(oc5, "P1")["bang_chung"]["walk"][0]["toi_tu_nut_dau"] is True and oc5["walk"]["bi_cat"] is True)
     check("khong cat: ghi chu S2 khong noi 'do cat'", "do cat" not in by(o, "S2")["bang_chung"]["ghi_chu"])
 
 
@@ -557,8 +575,12 @@ def vong2_tester(cname):
         for pre in ("", "SET enable_hashagg = off; ", "SET enable_sort = off; SET enable_hashagg = off; ",
                     "SET work_mem = '64kB'; SET enable_indexscan = off; SET enable_bitmapscan = off; "):
             sets.append(lr.psql(pre + w50, "sun_dw"))
-        check("ORDER BY: cat 50 giong nhau duoi 4 ke hoach va = 50 ma nho nhat",
-              all(s == sets[0] for s in sets) and sets[0] == full[:50] and len(full) == 501)
+        # B11b1 (d): thu tu = (hang loai, ma) -> 50 nut material ma nho nhat, line:20 (hang khac) bi cat truoc
+        hang = {t: i for i, t in enumerate(hs.LOAI_UU_TIEN)}
+        full = sorted(full, key=lambda k: (hang.get(k.split(":", 1)[0], len(hang)), k))
+        check("ORDER BY: cat 50 giong nhau duoi 4 ke hoach va = 50 nut dau theo (hang loai, ma)",
+              all(s == sets[0] for s in sets) and sets[0] == full[:50] and len(full) == 501
+              and "line:20" not in sets[0])
 
         # --- C. bien 5000 / 5001 nut that
         q = []
@@ -605,12 +627,12 @@ def vong2_tester(cname):
         nn, qn = one("SELECT count(*) " + base + "'2026-05-04' AND '2026-05-31'"), \
             one("SELECT sum(qty) " + base + "'2026-05-04' AND '2026-05-31'")
         gb = [g for g in o["ghi_chu"] if "khong ghi model" in g]
-        mong = "Loc model_code: %d dong loi linh kien (level='part') khong ghi model bi loai (ky %d dong / qty %g, " \
-               "nen %d dong / qty %g)" % (nk + nn, nk, qk, nn, qn)
+        mong = "Loc model_code: %d dong goc MES (sum rows) loi linh kien (level='part') khong ghi model bi loai " \
+               "(ky %d dong / qty %g, nen %d dong / qty %g)" % (nk + nn, nk, qk, nn, qn)
         check("ghi chu khop dem doc lap (ky %s/%s, nen %s/%s): %s" % (nk, qk, nn, qn, gb),
               len(gb) == 1 and gb[0].startswith(mong) and nk == 2 and nn == 3)
         check("dong '' / NULL khong vao tu part_material khi loc model",
-              all(x["ma"] != "P9" for x in o["nghi_pham"]))
+              by(o, "P9") is None)
         od = hs.phan_tich("FAC01", "dung", 10, "M1", KY0, KY1, run_ap)
         check("chi_so dung: khong ghi chu part", not any("khong ghi model" in g for g in od["ghi_chu"]))
         oj = hs.phan_tich("DJVN1", "loi", 10, "M1", KY0, KY1, run_ap)
@@ -630,9 +652,189 @@ def vong2_tester(cname):
         sn = [x for x in oe["nghi_pham"] if x["loai"] == "symptom" and x["ma"] is None]
         check("'' + NULL symptom cong don: 1 dong so_ky 8: %s" % [(x["so_ky"],) for x in sn],
               len(sn) == 1 and sn[0]["so_ky"] == 8)
+
+        # --- F. B11b1: dw_reader.hoi_sau tren driver that (role chi doc, cau noi thread, line_code -> id kg_node)
+        b11b1_dw(ip)
+        b11b1_tester2(ip)
     finally:
         loop.run_until_complete(conn.close())
         loop.close()
+
+
+def b11b1_dw(ip):
+    import asyncio
+    from app.adapters import dw_reader
+
+    lr.psql("INSERT INTO core.kg_node VALUES ('FAC01', 'to_chuc', 'line', 10, 'L10', 'Line 10', 'RUNNING'), "
+            "('DJVN1', 'to_chuc', 'line', 10, 'L10', 'Line 10', 'RUNNING'), "
+            "('FAC01', 'to_chuc', 'line', 60, 'LDUP', 'a', 'RUNNING'), "
+            "('FAC01', 'to_chuc', 'line', 61, 'LDUP', 'b', 'DELETED'), "
+            # hai ban song trung ma (RUNNING + HIDDEN) + mot ban DELETED -> van loi, danh sach chi ban song
+            "('FAC01', 'to_chuc', 'line', 62, 'LSONG', 'a', 'RUNNING'), "
+            "('FAC01', 'to_chuc', 'line', 63, 'LSONG', 'b', 'HIDDEN'), "
+            "('FAC01', 'to_chuc', 'line', 64, 'LSONG', 'c', 'DELETED'), "
+            # FAC01 13/19 line HIDDEN co facts -> HIDDEN / NULL phai giu
+            "('FAC01', 'to_chuc', 'line', 65, 'LHID', 'a', 'HIDDEN'), "
+            "('FAC01', 'to_chuc', 'line', 66, 'LNUL', 'a', NULL), "
+            # chi con ban DELETED -> 0 nut (khong lay nut chet)
+            "('FAC01', 'to_chuc', 'line', 67, 'LCHET', 'a', 'DELETED'), "
+            # DJVN1 114 ma model: 3 id nho nhat DELETED, ban song nam sau -> walk phai xuat phat tu ban song
+            "('FAC01', 'danh_muc', 'material', 410, 'MDEL', 'a', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 411, 'MDEL', 'b', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 412, 'MDEL', 'c', 'DELETED'), "
+            "('FAC01', 'danh_muc', 'material', 413, 'MDEL', 'd', 'RUNNING'), "
+            "('FAC01', 'danh_muc', 'material', 414, 'MDEL', 'e', NULL)", "sun_dw")
+    keys = ("DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update({"DW_READ_DSN": "postgresql://t_reader@%s:5432/sun_dw" % ip,
+                       "DW_READER_PASSWORD": "t_reader_pw", "DW_READ_TIMEOUT_S": "10"})
+    dw_reader._sem = None
+
+    def goi(*a):
+        async def _go():
+            try:
+                return await dw_reader.hoi_sau(*a)
+            except dw_reader.DwUnavailable as e:
+                return e
+        return asyncio.run(_go())
+    try:
+        o = goi("FAC01", "loi", "L10", "M1", KY0, KY1)
+        b = hs.phan_tich("FAC01", "loi", 10, "M1", KY0, KY1, run)
+        ok = isinstance(o, dict)
+        check("dw_reader.hoi_sau that: dict (%r)" % (o if not ok else "",), ok)
+        if ok:
+            k = ("loai", "ma", "so_ky", "so_nen", "id")
+            check("dw_reader.hoi_sau = phan_tich(run PREPARE): ca hai bang, walk",
+                  [[x[c] for c in k] for x in o["nghi_pham"]] == [[x[c] for c in k] for x in b["nghi_pham"]]
+                  and [[x[c] for c in k] for x in o["nghi_pham_linh_kien"]]
+                  == [[x[c] for c in k] for x in b["nghi_pham_linh_kien"]]
+                  and o["walk"]["so_nut"] == b["walk"]["so_nut"] and o["line_id"] == 10 and o["line_code"] == "L10")
+            check("dw_reader.hoi_sau that: lich_nhan_luc khop", o["lich_nhan_luc"]["ky"] == b["lich_nhan_luc"]["ky"])
+        od = goi("DJVN1", "dung", "L10", None, KY0, KY1)
+        check("dw_reader.hoi_sau that DJVN dung: mot bang", isinstance(od, dict) and "nghi_pham_linh_kien" not in od)
+        e0 = goi("FAC01", "loi", "KHONG_CO", None, KY0, KY1)
+        e2 = goi("FAC01", "loi", "LDUP", None, KY0, KY1)
+        check("line 0 nut -> DwLineKhongRo []: %r" % (e0,), isinstance(e0, dw_reader.DwLineKhongRo) and e0.ids == [])
+        # B11b1 vong sua 1: DJVN1 FC01 = 45 DELETED + 50 RUNNING -> phai ra ban RUNNING, khong tu choi
+        check("line RUNNING + DELETED -> dung ban RUNNING 60: %r" % (e2 if not isinstance(e2, dict) else "",),
+              isinstance(e2, dict) and e2["line_id"] == 60 and e2["line_code"] == "LDUP")
+        es = goi("FAC01", "loi", "LSONG", None, KY0, KY1)
+        check("hai ban song trung ma -> DwLineKhongRo [62, 63] (khong kem DELETED 64): %r" % (es,),
+              isinstance(es, dw_reader.DwLineKhongRo) and es.ids == [62, 63])
+        for ma, i in (("LHID", 65), ("LNUL", 66)):
+            eh = goi("FAC01", "loi", ma, None, KY0, KY1)
+            check("line %s (HIDDEN / NULL) giu -> id %d: %r" % (ma, i, eh if not isinstance(eh, dict) else ""),
+                  isinstance(eh, dict) and eh["line_id"] == i)
+        ec = goi("FAC01", "loi", "LCHET", None, KY0, KY1)
+        check("line chi co ban DELETED -> DwLineKhongRo []: %r" % (ec,),
+              isinstance(ec, dw_reader.DwLineKhongRo) and ec.ids == [])
+        em = goi("FAC01", "loi", "L10", "MDEL", KY0, KY1)
+        check("model 3 id nho nhat DELETED -> nut dau walk la ban song 413, 414: %r"
+              % (em["walk"]["nut_dau"] if isinstance(em, dict) else em,),
+              isinstance(em, dict) and em["walk"]["nut_dau"] == ["line:10", "material:413", "material:414"])
+        # doi chung: bo dieu kien DELETED thi chinh du lieu nay bat duoc (ca tren khong xanh vo dieu kien)
+        bo = " AND n.state IS DISTINCT FROM 'DELETED'"
+        check("doi chung: cau line / model co dieu kien DELETED",
+              bo in hs.sql_line_nut() and bo in hs.sql_model_nut())
+        check("doi chung: bo DELETED -> LDUP ra [60, 61], MDEL ra [410, 411, 412]",
+              [int(r[0]) for r in run(hs.sql_line_nut().replace(bo, ""), ["FAC01", "LDUP"])] == [60, 61]
+              and [int(r[0]) for r in run(hs.sql_model_nut().replace(bo, ""), ["FAC01", "MDEL"])] == [410, 411, 412])
+        check("dw_reader.hoi_sau that: tra du luot", dw_reader._sem[1]._value == dw_reader.DW_MAX_CONCURRENT)
+    finally:
+        dw_reader._sem = None
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def b11b1_tester2(ip):
+    """B11b1 tester vong 2: pha bo loc DELETED cua sql_line_nut / sql_model_nut tren driver that. Id 900+ rieng."""
+    import asyncio
+    from app.adapters import dw_reader
+
+    q = ["('FAC01', 'to_chuc', 'line', %d, 'LNHIEU', 'x', 'DELETED')" % i for i in range(900, 925)]
+    q.append("('FAC01', 'to_chuc', 'line', 925, 'LNHIEU', 'song', 'RUNNING')")
+    q += ["('FAC01', 'to_chuc', 'line', 926, 'LCHAI', 'a', 'DELETED')",
+          "('FAC01', 'to_chuc', 'line', 927, 'LCHAI', 'b', NULL)",
+          # cung ma: FAC01 song, DJVN1 chi DELETED -> DJVN1 khong muon nut FAC01
+          "('FAC01', 'to_chuc', 'line', 928, 'LHAI', 'a', 'RUNNING')",
+          "('DJVN1', 'to_chuc', 'line', 929, 'LHAI', 'a', 'DELETED')",
+          # chu thuong / co khoang trang: kho that chi co 'DELETED' hoa -> giu dung chuoi
+          "('FAC01', 'to_chuc', 'line', 930, 'LTHUONG', 'a', 'deleted')",
+          # model chi co ban DELETED
+          "('FAC01', 'danh_muc', 'material', 931, 'MCHET', 'a', 'DELETED')",
+          "('FAC01', 'danh_muc', 'material', 932, 'MCHET', 'b', 'DELETED')"]
+    # model 4 ban DELETED + 5 ban song -> LIMIT 3 lay 3 ban song nho nhat (loc truoc LIMIT)
+    q += ["('FAC01', 'danh_muc', 'material', %d, 'MNHIEU', 'd', 'DELETED')" % i for i in range(940, 944)]
+    q += ["('FAC01', 'danh_muc', 'material', %d, 'MNHIEU', 's', %s)" % (i, "'HIDDEN'" if i == 945 else "'RUNNING'")
+          for i in range(944, 949)]
+    # model song o DJVN1, chi DELETED o FAC01 -> FAC01 khong lay nut DJVN1
+    q += ["('DJVN1', 'danh_muc', 'material', 950, 'MKHAC', 'a', 'RUNNING')",
+          "('FAC01', 'danh_muc', 'material', 951, 'MKHAC', 'a', 'DELETED')"]
+    lr.psql("INSERT INTO core.kg_node VALUES " + ", ".join(q), "sun_dw")
+
+    keys = ("DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_S")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update({"DW_READ_DSN": "postgresql://t_reader@%s:5432/sun_dw" % ip,
+                       "DW_READER_PASSWORD": "t_reader_pw", "DW_READ_TIMEOUT_S": "10"})
+    dw_reader._sem = None
+
+    def goi(*a):
+        async def _go():
+            try:
+                return await dw_reader.hoi_sau(*a)
+            except dw_reader.DwUnavailable as e:
+                return e
+        return asyncio.run(_go())
+
+    def lid(o):
+        return o["line_id"] if isinstance(o, dict) else o
+    try:
+        o = goi("FAC01", "loi", "LNHIEU", None, KY0, KY1)
+        check("T2 25 DELETED + 1 RUNNING (vuot LINE_NUT_TOI_DA 20) -> id 925: %r" % (lid(o),),
+              isinstance(o, dict) and o["line_id"] == 925)
+        o = goi("FAC01", "loi", "LCHAI", None, KY0, KY1)
+        check("T2 DELETED + NULL -> ban NULL 927: %r" % (lid(o),), isinstance(o, dict) and o["line_id"] == 927)
+        o = goi("FAC01", "dung", "LHAI", None, KY0, KY1)
+        check("T2 LHAI FAC01 song -> 928: %r" % (lid(o),), isinstance(o, dict) and o["line_id"] == 928)
+        o = goi("DJVN1", "dung", "LHAI", None, KY0, KY1)
+        check("T2 LHAI DJVN1 chi DELETED -> DwLineKhongRo [] (khong muon nut FAC01): %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "LTHUONG", None, KY0, KY1)
+        check("T2 state 'deleted' chu thuong khong bi loc (so dung chuoi; kho that 0 dong) -> 930: %r" % (lid(o),),
+              isinstance(o, dict) and o["line_id"] == 930)
+        o = goi("FAC01", "loi", " LDUP", None, KY0, KY1)
+        check("T2 line_code co khoang trang dau -> khong khop, DwLineKhongRo []: %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "ldup", None, KY0, KY1)
+        check("T2 line_code chu thuong -> khong khop (khong doan): %r" % (o,),
+              isinstance(o, dw_reader.DwLineKhongRo) and o.ids == [])
+        o = goi("FAC01", "loi", "L10", "MCHET", KY0, KY1)
+        check("T2 model chi co ban DELETED -> nut dau chi line:10: %r" % (o["walk"]["nut_dau"] if isinstance(o, dict)
+                                                                      else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10"])
+        o = goi("FAC01", "loi", "L10", "MNHIEU", KY0, KY1)
+        check("T2 model 4 DELETED + 5 song -> 3 ban song nho nhat 944..946 (co HIDDEN 945): %r"
+              % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10", "material:944", "material:945",
+                                                                "material:946"])
+        o = goi("FAC01", "loi", "L10", "MKHAC", KY0, KY1)
+        check("T2 model song o DJVN1, FAC01 chi DELETED -> FAC01 khong lay 950: %r"
+              % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10"])
+        o = goi("DJVN1", "dung", "L10", "MKHAC", KY0, KY1)
+        check("T2 DJVN1 model MKHAC -> material:950: %r" % (o["walk"]["nut_dau"] if isinstance(o, dict) else o,),
+              isinstance(o, dict) and o["walk"]["nut_dau"] == ["line:10", "material:950"])
+        check("T2 tra du luot", dw_reader._sem[1]._value == dw_reader.DW_MAX_CONCURRENT)
+    finally:
+        dw_reader._sem = None
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def main():

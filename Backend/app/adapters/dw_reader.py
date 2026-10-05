@@ -18,15 +18,20 @@ Cau hinh (env):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 import os
 import re
+import threading
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import asyncpg
+
+from app.dw import hoi_sau as hs
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +175,17 @@ async def _run(*queries: Tuple[str, Tuple[Any, ...]]) -> List[List[Any]]:
     for sql, _args in queries:
         if sql not in ALL_SQL:
             raise DwUnavailable("cau SQL khong nam trong danh sach hang so")
+    async with _ket_noi() as conn:
+        out = []
+        for sql, args in queries:
+            out.append(await asyncio.wait_for(conn.fetch(sql, *args), COMMAND_TIMEOUT_S + 1))
+        return out
+
+
+@contextlib.asynccontextmanager
+async def _ket_noi():
+    """Mot ket noi sun_reader trong tran DW_MAX_CONCURRENT; ra khoi khoi (ke ca bi huy) thi dong ket noi roi tra
+    luot. Loi trong khoi (driver, mang, qua gio) doi thanh DwUnavailable; DwUnavailable cua nguoi goi giu nguyen."""
     dsn = (os.getenv("DW_READ_DSN") or "").strip()
     if not dsn:
         raise DwUnavailable("DW_READ_DSN rong")
@@ -201,12 +217,11 @@ async def _run(*queries: Tuple[str, Tuple[Any, ...]]) -> List[List[Any]]:
                 raise asyncio.TimeoutError()
             # timeout / command_timeout cua driver chi phu tung buoc; wait_for chan ca khi driver treo ngoai hai buoc
             conn = await asyncio.wait_for(asyncpg.connect(dsn, **kw), left)
-            out = []
-            for sql, args in queries:
-                out.append(await asyncio.wait_for(conn.fetch(sql, *args), COMMAND_TIMEOUT_S + 1))
-            return out
+            yield conn
         except (asyncio.TimeoutError, TimeoutError):
             raise DwUnavailable("qua thoi gian") from None
+        except DwUnavailable:
+            raise
         except Exception as e:  # noqa: BLE001 — moi loi driver/mang deu la "kho khong dung duoc"
             raise DwUnavailable("%s: %s" % (type(e).__name__, _scrub(str(e)))) from None
         finally:
@@ -383,3 +398,97 @@ async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
                     "symptom_code": str(r["symptom_code"] or ""), "symptom_name": str(r["symptom_name"] or ""),
                     "qty": qty})
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+# ------------------------------------------------------------------ B11b1: hoi sau (nghi pham xep hang)
+# hoi_sau.phan_tich la ham dong bo nhan run(sql, params) -> chay trong thread, moi cau nho vong lap chinh fetch tren
+# CHUNG mot ket noi (asyncpg khong dung duoc tu thread khac). Chi chay SQL do hoi_sau sinh: 4 cau hang so + cau bang
+# chung (walk nhung id nut / ngay da kiem, nen khong hang so) — kiem tien to + duoi co dinh, cam ';'.
+HOI_SAU_SQL = frozenset((hs.sql_cham_diem("loi"), hs.sql_cham_diem("dung"), hs.sql_lich(), hs.sql_model_nut()))
+HOI_SAU_BANG_CHUNG_DAU = "WITH wk1 AS (SELECT k FROM ((WITH RECURSIVE w(t, i, d) AS (SELECT "
+_mau_d = date(2000, 1, 1)
+# Duoi cau bang chung (sau walk) khong phu thuoc nut dau / ngay -> cat tu mot cau mau
+HOI_SAU_BANG_CHUNG_DUOI = hs.sql_bang_chung("FAC01", [("line", 1)], _mau_d, _mau_d)[
+    len("WITH wk1 AS (") + len(hs.sql_walk("FAC01", [("line", 1)], _mau_d, _mau_d, toi_da=hs.WALK_NUT_TOI_DA + 1)):]
+# Thread cho ket qua tu vong lap lau hon wait_for cua cau mot chut: wait_for bao qua gio truoc, day chi la luoi an
+# toan de thread khong treo mai khi vong lap da dung (vd test asyncio.run ket thuc giua chung)
+HOI_SAU_CHO_THREAD_S = COMMAND_TIMEOUT_S + 2
+
+
+class DwLineKhongRo(DwUnavailable):
+    """line_code khong ra dung 1 nut line trong kg_node (0 hoac >= 2 id) — khong doan, tra danh sach cho nguoi goi."""
+
+    def __init__(self, factory: str, line_code: str, ids: List[int]):
+        self.ids = list(ids)
+        super().__init__("line_code %r (%s): %d nut line trong kg_node %s"
+                         % (line_code, factory, len(self.ids), self.ids))
+
+
+def _sql_hoi_sau_ok(sql: Any) -> bool:
+    if not isinstance(sql, str) or ";" in sql:
+        return False
+    if sql in HOI_SAU_SQL:
+        return True
+    return sql.startswith(HOI_SAU_BANG_CHUNG_DAU) and sql.endswith(HOI_SAU_BANG_CHUNG_DUOI)
+
+
+def _ma_ok(v: Any) -> bool:
+    return (isinstance(v, str) and 1 <= len(v) <= hs.MODEL_DAI_TOI_DA
+            and not any(unicodedata.category(c) in ("Cc", "Cs") for c in v))
+
+
+async def hoi_sau(factory_goc: str, chi_so: str, line_code: str, model: Optional[str], d0: date,
+                  d1: date) -> Dict[str, Any]:
+    """Nghi pham xep hang (hoi_sau.phan_tich) cua (nha may ma goc, 'loi'|'dung', line_code, model|None, [d0, d1])
+    tren mot ket noi sun_reader. Tra dict cua phan_tich + line_code. Moi loi (dau vao, kho, qua gio) -> DwUnavailable;
+    line_code ra 0 / >= 2 nut line -> DwLineKhongRo (con cua DwUnavailable, kem .ids)."""
+    # Kiem dau vao truoc khi chiem luot ket noi; line_id 0 chi de qua kiem (id that doc tu kg_node ben duoi)
+    try:
+        hs.kiem(factory_goc, chi_so, 0, model, d0, d1)
+    except hs.HoiSauError as e:
+        raise DwUnavailable("dau vao hoi_sau: %s" % _scrub(str(e))) from None
+    if not _ma_ok(line_code):
+        raise DwUnavailable("dau vao hoi_sau: line_code la: %r" % (line_code,))
+    loop = asyncio.get_running_loop()
+    dong = threading.Event()
+    cho: set = set()
+    khoa = threading.Lock()
+
+    def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
+        # Chay trong thread cua to_thread
+        if dong.is_set():
+            raise DwUnavailable("ket noi hoi_sau da dong")
+        if not _sql_hoi_sau_ok(sql):
+            raise DwUnavailable("cau SQL khong do hoi_sau sinh")
+
+        async def _fetch():
+            return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
+
+        fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
+        with khoa:
+            cho.add(fut)
+        try:
+            return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
+        except TimeoutError:
+            fut.cancel()
+            raise
+        finally:
+            with khoa:
+                cho.discard(fut)
+
+    async with _ket_noi() as conn:
+        try:
+            rows = await asyncio.wait_for(conn.fetch(hs.sql_line_nut(), factory_goc, line_code),
+                                          COMMAND_TIMEOUT_S + 1)
+            ids = sorted({int(r[0]) for r in rows})
+            if len(ids) != 1:
+                raise DwLineKhongRo(factory_goc, line_code, ids)
+            out = await asyncio.to_thread(hs.phan_tich, factory_goc, chi_so, ids[0], model, d0, d1, run)
+        finally:
+            # Bi huy / loi: thread co the con cho mot cau -> huy cau do va chan cau moi truoc khi dong ket noi
+            dong.set()
+            with khoa:
+                for f in list(cho):
+                    f.cancel()
+    out["line_code"] = line_code
+    return out
