@@ -291,6 +291,8 @@ UNIT = [
     # vai giay, Python thuan (MES/kho gia): B57 — nha may chua khai bao loi thanh pham (kho 0 dong) -> ghi chu
     ("Lỗi thành phẩm rỗng/0 + kho 0 dòng product (DJVN) → ghi chú 'chưa khai báo'; TMS/kho lỗi/qty lạ → không (B57)",
      ["tests/test_defect_note_b57.py"], ""),
+    ("Ghi chú chưa khai báo lỗi TP — ca phá độc lập B57 (dispatch wh/supply/views, gather, qty lạ, kho lỗi/huỷ, _run thật cổng đóng)",
+     ["tests/test_defect_note_b57_tester.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
