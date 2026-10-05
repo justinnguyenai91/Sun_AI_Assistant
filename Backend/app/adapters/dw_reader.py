@@ -103,12 +103,23 @@ SQL_DEFECT_RANGE = (
     "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name"
 )
 
-ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE)
+# B57: nha may da tung khai bao loi thanh pham tren MES chua. Cung dieu kien voi SQL_DEFECT_RANGE (product + MANUAL =
+# dung cai API /process-defect tra). count = 0 -> ket qua API rong/0 la "chua khai bao", khong phai "khong co loi".
+SQL_PRODUCT_DEFECT_SPAN = (
+    "SELECT min(date) AS first_date, count(*) AS n FROM core.facts_daily_defect "
+    "WHERE factory = $1 AND level = 'product' AND input_type = 'MANUAL'"
+)
+
+ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
+           SQL_PRODUCT_DEFECT_SPAN)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 VN_TZ = timezone(timedelta(hours=7))
 
 _period_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
+# Ban sao kho chi doi mot lan moi dem -> 1 gio la du; khoa chi la ma nha may (it khoa, khong can tran)
+SPAN_CACHE_S = 3600
+_span_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
 
 class DwUnavailable(Exception):
@@ -252,6 +263,27 @@ async def closed_period(factory: str, month: str) -> Optional[Dict[str, Any]]:
     while len(_period_cache) >= PERIOD_CACHE_MAX:
         _period_cache.pop(next(iter(_period_cache)))  # dict giu thu tu chen -> khoa dau la khoa cu nhat
     _period_cache[key] = (time.monotonic(), val)
+    return val
+
+
+async def product_defect_span(factory: str) -> Dict[str, Any]:
+    """B57: {"first": ngay loi thanh pham MANUAL dau tien trong kho hoac None, "count": so dong} cua nha may.
+    Cache 1 gio. Loi kho -> DwUnavailable (khong cache, lan sau doc lai)."""
+    key = str(factory)
+    hit = _span_cache.get(key)
+    if hit and time.monotonic() - hit[0] < SPAN_CACHE_S:
+        return hit[1]
+    rows = (await _run((SQL_PRODUCT_DEFECT_SPAN, (key,))))[0]
+    r = rows[0] if rows else None
+    try:
+        n = int(r["n"]) if r is not None and r["n"] is not None else 0
+    except (TypeError, ValueError):
+        raise DwUnavailable("count loi thanh pham khong doc duoc") from None
+    val = {"first": r["first_date"] if r is not None else None, "count": n}
+    _span_cache.pop(key, None)
+    while len(_span_cache) >= PERIOD_CACHE_MAX:
+        _span_cache.pop(next(iter(_span_cache)))
+    _span_cache[key] = (time.monotonic(), val)
     return val
 
 
