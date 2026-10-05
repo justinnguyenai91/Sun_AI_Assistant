@@ -314,6 +314,7 @@ UNIT = [
     ("B42b — kiểm thử độc lập (KG_QUALITY sai dạng, ngưỡng đúng 2 điểm, số tính tay trên DB tạm)", ["tests/test_b42b_tester.py"], "docker"),
     ("B42b — kiểm thử vòng 2 (KG_QUALITY NaN/Infinity, mốc đêm trước, job không chết)", ["tests/test_b42b_tester2.py"], ""),
     ("B42b — kiểm thử vòng 3 (int > 1e308, bậc NaN trong trung_tam, job không chết)", ["tests/test_b42b_tester3.py"], ""),
+    ("B42b — kiểm thử vòng 4 (biên float max, bậc trung_tam qua _kg_num, job không chết)", ["tests/test_b42b_tester4.py"], ""),
     # <1 s, Python thuan (mkdtemp, MockTransport)
     ("Job đêm — giờ VN chung, xoay vòng jsonl/thư mục tạm chụp, che token (B05g/B05i)", ["tests/test_b05g.py"], ""),
     ("Job đêm — kiểm thử độc lập B05g/B05i (xoá thư mục tạm, che token, chữ ký bảng)", ["tests/test_tester_b05g.py"], ""),
