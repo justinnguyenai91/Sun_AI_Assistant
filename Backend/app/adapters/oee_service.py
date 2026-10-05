@@ -76,6 +76,10 @@ SCAN_PATH = "/production-result/details/search"
 # kiem TMS 03/08 -> 18.964 dong, actualDate toan 08-03, planDate 08-01/03/04/07.
 
 
+# B09d3: nhom duoc tren kho. Ca (kho ghi ma, API ghi ten) va cong doan (lich theo cong doan chua doi chieu) -> API.
+DW_LOSS_DIMS = frozenset(("line", "equipment", "month"))
+
+
 class _Rows(list):
     """Danh sach ban ghi kem so trang bi cat (0 = du) de _load biet ma de trong OP/OQ."""
     truncated = 0
@@ -387,6 +391,117 @@ class OeeService:
                 "scan_truncated": bool(getattr(scan, "truncated", 0)),
                 "defect_truncated": bool(getattr(pdef, "truncated", 0))}
 
+    # ------------------------------------------------------------------ B09d3: kho
+    async def _load_dw(self, plan: Dict[str, Any], factory: str, date_from: str, date_to: str, view: str,
+                       dims: List[str]) -> Optional[Dict[str, Any]]:
+        """Dung may / dung line tu kho (facts_daily_loss + fact_work_calendar) khi [from, to] nam tron trong thang
+        lich da dong. Tra dung dict cua _load (cal_proc, proc_line, line_loss, mc_loss) de _view_loss_* chay nhu voi
+        API; None = khong du dieu kien / kho loi / kho thieu thang -> _load (API).
+
+        Cong chung voi lenh SX / loi (B09d1, B09d2): DW_READ_ENABLED, thang da dong, supply_service._dw_checked
+        (token dung nha may, routing production). Moi lan mot scope: loss_machine -> 'machine', loss_line ->
+        'production'; khong bao gio cong hai scope. Nhom theo ca / cong doan -> API: ca cua kho la ma, API la ten,
+        va lich theo cong doan cua kho chua doi chieu voi API."""
+        from datetime import date as _date, datetime as _dt
+
+        if not set(dims) <= DW_LOSS_DIMS:
+            return None
+        routing = (plan.get("filters") or {}).get("factoryCode")
+        if not isinstance(routing, str) or not routing.strip():
+            return None
+        try:
+            d_from = _date.fromisoformat(str(date_from or "")[:10])
+            d_to = _date.fromisoformat(str(date_to or "")[:10])
+        except ValueError:
+            return None
+        if d_from > d_to:
+            return None
+        from . import dw_reader
+
+        if not dw_reader.enabled():
+            return None
+        # Loc som theo dong ho: thang chua qua het thi chac chan mo -> API, khoi kiem token
+        now = _dt.now(dw_reader.VN_TZ)
+        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+            return None
+        scope = "machine" if view == "loss_machine" else "production"
+
+        async def period(code: str, _month: str):
+            return await dw_reader.calendar_range_closed(code, d_from, d_to)
+
+        async def read(code: str, _month: str):
+            return await dw_reader.loss_range(code, scope, d_from, d_to)
+
+        from .mes_api_adapter import _dw_months_missing
+        from .supply_service import get_supply_service
+
+        try:
+            res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
+        except MesAuthError:
+            logger.info("[DW] dung %s: token bi tu choi khi kiem -> duong API", scope)
+            return None
+        if res is None:
+            return None
+        code, rng, got = res
+        rows, cal = got.get("rows") or [], got.get("cal") or []
+        if not rows:
+            # Kho rong (vd DJVN chua co dung line) khong phai "khong dung": tra 0 la noi doi -> API
+            logger.warning("[DW] dung %s %s %s..%s: kho khong co dong -> duong API", scope, code, d_from, d_to)
+            return None
+        miss = _dw_months_missing(d_from, d_to, (r["date"] for r in rows))
+        miss_cal = _dw_months_missing(d_from, d_to, (r["date"] for r in cal))
+        if miss or miss_cal:
+            logger.warning("[DW] dung %s %s %s..%s: kho thieu thang dung %s / lich %s -> duong API", scope, code,
+                           d_from, d_to, miss, miss_cal)
+            return None
+
+        proc_line: Dict[str, str] = {}
+        cal_proc: Dict[Tuple[str, str, str], float] = defaultdict(float)
+        for c in cal:
+            pc, ln = c["process_code"], c["line_code"]
+            if pc and ln:
+                proc_line[pc] = ln
+            if pc:
+                cal_proc[(pc, c["date"], _shift_norm(c["shift"]))] += c["minutes"]
+        line_loss, mc_loss = [], []
+        for r in rows:
+            pc = r["process_code"] or None
+            ln = r["line_code"] or proc_line.get(pc) or "?"
+            if scope == "production":
+                if pc and ln != "?":
+                    proc_line.setdefault(pc, ln)
+                line_loss.append({"line": ln, "process": pc, "date": r["date"], "shift": "?",
+                                  "minutes": r["minutes"], "productive": r["productive"], "classification": None,
+                                  "loss_cls": None, "reason": None, "count": r["count"]})
+            else:
+                mc_loss.append({"equipment": r["equipment_code"] or None,
+                                "equipment_name": r["equipment_name"] or None, "line": ln, "process": pc,
+                                "date": r["date"], "shift": "?", "minutes": r["minutes"], "count": r["count"]})
+
+        plan["dw_source"] = "sun_core"
+        from app.planner.factory_registry import display_name
+        fname = display_name(routing)
+        snap = got.get("snapshot") or rng.get("snapshot") or ""
+        frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
+        kind_vi, kind_en = (("dừng máy", "machine stops") if scope == "machine"
+                            else ("dừng line (sản xuất)", "line (production) stops"))
+        bad, bad_min, cal_bad = int(got.get("bad_rows") or 0), float(got.get("bad_minutes") or 0.0), \
+            int(got.get("cal_bad") or 0)
+        data_notes.mark_note(
+            "%s: %s từ %s đến %s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %s (%s, MES production); "
+            "không cộng dừng máy với dừng line. Đã loại %d đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, %s phút) "
+            "và %d đoạn lịch làm việc không hợp lệ."
+            % (fname, kind_vi, frm_s, to_s, snap or "không rõ ngày", code, bad, _fmt_min(bad_min, ","), cal_bad),
+            "%s: %s from %s to %s (calendar days, closed months). Source: data warehouse copy of %s (%s, MES "
+            "production); machine and line stops are never added together. Excluded %d invalid stop segment(s) "
+            "(negative or longer than 24 hours, %s min) and %d invalid work-calendar segment(s)."
+            % (fname, kind_en, frm_s, to_s, snap or "unknown date", code, bad, _fmt_min(bad_min, "."), cal_bad))
+        logger.info("[DW] dung %s %s (%s) %s..%s: %d nhom, loai %d doan (ban sao %s)", scope, code, routing,
+                    d_from, d_to, len(rows), bad, snap or "?")
+        return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
+                "po": [], "defects": [], "scans": [], "scan_off_range": 0, "scan_rows": 0,
+                "scan_truncated": False, "defect_truncated": False}
+
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def _key(rec: Dict[str, Any], dims: List[str]) -> Tuple:
@@ -438,7 +553,8 @@ class OeeService:
         for r in data["line_loss"]:
             k = self._key(r, dims)
             loss[k] += r["minutes"]
-            cnt[k] += 1
+            # B09d3: ban ghi kho la nhom da gop (count = so doan that); ban ghi API la mot doan
+            cnt[k] += r.get("count", 1)
             if r["productive"]:
                 lossp[k] += r["minutes"]
         rows = []
@@ -467,7 +583,7 @@ class OeeService:
         for r in data["mc_loss"]:
             k = self._key(r, dims)
             loss[k] += r["minutes"]
-            cnt[k] += 1
+            cnt[k] += r.get("count", 1)
             meta[k] = r
         rows = []
         for k, l in sorted(loss.items(), key=lambda x: -x[1]):
@@ -656,7 +772,13 @@ class OeeService:
                 view = "loss_line"
                 if "line" not in dims and "process" not in dims:
                     dims = ["line"] + dims
-        data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
+        data = None
+        if view in ("loss_line", "loss_machine") and filters.get("from") and filters.get("to"):
+            # B09d3: thang lich da dong -> kho (0 luot MES lay du lieu); khong du dieu kien -> API nhu cu.
+            # from/to rong da bi doi thanh thang hien tai o tren (thang mo) -> khong bao gio vao kho.
+            data = await self._load_dw(plan, factory, date_from, date_to, view, dims)
+        if data is None:
+            data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
         elif view == "loss_line":

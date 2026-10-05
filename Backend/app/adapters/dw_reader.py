@@ -122,8 +122,53 @@ SQL_PO_RANGE = (
     "GROUP BY plan_date, line_code, model_code"
 )
 
+# B09d3: dung may / dung line theo khoang ngay lich tu bang gop facts_daily_loss. MOT scope moi lan doc ($4 =
+# 'machine' | 'production'): cong machine voi production la cong hai thuoc do khac nhau (luat chu SP). Luat "ba quy
+# tac cho dung may" (20/09): dong am / dai hon 24 gio (is_valid = false) KHONG vao bao cao -> rows/minutes chi cong
+# dong hop le; dong khong hop le dem rieng (bad_*) de lop tren ghi chu so doan da loai. is_valid NULL coi la khong
+# hop le (khong chung minh duoc thi khong cong).
+# Ten may / cong doan: dim_equipment va dim_org co lap ma (dong DELETED/HIDDEN doi ma) -> moi bang con chon DUNG MOT
+# dong moi ma (DISTINCT ON, uu tien RUNNING, id moi nhat) truoc khi noi, neu khong mot dong dung may bi nhan doi phut.
+# Cong doan cua may: process_id cua may; may khong co trong dim_equipment -> cong doan cua tram (nhu API lay
+# equipmentWorkStation.process khi may khong co trong danh muc RUNNING).
+SQL_LOSS_RANGE = (
+    "SELECT l.date, l.line_code, l.workstation_code, l.equipment_code, l.productivity, e.equipment_name, "
+    "coalesce(ep.process_code, wp.process_code) AS process_code, "
+    "sum(l.rows) FILTER (WHERE l.is_valid) AS rows, sum(l.minutes) FILTER (WHERE l.is_valid) AS minutes, "
+    "sum(l.rows) FILTER (WHERE l.is_valid IS NOT TRUE) AS bad_rows, "
+    "sum(l.minutes) FILTER (WHERE l.is_valid IS NOT TRUE) AS bad_minutes "
+    "FROM core.facts_daily_loss l "
+    "LEFT JOIN (SELECT DISTINCT ON (equipment_code) equipment_code, equipment_name, process_id "
+    "FROM core.dim_equipment WHERE factory = $1 AND equipment_code IS NOT NULL "
+    "ORDER BY equipment_code, state IS DISTINCT FROM 'RUNNING', equipment_id DESC NULLS LAST) e "
+    "ON e.equipment_code = l.equipment_code "
+    "LEFT JOIN (SELECT DISTINCT ON (process_id) process_id, process_code FROM core.dim_org "
+    "WHERE factory = $1 AND process_id IS NOT NULL AND process_code IS NOT NULL "
+    "ORDER BY process_id, process_state IS DISTINCT FROM 'RUNNING', workstation_id DESC NULLS LAST, process_code) ep "
+    "ON ep.process_id = e.process_id "
+    "LEFT JOIN (SELECT DISTINCT ON (workstation_code) workstation_code, process_code FROM core.dim_org "
+    "WHERE factory = $1 AND workstation_code IS NOT NULL "
+    "ORDER BY workstation_code, state IS DISTINCT FROM 'RUNNING', workstation_id DESC NULLS LAST, process_code) wp "
+    "ON wp.workstation_code = l.workstation_code "
+    "WHERE l.factory = $1 AND l.scope = $4 AND l.date BETWEEN $2 AND $3 "
+    "GROUP BY l.date, l.line_code, l.workstation_code, l.equipment_code, l.productivity, e.equipment_name, "
+    "coalesce(ep.process_code, wp.process_code)"
+)
+
+# B09d3: lich lam viec cho mau so availability. Chi doan is_valid (cung luat bao cao cua kho, K20 ghi chu); cot
+# `minutes` nhu workTime cua API (fixed_minutes thuoc B08c/B09d4). Ca la MA ca cua kho (API dung ten) -> chi dung
+# lam khoa khu trung (line, ngay, ca), khong mo nhom theo ca tren kho. Dem rieng doan khong hop le de ghi chu.
+SQL_LOSS_CAL = (
+    "SELECT process_code, line_code, date, shift, sum(minutes) FILTER (WHERE is_valid) AS minutes, "
+    "count(*) FILTER (WHERE is_valid IS NOT TRUE) AS bad_rows "
+    "FROM core.fact_work_calendar "
+    "WHERE factory = $1 AND date BETWEEN $2 AND $3 AND process_code IS NOT NULL "
+    "GROUP BY process_code, line_code, date, shift"
+)
+LOSS_SCOPES = ("machine", "production")
+
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
-           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE)
+           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 VN_TZ = timezone(timedelta(hours=7))
@@ -566,3 +611,57 @@ async def po_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
         rec["model_code"] = str(r["model_code"] or "")
         out.append(rec)
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+def _iso(d: Any) -> str:
+    return d.isoformat() if isinstance(d, (date, datetime)) else str(d or "")
+
+
+async def loss_range(factory: str, scope: str, frm: date, to: date) -> Dict[str, Any]:
+    """B09d3: dung may (scope 'machine') hoac dung line ('production') trong [frm, to] tu facts_daily_loss, kem lich
+    lam viec hop le cung khoang va ngay ban sao — mot ket noi.
+
+    Tra {"rows": [{date, line_code, workstation_code, equipment_code, equipment_name, process_code, productive: bool,
+    count: int, minutes: float}], "cal": [{process_code, line_code, date, shift, minutes}], "bad_rows", "bad_minutes",
+    "cal_bad", "snapshot"}. Nhom chi co dong khong hop le khong vao "rows" (chi vao bad_*). So khong doc duoc / NaN /
+    Infinity / phut hop le am (is_valid sai -> kho hong) -> DwUnavailable: ca cau ve API, khong tra nua so kho."""
+    if scope not in LOSS_SCOPES:
+        raise DwUnavailable("scope dung khong hop le: %r" % (scope,))
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    rows, cal, snap = await _run((SQL_LOSS_RANGE, (str(factory), frm, to, scope)),
+                                 (SQL_LOSS_CAL, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    out: List[Dict[str, Any]] = []
+    bad_rows, bad_minutes = 0, 0.0
+    for r in rows:
+        n = _finite(r, "rows", "so doan dung")
+        m = _finite(r, "minutes", "phut dung")
+        bad_rows += int(_finite(r, "bad_rows", "so doan dung khong hop le"))
+        bad_minutes += _finite(r, "bad_minutes", "phut dung khong hop le")
+        if n <= 0:
+            continue
+        if r["minutes"] is None:
+            # Co doan hop le ma khong co phut: "khong doc duoc", khong phai 0 phut
+            raise DwUnavailable("phut dung hop le NULL")
+        if m < 0:
+            # Dong hop le ma tong phut am: luat is_valid khong duoc ap -> khong tin so kho
+            raise DwUnavailable("phut dung hop le am")
+        out.append({"date": _iso(r["date"]), "line_code": str(r["line_code"] or ""),
+                    "workstation_code": str(r["workstation_code"] or ""),
+                    "equipment_code": str(r["equipment_code"] or ""),
+                    "equipment_name": str(r["equipment_name"] or ""), "process_code": str(r["process_code"] or ""),
+                    "productive": str(r["productivity"] or "").strip().upper() == "Y",
+                    "count": int(n), "minutes": m})
+    cal_out: List[Dict[str, Any]] = []
+    cal_bad = 0
+    for r in cal:
+        cal_bad += int(_finite(r, "bad_rows", "so doan lich khong hop le"))
+        if r["minutes"] is None:
+            continue  # moi doan cua khoa deu khong hop le -> khong co gio lam, khong tao khoa 0 phut
+        m = _finite(r, "minutes", "phut lich")
+        if m < 0:
+            # Mau so phai bi chan dung nhu tu so (phut dung am o tren): lich am lam availability > 100 %
+            raise DwUnavailable("phut lich hop le am")
+        cal_out.append({"process_code": str(r["process_code"] or ""), "line_code": str(r["line_code"] or ""),
+                        "date": _iso(r["date"]), "shift": str(r["shift"] or ""), "minutes": m})
+    return {"rows": out, "cal": cal_out, "bad_rows": bad_rows, "bad_minutes": bad_minutes, "cal_bad": cal_bad,
+            "snapshot": _snapshot(snap[0][0] if snap else "")}
