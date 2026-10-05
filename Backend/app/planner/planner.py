@@ -1552,6 +1552,12 @@ class Planner:
                 if "," in s:
                     parts = [p.strip() for p in s.split(",") if p.strip()]
                     return parts or None
+                # B09d2c: template lenh SX ghi group_by mot chieu dang chuoi ("month", "date", "week"...); chuoi khac
+                # "line" khong vao nhanh gop nao -> tra dong tho (API 77 dong lenh, kho 70 dong ngay x line x model).
+                # Chi doi cho /productionOrder/search: nhanh list biet lay du 5 chieu cua no; /process-defect dua vao
+                # nhanh list co the ra mot dong toan 0 (de B09d2b) nen giu chuoi nhu cu.
+                if (execution_plan or {}).get("endpoint") == "/productionOrder/search":
+                    return [s]
                 return s
             return None
 
