@@ -13,7 +13,7 @@ dw_reader._run (kho gia: tra comment ban sao / dong loi) va _enrich_defect_with_
   (e) danh sach trang: template provides defect_percent KHONG lot vao; field ban ghi khop dimension_fields
   (f) duong ve API: khong token / FAC01 test / thang mo / ban sao chua qua cuoi thang / vat thang / DwUnavailable /
       token bi tu choi / kho 0 dong / tham so pham vi / tat DW / template ngoai danh sach
-  (g) _dw_checked(period=...) — ban gia _read_dw(code, month) cu van chay
+  (g) _dw_checked(period=...) — mot loi goi _read_dw(code, month, read, period) (B09d1a)
 Chay:  python tests/test_dw_month_b09d1.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
 import asyncio
@@ -442,8 +442,8 @@ def case_dw_checked_compat():
     svc = ss.SupplyService()
     seen = []
 
-    async def old_read_dw(code, month):  # ban gia 2 tham so cua test cu
-        seen.append((code, month))
+    async def old_read_dw(code, month, read="thieu", period="thieu"):  # B09d1a: nhan them read/period
+        seen.append((code, month, read, period))
         return {"start_vn": 1, "end_vn": 2}, {"rows": [1]}
 
     async def tok_ok(factory, token, month):
@@ -453,8 +453,9 @@ def case_dw_checked_compat():
     svc._token_ok = tok_ok
     plan = {"auth": {"mes_token": TOKEN}}
     got = asyncio.run(svc._dw_checked(plan, "TMS", "2026-08"))
-    check("(g) _dw_checked mac dinh van goi _read_dw(code, month)", got and got[0] == "FAC01"
-          and seen == [("FAC01", "2026-08")])
+    # Mac dinh: ma goc (khong phai routing key) va read/period = None de _read_dw tu chon ham mac dinh
+    check("(g) _dw_checked mac dinh goi _read_dw(code, month, None, None) %r" % seen, got and got[0] == "FAC01"
+          and seen == [("FAC01", "2026-08", None, None)])
 
     # period truyen qua toi _read_dw that (staticmethod)
     svc2 = ss.SupplyService()

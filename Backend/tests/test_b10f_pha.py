@@ -233,7 +233,7 @@ try:
             _seen.append(token)
             return False
 
-        async def _read(code, month):
+        async def _read(code, month, read=None, period=None):
             return None
 
         svc._token_ok = _tok_ok

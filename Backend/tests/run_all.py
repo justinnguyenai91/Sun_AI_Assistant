@@ -282,6 +282,8 @@ UNIT = [
      ["tests/test_dw_month_b09d1.py"], ""),
     ("Lỗi thành phẩm tháng lịch — ca phá độc lập B09d1 (ranh năm, giờ UTC/VN, from/to có giờ, phạm vi, tên triệu chứng RUNNING)",
      ["tests/test_dw_month_b09d1_tester.py"], ""),
+    ("Lệnh SX tháng lịch đã đóng đọc facts_daily_po + một lời gọi _read_dw (B09d2, B09d1a)",
+     ["tests/test_dw_month_b09d2.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

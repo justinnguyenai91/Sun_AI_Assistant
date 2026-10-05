@@ -98,7 +98,19 @@ SQL_DEFECT_RANGE = (
     "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name"
 )
 
-ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE)
+# B09d2: lenh SX theo khoang ngay ke hoach (plan_date) tu bang gop facts_daily_po. Moi trang thai lenh (API khong loc
+# khi cau hoi khong co prodStatus; K01..K06 cua check_api doi chieu dung nhu vay). po_count = so lenh that cua nhom,
+# lop tren phai CONG po_count, khong dem so dong gop. Loi = defect_qty cua lenh luc ban sao (luat: MES sua sau thi kho
+# cap nhat dem sau). Bang gop khong co tact time -> nguoi goi hien "khong co", khong ra 0.
+SQL_PO_RANGE = (
+    "SELECT plan_date, line_code, model_code, sum(po_count) AS po_count, sum(plan_qty) AS plan_qty, "
+    "sum(actual_qty) AS actual_qty, sum(defect_qty) AS defect_qty "
+    "FROM core.facts_daily_po "
+    "WHERE factory = $1 AND plan_date BETWEEN $2 AND $3 "
+    "GROUP BY plan_date, line_code, model_code"
+)
+
+ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE, SQL_PO_RANGE)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 VN_TZ = timezone(timedelta(hours=7))
@@ -382,4 +394,34 @@ async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
                     "line_code": str(r["line_code"] or ""), "model_code": str(r["model_code"] or ""),
                     "symptom_code": str(r["symptom_code"] or ""), "symptom_name": str(r["symptom_name"] or ""),
                     "qty": qty})
+    return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+def _finite(r: Any, col: str, what: str) -> float:
+    """So cot `col` cua dong kho; None -> 0. Khong doc duoc / NaN / Infinity -> DwUnavailable (nguoi goi ve API)."""
+    try:
+        v = float(r[col]) if r[col] is not None else 0.0
+    except (TypeError, ValueError):
+        raise DwUnavailable("%s khong doc duoc" % what) from None
+    if not math.isfinite(v):
+        raise DwUnavailable("%s khong huu han" % what)
+    return v
+
+
+async def po_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
+    """B09d2: lenh SX co plan_date trong [frm, to] (ngay lich) tu facts_daily_po, kem ngay ban sao.
+
+    Tra {"rows": [{plan_date 'YYYY-MM-DD', line_code, model_code, po_count, plan_qty, actual_qty, defect_qty: float}],
+    "snapshot": "dd/mm" hoac ""}. Bat ky so nao khong doc duoc / NaN / Infinity -> DwUnavailable (ca cau ve API,
+    khong tra nua so kho)."""
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    rows, snap = await _run((SQL_PO_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    out = []
+    for r in rows:
+        rec = {col: _finite(r, col, col) for col in ("po_count", "plan_qty", "actual_qty", "defect_qty")}
+        d = r["plan_date"]
+        rec["plan_date"] = d.isoformat() if isinstance(d, (date, datetime)) else str(d or "")
+        rec["line_code"] = str(r["line_code"] or "")
+        rec["model_code"] = str(r["model_code"] or "")
+        out.append(rec)
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
