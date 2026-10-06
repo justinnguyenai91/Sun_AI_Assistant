@@ -66,7 +66,7 @@ async def init_db():
                 await conn.execute(_text(stmt))
         logger.info("Database initialized successfully")
     except Exception as e:
-        logger.warning(f"Database initialization failed: {e}")
+        logger.warning("Database initialization failed: %s", type(e).__name__)
 
 
 @asynccontextmanager

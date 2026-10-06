@@ -106,7 +106,7 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
                 db.add(Message(conversation_id=conv.id, role="assistant", content=text,
                                response_json=stored, request_id=request_id))
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
-        logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, e)
+        logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
 
 
 async def owned_conversation(db, session_id: str, user_id: Optional[str]):

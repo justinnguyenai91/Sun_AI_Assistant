@@ -780,6 +780,237 @@ def case_rid_in_log():
           and len(appmod._safe_rid("x" * 200)) == 64 and appmod._safe_rid(None) == "-")
 
 
+# ---------------------------------------------------------------- (z) B54s2: che mat khau DSN theo GIA TRI
+_DSN_ENVS = ("DATABASE_URL", "REDIS_URL", "DW_READ_DSN")
+
+
+def _with_dsn_env(vals, fn):
+    """Chay fn voi DATABASE_URL/REDIS_URL/DW_READ_DSN gia (None = bo bien), tra lai env cu sau do."""
+    old = {k: os.environ.get(k) for k in _DSN_ENVS}
+    try:
+        for k in _DSN_ENVS:
+            v = vals.get(k)
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        return fn()
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+# (nhom, env DSN, mat khau day du [co the hien tran trong log], manh mat khau khong duoc con khi log in DSN)
+_GROUPS = [
+    ("user thuong", {"DATABASE_URL": "postgresql://sun_user:PwThuongB2x@h:5432/d"}, ["PwThuongB2x"], []),
+    ("user email", {"DATABASE_URL": "postgresql://me@corp:PwEmailB2q@h.azure.com/d"}, ["PwEmailB2q"], []),
+    ("mat khau co '@' va '#'", {"DATABASE_URL": "postgresql://u:PwHd@TailB2x7#Fr@h/d"},
+     ["PwHd@TailB2x7#Fr"], ["TailB2x7", "PwHd", "Fr@"]),
+    ("mat khau co ':'", {"DATABASE_URL": "postgresql://u:PwCo:LonB2:z@h/d"}, ["PwCo:LonB2:z"], ["LonB2"]),
+    ("%40 ma hoa", {"DATABASE_URL": "postgresql://u:PwEnc%40B2%3Ax@h/d"}, ["PwEnc%40B2%3Ax", "PwEnc@B2:x"], []),
+    ("unicode", {"DATABASE_URL": "postgresql://u:M\u1eadtKh\u1ea9uB2\u00fc@h/d"}, ["M\u1eadtKh\u1ea9uB2\u00fc"], []),
+    ("unicode %xx", {"DATABASE_URL": "postgresql://u:Pw%C3%BCB2enc@h/d"}, ["Pw%C3%BCB2enc", "Pw\u00fcB2enc"], []),
+    ("redis://:pw@host", {"REDIS_URL": "redis://:RedisB2Pw77@sun_redis:6379/0"}, ["RedisB2Pw77"], []),
+    ("postgresql+asyncpg (kho)", {"DW_READ_DSN": "postgresql+asyncpg://r:AsyncB2Pw5@sun_dw/d"}, ["AsyncB2Pw5"], []),
+    ("mat khau ngan 4 ky tu", {"DATABASE_URL": "postgresql://u:Qz7k@h/d"}, ["Qz7k"], []),
+]
+
+
+def case_dsn_values():
+    S = appmod._scrub_log_text
+    for name, env, secrets, frags in _GROUPS:
+        def run(env=env, secrets=secrets):
+            dsn = list(env.values())[0]
+            # 1) str(e) cua thu vien in nguyen DSN; 2) mat khau tran (khong trong URL) trong thong diep loi
+            e = RuntimeError("Could not parse SQLAlchemy URL from string '%s'" % dsn)
+            bare = "auth that bai, pw=" + " / ".join(secrets) + " ."
+            return appmod._safe_err(e), S(bare), S(dsn.encode("utf-8")), appmod._dsn_passwords()
+        out1, out2, out3, pws = _with_dsn_env(env, run)
+        leaked = [v for v in secrets if v in out1 or v in out2 or v in out3] + [v for v in frags if v in out1]
+        check("(z) %s: khong lo %r (%r | %r)" % (name, leaked, out1[:120], out2[:80]), not leaked)
+        check("(z) %s: _dsn_passwords lay duoc mat khau" % name, bool(pws))
+        check("(z) %s: bytes -> chuoi" % name, isinstance(out3, str))
+    # DSN khong user / khong mat khau, env rong / khong dat: khong co gi de che, khong nem loi
+    for name, env in (("DSN khong user", {"DATABASE_URL": "postgresql://h:5432/d"}),
+                      ("user khong mat khau", {"DATABASE_URL": "postgresql://u@h/d"}),
+                      ("env rong", {"DATABASE_URL": "", "REDIS_URL": "  ", "DW_READ_DSN": ""}),
+                      ("env khong dat", {}),
+                      ("DSN hong", {"DATABASE_URL": "postgresql://u:pw@h:khongso/d", "REDIS_URL": "redis://["})):
+        pws = _with_dsn_env(env, appmod._dsn_passwords)
+        txt = "ket noi postgresql://h:5432/d that bai cho u@h"
+        out = _with_dsn_env(env, lambda: S(txt))
+        check("(z) %s: _dsn_passwords khong nem, khong che bua (%r, %r)" % (name, pws, out),
+              isinstance(pws, list) and out == txt and (name != "DSN hong" or pws == []))
+    # Mat khau <= 3 ky tu: khong che theo gia tri (tranh che bua chu thuong trong log)
+    out = _with_dsn_env({"DATABASE_URL": "postgresql://u:abc@h/d"}, lambda: (appmod._dsn_passwords(),
+                                                                             S("abc xyz")))
+    check("(z) mat khau 3 ky tu: bo qua (%r)" % (out,), out == ([], "abc xyz"))
+    # Gia tri DSN cung vao _request_secrets (body tra ve), qua nguong 8 cua secret_values
+    rs = _with_dsn_env({"DATABASE_URL": "postgresql://u:PwThuongB2x@h/d"},
+                       lambda: appmod._request_secrets(None, None, None))
+    check("(z) _request_secrets co mat khau DATABASE_URL", "PwThuongB2x" in rs)
+    # None
+    check("(z) None -> chuoi", isinstance(S(None), str))
+
+
+def case_dsn_pattern():
+    """Du phong theo MAU (DSN khong nam trong env): che toi '@' cuoi, khong che nham, khong quet bac 2."""
+    import time
+    S = appmod._scrub_log_text
+
+    def run():
+        probes = [
+            ("user email", "x postgresql://me@corp:PwMauEmB2@h.azure.com/d y", ["PwMauEmB2"]),
+            ("'@' tran", "'postgresql://u:PwMa@TailMauB2@h/d'", ["PwMa", "TailMauB2"]),
+            ("':' trong mat khau", "postgresql://u:a:TailColB2@h/d", ["TailColB2"]),
+            ("redis khong user", "redis://:RedisMauB2@r:6379/0", ["RedisMauB2"]),
+            ("asyncpg", "postgresql+asyncpg://u:AsMauB2@h/d", ["AsMauB2"]),
+            ("'#' trong mat khau", "postgresql://u:Pw#HashMauB2@h/d", ["HashMauB2"]),
+        ]
+        for name, txt, secrets in probes:
+            out = S(txt)
+            check("(z) mau %s: %r" % (name, out), not any(v in out for v in secrets) and "***@" in out)
+        for txt in ("postgresql://h:5432/d", "postgresql://u@h/d", "http://172.16.1.1:8080/api/x?a=b",
+                    "mail me@corp.vn luc 10:30", "http://h:80/a@b"):
+            check("(z) mau khong che nham %r -> %r" % (txt, S(txt)), S(txt) == txt)
+        for name, big in (("'a://b:c' x10000", "a://b:c" * 10000),
+                          ("'x://u:' + 70K '@'", "x://u:" + "@" * 70000),
+                          ("70K 'a' + DSN", "a" * 70000 + " postgresql://u:DuoiMauB2@h/d"),
+                          ("'p://u:p@' x7000", "p://u:p@" * 9000)):
+            t = time.time()
+            out = S(big)
+            dt = time.time() - t
+            check("(z) 70 KB %s < 0.5s (%.3fs)" % (name, dt), dt < 0.5 and "DuoiMauB2" not in out)
+    _with_dsn_env({}, run)
+
+
+def case_err_kind_sites():
+    """Loi ket noi/cau hinh DB + Redis: log chi ten loai loi, khong str(e)."""
+    import asyncio
+    import types
+    from contextlib import asynccontextmanager
+    from app.cache import redis_cache as rc
+    from app.models import database as dbm
+    from app.planner import context_manager as cmm
+    pw = "PwKetNoiB2Zz"
+    dsn = "postgresql://sun:%s@172.16.9.9/sun" % pw
+    msg = "Could not parse SQLAlchemy URL from string '%s'" % dsn
+
+    class ConnErr(Exception):
+        pass
+
+    def boom(*a, **k):
+        raise ConnErr(msg)
+
+    @asynccontextmanager
+    async def bad_session():
+        raise ConnErr(msg)
+        yield None  # noqa
+
+    caps = {}
+    lgs = (rc.logger, dbm.logger, cmm.logger, history.logger, appmod.logger)
+    olds = [(lg, lg.level) for lg in lgs]
+    for lg in lgs:
+        lg.setLevel(logging.INFO)
+        caps[lg.name] = _Cap()
+        lg.addHandler(caps[lg.name])
+    saved = (rc.redis, dbm.DATABASE_ENABLED, dbm.async_engine, cmm.get_db_session, dbm.get_db_session)
+    try:
+        async def from_url(*a, **k):
+            raise ConnErr(msg)
+        rc.redis = types.SimpleNamespace(from_url=from_url, Redis=object)
+        c = rc.RedisCache()
+        c.enabled = True
+        asyncio.run(c.connect())
+        dbm.DATABASE_ENABLED = True
+        dbm.async_engine = types.SimpleNamespace(begin=boom)
+        asyncio.run(dbm.init_db())
+        cmm.get_db_session = bad_session
+        cm = cmm.ContextManager() if hasattr(cmm, "ContextManager") else None
+        if cm is not None:
+            asyncio.run(cm.save_message(session_id="b54s2", role="user", content="x"))
+            asyncio.run(cm.get_or_create_conversation(session_id="b54s2", user_id="u", factory_code="TMS",
+                                                      locale="vi"))
+        dbm.get_db_session = bad_session
+        asyncio.run(REAL["record"](session_id="b54s2", user_id="u", factory_code="TMS", locale="vi",
+                                            question="q", payload={"answer": "a"}, started_at=datetime.now(),
+                                            request_id="r"))
+        # lifespan: init_db / init_cache hong -> dong canh bao chi ten loai
+        real_init = dbm.init_db
+
+        async def init_boom():
+            raise ConnErr(msg)
+        dbm.init_db = init_boom
+        try:
+            async def life():
+                async with appmod.lifespan(appmod.app):
+                    pass
+            asyncio.run(life())
+        finally:
+            dbm.init_db = real_init
+    except TypeError as ex:  # chu ky ham khac mong doi -> bao do, khong nuot
+        check("(z) goi ham DB/Redis that bai: %s" % ex, False)
+    finally:
+        rc.redis, dbm.DATABASE_ENABLED, dbm.async_engine, cmm.get_db_session, dbm.get_db_session = saved
+        for lg, lv in olds:
+            lg.setLevel(lv)
+            lg.removeHandler(caps[lg.name])
+    log = "\n".join(ln for cap in caps.values() for ln in cap.lines)
+    for label in ("Redis connection failed", "Database initialization failed", "Error saving message",
+                  "Error creating conversation", "Khong luu duoc lich su chat"):
+        lines = [ln for ln in log.split("\n") if label in ln]
+        check("(z) '%s': co dong log, chi ten loai %r" % (label, lines[:2]),
+              bool(lines) and all("ConnErr" in ln and "postgresql" not in ln for ln in lines))
+    check("(z) log DB/Redis khong lo mat khau / DSN", pw not in log and "172.16.9.9" not in log)
+
+
+def case_b54s2_mutants():
+    """Dot bien: bo che theo gia tri / mau cu cat o '@' dau / _err_kind tra str(e) -> test phai do."""
+    import types
+    real_pw, real_re, real_kind = appmod._dsn_passwords, appmod._DSN_PW_RE, appmod._err_kind
+    env = {"DATABASE_URL": "postgresql://u:PwHd@TailB2x7#Fr@h/d"}
+    try:
+        appmod._dsn_passwords = lambda: []
+        out = _with_dsn_env(env, lambda: appmod._safe_err(RuntimeError("pw tran PwHd@TailB2x7#Fr")))
+        check("(z) dot bien bo che theo gia tri -> mat khau tran lo (%r)" % out, "TailB2x7" in out)
+        appmod._dsn_passwords = real_pw
+        appmod._DSN_PW_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^:/@\s]*:)([^@\s]+)(@)")
+        out = _with_dsn_env({}, lambda: appmod._scrub_log_text("postgresql://me@corp:PwMauEmB2@h/d "
+                                                               "postgresql://u:PwMa@TailMauB2@h/d"))
+        check("(z) dot bien mau cu ('@' dau) -> lo (%r)" % out, "PwMauEmB2" in out or "TailMauB2" in out)
+        appmod._DSN_PW_RE = real_re
+        appmod._err_kind = lambda e: "%s: %s" % (type(e).__name__, e)
+        cap = _Cap()
+        appmod.logger.addHandler(cap)
+        old_lv = appmod.logger.level
+        appmod.logger.setLevel(logging.INFO)
+        try:
+            import asyncio
+            from app.models import database as dbm
+            real_init = dbm.init_db
+
+            async def init_boom():
+                raise RuntimeError("Could not parse SQLAlchemy URL from string 'postgresql://u:PwKindB2x@h/d'")
+            dbm.init_db = init_boom
+            try:
+                async def life():
+                    async with appmod.lifespan(appmod.app):
+                        pass
+                asyncio.run(life())
+            finally:
+                dbm.init_db = real_init
+        finally:
+            appmod.logger.removeHandler(cap)
+            appmod.logger.setLevel(old_lv)
+        check("(z) dot bien _err_kind tra str(e) -> lifespan lo DSN", any("PwKindB2x" in ln for ln in cap.lines))
+    finally:
+        appmod._dsn_passwords, appmod._DSN_PW_RE, appmod._err_kind = real_pw, real_re, real_kind
+    del types
+
+
 try:
     install()
     case_unit()
@@ -796,6 +1027,10 @@ try:
     case_invisible_user()
     case_warn_logs()
     case_rid_in_log()
+    case_dsn_values()
+    case_dsn_pattern()
+    case_err_kind_sites()
+    case_b54s2_mutants()
 finally:
     restore()
 

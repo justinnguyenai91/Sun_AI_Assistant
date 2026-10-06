@@ -44,21 +44,21 @@ async def lifespan(app: FastAPI):
         from app.models.database import init_db
         await init_db()
     except Exception as e:
-        logger.warning(f"Database initialization failed: {_safe_err(e)}")
+        logger.warning("Database initialization failed: %s", _err_kind(e))
 
     # Ghi log token (tinh phi) chay nen, khong chan luong tra loi.
     try:
         from app.usage import meter
         meter.start_background()
     except Exception as e:
-        logger.warning(f"Usage meter khong khoi dong duoc: {_safe_err(e)}")
+        logger.warning("Usage meter khong khoi dong duoc: %s", _err_kind(e))
     
     # Initialize cache
     try:
         from app.cache.redis_cache import init_cache
         await init_cache()
     except Exception as e:
-        logger.warning(f"Cache initialization failed: {_safe_err(e)}")
+        logger.warning("Cache initialization failed: %s", _err_kind(e))
     
     logger.info("Sun Gateway ready")
     
@@ -71,19 +71,19 @@ async def lifespan(app: FastAPI):
         from app.cache.redis_cache import cleanup_cache
         await cleanup_cache()
     except Exception as e:
-        logger.warning(f"Cache cleanup failed: {_safe_err(e)}")
+        logger.warning("Cache cleanup failed: %s", _err_kind(e))
     
     try:
         from app.usage import meter
         await meter.stop_background()  # xa not log con trong hang doi
     except Exception as e:
-        logger.warning(f"Usage meter flush failed: {_safe_err(e)}")
+        logger.warning("Usage meter flush failed: %s", _err_kind(e))
 
     try:
         from app.models.database import cleanup_db
         await cleanup_db()
     except Exception as e:
-        logger.warning(f"Database cleanup failed: {_safe_err(e)}")
+        logger.warning("Database cleanup failed: %s", _err_kind(e))
     
     logger.info("Sun Gateway stopped")
 
@@ -1110,7 +1110,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
             except Exception as e:
-                logger.warning(f"Persist chat exchange failed: {_safe_err(e, request, authorization, context)}")
+                logger.warning("Persist chat exchange failed: %s", _err_kind(e))
 
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
@@ -1765,7 +1765,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 decision = execution_plan
                 planner_response.pop("_execution_plan", None)
         except Exception as e:
-            logger.warning(f"Failed to save context: {_safe_err(e, request, authorization, context)}")
+            logger.warning("Failed to save context: %s", _err_kind(e))
 
         # Save assistant message with execution details
         await context_manager.save_message(
@@ -1790,7 +1790,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _keep = int(os.getenv("LAST_RESULT_CACHE_ROWS", "500"))
                 await redis_cache.set_last_result(session_id, result[:_keep])
             except Exception as e:
-                logger.warning(f"Failed to cache last result: {_safe_err(e, request, authorization, context)}")
+                logger.warning("Failed to cache last result: %s", _err_kind(e))
 
         # -----------------------
         # 2.5️⃣ Generate Proactive Insights
@@ -2124,20 +2124,59 @@ def _request_secrets(request: Request | None, authorization: str | None, body_ct
         cands += list(settings.API_KEYS or [])
     except Exception:
         pass
-    # Mat khau nam trong DSN kho (postgresql://user:pw@host/db) cung phai che.
-    try:
-        from urllib.parse import unquote as _uq, urlsplit as _us
-        _pw = _us(os.getenv("DW_READ_DSN") or "").password
-        # Ca ban ma hoa %xx (nam trong DSN/log) lan ban giai ma (driver dung, co the in ra).
-        cands += [_pw, _uq(_pw) if _pw else None]
-    except Exception:
-        pass
+    # Mat khau DSN DB chinh / Redis / kho (secret_values bo gia tri < 8 ky tu; log dung _dsn_passwords day du).
+    cands += _dsn_passwords()
     return _mt.secret_values(*cands)
 
 
-# Mat khau trong DSN bat ky (postgresql://user:pw@host, redis://:pw@host): che theo MAU, vi DSN DB chinh /
-# Redis khong nam trong danh sach gia tri bi mat cua _request_secrets.
-_DSN_PW_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]*://[^:/@\s]*:)([^@\s]+)(@)")
+_DSN_ENV_NAMES = ("DATABASE_URL", "REDIS_URL", "DW_READ_DSN")
+# Mat khau <= 3 ky tu khong che theo gia tri: "abc" gap khap noi trong log, che bua thi log vo nghia.
+_DSN_PW_MIN_LEN = 4
+
+
+def _dsn_passwords() -> list:
+    """Mat khau THAT cua cac DSN cau hinh, dai truoc ngan sau. Che theo gia tri vi thu vien in nguyen DSN trong
+    str(e) (SQLAlchemy "Could not parse SQLAlchemy URL from string '<DSN>'") va mau khong biet chac '@' nao la
+    ranh gioi khi user la email (me@corp) hay mat khau co '@'. urlsplit tach userinfo o '@' CUOI, mat khau sau ':'
+    dau -> dung cho ca hai ca. Doc env tai cho, khong giu lai."""
+    from urllib.parse import unquote as _uq, urlsplit as _us
+    out: set = set()
+    for name in _DSN_ENV_NAMES:
+        dsn = (os.getenv(name) or "").strip()
+        if "://" not in dsn:
+            continue
+        pws = []
+        try:
+            pws.append(_us(dsn).password)
+        except Exception:  # DSN hong (vd cong khong phai so) van khong duoc lam hong nhanh log loi
+            pass
+        # urlsplit cat netloc o '#'/'?' -> mat khau tho "a@b#c" chi con "a"; SQLAlchemy lai lay ca "a@b#c".
+        # Tach tay them: netloc toi '/' dau (khong co '@' thi lui ve ca chuoi: mat khau co '/'),
+        # userinfo toi '@' cuoi, mat khau sau ':' dau.
+        rest = dsn.split("://", 1)[1]
+        head = rest.split("/", 1)[0]
+        if "@" not in head:
+            head = rest
+        userinfo = head.rpartition("@")[0]
+        if ":" in userinfo:
+            pws.append(userinfo.partition(":")[2])
+        for pw in pws:
+            if not pw:
+                continue
+            # Ca ban ma hoa %xx (nam trong DSN/log) lan ban giai ma (driver dung, co the in ra).
+            for v in (pw, _uq(pw)):
+                if len(v) >= _DSN_PW_MIN_LEN:
+                    out.add(v)
+    return sorted(out, key=len, reverse=True)
+
+
+# Du phong cho DSN KHONG nam trong env (vd DSN nguoi van hanh go tay, DSN thu vien tu dung): che theo MAU.
+# Mat khau keo toi '@' CUOI cua netloc (lookahead: khong con '@' truoc '/' hay khoang trang) -> mat khau
+# co '@' / user dang email deu che het; '?'/'#' coi la mot phan mat khau nhu SQLAlchemy (che thua con hon lo).
+# Moi doan gioi han do dai: chuoi dai lap "a://b:c" khong quet bac 2. Chon regex thay vi urlsplit tung ung vien:
+# van phai co regex de tim ung vien trong van ban tu do, urlsplit lai cat sai o '#'/'?'.
+_DSN_PW_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]{0,30}://[^:/?#\s]{0,256}:)([^/\s]{1,256})(@)"
+                        r"(?![^@/\s]{0,256}@)")
 
 
 def _scrub_log_text(s: str, request: Request | None = None, authorization: str | None = None,
@@ -2146,8 +2185,12 @@ def _scrub_log_text(s: str, request: Request | None = None, authorization: str |
     che hong thi tra cau thay the, khong tra ban tho."""
     try:
         from app.adapters import mes_token as _mt
-        s = _mt.scrub_secrets(str(s), _request_secrets(request, authorization,
-                                                       body_ctx if isinstance(body_ctx, dict) else None))
+        if isinstance(s, (bytes, bytearray)):
+            s = bytes(s).decode("utf-8", "replace")
+        # Gop roi xep dai truoc: gia tri A la chuoi con cua B thi thay B truoc, khong de lai duoi cua B.
+        secrets = set(_request_secrets(request, authorization, body_ctx if isinstance(body_ctx, dict) else None))
+        secrets.update(_dsn_passwords())
+        s = _mt.scrub_secrets(str(s), sorted(secrets, key=len, reverse=True))
         return _DSN_PW_RE.sub(lambda m: m.group(1) + _mt.MASK + m.group(3), s)
     except Exception:
         return "(khong che duoc, bo qua chi tiet)"
@@ -2162,6 +2205,15 @@ def _safe_err(e: BaseException, request: Request | None = None, authorization: s
     except Exception:  # __str__ cua loi tu nem loi
         return e.__class__.__name__
     return _scrub_log_text(msg, request, authorization, body_ctx)
+
+
+def _err_kind(e: BaseException) -> str:
+    """Chi ten loai loi, cho log loi ket noi/cau hinh DB va Redis: str(e) cua SQLAlchemy/asyncpg/redis co the
+    in nguyen DSN kem mat khau; che theo gia tri/mau van co ca lot -> o cac cho nay khong ghi thong diep."""
+    try:
+        return type(e).__name__
+    except Exception:
+        return "Exception"
 
 
 def _safe_rid(v) -> str:
