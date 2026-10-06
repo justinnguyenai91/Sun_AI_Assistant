@@ -329,12 +329,21 @@ _REL_STRONG = (
         r"\b(?:tomorrow|tmr)\b|\b(?:next|coming|upcoming)\s+(?:few\s+)?(?:days?|weeks?|weekend|months?|quarters?|years?)\b|"
         r"\bin\s+(?:a\s+)?(?:few|couple\s+of|several)\s+(?:days?|weeks?|months?|hours?)\b|"
         r"\blater\s+(?:today|tonight|this\s+(?:week|month|year))\b|"
+        # B58b: "sang tuan/nam" = "tuan/nam sau"; "tuan ke" (khong phai "tuan ke hoach/ke toan"); "bua sau".
+        r"\bsang\s+(?:tuan|thang|nam|quy)\b|\btuan\s+ke\b(?!\s+(?:hoach|toan))|\bbua\s+sau\b(?!\s+(?:khi|do))|"
+        # Ten thu + toi/sau/nay. Da gap dau nen de trung: "thu tu nay/sau" = "thu tu" (trinh tu) -> "thu tu" chi
+        # nhan "toi"; "hinh chu nhat" khong phai chu nhat; "CN" (cong nhan) chi nhan "toi".
+        r"\bthu\s+(?:[2-7]|hai|ba|nam|sau|bay)\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bthu\s+tu\s+toi\b|"
+        r"(?<!hinh\s)\bchu\s+nhat\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bcn\s+toi\b|"
+        r"\b(?:next|coming|this\s+coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|"
         # 다음 주/달: chi khi theo sau la tro tu / ranh — "다음 주요 데이터" (= cac du lieu chinh sau day) giu.
         r"내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|"
         r"다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])"))
 # Moc tuong lai MO ("mai", "som", "soon"): chi tinh khi cau co tro tu tuong lai ("se/will/예정") — "som nhat",
 # "as soon as" la cach noi, khong phai hua ngay cap nhat.
-_FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\s)\bsoon\b(?!\s+as\b)|\bshortly\b")
+# "on Monday" / "월요일에" cung la moc mo: "we met on Monday" la ke chuyen, chi chan khi co will/예정/겠.
+_FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\s)\bsoon\b(?!\s+as\b)|\bshortly\b|"
+                          r"\bon\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|[월화수목금토일]요일")
 _FUTURE_AUX = re.compile(r"\bse\b|\bsap\b|du\s+kien|\bwill\b|'ll\b|\bgoing\s+to\b|\bshall\b|\bexpected\b|"
                          r"\bscheduled\b|예정|겠|될\s*것|할\s*것")
 _REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
