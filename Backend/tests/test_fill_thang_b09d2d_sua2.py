@@ -102,7 +102,8 @@ def case_column(P=Planner):
 def case_source():
     with open(T.PLANNER_PY, encoding="utf-8") as fh:
         src = fh.read()
-    check("(5) _apply_order_by ca 2 cho dung _order_desc", src.count("reverse = _order_desc(ob)") == 2)
+    # B09d2f: hai ban long gop thanh mot ham cap module -> con dung 1 cho
+    check("(5) _apply_order_by dung _order_desc", src.count("reverse = _order_desc(ob)") == 1)
     check("(5) fill dung _order_desc", "_desc = _order_desc(_ob)" in src)
     # 1 trong _order_desc + 1 nhanh "column" cua fill
     check("(5) so cho doc direction = 2 (%d)" % src.count('.get("direction")'), src.count('.get("direction")') == 2)
@@ -115,16 +116,16 @@ MUTANTS = (
      '_desc = isinstance(_ob, dict) and str(_ob.get("direction") or "").strip().lower() == "desc"',
      (case_pipeline,)),
     ("_apply_order_by (_response_phase) doc rieng, khong strip",
-     "\n            reverse = _order_desc(ob)\n",
-     '\n            reverse = str(ob.get("direction") or "desc").lower() != "asc"\n',
+     "\n    reverse = _order_desc(ob)\n",
+     '\n    reverse = str(ob.get("direction") or "desc").lower() != "asc"\n',
      (case_pipeline, case_other)),
     ("_order_desc bo strip",
-     'str(ob.get("direction") or "desc").strip().lower() != "asc"',
-     'str(ob.get("direction") or "desc").lower() != "asc"',
+     'str(ob.get("direction") or "desc").strip(_EDGE).lower().startswith("asc")',
+     'str(ob.get("direction") or "desc").lower().startswith("asc")',
      (case_unit, case_pipeline)),
     ("_order_desc mac dinh tang",
-     'str(ob.get("direction") or "desc").strip().lower() != "asc"',
-     'str(ob.get("direction") or "asc").strip().lower() != "asc"',
+     'str(ob.get("direction") or "desc").strip(_EDGE).lower().startswith("asc")',
+     'str(ob.get("direction") or "asc").strip(_EDGE).lower().startswith("asc")',
      (case_pipeline,)),
 )
 

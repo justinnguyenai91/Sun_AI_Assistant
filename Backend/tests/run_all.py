@@ -344,6 +344,8 @@ UNIT = [
      ["tests/test_fill_thang_b09d2d_sua2.py"], ""),
     ("Điền tháng thiếu B09d2d — tester vòng 3: ma trận direction (None/''/ASC/NBSP/ZWSP/số/bool/list/ascending) hai bước cùng chiều, số kho FAC01 10/11/01 + ranh năm 12/2024–02/2025, limit 0/-1/'abc' vẫn điền, đột biến",
      ["tests/test_b09d2d_tester3.py"], ""),
+    ("Sắp/cắt B09d2f: order_by + limit chạy cho adapter oee/wh/supply/views (hoi_sau giữ nguyên), field 'Month'/'OEE' khớp khoá dòng, 'ascending' = tăng, lỗi sắp ghi WARNING, tháng điền có ghi chú 'không có dữ liệu', đột biến",
+     ["tests/test_b09d2f.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
