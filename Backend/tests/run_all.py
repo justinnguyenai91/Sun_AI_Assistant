@@ -448,6 +448,9 @@ UNIT = [
     # ~5 s, POST /analyze qua TestClient (kho / Groq gia; khong DB / Groq / MES / kho that)
     ("Độ mới dữ liệu từ kho + chặn chat tự nêu ngày/số — vi/en/ko, kho tắt/lỗi, đột biến (B58)",
      ["tests/test_b58_do_moi.py"], ""),
+    # ~10 s, kho that chi doc qua docker exec sun_dw (bo qua neu khong co), TestClient (Groq / Redis gia)
+    ("B58 tester — ngày đúng kho thật, nguồn hỏng/timeout/lộ DSN, 3 nhánh chat qua guard, ngày tương đối, đột biến",
+     ["tests/test_b58_tester.py"], ""),
     # ~5 s, POST /analyze qua TestClient (Groq / Redis gia; khong Groq / MES / Redis that)
     ("Ngữ cảnh hội thoại tất định — line từ câu, chiều tháng, câu chờ kỳ, decision.filters (B53b1)",
      ["tests/test_b53b1_ngu_canh.py"], ""),
