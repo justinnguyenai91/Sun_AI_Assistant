@@ -1658,8 +1658,8 @@ class Planner:
                 rows_out.append(row)
 
             # Apply optional order_by + limit for computed outputs (Top N / Pareto)
-            # B09d2f: ham cap module (khong con ban long); tu ghi logger.warning khi sap loi.
-            rows_out = _apply_limit(_apply_order_by(rows_out, order_by), limit)
+            # B09d2g (luat 5): chi cat khi da sap that; defect_ppm "N/A" / cot khong khop -> tra du dong.
+            rows_out = _sap_roi_cat(rows_out, order_by, limit)
 
             out = {"data": rows_out, "count": len(rows_out)}
             if debug_info is not None:
@@ -1949,16 +1949,18 @@ class Planner:
                     "processTypeLabels": process_type_labels,
                 })
 
-            result = _apply_order_by(result, order_by)
-            result = _apply_limit(result, limit)
-            
-            # Enrich with computed metrics
+            # B09d2g: enrich TRUOC khi sap: order_by theo plan_attainment_percent/defect_percent/yield_percent
+            # truoc day sap tren cot chua co -> "line dat thap nhat" ra dong dau chua sap. enrich chi them khoa
+            # dang thieu, khong ghi de -> doi thu tu an toan.
             try:
                 from .metrics_insights import metrics_computer
                 result = metrics_computer.enrich_rows(result)
             except Exception as e:
                 logger.warning(f"Failed to enrich metrics: {e}")
-            
+
+            # Luat 5: chi cat limit khi da sap that, khong thi tra du dong (khong bia "top N").
+            result = _sap_roi_cat(result, order_by, limit)
+
             return {"data": result, "count": len(result)}
 
         # Generic multi-dimension aggregation (config-driven group_by list)
@@ -2302,16 +2304,18 @@ class Planner:
                 v["avgTactTime"] = avg_tact
                 result.append(v)
 
-            result = _apply_order_by(result, order_by)
-            result = _apply_limit(result, limit)
-            
-            # Enrich with computed metrics
+            # B09d2g: enrich TRUOC khi sap: order_by theo plan_attainment_percent/defect_percent/yield_percent
+            # truoc day sap tren cot chua co -> "line dat thap nhat" ra dong dau chua sap. enrich chi them khoa
+            # dang thieu, khong ghi de -> doi thu tu an toan.
             try:
                 from .metrics_insights import metrics_computer
                 result = metrics_computer.enrich_rows(result)
             except Exception as e:
                 logger.warning(f"Failed to enrich metrics: {e}")
-            
+
+            # Luat 5: chi cat limit khi da sap that, khong thi tra du dong (khong bia "top N").
+            result = _sap_roi_cat(result, order_by, limit)
+
             return {"data": result, "count": len(result)}
 
         # default: return raw rows with computed metrics

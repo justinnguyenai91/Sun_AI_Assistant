@@ -378,7 +378,10 @@ def phan_g():
                      {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"], "top": 2}}, sid)
     n = len((body.get("planner_result") or {}).get("data") or [])
     last = STORE.get("session:%s:last_result" % sid) or []
-    check("G0 luot 1 tao bang top 2 (%s, %d dong, cache %d)" % (code, n, len(last)), code == 200 and 0 < len(last) < 5)
+    # B09d2g (luat 5): tool san_luong dat limit tu "top" ma khong dat order_by -> nhanh gom line khong cat nua
+    # (2 dong dau chua sap = bia top 2) -> bang du 5 line. G1 van kiem: khong tuyen bo top-1 sai tren bang nay.
+    check("G0 luot 1 top 2 khong order_by -> khong cat, du 5 line (%s, %d dong, cache %d)" % (code, n, len(last)),
+          code == 200 and len(last) == 5)
     # Luot 2: hoi tren bang vua xem -> bang chi co top 2 -> "thap nhat" tren bang cat = SAI (thap nhat that la BA00 6.776)
     Ctx.saved = {"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                  "last_entity": "production"}

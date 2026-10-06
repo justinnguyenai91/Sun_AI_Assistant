@@ -386,6 +386,8 @@ UNIT = [
      ["tests/test_b09d2f_tester.py"], ""),
     ("Sắp/cắt B09d2f — tester vòng 2: 3 nhóm số/chuỗi/thiếu (chuỗi số \"95\", Decimal, bool, ±inf, NaN/\"nan\"/ô trống/NBSP, dòng không dict) cả asc/desc, ổn định khi bằng nhau, limit lạ, field hoa/thường/NBSP, dòng thiếu cột đầu/cuối, \"top 3 line OEE thấp nhất\" qua to_semantic_plan không cắt bịa, đột biến",
      ["tests/test_b09d2f_tester2.py"], ""),
+    ("Sắp/cắt B09d2g: luật 5 cho nhánh computed + gom nhóm line + gom nhiều chiều (chỉ cắt limit khi đã sắp thật; field lạ/thiếu/cả cột None → đủ dòng + log), enrich tỉ lệ trước khi sắp (\"line đạt kế hoạch thấp nhất\"), ma trận giá trị/limit/field/direction, đột biến",
+     ["tests/test_b09d2g.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
