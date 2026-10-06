@@ -22,11 +22,23 @@ T5. Hai ca T5 cu cua tester3 (B53b2b sua) theo quyet dinh dieu phoi: dao chieu K
     thang (11->2, 4 thang) phai vat nam (11/2025-02/2026), KHONG hoi lai; chi dao > 6 thang moi hoi
     lai. Khong noi rong gi khac ngoai 2 ca nay.
 
+T6 (tester vong 2). range_guard moi (muc rule=month, ham _la_mot_dau_khoang trong
+    time_expressions.py) khong duoc chan NHAM cau mot thang / ma so / mau hinh khac dang khoang da
+    dung tu truoc: ma model dinh dau noi ("T8-100", "T8 va line 3"), chi so khac khong phai thang
+    ("line 2 den 6", "top 3 - 5"), mot thang don co nam ("thang 8 - 2026", "T8 nam 2026"), so sanh
+    hai thang DA la month_span tu truoc ("so sanh thang 8 voi thang 9"). Doi chung voi ban truoc
+    coder2 (c702e23) — da xac nhan bang tay, ket qua giong nhau tung ca.
+T7. Nhom gan nam con sot: khoang trang la (ZWSP) dong thoi ca hai dau, chu HOA toan cau, khong dau,
+    "nam" DINH LIEN khong cach ("T12năm2026đếnT1") van phai ra dung khoang; dao > 6 thang ma nam
+    dinh lien ca hai dau ("T9năm2026đếnT7") van phai hoi lai (khong duoc an nam dinh lien lam viec
+    doi > 6 thang thanh khop tay). Kem kiem ReDoS: cau rat dai khong treo qua 1s.
+
 Chay:  python tests/test_b53b2b_tester.py   (tu thu muc Backend).
 """
 import io
 import os
 import sys
+import time
 from datetime import date
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -110,12 +122,67 @@ def phan_t5_quyet_dinh_dieu_phoi():
         check("T5 %r dao > 6 thang khong nam phai hoi lai (%s)" % (s, ky(s)), ky(s) is None)
 
 
+def phan_t6_range_guard_khong_chan_nham():
+    # Ma model / chi so khac thang dinh dau noi: giu nhu truoc coder2 (muc rule=month van tra ve).
+    for s, mong in (
+        ("T8-100", ("month", "2026-08-01", "2026-08-31")),
+        ("sản phẩm T8-100 và T9-200", ("month", "2026-08-01", "2026-08-31")),
+        ("T8 và line 3", ("month", "2026-08-01", "2026-08-31")),
+        ("T8, line 3", ("month", "2026-08-01", "2026-08-31")),
+        ("tháng 8 line 2 đến 6", ("month", "2026-08-01", "2026-08-31")),
+    ):
+        r = ky(s)
+        check("T6 %r khong duoc bi range_guard chan nham thanh None (%s, mong %s)"
+              % (s, r, mong), r == mong)
+    # Chi so khac thang (khong co tu "thang"/"T<so>" o ve kia) van phai None nhu truoc.
+    for s in ("line 2 đến 6", "top 3 - 5"):
+        check("T6 %r van phai None (chi so, khong phai khoang thang) (%s)" % (s, ky(s)),
+              ky(s) is None)
+    # Mot thang don co nam / so sanh hai thang da la month_span — khong duoc doi.
+    check("T6 'tháng 8 - 2026' phai giu month_year (%s)" % (ky("tháng 8 - 2026"),),
+          ky("tháng 8 - 2026") == ("month_year", "2026-08-01", "2026-08-31"))
+    check("T6 'T8 năm 2026' phai giu month_year (%s)" % (ky("T8 năm 2026"),),
+          ky("T8 năm 2026") == ("month_year", "2026-08-01", "2026-08-31"))
+    check("T6 'so sánh tháng 8 với tháng 9' phai giu month_span (%s)"
+          % (ky("so sánh tháng 8 với tháng 9"),),
+          ky("so sánh tháng 8 với tháng 9") == span("2026-08-01", "2026-09-30"))
+    # Mot thang thuong, khong co gi o ve kia: van phai ra month binh thuong.
+    check("T6 'tháng 8' don phai giu month (%s)" % (ky("tháng 8"),),
+          ky("tháng 8") == ("month", "2026-08-01", "2026-08-31"))
+
+
+def phan_t7_nam_dinh_bien():
+    for s, mong in (
+        ("T12 NĂM 2026 ĐẾN T1", span("2026-12-01", "2027-01-31")),
+        ("t12 nam 2026 den t1", span("2026-12-01", "2027-01-31")),
+        ("T12​​năm​2026​đến​T1", span("2026-12-01", "2027-01-31")),
+        ("T12năm2026đếnT1", span("2026-12-01", "2027-01-31")),
+        ("THÁNG 12 NĂM 2026 ĐẾN THÁNG 1", span("2026-12-01", "2027-01-31")),
+        ("T12 Năm 2026 Đến T1", span("2026-12-01", "2027-01-31")),
+    ):
+        r = ky(s)
+        check("T7 %r (khoang trang la / hoa / khong dau / nam dinh lien) phai la %s (%s)"
+              % (s, mong, r), r == mong)
+    # Dao > 6 thang: nam dinh lien KHONG duoc "an" luat hoi lai.
+    check("T7 'T9năm2026đếnT7' dao > 6 thang van phai hoi lai du nam dinh lien (%s)"
+          % (ky("T9năm2026đếnT7"),), ky("T9năm2026đếnT7") is None)
+    # ReDoS: cau rat dai khong duoc treo.
+    long_s = ("T1 T2 T3 T4 " * 2000) + "T5 đến"
+    t0 = time.time()
+    te.find(long_s, HN)
+    dt = time.time() - t0
+    check("T7 ReDoS: cau dai (%d ky tu) phai xu ly duoi 1s (mat %.3fs)" % (len(long_s), dt),
+          dt < 1.0)
+
+
 try:
     phan_t1_bug_abbr_nam()
     phan_t2_doi_chung_chu_day_du()
     phan_t3_ranh_nam_moi()
     phan_t4_am()
     phan_t5_quyet_dinh_dieu_phoi()
+    phan_t6_range_guard_khong_chan_nham()
+    phan_t7_nam_dinh_bien()
 except Exception as e:  # loi bat ngo van phai in dong ket qua cho run_all
     print("SAI  loi bat ngo:", repr(e))
     fails += 1
