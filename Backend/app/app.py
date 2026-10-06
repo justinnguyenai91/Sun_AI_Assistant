@@ -1169,9 +1169,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.usage import meter as _meter
                 # Dat nhan TRUOC to_thread: context duoc sao chep luc goi.
                 with _meter.purpose("chat"):
-                    return await _aio.wait_for(
+                    _raw = await _aio.wait_for(
                         _aio.to_thread(route_llm, messages, 0.7, _max_tok), timeout=timeout_s
                     )
+                # B58 luat 5: loc NGAY TAI DAY chu khong o tung noi goi — moi nhanh chat (xa giao, gate,
+                # rewriter, hoi-dap khong bang, nhanh moi sau nay) deu nhan cau da loc truoc save_message.
+                from app.services import data_freshness as _fresh_g
+                return _fresh_g.guard_chat_reply(_raw, locale)
             except Exception as e:
                 logger.warning("Chat LLM khong phan hoi (%s): tra loi mac dinh", type(e).__name__)
                 return (
@@ -1387,8 +1391,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _needs_rewriter_ok = _strength != "strong"
 
         if not _is_data_req:
-            # B58 luat 5: cau xa giao khong co nguon du lieu -> LLM neu ngay / nam / con so la bia, thay cau co dinh.
-            assistant_text = _fresh.guard_chat_reply(await _chat_via_llm(user_input), locale)
+            # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
+            assistant_text = await _chat_via_llm(user_input)
             await _persist_exchange(assistant_text)
             return JSONResponse(
                 content={

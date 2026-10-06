@@ -300,19 +300,81 @@ _OUT_WORDNUM = re.compile(
     r"hundred|thousand|million|dozen)\s+(line|day\s*chuyen|dong|ban\s*ghi|nha\s*may|ngay|thang|tuan|loi|san\s*pham|"
     r"lines|rows|records|days|weeks|months|years|factories|defects|units|products)\b")
 
+# Nam dinh chu ("june2024", "FY2024", "2024Q3"): _CODE_TOKEN coi la ma va xoa ca nam -> bat rieng tren cau goc.
+# Chi nhan tien to la ten thang / fy / cy / q / h, va khong dinh "-": ma may "TMS-2024-01", "LOT2024" van giu.
+_MONTH_EN = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
+             r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec")
+_OUT_YEAR_GLUED = re.compile(
+    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _MONTH_EN + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
+    r"|\b(?:fy|cy)\s*'?\d{2}\b")
+
+# Moc thoi gian TUONG DOI chi la loi khi gan voi do moi / pham vi du lieu ("cap nhat den hom qua", "data up to
+# last year", "작년까지") — mot minh "hom nay" / "today" la xa giao ("Hom nay ban the nao?") nen KHONG chan.
+# Manh: tu dung duoc voi dong tu cap nhat. Yeu ("nay", "now", "hien tai", "현재"): chi khi dung ngay sau "den/until/까지".
+_REL_STRONG = (
+    r"\bhom\s+(?:nay|qua|kia|truoc)\b|\bbua\s+(?:nay|qua|truoc)\b|\bngay\s+mai\b|"
+    r"\b(?:tuan|thang|nam|quy)\s+(?:truoc|nay|qua|ngoai|roi|vua\s+roi|vua\s+qua)\b|\bgan\s+day\b|\bmoi\s+day\b|"
+    r"\b(?:vai|may|mot\s+vai|mot\s+so)\s+(?:ngay|hom|tuan|thang|nam)\s+(?:truoc|qua)\b|"
+    r"\b(?:cuoi|dau|giua)\s+(?:tuan|thang|nam|quy)\b|"
+    r"\b(?:today|yesterday|tonight|recently|lately|ytd|mtd|ago)\b|"
+    r"\b(?:last|this|previous|past|prior|current)\s+(?:few\s+)?(?:days?|weeks?|weekend|months?|quarters?|years?)\b|"
+    r"\b(?:year|month)[\s\-]to[\s\-]date\b|"
+    r"\b(?:start|end|beginning|middle)\s+of\s+(?:the|this|last)\s+(?:week|month|quarter|year)\b|"
+    r"어제|그제|그저께|오늘|작년|올해|금년|전년|지난|이번\s*(?:달|주|해|분기)|최근|전월|전주|금월|금주|"
+    r"며칠\s*전|몇\s*(?:일|주|달|개월|년)\s*전|월초|월말|연초|연말")
+_REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
+             r"\b(?:" + _MONTH_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
+# Chu the do moi: thieu no thi cau co "hom nay"/"today" la chao hoi, khong phai noi ve du lieu.
+_FRESH_SUBJ = re.compile(
+    r"du\s+lieu|so\s+lieu|\bdl\b|kien\s+thuc|thong\s+tin|cap\s+nhat|dong\s+bo|\bdata\b|\bdataset|\bdatabase|"
+    r"\bknowledge\b|\binformation\b|\binfo\b|\brecords\b|\bfigures\b|\bupdat\w*|\brefresh\w*|\bsync\w*|"
+    r"\btrain(?:ed|ing)\b|\bcut[\s\-]?off\b|데이터|자료|정보|수치|업데이트|갱신|학습|지식|반영|동기화")
+# Dong tu / tinh tu do moi: di voi tu tuong doi manh o bat ky dau trong cau ("last updated yesterday").
+_FRESH_VERB = re.compile(
+    r"cap\s+nhat|dong\s+bo|lam\s+moi|moi\s+nhat|gan\s+nhat|chua\s+co|da\s+co|khong\s+co|co\s+san|"
+    r"\bupdat\w*|\brefresh\w*|\bsync\w*|\btrain(?:ed|ing)\b|\bcut[\s\-]?off\b|\blatest\b|\bmost\s+recent\b|"
+    r"\b(?:un)?available\b|\bnot\s+yet\b|\bno\s+data\b|\bcovers?\b|\bcoverage\b|\bincludes?\b|\bcontains?\b|"
+    r"bao\s+gom|"
+    r"업데이트|갱신|반영|학습|최신|동기화|없|있습니다|있어요")
+_REL_STRONG_RX = re.compile(_REL_STRONG)
+# "den / until" + toi da 3 tu dem ("het", "the end of") + moc (manh hoac yeu).
+_FRESH_UNTIL = re.compile(
+    r"\b(?:den|toi|cho\s+den|tinh\s+den|until|till|through|thru|up\s*to|as\s+of|as\s+at|since)"
+    r"(?:\s+(?:het|ngay|luc|the|end|of|cuoi|dau|khoang|around|about)){0,3}\s+(?:" + _REL_STRONG + "|" + _REL_WEAK + ")")
+# Tieng Han: moc + 까지 / 기준 / 부터 ("작년까지", "어제 기준").
+_FRESH_KO = re.compile(r"(?:" + _REL_STRONG + "|" + _REL_WEAK + r")\s*(?:까지|기준|부터)")
+# Dau dong danh so "1. ", "2) " la danh sach, khong phai so lieu.
+_LIST_NUM = re.compile(r"(?m)^\s*\d{1,2}[.)]\s+")
+
+
+def _relative_freshness(t: str) -> bool:
+    """Cau (da gap dau) noi do moi / pham vi du lieu bang moc tuong doi."""
+    for sent in re.split(r"[.!?\n。;]+", t):
+        if not _FRESH_SUBJ.search(sent):
+            continue
+        if _FRESH_UNTIL.search(sent) or _FRESH_KO.search(sent):
+            return True
+        if _FRESH_VERB.search(sent) and _REL_STRONG_RX.search(sent):
+            return True
+    return False
+
 
 def _has_unsourced_fact(reply: str) -> Optional[str]:
     """Ly do (de ghi log) neu cau chat co ngay / nam / ky / con so khong co nguon; None neu sach."""
-    t = _fold(reply)
+    # Bo ky tu vo hinh (Cf: ZWSP, WJ, SHY...) — "hom​qua" khong duoc lach bo loc; o day thien ve chan.
+    t = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(reply))
     # Ma nha may / line / may (FAC01, DJVN1, TMS-023-0001) giu nguyen — bo ma TRUOC khi tim nam / ngay, neu khong
     # "023-00" trong ma may thanh ngay. Q3 / "3rd" xet tren cau goc (Q3 trong dang ma).
     bare = _CODE_TOKEN.sub(" ", t)
+    bare = _LIST_NUM.sub(" ", bare)
     for name, rx, src in (("ky", _OUT_PERIOD, t), ("so_chu", _OUT_WORDNUM, t), ("nam", _OUT_YEAR, bare),
-                          ("ngay", _OUT_DATE, bare)):
+                          ("nam_dinh_chu", _OUT_YEAR_GLUED, t), ("ngay", _OUT_DATE, bare)):
         if rx.search(src):
             return name
     if re.search(r"\d", bare):
         return "so"
+    if _relative_freshness(t):
+        return "moc_tuong_doi"
     return None
 
 
