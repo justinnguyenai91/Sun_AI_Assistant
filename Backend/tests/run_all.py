@@ -172,6 +172,9 @@ UNIT = [
     ("Nhập/xuất kho — nhập SX RETURN (B04k)", ["tests/test_build_core_move_rt.py"], "docker"),
     ("Nhập/xuất kho — nhập SX RETURN, kiểm thử độc lập (B04k)", ["tests/test_b04k_kiemthu.py"], "docker"),
     ("Nhập/xuất kho — RETURN âm đầu triển khai / sau mốc 2024-09-01, kiểm thử độc lập (B04n)", ["tests/test_b04n_kiemthu.py"], "docker"),
+    # ~1.5 phut: cau dem RT cua --check o co TMS (2 trieu nhan, 513k lich su) < 30 s, so khong doi (JD0710)
+    ("Nhập/xuất kho — câu đếm RT của --check nhanh ở cỡ TMS, số không đổi (JD0710)",
+     ["tests/test_build_core_move_rt_nhanh.py"], "docker"),
     ("Kiểm khớp API — K17 so mọi phiếu D019001, nhãn vượt nhập GR+RT, kiểm thử độc lập (B04l)", ["tests/test_b04l_kiemthu.py"], "docker"),
     ("Tồn theo nhãn — ca hỏng", ["tests/test_build_core_onhand_hong.py"], "nang"),
     ("Tồn theo nhãn — ca hỏng (cột/o12)", ["tests/test_build_core_onhand_hong_cot.py"], "nang"),
