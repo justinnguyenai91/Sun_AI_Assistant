@@ -90,6 +90,8 @@ UNIT = [
      ["tests/test_b54s_tester2.py"], ""),
     ("Che bí mật — tester độc lập vòng 3: mẫu DSN (@ trong mật khẩu/user, asyncpg, redis), _safe_rid, traceback chuỗi lỗi, 422 /history, đột biến (B54s)",
      ["tests/test_b54s_tester3.py"], ""),
+    ("Che mật khẩu DSN theo giá trị — tester B54s2: nhóm ký tự @#?/: email unicode, lỗi asyncpg/SQLAlchemy/redis thật, đột biến bản chép (B54s2)",
+     ["tests/test_b54s2_tester.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
