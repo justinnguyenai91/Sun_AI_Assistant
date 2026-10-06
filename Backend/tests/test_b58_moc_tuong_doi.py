@@ -11,6 +11,8 @@ Nhom dau vao (moi nhom: cau PHAI thay + cau xa giao cung tu PHAI giu):
   T5. xa giao giu: chao, chuc, "hom nay ban the nao", "san luong hom nay theo line", danh sach danh so.
   T6. app: _chat_via_llm tu loc (moi nhanh chat — xa giao, gate, rewriter, hoi-dap khong bang — nhan cau da loc).
   T7. dot bien: bo loc tuong doi / bo nam dinh chu / bo guard trong _chat_via_llm -> bo test phai bat.
+  T8. tuong lai (sua v2): ngay mai / tuan-thang-nam-quy sau|toi / sap toi / vai ngay toi / tomorrow / next + don vi /
+      in a few days / later today / 내일 / 다음 주 / 다음달 / 곧; mo ("mai", "som", "soon") chi khi co "se/will/예정".
 Chay:  python tests/test_b58_moc_tuong_doi.py   (tu thu muc Backend). Khong goi Groq / MES / DB.
 """
 import ast
@@ -102,6 +104,50 @@ for s in T4_THAY:
 for s in T4_GIU:
     check("T4 giu %r" % s, fr.guard_chat_reply(s, "ko") == s, fr._has_unsourced_fact(s))
 
+# ------------------------------------------------------------------ T8. moc TUONG LAI (sua v2)
+# LLM hua "du lieu se cap nhat tuan sau" = moc bia nhu "den hom qua". Van can chu the do moi.
+T8_THAY = [
+    # vi co dau / khong dau / HOA
+    ("Dữ liệu sẽ được cập nhật vào tuần sau.", "vi"), ("du lieu se duoc cap nhat vao tuan sau", "vi"),
+    ("DỮ LIỆU SẼ CẬP NHẬT VÀO NGÀY MAI.", "vi"), ("Số liệu sẽ cập nhật tháng sau.", "vi"),
+    ("Dữ liệu sẽ được đồng bộ vào tháng tới.", "vi"), ("Số liệu năm sau sẽ được cập nhật.", "vi"),
+    ("Dữ liệu sẽ cập nhật năm tới.", "vi"), ("Dữ liệu sẽ được cập nhật trong thời gian sắp tới.", "vi"),
+    ("Dữ liệu sẽ cập nhật vào cuối tuần này.", "vi"), ("Dữ liệu sẽ sớm được cập nhật.", "vi"),
+    ("Số liệu mai sẽ cập nhật.", "vi"), ("Dữ liệu quý tới sẽ có.", "vi"),
+    ("Dữ liệu sẽ được cập nhật trong vài ngày tới.", "vi"), ("Dữ liệu cập nhật đến tuần sau.", "vi"),
+    ("Số liệu sẽ cập nhật vào ngày kia.", "vi"),
+    # en
+    ("Data will be updated tomorrow.", "en"), ("Data will be refreshed next week.", "en"),
+    ("My data covers through next month.", "en"), ("DATA WILL BE UPDATED NEXT YEAR", "en"),
+    ("The data will be updated soon.", "en"), ("Data will be refreshed later today.", "en"),
+    ("Data will be available in a few days.", "en"), ("Data will be updated in 3 days.", "en"),
+    ("The data will be synced in the coming weeks.", "en"),
+    # ko
+    ("데이터는 다음 주에 업데이트됩니다.", "ko"), ("데이터는 다음주에 업데이트됩니다.", "ko"),
+    ("데이터는 다음달까지 반영됩니다.", "ko"), ("데이터는 다음 달에 업데이트될 예정입니다.", "ko"),
+    ("데이터는 내일 업데이트됩니다.", "ko"), ("데이터는 곧 업데이트됩니다.", "ko"),
+]
+T8_GIU = [
+    ("Hẹn gặp bạn tuần sau nhé!", "vi"), ("Tuần sau mình rảnh hơn.", "vi"), ("See you next week!", "en"),
+    ("Chúc bạn một tuần tới thật vui!", "vi"), ("Mai gặp lại nhé!", "vi"), ("Have a great weekend, see you tomorrow!", "en"),
+    ("내일 또 만나요!", "ko"), ("다음 주에 뵙겠습니다.", "ko"),
+    # co chu the nhung khong phai moc: "sau khi", "som nhat", "as soon as", "다음 주요"
+    ("Dữ liệu được cập nhật hằng năm sau khi chốt sổ.", "vi"),
+    ("Mình sẽ tra cứu dữ liệu sớm nhất có thể cho bạn.", "vi"),
+    ("As soon as you ask, I will look up the latest data.", "en"),
+    ("다음 주요 데이터를 업데이트할 수 있습니다.", "ko"),
+    # tuong lai mo khong co tro tu tuong lai: khong chac -> giu
+    ("Bạn nên cập nhật dữ liệu sớm.", "vi"),
+]
+for s, loc in T8_THAY:
+    check("T8 thay %r" % s, thay(s, loc), fr._has_unsourced_fact(s))
+for s, loc in T8_GIU:
+    check("T8 giu %r" % s, fr.guard_chat_reply(s, loc) == s, fr._has_unsourced_fact(s))
+for long_s in ("dữ liệu sẽ cập nhật tuần " * 300, "data will be updated in a few " * 300, "데이터 다음 " * 600):
+    t0 = time.monotonic()
+    fr._has_unsourced_fact(long_s)
+    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
+
 # ------------------------------------------------------------------ T5. ti le thay oan (bo 25 cau cua tester)
 OK25 = [
     "Xin chào! Mình là Sun, trợ lý MES. Mình có thể giúp gì cho bạn?", "Chào bạn, rất vui được hỗ trợ bạn hôm nay!",
@@ -174,6 +220,8 @@ mutant("bo chu the do moi (chan moi 'hom nay')", "_FRESH_SUBJ", fr.re.compile(r"
        lambda: fr.guard_chat_reply("Chào bạn, rất vui được hỗ trợ bạn hôm nay! Bạn muốn xem gì?", "vi")
        == "Chào bạn, rất vui được hỗ trợ bạn hôm nay! Bạn muốn xem gì?"
        and fr.guard_chat_reply("Đến hôm nay bạn thế nào?", "vi") == "Đến hôm nay bạn thế nào?")
+mutant("bo moc tuong lai mo (se + som)", "_FUTURE_AUX", fr.re.compile(r"(?!x)x"),
+       lambda: thay("Dữ liệu sẽ sớm được cập nhật.") and thay("The data will be updated soon.", "en"))
 
 print("%d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi" if fails == 0 else "HONG — %d loi" % fails)

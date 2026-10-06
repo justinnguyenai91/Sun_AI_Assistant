@@ -321,7 +321,22 @@ _REL_STRONG = (
     r"\b(?:year|month)[\s\-]to[\s\-]date\b|"
     r"\b(?:start|end|beginning|middle)\s+of\s+(?:the|this|last)\s+(?:week|month|quarter|year)\b|"
     r"어제|그제|그저께|오늘|작년|올해|금년|전년|지난|이번\s*(?:달|주|해|분기)|최근|전월|전주|금월|금주|"
-    r"며칠\s*전|몇\s*(?:일|주|달|개월|년)\s*전|월초|월말|연초|연말")
+    r"며칠\s*전|몇\s*(?:일|주|달|개월|년)\s*전|월초|월말|연초|연말|" + (
+        # Moc TUONG LAI: LLM hua "du lieu se cap nhat tuan sau" cung la moc bia nhu "den hom qua".
+        # "sau" khong theo "khi/do": "cap nhat hang nam sau khi chot so" la quy trinh, khong phai moc.
+        r"\bngay\s+kia\b|\b(?:tuan|thang|nam|quy)\s+(?:sau(?!\s+(?:khi|do))|toi|ke\s+tiep|tiep\s+theo)\b|"
+        r"\bsap\s+toi\b|\bthoi\s+gian\s+toi\b|\b(?:vai|may|mot\s+vai)\s+(?:ngay|hom|tuan|thang)\s+(?:toi|nua)\b|"
+        r"\b(?:tomorrow|tmr)\b|\b(?:next|coming|upcoming)\s+(?:few\s+)?(?:days?|weeks?|weekend|months?|quarters?|years?)\b|"
+        r"\bin\s+(?:a\s+)?(?:few|couple\s+of|several)\s+(?:days?|weeks?|months?|hours?)\b|"
+        r"\blater\s+(?:today|tonight|this\s+(?:week|month|year))\b|"
+        # 다음 주/달: chi khi theo sau la tro tu / ranh — "다음 주요 데이터" (= cac du lieu chinh sau day) giu.
+        r"내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|"
+        r"다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])"))
+# Moc tuong lai MO ("mai", "som", "soon"): chi tinh khi cau co tro tu tuong lai ("se/will/예정") — "som nhat",
+# "as soon as" la cach noi, khong phai hua ngay cap nhat.
+_FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\s)\bsoon\b(?!\s+as\b)|\bshortly\b")
+_FUTURE_AUX = re.compile(r"\bse\b|\bsap\b|du\s+kien|\bwill\b|'ll\b|\bgoing\s+to\b|\bshall\b|\bexpected\b|"
+                         r"\bscheduled\b|예정|겠|될\s*것|할\s*것")
 _REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
              r"\b(?:" + _MONTH_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
 # Chu the do moi: thieu no thi cau co "hom nay"/"today" la chao hoi, khong phai noi ve du lieu.
@@ -331,7 +346,7 @@ _FRESH_SUBJ = re.compile(
     r"\btrain(?:ed|ing)\b|\bcut[\s\-]?off\b|데이터|자료|정보|수치|업데이트|갱신|학습|지식|반영|동기화")
 # Dong tu / tinh tu do moi: di voi tu tuong doi manh o bat ky dau trong cau ("last updated yesterday").
 _FRESH_VERB = re.compile(
-    r"cap\s+nhat|dong\s+bo|lam\s+moi|moi\s+nhat|gan\s+nhat|chua\s+co|da\s+co|khong\s+co|co\s+san|"
+    r"cap\s+nhat|dong\s+bo|lam\s+moi|moi\s+nhat|gan\s+nhat|chua\s+co|da\s+co|se\s+co|khong\s+co|co\s+san|"
     r"\bupdat\w*|\brefresh\w*|\bsync\w*|\btrain(?:ed|ing)\b|\bcut[\s\-]?off\b|\blatest\b|\bmost\s+recent\b|"
     r"\b(?:un)?available\b|\bnot\s+yet\b|\bno\s+data\b|\bcovers?\b|\bcoverage\b|\bincludes?\b|\bcontains?\b|"
     r"bao\s+gom|"
@@ -355,6 +370,8 @@ def _relative_freshness(t: str) -> bool:
         if _FRESH_UNTIL.search(sent) or _FRESH_KO.search(sent):
             return True
         if _FRESH_VERB.search(sent) and _REL_STRONG_RX.search(sent):
+            return True
+        if _FRESH_VERB.search(sent) and _FUTURE_SOFT.search(sent) and _FUTURE_AUX.search(sent):
             return True
     return False
 
