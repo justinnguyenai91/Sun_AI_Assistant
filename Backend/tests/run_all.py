@@ -321,6 +321,8 @@ UNIT = [
      ["tests/test_fill_thang_b09d2d_sua1.py"], ""),
     ("Điền tháng thiếu B09d2d — tester vòng 2: 3 lỗi vòng 1 qua pipeline, group_by [year,month,line]/[quarter,month], thứ tự dòng thật giữ như _response_phase (order_by month không direction/descending), dữ liệu lẫn defectDate, ranh năm, DJVN1, câu rỗng báo không có dữ liệu",
      ["tests/test_fill_thang_b09d2d_tester2.py"], ""),
+    ("Điền tháng thiếu B09d2d — sửa vòng 2: một hàm _order_desc đọc chiều order_by cho cả _apply_order_by và bước điền (thiếu direction/None/''/descending = giảm, ' ASC ' = tăng), đột biến",
+     ["tests/test_fill_thang_b09d2d_sua2.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

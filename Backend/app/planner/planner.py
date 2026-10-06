@@ -254,6 +254,16 @@ _RATE_KEY_RE = re.compile(r"(_percent|_pct|rate|ratio|ppm|%)\s*$|^avg", re.IGNOR
 _DIM_KEY_RE = re.compile(r"^(line|model|processtype|prodstatus|productionstatus|shift|symptom)_?(code|name|id)?$")
 
 
+def _order_desc(ob: Any) -> bool:
+    """B09d2d: mot noi duy nhat doc chieu cua order_by. _apply_order_by va buoc dien thang truoc day tu doc
+    voi mac dinh khac nhau (thieu direction: mot ben giam, mot ben tang) -> dien xong dao nguoc thu tu.
+    Thieu / None / "" / "descending" -> giam (mac dinh cu cua _apply_order_by); chi "asc" (bo khoang trang,
+    khong phan biet hoa/thuong) moi la tang."""
+    if not isinstance(ob, dict):
+        return True
+    return str(ob.get("direction") or "desc").strip().lower() != "asc"
+
+
 def _is_dim_key(k: Any) -> bool:
     s = str(k).strip().lower()
     return s in _PO_DIMS or bool(_DIM_KEY_RE.match(s))
@@ -677,7 +687,12 @@ class Planner:
             if _ob_field and (not isinstance(_ob_field, str) or _norm_dim(_ob_field) != "month"):
                 return response
             # Sap lai sau khi dien phai giu chieu nguoi hoi: "month desc" ma tra 10,11,12,01 la sai thu tu.
-            _desc = isinstance(_ob, dict) and str(_ob.get("direction") or "").strip().lower() == "desc"
+            # Dang {"field": "month"}: _apply_order_by da sap -> doc chieu cung ham voi no. Dang khac
+            # ({"column": ...}) buoc truoc khong sap -> chi giam khi nguoi hoi ghi ro "desc" nhu cu.
+            if isinstance(_ob, dict) and isinstance(_ob.get("field"), str) and _ob.get("field"):
+                _desc = _order_desc(_ob)
+            else:
+                _desc = isinstance(_ob, dict) and str(_ob.get("direction") or "").strip().lower() == "desc"
 
             # Date range might be at top level or in filters
             filters = execution_plan.get("filters") or {}
@@ -1529,8 +1544,7 @@ class Planner:
                     field = ob.get("field")
                     if not field or not isinstance(field, str):
                         return rows
-                    direction = str(ob.get("direction") or "desc").lower()
-                    reverse = direction != "asc"
+                    reverse = _order_desc(ob)
 
                     def key_fn(r):
                         if not isinstance(r, dict):
@@ -1581,8 +1595,7 @@ class Planner:
             field = ob.get("field")
             if not field or not isinstance(field, str):
                 return rows
-            direction = str(ob.get("direction") or "desc").lower()
-            reverse = direction != "asc"
+            reverse = _order_desc(ob)
 
             def key_fn(r):
                 if not isinstance(r, dict):

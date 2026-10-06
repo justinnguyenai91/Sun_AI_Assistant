@@ -96,10 +96,13 @@ def case_dim(P):
 def case_desc(P):
     base = [row("2026-01"), row("2025-11"), row("2025-10"), row(None, totalPlanQty=7)]
     for ob in ({"field": "month", "direction": "desc"}, {"field": "Month", "direction": "DESC"},
-               {"field": "month", "direction": " desc "}):
+               {"field": "month", "direction": " desc "},
+               # sua 2: thieu direction / None / "" / "descending" -> _apply_order_by da sap giam, fill phai giu giam
+               {"field": "month"}, {"field": "month", "direction": None}, {"field": "month", "direction": ""},
+               {"field": "month", "direction": "descending"}):
         ms = months(fill(P, base, plan("month", order_by=ob)))
         check("(2) %r: giam dan, None cuoi %r" % (ob, ms), ms == ["2026-01", "2025-12", "2025-11", "2025-10", None])
-    for ob in ({"field": "month", "direction": "asc"}, {"field": "month"}, None):
+    for ob in ({"field": "month", "direction": "asc"}, {"field": "month", "direction": " ASC "}, None):
         ms = months(fill(P, base, plan("month", order_by=ob)))
         check("(2) %r: tang dan, None cuoi %r" % (ob, ms), ms == ["2025-10", "2025-11", "2025-12", "2026-01", None])
     # nhieu line trong 1 thang: desc khong dao thu tu line trong cung thang (sort on dinh)
