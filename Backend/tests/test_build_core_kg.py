@@ -402,7 +402,7 @@ TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1
 
 
 # B36: [so canh, co first_date, co last_date] theo "nha may|rel"
-TMS_TIME = {"FAC01|chua": [13, 13, 1], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tren_line": [1, 1, 1],
+TMS_TIME = {"FAC01|chua": [13, 13, 2], "FAC01|bom_con": [2, 1, 0], "FAC01|po_tren_line": [1, 1, 1],
             "FAC01|po_lam_model": [1, 1, 1], "FAC01|ncc_da_nhap": [1, 1, 1], "FAC01|po_quet_tram": [5, 5, 5],
             "FAC01|po_co_loi": [5, 5, 5], "FAC01|loi_hien_tuong": [2, 2, 2], "FAC01|loi_linh_kien": [6, 6, 6],
             "FAC01|may_dung": [3, 3, 3], "FAC01|may_dung_vi": [3, 3, 3], "FAC01|line_dung": [2, 2, 2],
@@ -716,12 +716,13 @@ def docker_part():
                   "WHERE rel = 'chua' AND (src_type, dst_type) IN (('factory', 'plant'), ('plant', 'team'), "
                   "('part', 'line'))")
         # plant 1 tao sau factory -> ngay plant; plant 2 tao TRUOC factory -> ngay factory (greatest), DELETED sua
-        # 23:30 -> last dung ngay do (khong +7 gio); team 2 DELETED nhung u = i -> last NULL; line 2 HIDDEN sua sau
+        # 23:30 -> last dung ngay do (khong +7 gio); team 2 DELETED nhung u = i -> khong co ngay xoa cua con, cha
+        # plant 2 xoa 15/03 -> last 15/03 (B36d, H12=a: least(ngay xoa con, ngay xoa cha)); line 2 HIDDEN sua sau
         # -> last NULL (chi DELETED moi het hieu luc)
-        check("canh cay: first = ngay tao muon hon, last chi khi con DELETED va u > i %s" % _tree,
+        check("canh cay: first = ngay tao muon hon, last = least(ngay xoa con, ngay xoa cha) %s" % _tree,
               _tree == ["factory:1:plant:1:2026-01-05:-,factory:1:plant:2:2025-12-01:2026-03-15,"
                         "part:1:line:1:2026-01-10:-,part:1:line:2:2026-01-10:-,plant:1:team:1:2026-01-10:-,"
-                        "plant:2:team:2:2026-02-01:-"])
+                        "plant:2:team:2:2026-02-01:2026-03-15"])
         _bom = q("SELECT string_agg(concat_ws(':', src_id, dst_id, coalesce(first_date::text, '-'), "
                  "coalesce(last_date::text, '-')), ',' ORDER BY src_id) FROM mes_core.kg_edge WHERE rel = 'bom_con'")
         # 40->42: valid_from 2026-02-01 / 2025-10-05 -> min; 42->43: 'abc' + '46083' -> NULL (khong lay dte_log_i

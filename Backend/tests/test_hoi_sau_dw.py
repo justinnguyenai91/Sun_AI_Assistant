@@ -274,6 +274,59 @@ def cases():
     check("huy: thread thoat trong 1 s sau huy (%s s, loi %s)" % (thoat, [type(e).__name__ for e in thread_loi]),
           len(thread_loi) == 1 and thoat is not None and thoat < 1.0)
     check("huy: khong cau nao sau cau dang treo", [s[:9] for s, _a in kho.sqls] == [hs.sql_line_nut()[:9], "WITH den "])
+
+    # ---------------------------------------------------------------- 5b. B11b1v3: ep dung ke "kiem dong -> gui cau"
+    # Thread da qua kiem dong, dung ngay truoc run_coroutine_threadsafe; luc do huy task (vong lap dong ket noi) roi moi
+    # tha thread. Ma cu (kiem dong ngoai khoa, gui cau roi moi ghi vao cho): cau van duoc gui tren ket noi da dong,
+    # khong ai huy -> thread treo voi cau 30 s. Ma moi giu khoa suot "kiem + gui + ghi": vong lap dung o `with khoa`
+    # cho thread (vao khong bao gio duoc tha boi vong lap -> Event 2 s tu mo, khong khoa chet), roi huy cau truoc khi no
+    # kip chay. Nguong 1 s / 3 s giu nhu ca 5.
+    kho = Kho(delay={"cham": 30, "bang": 30, "lich": 30, "model": 30})
+    dat(kho)
+    del thread_loi[:]
+    vao, di = threading.Event(), threading.Event()
+    real_rct = asyncio.run_coroutine_threadsafe
+
+    def rct(coro, lp):
+        if threading.current_thread() is not MAIN and not vao.is_set():
+            vao.set()
+            di.wait(2)
+        return real_rct(coro, lp)
+
+    async def huy_ke():
+        task = asyncio.ensure_future(dw_reader.hoi_sau("FAC01", "loi", "L41", None, K0, K1))
+        t0 = time.monotonic()
+        while not vao.is_set() and time.monotonic() - t0 < 5:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        try:
+            await task
+            kq = "khong huy"
+        except asyncio.CancelledError:
+            kq = "huy"
+        dong_luc = kho.closed + kho.terminated
+        di.set()
+        t0 = time.monotonic()
+        while not thread_loi and time.monotonic() - t0 < 3:
+            await asyncio.sleep(0.02)
+        # cho them mot nhip de cau lot (neu co) kip vao kho.sqls
+        await asyncio.sleep(0.1)
+        return kq, dong_luc, sem_value(), (time.monotonic() - t0) if thread_loi else None
+
+    hs.phan_tich = boc2
+    asyncio.run_coroutine_threadsafe = rct
+    try:
+        kq, dong_luc, sau, thoat = asyncio.run(huy_ke())
+    finally:
+        asyncio.run_coroutine_threadsafe = real_rct
+        hs.phan_tich = REAL_PHAN_TICH
+    check("5b ke: thread da dung truoc khi gui cau", vao.is_set())
+    check("5b ke: task bi huy (%s), dong ket noi %s, luot %s" % (kq, dong_luc, sau),
+          kq == "huy" and dong_luc == 1 and sau == full)
+    check("5b ke: khong cau nao gui sau khi huy %s" % [s[:9] for s, _a in kho.sqls],
+          [s[:9] for s, _a in kho.sqls] == [hs.sql_line_nut()[:9]])
+    check("5b ke: thread thoat trong 1 s sau khi tha (%s s, loi %s)" % (thoat, [type(e).__name__ for e in thread_loi]),
+          len(thread_loi) == 1 and thoat is not None and thoat < 1.0)
     hs.phan_tich = REAL_PHAN_TICH
     # sau huy van goi duoc DW_MAX_CONCURRENT + 1 lan song song (khong ro luot)
     kho = Kho()

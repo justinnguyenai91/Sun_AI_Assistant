@@ -5345,7 +5345,8 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
     Ngay nhap lay cot date cua fact_stock_move (_check_move da so voi raw). Cot (st, si, r, dt, di, n, d0,
     d1, tk, lv) — ten dat o nhanh dau, nen chon rels thi boc lai bang danh sach cot. rels=None: moi rel.
     B36 — moc thoi gian tinh lai tu public.*, KHONG qua cot cua core: cay = ngay tao muon hon cua con va cha (cha doc
-    bang truy van con, core_98 JOIN) + ngay sua cuoi khi con DELETED va sua sau tao; bom_con = valid_from som nhat
+    bang truy van con, core_98 JOIN); last = least(ngay xoa con, ngay xoa cha) — ngay xoa = ngay sua cuoi khi DELETED
+    va sua sau tao (B36d, H12=a; cha doc bang truy van con nhu d0); bom_con = valid_from som nhat
     cua cac dong trai phang (ep kieu an toan dang SIMILAR TO, core_98 dung ~); PO = i_plan_date / i_actual_* cua
     t_md_production_order (core_98 doc cot da doi ten cua fact_production_order); time_kind tu KG_REL_TIME.
     B37 — them cot (sh, sd); po_quet_tram doc thang public.t_production_scan (core_98_kg_n1: fact_production_scan) bang
@@ -5366,8 +5367,10 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
                      "x.{cid}::bigint AS di, 1::bigint AS n, "
                      "greatest(x.i_dte_log_i, (SELECT max(y.i_dte_log_i) FROM public.{ptab} y "
                      "WHERE (y.{ppk}, y.i_factory_code) = (x.{pid}, x.{pfc})))::date AS d0, "
-                     "CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i THEN x.i_dte_log_u::date "
-                     "END AS d1, {tk} AS tk, NULL::integer AS lv, NULL::text AS sh, NULL::boolean AS sd, NULL::text AS dl "
+                     "least(CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i THEN x.i_dte_log_u::date "
+                     "END, (SELECT max(y.i_dte_log_u) FROM public.{ptab} y "
+                     "WHERE (y.{ppk}, y.i_factory_code) = (x.{pid}, x.{pfc}) AND y.i_state = 'DELETED' "
+                     "AND y.i_dte_log_u > y.i_dte_log_i)::date) AS d1, {tk} AS tk, NULL::integer AS lv, NULL::text AS sh, NULL::boolean AS sd, NULL::text AS dl "
                      "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.i_factory_code FROM public.{ptab} y)"
                      .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(KG_TREE_REL), pid=c_pid, pfc=c_pfc, cid=c_id,
                              ctab=c_tab, ptab=p_tab, ppk=p_id, tk=_kg_tk(KG_TREE_REL))))

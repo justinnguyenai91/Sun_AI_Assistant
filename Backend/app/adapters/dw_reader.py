@@ -545,16 +545,23 @@ async def hoi_sau(factory_goc: str, chi_so: str, line_code: str, model: Optional
 
     def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
         # Chay trong thread cua to_thread
-        if dong.is_set():
-            raise DwUnavailable("ket noi hoi_sau da dong")
         if not _sql_hoi_sau_ok(sql):
             raise DwUnavailable("cau SQL khong do hoi_sau sinh")
 
         async def _fetch():
+            # Huy fut truoc khi vong lap kip tao task thi asyncio van chay buoc dau cua task roi moi huy (cancel di
+            # qua call_soon_threadsafe, xep SAU buoc dau) -> kiem lai dong de cau khong ra toi ket noi dang dong
+            if dong.is_set():
+                raise DwUnavailable("ket noi hoi_sau da dong")
             return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
 
-        fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
+        # B11b1v3: kiem dong + gui cau + ghi vao cho trong CUNG mot khoa. Tach ra thi co ke: thread qua kiem dong, vong
+        # lap dong (set + huy cho dang rong), roi thread moi gui cau -> cau chay tren ket noi dang/da dong, khong ai
+        # huy. Ben dong set co TRUOC khi lay khoa, nen hoac cau da nam trong cho (bi huy), hoac thread thay dong.
         with khoa:
+            if dong.is_set():
+                raise DwUnavailable("ket noi hoi_sau da dong")
+            fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
             cho.add(fut)
         try:
             return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
