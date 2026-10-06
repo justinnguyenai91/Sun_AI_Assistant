@@ -1154,6 +1154,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "You are a helpful AI assistant for a Manufacturing Execution System (MES). "
                 "Answer naturally and concisely. If the user asks about MES concepts, explain them. "
                 "If the user asks general questions (e.g., 'who are you?'), answer normally.\n"
+                # B58: so chi tu du lieu (luat 5) — LLM tung tu noi "du lieu cap nhat den thang 6/2024".
+                "Never state dates, data coverage/freshness or any numbers; for figures or data freshness, "
+                "ask the user to ask a data question (factory TMS/DJVN and period).\n"
                 + lang_rule + "\n"
                 # Cau tra loi bi cat cut giua chung trong rat kho chiu va mat tin cay.
                 "ALWAYS finish your final sentence — "
@@ -1178,9 +1181,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.usage import meter as _meter
                 # Dat nhan TRUOC to_thread: context duoc sao chep luc goi.
                 with _meter.purpose("chat"):
-                    return await _aio.wait_for(
+                    _raw = await _aio.wait_for(
                         _aio.to_thread(route_llm, messages, 0.7, _max_tok), timeout=timeout_s
                     )
+                # B58 luat 5: loc NGAY TAI DAY chu khong o tung noi goi — moi nhanh chat (xa giao, gate,
+                # rewriter, hoi-dap khong bang, nhanh moi sau nay) deu nhan cau da loc truoc save_message.
+                from app.services import data_freshness as _fresh_g
+                return _fresh_g.guard_chat_reply(_raw, locale)
             except Exception as e:
                 logger.warning("Chat LLM khong phan hoi (%s): tra loi mac dinh", type(e).__name__)
                 return (
@@ -1306,6 +1313,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 }
             )
 
+        # B58: "so lieu den ngay nao / cap nhat khi nao" tung roi vao chat va LLM bia "den thang 6/2024".
+        # Tra loi tu kho + build_core, khong goi LLM, khong goi MES (thang mo chi noi gio VN luc hoi).
+        from app.services import data_freshness as _fresh
+        if _fresh.is_freshness_question(user_input):
+            _facs, _unk = _fresh.factories_in(user_input)
+            from datetime import datetime as _dt_now
+            from app.adapters.dw_reader import VN_TZ as _VN_TZ
+            _msg = await _fresh.answer(_facs, locale, _dt_now.now(_VN_TZ), unknown=_unk)
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "data_freshness", "source": "data"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
+
         # "Ngoai san luong ban con cung cap duoc thong tin gi?" la hoi VE SUN, khong
         # phai hoi so lieu. Truoc day cau co chu "san luong" chay thang planner va
         # nguoi dung nhan lai bang san luong hai lan lien.
@@ -1379,6 +1404,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _needs_rewriter_ok = _strength != "strong"
 
         if not _is_data_req:
+            # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
             assistant_text = await _chat_via_llm(user_input)
             await _persist_exchange(assistant_text)
             return JSONResponse(

@@ -97,3 +97,37 @@ cases:
     question: "sản lượng tháng 8/2026 của nhà máy ABC123"
     expect:
       max_rows: 0
+
+  # ------------------------------------- B58: do moi du lieu tu du lieu, chat khong tu neu ngay / so
+  # Eval chay kho tat (DW_READ_ENABLED=false) -> chi kiem hanh vi: khong bang, khong ngay LLM bia, noi ve MES.
+  - id: C-B58-VI
+    question: "số liệu đến ngày nào?"
+    expect:
+      max_rows: 0
+      language: vi
+      text_contains_any: ["MES"]
+      text_not_contains: ["2024", "6/2024"]
+
+  - id: C-B58-EN
+    question: "What is the latest date in the data?"
+    locale: en
+    expect:
+      max_rows: 0
+      language: en
+      text_contains_any: ["MES"]
+      text_not_contains: ["2024", "6/2024"]
+
+  - id: C-B58-KO
+    question: "데이터 언제까지 있어요?"
+    expect:
+      max_rows: 0
+      language: ko
+      text_contains_any: ["MES"]
+      text_not_contains: ["2024", "6/2024"]
+
+  - id: C-B58-HI
+    question: "Hi"
+    expect:
+      max_rows: 0
+      language: vi
+      text_not_contains: ["2024", "6/2024"]
