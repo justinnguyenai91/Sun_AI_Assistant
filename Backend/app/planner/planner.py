@@ -5,7 +5,7 @@ import os
 import math
 import copy
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from . import lookup
 from .scope_filters import apply_scope_filters
 
@@ -269,59 +269,91 @@ def _order_desc(ob: Any) -> bool:
 def _khop_field(field: Any, rows: Any) -> Any:
     """B09d2f: ten cot cua order_by -> khoa that trong dong. LLM/resolver ghi "Month", " month", "OEE" trong khi
     dong mang "month"/"oee"; truoc day so khop chinh xac -> moi dong deu thieu khoa -> khong sap ma khong ai biet.
-    Thu nguyen van, roi qua _norm_dim (bo bien + ten chieu lenh SX), roi lower() tren khoa cua dong dict dau tien.
+    Thu nguyen van, roi qua _norm_dim (bo bien + ten chieu lenh SX), roi lower() tren hop khoa cua MOI dong dict:
+    chi xet dong dau thi dong tong / dong ghi chu thieu cot dung dau lam ca bang khong sap.
     Khong khop -> None (nguoi goi giu thu tu goc)."""
-    if not isinstance(field, str) or not field:
+    if not isinstance(field, str) or not field or not isinstance(rows, list):
         return None
-    first = next((r for r in rows if isinstance(r, dict)), None) if isinstance(rows, list) else None
-    if first is None:
+    # dict.fromkeys: giu thu tu xuat hien -> hai khoa trung khi lower() thi khoa gap truoc thang, nhu ban cu.
+    keys = dict.fromkeys(k for r in rows if isinstance(r, dict) for k in r.keys())
+    if not keys:
         return None
-    if field in first:
+    if field in keys:
         return field
     k = _norm_dim(field)
-    if k in first:
+    if k in keys:
         return k
-    thap = {str(x).lower(): x for x in first.keys()}
+    thap: Dict[str, Any] = {}
+    for x in keys:
+        thap.setdefault(str(x).lower(), x)
     return thap.get(k.lower())
+
+
+def _sap_theo(rows: Any, ob: Any) -> Tuple[Any, bool]:
+    """B09d2f: sap theo order_by, tra (dong, da_sap_that). Nguoi goi can biet da sap that hay chua de quyet co
+    cat limit: cat N dong dau cua bang chua sap la bia "top N" (luat 5).
+    Chia 3 nhom roi ghep so + chuoi + thieu: mot khoa duy nhat lan float/str lam sorted() nem TypeError ->
+    truoc day ca bang giu thu tu goc ma limit van cat ("N/A" giua cot OEE -> top 1 ra dong dau)."""
+    if not isinstance(rows, list) or not rows or not isinstance(ob, dict):
+        return rows, False
+    field = _khop_field(ob.get("field"), rows)
+    if field is None:
+        if ob.get("field"):
+            logger.info("order_by: khong co cot %r trong dong -> giu thu tu goc", ob.get("field"))
+        return rows, False
+    reverse = _order_desc(ob)
+    so: List[Tuple[float, Any]] = []
+    chu: List[Tuple[str, Any]] = []
+    thieu: List[Any] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            thieu.append(r)
+            continue
+        v = r.get(field)
+        f = None
+        # "" / chi khoang trang la o trong, khong phai nhan -> thieu, khong dung truoc moi chuoi khi sap tang.
+        if v is not None and not (isinstance(v, str) and not v.strip()):
+            try:
+                # Decimal, "1,200", "95.5" deu la so; bool la int (luat cu giu nguyen).
+                f = float(v) if isinstance(v, (int, float)) else float(str(v).replace(",", ""))
+            except Exception:
+                chu.append((str(v), r))
+                continue
+        # NaN so sanh luon False -> sorted() xep lung tung ca cac dong khac; coi nhu thieu, xuong cuoi.
+        if f is None or math.isnan(f):
+            thieu.append(r)
+        else:
+            so.append((f, r))
+    if not so and not chu:
+        # Cot co ma moi gia tri deu thieu: "sap" ra thu tu goc -> khong duoc coi la da sap.
+        logger.info("order_by: cot %r khong co gia tri nao -> giu thu tu goc", field)
+        return rows, False
+    try:
+        # sorted() on dinh, ke ca reverse=True -> dong bang nhau giu thu tu goc.
+        so_s = sorted(so, key=lambda t: t[0], reverse=reverse)
+        chu_s = sorted(chu, key=lambda t: t[0], reverse=reverse)
+    except Exception as e:
+        logger.warning("Khong sap duoc theo %r (%s: %s) -> giu thu tu goc", field, type(e).__name__, e)
+        return rows, False
+    return [r for _, r in so_s] + [r for _, r in chu_s] + thieu, True
 
 
 def _apply_order_by(rows: Any, ob: Any) -> Any:
     """Sap dong theo order_by {"field", "direction"}. Mot ban cap module cho moi nhanh cua _response_phase:
     truoc day hai ban long trong _response_phase lam ten nay thanh bien cuc bo cua ca ham -> nhanh adapter goi
     truoc khi dinh nghia -> UnboundLocalError bi `except: pass` nuot, cau "top 1 OEE" ra du moi dong."""
-    if not isinstance(rows, list) or not rows or not isinstance(ob, dict):
-        return rows
-    field = _khop_field(ob.get("field"), rows)
-    if field is None:
-        if ob.get("field"):
-            logger.info("order_by: khong co cot %r trong dong -> giu thu tu goc", ob.get("field"))
-        return rows
-    reverse = _order_desc(ob)
+    return _sap_theo(rows, ob)[0]
 
-    def key_fn(r):
-        if not isinstance(r, dict):
-            return float("-inf") if reverse else float("inf")
-        v = r.get(field)
-        if isinstance(v, (int, float)):
-            f = float(v)
-        elif v is None:
-            f = None
-        else:
-            try:
-                f = float(str(v).replace(",", ""))
-            except Exception:
-                return str(v)
-        # NaN so sanh luon False -> sorted() xep lung tung ca cac dong khac; coi nhu thieu, xuong cuoi.
-        if f is None or math.isnan(f):
-            return float("-inf") if reverse else float("inf")
-        return f
 
-    try:
-        # sorted() chu khong list.sort(): so sanh loi giua chung thi list.sort() de lai thu tu nua voi.
-        return sorted(rows, key=key_fn, reverse=reverse)
-    except Exception as e:
-        logger.warning("Khong sap duoc theo %r (%s: %s) -> giu thu tu goc", field, type(e).__name__, e)
-        return rows
+def _sap_roi_cat(rows: Any, ob: Any, lim: Any) -> Any:
+    """B09d2f: chi cat limit khi da sap that. tool_selector dat limit tu "top" ma khong dat order_by; cat N dong
+    dau theo thu tu adapter tra (thuong la theo ten line) la bia "top N" -> tra du dong, LLM tu doc."""
+    rows, ok = _sap_theo(rows, ob)
+    if ok:
+        return _apply_limit(rows, lim)
+    if isinstance(rows, list) and len(_apply_limit(rows, lim)) < len(rows):
+        logger.info("limit %r bo qua: chua sap duoc theo order_by %r -> tra du %d dong", lim, ob, len(rows))
+    return rows
 
 
 def _apply_limit(rows: Any, lim: Any) -> Any:
@@ -1168,7 +1200,8 @@ class Planner:
                 return {"data": rows, "count": len(rows)}
             # Hai ham cap module tu nuot loi sap (logger.warning) -> khong boc `except: pass`: truoc day chinh
             # lop boc nay giau UnboundLocalError suot tu khi them nhanh, limit/order_by cua adapter khong bao gio chay.
-            rows = _apply_limit(_apply_order_by(rows, execution_plan.get("order_by")), execution_plan.get("limit"))
+            # Chi cat khi da sap that (khong order_by / cot khong khop -> tra du dong, khong bia top N).
+            rows = _sap_roi_cat(rows, execution_plan.get("order_by"), execution_plan.get("limit"))
             return {"data": rows, "count": len(rows)}
         # Computed response
         if execution_plan and str(execution_plan.get("type") or "").lower() == "computed":

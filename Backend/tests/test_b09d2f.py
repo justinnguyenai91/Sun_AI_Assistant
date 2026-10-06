@@ -8,7 +8,8 @@ Khong Groq / MES / sun_dw.
   (c) limit 0 / -1 / "abc" / None khong cat; True -> 1
   (d) _order_desc: ascending / " ASC " / Ascending / NBSP -> tang; "" / None / descending / thieu -> giam
   (e) field "Month" o nhanh gom nhom lenh SX + ham cap module dung chung cho nhanh computed (khong con ban long)
-  (f) cot lan so / chuoi -> khong nem, logger.warning, giu thu tu goc
+  (f) cot lan so / chuoi / thieu -> 3 nhom so + chuoi + thieu, khong nem; chua sap that (khong order_by, cot khong
+      khop, cot toan thieu) -> khong cat limit + logger.info; _khop_field xet khoa moi dong
   (g) dien thang thieu -> data_notes ghi dung thang + response["thang_khong_du_lieu"]; khong thieu -> khong ghi;
       khoa dong dien == khoa khuon
   (h) dot bien tren ban chep trong mkdtemp -> bo do
@@ -19,6 +20,7 @@ import ast
 import contextlib
 import io
 import logging
+import math
 import os
 import sys
 import unittest
@@ -84,11 +86,12 @@ def case_adapters(P=Planner):
     hs = [{"section": "s1", "a": 3}, {"section": "s2", "a": 9}, {"section": "s1", "a": 5}]
     out = adapter_rows(P, "hoi_sau", hs, {"field": "a", "direction": "desc"}, 1)
     check("(b) hoi_sau khong sap / cat: %s" % vals(out), vals(out) == [3, 9, 5] and out["count"] == 3)
+    # B09d2f v2: chua sap that thi KHONG cat (cat N dong dau chua sap = bia top N, luat 5)
     out = adapter_rows(P, "oee", A, {"field": "khong_co", "direction": "desc"}, 2)
-    check("(b) field khong co -> giu thu tu, limit van cat: %s" % vals(out), vals(out) == [3, 9])
+    check("(b) field khong co -> giu thu tu, khong cat: %s" % vals(out), vals(out) == [3, 9, 5] and out["count"] == 3)
     for f in ("", None, "   ", 5):
         out = adapter_rows(P, "oee", A, {"field": f, "direction": "desc"}, 2)
-        check("(b) field %r -> giu thu tu, limit van cat: %s" % (f, vals(out)), vals(out) == [3, 9])
+        check("(b) field %r -> giu thu tu, khong cat: %s" % (f, vals(out)), vals(out) == [3, 9, 5])
     # ca bien N / N+1 cua limit
     for lim, ky in ((3, [9, 5, 3]), (4, [9, 5, 3]), (2, [9, 5])):
         out = adapter_rows(P, "oee", A, {"field": "a", "direction": "desc"}, lim)
@@ -167,19 +170,63 @@ class _Mixed(unittest.TestCase):
     P = Planner
 
     def runTest(self):
-        rows = [{"a": 3}, {"a": "x"}, {"a": 5}]
-        with self.assertLogs(sys.modules[self.P.__module__].logger.name, level="WARNING") as cm:
-            out = adapter_rows(self.P, "oee", rows, {"field": "a", "direction": "desc"})
-        self.assertEqual(vals(out), [3, "x", 5])
-        self.assertTrue(any("sap" in m.lower() or "sort" in m.lower() for m in cm.output), cm.output)
+        # chua sap that + co limit -> logger.info noi ro limit bi bo qua (de doc log biet vi sao ra du dong)
+        with self.assertLogs(sys.modules[self.P.__module__].logger.name, level="INFO") as cm:
+            out = adapter_rows(self.P, "oee", A, None, 1)
+        self.assertEqual(vals(out), [3, 9, 5])
+        self.assertTrue(any("limit" in m.lower() for m in cm.output), cm.output)
 
 
 def case_mixed(P=Planner):
+    mod = sys.modules[P.__module__]
+    out = adapter_rows(P, "oee", [{"a": 3}, {"a": "x"}, {"a": 5}], {"field": "a", "direction": "desc"})
+    check("(f) [3,'x',5] desc -> [5,3,'x']: %s" % vals(out), vals(out) == [5, 3, "x"])
+    oee = [{"line": "L1", "oee": 80}, {"line": "L2", "oee": "N/A"}, {"line": "L3", "oee": 95},
+           {"line": "L4", "oee": 60}]
+    out = adapter_rows(P, "oee", oee, {"field": "oee", "direction": "desc"}, 1)
+    check("(f) oee [80,'N/A',95,60] desc limit 1 -> [95]: %s" % vals(out, "oee"), vals(out, "oee") == [95])
+    out = adapter_rows(P, "oee", oee, {"field": "oee", "direction": "asc"}, 2)
+    check("(f) oee lan asc limit 2 -> [60,80]: %s" % vals(out, "oee"), vals(out, "oee") == [60, 80])
+    out = adapter_rows(P, "oee", oee, {"field": "oee", "direction": "asc"})
+    check("(f) chuoi sau so ca khi asc: %s" % vals(out, "oee"), vals(out, "oee") == [60, 80, 95, "N/A"])
+    m = [{"month": "2026-02"}, {"month": None}, {"month": "2026-01"}]
+    out = adapter_rows(P, "oee", m, {"field": "month", "direction": "asc"})
+    check("(f) month asc -> 01, 02, None: %s" % vals(out, "month"), vals(out, "month") == ["2026-01", "2026-02", None])
+    out = adapter_rows(P, "oee", m, {"field": "month", "direction": "desc"})
+    check("(f) month desc -> 02, 01, None: %s" % vals(out, "month"), vals(out, "month") == ["2026-02", "2026-01", None])
+    # cung nhom chuoi: sap theo chieu; so ±inf la so, NaN la thieu
+    rows = [{"a": "b"}, {"a": float("inf")}, {"a": "a"}, {"a": float("nan")}, {"a": float("-inf")}, {"a": 1}]
+    out = mod._apply_order_by([dict(r) for r in rows], {"field": "a", "direction": "desc"})
+    v = [r["a"] for r in out]
+    check("(f) ±inf la so, chuoi giam, NaN cuoi: %s" % v,
+          v[:5] == [float("inf"), 1, float("-inf"), "b", "a"] and math.isnan(v[5]))
+    out = mod._apply_order_by([{"a": " "}, {"a": "x"}, {"a": ""}, {"a": 2}], {"field": "a", "direction": "asc"})
+    check("(f) o trong la thieu, xuong cuoi: %s" % [r["a"] for r in out], [r["a"] for r in out] == [2, "x", " ", ""])
+    # dong khong phai dict xuong cuoi, khong nem
+    out = mod._apply_order_by([None, {"a": "x"}, 7, {"a": 2}], {"field": "a", "direction": "asc"})
+    check("(f) khong phai dict cuoi: %s" % out, out == [{"a": 2}, {"a": "x"}, None, 7])
+    # dong bang nhau giu thu tu goc (on dinh) o ca hai chieu
+    eq = [{"k": 1, "a": 5}, {"k": 2, "a": 5}, {"k": 3, "a": "z"}, {"k": 4, "a": "z"}]
+    for d in ("asc", "desc"):
+        out = mod._apply_order_by([dict(r) for r in eq], {"field": "a", "direction": d})
+        check("(f) on dinh %s: %s" % (d, [r["k"] for r in out]), [r["k"] for r in out] == [1, 2, 3, 4])
+    # chua sap that -> khong cat
+    out = adapter_rows(P, "oee", A, None, 1)
+    check("(f) khong order_by + limit 1 -> du 3 dong: %s" % vals(out), out["count"] == 3)
+    out = adapter_rows(P, "oee", [{"a": None}, {"a": float("nan")}, {"a": None}], {"field": "a"}, 1)
+    check("(f) cot toan thieu + limit 1 -> du 3 dong: %s" % out["count"], out["count"] == 3)
+    ok = mod._sap_theo([{"a": 1}], {"field": "zz"})[1] is False and mod._sap_theo([{"a": 1}], {"field": "a"})[1]
+    check("(f) _sap_theo bao dung da_sap_that", ok)
+    # _khop_field xet khoa moi dong: dong tong dau thieu cot van sap duoc
+    rows = [{"line": "TONG"}, {"line": "L1", "oee": 80}, {"line": "L2", "oee": 95}]
+    out = adapter_rows(P, "oee", rows, {"field": "OEE", "direction": "desc"}, 1)
+    check("(f) dong dau thieu cot -> van sap, top 1 = L2: %s" % vals(out, "line"), vals(out, "line") == ["L2"])
+    check("(f) _khop_field khoa chi o dong 2", mod._khop_field("Oee", [{"x": 1}, 5, {"oee": 2}]) == "oee")
     t = _Mixed()
     t.P = P
     r = unittest.TestResult()
     t.run(r)
-    check("(f) lan so/chuoi -> khong nem, WARNING, giu thu tu: %s" % [str(e[1])[:200] for e in r.failures + r.errors],
+    check("(f) bo limit khi chua sap -> logger.info: %s" % [str(e[1])[:200] for e in r.failures + r.errors],
           r.wasSuccessful())
 
 
@@ -222,17 +269,36 @@ MUTANTS = (
      "data_notes.mark_note(_vi_thieu, _en_thieu)",
      "(lambda *a: None)(_vi_thieu, _en_thieu)", (case_note,)),
     ("adapter bo sap/cat",
-     "            rows = _apply_limit(_apply_order_by(rows, execution_plan.get(\"order_by\")), execution_plan.get(\"limit\"))\n",
+     "            rows = _sap_roi_cat(rows, execution_plan.get(\"order_by\"), execution_plan.get(\"limit\"))\n",
      "            pass\n", (case_oee, case_adapters)),
+    ("adapter cat ca khi chua sap",
+     "            rows = _sap_roi_cat(rows, execution_plan.get(\"order_by\"), execution_plan.get(\"limit\"))\n",
+     "            rows = _apply_limit(_apply_order_by(rows, execution_plan.get(\"order_by\")), execution_plan.get(\"limit\"))\n",
+     (case_adapters, case_mixed)),
+    ("_sap_roi_cat cat khong can ok",
+     "    if ok:\n        return _apply_limit(rows, lim)\n",
+     "    return _apply_limit(rows, lim)\n", (case_mixed,)),
+    ("chuoi truoc so",
+     "return [r for _, r in so_s] + [r for _, r in chu_s] + thieu, True",
+     "return [r for _, r in chu_s] + [r for _, r in so_s] + thieu, True", (case_mixed,)),
+    ("thieu dung dau",
+     "return [r for _, r in so_s] + [r for _, r in chu_s] + thieu, True",
+     "return thieu + [r for _, r in so_s] + [r for _, r in chu_s], True", (case_mixed,)),
+    ("cot toan thieu van coi la da sap",
+     "    if not so and not chu:\n",
+     "    if False:\n", (case_mixed,)),
+    ("_khop_field chi dong dau",
+     "    keys = dict.fromkeys(k for r in rows if isinstance(r, dict) for k in r.keys())\n",
+     "    keys = dict.fromkeys(next((r for r in rows if isinstance(r, dict)), {}).keys())\n", (case_mixed,)),
+    ("bo logger.info khi bo limit",
+     "        logger.info(\"limit %r bo qua",
+     "        logger.debug(\"limit %r bo qua", (case_mixed,)),
     ("hoi_sau cung sap/cat",
      "        if ad == \"hoi_sau\":\n",
      "        if False:\n", (case_adapters,)),
     ("NaN khong coi nhu thieu",
      "if f is None or math.isnan(f):",
      "if f is None:", (case_adapters,)),
-    ("loi sap khong bao",
-     "logger.warning(\"Khong sap duoc theo",
-     "logger.debug(\"Khong sap duoc theo", (case_mixed,)),
 )
 
 
@@ -269,7 +335,7 @@ def main():
             fn()
         except Exception as e:  # noqa: BLE001
             check("%s: loi %r" % (fn.__name__, e), False)
-    print("B09d2f: %d/%d dat" % (total - fails, total))
+    print("%d/%d ca dung" % (total - fails, total))
     print("%s — %d loi" % ("DAT" if not fails else "HONG", fails))
     if fails:
         sys.exit(1)
