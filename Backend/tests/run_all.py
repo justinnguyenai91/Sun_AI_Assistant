@@ -348,6 +348,8 @@ UNIT = [
      ["tests/test_b09d2f.py"], ""),
     ("Sắp/cắt B09d2f — tester: limit lạ (\"3\"/2.5/Decimal/NaN/inf/list), Decimal/\"1,200\"/NaN/dòng không dict, ma trận direction, field hoa/thường, hoi_sau giữ nguyên, ghi chú tháng điền qua ranh năm vi/en, top-N không bịa khi không sắp được, đột biến",
      ["tests/test_b09d2f_tester.py"], ""),
+    ("Sắp/cắt B09d2f — tester vòng 2: 3 nhóm số/chuỗi/thiếu (chuỗi số \"95\", Decimal, bool, ±inf, NaN/\"nan\"/ô trống/NBSP, dòng không dict) cả asc/desc, ổn định khi bằng nhau, limit lạ, field hoa/thường/NBSP, dòng thiếu cột đầu/cuối, \"top 3 line OEE thấp nhất\" qua to_semantic_plan không cắt bịa, đột biến",
+     ["tests/test_b09d2f_tester2.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
