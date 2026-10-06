@@ -118,6 +118,72 @@ def phan_ma_tran():
         check("MS thieu nam %r -> khong doan (%s)" % (s, ky(s)), ky(s) is None)
 
 
+# Cach gan nam vao thang (coder2): truoc chi kiem "/", nen nhanh viet tat thieu "nam"/"-"
+# ma khong ai thay. Moi cach o day phai doc nhu nhau o MOI dau, MOI nhanh (T / thang).
+GAN_NAM = ("/", "-", " / ", " - ", " năm ", "năm", " nam ", "\xa0năm\xa0", "​-​", "​/​")
+
+
+def viet_nam(dang, m, y, gan):
+    s = ("T%d" if dang == "T" else "tháng %d") % m
+    return s + ("%s%d" % (gan, y) if y else "")
+
+
+def phan_nam_dong_bo():
+    for dang in ("T", "thang"):
+        for gan in GAN_NAM:
+            for m1, y1, m2, y2, mong in O_CO_NAM:
+                for noi in cac_noi():
+                    s = viet_nam(dang, m1, y1, gan) + noi + viet_nam(dang, m2, y2, gan)
+                    check("ND %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+                s = "từ " + viet_nam(dang, m1, y1, gan) + " đến " + viet_nam(dang, m2, y2, gan)
+                check("ND tu %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+    # 5 ca tester1 tim ra (nhanh viet tat roi ve month_year don)
+    for s, mong in (
+        ("T12 năm 2026 đến T1", span("2026-12-01", "2027-01-31")),
+        ("T12-2026 đến T1", span("2026-12-01", "2027-01-31")),
+        ("T8 năm 2025 đến T9", span("2025-08-01", "2025-09-30")),
+        ("T11 năm 2025 đến T2", span("2025-11-01", "2026-02-28")),
+        ("T9 năm 2026 và T7", None),                   # dao > 6, T7 phai suy nam -> hoi lai
+        ("T12 đến T1-2027", span("2026-12-01", "2027-01-31")),
+        ("T12 năm 2026 đến T1 năm 2027", span("2026-12-01", "2027-01-31")),
+        ("T12năm2026 đến T1", span("2026-12-01", "2027-01-31")),
+        ("T12 NĂM 2026 ĐẾN T1", span("2026-12-01", "2027-01-31")),
+        ("Tháng 12 Năm 2026 Đến Tháng 1", span("2026-12-01", "2027-01-31")),
+        ("t12 nam 2026 den t1 nam 2027", span("2026-12-01", "2027-01-31")),
+    ):
+        check("ND5 %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+    # ReDoS tren chot chan khoang truot va macro nam
+    import time
+    for s in ("T8 năm 2025 " * 300, "tháng 13 đến " * 250, "T12 năm nay đến " * 200,
+              "T8​-​" * 600 + "x"):
+        t0 = time.time()
+        te.find(s, HN)
+        dt = time.time() - t0
+        check("ND ReDoS %d ky tu xong < 1 s (%.3f s)" % (len(s), dt), dt < 1.0)
+
+
+def phan_khoang_truot():
+    # Cau DANG khoang ma month_span khong doc duoc: khong duoc tra MOT thang (sai ky im
+    # lang) -> None de hoi lai.
+    for s in ("T12 năm nay đến T1", "tháng 12 năm ngoái đến tháng 2", "tháng 13 đến tháng 9",
+              "T8 đến T13", "tháng 12 năm 2026 đến T1", "T12 đến tháng 1", "từ T8 năm nay -> T9",
+              "tháng 8 năm nay và 09/2026", "T8 năm ngoái so với T8 năm nay", "T0 đến T9"):
+        check("KT1 %r khoang khong doc duoc -> None (%s)" % (s, ky(s)), ky(s) is None)
+    # Ca am: khong phai khoang thang -> giu nhu cu
+    for s, mong in (
+        ("T8-100", ("month", "2026-08-01", "2026-08-31")),             # ma model
+        ("sản lượng tháng 8 line 2 đến 6", ("month", "2026-08-01", "2026-08-31")),
+        ("T8 top 3 - 5", ("month", "2026-08-01", "2026-08-31")),
+        ("line 2 đến 6", None),
+        ("top 3 - 5", None),
+        ("tháng 8 - 2026", ("month_year", "2026-08-01", "2026-08-31")),
+        ("T8 năm 2025", ("month_year", "2025-08-01", "2025-08-31")),
+        ("tháng 8 năm ngoái", ("month_last_year", "2025-08-01", "2025-08-31")),
+        ("sản lượng T8, line 3", ("month", "2026-08-01", "2026-08-31")),
+    ):
+        check("KT1 am %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+
+
 def phan_nam_cuoi():
     for s, mong in (
         ("tháng 8 đến tháng 9 năm 2025", span("2025-08-01", "2025-09-30")),
@@ -236,6 +302,11 @@ def phan_dot_bien():
         # "$" (MULTILINE qua (?m)): muc range cung co "y1 = _year4(g.get("y1")) or y2" phia tren
         ("nam cuoi gan ca hai dau", (r"(?m)y1 = _year4\(g.get\(\"y1\"\)\)$", "y1 = _year4(g.get(\"y1\")) or _year4(g.get(\"y\"))"),
          None, "từ tháng 11 đến tháng 2 năm 2026", span("2025-11-01", "2026-02-28")),
+        ("NAM_DAU bo 'nam'", None, (r"(NAM_DAU: '[^'\n]*?)\|n\[aă\]m", r"\1"),
+         "T12 năm 2026 đến T1", span("2026-12-01", "2027-01-31")),
+        ("bo chot chan khoang truot", (r"if e\[\"rule\"\] == \"month\" and _la_mot_dau_khoang",
+                                       "if False and _la_mot_dau_khoang"),
+         None, "T12 năm nay đến T1", None),
     )
     for ten, sua_py, sua_yaml, s, mong in ca:
         tmp = tempfile.mkdtemp(prefix="b53b2b_")
@@ -250,6 +321,8 @@ def phan_dot_bien():
 
 try:
     phan_ma_tran()
+    phan_nam_dong_bo()
+    phan_khoang_truot()
     phan_nam_cuoi()
     phan_nam_nay()
     phan_en_ko()

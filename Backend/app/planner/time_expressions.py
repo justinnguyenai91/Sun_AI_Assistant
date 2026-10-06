@@ -27,7 +27,7 @@ _CONFIG = Path(__file__).resolve().parents[1] / "config" / "time_expressions.yam
 _TZ = timezone(timedelta(hours=7))
 _LANGS = ("vi", "en", "ko")
 
-_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": []}
+_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}}
 
 _MONTH_NAMES = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4,
@@ -83,7 +83,17 @@ def _load() -> Dict[str, Any]:
                 hints.append(re.compile(p, re.IGNORECASE))
             except re.error:
                 pass
-    _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints)
+    guard = {}
+    for k, p in (doc.get("range_guard") or {}).items():
+        p = str(p)
+        for mk, mv in macros.items():
+            p = p.replace("@%s@" % mk, mv)
+        try:
+            guard[str(k)] = re.compile(p, re.IGNORECASE)
+        except re.error as ex:
+            logger.error("[ThoiGian] regex sai o range_guard %s: %s", k, ex)
+    _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints,
+                  guard=guard)
     return _CACHE
 
 
@@ -309,6 +319,15 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
 
 
 # ------------------------------------------------------------------ dau vao chinh
+def _la_mot_dau_khoang(guard: dict, t: str, m) -> bool:
+    """Thang vua khop chi la MOT dau cua cau khoang (month_span da truot)?"""
+    sau, truoc = guard.get("sau"), guard.get("truoc")
+    if sau and sau.match(t, m.end()):              # match(pos): neo ngay sau thang vua khop
+        return True
+    # cat ve truoc toi da 80 ky tu: mau neo "$" quet ca chuoi dai se cham (ReDoS)
+    return bool(truoc and truoc.search(t[max(0, m.start() - 80):m.start()]))
+
+
 def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """Moc thoi gian DAU TIEN (theo thu tu uu tien trong YAML), hoac None.
 
@@ -318,11 +337,15 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     if not t:
         return None
     today = today or today_vn()
-    for e in _load()["entries"]:
+    cfg = _load()
+    guard = cfg.get("guard") or {}
+    for e in cfg["entries"]:
         for lang, pat in e["patterns"]:
             m = pat.search(t)
             if not m:
                 continue
+            if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
+                return None                       # cau dang khoang ma khong doc duoc -> hoi lai
             r = _compute(e["rule"], e["params"], m.groupdict(), today)
             if r is _HOI_LAI:
                 return None

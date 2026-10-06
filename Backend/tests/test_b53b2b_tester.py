@@ -62,7 +62,10 @@ def phan_t1_bug_abbr_nam():
         ("T12 năm 2026 đến T1", span("2026-12-01", "2027-01-31")),
         ("T12-2026 đến T1", span("2026-12-01", "2027-01-31")),
         ("T8 năm 2025 đến T9", span("2025-08-01", "2025-09-30")),
-        ("T9 năm 2026 và T7", span("2026-07-01", "2026-09-30")),
+        # coder2: mong doi cu (07..09/2026) trai luat dao > 6 thang khi con mot dau phai suy
+        # nam -> hoi lai (doi xung "tháng 9 năm 2026 và tháng 7", ma tran (8, 2026, 6, None)
+        # o test_b53b2b_khoang_thang). Dieu kien that cua ca: KHONG duoc ra month_year don.
+        ("T9 năm 2026 và T7", None),
         ("T11 năm 2025 đến T2", span("2025-11-01", "2026-02-28")),
     ):
         r = ky(s)

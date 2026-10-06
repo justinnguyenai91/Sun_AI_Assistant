@@ -30,7 +30,13 @@ macros:
   # rong 0 (ZWSP... dan tu Zalo/Excel) quanh dau noi: \s khong bat, thieu thi "T8-T9" chi con T8.
   NOI_THANG: '[​-‍⁠﻿]*(?:-+>|→|[-–—~]|[dđ][eế]n|t[oớ]i|v[aà]|,|&|so\s*v[oớ]i|v[oớ]i)[​-‍⁠﻿]*'
   # nam ghi o CUOI cum ("... nam 2026", "... nam nay", "... nam ngoai"): gan cho thang cuoi
-  NAM_CUOI: '(?:\s*n[aă]m\s*(?:(?P<y>\d{4})|(?P<ynay>nay\b)|(?P<ytruoc>ngo[aá]i|tr[uư][oớ]c)))?'
+  NAM_CUOI: '(?:[\s​-‍⁠﻿]*n[aă]m[\s​-‍⁠﻿]*(?:(?P<y>\d{4})|(?P<ynay>nay\b)|(?P<ytruoc>ngo[aá]i|tr[uư][oớ]c)))?'
+  # nam gan NGAY sau thang DAU / thang CUOI cua khoang. Vi sao dung chung: B53b2b — nhanh
+  # viet tat chi nhan "/" con nhanh chu nhan ca "-"/"nam", nen "T12 nam 2026 den T1" khong
+  # khop khoang, roi xuong muc mot thang va mat ve sau. Thang cuoi khong can "nam" o day:
+  # NAM_CUOI ngay sau da bat (va con hieu "nam nay"/"nam ngoai").
+  NAM_DAU: '(?:[\s​-‍⁠﻿]*(?:/|-|n[aă]m)[\s​-‍⁠﻿]*(?P<y1>\d{4})(?!\d))?'
+  NAM_SAU: '(?:[\s​-‍⁠﻿]*(?:/|-)[\s​-‍⁠﻿]*(?P<y2>\d{4})(?!\d))?'
 
 expressions:
   # ------------------------------------------------------------ khoang ro rang
@@ -57,7 +63,7 @@ expressions:
     rule: month_span
     patterns:
       vi:
-        - '(?:t[uừ]\s*)?th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?!\d)(?:\s*(?:/|-|n[aă]m)\s*(?P<y1>\d{4}))?(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)(?:\s*(?:/|-)\s*(?P<y2>\d{4}))?@NAM_CUOI@'
+        - '(?:t[uừ]\s*)?th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?!\d)@NAM_DAU@(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)@NAM_SAU@@NAM_CUOI@'
         # So tran "08/2026 den 09/2026": chi nhan khi CA HAI dau co nam 4 so; thieu nam
         # thi "08 den 09/2026" lan voi ngay/thang -> khong khop, de Sun hoi lai.
         - '(?<![\d/])(?:t[uừ]\s*)?(?P<m1>1[0-2]|0?[1-9])\s*/\s*(?P<y1>\d{4})(?!\d)\s*@NOI_THANG@\s*(?P<m2>1[0-2]|0?[1-9])\s*/\s*(?P<y2>\d{4})(?![\d/])'
@@ -77,7 +83,7 @@ expressions:
     params: {abbr: true}
     patterns:
       vi:
-        - '(?<![a-z0-9])(?:t[uừ]\s*)?t(?P<m1>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y1>\d{4}))?(?:(?:\s*@NOI_THANG@\s*|\s+)t(?:1[0-2]|0?[1-9])(?![a-z0-9]))*(?:\s*@NOI_THANG@\s*|\s+)t(?P<m2>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y2>\d{4}))?(?![a-z0-9])(?!\s*(?:tu[aầ]n|n[aà]y|sau|tr[uư][oớ]c))(?!(?:\s*@NOI_THANG@\s*|\s+)t\d)@NAM_CUOI@'
+        - '(?<![a-z0-9])(?:t[uừ]\s*)?t(?P<m1>1[0-2]|0?[1-9])@NAM_DAU@(?:(?:\s*@NOI_THANG@\s*|\s+)t(?:1[0-2]|0?[1-9])(?![a-z0-9]))*(?:\s*@NOI_THANG@\s*|\s+)t(?P<m2>1[0-2]|0?[1-9])@NAM_SAU@(?!(?!n[aă]m)[a-z0-9])(?!\s*(?:tu[aầ]n|n[aà]y|sau|tr[uư][oớ]c))(?!(?:\s*@NOI_THANG@\s*|\s+)t\d)@NAM_CUOI@'
 
   # "tu thang 1/2020 den gio": khoang MO ve phai, tu dau thang do den hom nay.
   # Neu khong co muc nay, muc mot thang chi lay dung thang 1/2020.
@@ -358,6 +364,16 @@ prompt_anchors:
   - {what: last_quarter,         label: "quý trước / last quarter / 지난 분기"}
   - {what: this_year,            label: "năm nay / this year / 올해"}
   - {what: last_year,            label: "năm ngoái / last year / 작년"}
+
+# Chot chan muc MOT THANG (rule: month). Vi sao: B53b2b — khi cau co dang khoang ma muc
+# month_span khong khop (cach viet nam chua ho tro, "T12 nam nay den T1", thang 13...),
+# muc mot thang van khop mot dau va tra MOT thang, lang le bo ve kia = sai ky im lang.
+# Thay thang vua khop dinh voi dau noi + mot thang khac (truoc hoac sau) -> hoi lai.
+# Chi so dang thang ro (T<so>, "thang <so>", MM/YYYY): "line 2 den 6", "top 3 - 5",
+# "T8-100" (ma model) khong co thang o ve kia nen khong bi chan.
+range_guard:
+  sau: '[\s​-‍⁠﻿]*@NOI_THANG@[\s​-‍⁠﻿]*(?:t[uừ]\s*)?(?:th[aá]ng\s*\d|t\d|\d{1,2}\s*/\s*\d{4})'
+  truoc: '(?:(?<![a-z0-9])t\d{1,2}|th[aá]ng\s*\d{1,2}|(?<![\d/])\d{1,2}\s*/\s*\d{4})(?:\s*(?:/|-|n[aă]m)\s*\d{4}|\s*n[aă]m\s*(?:nay|ngo[aá]i|tr[uư][oớ]c))?[\s​-‍⁠﻿]*@NOI_THANG@[\s​-‍⁠﻿]*$'
 
 # Tu goi y "co nhac toi thoi gian" nhung khong khop muc nao -> ghi log de bo sung.
 unmatched_hints:
