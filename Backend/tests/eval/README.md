@@ -1,6 +1,6 @@
 # Bo eval cua Sun
 
-Do CHAT LUONG cau tra loi bang so, thay vi cam tinh. Bon lop:
+Do CHAT LUONG cau tra loi bang so, thay vi cam tinh. Nam lop:
 
 | Lop | File | Du lieu | Chay khi nao |
 |---|---|---|---|
@@ -8,6 +8,7 @@ Do CHAT LUONG cau tra loi bang so, thay vi cam tinh. Bon lop:
 | B — du lieu song | `cases_b.yaml` | Hom nay / tuan nay. Dap an tinh lai ngay luc cham tu chinh du lieu vua lay | Truoc khi deploy, khi co tunnel |
 | C — ranh gioi | `cases_c.yaml` | Khong can du lieu: cau ngoai pham vi phai tu choi, cau mo ho phai hoi lai | Moi lan sua code. **Khong can tunnel** |
 | H — hoi thoai (B53a) | `cases_hoithoai.yaml` | Chuoi 4 luot tren ky da dong (TMS T6/7/8, DJVN T7), cung `session_id`: "the con thang 8?", "line nao?", "tai sao?", ten goi mo ho -> chon ma, doi nha may giua chung, tieng Anh | Truoc deploy (ton quota Groq) |
+| D — theo vai tro (B11c) | `cases_d.yaml` → `docs/eval-lop-d/lop-d-B11c.csv` | 30 cau that cua 7 vai tro (`docs/cau-hoi-theo-vai-tro.md`), ky 2026-08 da dong. Dap an tinh bang SQL chi doc tren `sun_core` (`core.fact_*`/`core.dim_*`, sun_reader), cot `nguon_kho` ghi ban sao. Dung: `python tests/eval/dung_lop_d.py`; kiem lai: `--kiem-lai` (ma 1 = lech so cung ban kho, 2 = ban kho khac) | Sau moi lan dung lai kho; cham Sun voi CSV khi chu SP da duyet |
 
 ## Chay
 
