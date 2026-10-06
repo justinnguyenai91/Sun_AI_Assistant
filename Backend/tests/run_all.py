@@ -101,6 +101,8 @@ UNIT = [
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
     ("Giao diện khảo sát Frontend/src/khaosat (B46)", ["tests/test_khaosat_ui.py"], ""),
+    # ~1 s: node --test feedback.js + kiem tinh App/MessageBubble/i18n (khong chay npm, khong mang)
+    ("Nút 👍/👎 FE chat Sun (B59)", ["tests/test_fe_feedback.py"], ""),
     # ~15 s: container Postgres tam (khong publish cong, noi IP bridge) + API khao sat qua TestClient
     ("API khảo sát Khaosat/api.py (B45)", ["tests/test_khaosat_api.py"], "docker"),
     # ~15 s: tester B45 — SQLi, unicode/NUL/surrogate, body lon, vong dong, doi top3 (container tam rieng)

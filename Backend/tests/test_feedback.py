@@ -358,6 +358,37 @@ def part_b(c, dsn):
     c.portal.call(database.init_db)
     check("init_db lan 3 sau khi co du lieu: khong canh bao, khong mat phieu",
           cap.msgs == [] and len(rows()) == truoc)
+
+    # B59: duong that cua FE — /analyze goi record_exchange(user_id = context.userId). FE cu khong gui userId
+    # -> Conversation.user_id NULL -> /feedback luon 404; FE moi gui "chu-sp" -> 200. Dat cuoi: khong lam lech
+    # cac so dem admin o tren.
+    from functools import partial
+    from app.history import record_exchange
+
+    def rec(session, user, rid):
+        c.portal.call(partial(record_exchange, session_id=session, user_id=user, factory_code="FAC01", locale="vi",
+                              question="san luong hom qua", payload={"chat_text": "tra loi " + rid},
+                              started_at=_utcnow(), request_id=rid))
+
+    rec("sFE1", "chu-sp", "RFE1")
+    r = fb(c, "chu-sp", "RFE1", "up")
+    check("B59 record_exchange(user_id=chu-sp) -> /feedback 200 (%s %s)" % (r.status_code, r.text[:200]),
+          r.status_code == 200)
+    r = fb(c, "chu-sp", "RFE1", "down", "  sai số 😡\nđòng 2 ")
+    check("B59 doi 👍 -> 👎 kem ly do -> 200, 1 dong, ly do strip (%s)" % rows("RFE1"),
+          r.status_code == 200 and len(rows("RFE1")) == 1 and rows("RFE1")[0][3] == "sai số 😡\nđòng 2")
+    r = fb(c, "chu-sp", "RFE1", "up")
+    check("B59 doi lai 👍 khong ly_do -> ly do cu xoa", r.status_code == 200 and rows("RFE1")[0][3] is None)
+    r = fb(c, "nguoi-khac", "RFE1", "up")
+    check("B59 userId khac -> 404 cung cau", r.status_code == 404 and r.text == r404.text)
+    rec("sFE2", None, "RFE2")
+    r = fb(c, "chu-sp", "RFE2", "up")
+    check("B59 record_exchange(user_id=None) (FE cu) -> /feedback 404 (%s)" % r.status_code,
+          r.status_code == 404 and r.text == r404.text)
+    # Phien cu (user_id NULL) duoc FE moi hoi tiep -> record_exchange gan user_id -> ca tin cu bo phieu duoc
+    rec("sFE2", "chu-sp", "RFE3")
+    r = fb(c, "chu-sp", "RFE3", "up")
+    check("B59 phien cu hoi tiep co userId -> tin moi 200 (%s)" % r.status_code, r.status_code == 200)
     logging.getLogger("app.models.database").removeHandler(cap)
     conn.close()
 
