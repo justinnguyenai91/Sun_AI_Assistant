@@ -12,5 +12,12 @@
   "confirmHideGroupByHideOnlyAck": "OK, mình sẽ chỉ ẩn cột và giữ nguyên dữ liệu (không làm mới).",
   "confirmHideGroupByAskAgain": "Bạn chọn giúp mình: (1) Làm mới dữ liệu, hay (2) Chỉ ẩn cột?",
   "confirmHideGroupByNoOriginal": "Mình chưa có câu truy vấn gốc để làm mới. Bạn gửi lại câu hỏi dữ liệu giúp mình nhé.",
-  "requestCancelled": "Đã huỷ request. Bạn có thể nhập yêu cầu mới và gửi lại."
+  "requestCancelled": "Đã huỷ request. Bạn có thể nhập yêu cầu mới và gửi lại.",
+  "feedbackUp": "Câu trả lời hữu ích",
+  "feedbackDown": "Câu trả lời chưa đúng",
+  "feedbackReasonPlaceholder": "Sai ở đâu? (không bắt buộc)",
+  "feedbackSend": "Gửi",
+  "feedbackCancel": "Huỷ",
+  "feedbackSaved": "Đã ghi nhận, cảm ơn bạn.",
+  "feedbackError": "Chưa gửi được đánh giá, bạn thử bấm lại sau nhé."
 }

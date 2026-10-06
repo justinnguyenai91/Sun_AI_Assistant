@@ -1,5 +1,7 @@
 // Frontend/src/components/MessageBubble.jsx
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { t } from "../utils/i18n.js";
+import { canShowFeedback, clampLyDo, countChars, LY_DO_MAX } from "../utils/feedback.js";
 import TopLinesChart from "./TopLinesChart.jsx";
 import ExportButton from "./ExportButton.jsx";
 import ReactMarkdown from "react-markdown";
@@ -350,7 +352,98 @@ function ChartMessage({ rows, decision, locale, chartSpec }) {
   return <div className="muted">{msg}</div>;
 }
 
-export default function MessageBubble({ message, onDelete }) {
+// B59: nhom 👍/👎 duoi cau tra loi. 👍 gui ngay; 👎 mo o ly do (khong bat buoc) roi moi gui.
+// Trang thai "da chon" lay tu message.feedback (App chi ghi khi server 200) -> loi thi nut tu ve nhu cu.
+function FeedbackBar({ message, locale, onFeedback }) {
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState(null); // "saved" | "error" | null
+  const current = message?.feedback?.vote || null;
+  const rid = message?.requestId;
+
+  const send = async (vote, lyDo) => {
+    if (busy) return; // khoa khi dang gui: bam don dap khong sinh nhieu request
+    setBusy(true);
+    setNote(null);
+    let res;
+    try {
+      res = await onFeedback(rid, vote, lyDo);
+    } catch {
+      res = { status: "error" };
+    }
+    setBusy(false);
+    if (res?.status === "ok") {
+      setOpen(false);
+      setNote("saved");
+    } else if (res?.status === "error") {
+      // Giu ban nhap de bam Gui lai bang tay; KHONG tu gui lai
+      setNote("error");
+    }
+  };
+
+  const openDown = () => {
+    if (busy) return;
+    setDraft(current === "down" ? clampLyDo(message?.feedback?.lyDo || "") : "");
+    setNote(null);
+    setOpen(true);
+  };
+
+  return (
+    <div className="feedback-block">
+      <div className="feedback-buttons">
+        <button
+          className={`message-action-btn feedback-btn${current === "up" ? " active" : ""}`}
+          type="button"
+          disabled={busy}
+          aria-pressed={current === "up"}
+          title={t("ui.feedbackUp", locale)}
+          aria-label={t("ui.feedbackUp", locale)}
+          onClick={() => send("up", null)}
+        >
+          👍
+        </button>
+        <button
+          className={`message-action-btn feedback-btn${current === "down" ? " active" : ""}`}
+          type="button"
+          disabled={busy}
+          aria-pressed={current === "down"}
+          title={t("ui.feedbackDown", locale)}
+          aria-label={t("ui.feedbackDown", locale)}
+          onClick={openDown}
+        >
+          👎
+        </button>
+        {note === "saved" && !open && <span className="feedback-note">{t("ui.feedbackSaved", locale)}</span>}
+        {note === "error" && !open && <span className="feedback-note error">{t("ui.feedbackError", locale)}</span>}
+      </div>
+      {open && (
+        <div className="feedback-reason">
+          <textarea
+            className="feedback-textarea"
+            rows={3}
+            value={draft}
+            disabled={busy}
+            placeholder={t("ui.feedbackReasonPlaceholder", locale)}
+            onChange={(e) => setDraft(clampLyDo(e.target.value))}
+          />
+          <div className="feedback-reason-row">
+            <span className="feedback-count">{countChars(draft)}/{LY_DO_MAX}</span>
+            {note === "error" && <span className="feedback-note error">{t("ui.feedbackError", locale)}</span>}
+            <button className="feedback-text-btn" type="button" disabled={busy} onClick={() => setOpen(false)}>
+              {t("ui.feedbackCancel", locale)}
+            </button>
+            <button className="feedback-text-btn primary" type="button" disabled={busy} onClick={() => send("down", draft)}>
+              {t("ui.feedbackSend", locale)}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function MessageBubble({ message, onDelete, onFeedback }) {
   const sender = message?.sender || "ai";
   const type = message?.type || "text";
   const senderLc = String(sender || "").toLowerCase();
@@ -399,6 +492,10 @@ export default function MessageBubble({ message, onDelete }) {
             )
           )}
         </div>
+
+        {!isUser && typeof onFeedback === "function" && canShowFeedback(message) && (
+          <FeedbackBar message={message} locale={locale} onFeedback={onFeedback} />
+        )}
 
         {typeof onDelete === "function" && (
           <div className="message-actions">

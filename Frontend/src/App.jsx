@@ -14,6 +14,7 @@ import PromptChips from "./components/PromptChips";
 import { detectLocaleFromText } from "./utils/columnI18n.js";
 import { t } from "./utils/i18n.js";
 import { aggregateRows } from "./utils/aggregateRows.js";
+import { attachRequestId, getUserId, patchByRequestId, sendFeedback } from "./utils/feedback.js";
 
 // API base:
 // - Prod (nginx): use same-origin and let nginx proxy /analyze -> backend
@@ -394,6 +395,8 @@ function App() {
       // Session id keeps backend conversation context (follow-up questions) alive
       if (currentSessionId) ctx.session_id = String(currentSessionId);
       if (nextLocale) ctx.locale = String(nextLocale);
+      // B59: /feedback chi nhan phieu khi Conversation.user_id trung -> /analyze phai gui cung userId
+      ctx.userId = getUserId(localStorage);
       let resp;
       try {
         resp = await fetch(`${BASE_URL}/analyze`, {
@@ -502,7 +505,8 @@ function App() {
         break;
       }
 
-      const assistantMsgs = normalizeAnalyzeResponseToMessages(text, data, nextLocale);
+      // B59: request_id cua luot gan vao tin AI CUOI -> mot nhom nut 👍/👎 moi luot
+      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, nextLocale), data?.request_id);
 
       // Remember last successful data query so we can refresh it later.
       if (Array.isArray(assistantMsgs) && assistantMsgs.some((m) => m?.type === "table" && Array.isArray(m?.rows) && m.rows.length > 0)) {
@@ -659,6 +663,20 @@ function App() {
       if (key) localStorage.setItem("SUN_API_KEY", key);
     }
     return key;
+  };
+
+  // B59: gui phieu 👍/👎. Chi doi trang thai tin khi server xac nhan (200) -> loi thi nut ve nhu cu.
+  // 404 = cau nay khong thuoc userId hien tai (phien cu chua gan userId) -> an nut tin do.
+  const onFeedback = async (requestId, vote, lyDo) => {
+    const apiKey = await ensureApiKey();
+    if (!apiKey) return { status: "error", code: "no_key", lyDo: null };
+    const res = await sendFeedback(fetch, BASE_URL, apiKey, { userId: getUserId(localStorage), requestId, vote, lyDo });
+    if (res.status === "ok") {
+      setMessages((prev) => patchByRequestId(prev, requestId, { feedback: { vote, lyDo: res.lyDo } }));
+    } else if (res.status === "hidden") {
+      setMessages((prev) => patchByRequestId(prev, requestId, { feedbackHidden: true }));
+    }
+    return res;
   };
 
   const parseChartSpecFromText = (text) => {
@@ -1439,6 +1457,7 @@ function App() {
                 onDeleteMessage={(index) => {
                   setMessages((prev) => prev.filter((_, i) => i !== index));
                 }}
+                onFeedback={onFeedback}
               />
               
               {/* Loading spinner */}

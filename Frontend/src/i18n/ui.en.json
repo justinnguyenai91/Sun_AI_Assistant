@@ -12,5 +12,12 @@
   "confirmHideGroupByHideOnlyAck": "OK — I'll only hide the column and keep the current data (no refresh).",
   "confirmHideGroupByAskAgain": "Please choose: (1) refresh data, or (2) just hide the column?",
   "confirmHideGroupByNoOriginal": "I don't have the original query to refresh. Please resend your data request.",
-  "requestCancelled": "Request cancelled. You can enter a new request now."
+  "requestCancelled": "Request cancelled. You can enter a new request now.",
+  "feedbackUp": "Helpful answer",
+  "feedbackDown": "Wrong answer",
+  "feedbackReasonPlaceholder": "What was wrong? (optional)",
+  "feedbackSend": "Send",
+  "feedbackCancel": "Cancel",
+  "feedbackSaved": "Saved, thank you.",
+  "feedbackError": "Couldn't send your feedback, please try again later."
 }
