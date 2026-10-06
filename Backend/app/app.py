@@ -608,10 +608,13 @@ def _cho_ky_key(session_id, user_id=None) -> str | None:
         return None
     # B53b2: session_id do client tu dat -> hai nguoi dung trung session_id se ghep nham cau cho cua nhau.
     # Co user_id thi gan vao khoa; thieu (hoac la) thi giu khoa cu de khong vo luong dang chay.
+    # Ma hoa ca hai phan (':' -> %3A): khong thi user "a" + session "b:c" trung khoa voi user "a:b" + "c",
+    # va khoa khong user "a:b" trung khoa user "a" + session "b".
+    from urllib.parse import quote as _q
     u = str(user_id or "").strip()
     if u and len(u) <= 200 and u.isprintable():
-        return CHO_KY_PREFIX + u + ":" + s
-    return CHO_KY_PREFIX + s
+        return CHO_KY_PREFIX + _q(u, safe="") + ":" + _q(s, safe="")
+    return CHO_KY_PREFIX + _q(s, safe="")
 
 
 def _cho_ky_ttl() -> int:
@@ -1578,7 +1581,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
             # B53b2: "line nao ... nhat?" hoi tren bang vua xem (H05.4/H06.3 co the di nhanh nay) -> tra loi
             # tat dinh tu chinh bang do, khong qua LLM; tinh khong duoc thi giu duong LLM nhu cu.
-            if last_rows and (_src or {}).get("entity") in (None, "production"):
+            # Bang vua xem bi cat (top N / thieu trang / cache cat) -> top-1 tren phan con lai sai: de LLM kem
+            # ghi chu nhu duong synthesis. Thieu co (cache cu, loi doc) = khong chac -> coi nhu bi cat.
+            _bang_cat = True
+            if last_rows:
+                try:
+                    _bang_cat = (await redis_cache.get(f"session:{session_id}:last_result_cat")) is not False
+                except Exception:
+                    _bang_cat = True
+            if last_rows and not _bang_cat and (_src or {}).get("entity") in (None, "production"):
                 try:
                     from app.ai import chi_ra_top as _crt
                     _top_spec = _crt.nhan_dien(user_input)
@@ -1939,6 +1950,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # cat con 40 dong thi cau tra loi tiep theo chi biet 40 dong.
                 _keep = int(os.getenv("LAST_RESULT_CACHE_ROWS", "500"))
                 await redis_cache.set_last_result(session_id, result[:_keep])
+                # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang
+                # day du. Top N (limit), MES tra thieu trang, count > so dong, hay chinh cache tu cat _keep
+                # dong deu la bang cat -> top-1 tren phan con lai co the sai. Luu co ngay canh bang.
+                try:
+                    from app.adapters import data_notes as _dn_c
+                    _ep_c = locals().get("execution_plan")
+                    _lim_c = _ep_c.get("limit") if isinstance(_ep_c, dict) else None
+                    _cat = (len(result) > _keep or bool(_dn_c.snapshot()["truncated"])
+                            or (isinstance(_lim_c, int) and not isinstance(_lim_c, bool) and 0 < _lim_c <= len(result))
+                            or (isinstance(result_count, int) and result_count > len(result)))
+                except Exception:
+                    _cat = True
+                from app.cache.redis_cache import SESSION_TTL as _ttl_c
+                await redis_cache.set(f"session:{session_id}:last_result_cat", bool(_cat), ttl=_ttl_c)
             except Exception as e:
                 logger.warning(f"Failed to cache last result: {e}")
 

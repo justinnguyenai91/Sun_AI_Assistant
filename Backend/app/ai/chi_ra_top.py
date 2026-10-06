@@ -27,7 +27,21 @@ _EN_HOI_LINE = re.compile(r"\b(?:which|what)\s+(?:production\s+)?line\b")
 _LOAI = re.compile(
     r"\b(?:tai\s+sao|vi\s+sao|nguyen\s+nhan|why|top\s*\d+|nhung\s+line|cac\s+line|lines|"
     r"may\s+nao|machine|thiet\s+bi|equipment|loi|defect|dung\s+may|downtime|loss|oee|"
-    r"tang|increase|rise|grow|ty\s+le\s+loi|model|san\s+pham)\b")
+    r"tang|increase|rise|grow|ty\s+le\s+loi|model|san\s+pham|"
+    # Tra loi tat dinh chi co 1-2 cau so: cau doi them ly do / loc theo ca ma tra loi nhu vay la
+    # lang le bo mat phan do (bang khong co cot ca) -> de LLM lo.
+    r"ly\s+do|giai\s+thich|reason\w*|explain\w*|because|"
+    r"ca\s+(?:dem|ngay|sang|chieu|toi|kip|[123abc])|kip|shift\w*|night)\b")
+
+# Phu dinh dao chieu cau hoi ("khong/chua dat ke hoach nhieu nhat" = dat THAP nhat, "missed the plan
+# the most"). Doc chieu dung can hieu ca cau; doan sai thi tra nguoc y -> khong bat, de LLM lo.
+_PHU_DINH = re.compile(
+    r"\b(?:khong|chua|chang|ko|k|not|no|never|miss\w*|fail\w*|under\w*|short\w*|behind|below|"
+    r"don\s*t|didn\s*t|doesn\s*t|isn\s*t|wasn\s*t)\b")
+
+# "ke hoach" / "plan" dung mot minh = hoi so luong ke hoach ("line nao co ke hoach cao nhat"), khong phai
+# ty le dat. Chi tinh ty le dat khi cau co chu chi muc dat.
+_CO_DAT = re.compile(r"\b(?:dat|achiev\w*|attain\w*|so\s+voi|vs|versus|against|compared)\b")
 
 _GIAM = re.compile(r"\b(?:giam|sut|drop(?:ped)?|decrease[ds]?|decline[ds]?|fell|fall)\b")
 _DAT_KH = re.compile(r"\b(?:ke\s+hoach|dat|achiev\w*|attain\w*|plan|target)\b")
@@ -42,6 +56,7 @@ _KY_VIET_TAT = re.compile(r"^(?:t(?:1[0-2]|0?[1-9])|q[1-4])$")
 _THANG = re.compile(r"^(\d{4})-(\d{2})")
 _NGAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
 _SO_PHAY_NGHIN = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
+_SO_CHAM_MO_HO = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
 
 _COT_LINE = ("lineCode", "line", "line_code")
 _COT_TEN = ("lineName", "line_name")
@@ -65,7 +80,7 @@ def nhan_dien(cau: Any) -> Optional[Dict[str, str]]:
         return None
     if not (_VI_HOI_LINE.search(s) or _EN_HOI_LINE.search(s)):
         return None
-    if _LOAI.search(s):
+    if _LOAI.search(s) or _PHU_DINH.search(s):
         return None
     # "line nao giam nhieu nhat trong CA01 va MO01": cau gioi han tap line -> tinh tren ca bang se tra sai line.
     # Ma dang chu+so (tru "T8", "Q3" la ky) -> khong bat, de LLM / planner lo.
@@ -74,6 +89,8 @@ def nhan_dien(cau: Any) -> Optional[Dict[str, str]]:
     giam, dat, sl = bool(_GIAM.search(s)), bool(_DAT_KH.search(s)), bool(_SAN_LUONG.search(s))
     # "giam so voi ke hoach" = chenh voi ke hoach hay giam theo thang? Khong chac -> khong bat
     if giam and dat:
+        return None
+    if dat and not _CO_DAT.search(s):
         return None
     metric = "giam" if giam else "dat_ke_hoach" if dat else "san_luong" if sl else None
     if not metric:
@@ -94,6 +111,9 @@ def _so(v: Any) -> Optional[float]:
         t = v.strip().replace(" ", "")
         if _SO_PHAY_NGHIN.match(t):
             t = t.replace(",", "")
+        elif _SO_CHAM_MO_HO.match(t):
+            # "1.234": kieu VN la 1234, kieu EN la 1,234 -> lech 1000 lan; khong doan, bo dong (dem vao so bo qua)
+            return None
         try:
             f = float(t)
         except ValueError:

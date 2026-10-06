@@ -362,7 +362,7 @@ class FakeCache:
 
 def phan_f():
     k = appmod._cho_ky_key
-    check("F1 co user_id", k("s1", "a@x.vn") == "cho_ky:a@x.vn:s1")
+    check("F1 co user_id", k("s1", "a@x.vn") == "cho_ky:a%40x.vn:s1")
     check("F2 thieu user_id -> khoa cu", k("s1") == "cho_ky:s1" and k("s1", None) == "cho_ky:s1"
           and k("s1", "  ") == "cho_ky:s1")
     check("F3 user_id la (xuong dong / qua dai) -> khoa cu", k("s1", "a\nb") == "cho_ky:s1"
@@ -374,7 +374,7 @@ def phan_f():
     try:
         loop.run_until_complete(appmod._cho_ky_luu("chung", "sản lượng theo line", fc, "an@x"))
         r_khac = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", fc, "binh@x"))
-        check("F6 user khac cung session -> khong ghep", r_khac is None and "cho_ky:an@x:chung" in fc.store)
+        check("F6 user khac cung session -> khong ghep", r_khac is None and "cho_ky:an%40x:chung" in fc.store)
         r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "T8/2026", fc, "an@x"))
         check("F7 dung user -> ghep 'T8/2026' (%s)" % r, r == "sản lượng theo line T8/2026" and not fc.store)
     finally:
@@ -530,6 +530,7 @@ def phan_g():
     # G3. hoi tren bang vua xem (about_result) -> tat dinh tu bang cache
     sid = "b53b2-g3"
     GFC.store["session:%s:last_result" % sid] = rows_line(H05_T8, TMS_TEN)
+    GFC.store["session:%s:last_result_cat" % sid] = False
     code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid,
                      saved={"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                             "last_entity": "production"})
@@ -556,6 +557,105 @@ def phan_g():
     finally:
         dn.snapshot = real_snap
     check("G5 bang bi cat -> roi ve LLM (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
+    check("G5 co bang cat luu = True", GFC.store.get("session:b53b2-g5:last_result_cat") is True)
+
+
+# ============================================================================ H. sua vong 1 (tester B53b2)
+def phan_h():
+    hn = date(2026, 10, 6)
+
+    def ky(s):
+        r = te.find(s, hn)
+        return (r["key"], r["from"], r["to"]) if r else None
+    # T2..T7 tran = thu trong tuan -> mo ho -> khong la moc
+    for s in ("sản lượng T2", "T7", "T6 hôm qua", "T7 qua", "san luong t5", "T4."):
+        r = ky(s)
+        check("H1 %r khong thanh thang (%s)" % (s, r), not r or r[0] != "month")
+    check("H2 cau chi 'T7' khong ghep cau cho", appmod._chi_co_moc_thoi_gian("T7") is None)
+    # Van la thang: T1, T8..T12, co so 0, kem nam, trong cap thang
+    check("H3 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
+    check("H3 'T9' -> 09/2026", ky("T9") == ("month", "2026-09-01", "2026-09-30"))
+    check("H3 'T07' co so 0 -> 07/2026", ky("sản lượng T07") == ("month", "2026-07-01", "2026-07-31"))
+    check("H4 'T7/2026'", (ky("T7/2026") or ("",))[1:] == ("2026-07-01", "2026-07-31"))
+    check("H4 'T07/2026'", (ky("T07/2026") or ("",))[1:] == ("2026-07-01", "2026-07-31"))
+    check("H4 'T7 năm 2025'", (ky("T7 năm 2025") or ("",))[1:] == ("2025-07-01", "2025-07-31"))
+    for s in ("T7-T8", "T7 và T8", "T7 T8", "sản lượng T7  T8 theo line", "T3 đến T5"):
+        r = ky(s)
+        mong = ("2026-03-01", "2026-05-31") if "T3" in s else ("2026-07-01", "2026-08-31")
+        check("H5 cap thang %r lay ca hai (%s)" % (s, r), r is not None and r[1:] == mong)
+    check("H5 'T7 T8' ghep cau cho", appmod._chi_co_moc_thoi_gian("T7 T8") is not None)
+    # Phu dinh / so ke hoach -> None (khong tra nguoc y)
+    nd = crt.nhan_dien
+    for q in ("line nào không đạt kế hoạch nhiều nhất?", "line nao chua dat ke hoach nhieu nhat",
+              "line nào ko đạt kế hoạch thấp nhất", "which line missed the plan the most?",
+              "which line did not achieve the plan the most?", "which line fell short of plan the most",
+              "which line is furthest behind plan", "line nào có kế hoạch cao nhất?",
+              "which line has the highest plan?", "line nào có target lớn nhất",
+              "line nào đạt kế hoạch thấp nhất, kèm lý do", "line nào đạt kế hoạch thấp nhất ca đêm",
+              "which line has the lowest plan achievement on night shift", "line nao san luong cao nhat ca 2",
+              "line nào sản lượng cao nhất, giải thích"):
+        check("H6 None %r (%s)" % (q, nd(q)), nd(q) is None)
+    want = {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}
+    for q in ("line nào đạt kế hoạch thấp nhất?", "line nào thấp nhất so với kế hoạch?",
+              "which line has the lowest plan attainment?", "which line is lowest against plan?"):
+        check("H7 duong van bat %r (%s)" % (q, nd(q)), nd(q) == want)
+    # "1.234" kieu VN mo ho -> bo dong, dem vao so bo qua; "1,234" van doc
+    rows = [{"lineCode": "AA01", "totalPlanQty": "1.234", "totalActualQty": 10},
+            {"lineCode": "BB01", "totalPlanQty": 100, "totalActualQty": 50},
+            {"lineCode": "CC01", "totalPlanQty": "1,000", "totalActualQty": 900}]
+    t = crt.tra_loi(want, rows, "vi") or ""
+    check("H8 '1.234' bo dong, dem bo qua (%s)" % t, "BB01" in t and "AA01" not in t and "Bỏ qua 1 dòng" in t)
+    check("H8 '1.5' van la so le", crt._so("1.5") == 1.5 and crt._so("1.234") is None
+          and crt._so("12.345.678") is None and crt._so("1,234") == 1234.0)
+    # Khoa cau cho ma hoa ':' -> khong trung khoa
+    k = appmod._cho_ky_key
+    check("H9 user 'a'+session 'b:c' != user 'a:b'+session 'c'", k("b:c", "a") != k("c", "a:b"))
+    check("H9 khong user 'a:b' != user 'a' session 'b'", k("a:b") != k("b", "a"))
+    check("H9 khoa cu khong doi khi khong co ky tu dac biet", k("s1") == "cho_ky:s1")
+
+
+def phan_i():
+    """Co bang cat luu qua luot: bang cat -> luot sau khong tra top-1 tat dinh; bang du -> co."""
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    saved = {"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
+             "last_entity": "production"}
+    # I1. bang day du qua /analyze that -> co = False -> luot about_result tat dinh
+    sid = "b53b2-i1"
+    ask(client, "sản lượng tháng 8/2026 theo line", P_SL_LINE, sid)
+    check("I1 co bang du = False (%s)" % GFC.store.get("session:%s:last_result_cat" % sid),
+          GFC.store.get("session:%s:last_result_cat" % sid) is False)
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid, saved=saved)
+    txt = str(body.get("chat_text") or "")
+    check("I1 luot 2 tat dinh CA01 (%s | %s)" % (txt[:120], LLM_GOI), "CA01" in txt and "about" not in LLM_GOI)
+    # I2. top 2 (limit) -> co = True -> luot 2 di LLM
+    sid = "b53b2-i2"
+    ask(client, "top 2 line sản lượng cao nhất tháng 8/2026",
+        {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"], "top": 2}}, sid)
+    check("I2 top 2 -> co = True (%s)" % GFC.store.get("session:%s:last_result_cat" % sid),
+          GFC.store.get("session:%s:last_result_cat" % sid) is True)
+    code, body = ask(client, "line nào đạt kế hoạch cao nhất?", {"kind": "about_result"}, sid, saved=saved)
+    check("I2 luot 2 bang cat -> LLM (%s)" % LLM_GOI, code == 200 and "about" in LLM_GOI)
+    # I3. cache tu cat (LAST_RESULT_CACHE_ROWS nho hon so dong) cung la bang cat
+    sid = "b53b2-i3"
+    cu = os.environ.get("LAST_RESULT_CACHE_ROWS")
+    os.environ["LAST_RESULT_CACHE_ROWS"] = "2"
+    try:
+        ask(client, "sản lượng tháng 8/2026 theo line", P_SL_LINE, sid)
+    finally:
+        if cu is None:
+            os.environ.pop("LAST_RESULT_CACHE_ROWS", None)
+        else:
+            os.environ["LAST_RESULT_CACHE_ROWS"] = cu
+    check("I3 cache cat 2 dong -> co = True (%s, %d dong)" % (
+        GFC.store.get("session:%s:last_result_cat" % sid), len(GFC.store.get("session:%s:last_result" % sid) or [])),
+          GFC.store.get("session:%s:last_result_cat" % sid) is True)
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid, saved=saved)
+    check("I3 luot 2 -> LLM (%s)" % LLM_GOI, "about" in LLM_GOI)
+    # I4. cache cu khong co co (truoc ban nay) -> khong chac -> LLM
+    sid = "b53b2-i4"
+    GFC.store["session:%s:last_result" % sid] = rows_line(H05_T8, TMS_TEN)
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid, saved=saved)
+    check("I4 thieu co -> LLM (%s)" % LLM_GOI, "about" in LLM_GOI)
 
 
 try:
@@ -566,8 +666,10 @@ try:
     phan_d()
     phan_e()
     phan_f()
+    phan_h()
     install()
     phan_g()
+    phan_i()
 finally:
     restore()
 
