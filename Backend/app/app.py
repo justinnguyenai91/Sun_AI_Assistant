@@ -601,11 +601,16 @@ _CHO_KY_CAU_TOI_DA = 200
 _CHO_KY_LUU_TOI_DA = 2000
 
 
-def _cho_ky_key(session_id) -> str | None:
+def _cho_ky_key(session_id, user_id=None) -> str | None:
     s = str(session_id or "")
     # session_id do client gui: chuoi la (Cc, xuong dong, qua dai) thi khong dung lam khoa Redis
     if not s or len(s) > 200 or not s.isprintable():
         return None
+    # B53b2: session_id do client tu dat -> hai nguoi dung trung session_id se ghep nham cau cho cua nhau.
+    # Co user_id thi gan vao khoa; thieu (hoac la) thi giu khoa cu de khong vo luong dang chay.
+    u = str(user_id or "").strip()
+    if u and len(u) <= 200 and u.isprintable():
+        return CHO_KY_PREFIX + u + ":" + s
     return CHO_KY_PREFIX + s
 
 
@@ -641,8 +646,8 @@ def _chi_co_moc_thoi_gian(text) -> dict | None:
     return p
 
 
-async def _cho_ky_luu(session_id, cau, cache) -> None:
-    key = _cho_ky_key(session_id)
+async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
+    key = _cho_ky_key(session_id, user_id)
     cau = str(cau or "").strip()[:_CHO_KY_LUU_TOI_DA]
     if not key or not cau or cache is None:
         return
@@ -652,10 +657,10 @@ async def _cho_ky_luu(session_id, cau, cache) -> None:
         logger.warning("[ChoKy] khong luu duoc cau cho: %s", e)
 
 
-async def _cho_ky_ghep(session_id, text, cache) -> str | None:
+async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
     """Cau cho + ky khi luot nay chi co ky; None = giu nguyen cau. Co cau cho thi luon xoa khoa: luot doi chu de
     roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
-    key = _cho_ky_key(session_id)
+    key = _cho_ky_key(session_id, user_id)
     if not key or cache is None:
         return None
     try:
@@ -1214,7 +1219,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             from app.cache.redis_cache import cache as _rc_ck
         except Exception:
             _rc_ck = None
-        _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck)
+        _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
             user_input = _cau_ghep
@@ -1571,7 +1576,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "entity": _sc.get("last_entity")}
             except Exception as _e:
                 logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
-            if last_rows:
+            # B53b2: "line nao ... nhat?" hoi tren bang vua xem (H05.4/H06.3 co the di nhanh nay) -> tra loi
+            # tat dinh tu chinh bang do, khong qua LLM; tinh khong duoc thi giu duong LLM nhu cu.
+            if last_rows and (_src or {}).get("entity") in (None, "production"):
+                try:
+                    from app.ai import chi_ra_top as _crt
+                    _top_spec = _crt.nhan_dien(user_input)
+                    if _top_spec:
+                        qa_answer = _crt.tra_loi(_top_spec, last_rows, locale,
+                                                 ky=((_src or {}).get("from"), (_src or {}).get("to")))
+                except Exception as _e:
+                    logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
+                    qa_answer = None
+            if last_rows and not qa_answer:
                 from app.ai.synthesis import answer_about_result
                 qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
                                                       source=_src)
@@ -1751,7 +1768,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      "• **Today** · **Yesterday** · **This week**\n"
                      "• **This month** · **Last month** · or name it, e.g. *August 2026*")
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
-            await _cho_ky_luu(session_id, user_input, _rc_ck)
+            await _cho_ky_luu(session_id, user_input, _rc_ck, user_id)
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -1990,15 +2007,35 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _src_plan = {"factory": _fs.get("factoryCode"), "from": _fs.get("from"),
                              "to": _fs.get("to"), "entity": entity,
                              "incomplete": bool(_dn_mod.snapshot()["truncated"])}
-                analysis_text = await generate_analysis(
-                    user_input=synthesis_question,
-                    rows=result,
-                    entity=entity,
-                    locale=locale,
-                    insights=insights,
-                    period=_period or None,
-                    source=_src_plan,
-                )
+                # B53b2: "line nao ... nhat?" -> LLM hay liet ke ca bang (H03.3/H05.4/H06.3). Nhan dien chac
+                # + tinh duoc tu rows thi tra loi tat dinh, bo LLM; khong thi giu duong LLM ben duoi.
+                try:
+                    from app.ai import chi_ra_top as _crt
+                    # Bang bi cat (MES tra thieu trang, hoac limit cua ke hoach) thi top-1 tren phan con lai
+                    # co the sai -> de LLM kem ghi chu "chua du" nhu cu.
+                    _ep_top = locals().get("execution_plan")
+                    _lim = _ep_top.get("limit") if isinstance(_ep_top, dict) else None
+                    _bi_cat = bool(_src_plan["incomplete"]) or (
+                        isinstance(_lim, int) and not isinstance(_lim, bool) and 0 < _lim <= len(result))
+                    _top_spec = _crt.nhan_dien(user_input) if entity == "production" and not _bi_cat else None
+                    if _top_spec:
+                        analysis_text = _crt.tra_loi(_top_spec, result, locale,
+                                                     ky=(_fs.get("from"), _fs.get("to")))
+                        if analysis_text:
+                            logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
+                except Exception as e:
+                    logger.warning("[ChiRaTop] loi, roi ve LLM: %s", e)
+                    analysis_text = None
+                if not analysis_text:
+                    analysis_text = await generate_analysis(
+                        user_input=synthesis_question,
+                        rows=result,
+                        entity=entity,
+                        locale=locale,
+                        insights=insights,
+                        period=_period or None,
+                        source=_src_plan,
+                    )
             except Exception as e:
                 logger.warning(f"LLM synthesis failed: {e}")
         # LLM co the chet (Groq 429/quota): bang co so lieu ma khong mot chu

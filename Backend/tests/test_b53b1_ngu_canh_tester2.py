@@ -295,20 +295,18 @@ def phan_c2():
     check("TC4 tra loi ghep voi cau MOI NHAT (cau 2), khong phai cau 1 (%s)" % Groq.asked,
           Groq.asked and Groq.asked[0].endswith("CAU HOI: lỗi theo máy tháng 8/2026"))
 
-    # TC5. "T8" (viet tat khong co trong time_expressions) KHONG duoc nhan la moc thoi gian:
-    #      theo thiet ke hien tai, _cho_ky_ghep LUON xoa khoa mot khi tim thay cau cho, bat ke
-    #      ghep duoc hay khong (tranh ghep nham cau doi chu de ve sau) -> khoa bi xoa va CAU HOI
-    #      GOC BI MAT, khong hoi lai ky lan nua. Ghi lai dung hanh vi nay (khong doan nguoc).
+    # TC5. "T8": truoc B53b2 viet tat nay khong co trong time_expressions nen khoa bi xoa ma khong ghep.
+    #      B53b2 them "T8" vao time_expressions -> nay ghep dung nhu "tháng 8", khoa van bi xoa.
     FC.store.clear()
     sid = "sess-t8"
     ask("sản lượng theo line", P_SL_LINE, sid=sid)
     check("TC5 truoc khi tra loi: khoa ton tai (%s)" % FC.store.get("cho_ky:" + sid),
           FC.store.get("cho_ky:" + sid) == "sản lượng theo line")
     code, body = ask("T8", P_SL_LINE, sid=sid)
-    check("TC5 \"T8\" khong ghep duoc nhung khoa van bi xoa (%s)" % list(FC.store),
+    check("TC5 \"T8\" ghep xong thi khoa bi xoa (%s)" % list(FC.store),
           "cho_ky:" + sid not in FC.store)
-    check("TC5 user_input khong bi ghep sai (%s)" % body.get("user_input"),
-          code == 200 and body.get("user_input") == "T8")
+    check("TC5 \"T8\" ghep voi cau cho (B53b2) (%s)" % body.get("user_input"),
+          code == 200 and body.get("user_input") == "sản lượng theo line T8")
 
     # TC6. "tháng này" (duoc ho tro trong time_expressions) -> ghep dung, xoa khoa
     FC.store.clear()
