@@ -118,8 +118,12 @@ def _load(factory: str, key: str):
 def _save(factory: str, key: str, rec: dict) -> None:
     p = _snap_path(factory, key)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with gzip.open(p, "wt", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False)
+    # "xt": ban ghi cu la nen cua eval -> khong bao gio ghi de, ke ca khi hai luot ghi cung khoa chay song song
+    try:
+        with gzip.open(p, "xt", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False)
+    except FileExistsError:
+        print("  %s/%s da co, khong ghi de" % (factory, key))
 
 
 def _log_missing(line: str) -> None:
@@ -228,7 +232,9 @@ class Handler(BaseHTTPRequestHandler):
                                   content=body_in or None, timeout=120)
                 rec = {"status": r.status_code, "body": r.text, "path": duong, "method": method,
                        "params": params, "recorded_at": datetime.utcnow().isoformat() + "Z"}
-                if r.status_code != 200 and os.getenv("SUN_GHI_CHI_200"):
+                # Chi bat voi gia tri ro rang: "0"/"false" truoc day bi coi la bat vi chuoi khac rong
+                bat_chi_200 = os.getenv("SUN_GHI_CHI_200", "").strip().lower() in ("1", "true", "yes")
+                if r.status_code != 200 and bat_chi_200:
                     # B53a5 nap_thieu: 4xx (vd thieu featureCode / token het han) khong phai du lieu -> tra nguyen
                     # cho ben goi nhung khong luu, de lan sau con thu lai duoc thay vi phat lai mai loi.
                     print("  CANH BAO %s %s %s -> %d, khong luu" % (self.factory, method, duong, r.status_code))
