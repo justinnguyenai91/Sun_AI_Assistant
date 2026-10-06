@@ -334,6 +334,8 @@ UNIT = [
      ["tests/test_dw_month_b09d3_tester.py"], ""),
     ("Dừng máy / dừng line tháng lịch — tester vòng 2 B09d3: lịch âm/−0.0/chuỗi/sNaN/1e400 → API hoặc nhận đúng, view line/máy, DJVN lịch invalid nhiều, 5 kỳ thật khác, đột biến chặn lịch",
      ["tests/test_dw_month_b09d3_tester2.py"], ""),
+    ("OEE tháng lịch đã đóng đọc facts_daily_line_oee (B09d4): cộng rồi chia, OP > 100 % giữ số + bất thường (H13), thiếu tact → OP trống, kho thiếu cột/rỗng/thiếu tháng → API, đột biến",
+     ["tests/test_dw_month_b09d4.py"], ""),
     ("Điền tháng thiếu B09d2d: dòng điền số lượng 0 / tỉ lệ None / không chép line, tháng ≤ hiện tại, sắp month None cuối, so tập tháng, top-N không điền, data bẩn, 'Month'/ZWSP = 'month' (lệnh SX), đột biến",
      ["tests/test_fill_thang_b09d2d.py"], ""),
     ("Điền tháng thiếu B09d2d — tester vòng 1: cột tỉ lệ tên lạ / year, hoa-thường camelCase, nhân chứng e915a24 (mọi template, /process-defect, nhánh line), limit/order_by month desc, vắt năm/tương lai, OEE sau điền, 5 đột biến",

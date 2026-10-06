@@ -410,7 +410,8 @@ def case_api_paths():
     api("nhom theo ca (line)", oplan("loss_line", ["line", "shift"]), expect_checks=0, expect_db=False)
     api("nhom theo cong doan", oplan("loss_line", ["process"]), expect_checks=0, expect_db=False)
     api("nhom la (model)", oplan("loss_line", ["line", "model"]), expect_checks=0, expect_db=False)
-    api("view oee (B09d4)", oplan("oee", "line", raw="OEE line"), expect_checks=0, expect_db=False)
+    # B09d4: view oee co cong kho rieng (kiem token 1 lan); kho gia o day khong co dong OEE -> API, khong doc dung
+    api("view oee (B09d4, kho OEE rong)", oplan("oee", "line", raw="OEE line"), expect_checks=1, expect_db=False)
     api("kho loi DwUnavailable", oplan(), fail=True)
     api("kho rong (khong tra 0)", oplan(), loss=[], expect_db=True)
     api("kho chi co dong khong hop le", oplan(), loss=[LOSS[2]], expect_db=True)

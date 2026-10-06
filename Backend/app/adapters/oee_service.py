@@ -78,6 +78,8 @@ SCAN_PATH = "/production-result/details/search"
 
 # B09d3: nhom duoc tren kho. Ca (kho ghi ma, API ghi ten) va cong doan (lich theo cong doan chua doi chieu) -> API.
 DW_LOSS_DIMS = frozenset(("line", "equipment", "month"))
+# B09d4: bang gop OEE chi co line x ngay -> nhom ca (va moi chieu khac) di API.
+DW_OEE_DIMS = frozenset(("line", "month", "date"))
 
 
 class _Rows(list):
@@ -503,6 +505,142 @@ class OeeService:
                 "po": [], "defects": [], "scans": [], "scan_off_range": 0, "scan_rows": 0,
                 "scan_truncated": False, "defect_truncated": False}
 
+    async def _load_dw_oee(self, plan: Dict[str, Any], factory: str, date_from: str, date_to: str,
+                           dims: List[str]) -> Optional[Dict[str, Any]]:
+        """B09d4: OEE tu kho (facts_daily_line_oee) khi [from, to] nam tron trong thang lich da dong. Dung dung dict
+        cua _load de _view_oee chay KHONG DOI (cong tu / mau theo nhom roi moi chia, OP > 100 % giu so, thieu tact ->
+        OP trong); None = khong du dieu kien / kho loi / kho thieu cot B08b / thieu thang -> _load (API).
+
+        Cong chung B09d1..B09d3: DW_READ_ENABLED, thang da dong, supply_service._dw_checked (token dung nha may,
+        routing production). Kho chi co line x ngay -> nhom ca di API. Khoa lich (line, ngay, '?'): process gia = ma
+        line, nen _line_work lay max mot khoa = dung work_minutes cua kho (lich process cuoi)."""
+        from datetime import date as _date, datetime as _dt
+
+        if not set(dims) <= DW_OEE_DIMS:
+            return None
+        routing = (plan.get("filters") or {}).get("factoryCode")
+        if not isinstance(routing, str) or not routing.strip():
+            return None
+        try:
+            d_from = _date.fromisoformat(str(date_from or "")[:10])
+            d_to = _date.fromisoformat(str(date_to or "")[:10])
+        except ValueError:
+            return None
+        if d_from > d_to:
+            return None
+        from . import dw_reader
+
+        if not dw_reader.enabled():
+            return None
+        now = _dt.now(dw_reader.VN_TZ)
+        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+            return None
+
+        async def period(code: str, _month: str):
+            return await dw_reader.calendar_range_closed(code, d_from, d_to)
+
+        async def read(code: str, _month: str):
+            return await dw_reader.oee_range(code, d_from, d_to)
+
+        from .mes_api_adapter import _dw_months_missing
+        from .supply_service import get_supply_service
+
+        try:
+            res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
+        except MesAuthError:
+            logger.info("[DW] OEE: token bi tu choi khi kiem -> duong API")
+            return None
+        if res is None:
+            return None
+        code, rng, got = res
+        rows = got.get("rows") or []
+        if not rows:
+            logger.warning("[DW] OEE %s %s..%s: kho khong co dong -> duong API", code, d_from, d_to)
+            return None
+        miss = _dw_months_missing(d_from, d_to, (r["date"] for r in rows))
+        if miss:
+            # vd DJVN truoc go-live 06/2026: kho cat dong truoc moc, API van co -> tra 0 la noi doi
+            logger.warning("[DW] OEE %s %s..%s: kho thieu thang %s -> duong API", code, d_from, d_to, miss)
+            return None
+        scan_rows = sum(1 for r in rows if r["out_qty"] > 0)
+        if not scan_rows:
+            # Ca khoang khong co san luong: _view_oee se ghi "co the thieu quyen PP01010101" — sai voi kho -> API
+            logger.warning("[DW] OEE %s %s..%s: kho khong co san luong -> duong API", code, d_from, d_to)
+            return None
+
+        cal_proc: Dict[Tuple[str, str, str], float] = defaultdict(float)
+        proc_line: Dict[str, str] = {}
+        line_loss, scans, defects = [], [], []
+        no_tact_total = 0.0
+        for r in rows:
+            ln = r["line_code"] or "?"
+            d = r["date"]
+            if r["work_minutes"] is not None:
+                # Khong lich giu ngoai cal_proc (khong phai 0 phut): nhom chi co ngay khong lich -> OA trong
+                proc_line[ln] = ln
+                cal_proc[(ln, d, "?")] += r["work_minutes"]
+            if r["line_loss_minutes"]:
+                line_loss.append({"line": ln, "process": None, "date": d, "shift": "?",
+                                  "minutes": r["line_loss_minutes"], "productive": True, "classification": None,
+                                  "loss_cls": None, "reason": None})
+            if r["out_qty"] or r["ideal_minutes"] or r["no_tact_qty"]:
+                scans.append({"line": ln, "date": d, "po": "", "qty": r["out_qty"],
+                              "ideal_minutes": r["ideal_minutes"], "no_tact_qty": r["no_tact_qty"]})
+                no_tact_total += r["no_tact_qty"]
+            if r["defect_qty_manual"]:
+                defects.append({"line": ln, "date": d, "qty": r["defect_qty_manual"]})
+
+        plan["dw_source"] = "sun_core"
+        from app.planner.factory_registry import display_name
+        fname = display_name(routing)
+        snap = got.get("snapshot") or rng.get("snapshot") or ""
+        frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
+        data_notes.mark_note(
+            "%s: OEE từ %s đến %s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %s (%s, MES production). "
+            "OP theo tact time của lệnh sản xuất (giây/sản phẩm) trong bản sao; lịch làm việc theo process cuối của "
+            "line, dừng line chỉ tính dừng hợp lệ có tính năng suất — có thể lệch nhẹ với MES trực tiếp (MES sửa tact "
+            "sau, lịch nhiều process). Kế hoạch (plan) không đọc từ kho."
+            % (fname, frm_s, to_s, snap or "không rõ ngày", code),
+            "%s: OEE from %s to %s (calendar days, closed months). Source: data warehouse copy of %s (%s, MES "
+            "production). OP uses the production order's tact time (seconds/unit) in the copy; work calendar of the "
+            "line's last process, line stops only valid productive stops — may differ slightly from live MES (tact "
+            "edited later, multi-process calendars). Plan quantity is not read from the warehouse."
+            % (fname, frm_s, to_s, snap or "unknown date", code))
+        if no_tact_total > 0:
+            nv = ("%.3f" % no_tact_total).rstrip("0").rstrip(".")
+            data_notes.mark_note(
+                "%s: %s sp không có tact time (lệnh thiếu tact hoặc không nối được lệnh) — OP để trống ở nhóm có "
+                "sản phẩm này, không đoán tact." % (fname, nv.replace(".", ",")),
+                "%s: %s units have no tact time (order without tact or not linked to an order) — OP left blank for "
+                "the groups containing them; tact is not guessed." % (fname, nv))
+        logger.info("[DW] OEE %s (%s) %s..%s: %d dong line x ngay, %s sp khong tact (ban sao %s)", code, routing,
+                    d_from, d_to, len(rows), no_tact_total, snap or "?")
+        return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": [],
+                "po": [], "defects": defects, "scans": scans, "scan_off_range": 0, "scan_rows": scan_rows,
+                "scan_truncated": False, "defect_truncated": False, "dw_oee": True}
+
+    @staticmethod
+    def _dw_oee_after(rows: List[Dict[str, Any]], fname: str) -> None:
+        """Sau _view_oee tren so kho: plan_qty khong co trong bang gop -> None (0 la noi doi); OP > 100 % giu so
+        (luat H13: tact luon la giay, khong doi don vi) + ghi chu bat thuong theo so lieu."""
+        over = []
+        for r in rows:
+            r["plan_qty"] = None
+            op = r.get("op_pct")
+            if op is not None and op > 100.0:
+                g = " / ".join(str(r.get(d)) for d in ("line", "month", "date") if d in r)
+                over.append((g, op))
+        if over:
+            shown = over[:5]
+            more = len(over) - len(shown)
+            tv = "; ".join("%s OP %s%%" % (g, ("%.2f" % v).replace(".", ",")) for g, v in shown)
+            te = "; ".join("%s OP %.2f%%" % (g, v) for g, v in shown)
+            data_notes.mark_note(
+                "%s: %s%s — số giữ nguyên, bất thường theo số liệu (tact × sản lượng > thời gian vận hành); tact "
+                "time MES tính bằng giây, không tự đổi đơn vị." % (fname, tv, " … (+%d nhóm)" % more if more else ""),
+                "%s: %s%s — figure kept as is, abnormal per the data (tact × output > operating time); MES tact "
+                "time is in seconds, units are not changed." % (fname, te, " … (+%d groups)" % more if more else ""))
+
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def _key(rec: Dict[str, Any], dims: List[str]) -> Tuple:
@@ -778,6 +916,9 @@ class OeeService:
             # B09d3: thang lich da dong -> kho (0 luot MES lay du lieu); khong du dieu kien -> API nhu cu.
             # from/to rong da bi doi thanh thang hien tai o tren (thang mo) -> khong bao gio vao kho.
             data = await self._load_dw(plan, factory, date_from, date_to, view, dims)
+        elif view == "oee" and filters.get("from") and filters.get("to"):
+            # B09d4: OEE thang lich da dong -> kho (cung cong voi dung may / dung line); khong du dieu kien -> API.
+            data = await self._load_dw_oee(plan, factory, date_from, date_to, dims)
         if data is None:
             data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
         if view == "loss_machine":
@@ -786,6 +927,9 @@ class OeeService:
             rows = self._view_loss_line(data, dims)
         else:
             rows = self._view_oee(data, dims)
+            if data.get("dw_oee"):
+                from app.planner.factory_registry import display_name
+                self._dw_oee_after(rows, display_name(factory))
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

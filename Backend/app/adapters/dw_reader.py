@@ -167,8 +167,18 @@ SQL_LOSS_CAL = (
 )
 LOSS_SCOPES = ("machine", "production")
 
+# B09d4: OEE line x ngay tu bang gop facts_daily_line_oee (B08, tact lenh SX B08b). Chi tu / mau cong duoc, khong ty le:
+# lop tren cong theo nhom roi moi chia. work_minutes NULL = line x ngay khong co lich (khong phai 0). Bang dung truoc
+# B08b thieu ideal_minutes / no_tact_qty -> Postgres bao cot khong ton tai -> DwUnavailable -> API.
+SQL_OEE_RANGE = (
+    "SELECT date, line_code, work_minutes, line_loss_minutes, out_qty, defect_qty_manual, ideal_minutes, "
+    "no_tact_qty FROM core.facts_daily_line_oee "
+    "WHERE factory = $1 AND date BETWEEN $2 AND $3"
+)
+OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty")
+
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
-           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL)
+           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 VN_TZ = timezone(timedelta(hours=7))
@@ -672,3 +682,36 @@ async def loss_range(factory: str, scope: str, frm: date, to: date) -> Dict[str,
                         "date": _iso(r["date"]), "shift": str(r["shift"] or ""), "minutes": m})
     return {"rows": out, "cal": cal_out, "bad_rows": bad_rows, "bad_minutes": bad_minutes, "cal_bad": cal_bad,
             "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+async def oee_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
+    """B09d4: OEE line x ngay trong [frm, to] (ngay lich) tu facts_daily_line_oee, kem ngay ban sao — mot ket noi.
+
+    Tra {"rows": [{date, line_code, work_minutes: float | None, line_loss_minutes, out_qty, defect_qty_manual,
+    ideal_minutes, no_tact_qty: float}], "snapshot"}. work_minutes NULL giu None (khong lich != 0 phut). Cot so khac
+    NULL (bang dung luon coalesce 0 -> NULL la kho hong), khong doc duoc / NaN / Infinity / am -> DwUnavailable: ca cau
+    ve API, khong tra nua so kho. Kho chua dung lai B08b (thieu cot) -> DwUnavailable kem log rieng."""
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    try:
+        rows, snap = await _run((SQL_OEE_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    except DwUnavailable as e:
+        if "UndefinedColumn" in str(e) or "ideal_minutes" in str(e) or "no_tact_qty" in str(e):
+            # Job dem chua dung lai bang sau B08b: cham mot nhip, khong phai loi ket noi
+            logger.warning("[DW] OEE %s: kho chua dung lai B08b (thieu ideal_minutes / no_tact_qty) -> duong API",
+                           factory)
+        raise
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        rec: Dict[str, Any] = {"date": _iso(r["date"]), "line_code": str(r["line_code"] or "")}
+        cols = (("work_minutes",) if r["work_minutes"] is not None else ()) + OEE_NUM_COLS
+        for col in cols:
+            if r[col] is None:
+                raise DwUnavailable("%s NULL" % col)
+            v = _finite(r, col, col)
+            if v < 0:
+                # Phut / san luong am: luat dung kho (is_valid, coalesce) khong duoc ap -> khong tin so kho
+                raise DwUnavailable("%s am" % col)
+            rec[col] = v
+        rec.setdefault("work_minutes", None)
+        out.append(rec)
+    return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
