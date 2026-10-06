@@ -94,6 +94,8 @@ UNIT = [
      ["tests/test_b54s2_tester.py"], ""),
     ("Lỗi phân tích DSN của thư viện (asyncpg kho, SQLAlchemy import, redis, meter) chỉ còn tên loại, không mảnh mật khẩu (B54s2)",
      ["tests/test_dsn_parse_b54s2.py"], ""),
+    ("Che mật khẩu DSN — tester B54s2 vòng 2: asyncpg DSN hỏng kiểu mới, lỗi nối chỉ tên loại / lỗi SQL sau nối giữ thông điệp, SQLAlchemy import, gộp thử B09d4/B58, đột biến (B54s2)",
+     ["tests/test_b54s2_tester2.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
