@@ -132,10 +132,16 @@ def phan_t4():
 
 # ============================================================================ T5. dao chieu KHONG nam, day du (khong abbr)
 def phan_t5():
-    for s in ("từ tháng 9 đến tháng 7", "tháng 9 và tháng 7", "từ tháng 11 đến tháng 2", "tháng 11 và tháng 2"):
+    for s in ("từ tháng 9 đến tháng 7", "tháng 9 và tháng 7"):
         r = ky(s)
         check("T5 %r dao chieu >6 thang khong nam (dang day du) phai hoi lai nhu nhanh viet tat (%s)"
               % (s, r), r is None)
+    # B53b2b: 11 -> 2 chi vat 4 thang (<= 6), cung luat "T12 va T1"/"T11-T2" (chi_ra_top H5c) va
+    # test_time_expressions ("tu thang 11 den thang 2" -> 11/2025-02/2026). Ban dau ghi None la nham.
+    for s in ("từ tháng 11 đến tháng 2", "tháng 11 và tháng 2"):
+        r = ky(s)
+        check("T5 %r vat nam 4 thang (<=6) -> 11/2025-02/2026 (%s)" % (s, r),
+              r == ("month_span", "2025-11-01", "2026-02-28"))
 
 
 # ============================================================================ T6. find() None -> luong hoi lai thuc su
