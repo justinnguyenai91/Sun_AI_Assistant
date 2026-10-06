@@ -196,10 +196,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             check("%s: loi %r" % (fn.__name__, e), False)
     print("B09d2d tester3: %d/%d dat" % (total - fails, total))
+    # run_all chi doc dong "<DAT|HONG> — n loi" (_SCORE_RES); "DAT" tron bi bao HONG "?"
+    print("%s — %d loi" % ("DAT" if not fails else "HONG", fails))
     if fails:
-        print("HONG: %d loi" % fails)
         sys.exit(1)
-    print("DAT")
 
 
 if __name__ == "__main__":

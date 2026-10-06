@@ -270,10 +270,9 @@ def main():
         except Exception as e:  # noqa: BLE001
             check("%s: loi %r" % (fn.__name__, e), False)
     print("B09d2f: %d/%d dat" % (total - fails, total))
+    print("%s — %d loi" % ("DAT" if not fails else "HONG", fails))
     if fails:
-        print("HONG — %d loi" % fails)
         sys.exit(1)
-    print("DAT — 0 loi")
 
 
 if __name__ == "__main__":
