@@ -661,7 +661,7 @@ async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
     try:
         await cache.set(key, cau, ttl=_cho_ky_ttl())
     except Exception as e:
-        logger.warning("[ChoKy] khong luu duoc cau cho: %s", e)
+        logger.warning("[ChoKy] khong luu duoc cau cho: %s",_safe_err(e))
 
 
 async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
@@ -679,7 +679,7 @@ async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
     try:
         await cache.delete(key)
     except Exception as e:
-        logger.warning("[ChoKy] khong xoa duoc khoa: %s", e)
+        logger.warning("[ChoKy] khong xoa duoc khoa: %s",_safe_err(e))
     if not isinstance(cau, str) or not cau.strip():
         return None
     p = _chi_co_moc_thoi_gian(text)
@@ -2056,7 +2056,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         if analysis_text:
                             logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
                 except Exception as e:
-                    logger.warning("[ChiRaTop] loi, roi ve LLM: %s", e)
+                    logger.warning("[ChiRaTop] loi, roi ve LLM: %s",_safe_err(e))
                     analysis_text = None
                 if not analysis_text:
                     analysis_text = await generate_analysis(
