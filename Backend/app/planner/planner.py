@@ -5,7 +5,7 @@ import os
 import math
 import copy
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from . import lookup
 from .scope_filters import apply_scope_filters
 
@@ -257,11 +257,116 @@ _DIM_KEY_RE = re.compile(r"^(line|model|processtype|prodstatus|productionstatus|
 def _order_desc(ob: Any) -> bool:
     """B09d2d: mot noi duy nhat doc chieu cua order_by. _apply_order_by va buoc dien thang truoc day tu doc
     voi mac dinh khac nhau (thieu direction: mot ben giam, mot ben tang) -> dien xong dao nguoc thu tu.
-    Thieu / None / "" / "descending" -> giam (mac dinh cu cua _apply_order_by); chi "asc" (bo khoang trang,
-    khong phan biet hoa/thuong) moi la tang."""
+    Thieu / None / "" / "descending" -> giam (mac dinh cu cua _apply_order_by).
+    B09d2f: moi chuoi bat dau bang "asc" sau khi bo bien (ca NBSP/ZWSP/BOM dan tu clipboard), khong phan biet
+    hoa/thuong, la tang: truoc day "ascending" bi coi la giam -> nguoi hoi "tang dan" nhan bang dao nguoc."""
     if not isinstance(ob, dict):
         return True
-    return str(ob.get("direction") or "desc").strip().lower() != "asc"
+    from app.adapters.mes_token import _EDGE
+    return not str(ob.get("direction") or "desc").strip(_EDGE).lower().startswith("asc")
+
+
+def _khop_field(field: Any, rows: Any) -> Any:
+    """B09d2f: ten cot cua order_by -> khoa that trong dong. LLM/resolver ghi "Month", " month", "OEE" trong khi
+    dong mang "month"/"oee"; truoc day so khop chinh xac -> moi dong deu thieu khoa -> khong sap ma khong ai biet.
+    Thu nguyen van, roi qua _norm_dim (bo bien + ten chieu lenh SX), roi lower() tren hop khoa cua MOI dong dict:
+    chi xet dong dau thi dong tong / dong ghi chu thieu cot dung dau lam ca bang khong sap.
+    Khong khop -> None (nguoi goi giu thu tu goc)."""
+    if not isinstance(field, str) or not field or not isinstance(rows, list):
+        return None
+    # dict.fromkeys: giu thu tu xuat hien -> hai khoa trung khi lower() thi khoa gap truoc thang, nhu ban cu.
+    keys = dict.fromkeys(k for r in rows if isinstance(r, dict) for k in r.keys())
+    if not keys:
+        return None
+    if field in keys:
+        return field
+    k = _norm_dim(field)
+    if k in keys:
+        return k
+    thap: Dict[str, Any] = {}
+    for x in keys:
+        thap.setdefault(str(x).lower(), x)
+    return thap.get(k.lower())
+
+
+def _sap_theo(rows: Any, ob: Any) -> Tuple[Any, bool]:
+    """B09d2f: sap theo order_by, tra (dong, da_sap_that). Nguoi goi can biet da sap that hay chua de quyet co
+    cat limit: cat N dong dau cua bang chua sap la bia "top N" (luat 5).
+    Chia 3 nhom roi ghep so + chuoi + thieu: mot khoa duy nhat lan float/str lam sorted() nem TypeError ->
+    truoc day ca bang giu thu tu goc ma limit van cat ("N/A" giua cot OEE -> top 1 ra dong dau)."""
+    if not isinstance(rows, list) or not rows or not isinstance(ob, dict):
+        return rows, False
+    field = _khop_field(ob.get("field"), rows)
+    if field is None:
+        if ob.get("field"):
+            logger.info("order_by: khong co cot %r trong dong -> giu thu tu goc", ob.get("field"))
+        return rows, False
+    reverse = _order_desc(ob)
+    so: List[Tuple[float, Any]] = []
+    chu: List[Tuple[str, Any]] = []
+    thieu: List[Any] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            thieu.append(r)
+            continue
+        v = r.get(field)
+        f = None
+        # "" / chi khoang trang la o trong, khong phai nhan -> thieu, khong dung truoc moi chuoi khi sap tang.
+        if v is not None and not (isinstance(v, str) and not v.strip()):
+            try:
+                # Decimal, "1,200", "95.5" deu la so; bool la int (luat cu giu nguyen).
+                f = float(v) if isinstance(v, (int, float)) else float(str(v).replace(",", ""))
+            except Exception:
+                chu.append((str(v), r))
+                continue
+        # NaN so sanh luon False -> sorted() xep lung tung ca cac dong khac; coi nhu thieu, xuong cuoi.
+        if f is None or math.isnan(f):
+            thieu.append(r)
+        else:
+            so.append((f, r))
+    if not so and not chu:
+        # Cot co ma moi gia tri deu thieu: "sap" ra thu tu goc -> khong duoc coi la da sap.
+        logger.info("order_by: cot %r khong co gia tri nao -> giu thu tu goc", field)
+        return rows, False
+    try:
+        # sorted() on dinh, ke ca reverse=True -> dong bang nhau giu thu tu goc.
+        so_s = sorted(so, key=lambda t: t[0], reverse=reverse)
+        chu_s = sorted(chu, key=lambda t: t[0], reverse=reverse)
+    except Exception as e:
+        logger.warning("Khong sap duoc theo %r (%s: %s) -> giu thu tu goc", field, type(e).__name__, e)
+        return rows, False
+    return [r for _, r in so_s] + [r for _, r in chu_s] + thieu, True
+
+
+def _apply_order_by(rows: Any, ob: Any) -> Any:
+    """Sap dong theo order_by {"field", "direction"}. Mot ban cap module cho moi nhanh cua _response_phase:
+    truoc day hai ban long trong _response_phase lam ten nay thanh bien cuc bo cua ca ham -> nhanh adapter goi
+    truoc khi dinh nghia -> UnboundLocalError bi `except: pass` nuot, cau "top 1 OEE" ra du moi dong."""
+    return _sap_theo(rows, ob)[0]
+
+
+def _sap_roi_cat(rows: Any, ob: Any, lim: Any) -> Any:
+    """B09d2f: chi cat limit khi da sap that. tool_selector dat limit tu "top" ma khong dat order_by; cat N dong
+    dau theo thu tu adapter tra (thuong la theo ten line) la bia "top N" -> tra du dong, LLM tu doc."""
+    rows, ok = _sap_theo(rows, ob)
+    if ok:
+        return _apply_limit(rows, lim)
+    if isinstance(rows, list) and len(_apply_limit(rows, lim)) < len(rows):
+        logger.info("limit %r bo qua: chua sap duoc theo order_by %r -> tra du %d dong", lim, ob, len(rows))
+    return rows
+
+
+def _apply_limit(rows: Any, lim: Any) -> Any:
+    """Cat N dong dau. 0 / am / khong doc duoc / None -> khong cat; True -> 1 (int(True), luat cu giu nguyen)."""
+    if not isinstance(rows, list) or not rows:
+        return rows
+    try:
+        n = int(lim)
+    except Exception:
+        return rows
+    if n <= 0:
+        return rows
+    return rows[:n]
 
 
 def _is_dim_key(k: Any) -> bool:
@@ -750,6 +855,16 @@ class Planner:
                 template = next(r for r in rows if isinstance(r, dict))
                 for month in missing:
                     rows.append(_zero_month_row(template, month))
+                # B09d2f: dong dien trong bang trong y het dong that co so 0 -> nguoi doc tuong thang do lam 0 cai.
+                # Bao bang ghi chu co dinh (app.py gan vao dau cau tra loi, khong qua LLM) va mot khoa meta
+                # cua response; khong them cot vao dong de khong lech hop dong cot voi FE.
+                from app.adapters import data_notes
+                _ds = ", ".join(missing)
+                _vi_thieu = ("Tháng %s không có dữ liệu — dòng chỉ điền cho đủ khoảng, không phải số đo." % _ds)
+                _en_thieu = ("No data for month(s) %s — those rows only pad the range, they are not measurements."
+                             % _ds)
+                data_notes.mark_note(_vi_thieu, _en_thieu)
+                response["thang_khong_du_lieu"] = list(missing)
 
                 # month None/rong (planDate hong) nam cuoi; truoc day so None voi chuoi -> TypeError, nuot mat
                 # ca buoc sap. Phan tu khong phai dict cung xuong cuoi thay vi lam vo .get.
@@ -1080,16 +1195,17 @@ class Planner:
         # Rows from composite adapters (e.g. OEE service) are already aggregated
         # and carry their own column contract -> pass through untouched.
         # B11b2: hoi_sau tra dong phang nhieu bang (cot section) -> khong duoc gop lai
-        if isinstance(execution_plan, dict) and str(execution_plan.get("adapter") or "").lower() in (
-                "oee", "wh", "supply", "views", "hoi_sau"):
+        ad = str((execution_plan or {}).get("adapter") or "").lower() if isinstance(execution_plan, dict) else ""
+        if ad in ("oee", "wh", "supply", "views", "hoi_sau"):
             rows = data if isinstance(data, list) else []
-            order_by = execution_plan.get("order_by")
-            limit = execution_plan.get("limit")
-            try:
-                rows = _apply_order_by(rows, order_by)
-                rows = _apply_limit(rows, limit)
-            except Exception:
-                pass
+            # B09d2f: hoi_sau tra nhieu section lien nhau (nghi pham, lenh, loi...) -> sap/cat chung se tron va
+            # cat mat ca section; giu nguyen nhu adapter tra.
+            if ad == "hoi_sau":
+                return {"data": rows, "count": len(rows)}
+            # Hai ham cap module tu nuot loi sap (logger.warning) -> khong boc `except: pass`: truoc day chinh
+            # lop boc nay giau UnboundLocalError suot tu khi them nhanh, limit/order_by cua adapter khong bao gio chay.
+            # Chi cat khi da sap that (khong order_by / cot khong khop -> tra du dong, khong bia top N).
+            rows = _sap_roi_cat(rows, execution_plan.get("order_by"), execution_plan.get("limit"))
             return {"data": rows, "count": len(rows)}
         # Computed response
         if execution_plan and str(execution_plan.get("type") or "").lower() == "computed":
@@ -1542,48 +1658,8 @@ class Planner:
                 rows_out.append(row)
 
             # Apply optional order_by + limit for computed outputs (Top N / Pareto)
-            try:
-                def _apply_order_by(rows, ob):
-                    if not isinstance(rows, list) or not rows:
-                        return rows
-                    if not isinstance(ob, dict):
-                        return rows
-                    field = ob.get("field")
-                    if not field or not isinstance(field, str):
-                        return rows
-                    reverse = _order_desc(ob)
-
-                    def key_fn(r):
-                        if not isinstance(r, dict):
-                            return float("-inf") if reverse else float("inf")
-                        v = r.get(field)
-                        if v is None:
-                            return float("-inf") if reverse else float("inf")
-                        if isinstance(v, (int, float)):
-                            return float(v)
-                        try:
-                            return float(str(v).replace(",", ""))
-                        except Exception:
-                            return str(v)
-
-                    rows.sort(key=key_fn, reverse=reverse)
-                    return rows
-
-                def _apply_limit(rows, lim):
-                    if not isinstance(rows, list) or not rows:
-                        return rows
-                    try:
-                        n = int(lim)
-                    except Exception:
-                        return rows
-                    if n <= 0:
-                        return rows
-                    return rows[:n]
-
-                rows_out = _apply_order_by(rows_out, order_by)
-                rows_out = _apply_limit(rows_out, limit)
-            except Exception:
-                pass
+            # B09d2f: ham cap module (khong con ban long); tu ghi logger.warning khi sap loi.
+            rows_out = _apply_limit(_apply_order_by(rows_out, order_by), limit)
 
             out = {"data": rows_out, "count": len(rows_out)}
             if debug_info is not None:
@@ -1593,48 +1669,6 @@ class Planner:
         group_by = (execution_plan or {}).get("group_by") if execution_plan else None
         order_by = (execution_plan or {}).get("order_by") if execution_plan else None
         limit = (execution_plan or {}).get("limit") if execution_plan else None
-
-        def _apply_order_by(rows, ob):
-            if not isinstance(rows, list) or not rows:
-                return rows
-            if not isinstance(ob, dict):
-                return rows
-            field = ob.get("field")
-            if not field or not isinstance(field, str):
-                return rows
-            reverse = _order_desc(ob)
-
-            def key_fn(r):
-                if not isinstance(r, dict):
-                    return float("-inf") if reverse else float("inf")
-                v = r.get(field)
-                if v is None:
-                    return float("-inf") if reverse else float("inf")
-                # numeric
-                if isinstance(v, (int, float)):
-                    return float(v)
-                try:
-                    return float(str(v).replace(",", ""))
-                except Exception:
-                    return str(v)
-
-            try:
-                rows.sort(key=key_fn, reverse=reverse)
-            except Exception:
-                # keep original order if sorting fails
-                return rows
-            return rows
-
-        def _apply_limit(rows, lim):
-            if not isinstance(rows, list) or not rows:
-                return rows
-            try:
-                n = int(lim)
-            except Exception:
-                return rows
-            if n <= 0:
-                return rows
-            return rows[:n]
 
         def _normalize_group_by(gb):
             if gb is None:
