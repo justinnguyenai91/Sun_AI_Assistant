@@ -1090,6 +1090,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
         # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
         from app.adapters.mes_token import pick_user_token as _pick_user_token
+        from app.adapters import mes_token as _mt_scrub
         _mes_user_token = _pick_user_token(context)
         if isinstance(context, dict):
             context["locale"] = locale
@@ -1769,7 +1770,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             content=f"Retrieved {result_count or len(result)} records",
             query_type=intent.get("intent"),
             entity=execution_plan.get("entity") if 'execution_plan' in locals() else None,
-            execution_plan=execution_plan if 'execution_plan' in locals() else None,
+            # B54s: bang messages luu ke hoach lau dai -> khong luu auth/token nguoi hoi
+            execution_plan=(_mt_scrub.scrub_secrets(execution_plan, _mt_scrub.secret_values(_mes_user_token))
+                            if isinstance(locals().get("execution_plan"), dict) else None),
             result_rows=result_count or len(result),
             latency_ms=latency_ms
         )
@@ -1982,7 +1985,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn)
                 if _dn:
                     response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
-                    response_content["data_warnings"] = data_notes.snapshot()["truncated"]
+                    # B54s: bo "path" (URL MES noi bo 172.16.x) — client chi can so trang + ly do.
+                    response_content["data_warnings"] = _truncated_public(data_notes.snapshot()["truncated"])
                     logger.info("[CanhBaoDuLieu] %s", " | ".join(_dn))
             except Exception as e:
                 logger.warning("Canh bao du lieu that bai: %s", e)
@@ -1995,7 +1999,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "origins": _snap_src.get("origins") or [],
                     "snapshot_date": _snap_src.get("snapshot_date") or None,
                     "oldest_fetch": _snap_src.get("oldest_fetch"),
-                    "truncated": _snap_src.get("truncated") or [],
+                    "truncated": _truncated_public(_snap_src.get("truncated")),
                 }
             except Exception as e:
                 logger.warning("Ghi nguon du lieu that bai: %s", e)
@@ -2042,6 +2046,43 @@ def _api_channel(authorization: str | None) -> str:
     if key.startswith("mes-"):
         return "mes"
     return "internal" if key else "unknown"
+
+
+def _truncated_public(items) -> list:
+    """Muc 'bang bi cat' an toan de dua ra body: chi so trang + ly do, khong co path (URL MES noi bo)."""
+    out = []
+    for t in (items or []):
+        if isinstance(t, dict):
+            out.append({"pages": t.get("pages"), "total_pages": t.get("total_pages"), "reason": t.get("reason")})
+    return out
+
+
+def _request_secrets(request: Request | None, authorization: str | None, body_ctx: dict | None) -> list:
+    """Moi gia tri bi mat ma request nay co the cham toi: API key, token MES nguoi hoi (moi ten khoa), token dich vu,
+    khoa Groq. Doc env tai cho, khong giu lai, khong ghi log."""
+    from app.adapters import mes_token as _mt
+    cands: list = [authorization]
+    try:
+        cands.append(request.headers.get("x-mes-token") if request is not None else None)
+    except Exception:
+        pass
+    if isinstance(body_ctx, dict):
+        cands += [body_ctx.get(k) for k in _mt.USER_TOKEN_KEYS] + [body_ctx.get("token")]
+    for name in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN", "GROQ_API_KEY"):
+        cands.append(os.getenv(name))
+    cands += [k for k in (os.getenv("GROQ_API_KEYS") or "").split(",")]
+    return _mt.secret_values(*cands)
+
+
+def _scrub_response(payload: dict, request: Request | None, authorization: str | None, body_ctx: dict | None) -> dict:
+    from app.adapters import mes_token as _mt
+    try:
+        return _mt.scrub_secrets(payload, _request_secrets(request, authorization, body_ctx))
+    except Exception as e:
+        # Che hong thi KHONG tra payload goc (co the mang token): tra ban toi thieu, FE van hien duoc loi.
+        logger.warning("Che bi mat response that bai: %s", e.__class__.__name__)
+        return {"error": "internal_error", "request_id": payload.get("request_id"),
+                "response_version": payload.get("response_version"), "blocks": []}
 
 
 @app.post("/analyze")
@@ -2096,6 +2137,8 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
             logger.warning("Khong dung duoc blocks: %s", e)
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
+    # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
+    payload.pop("data_source", None)
     payload["response_version"] = RESPONSE_VERSION
     payload["request_id"] = ctx.get("request_id")
 
@@ -2109,6 +2152,10 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
         error_code=(str(payload.get("error"))[:60] if payload.get("error") else None),
     )
     payload["usage"] = usage
+
+    # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
+    # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
+    payload = _scrub_response(payload, request, authorization, body_ctx)
 
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:

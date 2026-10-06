@@ -62,3 +62,88 @@ def bearer(*candidates: Any) -> str:
         if t:
             return "Bearer " + t
     return "Bearer "
+
+
+# ---------------------------------------------------------------------------
+# B54s: response /analyze va ban luu DB khong duoc mang bi mat.
+# Truoc day decision.auth.mes_token echo nguyen token nguoi hoi ra body -> ai xem devtools, anh chup ho tro,
+# log reverse-proxy, bang messages.execution_plan deu thay. Loc o MOT cho, theo ca ten khoa lan gia tri.
+# ---------------------------------------------------------------------------
+# Ten khoa so sau khi ha chu thuong va bo "-"/"_" (mesToken, mes_token, X-Mes-Token cung mot dang).
+# "auth" KHONG nam day: khoi file dung "auth": "bearer" (chuoi goi y cach tai) — chi bo khi gia tri la dict.
+_SECRET_KEYS = frozenset({
+    "token", "mestoken", "accesstoken", "refreshtoken", "idtoken", "bearer",
+    "authorization", "xmestoken", "cookie", "setcookie",
+    "apikey", "apikeys", "xapikey", "groqapikey", "groqapikeys",
+    "externalapitoken", "externalapibearer", "oeeapitoken", "mesapitoken",
+    "password", "passwd", "secret", "clientsecret",
+})
+# Bi mat nam trong chuoi (loi httpx kem URL, ghi chu): token trong query/fragment, header Bearer, khoa Groq/OpenAI/
+# GitHub, JWT. Gia tri thay = "***" de con biet la co bi mat bi che (khong xoa im lang).
+_QUERY_SECRET_RE = re.compile(
+    r"([?&#;](?:token|access_token|mestoken|mes_token|api_key|apikey|key|auth|password)=)[^&#\s\"'<>]+",
+    re.IGNORECASE)
+_BEARER_TXT_RE = re.compile(r"(\bbearer\s+)[A-Za-z0-9._~+/=\-]{6,}", re.IGNORECASE)
+_KEY_TXT_RE = re.compile(r"\b(?:gsk_|sk-|ghp_|github_pat_)[A-Za-z0-9_\-]{12,}")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}")
+MASK = "***"
+# Gia tri ngan hon nguong nay khong thay theo gia tri: "abc" co the la ma line / chu that trong cau tra loi.
+_MIN_SECRET_LEN = 8
+
+
+def _norm_key(k: Any) -> str:
+    return re.sub(r"[-_\s]", "", str(k)).lower()
+
+
+def secret_values(*candidates: Any) -> list:
+    """Danh sach gia tri bi mat (da lam sach, du dai) de che theo gia tri. Bo trung, dai truoc ngan sau
+    (token A la chuoi con cua token B thi phai thay B truoc, khong de lai duoi cua B)."""
+    out: set = set()
+    for c in candidates:
+        if not isinstance(c, str):
+            continue
+        for v in (clean(c), c.strip(_EDGE)):
+            if isinstance(v, str) and len(v) >= _MIN_SECRET_LEN:
+                out.add(v)
+    return sorted(out, key=len, reverse=True)
+
+
+def _scrub_str(s: str, secrets: list) -> str:
+    for v in secrets:
+        if v in s:
+            s = s.replace(v, MASK)
+    # Loc nhanh: chi chay regex khi co dau hieu, vi bang ket qua co the toi hang nghin o chu.
+    low = s.lower()
+    if "=" in s:
+        s = _QUERY_SECRET_RE.sub(lambda m: m.group(1) + MASK, s)
+    if "bearer" in low:
+        s = _BEARER_TXT_RE.sub(lambda m: m.group(1) + MASK, s)
+    if "sk-" in s or "gsk_" in s or "ghp_" in s or "github_pat_" in s:
+        s = _KEY_TXT_RE.sub(MASK, s)
+    if "eyJ" in s:
+        s = _JWT_RE.sub(MASK, s)
+    return s
+
+
+def scrub_secrets(obj: Any, secrets: Optional[list] = None, _depth: int = 0) -> Any:
+    """Ban sao da che bi mat cua obj (dict/list/chuoi long nhau). Khong sua obj goc: payload con dung tiep o noi khac.
+
+    - Khoa ten bi mat (xem _SECRET_KEYS) -> bo han khoa.
+    - Khoa "auth" co gia tri dict (decision.auth = {mes_token, ...}) -> bo han; "auth": "bearer" giu nguyen.
+    - Chuoi -> thay gia tri bi mat da biet + mau token trong URL/Bearer/khoa API/JWT bang "***"."""
+    secrets = secrets or []
+    if _depth > 40:  # cau truc vong / qua sau: khong de tran stack, tra rong con hon lo
+        return None
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            nk = _norm_key(k)
+            if nk in _SECRET_KEYS or (nk == "auth" and isinstance(v, dict)):
+                continue
+            out[k] = scrub_secrets(v, secrets, _depth + 1)
+        return out
+    if isinstance(obj, (list, tuple)):
+        return [scrub_secrets(v, secrets, _depth + 1) for v in obj]
+    if isinstance(obj, str):
+        return _scrub_str(obj, secrets)
+    return obj

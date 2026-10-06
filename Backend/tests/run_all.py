@@ -82,6 +82,8 @@ UNIT = [
      ["tests/test_source_block_b54a1_integration.py"], ""),
     ("Block source chuẩn — tester độc lập: metric trùng/đồng nghĩa, biên scope 50/100, nhà máy lạ, Anh/Hàn (B54a1)",
      ["tests/test_source_block_b54a1_pha.py"], ""),
+    ("Che bí mật trong response /analyze + bản lưu DB, bỏ data_source/URL nội bộ (B54s)",
+     ["tests/test_scrub_b54s.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),

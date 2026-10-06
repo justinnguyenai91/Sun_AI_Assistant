@@ -298,6 +298,10 @@ def case_dw_path():
     rows, checks, fetches, lcalls, notes = run(p)
     check("(c) may: 0 luot MES du lieu, 1 luot kiem token %r" % ((len(fetches), len(checks)),),
           len(fetches) == 0 and len(checks) == 1)
+    # B54s: duong kho cua oee_service cung ghi nguon -> block source noi "kho, ban sao 04/10" (truoc chi co ghi chu)
+    _src = data_notes.snapshot()
+    check("(c) may: nguon = kho, ban sao 04/10 %r" % ((_src.get("origins"), _src.get("snapshot_date")),),
+          _src.get("origins") == ["kho"] and _src.get("snapshot_date") == "04/10")
     check("(c) may: dw_source sun_core, scope machine, ma goc FAC01 %r" % (lcalls[:1],),
           p.get("dw_source") == "sun_core" and lcalls and lcalls[0][0] == "FAC01" and lcalls[0][3] == "machine")
     check("(c) may: mot dong EQ1 %r" % (rows,), isinstance(rows, list) and len(rows) == 1)

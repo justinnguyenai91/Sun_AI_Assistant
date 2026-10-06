@@ -415,11 +415,29 @@ a.click(); URL.revokeObjectURL(a.href);
 ### 4.9 `source` — nguồn dữ liệu
 
 ```json
-{ "type": "source", "entity": "material_coverage", "factory": "TMS",
-  "period": { "from": "2026-09-01", "to": "2026-09-30" }, "row_count": 115 }
+{ "type": "source", "entity": "defect_summary", "factory": "TMS",
+  "period": { "from": "2026-08-01", "to": "2026-10-05" }, "row_count": 115,
+  "origin": "kho+mes_api",
+  "snapshot_date": "30/09",
+  "fetched_at": "2026-10-05T14:32:10+07:00",
+  "scope": { "lineCodes": ["L1", "L2"] },
+  "method": [ { "metric": "defect_rate", "formula": "(defect_count / actual_production_qty) * 100", "unit": "percent" } ],
+  "coverage": { "row_count": 115, "complete": false, "pages_read": 5, "total_pages": 12 } }
 ```
 
-Hiển thị một dòng chữ nhỏ, màu nhạt dưới bảng: *"Nguồn: TMS · 01/09/2026 – 30/09/2026 · 115 dòng"*.
+| Khoá | Ý nghĩa |
+|---|---|
+| `entity`, `factory`, `period`, `row_count` | Như cũ. |
+| `origin` | `kho` (bản sao ngoại tuyến), `mes_api` (lấy trực tiếp từ MES) hoặc `kho+mes_api` (kỳ vắt sang tháng đang mở). `null` khi không rõ. |
+| `snapshot_date` | Ngày bản sao kho (`dd/mm`). Chỉ có khi `origin` có `kho`; không rõ ngày thì `null` (không bịa). |
+| `fetched_at` | Giờ lấy dữ liệu từ MES, ISO giờ VN (`+07:00`). Chỉ có khi `origin` có `mes_api`. |
+| `scope` | Bộ lọc mã đã áp (line / model / công đoạn...), hoặc `null`. |
+| `method` | Danh sách công thức của chỉ số (lấy từ ontology, không do AI sinh), hoặc `null`. |
+| `coverage` | `complete: true` khi đọc đủ; `false` kèm `pages_read` / `total_pages` khi bảng bị cắt. |
+
+Hiển thị một dòng chữ nhỏ, màu nhạt dưới bảng: *"Nguồn: TMS · 01/08/2026 – 05/10/2026 · 115 dòng · kho bản sao 30/09 + MES lúc 14:32 · chưa đủ (5/12 trang)"*. FE cũ bỏ qua các khoá mới vẫn chạy bình thường.
+
+Response `/analyze` **không** còn trả `decision.auth` (token MES của người hỏi) và không có trường `data_source`; `data_warnings` (nếu có) chỉ gồm `pages`, `total_pages`, `reason`.
 
 ---
 
