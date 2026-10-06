@@ -541,7 +541,7 @@ def case_log_502():
     check("(j) log van giu traceback da che", "Traceback" in log and "RuntimeError" in log)
     # Dot bien: ghi tho nhu cu -> token lot vao log
     real = appmod._log_scrubbed_exception
-    appmod._log_scrubbed_exception = lambda label, e, *a: appmod.logger.error("%s: %s", label, e)
+    appmod._log_scrubbed_exception = lambda label, e, *a, **k: appmod.logger.error("%s: %s", label, e)
     try:
         _, log2 = _analyze_error_log()
     finally:
@@ -657,6 +657,129 @@ def case_more_secrets():
                 os.environ[k] = v
 
 
+# ---------------------------------------------------------------- (w) userId chi gom ky tu vo hinh
+def case_invisible_user():
+    """ZWSP/BOM/word joiner khong bi str.strip() bo -> truoc day thanh mot chu phien rieng chiem cho user_id that."""
+    for v, want in (("​", True), ("​﻿ ⁠", True), (" 　", True), ("", True),
+                    ("a​", False), ("nguoi@dj.vn", False)):
+        check("(w) _blank_text(%r) == %s" % (v, want), appmod._blank_text(v) is want)
+    for tag, extra, want in (
+        ("userId ZWSP", {"userId": "​", "user_id": "snake@dj.vn"}, "snake@dj.vn"),
+        ("userId BOM+NBSP", {"userId": "﻿ ", "user_id": "snake@dj.vn"}, "snake@dj.vn"),
+        ("ca hai vo hinh", {"userId": "​", "user_id": "⁠ "}, None),
+        ("userId co chu", {"userId": "x​", "user_id": "snake@dj.vn"}, "x​"),
+    ):
+        got = appmod._ctx_user_id(extra)
+        check("(w) %s -> %r (%r)" % (tag, want, got), got == want)
+
+
+# ---------------------------------------------------------------- (x) log canh bao khong in loi tho
+def case_warn_logs():
+    adm = "adm-B54s-x-quan-tri-5678"
+    db_pw, rd_pw = "PwChinh%40b54sX", "RedisPwB54sX99"
+    old = os.environ.get("ADMIN_API_KEY")
+    os.environ["ADMIN_API_KEY"] = adm
+    leak = (adm, db_pw, rd_pw, USER_TOK, API_KEY)
+    old_lv = appmod.logger.level
+    appmod.logger.setLevel(logging.INFO)  # install() ha root xuong ERROR -> canh bao bi nuot, khong do duoc
+    try:
+        # Don vi: DSN DB chinh / Redis (khong nam trong danh sach gia tri) van bi che theo mau
+        e = RuntimeError("asyncpg postgresql+asyncpg://sun:%s@172.16.9.9:5432/sun; redis://:%s@sun_redis:6379/0; "
+                         "admin %s; Bearer %s" % (db_pw, rd_pw, adm, API_KEY))
+        s = appmod._safe_err(e)
+        check("(x) _safe_err che DSN/Redis/ADMIN/Bearer %r" % s[:160], not any(v in s for v in leak)
+              and "RuntimeError" in s and "172.16.9.9" in s)
+
+        class Hong(Exception):
+            def __str__(self):
+                raise ValueError("str hong")
+
+        check("(x) _safe_err: __str__ nem loi -> chi ten loai", appmod._safe_err(Hong()) == "Hong")
+
+        # Dau-cuoi: build_blocks hong -> 'Khong dung duoc blocks' da che
+        from app import response_blocks as rb
+        real_bb = rb.build_blocks
+
+        def bb_boom(*a, **k):
+            raise RuntimeError("blocks hong: postgresql://u:%s@h/db admin %s tok %s" % (db_pw, adm, USER_TOK))
+
+        cap = _Cap()
+        appmod.logger.addHandler(cap)
+        rb.build_blocks = bb_boom
+        try:
+            code, body, src, txt = ask(USER_TOK, "b54s-x-blocks")
+        finally:
+            rb.build_blocks = real_bb
+            appmod.logger.removeHandler(cap)
+        log = "\n".join(cap.lines)
+        check("(x) build_blocks hong: 200, log co dong canh bao (%s)" % code,
+              code == 200 and "Khong dung duoc blocks" in log)
+        check("(x) build_blocks hong: log khong lo %r" % [v for v in leak if v in log], not any(v in log for v in leak))
+
+        # Dau-cuoi: save_message hong o nhanh smalltalk -> 'Persist chat exchange failed' da che
+        real_save = Ctx.save_message
+
+        async def save_boom(self, **kw):
+            raise RuntimeError("asyncpg: ket noi postgresql://sun:%s@172.16.9.9/sun that bai, admin %s" % (db_pw, adm))
+
+        Ctx.save_message = save_boom
+        cap = _Cap()
+        appmod.logger.addHandler(cap)
+        try:
+            ss._token_cache.clear()
+            r = client.post("/analyze", json={"input": "xin chào", "context": {
+                "factoryCode": "TMS", "locale": "vi", "session_id": "b54s-x-luu", "userId": "nguoi@dongjin.vn",
+                "mesToken": USER_TOK}}, headers={"Authorization": "Bearer " + API_KEY})
+        finally:
+            Ctx.save_message = real_save
+            appmod.logger.removeHandler(cap)
+        log = "\n".join(cap.lines)
+        check("(x) save_message hong: log khong lo %r (%s)" % ([v for v in leak if v in log], r.status_code),
+              not any(v in log for v in leak + (db_pw.replace("%40", "@"),)))
+        check("(x) save_message hong: body khong lo", not any(v in r.text for v in leak))
+
+        # Dot bien: _safe_err tra ban tho -> test phai do
+        real_se = appmod._safe_err
+        appmod._safe_err = lambda e, *a, **k: str(e)
+        cap = _Cap()
+        appmod.logger.addHandler(cap)
+        rb.build_blocks = bb_boom
+        try:
+            ask(USER_TOK, "b54s-x-dotbien")
+        finally:
+            rb.build_blocks = real_bb
+            appmod._safe_err = real_se
+            appmod.logger.removeHandler(cap)
+        check("(x) dot bien _safe_err tho: bi mat lot log (test do duoc)", adm in "\n".join(cap.lines))
+    finally:
+        appmod.logger.setLevel(old_lv)
+        if old is None:
+            os.environ.pop("ADMIN_API_KEY", None)
+        else:
+            os.environ["ADMIN_API_KEY"] = old
+
+
+# ---------------------------------------------------------------- (y) request_id body co trong dong log loi
+def case_rid_in_log():
+    cap = _Cap()
+    appmod.logger.addHandler(cap)
+    INTENT_ERR["msg"] = "GET %s?token=%s that bai" % (INTERNAL_URL, USER_TOK)
+    try:
+        code, body, src, txt = ask(USER_TOK, "b54s-y-rid", {"x-request-id": "mes-rid\r\nGIA DONG LOG"})
+    finally:
+        INTENT_ERR["msg"] = None
+        appmod.logger.removeHandler(cap)
+    head = [ln for ln in "\n".join(cap.lines).split("\n") if "ERROR in /analyze" in ln]
+    rid = body.get("request_id")
+    check("(y) 500 body chi co mot request_id (%s %r)" % (code, rid), code == 500 and isinstance(rid, str) and rid)
+    check("(y) request_id body nam tren dong 'ERROR in /analyze' %r" % head[:1],
+          bool(head) and ("request_id=%s " % rid) in head[0])
+    check("(y) dong log khong bi tach dong boi x-request-id gia", not any(ln.startswith("GIA DONG LOG") for ln in
+                                                                          "\n".join(cap.lines).split("\n")))
+    check("(y) _safe_rid bo xuong dong/khoang trang, cat 64", appmod._safe_rid("a\r\nb c\x00") == "abc"
+          and len(appmod._safe_rid("x" * 200)) == 64 and appmod._safe_rid(None) == "-")
+
+
 try:
     install()
     case_unit()
@@ -670,6 +793,9 @@ try:
     case_log_502()
     case_user_key()
     case_more_secrets()
+    case_invisible_user()
+    case_warn_logs()
+    case_rid_in_log()
 finally:
     restore()
 

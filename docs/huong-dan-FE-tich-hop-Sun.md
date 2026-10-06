@@ -76,7 +76,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | `context.session_id` | ✅ | Mã hội thoại. **Giữ nguyên** trong cả một cuộc trò chuyện; tạo mã mới khi người dùng bấm "Cuộc trò chuyện mới". Nên có tiền tố nhà máy như hiện tại. |
 | `context.locale` | nên có | `vi` hoặc `en`. Câu ngắn không rõ ngôn ngữ ("Hi") Sun vẫn trả lời tiếng Việt. |
 | `context.factoryCode` | nên có | Nhà máy của trang MES đang mở: `TMS`, `DJVN`, `FAC01_CLOUD`, `DJVN1_CLOUD`. Người dùng gõ tên nhà máy khác trong câu thì Sun theo câu. |
-| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. Chỉ gửi khoá `userId` (Sun có nhận `user_id` cho client cũ, nhưng gửi cả hai mà khác nhau thì Sun lấy `userId`). |
+| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. Chỉ gửi khoá `userId` (Sun có nhận `user_id` cho client cũ, nhưng gửi cả hai mà khác nhau thì Sun lấy `userId`). `userId` rỗng / chỉ có khoảng trắng hay ký tự vô hình (ZWSP, BOM…) coi như **không gửi**. |
 | `context.userName` | ✅ | Tên hiển thị của người dùng. |
 | `context.mesToken` | nên có | Token đăng nhập MES của người dùng. Có token này thì Sun lấy dữ liệu **theo đúng quyền** của người đó (xem mục 7). |
 
@@ -101,7 +101,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | Trường | Dùng thế nào |
 |---|---|
 | `response_version` | Kiểm tra `=== 2`. Khác thì hiển thị `chat_text` như chữ thường. |
-| `request_id` | Hiện nhỏ (hoặc ẩn, cho copy khi bấm) để người dùng báo lỗi — bên Sun tra đúng câu đó trong nhật ký. |
+| `request_id` | Hiện nhỏ (hoặc ẩn, cho copy khi bấm) để người dùng báo lỗi — bên Sun tra đúng câu đó trong nhật ký (dòng lỗi ghi `request_id=<mã>`). Đây là **mã duy nhất** FE cần giữ: dùng cho `/feedback`, có trong `/history`, có cả trong thân lỗi `5xx`. Header `x-request-id` của phản hồi là mã nội bộ khác — **không** dùng thay `request_id`; FE tự gửi header `x-request-id` thì Sun **không** lấy làm `request_id`. |
 | `blocks` | **Nguồn hiển thị chính.** Xem mục 4. |
 | `usage` | Số token của riêng câu này. Không bắt buộc hiển thị. |
 | `chat_text`, `planner_result`, `decision` | Trường cũ, giữ để tương thích. **FE mới không nên dựa vào** — dùng `blocks`. |
@@ -609,7 +609,8 @@ Sun **chưa phát ra** các khối dưới đây. Gặp `type` chưa hỗ trợ 
 | `429` | Gửi quá nhanh | Chờ vài giây rồi thử lại, không thử liên tục |
 | `5xx` / hết thời gian | Sun gặp sự cố | Hiện "Sun đang bận, thử lại sau" + nút Thử lại |
 
-- Thân lỗi `5xx` của `/analyze`: `{"error": "internal_error" | "llm_unavailable" | "upstream_timeout", "detail": "<câu chung tiếng Việt>", "request_id": "..."}`. `detail` là **câu cố định**, không chứa chi tiết kỹ thuật (địa chỉ máy chủ, đường dẫn API) — FE hiện theo `error`, kèm `request_id` để bộ phận hỗ trợ tra log. `503 llm_unavailable` có header `Retry-After: 2`.
+- Thân lỗi `5xx` của `/analyze`: `{"error": "internal_error" | "llm_unavailable" | "upstream_timeout", "detail": "<câu chung tiếng Việt>", "request_id": "..."}` (`500` / `503` / `504`). `detail` là **câu cố định**, không chứa chi tiết kỹ thuật (địa chỉ máy chủ, đường dẫn API) — FE hiện theo `error`, kèm `request_id` (cùng loại mã với phản hồi thành công, mục 3) để bộ phận hỗ trợ tra log; chi tiết lỗi chỉ nằm ở nhật ký Sun, đã che khoá/mật khẩu. `503 llm_unavailable` có header `Retry-After: 2`.
+- Lỗi không qua Sun (proxy, mất mạng, hết thời gian chờ phía FE) có thể không có thân JSON / không có `request_id` — FE vẫn hiện "Sun đang bận" và không đòi `request_id`.
 - **Thời gian chờ phía FE: 180 giây.** Đa số câu dưới 20 giây, nhưng phân tích bảng lớn có thể tới 60 giây.
 - Trong lúc chờ: hiện chỉ báo "Sun đang trả lời…", **khóa ô nhập** để tránh gửi chồng.
 - **Không** tự động thử lại câu đã gửi — Sun ghi nhận mỗi lần gọi để tính phí.
