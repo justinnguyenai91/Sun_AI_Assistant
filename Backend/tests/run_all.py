@@ -430,6 +430,9 @@ UNIT = [
     # ~3 s, POST /analyze qua TestClient (Groq / Redis gia; khong Groq / MES / Redis that)
     ("Ngữ cảnh hội thoại tất định — tester vòng 1: song song, Redis lỗi, 2 lần hỏi lại, T8/tháng này (B53b1)",
      ["tests/test_b53b1_ngu_canh_tester2.py"], ""),
+    # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
+    ("Tên gọi LLM đặt vào params (ROTOR A → RA01), lọc nhà máy, khoá bộ chấm TG06 (B07g)",
+     ["tests/test_b07g_ten_goi.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
