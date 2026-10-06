@@ -579,11 +579,41 @@ def phan_h():
     check("H4 'T7/2026'", (ky("T7/2026") or ("",))[1:] == ("2026-07-01", "2026-07-31"))
     check("H4 'T07/2026'", (ky("T07/2026") or ("",))[1:] == ("2026-07-01", "2026-07-31"))
     check("H4 'T7 năm 2025'", (ky("T7 năm 2025") or ("",))[1:] == ("2025-07-01", "2025-07-31"))
-    for s in ("T7-T8", "T7 và T8", "T7 T8", "sản lượng T7  T8 theo line", "T3 đến T5"):
+    for s in ("T7-T8", "T7 và T8", "T7 T8", "sản lượng T7  T8 theo line"):
         r = ky(s)
-        mong = ("2026-03-01", "2026-05-31") if "T3" in s else ("2026-07-01", "2026-08-31")
-        check("H5 cap thang %r lay ca hai (%s)" % (s, r), r is not None and r[1:] == mong)
+        check("H5 cap thang %r lay ca hai (%s)" % (s, r), r is not None and r[1:] == ("2026-07-01", "2026-08-31"))
     check("H5 'T7 T8' ghep cau cho", appmod._chi_co_moc_thoi_gian("T7 T8") is not None)
+    # Vong 2: cap ma ca hai dau T2..T7, khong nam = co the la thu -> hoi lai (None)
+    for s in ("T3 đến T5", "T2-T6", "từ T2 đến T6", "T2 và T3", "T6 T7", "T2,T3", "T9-T7", "sản lượng T8 T3"):
+        r = ky(s)
+        check("H5b %r mo ho -> None (%s)" % (s, r), r is None)
+    # Kem "tuan" -> la thu, ra tuan (khong phai khoang thang)
+    for s in ("T2 đến T6 tuần trước", "T2-T6 tuần này", "T5 T6 tuần này", "T8 T9 tuần này"):
+        r = ky(s)
+        check("H5b %r khong la month_span (%s)" % (s, r), not r or r[0] != "month_span")
+    # Vong 2: van la thang khi co dau hieu thang
+    for s, mong in (("T2/2026 và T3/2026", ("2026-02-01", "2026-03-31")),
+                    ("từ tháng 2 đến tháng 6", ("2026-02-01", "2026-06-30")),
+                    ("T02-T06", ("2026-02-01", "2026-06-30")),
+                    ("T1 và T2", ("2026-01-01", "2026-02-28")),
+                    ("T6 T8", ("2026-06-01", "2026-08-31")),
+                    ("T8 T9 T10", ("2026-08-01", "2026-10-31")),
+                    ("T8, T9 và T10", ("2026-08-01", "2026-10-31")),
+                    ("T7, T8, T9 và T10 theo line", ("2026-07-01", "2026-10-31")),
+                    ("T12 và T1", ("2025-12-01", "2026-01-31")),
+                    ("T11-T2", ("2025-11-01", "2026-02-28"))):
+        r = ky(s)
+        check("H5c %r -> %s (%s)" % (s, mong, r), r is not None and r[1:] == mong)
+    # Dot bien: neu bo luat T2..T7 (chap nhan moi cap) thi 'T2-T6' phai ra thang -> test bat duoc
+    goc = te._compute
+    def _bo_luat(rule, params, g, today):
+        return goc(rule, {k: v for k, v in params.items() if k != "abbr"}, g, today)
+    te._compute = _bo_luat
+    try:
+        check("H5d dot bien: bo luat T2..T7 thi 'T2-T6' thanh thang (luat co tac dung)", ky("T2-T6") is not None)
+    finally:
+        te._compute = goc
+    check("H5d sau khi tra lai, 'T2-T6' -> None", ky("T2-T6") is None)
     # Phu dinh / so ke hoach -> None (khong tra nguoc y)
     nd = crt.nhan_dien
     for q in ("line nào không đạt kế hoạch nhiều nhất?", "line nao chua dat ke hoach nhieu nhat",
