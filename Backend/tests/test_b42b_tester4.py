@@ -183,10 +183,12 @@ try:
         check("X5 dem %02d %s -> rc 0, khong luu, 1 canh_bao graph: (%s %s)" % (day, name, str(rc)[:60], cb),
               rc == 0 and "kg_quality" not in pick(day, "build_sun_core --check") and len(cb) == 1)
     # jsonl cu (job truoc vong 4) da luu bac NaN -> khong duoc lam moc
+    # run id cua job lay gio that (dt.datetime.now), nen ban ghi NaN phai MOI hon dem 01 thi moi thu duoc
+    # viec bo qua; moc so sanh cung khong duoc la ngay co dinh (06/10 test tu hong khi gio that qua 01:30)
     with open(os.path.join(logs_dir, "2026-10-05.jsonl"), "ab") as f:
-        f.write(b'{"run": "2026-10-05T23:00", "buoc": "build_sun_core --check", "kg_quality": '
+        f.write(b'{"run": "9999-01-01T00:00", "buoc": "build_sun_core --check", "kg_quality": '
                 b'{"nut": {"FAC01": {"material": 5000}}, "trung_tam": [["FAC01", "m", 1, NaN, "X"]]}}\n')
-    st, got = call(lambda: jd._prev_kg_quality(logs_dir, "2026-10-06T01:30"))
+    st, got = call(lambda: jd._prev_kg_quality(logs_dir, "9999-12-31T00:00"))
     check("X5 moc cu bac NaN bi bo qua -> moc la dem 01 (%s)" % st[:60], st == "ok" and got == BASE)
     rc = job(6, json.dumps(dict(BASE, nut={"FAC01": {"material": 400}})))
     cb = graph_warn(6)
