@@ -435,6 +435,8 @@ UNIT = [
      ["tests/test_b53b2_chi_ra_top.py"], ""),
     ("Chỉ ra top-1 tất định — kiểm thử độc lập: T2..T7 mơ hồ, chiều 'không đạt', bảng cũ bị cắt (B53b2)",
      ["tests/test_b53b2_tester.py"], ""),
+    ("Chỉ ra top-1 tất định — kiểm thử độc lập vòng 2: cặp T2..T7, T8 T9 T10, cờ bảng cắt N/N+1, xoá lịch sử (B53b2)",
+     ["tests/test_b53b2_tester2.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
