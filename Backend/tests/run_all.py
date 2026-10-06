@@ -444,6 +444,9 @@ UNIT = [
     ("Khoảng tháng theo nhóm — {T8, tháng 8, 08/2026} × năm × nối chung × thuận/đảo/vắt năm, "
      "'T1 năm nay', đột biến (B53b2b)",
      ["tests/test_b53b2b_khoang_thang.py"], ""),
+    ("Khoảng tháng — tester vòng 1 độc lập: bug abbr thiếu \"năm\"/\"-\" cho năm đầu (roi về "
+     "month_year đơn, mất \"đến ...\"), ranh 31/12-01/01, âm (B53b2b)",
+     ["tests/test_b53b2b_tester.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
