@@ -43,6 +43,9 @@ _WEEKDAYS = {
     "월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5, "일": 6,
 }
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4}
+# Moc khop nhung tu mau thuan ("T9-T7" khong nam = 11 thang?): dung tim, tra None de
+# hoi lai. Neu chi bo qua, muc mot thang phia duoi lay rieng "T9" -> lang le sai ky.
+_HOI_LAI = object()
 
 
 def today_vn() -> date:
@@ -206,6 +209,14 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         y2 = _year4(g.get("y2")) or shared or _year4(g.get("y1"))
         y1 = _year4(g.get("y1")) or shared or y2
         explicit = bool(y1 or y2)
+        if params.get("abbr") and not explicit:
+            # "T2-T6" trong xuong la thu 2 den thu 6: chi nhan la thang khi co dau
+            # hieu thang (T1/T8..T12 khong phai thu, "T02" khong ai viet cho thu).
+            ends = (str(g.get("m1") or ""), str(g.get("m2") or ""))
+            if not any(s.startswith("0") or int(s) == 1 or int(s) >= 8 for s in ends):
+                return None
+            if m1 > m2 and 12 - m1 + m2 + 1 > 6:  # "T12 va T1" vat nam ok; "T9-T7" thi khong
+                return _HOI_LAI
         y1, y2 = y1 or today.year, y2 or today.year
         if not explicit and m1 > m2:              # "tu thang 11 den thang 2" -> vat qua nam
             y1 -= 1
@@ -293,6 +304,8 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
             if not m:
                 continue
             r = _compute(e["rule"], e["params"], m.groupdict(), today)
+            if r is _HOI_LAI:
+                return None
             if r:
                 return {"from": r[0].isoformat(), "to": r[1].isoformat(),
                         "key": e["key"], "lang": lang, "text": m.group(0).strip()}

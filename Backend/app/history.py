@@ -324,6 +324,7 @@ async def delete_conversation(
         from app.cache.redis_cache import cache as _rc
         await _rc.delete(f"session:{session_id}")
         await _rc.delete(f"session:{session_id}:last_result")
+        await _rc.delete(f"session:{session_id}:last_result_cat")
     except Exception:
         pass
     return {"ok": True, "session_id": session_id}

@@ -50,6 +50,19 @@ expressions:
         - '\bfrom\s+(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:to|until|through)\s+(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*,?\s*(?P<y>\d{4}))?'
       ko:
         - '(?P<m1>1[0-2]|0?[1-9])\s*월\s*(?:부터|~|-)\s*(?P<m2>1[0-2]|0?[1-9])\s*월'
+  # Viet tat "T7 va T8", "T7-T8/2026", "T8 T9 T10" (B53b2). Tach muc rieng (abbr)
+  # vi "T2-T6" trong xuong thuong la THU 2 den THU 6: cap chi nhan la thang khi co
+  # nam, co so 0 ("T02"), hoac mot dau la T1/T8..T12 — luat nam o _compute.
+  # Phai co muc khoang: neu chi co muc mot thang "T8" thi "T7 va T8" bi hieu nham.
+  # Ranh gioi (?<![a-z0-9]) de "LT8A" (ma line) khong thanh thang 8.
+  # Lap (?:...)* cho liet ke 3+ thang: khong co thi "T8 T9 T10" mat T10.
+  # Kem "tuan/nay/sau/truoc" ngay sau -> chac chan la thu, khong khop.
+  - key: month_span
+    rule: month_span
+    params: {abbr: true}
+    patterns:
+      vi:
+        - '(?<![a-z0-9])(?:t[uừ]\s*)?t(?P<m1>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y1>\d{4}))?(?:(?:\s*(?:v[aà]|,|&|-|–|[dđ][eế]n|t[oớ]i|v[oớ]i|so\s*v[oớ]i)\s*|\s+)t(?:1[0-2]|0?[1-9])(?![a-z0-9]))*(?:\s*(?:v[aà]|,|&|-|–|[dđ][eế]n|t[oớ]i|v[oớ]i|so\s*v[oớ]i)\s*|\s+)t(?P<m2>1[0-2]|0?[1-9])(?:\s*/\s*(?P<y2>\d{4}))?(?![a-z0-9])(?!\s*(?:tu[aầ]n|n[aà]y|sau|tr[uư][oớ]c))(?!(?:\s*(?:v[aà]|,|&|-|–|[dđ][eế]n|t[oớ]i)\s*|\s+)t\d)(?:\s*n[aă]m\s*(?P<y>\d{4}))?'
 
   # "tu thang 1/2020 den gio": khoang MO ve phai, tu dau thang do den hom nay.
   # Neu khong co muc nay, muc mot thang chi lay dung thang 1/2020.
@@ -139,7 +152,9 @@ expressions:
   - key: month_year
     rule: month
     patterns:
-      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*(?:/|-|\s+n[aă]m\s+)\s*(?P<year>\d{4})']
+      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*(?:/|-|\s+n[aă]m\s+)\s*(?P<year>\d{4})',
+           # "T8/2026", "T08/2026" (B53b2); ranh gioi chu de ma line "LT8/2026" khong khop
+           '(?<![a-z0-9])t(?P<month>1[0-2]|0?[1-9])\s*(?:/|-|\s+n[aă]m\s+)\s*(?P<year>\d{4})\b']
       en: ['\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s*,?\s*(?P<year>\d{4})\b']
       ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월']
   - key: month_last_year
@@ -263,7 +278,12 @@ expressions:
   - key: month
     rule: month
     patterns:
-      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\b']
+      vi: ['th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\b',
+           # "T8" tran (B53b2). "T2".."T7" tran thuong la THU trong tuan ("san luong T7",
+           # "T6 hom qua") -> mo ho, de Sun hoi lai ky thay vi doan. Chi nhan T1, T8..T12
+           # va dang co so 0 ("T07": thu khong ai viet T07); T2..T7 kem nam / trong cap
+           # thang da bat o muc month_year / month_span phia tren.
+           '(?<![a-z0-9])t(?P<month>1[0-2]|0[1-9]|[189])(?![a-z0-9]|\s*(?:tu[aầ]n|n[aà]y|r[oồ]i|t[oớ]i|sau|tr[uư][oớ]c|v[uừ]a))']
       # Khong nhan "may" tran (vi "may I see..."): chi nhan ten thang day du,
       # hoac "in/for/during may".
       en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\b',

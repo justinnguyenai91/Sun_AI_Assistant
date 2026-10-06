@@ -467,6 +467,13 @@ UNIT = [
     # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
     ("Tên gọi LLM — kiểm thử độc lập: thứ tự nhà máy plan.params, va chạm tên YAML, ten sai LLM giữ nguyên (B07g)",
      ["tests/test_b07g_tester.py"], ""),
+    # ~3 s, ham thuan + POST /analyze qua TestClient (MES / Groq / Redis gia)
+    ("Chỉ ra top-1 tất định — H03/H05/H06, hoà, plan 0, NaN, thiếu tháng, T8, khoá câu chờ theo user (B53b2)",
+     ["tests/test_b53b2_chi_ra_top.py"], ""),
+    ("Chỉ ra top-1 tất định — kiểm thử độc lập: T2..T7 mơ hồ, chiều 'không đạt', bảng cũ bị cắt (B53b2)",
+     ["tests/test_b53b2_tester.py"], ""),
+    ("Chỉ ra top-1 tất định — kiểm thử độc lập vòng 2: cặp T2..T7, T8 T9 T10, cờ bảng cắt N/N+1, xoá lịch sử (B53b2)",
+     ["tests/test_b53b2_tester2.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
