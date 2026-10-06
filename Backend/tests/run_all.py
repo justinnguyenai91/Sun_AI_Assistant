@@ -437,6 +437,9 @@ UNIT = [
      ["tests/test_b53b2_tester.py"], ""),
     ("Chỉ ra top-1 tất định — kiểm thử độc lập vòng 2: cặp T2..T7, T8 T9 T10, cờ bảng cắt N/N+1, xoá lịch sử (B53b2)",
      ["tests/test_b53b2_tester2.py"], ""),
+    ("Mốc thời gian month_span — kiểm thử độc lập vòng 3: nối \"->\", \"tháng X đến tháng Y\" không \"từ\", "
+     "đảo chiều có/không năm, đột biến guard (B53b2)",
+     ["tests/test_b53b2_tester3.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
