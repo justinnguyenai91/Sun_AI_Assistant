@@ -164,6 +164,12 @@ def docker_part():
         # ... va move_filter (ca ba nhanh them bo nhan / dot in DELETED)
         for _a in ("r", "g", "h"):
             sn_cmp = sn_cmp.replace(" AND " + bc.label_live(_a), "")
+        # B36d doi CO Y last cua canh cay = least(ngay xoa con, ngay xoa cha) (chu SP H12=a) -> bo phan ngay cha roi so
+        for _c, _ct, _ci, _pid, _pfc, _p, _ptab, _ppk in bc.KG_TREE:
+            sn_cmp = sn_cmp.replace(
+                ", (SELECT max(y.i_dte_log_u) FROM public.%s y WHERE (y.%s, y.i_factory_code) = (x.%s, x.%s) "
+                "AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i)::date)" % (_ptab, _ppk, _pid, _pfc), "")
+        sn_cmp = sn_cmp.replace("least(CASE WHEN x.i_state = 'DELETED'", "CASE WHEN x.i_state = 'DELETED'")
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
               ro == 0 and so == sn_cmp)
 

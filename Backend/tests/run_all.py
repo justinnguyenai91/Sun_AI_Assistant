@@ -236,6 +236,13 @@ UNIT = [
     ("B40c3 — mô tả khieu_nai ghi đích theo source; log phiếu trỏ danh mục nhà máy khác (tách mã NULL, số vẫn thành "
      "cạnh); đột biến đếm 0 / gộp NULL / bỏ lọc nhà máy",
      ["tests/test_build_core_kg_b40c3.py"], "docker"),
+    ("B36d — cạnh cây tổ chức: last = least(ngày xoá con, ngày xoá cha) (H12=a); con xoá trước cha giữ ngày con; "
+     "cha u = i -> chỉ xét con; last < first chỉ đếm; đột biến tính lại bỏ ngày cha / greatest / sửa tay last",
+     ["tests/test_build_core_kg_b36d.py"], "docker"),
+    ("B36d — kiểm thử độc lập: cha chỉ có ở nhà máy khác, nhiều tầng (chỉ cha trực tiếp), cha u < i / u = i / HIDDEN / "
+     "'deleted' thường, xoá cùng ngày, ranh giới năm 31/12–01/01, trạm -> máy; đột biến core bỏ least cha (8 tầng / "
+     "từng tầng, bản chép mkdtemp) và tính lại bỏ cha / u >= i",
+     ["tests/test_b36d_tester.py"], "docker"),
     ("B40c3 + B40g5 — kiểm thử độc lập (Infinity/NaN trên numeric và double, mã nhà máy chữ thường / dấu cách / "
      "rỗng, iqc linh kiện khác nhà máy + NCC cùng nhà máy, market partner_factory_code NULL, sorted âm / qty NULL)",
      ["tests/test_build_core_b40c3_b40g5_tester.py"], "docker"),

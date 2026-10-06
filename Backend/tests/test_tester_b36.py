@@ -136,8 +136,9 @@ def docker_part():
         check("line 1 -> process 20 DELETED: first 2026-01-10 (ngay line), last 2026-03-03 %s" % g,
               g == "2026-01-10:2026-03-03:hieu_luc")
         g = edge("rel = 'chua' AND src_type = 'process' AND src_id = 20")
-        check("process 20 DELETED -> tram 200 RUNNING: first 2026-01-06, last NULL (theo luat: chi xet con) %s" % g,
-              g == "2026-01-06:-:hieu_luc")
+        # B36d (B36c-1 = a, H12 = a): last = least(ngay xoa con, ngay xoa cha) -> con RUNNING lay ngay xoa cha
+        check("process 20 DELETED -> tram 200 RUNNING: first 2026-01-06, last 2026-03-03 (ngay xoa cha, B36d) %s" % g,
+              g == "2026-01-06:2026-03-03:hieu_luc")
         g = edge("rel = 'chua' AND dst_type = 'work_station' AND dst_id = 201")
         check("tram 201 doi cha (RUNNING, u > i): first = ngay process 10, last NULL %s" % g,
               g == "2025-12-01:-:hieu_luc")

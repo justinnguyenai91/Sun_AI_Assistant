@@ -301,11 +301,12 @@ check("K7 ALL_TABLES = DIM_TABLES (co dau cach)", "ALL_TABLES = DIM_TABLES + " i
       and "ALL_TABLES =DIM_TABLES" not in _tsrc)
 _k98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
 check("K7 core_98_kg.sql moi dong <= 125 ky tu", max(len(x) for x in _k98.splitlines()) <= 125)
-check("K7 chu thich B36c-1 (cha DELETED con RUNNING last NULL, giu hanh vi)", "B36c-1" in _k98
-      and "cha DELETED ma con van RUNNING -> last van NULL" in _k98)
-check("K7 hanh vi cu giu: last chi xet state cua con",
-      "CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END AS last_date"
-      in _k98)
+# B36d: chu san pham chot B36c-1 = a, H12 = a -> chu thich ghi luat moi, last = least(ngay xoa con, ngay xoa cha)
+check("K7 chu thich B36c-1 / H12 (B36d: least(ngay xoa con, ngay xoa cha))", "B36c-1=a" in _k98
+      and "H12=a" in _k98 and "least(ngay xoa con, ngay xoa cha)" in _k98)
+check("K7 last = least(ngay xoa con, ngay xoa cha)",
+      "least(CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i THEN c.i_dte_log_u::date END," in _k98
+      and "CASE WHEN p.i_state = 'DELETED' AND p.i_dte_log_u > p.i_dte_log_i THEN p.i_dte_log_u::date END)" in _k98)
 
 # --------------------------------------------------------------------------- K8 B40h
 _rc = {r: bc._kg_rel_cols(f, p, w) for r, f, p, w in bc.KG_EDGE_SUM}
