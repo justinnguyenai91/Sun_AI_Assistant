@@ -317,9 +317,10 @@ def dung_dong(c: dict, runner: Runner) -> Dict[str, str]:
 
 
 def ghi_csv(rows: Sequence[Dict[str, str]]) -> bytes:
-    """UTF-8 co BOM (Excel tren may chu SP mo dung tieng Viet), xuong dong CRLF theo csv chuan."""
+    """UTF-8 co BOM (Excel tren may chu SP mo dung tieng Viet). Xuong dong LF: repo dat
+    core.autocrlf=input nen CRLF bi doi khi commit -> ban checkout lech byte voi ban dung lai."""
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=COLUMNS, quoting=csv.QUOTE_MINIMAL)
+    w = csv.DictWriter(buf, fieldnames=COLUMNS, quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
     w.writeheader()
     for r in rows:
         w.writerow({k: r.get(k, "") for k in COLUMNS})

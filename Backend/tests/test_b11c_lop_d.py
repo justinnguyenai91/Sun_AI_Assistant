@@ -57,6 +57,8 @@ def kiem_tat_ca(m):
     # ---------------- 1. CSV that: BOM, cot, 30 dong, khop YAML
     raw = open(m.CSV_PATH, "rb").read()
     check("csv co BOM utf-8", raw.startswith(b"\xef\xbb\xbf"))
+    # repo dat core.autocrlf=input: CRLF trong file se bi doi khi commit -> ban checkout lech byte
+    check("csv khong co CR (git khong doi byte)", b"\r" not in raw)
     check("csv khong byte dieu khien la", not any(b in raw for b in (bytes([8]), bytes([0]), bytes([27]))))
     rows = m.doc_csv(m.CSV_PATH)
     check("csv dung 30 dong (%d)" % len(rows), len(rows) == 30)
