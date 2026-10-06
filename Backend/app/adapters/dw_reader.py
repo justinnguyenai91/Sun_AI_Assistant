@@ -279,6 +279,7 @@ async def _ket_noi():
         raise DwUnavailable("qua thoi gian cho luot ket noi kho (toi da %d)" % DW_MAX_CONCURRENT) from None
     try:
         conn = None
+        fail = None
         try:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -287,14 +288,24 @@ async def _ket_noi():
             conn = await asyncio.wait_for(asyncpg.connect(dsn, **kw), left)
             yield conn
         except (asyncio.TimeoutError, TimeoutError):
-            raise DwUnavailable("qua thoi gian") from None
+            fail = "qua thoi gian"
         except DwUnavailable:
             raise
         except Exception as e:  # noqa: BLE001 — moi loi driver/mang deu la "kho khong dung duoc"
-            raise DwUnavailable("%s: %s" % (type(e).__name__, _scrub(str(e)))) from None
+            # B54s2: asyncpg tu phan tich DW_READ_DSN; mat khau chua ma hoa co '#', '?', '/', '@:' -> loi phan tich
+            # in MANH mat khau (vd "invalid literal for int(): 'FkDw'") ma che theo gia tri day du khong bat duoc.
+            # Loi luc noi (chua co conn) hoac loi khong phai cua may chu Postgres -> chi ten loai. Loi SQL cua may
+            # chu sau khi da noi duoc thi giu thong diep (da che) de con dieu tra.
+            if conn is not None and isinstance(e, asyncpg.PostgresError):
+                fail = "%s: %s" % (type(e).__name__, _scrub(str(e)))
+            else:
+                fail = type(e).__name__
         finally:
             if conn is not None:
                 await _close(conn)
+        if fail is not None:
+            # Nem NGOAI khoi except: loi goc (co the mang manh mat khau) khong nam trong __context__
+            raise DwUnavailable(fail)
     finally:
         sem.release()
 

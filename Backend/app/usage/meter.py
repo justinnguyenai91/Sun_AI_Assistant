@@ -174,7 +174,8 @@ async def flush_now() -> int:
         return len(items)
     except Exception as e:
         # Tra lai hang doi de lan sau thu tiep thay vi mat log tinh tien.
-        logger.warning("Ghi usage xuong DB that bai (%d ban ghi, se thu lai): %s", len(items), e)
+        # B54s2: loi ket noi/cau hinh DB co the mang manh DSN -> chi ten loai
+        logger.warning("Ghi usage xuong DB that bai (%d ban ghi, se thu lai): %s", len(items), type(e).__name__)
         for it in items[-5000:]:
             _QUEUE.put(it)
         return 0

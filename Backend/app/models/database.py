@@ -21,21 +21,30 @@ if DATABASE_URL.startswith("postgresql://"):
 else:
     ASYNC_DATABASE_URL = DATABASE_URL
 
-# Sync engine for migrations
-sync_engine = create_engine(
-    DATABASE_URL.replace("+asyncpg", ""),
-    pool_pre_ping=True,
-    echo=False
-)
+# B54s2: SQLAlchemy phan tich DATABASE_URL ngay luc import; mat khau chua ma hoa co '@' roi ':' -> ValueError in
+# MANH mat khau ("invalid literal for int(): 'Tail7Q@h:1'") va uvicorn in traceback tho ngoai tam che log cua Sun.
+# Chi giu ten loai loi; nem NGOAI khoi except de loi goc khong nam trong __context__/__cause__ cua traceback.
+_engine_err = None
+try:
+    # Sync engine for migrations
+    sync_engine = create_engine(
+        DATABASE_URL.replace("+asyncpg", ""),
+        pool_pre_ping=True,
+        echo=False
+    )
 
-# Async engine for application
-async_engine = create_async_engine(
-    ASYNC_DATABASE_URL,
-    pool_pre_ping=True,
-    echo=False,
-    pool_size=10,
-    max_overflow=20
-)
+    # Async engine for application
+    async_engine = create_async_engine(
+        ASYNC_DATABASE_URL,
+        pool_pre_ping=True,
+        echo=False,
+        pool_size=10,
+        max_overflow=20
+    )
+except Exception as _e:  # noqa: BLE001 — loi cau hinh/phan tich URL hoac thieu driver: khong chac an toan
+    _engine_err = type(_e).__name__
+if _engine_err is not None:
+    raise RuntimeError("DATABASE_URL khong hop le (%s)" % _engine_err)
 
 # Session factory
 AsyncSessionLocal = async_sessionmaker(
