@@ -76,7 +76,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | `context.session_id` | ✅ | Mã hội thoại. **Giữ nguyên** trong cả một cuộc trò chuyện; tạo mã mới khi người dùng bấm "Cuộc trò chuyện mới". Nên có tiền tố nhà máy như hiện tại. |
 | `context.locale` | nên có | `vi` hoặc `en`. Câu ngắn không rõ ngôn ngữ ("Hi") Sun vẫn trả lời tiếng Việt. |
 | `context.factoryCode` | nên có | Nhà máy của trang MES đang mở: `TMS`, `DJVN`, `FAC01_CLOUD`, `DJVN1_CLOUD`. Người dùng gõ tên nhà máy khác trong câu thì Sun theo câu. |
-| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. |
+| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. Chỉ gửi khoá `userId` (Sun có nhận `user_id` cho client cũ, nhưng gửi cả hai mà khác nhau thì Sun lấy `userId`). |
 | `context.userName` | ✅ | Tên hiển thị của người dùng. |
 | `context.mesToken` | nên có | Token đăng nhập MES của người dùng. Có token này thì Sun lấy dữ liệu **theo đúng quyền** của người đó (xem mục 7). |
 
@@ -609,6 +609,7 @@ Sun **chưa phát ra** các khối dưới đây. Gặp `type` chưa hỗ trợ 
 | `429` | Gửi quá nhanh | Chờ vài giây rồi thử lại, không thử liên tục |
 | `5xx` / hết thời gian | Sun gặp sự cố | Hiện "Sun đang bận, thử lại sau" + nút Thử lại |
 
+- Thân lỗi `5xx` của `/analyze`: `{"error": "internal_error" | "llm_unavailable" | "upstream_timeout", "detail": "<câu chung tiếng Việt>", "request_id": "..."}`. `detail` là **câu cố định**, không chứa chi tiết kỹ thuật (địa chỉ máy chủ, đường dẫn API) — FE hiện theo `error`, kèm `request_id` để bộ phận hỗ trợ tra log. `503 llm_unavailable` có header `Retry-After: 2`.
 - **Thời gian chờ phía FE: 180 giây.** Đa số câu dưới 20 giây, nhưng phân tích bảng lớn có thể tới 60 giây.
 - Trong lúc chờ: hiện chỉ báo "Sun đang trả lời…", **khóa ô nhập** để tránh gửi chồng.
 - **Không** tự động thử lại câu đã gửi — Sun ghi nhận mỗi lần gọi để tính phí.

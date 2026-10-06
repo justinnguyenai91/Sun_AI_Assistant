@@ -360,8 +360,11 @@ def case_error():
         INTENT_ERR["msg"] = None
     check("(e) loi: HTTP 500 (%s)" % code, code == 500)
     check("(e) loi: body co error (%s)" % body.get("error"), body.get("error") == "internal_error")
-    check("(e) loi: chi tiet khong mang token nguoi hoi / dich vu %r" % str(body.get("detail"))[:160],
-          USER_TOK not in txt and SVC_TOK not in txt and "***" in str(body.get("detail")))
+    check("(e) loi: body khong mang token nguoi hoi / dich vu", USER_TOK not in txt and SVC_TOK not in txt)
+    # v3: detail la cau co dinh, khong ghep str(e) -> khong lo host / duong dan API noi bo.
+    check("(e) loi: detail la cau chung, khong co host noi bo %r" % str(body.get("detail"))[:160],
+          body.get("detail") == appmod._PUBLIC_ERROR_DETAIL["internal_error"] and "172.16." not in txt
+          and "/api/rest/" not in txt and "request_id" in body)
 
 
 def case_mutants():
@@ -553,16 +556,105 @@ def case_log_502():
         raise RuntimeError("POST %s?token=%s that bai, key %s, Bearer %s" % (INTERNAL_URL, SVC_TOK, gsk, API_KEY))
 
     llm_router.route_llm = boom
+    cap = _Cap()
+    appmod.logger.addHandler(cap)
     try:
         r = client.post("/v1/chat/completions", json={"model": "x", "messages": [{"role": "user", "content": "hi"}]},
                         headers={"Authorization": "Bearer " + API_KEY})
     finally:
         llm_router.route_llm = real_route
+        appmod.logger.removeHandler(cap)
     det = str((r.json() if r.headers.get("content-type", "").startswith("application/json") else {}).get("detail"))
-    check("(j) 502 (%s) detail con loai loi %r" % (r.status_code, det[:120]),
-          r.status_code == 502 and det.startswith("Hybrid LLM error:"))
-    check("(j) 502 detail khong co token / khoa Groq / API key",
-          SVC_TOK not in r.text and gsk not in r.text and API_KEY not in r.text and "***" in det)
+    check("(j) 502 (%s) detail chung kem request_id %r" % (r.status_code, det[:120]),
+          r.status_code == 502 and det.startswith("Hybrid LLM error") and "request_id=" in det)
+    check("(j) 502 detail khong co token / khoa Groq / API key / host noi bo",
+          SVC_TOK not in r.text and gsk not in r.text and API_KEY not in r.text and "172.16." not in r.text)
+    log = "\n".join(cap.lines)
+    check("(j) 502: chi tiet nam o log (da che) %r" % log[-160:],
+          "ERROR in /v1/chat/completions" in log and "172.16.20.7" in log and SVC_TOK not in log
+          and gsk not in log and API_KEY not in log)
+
+
+# ---------------------------------------------------------------- (q) userId / user_id cung nguon
+def case_user_key():
+    """Client gui ca userId va user_id khac nhau: chu phien (tao o _analyze_impl), link CSV va record_exchange
+    phai cung mot gia tri, khong thi link luon 404."""
+    from urllib.parse import parse_qs, urlparse
+    convs = []
+    real_goc = Ctx.get_or_create_conversation
+
+    async def goc(self, **kw):
+        convs.append(kw.get("user_id"))
+        return None
+
+    Ctx.get_or_create_conversation = goc
+
+    def hoi(sid, ctx_extra):
+        ss._token_cache.clear()
+        mes_gateway._mem_cache.clear()
+        RECORDS.clear()
+        convs.clear()
+        ctx = {"factoryCode": "TMS", "locale": "vi", "session_id": sid, "mesToken": USER_TOK}
+        ctx.update(ctx_extra)
+        r = client.post("/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx},
+                        headers={"Authorization": "Bearer " + API_KEY})
+        body = r.json()
+        files = [b for b in (body.get("blocks") or []) if b.get("type") == "file"]
+        link = parse_qs(urlparse(files[0]["url"]).query).get("user_id", [None])[0] if files else None
+        rec = RECORDS[0].get("user_id") if RECORDS else None
+        return r.status_code, (convs[0] if convs else None), link, rec
+
+    try:
+        for tag, extra, want in (
+            ("hai khoa khac nhau", {"userId": "camel@dj.vn", "user_id": "snake@dj.vn"}, "camel@dj.vn"),
+            ("chi user_id", {"user_id": "snake@dj.vn"}, "snake@dj.vn"),
+            ("userId khoang trang", {"userId": "   ", "user_id": "snake@dj.vn"}, "snake@dj.vn"),
+        ):
+            code, conv, link, rec = hoi("b54s-uk-" + tag.replace(" ", "-"), extra)
+            check("(q) %s: chu phien = link = record = %r (%s: %r %r %r)" % (tag, want, code, conv, link, rec),
+                  code == 200 and conv == link == rec == want)
+        code, conv, link, rec = hoi("b54s-uk-rong", {"userId": "  ", "user_id": ""})
+        check("(q) ca hai rong: khong chu, khong link (%r %r %r)" % (conv, link, rec),
+              conv is None and link is None and rec is None)
+    finally:
+        Ctx.get_or_create_conversation = real_goc
+
+
+# ---------------------------------------------------------------- (r) _request_secrets du cac khoa he thong
+def case_more_secrets():
+    adm, k2, dpw = "adm-B54s-quan-tri-1234", "khoa-thu-hai-b54s-99", "PwDsn!b54s%4077"
+    dpw_raw = "PwDsn!b54s@77"  # mat khau that; trong DSN phai ma hoa @ -> %40
+    extra = {"ADMIN_API_KEY": adm, "API_KEYS": API_KEY + "," + k2,
+             "DW_READ_DSN": "postgresql://sun_reader:%s@sun_dw:5432/sun_core" % dpw}
+    old = {k: os.environ.get(k) for k in extra}
+    os.environ.update(extra)
+    try:
+        sec = appmod._request_secrets(None, None, None)
+        for name, v in (("DW_READER_PASSWORD", ENV["DW_READER_PASSWORD"]), ("ADMIN_API_KEY", adm),
+                        ("API_KEYS[0]", API_KEY), ("API_KEYS[1]", k2), ("mat khau trong DW_READ_DSN", dpw),
+                        ("mat khau DSN da giai ma", dpw_raw)):
+            check("(r) _request_secrets co %s" % name, v in sec)
+        # Dau-cuoi: loi mang cac khoa nay -> body va log deu khong co
+        cap = _Cap()
+        appmod.logger.addHandler(cap)
+        INTENT_ERR["msg"] = "loi %s | %s | %s | postgresql://sun_reader:%s@sun_dw | pw=%s | raw=%s" % (
+            adm, k2, API_KEY, dpw, ENV["DW_READER_PASSWORD"], dpw_raw)
+        try:
+            code, body, src, txt = ask(USER_TOK, "b54s-khoa-he-thong")
+        finally:
+            INTENT_ERR["msg"] = None
+            appmod.logger.removeHandler(cap)
+        log = "\n".join(cap.lines)
+        for name, v in (("ADMIN_API_KEY", adm), ("API_KEYS[1]", k2), ("API_KEYS[0]", API_KEY),
+                        ("mat khau DSN", dpw), ("mat khau DSN giai ma", dpw_raw), ("DW_READER_PASSWORD", ENV["DW_READER_PASSWORD"])):
+            check("(r) %s khong o body (%s) / log" % (name, code), v not in txt and v not in log)
+        check("(r) log van co dong loi da che", "ERROR in /analyze" in log and "***" in log)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 try:
@@ -576,6 +668,8 @@ try:
     case_export()
     case_links()
     case_log_502()
+    case_user_key()
+    case_more_secrets()
 finally:
     restore()
 

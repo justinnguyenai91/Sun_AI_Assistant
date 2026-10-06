@@ -131,13 +131,11 @@ async def chat(request: Request, body: ChatRequest, authorization: str | None = 
         # result là text, trả về theo OpenAI format
         return {"choices": [{"message": {"content": result}}]}
     except Exception as e:
-        # Loi Groq/httpx co the mang khoa API hoac URL kem token -> che truoc khi tra client.
-        from app.adapters import mes_token as _mt
-        try:
-            msg = _mt.scrub_secrets(str(e), _request_secrets(request, authorization, None))
-        except Exception:
-            msg = e.__class__.__name__
-        raise HTTPException(502, f"Hybrid LLM error: {msg}")
+        # Loi Groq/httpx mang khoa API, URL kem token va host noi bo 172.16.x -> client chi nhan cau chung
+        # + request_id; chi tiet (da che) nam o log server, tra theo request_id.
+        _log_scrubbed_exception("ERROR in /v1/chat/completions", e, request, authorization, None)
+        rid = getattr(request.state, "request_id", None)
+        raise HTTPException(502, f"Hybrid LLM error (request_id={rid})")
 
 
 
@@ -1077,7 +1075,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # the follow-up context (and the client got no session_id back).
         session_id = context.get("session_id") or context.get("sessionId") or str(uuid.uuid4())
         # MES truyen userId = EMAIL nguoi dung, userName = ten hien thi.
-        user_id = context.get("user_id") or context.get("userId")
+        user_id = _ctx_user_id(context)
         _user_name = context.get("user_name") or context.get("userName")
         try:
             from app.usage import meter as _meter
@@ -2028,20 +2026,47 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _log_scrubbed_exception("ERROR in /analyze", e, request, authorization,
                                 locals().get("context") if isinstance(locals().get("context"), dict) else None)
         rid = getattr(request.state, "request_id", None)
+        # msg chi dung de PHAN LOAI nhanh, khong bao gio vao body: thong diep httpx mang URL day du (host noi bo
+        # 172.16.x, duong dan API MES). Client nhan cau chung co dinh + request_id; chi tiet da che o log.
         msg = str(e) or e.__class__.__name__
         # If the LLM/model is still loading or returning 503, surface a 503 with small Retry-After
         if "loading model" in msg.lower() or "503" in msg or "unavailable" in msg.lower():
             return JSONResponse(
                 status_code=503,
-                content={"error": "llm_unavailable", "detail": msg, "request_id": rid},
+                content={"error": "llm_unavailable", "detail": _PUBLIC_ERROR_DETAIL["llm_unavailable"],
+                         "request_id": rid},
                 headers={"Retry-After": "2"},
             )
         if isinstance(e, httpx.TimeoutException) or "readtimeout" in msg.lower() or "timed out" in msg.lower():
             return JSONResponse(
                 status_code=504,
-                content={"error": "upstream_timeout", "detail": msg, "request_id": rid},
+                content={"error": "upstream_timeout", "detail": _PUBLIC_ERROR_DETAIL["upstream_timeout"],
+                         "request_id": rid},
             )
-        return JSONResponse(status_code=500, content={"error": "internal_error", "detail": msg, "request_id": rid})
+        return JSONResponse(status_code=500, content={"error": "internal_error",
+                                                      "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
+                                                      "request_id": rid})
+
+
+# Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day.
+_PUBLIC_ERROR_DETAIL = {
+    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
+    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
+    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
+}
+
+
+def _ctx_user_id(ctx) -> str | None:
+    """Chu phien lay tu context: userId (khoa trong tai lieu FE) truoc, user_id sau. Moi cho (tao phien,
+    link CSV, luu lich su) phai dung ham nay — lech thu tu thi link tai ve tro sang nguoi khac va luon 404."""
+    if not isinstance(ctx, dict):
+        return None
+    # Khoa dau chi la khoang trang thi xet khoa sau (khong de "   " chiem cho email that).
+    for k in ("userId", "user_id"):
+        v = ctx.get(k)
+        if isinstance(v, str) and v.strip():
+            return v
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -2075,9 +2100,24 @@ def _request_secrets(request: Request | None, authorization: str | None, body_ct
         pass
     if isinstance(body_ctx, dict):
         cands += [body_ctx.get(k) for k in _mt.USER_TOKEN_KEYS] + [body_ctx.get("token")]
-    for name in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN", "GROQ_API_KEY"):
+    for name in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN", "GROQ_API_KEY",
+                 "DW_READER_PASSWORD", "ADMIN_API_KEY"):
         cands.append(os.getenv(name))
     cands += [k for k in (os.getenv("GROQ_API_KEYS") or "").split(",")]
+    # Moi API key hop le (khong chi key cua request nay): loi co the in key khac lay tu settings/env.
+    cands += [k for k in (os.getenv("API_KEYS") or "").split(",")]
+    try:
+        cands += list(settings.API_KEYS or [])
+    except Exception:
+        pass
+    # Mat khau nam trong DSN kho (postgresql://user:pw@host/db) cung phai che.
+    try:
+        from urllib.parse import unquote as _uq, urlsplit as _us
+        _pw = _us(os.getenv("DW_READ_DSN") or "").password
+        # Ca ban ma hoa %xx (nam trong DSN/log) lan ban giai ma (driver dung, co the in ra).
+        cands += [_pw, _uq(_pw) if _pw else None]
+    except Exception:
+        pass
     return _mt.secret_values(*cands)
 
 
@@ -2154,7 +2194,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     if status < 400:
         try:
             payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
-                                             user_id=body_ctx.get("userId") or body_ctx.get("user_id"))
+                                             user_id=_ctx_user_id(body_ctx))
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
             logger.warning("Khong dung duoc blocks: %s", e)
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
@@ -2183,7 +2223,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
         from app.history import record_exchange
         await record_exchange(
             session_id=session_id,
-            user_id=body_ctx.get("userId") or body_ctx.get("user_id"),
+            user_id=_ctx_user_id(body_ctx),
             factory_code=body_ctx.get("factoryCode"),
             locale=locale, question=question, payload=payload,
             started_at=_started_at, request_id=ctx.get("request_id"),
