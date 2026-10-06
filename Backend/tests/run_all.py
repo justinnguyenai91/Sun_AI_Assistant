@@ -78,6 +78,8 @@ UNIT = [
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
      ["tests/test_b11c_lop_d.py"], ""),
+    ("Eval lớp D — tester độc lập: neo 15 câu tự tính lại, lọc nhà máy, scope/is_valid, hỏi lại không mốc, không lộ đáp án, đột biến (B11c)",
+     ["tests/test_b11c_tester.py"], ""),
     ("Block source chuẩn: nguồn kho/API, giờ VN, phạm vi, cách tính, độ phủ (B54a1)",
      ["tests/test_source_block_b54a1.py"], ""),
     ("Block source chuẩn — tester độc lập: POST /analyze thật qua TestClient, song song, đột biến (B54a1)",
