@@ -6,7 +6,7 @@ import httpx
 import unicodedata
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Header, HTTPException,Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from slowapi.middleware import SlowAPIMiddleware
 from fastapi.responses import JSONResponse
 from models.chat import ChatRequest, ChatResponse, Message, Choice
@@ -44,21 +44,21 @@ async def lifespan(app: FastAPI):
         from app.models.database import init_db
         await init_db()
     except Exception as e:
-        logger.warning(f"Database initialization failed: {e}")
+        logger.warning("Database initialization failed: %s", _err_kind(e))
 
     # Ghi log token (tinh phi) chay nen, khong chan luong tra loi.
     try:
         from app.usage import meter
         meter.start_background()
     except Exception as e:
-        logger.warning(f"Usage meter khong khoi dong duoc: {e}")
+        logger.warning("Usage meter khong khoi dong duoc: %s", _err_kind(e))
     
     # Initialize cache
     try:
         from app.cache.redis_cache import init_cache
         await init_cache()
     except Exception as e:
-        logger.warning(f"Cache initialization failed: {e}")
+        logger.warning("Cache initialization failed: %s", _err_kind(e))
     
     logger.info("Sun Gateway ready")
     
@@ -71,19 +71,19 @@ async def lifespan(app: FastAPI):
         from app.cache.redis_cache import cleanup_cache
         await cleanup_cache()
     except Exception as e:
-        logger.warning(f"Cache cleanup failed: {e}")
+        logger.warning("Cache cleanup failed: %s", _err_kind(e))
     
     try:
         from app.usage import meter
         await meter.stop_background()  # xa not log con trong hang doi
     except Exception as e:
-        logger.warning(f"Usage meter flush failed: {e}")
+        logger.warning("Usage meter flush failed: %s", _err_kind(e))
 
     try:
         from app.models.database import cleanup_db
         await cleanup_db()
     except Exception as e:
-        logger.warning(f"Database cleanup failed: {e}")
+        logger.warning("Database cleanup failed: %s", _err_kind(e))
     
     logger.info("Sun Gateway stopped")
 
@@ -131,7 +131,11 @@ async def chat(request: Request, body: ChatRequest, authorization: str | None = 
         # result là text, trả về theo OpenAI format
         return {"choices": [{"message": {"content": result}}]}
     except Exception as e:
-        raise HTTPException(502, f"Hybrid LLM error: {str(e)}")
+        # Loi Groq/httpx mang khoa API, URL kem token va host noi bo 172.16.x -> client chi nhan cau chung
+        # + request_id; chi tiet (da che) nam o log server, tra theo request_id.
+        rid = getattr(request.state, "request_id", None)
+        _log_scrubbed_exception("ERROR in /v1/chat/completions", e, request, authorization, None, request_id=rid)
+        raise HTTPException(502, f"Hybrid LLM error (request_id={rid})")
 
 
 
@@ -1191,7 +1195,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # the follow-up context (and the client got no session_id back).
         session_id = context.get("session_id") or context.get("sessionId") or str(uuid.uuid4())
         # MES truyen userId = EMAIL nguoi dung, userName = ten hien thi.
-        user_id = context.get("user_id") or context.get("userId")
+        user_id = _ctx_user_id(context)
         _user_name = context.get("user_name") or context.get("userName")
         try:
             from app.usage import meter as _meter
@@ -1210,6 +1214,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
         # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
         from app.adapters.mes_token import pick_user_token as _pick_user_token
+        from app.adapters import mes_token as _mt_scrub
         _mes_user_token = _pick_user_token(context)
         if isinstance(context, dict):
             context["locale"] = locale
@@ -1238,7 +1243,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
             except Exception as e:
-                logger.warning(f"Persist chat exchange failed: {e}")
+                logger.warning("Persist chat exchange failed: %s", _err_kind(e))
 
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
@@ -1487,7 +1492,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     effective_input = _keep_user_dates(user_input, effective_input)
                     logger.info(f"[Rewriter] '{user_input}' -> '{effective_input}'")
         except Exception as e:
-            logger.warning(f"Query rewrite failed: {e}")
+            logger.warning(f"Query rewrite failed: {_safe_err(e, request, authorization, context)}")
 
         # -----------------------
         # 1.3️⃣ Question about the previous result — answer from cached rows, no MES re-query
@@ -1615,7 +1620,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 try:
                     qa_answer = await _chat_via_llm(user_input)
                 except Exception as e:
-                    logger.warning(f"QA chat fallback failed: {e}")
+                    logger.warning(f"QA chat fallback failed: {_safe_err(e, request, authorization, context)}")
             if not qa_answer and last_rows:
                 # Lop cuoi: LLM khong tra loi duoc (429/timeout) nhung BANG VAN CON.
                 # Noi dung su that thay vi de trong hoac bao "khong thay bang nao".
@@ -1838,7 +1843,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "For production (TMS/DJVN) the link to the factory server may be down; "
                 "check it or try FAC01_CLOUD/DJVN1_CLOUD."
             )
-            logger.warning("MES unreachable for %s: %s", fc_show or "?", e)
+            logger.warning("MES unreachable for %s: %s", fc_show or "?", _safe_err(e, request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg,
                     "planner_result": {"data": [], "count": 0}, "error": "mes_unreachable"}
@@ -1875,7 +1880,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"({_endpoint_label(e.endpoint, locale)}); this is not about your permissions. "
                     "It has been logged for the Sun administrator; please retry later."
                 )
-                logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", e.endpoint, e.detail)
+                logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             elif _user_token:
                 msg = (
                     f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
@@ -1885,7 +1890,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"Your MES account is not allowed to view this data "
                     f"({_endpoint_label(e.endpoint, locale)}). Ask your MES administrator for access."
                 )
-                logger.info("MES tu choi quyen cua user tai %s: %s", e.endpoint, e.detail)
+                logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             else:
                 msg = (
                     f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
@@ -1928,7 +1933,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 decision = execution_plan
                 planner_response.pop("_execution_plan", None)
         except Exception as e:
-            logger.warning(f"Failed to save context: {e}")
+            logger.warning("Failed to save context: %s", _err_kind(e))
 
         # Save assistant message with execution details
         await context_manager.save_message(
@@ -1937,7 +1942,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             content=f"Retrieved {result_count or len(result)} records",
             query_type=intent.get("intent"),
             entity=execution_plan.get("entity") if 'execution_plan' in locals() else None,
-            execution_plan=execution_plan if 'execution_plan' in locals() else None,
+            # B54s: bang messages luu ke hoach lau dai -> khong luu auth/token nguoi hoi
+            execution_plan=(_mt_scrub.scrub_secrets(execution_plan, _mt_scrub.secret_values(_mes_user_token))
+                            if isinstance(locals().get("execution_plan"), dict) else None),
             result_rows=result_count or len(result),
             latency_ms=latency_ms
         )
@@ -1965,7 +1972,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 await redis_cache.set(f"session:{session_id}:last_result_cat", bool(_cat), ttl=_ttl_c)
             except Exception as e:
-                logger.warning(f"Failed to cache last result: {e}")
+                logger.warning("Failed to cache last result: %s", _err_kind(e))
 
         # -----------------------
         # 2.5️⃣ Generate Proactive Insights
@@ -1976,7 +1983,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 entity = execution_plan.get("entity") if 'execution_plan' in locals() else "production"
                 insights = insights_generator.generate_insights(result, entity=entity, locale=locale)
             except Exception as e:
-                logger.warning(f"Failed to generate insights: {e}")
+                logger.warning(f"Failed to generate insights: {_safe_err(e, request, authorization, context)}")
 
         # -----------------------
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
@@ -2062,7 +2069,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         source=_src_plan,
                     )
             except Exception as e:
-                logger.warning(f"LLM synthesis failed: {e}")
+                logger.warning(f"LLM synthesis failed: {_safe_err(e, request, authorization, context)}")
         # LLM co the chet (Groq 429/quota): bang co so lieu ma khong mot chu
         # nao la trai nghiem toi. Tom tat bang cong thuc, khong can LLM.
         if isinstance(result, list) and result and not (analysis_text or '').strip():
@@ -2084,7 +2091,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 analysis_text = summary
                 logger.info('Synthesis khong kha dung -> dung tom tat co ban')
             except Exception as e:
-                logger.warning('Fallback summary that bai: %s', e)
+                logger.warning('Fallback summary that bai: %s', _safe_err(e, request, authorization, context))
 
 
         debug_payload = None
@@ -2184,10 +2191,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn)
                 if _dn:
                     response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
-                    response_content["data_warnings"] = data_notes.snapshot()["truncated"]
+                    # B54s: bo "path" (URL MES noi bo 172.16.x) — client chi can so trang + ly do.
+                    response_content["data_warnings"] = _truncated_public(data_notes.snapshot()["truncated"])
                     logger.info("[CanhBaoDuLieu] %s", " | ".join(_dn))
             except Exception as e:
-                logger.warning("Canh bao du lieu that bai: %s", e)
+                logger.warning("Canh bao du lieu that bai: %s", _safe_err(e, request, authorization, context))
             # B54a1: chep nguon so lieu ra day vi contextvar chi con song trong endpoint; middleware build_blocks
             # chay sau, doc tu response_content["data_source"] chu khong doc contextvar.
             try:
@@ -2197,10 +2205,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "origins": _snap_src.get("origins") or [],
                     "snapshot_date": _snap_src.get("snapshot_date") or None,
                     "oldest_fetch": _snap_src.get("oldest_fetch"),
-                    "truncated": _snap_src.get("truncated") or [],
+                    "truncated": _truncated_public(_snap_src.get("truncated")),
                 }
             except Exception as e:
-                logger.warning("Ghi nguon du lieu that bai: %s", e)
+                logger.warning("Ghi nguon du lieu that bai: %s", _safe_err(e, request, authorization, context))
 
         # Surface the rewrite so the UI/debug can show how the follow-up was understood
         if effective_input != user_input:
@@ -2217,22 +2225,64 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         return JSONResponse(content=response_content)
     
     except Exception as e:
-        logger.exception("ERROR in /analyze")
-        rid = getattr(request.state, "request_id", None)
+        # Mot ma duy nhat cho client: ma cua meter — analyze() ghi de body.request_id bang ma nay, va lich su /
+        # feedback / request_log cung khoa theo ma nay. Goi truc tiep (khong qua meter) thi lui ve rid middleware.
+        try:
+            from app.usage import meter as _meter
+            rid = (_meter.current_request() or {}).get("request_id")
+        except Exception:
+            rid = None
+        rid = rid or getattr(request.state, "request_id", None)
+        _log_scrubbed_exception("ERROR in /analyze", e, request, authorization,
+                                locals().get("context") if isinstance(locals().get("context"), dict) else None,
+                                request_id=rid)
+        # msg chi dung de PHAN LOAI nhanh, khong bao gio vao body: thong diep httpx mang URL day du (host noi bo
+        # 172.16.x, duong dan API MES). Client nhan cau chung co dinh + request_id; chi tiet da che o log.
         msg = str(e) or e.__class__.__name__
         # If the LLM/model is still loading or returning 503, surface a 503 with small Retry-After
         if "loading model" in msg.lower() or "503" in msg or "unavailable" in msg.lower():
             return JSONResponse(
                 status_code=503,
-                content={"error": "llm_unavailable", "detail": msg, "request_id": rid},
+                content={"error": "llm_unavailable", "detail": _PUBLIC_ERROR_DETAIL["llm_unavailable"],
+                         "request_id": rid},
                 headers={"Retry-After": "2"},
             )
         if isinstance(e, httpx.TimeoutException) or "readtimeout" in msg.lower() or "timed out" in msg.lower():
             return JSONResponse(
                 status_code=504,
-                content={"error": "upstream_timeout", "detail": msg, "request_id": rid},
+                content={"error": "upstream_timeout", "detail": _PUBLIC_ERROR_DETAIL["upstream_timeout"],
+                         "request_id": rid},
             )
-        return JSONResponse(status_code=500, content={"error": "internal_error", "detail": msg, "request_id": rid})
+        return JSONResponse(status_code=500, content={"error": "internal_error",
+                                                      "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
+                                                      "request_id": rid})
+
+
+# Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day.
+_PUBLIC_ERROR_DETAIL = {
+    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
+    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
+    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
+}
+
+
+def _ctx_user_id(ctx) -> str | None:
+    """Chu phien lay tu context: userId (khoa trong tai lieu FE) truoc, user_id sau. Moi cho (tao phien,
+    link CSV, luu lich su) phai dung ham nay — lech thu tu thi link tai ve tro sang nguoi khac va luon 404."""
+    if not isinstance(ctx, dict):
+        return None
+    # Khoa dau chi la khoang trang / ky tu vo hinh thi xet khoa sau (khong de "   " hay ZWSP chiem cho email that).
+    for k in ("userId", "user_id"):
+        v = ctx.get(k)
+        if isinstance(v, str) and not _blank_text(v):
+            return v
+    return None
+
+
+def _blank_text(s: str) -> bool:
+    """Rong theo mat nguoi: chi gom khoang trang + ky tu vo hinh. str.strip() khong bo ZWSP/BOM/word joiner
+    (loai Cf) nen "\\u200b" lot qua thanh mot chu phien rieng ma FE khong bao gio go lai duoc."""
+    return all(ch.isspace() or unicodedata.category(ch) in ("Cf", "Cc", "Zs", "Zl", "Zp") for ch in s)
 
 
 # ---------------------------------------------------------------------------
@@ -2244,6 +2294,166 @@ def _api_channel(authorization: str | None) -> str:
     if key.startswith("mes-"):
         return "mes"
     return "internal" if key else "unknown"
+
+
+def _truncated_public(items) -> list:
+    """Muc 'bang bi cat' an toan de dua ra body: chi so trang + ly do, khong co path (URL MES noi bo)."""
+    out = []
+    for t in (items or []):
+        if isinstance(t, dict):
+            out.append({"pages": t.get("pages"), "total_pages": t.get("total_pages"), "reason": t.get("reason")})
+    return out
+
+
+def _request_secrets(request: Request | None, authorization: str | None, body_ctx: dict | None) -> list:
+    """Moi gia tri bi mat ma request nay co the cham toi: API key, token MES nguoi hoi (moi ten khoa), token dich vu,
+    khoa Groq. Doc env tai cho, khong giu lai, khong ghi log."""
+    from app.adapters import mes_token as _mt
+    cands: list = [authorization]
+    try:
+        cands.append(request.headers.get("x-mes-token") if request is not None else None)
+    except Exception:
+        pass
+    if isinstance(body_ctx, dict):
+        cands += [body_ctx.get(k) for k in _mt.USER_TOKEN_KEYS] + [body_ctx.get("token")]
+    for name in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN", "GROQ_API_KEY",
+                 "DW_READER_PASSWORD", "ADMIN_API_KEY"):
+        cands.append(os.getenv(name))
+    cands += [k for k in (os.getenv("GROQ_API_KEYS") or "").split(",")]
+    # Moi API key hop le (khong chi key cua request nay): loi co the in key khac lay tu settings/env.
+    cands += [k for k in (os.getenv("API_KEYS") or "").split(",")]
+    try:
+        cands += list(settings.API_KEYS or [])
+    except Exception:
+        pass
+    # Mat khau DSN DB chinh / Redis / kho (secret_values bo gia tri < 8 ky tu; log dung _dsn_passwords day du).
+    cands += _dsn_passwords()
+    return _mt.secret_values(*cands)
+
+
+_DSN_ENV_NAMES = ("DATABASE_URL", "REDIS_URL", "DW_READ_DSN")
+# Mat khau <= 3 ky tu khong che theo gia tri: "abc" gap khap noi trong log, che bua thi log vo nghia.
+_DSN_PW_MIN_LEN = 4
+
+
+def _dsn_passwords() -> list:
+    """Mat khau THAT cua cac DSN cau hinh, dai truoc ngan sau. Che theo gia tri vi thu vien in nguyen DSN trong
+    str(e) (SQLAlchemy "Could not parse SQLAlchemy URL from string '<DSN>'") va mau khong biet chac '@' nao la
+    ranh gioi khi user la email (me@corp) hay mat khau co '@'. urlsplit tach userinfo o '@' CUOI, mat khau sau ':'
+    dau -> dung cho ca hai ca. Doc env tai cho, khong giu lai."""
+    from urllib.parse import unquote as _uq, urlsplit as _us
+    out: set = set()
+    for name in _DSN_ENV_NAMES:
+        dsn = (os.getenv(name) or "").strip()
+        if "://" not in dsn:
+            continue
+        pws = []
+        try:
+            pws.append(_us(dsn).password)
+        except Exception:  # DSN hong (vd cong khong phai so) van khong duoc lam hong nhanh log loi
+            pass
+        # urlsplit cat netloc o '#'/'?' -> mat khau tho "a@b#c" chi con "a"; SQLAlchemy lai lay ca "a@b#c".
+        # Tach tay them: netloc toi '/' dau (khong co '@' thi lui ve ca chuoi: mat khau co '/'),
+        # userinfo toi '@' cuoi, mat khau sau ':' dau.
+        rest = dsn.split("://", 1)[1]
+        head = rest.split("/", 1)[0]
+        if "@" not in head:
+            head = rest
+        userinfo = head.rpartition("@")[0]
+        if ":" in userinfo:
+            pws.append(userinfo.partition(":")[2])
+        for pw in pws:
+            if not pw:
+                continue
+            # Ca ban ma hoa %xx (nam trong DSN/log) lan ban giai ma (driver dung, co the in ra).
+            for v in (pw, _uq(pw)):
+                if len(v) >= _DSN_PW_MIN_LEN:
+                    out.add(v)
+    return sorted(out, key=len, reverse=True)
+
+
+# Du phong cho DSN KHONG nam trong env (vd DSN nguoi van hanh go tay, DSN thu vien tu dung): che theo MAU.
+# Mat khau keo toi '@' CUOI cua netloc (lookahead: khong con '@' truoc '/' hay khoang trang) -> mat khau
+# co '@' / user dang email deu che het; '?'/'#' coi la mot phan mat khau nhu SQLAlchemy (che thua con hon lo).
+# Moi doan gioi han do dai: chuoi dai lap "a://b:c" khong quet bac 2. Chon regex thay vi urlsplit tung ung vien:
+# van phai co regex de tim ung vien trong van ban tu do, urlsplit lai cat sai o '#'/'?'.
+_DSN_PW_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.\-]{0,30}://[^:/?#\s]{0,256}:)([^/\s]{1,256})(@)"
+                        r"(?![^@/\s]{0,256}@)")
+
+
+def _scrub_log_text(s: str, request: Request | None = None, authorization: str | None = None,
+                    body_ctx: dict | None = None) -> str:
+    """Che bi mat trong chuoi sap ghi log. Khong bao gio nem loi (goi ngay trong nhanh xu ly loi cua nguoi dung);
+    che hong thi tra cau thay the, khong tra ban tho."""
+    try:
+        from app.adapters import mes_token as _mt
+        if isinstance(s, (bytes, bytearray)):
+            s = bytes(s).decode("utf-8", "replace")
+        # Gop roi xep dai truoc: gia tri A la chuoi con cua B thi thay B truoc, khong de lai duoi cua B.
+        secrets = set(_request_secrets(request, authorization, body_ctx if isinstance(body_ctx, dict) else None))
+        secrets.update(_dsn_passwords())
+        s = _mt.scrub_secrets(str(s), sorted(secrets, key=len, reverse=True))
+        return _DSN_PW_RE.sub(lambda m: m.group(1) + _mt.MASK + m.group(3), s)
+    except Exception:
+        return "(khong che duoc, bo qua chi tiet)"
+
+
+def _safe_err(e: BaseException, request: Request | None = None, authorization: str | None = None,
+              body_ctx: dict | None = None) -> str:
+    """Thong diep loi DA CHE de ghi log canh bao. Loi asyncpg/httpx/redis in nguyen DSN, URL ?token=, khoa API;
+    log container ai van hanh cung doc duoc. Che hong thi chi tra loai loi, khong bao gio tra ban tho."""
+    try:
+        msg = "%s: %s" % (e.__class__.__name__, e)
+    except Exception:  # __str__ cua loi tu nem loi
+        return e.__class__.__name__
+    return _scrub_log_text(msg, request, authorization, body_ctx)
+
+
+def _err_kind(e: BaseException) -> str:
+    """Chi ten loai loi, cho log loi ket noi/cau hinh DB va Redis: str(e) cua SQLAlchemy/asyncpg/redis co the
+    in nguyen DSN kem mat khau; che theo gia tri/mau van co ca lot -> o cac cho nay khong ghi thong diep."""
+    try:
+        return type(e).__name__
+    except Exception:
+        return "Exception"
+
+
+def _safe_rid(v) -> str:
+    """Ma request dua vao dong log: x-request-id do client gui la chuoi tuy y -> bo xuong dong/ky tu dieu khien
+    (gia dong log) va cat ngan."""
+    s = "" if v is None else str(v)
+    return "".join(ch for ch in s if ch.isprintable() and not ch.isspace())[:64] or "-"
+
+
+def _log_scrubbed_exception(label: str, e: BaseException, request: Request | None, authorization: str | None,
+                            body_ctx: dict | None, request_id: str | None = None) -> None:
+    """Ghi loi kem traceback DA CHE bi mat. Thong diep loi httpx mang nguyen URL (?token=..., 172.16.x) va
+    log container doc duoc boi nguoi van hanh -> khong ghi ban tho. Che hong thi chi ghi loai loi.
+
+    Dong dau mang request_id (ma tra cho client trong body) VA rid middleware (header x-request-id / access log):
+    nguoi dung gui ma nao cho ho tro thi grep ra dung dong loi nay."""
+    import traceback as _tb
+    try:
+        mid = getattr(request.state, "request_id", None) if request is not None else None
+    except Exception:
+        mid = None
+    head = "%s request_id=%s rid=%s" % (label, _safe_rid(request_id or mid), _safe_rid(mid))
+    try:
+        txt = "".join(_tb.format_exception(type(e), e, e.__traceback__))
+        logger.error("%s\n%s", head, _scrub_log_text(txt, request, authorization, body_ctx))
+    except Exception:
+        logger.error("%s: %s (khong che duoc thong diep, bo qua chi tiet)", head, e.__class__.__name__)
+
+
+def _scrub_response(payload: dict, request: Request | None, authorization: str | None, body_ctx: dict | None) -> dict:
+    from app.adapters import mes_token as _mt
+    try:
+        return _mt.scrub_secrets(payload, _request_secrets(request, authorization, body_ctx))
+    except Exception as e:
+        # Che hong thi KHONG tra payload goc (co the mang token): tra ban toi thieu, FE van hien duoc loi.
+        logger.warning("Che bi mat response that bai: %s", e.__class__.__name__)
+        return {"error": "internal_error", "request_id": payload.get("request_id"),
+                "response_version": payload.get("response_version"), "blocks": []}
 
 
 @app.post("/analyze")
@@ -2294,10 +2504,13 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
     if status < 400:
         try:
-            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id)
+            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
+                                             user_id=_ctx_user_id(body_ctx))
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
-            logger.warning("Khong dung duoc blocks: %s", e)
+            logger.warning("Khong dung duoc blocks: %s", _safe_err(e, request, authorization, body_ctx))
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
+    # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
+    payload.pop("data_source", None)
     payload["response_version"] = RESPONSE_VERSION
     payload["request_id"] = ctx.get("request_id")
 
@@ -2312,12 +2525,16 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     )
     payload["usage"] = usage
 
+    # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
+    # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
+    payload = _scrub_response(payload, request, authorization, body_ctx)
+
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:
         from app.history import record_exchange
         await record_exchange(
             session_id=session_id,
-            user_id=body_ctx.get("userId") or body_ctx.get("user_id"),
+            user_id=_ctx_user_id(body_ctx),
             factory_code=body_ctx.get("factoryCode"),
             locale=locale, question=question, payload=payload,
             started_at=_started_at, request_id=ctx.get("request_id"),
@@ -2326,17 +2543,26 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
 
 @app.get("/export/last-result.csv")
-async def export_last_result(session_id: str, authorization: str | None = Header(None)):
+async def export_last_result(session_id: str, user_id: str = Query(...),
+                             authorization: str | None = Header(None)):
     """Tai bang ket qua gan nhat cua mot phien ve dang CSV (mo duoc bang Excel).
 
     Dung cung API key voi /analyze. Client goi bang fetch kem header Authorization
     roi tao file tai ve — khong dung the <a href> tron vi khong gui duoc header.
+    B54s: bang co the lay bang quyen MES rieng (mesToken) cua nguoi hoi, nen chi chu
+    phien tai duoc — cung luat voi /history (history.owned_conversation).
     """
     import csv as _csv
     import io as _io
     from fastapi.responses import Response as _Resp
+    from app.history import owned_conversation
+    from app.models.database import get_db_session
 
     require_bearer(authorization)
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        await owned_conversation(db, session_id, user_id)
     try:
         from app.cache.redis_cache import cache as _rc
         rows = await _rc.get_last_result(session_id) or []
@@ -2406,7 +2632,7 @@ async def mes_file(factory: str, path: str, authorization: str | None = Header(N
             r = await client.get(url, params={"filePath": rel},
                                  headers={"Authorization": _auth} if _auth != "Bearer " else {})
     except httpx.HTTPError as e:
-        logger.warning("Tai file MES loi %s: %s", rel, e)
+        logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")
     if r.status_code in (401, 403, 601):  # 601 = MES tu choi token (giong cac adapter)
         raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")

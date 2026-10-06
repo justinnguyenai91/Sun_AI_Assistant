@@ -485,6 +485,8 @@ class OeeService:
         from app.planner.factory_registry import display_name
         fname = display_name(routing)
         snap = got.get("snapshot") or rng.get("snapshot") or ""
+        # B54s (sau B54a1): block source phai noi "kho, ban sao ngay ..." nhu cac duong kho khac
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         kind_vi, kind_en = (("dừng máy", "machine stops") if scope == "machine"
                             else ("dừng line (sản xuất)", "line (production) stops"))

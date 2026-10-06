@@ -551,7 +551,8 @@ class SupplyService:
                 return None
             got = await (read or dw_reader.stock_month)(factory, month)
         except dw_reader.DwUnavailable as e:
-            logger.warning("[DW] fallback %s", e)
+            # Thong diep DwUnavailable da che (loi noi/cau hinh kho chi con ten loai, B54s2); van qua _scrub lan nua
+            logger.warning("[DW] fallback %s", dw_reader._scrub(str(e)))
             return None
         except Exception as e:  # noqa: BLE001 — loi la (sai kieu dong, bug) khong duoc lam vo cau hoi
             # Chi ghi ten loi: noi dung co the chua tham so/khoa. CancelledError la BaseException -> van ne tiep.

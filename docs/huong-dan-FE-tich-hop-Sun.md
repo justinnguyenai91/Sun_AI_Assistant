@@ -76,7 +76,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | `context.session_id` | ✅ | Mã hội thoại. **Giữ nguyên** trong cả một cuộc trò chuyện; tạo mã mới khi người dùng bấm "Cuộc trò chuyện mới". Nên có tiền tố nhà máy như hiện tại. |
 | `context.locale` | nên có | `vi` hoặc `en`. Câu ngắn không rõ ngôn ngữ ("Hi") Sun vẫn trả lời tiếng Việt. |
 | `context.factoryCode` | nên có | Nhà máy của trang MES đang mở: `TMS`, `DJVN`, `FAC01_CLOUD`, `DJVN1_CLOUD`. Người dùng gõ tên nhà máy khác trong câu thì Sun theo câu. |
-| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. |
+| `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. Chỉ gửi khoá `userId` (Sun có nhận `user_id` cho client cũ, nhưng gửi cả hai mà khác nhau thì Sun lấy `userId`). `userId` rỗng / chỉ có khoảng trắng hay ký tự vô hình (ZWSP, BOM…) coi như **không gửi**. |
 | `context.userName` | ✅ | Tên hiển thị của người dùng. |
 | `context.mesToken` | nên có | Token đăng nhập MES của người dùng. Có token này thì Sun lấy dữ liệu **theo đúng quyền** của người đó (xem mục 7). |
 
@@ -101,7 +101,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | Trường | Dùng thế nào |
 |---|---|
 | `response_version` | Kiểm tra `=== 2`. Khác thì hiển thị `chat_text` như chữ thường. |
-| `request_id` | Hiện nhỏ (hoặc ẩn, cho copy khi bấm) để người dùng báo lỗi — bên Sun tra đúng câu đó trong nhật ký. |
+| `request_id` | Hiện nhỏ (hoặc ẩn, cho copy khi bấm) để người dùng báo lỗi — bên Sun tra đúng câu đó trong nhật ký (dòng lỗi ghi `request_id=<mã>`). Đây là **mã duy nhất** FE cần giữ: dùng cho `/feedback`, có trong `/history`, có cả trong thân lỗi `5xx`. Header `x-request-id` của phản hồi là mã nội bộ khác — **không** dùng thay `request_id`; FE tự gửi header `x-request-id` thì Sun **không** lấy làm `request_id`. |
 | `blocks` | **Nguồn hiển thị chính.** Xem mục 4. |
 | `usage` | Số token của riêng câu này. Không bắt buộc hiển thị. |
 | `chat_text`, `planner_result`, `decision` | Trường cũ, giữ để tương thích. **FE mới không nên dựa vào** — dùng `blocks`. |
@@ -380,7 +380,7 @@ send(lastUserInput, { ...context, ten_goi: chosen });
 
 ```json
 { "type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...", "auth": "bearer",
+  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn", "auth": "bearer",
   "label": "Tải bảng (CSV / Excel)" }
 ```
 
@@ -395,6 +395,7 @@ a.click(); URL.revokeObjectURL(a.href);
 ```
 
 - File CSV có BOM UTF-8 → mở thẳng bằng Excel không lỗi tiếng Việt.
+- **Chỉ chủ phiên tải được** (cùng luật với `/history`): `url` đã kèm sẵn `user_id` (lấy từ `context.userId` lúc hỏi) — FE dùng nguyên `url`, không tự ghép. `user_id` khác chủ phiên / phiên không tồn tại → `404`; thiếu `user_id` → `422`; Sun tắt DB → `503`. Hỏi **không gửi `context.userId`** thì Sun **không trả** khối `file` (link sẽ luôn `404`).
 - File là **bảng gần nhất của phiên**: bấm tải ở một tin nhắn cũ sẽ ra bảng mới nhất. Nên chỉ hiện nút tải ở tin mới nhất.
 
 **File trong ô bảng (cột `type: "file"`)** — hiện có ở bảng *biên bản kiểm tra IQC/OQC*:
@@ -415,11 +416,31 @@ a.click(); URL.revokeObjectURL(a.href);
 ### 4.9 `source` — nguồn dữ liệu
 
 ```json
-{ "type": "source", "entity": "material_coverage", "factory": "TMS",
-  "period": { "from": "2026-09-01", "to": "2026-09-30" }, "row_count": 115 }
+{ "type": "source", "entity": "defect_summary", "factory": "TMS",
+  "period": { "from": "2026-08-01", "to": "2026-10-05" }, "row_count": 115,
+  "origin": "kho+mes_api",
+  "snapshot_date": "30/09",
+  "fetched_at": "2026-10-05T14:32:10+07:00",
+  "scope": { "lineCodes": ["L1", "L2"] },
+  "method": [ { "metric": "defect_rate", "formula": "(defect_count / actual_production_qty) * 100", "unit": "percent" } ],
+  "coverage": { "row_count": 115, "complete": false, "pages_read": 5, "total_pages": 12 },
+  "data_url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn" }
 ```
 
-Hiển thị một dòng chữ nhỏ, màu nhạt dưới bảng: *"Nguồn: TMS · 01/09/2026 – 30/09/2026 · 115 dòng"*.
+| Khoá | Ý nghĩa |
+|---|---|
+| `entity`, `factory`, `period`, `row_count` | Như cũ. |
+| `origin` | `kho` (bản sao ngoại tuyến), `mes_api` (lấy trực tiếp từ MES) hoặc `kho+mes_api` (kỳ vắt sang tháng đang mở). `null` khi không rõ. |
+| `snapshot_date` | Ngày bản sao kho (`dd/mm`). Chỉ có khi `origin` có `kho`; không rõ ngày thì `null` (không bịa). |
+| `fetched_at` | Giờ lấy dữ liệu từ MES, ISO giờ VN (`+07:00`). Chỉ có khi `origin` có `mes_api`. |
+| `scope` | Bộ lọc mã đã áp (line / model / công đoạn...), hoặc `null`. |
+| `method` | Danh sách công thức của chỉ số (lấy từ ontology, không do AI sinh), hoặc `null`. |
+| `coverage` | `complete: true` khi đọc đủ; `false` kèm `pages_read` / `total_pages` khi bảng bị cắt. |
+| `data_url` | Link **"Xem dữ liệu"**: bảng CSV vừa trả (cùng URL khối `file`, tải bằng `fetch` + `Authorization` như mục 4.8, chỉ chủ phiên). `null` khi hỏi không kèm `context.userId`. |
+
+Hiển thị một dòng chữ nhỏ, màu nhạt dưới bảng: *"Nguồn: TMS · 01/08/2026 – 05/10/2026 · 115 dòng · kho bản sao 30/09 + MES lúc 14:32 · chưa đủ (5/12 trang)"*. FE cũ bỏ qua các khoá mới vẫn chạy bình thường.
+
+Response `/analyze` **không** còn trả `decision.auth` (token MES của người hỏi) và không có trường `data_source`; `data_warnings` (nếu có) chỉ gồm `pages`, `total_pages`, `reason`.
 
 ---
 
@@ -588,6 +609,8 @@ Sun **chưa phát ra** các khối dưới đây. Gặp `type` chưa hỗ trợ 
 | `429` | Gửi quá nhanh | Chờ vài giây rồi thử lại, không thử liên tục |
 | `5xx` / hết thời gian | Sun gặp sự cố | Hiện "Sun đang bận, thử lại sau" + nút Thử lại |
 
+- Thân lỗi `5xx` của `/analyze`: `{"error": "internal_error" | "llm_unavailable" | "upstream_timeout", "detail": "<câu chung tiếng Việt>", "request_id": "..."}` (`500` / `503` / `504`). `detail` là **câu cố định**, không chứa chi tiết kỹ thuật (địa chỉ máy chủ, đường dẫn API) — FE hiện theo `error`, kèm `request_id` (cùng loại mã với phản hồi thành công, mục 3) để bộ phận hỗ trợ tra log; chi tiết lỗi chỉ nằm ở nhật ký Sun, đã che khoá/mật khẩu. `503 llm_unavailable` có header `Retry-After: 2`.
+- Lỗi không qua Sun (proxy, mất mạng, hết thời gian chờ phía FE) có thể không có thân JSON / không có `request_id` — FE vẫn hiện "Sun đang bận" và không đòi `request_id`.
 - **Thời gian chờ phía FE: 180 giây.** Đa số câu dưới 20 giây, nhưng phân tích bảng lớn có thể tới 60 giây.
 - Trong lúc chờ: hiện chỉ báo "Sun đang trả lời…", **khóa ô nhập** để tránh gửi chồng.
 - **Không** tự động thử lại câu đã gửi — Sun ghi nhận mỗi lần gọi để tính phí.

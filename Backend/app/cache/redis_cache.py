@@ -46,7 +46,7 @@ class RedisCache:
             await self.redis_client.ping()
             logger.info("Redis cache connected successfully")
         except Exception as e:
-            logger.warning(f"Redis connection failed, cache disabled: {e}")
+            logger.warning("Redis connection failed, cache disabled: %s", type(e).__name__)
             self.enabled = False
             self.redis_client = None
     

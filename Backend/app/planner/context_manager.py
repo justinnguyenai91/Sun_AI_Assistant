@@ -86,7 +86,7 @@ class ContextManager:
                 return conversation.id
                 
         except Exception as e:
-            logger.error(f"Error creating conversation: {e}")
+            logger.error("Error creating conversation: %s", type(e).__name__)
             return None
     
     async def save_message(
@@ -133,7 +133,7 @@ class ContextManager:
                 logger.debug(f"Saved {role} message for session: {session_id}")
                 
         except Exception as e:
-            logger.error(f"Error saving message: {e}")
+            logger.error("Error saving message: %s", type(e).__name__)
     
     async def get_context(self, session_id: str) -> Dict[str, Any]:
         """Get session context (from cache first, then DB).
@@ -190,7 +190,7 @@ class ContextManager:
                 return context_data
                 
         except Exception as e:
-            logger.error(f"Error getting context: {e}")
+            logger.error("Error getting context: %s", type(e).__name__)
             return {}
     
     async def update_context(self, session_id: str, updates: Dict[str, Any]):
@@ -258,7 +258,7 @@ class ContextManager:
                 logger.debug(f"Updated context for session: {session_id}")
                 
         except Exception as e:
-            logger.error(f"Error updating context: {e}")
+            logger.error("Error updating context: %s", type(e).__name__)
     
     async def merge_context_with_request(
         self, 

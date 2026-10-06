@@ -106,7 +106,22 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
                 db.add(Message(conversation_id=conv.id, role="assistant", content=text,
                                response_json=stored, request_id=request_id))
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
-        logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, e)
+        logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
+
+
+async def owned_conversation(db, session_id: str, user_id: Optional[str]):
+    """Cuoc tro chuyen cua session_id NEU user_id la chu; khong thi 404.
+
+    Mot luat chung cho /history/* va /export (B54s): khong phan biet "khong ton tai" va
+    "cua nguoi khac" de khong do duoc ma phien; cuoc chua gan chu (hoi khong kem userId)
+    thi khong ai mo duoc."""
+    from app.models.conversation import Conversation
+
+    conv = (await db.execute(
+        select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
+    if conv is None or not conv.user_id or not user_id or conv.user_id != user_id:
+        raise HTTPException(404, "Khong tim thay cuoc tro chuyen.")
+    return conv
 
 
 def _require_key(authorization: Optional[str]) -> None:
@@ -263,11 +278,7 @@ async def get_conversation(
     async with get_db_session() as db:
         if db is None:
             raise HTTPException(503, "Database dang tat.")
-        conv = (await db.execute(
-            select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
-        # Khong phan biet "khong ton tai" va "cua nguoi khac": tranh do ma phien.
-        if conv is None or not conv.user_id or conv.user_id != user_id:
-            raise HTTPException(404, "Khong tim thay cuoc tro chuyen.")
+        conv = await owned_conversation(db, session_id, user_id)
         msgs = list((await db.execute(
             select(Message).where(Message.conversation_id == conv.id).order_by(Message.id.asc())
         )).scalars().all())
@@ -307,10 +318,7 @@ async def delete_conversation(
     async with get_db_session() as db:
         if db is None:
             raise HTTPException(503, "Database dang tat.")
-        conv = (await db.execute(
-            select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
-        if conv is None or not conv.user_id or conv.user_id != user_id:
-            raise HTTPException(404, "Khong tim thay cuoc tro chuyen.")
+        conv = await owned_conversation(db, session_id, user_id)
         # Xoa bang cau lenh truc tiep: db.delete(conv) trong che do async se co nap
         # luoi messages/context de cascade va loi MissingGreenlet.
         from sqlalchemy import delete as _delete
