@@ -627,8 +627,9 @@ FACTS_DAILY = {
 # OEE line x ngay: nhieu nguon (lich process cuoi / dung line / quet / loi MANUAL) -> kiem rieng (_check_facts_daily)
 FACTS_OEE_TABLE = "facts_daily_line_oee"
 FACTS_OEE_KEYS = ("line_id", "line_code", "date")
+# B08b: ideal_minutes (tu so OP, tact cua lenh) + no_tact_qty (san luong khong co tact) — xem core_98 muc 6
 FACTS_OEE_COLS = ("work_minutes", "line_loss_minutes", "out_qty", "defect_qty_manual", "fixed_shifts", "overlap",
-                  "night_scan_no_calendar")
+                  "night_scan_no_calendar", "ideal_minutes", "no_tact_qty")
 FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
@@ -984,7 +985,7 @@ FACT_NOT_NULL = {
     "facts_daily_defect": ("rows", "level"),
     "facts_daily_loss": ("rows", "scope", "is_valid", "minutes"),
     "facts_daily_move": ("rows", "kind", "qty_null_rows"),
-    FACTS_OEE_TABLE: ("line_loss_minutes", "out_qty", "defect_qty_manual"),
+    FACTS_OEE_TABLE: ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty"),
 }
 # Ty le dong tro toi PO ma khong noi duoc, tu day tro len thi ghi ro la bat thuong trong log
 PO_ORPHAN_WARN_PCT = 1.0
@@ -1007,6 +1008,8 @@ EXPECTED_TYPES = {
     # B31b: defect_qty la so kho cong tu fact_defect.qty (numeric) — thanh double la dang doc cot MES cu
     "fact_production_order.defect_qty": frozenset({"numeric"}),
     "fact_production_order.mes_defect_qty": _NUM,
+    # B08b: tact (giay / sp) nhan voi qty ra tu so OP — thanh text thi `tact_sec > 0` so sanh chuoi, OP sai am tham
+    "fact_production_order.tact_sec": _NUM,
     "fact_production_order.plan_date": frozenset({"date"}),
     # qty cua loi la phan so that (vat tu tinh theo met/kg) -> numeric, khong duoc thanh text/int
     "fact_defect.qty": frozenset({"numeric"}),
@@ -4972,24 +4975,40 @@ def _facts_oee_sums_sql() -> str:
     ngay khong co lich), dung = fact_loss_time scope production + is_valid + productivity 'Y', san luong =
     fact_production_scan, loi = fact_defect product MANUAL, co lich = dem ca sua / bool_or tren fact_line_work_minutes.
     So theo line x ngay (vong 1 chi so tong thang -> san luong doi giua hai ngay cung thang lot, tester B08). Tu so
-    dung / quet / loi: 0 khi nguon khong co dong (bang gop coalesce 0); phut lich va co lich giu NULL."""
-    lw, lo, sc, df = ("%s.%s" % (SCHEMA, x) for x in (LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE))
+    dung / quet / loi: 0 khi nguon khong co dong (bang gop coalesce 0); phut lich va co lich giu NULL.
+    B08b: tu so OP tinh khac duong core_98 (core_98 nhan TUNG luot quet roi cong): cong qty theo (line, ngay, lenh) truoc
+    roi moi nhan tact, lenh lay tu fact_production_order da gom theo (nha may, po_id) -> trung po_id khong nhan dong o
+    phep tinh lai, nen bang gop nhan dong se lech. Luot khong noi duoc lenh (po_id NULL, PO ngoai kho, nha may khac) hay
+    tact NULL / <= 0 / NaN / Infinity -> no_tact_qty."""
+    lw, lo, sc, df, po = ("%s.%s" % (SCHEMA, x) for x in (LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan",
+                                                           DEFECT_TABLE, "fact_production_order"))
     r = ("SELECT factory, line_id, min(line_code) AS lc, date, sum(minutes) AS w, NULL::numeric AS l, NULL::numeric AS o, "
          "NULL::numeric AS q, count(*) FILTER (WHERE fixed_segments > 0) AS f, bool_or(overlap) AS ov, "
-         "bool_or(night_scan_no_calendar) AS ni FROM {lw} GROUP BY factory, line_id, date "
-         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, sum(minutes), NULL, NULL, NULL, NULL, NULL "
-         "FROM {lo} WHERE scope = 'production' AND is_valid IS TRUE AND productivity = 'Y' GROUP BY factory, line_id, date "
-         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, sum(qty), NULL, NULL, NULL, NULL "
+         "bool_or(night_scan_no_calendar) AS ni, NULL::numeric AS i, NULL::numeric AS nt FROM {lw} "
+         "GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, sum(minutes), NULL, NULL, NULL, NULL, NULL, NULL, "
+         "NULL FROM {lo} WHERE scope = 'production' AND is_valid IS TRUE AND productivity = 'Y' "
+         "GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, sum(qty), NULL, NULL, NULL, NULL, NULL, NULL "
          "FROM {sc} GROUP BY factory, line_id, date "
-         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, NULL, sum(qty), NULL, NULL, NULL "
-         "FROM {df} WHERE level = 'product' AND input_type = 'MANUAL' GROUP BY factory, line_id, date"
-         ).format(lw=lw, lo=lo, sc=sc, df=df)
+         "UNION ALL SELECT factory, line_id, min(line_code), date, NULL, NULL, NULL, sum(qty), NULL, NULL, NULL, NULL, NULL "
+         "FROM {df} WHERE level = 'product' AND input_type = 'MANUAL' GROUP BY factory, line_id, date "
+         "UNION ALL SELECT factory, line_id, min(lc), date, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "
+         "sum(CASE WHEN t > 0 AND t < 'Infinity' THEN sq * t::numeric END), "
+         "sum(CASE WHEN t > 0 AND t < 'Infinity' THEN NULL ELSE sq END) "
+         "FROM (SELECT p.factory, p.line_id, p.lc, p.date, p.sq, k.t FROM (SELECT factory, line_id, min(line_code) AS lc, "
+         "date, po_id, po_factory_code, sum(qty) AS sq FROM {sc} GROUP BY factory, line_id, date, po_id, po_factory_code) p "
+         "LEFT JOIN (SELECT factory, po_id, min(tact_sec) AS t FROM {po} GROUP BY factory, po_id) k "
+         "ON k.po_id = p.po_id AND k.factory = p.po_factory_code) x GROUP BY factory, line_id, date"
+         ).format(lw=lw, lo=lo, sc=sc, df=df, po=po)
     rd = FACTS_ROUND
     agg = ("min(lc), round(sum(w), {rd}), round(coalesce(sum(l), 0), {rd}), round(coalesce(sum(o), 0), {rd}), "
-           "round(coalesce(sum(q), 0), {rd}), sum(f), bool_or(ov), bool_or(ni)").format(rd=rd)
+           "round(coalesce(sum(q), 0), {rd}), sum(f), bool_or(ov), bool_or(ni), round(coalesce(sum(i), 0) / 60, {rd}), "
+           "round(coalesce(sum(nt), 0), {rd})").format(rd=rd)
     got = ("line_code, round(work_minutes, {rd}), round(line_loss_minutes, {rd}), round(out_qty, {rd}), "
-           "round(defect_qty_manual, {rd}), fixed_shifts, overlap, night_scan_no_calendar").format(rd=rd)
-    names = "factory, line_id, date, lc, w, l, o, q, f, ov, ni"
+           "round(defect_qty_manual, {rd}), fixed_shifts, overlap, night_scan_no_calendar, round(ideal_minutes, {rd}), "
+           "round(no_tact_qty, {rd})").format(rd=rd)
+    names = "factory, line_id, date, lc, w, l, o, q, f, ov, ni, i, nt"
     cols = _show_cols(names)
     return (
         "WITH c ({names}) AS (SELECT factory, line_id, date, {got} FROM {s}.{t}), "
@@ -5044,14 +5063,15 @@ def _check_facts_daily(db: str, have: set, bad_type: set, stats, factory: str) -
             errs.append("%s trung khoa (%s): %d dong thua" % (t, ", ".join(keys), n_dup))
         # Fact goc thieu / sai kieu cot (vd qty thanh text) da la loi o check_db; sum() tren cot sai kieu se lam ca
         # --check vang loi psql
-        srcs = ({LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE} if t == FACTS_OEE_TABLE
+        srcs = ({LINE_MIN_TABLE, LOSS_TABLE, "fact_production_scan", DEFECT_TABLE, "fact_production_order"}
+                if t == FACTS_OEE_TABLE
                 else {FACTS_DAILY[t][0]})
         if srcs - have or srcs & bad_type:
             continue
         if t == FACTS_OEE_TABLE:
             diff = _diff_rows(_psql(_facts_oee_sums_sql(), db))
             what = ("nha may:line_id:date:line_code:work_minutes:line_loss_minutes:out_qty:defect_qty_manual:"
-                    "fixed_shifts:overlap:night_scan_no_calendar")
+                    "fixed_shifts:overlap:night_scan_no_calendar:ideal_minutes:no_tact_qty")
             # Line x ngay: co lich <-> work_minutes khac NULL, va phut = tong lich process cuoi cua line x ngay do
             r = _psql("WITH k AS (SELECT line_id, date, round(sum(minutes), {rd}) AS w FROM {s}.{lw} GROUP BY 1, 2) "
                       "SELECT count(*) FILTER (WHERE k.line_id IS NULL AND c.work_minutes IS NOT NULL) || '|' "

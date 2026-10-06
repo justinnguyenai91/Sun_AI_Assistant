@@ -37,7 +37,11 @@ SELECT :'factory'::text          AS factory,
        o.i_plan_start_time       AS plan_start,
        o.i_plan_end_time         AS plan_end,
        o.i_actual_start_time     AS actual_start,
-       o.i_actual_end_time       AS actual_end
+       o.i_actual_end_time       AS actual_end,
+       -- B08b (luat chu SP H11=a): OP tinh theo tact CUA LENH (giay / san pham, nhu tactTime cua productionOrder/search
+       -- ma oee_service dung). Giu nguyen so MES ke ca 0 / am / NULL: "khong co tact" la luat cua bang gop / cau hoi
+       -- (core_98: chi tact > 0 moi tinh), sua o day thi --check khong con so duoc voi raw.
+       o.i_tact_time             AS tact_sec
 FROM public.t_md_production_order o
 LEFT JOIN public.t_md_line l
        ON l.line_id = o.line_id AND l.i_factory_code = o.line_factory_code

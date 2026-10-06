@@ -175,6 +175,8 @@ UNIT = [
     ("Giờ làm line (process cuối) — mẫu số OEE line", ["tests/test_build_core_line_minutes.py"], "docker"),
     ("Giờ làm line — kiểm thử độc lập (cố phá)", ["tests/test_build_core_line_minutes_pha.py"], "docker"),
     ("Bảng gộp theo ngày facts_daily_* (B08)", ["tests/test_build_core_facts_daily.py"], "docker"),
+    ("Tử số OP theo tact lệnh (B08b) — tester: tact 1e-9/1e9/-0, tact theo lệnh, kho cũ thiếu cột, đột biến",
+     ["tests/test_b08b_tester.py"], "docker"),
     ("Bảng gộp theo ngày (B08) — tester: qua đêm, ranh giới tháng, đột biến, sửa tay", ["tests/test_tester_b08.py"],
      "docker"),
     ("Bảng gộp theo ngày (B08) — tester vòng 2: khoá NULL, làm tròn, dòng trùng, OEE không lịch",

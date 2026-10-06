@@ -273,8 +273,11 @@ def docker_part():
             added = {t: v for t, v in added.items() if v}
             check("T10 %s: chi them cot partner_id + part_id (B40c2) / line_id, o CUOI bang, khong bang moi / mat bang %s"
                   % (fac, added),
+                  # B08b them CO Y tact_sec + 2 tu so OP (o cuoi bang, cot cu md5 van phai trung)
                   set(cnew) == set(cold) and added == {"fact_quality_claim": ["partner_id", "part_id"],
-                                                       "fact_maintenance": ["line_id"]}
+                                                       "fact_maintenance": ["line_id"],
+                                                       "fact_production_order": ["tact_sec"],
+                                                       "facts_daily_line_oee": ["ideal_minutes", "no_tact_qty"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
             m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
             m_old_kg = m_old.get("kg_edge")
