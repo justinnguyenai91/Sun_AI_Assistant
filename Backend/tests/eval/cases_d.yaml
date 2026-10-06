@@ -1,0 +1,839 @@
+# LOP D — CAU HOI THEO VAI TRO (B11c). 30 cau tu docs/cau-hoi-theo-vai-tro.md (muc 2.1-2.7), dap an SO tinh doc
+# lap bang SQL chi doc tren kho sun_core (core.fact_* / core.dim_*, KHONG facts_daily_* / kg_*).
+# Dung CSV: python tests/eval/dung_lop_d.py  ·  kiem lai: python tests/eval/dung_lop_d.py --kiem-lai
+#
+# Luat chung (docs/kho-du-lieu-MES.md):
+#   - Ky 2026-08 da dong PRODUCTION + INVENTORY ca hai nha may (core.dim_period). "Thang 8/2026" = ngay lich
+#     01-31/08/2026 theo cot date (ngay san xuat MES ghi); cau ton kho dung ky dong so month = '2026-08'.
+#   - Nen cua cau vi_sao = 28 ngay truoc thang 8 (04/07-31/07/2026), cung line (x model khi can).
+#   - Dung: tach scope production (ca line dung) / machine (mot may dung), khong cong; chi dong is_valid.
+#   - Loi: level product (thanh pham) mac dinh, tach MANUAL (API /process-defect chi tra MANUAL) va AUTO;
+#     level part (linh kien) rieng. DJVN khong co loi thanh pham.
+#   - OEE theo oee_service: OA = (lich process cuoi - dung line production/is_valid/productivity Y) / lich;
+#     OQ = (san luong quet - loi product MANUAL) / san luong. OP can tact time — kho khong co -> khong tinh.
+#   - Khong lay cot ca nhan (ten nguoi), khong gia / ty gia, khong van ban tu do (reason_text).
+#   - Cot ket qua bat dau bc_ -> bang_chung; con lai -> dap_an_so.
+#
+# vai_tro: to_truong · ke_hoach · mua_hang · qc_qa · bao_tri · thu_kho · giam_doc
+# loai: so · vi_sao · hoi_lai (thieu moc thoi gian -> Sun phai hoi lai) · chua_co_du_lieu (kho chua co canh)
+
+cases:
+  # ======================================================= 2.1 To truong chuyen / Quan doc san xuat
+  - id: D01
+    vai_tro: to_truong
+    ma_goc: SX-10
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 chuyền MO01 so với tháng 7/2026: sản lượng, tỷ lệ lỗi, thời gian dừng thế nào?"
+    ghi_chu: "MO01 tháng 8 chỉ có 15 ngày có quét (tháng 7: 23). Lỗi AUTO (máy tự ghi) lớn hơn MANUAL nhiều; API /process-defect chỉ trả MANUAL nên Sun có thể chỉ nêu số MANUAL."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "mỗi dòng một tháng lịch; lỗi thành phẩm tách MANUAL/AUTO, tỷ lệ lỗi = MANUAL / sản lượng; dừng line và dừng máy là hai số riêng, không cộng."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'thang_7' AS ky, DATE '2026-07-01' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      )
+      SELECT k.ky, q.san_luong, d.loi_tp_manual, d.loi_tp_auto,
+             round(100.0 * d.loi_tp_manual / nullif(q.san_luong, 0), 2) AS ty_le_loi_manual_pct,
+             l.phut_dung_line, m.phut_dung_may,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, q.dong_quet AS bc_dong_quet, q.ngay_co_quet AS bc_ngay_co_quet,
+             l.dong AS bc_dong_dung_line, m.dong AS bc_dong_dung_may,
+             l.loai_bo + m.loai_bo AS bc_dong_dung_khong_hop_le_da_loai
+      FROM k
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong, count(*) AS dong_quet, count(DISTINCT s.date) AS ngay_co_quet
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.line_code = 'MO01' AND s.date BETWEEN k.d0 AND k.d1) q
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty) FILTER (WHERE x.input_type = 'MANUAL'), 0) AS loi_tp_manual,
+               coalesce(sum(x.qty) FILTER (WHERE x.input_type = 'AUTO'), 0) AS loi_tp_auto
+        FROM core.fact_defect x
+        WHERE x.factory = 'FAC01' AND x.level = 'product' AND x.line_code = 'MO01' AND x.date BETWEEN k.d0 AND k.d1) d
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes) FILTER (WHERE t.is_valid), 1), 0) AS phut_dung_line,
+               count(*) FILTER (WHERE t.is_valid) AS dong, count(*) FILTER (WHERE t.is_valid IS NOT TRUE) AS loai_bo
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'production' AND t.line_code = 'MO01' AND t.date BETWEEN k.d0 AND k.d1) l
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes) FILTER (WHERE t.is_valid), 1), 0) AS phut_dung_may,
+               count(*) FILTER (WHERE t.is_valid) AS dong, count(*) FILTER (WHERE t.is_valid IS NOT TRUE) AS loai_bo
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.line_code = 'MO01' AND t.date BETWEEN k.d0 AND k.d1) m
+      ORDER BY k.thu_tu
+
+  - id: D02
+    vai_tro: to_truong
+    ma_goc: SX-02
+    nha_may: DJVN
+    cau_hoi: "Vì sao tháng 8/2026 chuyền ARMD (DJVN) mỗi ngày ra ít hơn 4 tuần trước đó, tụt ở ca nào?"
+    ghi_chu: "DJVN không ghi dừng line, ARMD không có dòng dừng máy cả hai kỳ: 0 là 'không ghi', không chắc là 'không dừng'. Mọi lượt quét đều ca D001001 nên không tách được ca; tụt nằm ở sản lượng / phút lịch và số phút lịch ít hơn."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "dòng nền = 28 ngày 04-31/07/2026, dòng tháng 8 = 01-31/08/2026, cùng chuyền ARMD; so sản lượng / ngày có quét và / phút lịch (process cuối); lỗi là lỗi linh kiện (DJVN không ghi lỗi thành phẩm)."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'nen_28_ngay' AS ky, DATE '2026-07-04' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      )
+      SELECT k.ky, q.san_luong, q.ngay_co_quet, round(q.san_luong / nullif(q.ngay_co_quet, 0), 1) AS sl_moi_ngay_quet,
+             w.phut_lich, round(q.san_luong / nullif(w.phut_lich, 0), 3) AS sl_moi_phut_lich, q.ca AS ca_co_quet,
+             l.phut_dung_line, m.phut_dung_may, d.loi_linh_kien,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, q.dong_quet AS bc_dong_quet, w.ngay_co_lich AS bc_ngay_co_lich,
+             l.dong AS bc_dong_dung_line, m.dong AS bc_dong_dung_may, d.dong AS bc_dong_loi_linh_kien
+      FROM k
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong, count(*) AS dong_quet, count(DISTINCT s.date) AS ngay_co_quet,
+               string_agg(DISTINCT s.shift, ',' ORDER BY s.shift) AS ca
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'DJVN1' AND s.line_code = 'ARMD' AND s.date BETWEEN k.d0 AND k.d1) q
+      CROSS JOIN LATERAL (
+        SELECT sum(w.minutes) AS phut_lich, count(DISTINCT w.date) AS ngay_co_lich
+        FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'DJVN1' AND w.line_code = 'ARMD' AND w.date BETWEEN k.d0 AND k.d1) w
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes), 1), 0) AS phut_dung_line, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'DJVN1' AND t.scope = 'production' AND t.is_valid AND t.line_code = 'ARMD'
+          AND t.date BETWEEN k.d0 AND k.d1) l
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes), 1), 0) AS phut_dung_may, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'DJVN1' AND t.scope = 'machine' AND t.is_valid AND t.line_code = 'ARMD'
+          AND t.date BETWEEN k.d0 AND k.d1) m
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(x.qty), 2), 0) AS loi_linh_kien, count(*) AS dong
+        FROM core.fact_defect x
+        WHERE x.factory = 'DJVN1' AND x.level = 'part' AND x.line_code = 'ARMD' AND x.date BETWEEN k.d0 AND k.d1) d
+      ORDER BY k.thu_tu
+
+  - id: D03
+    vai_tro: to_truong
+    ma_goc: SX-05
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 máy nào trên chuyền CA01 dừng nhiều nhất, tổng bao nhiêu phút, lý do gì?"
+    ghi_chu: "MES đặt cùng tên CAS01-010 cho cả 3 máy (khác mã). Dừng máy TMS tháng 8 không dòng nào ghi nguyên nhân."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "3 máy dừng lâu nhất (dừng máy, scope machine, chỉ đoạn hợp lệ), mỗi dòng một máy; ly_do = các nguyên nhân có ghi, 'khong_ghi' khi MES không ghi nguyên nhân."
+    sql: |
+      WITH m AS (
+        SELECT t.equipment_code, max(t.equipment_name) AS ten_may, count(*) AS so_lan,
+               round(sum(t.minutes), 1) AS phut,
+               coalesce(string_agg(DISTINCT t.cause_name, ',' ORDER BY t.cause_name), 'khong_ghi') AS ly_do
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.is_valid AND t.line_code = 'CA01'
+          AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+        GROUP BY t.equipment_code
+      ), tong AS (
+        SELECT count(*) FILTER (WHERE t.is_valid) AS dong, count(*) FILTER (WHERE t.is_valid IS NOT TRUE) AS loai_bo,
+               round(sum(t.minutes) FILTER (WHERE t.is_valid), 1) AS phut, count(DISTINCT t.equipment_code) AS so_may
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.line_code = 'CA01'
+          AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      )
+      SELECT m.equipment_code AS may, m.ten_may, m.so_lan, m.phut, m.ly_do,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, tong.dong AS bc_dong_dung_may_ca01,
+             tong.phut AS bc_tong_phut_dung_may_ca01, tong.so_may AS bc_so_may_co_dung, tong.loai_bo AS bc_dong_khong_hop_le_da_loai
+      FROM m CROSS JOIN tong
+      ORDER BY m.phut DESC, m.equipment_code
+      LIMIT 3
+
+  - id: D04
+    vai_tro: to_truong
+    ma_goc: SX-01
+    nha_may: TMS
+    cau_hoi: "Chuyền CA01 ra được bao nhiêu con, so kế hoạch thiếu bao nhiêu?"
+    ky: null
+    loai: hoi_lai
+    bang_chung: "Câu không có mốc thời gian (ca nào, ngày nào) — quy tắc 6: hỏi lại, không tự lấy hôm nay hay tháng này."
+
+  # ======================================================= 2.2 Ke hoach san xuat
+  - id: D05
+    vai_tro: ke_hoach
+    ma_goc: KH-07
+    nha_may: TMS
+    cau_hoi: "Lệnh PO00003158 (chuyền RA01, kế hoạch ngày 19/08/2026) làm được bao nhiêu, hỏng bao nhiêu, còn nợ bao nhiêu?"
+    ghi_chu: "Mã trạng thái lệnh D019xxx chưa có tên trong kho."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "ke_hoach/thuc_te_lenh/loi_lenh lấy trên lệnh (bản sao kho); san_luong_quet = tổng lượt quét process cuối của lệnh; loi_tp_* = dòng lỗi thành phẩm gắn lệnh; con_no = kế hoạch − thực tế lệnh (không âm)."
+    sql: |
+      WITH po AS (
+        SELECT p.po_id, p.po_no, p.line_code, p.model_code, p.plan_date, p.status,
+               p.plan_qty::numeric AS ke_hoach, p.actual_qty::numeric AS thuc_te_lenh, p.defect_qty AS loi_lenh
+        FROM core.fact_production_order p
+        WHERE p.factory = 'FAC01' AND p.po_no = 'PO00003158'
+      )
+      SELECT po.po_no AS lenh, po.line_code AS chuyen, po.model_code AS model, po.ke_hoach, po.thuc_te_lenh,
+             q.san_luong_quet, po.loi_lenh, d.loi_tp_manual, d.loi_tp_auto,
+             greatest(po.ke_hoach - coalesce(po.thuc_te_lenh, 0), 0) AS con_no,
+             po.plan_date AS bc_ngay_ke_hoach, po.status AS bc_ma_trang_thai, q.dong_quet AS bc_dong_quet,
+             q.ngay_dau || '..' || q.ngay_cuoi AS bc_khoang_ngay_quet, d.dong AS bc_dong_loi
+      FROM po
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong_quet, count(*) AS dong_quet, min(s.date) AS ngay_dau, max(s.date) AS ngay_cuoi
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.po_id = po.po_id AND s.po_factory_code = 'FAC01'
+          AND s.date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30') q
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty) FILTER (WHERE x.input_type = 'MANUAL'), 0) AS loi_tp_manual,
+               coalesce(sum(x.qty) FILTER (WHERE x.input_type = 'AUTO'), 0) AS loi_tp_auto, count(*) AS dong
+        FROM core.fact_defect x
+        WHERE x.factory = 'FAC01' AND x.level = 'product' AND x.po_id = po.po_id AND x.po_factory_code = 'FAC01'
+          AND x.date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30') d
+      ORDER BY po.po_no
+
+  - id: D06
+    vai_tro: ke_hoach
+    ma_goc: KH-08
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 tỷ lệ hoàn thành kế hoạch từng chuyền ở TMS là bao nhiêu?"
+    ghi_chu: "Theo ngày kế hoạch lệnh, khác sản lượng theo ngày quét; lệnh chưa có thực tế tính 0 (đếm ở bc_)."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "mỗi dòng một chuyền; lệnh theo ngày kế hoạch 01-31/08/2026, mọi trạng thái lệnh (như Sun đọc kho); hoan_thanh_pct = thực tế lệnh / kế hoạch; lệnh chưa có thực tế tính 0."
+    sql: |
+      SELECT p.line_code AS chuyen, count(*) AS so_lenh, sum(p.plan_qty::numeric) AS ke_hoach,
+             coalesce(sum(p.actual_qty::numeric), 0) AS thuc_te,
+             round(100.0 * coalesce(sum(p.actual_qty::numeric), 0) / nullif(sum(p.plan_qty::numeric), 0), 2) AS hoan_thanh_pct,
+             '2026-08-01..2026-08-31 theo plan_date' AS bc_khoang,
+             count(*) FILTER (WHERE p.actual_qty IS NULL) AS bc_lenh_chua_co_thuc_te
+      FROM core.fact_production_order p
+      WHERE p.factory = 'FAC01' AND p.plan_date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      GROUP BY p.line_code
+      ORDER BY p.line_code
+
+  - id: D07
+    vai_tro: ke_hoach
+    ma_goc: KH-02
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 chuyền RA01 không đạt kế hoạch — vì gì: dừng line, dừng máy, lỗi hay ít giờ làm?"
+    ghi_chu: "Nền 28 ngày, tháng 8 31 ngày: so theo ngày. Tháng 8 RA01 ít ngày có quét / lịch hơn hẳn và dừng máy tăng; OA gần như không đổi."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "dòng nền 04-31/07/2026 so dòng tháng 8, cùng RA01; kế hoạch/thực tế theo ngày kế hoạch lệnh; sản lượng theo ngày quét; OA = (phút lịch − phút dừng line Y) / phút lịch; dừng máy riêng."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'nen_28_ngay' AS ky, DATE '2026-07-04' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      )
+      SELECT k.ky, p.ke_hoach, p.thuc_te, round(100.0 * p.thuc_te / nullif(p.ke_hoach, 0), 2) AS hoan_thanh_pct,
+             q.san_luong, q.ngay_co_quet, w.phut_lich, l.phut_dung_line,
+             round(100.0 * (w.phut_lich - l.phut_dung_line) / nullif(w.phut_lich, 0), 2) AS oa_pct,
+             m.phut_dung_may, d.loi_tp_manual,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, p.so_lenh AS bc_so_lenh, q.dong_quet AS bc_dong_quet,
+             w.ngay_co_lich AS bc_ngay_co_lich, l.dong AS bc_dong_dung_line, m.dong AS bc_dong_dung_may
+      FROM k
+      CROSS JOIN LATERAL (
+        SELECT count(*) AS so_lenh, sum(o.plan_qty::numeric) AS ke_hoach, coalesce(sum(o.actual_qty::numeric), 0) AS thuc_te
+        FROM core.fact_production_order o
+        WHERE o.factory = 'FAC01' AND o.line_code = 'RA01' AND o.plan_date BETWEEN k.d0 AND k.d1) p
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong, count(*) AS dong_quet, count(DISTINCT s.date) AS ngay_co_quet
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.line_code = 'RA01' AND s.date BETWEEN k.d0 AND k.d1) q
+      CROSS JOIN LATERAL (
+        SELECT sum(w.minutes) AS phut_lich, count(DISTINCT w.date) AS ngay_co_lich
+        FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'FAC01' AND w.line_code = 'RA01' AND w.date BETWEEN k.d0 AND k.d1) w
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(t.minutes), 0) AS phut_dung_line, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'production' AND t.is_valid AND t.productivity = 'Y'
+          AND t.line_code = 'RA01' AND t.date BETWEEN k.d0 AND k.d1) l
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes), 1), 0) AS phut_dung_may, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.is_valid AND t.line_code = 'RA01'
+          AND t.date BETWEEN k.d0 AND k.d1) m
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty), 0) AS loi_tp_manual
+        FROM core.fact_defect x
+        WHERE x.factory = 'FAC01' AND x.level = 'product' AND x.input_type = 'MANUAL' AND x.line_code = 'RA01'
+          AND x.date BETWEEN k.d0 AND k.d1) d
+      ORDER BY k.thu_tu
+
+  - id: D08
+    vai_tro: ke_hoach
+    ma_goc: KH-08
+    nha_may: TMS
+    cau_hoi: "Tỷ lệ hoàn thành kế hoạch từng chuyền là bao nhiêu?"
+    ky: null
+    loai: hoi_lai
+    bang_chung: "Câu không có kỳ (tháng / tuần nào) — quy tắc 6: hỏi lại kỳ, không tự lấy tháng hiện tại."
+
+  # ======================================================= 2.3 Mua hang / vat tu
+  - id: D09
+    vai_tro: mua_hang
+    ma_goc: MH-07
+    nha_may: DJVN
+    cau_hoi: "Tháng 8/2026 DJVN về bao nhiêu lô hàng mua, bao nhiêu lô bị phát hiện hàng lỗi khi kiểm nhập?"
+    ghi_chu: "Mã kết quả kiểm qc_result (D0240xx) chưa có tên (chờ B03h) nên 'lô lỗi' dùng ng_qty > 0. 'Bị trả' về NCC chưa có dữ liệu riêng."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "lô = một lần kiểm nhập hàng mua (fact_inspection, move_type purchase) theo ngày kiểm VN; lô lỗi = lần kiểm có ng_qty > 0; so_luong_kiem/so_luong_ng theo đơn vị từng vật tư nên chỉ để tham khảo."
+    sql: |
+      SELECT count(*) AS lo_kiem_nhap, count(*) FILTER (WHERE i.ng_qty > 0) AS lo_co_hang_loi,
+             round(100.0 * count(*) FILTER (WHERE i.ng_qty > 0) / nullif(count(*), 0), 2) AS ty_le_lo_loi_pct,
+             count(DISTINCT i.partner_code) AS so_ncc, count(DISTINCT i.partner_code) FILTER (WHERE i.ng_qty > 0) AS so_ncc_co_lo_loi,
+             sum(i.ng_qty) AS so_luong_ng,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, string_agg(DISTINCT i.inspect_kind, ',') AS bc_kieu_kiem,
+             count(*) FILTER (WHERE i.ng_qty > i.qty) AS bc_lan_ng_lon_hon_sl_kiem,
+             count(*) FILTER (WHERE i.partner_code IS NULL) AS bc_lan_khong_ncc
+      FROM core.fact_inspection i
+      WHERE i.factory = 'DJVN1' AND i.move_type = 'purchase' AND i.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      ORDER BY 1
+
+  - id: D10
+    vai_tro: mua_hang
+    ma_goc: MH-04
+    nha_may: TMS
+    cau_hoi: "Cuối kỳ kho tháng 8/2026 ở TMS, vật tư nào chỉ còn đủ ít ngày sản xuất nhất theo mức xuất cho chuyền trong kỳ?"
+    ghi_chu: "Tồn line / gia công không tính. Vật tư có xuất mà đã hết tồn cuối kỳ không vào danh sách (đếm ở bc_)."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "kỳ kho đóng sổ 2026-08 (fact_stock_period); so_ngay_con = tồn cuối kỳ MES / (xuất cho chuyền trong kỳ / số ngày kỳ); 5 vật tư còn tồn > 0, có xuất, mà còn ít ngày nhất; vật tư có xuất mà tồn cuối kỳ ≤ 0 (đã hết) đếm riêng ở bc_; tồn = kho, không gồm tồn line / gia công."
+    sql: |
+      WITH p AS (
+        SELECT s.material_code, s.closing_qty, s.gi_to_line,
+               round((extract(epoch FROM (s.end_utc - s.start_utc)) / 86400)::numeric, 2) AS ngay_ky
+        FROM core.fact_stock_period s
+        WHERE s.factory = 'FAC01' AND s.month = '2026-08'
+      ), tong AS (
+        SELECT count(*) AS vt, count(*) FILTER (WHERE p.gi_to_line > 0) AS vt_co_xuat,
+               count(*) FILTER (WHERE p.gi_to_line > 0 AND p.closing_qty <= 0) AS vt_het
+        FROM p
+      )
+      SELECT p.material_code AS vat_tu, p.closing_qty AS ton_cuoi_ky, p.gi_to_line AS xuat_cho_chuyen,
+             round(p.closing_qty / (p.gi_to_line / p.ngay_ky), 1) AS so_ngay_con,
+             p.ngay_ky AS bc_so_ngay_ky, tong.vt AS bc_so_vat_tu_ky, tong.vt_co_xuat AS bc_so_vat_tu_co_xuat,
+             tong.vt_het AS bc_so_vat_tu_co_xuat_da_het_ton
+      FROM p CROSS JOIN tong
+      WHERE p.gi_to_line > 0 AND p.closing_qty > 0
+      ORDER BY so_ngay_con, p.material_code
+      LIMIT 5
+
+  - id: D11
+    vai_tro: mua_hang
+    ma_goc: MH-02
+    nha_may: DJVN
+    cau_hoi: "Vì sao tháng 8/2026 NCC HITE có nhiều lô kiểm nhập bị lỗi — so với NCC khác và với 4 tuần trước?"
+    ghi_chu: "Tỷ lệ lô lỗi của HITE gần như không đổi so với nền (~19-20%) nhưng gấp nhiều lần NCC khác — câu trả lời đúng là 'HITE vốn cao', không phải 'tháng 8 tăng'. ppm gộp đơn vị khác nhau, chỉ để so."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "4 dòng: HITE / các NCC khác × nền 04-31/07 / tháng 8; lô = lần kiểm nhập hàng mua; ppm_ng = số lượng NG / số lượng kiểm × 1.000.000 (gộp đơn vị, chỉ để so)."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'nen_28_ngay' AS ky, DATE '2026-07-04' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      )
+      SELECT k.ky, g.nhom, count(i.src_id) AS lo_kiem, count(i.src_id) FILTER (WHERE i.ng_qty > 0) AS lo_loi,
+             round(100.0 * count(i.src_id) FILTER (WHERE i.ng_qty > 0) / nullif(count(i.src_id), 0), 2) AS ty_le_lo_loi_pct,
+             coalesce(sum(i.ng_qty), 0) AS sl_ng,
+             round(1000000.0 * coalesce(sum(i.ng_qty), 0) / nullif(sum(i.qty), 0), 1) AS ppm_ng,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, count(DISTINCT i.material_code) AS bc_so_vat_tu
+      FROM k
+      CROSS JOIN (SELECT 1 AS thu_tu_nhom, 'HITE' AS nhom UNION ALL SELECT 2, 'ncc_khac') g
+      LEFT JOIN core.fact_inspection i
+        ON i.factory = 'DJVN1' AND i.move_type = 'purchase' AND i.date BETWEEN k.d0 AND k.d1
+       AND (CASE WHEN i.partner_code = 'HITE' THEN 'HITE' ELSE 'ncc_khac' END) = g.nhom
+      GROUP BY k.thu_tu, k.ky, k.d0, k.d1, g.thu_tu_nhom, g.nhom
+      ORDER BY g.thu_tu_nhom, k.thu_tu
+
+  - id: D12
+    vai_tro: mua_hang
+    ma_goc: MH-03
+    nha_may: TMS
+    cau_hoi: "Lô vật tư NCC giao ngày 05/08/2026 đã vào những sản phẩm nào rồi, đã xuất cho khách chưa?"
+    ky: null
+    loai: chua_co_du_lieu
+    bang_chung: "Cần cạnh lô → nhãn → serial → phiếu xuất bán (N15, N16, N5). Kho mới nối được nhập kho tới phiếu nhập, chưa nối lô vật tư tới từng con hàng — chờ B27 (nhãn)."
+
+  # ======================================================= 2.4 QC / QA
+  - id: D13
+    vai_tro: qc_qa
+    ma_goc: QA-11
+    nha_may: TMS
+    cau_hoi: "12 tháng tính tới hết tháng 8/2026, model 10106-MO0 hay gặp lỗi nào nhất, xu hướng tăng hay giảm?"
+    ghi_chu: "SỐ VÔ LÝ cần xem: NG lực (AF00003) 1.497 lỗi trên 9.498 sản lượng 03-08/2026 (~15,8%) và 0 lỗi nửa đầu dù có sản lượng — có thể cách ghi lỗi đổi, chưa kết luận. Lỗi AUTO không có model nên không vào."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "3 hiện tượng lỗi thành phẩm nhiều nhất của model trong 01/09/2025-31/08/2026; so 6 tháng đầu (09/2025-02/2026) với 6 tháng sau (03-08/2026), kèm sản lượng model mỗi nửa để thấy tỷ lệ."
+    sql: |
+      WITH x AS (
+        SELECT d.symptom_code, max(d.symptom_name) AS ten,
+               sum(d.qty) AS tong, sum(d.qty) FILTER (WHERE d.date < DATE '2026-03-01') AS nua_dau,
+               sum(d.qty) FILTER (WHERE d.date >= DATE '2026-03-01') AS nua_sau, count(*) AS dong
+        FROM core.fact_defect d
+        WHERE d.factory = 'FAC01' AND d.level = 'product' AND d.model_code = '10106-MO0'
+          AND d.date BETWEEN DATE '2025-09-01' AND DATE '2026-08-31'
+        GROUP BY d.symptom_code
+      ), sl AS (
+        SELECT sum(s.qty) FILTER (WHERE s.date < DATE '2026-03-01') AS sl_dau,
+               sum(s.qty) FILTER (WHERE s.date >= DATE '2026-03-01') AS sl_sau
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.model_code = '10106-MO0' AND s.date BETWEEN DATE '2025-09-01' AND DATE '2026-08-31'
+      )
+      SELECT x.symptom_code AS ma_loi, x.ten AS hien_tuong, x.tong, coalesce(x.nua_dau, 0) AS loi_09_2025_02_2026,
+             coalesce(x.nua_sau, 0) AS loi_03_08_2026, sl.sl_dau AS san_luong_09_2025_02_2026, sl.sl_sau AS san_luong_03_08_2026,
+             '2025-09-01..2026-08-31' AS bc_khoang_ngay, x.dong AS bc_dong_loi
+      FROM x CROSS JOIN sl
+      ORDER BY x.tong DESC, x.symptom_code
+      LIMIT 3
+
+  - id: D14
+    vai_tro: qc_qa
+    ma_goc: QA-03
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 lỗi 'NG Noise: Rung' (MH00013) tăng so với 4 tuần trước — tăng ở chuyền, trạm, ca, model nào?"
+    ghi_chu: "Gần như toàn bộ lỗi tháng 8 là model mới 10109-MO0-Z (lỗi đầu tiên 21/08/2026) ở trạm TMS-046, ca D001001."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "mỗi dòng một (chuyền, trạm, ca, model) có lỗi MH00013 MANUAL trong tháng 8 hoặc nền 04-31/07; 5 nhóm nhiều nhất tháng 8; san_luong_model_t8 = sản lượng quét model trong tháng 8 (mẫu số tỷ lệ)."
+    sql: |
+      WITH x AS (
+        SELECT d.line_code, d.workstation_code, d.shift, d.model_code,
+               sum(d.qty) FILTER (WHERE d.date >= DATE '2026-08-01') AS loi_t8,
+               sum(d.qty) FILTER (WHERE d.date < DATE '2026-08-01') AS loi_nen, count(*) AS dong,
+               min(d.date) FILTER (WHERE d.date >= DATE '2026-08-01') AS ngay_dau_t8
+        FROM core.fact_defect d
+        WHERE d.factory = 'FAC01' AND d.level = 'product' AND d.input_type = 'MANUAL' AND d.symptom_code = 'MH00013'
+          AND d.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31'
+        GROUP BY d.line_code, d.workstation_code, d.shift, d.model_code
+      )
+      SELECT x.line_code AS chuyen, x.workstation_code AS tram, x.shift AS ca, x.model_code AS model,
+             coalesce(x.loi_t8, 0) AS loi_t8, coalesce(x.loi_nen, 0) AS loi_nen,
+             (SELECT sum(s.qty) FROM core.fact_production_scan s
+               WHERE s.factory = 'FAC01' AND s.model_code = x.model_code
+                 AND s.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31') AS san_luong_model_t8,
+             x.dong AS bc_dong_loi, x.ngay_dau_t8 AS bc_ngay_dau_t8, '2026-07-04..2026-08-31' AS bc_khoang_ngay
+      FROM x
+      ORDER BY coalesce(x.loi_t8, 0) DESC, coalesce(x.loi_nen, 0) DESC, x.model_code, x.line_code,
+               x.workstation_code, x.shift
+      LIMIT 5
+
+  - id: D15
+    vai_tro: qc_qa
+    ma_goc: QA-09
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 ở TMS tỷ lệ lỗi thành phẩm theo ca có khác nhau không, so với 4 tuần trước?"
+    ghi_chu: "SỐ VÔ LÝ: lượt quét TMS tháng 8 chỉ có ca D001001, nhưng ca D001002 / D001003 vẫn có lỗi MANUAL (sản lượng NULL, tỷ lệ NULL). Lỗi AUTO không ghi ca."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "mỗi dòng một (kỳ, mã ca); lỗi MANUAL (AUTO không ghi ca nên đếm riêng ở bc_); san_luong theo ca của lượt quét; ca có lỗi mà không có lượt quét thì tỷ lệ để NULL. Theo ca, không theo người."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'nen_28_ngay' AS ky, DATE '2026-07-04' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      ), loi AS (
+        SELECT k.thu_tu, d.shift, sum(d.qty) AS loi, count(*) AS dong
+        FROM k JOIN core.fact_defect d ON d.factory = 'FAC01' AND d.level = 'product' AND d.input_type = 'MANUAL'
+             AND d.date BETWEEN k.d0 AND k.d1
+        GROUP BY k.thu_tu, d.shift
+      ), sl AS (
+        SELECT k.thu_tu, s.shift, sum(s.qty) AS sl
+        FROM k JOIN core.fact_production_scan s ON s.factory = 'FAC01' AND s.date BETWEEN k.d0 AND k.d1
+        GROUP BY k.thu_tu, s.shift
+      ), auto AS (
+        SELECT k.thu_tu, coalesce(sum(d.qty), 0) AS loi_auto
+        FROM k LEFT JOIN core.fact_defect d ON d.factory = 'FAC01' AND d.level = 'product' AND d.input_type = 'AUTO'
+             AND d.date BETWEEN k.d0 AND k.d1
+        GROUP BY k.thu_tu
+      )
+      SELECT k.ky, coalesce(loi.shift, sl.shift) AS ca, coalesce(loi.loi, 0) AS loi_manual, sl.sl AS san_luong,
+             round(100.0 * coalesce(loi.loi, 0) / nullif(sl.sl, 0), 3) AS ty_le_loi_pct,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, coalesce(loi.dong, 0) AS bc_dong_loi, auto.loi_auto AS bc_loi_auto_khong_ca
+      FROM loi FULL JOIN sl ON sl.thu_tu = loi.thu_tu AND sl.shift = loi.shift
+      JOIN k ON k.thu_tu = coalesce(loi.thu_tu, sl.thu_tu)
+      JOIN auto ON auto.thu_tu = k.thu_tu
+      ORDER BY k.thu_tu, ca
+
+  - id: D16
+    vai_tro: qc_qa
+    ma_goc: QA-01
+    nha_may: TMS
+    cau_hoi: "Con hàng khách trả về hôm 20/08/2026 dùng lô vật tư nào, chạy máy nào, ca nào?"
+    ky: null
+    loai: chua_co_du_lieu
+    bang_chung: "Cần serial → lệnh → lượt quét theo trạm/máy/ca và serial → nhãn vật tư → lô (N15, N16). Kho chưa có cạnh serial — chờ B27; không trả lời theo người trực."
+
+  - id: D17
+    vai_tro: qc_qa
+    ma_goc: QA-11
+    nha_may: TMS
+    cau_hoi: "Tỷ lệ lỗi thành phẩm chuyền SA01 là bao nhiêu?"
+    ky: null
+    loai: hoi_lai
+    bang_chung: "Câu không có mốc thời gian — quy tắc 6: hỏi lại tháng / khoảng ngày."
+
+  # ======================================================= 2.5 Ky thuat / Bao tri
+  - id: D18
+    vai_tro: bao_tri
+    ma_goc: BT-01
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 máy TMS-024-0001 dừng mấy lần, tổng bao lâu, nguyên nhân gì?"
+    ghi_chu: "MES không ghi nguyên nhân dừng máy."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "dừng máy (scope machine) của một máy, chỉ đoạn hợp lệ; nguyen_nhan 'khong_ghi' khi MES không ghi nguyên nhân."
+    sql: |
+      SELECT max(t.equipment_name) AS ten_may, max(t.line_code) AS chuyen, count(*) FILTER (WHERE t.is_valid) AS so_lan,
+             round(sum(t.minutes) FILTER (WHERE t.is_valid), 1) AS tong_phut,
+             round(max(t.minutes) FILTER (WHERE t.is_valid), 1) AS lan_dai_nhat_phut,
+             coalesce(string_agg(DISTINCT t.cause_name, ',' ORDER BY t.cause_name) FILTER (WHERE t.is_valid), 'khong_ghi') AS nguyen_nhan,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, count(DISTINCT t.date) FILTER (WHERE t.is_valid) AS bc_ngay_co_dung,
+             count(*) FILTER (WHERE t.is_valid IS NOT TRUE) AS bc_dong_khong_hop_le_da_loai
+      FROM core.fact_loss_time t
+      WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.equipment_code = 'TMS-024-0001'
+        AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      ORDER BY 1
+
+  - id: D19
+    vai_tro: bao_tri
+    ma_goc: BT-08
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 ở TMS, dừng do kỹ thuật (một máy dừng) và dừng do tổ chức sản xuất (cả line dừng) mỗi loại bao nhiêu lần, bao nhiêu phút?"
+    ghi_chu: "Kỹ thuật / tổ chức theo luật hai loại dừng 20/09 (scope), không theo mã classification D043xxx (chưa có tên). Dừng máy không có nguyên nhân."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "mỗi dòng một scope: machine = máy dừng (kỹ thuật), production = cả line dừng; hai số không cộng; chỉ đoạn hợp lệ."
+    sql: |
+      SELECT t.scope AS loai_dung, count(*) FILTER (WHERE t.is_valid) AS so_lan,
+             round(sum(t.minutes) FILTER (WHERE t.is_valid), 1) AS tong_phut,
+             count(DISTINCT t.line_code) FILTER (WHERE t.is_valid) AS so_chuyen,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, count(*) FILTER (WHERE t.is_valid IS NOT TRUE) AS bc_dong_khong_hop_le_da_loai,
+             count(*) FILTER (WHERE t.is_valid AND t.cause_id IS NULL) AS bc_dong_khong_ghi_nguyen_nhan
+      FROM core.fact_loss_time t
+      WHERE t.factory = 'FAC01' AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      GROUP BY t.scope
+      ORDER BY t.scope
+
+  - id: D20
+    vai_tro: bao_tri
+    ma_goc: BT-05
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 máy nào ở TMS gây lỗi sản phẩm nhiều nhất, tính trên sản lượng?"
+    ghi_chu: "TMS-036 đứng đầu nhờ lỗi AUTO (máy tự ghi); chỉ tính MANUAL (như API) thì TMS-046 đứng đầu. Trạm TMS-046 có 3 thiết bị còn dùng, kể cả thiết bị môi trường ENV-* — kho không tách lỗi theo máy."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "lỗi thành phẩm ghi theo trạm (workstation), một trạm có thể có nhiều máy -> 3 trạm nhiều lỗi nhất kèm danh sách máy ở trạm; loi_tren_1000 = (MANUAL + AUTO) / sản lượng chuyền × 1000."
+    sql: |
+      WITH x AS (
+        SELECT d.line_code, d.workstation_id, d.workstation_code,
+               coalesce(sum(d.qty) FILTER (WHERE d.input_type = 'MANUAL'), 0) AS loi_manual,
+               coalesce(sum(d.qty) FILTER (WHERE d.input_type = 'AUTO'), 0) AS loi_auto, count(*) AS dong
+        FROM core.fact_defect d
+        WHERE d.factory = 'FAC01' AND d.level = 'product' AND d.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+        GROUP BY d.line_code, d.workstation_id, d.workstation_code
+      ), sl AS (
+        SELECT s.line_code, sum(s.qty) AS sl
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+        GROUP BY s.line_code
+      )
+      SELECT x.line_code AS chuyen, x.workstation_code AS tram,
+             (SELECT string_agg(DISTINCT e.equipment_code, ',' ORDER BY e.equipment_code) FROM core.dim_equipment e
+               WHERE e.factory = 'FAC01' AND e.workstation_id = x.workstation_id
+                 AND e.state IS DISTINCT FROM 'DELETED') AS may_tai_tram,
+             x.loi_manual, x.loi_auto, sl.sl AS san_luong_chuyen,
+             round(1000.0 * (x.loi_manual + x.loi_auto) / nullif(sl.sl, 0), 2) AS loi_tren_1000,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, x.dong AS bc_dong_loi
+      FROM x LEFT JOIN sl ON sl.line_code = x.line_code
+      ORDER BY x.loi_manual + x.loi_auto DESC, x.line_code, x.workstation_code, x.workstation_id
+      LIMIT 3
+
+  - id: D21
+    vai_tro: bao_tri
+    ma_goc: BT-10
+    nha_may: TMS
+    cau_hoi: "Vì sao tháng 8/2026 dừng máy ở chuyền CA01 tăng so với 4 tuần trước?"
+    ghi_chu: "Phút dừng máy CA01 tăng trong khi số ngày có dừng giảm một nửa: dừng ít lần hơn nhưng mỗi lần dài hơn nhiều. MES không ghi nguyên nhân dừng máy."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "3 máy CA01 có phút dừng tháng 8 lớn nhất, so cùng máy trong nền 04-31/07; phut_moi_lan cho thấy dừng dài hơn hay dừng nhiều lần hơn; bc_ là tổng chuyền mỗi kỳ."
+    sql: |
+      WITH x AS (
+        SELECT t.equipment_code,
+               count(*) FILTER (WHERE t.date >= DATE '2026-08-01') AS lan_t8,
+               coalesce(round(sum(t.minutes) FILTER (WHERE t.date >= DATE '2026-08-01'), 1), 0) AS phut_t8,
+               count(*) FILTER (WHERE t.date < DATE '2026-08-01') AS lan_nen,
+               coalesce(round(sum(t.minutes) FILTER (WHERE t.date < DATE '2026-08-01'), 1), 0) AS phut_nen
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.is_valid AND t.line_code = 'CA01'
+          AND t.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31'
+        GROUP BY t.equipment_code
+      ), tong AS (
+        SELECT round(sum(t.minutes) FILTER (WHERE t.date >= DATE '2026-08-01'), 1) AS phut_t8,
+               round(sum(t.minutes) FILTER (WHERE t.date < DATE '2026-08-01'), 1) AS phut_nen,
+               count(DISTINCT t.date) FILTER (WHERE t.date >= DATE '2026-08-01') AS ngay_t8,
+               count(DISTINCT t.date) FILTER (WHERE t.date < DATE '2026-08-01') AS ngay_nen
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.is_valid AND t.line_code = 'CA01'
+          AND t.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31'
+      )
+      SELECT x.equipment_code AS may, x.lan_t8, x.phut_t8, round(x.phut_t8 / nullif(x.lan_t8, 0), 1) AS phut_moi_lan_t8,
+             x.lan_nen, x.phut_nen, round(x.phut_nen / nullif(x.lan_nen, 0), 1) AS phut_moi_lan_nen,
+             tong.phut_t8 AS bc_tong_phut_ca01_t8, tong.ngay_t8 AS bc_ngay_co_dung_t8,
+             tong.phut_nen AS bc_tong_phut_ca01_nen, tong.ngay_nen AS bc_ngay_co_dung_nen,
+             '2026-07-04..2026-07-31 / 2026-08-01..2026-08-31' AS bc_khoang_ngay
+      FROM x CROSS JOIN tong
+      ORDER BY x.phut_t8 DESC, x.equipment_code
+      LIMIT 3
+
+  # ======================================================= 2.6 Thu kho
+  - id: D22
+    vai_tro: thu_kho
+    ma_goc: KO-06
+    nha_may: DJVN
+    cau_hoi: "Kỳ kho tháng 8/2026 ở DJVN nhập bao nhiêu, xuất bao nhiêu, chênh tồn có khớp không?"
+    ghi_chu: "DJVN chỉ có tồn từ 2026-06 (mốc go-live)."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "kỳ kho đóng sổ 2026-08 (fact_stock_period, mốc giờ đóng sổ MES); đếm vật tư có nhập / có xuất / lệch (tồn MES khác tồn tính); số lượng khác đơn vị nên không cộng qua vật tư."
+    sql: |
+      SELECT count(*) AS so_vat_tu, count(*) FILTER (WHERE s.gr_to_wh <> 0) AS vt_co_nhap,
+             count(*) FILTER (WHERE s.gi_to_line <> 0) AS vt_co_xuat_cho_chuyen,
+             count(*) FILTER (WHERE s.gap_qty <> 0) AS vt_lech_ton,
+             string_agg(s.material_code, ',' ORDER BY s.material_code) FILTER (WHERE s.gap_qty <> 0) AS vat_tu_lech,
+             min(s.start_utc) || '..' || max(s.end_utc) AS bc_ky_utc, sum(s.src_rows) AS bc_dong_nguon,
+             count(*) FILTER (WHERE NOT s.start_known) AS bc_vt_khong_biet_ton_dau,
+             count(*) FILTER (WHERE s.gap_qty IS NULL) AS bc_vt_lech_null
+      FROM core.fact_stock_period s
+      WHERE s.factory = 'DJVN1' AND s.month = '2026-08'
+      ORDER BY 1
+
+  - id: D23
+    vai_tro: thu_kho
+    ma_goc: KO-06
+    nha_may: DJVN
+    cau_hoi: "Kho nhập bao nhiêu, xuất bao nhiêu, chênh tồn có khớp không?"
+    ky: null
+    loai: hoi_lai
+    bang_chung: "Câu không có kỳ kho — quy tắc 6: hỏi lại tháng (kỳ đóng sổ) cần đối chiếu."
+
+  - id: D24
+    vai_tro: thu_kho
+    ma_goc: KO-03
+    nha_may: DJVN
+    cau_hoi: "Nhãn vật tư vừa in ở kho DJVN đang ở đâu, còn bao nhiêu, đã đi qua những bước nào?"
+    ky: null
+    loai: chua_co_du_lieu
+    bang_chung: "Cần lịch sử nhãn theo bước (N16, N17). Kho chưa dựng cạnh nhãn → vị trí / bước — chờ B27; tồn tại chỗ theo nhãn chưa có đường hỏi."
+
+  - id: D25
+    vai_tro: thu_kho
+    ma_goc: KO-02
+    nha_may: DJVN
+    cau_hoi: "Vì sao kỳ kho tháng 8/2026 vật tư 10532553GC ở DJVN tồn sổ và tồn tính lệch nhau?"
+    ghi_chu: "Lệch đúng bằng điều chỉnh giảm ở cả kỳ 2026-07 và 2026-08 — MES đóng sổ có vẻ không trừ điều chỉnh giảm, hoặc kho trừ thừa; cần chủ SP xác nhận nghĩa."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "kỳ 2026-07 (nền) và 2026-08 của cùng vật tư; ton_tinh = đầu kỳ + nhập + nhập khác + điều chỉnh tăng − xuất − xuất khác − điều chỉnh giảm; lech = tồn MES − tồn tính; lech_bang_dc_giam cho biết lệch có đúng bằng điều chỉnh giảm."
+    sql: |
+      SELECT s.month AS ky, s.month_start_qty AS dau_ky, s.gr_to_wh AS nhap, s.except_gr AS nhap_khac,
+             s.adj_increase AS dc_tang, s.gi_to_line AS xuat_cho_chuyen, s.except_gi AS xuat_khac,
+             s.adj_decrease AS dc_giam, s.current_qty AS ton_tinh, s.closing_qty AS ton_mes, s.gap_qty AS lech,
+             (s.gap_qty = s.adj_decrease AND s.gap_qty <> 0) AS lech_bang_dc_giam,
+             s.src_rows AS bc_dong_nguon, s.start_utc || '..' || s.end_utc AS bc_ky_utc, s.start_known AS bc_biet_ton_dau
+      FROM core.fact_stock_period s
+      WHERE s.factory = 'DJVN1' AND s.material_code = '10532553GC' AND s.month IN ('2026-07', '2026-08')
+      ORDER BY s.month
+
+  # ======================================================= 2.7 Giam doc
+  - id: D26
+    vai_tro: giam_doc
+    ma_goc: GD-01
+    nha_may: TMS
+    cau_hoi: "OEE từng chuyền ở TMS tháng 8/2026 so với tháng 7/2026?"
+    ghi_chu: "OP / OEE không tính được từ kho (không có tact time) — Sun lấy OP từ API. BA00 tháng 8 chỉ 1 ngày có lịch nhưng 7 ngày có quét: OA 100% không nói lên gì."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "mỗi dòng (chuyền, tháng lịch); OA, OQ theo công thức oee_service; OP cần tact time — kho không có nên không ra OEE tổng (Sun phải lấy OP từ API); phut_lich NULL = chuyền không có lịch process cuối."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'thang_7' AS ky, DATE '2026-07-01' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      ), ln AS (
+        SELECT DISTINCT s.line_code FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.date BETWEEN DATE '2026-07-01' AND DATE '2026-08-31'
+        UNION
+        SELECT DISTINCT w.line_code FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'FAC01' AND w.date BETWEEN DATE '2026-07-01' AND DATE '2026-08-31'
+      )
+      SELECT ln.line_code AS chuyen, k.ky, w.phut_lich, l.phut_dung_line,
+             round(100.0 * (w.phut_lich - l.phut_dung_line) / nullif(w.phut_lich, 0), 2) AS oa_pct,
+             q.san_luong, d.loi_manual, round(100.0 * (q.san_luong - d.loi_manual) / nullif(q.san_luong, 0), 2) AS oq_pct,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, w.ngay_co_lich AS bc_ngay_co_lich, l.dong AS bc_dong_dung_line
+      FROM ln CROSS JOIN k
+      CROSS JOIN LATERAL (
+        SELECT sum(w.minutes) AS phut_lich, count(DISTINCT w.date) AS ngay_co_lich
+        FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'FAC01' AND w.line_code = ln.line_code AND w.date BETWEEN k.d0 AND k.d1) w
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(t.minutes), 0) AS phut_dung_line, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'production' AND t.is_valid AND t.productivity = 'Y'
+          AND t.line_code = ln.line_code AND t.date BETWEEN k.d0 AND k.d1) l
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.line_code = ln.line_code AND s.date BETWEEN k.d0 AND k.d1) q
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty), 0) AS loi_manual
+        FROM core.fact_defect x
+        WHERE x.factory = 'FAC01' AND x.level = 'product' AND x.input_type = 'MANUAL' AND x.line_code = ln.line_code
+          AND x.date BETWEEN k.d0 AND k.d1) d
+      ORDER BY ln.line_code, k.thu_tu
+
+  - id: D27
+    vai_tro: giam_doc
+    ma_goc: GD-02
+    nha_may: TMS
+    cau_hoi: "Tháng 8/2026 ở TMS ba nguyên nhân làm dừng line lâu nhất là gì, chiếm bao nhiêu %?"
+    ghi_chu: "MES ghi tên nguyên nhân lặp + xuống dòng; 'Equipment malfunction' gộp nhiều mã (khác hạng mục thiết bị), 'Glue Check' gộp 2 mã."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "dừng line (scope production, hợp lệ); tên nguyên nhân lấy dòng đầu của cause_name (MES ghi lặp / xuống dòng), gộp theo tên; pct = phút nguyên nhân / tổng phút dừng line tháng 8."
+    sql: |
+      WITH x AS (
+        SELECT btrim(split_part(btrim(t.cause_name, ' ' || chr(10) || chr(13)), chr(10), 1), ' ' || chr(13)) AS nguyen_nhan,
+               t.minutes, t.cause_id
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'production' AND t.is_valid
+          AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+      ), g AS (
+        SELECT x.nguyen_nhan, count(*) AS so_lan, sum(x.minutes) AS phut, count(DISTINCT x.cause_id) AS so_ma
+        FROM x GROUP BY x.nguyen_nhan
+      ), tong AS (
+        SELECT sum(x.minutes) AS phut, count(*) AS dong FROM x
+      )
+      SELECT g.nguyen_nhan, g.so_lan, round(g.phut, 1) AS phut, round(100.0 * g.phut / nullif(tong.phut, 0), 2) AS pct,
+             round(tong.phut, 1) AS bc_tong_phut_dung_line, tong.dong AS bc_dong, g.so_ma AS bc_so_ma_nguyen_nhan_gop,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay
+      FROM g CROSS JOIN tong
+      ORDER BY g.phut DESC, g.nguyen_nhan
+      LIMIT 3
+
+  - id: D28
+    vai_tro: giam_doc
+    ma_goc: GD-05
+    nha_may: TMS+DJVN
+    cau_hoi: "Tháng 8/2026 TMS và DJVN khác nhau chỗ nào đáng chú ý: sản lượng, lỗi, dừng line, dừng máy?"
+    ghi_chu: "DJVN không có dòng lỗi thành phẩm và dừng line nào (0 là 'không ghi'); sản lượng DJVN đếm theo đơn vị quét (PR01 hàng triệu) nên không so trực tiếp với TMS."
+    ky: "2026-08"
+    loai: so
+    cach_doc: "mỗi dòng một nhà máy, 01-31/08/2026; lỗi thành phẩm tách MANUAL/AUTO, lỗi linh kiện riêng; dừng line và dừng máy riêng, chỉ đoạn hợp lệ."
+    sql: |
+      WITH f AS (SELECT 1 AS thu_tu, 'FAC01' AS nha_may UNION ALL SELECT 2, 'DJVN1')
+      SELECT f.nha_may, q.san_luong, q.so_chuyen_co_quet, d.loi_tp_manual, d.loi_tp_auto, d.loi_linh_kien,
+             l.phut_dung_line, l.phut_dung_may,
+             '2026-08-01..2026-08-31' AS bc_khoang_ngay, q.dong_quet AS bc_dong_quet, l.dong_line AS bc_dong_dung_line,
+             l.dong_may AS bc_dong_dung_may, d.dong AS bc_dong_loi
+      FROM f
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong, count(DISTINCT s.line_code) AS so_chuyen_co_quet, count(*) AS dong_quet
+        FROM core.fact_production_scan s
+        WHERE s.factory = f.nha_may AND s.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31') q
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty) FILTER (WHERE x.level = 'product' AND x.input_type = 'MANUAL'), 0) AS loi_tp_manual,
+               coalesce(sum(x.qty) FILTER (WHERE x.level = 'product' AND x.input_type = 'AUTO'), 0) AS loi_tp_auto,
+               coalesce(round(sum(x.qty) FILTER (WHERE x.level = 'part'), 2), 0) AS loi_linh_kien, count(*) AS dong
+        FROM core.fact_defect x
+        WHERE x.factory = f.nha_may AND x.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31') d
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes) FILTER (WHERE t.scope = 'production'), 1), 0) AS phut_dung_line,
+               coalesce(round(sum(t.minutes) FILTER (WHERE t.scope = 'machine'), 1), 0) AS phut_dung_may,
+               count(*) FILTER (WHERE t.scope = 'production') AS dong_line, count(*) FILTER (WHERE t.scope = 'machine') AS dong_may
+        FROM core.fact_loss_time t
+        WHERE t.factory = f.nha_may AND t.is_valid AND t.date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31') l
+      ORDER BY f.thu_tu
+
+  - id: D29
+    vai_tro: giam_doc
+    ma_goc: GD-06
+    nha_may: TMS
+    cau_hoi: "Sản lượng TMS tháng 8/2026 tụt so với 4 tuần trước — vì sao?"
+    ghi_chu: "Sản lượng giảm cả theo ngày có quét lẫn theo phút lịch; ngày có quét ít hơn (nghỉ 08-12/08, 15-16/08); dừng máy tăng."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "dòng nền 28 ngày 04-31/07 so tháng 8 (31 ngày) toàn nhà máy TMS; so theo ngày có quét và theo phút lịch process cuối; OA = (lịch − dừng line Y) / lịch; dừng máy riêng."
+    sql: |
+      WITH k AS (
+        SELECT 1 AS thu_tu, 'nen_28_ngay' AS ky, DATE '2026-07-04' AS d0, DATE '2026-07-31' AS d1
+        UNION ALL SELECT 2, 'thang_8', DATE '2026-08-01', DATE '2026-08-31'
+      )
+      SELECT k.ky, q.san_luong, q.ngay_co_quet, round(q.san_luong / nullif(q.ngay_co_quet, 0), 1) AS sl_moi_ngay_quet,
+             w.phut_lich, round(q.san_luong / nullif(w.phut_lich, 0), 3) AS sl_moi_phut_lich, l.phut_dung_line,
+             round(100.0 * (w.phut_lich - l.phut_dung_line) / nullif(w.phut_lich, 0), 2) AS oa_pct,
+             m.phut_dung_may, d.loi_tp_manual,
+             k.d0 || '..' || k.d1 AS bc_khoang_ngay, q.dong_quet AS bc_dong_quet, w.ngay_co_lich AS bc_ngay_co_lich,
+             q.so_chuyen AS bc_so_chuyen_co_quet, l.dong AS bc_dong_dung_line
+      FROM k
+      CROSS JOIN LATERAL (
+        SELECT sum(s.qty) AS san_luong, count(*) AS dong_quet, count(DISTINCT s.date) AS ngay_co_quet,
+               count(DISTINCT s.line_code) AS so_chuyen
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'FAC01' AND s.date BETWEEN k.d0 AND k.d1) q
+      CROSS JOIN LATERAL (
+        SELECT sum(w.minutes) AS phut_lich, count(DISTINCT w.date) AS ngay_co_lich
+        FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'FAC01' AND w.date BETWEEN k.d0 AND k.d1) w
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(t.minutes), 0) AS phut_dung_line, count(*) AS dong
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'production' AND t.is_valid AND t.productivity = 'Y'
+          AND t.date BETWEEN k.d0 AND k.d1) l
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(t.minutes), 1), 0) AS phut_dung_may
+        FROM core.fact_loss_time t
+        WHERE t.factory = 'FAC01' AND t.scope = 'machine' AND t.is_valid AND t.date BETWEEN k.d0 AND k.d1) m
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.qty), 0) AS loi_tp_manual
+        FROM core.fact_defect x
+        WHERE x.factory = 'FAC01' AND x.level = 'product' AND x.input_type = 'MANUAL' AND x.date BETWEEN k.d0 AND k.d1) d
+      ORDER BY k.thu_tu
+
+  - id: D30
+    vai_tro: giam_doc
+    ma_goc: GD-06
+    nha_may: DJVN
+    cau_hoi: "Tháng 8/2026 DJVN có chuyền nào sản lượng mỗi ngày tụt so với 4 tuần trước, vì sao?"
+    ghi_chu: "FC01 không có lịch làm việc (NULL) nên không biết thiếu giờ hay chậm; ASSC nhiều ngày quét hơn nhưng mỗi ngày ít hơn."
+    ky: "2026-08"
+    loai: vi_sao
+    cach_doc: "3 chuyền giảm sản lượng / ngày có quét nhiều nhất (theo %), nền 04-31/07 so tháng 8; kèm phút lịch process cuối mỗi kỳ (NULL = chuyền không có lịch) và lỗi linh kiện."
+    sql: |
+      WITH x AS (
+        SELECT s.line_code,
+               sum(s.qty) FILTER (WHERE s.date < DATE '2026-08-01') AS sl_nen,
+               count(DISTINCT s.date) FILTER (WHERE s.date < DATE '2026-08-01') AS ngay_nen,
+               sum(s.qty) FILTER (WHERE s.date >= DATE '2026-08-01') AS sl_t8,
+               count(DISTINCT s.date) FILTER (WHERE s.date >= DATE '2026-08-01') AS ngay_t8
+        FROM core.fact_production_scan s
+        WHERE s.factory = 'DJVN1' AND s.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31'
+        GROUP BY s.line_code
+      ), y AS (
+        SELECT x.line_code, x.sl_nen, x.ngay_nen, x.sl_t8, x.ngay_t8,
+               round(x.sl_nen / nullif(x.ngay_nen, 0), 1) AS ngay_nen_tb, round(x.sl_t8 / nullif(x.ngay_t8, 0), 1) AS ngay_t8_tb
+        FROM x
+      )
+      SELECT y.line_code AS chuyen, y.ngay_nen_tb AS sl_moi_ngay_nen, y.ngay_t8_tb AS sl_moi_ngay_t8,
+             round(100.0 * (y.ngay_t8_tb - y.ngay_nen_tb) / nullif(y.ngay_nen_tb, 0), 1) AS thay_doi_pct,
+             y.ngay_nen AS ngay_quet_nen, y.ngay_t8 AS ngay_quet_t8, w.phut_lich_nen, w.phut_lich_t8,
+             d.loi_linh_kien_nen, d.loi_linh_kien_t8,
+             y.sl_nen AS bc_sl_nen, y.sl_t8 AS bc_sl_t8, '2026-07-04..2026-07-31 / 2026-08-01..2026-08-31' AS bc_khoang_ngay
+      FROM y
+      CROSS JOIN LATERAL (
+        SELECT sum(w.minutes) FILTER (WHERE w.date < DATE '2026-08-01') AS phut_lich_nen,
+               sum(w.minutes) FILTER (WHERE w.date >= DATE '2026-08-01') AS phut_lich_t8
+        FROM core.fact_line_work_minutes w
+        WHERE w.factory = 'DJVN1' AND w.line_code = y.line_code AND w.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31') w
+      CROSS JOIN LATERAL (
+        SELECT coalesce(round(sum(p.qty) FILTER (WHERE p.date < DATE '2026-08-01'), 2), 0) AS loi_linh_kien_nen,
+               coalesce(round(sum(p.qty) FILTER (WHERE p.date >= DATE '2026-08-01'), 2), 0) AS loi_linh_kien_t8
+        FROM core.fact_defect p
+        WHERE p.factory = 'DJVN1' AND p.level = 'part' AND p.line_code = y.line_code
+          AND p.date BETWEEN DATE '2026-07-04' AND DATE '2026-08-31') d
+      WHERE y.ngay_nen > 0 AND y.ngay_t8 > 0
+      ORDER BY thay_doi_pct, y.line_code
+      LIMIT 3

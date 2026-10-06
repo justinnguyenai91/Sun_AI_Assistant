@@ -76,6 +76,8 @@ UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
+    ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
+     ["tests/test_b11c_lop_d.py"], ""),
     ("Block source chuẩn: nguồn kho/API, giờ VN, phạm vi, cách tính, độ phủ (B54a1)",
      ["tests/test_source_block_b54a1.py"], ""),
     ("Block source chuẩn — tester độc lập: POST /analyze thật qua TestClient, song song, đột biến (B54a1)",
