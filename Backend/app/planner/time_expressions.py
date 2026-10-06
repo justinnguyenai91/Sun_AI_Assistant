@@ -27,7 +27,7 @@ _CONFIG = Path(__file__).resolve().parents[1] / "config" / "time_expressions.yam
 _TZ = timezone(timedelta(hours=7))
 _LANGS = ("vi", "en", "ko")
 
-_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": []}
+_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}}
 
 _MONTH_NAMES = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4,
@@ -62,11 +62,14 @@ def _load() -> Dict[str, Any]:
     if _CACHE["stamp"] == stamp:
         return _CACHE
     doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+    macros = {str(k): str(v) for k, v in (doc.get("macros") or {}).items()}
     entries = []
     for e in doc.get("expressions") or []:
         pats = []
         for lang in _LANGS:
             for p in ((e.get("patterns") or {}).get(lang) or []):
+                for k, v in macros.items():
+                    p = p.replace("@%s@" % k, v)
                 try:
                     pats.append((lang, re.compile(p, re.IGNORECASE)))
                 except re.error as ex:
@@ -80,7 +83,17 @@ def _load() -> Dict[str, Any]:
                 hints.append(re.compile(p, re.IGNORECASE))
             except re.error:
                 pass
-    _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints)
+    guard = {}
+    for k, p in (doc.get("range_guard") or {}).items():
+        p = str(p)
+        for mk, mv in macros.items():
+            p = p.replace("@%s@" % mk, mv)
+        try:
+            guard[str(k)] = re.compile(p, re.IGNORECASE)
+        except re.error as ex:
+            logger.error("[ThoiGian] regex sai o range_guard %s: %s", k, ex)
+    _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints,
+                  guard=guard)
     return _CACHE
 
 
@@ -205,25 +218,42 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         m2 = _MONTH_NAMES.get(str(g.get("mn2") or "").lower()) or int(g.get("m2") or 0)
         if not (1 <= m1 <= 12 and 1 <= m2 <= 12):
             return None
-        shared = _year4(g.get("y"))
-        y2 = _year4(g.get("y2")) or shared or _year4(g.get("y1"))
-        y1 = _year4(g.get("y1")) or shared or y2
-        explicit = bool(y1 or y2)
-        if params.get("abbr") and not explicit:
+        y1 = _year4(g.get("y1"))
+        # Nam ghi o cuoi cum ("thang 11 den thang 2 nam 2026") thuoc ve thang CUOI:
+        # gan cho ca hai thi khoang vat nam bi dao nguoc.
+        y2 = (_year4(g.get("y2")) or _year4(g.get("y"))
+              or (today.year if g.get("ynay") else None)
+              or (today.year - 1 if g.get("ytruoc") else None))
+        if params.get("abbr") and not (y1 or y2):
             # "T2-T6" trong xuong la thu 2 den thu 6: chi nhan la thang khi co dau
             # hieu thang (T1/T8..T12 khong phai thu, "T02" khong ai viet cho thu).
             ends = (str(g.get("m1") or ""), str(g.get("m2") or ""))
             if not any(s.startswith("0") or int(s) == 1 or int(s) >= 8 for s in ends):
                 return None
-            if m1 > m2 and 12 - m1 + m2 + 1 > 6:  # "T12 va T1" vat nam ok; "T9-T7" thi khong
+        if y1 and y2:
+            # Ca hai dau da ro nam: viet nguoc ("T9/2026-T7/2026") chi la doi cho hai
+            # THANG. Hoan theo (nam, thang) roi tinh lai bien; hoan NGAY da tinh se ra
+            # 31/07-01/09 (B53b2 tester3).
+            d1, d2 = sorted(((y1, m1), (y2, m2)))
+            return _month_range(*d1)[0], _month_range(*d2)[1]
+        # Tu day con it nhat mot dau phai SUY nam -> dao chieu xa la mo ho (viet nguoc
+        # hay vat nam 11 thang?): hoi lai, ap cho MOI cach viet (T9-T7, "tu thang 9
+        # den thang 7", "thang 9/2026 den thang 7"). "T12 va T1" (<=6 thang) van vat nam.
+        if m1 > m2 and 12 - m1 + m2 + 1 > 6:
+            return _HOI_LAI
+        if y1 or y2:
+            if m1 == m2:                          # "T8/2025 den T8": mot thang hay 13 thang?
                 return _HOI_LAI
-        y1, y2 = y1 or today.year, y2 or today.year
-        if not explicit and m1 > m2:              # "tu thang 11 den thang 2" -> vat qua nam
-            y1 -= 1
-        a, b = _month_range(y1, m1)[0], _month_range(y2, m2)[1]
-        if not explicit and a > today:
-            a, b = a.replace(year=a.year - 1), _month_range(b.year - 1, m2)[1]
-        return (a, b) if a <= b else (b, a)
+            if y1:
+                y2 = y1 if m1 < m2 else y1 + 1
+            else:
+                y1 = y2 if m1 < m2 else y2 - 1
+            return _month_range(y1, m1)[0], _month_range(y2, m2)[1]
+        y2 = today.year
+        y1 = y2 if m1 <= m2 else y2 - 1           # "tu thang 11 den thang 2" -> vat qua nam
+        if date(y1, m1, 1) > today:               # chua toi -> lan gan nhat da qua
+            y1, y2 = y1 - 1, y2 - 1
+        return _month_range(y1, m1)[0], _month_range(y2, m2)[1]
 
     if rule == "month":
         if g.get("month_name"):
@@ -236,7 +266,7 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             return _month_range(int(g["year"]), m)
         y = today.year + int(params.get("year_offset") or 0)
         a, b = _month_range(y, m)
-        if not params.get("year_offset") and a > today:
+        if params.get("year_offset") is None and a > today:   # "T12 nam nay" khong lui nam
             a, b = _month_range(y - 1, m)
         return a, b
 
@@ -289,6 +319,15 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
 
 
 # ------------------------------------------------------------------ dau vao chinh
+def _la_mot_dau_khoang(guard: dict, t: str, m) -> bool:
+    """Thang vua khop chi la MOT dau cua cau khoang (month_span da truot)?"""
+    sau, truoc = guard.get("sau"), guard.get("truoc")
+    if sau and sau.match(t, m.end()):              # match(pos): neo ngay sau thang vua khop
+        return True
+    # cat ve truoc toi da 80 ky tu: mau neo "$" quet ca chuoi dai se cham (ReDoS)
+    return bool(truoc and truoc.search(t[max(0, m.start() - 80):m.start()]))
+
+
 def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """Moc thoi gian DAU TIEN (theo thu tu uu tien trong YAML), hoac None.
 
@@ -298,11 +337,15 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     if not t:
         return None
     today = today or today_vn()
-    for e in _load()["entries"]:
+    cfg = _load()
+    guard = cfg.get("guard") or {}
+    for e in cfg["entries"]:
         for lang, pat in e["patterns"]:
             m = pat.search(t)
             if not m:
                 continue
+            if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
+                return None                       # cau dang khoang ma khong doc duoc -> hoi lai
             r = _compute(e["rule"], e["params"], m.groupdict(), today)
             if r is _HOI_LAI:
                 return None

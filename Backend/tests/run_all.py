@@ -492,6 +492,16 @@ UNIT = [
      ["tests/test_b53b2_tester.py"], ""),
     ("Chỉ ra top-1 tất định — kiểm thử độc lập vòng 2: cặp T2..T7, T8 T9 T10, cờ bảng cắt N/N+1, xoá lịch sử (B53b2)",
      ["tests/test_b53b2_tester2.py"], ""),
+    ("Mốc thời gian month_span — kiểm thử độc lập vòng 3: nối \"->\", \"tháng X đến tháng Y\" không \"từ\", "
+     "đảo chiều có/không năm, đột biến guard (B53b2)",
+     ["tests/test_b53b2_tester3.py"], ""),
+    # ~2 s, ham thuan time_expressions.find (khong Groq / MES / Redis)
+    ("Khoảng tháng theo nhóm — {T8, tháng 8, 08/2026} × năm × nối chung × thuận/đảo/vắt năm, "
+     "'T1 năm nay', đột biến (B53b2b)",
+     ["tests/test_b53b2b_khoang_thang.py"], ""),
+    ("Khoảng tháng — tester vòng 1 độc lập: bug abbr thiếu \"năm\"/\"-\" cho năm đầu (roi về "
+     "month_year đơn, mất \"đến ...\"), ranh 31/12-01/01, âm (B53b2b)",
+     ["tests/test_b53b2b_tester.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
