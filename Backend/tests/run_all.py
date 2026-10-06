@@ -433,6 +433,9 @@ UNIT = [
     # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
     ("Tên gọi LLM đặt vào params (ROTOR A → RA01), lọc nhà máy, khoá bộ chấm TG06 (B07g)",
      ["tests/test_b07g_ten_goi.py"], ""),
+    # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
+    ("Tên gọi LLM — kiểm thử độc lập: thứ tự nhà máy plan.params, va chạm tên YAML, ten sai LLM giữ nguyên (B07g)",
+     ["tests/test_b07g_tester.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
