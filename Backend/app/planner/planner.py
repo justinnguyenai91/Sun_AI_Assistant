@@ -884,12 +884,16 @@ class Planner:
             for k in KHOA_ANH_EM.get(khoa, (khoa,)):
                 params.pop(k, None)
         if isinstance(tg, dict):
+            # Cung thu tu nha may voi _ten_goi_bo / app.py: nha may nguoi dung go (params) truoc context cua phien.
+            # Khong co nha may -> la_ten_cua_ma xet moi nha may nhu truoc.
+            _ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
+            fac = params.get("factoryCode") or _ctx.get("factoryCode") or _ctx.get("factory")
             for k, v in tg.items():
                 if not v or k in bo:
                     continue
                 # Gia tri co san la TEN cua chinh ma ten goi tim duoc (LLM: model="ROTOR BELL") -> thay bang ma; loc
                 # nguyen ma theo ten ra 0 dong. Gia tri la ma nguoi dung go (khac ten) thi van giu (setdefault).
-                if k in params and la_ten_cua_ma(params[k], k, v):
+                if k in params and la_ten_cua_ma(params[k], k, v, factory=fac):
                     params[k] = v
                 else:
                     params.setdefault(k, v)

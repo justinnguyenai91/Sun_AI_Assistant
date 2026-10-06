@@ -278,18 +278,41 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     return out
 
 
-def la_ten_cua_ma(gia_tri: Any, khoa: str, ma: Any) -> bool:
+# Tu chi loai o DAU gia tri, theo dung loai cua muc: LLM dat line="ROTOR A" trong khi ten goi duyet la "line rotor a"
+# (B07g2) -> so khop sau khi bo tu nay o ca hai phia. Chi bo theo loai cua muc nen "model rotor a" khong thanh line.
+_TU_LOAI_DAU = {loai: re.compile(r"^(?:%s)(?!\w)\s*[:=]?\s*" % p) for p, loai in _TU_LOAI}
+
+
+def _bo_tu_loai(k: str, loai: str) -> str:
+    rx = _TU_LOAI_DAU.get(loai)
+    con = rx.sub("", k, count=1).strip() if rx else k
+    # chi con tu loai ("line") -> giu nguyen, khong de chuoi rong khop nham
+    return con or k
+
+
+def la_ten_cua_ma(gia_tri: Any, khoa: str, ma: Any, factory: Any = None) -> bool:
     """gia_tri (LLM / resolver dat vao params) co phai TEN cua `ma` khong — trung mot ten goi da duyet hoac ten danh
-    muc cua ma do. Lop schema tung dua model="ROTOR BELL" thay vi 10101-R01 -> loc nguyen ma ra 0 dong."""
+    muc cua ma do. Lop schema tung dua model="ROTOR BELL" thay vi 10101-R01 -> loc nguyen ma ra 0 dong.
+
+    factory: chi xet muc cua nha may do (cung mot ma co the la hai thu o TMS va DJVN). None / rong = moi nha may."""
     k = chuan(gia_tri)
     m = str(ma or "").strip().upper()
     if not k or not m or k == chuan(m):
         return False
-    for names in _load().values():
+    fac = api_code(str(factory or ""))
+    for nha_may, names in _load().items():
+        if fac and nha_may != fac:
+            continue
         for ten, muc in names:
             for it in muc:
-                if it["ma"].upper() == m and KHOA_LOC.get(it["loai"]) == khoa \
-                        and (k == ten or k == chuan(it["ten_danh_muc"])):
+                if it["ma"].upper() != m or KHOA_LOC.get(it["loai"]) != khoa:
+                    continue
+                dm = chuan(it["ten_danh_muc"])
+                if k == ten or k == dm:
+                    return True
+                # chi nhan khi phan con lai khop NGUYEN cum ten cua dung ma nay ("rotor ab", "rotor" van la khong)
+                kb, tb = _bo_tu_loai(k, it["loai"]), _bo_tu_loai(ten, it["loai"])
+                if kb == tb or kb == dm:
                     return True
     return False
 
