@@ -380,7 +380,7 @@ send(lastUserInput, { ...context, ten_goi: chosen });
 
 ```json
 { "type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...", "auth": "bearer",
+  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn", "auth": "bearer",
   "label": "Tải bảng (CSV / Excel)" }
 ```
 
@@ -395,6 +395,7 @@ a.click(); URL.revokeObjectURL(a.href);
 ```
 
 - File CSV có BOM UTF-8 → mở thẳng bằng Excel không lỗi tiếng Việt.
+- **Chỉ chủ phiên tải được** (cùng luật với `/history`): `url` đã kèm sẵn `user_id` (lấy từ `context.userId` lúc hỏi) — FE dùng nguyên `url`, không tự ghép. `user_id` khác chủ phiên / phiên không tồn tại → `404`; thiếu `user_id` → `422`; Sun tắt DB → `503`. Hỏi **không gửi `context.userId`** thì Sun **không trả** khối `file` (link sẽ luôn `404`).
 - File là **bảng gần nhất của phiên**: bấm tải ở một tin nhắn cũ sẽ ra bảng mới nhất. Nên chỉ hiện nút tải ở tin mới nhất.
 
 **File trong ô bảng (cột `type: "file"`)** — hiện có ở bảng *biên bản kiểm tra IQC/OQC*:
@@ -422,7 +423,8 @@ a.click(); URL.revokeObjectURL(a.href);
   "fetched_at": "2026-10-05T14:32:10+07:00",
   "scope": { "lineCodes": ["L1", "L2"] },
   "method": [ { "metric": "defect_rate", "formula": "(defect_count / actual_production_qty) * 100", "unit": "percent" } ],
-  "coverage": { "row_count": 115, "complete": false, "pages_read": 5, "total_pages": 12 } }
+  "coverage": { "row_count": 115, "complete": false, "pages_read": 5, "total_pages": 12 },
+  "data_url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn" }
 ```
 
 | Khoá | Ý nghĩa |
@@ -434,6 +436,7 @@ a.click(); URL.revokeObjectURL(a.href);
 | `scope` | Bộ lọc mã đã áp (line / model / công đoạn...), hoặc `null`. |
 | `method` | Danh sách công thức của chỉ số (lấy từ ontology, không do AI sinh), hoặc `null`. |
 | `coverage` | `complete: true` khi đọc đủ; `false` kèm `pages_read` / `total_pages` khi bảng bị cắt. |
+| `data_url` | Link **"Xem dữ liệu"**: bảng CSV vừa trả (cùng URL khối `file`, tải bằng `fetch` + `Authorization` như mục 4.8, chỉ chủ phiên). `null` khi hỏi không kèm `context.userId`. |
 
 Hiển thị một dòng chữ nhỏ, màu nhạt dưới bảng: *"Nguồn: TMS · 01/08/2026 – 05/10/2026 · 115 dòng · kho bản sao 30/09 + MES lúc 14:32 · chưa đủ (5/12 trang)"*. FE cũ bỏ qua các khoá mới vẫn chạy bình thường.
 

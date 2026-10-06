@@ -6,7 +6,7 @@ import httpx
 import unicodedata
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Header, HTTPException,Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from slowapi.middleware import SlowAPIMiddleware
 from fastapi.responses import JSONResponse
 from models.chat import ChatRequest, ChatResponse, Message, Choice
@@ -131,7 +131,13 @@ async def chat(request: Request, body: ChatRequest, authorization: str | None = 
         # result là text, trả về theo OpenAI format
         return {"choices": [{"message": {"content": result}}]}
     except Exception as e:
-        raise HTTPException(502, f"Hybrid LLM error: {str(e)}")
+        # Loi Groq/httpx co the mang khoa API hoac URL kem token -> che truoc khi tra client.
+        from app.adapters import mes_token as _mt
+        try:
+            msg = _mt.scrub_secrets(str(e), _request_secrets(request, authorization, None))
+        except Exception:
+            msg = e.__class__.__name__
+        raise HTTPException(502, f"Hybrid LLM error: {msg}")
 
 
 
@@ -2019,7 +2025,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         return JSONResponse(content=response_content)
     
     except Exception as e:
-        logger.exception("ERROR in /analyze")
+        _log_scrubbed_exception("ERROR in /analyze", e, request, authorization,
+                                locals().get("context") if isinstance(locals().get("context"), dict) else None)
         rid = getattr(request.state, "request_id", None)
         msg = str(e) or e.__class__.__name__
         # If the LLM/model is still loading or returning 503, surface a 503 with small Retry-After
@@ -2072,6 +2079,19 @@ def _request_secrets(request: Request | None, authorization: str | None, body_ct
         cands.append(os.getenv(name))
     cands += [k for k in (os.getenv("GROQ_API_KEYS") or "").split(",")]
     return _mt.secret_values(*cands)
+
+
+def _log_scrubbed_exception(label: str, e: BaseException, request: Request | None, authorization: str | None,
+                            body_ctx: dict | None) -> None:
+    """Ghi loi kem traceback DA CHE bi mat. Thong diep loi httpx mang nguyen URL (?token=..., 172.16.x) va
+    log container doc duoc boi nguoi van hanh -> khong ghi ban tho. Che hong thi chi ghi loai loi."""
+    import traceback as _tb
+    from app.adapters import mes_token as _mt
+    try:
+        txt = "".join(_tb.format_exception(type(e), e, e.__traceback__))
+        logger.error("%s\n%s", label, _mt.scrub_secrets(txt, _request_secrets(request, authorization, body_ctx)))
+    except Exception:
+        logger.error("%s: %s (khong che duoc thong diep, bo qua chi tiet)", label, e.__class__.__name__)
 
 
 def _scrub_response(payload: dict, request: Request | None, authorization: str | None, body_ctx: dict | None) -> dict:
@@ -2133,7 +2153,8 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
     if status < 400:
         try:
-            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id)
+            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
+                                             user_id=body_ctx.get("userId") or body_ctx.get("user_id"))
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
             logger.warning("Khong dung duoc blocks: %s", e)
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
@@ -2171,17 +2192,26 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
 
 @app.get("/export/last-result.csv")
-async def export_last_result(session_id: str, authorization: str | None = Header(None)):
+async def export_last_result(session_id: str, user_id: str = Query(...),
+                             authorization: str | None = Header(None)):
     """Tai bang ket qua gan nhat cua mot phien ve dang CSV (mo duoc bang Excel).
 
     Dung cung API key voi /analyze. Client goi bang fetch kem header Authorization
     roi tao file tai ve — khong dung the <a href> tron vi khong gui duoc header.
+    B54s: bang co the lay bang quyen MES rieng (mesToken) cua nguoi hoi, nen chi chu
+    phien tai duoc — cung luat voi /history (history.owned_conversation).
     """
     import csv as _csv
     import io as _io
     from fastapi.responses import Response as _Resp
+    from app.history import owned_conversation
+    from app.models.database import get_db_session
 
     require_bearer(authorization)
+    async with get_db_session() as db:
+        if db is None:
+            raise HTTPException(503, "Database dang tat.")
+        await owned_conversation(db, session_id, user_id)
     try:
         from app.cache.redis_cache import cache as _rc
         rows = await _rc.get_last_result(session_id) or []

@@ -17,6 +17,7 @@ import json
 import os
 import re
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
 
 RESPONSE_VERSION = 2
 
@@ -510,8 +511,18 @@ def _source_block(resp: Dict[str, Any], decision: Dict[str, Any], filters: Dict[
             "coverage": coverage}
 
 
-def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def export_url_for(session_id: Optional[str], user_id: Optional[str]) -> Optional[str]:
+    """URL tai bang CSV cua phien (B54a2). /export chi tra cho chu phien (cung luat /history), nen thieu
+    user_id thi link chac chan 404 -> khong dua link."""
+    if not session_id or not isinstance(user_id, str) or not user_id.strip():
+        return None
+    return "/export/last-result.csv?" + urlencode({"session_id": session_id, "user_id": user_id})
+
+
+def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
+                 user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     blocks: List[Dict[str, Any]] = []
+    export_url = export_url_for(session_id, user_id)
     decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
     pr = resp.get("planner_result") if isinstance(resp.get("planner_result"), dict) else {}
     rows = [r for r in (pr.get("data") or []) if isinstance(r, dict)]
@@ -594,10 +605,9 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
         # B11b2: hoi sau = nhieu bang khac cot / khac don vi trong mot danh sach dong (cot section). Moi section mot
         # khoi table rieng — gop chung thi bang linh kien (m/kg) xep cung loi san pham (sp).
         blocks.extend(_root_cause_tables(rows, locale))
-        if session_id:
+        if export_url:
             blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-                           "url": f"/export/last-result.csv?session_id={session_id}",
-                           "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+                           "url": export_url, "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
     elif rows:
         blocks.append(_table_block(rows, "t1", locale))
         spec = decision.get("chart_spec")
@@ -615,15 +625,17 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
             if hm:
                 blocks.append(hm)
         # Xuat file: bang co tu 1 dong la tai duoc
-        if session_id:
+        if export_url:
             blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-                           "url": f"/export/last-result.csv?session_id={session_id}",
-                           "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+                           "url": export_url, "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
 
     # 7) Nguon du lieu (minh bach: so lieu lay tu dau, ky nao)
     filters = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
     if rows and (filters.get("factoryCode") or filters.get("from")):
-        blocks.append(_source_block(resp, decision, filters, entity, rows))
+        src = _source_block(resp, decision, filters, entity, rows)
+        # "Xem du lieu": tro ve dung bang vua tra (CSV cua phien), khong co API rieng.
+        src["data_url"] = export_url
+        blocks.append(src)
 
     # 8) Mo man hinh tuong ung tren MES (ca khi khong co dong nao — de nguoi dung tu kiem tra)
     if decision.get("mode") not in ("chat", "ui"):

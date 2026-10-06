@@ -383,6 +383,188 @@ def case_mutants():
           USER_TOK in json.dumps([m.get("execution_plan") for m in SAVED_MSGS], ensure_ascii=False, default=str))
 
 
+# ---------------------------------------------------------------- (h) B54a2: /export chi cho chu phien
+OWNER = "chu.phien@dongjin.vn"
+EXPORT_ROWS = [{"Ma": "A", "Ten": "Vat tu A", "Ton": 10}]
+
+
+class _Conv:
+    def __init__(self, user_id):
+        self.id = 1
+        self.user_id = user_id
+
+
+class _Res:
+    def __init__(self, conv):
+        self._c = conv
+
+    def scalars(self):
+        return self
+
+    def first(self):
+        return self._c
+
+
+class _Db:
+    def __init__(self, convs):
+        self.convs = convs  # session_id -> user_id chu
+
+    async def execute(self, stmt):
+        sid = None
+        try:
+            sid = stmt.compile().params.get("session_id_1")
+        except Exception:
+            pass
+        uid = self.convs.get(sid, "__khong_co__")
+        return _Res(None if uid == "__khong_co__" else _Conv(uid))
+
+
+DB_STATE = {"db": None}
+
+
+class _DbCtx:
+    async def __aenter__(self):
+        return DB_STATE["db"]
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _fake_db_session():
+    return _DbCtx()
+
+
+def export(sid, uid=None, key=API_KEY):
+    params = {"session_id": sid}
+    if uid is not None:
+        params["user_id"] = uid
+    r = client.get("/export/last-result.csv", params=params, headers={"Authorization": "Bearer " + key})
+    return r.status_code, r.text
+
+
+def case_export():
+    from app.cache import redis_cache
+    from app.models import database
+    real_db, real_last = database.get_db_session, redis_cache.cache.get_last_result
+
+    async def fake_last(session_id):
+        return EXPORT_ROWS
+
+    database.get_db_session = _fake_db_session
+    redis_cache.cache.get_last_result = fake_last
+    DB_STATE["db"] = _Db({"s-chu": OWNER, "s-vo-chu": None})
+    try:
+        code, txt = export("s-chu", OWNER)
+        check("(h) export dung chu: 200 + co du lieu (%s)" % code, code == 200 and "Vat tu A" in txt)
+        code, txt = export("s-chu", "ke.khac@dongjin.vn")
+        check("(h) export khac chu: 404, khong lo du lieu (%s)" % code, code == 404 and "Vat tu A" not in txt)
+        code, txt = export("s-chu")
+        check("(h) export thieu user_id: bi chan (%s)" % code, code in (403, 404, 422) and "Vat tu A" not in txt)
+        code, txt = export("s-chu", "")
+        check("(h) export user_id rong: bi chan (%s)" % code, code in (403, 404, 422) and "Vat tu A" not in txt)
+        code, txt = export("s-vo-chu", "")
+        check("(h) phien chua gan chu + user_id rong: bi chan (%s)" % code, code in (403, 404, 422))
+        code, txt = export("s-khong-co", OWNER)
+        check("(h) phien khong ton tai: 404 (%s)" % code, code == 404)
+        code, txt = export("s-chu", OWNER, key="sai-khoa")
+        check("(h) sai API key: bi chan (%s)" % code, code in (401, 403) and "Vat tu A" not in txt)
+        DB_STATE["db"] = None
+        code, txt = export("s-chu", OWNER)
+        check("(h) DB tat: 503, khong tra du lieu (%s)" % code, code == 503 and "Vat tu A" not in txt)
+        DB_STATE["db"] = _Db({"s-chu": OWNER})
+        # Dot bien: bo kiem chu -> nguoi khac tai duoc (test tren phai do)
+        real_owned = history.owned_conversation
+
+        async def no_check(db, session_id, user_id):
+            return None
+
+        history.owned_conversation = no_check
+        try:
+            code, txt = export("s-chu", "ke.khac@dongjin.vn")
+        finally:
+            history.owned_conversation = real_owned
+        check("(h) dot bien bo kiem chu: nguoi khac tai duoc (test do duoc)", code == 200 and "Vat tu A" in txt)
+    finally:
+        database.get_db_session = real_db
+        redis_cache.cache.get_last_result = real_last
+        DB_STATE["db"] = None
+
+
+def case_links():
+    # Link "Xem du lieu" / khoi file kem user_id (ma hoa URL) de /export doi chieu chu phien.
+    from urllib.parse import parse_qs, urlparse
+    code, body, src, txt = ask(USER_TOK, "b54s-link")
+    files = [b for b in (body.get("blocks") or []) if b.get("type") == "file"]
+    url = files[0].get("url") if files else ""
+    q = parse_qs(urlparse(url or "").query)
+    check("(i) khoi file: url kem session_id + user_id %r" % url,
+          url.startswith("/export/last-result.csv?") and q.get("session_id") == ["b54s-link"]
+          and q.get("user_id") == ["nguoi@dongjin.vn"])
+    check("(i) source.data_url = url export %r" % (src or {}).get("data_url"), (src or {}).get("data_url") == url)
+    from app.response_blocks import export_url_for
+    check("(i) thieu user_id -> khong co link", export_url_for("s1", None) is None and export_url_for("s1", " ") is None)
+    check("(i) user_id dac biet duoc ma hoa", export_url_for("s 1&x", "a+b@c.d")
+          == "/export/last-result.csv?session_id=s+1%26x&user_id=a%2Bb%40c.d")
+
+
+# ---------------------------------------------------------------- (j) log /analyze + 502 /v1/chat/completions
+class _Cap(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+def _analyze_error_log():
+    cap = _Cap()
+    appmod.logger.addHandler(cap)
+    INTENT_ERR["msg"] = "GET %s?mesToken=%s that bai; Authorization: Bearer %s" % (INTERNAL_URL, USER_TOK, SVC_TOK)
+    try:
+        code, body, src, txt = ask(USER_TOK, "b54s-log")
+    finally:
+        INTENT_ERR["msg"] = None
+        appmod.logger.removeHandler(cap)
+    return code, "\n".join(cap.lines)
+
+
+def case_log_502():
+    code, log = _analyze_error_log()
+    check("(j) log loi /analyze co ghi (HTTP %s, %d ky tu)" % (code, len(log)), code == 500 and "ERROR in /analyze" in log)
+    check("(j) log loi /analyze khong co token nguoi hoi / dich vu", USER_TOK not in log and SVC_TOK not in log)
+    check("(j) log: URL 172.16 khong con kem token", INTERNAL_URL + "?mesToken=" + USER_TOK not in log
+          and "mesToken=***" in log)
+    check("(j) log van giu traceback da che", "Traceback" in log and "RuntimeError" in log)
+    # Dot bien: ghi tho nhu cu -> token lot vao log
+    real = appmod._log_scrubbed_exception
+    appmod._log_scrubbed_exception = lambda label, e, *a: appmod.logger.error("%s: %s", label, e)
+    try:
+        _, log2 = _analyze_error_log()
+    finally:
+        appmod._log_scrubbed_exception = real
+    check("(j) dot bien log tho: token lot (test do duoc)", USER_TOK in log2)
+
+    from app.ai import llm_router
+    real_route = llm_router.route_llm
+    gsk = "gsk_" + "Zz9Yy8Xx7Ww6Vv5Uu4Tt3S"
+
+    def boom(*a, **k):
+        raise RuntimeError("POST %s?token=%s that bai, key %s, Bearer %s" % (INTERNAL_URL, SVC_TOK, gsk, API_KEY))
+
+    llm_router.route_llm = boom
+    try:
+        r = client.post("/v1/chat/completions", json={"model": "x", "messages": [{"role": "user", "content": "hi"}]},
+                        headers={"Authorization": "Bearer " + API_KEY})
+    finally:
+        llm_router.route_llm = real_route
+    det = str((r.json() if r.headers.get("content-type", "").startswith("application/json") else {}).get("detail"))
+    check("(j) 502 (%s) detail con loai loi %r" % (r.status_code, det[:120]),
+          r.status_code == 502 and det.startswith("Hybrid LLM error:"))
+    check("(j) 502 detail khong co token / khoa Groq / API key",
+          SVC_TOK not in r.text and gsk not in r.text and API_KEY not in r.text and "***" in det)
+
+
 try:
     install()
     case_unit()
@@ -391,6 +573,9 @@ try:
     case_truncated()
     case_error()
     case_mutants()
+    case_export()
+    case_links()
+    case_log_502()
 finally:
     restore()
 
