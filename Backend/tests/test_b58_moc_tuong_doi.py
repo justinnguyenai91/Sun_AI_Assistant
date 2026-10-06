@@ -189,6 +189,43 @@ for long_s in ("dữ liệu cập nhật đến " * 300, "data up to the end of 
     fr._has_unsourced_fact(long_s)
     check("T5 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
 
+# ------------------------------------------------------------------ T8. B58b: moc tuong lai theo nhom
+# Moi nhom: co dau / khong dau / HOA; doi chung = cung moc nhung khong co chu the do moi, hoac trung tu thuong.
+T8_THAY = [
+    # VI sang tuan/thang/nam/quy
+    "Dữ liệu sẽ đồng bộ sang tuần.", "du lieu se cap nhat sang thang", "SỐ LIỆU SẼ CẬP NHẬT SANG QUÝ.",
+    # VI ten thu + toi/sau/nay
+    "Dữ liệu sẽ cập nhật vào thứ Ba tới.", "du lieu cap nhat thu bay nay", "DỮ LIỆU CẬP NHẬT CHỦ NHẬT TỚI.",
+    "Số liệu sẽ có vào thứ Sáu sau.", "Dữ liệu cập nhật CN tới.", "Dữ liệu cập nhật thứ tư tới.",
+    # VI tuan ke / bua sau
+    "Dữ liệu sẽ cập nhật tuần kế.", "du lieu se dong bo bua sau",
+    # EN next / this coming + thu; on <thu> chi khi co will
+    "Data will be updated next Monday.", "DATA WILL BE REFRESHED THIS COMING FRIDAY.",
+    "The dataset is updated coming Sunday.", "Data will be synced on Wednesday.", "Data'll be updated on Monday.",
+    # KO
+    "데이터는 다음 주 월요일에 업데이트됩니다.", "데이터는 월요일에 업데이트될 예정입니다.", "데이터는 금요일에 갱신하겠습니다.",
+]
+for s in T8_THAY:
+    check("T8 thay %r" % s, thay(s), fr._has_unsourced_fact(s))
+T8_GIU = [
+    "Sang tuần mình họp lại nhé.", "Sang năm công ty sẽ mở rộng thêm line.", "See you next Monday!",
+    "Chúc bạn chủ nhật tới vui vẻ!", "Hẹn gặp thứ Hai tới nhé.",
+    # trung tu thuong sau khi bo dau
+    "Dữ liệu được sắp xếp theo thứ tự này.", "Dữ liệu cập nhật theo thứ tự sau: ca, line, máy.",
+    "Dữ liệu cập nhật cho hình chữ nhật này.", "Dữ liệu cập nhật theo tuần kế hoạch.",
+    "Dữ liệu cập nhật bữa sau khi chốt ca.",
+    # on <thu> khong co will = ke chuyen; 요일 khong co 예정/겠
+    "The data was updated on Monday as usual.", "데이터는 월요일에 업데이트됐어요.",
+]
+for s in T8_GIU:
+    check("T8 giu %r" % s, fr.guard_chat_reply(s, "vi") == s, fr._has_unsourced_fact(s))
+for long_s in ("dữ liệu cập nhật sang thứ hai chủ nhật " * 300, "data will be updated on next coming " * 300,
+               "hình chữ nhật " * 600 + "tới"):
+    t0 = time.monotonic()
+    fr._has_unsourced_fact(long_s)
+    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
+
+
 # ------------------------------------------------------------------ T6. guard o MOT cho: trong _chat_via_llm
 APP = os.path.join(os.path.dirname(__file__), "..", "app", "app.py")
 with open(APP, encoding="utf-8") as f:
