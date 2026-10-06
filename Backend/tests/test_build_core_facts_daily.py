@@ -5,7 +5,10 @@ Ca: (s) ca tinh: 6 bang trong ALL_TABLES / nhom moc go-live, core_98 khong JOIN 
 core_98 va lay mau so OEE tu fact_line_work_minutes; (a) ban that: so tung bang dung, o khoa NULL (ngay / line / plan_date)
 con nguyen, line x ngay khong lich -> work_minutes NULL (khong 0), --check sach; (b) dot bien core_98 -> --check SAI:
 bo o NULL, JOIN nhan dong, khoa trung, mau so lay lich moi process, luu ty le, khong lich ghi 0; (f) DJVN: dong truoc
-2026-06-01 khong vao bang gop, --check sach.
+2026-06-01 khong vao bang gop, --check sach; (t) B08b tu so OP theo tact cua lenh: tact_sec = i_tact_time nguyen so,
+ideal_minutes / no_tact_qty (tact 30 / 0 / -5 / NULL, quet khong PO, PO nha may khac, hai lenh cung line x ngay, qty am,
+tact rat nho, 31/12-01/01, OP > 100% luu nguyen); dot bien: tact 0 la that, /60 -> *60, JOIN theo po_no / bo nha may
+(nhan dong), bo quet khong PO khoi no_tact, luu op_pct -> SAI.
 
 Chay:  python tests/test_build_core_facts_daily.py   (tu thu muc Backend). Khong goi Groq / MES.
 Tao container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp xoa qua dung
@@ -65,24 +68,34 @@ check("(s) core_98 chay sau moi fact (core_97) va truoc swap (core_99) %s" % _fi
       and _files.index(CORE98) < _files.index("core_99_swap.sql"))
 _code = "\n".join(ln.split("--", 1)[0] for ln in open(os.path.join(bc.SQL_DIR, CORE98), encoding="utf-8").read()
                   .lower().splitlines())
-check("(s) core_98 khong JOIN, khong doc raw public.*, chi doc mes_core_new.fact_*",
-      not re.search(r"\bjoin\b", _code) and "public." not in _code
+_flat = re.sub(r"\s+", " ", _code)
+# B08b: JOIN duy nhat la luot quet -> lenh (lay tact) theo khoa po_id + nha may cua PO tren luot
+check("(s) core_98 chi mot LEFT JOIN quet -> lenh theo po_id + nha may, khong doc raw public.*, chi doc mes_core_new.fact_*",
+      len(re.findall(r"\bjoin\b", _code)) == 1
+      and "left join mes_core_new.fact_production_order o on o.po_id = s.po_id and o.factory = s.po_factory_code" in _flat
+      and "public." not in _code
       and set(re.findall(r"from\s+(mes_core_new\.\w+)", _code)) == {
           "mes_core_new.fact_production_scan", "mes_core_new.fact_production_order", "mes_core_new.fact_defect",
           "mes_core_new.fact_loss_time", "mes_core_new.fact_stock_move", "mes_core_new.fact_line_work_minutes"})
-check("(s) core_98 khong luu ty le (khong phep chia), OEE lay lich process cuoi",
-      "/" not in _code and "fact_work_calendar" not in _code
-      and "from mes_core_new.fact_line_work_minutes w" in re.sub(r"\s+", " ", _code))
+check("(s) core_98 khong luu ty le (phep chia duy nhat: giay -> phut cua ideal_minutes), OEE lay lich process cuoi",
+      _code.count("/") == 1 and "coalesce(sum(u.ideal_sec), 0) / 60 as ideal_minutes" in _flat
+      and "fact_work_calendar" not in _code and "from mes_core_new.fact_line_work_minutes w" in _flat)
+check("(s) B08b: tact_sec trong core_20 la so MES nguyen (i_tact_time), khong loc / doi dau",
+      re.search(r"o\.i_tact_time\s+as tact_sec", open(os.path.join(bc.SQL_DIR, "core_20_production.sql"),
+                                                       encoding="utf-8").read().lower()) is not None
+      and bc.EXPECTED_TYPES.get("fact_production_order.tact_sec") == frozenset({"double precision", "numeric"}))
 _chk = bc._facts_daily_sums_sql("facts_daily_loss") + bc._facts_oee_sums_sql()
 check("(s) --check tinh lai tu fact goc, khong doc core_98 / mes_core_new",
       "core_98" not in _chk and "mes_core_new" not in _chk and "mes_core.fact_line_work_minutes" in _chk
       and "fact_work_calendar" not in _chk
       and not {"load_sql", "SQL_DIR", "sql_files"} & set(bc._check_facts_daily.__code__.co_names))
+check("(s) B08b: --check tinh lai tu so OP tu fact_production_order gom theo (nha may, po_id), khong noi theo po_no",
+      "fact_production_order group by factory, po_id" in _chk.lower() and "po_no" not in bc._facts_oee_sums_sql())
 check("(s) khoa / cot so cua tung bang", bc.FACTS_DAILY["facts_daily_loss"][3] == ("scope", "is_valid")
       and bc.FACTS_DAILY["facts_daily_defect"][3] == ("level", "input_type")
       and bc.FACTS_DAILY["facts_daily_move"][3] == ("kind",)
       and bc.FACTS_OEE_COLS == ("work_minutes", "line_loss_minutes", "out_qty", "defect_qty_manual", "fixed_shifts",
-                                "overlap", "night_scan_no_calendar"))
+                                "overlap", "night_scan_no_calendar", "ideal_minutes", "no_tact_qty"))
 
 
 def sql_dir(tmp, name, pairs):
@@ -178,6 +191,45 @@ def seed(E):
     gr(E.db, "FAC01", 101, i_good_receipt_qty=None, i_good_receipt_date=None)
 
 
+def seed_tact(E):
+    """B08b: line 3 rieng (them SAU (a)/(b) nen so cua line 1/2 o (a) khong doi). Tact cua lenh: 30 / 0 / -5 / NULL /
+    0.001 / 45 / 3600, hai lenh trung so PO30 (so lenh khong duy nhat)."""
+    ins = E.ins
+    ins("t_md_line", line_id=3, part_id=1, i_code="L03", i_name="l3", i_state="RUNNING")
+    ins("t_md_process", process_id=30, line_id=3, i_code="R1", name="r1", final_yn="Y", i_state="RUNNING")
+    ins("t_md_work_station", workstation_id=300, process_id=30, i_code="W3", i_name="w3", i_state="RUNNING")
+    for pid, no, tact in ((510, "PO30", 30), (511, "PO31", 0), (512, "PO32", -5), (513, "PO33", None),
+                          (514, "PO34", 0.001), (515, "PO35", 45), (516, "PO36", 3600), (517, "PO30", 30), (518, "PO37", "NaN"),
+                          (519, "PO38", "Infinity")):
+        ins("t_md_production_order", i_prod_order_id=pid, i_prod_order_no=no, line_id=3, model_id=42,
+            i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10, i_actual_qty=0,
+            i_state="RUNNING", i_tact_time=tact)
+    s = lambda sid, po, q, d="2026-09-17", **kw: E.scan(sid, i_prod_order_id=po, workstation_id=300,  # noqa: E731
+                                                          i_serial_qty=q, i_scan_date=d, i_scan_time=d + " 10:00", **kw)
+    # L03 17/09: tact>0: 4x30 + 2x45 - 1x30 (qty am giu nguyen) + 2x3600 = 7380 s = 123 phut
+    #            khong tact: tact 0 (3) + tact -5 (1) + tact NULL (2) + khong PO (5) + PO khong co (1) + PO nha may khac (6)
+    #            + NaN (1) + Infinity (1) = 20
+    s(7001, 510, 4)
+    s(7002, 515, 2)
+    s(7003, 511, 3)
+    s(7004, 512, 1)
+    s(7005, 513, 2)
+    s(7006, None, 5)
+    s(7007, 999, 1)
+    s(7008, 510, 6, i_prod_order_factory_code="DJVN1")
+    s(7009, 510, -1)
+    s(7010, 516, 2)
+    s(7014, 518, 1)                   # tact NaN: Postgres coi NaN > 0 -> phai chan, khong de ideal thanh NaN
+    s(7015, 519, 1)                   # tact Infinity -> khong tact
+    s(7011, 514, 7, "2026-09-18")     # tact rat nho: 0.007 s = 0.000117 phut (lam tron 6 so)
+    s(7012, 510, 2, "2026-12-31")     # 60 s
+    s(7013, 510, 3, "2027-01-01")     # 90 s: ranh gioi nam khong dong sang ngay khac
+    # lich 60 phut L03 17/09 -> ideal 123 > 60: OP > 100% van luu nguyen tu so (khong cat)
+    E.ins("t_md_work_calendar_summary", i_work_calendar_summary_id=3010, process_id=30, work_date="2026-09-17",
+          i_shift_code="D001001", i_type="D045001", start_time="06:00", end_time="07:00", work_time=3600, rest_time=0,
+          over_time=0, i_state="RUNNING")
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_bcfd_")
@@ -260,8 +312,8 @@ def docker_part():
                                    "0 AS fixed_segments, false AS overlap, false AS night_scan_no_calendar "
                                    "FROM mes_core_new.fact_work_calendar c WHERE c.fixed_is_valid) w\n")],
              "facts_daily_line_oee lech tong fact goc"),
-            ("luu_ty_le", [("       bool_or(u.night_scan_no_calendar) AS night_scan_no_calendar\n",
-                            "       bool_or(u.night_scan_no_calendar) AS night_scan_no_calendar,\n"
+            ("luu_ty_le", [("       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty\n",
+                            "       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty,\n"
                             "       (sum(u.work_min) - coalesce(sum(u.loss_min), 0)) / nullif(sum(u.work_min), 0) "
                             "AS oa_pct\n")], "facts_daily_line_oee co cot ngoai khoa"),
             ("khong_lich_0", [("       sum(u.work_min)                AS work_minutes,",
@@ -278,6 +330,68 @@ def docker_part():
             check("(b) %s -> SAI chua %r %s" % (name, want, e), any(want in x for x in e))
         bc.build_db(db, "FAC01")
         check("(b) dung lai ban that -> sach", fd_errs(db, "FAC01") == [])
+
+        # (t) B08b: tu so OP theo tact cua lenh
+        blk("(t)")
+        seed_tact(E)
+        bc.build_db(db, "FAC01")
+        e = bc.check_db(db, "FAC01")
+        check("(t) --check sach khi co tact %s" % e, e == [])
+        tact = q("SELECT string_agg(po_id || ':' || coalesce(tact_sec::text, 'NULL'), ',' ORDER BY po_id) "
+                 "FROM mes_core.fact_production_order WHERE po_id BETWEEN 510 AND 519")[0]
+        check("(t) tact_sec = i_tact_time nguyen so MES (0 / am / NULL giu) %s" % tact,
+              tact == "510:30,511:0,512:-5,513:NULL,514:0.001,515:45,516:3600,517:30,518:NaN,519:Infinity")
+        t3 = q("SELECT string_agg(concat_ws(':', date, coalesce(work_minutes::int::text, 'NULL'), "
+               "round(ideal_minutes, 6), no_tact_qty::int, out_qty::int), ',' ORDER BY date) "
+               "FROM mes_core.facts_daily_line_oee WHERE line_code = 'L03'")[0]
+        # 17/09: OP > 100% (123 / 60) luu nguyen; 18/09 tact rat nho; 31/12 va 01/01 khong dong sang nhau
+        check("(t) L03 ideal_minutes / no_tact_qty theo ngay %s" % t3,
+              t3 == "2026-09-17:60:123.000000:20:27,2026-09-18:NULL:0.000117:0:7,2026-12-31:NULL:1.000000:0:2,"
+                    "2027-01-01:NULL:1.500000:0:3")
+        old = q("SELECT string_agg(line_code || ':' || date || ':' || round(ideal_minutes, 6) || ':' || no_tact_qty::int, ',' "
+                "ORDER BY line_code, date) FROM mes_core.facts_daily_line_oee WHERE line_code IN ('L01', 'L02')")[0]
+        check("(t) PO 500 khong tact -> L01/L02 ideal 0, toan bo san luong vao no_tact %s" % old,
+              old == "L01:2026-09-16:0.000000:2,L01:2026-09-17:0.000000:8,L02:2026-09-17:0.000000:11")
+        check("(t) out_qty = phan co tact + no_tact_qty (khong mat / khong dem hai lan)",
+              q("SELECT count(*) FROM mes_core.facts_daily_line_oee o WHERE o.out_qty <> o.no_tact_qty + coalesce(("
+                "SELECT sum(s.qty) FROM mes_core.fact_production_scan s JOIN mes_core.fact_production_order p "
+                "ON p.po_id = s.po_id AND p.factory = s.po_factory_code WHERE p.tact_sec > 0 AND p.tact_sec < 'Infinity' "
+                "AND s.line_id IS NOT DISTINCT FROM o.line_id AND s.date IS NOT DISTINCT FROM o.date), 0)") == ["0"])
+
+        def poke(name, sql):
+            lr.psql(sql, db)
+            e = fd_errs(db, "FAC01")
+            check("(t) sua tay %s -> SAI %s" % (name, e), any("facts_daily_line_oee lech tong fact goc" in x for x in e))
+            bc.build_db(db, "FAC01")
+        poke("ideal_minutes + 0.000001", "UPDATE mes_core.facts_daily_line_oee SET ideal_minutes = ideal_minutes + "
+                                         "0.000001 WHERE line_code = 'L03' AND date = '2026-09-18'")
+        poke("no_tact_qty doi 31/12 <-> 01/01", "UPDATE mes_core.facts_daily_line_oee SET no_tact_qty = 1 "
+                                                "WHERE line_code = 'L03' AND date = '2026-12-31'")
+        tmuts = [
+            ("tact_0_la_that", [("o.tact_sec > 0", "o.tact_sec >= 0")], "facts_daily_line_oee lech tong fact goc"),
+            ("nan_la_tact", [(" AND o.tact_sec < 'Infinity'", "")], "facts_daily_line_oee lech tong fact goc"),
+            ("giay_nhan_60", [("coalesce(sum(u.ideal_sec), 0) / 60", "coalesce(sum(u.ideal_sec), 0) * 60")],
+             "facts_daily_line_oee lech tong fact goc"),
+            ("join_po_no_nhan_dong", [("ON o.po_id = s.po_id AND o.factory = s.po_factory_code",
+                                       "ON o.po_no = s.po_no")], "facts_daily_line_oee lech tong fact goc"),
+            ("join_bo_nha_may", [("ON o.po_id = s.po_id AND o.factory = s.po_factory_code", "ON o.po_id = s.po_id")],
+             "facts_daily_line_oee lech tong fact goc"),
+            ("bo_quet_khong_po", [("CASE WHEN o.tact_sec > 0 AND o.tact_sec < 'Infinity' THEN NULL ELSE s.qty END",
+                                   "CASE WHEN (o.tact_sec > 0 AND o.tact_sec < 'Infinity') OR o.po_id IS NULL THEN NULL "
+                                   "ELSE s.qty END")],
+             "facts_daily_line_oee lech tong fact goc"),
+            ("luu_op_pct", [("       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty\n",
+                             "       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty,\n"
+                             "       coalesce(sum(u.ideal_sec), 0) / 60 / nullif(sum(u.work_min) - coalesce(sum(u.loss_min), "
+                             "0), 0) AS op_pct\n")], "facts_daily_line_oee co cot ngoai khoa"),
+        ]
+        for name, pairs, want in tmuts:
+            blk("(t)")
+            bc.build_db(db, "FAC01", sql_dir=sql_dir(tmp, "t_" + name, pairs))
+            e = fd_errs(db, "FAC01")
+            check("(t) %s -> SAI chua %r %s" % (name, want, e), any(want in x for x in e))
+        bc.build_db(db, "FAC01")
+        check("(t) dung lai ban that -> sach", fd_errs(db, "FAC01") == [])
 
         blk("(f)")
         ins = lambda t, **kw: insert(DJ, t, "DJVN1", **kw)  # noqa: E731

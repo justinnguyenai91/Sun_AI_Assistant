@@ -9,6 +9,7 @@
 --    bo di thi tong theo thang nho hon fact goc ma khong ai thay (--check so tong theo nha may x thang, ke ca thang
 --    NULL).
 --  * KHONG JOIN them bang nao: moi cot khoa da co san trong fact goc. JOIN danh muc (nhieu dong mot khoa) se nhan dong.
+--    Ngoai le duy nhat (B08b): muc 6 noi luot quet -> lenh theo khoa po_id de lay tact.
 --  * Chi luu TU / MAU cong duoc (so dong, tong so luong, tong phut) — KHONG luu ty le: ty le khong cong duoc qua ngay /
 --    line (trung binh cua ty le sai), cau hoi tu chia sau khi cong.
 --  * Hai scope dung (machine / production) va hai level loi (product / part) la cot khoa: KHONG bao gio cong chung
@@ -108,7 +109,16 @@ CREATE INDEX ON mes_core_new.facts_daily_move (date);
 -- 6. OEE LINE x NGAY — CHI tu / mau cong duoc, cong thuc o app/adapters/oee_service.py:
 --      OA = (work_minutes - line_loss_minutes) / work_minutes
 --      OQ = (out_qty - defect_qty_manual) / out_qty
---    OP can tact time (chua co trong kho) -> KHONG co cot nao cho OP (NEN SUA SAU B08b).
+--      OP = ideal_minutes / (work_minutes - line_loss_minutes)  (B08b, luat chu SP H11=a: tact CUA LENH SX)
+--    Bang chi luu tu so OP, KHONG luu op_pct (ty le khong cong duoc qua ngay / line). Chia va "de trong khi no_tact_qty
+--    > 0" la viec duong doc (B09d4).
+--  * ideal_minutes = sum(qty x tact_sec) / 60 cua luot quet co lenh noi duoc VA tact_sec > 0 (giay / sp, nhu oee_service:
+--    q * t / 60, _num coi tact 0 / am / NULL la khong co tact; NaN / Infinity cung khong phai tact). Nhan truoc, chia 60
+--    mot lan cuoi: numeric nhan chinh xac, chia tung luot roi cong se lech so le so voi --check (cong theo lenh roi
+--    moi nhan).
+--  * no_tact_qty = san luong cua luot quet KHONG co tact: lenh tact NULL / <= 0, luot khong co po_id, PO khong vao kho
+--    (DELETED, truoc moc go-live) hoac PO cua nha may khac. > 0 thi OP cua line x ngay do thieu mot phan -> duong doc
+--    phai de trong / canh bao, khong duoc coi tu so thieu la OP thap. out_qty = phan co tact + no_tact_qty.
 --  * work_minutes = tong fact_line_work_minutes.minutes (lich PROCESS CUOI, so da sua B03v3 — luat chu san pham 21/09:
 --    KHONG cong lich moi process). Line x ngay KHONG co lich -> NULL (khong phai 0): 0 phut lich se thanh OA chia 0
 --    hoac "line nghi" trong khi line co san luong that; NULL buoc cau hoi noi "khong co lich".
@@ -129,24 +139,38 @@ CREATE INDEX ON mes_core_new.facts_daily_move (date);
 --    - so luong loi: kho tinh lai tu bang con (serial / model / none = 1); oee_service = defectQty cua API
 --      (khong phai so thi 1). Line loi hai ben cung la line cua tram ghi loi.
 --    - moc go-live (DJVN): kho bo dong truoc moc o moi fact (build_core.fact_filter); oee_service khong co moc.
+--    - tact (B08b): kho = i_tact_time cua lenh trong ban backup; oee_service = tactTime cua productionOrder/search
+--      (lenh ke hoach trong ky), lenh ngoai ky thi tactTime tren chinh dong quet. MES sua tact cua lenh sau khi quet thi
+--      hai ben lech; luot khong noi duoc lenh: kho dem vao no_tact_qty, oee_service van co the co tact cua dong quet.
 --  * co cua lich (NULL khi khong co lich): fixed_shifts = so ca co doan da sua (B03v3), overlap = co ca chong gio,
 --    night_scan_no_calendar = co quet ca dem ma process cuoi khong co lich dem (luat d, 26/09) -> OEE phai kem canh bao.
--- Moi nguon mot nhanh UNION ALL roi GROUP BY (line_id, date): khong JOIN nen khong nhan dong; line x ngay chi co o
--- mot nguon van ra dong. sum() cua nhom toan NULL = NULL -> work_minutes NULL dung khi khong co dong lich nao.
+-- Moi nguon mot nhanh UNION ALL roi GROUP BY (line_id, date): nguon khong JOIN nhau nen khong nhan dong; line x ngay chi
+-- co o mot nguon van ra dong. sum() cua nhom toan NULL = NULL -> work_minutes NULL dung khi khong co dong lich nao.
+-- JOIN duy nhat (B08b): luot quet -> lenh de lay tact, theo po_id + nha may cua PO tren luot (dung dieu kien core_20 dung
+-- de dien po_no). po_id la khoa fact_production_order (build_core kiem trung po_id) -> LEFT JOIN khong nhan dong.
 CREATE TABLE mes_core_new.facts_daily_line_oee AS
 WITH u AS (
     SELECT w.line_id, w.line_code, w.date, w.minutes AS work_min, NULL::numeric AS loss_min, NULL::numeric AS out_q,
-           NULL::numeric AS def_q, (w.fixed_segments > 0)::int AS fixed_shift, w.overlap, w.night_scan_no_calendar
+           NULL::numeric AS def_q, (w.fixed_segments > 0)::int AS fixed_shift, w.overlap, w.night_scan_no_calendar,
+           NULL::numeric AS ideal_sec, NULL::numeric AS no_tact_q
     FROM mes_core_new.fact_line_work_minutes w
     UNION ALL
-    SELECT l.line_id, l.line_code, l.date, NULL, l.minutes, NULL, NULL, NULL, NULL, NULL
+    SELECT l.line_id, l.line_code, l.date, NULL, l.minutes, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     FROM mes_core_new.fact_loss_time l
     WHERE l.scope = 'production' AND l.is_valid AND l.productivity = 'Y'
     UNION ALL
-    SELECT s.line_id, s.line_code, s.date, NULL, NULL, s.qty, NULL, NULL, NULL, NULL
+    SELECT s.line_id, s.line_code, s.date, NULL, NULL, s.qty, NULL, NULL, NULL, NULL,
+           -- tact_sec la double (so MES): doi numeric truoc khi nhan de tong chinh xac, khong phu thuoc thu tu cong.
+           -- Postgres xep NaN lon hon moi so (NaN > 0 dung) va Infinity doi duoc sang numeric -> chan ca hai, neu khong
+           -- ideal_minutes thanh NaN / Infinity am tham (raw 05/10: 0 lenh NaN / Infinity ca hai nha may)
+           CASE WHEN o.tact_sec > 0 AND o.tact_sec < 'Infinity' THEN s.qty * o.tact_sec::numeric END,
+           -- tact NULL (ke ca khong noi duoc lenh) -> dieu kien NULL -> ELSE: dem vao no_tact
+           CASE WHEN o.tact_sec > 0 AND o.tact_sec < 'Infinity' THEN NULL ELSE s.qty END
     FROM mes_core_new.fact_production_scan s
+    LEFT JOIN mes_core_new.fact_production_order o
+           ON o.po_id = s.po_id AND o.factory = s.po_factory_code
     UNION ALL
-    SELECT d.line_id, d.line_code, d.date, NULL, NULL, NULL, d.qty, NULL, NULL, NULL
+    SELECT d.line_id, d.line_code, d.date, NULL, NULL, NULL, d.qty, NULL, NULL, NULL, NULL, NULL
     FROM mes_core_new.fact_defect d
     WHERE d.level = 'product' AND d.input_type = 'MANUAL'
 )
@@ -160,7 +184,9 @@ SELECT :'factory'::text               AS factory,
        coalesce(sum(u.def_q), 0)      AS defect_qty_manual,
        sum(u.fixed_shift)             AS fixed_shifts,
        bool_or(u.overlap)             AS overlap,
-       bool_or(u.night_scan_no_calendar) AS night_scan_no_calendar
+       bool_or(u.night_scan_no_calendar) AS night_scan_no_calendar,
+       coalesce(sum(u.ideal_sec), 0) / 60 AS ideal_minutes,
+       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty
 FROM u
 GROUP BY u.line_id, u.date;
 CREATE INDEX ON mes_core_new.facts_daily_line_oee (line_id, date);

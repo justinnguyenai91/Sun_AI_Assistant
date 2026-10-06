@@ -202,7 +202,10 @@ def docker_part():
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("R %s chi them fact_quality_claim.part_id o cuoi %s" % (fac, added),
-                  set(cnew) == set(cold) and added == {"fact_quality_claim": ["part_id"]}
+                  # B08b them CO Y tact_sec + 2 tu so OP (o cuoi bang, cot cu md5 van phai trung)
+                  set(cnew) == set(cold) and added == {"fact_quality_claim": ["part_id"],
+                                                       "fact_production_order": ["tact_sec"],
+                                                       "facts_daily_line_oee": ["ideal_minutes", "no_tact_qty"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
             m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel <> 'khieu_nai'"})
             diff = sorted(t for t in cold if t != "kg_edge" and m_old[t] != m_new[t])
