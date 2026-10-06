@@ -86,6 +86,8 @@ UNIT = [
      ["tests/test_scrub_b54s.py"], ""),
     ("Che bí mật — tester độc lập: nhánh lỗi 500/503/504/502, dữ liệu lồng sâu, /export cùng luật /history, link ký tự đặc biệt (B54s)",
      ["tests/test_b54s_tester.py"], ""),
+    ("Che bí mật — tester độc lập vòng 2: DSN/ADMIN/API key khác, request_id khớp log, 4xx, userId/user_id, khoá ngắn (B54s)",
+     ["tests/test_b54s_tester2.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
