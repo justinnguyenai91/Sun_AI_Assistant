@@ -12,6 +12,9 @@ Nhom:
      khong lam mat so thuc o nhanh thanh cong, ma van canh nhanh du phong.
   X. Tinh (regex) moi noi THUC SU GOI route_llm trong app.py chi nam trong _chat_via_llm hoac proxy tho
      /v1/chat/completions — khong co nhanh moi nao goi LLM roi tra thang cho nguoi dung ma khong qua guard.
+  G. Vong 3 (sau khi coder sua mocdiv tuong lai cua nhom F): cac dang MOC TUONG LAI pho bien khac van LOT qua
+     guard_chat_reply o nhanh chinh — "sang tuan"/"sang nam" (noi thuong ngay thay cho "tuan sau"/"nam sau"),
+     va "next <thu trong tuan>" / "thu Hai...tro/chu nhat toi" (EN/VI). PHAI SUA.
 Chay: python tests/test_b58_tester2.py (tu Backend). Khong Groq/MES/Redis thuc.
 """
 import io
@@ -177,6 +180,26 @@ finally:
     appmod.context_manager = APP_REAL["ctx"]
     history.record_exchange = APP_REAL["record"]
     llm_router.route_llm = APP_REAL["route"]
+
+# ============================================================================ G. moc TUONG LAI pho bien khac
+# (vong 3) van LOT guard — "sang tuan/sang nam" (noi thuong ngay thay "tuan sau"/"nam sau"), va
+# "next <thu>"/"thu ...toi"/"chu nhat toi" (chi co "tuan/thang/nam/quy sau|toi" trong _REL_STRONG, khong co
+# "sang" hay ten thu trong tuan). PHAI SUA — cung loai "bo loc chi bat mot phan dang cau" da ghi nhan.
+G_FUTURE_LEAK = [
+    "Dữ liệu sẽ đồng bộ sang tuần.",
+    "Số liệu sẽ cập nhật sang năm.",
+    "Dữ liệu sẽ cập nhật vào thứ Hai tới.",
+    "Dữ liệu sẽ cập nhật chủ nhật tới.",
+    "Data will be updated next Monday.",
+    "Data will be refreshed by next Tuesday.",
+]
+for s in G_FUTURE_LEAK:
+    check("G thay %r (moc tuong lai pho bien khac, PHAI SUA)" % s,
+          fr.guard_chat_reply(s, "vi") == fr._FIXED["vi"], fr._has_unsourced_fact(s))
+# Doi chung: cau khong co chu the do moi van phai giu nguyen du co "sang tuan/nam" / "next Monday".
+for s in ("Sang tuần mình họp lại nhé.", "Sang năm công ty sẽ mở rộng thêm line.",
+          "See you next Monday!"):
+    check("G giu nguyen (khong chu the do moi) %r" % s, fr.guard_chat_reply(s, "vi") == s)
 
 # ============================================================================ X. tinh: moi noi THUC SU GOI
 # route_llm trong app.py chi nam trong _chat_via_llm hoac proxy /v1/chat/completions tho (khong phai duong
