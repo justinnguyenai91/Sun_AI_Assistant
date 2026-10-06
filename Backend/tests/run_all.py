@@ -454,6 +454,9 @@ UNIT = [
     # <1 s, chi ham loc + AST app.py (khong Groq / MES / DB)
     ("Lọc chat theo nhóm mốc thời gian (tuyệt đối/tương đối vi/en/ko, năm dính chữ), guard trong _chat_via_llm (B58 sửa v1)",
      ["tests/test_b58_moc_tuong_doi.py"], ""),
+    # ~3 s, POST /analyze qua TestClient (Groq gia; khong Groq / MES / Redis that)
+    ("B58 tester vòng 2 — mốc tương lai bịa chưa lọc, câu trả lời thật từ bảng không mất, mọi lối gọi route_llm qua guard",
+     ["tests/test_b58_tester2.py"], ""),
     # ~5 s, POST /analyze qua TestClient (Groq / Redis gia; khong Groq / MES / Redis that)
     ("Ngữ cảnh hội thoại tất định — line từ câu, chiều tháng, câu chờ kỳ, decision.filters (B53b1)",
      ["tests/test_b53b1_ngu_canh.py"], ""),
