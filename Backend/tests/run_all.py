@@ -346,6 +346,8 @@ UNIT = [
      ["tests/test_b09d2d_tester3.py"], ""),
     ("Sắp/cắt B09d2f: order_by + limit chạy cho adapter oee/wh/supply/views (hoi_sau giữ nguyên), field 'Month'/'OEE' khớp khoá dòng, 'ascending' = tăng, lỗi sắp ghi WARNING, tháng điền có ghi chú 'không có dữ liệu', đột biến",
      ["tests/test_b09d2f.py"], ""),
+    ("Sắp/cắt B09d2f — tester: limit lạ (\"3\"/2.5/Decimal/NaN/inf/list), Decimal/\"1,200\"/NaN/dòng không dict, ma trận direction, field hoa/thường, hoi_sau giữ nguyên, ghi chú tháng điền qua ranh năm vi/en, top-N không bịa khi không sắp được, đột biến",
+     ["tests/test_b09d2f_tester.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
