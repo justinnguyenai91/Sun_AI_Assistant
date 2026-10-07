@@ -86,8 +86,9 @@ def case_adapter():
     for q in ("TACT line nào cao nhất tháng 8/2026", "takt-time by line Aug 2026", "tact/ca theo line tháng 8",
               "2026년 8월 라인별 택트타임", "tact_time theo line", "thời gian\xa0tact theo line tháng 8"):
         r = H.run(_plan_raw(q), snap=SNAP)
-        check("(4) '%s' -> api: %s" % (q, T2.po_path(r)), T2.po_path(r) == "api")
-        check("(4) ... khong doc kho", r[3] == [])
+        # B09d4b (doi co chu dich): kho co tu / mau tact -> cau tact doc kho
+        check("(4) '%s' -> kho (B09d4b): %s" % (q, T2.po_path(r)), T2.po_path(r) == "kho")
+        check("(4) ... doc kho (B09d4b)", r[3] != [])
     for q in (None, "", "sản lượng theo line tháng 8/2026", "line nào bị tắc nhiều nhất tháng 8",
               "intact orders by line August 2026", "contact line tháng 8", "tactic production by line Aug"):
         r = H.run(_plan_raw(q), snap=SNAP)
@@ -102,12 +103,13 @@ def case_planner():
         p = T2._as_dw_plan(ep)
         check("(5) schema giu raw_query '%s'" % q, (p.get("raw_query") or "").startswith(q))
         r = H.run(p, snap=SNAP)
-        check("(5) schema '%s' -> api: %s" % (q, T2.po_path(r)), T2.po_path(r) == "api")
+        # B09d4b (doi co chu dich): kho co tu / mau tact -> cau tact thang dong doc kho
+        check("(5) schema '%s' -> kho (B09d4b): %s" % (q, T2.po_path(r)), T2.po_path(r) == "kho")
         ep = T2._decide_semantic(q + " TMS")
         tid = ep.get("template_id") if ep.get("template_id") in maa.DW_PO_TEMPLATES else "prod.stat.month.line"
         r = H.run(T2._as_dw_plan(ep, tid, "line"), snap=SNAP)
-        check("(5) semantic '%s' (tid=%s) -> api: %s" % (q, ep.get("template_id"), T2.po_path(r)),
-              T2.po_path(r) == "api")
+        check("(5) semantic '%s' (tid=%s) -> kho (B09d4b): %s" % (q, ep.get("template_id"), T2.po_path(r)),
+              T2.po_path(r) == "kho")
     for q in ("sản lượng theo line tháng 8/2026", "kế hoạch và thực tế theo line tháng 8/2026",
               "production by line in August 2026"):
         ep = T2._decide_schema(q, ["line"])

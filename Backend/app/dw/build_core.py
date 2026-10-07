@@ -614,7 +614,11 @@ FACTS_DAILY = {
                            {"rows": "count(*)", "qty": "sum(qty)"}),
     "facts_daily_po": ("fact_production_order", "plan_date", ("plan_date", "line_id", "line_code", "model_code", "status"),
                        (), {"po_count": "count(*)", "plan_qty": "sum(plan_qty)", "actual_qty": "sum(actual_qty)",
-                            "defect_qty": "sum(defect_qty)"}),
+                            "defect_qty": "sum(defect_qty)",
+                            # B09d4b: tu / mau avgTactTime — chi lenh co tact (> 0, huu han), nhu ideal_minutes
+                            "tact_sum": "coalesce(sum(tact_sec::numeric) FILTER (WHERE tact_sec > 0 "
+                                        "AND tact_sec < 'Infinity'), 0)",
+                            "tact_po_count": "count(*) FILTER (WHERE tact_sec > 0 AND tact_sec < 'Infinity')"}),
     "facts_daily_defect": ("fact_defect", "date", ("date", "level", "input_type", "line_id", "line_code", "model_code",
                                                    "symptom_code", "part_material_code"), ("level", "input_type"),
                            {"rows": "count(*)", "qty": "sum(qty)", "scrap_qty": "sum(scrap_qty)"}),
@@ -981,7 +985,7 @@ FACT_NOT_NULL = {
     # KHONG o day: nhom NULL la co y (fact goc co dong ngay/line NULL). OEE: tu so luon co (0 khi khong co dong);
     # work_minutes / co cua lich KHONG o day — NULL = line x ngay khong co lich.
     "facts_daily_output": ("rows",),
-    "facts_daily_po": ("po_count",),
+    "facts_daily_po": ("po_count", "tact_sum", "tact_po_count"),
     "facts_daily_defect": ("rows", "level"),
     "facts_daily_loss": ("rows", "scope", "is_valid", "minutes"),
     "facts_daily_move": ("rows", "kind", "qty_null_rows"),
@@ -1154,6 +1158,9 @@ EXPECTED_TYPES = {
     "facts_daily_po.plan_qty": _NUM,
     "facts_daily_po.actual_qty": _NUM,
     "facts_daily_po.defect_qty": frozenset({"numeric"}),
+    # B09d4b: tu / mau avgTactTime — sai kieu (vd text) thi sum o duong doc loi / sai am tham
+    "facts_daily_po.tact_sum": frozenset({"numeric"}),
+    "facts_daily_po.tact_po_count": frozenset({"bigint"}),
     "facts_daily_defect.date": frozenset({"date"}),
     "facts_daily_defect.input_type": frozenset({"text"}),
     "facts_daily_defect.rows": frozenset({"bigint"}),
@@ -2267,8 +2274,17 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
                  " (loc: %s)" % cond if cond else "")
         if n_fact != n_raw:
             errs.append("%s %d dong != %s %d dong theo dieu kien loc" % (t, n_fact, src, n_raw))
+    # B09d4b: kho cu chua dung lai thieu cot moi (vd facts_daily_po.tact_sum) -> bao thieu cot, khong de psql vang loi
+    # ca --check. Cot co trong EXPECTED_TYPES da duoc bao "<khong co cot>" o tren. Mot cau cho moi bang.
+    cot = set(_psql("SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = %s"
+                    % lr._lit(SCHEMA), db))
     for t, cols in FACT_NOT_NULL.items():
         if t not in have:
+            continue
+        gone = [c for c in cols if "%s.%s" % (t, c) not in cot]
+        errs.extend("%s thieu cot %s" % (t, c) for c in gone if "%s.%s" % (t, c) not in EXPECTED_TYPES)
+        cols = tuple(c for c in cols if c not in gone)
+        if not cols:
             continue
         r = _psql("SELECT %s FROM %s.%s" % (", ".join("count(*) FILTER (WHERE %s IS NULL)" % lr._q(c) for c in cols),
                                             SCHEMA, lr._q(t)), db)[0].split("|")

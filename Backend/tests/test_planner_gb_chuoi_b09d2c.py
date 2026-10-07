@@ -105,8 +105,9 @@ def case_month():
         check("(1) %s: %% dat 09 = 110 %r" % (ten, pct(b)), pct(b) is not None and abs(pct(b) - 110.0) < 0.01)
         check("(1) %s: khong lo __*/sumTactTime" % ten, clean(s))
         if ten == "API":
-            check("(1) API: avgTactTime 08 = (30+60+0)/3 nhu cong thuc cu %r" % a.get("avgTactTime"),
-                  a.get("avgTactTime") == 30.0)
+            # B09d4b (doi co chu dich): lenh thieu tact khong vao mau -> (30+60)/2 (cu: (30+60+0)/3 = 30)
+            check("(1) API: avgTactTime 08 = (30+60)/2 chi lenh co tact %r" % a.get("avgTactTime"),
+                  a.get("avgTactTime") == 45.0)
         else:
             check("(1) %s: avgTactTime None moi dong" % ten, all(r.get("avgTactTime") is None for r in s))
     # API vs kho cung so; so lenh kho (tong poCount) = so dong API moi thang

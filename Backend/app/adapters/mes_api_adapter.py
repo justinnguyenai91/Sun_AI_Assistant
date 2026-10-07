@@ -1094,7 +1094,7 @@ class ApiDataAdapter:
 
         Cung cong voi B09d1 (supply_service._dw_checked: token dung nha may, routing production, DW_READ_ENABLED).
         Ban ghi PHANG (moi dong = ngay ke hoach x line x model) mang poCount = so lenh that cua nhom: planner cong
-        poCount vao so lenh (khong dem dong) va khong tinh tact (kho khong co tact -> avgTactTime None)."""
+        poCount vao so lenh (khong dem dong); B09d4b: tactSum / tactCount = tu / mau avgTactTime, planner cong roi chia."""
         from datetime import date as _date, datetime as _dt
 
         tid = execution_plan.get("template_id")
@@ -1111,8 +1111,11 @@ class ApiDataAdapter:
         if scoped:
             logger.info("[DW] lenh SX %s co tham so pham vi %s -> duong API", tid, scoped)
             return None
-        if _dw_plan_needs_tact(execution_plan):
-            logger.info("[DW] lenh SX %s can tact (sap xep / cot / loc) -> duong API", tid)
+        # B09d4b: kho co tu / mau tact (tactSum / tactCount) -> cau hoi / sap xep / cot tact doc kho duoc, bo cong tact
+        # tren raw_query / order_by / metrics / columns. LOC theo tact (filters / having, vd tactTimeMin) van ve API:
+        # kho gop theo ngay x line x model, khong loc duoc tung lenh theo tact — doc kho se bo qua dieu kien loc.
+        if _dw_plan_needs_tact({k: execution_plan.get(k) for k in ("filters", "having")}):
+            logger.info("[DW] lenh SX %s loc theo tact -> duong API", tid)
             return None
         f = execution_plan.get("filters") or {}
         routing = f.get("factoryCode") if isinstance(f, dict) else None
@@ -1160,6 +1163,9 @@ class ApiDataAdapter:
             "actualQty": r.get("actual_qty") or 0.0,
             "defectQty": r.get("defect_qty") or 0.0,
             "poCount": r.get("po_count") or 0.0,
+            # B09d4b: tu / mau avgTactTime (chi lenh co tact) — planner cong ca hai roi chia o nhom cuoi
+            "tactSum": r.get("tact_sum") or 0.0,
+            "tactCount": r.get("tact_po_count") or 0.0,
         } for r in got.get("rows") or []]
         if not recs:
             logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
@@ -1175,11 +1181,13 @@ class ApiDataAdapter:
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         data_notes.mark_note(
             "Lệnh sản xuất có ngày kế hoạch từ %s đến %s (ngày lịch, các tháng đã đóng), mọi trạng thái. "
-            "Nguồn: kho bản sao %s (%s, MES production) — chỉ có mã line/model, không có tact time (Tact TB: không có)."
+            "Nguồn: kho bản sao %s (%s, MES production) — chỉ có mã line/model. Tact TB = tổng tact time / số lệnh "
+            "có tact time (lệnh không có tact không tính); nhóm không lệnh nào có tact: để trống."
             % (frm_s, to_s, snap or "không rõ ngày", code),
             "Production orders with plan date from %s to %s (calendar days, closed months), all statuses. "
-            "Source: data warehouse copy of %s (%s, MES production) — line/model codes only, no tact time "
-            "(Avg tact: not available)." % (frm_s, to_s, snap or "unknown date", code))
+            "Source: data warehouse copy of %s (%s, MES production) — line/model codes only. Avg tact = total tact "
+            "time / orders that have a tact time (orders without tact excluded); blank when no order in the group "
+            "has one." % (frm_s, to_s, snap or "unknown date", code))
         logger.info("[DW] lenh SX %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to,
                     len(recs), snap or "?")
         return recs

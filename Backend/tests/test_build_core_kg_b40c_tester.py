@@ -277,7 +277,9 @@ def docker_part():
                   set(cnew) == set(cold) and added == {"fact_quality_claim": ["partner_id", "part_id"],
                                                        "fact_maintenance": ["line_id"],
                                                        "fact_production_order": ["tact_sec"],
-                                                       "facts_daily_line_oee": ["ideal_minutes", "no_tact_qty"]}
+                                                       "facts_daily_line_oee": ["ideal_minutes", "no_tact_qty"],
+                                                       # B09d4b them CO Y tu / mau avgTactTime (o cuoi bang)
+                                                       "facts_daily_po": ["tact_sum", "tact_po_count"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
             m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
             m_old_kg = m_old.get("kg_edge")

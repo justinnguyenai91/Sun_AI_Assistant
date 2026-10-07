@@ -369,6 +369,8 @@ UNIT = [
      ["tests/test_dw_month_b09d4.py"], ""),
     ("OEE tháng lịch B09d4 — tester vòng 1: 21 dòng thật TMS 11/2025 (ideal tính độc lập từ dump) = API = tính tay, số docs 92,56 % (ngày có lịch) vs 109,19 % (cả ngày quét), 1 ngày/vắt năm/go-live DJVN/loss>work/work 0, plan None, kho thật thiếu cột → API, đột biến",
      ["tests/test_b09d4_tester.py"], ""),
+    ("avgTactTime B09d4b: kho tact_sum/tact_po_count (facts_daily_po), Σtact / số lệnh có tact cho cả API lẫn kho (Σ/Σ, không TB của TB), nhóm không tact → None, top-N None cuối, câu tact tháng đóng đọc kho, lọc tact → API, kho thiếu cột → API + log, đột biến",
+     ["tests/test_b09d4b.py"], ""),
     ("Điền tháng thiếu B09d2d: dòng điền số lượng 0 / tỉ lệ None / không chép line, tháng ≤ hiện tại, sắp month None cuối, so tập tháng, top-N không điền, data bẩn, 'Month'/ZWSP = 'month' (lệnh SX), đột biến",
      ["tests/test_fill_thang_b09d2d.py"], ""),
     ("Điền tháng thiếu B09d2d — tester vòng 1: cột tỉ lệ tên lạ / year, hoa-thường camelCase, nhân chứng e915a24 (mọi template, /process-defect, nhánh line), limit/order_by month desc, vắt năm/tương lai, OEE sau điền, 5 đột biến",

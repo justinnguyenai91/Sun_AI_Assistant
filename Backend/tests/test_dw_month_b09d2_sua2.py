@@ -79,7 +79,11 @@ def case_planner():
             check("(b) %s/%s: raw_query planner giu nguyen cau goc" % (lang, duong), p.get("raw_query") == q
                   or (p.get("raw_query") or "").startswith(q))
             r = H.run(p, snap=SNAP)
-            check("(b) %s/%s '%s' -> api: %s" % (lang, duong, q, T2.po_path(r)), T2.po_path(r) == "api")
+            # B09d4b (doi co chu dich): kho co tu / mau tact -> cau tact thang dong doc kho. Template ngoai
+            # DW_PO_TEMPLATES (vd semantic Han -> prod.po.actual.month) van API vi template, khong vi tact.
+            want = "kho" if p.get("template_id") in maa.DW_PO_TEMPLATES else "api"
+            check("(b) %s/%s '%s' (tid=%s) -> %s (B09d4b): %s" % (lang, duong, q, p.get("template_id"), want,
+                                                                T2.po_path(r)), T2.po_path(r) == want)
     for q in ("thống kê sản xuất theo line tháng 8/2026", "production by line in August 2026"):
         ep = T2._decide_schema(q, ["line"])
         r = H.run(T2._as_dw_plan(ep), snap=SNAP)

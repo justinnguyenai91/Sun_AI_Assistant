@@ -44,6 +44,26 @@ def check(name, cond):
         print("SAI ", name)
 
 
+def _khong_tact(x):
+    """B09d4b (doi co chu dich): avgTactTime doi dinh nghia (tong / so lenh CO tact; lenh khong tact khong tinh 0) nen
+    ban cu khac o dung cot nay. Che RIENG avgTactTime khi so nhan chung, moi cot khac van phai giong het; tact moi do
+    test_b09d4b.py kiem."""
+    if isinstance(x, dict):
+        return {k: ("<tact B09d4b>" if k == "avgTactTime" else _khong_tact(v)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_khong_tact(v) for v in x]
+    return x
+
+
+def _tact_khong_0(x):
+    """B09d4b: avgTactTime moi khong bao gio la 0 (None khi khong lenh nao co tact)."""
+    if isinstance(x, dict):
+        return all((v is None or v > 0) if k == "avgTactTime" else _tact_khong_0(v) for k, v in x.items())
+    if isinstance(x, list):
+        return all(_tact_khong_0(v) for v in x)
+    return True
+
+
 def run_with(cls, p, rows):
     pl = cls(None, None, maa.ApiDataAdapter())
     return pl._fill_missing_periods(pl._response_phase([dict(r) if isinstance(r, dict) else r for r in rows], p),
@@ -127,18 +147,23 @@ def case_oracle():
                   any("poId" in r for r in a) and not any("poId" in r for r in b))
         else:
             n_same += 1
-            check("(A) %s %s %r: giong het ban cu (response_phase)" % (tid, ep, gb),
-                  repr(resp_only(Old, p, rows)) == repr(resp_only(Planner, p, rows)))
+            b = resp_only(Planner, p, rows)
+            check("(A) %s %s %r: giong het ban cu (response_phase, tru avgTactTime B09d4b)" % (tid, ep, gb),
+                  repr(_khong_tact(resp_only(Old, p, rows))) == repr(_khong_tact(b)) and _tact_khong_0(b))
     check("(A) da so >= 20 template giong het (%d) va dung 5 template doi (%d)" % (n_same, n_diff),
           n_same >= 20 and n_diff == 5)
     # process-defect voi moi chieu chuoi: giong het ban cu (khong chi month)
     for gb in ("month", "week", "date", "model", "processType", "line", "symptom", "Month", "월"):
         p = {"endpoint": C.DEF_EP, "group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
-        check("(A) process-defect %r giong het ban cu" % gb, repr(resp_only(Old, p, C.DEF)) == repr(resp_only(Planner, p, C.DEF)))
+        b = resp_only(Planner, p, C.DEF)
+        check("(A) process-defect %r giong het ban cu (tru avgTactTime B09d4b)" % gb,
+              repr(_khong_tact(resp_only(Old, p, C.DEF))) == repr(_khong_tact(b)) and _tact_khong_0(b))
     # Plan ep template_id nhung thieu endpoint: giong het ban cu
     for gb in ("month", "week", "date"):
         p = {"group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
-        check("(A) khong endpoint %r giong het ban cu" % gb, repr(resp_only(Old, p, C.API)) == repr(resp_only(Planner, p, C.API)))
+        b = resp_only(Planner, p, C.API)
+        check("(A) khong endpoint %r giong het ban cu (tru avgTactTime B09d4b)" % gb,
+              repr(_khong_tact(resp_only(Old, p, C.API))) == repr(_khong_tact(b)) and _tact_khong_0(b))
 
 
 # ---------------------------------------------------------------- (B) ranh gioi nam

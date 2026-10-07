@@ -33,6 +33,10 @@ CREATE INDEX ON mes_core_new.facts_daily_output (date);
 -- 2. Lenh san xuat theo NGAY KE HOACH (plan_date): so cua LENH (ke hoach / thuc te / loi cua lenh), KHONG phai san
 -- luong lam ra trong ngay — lenh ke hoach 31/07 chay sang 01/08 van nam o 31/07 (san luong theo ngay: facts_daily_output).
 -- defect_qty = so kho tinh (B31b: tong loi MANUAL level product cua lenh, core_35), KHONG phai i_defect_qty cua MES.
+-- B09d4b: tact_sum / tact_po_count = tu / mau cua avgTactTime (giay / sp). Chi lenh CO tact (> 0, huu han — cung dieu
+-- kien voi ideal_minutes muc 6): lenh khong tact ma tinh 0 se keo trung binh xuong, khong phai so that. Luu tu + mau
+-- (khong luu trung binh) de duong doc chia o nhom cuoi (Sigma / Sigma), khong trung binh cua trung binh.
+-- tact_sec la double -> numeric truoc khi cong: tong chinh xac, khong phu thuoc thu tu cong (--check so lam tron).
 CREATE TABLE mes_core_new.facts_daily_po AS
 SELECT :'factory'::text  AS factory,
        o.plan_date,
@@ -43,7 +47,9 @@ SELECT :'factory'::text  AS factory,
        count(*)          AS po_count,
        sum(o.plan_qty)   AS plan_qty,
        sum(o.actual_qty) AS actual_qty,
-       sum(o.defect_qty) AS defect_qty
+       sum(o.defect_qty) AS defect_qty,
+       coalesce(sum(o.tact_sec::numeric) FILTER (WHERE o.tact_sec > 0 AND o.tact_sec < 'Infinity'), 0) AS tact_sum,
+       count(*) FILTER (WHERE o.tact_sec > 0 AND o.tact_sec < 'Infinity') AS tact_po_count
 FROM mes_core_new.fact_production_order o
 GROUP BY o.plan_date, o.line_id, o.line_code, o.model_code, o.status;
 CREATE INDEX ON mes_core_new.facts_daily_po (plan_date);
