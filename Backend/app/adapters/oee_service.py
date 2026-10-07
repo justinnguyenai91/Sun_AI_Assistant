@@ -1059,7 +1059,9 @@ class OeeService:
         _REQ_TOKEN.set(((plan.get("auth") or {}) or {}).get("mes_token")
                        or ((plan.get("auth") or {}) or {}).get("token"))
         filters = plan.get("filters") or {}
-        factory = str(filters.get("factoryCode") or plan.get("factoryCode") or "FAC01")
+        # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
+        from app.planner.factory_registry import routing_key_bat_buoc
+        factory = routing_key_bat_buoc(filters.get("factoryCode"), plan.get("factoryCode"))
         date_from = str(filters.get("from") or "")
         date_to = str(filters.get("to") or "")
         if not date_from or not date_to:

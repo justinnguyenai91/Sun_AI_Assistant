@@ -5,3 +5,15 @@ class MesAuthError(Exception):
         self.endpoint = endpoint
         self.detail = detail or "unauthorized"
         super().__init__(f"{endpoint}: {self.detail}")
+
+
+class ThieuNhaMay(Exception):
+    """Ke hoach khong co ma nha may: phai HOI LAI nguoi dung (luat cung 6).
+
+    Truoc B10g cac dich vu lui ve "FAC01" -> cau cua nguoi o nha may production bi tra bang du lieu
+    MES TEST ma khong ai biet. Lop rieng de app.py bat dung loi nay, khong nham voi loi MES.
+    """
+
+    def __init__(self, noi: str = ""):
+        self.noi = noi
+        super().__init__(f"thieu ma nha may ({noi})" if noi else "thieu ma nha may")

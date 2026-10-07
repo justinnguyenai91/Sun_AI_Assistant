@@ -58,6 +58,20 @@ def api_code(routing_key: str | None) -> str:
     return _codes().get(key, key)
 
 
+def routing_key_bat_buoc(*ung_vien: object) -> str:
+    """Routing key dau tien co mat (strip + upper); khong co thi raise ThieuNhaMay.
+
+    B10g: thay cho mac dinh FAC01 cu o cac dich vu — doan mac dinh = tra du lieu MES TEST cho cau hoi production.
+    Gia tri khong phai chuoi (0, [], {}, None...) coi la THIEU: str(0) = "0" se thanh ma nha may gia.
+    """
+    from app.adapters.errors import ThieuNhaMay
+
+    for v in ung_vien:
+        if isinstance(v, str) and v.strip():
+            return v.strip().upper()
+    raise ThieuNhaMay("routing_key_bat_buoc")
+
+
 def is_production(routing_key: str | None) -> bool:
     key = str(routing_key or "").strip().upper()
     return key in ("TMS", "DJVN", "FAC01_PROD", "DJVN1_PROD")

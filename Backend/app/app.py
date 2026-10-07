@@ -14,7 +14,7 @@ from app.settings import settings
 from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
-from app.adapters.errors import MesAuthError
+from app.adapters.errors import MesAuthError, ThieuNhaMay
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.planner import planner
 from app.planner.planner import Planner as PlannerClass
@@ -840,6 +840,19 @@ _ENDPOINT_LABELS = {
     "/bom/flatting-bom/search": ("định mức BOM", "BOM"),
     "/inbound-delivery/search": ("hàng đang về", "inbound delivery"),
 }
+
+
+def _hoi_nha_may(locale: str) -> str:
+    """Cau hoi lai nha may — dung chung cho Factory guard va ThieuNhaMay tu dich vu (B10g), cung mot cau chu."""
+    return (
+        "Bạn muốn xem dữ liệu nhà máy nào?\n"
+        "• **TMS** hoặc **DJVN** — hệ thống production\n"
+        "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
+        if locale == "vi" else
+        "Which factory should I query?\n"
+        "• **TMS** or **DJVN** — production\n"
+        "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test"
+    )
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
@@ -1723,15 +1736,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         resolved_fc = cand
                         break
             if not resolved_fc or not is_factory_code(resolved_fc):
-                ask = (
-                    "Bạn muốn xem dữ liệu nhà máy nào?\n"
-                    "• **TMS** hoặc **DJVN** — hệ thống production\n"
-                    "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
-                    if locale == "vi" else
-                    "Which factory should I query?\n"
-                    "• **TMS** or **DJVN** — production\n"
-                    "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test"
-                )
+                ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,
@@ -1886,6 +1891,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "hoi_sau"}}
+        except ThieuNhaMay as e:
+            # B10g: guard o tren khong thay nha may nhung ke hoach van toi dich vu khong co factoryCode -> hoi
+            # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
+            logger.info("[B10g] thieu ma nha may tai %s -> hoi lai", e.noi)
+            ask = _hoi_nha_may(locale)
+            await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+            return {
+                "session_id": session_id, "chat_text": ask,
+                "planner_result": {"data": [], "count": 0},
+                "needs_factory": True,
+            }
         except MesAuthError as e:
             # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
             #  - Dung token RIENG cua user (MES truyen sang): MES tu choi = nguoi

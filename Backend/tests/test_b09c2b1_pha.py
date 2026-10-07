@@ -227,11 +227,20 @@ def main():
     S = ss.SupplyService
 
     # ------------------------------------------------------------ (G) gating
-    for fac in ("FAC01", "DJVN1", "FAC01_TEST", "FAC01_CLOUD", "DJVN1_TEST", "XYZ", ""):
+    for fac in ("FAC01", "DJVN1", "FAC01_TEST", "FAC01_CLOUD", "DJVN1_TEST", "XYZ"):
         out, _ = run(plan(factory=fac), kho_rows=KHO, api_rows=API)
         no_kho("routing %r + token" % fac, out)
         check("(G) routing %r: 0 lan kiem token MES prod (%s)" % (fac, MES.checks), not MES.checks)
         check("(G) routing %r: ra bang API" % fac, by(out, "A1") is not None)
+    # B10g: routing rong khong con mac dinh FAC01 (MES test) -> ThieuNhaMay de app hoi lai; 0 kho, 0 luot MES
+    from app.adapters.errors import ThieuNhaMay
+    try:
+        out, _ = run(plan(factory=""), kho_rows=KHO, api_rows=API)
+    except ThieuNhaMay as e:
+        out = e
+    check("(G) routing '' -> ThieuNhaMay (%r)" % type(out).__name__, isinstance(out, ThieuNhaMay))
+    check("(G) routing '': 0 doc kho, 0 luot MES (%s, %s)" % (Kho.sqls, MES.auths),
+          not Kho.sqls and not MES.checks and not MES.fetches and not MES.auths)
     for tag, auth in (("token rong", {"mes_token": ""}), ("chi 'Bearer '", {"mes_token": "Bearer "}),
                       ("khoang trang", {"mes_token": "   "}), ("token so", {"mes_token": 12345}),
                       ("token unicode", {"mes_token": "tôken-có-dấu"}),

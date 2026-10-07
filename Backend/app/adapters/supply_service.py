@@ -831,7 +831,9 @@ class SupplyService:
         auth = auth if isinstance(auth, dict) else {}
         _REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
         filters = plan.get("filters") or {}
-        factory = str(filters.get("factoryCode") or "FAC01")
+        # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
+        from app.planner.factory_registry import routing_key_bat_buoc
+        factory = routing_key_bat_buoc(filters.get("factoryCode"))
         date_from = str(filters.get("from") or "")
         if not date_from:
             from datetime import date as _date
