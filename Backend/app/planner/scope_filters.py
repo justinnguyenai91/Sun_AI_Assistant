@@ -54,7 +54,11 @@ _TU_MA = (
     ("processCode", _PROCESS_RE, r"(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*", r"[A-Z]{2,8}[-_]?\d{1,4}"),
 )
 # Tu noi chi nhan khi dung rieng: "vang"/"android" khong phai "va"/"and".
-_NOI = r"\s*(?:[,&/]|(?:và|va|and|với|voi)(?!\w))\s*"
+_NOI_TOKEN = r"(?:[,&/]|(?:và|va|and|với|voi)(?!\w))"
+# Mot cho noi = 1..3 token LIEN NHAU (", va" / ", and" / ",," go nham): nguoi dung hay dat phay roi moi "va" truoc
+# ma cuoi; chi khop 1 token thi vong noi tiep dung ngay va mat ma sau im lang (BUG-C). Chan tren huu han, moi token
+# an it nhat 1 ky tu -> khong co luong tu long, khong ReDoS. Chu khac chen giua van lam hong khop -> khong gop.
+_NOI = r"\s*" + _NOI_TOKEN + r"(?:\s*" + _NOI_TOKEN + r"){0,2}\s*"
 _NOI_TIEP = {
     khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)\b" % (tu, ma), re.IGNORECASE)
     for khoa, _r, tu, ma in _TU_MA

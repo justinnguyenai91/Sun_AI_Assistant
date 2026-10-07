@@ -198,6 +198,52 @@ try:
     p, notes = schema("so sánh line CA01, và line MO01 tháng 8/2026", line="CA01")
     check("BUG-C duong planner that: 'CA01, va MO01' van giu lineCode=CA01, khong ghi chu -> MO01 mat lang le (%s %s)"
           % (p, notes), not (p.get("lineCode") == "CA01" and not notes))
+    # ---------------------------------------------------------------- vong 3: cho noi = chuoi 1..3 token lien nhau
+    # Lop: (dau , & /) va/hoac (mot tu va/and/voi) dung lien, khoang trang tuy y. ",," (go nham) chon COI LA NOI —
+    # khong co chu khac chen giua nen van la liet ke. Qua 3 token lien (", , , ,") -> khong chac -> khong gop.
+    for q, k, want in [
+            ("line CA01, và MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01, and line MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01, với line MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01,và MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01 ,và MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01 ,\xa0và\tMO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01\xa0,\xa0and\xa0MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01,\nand\nline MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01 / và MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01,, MO01", "lineCode", ["CA01", "MO01"]),
+            ("line CA01, MO01, và RA01", "lineCode", ["CA01", "MO01", "RA01"]),
+            ("line CA01, MO01, and RA01", "lineCode", ["CA01", "MO01", "RA01"]),
+            ("line CA01, MO01, RA01, và SA01", "lineCode", ["CA01", "MO01", "RA01", "SA01"]),
+            ("line CA01, MO01, RA01 và SA01", "lineCode", ["CA01", "MO01", "RA01", "SA01"]),
+            ("compare line CA01, line MO01, line RA01, and line SA01", "lineCode", ["CA01", "MO01", "RA01", "SA01"]),
+            ("dây chuyền CA01, và dây chuyền MO01", "lineCode", ["CA01", "MO01"]),
+            ("máy TMS-013-0001, và máy TMS-016-0001", "equipmentCode", ["TMS-013-0001", "TMS-016-0001"]),
+            ("machine TMS-013-0001, TMS-016-0001, and TMS-017-0001", "equipmentCode",
+             ["TMS-013-0001", "TMS-016-0001", "TMS-017-0001"]),
+            ("công đoạn SH01, và công đoạn BA02", "processCode", ["SH01", "BA02"]),
+            ("process SH01, BA02, and WD03", "processCode", ["SH01", "BA02", "WD03"])]:
+        r = emc(q)
+        check("vong3 noi ket hop %r -> %s (%s)" % (q, want, r), r == {k: want})
+    # ket hop KHONG duoc mo cua cho chu chen giua / ma gia / qua tran token
+    for q in ("line CA01, hoặc MO01", "line CA01, và tháng 8 MO01", "line CA01, và FY2026", "line CA01, và, hoặc MO01",
+              "line CA01, or MO01", "line CA01, and not line MO01", "line CA01, , , , MO01",
+              "công đoạn SH01, hoặc công đoạn BA02", "máy TMS-013-0001, thay vì máy TMS-016-0001"):
+        r = emc(q)
+        check("vong3 ket hop khong gop %r -> {} (%s)" % (q, r), r == {})
+    # ghi chu qua duong planner that phai neu DU moi ma (khong rot ma cuoi)
+    for q, line, n, ds in [("so sánh line CA01, MO01, và RA01 tháng 8/2026", "MO01", 3, "CA01, MO01, RA01"),
+                           ("so sánh line CA01, MO01, RA01, và SA01 tháng 8/2026", "CA01", 4, "CA01, MO01, RA01, SA01"),
+                           ("compare line CA01, and line MO01 in August 2026", "CA01", 2, "CA01, MO01")]:
+        p, notes = schema(q, line=line)
+        check("vong3 planner %r -> go lineCode, ghi chu %d line (%s) (%s %s)" % (q, n, ds, p, notes),
+              not p.get("lineCode") and len(notes) == 1 and ("Câu có %d line (%s)" % (n, ds)) in notes[0][0]
+              and ("%d lines (%s)" % (n, ds)) in notes[0][1])
+    import time as _time
+    _t0 = _time.time()
+    _dai = emc("line CA01" + ", và" * 3000 + " x")
+    check("ReDoS: chuoi ', va' lap 3000 lan < 2 s (%.2fs)" % (_time.time() - _t0), _time.time() - _t0 < 2
+          and _dai == {})
     # ---------------------------------------------------------------- ca bien chuoi (docs/ca-bien-thuong-gap.md muc 2)
     check("NBSP quanh tu noi van tach (%s)" % emc("line CA01\xa0và\xa0MO01"),
           emc("line CA01\xa0và\xa0MO01") == {"lineCode": ["CA01", "MO01"]})
@@ -292,6 +338,7 @@ try:
             "print(json.dumps({'a': sf.extract_multi_codes('line CA01 và MO01'), 'f': plan['params'],"
             " 'h': sf.extract_multi_codes('line CA01 hoặc line MO01'),"
             " 'y': sf.extract_multi_codes('line CA01 và FY2026'),"
+            " 'c': sf.extract_multi_codes('line CA01, MO01, và RA01'),"
             " 'n': len(data_notes.snapshot()['notes'])}))\n" % t)
 
         def chay():
@@ -303,7 +350,8 @@ try:
 
         r = chay()
         check("dot bien: ban sao nguyen van DAT (%s)" % r, r.get("a") == {"lineCode": ["CA01", "MO01"]}
-              and r.get("f") == {"factoryCode": "TMS"} and r.get("n") == 1 and r.get("h") == {} and r.get("y") == {})
+              and r.get("f") == {"factoryCode": "TMS"} and r.get("n") == 1 and r.get("h") == {} and r.get("y") == {}
+              and r.get("c") == {"lineCode": ["CA01", "MO01", "RA01"]})
 
         def dot_bien(rel, cu, moi):
             fp = os.path.join(t, "app", "planner", rel)
@@ -333,6 +381,12 @@ try:
         dot_bien("scope_filters.py", "not _ma_tran_hop_le(khoa, ma, mau)", "False")
         r = chay()
         check("dot bien bo kiem cung dang -> FY2026 hong (%s)" % r, r.get("y") == {"lineCode": ["CA01", "FY2026"]})
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(src)
+        dot_bien("scope_filters.py", '_NOI = r"\\s*" + _NOI_TOKEN + r"(?:\\s*" + _NOI_TOKEN + r"){0,2}\\s*"',
+                 '_NOI = r"\\s*" + _NOI_TOKEN + r"\\s*"')
+        r = chay()
+        check("dot bien _NOI mot token -> BUG-C hong, mat RA01 (%s)" % r, r.get("c") == {"lineCode": ["CA01", "MO01"]})
     finally:
         shutil.rmtree(t)
 finally:
