@@ -229,6 +229,11 @@ class ApiDataAdapter:
                 return base
             else:
                 logger.warning(f"[MES] No base URL configured for factory {fc_upper}, available: {list(self._factory_base_urls.keys())}")
+        else:
+            # B10g: khong co ma nha may -> hoi lai; lui ve EXTERNAL_API_BASE_URL = tra du lieu MES TEST am tham.
+            # Ma co nhung chua cau hinh base van lui nhu cu (viec B10e).
+            from .errors import ThieuNhaMay
+            raise ThieuNhaMay("mes_api_adapter._resolve_base_url")
         # fallback to global base
         fallback = os.getenv("EXTERNAL_API_BASE_URL")
         logger.info(f"[MES] Using fallback base URL: {fallback} (factoryCode={fc})")

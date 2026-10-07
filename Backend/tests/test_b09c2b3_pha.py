@@ -199,7 +199,9 @@ for tag, auth in (("None", None), ("chuoi rong", ""), ("dict rong", {}), ("mes_t
     check("(H) auth %s -> token rong (%r)" % (tag, _Svc.seen), _Svc.seen == [None])
 _Svc.seen = []
 try:
-    asyncio.run(_Svc().execute({"filters": {}, "auth": {"token": "t2"}, "fixed_params": {"view": "stock"}}))
+    # B10g: thieu factoryCode nay la ThieuNhaMay (hoi lai) -> ca nay chi xet token nen gui nha may ro
+    asyncio.run(_Svc().execute({"filters": {"factoryCode": "TMS"}, "auth": {"token": "t2"},
+                                "fixed_params": {"view": "stock"}}))
 except _Stop:
     pass
 check("(H) auth {'token': 't2'} van dung token (%r)" % _Svc.seen, _Svc.seen == ["t2"])

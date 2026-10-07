@@ -75,6 +75,8 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
+    ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
+     ["tests/test_b10g_nha_may.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",

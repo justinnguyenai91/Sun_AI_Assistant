@@ -5,7 +5,7 @@ Chay ApiDataAdapter.execute + QueryBuilder THAT; chi thay mes_gateway.request (b
   (a) prod.query.raw / prod.stat.line / prod.achievement.month: TMS -> factoryPk=FAC01-6, DJVN -> DJVN1-13, dung base URL
   (b) template chi khai factoryPks (quality.defect_rate.line, prod.result.actual.daily) -> khong them factoryPk;
       template map factoryPks -> factoryPk (prod.plan.daily) -> mot gia tri, khong doi
-  (c) khong co nha may -> khong gan pk (khong roi ve FAC01 / TMS)
+  (c) khong co nha may -> ThieuNhaMay (B10g hoi lai), 0 luot MES, khong gan pk
   (d) env MES_FACTORY_DEFAULT_PARAMS thieu / JSON hong / factoryPks rong, trang, NBSP, None -> khong gui; 0 / list /
       ZWSP -> gui dung dieu kien _apply_fixed_and_mapped (None / chuoi trang moi bo)
   (e) nguoi goi dat factoryPk rieng -> giu; factoryPk rong -> lay factoryPks
@@ -127,11 +127,16 @@ def case_other_templates():
 # ---------------------------------------------------------------- (c) khong nha may
 def case_no_factory():
     env()
+    # B10g: khong nha may -> ThieuNhaMay (app hoi lai), 0 luot MES; truoc day lui ve EXTERNAL_API_BASE_URL (MES test)
+    from app.adapters.errors import ThieuNhaMay
     for tid, gb in PO_TPLS:
-        url, ps = sent(plan(tid, gb, None))
-        check("(c) %s khong nha may -> khong pk %r" % (tid, ps), "factoryPk" not in ps and "factoryPks" not in ps)
-        check("(c) %s khong roi ve base TMS/DJVN %r" % (tid, url),
-              bool(url) and not url.startswith(H.PROD_TMS) and not url.startswith(H.PROD_DJVN))
+        try:
+            url, ps = sent(plan(tid, gb, None))
+            err = None
+        except ThieuNhaMay as e:
+            err = e
+        check("(c) %s khong nha may -> ThieuNhaMay (%r)" % (tid, err), isinstance(err, ThieuNhaMay))
+        check("(c) %s khong nha may -> 0 luot MES (%d)" % (tid, len(BAT.calls)), not BAT.calls)
     # nha may khong co trong env default -> khong muon pk cua nha may khac
     url, ps = sent(plan("prod.query.raw", "line", "FAC01"))
     check("(c) FAC01 (khong co default) -> khong pk %r" % ps, "factoryPk" not in ps)
@@ -215,8 +220,15 @@ def case_tester_them():
     url, ps = sent(plan("prod.query.raw", "line", "TMS,DJVN"))
     check("(h1) factoryCode=TMS,DJVN -> khong pk, khong crash %r" % ps, "factoryPk" not in ps)
     # (h1b) factoryCode la list hai nha may (JSON tu LLM hong dang) -> khong doan, khong crash
-    url, ps = sent(plan("prod.query.raw", "line", factory=None, extra={"factoryCode": ["TMS", "DJVN"]}))
-    check("(h1b) factoryCode=[TMS,DJVN] (list) -> khong pk, khong crash %r" % ps, "factoryPk" not in ps)
+    # B10g: factoryCode khong phai chuoi = thieu nha may -> ThieuNhaMay (app hoi lai), 0 luot MES, khong doan
+    from app.adapters.errors import ThieuNhaMay
+    try:
+        sent(plan("prod.query.raw", "line", factory=None, extra={"factoryCode": ["TMS", "DJVN"]}))
+        err = None
+    except ThieuNhaMay as e:
+        err = e
+    check("(h1b) factoryCode=[TMS,DJVN] (list) -> ThieuNhaMay, 0 luot MES (%r, %d)" % (err, len(BAT.calls)),
+          isinstance(err, ThieuNhaMay) and not BAT.calls)
     # (h2) ten nha may tieng Anh/Han ngau nhien -> khong khop ma nao, khong pk, khong roi ve TMS/DJVN
     for fc in ("FACTORY", "공장1", "공장", "工場"):
         url, ps = sent(plan("prod.query.raw", "line", fc))

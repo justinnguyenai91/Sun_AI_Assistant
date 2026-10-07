@@ -252,7 +252,9 @@ class ViewsService:
         auth = plan.get("auth") or {}
         _sup._REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
         f = plan.get("filters") or {}
-        factory = str(f.get("factoryCode") or "FAC01")
+        # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
+        from app.planner.factory_registry import routing_key_bat_buoc
+        factory = routing_key_bat_buoc(f.get("factoryCode"))
         d_from = str(f.get("from") or date.today().replace(day=1).isoformat())[:10]
         d_to = str(f.get("to") or date.today().isoformat())[:10]
         from app.planner.factory_registry import api_code

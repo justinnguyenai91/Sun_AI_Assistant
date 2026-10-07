@@ -3,7 +3,7 @@
 
 Chay `execute` / `_token_ok` that; chi thay mes_gateway.request va dw_reader.closed_period / stock_month.
   (1) routing key co khoang trang / chu thuong / tron hoa-thuong
-  (2) thieu factoryCode -> mac dinh FAC01 (MES test) -> API, khong kiem token, khong doc kho
+  (2) thieu factoryCode -> ThieuNhaMay (B10g: hoi lai, khong mac dinh FAC01 = MES test), 0 luot MES, khong doc kho
   (3) ma la / gan giong ma prod / ky tu Cyrillic / rong
   (4) TMS nhung MES_FACTORY_BASE_URLS khong co TMS (hoac JSON hong): KHONG duoc kiem token voi base mac dinh
       (EXTERNAL_API_BASE_URL = MES test) roi tra so kho production
@@ -23,6 +23,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
+from app.adapters.errors import ThieuNhaMay  # noqa: E402
 
 fails = 0
 total = 0
@@ -154,11 +155,10 @@ def case_missing():
     env()
     for p in (plan(), plan(""), plan(None)):
         rows, chk, fet, asked = run(p)
-        check("(2) thieu factoryCode %r -> mac dinh FAC01 test: 0 kiem, 0 kho, API (%d,%s,%d)"
-              % (p["filters"].get("factoryCode", "<khong co>"), len(chk), asked, len(fet)),
-              not chk and not asked and len(fet) == 3)
-        check("(2) thieu factoryCode -> API goi base test FAC01 (%s)" % fet[:1],
-              fet and all(u.startswith(TEST_FAC) for u in fet))
+        # B10g: truoc day mac dinh FAC01 (MES test) -> API; nay phai hoi lai nha may, khong goi MES nao
+        check("(2) thieu factoryCode %r -> ThieuNhaMay: 0 kiem, 0 kho, 0 API (%r,%d,%s,%d)"
+              % (p["filters"].get("factoryCode", "<khong co>"), type(rows).__name__, len(chk), asked, len(fet)),
+              isinstance(rows, ThieuNhaMay) and not chk and not asked and not fet)
 
 
 def case_strange():
@@ -169,10 +169,11 @@ def case_strange():
         check("(3) ma la %r -> 0 kiem token, 0 doc kho (%d, %s)" % (key, len(chk), asked), not chk and not asked)
         out = asyncio.run(ss.SupplyService()._token_ok(key, TOKEN, "2026-12"))
         check("(3) _token_ok(%r) -> False, khong cache" % key, out is False and not ss._token_cache)
-    # factoryCode khong phai chuoi (so / list) -> execute ep str, khong vo
+    # factoryCode khong phai chuoi (so / list) = thieu nha may (B10g): ThieuNhaMay, khong doc kho, 0 luot MES
     for key in (123, ["TMS"]):
         rows, chk, fet, asked = run(plan(key))
-        check("(3) factoryCode %r -> khong vo, khong doc kho" % (key,), not isinstance(rows, Exception) and not asked)
+        check("(3) factoryCode %r -> ThieuNhaMay, khong doc kho, 0 MES (%r)" % (key, type(rows).__name__),
+              isinstance(rows, ThieuNhaMay) and not asked and not chk and not fet)
 
 
 def case_missing_url():
@@ -214,8 +215,9 @@ def case_djvn():
         check("(6) %s -> kho DJVN1 (%s)" % (key, asked), asked and {a[1] for a in asked} == {"DJVN1"})
         check("(6) %s -> kiem qua tunnel 19084, factoryCode DJVN1" % key,
               len(chk) == 1 and chk[0][0].startswith(PROD_DJVN) and chk[0][1].get("factoryCode") == "DJVN1")
-        check("(6) %s -> cot factoryCode = routing key" % key,
-              from_dw(rows) and all(r.get("factoryCode") == key for r in rows))
+        # B10g: routing_key_bat_buoc chuan hoa strip().upper() -> "djvn" thanh "DJVN"
+        check("(6) %s -> cot factoryCode = routing key viet hoa" % key,
+              from_dw(rows) and all(r.get("factoryCode") == key.strip().upper() for r in rows))
         notes = [w for w in data_notes.warnings(True, False) if "closing_qty" in w]
         check("(6) %s -> ghi chu 'kho DJVN1 (MES production)'" % key,
               notes and "Nguồn: kho DJVN1 (MES production)" in notes[0])

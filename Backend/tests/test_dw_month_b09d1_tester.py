@@ -159,8 +159,9 @@ def case_adapter():
     p = sp(TID, GB)
     p["filters"] = None
     res = B.run(p)
-    check("A20 filters None -> API, khong loi %r" % (res[0] if not isinstance(res[0], list) else "",),
-          isinstance(res[0], list) and not res[3])
+    # B10g: filters None = khong co nha may -> ThieuNhaMay (app hoi lai), khong doc kho; truoc day lui ve MES test
+    check("A20 filters None -> ThieuNhaMay, khong doc kho %r" % (res[0] if not isinstance(res[0], list) else "",),
+          type(res[0]).__name__ == "ThieuNhaMay" and not res[3])
 
 
 def case_planner_scope():

@@ -480,7 +480,11 @@ def case_api_paths():
     api("ngay hong", oplan(frm="2025-11-xx"), expect_checks=0, expect_db=False)
     pf = oplan()
     pf["filters"].pop("factoryCode")
-    api("thieu factoryCode (khong roi ve FAC01 / kho)", pf, expect_checks=0, expect_db=False)
+    # B10g: thieu factoryCode -> ThieuNhaMay (app hoi lai): khong kho, khong kiem token, khong luot MES nao
+    rows, checks, fetches, calls, notes = run(pf)
+    check("(i) thieu factoryCode -> ThieuNhaMay, 0 kiem, 0 MES, 0 kho (%r, %d, %d, %s)"
+          % (type(rows).__name__, len(checks), len(fetches), calls),
+          type(rows).__name__ == "ThieuNhaMay" and not checks and not fetches and not calls)
     api("nhom theo ca", oplan(["line", "shift"]), expect_checks=0, expect_db=False)
     api("nhom theo cong doan", oplan(["line", "process"]), expect_checks=0, expect_db=False)
     api("nhom la (model)", oplan(["line", "model"]), expect_checks=0, expect_db=False)
