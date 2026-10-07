@@ -11,6 +11,9 @@ Khong Groq / MES / sun_dw / Redis. Lop dau vao:
      group_by == "line", group_by list; 2 nha may; cau Han -> du dong, khong nem.
   D. Dot bien: ontology rong -> alias mat -> kiem C phai bao sai.
   E. 6 diem eval (cases_a:82, hoithoai 140/173/218/511/517/553).
+  G. tester2 07/10: tu don le ("thap"/"cao"/"low"/"high") trung CUM TU khong lien quan
+     ("cao su", "thap ap") hoac trung TEN line/model (vd "LOW") -> doan nham chieu hoac
+     huy mat chieu da noi ro bang "nhat"/"-est".
 
 Chay:  python tests/test_b09d2h.py   (tu thu muc Backend)
 """
@@ -365,9 +368,40 @@ def case_eval():
               sp["params"].get("order_by") == want_top1)
 
 
+# ---------------------------------------------------------------- G. tester2 07/10: tu don trung ten/cum tu
+G_CASES = [
+    # (cau, ky vong order_by) - tu chi chieu don le ("thap"/"cao"/"low"/"high") la MOT PHAN cua cum 2 tu khong
+    # lien quan chieu xep hang ("cao su" = rubber, "thap ap" = low-voltage) hoac la chinh TEN line/model (vd
+    # "LOW" dat cho line/model). _TU_TANG_DON_RE / _TU_GIAM_DON_RE chi xet RANH TU, khong biet cum tu hay ten
+    # rieng -> hoac doan nham chieu khi khong ai hoi chieu, hoac huy mat chieu CHAC CHAN nguoi dung da noi ro
+    # bang "nhat"/"-est" (hai_chieu -> None). PHAI SUA: giam_tin_cay_tu_don khi da co explicit "...nhat" nguoc
+    # dau tu mot tu don KHAC (vd ten rieng "LOW" vs "cao nhat" ro rang) khong duoc thang explicit signal.
+    ("top 3 line LOW sản lượng thực tế cao nhất", _ACT_DESC),      # "LOW" trong ten khong duoc thang "cao nhat"
+    ("top 3 line HIGH sản lượng thực tế thấp nhất", _ACT_ASC),     # nguoc lai: "HIGH" khong duoc thang "thap nhat"
+]
+
+
+def case_tu_don_trung():
+    for cau, want in G_CASES:
+        got = TS._top_order_by({"entity": "production", "args": {"top": 3}}, cau)
+        check("G %r -> %r (ky vong %r; PHAI SUA: explicit '...nhat' phai thang tu don trong ten rieng)"
+              % (cau, got, want), got == want)
+
+
+def case_tu_don_trung_that():
+    # Qua ke hoach THAT: "LOW" (ten line/model co the) + "cao nhat" ro rang -> hien tai order_by=None (doc la
+    # hai chieu) -> _response_phase tra DU 5 dong thay vi dung 3 dong CAO nhat (L3, L4, L1). So SAI so dong tra.
+    args = {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31", "group_by": ["line"], "top": 3}
+    ep = _ep("production", args, "top 3 line LOW sản lượng thực tế cao nhất")
+    out = _pl()._response_phase(_rows("FAC01"), ep)
+    got = [_line_of(r) for r in out["data"]]
+    check("G that 'LOW'+'cao nhat' -> top 3 CAO nhat (L3,L4,L1): %d dong, ob=%r, got=%r"
+          % (out["count"], ep.get("order_by"), got), got == ["L3", "L4", "L1"] and out["count"] == 3)
+
+
 def main():
     for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval, case_lop_chieu_don,
-               case_resolver, case_dot_bien_don):
+               case_resolver, case_dot_bien_don, case_tu_don_trung, case_tu_don_trung_that):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
