@@ -11,6 +11,7 @@ dung khong biet line nao la dap an (va cham eval coi la "tra lai ca bang"). O da
 """
 from __future__ import annotations
 
+import decimal
 import math
 import re
 import unicodedata
@@ -109,6 +110,13 @@ def _so(v: Any) -> Optional[float]:
         return None
     if isinstance(v, (int, float)):
         f = float(v)
+    elif isinstance(v, decimal.Decimal):
+        # NUMERIC tu DB ra Decimal; nguon nao chua ep sang float (khac dw_reader) van phai doc duoc.
+        # sNaN nem loi khi float() -> coi nhu rac; NaN/Infinity/qua lon -> isfinite loai ben duoi
+        try:
+            f = float(v)
+        except (ValueError, ArithmeticError):
+            return None
     elif isinstance(v, str):
         t = v.strip().replace(" ", "")
         if _SO_PHAY_NGHIN.match(t):
