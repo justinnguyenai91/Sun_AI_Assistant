@@ -388,6 +388,8 @@ UNIT = [
      ["tests/test_b09d2f_tester2.py"], ""),
     ("Sắp/cắt B09d2g: luật 5 cho nhánh computed + gom nhóm line + gom nhiều chiều (chỉ cắt limit khi đã sắp thật; field lạ/thiếu/cả cột None → đủ dòng + log), enrich tỉ lệ trước khi sắp (\"line đạt kế hoạch thấp nhất\"), ma trận giá trị/limit/field/direction, đột biến",
      ["tests/test_b09d2g.py"], ""),
+    ("Sắp/cắt B09d2g — tester độc lập vòng 1: giá trị âm/plan âm (achievement_rate = None) qua C/L/G, nhánh gom nhiều chiều qua kế hoạch THẬT (to_semantic_plan -> DecisionEngine, không Groq) với \"top\" không order_by -> không bịa top N, nhà máy lạ, field hoa/thường khớp khoá thật (plan_attainment_percent) có giá trị âm/> 100%, bảng rỗng qua kế hoạch thật",
+     ["tests/test_b09d2g_tester1.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
