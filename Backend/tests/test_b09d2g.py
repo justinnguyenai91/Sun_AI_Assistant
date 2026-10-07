@@ -11,7 +11,7 @@ Lop dau vao, moi lop chay cho ca 3 nhanh (C = computed, L = group_by "line", G =
   (e) dong rong: [] -> {"data": [], "count": 0}, khong nem
   (f) so that tu data gia (khong va enrich): "line dat ke hoach thap nhat" asc limit 1 -> dung line tu tinh;
       defect_percent desc; avgTactTime co None (dong kho) xuong cuoi; ca cot avgTactTime None -> du dong;
-      field resolver "defect_count" khong khop "totalDefectQty" -> du dong + log "limit ... bo qua"
+      field khong co cot (xyz_metric; B09d2h da ghep defect_count -> totalDefectQty) -> du dong + log "limit ... bo qua"
   (g) grep/AST: _response_phase khong con goi _apply_limit( / _apply_order_by( truc tiep
   (h) dot bien: _sap_roi_cat cat khong can sap (ban cu) / enrich sau khi sap -> bo do
 
@@ -251,17 +251,19 @@ def case_that():
         k2 = dict(kho, lineCode="L8")
         got, _ = run(br, {"field": "avgTactTime", "direction": "asc"}, 1, rows=[kho, k2])
         check("(f) %s ca cot avgTactTime None -> du 2 dong: %s" % (br, got), sorted(got) == ["L8", "L9"])
-        # resolver dat defect_count, dong mang totalDefectQty -> khong khop -> du dong + log bo qua
+        # field khong co cot / khong co alias -> du dong + log bo qua.
+        # B09d2h: truoc day ca nay dung "defect_count" (chua ghep duoc totalDefectQty); B09d2h ghep qua ontology
+        # source_fields nen doi sang ten that su la (test_b09d2h.py kiem defect_count -> totalDefectQty).
         bat = _Bat()
         PL.logger.addHandler(bat)
         lv = PL.logger.level
         PL.logger.setLevel(logging.DEBUG)
         try:
-            got, _ = run(br, {"field": "defect_count", "direction": "desc"}, 2, rows=_rows_that())
+            got, _ = run(br, {"field": "xyz_metric", "direction": "desc"}, 2, rows=_rows_that())
         finally:
             PL.logger.removeHandler(bat)
             PL.logger.setLevel(lv)
-        check("(f) %s field 'defect_count' khong khop -> du 4 dong: %s" % (br, got), len(got) == 4)
+        check("(f) %s field 'xyz_metric' khong khop -> du 4 dong: %s" % (br, got), len(got) == 4)
         check("(f) %s co log 'limit ... bo qua': %s" % (br, bat.msgs),
               any("limit" in m and "bo qua" in m for m in bat.msgs))
     # computed that: ty le actual/plan theo line

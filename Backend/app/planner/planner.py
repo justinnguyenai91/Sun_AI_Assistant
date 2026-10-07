@@ -286,7 +286,37 @@ def _khop_field(field: Any, rows: Any) -> Any:
     thap: Dict[str, Any] = {}
     for x in keys:
         thap.setdefault(str(x).lower(), x)
+    if k.lower() not in thap:
+        return _khop_field_ontology(field, keys, thap)
     return thap.get(k.lower())
+
+
+def _khop_field_ontology(field: str, keys: Dict[Any, Any], thap: Dict[str, Any]) -> Any:
+    """B09d2h: resolver/tool_selector ghi ten metric chuan (defect_count, actual_production_qty, plan_qty) nhung
+    dong da gom (nhanh line / group_by list) mang totalDefectQty/totalActualQty/totalPlanQty -> khong khop ->
+    "top N" tra du dong. Doc source_fields cua metric trong ontology (cung nguon voi fallback measure) thay vi
+    chep bang alias rieng. Chi chay SAU ba buoc khop truc tiep: cot that cung ten luon thang alias.
+    Metric khong co trong ontology / khong source field nao co trong dong -> None (luat 5, khong doan)."""
+    want = field.strip().lower()
+    if not want:
+        return None
+    mdef = None
+    for name, spec in _load_ontology_metrics().items():
+        if str(name).lower() == want:
+            mdef = spec
+            break
+    src = mdef.get("source_fields") if isinstance(mdef, dict) else None
+    if not isinstance(src, list):
+        return None
+    for s in src:
+        if not isinstance(s, str):
+            continue
+        if s in keys:
+            return s
+        hit = thap.get(s.lower())
+        if hit is not None:
+            return hit
+    return None
 
 
 def _sap_theo(rows: Any, ob: Any) -> Tuple[Any, bool]:

@@ -391,6 +391,8 @@ UNIT = [
      ["tests/test_b09d2g.py"], ""),
     ("Sắp/cắt B09d2g — tester độc lập vòng 1: giá trị âm/plan âm (achievement_rate = None) qua C/L/G, nhánh gom nhiều chiều qua kế hoạch THẬT (to_semantic_plan -> DecisionEngine, không Groq) với \"top\" không order_by -> không bịa top N, nhà máy lạ, field hoa/thường khớp khoá thật (plan_attainment_percent) có giá trị âm/> 100%, bảng rỗng qua kế hoạch thật",
      ["tests/test_b09d2g_tester1.py"], ""),
+    ("Sắp/cắt B09d2h: \"top N\" ra đúng N dòng — ghép field metric chuẩn ↔ cột gom (totalDefectQty/totalActualQty/totalPlanQty) qua ontology source_fields; tool_selector đặt order_by khi chắc metric + chiều (vi/en; Hàn, phủ định, so sánh, mức thay đổi, kém/worst → không đặt); kế hoạch thật 3 nhánh × 2 nhà máy, đột biến, 6 điểm eval",
+     ["tests/test_b09d2h.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",

@@ -182,9 +182,12 @@ def case_schema(P=Planner):
     rows = [{"line": "L%d" % i, "oee_pct": v} for i, v in enumerate([80, 95, 60, 70, None, "N/A"], 1)]
     ep = _schema_plan("top 3 line OEE thấp nhất tháng 9",
                       {"factory": "FAC01", "from": "2026-09-01", "to": "2026-09-30", "group_by": ["line"], "top": 3})
-    check("(8) ke hoach schema: adapter oee, limit 3, khong order_by: %s"
+    # B09d2h: tool_selector nay dat order_by khi "top" + metric + chieu ro ("OEE thap nhat" -> oee asc). Dong OEE
+    # mang oee_pct, ontology oee chua co source_fields -> khong khop -> van du dong (kiem ngay duoi), khong bia.
+    check("(8) ke hoach schema: adapter oee, limit 3, order_by rong hoac oee asc: %s"
           % {k: ep.get(k) for k in ("adapter", "limit", "order_by")},
-          ep.get("adapter") == "oee" and ep.get("limit") == 3 and not ep.get("order_by"))
+          ep.get("adapter") == "oee" and ep.get("limit") == 3
+          and ep.get("order_by") in (None, {"field": "oee", "direction": "asc"}))
     o = P(None, None, maa.ApiDataAdapter())._response_phase([dict(r) for r in rows], ep)
     check("(8) top 3 thap nhat khong order_by -> du 6 dong, khong bia L1-L3: %s" % av(o["data"], "line"),
           o["count"] == 6 and av(o["data"], "line") == ["L1", "L2", "L3", "L4", "L5", "L6"])
