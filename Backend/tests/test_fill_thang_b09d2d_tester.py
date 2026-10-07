@@ -244,7 +244,10 @@ def case_limit(P=Planner):
         except (TypeError, ValueError):
             n = 0
         if n > 0:
-            check("(4) limit %r: khong vuot limit (%d dong)" % (lim, len(out)), len(out) <= n)
+            # B09d2g (luat 5): plan nay khong co order_by -> khong cat limit, tra du 3 thang that (truoc day cat
+            # N thang dau = bia "top N"); van khong duoc vuot so thang that (khong dien them).
+            check("(4) limit %r: khong cat khi chua sap, du 3 thang that (%d dong)" % (lim, len(out)),
+                  sorted(months(out)) == sorted(co))
             check("(4) limit %r: khong co dong dien" % (lim,), "2025-12" not in months(out))
         if lim in (0, "0", None):
             check("(4) limit %r: van dien 12" % (lim,), "2025-12" in months(out))
