@@ -442,9 +442,35 @@ def case_lop_ro_thang_don():
         check("H-R %r -> %r (ky vong %r)" % (cau, got, want), got == want)
 
 
+I_CASES = [
+    # tester3 07/10: mau RO ("...nhat"/"-est") doi \s+ (dau cach) GIUA hai tu cua cum cuc han ("cao" + "nhat").
+    # Gach noi khong phai \s -> "cao-nhat" KHONG khop _TOP_TANG_RE/_TOP_GIAM_RE, roi ve tin hieu DON LE, dung
+    # cap voi ten rieng nguoc chieu ("LOW") -> tang_ro == giam_ro (False, False, cung cap) -> KHONG override ->
+    # ca hai don le cung True -> None (mat order_by/limit) DU CAU RO Y "cao-nhat" = cao nhat. NEN SUA SAU (khong
+    # phai suon chinh: moi H_CASES voi dau cach thuong — cach viet tieng Viet pho bien — deu dung; gach noi giua
+    # "cao"/"thap" va "nhat" la bien dang hiem). Khoa ca hien trang de khong lam lo them hong khi co coder khac
+    # doi _chieu_top. (Ca gach_duoi "thap_nhat" KHONG dua vao day: boundary (?<!\w)/(?!\w) coi "_" la \w nen
+    # "thap_nhat" khong khop CA explicit CA don le -> chi con "HIGH" quyet dinh -> desc SAI chieu, nguy hiem hon
+    # None; day la rui ro ranh-tu da biet (ca-bien-thuong-gap.md nhom 2, dong 40), ghi bao cao, khong chep lai.)
+    ("top 3 line LOW sản lượng thực tế cao-nhất", None),            # NEN SUA SAU: y muon desc, hien None
+    # Doi chung: ten rieng co GACH NOI bao quanh ("L-CAO-01") thi gach noi la RANH TU nen "CAO" van tach rieng
+    # duoc thanh tu don le; nhung co tin hieu RO ro rang ("thap nhat", co dau cach) o cho khac trong cau thi
+    # override van thang dung (khong bi tu don trong ten lam mo ho). Xac nhan KHONG hong theo override coder3.
+    ("top 3 line L-CAO-01 sản lượng thực tế thấp nhất", _ACT_ASC),
+]
+
+
+def case_gach_noi():
+    for cau, want in I_CASES:
+        got = TS._top_order_by({"entity": "production", "args": {"top": 3}}, cau)
+        check("I %r -> %r (ky vong %r; dong 1 NEN SUA SAU, khong PHAI SUA vong nay)" % (cau, got, want),
+              got == want)
+
+
 def main():
     for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval, case_lop_chieu_don,
-               case_resolver, case_dot_bien_don, case_tu_don_trung, case_tu_don_trung_that, case_lop_ro_thang_don):
+               case_resolver, case_dot_bien_don, case_tu_don_trung, case_tu_don_trung_that, case_lop_ro_thang_don,
+               case_gach_noi):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
