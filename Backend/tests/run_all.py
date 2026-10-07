@@ -73,6 +73,7 @@ for _stream in (sys.stdout, sys.stderr):
 # Cac bo docker/nang chay SONG SONG: moi bo co container rieng, khoa trong mkdtemp rieng, bien
 # moi truong rieng tung process (da kiem 21/09) -> khong giam len nhau. Toi da DEFAULT_SONG_SONG bo cung luc.
 UNIT = [
+    ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
