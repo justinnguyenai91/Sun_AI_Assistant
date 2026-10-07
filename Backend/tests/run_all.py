@@ -77,6 +77,8 @@ UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
+    ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
+     ["tests/test_b07f_nhieu_ma.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",

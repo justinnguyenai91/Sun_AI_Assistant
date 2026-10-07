@@ -1,0 +1,255 @@
+# -*- coding: utf-8 -*-
+"""B07f — cau GO THANG >= 2 ma cung loai ("line CA01 va line MO01") khong duoc giau ma sau.
+
+Truoc B07f: ten_goi chi biet TEN goi, resolver/LLM lay ma DAU -> chi tra CA01, MO01 bo im lang.
+Sau: scope_filters.extract_multi_codes tim moi ma go thang; Planner._ten_goi_bo gop vao khoa bo -> _merge_ten_goi
+bo loc khoa do + ghi chu neu du ma (luat B07b/B07b2).
+
+Lop dau vao:
+  (a) 2 ma co tu loai moi ma / chi tu loai dau / 3 ma / tu noi , va and & / voi
+  (b) trung khac hoa thuong = 1 ma          (c) 1 ma -> giu nguyen, khong ghi chu
+  (d) ma nha may canh ma khong tinh          (e) may / cong doan 2 ma
+  (f) ke hoach gia LLM (schema) da dien lineCode=CA01 -> bi go, ghi chu "CA01, MO01"; ca duong regex resolver
+  (g) _ten_goi_bo san [CA01, RA01] + ma go thang -> du ma, khong trung
+  (h) khoa la / gia tri khong phai list bi bo   (i) en/ko khong ma -> {}
+  chong bat nham: tu thuong / chu ngan sau "va" khong phai ma
+  dot bien (ban sao trong tempfile.mkdtemp()): bo phan gop -> (f) hong; bo mau noi tiep -> (a) hong
+Chay:  python tests/test_b07f_nhieu_ma.py   (tu thu muc Backend). Khong goi Groq / MES / DB.
+"""
+import io
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.adapters import data_notes  # noqa: E402
+from app.planner import scope_filters as sf  # noqa: E402
+from app.planner.planner import Planner  # noqa: E402
+from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+fails = 0
+cases = 0
+
+
+def check(name, cond):
+    global fails, cases
+    cases += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# Khong co MES_FACTORY_BASE_URLS thi is_factory_code coi moi ma dang line la nha may -> dat danh sach that.
+_kfc = sf.known_factory_codes
+sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
+logging.disable(logging.CRITICAL)
+emc = sf.extract_multi_codes
+P = Planner(SemanticResolver(), None, None)
+
+
+def schema(q, line="CA01", bo=None, fac="TMS"):
+    """Duong chat that: app.py:1799 luon dat _ten_goi_bo (rong khi khong co ten goi)."""
+    data_notes.begin()
+    tp = {"entity": "production", "tool": "san_luong",
+          "args": {"from": "2026-08-01", "to": "2026-08-31", "factory": fac, "line": line}}
+    req = {"_tool_plan": tp, "context": {"factoryCode": fac}, "user_input": q, "original_input": q,
+           "_ten_goi_bo": {} if bo is None else bo}
+    plan = P._semantic_phase(req)
+    return plan["params"], [n for n in data_notes.snapshot()["notes"]]
+
+
+try:
+    # ---------------------------------------------------------------- (a) nhieu ma
+    for q, want in [
+            ("so sánh sản lượng line CA01 và line MO01 tháng 8/2026", ["CA01", "MO01"]),
+            ("so sánh line CA01 và MO01 tháng 8", ["CA01", "MO01"]),
+            ("line CA01, MO01 and RA01", ["CA01", "MO01", "RA01"]),
+            ("line CA01, line MO01, line RA01", ["CA01", "MO01", "RA01"]),
+            ("line CA01 & MO01", ["CA01", "MO01"]),
+            ("line CA01 / MO01", ["CA01", "MO01"]),
+            ("line CA01 với line MO01", ["CA01", "MO01"]),
+            ("line CA01 voi MO01", ["CA01", "MO01"]),
+            ("line CA01 va MO01", ["CA01", "MO01"]),
+            ("dây chuyền CA01 và dây chuyền MO01", ["CA01", "MO01"]),
+            ("line ca01 và mo01", ["CA01", "MO01"]),
+            ("compare line CA01 and line MO01 in August 2026", ["CA01", "MO01"]),
+            ("line CA01 tháng 8 và line MO01 tháng 9", ["CA01", "MO01"])]:
+        r = emc(q)
+        check("(a) %r -> %s (%s)" % (q, want, r), r == {"lineCode": want})
+    # ---------------------------------------------------------------- (b) trung khac hoa thuong
+    for q in ("line CA01 và line ca01", "line CA01, CA01", "line ca01 và CA01"):
+        check("(b) %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
+    check("(b) 'line CA01, ca01 va MO01' -> 2 ma", emc("line CA01 và line ca01 và line MO01") == {"lineCode": ["CA01", "MO01"]})
+    # ---------------------------------------------------------------- (c) mot ma
+    for q in ("sản lượng line CA01 tháng 8/2026", "line CA01", ""):
+        check("(c) %r -> {}" % q, emc(q) == {})
+    check("(c) None -> {}", emc(None) == {})
+    p, notes = schema("sản lượng line CA01 tháng 8/2026")
+    check("(c) schema 1 ma -> giu CA01, khong ghi chu (%s %s)" % (p, notes), p.get("lineCode") == "CA01" and not notes)
+    # ---------------------------------------------------------------- (d) ma nha may
+    for q in ("line CA01 và FAC01", "line CA01 và line DJVN1", "line FAC01 và line CA01", "line CA01 & line djvn1",
+              "công đoạn SH01 và FAC01"):
+        check("(d) %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
+    check("(d) nha may giua chuoi khong cat chuoi", emc("line CA01, FAC01, MO01") == {"lineCode": ["CA01", "MO01"]})
+    p, notes = schema("sản lượng line CA01 nhà máy FAC01 tháng 8/2026")
+    check("(d) schema line + nha may -> giu CA01 (%s)" % p, p.get("lineCode") == "CA01" and not notes)
+    # ---------------------------------------------------------------- (e) may / cong doan
+    for q, k, want in [
+            ("máy TMS-013-0001 và máy TMS-016-0001", "equipmentCode", ["TMS-013-0001", "TMS-016-0001"]),
+            ("machine TMS-013-0001, TMS-016-0001", "equipmentCode", ["TMS-013-0001", "TMS-016-0001"]),
+            ("máy STA0101 và STA0102", "equipmentCode", ["STA0101", "STA0102"]),
+            ("công đoạn SH01 và công đoạn BA02", "processCode", ["SH01", "BA02"]),
+            ("process SH01 / BA02", "processCode", ["SH01", "BA02"])]:
+        check("(e) %r -> %s (%s)" % (q, want, emc(q)), emc(q) == {k: want})
+    r = emc("line CA01 và line MO01, máy TMS-013-0001 và TMS-016-0001")
+    check("(e) line + may cung cau -> hai khoa (%s)" % r, r == {"lineCode": ["CA01", "MO01"],
+                                                               "equipmentCode": ["TMS-013-0001", "TMS-016-0001"]})
+    check("(e) line + 1 may -> chi khoa line", emc("line CA01 và line MO01, máy TMS-013-0001") == {"lineCode": ["CA01", "MO01"]})
+    # ---------------------------------------------------------------- chong bat nham
+    for q in ("line CA01 và ca 3 tháng 8", "line CA01 và tháng 8/2026", "line CA01 và top10", "line CA01 vang",
+              "line CA01 and android5", "line CA01 với 2 ca", "line CA01 và line motor", "line CA01 và Q3",
+              "line CA01, sản lượng MO01", "line CA01 và model 10101-R01", "line CA01 & OK"):
+        check("chong bat nham %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
+    # ---------------------------------------------------------------- (i) en / ko khong ma
+    for q in ("compare output of line A and line B in August 2026", "8월 라인 생산량 비교", "라인 CA01 과 MO01",
+              "output by line for August 2026"):
+        check("(i) %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
+    # ---------------------------------------------------------------- ca bien chuoi (docs/ca-bien-thuong-gap.md muc 2)
+    check("NBSP quanh tu noi van tach (%s)" % emc("line CA01\xa0và\xa0MO01"),
+          emc("line CA01\xa0và\xa0MO01") == {"lineCode": ["CA01", "MO01"]})
+    check("tab/xuong dong quanh tu noi", emc("line CA01\tvà\nMO01") == {"lineCode": ["CA01", "MO01"]})
+    # ZWSP dinh vao ma: khong chac -> khong tach (giu hanh vi cu, 1 ma), khong vo
+    check("ZWSP giua ma va tu noi -> khong vo", isinstance(emc("line CA01​ và MO01"), dict))
+    check("ma o cuoi chuoi", emc("line CA01,MO01") == {"lineCode": ["CA01", "MO01"]})
+    check("nha may DJVN1 va FAC01 (khong tu loai line) -> {}", emc("nhà máy DJVN1 và FAC01") == {})
+    import time as _time
+    _t0 = _time.time()
+    _dai = emc("line CA01" + " và MO01" * 300 + " " + "và " * 700 + "x" * 2000)
+    check("ReDoS: chuoi ~6000 ky tu < 2 s (%.2fs)" % (_time.time() - _t0), _time.time() - _t0 < 2
+          and _dai == {"lineCode": ["CA01", "MO01"]})
+    _t0 = _time.time()
+    emc("line " + "CA01 , " * 1500)
+    check("ReDoS: chuoi noi dai < 2 s (%.2fs)" % (_time.time() - _t0), _time.time() - _t0 < 2)
+    # tu loai/dang ma cua mau noi tiep phai la DUNG phan cua regex extract_scope_filters (khong troi dang)
+    for khoa, rx, tu, ma in sf._TU_MA:
+        check("dang ma %s nam trong regex goc" % khoa, tu in rx.pattern and ma in rx.pattern)
+    check("extract_scope_filters khong doi: van lay ma dau",
+          sf.extract_scope_filters("line CA01 và line MO01") == {"lineCode": "CA01"})
+
+    # ---------------------------------------------------------------- (f) LLM/schema da dien lineCode
+    p, notes = schema("so sánh sản lượng line CA01 và line MO01 tháng 8/2026")
+    check("(f) schema: lineCode=CA01 bi go (%s)" % p, not p.get("lineCode") and not p.get("lineName")
+          and p.get("factoryCode") == "TMS")
+    check("(f) schema: ghi chu neu du 'CA01, MO01' (%s)" % notes, len(notes) == 1
+          and "Câu có 2 line (CA01, MO01)" in notes[0][0] and "toàn nhà máy FAC01" in notes[0][0]
+          and "2 lines (CA01, MO01)" in notes[0][1])
+    p, notes = schema("so sánh line CA01, MO01 và RA01 tháng 8/2026", line="MO01")
+    check("(f) schema 3 ma, LLM chon ma giua -> van go, ghi du (%s %s)" % (p, notes), not p.get("lineCode")
+          and len(notes) == 1 and "CA01, MO01, RA01" in notes[0][0])
+    p, notes = schema("so sánh line AR01 và line AR02 tháng 8/2026", line="AR01", fac="DJVN")
+    check("(f) DJVN: go line, ghi chu nha may DJVN1 (%s %s)" % (p, notes), not p.get("lineCode")
+          and p.get("factoryCode") == "DJVN" and len(notes) == 1 and "toàn nhà máy DJVN1" in notes[0][0])
+    # duong regex (khong schema) cung qua _merge_ten_goi
+    data_notes.begin()
+    q = "so sánh sản lượng line CA01 và line MO01 tháng 8/2026"
+    plan = P._semantic_phase({"context": {"factoryCode": "TMS"}, "user_input": q, "original_input": q,
+                              "_ten_goi_bo": {}})
+    notes = data_notes.snapshot()["notes"]
+    check("(f) resolver: lineCode go + ghi chu (%s %s)" % (plan.get("params"), notes),
+          not (plan.get("params") or {}).get("lineCode") and len(notes) == 1 and "CA01, MO01" in notes[0][0])
+    # nguoi goi truc tiep (khong _ten_goi_bo) cung duoc
+    data_notes.begin()
+    plan = {"params": {"factoryCode": "TMS", "lineCode": "CA01"}}
+    Planner._merge_ten_goi(plan, {"original_input": "line CA01 và line MO01", "context": {"factoryCode": "TMS"}})
+    check("(f) khong _ten_goi_bo -> van go (%s)" % plan["params"], plan["params"] == {"factoryCode": "TMS"})
+
+    # ---------------------------------------------------------------- (g) gop voi khoa bo co san
+    bo = Planner._ten_goi_bo({"_ten_goi_bo": {"lineCode": ["CA01", "RA01"]},
+                              "original_input": "line rotor a, line CA01 và line MO01"}, {})
+    check("(g) [CA01,RA01] + go thang CA01,MO01 -> 3 ma (%s)" % bo, bo == {"lineCode": ["CA01", "RA01", "MO01"]})
+    bo = Planner._ten_goi_bo({"_ten_goi_bo": {"lineCode": ["RA01", "SA01"]},
+                              "original_input": "line rotor a, line stator a và line MO01"}, {})
+    check("(g) khoa bo vi ten goi + 1 ma go thang -> them (%s)" % bo, bo == {"lineCode": ["RA01", "SA01", "MO01"]})
+    bo = Planner._ten_goi_bo({"_ten_goi_bo": {"equipmentCode": ["TMS-013-0001", "TMS-016-0001"]},
+                              "original_input": "máy a, máy b, line CA01"}, {})
+    check("(g) khoa khac khong bo vi 1 ma line (%s)" % bo, bo == {"equipmentCode": ["TMS-013-0001", "TMS-016-0001"]})
+    p, notes = schema("line rotor a, line CA01 và line MO01 tháng 8/2026", bo={"lineCode": ["CA01", "RA01"]})
+    check("(g) schema: ghi chu 3 line (%s)" % notes, len(notes) == 1 and "Câu có 3 line (CA01, RA01, MO01)" in notes[0][0])
+
+    # ---------------------------------------------------------------- (h) khoa la / gia tri la
+    for gia, want in [({"factoryCode": ["X", "Y"]}, {}), ({"lineCode": "CA01"}, {}), ({"lineCode": []}, {}),
+                      ({"lineCode": None}, {}), ("lineCode", {}), (["lineCode"], {}), (None, {}),
+                      ({"khoaLa": ["A", "B"], "processCode": ["06S1", "10BA"]}, {"processCode": ["06S1", "10BA"]}),
+                      ({"lineCode": ("ca01", "MO01", "CA01")}, {"lineCode": ["CA01", "MO01"]})]:
+        bo = Planner._ten_goi_bo({"_ten_goi_bo": gia, "original_input": "sản lượng line CA01"}, {})
+        check("(h) _ten_goi_bo=%r -> %s (%s)" % (gia, want, bo), bo == want)
+    p, notes = schema("sản lượng line CA01 tháng 8/2026", bo={"factoryCode": ["X", "Y"]})
+    check("(h) khoa factoryCode la -> factoryCode van con, CA01 giu (%s)" % p,
+          p.get("factoryCode") == "TMS" and p.get("lineCode") == "CA01" and not notes)
+    check("(h) request khong phai dict -> {}", Planner._ten_goi_bo("line CA01 và MO01", {}) == {})
+
+    # ---------------------------------------------------------------- dot bien trong ban sao (mkdtemp)
+    t = tempfile.mkdtemp(prefix="b07f_")
+    try:
+        shutil.copytree(os.path.join(BACKEND, "app"), os.path.join(t, "app"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        probe = (
+            "import json, logging, sys\n"
+            "sys.path.insert(0, %r)\n"
+            "logging.disable(logging.CRITICAL)\n"
+            "from app.adapters import data_notes\n"
+            "from app.planner import scope_filters as sf\n"
+            "sf.known_factory_codes = lambda: {'FAC01', 'DJVN1', 'TMS', 'DJVN'}\n"
+            "from app.planner.planner import Planner\n"
+            "data_notes.begin()\n"
+            "plan = {'params': {'factoryCode': 'TMS', 'lineCode': 'CA01'}}\n"
+            "Planner._merge_ten_goi(plan, {'_ten_goi_bo': {}, 'original_input': 'line CA01 và line MO01',"
+            " 'context': {'factoryCode': 'TMS'}})\n"
+            "print(json.dumps({'a': sf.extract_multi_codes('line CA01 và MO01'), 'f': plan['params'],"
+            " 'n': len(data_notes.snapshot()['notes'])}))\n" % t)
+
+        def chay():
+            out = subprocess.run([sys.executable, "-c", probe], cwd=t, capture_output=True, text=True, timeout=120)
+            try:
+                return json.loads(out.stdout.strip().splitlines()[-1])
+            except Exception:  # noqa: BLE001
+                return {"loi": out.stderr[-300:]}
+
+        r = chay()
+        check("dot bien: ban sao nguyen van DAT (%s)" % r, r.get("a") == {"lineCode": ["CA01", "MO01"]}
+              and r.get("f") == {"factoryCode": "TMS"} and r.get("n") == 1)
+
+        def dot_bien(rel, cu, moi):
+            fp = os.path.join(t, "app", "planner", rel)
+            with open(fp, encoding="utf-8") as f:
+                src = f.read()
+            check("dot bien: tim thay %r trong %s" % (cu, rel), cu in src)
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write(src.replace(cu, moi))
+            return src, fp
+
+        src, fp = dot_bien("planner.py", "extract_multi_codes(str(text), toi_thieu=1).items()", "{}.items()")
+        r = chay()
+        check("dot bien bo gop -> (f) hong (%s)" % r, r.get("f") == {"factoryCode": "TMS", "lineCode": "CA01"}
+              and r.get("n") == 0)
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(src)
+        dot_bien("scope_filters.py", "n = tiep.match(s, pos)", "n = None")
+        r = chay()
+        check("dot bien bo mau noi tiep -> (a) 'line CA01 và MO01' hong (%s)" % r, r.get("a") == {})
+    finally:
+        shutil.rmtree(t)
+finally:
+    sf.known_factory_codes = _kfc
+    logging.disable(logging.NOTSET)
+
+print("%d/%d ca dung" % (cases - fails, cases))
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
+sys.exit(1 if fails else 0)

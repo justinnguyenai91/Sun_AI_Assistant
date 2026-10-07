@@ -44,6 +44,21 @@ _LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)
 _EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})\b", re.IGNORECASE)
 _PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})\b", re.IGNORECASE)
 
+# B07f: tu loai + dang ma CUNG voi ba regex tren (test_b07f kiem chung nam trong .pattern) de mau noi tiep
+# ("line CA01 va MO01", "may A, may B") khong bat ma khac dang voi ma extract_scope_filters lay.
+_TU_MA = (
+    ("lineCode", _LINE_RE, r"(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?", r"[A-Z]{2,6}\d{1,4}"),
+    ("equipmentCode", _EQUIP_RE, r"(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*",
+     r"[A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6}"),
+    ("processCode", _PROCESS_RE, r"(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*", r"[A-Z]{2,8}[-_]?\d{1,4}"),
+)
+# Tu noi chi nhan khi dung rieng: "vang"/"android" khong phai "va"/"and".
+_NOI = r"\s*(?:[,&/]|(?:và|va|and|với|voi)(?!\w))\s*"
+_NOI_TIEP = {
+    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)\b" % (tu, ma), re.IGNORECASE)
+    for khoa, _r, tu, ma in _TU_MA
+}
+
 
 # Ten line nguoi dung goi bang chu: "line Motor", "day chuyen Stator".
 _LINE_NAME_RE = re.compile(
@@ -119,6 +134,48 @@ def extract_scope_filters(text: str) -> Dict[str, str]:
     m = _PROCESS_RE.search(s)
     if m:
         out["processCode"] = m.group(1).upper()
+    return out
+
+
+def _la_ma_nha_may(khoa: str, code: str) -> bool:
+    # line: cung luat voi extract_scope_filters (khong biet nha may nao -> moi ma dang line deu coi la nha may, nen
+    # hai ham cung bo qua). May/cong doan: chi so voi danh sach nha may that, khong luat du phong theo dang ma.
+    if khoa == "lineCode":
+        return is_factory_code(code)
+    return str(code).upper() in known_factory_codes()
+
+
+def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
+    """B07f: {khoa: [ma...]} cac ma GO THANG trong cau, theo thu tu xuat hien, viet hoa, bo trung.
+    Mac dinh chi tra khoa co >= 2 ma khac nhau (cau neu nhieu ma -> planner bo loc khoa do + ghi chu du ma).
+    Ma tran (khong tu loai) sau tu noi chi nhan khi viet hoa — hoac ma dau cau cung viet thuong ("line ca01 va
+    mo01") — de "line CA01 va top10" khong thanh hai line."""
+    s = str(text or "")
+    out: Dict[str, List[str]] = {}
+    for khoa, rx, _tu, _ma in _TU_MA:
+        seen: List[str] = []
+
+        def _them(c: str) -> None:
+            c = c.upper()
+            if c not in seen and not _la_ma_nha_may(khoa, c):
+                seen.append(c)
+
+        tiep = _NOI_TIEP[khoa]
+        for m in rx.finditer(s):
+            _them(m.group(1))
+            goc_hoa = m.group(1).isupper()
+            pos = m.end()
+            while True:
+                n = tiep.match(s, pos)
+                if not n:
+                    break
+                ma = n.group("ma")
+                if not n.group("tu") and goc_hoa and not ma.isupper():
+                    break
+                _them(ma)
+                pos = n.end()
+        if len(seen) >= max(1, toi_thieu):
+            out[khoa] = seen
     return out
 
 
