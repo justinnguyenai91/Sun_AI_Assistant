@@ -81,7 +81,7 @@ def case_sql():
 
 
 # ---------------------------------------------------------------- (b) po_range
-def _po(rows, fail=None):
+def _po(rows, fail=None, factory="FAC01", frm=date(2026, 8, 1), to=date(2026, 8, 31)):
     async def fake(*queries):
         if fail is not None:
             raise dw_reader.DwUnavailable(fail)
@@ -92,7 +92,7 @@ def _po(rows, fail=None):
     goc = dw_reader._run
     dw_reader._run = fake
     try:
-        return asyncio.run(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+        return asyncio.run(dw_reader.po_range(factory, frm, to))
     except dw_reader.DwUnavailable as e:
         return e
     finally:
@@ -134,6 +134,28 @@ def case_po_range():
     finally:
         lg.removeHandler(h)
         lg.setLevel(lv)
+    # (tester1 B09d4b) bang gop rong (khong lenh nao trong ky) -> rows = [], khong vo, khong DwUnavailable
+    r = _po([])
+    check("(b) [tester1] bang gop rong -> rows [] %r" % r, isinstance(r, dict) and r["rows"] == [])
+    # (tester1) ranh nam 31/12 -> 01/01: tact cong binh thuong, khong dat biet theo nam
+    r = _po([H.prow(date(2026, 12, 31), "L1", "M1", 2, 20, 20, 0, Decimal("60"), 2)],
+            frm=date(2026, 12, 31), to=date(2027, 1, 1))
+    check("(b) [tester1] ranh 31/12->01/01: tact_sum/tact_po_count qua nam dung %r" % r,
+          isinstance(r, dict) and r["rows"][0]["tact_sum"] == 60.0 and r["rows"][0]["tact_po_count"] == 2.0)
+    # (tester1) nha may la (khong kiem tra trong po_range — tach lop o B09d1): van chia dung, khong vo
+    r = _po([H.prow(date(2026, 8, 3), "L1", "M1", 1, 10, 10, 0, Decimal("30"), 1)], factory="XXXX_LA")
+    check("(b) [tester1] nha may la truyen qua $1, khong vo %r" % r,
+          isinstance(r, dict) and r["rows"][0]["tact_sum"] == 30.0)
+    # (tester1) tact_sum = 0 nhung tact_po_count > 0 (toan hoc khong the: tong >=1 so > 0 phai > 0) — po_range
+    # CHUA bat ca nay (chi bat chieu nguoc "tu > 0 ma mau 0"); ghi lai hanh vi hien tai de bat hoi quy — lop planner
+    # (_tact_pos yeu cau tu > 0) se tu bo nhom nay (khong tinh vao tu/mau) nen KHONG ra so sai, chi mat du lieu nhom
+    # nay. NEN SUA SAU: them chieu kiem doi xung trong po_range (xem CA BIEN "phong thu mot phia tu/mau").
+    row = H.prow(date(2026, 8, 3), "L1", "M1", 4, 10, 10, 0)
+    row["tact_sum"] = Decimal("0")
+    row["tact_po_count"] = 3
+    r = _po([row])
+    check("(b) [tester1] tu=0 mau=3 (toan hoc khong the) -> po_range hien KHONG bat (ghi nhan hanh vi, NEN SUA SAU) %r"
+          % r, isinstance(r, dict) and r["rows"][0]["tact_sum"] == 0.0 and r["rows"][0]["tact_po_count"] == 3.0)
 
 
 # ---------------------------------------------------------------- (c) planner
