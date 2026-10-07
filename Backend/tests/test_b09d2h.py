@@ -99,7 +99,7 @@ B_CASES = [
     ("production", "báo cáo top 3 line sản lượng thực tế thấp nhất",
      {"field": "actual_production_qty", "direction": "asc"}),
     # ky tu trang la / hoa
-    ("production", "top\xa03 line lỗi\u200b nhiều nhất", {"field": "defect_count", "direction": "desc"}),
+    ("production", "top\xa03 line lỗi​ nhiều nhất", {"field": "defect_count", "direction": "desc"}),
     ("production", "TOP 3 LINE LỖI NHIỀU NHẤT", {"field": "defect_count", "direction": "desc"}),
     # tact: ontology chua co synonym "tact" cho takt_time -> khong metric -> khong doan
     ("production", "top 3 line tact cao nhất", None),
@@ -118,6 +118,16 @@ B_CASES = [
     ("production", "top 3 line có ít nhất 100 lỗi", None),                 # "it nhat 100" = toi thieu
     ("production", "", None),
     ("production", "line nào thấp nhất?", None),
+    # CA BIEN MOI (tester1 07/10, B09d2h): tu chi chieu THIEU "nhat"/"-est" ("thap"/"cao"/"low"/"high" don le) --
+    # nguoi Viet hay bo "nhat" khi da co "top N" dung truoc ("top 2 line san luong thap" = 2 dong THAP nhat).
+    # _TOP_TANG_RE/_TOP_GIAM_RE chi nhan dang co "...nhat" theo sau -> ca nay tang=False, giam=False, con "top"
+    # co trong cau -> _top_order_by RƠI VE NHANH MAC DINH (desc) cho moi ca, ke ca khi nguoi dung go ro "thap"/
+    # "low" (muon ASC) -> tra NGUOC CHIEU, khong phai "khong chac -> None". PHAI SUA (so sai qua planner thuc,
+    # xem case_chieu_thieu_nhat()/case_ke_hoach_that() C_CASES ca 6).
+    ("production", "top 3 line kế hoạch thấp", {"field": "plan_qty", "direction": "asc"}),
+    ("production", "top 2 line sản lượng thực tế thấp", {"field": "actual_production_qty", "direction": "asc"}),
+    ("production", "top 3 lines with low actual output", {"field": "actual_production_qty", "direction": "asc"}),
+    ("production", "top 3 line lỗi thấp", {"field": "defect_count", "direction": "asc"}),
 ]
 
 
@@ -172,6 +182,9 @@ C_CASES = [
     ("top 2 line sản lượng thực tế thấp nhất", 2, ["L2", "L5"]),
     ("top 2 line kế hoạch cao nhất", 2, ["L2", "L5"]),
     ("top 1 line ít lỗi nhất", 1, ["L5"]),
+    # CA BIEN MOI (tester1 07/10): "thap" KHONG "nhat" -> dung phai van la 2 dong THAP nhat (L2=10, L5=60), nhung
+    # _top_order_by roi ve desc (xem B_CASES) -> _response_phase tra L3/L4 (CAO nhat) -> PHAI SUA.
+    ("top 2 line sản lượng thực tế thấp", 2, ["L2", "L5"]),
 ]
 
 
@@ -221,7 +234,7 @@ def case_dot_bien():
         bad = _chay_c("FAC01", ["line"], in_loi=False)
     finally:
         PL._load_ontology_metrics = goc
-    # cau "it loi nhat" / computed khong qua alias nhung 4 cau con lai phai hong khi alias mat
+    # cau "it loi nhat" / computed khong qua alias nhung cac cau con lai phai hong khi alias mat
     check("D dot bien ontology rong -> kiem C bat duoc (%d cau sai)" % bad, bad >= 4)
 
 
