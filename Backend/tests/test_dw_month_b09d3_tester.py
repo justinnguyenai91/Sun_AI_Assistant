@@ -396,8 +396,18 @@ def case_regression():
         check("(R) 300 bo du lieu API x 13 nhom x 2 view: view moi = view 7652d91 %r" % diff[:3], not diff)
         # _load khong doi: so nguyen van ham
         import inspect
-        check("(R) _load cua oee_service khong doi so voi 7652d91",
-              inspect.getsource(old.OeeService._load) == inspect.getsource(oe.OeeService._load))
+        # B09d3b co y doi _load (loai doan dung am / > 24h / khong doc duoc, luat 20/09): chi cho phep cac dong
+        # khac 7652d91 thuoc thay doi do (lossTime / sec / loss_bad / _bad / ghi log); dong khac doi -> van do
+        import difflib
+        import re as _re
+        b09d3b = _re.compile(r"lossTime|\bsec\b|loss_bad|_bad\(|scope|logger\.warning|\" %\.1f phut|^\s*$|^\s*#|"
+                             r"^\s*continue\s*$|^\s*if n:\s*$|^\s*for it in loss_(line|mc):\s*$|def _bad|f = _loss_raw|"
+                             r"if f is not None|\+= f / 60")
+        dl = [x[1:] for x in difflib.unified_diff(inspect.getsource(old.OeeService._load).splitlines(),
+                                                 inspect.getsource(oe.OeeService._load).splitlines(), lineterm="", n=0)
+              if x[:1] in "+-" and not x.startswith(("+++", "---"))]
+        lech = [x for x in dl if not b09d3b.search(x)]
+        check("(R) _load cua oee_service chi doi phan B09d3b so voi 7652d91 %r" % lech[:3], not lech)
         check("(R) _view_oee khong doi", inspect.getsource(old.OeeService._view_oee)
               == inspect.getsource(oe.OeeService._view_oee))
     finally:

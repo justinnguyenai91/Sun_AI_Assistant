@@ -214,6 +214,53 @@ def _num(v: Any) -> Optional[float]:
     return f if f > 0 else None
 
 
+# Luat chu SP 20/09 (kho-du-lieu-MES.md): doan dung am hoac dai hon 24 gio la loi he thong MES -> loai khoi bao cao.
+# Cung nguong voi kho (core_40_loss.sql is_valid): dung 0 va dung 86400 giay VAN hop le.
+_LOSS_MAX_SEC = 86400.0
+
+
+def _loss_sec_ok(v: Any) -> Optional[float]:
+    """lossTime (giay) hop le -> float; am, > 24 gio, rong, rac, bool, NaN/inf -> None.
+    Truoc day None/rong bi tinh 0 phut va van +1 loss_count; kho coi NULL la khong hop le -> giong kho."""
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        f = float(v.strip() if isinstance(v, str) else v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(f) or f < 0 or f > _LOSS_MAX_SEC:
+        return None
+    return f
+
+
+def _loss_raw(v: Any) -> Optional[float]:
+    """So doc duoc cua mot doan bi loai (de cong phut vao ghi chu); rong / rac / NaN / inf -> None (khong cong)."""
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        f = float(v.strip() if isinstance(v, str) else v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _ghi_chu_loss_bad(data: Dict[str, Any], scope: str, factory: str) -> None:
+    """Ghi chu so doan dung bi loai cua DUNG scope dang hoi (dung may / dung line khong cong chung, luat chu SP).
+    Goi o execute sau moi lan _load nen van con khi _fetch_all tra tu cache."""
+    n, mins = (data.get("loss_bad") or {}).get(scope, (0, 0.0))
+    if not n:
+        return
+    from app.planner.factory_registry import display_name
+    fname = display_name(factory)
+    kind_vi, kind_en = (("dừng máy", "machine stops") if scope == "machine"
+                        else ("dừng line (sản xuất)", "line (production) stops"))
+    data_notes.mark_note(
+        "%s: %s — Đã loại %d đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, %s phút)."
+        % (fname, kind_vi, n, _fmt_min(mins, ",")),
+        "%s: %s — Excluded %d invalid stop segment(s) (negative or longer than 24 hours, %s min)."
+        % (fname, kind_en, n, _fmt_min(mins, ".")))
+
+
 # Chuoi so luong chi nhan dang thap phan ASCII tron: float() cua Python con doc '1e3', '1_000',
 # chu so Unicode ('٥') -> doan so, trai luat "khong doan"
 _QTY_RE = re.compile(r"[+-]?[0-9]+(\.[0-9]+)?")
@@ -391,8 +438,22 @@ class OeeService:
                 (e.get("equipmentProcess") or {}).get("code"),
             )
 
+        # Doan dung khong hop le dem theo scope (production = dung line, machine = dung may): bo truoc moi buoc khac
+        # (ke ca proc_line) de nhom chi co doan sai khong hien thanh dong 0 phut gia, giong kho (bad_* tach rieng)
+        loss_bad = {"production": [0, 0.0], "machine": [0, 0.0]}
+
+        def _bad(scope: str, raw: Any) -> None:
+            loss_bad[scope][0] += 1
+            f = _loss_raw(raw)
+            if f is not None:
+                loss_bad[scope][1] += f / 60.0
+
         line_loss = []
         for it in loss_line:
+            sec = _loss_sec_ok(it.get("lossTime"))
+            if sec is None:
+                _bad("production", it.get("lossTime"))
+                continue
             p = ((it.get("workStation") or {}).get("process") or {})
             pc = p.get("code")
             ln = (p.get("line") or {}).get("code") or proc_line.get(pc) or "?"
@@ -403,7 +464,7 @@ class OeeService:
             line_loss.append({
                 "line": ln, "process": pc, "date": it.get("lossDate") or "",
                 "shift": _shift_norm((it.get("shift") or {}).get("name")),
-                "minutes": float(it.get("lossTime") or 0) / 60.0,
+                "minutes": sec / 60.0,
                 "productive": (lc.get("productivity") == "Y"),
                 "classification": (lm.get("classification") or {}).get("name"),
                 "loss_cls": (lm.get("lossCls") or {}).get("name"),
@@ -412,6 +473,10 @@ class OeeService:
 
         mc_loss = []
         for it in loss_mc:
+            sec = _loss_sec_ok(it.get("lossTime"))
+            if sec is None:
+                _bad("machine", it.get("lossTime"))
+                continue
             e = it.get("equipmentID") or {}
             code = e.get("code")
             name, ln, pc = eq_info.get(code, (e.get("name"), None, None))
@@ -422,8 +487,12 @@ class OeeService:
             mc_loss.append({
                 "equipment": code, "equipment_name": name or e.get("name"), "line": ln or "?", "process": pc,
                 "date": it.get("lossDate") or "", "shift": _shift_norm((it.get("shift") or {}).get("name")),
-                "minutes": float(it.get("lossTime") or 0) / 60.0,
+                "minutes": sec / 60.0,
             })
+        for scope, (n, m) in loss_bad.items():
+            if n:
+                logger.warning("[OEE] %s %s..%s: loai %d doan dung %s khong hop le (am / > 24h / khong doc duoc,"
+                               " %.1f phut)", factory, d_from, d_to, n, scope, m)
 
         # Lenh chi con cho ke hoach (theo planDate) va tact theo so lenh
         po_rows = []
@@ -493,6 +562,7 @@ class OeeService:
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
                 "po": po_rows, "defects": defects, "scans": scans, "scan_off_range": off_range,
                 "scan_rows": len(scan),
+                "loss_bad": {k: (v[0], v[1]) for k, v in loss_bad.items()},
                 "scan_truncated": bool(getattr(scan, "truncated", 0)),
                 "defect_truncated": bool(getattr(pdef, "truncated", 0))}
 
@@ -1025,6 +1095,8 @@ class OeeService:
             data = await self._load_dw_oee(plan, factory, date_from, date_to, dims)
         if data is None:
             data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
+            # B09d3b: dung may chi ghi chu cho cau dung may; OA (view oee) va dung line dung doan dung line
+            _ghi_chu_loss_bad(data, "machine" if view == "loss_machine" else "production", factory)
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
         elif view == "loss_line":

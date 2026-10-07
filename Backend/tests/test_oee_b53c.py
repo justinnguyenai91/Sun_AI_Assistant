@@ -320,8 +320,15 @@ d["/production/search-v2"] = [{"workStation": {"process": {"code": "BA00-P1", "l
                                "lossCause": {}}]
 rows, snap = run(d, ("line", "month"))
 ov = over_notes(snap)
-check("OEE vuot: op 100, oee 200 giu so", rows and rows[0]["op_pct"] == 100.0 and rows[0]["oee_pct"] == 200.0, rows)
-check("OEE vuot: ghi chu OEE", ov and "BA00 / 2026-08 OEE 200,00% > 100%" in ov[0][0] and "OP" not in ov[0][0], ov)
+# B09d3b: doan dung am bi loai (luat chu SP 20/09) -> OA 100 (khong con 200), gio chay 450 chu khong 900 nen OP
+# 200 / OEE 200 va ghi chu chuyen sang OP; co ghi chu "Đã loại 1 đoạn dừng không hợp lệ". Ca "OEE > 100 khi
+# OP <= 100" khong con dung duoc qua API (OA <= 100 khi moi doan dung >= 0).
+check("OEE vuot: doan am bi loai -> oa 100, op 200", rows and rows[0]["oa_pct"] == 100.0
+      and rows[0]["op_pct"] == 200.0 and rows[0]["oee_pct"] == 200.0, rows)
+check("OEE vuot: ghi chu OP (khong con OEE), co ghi chu loai doan am",
+      ov and "BA00 / 2026-08 OP 200,00% > 100%" in ov[0][0]
+      and any("Đã loại 1 đoạn dừng không hợp lệ" in vi and "-450 phút" in vi for vi, _ in snap["notes"]),
+      snap["notes"])
 # Bang rong -> khong ghi chu, khong loi
 rows, snap = run({}, ("line",))
 check("rong: 0 dong, khong ghi chu", rows == [] and not over_notes(snap), (rows, snap["notes"]))
