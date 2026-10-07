@@ -1,0 +1,271 @@
+# -*- coding: utf-8 -*-
+"""B09d2h — "top N" ra dung N dong da sap theo cot THAT.
+
+Khong Groq / MES / sun_dw / Redis. Lop dau vao:
+  A. planner._khop_field: ten metric chuan (defect_count / actual_production_qty / plan_qty) -> cot gom
+     (totalDefectQty / totalActualQty / totalPlanQty) qua ontology source_fields; cot that cung ten thang alias;
+     field la / rong -> None (luat 5).
+  B. tool_selector._top_order_by / to_semantic_plan: metric + chieu tu cau; vi / en / ko; co/khong "top", co/khong
+     so; phu dinh, so sanh, muc thay doi, "kem nhat" (mo ho chieu) -> khong dat order_by.
+  C. Duong ke hoach THAT (to_semantic_plan -> DecisionEngine -> _response_phase) tren 3 nhanh: computed (A06),
+     group_by == "line", group_by list; 2 nha may; cau Han -> du dong, khong nem.
+  D. Dot bien: ontology rong -> alias mat -> kiem C phai bao sai.
+  E. 6 diem eval (cases_a:82, hoithoai 140/173/218/511/517/553).
+
+Chay:  python tests/test_b09d2h.py   (tu thu muc Backend)
+"""
+import os
+import sys
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, BACKEND)
+
+from app.adapters import mes_api_adapter as maa  # noqa: E402
+from app.planner import planner as PL  # noqa: E402
+from app.planner import tool_selector as TS  # noqa: E402
+from app.planner.decision_engine import DecisionEngine  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def _pl():
+    return PL.Planner(None, None, maa.ApiDataAdapter())
+
+
+def _line_of(r):
+    return r.get("lineCode") or r.get("line")
+
+
+LINES = ["L1", "L2", "L3", "L4", "L5"]
+# plan / actual / defect moi line: thu tu khac nhau theo tung cot de sai cot la lo ngay.
+PLAN = [100.0, 500.0, 300.0, 200.0, 400.0]     # desc: L2 L5 L3 L4 L1
+ACT = [90.0, 10.0, 250.0, 180.0, 60.0]         # desc: L3 L4 L1 L5 L2
+DEF = [7.0, 1.0, 3.0, 9.0, 0.0]                # desc: L4 L1 L3 L2 L5
+
+
+def _rows(factory="FAC01"):
+    return [{"id": i, "factoryCode": factory, "lineCode": ln, "modelCode": "M1", "planQty": p, "actualQty": a,
+             "defectQty": d, "tactTime": 10.0}
+            for i, (ln, p, a, d) in enumerate(zip(LINES, PLAN, ACT, DEF))]
+
+
+# ---------------------------------------------------------------- A. _khop_field
+def case_khop_field():
+    gom = [{"lineCode": "L1", "totalPlanQty": 1, "totalActualQty": 2, "totalDefectQty": 3}]
+    for f, want in (("defect_count", "totalDefectQty"), ("actual_production_qty", "totalActualQty"),
+                    ("plan_qty", "totalPlanQty"), ("Defect_Count", "totalDefectQty"),
+                    (" plan_qty ", "totalPlanQty")):
+        got = PL._khop_field(f, gom)
+        check("A alias %r -> %r: %r" % (f, want, got), got == want)
+    # cot that cung ten thang alias (alias la buoc cuoi)
+    both = [{"defect_count": 1, "totalDefectQty": 9}]
+    check("A cot that 'defect_count' thang alias", PL._khop_field("defect_count", both) == "defect_count")
+    # khoa thuong khac hoa: source field 'totalDefectQty' tim ca dang thuong
+    low = [{"totaldefectqty": 4}]
+    check("A source field khop khong phan biet hoa/thuong", PL._khop_field("defect_count", low) == "totaldefectqty")
+    for f in ("xyz_metric", "month", "", None, "oee"):
+        got = PL._khop_field(f, gom)
+        check("A field %r khong co cot/khong co alias -> None: %r" % (f, got), got is None)
+    check("A rows khong phai list -> None", PL._khop_field("defect_count", None) is None)
+
+
+# ---------------------------------------------------------------- B. _top_order_by / to_semantic_plan
+B_CASES = [
+    # (entity, cau, ky vong order_by)
+    ("defect", "top 5 lỗi nhiều nhất tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
+    ("production", "top 3 line lỗi nhiều nhất", {"field": "defect_count", "direction": "desc"}),
+    ("production", "top 3 line nhiều lỗi nhất", {"field": "defect_count", "direction": "desc"}),
+    ("production", "top 3 line ít lỗi nhất", {"field": "defect_count", "direction": "asc"}),
+    ("defect", "top 3 line loi it nhat", {"field": "defect_count", "direction": "asc"}),
+    # "loi" khong dau chua la synonym entity defect trong ontology -> production + khong metric -> khong doan
+    ("production", "top 3 line loi nhieu nhat", None),
+    ("production", "top 5 actual output", {"field": "actual_production_qty", "direction": "desc"}),
+    ("production", "3 line sản lượng thực tế thấp nhất", {"field": "actual_production_qty", "direction": "asc"}),
+    ("production", "3 line san luong thuc te cao nhat", {"field": "actual_production_qty", "direction": "desc"}),
+    ("production", "bottom 3 lines by actual qty", {"field": "actual_production_qty", "direction": "asc"}),
+    ("production", "top 3 line kế hoạch cao nhất", {"field": "plan_qty", "direction": "desc"}),
+    ("production", "top 3 line tỷ lệ đạt kế hoạch thấp nhất",
+     {"field": "plan_attainment_percent", "direction": "asc"}),
+    ("production", "top 3 line sản lượng thực tế tăng dần", {"field": "actual_production_qty", "direction": "asc"}),
+    ("production", "báo cáo top 3 line sản lượng thực tế thấp nhất",
+     {"field": "actual_production_qty", "direction": "asc"}),
+    # ky tu trang la / hoa
+    ("production", "top\xa03 line lỗi\u200b nhiều nhất", {"field": "defect_count", "direction": "desc"}),
+    ("production", "TOP 3 LINE LỖI NHIỀU NHẤT", {"field": "defect_count", "direction": "desc"}),
+    # tact: ontology chua co synonym "tact" cho takt_time -> khong metric -> khong doan
+    ("production", "top 3 line tact cao nhất", None),
+    # khong chac -> None
+    ("defect", "top 5 불량 많은 라인", None),                               # tieng Han: chua co tu chieu
+    ("defect", "top 5 불량 적은 라인", None),
+    ("production", "top 2 line/model production output", None),          # khong metric
+    ("production", "top 5 line", None),
+    ("production", "top 3 line sản lượng thực tế giảm nhiều nhất", None),  # muc thay doi
+    ("production", "top 3 line kế hoạch cao nhất và thấp nhất", None),     # hai chieu
+    ("production", "top 5 line OEE kém nhất", None),                       # chieu phu thuoc chi so
+    ("production", "top 5 worst lines by actual qty", None),
+    ("production", "top 3 line sản lượng thực tế so với kế hoạch", None),  # so sanh
+    ("production", "top 3 line sản lượng thực tế và kế hoạch", None),      # hai metric roi nhau
+    ("production", "top 3 line không đạt kế hoạch nhiều nhất", None),      # phu dinh
+    ("production", "top 3 line có ít nhất 100 lỗi", None),                 # "it nhat 100" = toi thieu
+    ("production", "", None),
+    ("production", "line nào thấp nhất?", None),
+]
+
+
+def case_top_order_by():
+    for ent, cau, want in B_CASES:
+        try:
+            got = TS._top_order_by({"entity": ent, "args": {"top": 3}}, cau)
+        except Exception as e:  # noqa: BLE001
+            got = "NEM %r" % e
+        check("B %r [%s] -> %r (ky vong %r)" % (cau, ent, got, want), got == want)
+    # chi_so=loi tren entity production, cau khong co chu "loi" ro: van la so loi
+    got = TS._top_order_by({"entity": "production", "args": {"top": 3, "chi_so": "loi"}}, "top 3 line nhiều nhất")
+    check("B chi_so=loi -> defect_count desc: %r" % got, got == {"field": "defect_count", "direction": "desc"})
+    # to_semantic_plan: co top -> order_by + limit; khong top -> khong order_by, khong limit
+    sp = TS.to_semantic_plan({"tool": "production", "entity": "production", "args": {"top": 3}},
+                             "top 3 line lỗi nhiều nhất")
+    check("B to_semantic_plan co top -> order_by + limit 3: %r" % sp["params"],
+          sp["params"].get("limit") == 3 and sp["params"].get("order_by") == {"field": "defect_count",
+                                                                              "direction": "desc"})
+    sp = TS.to_semantic_plan({"tool": "production", "entity": "production", "args": {}},
+                             "line nào lỗi nhiều nhất")
+    check("B to_semantic_plan khong top -> khong order_by/limit: %r" % sp["params"],
+          "order_by" not in sp["params"] and "limit" not in sp["params"])
+    # ReDoS: ~2000 ky tu xen tu chieu
+    import time
+    for cau in ("top 3 cao " + "xx " * 700, "top 3 line " + "a " * 1000 + "nhat", "it " * 700 + "nhat 5"):
+        t0 = time.time()
+        TS._top_order_by({"entity": "production", "args": {}}, cau)
+        dt = time.time() - t0
+        check("B cau dai %d ky tu chay %.3fs < 0.5s" % (len(cau), dt), dt < 0.5)
+    # cau khong phai chuoi / qua dai -> khong nem
+    for cau in (None, 12345, "top 3 line lỗi nhiều nhất " * 200):
+        try:
+            sp = TS.to_semantic_plan({"tool": "defect", "entity": "defect", "args": {"top": 3}}, cau)
+            ok = sp["params"].get("limit") == 3
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print("   nem:", e)
+        check("B cau la (%s) -> khong nem, giu limit" % type(cau).__name__, ok)
+
+
+# ---------------------------------------------------------------- C. duong ke hoach that
+def _ep(entity, args, text):
+    sp = TS.to_semantic_plan({"tool": entity, "entity": entity, "args": args}, text)
+    return DecisionEngine().decide(sp)
+
+
+C_CASES = [
+    # (cau, top, cot de doi chieu, ky vong N line dau)
+    ("top 2 line lỗi nhiều nhất", 2, ["L4", "L1"]),
+    ("top 3 line sản lượng thực tế cao nhất", 3, ["L3", "L4", "L1"]),
+    ("top 2 line sản lượng thực tế thấp nhất", 2, ["L2", "L5"]),
+    ("top 2 line kế hoạch cao nhất", 2, ["L2", "L5"]),
+    ("top 1 line ít lỗi nhất", 1, ["L5"]),
+]
+
+
+def _chay_c(factory, gb, in_loi=True):
+    """Tra so ca sai (de dot bien D dung lai, khong in)."""
+    bad = 0
+    for cau, top, want in C_CASES:
+        args = {"factory": factory, "from": "2026-08-01", "to": "2026-08-31", "group_by": gb, "top": top}
+        ep = _ep("production", args, cau)
+        out = _pl()._response_phase(_rows(factory), ep)
+        got = [_line_of(r) for r in out["data"]]
+        if got != want or out["count"] != top:
+            bad += 1
+            if in_loi:
+                print("   C %s %s %r -> %r (%d dong), ky vong %r; order_by=%r"
+                      % (factory, gb, cau, got, out["count"], want, ep.get("order_by")))
+    return bad
+
+
+def case_ke_hoach_that():
+    for factory in ("FAC01", "DJVN1"):
+        for gb in (["line"], ["line", "model"]):
+            bad = _chay_c(factory, gb)
+            check("C %s group_by=%s: %d/%d cau top N sai" % (factory, gb, bad, len(C_CASES)), bad == 0)
+            # cau Han / khong metric -> du 5 dong, khong nem
+            for cau in ("top 2 불량 많은 라인", "top 2 line"):
+                args = {"factory": factory, "from": "2026-08-01", "to": "2026-08-31", "group_by": gb, "top": 2}
+                ep = _ep("production", args, cau)
+                out = _pl()._response_phase(_rows(factory), ep)
+                check("C %s %s %r -> du 5 dong, khong order_by: %d dong, ob=%r"
+                      % (factory, gb, cau, out["count"], ep.get("order_by")),
+                      out["count"] == 5 and not ep.get("order_by"))
+    # enrich truoc sap (B09d2g): order_by plan_attainment_percent qua ke hoach that
+    args = {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31", "group_by": ["line", "model"], "top": 1}
+    ep = _ep("production", args, "top 1 line tỷ lệ đạt kế hoạch thấp nhất")
+    out = _pl()._response_phase(_rows(), ep)
+    # ty le dat: L1 90%, L2 2%, L3 83%, L4 90%, L5 15% -> asc top1 = L2
+    check("C G ty le dat ke hoach thap nhat -> L2: %r" % [_line_of(r) for r in out["data"]],
+          [_line_of(r) for r in out["data"]] == ["L2"])
+
+
+# ---------------------------------------------------------------- D. dot bien
+def case_dot_bien():
+    goc = PL._load_ontology_metrics
+    PL._load_ontology_metrics = lambda: {}
+    try:
+        bad = _chay_c("FAC01", ["line"], in_loi=False)
+    finally:
+        PL._load_ontology_metrics = goc
+    # cau "it loi nhat" / computed khong qua alias nhung 4 cau con lai phai hong khi alias mat
+    check("D dot bien ontology rong -> kiem C bat duoc (%d cau sai)" % bad, bad >= 4)
+
+
+# ---------------------------------------------------------------- E. 6 diem eval
+def case_eval():
+    # cases_a:82 A06 — computed symptom, truoc day order_by None -> tra du dong; nay 5 dong sap theo defect_count.
+    ep = _ep("defect", {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31", "group_by": ["symptom"],
+                        "top": 5}, "top 5 lỗi nhiều nhất tháng 8/2026")
+    syms = ["S%d" % i for i in range(7)]
+    rows = [{"symptomName": s, "defectQty": q} for s, q in zip(syms, [5, 40, 1, 22, 9, 30, 3])]
+    data = {"defects": {"plan": {"measure": {"op": "sum", "field": "defectQty"},
+                                 "dimension_fields": {"symptom": ["symptomName"]}}, "rows": rows}}
+    out = _pl()._response_phase(data, ep)
+    got = [r.get("symptom") for r in out["data"]]
+    check("E A06 computed: type=%r order_by=%r -> %r" % (ep.get("type"), ep.get("order_by"), got),
+          ep.get("type") == "computed" and got == ["S1", "S5", "S3", "S4", "S0"] and out["count"] >= 3)
+    # hoithoai: cau khong "top" so; neu LLM khong dat top -> khong order_by/limit (nhu cu).
+    # Neu LLM dat top=1: 140/173/218/553 van None; 511/517 (line nao bi loi nhieu nhat) -> defect_count desc.
+    for dong, ent, cau, want_top1 in (
+            (140, "production", "line nào giảm nhiều nhất?", None),
+            (173, "loss_time", "máy nào dừng nhiều nhất?", None),
+            (218, "loss_time", "máy nào nhiều nhất?", None),
+            (511, "defect", "line nào bị lỗi nhiều nhất?", {"field": "defect_count", "direction": "desc"}),
+            (517, "defect", "line nào bị lỗi nhiều nhất?", {"field": "defect_count", "direction": "desc"}),
+            (553, "oee", "line nào thấp nhất?", None)):
+        sp = TS.to_semantic_plan({"tool": ent, "entity": ent, "args": {}}, cau)
+        check("E hoithoai:%d khong top -> khong order_by/limit" % dong,
+              "order_by" not in sp["params"] and "limit" not in sp["params"])
+        sp = TS.to_semantic_plan({"tool": ent, "entity": ent, "args": {"top": 1}}, cau)
+        check("E hoithoai:%d top=1 -> order_by %r (ky vong %r)" % (dong, sp["params"].get("order_by"), want_top1),
+              sp["params"].get("order_by") == want_top1)
+
+
+def main():
+    for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            check("%s: loi %r" % (fn.__name__, e), False)
+    print("%d/%d ca dung" % (total - fails, total))
+    print("%s — %d loi" % ("DAT" if not fails else "HONG", fails))
+    if fails:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

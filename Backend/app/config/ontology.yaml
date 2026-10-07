@@ -574,7 +574,8 @@ metrics:
     missing_as_zero: true
     # Raw MES field candidates (first numeric wins) — used when a computed-plan
     # step lands on a template without a matching measure block.
-    source_fields: [planQty, plan_qty, targetQty, target_qty]
+    # B09d2h: totalPlanQty = cot cua dong da gom (prod.stat.line/...): order_by plan_qty ghep vao day.
+    source_fields: [planQty, plan_qty, targetQty, target_qty, totalPlanQty]
 
   actual_production_qty:
     canonical: actual_production_qty
@@ -594,7 +595,8 @@ metrics:
     unit: pcs
     entity: production
     missing_as_zero: true
-    source_fields: [actualQty, actual_qty, serialQty, serial_qty, qty, quantity]
+    # B09d2h: totalActualQty = cot cua dong da gom; de cuoi de khong doi thu tu uu tien cua measure cu.
+    source_fields: [actualQty, actual_qty, serialQty, serial_qty, qty, quantity, totalActualQty]
 
   defect_count:
     canonical: defect_count
