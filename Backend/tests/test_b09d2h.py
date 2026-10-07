@@ -15,6 +15,7 @@ Khong Groq / MES / sun_dw / Redis. Lop dau vao:
 Chay:  python tests/test_b09d2h.py   (tu thu muc Backend)
 """
 import os
+import re
 import sys
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -226,6 +227,102 @@ def case_ke_hoach_that():
           [_line_of(r) for r in out["data"]] == ["L2"])
 
 
+# ---------------------------------------------------------------- F. vong 2: lop tu chi chieu don le
+_PL_ASC = {"field": "plan_qty", "direction": "asc"}
+_PL_DESC = {"field": "plan_qty", "direction": "desc"}
+_ACT_ASC = {"field": "actual_production_qty", "direction": "asc"}
+_ACT_DESC = {"field": "actual_production_qty", "direction": "desc"}
+_DEF_ASC = {"field": "defect_count", "direction": "asc"}
+F_CASES = [
+    # tu don le vi co dau / khong dau, truoc / sau metric
+    ("production", "top 3 line kế hoạch nhỏ", _PL_ASC),
+    ("production", "top 3 line kế hoạch lớn", _PL_DESC),
+    ("production", "top 3 line kế hoạch cao", _PL_DESC),
+    ("production", "top 3 line thấp kế hoạch", _PL_ASC),
+    ("production", "top 3 line ke hoach thap", _PL_ASC),
+    ("production", "top 3 line ke hoach cao", _PL_DESC),
+    ("production", "top 3 line ke hoach thấp", _PL_ASC),                    # tron co dau / khong dau
+    ("production", "top 3 line lỗi ít", _DEF_ASC),
+    ("production", "top 3 line ít lỗi", _DEF_ASC),
+    ("production", "top 3 line nhiều lỗi", {"field": "defect_count", "direction": "desc"}),
+    # en khong -est
+    ("production", "top 3 lines with high actual output", _ACT_DESC),
+    ("production", "top 3 lines plan qty lower", _PL_ASC),
+    ("production", "top 3 lines with smaller actual output", _ACT_ASC),
+    ("production", "top 3 lines with less actual output", _ACT_ASC),   # "defects" en chua la synonym ontology
+    # hoa / NBSP / ZWSP / to hop NFD
+    ("production", "TOP 3 LINE KẾ HOẠCH THẤP", _PL_ASC),
+    ("production", "top\xa03 line kế hoạch\xa0thấp", _PL_ASC),
+    ("production", "top 3 line kế hoạch th​ấp", _PL_ASC),
+    ("production", "top 3 line kế hoạch thấp", _PL_ASC),
+    # che du: tu khac bo dau trung tu chieu -> khong phai chieu (roi ve "top" = desc)
+    ("production", "top 3 line tháp kế hoạch", _PL_DESC),
+    ("production", "bao cao top 3 line ke hoach", _PL_DESC),
+    ("production", "báo cáo top 3 line kế hoạch", _PL_DESC),
+    ("production", "top 3 line kế hoạch", _PL_DESC),                         # "top" khong tu chieu = lon nhat
+    # khong chac -> None
+    ("production", "top 3 line kế hoạch thấp và cao", None),                 # hai chieu
+    ("production", "top 3 lines with low and high actual output", None),
+    ("production", "top 3 line kế hoạch không thấp", None),                  # phu dinh
+    ("production", "top 3 line kế hoạch thấp hơn 100", None),                # so sanh / loc
+    ("production", "top 3 lines with more than 100 actual output", None),
+    ("production", "top 3 line kế hoạch tốt", None),                         # chieu phu thuoc chi so
+    ("production", "top 3 line sản lượng thực tế kém", None),
+    ("production", "top 3 lines with poor actual output", None),
+    ("production", "top 3 line kế hoạch thấp " + "xx " * 700, _PL_ASC),     # dai, khong ReDoS (do o duoi)
+]
+
+
+def case_lop_chieu_don():
+    import time
+    for ent, cau, want in F_CASES:
+        t0 = time.time()
+        try:
+            got = TS._top_order_by({"entity": ent, "args": {"top": 3}}, cau)
+        except Exception as e:  # noqa: BLE001
+            got = "NEM %r" % e
+        dt = time.time() - t0
+        check("F %r -> %r (ky vong %r) %.3fs" % (cau[:60], got, want, dt), got == want and dt < 0.5)
+
+
+def case_resolver():
+    # Duong regex (semantic_resolver) cung loi: mac dinh top-N luon desc -> "thap nhat"/"bottom" tra nguoc chieu.
+    from app.planner.semantic_resolver import SemanticResolver
+
+    R = SemanticResolver()
+    for cau, want in (
+            ("top 3 line lỗi thấp nhất tháng 8/2026", _DEF_ASC),
+            ("top 3 line lỗi thấp tháng 8/2026", _DEF_ASC),
+            ("top 3 line lỗi ít nhất tháng 8/2026", _DEF_ASC),
+            ("bottom 3 line sản lượng thực tế tháng 8/2026", _ACT_ASC),
+            ("top 3 line sản lượng thực tế thấp tháng 8/2026", _ACT_ASC),
+            ("TOP 3 LINE SẢN LƯỢNG THỰC TẾ THẤP THÁNG 8/2026", _ACT_ASC),
+            # khong tu thap -> giu mac dinh cu (desc)
+            ("top 3 line lỗi nhiều nhất tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
+            ("top 5 lỗi tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
+            ("top 3 line sản lượng thực tế tháng 8/2026", _ACT_DESC),
+            # co tu thap nhung mo ho -> khong dat order_by (luat 5)
+            ("top 3 line sản lượng thực tế thấp nhất và cao nhất tháng 8/2026", None),
+            ("top 3 line lỗi không thấp tháng 8/2026", None)):
+        try:
+            p = R.resolve({"context": {}, "user_input": cau})
+            got = (p.get("params") or {}).get("order_by")
+        except Exception as e:  # noqa: BLE001
+            got = "NEM %r" % e
+        check("R %r -> %r (ky vong %r)" % (cau, got, want), got == want)
+
+
+def case_dot_bien_don():
+    # Tat tu don le -> ca tester1 ("top 2 line san luong thuc te thap") phai hong lai.
+    goc = TS._TU_TANG_DON_RE
+    TS._TU_TANG_DON_RE = re.compile(r"(?!x)x")
+    try:
+        got = TS._top_order_by({"entity": "production", "args": {"top": 2}}, "top 2 line sản lượng thực tế thấp")
+    finally:
+        TS._TU_TANG_DON_RE = goc
+    check("D2 dot bien tat tu don -> test bat (%r)" % got, got != _ACT_ASC)
+
+
 # ---------------------------------------------------------------- D. dot bien
 def case_dot_bien():
     goc = PL._load_ontology_metrics
@@ -269,7 +366,8 @@ def case_eval():
 
 
 def main():
-    for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval):
+    for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval, case_lop_chieu_don,
+               case_resolver, case_dot_bien_don):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

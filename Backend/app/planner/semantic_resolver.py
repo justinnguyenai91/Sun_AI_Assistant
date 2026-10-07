@@ -684,17 +684,26 @@ class SemanticResolver:
             params["order_by"] = {"field": sort_field, "direction": sort_dir or "desc"}
 
         # If user asked for Top N but didn't specify sorting, pick a sensible default.
-        if isinstance(limit, int) and limit > 0 and "order_by" not in params:
+        # B09d2h vong 2: mac dinh cu luon desc nen "top 3 line loi thap nhat" / "bottom 5" tra NGUOC chieu (so sai).
+        # Doc chieu cung bo voi duong schema; co tu "thap/it/low/bottom" ma lai mo ho (kem tu cao, phu dinh, so
+        # sanh...) -> khong dat order_by (luat 5: giu du dong) thay vi doan desc. Khong co tu thap -> giu desc cu.
+        from .tool_selector import _chieu_top
+
+        _tang, _giam, _chan = _chieu_top(raw)
+        _top_dir = None if (_tang and (_giam or _chan)) else ("asc" if _tang else "desc")
+        if isinstance(limit, int) and limit > 0 and "order_by" not in params and _top_dir:
             # If the query is about defects/symptoms, default to defect_count desc.
             if re.search(r"\b(defect|lỗi|loi|ppm|ng)\b", raw_lc, re.IGNORECASE):
-                params["order_by"] = {"field": "defect_count", "direction": "desc"}
+                params["order_by"] = {"field": "defect_count", "direction": _top_dir}
             elif re.search(r"\b(actual|thực\s*tế|thuc\s*te)\b", raw_lc, re.IGNORECASE):
-                params["order_by"] = {"field": "actual_production_qty", "direction": "desc"}
+                params["order_by"] = {"field": "actual_production_qty", "direction": _top_dir}
 
         # If query is about defect symptom breakdown with "nhiều nhất"/"most", auto-sort by defect_count
         if "order_by" not in params:
             if params.get("group_by") and isinstance(params.get("group_by"), list) and "symptom" in params["group_by"]:
-                if re.search(r"\b(nhiều\s*nhất|nhieu\s*nhat|most|highest|top)\b", raw_lc, re.IGNORECASE):
+                # "top loai loi it nhat" khop "top" nhung hoi chieu nguoc -> khong ep desc.
+                if _top_dir == "desc" and re.search(r"\b(nhiều\s*nhất|nhieu\s*nhat|most|highest|top)\b", raw_lc,
+                                                    re.IGNORECASE):
                     params["order_by"] = {"field": "defect_count", "direction": "desc"}
                     params.setdefault("limit", 10)  # Default to top 10 if not specified
                     pass  # logging imported at module level

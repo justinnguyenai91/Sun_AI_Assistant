@@ -634,6 +634,48 @@ _TOP_MO_HO_RE = re.compile(
 _TOP_SO_SANH_RE = re.compile(r"\b(?:so\s+voi|vs|versus|against|compared?)\b")
 _TOI_THIEU_RE = re.compile(r"\b(?:it\s+nhat|toi\s+thieu|toi\s+da|at\s+least|at\s+most)\s*\d")
 _SAP_DAN_RE = re.compile(r"(?:t[aă]ng|gi[aả]m)\s+d[aầ]n", re.IGNORECASE)
+# Tu chi chieu DON LE (khong "nhat"/"-est"): "top 2 line san luong thap" = 2 dong thap nhat (tester1 07/10 bat
+# truong hop nay roi ve desc -> tra nguoc chieu). Doc tren cau GIU DAU vi bo dau thi "thap" trung "thap" (thap,
+# tháp), "it" trung tieng Anh "it", "nho" trung "nhớ"... Dang khong dau chi nhan tu khong co nghia khac de nham.
+_TU_TANG_DON_RE = re.compile(
+    r"(?<!\w)(?:thấp|nhỏ|ít|thap|nho|low|lower|small|smaller|few|fewer|less)(?!\w)")
+_TU_GIAM_DON_RE = re.compile(
+    r"(?<!\w)(?:cao|nhiều|lớn|nhieu|lon|high|higher|large|larger|big|bigger|more)(?!\w)")
+# "bao cao" (khong dau) khong phai "cao".
+_BAO_CAO_RE = re.compile(r"(?<!\w)bao\s+cao(?!\w)")
+# Don le cung mo ho nhu dang "nhat": "top 3 line kem" — kem/tot theo chi so nao cao la tot, ontology khong ghi.
+# Khong co "te" khong dau vi trung "thuc te".
+_MO_HO_DON_RE = re.compile(
+    r"(?<!\w)(?:kém|tốt|xấu|tệ|yếu|mạnh|chậm|kem|tot|xau|yeu|cham|worse|better|poor|good|bad|weak|strong)(?!\w)")
+# "thap hon ke hoach", "more than 100": so sanh / dieu kien loc, khong phai chieu xep hang.
+_HON_RE = re.compile(r"(?<!\w)(?:hơn|hon|than)(?!\w)")
+
+
+def _chieu_top(user_input: Any) -> tuple:
+    """(tang, giam, chan) cua cau xep hang. chan=True: co dau hieu khong chac (phu dinh, so sanh, mo ho, toi
+    thieu, muc thay doi, chu khong phai Latin) -> nguoi goi khong duoc dat chieu theo tang/giam.
+    Dung chung cho _top_order_by (duong schema) va semantic_resolver (duong regex) de hai duong doc chieu nhu nhau."""
+    import unicodedata
+
+    from ..ai.chi_ra_top import _KHONG_RONG, _PHU_DINH, _chuan
+
+    raw = str(user_input or "")
+    s = _chuan(raw)
+    if not s:
+        return False, False, True
+    # Cau giu dau: NFC (go to hop NFD van khop), bo ky tu rong, NBSP -> \s cua re da nhan.
+    r = _KHONG_RONG.sub("", unicodedata.normalize("NFC", raw)).lower()
+    r_ko_bao_cao = _BAO_CAO_RE.sub(" ", r)
+    tang = bool(_TOP_TANG_RE.search(s) or _TU_TANG_DON_RE.search(r_ko_bao_cao))
+    giam = bool(_TOP_GIAM_RE.search(s) or _TU_GIAM_DON_RE.search(r_ko_bao_cao))
+    # Sau _chuan chu Viet da thanh ASCII; con chu > U+024F la chu viet khac (Han, Trung, ...) -> khong doc duoc chieu.
+    chan = any(c.isalpha() and ord(c) > 0x24F for c in s)
+    # "co it nhat 100 loi" la dieu kien loc (toi thieu), khong phai chieu; loc do Sun chua lam -> khong doan.
+    chan = chan or bool(_PHU_DINH.search(s) or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s)
+                        or _TOI_THIEU_RE.search(s) or _MO_HO_DON_RE.search(r) or _HON_RE.search(r))
+    # "top 3 line giam nhieu nhat" hoi MUC THAY DOI, khong phai gia tri metric (B53b1 lo); "giam dan" la chieu sap.
+    chan = chan or bool(_THAY_DOI_RE.search(_SAP_DAN_RE.sub(" ", raw)))
+    return tang, giam, chan
 
 
 def _metric_cua_cau(text: str) -> Optional[str]:
@@ -665,23 +707,15 @@ def _top_order_by(plan: dict, user_input: str) -> Optional[Dict[str, str]]:
     """B09d2h: "top N" ma khong co order_by -> _sap_roi_cat tra du dong (luat 5), nguoi hoi "top 5" nhan ca bang.
     Dat order_by khi CHAC ca cot lan chieu; mot trong hai khong chac -> None (giu du dong, khong bia top N).
     Tieng Han / chu khac Latin: chua co tu chieu -> None (de viec sau them synonym)."""
-    from ..ai.chi_ra_top import _PHU_DINH, _chuan
+    from ..ai.chi_ra_top import _chuan
 
     raw = str(user_input or "")
     s = _chuan(raw)
-    if not s:
+    tang, giam, chan = _chieu_top(raw)
+    if chan:
         return None
-    # Sau _chuan chu Viet da thanh ASCII; con chu > U+024F la chu viet khac (Han, Trung, ...) -> khong doc duoc chieu.
-    if any(c.isalpha() and ord(c) > 0x24F for c in s):
-        return None
-    # "co it nhat 100 loi" la dieu kien loc (toi thieu), khong phai chieu; loc do Sun chua lam -> khong doan.
-    if _PHU_DINH.search(s) or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s) or _TOI_THIEU_RE.search(s):
-        return None
-    # "top 3 line giam nhieu nhat" hoi MUC THAY DOI, khong phai gia tri metric (B53b1 lo); "giam dan" la chieu sap.
-    if _THAY_DOI_RE.search(_SAP_DAN_RE.sub(" ", raw)):
-        return None
-    tang, giam = bool(_TOP_TANG_RE.search(s)), bool(_TOP_GIAM_RE.search(s))
-    # "cao nhat va thap nhat" -> mo ho. "top" don le = lon nhat; "top 5 line thap nhat" -> chieu theo tu thap.
+    # "cao nhat va thap nhat" -> mo ho. "top" khong kem tu chieu nao = lon nhat (nghia thong dung cua "top");
+    # "top 5 line thap" / "top 5 line thap nhat" -> chieu theo tu thap.
     if tang and giam:
         return None
     if not tang and not giam and not re.search(r"\btop\b", s):
