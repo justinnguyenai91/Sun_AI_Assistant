@@ -1,7 +1,8 @@
 # Container sun_khaosat (B47): dung dung phien ban ghim trong Backend/requirements.txt, khong them thu vien moi.
-fastapi==0.115.*
-uvicorn[standard]==0.30.*
-pydantic==2.*
+# PIN0710 (07/10): ghim ==ban nhu Backend; trung voi ban dang chay trong image sun-khaosat.
+fastapi==0.115.14
+uvicorn[standard]==0.30.6
+pydantic==2.13.5
 slowapi==0.1.9
-pyyaml==6.*
-psycopg2-binary
+PyYAML==6.0.3
+psycopg2-binary==2.9.13
