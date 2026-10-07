@@ -23,6 +23,15 @@
 
 Hai bảng loại trừ nhau (0 dòng có cả hai). Vì vậy `fact_loss_time` có cột `scope` = `production` | `machine`, và mọi câu trả lời phải nói rõ đang hỏi loại nào; "tổng thời gian dừng" gộp hai loại là sai nghĩa.
 
+### Độ tin cậy của chỉ số — LUẬT CHỦ SP 07/10/2026 (áp cho MỌI chỗ dùng các chỉ số này, không chỉ B12a)
+
+Chủ SP chốt khi đánh dấu 60 ngày bất thường B12a (`docs/bat-thuong/ngay-bat-thuong-B12a.csv`: dừng máy 21, dừng line 11, lỗi linh kiện 12, tỷ lệ lỗi thành phẩm 3 → **sự cố thật**; sản lượng 13 → **không**).
+
+- **(a) Nguồn tin cậy nhất:** dừng máy, dừng line, lỗi linh kiện, lỗi thành phẩm — do người dùng **nhập tay**. Bất thường ở các chỉ số này = **sự cố thật**.
+- **(b) Sản lượng (lượt quét / in tem) KHÔNG phản ánh đúng thời điểm sản xuất:** người dùng hay in tem / quét kết quả **trước hoặc sau** giờ sản xuất thật → sản lượng theo ngày và OEE/OP có thể lệch (vd **OP > 100 %**). Bất thường sản lượng **không** coi là sự cố.
+- **(c) Nguyên tắc:** **giữ nguyên công thức** (đổi thì chủ SP báo), trả **đúng số liệu**, kèm **ghi chú bất thường** khi sản lượng/OP lệch (vd OP > 100 % → nêu khả năng quét/in tem lệch giờ). Không ẩn, không sửa số.
+- Việc dùng luật này: câu trả lời OEE/OP của Sun (ghi chú khi OP > 100 %), B13.
+
 ### Kiểm tra chất lượng và tồn kho (chủ sản phẩm 20/09/2026)
 
 - **`t_inspection_gr_result` là kiểm hàng TRƯỚC KHI NHẬP KHO** — nguyên vật liệu, bán thành phẩm và thành phẩm. Không liên quan gì tới bảo trì hay linh kiện thay thế.
