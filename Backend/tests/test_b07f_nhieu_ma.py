@@ -121,6 +121,25 @@ try:
     for q in ("compare output of line A and line B in August 2026", "8월 라인 생산량 비교", "라인 CA01 과 MO01",
               "output by line for August 2026"):
         check("(i) %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
+    # ---------------------------------------------------------------- LOI TESTER TIM THAY (tester1, 07/10/2026)
+    # BUG-B (PHAI SUA): hai cum deu mang DU tu loai ("line X ... line Y") duoc rx.finditer bat o CAP TREN (khong
+    # qua _NOI_TIEP/_NOI), nen tu NOI GIUA hai cum khong he duoc xet: phu dinh ("khong phai ... la"), lua chon
+    # ("hoac"), thay the ("thay vi"), khac nghia ("khac") van bi gop thanh "ca hai line" nhu "va" that -> bo loc
+    # lineCode + ghi chu "Cau co 2 line (CA01, MO01)" trong khi nguoi hoi noi RO chi muon MO01 (khong phai CA01) —
+    # so lieu tra ve thanh toan nha may thay vi dung MO01. Ky vong: KHONG duoc tra giong het truong hop "va" that.
+    for q in ("line CA01 hoặc line MO01", "line CA01 không phải line MO01", "line CA01 khác line MO01",
+              "line CA01 thay vì line MO01", "không phải line CA01, là line MO01"):
+        r = emc(q)
+        check("BUG-B tu noi KHONG phai liet ke van bi gop lam 2 line %r -> %s (ky vong KHAC {'lineCode': ['CA01', 'MO01']})"
+              % (q, r), r != {"lineCode": ["CA01", "MO01"]})
+    # BUG-A (de xuat PHAI SUA vi doi so lieu tra ve): ma TRAN viet hoa + co chu so dung SAU tu noi duoc nhan la
+    # "ma go thang" cho du khong giong dang line/may/cong doan that trong ngu canh (FY2026, OEE2026, OEE85 la
+    # nam tai chinh/ten chi so, khong phai line) -> lineCode=CA01 bi go oan, pham vi cau hoi roi tu "chi line CA01"
+    # thanh "toan nha may" sai. Ky vong: khong nhan them ma tran gia nay (giu {'lineCode': ['CA01']} hoac {}).
+    for q in ("line CA01 và FY2026", "line CA01 và OEE2026", "line CA01 và OEE85"):
+        r = emc(q)
+        check("BUG-A ma tran gia (nam/chi so) bi nhan nham la line %r -> %s (ky vong {'lineCode': ['CA01']} hoac {})"
+              % (q, r), r in ({"lineCode": ["CA01"]}, {}))
     # ---------------------------------------------------------------- ca bien chuoi (docs/ca-bien-thuong-gap.md muc 2)
     check("NBSP quanh tu noi van tach (%s)" % emc("line CA01\xa0và\xa0MO01"),
           emc("line CA01\xa0và\xa0MO01") == {"lineCode": ["CA01", "MO01"]})
