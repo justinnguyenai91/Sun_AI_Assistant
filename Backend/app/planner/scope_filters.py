@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -43,6 +44,25 @@ def is_factory_code(code: Any) -> bool:
 _LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?[:=]?\s*([A-Z]{2,6}\d{1,4})\b", re.IGNORECASE)
 _EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})\b", re.IGNORECASE)
 _PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})\b", re.IGNORECASE)
+
+# B07f: tu loai + dang ma CUNG voi ba regex tren (test_b07f kiem chung nam trong .pattern) de mau noi tiep
+# ("line CA01 va MO01", "may A, may B") khong bat ma khac dang voi ma extract_scope_filters lay.
+_TU_MA = (
+    ("lineCode", _LINE_RE, r"(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?", r"[A-Z]{2,6}\d{1,4}"),
+    ("equipmentCode", _EQUIP_RE, r"(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*",
+     r"[A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6}"),
+    ("processCode", _PROCESS_RE, r"(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*", r"[A-Z]{2,8}[-_]?\d{1,4}"),
+)
+# Tu noi chi nhan khi dung rieng: "vang"/"android" khong phai "va"/"and".
+_NOI_TOKEN = r"(?:[,&/]|(?:và|va|and|với|voi)(?!\w))"
+# Mot cho noi = 1..3 token LIEN NHAU (", va" / ", and" / ",," go nham): nguoi dung hay dat phay roi moi "va" truoc
+# ma cuoi; chi khop 1 token thi vong noi tiep dung ngay va mat ma sau im lang (BUG-C). Chan tren huu han, moi token
+# an it nhat 1 ky tu -> khong co luong tu long, khong ReDoS. Chu khac chen giua van lam hong khop -> khong gop.
+_NOI = r"\s*" + _NOI_TOKEN + r"(?:\s*" + _NOI_TOKEN + r"){0,2}\s*"
+_NOI_TIEP = {
+    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)\b" % (tu, ma), re.IGNORECASE)
+    for khoa, _r, tu, ma in _TU_MA
+}
 
 
 # Ten line nguoi dung goi bang chu: "line Motor", "day chuyen Stator".
@@ -119,6 +139,70 @@ def extract_scope_filters(text: str) -> Dict[str, str]:
     m = _PROCESS_RE.search(s)
     if m:
         out["processCode"] = m.group(1).upper()
+    return out
+
+
+def _la_ma_nha_may(khoa: str, code: str) -> bool:
+    # line: cung luat voi extract_scope_filters (khong biet nha may nao -> moi ma dang line deu coi la nha may, nen
+    # hai ham cung bo qua). May/cong doan: chi so voi danh sach nha may that, khong luat du phong theo dang ma.
+    if khoa == "lineCode":
+        return is_factory_code(code)
+    return str(code).upper() in known_factory_codes()
+
+
+def _dang_ma(code: str) -> str:
+    # "CA01" -> "AA99", "TMS-013-0001" -> "AAA-999-9999": FY2026 / OEE85 khac dang CA01 nen khong bi coi la line.
+    return re.sub(r"\d", "9", re.sub(r"[A-Za-z]", "A", str(code)))
+
+
+def _ma_tran_hop_le(khoa: str, code: str, mau: Optional[str]) -> bool:
+    """Ma tran (khong tu loai) sau tu noi chi nhan khi co bang chung la cung loai: cung dang voi ma dau, hoac co
+    trong danh muc da biet (nha may cau hinh; line hoc tu du lieu MES). Khong chac -> khong nhan."""
+    c = str(code).upper()
+    if c in known_factory_codes():
+        return True
+    if khoa == "lineCode" and any(c in book for book in _LINE_NAMES.values()):
+        return True
+    return mau is not None and _dang_ma(c) == _dang_ma(mau)
+
+
+def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
+    """B07f: {khoa: [ma...]} cac ma GO THANG trong cau, theo thu tu xuat hien, viet hoa, bo trung.
+    Mac dinh chi tra khoa co >= 2 ma khac nhau (cau neu nhieu ma -> planner bo loc khoa do + ghi chu du ma).
+    Chi gop chuoi LIET KE lien mach bat dau tu lan nhac dau: giua hai ma chi duoc co tu noi (, & / va and voi) +
+    tu loai tuy chon. Lan nhac sau bi chen chu khac ("hoac", "khong phai", "thay vi", "so voi", "thang 8 va"...)
+    khong gop — nghia co the la loai tru/lua chon, gop nham thi bo loc va so thanh toan nha may.
+    Ma tran sau tu noi: xem _ma_tran_hop_le; them nua chi nhan khi viet hoa — hoac ma dau cung viet thuong."""
+    s = str(text or "")
+    out: Dict[str, List[str]] = {}
+    for khoa, rx, _tu, _ma in _TU_MA:
+        seen: List[str] = []
+
+        def _them(c: str) -> None:
+            c = c.upper()
+            if c not in seen and not _la_ma_nha_may(khoa, c):
+                seen.append(c)
+
+        tiep = _NOI_TIEP[khoa]
+        for m in itertools.islice(rx.finditer(s), 1):
+            _them(m.group(1))
+            goc_hoa = m.group(1).isupper()
+            mau = seen[0] if seen else None
+            pos = m.end()
+            while True:
+                n = tiep.match(s, pos)
+                if not n:
+                    break
+                ma = n.group("ma")
+                if not n.group("tu") and goc_hoa and not ma.isupper():
+                    break
+                if not n.group("tu") and not _ma_tran_hop_le(khoa, ma, mau):
+                    break
+                _them(ma)
+                mau = mau or (seen[0] if seen else None)
+                pos = n.end()
+        if len(seen) >= max(1, toi_thieu):
+            out[khoa] = seen
     return out
 
 

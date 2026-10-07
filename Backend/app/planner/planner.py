@@ -1058,21 +1058,47 @@ class Planner:
         la tra YAML da nap."""
         if not isinstance(request, dict):
             return {}
+        text = request.get("original_input") or request.get("user_input")
         if "_ten_goi_bo" in request:
             bo = request.get("_ten_goi_bo")
-            return {str(k): list(v) for k, v in bo.items() if v} if isinstance(bo, dict) else {}
-        text = request.get("original_input") or request.get("user_input")
-        ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
-        fac = params.get("factoryCode") or ctx.get("factoryCode") or ctx.get("factory")
-        if not text or not fac:
-            return {}
-        from .ten_goi_map import tim_ten_goi
+            bo = bo if isinstance(bo, dict) else {}
+        else:
+            bo = {}
+            ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
+            fac = params.get("factoryCode") or ctx.get("factoryCode") or ctx.get("factory")
+            if text and fac:
+                from .ten_goi_map import tim_ten_goi
 
-        try:
-            return tim_ten_goi(text, fac, chon=ctx.get("ten_goi")).get("bo") or {}
-        except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
-            logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
-            return {}
+                try:
+                    bo = tim_ten_goi(text, fac, chon=ctx.get("ten_goi")).get("bo") or {}
+                except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
+                    logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
+                    bo = {}
+        return Planner._gop_ma_go_thang(bo, text)
+
+    @staticmethod
+    def _gop_ma_go_thang(bo: Any, text: Any) -> Dict[str, List[str]]:
+        """B07f: ten_goi chi biet TEN goi -> "line CA01 va line MO01" (hai MA go thang) khong vao khoa bo, resolver
+        lay CA01 va MO01 mat im lang. Gop ma go thang vao bo: khoa co >= 2 ma go thang, hoac khoa da bo vi ten goi
+        (them ca ma go thang le, de ghi chu neu du). Chi nhan khoa trong KHOA_ANH_EM + gia tri list: khoa la
+        (factoryCode) se bi _merge_ten_goi go khoi params; chuoi "CA01" list() ra tung ky tu."""
+        from .scope_filters import extract_multi_codes
+        from .ten_goi_map import KHOA_ANH_EM
+
+        out: Dict[str, List[str]] = {}
+        if isinstance(bo, dict):
+            for k, v in bo.items():
+                if str(k) in KHOA_ANH_EM and isinstance(v, (list, tuple)):
+                    ma = [str(x).strip().upper() for x in v if str(x or "").strip()]
+                    if ma:
+                        out[str(k)] = list(dict.fromkeys(ma))
+        if not text:
+            return out
+        for k, codes in extract_multi_codes(str(text), toi_thieu=1).items():
+            if k not in KHOA_ANH_EM or (k not in out and len(codes) < 2):
+                continue
+            out[k] = list(dict.fromkeys(out.get(k, []) + codes))
+        return out
 
     def _decision_phase(self, semantic_plan: Dict[str, Any]) -> Dict[str, Any]:
         logger.debug("Planner.decision.start")
