@@ -554,6 +554,8 @@ UNIT = [
     ("Chỉ ra top-1 trên bảng computed (plan_qty / actual_production_qty) — H05 CA01, H06 PR01, hoà, "
      "trộn tên cột, line×tháng, đột biến (B53b5)",
      ["tests/test_b53b5_cot_computed.py"], ""),
+    ("Chỉ ra top-1 trên bảng computed — kiểm thử độc lập: tên cũ NaN/inf che tên mới hợp lệ, limit > số dòng không bị coi là cắt (B53b5)",
+     ["tests/test_b53b5_tester1.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
