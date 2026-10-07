@@ -16,6 +16,8 @@ Lop dau vao:
   dot bien (ban sao trong tempfile.mkdtemp()): bo phan gop -> (f) hong; bo mau noi tiep -> (a) hong;
     bo kiem doan giua -> 'hoac' hong; bo kiem cung dang -> FY2026 hong
   vong 2: chu chen giua hai ma (hoac/khong phai/thay vi/so voi/thang 8 va...) -> khong gop; ma tran khac dang -> khong nhan
+  vong 2 tester2: BUG-C tu noi KET HOP (dau cach/phay + chu noi) khong duoc _NOI (1 token) nhan dien du la
+    liet ke THAT -> mat ma sau lang le, giong loi B07f sua truoc do.
 Chay:  python tests/test_b07f_nhieu_ma.py   (tu thu muc Backend). Khong goi Groq / MES / DB.
 """
 import io
@@ -178,6 +180,24 @@ try:
         r = emc(q)
         check("BUG-A ma tran gia (nam/chi so) bi nhan nham la line %r -> %s (ky vong {'lineCode': ['CA01']} hoac {})"
               % (q, r), r in ({"lineCode": ["CA01"]}, {}))
+    # BUG-C (tester2, PHAI SUA vi lang le mat ma — chinh loai loi B07f sinh ra de sua): _NOI chi khop MOT token
+    # noi ((,|&|/|va|and|voi) duy nhat); cau liet ke THAT ghep HAI token lien tiep cho cung mot khoang trong
+    # (dau phay RoI chu noi, kieu "A, va B"/"A, and B" — rat thuong trong van noi VN/EN khi nguoi dung dem/ngat
+    # cau) khong khop _NOI_TIEP ngay tu lan dau -> vong while break ngay, seen chi co 1 ma -> extract_multi_codes
+    # tra {} -> Planner._merge_ten_goi KHONG go lineCode=CA01, KHONG ghi chu gi ca: cau hoi 2 line tro thanh
+    # ket qua CHI 1 line (CA01), MO01 bi mat HOAN TOAN, im lang — dung chinh loai loi "truoc B07f" docstring dau
+    # file mo ta, B07f duoc sinh ra de sua.
+    for q in ("line CA01, và MO01", "line CA01, and MO01", "line CA01, và line MO01",
+              "máy TMS-013-0001, và máy TMS-016-0001", "công đoạn SH01, và công đoạn BA02"):
+        r = emc(q)
+        check("BUG-C tu noi ket hop (phay+chu) lang le mat ma sau %r -> %s (ky vong co 2 ma, KHAC {})"
+              % (q, r), r != {})
+    r = emc("line CA01, MO01, và RA01")
+    check("BUG-C 3 ma, phay+va truoc ma CUOI lam mat ma cuoi %r -> %s (ky vong 3 ma RA01 co mat)" % (r, r),
+          r == {"lineCode": ["CA01", "MO01", "RA01"]})
+    p, notes = schema("so sánh line CA01, và line MO01 tháng 8/2026", line="CA01")
+    check("BUG-C duong planner that: 'CA01, va MO01' van giu lineCode=CA01, khong ghi chu -> MO01 mat lang le (%s %s)"
+          % (p, notes), not (p.get("lineCode") == "CA01" and not notes))
     # ---------------------------------------------------------------- ca bien chuoi (docs/ca-bien-thuong-gap.md muc 2)
     check("NBSP quanh tu noi van tach (%s)" % emc("line CA01\xa0và\xa0MO01"),
           emc("line CA01\xa0và\xa0MO01") == {"lineCode": ["CA01", "MO01"]})
