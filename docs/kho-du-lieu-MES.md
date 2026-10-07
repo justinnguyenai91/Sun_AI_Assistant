@@ -28,7 +28,7 @@ Hai bảng loại trừ nhau (0 dòng có cả hai). Vì vậy `fact_loss_time` 
 Chủ SP chốt khi đánh dấu 60 ngày bất thường B12a (`docs/bat-thuong/ngay-bat-thuong-B12a.csv`: dừng máy 21, dừng line 11, lỗi linh kiện 12, tỷ lệ lỗi thành phẩm 3 → **sự cố thật**; sản lượng 13 → **không**).
 
 - **(a) Nguồn tin cậy nhất:** dừng máy, dừng line, lỗi linh kiện, lỗi thành phẩm — do người dùng **nhập tay**. Bất thường ở các chỉ số này = **sự cố thật**.
-- **(b) Sản lượng (lượt quét / in tem) KHÔNG phản ánh đúng thời điểm sản xuất:** người dùng hay in tem / quét kết quả **trước hoặc sau** giờ sản xuất thật → sản lượng theo ngày và OEE/OP có thể lệch (vd **OP > 100 %**). Bất thường sản lượng **không** coi là sự cố.
+- **(b) Sản lượng (lượt quét / in tem) CÓ THỂ không phản ánh đúng thời điểm sản xuất — tuỳ line:** **một số line** người dùng in tem / quét kết quả **trước hoặc sau** giờ sản xuất thật → sản lượng theo ngày và OEE/OP của line đó có thể lệch (vd **OP > 100 %**); **một số line khác thì đúng** (chủ SP nhấn mạnh 07/10: không phải 100 % line đều sai). Chưa có danh sách line nào đúng/sai → **không** được coi sản lượng mọi line là sai, không gắn ghi chú đại trà; chỉ ghi chú ở chỗ số thật sự lệch (OP > 100 %, sản lượng ngày lệch mạnh) của line đó. Bất thường sản lượng **không tự động** coi là sự cố (13/13 ngày B12a là "không").
 - **(c) Nguyên tắc:** **giữ nguyên công thức** (đổi thì chủ SP báo), trả **đúng số liệu**, kèm **ghi chú bất thường** khi sản lượng/OP lệch (vd OP > 100 % → nêu khả năng quét/in tem lệch giờ). Không ẩn, không sửa số.
 - Việc dùng luật này: câu trả lời OEE/OP của Sun (ghi chú khi OP > 100 %), B13.
 
