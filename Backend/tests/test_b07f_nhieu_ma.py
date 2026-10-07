@@ -13,7 +13,9 @@ Lop dau vao:
   (g) _ten_goi_bo san [CA01, RA01] + ma go thang -> du ma, khong trung
   (h) khoa la / gia tri khong phai list bi bo   (i) en/ko khong ma -> {}
   chong bat nham: tu thuong / chu ngan sau "va" khong phai ma
-  dot bien (ban sao trong tempfile.mkdtemp()): bo phan gop -> (f) hong; bo mau noi tiep -> (a) hong
+  dot bien (ban sao trong tempfile.mkdtemp()): bo phan gop -> (f) hong; bo mau noi tiep -> (a) hong;
+    bo kiem doan giua -> 'hoac' hong; bo kiem cung dang -> FY2026 hong
+  vong 2: chu chen giua hai ma (hoac/khong phai/thay vi/so voi/thang 8 va...) -> khong gop; ma tran khac dang -> khong nhan
 Chay:  python tests/test_b07f_nhieu_ma.py   (tu thu muc Backend). Khong goi Groq / MES / DB.
 """
 import io
@@ -80,9 +82,45 @@ try:
             ("dây chuyền CA01 và dây chuyền MO01", ["CA01", "MO01"]),
             ("line ca01 và mo01", ["CA01", "MO01"]),
             ("compare line CA01 and line MO01 in August 2026", ["CA01", "MO01"]),
-            ("line CA01 tháng 8 và line MO01 tháng 9", ["CA01", "MO01"])]:
+            # vong 2: liet ke that, du kieu noi
+            ("line CA01, MO01 và RA01", ["CA01", "MO01", "RA01"]),
+            ("line CA01 & line MO01 / RA01", ["CA01", "MO01", "RA01"]),
+            ("line CA01 and MO01", ["CA01", "MO01"]),
+            ("line CA01 và line MO01 và line RA01", ["CA01", "MO01", "RA01"]),
+            ("line CA01,line MO01", ["CA01", "MO01"]),
+            ("máy TMS-013-0001, máy TMS-016-0001 và TMS-017-0001", None)]:
         r = emc(q)
+        if want is None:
+            check("(a) may 3 ma (%s)" % r, r == {"equipmentCode": ["TMS-013-0001", "TMS-016-0001", "TMS-017-0001"]})
+            continue
         check("(a) %r -> %s (%s)" % (q, want, r), r == {"lineCode": want})
+    # ---------------------------------------------------------------- vong 2: chu chen giua hai ma -> KHONG gop
+    # Khong chac nghia (loai tru / lua chon / so sanh / ky khac) -> khong gop, de luong cu (1 ma) xu ly.
+    for q in ("line CA01 hoặc line MO01", "line CA01 hoặc MO01", "line CA01 không phải line MO01",
+              "line CA01 chứ không phải line MO01", "line CA01 khác line MO01", "line CA01 thay vì line MO01",
+              "line CA01 rồi line MO01", "line CA01 so với line MO01", "line CA01 so sánh line MO01",
+              "line CA01 so với tháng 9 line MO01", "line CA01 tháng 8 và line MO01 tháng 9",
+              "không phải line CA01, là line MO01", "line CA01 hay line MO01", "line CA01, không phải MO01",
+              "line CA01 or line MO01", "not line CA01 but line MO01", "not CA01 but line MO01",
+              "line CA01 instead of line MO01", "công đoạn SH01 hoặc công đoạn BA02",
+              "máy TMS-013-0001 thay vì máy TMS-016-0001"):
+        r = emc(q)
+        check("chen giua khong gop %r -> {} (%s)" % (q, r), r == {})
+    # ---------------------------------------------------------------- vong 2: ma tran khac dang -> khong nhan
+    for q in ("line CA01 và FY2026", "line CA01 và OEE2026", "line CA01 và OEE85", "line CA01, KPI2026",
+              "line CA01 và C1", "line CA01 & ABC123", "công đoạn SH01 và Q2026", "máy STA0101 và TMS-016-0001"):
+        r = emc(q)
+        check("ma tran khac dang %r -> {} (%s)" % (q, r), r == {})
+    check("ma tran khac dang nhung CO tu loai -> nhan", emc("line CA01 và line OEE85") == {"lineCode": ["CA01", "OEE85"]})
+    check("ma tran khac dang cat chuoi, ma sau khong nhan", emc("line CA01, FY2026, MO01") == {})
+    # danh muc line hoc tu du lieu MES (learn_line_names) -> ma tran khac dang van nhan
+    sf.learn_line_names([{"lineCode": "MOT1", "lineName": "Motor 1"}], "B07FTEST")
+    try:
+        check("ma tran trong danh muc line -> nhan (%s)" % emc("line CA01 và MOT1"),
+              emc("line CA01 và MOT1") == {"lineCode": ["CA01", "MOT1"]})
+    finally:
+        sf._LINE_NAMES.pop("B07FTEST", None)
+    check("het danh muc -> MOT1 khong nhan", emc("line CA01 và MOT1") == {})
     # ---------------------------------------------------------------- (b) trung khac hoa thuong
     for q in ("line CA01 và line ca01", "line CA01, CA01", "line ca01 và CA01"):
         check("(b) %r -> {} (%s)" % (q, emc(q)), emc(q) == {})
@@ -232,6 +270,8 @@ try:
             "Planner._merge_ten_goi(plan, {'_ten_goi_bo': {}, 'original_input': 'line CA01 và line MO01',"
             " 'context': {'factoryCode': 'TMS'}})\n"
             "print(json.dumps({'a': sf.extract_multi_codes('line CA01 và MO01'), 'f': plan['params'],"
+            " 'h': sf.extract_multi_codes('line CA01 hoặc line MO01'),"
+            " 'y': sf.extract_multi_codes('line CA01 và FY2026'),"
             " 'n': len(data_notes.snapshot()['notes'])}))\n" % t)
 
         def chay():
@@ -243,7 +283,7 @@ try:
 
         r = chay()
         check("dot bien: ban sao nguyen van DAT (%s)" % r, r.get("a") == {"lineCode": ["CA01", "MO01"]}
-              and r.get("f") == {"factoryCode": "TMS"} and r.get("n") == 1)
+              and r.get("f") == {"factoryCode": "TMS"} and r.get("n") == 1 and r.get("h") == {} and r.get("y") == {})
 
         def dot_bien(rel, cu, moi):
             fp = os.path.join(t, "app", "planner", rel)
@@ -260,9 +300,19 @@ try:
               and r.get("n") == 0)
         with open(fp, "w", encoding="utf-8") as f:
             f.write(src)
-        dot_bien("scope_filters.py", "n = tiep.match(s, pos)", "n = None")
+        src, fp = dot_bien("scope_filters.py", "n = tiep.match(s, pos)", "n = None")
         r = chay()
         check("dot bien bo mau noi tiep -> (a) 'line CA01 và MO01' hong (%s)" % r, r.get("a") == {})
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(src)
+        dot_bien("scope_filters.py", "itertools.islice(rx.finditer(s), 1)", "rx.finditer(s)")
+        r = chay()
+        check("dot bien bo kiem doan giua -> 'hoac' hong (%s)" % r, r.get("h") == {"lineCode": ["CA01", "MO01"]})
+        with open(fp, "w", encoding="utf-8") as f:
+            f.write(src)
+        dot_bien("scope_filters.py", "not _ma_tran_hop_le(khoa, ma, mau)", "False")
+        r = chay()
+        check("dot bien bo kiem cung dang -> FY2026 hong (%s)" % r, r.get("y") == {"lineCode": ["CA01", "FY2026"]})
     finally:
         shutil.rmtree(t)
 finally:

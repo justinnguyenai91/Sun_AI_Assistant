@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -145,11 +146,29 @@ def _la_ma_nha_may(khoa: str, code: str) -> bool:
     return str(code).upper() in known_factory_codes()
 
 
+def _dang_ma(code: str) -> str:
+    # "CA01" -> "AA99", "TMS-013-0001" -> "AAA-999-9999": FY2026 / OEE85 khac dang CA01 nen khong bi coi la line.
+    return re.sub(r"\d", "9", re.sub(r"[A-Za-z]", "A", str(code)))
+
+
+def _ma_tran_hop_le(khoa: str, code: str, mau: Optional[str]) -> bool:
+    """Ma tran (khong tu loai) sau tu noi chi nhan khi co bang chung la cung loai: cung dang voi ma dau, hoac co
+    trong danh muc da biet (nha may cau hinh; line hoc tu du lieu MES). Khong chac -> khong nhan."""
+    c = str(code).upper()
+    if c in known_factory_codes():
+        return True
+    if khoa == "lineCode" and any(c in book for book in _LINE_NAMES.values()):
+        return True
+    return mau is not None and _dang_ma(c) == _dang_ma(mau)
+
+
 def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
     """B07f: {khoa: [ma...]} cac ma GO THANG trong cau, theo thu tu xuat hien, viet hoa, bo trung.
     Mac dinh chi tra khoa co >= 2 ma khac nhau (cau neu nhieu ma -> planner bo loc khoa do + ghi chu du ma).
-    Ma tran (khong tu loai) sau tu noi chi nhan khi viet hoa — hoac ma dau cau cung viet thuong ("line ca01 va
-    mo01") — de "line CA01 va top10" khong thanh hai line."""
+    Chi gop chuoi LIET KE lien mach bat dau tu lan nhac dau: giua hai ma chi duoc co tu noi (, & / va and voi) +
+    tu loai tuy chon. Lan nhac sau bi chen chu khac ("hoac", "khong phai", "thay vi", "so voi", "thang 8 va"...)
+    khong gop — nghia co the la loai tru/lua chon, gop nham thi bo loc va so thanh toan nha may.
+    Ma tran sau tu noi: xem _ma_tran_hop_le; them nua chi nhan khi viet hoa — hoac ma dau cung viet thuong."""
     s = str(text or "")
     out: Dict[str, List[str]] = {}
     for khoa, rx, _tu, _ma in _TU_MA:
@@ -161,9 +180,10 @@ def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
                 seen.append(c)
 
         tiep = _NOI_TIEP[khoa]
-        for m in rx.finditer(s):
+        for m in itertools.islice(rx.finditer(s), 1):
             _them(m.group(1))
             goc_hoa = m.group(1).isupper()
+            mau = seen[0] if seen else None
             pos = m.end()
             while True:
                 n = tiep.match(s, pos)
@@ -172,7 +192,10 @@ def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
                 ma = n.group("ma")
                 if not n.group("tu") and goc_hoa and not ma.isupper():
                     break
+                if not n.group("tu") and not _ma_tran_hop_le(khoa, ma, mau):
+                    break
                 _them(ma)
+                mau = mau or (seen[0] if seen else None)
                 pos = n.end()
         if len(seen) >= max(1, toi_thieu):
             out[khoa] = seen

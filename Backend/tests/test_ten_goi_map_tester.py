@@ -465,7 +465,7 @@ try:
     r, fl, notes = _ke_hoach("sản lượng theo line tháng 8/2026", "TMS", "direct")
     check("B07b2 khong ten goi (duong tinh lai) -> khong ghi chu", not notes)
     # _ten_goi_bo do server dat (client khong gui duoc khoa top-level nay). Gia tri la/ khoa la: khong vo; khoa ngoai
-    # bang (factoryCode) khong nen duoc go — hien dang go (NEN SUA SAU: chi nhan khoa trong KHOA_ANH_EM, gia tri list).
+    # bang (factoryCode) khong duoc go — B07f: chi nhan khoa trong KHOA_ANH_EM, gia tri list.
     for gia in ("lineCode", ["lineCode"], None, {"lineCode": []}):
         try:
             r, fl, notes = _ke_hoach("sản lượng line CA01 tháng 8/2026", "TMS", bo_gia=gia)
@@ -475,11 +475,11 @@ try:
         check("B07b2 _ten_goi_bo kieu la %r -> khong vo, khong go (%s)" % (gia, fl), ok)
     r, fl, notes = _ke_hoach("sản lượng line CA01 tháng 8/2026", "TMS", bo_gia={"factoryCode": ["X", "Y"]})
     check("B07b2 _ten_goi_bo khoa ngoai bang (factoryCode) khong duoc go factoryCode (%s)" % fl,
-          bool(fl.get("factoryCode")), known=True)
-    # hai line ma ca hai deu la MA go thang (khong ten goi): truoc B07b da chi loc CA01 (sun/job cung vay) — BIET
+          bool(fl.get("factoryCode")))
+    # hai line ma ca hai deu la MA go thang (khong ten goi): truoc B07b da chi loc CA01 (sun/job cung vay); B07f da sua
     r, fl, notes = _ke_hoach("so sánh sản lượng line CA01 và line MO01 tháng 8/2026", "TMS")
     check("B07b2 'line CA01 và line MO01' khong mat im lang MO01 (%s %s)" % (fl, notes),
-          not fl.get("lineCode") or notes, known=True)
+          not fl.get("lineCode") or notes)
 finally:
     _sf.known_factory_codes = _kfc
     logging.disable(logging.NOTSET)
