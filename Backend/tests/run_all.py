@@ -558,6 +558,9 @@ UNIT = [
      ["tests/test_b53b5_tester1.py"], ""),
     ("Chỉ ra top-1: tên cột trước hỏng (NaN/inf/rác/bool) thì rơi qua tên sau hợp lệ, theo lớp + đột biến (B53b5 vòng 2)",
      ["tests/test_b53b5_lay_so.py"], ""),
+    ("Chỉ ra top-1 — kiểm thử độc lập (tester2): Decimal ở tên mới (plan_qty/actual_production_qty) bị _so() "
+     "loại oan như rác, trái quy ước Decimal-là-số của planner.py/dw_reader.py (B53b5 vòng 2)",
+     ["tests/test_b53b5_tester2.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
