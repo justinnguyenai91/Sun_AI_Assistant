@@ -2214,7 +2214,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _ep_dn = locals().get("execution_plan")
                 _fs_dn = ((_ep_dn or {}).get("filters") or {}) if isinstance(_ep_dn, dict) else {}
                 _open_dn = _te_mod.is_open({"to": str(_fs_dn.get("to") or "")[:10]}) if _fs_dn.get("to") else True
-                _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn)
+                _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn,
+                                          lang=str(locale or "vi"))
                 if _dn:
                     response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
                     # B54s: bo "path" (URL MES noi bo 172.16.x) — client chi can so trang + ly do.

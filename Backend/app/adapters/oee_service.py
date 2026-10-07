@@ -87,6 +87,108 @@ class _Rows(list):
     truncated = 0
 
 
+# B60: danh sach line san luong sat thuc te nam trong ontology.yaml (nghiep vu, chu SP doi thi sua yaml, khong sua ma).
+_ONTOLOGY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ontology.yaml")
+_LINE_TIN_CAY: Optional[Dict[str, frozenset]] = None
+
+
+def _doc_line_tin_cay() -> Dict[str, frozenset]:
+    """Doc khoa line_san_luong_sat_thuc_te MOT lan. Loi / sai kieu -> {} (moi line roi vao nhom 'lech gio' — ghi chu
+    than trong hon, khong bao gio noi mot line la tin cay khi khong doc duoc danh sach)."""
+    global _LINE_TIN_CAY
+    if _LINE_TIN_CAY is None:
+        out: Dict[str, frozenset] = {}
+        try:
+            import yaml
+            with open(_ONTOLOGY_PATH, "r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+            raw = doc.get("line_san_luong_sat_thuc_te") if isinstance(doc, dict) else None
+            if not isinstance(raw, dict):
+                raise ValueError("thieu khoa line_san_luong_sat_thuc_te")
+            for fac, lines in raw.items():
+                if not isinstance(fac, str) or not isinstance(lines, list):
+                    continue
+                out[fac.strip().upper()] = frozenset(
+                    x.strip().upper() for x in lines if isinstance(x, str) and x.strip())
+        except Exception as e:
+            logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio", e)
+            out = {}
+        _LINE_TIN_CAY = out
+    return _LINE_TIN_CAY
+
+
+def _line_tin_cay(factory: Optional[str]) -> frozenset:
+    """Line sat thuc te cua nha may. Chuan hoa qua factory_registry (TMS / FAC01_CLOUD -> FAC01) vi yaml khoa theo ma MES."""
+    from app.planner.factory_registry import api_code
+
+    return _doc_line_tin_cay().get(api_code(factory), frozenset())
+
+
+def _op_vuot(v: Any) -> bool:
+    # Chi so huu han that su > 100; bool / chuoi / NaN / inf khong phai so OP doc duoc -> khong ghi chu
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    return math.isfinite(v) and v > 100.0
+
+
+def _ghi_chu_op_line(rows: List[Dict[str, Any]], factory: Optional[str]) -> None:
+    """B60 — luat chu SP 07/10 (b)(c): OP > 100 % -> MOT ghi chu moi nhom line, khong doi so. Line sat thuc te: lech la
+    hiem (co the su co he thong); line khac + moi line DJVN: lech gio do in tem / quet. Ghi chu khong neu so OP (so da
+    co trong bang va trong ghi chu cu); nhieu dong cung line (theo ngay / thang) chi neu line mot lan."""
+    tin = _line_tin_cay(factory)
+    sat: List[str] = []
+    khac: List[str] = []
+    khac_khong_ro = False
+    seen = set()
+    for r in rows or []:
+        if not isinstance(r, dict) or not _op_vuot(r.get("op_pct")):
+            continue
+        ln = r.get("line")
+        code = ln.strip() if isinstance(ln, str) else ""
+        if not code or code == "?":
+            # Khong biet line -> khong the noi la line tin cay; van canh bao lech gio, khong bia ten line
+            khac_khong_ro = True
+            continue
+        key = code.upper()
+        if key in seen:
+            continue
+        seen.add(key)
+        (sat if key in tin else khac).append(code)
+
+    from app.planner.factory_registry import display_name
+
+    fname = display_name(factory)
+
+    def _ds(lines: List[str]) -> Tuple[str, str]:
+        shown = ", ".join(lines[:5])
+        more = len(lines) - 5
+        return (shown + (" … (+%d line)" % more if more > 0 else ""),
+                shown + (" … (+%d)" % more if more > 0 else ""))
+
+    if sat:
+        dv, dk = _ds(sat)
+        data_notes.mark_note(
+            "%s: line %s có OP vượt 100 %% — hiếm gặp ở line này, có thể do sự cố hệ thống khiến người dùng dồn quét "
+            "kết quả vào một lúc. Số giữ nguyên." % (fname, dv),
+            "%s: line %s has OP above 100 %% — rare on this line, possibly a system incident that made users scan "
+            "results all at once. Figures kept as is." % (fname, dv),
+            "%s: 라인 %s OP 100%% 초과 — 이 라인에서는 드문 경우로, 시스템 장애로 사용자가 실적을 한꺼번에 스캔했을 수 "
+            "있습니다. 수치는 그대로 유지합니다." % (fname, dk))
+    if khac or khac_khong_ro:
+        if khac:
+            dv, dk = _ds(khac)
+            lv, le, lk = "line %s có OP" % dv, "line %s has OP" % dv, "라인 %s OP" % dk
+        else:
+            lv, le, lk = "có dòng OP", "some rows have OP", "일부 행 OP"
+        data_notes.mark_note(
+            "%s: %s vượt 100 %% — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất "
+            "thật. Số giữ nguyên." % (fname, lv),
+            "%s: %s above 100 %% — output may be time-shifted because labels are printed / results scanned before "
+            "or after the actual production time. Figures kept as is." % (fname, le),
+            "%s: %s 100%% 초과 — 라벨 출력 / 실적 스캔을 실제 생산 시간 전후에 하여 생산량 시간이 어긋났을 수 "
+            "있습니다. 수치는 그대로 유지합니다." % (fname, lk))
+
+
 def _shift_norm(name: Optional[str]) -> str:
     """Treat 'SHIFT 1 ( 12h)' and 'SHIFT 1' as the same shift for reporting."""
     return (name or "?").split("(")[0].strip().upper()
@@ -932,6 +1034,8 @@ class OeeService:
             if data.get("dw_oee"):
                 from app.planner.factory_registry import display_name
                 self._dw_oee_after(rows, display_name(factory))
+            if view == "oee":
+                _ghi_chu_op_line(rows, factory)
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows
