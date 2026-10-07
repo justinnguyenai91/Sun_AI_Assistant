@@ -476,6 +476,11 @@ UNIT = [
      "docker"),
     # <1 s, Python thuan (run gia; khong DB / Groq / MES)
     ("Hỏi sâu — kiểm thử độc lập, phá đầu vào/cắt walk (B11a)", ["tests/test_hoi_sau_pha.py"], ""),
+    # ~1,5 phut, container tam sun_test_<ngau nhien> (core.facts_daily_* gia); 22 dot bien; khong Groq / MES / sun_dw
+    ("Ngày bất thường — nền 28 ngày, điểm MAD, trần, CSV BOM, --kiem percentile_cont độc lập (B12a)",
+     ["tests/test_bat_thuong.py"], "docker"),
+    ("Ngày bất thường — tester độc lập vòng 1: ranh giới năm, tiêu đề CSV trùng cột, bảng rỗng, nhà máy lạ (B12a)",
+     ["tests/test_bat_thuong_tester1.py"], ""),
     ("Proxy ghi MES — chặn ../, bind, trần ghi — kiểm thử độc lập (B53a3)", ["tests/test_b53a3_recorder_tester.py"], ""),
     # ~8 s, Python thuan (asyncpg.connect gia, ca qua gio / huy co ngu that; khong DB / Groq / MES)
     ("Hỏi sâu — đọc kho: cầu nối thread, chặn SQL lạ, line 0/2 nút, quá giờ/huỷ trả lượt (B11b1)",
