@@ -908,3 +908,12 @@ metrics:
     entity: production
     precision: 2
     missing_as_zero: false
+
+# B60 — Line co san luong (luot quet / in tem) sat thuc te. Luat chu SP 07/10/2026, docs/kho-du-lieu-MES.md muc
+# "Do tin cay cua chi so" (b): chi 4 line TMS nay chay dung dieu kien san xuat o muc cao; DJVN khong co line nao.
+# Dung cho ghi chu khi OP > 100 %: line trong danh sach -> "hiem, co the su co he thong don quet"; line khac va
+# toan bo DJVN -> "san luong co the lech gio do in tem / quet truoc hoac sau". Chu SP doi danh sach thi sua o day
+# va o docs. Khoa la ma nha may MES (FAC01 / DJVN1), gia tri la ma line.
+line_san_luong_sat_thuc_te:
+  FAC01: [RA01, CA01, SA01, MO01]
+  DJVN1: []

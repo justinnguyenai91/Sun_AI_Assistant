@@ -393,6 +393,8 @@ UNIT = [
      ["tests/test_b09d2g_tester1.py"], ""),
     ("Sắp/cắt B09d2h: \"top N\" ra đúng N dòng — ghép field metric chuẩn ↔ cột gom (totalDefectQty/totalActualQty/totalPlanQty) qua ontology source_fields; tool_selector đặt order_by khi chắc metric + chiều (vi/en; Hàn, phủ định, so sánh, mức thay đổi, kém/worst → không đặt); kế hoạch thật 3 nhánh × 2 nhà máy, đột biến, 6 điểm eval",
      ["tests/test_b09d2h.py"], ""),
+    ("Ghi chú OP > 100 % theo line B60: line sát thực tế (yaml FAC01 RA01/CA01/SA01/MO01) → \"hiếm, có thể sự cố hệ thống\"; line khác + mọi DJVN → \"lệch giờ in tem/quét\"; biên 100/100.01, op_pct lạ (None/âm/NaN/inf/chuỗi/bool), line None/\"?\", yaml hỏng, mã nhà máy chuẩn hoá, số trước/sau bằng nhau, warnings vi/en/ko",
+     ["tests/test_b60_op_line.py"], ""),
     ("Token người hỏi — ca phá B10f (schema/regex/app chọn khoá, Bearer, cache theo token)",
      ["tests/test_b10f_pha.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 2 (clean/bearer, 601 FeatureCode, phân trang đứt giữa chừng, /files/mes)",
