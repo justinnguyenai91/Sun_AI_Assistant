@@ -91,7 +91,8 @@ def case_tact():
         p = H.splan(tid, gb)
         p.update(extra)
         r = H.run(p, snap=SNAP)
-        check("(2) %s -> API" % name, is_api(r))
+        # B09d4b (doi co chu dich): kho co tu / mau tact -> sap / cot / chi so tact doc kho; LOC tact van API (duoi)
+        check("(2) %s -> kho (B09d4b)" % name, is_kho(r))
     # loc theo tact nam trong filters
     p = H.splan(tid, gb, extra={"tactTimeMin": 30})
     check("(2) filters tactTimeMin -> API", is_api(H.run(p, snap=SNAP)))

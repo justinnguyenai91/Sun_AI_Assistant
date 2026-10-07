@@ -113,10 +113,12 @@ SQL_PRODUCT_DEFECT_SPAN = (
 # B09d2: lenh SX theo khoang ngay ke hoach (plan_date) tu bang gop facts_daily_po. Moi trang thai lenh (API khong loc
 # khi cau hoi khong co prodStatus; K01..K06 cua check_api doi chieu dung nhu vay). po_count = so lenh that cua nhom,
 # lop tren phai CONG po_count, khong dem so dong gop. Loi = defect_qty cua lenh luc ban sao (luat: MES sua sau thi kho
-# cap nhat dem sau). Bang gop khong co tact time -> nguoi goi hien "khong co", khong ra 0.
+# cap nhat dem sau). B09d4b: tact_sum / tact_po_count = tu / mau avgTactTime (chi lenh co tact > 0 huu han, core_98) —
+# lop tren cong ca hai roi chia o nhom cuoi. Bang dung truoc B09d4b thieu hai cot -> UndefinedColumn -> DwUnavailable.
 SQL_PO_RANGE = (
     "SELECT plan_date, line_code, model_code, sum(po_count) AS po_count, sum(plan_qty) AS plan_qty, "
-    "sum(actual_qty) AS actual_qty, sum(defect_qty) AS defect_qty "
+    "sum(actual_qty) AS actual_qty, sum(defect_qty) AS defect_qty, sum(tact_sum) AS tact_sum, "
+    "sum(tact_po_count) AS tact_po_count "
     "FROM core.facts_daily_po "
     "WHERE factory = $1 AND plan_date BETWEEN $2 AND $3 "
     "GROUP BY plan_date, line_code, model_code"
@@ -625,14 +627,32 @@ def _finite(r: Any, col: str, what: str) -> float:
 async def po_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
     """B09d2: lenh SX co plan_date trong [frm, to] (ngay lich) tu facts_daily_po, kem ngay ban sao.
 
-    Tra {"rows": [{plan_date 'YYYY-MM-DD', line_code, model_code, po_count, plan_qty, actual_qty, defect_qty: float}],
-    "snapshot": "dd/mm" hoac ""}. Bat ky so nao khong doc duoc / NaN / Infinity -> DwUnavailable (ca cau ve API,
-    khong tra nua so kho)."""
+    Tra {"rows": [{plan_date 'YYYY-MM-DD', line_code, model_code, po_count, plan_qty, actual_qty, defect_qty, tact_sum,
+    tact_po_count: float}], "snapshot": "dd/mm" hoac ""}. Bat ky so nao khong doc duoc / NaN / Infinity -> DwUnavailable
+    (ca cau ve API, khong tra nua so kho). B09d4b: tact_sum / tact_po_count NULL / am / mau > po_count / tu > 0 ma mau 0
+    -> kho hong -> DwUnavailable; kho chua dung lai B09d4b (thieu cot) -> DwUnavailable kem log rieng."""
     schema = SNAPSHOT_SCHEMA.get(str(factory), "")
-    rows, snap = await _run((SQL_PO_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    try:
+        rows, snap = await _run((SQL_PO_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
+    except DwUnavailable as e:
+        if "UndefinedColumn" in str(e) or "tact_sum" in str(e) or "tact_po_count" in str(e):
+            # Job dem chua dung lai bang sau B09d4b: cham mot nhip, khong phai loi ket noi
+            logger.warning("[DW] lenh SX %s: kho chua dung lai B09d4b (thieu tact_sum / tact_po_count) -> duong API",
+                           factory)
+        raise
     out = []
     for r in rows:
         rec = {col: _finite(r, col, col) for col in ("po_count", "plan_qty", "actual_qty", "defect_qty")}
+        for col in ("tact_sum", "tact_po_count"):
+            # Bang dung luon coalesce 0 / count -> NULL hay am la kho hong, khong doan thanh 0
+            if r[col] is None:
+                raise DwUnavailable("%s NULL" % col)
+            v = _finite(r, col, col)
+            if v < 0:
+                raise DwUnavailable("%s am" % col)
+            rec[col] = v
+        if rec["tact_po_count"] > rec["po_count"] or (rec["tact_sum"] > 0 and rec["tact_po_count"] == 0):
+            raise DwUnavailable("tact_po_count khong khop po_count / tact_sum")
         d = r["plan_date"]
         rec["plan_date"] = d.isoformat() if isinstance(d, (date, datetime)) else str(d or "")
         rec["line_code"] = str(r["line_code"] or "")

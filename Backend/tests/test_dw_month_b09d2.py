@@ -103,9 +103,12 @@ class Mes:
         return mes_gateway.CachedResponse(200, json.dumps({"data": API_ROWS}))
 
 
-def prow(d, line, model, n, plan, actual, defect):
+def prow(d, line, model, n, plan, actual, defect, tact_sum=0, tact_n=0):
+    # B09d4b: SQL_PO_RANGE tra them tact_sum / tact_po_count; mac dinh 0 / 0 = nhom khong lenh nao co tact (giu dung
+    # y nghia dong gia cu truoc B09d4b, khi kho chua co tact)
     return {"plan_date": d, "line_code": line, "model_code": model, "po_count": n,
-            "plan_qty": Decimal(str(plan)), "actual_qty": Decimal(str(actual)), "defect_qty": Decimal(str(defect))}
+            "plan_qty": Decimal(str(plan)), "actual_qty": Decimal(str(actual)), "defect_qty": Decimal(str(defect)),
+            "tact_sum": Decimal(str(tact_sum)), "tact_po_count": tact_n}
 
 
 # Dong kho gia TMS 08: L1 = 3 + 2 + 1 = 6 lenh (3 dong), ke hoach 300 + 200 + 100, thuc te 270 + 210 + 60;
@@ -246,7 +249,7 @@ def case_dw_path():
     r0 = rows[0] if isinstance(rows, list) and rows else {}
     check("(b) ban ghi phang planDate/lineCode/modelCode/planQty/actualQty/defectQty/poCount %r" % r0,
           r0 == {"planDate": "2026-08-03", "lineCode": "L1", "modelCode": "M1", "planQty": 300.0,
-                 "actualQty": 270.0, "defectQty": 4.0, "poCount": 3.0})
+                 "actualQty": 270.0, "defectQty": 4.0, "poCount": 3.0, "tactSum": 0.0, "tactCount": 0.0})
     check("(b) khong co tactTime trong ban ghi kho", isinstance(rows, list) and all("tactTime" not in r for r in rows))
     check("(b) danh dau nguon kho", p.get("dw_source") == "sun_core")
     vi = notes[0][0] if notes else ""
@@ -432,30 +435,31 @@ def case_api_numbers():
     rows, _, fetches, _, _ = run(p)
     out = by(respond(p, rows)["data"], "lineCode")
     l1, l2 = out.get(("L1",)) or {}, out.get(("L2",)) or {}
-    # Cong thuc cu: so lenh theo khoa lenh, tact = tong / so lenh (lenh thieu tact tinh 0): (30 + 60 + 0) / 3 = 30
-    check("(e) API line L1: 3 lenh, 160 / 145 / 3, tact 30.0 %r" % {k: l1.get(k) for k in (
+    # So lenh theo khoa lenh. B09d4b (doi co chu dich): tact = tong / so lenh CO tact, lenh thieu tact khong vao mau:
+    # (30 + 60) / 2 = 45 (cong thuc cu tinh lenh thieu tact = 0 -> 30, keo trung binh xuong)
+    check("(e) API line L1: 3 lenh, 160 / 145 / 3, tact 45.0 %r" % {k: l1.get(k) for k in (
         "orderCount", "totalPlanQty", "totalActualQty", "totalDefectQty", "avgTactTime")},
           l1.get("orderCount") == 3 and l1.get("totalPlanQty") == 160.0 and l1.get("totalActualQty") == 145.0
-          and l1.get("totalDefectQty") == 3.0 and l1.get("avgTactTime") == 30.0)
+          and l1.get("totalDefectQty") == 3.0 and l1.get("avgTactTime") == 45.0)
     check("(e) API line L2: 1 lenh, tact 20.0, ten line tu API", l2.get("orderCount") == 1
           and l2.get("avgTactTime") == 20.0 and l2.get("lineName") == "Ten L2")
     check("(e) API line: trang thai van dem", l1.get("productionStatusCodes") == ["COMPLETE"])
     # Lenh trung khoa (API tra lap) van chi tinh mot lan
     dup = respond({"group_by": "line"}, API_ROWS + [API_ROWS[0]])["data"]
     check("(e) API lenh lap khoa -> khu trung nhu cu",
-          by(dup, "lineCode")[("L1",)]["orderCount"] == 3 and by(dup, "lineCode")[("L1",)]["avgTactTime"] == 30.0)
-    # Ban ghi khong co khoa lenh -> nhanh dem theo dong (cu): L1 3 dong, tact (30 + 60 + 0) / 3
+          by(dup, "lineCode")[("L1",)]["orderCount"] == 3 and by(dup, "lineCode")[("L1",)]["avgTactTime"] == 45.0)
+    # Ban ghi khong co khoa lenh -> nhanh dem theo dong (cu): L1 3 dong, tact (30 + 60) / 2 (B09d4b)
     nokey = [{k: v for k, v in r.items() if k != "poId"} for r in API_ROWS]
     l1 = by(respond({"group_by": "line"}, nokey)["data"], "lineCode")[("L1",)]
-    check("(e) API khong khoa lenh -> 3 lenh, tact 30.0 %r" % l1, l1["orderCount"] == 3 and l1["avgTactTime"] == 30.0
+    check("(e) API khong khoa lenh -> 3 lenh, tact 45.0 %r" % l1, l1["orderCount"] == 3 and l1["avgTactTime"] == 45.0
           and l1["totalPlanQty"] == 160.0)
 
     p = splan("prod.stat.line.model", ["line", "model"], token=None)
     rows, *_ = run(p)
     out = by(respond(p, rows)["data"], "lineCode", "modelCode")
-    # Nhieu chieu cu: tact = tong / so dong: L1 x M1 = (30 + 0) / 2 = 15
-    check("(e) API line x model L1/M1: ke hoach 110, tact 15.0 %r" % (out.get(("L1", "M1")),),
-          out.get(("L1", "M1"), {}).get("totalPlanQty") == 110.0 and out[("L1", "M1")]["avgTactTime"] == 15.0
+    # Nhieu chieu: B09d4b tact = tong / so lenh co tact: L1 x M1 = 30 / 1 = 30 (cu: (30 + 0) / 2 = 15)
+    check("(e) API line x model L1/M1: ke hoach 110, tact 30.0 %r" % (out.get(("L1", "M1")),),
+          out.get(("L1", "M1"), {}).get("totalPlanQty") == 110.0 and out[("L1", "M1")]["avgTactTime"] == 30.0
           and out[("L1", "M2")]["avgTactTime"] == 60.0 and out[("L2", "M1")]["avgTactTime"] == 20.0)
     check("(e) API line x model: ten model tu API", out[("L1", "M1")].get("modelName") == "Ten M1")
     check("(e) API line x model: khong ro khoa noi bo", all(not any(str(k).startswith("__") for k in r)

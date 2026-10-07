@@ -200,10 +200,11 @@ def seed_tact(E):
     ins("t_md_work_station", workstation_id=300, process_id=30, i_code="W3", i_name="w3", i_state="RUNNING")
     for pid, no, tact in ((510, "PO30", 30), (511, "PO31", 0), (512, "PO32", -5), (513, "PO33", None),
                           (514, "PO34", 0.001), (515, "PO35", 45), (516, "PO36", 3600), (517, "PO30", 30), (518, "PO37", "NaN"),
-                          (519, "PO38", "Infinity")):
+                          (519, "PO38", "Infinity"), (520, "PO39", 1000)):
+        # B09d4b: 520 DELETED (tact 1000) — khong co trong fact_production_order nen khong duoc vao tact_sum / mau
         ins("t_md_production_order", i_prod_order_id=pid, i_prod_order_no=no, line_id=3, model_id=42,
             i_plan_date="2026-09-17", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=10, i_actual_qty=0,
-            i_state="RUNNING", i_tact_time=tact)
+            i_state="DELETED" if pid == 520 else "RUNNING", i_tact_time=tact)
     s = lambda sid, po, q, d="2026-09-17", **kw: E.scan(sid, i_prod_order_id=po, workstation_id=300,  # noqa: E731
                                                           i_serial_qty=q, i_scan_date=d, i_scan_time=d + " 10:00", **kw)
     # L03 17/09: tact>0: 4x30 + 2x45 - 1x30 (qty am giu nguyen) + 2x3600 = 7380 s = 123 phut
@@ -357,12 +358,22 @@ def docker_part():
                 "SELECT sum(s.qty) FROM mes_core.fact_production_scan s JOIN mes_core.fact_production_order p "
                 "ON p.po_id = s.po_id AND p.factory = s.po_factory_code WHERE p.tact_sec > 0 AND p.tact_sec < 'Infinity' "
                 "AND s.line_id IS NOT DISTINCT FROM o.line_id AND s.date IS NOT DISTINCT FROM o.date), 0)") == ["0"])
+        # B09d4b: tu / mau avgTactTime. L03 17/09 co tact: 30 + 0.001 + 45 + 3600 + 30 (5 lenh); 0 / -5 / NULL / NaN /
+        # Infinity khong vao ca tu lan mau; 520 DELETED khong vao. L01 (PO 500 khong tact) -> 0 / 0, khong NULL.
+        tp = q("SELECT string_agg(concat_ws(':', coalesce(line_code, 'NULL'), po_count, tact_sum, tact_po_count), ',' "
+               "ORDER BY line_code NULLS LAST) FROM mes_core.facts_daily_po")[0]
+        check("(t) B09d4b facts_daily_po tact_sum / tact_po_count chi lenh co tact %s" % tp,
+              tp == "L01:1:0:0,L03:10:3705.001:5,NULL:1:0:0")
 
-        def poke(name, sql):
+        def poke(name, sql, want="facts_daily_line_oee lech tong fact goc"):
             lr.psql(sql, db)
             e = fd_errs(db, "FAC01")
-            check("(t) sua tay %s -> SAI %s" % (name, e), any("facts_daily_line_oee lech tong fact goc" in x for x in e))
+            check("(t) sua tay %s -> SAI %s" % (name, e), any(want in x for x in e))
             bc.build_db(db, "FAC01")
+        poke("tact_po_count + 1", "UPDATE mes_core.facts_daily_po SET tact_po_count = tact_po_count + 1 "
+                                  "WHERE line_code = 'L03'", "facts_daily_po lech tong fact goc")
+        poke("tact_sum + 0.000001", "UPDATE mes_core.facts_daily_po SET tact_sum = tact_sum + 0.000001 "
+                                    "WHERE line_code = 'L03'", "facts_daily_po lech tong fact goc")
         poke("ideal_minutes + 0.000001", "UPDATE mes_core.facts_daily_line_oee SET ideal_minutes = ideal_minutes + "
                                          "0.000001 WHERE line_code = 'L03' AND date = '2026-09-18'")
         poke("no_tact_qty doi 31/12 <-> 01/01", "UPDATE mes_core.facts_daily_line_oee SET no_tact_qty = 1 "
@@ -384,6 +395,18 @@ def docker_part():
                              "       coalesce(sum(u.no_tact_q), 0)  AS no_tact_qty,\n"
                              "       coalesce(sum(u.ideal_sec), 0) / 60 / nullif(sum(u.work_min) - coalesce(sum(u.loss_min), "
                              "0), 0) AS op_pct\n")], "facts_daily_line_oee co cot ngoai khoa"),
+            # B09d4b: luu trung binh thay tu so; mau dem ca lenh khong tact; tu so cong ca 0 / am / NaN / Infinity
+            ("po_tact_chia_po_count", [("'Infinity'), 0) AS tact_sum", "'Infinity'), 0) / count(*) AS tact_sum")],
+             "facts_daily_po lech tong fact goc"),
+            ("po_mau_bo_filter", [("count(*) FILTER (WHERE o.tact_sec > 0 AND o.tact_sec < 'Infinity') AS tact_po_count",
+                                   "count(*) AS tact_po_count")], "facts_daily_po lech tong fact goc"),
+            ("po_tu_bo_filter", [("coalesce(sum(o.tact_sec::numeric) FILTER (WHERE o.tact_sec > 0 AND o.tact_sec < "
+                                  "'Infinity'), 0) AS tact_sum",
+                                  "coalesce(sum(CASE WHEN o.tact_sec < 'Infinity' THEN o.tact_sec::numeric END), 0) "
+                                  "AS tact_sum")], "facts_daily_po lech tong fact goc"),
+            ("po_luu_avg_tact", [("'Infinity') AS tact_po_count",
+                                  "'Infinity') AS tact_po_count,\n       avg(o.tact_sec) AS avg_tact")],
+             "facts_daily_po co cot ngoai khoa"),
         ]
         for name, pairs, want in tmuts:
             blk("(t)")
@@ -392,6 +415,15 @@ def docker_part():
             check("(t) %s -> SAI chua %r %s" % (name, want, e), any(want in x for x in e))
         bc.build_db(db, "FAC01")
         check("(t) dung lai ban that -> sach", fd_errs(db, "FAC01") == [])
+        # B09d4b: kho cu chua dung lai (thieu tact_sum) -> --check bao thieu cot, khong vang loi psql
+        lr.psql("ALTER TABLE mes_core.facts_daily_po DROP COLUMN tact_sum", db)
+        try:
+            e = bc.check_db(db, "FAC01")
+            check("(t) B09d4b kho cu thieu tact_sum -> --check bao thieu cot %s" % e,
+                  any("facts_daily_po thieu cot tact_sum" in x for x in e))
+        except Exception as ex:  # noqa: BLE001
+            check("(t) B09d4b kho cu thieu tact_sum -> --check khong vang loi %r" % (ex,), False)
+        bc.build_db(db, "FAC01")
 
         blk("(f)")
         ins = lambda t, **kw: insert(DJ, t, "DJVN1", **kw)  # noqa: E731
@@ -403,11 +435,21 @@ def docker_part():
             ins("t_production_scan", i_scan_id=sid, i_prod_order_id=None, workstation_id=100, final_yn="Y",
                 i_state="RUNNING", i_scan_date=d, i_scan_time=d + " 10:00", scan_type="SERIAL", i_serial_qty=3,
                 i_shift="D001001")
+        # B09d4b: tact cua DJVN chi o kho DJVN (tact 20 vao, tact 0 khong vao mau)
+        for pid, tact in ((901, 20), (902, 0)):
+            ins("t_md_production_order", i_prod_order_id=pid, i_prod_order_no="DJ%d" % pid, line_id=1, model_id=42,
+                i_plan_date="2026-07-02", i_prod_status="D019001", i_po_type="D020001", i_plan_qty=5, i_actual_qty=0,
+                i_state="RUNNING", i_tact_time=tact)
         bc.build_db(DJ, "DJVN1")
         e = [x for x in bc.check_db(DJ, "DJVN1") if "facts_daily" in x]
         check("(f) DJVN --check facts_daily sach %s" % e, e == [])
         got = lr.psql("SELECT string_agg(date || ':' || qty::int, ',') FROM mes_core.facts_daily_output", DJ)
         check("(f) dong truoc moc 2026-06-01 khong vao bang gop %s" % got, got == ["2026-07-02:3"])
+        got = lr.psql("SELECT string_agg(factory || ':' || po_count || ':' || tact_sum || ':' || tact_po_count, ',') "
+                      "FROM mes_core.facts_daily_po", DJ)
+        check("(f) B09d4b DJVN tact_sum / mau rieng nha may %s" % got, got == ["DJVN1:2:20:1"])
+        got = q("SELECT string_agg(DISTINCT factory, ',') || ':' || sum(tact_po_count) FROM mes_core.facts_daily_po")
+        check("(f) B09d4b kho FAC01 khong lan tact DJVN %s" % got, got == ["FAC01:5"])
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

@@ -100,24 +100,26 @@ def case_tact():
     ep = _decide_schema(q, ["line"])
     check("(2) duong schema: planner khong dat order_by/metrics cho cau tact (bang chung) ob=%r m=%r"
           % (ep.get("order_by"), ep.get("metrics")), ep.get("order_by") is None and not ep.get("metrics"))
+    # B09d4b (doi co chu dich): kho co tu / mau tact (facts_daily_po.tact_sum / tact_po_count) -> cau tact thang dong
+    # doc kho, khong con phai ve API
     r = H.run(_as_dw_plan(ep), snap=SNAP)
-    check("(2) LOI: schema '%s' -> phai api (kho khong co tact): %s" % (q, po_path(r)), po_path(r) == "api")
+    check("(2) schema '%s' -> kho (B09d4b kho co tact): %s" % (q, po_path(r)), po_path(r) == "kho")
 
     ep = _decide_semantic(q + " TMS")
     r = H.run(_as_dw_plan(ep, ep.get("template_id") or "prod.stat.month.line", ep.get("group_by") or "line"),
               snap=SNAP)
-    check("(2) LOI: semantic '%s' (tid=%s) -> phai api: %s" % (q, ep.get("template_id"), po_path(r)),
-          po_path(r) == "api")
+    check("(2) semantic '%s' (tid=%s) -> kho (B09d4b): %s" % (q, ep.get("template_id"), po_path(r)),
+          po_path(r) == "kho")
 
     p = H.splan("prod.stat.line", "line")
     p["metrics"] = ["takt_time"]
     r = H.run(p, snap=SNAP)
-    check("(2) LOI: metrics=['takt_time'] (chinh ta takt, ontology) -> phai api: %s" % po_path(r), po_path(r) == "api")
+    check("(2) metrics=['takt_time'] (chinh ta takt, ontology) -> kho (B09d4b): %s" % po_path(r), po_path(r) == "kho")
 
     p = H.splan("prod.stat.line", "line")
     p["raw_query"] = "8월 택트 타임이 가장 높은 라인은?"
     r = H.run(p, snap=SNAP)
-    check("(2) LOI: tieng Han 'taekteu' -> phai api: %s" % po_path(r), po_path(r) == "api")
+    check("(2) tieng Han 'taekteu' -> kho (B09d4b): %s" % po_path(r), po_path(r) == "kho")
 
     # khong chan nham: cau thuong + aggregates template co avgTactTime
     ep = _decide_schema("thống kê sản xuất theo line tháng 8/2026", ["line"])
@@ -125,7 +127,7 @@ def case_tact():
     check("(2) cau thuong prod.stat.line thang dong -> kho: %s" % po_path(r), po_path(r) == "kho")
     ep = _decide_semantic("thống kê sản xuất theo line tháng 8/2026 TMS xếp theo tact")
     r = H.run(_as_dw_plan(ep), snap=SNAP)
-    check("(2) 'xep theo tact' (order_by avgTactTime) -> api: %s" % po_path(r), po_path(r) == "api")
+    check("(2) 'xep theo tact' (order_by avgTactTime) -> kho (B09d4b): %s" % po_path(r), po_path(r) == "kho")
 
 
 # ---------------------------------------------------------------- (3) do phu

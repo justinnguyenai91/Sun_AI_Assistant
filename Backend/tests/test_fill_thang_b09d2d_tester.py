@@ -55,6 +55,26 @@ def check(name, cond):
         print("SAI ", name)
 
 
+def _khong_tact(x):
+    """B09d4b (doi co chu dich): avgTactTime doi dinh nghia (tong / so lenh CO tact; lenh khong tact khong tinh 0) nen
+    ban goc e915a24 khac o dung cot nay. Che RIENG avgTactTime khi so nhan chung, moi cot khac van phai giong het;
+    tact moi do test_b09d4b.py kiem."""
+    if isinstance(x, dict):
+        return {k: ("<tact B09d4b>" if k == "avgTactTime" else _khong_tact(v)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_khong_tact(v) for v in x]
+    return x
+
+
+def _tact_khong_0(x):
+    """B09d4b: avgTactTime moi khong bao gio la 0 (None khi khong lenh nao co tact)."""
+    if isinstance(x, dict):
+        return all((v is None or v > 0) if k == "avgTactTime" else _tact_khong_0(v) for k, v in x.items())
+    if isinstance(x, list):
+        return all(_tact_khong_0(v) for v in x)
+    return True
+
+
 def full(P, p, rows):
     x = P(None, None, maa.ApiDataAdapter())
     return x._fill_missing_periods(x._response_phase([dict(r) if isinstance(r, dict) else r for r in rows], p), p)
@@ -190,7 +210,9 @@ def case_oracle():
             check_defect_month("(3) %s %r" % (tid, gb), b["data"], 2)
             continue
         n += 1
-        check("(3) %s %s %r: ca pipeline giong het %s" % (tid, ep, gb, BASE_COMMIT), repr(a) == repr(b))
+        # B09d4b: so nhan chung tru cot avgTactTime (doi dinh nghia co chu dich), tact moi khong bao gio 0
+        check("(3) %s %s %r: ca pipeline giong het %s (tru avgTactTime)" % (tid, ep, gb, BASE_COMMIT),
+              repr(_khong_tact(a)) == repr(_khong_tact(b)) and _tact_khong_0(b))
     check("(3) da so >= 20 template (%d)" % n, n >= 20)
     for gb in ("month", "Month", "MONTH", "week", "date", "model", "processType", "line", "symptom", "월",
                ["month"], ["month", "line"], ["Month"]):
@@ -200,12 +222,15 @@ def case_oracle():
             # ca ban cu lan moi deu bia dong 0 (loi co tu truoc: dong loi khong co thang) -> kiem bat bien
             check_defect_month("(3) process-defect %r" % (gb,), b["data"], 2)
         else:
-            check("(3) process-defect %r: giong het" % (gb,), repr(a) == repr(b))
+            check("(3) process-defect %r: giong het (tru avgTactTime, B09d4b)" % (gb,),
+                  repr(_khong_tact(a)) == repr(_khong_tact(b)) and _tact_khong_0(b))
 
     for gb in ("line", ["line"]):
         for rows in (C.API, C.KHO):
             p = C.plan("prod.stat.line", gb)
-            check("(3) nhanh line %r giong het" % (gb,), repr(full(Old, p, rows)) == repr(full(Planner, p, rows)))
+            b = full(Planner, p, rows)
+            check("(3) nhanh line %r giong het (tru avgTactTime, B09d4b)" % (gb,),
+                  repr(_khong_tact(full(Old, p, rows))) == repr(_khong_tact(b)) and _tact_khong_0(b))
 
 
 def _has_month(gb):
