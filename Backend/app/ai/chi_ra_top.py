@@ -60,8 +60,10 @@ _SO_CHAM_MO_HO = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
 
 _COT_LINE = ("lineCode", "line", "line_code")
 _COT_TEN = ("lineName", "line_name")
-_COT_KH = ("totalPlanQty", "planQty")
-_COT_TT = ("totalActualQty", "actualQty")
+# B53b5: bang computed (ke hoach plan_qty + actual_production_qty, H05.4/H06.3) dung ten metric template
+# -> thieu hai ten nay thi tra_loi ra None va LLM liet ke ca bang. Ten cu dung truoc de bang tho giu nguyen.
+_COT_KH = ("totalPlanQty", "planQty", "plan_qty")
+_COT_TT = ("totalActualQty", "actualQty", "actual_production_qty")
 
 
 def _chuan(cau: Any) -> str:

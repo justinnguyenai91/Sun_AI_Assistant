@@ -550,6 +550,10 @@ UNIT = [
     ("Khoảng tháng — tester vòng 1 độc lập: bug abbr thiếu \"năm\"/\"-\" cho năm đầu (roi về "
      "month_year đơn, mất \"đến ...\"), ranh 31/12-01/01, âm (B53b2b)",
      ["tests/test_b53b2b_tester.py"], ""),
+    # ~3 s, ham thuan + POST /analyze qua TestClient (planner / Groq / Redis gia), dot bien trong mkdtemp
+    ("Chỉ ra top-1 trên bảng computed (plan_qty / actual_production_qty) — H05 CA01, H06 PR01, hoà, "
+     "trộn tên cột, line×tháng, đột biến (B53b5)",
+     ["tests/test_b53b5_cot_computed.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
