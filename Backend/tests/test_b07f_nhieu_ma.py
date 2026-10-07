@@ -18,6 +18,9 @@ Lop dau vao:
   vong 2: chu chen giua hai ma (hoac/khong phai/thay vi/so voi/thang 8 va...) -> khong gop; ma tran khac dang -> khong nhan
   vong 2 tester2: BUG-C tu noi KET HOP (dau cach/phay + chu noi) khong duoc _NOI (1 token) nhan dien du la
     liet ke THAT -> mat ma sau lang le, giong loi B07f sua truoc do.
+  vong 3 tester3: thu nhieu to hop moi (bien cap 3/4 token, tron EN+VN trong 1 cho noi, thu tu chu/dau cach
+    nguoc, khong lam lan processCode<->equipmentCode qua cho noi) — KHONG tim them hong moi o lop nay; giu lam
+    hang rao chong hoi quy cho ban sua cuoi cung nay.
 Chay:  python tests/test_b07f_nhieu_ma.py   (tu thu muc Backend). Khong goi Groq / MES / DB.
 """
 import io
@@ -244,6 +247,43 @@ try:
     _dai = emc("line CA01" + ", và" * 3000 + " x")
     check("ReDoS: chuoi ', va' lap 3000 lan < 2 s (%.2fs)" % (_time.time() - _t0), _time.time() - _t0 < 2
           and _dai == {})
+    # ---------------------------------------------------------------- vong 3 tester3 (07/10/2026): bien lop them
+    # Da co tinh thu nhieu to hop khac o chinh lop nay (cho noi 1..3 token): bien cap 3/4 token dung ranh gioi,
+    # tron chu EN+VN trong CUNG mot cho noi, thu tu chu-truoc/dau-cach-sau, hoa/thuong qua cho noi nhieu token,
+    # khong lam lan chuoi giua hai khoa (lineCode/processCode/equipmentCode) qua cung mot cho noi. KHONG tim
+    # them hong moi o lop nay (da thu ca nha may la, tieng Han, chuoi rong — xem cac khoi (c)/(d)/(i) o tren da
+    # phu) — giu cac ca duoi day lam hang rao chong hoi quy cho ban sua cuoi cung (vong 3).
+    for q, want in [
+            ("line CA01, và, MO01", {"lineCode": ["CA01", "MO01"]}),          # dung 3 token (, va ,) -> nhan
+            ("line CA01 và, và MO01", {"lineCode": ["CA01", "MO01"]}),        # va , va = 3 token -> nhan
+            ("line CA01, và and MO01", {"lineCode": ["CA01", "MO01"]}),       # tron EN+VN trong 1 cho noi
+            ("line CA01 and và MO01", {"lineCode": ["CA01", "MO01"]}),        # thu tu chu truoc, dau cach sau
+            ("line CA01 với, và MO01", {"lineCode": ["CA01", "MO01"]})]:      # voi , va = 3 token -> nhan
+        r = emc(q)
+        check("vong3b bien 3 token dung bien -> nhan %r -> %s (%s)" % (q, want, r), r == want)
+    for q in ("line CA01, và và, MO01",      # , va va , = 4 token -> tu choi (khong chac)
+              "line CA01, và and, MO01",     # , va and , = 4 token -> tu choi
+              "line CA01, với, và MO01",     # , voi , va = 4 token -> tu choi
+              "line CA01, và, , MO01"):      # , va , , = 4 token -> tu choi
+        r = emc(q)
+        check("vong3b qua 4 token lien -> tu choi %r -> {} (%s)" % (q, r), r == {})
+    # khong lam lan chuoi: cho noi 3 token giua mot cum processCode KHONG duoc keo sang equipmentCode khac dang
+    # tu loai (va nguoc lai) cua mot cum khac trong cung cau.
+    r = emc("công đoạn SH01, và máy TMS-013-0001")
+    check("vong3b khong lam lan processCode<->equipmentCode qua cho noi (%s)" % r, r == {})
+    r = emc("line CA01, và công đoạn SH01, và công đoạn BA02")
+    check("vong3b hai khoa doc lap qua cho noi 3 token, line 1 ma khong tinh (%s)" % r,
+          r == {"processCode": ["SH01", "BA02"]})
+    # hoa/thuong qua cho noi nhieu token: khong "tu loai" + khac hoa thuong voi ma dau van tu choi (giu luat cu);
+    # ca hai thuong deu duoc (mau noi tiep cung dang viet thuong).
+    check("vong3b 3 token, khong tu loai, khac hoa thuong voi ma dau -> tu choi",
+          emc("line CA01, và, mo01") == {})
+    check("vong3b 3 token, khong tu loai, ca hai thuong -> nhan",
+          emc("line ca01, và, mo01") == {"lineCode": ["CA01", "MO01"]})
+    # ReDoS voi to hop token khac nhau (khong chi lap 1 loai) van phai nhanh
+    _t0 = _time.time()
+    emc("line CA01" + (", và/ và ," * 2000) + " x")
+    check("ReDoS: to hop token tron lap 2000 lan < 2 s (%.2fs)" % (_time.time() - _t0), _time.time() - _t0 < 2)
     # ---------------------------------------------------------------- ca bien chuoi (docs/ca-bien-thuong-gap.md muc 2)
     check("NBSP quanh tu noi van tach (%s)" % emc("line CA01\xa0và\xa0MO01"),
           emc("line CA01\xa0và\xa0MO01") == {"lineCode": ["CA01", "MO01"]})
