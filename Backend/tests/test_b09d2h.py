@@ -399,9 +399,52 @@ def case_tu_don_trung_that():
           % (out["count"], ep.get("order_by"), got), got == ["L3", "L4", "L1"] and out["count"] == 3)
 
 
+H_CASES = [
+    # Coder3: lop (tin hieu RO "...nhat"/"-est" vs tu DON nguoc chieu) x (vi/en, truoc/sau metric, hoa/thuong).
+    ("top 3 line low sản lượng thực tế cao nhất", _ACT_DESC),
+    ("TOP 3 LINE LOW SẢN LƯỢNG THỰC TẾ CAO NHẤT", _ACT_DESC),
+    ("top 3 line LOW cao nhất sản lượng thực tế", _ACT_DESC),
+    ("top 3 line HIGH thấp nhất sản lượng thực tế", _ACT_ASC),
+    ("top 3 line high sản lượng thực tế ít nhất", _ACT_ASC),
+    ("top 3 line thấp áp sản lượng thực tế cao nhất", _ACT_DESC),
+    ("top 3 line cao su sản lượng thực tế thấp nhất", _ACT_ASC),
+    ("top 3 lines LOW with highest actual output", _ACT_DESC),
+    ("top 3 line HIGH lowest actual qty", _ACT_ASC),
+    ("TOP 3 LINE HIGH ACTUAL QTY LOWEST", _ACT_ASC),
+    # Cung cap nguoc nhau -> van mo ho (None).
+    ("top 3 line low sản lượng thực tế cao", None),
+    ("top 3 line high low sản lượng thực tế", None),
+    ("top 3 line LOW cao nhất và thấp nhất sản lượng thực tế", None),
+    ("top 3 line highest lowest actual qty", None),
+    # Phu dinh / so sanh / mo ho giu nguyen chan.
+    ("top 3 line LOW sản lượng thực tế không cao nhất", None),
+    ("top 3 line LOW sản lượng thực tế cao nhất so với kế hoạch", None),
+    ("top 3 line LOW sản lượng thực tế tốt nhất", None),
+    ("top 3 line HIGH sản lượng thực tế thấp nhất hơn 100", None),
+]
+
+
+def case_lop_ro_thang_don():
+    for cau, want in H_CASES:
+        got = TS._top_order_by({"entity": "production", "args": {"top": 3}}, cau)
+        check("H %r -> %r (ky vong %r)" % (cau, got, want), got == want)
+    # Duong regex dung chung _chieu_top -> cung chieu.
+    from app.planner.semantic_resolver import SemanticResolver
+
+    R = SemanticResolver()
+    for cau, want in (("top 3 line LOW sản lượng thực tế cao nhất tháng 8/2026", _ACT_DESC),
+                      ("top 3 line HIGH sản lượng thực tế thấp nhất tháng 8/2026", _ACT_ASC),
+                      ("top 3 line high low sản lượng thực tế tháng 8/2026", None)):
+        try:
+            got = (R.resolve({"context": {}, "user_input": cau}).get("params") or {}).get("order_by")
+        except Exception as e:  # noqa: BLE001
+            got = "NEM %r" % e
+        check("H-R %r -> %r (ky vong %r)" % (cau, got, want), got == want)
+
+
 def main():
     for fn in (case_khop_field, case_top_order_by, case_ke_hoach_that, case_dot_bien, case_eval, case_lop_chieu_don,
-               case_resolver, case_dot_bien_don, case_tu_don_trung, case_tu_don_trung_that):
+               case_resolver, case_dot_bien_don, case_tu_don_trung, case_tu_don_trung_that, case_lop_ro_thang_don):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

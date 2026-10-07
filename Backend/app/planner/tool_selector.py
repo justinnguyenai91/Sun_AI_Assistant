@@ -666,8 +666,13 @@ def _chieu_top(user_input: Any) -> tuple:
     # Cau giu dau: NFC (go to hop NFD van khop), bo ky tu rong, NBSP -> \s cua re da nhan.
     r = _KHONG_RONG.sub("", unicodedata.normalize("NFC", raw)).lower()
     r_ko_bao_cao = _BAO_CAO_RE.sub(" ", r)
-    tang = bool(_TOP_TANG_RE.search(s) or _TU_TANG_DON_RE.search(r_ko_bao_cao))
-    giam = bool(_TOP_GIAM_RE.search(s) or _TU_GIAM_DON_RE.search(r_ko_bao_cao))
+    tang_ro, giam_ro = bool(_TOP_TANG_RE.search(s)), bool(_TOP_GIAM_RE.search(s))
+    tang = tang_ro or bool(_TU_TANG_DON_RE.search(r_ko_bao_cao))
+    giam = giam_ro or bool(_TU_GIAM_DON_RE.search(r_ko_bao_cao))
+    # Tu don le co the nam trong ten rieng ("line LOW", model "HIGH") con "...nhat"/"-est" thi chac la chieu xep
+    # hang (tester2 07/10) -> chi mot ben noi RO thi ben do thang. Hai ben cung cap (cung ro / cung don) van mo ho.
+    if tang_ro != giam_ro:
+        tang, giam = tang_ro, giam_ro
     # Sau _chuan chu Viet da thanh ASCII; con chu > U+024F la chu viet khac (Han, Trung, ...) -> khong doc duoc chieu.
     chan = any(c.isalpha() and ord(c) > 0x24F for c in s)
     # "co it nhat 100 loi" la dieu kien loc (toi thieu), khong phai chieu; loc do Sun chua lam -> khong doan.
