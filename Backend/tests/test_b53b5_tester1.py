@@ -75,7 +75,9 @@ def phan_t_don_vi():
             {"lineCode": "B", "plan_qty": 100, "actual_production_qty": 90}]
     t = hoi("line nào đạt kế hoạch thấp nhất?", rows)
     check("T1 ten cu NaN che ten moi hop le -> PHAI la A 50%% nhung code tra (%s)" % t,
-          bool(t) and "A" in t and "A" not in (t or "").replace("B", ""))
+          # coder2: dieu kien goc `"A" in t and "A" not in t.replace("B", "")` luon sai (bo "B" khong bo "A")
+          # -> doi sang y dinh ro va CHAT hon: dung A, dung 50%, khong nhac B
+          bool(t) and "A:" in t and "50,00%" in t and "B:" not in t)
     # T2: chi PLAN cu la NaN (A khong co actualQty cu, chi co actual_production_qty moi)
     rows = [{"lineCode": "A", "planQty": float("nan"), "plan_qty": 100, "actual_production_qty": 50},
             {"lineCode": "B", "plan_qty": 100, "actual_production_qty": 90}]

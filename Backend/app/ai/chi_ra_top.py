@@ -132,6 +132,20 @@ def _lay(r: dict, cots: Tuple[str, ...]) -> Any:
     return None
 
 
+def _lay_so(r: dict, cots: Tuple[str, ...]) -> Optional[float]:
+    """So huu han dau tien theo thu tu ten cot, None khi khong ten nao doc duoc.
+
+    Dong computed co the con ten cu mang NaN / "inf" / rac ben canh ten moi hop le (migrate giua ky):
+    chi roi qua khi gia tri la None thi dong bi loai oan -> chon sai line. So am / 0 van la so hop le
+    o ten truoc, giu nguyen de buoc loc phia sau xu ly nhu cu.
+    """
+    for c in cots:
+        f = _so(r.get(c))
+        if f is not None:
+            return f
+    return None
+
+
 def _ma_line(r: dict) -> Optional[str]:
     v = _lay(r, _COT_LINE)
     if isinstance(v, dict):
@@ -226,8 +240,8 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
     so_dong: Dict[str, int] = {}
     bo = 0
     for r in real:
-        ma, a = _ma_line(r), _so(_lay(r, _COT_TT))
-        p = _so(_lay(r, _COT_KH)) if can_kh else 0.0
+        ma, a = _ma_line(r), _lay_so(r, _COT_TT)
+        p = _lay_so(r, _COT_KH) if can_kh else 0.0
         # Thuc te am vo nghia nhu ke hoach <= 0: chan ca hai phia tu / mau, bo nguyen dong (cung mot tap)
         if not ma or a is None or p is None or a < 0:
             bo += 1
@@ -305,7 +319,7 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
     cuoi: Dict[str, float] = {}
     bo = 0
     for r in real:
-        ma, m, a = _ma_line(r), _thang(r), _so(_lay(r, _COT_TT))
+        ma, m, a = _ma_line(r), _thang(r), _lay_so(r, _COT_TT)
         if m not in (m1, m2):
             continue
         if not ma or a is None or a < 0:

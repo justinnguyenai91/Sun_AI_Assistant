@@ -556,6 +556,8 @@ UNIT = [
      ["tests/test_b53b5_cot_computed.py"], ""),
     ("Chỉ ra top-1 trên bảng computed — kiểm thử độc lập: tên cũ NaN/inf che tên mới hợp lệ, limit > số dòng không bị coi là cắt (B53b5)",
      ["tests/test_b53b5_tester1.py"], ""),
+    ("Chỉ ra top-1: tên cột trước hỏng (NaN/inf/rác/bool) thì rơi qua tên sau hợp lệ, theo lớp + đột biến (B53b5 vòng 2)",
+     ["tests/test_b53b5_lay_so.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
