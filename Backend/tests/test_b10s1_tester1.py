@@ -87,7 +87,8 @@ def main():
     check("CTE ten 'core': core.dim_org THUC van duoc boc WHERE factory = $1 dung 1 lan",
           r.ok and r.sql.count("WHERE factory = $1") == 1 and r.bang == ("dim_org",))
 
-    print("TONG %d, SAI %d" % (total, fails))
+    print("%d/%d ca dung" % (total - fails, total))
+    print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
     return fails
 
 
