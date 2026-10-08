@@ -141,6 +141,9 @@ UNIT = [
     # ~15 s: tester B56a vong 2 — nginx tam (sun-frontend, --add-host backend:127.0.0.1, khong cong): nginx -t, 413 >16k;
     # kep ngay/offset bien, cau hoi theo dung user (Postgres tam rieng)
     ("Phiếu đánh giá /feedback — thử phá vòng 2 (B56a)", ["tests/test_feedback_pha2.py"], "docker"),
+    # ~15 s: ho so ca nhan tu khai — cum "chuyen toi", cau khai bao, /profile, quyen khong mo rong,
+    # 4 dot bien (Postgres tam rieng, khong cong)
+    ("Hồ sơ cá nhân tự khai chuyền/model/nhà máy, 'chuyền tôi' (B55a)", ["tests/test_ca_nhan.py"], "docker"),
     # <1 s: job ra soat hang ngay — tung luat, uu tien, tran quota, LLM gia hong / ma la / 429, che du lieu ca nhan,
     # khoa, don_dep khong dong ra_soat/ (Python thuan, mkdtemp)
     ("Job rà soát hằng ngày — luật, LLM giả, che dữ liệu cá nhân (B56b)", ["tests/test_ra_soat.py"], ""),

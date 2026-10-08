@@ -743,6 +743,43 @@ export async function voteSun(apiKey, userId, requestId, vote, lyDo) {
 }
 ```
 
+## 6d. Hồ sơ cá nhân: chuyền / model / nhà máy của tôi
+
+Mỗi người tự khai chuyền, model, nhà máy mặc định của mình, sau đó hỏi được "sản lượng **chuyền tôi** tuần này". Hồ sơ **không mở rộng quyền**: Sun vẫn gọi MES bằng `context.mesToken` của người hỏi. Nhà máy trong hồ sơ chỉ là mặc định, dùng khi câu hỏi, `context.factoryCode` và phiên đều không có nhà máy. Mã gõ thẳng trong câu ("line CA01") luôn được ưu tiên hơn hồ sơ.
+
+**Cách 1 — khai ngay trong chat** (FE không cần làm gì thêm). Sun trả lời bằng câu cố định, không qua LLM; `intent.source = "ca_nhan"`:
+
+| Người dùng gõ | Sun làm |
+|---|---|
+| `chuyền của tôi là line rotor a` / `chuyền của tôi là RA01 ở TMS` / `my line is RA01` | Lưu mã chuyền (kiểm theo danh mục tên gọi của nhà máy) |
+| `model của tôi là ROTOR BELL` | Lưu mã model |
+| `nhà máy của tôi là TMS` / `my factory is DJVN` | Lưu nhà máy. **Đổi nhà máy thì chuyền/model cũ bị bỏ** |
+| `hồ sơ của tôi` / `chuyền của tôi là gì` | Đọc lại hồ sơ |
+| `quên chuyền của tôi` / `quên hồ sơ của tôi` | Xoá một trường / cả hồ sơ |
+
+Tên không rõ (ứng với nhiều mã, hoặc có ở cả hai nhà máy) → Sun hỏi lại kèm danh sách mã (`decision.mode = "clarify"`). Muốn khai được thì tin `/analyze` phải có `context.userId`.
+
+**Cách 2 — màn hình cài đặt gọi `/profile`** (cùng API key với `/analyze`, header `Authorization: Bearer <key>`). `user_id` theo **cùng luật với `/feedback`** (trùng `context.userId`, tối đa 100 ký tự). Mỗi lệnh chỉ đọc/sửa hồ sơ của đúng `user_id` gửi lên.
+
+- `GET /profile?user_id=<email>` → `200 { "user_id", "factory_code", "line_code", "model_code", "updated_at" }`. Chưa khai thì các trường là `null`.
+- `PUT /profile` với body `{ "user_id": "...", "factory_code": "FAC01", "line_code": "RA01", "model_code": null }`:
+  - **Không gửi** một trường = giữ nguyên; gửi `null` hoặc `""` = xoá trường đó. Phải có ít nhất một trong ba trường.
+  - `factory_code` là mã API: `FAC01` (TMS) hoặc `DJVN1` (DJVN).
+  - `line_code` / `model_code` nhận mã hoặc tên gọi, được kiểm theo danh mục tên gọi của nhà máy trong hồ sơ. Sun lưu **mã**.
+  - Trả về hồ sơ sau khi sửa (cùng dạng `GET`).
+- `DELETE /profile?user_id=<email>` → `200 { "ok": true, "user_id" }`.
+
+| HTTP | Nghĩa | FE làm gì |
+|---|---|---|
+| `200` | OK | Hiện hồ sơ |
+| `401` / `403` | Thiếu / sai API key | Lỗi cấu hình — báo quản trị |
+| `422` | Body không phải JSON, thiếu `user_id`, không có trường nào, nhà máy lạ, tên ứng với nhiều mã (`detail` liệt kê mã), mã có ở nhiều nhà máy (gửi kèm `factory_code`), mã không có trong danh mục | Hiện `detail` cạnh ô nhập |
+| `503` | Cơ sở dữ liệu của Sun đang tắt | Hiện "chưa lưu được, thử lại sau" |
+
+**Khi người dùng hỏi "chuyền tôi" mà chưa khai:** phản hồi `/analyze` có `needs_profile: true`, `profile_field: "line" | "model" | "factory"`, `decision.mode = "clarify"`, `intent.source = "ca_nhan"`, cùng khối `clarify` có `field: "profile"`, `profile_field`, `question` (câu hướng dẫn khai, ví dụ "chuyền của tôi là …") và `options: []`. FE hiện câu hỏi như mọi khối `clarify` (mục 4.6). Có thể thêm nút mở màn hình hồ sơ (gọi `PUT /profile`). Sun cũng hỏi lại theo cách này khi chuyền trong hồ sơ thuộc nhà máy khác với nhà máy đang hỏi, hoặc tin nhắn thiếu `context.userId`.
+
+Khi Sun dùng hồ sơ để trả lời, câu trả lời có một dòng ghi chú (ví dụ "Chuyền của bạn: RA01 (theo hồ sơ cá nhân).") để người dùng biết Sun đã lọc theo gì.
+
 ---
 
 ## 7. Phân quyền theo người dùng

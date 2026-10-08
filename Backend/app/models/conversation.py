@@ -226,6 +226,21 @@ class MessageFeedback(Base):
     )
 
 
+class UserProfile(Base):
+    """Ho so ca nhan nguoi dung tu khai (B55a): chuyen / model / nha may mac dinh.
+
+    Khoa = user_id do client gui (context.userId, cung luat /feedback). Khong FK: ho so khong gan voi cuoc tro
+    chuyen nao. KHONG noi quyen — du lieu van lay bang mesToken cua nguoi hoi; line/model kiem theo factory_code.
+    """
+    __tablename__ = "user_profile"
+
+    user_id = Column(String(100), primary_key=True)
+    factory_code = Column(String(40), nullable=True)
+    line_code = Column(String(40), nullable=True)
+    model_code = Column(String(60), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class PricingPlan(Base):
     """Don gia theo thoi gian: ap dung tu ngay effective_from cho den bang gia sau."""
     __tablename__ = "pricing_plan"

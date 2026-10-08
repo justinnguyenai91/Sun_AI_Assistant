@@ -1265,6 +1265,29 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as e:
                 logger.warning("Persist chat exchange failed: %s", _err_kind(e))
 
+        # B55a: "chuyen cua toi la line rotor a" / "quen chuyen cua toi" / "chuyen cua toi la gi" -> luu / doc ho so,
+        # tra loi CO DINH (khong LLM, khong MES). Chi khop CA cau khai bao; cau hoi so lieu co cum ca nhan di tiep.
+        from app import ca_nhan as _cn
+        _kb = _cn.tach_khai_bao(user_input)
+        if _kb:
+            _fc_kb = factory_code
+            if not _fc_kb:
+                try:
+                    _fc_kb = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
+                except Exception:
+                    _fc_kb = None
+            _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
+            logger.info("[CaNhan] %s %s", _kb.get("hanh_dong"), _kb.get("loai"))
+            await _persist_exchange(_kq["text"])
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify" if _kq.get("clarify") else "profile", "source": "ca_nhan"},
+                "decision": {"mode": "clarify" if _kq.get("clarify") else "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _kq["text"],
+                "session_id": session_id,
+            })
+
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
         # ------------------------------------------------------
@@ -1716,6 +1739,39 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             planner_request["_tool_plan"] = tool_plan
         planner_request = await context_manager.merge_context_with_request(session_id, planner_request)
 
+        # B55a: ho so ca nhan. "chuyen toi" -> ma line ho so; khong nha may nao (request / phien / cau) -> nha may mac
+        # dinh cua ho so. Chua khai -> HOI LAI (khong doan, khong goi MES). Ho so KHONG noi quyen: van mesToken nguoi hoi.
+        _ho_so = {}
+        try:
+            _mc_cn = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
+            _fc_cn = _mc_cn.get("factoryCode") or _mc_cn.get("factory")
+            if not _fc_cn:
+                _fc_cn = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
+            _ho_so = await _cn.ap_dung(user_input, user_id, _first_factory_code(user_input), _fc_cn, locale)
+        except Exception as _e:
+            logger.warning("[CaNhan] khong ap duoc ho so: %s", type(_e).__name__)
+            _ho_so = {}
+        if _ho_so.get("hoi_lai"):
+            logger.info("[HoiLai] ho so ca nhan thieu %s", _ho_so.get("truong"))
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_ho_so["hoi_lai"])
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "ca_nhan"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "needs_profile": True,
+                "profile_field": _ho_so.get("truong"),
+                "chat_text": _ho_so["hoi_lai"],
+                "session_id": session_id,
+            })
+        if _ho_so.get("factory"):
+            planner_request["context"] = dict(planner_request.get("context") or {}, factoryCode=_ho_so["factory"])
+        if _ho_so.get("ghi_chu"):
+            from app.adapters import data_notes as _dn_cn
+
+            for _vi_cn, _en_cn in _ho_so["ghi_chu"]:
+                _dn_cn.mark_note(_vi_cn, _en_cn)
+
         # -----------------------
         # 1.9️⃣ Factory guard
         # -----------------------
@@ -1803,6 +1859,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _dn_tg.mark_note(*_tgm.GHI_CHU_CAU_DAI)
         if _tg and _tg.get("ghi_chu"):
             logger.info("[TenGoi] ghi chu: %s", [g[0] for g in _tg["ghi_chu"]])
+        # B55a: ma ho so vao CUNG kenh ten goi, setdefault: ten goi / ma go thang trong cau van thang ho so.
+        # _ca_nhan danh dau khoa den tu ho so -> planner thay gia tri LLM tu dat ("line" = "toi") bang ma ho so.
+        if _ho_so.get("loc"):
+            _cn.gop_vao_ten_goi(planner_request, _ho_so["loc"])
+            logger.info("[CaNhan] loc theo ho so: %s", _ho_so["loc"])
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}):
@@ -2220,6 +2281,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 f"instead of {rc['requested_from']}. Ask per-period for older history."
             )
             response_content["chat_text"] = (note + "\n\n" + (response_content["chat_text"] or "")).strip()
+
+        # B55a: ghi chu ho so ("Chuyen cua ban: RA01") di theo canh bao du lieu ben duoi — chi khi CO dong. Bang
+        # rong ("Chua co du lieu ... TMS") cung phai noi Sun da loc theo ho so, khong thi nguoi dung tuong ca nha may.
+        if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
+            _vi_cn = str(locale or "vi").lower().startswith("vi")
+            _ln_cn = ["ℹ️ " + (_v if _vi_cn else _e) for _v, _e in _ho_so["ghi_chu"]]
+            response_content["chat_text"] = ("\n".join(_ln_cn) + "\n\n" + (response_content["chat_text"] or "")).strip()
 
         # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.
         # Gan co dinh, khong qua LLM, de nguoi dung luon thay.
