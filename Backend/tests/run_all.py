@@ -144,6 +144,10 @@ UNIT = [
     # ~15 s: ho so ca nhan tu khai — cum "chuyen toi", cau khai bao, /profile, quyen khong mo rong,
     # 4 dot bien (Postgres tam rieng, khong cong)
     ("Hồ sơ cá nhân tự khai chuyền/model/nhà máy, 'chuyền tôi' (B55a)", ["tests/test_ca_nhan.py"], "docker"),
+    # <1 s: tester B55a — alias nha may TMS/DJVN vs .env.docker thuc, tieng Han/Nhat, bien nam khai bao,
+    # factory NUL/rat dai, user_id rong (Python thuan, khong docker)
+    ("B55a tester — alias nha may vs .env.docker, tieng Han/Nhat, bien nam, user_id rong",
+     ["tests/test_b55a_tester1.py"], ""),
     # <1 s: job ra soat hang ngay — tung luat, uu tien, tran quota, LLM gia hong / ma la / 429, che du lieu ca nhan,
     # khoa, don_dep khong dong ra_soat/ (Python thuan, mkdtemp)
     ("Job rà soát hằng ngày — luật, LLM giả, che dữ liệu cá nhân (B56b)", ["tests/test_ra_soat.py"], ""),
