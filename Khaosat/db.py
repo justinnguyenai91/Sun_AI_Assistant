@@ -8,15 +8,22 @@
   vong_mo(conn, link_key)           -> dict vong dang mo hoac None
   vong_mo_moi_nhat(conn)            -> vong dang mo mo sau cung (link tron khong ?k=, B49b) hoac None
   vong_theo_id_mo(conn, round_id)   -> dict vong neu con mo, khong thi None
-  them_nguoi(conn, round_id, ...)   -> token (chuoi uuid); factory nhan list -> luu "TMS,DJVN"
-  nguoi_theo_token(conn, token)     -> dict hoac None
+  them_nguoi(conn, round_id, ..., product) -> token (chuoi uuid); factory nhan list -> luu "TMS,DJVN"
+  nguoi_theo_token(conn, token)     -> dict hoac None (co product, submitted_at)
+  nop(conn, respondent_id)          -> submitted_at (B50b; goi lai giu thoi diem nop dau)
+  giao_dich(conn, respondent_id)    -> context manager: BEGIN + khoa dong respondent, yield {id, submitted_at};
+                                       loi -> ROLLBACK
   luu(conn, respondent_id, question_id, item, value_num, value_text) -> answered_at (upsert)
+  xoa(conn, respondent_id, question_ids, giu_item=None) -> xoa o cua cac cau (giu_item: chi xoa o co item ngoai)
+  doc_list(value_text)              -> list tu o danh sach (JSON v2, hoac "a,b" cua v1)
   bai_cua(conn, respondent_id)      -> cac cau tra loi cua mot nguoi
   xuat(conn, round_id=None)         -> dong xuat (khong co token)
   che(text)                         -> che email / so dien thoai truoc khi luu
 
 Tao schema / mo / dong vong (B47): python -m Khaosat.quan_tri --help   (xem docs/khao-sat.md)
 """
+import contextlib
+import json
 import os
 import re
 import secrets
@@ -155,8 +162,8 @@ def _chuoi_pg_duoc(s):
 _DANG_MO = "opened_at <= now() AND (closed_at IS NULL OR closed_at > now())"
 # Nhieu nha may trong mot o factory (B49b, khong doi schema): "TMS,DJVN"
 FACTORY_SEP = ","
-# Nhieu lua chon trong mot o value_text (cau chon nhieu / top 3). Dinh nghia MOT cho o day vi api va bao_cao cung
-# can; bao_cao khong import api duoc (import api la dung app: nap YAML, gan log)
+# Nhieu lua chon trong mot o value_text cua bai v1 ("a,b"). v2 luu JSON (list_text) — doc_list doc ca hai.
+# Dinh nghia MOT cho o day vi api va bao_cao cung can; bao_cao khong import api duoc (import api la dung app)
 LIST_SEP = ","
 
 
@@ -180,15 +187,16 @@ def vong_theo_id_mo(conn, round_id):
                 (round_id,))
 
 
-def them_nguoi(conn, round_id, name, job_title, level, factory, lang):
-    """factory: chuoi (ban cu) hoac list da sap theo thu tu YAML (api lo) -> mot o "TMS,DJVN"."""
+def them_nguoi(conn, round_id, name, job_title, level, factory, lang, product="chat_ai"):
+    """factory: chuoi (ban cu) hoac list da sap theo thu tu YAML (api lo) -> mot o "TMS,DJVN".
+    product: api da kiem la san pham dang mo (B50)."""
     if isinstance(factory, (list, tuple)):
         factory = FACTORY_SEP.join(factory)
     token = str(uuid.uuid4())
     with conn.cursor() as cur:
-        cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                    (token, round_id, che(name), job_title, level, factory, lang))
+        cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang, product) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (token, round_id, che(name), job_title, level, factory, lang, product))
     return token
 
 
@@ -198,8 +206,43 @@ def nguoi_theo_token(conn, token):
         token = str(uuid.UUID(str(token)))
     except (ValueError, TypeError, AttributeError):
         return None
-    return _mot(conn, "SELECT id, round_id, name, job_title, level, factory, lang FROM khaosat.respondent "
-                      "WHERE token = %s", (token,))
+    return _mot(conn, "SELECT id, round_id, name, job_title, level, factory, lang, product, submitted_at "
+                      "FROM khaosat.respondent WHERE token = %s", (token,))
+
+
+def nop(conn, respondent_id):
+    """Danh dau bai da nop (B50b, POST /nop) -> submitted_at. Goi lai giu thoi diem nop DAU (COALESCE): giao dien
+    bam Gui hai lan / mang chap chon gui lai khong lam doi luc nop. UPDATE khoa dong respondent nhu giao_dich ->
+    /tra-loi dang chay xong truoc roi moi nop; /tra-loi den sau thay submitted_at va bi tu choi."""
+    with conn.cursor() as cur:
+        cur.execute("UPDATE khaosat.respondent SET submitted_at = COALESCE(submitted_at, now()) WHERE id = %s "
+                    "RETURNING submitted_at", (respondent_id,))
+        r = cur.fetchone()
+        return r[0] if r else None
+
+
+@contextlib.contextmanager
+def giao_dich(conn, respondent_id):
+    """Mot giao dich cho moi lan luu cau tra loi (B50): doc cau nguon (pick_list / rank) -> kiem -> luu -> xoa day
+    chuyen cau phu thuoc. Khoa dong respondent (FOR UPDATE) nen hai request song song cua CUNG mot nguoi chay lan
+    luot: khong co cua so "rank vua kiem theo B1 cu thi B1 doi" lam lot muc ngoai danh sach. Nguoi khac khong bi
+    cho. Ket noi dang autocommit -> BEGIN / COMMIT tay; bat ky loi nao (ke ca HTTPException 422) -> ROLLBACK.
+    Yield {"id", "submitted_at"} doc SAU khi khoa (B50b): submitted_at doc truoc khoa co the da cu neu /nop chay
+    chen giua -> api kiem lai o day de khong luu vao bai da nop."""
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("BEGIN")
+        try:
+            cur.execute("SELECT id, submitted_at FROM khaosat.respondent WHERE id = %s FOR UPDATE", (respondent_id,))
+            r = cur.fetchone()
+            yield dict(r) if r else {"id": respondent_id, "submitted_at": None}
+        except BaseException:
+            try:
+                cur.execute("ROLLBACK")
+            except psycopg2.Error:
+                # mat ket noi: giao dich da huy phia server; nem loi goc, khong che bang loi rollback
+                pass
+            raise
+        cur.execute("COMMIT")
 
 
 def luu(conn, respondent_id, question_id, item, value_num, value_text):
@@ -215,20 +258,37 @@ def luu(conn, respondent_id, question_id, item, value_num, value_text):
         return cur.fetchone()[0]
 
 
-def luu_top3(conn, respondent_id, question_id, value_text, repeat_ids):
-    """Luu cau pick3 va xoa cac o repeat_for=top3 (repeat_ids) co item khong con trong top3 moi — mot cau lenh (CTE)
-    nen nguyen tu: doi top3 ma giu o cu thi bai co 4-6 o K1-CACH-LAY, B48 dem sai."""
-    top = value_text.split(",") if value_text else []
+def xoa(conn, respondent_id, question_ids, giu_item=None):
+    """Xoa o cua cac cau `question_ids` cua mot nguoi (goi trong giao_dich). giu_item=None: xoa het; list: chi xoa
+    o co item KHONG nam trong list (doi B2-TOP3 thi o B3/B4 cua muc van con trong top giu nguyen)."""
+    if not question_ids:
+        return 0
+    sql = "DELETE FROM khaosat.answer WHERE respondent_id = %s AND question_id = ANY(%s)"
+    args = [respondent_id, list(question_ids)]
+    if giu_item is not None:
+        sql += " AND NOT (item = ANY(%s))"
+        args.append(list(giu_item))
     with conn.cursor() as cur:
-        cur.execute(
-            "WITH up AS (INSERT INTO khaosat.answer (respondent_id, question_id, item, value_num, value_text) "
-            "VALUES (%s, %s, '', NULL, %s) ON CONFLICT (respondent_id, question_id, item) DO UPDATE SET "
-            "value_num = NULL, value_text = EXCLUDED.value_text, answered_at = now() RETURNING answered_at), "
-            "bo AS (DELETE FROM khaosat.answer WHERE respondent_id = %s AND question_id = ANY(%s) "
-            "AND NOT (item = ANY(%s))) "
-            "SELECT answered_at FROM up",
-            (respondent_id, question_id, value_text, respondent_id, list(repeat_ids), top))
-        return cur.fetchone()[0]
+        cur.execute(sql, args)
+        return cur.rowcount
+
+
+def doc_list(value_text):
+    """O danh sach -> list chuoi. v2 luu JSON; bai v1 luu "a,b" (LIST_SEP) -> van doc duoc, khong nem."""
+    if not value_text:
+        return []
+    try:
+        v = json.loads(value_text)
+    except (TypeError, ValueError):
+        return [x for x in str(value_text).split(LIST_SEP) if x]
+    if isinstance(v, list):
+        return [x for x in v if isinstance(x, str)]
+    return [str(v)]
+
+
+def list_text(values):
+    # ensure_ascii=False: file xuat doc duoc bang mat; id da kiem nen khong co ky tu la
+    return json.dumps(list(values), ensure_ascii=False, separators=(",", ":"))
 
 
 def lay(conn, respondent_id, question_id, item=""):
@@ -245,15 +305,16 @@ def bai_cua(conn, respondent_id):
 
 
 # Khong chon r.token: token la khoa lam tiep bai, lo ra file xuat thi ai cam file cung sua duoc bai nguoi khac
-XUAT_COT = ("round_id", "round_name", "respondent_id", "name", "job_title", "level", "factory", "lang",
-            "created_at", "question_id", "item", "value_num", "value_text", "answered_at")
+XUAT_COT = ("round_id", "round_name", "respondent_id", "name", "job_title", "level", "factory", "lang", "product",
+            "created_at", "submitted_at", "question_id", "item", "value_num", "value_text", "answered_at")
 
 
 def xuat(conn, round_id=None):
     """Moi cau tra loi mot dong; nguoi da vao ma chua tra loi cau nao van co mot dong (cot cau trong) de dem
     duoc so nguoi bo giua chung."""
     sql = ("SELECT v.id AS round_id, v.name AS round_name, r.id AS respondent_id, r.name, r.job_title, r.level, "
-           "r.factory, r.lang, r.created_at, a.question_id, a.item, a.value_num, a.value_text, a.answered_at "
+           "r.factory, r.lang, r.product, r.created_at, r.submitted_at, a.question_id, a.item, a.value_num, a.value_text, "
+           "a.answered_at "
            "FROM khaosat.respondent r JOIN khaosat.round v ON v.id = r.round_id "
            "LEFT JOIN khaosat.answer a ON a.respondent_id = r.id")
     args = ()

@@ -116,7 +116,7 @@ services:
     image: dthausdockerhub/aichatbox:sun-khaosat
     container_name: sun_khaosat
     ports:
-      - "18082:18082"
+      - "172.18.0.1:18082:18082"  # chi nginx-reverse-proxy (vng_docker_network) vao duoc; chu SP dong cong ngoai 08/10
     # required: false — thieu .env.khaosat khong duoc lam hong moi lenh compose khac (deploy sun_backend...);
     # container van len, API tra 503 cho duong can DB / xuat (xem Khaosat/api.py)
     env_file:

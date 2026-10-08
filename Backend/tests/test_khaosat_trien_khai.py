@@ -10,8 +10,11 @@ B. tao_app voi dist tam: "/" ra HTML, /health va /cau-hoi ra JSON (route API kho
 C. Loc log uvicorn.access bo query (token / link_key): ca LogRecord gia va uvicorn that tren 127.0.0.1 (cong tam
    loopback, tat ngay) de chac dictConfig cua uvicorn khong go filter.
 D. db.che: 'FAC01-2025-0012' khong bi che (B45d-1); _GACH viet san trung ket qua quet category Pd (B45d-2).
-E. Docker (co image sun-postgres): Khaosat/quan_tri tren container Postgres tam KHONG publish cong — tao-schema chay
-   lai duoc, mo-vong cung ten in lai key cu, ds-vong, dong-vong. Khong dung sun_postgres that.
+E. Docker (co image sun-postgres): Khaosat/quan_tri tren container Postgres tam KHONG publish cong — B50: tao-schema
+   tren DB v1 co du lieu them cot respondent.product ('chat_ai'), giu bai cu; tao-schema chay lai duoc, mo-vong cung
+   ten in lai key cu, ds-vong, dong-vong. Khong dung sun_postgres that.
+   B50b: tao-schema tren DB trang thai B50 (co product, chua co submitted_at) co bai + cau tra loi -> them cot
+   submitted_at NULL, giu du lieu, chay lai duoc; db.nop tren bai cu giu thoi diem nop dau.
 
 Chay: python tests/test_khaosat_trien_khai.py (tu thu muc Backend).
 """
@@ -387,7 +390,69 @@ def docker_part():
         sh(["docker", "rm", "-f", "-v", cname])
 
 
+def _schema_v1(conn):
+    """DB nhu tren 113 truoc B50: bang v1 (respondent chua co cot product) co san bai va cau tra loi vong 1."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "CREATE SCHEMA khaosat;"
+            "CREATE TABLE khaosat.round (id serial PRIMARY KEY, name text NOT NULL, opened_at timestamptz NOT NULL "
+            "DEFAULT now(), closed_at timestamptz, link_key text NOT NULL UNIQUE);"
+            "CREATE TABLE khaosat.respondent (id bigserial PRIMARY KEY, token uuid NOT NULL UNIQUE, round_id integer "
+            "NOT NULL REFERENCES khaosat.round(id), name text NOT NULL, job_title text NOT NULL, level text NOT NULL, "
+            "factory text NOT NULL, lang text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());"
+            "CREATE TABLE khaosat.answer (respondent_id bigint NOT NULL REFERENCES khaosat.respondent(id), "
+            "question_id text NOT NULL, item text NOT NULL DEFAULT '', value_num numeric, value_text text, "
+            "answered_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (respondent_id, question_id, item));"
+            "INSERT INTO khaosat.round (name, link_key, closed_at) VALUES ('vong-1', 'k-v1', now());"
+            "INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang) VALUES "
+            "('11111111-1111-1111-1111-111111111111', 1, 'Nguoi v1', 'IT/MES Admin', 'Manager', 'TMS', 'vi');"
+            "INSERT INTO khaosat.answer (respondent_id, question_id, item, value_text) VALUES "
+            "(1, 'K2-GD-01', '', 'khong_can'), (1, 'K2-TOP3', '', 'K2-GD-01,K2-GD-02');")
+
+
 def _cases(conn, dsn):
+    # B50: tao-schema tren DB v1 da co du lieu -> them cot product, giu nguyen bai / cau tra loi cu
+    _schema_v1(conn)
+    rc, out = chay(["tao-schema"], conn)
+    check("B50 tao-schema tren DB v1 co du lieu (%s)" % out.strip(), rc == 0 and "OK" in out)
+    with conn.cursor() as cur:
+        cur.execute("SELECT name, product FROM khaosat.respondent")
+        check("B50 bai v1 con, product = 'chat_ai'", cur.fetchall() == [("Nguoi v1", "chat_ai")])
+        cur.execute("SELECT count(*) FROM khaosat.answer")
+        check("B50 cau tra loi v1 con nguyen (2 dong)", cur.fetchone()[0] == 2)
+        cur.execute("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = "
+                    "'khaosat' AND table_name = 'respondent' AND column_name = 'product'")
+        check("B50 cot product NOT NULL DEFAULT 'chat_ai'", cur.fetchall() == [("NO", "'chat_ai'::text")])
+        cur.execute("SELECT submitted_at FROM khaosat.respondent")
+        check("B50b tao-schema tren DB v1: bai cu submitted_at NULL", cur.fetchall() == [(None,)])
+        # B50b: DB dang o trang thai B50 (co product, CHUA co submitted_at) + co bai dang lam do va cau tra loi v2
+        # -> tao-schema bang image moi them cot, giu nguyen du lieu, bai cu chua nop (NULL)
+        cur.execute("ALTER TABLE khaosat.respondent DROP COLUMN submitted_at")
+        cur.execute("INSERT INTO khaosat.round (name, link_key) VALUES ('chat-v2', 'k-v2')")
+        cur.execute("INSERT INTO khaosat.respondent (token, round_id, name, job_title, level, factory, lang, product) "
+                    "VALUES ('22222222-2222-2222-2222-222222222222', 2, 'Nguoi v2', 'Line Leader', 'Staff', "
+                    "'TMS,DJVN', 'vi', 'chat_ai')")
+        cur.execute("INSERT INTO khaosat.answer (respondent_id, question_id, item, value_num) VALUES "
+                    "(2, 'A1-PHUT-NGAY', '', 30)")
+    rc, out = chay(["tao-schema"], conn)
+    check("B50b tao-schema tren DB B50 co du lieu (%s)" % out.strip(), rc == 0 and "OK" in out)
+    rc, out = chay(["tao-schema"], conn)
+    check("B50b tao-schema chay lai van OK", rc == 0 and "OK" in out)
+    with conn.cursor() as cur:
+        cur.execute("SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'khaosat' "
+                    "AND table_name = 'respondent' AND column_name = 'submitted_at'")
+        check("B50b cot submitted_at timestamptz NULL duoc", cur.fetchall() == [("timestamp with time zone", "YES")])
+        cur.execute("SELECT name, product, submitted_at FROM khaosat.respondent ORDER BY id")
+        check("B50b hai bai cu con nguyen, chua nop", cur.fetchall() == [("Nguoi v1", "chat_ai", None),
+                                                                        ("Nguoi v2", "chat_ai", None)])
+        cur.execute("SELECT count(*) FROM khaosat.answer")
+        check("B50b cau tra loi con nguyen (3 dong)", cur.fetchone()[0] == 3)
+        # bai cu nop duoc sau khi them cot (API moi tren DB cu)
+        rid2 = 2
+        at = db.nop(conn, rid2)
+        check("B50b db.nop bai cu -> thoi diem, goi lai giu nguyen", at is not None and db.nop(conn, rid2) == at)
+        # bang v1 dung lai tu dau cho cac ca ben duoi (dem vong tu 0); xoa TRONG container tam cua chinh test nay
+        cur.execute("DROP SCHEMA khaosat CASCADE")
     rc, out = chay(["tao-schema"], conn)
     check("tao-schema lan 1 (%s)" % out.strip(), rc == 0 and "OK" in out)
     rc, out = chay(["tao-schema"], conn)

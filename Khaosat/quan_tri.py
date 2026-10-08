@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 """Lenh quan tri khao sat (B47) — chay tay, API khong bao gio goi.
 
-  python -m Khaosat.quan_tri tao-schema          tao schema khaosat (IF NOT EXISTS, chay lai bao nhieu lan cung duoc)
+  python -m Khaosat.quan_tri tao-schema          tao schema khaosat (IF NOT EXISTS, chay lai bao nhieu lan cung duoc).
+                                                 B50: DB v1 da co du lieu -> them cot respondent.product
+                                                 (ADD COLUMN IF NOT EXISTS, bai cu = 'chat_ai'); PHAI chay truoc khi
+                                                 len image v2 (API doc/ghi cot nay)
   python -m Khaosat.quan_tri mo-vong <ten>       mo vong; da co vong DANG MO cung ten -> in lai link_key cu.
                                                  In link tron (vao vong mo sau cung) + link ?k= rieng cua vong
   python -m Khaosat.quan_tri ds-vong             liet ke vong (id, ten, mo luc, dong luc, so nguoi, link_key)

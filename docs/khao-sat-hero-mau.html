@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<!-- Trang mau man gioi thieu khao sat — chu san pham gui 01/10/2026 (B50c). Chi de doi chieu bo cuc / noi dung. -->
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Khảo sát về Sun</title>
+<style>
+  :root{
+    --navy:#123d6b;
+    --blue:#1769aa;
+    --blue2:#2b86d3;
+    --light:#eef6fd;
+    --border:#cfe1f1;
+    --text:#183b5c;
+    --muted:#58728c;
+    --white:#fff;
+    --teal:#0c8f8b;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;
+    color:var(--text);
+    background:#f5f9fc;
+    line-height:1.55;
+  }
+  .page{max-width:1180px;margin:auto;background:white;min-height:100vh}
+  .hero{
+    position:relative;
+    overflow:hidden;
+    padding:48px 54px 42px;
+    min-height:320px;
+    background:
+      linear-gradient(90deg,rgba(255,255,255,.98) 0%,rgba(255,255,255,.92) 45%,rgba(255,255,255,.32) 100%),
+      linear-gradient(135deg,#f7fbff,#dcecf9);
+  }
+  .hero:after{
+    content:"";
+    position:absolute;right:-120px;top:-80px;width:58%;height:130%;
+    background:
+      linear-gradient(135deg,transparent 0 40%,rgba(25,105,170,.08) 40% 42%,transparent 42%),
+      linear-gradient(180deg,rgba(18,61,107,.10),rgba(18,61,107,.02));
+    transform:skewX(-12deg);
+  }
+  .eyebrow{font-weight:700;letter-spacing:.12em;color:var(--blue);font-size:16px}
+  .eyebrow:after{content:"";display:block;width:36px;height:4px;background:var(--blue2);margin-top:8px}
+  h1{font-size:46px;line-height:1.08;margin:14px 0 12px;color:#12385f;letter-spacing:-.02em}
+  .hero p{font-size:20px;max-width:620px;margin:0;color:#41627e}
+  .hero-meta{display:flex;gap:18px;margin-top:28px;position:relative;z-index:2}
+  .meta{
+    display:flex;align-items:center;gap:12px;
+    padding:12px 18px;border:1px solid var(--border);
+    border-radius:10px;background:rgba(255,255,255,.86);
+    font-size:15px;font-weight:600;
+  }
+  .icon-circle{
+    width:34px;height:34px;border-radius:50%;
+    display:grid;place-items:center;background:#e5f1fc;color:var(--blue);
+    font-weight:800;
+  }
+  .hero-mock{
+    position:absolute;right:52px;top:42px;width:310px;height:190px;
+    border:1px solid rgba(23,105,170,.2);border-radius:12px;
+    background:rgba(255,255,255,.82);box-shadow:0 14px 40px rgba(21,68,105,.12);
+    padding:18px;z-index:2;
+  }
+  .mock-top{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--navy)}
+  .sun-dot{width:30px;height:30px;border-radius:8px;background:#dceeff;display:grid;place-items:center}
+  .mock-question{margin-top:18px;font-size:14px;color:#42627d}
+  .mock-bars{display:flex;gap:8px;align-items:end;height:58px;margin-top:8px}
+  .bar{width:28px;background:#6faee0;border-radius:4px 4px 0 0}
+  .b1{height:25px}.b2{height:43px}.b3{height:34px}.b4{height:53px}
+  .grid{
+    display:grid;grid-template-columns:1.35fr .9fr;gap:20px;
+    padding:26px 32px;
+  }
+  .card{
+    border:1px solid var(--border);border-radius:12px;background:#fff;
+    padding:26px 28px;box-shadow:0 3px 12px rgba(23,73,110,.04);
+  }
+  .card h2{font-size:29px;line-height:1.2;margin:0 0 12px;color:#123d6b}
+  .number{
+    width:80px;height:54px;display:flex;align-items:center;justify-content:center;
+    background:var(--navy);color:#fff;font-size:27px;font-weight:800;
+    border-radius:8px 8px 20px 8px;float:left;margin:-26px 20px 14px -28px;
+  }
+  .card p{font-size:16px;color:#496a84}
+  .feature-box{
+    clear:both;background:#f0f7fd;border-radius:10px;padding:18px;margin-top:20px;
+  }
+  .feature-title{font-weight:800;color:#173f65;margin-bottom:14px}
+  .features{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .feature{text-align:center;padding:8px 5px;border-right:1px solid #d4e6f5;font-size:13px;color:#45647e}
+  .feature:last-child{border-right:0}
+  .fi{font-size:25px;color:var(--blue);font-weight:800;margin-bottom:5px}
+  .note{
+    margin-top:18px;padding:15px 18px;border-radius:9px;background:#e8f4fd;
+    color:#28577d;font-size:14px;
+  }
+  .topics{display:grid;gap:8px;margin-top:16px}
+  .topic{
+    display:grid;grid-template-columns:45px 1fr;gap:10px;align-items:center;
+    background:#f0f7fd;border-radius:9px;padding:12px;
+  }
+  .topic .ti{
+    width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+    background:#e4f1fc;color:var(--blue);font-weight:800;
+  }
+  .topic strong{display:block;color:#1a4b74}
+  .topic span{font-size:13px;color:#58738a}
+  .result-note{margin-top:14px;background:#e8f4fd;padding:13px;border-radius:9px;font-size:14px}
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+  .step{
+    position:relative;text-align:center;padding:15px 8px;background:#edf5fd;
+    border-radius:8px;font-weight:700;color:#194e7d;
+  }
+  .step:not(:last-child):after{content:"›";position:absolute;right:-9px;top:11px;font-size:24px;color:#6c9bc2;z-index:2}
+  .step b{
+    display:block;width:29px;height:29px;border-radius:50%;background:var(--navy);
+    color:white;margin:0 auto 6px;line-height:29px;
+  }
+  .time{display:inline-block;background:#edf5fd;padding:8px 14px;border-radius:20px;font-size:14px;font-weight:700;color:#315d80}
+  .how{border-top:1px solid #e1edf6;margin-top:18px;padding-top:17px}
+  .how strong{display:block;margin-bottom:8px;color:#173f65}
+  .how ol{margin:0;padding-left:25px;color:#4e6c84;font-size:14px}
+  .how li{margin:7px 0}
+  .notice{display:grid;gap:8px;margin-top:14px}
+  .notice-item{display:grid;grid-template-columns:42px 1fr;gap:10px;padding:11px;background:#f1f7fc;border-radius:9px}
+  .notice-icon{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#e5f1fc;color:var(--blue);font-weight:800}
+  .notice strong{font-size:14px;color:#214e72}
+  .notice span{font-size:12.5px;color:#5b758b}
+  .cta{
+    padding:38px 54px;display:flex;justify-content:space-between;align-items:center;
+    background:linear-gradient(115deg,#0f3c69,#184f83);color:#fff;position:relative;overflow:hidden
+  }
+  .cta:after{content:"";position:absolute;right:-80px;top:-100px;width:45%;height:300px;background:rgba(255,255,255,.05);transform:skewX(-28deg)}
+  .cta h2{margin:0 0 5px;font-size:29px;position:relative;z-index:1}
+  .cta p{margin:0;color:#d7e7f5;position:relative;z-index:1}
+  .btn{
+    position:relative;z-index:2;border:0;background:#37a7e8;color:#fff;
+    padding:15px 28px;border-radius:8px;font-size:16px;font-weight:800;cursor:pointer;
+    box-shadow:0 5px 16px rgba(0,0,0,.15)
+  }
+  @media(max-width:900px){
+    .hero-mock{opacity:.28;right:-50px}.grid{grid-template-columns:1fr}.features{grid-template-columns:repeat(3,1fr)}
+  }
+  @media(max-width:620px){
+    .hero{padding:32px 24px}.hero h1{font-size:34px}.hero p{font-size:17px}
+    .hero-meta{flex-direction:column;gap:8px}.hero-mock{display:none}
+    .grid{padding:18px 14px}.card{padding:22px 20px}.number{margin:-22px 15px 10px -20px}
+    .features{grid-template-columns:1fr 1fr}.feature:nth-child(2),.feature:nth-child(4){border-right:0}
+    .flow{grid-template-columns:1fr 1fr}.step:not(:last-child):after{display:none}
+    .cta{padding:30px 24px;display:block}.btn{margin-top:20px;width:100%}
+  }
+</style>
+</head>
+<body>
+<main class="page">
+
+<header class="hero">
+  <div class="eyebrow">GIỚI THIỆU</div>
+  <h1>Khảo sát về Sun</h1>
+  <p>Cùng chúng tôi tìm hiểu cách Sun có thể hỗ trợ công việc trên hệ thống MES.</p>
+
+  <div class="hero-meta">
+    <div class="meta"><span class="icon-circle">◷</span> Thời gian thực hiện<br>&nbsp;&nbsp;&nbsp;&nbsp; khoảng <b>6 phút</b></div>
+    <div class="meta"><span class="icon-circle">☷</span> <b>4 phần khảo sát</b></div>
+  </div>
+
+  <div class="hero-mock">
+    <div class="mock-top"><span class="sun-dot">☀</span> Sun</div>
+    <div class="mock-question">Hôm nay có bao nhiêu lệnh sản xuất đang chạy?</div>
+    <div class="mock-bars"><i class="bar b1"></i><i class="bar b2"></i><i class="bar b3"></i><i class="bar b4"></i></div>
+  </div>
+</header>
+
+<section class="grid">
+
+  <article class="card">
+    <div class="number">01</div>
+    <h2>Sun là gì?</h2>
+    <p>
+      Sun là trợ lý AI cho hệ thống MES, giúp anh/chị tìm kiếm và khai thác thông tin từ
+      dữ liệu MES bằng cách đặt câu hỏi tự nhiên. Thay vì phải tìm kiếm qua nhiều màn hình
+      hoặc báo cáo, anh/chị có thể hỏi Sun bằng tiếng Việt hoặc tiếng Anh.
+    </p>
+
+    <div class="feature-box">
+      <div class="feature-title">Sun có thể hỗ trợ:</div>
+      <div class="features">
+        <div class="feature"><div class="fi">⌕</div>Tra cứu<br>thông tin</div>
+        <div class="feature"><div class="fi">▥</div>Tổng hợp<br>dữ liệu</div>
+        <div class="feature"><div class="fi">▣</div>Trả lời câu hỏi<br>tự nhiên</div>
+        <div class="feature"><div class="fi">ϟ</div>Rút ngắn thời gian<br>tìm kiếm</div>
+        <div class="feature"><div class="fi">↗</div>Dẫn đến dữ liệu MES<br>để kiểm tra, đối chiếu</div>
+      </div>
+    </div>
+
+    <div class="note"><b>Sun hiện đang trong giai đoạn phát triển ban đầu.</b><br>
+      Ý kiến thực tế của anh/chị sẽ giúp chúng tôi xác định Sun cần làm gì và phát triển như thế nào.
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="number">02</div>
+    <h2>Khảo sát để làm gì?</h2>
+    <p>Chúng tôi muốn hiểu nhu cầu thực tế của người sử dụng MES, thay vì chỉ dựa trên giả định.</p>
+    <div class="topics">
+      <div class="topic"><div class="ti">◷</div><div><strong>Hiện trạng</strong><span>Anh/chị đang mất bao nhiêu thời gian để tìm kiếm và tổng hợp thông tin?</span></div></div>
+      <div class="topic"><div class="ti">◎</div><div><strong>Nhu cầu</strong><span>Những công việc nào anh/chị muốn Sun hỗ trợ?</span></div></div>
+      <div class="topic"><div class="ti">↗</div><div><strong>Mốc &amp; kỳ vọng</strong><span>Sun cần trả lời đúng đến mức nào và nhanh đến mức nào?</span></div></div>
+      <div class="topic"><div class="ti">◇</div><div><strong>Niềm tin</strong><span>Những gì để anh/chị tin tưởng và sử dụng thông tin do Sun cung cấp?</span></div></div>
+    </div>
+    <div class="result-note">➜ Kết quả khảo sát được dùng để xác định <b>ưu tiên phát triển</b> và <b>tiêu chuẩn đánh giá Sun</b>.</div>
+  </article>
+
+  <article class="card">
+    <div class="number">03</div>
+    <h2>Khảo sát có những gì?</h2>
+    <p>Khảo sát gồm 4 phần, theo trình tự:</p>
+
+    <div class="flow">
+      <div class="step"><b>A</b>Hiện trạng</div>
+      <div class="step"><b>B</b>Nhu cầu</div>
+      <div class="step"><b>C</b>Mốc &amp; kỳ vọng</div>
+      <div class="step"><b>D</b>Niềm tin</div>
+    </div>
+
+    <span class="time">◷ &nbsp; Tổng thời gian: khoảng <b>6 phút</b></span>
+
+    <div class="how">
+      <strong>Cách thực hiện:</strong>
+      <ol>
+        <li>Đọc câu hỏi và chọn câu trả lời phù hợp với thực tế công việc của anh/chị.</li>
+        <li>Câu trả lời sẽ được tự động lưu sau mỗi câu.</li>
+        <li>Có thể dừng và tiếp tục sau trên cùng thiết bị.</li>
+        <li>Hoàn thành cả 4 phần và bấm <b>Gửi khảo sát</b>.</li>
+      </ol>
+    </div>
+  </article>
+
+  <article class="card">
+    <div class="number">04</div>
+    <h2>Lưu ý</h2>
+    <div class="notice">
+      <div class="notice-item"><div class="notice-icon">!</div><div><strong>Không có câu trả lời đúng hay sai</strong><span>Chúng tôi muốn biết thực tế anh/chị đang gặp phải, không phải câu trả lời được xem là “đúng”.</span></div></div>
+      <div class="notice-item"><div class="notice-icon">▣</div><div><strong>Khảo sát không ẩn danh</strong><span>Thông tin người tham gia được sử dụng để phục vụ việc phân tích kết quả và phát triển Sun.</span></div></div>
+      <div class="notice-item"><div class="notice-icon">⊘</div><div><strong>Không dùng để đánh giá cá nhân</strong><span>Kết quả được sử dụng cho mục đích nghiên cứu và cải thiện sản phẩm.</span></div></div>
+      <div class="notice-item"><div class="notice-icon">▤</div><div><strong>Vui lòng trả lời theo công việc thực tế</strong><span>Nếu chưa từng sử dụng một chức năng nào, hãy trả lời dựa trên cách anh/chị đang thực hiện công việc hiện tại.</span></div></div>
+    </div>
+  </article>
+
+</section>
+
+<footer class="cta">
+  <div>
+    <h2>Sẵn sàng bắt đầu?</h2>
+    <p>Khoảng 6 phút để giúp chúng tôi hiểu Sun nên được xây dựng như thế nào.</p>
+  </div>
+  <button class="btn" onclick="alert('Bắt đầu khảo sát')">Bắt đầu khảo sát&nbsp; →</button>
+</footer>
+
+</main>
+</body>
+</html>
