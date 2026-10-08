@@ -11,6 +11,7 @@ dung khong biet line nao la dap an (va cham eval coi la "tra lai ca bang"). O da
 """
 from __future__ import annotations
 
+import decimal
 import math
 import re
 import unicodedata
@@ -60,8 +61,10 @@ _SO_CHAM_MO_HO = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
 
 _COT_LINE = ("lineCode", "line", "line_code")
 _COT_TEN = ("lineName", "line_name")
-_COT_KH = ("totalPlanQty", "planQty")
-_COT_TT = ("totalActualQty", "actualQty")
+# B53b5: bang computed (ke hoach plan_qty + actual_production_qty, H05.4/H06.3) dung ten metric template
+# -> thieu hai ten nay thi tra_loi ra None va LLM liet ke ca bang. Ten cu dung truoc de bang tho giu nguyen.
+_COT_KH = ("totalPlanQty", "planQty", "plan_qty")
+_COT_TT = ("totalActualQty", "actualQty", "actual_production_qty")
 
 
 def _chuan(cau: Any) -> str:
@@ -107,6 +110,13 @@ def _so(v: Any) -> Optional[float]:
         return None
     if isinstance(v, (int, float)):
         f = float(v)
+    elif isinstance(v, decimal.Decimal):
+        # NUMERIC tu DB ra Decimal; nguon nao chua ep sang float (khac dw_reader) van phai doc duoc.
+        # sNaN nem loi khi float() -> coi nhu rac; NaN/Infinity/qua lon -> isfinite loai ben duoi
+        try:
+            f = float(v)
+        except (ValueError, ArithmeticError):
+            return None
     elif isinstance(v, str):
         t = v.strip().replace(" ", "")
         if _SO_PHAY_NGHIN.match(t):
@@ -127,6 +137,20 @@ def _lay(r: dict, cots: Tuple[str, ...]) -> Any:
     for c in cots:
         if c in r and r.get(c) is not None:
             return r.get(c)
+    return None
+
+
+def _lay_so(r: dict, cots: Tuple[str, ...]) -> Optional[float]:
+    """So huu han dau tien theo thu tu ten cot, None khi khong ten nao doc duoc.
+
+    Dong computed co the con ten cu mang NaN / "inf" / rac ben canh ten moi hop le (migrate giua ky):
+    chi roi qua khi gia tri la None thi dong bi loai oan -> chon sai line. So am / 0 van la so hop le
+    o ten truoc, giu nguyen de buoc loc phia sau xu ly nhu cu.
+    """
+    for c in cots:
+        f = _so(r.get(c))
+        if f is not None:
+            return f
     return None
 
 
@@ -224,8 +248,8 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
     so_dong: Dict[str, int] = {}
     bo = 0
     for r in real:
-        ma, a = _ma_line(r), _so(_lay(r, _COT_TT))
-        p = _so(_lay(r, _COT_KH)) if can_kh else 0.0
+        ma, a = _ma_line(r), _lay_so(r, _COT_TT)
+        p = _lay_so(r, _COT_KH) if can_kh else 0.0
         # Thuc te am vo nghia nhu ke hoach <= 0: chan ca hai phia tu / mau, bo nguyen dong (cung mot tap)
         if not ma or a is None or p is None or a < 0:
             bo += 1
@@ -303,7 +327,7 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
     cuoi: Dict[str, float] = {}
     bo = 0
     for r in real:
-        ma, m, a = _ma_line(r), _thang(r), _so(_lay(r, _COT_TT))
+        ma, m, a = _ma_line(r), _thang(r), _lay_so(r, _COT_TT)
         if m not in (m1, m2):
             continue
         if not ma or a is None or a < 0:
