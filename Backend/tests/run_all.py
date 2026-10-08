@@ -332,6 +332,9 @@ UNIT = [
      ["tests/test_dw_reader_b10d_kiemthu.py"], ""),
     ("Backend đọc kho — B10d vòng 2 kiểm thử (base rỗng/lạ, khoá viết thường, env đổi lúc chạy, base trỏ MES test)",
      ["tests/test_dw_reader_b10d_kiemthu2.py"], ""),
+    # ~10 s, Python thuan (asyncpg gia, dot bien tren ban sao mkdtemp): B10s1 — cong SQL tu do tra_kho
+    ("Cổng tra_kho (B10s1): SQL tự do chỉ đọc core.* — 30 câu độc/hợp lệ, lớp đầu vào, lọc nhà máy $1, LIMIT 200, "
+     "readonly, 5 đột biến", ["tests/test_tra_kho_guard.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
