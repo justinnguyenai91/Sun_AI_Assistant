@@ -335,6 +335,10 @@ UNIT = [
     # ~10 s, Python thuan (asyncpg gia, dot bien tren ban sao mkdtemp): B10s1 — cong SQL tu do tra_kho
     ("Cổng tra_kho (B10s1): SQL tự do chỉ đọc core.* — 30 câu độc/hợp lệ, lớp đầu vào, lọc nhà máy $1, LIMIT 200, "
      "readonly, 5 đột biến", ["tests/test_tra_kho_guard.py"], ""),
+    # <1 s, Python thuan, khong DB: B10s1 sun-tester — them ca OPERATOR(), alias/CTE ten "core", CTE thu 2
+    # ghi, FOR UPDATE long, homoglyph Cyrillic, ::money (ca nao cung phai van bi tu choi hoac van loc $1)
+    ("Cổng tra_kho (B10s1) — sun-tester: OPERATOR(), alias/CTE tên 'core', CTE thứ 2 ghi, FOR lồng, "
+     "homoglyph Cyrillic, ::money", ["tests/test_b10s1_tester1.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
