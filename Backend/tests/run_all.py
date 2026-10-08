@@ -332,6 +332,11 @@ UNIT = [
     ("Backend đọc kho — 6 đường kho: ghi chú khoảng ngày + ngày bản sao, block source origin=kho, 0 lượt MES khi "
      "cache token ấm (B09e1)",
      ["tests/test_b09e_kho_nguon.py"], ""),
+    # vai giay, Python thuan (MES/kho gia): B09e1 tester1 — ranh cache token 600s, khoang vat nam, DJVN loi 0 dong,
+    # dot bien doc lap (vo hieu mark_note)
+    ("Backend đọc kho — B09e1 tester1: ranh TOKEN_CHECK_S=600s, khoảng vắt năm 12/2025-1/2026, DJVN lỗi 0 dòng "
+     "(B57), đột biến độc lập (vô hiệu mark_note)",
+     ["tests/test_b09e1_tester1_bien.py"], ""),
     # vai giay, Python thuan (asyncpg/MES gia): B09c2b1 — nhap/xuat/ton ky dong doc fact_stock_period, con lai API
     ("Backend đọc kho — nhập/xuất/tồn kỳ INVENTORY đã đóng (fact_stock_period, đổi kiểu, lỗi → DwUnavailable) (B09c2b1)",
      ["tests/test_dw_reader_b09c2.py"], ""),
