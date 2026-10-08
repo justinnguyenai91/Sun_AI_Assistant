@@ -336,3 +336,88 @@ async def delete_conversation(
     except Exception:
         pass
     return {"ok": True, "session_id": session_id}
+
+
+# ------------------------------------------------------------------------------------------- B55a: ho so ca nhan
+def _ho_so_ra(user_id: str, hs: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    hs = hs or {}
+    return {"user_id": user_id, "factory_code": hs.get("factory_code"), "line_code": hs.get("line_code"),
+            "model_code": hs.get("model_code"),
+            "updated_at": _iso(hs["updated_at"]) if hs.get("updated_at") else None}
+
+
+def _user_id_query(user_id: Any) -> str:
+    # Cung luat body /feedback cho tham so query (NUL, surrogate, > 100 ky tu -> 422)
+    return _chuoi({"user_id": user_id}, "user_id", 100, True)
+
+
+@router.get("/profile")
+async def get_profile(user_id: str = Query(...), authorization: Optional[str] = Header(None)):
+    """Ho so ca nhan cua CHINH user_id gui len (chua khai -> cac truong null)."""
+    _require_key(authorization)
+    from app import ca_nhan
+
+    uid = _user_id_query(user_id)
+    ok, hs = await ca_nhan.doc(uid)
+    if not ok:
+        raise HTTPException(503, "Database dang tat.")
+    return _ho_so_ra(uid, hs)
+
+
+@router.put("/profile")
+async def put_profile(request: Request, authorization: Optional[str] = Header(None)):
+    """Dat / xoa tung truong ho so. Truong vang mat = giu nguyen, null = xoa. Ma line/model kiem nhu cau khai trong
+    chat (ten_goi.yaml dung nha may cua ho so). Doi nha may -> bo line/model cu khong gui kem."""
+    _require_key(authorization)
+    from app import ca_nhan
+
+    try:
+        payload = json.loads(await request.body())
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "Body phai la JSON.")
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Body phai la doi tuong JSON.")
+    uid = _chuoi(payload, "user_id", 100, True)
+    truong = {"factory": "factory_code", "line": "line_code", "model": "model_code"}
+    gui = {loai: _chuoi(payload, cot, 60, False) for loai, cot in truong.items() if cot in payload}
+    if not gui:
+        raise HTTPException(422, "Can it nhat mot truong: factory_code, line_code, model_code.")
+    ok, cu = await ca_nhan.doc(uid)
+    if not ok:
+        raise HTTPException(503, "Database dang tat.")
+    hs = {c: (cu or {}).get(c) for c in truong.values()}
+    if "factory" in gui:
+        fc = (gui["factory"] or "").strip().upper() or None
+        if fc and not ca_nhan._la_nha_may(fc):
+            raise HTTPException(422, "factory_code khong phai nha may Sun doc duoc.")
+        hs, _ = ca_nhan.gop_ho_so(hs, "factory", fc, None)
+    for loai in ("line", "model"):
+        if loai not in gui:
+            continue
+        v = (gui[loai] or "").strip()
+        if not v:
+            hs, _ = ca_nhan.gop_ho_so(hs, loai, None, None)
+            continue
+        r = ca_nhan.kiem_ma(loai, v, hs.get("factory_code"))
+        if r.get("mo_ho"):
+            raise HTTPException(422, "%s ung voi nhieu ma: %s." % (truong[loai], ", ".join(m for m, _ in r["mo_ho"])))
+        if r.get("nhieu_nha_may"):
+            raise HTTPException(422, "%s co o nhieu nha may: gui kem factory_code." % truong[loai])
+        if not r.get("ma"):
+            raise HTTPException(422, "%s khong co trong danh muc ten goi cua nha may." % truong[loai])
+        hs, _ = ca_nhan.gop_ho_so(hs, loai, r["ma"], r["factory"])
+    if not await ca_nhan.ghi(uid, hs):
+        raise HTTPException(503, "Database dang tat.")
+    ok, moi = await ca_nhan.doc(uid)
+    return _ho_so_ra(uid, moi if ok else hs)
+
+
+@router.delete("/profile")
+async def delete_profile(user_id: str = Query(...), authorization: Optional[str] = Header(None)):
+    _require_key(authorization)
+    from app import ca_nhan
+
+    uid = _user_id_query(user_id)
+    if not await ca_nhan.xoa(uid):
+        raise HTTPException(503, "Database dang tat.")
+    return {"ok": True, "user_id": uid}

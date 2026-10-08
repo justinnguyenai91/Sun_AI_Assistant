@@ -1023,7 +1023,7 @@ class Planner:
             if not tg and not bo:
                 return
             params = plan["params"] = {}
-        from .ten_goi_map import KHOA_ANH_EM, ghi_chu_nhieu_ma, la_ten_cua_ma
+        from .ten_goi_map import KHOA_ANH_EM, _co_trong_cau, chuan, ghi_chu_nhieu_ma, la_ten_cua_ma
 
         for khoa in bo:
             for k in KHOA_ANH_EM.get(khoa, (khoa,)):
@@ -1033,12 +1033,18 @@ class Planner:
             # Khong co nha may -> la_ten_cua_ma xet moi nha may nhu truoc.
             _ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
             fac = params.get("factoryCode") or _ctx.get("factoryCode") or _ctx.get("factory")
+            # B55a: khoa den tu ho so ca nhan ("chuyen toi"). Gia tri co san KHONG nam trong cau nguoi dung go = LLM /
+            # resolver tu dat tu cum "chuyen toi" (lineName="toi") -> thay bang ma ho so. Ma go thang van giu.
+            ca_nhan = request.get("_ca_nhan") if isinstance(request.get("_ca_nhan"), list) else []
+            cau = str(request.get("original_input") or request.get("user_input") or "")
             for k, v in tg.items():
                 if not v or k in bo:
                     continue
                 # Gia tri co san la TEN cua chinh ma ten goi tim duoc (LLM: model="ROTOR BELL") -> thay bang ma; loc
                 # nguyen ma theo ten ra 0 dong. Gia tri la ma nguoi dung go (khac ten) thi van giu (setdefault).
                 if k in params and la_ten_cua_ma(params[k], k, v, factory=fac):
+                    params[k] = v
+                elif k in ca_nhan and params.get(k) and not _co_trong_cau(str(params[k]), chuan(cau)):
                     params[k] = v
                 else:
                     params.setdefault(k, v)
