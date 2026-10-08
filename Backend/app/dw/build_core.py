@@ -917,7 +917,42 @@ KG_EDGE_SUM = (
                                ("dst_id", "equipment_id")),
      _KG_MAINT_OK),
 )
-ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TABLES
+# B10b-1a (G10b.2, luat chu SP H16): graph THUC THE phan PO/GI (core_98_kg_tt.sql) — bang RIENG, khong chen vao kg_edge:
+# hoi_sau.walk / build_sun_core (nut trung tam) / B42 di kg_edge khong loc layer, ~3 trieu nut nhan se lam walk no ra.
+# Dat TRUOC KG_TABLES trong ALL_TABLES de kg_node / kg_edge van la hai bang cuoi (test cu kiem vi tri).
+KG_TT_NODE_TABLE = "kg_tt_node"
+KG_TT_EDGE_TABLE = "kg_tt_edge"
+KG_TT_TABLES = (KG_TT_NODE_TABLE, KG_TT_EDGE_TABLE)
+KG_TT_LAYER = "thuc_the"
+KG_TT_NODE_TYPES = ("nhan_sp", "nhan_vt")
+# Moi quan he hop le (loai nguon, rel, loai dich). Dau po / material la nut cua kg_node (danh muc), cung khoa.
+KG_TT_RELS = (("nhan_sp", "nhan_sp_thuoc_po", "po"), ("po", "po_xuat_nhan_vt", "nhan_vt"),
+              ("nhan_vt", "nhan_vt_la", "material"))
+# Loai nut kg_node ma canh thuc the duoc tro sang (dau con lai cua KG_TT_RELS)
+KG_TT_DM_TYPES = ("po", "material")
+# Moc thoi gian tung rel (nghia nhu KG_REL_TIME). su_kien: first = last = ngay nhan / ngay xuat; hieu_luc: first = ngay
+# nhan, last NULL (MES khong ghi ngay het hieu luc cua nhan)
+KG_TT_REL_TIME = {"nhan_sp_thuoc_po": "su_kien", "po_xuat_nhan_vt": "su_kien", "nhan_vt_la": "hieu_luc"}
+# Do chac tung rel cho tool / LLM doc graph: 'thang' = MES ghi thang cot noi (dot in serial ghi PO; nhan ghi vat tu).
+# 'qua_po' = nhan vat tu DA XUAT CHO PO (production GI + GI result, luat H16) -> di nhan_sp -> po -> nhan_vt ra TAP LO
+# DA XUAT CHO PO, KHONG phai lo lap vao dung con hang do (chi xac nhan lap rap biet, B10b-1b; khong phai vat tu nao cung
+# scan). Cau tra loi phai noi "co the da dung", khong noi "da dung".
+KG_TT_REL_DO_CHAC = {"nhan_sp_thuoc_po": "thang", "po_xuat_nhan_vt": "qua_po", "nhan_vt_la": "thang"}
+# Ngay cua nhan theo core_80 (i_dte_log_i coi la UTC -> +7 gio). core_98_kg_tt viet GIONG HET (test kiem tung byte);
+# {a} = bi danh t_label. Chua thong nhat voi core_98_kg (gio dia phuong) — do cung B10b-0c.
+KG_TT_LABEL_DATE = "({a}.i_dte_log_i + interval '7 hours')::date"
+# Kieu cot kiem rieng o _check_kg_tt (KHONG o EXPECTED_TYPES: o do chi khai bang FACT_TABLES / KG_TABLES)
+KG_TT_EXPECTED_TYPES = {
+    KG_TT_NODE_TABLE: {"factory": "text", "layer": "text", "node_type": "text", "node_id": "bigint", "code": "text",
+                       "name": "text", "state": "text", "lot_no": "text"},
+    KG_TT_EDGE_TABLE: {"factory": "text", "layer": "text", "src_type": "text", "src_id": "bigint", "rel": "text",
+                       "dst_type": "text", "dst_id": "bigint", "n_rows": "bigint", "first_date": "date",
+                       "last_date": "date", "time_kind": "text", "bom_level": "integer", "shift": "text",
+                       "shift_defaulted": "boolean", "level": "text"},
+}
+# Do phu M1 / M4 duoi nguong nay (%) -> WARNING (khong SAI): DJVN nhan truoc go-live khong co PO / xuat trong kho
+KG_TT_COVER_WARN = 50.0
+ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
 # chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
 # GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
@@ -1365,6 +1400,8 @@ FORBIDDEN_BY_TABLE = {
                                      "user_factory_code", "i_usr_log_i", "i_usr_log_u", "is_send_email"}),
     # B10b-0c: danh tinh nguoi ghi dong xac nhan
     SV_TABLE: frozenset({"i_usr_log_i", "i_usr_log_u"}),
+    # B10b-1a: nut nhan doc t_label / t_label_detail — ly do in lai, ghi chu / ly do dot in, danh tinh nguoi ghi
+    KG_TT_NODE_TABLE: frozenset({"re_print_reason", "remark", "reason", "i_usr_log_i", "i_usr_log_u"}),
 }
 
 
@@ -2289,6 +2326,9 @@ def _check_db_all(db: str, factory: str, stats=None) -> list:
     # Thieu mot trong hai bang da la loi "thieu bang" o tren; kieu lech thi EXCEPT bigint/text se lam ca --check vang
     if set(KG_TABLES) <= have and not set(KG_TABLES) & bad_type:
         errs.extend(_check_kg(db, stats, factory, bad_type, bad_col))
+    # B10b-1a: lop thuc the can CA kg_node (dau po / material cua canh tro sang) — thieu bang da la loi o tren
+    if set(KG_TT_TABLES) <= have and KG_NODE_TABLE in have:
+        errs.extend(_check_kg_tt(db, stats, factory, types))
     return errs
 
 
@@ -6652,6 +6692,275 @@ def _check_kg_time(db: str, stats, factory: str) -> list:
     if stats is not None:
         stats.update(kg_time=cover, kg_time_no_src=no_src, kg_time_hl_rev=hl_rev)
     return errs
+
+
+# ----------------------------------------------------------------------------- graph thuc the PO/GI (B10b-1a)
+_KG_TT_NODE_COLS = "l, t, i, c, nm, st, lo"
+_KG_TT_EDGE_COLS = "l, st, si, r, dt, di, n, d0, d1, tk"
+
+
+def _kg_tt_ctes(factory: str) -> str:
+    """CTE chung cua phep tinh lai DOC LAP (khong doc core_98_kg_tt, khong doc fact_production_order /
+    fact_stock_move cua core): spn = nhan serial song (EXISTS / NOT EXISTS thay vi JOIN cua core), po = PO tu raw qua
+    CUNG fact_filter cua PO va dung nha may, gi = dong xuat cho SX raw qua move_filter('GI') (ke hoach SX, khong
+    shipping, co ngay, vat tu + PO + nhan noi duoc theo (id, nha may)). Ngay nhan viet bang date_trunc (core: ::date
+    thang) — sua mot ben thi lech."""
+    fac = lr._lit(factory)
+    return (
+        "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code "
+        "FROM public.t_label x WHERE x.i_factory_code = {fac} "
+        "AND EXISTS (SELECT 1 FROM public.t_serial_label s WHERE s.label_id = x.label_id "
+        "AND s.i_factory_code = x.i_factory_code) "
+        "AND coalesce(x.i_state, '') <> 'DELETED' "
+        "AND NOT EXISTS (SELECT 1 FROM public.t_label_detail y WHERE y.label_detail_id = x.label_detail_id "
+        "AND y.i_factory_code = x.label_detail_factory_code AND y.i_state = 'DELETED')), "
+        "po AS MATERIALIZED (SELECT o.i_prod_order_id AS id FROM public.t_md_production_order o "
+        "WHERE o.i_factory_code = {fac} AND {pf}), "
+        "gi AS MATERIALIZED (SELECT {dt} AS d, pg.i_prod_order_id AS po, g.label_id AS lb, g.label_factory_code AS lf "
+        "FROM public.t_good_issue_result g "
+        "JOIN public.t_md_good_issue_plan p ON (p.i_gi_plan_id, p.i_factory_code) = (g.i_gi_plan_id, g.gi_plan_factory_code) "
+        "JOIN public.t_md_production_gi_plan pg ON (pg.i_gi_plan_id, pg.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code) "
+        "WHERE {mf} AND NOT EXISTS (SELECT 1 FROM public.t_md_shipping_gi_plan sh "
+        "WHERE (sh.i_gi_plan_id, sh.i_factory_code) = (p.i_gi_plan_id, p.i_factory_code)) "
+        "AND {dt} IS NOT NULL "
+        "AND (p.material_id, p.material_factory_code) IN (SELECT i_material_master_id, i_factory_code "
+        "FROM public.t_md_material_master) "
+        "AND pg.prod_order_factory_code = {fac} AND pg.i_prod_order_id IN (SELECT id FROM po) "
+        "AND g.label_factory_code = {fac} "
+        "AND (g.label_id, g.label_factory_code) IN (SELECT label_id, i_factory_code FROM public.t_label)), "
+        "vtl AS MATERIALIZED (SELECT t.label_id, t.label_no, t.i_state, t.lot_no, t.i_dte_log_i, t.label_detail_id, "
+        "t.label_detail_factory_code FROM public.t_label t WHERE t.i_factory_code = {fac} "
+        "AND (t.label_id, t.i_factory_code) IN (SELECT lb, lf FROM gi))"
+        .format(fac=fac, pf=fact_filter("fact_production_order", factory), mf=move_filter("GI", factory),
+                dt=MOVE_SOURCE["GI"][3]))
+
+
+def _kg_tt_src_sql(factory: str) -> tuple:
+    """(nut, canh) tinh lai doc lap tu raw — cot (t, i, c, nm, st, lo) va (st, si, r, dt, di, n, d0, d1, tk)."""
+    day = "date_trunc('day', {a}.i_dte_log_i + interval '7 hours')::date"
+    nodes = ("SELECT 'nhan_sp'::text AS t, x.label_id::bigint AS i, x.label_no::text AS c, NULL::text AS nm, "
+             "x.i_state::text AS st, NULL::text AS lo FROM spn x "
+             "UNION ALL SELECT 'nhan_vt', v.label_id::bigint, v.label_no::text, NULL::text, v.i_state::text, "
+             "v.lot_no::text FROM vtl v")
+    edges = ("SELECT 'nhan_sp'::text AS st, x.label_id::bigint AS si, 'nhan_sp_thuoc_po'::text AS r, 'po'::text AS dt, "
+             "sd.i_prod_order_id::bigint AS di, 1::bigint AS n, {dx} AS d0, {dx} AS d1, 'su_kien'::text AS tk "
+             "FROM spn x JOIN public.t_serial_label s ON s.label_id = x.label_id AND s.i_factory_code = x.i_factory_code "
+             "JOIN public.t_serial_label_detail sd ON (sd.label_detail_id, sd.i_factory_code) = "
+             "(s.label_detail_id, s.serial_label_detail_factory_code) "
+             "WHERE sd.i_prod_order_factory_code = {fac} AND sd.i_prod_order_id IN (SELECT id FROM po) "
+             "UNION ALL SELECT 'po', gi.po::bigint, 'po_xuat_nhan_vt', 'nhan_vt', gi.lb::bigint, count(*)::bigint, gi.d, "
+             "gi.d, 'su_kien' FROM gi GROUP BY gi.po, gi.lb, gi.d "
+             "UNION ALL SELECT 'nhan_vt', v.label_id::bigint, 'nhan_vt_la', 'material', y.i_material_id::bigint, "
+             "1::bigint, {dv}, NULL::date, 'hieu_luc' FROM vtl v JOIN public.t_label_detail y "
+             "ON (y.label_detail_id, y.i_factory_code) = (v.label_detail_id, v.label_detail_factory_code) "
+             "WHERE (y.i_material_id, y.i_material_factory_code) IN (SELECT i_material_master_id, i_factory_code "
+             "FROM public.t_md_material_master)"
+             .format(fac=lr._lit(factory), dx=day.format(a="x"), dv=day.format(a="v")))
+    return nodes, edges
+
+
+def _kg_tt_keys_sql(factory: str, which: str) -> str:
+    """EXCEPT ALL hai chieu giua bang core va phep tinh lai (which = 'node' / 'edge'); kem so dong theo loai /
+    (nguon, rel, dich) o core ('k|') va tinh lai ('r|'). Cung dinh dang _kg_parse."""
+    nodes, edges = _kg_tt_src_sql(factory)
+    if which == "node":
+        c = ("SELECT layer AS l, node_type AS t, node_id AS i, code AS c, name AS nm, state AS st, lot_no AS lo "
+             "FROM %s.%s" % (SCHEMA, KG_TT_NODE_TABLE))
+        k, cols, grp_c, grp_r = nodes, _KG_TT_NODE_COLS, "coalesce(t, '<NULL>')", "t"
+        w = "SELECT %s::text AS l, t, i, c, nm, st, lo FROM k" % lr._lit(KG_TT_LAYER)
+        gb = "t"
+    else:
+        c = ("SELECT layer AS l, src_type AS st, src_id AS si, rel AS r, dst_type AS dt, dst_id AS di, n_rows AS n, "
+             "first_date AS d0, last_date AS d1, time_kind AS tk FROM %s.%s" % (SCHEMA, KG_TT_EDGE_TABLE))
+        k, cols = edges, _KG_TT_EDGE_COLS
+        grp_c = "concat_ws('|', coalesce(st, '<NULL>'), coalesce(r, '<NULL>'), coalesce(dt, '<NULL>'))"
+        grp_r = "st || '|' || r || '|' || dt"
+        w = "SELECT %s::text AS l, st, si, r, dt, di, n, d0, d1, tk FROM k" % lr._lit(KG_TT_LAYER)
+        gb = "st, r, dt"
+    return (
+        "WITH {ctes}, k AS MATERIALIZED ({k}), c AS ({c}), w AS ({w}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM w), b AS (SELECT * FROM w EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {sc}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {sc}) FROM b ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'k|' || {gc} || '|' || count(*) FROM c GROUP BY {gb}) "
+        "UNION ALL (SELECT 'r|' || {gr} || '|' || count(*) FROM k GROUP BY {gb})"
+        .format(ctes=_kg_tt_ctes(factory), k=k, c=c, w=w, sc=_show_cols(cols), n=STOCK_KEY_SHOW, gc=grp_c, gr=grp_r,
+                gb=gb))
+
+
+def _check_kg_tt(db: str, stats, factory: str, types=None) -> list:
+    """B10b-1a: kg_tt_node / kg_tt_edge (lop thuc the PO/GI). Loi cua kho: cot / kieu la; loai nut / quan he ngoai
+    danh sach; so nut / canh theo loai khac phep tinh lai doc lap; EXCEPT hai chieu lech; nut / canh gay (khoa NULL,
+    layer la, n_rows < 1, cot danh muc mang gia tri, moc thoi gian trai KG_TT_REL_TIME); trung khoa; canh tro nut
+    khong ton tai — dau po / material tra trong kg_node (PO ngoai fact_production_order khong duoc lot im lang).
+    CHI LOG: do phu M1 (nhan SP song co PO) / M4 (nhan SP song di toi >= 1 lo qua PO), ly do nhan / dong xuat khong
+    thanh canh, nhan vat tu khong lo, trang thai la cua nut. stats['kg_tt'] = dict."""
+    errs = []
+    if types is None:
+        rows = _psql("SELECT table_name || '.' || column_name || '|' || data_type FROM information_schema.columns "
+                     "WHERE table_schema=%s" % lr._lit(SCHEMA), db)
+        types = dict(r.split("|", 1) for r in rows)
+    bad = False
+    for t, want in KG_TT_EXPECTED_TYPES.items():
+        have = {c.split(".", 1)[1]: v for c, v in types.items() if c.split(".", 1)[0] == t}
+        extra, miss = sorted(set(have) - set(want)), sorted(set(want) - set(have))
+        if extra or miss:
+            errs.append("%s cot la %s / thieu %s" % (t, extra, miss))
+            bad = True
+        for col, typ in sorted(want.items()):
+            if col in have and have[col] != typ:
+                errs.append("%s.%s kieu %s, can %s" % (t, col, have[col], typ))
+                bad = True
+    if bad:
+        # Kieu / cot lech thi EXCEPT bigint/text loi giua chung — dung o day, loi da ghi
+        return errs
+    tn, te, kn = KG_TT_NODE_TABLE, KG_TT_EDGE_TABLE, KG_NODE_TABLE
+    na, nb, nca, ncb, n_core, n_raw = _kg_parse(_psql(KG_CHECK_PLAN + _kg_tt_keys_sql(factory, "node"), db))
+    ea, eb, eca, ecb, e_core, e_raw = _kg_parse(_psql(KG_CHECK_PLAN + _kg_tt_keys_sql(factory, "edge"), db))
+    for t in sorted(set(n_core) | set(n_raw)):
+        log.info("  %s.%s %s: %d nut / tinh lai %d", SCHEMA, tn, t, n_core.get(t, 0), n_raw.get(t, 0))
+        if t not in KG_TT_NODE_TYPES:
+            errs.append("%s loai nut la %s (%d nut)" % (tn, t, n_core.get(t, 0)))
+        elif n_core.get(t, 0) != n_raw.get(t, 0):
+            errs.append("%s %s %d nut != tinh lai doc lap %d" % (tn, t, n_core.get(t, 0), n_raw.get(t, 0)))
+    rels = {"|".join(x) for x in KG_TT_RELS}
+    for k in sorted(set(e_core) | set(e_raw)):
+        log.info("  %s.%s %s: %d canh / tinh lai %d", SCHEMA, te, k.replace("|", " "), e_core.get(k, 0),
+                 e_raw.get(k, 0))
+        if k not in rels:
+            errs.append("%s quan he la %s (%d canh)" % (te, k.replace("|", " "), e_core.get(k, 0)))
+        elif e_core.get(k, 0) != e_raw.get(k, 0):
+            errs.append("%s %s %d canh != tinh lai doc lap %d" % (te, k.replace("|", " "), e_core.get(k, 0),
+                                                                 e_raw.get(k, 0)))
+    for tbl, a, b, ca, cb, cols in ((tn, na, nb, nca, ncb, _KG_TT_NODE_COLS), (te, ea, eb, eca, ecb, _KG_TT_EDGE_COLS)):
+        if (a, b) != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (%s): %d dong chi co o core%s; %d dong chi co o raw%s"
+                        % (tbl, cols.replace(", ", ":"), a, " (%s)" % ", ".join(ca) if ca else "", b,
+                           " (%s)" % ", ".join(cb) if cb else ""))
+    # Moc thoi gian theo rel: su_kien = first = last NOT NULL; hieu_luc = first NOT NULL, last NULL (nhan khong co ngay
+    # het hieu luc). rel la / time_kind khong khop KG_TT_REL_TIME -> gay
+    tk = " ".join("WHEN %s THEN %s" % (lr._lit(r), lr._lit(v)) for r, v in sorted(KG_TT_REL_TIME.items()))
+    r = _psql("SELECT (SELECT count(*) FILTER (WHERE node_type IS NULL OR node_id IS NULL OR layer IS DISTINCT FROM {l}) "
+              "|| '|' || count(*) - count(DISTINCT (node_type, node_id)) FROM {s}.{tn}) || '|' || "
+              "(SELECT count(*) FILTER (WHERE src_type IS NULL OR src_id IS NULL OR rel IS NULL OR dst_type IS NULL OR "
+              "dst_id IS NULL OR n_rows IS NULL OR n_rows < 1 OR layer IS DISTINCT FROM {l} OR bom_level IS NOT NULL OR "
+              "shift IS NOT NULL OR shift_defaulted IS NOT NULL OR level IS NOT NULL) || '|' || "
+              "count(*) FILTER (WHERE time_kind IS DISTINCT FROM (CASE rel {tk} END) OR first_date IS NULL OR "
+              "(time_kind = 'su_kien' AND last_date IS DISTINCT FROM first_date) OR "
+              "(time_kind = 'hieu_luc' AND last_date IS NOT NULL)) || '|' || "
+              "count(*) - count(DISTINCT (src_type, src_id, rel, dst_type, dst_id, first_date)) FROM {s}.{te})"
+              .format(s=SCHEMA, tn=tn, te=te, l=lr._lit(KG_TT_LAYER), tk=tk), db)[0].split("|")
+    node_bad, node_dup, edge_bad, edge_time, edge_dup = (int(x) for x in r)
+    for n, what in ((node_bad, "%s %d nut gay (loai/id NULL hoac layer khac %s)" % (tn, node_bad, KG_TT_LAYER)),
+                    (node_dup, "%s trung (node_type, node_id): %d dong thua" % (tn, node_dup)),
+                    (edge_bad, "%s %d canh gay (khoa NULL, n_rows NULL/< 1, layer khac %s hoac bom_level / shift / "
+                               "shift_defaulted / level co gia tri)" % (te, edge_bad, KG_TT_LAYER)),
+                    (edge_time, "%s %d canh moc thoi gian sai (time_kind khac KG_TT_REL_TIME, first_date NULL, su_kien "
+                                "last != first, hieu_luc last khac NULL)" % (te, edge_time)),
+                    (edge_dup, "%s trung (src_type, src_id, rel, dst_type, dst_id, first_date): %d dong thua"
+                     % (te, edge_dup))):
+        if n:
+            errs.append(what)
+    # Canh tro nut khong co: nhan_* tra kg_tt_node, po / material tra kg_node — CUNG nha may, cung loai, cung id. PO
+    # ngoai fact_production_order (DELETED / truoc go-live / nha may khac) khong co nut po -> SAI o day
+    ok = ("EXISTS (SELECT 1 FROM {s}.{tn} n WHERE n.factory = e.factory AND n.node_type = e.{x}_type "
+          "AND n.node_id = e.{x}_id) OR (e.{x}_type IN ({dm}) AND EXISTS (SELECT 1 FROM {s}.{kn} n "
+          "WHERE n.factory = e.factory AND n.node_type = e.{x}_type AND n.node_id = e.{x}_id))")
+    cond = " AND ".join("(%s)" % ok.format(s=SCHEMA, tn=tn, kn=kn, x=x, dm=_lits(KG_TT_DM_TYPES)) for x in ("src", "dst"))
+    dang = _psql("WITH d AS (SELECT e.src_type, e.src_id, e.rel, e.dst_type, e.dst_id FROM {s}.{te} e WHERE NOT ({c})) "
+                 "SELECT 'n|' || count(*) FROM d UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM d ORDER BY 1 "
+                 "LIMIT {n})".format(s=SCHEMA, te=te, c=cond, n=STOCK_KEY_SHOW,
+                                     cols=_show_cols("src_type, src_id, rel, dst_type, dst_id")), db)
+    n_dang = sum(int(x[2:]) for x in dang if x.startswith("n|"))
+    if n_dang:
+        errs.append("%s %d canh tro nut khong ton tai (%s)" % (te, n_dang,
+                                                              ", ".join(x[2:] for x in dang if x.startswith("a|"))))
+    cover = _kg_tt_cover(db, factory)
+    log.info("  %s.%s %d nut, %s.%s %d canh; lech tinh lai doc lap nut %d/%d, canh %d/%d; canh tro nut khong co %d",
+             SCHEMA, tn, sum(n_core.values()), SCHEMA, te, sum(e_core.values()), na, nb, ea, eb, n_dang)
+    if stats is not None:
+        stats["kg_tt"] = dict(nodes=n_core, nodes_src=n_raw, edges=e_core, edges_src=e_raw, node_diff=(na, nb),
+                              edge_diff=(ea, eb), broken=(node_bad, edge_bad, edge_time), dup=(node_dup, edge_dup),
+                              dangling=n_dang, **cover)
+    return errs
+
+
+def _kg_tt_cover(db: str, factory: str) -> dict:
+    """CHI LOG (khong SAI). M1 = nut nhan_sp co canh nhan_sp_thuoc_po / moi nut nhan_sp; M4 = nut nhan_sp ma PO cua no
+    co >= 1 canh po_xuat_nhan_vt toi nhan vat tu co lot_no khac rong. Hai so dem tren core (so voi B10b-0b). Ly do nhan
+    SP song khong co canh (raw): khong PO, PO nha may khac, PO khong trong fact_production_order (DELETED / truoc
+    go-live — DJVN ~687 nghin nhan 08/10). Dong xuat SX (fact) qua dieu kien canh nhung nhan khong noi duoc t_label CUNG nha may.
+    Nhan vat tu khong lo / khong vat tu. Nut trang thai ngoai RUNNING / HIDDEN (gia tri la — khong suy nghia)."""
+    s, tn, te = SCHEMA, KG_TT_NODE_TABLE, KG_TT_EDGE_TABLE
+    fac = lr._lit(factory)
+    move_ok = _kg_sub(_KG_MOVE_OK + " AND " + _KG_PO, "m")
+    try:
+        r = _psql(
+            "WITH pl AS (SELECT DISTINCT e.src_id FROM {s}.{te} e JOIN {s}.{tn} v ON v.factory = e.factory "
+            "AND v.node_type = 'nhan_vt' AND v.node_id = e.dst_id WHERE e.rel = 'po_xuat_nhan_vt' "
+            "AND coalesce(v.lot_no, '') <> ''), "
+            "sp AS (SELECT n.node_id, e.dst_id AS po FROM {s}.{tn} n LEFT JOIN {s}.{te} e ON e.factory = n.factory "
+            "AND e.rel = 'nhan_sp_thuoc_po' AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id "
+            "WHERE n.node_type = 'nhan_sp') "
+            "SELECT concat_ws('|', (SELECT count(DISTINCT node_id) FROM sp), "
+            "(SELECT count(DISTINCT node_id) FROM sp WHERE po IS NOT NULL), "
+            "(SELECT count(DISTINCT node_id) FROM sp WHERE po IN (SELECT src_id FROM pl)), "
+            "(SELECT count(*) FROM {s}.{tn} WHERE node_type = 'nhan_vt'), "
+            "(SELECT count(*) FROM {s}.{tn} WHERE node_type = 'nhan_vt' AND coalesce(lot_no, '') = ''), "
+            "(SELECT count(*) FROM {s}.{tn} n WHERE n.node_type = 'nhan_vt' AND NOT EXISTS (SELECT 1 FROM {s}.{te} e "
+            "WHERE e.factory = n.factory AND e.rel = 'nhan_vt_la' AND e.src_id = n.node_id)), "
+            "(SELECT count(*) FROM {s}.{tn} WHERE coalesce(state, '<NULL>') NOT IN ('RUNNING', 'HIDDEN')), "
+            "(SELECT count(*) FROM {s}.{tn} a WHERE a.node_type = 'nhan_sp' AND EXISTS (SELECT 1 FROM {s}.{tn} b "
+            "WHERE b.factory = a.factory AND b.node_type = 'nhan_vt' AND b.node_id = a.node_id)))"
+            .format(s=s, tn=tn, te=te), db)[0].split("|")
+        n_sp, m1, m4, n_vt, vt_no_lot, vt_no_mat, odd_state, both = (int(x) for x in r)
+        # Ly do nhan SP song khong co PO — doc raw (nhan khong co dot in serial / PO NULL tinh chung la "khong PO")
+        r = _psql(
+            "WITH sp AS (SELECT n.node_id FROM {s}.{tn} n WHERE n.node_type = 'nhan_sp'), "
+            "x AS (SELECT sp.node_id, sd.i_prod_order_id AS po, sd.i_prod_order_factory_code AS pf FROM sp "
+            "LEFT JOIN public.t_serial_label sl ON sl.label_id = sp.node_id AND sl.i_factory_code = {fac} "
+            "LEFT JOIN public.t_serial_label_detail sd ON sd.label_detail_id = sl.label_detail_id "
+            "AND sd.i_factory_code = sl.serial_label_detail_factory_code) "
+            "SELECT concat_ws('|', count(*) FILTER (WHERE po IS NULL), "
+            "count(*) FILTER (WHERE po IS NOT NULL AND pf IS DISTINCT FROM {fac}), "
+            "count(*) FILTER (WHERE po IS NOT NULL AND pf = {fac} AND po NOT IN (SELECT o.po_id "
+            "FROM {s}.fact_production_order o WHERE o.po_id IS NOT NULL))) FROM x"
+            .format(s=s, tn=tn, fac=fac), db)[0].split("|")
+        no_po, po_other, po_not_live = (int(x) for x in r)
+        r = _psql(
+            # LEFT JOIN thay NOT EXISTS trong FILTER (Postgres khong doi SubPlan trong FILTER thanh anti join — ca
+            # bien muc 6); DISTINCT src_id: nhan trung trong raw khong lam dem doi
+            "SELECT concat_ws('|', count(DISTINCT m.src_id), count(DISTINCT m.src_id) FILTER (WHERE t.label_id IS NULL)) "
+            "FROM {s}.{mt} m LEFT JOIN public.t_good_issue_result g ON g.gi_result_id = m.src_id "
+            "AND g.i_factory_code = m.factory AND g.label_factory_code = m.factory "
+            "LEFT JOIN public.t_label t ON t.label_id = g.label_id AND t.i_factory_code = g.label_factory_code "
+            "WHERE {w}"
+            .format(s=s, mt=MOVE_TABLE, w=move_ok), db)[0].split("|")
+        gi_rows, gi_no_label = (int(x) for x in r)
+    except CoreError as e:
+        log.warning("  %s.%s: khong dem duoc do phu (%s)", s, te, str(e)[-200:])
+        return {}
+    pct1 = 100.0 * m1 / n_sp if n_sp else 0.0
+    pct4 = 100.0 * m4 / n_sp if n_sp else 0.0
+    log.info("  %s.%s do phu M1 nhan SP song co PO: %d/%d (%.2f%%); M4 di toi >= 1 lo qua PO: %d/%d (%.2f%%) — lo "
+             "qua PO = tap lo DA XUAT cho PO, khong phai lo lap vao dung con hang", s, te, m1, n_sp, pct1, m4, n_sp, pct4)
+    log.info("  %s.%s nhan SP song khong canh PO: khong PO %d, PO nha may khac %d, PO khong trong fact_production_order "
+             "(DELETED / truoc go-live) %d; dong xuat SX qua dieu kien canh %d, nhan khong noi duoc t_label cung nha may %d; "
+             "nhan vat tu %d (khong lo %d, khong noi duoc vat tu %d); nhan vua la nhan_sp vua la nhan_vt %d",
+             s, te, no_po, po_other, po_not_live, gi_rows, gi_no_label, n_vt, vt_no_lot, vt_no_mat, both)
+    for name, pct, a in (("M1", pct1, m1), ("M4", pct4, m4)):
+        if not n_sp or pct < KG_TT_COVER_WARN:
+            log.warning("  %s.%s do phu %s thap: %d/%d (%.2f%%) — MES ghi thieu / nhan truoc go-live, KHONG phai kho "
+                        "hong", s, te, name, a, n_sp, pct)
+    if odd_state:
+        log.warning("  %s.%s %d nut trang thai ngoai RUNNING / HIDDEN (giu nguyen, khong suy nghia)", s, tn, odd_state)
+    if gi_no_label:
+        log.warning("  %s.%s %d dong xuat SX khong thanh canh po_xuat_nhan_vt vi nhan khong noi duoc t_label cung nha may",
+                    s, te, gi_no_label)
+    return dict(m1=(m1, n_sp), m4=(m4, n_sp), no_po=no_po, po_other_factory=po_other, po_not_live=po_not_live,
+                gi_rows=gi_rows, gi_no_label=gi_no_label, nhan_vt=n_vt, vt_no_lot=vt_no_lot, vt_no_material=vt_no_mat,
+                odd_state=odd_state, sp_and_vt=both)
 
 
 def check(sources) -> bool:

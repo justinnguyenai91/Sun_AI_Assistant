@@ -616,6 +616,10 @@ UNIT = [
     ("Xác nhận lắp ráp theo nhãn serial — tester: bảng rỗng, số âm, ranh 31/12–01/01, nhà máy lạ, bảng con lệch "
      "nhà máy (B10b-0c)",
      ["tests/test_build_core_serial_verif_tester.py"], "docker"),
+    ("B10b-1a — graph thực thể PO/GI (kg_tt_node / kg_tt_edge): tính tay TMS/DJVN, nhãn/đợt in DELETED, PO DELETED / "
+     "nhà máy khác / trước go-live, nhãn VT không lô, độ phủ M1/M4; đột biến bỏ lọc / bỏ nhà máy / đảo chiều / "
+     "n_rows + 1 / đổi kiểu / tính lại bỏ lọc PO; kg_node/kg_edge cũ không đổi",
+     ["tests/test_build_core_kg_tt.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

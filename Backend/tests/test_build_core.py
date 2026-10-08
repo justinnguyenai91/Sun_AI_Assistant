@@ -87,10 +87,10 @@ check("22 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_producti
                                          "fact_line_workforce", "fact_quality_claim", "fact_line_work_minutes",
                                          "facts_daily_output", "facts_daily_po", "facts_daily_defect",
                                          "facts_daily_loss", "facts_daily_move", "facts_daily_line_oee"))
-# B10b-0c: + fact_serial_verification (bang moi, 31 -> 32)
-check("32 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
+# B10b-0c: + fact_serial_verification (bang moi, 31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34)
+check("34 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
       "+ fact_stock_period, B10b-0c: + fact_serial_verification)",
-      len(bc.ALL_TABLES) == 32 and len(set(bc.ALL_TABLES)) == 32 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
+      len(bc.ALL_TABLES) == 34 and len(set(bc.ALL_TABLES)) == 34 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -186,6 +186,7 @@ check("file SQL theo thu tu %s" % files,
                 "core_96_serial_verification.sql",  # B10b-0c: xac nhan lap rap
                 "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_98_kg_n1.sql", "core_98_kg_n2.sql",
                 "core_98_kg_n3.sql", "core_98_kg_n4.sql", "core_98_kg_n5.sql", "core_98_kg_n6.sql", "core_98_kg_n7.sql",
+                "core_98_kg_tt.sql",  # B10b-1a: graph thuc the PO/GI
                 "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
@@ -193,14 +194,16 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 30 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+check("SQL co du 31 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
       "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5, B40c core_98_kg_n6, B40d1 core_98_kg_n7 sau core_98_kg, "
-      "B09a core_12_period, B09c2a core_75_stock_period, B10b-0c core_96_serial_verification)",
-      len(files) == 30
+      "B09a core_12_period, B09c2a core_75_stock_period, B10b-0c core_96_serial_verification, B10b-1a core_98_kg_tt "
+      "sau n7)",
+      len(files) == 31
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
       == files.index("core_98_kg_n3.sql") - 2 == files.index("core_98_kg_n4.sql") - 3
       == files.index("core_98_kg_n5.sql") - 4 == files.index("core_98_kg_n6.sql") - 5
-      == files.index("core_98_kg_n7.sql") - 6 == files.index("core_99_swap.sql") - 7
+      == files.index("core_98_kg_n7.sql") - 6 == files.index("core_98_kg_tt.sql") - 7
+      == files.index("core_99_swap.sql") - 8
       and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
@@ -251,8 +254,8 @@ check("moi bang tao trong mes_core_new %s" % created,
 # (core_98_kg_n3) -> 39 lan; B40a 2 INSERT canh xuat kho (core_98_kg_n4) -> 41 lan; B40b 2 INSERT canh NCC
 # (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang; B40c 2 INSERT canh khieu nai /
 # bao tri (core_98_kg_n6) -> 46 lan; B40d1 1 INSERT canh dat mua (core_98_kg_n7) -> +1; B10b-0c fact_serial_verification
-# (core_96, bang moi) -> +1
-check("32 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 49)
+# (core_96, bang moi) -> +1; B10b-1a kg_tt_node, kg_tt_edge (core_98_kg_tt, hai bang moi) -> +2
+check("34 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 51)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -292,8 +295,11 @@ check("FORBIDDEN_BY_TABLE khong trung danh sach chung",
 # B03f2b: +7 ten cua phieu PM (tep dinh kem, phong ban, nguoi nhan thong bao, nguoi ghi); B03f2b-2: +5 cua lan kiem
 # B27c: +10 ma nguoi / phong ban / cong viec / nguoi ghi dong cua nguoi truc; B03o: +10 cua khieu nai
 # B10b-0c: +2 nguoi ghi (i_usr_log_i/u) cua xac nhan lap rap
-check("FORBIDDEN_BY_TABLE du 63 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 63
+# B10b-1a: +5 cua nut nhan kg_tt_node (van ban tu do cua nhan / dot in + nguoi ghi)
+check("FORBIDDEN_BY_TABLE du 68 ten", sum(len(v) for v in bc.FORBIDDEN_BY_TABLE.values()) == 68
       and {"i_usr_log_i", "i_usr_log_u"} == bc.FORBIDDEN_BY_TABLE.get("fact_serial_verification")
+      and {"re_print_reason", "remark", "reason", "i_usr_log_i", "i_usr_log_u"}
+      == bc.FORBIDDEN_BY_TABLE.get("kg_tt_node")
       and {"attached_file_pks", "attached_file_ok_pks", "attached_file_not_good_pks", "iqc_defect_ng_attached_file_pks",
            "iqc_defect_ok_attached_file_pks", "user_id", "user_factory_code", "i_usr_log_i", "i_usr_log_u",
            "is_send_email"} == bc.FORBIDDEN_BY_TABLE.get("fact_quality_claim")

@@ -2094,6 +2094,31 @@ CREATE TABLE public.t_serial_label_verification_scan (
 
 
 --
+-- Name: t_serial_label, t_serial_label_detail; Type: TABLE
+-- (B10b-1a: information_schema raw_tms_20261008 — du cot; KHONG chep PK (khoa 1-1 voi t_label / t_label_detail) de
+-- test duoc nhan serial trung / mo coi)
+--
+
+CREATE TABLE public.t_serial_label (
+    epass_no character varying(255),
+    label_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    label_detail_id bigint,
+    serial_label_detail_factory_code character varying(255),
+    i_type character varying(255)
+);
+
+CREATE TABLE public.t_serial_label_detail (
+    label_detail_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_prod_order_id bigint,
+    i_prod_order_factory_code character varying(255),
+    generate_qty double precision,
+    remain_qty double precision
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
