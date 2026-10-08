@@ -2,11 +2,15 @@
 """B10b-0b — test tinh cho SQL do `app/dw/sql/do_b10b0b_po_gi.sql` (canh nhan SP -> PO -> lo qua GI production).
 
 File chay bang `psql -U sun_dw` (chu so huu kho) nen moi cau ghi lot vao la ghi that. Bo kiem chi doc
-(tach() / kiem(): SELECT/WITH, tu ghi, ham cam, cot cam, SELECT *, CTE nha may f) lay tu test_do_b10b0_tinh — khong
+(tach() / kiem(): SELECT/WITH, tu ghi, ham cam, cot cam, SELECT *, CTE nha may f) lay tu test_do_b10b0_tinh - khong
 chep, sua mot cho la ca hai file cung doi. Them luat rieng cua B10b-0b:
   E. moi lan noi t_md_production_order theo (id, nha may) — po_no / id trung giua hai nha may (ke hoach B10b-0b).
   F. moi cau doc t_serial_label bo nhan SP chet (t_label va t_label_detail DELETED, luat B09c2b6) — mau so = Q3 B10b-0.
   G. moi lan doc mes_core.fact_stock_move co loc factory theo f; GI chi lay move_type production; moc DJVN 2026-06.
+  H. moi lan doc t_good_issue_result (g) phai bo ket qua xuat DA XOA (g.i_state DISTINCT FROM 'DELETED') — gap tester
+     tim thay 08/10: kiem_b ban dau chi kiem DELETED cho pattern t_serial_label, KHONG kiem cho t_good_issue_result;
+     bo dong "AND g.i_state IS DISTINCT FROM 'DELETED'" trong Q1 van lot qua (kiem_b tra [] im lang). File that van
+     dung (co dong nay), chi bo kiem (test) la thieu luoi an toan cho cot/bang MOI gia nhap o B10b-0b.
   D. dot bien ban sao trong tempfile.mkdtemp() -> bo kiem phai bat.
 Chay:  python tests/test_do_b10b0b_tinh.py   (tu thu muc Backend). Khong goi kho / MES / Groq.
 """
@@ -114,6 +118,10 @@ def kiem_b(sql):
             if not (re.search(r"\bl\s*\.\s*i_state\s+IS\s+DISTINCT\s+FROM\s+'DELETED'", cg, re.I)
                     and re.search(r"\bd\s*\.\s*i_state\s+IS\s+DISTINCT\s+FROM\s+'DELETED'", cg, re.I)):
                 loi.append("cau %d khong bo nhan SP chet" % k)
+        # H (them 08/10): t_good_issue_result g phai bo ket qua xuat da xoa, khong chi t_serial_label
+        if re.search(r"\bt_good_issue_result\s+g\b", c, re.I):
+            if not re.search(r"\bg\s*\.\s*i_state\s+IS\s+DISTINCT\s+FROM\s+'DELETED'", cg, re.I):
+                loi.append("cau %d khong bo GI result da xoa" % k)
         n_fact = len(re.findall(r"\bmes_core\s*\.\s*fact_stock_move\b", c, re.I))
         n_loc = len(re.findall(r"\b\w+\s*\.\s*factory\s*=\s*\(\s*SELECT\s+fac\s+FROM\s+f\s*\)", c, re.I))
         if n_loc < n_fact:
@@ -138,8 +146,9 @@ def main():
     check("C moc DJVN 2026-06 o Q2..Q4", sql.count("DATE '2026-06-01'") >= 3)
     check("C noi PO it nhat 4 lan (Q0..Q3)", len(PO_JOIN_RX.findall(tach(sql))) >= 4)
     check("C cam lay tu module", len(CAM) >= 20 and "i_email" in CAM)
+    check("C Q1 xuat co bo GI result da xoa", "AND g.i_state IS DISTINCT FROM 'DELETED'" in sql)
 
-    # ---- E/F/G. ca am / ca duong tren mau nho ----
+    # ---- E/F/G/H. ca am / ca duong tren mau nho ----
     f = ("WITH f AS (SELECT CASE WHEN current_database() LIKE 'raw\\_tms\\_%' THEN 'FAC01' END AS fac)\n")
     po_ok = (f + "SELECT count(*) FROM public.t_production_scan s JOIN public.t_md_production_order o "
              "ON o.i_prod_order_id = s.i_prod_order_id AND o.i_factory_code = s.i_prod_order_factory_code "
@@ -150,10 +159,13 @@ def main():
              "LEFT JOIN public.t_label_detail d ON d.label_detail_id = l.label_detail_id "
              "WHERE sl.i_factory_code = (SELECT fac FROM f) "
              "AND l.i_state IS DISTINCT FROM 'DELETED' AND d.i_state IS DISTINCT FROM 'DELETED'")
+    gi_ok = (f + "SELECT count(*) FROM public.t_good_issue_result g "
+             "WHERE g.i_factory_code = (SELECT fac FROM f) AND g.i_state IS DISTINCT FROM 'DELETED'")
     for ten, s in {"PO (id, nha may)": po_ok, "fact loc du": fact_ok, "nhan SP song": sl_ok,
+                   "GI result song": gi_ok,
                    "PO noi o cuoi cau": po_ok.replace(" WHERE s.i_factory_code = (SELECT fac FROM f)", "")
                    .replace("SELECT count(*)", "SELECT (SELECT fac FROM f), count(*)")}.items():
-        check("E/F/G ca am im: %s -> %s" % (ten, kiem_b(s + ";")), kiem_b(s + ";") == [])
+        check("E/F/G/H ca am im: %s -> %s" % (ten, kiem_b(s + ";")), kiem_b(s + ";") == [])
     duong = {
         "PO chi theo id": po_ok.replace(" AND o.i_factory_code = s.i_prod_order_factory_code", ""),
         "PO chi theo nha may": po_ok.replace("o.i_prod_order_id = s.i_prod_order_id AND ", ""),
@@ -172,11 +184,14 @@ def main():
         "nhan SP khong bo d DELETED": sl_ok.replace(" AND d.i_state IS DISTINCT FROM 'DELETED'", ""),
         "DELETED chi trong chu thich": sl_ok.replace(" AND d.i_state IS DISTINCT FROM 'DELETED'",
                                                      "\n-- AND d.i_state IS DISTINCT FROM 'DELETED'\n"),
+        "GI result khong bo DELETED": gi_ok.replace(" AND g.i_state IS DISTINCT FROM 'DELETED'", ""),
+        "GI result DELETED chi trong chu thich": gi_ok.replace(" AND g.i_state IS DISTINCT FROM 'DELETED'",
+                                                                "\n-- AND g.i_state IS DISTINCT FROM 'DELETED'\n"),
         "cot cam i_email": po_ok.replace("count(*)", "o.i_email"),
         "ghi": po_ok + "; DELETE FROM public.t_md_production_order",
     }
     for ten, s in duong.items():
-        check("E/F/G ca duong bat: %s" % ten, kiem_b(s + ";") != [])
+        check("E/F/G/H ca duong bat: %s" % ten, kiem_b(s + ";") != [])
 
     # ---- D. dot bien file that (ban sao trong mkdtemp) ----
     def bo(s, cu, moi=""):
@@ -197,6 +212,8 @@ def main():
         "Q5 SELECT *": lambda s: bo(s, "SELECT 'Q5' AS q,", "SELECT *, 'Q5' AS q,"),
         "them DELETE cuoi": lambda s: s + "\n-- x\nDELETE FROM public.t_label;\n",
         "them \\o": lambda s: "\\o /tmp/x\n" + s,
+        # H (them 08/10): bo dong GI result DELETED cua Q1 (truoc khi them rule H, cau nay lot qua kiem_b tra [])
+        "Q1 xuat bo GI result DELETED": lambda s: bo(s, " AND g.i_state IS DISTINCT FROM 'DELETED'"),
     }
     t = tempfile.mkdtemp(prefix="b10b0b_test_")
     try:
