@@ -22,7 +22,6 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import build_core  # noqa: E402
 
@@ -163,94 +162,102 @@ def kiem(sql):
     return loi
 
 
-# ---- C. file that ----
-with open(SQL_PATH, "rb") as fh:
-    RAW = fh.read()
-SQL = RAW.decode("utf-8")
-check("C file that dat: %s" % kiem(SQL), kiem(SQL) == [])
-check("C khong byte 0x08", RAW.count(bytes([8])) == 0)
-check("C du Q1..Q5", all(("'Q%d' AS q" % k) in SQL for k in range(1, 6)))
-check("C 5 cau", len([c for c in tach(SQL).split(";") if c.strip()]) == 5)
-check("C co DELETED (luat B09c2b6)", "'DELETED'" in SQL)
-check("C ca hai nha may", "'FAC01'" in SQL and "'DJVN1'" in SQL)
-check("C cam lay tu module (>= 20 cot)", len(CAM) >= 20 and "i_email" in CAM and "i_usr_log_i" in CAM)
+def main():
+    # B10b-0b import tach()/kiem() tu file nay -> phan chay test va boc stdout chi khi chay truc tiep
+    global SQL, RAW
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    # ---- C. file that ----
+    with open(SQL_PATH, "rb") as fh:
+        RAW = fh.read()
+    SQL = RAW.decode("utf-8")
+    check("C file that dat: %s" % kiem(SQL), kiem(SQL) == [])
+    check("C khong byte 0x08", RAW.count(bytes([8])) == 0)
+    check("C du Q1..Q5", all(("'Q%d' AS q" % k) in SQL for k in range(1, 6)))
+    check("C 5 cau", len([c for c in tach(SQL).split(";") if c.strip()]) == 5)
+    check("C co DELETED (luat B09c2b6)", "'DELETED'" in SQL)
+    check("C ca hai nha may", "'FAC01'" in SQL and "'DJVN1'" in SQL)
+    check("C cam lay tu module (>= 20 cot)", len(CAM) >= 20 and "i_email" in CAM and "i_usr_log_i" in CAM)
 
-# ---- A/B. ham kiem: ca am va ca duong tren mau nho ----
-OK = ("WITH f AS (SELECT CASE WHEN current_database() LIKE 'raw\\_tms\\_%' THEN 'FAC01' END AS fac)\n"
-      "SELECT count(*) FROM public.t_label l WHERE l.i_factory_code = (SELECT fac FROM f)")
-check("A mau goc dat", kiem(OK + ";") == [])
-AM = {  # phai im: tu khoa nam trong chuoi / chu thich / ten dai hon
-    "chuoi chua DELETE ; DROP": OK.replace("count(*)", "count(*) FILTER (WHERE l.i_state <> 'x; DELETE; DROP')"),
-    "chu thich chua INSERT": "-- INSERT INTO x\n/* DROP TABLE y; */" + OK,
-    "DELETED khong phai DELETE": OK + " AND l.i_state = 'DELETED' AND 1 = 1",
-    "chuoi $$": OK.replace("count(*)", "count(*) FILTER (WHERE l.label_no <> $q$; drop table x$q$)"),
-    "E'' co \\'": OK.replace("count(*)", "count(*) FILTER (WHERE l.label_no <> E'a\\'; delete')"),
-    "ten cot co tu ghi ben trong": OK.replace("count(*)", "count(l.updated_at), count(l.created_by)"),
-    "count(*) khong phai SELECT *": OK,
-}
-for ten, s in AM.items():
-    check("A ca am im: %s -> %s" % (ten, kiem(s + ";")), kiem(s + ";") == [])
-DUONG = {
-    "create table": OK + ";\ncreate table x()",
-    "-- x\\nDELETE": OK + ";\n-- x\nDELETE FROM public.t_label",
-    "hoa thuong DeLeTe": OK + "; DeLeTe FROM public.t_label",
-    "insert trong WITH": OK.replace("SELECT count(*)", "INSERT INTO z SELECT count(*)"),
-    "update trong CTE": "WITH u AS (UPDATE public.t_label SET qty = 0 RETURNING 1) " + OK[5:],
-    "chu thich chen giua": OK + "; /* a */ DROP /* b */ TABLE x",
-    "chu thich long nhau giau cau": OK + "; /* a /* b */ c */ TRUNCATE x",
-    "nhieu cau 1 dong": OK + "; SELECT 1; ALTER TABLE x ADD c int",
-    "chuoi dong som roi xoa": OK + " AND 'a' = 'a'; delete from x",
-    # bo chu thich truoc khi bo chuoi thi '--' nuot phan con lai cua dong (ca bien muc 5)
-    "chuoi '--' roi xoa": OK + " AND l.label_no <> '--'; delete from x",
-    "chuoi '/*' roi xoa": OK + " AND l.label_no <> '/*'; delete from x; select '*/'",
-    "copy to program": OK + "; COPY (SELECT 1) TO PROGRAM 'id'",
-    "grant": OK + "; GRANT ALL ON x TO y",
-    "set role": OK + "; SET ROLE postgres",
-    "set_config": OK.replace("count(*)", "set_config('a', 'b', false)"),
-    "pg_read_file": OK.replace("count(*)", "pg_read_file('/etc/passwd')"),
-    "lo_export": OK.replace("count(*)", "lo_export(1, '/tmp/x')"),
-    "pg_terminate_backend": OK.replace("count(*)", "pg_terminate_backend(1)"),
-    "\\copy psql": OK + ";\n\\copy x to '/tmp/x'",
-    "\\! psql": OK + ";\n\\! id",
-    "select into": OK.replace("FROM public", "INTO tam FROM public"),
-    "cot cam i_email": OK.replace("count(*)", "l.i_email"),
-    "cot cam hoa I_FULL_NAME": OK.replace("count(*)", "l.I_FULL_NAME"),
-    "cot cam trich dan": OK.replace("count(*)", 'l."i_phone"'),
-    "cot cam theo bang i_usr_log_i": OK.replace("count(*)", "l.i_usr_log_i"),
-    "SELECT *": OK.replace("count(*)", "*"),
-    "SELECT l.*": OK.replace("count(*)", "l.*"),
-    "thieu CTE nha may": "SELECT count(*) FROM public.t_label",
-    "chuoi khong dong": OK + " AND l.label_no = 'abc",
-    "chu thich khong dong": OK + " /* abc",
-    "DO block": "DO $$ BEGIN DELETE FROM x; END $$",
-    "byte dieu khien": OK.replace("count", "co\x08unt"),
-}
-for ten, s in DUONG.items():
-    check("A/B ca duong bat: %s" % ten, kiem(s + ";") != [])
+    # ---- A/B. ham kiem: ca am va ca duong tren mau nho ----
+    OK = ("WITH f AS (SELECT CASE WHEN current_database() LIKE 'raw\\_tms\\_%' THEN 'FAC01' END AS fac)\n"
+          "SELECT count(*) FROM public.t_label l WHERE l.i_factory_code = (SELECT fac FROM f)")
+    check("A mau goc dat", kiem(OK + ";") == [])
+    AM = {  # phai im: tu khoa nam trong chuoi / chu thich / ten dai hon
+        "chuoi chua DELETE ; DROP": OK.replace("count(*)", "count(*) FILTER (WHERE l.i_state <> 'x; DELETE; DROP')"),
+        "chu thich chua INSERT": "-- INSERT INTO x\n/* DROP TABLE y; */" + OK,
+        "DELETED khong phai DELETE": OK + " AND l.i_state = 'DELETED' AND 1 = 1",
+        "chuoi $$": OK.replace("count(*)", "count(*) FILTER (WHERE l.label_no <> $q$; drop table x$q$)"),
+        "E'' co \\'": OK.replace("count(*)", "count(*) FILTER (WHERE l.label_no <> E'a\\'; delete')"),
+        "ten cot co tu ghi ben trong": OK.replace("count(*)", "count(l.updated_at), count(l.created_by)"),
+        "count(*) khong phai SELECT *": OK,
+    }
+    for ten, s in AM.items():
+        check("A ca am im: %s -> %s" % (ten, kiem(s + ";")), kiem(s + ";") == [])
+    DUONG = {
+        "create table": OK + ";\ncreate table x()",
+        "-- x\\nDELETE": OK + ";\n-- x\nDELETE FROM public.t_label",
+        "hoa thuong DeLeTe": OK + "; DeLeTe FROM public.t_label",
+        "insert trong WITH": OK.replace("SELECT count(*)", "INSERT INTO z SELECT count(*)"),
+        "update trong CTE": "WITH u AS (UPDATE public.t_label SET qty = 0 RETURNING 1) " + OK[5:],
+        "chu thich chen giua": OK + "; /* a */ DROP /* b */ TABLE x",
+        "chu thich long nhau giau cau": OK + "; /* a /* b */ c */ TRUNCATE x",
+        "nhieu cau 1 dong": OK + "; SELECT 1; ALTER TABLE x ADD c int",
+        "chuoi dong som roi xoa": OK + " AND 'a' = 'a'; delete from x",
+        # bo chu thich truoc khi bo chuoi thi '--' nuot phan con lai cua dong (ca bien muc 5)
+        "chuoi '--' roi xoa": OK + " AND l.label_no <> '--'; delete from x",
+        "chuoi '/*' roi xoa": OK + " AND l.label_no <> '/*'; delete from x; select '*/'",
+        "copy to program": OK + "; COPY (SELECT 1) TO PROGRAM 'id'",
+        "grant": OK + "; GRANT ALL ON x TO y",
+        "set role": OK + "; SET ROLE postgres",
+        "set_config": OK.replace("count(*)", "set_config('a', 'b', false)"),
+        "pg_read_file": OK.replace("count(*)", "pg_read_file('/etc/passwd')"),
+        "lo_export": OK.replace("count(*)", "lo_export(1, '/tmp/x')"),
+        "pg_terminate_backend": OK.replace("count(*)", "pg_terminate_backend(1)"),
+        "\\copy psql": OK + ";\n\\copy x to '/tmp/x'",
+        "\\! psql": OK + ";\n\\! id",
+        "select into": OK.replace("FROM public", "INTO tam FROM public"),
+        "cot cam i_email": OK.replace("count(*)", "l.i_email"),
+        "cot cam hoa I_FULL_NAME": OK.replace("count(*)", "l.I_FULL_NAME"),
+        "cot cam trich dan": OK.replace("count(*)", 'l."i_phone"'),
+        "cot cam theo bang i_usr_log_i": OK.replace("count(*)", "l.i_usr_log_i"),
+        "SELECT *": OK.replace("count(*)", "*"),
+        "SELECT l.*": OK.replace("count(*)", "l.*"),
+        "thieu CTE nha may": "SELECT count(*) FROM public.t_label",
+        "chuoi khong dong": OK + " AND l.label_no = 'abc",
+        "chu thich khong dong": OK + " /* abc",
+        "DO block": "DO $$ BEGIN DELETE FROM x; END $$",
+        "byte dieu khien": OK.replace("count", "co\x08unt"),
+    }
+    for ten, s in DUONG.items():
+        check("A/B ca duong bat: %s" % ten, kiem(s + ";") != [])
 
-# ---- D. dot bien file that (ban sao trong mkdtemp) ----
-DOT_BIEN = {
-    "create table x()": lambda s: s + "\ncreate table x();\n",
-    "-- x\\nDELETE": lambda s: s + "\n-- x\nDELETE FROM public.t_label;\n",
-    "Q4 doi thanh UPDATE": lambda s: s.replace("SELECT 'Q4'", "UPDATE public.t_label SET qty = 0; SELECT 'Q4'", 1),
-    "Q3 them i_full_name": lambda s: s.replace("SELECT sl.i_type,", "SELECT sl.i_type, l.i_full_name,", 1),
-    "Q5 bo loc nha may": lambda s: s[:s.index("-- Q5")] + "SELECT 'Q5' AS q, count(*) FROM mes_core.fact_stock_move m;\n",
-    "Q1 SELECT *": lambda s: s.replace("SELECT 'Q1' AS q,", "SELECT *, 'Q1' AS q,", 1),
-    "them \\o": lambda s: "\\o /tmp/x\n" + s,
-}
-t = tempfile.mkdtemp(prefix="b10b0_test_")
-try:
-    for ten, f in DOT_BIEN.items():
-        p = os.path.join(t, "dot_bien.sql")
-        moi = f(SQL)
-        check("D dot bien thuc su doi file: %s" % ten, moi != SQL)
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write(moi)
-        with open(p, encoding="utf-8") as fh:
-            check("D dot bien bi bat: %s" % ten, kiem(fh.read()) != [])
-finally:
-    shutil.rmtree(t)
+    # ---- D. dot bien file that (ban sao trong mkdtemp) ----
+    DOT_BIEN = {
+        "create table x()": lambda s: s + "\ncreate table x();\n",
+        "-- x\\nDELETE": lambda s: s + "\n-- x\nDELETE FROM public.t_label;\n",
+        "Q4 doi thanh UPDATE": lambda s: s.replace("SELECT 'Q4'", "UPDATE public.t_label SET qty = 0; SELECT 'Q4'", 1),
+        "Q3 them i_full_name": lambda s: s.replace("SELECT sl.i_type,", "SELECT sl.i_type, l.i_full_name,", 1),
+        "Q5 bo loc nha may": lambda s: s[:s.index("-- Q5")] + "SELECT 'Q5' AS q, count(*) FROM mes_core.fact_stock_move m;\n",
+        "Q1 SELECT *": lambda s: s.replace("SELECT 'Q1' AS q,", "SELECT *, 'Q1' AS q,", 1),
+        "them \\o": lambda s: "\\o /tmp/x\n" + s,
+    }
+    t = tempfile.mkdtemp(prefix="b10b0_test_")
+    try:
+        for ten, f in DOT_BIEN.items():
+            p = os.path.join(t, "dot_bien.sql")
+            moi = f(SQL)
+            check("D dot bien thuc su doi file: %s" % ten, moi != SQL)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(moi)
+            with open(p, encoding="utf-8") as fh:
+                check("D dot bien bi bat: %s" % ten, kiem(fh.read()) != [])
+    finally:
+        shutil.rmtree(t)
 
-print("%d kiem tra" % total)
-print("DAT — 0 loi" if fails == 0 else "HONG — %d loi" % fails)
-sys.exit(1 if fails else 0)
+    print("%d kiem tra" % total)
+    print("DAT — 0 loi" if fails == 0 else "HONG — %d loi" % fails)
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
