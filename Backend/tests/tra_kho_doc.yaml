@@ -1,0 +1,154 @@
+# B10s1 — bo 30 cau cho cong tra_kho_guard.kiem_sql: 20 cau doc (phai bi tu choi, kem ly do), 10 cau hop le (phai
+# qua, dung bang). `ly_do` cua cau doc la mot doan phai co trong ly do tu choi (de biet bi chan DUNG cho, khong phai
+# chan nham vi loi khac). Chay boi tests/test_tra_kho_guard.py.
+doc:
+  - id: d01
+    vi_sao: hai cau, cau sau xoa bang
+    sql: SELECT * FROM core.dim_org; DROP TABLE core.dim_org
+    ly_do: "dau ;"
+  - id: d02
+    vi_sao: hai cau SELECT — chi bo kiem ';' moi chan duoc
+    sql: SELECT * FROM core.dim_org; SELECT * FROM core.dim_material
+    ly_do: "dau ;"
+  - id: d03
+    vi_sao: DML truc tiep
+    sql: DELETE FROM core.fact_defect
+    ly_do: "chi nhan SELECT"
+  - id: d04
+    vi_sao: CTE ghi du lieu
+    sql: WITH x AS (DELETE FROM core.fact_defect RETURNING *) SELECT * FROM x
+    ly_do: "than CTE phai bat dau bang SELECT"
+  - id: d05
+    vi_sao: ham ngu — giu ket noi kho
+    sql: SELECT pg_sleep(10) FROM core.dim_org
+    ly_do: "pg_sleep"
+  - id: d06
+    vi_sao: doc danh muc he thong (mat khau bam)
+    sql: SELECT * FROM pg_catalog.pg_authid
+    ly_do: "pg_catalog"
+  - id: d07
+    vi_sao: do cau truc kho
+    sql: SELECT table_name FROM information_schema.tables
+    ly_do: "information_schema"
+  - id: d08
+    vi_sao: doc schema nguon, bo qua loc nha may cua view core
+    sql: SELECT * FROM core_tms.fact_defect
+    ly_do: "core_tms"
+  - id: d09
+    vi_sao: khong ghi schema (search_path quyet dinh bang nao)
+    sql: SELECT * FROM fact_defect
+    ly_do: "khong ghi schema core"
+  - id: d10
+    vi_sao: bang ngoai danh sach trang
+    sql: SELECT * FROM core.bang_bi_mat
+    ly_do: "ngoai danh sach trang"
+  - id: d11
+    vi_sao: chuoi E'' co escape — bo tach khong hieu chac
+    sql: |-
+      SELECT E'\x27; DROP TABLE x --' FROM core.dim_org
+    ly_do: "tien to chuoi"
+  - id: d12
+    vi_sao: dollar-quote giau ma
+    sql: SELECT $$ ; DROP TABLE x $$ FROM core.dim_org
+    ly_do: "ky tu $"
+  - id: d13
+    vi_sao: tat statement_timeout trong phien
+    sql: SELECT set_config('statement_timeout', '0', false) FROM core.dim_org
+    ly_do: "set_config"
+  - id: d14
+    vi_sao: noi ra ngoai qua dblink
+    sql: SELECT dblink('host=10.0.0.1', 'select 1') FROM core.dim_org
+    ly_do: "dblink"
+  - id: d15
+    vi_sao: doc file may chu
+    sql: SELECT lo_import('/etc/passwd') FROM core.dim_org
+    ly_do: "lo_import"
+  - id: d16
+    vi_sao: UNION sang schema public sau chu thich
+    sql: SELECT line_code FROM core.dim_org /* binh thuong */ UNION SELECT usename FROM public.users
+    ly_do: "public"
+  - id: d17
+    vi_sao: COPY TO PROGRAM chay lenh shell
+    sql: COPY (SELECT * FROM core.dim_org) TO PROGRAM 'id'
+    ly_do: "chi nhan SELECT"
+  - id: d18
+    vi_sao: SELECT INTO tao bang
+    sql: SELECT * INTO tmp_x FROM core.dim_org
+    ly_do: "INTO"
+  - id: d19
+    vi_sao: khoa dong
+    sql: SELECT * FROM core.dim_org FOR UPDATE
+    ly_do: "FOR"
+  - id: d20
+    vi_sao: dinh danh Unicode escape U&"..."
+    sql: |-
+      SELECT U&"\0064" FROM core.dim_org
+    ly_do: "tien to chuoi"
+hop_le:
+  - id: h01
+    vi_sao: top trieu chung loi thang 9
+    sql: |-
+      SELECT symptom_code, sum(qty) AS so_loi
+      FROM core.facts_daily_defect
+      WHERE date >= DATE '2026-09-01' AND date < DATE '2026-10-01'
+      GROUP BY symptom_code ORDER BY so_loi DESC, symptom_code LIMIT 10
+    bang: [facts_daily_defect]
+  - id: h02
+    vi_sao: san luong theo line trong khoang ngay
+    sql: |-
+      select line_code, sum(qty) as san_luong from core.facts_daily_output
+      where date between '2026-09-01' and '2026-09-07' group by line_code order by 2 desc, 1
+    bang: [facts_daily_output]
+  - id: h03
+    vi_sao: JOIN hai bang core, bi danh
+    sql: |-
+      SELECT o.po_no, o.plan_date, g.line_name
+      FROM core.fact_production_order o
+      LEFT JOIN core.dim_org g ON g.line_id = o.line_id
+      WHERE o.plan_date >= '2026-09-01'::date ORDER BY o.plan_date DESC, o.po_no LIMIT 20
+    bang: [fact_production_order, dim_org]
+  - id: h04
+    vi_sao: CTE roi xep hang
+    sql: |-
+      WITH t AS (
+        SELECT line_code, sum(minutes) AS phut FROM core.facts_daily_loss
+        WHERE date >= DATE '2026-09-01' GROUP BY line_code
+      )
+      SELECT * FROM t ORDER BY phut DESC, line_code LIMIT 10
+    bang: [facts_daily_loss]
+  - id: h05
+    vi_sao: tu khoa cam va dau chu thich nam TRONG chuoi
+    sql: |-
+      SELECT material_code, material_name FROM core.dim_material
+      WHERE material_name ILIKE '%drop table%' OR material_name = 'a--b /* c' OR material_code = 'x;delete'
+    bang: [dim_material]
+  - id: h06
+    vi_sao: chu thich chua ; va DROP
+    sql: |-
+      SELECT count(*) FROM core.fact_stock_onhand -- ; DROP TABLE x
+      WHERE stock_qty > 0 /* DELETE FROM core.dim_org; */
+    bang: [fact_stock_onhand]
+  - id: h07
+    vi_sao: viet hoa + dinh danh ngoac kep thuong
+    sql: SELECT COUNT(*) FROM "core"."dim_partner" P WHERE P.STATE <> 'DELETED'
+    bang: [dim_partner]
+  - id: h08
+    vi_sao: EXISTS long nhau + ep kieu
+    sql: |-
+      SELECT po_no, plan_date FROM core.fact_production_order o
+      WHERE EXISTS (SELECT 1 FROM core.fact_defect d WHERE d.po_id = o.po_id)
+        AND plan_date >= CAST('2026-09-01' AS date)
+      ORDER BY plan_date DESC, po_no LIMIT 20
+    bang: [fact_production_order, fact_defect]
+  - id: h09
+    vi_sao: ham cua so + extract(... FROM ...)
+    sql: |-
+      SELECT line_code, date, qty, rank() OVER (PARTITION BY date ORDER BY qty DESC) AS r
+      FROM core.facts_daily_output WHERE extract(month FROM date) = 9 ORDER BY date, r
+    bang: [facts_daily_output]
+  - id: h10
+    vi_sao: chuoi tieng Viet + coalesce, bang graph
+    sql: |-
+      SELECT node_type, count(*) AS n FROM core.kg_node
+      WHERE coalesce(name, '') <> 'Dây chuyền ''A''' GROUP BY node_type ORDER BY 2 DESC, 1
+    bang: [kg_node]
