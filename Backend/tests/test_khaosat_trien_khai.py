@@ -81,7 +81,8 @@ check("build context goc repo + Khaosat/Dockerfile (%s)" % ks.get("build"),
       ks.get("build") == {"context": ".", "dockerfile": "Khaosat/Dockerfile"})
 check("image sun-khaosat", ks.get("image") == "dthausdockerhub/aichatbox:sun-khaosat")
 check("container_name sun_khaosat", ks.get("container_name") == "sun_khaosat")
-check("cong 18082:18082 (%s)" % ks.get("ports"), ks.get("ports") == ["18082:18082"])
+# B50c (chu SP 08/10): dong cong 18082 ra ngoai — chi nginx-reverse-proxy (172.18.0.1) vao
+check("cong 172.18.0.1:18082:18082 (%s)" % ks.get("ports"), ks.get("ports") == ["172.18.0.1:18082:18082"])
 check("env_file ./Backend/.env.khaosat required: false (thieu file khong lam hong lenh compose khac) (%s)"
       % ks.get("env_file"), ks.get("env_file") == [{"path": "./Backend/.env.khaosat", "required": False}])
 check("restart unless-stopped", ks.get("restart") == "unless-stopped")

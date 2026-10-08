@@ -263,6 +263,13 @@ try:
                 os_, ns_ = dict(os_), dict(ns_)
                 os_.pop("ports", None)
                 ns_.pop("ports", None)
+            if s == "khaosat" and os_ and ns_:
+                # B50c (chu SP 08/10): dong cong 18082 ra ngoai — chi dung ports 172.18.0.1:18082:18082
+                check("compose: khaosat ports chi 172.18.0.1:18082:18082 (%s)" % ns_.get("ports"),
+                      ns_.get("ports") == ["172.18.0.1:18082:18082"])
+                os_, ns_ = dict(os_), dict(ns_)
+                os_.pop("ports", None)
+                ns_.pop("ports", None)
             check("compose: service %s khong doi" % s, os_ == ns_)
         ob, nb = dict(old["services"]["backend"]), dict(new["services"]["backend"])
         for k in ("volumes", "environment"):
