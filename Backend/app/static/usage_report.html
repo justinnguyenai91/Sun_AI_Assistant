@@ -82,6 +82,18 @@
 
   <div id="jobBanner" class="jobban hide"></div>
 
+  <!-- B56d: RA SOAT SANG — moi chu trong khoi nay dat bang textContent (dung el()), khong innerHTML -->
+  <div class="panel" id="raSoat">
+    <div class="row">
+      <strong>Rà soát sáng</strong>
+      <span class="filters">
+        <label>Ngày (trống = mới nhất) <input id="rsNgay" type="date"></label>
+        <button id="rsLoad">Xem rà soát</button>
+      </span>
+    </div>
+    <div id="rsBody" class="muted">Nhập admin key để xem.</div>
+  </div>
+
   <div class="panel filters">
     <label>Từ ngày <input id="from" type="date"></label>
     <label>Đến ngày <input id="to" type="date"></label>
@@ -238,7 +250,7 @@
   $("saveKey").onclick = () => {
     key = $("key").value.trim();
     try { localStorage.setItem("sunAdminKey", key); } catch (e) {}
-    loadJob(); loadUsers(); loadAll();
+    loadJob(); loadUsers(); loadAll(); loadRaSoat();
   };
 
   // ------------------------------------------------------------ B05h: bang canh bao job dem
@@ -254,6 +266,68 @@
                       + (d.dong || "");
     } catch (e) { b.classList.add("hide"); /* key sai da bao o loadAll */ }
   }
+
+  // ------------------------------------------------------------ B56d: ra soat sang
+  // Cau hoi nguoi dung (da che) / ly do / canh bao la chuoi tuy y: chi textContent qua el(), KHONG innerHTML
+  function el(tag, text, cls) {
+    const x = document.createElement(tag);
+    if (text != null) x.textContent = String(text);
+    if (cls) x.className = cls;
+    return x;
+  }
+  const so = (v) => (v == null ? "—" : fmt(v));
+  // Bam doi ngay nhanh: phan hoi ve sau cua lan bam cu khong duoc de len ngay moi
+  let rsLan = 0;
+  async function loadRaSoat() {
+    const body = $("rsBody");
+    const lan = ++rsLan;
+    if (!key) { body.replaceChildren(el("span", "Nhập admin key để xem.", "muted")); return; }
+    body.replaceChildren(el("span", "Đang tải…", "muted"));
+    try {
+      const p = new URLSearchParams();
+      if ($("rsNgay").value) p.set("ngay", $("rsNgay").value);
+      const d = await (await api("/admin/api/ra-soat?" + p)).json();
+      if (lan !== rsLan) return;
+      if (!d.co) {
+        body.replaceChildren(el("span", (d.ngay ? "Ngày " + d.ngay + ": " : "") + (d.ly_do || "chưa có báo cáo"), "muted"));
+        return;
+      }
+      const out = [];
+      out.push(el("div", `Ngày ${d.ngay} · ${d.ket_qua || "—"}${d.ly_do ? " — " + d.ly_do : ""} · ${so(d.tong_cau)} câu`
+        + ` (đã loại ${so(d.loai_eval)} câu eval) · ${so(d.so_cau_dinh)} câu dính nhóm`
+        + (d.che_do === "khong_llm" ? " · không chẩn đoán LLM" : "")));
+      (d.canh_bao || []).forEach((c) => out.push(el("div", "CẢNH BÁO: " + c, "warn")));
+      const ph = d.phieu;
+      const cards = el("div", null, "cards");
+      const card = (k, v) => { const c = el("div", null, "card"); c.append(el("div", k, "k"), el("div", v, "v")); return c; };
+      cards.append(
+        card("👍 / 👎", ph ? `${fmt(ph.up)} / ${fmt(ph.down)}` : "—"),
+        card("Tỉ lệ 👎", ph && ph.ti_le_down != null ? ph.ti_le_down + "%" : "—"),
+        card("Việc sinh (TỰ LÀM)", fmt((d.viec || []).length)),
+        card("Câu chờ chủ SP", fmt((d.hoi || []).length)),
+        card("Câu CẤM", so(d.so_cau_cam)));
+      out.push(cards);
+      const t = el("table");
+      const hr = el("tr"); hr.append(el("th", "Nhóm"), el("th", "Số câu", "num")); t.append(hr);
+      (d.dem || []).forEach((g) => { const r = el("tr"); r.append(el("td", g.nhan), el("td", so(g.so_cau), "num")); t.append(r); });
+      const w1 = el("div", null, "tablewrap"); w1.append(t); out.push(w1);
+      if ((d.top_nguyen_nhan || []).length) {
+        out.push(el("div", "Nguyên nhân hay gặp: " + d.top_nguyen_nhan.map((x) => `${x.ma} (${fmt(x.so_cau)})`).join(", ")));
+      }
+      const ds = (tieuDe, items, dong) => {
+        out.push(el("strong", tieuDe));
+        if (!items.length) { out.push(el("div", "Không có.", "muted")); return; }
+        const ul = el("ul");
+        items.forEach((x) => ul.append(el("li", dong(x))));
+        out.push(ul);
+      };
+      ds("Việc sinh", d.viec || [], (v) => `${v.tieu_de || "—"} · ${v.nguyen_nhan || "—"} · ${so(v.so_cau)} câu · ví dụ: "${v.cau_mau || "—"}"`);
+      ds("Câu chờ chủ SP duyệt", d.hoi || [], (h) => `${h.nguyen_nhan || "—"} · ${so(h.so_cau)} câu · ví dụ: "${h.cau_mau || "—"}"`
+        + (h.lua_chon ? ` · Lựa chọn: ${h.lua_chon}` : "") + (h.de_xuat ? ` · Đề xuất: ${h.de_xuat}` : ""));
+      body.replaceChildren(...out);
+    } catch (e) { if (lan === rsLan) body.replaceChildren(el("span", "Không tải được rà soát: " + e.message, "err")); }
+  }
+  $("rsLoad").onclick = loadRaSoat;
 
   // ------------------------------------------------------------ tabs
   document.querySelectorAll(".tab").forEach((b) => b.onclick = () => {
@@ -494,7 +568,7 @@
 
   $("load").onclick = () => { loadAll(); if (!$("tab-logs").classList.contains("hide")) loadLogs(0); };
   addEventListener("resize", () => { if (lastDay) renderChart(lastDay); });
-  if (key) { loadJob(); loadUsers(); loadAll(); } else setStatus("Nhập admin key để xem báo cáo.", true);
+  if (key) { loadJob(); loadUsers(); loadAll(); loadRaSoat(); } else setStatus("Nhập admin key để xem báo cáo.", true);
 })();
 </script>
 </body>

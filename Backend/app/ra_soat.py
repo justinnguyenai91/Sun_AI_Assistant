@@ -639,7 +639,10 @@ def _md(rep: dict) -> str:
                                                  "LLM %d/%d lượt" % (rep["llm"]["so_luot"], rep["llm"]["toi_da"])),
          # Khong in chinh userId eval: dau ra khong duoc co chuoi email nao (ke ca tai khoan thu)
          "", "Đã loại %d câu eval (userId cố định của tests/eval/run_eval.py) trước khi xét luật."
-         % (rep.get("loai_eval") or 0), ""]
+         % (rep.get("loai_eval") or 0),
+         # DB hong truoc khi dem -> phieu None: "—" chu khong "0", 0 la so that
+         "Phiếu: 👍 %s · 👎 %s" % ((rep["phieu"]["up"], rep["phieu"]["down"]) if rep.get("phieu") else ("—", "—")),
+         ""]
     L += ["CẢNH BÁO: %s" % c for c in rep.get("canh_bao") or []]
     L += ["", "| Nhóm | Số câu |", "|---|---:|"] if rep.get("canh_bao") else ["| Nhóm | Số câu |", "|---|---:|"]
     for g in NHOM:
@@ -789,6 +792,16 @@ def tach_eval(rows: list, tu: dt.datetime, den: dt.datetime) -> tuple:
     return giu, loai
 
 
+def dem_phieu(rows: list, tu: dt.datetime, den: dt.datetime) -> dict:
+    """{up, down} cua cau trong [tu, den). Goi SAU tach_eval: eval khong duoc keo ti le 👍/👎 cua nguoi dung that;
+    chi cau trong cua so — cau doc them toi het_han thuoc lan chay sau, dem o day thi bi tinh hai lan."""
+    ph = {"up": 0, "down": 0}
+    for r in rows:
+        if tu <= r["created_at"] < den and isinstance(r.get("vote"), str) and r["vote"] in ph:
+            ph[r["vote"]] += 1
+    return ph
+
+
 def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA, khong_llm: bool = False,
         env_docker: str = DEFAULT_ENV, db_port: int = DEFAULT_DB_PORT, dsn=None, llm=None, now=None,
         out=print) -> int:
@@ -821,7 +834,7 @@ def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA,
         rep = {"ngay": ngay, "tu": _luc(tu), "den": _luc(den), "luc_chay": _luc(now),
                "che_do": "khong_llm" if khong_llm else "llm", "ket_qua": DAT, "ly_do": None,
                "commit": job_dem.commit_of(job_dem.BACKEND), "tong_cau": 0, "loai_eval": 0,
-               "dem": {g: 0 for g in NHOM}, "canh_bao": [], "so_cau_dinh": 0,
+               "dem": {g: 0 for g in NHOM}, "phieu": None, "canh_bao": [], "so_cau_dinh": 0,
                "llm": {"toi_da": 0 if khong_llm else toi_da, "so_luot": 0, "loi_groq": 0, "khong_ro": 0,
                        "dung_som": None}, "cau": []}
         try:
@@ -833,6 +846,7 @@ def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA,
                 out("HONG — doc DB: %s" % _loi_an(e, dsn))
                 return EXIT_HONG
             rows, rep["loai_eval"] = tach_eval(rows, tu, den)
+            rep["phieu"] = dem_phieu(rows, tu, den)
             flagged, dem, tong = phan_loai(rows, tu, den, het_han)
             recs = an_danh(xep_uu_tien(flagged), rows)
             del rows  # tu day khong con user_id / session_id trong bo nho cua bao cao

@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
+import re
 import stat
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -679,6 +681,189 @@ def job_status(authorization: Optional[str] = Header(None), x_admin_key: Optiona
     # Che TRUOC khi cat: cat truoc co the de lai nua token khong con khop de che
     dong = chup_api.mask(lines[-1] if lines else "", _job_secrets(chup_api))[:_JOB_DONG_MAX]
     return {"ma": ma, "muc": _JOB_MUC.get(ma, "vang"), "dong": dong}
+
+
+# ------------------------------------------------------------ B56d: ra soat sang
+# Job ra_soat ghi <JOB_DEM_DIR>/ra_soat/<ngay VN>.json (mount /job_dem :ro gom ca thu muc con). Ten file fullmatch
+# ngay: ?ngay khong bao gio thanh duong dan tuy y (../x, ten la).
+# [0-9] chu khong \d: \d khop chu so Unicode (２０２６) — ten file / tham so la khong duoc lot qua
+_RS_TEN_RX = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\.json")
+_RS_NGAY_RX = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# Bao cao that ~ vai tram KB (rep["cau"] <= vai tram cau, tra_loi cat 800). Tran de file la / bi ghi de khong lam
+# backend doc het RAM
+_RS_MAX_BYTES = 8 * 1024 * 1024
+_RS_DS_MAX = 10  # viec / hoi / canh bao: = DE_XUAT_TOI_DA cua job, chu SP doc tren dien thoai
+_RS_TOP = 5
+
+
+def _rs_so(x) -> Optional[int]:
+    # bool la int trong Python: true khong duoc thanh "1 câu"
+    return x if isinstance(x, int) and not isinstance(x, bool) and x >= 0 else None
+
+
+def _rs_ngay_hop_le(s: str) -> bool:
+    if not _RS_NGAY_RX.fullmatch(s):
+        return False
+    try:
+        date.fromisoformat(s)
+    except ValueError:
+        return False
+    return True
+
+
+def _rs_file_moi_nhat(thu_muc: str) -> Optional[str]:
+    """Ten file ngay lon nhat la file thuong (khong theo symlink). Ten fullmatch ma ngay sai (2026-13-40) bo qua."""
+    ten = []
+    with os.scandir(thu_muc) as it:
+        for e in it:
+            if (_RS_TEN_RX.fullmatch(e.name) and _rs_ngay_hop_le(e.name[:-5])
+                    and e.is_file(follow_symlinks=False)):
+                ten.append(e.name)
+    return max(ten) if ten else None
+
+
+class _RsLoi(Exception):
+    """Ly do tu viet (khong chua duong dan / noi dung file) — chi loi nay duoc hien nguyen van."""
+
+
+def _rs_doc(path: str) -> Any:
+    """JSON tu file thuong <= _RS_MAX_BYTES. O_NOFOLLOW + O_NONBLOCK + fstat sau khi mo: file bi doi thanh symlink /
+    FIFO giua luc kiem va luc mo van khong treo luong, khong doc ra ngoai thu muc. Loi -> _RsLoi(ly do)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        raise _RsLoi("chưa có báo cáo rà soát cho ngày này")
+    if not stat.S_ISREG(st.st_mode):
+        raise _RsLoi("báo cáo không phải file thường")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise _RsLoi("báo cáo không phải file thường")
+        if st.st_size > _RS_MAX_BYTES:
+            raise _RsLoi("báo cáo quá lớn")
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            raw = f.read(_RS_MAX_BYTES + 1)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    if len(raw) > _RS_MAX_BYTES:
+        raise _RsLoi("báo cáo quá lớn")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise _RsLoi("báo cáo hỏng (không đọc được JSON)")
+
+
+def _rs_tom_tat(rep: dict, ngay: str, rs) -> Dict[str, Any]:
+    """DANH SACH TRANG: chi truong ke duoi ra khoi backend. Moi chuoi qua rs._che_cat (gop khoang trang + che email /
+    sdt / khoa + cat) — json do job ghi nhung file la / ban cu / sua tay khong duoc lam lo du lieu ca nhan.
+    rep["cau"] (phien, request_id, tra_loi) KHONG bao gio tra nguyen."""
+    def c(s, n):
+        if not isinstance(s, str) or not s.strip():
+            return None
+        # Surrogate le ("\ud800" trong JSON) qua json.loads duoc nhung lam JSONResponse encode utf-8 vo -> 500
+        return rs._che_cat(s.encode("utf-8", "replace").decode("utf-8"), n)
+
+    def d(x):
+        return x if isinstance(x, dict) else {}
+
+    def ds(x):
+        return x if isinstance(x, list) else []
+
+    ma_hop_le = set(rs.MA_NGUYEN_NHAN) | {rs.KHONG_RO}
+
+    def ma(x):
+        # Ma nguyen nhan la (ban cu / sua tay) khong phai chuoi tuy y hien len trang
+        return x if isinstance(x, str) and x in ma_hop_le else None
+
+    dem = d(rep.get("dem"))
+    ph = rep.get("phieu")
+    phieu = None
+    if isinstance(ph, dict) and _rs_so(ph.get("up")) is not None and _rs_so(ph.get("down")) is not None:
+        up, down = ph["up"], ph["down"]
+        phieu = {"up": up, "down": down,
+                 "ti_le_down": round(100.0 * down / (up + down), 1) if up + down else None}
+    top: Dict[str, int] = {}
+    for x in ds(rep.get("cau")):
+        m = ma(d(d(x).get("chan_doan")).get("nguyen_nhan"))
+        if m:
+            top[m] = top.get(m, 0) + 1
+    dx = d(rep.get("de_xuat"))
+
+    def muc(x):
+        x = d(x)
+        cau = c(x.get("cau_hoi"), 300)
+        return {"nguyen_nhan": ma(x.get("nguyen_nhan")), "so_cau": _rs_so(x.get("so_cau")), "cau_mau": cau}
+
+    viec = []
+    for x in ds(dx.get("viec"))[:_RS_DS_MAX]:
+        v = muc(x)
+        v["tieu_de"] = c(d(x).get("tieu_de"), 120)
+        viec.append(v)
+    hoi = []
+    for x in ds(dx.get("hoi"))[:_RS_DS_MAX]:
+        h = muc(x)
+        h["lua_chon"] = c(d(x).get("lua_chon"), 300)
+        h["de_xuat"] = c(d(x).get("de_xuat"), 200)
+        hoi.append(h)
+    cam = 0
+    for x in d(dx.get("cam")).values():
+        cam += _rs_so(d(x).get("so_cau")) or 0
+    pv = d(rep.get("pham_vi"))
+    return {
+        "co": True,
+        "ngay": ngay,
+        "ket_qua": c(rep.get("ket_qua"), 40),
+        "ly_do": c(rep.get("ly_do"), 300),
+        "che_do": rep.get("che_do") if rep.get("che_do") in ("llm", "khong_llm") else None,
+        "tu": c(rep.get("tu"), 40),
+        "den": c(rep.get("den"), 40),
+        "tong_cau": _rs_so(rep.get("tong_cau")),
+        "loai_eval": _rs_so(rep.get("loai_eval")),
+        "so_cau_dinh": _rs_so(rep.get("so_cau_dinh")),
+        "dem": [{"nhom": g, "nhan": rs.NHAN[g], "so_cau": _rs_so(dem.get(g))} for g in rs.NHOM],
+        "phieu": phieu,
+        "top_nguyen_nhan": [{"ma": k, "so_cau": v}
+                            for k, v in sorted(top.items(), key=lambda kv: (-kv[1], kv[0]))[:_RS_TOP]],
+        "pham_vi": {k: _rs_so(pv.get(k)) for k in ("tu_lam", "hoi", "cam", rs.CHUA_PHAN_LOAI)} if pv else None,
+        "viec": viec,
+        "hoi": hoi,
+        "so_cau_cam": cam if dx else None,
+        "canh_bao": [x for x in (c(s, 300) for s in ds(rep.get("canh_bao"))[:_RS_DS_MAX]) if x],
+    }
+
+
+# def (khong async) nhu job_status: doc file dong bo tren mount, khong treo event loop
+@router.get("/admin/api/ra-soat")
+def ra_soat_sang(ngay: Optional[str] = Query(None), authorization: Optional[str] = Header(None),
+                 x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    ngay = (ngay or "").strip()
+    if ngay and not _rs_ngay_hop_le(ngay):
+        raise HTTPException(422, "ngay phai co dang YYYY-MM-DD")
+    # Import trong ham: ra_soat keo theo job_dem — loi o do khong lam hong ca router admin luc khoi dong
+    from app import ra_soat as rs
+
+    thu_muc = os.path.join(os.path.abspath(os.getenv("JOB_DEM_DIR") or "/job_dem"), "ra_soat")
+    try:
+        if not ngay:
+            try:
+                ten = _rs_file_moi_nhat(thu_muc)
+            except (FileNotFoundError, NotADirectoryError):
+                ten = None
+            if not ten:
+                return {"co": False, "ly_do": "chưa có báo cáo rà soát (job rà soát chưa chạy trên máy này)"}
+            ngay = ten[:-5]
+        rep = _rs_doc(os.path.join(thu_muc, ngay + ".json"))
+        if not isinstance(rep, dict):
+            return {"co": False, "ngay": ngay, "ly_do": "báo cáo hỏng (không phải đối tượng JSON)"}
+        return _rs_tom_tat(rep, ngay, rs)
+    except _RsLoi as e:
+        return {"co": False, "ngay": ngay or None, "ly_do": str(e)}
+    except Exception as e:  # noqa: BLE001 — quyen doc / thu muc la file / mount hong: bang bao, khong 500
+        return {"co": False, "ngay": ngay or None, "ly_do": "không đọc được báo cáo rà soát — %s" % type(e).__name__}
 
 
 @router.get("/admin/usage", response_class=HTMLResponse)

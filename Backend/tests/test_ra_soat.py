@@ -386,6 +386,9 @@ try:
               rc == 0 and rep["loai_eval"] == 3 and rep["tong_cau"] == 1 and rep["dem"]["loi"] == 1
               and rep["dem"]["down"] == 0 and rep["dem"]["clarify_bo"] == 0 and rep["dem"]["hoi_lai_cung_y"] == 0)
         check("eval: md ghi so cau da loai, khong in email eval", "Đã loại 3 câu eval" in md and "eval@" not in md)
+        # B56d: 👎 cua cau eval khong vao phieu (dem SAU tach_eval)
+        check("eval: phieu khong tinh vote eval (%s)" % rep.get("phieu"), rep.get("phieu") == {"up": 0, "down": 0}
+              and "Phiếu: 👍 0 · 👎 0" in md)
         check("tach_eval: cau eval ngoai cua so khong dem",
               rs.tach_eval([row(NOW, user=ev)], NOW - dt.timedelta(hours=2), NOW - M)[1] == 0)
 
