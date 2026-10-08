@@ -115,8 +115,8 @@ def docker_part():
             # B03o: core_93 (khieu nai); B03v: core_55 (gio lam line); B31b: core_35 (UPDATE PO vua dung o core_20)
             # B08: core_98_facts_daily (bang gop theo ngay, doc fact vua dung); B06: core_98_kg (graph danh muc,
             # doc PO / nhap xuat) — ca hai khong co o ban B03a, regex '98' bo ca hai; B09c2a: core_75 (ton theo ky, doc
-            # fact_stock_month cua core_70)
-            if not re.match(r"core_(20|30|35|40|50|55|60|65|70|75|80|90|93|95|97|98)_", os.path.basename(f)):
+            # fact_stock_month cua core_70); B10b-0c: core_96 (xac nhan lap rap)
+            if not re.match(r"core_(20|30|35|40|50|55|60|65|70|75|80|90|93|95|96|97|98)_", os.path.basename(f)):
                 shutil.copy(f, old_sql)
         bc.build_db(db, "FAC01", sql_dir=old_sql)
         e = errs()

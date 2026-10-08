@@ -609,6 +609,13 @@ UNIT = [
     # <1 s, dung lai bo kiem cua B10b-0 + luat PO (id, nha may), nhan SP song, fact loc nha may / GI production
     ("SQL đo cạnh nhãn SP → PO → lô qua GI production chỉ đọc — PO (id, nhà máy), nhãn sống, đột biến (B10b-0b)",
      ["tests/test_do_b10b0b_tinh.py"], ""),
+    # ~2-3 phut: container tam, hai DB raw fixture + sun_core; dung / --check / dot bien core_96
+    ("Xác nhận lắp ráp theo nhãn serial — state, scan mồ côi/của dòng xoá, DJVN rỗng, view core.* (B10b-0c)",
+     ["tests/test_build_core_serial_verif.py"], "docker"),
+    # <1 phut: tester bo sung — bang rong, so am, ranh gioi nam, nha may la, bang con lech nha may chinh no
+    ("Xác nhận lắp ráp theo nhãn serial — tester: bảng rỗng, số âm, ranh 31/12–01/01, nhà máy lạ, bảng con lệch "
+     "nhà máy (B10b-0c)",
+     ["tests/test_build_core_serial_verif_tester.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

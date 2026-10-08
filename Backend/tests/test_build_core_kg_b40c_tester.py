@@ -268,7 +268,8 @@ def docker_part():
             m_old = table_md5(q, cmp)
             bc.build_db(db, fac)
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay
-            cnew = {t: v for t, v in columns(q).items() if t != bc.STOCK_PERIOD_TABLE}
+            # B10b-0c them CO Y bang fact_serial_verification (xac nhan lap rap) — cung ngoai pham vi phep so nay
+            cnew = {t: v for t, v in columns(q).items() if t not in (bc.STOCK_PERIOD_TABLE, bc.SV_TABLE)}
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("T10 %s: chi them cot partner_id + part_id (B40c2) / line_id, o CUOI bang, khong bang moi / mat bang %s"
