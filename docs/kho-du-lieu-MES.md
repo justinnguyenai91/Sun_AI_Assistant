@@ -357,6 +357,20 @@ Mọi `fact_*` đều có `factory` → lọc quyền theo nhà máy (ROADMAP 7.
   - Chỉ routing key production (kho là bản sao production). Kho có từ 1 dòng product của nhà máy → ghi chú **tự tắt**, không sửa mã (bản sao trễ ≤ 1 ngày + cache 1 giờ). Kho tắt / lỗi → không ghi chú, câu trả lời giữ nguyên (log warning).
   - Không ghi chú khi: qty không đọc được / NaN / âm / > 0; template đếm dòng (`op: count`) hoặc `assume_one_if_missing` gặp dòng thiếu qty (câu trả lời khi đó không ra 0).
   - Ngoài phạm vi (ghi `docs/de-xuat-xu-ly-sau.md`): báo "dữ liệu lỗi thành phẩm chỉ có từ ngày X" khi nhà máy có một phần dữ liệu; OQ trong OEE của DJVN; `quality.po.defect.*`.
+- *(B09e1, 08/10/2026)* **6 đường đọc kho — mỗi đường ghi nguồn + khoảng ngày cố định, không qua LLM.** Ghi chú do adapter gọi `data_notes.mark_note` (có "từ dd/mm/yyyy đến dd/mm/yyyy" + "bản sao dd/mm", ngày bản sao rỗng / None → "không rõ ngày") và `data_notes.mark_origin(ORIGIN_KHO, snap)`; `app.py` (~2226, khối "G3.4 / G3.5") gắn `data_notes.warnings` lên đầu `chat_text` và chép `origins` / `snapshot_date` sang block `source` — LLM (`generate_analysis`) có viết ngày sai thì ghi chú cố định vẫn còn nguyên.
+
+  | Đường | Hàm | Khoảng ngày trong ghi chú | `mark_origin(KHO)` |
+  |---|---|---|---|
+  | Tồn chốt kỳ | `supply_service._stock_from_dw` | giờ mở/đóng kỳ INVENTORY ("từ 31/07/2026 16:03 đến 31/08/2026 16:05") | có (B54a1) |
+  | Nhập/xuất/tồn kỳ đóng | `supply_service._inout_from_dw` | giờ mở/đóng kỳ INVENTORY | có (B54a1) |
+  | Lỗi thành phẩm | `mes_api_adapter._defect_from_dw` | `[from, to]` ngày lịch | có (B54a1) |
+  | Lệnh SX | `mes_api_adapter._po_from_dw` | `[from, to]` ngày lịch | có (B54a1) |
+  | Dừng máy / dừng line | `oee_service._load_dw` | `[from, to]` ngày lịch | có (B54s) |
+  | OEE | `oee_service._load_dw_oee` | `[from, to]` ngày lịch | **thiếu → B09e1 thêm** (trước đó block `source` của câu OEE kho không nói "kho, bản sao ngày …") |
+
+  - **0 lượt MES khi cache token ấm** (cùng token × routing key trong 10 phút): cả 6 đường, TMS và DJVN, 1 tháng và nhiều tháng. Cache lạnh: đúng **1** lượt kiểm token, 0 lượt lấy dữ liệu; lượt kiểm gọi `mes_gateway.request(cacheable=False)` nên **không** đánh dấu `mes_api` → origin vẫn chỉ `kho` (không thành `kho+mes_api`). Routing MES test (`FAC01`) / không token / token rỗng → 0 đọc kho, không origin kho.
+  - Ghi lại, không sửa: kho trả 0 dòng thì adapter về API (không có ghi chú kho); `app.py` chỉ gắn ghi chú khi kết quả là list khác rỗng. `hoi_sau_service` đọc kho (nghi phạm) chưa `mark_origin` — để sau (đề xuất cho điều phối).
+  - **Số đo thật 08/10** (`sun_reader`, container tạm `sun_test_b09e1_do` trên mạng `sun_dw_default`, tháng đã đóng 2026-08, bản sao 07/10; mỗi hàm một kết nối mới, lần 1 → lần 2): FAC01 `stock_month` 34 → 31 ms (230 dòng), `stock_period` 50 → 43, `calendar_range_closed` 23 → 22, `defect_range` 36 → 35 (54), `po_range` 32 → 30 (70), `loss_range` máy 49 → 46 (97) / line 55 → 44 (61), `oee_range` 29 → 26 (62); DJVN1 `stock_month` 49 → 36 (2.478), `stock_period` 92 → 66 (1.342), `calendar_range_closed` 24 → 15, `defect_range` 42 → 25 (0 dòng — DJVN chưa khai báo lỗi thành phẩm, B57), `po_range` 54 → 43 (1.103), `loss_range` máy 64 → 56 (9) / line 66 → 57 (0), `oee_range` 30 → 28 (319). Một câu đường lịch (lịch + bảng) ≈ 50–120 ms, xa dưới mục tiêu 3 s khi cache ấm. Test: `Backend/tests/test_b09e_kho_nguon.py`.
 
 **Runbook trước khi deploy bản có đọc kho (B10a + B10b2)** — chạy trên 113, không in mật khẩu:
 1. `docker network inspect sun_dw_default --format '{{range .Containers}}{{.Name}} {{end}}'` phải thấy `sun_dw`. Không thấy (mạng thiếu hay `sun_dw` nằm mạng khác) → **dừng**: `sun_backend` khai `networks: [default, dw]` với mạng ngoài `sun_dw_default`, thiếu mạng thì backend không khởi động.

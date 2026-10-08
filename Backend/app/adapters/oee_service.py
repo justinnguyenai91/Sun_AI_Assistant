@@ -768,6 +768,8 @@ class OeeService:
         from app.planner.factory_registry import display_name
         fname = display_name(routing)
         snap = got.get("snapshot") or rng.get("snapshot") or ""
+        # B09e1: duong OEE kho thieu origin -> block source khong noi "kho, ban sao ngay ..." nhu 5 duong kho khac
+        data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         data_notes.mark_note(
             "%s: OEE từ %s đến %s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %s (%s, MES production). "
