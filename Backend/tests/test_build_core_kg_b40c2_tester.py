@@ -198,7 +198,8 @@ def docker_part():
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             bc.build_db(db, fac)
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL 0f0ffac / moi nay
-            cnew = {t: v for t, v in columns(q).items() if t != bc.STOCK_PERIOD_TABLE}
+            # B10b-0c them CO Y bang fact_serial_verification (xac nhan lap rap) — cung ngoai pham vi phep so nay
+            cnew = {t: v for t, v in columns(q).items() if t not in (bc.STOCK_PERIOD_TABLE, bc.SV_TABLE)}
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("R %s chi them fact_quality_claim.part_id o cuoi %s" % (fac, added),

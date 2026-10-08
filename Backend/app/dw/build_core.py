@@ -170,6 +170,16 @@ PM_FILTER = "p." + STATE_LIVE
 WF_TABLE = "fact_line_workforce"
 WF_SOURCE = ("t_md_daily_workforce_info", "w")
 WF_FILTER = "w." + STATE_LIVE
+# B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
+# 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
+# dong; khong phai vat tu nao cung scan nen dong khong scan la that. Bo ca 'DELETED' lan 'DELETE' (ke hoach B10b-0c).
+# coalesce: i_state NULL (DDL NOT NULL, nhung schema MES co the doi) KHONG phai da xoa -> giu, de FACT_NOT_NULL(state)
+# bao on ao thay vi `NULL NOT IN` loai am tham o CA lan dung LAN lan dem (hai ben cung loai thi so van khop).
+SV_TABLE = "fact_serial_verification"
+SV_FILTER = "coalesce(v.i_state, '') NOT IN ('DELETED', 'DELETE')"
+# Cot *_factory_code cua dong xac nhan: chi --check dem dong lech i_factory_code (khong vao core)
+SV_FC_COLS = ("e_pass_verification_factory_code", "material_factory_code", "serial_label_factory_code",
+              "serial_label_construction_factory_code", "workstation_i_factory_code")
 FACT_SOURCE = {
     "fact_production_order": ("t_md_production_order", "o"),
     "fact_production_scan": ("t_production_scan", "s"),
@@ -178,6 +188,7 @@ FACT_SOURCE = {
     "fact_inspection": ("t_inspection_gr_result", "i"),
     "fact_user_action": ("t_user_action_log", "u"),
     "fact_maintenance": ("t_pm_result", "p"),
+    SV_TABLE: ("t_serial_label_verification", "v"),
 }
 # fact_defect gop hai bang raw (hai cach dang ky loi) nen khong nam trong FACT_SOURCE: --check dem
 # rieng tung source_table. Gia tri = level bat buoc cua nguon do.
@@ -302,6 +313,10 @@ FACT_DATE = {
     "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
     # B27c: ngay lam cua nguoi truc (DJVN raw 20/09 bat dau 2026-06-01 -> moc chua cat dong nao, van phai co)
     WF_TABLE: "w.i_work_date::date",
+    # B10b-0c: ke hoach coi i_dte_log_i la UTC (nhu kiem nhap / dong xuat thieu ngay core_80) -> ngay VN = +7 gio.
+    # CHUA DO tren bang nay (B36 do t_production_scan thay i_dte_log_* la gio dia phuong) — xem docs muc fact_serial_
+    # verification; doi thi chi doi o day va cot date cua core_96 (test kiem khop).
+    SV_TABLE: "(v.i_dte_log_i + interval '7 hours')::date",
 }
 # Ten BIEN (khong phai gia tri) bo loc cu cua tung fact: fact_filter doc luc goi, nen ai doi/xoa
 # PO_FILTER... (test (i7) cua fact_hong) thi SQL lan --check deu thay ngay, khong giu ban chup luc import
@@ -315,6 +330,7 @@ _FACT_BASE = {
     "fact_user_action": "UA_FILTER",
     "fact_maintenance": "PM_FILTER",
     WF_TABLE: "WF_FILTER",
+    SV_TABLE: "SV_FILTER",
 }
 
 
@@ -909,7 +925,7 @@ ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TABLES
 # khong can FACT_SOURCE (phan dem raw bi loai da tinh o fact_work_calendar).
 # B08: bang gop theo ngay cua fact da cat (cot `date` = ngay cua dong nguon) -> cung phep kiem chung.
 GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP_TABLE, MOVE_TABLE, UA_TABLE, PM_TABLE,
-               WF_TABLE, LINE_MIN_TABLE, "facts_daily_output", "facts_daily_defect", "facts_daily_loss",
+               WF_TABLE, SV_TABLE, LINE_MIN_TABLE, "facts_daily_output", "facts_daily_defect", "facts_daily_loss",
                "facts_daily_move", FACTS_OEE_TABLE)
 # GO_LIVE_OWN: bang co luat rieng (bang -> luat), phep kiem chung "khong con dong truoc moc" KHONG ap
 GO_LIVE_OWN = {
@@ -973,6 +989,10 @@ FACT_NOT_NULL = {
     # nguoi truc: khoa noi voi san luong (line x ngay) va hai so dem. line_id NULL = dong raw khong gan line (raw 20/09:
     # 0 dong ca hai nguon) -> khong noi duoc vao dau, phai bao. line_code KHONG o day (line mo coi chi mat ma).
     WF_TABLE: ("line_id", "date", "headcount", "src_rows"),
+    # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
+    # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
+    # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
+    SV_TABLE: ("src_id", "state", "verification_type", "date"),
     # khieu nai: khoa va co. date KHONG o day: ngay sai dang ra NULL co chu y (--check dem), vat tu/doi tac cung khong
     # (raw 20/09 TMS pqc/iqc cu khong co NCC). Co NULL = dong bien mat khoi ca `WHERE co` lan `WHERE NOT co`.
     CLAIM_TABLE: ("source", "src_id", "claim_before_go_live"),
@@ -1118,6 +1138,17 @@ EXPECTED_TYPES = {
     "fact_line_workforce.date": frozenset({"date"}),
     "fact_line_workforce.headcount": frozenset({"bigint"}),
     "fact_line_workforce.src_rows": frozenset({"bigint"}),
+    # B10b-0c: khoa / cot noi bigint (noi nhan serial, lan xac nhan cha, vat tu); so luong raw double -> numeric; hai moc
+    # gio giu kieu timestamp (scan_time nguyen nhu MES, chua ro mui gio)
+    "fact_serial_verification.src_id": frozenset({"bigint"}),
+    "fact_serial_verification.parent_id": frozenset({"bigint"}),
+    "fact_serial_verification.serial_label_id": frozenset({"bigint"}),
+    "fact_serial_verification.material_id": frozenset({"bigint"}),
+    "fact_serial_verification.plan_qty": frozenset({"numeric"}),
+    "fact_serial_verification.actual_qty": frozenset({"numeric"}),
+    "fact_serial_verification.date": frozenset({"date"}),
+    "fact_serial_verification.logged_at": _TS,
+    "fact_serial_verification.scan_time": _TS,
     # khieu nai: ngay de loc/so moc, so luong raw double -> numeric, co la boolean (cau hoi loc theo co)
     "fact_quality_claim.src_id": frozenset({"bigint"}),
     "fact_quality_claim.date": frozenset({"date"}),
@@ -1332,6 +1363,8 @@ FORBIDDEN_BY_TABLE = {
     "fact_quality_claim": frozenset({"attached_file_pks", "attached_file_ok_pks", "attached_file_not_good_pks",
                                      "iqc_defect_ng_attached_file_pks", "iqc_defect_ok_attached_file_pks", "user_id",
                                      "user_factory_code", "i_usr_log_i", "i_usr_log_u", "is_send_email"}),
+    # B10b-0c: danh tinh nguoi ghi dong xac nhan
+    SV_TABLE: frozenset({"i_usr_log_i", "i_usr_log_u"}),
 }
 
 
@@ -1415,7 +1448,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
                        ("defect_filter", "fact_defect"), ("loss_filter", "fact_loss_time"),
                        ("cal_filter", "fact_work_calendar"), ("insp_filter", "fact_inspection"),
                        ("ua_filter", "fact_user_action"), ("pm_filter", "fact_maintenance"),
-                       ("wf_filter", WF_TABLE)):
+                       ("wf_filter", WF_TABLE), ("sv_filter", SV_TABLE)):
         fv += ["-v", "%s=%s" % (var, fact_filter(table, factory))]
     for kind in MOVE_SOURCE:
         fv += ["-v", "%s_filter=%s" % (kind.lower(), move_filter(kind, factory))]
@@ -2358,6 +2391,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_workforce(db, have, bad_type, stats, factory))
     if CLAIM_TABLE in have:
         errs.extend(_check_claim(db, bad_type, stats, factory))
+    if SV_TABLE in have:
+        errs.extend(_check_serial_verif(db, bad_type, stats, factory))
     errs.extend(_check_facts_daily(db, have, bad_type, stats, factory))
     if {"fact_production_scan", "fact_production_order"} <= have and not bad_type:
         # sum(qty) scan theo PO so voi actual_qty cua PO da hoan thanh, trong nam cua ngay scan moi nhat
@@ -4977,6 +5012,73 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> 
         stats.update(wf_rows=n_rows, wf_src_rows=(n_src, n_raw), wf_headcount=n_head, wf_key_diff=key_diff,
                      wf_line_code_null=no_code, wf_scan_cover=cover, wf_qty_cover=qty_cover,
                      wf_employee_null=(n_emp_null, n_raw))
+    return errs
+
+
+def _sv_scan_raw_sql(factory: str) -> str:
+    """Dem luot scan cua lan xac nhan tu raw, DOC LAP voi core_96 va SV_FILTER / FACT_DATE / fact_filter: dong xoa
+    viet bang IN tren CTE MATERIALIZED, moc go-live viet tay. Mot dong: (scan co noi dung cua lan xac nhan song, scan
+    mo coi — khong ra lan xac nhan nao, scan cua lan xac nhan da xoa, scan rong ca hai cot cua lan xac nhan song).
+    "Co noi dung" = serial_label_no hoac scan_time khac NULL: core chi thay duoc hai cot nay, dong scan rong ca hai thi
+    core khong phan biet duoc voi lan xac nhan khong scan -> dem rieng de log."""
+    d = go_live_date(factory)
+    since = (" AND (j.d IS NULL OR j.d >= DATE %s)" % lr._lit(d)) if d else ""
+    return (
+        "WITH v AS MATERIALIZED (SELECT serial_label_verification_id AS id, i_factory_code AS f, i_state AS st, "
+        "i_dte_log_i AS ts FROM public.t_serial_label_verification), "
+        "j AS (SELECT (s.serial_label_no IS NOT NULL OR s.scan_time IS NOT NULL) AS has_txt, v.id IS NULL AS orphan, "
+        "coalesce(v.st IN ('DELETED', 'DELETE'), false) AS dead, (v.ts + interval '7 hours')::date AS d "
+        "FROM public.t_serial_label_verification_scan s LEFT JOIN v ON v.id = s.serial_label_verification_id "
+        "AND v.f = s.i_factory_code) "
+        "SELECT count(*) FILTER (WHERE NOT j.orphan AND NOT j.dead AND j.has_txt{since}) || '|' || "
+        "count(*) FILTER (WHERE j.orphan) || '|' || count(*) FILTER (WHERE j.dead) || '|' || "
+        "count(*) FILTER (WHERE NOT j.orphan AND NOT j.dead AND NOT j.has_txt{since}) FROM j".format(since=since))
+
+
+def _check_serial_verif(db: str, bad_type: set, stats, factory: str) -> list:
+    """fact_serial_verification (B10b-0c). So dong voi raw qua fact_filter da kiem o _check_facts. Loi cua kho: src_id
+    trung (bang con scan / construction nhan dong — raw khong giu PK thi LEFT JOIN 1-0..1 co the thanh 1-n), so dong
+    core co scan lech phep dem doc lap tu raw (noi scan sai khoa). Chi log: phan bo state (HIDDEN / gia tri la van giu),
+    dong khong scan / khong construction (luat H16: khong phai vat tu nao cung scan), scan mo coi, scan cua dong da
+    xoa, scan rong ca hai cot, cot *_factory_code khac nha may cua dong."""
+    errs = []
+    t = SV_TABLE
+    r = _psql("SELECT count(*) || '|' || count(DISTINCT src_id) || '|' "
+              "|| count(*) FILTER (WHERE scanned_no IS NOT NULL OR scan_time IS NOT NULL) || '|' "
+              "|| count(*) FILTER (WHERE construction_type IS NOT NULL) FROM %s.%s" % (SCHEMA, t), db)[0].split("|")
+    n_rows, n_ids, n_scan, n_cons = (int(x) for x in r)
+    if n_rows != n_ids:
+        errs.append("%s trung src_id: %d dong thua" % (t, n_rows - n_ids))
+    raw = [int(x) for x in _psql(_sv_scan_raw_sql(factory), db)[0].split("|")]
+    raw_scan, orphan, dead, empty = raw
+    if n_scan != raw_scan:
+        errs.append("%s %d dong co scan != %d luot scan co noi dung cua lan xac nhan song (dem doc lap tu raw)"
+                    % (t, n_scan, raw_scan))
+    states = dict(x.split("|", 1) for x in _psql(
+        "SELECT coalesce(state, '<NULL>') || '|' || count(*) FROM %s.%s GROUP BY state" % (SCHEMA, t), db))
+    states = {k: int(v) for k, v in states.items()}
+    odd = {k: v for k, v in states.items() if k not in ("RUNNING", "HIDDEN")}
+    log.info("  %s %d dong (state %s), co scan %d / raw %d, co construction %d", t, n_rows,
+             ", ".join("%s %d" % kv for kv in sorted(states.items())) or "-", n_scan, raw_scan, n_cons)
+    if odd:
+        log.warning("  %s %d dong state khac RUNNING/HIDDEN van giu: %s", t, sum(odd.values()),
+                    ", ".join("%s %d" % kv for kv in sorted(odd.items())))
+    if orphan or dead or empty:
+        log.warning("  t_serial_label_verification_scan: %d dong mo coi (khong ra lan xac nhan), %d dong cua lan xac "
+                    "nhan da xoa, %d dong rong ca serial_label_no lan scan_time (core coi nhu khong scan)",
+                    orphan, dead, empty)
+    src, alias = FACT_SOURCE[t]
+    r = _psql("SELECT %s FROM public.%s %s WHERE %s" % (
+        ", ".join("count(*) FILTER (WHERE {a}.{c} IS DISTINCT FROM {a}.i_factory_code AND {a}.{c} IS NOT NULL)"
+                  .format(a=alias, c=c) for c in SV_FC_COLS), lr._q(src), alias, fact_filter(t, factory)),
+              db)[0].split("|")
+    fc_diff = {c: int(n) for c, n in zip(SV_FC_COLS, r) if int(n)}
+    if fc_diff:
+        log.warning("  %s cot nha may khac i_factory_code cua dong (khong vao core, cot noi co the tro nha may khac): %s",
+                    t, ", ".join("%s %d" % kv for kv in sorted(fc_diff.items())))
+    if stats is not None:
+        stats.update(sv_rows=n_rows, sv_scan=(n_scan, raw_scan), sv_construction=n_cons, sv_state=states,
+                     sv_scan_orphan=orphan, sv_scan_dead=dead, sv_scan_empty=empty, sv_fc_diff=fc_diff)
     return errs
 
 

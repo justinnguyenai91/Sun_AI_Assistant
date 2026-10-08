@@ -2050,6 +2050,50 @@ CREATE TABLE public.t_md_purchase_order_detail (
 
 
 --
+-- Name: t_serial_label_verification, t_serial_label_construction, t_serial_label_verification_scan; Type: TABLE
+-- (B10b-0c: pg_restore -s TMS_backup_2026-10-07_2100; KHONG chep PK (khoa 1-0..1 cua hai bang con) de test duoc
+-- raw nhan dong)
+--
+
+CREATE TABLE public.t_serial_label_verification (
+    serial_label_verification_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    actual_qty double precision,
+    plan_qty double precision,
+    serial_label_verification_type character varying(255) NOT NULL,
+    e_pass_verification_id bigint,
+    e_pass_verification_factory_code character varying(255),
+    i_material_master_id bigint,
+    material_factory_code character varying(255),
+    serial_label_id bigint,
+    serial_label_factory_code character varying(255),
+    serial_label_construction_id bigint,
+    serial_label_construction_factory_code character varying(255),
+    workstation_id bigint,
+    workstation_i_factory_code character varying(255)
+);
+
+CREATE TABLE public.t_serial_label_construction (
+    construction_type character varying(255),
+    serial_label_verification_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL
+);
+
+CREATE TABLE public.t_serial_label_verification_scan (
+    scan_time timestamp without time zone,
+    serial_label_verification_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    serial_label_no character varying(255)
+);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
