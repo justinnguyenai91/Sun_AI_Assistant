@@ -683,6 +683,16 @@ def job_status(authorization: Optional[str] = Header(None), x_admin_key: Optiona
     return {"ma": ma, "muc": _JOB_MUC.get(ma, "vang"), "dong": dong}
 
 
+# ------------------------------------------------------------ B52: tunnel MES production
+# Chi doc trang thai trong RAM do task nen ghi — khong mo ket noi theo request (F5 trang admin khong thanh do MES)
+@router.get("/admin/api/mes-tunnel")
+async def mes_tunnel_status(authorization: Optional[str] = Header(None), x_admin_key: Optional[str] = Header(None)):
+    _require_admin(authorization, x_admin_key)
+    from app import mes_tunnel
+
+    return mes_tunnel.tom_tat()
+
+
 # ------------------------------------------------------------ B56d: ra soat sang
 # Job ra_soat ghi <JOB_DEM_DIR>/ra_soat/<ngay VN>.json (mount /job_dem :ro gom ca thu muc con). Ten file fullmatch
 # ngay: ?ngay khong bao gio thanh duong dan tuy y (../x, ten la).
