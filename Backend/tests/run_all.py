@@ -502,7 +502,7 @@ UNIT = [
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
-    ("Tunnel MES production — băng đỏ /admin/usage, TCP connect cổng tạm (B52)", ["tests/test_b52.py"], ""),
+    ("Tunnel MES production — băng đỏ /admin/usage, TCP connect cổng tạm (B52)", ["tests/test_b52.py", "tests/test_b52_tester.py"], ""),
     ("Job đêm B05h — kiểm thử độc lập (HTML, symlink, quyền, JSON lớn, compose)", ["tests/test_tester_b05h.py"], ""),
     ("Rà soát sáng trên /admin/usage — danh sách trắng, che, file lạ, 👍/👎 (B56d)", ["tests/test_b56d.py"], ""),
     ("Rà soát sáng B56d — kiểm thử độc lập (ranh dem_phieu, ranh năm, quyền thư mục, số âm, email RFC)",
