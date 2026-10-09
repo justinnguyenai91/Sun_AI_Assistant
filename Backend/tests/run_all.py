@@ -347,6 +347,10 @@ UNIT = [
     # alias trung cot, COUNT(cot), JOIN dim_org) phai bi tu choi
     ("tra_kho LLM (B10s2a) — sun-tester: <>, OR, NOT is_valid, alias trùng cột, COUNT(cột), JOIN dim_org",
      ["tests/test_tra_kho_llm_tester.py"], ""),
+    # <1 s, Python thuan: B10s2a sun-tester vong 2 — 67 cau thu vuot danh sach trang (ngoac long, dao ve, HAVING,
+    # FILTER, E-string, comment long nhau...) + 4 ca ho TON KHO cong nhieu thang (nhom C, HONG cho den khi sua)
+    ("tra_kho LLM (B10s2a) — sun-tester vòng 2: vượt danh sách trắng, tồn kho cộng nhiều tháng",
+     ["tests/test_tra_kho_llm_tester2.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
