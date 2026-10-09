@@ -351,6 +351,9 @@ UNIT = [
     # FILTER, E-string, comment long nhau...) + 4 ca ho TON KHO cong nhieu thang (nhom C, HONG cho den khi sua)
     ("tra_kho LLM (B10s2a) — sun-tester vòng 2: vượt danh sách trắng, tồn kho cộng nhiều tháng",
      ["tests/test_tra_kho_llm_tester2.py"], ""),
+    # <1 s, Python thuan: B10s2a sun-tester vong 3 — 51 ca vuot luat month bat buoc va _kiem_ham_gop
+    ("tra_kho LLM (B10s2a) — sun-tester vòng 3: month bắt buộc (dạng, IN, BETWEEN, LIKE, HAVING...), SUM/AVG DISTINCT, SUM bảng gộp",
+     ["tests/test_tra_kho_llm_tester3.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
