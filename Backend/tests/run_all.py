@@ -466,6 +466,12 @@ UNIT = [
     ("B42b — kiểm thử vòng 2 (KG_QUALITY NaN/Infinity, mốc đêm trước, job không chết)", ["tests/test_b42b_tester2.py"], ""),
     ("B42b — kiểm thử vòng 3 (int > 1e308, bậc NaN trong trung_tam, job không chết)", ["tests/test_b42b_tester3.py"], ""),
     ("B42b — kiểm thử vòng 4 (biên float max, bậc trung_tam qua _kg_num, job không chết)", ["tests/test_b42b_tester4.py"], ""),
+    # <1 s, Python thuan (du lieu gia, mkdtemp) — trang HTML xem graph: tiem ten, chan hub, an ten loai nguoi
+    ("Trang xem graph HTML tự chứa (B43)", ["tests/test_xem_graph.py"], ""),
+    # <1 s, Python thuan (mkdtemp) — tester doc lap: ranh 31/12-01/01, n_rows am, tieng Anh/Han round-trip JSON,
+    # cot cam quet toan file nguon, ghi loi giua chung giu file cu, nha may la qua main(), file mau thuc (neu co)
+    ("Trang xem graph — kiểm thử độc lập (31/12-01/01, n_rows âm, Anh/Hàn, cột cấm toàn file, ghi lỗi giữa chừng) (B43)",
+     ["tests/test_xem_graph_tester.py"], ""),
     # <1 s, Python thuan (mkdtemp, MockTransport)
     ("Job đêm — giờ VN chung, xoay vòng jsonl/thư mục tạm chụp, che token (B05g/B05i)", ["tests/test_b05g.py"], ""),
     ("Job đêm — kiểm thử độc lập B05g/B05i (xoá thư mục tạm, che token, chữ ký bảng)", ["tests/test_tester_b05g.py"], ""),
