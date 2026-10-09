@@ -102,3 +102,10 @@ tools:
     group_by: []
     extra:
       chi_so: "loi | dung — hoi nguyen nhan loi san pham hay dung may"
+
+  # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
+  # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
+  - name: tra_kho
+    entity: warehouse_query
+    desc: "So lieu KY DA DONG (thang truoc tro ve) ma khong cong cu nao o tren tra loi duoc: Sun tu viet truy van tren kho ban sao MES production. KHONG dung cho so hom nay / thang dang chay"
+    group_by: []

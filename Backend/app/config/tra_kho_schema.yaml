@@ -17,7 +17,9 @@
 #                 Bang anh chup theo ky (B10s2a v3: chi fact_stock_month — ton cuoi thang; cac fact khac la su kien,
 #                 cong qua ngay dung nghia) dua cot ky vao can_cot: mot ky, hoac GROUP BY ky va chon ky.
 #   Moi bang: cam SUM/AVG(DISTINCT ..). Bang cam_dem_dong: cam AVG / stddev / variance, doi so SUM chi la cot tron
-#                 cua bang noi bang + / - (khong hang so, CASE, ep kieu, ham).
+#                 cua bang noi bang + / - (khong hang so, CASE, ep kieu, ham); + / - chi giua cot CUNG don_vi
+#                 (cot khong khai don_vi nhu rows / po_count chi SUM tron). Moi bang: cam FILTER (WHERE ..).
+#   anh_chup    — bang anh chup cuoi ky (B10s2b1): SUM chi nhan MOT cot tron (SUM(a + a) nhan doi ton).
 #   cam_cot     — cot khong duoc dung trong cau tra loi
 #   loi_manual  — so loi thanh pham chi tinh input_type = 'MANUAL' (B04c, cung la ve AND ngoai cung); loc
 #                 level = 'part' thi khong can
@@ -127,7 +129,7 @@ bang:
       - "Tồn là ảnh chụp cuối tháng: không cộng nhiều tháng (month là cột bắt buộc). Ví dụ tồn 8/2026 theo loại: SELECT scope, unit, SUM(closing_qty) AS ton FROM core.fact_stock_month WHERE month = '2026-08' GROUP BY scope, unit"
     # month (text 'YYYY-MM') la ky cua anh chup: bat buoc nhu scope / unit, gia tri dung dang dang_gia_tri
     kiem: {can_cot: [scope, unit, month], gia_tri: {scope: [warehouse, line, supplier, maintenance]},
-           dang_gia_tri: {month: '[0-9]{4}-(0[1-9]|1[0-2])'}}
+           dang_gia_tri: {month: '[0-9]{4}-(0[1-9]|1[0-2])'}, anh_chup: true}
 
   dim_org:
     mo_ta: "Danh mục tổ chức: một dòng mỗi trạm (workstation), đủ đường đi lên line / công đoạn."

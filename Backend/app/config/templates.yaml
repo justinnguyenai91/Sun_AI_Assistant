@@ -1193,6 +1193,13 @@ templates:
     group_by: null
     provides: [suspect_score]
     viz: table
+  # B10s2b1: tra kho — Sun viet SQL tren kho sun_core (adapter tra_kho, chi khi TRA_KHO_CHAT bat; khong goi API MES)
+  - id: tra_kho.default
+    entity: warehouse_query
+    action: statistic
+    adapter: tra_kho
+    group_by: null
+    viz: table
   # Ton kho theo vat tu: kho / line / nha cung cap
   - id: supply.stock.default
     entity: inventory
