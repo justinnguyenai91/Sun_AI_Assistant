@@ -359,6 +359,8 @@ UNIT = [
     ("tra_kho vào chat (B10s2b1): cờ TRA_KHO_CHAT tắt = y hệt trước, TMS→FAC01 / DJVN→DJVN1, hỏi lại khi thiếu/lạ "
      "nhà máy, routing test / kho tắt / không token / token bị từ chối → câu cố định và 0 lần LLM viết SQL, "
      "0 dòng / >200 dòng / giai_thich lẫn số, 10 đột biến", ["tests/test_tra_kho_chat.py"], ""),
+    ("tra_kho vào chat — sun-tester: 3 lỗ B10s2a2 (SUM(a+a) ảnh chụp, SUM(qty+rows), FILTER) biến thể, token/nhà máy "
+     "rỗng/None/hỏng/surrogate/Hàn/lạ → 0 lần sinh_va_chay, cờ tắt = tool ẩn", ["tests/test_tra_kho_chat_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),

@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""B10s2b1 tester: vuot 3 lo B10s2a2 (anh chup SUM(a+a), SUM(qty+rows), FILTER) + lop dau vao tra_kho_service.
+0 Groq / MES / sun_dw. Chay: python tests/test_tra_kho_chat_tester.py (tu Backend)."""
+import asyncio
+import io
+import os
+import sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+os.environ.pop("TRA_KHO_CHAT", None)
+from app.adapters import data_notes, dw_reader, tra_kho_llm as L, tra_kho_service as tks  # noqa: E402
+from app.adapters import supply_service as ss  # noqa: E402
+from app.adapters.errors import ThieuNhaMay  # noqa: E402
+
+F = "FROM core.fact_stock_month WHERE scope='warehouse' AND unit='PCS' AND month='2026-08'"
+O = "SELECT %s AS t FROM core.facts_daily_output "
+CASES = [  # (ten, sql, phai_tu_choi)
+    ("anh: SUM(a+a)", "SELECT SUM(closing_qty+closing_qty) " + F, True),
+    ("anh: SUM(a-a)", "SELECT SUM(closing_qty-closing_qty) " + F, True),
+    ("anh: SUM(a*2)", "SELECT SUM(closing_qty*2) " + F, True),
+    ("anh: SUM(ALL a+a)", "SELECT SUM(ALL closing_qty+closing_qty) " + F, True),
+    ("anh: SUM((a)+(a))", "SELECT SUM((closing_qty)+(closing_qty)) " + F, True),
+    ("anh: SUM(f.a+f.a)", "SELECT SUM(f.closing_qty+f.closing_qty) FROM core.fact_stock_month f WHERE "
+                          "f.scope='warehouse' AND f.unit='PCS' AND f.month='2026-08'", True),
+    ("anh: SUM(CASE)", "SELECT SUM(CASE WHEN closing_qty>0 THEN closing_qty END) " + F, True),
+    ("anh: SUM(a::int)", "SELECT SUM(closing_qty::int) " + F, True),
+    ("anh: SUM(COALESCE)", "SELECT SUM(COALESCE(closing_qty,0)) " + F, True),
+    ("anh: sum thuong chu thich", "SELECT sum(/**/closing_qty/**/+closing_qty) " + F, True),
+    ("anh: SUM(a) tron (qua)", "SELECT SUM(closing_qty) " + F, False),
+    ("anh: SUM(a) - SUM(b) (qua)", "SELECT SUM(closing_qty) - SUM(closing_qty) " + F, False),
+    ("gop: SUM(qty+rows)", O % "SUM(qty+rows)", True),
+    ("gop: SUM(rows+qty)", O % "SUM(rows+qty)", True),
+    ("gop: SUM(qty-rows)", O % "SUM(qty-rows)", True),
+    ("gop: SUM(o.qty+o.rows)", "SELECT SUM(o.qty+o.rows) FROM core.facts_daily_output o", True),
+    ("gop: SUM(qty+qty+rows)", O % "SUM(qty+qty+rows)", True),
+    ("gop: SUM(plan_qty+tact_sum) khac don vi", "SELECT SUM(plan_qty+tact_sum) FROM core.facts_daily_po", True),
+    ("gop: SUM(rows) (qua)", O % "SUM(rows)", False),
+    ("filter: SUM FILTER (WHERE)", O % "SUM(qty) FILTER (WHERE rows>0)", True),
+    ("filter: sum filter(where) khong cach", O % "sum(qty) filter(where rows>0)", True),
+    ("filter: FILTER xuong dong", O % "SUM(qty) FILTER\n(WHERE rows>0)", True),
+    ("filter: FILTER chu thich", O % "SUM(qty) FILTER/**/(WHERE rows>0)", True),
+    ("filter: AVG FILTER", O % "MAX(qty) FILTER (WHERE rows>0)", True),
+    ("filter: tren ton", "SELECT SUM(closing_qty) FILTER (WHERE closing_qty>0) " + F, True),
+    ("filter: FILTER dau ngoac dong", O % "COUNT(*) FILTER (WHERE qty>0)", True),
+]
+
+bad = 0
+for ten, sql, tc in CASES:
+    try:
+        kq, ly = L.kiem_cau_llm(sql)
+    except Exception as e:  # noqa: BLE001
+        bad += 1
+        print("VO", ten, type(e).__name__, e)
+        continue
+    if (kq is None) != tc:
+        bad += 1
+        print("LOT" if tc else "CHAN-NHAM", ten, "|", ly)
+
+# ---- lop dau vao service
+os.environ["TRA_KHO_CHAT"] = "1"
+calls = []
+dw_reader.enabled = lambda: True
+
+
+class Svc:
+    async def _token_ok(self, f, t, m):
+        calls.append(("tok", f, t))
+        if "\ud800" in t:
+            t.encode("utf-8")
+        return t == "tokOK"
+
+
+ss.get_supply_service = lambda: Svc()
+
+
+async def sinh(c, f):
+    calls.append(("sinh", c, f))
+    return {"ok": True, "cot": ["a"], "dong": [[1]], "so_dong": 1}
+
+L.sinh_va_chay = sinh
+
+
+def run(factory, tok, raw="x", extra=None):
+    calls.clear()
+    f = {"from": "2026-08-01", "to": "2026-08-31"}
+    if factory is not None:
+        f["factoryCode"] = factory
+    if extra:
+        f.update(extra)
+    plan = {"adapter": "tra_kho", "raw_query": raw, "filters": f,
+            "auth": {"mes_token": tok} if tok is not None else {}}
+    data_notes.begin()
+    try:
+        kq = asyncio.run(tks.chay(plan))
+    except ThieuNhaMay:
+        kq = "hoi"
+    except tks.TraKhoTraLoi:
+        kq = "tc"
+    except Exception as e:  # noqa: BLE001
+        kq = "nem:" + type(e).__name__
+    GOI.append(sinh_goi())
+    return kq
+
+
+GOI = []
+
+
+def sinh_goi():
+    return any(c[0] == "sinh" for c in calls)
+
+
+V = [  # (ten, ket_qua, phai_goi_sinh)
+    ("token ok TMS", run("TMS", "tokOK"), True),
+    ("token ok tms thuong", run("tms", "tokOK"), True),
+    ("token sai", run("TMS", "bad"), False),
+    ("token None", run("TMS", None), False),
+    ("token rong", run("TMS", ""), False),
+    ("token chi khoang trang", run("TMS", "   "), False),
+    ("token 'Bearer '", run("TMS", "Bearer "), False),
+    ("token surrogate le", run("TMS", "\ud800x"), False),
+    ("token so (int)", run("TMS", 12345), False),
+    ("token list", run("TMS", ["tokOK"]), False),
+    ("nha may None", run(None, "tokOK"), False),
+    ("nha may rong", run("", "tokOK"), False),
+    ("nha may FAC01_CLOUD", run("FAC01_CLOUD", "tokOK"), False),
+    ("nha may FAC01 (test)", run("FAC01", "tokOK"), False),
+    ("nha may KR", run("서울", "tokOK"), False),
+    ("nha may int", run(123, "tokOK"), False),
+    ("nha may SQL", run("TMS'; DROP", "tokOK"), False),
+    ("nha may NUL", run("TMS\x00", "tokOK"), False),
+    ("raw_query None van chay", run("TMS", "tokOK", raw=None), True),
+    ("raw_query Han", run("DJVN", "tokOK", raw="지난달 재고"), True),
+    ("to ngay la 31/12", run("TMS", "tokOK", extra={"to": "2026-12-31"}), True),
+    ("to rac", run("TMS", "tokOK", extra={"to": 5}), True),
+]
+for (ten, kq, goi), da_goi in zip(V, GOI):
+    if goi != da_goi:
+        bad += 1
+        print("SAI-CONG", ten, kq)
+# DJVN phai gui DJVN1; TMS gui FAC01
+run("DJVN", "tokOK")
+if [c[2] for c in calls if c[0] == "sinh"] != ["DJVN1"]:
+    bad += 1
+    print("SAI nha may DJVN", calls)
+run("TMS", "tokOK")
+if [c[2] for c in calls if c[0] == "sinh"] != ["FAC01"]:
+    bad += 1
+    print("SAI nha may TMS", calls)
+# co tat -> 0 sinh, 0 token
+os.environ["TRA_KHO_CHAT"] = "0"
+r = run("TMS", "tokOK")
+if calls or r != "tc":
+    bad += 1
+    print("SAI co tat", r, calls)
+# so luong cong cu khi tat
+from app.planner import tool_selector as ts  # noqa: E402
+if any(t["name"] == "tra_kho" for t in ts.tools()):
+    bad += 1
+    print("SAI tool tra_kho lot khi tat")
+os.environ["TRA_KHO_CHAT"] = "1"
+if not any(t["name"] == "tra_kho" for t in ts.tools()):
+    bad += 1
+    print("SAI tool tra_kho khong hien khi bat")
+os.environ.pop("TRA_KHO_CHAT", None)
+n = len(CASES) + len(V) + 5
+print("%d ca, %d sai" % (n, bad))
+print("%s — %d loi" % ("DAT" if not bad else "CO LOI", bad))
+sys.exit(1 if bad else 0)
