@@ -359,6 +359,10 @@ class ApiDataAdapter:
         if str(execution_plan.get("adapter") or "").lower() == "hoi_sau":
             from .hoi_sau_service import chay as _hoi_sau
             return await _hoi_sau(execution_plan)
+        # B10s2b1: tra kho (LLM viet SQL) chi tren kho sun_core; cong nha may / production / kho / token trong service
+        if str(execution_plan.get("adapter") or "").lower() == "tra_kho":
+            from .tra_kho_service import chay as _tra_kho
+            return await _tra_kho(execution_plan)
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)

@@ -319,6 +319,49 @@ LUAT_V3 = (
     ("v3 AVG trong truy van con bang gop", "SELECT x.t FROM (SELECT AVG(qty) AS t" + _OUT + ") x", False),
     ("v3 AVG dim duoc", "SELECT AVG(safety_stock) AS tb FROM core.dim_material", True),
 )
+# v4 (B10s2b1, reviewer B10s2a NEN SUA a/b/c): anh chup SUM chi mot cot tron; bang gop + / - chi cot cung don_vi
+# (khong cot dem rows / po_count); FILTER (WHERE ..) cam moi bang
+_SMW = " FROM core.fact_stock_month WHERE scope = 'warehouse' AND unit = 'PCS' AND month = '2026-08'"
+LUAT_V4 = (
+    ("v4 ton SUM(a+a)", "SELECT sum(closing_qty + closing_qty) AS ton" + _SMW, False),
+    ("v4 ton SUM(a-a)", "SELECT sum(closing_qty - closing_qty) AS ton" + _SMW, False),
+    ("v4 ton SUM(a-b)", "SELECT sum(closing_qty - src_rows) AS ton" + _SMW, False),
+    ("v4 ton SUM((a)+(a))", "SELECT SUM((closing_qty) + (closing_qty)) AS ton" + _SMW, False),
+    ("v4 ton SUM(-a)", "SELECT SUM(-closing_qty) AS ton" + _SMW, False),
+    ("v4 ton SUM(a*2)", "SELECT SUM(closing_qty * 2) AS ton" + _SMW, False),
+    ("v4 ton SUM(1)", "SELECT SUM(1) AS n" + _SMW, False),
+    ("v4 ton SUM(CASE)", "SELECT SUM(CASE WHEN closing_qty > 0 THEN closing_qty ELSE 0 END) AS ton" + _SMW, False),
+    ("v4 ton SUM(ALL a+a)", "SELECT SUM(ALL closing_qty + closing_qty) AS ton" + _SMW, False),
+    ("v4 ton SUM(a) duoc", "SELECT SUM(closing_qty) AS ton" + _SMW, True),
+    ("v4 ton SUM(s.a) bi danh duoc", "SELECT SUM(s.closing_qty) AS ton FROM core.fact_stock_month s WHERE "
+     "s.scope = 'warehouse' AND s.unit = 'PCS' AND s.month = '2026-08'", True),
+    ("v4 ton SUM((a)) duoc", "SELECT SUM((closing_qty)) AS ton" + _SMW, True),
+    ("v4 ton SUM(\"a\") duoc", "SELECT SUM(\"closing_qty\") AS ton" + _SMW, True),
+    ("v4 ton SUM(a) - SUM(b) duoc", "SELECT SUM(closing_qty) - SUM(src_rows) AS x" + _SMW, True),
+    ("v4 gop SUM(qty+rows)", "SELECT SUM(qty + rows) AS n" + _OUT, False),
+    ("v4 gop SUM(rows-qty)", "SELECT SUM(rows - qty) AS n" + _OUT, False),
+    ("v4 gop SUM(plan_qty+po_count)", "SELECT SUM(plan_qty + po_count) AS n FROM core.facts_daily_po "
+     "WHERE plan_date = '2026-09-01'", False),
+    ("v4 gop SUM(plan_qty-defect_qty) khac don vi", "SELECT SUM(plan_qty - defect_qty) AS n FROM core.facts_daily_po "
+     "WHERE plan_date = '2026-09-01'", False),
+    ("v4 gop SUM(work_minutes+out_qty) khac don vi", "SELECT SUM(work_minutes + out_qty) AS n FROM "
+     "core.facts_daily_line_oee WHERE date = '2026-09-01'", False),
+    ("v4 gop SUM(qty+scrap_qty) cot khong khai don vi", "SELECT SUM(qty + scrap_qty) AS n FROM core.facts_daily_defect "
+     "WHERE level = 'part'", False),
+    ("v4 gop SUM(plan_qty-actual_qty) cung don vi duoc", "SELECT SUM(plan_qty - actual_qty) AS n FROM "
+     "core.facts_daily_po WHERE plan_date = '2026-09-01'", True),
+    ("v4 gop SUM(qty)+SUM(rows) ngoai ham duoc", "SELECT SUM(qty) + SUM(rows) AS n" + _OUT, True),
+    ("v4 FILTER bang gop", "SELECT SUM(qty) FILTER (WHERE line_code = 'A') AS n" + _OUT, False),
+    ("v4 filter thuong co cach", "SELECT SUM(qty) filter  (WHERE line_code = 'A') AS n" + _OUT, False),
+    ("v4 FILTER chu thich", "SELECT SUM(qty) /*x*/ FILTER /*y*/ (WHERE line_code = 'A') AS n" + _OUT, False),
+    ("v4 FILTER fact_po", "SELECT SUM(plan_qty) FILTER (WHERE status = 'X') AS n " + _PO, False),
+    ("v4 FILTER COUNT fact_po", "SELECT COUNT(*) FILTER (WHERE status = 'X') AS n " + _PO, False),
+    ("v4 FILTER ton", "SELECT SUM(closing_qty) FILTER (WHERE location = 'A') AS ton" + _SMW, False),
+    ("v4 FILTER dim", "SELECT COUNT(*) FILTER (WHERE state = 'Y') AS n FROM core.dim_org", False),
+    ("v4 FILTER trong truy van con", "SELECT x.n FROM (SELECT SUM(plan_qty) FILTER (WHERE status = 'X') AS n "
+     + _PO + ") x", False),
+    ("v4 khong FILTER thi qua", "SELECT SUM(plan_qty) AS n " + _PO, True),
+)
 
 OK_OUT = "SELECT date, sum(qty) AS tong_qty FROM core.facts_daily_output WHERE date = '2026-10-08' GROUP BY date"
 
@@ -345,6 +388,7 @@ def schema_cases():
     km = sc["bang"]["fact_stock_month"]["kiem"]
     check("yaml: fact_stock_month (anh chup thang) can month + dang 'YYYY-MM'",
           "month" in km["can_cot"] and (km.get("dang_gia_tri") or {}).get("month") is not None)
+    check("yaml: fact_stock_month la anh chup (B10s2b1)", km.get("anh_chup") is True)
     # nap_schema tu choi yaml xau (ban sao trong mkdtemp)
     t = tempfile.mkdtemp(prefix="b10s2a_sc_")
     try:
@@ -365,6 +409,9 @@ def schema_cases():
                              {"dang_gia_tri": {"month": ""}})),
                          ("dang_gia_tri trung gia_tri", lambda s: s["bang"]["fact_stock_month"]["kiem"].update(
                              {"dang_gia_tri": {"scope": "[a-z]+"}})),
+                         ("anh_chup khong phai bool", lambda s: s["bang"]["fact_stock_month"]["kiem"].update(
+                             {"anh_chup": "yes"})),
+                         ("don_vi khong dict", lambda s: s["bang"]["facts_daily_output"].update({"don_vi": ["qty"]})),
                          ("rong", lambda s: s.update({"bang": {}}))):
             s2 = copy.deepcopy(sc)
             sua(s2)
@@ -511,7 +558,7 @@ def input_cases(M, out=None):
         ("kg_edge (BANG, ngoai yaml)", "SELECT count(*) FROM core.kg_edge", False),
         ("fact_stock_move (BANG, ngoai yaml)", "SELECT sum(qty) FROM core.fact_stock_move", False),
         ("CTE doc bang ngoai yaml", "WITH a AS (SELECT * FROM core.fact_user_action) SELECT count(*) FROM a", False),
-    ) + LUAT_V2 + LUAT_V3
+    ) + LUAT_V2 + LUAT_V3 + LUAT_V4
     for ten, sql, ok in luat:
         try:
             kq, ly = M.kiem_cau_llm(sql)
@@ -611,6 +658,12 @@ DOT_BIEN = (
     ("bo cam SUM khong phai cot bang gop", "if not p or None in ten_cot or len(set(ten_cot)) != len(ten_cot):",
      "if False:"),
     ("bo loc so giai_thich", "    if not s or _co_so(s):\n", "    if not s:\n"),
+    # B10s2b1
+    ("bo cam FILTER", "        if _la_tu(t, \"filter\") and i + 1", "        if False and i + 1"),
+    ("bo luat anh chup SUM mot cot", "        if bang_anh and t.norm == \"sum\":", "        if False:"),
+    ("bo cam cong cot khac don vi", "            if len(ten_cot) > 1 and (any(", "            if False and (any("),
+    ("bo anh_chup khoi bang ton", "SCHEMA = nap_schema()\n",
+     "SCHEMA = nap_schema()\nSCHEMA[\"bang\"][\"fact_stock_month\"][\"kiem\"].pop(\"anh_chup\")\n"),
 )
 
 

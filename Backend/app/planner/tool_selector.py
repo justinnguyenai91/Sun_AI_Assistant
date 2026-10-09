@@ -57,8 +57,21 @@ def _doc() -> dict:
     return _DOC
 
 
+TRA_KHO_TOOL = "tra_kho"
+
+
+def tra_kho_chat_bat() -> bool:
+    """B10s2b1: cong cu tra_kho (LLM viet SQL tren kho) chi vao chat khi TRA_KHO_CHAT bat. Doc moi lan goi (khong
+    chot luc import) de tat bang env la tat ngay; mac dinh tat."""
+    return str(os.getenv("TRA_KHO_CHAT") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def tools() -> List[dict]:
-    return [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
+    out = [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
+    if not tra_kho_chat_bat():
+        # Loc o day (mot cho) -> prompt, tool_by_name, supported_entities deu khong thay tra_kho khi tat
+        out = [t for t in out if str(t["name"]).strip().lower() != TRA_KHO_TOOL]
+    return out
 
 
 def tool_by_name(name: str) -> Optional[dict]:

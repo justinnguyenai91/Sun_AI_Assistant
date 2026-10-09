@@ -793,7 +793,9 @@ class Planner:
             # Composite adapters carry their own column contract; injecting the
             # production-shaped zero rows (totalActualQty...) corrupts their result.
             # B11b2: hoi_sau cung vay (dong nghi pham khong co cot thang, bu dong 0 = nghi pham gia).
-            if str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views", "hoi_sau"):
+            # B10s2b1: tra_kho cung vay (cot do LLM dat ten, bu dong 0 = so bia).
+            if str(execution_plan.get("adapter") or "").lower() in ("oee", "wh", "supply", "views", "hoi_sau",
+                                                                    "tra_kho"):
                 return response
             # Only fill for time range queries with month grouping
             group_by = execution_plan.get("group_by")
@@ -1258,11 +1260,15 @@ class Planner:
         # and carry their own column contract -> pass through untouched.
         # B11b2: hoi_sau tra dong phang nhieu bang (cot section) -> khong duoc gop lai
         ad = str((execution_plan or {}).get("adapter") or "").lower() if isinstance(execution_plan, dict) else ""
-        if ad in ("oee", "wh", "supply", "views", "hoi_sau"):
+        if ad in ("oee", "wh", "supply", "views", "hoi_sau", "tra_kho"):
             rows = data if isinstance(data, list) else []
             # B09d2f: hoi_sau tra nhieu section lien nhau (nghi pham, lenh, loi...) -> sap/cat chung se tron va
             # cat mat ca section; giu nguyen nhu adapter tra.
             if ad == "hoi_sau":
+                return {"data": rows, "count": len(rows)}
+            # B10s2b1: tra_kho da sap / LIMIT trong SQL; order_by / limit cua ke hoach dat theo ten cot API, khong
+            # khop cot SQL -> giu nguyen thu tu kho tra.
+            if ad == "tra_kho":
                 return {"data": rows, "count": len(rows)}
             # Hai ham cap module tu nuot loi sap (logger.warning) -> khong boc `except: pass`: truoc day chinh
             # lop boc nay giau UnboundLocalError suot tu khi them nhanh, limit/order_by cua adapter khong bao gio chay.

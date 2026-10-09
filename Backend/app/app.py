@@ -16,6 +16,7 @@ from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
 from app.adapters.errors import MesAuthError, ThieuNhaMay
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
+from app.adapters.tra_kho_service import TraKhoTraLoi
 from app.planner import planner
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
@@ -1952,6 +1953,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "hoi_sau"}}
+        except TraKhoTraLoi as e:
+            # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
+            # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
+            logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
+            msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "intent": {"intent": "chat", "source": "tra_kho"}}
         except ThieuNhaMay as e:
             # B10g: guard o tren khong thay nha may nhung ke hoach van toi dich vu khong co factoryCode -> hoi
             # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
