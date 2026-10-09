@@ -1,0 +1,145 @@
+# B10s2a: luoc do kho sun_core (schema core.*) cho LLM viet SQL — tool tra_kho.
+# Moi bang o day PHAI nam trong tra_kho_guard.BANG (test kiem). Bang khong co o day thi LLM khong duoc doc,
+# ke ca khi cong B10s1 cho phep (tra_kho_llm kiem lai sau cong).
+# Co chu y KHONG dua vao: fact_user_action (user_id = email), fact_serial_verification (doi sau khi nap B10b-0c),
+# facts_daily_move / fact_stock_move (qty khong kem don vi o bang gop ngay — chua co luat cong qty khac vat tu, xem
+# CAN HOI B10s2a), kg_* (graph, de qua statement_timeout), bang ton theo nhan / ky (luat dai, de sau).
+# Luat chep tu docs/kho-du-lieu-MES.md (muc 1 va 3); doi luat thi doi o do truoc roi chep lai day.
+# Ten cot doi chieu information_schema.columns that bang `python tests/test_tra_kho_llm.py --that`.
+#
+# kiem: (kiem bang ma sau cong, khong chi nho LLM)
+#   can_cot     — moi cot phai la mot ve AND ngoai cung cua WHERE dang `cot = 'gia tri'` / `cot IN ('a')`, hoac nam
+#                 trong GROUP BY va SELECT (de tach nhom); is_valid chi nhan `is_valid` / `is_valid = true`.
+#                 Thieu -> tu choi, cho sua 1 lan. Bang co can_cot: cam OR / NOT / <> / != trong WHERE, truy van con,
+#                 WITH, UNION, OVER (B10s2a v2: kiem kieu danh sach trang, khong chac -> tu choi)
+#   gia_tri     — gia tri hop le cua cot trong can_cot (so dung y, phan biet hoa/thuong)
+#   dang_gia_tri — regex (khop tron) cho gia tri cot trong can_cot khi khong liet ke duoc (vd month 'YYYY-MM').
+#                 Bang anh chup theo ky (B10s2a v3: chi fact_stock_month — ton cuoi thang; cac fact khac la su kien,
+#                 cong qua ngay dung nghia) dua cot ky vao can_cot: mot ky, hoac GROUP BY ky va chon ky.
+#   Moi bang: cam SUM/AVG(DISTINCT ..). Bang cam_dem_dong: cam AVG / stddev / variance, doi so SUM chi la cot tron
+#                 cua bang noi bang + / - (khong hang so, CASE, ep kieu, ham).
+#   cam_cot     — cot khong duoc dung trong cau tra loi
+#   loi_manual  — so loi thanh pham chi tinh input_type = 'MANUAL' (B04c, cung la ve AND ngoai cung); loc
+#                 level = 'part' thi khong can
+#   cam_dem_dong — bang da gop: COUNT( duoi moi dang (ke ca COUNT(DISTINCT ..)) dem dong gop, khong phai so lenh /
+#                  so luot (ca-bien muc 1 "Dem trung": so lenh lay tong po_count) -> tu choi
+# Moi bang fact_* / facts_*: cam JOIN / FROM a, b (dim_org mot dong moi tram -> nhan dong khi cong).
+
+phien_ban: 1
+
+luat_chung:
+  - "Mọi bảng đã được lọc sẵn đúng một nhà máy: KHÔNG viết điều kiện factory, KHÔNG dùng $1."
+  - "Chỉ viết MỘT câu SELECT (hoặc WITH ... SELECT), không dấu ';', không SELECT *; tối đa LIMIT 200."
+  - "Chỉ dùng bảng core.<tên> trong danh sách dưới đây, luôn ghi đủ tiền tố core."
+  - "Ngày = ngày của chính dòng nguồn (không quy đổi); ca đêm qua nửa đêm vẫn thuộc ngày sản xuất MES ghi."
+  - "Không tính tỉ lệ bằng cách cộng tỉ lệ; tính từ tử số và mẫu số đã cộng."
+  - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count); KHÔNG COUNT (mọi dạng), AVG; SUM(cột) trơn, không SUM(1)/SUM(CASE..)."
+  - "Không SUM/AVG(DISTINCT ..)."
+  - "Cột bắt buộc của bảng (level, input_type, scope, is_valid, unit, month): viết đúng dạng cot = 'giá trị' (is_valid viết trơn) nối bằng AND ở WHERE ngoài cùng, hoặc GROUP BY cột đó và chọn cột đó trong SELECT. Ở bảng có cột bắt buộc: không OR, NOT, <>, != trong WHERE; không truy vấn con, WITH, UNION, OVER."
+  - "Không JOIN (hay FROM a, b) bảng fact_* / facts_* với bảng nào khác: mỗi câu đọc đúng một bảng fact."
+  - "Bí danh cột không trùng tên cột của bảng (viết SUM(qty) AS tong_qty, không AS qty)."
+  - "Câu hỏi về số liệu sự kiện mà không nêu mốc thời gian, hoặc không rõ hỏi gì: KHÔNG đoán, trả sql rỗng và hoi_lai."
+
+bang:
+  facts_daily_output:
+    mo_ta: "Sản lượng quét theo ngày quét × ca × line × model (từ fact_production_scan, chỉ lượt final_yn='Y', reflect='Y', không hủy)."
+    cot: [date, shift, line_id, line_code, model_code, rows, qty]
+    don_vi: {qty: "sản phẩm", rows: "lượt quét"}
+    luat:
+      - "Sản lượng (lượt quét / in tem) có thể lệch giờ sản xuất thật tuỳ line; giữ nguyên số, không sửa."
+    kiem: {cam_dem_dong: true}
+
+  facts_daily_po:
+    mo_ta: "Lệnh sản xuất gộp theo NGÀY KẾ HOẠCH × line × model × status — số của lệnh theo ngày kế hoạch, không phải sản lượng làm ra trong ngày."
+    cot: [plan_date, line_id, line_code, model_code, status, po_count, plan_qty, actual_qty, defect_qty, tact_sum, tact_po_count]
+    don_vi: {plan_qty: "sản phẩm", actual_qty: "sản phẩm", defect_qty: "sản phẩm (lỗi MANUAL của lệnh)", tact_sum: "giây"}
+    luat:
+      - "Số lệnh = SUM(po_count), không đếm số dòng gộp."
+    kiem: {cam_dem_dong: true}
+
+  facts_daily_defect:
+    mo_ta: "Lỗi gộp theo ngày × level × input_type × line × model × symptom × linh kiện."
+    cot: [date, level, input_type, line_id, line_code, model_code, symptom_code, part_material_code, rows, qty, scrap_qty]
+    don_vi: {qty: "level product = sản phẩm; level part = số vật tư"}
+    luat:
+      - "level = 'product' (lỗi ở thành phẩm) hoặc 'part' (lỗi ở linh kiện): không bao giờ cộng chung hai level."
+      - "Câu hỏi 'bao nhiêu lỗi' / 'tỷ lệ lỗi' mặc định level = 'product' AND input_type = 'MANUAL' (AUTO = máy ghi, chỉ để phân tích sâu)."
+      - "Câu 'linh kiện nào hay lỗi' lấy level = 'part' (input_type NULL ở part)."
+    kiem: {can_cot: [level], gia_tri: {level: [product, part]}, loi_manual: true, cam_dem_dong: true}
+
+  facts_daily_loss:
+    mo_ta: "Thời gian dừng gộp theo ngày × scope × is_valid × productivity × line × trạm × máy."
+    cot: [date, scope, is_valid, productivity, line_id, line_code, workstation_code, equipment_code, rows, minutes]
+    don_vi: {minutes: "phút"}
+    luat:
+      - "scope = 'production' (cả line dừng hẳn) hoặc 'machine' (một máy dừng; máy dừng không có nghĩa là line dừng): KHÔNG cộng chung hai scope, luôn nói rõ loại nào."
+      - "Mọi báo cáo phải lọc is_valid (dòng âm hoặc dài hơn 24 giờ là dữ liệu sai)."
+      - "productivity = 'Y' thì khoảng dừng được tính vào OEE; 'N' thì bỏ qua."
+    kiem: {can_cot: [scope, is_valid], gia_tri: {scope: [production, machine]}, cam_dem_dong: true}
+
+  facts_daily_line_oee:
+    mo_ta: "Tử/mẫu OEE line × ngày. OA = (work_minutes − line_loss_minutes) / work_minutes; OQ = (out_qty − defect_qty_manual) / out_qty; OP = ideal_minutes / (work_minutes − line_loss_minutes)."
+    cot: [line_id, line_code, date, work_minutes, line_loss_minutes, out_qty, defect_qty_manual, fixed_shifts, overlap, night_scan_no_calendar, ideal_minutes, no_tact_qty]
+    don_vi: {work_minutes: "phút", line_loss_minutes: "phút", ideal_minutes: "phút", out_qty: "sản phẩm", defect_qty_manual: "sản phẩm", no_tact_qty: "sản phẩm"}
+    luat:
+      - "work_minutes NULL = line × ngày không có lịch (không phải 0): không coi là 0."
+      - "line_loss_minutes = dừng scope production, is_valid, productivity 'Y' (không cộng dừng máy)."
+      - "Giữ nguyên công thức; OP > 100% vẫn trả đúng số (có thể do quét/in tem lệch giờ)."
+    kiem: {cam_dem_dong: true}
+
+  fact_production_order:
+    mo_ta: "Một dòng = một lệnh sản xuất (PO)."
+    cot: [po_id, po_no, po_type, status, line_id, line_code, model_code, plan_date, plan_qty, target_qty, actual_qty, defect_qty, plan_start, plan_end, actual_start, actual_end, tact_sec]
+    don_vi: {plan_qty: "sản phẩm", actual_qty: "sản phẩm", defect_qty: "sản phẩm", tact_sec: "giây / sản phẩm"}
+    luat:
+      - "defect_qty = lỗi thành phẩm MANUAL của lệnh (số kho tính)."
+      - "tact_sec là số MES nguyên bản, kể cả 0 / âm / NULL."
+    kiem: {cam_cot: [mes_defect_qty]}
+
+  fact_defect:
+    mo_ta: "Một dòng = một lần ghi lỗi (gộp lỗi thành phẩm và lỗi linh kiện)."
+    cot: [source_table, src_id, level, register_mode, input_type, date, defect_time, shift, qty, scrap_qty, po_id, po_no, model_code, line_id, line_code, process_id, process_code, workstation_id, workstation_code, symptom_id, symptom_code, symptom_name, part_material_id, part_material_code, cause_code, action_code, fourm_code]
+    don_vi: {qty: "level product = sản phẩm; level part = số vật tư"}
+    luat:
+      - "level = 'product' / 'part': qty của product đếm sản phẩm, của part là số vật tư — không cộng chung hai level."
+      - "Mọi câu trả lời số lỗi kiểu API chỉ tính input_type = 'MANUAL' (bảng giữ dòng AUTO cho phân tích sâu)."
+      - "line_code / process_code là chuyền / công đoạn của trạm ghi lỗi."
+    kiem: {can_cot: [level], gia_tri: {level: [product, part]}, loi_manual: true}
+
+  fact_loss_time:
+    mo_ta: "Một dòng = một lần dừng."
+    cot: [source_table, src_id, scope, date, shift, shift_defaulted, start_time, end_time, minutes, is_valid, invalid_reason, input_type, equipment_id, equipment_code, equipment_name, line_id, line_code, process_code, workstation_code, po_id, po_no, model_code, material_code, cause_id, cause_name, loss_item, classification, loss_cls, loss_type, productivity]
+    don_vi: {minutes: "phút (gốc là giây / 60)"}
+    luat:
+      - "scope = 'production' (cả line dừng) / 'machine' (một máy dừng): KHÔNG cộng chung hai scope."
+      - "Mọi báo cáo phải lọc is_valid."
+    kiem: {can_cot: [scope, is_valid], gia_tri: {scope: [production, machine]}}
+
+  fact_stock_month:
+    mo_ta: "Tồn cuối kỳ: một dòng = tháng × vật tư × nơi × đơn vị."
+    # is_latest co that nhung KHONG dua LLM: --that 09/10 LLM loc month = '2026-08' AND is_latest (2 lan) -> 0 dong
+    cot: [scope, month, month_start, material_id, material_code, material_name, location, unit, unit_filled, closing_qty, src_rows]
+    don_vi: {closing_qty: "theo cột unit", month: "chuỗi 'YYYY-MM'"}
+    luat:
+      - "scope = 'warehouse' (trong kho) / 'line' (trên line) / 'supplier' (gia công) / 'maintenance' (vật tư bảo trì, không liên quan sản xuất): không cộng khác scope."
+      - "Không cộng khác đơn vị (PCS ≠ EA): mọi tổng luôn theo scope × đơn vị."
+      - "Lấy closing_qty (số chốt kỳ). Tồn mới nhất = tháng lớn nhất của TỪNG scope (mỗi scope có thể khác tháng)."
+      - "Tồn là ảnh chụp cuối tháng: không cộng nhiều tháng (month là cột bắt buộc). Ví dụ tồn 8/2026 theo loại: SELECT scope, unit, SUM(closing_qty) AS ton FROM core.fact_stock_month WHERE month = '2026-08' GROUP BY scope, unit"
+    # month (text 'YYYY-MM') la ky cua anh chup: bat buoc nhu scope / unit, gia tri dung dang dang_gia_tri
+    kiem: {can_cot: [scope, unit, month], gia_tri: {scope: [warehouse, line, supplier, maintenance]},
+           dang_gia_tri: {month: '[0-9]{4}-(0[1-9]|1[0-2])'}}
+
+  dim_org:
+    mo_ta: "Danh mục tổ chức: một dòng mỗi trạm (workstation), đủ đường đi lên line / công đoạn."
+    cot: [factory_name, plant_code, team_code, group_code, part_code, line_id, line_code, line_name, process_id, process_code, process_name, workstation_id, workstation_code, workstation_name, state, line_state, process_state]
+    luat:
+      - "Danh mục giữ cả RUNNING / HIDDEN / DELETED (dữ liệu cũ còn trỏ tới mã đã ẩn/xoá)."
+      - "Một mã process có thể có ở nhiều line; hỏi theo công đoạn mà không nêu line thì gộp mọi line có mã đó."
+
+  dim_material:
+    mo_ta: "Danh mục vật tư."
+    cot: [material_id, material_code, material_name, material_type, model_code, gi_unit, safety_stock, material_group_code, material_group_name, state]
+
+  dim_equipment:
+    mo_ta: "Danh mục máy."
+    cot: [equipment_id, equipment_code, equipment_name, equipment_status, equipment_model, line_id, process_id, workstation_id, equipment_class_code, equipment_class_name, equipment_type, equipment_group_code, equipment_group_name, state]
