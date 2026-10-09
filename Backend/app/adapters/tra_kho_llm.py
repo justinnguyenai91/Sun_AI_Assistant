@@ -90,6 +90,16 @@ def nap_schema(path: str = SCHEMA_PATH) -> Dict[str, Any]:
             if c not in (kiem.get("can_cot") or []) or not isinstance(vs, list) or not vs \
                     or not all(isinstance(v, str) and v for v in vs):
                 raise SchemaLoi("bang %s: gia_tri cua %r sai" % (ten, c))
+        dang = kiem.get("dang_gia_tri") or {}
+        if not isinstance(dang, dict):
+            raise SchemaLoi("bang %s: dang_gia_tri phai la dict" % ten)
+        for c, mau in dang.items():
+            if c not in (kiem.get("can_cot") or []) or c in gt or not isinstance(mau, str) or not mau:
+                raise SchemaLoi("bang %s: dang_gia_tri cua %r sai" % (ten, c))
+            try:
+                re.compile(mau)
+            except re.error:
+                raise SchemaLoi("bang %s: dang_gia_tri cua %r khong phai regex" % (ten, c))
     return sc
 
 
@@ -195,6 +205,10 @@ _TU_KET = frozenset("end null true false current_date current_timestamp current_
 _COT_DUNG = frozenset(("is_valid",))  # cot boolean: chi nhan `is_valid` / `is_valid = true` / `is_valid IS TRUE`
 _HET_WHERE = frozenset("group having order limit offset window".split())
 _HET_GROUP = frozenset("having order limit offset window".split())
+# DISTINCT doi so lieu cua cac ham nay (bo gia tri trung); min/max/string_agg DISTINCT khong doi nghia
+_HAM_CAM_DISTINCT = frozenset("sum avg stddev stddev_samp stddev_pop variance".split())
+# Thong ke tren dong cua bang da gop = thong ke tren nhom, khong phai tren su kien
+_HAM_THONG_KE = frozenset("avg stddev stddev_samp stddev_pop variance percentile_cont percentile_disc mode".split())
 
 
 def _la_ten(t: Any) -> bool:
@@ -441,6 +455,7 @@ def _kiem_bang_luat(toks: List[Any], sau: List[int], luat: List[Tuple[str, Dict[
     chon = {c for c in (_cot_tron(p) for p in _cat(toks, sau, dau, i_from, 0)) if c}
     for b, kiem in luat:
         gia_tri = kiem.get("gia_tri") or {}
+        dang_gt = kiem.get("dang_gia_tri") or {}
         for c in kiem.get("can_cot") or []:
             v = loc.get(c)
             if c in _COT_DUNG:
@@ -449,6 +464,10 @@ def _kiem_bang_luat(toks: List[Any], sau: List[int], luat: List[Tuple[str, Dict[
                 continue
             if v is not None:
                 hop_le = gia_tri.get(c)
+                dang = dang_gt.get(c)
+                if v and True not in v and dang and not all(re.fullmatch(dang, x) for x in v):
+                    # vd month '2026-8' / '2026-08-01': sai dang thi = so 0 dong im lang, khong phai "khong co ton"
+                    return "core.%s: gia tri loc cot %s sai dang (chuoi khop dung %s)" % (b, c, dang)
                 if not v or True in v or (hop_le and not v <= set(hop_le)):
                     return "core.%s: gia tri loc cot %s khong hop le (chi nhan %s, dung hoa/thuong)" % (
                         b, c, ", ".join("'%s'" % x for x in hop_le) if hop_le else "chuoi 'gia tri'")
@@ -461,6 +480,65 @@ def _kiem_bang_luat(toks: List[Any], sau: List[int], luat: List[Tuple[str, Dict[
         if kiem.get("loi_manual") and loc.get("level") != {"part"} and loc.get("input_type") != {"MANUAL"}:
             return ("core.%s: so loi thanh pham chi tinh input_type = 'MANUAL' (ve AND ngoai cung cua WHERE), hoac "
                     "chi lay level = 'part'" % b)
+    return ""
+
+
+def _doi_so(toks: List[Any], sau: List[int], i: int) -> Optional[List[Any]]:
+    """toks[i] la ten ham, toks[i+1] = '(' -> cac token trong cap ngoac; khong phai goi ham -> None."""
+    if i + 1 >= len(toks) or toks[i + 1].kind != "punct" or toks[i + 1].text != "(":
+        return None
+    for j in range(i + 2, len(toks)):
+        if toks[j].kind == "punct" and toks[j].text == ")" and sau[j] == sau[i + 1]:
+            return toks[i + 2:j]
+    raise IndexError("ngoac ham khong dong")
+
+
+def _ve_cot_tron(p: List[Any], cot: set) -> Optional[str]:
+    """`[q.]cot` dung mot cot cua bang (ke ca ten ngoac kep) -> ten cot; khac -> None."""
+    p = _bo_ngoac(p)
+    if len(p) == 3 and p[0].kind == "id" and p[1].kind == "punct" and p[1].text == ".":
+        p = p[2:]
+    if len(p) == 1 and p[0].kind == "id" and p[0].norm in cot:
+        return p[0].norm
+    return None
+
+
+def _kiem_ham_gop(toks: List[Any], sau: List[int], bang_gop: List[str], sc: Dict[str, Any]) -> str:
+    """Ham gop cong sai so (moi bang: SUM/AVG DISTINCT; bang da gop: AVG/thong ke, SUM khong phai cot). Ly do / ""."""
+    cot_gop: set = set()
+    for b in bang_gop:
+        cot_gop.update(sc[b].get("cot") or [])
+    for i, t in enumerate(toks):
+        if t.kind != "id":
+            continue
+        ds = _doi_so(toks, sau, i)
+        if ds is None:
+            continue
+        if t.norm in _HAM_CAM_DISTINCT and ds and _la_tu(ds[0], "distinct"):
+            # DISTINCT bo cac dong trung GIA TRI (hai line cung 5 sp -> tinh 5 mot lan) -> so sai im lang
+            return "khong dung %s(DISTINCT ...): cong / trung binh moi dong, khong bo gia tri trung" % t.norm.upper()
+        if not bang_gop:
+            continue
+        ten = ", ".join("core." + b for b in bang_gop)
+        if t.norm in _HAM_THONG_KE:
+            # Moi dong gop la mot nhom (ngay x line x ...) co so su kien khac nhau: trung binh dong gop khong phai
+            # trung binh su kien; lay SUM tu so / SUM mau so
+            return ("%s da gop san: khong dung %s (trung binh tren dong gop); tinh SUM(tu) / SUM(mau)"
+                    % (ten, t.norm.upper()))
+        if t.norm == "sum":
+            p = ds[1:] if ds and _la_tu(ds[0], "all") else ds
+            # Doi so chi la cot tron noi bang + / -: SUM(1), SUM(CASE ..THEN 1), SUM(is_valid::int), SUM(qty/qty)...
+            # deu dem dong gop -> so sai im lang. Moi cot mot lan (SUM(qty - qty) la hang 0)
+            ve: List[List[Any]] = [[]]
+            for x in _bo_ngoac(p):
+                if x.kind == "op" and x.text in ("+", "-"):
+                    ve.append([])
+                else:
+                    ve[-1].append(x)
+            ten_cot = [_ve_cot_tron(v, cot_gop) for v in ve]
+            if not p or None in ten_cot or len(set(ten_cot)) != len(ten_cot):
+                return ("%s da gop san: SUM chi nhan cot cua bang noi bang + / - (vd SUM(qty), SUM(rows)), khong "
+                        "hang so / CASE / ep kieu / ham" % ten)
     return ""
 
 
@@ -500,6 +578,9 @@ def _kiem_luat(sql: str, kq: guard.KiemSql) -> Tuple[Optional[guard.KiemSql], st
     for b in bang:
         if kiem[b].get("cam_dem_dong") and co_count:
             return None, "core.%s da gop san: khong dung COUNT (moi dang); dem bang SUM(rows) / SUM(po_count)" % b
+    ly = _kiem_ham_gop(toks, sau, [b for b in bang if kiem[b].get("cam_dem_dong")], sc)
+    if ly:
+        return None, ly
     cot_bang = set()
     for b in bang:
         cot_bang.update(sc[b].get("cot") or [])

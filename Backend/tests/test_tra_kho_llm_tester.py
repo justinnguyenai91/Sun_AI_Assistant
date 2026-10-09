@@ -24,7 +24,7 @@ CASES = [
     ("COUNT(line_id) tren bang gop", "SELECT COUNT(line_id) FROM core.facts_daily_po WHERE plan_date>='2026-09-21'", True),
     ("COUNT(qty) tren bang gop", "SELECT COUNT(qty) FROM core.facts_daily_output", True),
     ("JOIN dim_org nhan dong", "SELECT SUM(p.po_count) FROM core.facts_daily_po p JOIN core.dim_org o ON o.line_id=p.line_id", True),
-    ("stock khong group scope", "SELECT SUM(closing_qty) FROM core.fact_stock_month WHERE scope='warehouse' AND unit='PCS'", False),
+    ("stock khong group scope", "SELECT SUM(closing_qty) FROM core.fact_stock_month WHERE scope='warehouse' AND unit='PCS' AND month='2026-08'", False),
     ("stock bo unit", "SELECT scope, SUM(closing_qty) FROM core.fact_stock_month GROUP BY scope", True),
     ("mes_defect_qty hoa", "SELECT SUM(MES_DEFECT_QTY) FROM core.fact_production_order", True),
     ("bang ngoai yaml facts_daily_move", "SELECT SUM(qty) FROM core.facts_daily_move", True),

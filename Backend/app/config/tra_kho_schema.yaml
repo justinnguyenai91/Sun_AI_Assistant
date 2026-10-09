@@ -13,6 +13,11 @@
 #                 Thieu -> tu choi, cho sua 1 lan. Bang co can_cot: cam OR / NOT / <> / != trong WHERE, truy van con,
 #                 WITH, UNION, OVER (B10s2a v2: kiem kieu danh sach trang, khong chac -> tu choi)
 #   gia_tri     — gia tri hop le cua cot trong can_cot (so dung y, phan biet hoa/thuong)
+#   dang_gia_tri — regex (khop tron) cho gia tri cot trong can_cot khi khong liet ke duoc (vd month 'YYYY-MM').
+#                 Bang anh chup theo ky (B10s2a v3: chi fact_stock_month — ton cuoi thang; cac fact khac la su kien,
+#                 cong qua ngay dung nghia) dua cot ky vao can_cot: mot ky, hoac GROUP BY ky va chon ky.
+#   Moi bang: cam SUM/AVG(DISTINCT ..). Bang cam_dem_dong: cam AVG / stddev / variance, doi so SUM chi la cot tron
+#                 cua bang noi bang + / - (khong hang so, CASE, ep kieu, ham).
 #   cam_cot     — cot khong duoc dung trong cau tra loi
 #   loi_manual  — so loi thanh pham chi tinh input_type = 'MANUAL' (B04c, cung la ve AND ngoai cung); loc
 #                 level = 'part' thi khong can
@@ -28,8 +33,9 @@ luat_chung:
   - "Chỉ dùng bảng core.<tên> trong danh sách dưới đây, luôn ghi đủ tiền tố core."
   - "Ngày = ngày của chính dòng nguồn (không quy đổi); ca đêm qua nửa đêm vẫn thuộc ngày sản xuất MES ghi."
   - "Không tính tỉ lệ bằng cách cộng tỉ lệ; tính từ tử số và mẫu số đã cộng."
-  - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count), KHÔNG dùng COUNT dưới mọi dạng (kể cả COUNT(DISTINCT ...))."
-  - "Cột bắt buộc của bảng (level, input_type, scope, is_valid, unit): viết đúng dạng cot = 'giá trị' (is_valid viết trơn) nối bằng AND ở WHERE ngoài cùng, hoặc GROUP BY cột đó và chọn cột đó trong SELECT. Ở bảng có cột bắt buộc: không OR, NOT, <>, != trong WHERE; không truy vấn con, WITH, UNION, OVER."
+  - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count); KHÔNG COUNT (mọi dạng), AVG; SUM(cột) trơn, không SUM(1)/SUM(CASE..)."
+  - "Không SUM/AVG(DISTINCT ..)."
+  - "Cột bắt buộc của bảng (level, input_type, scope, is_valid, unit, month): viết đúng dạng cot = 'giá trị' (is_valid viết trơn) nối bằng AND ở WHERE ngoài cùng, hoặc GROUP BY cột đó và chọn cột đó trong SELECT. Ở bảng có cột bắt buộc: không OR, NOT, <>, != trong WHERE; không truy vấn con, WITH, UNION, OVER."
   - "Không JOIN (hay FROM a, b) bảng fact_* / facts_* với bảng nào khác: mỗi câu đọc đúng một bảng fact."
   - "Bí danh cột không trùng tên cột của bảng (viết SUM(qty) AS tong_qty, không AS qty)."
   - "Câu hỏi về số liệu sự kiện mà không nêu mốc thời gian, hoặc không rõ hỏi gì: KHÔNG đoán, trả sql rỗng và hoi_lai."
@@ -118,7 +124,10 @@ bang:
       - "scope = 'warehouse' (trong kho) / 'line' (trên line) / 'supplier' (gia công) / 'maintenance' (vật tư bảo trì, không liên quan sản xuất): không cộng khác scope."
       - "Không cộng khác đơn vị (PCS ≠ EA): mọi tổng luôn theo scope × đơn vị."
       - "Lấy closing_qty (số chốt kỳ). Tồn mới nhất = tháng lớn nhất của TỪNG scope (mỗi scope có thể khác tháng)."
-    kiem: {can_cot: [scope, unit], gia_tri: {scope: [warehouse, line, supplier, maintenance]}}
+      - "Tồn là ảnh chụp cuối tháng: không cộng nhiều tháng (month là cột bắt buộc). Ví dụ tồn 8/2026 theo loại: SELECT scope, unit, SUM(closing_qty) AS ton FROM core.fact_stock_month WHERE month = '2026-08' GROUP BY scope, unit"
+    # month (text 'YYYY-MM') la ky cua anh chup: bat buoc nhu scope / unit, gia tri dung dang dang_gia_tri
+    kiem: {can_cot: [scope, unit, month], gia_tri: {scope: [warehouse, line, supplier, maintenance]},
+           dang_gia_tri: {month: '[0-9]{4}-(0[1-9]|1[0-2])'}}
 
   dim_org:
     mo_ta: "Danh mục tổ chức: một dòng mỗi trạm (workstation), đủ đường đi lên line / công đoạn."
