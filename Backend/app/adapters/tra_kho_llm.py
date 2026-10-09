@@ -7,8 +7,9 @@ Nguyen tac:
     (khong de LLM "noi" ra so lieu).
   * Ma nha may phai dung y het guard.NHA_MAY (khong viet thuong, khong tu lui ve FAC01) va kiem TRUOC khi goi LLM.
   * Cau qua cong B10s1 van phai qua them lop nay: chi bang co trong app/config/tra_kho_schema.yaml (tap con cua
-    guard.BANG), va luat nghiep vu toi thieu cua bang (cot bat buoc / cot cam / loi MANUAL). Day la kiem "co nhac
-    toi cot", khong chung minh nghia dung — thieu thi tu choi chu khong doan.
+    guard.BANG), va luat nghiep vu cua bang (cot bat buoc / cot cam / loi MANUAL) kiem theo DANH SACH TRANG: dieu
+    kien bat buoc phai la ve AND ngoai cung cua WHERE dung dang (hoac GROUP BY tach nhom); OR / NOT / <> / truy
+    van con / JOIN bang fact / bi danh trung ten cot / COUNT tren bang gop -> tu choi. Khong chac -> tu choi.
   * Cong / luat / kho tu choi vi loi cua cau SQL -> cho LLM sua DUNG MOT lan kem ly do; van hong -> {ok: False}.
     Loi ha tang (Groq het gio / 429, kho tat, qua thoi gian) -> {ok: False} ngay, khong goi them.
   * Cache Redis chi giu cau SQL da chay duoc, khoa gom nha may + phien ban luoc do + ngay VN; trung cache van kiem
@@ -82,6 +83,13 @@ def nap_schema(path: str = SCHEMA_PATH) -> Dict[str, Any]:
         for c in list(kiem.get("can_cot") or []) + list(kiem.get("cam_cot") or []):
             if not isinstance(c, str) or not guard._TEN_THUONG.fullmatch(c):
                 raise SchemaLoi("bang %s: cot kiem la %r" % (ten, c))
+        gt = kiem.get("gia_tri") or {}
+        if not isinstance(gt, dict):
+            raise SchemaLoi("bang %s: gia_tri phai la dict" % ten)
+        for c, vs in gt.items():
+            if c not in (kiem.get("can_cot") or []) or not isinstance(vs, list) or not vs \
+                    or not all(isinstance(v, str) and v for v in vs):
+                raise SchemaLoi("bang %s: gia_tri cua %r sai" % (ten, c))
     return sc
 
 
@@ -178,28 +186,286 @@ def _co_so(s: str) -> bool:
     return any(unicodedata.category(ch) == "Nd" for ch in s)
 
 
-def _tokens(sql: str) -> Tuple[set, set]:
-    """(ten cot/dinh danh viet thuong, gia tri chuoi) ngoai chu thich — dung bo tach cua cong de chuoi/chu thich
-    khong lam gia 'co nhac cot'."""
-    ids, strs = set(), set()
-    for t in guard._tach(sql):
-        if t.kind == "id":
-            ids.add(t.text.lower())
-        elif t.kind == "str":
-            strs.add(t.text[1:-1].replace("''", "'"))
-    return ids, strs
+# Tu khoa / tu cu phap: dinh danh nay dung sau mot bieu thuc KHONG phai bi danh (DESC, NULLS LAST, AT TIME ZONE...)
+_TU_KHOA = (guard._DU_TRU | guard._TU_KHOA_NGOAC | guard._KHONG_PHAI_ALIAS
+            | frozenset("nulls first last precision within filter over at time zone".split()))
+# Tu khoa ma chinh no la gia tri / ket thuc bieu thuc: `CASE ... END lv`, `NULL lv`, `x::double precision lv`
+_TU_KET = frozenset("end null true false current_date current_timestamp current_time localtime localtimestamp "
+                    "precision".split())
+_COT_DUNG = frozenset(("is_valid",))  # cot boolean: chi nhan `is_valid` / `is_valid = true` / `is_valid IS TRUE`
+_HET_WHERE = frozenset("group having order limit offset window".split())
+_HET_GROUP = frozenset("having order limit offset window".split())
 
 
-def _dem_dong(sql: str) -> bool:
-    """Co COUNT(*) / COUNT(1) (dem dong) — tren bang gop la dem nhom, khong phai so su kien. COUNT(DISTINCT x) van
-    duoc (vd so line co loi)."""
-    t = [x.text.lower() if x.kind == "id" else x.text for x in guard._tach(sql)]
-    return any(t[i] == "count" and t[i + 1] == "(" and t[i + 2] in ("*", "1") and t[i + 3] == ")"
-               for i in range(len(t) - 3))
+def _la_ten(t: Any) -> bool:
+    """Dinh danh co the la ten cot / bi danh: ngoac kep, hoac khong phai tu khoa."""
+    return t is not None and t.kind == "id" and (t.quoted or t.norm not in _TU_KHOA)
+
+
+def _ket_bieu_thuc(t: Any) -> bool:
+    if t.kind in ("num", "str"):
+        return True
+    if t.kind == "punct":
+        return t.text in ")]"
+    return t.kind == "id" and (t.quoted or t.norm not in _TU_KHOA or t.norm in _TU_KET)
+
+
+def _la_tu(t: Any, *tu: str) -> bool:
+    # Tu khoa that (khong ngoac kep): "or" ngoac kep la ten cot, khong phai toan tu
+    return t is not None and t.kind == "id" and not t.quoted and t.norm in tu
+
+
+def _ngoac(toks: List[Any]) -> Tuple[List[int], List[str], Dict[int, str]]:
+    """(do sau moi token, ten mo cua ngoac bao token, ten mo cua cap ngoac theo vi tri ')'). Cong da kiem cap."""
+    sau: List[int] = []
+    mo: List[str] = []
+    dong_mo: Dict[int, str] = {}
+    st: List[str] = []
+    for i, t in enumerate(toks):
+        if t.kind == "punct" and t.text in ")]":
+            dong_mo[i] = st.pop()
+        sau.append(len(st))
+        mo.append(st[-1] if st else "")
+        if t.kind == "punct" and t.text in "([":
+            p = toks[i - 1] if i else None
+            ten = "[" if t.text == "[" else (p.norm if p is not None and p.kind == "id" else "")
+            if ten == "on" and i >= 2 and _la_tu(toks[i - 2], "distinct"):
+                ten = "distinct on"
+            st.append(ten)
+    return sau, mo, dong_mo
+
+
+def _bi_danh(toks: List[Any], mo: List[str], dong_mo: Dict[int, str]) -> List[str]:
+    """Moi bi danh (cot va bang), co AS hoac ngam: dinh danh dung ngay sau mot bieu thuc. Bat thua (vd `ROWS
+    UNBOUNDED PRECEDING`) chi la ten khong trung cot nen vo hai; bat thieu moi nguy -> nghieng ve bat thua."""
+    out: List[str] = []
+    for i in range(1, len(toks)):
+        t, a = toks[i], toks[i - 1]
+        if t.kind != "id":
+            continue
+        if _la_tu(a, "as"):
+            if mo[i - 1] != "cast":  # CAST(x AS date): 'date' la kieu
+                out.append(t.norm)
+            continue
+        if not _la_ten(t):
+            continue
+        if a.kind == "punct" and a.text == ")" and dong_mo.get(i - 1) == "distinct on":
+            continue
+        if _ket_bieu_thuc(a):
+            out.append(t.norm)
+    return out
+
+
+def _nhieu_quan_he(toks: List[Any], sau: List[int], mo: List[str]) -> bool:
+    """Co JOIN hoac FROM a, b o bat ky tang nao (ke ca truy van con / CTE)."""
+    in_from: Dict[int, bool] = {}
+    for i, t in enumerate(toks):
+        d = sau[i]
+        if t.kind == "punct" and t.text in "([":
+            in_from[d + 1] = False
+            continue
+        if t.kind == "punct" and t.text == ",":
+            if in_from.get(d):
+                return True
+            continue
+        if t.kind != "id" or t.quoted:
+            continue
+        if t.norm == "join":
+            return True
+        if t.norm == "from":
+            if mo[i] in guard._HAM_CO_FROM or (i and _la_tu(toks[i - 1], "distinct")):
+                continue
+            in_from[d] = True
+        elif t.norm in guard._HET_FROM:
+            in_from[d] = False
+    return False
+
+
+def _cat(toks: List[Any], sau: List[int], tu: int, den: int, base: int) -> List[List[Any]]:
+    """Tach toks[tu:den] theo dau ',' o do sau base."""
+    out: List[List[Any]] = [[]]
+    for i in range(tu, den):
+        if sau[i] == base and toks[i].kind == "punct" and toks[i].text == ",":
+            out.append([])
+        else:
+            out[-1].append(toks[i])
+    return [p for p in out if p]
+
+
+def _ten_cot(p: List[Any], i: int) -> Tuple[Optional[str], int]:
+    """`[q.]cot` bat dau tai i -> (ten cot, vi tri sau)."""
+    if i < len(p) and _la_ten(p[i]):
+        if i + 2 < len(p) and p[i + 1].kind == "punct" and p[i + 1].text == "." and _la_ten(p[i + 2]):
+            return p[i + 2].norm, i + 3
+        return p[i].norm, i + 1
+    return None, i
+
+
+def _cot_tron(p: List[Any]) -> Optional[str]:
+    """Muc SELECT / GROUP BY dung la `[q.]cot` (cho phep them `AS x` / bi danh ngam o SELECT)."""
+    c, j = _ten_cot(p, 0)
+    if c is None:
+        return None
+    if j == len(p) or (j + 1 == len(p) and _la_ten(p[j])) or (j + 2 == len(p) and _la_tu(p[j], "as")):
+        return c
+    return None
+
+
+def _bo_ngoac(p: List[Any]) -> List[Any]:
+    """Bo cap ngoac bao ca ve: ((level = 'part')) -> level = 'part'."""
+    while len(p) >= 2 and p[0].kind == "punct" and p[0].text == "(" and p[-1].kind == "punct" and p[-1].text == ")":
+        d = 0
+        for k, t in enumerate(p):
+            if t.kind == "punct" and t.text in "([":
+                d += 1
+            elif t.kind == "punct" and t.text in ")]":
+                d -= 1
+                if d == 0 and k != len(p) - 1:
+                    return p  # (a) AND (b): ngoac dau dong truoc het ve
+        p = p[1:-1]
+    return p
+
+
+def _ve_and(p: List[Any]) -> List[List[Any]]:
+    """Cac ve AND ngoai cung (lam phang ngoac bao ca ve). AND cua BETWEEN / trong CASE khong tach."""
+    p = _bo_ngoac(p)
+    parts: List[List[Any]] = [[]]
+    d, between, case = 0, False, 0
+    for t in p:
+        if t.kind == "punct" and t.text in "([":
+            d += 1
+        elif t.kind == "punct" and t.text in ")]":
+            d -= 1
+        elif d == 0 and t.kind == "id" and not t.quoted:
+            if t.norm == "case":
+                case += 1
+            elif t.norm == "end" and case:
+                case -= 1
+            elif t.norm == "between":
+                between = True
+            elif t.norm == "and" and not case:
+                if between:
+                    between = False
+                else:
+                    parts.append([])
+                    continue
+        parts[-1].append(t)
+    if len(parts) == 1:
+        return [p] if p else []
+    out: List[List[Any]] = []
+    for q in parts:
+        out.extend(_ve_and(q))
+    return out
+
+
+def _dieu_kien(p: List[Any]) -> Optional[Tuple[str, set]]:
+    """Ve AND dung dang danh sach trang -> (cot, tap gia tri); True = loc cot boolean dung. Khac dang -> None."""
+    def gia_tri(t: Any) -> Any:
+        if t.kind == "str":
+            return t.text[1:-1].replace("''", "'")
+        if _la_tu(t, "true"):
+            return True
+        return None
+
+    if len(p) >= 3 and p[0].kind == "str" and p[1].kind == "op" and p[1].text == "=":
+        c, j = _ten_cot(p, 2)
+        return (c, {gia_tri(p[0])}) if c and j == len(p) else None
+    c, j = _ten_cot(p, 0)
+    if c is None:
+        return None
+    if j == len(p):
+        return c, {True}
+    rest = p[j:]
+    if len(rest) == 2 and rest[0].kind == "op" and rest[0].text == "=":
+        v = gia_tri(rest[1])
+        return (c, {v}) if v is not None else None
+    if len(rest) == 2 and _la_tu(rest[0], "is") and _la_tu(rest[1], "true"):
+        return c, {True}
+    if len(rest) >= 4 and _la_tu(rest[0], "in") and rest[1].kind == "punct" and rest[1].text == "(" \
+            and rest[-1].kind == "punct" and rest[-1].text == ")":
+        trong = rest[2:-1]
+        vals = trong[0::2]
+        phay = trong[1::2]
+        if vals and all(t.kind == "str" for t in vals) and all(t.kind == "punct" and t.text == "," for t in phay) \
+                and len(vals) == len(phay) + 1:
+            return c, {gia_tri(t) for t in vals}
+    return None
+
+
+def _kiem_bang_luat(toks: List[Any], sau: List[int], luat: List[Tuple[str, Dict[str, Any]]]) -> str:
+    """Bang co can_cot / loi_manual: chi MOT SELECT phang, dieu kien la ve AND ngoai cung. Tra ly do hoac ""."""
+    ten = ", ".join("core." + b for b, _ in luat)
+    if _la_tu(toks[0], "with") or any(_la_tu(t, "select") for t in toks[1:]):
+        return "%s: khong dung truy van con / WITH (viet mot SELECT phang)" % ten
+    for i, t in enumerate(toks):
+        if _la_tu(t, "union", "intersect", "except"):
+            return "%s: khong dung UNION / INTERSECT / EXCEPT" % ten
+        if _la_tu(t, "over"):
+            return "%s: khong dung ham cua so OVER (cong lan giua cac nhom)" % ten
+        if _la_tu(t, "distinct") and i + 1 < len(toks) and _la_tu(toks[i + 1], "from"):
+            return "%s: khong dung IS DISTINCT FROM" % ten
+    o0 = [i for i, t in enumerate(toks) if sau[i] == 0]
+    i_from = next((i for i in o0 if _la_tu(toks[i], "from")), None)
+    i_where = next((i for i in o0 if _la_tu(toks[i], "where")), None)
+    if i_from is None:
+        return "%s: khong tim thay FROM" % ten
+    het = len(toks)
+    where: List[Any] = []
+    if i_where is not None:
+        het_w = next((i for i in o0 if i > i_where and _la_tu(toks[i], *_HET_WHERE)), het)
+        where = toks[i_where + 1:het_w]
+        for k, t in enumerate(where):
+            if _la_tu(t, "or"):
+                return "%s: khong dung OR trong WHERE (moi dieu kien la mot ve AND)" % ten
+            if _la_tu(t, "not") and not (k and _la_tu(where[k - 1], "is") and k + 1 < len(where)
+                                         and _la_tu(where[k + 1], "null")):
+                return "%s: khong dung NOT trong WHERE (chi IS NOT NULL)" % ten
+            if t.kind == "op" and ("<>" in t.text or "!" in t.text or
+                                   (t.text.endswith("<") and k + 1 < len(where) and where[k + 1].kind == "op"
+                                    and where[k + 1].text.startswith(">"))):
+                return "%s: khong dung <> / != trong WHERE (viet cot = 'gia tri')" % ten
+    loc: Dict[str, set] = {}
+    for p in _ve_and(where):
+        r = _dieu_kien(_bo_ngoac(p))
+        if r:
+            loc[r[0]] = loc[r[0]] & r[1] if r[0] in loc else set(r[1])
+    # GROUP BY / SELECT: cot tron moi tinh la tach nhom
+    nhom: set = set()
+    i_group = next((i for i in o0 if _la_tu(toks[i], "group") and i + 1 < het and _la_tu(toks[i + 1], "by")), None)
+    if i_group is not None:
+        het_g = next((i for i in o0 if i > i_group + 1 and _la_tu(toks[i], *_HET_GROUP)), het)
+        nhom = {c for c in (_cot_tron(p) for p in _cat(toks, sau, i_group + 2, het_g, 0)) if c}
+    dau = 1
+    if dau < i_from and _la_tu(toks[dau], "distinct", "all"):
+        dau += 1
+    chon = {c for c in (_cot_tron(p) for p in _cat(toks, sau, dau, i_from, 0)) if c}
+    for b, kiem in luat:
+        gia_tri = kiem.get("gia_tri") or {}
+        for c in kiem.get("can_cot") or []:
+            v = loc.get(c)
+            if c in _COT_DUNG:
+                if v != {True}:
+                    return "core.%s: phai loc %s bang mot ve AND ngoai cung: WHERE %s AND ..." % (b, c, c)
+                continue
+            if v is not None:
+                hop_le = gia_tri.get(c)
+                if not v or True in v or (hop_le and not v <= set(hop_le)):
+                    return "core.%s: gia tri loc cot %s khong hop le (chi nhan %s, dung hoa/thuong)" % (
+                        b, c, ", ".join("'%s'" % x for x in hop_le) if hop_le else "chuoi 'gia tri'")
+                if len(v) == 1:
+                    continue
+            if c in nhom and c in chon:
+                continue
+            return ("core.%s: cot %s phai loc dung dang `%s = 'gia tri'` (ve AND ngoai cung cua WHERE) hoac GROUP BY "
+                    "%s va chon %s trong SELECT" % (b, c, c, c, c))
+        if kiem.get("loi_manual") and loc.get("level") != {"part"} and loc.get("input_type") != {"MANUAL"}:
+            return ("core.%s: so loi thanh pham chi tinh input_type = 'MANUAL' (ve AND ngoai cung cua WHERE), hoac "
+                    "chi lay level = 'part'" % b)
+    return ""
 
 
 def kiem_cau_llm(sql: Any) -> Tuple[Optional[guard.KiemSql], str]:
-    """Cong B10s1 + luoc do yaml + luat bang. (KiemSql ok, "") hoac (None, ly do de LLM sua)."""
+    """Cong B10s1 + luoc do yaml + luat bang theo danh sach trang. (KiemSql ok, "") hoac (None, ly do de LLM sua)."""
     if not isinstance(sql, str) or not sql.strip():
         return None, "sql rong hoac khong phai chuoi"
     kq = guard.kiem_sql(sql)
@@ -208,23 +474,51 @@ def kiem_cau_llm(sql: Any) -> Tuple[Optional[guard.KiemSql], str]:
     ngoai = [b for b in kq.bang if b not in BANG_LLM]
     if ngoai:
         return None, "bang ngoai luoc do duoc phep: %s" % ", ".join("core." + b for b in ngoai)
-    ids, strs = _tokens(sql)
-    for b in dict.fromkeys(kq.bang):
-        kiem = (SCHEMA["bang"].get(b) or {}).get("kiem") or {}
-        thieu = [c for c in kiem.get("can_cot") or [] if c not in ids]
-        if thieu:
-            return None, "doc core.%s phai loc/nhom theo cot %s" % (b, ", ".join(thieu))
-        cam = [c for c in kiem.get("cam_cot") or [] if c in ids]
+    try:
+        return _kiem_luat(sql, kq)
+    except (IndexError, KeyError, RecursionError) as e:
+        # Bo kiem gap dang cau la -> khong chac -> tu choi, khong vo
+        return None, "khong kiem duoc luat bang (%s)" % type(e).__name__
+
+
+def _kiem_luat(sql: str, kq: guard.KiemSql) -> Tuple[Optional[guard.KiemSql], str]:
+    toks = guard._tach(sql)
+    sau, mo, dong_mo = _ngoac(toks)
+    bang = list(dict.fromkeys(kq.bang))
+    sc = {b: SCHEMA["bang"].get(b) or {} for b in bang}
+    kiem = {b: sc[b].get("kiem") or {} for b in bang}
+    for i, t in enumerate(toks):
+        if t.kind == "op" and t.text == "*" and i and (_la_tu(toks[i - 1], "select", "distinct", "all")
+                                                      or (toks[i - 1].kind == "punct" and toks[i - 1].text in ",.")):
+            return None, "khong SELECT *: ghi ro tung cot can lay"
+    if any(b.startswith(("fact_", "facts_")) for b in bang) and _nhieu_quan_he(toks, sau, mo):
+        return None, ("khong JOIN / FROM a, b voi bang fact (dim_org mot dong moi tram -> nhan dong khi cong): doc "
+                      "mot bang fact, dung san cot line_code / model_code cua no")
+    # COUNT( duoi moi dang (*, 1, cot, DISTINCT): tren bang gop deu dem dong gop, khong phai so su kien
+    co_count = any(_la_tu(t, "count") and i + 1 < len(toks) and toks[i + 1].kind == "punct"
+                   and toks[i + 1].text == "(" for i, t in enumerate(toks))
+    for b in bang:
+        if kiem[b].get("cam_dem_dong") and co_count:
+            return None, "core.%s da gop san: khong dung COUNT (moi dang); dem bang SUM(rows) / SUM(po_count)" % b
+    cot_bang = set()
+    for b in bang:
+        cot_bang.update(sc[b].get("cot") or [])
+        cot_bang.update(kiem[b].get("can_cot") or [])
+        if kiem[b].get("loi_manual"):
+            cot_bang.add("input_type")
+    trung = sorted({a for a in _bi_danh(toks, mo, dong_mo) if a in cot_bang})
+    if trung:
+        return None, "bi danh trung ten cot: %s (dat ten khac, vd tong_qty)" % ", ".join(trung)
+    ids = {t.norm for t in toks if t.kind == "id"}
+    for b in bang:
+        cam = [c for c in kiem[b].get("cam_cot") or [] if c in ids]
         if cam:
             return None, "core.%s: khong dung cot %s" % (b, ", ".join(cam))
-        if kiem.get("cam_dem_dong") and _dem_dong(sql):
-            return None, "core.%s da gop san: dem bang SUM(rows) / SUM(po_count), khong COUNT(*)" % b
-        if kiem.get("loi_manual"):
-            # Chi lay loi linh kien (co 'part', khong 'product') thi input_type NULL, khong can MANUAL
-            chi_part = "part" in strs and "product" not in strs
-            if not chi_part and not ("input_type" in ids and "MANUAL" in strs):
-                return None, ("core.%s: so loi thanh pham chi tinh input_type = 'MANUAL' (hoac chi lay level = "
-                              "'part')" % b)
+    luat = [(b, kiem[b]) for b in bang if kiem[b].get("can_cot") or kiem[b].get("loi_manual")]
+    if luat:
+        ly = _kiem_bang_luat(toks, sau, luat)
+        if ly:
+            return None, ly
     return kq, ""
 
 

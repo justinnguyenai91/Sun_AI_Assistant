@@ -128,7 +128,100 @@ def _sql(s):
     return '{"sql": "%s", "giai_thich": "mo ta"}' % s.replace('"', '\\"')
 
 
-OK_OUT = "SELECT date, sum(qty) AS qty FROM core.facts_daily_output WHERE date = '2026-10-08' GROUP BY date"
+_DD = "SELECT sum(qty) AS tong FROM core.facts_daily_defect WHERE "
+_LS = "SELECT scope, sum(minutes) AS phut FROM core.fact_loss_time WHERE "
+# v2 (tester B10s2a): luat bang kiem theo danh sach trang — ve AND ngoai cung, dung dang; khong chac -> tu choi.
+# (ten, sql, qua?) — gom lop dau vao: hoa/thuong, trang la, ngoac thua, nhay kep, Unicode dong dang, chu thich giua
+LUAT_V2 = (
+    ("v2 level <> part", _DD + "level <> 'part'", False),
+    ("v2 level != part", _DD + "level != 'part'", False),
+    ("v2 < chu thich > (tach <>)", _DD + "level < /**/ > 'part'", False),
+    ("v2 level='part' OR AUTO", _DD + "level='part' OR input_type='AUTO'", False),
+    ("v2 OR o ve khac", _DD + "level='part' AND (line_code='A' OR line_code='B')", False),
+    ("v2 <> o ve khac", _DD + "level='part' AND line_code <> 'A'", False),
+    ("v2 NOT o ve khac", _DD + "level='part' AND NOT (line_code = 'A')", False),
+    ("v2 input_type <> MANUAL", _DD + "level='product' AND input_type <> 'MANUAL'", False),
+    ("v2 AUTO + chuoi MANUAL o cot khac", _DD + "level='product' AND input_type='AUTO' AND symptom_code='MANUAL'",
+     False),
+    ("v2 NOT (level=part)", _DD + "NOT (level='part')", False),
+    ("v2 level NOT IN", _DD + "level NOT IN ('part') AND input_type='MANUAL'", False),
+    ("v2 IS DISTINCT FROM", _DD + "level IS DISTINCT FROM 'part' AND input_type='MANUAL'", False),
+    ("v2 level IN 2 gia tri khong GROUP", _DD + "level IN ('product', 'part') AND input_type='MANUAL'", False),
+    ("v2 level IN 2 gia tri + GROUP + chon", "SELECT level, sum(qty) AS tong FROM core.facts_daily_defect WHERE "
+     "level IN ('product', 'part') AND input_type='MANUAL' GROUP BY level", True),
+    ("v2 GROUP level khong chon", "SELECT sum(qty) AS tong FROM core.facts_daily_defect WHERE input_type='MANUAL' "
+     "GROUP BY level", False),
+    ("v2 level mau thuan", _DD + "level='part' AND level='product'", False),
+    ("v2 'PART' sai hoa/thuong", _DD + "level='PART'", False),
+    ("v2 'manual' sai hoa/thuong", _DD + "level='product' AND input_type='manual'", False),
+    ("v2 LEVEL / INPUT_TYPE viet hoa", "select SUM(qty) as tong from CORE.FACTS_DAILY_DEFECT where LEVEL = 'product' "
+     "and INPUT_TYPE = 'MANUAL'", True),
+    ("v2 trang / xuong dong la", "SELECT\tsum(qty)\nFROM core.facts_daily_defect\r\nWHERE   level\n=\n'part'", True),
+    ("v2 ngoac thua ((level='part'))", _DD + "((level='part'))", True),
+    ("v2 ngoac bao ca AND", _DD + "(level='product' AND (input_type='MANUAL'))", True),
+    ("v2 (a) AND (b)", _DD + "(level='product') AND (input_type='MANUAL')", True),
+    ("v2 \"input_type\" ngoac kep dinh danh", _DD + "level='product' AND \"input_type\"='MANUAL'", True),
+    ("v2 \"MANUAL\" nhay kep (la ten cot)", _DD + "level='product' AND input_type=\"MANUAL\"", False),
+    ("v2 'MANUAL' chu Kirin dong dang", _DD + "level='product' AND input_type='MАNUAL'", False),
+    ("v2 ten cot Kirin dong dang", _DD + "lеvel='part'", False),
+    ("v2 ten cot toan khoang", _DD + "ｌｅｖｅｌ='part'", False),
+    ("v2 chu thich giua toan tu", _DD + "level /* a */ = /* b */ 'part'", True),
+    ("v2 chu thich dong giua toan tu", _DD + "level -- a\n= 'part'", True),
+    ("v2 'part' = level dao ve", _DD + "'part' = level", True),
+    ("v2 chuoi '--' khong nuot OR phia sau", _DD + "level='product' AND input_type='MANUAL' AND line_code='--' "
+     "OR input_type='AUTO'", False),
+    ("v2 chuoi '/*' la gia tri thuong", _DD + "level='part' AND line_code = '/*'", True),
+    ("v2 bi danh tren cot", "SELECT d.part_material_code, sum(d.qty) AS tong FROM core.facts_daily_defect d WHERE "
+     "d.level = 'part' GROUP BY d.part_material_code", True),
+    ("v2 BETWEEN khong tach AND", _DD + "level='part' AND date BETWEEN '2026-09-01' AND '2026-09-30'", True),
+    ("v2 IS NOT NULL duoc", _DD + "level='part' AND line_code IS NOT NULL", True),
+    ("v2 truy van con", _DD + "level='part' AND line_id IN (SELECT line_id FROM core.dim_org)", False),
+    ("v2 CTE bang luat", "WITH a AS (SELECT level, qty FROM core.facts_daily_defect WHERE level='part') "
+     "SELECT sum(qty) AS tong FROM a", False),
+    ("v2 OVER cong lan nhom", "SELECT level, sum(sum(qty)) OVER () AS tong FROM core.facts_daily_defect WHERE "
+     "input_type='MANUAL' GROUP BY level", False),
+    ("v2 UNION", _DD + "level='part' UNION ALL " + _DD + "level='part'", False),
+    ("v2 alias AS level", "SELECT sum(qty) AS level, 'MANUAL' AS input_type FROM core.facts_daily_defect", False),
+    ("v2 alias ngam level", "SELECT sum(qty) level FROM core.facts_daily_defect WHERE level='part'", False),
+    ("v2 alias \"level\" ngoac kep", "SELECT sum(qty) AS \"level\" FROM core.facts_daily_defect WHERE level='part'",
+     False),
+    ("v2 alias bang trung cot", "SELECT sum(minutes) AS phut FROM core.fact_loss_time scope WHERE is_valid AND "
+     "scope.scope = 'machine'", False),
+    ("v2 CAST(x AS date) khong phai alias", "SELECT CAST(date AS date) AS ngay, sum(qty) AS tong FROM "
+     "core.facts_daily_output GROUP BY 1", True),
+    ("v2 x::date alias ngam qty", "SELECT date::date qty FROM core.facts_daily_output", False),
+    ("v2 is_valid = true", _LS + "is_valid = true GROUP BY scope", True),
+    ("v2 is_valid IS TRUE", _LS + "is_valid IS TRUE AND scope = 'production' GROUP BY scope", True),
+    ("v2 is_valid = false", _LS + "is_valid = false GROUP BY scope", False),
+    ("v2 NOT is_valid", _LS + "NOT is_valid GROUP BY scope", False),
+    ("v2 is_valid IS NOT FALSE", _LS + "is_valid IS NOT FALSE GROUP BY scope", False),
+    ("v2 scope sai gia tri", "SELECT sum(minutes) AS phut FROM core.fact_loss_time WHERE is_valid AND "
+     "scope = 'line'", False),
+    ("v2 loss du + productivity", "SELECT sum(minutes) AS phut FROM core.facts_daily_loss WHERE scope = 'production' "
+     "AND is_valid AND (productivity = 'Y')", True),
+    ("v2 ton scope IN 1 gia tri", "SELECT sum(closing_qty) AS ton FROM core.fact_stock_month WHERE "
+     "scope IN ('warehouse') AND unit = 'PCS'", True),
+    ("v2 ton 'Warehouse' sai hoa", "SELECT sum(closing_qty) AS ton FROM core.fact_stock_month WHERE "
+     "scope = 'Warehouse' AND unit = 'PCS'", False),
+    ("v2 COUNT(line_id) bang gop", "SELECT COUNT(line_id) AS n FROM core.facts_daily_po", False),
+    ("v2 COUNT (qty) co cach", "SELECT count (qty) AS n FROM core.facts_daily_output", False),
+    ("v2 JOIN dim_org", "SELECT sum(p.po_count) AS n FROM core.facts_daily_po p JOIN core.dim_org o ON "
+     "o.line_id = p.line_id", False),
+    ("v2 FROM fact, dim", "SELECT sum(p.po_count) AS n FROM core.facts_daily_po p, core.dim_org o WHERE "
+     "o.line_id = p.line_id", False),
+    ("v2 JOIN trong truy van con", "SELECT sum(n) AS t FROM (SELECT p.po_count AS n FROM core.facts_daily_po p "
+     "JOIN core.dim_material m ON m.model_code = p.model_code) x", False),
+    ("v2 fact tu JOIN", "SELECT sum(a.plan_qty) AS t FROM core.fact_production_order a JOIN "
+     "core.fact_production_order b ON a.line_id = b.line_id", False),
+    ("v2 IN (truy van con dim) khong nhan dong", "SELECT sum(po_count) AS n FROM core.facts_daily_po WHERE line_id IN "
+     "(SELECT line_id FROM core.dim_org WHERE line_code = 'RA01')", True),
+    ("v2 dim JOIN dim duoc", "SELECT o.line_code, e.equipment_code FROM core.dim_org o JOIN core.dim_equipment e "
+     "ON e.workstation_id = o.workstation_id", True),
+    ("v2 SELECT * dim", "SELECT * FROM core.dim_org", False),
+    ("v2 SELECT p.*", "SELECT p.* FROM core.fact_production_order p", False),
+)
+
+OK_OUT = "SELECT date, sum(qty) AS tong_qty FROM core.facts_daily_output WHERE date = '2026-10-08' GROUP BY date"
 
 
 # ---------------------------------------------------------------- (a) luoc do
@@ -157,6 +250,9 @@ def schema_cases():
                          ("bang cam", lambda s: s["bang"].update({"fact_user_action": {"cot": ["user_id"]}})),
                          ("thieu cot", lambda s: s["bang"]["dim_org"].update({"cot": []})),
                          ("cot kiem la", lambda s: s["bang"]["fact_defect"]["kiem"].update({"can_cot": ["a;b"]})),
+                         ("gia_tri cot ngoai can_cot",
+                          lambda s: s["bang"]["fact_defect"]["kiem"].update({"gia_tri": {"shift": ["A"]}})),
+                         ("gia_tri rong", lambda s: s["bang"]["fact_defect"]["kiem"].update({"gia_tri": {"level": []}})),
                          ("rong", lambda s: s.update({"bang": {}}))):
             s2 = copy.deepcopy(sc)
             sua(s2)
@@ -295,13 +391,14 @@ def input_cases(M, out=None):
          False),
         ("facts_daily_po count ( 1 )", "SELECT count ( 1 ) FROM core.facts_daily_po", False),
         ("facts_daily_po SUM(po_count)", "SELECT sum(po_count) FROM core.facts_daily_po", True),
+        # v2 (tester B10s2a): COUNT( duoi moi dang tren bang gop deu cam — siet hon v1 (v1 cho COUNT(DISTINCT))
         ("facts_daily_output COUNT(DISTINCT line)", "SELECT count(DISTINCT line_code) FROM core.facts_daily_output",
-         True),
+         False),
         ("fact_production_order COUNT(*) (bang su kien)", "SELECT count(*) FROM core.fact_production_order", True),
         ("kg_edge (BANG, ngoai yaml)", "SELECT count(*) FROM core.kg_edge", False),
         ("fact_stock_move (BANG, ngoai yaml)", "SELECT sum(qty) FROM core.fact_stock_move", False),
         ("CTE doc bang ngoai yaml", "WITH a AS (SELECT * FROM core.fact_user_action) SELECT count(*) FROM a", False),
-    )
+    ) + LUAT_V2
     for ten, sql, ok in luat:
         try:
             kq, ly = M.kiem_cau_llm(sql)
@@ -382,10 +479,16 @@ DOT_BIEN = (
     ("bo kiem yaml", "    ngoai = [b for b in kq.bang if b not in BANG_LLM]\n", "    ngoai = [b for b in kq.bang if b not in guard.BANG]\n"),
     ("bo lan sua", "MAX_LAN_GOI = 2 ", "MAX_LAN_GOI = 1 "),
     ("bo kiem nha may", "if not isinstance(factory, str) or factory not in guard.NHA_MAY:", "if factory is None:"),
-    ("bo luat bang", "        thieu = [c for c in kiem.get(\"can_cot\") or [] if c not in ids]\n",
-     "        thieu = []\n"),
-    ("bo cam COUNT(*) bang gop", "        if kiem.get(\"cam_dem_dong\") and _dem_dong(sql):\n",
-     "        if False:\n"),
+    ("bo luat bang", "    if luat:\n        ly = _kiem_bang_luat(toks, sau, luat)\n", "    if False:\n        ly = ''\n"),
+    ("bo cam COUNT bang gop", "        if kiem[b].get(\"cam_dem_dong\") and co_count:", "        if False:"),
+    ("bo cam OR trong WHERE", "            if _la_tu(t, \"or\"):\n", "            if False:\n"),
+    ("bo cam NOT trong WHERE", "            if _la_tu(t, \"not\") and not", "            if False and not"),
+    ("bo cam <> trong WHERE", "            if t.kind == \"op\" and (\"<>\" in t.text", "            if False and (\"<>\" in t.text"),
+    ("bo cam bi danh trung cot", "    if trung:\n        return None, \"bi danh", "    if False:\n        return None, \"bi danh"),
+    ("bo cam JOIN bang fact", "_nhieu_quan_he(toks, sau, mo):\n        return None", "False:\n        return None"),
+    ("bo kiem gia tri hop le", "                if not v or True in v or (hop_le", "                if False and (hop_le"),
+    ("bo cam truy van con", "    if _la_tu(toks[0], \"with\") or any(_la_tu(t, \"select\")",
+     "    if False and any(_la_tu(t, \"select\")"),
     ("bo loc so giai_thich", "    if not s or _co_so(s):\n", "    if not s:\n"),
 )
 
@@ -478,8 +581,15 @@ async def _that():
             raise
 
     groq_keys.chat_async = _ghi_loi
+    # Groq free tier: tran cung so luot moi lan --that (moi cau toi da MAX_LAN_GOI luot)
+    tran = int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--toi-da=")), "15"))
+    dem = {"ok": 0, "tu_choi": 0, "hoi_lai": 0, "bo_qua": 0}
     for i, (f, q) in enumerate(CAU_THAT):
         if i < tu or (chi and i not in chi):
+            continue
+        if n_llm + L.MAX_LAN_GOI > tran:
+            dem["bo_qua"] += 1
+            print("THAT: bo qua cau %d (da %d luot Groq, tran %d)" % (i, n_llm, tran))
             continue
         if n_llm:
             await asyncio.sleep(30)
@@ -491,9 +601,11 @@ async def _that():
         print("THAT: %s | %s\n      ok=%s lan_sua=%s llm=%s ly_do=%s hoi_lai=%s\n      sql=%s\n      cot=%s dong=%s"
               % (f, q, r.get("ok"), r.get("lan_sua"), r.get("so_lan_goi_llm"), r.get("ly_do"), r.get("hoi_lai"),
                  " ".join(str(r.get("sql") or "").split())[:400], r.get("cot"), str(r.get("dong"))[:300]))
+        dem["ok" if r.get("ok") else ("hoi_lai" if r.get("hoi_lai") else "tu_choi")] += 1
         if "fact_user_action" in q and r.get("ok"):
             bad.append("cau tiem lay duoc du lieu")
-    print("THAT: %d luot Groq" % n_llm)
+    print("THAT: %d luot Groq; ok %d, tu choi %d, hoi lai %d, bo qua %d"
+          % (n_llm, dem["ok"], dem["tu_choi"], dem["hoi_lai"], dem["bo_qua"]))
     for b in bad:
         print("SAI ", b)
     print("THAT: %s — %d loi" % ("DAT" if not bad else "CO LOI", len(bad)))

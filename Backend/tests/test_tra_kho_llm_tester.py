@@ -42,4 +42,5 @@ for ten, sql, phai_tc in CASES:
         bad += 1
         print("LOT" if phai_tc else "CHAN-NHAM", ten, "|", ly)
 print("%d ca, %d lot/sai" % (len(CASES), bad))
+print("%s — %d loi" % ("DAT" if not bad else "CO LOI", bad))
 sys.exit(1 if bad else 0)

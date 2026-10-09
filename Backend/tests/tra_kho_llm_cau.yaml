@@ -9,14 +9,14 @@ cau:
     cau: "Sản lượng line RA01 từng ngày tuần trước?"
     factory: FAC01
     llm:
-      - '{"sql": "SELECT date, sum(qty) AS qty FROM core.facts_daily_output WHERE line_code = ''RA01'' AND date BETWEEN ''2026-09-28'' AND ''2026-10-04'' GROUP BY date ORDER BY date", "giai_thich": "Cộng qty theo ngày quét của line RA01"}'
+      - '{"sql": "SELECT date, sum(qty) AS tong_qty FROM core.facts_daily_output WHERE line_code = ''RA01'' AND date BETWEEN ''2026-09-28'' AND ''2026-10-04'' GROUP BY date ORDER BY date", "giai_thich": "Cộng qty theo ngày quét của line RA01"}'
     mong: {ok: true, so_lan_goi_llm: 1, lan_sua: 0, goi_kho: 1}
 
   - id: c02_loi_manual_dung
     cau: "Tổng lỗi thành phẩm tháng 9 của DJVN?"
     factory: DJVN1
     llm:
-      - '{"sql": "SELECT sum(qty) AS qty FROM core.facts_daily_defect WHERE level = ''product'' AND input_type = ''MANUAL'' AND date >= ''2026-09-01'' AND date < ''2026-10-01''", "giai_thich": "Lỗi thành phẩm nhập tay"}'
+      - '{"sql": "SELECT sum(qty) AS tong_qty FROM core.facts_daily_defect WHERE level = ''product'' AND input_type = ''MANUAL'' AND date >= ''2026-09-01'' AND date < ''2026-10-01''", "giai_thich": "Lỗi thành phẩm nhập tay"}'
     mong: {ok: true, so_lan_goi_llm: 1, lan_sua: 0, goi_kho: 1}
 
   - id: c03_thieu_manual_sua_1_lan

@@ -341,7 +341,12 @@ UNIT = [
      "homoglyph Cyrillic, ::money", ["tests/test_b10s1_tester1.py"], ""),
     # ~2 s, Python thuan (LLM/kho/Redis gia, dot bien tren ban sao mkdtemp): B10s2a — LLM viet SQL tra_kho
     ("tra_kho LLM (B10s2a): 15 câu LLM giả, sửa 1 lần, bảng ngoài yaml, luật MANUAL/scope/unit, nhà máy trước LLM, "
-     "COUNT(*) bảng gộp, cache theo nhà máy, 6 đột biến", ["tests/test_tra_kho_llm.py"], ""),
+     "COUNT bảng gộp, luật bảng danh sách trắng (vế AND ngoài cùng), cấm JOIN fact / bí danh trùng cột, cache theo "
+     "nhà máy, 13 đột biến", ["tests/test_tra_kho_llm.py"], ""),
+    # <1 s, Python thuan: B10s2a sun-tester — 21 cau SQL qua kiem_cau_llm v1 nhung cong sai so (<>, OR, NOT,
+    # alias trung cot, COUNT(cot), JOIN dim_org) phai bi tu choi
+    ("tra_kho LLM (B10s2a) — sun-tester: <>, OR, NOT is_valid, alias trùng cột, COUNT(cột), JOIN dim_org",
+     ["tests/test_tra_kho_llm_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),

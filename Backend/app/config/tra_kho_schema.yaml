@@ -8,11 +8,17 @@
 # Ten cot doi chieu information_schema.columns that bang `python tests/test_tra_kho_llm.py --that`.
 #
 # kiem: (kiem bang ma sau cong, khong chi nho LLM)
-#   can_cot     — cau doc bang nay phai nhac toi cac cot nay (loc hoac nhom theo), thieu -> tu choi, cho sua 1 lan
+#   can_cot     — moi cot phai la mot ve AND ngoai cung cua WHERE dang `cot = 'gia tri'` / `cot IN ('a')`, hoac nam
+#                 trong GROUP BY va SELECT (de tach nhom); is_valid chi nhan `is_valid` / `is_valid = true`.
+#                 Thieu -> tu choi, cho sua 1 lan. Bang co can_cot: cam OR / NOT / <> / != trong WHERE, truy van con,
+#                 WITH, UNION, OVER (B10s2a v2: kiem kieu danh sach trang, khong chac -> tu choi)
+#   gia_tri     — gia tri hop le cua cot trong can_cot (so dung y, phan biet hoa/thuong)
 #   cam_cot     — cot khong duoc dung trong cau tra loi
-#   loi_manual  — so loi thanh pham chi tinh input_type = 'MANUAL' (B04c); chi lay level = 'part' thi khong can
-#   cam_dem_dong — bang da gop: COUNT(*) / COUNT(1) dem dong gop, khong phai so lenh / so luot (ca-bien muc 1
-#                  "Dem trung": so lenh lay tong po_count) -> tu choi
+#   loi_manual  — so loi thanh pham chi tinh input_type = 'MANUAL' (B04c, cung la ve AND ngoai cung); loc
+#                 level = 'part' thi khong can
+#   cam_dem_dong — bang da gop: COUNT( duoi moi dang (ke ca COUNT(DISTINCT ..)) dem dong gop, khong phai so lenh /
+#                  so luot (ca-bien muc 1 "Dem trung": so lenh lay tong po_count) -> tu choi
+# Moi bang fact_* / facts_*: cam JOIN / FROM a, b (dim_org mot dong moi tram -> nhan dong khi cong).
 
 phien_ban: 1
 
@@ -22,7 +28,10 @@ luat_chung:
   - "Chỉ dùng bảng core.<tên> trong danh sách dưới đây, luôn ghi đủ tiền tố core."
   - "Ngày = ngày của chính dòng nguồn (không quy đổi); ca đêm qua nửa đêm vẫn thuộc ngày sản xuất MES ghi."
   - "Không tính tỉ lệ bằng cách cộng tỉ lệ; tính từ tử số và mẫu số đã cộng."
-  - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count), KHÔNG COUNT(*) (đếm dòng gộp là sai)."
+  - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count), KHÔNG dùng COUNT dưới mọi dạng (kể cả COUNT(DISTINCT ...))."
+  - "Cột bắt buộc của bảng (level, input_type, scope, is_valid, unit): viết đúng dạng cot = 'giá trị' (is_valid viết trơn) nối bằng AND ở WHERE ngoài cùng, hoặc GROUP BY cột đó và chọn cột đó trong SELECT. Ở bảng có cột bắt buộc: không OR, NOT, <>, != trong WHERE; không truy vấn con, WITH, UNION, OVER."
+  - "Không JOIN (hay FROM a, b) bảng fact_* / facts_* với bảng nào khác: mỗi câu đọc đúng một bảng fact."
+  - "Bí danh cột không trùng tên cột của bảng (viết SUM(qty) AS tong_qty, không AS qty)."
   - "Câu hỏi về số liệu sự kiện mà không nêu mốc thời gian, hoặc không rõ hỏi gì: KHÔNG đoán, trả sql rỗng và hoi_lai."
 
 bang:
@@ -50,7 +59,7 @@ bang:
       - "level = 'product' (lỗi ở thành phẩm) hoặc 'part' (lỗi ở linh kiện): không bao giờ cộng chung hai level."
       - "Câu hỏi 'bao nhiêu lỗi' / 'tỷ lệ lỗi' mặc định level = 'product' AND input_type = 'MANUAL' (AUTO = máy ghi, chỉ để phân tích sâu)."
       - "Câu 'linh kiện nào hay lỗi' lấy level = 'part' (input_type NULL ở part)."
-    kiem: {can_cot: [level], loi_manual: true, cam_dem_dong: true}
+    kiem: {can_cot: [level], gia_tri: {level: [product, part]}, loi_manual: true, cam_dem_dong: true}
 
   facts_daily_loss:
     mo_ta: "Thời gian dừng gộp theo ngày × scope × is_valid × productivity × line × trạm × máy."
@@ -60,7 +69,7 @@ bang:
       - "scope = 'production' (cả line dừng hẳn) hoặc 'machine' (một máy dừng; máy dừng không có nghĩa là line dừng): KHÔNG cộng chung hai scope, luôn nói rõ loại nào."
       - "Mọi báo cáo phải lọc is_valid (dòng âm hoặc dài hơn 24 giờ là dữ liệu sai)."
       - "productivity = 'Y' thì khoảng dừng được tính vào OEE; 'N' thì bỏ qua."
-    kiem: {can_cot: [scope, is_valid], cam_dem_dong: true}
+    kiem: {can_cot: [scope, is_valid], gia_tri: {scope: [production, machine]}, cam_dem_dong: true}
 
   facts_daily_line_oee:
     mo_ta: "Tử/mẫu OEE line × ngày. OA = (work_minutes − line_loss_minutes) / work_minutes; OQ = (out_qty − defect_qty_manual) / out_qty; OP = ideal_minutes / (work_minutes − line_loss_minutes)."
@@ -89,7 +98,7 @@ bang:
       - "level = 'product' / 'part': qty của product đếm sản phẩm, của part là số vật tư — không cộng chung hai level."
       - "Mọi câu trả lời số lỗi kiểu API chỉ tính input_type = 'MANUAL' (bảng giữ dòng AUTO cho phân tích sâu)."
       - "line_code / process_code là chuyền / công đoạn của trạm ghi lỗi."
-    kiem: {can_cot: [level], loi_manual: true}
+    kiem: {can_cot: [level], gia_tri: {level: [product, part]}, loi_manual: true}
 
   fact_loss_time:
     mo_ta: "Một dòng = một lần dừng."
@@ -98,7 +107,7 @@ bang:
     luat:
       - "scope = 'production' (cả line dừng) / 'machine' (một máy dừng): KHÔNG cộng chung hai scope."
       - "Mọi báo cáo phải lọc is_valid."
-    kiem: {can_cot: [scope, is_valid]}
+    kiem: {can_cot: [scope, is_valid], gia_tri: {scope: [production, machine]}}
 
   fact_stock_month:
     mo_ta: "Tồn cuối kỳ: một dòng = tháng × vật tư × nơi × đơn vị."
@@ -109,7 +118,7 @@ bang:
       - "scope = 'warehouse' (trong kho) / 'line' (trên line) / 'supplier' (gia công) / 'maintenance' (vật tư bảo trì, không liên quan sản xuất): không cộng khác scope."
       - "Không cộng khác đơn vị (PCS ≠ EA): mọi tổng luôn theo scope × đơn vị."
       - "Lấy closing_qty (số chốt kỳ). Tồn mới nhất = tháng lớn nhất của TỪNG scope (mỗi scope có thể khác tháng)."
-    kiem: {can_cot: [scope, unit]}
+    kiem: {can_cot: [scope, unit], gia_tri: {scope: [warehouse, line, supplier, maintenance]}}
 
   dim_org:
     mo_ta: "Danh mục tổ chức: một dòng mỗi trạm (workstation), đủ đường đi lên line / công đoạn."
