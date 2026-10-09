@@ -81,6 +81,7 @@
   </header>
 
   <div id="jobBanner" class="jobban hide"></div>
+  <div id="tunnelBanner" class="jobban hide"></div>
 
   <!-- B56d: RA SOAT SANG — moi chu trong khoi nay dat bang textContent (dung el()), khong innerHTML -->
   <div class="panel" id="raSoat">
@@ -250,7 +251,7 @@
   $("saveKey").onclick = () => {
     key = $("key").value.trim();
     try { localStorage.setItem("sunAdminKey", key); } catch (e) {}
-    loadJob(); loadUsers(); loadAll(); loadRaSoat();
+    loadJob(); loadUsers(); loadAll(); loadRaSoat(); loadTunnel();
   };
 
   // ------------------------------------------------------------ B05h: bang canh bao job dem
@@ -265,6 +266,19 @@
       b.textContent = (d.muc === "do" ? "Job đêm kho dữ liệu HỎNG — số kho có thể cũ: " : "Không đọc được trạng thái job đêm: ")
                       + (d.dong || "");
     } catch (e) { b.classList.add("hide"); /* key sai da bao o loadAll */ }
+  }
+
+  // ------------------------------------------------------------ B52: bang do khi tunnel MES production chet
+  // textContent: dong do backend ghep, van khong dua vao HTML
+  async function loadTunnel() {
+    const b = $("tunnelBanner");
+    if (!key) { b.classList.add("hide"); return; }
+    try {
+      const d = await (await api("/admin/api/mes-tunnel")).json();
+      if (d.muc !== "do" && d.muc !== "vang") { b.classList.add("hide"); return; }
+      b.className = "jobban " + (d.muc === "do" ? "do" : "vang");
+      b.textContent = d.dong || "";
+    } catch (e) { b.classList.add("hide"); }
   }
 
   // ------------------------------------------------------------ B56d: ra soat sang
@@ -568,7 +582,9 @@
 
   $("load").onclick = () => { loadAll(); if (!$("tab-logs").classList.contains("hide")) loadLogs(0); };
   addEventListener("resize", () => { if (lastDay) renderChart(lastDay); });
-  if (key) { loadJob(); loadUsers(); loadAll(); loadRaSoat(); } else setStatus("Nhập admin key để xem báo cáo.", true);
+  if (key) { loadJob(); loadUsers(); loadAll(); loadRaSoat(); loadTunnel(); } else setStatus("Nhập admin key để xem báo cáo.", true);
+  // Trang de mo lau: bang tunnel tu lam moi theo nhip kiem nen, khong can F5
+  setInterval(loadTunnel, 60000);
 })();
 </script>
 </body>

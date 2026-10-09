@@ -53,6 +53,13 @@ async def lifespan(app: FastAPI):
         meter.start_background()
     except Exception as e:
         logger.warning("Usage meter khong khoi dong duoc: %s", _err_kind(e))
+
+    # B52: kiem tunnel MES production (TCP connect) chay nen -> bang do /admin/usage; khong co URL prod thi khong bat
+    try:
+        from app import mes_tunnel
+        mes_tunnel.start_background()
+    except Exception as e:
+        logger.warning("Kiem tunnel MES khong khoi dong duoc: %s", _err_kind(e))
     
     # Initialize cache
     try:
@@ -79,6 +86,12 @@ async def lifespan(app: FastAPI):
         await meter.stop_background()  # xa not log con trong hang doi
     except Exception as e:
         logger.warning("Usage meter flush failed: %s", _err_kind(e))
+
+    try:
+        from app import mes_tunnel
+        await mes_tunnel.stop_background()
+    except Exception as e:
+        logger.warning("Dung kiem tunnel MES loi: %s", _err_kind(e))
 
     try:
         from app.models.database import cleanup_db
