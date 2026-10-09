@@ -1,6 +1,7 @@
 # B16: gioi han log json-file 50 MB x 3 — chi cho backend/frontend (chu san pham duyet 22/09).
 # Khong dat o daemon.json: doi daemon phai khoi dong lai Docker -> dung ~45 container cua du an khac.
 # redis/postgres/sun_dw CHUA gan: them vao se lam `up` lan sau tao lai container -> phai hoi truoc.
+# B94 (chu SP 09/10): ca 6 service restart: unless-stopped. Doi restart chi lam `up` lan sau tao lai container (volume giu nguyen).
 x-sun-logging: &sun-logging
   driver: json-file
   options:
@@ -41,6 +42,7 @@ services:
       - ${SUN_JOB_DEM_DIR:-./_data/job_dem}:/job_dem:ro
     environment:
       - JOB_DEM_DIR=/job_dem
+    restart: unless-stopped  # B94: 113 mat dien 09/10, policy "no" -> Sun khong tu len
     logging: *sun-logging
     # B10a: mang dw de backend goi sun_dw:5432 (khong publish cong). Mang ngoai phai co san; mat mang ->
     # backend khong khoi dong duoc.
@@ -60,6 +62,7 @@ services:
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped  # B94: 113 mat dien 09/10, policy "no" -> Sun khong tu len
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -80,6 +83,7 @@ services:
       - POSTGRES_PASSWORD
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped  # B94: 113 mat dien 09/10, policy "no" -> Sun khong tu len
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -98,6 +102,7 @@ services:
       - dw_data:/var/lib/postgresql/data
       - ${DW_BACKUP_HOST_DIR:-./_data/backups}:/backups:ro
     # pg_restore -j dung shared memory; 64 MB mac dinh cua Docker khong du
+    restart: unless-stopped  # B94: 113 mat dien 09/10, policy "no" -> Sun khong tu len
     shm_size: 1g
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]

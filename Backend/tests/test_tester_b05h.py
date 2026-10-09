@@ -252,6 +252,12 @@ try:
     base = subprocess.run(["git", "-C", root, "show", "1b72edc:docker-compose.yml"], capture_output=True, text=True)
     if base.returncode == 0:
         old = yaml.safe_load(base.stdout)
+        # B94 (chu SP 09/10, 113 mat dien): moi service restart: unless-stopped — cho phep dung gia tri nay
+        for s, sv in list(new["services"].items()):
+            check("compose: %s restart unless-stopped" % s, sv.get("restart") == "unless-stopped", str(sv.get("restart")))
+            new["services"][s] = {k: v for k, v in sv.items() if k != "restart"}
+            if s in old["services"] and old["services"][s].get("restart") == "unless-stopped":
+                old["services"][s] = {k: v for k, v in old["services"][s].items() if k != "restart"}
         for s in set(old["services"]) | set(new["services"]):
             if s == "backend":
                 continue
