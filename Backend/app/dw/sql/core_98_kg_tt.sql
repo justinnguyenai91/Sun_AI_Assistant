@@ -41,6 +41,14 @@
 --    vao dung con hang do (chi xac nhan lap rap — t_serial_label_verification, B10b-1b — moi biet, va khong phai vat tu
 --    nao cung scan).
 --  * Moi phep noi theo (id, nha may) — id trung giua nha may.
+--
+-- B63 (job dem 11/10 qua DW_BUILD_TIMEOUT 1800 s o CREATE TABLE kg_tt_edge): bang mes_core_new.* vua tao TRONG CUNG
+-- transaction build -> autovacuum khong thay, KHONG co thong ke. 6 dieu kien loc fact_stock_move bi uoc ~1 dong (that
+-- ~175 nghin TMS) -> planner noi t_label (2 trieu) x fact_stock_move CHI theo ma nha may (lop tuong duong
+-- t.i_factory_code = g.label_factory_code = m.factory) = gan tich Descartes, roi moi hash voi t_good_issue_result.
+-- EXPLAIN tren ban sao raw TMS 10/10. ANALYZE tay (chay duoc trong transaction, thong ke ROLLBACK theo neu build hong)
+-- -> ke hoach noi g.gi_result_id = m.src_id truoc, kg_tt_edge TMS ~25 s. Khong doi ket qua: chi doi ke hoach.
+ANALYZE mes_core_new.fact_stock_move, mes_core_new.fact_production_order;
 
 CREATE TABLE mes_core_new.kg_tt_node AS
 SELECT :'factory'::text   AS factory,
@@ -70,6 +78,8 @@ FROM (
 -- Khoa KHONG dat UNIQUE (nhu kg_node): id trung trong raw thi dung van xong, --check SAI "trung (node_type, node_id)".
 CREATE INDEX ON mes_core_new.kg_tt_node (factory, node_type, node_id);
 CREATE INDEX ON mes_core_new.kg_tt_node (node_type, code);
+-- Nhanh nhan_vt_la cua kg_tt_edge doc kg_tt_node vua tao: can thong ke nhu tren (B63)
+ANALYZE mes_core_new.kg_tt_node;
 
 CREATE TABLE mes_core_new.kg_tt_edge AS
 SELECT :'factory'::text   AS factory,
