@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 import test_planner_gb_chuoi_b09d2c as C  # noqa: E402  (bo gia + du lieu; main() khong chay)
 from app import response_blocks  # noqa: E402
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import mes_api_adapter as maa  # noqa: E402
 from app.planner import planner as PM  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
@@ -171,7 +172,7 @@ def case_c():
     out = full(plan("month", "2025-11-01", "2026-02-28"), rows)["data"]
     check("(c) 11/2025..02/2026: 4 thang tang dan %r" % months_of(out),
           months_of(out) == ["2025-11", "2025-12", "2026-01", "2026-02"])
-    cur = date.today().strftime("%Y-%m")
+    cur = gio_vn.hom_nay().strftime("%Y-%m")
     frm, to = ym_add(cur, -2), ym_add(cur, 3)
     rows = [C.po(1, "L1", "M1", frm + "-05", 10, 9, 1)]
     out = full(plan("month", frm + "-01", to + "-28"), rows)["data"]

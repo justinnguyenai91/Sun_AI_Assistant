@@ -11,6 +11,7 @@ import json
 import logging
 
 from app.ai import groq_keys
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -250,14 +251,14 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
     d_from = str(source.get("from") or "")[:10]
     if not d_to:
         return None
-    from datetime import datetime, timedelta, timezone
-
-    now = datetime.now(timezone(timedelta(hours=7)))
+    now = gio_vn.bay_gio()
     today = now.date().isoformat()
     if d_to < today:
         return None                      # ky da dong, cham KPI binh thuong
     same_day = d_from == d_to == today
     hhmm = now.strftime("%H:%M")
+    # "tinh den HH:MM ngay X" phai la ngay hom nay: truoc day lay d_to (cuoi ky) nen ky thang 10 ra
+    # "04:19 ngay 31-10" — mot moc chua xay ra, LLM chep lai thanh ngay bia (B61/T04)
     if is_vi:
         return (
             "KY NAY CHUA KET THUC — so lieu moi tinh den %s ngay %s. "
@@ -266,14 +267,14 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
             "khong noi OEE thap (OEE dang chia cho thoi gian lam viec ca ngay theo lich). "
             "Thay vao do hay noi ro day la TIEN DO den %s, uoc tinh kha nang hoan thanh neu giu nhip hien tai, "
             "va neu can thi nhac nguoi dung hoi lai sau khi %s ket thuc."
-            % (hhmm, d_to, "ngay" if same_day else "ky", hhmm, "ca" if same_day else "ky")
+            % (hhmm, today, "ngay" if same_day else "ky", hhmm, "ca" if same_day else "ky")
         )
     return (
         "THIS PERIOD IS STILL RUNNING - figures are only up to %s on %s. The plan column covers the whole %s "
         "while actual output is only what has been produced so far. Therefore: never score KPI pass/fail, never "
         "call the attainment 'poor', and do not call OEE low (its denominator is the full scheduled day). "
         "Describe PROGRESS so far and the likely finish at the current pace instead."
-        % (hhmm, d_to, "day" if same_day else "period")
+        % (hhmm, today, "day" if same_day else "period")
     )
 
 
@@ -736,7 +737,7 @@ def _qa_user_message(question, rows, is_vi, source, data_text, data_note) -> str
     from datetime import date
 
     user_msg = (
-        (("HÔM NAY: " if is_vi else "TODAY: ") + date.today().isoformat())
+        (("HÔM NAY: " if is_vi else "TODAY: ") + gio_vn.hom_nay().isoformat())
         + "\n"
         + (("Câu hỏi: " if is_vi else "Question: ") + str(question))
         + "\n\n"

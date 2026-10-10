@@ -23,6 +23,7 @@ from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.planner.context_manager import context_manager
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner.metrics_insights import insights_generator
 # from data_engine.engine import DataEngine
 # from decision.decision_schema import Decision
@@ -1036,7 +1037,7 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
         f = _date.fromisoformat(d_from[:10]) if d_from else None
     except (TypeError, ValueError):
         t = f = None
-    today = _date.today()
+    today = gio_vn.hom_nay()
     in_future = bool(f and f > today)
     still_open = bool(t and not in_future and t >= today)
 

@@ -7,6 +7,7 @@ import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Tuple
 from . import lookup
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from .scope_filters import apply_scope_filters
 
 
@@ -880,7 +881,7 @@ class Planner:
             # bang nhau du thang 12 van thieu -> truoc day khong dien.
             # Never fabricate rows for months that have not happened yet ("no data" must stay "no data").
             from datetime import date as _date
-            current_month = _date.today().strftime("%Y-%m")
+            current_month = gio_vn.hom_nay().strftime("%Y-%m")
             missing = [m for m in all_months if m <= current_month and m not in existing_months]
             if missing:
                 # existing_months khac rong -> chac chan co dong dict lam khuon

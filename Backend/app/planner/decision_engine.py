@@ -1,4 +1,5 @@
 from typing import Any, Dict
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 from .domain_registry import get_registry
 from .query_builder import QueryBuilder
@@ -262,7 +263,7 @@ def _ensure_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
     filters = plan.get("filters") or {}
     if filters.get("from") and filters.get("to"):
         return plan
-    today = date.today()
+    today = gio_vn.hom_nay()
     last_day = calendar.monthrange(today.year, today.month)[1]
     filters["from"] = date(today.year, today.month, 1).isoformat()
     filters["to"] = date(today.year, today.month, last_day).isoformat()

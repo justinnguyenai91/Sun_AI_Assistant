@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from sqlalchemy import delete, func, select
 
 router = APIRouter()
@@ -65,7 +66,7 @@ def _require_admin(authorization: Optional[str], x_admin_key: Optional[str]) -> 
 
 
 def _range(date_from: Optional[str], date_to: Optional[str]) -> tuple:
-    today = date.today()
+    today = gio_vn.hom_nay()
     d_to = date_to or today.isoformat()
     d_from = date_from or (today.replace(day=1)).isoformat()
     if d_from > d_to:

@@ -1,6 +1,7 @@
 import os
 from typing import Dict, Any, Optional
 import logging
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 try:
     import yaml
@@ -241,7 +242,7 @@ class QueryBuilder:
                 # structured {value, unit}
                 val = tr.get("value")
                 unit = tr.get("unit", "").lower()
-                today = date.today()
+                today = gio_vn.hom_nay()
                 if unit.startswith("year") and isinstance(val, int):
                     from_date = today - timedelta(days=365 * val)
                     return {"from": from_date.isoformat(), "to": today.isoformat()}
@@ -263,7 +264,7 @@ class QueryBuilder:
                 if tr.endswith("_years"):
                     try:
                         years = int(tr.split("_")[0])
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(days=365 * years)
                         return {"from": from_date.isoformat(), "to": today.isoformat()}
                     except Exception:

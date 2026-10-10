@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 from . import time_expressions
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -622,7 +623,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
     ctx = saved_context if isinstance(saved_context, dict) else {}
     cache_key = "toolsel:" + __import__("hashlib").sha1(
         (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
-         + "|" + locale + "|" + date.today().isoformat()
+         + "|" + locale + "|" + gio_vn.hom_nay().isoformat()
          # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
          + ("|an_tra_kho" if _an_tra_kho.get() else "")).encode("utf-8")).hexdigest()[:24]
     try:

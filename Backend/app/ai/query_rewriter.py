@@ -15,6 +15,7 @@ import asyncio
 import logging
 
 from app.ai import groq_keys
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +162,7 @@ async def rewrite_query(user_input: str, saved_context: dict, locale: str = "vi"
 
     _ck = "rewrite:" + _hl.sha1(
         (str(user_input) + "|" + json.dumps(ctx, sort_keys=True, ensure_ascii=False, default=str)
-         + "|" + str(locale) + "|" + date.today().isoformat()).encode("utf-8")
+         + "|" + str(locale) + "|" + gio_vn.hom_nay().isoformat()).encode("utf-8")
     ).hexdigest()[:24]
     try:
         from app.cache.redis_cache import cache as _rc
@@ -174,7 +175,7 @@ async def rewrite_query(user_input: str, saved_context: dict, locale: str = "vi"
         pass
 
     user_msg = (
-        f"TODAY: {date.today().isoformat()}\n"
+        f"TODAY: {gio_vn.hom_nay().isoformat()}\n"
         f"SAVED CONTEXT (from previous query): {json.dumps(ctx, ensure_ascii=False, default=str)}\n"
         f"USER LOCALE: {locale}\n"
         f"NEW MESSAGE: {user_input}"

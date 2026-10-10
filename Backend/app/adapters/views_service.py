@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from app.adapters import supply_service as _sup
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ class ViewsService:
         # from/to cua API loc theo NGAY TAO chung tu -> quet rong roi loc bang ETA.
         raw = await self._fetch(factory, "/inbound-delivery/search",
                                 {**common, "from": "2022-01-01", "to": "2099-12-31"})
-        today = date.today().isoformat()
+        today = gio_vn.hom_nay().isoformat()
         rows = []
         for r in raw:
             st = _name(r.get("inboundStatus")).upper()
@@ -173,7 +174,7 @@ class ViewsService:
     async def _pm_schedule(self, factory, common, d_from, d_to) -> List[Dict[str, Any]]:
         raw = await self._fetch(factory, "/pm-result/search",
                                 {**common, "from": d_from, "to": d_to, "approvalStatuses": PM_APPROVAL_STATUSES})
-        today = date.today().isoformat()
+        today = gio_vn.hom_nay().isoformat()
         rows = []
         for r in raw:
             me = r.get("maintenanceEquipment") or {}
@@ -255,8 +256,8 @@ class ViewsService:
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc
         factory = routing_key_bat_buoc(f.get("factoryCode"))
-        d_from = str(f.get("from") or date.today().replace(day=1).isoformat())[:10]
-        d_to = str(f.get("to") or date.today().isoformat())[:10]
+        d_from = str(f.get("from") or gio_vn.hom_nay().replace(day=1).isoformat())[:10]
+        d_to = str(f.get("to") or gio_vn.hom_nay().isoformat())[:10]
         from app.planner.factory_registry import api_code
         import json as _json
         import os as _os

@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import data_notes, mes_gateway, mes_token
 from app.adapters.errors import MesAuthError
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -838,7 +839,7 @@ class SupplyService:
         if not date_from:
             from datetime import date as _date
 
-            date_from = _date.today().replace(day=1).isoformat()
+            date_from = gio_vn.hom_nay().replace(day=1).isoformat()
             logger.info("[SUPPLY] thieu moc thoi gian -> lay thang hien tai %s", date_from)
         month = date_from[:7]
 
