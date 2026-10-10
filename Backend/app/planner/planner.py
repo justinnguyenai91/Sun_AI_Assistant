@@ -1025,7 +1025,7 @@ class Planner:
             if not tg and not bo:
                 return
             params = plan["params"] = {}
-        from .ten_goi_map import KHOA_ANH_EM, _co_trong_cau, chuan, ghi_chu_nhieu_ma, la_ten_cua_ma
+        from .ten_goi_map import KHOA_ANH_EM, _co_trong_cau, chuan, ghi_chu_nhieu_ma, la_ma_bi_cat, la_ten_cua_ma
 
         for khoa in bo:
             for k in KHOA_ANH_EM.get(khoa, (khoa,)):
@@ -1045,6 +1045,13 @@ class Planner:
                 # Gia tri co san la TEN cua chinh ma ten goi tim duoc (LLM: model="ROTOR BELL") -> thay bang ma; loc
                 # nguyen ma theo ten ra 0 dong. Gia tri la ma nguoi dung go (khac ten) thi van giu (setdefault).
                 if k in params and la_ten_cua_ma(params[k], k, v, factory=fac):
+                    params[k] = v
+                # B07c1: LLM cat duoi ma ("line ass b" -> 'ASS', can ASSB) -> loc ra 0 dong im lang. Chi thay khi gia tri
+                # la tien to cua ma ten goi va khong phai ma khac cua nha may; ma that nguoi go (CA01, ARMA) van giu.
+                elif k in params and la_ma_bi_cat(params[k], k, v, factory=fac):
+                    params[k] = v
+                # None / chuoi rong: setdefault giu nguyen gia tri rong -> mat ma ten goi
+                elif params.get(k) is None or (isinstance(params.get(k), str) and not params[k].strip()):
                     params[k] = v
                 elif k in ca_nhan and params.get(k) and not _co_trong_cau(str(params[k]), chuan(cau)):
                     params[k] = v
