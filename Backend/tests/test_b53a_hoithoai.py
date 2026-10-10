@@ -563,6 +563,10 @@ check("--rescore cham bang bo cham hien tai (loi moi, khong phai 'cu')",
                                     if f.endswith("_rescore.md"))[-1], encoding="utf-8").read())
 
 # ---------------------------------------------------------------- 7. snapshot that: moi spec ra du lieu
+# SUN_EVAL_SNAP_DIR (nhu test_b53e1): worktree khong co snapshot (gitignore) van chay duoc nhanh nay, chi doc
+_snap7_old = exp.SNAP_DIR
+exp.SNAP_DIR = os.environ.get("SUN_EVAL_SNAP_DIR") or exp.SNAP_DIR
+exp._INDEX.clear()
 snap_ok = all(os.path.isdir(os.path.join(exp.SNAP_DIR, f)) and os.listdir(os.path.join(exp.SNAP_DIR, f))
               for f in ("TMS", "DJVN"))
 if not snap_ok:
@@ -650,15 +654,28 @@ else:
     check("H14.2 that: tra ca bang 3 may -> SAI", ck.numbers(h142["expect"]["numbers"]) != [])
     ck = run_eval.Checker(h142, resp("loss_time", rows=bang[:1], text="Máy dừng lâu nhất"))
     check("H14.2: bang mot dong dung may -> dat", ck.numbers(h142["expect"]["numbers"]) == [])
-    # H12.2 chua co dap an OEE doc lap -> chi kiem chi ra MOT line
+    # H12.2: B53e1 da co dap an OEE doc lap (oee_by_line) -> cham dung/sai that, khong con nhanh "[chua co dap an]"
     h122 = hc["H12"]["turns"][1]
-    check("H12.2 kiem chi_ra_top kind line", h122["expect"].get("chi_ra_top") == {"kind": "line"})
+    s122 = h122["expect"].get("chi_ra_top") or {}
+    check("H12.2 kiem chi_ra_top oee_by_line, oee tang dan, kind line (%s)" % s122,
+          s122.get("fn") == "oee_by_line" and s122.get("metric") == "oee" and s122.get("order") == "asc"
+          and s122.get("kind") == "line")
+    oe8 = {k: v for k, v in exp.oee_by_line("TMS", "2026-08-01", "2026-08-31").items()
+           if k != "_total" and v.get("oee")}
+    low8 = min(oe8, key=lambda k: oe8[k]["oee"]) if oe8 else None
+    check("snapshot: TMS T8 OEE thap nhat = CA01 74,74 %% (%s)" % low8,
+          low8 == "CA01" and round(oe8[low8]["oee"], 2) == 74.74)
     ck = run_eval.Checker(h122, resp("oee", text="BA00 · CA01 · MO01 · RA01 · SA01"))
-    check("H12.2 that: liet ke 5 line -> SAI", ck.chi_ra_top(h122["expect"]["chi_ra_top"]) != [])
-    ck = run_eval.Checker(h122, resp("oee", text="Line CA01 có OEE thấp nhất"))
-    _e = ck.chi_ra_top(h122["expect"]["chi_ra_top"])
-    check("H12.2: chi ra mot line -> SAI '[chua co dap an]' (chua co fn)",
-          len(_e) == 1 and _e[0].startswith("[chua co dap an]"))
+    check("H12.2 that: liet ke 5 line -> SAI", ck.chi_ra_top(s122) != [])
+    ck = run_eval.Checker(h122, resp("oee", text="Line %s có OEE thấp nhất" % low8))
+    check("H12.2: chi ra dung line thap nhat -> dat", ck.chi_ra_top(s122) == [])
+    _khac = sorted(k for k in oe8 if k != low8)[:1]
+    check("H12.2: co line khac de thu chi sai", bool(_khac))
+    if _khac:
+        ck = run_eval.Checker(h122, resp("oee", text="Line %s có OEE thấp nhất" % _khac[0]))
+        _e = ck.chi_ra_top(s122)
+        check("H12.2: chi ra sai line -> SAI 'khong chi ra %s' (%s)" % (low8, _e),
+              any(e.startswith("khong chi ra %s" % low8) for e in _e))
     # H11.4 doi chieu san luong T8: bang dung dap an -> dat, lech 10% -> SAI
     h114 = hc["H11"]["turns"][3]
     pl8 = exp.prod_by_line("TMS", "2026-08-01", "2026-08-31")
@@ -669,6 +686,8 @@ else:
     bad = [dict(r, totalActualQty=r["totalActualQty"] * 1.1 + 100) for r in ok_rows]
     ck = run_eval.Checker(h114, resp(rows=bad))
     check("H11.4: san luong lech -> SAI", ck.numbers(h114["expect"]["numbers"]) != [])
+exp.SNAP_DIR = _snap7_old
+exp._INDEX.clear()
 
 # ---------------------------------------------------------------- 9. B53a3: ghi tren 113 khong can SSH
 import mes_recorder as mr  # noqa: E402
