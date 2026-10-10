@@ -639,6 +639,7 @@ UNIT = [
     ("Giữ ngữ cảnh hội thoại: 'máy đó' → mã máy vừa chỉ ra, hỏi sâu dùng line của máy (H10.3/H10.4), "
      "'theo model thì sao?' sau đổi nhà máy (H07.4), 'why?' giữ tiếng Anh (H08.4); Redis tắt/lỗi như cũ (B53e234)",
      ["tests/test_b53e234_ngu_canh.py"], ""),
+    ("Giữ ngữ cảnh hội thoại — kiểm thử độc lập (B53e234)", ["tests/test_b53e234_tester.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
