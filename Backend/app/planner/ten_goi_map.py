@@ -317,6 +317,44 @@ def la_ten_cua_ma(gia_tri: Any, khoa: str, ma: Any, factory: Any = None) -> bool
     return False
 
 
+def _gon(s: Any) -> str:
+    """chuan() roi bo moi ky tu khong phai chu/so: "ASS B" / "ass-b" / "ＡＳＳＢ" deu thanh "assb"."""
+    return re.sub(r"[\W_]+", "", chuan(s))
+
+
+def _ma_cua_khoa(khoa: str, fac: str) -> set:
+    """Ma (da _gon) cua khoa o nha may fac trong ten_goi.yaml — cung nguon voi tim_ten_goi / la_ten_cua_ma."""
+    out = set()
+    for _ten, muc in _load().get(fac) or []:
+        for it in muc:
+            if KHOA_LOC.get(it["loai"]) == khoa:
+                out.add(_gon(it["ma"]))
+    return out
+
+
+def la_ma_bi_cat(gia_tri: Any, khoa: str, ma: Any, factory: Any = None) -> bool:
+    """B07c1: LLM chep ma ten goi bi cat duoi ("line ass b" -> line='ASS' trong khi ten goi ra ASSB) hoac viet khac
+    hoa/khoang trang ("assb", "ASS B"). Loc theo 'ASS' ra 0 dong ma khong bao loi.
+
+    Chi True khi CHAC: biet nha may va danh muc cua no; `ma` la ma cua khoa o nha may do; gia_tri (da _gon) la tien to
+    cua ma (hoac bang ma) va KHONG phai ma nao khac trong danh muc. Danh muc YAML chi gom ma co ten goi -> khong dung
+    "khong co trong danh muc" de thay gia tri bat ky (ARMA that nhung khong co ten goi); chi nhan dang cat duoi."""
+    if not isinstance(gia_tri, str):
+        return False
+    fac = api_code(str(factory or ""))
+    if not fac:
+        return False
+    g, m = _gon(gia_tri), _gon(ma)
+    if not g or not m:
+        return False
+    ds = _ma_cua_khoa(khoa, fac)
+    if m not in ds:
+        return False
+    if g == m:
+        return True
+    return g not in ds and m.startswith(g)
+
+
 def nhan_lua_chon(o: Dict[str, Any]) -> str:
     """'ma — ten danh muc' cho nut hoi lai (main box: 5 nut cung ten danh muc, ma moi phan biet duoc)."""
     return "%s — %s" % (o["ma"], o["ten_danh_muc"] or o["ten_goi"])

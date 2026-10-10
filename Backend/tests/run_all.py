@@ -588,6 +588,9 @@ UNIT = [
     # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
     ("Tên gọi LLM — kiểm thử độc lập: thứ tự nhà máy plan.params, va chạm tên YAML, ten sai LLM giữ nguyên (B07g)",
      ["tests/test_b07g_tester.py"], ""),
+    # <1 s, Python thuan (YAML ten goi that, khong LLM / MES / DB)
+    ("Tên gọi — LLM cắt đuôi mã (ASS → ASSB, ARM → ARMC), mã thật người gõ giữ, 0/1/≥2 mã (B07c1)",
+     ["tests/test_b07c1_ma_bi_cat.py"], ""),
     # ~3 s, ham thuan + POST /analyze qua TestClient (MES / Groq / Redis gia)
     ("Chỉ ra top-1 tất định — H03/H05/H06, hoà, plan 0, NaN, thiếu tháng, T8, khoá câu chờ theo user (B53b2)",
      ["tests/test_b53b2_chi_ra_top.py"], ""),
