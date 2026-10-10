@@ -559,6 +559,8 @@ UNIT = [
     # <1 s, Python thuan (run gia; khong DB / Groq / MES)
     ("Cảnh báo sáng — đo ngưỡng trên nhãn chủ SP, ngưỡng biên ==, loại sự cố thật / bất thường số liệu, thiếu dữ liệu ≠ 0 (B12b)",
      ["tests/test_bat_thuong_b12b.py"], ""),
+    ("Cảnh báo sáng — tester độc lập: ngày mới nhất lịch 0 sản lượng, ngày tương lai, giờ VN/UTC, hai nhà máy, biên ==, nhãn lạ, loại bất thường số liệu (B12b)",
+     ["tests/test_bat_thuong_b12b_tester.py"], ""),
     ("Proxy ghi MES — chặn ../, bind, trần ghi — kiểm thử độc lập (B53a3)", ["tests/test_b53a3_recorder_tester.py"], ""),
     # ~8 s, Python thuan (asyncpg.connect gia, ca qua gio / huy co ngu that; khong DB / Groq / MES)
     ("Hỏi sâu — đọc kho: cầu nối thread, chặn SQL lạ, line 0/2 nút, quá giờ/huỷ trả lượt (B11b1)",
