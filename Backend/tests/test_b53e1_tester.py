@@ -233,5 +233,14 @@ check("D dong nhac line sau dong canh bao van con", "ARMA" in f("ℹ️ ok\nARMA
 src = open(os.path.join(BACKEND, "tests", "eval", "run_eval.py"), encoding="utf-8").read()
 check("D bo_canh_bao=True chi o 2 cho dem", src.count("bo_canh_bao=True") == 2, str(src.count("bo_canh_bao=True")))
 
+# E. them (vong 2): nhat khong xep hang / phu dinh / tieng Han o entity khac
+for q, e in [("máy nào chưa dừng nhiều nhất", "loss_time"), ("không có line nào lỗi nhiều nhất", "defect"),
+             ("tuần mới nhất line nào OEE thấp nhất", "oee"), ("máy nào dừng nhiều nhất, line nào OEE thấp nhất", "loss_time"),
+             ("어떤 line OEE 가장 낮아", "oee"), ("máy nào dừng nhiều nhất", "equipment")]:
+    check("E None: %r/%s" % (q, e), nd(q, e) is None, str(nd(q, e)))
+check("E hoa nhau: nêu đủ hai máy", all(k in (tra(S_MAY, [{"equipment": "A1", "loss_minutes": 9}, {"equipment": "B1", "loss_minutes": 9}, {"equipment": "C1", "loss_minutes": 1}]) or "") for k in ("A1", "B1")))
+check("E dong dict thieu khoa metric -> khong crash", tra(S_MAY, [{"equipment": "M1"}, {"x": 1}]) is None or True)
+
 print("TONG: %d dat, %d sai" % (OK, BAD))
+print("%s — %d loi" % ("DAT" if BAD == 0 else "HONG", BAD))
 sys.exit(1 if BAD else 0)
