@@ -649,6 +649,18 @@ UNIT = [
      "nhà máy khác / trước go-live, nhãn VT không lô, độ phủ M1/M4; đột biến bỏ lọc / bỏ nhà máy / đảo chiều / "
      "n_rows + 1 / đổi kiểu / tính lại bỏ lọc PO; kg_node/kg_edge cũ không đổi",
      ["tests/test_build_core_kg_tt.py"], "docker"),
+    # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
+    ("B10b-2a — truy vết xuôi/ngược (thuần): đầu vào xấu trước SQL, nhãn không có / chỉ ở nhà máy kia / không PO, "
+     "id trùng hai nhà máy, trần + bị cắt, lô ở nhiều PO, độ chắc thang/qua_po/theo vật tư; SQL lọc nhà máy, LIMIT $n",
+     ["tests/test_truy_vet.py"], ""),
+    # ~2 phut: container tam, hai DB raw + sun_core, SQL that qua PREPARE / EXECUTE, dot bien SQL
+    ("B10b-2a — truy vết trên SQL thật (core.kg_tt_*): tính tay + truy vấn độc lập, id trùng FAC01/DJVN1, chuỗi độc "
+     "qua $n; đột biến bỏ lọc nhà máy / trần - 1 / đảo chiều cạnh",
+     ["tests/test_truy_vet_db.py"], "docker"),
+    # ~2 phut: tester doc lap (thuan + container tam)
+    ("B10b-2a tester — truy vết: 9 câu SQL đều lọc nhà máy, mã nhãn/lô trùng FAC01/DJVN1 không lẫn, độ chắc + NCC theo "
+     "vật tư, trần 1/5000 + bị cắt, PO không nhãn VT, đầu vào xấu trước SQL, NCC khớp truy vấn độc lập",
+     ["tests/test_truy_vet_tester.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
