@@ -1704,6 +1704,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception as _e:
                     logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
                     qa_answer = None
+            elif last_rows and not _bang_cat:
+                # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_chi_so)
+                try:
+                    from app.ai import chi_ra_top as _crt
+                    _top_spec = _crt.nhan_dien_chi_so(user_input, (_src or {}).get("entity"))
+                    if _top_spec:
+                        qa_answer = _crt.tra_loi_chi_so(_top_spec, last_rows, locale)
+                except Exception as _e:
+                    logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
+                    qa_answer = None
             if last_rows and not qa_answer:
                 from app.ai.synthesis import answer_about_result
                 qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
@@ -2210,6 +2220,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                                      ky=(_fs.get("from"), _fs.get("to")))
                         if analysis_text:
                             logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
+                    elif not _bi_cat:
+                        # B53e1: dung may / loi / OEE "X nao ... nhat" (H04.2, H11.2, H12.2) cung cat LLM liet ke them
+                        _top_spec = _crt.nhan_dien_chi_so(user_input, entity)
+                        if _top_spec:
+                            analysis_text = _crt.tra_loi_chi_so(_top_spec, result, locale)
+                            if analysis_text:
+                                logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
                 except Exception as e:
                     logger.warning("[ChiRaTop] loi, roi ve LLM: %s",_safe_err(e))
                     analysis_text = None

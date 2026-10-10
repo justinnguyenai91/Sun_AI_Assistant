@@ -109,7 +109,11 @@ def _so(v: Any) -> Optional[float]:
     if v is None or isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        f = float(v)
+        # int tho vuot float max (10**309) nem OverflowError -> mot o hong lam vo ca cau tra loi
+        try:
+            f = float(v)
+        except OverflowError:
+            return None
     elif isinstance(v, decimal.Decimal):
         # NUMERIC tu DB ra Decimal; nguon nao chua ep sang float (khac dw_reader) van phai doc duoc.
         # sNaN nem loi khi float() -> coi nhu rac; NaN/Infinity/qua lon -> isfinite loai ben duoi
@@ -373,3 +377,235 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
         return "The line with %s from %s to %s is %s.%s" % (chi_so, tu, den, mo_ta(top[0]), du)
     return "%d lines tie for %s from %s to %s: %s.%s" % (
         len(top), chi_so, tu, den, "; ".join(mo_ta(m) for m in top), du)
+
+
+# ================================================================================================ B53e1
+# "may nao dung lau nhat?" (H04.2/H10.2/H14.2), "line nao bi loi nhieu nhat?" (H11.2), "line nao thap nhat?" tren
+# bang OEE (H12.2): Sun chi dung top nhung LLM viet them "may tiep theo / khuyen nghi MO01" -> nguoi doc lai thay
+# ca bang. Cau hoi o day thuong KHONG neu chi so (H10.2 "may nao nhieu nhat?") -> chi so suy tu entity cua ke hoach
+# da chay, khong tu cau. Moi do mo ho (chieu, chi so, gioi han them) -> None, app.py giu duong LLM nhu cu.
+
+_VI_HOI_MAY = re.compile(r"\b(?:may|thiet\s+bi)\s+nao\b")
+_EN_HOI_MAY = re.compile(r"\b(?:which|what)\s+(?:machine|equipment)\b")
+
+# Danh sach tu DUOC PHEP: cau co tu nao ngoai danh sach (trieu chung "tray day", nguyen nhan "hong khuon", ca, model,
+# "va", "bao nhieu", "moi nhat"...) co the gioi han / doi y cau hoi ma bang dang co khong tach duoc -> khong bat.
+# Hep hon la an toan: roi ve LLM chi la hanh vi cu.
+_TU_CHUNG = frozenset((
+    "line", "nao", "which", "what", "la", "cua", "co", "has", "have", "had", "is", "was", "are", "were", "the",
+    "a", "an", "of", "in", "on", "at", "for", "during", "by", "trong", "o", "tai", "thi", "vay", "the", "nhi", "nhe",
+    "day", "nhat", "thang", "nam", "quy", "tuan", "ngay", "ky", "nay", "do", "truoc", "qua", "vua", "roi", "gan",
+    "month", "year", "week", "quarter", "period", "this", "that", "last", "previous", "nhamay", "factory", "plant",
+    "tms", "djvn", "djvn1", "fac01", "dongjin", "con", "cai", "bi", "duoc", "tu", "den", "from", "to", "cho",
+    "toi", "minh", "em", "anh", "chi", "biet", "xem", "hoi", "please", "tell", "me", "show", "so", "tong",
+    "total", "number", "muc", "it", "its", "did", "does", "do", "ra", "khi",
+    # "may" (thang 5) co y khong dua vao: trung "may" (thiet bi), chi cho phep o bang dung may
+    "january", "february", "march", "april", "june", "july", "august", "september", "october",
+    "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    # tu chi chieu: chieu doc rieng bang _CS_GIAM / _CS_TANG / _CS_MO_HO
+    "cao", "thap", "nhieu", "lon", "nho", "lau", "dai", "ngan", "kem", "te", "xau", "yeu", "tot",
+    "highest", "lowest", "most", "least", "largest", "smallest", "biggest", "greatest", "maximum", "minimum",
+    "longest", "shortest", "fewest", "worst", "poorest", "best",
+))
+_TU_LOSS = frozenset((
+    "may", "thiet", "equipment", "machine", "dung", "ngung", "downtime", "stop", "stops", "stopped", "stopping",
+    "stoppage", "stoppages", "loss", "losses", "thoi", "gian", "phut", "gio", "minute", "minutes", "hour", "hours",
+    "time", "duration", "lan", "times", "count", "often", "frequently", "su",
+))
+_TU_LOI = frozenset(("loi", "defect", "defects", "defective", "ng"))
+_TU_OEE = frozenset(("oee", "chi"))
+_TU_THEO_ENTITY = {"loss_time": _TU_LOSS, "defect": _TU_LOI, "oee": _TU_OEE}
+
+_TU_KY = re.compile(r"^(?:\d+(?:[/.-]\d+)*|t(?:1[0-2]|0?[1-9])|q[1-4])$")
+_TACH_TU = re.compile(r"[a-z0-9]+(?:[/.-][a-z0-9]+)*")
+
+# Tieng Viet hay chen danh tu giua: "nhieu loi nhat", "it lan nhat" -> cho toi da 2 tu o giua (nhu tool_selector).
+_CS_GIAM = re.compile(
+    r"\b(?:(?<!bao\s)cao(?:\s+\w+){0,2}\s+nhat|(?:nhieu|lon|lau|dai)(?:\s+\w+){0,2}\s+nhat|"
+    r"highest|most|largest|biggest|greatest|maximum|longest)\b")
+_CS_TANG = re.compile(
+    r"\b(?:(?:thap|nho|ngan|it)(?:\s+\w+){0,2}\s+nhat|lowest|least|smallest|fewest|minimum|shortest)\b")
+# kem/tot: chieu phu thuoc chi so cao la tot hay xau -> chi OEE (cao la tot) moi doc duoc
+_CS_MO_HO_THAP = re.compile(r"\b(?:(?:kem|xau|yeu)(?:\s+\w+){0,2}\s+nhat|te\s+nhat|worst|poorest)\b")
+_CS_MO_HO_CAO = re.compile(r"\b(?:tot(?:\s+\w+){0,2}\s+nhat|best)\b")
+# "it nhat 3 ngay" / "at least" / "toi da 5" la dieu kien, khong phai chieu xep hang
+_CS_DIEU_KIEN = re.compile(r"\b(?:(?:it|nhieu)\s+nhat\s*\d|toi\s+(?:thieu|da)|at\s+(?:least|most))\b")
+
+_CS_LAN = re.compile(r"\b(?:lan|times|count|often|frequently)\b")
+_CS_PHUT = re.compile(r"\b(?:lau|dai|thoi\s+gian|phut|gio|minutes?|hours?|duration|longest|shortest|time)\b")
+
+_COT_THIET_BI = ("equipment",)
+_COT_TEN_THIET_BI = ("equipment_name", "equipmentName")
+_COT_NHA_MAY = ("factoryCode", "factory")
+# (cot, so le hien thi, don vi vi, don vi en)
+_CHI_SO = {
+    "loss_minutes": (("loss_minutes", "lossMinutes"), 1, "phút", "min"),
+    "loss_count": (("loss_count", "lossCount"), 0, "lần", "stops"),
+    "defect_count": (("defect_count", "defectCount"), 0, "lỗi", "defects"),
+    "oee_pct": (("oee_pct",), 2, "%", "%"),
+}
+
+
+def nhan_dien_chi_so(cau: Any, entity: Any) -> Optional[Dict[str, str]]:
+    """B53e1: {kind: equipment|line, order, metric, entity} cho cau "X nao ... nhat" tren bang loss_time / defect /
+    oee; None khi khong chac. entity = entity cua ke hoach da chay (chi so suy tu day khi cau khong neu)."""
+    if entity not in _TU_THEO_ENTITY:
+        return None
+    s = _chuan(cau)
+    if not s or len(s) > _CAU_TOI_DA:
+        return None
+    # "nha may nao ..." hoi nha may, khong phai thiet bi -> gop thanh mot tu truoc khi tim "may nao"
+    s = re.sub(r"\bnha\s+may\b", "nhamay", s)
+    hoi_may = bool(_VI_HOI_MAY.search(s) or _EN_HOI_MAY.search(s))
+    hoi_line = bool(_VI_HOI_LINE.search(s) or _EN_HOI_LINE.search(s))
+    if hoi_may == hoi_line:
+        return None
+    kind = "equipment" if hoi_may else "line"
+    # Bang loi / OEE chi co theo line
+    if kind == "equipment" and entity != "loss_time":
+        return None
+    if _PHU_DINH.search(s) or _CS_DIEU_KIEN.search(s):
+        return None
+    # Sau _chuan chu Viet da la ASCII; con chu ngoai Latin (Han, Trung...) thi tach tu ben duoi bo qua am tham
+    if any(c.isalpha() and ord(c) > 0x24F for c in s):
+        return None
+    cho_phep = _TU_CHUNG | _TU_THEO_ENTITY[entity]
+    for t in _TACH_TU.findall(s):
+        if t not in cho_phep and not _TU_KY.match(t):
+            return None
+    giam, tang = bool(_CS_GIAM.search(s)), bool(_CS_TANG.search(s))
+    mo_thap, mo_cao = bool(_CS_MO_HO_THAP.search(s)), bool(_CS_MO_HO_CAO.search(s))
+    if mo_thap or mo_cao:
+        if entity != "oee":
+            return None
+        tang, giam = tang or mo_thap, giam or mo_cao
+    if tang == giam:
+        return None
+    order = "asc" if tang else "desc"
+    if entity == "oee":
+        metric = "oee_pct"
+    else:
+        # Bang dung may / loi chi co dong cho doi tuong CO dung / CO loi: may khong dung lan nao vang mat ->
+        # "dung it nhat" tinh tren bang se chi sai may. Chi lam chieu nhieu nhat.
+        if order == "asc":
+            return None
+        if entity == "defect":
+            metric = "defect_count"
+        else:
+            lan, phut = bool(_CS_LAN.search(s)), bool(_CS_PHUT.search(s))
+            if lan and phut:
+                return None
+            metric = "loss_count" if lan else "loss_minutes"
+    return {"kind": kind, "order": order, "metric": metric, "entity": entity}
+
+
+def _lay_chuoi(r: dict, cots: Tuple[str, ...]) -> Optional[str]:
+    v = _lay(r, cots)
+    if isinstance(v, dict):
+        v = v.get("code")
+    s = str(v).strip() if v is not None and not isinstance(v, (dict, list)) else ""
+    return s or None
+
+
+def _cau_chi_so(spec: Dict[str, str], vi: bool) -> Tuple[str, str]:
+    """(doi tuong, cum chi so) — 'Máy', 'dừng lâu nhất' / 'machine', 'the longest downtime'."""
+    kind, order, metric = spec["kind"], spec["order"], spec["metric"]
+    if vi:
+        dt = "Máy" if kind == "equipment" else "Line"
+        cum = {"loss_minutes": "dừng lâu nhất", "loss_count": "dừng nhiều lần nhất",
+               "defect_count": "bị lỗi nhiều nhất"}.get(metric) or (
+            "có OEE thấp nhất" if order == "asc" else "có OEE cao nhất")
+        return dt, cum
+    dt = "machine" if kind == "equipment" else "line"
+    cum = {"loss_minutes": "the longest downtime", "loss_count": "the most stops",
+           "defect_count": "the most defects"}.get(metric) or (
+        "the lowest OEE" if order == "asc" else "the highest OEE")
+    return dt, cum
+
+
+def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi") -> Optional[str]:
+    """B53e1: 1-2 cau tu rows cho spec cua nhan_dien_chi_so; None khi bang khong hop (de LLM lo nhu cu)."""
+    if not isinstance(spec, dict) or spec.get("metric") not in _CHI_SO or spec.get("kind") not in (
+            "equipment", "line") or spec.get("order") not in ("asc", "desc"):
+        return None
+    loc = str(locale or "vi").lower()
+    if not (loc.startswith("vi") or loc.startswith("en")):
+        return None
+    vi = loc.startswith("vi")
+    if not isinstance(rows, list):
+        return None
+    dt, cum = _cau_chi_so(spec, vi)
+    real = [r for r in rows if isinstance(r, dict)]
+    if not real:
+        if vi:
+            return "Không có dữ liệu để xác định %s %s." % (dt.lower(), cum)
+        return "There is no data to determine the %s with %s." % (dt, cum)
+    cots, le, dv_vi, dv_en = _CHI_SO[spec["metric"]]
+    co_tb = any(_lay(r, _COT_THIET_BI) is not None for r in real)
+    if spec["kind"] == "equipment":
+        if not co_tb:
+            return None
+        cot_ma, cot_ten = _COT_THIET_BI, _COT_TEN_THIET_BI
+    else:
+        # "line nao dung lau nhat" tren bang THEO MAY: cong dung may theo line khong phai dung line -> khong lam
+        if co_tb:
+            return None
+        cot_ma, cot_ten = _COT_LINE, _COT_TEN
+    if not any(_lay_chuoi(r, cot_ma) for r in real) or not any(c in r for r in real for c in cots):
+        return None
+    # Bang gop hai nha may: ma line co the trung giua hai nha may -> khoa gom ca nha may, nhan ghi ro nha may
+    nha_may = {_lay_chuoi(r, _COT_NHA_MAY) for r in real}
+    tron = len(nha_may - {None}) > 1
+    cong_duoc = spec["metric"] != "oee_pct"
+    gia_tri: Dict[Tuple[Optional[str], str], float] = {}
+    so_dong: Dict[Tuple[Optional[str], str], int] = {}
+    ten: Dict[Tuple[Optional[str], str], str] = {}
+    bo = 0
+    for r in real:
+        ma = _lay_chuoi(r, cot_ma)
+        v = _lay_so(r, cots)
+        # Phut dung / so loi / OEE am la so hong (khong co nghia) -> loai, dem vao ghi chu, khong lang le tinh 0
+        if not ma or v is None or v < 0:
+            bo += 1
+            continue
+        k = (_lay_chuoi(r, _COT_NHA_MAY) if tron else None, ma)
+        t = _lay(r, cot_ten)
+        if isinstance(t, str) and t.strip():
+            ten.setdefault(k, t.strip())
+        gia_tri[k] = gia_tri.get(k, 0.0) + v
+        so_dong[k] = so_dong.get(k, 0) + 1
+    if not cong_duoc and any(n > 1 for n in so_dong.values()):
+        # OEE la ty le: nhieu dong mot line (line x thang / ca) khong cong / trung binh duoc -> de LLM lo
+        return None
+    for k in [k for k, v in gia_tri.items() if not math.isfinite(v)]:
+        bo += so_dong[k]
+        gia_tri.pop(k)
+    du = _bo_qua(bo, vi, "thiếu số hoặc số không hợp lệ", "missing or invalid numbers")
+    if not gia_tri:
+        if vi:
+            return "Chưa xác định được %s %s: không dòng nào có số hợp lệ.%s" % (dt.lower(), cum, du)
+        return "Cannot determine the %s with %s: no row has a valid number.%s" % (dt, cum, du)
+    lam = {k: round(v, le) for k, v in gia_tri.items()}
+    dinh = min(lam.values()) if spec["order"] == "asc" else max(lam.values())
+    top = sorted((k for k, v in lam.items() if v == dinh), key=lambda k: (str(k[0]), k[1]))
+
+    def nhan(k: Tuple[Optional[str], str]) -> str:
+        t = ten.get(k) or ""
+        s = "%s (%s)" % (k[1], t) if t and t != k[1] else k[1]
+        return "%s — %s" % (s, k[0]) if k[0] else s
+
+    def so(k: Tuple[Optional[str], str]) -> str:
+        x = gia_tri[k]
+        if spec["metric"] == "oee_pct":
+            return "OEE %s%%" % _fmt(round(x, 2), vi, 2)
+        txt = _fmt(round(x, le), vi, 0 if abs(round(x, le) - round(x)) < 1e-9 else le)
+        return "%s %s" % (txt, dv_vi if vi else dv_en)
+
+    if vi:
+        if len(top) == 1:
+            return "%s %s là %s: %s.%s" % (dt, cum, nhan(top[0]), so(top[0]), du)
+        return "Có %d %s cùng %s: %s.%s" % (len(top), dt.lower(), cum.replace("có ", "", 1),
+                                           "; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du)
+    if len(top) == 1:
+        return "The %s with %s is %s: %s.%s" % (dt, cum, nhan(top[0]), so(top[0]), du)
+    return "%d %ss tie for %s: %s.%s" % (len(top), dt, cum, "; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du)

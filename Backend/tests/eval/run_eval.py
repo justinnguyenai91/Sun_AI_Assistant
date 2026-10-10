@@ -81,6 +81,12 @@ def _num(v):
     return None
 
 
+def _bo_dong_canh_bao(s) -> str:
+    """B53e5: bo cac dong bat dau bang "ℹ️" (ghi chu du lieu Sun gan san, vd "ℹ️ Số vô lý: ..."). Chi dong BAT DAU
+    bang ky hieu nay; dong co "ℹ️" o giua van giu (do co the la loi van cua cau tra loi)."""
+    return "\n".join(ln for ln in str(s or "").splitlines() if not ln.lstrip().startswith("ℹ"))
+
+
 def _norm(s) -> str:
     """Chu thuong, moi ky tu khong phai chu/so -> mot dau cach, bao hai dau cach.
     Sun viet "PRESS‑Line A" (gach noi U+2011), "CASE ASS’Y – A"... -> so theo tu, khong theo ky tu gach."""
@@ -202,10 +208,12 @@ class Checker:
         return ["cau tra loi khong duoc nhac %s" % hit] if hit else []
 
     # --- chi ra mot doi tuong (line / may) -------------------------------
-    def _mentioned(self, factory, kind, candidates) -> tuple:
-        """(ham hit(ma), danh sach ma ung vien, ban do ten). Nhan ma HOAC ten (ten < 4 ky tu bo qua: qua chung)."""
+    def _mentioned(self, factory, kind, candidates, bo_canh_bao=False) -> tuple:
+        """(ham hit(ma), danh sach ma ung vien, ban do ten). Nhan ma HOAC ten (ten < 4 ky tu bo qua: qua chung).
+        bo_canh_bao: B53e5 — chi dung khi DEM doi tuong liet ke them. Dong "ℹ️ Số vô lý: ARMA, ARMD..." la ghi chu
+        du lieu bat buoc (luat 5) Sun gan truoc cau tra loi, khong phai Sun liet ke lai bang (H06.3 bi tinh "them 5")."""
         names = exp.names(factory, kind) if kind else {}
-        text = _norm(self.text)
+        text = _norm(_bo_dong_canh_bao(self.text) if bo_canh_bao else self.text)
 
         def hit(code, skip_name=None):
             if _norm(code) in text:
@@ -220,6 +228,7 @@ class Checker:
         cung co mat -> kiem 'co nhac' se dat gia. Cho phep nhac them toi da `max_others` doi tuong khac (vd "thap
         nhat CA01, sau do MO01")."""
         hit, cands, names = self._mentioned(factory, kind, candidates)
+        hit_ngoai_canh_bao = self._mentioned(factory, kind, candidates, bo_canh_bao=True)[0]
         # Bang nhieu dong CUNG mot khoa (vd may x thang, numbers() cong lai) van la "chi ra mot doi tuong"
         # Dong None (phan tu loi) bo qua, nhung phai con it nhat 1 dong that: bang rong / chi None khong duoc dat oan
         real = [r for r in (self.rows or []) if r is not None]
@@ -228,7 +237,7 @@ class Checker:
         errs = []
         if not (hit(top) or one_row):
             errs.append("khong chi ra %s%s" % (top, (" (%s)" % names[top]) if names.get(top) else ""))
-        others = [c for c in cands if c != str(top) and hit(c, skip_name=names.get(top))]
+        others = [c for c in cands if c != str(top) and hit_ngoai_canh_bao(c, skip_name=names.get(top))]
         if len(others) > max_others:
             errs.append("liet ke them %d doi tuong khac (%s) — can chi ra mot, khong tra lai ca bang"
                         % (len(others), ", ".join(others[:6])))
@@ -252,8 +261,11 @@ class Checker:
             got = [c for c in cands if hit(c)]
             if not got:
                 return [note, UNSCORED_TAG + " khong chi ra %s nao" % kind]
-            if len(got) > 1 + max_others:
-                return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(got), kind, ", ".join(got[:6]))]
+            # B53e5: dem liet ke tren cau tra loi da bo dong canh bao "ℹ️"; "co chi ra" van tinh tren ca loi
+            hit_lk = self._mentioned(factory, kind, [], bo_canh_bao=True)[0]
+            liet_ke = [c for c in cands if hit_lk(c)]
+            if len(liet_ke) > 1 + max_others:
+                return [note, "liet ke %d %s (%s) — can chi ra mot" % (len(liet_ke), kind, ", ".join(liet_ke[:6]))]
             return [note + "; Sun chi ra %s" % ", ".join(got)]
         want = {k: v for k, v in exp.compute(spec["fn"], factory, spec.get("args") or {}).items() if k != "_total"}
         if spec.get("where_positive"):
