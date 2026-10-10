@@ -678,6 +678,20 @@ UNIT = [
     ("B10b-2a tester — truy vết: 9 câu SQL đều lọc nhà máy, mã nhãn/lô trùng FAC01/DJVN1 không lẫn, độ chắc + NCC theo "
      "vật tư, trần 1/5000 + bị cắt, PO không nhãn VT, đầu vào xấu trước SQL, NCC khớp truy vấn độc lập",
      ["tests/test_truy_vet_tester.py"], "docker"),
+    # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
+    ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
+     "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "
+     "FAC01/DJVN1, line/model/ca chỉ là thuộc tính; rel đối chiếu build_core; đột biến nhánh + 1 / cho line đi tiếp",
+     ["tests/test_lan_nghi_pham.py"], ""),
+    # ~3-6 phut (do 10/10 luc 113 tai ~14): container tam, sun_core + do thi gia 3 hub (20k PO line / model,
+    # 50k nhan VT), SQL that qua PREPARE / EXECUTE, dot bien
+    ("B10b-3a — lan nghi phạm trên SQL thật: 3 bước có hub < 5 s, mỗi nút ≤ nhánh, tổng ≤ trần, tính tay + truy vấn "
+     "độc lập, id trùng FAC01/DJVN1; đột biến bỏ lọc nhà máy / bỏ trần nhánh / cho line đi tiếp / nhánh + 1",
+     ["tests/test_lan_nghi_pham_db.py"], "docker"),
+    # <1 s, tester: lan() so voi BFS doc lap tren 300 do thi ngau nhien (id trung hai nha may, hub, vong, nut mat ma)
+    ("B10b-3a tester — lan nghi phạm: lan() == BFS độc lập 300 đồ thị ngẫu nhiên, trần là tập con, 59 đầu vào xấu "
+     "không chạy SQL, SQL lọc nhà máy + chỉ đọc, hub/line/model không lọt biên, độ chắc đủ",
+     ["tests/test_lan_nghi_pham_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
