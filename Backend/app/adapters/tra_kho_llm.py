@@ -635,6 +635,187 @@ def _kiem_luat(sql: str, kq: guard.KiemSql) -> Tuple[Optional[guard.KiemSql], st
     return kq, ""
 
 
+# ------------------------------------------------------------------ B10s2b2a: ky trong SQL khong vuot thang dong
+# Lop sau cua cong ky (tra_kho_service da kiem ky cua ke hoach): LLM viet SQL tu CAU HOI, khong tu ky ke hoach, nen
+# cau SQL co the doc thang chua dong (ban sao chup giua thang co nua thang dang chay). Kiem theo kieu "khong chac thi
+# tu choi": moi moc ngay / thang / nam doc duoc phai <= thang dong cuoi; ham gio tuong doi / interval / cong tru ngay
+# khong chung minh duoc moc -> tu choi; bang fact phai co it nhat mot moc chan tren trong WHERE.
+_THANG_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+_MOC_ISO = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?(?!\d)")
+_MOC_DMY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
+_MOC_MY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{4})(?!\d)")
+_MOC_GON = re.compile(r"(\d{4})(\d{2})(\d{2})?")
+_NAM_MIN, _NAM_MAX = 1900, 2099
+# Gio "bay gio" cua Postgres: moc phu thuoc ngay chay, khong chung minh duoc <= thang dong
+_HAM_GIO = frozenset("current_date current_timestamp current_time localtime localtimestamp now age".split())
+# Ham doi ngay <-> so: co ham nay thi so nguyen dang nam / YYYYMM / YYYYMMDD cung la moc ky
+_HAM_SO_NGAY = frozenset("extract date_part make_date to_number".split())
+_KIEU_NGAY = frozenset("date timestamp timestamptz cast".split())
+_MENH_DE = frozenset("where having on select from group order limit offset window".split())
+
+
+def _thang_hop_le(y: int, m: int, d: Optional[int] = None) -> Optional[str]:
+    if not (_NAM_MIN <= y <= _NAM_MAX and 1 <= m <= 12):
+        return None
+    if d is not None:
+        try:
+            datetime(y, m, d)
+        except ValueError:
+            return None
+    return "%04d-%02d" % (y, m)
+
+
+def _thang_truoc(thang: str) -> str:
+    y, m = int(thang[:4]), int(thang[5:7])
+    return "%04d-12" % (y - 1) if m == 1 else "%04d-%02d" % (y, m - 1)
+
+
+def _moc_trong_chuoi(s: str) -> Tuple[List[Tuple[str, bool]], bool]:
+    """Chuoi literal -> ([(thang 'YYYY-MM', la_dau_thang)], hong). Nam tron '2026' -> ('2026-12', False): ca nam chi
+    dong khi thang 12 dong. Khop dang ngay ma ngay / thang vo ly -> hong (khong chac)."""
+    out: List[Tuple[str, bool]] = []
+    hong = False
+    for m in _MOC_ISO.finditer(s):
+        if not _NAM_MIN <= int(m.group(1)) <= _NAM_MAX:
+            continue  # '1234.5', ma vat tu: khong phai nam -> khong phai moc ngay
+        d = int(m.group(3)) if m.group(3) else None
+        t = _thang_hop_le(int(m.group(1)), int(m.group(2)), d)
+        if t is None:
+            hong = True
+        else:
+            out.append((t, d is None or d == 1))
+    for m in _MOC_DMY.finditer(s):
+        a, b, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if not _NAM_MIN <= y <= _NAM_MAX:
+            continue
+        # dd/mm hay mm/dd khong biet -> lay ca hai cach doc hop le (thang lon hon thang thi tu choi)
+        cach = [t for t in (_thang_hop_le(y, b, a), _thang_hop_le(y, a, b)) if t]
+        if not cach:
+            hong = True
+        out.extend((t, False) for t in cach)
+    for m in _MOC_MY.finditer(s):
+        if not _NAM_MIN <= int(m.group(2)) <= _NAM_MAX:
+            continue
+        t = _thang_hop_le(int(m.group(2)), int(m.group(1)))
+        if t is None:
+            hong = True
+        else:
+            out.append((t, True))
+    g = _MOC_GON.fullmatch(s.strip())
+    if g and _NAM_MIN <= int(g.group(1)) <= _NAM_MAX:
+        d = int(g.group(3)) if g.group(3) else None
+        t = _thang_hop_le(int(g.group(1)), int(g.group(2)), d)
+        if t is None:
+            hong = True
+        else:
+            out.append((t, d is None or d == 1))
+    if re.fullmatch(r"\d{4}", s.strip()) and _NAM_MIN <= int(s.strip()) <= _NAM_MAX:
+        out.append(("%s-12" % s.strip(), False))
+    return out, hong
+
+
+def _moc_so(text: str) -> Optional[List[Tuple[str, bool]]]:
+    """So nguyen (chi xet khi cau co ham doi ngay <-> so): nam / YYYYMM / YYYYMMDD -> moc; so khac bo qua."""
+    if not re.fullmatch(r"\d+", text):
+        return []
+    if len(text) == 4 and _NAM_MIN <= int(text) <= _NAM_MAX:
+        return [("%s-12" % text, False)]
+    if len(text) in (6, 8) and _NAM_MIN <= int(text[:4]) <= _NAM_MAX:
+        t = _thang_hop_le(int(text[:4]), int(text[4:6]), int(text[6:]) if len(text) == 8 else None)
+        # YYYYMM / YYYYMMDD sai thang / ngay (vd 202613) -> None: khong chac, nguoi goi tu choi
+        return [(t, len(text) == 6 or text[6:] == "01")] if t else None
+    return []
+
+
+def _toan_tu_truoc(toks: List[Any], i: int) -> Any:
+    """Token toan tu dung truoc literal i, bo qua DATE / CAST / '(' boc literal."""
+    j = i - 1
+    while j >= 0 and ((toks[j].kind == "id" and not toks[j].quoted and toks[j].norm in _KIEU_NGAY)
+                      or (toks[j].kind == "punct" and toks[j].text == "(")):
+        j -= 1
+    return toks[j] if j >= 0 else None
+
+
+def _toan_tu_sau(toks: List[Any], i: int) -> Any:
+    """Token toan tu dung sau literal i, bo qua '::kieu' / 'AS kieu)' / ')' boc literal."""
+    j = i + 1
+    while j < len(toks):
+        t = toks[j]
+        if (t.kind == "op" and t.text == "::") or (t.kind == "punct" and t.text == ")") \
+                or (t.kind == "id" and not t.quoted and (t.norm == "as" or t.norm in guard._KIEU)):
+            j += 1
+            continue
+        break
+    return toks[j] if j < len(toks) else None
+
+
+def _trong_where(toks: List[Any], sau: List[int], i: int) -> bool:
+    """Literal i nam trong WHERE / HAVING / ON (menh de loc) cua cung tang truy van."""
+    for j in range(i - 1, -1, -1):
+        t = toks[j]
+        if sau[j] <= sau[i] and t.kind == "id" and not t.quoted and t.norm in _MENH_DE:
+            return t.norm in ("where", "having", "on")
+    return False
+
+
+def kiem_ky(sql: Any, han_thang: Any, bang: Optional[List[str]] = None) -> str:
+    """SQL da qua kiem_cau_llm + thang dong cuoi 'YYYY-MM' -> ly do tu choi, hoac "" neu moi moc ky <= han_thang.
+    Khong chac (han hong, cau khong tach duoc, moc vo ly, gio tuong doi, interval, cong tru ngay, bang fact khong co
+    moc chan tren trong WHERE) -> tu choi."""
+    if not isinstance(han_thang, str) or not _THANG_RE.fullmatch(han_thang):
+        return "khong ro thang dong cuoi cua kho"
+    if not isinstance(sql, str) or not sql.strip():
+        return "sql rong"
+    try:
+        toks = guard._tach(sql)
+        sau, _, _ = _ngoac(toks)
+    except (guard.TuChoi, IndexError, KeyError, RecursionError) as e:
+        return "khong tach duoc cau de kiem ky (%s)" % type(e).__name__
+    ids = {t.norm for t in toks if t.kind == "id" and not t.quoted}
+    gio = sorted(ids & _HAM_GIO)
+    if gio:
+        return ("khong dung %s: ky phai ghi bang moc ngay / thang cu the, toi da het thang %s"
+                % (", ".join(gio), han_thang))
+    if "interval" in ids:
+        return "khong dung INTERVAL: ghi thang moc ngay / thang cu the, toi da het thang %s" % han_thang
+    xet_so = bool(ids & _HAM_SO_NGAY)
+    chan_tren = False
+    for i, t in enumerate(toks):
+        if t.kind == "str":
+            mocs, hong = _moc_trong_chuoi(t.text[1:-1].replace("''", "'"))
+            if hong:
+                return "moc ngay / thang khong hop le trong %s" % t.text[:40]
+        elif t.kind == "num" and xet_so:
+            mocs = _moc_so(t.text)
+            if mocs is None:
+                return "moc ngay / thang khong hop le: %s" % t.text[:40]
+        else:
+            continue
+        if not mocs:
+            continue
+        truoc, sau_t = _toan_tu_truoc(toks, i), _toan_tu_sau(toks, i)
+        if (truoc is not None and truoc.kind == "op" and truoc.text in ("+", "-")) or \
+                (sau_t is not None and sau_t.kind == "op" and sau_t.text in ("+", "-")):
+            return "khong cong / tru vao moc ky %s: ghi thang moc cu the" % t.text[:40]
+        chat_tren = ((truoc is not None and truoc.kind == "op" and truoc.text == "<")
+                     or (sau_t is not None and sau_t.kind == "op" and sau_t.text == ">"))
+        for thang, dau_thang in mocs:
+            # `cot < '2026-09-01'` / `< '2026-09'` = het thang 8: moc dau thang dung sau '<' chi doc toi thang truoc
+            hieu_luc = _thang_truoc(thang) if chat_tren and dau_thang else thang
+            if hieu_luc > han_thang:
+                return ("ky %s chua dong trong kho (kho chi co so toi het thang %s): khong doc ky nay"
+                        % (thang, han_thang))
+        duoi = ((truoc is not None and ((truoc.kind == "op" and truoc.text in (">", ">="))
+                                        or _la_tu(truoc, "between")))
+                or (sau_t is not None and sau_t.kind == "op" and sau_t.text in ("<", "<=")))
+        if not duoi and _trong_where(toks, sau, i):
+            chan_tren = True
+    if not chan_tren and any(str(b).startswith(("fact_", "facts_")) for b in (bang or [])):
+        return ("bang fact phai loc ky co moc chan tren trong WHERE (vd date <= 'YYYY-MM-DD' hoac month = 'YYYY-MM'), "
+                "toi da het thang %s" % han_thang)
+    return ""
+
+
 def _khoa_cache(cau: str, factory: str, hom_nay: str) -> str:
     return "trakho:" + hashlib.sha1(("%s|%s|%s|%s|%s" % (factory, PHIEN_BAN, MODEL, hom_nay, cau))
                                     .encode("utf-8")).hexdigest()[:24]
@@ -673,14 +854,23 @@ def _ket_qua(r: Dict[str, Any], sql: str, giai_thich: str, so_lan: int, lan_sua:
             "lan_sua": lan_sua, "tu_cache": cache}
 
 
-async def sinh_va_chay(cau_hoi: Any, factory: Any) -> Dict[str, Any]:
+_CHUA_KIEM = object()
+
+
+async def sinh_va_chay(cau_hoi: Any, factory: Any, han_thang: Any = _CHUA_KIEM) -> Dict[str, Any]:
     """LLM viet SQL cho cau hoi, chay tren kho cua dung mot nha may.
     ok=True -> {sql, cot, dong, so_dong, bang, co_the_bi_cat, giai_thich, so_lan_goi_llm, lan_sua, tu_cache}.
     ok=False -> {ly_do, so_lan_goi_llm, ...}; them "can_hoi": "factory" khi thieu/sai nha may, "hoi_lai" khi LLM
-    can hoi lai nguoi dung. Khong bao gio nem loi ra ngoai."""
+    can hoi lai nguoi dung, "vuot_ky": True khi SQL doc ky sau han_thang (cau khong chay). Khong bao gio nem loi.
+    han_thang (B10s2b2a): thang dong cuoi 'YYYY-MM' — truyen thi moi SQL (ca SQL tu cache) phai qua kiem_ky; truyen
+    None / hong = khong biet ky dong -> khong doc kho. Bo trong = goi cu (test B10s2a), khong kiem ky."""
     if not isinstance(factory, str) or factory not in guard.NHA_MAY:
         # Thieu / sai / viet thuong: hoi lai o tang tren, khong goi LLM, khong lui ve FAC01
         return _loi("ma nha may khong hop le", can_hoi="factory", so_lan_goi_llm=0)
+    kiem_han = han_thang is not _CHUA_KIEM
+    if kiem_han and (not isinstance(han_thang, str) or not _THANG_RE.fullmatch(han_thang)):
+        # Co yeu cau kiem ky ma khong co thang dong hop le -> khong goi LLM, khong doc kho
+        return _loi("khong ro thang dong cuoi cua kho", vuot_ky=True, so_lan_goi_llm=0)
     cau, ly_do = lam_sach_cau_hoi(cau_hoi)
     if cau is None:
         return _loi(ly_do, so_lan_goi_llm=0)
@@ -693,6 +883,11 @@ async def sinh_va_chay(cau_hoi: Any, factory: Any) -> Dict[str, Any]:
     hit = await _cache_get(key)
     if hit and isinstance(hit.get("sql"), str):
         kq, _ = kiem_cau_llm(hit["sql"])
+        if kq is not None and kiem_han:
+            ly_ky = kiem_ky(hit["sql"], han_thang, list(kq.bang))
+            if ly_ky:
+                # SQL nho tu truoc (ban sao cu hon / thang dong khac) vuot ky -> khong chay
+                return _loi(ly_ky, vuot_ky=True, sql=hit["sql"], so_lan_goi_llm=0)
         if kq is not None:
             r = await tra_kho.chay(hit["sql"], factory)
             if r.get("ok"):
@@ -736,6 +931,12 @@ async def sinh_va_chay(cau_hoi: Any, factory: Any) -> Dict[str, Any]:
                             lan_sua=lan)
             sql = sql_moi if isinstance(sql_moi, str) else ""
             kq, ly_do = kiem_cau_llm(sql_moi)
+            if kq is not None and kiem_han:
+                ly_ky = kiem_ky(sql_moi, han_thang, list(kq.bang))
+                if ly_ky:
+                    # Khong cho LLM sua: cau sua chi doc thang dong se tra loi cau KHAC cau nguoi hoi (so sai im lang)
+                    logger.info("[tra_kho] SQL vuot ky: %s", ly_ky)
+                    return _loi(ly_ky, vuot_ky=True, sql=sql_moi, so_lan_goi_llm=so_lan, lan_sua=lan)
             if kq is not None:
                 r = await tra_kho.chay(sql_moi, factory)
                 if r.get("ok"):

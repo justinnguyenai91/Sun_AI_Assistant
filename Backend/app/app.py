@@ -16,7 +16,7 @@ from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
 from app.adapters.errors import MesAuthError, ThieuNhaMay
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
-from app.adapters.tra_kho_service import TraKhoTraLoi
+from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.planner import planner
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
@@ -1061,6 +1061,26 @@ def _keep_user_period(original: str, rewritten: str) -> str:
                    phrase, rewritten, fixed)
     return fixed
 
+
+def _sua_surrogate(s: str) -> str:
+    """B10s2b1x: surrogate le (Cs, vd "\\ud800" tu JSON) lam JSONResponse / Postgres / Redis vo -> /analyze 500.
+    Lam sach MOT lan o cua vao /analyze: cap surrogate hop le (emoji go thanh hai nua) ghep lai thanh mot ky tu, nua
+    le thay bang "?" (cung cach app.py lam voi cau hoi lai line). Chuoi khong co surrogate giu nguyen."""
+    if not isinstance(s, str) or not any(0xD800 <= ord(c) <= 0xDFFF for c in s):
+        return s
+    out = []
+    i, n = 0, len(s)
+    while i < n:
+        o = ord(s[i])
+        if 0xD800 <= o <= 0xDBFF and i + 1 < n and 0xDC00 <= ord(s[i + 1]) <= 0xDFFF:
+            out.append(chr(0x10000 + ((o - 0xD800) << 10) + (ord(s[i + 1]) - 0xDC00)))
+            i += 2
+            continue
+        out.append("?" if 0xD800 <= o <= 0xDFFF else s[i])
+        i += 1
+    return "".join(out)
+
+
 async def _analyze_impl(request: Request, authorization: str | None = Header(None)):
     """
     Endpoint nhận input từ User/UI (chat text, query, action request),
@@ -1083,6 +1103,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # (raw_query, original_input) deu nhan ban NFC; hinh chu nguoi dung thay khong doi.
         if isinstance(user_input, str):
             user_input = unicodedata.normalize("NFC", user_input)
+            # B10s2b1x: surrogate le -> "?" / cap hop le ghep lai; chi khi co doi moi chuan hoa lai (ky tu ghep moi)
+            _sach = _sua_surrogate(user_input)
+            if _sach is not user_input:
+                user_input = unicodedata.normalize("NFC", _sach)
 
         def _parse_ui_command(text: str) -> dict | None:
             """Parse simple UI-only commands so we don't call LLM/MES.
@@ -1638,7 +1662,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
-        async def _tra_loi_bang_cu(ghi_chu=None):
+        async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
             B11b2: hoi sau khong doc duoc kho cung ve day, `ghi_chu` (mot cau) dat dau cau tra loi va luon co cau
             tra loi (it nhat la chinh ghi chu) — khong quay lai planner lan hai."""
@@ -1723,7 +1747,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return JSONResponse(
                     content={
                         "user_input": user_input,
-                        "intent": {"intent": "chat", "source": "hoi_sau_ve_duong_cu" if ghi_chu else "rewriter"},
+                        "intent": {"intent": "chat", "source": nguon if ghi_chu else "rewriter"},
                         "decision": _dec_qa,
                         "planner_result": {"data": [], "count": 0},
                         "chat_text": qa_answer,
@@ -1966,6 +1990,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "hoi_sau"}}
+        except TraKhoVeDuongCu as e:
+            # B10s2b2a: ky hoi chua dong trong kho / lich kho khong doc duoc / SQL vuot thang dong -> khong doc kho,
+            # ve duong cu nhu hoi_sau (luat "ky mo di MES API, khong ghep kho voi API") + mot cau ghi chu.
+            logger.info("[TraKho] ve duong cu: %s", e.ly_do)
+            _vi = str(locale or "vi").lower().startswith("vi")
+            return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="tra_kho_ve_duong_cu")
         except TraKhoTraLoi as e:
             # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
             # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
@@ -2628,7 +2658,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     try:
         body = await request.json()
         body_ctx = ((body or {}).get("context") or {}) if isinstance(body, dict) else {}
-        question = str((body or {}).get("input") or "")
+        question = _sua_surrogate(str((body or {}).get("input") or ""))
         # Cung quy tac voi phan tra loi: theo ngon ngu CAU HOI (nhan cot, goi y)
         locale = _effective_locale(question, str(body_ctx.get("locale") or "vi"))
     except Exception:

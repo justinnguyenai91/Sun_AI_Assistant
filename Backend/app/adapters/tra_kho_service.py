@@ -9,14 +9,17 @@ KHONG goi LLM viet SQL, KHONG doc kho:
   3. dw_reader.enabled().
   4. token MES nguoi hoi + supply_service._token_ok: MES phai xac nhan token xem duoc du lieu cua DUNG nha may (luat
      "Backend doc kho", docs/kho-du-lieu-MES.md). Khong token / bi tu choi / loi -> tu choi.
+  (B10s2b2a) thieu / hong ky -> hoi lai (kiem ngay sau nha may); 5. moi thang trong ky phai DONG (dw_reader.month_closed)
+     -> chua dong / lich kho khong doc duoc -> TraKhoVeDuongCu (app.py tra loi theo duong cu, kho khong doc).
+     Lop sau: sinh_va_chay(han_thang) tu choi SQL co literal ky vuot thang dong cuoi.
 Chi khi qua het moi goi sinh_va_chay. Moi so trong bang la gia tri dong kho; giai_thich cua LLM co chu so thi bo.
 Tu choi / hoi lai -> TraKhoTraLoi: cau co dinh, app.py in nguyen van (khong qua LLM tra loi).
 """
 import logging
 import re
 import unicodedata
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import data_notes
 from .errors import MesAuthError, ThieuNhaMay
@@ -25,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 _VN = timezone(timedelta(hours=7))
 _NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Ky ke hoach: chi chu so ASCII (\d khop ca ٢ / ２), duoi gio tuy chon
+_KY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.+\-Z]*)?")
 
 
 class TraKhoTraLoi(Exception):
@@ -33,6 +38,61 @@ class TraKhoTraLoi(Exception):
     def __init__(self, vi: str, en: str, ly_do: str = ""):
         self.vi, self.en, self.ly_do = vi, en, ly_do
         super().__init__(ly_do or vi)
+
+
+class TraKhoVeDuongCu(Exception):
+    """B10s2b2a: ky hoi chua dong trong kho (hoac khong chung minh duoc da dong) -> app.py tra loi theo duong cu
+    nhu HoiSauVeDuongCu, kem mot cau ghi chu (vi, en). Luat "ky mo di MES API, khong ghep kho voi API"."""
+
+    def __init__(self, vi: str, en: str, ly_do: str = ""):
+        self.vi, self.en, self.ly_do = vi, en, ly_do
+        super().__init__(ly_do or vi)
+
+
+def _bay_gio() -> datetime:
+    """Gio VN hien tai — tach ham de test co dinh ngay (luat dong ky phu thuoc hom nay)."""
+    return datetime.now(_VN)
+
+
+def _ngay(v: Any) -> Optional[date]:
+    """'YYYY-MM-DD' (cho phep duoi gio 'T..' / ' ..') -> date; sai dang / ngay khong co that / duoi la (ZWSP,
+    surrogate, chu so khong ASCII) -> None: ky khong doc chac thi hoi lai, khong cat bo phan la roi doan."""
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not _KY_RE.fullmatch(s):
+        return None
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _ky(f: Dict[str, Any]) -> Optional[Tuple[date, date]]:
+    """Ky [from, to] cua ke hoach; thieu / hong / dao nguoc -> None (hoi lai, khong tu lay thang hien tai)."""
+    d0, d1 = _ngay(f.get("from")), _ngay(f.get("to"))
+    if d0 is None or d1 is None or d0 > d1:
+        return None
+    return d0, d1
+
+
+def thang_dong_cuoi(now_vn: datetime, snap: Optional[date]) -> Optional[str]:
+    """Thang lich da dong muon nhat 'YYYY-MM' theo dung luat dw_reader.month_closed; khong co -> None.
+    Thang M dong <=> ngay 1 thang M+1 <= min(hom nay, ngay ban sao) -> M = thang truoc thang cua min do."""
+    from . import dw_reader
+
+    if snap is None or not isinstance(snap, date) or not isinstance(now_vn, datetime):
+        return None
+    now_d = (now_vn.astimezone(_VN) if now_vn.tzinfo else now_vn).date()
+    x = min(now_d, snap)
+    y, m = (x.year - 1, 12) if x.month == 1 else (x.year, x.month - 1)
+    han = "%04d-%02d" % (y, m)
+    # Kiem lai bang chinh ham luat: lech luat (vd ai sua month_closed) thi khong tin phep tinh tay o tren
+    return han if dw_reader.month_closed(han, now_vn, snap) else None
+
+
+def _dd(d: date) -> str:
+    return "%02d/%02d/%04d" % (d.day, d.month, d.year)
 
 
 def _co_so(s: str) -> bool:
@@ -99,6 +159,13 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # Ma la (ky tu vo hinh, chuoi bia) -> khong biet doc kho nao: hoi lai, khong doan
         logger.info("[tra_kho] ma nha may la %r -> hoi lai", routing[:40])
         raise ThieuNhaMay("tra_kho")
+    # 1b. ky (B10s2b2a): thieu / hong -> hoi lai, khong doan thang hien tai (kiem thuan, chua cham MES / kho)
+    ky = _ky(f)
+    if ky is None:
+        raise _tu_choi("thieu_ky",
+                       "Bạn muốn tra kho cho kỳ nào? Ghi rõ tháng hoặc khoảng ngày đã đóng sổ, ví dụ *tháng 8/2026*.",
+                       "Which period should I look up in the warehouse? Name a closed month or date range, e.g. "
+                       "*August 2026*.")
     # 2. production
     if not is_production(routing):
         raise _tu_choi("routing_test",
@@ -127,9 +194,41 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                        "MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho.",
                        "The MES did not confirm this token's access, so the warehouse was not read.")
 
-    # Qua het cong moi goi LLM viet SQL
+    # 5. ky da dong (B10s2b2a): MOI thang trong ky phai dong theo luat dw_reader.month_closed (cung luat
+    # calendar_range_closed, doc ngay ban sao MOT lan de vua kiem ky vua lay thang dong cuoi cho lop kiem SQL).
+    # Lich kho khong doc duoc / trong -> khong chung minh duoc da dong -> duong cu, khong doc kho.
+    d0, d1 = ky
     try:
-        r = await tra_kho_llm.sinh_va_chay(plan.get("raw_query"), code)
+        snap = await dw_reader.snapshot_date(code)
+    except Exception as e:  # noqa: BLE001 — kho loi khi doc lich = khong chac
+        logger.info("[tra_kho] khong doc duoc ngay ban sao %s: %s", code, type(e).__name__)
+        snap = None
+    if isinstance(snap, datetime):
+        snap = snap.date()  # datetime >= date nem TypeError trong month_closed
+    if not isinstance(snap, date):
+        snap = None
+    now = _bay_gio()
+    han = thang_dong_cuoi(now, snap)
+    if han is None or not all(dw_reader.month_closed(m, now, snap) for m in dw_reader.months_between(d0, d1)):
+        logger.info("[tra_kho] %s ky %s..%s chua dong (thang dong cuoi %s) -> duong cu", code, d0, d1, han)
+        if han is None:
+            raise TraKhoVeDuongCu(
+                "Chưa xác định được kỳ đã đóng sổ trong kho %s nên không tra kho cho kỳ %s–%s." % (code, _dd(d0),
+                                                                                                  _dd(d1)),
+                "The closed periods of the %s warehouse are unknown, so the warehouse was not used for %s–%s."
+                % (code, _dd(d0), _dd(d1)), "ky_khong_ro")
+        hy, hm = han.split("-")
+        raise TraKhoVeDuongCu(
+            "Kỳ %s–%s chưa đóng sổ trong kho %s (kho mới có số tới hết tháng %s/%s) nên không tra kho; số kỳ đang "
+            "chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...)."
+            % (_dd(d0), _dd(d1), code, hm, hy),
+            "The period %s–%s is not closed in the %s warehouse (closed through %s/%s), so the warehouse was not "
+            "used; open-period figures come straight from the MES — ask for a specific metric (output, defects, "
+            "downtime, stock...)." % (_dd(d0), _dd(d1), code, hm, hy), "ky_mo")
+
+    # Qua het cong moi goi LLM viet SQL; han_thang = lop kiem sau: literal ky trong SQL khong duoc vuot thang dong
+    try:
+        r = await tra_kho_llm.sinh_va_chay(plan.get("raw_query"), code, han_thang=han)
     except Exception as e:  # noqa: BLE001 — sinh_va_chay hua khong nem; neu nem thi tra cau co dinh, khong 500
         logger.warning("[tra_kho] sinh_va_chay nem %s", type(e).__name__)
         r = {"ok": False, "ly_do": "ngoai le %s" % type(e).__name__}
@@ -138,6 +237,16 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not r.get("ok"):
         if r.get("can_hoi") == "factory":
             raise ThieuNhaMay("tra_kho")
+        if r.get("vuot_ky"):
+            # LLM viet SQL doc ky chua dong (du ke hoach noi ky da dong): cau SQL khong chay, ve duong cu
+            logger.info("[tra_kho] %s: SQL vuot thang dong %s -> duong cu", code, han)
+            hy, hm = han.split("-")
+            raise TraKhoVeDuongCu(
+                "Câu hỏi chạm tới kỳ chưa đóng sổ trong kho %s (kho mới có số tới hết tháng %s/%s) nên không tra "
+                "kho; số kỳ đang chạy lấy trực tiếp từ MES." % (code, hm, hy),
+                "The question reaches a period not yet closed in the %s warehouse (closed through %s/%s), so the "
+                "warehouse was not used; open-period figures come straight from the MES." % (code, hm, hy),
+                "sql_vuot_ky")
         h = r.get("hoi_lai")
         if isinstance(h, str) and h.strip():
             # sinh_va_chay da loc chu so; loc lai o day vi cau nay in nguyen van cho nguoi dung

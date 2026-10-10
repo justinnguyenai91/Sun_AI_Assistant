@@ -34,13 +34,25 @@ class QueryBuilder:
             logger.exception("Failed to load templates: %s", e)
             return []
 
+    @staticmethod
+    def _mau() -> list:
+        """Template dang dung. B10s2b1y: co TRA_KHO_CHAT tat -> bo template adapter tra_kho (tra_kho.default), de
+        khong duong nao (entity warehouse_query tu ngu canh cu / LLM) chon duoc no; doc co moi lan nhu tool_selector."""
+        ds = QueryBuilder._templates or []
+        from app.planner.tool_selector import TRA_KHO_TOOL, tra_kho_chat_bat
+
+        if tra_kho_chat_bat():
+            return ds
+        return [t for t in ds if not (isinstance(t, dict)
+                                      and str(t.get("adapter") or "").strip().lower() == TRA_KHO_TOOL)]
+
     def find_template(self, entity: str, action: str, group_by: Optional[str]):
         return self.find_template_with_metrics(entity=entity, action=action, group_by=group_by, metrics=None)
 
     def get_template_by_id(self, template_id: str | None):
         if not template_id:
             return None
-        for t in QueryBuilder._templates or []:
+        for t in self._mau():
             if t.get("id") == template_id:
                 return t
         return None
@@ -79,20 +91,20 @@ class QueryBuilder:
             return any(m in provides_set for m in requested_metrics)
 
         # prefer exact (order-insensitive) match on group_by
-        for t in QueryBuilder._templates or []:
+        for t in self._mau():
             if t.get("entity") == entity and t.get("action") == action:
                 tpl_gb = normalize_gb(t.get("group_by"))
                 if tpl_gb is not None and requested is not None and tpl_gb == requested and provides_requested(t):
                     return t
 
         # fallback: prefer templates with no group_by (generic)
-        for t in QueryBuilder._templates or []:
+        for t in self._mau():
             if t.get("entity") == entity and t.get("action") == action:
                 if (t.get("group_by") in (None, "", []) or normalize_gb(t.get("group_by")) is None) and provides_requested(t):
                     return t
 
         # last fallback: any template matching entity+action
-        for t in QueryBuilder._templates or []:
+        for t in self._mau():
             if t.get("entity") == entity and t.get("action") == action:
                 if not provides_requested(t):
                     continue
