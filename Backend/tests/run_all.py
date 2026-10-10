@@ -363,6 +363,8 @@ UNIT = [
      "19 đột biến", ["tests/test_tra_kho_chat.py"], ""),
     ("tra_kho vào chat — sun-tester: 3 lỗ B10s2a2 (SUM(a+a) ảnh chụp, SUM(qty+rows), FILTER) biến thể, token/nhà máy "
      "rỗng/None/hỏng/surrogate/Hàn/lạ → 0 lần sinh_va_chay, cờ tắt = tool ẩn", ["tests/test_tra_kho_chat_tester.py"], ""),
+    ("tra_kho kỳ (B10s2b2a) — sun-tester: SQL OR/<>/NOT/truy vấn con/UNION lọt tháng mở (kiem_ky), cache SQL, kỳ mở/vắt tháng/giao năm, "
+     "lịch kho lỗi, thiếu kỳ, token trước lịch kho, surrogate, template ẩn", ["tests/test_tra_kho_ky_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
