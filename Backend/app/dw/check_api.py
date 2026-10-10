@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""B04 — Kiem khop kho <-> API: 21 cau lop A tinh tu `sun_core` (view core.*) so voi snapshot API MES da ghi.
+"""B04 — Kiem khop kho <-> API: 23 cau lop A tinh tu `sun_core` (view core.*) so voi snapshot API MES da ghi.
 
   python -m app.dw.check_api                      # snapshot mac dinh (DW_API_SNAPSHOTS hoac tests/eval/snapshots)
   python -m app.dw.check_api --snap <thu muc>     # thu muc co TMS/*.json.gz, DJVN/*.json.gz
-  python -m app.dw.check_api --nguon facts        # B08: K01-K17 tinh tu bang gop core.facts_daily_* (K18-K21 van
-                                                  # doc bang goc: ton / lich khong co bang gop)
+  python -m app.dw.check_api --nguon facts        # B08: K01-K17 tinh tu bang gop core.facts_daily_* (K18-K23 van
+                                                  # doc bang goc: ton / lich / kiem nhap / bao tri
+                                                  # khong co bang gop)
 
 Ma thoat: 0 = moi cau DAT; 1 = co cau lech (in cau / khoa / cot / so kho / so API); 2 = KHONG kiem duoc (sun_core
 thieu hoac da cu so voi DB raw moi nhat, thieu cot, snapshot thieu / thieu trang / chup truoc khi het ky).
@@ -534,10 +535,11 @@ def source_of_core() -> dict:
     return {s: got[s] for s in bc.SUN_CORE_SRC.values()}
 
 
-# ----------------------------------------------------------------------------- 21 cau
+# ----------------------------------------------------------------------------- 23 cau
 Period = namedtuple("Period", "fac frm to")
 TMS08 = Period("FAC01", "2026-08-01", "2026-08-31")
 TMS07 = Period("FAC01", "2026-07-01", "2026-07-31")
+TMS06 = Period("FAC01", "2026-06-01", "2026-06-30")
 DJVN07 = Period("DJVN1", "2026-07-01", "2026-07-31")
 MONTH = "2026-08"
 
@@ -835,6 +837,94 @@ def c_calendar(snap, _p):
     return a, k, notes
 
 
+# ---- K22 kiem nhap IQC (B04b1). /inspection/search loc from/to theo NGAY KE HOACH NHAP (goodReceiptPlan.planDate;
+# inspectionTime API luon null), kho chi co ngay KIEM (core.fact_inspection.date) -> khong so duoc theo thang. So theo
+# TUNG lan kiem: chon dong kho theo pk.id cua API (= src_id, inspect_kind 'plan'). Dong API pk null la ke hoach chua
+# kiem (qty 0) — kho khong co lan kiem nao de so -> bo khoi phep so, in so. Dong kiem khac thang hai phia chi ghi chu.
+INSP_COLS = {"dong": lambda r: 1.0, "qty": lambda r: _num(r.get("qty")), "ng": lambda r: _num(r.get("ngQty"))}
+NOTE_IDS = 10  # ghi chu liet ke toi da chung nay ma, du roi chi dem
+
+
+def _note_row(rows, n: int) -> list:
+    # Ghi chu khong duoc lam do ca cau (IndexError = traceback = ma 1, trung ma 'lech'): thieu cot -> chuoi rong
+    return ((rows[0] if rows else "").split("|") + [""] * n)[:n]
+
+
+def _not_in(col: str, ids) -> str:
+    # NOT IN (NULL) ra NULL -> loai MOI dong: tap API rong thi moi dong kho deu la ngoai tap
+    return "%s NOT IN (%s)" % (col, _lits(ids)) if ids else "true"
+
+
+def api_iqc(snap, p):
+    rows = uniq(snap.period(p.fac, "/inspection/search", p.frm, p.to), lambda r: _get(r, "pk", "id"), snap.where)
+    # Nhom chup rong hon ky: bo dong co ngay ke hoach ngoai ky. Ngay null giu lai (MES da loc, khong doan bo)
+    return [r for r in rows if not _get(r, "goodReceiptPlan", "planDate")
+            or _in(_get(r, "goodReceiptPlan", "planDate"), p.frm, p.to)]
+
+
+def c_iqc(snap, p):
+    rows = api_iqc(snap, p)
+    done = [r for r in rows if _get(r, "pk", "id") is not None]
+    todo = [r for r in rows if _get(r, "pk", "id") is None]
+    ids = sorted({str(_get(r, "pk", "id")) for r in done})
+    cols = list(INSP_COLS)
+    a = _add_total(group(done, lambda r: _get(r, "pk", "id"), INSP_COLS), cols)
+    base = "FROM core.fact_inspection WHERE factory = %s AND inspect_kind = 'plan'" % lr._lit(p.fac)
+    in_month = "date BETWEEN %s AND %s" % (lr._lit(p.frm), lr._lit(p.to))
+    # API khong co lan kiem nao: chon theo pk thi kho cung rong -> DAT gia. Lui ve ngay kiem: kho co dong la lech
+    pick_kho = "src_id IN (%s)" % _lits(ids) if ids else in_month
+    k = _add_total(kho("SELECT src_id, count(*), sum(qty), sum(ng_qty) %s AND %s GROUP BY 1" % (base, pick_kho), cols),
+                   cols)
+    notes = ["API %d dong pk null (ke hoach chua kiem, qty %s, NG %s) — kho khong co lan kiem, bo khoi phep so"
+             % (len(todo), fmt(sum(INSP_COLS["qty"](r) for r in todo)), fmt(sum(INSP_COLS["ng"](r) for r in todo)))]
+    agg = ("count(*) || '|' || coalesce(sum(qty), 0) || '|' || coalesce(sum(ng_qty), 0) || '|' || coalesce("
+           "array_to_string((array_agg(src_id || ' ' || coalesce(date::text, 'khong ngay') ORDER BY src_id))[1:%d], "
+           "', '), '')" % NOTE_IDS)
+    if ids:
+        r = _note_row(reader_sql("SELECT %s %s AND src_id IN (%s) AND (date IS NULL OR NOT %s)"
+                                 % (agg, base, _lits(ids), in_month)), 4)
+        notes.append("API loc theo ngay KE HOACH nhap, kho theo ngay KIEM: %s lan kiem API kiem ngoai %s (qty %s, NG "
+                     "%s): %s" % (r[0] or "0", p.frm[:7], fmt(_num(r[1])), fmt(_num(r[2])), r[3] or "-"))
+    # Kho kiem trong thang ma ke hoach nhap ngoai tap API (thang khac) + kiem theo NHAN (src_id bang khac, khong so
+    # duoc voi pk API) — khong tinh vao phep so, in so de nguoi xem
+    r = _note_row(reader_sql("SELECT %s FROM core.fact_inspection WHERE factory = %s AND %s AND (inspect_kind <> 'plan' "
+                             "OR %s)" % (agg, lr._lit(p.fac), in_month, _not_in("src_id", ids))), 4)
+    notes.append("kho %s lan kiem trong %s ngoai tap API (ke hoach thang khac / kiem theo nhan; qty %s, NG %s): %s"
+                 % (r[0] or "0", p.frm[:7], fmt(_num(r[1])), fmt(_num(r[2])), r[3] or "-"))
+    return a, k, notes
+
+
+# ---- K23 bao tri dinh ky PM (B04b1). pmNo KHONG duy nhat trong kho (TMS: 540 phieu / 490 pm_no — MES dung lai so
+# phieu) -> chon dong kho theo pk.id (= src_id), khoa hien thi pmNo. `lam` = pmResult true <-> done (kho); actualPMDate
+# co ma pmResult null (3 phieu TMS 07) la chua xong o ca hai ben. Cot ky MES loc chua ro (phieu pmplanDate null van
+# ra) -> KHONG loc ngay phia API. Phieu kho ngoai tap API chi ghi chu, KHONG vao phep so (cho chu SP — H20).
+PM_COLS = {"phieu": lambda r: 1.0, "lam": lambda r: 1.0 if r.get("pmResult") is True else 0.0}
+_PM_STATUSES = tuple(("approvalStatuses", s) for s in ("D018001", "D018002", "D018003", "D018004"))
+
+
+def c_pm(snap, p):
+    rows = uniq(snap.period(p.fac, "/pm-result/search", p.frm, p.to), lambda r: _get(r, "pk", "id"), snap.where)
+    keyed = [r for r in rows if _get(r, "pk", "id") is not None]
+    ids = sorted({str(_get(r, "pk", "id")) for r in keyed})
+    cols = list(PM_COLS)
+    a = _add_total(group(keyed, lambda r: r.get("pmNo"), PM_COLS), cols)
+    base = "FROM core.fact_maintenance WHERE factory = %s" % lr._lit(p.fac)
+    in_month = "plan_date BETWEEN %s AND %s" % (lr._lit(p.frm), lr._lit(p.to))
+    pick_kho = "src_id IN (%s)" % _lits(ids) if ids else in_month
+    k = _add_total(kho("SELECT pm_no, count(*), count(*) FILTER (WHERE done) %s AND %s GROUP BY 1" % (base, pick_kho),
+                       cols), cols)
+    notes = []
+    if len(keyed) != len(rows):
+        notes.append("API %d phieu pk null — khong chon duoc dong kho, bo khoi phep so" % (len(rows) - len(keyed)))
+    r = reader_sql("SELECT coalesce(app_status, '-') || ' ' || CASE WHEN done THEN 'da lam' ELSE 'chua lam' END || "
+                   "' ' || count(*) %s AND %s AND %s GROUP BY coalesce(app_status, '-'), done ORDER BY 1"
+                   % (base, in_month, _not_in("src_id", ids)))
+    n = sum(int(_num(x.rsplit(" ", 1)[-1])) for x in r if x.rsplit(" ", 1)[-1].isdigit())
+    notes.append("kho them %d phieu ke hoach %s ngoai tap API (%s) — KHONG vao phep so, cho H20"
+                 % (n, p.frm[:7], ", ".join(r) or "-"))
+    return a, k, notes
+
+
 Cau = namedtuple("Cau", "code title period run")
 CAU = [
     Cau("K01", "lenh SX theo line (ke hoach / thuc te / so lenh / loi MANUAL)", TMS08, c_po_line),
@@ -864,9 +954,11 @@ CAU = [
     Cau("K20", "lich lam viec theo line (so doan / phut, KHONG loc is_valid), TMS 08 + DJVN 07", None, c_calendar),
     Cau("K21", "bien dong ton kho ky INVENTORY theo vat tu (10 cot /stock-closing-report), TMS 08 + DJVN 07", None,
         c_stock_period),
+    Cau("K22", "kiem nhap IQC theo lan kiem (pk API = src_id; so dong / qty / NG)", TMS06, c_iqc),
+    Cau("K23", "bao tri dinh ky PM theo phieu (pk API = src_id; so phieu / da lam)", TMS07, c_pm),
 ]
 
-# Yeu cau API ma job dem (chup_api, B05) chup de 21 cau tren co nhom dung duoc. Dat canh CAU de sua cau nao thi thay
+# Yeu cau API ma job dem (chup_api, B05) chup de 23 cau tren co nhom dung duoc. Dat canh CAU de sua cau nao thi thay
 # ngay phai sua ca day; test_chup_api chay tung cau tren snapshot gia de chac moi (nha may, duong dan, ky) deu duoc phu.
 # folder = thu muc snapshot (TMS/DJVN); params them sau factoryCode + factoryPks, "{pks}" = factoryPks cua nha may.
 # TMS 07 va 08 chung mot yeu cau 07-01..08-31: period() chi can from/to phu kin ky -> it luot MES hon.
@@ -888,6 +980,9 @@ YEU_CAU_CHUP = (
     YeuCau("TMS", STOCK_PATHS["line"][0], (("month", MONTH), ("searchType", "line"))),
     YeuCau("TMS", STOCK_PATHS["supplier"][0], (("month", MONTH), ("searchType", ""))),
     YeuCau("TMS", "/work-calendar/search", _TMS08),
+    # K22 / K23 (B04b1): dung tham so cua snapshot 18/09; MES 10/10 tra cung 92 phieu PM co / khong approvalStatuses
+    YeuCau("TMS", "/inspection/search", (("from", TMS06.frm), ("to", TMS06.to))),
+    YeuCau("TMS", "/pm-result/search", (("from", TMS07.frm), ("to", TMS07.to)) + _PM_STATUSES),
     YeuCau("DJVN", "/productionOrder/search", _PO_PARAMS + _DJVN07),
     YeuCau("DJVN", "/process-defect/search-v2", _DJVN07),
     YeuCau("DJVN", "/loss-time/machine/search-v2", _DJVN07),
@@ -1011,7 +1106,7 @@ def _run(snap_dir: str, only, out, warn_days: int) -> int:
     raw = raw_days(src)
     out("NGUON %s (sun_reader): %s" % (CORE_DB, nguon))
     if _nguon == NGUON_FACTS:
-        out("SO KHO: K01-K17 tu bang gop %s.facts_daily_* (B08); K18-K21 tu bang goc" % bc.SUN_CORE_VIEW)
+        out("SO KHO: K01-K17 tu bang gop %s.facts_daily_* (B08); K18-K23 tu bang goc" % bc.SUN_CORE_VIEW)
     out("SNAPSHOT %s: %d file, chup %s..%s" % (snap_dir, snap.files, rec[0] if rec else "?", rec[-1] if rec else "?"))
     out("DUNG SAI: |kho - API| <= max(%s%% * |API|, %s)" % (fmt(REL_TOL * 100), ABS_TOL))
     ok, bad, old = [], [], []
@@ -1055,7 +1150,7 @@ def _run(snap_dir: str, only, out, warn_days: int) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (21 cau lop A)")
+    ap = argparse.ArgumentParser(description="Kiem khop kho sun_core voi snapshot API MES (23 cau lop A)")
     ap.add_argument("--snap", default=None, help="thu muc snapshot (mac dinh $%s hoac tests/eval/snapshots)" % SNAP_ENV)
     ap.add_argument("--cau", action="append", default=None, help="chi cau nay (vd K07), lap lai duoc")
     ap.add_argument("--canh-bao-ngay", type=int, default=WARN_DAYS,
