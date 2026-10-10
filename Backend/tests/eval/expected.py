@@ -58,6 +58,11 @@ def _row_id(r: dict) -> str:
             return k + ":" + v
         if isinstance(v, dict) and v.get("id") is not None:
             return k + ":" + str(v.get("factoryCode")) + "-" + str(v.get("id"))
+    # B53e1: dong process-defect/search-v2 de pk / factoryPk ngoai = null, ma that nam o processDefect. Roi xuong
+    # 400 ky tu dau cua json (gan nhu giong het nhau giua cac dong) thi 359 dong loi T8 bi gop con 2 -> dap an rong.
+    pd = r.get("processDefect")
+    if isinstance(pd, dict) and isinstance(pd.get("factoryPk"), str) and pd.get("factoryPk"):
+        return "processDefect:" + pd["factoryPk"]
     return json.dumps(r, sort_keys=True, ensure_ascii=False)[:400]
 
 
@@ -212,36 +217,169 @@ def prod_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, floa
 
 
 # ------------------------------------------------------------------- loi
+def _pd(r: dict) -> dict:
+    """Ban ghi loi that: process-defect/search-v2 boc trong `processDefect` (ngay, so luong, tram -> line, trieu
+    chung o defectSymptomDetail); ban ghi phang cu (khong boc) dung chinh no."""
+    x = r.get("processDefect")
+    return x if isinstance(x, dict) else r
+
+
+def _defect_qty(x: dict) -> float:
+    """defectQty la so -> dung so do (ke ca 0); null / rac -> 1 dong = 1 loi (MES de null khi loi theo serial)."""
+    q = x.get("defectQty", x.get("qty"))
+    if isinstance(q, bool) or not isinstance(q, (int, float)):
+        return 1.0
+    return float(q)
+
+
+def _defect_line(x: dict) -> str:
+    ws = x.get("workStation") or {}
+    ln = ((ws.get("process") or {}).get("line") or {}) if isinstance(ws, dict) else {}
+    return _code(ln) or _code(x.get("line"))
+
+
 def _defect_rows(factory: str, d_from: str, d_to: str) -> List[dict]:
     raw = rows(factory, "/process-defect/search-v2", {"from": d_from, "to": d_to})
     out = []
     for r in raw:
-        d = r.get("defectDate") or r.get("workDate") or r.get("date")
+        x = _pd(r)
+        d = x.get("defectDate") or x.get("workDate") or x.get("date")
         if d is None or _in_range(d, d_from, d_to):
-            out.append(r)
+            out.append(x)
     return out
 
 
 def defect_by_symptom(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
     out: Dict[str, Dict[str, float]] = {}
-    for r in _defect_rows(factory, d_from, d_to):
-        sym = r.get("symptom") or r.get("defectSymptom") or {}
+    for x in _defect_rows(factory, d_from, d_to):
+        sym = x.get("defectSymptomDetail") or x.get("symptom") or x.get("defectSymptom") or {}
         k = _code(sym) or _name(sym)
         if not k:
             continue
         g = out.setdefault(k, {"count": 0.0})
-        g["count"] += _f(r.get("defectQty") or r.get("qty") or 1)
+        g["count"] += _defect_qty(x)
     return out
 
 
 def defect_by_line(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """So loi theo line cua tram ghi loi (B53e1: dap an H11.2 "line nao bi loi nhieu nhat?")."""
     out: Dict[str, Dict[str, float]] = {}
-    for r in _defect_rows(factory, d_from, d_to):
-        k = _code(r.get("line"))
+    for x in _defect_rows(factory, d_from, d_to):
+        k = _defect_line(x)
         if not k:
             continue
         g = out.setdefault(k, {"count": 0.0})
-        g["count"] += _f(r.get("defectQty") or r.get("qty") or 1)
+        g["count"] += _defect_qty(x)
+    return out
+
+
+# ------------------------------------------------------------------- OEE
+def _recs(factory: str, path_ends: str, d_from: str, d_to: str):
+    for rec in _index(factory):
+        if not str(rec.get("path", "")).endswith(path_ends):
+            continue
+        p = {k: str(v) for k, v in (rec.get("params") or [])}
+        if p.get("from") == d_from and p.get("to") == d_to:
+            yield rec
+
+
+def _items(factory: str, path_ends: str, d_from: str, d_to: str, key) -> List[dict]:
+    """Nhu rows() nhung khoa bo trung do nguoi goi chon: luot quet / lich khong co pk, 400 ky tu json dau giong nhau."""
+    out, seen = [], set()
+    for rec in _recs(factory, path_ends, d_from, d_to):
+        for r in _content(rec):
+            k = key(r)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def _so_duong(v: Any):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+def oee_by_line(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
+    """B53e1 (dap an H12.2 "line nao OEE thap nhat?"): OEE = OA x OP x OQ theo line, viet lai tu tai lieu API.
+    OA = (lich - dung line) / lich; lich line = moi (line, ngay, ca) lay process co tong workTime (phut) lon nhat.
+    OP = sum(serialQty x tact cua lenh / 60) / phut van hanh (luot quet theo actualDate, finalYn=Y, khong huy).
+    OQ = (san luong quet - loi) / san luong quet. Line co luot quet khong co tact -> OP / OEE de None (khong doan)."""
+    proc_line: Dict[str, str] = {}
+    seg: Dict[tuple, float] = {}
+    for it in _items(factory, "/work-calendar/search", d_from, d_to,
+                     lambda r: json.dumps([s.get("factoryPk") for s in r.get("workCalendarSummaryItem") or []])):
+        for s in it.get("workCalendarSummaryItem") or []:
+            p = s.get("process") or {}
+            pc, ln = p.get("code"), _code(p.get("line"))
+            if pc and ln:
+                proc_line[pc] = ln
+            if pc and _in_range(s.get("workDate"), d_from, d_to):
+                sh = (_name(s.get("shift")) or "?").split("(")[0].strip().upper()
+                k = (pc, str(s.get("workDate"))[:10], sh)
+                seg[k] = seg.get(k, 0.0) + _f(s.get("workTime"))
+    per: Dict[tuple, float] = {}
+    for (pc, d, sh), m in seg.items():
+        ln = proc_line.get(pc)
+        if ln:
+            per[(ln, d, sh)] = max(per.get((ln, d, sh), 0.0), m)
+    work: Dict[str, float] = {}
+    for (ln, _d, _sh), m in per.items():
+        work[ln] = work.get(ln, 0.0) + m
+    loss: Dict[str, float] = {}
+    for it in _items(factory, "/production/search-v2", d_from, d_to,
+                     lambda r: r.get("factoryPk") or json.dumps(r, sort_keys=True, ensure_ascii=False)):
+        try:
+            sec = float(it.get("lossTime"))
+        except (TypeError, ValueError):
+            continue
+        # luat chu SP 20/09: doan dung am / > 24 gio la loi he thong -> loai
+        if not 0 <= sec <= 86400:
+            continue
+        p = (it.get("workStation") or {}).get("process") or {}
+        ln = _code(p.get("line")) or proc_line.get(p.get("code"))
+        if ln:
+            loss[ln] = loss.get(ln, 0.0) + sec / 60.0
+    tact: Dict[str, float] = {}
+    for r in rows(factory, "/productionOrder/search", {"from": d_from, "to": d_to}):
+        t = _so_duong(r.get("tactTime"))
+        if r.get("prodOrderNo") and t:
+            tact[str(r["prodOrderNo"])] = t
+    act: Dict[str, float] = {}
+    ideal: Dict[str, float] = {}
+    no_tact: Dict[str, float] = {}
+    for r in _items(factory, "/production-result/details/search", d_from, d_to,
+                    lambda r: (r.get("serialNo"), r.get("productionTime"), r.get("prodOrderNo"), r.get("lineCode"),
+                               r.get("boxLabel"))):
+        if str(r.get("finalYn") or "Y").upper() != "Y" or r.get("cancelReason") or r.get("cancelDetail"):
+            continue
+        if not _in_range(r.get("actualDate"), d_from, d_to):
+            continue
+        try:
+            q = float(r.get("serialQty"))
+        except (TypeError, ValueError):
+            continue
+        ln = r.get("lineCode") or "?"
+        t = tact.get(str(r.get("prodOrderNo") or "")) or _so_duong(r.get("tactTime"))
+        act[ln] = act.get(ln, 0.0) + q
+        if t:
+            ideal[ln] = ideal.get(ln, 0.0) + q * t / 60.0
+        else:
+            no_tact[ln] = no_tact.get(ln, 0.0) + q
+    dq = {k: v["count"] for k, v in defect_by_line(factory, d_from, d_to).items()}
+    out: Dict[str, Dict[str, float]] = {}
+    for ln in set(work) | set(act):
+        w, a = work.get(ln, 0.0), act.get(ln, 0.0)
+        oper = w - loss.get(ln, 0.0)
+        oa = oper / w * 100 if w else None
+        op = ideal.get(ln, 0.0) / oper * 100 if oper > 0 and not no_tact.get(ln) else None
+        oq = (a - dq.get(ln, 0.0)) / a * 100 if a else None
+        oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
+        out[ln] = {"oa": oa, "op": op, "oq": oq, "oee": oee, "work": w, "actual": a}
     return out
 
 
@@ -317,6 +455,7 @@ CALCULATORS = {
     "prod_total": prod_total,
     "defect_by_symptom": defect_by_symptom,
     "defect_by_line": defect_by_line,
+    "oee_by_line": oee_by_line,
     "gr_total": gr_total,
     "stock_total": stock_total,
     "loss_by_machine": loss_by_machine,

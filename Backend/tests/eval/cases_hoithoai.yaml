@@ -520,9 +520,13 @@ chains:
           group_by_contains: [line]
           period: {from: "2026-08-01", to: "2026-08-31"}
           min_rows: 1
-          # snapshot chua co dong loi T8 (defect_by_line rong) -> chua dat duoc fn dap an;
-          # tam chi kiem chi ra MOT line nhu H12.2. Ghi them /process-defect T8 thi doi sang fn.
-          chi_ra_top: {kind: line}
+          # B53e1: defect_by_line doc processDefect (truoc day bo trung sai -> rong). snapshot: MO01 313 loi
+          chi_ra_top:
+            fn: defect_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            metric: count
+            order: desc
+            kind: line
       - question: "tỷ lệ lỗi theo line thì sao?"
         expect:
           group_by_contains: [line]
@@ -553,8 +557,15 @@ chains:
       - question: "line nào thấp nhất?"
         expect:
           period: {from: "2026-08-01", to: "2026-08-31"}
-          # chua co ham dap an OEE doc lap -> chi kiem chi ra MOT line (khong liet ke lai ca bang)
-          chi_ra_top: {kind: line}
+          # B53e1: oee_by_line (OA x OP x OQ tu lich / dung line / luot quet / loi). snapshot: CA01 74,74 %.
+          # where_positive: line khong tinh duoc OEE (None) khong vao xep hang
+          chi_ra_top:
+            fn: oee_by_line
+            args: {d_from: "2026-08-01", d_to: "2026-08-31"}
+            metric: oee
+            order: asc
+            where_positive: oee
+            kind: line
       - question: "thời gian dừng máy tháng đó theo máy"
         expect:
           entity: loss_time

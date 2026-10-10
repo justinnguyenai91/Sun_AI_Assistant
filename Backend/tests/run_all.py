@@ -618,6 +618,10 @@ UNIT = [
      ["tests/test_b53b5_tester2.py"], ""),
     ("Chỉ ra top-1: Decimal là số (NaN/sNaN/Infinity/quá lớn → bỏ, kiểu lạ khác vẫn bỏ) + đột biến (B53b5 vòng 3)",
      ["tests/test_b53b5_decimal.py"], ""),
+    # ~3 s, ham thuan + POST /analyze qua TestClient (planner / Groq / Redis gia) + bo cham tren snapshot gia
+    ("Chỉ ra top-1 trên bảng dừng máy / lỗi / OEE (H04.2, H10.2, H14.2, H11.2, H12.2), câu 'nhất' không xếp hạng, "
+     "hoà, NaN/âm/chuỗi số, hai nhà máy; bộ chấm bỏ dòng ℹ️ + đáp án defect_by_line/oee_by_line (B53e1, B53e5)",
+     ["tests/test_b53e1_chi_so_nhat.py"], ""),
     ("Nạp thiếu productionOrder không pk + 4 lỗi vặt B53a5v (B53a6)", ["tests/test_b53a6_nap_khong_pk.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập (B53a6)", ["tests/test_b53a6_tester.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
