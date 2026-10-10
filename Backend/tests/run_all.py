@@ -475,6 +475,8 @@ UNIT = [
     # <1 s, Python thuan (mkdtemp, reader_sql gia loc theo dieu kien SQL)
     ("Kiểm khớp kho–API — K22 IQC theo lần kiểm, K23 PM theo pk, phiếu kho dư chỉ ghi chú (B04b1)",
      ["tests/test_check_api_b04b1.py"], ""),
+    ("Kiểm khớp kho–API — K22/K23 tester: trùng dòng kho, ranh giới 30/06-01/07, số âm, pmNo trùng, rò URL (B04b1)",
+     ["tests/test_check_api_b04b1_tester.py"], ""),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
     # <1 s, Python thuan (mkdtemp, reader_sql gia)
     # B04m: gop ca bo kiem thu doc lap (cu test_tester_b04j.py) vao day
