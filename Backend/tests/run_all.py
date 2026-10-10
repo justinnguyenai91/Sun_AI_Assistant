@@ -371,6 +371,9 @@ UNIT = [
      "tra_kho ẩn → bảng API + ghi chú, 0 số kho; chọn lại ra tra_kho/chat/None/lỗi, lần 2 lỗi → đường cũ, không lần 3; "
      "ContextVar không rò (song song), cache select không trả tra_kho khi ẩn, han_thang bắt buộc + prompt lọc kỳ",
      ["tests/test_tra_kho_ky_mo_api.py"], ""),
+    ("tra_kho kỳ mở → API (B10s2b2b) — sun-tester: ContextVar song song/huỷ/ngoại lệ, khoá cache không đổi khi không ẩn, "
+     "log không lộ token, ghi chú không rò sang request sau, ranh giới 31/12–01/01, tên tool biến thể, cờ nhiều dạng",
+     ["tests/test_tra_kho_ky_mo_api_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
