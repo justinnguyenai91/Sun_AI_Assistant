@@ -216,7 +216,7 @@ def _ky_thang(ky: Any) -> Optional[Tuple[str, str]]:
     return (a[:7], b[:7]) if a[:7] <= b[:7] else (b[:7], a[:7])
 
 
-def tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None) -> Optional[str]:
+def tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Optional[list] = None) -> Optional[str]:
     """Cau tra loi 1-2 cau tu rows, hoac None (de roi ve LLM). ky = (from, to) cua ke hoach da chay."""
     if not isinstance(spec, dict) or spec.get("kind") != "line":
         return None
@@ -238,11 +238,12 @@ def tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None) -> Optiona
         if ma and isinstance(t, str) and t.strip():
             ten.setdefault(ma, t.strip())
     if metric == "giam":
-        return _tra_loi_giam(real, order, vi, ky, ten)
-    return _tra_loi_tong(real, order, metric, vi, ten)
+        return _tra_loi_giam(real, order, vi, ky, ten, _ra)
+    return _tra_loi_tong(real, order, metric, vi, ten, _ra)
 
 
-def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict[str, str]) -> Optional[str]:
+def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict[str, str],
+                  _ra: Optional[list] = None) -> Optional[str]:
     can_kh = metric == "dat_ke_hoach"
     if not any(_lay(r, _COT_TT) is not None for r in real) or (can_kh and not any(
             _lay(r, _COT_KH) is not None for r in real)):
@@ -279,6 +280,8 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
     top = _chon(gia_tri, order, le)
     if not top:
         return None
+    if _ra is not None:
+        _ra.extend(top)
     if can_kh:
         ly_vi, ly_en = "kế hoạch ≤ 0 hoặc số không hợp lệ", "plan ≤ 0 or invalid numbers"
     else:
@@ -304,7 +307,8 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
     return "%d lines tie for %s: %s.%s" % (len(top), chi_so, "; ".join(mo_ta(m) for m in top), du)
 
 
-def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str, str]) -> Optional[str]:
+def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str, str],
+                  _ra: Optional[list] = None) -> Optional[str]:
     co_thang = [m for m in (_thang(r) for r in real) if m]
     if not co_thang:
         # Bang khong tach theo thang -> khong co gi de so; de LLM / luong khac lo
@@ -361,6 +365,8 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
             return "Không có line nào giảm sản lượng thực tế từ %s sang %s.%s" % (tu, den, du)
         return "No line's actual output dropped from %s to %s.%s" % (tu, den, du)
     top = _chon(giam_duong, order, 0)
+    if _ra is not None:
+        _ra.extend(top)
 
     def mo_ta(m: str) -> str:
         return ("%s: %s → %s, giảm %s" if vi else "%s: %s → %s, down %s") % (
@@ -523,7 +529,7 @@ def _cau_chi_so(spec: Dict[str, str], vi: bool) -> Tuple[str, str]:
     return dt, cum
 
 
-def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi") -> Optional[str]:
+def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list] = None) -> Optional[str]:
     """B53e1: 1-2 cau tu rows cho spec cua nhan_dien_chi_so; None khi bang khong hop (de LLM lo nhu cu)."""
     if not isinstance(spec, dict) or spec.get("metric") not in _CHI_SO or spec.get("kind") not in (
             "equipment", "line") or spec.get("order") not in ("asc", "desc"):
@@ -588,6 +594,8 @@ def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi") -> Optional[str]:
     lam = {k: round(v, le) for k, v in gia_tri.items()}
     dinh = min(lam.values()) if spec["order"] == "asc" else max(lam.values())
     top = sorted((k for k, v in lam.items() if v == dinh), key=lambda k: (str(k[0]), k[1]))
+    if _ra is not None:
+        _ra.extend(top)
 
     def nhan(k: Tuple[Optional[str], str]) -> str:
         t = ten.get(k) or ""
@@ -609,3 +617,55 @@ def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi") -> Optional[str]:
     if len(top) == 1:
         return "The %s with %s is %s: %s.%s" % (dt, cum, nhan(top[0]), so(top[0]), du)
     return "%d %ss tie for %s: %s.%s" % (len(top), dt, cum, "; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du)
+
+
+# ================================================================================================ B53e2
+# "may do dung bao nhieu lan?" (H10.3) / "tai sao may do ..." (H10.4): Sun phai nho DOI TUONG vua chi ra. Lay bang
+# chinh ham da viet cau tra loi (qua _ra) -> ma luu khong the lech ma da noi voi nguoi dung.
+_MA_DOI_TUONG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-./]{0,39}")
+_METRIC_LINE = ("dat_ke_hoach", "giam", "san_luong")
+
+
+def ma_doi_tuong_hop_le(ma: Any) -> bool:
+    """Ma se duoc chen vao cau nguoi dung -> chi nhan dang ma MES (ASCII, khong khoang trang, <= 40 ky tu)."""
+    return isinstance(ma, str) and bool(_MA_DOI_TUONG.fullmatch(ma))
+
+
+def doi_tuong_top(spec: Any, rows: Any, ky: Any = None) -> Optional[Dict[str, str]]:
+    """{loai: equipment|line, ma, line?, nha_may?} cua doi tuong DUY NHAT tra_loi / tra_loi_chi_so vua chi ra.
+    Hoa, khong tinh duoc, bang rong, ma la -> None (khong nho gi, luot sau chay nhu cu)."""
+    if not isinstance(spec, dict) or spec.get("kind") not in ("equipment", "line"):
+        return None
+    ra: list = []
+    try:
+        if spec.get("metric") in _METRIC_LINE:
+            txt = tra_loi(spec, rows, "vi", ky, _ra=ra)
+        elif spec.get("metric") in _CHI_SO:
+            txt = tra_loi_chi_so(spec, rows, "vi", _ra=ra)
+        else:
+            return None
+    except Exception:
+        return None
+    if not txt or len(ra) != 1:
+        return None
+    nha_may, ma = ra[0] if isinstance(ra[0], tuple) else (None, ra[0])
+    if not ma_doi_tuong_hop_le(ma):
+        return None
+    loai = spec["kind"]
+    out: Dict[str, str] = {"loai": loai, "ma": ma}
+    cot_ma = _COT_THIET_BI if loai == "equipment" else _COT_LINE
+    dong = [r for r in rows if isinstance(r, dict) and _lay_chuoi(r, cot_ma) == ma
+            and (nha_may is None or _lay_chuoi(r, _COT_NHA_MAY) == nha_may)]
+    if nha_may is None:
+        fs = {_lay_chuoi(r, _COT_NHA_MAY) for r in dong} - {None}
+        nha_may = fs.pop() if len(fs) == 1 else None
+    if nha_may:
+        out["nha_may"] = nha_may
+    if loai == "equipment":
+        # Cot "line" cua bang dung may theo may (oee_service: "?" khi khong biet). May nam tren >= 2 line -> khong chon
+        lines = {_lay_chuoi(r, _COT_LINE) for r in dong} - {None, "?"}
+        if len(lines) == 1:
+            ln = lines.pop()
+            if ma_doi_tuong_hop_le(ln):
+                out["line"] = ln
+    return out

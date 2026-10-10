@@ -240,7 +240,8 @@ chains:
             tolerance: 1
       - question: "tại sao máy đó dừng nhiều vậy?"
         expect:
-          text_not_contains: ["[tên", "[ngày", "$$", "\\text{"]
+          # B53e4: Sun nho may vua chi ra (TMS-022-0001) -> phan tich line cua may, khong hoi lai "line nao"
+          text_not_contains: ["[tên", "[ngày", "$$", "\\text{", "line nào", "which line"]
           language: vi
 
   # ------------------------------------------------------------ ten goi mo ho
