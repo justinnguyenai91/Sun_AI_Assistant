@@ -3,6 +3,8 @@
 
   python -m app.dw.bat_thuong --xuat ../docs/bat-thuong/ngay-bat-thuong-B12a.csv --tu 2026-07-01 --den 2026-09-30
   python -m app.dw.bat_thuong --kiem ../docs/bat-thuong/ngay-bat-thuong-B12a.csv [--tu 2026-07-01 --den 2026-09-30]
+  python -m app.dw.bat_thuong --do-nguong <csv chu SP da danh dau> --tu 2026-07-01 --den 2026-09-30   (B12b)
+  python -m app.dw.bat_thuong --canh-bao [--ngay YYYY-MM-DD] [--nguong 10]   (B12b, in "CANH_BAO_SANG: {json}")
 
 Don vi xet: nha may x line x ngay x chi so (CHI_SO). Luat:
   * Ngay HOAT DONG = facts_daily_line_oee co work_minutes (co lich) HOAC out_qty > 0. Chi ngay hoat dong duoc cham va
@@ -366,6 +368,225 @@ def xuat(run, tu, den, hom_nay=None):
     return chon(uv), tk
 
 
+# ----------------------------------------------------------------------------- B12b: do nguong + canh bao sang
+NGUONG_DO = (Decimal("3.5"), Decimal(4), Decimal(5), Decimal(6), Decimal(8), Decimal(10), Decimal(15), Decimal(20))
+CHE_DO = (("co_san_luong", ()), ("khong_san_luong", ("san_luong",)))
+# Chu SP 10/10 (H22): su_co_that tra loi "su viec co that khong", khong phai "co bat thuong khong" — san luong lech
+# van la bat thuong, VAN canh bao, chi ghi loai khac. Hang giu lai (rong) de tat mot chi so khong phai sua ham.
+CANH_BAO_BO_CHI_SO = ()
+CANH_BAO_TOI_DA_NGAY = 1
+# Do 10/10 tren 192 ung vien 07-09/2026 (_data/bao_cao/B12b-do-nguong.md): nguong thap nhat co TB <= 1 canh bao /
+# ngay hoat dong o CA HAI nha may, tinh ca san luong: 5 (FAC01 0,93, DJVN1 0,63; 4 -> FAC01 1,25).
+NGUONG_CANH_BAO = Decimal(5)
+LOAI_SU_CO = "sự cố thật"
+LOAI_SO_LIEU = "bất thường số liệu"
+LOAI = {cs: LOAI_SO_LIEU if cs == "san_luong" else LOAI_SU_CO for cs in CHI_SO}
+GHI_CHU_LOAI = {
+    LOAI_SU_CO: "Luật chủ SP 07/10: dừng máy/dừng line/lỗi do người dùng nhập tay là bằng chứng tin cậy nhất.",
+    LOAI_SO_LIEU: "Luật chủ SP 07/10: sản lượng lệch thường do in tem/quét trước hoặc sau giờ SX thật — "
+                  "bất thường số liệu, chưa chắc là sự cố.",
+}
+NHAN_COT = ("nha_may", "chi_so", "diem", "su_co_that")
+
+
+def doc_nhan_bytes(raw):
+    """Dong CSV chu SP da danh dau. Khac doc_csv_bytes (--kiem): file qua Excel cua chu SP co the mat BOM / doi
+    xuong dong — van doc, vi o day chi can nhan, khong can dung lai dung byte. Thieu cot can -> loi, khong doan."""
+    try:
+        txt = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise BatThuongError("CSV nhan khong doc duoc UTF-8: %s" % e)
+    data = [r for r in csv.reader(io.StringIO(txt, newline="")) if any(c.strip() for c in r)]
+    if not data:
+        raise BatThuongError("CSV nhan rong")
+    header = [h.strip() for h in data[0]]
+    thieu = [c for c in NHAN_COT if c not in header]
+    if thieu:
+        raise BatThuongError("CSV nhan thieu cot %s" % ", ".join(thieu))
+    return [{k: mo_o(v) for k, v in zip(header, r)} for r in data[1:]]
+
+
+def nhan(v):
+    """'co' / 'khong' / None. ' Có ', 'CO', 'Không' deu doc duoc; rong hoac la ('x', 'co?') = chua danh dau —
+    khong chac thi khong tinh vao do chinh xac."""
+    s = _bo_dau(v if v is not None else "")
+    return s if s in ("co", "khong") else None
+
+
+def vuot(diem, cs, nguong):
+    """True / False khi diem doc duoc; None khi diem hong (NaN, rong, chu) hoac chi so la -> dong bi bo, dem rieng.
+    Dung diem da lam tron trong CSV (so chu SP / nguoi doc canh bao thay), bien == la vuot nhu la_bat_thuong."""
+    if cs not in CHI_SO:
+        return None
+    d = _so(diem)
+    if d is None:
+        return None
+    return abs(d) >= nguong if cs in HAI_CHIEU else d >= nguong
+
+
+def nguong_hop_le(v):
+    """Decimal huu han > 0; NaN / am / chu -> loi (NaN so sanh Decimal nem loi giua chung, am thi bao moi thu)."""
+    d = _so(v)
+    if d is None or d <= 0:
+        raise BatThuongError("nguong phai la so > 0: %r" % (v,))
+    return d
+
+
+def _ti(a, b):
+    return None if not b else Decimal(a) / Decimal(b)
+
+
+def do_nguong(nhan_rows, ung_vien, nguong_list=NGUONG_DO, so_ngay=None):
+    """Bang do nguong (thuan). nhan_rows = CSV chu SP; ung_vien = cham() (KHONG qua chon: tran 60 dong lam sai so
+    canh bao / ngay); so_ngay = {nha may: so ngay co hoat dong trong ky} lam mau so — ngay nghi khong co canh bao
+    nao, chia theo lich se lam dep so. Moi dong bang: che_do x nguong -> do chinh xac / do phu tren nhan, canh bao
+    TB / max moi ngay moi nha may tren ung vien."""
+    so_ngay = so_ngay or {}
+    hop_le, tk = [], {"co": 0, "khong": 0, "chua_nhan": 0, "bo": 0}
+    for r in nhan_rows:
+        n = nhan(r.get("su_co_that"))
+        cs = (r.get("chi_so") or "").strip()
+        if r.get("nha_may") not in FACTORIES or vuot(r.get("diem"), cs, Decimal(0)) is None:
+            tk["bo"] += 1
+            continue
+        if n is None:
+            tk["chua_nhan"] += 1
+            continue
+        tk[n] += 1
+        hop_le.append((cs, r.get("diem"), n))
+    uv = [u for u in ung_vien if u.get("nha_may") in FACTORIES and vuot(u.get("diem"), u.get("chi_so"), 0) is not None]
+    tk["ung_vien_bo"] = len(ung_vien) - len(uv)
+    bang = []
+    for ten, bo in CHE_DO:
+        for ng in nguong_list:
+            ng = nguong_hop_le(ng)
+            bao = [n for cs, d, n in hop_le if cs not in bo and vuot(d, cs, ng)]
+            dung = bao.count("co")
+            nm = {}
+            for fac in FACTORIES:
+                dem = {}
+                for u in uv:
+                    if u["nha_may"] == fac and u["chi_so"] not in bo and vuot(u["diem"], u["chi_so"], ng):
+                        dem[u["ngay"]] = dem.get(u["ngay"], 0) + 1
+                nd = so_ngay.get(fac) or 0
+                nm[fac] = {"tong": sum(dem.values()), "so_ngay": nd, "tb_ngay": _ti(sum(dem.values()), nd),
+                           "max_ngay": max(dem.values()) if dem else 0,
+                           "ngay_tren_toi_da": sum(1 for v in dem.values() if v > CANH_BAO_TOI_DA_NGAY)}
+            # bat_thuong / su_co: KHONG phai do chinh xac canh bao — moi dong CSV deu la bat thuong; "co" chi noi
+            # su viec co that (chu SP 10/10)
+            bang.append({"che_do": ten, "nguong": ng, "bat_thuong": len(bao), "su_co": dung,
+                         "ti_le_su_co": _ti(dung, len(bao)), "phu_su_co": _ti(dung, tk["co"]), "nha_may": nm})
+    return bang, tk
+
+
+def chon_nguong(bang, che_do="co_san_luong", toi_da=CANH_BAO_TOI_DA_NGAY):
+    """Nguong thap nhat ma MOI nha may co TB canh bao / ngay <= toi_da. Nha may khong co ngay hoat dong (tb None)
+    -> khong do duoc -> khong chon (khong chac thi khong quyet)."""
+    for b in sorted((b for b in bang if b["che_do"] == che_do), key=lambda b: b["nguong"]):
+        tbs = [b["nha_may"][f]["tb_ngay"] for f in FACTORIES]
+        if all(t is not None and t <= toi_da for t in tbs):
+            return b["nguong"]
+    return None
+
+
+def _pt(x):
+    return "—" if x is None else _fmt(x * 100, 1) + "%"
+
+
+def bang_md(bang, tk):
+    out = ["Nhan: %d co, %d khong, %d chua danh dau, %d dong bo (diem hong / chi so la / nha may la)" % (
+        tk["co"], tk["khong"], tk["chua_nhan"], tk["bo"]), "",
+        "| che do | nguong | dong bat thuong (CSV) | su co that | ti le su co that | phu su co that | " +
+        " | ".join("%s TB/ngay | %s max | %s ngay >%d" % (f, f, f, CANH_BAO_TOI_DA_NGAY) for f in FACTORIES) + " |",
+        "|" + "---|" * (6 + 3 * len(FACTORIES))]
+    for b in bang:
+        o = [b["che_do"], _fmt(b["nguong"], 1), str(b["bat_thuong"]), str(b["su_co"]), _pt(b["ti_le_su_co"]),
+             _pt(b["phu_su_co"])]
+        for f in FACTORIES:
+            m = b["nha_may"][f]
+            o += ["—" if m["tb_ngay"] is None else _fmt(m["tb_ngay"], 2), str(m["max_ngay"]),
+                  "%d/%d" % (m["ngay_tren_toi_da"], m["so_ngay"])]
+        out.append("| " + " | ".join(o) + " |")
+    return "\n".join(out)
+
+
+def ngay_hoat_dong(rows, tu, den):
+    """{nha may: so ngay co it nhat mot line hoat dong trong [tu, den]}."""
+    s = {}
+    for r in rows:
+        if r.get("factory") in FACTORIES and r.get("line_id") not in (None, "") and hoat_dong(r):
+            d = _ngay_dong(r["date"])
+            if tu <= d <= den:
+                s.setdefault(r["factory"], set()).add(d)
+    return {f: len(v) for f, v in s.items()}
+
+
+def canh_bao(ung_vien, ngay, nguong=NGUONG_CANH_BAO, bo_chi_so=CANH_BAO_BO_CHI_SO, co_du_lieu=None):
+    """Canh bao sang cho mot ngay (thuan). co_du_lieu = tap nha may co hoat dong ngay do (None = coi nhu ca hai):
+    nha may khong co du lieu ghi ro "khong co du lieu", khong ghi "khong co canh bao" (thieu khong phai 0)."""
+    ngay = _ngay(ngay, "ngay").isoformat()
+    nguong = nguong_hop_le(nguong)
+    kq = {"ngay": ngay, "nguong": _fmt(nguong, 2), "bo_chi_so": list(bo_chi_so), "nha_may": {}, "tong": 0}
+    for fac in FACTORIES:
+        if co_du_lieu is not None and fac not in co_du_lieu:
+            kq["nha_may"][fac] = {"so": 0, "muc": [], "thong_diep": "không có dữ liệu ngày này"}
+            continue
+        muc = [u for u in ung_vien if u.get("nha_may") == fac and u.get("ngay") == ngay
+               and u.get("chi_so") not in bo_chi_so and vuot(u.get("diem"), u.get("chi_so"), nguong)]
+        muc.sort(key=lambda u: (-abs(_so(u["diem"])), u.get("line_code") or "", CHI_SO.index(u["chi_so"])))
+        kq["nha_may"][fac] = {
+            "so": len(muc), "thong_diep": "" if muc else "không có cảnh báo",
+            "muc": [dict({k: u.get(k, "") for k in ("line_code", "chi_so", "don_vi", "gia_tri", "trung_vi_nen", "diem",
+                                                     "huong", "ghi_chu")},
+                         loai=LOAI[u["chi_so"]], ghi_chu_loai=GHI_CHU_LOAI[LOAI[u["chi_so"]]]) for u in muc]}
+        kq["tong"] += len(muc)
+    return kq
+
+
+def sql_ngay_moi_nhat(truoc):
+    """Ngay moi nhat < `truoc` co line ra san luong (sau moc go-live). Kho co ca lich cua ngay mai (work_minutes co,
+    out_qty 0 — do 10/10/2026: DJVN1 co dong 10/10 va 11/10) nen 'co lich' khong phai 'co du lieu'; kho co the chua
+    co hom qua -> canh bao luon ghi ngay nay."""
+    return """SELECT max(o.date) AS ngay FROM {v}.facts_daily_line_oee o
+WHERE o.factory IN ('FAC01', 'DJVN1') AND o.line_id IS NOT NULL AND o.out_qty > 0 AND o.date < DATE '{t}'
+  AND {gl}""".format(v=V, t=truoc, gl=_go_live_sql("o"))
+
+
+def nha_may_co_san_luong(rows, d):
+    """Nha may co it nhat mot line ra san luong ngay d: chi lich ma 0 san luong co the la kho chua nap het ngay do,
+    ghi "khong co du lieu" an toan hon "khong co canh bao"."""
+    return {r.get("factory") for r in rows if r.get("factory") in FACTORIES and r.get("line_id") not in (None, "")
+            and _ngay_dong(r["date"]) == d and (_so(r.get("out_qty")) or 0) > 0}
+
+
+def chay_canh_bao(run, ngay=None, nguong=NGUONG_CANH_BAO, hom_nay=None):
+    """Canh bao sang tren kho. Khong qua kiem_ky: ngay can bao thuoc thang dang mo — chinh la muc dich; go-live van
+    chan trong sql_ngay. Ngay >= hom nay (VN) chua xong -> loi. Kho rong -> ngay None, khong muc nao."""
+    nguong = nguong_hop_le(nguong)
+    hn = hom_nay or gio_vn.hom_nay()
+    if ngay is None:
+        r = run(sql_ngay_moi_nhat(hn))
+        ngay = r[0].get("ngay") if r else None
+        if ngay in (None, ""):
+            return {"ngay": None, "nguong": _fmt(nguong, 2), "bo_chi_so": list(CANH_BAO_BO_CHI_SO),
+                    "nha_may": {}, "tong": 0, "thong_diep": "kho chưa có dữ liệu"}
+    d = _ngay(ngay, "ngay")
+    if d >= hn:
+        raise BatThuongError("ngay %s chua xong (hom nay %s)" % (d, hn))
+    rows = run(sql_ngay(d, d))
+    uv, _tk = cham(rows, d, d)
+    return canh_bao(uv, d, nguong, co_du_lieu=nha_may_co_san_luong(rows, d))
+
+
+def chay_do_nguong(run, nhan_rows, tu, den, nguong_list=NGUONG_DO, hom_nay=None):
+    d0, d1 = kiem_ky(tu, den, hom_nay)
+    rows = run(sql_ngay(d0, d1))
+    uv, _tk = cham(rows, d0, d1)
+    bang, tk = do_nguong(nhan_rows, uv, nguong_list, ngay_hoat_dong(rows, d0, d1))
+    tk["ung_vien"] = len(uv)
+    return bang, tk
+
+
 # ----------------------------------------------------------------------------- CSV
 def csv_bytes(rows):
     """UTF-8 BOM (Excel Windows), LF, o nguy hiem boc "'" nhu ten_goi."""
@@ -631,12 +852,34 @@ def main(argv=None, run=None, hom_nay=None):
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--xuat", metavar="CSV")
     g.add_argument("--kiem", metavar="CSV")
+    g.add_argument("--do-nguong", metavar="CSV_NHAN", help="CSV chu SP da danh dau su_co_that (B12b)")
+    g.add_argument("--canh-bao", action="store_true", help="in mot dong CANH_BAO_SANG: {json} (B12b)")
     ap.add_argument("--tu", metavar="YYYY-MM-DD")
     ap.add_argument("--den", metavar="YYYY-MM-DD")
+    ap.add_argument("--ngay", metavar="YYYY-MM-DD", help="--canh-bao: mac dinh ngay moi nhat co du lieu trong kho")
+    ap.add_argument("--nguong", metavar="SO[,SO...]", help="--do-nguong: danh sach; --canh-bao: mot so")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     run = run or run_psql
     try:
+        ds_nguong = [nguong_hop_le(x) for x in a.nguong.split(",")] if a.nguong else None
+        if a.canh_bao:
+            if ds_nguong is not None and len(ds_nguong) != 1:
+                raise BatThuongError("--canh-bao nhan mot nguong")
+            kq = chay_canh_bao(run, a.ngay, ds_nguong[0] if ds_nguong else NGUONG_CANH_BAO, hom_nay)
+            print("CANH_BAO_SANG: " + json.dumps(kq, ensure_ascii=False, sort_keys=True))
+            return 0
+        if a.do_nguong:
+            with open(a.do_nguong, "rb") as f:
+                nhan_rows = doc_nhan_bytes(f.read())
+            bang, tk = chay_do_nguong(run, nhan_rows, a.tu, a.den, ds_nguong or NGUONG_DO, hom_nay)
+            print("Ky %s..%s, ung vien %d (cham, chua qua tran)" % (a.tu, a.den, tk["ung_vien"]))
+            print(bang_md(bang, tk))
+            for che_do, _bo in CHE_DO:
+                ng = chon_nguong(bang, che_do)
+                print("NGUONG_CHON %s (TB <= %d canh bao/ngay/nha may): %s" % (
+                    che_do, CANH_BAO_TOI_DA_NGAY, "khong co" if ng is None else _fmt(ng, 2)))
+            return 0
         if a.xuat:
             rows, tk = xuat(run, a.tu, a.den, hom_nay)
             log.info("da cham %d (line x ngay x chi so), khong du nen %d, gia tri am bo %d, ung vien %d, chon %d",
