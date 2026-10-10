@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (21 cau lop A).
+"""B04 — check_api: kiem khop kho sun_core <-> snapshot API MES (23 cau lop A).
 
 (a) Thuan: parser tren snapshot THAT (28/09) ra dung so planner da do (PO TMS 08 55.406 / 50.153, loi TMS 08 359 dong,
     nhap mua 331.901,44...), khu trung theo khoa that, phan trang, chup truoc het ky, moi ky chi MOT nhom chup moi
@@ -7,7 +7,7 @@
     sun_core thieu / cu -> ma 2. Snapshot that nam ngoai git (tests/eval/snapshots hoac $DW_API_SNAPSHOTS) — khong
     co thi GHI NHAN va bo qua phan do.
 (b) Docker: container tam qua _sun_core_base.start(), them du lieu ky 07/08 vao hai DB raw fixture, dung mes_core +
-    sun_core; snapshot GIA trong mkdtemp khop fixture -> 21/21 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
+    sun_core; snapshot GIA trong mkdtemp khop fixture -> 23/23 DAT, ma 0; sua mot so API -> SAI dung cau (ma 1);
     DB raw moi hon nguon sun_core -> ma 2.
 (c) B04c: fixture tron loi AUTO + MANUAL (co PO / khong PO, trong ky / sau lan chup) -> check_api chi dem MANUAL;
     dot bien bo loc MANUAL -> moi cau co loi (K01/K04/K05/K07/K08/K09) phai SAI.
@@ -87,7 +87,7 @@ check("qty loi: model lay defectQty, serial la 1",
       ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": 3.0}}) == 3.0
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062001"}, "defectQty": None}}) == 1.0
       and ca._defect_qty({"processDefect": {"registerType": {"code": "D062002"}, "defectQty": None}}) == 1.0)
-check("21 cau K01..K21", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 22)])
+check("23 cau K01..K23", [c.code for c in ca.CAU] == ["K%02d" % i for i in range(1, 24)])
 # B09c2a: K21 cung nhom snapshot voi K18 (job dem khong ton them luot MES), cot = doi_chieu_ky.COT_KHO
 # B09c2b2: K21 them DJVN 07 (khoa co tien to nha may, nhu K20), van mot cau
 check("K21: ky TMS 08 + DJVN 07, cot API -> cot fact_stock_period dung COT_KHO",
@@ -392,6 +392,19 @@ def seed(T, D):
         ins("t_period_closing", period_closing_id=100 + iid, i_period_closing_item_id=iid, month="2026-08",
             start_time="2026-07-31 10:00", process_time="2026-08-31 10:00", status="DONE", i_state="RUNNING",
             number_of_run=1)
+    # B04b1 (K22): lan kiem 6600 theo ke hoach nhap 7600, kiem 05/06 03:00 UTC (= 10:00 VN) — API co them mot dong
+    # pk null (ke hoach chua kiem, khong vao phep so). K23: phieu PM 12100 lam xong (pk API), 12101 SAVED chua lam
+    # ke hoach 07/08 KHONG co trong API -> chi ghi chu "kho them 1 phieu", van DAT (cho H20)
+    ins("t_md_good_receipt_plan", i_gr_plan_id=7600, gr_no="GR7600", plan_date="2026-06-03", plan_qty=100,
+        gr_type="D020001", material_id=40, i_state="RUNNING")
+    ins("t_md_purchase_gr_plan", i_gr_plan_id=7600, supplier_id=60, pur_order_no="PUR7600")
+    ins("t_inspection_gr_result", inspection_id=6600, inspection_time="2026-06-05 03:00", i_dte_log_i="2026-06-05 01:00",
+        qty=100, sample_qty=5, ng_qty=2, qc_result="D024002", i_state="RUNNING")
+    ins("t_inspection_gr_plan_result", inspection_id=6600, i_gr_plan_id=7600)
+    ins("t_pm_result", pm_result_id=12100, pm_no="PR1", actual_pm_date="2026-07-08", pm_plan_date="2026-07-08",
+        app_status="D018003", i_pm_result=True, i_state="RUNNING")
+    ins("t_pm_result", pm_result_id=12101, pm_no="PR2", actual_pm_date="", pm_plan_date="2026-07-08",
+        app_status="D018001", i_state="RUNNING")
     D.ins("t_md_production_order", i_prod_order_id=520, i_prod_order_no="PO20", line_id=1, model_id=42,
           i_plan_date="2026-07-20", i_prod_status="D019003", i_po_type="D020001", i_plan_qty=30, i_actual_qty=30,
           i_state="RUNNING")
@@ -472,7 +485,14 @@ def write_fake(root, loss_secs=1800, loi510=4.0, ex_gr=14.0):
                               "process": {"line": {"code": "L01"}}}
     write_rec(root, tms, "cal", "/api/rest/v1/work-calendar/search", period("2026-08-01", "2026-08-31"),
               [{"workTime": 210, "workCalendarSummaryItem": [cal(5100, "2026-08-05", 210)]}])
-    d7 = period("2026-07-01", "2026-07-31")
+    # B04b1: K22 IQC TMS 06, K23 PM TMS 07 (khop seed)
+    write_rec(root, tms, "iqc", "/api/rest/v1/inspection/search", period("2026-06-01", "2026-06-30"),
+              [{"pk": {"id": 6600}, "qty": 100.0, "ngQty": 2.0, "inspectionTime": None,
+                "goodReceiptPlan": {"planDate": "2026-06-03"}},
+               {"pk": None, "qty": 0.0, "ngQty": 0.0, "goodReceiptPlan": {"planDate": "2026-06-20"}}])
+    write_rec(root, tms, "pm", "/api/rest/v1/pm-result/search", period("2026-07-01", "2026-07-31"),
+              [{"pk": {"id": 12100}, "pmNo": "PR1", "pmResult": True, "approvalStatus": {"code": "D018003"}}])
+    d7 =period("2026-07-01", "2026-07-31")
     write_rec(root, dj, "po", "/api/rest/v1/productionOrder/search", d7, [po_row(520, "2026-07-20", 30, 30)])
     write_rec(root, dj, "df", "/api/rest/v1/process-defect/search-v2", d7, paged([], 0, 0))
     write_rec(root, dj, "lm", "/api/rest/v1/loss-time/machine/search-v2", d7, paged([], 0, 0))
@@ -487,7 +507,7 @@ def write_fake(root, loss_secs=1800, loi510=4.0, ex_gr=14.0):
                dict(z, material={"code": "9664504080 INDB"}, closingQty=12.0, gap=12.0)])
 
 
-CODES = frozenset("K%02d" % i for i in range(1, 22))
+CODES = frozenset("K%02d" % i for i in range(1, 24))
 
 
 def docker_part():
@@ -508,8 +528,8 @@ def docker_part():
         write_fake(snap)
         rc, lines = run_capture(snap)
         dat = [ln for ln in lines if ln[:3] in CODES and " DAT " in ln]
-        check("snapshot gia khop fixture -> 21/21 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
-              rc == 0 and len(dat) == 21 and lines[-1].startswith("KET QUA: DAT 21/21"))
+        check("snapshot gia khop fixture -> 23/23 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and len(dat) == 23 and lines[-1].startswith("KET QUA: DAT 23/23"))
         check("in nguon sun_core (COMMENT schema)", any("core_tms=raw_tms_20260918" in ln and
                                                          "core_djvn=raw_djvn_20260918" in ln for ln in lines[:2])
               and "core_tms=raw_tms_20260918" in lines[-1])
@@ -566,6 +586,16 @@ def docker_part():
         check("K21 ghi chu ky khong co ton chot thang truoc: chi TMS 08 (DJVN 07 co ton 06)",
               any("ghi chu: FAC01: ky 2026-08 khong co ton chot thang truoc" in ln for ln in lines)
               and not any("DJVN1: ky 2026-07 khong co ton chot" in ln for ln in lines))
+        # B04b1: K22 theo lan kiem (pk API = src_id), dong pk null bo khoi phep so; K23 theo pk, phieu kho ngoai API
+        # chi ghi chu
+        k22 = [ln for ln in lines if ln.startswith("K22")]
+        check("K22 DAT: 1 lan kiem, qty 100, NG 2; ghi chu 1 dong pk null %s" % k22,
+              k22 and k22[0].startswith("K22 DAT") and "1 khoa" in k22[0] and "qty kho 100 / API 100" in k22[0]
+              and "ng kho 2 / API 2" in k22[0] and any("API 1 dong pk null" in ln for ln in lines))
+        k23 = [ln for ln in lines if ln.startswith("K23")]
+        check("K23 DAT: 1 phieu da lam; ghi chu kho them 1 phieu D018001 chua lam %s" % k23,
+              k23 and k23[0].startswith("K23 DAT") and "phieu kho 1 / API 1" in k23[0] and "lam kho 1 / API 1" in k23[0]
+              and any("kho them 1 phieu ke hoach 2026-07 ngoai tap API (D018001 chua lam 1)" in ln for ln in lines))
         snap4 = os.path.join(tmp, "snap4")
         write_fake(snap4, ex_gr=15.0)
         rc4, l4 = run_capture(snap4)
@@ -581,16 +611,16 @@ def docker_part():
             ca.GR_KINDS = real_kinds
         sai = [ln[:3] for ln in rt_lines if ln[:3] in CODES and " SAI " in ln]
         check("dot bien bo 'RT' khoi _gr_kho -> ma 1, chi K17 SAI (%s)" % sai, rc_rt == 1 and sai == ["K17"])
-        # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 21/21 DAT, cung dong so nhu bang goc
+        # ---- B08: cung snapshot, so kho tu bang gop facts_daily_* -> 23/23 DAT, cung dong so nhu bang goc
         core_lines = lines
         lines = []
         rc = ca.run(snap, out=lines.append, nguon="facts")
-        check("facts: snapshot gia -> 21/21 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
-              rc == 0 and lines[-1].startswith("KET QUA: DAT 21/21") and "(facts_daily)" in lines[-1]
+        check("facts: snapshot gia -> 23/23 DAT, ma 0 (rc=%s)\n%s" % (rc, "\n".join(lines)),
+              rc == 0 and lines[-1].startswith("KET QUA: DAT 23/23") and "(facts_daily)" in lines[-1]
               and any(ln.startswith("SO KHO: K01-K17 tu bang gop") for ln in lines))
         _k = lambda ls: [ln for ln in ls if ln[:3] in CODES]  # noqa: E731
-        check("facts: moi dong K01..K21 giong het nguon core (so + ghi chu)",
-              _k(lines) == _k(core_lines) and len(_k(lines)) == 21)
+        check("facts: moi dong K01..K23 giong het nguon core (so + ghi chu)",
+              _k(lines) == _k(core_lines) and len(_k(lines)) == 23)
         check("facts: ghi chu loi sau lan chup va AUTO bi loc giu nguyen",
               any("tru 1 dong / 2 loi ghi ngay > 2026-09-18" in ln for ln in lines)
               and any("bo 1 dong AUTO" in ln for ln in lines))

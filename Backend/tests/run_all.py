@@ -471,7 +471,10 @@ UNIT = [
      ["tests/test_tester_b36.py"], "nang"),
     ("Cạnh lượt quét po_quet_tram (B37) — tester: PO số lệnh NULL khác nhà máy, trạm/PO xoá, qua đêm 31/12, ca lạ, go-live, +10k cạnh",
      ["tests/test_tester_b37.py"], "nang"),
-    ("Kiểm khớp kho–API 21 câu (check_api)", ["tests/test_check_api.py"], "docker"),
+    ("Kiểm khớp kho–API 23 câu (check_api)", ["tests/test_check_api.py"], "docker"),
+    # <1 s, Python thuan (mkdtemp, reader_sql gia loc theo dieu kien SQL)
+    ("Kiểm khớp kho–API — K22 IQC theo lần kiểm, K23 PM theo pk, phiếu kho dư chỉ ghi chú (B04b1)",
+     ["tests/test_check_api_b04b1.py"], ""),
     ("Kiểm khớp kho–API — kiểm thử độc lập (đầu vào hỏng)", ["tests/test_tester_b04.py"], ""),
     # <1 s, Python thuan (mkdtemp, reader_sql gia)
     # B04m: gop ca bo kiem thu doc lap (cu test_tester_b04j.py) vao day
