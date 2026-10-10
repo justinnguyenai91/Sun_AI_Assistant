@@ -657,6 +657,10 @@ UNIT = [
     ("B10b-2a — truy vết trên SQL thật (core.kg_tt_*): tính tay + truy vấn độc lập, id trùng FAC01/DJVN1, chuỗi độc "
      "qua $n; đột biến bỏ lọc nhà máy / trần - 1 / đảo chiều cạnh",
      ["tests/test_truy_vet_db.py"], "docker"),
+    # ~2 phut: tester doc lap (thuan + container tam)
+    ("B10b-2a tester — truy vết: 9 câu SQL đều lọc nhà máy, mã nhãn/lô trùng FAC01/DJVN1 không lẫn, độ chắc + NCC theo "
+     "vật tư, trần 1/5000 + bị cắt, PO không nhãn VT, đầu vào xấu trước SQL, NCC khớp truy vấn độc lập",
+     ["tests/test_truy_vet_tester.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
