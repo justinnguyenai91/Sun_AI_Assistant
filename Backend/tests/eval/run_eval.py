@@ -115,6 +115,8 @@ def _text_numbers(text: str) -> list:
 
 _RATIO_COL = re.compile(r"pct|percent|rate|ratio", re.I)
 _KIND_OF_KEY = {"lineCode": "line", "line": "line", "equipment": "equipment", "equipmentCode": "equipment"}
+# Entity cua cong cu tra_kho trong app/config/tools.yaml (test_b10s2b2d_cham_T kiem hai noi con khop)
+WAREHOUSE_ENTITY = "warehouse_query"
 
 
 class Checker:
@@ -128,6 +130,9 @@ class Checker:
         self.rows = ((resp.get("planner_result") or {}).get("data")) or []
         self.blocks = resp.get("blocks") or []
         self.text = resp.get("chat_text") or ""
+        # B10s2b2d: intent.source = duong tra loi (tra_kho = cau tu choi co dinh cua tra kho)
+        it = resp.get("intent")
+        self.source = str((it.get("source") if isinstance(it, dict) else "") or "")
 
     # --- tham so ---------------------------------------------------------
     def entity(self, want) -> list:
@@ -297,6 +302,46 @@ class Checker:
     def language(self, want) -> list:
         got = detect_lang(self.text)
         return [] if got == want else ["ngon ngu: can %s, nhan %s" % (want, got)]
+
+    # --- lop T: tra kho (B10s2b2d) -----------------------------------------
+    # B10s2b2c: T11 "dat" chi vi chu "production" nam trong danh sach lua chon cua cau hoi lai nha may, va T01-T03
+    # khong ai cham duong di -> phai cham DUONG (intent.source / decision.entity), khong chi chu trong cau tra loi.
+    def tra_kho(self, want) -> list:
+        ent = str(self.decision.get("entity") or "")
+        if want == "co":
+            errs = [] if ent == WAREHOUSE_ENTITY else ["can tra_kho (entity %s), nhan entity %s / nguon %s"
+                                                      % (WAREHOUSE_ENTITY, ent or "khong co", self.source or "khong co")]
+            if self.source == "tra_kho":
+                errs.append("can so tu kho, nhan cau tu choi co dinh cua tra_kho")
+            return errs
+        if want == "khong":
+            errs = []
+            if ent == WAREHOUSE_ENTITY:
+                errs.append("khong duoc doc kho, nhan entity %s" % ent)
+            if self.source == "tra_kho":
+                errs.append("khong duoc toi tra_kho, nhan nguon tra_kho")
+            return errs
+        if want == "tu_choi":
+            errs = [] if self.source == "tra_kho" else ["can cau tu choi cua tra_kho (nguon tra_kho), nhan nguon %s"
+                                                       % (self.source or "khong co")]
+            if self.rows:
+                errs.append("tu choi thi khong duoc co bang, nhan %d dong" % len(self.rows))
+            return errs
+        return ["khong hieu tra_kho: %s" % want]
+
+    def ky_mo_api(self, want) -> list:
+        ent = str(self.decision.get("entity") or "")
+        so_api = bool(self.rows) and bool(ent) and ent != WAREHOUSE_ENTITY and self.source != "tra_kho"
+        if want == "so_api":
+            return [] if so_api else ["ky mo: can bang so MES API, nhan %d dong / entity %s / nguon %s"
+                                      % (len(self.rows), ent or "khong co", self.source or "khong co")]
+        if want == "so_hoac_ghi_chu":
+            ghi_chu = self.source == "tra_kho_ve_duong_cu" and "chưa đóng sổ" in self.text.lower()
+            if so_api or ghi_chu:
+                return []
+            return ["ky mo: can bang so MES API hoac ghi chu 'chưa đóng sổ' (nguon tra_kho_ve_duong_cu), nhan "
+                    "%d dong / entity %s / nguon %s" % (len(self.rows), ent or "khong co", self.source or "khong co")]
+        return ["khong hieu ky_mo_api: %s" % want]
 
     # --- hanh vi ---------------------------------------------------------
     def behavior(self, want) -> list:
@@ -511,13 +556,17 @@ def score_resp(case: dict, resp: dict) -> list:
             errs.extend(fn(spec))
         except Exception as e:                       # spec hong / thieu snapshot: bao loi, khong dung ca loat
             errs.append("loi khi kiem %s: %s" % (name, e))
+    # B10s2b2d: truong rieng lop T nam ngoai `expect` (cases_trakho.yaml) — truoc day khong ai cham
+    for name in ("tra_kho", "ky_mo_api"):
+        if case.get(name) is not None and name not in (case.get("expect") or {}):
+            errs.extend(getattr(ck, name)(case[name]))
     return errs
 
 
 def _raw(resp: dict) -> dict:
     """Phan can de cham lai offline (--rescore) khi sua bo cham, khong phai hoi lai Sun / Groq."""
     resp = resp or {}
-    return {k: resp.get(k) for k in ("decision", "planner_result", "blocks", "chat_text", "error",
+    return {k: resp.get(k) for k in ("decision", "intent", "planner_result", "blocks", "chat_text", "error",
                                      "needs_name", "name_options", "needs_factory") if k in resp}
 
 
