@@ -366,6 +366,14 @@ UNIT = [
     ("tra_kho kỳ (B10s2b2a) — sun-tester: SQL OR/<>/NOT/truy vấn con/UNION lọt tháng mở (kiem_ky), cache SQL, kỳ mở/vắt tháng/giao năm, "
      "lịch kho lỗi, thiếu kỳ, token trước lịch kho, surrogate, template ẩn", ["tests/test_tra_kho_ky_tester.py"], ""),
     ("tra_kho kỳ (B10s2b2a v2) — sun-tester vòng 2: kiem_ky cấu trúc (HAVING/CTE/JOIN/IN/BETWEEN/toàn khổ/chú thích/alias)", ["tests/test_tra_kho_ky_tester2.py"], ""),
+    # vai giay, POST /analyze qua TestClient (MES/Groq/kho gia): B10s2b2b — ky mo chon lai cong cu API mot lan
+    ("tra_kho kỳ mở → số MES API (B10s2b2b): tháng này/hôm nay/tuần này/vắt mốc × TMS/DJVN chọn lại 1 lần với "
+     "tra_kho ẩn → bảng API + ghi chú, 0 số kho; chọn lại ra tra_kho/chat/None/lỗi, lần 2 lỗi → đường cũ, không lần 3; "
+     "ContextVar không rò (song song), cache select không trả tra_kho khi ẩn, han_thang bắt buộc + prompt lọc kỳ",
+     ["tests/test_tra_kho_ky_mo_api.py"], ""),
+    ("tra_kho kỳ mở → API (B10s2b2b) — sun-tester: ContextVar song song/huỷ/ngoại lệ, khoá cache không đổi khi không ẩn, "
+     "log không lộ token, ghi chú không rò sang request sau, ranh giới 31/12–01/01, tên tool biến thể, cờ nhiều dạng",
+     ["tests/test_tra_kho_ky_mo_api_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),

@@ -218,13 +218,20 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "The closed periods of the %s warehouse are unknown, so the warehouse was not used for %s–%s."
                 % (code, _dd(d0), _dd(d1)), "ky_khong_ro")
         hy, hm = han.split("-")
+        # B10s2b2b: ky vat moc (dau ky da dong, cuoi ky mo) -> goi y tach ky; khong tu tach (ghep so kho + API cam)
+        tach_vi = tach_en = ""
+        if "%04d-%02d" % (d0.year, d0.month) <= han:
+            tach_vi = (" Muốn số phần đã đóng sổ từ kho thì bạn hỏi tách: tới hết tháng %s/%s, và phần sau hỏi riêng."
+                       % (hm, hy))
+            tach_en = (" For the closed part from the warehouse, ask separately: up to the end of %s/%s, then the "
+                       "rest on its own." % (hm, hy))
         raise TraKhoVeDuongCu(
             "Kỳ %s–%s chưa đóng sổ trong kho %s (kho mới có số tới hết tháng %s/%s) nên không tra kho; số kỳ đang "
-            "chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...)."
-            % (_dd(d0), _dd(d1), code, hm, hy),
+            "chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...).%s"
+            % (_dd(d0), _dd(d1), code, hm, hy, tach_vi),
             "The period %s–%s is not closed in the %s warehouse (closed through %s/%s), so the warehouse was not "
             "used; open-period figures come straight from the MES — ask for a specific metric (output, defects, "
-            "downtime, stock...)." % (_dd(d0), _dd(d1), code, hm, hy), "ky_mo")
+            "downtime, stock...).%s" % (_dd(d0), _dd(d1), code, hm, hy, tach_en), "ky_mo")
 
     # Qua het cong moi goi LLM viet SQL; han_thang = lop kiem sau: literal ky trong SQL khong duoc vuot thang dong
     try:
