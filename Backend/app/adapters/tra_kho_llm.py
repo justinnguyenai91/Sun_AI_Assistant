@@ -640,7 +640,8 @@ def _kiem_luat(sql: str, kq: guard.KiemSql) -> Tuple[Optional[guard.KiemSql], st
 # cau SQL co the doc thang chua dong (ban sao chup giua thang co nua thang dang chay). Kiem theo kieu "khong chac thi
 # tu choi": moi moc ngay / thang / nam doc duoc phai <= thang dong cuoi; ham gio tuong doi / interval / cong tru ngay
 # khong chung minh duoc moc -> tu choi; bang fact phai co it nhat mot moc chan tren trong WHERE.
-_THANG_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+# [0-9] chu khong \d: \d khop ca so toan kho / A Rap ('２０２６-08') ma Postgres khong doc la thang
+_THANG_RE = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 _MOC_ISO = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?(?!\d)")
 _MOC_DMY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
 _MOC_MY = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{4})(?!\d)")
@@ -651,7 +652,6 @@ _HAM_GIO = frozenset("current_date current_timestamp current_time localtime loca
 # Ham doi ngay <-> so: co ham nay thi so nguyen dang nam / YYYYMM / YYYYMMDD cung la moc ky
 _HAM_SO_NGAY = frozenset("extract date_part make_date to_number".split())
 _KIEU_NGAY = frozenset("date timestamp timestamptz cast".split())
-_MENH_DE = frozenset("where having on select from group order limit offset window".split())
 
 
 def _thang_hop_le(y: int, m: int, d: Optional[int] = None) -> Optional[str]:
@@ -749,19 +749,10 @@ def _toan_tu_sau(toks: List[Any], i: int) -> Any:
     return toks[j] if j < len(toks) else None
 
 
-def _trong_where(toks: List[Any], sau: List[int], i: int) -> bool:
-    """Literal i nam trong WHERE / HAVING / ON (menh de loc) cua cung tang truy van."""
-    for j in range(i - 1, -1, -1):
-        t = toks[j]
-        if sau[j] <= sau[i] and t.kind == "id" and not t.quoted and t.norm in _MENH_DE:
-            return t.norm in ("where", "having", "on")
-    return False
-
-
 def kiem_ky(sql: Any, han_thang: Any, bang: Optional[List[str]] = None) -> str:
     """SQL da qua kiem_cau_llm + thang dong cuoi 'YYYY-MM' -> ly do tu choi, hoac "" neu moi moc ky <= han_thang.
     Khong chac (han hong, cau khong tach duoc, moc vo ly, gio tuong doi, interval, cong tru ngay, bang fact khong co
-    moc chan tren trong WHERE) -> tu choi."""
+    moc chan tren trong WHERE) -> tu choi. Chan tren bang fact kiem theo cau truc: xem _kiem_chan_tren."""
     if not isinstance(han_thang, str) or not _THANG_RE.fullmatch(han_thang):
         return "khong ro thang dong cuoi cua kho"
     if not isinstance(sql, str) or not sql.strip():
@@ -779,7 +770,6 @@ def kiem_ky(sql: Any, han_thang: Any, bang: Optional[List[str]] = None) -> str:
     if "interval" in ids:
         return "khong dung INTERVAL: ghi thang moc ngay / thang cu the, toi da het thang %s" % han_thang
     xet_so = bool(ids & _HAM_SO_NGAY)
-    chan_tren = False
     for i, t in enumerate(toks):
         if t.kind == "str":
             mocs, hong = _moc_trong_chuoi(t.text[1:-1].replace("''", "'"))
@@ -805,14 +795,189 @@ def kiem_ky(sql: Any, han_thang: Any, bang: Optional[List[str]] = None) -> str:
             if hieu_luc > han_thang:
                 return ("ky %s chua dong trong kho (kho chi co so toi het thang %s): khong doc ky nay"
                         % (thang, han_thang))
-        duoi = ((truoc is not None and ((truoc.kind == "op" and truoc.text in (">", ">="))
-                                        or _la_tu(truoc, "between")))
-                or (sau_t is not None and sau_t.kind == "op" and sau_t.text in ("<", "<=")))
-        if not duoi and _trong_where(toks, sau, i):
-            chan_tren = True
-    if not chan_tren and any(str(b).startswith(("fact_", "facts_")) for b in (bang or [])):
-        return ("bang fact phai loc ky co moc chan tren trong WHERE (vd date <= 'YYYY-MM-DD' hoac month = 'YYYY-MM'), "
-                "toi da het thang %s" % han_thang)
+    try:
+        return _kiem_chan_tren(toks, sau, bang, han_thang)
+    except (IndexError, KeyError, RecursionError) as e:
+        return "khong kiem duoc chan tren ky (%s)" % type(e).__name__
+
+
+# ---- Chan tren theo cau truc (B10s2b2a v2). Vong 1 chi can MOT literal "khong phai can duoi" nam trong WHERE la cho
+# qua -> `date <= X OR qty > 0`, `date <> X`, `NOT (date <= X)`, truy van con / UNION khong loc ky deu doc ca ky mo.
+# kiem_cau_llm chi cam OR / NOT / <> / truy van con o bang co can_cot (luat danh sach gia tri, B10s2a) — facts_daily_*
+# khong co luat do, va luat ky can han_thang nen nam o day. Luat: cau co bang fact thi khong OR / NOT / <> / != /
+# IS DISTINCT FROM / UNION / INTERSECT / EXCEPT; MOI `FROM core.<fact>` (ke ca truy van con, CTE) phai co trong WHERE
+# CUNG TANG mot ve AND ngoai cung dung dang `<cot ky> <|<=|=|IN|BETWEEN <moc>`. WHERE chi con AND nen ve do chan ca
+# tap dong; ve khac chi thu hep them. Dang khac (ham khac, so hoc, so nguyen, to_date...) -> khong chac -> tu choi.
+_COT_KY = frozenset(("date", "month", "month_start"))  # them moi cot *_date
+_KIEU_EP_NGAY = frozenset(("date", "timestamp", "timestamptz"))
+_RE_NGAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?: [0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?)?"
+# to_char big-endian: so sanh chuoi cung do dai = so sanh ngay. 'YYYY' <= '2026-08' (khac do dai) la doc ca nam 2026;
+# 'MM/YYYY', 'YYYY-DD' khong don dieu -> khong nhan
+_DANG_TO_CHAR = {"yyyy": r"[0-9]{4}", "yyyy-mm": r"[0-9]{4}-[0-9]{2}", "yyyymm": r"[0-9]{6}",
+                 "yyyy-mm-dd": r"[0-9]{4}-[0-9]{2}-[0-9]{2}", "yyyymmdd": r"[0-9]{8}"}
+# date_trunc('week' / 'quarter' / 'year', d) <= '2026-08-31' van gom ngay cua thang 9 -> chi day / month
+_DON_VI_TRUNC = frozenset(("day", "month"))
+
+
+def _la_cot_ky(p: List[Any]) -> Optional[str]:
+    """`[q.]cot` voi cot ky (date / month / month_start / *_date), bo duoi `::date` -> ten cot; khac -> None."""
+    p = _bo_ngoac(p)
+    while len(p) >= 3 and p[-2].kind == "op" and p[-2].text == "::" and _la_tu(p[-1], *_KIEU_EP_NGAY):
+        p = p[:-2]
+    if len(p) == 3 and p[0].kind == "id" and p[1].kind == "punct" and p[1].text == ".":
+        p = p[2:]
+    if len(p) == 1 and p[0].kind == "id" and (p[0].norm in _COT_KY or p[0].norm.endswith("_date")):
+        return p[0].norm
+    return None
+
+
+def _tach_doi_so(p: List[Any]) -> Optional[List[List[Any]]]:
+    """p = ham ( a , b ) tron -> [a, b]; khong dung dang -> None."""
+    if len(p) < 3 or p[0].kind != "id" or p[1].kind != "punct" or p[1].text != "(" \
+            or p[-1].kind != "punct" or p[-1].text != ")":
+        return None
+    out: List[List[Any]] = [[]]
+    d = 0
+    for t in p[2:-1]:
+        if t.kind == "punct" and t.text in "([":
+            d += 1
+        elif t.kind == "punct" and t.text in ")]":
+            d -= 1
+            if d < 0:
+                return None  # f(a) + g(b): ngoac dau dong truoc het ve
+        elif d == 0 and t.kind == "punct" and t.text == ",":
+            out.append([])
+            continue
+        out[-1].append(t)
+    return out
+
+
+def _mau_ky(p: List[Any]) -> Optional[str]:
+    """Ve trai cua chan tren -> regex moc phai khop tron; khong phai bieu thuc ky duoc nhan -> None."""
+    c = _la_cot_ky(p)
+    if c is not None:
+        # month la text 'YYYY-MM': month < '2026-09-01' van nhan '2026-09' (chuoi ngan dung truoc) -> dung do dai
+        return r"[0-9]{4}-[0-9]{2}" if c == "month" else _RE_NGAY
+    p = _bo_ngoac(p)
+    ds = _tach_doi_so(p)
+    if ds is None or len(ds) != 2:
+        return None
+    if _la_tu(p[0], "to_char") and _la_cot_ky(ds[0]) not in (None, "month") \
+            and len(ds[1]) == 1 and ds[1][0].kind == "str":
+        return _DANG_TO_CHAR.get(ds[1][0].text[1:-1].lower())
+    if _la_tu(p[0], "date_trunc") and len(ds[0]) == 1 and ds[0][0].kind == "str" \
+            and ds[0][0].text[1:-1].lower() in _DON_VI_TRUNC and _la_cot_ky(ds[1]) not in (None, "month"):
+        return _RE_NGAY
+    return None
+
+
+def _chuoi_moc(p: List[Any]) -> Optional[str]:
+    """Ve phai: 'x' / DATE 'x' / 'x'::date / CAST('x' AS date) -> noi dung chuoi; khac -> None."""
+    p = _bo_ngoac(p)
+    if len(p) == 1 and p[0].kind == "str":
+        return p[0].text[1:-1]
+    if len(p) == 2 and _la_tu(p[0], *_KIEU_EP_NGAY) and p[1].kind == "str":
+        return p[1].text[1:-1]
+    if len(p) == 3 and p[0].kind == "str" and p[1].kind == "op" and p[1].text == "::" \
+            and _la_tu(p[2], *_KIEU_EP_NGAY):
+        return p[0].text[1:-1]
+    ds = _tach_doi_so(p)
+    if ds is not None and _la_tu(p[0], "cast") and len(ds) == 1 and len(ds[0]) == 3 and ds[0][0].kind == "str" \
+            and _la_tu(ds[0][1], "as") and _la_tu(ds[0][2], *_KIEU_EP_NGAY):
+        return ds[0][0].text[1:-1]
+    return None
+
+
+def _khop_moc(mau: Optional[str], ve: List[Any]) -> bool:
+    s = _chuoi_moc(ve)
+    return mau is not None and s is not None and re.fullmatch(mau, s) is not None
+
+
+def _la_chan_tren(p: List[Any]) -> bool:
+    """Mot ve AND la chan tren ky: dung MOT toan tu so sanh o do sau 0, mot ben bieu thuc ky, ben kia moc chuoi.
+    (Gia tri moc <= han_thang da kiem o vong literal cua kiem_ky.)"""
+    p = _bo_ngoac(p)
+    vt: List[int] = []
+    d = 0
+    for k, t in enumerate(p):
+        if t.kind == "punct" and t.text in "([":
+            d += 1
+        elif t.kind == "punct" and t.text in ")]":
+            d -= 1
+        elif d == 0 and ((t.kind == "op" and t.text != "::") or _la_tu(t, "in", "between", "and", "is", "like",
+                                                                         "ilike", "similar", "any", "all", "some")):
+            vt.append(k)
+    if len(vt) == 2 and _la_tu(p[vt[0]], "between") and _la_tu(p[vt[1]], "and"):
+        mau = _mau_ky(p[:vt[0]])
+        return _khop_moc(mau, p[vt[0] + 1:vt[1]]) and _khop_moc(mau, p[vt[1] + 1:])
+    if len(vt) != 1:
+        return False
+    k = vt[0]
+    t, trai, phai = p[k], p[:k], p[k + 1:]
+    if _la_tu(t, "in"):
+        mau = _mau_ky(trai)
+        if mau is None or len(phai) < 3 or phai[0].kind != "punct" or phai[0].text != "(" \
+                or phai[-1].kind != "punct" or phai[-1].text != ")":
+            return False
+        trong = phai[1:-1]
+        gt, phay = trong[0::2], trong[1::2]
+        return bool(gt) and len(gt) == len(phay) + 1 and all(x.kind == "punct" and x.text == "," for x in phay) \
+            and all(_khop_moc(mau, [x]) for x in gt)
+    if t.kind != "op":
+        return False
+    if t.text in ("<", "<=", "=") and _khop_moc(_mau_ky(trai), phai):
+        return True
+    return t.text in (">", ">=", "=") and _khop_moc(_mau_ky(phai), trai)
+
+
+def _kiem_chan_tren(toks: List[Any], sau: List[int], bang: Optional[List[str]], han_thang: str) -> str:
+    fact = {str(b) for b in (bang or []) if str(b).startswith(("fact_", "facts_"))}
+    # Them ten fact doc thay trong cau (core.<fact>): khong tin rieng danh sach nguoi goi dua
+    for i in range(2, len(toks)):
+        if toks[i].kind == "id" and toks[i].norm.startswith(("fact_", "facts_")) and toks[i - 1].kind == "punct" \
+                and toks[i - 1].text == "." and _la_tu(toks[i - 2], "core"):
+            fact.add(toks[i].norm)
+    if not fact:
+        return ""
+    goi_y = ("toi da het thang %s (vd WHERE date <= 'YYYY-MM-DD' hoac month = 'YYYY-MM', noi bang AND)" % han_thang)
+    for k, t in enumerate(toks):
+        if _la_tu(t, "or"):
+            return "cau doc bang fact khong dung OR: loc ky bang ve AND, " + goi_y
+        if _la_tu(t, "not") and not (k and _la_tu(toks[k - 1], "is") and k + 1 < len(toks)
+                                     and _la_tu(toks[k + 1], "null")):
+            return "cau doc bang fact khong dung NOT (chi IS NOT NULL), " + goi_y
+        if t.kind == "op" and ("<>" in t.text or "!" in t.text
+                               or (t.text.endswith("<") and k + 1 < len(toks) and toks[k + 1].kind == "op"
+                                   and toks[k + 1].text.startswith(">"))):
+            return "cau doc bang fact khong dung <> / !=, " + goi_y
+        if _la_tu(t, "distinct") and k + 1 < len(toks) and _la_tu(toks[k + 1], "from") and k and \
+                _la_tu(toks[k - 1], "is"):
+            return "cau doc bang fact khong dung IS DISTINCT FROM, " + goi_y
+        if _la_tu(t, "union", "intersect", "except"):
+            return "cau doc bang fact khong dung UNION / INTERSECT / EXCEPT, " + goi_y
+    for i, t in enumerate(toks):
+        if not (t.kind == "id" and t.norm in fact):
+            continue
+        # Cong B10s1: core.<bang> chi o FROM/JOIN, fact cam JOIN -> phai la `FROM core.<fact>`
+        if not (i >= 3 and toks[i - 1].kind == "punct" and toks[i - 1].text == "." and _la_tu(toks[i - 2], "core")
+                and _la_tu(toks[i - 3], "from")):
+            return "core.%s phai doc bang FROM core.%s, " % (t.norm, t.norm) + goi_y
+        d = sau[i - 3]
+        dau_where: Optional[int] = None
+        het = len(toks)
+        for j in range(i + 1, len(toks)):
+            if sau[j] < d:
+                het = j  # ')' dong truy van con / CTE
+                break
+            if sau[j] == d and _la_tu(toks[j], "where") and dau_where is None:
+                dau_where = j + 1
+            elif sau[j] == d and _la_tu(toks[j], *_HET_WHERE):
+                het = j
+                break
+        if dau_where is None or dau_where >= het or \
+                not any(_la_chan_tren(p) for p in _ve_and(toks[dau_where:het])):
+            return ("moi lan doc core.%s (ke ca truy van con) phai co chan tren ky trong WHERE cung tang, " % t.norm
+                    + goi_y)
     return ""
 
 
