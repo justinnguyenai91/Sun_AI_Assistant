@@ -682,6 +682,10 @@ UNIT = [
     ("B10b-3a — lan nghi phạm trên SQL thật: 3 bước có hub < 5 s, mỗi nút ≤ nhánh, tổng ≤ trần, tính tay + truy vấn "
      "độc lập, id trùng FAC01/DJVN1; đột biến bỏ lọc nhà máy / bỏ trần nhánh / cho line đi tiếp / nhánh + 1",
      ["tests/test_lan_nghi_pham_db.py"], "docker"),
+    # <1 s, tester: lan() so voi BFS doc lap tren 300 do thi ngau nhien (id trung hai nha may, hub, vong, nut mat ma)
+    ("B10b-3a tester — lan nghi phạm: lan() == BFS độc lập 300 đồ thị ngẫu nhiên, trần là tập con, 59 đầu vào xấu "
+     "không chạy SQL, SQL lọc nhà máy + chỉ đọc, hub/line/model không lọt biên, độ chắc đủ",
+     ["tests/test_lan_nghi_pham_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
