@@ -702,6 +702,128 @@ async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
     return cau.strip() + " " + p["text"]
 
 
+# B53e234: ngu canh hoi thoai giua cac luot, MOT khoa Redis moi phien (+ user, cung cach ma hoa voi cho_ky):
+#   locale — ngon ngu luot truoc: "why?" giua chuoi tieng Anh khong bi ha ve vi (H08.4);
+#   top    — doi tuong Sun vua chi ra bang tra loi tat dinh: "may do" luot sau = may nay (H10.3/H10.4).
+# Redis tat / loi / gia tri la -> {} va moi thu chay nhu cu.
+NGU_CANH_PREFIX = "ngu_canh:"
+# Tham chieu = danh tu + chi thi. "do" / "nay" / "ay" khong dau chi nhan khi CA cau khong dau: cau co dau ma viet
+# "may do" la "may đo" (thiet bi do), khong phai "may đó".
+_THAM_CHIEU_CO_DAU = re.compile(r"(?<!\w)(máy|thiết\s+bị|line|chuyền|dây\s+chuyền)\s+(?:đó|này|ấy)(?!\w)",
+                                re.IGNORECASE)
+_THAM_CHIEU_KHONG_DAU = re.compile(r"(?<!\w)(may|thiet\s+bi|line|chuyen|day\s+chuyen)\s+(?:do|nay|ay)(?!\w)",
+                                   re.IGNORECASE)
+_THAM_CHIEU_EN = re.compile(r"(?<!\w)(?:that|this)\s+(machine|equipment|line)(?!\w)", re.IGNORECASE)
+
+
+def _ngu_canh_key(session_id, user_id=None) -> str | None:
+    k = _cho_ky_key(session_id, user_id)
+    return NGU_CANH_PREFIX + k[len(CHO_KY_PREFIX):] if k else None
+
+
+async def _ngu_canh_doc(key, cache) -> dict:
+    if not key or cache is None:
+        return {}
+    try:
+        v = await cache.get(key)
+    except Exception:
+        return {}
+    return dict(v) if isinstance(v, dict) else {}
+
+
+async def _ngu_canh_ghi(key, cache, nc) -> None:
+    if not key or cache is None or not isinstance(nc, dict):
+        return
+    try:
+        await cache.set(key, nc, ttl=_cho_ky_ttl())
+    except Exception as e:
+        logger.warning("[NguCanh] khong luu duoc: %s", _safe_err(e))
+
+
+def _top_hop_le(top) -> dict | None:
+    """Top doc tu Redis la du lieu ngoai: chi nhan dung dang {loai, ma[, line, nha_may]} voi ma dang ma MES."""
+    from app.ai.chi_ra_top import ma_doi_tuong_hop_le
+
+    if not isinstance(top, dict) or top.get("loai") not in ("equipment", "line"):
+        return None
+    if not ma_doi_tuong_hop_le(top.get("ma")):
+        return None
+    out = {"loai": top["loai"], "ma": top["ma"]}
+    for k in ("line", "nha_may"):
+        if ma_doi_tuong_hop_le(top.get(k)):
+            out[k] = top[k]
+    return out
+
+
+def _thay_tham_chieu(text, top) -> str:
+    """'may do dung bao nhieu lan' -> 'may TMS-022-0001 dung bao nhieu lan' khi top la may. Danh tu may giu nguyen
+    (bo loc ma may can tu 'may' dung truoc); line luon viet 'line <ma>' (bo loc line nhan 'line', khong nhan 'chuyen')."""
+    top = _top_hop_le(top)
+    s = str(text or "")
+    if not top or not s.strip() or len(s) > _CHO_KY_LUU_TOI_DA:
+        return text
+    t = unicodedata.normalize("NFC", s)
+    ma = top["ma"]
+
+    def _loai(noun: str) -> str:
+        n = noun.lower()
+        return "equipment" if n[:1] in ("m", "t", "e") else "line"
+
+    def _vi(m):
+        if _loai(m.group(1)) != top["loai"]:
+            return m.group(0)
+        return ("%s %s" % (m.group(1), ma)) if top["loai"] == "equipment" else "line " + ma
+
+    def _en(m):
+        if _loai(m.group(1)) != top["loai"]:
+            return m.group(0)
+        return "%s %s" % (m.group(1), ma)
+
+    from app.locale_detect import _VI_MARK_RE
+
+    moi = _THAM_CHIEU_CO_DAU.sub(_vi, t)
+    if not _VI_MARK_RE.search(t):
+        moi = _THAM_CHIEU_KHONG_DAU.sub(_vi, moi)
+    moi = _THAM_CHIEU_EN.sub(_en, moi)
+    return moi if moi != t else text
+
+
+def _top_sau_luot_du_lieu(top_cu, top_moi, filters) -> dict | None:
+    """Top sau mot luot CHAY DU LIEU: top moi (tra loi tat dinh) thang; khong co thi top cu chi con khi luot nay
+    loc dung ma do (H10.3 'may TMS-022-0001 dung bao nhieu lan'). Doi chu de / nha may -> xoa, khong de 'may do' cua
+    cau sau tro nham may cu (H09)."""
+    if top_moi:
+        return _top_hop_le(top_moi)
+    top_cu = _top_hop_le(top_cu)
+    if not top_cu or not isinstance(filters, dict):
+        return None
+    fac = str(filters.get("factoryCode") or "").strip().upper()
+    if top_cu.get("nha_may") and fac and fac != top_cu["nha_may"].upper():
+        return None
+    ma = top_cu["ma"].upper()
+    if top_cu["loai"] == "equipment":
+        return top_cu if str(filters.get("equipmentCode") or "").strip().upper() == ma else None
+    lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
+    lc = lc if isinstance(lc, list) else [lc]
+    return top_cu if [str(x).strip().upper() for x in lc] == [ma] else None
+
+
+async def _ngu_canh_luu_top(key, cache, nc, top, nha_may=None) -> None:
+    """Ghi top (None = xoa) khi khac gia tri dang luu. nha_may cua ke hoach da chay bu khi bang khong co cot do."""
+    if not isinstance(nc, dict):
+        return
+    top = _top_hop_le(top)
+    if top and not top.get("nha_may") and nha_may:
+        top = _top_hop_le(dict(top, nha_may=str(nha_may).strip().upper())) or top
+    if (nc.get("top") or None) == top:
+        return
+    if top:
+        nc["top"] = top
+    else:
+        nc.pop("top", None)
+    await _ngu_canh_ghi(key, cache, nc)
+
+
 def _time_expressions_find(text) -> dict | None:
     try:
         from app.planner import time_expressions as _te
@@ -1267,7 +1389,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.info(f"[Context] ignoring non-factory code from client: {factory_code}")
             factory_code = None
             context = {k: v for k, v in context.items() if k != "factoryCode"}
-        locale = _effective_locale(user_input, context.get("locale", "vi"))
+        try:
+            from app.cache.redis_cache import cache as _rc_ck
+        except Exception:
+            _rc_ck = None
+        # B53e234: ngu canh giua cac luot (ngon ngu luot truoc + doi tuong vua chi ra). Redis tat / loi -> {} = nhu cu
+        _nc_key = _ngu_canh_key(session_id, user_id)
+        _nc = await _ngu_canh_doc(_nc_key, _rc_ck)
+        locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        if str(locale) in ("vi", "en", "ko") and _nc.get("locale") != locale:
+            _nc["locale"] = locale
+            await _ngu_canh_ghi(_nc_key, _rc_ck, _nc)
         # MES co the truyen token RIENG cua tung user; khi do moi truy van MES
         # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
         # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
@@ -1281,14 +1413,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
-        try:
-            from app.cache.redis_cache import cache as _rc_ck
-        except Exception:
-            _rc_ck = None
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
             user_input = _cau_ghep
+        # B53e2 (H10.3/H10.4): "may do" / "line nay" / "that machine" -> ma doi tuong Sun vua chi ra (cung loai). Lich su
+        # van luu cau go that (_cau_goc_luot). Khong co top / khac loai -> cau giu nguyen.
+        _top_nc = _top_hop_le(_nc.get("top"))
+        if _top_nc:
+            _cau_thay = _thay_tham_chieu(user_input, _top_nc)
+            if _cau_thay != user_input:
+                logger.info("[NguCanh] thay tham chieu bang %s %s", _top_nc["loai"], _top_nc["ma"])
+                user_input = _cau_thay
 
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
@@ -1550,7 +1686,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             from app.planner import tool_selector
 
             if tool_selector.ENABLED:
-                tool_plan = await tool_selector.select(user_input, saved_ctx or {}, locale)
+                # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
+                _ctx_ts = dict(saved_ctx or {})
+                if _top_nc:
+                    _ctx_ts["doi_tuong_top"] = _top_nc
+                tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
+                # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
+                tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
                 if tool_plan and tool_plan.get("kind") == "data":
                     rewrite_meta = {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
                 elif tool_plan and tool_plan.get("kind") == "about_result":
@@ -1694,6 +1836,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _bang_cat = (await redis_cache.get(f"session:{session_id}:last_result_cat")) is not False
                 except Exception:
                     _bang_cat = True
+            _top_spec = None
             if last_rows and not _bang_cat and (_src or {}).get("entity") in (None, "production"):
                 try:
                     from app.ai import chi_ra_top as _crt
@@ -1714,6 +1857,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception as _e:
                     logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
                     qa_answer = None
+            if qa_answer and _top_spec:
+                # B53e2: vua chi ra mot doi tuong bang tra loi tat dinh -> nho cho "may do" luot sau (hoa -> xoa)
+                try:
+                    await _ngu_canh_luu_top(_nc_key, _rc_ck, _nc, _crt.doi_tuong_top(
+                        _top_spec, last_rows, ky=((_src or {}).get("from"), (_src or {}).get("to"))),
+                        (_src or {}).get("factory"))
+                except Exception as _e:
+                    logger.warning("[NguCanh] khong nho duoc top: %s", type(_e).__name__)
             if last_rows and not qa_answer:
                 from app.ai.synthesis import answer_about_result
                 qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
@@ -2154,6 +2305,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
         # -----------------------
         analysis_text = None
+        _top_luot = None  # B53e2: doi tuong tra loi tat dinh vua chi ra (de nho cho luot sau)
         if isinstance(result, list) and len(result) == 0:
             # An honest empty answer beats silence: say what was searched and where.
             # "Khong co loss time nao" la CAU TRA LOI, khong phai loi truy van:
@@ -2220,6 +2372,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                                      ky=(_fs.get("from"), _fs.get("to")))
                         if analysis_text:
                             logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
+                            _top_luot = _crt.doi_tuong_top(_top_spec, result, ky=(_fs.get("from"), _fs.get("to")))
                     elif not _bi_cat:
                         # B53e1: dung may / loi / OEE "X nao ... nhat" (H04.2, H11.2, H12.2) cung cat LLM liet ke them
                         _top_spec = _crt.nhan_dien_chi_so(user_input, entity)
@@ -2227,6 +2380,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             analysis_text = _crt.tra_loi_chi_so(_top_spec, result, locale)
                             if analysis_text:
                                 logger.info("[ChiRaTop] %s -> tra loi tat dinh", _top_spec)
+                                _top_luot = _crt.doi_tuong_top(_top_spec, result)
                 except Exception as e:
                     logger.warning("[ChiRaTop] loi, roi ve LLM: %s",_safe_err(e))
                     analysis_text = None
@@ -2242,6 +2396,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     )
             except Exception as e:
                 logger.warning(f"LLM synthesis failed: {_safe_err(e, request, authorization, context)}")
+        # B53e2: luot chay du lieu -> top moi, hoac giu top cu chi khi luot nay loc dung ma do; con lai xoa
+        try:
+            _fs_top = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
+                       .get("filters") or {})
+            await _ngu_canh_luu_top(_nc_key, _rc_ck, _nc, _top_sau_luot_du_lieu(_top_nc, _top_luot, _fs_top),
+                                    _fs_top.get("factoryCode") if isinstance(_fs_top, dict) else None)
+        except Exception as _e:
+            logger.warning("[NguCanh] khong cap nhat duoc top: %s", type(_e).__name__)
         # LLM co the chet (Groq 429/quota): bang co so lieu ma khong mot chu
         # nao la trai nghiem toi. Tom tat bang cong thuc, khong can LLM.
         if isinstance(result, list) and result and not (analysis_text or '').strip():

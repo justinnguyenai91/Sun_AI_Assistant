@@ -293,6 +293,22 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         logger.info("[Schema] cau neu %d ma line %s -> bo line LLM chon (%s)", len(ma_line), ma_line, args["line"])
         args.pop("line", None)
 
+    # 1c) B53e2 (H10.3): MA MAY nguoi dung go (ke ca "may do" app.py da thay bang ma may vua chi ra) thang LLM — LLM
+    #     tung chon dung bang dung may nhung bo trong equipment -> tra lai ca bang. Chi bang co chieu may; cau neu
+    #     >= 2 ma may -> khong doan mot ma.
+    if "equipment" in allowed:
+        from .scope_filters import extract_multi_codes, extract_scope_filters
+
+        try:
+            ma_may = extract_scope_filters(t_line).get("equipmentCode")
+            nhieu_may = len(extract_multi_codes(t_line).get("equipmentCode") or []) >= 2
+        except Exception:
+            ma_may, nhieu_may = None, True
+        if ma_may and not nhieu_may:
+            if args.get("equipment") != ma_may:
+                logger.info("[Schema] may theo cau goc: %s (thay cho %s)", ma_may, args.get("equipment"))
+            args["equipment"] = ma_may
+
     # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml),
     #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
     #    cau do lai bo trong -> Sun lay ca thang.
@@ -500,6 +516,23 @@ def _ma_ok(v: Any) -> bool:
             and not any(unicodedata.category(c) in ("Cc", "Cs") for c in v))
 
 
+def _line_cua_top(t: str, top: Any, fac: Any) -> List[str]:
+    """B53e4 (H10.4): "tai sao may TMS-022-0001 dung nhieu vay?" (app.py da thay "may do" bang ma top) -> hoi sau
+    phan tich LINE cua may do; truoc day thieu line nen Sun hoi lai "line nao". Chi khi cau nhac dung ma may top
+    (nguyen tu, khong phai tien to cua ma dai hon), top biet line, va cung nha may. Khong chac -> [] (nhu cu)."""
+    if not isinstance(top, dict) or top.get("loai") != "equipment":
+        return []
+    ma, ln = str(top.get("ma") or "").strip(), str(top.get("line") or "").strip()
+    if not (ma and _ma_ok(ma) and ln and _ma_ok(ln)):
+        return []
+    nm = str(top.get("nha_may") or "").strip().upper()
+    if nm and fac and nm != str(fac).strip().upper():
+        return []
+    if not re.search(r"(?<![\w\-])" + re.escape(ma) + r"(?![\w\-])", t, re.IGNORECASE):
+        return []
+    return [ln.upper()]
+
+
 def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     """Cau hoi sau -> ke hoach tool hoi_sau (kind=data), None = khong phai hoi sau. Thieu line -> 'missing': ['line']
     (app.py hoi lai); thieu ky de app.py hoi nhu moi cau du lieu (_needs_period_question)."""
@@ -535,6 +568,8 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     elif ctx.get("last_time_from") and ctx.get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     lines = _ma_line_trong_cau(t)
+    if not lines:
+        lines = _line_cua_top(t, ctx.get("doi_tuong_top"), args.get("factory"))
     if not lines:
         # Ngu canh dang loc DUNG MOT line thi dung line do; >= 2 line -> hoi lai, khong chon ho
         lines = sorted(set(ctx_lines))
@@ -770,6 +805,11 @@ def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -
         params["modelCode"] = args["model"]
     if args.get("equipment"):
         params["equipment"] = args["equipment"]
+        # B53e2: bo loc dong (apply_scope_filters) chi doc khoa equipmentCode -> "equipment" mot minh khong loc gi.
+        # Chi khi ma co nguyen trong cau (nguoi dung go / app.py thay "may do"): ma LLM tu bia loc ra 0 dong.
+        _eq = str(args["equipment"]).strip().upper()
+        if _eq and re.search(r"(?<![\w\-])" + re.escape(_eq) + r"(?![\w\-])", str(user_input or ""), re.IGNORECASE):
+            params["equipmentCode"] = _eq
     if args.get("top"):
         params["limit"] = args["top"]
         try:
@@ -795,3 +835,70 @@ def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -
     if auth:
         out["auth"] = auth
     return out
+
+
+# ------------------------------------------- B53e3: "theo model thi sao?" sau khi doi nha may
+# H07.4: cau ngan CHI neu mot chieu moi bi LLM xep about_result / chat -> Sun doc lai bang cu (khong co cot model) hoac
+# tro chuyen, 0 dong. Cau dung dang "[con/va/xem...] theo|by|per <chieu> [thi sao/nhe/...]" (khong dau, khong so, khong
+# ma) ma chieu chua co trong bang vua xem va bang cua loai du lieu vua xem chia duoc theo chieu do -> ep thanh truy van
+# du lieu voi nha may / ky cua ngu canh. Moi dieu kien khac -> giu ke hoach LLM (hanh vi cu).
+_EP_CHIEU_CAU_TOI_DA = 80
+_EP_CHIEU_RE = re.compile(
+    r"^(?:(?:con|va|the|vay|xem|chia|nhom|tach|gom|xep|and|what|how|about|show|it|break|down|split|group|grouped|"
+    r"now|ok)\s+)*"
+    r"(?:theo|by|per|tung|moi)\s+([a-z]+(?:\s+[a-z]+)?)"
+    r"(?:\s+(?:thi|sao|the|nao|duoc|khong|di|nhe|nhi|vay|a|instead|then|please|ok))*\s*[?.!]*$")
+
+
+def ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optional[dict]:
+    """Ke hoach du lieu cho cau "theo <chieu> thi sao?" khi LLM xep about_result / chat; con lai tra nguyen plan."""
+    try:
+        return _ep_doi_chieu(plan, text, ctx) or plan
+    except Exception as e:  # noqa: BLE001 — phan phu, loi thi giu ke hoach cu
+        logger.info("[Schema] ep chieu: bo qua (%s)", type(e).__name__)
+        return plan
+
+
+def _ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optional[dict]:
+    from ..ai.chi_ra_top import _chuan
+    from .domain_registry import get_registry
+    from .scope_filters import is_factory_code
+
+    if not isinstance(plan, dict) or plan.get("kind") not in ("about_result", "chat"):
+        return None
+    ctx = ctx if isinstance(ctx, dict) else {}
+    t = str(text or "")
+    if not t.strip() or len(t) > _EP_CHIEU_CAU_TOI_DA or _ABOUT_RESULT_RE.search(t):
+        return None
+    m = _EP_CHIEU_RE.match(_chuan(t))
+    if not m:
+        return None
+    last_entity = ctx.get("last_entity")
+    tool = next((x for x in tools() if x.get("entity") == last_entity), None) if last_entity else None
+    if not tool:
+        return None
+    # Bang vua xem dang loc line: ep moi se bo bo loc do (doi y cau hoi) -> de luong cu lo
+    if ctx.get("line_codes"):
+        return None
+    reg = get_registry()
+    dims = reg.parse_group_by(t) or []
+    if len(dims) != 1 or reg.parse_group_by("theo " + m.group(1)) != dims:
+        return None
+    ent = reg.canonical_entity(t, fallback=None)
+    if ent and ent != last_entity:
+        return None
+    dim = dims[0]
+    allowed = [str(x) for x in (tool.get("group_by") or [])]
+    ctx_gb = ctx.get("last_group_by") or []
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else list(ctx_gb)
+    if dim not in allowed or dim in ctx_gb:
+        return None
+    args: Dict[str, Any] = {"group_by": [dim]}
+    fac = str(ctx.get("factory_code") or "").strip().upper()
+    if fac and is_factory_code(fac):
+        args["factory"] = fac
+    out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
+    logger.info("[Schema] cau chi doi chieu '%s' (LLM xep %s) -> %s theo %s", t[:60], plan.get("kind"),
+                tool["name"], dim)
+    # Ky: reconcile giu ky ngu canh khi cau khong neu ky (thieu ca hai -> app.py hoi lai nhu moi cau du lieu)
+    return reconcile_with_text(out, t, ctx)

@@ -19,12 +19,17 @@ _EN_FUNCTION_WORDS = {"the", "is", "are", "what", "which", "how", "show", "me", 
                       "much", "per", "each", "running", "month", "week", "year", "please", "was", "were"}
 
 
-def effective_locale(text: str, client_locale: str) -> str:
+_LOCALE_HOP_LE = ("vi", "en", "ko")
+
+
+def effective_locale(text: str, client_locale: str, locale_truoc: str | None = None) -> str:
     """Tra loi theo NGON NGU CAU HOI, khong theo ngon ngu giao dien.
 
     Giao dien tieng Viet ma go tieng Anh / tieng Han -> tra loi tieng Anh / Han.
     Cau ngan khong ro ngon ngu ('Hi', 'asd', 'TMS line 2') giu locale giao dien,
     rieng giao dien en thi ha ve vi nhu truoc (frontend doan theo tung tin).
+    B53e4 (H08.4): cau mo ho giua hoi thoai ("why?", "ok?") giu ngon ngu luot truoc (locale_truoc) — dang noi
+    tieng Anh ma "why?" bi ha ve vi la doi giong giua chung. Khong co / la -> nhu cu.
     """
     loc = str(client_locale or "vi").lower()
     t = str(text or "").strip()
@@ -35,6 +40,9 @@ def effective_locale(text: str, client_locale: str) -> str:
     words = [w.lower() for w in re.findall(r"[A-Za-z]+", t)]
     if len(words) >= 3 and sum(w in _EN_FUNCTION_WORDS for w in words) >= 2:
         return "en"
+    lt = str(locale_truoc or "").strip().lower()
+    if lt in _LOCALE_HOP_LE:
+        return lt
     if loc.startswith("en"):
         return "vi"
     return client_locale or "vi"
