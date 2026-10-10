@@ -1959,8 +1959,58 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 2️⃣ Planner / Orchestrator
         # -----------------------
         # Use Planner orchestration: semantic -> decision -> data -> response
+        async def _execute_tra_kho_chon_lai(req):
+            """B10s2b2b: tra_kho bao ky mo (ky_mo / sql_vuot_ky) khi co bat -> chon lai cong cu MOT lan voi tra_kho an;
+            ra cong cu API thi chay lai planner (so MES API ca ky + ghi chu). Khong chon duoc / lan 2 van ve duong cu /
+            loi la -> nem lai TraKhoVeDuongCu lan 1 (except ben duoi tra loi bang cu + ghi chu). Khong co lan 3.
+            Loi MES co kieu (mat ket noi, quyen, thieu nha may...) cua lan 2 di qua cac except ben duoi nhu lan 1:
+            noi dung su co that thay vi ghi chu ky mo."""
+            try:
+                return await planner.execute(req)
+            except TraKhoVeDuongCu as e1:
+                from app.planner import tool_selector as _ts_tk
+
+                if e1.ly_do not in ("ky_mo", "sql_vuot_ky") or not _ts_tk.tra_kho_chat_bat():
+                    raise
+                _tok_tk = _ts_tk.an_tra_kho(True)
+                try:
+                    try:
+                        _plan_tk = await _ts_tk.select(user_input, saved_ctx or {}, locale)
+                    except Exception as _e:  # noqa: BLE001 — chon lai hong = khong chac -> duong cu
+                        logger.info("[TraKho] chon lai loi %s -> duong cu", type(_e).__name__)
+                        raise e1
+                    _ten_tk = str((_plan_tk or {}).get("tool") or "").strip().lower() \
+                        if isinstance(_plan_tk, dict) else ""
+                    # hoi_sau cung doc kho -> khong phai cong cu API; tool_by_name kiem lai (dang an tra_kho)
+                    if not isinstance(_plan_tk, dict) or _plan_tk.get("kind") != "data" or not _ten_tk \
+                            or _ten_tk in (_ts_tk.TRA_KHO_TOOL, "hoi_sau") or _ts_tk.tool_by_name(_ten_tk) is None:
+                        logger.info("[TraKho] chon lai khong ra cong cu API (%s) -> duong cu",
+                                    (_plan_tk or {}).get("tool") or (_plan_tk or {}).get("kind")
+                                    if isinstance(_plan_tk, dict) else None)
+                        raise e1
+                    logger.info("[TraKho] chon lai API: %s", _ten_tk)
+                    req["_tool_plan"] = _plan_tk
+                    try:
+                        _kq_tk = await planner.execute(req)
+                    except TraKhoVeDuongCu:
+                        logger.info("[TraKho] lan 2 van ve duong cu -> ghi chu, khong lap")
+                        raise e1
+                    except (httpx.TransportError, HoiSauVeDuongCu, HoiSauTraLoi, TraKhoTraLoi, ThieuNhaMay,
+                            MesAuthError):
+                        raise
+                    except Exception as _e:  # noqa: BLE001 — loi la o lan 2 -> duong cu + ghi chu, khong 500
+                        logger.warning("[TraKho] lan 2 loi %s -> duong cu", type(_e).__name__)
+                        raise e1
+                finally:
+                    _ts_tk.bo_an_tra_kho(_tok_tk)
+                from app.adapters import data_notes as _dn_tk
+                _dn_tk.mark_note("Kỳ hỏi chưa đóng sổ trong kho nên số lấy trực tiếp từ MES (không lấy từ kho).",
+                                 "The period is not closed in the warehouse, so figures come straight from the MES "
+                                 "(not from the warehouse).")
+                return _kq_tk
+
         try:
-            planner_response = await planner.execute(planner_request)
+            planner_response = await _execute_tra_kho_chon_lai(planner_request)
         except httpx.TransportError as e:
             # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
             fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")

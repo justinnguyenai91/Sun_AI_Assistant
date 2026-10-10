@@ -24,6 +24,7 @@ import shutil
 import sys
 import tempfile
 import types
+from datetime import date, datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
@@ -109,14 +110,19 @@ class FakeCache:
         self.d[k] = v
 
 
-def _run(M, cau, factory, llm_items, kho_items=None, cache=None):
+# B10s2b2b: han_thang bat buoc. Thang xa (moi moc trong cac cau mau deu <= no) de bo nay van chi do lop sinh / sua /
+# cache nhu truoc; lop kiem ky co test rieng (test_tra_kho_chat, test_tra_kho_ky_*).
+HAN_XA = "2099-12"
+
+
+def _run(M, cau, factory, llm_items, kho_items=None, cache=None, han=HAN_XA):
     """Goi M.sinh_va_chay voi LLM / kho / cache gia; tra (ket qua, llm, kho, cache)."""
     llm, kho, cache = FakeLLM(llm_items), FakeKho(kho_items), cache or FakeCache()
     saved = (groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay, redis_cache.cache)
     groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay = llm, (lambda: True), kho
     redis_cache.cache = cache
     try:
-        r = asyncio.run(M.sinh_va_chay(cau, factory))
+        r = asyncio.run(M.sinh_va_chay(cau, factory, han_thang=han))
     except Exception as e:  # noqa: BLE001 — ban dot bien co the nem; ban that khong bao gio (ca nao cung so ok)
         r = {"ok": False, "ly_do": "LOI TEST: %s %s" % (type(e).__name__, e)}
     finally:
@@ -778,7 +784,17 @@ async def _that():
         if n_llm:
             await asyncio.sleep(30)
         loi_llm.clear()
-        r = await L.sinh_va_chay(q, f)
+        # han_thang bat buoc (B10s2b2b): thang dong cuoi THAT cua kho nha may nay, cung cach tra_kho_service tinh
+        from app.adapters import dw_reader as _dw
+        from app.adapters import tra_kho_service as _tks
+        try:
+            _snap = await _dw.snapshot_date(f)
+        except Exception:  # noqa: BLE001 — khong doc duoc lich -> None -> sinh_va_chay khong doc kho
+            _snap = None
+        if isinstance(_snap, datetime):
+            _snap = _snap.date()
+        han_that = _tks.thang_dong_cuoi(_tks._bay_gio(), _snap if isinstance(_snap, date) else None)
+        r = await L.sinh_va_chay(q, f, han_thang=han_that)
         if loi_llm:
             print("THAT: loi Groq: %s" % loi_llm)
         n_llm += r.get("so_lan_goi_llm") or 0

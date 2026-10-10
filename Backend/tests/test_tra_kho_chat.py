@@ -1040,15 +1040,20 @@ def sinh_han_cases():
         tra_kho_llm._cache_get = cg
         tra_kho_llm._cache_set = cs
 
-        def chay(sqls, han=tra_kho_llm._CHUA_KIEM, hit=None):
+        _BO_TRONG = object()
+
+        def chay(sqls, han=_BO_TRONG, hit=None):
             g = _GroqSql(sqls)
             groq_keys.chat_async = g.chat_async
             chay_goi.clear()
             cache.clear()
             if hit:
                 cache["hit"] = {"sql": hit, "giai_thich": ""}
-            if han is tra_kho_llm._CHUA_KIEM:
-                r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01"))
+            if han is _BO_TRONG:
+                try:
+                    r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01"))
+                except TypeError as e:
+                    r = {"ok": False, "type_error": str(e)}
             else:
                 r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01", han_thang=han))
             return r, g.goi
@@ -1064,7 +1069,9 @@ def sinh_han_cases():
             check("sinh han %r -> vuot_ky, 0 LLM 0 kho (%s %d)" % (han, r.get("ly_do"), n),
                   not r.get("ok") and r.get("vuot_ky") is True and n == 0 and not chay_goi)
         r, n = chay([dong % "2026-10"])
-        check("sinh khong truyen han (goi cu) -> khong kiem ky, chay", r.get("ok") and len(chay_goi) == 1)
+        # B10s2b2b: han_thang bat buoc -> bo trong la TypeError, khong con duong doc kho bo qua kiem ky
+        check("sinh khong truyen han -> TypeError, 0 LLM 0 kho (%s)" % r, "han_thang" in str(r.get("type_error"))
+              and n == 0 and not chay_goi)
         r, n = chay([dong % "2026-08"], "2026-09", hit=dong % "2026-10")
         check("sinh han: SQL cache vuot -> vuot_ky, 0 kho 0 LLM (%s %d)" % (chay_goi, n),
               r.get("vuot_ky") is True and not chay_goi and n == 0)

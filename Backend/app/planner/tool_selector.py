@@ -15,6 +15,7 @@ Tra ve None = khong dung duoc -> goi y dung luong cu (semantic_resolver).
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -66,9 +67,23 @@ def tra_kho_chat_bat() -> bool:
     return str(os.getenv("TRA_KHO_CHAT") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+# B10s2b2b: an tra_kho cho MOT luot chon lai (ky mo -> chon cong cu API). ContextVar (khong phai bien module) vi
+# nhieu request chay song song tren cung event loop: bien module dat o request nay se an tra_kho cua request khac.
+_an_tra_kho: contextvars.ContextVar[bool] = contextvars.ContextVar("sun_an_tra_kho", default=False)
+
+
+def an_tra_kho(bat: bool = True) -> contextvars.Token:
+    """Dat co an tra_kho trong context hien tai; tra token de nguoi goi reset trong finally."""
+    return _an_tra_kho.set(bool(bat))
+
+
+def bo_an_tra_kho(token: contextvars.Token) -> None:
+    _an_tra_kho.reset(token)
+
+
 def tools() -> List[dict]:
     out = [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
-    if not tra_kho_chat_bat():
+    if not tra_kho_chat_bat() or _an_tra_kho.get():
         # Loc o day (mot cho) -> prompt, tool_by_name, supported_entities deu khong thay tra_kho khi tat
         out = [t for t in out if str(t["name"]).strip().lower() != TRA_KHO_TOOL]
     return out
@@ -572,12 +587,15 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
     ctx = saved_context if isinstance(saved_context, dict) else {}
     cache_key = "toolsel:" + __import__("hashlib").sha1(
         (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
-         + "|" + locale + "|" + date.today().isoformat()).encode("utf-8")).hexdigest()[:24]
+         + "|" + locale + "|" + date.today().isoformat()
+         # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
+         + ("|an_tra_kho" if _an_tra_kho.get() else "")).encode("utf-8")).hexdigest()[:24]
     try:
         from ..cache.redis_cache import cache as rc
 
         hit = await rc.get(cache_key)
-        if isinstance(hit, dict) and hit.get("kind"):
+        if isinstance(hit, dict) and hit.get("kind") and not (
+                _an_tra_kho.get() and str(hit.get("tool") or "").strip().lower() == TRA_KHO_TOOL):
             logger.info("[Schema] dung lai ket qua da nho")
             return hit
     except Exception:

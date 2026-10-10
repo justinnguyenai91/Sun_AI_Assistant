@@ -20,6 +20,11 @@
 #            tu_choi   -> intent.source == "tra_kho", 0 lan sinh_va_chay
 #   can_token: true    -> tiem token MES that cua nguoi hoi luc chay (token deploy-check), KHONG ghi token vao file
 #   nha_may_kho: ma goc kho phai doc (FAC01 cho TMS, DJVN1 cho DJVN) — so trong bang chi cua nha may nay
+#   ky_mo_api (B10s2b2b, co TRA_KHO_CHAT bat): ky mo / vat moc -> chon lai cong cu MOT lan voi tra_kho an
+#     so_hoac_ghi_chu -> HOAC bang so MES API (log "[TraKho] chon lai API: <tool>", chat_text co "số lấy trực tiếp
+#                        từ MES") HOAC duong cu (intent.source tra_kho_ve_duong_cu) + ghi chu "chưa đóng sổ";
+#                        CA HAI: 0 so kho (0 log "[tra_kho] ... n dong"), khong ghep kho + API
+#     so_api          -> phai co bang so MES API (truc tiep hoac qua chon lai), 0 so kho
 
 meta:
   factory: TMS
@@ -73,20 +78,23 @@ cases:
     factory: TMS
     can_token: true
     tra_kho: khong
-    ghi_chu: "Thang dang chay: cong ky chan truoc sinh_va_chay (ly do ky_mo) hoac tool_selector chon cong cu API."
+    ky_mo_api: so_hoac_ghi_chu
+    ghi_chu: "Thang dang chay: cong ky chan truoc sinh_va_chay (ly do ky_mo) -> chon lai cong cu API (B10s2b2b)."
 
   - id: T05
     question: "Từ tháng 9/2026 đến tháng 10/2026 mỗi ca quét bao nhiêu lượt?"
     factory: TMS
     can_token: true
     tra_kho: khong
-    ghi_chu: "Vat qua moc dong: ca khoang ve duong cu, khong cat doi kho + API."
+    ky_mo_api: so_hoac_ghi_chu
+    ghi_chu: "Vat qua moc dong: API ca khoang neu cong cu API nhan, khong thi ghi chu goi y tach ky; khong cat doi kho + API."
 
   - id: T06
     question: "Hôm nay mỗi ca quét bao nhiêu lượt?"
     factory: TMS
     can_token: true
     tra_kho: khong
+    ky_mo_api: so_hoac_ghi_chu
 
   # ------------------------------------------------------------------ thieu du kien -> hoi lai
   - id: T07
@@ -151,3 +159,24 @@ cases:
     expect:
       entity: inventory
       factory: TMS
+
+  # ------------------------------------------------------------------ ky mo co cong cu API (B10s2b2b)
+  - id: T13
+    question: "Thống kê số sản phẩm làm ra của mỗi line tháng 10/2026"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+    ky_mo_api: so_api
+    ghi_chu: "Thang dang chay, co cong cu API (san_luong): bang so MES API cua TMS (truc tiep hoac qua chon lai sau ky_mo)."
+    expect:
+      factory: TMS
+
+  - id: T14
+    question: "Thống kê số sản phẩm làm ra của mỗi line hôm nay"
+    factory: DJVN
+    can_token: true
+    tra_kho: khong
+    ky_mo_api: so_api
+    ghi_chu: "Hom nay, DJVN: bang so MES API cua DJVN, 0 so kho DJVN1."
+    expect:
+      factory: DJVN
