@@ -19,7 +19,7 @@ common_args:
 tools:
   - name: san_luong
     entity: production
-    desc: "San luong: ke hoach vs thuc te, ty le dat, tact time, so luong lenh"
+    desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so lan quet tem"
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)"
@@ -107,5 +107,5 @@ tools:
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
   - name: tra_kho
     entity: warehouse_query
-    desc: "So lieu KY DA DONG (thang truoc tro ve) ma khong cong cu nao o tren tra loi duoc: Sun tu viet truy van tren kho ban sao MES production. KHONG dung cho so hom nay / thang dang chay"
+    desc: "So lieu KY DA DONG (thang truoc tro ve) chi kho ban sao co: so LUOT QUET / so lan quet tem (dem lan quet, khac san luong), ton cuoi ky tung thang da qua, loi theo linh kien / input_type, dung may theo tram / hop le, lenh theo ngay ke hoach + trang thai; hoac so ky da dong ma cong cu tren khong tra loi duoc. Sun tu viet truy van tren kho, tu chia theo ca / ngay / thang / line trong truy van (khong can group_by). KHONG dung cho so hom nay / thang dang chay"
     group_by: []

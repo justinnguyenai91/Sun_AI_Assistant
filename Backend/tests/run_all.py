@@ -378,6 +378,10 @@ UNIT = [
     ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "
      "T11 không còn đạt nhờ chữ 'production', _raw giữ intent, câu T01–T03/T09–T11 không bị priority_entity kéo",
      ["tests/test_b10s2b2d_cham_T.py"], ""),
+    # <1 s, Python thuan: B10s2b2e — desc san_luong/tra_kho tach "luot quet" khoi "san luong", co nhieu dang
+    ("Mô tả công cụ (B10s2b2e): san_luong = sản phẩm, không đếm lượt quét; tra_kho nhận lượt quét kỳ đóng; "
+     "cờ TRA_KHO_CHAT tắt/bật nhiều dạng, 17 tên/entity không đổi",
+     ["tests/test_b10s2b2e_mo_ta.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
