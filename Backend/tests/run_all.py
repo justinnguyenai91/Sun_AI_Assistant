@@ -520,6 +520,7 @@ UNIT = [
     # ~3 s, gia gio_vn (khong Groq / MES): moc 00:00/06:59/07:00 VN, ranh nam/thang/nhuan, grep chan date.today() moi
     ("B61: \"hôm nay\" theo ngày VN — rỗng không 'chưa đến', HÔM NAY prompt, T04 không lấy cuối kỳ, grep chặn ngày máy",
      ["tests/test_b61_hom_nay_vn.py"], ""),
+    ("B61 tester — admin _range, mes_gateway TTL, khoá cache 00:00 VN, AST không còn ngày UTC", ["tests/test_b61_tester.py"], ""),
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
