@@ -30,6 +30,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from . import data_notes
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ def _ttl_for(params: Dict[str, Any] | None) -> int:
         to_s = str((params or {}).get("to") or "")[:10]
         if to_s:
             y, m, _ = to_s.split("-")
-            today = date.today()
+            today = gio_vn.hom_nay()
             if (int(y), int(m)) < (today.year, today.month):
                 return closed
     except Exception:

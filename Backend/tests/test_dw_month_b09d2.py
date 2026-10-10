@@ -37,6 +37,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 import yaml  # noqa: E402
 
 from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import mes_api_adapter as maa  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
@@ -385,8 +386,8 @@ def case_api_paths():
     api("FAC01 (MES TEST)", splan(tid, gb, factory="FAC01"), expect_checks=0, expect_db=False)
     api("DJVN1 (MES TEST)", splan(tid, gb, factory="DJVN1"), expect_checks=0, expect_db=False)
     api("thang mo (2099-01)", splan(tid, gb, frm="2099-01-01", to="2099-01-31"), expect_checks=0, expect_db=False)
-    api("thang hien tai chua qua", splan(tid, gb, frm=date.today().replace(day=1).isoformat(),
-                                         to=date.today().isoformat()), expect_checks=0, expect_db=False)
+    api("thang hien tai chua qua", splan(tid, gb, frm=gio_vn.hom_nay().replace(day=1).isoformat(),
+                                         to=gio_vn.hom_nay().isoformat()), expect_checks=0, expect_db=False)
     api("ban sao chua qua cuoi thang (08 + ban sao 31/08)", splan(tid, gb), snap="raw_tms_20260831",
         expect_db=False)
     api("thieu comment ban sao", splan(tid, gb), snap=None, expect_db=False)

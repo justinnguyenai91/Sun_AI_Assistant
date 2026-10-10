@@ -5,6 +5,7 @@ import httpx
 
 from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
 import math
 import time
@@ -467,7 +468,7 @@ class ApiDataAdapter:
             if tr and isinstance(tr, dict) and "from" not in effective:
                 val = tr.get("value")
                 unit = tr.get("unit", "").lower()
-                today = date.today()
+                today = gio_vn.hom_nay()
                 if unit.startswith("year") and isinstance(val, int):
                     from_date = today - timedelta(days=365 * val)
                     effective["from"] = from_date.isoformat()
@@ -671,32 +672,32 @@ class ApiDataAdapter:
                     unit = tr.get("unit", "").lower()
                     if unit.startswith("year") and isinstance(val, int):
                         years = val
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(days=365 * years)
                         params.setdefault("from", from_date.isoformat())
                         params.setdefault("to", today.isoformat())
                     elif unit.startswith("month") and isinstance(val, int):
                         months = val
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(days=30 * months)
                         params.setdefault("from", from_date.isoformat())
                         params.setdefault("to", today.isoformat())
                     elif unit.startswith("week") and isinstance(val, int):
                         weeks = val
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(weeks=weeks)
                         params.setdefault("from", from_date.isoformat())
                         params.setdefault("to", today.isoformat())
                     elif unit.startswith("day") and isinstance(val, int):
                         days = val
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(days=days)
                         params.setdefault("from", from_date.isoformat())
                         params.setdefault("to", today.isoformat())
                 elif isinstance(tr, str) and tr.endswith("_years"):
                     try:
                         years = int(tr.split("_")[0])
-                        today = date.today()
+                        today = gio_vn.hom_nay()
                         from_date = today - timedelta(days=365 * years)
                         params.setdefault("from", from_date.isoformat())
                         params.setdefault("to", today.isoformat())

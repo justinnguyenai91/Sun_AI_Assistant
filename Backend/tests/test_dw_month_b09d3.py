@@ -61,6 +61,7 @@ def env():
 env()
 
 from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import oee_service as oe  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 
@@ -399,7 +400,7 @@ def case_api_paths():
     finally:
         os.environ["DW_READ_ENABLED"] = "true"
     api("thang mo (2099-01)", oplan(frm="2099-01-01", to="2099-01-31"), expect_checks=0, expect_db=False)
-    api("thang hien tai", oplan(frm=date.today().replace(day=1).isoformat(), to=date.today().isoformat()),
+    api("thang hien tai", oplan(frm=gio_vn.hom_nay().replace(day=1).isoformat(), to=gio_vn.hom_nay().isoformat()),
         expect_checks=0, expect_db=False)
     api("ban sao chua qua cuoi thang (ban sao 31/08)", oplan(), snap="raw_tms_20260831", expect_db=False)
     api("vat sang thang mo (08..09, ban sao 30/09)", oplan(to="2026-09-05"), snap="raw_tms_20260930",

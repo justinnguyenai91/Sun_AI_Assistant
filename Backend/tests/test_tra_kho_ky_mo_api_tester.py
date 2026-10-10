@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_tra_kho_ky_mo_api as K  # noqa: E402  (dat env + stdout UTF-8; main() cua no khong chay)
 
 from app.adapters import dw_reader, tra_kho_llm  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import tra_kho_service as tks  # noqa: E402
 from app.adapters.tra_kho_service import TraKhoVeDuongCu  # noqa: E402
@@ -137,7 +138,7 @@ def cache_key_cases():
             K.Groq.reset()
             asyncio.run(ts.select(q, ctx, "vi"))
             cu = "toolsel:" + hashlib.sha1((str(q) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)},
-                                           ensure_ascii=False, default=str) + "|vi|" + date.today().isoformat())
+                                           ensure_ascii=False, default=str) + "|vi|" + gio_vn.hom_nay().isoformat())
                                            .encode("utf-8")).hexdigest()[:24]
             check("khong an (co=%r): khoa cache = cong thuc cu (%s)" % (flag, cache.get_keys[-1]),
                   cache.get_keys[-1] == cu)

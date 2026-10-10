@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 import test_planner_gb_chuoi_b09d2c as C  # noqa: E402  (bo gia + du lieu; main() khong chay)
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import mes_api_adapter as maa  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
 
@@ -41,7 +42,7 @@ H = C.H
 BASE_COMMIT = "e915a24"
 PLANNER_PY = os.path.join(BACKEND, "app", "planner", "planner.py")
 RATE = ("plan_attainment_percent", "defect_percent", "yield_percent", "avgTactTime")
-CUR = date.today().strftime("%Y-%m")
+CUR = gio_vn.hom_nay().strftime("%Y-%m")
 
 fails = 0
 total = 0

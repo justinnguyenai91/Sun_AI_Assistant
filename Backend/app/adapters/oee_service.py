@@ -50,6 +50,7 @@ import httpx
 
 from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
+from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
@@ -1069,7 +1070,7 @@ class OeeService:
         if not date_from or not date_to:
             # Unparseable/missing range: default to the current month instead of failing.
             from datetime import date as _date
-            today = _date.today()
+            today = gio_vn.hom_nay()
             date_from = date_from or today.replace(day=1).isoformat()
             date_to = date_to or today.isoformat()
             logger.info("[OEE] missing time range, defaulting to current month %s..%s", date_from, date_to)
