@@ -3,6 +3,7 @@
 0 Groq / MES / sun_dw. Chay: python tests/test_tra_kho_chat_tester.py (tu Backend)."""
 import asyncio
 import io
+from datetime import date, datetime
 import os
 import sys
 
@@ -74,11 +75,20 @@ class Svc:
 ss.get_supply_service = lambda: Svc()
 
 
-async def sinh(c, f):
+async def sinh(c, f, **kw):
     calls.append(("sinh", c, f))
     return {"ok": True, "cot": ["a"], "dong": [[1]], "so_dong": 1}
 
 L.sinh_va_chay = sinh
+
+
+# B10s2b2a: cong ky doc ngay ban sao kho -> gia co dinh (ban sao 01/10/2026, hom nay 10/10/2026 = thang dong cuoi
+# 2026-09), khong cham sun_dw
+async def _snap(code):
+    return date(2026, 10, 1)
+
+dw_reader.snapshot_date = _snap
+tks._bay_gio = lambda: datetime(2026, 10, 10, 10, 0, tzinfo=tks._VN)
 
 
 def run(factory, tok, raw="x", extra=None):
@@ -131,8 +141,9 @@ V = [  # (ten, ket_qua, phai_goi_sinh)
     ("nha may NUL", run("TMS\x00", "tokOK"), False),
     ("raw_query None van chay", run("TMS", "tokOK", raw=None), True),
     ("raw_query Han", run("DJVN", "tokOK", raw="지난달 재고"), True),
-    ("to ngay la 31/12", run("TMS", "tokOK", extra={"to": "2026-12-31"}), True),
-    ("to rac", run("TMS", "tokOK", extra={"to": 5}), True),
+    # B10s2b2a doi hanh vi theo ke hoach: ky vat sang thang chua dong -> duong cu; ky hong -> hoi lai (0 sinh)
+    ("to ngay la 31/12", run("TMS", "tokOK", extra={"to": "2026-12-31"}), False),
+    ("to rac", run("TMS", "tokOK", extra={"to": 5}), False),
 ]
 for (ten, kq, goi), da_goi in zip(V, GOI):
     if goi != da_goi:

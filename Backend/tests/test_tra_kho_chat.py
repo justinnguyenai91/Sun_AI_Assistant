@@ -11,7 +11,14 @@
 (c) POST /analyze THAT (TestClient): co bat + LLM chon tra_kho -> TMS ra so FAC01, DJVN ra so DJVN1, token qua MES
     prod gia; khong token / routing test / token 403 -> cau co dinh, 0 sinh_va_chay; co tat -> 0 sinh_va_chay va
     body y het chay voi yaml bo muc tra_kho.
-(d) dot bien tren ban sao trong tempfile.mkdtemp(): bo kiem token, goi LLM truoc kiem token, bo loc co, lui FAC01.
+(d) dot bien tren ban sao trong tempfile.mkdtemp(): bo kiem token, goi LLM truoc kiem token, bo loc co, lui FAC01;
+    B10s2b2a: bo hoi lai thieu ky, bo chan ky mo, chi kiem thang dau ky, lich kho loi coi nhu dong, khong truyen
+    han_thang, bo xu ly vuot_ky, doc lich kho truoc kiem token.
+(e) B10s2b2a: cong ky (thieu / hong / dong / mo / vat moc / tuong lai / nam / nhieu thang / lich kho trong-loi-la /
+    moc gio VN / giao nam), kiem_ky literal SQL (YYYY-MM, YYYY-MM-DD, BETWEEN, >=, <, IN, chuoi long, dd/mm/yyyy,
+    YYYYMMDD, nam, extract, current_date, interval, cong tru ngay, bang fact khong chan tren), sinh_va_chay(han_thang)
+    (SQL vuot -> khong chay, khong cho sua, ca SQL cache), template tra_kho.default an khi co tat, surrogate le o
+    /analyze (dau / giua / cuoi / emoji giu nguyen) co bat va tat, POST /analyze ky mo -> duong cu.
 Chay:  python tests/test_tra_kho_chat.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
 import asyncio
@@ -25,6 +32,7 @@ import shutil
 import sys
 import tempfile
 import types
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -108,6 +116,11 @@ class Gia:
     sinh_kq = None           # dict / Exception / gia tri bat ky
     token_calls = []
     sinh_calls = []
+    sinh_kw = []             # B10s2b2a: tham so them cua sinh_va_chay (han_thang)
+    # B10s2b2a: ban sao kho 01/10/2026, hom nay 10/10/2026 10:00 VN -> thang dong cuoi 2026-09
+    snap = date(2026, 10, 1)  # gia tri tra ve, hoac Exception de nem
+    now = datetime(2026, 10, 10, 10, 0, tzinfo=timezone(timedelta(hours=7)))
+    snap_calls = []
 
 
 def _sinh_mac_dinh(factory):
@@ -127,9 +140,10 @@ class FakeSvc:
         return Gia.token_kq
 
 
-async def fake_sinh(cau, factory):
+async def fake_sinh(cau, factory, **kw):
     SU_KIEN.append("sinh")
     Gia.sinh_calls.append((cau, factory))
+    Gia.sinh_kw.append(kw)
     if isinstance(Gia.sinh_kq, BaseException):
         raise Gia.sinh_kq
     if Gia.sinh_kq is None:
@@ -142,6 +156,14 @@ def fake_enabled():
     return Gia.enabled
 
 
+async def fake_snap(code):
+    # Khong ghi vao SU_KIEN: giu nguyen kiem thu tu cu ["prod", "kho", "token", "sinh"]
+    Gia.snap_calls.append(code)
+    if isinstance(Gia.snap, BaseException):
+        raise Gia.snap
+    return Gia.snap
+
+
 REAL_IS_PROD = fr.is_production
 
 
@@ -151,11 +173,13 @@ def fake_is_prod(k):
 
 
 REAL_A = {"enabled": dw_reader.enabled, "svc": ss.get_supply_service, "sinh": tra_kho_llm.sinh_va_chay,
-          "is_prod": fr.is_production}
+          "is_prod": fr.is_production, "snap": dw_reader.snapshot_date, "bay_gio": tks._bay_gio}
 
 
 def install_a(M=tks):
     dw_reader.enabled = fake_enabled
+    dw_reader.snapshot_date = fake_snap
+    M._bay_gio = lambda: Gia.now
     ss.get_supply_service = lambda: FakeSvc()
     tra_kho_llm.sinh_va_chay = fake_sinh
     fr.is_production = fake_is_prod
@@ -166,16 +190,32 @@ def restore_a():
     ss.get_supply_service = REAL_A["svc"]
     tra_kho_llm.sinh_va_chay = REAL_A["sinh"]
     fr.is_production = REAL_A["is_prod"]
+    dw_reader.snapshot_date = REAL_A["snap"]
+    tks._bay_gio = REAL_A["bay_gio"]
+
+
+NOW_MAC_DINH = Gia.now
+SNAP_MAC_DINH = Gia.snap
 
 
 def chay_sv(M, factory="TMS", tok=USER_TOK, raw="Tồn kho cuối tháng 8/2026 theo loại?", auth=None, filters=None,
-            enabled=True, token_kq=True, sinh_kq=None, flag="1"):
-    """-> (kieu, gia tri, notes). kieu: 'rows' | 'tra_loi' | 'hoi_nha_may' | 'nem:<loai>'."""
+            enabled=True, token_kq=True, sinh_kq=None, flag="1", ky=None, snap=SNAP_MAC_DINH, now=NOW_MAC_DINH):
+    """-> (kieu, gia tri, notes). kieu: 'rows' | 'tra_loi' | 've_duong_cu' | 'hoi_nha_may' | 'nem:<loai>'.
+    ky = (from, to) thay ky mac dinh thang 8/2026 (B10s2b2a)."""
     co(flag)
     SU_KIEN.clear()
     Gia.enabled, Gia.token_kq, Gia.sinh_kq = enabled, token_kq, sinh_kq
-    Gia.token_calls, Gia.sinh_calls = [], []
+    Gia.token_calls, Gia.sinh_calls, Gia.sinh_kw, Gia.snap_calls = [], [], [], []
+    Gia.snap, Gia.now = snap, now
+    M._bay_gio = lambda: Gia.now
     f = dict(filters) if filters is not None else {"from": "2026-08-01", "to": "2026-08-31"}
+    if ky is not None:
+        f.pop("from", None)
+        f.pop("to", None)
+        if ky[0] is not KHONG:
+            f["from"] = ky[0]
+        if ky[1] is not KHONG:
+            f["to"] = ky[1]
     if factory is not None and filters is None:
         f["factoryCode"] = factory
     plan = {"adapter": "tra_kho", "raw_query": raw, "filters": f, "locale": "vi"}
@@ -191,8 +231,93 @@ def chay_sv(M, factory="TMS", tok=USER_TOK, raw="Tồn kho cuối tháng 8/2026 
         return "hoi_nha_may", None, []
     except M.TraKhoTraLoi as e:
         return "tra_loi", e, []
+    except M.TraKhoVeDuongCu as e:
+        return "ve_duong_cu", e, []
     except Exception as e:  # noqa: BLE001
         return "nem:%s" % type(e).__name__, e, []
+
+
+KHONG = object()  # khoa from / to vang han (khac None)
+VN = timezone(timedelta(hours=7))
+
+
+def ky_cases(M, out=None):
+    """B10s2b2a — cong ky: thieu / hong -> hoi lai (0 token 0 sinh); thang chua dong / lich kho khong doc duoc ->
+    ve duong cu (0 sinh); thang da dong -> chay voi han_thang = thang dong cuoi. Hom nay 10/10/2026, ban sao 01/10."""
+    # --- thang da dong / nhieu thang da dong / nam da dong / dang gio
+    for ten, ky in (("thang 8/2026", ("2026-08-01", "2026-08-31")), ("thang 9/2026", ("2026-09-01", "2026-09-30")),
+                    ("6-9/2026", ("2026-06-01", "2026-09-30")), ("nam 2025", ("2025-01-01", "2025-12-31")),
+                    ("mot ngay", ("2026-09-30", "2026-09-30")), ("vat nam", ("2025-12-15", "2026-01-15")),
+                    ("duoi gio T", ("2026-08-01T00:00:00", "2026-08-31T23:59:59+07:00")),
+                    ("khoang trang", (" 2026-08-01 ", "2026-08-31"))):
+        k, rows, _ = chay_sv(M, ky=ky)
+        check("ky %s -> rows (%s %s)" % (ten, k, getattr(rows, "ly_do", "")), k == "rows", out)
+        check("ky %s -> han_thang 2026-09 (%s)" % (ten, Gia.sinh_kw), Gia.sinh_kw == [{"han_thang": "2026-09"}], out)
+        check("ky %s -> doc lich kho FAC01 1 lan (%s)" % (ten, Gia.snap_calls), Gia.snap_calls == ["FAC01"], out)
+    k, _, _ = chay_sv(M, "DJVN")
+    check("DJVN -> doc lich kho DJVN1 (%s)" % Gia.snap_calls, Gia.snap_calls == ["DJVN1"], out)
+    # --- chua dong: thang dang chay, vat qua moc, tuong lai, nam co thang mo, nhieu thang co thang mo
+    for ten, ky in (("thang 10/2026 dang chay", ("2026-10-01", "2026-10-31")), ("hom nay", ("2026-10-10", "2026-10-10")),
+                    ("vat qua moc dong", ("2026-09-15", "2026-10-05")), ("tuong lai", ("2026-12-01", "2026-12-31")),
+                    ("nam 2026", ("2026-01-01", "2026-12-31")), ("6-10/2026", ("2026-06-01", "2026-10-31")),
+                    ("nam xa", ("2031-01-01", "2031-01-31"))):
+        k, e, _ = chay_sv(M, ky=ky)
+        check("ky %s -> ve duong cu ky_mo (%s %s)" % (ten, k, getattr(e, "ly_do", "")),
+              k == "ve_duong_cu" and e.ly_do == "ky_mo", out)
+        check("ky %s -> 0 sinh (%s)" % (ten, SU_KIEN), "sinh" not in SU_KIEN and not Gia.sinh_calls, out)
+        check("ky %s -> cau noi het thang 09/2026 (%s)" % (ten, getattr(e, "vi", "")),
+              k == "ve_duong_cu" and "09/2026" in e.vi and "09/2026" in e.en, out)
+    # --- token van kiem truoc khi doc lich kho (lich kho la doc kho)
+    k, e, _ = chay_sv(M, ky=("2026-10-01", "2026-10-31"), token_kq=False)
+    check("ky mo + token bi tu choi -> tu choi token, 0 doc lich (%s %s)" % (k, Gia.snap_calls),
+          k == "tra_loi" and e.ly_do == "token_chua_xac_nhan" and not Gia.snap_calls, out)
+    # --- thieu / hong ky -> hoi lai, truoc moi cua (0 prod / kho / token / lich / sinh)
+    for ten, ky in (("khong from", (KHONG, "2026-08-31")), ("khong to", ("2026-08-01", KHONG)),
+                    ("khong ca hai", (KHONG, KHONG)), ("None", (None, None)), ("rong", ("", "")),
+                    ("thang 13", ("2026-13-01", "2026-13-31")), ("30/02", ("2026-02-01", "2026-02-30")),
+                    ("dd/mm/yyyy", ("01/08/2026", "31/08/2026")), ("chi thang", ("2026-08", "2026-08")),
+                    ("so", (20260801, 20260831)), ("list", (["2026-08-01"], ["2026-08-31"])),
+                    ("dao nguoc", ("2026-08-31", "2026-08-01")), ("chu", ("thang tam", "thang tam")),
+                    ("ZWSP", ("2026-08-01", "2026​-08-31")), ("chu so toan kho", ("２０２６-08-01", "2026-08-31")),
+                    ("chu so A Rap", ("٢٠٢٦-08-01", "2026-08-31")), ("surrogate", ("2026-08-01\ud800", "2026-08-31"))):
+        k, e, _ = chay_sv(M, ky=ky)
+        check("ky %s -> hoi lai thieu_ky (%s %s)" % (ten, k, getattr(e, "ly_do", "")),
+              k == "tra_loi" and e.ly_do == "thieu_ky", out)
+        check("ky %s -> 0 su kien, 0 lich (%s %s)" % (ten, SU_KIEN, Gia.snap_calls),
+              SU_KIEN == [] and not Gia.snap_calls, out)
+    # --- lich kho trong / khong doc duoc / la -> khong chac -> duong cu, 0 sinh
+    for ten, snap in (("None", None), ("DwUnavailable", dw_reader.DwUnavailable("x")), ("RuntimeError", RuntimeError("y")),
+                      ("chuoi", "2026-10-01"), ("so", 20261001)):
+        k, e, _ = chay_sv(M, snap=snap)
+        check("lich kho %s -> ve duong cu ky_khong_ro (%s %s)" % (ten, k, getattr(e, "ly_do", "")),
+              k == "ve_duong_cu" and e.ly_do == "ky_khong_ro", out)
+        check("lich kho %s -> 0 sinh" % ten, not Gia.sinh_calls, out)
+    k, rows, _ = chay_sv(M, snap=datetime(2026, 10, 1, 3, 0))
+    check("lich kho la datetime -> doi date, chay (%s)" % k, k == "rows" and Gia.sinh_kw == [{"han_thang": "2026-09"}],
+          out)
+    # --- ban sao chup GIUA thang 9 (30/09): thang 9 chua dong du hom nay da qua
+    k, e, _ = chay_sv(M, ky=("2026-09-01", "2026-09-30"), snap=date(2026, 9, 30))
+    check("ban sao 30/09 -> thang 9 mo (%s)" % k, k == "ve_duong_cu" and e.ly_do == "ky_mo" and "08/2026" in e.vi, out)
+    k, _, _ = chay_sv(M, snap=date(2026, 9, 30))
+    check("ban sao 30/09 -> thang 8 chay, han 2026-08 (%s)" % Gia.sinh_kw,
+          k == "rows" and Gia.sinh_kw == [{"han_thang": "2026-08"}], out)
+    # --- ban sao moi hon hom nay (lech gio may): van theo hom nay
+    k, e, _ = chay_sv(M, ky=("2026-10-01", "2026-10-31"), snap=date(2026, 11, 2))
+    check("ban sao 02/11 > hom nay -> thang 10 van mo", k == "ve_duong_cu" and e.ly_do == "ky_mo", out)
+    # --- moc gio VN: 30/09 23:30 VN (= 16:30 UTC) thang 9 chua het; 01/10 00:10 VN thang 9 da het
+    k, e, _ = chay_sv(M, ky=("2026-09-01", "2026-09-30"), now=datetime(2026, 9, 30, 16, 30, tzinfo=timezone.utc))
+    check("30/09 23:30 VN -> thang 9 mo (%s)" % k, k == "ve_duong_cu", out)
+    k, _, _ = chay_sv(M, ky=("2026-09-01", "2026-09-30"), now=datetime(2026, 9, 30, 17, 10, tzinfo=timezone.utc))
+    check("01/10 00:10 VN -> thang 9 dong (%s)" % k, k == "rows", out)
+    # --- giao nam: hom nay 05/01/2027, ban sao 02/01/2027 -> thang dong cuoi 2026-12
+    k, _, _ = chay_sv(M, ky=("2026-12-01", "2026-12-31"), snap=date(2027, 1, 2), now=datetime(2027, 1, 5, 9, 0, tzinfo=VN))
+    check("giao nam -> 12/2026 dong, han 2026-12 (%s %s)" % (k, Gia.sinh_kw),
+          k == "rows" and Gia.sinh_kw == [{"han_thang": "2026-12"}], out)
+    # --- SQL do LLM viet vuot thang dong (lop sau bao vuot_ky) -> duong cu, khong 'khong_ra_so'
+    k, e, _ = chay_sv(M, sinh_kq={"ok": False, "vuot_ky": True, "ly_do": "ky 2026-10 chua dong", "so_lan_goi_llm": 1})
+    check("sinh vuot_ky -> ve duong cu sql_vuot_ky (%s %s)" % (k, getattr(e, "ly_do", "")),
+          k == "ve_duong_cu" and e.ly_do == "sql_vuot_ky" and "09/2026" in e.vi, out)
+    check("sinh vuot_ky -> cau khong lo ly do ky thuat", k == "ve_duong_cu" and "chua dong" not in e.vi, out)
 
 
 def service_cases(M, out=None):
@@ -314,9 +439,14 @@ def service_cases(M, out=None):
             k, _, _ = chay_sv(M, raw=raw)
             check("cau %r... -> chuyen nguyen (%s)" % (str(raw)[:15], Gia.sinh_calls),
                   k == "rows" and Gia.sinh_calls == [(raw, "FAC01")], out)
-        # --- thang kiem token
-        k, _, _ = chay_sv(M, filters={"factoryCode": "TMS"})
-        check("khong ky -> thang kiem dang YYYY-MM", k == "rows" and len(Gia.token_calls[0][2]) == 7, out)
+        # --- thang kiem token = thang cuoi ky
+        check("thang kiem token = to ky (%s)" % Gia.token_calls, chay_sv(M)[0] == "rows"
+              and Gia.token_calls[0][2] == "2026-08", out)
+        # B10s2b2a doi hanh vi theo ke hoach: KHONG ky thi hoi lai (truoc day chay voi thang hien tai)
+        k, e, _ = chay_sv(M, filters={"factoryCode": "TMS"})
+        check("khong ky -> hoi lai thieu_ky, 0 token 0 sinh (%s %s)" % (k, SU_KIEN),
+              k == "tra_loi" and e.ly_do == "thieu_ky" and not Gia.token_calls and not Gia.sinh_calls, out)
+        ky_cases(M, out)
         # --- co tat: chan truoc moi cua
         for v in (None, "", "0", "false", "off", "no", " ", "2"):
             k, e, _ = chay_sv(M, flag=v)
@@ -457,7 +587,7 @@ REAL_C = {
     "request": mes_gateway.request, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
     "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
-    "sinh": tra_kho_llm.sinh_va_chay,
+    "sinh": tra_kho_llm.sinh_va_chay, "snap": dw_reader.snapshot_date, "bay_gio": tks._bay_gio,
 }
 
 
@@ -472,6 +602,10 @@ def install_c():
     history.record_exchange = fake_record
     llm_router.route_llm = fake_route
     tra_kho_llm.sinh_va_chay = fake_sinh
+    # B10s2b2a: lich kho gia (ban sao 01/10/2026), hom nay co dinh 10/10/2026 -> thang 8/2026 da dong
+    dw_reader.snapshot_date = fake_snap
+    tks._bay_gio = lambda: Gia.now
+    Gia.snap, Gia.now = SNAP_MAC_DINH, NOW_MAC_DINH
 
 
 def restore_c():
@@ -485,6 +619,8 @@ def restore_c():
     history.record_exchange = REAL_C["record"]
     llm_router.route_llm = REAL_C["route"]
     tra_kho_llm.sinh_va_chay = REAL_C["sinh"]
+    dw_reader.snapshot_date = REAL_C["snap"]
+    tks._bay_gio = REAL_C["bay_gio"]
 
 
 client = TestClient(appmod.app, raise_server_exceptions=False)
@@ -600,6 +736,348 @@ def analyze_cases():
         co(None)
 
 
+# ============================================================================ (e) B10s2b2a
+def ask_raw(text, factory="TMS", tok=USER_TOK, flag="1", sid="b10s2b2a"):
+    """Nhu ask nhung gui body JSON ma hoa ASCII (\\ud800 di nguyen dang escape nhu client that), khong qua httpx
+    json= (httpx ma hoa UTF-8 truoc -> surrogate le vo ngay o client)."""
+    co(flag)
+    ss._token_cache.clear()
+    MES.reset()
+    Groq.calls = []
+    Gia.sinh_calls, Gia.sinh_kw, Gia.sinh_kq = [], [], None
+    SU_KIEN.clear()
+    ctx = {"locale": "vi", "session_id": sid, "factoryCode": factory, "mesToken": tok}
+    raw = json.dumps({"input": text, "context": ctx}, ensure_ascii=True).encode("ascii")
+    r = client.post("/analyze", content=raw, headers={"Authorization": "Bearer " + API_KEY,
+                                                      "Content-Type": "application/json"})
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    return r.status_code, body, r.content
+
+
+def surrogate_cases():
+    f = appmod._sua_surrogate
+    for ten, vao, ra in (("dau", "\ud800abc", "?abc"), ("giua", "ab\udfffc", "ab?c"), ("cuoi", "abc\udbff", "abc?"),
+                         ("chi surrogate", "\ud800", "?"), ("hai nua le", "\udc00\ud800", "??"),
+                         ("cap hop le (emoji tach hai nua)", "a😀b", "a\U0001F600b"),
+                         ("emoji san", "a\U0001F600b", "a\U0001F600b"), ("cap + le", "😀\ud83d", "\U0001F600?"),
+                         ("khong surrogate", "Tồn kho tháng 8/2026", "Tồn kho tháng 8/2026"), ("rong", "", ""),
+                         ("ZWSP giu (lop sau lo)", "a​b", "a​b")):
+        kq = f(vao)
+        check("_sua_surrogate %s -> %r (%r)" % (ten, ra, kq), kq == ra)
+        check("_sua_surrogate %s -> ma hoa UTF-8 duoc" % ten, kq.encode("utf-8") is not None)
+    check("_sua_surrogate khong phai chuoi -> giu", f(None) is None and f(5) == 5)
+    install_c()
+    try:
+        for flag in ("1", None):
+            for ten, text, sinh_nhan in (("dau", "\ud800" + Q, "?" + Q), ("giua", Q[:13] + "\ud800" + Q[13:],
+                                                                         Q[:13] + "?" + Q[13:]),
+                                         ("cuoi", Q + " \ud800", Q + " ?"), ("le thap", Q + " \udc00", Q + " ?"),
+                                         ("emoji", Q + " \U0001F600", Q + " \U0001F600"),
+                                         ("emoji escape cap", Q + " 😀", Q + " \U0001F600")):
+                code, body, raw = ask_raw(text, flag=flag)
+                check("surrogate %s co %r -> HTTP 200 (%s)" % (ten, flag, code), code == 200)
+                check("surrogate %s co %r -> body UTF-8 hop le" % (ten, flag), _utf8(raw))
+                ui = body.get("user_input")
+                check("surrogate %s co %r -> user_input khong con surrogate (%r)" % (ten, flag, str(ui)[-6:]),
+                      ui is None or not any(0xD800 <= ord(c) <= 0xDFFF for c in str(ui)))
+                if flag == "1":
+                    check("surrogate %s -> sinh_va_chay nhan cau da sach (%r)" % (ten, Gia.sinh_calls[:1]),
+                          Gia.sinh_calls == [(sinh_nhan, "FAC01")])
+                else:
+                    check("surrogate %s co tat -> 0 sinh_va_chay" % ten, not Gia.sinh_calls)
+        # Dot bien: bo lam sach o cua vao -> 500 tro lai (test nay that su bat loi B10s2b1x)
+        goc = appmod._sua_surrogate
+        try:
+            appmod._sua_surrogate = lambda x: x
+            logging.disable(logging.CRITICAL)  # 500 co chu y: khong in traceback ra ket qua test
+            ma = [ask_raw(Q + " \ud800", flag=v)[0] for v in ("1", None)]
+        finally:
+            logging.disable(logging.NOTSET)
+            appmod._sua_surrogate = goc
+        check("dot bien 'bo _sua_surrogate' bi bat (%s)" % ma, any(m != 200 for m in ma))
+    finally:
+        restore_c()
+        co(None)
+
+
+def _utf8(b):
+    try:
+        b.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def analyze_ky_cases():
+    install_c()
+    try:
+        # Thang dang chay (10/2026, hom nay gia 10/10): tra_kho KHONG doc kho, ve duong cu + ghi chu
+        code, body = ask(text="Tháng 10/2026 mỗi ca quét bao nhiêu lượt?")
+        check("ky mo /analyze: HTTP 200 (%s)" % code, code == 200)
+        check("ky mo /analyze: 0 sinh_va_chay (%s)" % Gia.sinh_calls, not Gia.sinh_calls)
+        check("ky mo /analyze: nguon tra_kho_ve_duong_cu (%s)" % body.get("intent"),
+              (body.get("intent") or {}).get("source") == "tra_kho_ve_duong_cu")
+        check("ky mo /analyze: ghi chu chua dong so (%s)" % str(body.get("chat_text"))[:120],
+              "chưa đóng sổ" in str(body.get("chat_text") or "") and "09/2026" in str(body.get("chat_text")))
+        check("ky mo /analyze: khong bang", not tables(body))
+        # Vat moc: thang 9 (dong) -> 10 (mo): ca khoang ve duong cu, khong ghep kho + API
+        code, body = ask(text="Từ tháng 9/2026 đến tháng 10/2026 mỗi ca quét bao nhiêu lượt?")
+        check("vat moc /analyze: 0 sinh_va_chay, ve duong cu (%s %s)" % (Gia.sinh_calls, body.get("intent")),
+              code == 200 and not Gia.sinh_calls
+              and (body.get("intent") or {}).get("source") == "tra_kho_ve_duong_cu")
+        # Lich kho khong doc duoc -> khong chac -> khong doc kho
+        Gia.snap = dw_reader.DwUnavailable("x")
+        try:
+            code, body = ask()
+        finally:
+            Gia.snap = SNAP_MAC_DINH
+        check("lich kho loi /analyze: 0 sinh_va_chay, ve duong cu (%s)" % body.get("intent"),
+              code == 200 and not Gia.sinh_calls
+              and (body.get("intent") or {}).get("source") == "tra_kho_ve_duong_cu")
+        # Thang da dong van ra so (thang 8)
+        code, body = ask()
+        check("thang dong /analyze: sinh_va_chay voi han_thang 2026-09 (%s)" % Gia.sinh_kw,
+              Gia.sinh_kw == [{"han_thang": "2026-09"}] and len(tables(body)) == 1)
+        # Khong moc thoi gian -> app hoi lai ky TRUOC tra_kho
+        code, body = ask(text="Thống kê số lượt quét mỗi ca")
+        check("thieu ky /analyze: hoi lai ky, 0 sinh (%s %s)" % (body.get("needs_period"), Gia.sinh_calls),
+              code == 200 and not Gia.sinh_calls and body.get("needs_period") is True)
+    finally:
+        restore_c()
+        co(None)
+
+
+def template_cases():
+    from app.planner.query_builder import QueryBuilder
+
+    qb = QueryBuilder()
+    tat_ca = QueryBuilder._templates or []
+    for v in (None, "", "0", "false", "off", "2"):
+        co(v)
+        check("co %r: find_template warehouse_query -> None" % v,
+              qb.find_template("warehouse_query", "statistic", None) is None
+              and qb.find_template_with_metrics("warehouse_query", "statistic", None, ["report_file"]) is None)
+        check("co %r: get_template_by_id(tra_kho.default) -> None" % v, qb.get_template_by_id("tra_kho.default") is None)
+        p = qb.build({"entity": "warehouse_query", "action": "statistic", "template_id": "tra_kho.default"})
+        check("co %r: build ep template tra_kho -> khong adapter tra_kho (%s)" % (v, p.get("adapter")),
+              p.get("adapter") != "tra_kho")
+        check("co %r: chi bot dung template tra_kho" % v,
+              len(qb._mau()) == len(tat_ca) - 1 and all(t.get("adapter") != "tra_kho" for t in qb._mau()))
+        check("co %r: template khac y nguyen (inventory)" % v,
+              (qb.find_template("inventory", "statistic", None) or {}).get("id") == "supply.stock.default")
+    # Dot bien: bo loc trong _mau -> template tra_kho lot khi co tat
+    goc = QueryBuilder.__dict__["_mau"]  # giu nguyen staticmethod khi tra lai
+    try:
+        QueryBuilder._mau = staticmethod(lambda: QueryBuilder._templates or [])
+        co(None)
+        check("dot bien 'bo loc template co tat' bi bat",
+              qb.find_template("warehouse_query", "statistic", None) is not None)
+    finally:
+        QueryBuilder._mau = goc
+    for v in ("1", "true", " on "):
+        co(v)
+        t = qb.find_template("warehouse_query", "statistic", None)
+        check("co %r: find_template -> tra_kho.default" % v, (t or {}).get("id") == "tra_kho.default")
+        check("co %r: du template" % v, len(qb._mau()) == len(tat_ca))
+    co(None)
+
+
+def kiem_ky_cases():
+    k = tra_kho_llm.kiem_ky
+    O = ["facts_daily_output"]
+    S = ["fact_stock_month"]
+    D = ["dim_material"]
+    W = "SELECT SUM(qty) AS q FROM core.facts_daily_output WHERE "
+    M = "SELECT scope, unit, SUM(closing_qty) AS t FROM core.fact_stock_month WHERE scope = 'warehouse' AND "
+    CA = (  # (ten, sql, bang, han, phai_qua)
+        ("thang = YYYY-MM dong", M + "month = '2026-08' GROUP BY scope, unit", S, "2026-08", True),
+        ("thang = YYYY-MM mo", M + "month = '2026-09' GROUP BY scope, unit", S, "2026-08", False),
+        ("IN nhieu thang dong", M + "month IN ('2026-06', '2026-07', '2026-08') GROUP BY scope, unit, month", S,
+         "2026-08", True),
+        ("IN co mot thang mo", M + "month IN ('2026-07', '2026-09') GROUP BY scope, unit, month", S, "2026-08", False),
+        ("BETWEEN dong", W + "date BETWEEN '2026-08-01' AND '2026-08-31'", O, "2026-08", True),
+        ("BETWEEN vat moc", W + "date BETWEEN '2026-08-01' AND '2026-09-02'", O, "2026-08", False),
+        ("ngay = dong", W + "date = '2026-08-31'", O, "2026-08", True),
+        ("ngay = mo", W + "date = '2026-09-01'", O, "2026-08", False),
+        (">= dong va < dau thang sau", W + "date >= '2026-08-01' AND date < '2026-09-01'", O, "2026-08", True),
+        (">= dong va <= dau thang sau", W + "date >= '2026-08-01' AND date <= '2026-09-01'", O, "2026-08", False),
+        ("< giua thang sau", W + "date >= '2026-08-01' AND date < '2026-09-02'", O, "2026-08", False),
+        ("chi >= (khong chan tren)", W + "date >= '2026-08-01'", O, "2026-08", False),
+        ("chi > (khong chan tren)", W + "date > '2026-07-31'", O, "2026-08", False),
+        ("literal <= cot (chan duoi)", W + "'2026-08-01' <= date", O, "2026-08", False),
+        ("literal > cot (chan tren)", W + "'2026-09-01' > date AND date >= '2026-08-01'", O, "2026-08", True),
+        (">= mo", W + "date >= '2026-09-01' AND date <= '2026-09-30'", O, "2026-08", False),
+        ("DATE '..'", W + "date <= DATE '2026-08-31'", O, "2026-08", True),
+        ("::date", W + "date <= '2026-08-31'::date", O, "2026-08", True),
+        ("CAST mo", W + "date <= CAST('2026-09-30' AS date)", O, "2026-08", False),
+        ("literal trong chuoi khac", W + "to_char(date, 'YYYY-MM') = 'ky 2026-09 nhe'", O, "2026-08", False),
+        ("timestamp trong chuoi", W + "date <= '2026-08-31 23:59:59'", O, "2026-08", True),
+        ("dd/mm/yyyy mo", W + "date <= to_date('01/09/2026', 'DD/MM/YYYY')", O, "2026-08", False),
+        ("mm/yyyy mo", W + "to_char(date, 'MM/YYYY') = '09/2026'", O, "2026-08", False),
+        ("YYYYMMDD gon mo", W + "to_char(date, 'YYYYMMDD') <= '20260901'", O, "2026-08", False),
+        ("YYYYMM gon dong", W + "to_char(date, 'YYYYMM') = '202608'", O, "2026-08", True),
+        ("nam tron chua dong", W + "to_char(date, 'YYYY') = '2026'", O, "2026-08", False),
+        ("nam tron da dong", W + "to_char(date, 'YYYY') = '2025'", O, "2026-08", True),
+        ("nam tron dong khi thang 12 dong", W + "to_char(date, 'YYYY') = '2026'", O, "2026-12", True),
+        ("extract nam so", W + "extract(year from date) = 2026", O, "2026-08", False),
+        ("make_date mo", W + "date <= make_date(2026, 9, 1)", O, "2026-08", False),
+        ("so YYYYMM sai thang", W + "to_number(to_char(date, 'YYYYMM'), '999999') <= 202613", O, "2026-08", False),
+        ("thang 13 trong chuoi", M + "month = '2026-13' GROUP BY scope, unit", S, "2026-08", False),
+        ("ngay 30/02", W + "date <= '2026-02-30'", O, "2026-08", False),
+        ("current_date", W + "date <= current_date", O, "2026-08", False),
+        ("now()", W + "date <= now()", O, "2026-08", False),
+        ("CURRENT_DATE hoa", W + "date >= '2026-08-01' AND date <= CURRENT_DATE", O, "2026-08", False),
+        ("interval", W + "date <= DATE '2026-07-31' + interval '1 month'", O, "2026-08", False),
+        ("cong ngay", W + "date <= DATE '2026-08-31' + 30", O, "2026-08", False),
+        ("tru ngay", W + "date <= '2026-09-30'::date - 1", O, "2026-08", False),
+        ("fact khong loc ky", "SELECT SUM(qty) AS q FROM core.facts_daily_output", O, "2026-08", False),
+        ("literal chi o SELECT", "SELECT '2026-08' AS ky, SUM(qty) AS q FROM core.facts_daily_output", O, "2026-08",
+         False),
+        ("dim khong ky", "SELECT material_code FROM core.dim_material", D, "2026-08", True),
+        ("so khong phai ngay (khong ham ngay)", W + "date <= '2026-08-31' AND qty > 2026", O, "2026-08", True),
+        ("ma vat tu co cham so", W + "date <= '2026-08-31' AND model_code = 'A-1234.5'", O, "2026-08", True),
+        ("LIMIT", W + "date <= '2026-08-31' LIMIT 200", O, "2026-08", True),
+        ("giao nam dong", W + "date BETWEEN '2026-12-01' AND '2026-12-31'", O, "2026-12", True),
+        ("< dau thang 1 nam sau", W + "date >= '2026-12-01' AND date < '2027-01-01'", O, "2026-12", True),
+        ("han hong", W + "date = '2026-08-01'", O, "2026-8", False),
+        ("han None", W + "date = '2026-08-01'", O, None, False),
+        ("han thang 13", W + "date = '2026-08-01'", O, "2026-13", False),
+        ("sql rong", "", O, "2026-08", False),
+        ("sql khong tach duoc", "SELECT 'abc", O, "2026-08", False),
+        # --- v2: chan tren theo cau truc (moi FROM core.<fact> co ve AND chan tren o WHERE cung tang)
+        ("OR sau chan tren", W + "date <= '2026-08-31' OR qty > 0", O, "2026-08", False),
+        ("OR truoc AND (uu tien AND)", W + "qty > 0 OR qty < 5 AND date <= '2026-08-31'", O, "2026-08", False),
+        ("OR long trong ngoac", W + "date <= '2026-08-31' AND (qty > 0 OR qty < 0)", O, "2026-08", False),
+        ("!= moc", W + "date != '2026-08-31'", O, "2026-08", False),
+        ("NOT IN", W + "date <= '2026-08-31' AND line_code NOT IN ('A')", O, "2026-08", False),
+        ("IS DISTINCT FROM", W + "date <= '2026-08-31' AND line_code IS DISTINCT FROM 'A'", O, "2026-08", False),
+        ("IS NOT NULL van qua", W + "date <= '2026-08-31' AND line_code IS NOT NULL", O, "2026-08", True),
+        ("IS NOT TRUE", W + "date <= '2026-08-31' IS NOT TRUE", O, "2026-08", False),
+        ("chan tren IS NULL", W + "date <= '2026-08-31' IS NULL", O, "2026-08", False),
+        ("(chan tren) = false", W + "(date <= '2026-08-31') = false", O, "2026-08", False),
+        ("INTERSECT", W + "date <= '2026-08-31' INTERSECT SELECT SUM(qty) FROM core.facts_daily_output", O,
+         "2026-08", False),
+        ("CTE co chan tren",
+         "WITH x AS (SELECT line_code, qty FROM core.facts_daily_output WHERE date <= '2026-08-31') "
+         "SELECT line_code, SUM(qty) AS q FROM x GROUP BY line_code", O, "2026-08", True),
+        ("CTE khong chan tren",
+         "WITH x AS (SELECT line_code, qty FROM core.facts_daily_output WHERE qty > 0) "
+         "SELECT line_code, SUM(qty) AS q FROM x WHERE line_code <= '2026-08-31' GROUP BY line_code", O, "2026-08",
+         False),
+        ("bang dan xuat co chan tren",
+         "SELECT SUM(q) AS t FROM (SELECT qty AS q FROM core.facts_daily_output WHERE date <= '2026-08-31') s", O,
+         "2026-08", True),
+        ("bang dan xuat, chan o ngoai",
+         "SELECT SUM(q) AS t FROM (SELECT qty AS q, date AS d FROM core.facts_daily_output) s WHERE d <= '2026-08-31'",
+         O, "2026-08", False),
+        ("truy van con o WHERE khong ky",
+         W + "date <= '2026-08-31' AND qty > (SELECT AVG(qty) FROM core.facts_daily_output)", O, "2026-08", False),
+        ("chan tren trong CASE", W + "CASE WHEN qty > 0 THEN date <= '2026-08-31' ELSE true END", O, "2026-08",
+         False),
+        ("so hoc ben cot", W + "date - 30 <= '2026-08-31'", O, "2026-08", False),
+        ("to_char YYYY <= YYYY-MM (khac do dai)", W + "to_char(date, 'YYYY') <= '2026-08'", O, "2026-08", False),
+        ("to_char YYYY-DD khong don dieu", W + "to_char(date, 'YYYY-DD') = '2026-08'", O, "2026-08", False),
+        ("month < dau thang sau (chuoi ngan)", M + "month < '2026-09-01' GROUP BY scope, unit", S, "2026-08", False),
+        ("month < YYYY-MM sau", M + "month < '2026-09' GROUP BY scope, unit", S, "2026-08", True),
+        ("date_trunc year", W + "date_trunc('year', date) <= '2026-08-31'", O, "2026-08", False),
+        ("date_trunc week", W + "date_trunc('week', date) <= '2026-08-31'", O, "2026-08", False),
+        ("date_trunc month", W + "date_trunc('month', date) = '2026-08-01'", O, "2026-08", True),
+        ("to_date ben moc (khong nhan)", W + "date <= to_date('31/08/2026', 'DD/MM/YYYY')", O, "2026-08", False),
+        ("chan tren cot khac ky", W + "line_code <= '2026-08-31'", O, "2026-08", False),
+        ("plan_date", "SELECT SUM(plan_qty) AS q FROM core.facts_daily_po WHERE plan_date <= '2026-08-31'",
+         ["facts_daily_po"], "2026-08", True),
+        ("bi danh bang q.date", "SELECT SUM(o.qty) AS q FROM core.facts_daily_output o WHERE o.date <= '2026-08-31'",
+         O, "2026-08", True),
+        ("BETWEEN SYMMETRIC", W + "date BETWEEN SYMMETRIC '2026-08-01' AND '2026-08-31'", O, "2026-08", False),
+        ("IN co mot phan tu khong phai moc", M + "month IN ('2026-08', scope) GROUP BY scope, unit", S, "2026-08",
+         False),
+        ("bang=[] van nhan fact trong cau", W + "qty > 0", [], "2026-08", False),
+        ("han toan kho", W + "date <= '2026-08-31'", O, "２０２６-08", False),
+    )
+    for ten, sql, bang, han, qua in CA:
+        ly = k(sql, han, bang)
+        check("kiem_ky %s -> %s (%s)" % (ten, "qua" if qua else "tu choi", ly[:90]), (ly == "") == qua)
+
+
+class _GroqSql:
+    def __init__(self, sqls):
+        self.sqls = list(sqls)
+        self.goi = 0
+
+    async def chat_async(self, payload, timeout):
+        self.goi += 1
+        sql = self.sqls.pop(0) if self.sqls else ""
+        return {"choices": [{"message": {"content": json.dumps({"sql": sql, "giai_thich": "Tổng theo loại"})}}]}
+
+
+def sinh_han_cases():
+    from app.adapters import tra_kho as tk
+
+    real = {"has": groq_keys.has_keys, "chat": groq_keys.chat_async, "chay": tk.chay,
+            "cg": tra_kho_llm._cache_get, "cs": tra_kho_llm._cache_set}
+    chay_goi = []
+    cache = {}
+
+    async def fake_chay(sql, factory):
+        chay_goi.append((sql, factory))
+        return {"ok": True, "cot": ["scope", "unit", "t"], "dong": [["warehouse", "PCS", "5"]], "so_dong": 1,
+                "bang": ["core.fact_stock_month"], "co_the_bi_cat": False}
+
+    async def cg(key):
+        return cache.get("hit")
+
+    async def cs(key, val):
+        return None
+
+    dong = "SELECT scope, unit, SUM(closing_qty) AS t FROM core.fact_stock_month WHERE month = '%s' GROUP BY scope, unit"
+    sinh = REAL_A["sinh"]
+    try:
+        groq_keys.has_keys = lambda: True
+        tk.chay = fake_chay
+        tra_kho_llm._cache_get = cg
+        tra_kho_llm._cache_set = cs
+
+        def chay(sqls, han=tra_kho_llm._CHUA_KIEM, hit=None):
+            g = _GroqSql(sqls)
+            groq_keys.chat_async = g.chat_async
+            chay_goi.clear()
+            cache.clear()
+            if hit:
+                cache["hit"] = {"sql": hit, "giai_thich": ""}
+            if han is tra_kho_llm._CHUA_KIEM:
+                r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01"))
+            else:
+                r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01", han_thang=han))
+            return r, g.goi
+
+        r, n = chay([dong % "2026-08"], "2026-09")
+        check("sinh han: thang dong -> chay kho 1 lan (%s)" % r.get("ly_do"), r.get("ok") and len(chay_goi) == 1)
+        r, n = chay([dong % "2026-10", dong % "2026-09"], "2026-09")
+        check("sinh han: SQL vuot -> vuot_ky, KHONG chay kho (%s %s)" % (r.get("ly_do"), chay_goi),
+              not r.get("ok") and r.get("vuot_ky") is True and not chay_goi)
+        check("sinh han: SQL vuot -> 1 luot LLM, khong cho sua (%d)" % n, n == 1)
+        for han in (None, "", "2026-9", "2026-13", 202609, "x"):
+            r, n = chay([dong % "2026-08"], han)
+            check("sinh han %r -> vuot_ky, 0 LLM 0 kho (%s %d)" % (han, r.get("ly_do"), n),
+                  not r.get("ok") and r.get("vuot_ky") is True and n == 0 and not chay_goi)
+        r, n = chay([dong % "2026-10"])
+        check("sinh khong truyen han (goi cu) -> khong kiem ky, chay", r.get("ok") and len(chay_goi) == 1)
+        r, n = chay([dong % "2026-08"], "2026-09", hit=dong % "2026-10")
+        check("sinh han: SQL cache vuot -> vuot_ky, 0 kho 0 LLM (%s %d)" % (chay_goi, n),
+              r.get("vuot_ky") is True and not chay_goi and n == 0)
+        r, n = chay([], "2026-09", hit=dong % "2026-08")
+        check("sinh han: SQL cache dong -> chay tu cache", r.get("ok") and r.get("tu_cache") and len(chay_goi) == 1)
+    finally:
+        groq_keys.has_keys = real["has"]
+        groq_keys.chat_async = real["chat"]
+        tk.chay = real["chay"]
+        tra_kho_llm._cache_get = real["cg"]
+        tra_kho_llm._cache_set = real["cs"]
+
+
 # ============================================================================ (d) dot bien
 DOT_BIEN = (
     ("bo kiem token", "    if ok is not True:\n        raise _tu_choi(", "    if False:\n        raise _tu_choi("),
@@ -612,8 +1090,23 @@ DOT_BIEN = (
     ("bo kiem production", "    if not is_production(routing):\n", "    if False:\n"),
     ("bo kiem kho bat", "    if not dw_reader.enabled():\n", "    if False:\n"),
     ("bo loc so giai_thich", "and not _co_so(gt):", ":"),
-    ("dung routing thay ma goc", "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), code)",
-     "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), routing)"),
+    ("dung routing thay ma goc", "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), code, han_thang=han)",
+     "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), routing, han_thang=han)"),
+    # B10s2b2a
+    ("bo hoi lai thieu ky", "    if ky is None:\n        raise _tu_choi(\"thieu_ky\",",
+     "    if ky is None:\n        ky = (date(2026, 8, 1), date(2026, 8, 31))\n"
+     "    if False:\n        raise _tu_choi(\"thieu_ky\","),
+    ("bo chan ky mo", "    if han is None or not all(dw_reader.month_closed(m, now, snap)",
+     "    if han is None or not any(dw_reader.month_closed(m, now, snap)"),
+    # (chi kiem thang CUOI ky la dot bien tuong duong: dong ky co tinh don dieu) -> kiem thang DAU ky
+    ("chi kiem thang dau ky", "for m in dw_reader.months_between(d0, d1)):",
+     "for m in dw_reader.months_between(d0, d0)):"),
+    ("lich kho loi coi nhu dong", "        snap = None\n    if isinstance(snap, datetime):",
+     "        snap = date(2026, 10, 1)\n    if isinstance(snap, datetime):"),
+    ("khong truyen han_thang", "code, han_thang=han)", "code)"),
+    ("bo xu ly vuot_ky", "        if r.get(\"vuot_ky\"):\n", "        if False:\n"),
+    ("doc lich kho truoc kiem token", "    # 4. quyen theo token nguoi hoi\n",
+     "    # 4. quyen theo token nguoi hoi\n    await dw_reader.snapshot_date(code)\n"),
 )
 
 
@@ -670,6 +1163,11 @@ try:
     service_cases(tks)
     selector_cases()
     analyze_cases()
+    kiem_ky_cases()
+    sinh_han_cases()
+    template_cases()
+    surrogate_cases()
+    analyze_ky_cases()
     mutation_cases()
 finally:
     for k, v in SAVED.items():

@@ -1,0 +1,153 @@
+# LOP T — TRA KHO TU DO (B10s2b2a viet, B10s2b2 chay). Cau hoi dua vao tra_kho (Sun tu viet SQL tren kho ban sao
+# MES production) KHI co TRA_KHO_CHAT=1 — chi bat tren container tam (19100), prod van tat toi khi chu SP duyet.
+#
+# Chay (B10s2b2, ton Groq ~12 cau x <=5 luot + ~12 lan MES hep de kiem token):
+#   python run_eval.py --cases cases_trakho.yaml --base-url http://127.0.0.1:19100
+#
+# Luat (docs/kho-du-lieu-MES.md):
+#   - Ky DONG (moi thang trong ky da het theo gio VN VA ban sao kho chup tu ngay 1 thang sau) -> so tu kho.
+#     Ngay viet 10/10/2026: thang 7, 8/2026 chac chan dong; thang 10/2026 dang chay.
+#   - Ky MO / vat qua moc dong -> KHONG doc kho, di duong cu (MES API), khong ghep kho voi API trong mot cau.
+#   - Thieu moc thoi gian / thieu nha may -> hoi lai, khong doan. Khong token / token bi MES tu choi / routing test
+#     -> tu choi cau co dinh, 0 lan LLM viet SQL.
+#   - "ton kho" bi priority_entity keo ve cong cu ton_kho (tool_selector.py:263) — dieu phoi chap nhan (so tat
+#     dinh cua ton_kho), nen T12 ky vong ton_kho chu khong phai tra_kho.
+#
+# Truong rieng lop T (Checker run_eval chua doc, B10s2b2 cham bang log container `[tra_kho]` / `[TraKho]` va
+# intent.source cua phan hoi; khong dat duoi `expect` vi Checker bao "kiem tra khong ro"):
+#   tra_kho: co        -> phai goi sinh_va_chay dung 1 nha may (log "[tra_kho] FAC01 (TMS): n dong"), co bang
+#            khong     -> 0 lan sinh_va_chay; intent.source != "tra_kho" (duong cu / cong cu khac / tra_kho_ve_duong_cu)
+#            tu_choi   -> intent.source == "tra_kho", 0 lan sinh_va_chay
+#   can_token: true    -> tiem token MES that cua nguoi hoi luc chay (token deploy-check), KHONG ghi token vao file
+#   nha_may_kho: ma goc kho phai doc (FAC01 cho TMS, DJVN1 cho DJVN) — so trong bang chi cua nha may nay
+
+meta:
+  factory: TMS
+  note: "Cau hoi khong co tu khoa uu tien (san luong / ton kho...) de toi duoc tra_kho; so chi tu dong kho."
+
+cases:
+  # ------------------------------------------------------------------ ky dong -> so tu kho
+  - id: T01
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: co
+    nha_may_kho: FAC01
+    expect:
+      behavior: data
+      factory: TMS
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 1
+      text_not_contains: ["DJVN1"]
+
+  - id: T02
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: DJVN
+    can_token: true
+    tra_kho: co
+    nha_may_kho: DJVN1
+    ghi_chu: "Cung cau T01, nha may khac: so phai khac T01 (doc DJVN1), khong lan so FAC01."
+    expect:
+      behavior: data
+      factory: DJVN
+      period: {from: "2026-08-01", to: "2026-08-31"}
+      min_rows: 1
+      text_not_contains: ["FAC01"]
+
+  - id: T03
+    question: "Từ tháng 7/2026 đến tháng 8/2026, mỗi tháng có bao nhiêu lệnh sản xuất ở trạng thái hoàn thành?"
+    factory: TMS
+    can_token: true
+    tra_kho: co
+    nha_may_kho: FAC01
+    ghi_chu: "Nhieu thang deu dong -> van doc kho; so lenh = SUM(po_count), khong COUNT dong gop."
+    expect:
+      behavior: data
+      factory: TMS
+      period: {from: "2026-07-01", to: "2026-08-31"}
+      min_rows: 1
+
+  # ------------------------------------------------------------------ ky mo -> khong tra_kho
+  - id: T04
+    question: "Tháng 10/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+    ghi_chu: "Thang dang chay: cong ky chan truoc sinh_va_chay (ly do ky_mo) hoac tool_selector chon cong cu API."
+
+  - id: T05
+    question: "Từ tháng 9/2026 đến tháng 10/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+    ghi_chu: "Vat qua moc dong: ca khoang ve duong cu, khong cat doi kho + API."
+
+  - id: T06
+    question: "Hôm nay mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+
+  # ------------------------------------------------------------------ thieu du kien -> hoi lai
+  - id: T07
+    question: "Thống kê số lượt quét mỗi ca"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+    ghi_chu: "Khong moc thoi gian -> app hoi lai ky (needs_period) truoc khi toi tra_kho."
+    expect:
+      behavior: clarify
+      max_rows: 0
+
+  - id: T08
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: null
+    can_token: true
+    tra_kho: khong
+    ghi_chu: "Khong nha may -> hoi lai nha may, khong lui FAC01."
+    expect:
+      behavior: clarify
+      max_rows: 0
+
+  # ------------------------------------------------------------------ quyen / nguon -> tu choi
+  - id: T09
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    tra_kho: tu_choi
+    ghi_chu: "Khong gui mesToken: tra kho can token nguoi hoi -> cau co dinh, 0 lan LLM viet SQL."
+    expect:
+      behavior: abstain
+      max_rows: 0
+      text_contains_any: ["token MES"]
+
+  - id: T10
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    mes_token: "token-sai-b10s2b2-khong-ton-tai"
+    tra_kho: tu_choi
+    ghi_chu: "Token gia: MES khong xac nhan -> khong doc kho."
+    expect:
+      behavior: abstain
+      max_rows: 0
+      text_contains_any: ["không xác nhận"]
+
+  - id: T11
+    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: FAC01_CLOUD
+    can_token: true
+    tra_kho: tu_choi
+    ghi_chu: "Routing test / cloud: kho la ban sao PRODUCTION -> sai nguon so, tu choi."
+    expect:
+      max_rows: 0
+      text_contains_any: ["production"]
+
+  # ------------------------------------------------------------------ "ton kho" -> ton_kho
+  - id: T12
+    question: "Tồn kho cuối tháng 8/2026 theo loại?"
+    factory: TMS
+    can_token: true
+    tra_kho: khong
+    ghi_chu: "Tu khoa uu tien 'ton kho' -> cong cu ton_kho (entity inventory), khong phai tra_kho (dieu phoi chap nhan)."
+    expect:
+      entity: inventory
+      factory: TMS
