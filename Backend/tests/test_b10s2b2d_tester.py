@@ -130,6 +130,14 @@ finally:
     run_eval.REPORT_DIR = old_dir
     shutil.rmtree(tmp, ignore_errors=True)
 
+# --- (1b) vong 2: duong ve cu (app.py:1911 _tra_loi_bang_cu) lay decision.entity = last_entity cua phien ---
+# Luot truoc la tra kho thanh cong -> last_entity = warehouse_query; luot nay ve duong cu, 0 dong, nguon *_ve_duong_cu/rewriter.
+for _s in ("tra_kho_ve_duong_cu", "hoi_sau_ve_duong_cu", "rewriter"):
+    check("co: duong ve cu nguon %s, entity kho ke thua, 0 dong -> KHONG dat" % _s,
+          run_eval.Checker({"id": "X"}, mk(WH, _s, rows=0, text="Kỳ này chưa đóng sổ")).tra_kho("co") != [])
+check("co: entity kho, nguon llm, 0 dong -> KHONG dat",
+      run_eval.Checker({"id": "X"}, mk(WH, "llm", rows=0)).tra_kho("co") != [])
+
 # --- (2) moc thoi gian yaml -------------------------------------------------
 cases = {c["id"]: c for c in run_eval.load_cases(os.path.join(BACKEND, "tests", "eval", "cases_trakho.yaml"))}
 today = (time_expressions.find("hôm nay") or {}).get("from")
