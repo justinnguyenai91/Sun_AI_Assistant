@@ -2134,8 +2134,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 and (rewrite_meta or {}).get("kind") != "question_about_result":
             try:
                 from app.planner.domain_registry import chu_de_chi_kho as _cdk2
+                from app.planner.domain_registry import get_registry as _greg_cdk
 
-                _la_cdk = _cdk2(user_input)
+                # Cau co thuc the khac ("loi quet tem thang 9" -> defect, "OEE va luot quet") -> thuc the thang: thuc
+                # the co cong cu API, luot quet chi co trong kho. Cung luat voi _needs_period_question (chi xet chu
+                # de kho khi canonical_entity la None) -> khong can danh sach tu "loi/hong/that bai" rieng.
+                _la_cdk = _greg_cdk().canonical_entity(user_input, fallback=None) is None and _cdk2(user_input)
             except Exception:
                 _la_cdk = False
             _ky_cdk = None

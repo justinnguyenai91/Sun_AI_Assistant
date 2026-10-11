@@ -157,12 +157,80 @@ def analyze():
     check("cau dai: khong cau co dinh (%s)" % nguon(body), nguon(body) != "chu_de_chi_kho" and code == 200)
 
 
+def _ngoai_nhanh_kho(body):
+    """Khong vao nhanh luot quet / kho: khong cau co dinh, khong tra_kho, khong SQL kho, khong so kho, khong ghi chu
+    kho. KHONG doi nguon cu the (router hay khac) — gia bo chon = CHAT nen duong sau do tuy planner."""
+    s = json.dumps(body, ensure_ascii=False)
+    return (nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu") and not G.Gia.sinh_calls
+            and G.SO_KHO not in s and "chưa đóng sổ" not in s and "kho bản sao" not in s)
+
+
+def vong4():
+    """Vong 4 (PM): co thuc the khac (loi, san luong, OEE) -> thuc the thang, khong vao nhanh luot quet.
+    Cau tu d4cd965 (tester v2) + 2386d0a (tester v3), bo dieu kien "!= router"."""
+    CHAT = G.CHAT
+    # tester v2: cau KHONG hoi so luot quet -> khong hoi ky vo ly, khong nhanh luot quet
+    # ("quét tem lỗi" khong ky: ontology nhan defect -> hoi ky la dung luat thuc the thang; xem nhom loi ben duoi)
+    for cau in ("hướng dẫn quét tem", "tôi quét tem xong rồi", "quét tem hỏng", "lượt quét là gì"):
+        for flag in (None, "1"):
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("v4 bat nham %r co=%s: khong hoi ky (%s)" % (cau, flag, nguon(body)),
+                  code == 200 and not body.get("needs_period") and _ngoai_nhanh_kho(body))
+            sach("v4 %r" % cau)
+    # chu_de_chi_kho nem -> khong 500, khong hoi ky cau chao
+    _goc = dr.chu_de_chi_kho
+    dr.chu_de_chi_kho = lambda t: (_ for _ in ()).throw(RuntimeError("x"))
+    try:
+        code, body = ask("xin chào", flag=None, sel=CHAT)
+        check("v4 cdk nem loi: cau chao khong 500 (%s)" % code, code == 200 and not body.get("needs_period"))
+    finally:
+        dr.chu_de_chi_kho = _goc
+    # tester v3: cau hoi LOI that ma ontology nhan ra thuc the (defect) -> khong bi nhanh luot quet nuot, moi thu tu
+    # (co dau). Khong dau / "that bai" / "failed": ontology khong nhan thuc the -> gioi han da ghi, khong them tu.
+    loi = ("lỗi quét tem tháng 9 bao nhiêu", "quét tem lỗi bao nhiêu lần tháng 9", "lỗi quét tem bao nhiêu lần tháng 9",
+           "quét tem bị lỗi bao nhiêu lần tháng 9", "tỷ lệ lỗi quét tem tháng 9", "lỗi khi quét tem tháng 9",
+           "Lỗi quét tem tháng 9", "lỗi quét tem bao nhiêu")
+    # cau co ca luot quet lan thuc the khac (san luong, OEE), co / khong ky
+    tron = ("số lượt quét và sản lượng tháng 9", "OEE và lượt quét tháng 9", "sản lượng và số lần quét tem hôm qua",
+            "OEE và lượt quét", "lượt quét và sản lượng", "production and scan count today", "quét tem lỗi")
+    for cau in loi + tron:
+        for flag in (None, "1"):
+            check("v4 thuc the %r: canonical_entity khac None" % cau,
+                  dr.get_registry().canonical_entity(cau, fallback=None) is not None)
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("v4 thuc the thang %r co=%s: khong nhanh luot quet/kho (%s)" % (cau, flag, nguon(body)),
+                  code == 200 and _ngoai_nhanh_kho(body))
+            # thuc the thang -> duong API (MES gia chan, nem loi) la dung; chi cam Groq that
+            check("v4 %r co=%s: 0 Groq (%d)" % (cau, flag, G.Gia.groq_calls), G.Gia.groq_calls == 0)
+            # bo chon None (Groq hong) cung vay
+            code, body = ask(cau, flag=flag, sel=None)
+            check("v4 thuc the thang %r co=%s sel=None (%s)" % (cau, flag, nguon(body)),
+                  code == 200 and _ngoai_nhanh_kho(body))
+    # en / khong dau + thuc the khac: khong 500
+    for cau in ("san luong va luot quet hom nay",):
+        code, body = ask(cau, flag=None, sel=CHAT)
+        check("v4 %r: khong 500 (%s)" % (cau, code), code == 200)
+        sach("v4 %r" % cau)
+    # khong thuc the khac: luot quet van vao nhanh (co tat cau co dinh; khong ky -> hoi ky)
+    for cau in ("số lượt quét tháng 9 theo line", "luot quet theo model thang 9", "how many scans last month",
+                "số lần quét tem theo máy tháng 9"):
+        code, body = ask(cau, flag=None, sel=CHAT)
+        check("v4 khong thuc the %r co tat: cau co dinh (%s)" % (cau, nguon(body)), nguon(body) == "chu_de_chi_kho")
+        sach("v4 %r" % cau)
+    # ("luot quet moi ca" khong ky -> cong tro chuyen chan truoc bo chon, nhu prod; gioi han PM da ghi)
+    for cau in ("số lượt quét theo line",):
+        for flag in (None, "1"):
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("v4 khong ky %r co=%s: hoi ky (%s)" % (cau, flag, nguon(body)), body.get("needs_period") is True)
+
+
 def main():
     don_vi()
     needs_period()
     G.install()
     try:
         analyze()
+        vong4()
     finally:
         G.restore()
         G.co(None)
