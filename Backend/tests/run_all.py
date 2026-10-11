@@ -75,6 +75,8 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
+    ("B64-0: trung tâm thời gian — mọi cụm mốc/chia/hỏi lại, bất biến find(), grep regex thời gian không tăng",
+     ["tests/test_thoi_gian_chung.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",

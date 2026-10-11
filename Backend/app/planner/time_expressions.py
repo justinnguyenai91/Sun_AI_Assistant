@@ -15,19 +15,20 @@ from __future__ import annotations
 import calendar
 import logging
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
 
+from app.dw import gio_vn  # B64-0: "hom nay" chi tu mot cho (ngay VN, +07)
+
 logger = logging.getLogger(__name__)
 
 _CONFIG = Path(__file__).resolve().parents[1] / "config" / "time_expressions.yaml"
-_TZ = timezone(timedelta(hours=7))
 _LANGS = ("vi", "en", "ko")
 
-_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}}
+_CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {}}
 
 _MONTH_NAMES = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4,
@@ -49,7 +50,9 @@ _HOI_LAI = object()
 
 
 def today_vn() -> date:
-    return datetime.now(_TZ).date()
+    # Goi qua thuoc tinh module (khong "from gio_vn import hom_nay"): test gia gio_vn.hom_nay
+    # / bay_gio thi moi noi doc thoi gian cung thay, khong ai giu ban chep mui gio rieng.
+    return gio_vn.hom_nay()
 
 
 # ------------------------------------------------------------------ nap cau hinh
@@ -93,8 +96,46 @@ def _load() -> Dict[str, Any]:
         except re.error as ex:
             logger.error("[ThoiGian] regex sai o range_guard %s: %s", k, ex)
     _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints,
-                  guard=guard)
+                  guard=guard, groups=_load_groups(doc.get("group_units") or {}))
     return _CACHE
+
+
+def _alt(ps) -> str:
+    return "|".join("(?:%s)" % p for p in ps if p)
+
+
+def _load_groups(g: dict) -> dict:
+    """Bien muc group_units cua YAML thanh regex. Loi regex -> bo chia nhom (khong lam hong find)."""
+    leaders = [p for lang in _LANGS for p in ((g.get("leaders") or {}).get(lang) or [])]
+    suffixes = [p for lang in _LANGS for p in ((g.get("suffixes") or {}).get(lang) or [])]
+    pre, suf = [], []
+    for u in g.get("units") or []:
+        k = str(u.get("key") or "")
+        if not re.fullmatch(r"[a-z]+", k):
+            continue
+        vi_en = [p for lang in ("vi", "en") for p in (u.get(lang) or [])]
+        if vi_en:
+            pre.append("(?P<u_%s>%s)" % (k, _alt(vi_en)))
+        if u.get("ko"):
+            suf.append("(?P<k_%s>%s)" % (k, _alt(u.get("ko"))))
+    parts = []
+    if leaders and pre:
+        # \s+ giua tu dan va don vi: tuyen tinh, khong long nhom lap -> khong ReDoS
+        parts.append(r"\b(?:%s)\s+(?:%s)\b" % (_alt(leaders), "|".join(pre)))
+    if suffixes and suf:
+        parts.append(r"(?:%s)\s*(?:%s)" % ("|".join(suf), _alt(suffixes)))
+    moc = [p for lang in _LANGS for p in ((g.get("moc_after_unit") or {}).get(lang) or [])]
+    try:
+        return {
+            "re": re.compile("|".join(parts), re.IGNORECASE) if parts else None,
+            "not_unit": re.compile(_alt(g.get("not_units") or []), re.IGNORECASE) if g.get("not_units") else None,
+            "noi": re.compile(r"(?:%s)\b\s*" % _alt(g.get("connectors")), re.IGNORECASE)
+            if g.get("connectors") else None,
+            "moc": re.compile(_alt(moc), re.IGNORECASE) if moc else None,
+        }
+    except re.error as ex:
+        logger.error("[ThoiGian] regex sai o group_units: %s", ex)
+        return {}
 
 
 # ------------------------------------------------------------------ tien ich ngay
@@ -384,3 +425,158 @@ def is_open(period: Optional[Dict[str, Any]], today: Optional[date] = None) -> b
     if not period or not period.get("to"):
         return False
     return str(period["to"]) >= (today or today_vn()).isoformat()
+
+
+# ------------------------------------------------------------------ moi cum trong cau (B64-0)
+# find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py, semantic_resolver,
+# tool_selector) vi the tu viet regex "theo tuan", "tuan nay"... moi noi mot kieu, lech nhau
+# (B10s2b2f: "theo tuan ngoai" bi coi la xin chia). hieu_thoi_gian tra MOI cum, co vi tri va
+# loai, de cac lop do (B64-1..8) doc mot cho thay vi tu doan.
+_RONG_0 = frozenset(chr(c) for c in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD))
+_CHI_TIET = {"day": "ngay", "week": "tuan", "month": "thang", "quarter": "quy", "year": "nam"}
+
+
+def _do_chi_tiet(a: date, b: date) -> str:
+    """Khoang ngay tron mot don vi lich nao (de lop goi biet 'mot thang' hay 'khoang tuy y')."""
+    if a == b:
+        return "ngay"
+    if a.weekday() == 0 and b == a + timedelta(days=6):
+        return "tuan"
+    if a.day == 1 and (a.year, a.month) == (b.year, b.month) and b == _month_range(a.year, a.month)[1]:
+        return "thang"
+    if a.day == 1 and a.month in (1, 4, 7, 10) and b == _quarter_range(a.year, (a.month - 1) // 3 + 1)[1]:
+        return "quy"
+    if a == date(a.year, 1, 1) and b == date(a.year, 12, 31):
+        return "nam"
+    return "khoang"
+
+
+def _danh_dau(phu: bytearray, a: int, b: int) -> None:
+    # Mat na vi tri da co cum: kiem chong bang lat cat O(do dai cum), khong O(so cum) —
+    # cau dai toi 20.000 ky tu toan "hom nay" se thanh bac hai neu so tung cap span.
+    phu[a:b] = bytes([1]) * (b - a)
+
+
+def _phan_tu(t: str, s: int, e: int, lead: int, **kw) -> Dict[str, Any]:
+    # span tinh tren cau GOC (truoc strip) va bo khoang trang hai dau: cau[span] == text
+    g = t[s:e]
+    s2 = s + len(g) - len(g.lstrip())
+    e2 = e - (len(g) - len(g.rstrip()))
+    d = {"span": (s2 + lead, e2 + lead), "text": t[s2:e2], "from": None, "to": None,
+         "key": None, "loai": None, "do_chi_tiet": None}
+    d.update(kw)
+    return d
+
+
+def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """MOI cum thoi gian trong cau, xep theo vi tri.
+
+    Moi phan tu: {span, text, from, to, key, loai, do_chi_tiet}
+      loai = "moc"       : mot ky co ngay (from/to ISO), do_chi_tiet ngay|tuan|thang|quy|nam|khoang
+             "hoi_lai"   : co noi thoi gian ma khong doc chac (T9-T7, "theo tuan ngoai") -> from/to None
+             "chia_nhom" : xin chia theo don vi ("theo tuan"), key = day..year, do_chi_tiet = don vi
+    Bat bien voi find(): find() khac None -> trong ket qua co moc cung from/to/key/text.
+    """
+    raw = str(cau or "")
+    t = raw.strip()
+    if not t:
+        return []
+    lead = len(raw) - len(raw.lstrip())
+    today = today or today_vn()
+    cfg = _load()
+    guard = cfg.get("guard") or {}
+    out: List[Dict[str, Any]] = []
+    phu = bytearray(len(t))
+    bat_dau: Dict[int, tuple] = {}          # vi tri dau cum -> (key, loai)
+    # Uu tien theo thu tu YAML (giong find), tham lam: cum da nhan thi muc sau khong chong len.
+    for e in cfg["entries"]:
+        for lang, pat in e["patterns"]:
+            for m in pat.finditer(t):
+                s, en = m.span()
+                if en <= s or any(phu[s:en]):
+                    continue
+                if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
+                    r = _HOI_LAI
+                else:
+                    r = _compute(e["rule"], e["params"], m.groupdict(), today)
+                if not r:
+                    continue                  # ngay khong ton tai (31/02): khong chiem cho, giong find
+                if r is _HOI_LAI:
+                    x = _phan_tu(t, s, en, lead, key=e["key"], loai="hoi_lai")
+                else:
+                    x = _phan_tu(t, s, en, lead, key=e["key"], loai="moc", **{
+                        "from": r[0].isoformat(), "to": r[1].isoformat(), "do_chi_tiet": _do_chi_tiet(r[0], r[1])})
+                out.append(x)
+                _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
+                bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
+    out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
+    out.sort(key=lambda x: x["span"])
+    return out
+
+
+def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, tuple]) -> List[Dict[str, Any]]:
+    """'<tu dan> <don vi>' -> chia_nhom, hoac hoi_lai khi ngay sau don vi la tu chi moc.
+
+    Khong chac la chia thi KHONG coi la chia: sai chieu "chia theo tuan" lang le doi bang so lieu,
+    con hoi lai chi ton mot luot.
+    """
+    if not gr.get("re"):
+        return []
+    out: List[Dict[str, Any]] = []
+    for m in gr["re"].finditer(t):
+        ten = next((n for n, v in m.groupdict().items() if v is not None and n[:2] in ("u_", "k_")), None)
+        if not ten:
+            continue
+        k = ten[2:]
+        s, end = m.span()
+        if any(phu[s:end]):
+            continue                          # don vi nam trong moc ("tuan nay", "nam ngoai")
+        if gr.get("not_unit") and gr["not_unit"].match(t, m.start(ten)):
+            continue                          # "theo quy trinh", "theo tuan tu"
+        p = end
+        # bo qua ca ky tu rong 0 (ZWSP... dan tu Zalo/Excel): khong thi "tuan<ZWSP> ngoai" lot
+        # qua kiem tu chi moc va thanh chia nham
+        while p < len(t) and (t[p].isspace() or t[p] in _RONG_0):
+            p += 1
+        noi = gr["noi"].match(t, p) if gr.get("noi") else None
+        q = noi.end() if noi else p
+        # cum moc / hoi lai bat dau ngay sau don vi (hoac sau chu noi)
+        sau = next((bat_dau[i] for i in range(end, q + 1) if i in bat_dau), None)
+        tu_moc = None if sau else (gr["moc"].match(t, q) if gr.get("moc") else None)
+        hoi = False
+        e_span = end
+        if noi and (sau or tu_moc):
+            hoi, e_span = True, q             # "by week of Sep 2026": mot tuan cu the hay chia? khong chac
+        elif sau:
+            # "theo tuan hien tai": moc 'now' la mot thoi diem, khong phai ky de chia -> la "tuan nay"
+            # noi kieu khac, khong chac. Moc la ky ("thang truoc", "3 thang gan nhat") -> chia trong ky.
+            hoi = sau[0] == "now" or sau[1] == "hoi_lai"
+        elif tu_moc:
+            hoi, e_span = True, tu_moc.end()  # "tuan ngoai", "tuan thu 2", "tuan 3 nam 2026"
+        if hoi:
+            # khong lan sang moc dung sau ("tuan 3 nam 2026": dung truoc "nam 2026")
+            ke = next((i for i in range(end, e_span) if phu[i]), e_span)
+            x = _phan_tu(t, s, max(end, ke), lead, key=k, loai="hoi_lai")
+        else:
+            x = _phan_tu(t, s, end, lead, key=k, loai="chia_nhom", do_chi_tiet=_CHI_TIET.get(k, k))
+        out.append(x)
+        _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
+    return out
+
+
+def co_thoi_gian(cau: str, today: Optional[date] = None) -> bool:
+    """Cau co neu ky / moc thoi gian (moc hoac hoi_lai). Chi xin chia ("theo tuan") khong tinh."""
+    return any(x["loai"] in ("moc", "hoi_lai") for x in hieu_thoi_gian(cau, today))
+
+
+def bo_cum_thoi_gian(cau: str, today: Optional[date] = None) -> str:
+    """Cau da bo cac cum moc / hoi_lai (giu cum chia nhom), gop khoang trang."""
+    raw = str(cau or "")
+    parts, i = [], 0
+    for x in hieu_thoi_gian(raw, today):
+        if x["loai"] in ("moc", "hoi_lai"):
+            a, b = x["span"]
+            parts.append(raw[i:a])
+            i = b
+    parts.append(raw[i:])
+    return " ".join("".join(parts).split())
