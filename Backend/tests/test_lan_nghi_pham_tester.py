@@ -45,7 +45,8 @@ def loi(fn, *a, **kw):
 
 # ----------------------------------------------------------------------------- kho gia ngau nhien
 LOAI = {"po": range(1, 7), "work_station": range(11, 15), "process": range(21, 23), "symptom": range(31, 33),
-        "material": range(41, 47), "partner": range(51, 53), "nhan_vt": range(61, 65)}
+        "material": range(41, 47), "partner": range(51, 53), "nhan_vt": range(61, 65),
+        "equipment": range(71, 75)}  # B10b-3a2: may (la, chi toi tu tram qua 'chua' xuoi)
 
 
 class Kho:
@@ -95,16 +96,19 @@ class Kho:
                     continue
                 key = (nt, ni, rel, ch, ot, oi)
                 g[key] = g.get(key, 0) + nr
+        # Canh may (ln.MAY_NGOAI_HUB) dem hang rieng, khong cat theo hang (H25 c) — nhu SQL
         theo = {}
         for key, nn in g.items():
-            theo.setdefault(key[:2], []).append((key, nn))
+            la_may = bool(ln.MAY_NGOAI_HUB) and (key[2], key[4]) == ln.MAY_NGOAI_HUB
+            theo.setdefault(key[:2] + (la_may,), []).append((key, nn))
         out = []
-        for src in sorted(theo):
+        for src in theo:
             rs = sorted(theo[src], key=lambda x: (-x[1], x[0][2], x[0][3], x[0][4], x[0][5]))
             for rn, (key, nn) in enumerate(rs, 1):
-                if rn <= k:
+                if rn <= k or src[2]:
                     out.append((key[0], str(key[1]), key[2], key[3], key[4], str(key[5]), str(nn), str(rn),
                                 self.nodes.get((f, key[4], key[5])) or ""))
+        out.sort(key=lambda r: (r[0], int(r[1]), int(r[7]), r[2], r[3], r[4], int(r[5])))
         return out
 
 
@@ -113,6 +117,7 @@ def tham_chieu(kho, f, dau, buoc, nhanh):
     tham = {("po", i) for i in dau}
     bien = set(tham)
     kq, hubs = [], []
+    quet = set()  # tram co PO di toi qua po_quet_tram / po_co_loi (canh khong hub) -> moi duoc ra may
     for _ in range(buoc):
         cand = {}
         for (bang, s, rel, d, ch) in ln.DI_TIEP:
@@ -122,12 +127,23 @@ def tham_chieu(kho, f, dau, buoc, nhanh):
                 src, dst = ((s, si), (d, di)) if ch == "xuoi" else ((d, di), (s, si))
                 if src in bien and dst not in tham:
                     cand.setdefault(src, set()).add((rel, ch, dst))
-        moi, hub = set(), set()
+        moi, hub, quet_moi = set(), set(), set()
         for src, cs in cand.items():
+            # H25 c: tram -> may khong dem hub, tram hub van ra may (neu tram da duoc PO quet)
+            may = {c for c in cs if c[0] == "chua" and c[2][0] == "equipment"}
+            if src in quet:
+                moi |= {dst for _r, _c, dst in may}
+            cs = cs - may
             if len(cs) > nhanh:
                 hub.add(src)
-            else:
-                moi |= {c[2] for c in cs}
+                continue
+            for rel, _ch, dst in cs:
+                if rel == "chua" and src not in quet:
+                    continue
+                moi.add(dst)
+                if src[0] == "po" and rel in ("po_quet_tram", "po_co_loi"):
+                    quet_moi.add(dst)
+        quet |= quet_moi
         moi -= tham
         kq.append(moi)
         hubs.append(hub)
@@ -165,6 +181,20 @@ def phan_ngau_nhien():
         for sql, params in kho.calls:
             if params[0] != f:
                 sai += 1
+        # may chi toi tu tram da quet (nut cua buoc truoc) qua canh 'chua' co that cua nha may nay
+        truoc = {("po", i) for i in dau}
+        for s in o["buoc"]:
+            for x in s["nut"]:
+                if x["loai"] == "equipment" and not (
+                        x["tu"] in truoc and x["tu"][0] == "work_station" and (x["rel"], x["chieu"]) == ("chua", "xuoi")
+                        and (ln.DM, f, "work_station", x["tu"][1], "chua", "equipment", x["id"]) in
+                        {e[:7] for e in kho.edges}):
+                    sai += 1
+                    print("   may sai nguon it=%d %s" % (it, x))
+            truoc |= {(x["loai"], x["id"]) for x in s["nut"]}
+        if any(x["tu"][0] == "equipment" for s in o["buoc"] for x in s["nut"]):
+            sai += 1
+            print("   may lam nguon it=%d" % it)
         # do chac moi nut thuoc bang DO_CHAC, khong None
         if any(x["do_chac"] not in ("thang", "qua_po", "theo_vat_tu", "dinh_muc") for s in o["buoc"] for x in s["nut"]):
             sai += 1
@@ -323,6 +353,11 @@ def phan_sql():
     check("(5) moi nut nguon cua DI_TIEP nam trong LOAI_BIEN (neu khong khong bao gio duoc mo)",
           all(s in ln.LOAI_BIEN for _b, s, _r, _d, ch in ln.DI_TIEP if ch == "xuoi")
           and all(d in ln.LOAI_BIEN for _b, _s, _r, d, ch in ln.DI_TIEP if ch == "nguoc"))
+    check("(5) may khong bao gio lam nguon (khong trong LOAI_BIEN, khong la nguon xuoi / dich nguoc cua luat nao)",
+          "equipment" not in ln.LOAI_BIEN
+          and not any((s if ch == "xuoi" else d) == "equipment" for _b, s, _r, d, ch in ln.DI_TIEP))
+    check("(5) 'chua' chi dung mot luat: tram -> may xuoi (H23 b)",
+          [x for x in ln.DI_TIEP if x[2] == bc.KG_TREE_REL] == [(ln.DM, "work_station", "chua", "equipment", "xuoi")])
     rels = {r for _b, _s, r, _d, _c in ln.DI_TIEP}
     check("(5) moi rel co do chac ('thang'/'qua_po'/'theo_vat_tu'/'dinh_muc')",
           all(ln.DO_CHAC.get(r) in ("thang", "qua_po", "theo_vat_tu", "dinh_muc") for r in rels))
@@ -332,8 +367,65 @@ def phan_sql():
           all((s, r, d) in set(bc.KG_RELS) | set(bc.KG_TT_RELS) for _b, s, r, d, _c in ln.DI_TIEP))
 
 
+def phan_may_tay():
+    """B10b-3a2 tester: ca viet tay tren Kho gia (khong ngau nhien): may keo tram khac, tram khong quet, hub, tran, DJVN."""
+    def kho_tay(canh, f=F):
+        k = Kho(random.Random(0))
+        k.edges = [("dm", f) + c for c in canh]
+        for key in list(k.nodes):
+            k.nodes[key] = "%s-%s-%d" % (key[0][:1], key[1], key[2])
+        return k
+
+    def tat(o):
+        return {(x["loai"], x["id"]) for s_ in o["buoc"] for x in s_["nut"]}
+
+    # (a) may dung chung giua 2 tram: tram 11 quet, tram 12 khong -> may 71 vao, tram 12 KHONG vao (may khong keo tram)
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1),
+                 ("work_station", 12, "chua", "equipment", 71, 1)])
+    t = tat(ln.lan(F, k.run, po_ids=[1], buoc=4))
+    check("(6) may dung chung: 71 vao, tram 12 khong vao (chieu nguoc khong ton tai)",
+          t == {("work_station", 11), ("equipment", 71)})
+    # (b) tram 12 toi qua hien tuong -> may cua tram 12 khong ra, bi_cat tram_khong_quet
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "loi_hien_tuong", "symptom", 31, 1),
+                 ("work_station", 12, "loi_hien_tuong", "symptom", 31, 1), ("work_station", 12, "chua", "equipment", 72, 1)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=4)
+    check("(6) tram chi toi qua hien tuong: khong may 72, co tram 12, bi_cat tram_khong_quet",
+          ("equipment", 72) not in tat(o) and ("work_station", 12) in tat(o)
+          and any(x["ly_do"] == "tram_khong_quet" and 12 in x["ids"] for x in o["bi_cat"]))
+    # (c) po_co_loi cung la quet; process co loi khong cho may
+    k = kho_tay([("po", 1, "po_co_loi", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 73, 1),
+                 ("po", 1, "po_co_loi", "process", 21, 1), ("process", 21, "chua", "equipment", 74, 1)])
+    t = tat(ln.lan(F, k.run, po_ids=[1], buoc=3))
+    check("(6) po_co_loi tram -> may 73; process -> may 74 khong ra", ("equipment", 73) in t and ("equipment", 74) not in t)
+    # (d) tram hub (6 PO > nhanh 3) khong cho PO khac lot, van ra 2 may; tram hub khong may -> 0
+    canh = [("po", 1, "po_quet_tram", "work_station", 11, 1), ("po", 1, "po_quet_tram", "work_station", 12, 1)]
+    k = kho_tay(canh + [("po", p, "po_quet_tram", "work_station", w, 1) for p in (2, 3, 4, 5, 6) for w in (11, 12)]
+                + [("work_station", 11, "chua", "equipment", 71, 1), ("work_station", 11, "chua", "equipment", 72, 1)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=3, nhanh=3)
+    check("(6) hub: chi 2 may cua tram 11, khong PO 2..6, tram 12 hub khong may -> khong ra gi %s" % tat(o),
+          tat(o) == {("work_station", 11), ("work_station", 12), ("equipment", 71), ("equipment", 72)})
+    # (e) tran: 5 may, tran 3 (PO + tram + 1 may) -> cat, bi_cat tran bo 4
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1)] + [("work_station", 11, "chua", "equipment", m, 1)
+                                                                    for m in range(71, 76)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=2, tran=3)
+    check("(6) tran 3 cat may: so_nut 3, bi_cat tran bo 4", o["so_nut"] == 3
+          and [x["bo"] for x in o["bi_cat"] if x["ly_do"] == "tran"] == [4])
+    # (f) may khong co ma (kho lech): van la nut la, ghi khong_co_nut, khong loi
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1)])
+    k.nodes[(F, "equipment", 71)] = None
+    o = ln.lan(F, k.run, po_ids=[1], buoc=3)
+    check("(6) may mat ma: van ra, bi_cat khong_co_nut", ("equipment", 71) in tat(o)
+          and any(x["ly_do"] == "khong_co_nut" and x["loai"] == "equipment" for x in o["bi_cat"]))
+    # (g) canh chua o nha may kia (DJVN1) khong lot vao FAC01 du trung id
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1)], J)
+    check("(6) canh chi o DJVN1: lan FAC01 khong ra gi, lan DJVN1 ra may 71",
+          tat(ln.lan(F, k.run, po_ids=[1], buoc=3)) == set()
+          and ("equipment", 71) in tat(ln.lan(J, k.run, po_ids=[1], buoc=3)))
+
+
 phan_ngau_nhien()
 phan_tran()
+phan_may_tay()
 phan_dau_vao_xau()
 phan_sql()
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
