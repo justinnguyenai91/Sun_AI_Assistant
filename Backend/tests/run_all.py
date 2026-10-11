@@ -693,6 +693,10 @@ UNIT = [
      "nhà máy khác / trước go-live, nhãn VT không lô, độ phủ M1/M4; đột biến bỏ lọc / bỏ nhà máy / đảo chiều / "
      "n_rows + 1 / đổi kiểu / tính lại bỏ lọc PO; kg_node/kg_edge cũ không đổi",
      ["tests/test_build_core_kg_tt.py"], "docker"),
+    # ~3 phut: co TMS (2 trieu nhan), fact_* khong thong ke nhu trong build; dot bien bo ANALYZE bi huy o 60 s (B63)
+    ("B63 — kg_tt nhanh ở cỡ TMS khi fact_* chưa có thống kê: ANALYZE trước kg_tt_node / kg_tt_edge, EXPLAIN không nối "
+     "chỉ theo nhà máy, < 60 s, số y hệt bản cũ (bảng rỗng, hai nhà máy id trùng); đột biến bỏ ANALYZE → HONG",
+     ["tests/test_build_core_kg_tt_nhanh.py"], "docker"),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-2a — truy vết xuôi/ngược (thuần): đầu vào xấu trước SQL, nhãn không có / chỉ ở nhà máy kia / không PO, "
      "id trùng hai nhà máy, trần + bị cắt, lô ở nhiều PO, độ chắc thang/qua_po/theo vật tư; SQL lọc nhà máy, LIMIT $n",
