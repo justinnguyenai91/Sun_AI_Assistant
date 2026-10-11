@@ -367,8 +367,65 @@ def phan_sql():
           all((s, r, d) in set(bc.KG_RELS) | set(bc.KG_TT_RELS) for _b, s, r, d, _c in ln.DI_TIEP))
 
 
+def phan_may_tay():
+    """B10b-3a2 tester: ca viet tay tren Kho gia (khong ngau nhien): may keo tram khac, tram khong quet, hub, tran, DJVN."""
+    def kho_tay(canh, f=F):
+        k = Kho(random.Random(0))
+        k.edges = [("dm", f) + c for c in canh]
+        for key in list(k.nodes):
+            k.nodes[key] = "%s-%s-%d" % (key[0][:1], key[1], key[2])
+        return k
+
+    def tat(o):
+        return {(x["loai"], x["id"]) for s_ in o["buoc"] for x in s_["nut"]}
+
+    # (a) may dung chung giua 2 tram: tram 11 quet, tram 12 khong -> may 71 vao, tram 12 KHONG vao (may khong keo tram)
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1),
+                 ("work_station", 12, "chua", "equipment", 71, 1)])
+    t = tat(ln.lan(F, k.run, po_ids=[1], buoc=4))
+    check("(6) may dung chung: 71 vao, tram 12 khong vao (chieu nguoc khong ton tai)",
+          t == {("work_station", 11), ("equipment", 71)})
+    # (b) tram 12 toi qua hien tuong -> may cua tram 12 khong ra, bi_cat tram_khong_quet
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "loi_hien_tuong", "symptom", 31, 1),
+                 ("work_station", 12, "loi_hien_tuong", "symptom", 31, 1), ("work_station", 12, "chua", "equipment", 72, 1)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=4)
+    check("(6) tram chi toi qua hien tuong: khong may 72, co tram 12, bi_cat tram_khong_quet",
+          ("equipment", 72) not in tat(o) and ("work_station", 12) in tat(o)
+          and any(x["ly_do"] == "tram_khong_quet" and 12 in x["ids"] for x in o["bi_cat"]))
+    # (c) po_co_loi cung la quet; process co loi khong cho may
+    k = kho_tay([("po", 1, "po_co_loi", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 73, 1),
+                 ("po", 1, "po_co_loi", "process", 21, 1), ("process", 21, "chua", "equipment", 74, 1)])
+    t = tat(ln.lan(F, k.run, po_ids=[1], buoc=3))
+    check("(6) po_co_loi tram -> may 73; process -> may 74 khong ra", ("equipment", 73) in t and ("equipment", 74) not in t)
+    # (d) tram hub (6 PO > nhanh 3) khong cho PO khac lot, van ra 2 may; tram hub khong may -> 0
+    canh = [("po", 1, "po_quet_tram", "work_station", 11, 1), ("po", 1, "po_quet_tram", "work_station", 12, 1)]
+    k = kho_tay(canh + [("po", p, "po_quet_tram", "work_station", w, 1) for p in (2, 3, 4, 5, 6) for w in (11, 12)]
+                + [("work_station", 11, "chua", "equipment", 71, 1), ("work_station", 11, "chua", "equipment", 72, 1)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=3, nhanh=3)
+    check("(6) hub: chi 2 may cua tram 11, khong PO 2..6, tram 12 hub khong may -> khong ra gi %s" % tat(o),
+          tat(o) == {("work_station", 11), ("work_station", 12), ("equipment", 71), ("equipment", 72)})
+    # (e) tran: 5 may, tran 3 (PO + tram + 1 may) -> cat, bi_cat tran bo 4
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1)] + [("work_station", 11, "chua", "equipment", m, 1)
+                                                                    for m in range(71, 76)])
+    o = ln.lan(F, k.run, po_ids=[1], buoc=2, tran=3)
+    check("(6) tran 3 cat may: so_nut 3, bi_cat tran bo 4", o["so_nut"] == 3
+          and [x["bo"] for x in o["bi_cat"] if x["ly_do"] == "tran"] == [4])
+    # (f) may khong co ma (kho lech): van la nut la, ghi khong_co_nut, khong loi
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1)])
+    k.nodes[(F, "equipment", 71)] = None
+    o = ln.lan(F, k.run, po_ids=[1], buoc=3)
+    check("(6) may mat ma: van ra, bi_cat khong_co_nut", ("equipment", 71) in tat(o)
+          and any(x["ly_do"] == "khong_co_nut" and x["loai"] == "equipment" for x in o["bi_cat"]))
+    # (g) canh chua o nha may kia (DJVN1) khong lot vao FAC01 du trung id
+    k = kho_tay([("po", 1, "po_quet_tram", "work_station", 11, 1), ("work_station", 11, "chua", "equipment", 71, 1)], J)
+    check("(6) canh chi o DJVN1: lan FAC01 khong ra gi, lan DJVN1 ra may 71",
+          tat(ln.lan(F, k.run, po_ids=[1], buoc=3)) == set()
+          and ("equipment", 71) in tat(ln.lan(J, k.run, po_ids=[1], buoc=3)))
+
+
 phan_ngau_nhien()
 phan_tran()
+phan_may_tay()
 phan_dau_vao_xau()
 phan_sql()
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n))
