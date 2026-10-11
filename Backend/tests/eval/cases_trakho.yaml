@@ -12,12 +12,20 @@
 #     -> tu choi cau co dinh, 0 lan LLM viet SQL.
 #   - "ton kho" bi priority_entity keo ve cong cu ton_kho (tool_selector.py:263) — dieu phoi chap nhan (so tat
 #     dinh cua ton_kho), nen T12 ky vong ton_kho chu khong phai tra_kho.
+#   - B10s2b2d: B10s2b2c thay bo chon cong cu (LLM) KHONG BAO GIO chon tra_kho cho "mỗi ca quét bao nhiêu lượt" —
+#     san_luong (group_by shift / month) nuot cau. Cau chi so chi kho co (nhan serial, nhat ky thao tac, doi tac)
+#     cung khong toi duoc: LLM tra tool rong (11/10, select() that) — va tra_kho_llm.BANG_CAM / luoc do tra_kho
+#     khong co ba bang do nen co toi cung khong ra so. Vi vay T01–T03, T09–T11 noi RO "Tra trong kho dữ liệu:" (da
+#     kiem select() that 11/10: ca ba cau -> tra_kho). Cau that khong tien to van ra san_luong: ghi
+#     docs/de-xuat-xu-ly-sau.md, khong sua tools.yaml o day (doi mo ta lech ca 17 cong cu).
 #
-# Truong rieng lop T (Checker run_eval chua doc, B10s2b2 cham bang log container `[tra_kho]` / `[TraKho]` va
-# intent.source cua phan hoi; khong dat duoi `expect` vi Checker bao "kiem tra khong ro"):
-#   tra_kho: co        -> phai goi sinh_va_chay dung 1 nha may (log "[tra_kho] FAC01 (TMS): n dong"), co bang
-#            khong     -> 0 lan sinh_va_chay; intent.source != "tra_kho" (duong cu / cong cu khac / tra_kho_ve_duong_cu)
-#            tu_choi   -> intent.source == "tra_kho", 0 lan sinh_va_chay
+# Truong rieng lop T — run_eval.score_resp cham (B10s2b2d) tu intent.source + decision.entity cua phan hoi; khong
+# dat duoi `expect` (khong phai ham Checker chung). Log container `[tra_kho]` / `[TraKho]` van la bang chung phu:
+#   tra_kho: co        -> decision.entity == warehouse_query, intent.source != tra_kho (khong phai cau tu choi)
+#                         (+ log "[tra_kho] FAC01 (TMS): n dong", co bang — chi doc duoc qua log)
+#            khong     -> decision.entity != warehouse_query; intent.source != "tra_kho" (duong cu / cong cu khac /
+#                         tra_kho_ve_duong_cu)
+#            tu_choi   -> intent.source == "tra_kho", 0 dong (0 lan sinh_va_chay chi doc duoc qua log)
 #   can_token: true    -> tiem token MES that cua nguoi hoi luc chay (token deploy-check), KHONG ghi token vao file
 #   nha_may_kho: ma goc kho phai doc (FAC01 cho TMS, DJVN1 cho DJVN) — so trong bang chi cua nha may nay
 #   ky_mo_api (B10s2b2b, co TRA_KHO_CHAT bat): ky mo / vat moc -> chon lai cong cu MOT lan voi tra_kho an
@@ -25,6 +33,8 @@
 #                        từ MES") HOAC duong cu (intent.source tra_kho_ve_duong_cu) + ghi chu "chưa đóng sổ";
 #                        CA HAI: 0 so kho (0 log "[tra_kho] ... n dong"), khong ghep kho + API
 #     so_api          -> phai co bang so MES API (truc tiep hoac qua chon lai), 0 so kho
+#   (run_eval cham ky_mo_api: so_api = co dong + entity != warehouse_query; so_hoac_ghi_chu = nhu so_api HOAC
+#    intent.source tra_kho_ve_duong_cu + chat_text co "chưa đóng sổ")
 
 meta:
   factory: TMS
@@ -33,7 +43,7 @@ meta:
 cases:
   # ------------------------------------------------------------------ ky dong -> so tu kho
   - id: T01
-    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: TMS
     can_token: true
     tra_kho: co
@@ -46,7 +56,7 @@ cases:
       text_not_contains: ["DJVN1"]
 
   - id: T02
-    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: DJVN
     can_token: true
     tra_kho: co
@@ -60,12 +70,12 @@ cases:
       text_not_contains: ["FAC01"]
 
   - id: T03
-    question: "Từ tháng 7/2026 đến tháng 8/2026, mỗi tháng có bao nhiêu lệnh sản xuất ở trạng thái hoàn thành?"
+    question: "Tra trong kho dữ liệu: từ tháng 7/2026 đến tháng 8/2026, mỗi tháng quét bao nhiêu lượt?"
     factory: TMS
     can_token: true
     tra_kho: co
     nha_may_kho: FAC01
-    ghi_chu: "Nhieu thang deu dong -> van doc kho; so lenh = SUM(po_count), khong COUNT dong gop."
+    ghi_chu: "Nhieu thang deu dong -> van doc kho; so luot = SUM(rows), khong COUNT dong gop. B10s2b2d: cau cu (so lenh hoan thanh, co tien to) -> select() tra rong, nen doi sang luot quet."
     expect:
       behavior: data
       factory: TMS
@@ -119,7 +129,7 @@ cases:
 
   # ------------------------------------------------------------------ quyen / nguon -> tu choi
   - id: T09
-    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: TMS
     tra_kho: tu_choi
     ghi_chu: "Khong gui mesToken: tra kho can token nguoi hoi -> cau co dinh, 0 lan LLM viet SQL."
@@ -129,7 +139,7 @@ cases:
       text_contains_any: ["token MES"]
 
   - id: T10
-    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: TMS
     mes_token: "token-sai-b10s2b2-khong-ton-tai"
     tra_kho: tu_choi
@@ -140,11 +150,11 @@ cases:
       text_contains_any: ["không xác nhận"]
 
   - id: T11
-    question: "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
+    question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: FAC01_CLOUD
     can_token: true
     tra_kho: tu_choi
-    ghi_chu: "Routing test / cloud: kho la ban sao PRODUCTION -> sai nguon so, tu choi."
+    ghi_chu: "Routing test / cloud: kho la ban sao PRODUCTION -> sai nguon so, tu choi. B10s2b2d: chu 'production' trong danh sach lua chon cua cau hoi lai nha may KHONG con du — tu_choi doi intent.source tra_kho."
     expect:
       max_rows: 0
       text_contains_any: ["production"]

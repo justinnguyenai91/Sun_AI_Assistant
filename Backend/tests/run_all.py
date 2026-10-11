@@ -374,6 +374,14 @@ UNIT = [
     ("tra_kho kỳ mở → API (B10s2b2b) — sun-tester: ContextVar song song/huỷ/ngoại lệ, khoá cache không đổi khi không ẩn, "
      "log không lộ token, ghi chú không rò sang request sau, ranh giới 31/12–01/01, tên tool biến thể, cờ nhiều dạng",
      ["tests/test_tra_kho_ky_mo_api_tester.py"], ""),
+    # <1 s, Python thuan: B10s2b2d — bo cham eval lop T cham duong tra_kho (intent.source + decision.entity)
+    ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "
+     "T11 không còn đạt nhờ chữ 'production', _raw giữ intent, câu T01–T03/T09–T11 không bị priority_entity kéo",
+     ["tests/test_b10s2b2d_cham_T.py"], ""),
+    # <1 s, Python thuan: B10s2b2d sun-tester — pha bo cham lop T bang phan hoi gia + moc thoi gian yaml
+    ("Bộ chấm lớp T (B10s2b2d) — sun-tester: intent thiếu/null/nguồn khác không đạt nhầm, tu_choi kèm dòng, "
+     "chữ tra_kho chỉ trong text, ky_mo_api lẫn dòng kho, --rescore _raw cũ không intent, mốc kỳ T01–T14",
+     ["tests/test_b10s2b2d_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
