@@ -82,6 +82,8 @@ UNIT = [
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
      ["tests/test_b64_5_tuan_ky.py"], ""),
+    ("B64-5 tester: tuần ISO vắt năm/W53 tính tay, kỳ hiện tại/ngoái 5 ngày biên, quý/khoảng tháng, tần suất vs chia, hỏi lại, resolver không nuốt số tuần thành cửa sổ tương đối",
+     ["tests/test_b64_5_tester.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",

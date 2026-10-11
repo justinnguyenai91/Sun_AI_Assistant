@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""B64-5 tester — ca doc lap, mong doi TINH TAY tu lich (khong chep dau ra ham).
+Khong goi Groq / MES. Chay: python tests/test_b64_5_tester.py (tu thu muc Backend).
+
+Lich: 2020 (01/01 thu 4) co 53 tuan; 2025 (thu 4) 52 tuan; 2026 (thu 5) 53 tuan; 2027 (thu 6) 52 tuan.
+  2020-W53 = 28/12/2020-03/01/2021 ; 2026-W01 = 29/12/2025-04/01/2026 ;
+  2027-W01 = 04/01/2027 -> 2027-W52 = 27/12/2027-02/01/2028 ; 2027-W53 khong ton tai.
+"""
+import io
+import os
+import sys
+from datetime import date
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.planner import time_expressions as te  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond, got=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+def ft(q, d):
+    r = te.find(q, d)
+    return (r["from"], r["to"]) if r else None
+
+
+def loai(q, d):
+    return [x["loai"] for x in te.hieu_thoi_gian(q, d)]
+
+
+D = date(2026, 10, 12)
+# 1. tuan ISO vat nam
+for q, want in (
+    ("lỗi tuần 53 năm 2020", ("2020-12-28", "2021-01-03")),
+    ("2020-W53", ("2020-12-28", "2021-01-03")),
+    ("lỗi tuần 1 năm 2026", ("2025-12-29", "2026-01-04")),
+    ("2026-W01", ("2025-12-29", "2026-01-04")),
+    ("2026-W53", ("2026-12-28", "2027-01-03")),
+    ("lỗi tuần 52 năm 2027", ("2027-12-27", "2028-01-02")),
+    ("2027-W52", ("2027-12-27", "2028-01-02")),
+    ("lỗi tuần 1 đến tuần 6 năm 2026", ("2025-12-29", "2026-02-08")),
+    ("tuần 52 năm 2025", ("2025-12-22", "2025-12-28")),
+):
+    check("ISO %s" % q, ft(q, D) == want, ft(q, D))
+for q in ("lỗi tuần 53 năm 2027", "2027-W53", "tuần 53 năm 2025", "tuần 53 năm 2021", "2025-W53"):
+    check("W53 khong ton tai -> hoi lai %s" % q, ft(q, D) is None and "hoi_lai" in loai(q, D),
+          (ft(q, D), loai(q, D)))
+
+# 2. ky hien tai / ngoai / vua roi voi nhieu 'today'
+CAC_NGAY = {
+    date(2026, 10, 11): {"tuần này": ("2026-10-05", "2026-10-11"), "tuần ngoái": ("2026-09-28", "2026-10-04"),
+                          "tháng hiện tại": ("2026-10-01", "2026-10-31"), "tháng vừa rồi": ("2026-09-01", "2026-09-30"),
+                          "quý hiện tại": ("2026-10-01", "2026-12-31"), "quý vừa rồi": ("2026-07-01", "2026-09-30"),
+                          "năm ngoái": ("2025-01-01", "2025-12-31")},
+    date(2026, 10, 12): {"tuần hiện tại": ("2026-10-12", "2026-10-18"), "tuần vừa rồi": ("2026-10-05", "2026-10-11"),
+                          "tuần vừa qua": ("2026-10-05", "2026-10-11"), "current week": ("2026-10-12", "2026-10-18")},
+    date(2026, 12, 31): {"tuần hiện tại": ("2026-12-28", "2027-01-03"), "tháng hiện tại": ("2026-12-01", "2026-12-31"),
+                          "quý ngoái": ("2026-07-01", "2026-09-30"), "năm hiện tại": ("2026-01-01", "2026-12-31"),
+                          "tuần ngoái": ("2026-12-21", "2026-12-27")},
+    date(2027, 1, 1): {"tuần hiện tại": ("2026-12-28", "2027-01-03"), "tuần ngoái": ("2026-12-21", "2026-12-27"),
+                        "tháng ngoái": ("2026-12-01", "2026-12-31"), "quý ngoái": ("2026-10-01", "2026-12-31"),
+                        "năm vừa rồi": ("2026-01-01", "2026-12-31"), "năm hiện tại": ("2027-01-01", "2027-12-31")},
+    date(2028, 2, 29): {"tháng hiện tại": ("2028-02-01", "2028-02-29"), "tháng ngoái": ("2028-01-01", "2028-01-31"),
+                         "tuần hiện tại": ("2028-02-28", "2028-03-05"), "tuần ngoái": ("2028-02-21", "2028-02-27"),
+                         "quý ngoái": ("2027-10-01", "2027-12-31"), "năm ngoái": ("2027-01-01", "2027-12-31"),
+                         "current month": ("2028-02-01", "2028-02-29")},
+}
+for d, tab in CAC_NGAY.items():
+    for ky, want in tab.items():
+        q = "lỗi " + ky
+        check("ky %s @%s" % (ky, d), ft(q, d) == want, ft(q, d))
+        check("ky %s @%s la moc, khong chia" % (ky, d), loai(q, d) == ["moc"], loai(q, d))
+
+# 3. quy / khoang thang
+for q, want in (("lỗi 2025-Q1", ("2025-01-01", "2025-03-31")), ("lỗi 2025-q4", ("2025-10-01", "2025-12-31")),
+                ("lỗi từ 2026-01 đến 2026-03", ("2026-01-01", "2026-03-31")),
+                ("defects from 2026-01 to 2026-03", ("2026-01-01", "2026-03-31")),
+                ("from 10/2025 to 01/2026", ("2025-10-01", "2026-01-31")),
+                ("từ 2028-01 đến 2028-02", ("2028-01-01", "2028-02-29"))):
+    check("khoang %s" % q, ft(q, D) == want, ft(q, D))
+for q in ("lỗi 2025-Q5", "lỗi 2025-Q0"):
+    check("quy sai %s khong ra Q hop le" % q, ft(q, D) != ("2025-01-01", "2025-03-31"), ft(q, D))
+# danh sach thang ISO khong duoc gop thanh khoang
+check("liet ke 2020-01, 2026-05 khong gop khoang", ft("lỗi 2020-01, 2026-05", D) != ("2020-01-01", "2026-05-31"),
+      ft("lỗi 2020-01, 2026-05", D))
+
+# 4. tan suat khong chia, chia that van chia
+for q in ("mỗi ngày làm 2 ca", "mỗi tuần một lần bảo trì", "each day shift", "mỗi ngày chạy 3 ca", "per week twice",
+          "mỗi tuần hai lần kiểm tra"):
+    check("tan suat khong chia %r" % q, "chia_nhom" not in loai(q, D), loai(q, D))
+for q in ("sản lượng mỗi ngày tháng 9", "mỗi tháng quét bao nhiêu lượt", "lỗi theo tuần", "defects per day last month",
+          "sản lượng mỗi tuần trong tháng 9"):
+    check("chia that %r" % q, "chia_nhom" in loai(q, D), loai(q, D))
+
+# 5. hoi lai
+for q in ("lỗi tuần 3", "lỗi tuần 3 tháng 9", "lỗi tuần gần nhất", "lỗi trước ngày 5/9", "lỗi sau ngày 5/9",
+          "lỗi trước ngày 01/01", "lỗi sau ngày 31/12", "lỗi tuần 1 và tuần 6 năm 2026"):
+    check("hoi_lai %r" % q, ft(q, D) is None and "hoi_lai" in loai(q, D), (ft(q, D), loai(q, D)))
+
+# 6. dau vao rac khong vo
+for q in ("", "   ", "tuần", "tuần 99999999999999999999 năm 2026", "W53", "2026-W", "tuần -3 năm 2026", "tuần 0"):
+    try:
+        te.hieu_thoi_gian(q, D)
+        te.find(q, D)
+        check("khong vo %r" % q, True)
+    except Exception as e:  # noqa: BLE001
+        check("khong vo %r" % q, False, repr(e))
+
+# 7. semantic_resolver.resolve sau khi xoa phan trung: cau trung tam bao hoi_lai thi KHONG duoc
+#    de nhanh "X nam / X thang" (fallback) nuot con so cua cum tuan thanh cua so tuong doi "53 nam gan nhat".
+from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+
+
+def tr(q):
+    sp = SemanticResolver().resolve({"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}})
+    return (sp.get("params") or {}).get("time_range")
+
+
+for q in ("lỗi tuần 53 năm 2027", "lỗi tuần 54 năm 2026", "lỗi tuần 3 tháng 9", "lỗi tuần 1 và tuần 6 năm 2026",
+          "lỗi tuần 53 năm 2025"):
+    t = tr(q)
+    check("resolver hoi_lai khong thanh cua so tuong doi %r" % q, not (t and t.get("unit")), t)
+for q, want in (("lỗi tuần 3 năm 2026", {"from": "2026-01-12", "to": "2026-01-18"}),
+                ("lỗi 2025-Q1", {"from": "2025-01-01", "to": "2025-03-31"}),
+                ("lỗi tuần 1 đến tuần 6 năm 2026", {"from": "2025-12-29", "to": "2026-02-08"})):
+    check("resolver %r" % q, tr(q) == want, tr(q))
+for q in ("lỗi trước ngày 5/9", "lỗi sau ngày 5/9"):
+    t = tr(q)
+    check("resolver truoc/sau ngay khong bia khoang %r" % q, not t or not t.get("from"), t)
+
+print("test_b64_5_tester: %d ca, %d hong" % (total, fails))
+sys.exit(1 if fails else 0)
