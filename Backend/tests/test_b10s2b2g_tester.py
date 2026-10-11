@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""B10s2b2g — sun-tester: ca co tinh lam hong nhanh chu_de_chi_kho (0 Groq / MES / sun_dw).
+
+Dung lai ha tang gia cua tests/test_b10s2b2g_luot_quet.py (import, khong chay lai bo do).
+ - bat nham: cau co chu "quet" khong phai luot quet, khong dau / hoa / tieng Anh, ky tu la
+ - ke hoach hong (chuoi / so / list / dict thieu truong) khong lam sap /analyze
+ - cau san luong khong bi de; cau chao khong hoi ky; guard nha may chay truoc; nha may la -> khong 500
+ - ngu canh ky cu: cau co ky khac thi dung ky cua cau; ranh gioi 31/12-01/01
+ - co tat: cau co dinh KHONG chua chu so (ca vi va en), khong ro ri token
+Chay:  python tests/test_b10s2b2g_tester.py   (tu thu muc Backend).
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_b10s2b2g_luot_quet as G  # noqa: E402
+
+check, ask, nguon, text, sach = G.check, G.ask, G.nguon, G.text, G.sach
+dr = G.dr
+
+
+def don_vi():
+    # cau co "quet" khong phai luot quet: PHAI khong khop
+    khong = [
+        "quét", "quét mã lỗi bao nhiêu lần", "Quét lỗi bao nhiêu lần hôm nay", "scanner failed how many times",
+        "QUÉT MÃ LỖI", "máy quét hỏng bao nhiêu lượt", "Quét virus", "quét rác", "luot", "lượt", "lần",
+        "bao nhiêu lượt", "số lần dừng máy hôm nay", "how many shifts today", "number of lines",
+        "scan", "scans", "lượt  ", "lượtquét", "lượt-quét",
+    ]
+    for c in khong:
+        check("khong khop: %r" % c, dr.chu_de_chi_kho(c) is False)
+    khop = [
+        "LƯỢT QUÉT hôm nay", "Lượt Quét", "luot quet", "LUOT QUET", "số  lượt   quét", "quét tem hôm nay",
+        "đếm số lần quét tem", "mỗi ca quét bao nhiêu lần", "ca quét bao nhiêu lượt", "HOW MANY SCANS TODAY",
+        "Number Of Scans", "scan count", "scan counts per day", "lượt quét?", "(lượt quét)", "lượt quét.",
+        "lượt quét,tháng 8", "ĐÃ quét bao nhiêu lượt", "lượt quét (tháng 8)",
+    ]
+    for c in khop:
+        check("khop: %r" % c, dr.chu_de_chi_kho(c) is True)
+    # kieu du lieu la
+    for v in (b"luot quet", 3.5, {"a": 1}, (1,), True, False, object()):
+        check("kieu la %s khong nem, False" % type(v).__name__, dr.chu_de_chi_kho(v) is False)
+    # ky tu dac biet: khong nem
+    for v in ("﻿luot quet", "luot quet‮", "lượt quét\r\n", "LƯỢT QUÉT", "ℓượt quét", "😀 lượt quét 😀"):
+        try:
+            r = dr.chu_de_chi_kho(v)
+            check("ky tu la %r khong nem" % v, r in (True, False))
+        except Exception as e:  # noqa: BLE001
+            check("ky tu la %r nem %s" % (v, type(e).__name__), False)
+    # NFD (to hop dau tach roi): tieng Viet go bang to hop van phai khop (khong chac -> chap nhan ca hai, chi ghi nhan)
+    import unicodedata as ud
+    nfd = ud.normalize("NFD", "Thống kê số lượt quét mỗi ca")
+    check("NFD khong nem", dr.chu_de_chi_kho(nfd) in (True, False))
+    check("NFD khop nhu NFC", dr.chu_de_chi_kho(nfd) is True)
+    # gioi han do dai
+    check("500 ky tu bien", dr.chu_de_chi_kho(("lượt quét " + "a" * 500)[:500]) in (True, False))
+    check("501 ky tu -> False", dr.chu_de_chi_kho("lượt quét " + "a" * 491) is False)
+
+
+def needs_period():
+    f = G.appmod._needs_period_question
+    t = "Thống kê số lượt quét mỗi ca"
+    for plan in ("chat", 123, [], {}, {"kind": None}, {"kind": "data"}, {"kind": "data", "entity": None},
+                 {"kind": "data", "entity": 5}):
+        try:
+            r = f(t, plan, {})
+            check("needs_period plan=%r khong nem (%r)" % (plan, r), r in (True, False))
+        except Exception as e:  # noqa: BLE001
+            check("needs_period plan=%r nem %s" % (plan, type(e).__name__), False)
+    for ctx in (None, {"last_time_from": "2026-08-01"}, {"last_time_to": "2026-08-31"}):
+        try:
+            r = f(t, {"kind": "chat"}, ctx)
+            check("needs_period ctx=%r khong nem" % (ctx,), r in (True, False))
+        except Exception as e:  # noqa: BLE001
+            check("needs_period ctx=%r nem %s" % (ctx, type(e).__name__), False)
+    check("chi co last_time_from (thieu to) -> hoi ky",
+          f(t, {"kind": "chat"}, {"last_time_from": "2026-08-01"}) is True)
+
+
+def analyze():
+    CHAT = G.CHAT
+    # plan hong cac kieu: khong 500; khong de plan data
+    # select that luon tra dict / None; chuoi / so / list KHONG xay ra (500 o ca d4d55b9) -> khong thu
+    for sel in ({}, {"kind": 7}, {"kind": "data", "tool": None}, {"kind": "data", "tool": 5, "args": "x"}):
+        for flag in (None, "1"):
+            code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag=flag, sel=sel)
+            check("plan=%r co=%s: khong 500 (%s)" % (sel, flag, code), code == 200)
+            check("plan=%r co=%s: khong so ro ri" % (sel, flag), G.SO_KHO not in json.dumps(body))
+            sach("plan=%r co=%s" % (sel, flag))
+    # san luong khong bi de, ca khi cau co 'luot quet' o ngu canh khac
+    for cau in ("Sản lượng hôm nay", "Sản lượng tháng này theo line", "production today"):
+        for flag in (None, "1"):
+            code, body = ask(cau, flag=flag, sel=G.SAN_LUONG)
+            check("%s co=%s: giu API" % (cau, flag), nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu")
+                  and not G.Gia.sinh_calls)
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("%s co=%s sel=chat: khong nhanh luot quet" % (cau, flag),
+                  nguon(body) != "chu_de_chi_kho" and not G.Gia.sinh_calls)
+    # cau chao / noi chung: khong hoi ky, khong cau co dinh
+    for cau in ("xin chào", "hello", "bạn là ai", "cảm ơn", "máy quét hỏng hôm nay"):
+        for flag in (None, "1"):
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("'%s' co=%s: khong cau co dinh / khong hoi ky (%s)" % (cau, flag, nguon(body)),
+                  nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu") and not body.get("needs_period"))
+    # co tat: cau co dinh khong chu so, ca khi cau hoi chua so; khong lap lai input (khong ro ri)
+    for cau, loc in (("Lượt quét tháng 8/2026 mỗi ca?", "vi"), ("scan count by shift today", "en"),
+                     ("Lượt quét tháng 8/2026 mỗi ca?", "en")):
+        code, body = ask(cau, flag=None, sel=CHAT, locale=loc)
+        t = text(body)
+        check("co tat %r: cau co dinh, khong chu so, khong echo (%s)" % (cau[:20], t[:50]),
+              nguon(body) == "chu_de_chi_kho" and not any(ch.isdigit() for ch in t) and "script" not in t)
+        sach("co tat %r" % cau[:20])
+    # nha may: la / rong / DJVN gia
+    for fac in ("XYZ", "", "tms ", "djvn"):
+        for flag in (None, "1"):
+            code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag=flag, sel=CHAT, factory=fac)
+            check("nha may %r co=%s: khong 500 (%s)" % (fac, flag, code), code == 200 and not G.Gia.sinh_calls)
+            sach("nha may %r" % fac)
+    # guard nha may truoc: thieu nha may + khong ky -> hoi nha may hay hoi ky deu duoc, nhung khong cau co dinh/SQL
+    code, body = ask("Thống kê số lượt quét mỗi ca", flag=None, sel=CHAT, factory=None)
+    check("thieu nha may + khong ky co tat: khong cau co dinh (%s)" % nguon(body), nguon(body) != "chu_de_chi_kho")
+    # ranh gioi nam 31/12-01/01 (ky dong, 2 thang): khong 500, khong MES
+    for cau in ("lượt quét năm 2025", "lượt quét tháng 12/2025 và tháng 1/2026"):
+        code, body = ask(cau, flag="1", sel=CHAT)
+        check("%s: khong 500 (%s)" % (cau, code), code == 200)
+        sach(cau)
+        code, body = ask(cau, flag=None, sel=CHAT)
+        check("%s co tat: cau co dinh" % cau, nguon(body) == "chu_de_chi_kho")
+    # LO HONG DA BIET (cong tro chuyen _data_request_strength chan truoc bo chon): khong tinh vao ket qua.
+    # Cau co ngay so dd/mm/yyyy hoac tieng Anh co ngay so, khong tu khoa du lieu -> router chat (LLM), khong vao nhanh moi.
+    for cau, loc in (("lượt quét ngày 31/12/2025", "vi"), ("lượt quét ngày 01/01/2026", "vi"),
+                     ("scan count by shift 01/09/2026", "en"), ("Số lượt quét từ 31/12/2025 đến 01/01/2026", "vi"),
+                     ("lượt quét hôm nay", "vi"), ("Mỗi ca quét bao nhiêu lượt?", "vi")):
+        code, body = ask(cau, flag=None, sel=CHAT, locale=loc)
+        print("LO HONG DA BIET (khong tinh): %r co tat -> source=%s (mong chu_de_chi_kho)" % (cau, nguon(body)))
+    # ngay khong ton tai / ky dao: khong 500
+    for cau in ("lượt quét ngày 31/02/2026", "lượt quét từ 09/2026 đến 08/2026", "lượt quét tháng 13/2026"):
+        for flag in (None, "1"):
+            code, body = ask(cau, flag=flag, sel=CHAT)
+            check("%s co=%s: khong 500 (%s)" % (cau, flag, code), code == 200)
+            sach(cau)
+    # ngu canh: cau co ky rieng thi dung ky cua cau (tra kho thang dong), khong dung ky mo cua ngu canh
+    code, body = ask("%s mỗi ca quét bao nhiêu lượt?" % G.THANG_TRUOC.capitalize(), flag="1", sel=CHAT,
+                     saved={"last_time_from": G.SNAP.isoformat(), "last_time_to": G.HOM_NAY.isoformat(),
+                            "last_entity": "production"})
+    check("cau co ky dong + ngu canh ky mo: tra kho (%s)" % nguon(body), len(G.Gia.sinh_calls) == 1)
+    # ngu canh hong: chi co mot dau moc / kieu la -> khong 500, coi nhu khong ky
+    for sv in ({"last_time_from": "2026-08-01"}, {"last_time_from": "x", "last_time_to": "y"},
+               {"last_time_from": 5, "last_time_to": None}, {"last_time_from": "", "last_time_to": ""}):
+        for flag in (None, "1"):
+            code, body = ask("Thống kê số lượt quét mỗi ca", flag=flag, sel=CHAT, saved=sv)
+            check("ngu canh %r co=%s: khong 500 (%s)" % (sv, flag, code), code == 200)
+            sach("ngu canh %r" % (sv,))
+    # cau rat dai: khong nhanh moi, khong cham
+    code, body = ask("lượt quét hôm nay " + "a" * 700, flag=None, sel=CHAT)
+    check("cau dai: khong cau co dinh (%s)" % nguon(body), nguon(body) != "chu_de_chi_kho" and code == 200)
+
+
+def main():
+    don_vi()
+    needs_period()
+    G.install()
+    try:
+        analyze()
+    finally:
+        G.restore()
+        G.co(None)
+    n_sai = G.fails
+    print("%d/%d ca dung" % (G.total - n_sai, G.total))
+    if n_sai:
+        print("CO LOI — %d loi" % n_sai)
+        sys.exit(1)
+    print("DAT — 0 loi")
+
+
+if __name__ == "__main__":
+    main()

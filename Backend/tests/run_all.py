@@ -378,6 +378,9 @@ UNIT = [
     ("Lượt quét khi bộ chọn trả chat/None/hỏng (B10s2b2g): không kỳ → hỏi kỳ; cờ bật → tra_kho (kỳ mở ghi chú + gợi ý "
      "tách, kỳ đóng tra kho, ngữ cảnh kỳ); cờ tắt → câu cố định không số; 'máy quét hỏng'/'quét mã lỗi' không khớp; "
      "kế hoạch data/about_result giữ nguyên; thiếu nhà máy hỏi trước", ["tests/test_b10s2b2g_luot_quet.py"], ""),
+    ("Lượt quét (B10s2b2g) — sun-tester: không khớp 'quét' khác nghĩa, NFD/kiểu lạ không ném, kế hoạch hỏng, sản lượng/chào "
+     "không bị đè, nhà máy lạ, ngữ cảnh kỳ hỏng, ranh giới 31/12–01/01, cờ tắt câu cố định không số (vi/en)",
+     ["tests/test_b10s2b2g_tester.py"], ""),
     # <1 s, Python thuan: B10s2b2d — bo cham eval lop T cham duong tra_kho (intent.source + decision.entity)
     ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "
      "T11 không còn đạt nhờ chữ 'production', _raw giữ intent, câu T01–T03/T09–T11 không bị priority_entity kéo",
