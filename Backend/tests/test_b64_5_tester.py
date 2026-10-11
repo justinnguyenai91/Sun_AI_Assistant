@@ -138,5 +138,5 @@ for q in ("lỗi trước ngày 5/9", "lỗi sau ngày 5/9"):
     t = tr(q)
     check("resolver truoc/sau ngay khong bia khoang %r" % q, not t or not t.get("from"), t)
 
-print("test_b64_5_tester: %d ca, %d hong" % (total, fails))
+print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)
