@@ -104,16 +104,19 @@ class Kho:
                     continue
                 key = (nt, ni, rel, ch, ot, oi)
                 g[key] = g.get(key, 0) + e[6]
+        # Canh may (ln.MAY_NGOAI_HUB) dem hang rieng va khong bi cat theo hang (H25 c) — nhu PARTITION BY ... la_may
         theo = {}
         for key, n in g.items():
-            theo.setdefault(key[:2], []).append((key, n))
+            la_may = bool(ln.MAY_NGOAI_HUB) and (key[2], key[4]) == ln.MAY_NGOAI_HUB
+            theo.setdefault(key[:2] + (la_may,), []).append((key, n))
         out = []
-        for src in sorted(theo):
+        for src in theo:
             rs = sorted(theo[src], key=lambda x: (-x[1], x[0][2], x[0][3], x[0][4], x[0][5]))
             for rn, (key, n) in enumerate(rs, 1):
-                if rn <= k:
+                if rn <= k or src[2]:
                     out.append((key[0], str(key[1]), key[2], key[3], key[4], str(key[5]), str(n), str(rn),
                                 self.ma(f, key[4], key[5]) or ""))
+        out.sort(key=lambda r: (r[0], int(r[1]), int(r[7]), r[2], r[3], r[4], int(r[5])))
         return out
 
     def _tt(self, f, cum, lan):
@@ -292,12 +295,14 @@ def ca_lan():
         ("line", 61, "po_tren_line"): (2, 3), ("material", 71, "po_lam_model"): (2, 3),
         ("line", 61, "po_co_loi"): (1, 1), ("ca", "1", None): (1, 1), ("ca", "2", None): (1, 2),
         ("factory", F, None): (2, 3)})
-    # Moi nguon <= nhanh canh moi moi buoc
+    # Moi nguon <= nhanh canh moi moi buoc — tru canh tram -> may (H25 c: may khong chiu nhanh, chi chiu tran)
     for nh in (1, 2, 3):
         o = ln.lan(F, k.run, cum=CUM, nhanh=nh)
         dem = {}
         for b in o["buoc"]:
             for x in b["nut"]:
+                if x["loai"] == "equipment":
+                    continue
                 dem[(b["buoc"],) + x["tu"]] = dem.get((b["buoc"],) + x["tu"], 0) + 1
         check("nhanh %d: moi nut <= %d canh moi / buoc" % (nh, nh), max(dem.values(), default=0) <= nh)
     # Ranh N / N+1: PO 1 co 6 canh moi o buoc 1 (11, 12, 31, 32, 51 qua 2 rel ve 11 -> 6 cap (rel, dich))
@@ -448,18 +453,41 @@ def ca_may():
           not any(x["tu"][0] == "equipment" for x in o["buoc"][2]["nut"]))
     o = ln.lan(F, k.run, cum=CUM, nhanh=10)
     check("FAC01 khong bao gio ra may / ma DJVN", "DEQ" not in str(o))
-    # Tram nhieu may: dung nhanh -> mo het; nhanh + 1 -> tram la hub, khong ra may nao cua tram do
-    for so, hub in ((10, False), (11, True)):
+    # Tram nhieu may (trai luat 1 tram = 1 may, H25 c): canh may khong dem hub -> nhanh hay nhanh + 1 may deu ra het,
+    # tram khong thanh hub; chi tran tong cat
+    for so in (10, 11):
         k3 = kho_mau()
         for j in range(so):
             k3.ndm(F, "equipment", 900 + j, "TEQ%d" % (900 + j))
             k3.edm(F, "work_station", 12, bc.KG_TREE_REL, "equipment", 900 + j)
         o = ln.lan(F, k3.run, cum=CUM, nhanh=10, buoc=2)
         m12 = [x["id"] for x in o["buoc"][1]["nut"] if x["tu"] == ("work_station", 12)]
-        check("tram 12 co %d may, nhanh 10 -> %s %s" % (so, "hub, 0 may" if hub else "ra du", m12),
-              (("work_station", 12) in hubs(o)) == hub and len(m12) == (0 if hub else so)
+        check("tram 12 co %d may, nhanh 10 -> khong hub, ra du %s" % (so, m12),
+              ("work_station", 12) not in hubs(o) and sorted(m12) == list(range(900, 900 + so))
               and sorted(x["id"] for x in o["buoc"][1]["nut"] if x["tu"] == ("work_station", 11)
                          and x["loai"] == "equipment") == [81, 82])
+        if so == 11:
+            # 2 nut dau + 6 buoc 1 = 8; tran 12 -> buoc 2 chi con 4 cho -> cat may, ghi bi_cat tran
+            o = ln.lan(F, k3.run, cum=CUM, nhanh=10, buoc=2, tran=12)
+            check("tram 12 co 11 may, tran 12 -> cat, bi_cat tran %s" % nut(o, 2), o["so_nut"] == 12
+                  and len(nut(o, 2)) == 4 and any(x["ly_do"] == "tran" and x["buoc"] == 2 for x in o["bi_cat"]))
+    # Tram hub vi nhieu PO (khac laser): khong lan sang PO khac, khong ra hien tuong, nhung VAN ra may cua no
+    k4 = kho_mau()
+    for j in range(15):
+        k4.edm(F, "po", 2000 + j, "po_quet_tram", "work_station", 11, 1, "1")
+    o = ln.lan(F, k4.run, cum=CUM, nhanh=10, buoc=2)
+    tu11 = sorted((x["loai"], x["id"]) for x in o["buoc"][1]["nut"] if x["tu"] == ("work_station", 11))
+    check("tram 11 hub (16 PO khac > nhanh 10) -> chi ra may 81 / 82, khong PO / hien tuong %s" % tu11,
+          ("work_station", 11) in hubs(o) and tu11 == [("equipment", 81), ("equipment", 82)]
+          and [x["so_canh_moi_toi_thieu"] for x in o["bi_cat"] if x["ly_do"] == "hub"
+               and x["loai"] == "work_station"] == [11])
+    # Tram hub khong co may -> khong ra gi
+    k5 = kho_mau()
+    for j in range(15):
+        k5.edm(F, "po", 2000 + j, "po_quet_tram", "work_station", 12, 1, "1")
+    o = ln.lan(F, k5.run, cum=CUM, nhanh=10, buoc=2)
+    check("tram 12 hub, khong may -> khong ra gi",
+          ("work_station", 12) in hubs(o) and not any(x["tu"] == ("work_station", 12) for x in o["buoc"][1]["nut"]))
     # Tran: may chiem tran nhu nut khac -> cat, ghi bi_cat tran (2 nut dau + 6 buoc 1 + 1)
     o = ln.lan(F, k.run, cum=CUM, nhanh=10, tran=9)
     check("tran 9: buoc 2 chi 1 nut, bi_cat tran %s" % nut(o, 2), o["so_nut"] == 9 and len(nut(o, 2)) == 1
@@ -470,6 +498,7 @@ def ca_may():
 def ca_dot_bien():
     k = kho_mau()
     goc_tach, goc_di, goc_lb, goc_dc = ln._tach, ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC
+    goc_mnh = ln.MAY_NGOAI_HUB
     try:
         ln._tach = lambda rows, nhanh: goc_tach(rows, nhanh + 1)
         o = ln.lan(F, k.run, cum=CUM, nhanh=2)
@@ -505,8 +534,23 @@ def ca_dot_bien():
         o = ln.lan(F, k.run, cum=CUM, nhanh=10)
         check("dot bien bo luat tram -> may -> buoc 2 thieu may 81 / 82 (bat)",
               not any(t == "equipment" for t, _i in nut(o, 2)))
+        # (d) bo ngoai le hub cho may (H25 c) -> tram 11 hub (nhieu PO) mat may 81 / 82; tram 12 nhieu may thanh hub
+        ln.DI_TIEP = goc_di
+        ln.MAY_NGOAI_HUB = None
+        k4 = kho_mau()
+        for j in range(15):
+            k4.edm(F, "po", 2000 + j, "po_quet_tram", "work_station", 11, 1, "1")
+        o = ln.lan(F, k4.run, cum=CUM, nhanh=10, buoc=2)
+        check("dot bien bo ngoai le hub -> tram 11 hub ra 0 may (bat)",
+              ("work_station", 11) in hubs(o) and not any(t == "equipment" for t, _i in nut(o, 2)))
+        k3 = kho_mau()
+        for j in range(11):
+            k3.edm(F, "work_station", 12, bc.KG_TREE_REL, "equipment", 900 + j)
+        o = ln.lan(F, k3.run, cum=CUM, nhanh=10, buoc=2)
+        check("dot bien bo ngoai le hub -> tram 12 (11 may) thanh hub (bat)", ("work_station", 12) in hubs(o))
     finally:
         ln._tach, ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC = goc_tach, goc_di, goc_lb, goc_dc
+        ln.MAY_NGOAI_HUB = goc_mnh
     o = ln.lan(F, k.run, cum=CUM, nhanh=10)
     check("tra lai -> dung lai", hubs(o) == [("material", 31)] and o["so_nut"] == 17)
 

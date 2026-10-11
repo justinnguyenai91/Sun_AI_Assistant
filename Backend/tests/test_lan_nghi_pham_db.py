@@ -231,9 +231,12 @@ def hubs(o):
 
 
 def nhanh_max(o):
+    # Canh tram -> may khong chiu nhanh (H25 c, chi chiu tran) -> khong dem
     dem = {}
     for b in o["buoc"]:
         for x in b["nut"]:
+            if x["loai"] == "equipment":
+                continue
             dem[(b["buoc"],) + x["tu"]] = dem.get((b["buoc"],) + x["tu"], 0) + 1
     return max(dem.values(), default=0)
 
@@ -294,11 +297,15 @@ def ca_chinh():
     check("(a) ranh nhanh 6 mo PO 1 (6 canh) / 5 -> PO 1 hub",
           ("po", B + 1) not in hubs(o6) and len(o6["buoc"][0]["nut"]) == 5 and hubs(o5) == [("po", B + 1)])
     o = ln.lan(F, run, cum=CUM, tran=5)
-    # Tram 11 o buoc 2 tu PO 3: 6 canh moi (hien tuong, PO 1 qua 2 rel, PO 2, may 81, 82) -> nhanh 6 ra may, 5 hub
-    o6, o5 = (ln.lan(F, run, po_ids=[B + 3], nhanh=nh, buoc=2) for nh in (6, 5))
-    check("(a) ranh tram nhieu may: nhanh 6 ra may 81 / 82; nhanh 5 -> tram 11 hub, 0 may %s %s" % (
-        nut(o6, 2), hubs(o5)), [x for x in nut(o6, 2) if x[0] == "equipment"] == [("equipment", 81), ("equipment", 82)]
-          and hubs(o5) == [("work_station", B + 11)] and not any(x[0] == "equipment" for x in nut(o5, 2)))
+    # Tram 11 o buoc 2 tu PO 3: 4 canh moi khong phai may (hien tuong, PO 1 qua 2 rel, PO 2) + may 81, 82 (khong dem,
+    # H25 c) -> nhanh 4 mo het; nhanh 3 -> tram 11 hub, khong PO / hien tuong nhung VAN ra may 81 / 82
+    o4, o3 = (ln.lan(F, run, po_ids=[B + 3], nhanh=nh, buoc=2) for nh in (4, 3))
+    check("(a) ranh tram: nhanh 4 mo het + may; nhanh 3 -> tram 11 hub, chi ra may 81 / 82 %s %s %s" % (
+        nut(o4, 2), nut(o3, 2), hubs(o3)), ("work_station", B + 11) not in hubs(o4)
+          and [x for x in nut(o4, 2) if x[0] == "equipment"] == [("equipment", 81), ("equipment", 82)]
+          and ("symptom", 21) in nut(o4, 2) and hubs(o3) == [("work_station", B + 11)]
+          and sorted((x["loai"], x["id"] - B) for x in o3["buoc"][1]["nut"] if x["tu"] == ("work_station", B + 11))
+          == [("equipment", 81), ("equipment", 82)])
     o = ln.lan(F, run, cum=CUM, tran=5)
     check("(a) tran 5 -> 5 nut, bi_cat tran + het_tran", o["so_nut"] == 5
           and [x["ly_do"] for x in o["bi_cat"]] == ["tran", "het_tran"])
@@ -369,7 +376,7 @@ def dot_bien():
         check("(b) dot bien bo po_factory_code o cum -> PO nha may kia lot vao (bat)",
               [x["id"] for x in o["nut_dau"]["po"]] != [B + 1, B + 2] or o["nut_dau"]["khong_co_po"])
         ln.sql_po_cum_loi = goc_cum
-        thay("sql_buoc", goc_buoc, "PARTITION BY g.nt, g.ni ORDER BY", "PARTITION BY g.nt, g.ni, g.oi ORDER BY")
+        thay("sql_buoc", goc_buoc, "PARTITION BY g.nt, g.ni, ", "PARTITION BY g.nt, g.ni, g.oi, ")
         dong_moi_nguon.dem = {}
         o = ln.lan(F, dong_moi_nguon, cum=CUM)
         check("(b) dot bien bo tran nhanh -> SQL keo het canh hub (bat) %d" % max(dong_moi_nguon.dem.values()),
@@ -405,6 +412,29 @@ def dot_bien():
     check("(b) tra lai ham goc -> dung lai", ok_chuan(ln.lan(F, run, cum=CUM)))
 
 
+def ca_hub_may():
+    """H25 c tren SQL that: tram 13 DJVN (1 may 81) co 16 PO quet (> nhanh 10) -> hub: khong lan sang PO khac, van ra
+    dung 1 may = doc lap. Dot bien bo ngoai le (MAY_NGOAI_HUB = None) -> 0 may (bat). Chay SAU cung (them canh)."""
+    g = "generate_series(%d, %d) k" % (B + 300000, B + 300014)
+    q("INSERT INTO %s.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, last_date, "
+      "time_kind, shift) SELECT 'DJVN1', 'danh_muc', 'po', k, 'po_quet_tram', 'work_station', %d, 1, '2026-09-10', "
+      "'2026-09-10', 'su_kien', '1' FROM %s" % (SCH[J], B + 13, g))
+    o = ln.lan(J, run, po_ids=[B + 1], nhanh=10, buoc=2)
+    check("(c) tram 13 DJVN hub (16 PO) -> buoc 2 chi may 81 (ma DJVN) = doc lap, khong PO khac %s %s" % (
+        nut(o, 2), hubs(o)), hubs(o) == [("work_station", B + 13)]
+          and [(x["loai"], x["id"] - B, x["ma"], x["rel"]) for x in o["buoc"][1]["nut"]]
+          == [("equipment", 81, "DEQ81", "chua")] and doc_lap_may(J, [B + 1]) == [B + 81]
+          and [x["so_canh_moi_toi_thieu"] for x in o["bi_cat"] if x["ly_do"] == "hub"] == [11])
+    goc = ln.MAY_NGOAI_HUB
+    try:
+        ln.MAY_NGOAI_HUB = None
+        o = ln.lan(J, run, po_ids=[B + 1], nhanh=10, buoc=2)
+        check("(c) dot bien bo ngoai le hub cho may -> tram 13 hub ra 0 may (bat) %s" % nut(o, 2),
+              hubs(o) == [("work_station", B + 13)] and nut(o, 2) == [])
+    finally:
+        ln.MAY_NGOAI_HUB = goc
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_b10b3a_")
@@ -425,6 +455,7 @@ def docker_part():
         q("ANALYZE")
         ca_chinh()
         dot_bien()
+        ca_hub_may()
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

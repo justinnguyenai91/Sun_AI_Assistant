@@ -96,16 +96,19 @@ class Kho:
                     continue
                 key = (nt, ni, rel, ch, ot, oi)
                 g[key] = g.get(key, 0) + nr
+        # Canh may (ln.MAY_NGOAI_HUB) dem hang rieng, khong cat theo hang (H25 c) — nhu SQL
         theo = {}
         for key, nn in g.items():
-            theo.setdefault(key[:2], []).append((key, nn))
+            la_may = bool(ln.MAY_NGOAI_HUB) and (key[2], key[4]) == ln.MAY_NGOAI_HUB
+            theo.setdefault(key[:2] + (la_may,), []).append((key, nn))
         out = []
-        for src in sorted(theo):
+        for src in theo:
             rs = sorted(theo[src], key=lambda x: (-x[1], x[0][2], x[0][3], x[0][4], x[0][5]))
             for rn, (key, nn) in enumerate(rs, 1):
-                if rn <= k:
+                if rn <= k or src[2]:
                     out.append((key[0], str(key[1]), key[2], key[3], key[4], str(key[5]), str(nn), str(rn),
                                 self.nodes.get((f, key[4], key[5])) or ""))
+        out.sort(key=lambda r: (r[0], int(r[1]), int(r[7]), r[2], r[3], r[4], int(r[5])))
         return out
 
 
@@ -126,6 +129,11 @@ def tham_chieu(kho, f, dau, buoc, nhanh):
                     cand.setdefault(src, set()).add((rel, ch, dst))
         moi, hub, quet_moi = set(), set(), set()
         for src, cs in cand.items():
+            # H25 c: tram -> may khong dem hub, tram hub van ra may (neu tram da duoc PO quet)
+            may = {c for c in cs if c[0] == "chua" and c[2][0] == "equipment"}
+            if src in quet:
+                moi |= {dst for _r, _c, dst in may}
+            cs = cs - may
             if len(cs) > nhanh:
                 hub.add(src)
                 continue
