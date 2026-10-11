@@ -88,12 +88,13 @@ BANG = [
                                       (M, "2026-09-01", "2026-09-30", "tháng trước", "thang")]),
     ("lỗi theo tháng trong năm 2026", D, [(C, None, None, "theo tháng", "thang"),
                                           (M, "2026-01-01", "2026-12-31", "năm 2026", "nam")]),
-    ("lỗi theo tuần ngoái", D, [(H, None, None, "theo tuần ngoái", None)]),
+    # B64-5 H->M: "tuan ngoai" nay la moc tuan truoc (YAML last_week), don vi nam trong moc -> khong chia
+    ("lỗi theo tuần ngoái", D, [(M, "2026-09-28", "2026-10-04", "tuần ngoái", "tuan")]),
     ("lỗi theo tuần thứ 2", D, [(H, None, None, "theo tuần thứ 2", None)]),
-    ("lỗi theo tuần 3 năm 2026", D, [(H, None, None, "theo tuần 3", None),
-                                     (M, "2026-01-01", "2026-12-31", "năm 2026", "nam")]),
-    ("lỗi theo tuần hiện tại", D, [(H, None, None, "theo tuần", None),
-                                   (M, "2026-10-11", "2026-10-11", "hiện tại", "ngay")]),
+    # B64-5 H->M: tuan ISO 3/2026 = T2 12/01 - CN 18/01 (01/01/2026 la thu 5 -> tuan 1 bat dau 29/12/2025)
+    ("lỗi theo tuần 3 năm 2026", D, [(M, "2026-01-12", "2026-01-18", "tuần 3 năm 2026", "tuan")]),
+    # B64-5 H->M: "tuan hien tai" = tuan nay (T2 05/10 - CN 11/10), khong con la "theo tuan" + moc now
+    ("lỗi theo tuần hiện tại", D, [(M, "2026-10-05", "2026-10-11", "tuần hiện tại", "tuan")]),
     ("lỗi theo quy trình", D, []),
     ("lỗi tuần sau", D, []),                       # chua co trong YAML -> khong doan (B64-5)
     # ---------------------------------------------------------------- tieng Anh
@@ -244,7 +245,8 @@ def case_tien_ich():
         check("(4) co_thoi_gian %s" % q, te.co_thoi_gian(q, D) is want)
     for q, want in (("lỗi theo tuần tháng trước ở TMS", "lỗi theo tuần ở TMS"),
                     ("  hôm nay   TMS  ", "TMS"),
-                    ("lỗi theo tuần ngoái", "lỗi"),
+                    # B64-5: "tuan ngoai" la moc, bo moc giu "theo" (giong "lỗi theo tháng 9" -> "lỗi theo")
+                    ("lỗi theo tuần ngoái", "lỗi theo"),
                     ("so sánh hôm qua với tuần trước line 3", "so sánh với line 3"),
                     ("lỗi theo linh kiện", "lỗi theo linh kiện")):
         check("(4) bo_cum %r" % q, te.bo_cum_thoi_gian(q, D) == want, te.bo_cum_thoi_gian(q, D))
@@ -254,8 +256,12 @@ def case_tien_ich():
         return [(x["loai"], x["key"]) for x in te.hieu_thoi_gian(q, D)]
     check("(4) NBSP giua theo va tuan", loai("lỗi theo\xa0tuần") == [("chia_nhom", "week")], loai("lỗi theo\xa0tuần"))
     check("(4) tab/xuong dong", loai("lỗi\ttheo\ntuần") == [("chia_nhom", "week")], loai("lỗi\ttheo\ntuần"))
+    # B64-5: "tuan<rong 0> ngoai" nay la moc tuan truoc (YAML cho phep ky tu rong 0 giua hai tu);
+    # dieu can giu van la: KHONG thanh chia nhom. Ca hoi lai qua ky tu rong 0 kiem o "tuan<rong 0> thu 2".
     for zw in ("​", "﻿", "⁠"):
         q = "lỗi theo tuần" + zw + " ngoái"
+        check("(4) rong 0 %r: tuan ngoai la moc, khong chia" % zw, loai(q) == [("moc", "last_week")], loai(q))
+        q = "lỗi theo tuần" + zw + " thứ 2"
         check("(4) rong 0 %r truoc tu chi moc -> hoi lai" % zw, loai(q) == [("hoi_lai", "week")], loai(q))
     for q in ("hôm nay\ud800", "\x00hôm nay", "hôm nay\x07"):
         check("(4) Cc / surrogate le khong vo: %r" % q, [x["from"] for x in te.hieu_thoi_gian(q, D)] == ["2026-10-11"])
@@ -290,7 +296,7 @@ CHO_PHEP = {
     "app/adapters/tra_kho_llm.py": 3,
     "app/ai/chi_ra_top.py": 1,
     "app/app.py": 22,
-    "app/planner/semantic_resolver.py": 23,
+    "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,
     "app/services/data_freshness.py": 35,

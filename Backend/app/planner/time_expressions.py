@@ -125,8 +125,13 @@ def _load_groups(g: dict) -> dict:
     if suffixes and suf:
         parts.append(r"(?:%s)\s*(?:%s)" % ("|".join(suf), _alt(suffixes)))
     moc = [p for lang in _LANGS for p in ((g.get("moc_after_unit") or {}).get(lang) or [])]
+    ts = g.get("tan_suat_sau") or {}
+    ts_sau = [p for lang in _LANGS for p in (ts.get(lang) or [])]
     try:
         return {
+            "ts_dan": re.compile(r"(?:%s)\b" % _alt(ts.get("leaders")), re.IGNORECASE)
+            if ts.get("leaders") and ts_sau else None,
+            "ts_sau": re.compile(_alt(ts_sau), re.IGNORECASE) if ts_sau else None,
             "re": re.compile("|".join(parts), re.IGNORECASE) if parts else None,
             "not_unit": re.compile(_alt(g.get("not_units") or []), re.IGNORECASE) if g.get("not_units") else None,
             "noi": re.compile(r"(?:%s)\b\s*" % _alt(g.get("connectors")), re.IGNORECASE)
@@ -172,6 +177,17 @@ def _safe(y: int, m: int, d: int) -> Optional[date]:
         return None
 
 
+def _iso_week(y, w, thu: int) -> Optional[date]:
+    """Ngay thu `thu` (1 = thu 2, 7 = chu nhat) cua tuan ISO w nam y; tuan khong ton tai -> None."""
+    try:
+        y, w = int(y), int(w)
+        if not 1900 <= y <= 2100:
+            return None
+        return date.fromisocalendar(y, w, thu)
+    except (TypeError, ValueError):
+        return None
+
+
 def fixed_range(what: str, today: date) -> Optional[tuple]:
     """Khoang ngay cho cac moc co ten (hom nay, tuan truoc...)."""
     if what == "today":
@@ -209,6 +225,33 @@ def fixed_range(what: str, today: date) -> Optional[tuple]:
 def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
     if rule == "fixed":
         return fixed_range(str(params.get("what")), today)
+
+    if rule == "hoi_lai":
+        # cach noi co thoi gian nhung chua chot nghia ("tuan 3" tran, "truoc ngay X"):
+        # chiem cho de muc sau khong lay mot phan roi doan sai ky
+        return _HOI_LAI
+
+    if rule == "week_iso":
+        a = _iso_week(g.get("year"), g.get("w"), 1)
+        return (a, a + timedelta(days=6)) if a else _HOI_LAI
+
+    if rule == "week_iso_range":
+        y1, y2 = _year4(g.get("y1")), _year4(g.get("y2"))
+        hai_nam = bool(y1 and y2)
+        y1, y2 = y1 or y2, y2 or y1
+        if not y1:
+            return _HOI_LAI                       # "tuan 1 den tuan 6": nam nao?
+        a = _iso_week(y1, g.get("w1"), 1)
+        b = _iso_week(y2, g.get("w2"), 7)
+        if not a or not b:
+            return _HOI_LAI                       # tuan khong ton tai (W54, W53 cua nam 52 tuan)
+        if a > b:
+            # ca hai dau ghi nam: chi la viet nguoc. Mot nam cho ca hai ("tuan 50 den tuan 2
+            # nam 2026"): vat nam hay viet nguoc? khong chac -> hoi lai
+            if not hai_nam:
+                return _HOI_LAI
+            a, b = _iso_week(y2, g.get("w2"), 1), _iso_week(y1, g.get("w1"), 7)
+        return a, b
 
     if rule == "to_date":
         unit = params.get("unit")
@@ -538,7 +581,9 @@ def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, t
         # qua kiem tu chi moc va thanh chia nham
         while p < len(t) and (t[p].isspace() or t[p] in _RONG_0):
             p += 1
-        noi = gr["noi"].match(t, p) if gr.get("noi") else None
+        if gr.get("ts_sau") and gr.get("ts_dan") and gr["ts_dan"].match(t, s) and gr["ts_sau"].match(t, p):
+            continue                          # "moi ngay lam 2 ca": nhip lam viec, khong xin chia
+        noi =gr["noi"].match(t, p) if gr.get("noi") else None
         q = noi.end() if noi else p
         # cum moc / hoi lai bat dau ngay sau don vi (hoac sau chu noi)
         sau = next((bat_dau[i] for i in range(end, q + 1) if i in bat_dau), None)
