@@ -117,6 +117,10 @@ _RATIO_COL = re.compile(r"pct|percent|rate|ratio", re.I)
 _KIND_OF_KEY = {"lineCode": "line", "line": "line", "equipment": "equipment", "equipmentCode": "equipment"}
 # Entity cua cong cu tra_kho trong app/config/tools.yaml (test_b10s2b2d_cham_T kiem hai noi con khop)
 WAREHOUSE_ENTITY = "warehouse_query"
+# Nguon cua luot tra kho THANH CONG: app.py tra intent cua intent_parser (llm_intent_parser: rule_based / llm /
+# fallback). Cac duong khac (tra_kho tu choi, *_ve_duong_cu, rewriter, chart...) co the mang entity kho KE THUA
+# tu last_entity cua phien (_tra_loi_bang_cu) -> dung danh sach cho phep, nguon la thi khong dat.
+_NGUON_TRA_KHO_THAT = frozenset({"rule_based", "llm", "fallback"})
 
 
 def _intent_source(resp) -> "str | None":
@@ -335,6 +339,12 @@ class Checker:
                 errs.append("can intent dict co source de biet duong tra_kho, nhan intent khong doc duoc")
             elif _la_tra_kho_tu_choi(self.intent_src):
                 errs.append("can so tu kho, nhan cau tu choi co dinh cua tra_kho")
+            elif self.intent_src not in _NGUON_TRA_KHO_THAT:
+                errs.append("can nguon cua luot tra kho that (%s), nhan nguon %s (entity kho co the ke thua phien)"
+                            % ("/".join(sorted(_NGUON_TRA_KHO_THAT)), self.source))
+            # 0 dong = khong co so nao tu kho (vd duong ve cu chi co ghi chu "chua dong so")
+            if not self.rows:
+                errs.append("can it nhat 1 dong tu kho, nhan 0 dong")
             return errs
         if want == "khong":
             errs = []

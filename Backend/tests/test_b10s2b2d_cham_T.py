@@ -92,6 +92,11 @@ def case_a():
     check("(a) co: cau tu choi tra_kho -> loi", loi(c, resp(WH, "tra_kho"), "tra_kho", "co") != [])
     check("(a) co: entity gan dung (warehouse_query_x) -> loi",
           loi(c, resp(WH + "_x", "llm", rows=3), "tra_kho", "co") != [])
+    # vong 3: danh sach cho phep nguon parser; nguon la / duong ve cu co bang van khong dat
+    for _s in ("rule_based", "fallback"):
+        check("(a) co: nguon parser %s, co bang -> dat" % _s, loi(c, resp(WH, _s, rows=2), "tra_kho", "co") == [])
+    for _s in ("chart", "hoi_sau_ve_duong_cu", "rewriter", "LLM", " llm", "khac_la"):
+        check("(a) co: nguon %r co bang -> khong dat" % _s, loi(c, resp(WH, _s, rows=2), "tra_kho", "co") != [])
     # tra_kho: tu_choi
     check("(a) tu_choi: dat that (nguon tra_kho, 0 dong)",
           loi(c, resp(None, "tra_kho", text="Tra cứu kho cần token MES"), "tra_kho", "tu_choi") == [])
