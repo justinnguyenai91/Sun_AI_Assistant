@@ -119,6 +119,25 @@ _KIND_OF_KEY = {"lineCode": "line", "line": "line", "equipment": "equipment", "e
 WAREHOUSE_ENTITY = "warehouse_query"
 
 
+def _intent_source(resp) -> "str | None":
+    """intent.source neu chac chan doc duoc, nguoc lai None.
+    None khi intent khong phai dict (null/thieu/list/str, _raw cu truoc B10s2b2d) hoac source khong phai chuoi
+    khac rong -> khong biet duong di thi bo cham lop T phai cho KHONG dat, khong duoc doan la dat."""
+    it = resp.get("intent") if isinstance(resp, dict) else None
+    if not isinstance(it, dict):
+        return None
+    src = it.get("source")
+    if not isinstance(src, str) or not src.strip():
+        return None
+    return src
+
+
+def _la_tra_kho_tu_choi(src) -> bool:
+    # So sanh noi long (hoa thuong/khoang trang) chi dung de LOAI: "TRA_KHO " co the van la cau tu choi,
+    # nen khong duoc tinh la so that; con muon DAT tu_choi thi van doi dung "tra_kho".
+    return isinstance(src, str) and src.strip().lower() == "tra_kho"
+
+
 class Checker:
     """Moi phuong thuc tra ve danh sach loi (rong = dat)."""
 
@@ -131,8 +150,8 @@ class Checker:
         self.blocks = resp.get("blocks") or []
         self.text = resp.get("chat_text") or ""
         # B10s2b2d: intent.source = duong tra loi (tra_kho = cau tu choi co dinh cua tra kho)
-        it = resp.get("intent")
-        self.source = str((it.get("source") if isinstance(it, dict) else "") or "")
+        self.intent_src = _intent_source(resp)
+        self.source = self.intent_src or ""
 
     # --- tham so ---------------------------------------------------------
     def entity(self, want) -> list:
@@ -311,15 +330,18 @@ class Checker:
         if want == "co":
             errs = [] if ent == WAREHOUSE_ENTITY else ["can tra_kho (entity %s), nhan entity %s / nguon %s"
                                                       % (WAREHOUSE_ENTITY, ent or "khong co", self.source or "khong co")]
-            if self.source == "tra_kho":
+            # Nhu tu_choi: intent phai doc duoc (dict + source) moi biet so di tu kho, khong phai cau tu choi.
+            if self.intent_src is None:
+                errs.append("can intent dict co source de biet duong tra_kho, nhan intent khong doc duoc")
+            elif _la_tra_kho_tu_choi(self.intent_src):
                 errs.append("can so tu kho, nhan cau tu choi co dinh cua tra_kho")
             return errs
         if want == "khong":
             errs = []
             if ent == WAREHOUSE_ENTITY:
                 errs.append("khong duoc doc kho, nhan entity %s" % ent)
-            if self.source == "tra_kho":
-                errs.append("khong duoc toi tra_kho, nhan nguon tra_kho")
+            if _la_tra_kho_tu_choi(self.intent_src):
+                errs.append("khong duoc toi tra_kho, nhan nguon %s" % self.source)
             return errs
         if want == "tu_choi":
             errs = [] if self.source == "tra_kho" else ["can cau tu choi cua tra_kho (nguon tra_kho), nhan nguon %s"
@@ -331,12 +353,16 @@ class Checker:
 
     def ky_mo_api(self, want) -> list:
         ent = str(self.decision.get("entity") or "")
-        so_api = bool(self.rows) and bool(ent) and ent != WAREHOUSE_ENTITY and self.source != "tra_kho"
+        # intent khong doc duoc -> khong biet bang den tu dau -> khong tinh la so API
+        so_api = (bool(self.rows) and bool(ent) and ent != WAREHOUSE_ENTITY
+                  and self.intent_src is not None and not _la_tra_kho_tu_choi(self.intent_src))
         if want == "so_api":
             return [] if so_api else ["ky mo: can bang so MES API, nhan %d dong / entity %s / nguon %s"
                                       % (len(self.rows), ent or "khong co", self.source or "khong co")]
         if want == "so_hoac_ghi_chu":
-            ghi_chu = self.source == "tra_kho_ve_duong_cu" and "chưa đóng sổ" in self.text.lower()
+            # Ghi chu chi dat khi KHONG co dong kho lan vao: entity khac kho va 0 dong
+            ghi_chu = (self.intent_src == "tra_kho_ve_duong_cu" and "chưa đóng sổ" in self.text.lower()
+                       and ent != WAREHOUSE_ENTITY and not self.rows)
             if so_api or ghi_chu:
                 return []
             return ["ky mo: can bang so MES API hoac ghi chu 'chưa đóng sổ' (nguon tra_kho_ve_duong_cu), nhan "

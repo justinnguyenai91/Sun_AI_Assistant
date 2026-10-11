@@ -70,7 +70,21 @@ def case_a():
     c = {"id": "X"}
     # tra_kho: co
     check("(a) co: dat that (entity kho, co bang, nguon parser)", loi(c, resp(WH, "llm", rows=3), "tra_kho", "co") == [])
-    check("(a) co: nguon khong co van dat neu entity kho", loi(c, resp(WH, None, rows=3), "tra_kho", "co") == [])
+    # vong 2 (LOI tester 1): khong doc duoc intent.source -> khong dat, du entity kho
+    check("(a) co: nguon khong co -> khong dat du entity kho", loi(c, resp(WH, None, rows=3), "tra_kho", "co") != [])
+    for _it in (None, [], "tra_kho", {}, {"source": ""}, {"source": "  "}, {"source": 3}):
+        _r = resp(WH, "llm", rows=3)
+        _r["intent"] = _it
+        check("(a) co: intent %r -> khong dat" % (_it,), loi(c, _r, "tra_kho", "co") != [])
+        _r2 = resp("production", "llm", rows=3)
+        _r2["intent"] = _it
+        check("(a) so_api: intent %r -> khong dat" % (_it,), loi(c, _r2, "ky_mo_api", "so_api") != [])
+    for _s in ("TRA_KHO", " tra_kho ", "Tra_Kho"):
+        check("(a) co: nguon %r (tu choi viet khac) -> khong dat" % _s, loi(c, resp(WH, _s, rows=3), "tra_kho", "co") != [])
+        check("(a) khong: nguon %r -> loi" % _s, loi(c, resp("production", _s, rows=2), "tra_kho", "khong") != [])
+        check("(a) tu_choi: nguon %r -> khong dat" % _s, loi(c, resp(None, _s), "tra_kho", "tu_choi") != [])
+    check("(a) ghi_chu: entity kho 0 dong -> khong dat",
+          loi(c, resp(WH, "tra_kho_ve_duong_cu", rows=0, text="Kỳ này chưa đóng sổ"), "ky_mo_api", "so_hoac_ghi_chu") != [])
     check("(a) co: san_luong nuot cau -> loi", loi(c, resp("production", "llm", rows=3), "tra_kho", "co") != [])
     check("(a) co: entity rong -> loi", loi(c, resp("", "llm", rows=3), "tra_kho", "co") != [])
     check("(a) co: entity None -> loi", loi(c, resp(None, "llm", rows=3), "tra_kho", "co") != [])
