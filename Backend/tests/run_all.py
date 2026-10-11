@@ -636,6 +636,8 @@ UNIT = [
      "wh, supply — qua planner lẫn gọi thẳng adapter; rỗng/hỏng/không token = chế độ dịch vụ theo thiết kế; hai "
      "request song song không rò token; không token ngay sau có token; đột biến dịch vụ-trước / biến chung bị bắt",
      ["tests/test_b62_token_gia.py"], ""),
+    ("B62 tester: đột biến (dịch vụ-trước / bỏ ContextVar / bỏ header) làm test_b62 đỏ; _attach_real_oee phải mang token người hỏi",
+     ["tests/test_b62_tester.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
