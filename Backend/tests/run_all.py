@@ -382,6 +382,8 @@ UNIT = [
     ("Mô tả công cụ (B10s2b2e): san_luong = sản phẩm, không đếm lượt quét; tra_kho nhận lượt quét kỳ đóng; "
      "cờ TRA_KHO_CHAT tắt/bật nhiều dạng, 17 tên/entity không đổi",
      ["tests/test_b10s2b2e_mo_ta.py"], ""),
+    ("Tester B10s2b2e: _validate kind lạ/hỏng, tra_kho tắt/bật, ngày đảo/ngày không tồn tại, desc ASCII, tên không trùng",
+     ["tests/test_b10s2b2e_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho/DB gia): B10f — duong schema mang mesToken vao kho
     ("Backend đọc kho — đường schema (tool_selector) mang mesToken: TMS đọc kho, FAC01/không token đi API (B10f)",
      ["tests/test_dw_reader_b10f.py"], ""),
