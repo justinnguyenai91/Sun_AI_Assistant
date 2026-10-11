@@ -101,7 +101,8 @@ def seed_do_thi():
     for f, p in ((F, "T"), (J, "D")):
         s = SCH[f]
         nodes = [(t, B + i) for t, ids in (("po", (1, 2, 3)), ("work_station", (11, 12, 13)), ("symptom", (21,)),
-                                            ("material", (31, 32, 33, 34, 35, 71)), ("partner", (41,)), ("line", (61,)))
+                                            ("material", (31, 32, 33, 34, 35, 71)), ("partner", (41,)), ("line", (61,)),
+                                            ("equipment", (81, 82, 83)))
                  for i in ids]
         sql.append("INSERT INTO %s.kg_node (factory, layer, node_type, node_id, code) VALUES %s" % (s, ", ".join(
             "(%s, 'danh_muc', '%s', %d, %s)" % (lr._lit(f), t, i, lr._lit(_ma(p, t, i))) for t, i in nodes)))
@@ -136,8 +137,14 @@ def seed_do_thi():
     for p_ in (1, 2, 3):
         e(F, "po", p_, "po_tren_line", "line", 61)
         e(F, "po", p_, "po_lam_model", "material", 71)
-    # DJVN: CUNG id PO 1 / tram 13 / line 61; PO 9 chi o DJVN
+    # May (B10b-3a2): tram 11 may 81 / 82, tram 12 khong may, tram 13 (PO cum khong quet) may 83; line 61 'may_dung'
+    # ca ba chi cho dot bien "nguon la line"
+    for t_, m_ in ((11, 81), (11, 82), (13, 83)):
+        e(F, "work_station", t_, bc.KG_TREE_REL, "equipment", m_)
+        e(F, "line", 61, "may_dung", "equipment", m_)
+    # DJVN: CUNG id PO 1 / tram 13 / line 61 / may 81 (o tram 13 DJVN); PO 9 chi o DJVN
     e(J, "po", 1, "po_quet_tram", "work_station", 13, 1, "1")
+    e(J, "work_station", 13, bc.KG_TREE_REL, "equipment", 81)
     e(J, "po", 1, "po_tren_line", "line", 61)
     for f, rows in ((F, [x for x in dm if x[0] == F]), (J, [x for x in dm if x[0] == J])):
         sql.append("INSERT INTO %s.kg_edge (factory, layer, src_type, src_id, rel, dst_type, dst_id, n_rows, first_date, "
@@ -201,6 +208,15 @@ def doc_lap_ke(f, pos):
         % (lr._lit(f), ids, lr._lit(f), ids, lr._lit(f), ids))))
 
 
+def doc_lap_may(f, pos):
+    """Buoc 2 phan may, doc lap: may (rel 'chua' go tay) cua tram ma tap PO da quet / ghi loi — JOIN tay hai canh."""
+    return sorted(int(x) for x in q(
+        "SELECT DISTINCT m.dst_id FROM core.kg_edge p JOIN core.kg_edge m ON m.factory = p.factory "
+        "AND m.src_type = 'work_station' AND m.src_id = p.dst_id AND m.rel = 'chua' AND m.dst_type = 'equipment' "
+        "WHERE p.factory = %s AND p.src_type = 'po' AND p.rel IN ('po_quet_tram', 'po_co_loi') "
+        "AND p.dst_type = 'work_station' AND p.src_id IN (%s)" % (lr._lit(f), ", ".join(str(x) for x in pos))))
+
+
 def doc_lap_line(f, pos):
     return int(q("SELECT count(DISTINCT src_id) FROM core.kg_edge WHERE factory = %s AND rel = 'po_tren_line' "
                  "AND dst_id = %d AND src_id IN (%s)" % (lr._lit(f), LINE, ", ".join(str(x) for x in pos)))[0])
@@ -225,9 +241,10 @@ def nhanh_max(o):
 def ok_chuan(o, nhanh=ln.NHANH_MAC_DINH):
     return (nut(o, 1) == [("material", 31), ("material", 32), ("nhan_vt", 51), ("nhan_vt", 52), ("work_station", 11),
                           ("work_station", 12)]
-            and nut(o, 2) == [("material", 35), ("partner", 41), ("po", 3), ("symptom", 21)]
+            and nut(o, 2) == [("equipment", 81), ("equipment", 82), ("material", 35), ("partner", 41), ("po", 3),
+                              ("symptom", 21)]
             and nut(o, 3) == [("material", 33), ("material", 34), ("work_station", 13)]
-            and hubs(o) == [("material", MX)] and o["so_nut"] == 15 and nhanh_max(o) <= nhanh)
+            and hubs(o) == [("material", MX)] and o["so_nut"] == 17 and nhanh_max(o) <= nhanh)
 
 
 # --------------------------------------------------------------------------- ca
@@ -248,6 +265,16 @@ def ca_chinh():
     check("(a) 3 buoc = tinh tay; hub MX trong bi_cat kem ma; moi nut <= nhanh; tong <= tran %s %s %s %s" % (
         nut(o, 1), nut(o, 2), nut(o, 3), hubs(o)), ok_chuan(o) and o["so_nut"] <= o["tham_so"]["tran"]
           and [x["ma"] for x in o["bi_cat"] if x["ly_do"] == "hub"] == ["TMA31"])
+    may = [x for x in o["buoc"][1]["nut"] if x["loai"] == "equipment"]
+    check("(a) buoc 2 may = doc lap (JOIN tay 'chua' tu tram PO cum quet), tu tram 11, chua / xuoi / thang, ma that",
+          sorted(x["id"] for x in may) == doc_lap_may(F, [B + 1, B + 2]) == [B + 81, B + 82]
+          and {(x["tu"], x["rel"], x["chieu"], x["do_chac"]) for x in may}
+          == {(("work_station", B + 11), "chua", "xuoi", "thang")} and [x["ma"] for x in may] == ["TEQ81", "TEQ82"])
+    o4 = ln.lan(F, run, cum=CUM, buoc=4)
+    check("(a) buoc 4: tram 13 (toi qua hien tuong, PO khong quet) -> khong may 83, bi_cat tram_khong_quet; "
+          "may khong bao gio la nguon", ("equipment", 83) not in nut(o4, 4)
+          and [(x["buoc"], x["ids"]) for x in o4["bi_cat"] if x["ly_do"] == "tram_khong_quet"] == [(4, [B + 13])]
+          and not any(x["tu"][0] == "equipment" for b in o4["buoc"] for x in b["nut"]))
     b1 = {(x["loai"], x["id"] - B): x for x in o["buoc"][0]["nut"]}
     check("(a) tram 11 n_rows 7 (cong 2 ngay), thang; nhan VT qua_po; ma that",
           (b1[("work_station", 11)]["n_rows"], b1[("work_station", 11)]["do_chac"], b1[("work_station", 11)]["ma"],
@@ -267,6 +294,12 @@ def ca_chinh():
     check("(a) ranh nhanh 6 mo PO 1 (6 canh) / 5 -> PO 1 hub",
           ("po", B + 1) not in hubs(o6) and len(o6["buoc"][0]["nut"]) == 5 and hubs(o5) == [("po", B + 1)])
     o = ln.lan(F, run, cum=CUM, tran=5)
+    # Tram 11 o buoc 2 tu PO 3: 6 canh moi (hien tuong, PO 1 qua 2 rel, PO 2, may 81, 82) -> nhanh 6 ra may, 5 hub
+    o6, o5 = (ln.lan(F, run, po_ids=[B + 3], nhanh=nh, buoc=2) for nh in (6, 5))
+    check("(a) ranh tram nhieu may: nhanh 6 ra may 81 / 82; nhanh 5 -> tram 11 hub, 0 may %s %s" % (
+        nut(o6, 2), hubs(o5)), [x for x in nut(o6, 2) if x[0] == "equipment"] == [("equipment", 81), ("equipment", 82)]
+          and hubs(o5) == [("work_station", B + 11)] and not any(x[0] == "equipment" for x in nut(o5, 2)))
+    o = ln.lan(F, run, cum=CUM, tran=5)
     check("(a) tran 5 -> 5 nut, bi_cat tran + het_tran", o["so_nut"] == 5
           and [x["ly_do"] for x in o["bi_cat"]] == ["tran", "het_tran"])
     # Id trung FAC01 / DJVN1
@@ -276,6 +309,9 @@ def ca_chinh():
           and o["nut_dau"]["po"][0]["ma"] == "DPO1"
           and {(x["loai"], x["rel"]): x["so_po_cum"] for x in o["thuoc_tinh"]}
           == {("line", "po_tren_line"): 1, ("ca", None): 1, ("factory", None): 1})
+    check("(a) DJVN PO 1 buoc 2: may 81 tram 13 DJVN (ma DJVN) = doc lap, khong may FAC01 %s" % nut(o, 2),
+          [(x["loai"], x["id"] - B, x["ma"]) for x in o["buoc"][1]["nut"]] == [("equipment", 81, "DEQ81")]
+          and doc_lap_may(J, [B + 1]) == [B + 81])
     o = ln.lan(J, run, cum=CUM)
     check("(a) cum DJVN cung line id: chi PO 3 DJVN = doc lap", [x["id"] for x in o["nut_dau"]["po"]] == [B + 3]
           == doc_lap_cum(J))
@@ -350,6 +386,19 @@ def dot_bien():
         o = ln.lan(F, run, cum=CUM)
         check("(b) dot bien cho line di tiep -> line thanh nut (bat)", not ok_chuan(o)
               and any(x["loai"] == "line" for b in o["buoc"] for x in b["nut"]))
+        # May tu line thay vi tu tram -> may 83 (tram PO khong qua) lot vao
+        chua_may = (ln.DM, "work_station", bc.KG_TREE_REL, "equipment", "xuoi")
+        ln.DI_TIEP = tuple(x for x in goc_di if x != chua_may) + (
+            (ln.DM, "po", "po_tren_line", "line", "xuoi"), (ln.DM, "line", "may_dung", "equipment", "xuoi"))
+        ln.DO_CHAC = dict(goc_dc, po_tren_line="thang", may_dung="thang")
+        o = ln.lan(F, run, cum=CUM)
+        check("(b) dot bien may tu line -> may 83 / may khong tu tram (bat)", not ok_chuan(o) and any(
+            x["loai"] == "equipment" and (x["id"] == B + 83 or x["tu"][0] != "work_station")
+            for b in o["buoc"] for x in b["nut"]))
+        ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC = tuple(x for x in goc_di if x != chua_may), goc_lb, goc_dc
+        o = ln.lan(F, run, cum=CUM)
+        check("(b) dot bien bo luat tram -> may -> buoc 2 thieu may (bat)", not ok_chuan(o)
+              and not any(x["loai"] == "equipment" for b in o["buoc"] for x in b["nut"]))
     finally:
         ln.sql_buoc, ln.sql_po_cum_loi, ln._tach = goc_buoc, goc_cum, goc_tach
         ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC = goc_di, goc_lb, goc_dc

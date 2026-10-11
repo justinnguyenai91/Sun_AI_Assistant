@@ -40,6 +40,11 @@ REL_SP_PO, REL_PO_VT, REL_VT_LA = (r[1] for r in bc.KG_TT_RELS)
 # bc.KG_TT_RELS: sai ten thi SQL ra 0 dong im lang). 'xuoi' = di tu nguon sang dich, 'nguoc' = tu dich ve nguon.
 # KHONG co: po_tren_line / po_lam_model / cay 'chua' (dich la thuoc tinh), nhan_sp_thuoc_po (PO hang nghin nhan SP,
 # nhan SP khong phai nghi pham), may_dung / may_bao_tri (nguon la line — thuoc tinh, khong lam nut dau buoc sau).
+# Ngoai le duy nhat cua 'chua' (H23 b): tram -> may, CHI xuoi — may gan tram PO loi da quet. Nguon la tram trong bien
+# nen chi ra may cua tram PO da di qua; khong bao gio di tu line / process (ca line -> moi may thanh nghi pham),
+# khong nguoc (may -> tram cung chi la tram cha, va may khong lam nguon). May la LA: khong co trong LOAI_BIEN (khong
+# luat nao lay may lam nguon — them $k thua lam Postgres loi kieu tham so) nen vao `tham` nhung khong mo tiep.
+# May DELETED van ra (lan khong loc ngay / trang thai tren canh, nhu moi canh khac).
 DI_TIEP = (
     (DM, "po", "po_quet_tram", "work_station", "xuoi"),
     (DM, "po", "po_quet_tram", "work_station", "nguoc"),
@@ -59,6 +64,7 @@ DI_TIEP = (
     (TT, "po", REL_PO_VT, "nhan_vt", "nguoc"),
     (TT, "nhan_vt", REL_VT_LA, "material", "xuoi"),
     (TT, "nhan_vt", REL_VT_LA, "material", "nguoc"),
+    (DM, "work_station", bc.KG_TREE_REL, "equipment", "xuoi"),
 )
 # Loai nut co the nam o bien (moi loai mot tham so bigint[] co dinh vi tri — $2.. theo thu tu nay)
 LOAI_BIEN = ("po", "work_station", "process", "symptom", "material", "partner", "nhan_vt")
@@ -67,11 +73,15 @@ THUOC_TINH_LOAI = ("factory", "plant", "team", "group", "part", "line")
 THUOC_TINH_REL = (("po", "po_tren_line", "line"), ("po", "po_co_loi", "line"), ("po", "po_lam_model", "material"))
 # Rel co ca (muc ngay, kg_edge.shift) dem PO theo ca
 REL_CA = ("po_quet_tram", "po_co_loi")
+# Tram -> may chi khi tram toi tu PO qua mot rel nay (PO da quet / ghi loi o tram). Tram toi qua hien tuong (tram khac
+# cung loi) thi khong chac PO nao da di qua -> khong ra may cua no (khong chac thi khong lam).
+REL_TRAM_QUET = ("po_quet_tram", "po_co_loi")
 
 # Do chac cua canh: kg_tt lay tu build_core; kg_edge: cot cua chinh PO / tram ghi -> thang; xuat kho cho PO = DA XUAT
 # cho PO (nhu po_xuat_nhan_vt) -> qua_po; NCC theo vat tu (truy_vet); BOM la dinh muc, khong phai cai da lap.
+# chua (tram -> may): may ghi thang tram cha trong danh muc -> thang (may cua tram, khong noi may da lam PO nao).
 DO_CHAC = dict(bc.KG_TT_REL_DO_CHAC, po_quet_tram="thang", po_co_loi="thang", loi_hien_tuong="thang",
-               po_nhan_vat_tu="qua_po", ncc_giao_vat_tu=tv.DO_CHAC_DM[tv.REL_NCC], bom_con="dinh_muc")
+               po_nhan_vat_tu="qua_po", chua="thang", ncc_giao_vat_tu=tv.DO_CHAC_DM[tv.REL_NCC], bom_con="dinh_muc")
 GHI_CHU_DO_CHAC = {"qua_po": tv.GHI_CHU_QUA_PO, "theo_vat_tu": tv.GHI_CHU_NCC,
                    "dinh_muc": "BOM la dinh muc (vat tu con theo thiet ke), khong phai lo / nhan da lap vao hang"}
 
@@ -313,6 +323,7 @@ def lan(factory, run, po_ids=None, label_nos=None, cum=None, buoc=BUOC_MAC_DINH,
     tham = {("po", x["id"]) for x in po}
     ma = {("po", x["id"]): x["ma"] for x in po}
     bien = sorted(tham)
+    tram_quet = set()
     for b in range(1, buoc + 1):
         cat = []
         step = {"buoc": b, "nut": [], "bi_cat": cat}
@@ -330,15 +341,23 @@ def lan(factory, run, po_ids=None, label_nos=None, cum=None, buoc=BUOC_MAC_DINH,
                 for r in run(sql_buoc(v), params)]
         giu, hub = _tach(rows, nhanh)
         for (t, i), so in hub:
-            cat.append({"buoc": b, "ly_do": "hub", "loai": t, "id": i, "ma": ma.get((t, i)), "so_canh_moi_toi_thieu": so,
-                        "nhanh": nhanh})
-        moi = []
+            cat.append({"buoc": b, "ly_do": "hub", "loai": t, "id": i, "ma": ma.get((t, i)),
+                        "so_canh_moi_toi_thieu": so, "nhanh": nhanh})
+        moi, bo_may = [], set()
         for r in giu:
             k = (r["loai"], r["id"])
+            if r["rel"] == bc.KG_TREE_REL and (r["tu_loai"], r["tu_id"]) not in tram_quet:
+                bo_may.add(r["tu_id"])
+                continue
             if k in tham or any(k == (x["loai"], x["id"]) for x in moi):
                 continue
             moi.append({"loai": r["loai"], "id": r["id"], "ma": r["ma"], "tu": (r["tu_loai"], r["tu_id"]),
                         "rel": r["rel"], "chieu": r["chieu"], "do_chac": DO_CHAC[r["rel"]], "n_rows": r["n_rows"]})
+        if bo_may:
+            cat.append({"buoc": b, "ly_do": "tram_khong_quet", "loai": "work_station", "ids": sorted(bo_may)})
+        # Tram toi tu PO o buoc nay (ca khi tram da co trong moi qua canh khac) -> buoc sau duoc ra may cua no
+        tram_quet |= {(r["loai"], r["id"]) for r in giu if r["tu_loai"] == "po" and r["rel"] in REL_TRAM_QUET
+                      and r["loai"] == "work_station"}
         con = tran - len(tham)
         if len(moi) > con:
             cat.append({"buoc": b, "ly_do": "tran", "tran": tran, "bo": len(moi) - con})

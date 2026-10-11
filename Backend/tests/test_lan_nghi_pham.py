@@ -136,12 +136,13 @@ class Kho:
 
 
 # PO A=1 B=2 C=3 (cum: A, B), tram 11/12/13, hien tuong 21, vat tu 31 (MX dung chung) / 32 / 33 / 34 / 35, NCC 41,
-# nhan VT 51 / 52, line 61, model 71. DJVN: CUNG id voi ma khac, do thi khac.
+# nhan VT 51 / 52, line 61, model 71, may 81 / 82 (tram 11), 83 (tram 13). DJVN: CUNG id voi ma khac, do thi khac.
 def kho_mau(hub_n=30):
     k = Kho()
     for f, p in ((F, "T"), (J, "D")):
         for t, ids in (("po", (1, 2, 3)), ("work_station", (11, 12, 13)), ("symptom", (21,)),
-                       ("material", (31, 32, 33, 34, 35, 71)), ("partner", (41,)), ("line", (61,))):
+                       ("material", (31, 32, 33, 34, 35, 71)), ("partner", (41,)), ("line", (61,)),
+                       ("equipment", (81, 82, 83))):
             for i in ids:
                 k.ndm(f, t, i, "%s%s%d" % (p, t[:2].upper(), i))
         for i in (51, 52):
@@ -178,7 +179,13 @@ def kho_mau(hub_n=30):
         e(F, "po", 1000 + j, "po_tren_line", "line", 61)
         e(F, "po", 1000 + j, "po_lam_model", "material", 71)
         k.ett(F, "nhan_vt", 5000 + j, ln.REL_VT_LA, "material", 31)
-    # ---- DJVN1: PO 1 chi quet tram 13
+    # May (B10b-3a2): tram 11 hai may, tram 12 khong may, tram 13 (PO cum KHONG quet, chi toi qua hien tuong 21) may 83.
+    # line 61 'may_dung' ca ba may: chi de dot bien "nguon la line" thay may cua tram PO khong qua.
+    for t_, m_ in ((11, 81), (11, 82), (13, 83)):
+        e(F, "work_station", t_, bc.KG_TREE_REL, "equipment", m_)
+        e(F, "line", 61, "may_dung", "equipment", m_)
+    # ---- DJVN1: PO 1 chi quet tram 13; may 81 CUNG id voi may tram 11 cua FAC01, nhung o tram 13 DJVN
+    e(J, "work_station", 13, bc.KG_TREE_REL, "equipment", 81)
     e(J, "po", 1, "po_quet_tram", "work_station", 13, 1, "1")
     e(J, "po", 1, "po_tren_line", "line", 61)
     k.ndm(J, "po", 9, "DPO9")                                     # PO chi o DJVN
@@ -267,15 +274,16 @@ def ca_lan():
         b1[("work_station", 11)]["do_chac"]) == (("po", 1), "po_quet_tram", 7, "thang"))
     check("nhan VT qua_po + vat tu xuat cho PO qua_po + ghi chu", b1[("nhan_vt", 51)]["do_chac"] == "qua_po"
           and b1[("material", 32)]["do_chac"] == "qua_po" and o["ghi_chu_do_chac"]["qua_po"] == tv.GHI_CHU_QUA_PO)
-    check("buoc 2: hien tuong 21, PO 3 (qua tram 11), NCC 41, BOM 35; MX 31 la hub %s" % nut(o, 2),
-          nut(o, 2) == [("material", 35), ("partner", 41), ("po", 3), ("symptom", 21)])
+    check("buoc 2: may 81 / 82 (tram 11), hien tuong 21, PO 3 (qua tram 11), NCC 41, BOM 35; MX 31 la hub %s"
+          % nut(o, 2), nut(o, 2) == [("equipment", 81), ("equipment", 82), ("material", 35), ("partner", 41),
+                                     ("po", 3), ("symptom", 21)])
     check("hub MX 31 ghi bi_cat kem ten, khong mo %s" % hubs(o), hubs(o) == [("material", 31)]
           and [x["ma"] for x in o["bi_cat"] if x["ly_do"] == "hub"] == ["TMA31"]
           and not any(x["id"] >= 1000 for b in o["buoc"] for x in b["nut"]))
     check("buoc 3: tram 13 (qua hien tuong), vat tu 33 (PO 3), 34 (NCC); vong BOM 35->32 khong mo lai %s" % nut(o, 3),
           nut(o, 3) == [("material", 33), ("material", 34), ("work_station", 13)])
     allv = [(x["loai"], x["id"]) for b in o["buoc"] for x in b["nut"]] + [("po", 1), ("po", 2)]
-    check("khong nut nao xuat hien hai lan (da tham khong mo lai)", len(allv) == len(set(allv)) == o["so_nut"] == 15)
+    check("khong nut nao xuat hien hai lan (da tham khong mo lai)", len(allv) == len(set(allv)) == o["so_nut"] == 17)
     check("line / model / nha may khong bao gio la nut", not any(
         t in ln.THUOC_TINH_LOAI or (t, i) == ("material", 71) for t, i in allv))
     tt = {(x["loai"], x["id"] if x["id"] is not None else x["ma"], x["rel"]): (x["so_po_cum"], x["so_po_lan"])
@@ -318,6 +326,9 @@ def ca_lan():
           and o["nut_dau"]["po"][0]["ma"] == "DPO1"
           and {(x["loai"], x["rel"]): x["so_po_cum"] for x in o["thuoc_tinh"]}
           == {("line", "po_tren_line"): 1, ("ca", None): 1, ("factory", None): 1})
+    check("DJVN PO 1 buoc 2: may 81 cua tram 13 DJVN (ma DJVN), khong lan sang may 81 / 82 FAC01 %s" % nut(o, 2),
+          [(x["loai"], x["id"], x["ma"], x["tu"]) for x in o["buoc"][1]["nut"]]
+          == [("equipment", 81, "DEQ81", ("work_station", 13))])
     o = ln.lan(J, k.run, cum=CUM)
     check("cum DJVN cung line 61: chi loi DJVN (PO 3)", [x["id"] for x in o["nut_dau"]["po"]] == [3])
     o = ln.lan(F, k.run, po_ids=[9])
@@ -336,21 +347,45 @@ def ca_lan():
     o = ln.lan(F, k2.run, cum=CUM, nhanh=10)
     check("tram 11 khong co nut -> giu ma None, khong mo, bi_cat khong_co_nut",
           ("work_station", 11) in nut(o, 1) and ("po", 3) not in nut(o, 2)
+          and not any(t == "equipment" for t, _i in nut(o, 2))
           and any(x["ly_do"] == "khong_co_nut" and x["id"] == 11 for x in o["bi_cat"]))
 
 
 # ----------------------------------------------------------------------------- SQL tinh
+CHUA_MAY = (ln.DM, "work_station", bc.KG_TREE_REL, "equipment", "xuoi")
+
+
+def sai_di_tiep(di_tiep, loai_bien, do_chac):
+    """Ten cac luat bi vi pham (rong = dung). Ham rieng de dot bien goi lai tren DI_TIEP sua."""
+    sai = []
+    if any(s in ln.THUOC_TINH_LOAI or d in ln.THUOC_TINH_LOAI or r in ("po_lam_model", "po_tren_line")
+           for _b, s, r, d, _c in di_tiep):
+        sai.append("toi / tu thuoc tinh (line, model, cay to chuc)")
+    # 'chua' (cay danh muc) chi mot ngoai le: tram -> may xuoi (H23 b); 'chua' khac / chieu nguoc -> SAI
+    if [x for x in di_tiep if x[2] == bc.KG_TREE_REL] != [CHUA_MAY]:
+        sai.append("'chua' khac tram -> may xuoi")
+    nguon = {s if c == "xuoi" else d for _b, s, _r, d, c in di_tiep}
+    if not all(x in loai_bien for x in nguon):
+        sai.append("nguon cua luat khong co trong LOAI_BIEN")
+    # Dich chi can nam trong LOAI_BIEN neu co luat mo tiep tu no; may la la: khong trong LOAI_BIEN, khong lam nguon
+    if not all(x in loai_bien for x in {s for _b, s, _r, d, _c in di_tiep} | {d for _b, _s, _r, d, _c in di_tiep}
+               if x in nguon):
+        sai.append("loai co luat mo tiep nhung khong trong LOAI_BIEN")
+    if "equipment" in loai_bien or "equipment" in nguon:
+        sai.append("may lam nguon")
+    if not all(r in do_chac for _b, _s, r, _d, _c in di_tiep):
+        sai.append("rel thieu do chac")
+    return sai
+
+
 def ca_sql():
     rels = set(bc.KG_RELS) | set(bc.KG_TT_RELS)
     check("moi (nguon, rel, dich) cua DI_TIEP co trong KG_RELS / KG_TT_RELS",
           all((s, r, d) in rels for _b, s, r, d, _c in ln.DI_TIEP))
     check("bang dung: rel kg_tt o TT, rel kg o DM", all((b == ln.TT) == ((s, r, d) in bc.KG_TT_RELS)
                                                         for b, s, r, d, _c in ln.DI_TIEP))
-    check("DI_TIEP khong bao gio toi / tu thuoc tinh (line, model, cay to chuc)", not any(
-        s in ln.THUOC_TINH_LOAI or d in ln.THUOC_TINH_LOAI or r in ("po_lam_model", "po_tren_line", bc.KG_TREE_REL)
-        for _b, s, r, d, _c in ln.DI_TIEP))
-    check("moi loai cua DI_TIEP nam trong LOAI_BIEN; moi rel co do chac",
-          all(s in ln.LOAI_BIEN and d in ln.LOAI_BIEN and r in ln.DO_CHAC for _b, s, r, d, _c in ln.DI_TIEP))
+    sai = sai_di_tiep(ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC)
+    check("DI_TIEP / LOAI_BIEN / DO_CHAC dung luat %s" % sai, sai == [])
     check("THUOC_TINH_REL co trong KG_RELS", all(x in bc.KG_RELS for x in ln.THUOC_TINH_REL))
     check("REL_CA la rel muc ngay co ca", all(r in bc.KG_REL_DAILY and r not in bc.KG_REL_NO_SHIFT
                                               for r in ln.REL_CA))
@@ -377,6 +412,60 @@ def ca_sql():
     check("ma / id nguoi dung chi di qua tham so", not any("DROP TABLE x" in s or "SP801'" in s for s, _p in k.calls))
 
 
+# ----------------------------------------------------------------------------- may (B10b-3a2)
+def sai_may(o, k, f):
+    """May trong ket qua phai: tu tram cua buoc truoc, qua 'chua' xuoi co that trong kho cua nha may f, do chac thang;
+    may khong bao gio lam nguon; khong bao gio may 83 (tram 13: PO cum khong quet)."""
+    sai, truoc = [], {("po", x["id"]) for x in o["nut_dau"].get("po", [])}
+    canh = {(e[0], e[2], e[5]) for e in k.dm_e if e[1] == "work_station" and e[3] == bc.KG_TREE_REL}
+    for b in o["buoc"]:
+        for x in b["nut"]:
+            if x["tu"][0] == "equipment":
+                sai.append(("may lam nguon", x["tu"]))
+            if x["loai"] == "equipment" and (
+                    x["tu"][0] != "work_station" or x["tu"] not in truoc or (x["rel"], x["chieu"], x["do_chac"])
+                    != (bc.KG_TREE_REL, "xuoi", "thang") or (f, x["tu"][1], x["id"]) not in canh
+                    or (f, x["id"]) == (F, 83)):
+                sai.append(("may sai", x["id"], x["tu"], x["rel"]))
+        truoc |= {(x["loai"], x["id"]) for x in b["nut"]}
+    return sai
+
+
+def ca_may():
+    k = kho_mau()
+    for bu in (2, 3, 4):
+        o = ln.lan(F, k.run, cum=CUM, nhanh=10, buoc=bu)
+        check("buoc %d: moi may tu tram da quet qua 'chua' xuoi, khong may lam nguon %s" % (bu, sai_may(o, k, F)),
+              sai_may(o, k, F) == [])
+    b2 = {x["id"]: x for x in o["buoc"][1]["nut"] if x["loai"] == "equipment"}
+    check("may 81 / 82 cua tram 11 o buoc 2, ma FAC01, tram 12 (0 may) khong ra gi %s" % sorted(b2),
+          sorted(b2) == [81, 82] and [b2[i]["ma"] for i in (81, 82)] == ["TEQ81", "TEQ82"]
+          and {b2[i]["tu"] for i in b2} == {("work_station", 11)})
+    check("buoc 4: tram 13 toi qua hien tuong (PO khong quet) -> khong ra may 83, bi_cat tram_khong_quet [13]",
+          ("work_station", 13) in nut(o, 3) and ("equipment", 83) not in nut(o, 4)
+          and [(x["buoc"], x["ids"]) for x in o["bi_cat"] if x["ly_do"] == "tram_khong_quet"] == [(4, [13])])
+    check("may la (khong bao gio la nguon): buoc 3 khong co nut nao tu may",
+          not any(x["tu"][0] == "equipment" for x in o["buoc"][2]["nut"]))
+    o = ln.lan(F, k.run, cum=CUM, nhanh=10)
+    check("FAC01 khong bao gio ra may / ma DJVN", "DEQ" not in str(o))
+    # Tram nhieu may: dung nhanh -> mo het; nhanh + 1 -> tram la hub, khong ra may nao cua tram do
+    for so, hub in ((10, False), (11, True)):
+        k3 = kho_mau()
+        for j in range(so):
+            k3.ndm(F, "equipment", 900 + j, "TEQ%d" % (900 + j))
+            k3.edm(F, "work_station", 12, bc.KG_TREE_REL, "equipment", 900 + j)
+        o = ln.lan(F, k3.run, cum=CUM, nhanh=10, buoc=2)
+        m12 = [x["id"] for x in o["buoc"][1]["nut"] if x["tu"] == ("work_station", 12)]
+        check("tram 12 co %d may, nhanh 10 -> %s %s" % (so, "hub, 0 may" if hub else "ra du", m12),
+              (("work_station", 12) in hubs(o)) == hub and len(m12) == (0 if hub else so)
+              and sorted(x["id"] for x in o["buoc"][1]["nut"] if x["tu"] == ("work_station", 11)
+                         and x["loai"] == "equipment") == [81, 82])
+    # Tran: may chiem tran nhu nut khac -> cat, ghi bi_cat tran (2 nut dau + 6 buoc 1 + 1)
+    o = ln.lan(F, k.run, cum=CUM, nhanh=10, tran=9)
+    check("tran 9: buoc 2 chi 1 nut, bi_cat tran %s" % nut(o, 2), o["so_nut"] == 9 and len(nut(o, 2)) == 1
+          and any(x["ly_do"] == "tran" and x["buoc"] == 2 for x in o["bi_cat"]))
+
+
 # ----------------------------------------------------------------------------- dot bien
 def ca_dot_bien():
     k = kho_mau()
@@ -397,15 +486,35 @@ def ca_dot_bien():
         o = ln.lan(F, k.run, cum=CUM, nhanh=50)
         check("dot bien cho line di tiep -> line thanh nut / PO cua line lan vao (bat)",
               any(x["loai"] == "line" for b in o["buoc"] for x in b["nut"]))
+        # (a) 'chua' nguoc (may lam nguon) -> luat bat
+        sai = sai_di_tiep(goc_di + ((ln.DM, "work_station", bc.KG_TREE_REL, "equipment", "nguoc"),),
+                          goc_lb + ("equipment",), goc_dc)
+        check("dot bien 'chua' nguoc / may vao LOAI_BIEN -> bat %s" % sai, "'chua' khac tram -> may xuoi" in sai
+              and "may lam nguon" in sai)
+        check("dot bien 'chua' tu process -> bat", sai_di_tiep(
+            goc_di + ((ln.DM, "process", bc.KG_TREE_REL, "work_station", "xuoi"),), goc_lb, goc_dc) != [])
+        # (b) nguon la line -> may ca line (ca may 83 cua tram PO khong qua)
+        ln.DI_TIEP = tuple(x for x in goc_di if x != CHUA_MAY) + (
+            (ln.DM, "po", "po_tren_line", "line", "xuoi"), (ln.DM, "line", "may_dung", "equipment", "xuoi"))
+        ln.LOAI_BIEN = goc_lb + ("line",)
+        ln.DO_CHAC = dict(goc_dc, po_tren_line="thang", may_dung="thang")
+        o = ln.lan(F, k.run, cum=CUM, nhanh=10)
+        check("dot bien may tu line -> may 83 / may khong tu tram (bat) %s" % sai_may(o, k, F), sai_may(o, k, F) != [])
+        # (c) bo luat tram -> may -> buoc 2 thieu may
+        ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC = tuple(x for x in goc_di if x != CHUA_MAY), goc_lb, goc_dc
+        o = ln.lan(F, k.run, cum=CUM, nhanh=10)
+        check("dot bien bo luat tram -> may -> buoc 2 thieu may 81 / 82 (bat)",
+              not any(t == "equipment" for t, _i in nut(o, 2)))
     finally:
         ln._tach, ln.DI_TIEP, ln.LOAI_BIEN, ln.DO_CHAC = goc_tach, goc_di, goc_lb, goc_dc
     o = ln.lan(F, k.run, cum=CUM, nhanh=10)
-    check("tra lai -> dung lai", hubs(o) == [("material", 31)] and o["so_nut"] == 15)
+    check("tra lai -> dung lai", hubs(o) == [("material", 31)] and o["so_nut"] == 17)
 
 
 ca_kiem()
 ca_lan()
 ca_sql()
+ca_may()
 ca_dot_bien()
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
 sys.exit(1 if fails else 0)

@@ -45,7 +45,8 @@ def loi(fn, *a, **kw):
 
 # ----------------------------------------------------------------------------- kho gia ngau nhien
 LOAI = {"po": range(1, 7), "work_station": range(11, 15), "process": range(21, 23), "symptom": range(31, 33),
-        "material": range(41, 47), "partner": range(51, 53), "nhan_vt": range(61, 65)}
+        "material": range(41, 47), "partner": range(51, 53), "nhan_vt": range(61, 65),
+        "equipment": range(71, 75)}  # B10b-3a2: may (la, chi toi tu tram qua 'chua' xuoi)
 
 
 class Kho:
@@ -113,6 +114,7 @@ def tham_chieu(kho, f, dau, buoc, nhanh):
     tham = {("po", i) for i in dau}
     bien = set(tham)
     kq, hubs = [], []
+    quet = set()  # tram co PO di toi qua po_quet_tram / po_co_loi (canh khong hub) -> moi duoc ra may
     for _ in range(buoc):
         cand = {}
         for (bang, s, rel, d, ch) in ln.DI_TIEP:
@@ -122,12 +124,18 @@ def tham_chieu(kho, f, dau, buoc, nhanh):
                 src, dst = ((s, si), (d, di)) if ch == "xuoi" else ((d, di), (s, si))
                 if src in bien and dst not in tham:
                     cand.setdefault(src, set()).add((rel, ch, dst))
-        moi, hub = set(), set()
+        moi, hub, quet_moi = set(), set(), set()
         for src, cs in cand.items():
             if len(cs) > nhanh:
                 hub.add(src)
-            else:
-                moi |= {c[2] for c in cs}
+                continue
+            for rel, _ch, dst in cs:
+                if rel == "chua" and src not in quet:
+                    continue
+                moi.add(dst)
+                if src[0] == "po" and rel in ("po_quet_tram", "po_co_loi"):
+                    quet_moi.add(dst)
+        quet |= quet_moi
         moi -= tham
         kq.append(moi)
         hubs.append(hub)
@@ -165,6 +173,20 @@ def phan_ngau_nhien():
         for sql, params in kho.calls:
             if params[0] != f:
                 sai += 1
+        # may chi toi tu tram da quet (nut cua buoc truoc) qua canh 'chua' co that cua nha may nay
+        truoc = {("po", i) for i in dau}
+        for s in o["buoc"]:
+            for x in s["nut"]:
+                if x["loai"] == "equipment" and not (
+                        x["tu"] in truoc and x["tu"][0] == "work_station" and (x["rel"], x["chieu"]) == ("chua", "xuoi")
+                        and (ln.DM, f, "work_station", x["tu"][1], "chua", "equipment", x["id"]) in
+                        {e[:7] for e in kho.edges}):
+                    sai += 1
+                    print("   may sai nguon it=%d %s" % (it, x))
+            truoc |= {(x["loai"], x["id"]) for x in s["nut"]}
+        if any(x["tu"][0] == "equipment" for s in o["buoc"] for x in s["nut"]):
+            sai += 1
+            print("   may lam nguon it=%d" % it)
         # do chac moi nut thuoc bang DO_CHAC, khong None
         if any(x["do_chac"] not in ("thang", "qua_po", "theo_vat_tu", "dinh_muc") for s in o["buoc"] for x in s["nut"]):
             sai += 1
@@ -323,6 +345,11 @@ def phan_sql():
     check("(5) moi nut nguon cua DI_TIEP nam trong LOAI_BIEN (neu khong khong bao gio duoc mo)",
           all(s in ln.LOAI_BIEN for _b, s, _r, _d, ch in ln.DI_TIEP if ch == "xuoi")
           and all(d in ln.LOAI_BIEN for _b, _s, _r, d, ch in ln.DI_TIEP if ch == "nguoc"))
+    check("(5) may khong bao gio lam nguon (khong trong LOAI_BIEN, khong la nguon xuoi / dich nguoc cua luat nao)",
+          "equipment" not in ln.LOAI_BIEN
+          and not any((s if ch == "xuoi" else d) == "equipment" for _b, s, _r, d, ch in ln.DI_TIEP))
+    check("(5) 'chua' chi dung mot luat: tram -> may xuoi (H23 b)",
+          [x for x in ln.DI_TIEP if x[2] == bc.KG_TREE_REL] == [(ln.DM, "work_station", "chua", "equipment", "xuoi")])
     rels = {r for _b, _s, r, _d, _c in ln.DI_TIEP}
     check("(5) moi rel co do chac ('thang'/'qua_po'/'theo_vat_tu'/'dinh_muc')",
           all(ln.DO_CHAC.get(r) in ("thang", "qua_po", "theo_vat_tu", "dinh_muc") for r in rels))
