@@ -917,3 +917,22 @@ metrics:
 line_san_luong_sat_thuc_te:
   FAC01: [RA01, CA01, SA01, MO01]
   DJVN1: []
+
+# B10s2b2g — chu de CHI kho ban sao co (MES API khong co chi so): so LUOT QUET / lan quet tem. Bo chon cong cu tra
+# "chat" cho cau nay -> truoc day noop "Chua co du lieu" va khong hoi ky. Mau chay tren cau da bo dau + chu thuong
+# (domain_registry.chu_de_chi_kho). loai_tru thang khop: "may quet hong", "quet ma loi" la thiet bi / ma loi, khong
+# phai dem luot quet. Khong chac -> khong khop (giu duong cu).
+chu_de_chi_kho:
+  khop:
+    - '\bluot\s+quet\b'
+    - '\blan\s+quet\b'
+    - '\bquet\s+tem\b'
+    - '\b(?:moi|tung|theo)\s+ca\s+quet\b'
+    - '\bquet\b.{0,30}\bbao\s+nhieu\s+(?:luot|lan)\b'
+    - '\bscan\s+counts?\b'
+    - '\bnumber\s+of\s+scans\b'
+    - '\bhow\s+many\s+scans\b'
+  loai_tru:
+    - '\bmay\s+quet\b'
+    - '\bquet\s+(?:ma\s+)?loi\b'
+    - '\bscanners?\b'

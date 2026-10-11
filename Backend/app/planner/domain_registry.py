@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -42,6 +43,28 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
     return matchers
 
 
+# Cau hoi that ngan; cau dai hon gan nhu chac chan dan van ban khac -> khong doan chu de tu no
+_CHU_DE_CAU_TOI_DA = 500
+
+
+def _bo_dau(s: str) -> str:
+    """Chu thuong, bo dau tieng Viet (d gach -> d), gop khoang trang: "quét"/"quet"/"QUÉT" khop cung mot mau."""
+    t = unicodedata.normalize("NFD", s.lower().replace("đ", "d").replace("Đ", "d"))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _compile_list(items: Any) -> List[re.Pattern]:
+    """Danh sach regex trong YAML. Mau hong bi bo qua (khong de mot dong YAML sai lam vo ca registry)."""
+    out: List[re.Pattern] = []
+    for s in items if isinstance(items, list) else []:
+        try:
+            out.append(re.compile(str(s), re.IGNORECASE))
+        except re.error:
+            continue
+    return out
+
+
 class DomainRegistry:
     """Config-driven domain registry for entity/action/group-by parsing.
 
@@ -64,6 +87,20 @@ class DomainRegistry:
         self._action_matchers = _compile_synonyms(self._doc.get("actions") or {})
         self._dimension_matchers = _compile_synonyms(self._doc.get("dimensions") or {})
         self._metric_matchers = _compile_synonyms(self._doc.get("metrics") or {})
+        cd = self._doc.get("chu_de_chi_kho")
+        cd = cd if isinstance(cd, dict) else {}
+        self._chu_de_kho_khop = _compile_list(cd.get("khop"))
+        self._chu_de_kho_loai = _compile_list(cd.get("loai_tru"))
+
+    def chu_de_chi_kho(self, text: str | None) -> bool:
+        """B10s2b2g: cau hoi chi so CHI kho ban sao co (luot quet). Cau rat dai / khong phai chuoi -> False: khong
+        chac thi de duong cu xu ly."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return False
+        t = _bo_dau(text)
+        if any(p.search(t) for p in self._chu_de_kho_loai):
+            return False
+        return any(p.search(t) for p in self._chu_de_kho_khop)
 
     def known_entities(self) -> list:
         """Ten cac thuc the hop le (production, defect, loss_time, ...).
@@ -191,3 +228,11 @@ def get_registry() -> DomainRegistry:
     if _registry_singleton is None:
         _registry_singleton = DomainRegistry()
     return _registry_singleton
+
+
+def chu_de_chi_kho(text: str | None) -> bool:
+    """Loi tat cho registry.chu_de_chi_kho; loi bat ky -> False (khong chac thi khong doi duong)."""
+    try:
+        return get_registry().chu_de_chi_kho(text)
+    except Exception:
+        return False

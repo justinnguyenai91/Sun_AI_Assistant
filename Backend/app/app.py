@@ -607,6 +607,13 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict) -> bool:
             ent = _greg().canonical_entity(t, fallback=None)
         except Exception:
             ent = None
+        if not ent:
+            # B10s2b2g (T07): "thong ke so luot quet moi ca" -> bo chon tra chat, ontology khong co entity cho luot
+            # quet -> truoc day khong hoi ky ma goi MES /report (404). Chu de chi kho co van can ky nhu moi so lieu.
+            from app.planner.domain_registry import chu_de_chi_kho as _cdk
+
+            if _cdk(t):
+                return True
     if not ent or ent in _PERIOD_OPTIONAL_ENTITIES:
         return False
     return True
@@ -2116,6 +2123,55 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "chat_text": ask_l,
                     "session_id": session_id,
                 })
+
+        # B10s2b2g (T05/T06): "moi ca quet bao nhieu luot" -> bo chon tra chat / None (khong cong cu API nao co luot
+        # quet) -> truoc day noop "Chua co du lieu" (hieu nham la khong co so). CHI khi bo chon khong ra ke hoach du
+        # lieu: ke hoach data (san_luong, tra_kho...) / about_result cua LLM giu nguyen. Co bat -> ke hoach tra_kho
+        # (cong ky cua tra_kho_service: ky mo -> ghi chu + goi y tach, ky dong -> tra kho). Co tat -> cau co dinh,
+        # khong so. Khong ky (cau + ngu canh) -> khong lam gi (khoi hoi ky o tren da xu ly).
+        _tp_kind = tool_plan.get("kind") if isinstance(tool_plan, dict) else None
+        if _tp_kind not in ("data", "about_result") \
+                and (rewrite_meta or {}).get("kind") != "question_about_result":
+            try:
+                from app.planner.domain_registry import chu_de_chi_kho as _cdk2
+
+                _la_cdk = _cdk2(user_input)
+            except Exception:
+                _la_cdk = False
+            _ky_cdk = None
+            if _la_cdk:
+                _p_cdk = _time_expressions_find(user_input)
+                if isinstance(_p_cdk, dict) and _p_cdk.get("from") and _p_cdk.get("to"):
+                    _ky_cdk = (str(_p_cdk["from"])[:10], str(_p_cdk["to"])[:10])
+                elif not _has_period(user_input):
+                    _sc_cdk = saved_ctx or {}
+                    if _sc_cdk.get("last_time_from") and _sc_cdk.get("last_time_to"):
+                        _ky_cdk = (str(_sc_cdk["last_time_from"])[:10], str(_sc_cdk["last_time_to"])[:10])
+            if _ky_cdk:
+                from app.planner import tool_selector as _ts_cdk
+
+                _tk_cdk = _ts_cdk.tool_by_name(_ts_cdk.TRA_KHO_TOOL) if _ts_cdk.tra_kho_chat_bat() else None
+                if _tk_cdk:
+                    _args_cdk = {"from": _ky_cdk[0], "to": _ky_cdk[1]}
+                    _fc_cdk = _first_factory_code(user_input)
+                    if _fc_cdk:
+                        _args_cdk["factory"] = _fc_cdk
+                    planner_request["_tool_plan"] = {"kind": "data", "tool": _tk_cdk["name"],
+                                                     "entity": _tk_cdk["entity"], "args": _args_cdk}
+                    logger.info("[ChuDeKho] bo chon %s -> tra_kho %s", _tp_kind, _args_cdk)
+                else:
+                    # Co tat va co bat ma tools.yaml khong co muc tra_kho phai ra CUNG mot cau (test_tra_kho_chat:
+                    # co tat = cong cu khong ton tai)
+                    _vi = str(locale or "vi").lower().startswith("vi")
+                    msg_cdk = ("Số lượt quét chỉ có trong kho bản sao (kỳ đã đóng sổ); MES API không có chỉ số này "
+                               "và Sun chưa mở tra kho trong chat." if _vi else
+                               "Scan counts only exist in the warehouse copy (closed periods); the MES API has no "
+                               "such metric and Sun has not enabled warehouse lookup in chat yet.")
+                    logger.info("[ChuDeKho] co tat -> cau co dinh: %s", str(user_input)[:120])
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=msg_cdk)
+                    return {"session_id": session_id, "chat_text": msg_cdk,
+                            "planner_result": {"data": [], "count": 0},
+                            "intent": {"intent": "chat", "source": "chu_de_chi_kho"}}
 
         # -----------------------
         # 2️⃣ Planner / Orchestrator
