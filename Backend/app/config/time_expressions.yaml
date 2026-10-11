@@ -380,3 +380,58 @@ unmatched_hints:
   vi: ['th[aá]ng', 'tu[aầ]n', 'ng[aà]y', 'n[aă]m', 'qu[yý]', 'h[oô]m', 'b[uữ]a', 'd[aạ]o\s*n[aà]y', 'g[aầ]n\s*[dđ][aâ]y']
   en: ['\b(?:day|week|month|quarter|year|recent|lately)s?\b']
   ko: ['일', '주', '월', '분기', '년', '최근', '요즘']
+
+# CHIA NHOM theo don vi thoi gian ("loi theo tuan", "defects per week", "주별 불량") — doc o
+# hieu_thoi_gian(), KHONG o find(). Vi sao: B10s2b2f va 4 lop khac tu viet regex "theo tuan"
+# rieng, moi lop mot kieu (B64-0). Mot cho doc = moi lop cung tach MOC voi CHIA.
+# Luat (time_expressions.py): don vi nam trong mot moc ("tuan nay", "nam ngoai") -> khong chia;
+# ngay sau don vi la tu chi moc chua co trong expressions ("tuan ngoai", "tuan thu 2") -> hoi lai.
+# Khong chac la chia thi KHONG coi la chia. Khong co "ca" (ca lam viec khong phai thoi gian lich).
+group_units:
+  # tu dan dung TRUOC don vi
+  leaders:
+    vi: ['theo', 't[uừ]ng', 'm[oỗ]i']
+    en: ['by', 'per', 'each']
+  # hau to dung SAU don vi (tieng Han: 주별 = theo tuan)
+  suffixes:
+    ko: ['별']
+  units:
+    - key: day
+      vi: ['ng[aà]y']
+      en: ['days?']
+      ko: ['일']
+    - key: week
+      vi: ['tu[aầ]n']
+      en: ['weeks?']
+      ko: ['주']
+    - key: month
+      vi: ['th[aá]ng']
+      en: ['months?']
+      ko: ['월']
+    - key: quarter
+      vi: ['qu[yý]']
+      en: ['quarters?']
+      ko: ['분기']
+    - key: year
+      vi: ['n[aă]m']
+      en: ['years?']
+      ko: ['년']
+  # Chu dung sau "theo" nhung KHONG phai don vi: "theo quy trinh", "theo tuan tu", "theo nam nu".
+  not_units:
+    - 'qu[yý]\s+(?:tr[iì]nh|[dđ][iị]nh|c[aá]ch|chu[aẩ]n|t[aắ]c|ho[aạ]ch|m[oô])\b'
+    - 'tu[aầ]n\s+t[uự]\b'
+    - 'n[aă]m\s+n[uữ]\b'
+  # Chu noi ngay sau don vi ("by week of Sep 2026", "tuan cua thang 9"): sau no la thoi gian
+  # thi la mot tuan CU THE hay chia trong ky? Khong chac -> hoi lai. Khong co "trong":
+  # "theo thang trong nam 2026" ro la chia trong pham vi nam, khong mo ho.
+  connectors: ['c[uủ]a', 'of']
+  # Tu chi MOC ngay sau don vi ma khong thuoc moc nao o expressions -> hoi lai, khong chia.
+  # Cach noi moi ("tuan ngoai", "tuan vua roi") them vao expressions o B64-5, khong o day.
+  moc_after_unit:
+    # nhanh dai dat truoc: alternation lay nhanh DAU TIEN khop ("thu 2" truoc "thu")
+    vi: ['\d{1,4}', 'th[uứ]\s*\d{1,2}\b', 'thứ\b','n[aà]y\b', 'tr[uư][oớ]c\b', 'ngo[aá]i\b', 'v[uừ]a\b',
+         'hi[eệ]n\s*(?:t[aạ]i|nay|gi[oờ])\b', 'g[aầ]n\s*(?:nh[aấ]t|[dđ][aâ]y)\b', '[dđ][aầ]u\b', 'cu[oố]i\b',
+         't[oớ]i\b', 'sau\b', 'k[eế]\s*(?:ti[eế]p|t[oớ]i)\b', 'r[oồ]i\b', 'qua\b', 'đó\b', 'kia\b']
+    en: ['this\b', 'last\b', 'next\b', 'previous\b', 'past\b', 'current\b', 'first\b', 'final\b',
+         'ending\b', 'ago\b', 'to\s+date\b']
+    ko: ['이번', '지난', '저번', '다음']

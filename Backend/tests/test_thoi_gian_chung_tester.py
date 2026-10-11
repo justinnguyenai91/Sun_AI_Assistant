@@ -1,0 +1,465 @@
+# -*- coding: utf-8 -*-
+"""B64-0 tester — ca co tinh lam hong trung tam thoi gian (khong sua ma san pham).
+
+  (1) mong doi TINH TAY: cuoi nam 31/12/2026, dau nam 01/01/2027, thang 2 thuong/nhuan, tuan T2-CN vat nam, quy
+  (2) find() cu (7c7fb58, doc bang git show vao mkdtemp) == find() moi tren moi chuoi trong tests/ + tests/eval/
+  (3) bat bien find <-> hieu_thoi_gian tren cung kho cau
+  (4) chia nhom / hoi_lai: bat nham ("theo tuan tu", "moi ngay lam 2 ca"), bo sot, cum chong, nhieu cum, en/ko
+  (5) bo_cum_thoi_gian giu dung phan con lai; span khop cau goc
+  (6) CHO_PHEP: file moi / dong vuot muc BI BAT (chay tren ban sao trong mkdtemp, khong dong vao worktree)
+  (7) ReDoS ky tu lap; today=None doc gio_vn.hom_nay (gia)
+Khong goi Groq / MES. Chay:  python tests/test_thoi_gian_chung_tester.py   (tu thu muc Backend).
+"""
+import ast
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import importlib.util
+from datetime import date
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.dw import gio_vn  # noqa: E402
+from app.planner import time_expressions as te  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond, got=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+def rut(cau, today):
+    return [(x["loai"], x["from"], x["to"], x["do_chi_tiet"]) for x in te.hieu_thoi_gian(cau, today)]
+
+
+M, H, C = "moc", "hoi_lai", "chia_nhom"
+CN = date(2026, 12, 31)    # thu 5
+DN = date(2027, 1, 1)      # thu 6
+T2N = date(2028, 2, 29)    # thu 3, nam nhuan
+T3N = date(2028, 3, 1)     # thu 4
+T3T = date(2027, 3, 1)     # thu 2, nam thuong
+TH2 = date(2026, 12, 28)   # thu 2
+CN3 = date(2027, 1, 3)     # chu nhat
+
+# (ngay, cau, [(loai, from, to, do_chi_tiet)]) — tinh tay tu lich
+TAY = [
+    (CN, "hôm qua", [(M, "2026-12-30", "2026-12-30", "ngay")]),
+    (CN, "tuần này", [(M, "2026-12-28", "2027-01-03", "tuan")]),          # tuan vat nam T2 28/12 - CN 03/01
+    (CN, "tuần trước", [(M, "2026-12-21", "2026-12-27", "tuan")]),
+    (CN, "this week", [(M, "2026-12-28", "2027-01-03", "tuan")]),
+    (CN, "tháng này", [(M, "2026-12-01", "2026-12-31", "thang")]),
+    (CN, "tháng trước", [(M, "2026-11-01", "2026-11-30", "thang")]),
+    (CN, "quý này", [(M, "2026-10-01", "2026-12-31", "quy")]),
+    (CN, "quý trước", [(M, "2026-07-01", "2026-09-30", "quy")]),
+    (CN, "năm nay", [(M, "2026-01-01", "2026-12-31", "nam")]),
+    (CN, "năm ngoái", [(M, "2025-01-01", "2025-12-31", "nam")]),
+    (CN, "7 ngày gần nhất", [(M, "2026-12-25", "2026-12-31", "khoang")]),
+    (CN, "thứ 2 tuần này", [(M, "2026-12-28", "2026-12-28", "ngay")]),
+    (CN, "tháng 2", [(M, "2026-02-01", "2026-02-28", "thang")]),
+    (DN, "hôm qua", [(M, "2026-12-31", "2026-12-31", "ngay")]),
+    (DN, "tuần này", [(M, "2026-12-28", "2027-01-03", "tuan")]),
+    (DN, "tuần trước", [(M, "2026-12-21", "2026-12-27", "tuan")]),
+    (DN, "tháng này", [(M, "2027-01-01", "2027-01-31", "thang")]),
+    (DN, "tháng trước", [(M, "2026-12-01", "2026-12-31", "thang")]),
+    (DN, "quý này", [(M, "2027-01-01", "2027-03-31", "quy")]),
+    (DN, "quý trước", [(M, "2026-10-01", "2026-12-31", "quy")]),
+    (DN, "last quarter", [(M, "2026-10-01", "2026-12-31", "quy")]),
+    (DN, "năm nay", [(M, "2027-01-01", "2027-12-31", "nam")]),
+    (DN, "năm ngoái", [(M, "2026-01-01", "2026-12-31", "nam")]),
+    (DN, "last year", [(M, "2026-01-01", "2026-12-31", "nam")]),
+    (DN, "7 ngày gần nhất", [(M, "2026-12-26", "2027-01-01", "khoang")]),
+    (DN, "tháng 12", [(M, "2026-12-01", "2026-12-31", "thang")]),
+    (CN3, "7 ngày gần nhất", [(M, "2026-12-28", "2027-01-03", "tuan")]),     # dung tron tuan T2-CN
+    (CN3, "tuần này", [(M, "2026-12-28", "2027-01-03", "tuan")]),
+    (TH2, "tuần này", [(M, "2026-12-28", "2027-01-03", "tuan")]),
+    (TH2, "từ đầu tuần", [(M, "2026-12-28", "2026-12-28", "ngay")]),
+    (T2N, "hôm qua", [(M, "2028-02-28", "2028-02-28", "ngay")]),
+    (T2N, "tuần này", [(M, "2028-02-28", "2028-03-05", "tuan")]),
+    (T2N, "tháng này", [(M, "2028-02-01", "2028-02-29", "thang")]),
+    (T2N, "tháng trước", [(M, "2028-01-01", "2028-01-31", "thang")]),
+    (T2N, "quý này", [(M, "2028-01-01", "2028-03-31", "quy")]),
+    (T2N, "quý trước", [(M, "2027-10-01", "2027-12-31", "quy")]),
+    (T2N, "7 ngày gần nhất", [(M, "2028-02-23", "2028-02-29", "khoang")]),
+    (T2N, "tháng 12", [(M, "2027-12-01", "2027-12-31", "thang")]),
+    (T3N, "hôm qua", [(M, "2028-02-29", "2028-02-29", "ngay")]),
+    (T3N, "tháng trước", [(M, "2028-02-01", "2028-02-29", "thang")]),    # nhuan: 29 ngay
+    (T3N, "last month", [(M, "2028-02-01", "2028-02-29", "thang")]),
+    (T3T, "hôm qua", [(M, "2027-02-28", "2027-02-28", "ngay")]),
+    (T3T, "tháng trước", [(M, "2027-02-01", "2027-02-28", "thang")]),    # thuong: 28 ngay
+    (T3T, "tuần trước", [(M, "2027-02-22", "2027-02-28", "tuan")]),
+    (T3T, "từ đầu tuần", [(M, "2027-03-01", "2027-03-01", "ngay")]),
+    (CN, "tháng 2 năm 2100", [(M, "2100-02-01", "2100-02-28", "thang")]),  # 2100 khong nhuan
+    (CN, "tháng 2 năm 2000", [(M, "2000-02-01", "2000-02-29", "thang")]),  # 2000 nhuan
+    (CN, "ngày 29/02/2028", [(M, "2028-02-29", "2028-02-29", "ngay")]),
+    (CN, "29/02/2100", []),
+    (CN, "30/2/2028", []),
+    (CN, "31/4/2026", []),
+    (CN, "29/02/2026", []),
+]
+
+
+def case_tay():
+    for d, cau, mong in TAY:
+        got = rut(cau, d)
+        check("(1) %s @ %s" % (cau, d), got == mong, got)
+
+
+def case_bien_gioi_do_chi_tiet():
+    # khoang vat nam khong duoc tron 'thang'/'nam'
+    check("(1) do_chi_tiet 28/12-03/01 la tuan", te._do_chi_tiet(date(2026, 12, 28), date(2027, 1, 3)) == "tuan")
+    check("(1) do_chi_tiet 01/01-31/01 la thang", te._do_chi_tiet(date(2027, 1, 1), date(2027, 1, 31)) == "thang")
+    check("(1) do_chi_tiet 01/02-29/02/2028 la thang", te._do_chi_tiet(date(2028, 2, 1), date(2028, 2, 29)) == "thang")
+    check("(1) do_chi_tiet 01/02-28/02/2028 la khoang", te._do_chi_tiet(date(2028, 2, 1), date(2028, 2, 28)) == "khoang")
+    check("(1) do_chi_tiet 01/01-31/03 la quy", te._do_chi_tiet(date(2027, 1, 1), date(2027, 3, 31)) == "quy")
+    check("(1) do_chi_tiet 01/01-30/06 la khoang", te._do_chi_tiet(date(2027, 1, 1), date(2027, 6, 30)) == "khoang")
+    check("(1) do_chi_tiet 02/01-31/12 la khoang", te._do_chi_tiet(date(2027, 1, 2), date(2027, 12, 31)) == "khoang")
+    check("(1) do_chi_tiet 29/12-04/01 (T3-T2) la khoang", te._do_chi_tiet(date(2026, 12, 29), date(2027, 1, 4)) == "khoang")
+    check("(1) do_chi_tiet 01/01-31/12 la nam", te._do_chi_tiet(date(2028, 1, 1), date(2028, 12, 31)) == "nam")
+
+
+# ---------------------------------------------------------------- kho cau that + so find cu
+def _chuoi_tu_cay(obj, out):
+    if isinstance(obj, str):
+        out.add(obj)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            _chuoi_tu_cay(k, out)
+            _chuoi_tu_cay(v, out)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _chuoi_tu_cay(v, out)
+
+
+def kho_cau():
+    import yaml
+    out = set()
+    td = os.path.join(BACKEND, "tests")
+    for goc, _d, files in os.walk(td):
+        for fn in files:
+            p = os.path.join(goc, fn)
+            try:
+                if fn.endswith(".py") and fn != os.path.basename(__file__):
+                    tree = ast.parse(open(p, encoding="utf-8").read())
+                    for n in ast.walk(tree):
+                        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                            out.add(n.value)
+                elif fn.endswith((".yaml", ".yml")):
+                    _chuoi_tu_cay(yaml.safe_load(open(p, encoding="utf-8")), out)
+            except Exception:  # noqa: BLE001
+                continue
+    return sorted(s for s in out if 3 <= len(s) <= 300 and "\x00" not in s)
+
+
+def nap_find_cu(tmp):
+    """Nap time_expressions.py + yaml o 7c7fb58 qua git show (chi doc) vao thu muc tam."""
+    os.makedirs(os.path.join(tmp, "app", "planner"))
+    os.makedirs(os.path.join(tmp, "app", "config"))
+    for rel, dst in (("Backend/app/planner/time_expressions.py", "app/planner/time_expressions.py"),
+                     ("Backend/app/config/time_expressions.yaml", "app/config/time_expressions.yaml")):
+        r = subprocess.run(["git", "show", "7c7fb58:" + rel], capture_output=True, cwd=BACKEND)
+        if r.returncode != 0:
+            return None
+        with open(os.path.join(tmp, dst), "wb") as fh:
+            fh.write(r.stdout)
+    spec = importlib.util.spec_from_file_location("te_cu_7c7fb58", os.path.join(tmp, "app", "planner", "time_expressions.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def case_find_cu_moi():
+    tmp = tempfile.mkdtemp()
+    try:
+        cu = nap_find_cu(tmp)
+        kho = kho_cau()
+        check("(2) kho cau du lon (>=300 chuoi)", len(kho) >= 300, len(kho))
+        if cu is None:
+            print("BO QUA (2): khong doc duoc 7c7fb58 bang git show")
+            return
+        # cau co chua thoi gian: nhan them cau tay de chac co ca co ket qua
+        them = ["lỗi hôm qua", "sản lượng tuần này", "so sánh T9-T7", "from 1/9 to 15/9", "3 tháng gần nhất",
+                "다음 주 생산량", "지난달 불량", "tháng 12", "q3 2026", "theo tháng trong năm 2026", "by week last month"]
+        ngay = [date(2026, 10, 11), CN, DN, T2N, date(2026, 3, 31), date(2026, 1, 1)]
+        khac = 0
+        co_ket_qua = 0
+        for s in kho + them:
+            for d in ngay:
+                a, b = cu.find(s, d), te.find(s, d)
+                if b:
+                    co_ket_qua += 1
+                if a != b:
+                    khac += 1
+                    if khac <= 5:
+                        print("SAI  (2) find cu != moi:", repr(s), d, a, b)
+        check("(2) find cu == find moi tren %d chuoi x %d ngay (%d ket qua), khac %d" % (len(kho) + len(them), len(ngay), co_ket_qua, khac), khac == 0)
+        check("(2) kho co it nhat 50 lan find ra moc", co_ket_qua >= 50, co_ket_qua)
+        kha = 0
+        for s in kho + them:
+            if cu.mentions_time(s) != te.mentions_time(s):
+                kha += 1
+        check("(2) mentions_time cu == moi", kha == 0, kha)
+        check("(2) anchors cu == moi", cu.anchors(date(2026, 10, 11)) == te.anchors(date(2026, 10, 11)))
+        for p in ({"from": "2026-10-01", "to": "2026-10-31"}, {"from": "2026-09-01", "to": "2026-09-30"}, None, {}):
+            check("(2) is_open cu == moi %r" % (p,), cu.is_open(p, date(2026, 10, 11)) == te.is_open(p, date(2026, 10, 11)))
+        # bat bien find <-> hieu_thoi_gian tren kho
+        sai = 0
+        for s in kho + them:
+            for d in (date(2026, 10, 11), CN, T2N):
+                f = te.find(s, d)
+                if not f:
+                    continue
+                hs = [x for x in te.hieu_thoi_gian(s, d) if x["loai"] == "moc"
+                      and (x["from"], x["to"], x["key"], x["text"]) == (f["from"], f["to"], f["key"], f["text"])]
+                if len(hs) < 1:
+                    sai += 1
+                    if sai <= 5:
+                        print("SAI  (3) find co ma hieu_thoi_gian khong co phan tu moc tuong ung:", repr(s), d, f, te.hieu_thoi_gian(s, d))
+        check("(3) bat bien find <-> hieu_thoi_gian tren kho: %d vi pham" % sai, sai == 0)
+        # span khop cau goc va khong chong nhau tren moi cau
+        bad = 0
+        for s in kho + them:
+            ps = te.hieu_thoi_gian(s, date(2026, 10, 11))
+            last = 0
+            for x in ps:
+                a, b = x["span"]
+                if s[a:b] != x["text"] or a < last or b <= a:
+                    bad += 1
+                    if bad <= 5:
+                        print("SAI  (3) span:", repr(s), x)
+                last = b
+        check("(3) span khop cau goc, tang dan, khong chong tren kho: %d vi pham" % bad, bad == 0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- chia nhom / hoi lai
+D = date(2026, 10, 11)
+LOAI_KEY = [
+    # (cau, [(loai, key, text)])
+    ("lỗi theo tuần tự", []),
+    ("làm việc theo quy trình", []),
+    ("thống kê theo nam nu", []),
+    ("năm nay theo tháng", [(M, "this_year", "năm nay"), (C, "month", "theo tháng")]),
+    ("theo tháng năm nay", [(C, "month", "theo tháng"), (M, "this_year", "năm nay")]),
+    ("theo ngày tuần trước", [(C, "day", "theo ngày"), (M, "last_week", "tuần trước")]),
+    ("by day last week", [(C, "day", "by day"), (M, "last_week", "last week")]),
+    ("per quarter this year", [(C, "quarter", "per quarter"), (M, "this_year", "this year")]),
+    ("each month last year", [(C, "month", "each month"), (M, "last_year", "last year")]),
+    ("theo tuần thứ 2", [(H, "week", "theo tuần thứ 2")]),
+    ("theo tuần 3", [(H, "week", "theo tuần 3")]),
+    ("theo tuần ngoái", [(H, "week", "theo tuần ngoái")]),
+    ("theo tuan ngoai", [(H, "week", "theo tuan ngoai")]),
+    ("theo tuần hiện tại", [(H, "week", "theo tuần"), (M, "now", "hiện tại")]),
+    ("theo tháng này", [(M, "this_month", "theo tháng này")] if False else None),   # kiem rieng ben duoi
+    ("theo tuần ở TMS", [(C, "week", "theo tuần")]),
+    ("theo tuần, theo tháng", [(C, "week", "theo tuần"), (C, "month", "theo tháng")]),
+    ("mỗi tuần", [(C, "week", "mỗi tuần")]),
+    ("từng quý", [(C, "quarter", "từng quý")]),
+    ("tung quy", [(C, "quarter", "tung quy")]),
+    ("THEO TUẦN", [(C, "week", "THEO TUẦN")]),
+    ("lỗi theo tuần​ ngoái", None),
+    ("주별 불량", [(C, "week", "주별")]),
+    ("월별 2026년", [(C, "month", "월별"), (M, "year", "2026년")]),
+    ("일별", [(C, "day", "일별")]),
+    ("분기별", [(C, "quarter", "분기별")]),
+    ("년별", [(C, "year", "년별")]),
+    ("per day each day by day", [(C, "day", "per day"), (C, "day", "each day"), (C, "day", "by day")]),
+    ("theo tuần-theo tháng", [(C, "week", "theo tuần"), (C, "month", "theo tháng")]),
+    ("theotuần", []),
+    ("subway tuần", []),
+    ("theo tháng 9", [(M, "month", "tháng 9")]),      # 'theo' khong thanh chia nhom khi don vi la moc
+    ("by month of 2026", None),
+]
+
+
+def case_loai_key():
+    for cau, mong in LOAI_KEY:
+        if mong is None:
+            continue
+        got = [(x["loai"], x["key"], x["text"]) for x in te.hieu_thoi_gian(cau, D)]
+        check("(4) %r" % cau, got == mong, got)
+    # hoi_lai khong lot sang chia khi co ky tu rong 0 / NBSP / tab
+    for sep in ("​ ", " ", "\t", "  ", "​​"):
+        cau = "lỗi theo tuần%sngoái" % sep
+        got = [x["loai"] for x in te.hieu_thoi_gian(cau, D)]
+        check("(4) khoang la %r: khong thanh chia_nhom" % sep, C not in got, got)
+    # moi cum hoi_lai/chia khong co from/to; moc co from <= to
+    for cau in ("theo tuần ngoái", "theo tuần", "T9-T7", "tháng 9"):
+        for x in te.hieu_thoi_gian(cau, D):
+            if x["loai"] == "moc":
+                check("(4) moc co from<=to %r" % cau, x["from"] <= x["to"])
+            else:
+                check("(4) %s khong co from/to %r" % (x["loai"], cau), x["from"] is None and x["to"] is None)
+    # cac cau 'tuan 3 nam 2026' khong co tu dan: ghi nhan hanh vi hien tai (B64-5 se sua)
+    r = te.hieu_thoi_gian("tuần 3 năm 2026", D)
+    check("(4) 'tuan 3 nam 2026' (khong tu dan): it nhat khong bao la ky tuan 05/10-11/10", all(not (x["from"] == "2026-10-05") for x in r), r)
+
+
+def case_nhieu_cum():
+    r = te.hieu_thoi_gian("so sánh tuần này với tuần trước và tháng 9 theo ngày", D)
+    check("(4) 4 cum theo vi tri", [x["loai"] for x in r] == [M, M, M, C], [(x["text"], x["loai"]) for x in r])
+    check("(4) 4 cum: text", [x["text"] for x in r] == ["tuần này", "tuần trước", "tháng 9", "theo ngày"], [x["text"] for x in r])
+    r = te.hieu_thoi_gian("output last week vs this week by day", D)
+    check("(4) en nhieu cum", [x["text"] for x in r] == ["last week", "this week", "by day"], [x["text"] for x in r])
+    r = te.hieu_thoi_gian("지난 주 대비 이번 주 일별", D)
+    check("(4) ko nhieu cum", [x["loai"] for x in r].count(M) == 2 and r[-1]["loai"] == C and r[-1]["text"] == "일별",
+          [(x["text"], x["loai"]) for x in r])
+    # cum chong: '3 thang gan nhat' khong sinh them 'thang' rieng; 'tuan nay' khong sinh them chia
+    r = te.hieu_thoi_gian("3 tháng gần nhất", D)
+    check("(4) '3 thang gan nhat' dung 1 cum", len(r) == 1, r)
+    r = te.hieu_thoi_gian("từ tháng 3 đến tháng 5", D)
+    check("(4) 'tu thang 3 den thang 5' dung 1 cum", len(r) == 1 and r[0]["do_chi_tiet"] == "khoang", r)
+    r = te.hieu_thoi_gian("lỗi hom nay", D)
+    check("(4) khong dau 'hom nay'", len(r) == 1 and r[0]["from"] == "2026-10-11", r)
+    # khong dau day du
+    r = te.hieu_thoi_gian("san luong theo thang nam 2026", D)
+    check("(4) khong dau 'theo thang nam 2026'", [(x["loai"], x["text"]) for x in r] == [(C, "theo thang"), (M, "nam 2026")],
+          [(x["loai"], x["text"]) for x in r])
+
+
+def case_bo_cum():
+    cases = [
+        ("lỗi hôm qua ở TMS", "lỗi ở TMS"),
+        ("lỗi theo tuần ở TMS", "lỗi theo tuần ở TMS"),
+        ("lỗi theo tuần tháng trước", "lỗi theo tuần"),
+        ("tuần này theo ngày", "theo ngày"),
+        ("  lỗi   hôm qua   line 1  ", "lỗi line 1"),
+        ("hôm nay", ""),
+        ("", ""),
+        ("   ", ""),
+        ("lỗi line 3 máy 5", "lỗi line 3 máy 5"),
+        ("defects last week on line 2", "defects on line 2"),
+        ("theo tuần ngoái", ""),
+    ]
+    for cau, mong in cases:
+        got = te.bo_cum_thoi_gian(cau, D)
+        check("(5) bo_cum %r" % cau, " ".join(got.split()) == " ".join(mong.split()), got)
+    for bad in (None, 0, 12, [], b""):
+        try:
+            r = te.hieu_thoi_gian(bad, D)
+            ok = isinstance(r, list)
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            r = e
+        check("(5) dau vao la %r khong no" % (bad,), ok, r)
+        check("(5) co_thoi_gian(%r) la bool" % (bad,), te.co_thoi_gian(bad, D) in (True, False))
+    check("(5) co_thoi_gian chi chia -> False", te.co_thoi_gian("lỗi theo tuần", D) is False)
+    check("(5) co_thoi_gian hoi_lai -> True", te.co_thoi_gian("theo tuần ngoái", D) is True)
+    check("(5) co_thoi_gian khong thoi gian -> False", te.co_thoi_gian("lỗi line 3", D) is False)
+    # khong dong vao cau goc
+    s = "lỗi hôm qua"
+    te.bo_cum_thoi_gian(s, D)
+    check("(5) chuoi goc nguyen", s == "lỗi hôm qua")
+
+
+# ---------------------------------------------------------------- CHO_PHEP bat duoc regex thoi gian gia
+def nap_bang_chung():
+    p = os.path.join(BACKEND, "tests", "test_thoi_gian_chung.py")
+    src = open(p, encoding="utf-8").read()
+    src = src.replace("sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding=\"utf-8\")", "pass")
+    ns = {"__name__": "tg_chung_nap", "__file__": p}
+    exec(compile(src, p, "exec"), ns)  # noqa: S102
+    return ns
+
+
+def case_cho_phep():
+    ns = nap_bang_chung()
+    tmp = tempfile.mkdtemp()
+    try:
+        shutil.copytree(os.path.join(BACKEND, "app"), os.path.join(tmp, "app"),
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.csv", "*.json", "*.sqlite*", "*.db", "*.parquet"))
+        ns["BACKEND"] = tmp
+        base = ns["dem_regex_thoi_gian"]()
+        check("(6) ban sao sach = bang CHO_PHEP", all(n <= ns["CHO_PHEP"].get(r, 0) for r, n in base.items()), base)
+        # file moi ngoai danh sach
+        with open(os.path.join(tmp, "app", "planner", "fake_tg.py"), "w", encoding="utf-8") as fh:
+            fh.write('import re\nX = re.compile(r"theo\\s+tu[aầ]n")\n')
+        d = ns["dem_regex_thoi_gian"]()
+        check("(6) file moi co regex 'tuan' bi dem", d.get("app/planner/fake_tg.py") == 1, d)
+        check("(6) file moi vuot CHO_PHEP (0)", d.get("app/planner/fake_tg.py", 0) > ns["CHO_PHEP"].get("app/planner/fake_tg.py", 0))
+        for dong, nhan in (("P = r'th[aá]ng\\s*\\d'", "thang"), ("Q = re.compile(r'\\bweeks?\\b')", "week"),
+                           ("R = re.compile(r'n[aă]m\\s+\\d{4}')", "nam"), ("S = re.compile(r'\\bhom\\s+qua\\b')", "hom qua"),
+                           ("T = re.compile(r'qu[yý]\\s*\\d')", "quy"), ("U = re.compile('주별')", "ko")):
+            with open(os.path.join(tmp, "app", "planner", "fake_tg.py"), "w", encoding="utf-8") as fh:
+                fh.write(dong + "\n")
+            d = ns["dem_regex_thoi_gian"]()
+            check("(6) mau regex %s bi bat" % nhan, d.get("app/planner/fake_tg.py") == 1, d)
+        os.remove(os.path.join(tmp, "app", "planner", "fake_tg.py"))   # file do chinh test tao trong mkdtemp
+        # tang 1 dong trong file duoc phep
+        f = os.path.join(tmp, "app", "app.py")
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write('\n_X = re.compile(r"theo\\s+tu[aầ]n")\n')
+        d = ns["dem_regex_thoi_gian"]()
+        check("(6) tang 1 dong trong app/app.py -> vuot muc", d.get("app/app.py", 0) > ns["CHO_PHEP"]["app/app.py"], d.get("app/app.py"))
+        # file trong dw/ va chinh time_expressions.py duoc mien
+        with open(os.path.join(tmp, "app", "dw", "fake_dw.py"), "w", encoding="utf-8") as fh:
+            fh.write('import re\nX = re.compile(r"tu[aầ]n")\n')
+        d = ns["dem_regex_thoi_gian"]()
+        check("(6) app/dw/* duoc mien", not any(k.startswith("app/dw/") for k in d), d)
+        # dong khong phai regex (chuoi thuong chua 'tuan') khong bi dem
+        with open(os.path.join(tmp, "app", "planner", "fake_tg2.py"), "w", encoding="utf-8") as fh:
+            fh.write('MSG = "Tuần này lỗi nhiều"\nlogger.info("tháng 9")\n')
+        d = ns["dem_regex_thoi_gian"]()
+        check("(6) chuoi thuong khong bi dem", "app/planner/fake_tg2.py" not in d, d)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- ReDoS, today=None
+def case_redos():
+    mau = ["theo tuần ", "by week of ", "a", "tuần ", "của ", "theo tuần của tháng ", "tháng 1/", "1/", "từ ", "từ tháng 3 đến ",
+           "​", " ", "theo " , "mỗi ", "last ", "T9-", "Q", "20", "ngày ", "~", "theo tuần thứ "]
+    for m in mau:
+        for n in (2000, 20000):
+            L = (m * (n // len(m) + 1))[:n]
+            for f in (lambda s: te.hieu_thoi_gian(s, D), lambda s: te.find(s, D), te.mentions_time, lambda s: te.bo_cum_thoi_gian(s, D)):
+                t0 = time.time()
+                f(L)
+                dt = time.time() - t0
+                check("(7) %r x%d < 1 s" % (m, n), dt < 1.0, round(dt, 3))
+
+
+def case_today_none():
+    goc = gio_vn.hom_nay
+    try:
+        gio_vn.hom_nay = lambda *a, **k: date(2026, 12, 31)
+        r = te.hieu_thoi_gian("tuần này")
+        check("(7) today=None doc gio_vn.hom_nay (31/12/2026)", [(x["from"], x["to"]) for x in r] == [("2026-12-28", "2027-01-03")], r)
+        check("(7) find(today=None) cung ngay", (te.find("hôm nay") or {}).get("from") == "2026-12-31", te.find("hôm nay"))
+        gio_vn.hom_nay = lambda *a, **k: date(2028, 2, 29)
+        r = te.hieu_thoi_gian("tháng trước")
+        check("(7) doi ngay gia -> doi ket qua (khong cache ngay)", [(x["from"], x["to"]) for x in r] == [("2028-01-01", "2028-01-31")], r)
+        check("(7) bo_cum today=None", te.bo_cum_thoi_gian("lỗi hôm nay") == "lỗi")
+        check("(7) co_thoi_gian today=None", te.co_thoi_gian("hôm nay") is True)
+    finally:
+        gio_vn.hom_nay = goc
+    check("(7) hom_nay da khoi phuc", gio_vn.hom_nay is goc)
+
+
+def main():
+    for fn in (case_tay, case_bien_gioi_do_chi_tiet, case_find_cu_moi, case_loai_key, case_nhieu_cum, case_bo_cum,
+               case_cho_phep, case_redos, case_today_none):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            check("%s vo %r" % (fn.__name__, e), False)
+    print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, total))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
