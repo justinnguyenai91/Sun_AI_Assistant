@@ -73,6 +73,16 @@ expressions:
         - 'tu[aầ]n@KT@(?:th[uứ]@KT@)?\d{1,2}@KT@(?:/|-|n[aă]m)@KT@\d{4}(?![\d/])@KT@(?:v[aà]|,|&|so@KT@v[oớ]i|v[oớ]i)@KT@tu[aầ]n@KT@(?:th[uứ]@KT@)?\d{1,2}(?![\d/])(?!@KT@(?:/|-|(?:c[uủ]a@KT@)?n[aă]m)@KT@\d{4})'
       en:
         - '\bweeks?@KT@\d{1,2}(?![\d/])@KT@(?:and|,|&|vs\.?|versus)@KT@(?:week@KT@)?\d{1,2}(?!\d)'
+  # "theo tuan 09/2026", "by week 9-2026" (dieu phoi 13/10 luat B): tu dan + "N/YYYY" doc duoc ca
+  # "chia theo tuan trong thang 9" lan "tuan 9" -> khong chac, hoi lai. "tuan 9/2026" khong tu dan
+  # van la tuan ISO o muc duoi.
+  - key: week
+    rule: hoi_lai
+    patterns:
+      vi:
+        - '\b(?:theo|t[uừ]ng|m[oỗ]i)@KT1@tu[aầ]n@KT@\d{1,2}(?!\d)@KT@[/-]@KT@\d{4}(?![\d/])'
+      en:
+        - '\b(?:by|per|each)@KT1@weeks?@KT@\d{1,2}(?!\d)@KT@[/-]@KT@\d{4}(?![\d/])'
   - key: week_iso
     rule: week_iso
     patterns:
@@ -344,7 +354,9 @@ expressions:
       # "cua 2026": thong nhat voi en "of 2026" (dieu phoi 12/10) — nam 4 chu so la moc ro;
       # "cua 3"/"cua 26" khong khop (can 19xx/20xx) nen van hoi lai.
       vi: ['n[aă]m\s*(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))',
-           '\bc[uủ]a\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
+           '\bc[uủ]a\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))',
+           # "trong 2026" = ca nam, thong nhat voi en "in 2026" (dieu phoi 13/10 luat B)
+           '\btr[oò]ng\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
       en: ['\b(?:in|for|during|year|of)\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
       ko: ['(?P<year>(?:19|20)\d{2})\s*년(?!\s*\d)']
 

@@ -109,6 +109,47 @@ def phan_a():
     check("A6 cua 2026-09 -> thang 9", ft("theo tuần của 2026-09") == ("2026-09-01", "2026-09-30"),
           ft("theo tuần của 2026-09"))
     check("A6 'của 2026x' khong la moc", ft("mã ABC của 2026x") is None, ft("mã ABC của 2026x"))
+    # vong 7 luat A (dieu phoi 13/10): nam sau gioi tu con so / tu thoi gian dinh sau -> moc cu the
+    # nam trong nam thang, con lai hoi lai; KHONG BAO GIO ra ca nam
+    for q, want in (("của 2026 quý 3", ("2026-07-01", "2026-09-30")), ("của 2026 tháng 9", ("2026-09-01", "2026-09-30")),
+                    ("lỗi của 2026, quý 3", ("2026-07-01", "2026-09-30")), ("of 2026 Q3", ("2026-07-01", "2026-09-30")), ("CUA 2026 THANG 9", ("2026-09-01", "2026-09-30")),
+                    ("của 2026" + ZW + " tháng 9", ("2026-09-01", "2026-09-30")),
+                    ("của 2026 ngày 5/9", ("2026-09-05", "2026-09-05")),
+                    ("theo tuần của 2026 tháng 9", ("2026-09-01", "2026-09-30"))):
+        check("A7 nam + moc cu the trong nam -> moc cu the %r" % q, ft(q) == want and "hoi_lai" not in loai(q),
+              (ft(q), loai(q)))
+    check("A7 'theo tuần của 2026 tháng 9' van chia tuan", "chia_nhom" in loai("theo tuần của 2026 tháng 9"),
+          loai("theo tuần của 2026 tháng 9"))
+    for q in ("của 2026.09", "của 2026,09", "của 2026:09", "của 2026 - 09", "của 2026" + chr(0x2212) + "09",
+              "của 2026'09", "của 2026.09.05", "of 2026.09", "in 2026 09", "trong 2026.09", "for 2026;09",
+              "của 2026 / 09",
+              # luat B: hai nam / khoang nam / moc mau thuan
+              "của 2026 và 2025", "của 2026, 2025", "of 2026 and 2025", "của 2026 đến 2027", "cua 2026 den 2027",
+              "in 2026 to 2027", "của 2026 hôm qua", "of 2026 yesterday", "của 2026 tháng trước",
+              # moc cu the NGOAI nam (thang 12 chua toi -> 12/2025) / tuan so
+              "của 2026 tháng 12", "của 2026 tuần 3", "của 2026 năm 2025",
+              # gioi tu Anh + moc cu the: cu (6cbb0e1) ra ca nam, B64-0 khoa find cu == moi -> hoi lai
+              "in 2026 September", "for 2026 quarter 3"):
+        f = ft(q)
+        check("A7 nam co duoi -> hoi lai %r" % q, f is None and "hoi_lai" in loai(q), (f, loai(q)))
+    # luat B: "theo tuan N/YYYY" -> hoi lai (tuan 9 hay chia trong thang 9?); khong tu dan van la tuan ISO
+    for q in ("theo tuần 09/2026", "theo tuần 9-2026", "theo tuan 9/2026", "từng tuần 9 / 2026", "by week 9/2026"):
+        check("A7 theo tuan N/YYYY -> hoi lai %r" % q, ft(q) is None and "hoi_lai" in loai(q), (ft(q), loai(q)))
+    check("A7 'tuần 9/2026' van tuan ISO", ft("tuần 9/2026") == ("2026-02-23", "2026-03-01"), ft("tuần 9/2026"))
+    # luat B: "trong 2026" = ca nam nhu "in 2026"; khong nuot so ngan / tu khac
+    for q in ("trong 2026", "lỗi trong 2026", "TRONG 2026", "trong 2026 theo tháng", "in 2026",
+              "của 2026 theo tháng", "của 2026 tháng nào cao nhất", "năm 2026 tháng 12", "lỗi năm 2026 - 5 lỗi",
+              "của 2026?", "của 2026. Line 3 thì sao"):
+        check("A7 ca nam %r" % q, ft(q) == Y26 and "hoi_lai" not in loai(q), (ft(q), loai(q)))
+    for q in ("trong 26", "trong 3 ngày", "trong 20266", "của 2026_09"):
+        check("A7 'trong' khong phai nam 4 chu so khong ra ca nam %r" % q, ft(q) != Y26, ft(q))
+    # ReDoS: nhieu moc nam co duoi
+    for q in ("của 2026." * 2500, "of 2026/" * 2000 + "x", "trong 2026 và " * 1500):
+        t0 = time.monotonic()
+        te.find(q, D)
+        te.hieu_thoi_gian(q, D)
+        dt = time.monotonic() - t0
+        check("A7 ReDoS %d ky tu < 1 s (%.3f)" % (len(q), dt), dt < 1.0)
     # ReDoS: chuoi dai sau "sau ngay X"
     for q in ("sau ngày 5/9 " + "đến " * 3000, "sau ngày 5/9" + " -" * 3000 + "x", "after 5/9 " + "to " * 3000):
         t0 = time.monotonic()

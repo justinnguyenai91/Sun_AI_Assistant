@@ -458,8 +458,15 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
                 # B64-5 v3: cau co BAT KY cum hoi_lai nao thi ca ky la chua ro. Tra moc con lai ("sau ngay
                 # 5/9 truoc ngay 20/9" -> 06/09..hom nay) la nuot phan nguoi dung da gioi han -> sai so lang
                 # le. Chi xet khi da co moc: cau khong moc (da so) khoi ton them mot luot hieu_thoi_gian.
-                if any(x["loai"] == "hoi_lai" for x in hieu_thoi_gian(t, today)):
+                hs = hieu_thoi_gian(t, today)
+                if any(x["loai"] == "hoi_lai" for x in hs):
                     return None
+                # B64-5 v7 (luat A): moc nam da nhuong cho moc cu the dinh sau ("cua 2026 quy 3") ->
+                # khong con trong danh sach; tim tiep o cac muc sau de ra dung moc cu the do.
+                if e["rule"] == "year" and not any(
+                        x["loai"] == "moc" and x["key"] == e["key"] and x["text"] == m.group(0).strip()
+                        for x in hs):
+                    continue
                 return {"from": r[0].isoformat(), "to": r[1].isoformat(),
                         "key": e["key"], "lang": lang, "text": m.group(0).strip()}
     return None
@@ -580,6 +587,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
                 bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
     _moc_cut(t, lead, out, phu, bat_dau)
+    _nam_co_duoi(t, lead, out, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
     out.sort(key=lambda x: x["span"])
@@ -639,6 +647,61 @@ def _moc_cut(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, bat_d
         _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
         bat_dau.pop(s, None)
         bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
+
+
+# B64-5 v7 (luat A, dieu phoi 13/10): moc NAM so ("cua 2026", "of 2026", "in 2026") con chu so hay
+# tu thoi gian dinh ngay sau ("cua 2026.09", "cua 2026 quy 3", "of 2026 and 2025", "cua 2026 hom qua")
+# -> nguoi dung noi nhieu hon mot nam; tra ca nam la nuot phan con lai. Hang rao cu chi biet "-"/"/",
+# va tung dau van lot -> phan cach la BAT KY ky tu khong phai chu/so (tru het cau ?!\n).
+_NAM_SO = re.compile(r"(?:19|20)\d{2}$")
+# Chi moc nam sau GIOI TU (cua/of/in/trong/for/during) — dung pham vi loi da gap. "nam 2026 thang 12"
+# tu 6cbb0e1 ra ca nam va bo B64-0 tester khoa hanh vi do (find cu == moi) -> khong dung toi o day.
+_TIEN_TO_NAM = re.compile(r"(?:c[uủ]a|of|in|tr[oò]ng|for|during)\b", re.I)
+_TIEN_TO_VI = re.compile(r"(?:c[uủ]a|tr[oò]ng)\b", re.I)
+_NOI_NAM = r"[^\w\n?!]{0,8}"
+_DUOI_NAM = re.compile(
+    _NOI_NAM + r"(?:\d|(?:th[aá]ng|qu[yý]|tu[aầ]n|ng[aà]y|h[oô]m|n[aă]m|[dđ][eế]n|t[oớ]i|v[aà]"
+    r"|months?|quarters?|weeks?|days?|years?|and|to|until|till|through|thru|today|yesterday"
+    r"|january|february|march|april|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|q\d|t\d{1,2}|w\d{1,2})(?![^\W\d_]))", re.I)
+# "nam 2026 thang nao cao nhat": hoi chon trong nam, khong phai moc thu hai -> nam van dung.
+_DON_VI_NAO = re.compile(
+    _NOI_NAM + r"(?:th[aá]ng|qu[yý]|tu[aầ]n|ng[aà]y|months?|quarters?|weeks?|days?)\s+n[aà]o\b", re.I)
+_GAN_NAM = 12
+# Moc dinh sau duoc COI la lam ro trong nam (thang/quy/ngay theo lich). Moc tuong doi (hom qua,
+# thang truoc), tuan so, nam khac: mau thuan hoac khong chac -> hoi lai.
+_LAM_RO_NAM = frozenset({"month", "month_year", "month_span", "quarter", "quarter_year",
+                         "day_month", "day_text", "day_full", "date_range"})
+
+
+def _nam_co_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int, tuple]) -> None:
+    # tra theo vi tri dau cum (cac cum khong chong nhau nen moi vi tri mot cum): moi moc nam chi xet
+    # _GAN_NAM o ke tiep -> tuyen tinh, cau 20.000 ky tu toan "of 2026/" khong thanh bac hai
+    theo_dau = {y["span"][0] - lead: y for y in out if y["loai"] in ("moc", "hoi_lai")}
+    bo = set()
+    for x in out:
+        if (x["key"] != "year" or x["loai"] != "moc" or not _NAM_SO.search(x["text"])
+                or not _TIEN_TO_NAM.match(x["text"])):
+            continue
+        s, e = x["span"][0] - lead, x["span"][1] - lead
+        y = next((theo_dau[i] for i in range(e, e + _GAN_NAM + 1) if i in theo_dau), None)
+        if y is None and (not _DUOI_NAM.match(t, e) or _DON_VI_NAO.match(t, e)):
+            continue
+        # Nhuong cho moc cu the chi o gioi tu Viet (cua/trong): dung hanh vi 6cbb0e1 ("cua 2026 quy 3" ->
+        # quy 3, cu khong co muc "cua <nam>"). Gioi tu Anh "in 2026 September" cu ra CA NAM va bo B64-0
+        # tester khoa find cu == moi (duoi thoi gian khong mien tru) -> hoi lai: van khong de nam thang,
+        # ma khong doi sang mot moc moi chua duoc duyet.
+        if (y is not None and y["loai"] == "moc" and y["key"] in _LAM_RO_NAM and _TIEN_TO_VI.match(x["text"])
+                and x["from"] <= y["from"] and y["to"] <= x["to"]):
+            # moc cu the nam tron trong nam -> no thang; giu dau cho o bat_dau de "theo tuan cua 2026
+            # thang 9" van la chia trong ky
+            bo.add(id(x))
+            bat_dau[s] = (y["key"], "moc")
+        else:
+            x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+            bat_dau[s] = (x["key"], "hoi_lai")
+    if bo:
+        out[:] = [x for x in out if id(x) not in bo]
 
 
 def _after_day_con_can(t: str, lead: int, out: List[Dict[str, Any]]) -> None:
