@@ -142,7 +142,9 @@ BANG = [
     ("lỗi từ 2026-01-15 đến 2026-03-20", D, [(M, "2026-01-15", "2026-03-20", "từ 2026-01-15 đến 2026-03-20")],
      ("2026-01-15", "2026-03-20")),
     # liet ke hai thang ISO cach xa: khong gop thanh mot khoang 6 nam
-    ("TMS giữ 2020-01, 2026-05", D, [], None),
+    # v5: thang ISO mot minh da doc duoc ("2026-09") -> liet ke hai thang thanh hoi lai ca hai
+    # (range_guard), khong lang le lay mot thang. find van None nhu truoc.
+    ("TMS giữ 2020-01, 2026-05", D, [(H, None, None, "2020-01"), (H, None, None, "2026-05")], None),
     # tuan ISO + thu ("2026-W40-1" = mot ngay): khong doc thanh ca tuan
     ("ngày 2026-W40-1", D, [], None),
     # ---------------------------------------------------------------- nhieu cum
@@ -170,6 +172,48 @@ BANG = [
     # ky tu rong 0 (ZWSP) giua hai tu
     ("tuần​3 năm 2026", D, [(M, "2026-01-12", "2026-01-18", "tuần​3 năm 2026")], ("2026-01-12", "2026-01-18")),
     ("tháng​ hiện tại", D, [(M, "2026-10-01", "2026-10-31", "tháng​ hiện tại")], ("2026-10-01", "2026-10-31")),
+    # ---------------------------------------------------------------- v5: moc ngan hon phan thoi gian that
+    # thang ISO hop le -> dung thang (khong nuot thanh ca nam); co / khong chia nhom, vi / en
+    ("by week of 2026-09", D, [(C, None, None, "by week"), (M, "2026-09-01", "2026-09-30", "2026-09")],
+     ("2026-09-01", "2026-09-30")),
+    ("theo tuần của 2026-09", D, [(C, None, None, "theo tuần"), (M, "2026-09-01", "2026-09-30", "2026-09")],
+     ("2026-09-01", "2026-09-30")),
+    ("BY WEEK OF 2026-9", D, [(C, None, None, "BY WEEK"), (M, "2026-09-01", "2026-09-30", "2026-9")],
+     ("2026-09-01", "2026-09-30")),
+    ("lỗi 2026-09", D, [(M, "2026-09-01", "2026-09-30", "2026-09")], ("2026-09-01", "2026-09-30")),
+    ("lỗi năm 2026-09", D, [(M, "2026-09-01", "2026-09-30", "2026-09")], ("2026-09-01", "2026-09-30")),
+    ("defects in 2025-12", D, [(M, "2025-12-01", "2025-12-31", "2025-12")], ("2025-12-01", "2025-12-31")),
+    # ngay ISO / ma co ISO / so dem sau nam: khong doi
+    ("lỗi 2026-09-15", D, [(M, "2026-09-15", "2026-09-15", "2026-09-15")], ("2026-09-15", "2026-09-15")),
+    ("mã ABC-2026-09", D, [], None),
+    ("mã 2026-09A", D, [], None),
+    ("lỗi năm 2026 - 5 lỗi", D, [(M, "2026-01-01", "2026-12-31", "năm 2026")], ("2026-01-01", "2026-12-31")),
+    ("đạt 3, năm 2026", D, [(M, "2026-01-01", "2026-12-31", "năm 2026")], ("2026-01-01", "2026-12-31")),
+    # thang khong ton tai -> hoi lai, khong roi ve ca nam (co / khong chia nhom)
+    ("by week of 2026-13", D, [(H, None, None, "by week of"), (H, None, None, "2026-13")], None),
+    ("theo tuần của tháng 13 năm 2026", D, [(H, None, None, "theo tuần của"), (H, None, None, "tháng 13 năm 2026")], None),
+    ("tháng 13 năm 2026", D, [(H, None, None, "tháng 13 năm 2026")], None),
+    ("THANG 0 NAM 2026", D, [(H, None, None, "THANG 0 NAM 2026")], None),
+    ("lỗi tháng 13/2026", D, [(H, None, None, "tháng 13/2026")], None),
+    ("lỗi T13/2026", D, [(H, None, None, "T13/2026")], None),
+    ("2026-13", D, [(H, None, None, "2026-13")], None),
+    ("2026-00", D, [(H, None, None, "2026-00")], None),
+    ("defects month 13 of 2026", D, [(H, None, None, "month 13 of 2026")], None),
+    # luat chung (_moc_cut): moc nam ma truoc / sau con thang dinh lien -> hoi lai
+    ("September of 2026", D, [(M, "2026-09-01", "2026-09-30", "September"), (H, None, None, "of 2026")], None),
+    ("tháng 9, năm 2026", D, [(M, "2026-09-01", "2026-09-30", "tháng 9"), (H, None, None, "năm 2026")], None),
+    ("năm 2025-2026", D, [(H, None, None, "năm 2025-2026")], None),
+    ("năm 2025/2026", D, [(H, None, None, "năm 2025/2026")], None),
+    ("of 2026​-13", D, [(H, None, None, "of 2026​-13")], None),
+    # khoang thang ISO viet ".." / "/" chua ho tro -> hoi lai, khong lay mot dau
+    ("kỳ 2026-06..2026-08", D, [(H, None, None, "2026-06..2026-08")], None),
+    ("kỳ 2026-07..08", D, [(H, None, None, "2026-07..08")], None),
+    ("2026-05/2025-12", D, [(H, None, None, "2026-05/2025-12")], None),
+    ("2026-09 và 2026-10", D, [(H, None, None, "2026-09"), (H, None, None, "2026-10")], None),
+    # nam 4 chu so sau of: ca nam (so 1-2 chu so van hoi lai)
+    ("by week of 2026", D, [(C, None, None, "by week"), (M, "2026-01-01", "2026-12-31", "of 2026")],
+     ("2026-01-01", "2026-12-31")),
+    ("theo tuần của 3", D, [(H, None, None, "theo tuần của")], None),
 ]
 
 
@@ -364,7 +408,10 @@ def case_bien():
     for L in ("tuần 1 đến " * 2000, "2026-W01 ~ " * 2000, "trước ngày 1/" * 2000, "mỗi ngày " * 2500,
               "sau ngày 1/" * 2000, "sau 1 tháng " * 2000,
               "tuần " * 4000 + "1", "from 10/2025 to " * 1500, "tuần​" * 4000, "theo tuần gần " * 1500,
-              "tuần 1 và " * 2000, "tuần 1 năm 2026 và " * 1000, "week 1 and " * 2000):
+              "tuần 1 và " * 2000, "tuần 1 năm 2026 và " * 1000, "week 1 and " * 2000,
+              # v5: thang ISO, thang khong ton tai, moc nam bi cat
+              "2026-" * 3000, "2026-09.." * 2000, "tháng 13 " * 2000, "năm 2026-" * 2000,
+              "of 2026/" * 2000, "tháng 9, năm 2026 " * 1000, "September of 2026 " * 1000):
         for f in (te.hieu_thoi_gian, te.find):
             t0 = time.time()
             f(L, D)

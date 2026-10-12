@@ -579,6 +579,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 out.append(x)
                 _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
                 bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
+    _moc_cut(t, lead, out, phu, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
     out.sort(key=lambda x: x["span"])
@@ -594,6 +595,50 @@ _CAN_SAU_NGAY = re.compile(
 _CAN_TU = re.compile(
     r"(?:\b(?:[dđ][eế]n|t[oớ]i|until|till|through|thru|to)\b|->|→)" + _NOI_NGAY
     + r"(?:(?:ng[aà]y|the|h[eế]t|cu[oố]i)\s*)?\d", re.I)
+
+
+# B64-5 v5: moc khop NGAN hon phan thoi gian that dinh lien voi no -> moc da cat mat mot phan nguoi
+# dung noi ("of 2026" trong "of 2026-13", "nam 2026" trong "thang 13 nam 2026", "of 2026" trong
+# "September of 2026"). Tra moc rong hon (ca nam) la sai pham vi lang le -> hoi lai. Luat chung cho
+# moi cach viet ma YAML chua bat (YAML bat cach nao thi cum da chiem cho, khong toi day).
+_RONG = "[​-‍⁠﻿­]*"
+# sau moc tan cung bang so: con "-so" / "/so" dinh lien (chi ky tu rong 0, khong khoang trang:
+# "nam 2026 - 5 loi" la so dem, khong phai thang)
+_SO_DINH_SAU = re.compile(_RONG + r"[-–/]" + _RONG + r"\d+")
+# truoc moc NAM: con "thang N" / "TN" / "month N" / ten thang dung ngay truoc. Neo "$" chi chay tren
+# lat cat <= 40 ky tu (khong quet ca cau dai -> khong ReDoS).
+_THANG_TRUOC = re.compile(
+    # "\bt\d" (khong khoang trang): "dat 3, nam 2026" khong phai T3
+    r"(?:(?:\bth[aá]ng|\bmonth)[\s​-‍⁠﻿]*\d{1,3}|\bt\d{1,3})[\s,​-‍⁠﻿]*$"
+    r"|\b(?:january|february|march|april|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?[\s,​-‍⁠﻿]*$", re.I)
+
+
+def _moc_cut(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, bat_dau: Dict[int, tuple]) -> None:
+    for x in out:
+        if x["loai"] != "moc":
+            continue
+        s, e = x["span"][0] - lead, x["span"][1] - lead
+        # Chi moc CA NAM: moc hep hon ("T8" trong "T8-100" la ma model) dinh "-so" khong phai bi cat
+        # mat thang, chan o day se hoi lai nham.
+        if x["do_chi_tiet"] != "nam":
+            continue
+        m_sau = _SO_DINH_SAU.match(t, e) if t[s:e][-1:].isdigit() else None
+        m_truoc = _THANG_TRUOC.search(t[max(0, s - 40):s])
+        if not m_sau and not m_truoc:
+            continue
+        s2 = s - (len(t[max(0, s - 40):s]) - m_truoc.start()) if m_truoc else s
+        e2 = m_sau.end() if m_sau else e
+        # chi noi rong span khi phan noi chua thuoc cum khac (tranh hai cum chong nhau)
+        if any(phu[s2:s]):
+            s2 = s
+        if any(phu[e:e2]):
+            e2 = e
+        x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+        x.update(_phan_tu(t, s2, e2, lead, key=x["key"], loai="hoi_lai"))
+        _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
+        bat_dau.pop(s, None)
+        bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
 
 
 def _after_day_con_can(t: str, lead: int, out: List[Dict[str, Any]]) -> None:
