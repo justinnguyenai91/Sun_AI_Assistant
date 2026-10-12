@@ -218,7 +218,8 @@ def _build_messages(cau_hoi: str, factory: str, sua: Optional[Tuple[str, str]] =
                  "bảng fact (cả truy vấn con / CTE / nhánh UNION) phải lọc đủ cả kỳ này, không "
                  "chia nhỏ kỳ; không tự tính ngày khác. Mốc ngày và điều kiện trên cột ngày/tháng chỉ đặt "
                  "trong WHERE của chính lần đọc bảng fact (không lọc thêm ở WHERE/HAVING/JOIN ngoài CTE, "
-                 "không CASE theo ngày; muốn tách theo ngày thì GROUP BY)."
+                 "không CASE theo ngày; muốn tách theo ngày thì GROUP BY). Lớp ngoài CTE/truy vấn con không được "
+                 "WHERE/HAVING/LIMIT; lọc kỳ chỉ ở lần đọc bảng."
                  % (tu, den, tu, den, ", ".join("'%s'" % m for m in _cac_thang(tu, den))))
     msgs = [{"role": "system", "content": _prompt_he_thong()}, {"role": "user", "content": user}]
     if sua:
@@ -1317,6 +1318,67 @@ def _cot_ky_ngoai(toks: List[Any], sau: List[int], dung: set) -> Optional[str]:
     return None
 
 
+_LOC_DONG = frozenset("where having on using qualify".split())
+_CAT_DONG = frozenset("limit offset fetch".split())
+_HET_FROM = frozenset("where group having order limit offset fetch window qualify union intersect except".split())
+
+
+def _lop_ngoai_loc(toks: List[Any], sau: List[int]) -> Optional[str]:
+    """B64-3 v4 (luat chung, khong theo doi bi danh): lop ngoai CTE / truy van con chi duoc gop, sap va cat top-N tren
+    ket qua da gop. Theo doi bi danh / cot dan xuat (date AS d, to_char(date) AS dd, ROW_NUMBER() OVER (ORDER BY date))
+    khong bao gio du nen chan theo hinh dang cau:
+      1. SELECT doc tu CTE / truy van con / ham bang (khong phai core.<bang>) ma co WHERE / HAVING / JOIN ON / USING /
+         QUALIFY o chinh lop do -> chan, bat ke cot nao.
+      2. LIMIT / OFFSET / FETCH khong o tang ngoai cung (trong lan doc fact, CTE, truy van con) -> chan: ORDER BY date
+         LIMIT cat ngay. Tang ngoai cung la top-N sau gop -> cho qua.
+    -> ly do tu choi hoac None."""
+    for k, t in enumerate(toks):
+        if _la_tu(t, *_CAT_DONG) and sau[k] > 0:
+            return "khong dung %s trong CTE / truy van con / lan doc fact (chi cat top-N o SELECT ngoai cung)" % t.norm
+    for s, t in enumerate(toks):
+        if not _la_tu(t, "select"):
+            continue
+        d = sau[s]
+        doc_lop_duoi = False
+        loc = None
+        in_from = False
+        cho_nguon = False
+        for j in range(s + 1, len(toks)):
+            if sau[j] < d:
+                break
+            if sau[j] != d:
+                continue
+            x = toks[j]
+            if _la_tu(x, "union", "intersect", "except"):
+                break  # nhanh sau la SELECT rieng, kiem o vong ngoai
+            if cho_nguon:
+                cho_nguon = False
+                if _la_tu(x, "lateral", "only"):
+                    cho_nguon = True
+                    continue
+                # Nguon la bang that chi khi viet `core.<bang>`; ngoac (truy van con), ten CTE, ham bang -> lop duoi
+                if not (_la_tu(x, "core") and j + 1 < len(toks) and toks[j + 1].kind == "punct"
+                        and toks[j + 1].text == "."):
+                    doc_lop_duoi = True
+                continue
+            if _la_tu(x, "from"):
+                in_from, cho_nguon = True, True
+                continue
+            if in_from and (_la_tu(x, "join") or (x.kind == "punct" and x.text == ",")):
+                cho_nguon = True
+                continue
+            if _la_tu(x, *_HET_FROM):
+                in_from = False
+            if _la_tu(x, *_LOC_DONG) and loc is None:
+                if x.norm == "on" and j and _la_tu(toks[j - 1], "distinct"):
+                    continue  # DISTINCT ON (..): chon dong theo nhom, khong phai JOIN ON
+                loc = x.norm
+        if doc_lop_duoi and loc is not None:
+            return ("khong %s o lop doc tu CTE / truy van con (lop ngoai chi gop, sap, cat top-N; loc ky chi o lan doc "
+                    "bang core.<fact>)" % loc.upper())
+    return None
+
+
 def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]] = None) -> str:
     """SQL da qua kiem_cau_llm + kiem_ky, ky [tu_ngay, den_ngay] -> ly do tu choi (kem ky da hieu de LLM sua) hoac "".
     Bang ngay: moi lan doc fact phu dung [tu, den]; bang thang (fact_stock_month): dung cac thang ky cham toi.
@@ -1346,6 +1408,9 @@ def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]
     except (IndexError, KeyError, RecursionError, ValueError, OverflowError) as e:
         # OverflowError: moc '9999-12-31' / '0001-01-01' +- 1 ngay
         return "khong kiem duoc khop ky (%s)" % type(e).__name__ + goi_y
+    if ly:
+        return ly + goi_y
+    ly = _lop_ngoai_loc(toks, sau)
     if ly:
         return ly + goi_y
     cot = _cot_ky_ngoai(toks, sau, dung)

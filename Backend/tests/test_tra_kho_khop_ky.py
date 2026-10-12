@@ -126,6 +126,16 @@ DUNG = [  # (ten, sql, (tu, den))
     ("thang >= / <=", ST + "month >= '2026-08' AND month <= '2026-09' GROUP BY scope", HAI),
     ("thang vat nam", ST + "month IN ('2025-12', '2026-01') GROUP BY scope", ("2025-12-20", "2026-01-05")),
     ("chi dim (khong fact)", "SELECT line_code FROM core.dim_org WHERE state = 'Y'", T9),
+    # B64-3 v4: lop ngoai CTE / truy van con duoc gop, sap, cat top-N o SELECT ngoai cung, window o SELECT
+    ("CTE + ngoai GROUP BY ORDER BY LIMIT top-N", "WITH a AS (SELECT line_code, qty FROM core.facts_daily_output "
+     "WHERE date >= '2026-09-01' AND date <= '2026-09-30') SELECT line_code, SUM(qty) AS t FROM a GROUP BY "
+     "line_code ORDER BY t DESC LIMIT 5", T9),
+    ("truy van con + window o SELECT ngoai", "SELECT line_code, q, RANK() OVER (ORDER BY q DESC) AS r FROM (SELECT "
+     "line_code, SUM(qty) AS q FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30' "
+     "GROUP BY line_code) x ORDER BY r FETCH FIRST 3 ROWS ONLY", T9),
+    ("DISTINCT ON ngoai truy van con", "SELECT DISTINCT ON (line_code) line_code, date, q FROM (SELECT line_code, "
+     "date, SUM(qty) AS q FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30' GROUP BY "
+     "line_code, date) x ORDER BY line_code, q DESC", T9),
     ("ky la date object", F + "date >= '2026-09-01' AND date <= '2026-09-30'", (date(2026, 9, 1), date(2026, 9, 30))),
 ]
 
@@ -246,6 +256,27 @@ CHAN = [  # (ten, sql, (tu, den))
      "('2026-08', '2026-09')) SELECT SUM(closing_qty) FROM a WHERE month = '2026-09'", HAI),
     ("WHERE ngoai CTE cot ky ngoac kep", "WITH a AS (SELECT date, qty FROM core.facts_daily_output WHERE date >= "
      "'2026-09-01' AND date <= '2026-09-30') SELECT SUM(qty) FROM a WHERE (\"date\") IS NOT NULL", T9),
+    # B64-3 v4 luat 1: lop doc tu CTE / truy van con co WHERE / HAVING / ON / USING -> chan bat ke cot (bi danh,
+    # cot dan xuat, so thu tu dong deu thu hep ky ma khong theo doi duoc)
+    ("WHERE ngoai CTE cot khong phai ky", "WITH a AS (SELECT date, qty FROM core.facts_daily_output WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30') SELECT SUM(qty) FROM a WHERE qty > 0", T9),
+    ("HAVING ngoai CTE", "WITH a AS (SELECT line_code, qty FROM core.facts_daily_output WHERE date >= '2026-09-01' "
+     "AND date <= '2026-09-30') SELECT line_code, SUM(qty) FROM a GROUP BY line_code HAVING SUM(qty) > 0", T9),
+    ("JOIN truy van con ON cot khac", "SELECT SUM(x.q) FROM (SELECT line_code, qty AS q FROM core.facts_daily_output "
+     "WHERE date >= '2026-09-01' AND date <= '2026-09-30') x JOIN (SELECT line_code FROM core.facts_daily_defect "
+     "WHERE date >= '2026-09-01' AND date <= '2026-09-30') y ON x.line_code = y.line_code", T9),
+    ("WHERE ngoai CTE viet HOA + chu thich", "WITH a AS (SELECT date AS d, qty FROM core.facts_daily_output WHERE "
+     "date >= '2026-09-01' AND date <= '2026-09-30') SELECT SUM(qty) FROM a -- x\n wHeRe d <> d", T9),
+    # luat 2: LIMIT / OFFSET / FETCH khong o tang ngoai cung
+    ("LIMIT trong CTE", "WITH a AS (SELECT qty FROM core.facts_daily_output WHERE date >= '2026-09-01' AND "
+     "date <= '2026-09-30' ORDER BY qty DESC LIMIT 10) SELECT SUM(qty) FROM a", T9),
+    ("OFFSET trong truy van con", "SELECT SUM(qty) FROM (SELECT qty FROM core.facts_daily_output WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30' ORDER BY date OFFSET 3) x", T9),
+    ("FETCH FIRST trong truy van con", "SELECT SUM(qty) FROM (SELECT qty FROM core.facts_daily_output WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30' ORDER BY date FETCH FIRST 5 ROWS ONLY) x", T9),
+    ("LIMIT trong nhanh UNION co ngoac", "(SELECT qty FROM core.facts_daily_output WHERE date >= '2026-09-01' AND "
+     "date <= '2026-09-30' ORDER BY date LIMIT 3) UNION ALL (SELECT qty FROM core.facts_daily_output WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30')", T9),
 ]
 
 for ten, sql, ky in DUNG:
@@ -274,7 +305,10 @@ for ten, sql in (("50k khoang trang", F + "date >= '2026-09-01' AND date <= '202
                   + ", ".join("'L%03d'" % i for i in range(480)) + ")"),
                  # B64-3 v3: moi cot ky di nguoc tim menh de -> O(n^2); ~600 cot date o SELECT sat tran
                  ("~3.9k cot date o SELECT", "SELECT " + ", ".join(["date"] * 600) + " FROM core.facts_daily_output "
-                  "WHERE date >= '2026-09-01' AND date <= '2026-09-30'")):
+                  "WHERE date >= '2026-09-01' AND date <= '2026-09-30'"),
+                 # B64-3 v4: moi SELECT quet tang cua no -> O(so SELECT x n); ~250 truy van con o SELECT sat tran
+                 ("~3.9k truy van con o SELECT", "SELECT " + ", ".join(["(SELECT 1)"] * 250)
+                  + " FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30'")):
     t0 = time.perf_counter()
     ly = L.kiem_khop_ky(sql, *T9)
     dt = time.perf_counter() - t0
