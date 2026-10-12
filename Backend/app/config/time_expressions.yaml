@@ -341,7 +341,10 @@ expressions:
     patterns:
       # (?![-–]thang hop le): "of 2026-09" la THANG 9 (muc thang ISO cuoi danh sach), khong phai ca nam.
       # "nam 2025-2026" / "of 2026-13" van khop o day roi bi _moc_cut doi thanh hoi lai.
-      vi: ['n[aă]m\s*(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
+      # "cua 2026": thong nhat voi en "of 2026" (dieu phoi 12/10) — nam 4 chu so la moc ro;
+      # "cua 3"/"cua 26" khong khop (can 19xx/20xx) nen van hoi lai.
+      vi: ['n[aă]m\s*(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))',
+           '\bc[uủ]a\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
       en: ['\b(?:in|for|during|year|of)\s+(?P<year>(?:19|20)\d{2})\b(?![-–](?:1[0-2]|0?[1-9])(?![\w-]))']
       ko: ['(?P<year>(?:19|20)\d{2})\s*년(?!\s*\d)']
 

@@ -94,6 +94,21 @@ def phan_a():
     for q in ("hôm nay", "tuần trước", "tháng 8/2026", "theo tuần ngoái", "lỗi tuần 3", "3 tháng gần nhất"):
         f, h = te.find(q, D), "hoi_lai" in loai(q)
         check("A4 bat bien find/hoi_lai %r" % q, not (f and h), (f, loai(q)))
+    # vong 6 (dieu phoi 12/10): "cua <nam 4 chu so>" la moc ro nhu en "of 2026"; 1-2 chu so van hoi lai
+    Y26 = ("2026-01-01", "2026-12-31")
+    for q in ("của 2026", "lỗi của 2026", "theo tuần của năm 2026", "theo tuan cua 2026", "THEO TUẦN CỦA 2026",
+              "theo tuần" + ZW + " của 2026", "by week of 2026"):
+        check("A6 cua/of nam 4 chu so -> ca nam %r" % q, ft(q) == Y26 and "hoi_lai" not in loai(q), (ft(q), loai(q)))
+    for q in ("theo tuần của 2026", "by week of 2026"):
+        h = te.hieu_thoi_gian(q, D)
+        check("A6 van chia tuan %r" % q, any(x["loai"] == "chia_nhom" and x["do_chi_tiet"] == "tuan" for x in h), h)
+    check("A6 'của 2026' tran khong chia nhom", "chia_nhom" not in loai("của 2026"), loai("của 2026"))
+    for q in ("theo tuần của 26", "theo tuần của 3", "by week of 26"):
+        check("A6 1-2 chu so -> hoi lai %r" % q, ft(q) is None and "hoi_lai" in loai(q), (ft(q), loai(q)))
+    # "cua 2026-09" la thang 9, khong nuot thanh ca nam; "ABC của 2026x" khong phai moc
+    check("A6 cua 2026-09 -> thang 9", ft("theo tuần của 2026-09") == ("2026-09-01", "2026-09-30"),
+          ft("theo tuần của 2026-09"))
+    check("A6 'của 2026x' khong la moc", ft("mã ABC của 2026x") is None, ft("mã ABC của 2026x"))
     # ReDoS: chuoi dai sau "sau ngay X"
     for q in ("sau ngày 5/9 " + "đến " * 3000, "sau ngày 5/9" + " -" * 3000 + "x", "after 5/9 " + "to " * 3000):
         t0 = time.monotonic()

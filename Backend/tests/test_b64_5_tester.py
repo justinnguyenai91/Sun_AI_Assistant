@@ -395,9 +395,11 @@ for q, want in (
     ("theo ngày của tháng 2/2024", ("2024-02-01", "2024-02-29")),
     ("by week in 31/12/2025", ("2025-12-31", "2025-12-31")),
     ("theo tháng của năm 2026", ("2026-01-01", "2026-12-31")),
+    # dieu phoi quyet 12/10: thong nhat vi/en, nam 4 chu so la moc ro
+    ("theo tuần của 2026", ("2026-01-01", "2026-12-31")),
 ):
     check("v4 ky ro khong hoi thua %r" % q, ft(q, D) == want, ft(q, D))
-for q in ("theo tuần của tuần 3", "by week of week 3", "theo tuần của 2026", "by week of now",
+for q in ("theo tuần của tuần 3", "by week of week 3", "by week of now",
           "theo tuần của tháng 13/2026", "theo tuần của tháng 0/2026", "theo tuần của thứ 2", "by week of Q5 2026"):
     check("v4 mo ho phai hoi lai (find None) %r" % q, ft(q, D) is None, ft(q, D))
 # Lot ky: nguoi dung noi thang 9 / thang 13 ma bi thay bang CA NAM 2026 (sai pham vi am tham)
