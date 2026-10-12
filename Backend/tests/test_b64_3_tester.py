@@ -498,6 +498,74 @@ _ms = L._build_messages("ty le san luong / ke hoach theo line", "TMS", tu_ngay=d
 check("v5 prompt he thong <= 9600 byte (%d)" % len(_ms[0]["content"].encode()), len(_ms[0]["content"].encode()) <= 9600)
 check("v5 prompt co vi du JOIN CTE da gop", "JOIN kh ON sl.line_code = kh.line_code" in _ms[1]["content"])
 
+# ===== V6 tester: khoa JOIN quy ve bieu thuc goc =====
+def _cte(sel, grp, tbl=None, extra=""):
+    return "SELECT " + sel + " FROM " + (tbl or _FA) + " WHERE " + D + extra + " GROUP BY " + grp
+_FD = "core.fact_defect"
+V6_NHAM = [
+    ("ngay x line GROUP BY 1,2 JOIN ON ca hai", "WITH a AS (" + _cte("date, line_code, SUM(qty) q", "1, 2") + "), b AS (" + _cte("date, line_code, SUM(qty) q2", "1, 2", _FD)
+     + ") SELECT a.date, a.line_code, a.q, b.q2 FROM a JOIN b ON a.date = b.date AND a.line_code = b.line_code"),
+    ("ngay x line, bi danh + GROUP BY so + USING", "WITH a AS (" + _cte("date AS d, line_code AS l, SUM(qty) q", "1, 2") + "), b AS (" + _cte("date AS d, line_code AS l, SUM(qty) q2", "d, l", _FD)
+     + ") SELECT d, l, a.q, b.q2 FROM a JOIN b USING (d, l)"),
+    ("ty le theo line (khong ky)", "WITH sl AS (" + _cte("line_code, SUM(qty) q", "line_code") + "), kh AS (" + _cte("line_code, SUM(qty) q2", "line_code", _FD)
+     + ") SELECT sl.line_code, sl.q / NULLIF(kh.q2, 0) FROM sl JOIN kh ON sl.line_code = kh.line_code"),
+    ("san luong va loi theo ngay, thu tu doi", "WITH a AS (" + _cte("date, SUM(qty) q", "date") + "), b AS (" + _cte("date, SUM(qty) q2", "date", _FD)
+     + ") SELECT a.date, a.q, b.q2 FROM b JOIN a ON b.date = a.date ORDER BY 1"),
+    ("ba CTE JOIN theo ngay", "WITH a AS (" + _cte("date, SUM(qty) q", "date") + "), b AS (" + _cte("date, SUM(qty) q2", "date", _FD)
+     + "), c AS (" + _cte("date, SUM(qty) q3", "date") + ") SELECT a.date, a.q, b.q2, c.q3 FROM a JOIN b ON a.date = b.date JOIN c ON c.date = a.date"),
+    ("khoa la thang to_char GROUP BY 1 hai ben", "WITH a AS (" + _cte("to_char(date, 'YYYY-MM') m, SUM(qty) q", "1") + "), b AS (" + _cte("to_char(date, 'YYYY-MM') m, SUM(qty) q2", "1", _FD)
+     + ") SELECT a.m, a.q, b.q2 FROM a JOIN b ON a.m = b.m"),
+]
+for ten, sq in V6_NHAM:
+    check("v6 CHAN NHAM (phai QUA): " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:160])
+_A6 = "WITH a AS (" + _cte("date, SUM(qty) q", "date") + "), "
+V6_LOT = [
+    ("qty AS date, GROUP BY date (ten tron uu tien cot vao)", "WITH a AS (" + _cte("qty AS date, SUM(qty) s", "date") + "), b AS (" + _cte("date, SUM(qty) q2", "date", _FD)
+     + ") SELECT a.date, a.s, b.q2 FROM a JOIN b ON a.date = b.date"),
+    ("GROUP BY 1,2 tro sai cot (qty, date) khoa chi date", "WITH a AS (" + _cte("qty, date, COUNT(*) c", "1, 2") + "), b AS (" + _cte("date, SUM(qty) q2", "date", _FD)
+     + ") SELECT a.date, a.c, b.q2 FROM a JOIN b ON a.date = b.date"),
+    ("ON co OR", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date OR a.q > 0"),
+    ("ON a.date < b.date", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date < b.date"),
+    ("ON a.date > b.date", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date > b.date"),
+    ("ON hai ve cung CTE a.date = a.date + 1", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date + 1"),
+    ("USING cot khong thuoc GROUP BY (q)", _A6 + "b AS (" + _cte("date, SUM(qty) q", "date", _FD) + ") SELECT a.date, a.q FROM a JOIN b USING (q)"),
+    ("ON khoa chi q, bo date", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.q = b.q2"),
+    ("ON khoa date + q (thua q)", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date AND a.q = b.q2"),
+    ("tu JOIN a x JOIN a y ON x.date = y.date + 1", _A6 + "b AS (SELECT 1 z) SELECT x.q, y.q FROM a x JOIN a y ON x.date = y.date + 1"),
+    ("tu JOIN a x JOIN a y ON x.date < y.date", _A6 + "b AS (SELECT 1 z) SELECT x.q, y.q FROM a x JOIN a y ON x.date < y.date"),
+    ("ba CTE, JOIN thu 2 theo q", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + "), c AS (" + _cte("date, SUM(qty) q3", "date")
+     + ") SELECT a.date FROM a JOIN b ON a.date = b.date JOIN c ON c.q3 > 0"),
+    ("MIN(date) AS date GROUP BY line_code, JOIN date", "WITH a AS (" + _cte("MIN(date) AS date, SUM(qty) q", "line_code") + "), b AS (" + _cte("date, SUM(qty) q2", "date", _FD)
+     + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date"),
+    ("moc ngay trong ON", _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date AND a.date > '2026-09-01'"),
+]
+for ten, sq in V6_LOT:
+    check("v6 LOT (phai CHAN): " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:200])
+# ghi chu (khong tinh HONG): dang can nhac RUI RO / khong ro
+_N6 = {
+    "date + 0 AS date o b, JOIN a.date = b.date (cung gia tri ngay, khong cat: dung la QUA)": _A6 + "b AS (" + _cte("date + 0 AS date, SUM(qty) q2", "date + 0", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date",
+    "RUI RO: qty AS date hai ben GROUP BY qty, JOIN date (khoa that la qty, loc theo du lieu)": "WITH a AS (" + _cte("qty AS date, COUNT(*) c", "qty") + "), b AS (" + _cte("qty AS date, COUNT(*) c2", "qty", _FD) + ") SELECT a.date, a.c, b.c2 FROM a JOIN b ON a.date = b.date",
+    "ON a.date::date = b.date (cast khoa)": _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD) + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date::date = b.date",
+    "a doc du ky, b loc qty>0 GROUP BY date, JOIN date (loc ngay theo du lieu)": _A6 + "b AS (" + _cte("date, SUM(qty) q2", "date", _FD, " AND qty > 0")
+        + ") SELECT a.q, b.q2 FROM a JOIN b ON a.date = b.date",
+    "a, b loc line_code = 'A' vs 'B' JOIN date (ngay ca 2 line cung chay)": "WITH a AS (" + _cte("date, SUM(qty) q", "date", _FA, " AND line_code = 'A'") + "), b AS ("
+        + _cte("date, SUM(qty) q2", "date", _FA, " AND line_code = 'B'") + ") SELECT a.date, a.q, b.q2 FROM a JOIN b ON a.date = b.date",
+}
+for ten, sq in _N6.items():
+    print("GHI-CHU v6 (khong tinh HONG):", ten, "->", ("chan: " + L.kiem_khop_ky(sq, *T9)[:90]) if L.kiem_khop_ky(sq, *T9) else "QUA")
+_P6 = [
+    "WITH a AS (SELECT date AS d, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY 1) SELECT 1 FROM a x " + "JOIN a y ON x.d = y.d AND " * 1500 + "x.d = y.d",
+    "WITH " + ", ".join("c%d AS (SELECT date AS d, SUM(qty) q FROM %s WHERE %s GROUP BY 1)" % (i, _FA, D) for i in range(300)) + " SELECT 1 FROM c0 "
+    + " ".join("JOIN c%d USING (d)" % i for i in range(1, 300)),
+    "WITH a AS (SELECT " + "date AS d, " * 1500 + "SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY " + ", ".join(str(i) for i in range(1, 1501)) + ") SELECT 1 FROM a",
+    "WITH a AS (SELECT date, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date) SELECT 1 FROM a JOIN a b ON " + "(" * 2000 + "a.date = b.date" + ")" * 2000,
+]
+for i, sq in enumerate(_P6):
+    _t = time.time()
+    L.kiem_khop_ky(sq, *T9)
+    _dt = time.time() - _t
+    check("v6 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
+
 print("%d ca" % n_ca)
 print("%s — %d loi" % ("DAT" if not bad else "HONG", bad))
 sys.exit(1 if bad else 0)
