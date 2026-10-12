@@ -407,5 +407,40 @@ for q in ("by week of 2026-09", "by week of 2026-13", "theo tuần của tháng 
     r = ft(q, D)
     check("v4 khong duoc nuot thang thanh ca nam %r" % q, r is None or r == ("2026-09-01", "2026-09-30"), r)
 
+# 6. vong 5 — thang ISO / thang hong / nam sau cua-of-in (hom nay 12/10/2026, TINH TAY)
+T9 = ("2026-09-01", "2026-09-30")
+_ISO = ("2026-9", "2026-09", "T9/2026", "tháng 09-2026")
+for f in _ISO:
+    for pre in ("", "của ", "of ", "in ", "trong ", "theo tuần ", "theo tuần của ", "by day of ", "theo ngày "):
+        q = pre + f
+        check("v5 thang ISO %r = thang 9" % q, ft(q, D) == T9, ft(q, D))
+for q in ("2026-00", "2026-13", "tháng 0 năm 2026", "tháng 13/2026", "của 2026-13", "theo tuần của 2026-00", "của 2026-0", "của 2026-9x"):
+    check("v5 thang hong -> find None + hoi_lai %r" % q, ft(q, D) is None and "hoi_lai" in loai(q, D), (ft(q, D), loai(q, D)))
+Y26 = ("2026-01-01", "2026-12-31")
+for q, want in (("của 2026", Y26), ("của năm 2026", Y26), ("of 2026", Y26), ("in 2026", Y26),
+                ("by week in 2026", Y26), ("theo tuần của 2025", ("2025-01-01", "2025-12-31")),
+                ("theo ngày của 2025-12", ("2025-12-01", "2025-12-31")), ("của 2026-9-30", ("2026-09-30", "2026-09-30")),
+                ("của 2026-Q3", ("2026-07-01", "2026-09-30")),
+                ("tháng này", ("2026-10-01", "2026-10-31")), ("tuần trước", ("2026-10-05", "2026-10-11")),
+                ("quý 3", ("2026-07-01", "2026-09-30")), ("hôm qua", ("2026-10-11", "2026-10-11")),
+                ("tháng 9 năm 2026", T9), ("September 2026", T9),
+                ("từ 2026-08 đến 2026-09", ("2026-08-01", "2026-09-30"))):
+    check("v5 dung %r" % q, ft(q, D) == want, ft(q, D))
+for q in ("của 26", "của 202", "của 20266", "của 2026a", "của 1899", "của 20.26"):
+    check("v5 nam khong ro -> khong ra moc %r" % q, ft(q, D) is None, ft(q, D))
+for q in ("của 2026-2027", "2026-08..2026-09", "của 2026-09-31", "của 2026/09", "of 2026/09"):
+    check("v5 hoi lai %r" % q, ft(q, D) is None and "hoi_lai" in loai(q, D), (ft(q, D), loai(q, D)))
+# Nuot thang thanh ca nam: dung thang 9 hoac hoi lai, TUYET DOI khong ra ca nam 2026
+for q in ("của 2026.09", "of 2026.09", "in 2026.09", "theo tuần của 2026.09", "by day of 2026.09",
+          "của 2026,09", "của 2026:09", "của 2026 - 09", "của 2026 -09", "của 2026\u221209", "của 2026.09.05",
+          "của 2026 tháng 9", "của 2026 quý 3", "của 2026 tuần 3", "của 2026'09"):
+    r = ft(q, D)
+    check("v5 khong nuot thang/quy thanh ca nam %r" % q, r != Y26, r)
+# ReDoS
+import time as _t
+for q in ("của " + "2026-" * 3000, "của 2026" + "-" * 20000, "theo tuần của " + "2026 " * 5000, "của 2026." + "0" * 20000):
+    _s = _t.time(); te.find(q, D); te.hieu_thoi_gian(q, D)
+    check("v5 ReDoS < 1s (%d ky tu)" % len(q), _t.time() - _s < 1.0)
+
 print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)
