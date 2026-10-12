@@ -221,7 +221,7 @@ def prompt_cases():
         check("prompt han la %r -> khong goi y, khong no (%s)" % (han, u[-40:] if isinstance(u, str) else u), ok)
     # han la qua sinh_va_chay -> vuot_ky, khong goi LLM
     for han in ("2026-00", " 2026-09", "2026-09 ", "２０２６-０９"):
-        r = asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han))
+        r = asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
         check("sinh_va_chay han %r -> vuot_ky, 0 LLM (%s)" % (han, r),
               not r.get("ok") and r.get("vuot_ky") is True and r.get("so_lan_goi_llm") == 0)
 

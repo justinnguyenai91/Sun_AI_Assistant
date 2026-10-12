@@ -117,6 +117,7 @@ class Gia:
     token_calls = []
     sinh_calls = []
     sinh_kw = []             # B10s2b2a: tham so them cua sinh_va_chay (han_thang)
+    sinh_ky = []             # B64-3: (tu_ngay, den_ngay) tach rieng khoi sinh_kw
     # B10s2b2a: ban sao kho 01/10/2026, hom nay 10/10/2026 10:00 VN -> thang dong cuoi 2026-09
     snap = date(2026, 10, 1)  # gia tri tra ve, hoac Exception de nem
     now = datetime(2026, 10, 10, 10, 0, tzinfo=timezone(timedelta(hours=7)))
@@ -143,6 +144,7 @@ class FakeSvc:
 async def fake_sinh(cau, factory, **kw):
     SU_KIEN.append("sinh")
     Gia.sinh_calls.append((cau, factory))
+    Gia.sinh_ky.append((kw.pop("tu_ngay", None), kw.pop("den_ngay", None)))
     Gia.sinh_kw.append(kw)
     if isinstance(Gia.sinh_kq, BaseException):
         raise Gia.sinh_kq
@@ -1055,7 +1057,8 @@ def sinh_han_cases():
                 except TypeError as e:
                     r = {"ok": False, "type_error": str(e)}
             else:
-                r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01", han_thang=han))
+                r = asyncio.run(sinh("Tồn kho theo loại?", "FAC01", han_thang=han, tu_ngay="2026-08-01",
+                                     den_ngay="2026-08-31"))
             return r, g.goi
 
         r, n = chay([dong % "2026-08"], "2026-09")
@@ -1097,8 +1100,8 @@ DOT_BIEN = (
     ("bo kiem production", "    if not is_production(routing):\n", "    if False:\n"),
     ("bo kiem kho bat", "    if not dw_reader.enabled():\n", "    if False:\n"),
     ("bo loc so giai_thich", "and not _co_so(gt):", ":"),
-    ("dung routing thay ma goc", "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), code, han_thang=han)",
-     "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), routing, han_thang=han)"),
+    ("dung routing thay ma goc", "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), code, han_thang=han,",
+     "tra_kho_llm.sinh_va_chay(plan.get(\"raw_query\"), routing, han_thang=han,"),
     # B10s2b2a
     ("bo hoi lai thieu ky", "    if ky is None:\n        raise _tu_choi(\"thieu_ky\",",
      "    if ky is None:\n        ky = (date(2026, 8, 1), date(2026, 8, 31))\n"
@@ -1110,7 +1113,7 @@ DOT_BIEN = (
      "for m in dw_reader.months_between(d0, d0)):"),
     ("lich kho loi coi nhu dong", "        snap = None\n    if isinstance(snap, datetime):",
      "        snap = date(2026, 10, 1)\n    if isinstance(snap, datetime):"),
-    ("khong truyen han_thang", "code, han_thang=han)", "code)"),
+    ("khong truyen han_thang", "code, han_thang=han, tu_ngay=d0, den_ngay=d1)", "code, tu_ngay=d0, den_ngay=d1)"),
     ("bo xu ly vuot_ky", "        if r.get(\"vuot_ky\"):\n", "        if False:\n"),
     ("doc lich kho truoc kiem token", "    # 4. quyen theo token nguoi hoi\n",
      "    # 4. quyen theo token nguoi hoi\n    await dw_reader.snapshot_date(code)\n"),

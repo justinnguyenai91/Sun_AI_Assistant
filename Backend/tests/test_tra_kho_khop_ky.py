@@ -1,0 +1,436 @@
+# -*- coding: utf-8 -*-
+"""B64-3 — moc ky trong SQL tra_kho khop hai dau ky ke hoach (from / to). 0 Groq / MES / sun_dw / Redis.
+
+  (a) kiem_khop_ky: dung ky (bang ngay / bang thang, hoa / thuong / xuong dong / chu thich, DATE '..' / '..'::date /
+      CAST, BETWEEN, >= / < dau thang sau, date_trunc / to_char tron thang, CTE hai nua ky, truy van con, CASE trong
+      ky, ky 1 ngay, ky le, nhieu thang, vat nam, 29/02) -> qua; lech 1 ngay moi dau, lech nam, thieu dau duoi / tren,
+      hai dieu kien chong, date_trunc / '2026-09' ky le, EXTRACT / date_part / to_date / current_date, IN thieu /
+      thua / ho, literal ngoai ky, co gio, cot gio, dd/mm/yyyy, CTE ho cuoi, truy van con khong loc ky, UNION nhanh
+      lech, cot thang tren bang ngay -> chan. Ky hong / SQL rong / qua dai -> chan; 50k ky tu < 1 s.
+  (b) sinh_va_chay: prompt co ky (khong "Hom nay"); lech -> LLM sua 1 lan kem ky da hieu; con lech -> ky_lech, 0 kho;
+      vuot_ky van truoc; ky hong -> ky_lech 0 LLM; khoa cache theo ky; cache SQL khac ky khong chay; bang thang ky le
+      -> theo_thang.
+  (c) tra_kho_service: truyen d0 / d1; ky_lech -> hoi lai kem ky da hieu; theo_thang -> ghi chu; thieu ky -> 0 sinh.
+
+Chay:  python tests/test_tra_kho_khop_ky.py   (tu thu muc Backend)
+"""
+import asyncio
+import inspect
+import io
+import json
+import os
+import sys
+import time
+from datetime import date, datetime
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+for _k, _v in {"BACKEND": "groq", "API_KEYS": "khoa-thu-b64-3", "RATE_LIMIT": "100000",
+               "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
+               "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://x:x@127.0.0.1:1/khong_co",
+               "DW_READ_ENABLED": "true", "DW_READ_DSN": "postgresql://sun_reader@sun_dw:5432/sun_core",
+               "DW_READER_PASSWORD": "Pw!b64-3#x"}.items():
+    os.environ.setdefault(_k, _v)
+os.environ["TRA_KHO_CHAT"] = "1"
+
+from app.adapters import data_notes, dw_reader, tra_kho  # noqa: E402
+from app.adapters import supply_service as ss  # noqa: E402
+from app.adapters import tra_kho_llm as L  # noqa: E402
+from app.adapters import tra_kho_service as tks  # noqa: E402
+from app.adapters.errors import ThieuNhaMay  # noqa: E402
+from app.ai import groq_keys  # noqa: E402
+
+bad = 0
+n_ca = 0
+
+
+def check(ten, ok, ct=""):
+    global bad, n_ca
+    n_ca += 1
+    if not ok:
+        bad += 1
+        print("HONG", ten, ct)
+
+
+# ============================================================================ (a) kiem_khop_ky
+F = "SELECT SUM(qty) AS t FROM core.facts_daily_output WHERE "
+FD = "SELECT SUM(qty) AS t FROM core.fact_defect WHERE "
+ST = "SELECT scope, SUM(closing_qty) AS t FROM core.fact_stock_month WHERE scope = 'warehouse' AND "
+T9 = ("2026-09-01", "2026-09-30")
+LE = ("2026-09-05", "2026-09-20")
+HAI = ("2026-08-05", "2026-09-20")
+T78 = ("2026-07-01", "2026-08-31")
+CTE = ("WITH a AS (SELECT SUM(qty) AS q1 FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '%s'), "
+       "b AS (SELECT SUM(qty) AS q2 FROM core.facts_daily_output WHERE date >= '%s' AND date <= '%s') "
+       "SELECT q1, q2 FROM a, b")
+
+DUNG = [  # (ten, sql, (tu, den))
+    ("bang ngay >= / <=", F + "date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("thuong + xuong dong + chu thich",
+     "select sum(qty) as t\nfrom core.facts_daily_output -- ky thang 9\nwhere date >= '2026-09-01'\n"
+     "  and /* dau tren */ date <= '2026-09-30'", T9),
+    ("HOA toan bo", "SELECT SUM(QTY) AS T FROM CORE.FACTS_DAILY_OUTPUT WHERE DATE >= '2026-09-01' AND DATE <= "
+     "'2026-09-30'", T9),
+    ("BETWEEN DATE '..' AND '..'::date", F + "date BETWEEN DATE '2026-09-01' AND '2026-09-30'::date", T9),
+    (">= / < dau thang sau", F + "date >= '2026-09-01' AND date < '2026-10-01'", T9),
+    ("> ngay truoc / <=", F + "date > '2026-08-31' AND date <= '2026-09-30'", T9),
+    ("dao ve CAST('..' AS date) <= date", F + "CAST('2026-09-01' AS date) <= date AND '2026-09-30' >= date", T9),
+    ("ngoac bao", F + "(date >= '2026-09-01') AND ((date <= '2026-09-30'))", T9),
+    ("date::date", F + "date::date >= '2026-09-01' AND date::date <= '2026-09-30'", T9),
+    ("date_trunc month tron thang", F + "date_trunc('month', date) = '2026-09-01'", T9),
+    ("date_trunc day", F + "date_trunc('day', date) >= '2026-09-05' AND date_trunc('day', date) <= '2026-09-20'", LE),
+    ("to_char YYYY-MM tron thang", F + "to_char(date, 'YYYY-MM') = '2026-09'", T9),
+    ("to_char YYYY-MM-DD ky le", F + "to_char(date, 'YYYY-MM-DD') BETWEEN '2026-09-05' AND '2026-09-20'", LE),
+    ("ky le >= / <=", F + "date >= '2026-09-05' AND date <= '2026-09-20'", LE),
+    ("IN ngay lien", F + "date IN ('2026-09-05', '2026-09-06', '2026-09-07')", ("2026-09-05", "2026-09-07")),
+    ("ky 1 ngay =", F + "date = '2026-09-30'", ("2026-09-30", "2026-09-30")),
+    ("ky 1 ngay BETWEEN", F + "date BETWEEN '2026-09-30' AND '2026-09-30'", ("2026-09-30", "2026-09-30")),
+    ("29/02 mot ngay", F + "date = '2028-02-29'", ("2028-02-29", "2028-02-29")),
+    ("thang 2 nam nhuan < 01/03", F + "date >= '2028-02-01' AND date < '2028-03-01'", ("2028-02-01", "2028-02-29")),
+    ("thang 2 nam nhuan <= 29/02", F + "date >= '2028-02-01' AND date <= '2028-02-29'", ("2028-02-01", "2028-02-29")),
+    ("vat nam", F + "date >= '2025-12-15' AND date <= '2026-01-10'", ("2025-12-15", "2026-01-10")),
+    ("vat nam < 01/01 thang sau", F + "date >= '2025-12-01' AND date < '2026-02-01'", ("2025-12-01", "2026-01-31")),
+    ("nhieu thang GROUP BY to_char",
+     "SELECT to_char(date, 'YYYY-MM') AS thang, SUM(rows) AS luot FROM core.facts_daily_output WHERE "
+     "date >= '2026-07-01' AND date < '2026-09-01' GROUP BY 1 ORDER BY 1", T78),
+    ("CTE hai nua ky", CTE % ("2026-09-15", "2026-09-16", "2026-09-30"), T9),
+    ("truy van con dim + bound", "SELECT line_code, SUM(qty) AS t FROM core.facts_daily_output WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30' AND line_code IN (SELECT line_code FROM core.dim_org WHERE state = 'Y') "
+     "GROUP BY line_code", T9),
+    ("truy van con fact cung ky", "SELECT SUM(qty) AS t FROM core.facts_daily_output WHERE date >= '2026-09-01' AND "
+     "date <= '2026-09-30' AND line_code IN (SELECT line_code FROM core.facts_daily_defect WHERE date >= "
+     "'2026-09-01' AND date <= '2026-09-30')", T9),
+    ("CASE literal trong ky", "SELECT SUM(CASE WHEN date <= '2026-09-15' THEN qty ELSE 0 END) AS nua_dau, SUM(qty) "
+     "AS ca_ky FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("IS NOT NULL them", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND date IS NOT NULL", T9),
+    ("plan_date bang lenh", "SELECT SUM(plan_qty) AS t FROM core.fact_production_order WHERE plan_date >= "
+     "'2026-09-01' AND plan_date <= '2026-09-30'", T9),
+    ("fact_defect + dieu kien khac", FD + "level = 'product' AND date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("UNION hai nhanh cung ky", F + "date >= '2026-09-01' AND date <= '2026-09-30' UNION ALL " + F
+     + "date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("cot ngoac kep \"date\"", F + "\"date\" >= '2026-09-01' AND \"date\" <= '2026-09-30'", T9),
+    # bang thang
+    ("thang IN du (ky le)", ST + "month IN ('2026-08', '2026-09') GROUP BY scope", HAI),
+    ("thang = tron thang", ST + "month = '2026-09' GROUP BY scope", T9),
+    ("thang = ky le trong 1 thang", ST + "month = '2026-09' GROUP BY scope", LE),
+    ("month_start = DATE 01", ST + "month_start = DATE '2026-09-01' GROUP BY scope", T9),
+    ("thang BETWEEN", ST + "month BETWEEN '2026-08' AND '2026-09' GROUP BY scope", ("2026-08-01", "2026-09-30")),
+    ("thang >= / <=", ST + "month >= '2026-08' AND month <= '2026-09' GROUP BY scope", HAI),
+    ("thang vat nam", ST + "month IN ('2025-12', '2026-01') GROUP BY scope", ("2025-12-20", "2026-01-05")),
+    ("chi dim (khong fact)", "SELECT line_code FROM core.dim_org WHERE state = 'Y'", T9),
+    ("ky la date object", F + "date >= '2026-09-01' AND date <= '2026-09-30'", (date(2026, 9, 1), date(2026, 9, 30))),
+]
+
+CHAN = [  # (ten, sql, (tu, den))
+    ("lech 1 ngay dau duoi (muon)", F + "date >= '2026-09-02' AND date <= '2026-09-30'", T9),
+    ("lech 1 ngay dau duoi (som)", F + "date >= '2026-08-31' AND date <= '2026-09-30'", T9),
+    ("lech 1 ngay dau tren (som)", F + "date >= '2026-09-01' AND date <= '2026-09-29'", T9),
+    ("lech 1 ngay dau tren (muon)", F + "date >= '2026-09-01' AND date <= '2026-10-01'", T9),
+    ("< ngay cuoi (thieu ngay cuoi)", F + "date >= '2026-09-01' AND date < '2026-09-30'", T9),
+    ("> ngay dau (thieu ngay dau)", F + "date > '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("lech nam", F + "date >= '2025-09-01' AND date <= '2025-09-30'", T9),
+    ("lech nam dau tren", F + "date >= '2026-09-01' AND date <= '2027-09-30'", T9),
+    ("thieu dau duoi", F + "date <= '2026-09-30'", T9),
+    ("thieu dau tren", F + "date >= '2026-09-01'", T9),
+    ("khong WHERE", "SELECT SUM(qty) AS t FROM core.facts_daily_output", T9),
+    ("WHERE khong ky", F + "line_code = 'RA01'", T9),
+    ("chong: hai dau duoi (thu hep)", F + "date >= '2026-09-01' AND date >= '2026-09-05' AND date <= '2026-09-30'", T9),
+    ("chong: dau duoi thua ngoai ky", F + "date >= '2026-08-01' AND date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("chong: hai dau tren", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND date < '2026-09-15'", T9),
+    ("BETWEEN dao", F + "date BETWEEN '2026-09-30' AND '2026-09-01'", T9),
+    ("BETWEEN lech", F + "date BETWEEN '2026-09-01' AND '2026-10-01'", T9),
+    ("date_trunc month ky le", F + "date_trunc('month', date) = '2026-09-01'", LE),
+    ("date_trunc month ngay 05", F + "date_trunc('month', date) = '2026-09-05'", T9),
+    ("date_trunc week", F + "date_trunc('week', date) >= '2026-08-31' AND date <= '2026-09-30'", T9),
+    ("to_char '2026-09' ky le", F + "to_char(date, 'YYYY-MM') = '2026-09'", LE),
+    ("to_char YYYYMM", F + "to_char(date, 'YYYYMM') = '202609'", T9),
+    ("EXTRACT", F + "EXTRACT(MONTH FROM date) = 9 AND EXTRACT(YEAR FROM date) = 2026", T9),
+    ("EXTRACT them vao bound dung", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND extract(dow from date) = 1",
+     T9),
+    ("date_part", F + "date_part('year', date) = 2026 AND date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("to_date", F + "date >= to_date('01/09/2026', 'DD/MM/YYYY') AND date <= '2026-09-30'", T9),
+    ("to_date literal ISO", F + "date >= to_date('2026-09-01', 'YYYY-MM-DD') AND date <= '2026-09-30'", T9),
+    ("current_date", F + "date >= '2026-09-01' AND date <= current_date", T9),
+    ("interval", F + "date >= '2026-09-01' AND date < DATE '2026-09-01' + interval '1 month'", T9),
+    ("literal co gio", F + "date >= '2026-09-01' AND date <= '2026-09-30 23:59:59'", T9),
+    ("dd/mm/yyyy", F + "date >= '01/09/2026' AND date <= '2026-09-30'", T9),
+    ("ngay vo ly 31/09", F + "date >= '2026-09-01' AND date <= '2026-09-31'", T9),
+    ("IN ngay ho", F + "date IN ('2026-09-05', '2026-09-07')", ("2026-09-05", "2026-09-07")),
+    ("CASE literal ngoai ky", "SELECT SUM(CASE WHEN date <= '2026-10-15' THEN qty END) AS x FROM "
+     "core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("SELECT literal ngoai ky", "SELECT '2026-08-31' AS moc, SUM(qty) AS t FROM core.facts_daily_output WHERE "
+     "date >= '2026-09-01' AND date <= '2026-09-30'", T9),
+    ("cot gio defect_time", FD + "date >= '2026-09-01' AND date <= '2026-09-30' AND defect_time >= "
+     "'2026-09-05'", T9),
+    ("dieu kien cot ky la", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND date IN (SELECT date FROM "
+     "core.dim_org)", T9),
+    ("CTE ho cuoi ky", CTE % ("2026-09-15", "2026-09-16", "2026-09-29"), T9),
+    ("CTE nua sau ngoai ky", CTE % ("2026-09-15", "2026-09-16", "2026-10-15"), T9),
+    ("truy van con fact khong loc ky", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND line_code IN "
+     "(SELECT line_code FROM core.facts_daily_defect WHERE qty > 0)", T9),
+    ("truy van con fact lech ky", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND line_code IN "
+     "(SELECT line_code FROM core.facts_daily_defect WHERE date >= '2026-08-01' AND date <= '2026-08-31')", T9),
+    ("UNION nhanh lech", F + "date >= '2026-09-01' AND date <= '2026-09-30' UNION ALL " + F
+     + "date >= '2025-09-01' AND date <= '2025-09-30'", T9),
+    ("cot month tren bang ngay", F + "month = '2026-09'", T9),
+    ("cot date tren bang thang", ST + "date >= '2026-09-01' AND date <= '2026-09-30' GROUP BY scope", T9),
+    # bang thang
+    ("thang IN thieu (ky le 2 thang)", ST + "month IN ('2026-09') GROUP BY scope", HAI),
+    ("thang IN thua", ST + "month IN ('2026-07', '2026-08', '2026-09') GROUP BY scope", HAI),
+    ("thang IN ho", ST + "month IN ('2026-07', '2026-09') GROUP BY scope", ("2026-07-01", "2026-09-30")),
+    ("thang lech nam", ST + "month = '2025-09' GROUP BY scope", T9),
+    ("thang thieu dau tren", ST + "month >= '2026-08' GROUP BY scope", HAI),
+    ("month_start ngay 05", ST + "month_start = DATE '2026-09-05' GROUP BY scope", T9),
+    ("month dang ngay", ST + "month = '2026-09-01' GROUP BY scope", T9),
+    ("thang khong WHERE ky", ST + "unit = 'PCS' GROUP BY scope", T9),
+    # ky hong
+    ("ky None", F + "date >= '2026-09-01' AND date <= '2026-09-30'", (None, None)),
+    ("ky dao", F + "date >= '2026-09-01' AND date <= '2026-09-30'", ("2026-09-30", "2026-09-01")),
+    ("ky ngay vo ly", F + "date >= '2026-09-01' AND date <= '2026-09-30'", ("2026-09-01", "2026-09-31")),
+    ("ky chu so toan khổ", F + "date >= '2026-09-01' AND date <= '2026-09-30'", ("２０２６-09-01", "2026-09-30")),
+    ("ky datetime", F + "date >= '2026-09-01' AND date <= '2026-09-30'", (datetime(2026, 9, 1), "2026-09-30")),
+    ("ky so", F + "date >= '2026-09-01' AND date <= '2026-09-30'", (20260901, 20260930)),
+    ("ky thieu so 0", F + "date >= '2026-09-01' AND date <= '2026-09-30'", ("2026-9-1", "2026-09-30")),
+    ("moc 9999-12-31 > (tran date)", F + "date > '9999-12-31' AND date <= '2026-09-30'", T9),
+    ("moc 0001-01-01 < (san date)", F + "date >= '2026-09-01' AND date < '0001-01-01'", T9),
+    ("ky 9999-12-31", F + "date >= '9999-12-31' AND date <= '9999-12-31'", ("9999-12-30", "9999-12-31")),
+    ("sql None", None, T9),
+    ("sql rong", "   ", T9),
+    ("sql khong tach duoc", F + "date >= '2026-09-01 AND date <= '2026-09-30'", T9),
+]
+
+for ten, sql, ky in DUNG:
+    ly = L.kiem_khop_ky(sql, ky[0], ky[1])
+    check("(a) dung %s -> qua" % ten, ly == "", ly)
+for ten, sql, ky in CHAN:
+    try:
+        ly = L.kiem_khop_ky(sql, ky[0], ky[1])
+    except Exception as e:  # noqa: BLE001 — khong bao gio nem
+        ly = None
+        check("(a) chan %s -> khong nem" % ten, False, "%s %s" % (type(e).__name__, e))
+    check("(a) chan %s -> tu choi" % ten, isinstance(ly, str) and ly != "", ly)
+
+# Ly do tu choi ghi ky da hieu de LLM sua dung mot lan
+ly = L.kiem_khop_ky(F + "date >= '2026-09-02' AND date <= '2026-09-30'", "2026-09-01", "2026-09-30")
+check("(a) ly do ghi ky da hieu + mau loc", "2026-09-01" in ly and "date >= '2026-09-01'" in ly
+      and "month IN ('2026-09')" in ly, ly)
+# Bang truyen tu kq.bang (khong core.) cung phai nhan ra fact
+check("(a) bang truyen vao", L.kiem_khop_ky(F + "date <= '2026-09-30'", *T9, ["facts_daily_output"]) != "")
+
+# Chuoi dai: 50k ky tu va cau ~4k sat tran -> < 1 s
+for ten, sql in (("50k khoang trang", F + "date >= '2026-09-01' AND date <= '2026-09-30'" + " " * 50000),
+                 ("50k IN", F + "line_code IN (" + ", ".join("'L%05d'" % i for i in range(5000)) + ")"),
+                 ("50k ngoac", F + "(" * 25000 + "date >= '2026-09-01'" + ")" * 25000),
+                 ("~3.9k IN sat tran", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND line_code IN ("
+                  + ", ".join("'L%03d'" % i for i in range(480)) + ")")):
+    t0 = time.perf_counter()
+    ly = L.kiem_khop_ky(sql, *T9)
+    dt = time.perf_counter() - t0
+    check("(a) %s < 1 s (%.3f s)" % (ten, dt), dt < 1.0)
+    if len(sql) > 4000:
+        check("(a) %s -> tu choi" % ten, ly != "", ly)
+    else:
+        check("(a) %s -> qua" % ten, ly == "", ly)
+
+
+# ============================================================================ (b) sinh_va_chay
+class LLM:
+    def __init__(self, sqls):
+        self.sqls, self.payloads = list(sqls), []
+
+    async def __call__(self, payload, timeout):
+        self.payloads.append(payload)
+        if not self.sqls:
+            raise AssertionError("LLM gia bi goi qua so luot")
+        return {"choices": [{"message": {"content": json.dumps({"sql": self.sqls.pop(0), "giai_thich": "mo ta"})}}]}
+
+
+KHO = []
+CACHE = {}
+
+
+async def _kho(sql, factory):
+    KHO.append(sql)
+    return {"ok": True, "cot": ["t"], "dong": [[777]], "so_dong": 1, "bang": ["core.x"], "co_the_bi_cat": False}
+
+
+async def _cg(key):
+    CACHE.setdefault("_get", []).append(key)
+    return CACHE.get(key)
+
+
+async def _cs(key, val):
+    CACHE[key] = val
+
+
+REAL_B = (groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay, L._cache_get, L._cache_set)
+
+
+def sinh(sqls, ky=T9, han="2099-12", cau="San luong thang 9/2026?", giu_cache=False):
+    llm = LLM(sqls)
+    KHO.clear()
+    if not giu_cache:
+        CACHE.clear()
+    groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay = llm, (lambda: True), _kho
+    L._cache_get, L._cache_set = _cg, _cs
+    try:
+        r = asyncio.run(L.sinh_va_chay(cau, "FAC01", han, ky[0], ky[1]))
+    except Exception as e:  # noqa: BLE001
+        r = {"ok": False, "ly_do": "NEM %s %s" % (type(e).__name__, e)}
+    finally:
+        groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay, L._cache_get, L._cache_set = REAL_B
+    return r, llm
+
+
+OK9 = F + "date >= '2026-09-01' AND date <= '2026-09-30'"
+STB = "SELECT scope, unit, SUM(closing_qty) AS ton FROM core.fact_stock_month WHERE "
+LECH9 = F + "date >= '2026-09-01' AND date <= '2026-09-29'"
+
+sig = inspect.signature(L.sinh_va_chay)
+check("(b) tu_ngay / den_ngay bat buoc", all(sig.parameters[p].default is inspect.Parameter.empty
+                                            for p in ("tu_ngay", "den_ngay")))
+try:
+    asyncio.run(L.sinh_va_chay("q", "FAC01", "2026-09"))
+    loi = ""
+except TypeError as e:
+    loi = str(e)
+check("(b) thieu ky -> TypeError", "tu_ngay" in loi, loi)
+
+r, llm = sinh([OK9])
+check("(b) dung ky -> ok, 1 LLM, 1 kho", r.get("ok") and len(llm.payloads) == 1 and KHO == [OK9], r)
+u = llm.payloads[0]["messages"][1]["content"]
+check("(b) prompt co ky + mau loc, khong 'Hôm nay'",
+      "Kỳ đã tính" in u and "date >= '2026-09-01' AND date <= '2026-09-30'" in u and "month IN ('2026-09')" in u
+      and "Hôm nay" not in u, u[-300:])
+r, llm = sinh([OK9], ky=HAI)
+u = llm.payloads[0]["messages"][1]["content"]
+check("(b) prompt ky 2 thang: IN du thang", "month IN ('2026-08', '2026-09')" in u, u[-200:])
+
+r, llm = sinh([LECH9, OK9])
+check("(b) lech lan 1 -> sua 1 lan -> ok (%s)" % r.get("ly_do"), r.get("ok") and r.get("lan_sua") == 1
+      and len(llm.payloads) == 2 and KHO == [OK9])
+sua = llm.payloads[1]["messages"][-1]["content"] if len(llm.payloads) == 2 else ""
+check("(b) luot sua ghi ky da hieu", "2026-09-01" in sua and "2026-09-30" in sua, sua)
+
+r, llm = sinh([LECH9, F + "date >= '2025-09-01' AND date <= '2025-09-30'"])
+check("(b) lech 2 lan -> ky_lech, 0 kho", not r.get("ok") and r.get("ky_lech") is True and not KHO
+      and len(llm.payloads) == 2 and not r.get("vuot_ky"), r)
+
+r, llm = sinh([F + "date >= '2026-09-01' AND date <= '2026-10-31'"], han="2026-09")
+check("(b) vuot thang dong -> vuot_ky truoc ky_lech, 1 LLM, 0 kho", r.get("vuot_ky") is True and not r.get("ky_lech")
+      and len(llm.payloads) == 1 and not KHO, r)
+
+for ky in ((None, "2026-09-30"), ("", ""), ("2026-09-30", "2026-09-01"), ("2026-02-30", "2026-03-01"),
+           (datetime(2026, 9, 1, 3), "2026-09-30"), ("2026-09-01T00:00", "2026-09-30"), (20260901, 20260930),
+           (" 2026-09-01", "2026-09-30"), ("2026-09-01\xa0", "2026-09-30"), ("2026-09-01\u200b", "2026-09-30")):
+    r, llm = sinh([OK9], ky=ky)
+    check("(b) ky hong %r -> ky_lech, 0 LLM, 0 kho" % (ky,), not r.get("ok") and r.get("ky_lech") is True
+          and r.get("so_lan_goi_llm") == 0 and not llm.payloads and not KHO, r)
+
+r, llm = sinh([F + "date >= '9999-12-01' AND date <= '9999-12-31'"], ky=("9999-12-01", "9999-12-31"))
+check("(b) ky thang 12/9999 -> khong nem", r.get("ok") is True and "NEM" not in str(r.get("ly_do")), r)
+r, llm = sinh([STB + "month = '9999-12' GROUP BY scope, unit"], ky=("9999-12-05", "9999-12-31"))
+check("(b) bang thang 12/9999 ky le -> khong nem, theo_thang", r.get("ok") is True and r.get("theo_thang") is True, r)
+
+# Khoa cache theo ky
+k = [L._khoa_cache("c", "FAC01", "2026-10-12", a, b) for a, b in (T9, LE, ("2026-08-01", "2026-08-31"))]
+check("(b) khoa cache khac theo ky", len(set(k)) == 3)
+r, llm = sinh([OK9])
+r2, llm2 = sinh([], giu_cache=True)
+check("(b) cache cung ky -> tu_cache, 0 LLM", r2.get("ok") and r2.get("tu_cache") and not llm2.payloads
+      and KHO == [OK9], r2)
+r3, llm3 = sinh([F + "date >= '2026-08-01' AND date <= '2026-08-31'"], ky=("2026-08-01", "2026-08-31"),
+                giu_cache=True)
+check("(b) cache ky khac -> khoa khac, LLM viet moi", r3.get("ok") and not r3.get("tu_cache")
+      and len(llm3.payloads) == 1 and KHO == [F + "date >= '2026-08-01' AND date <= '2026-08-31'"], r3)
+# Cache hong / cu: SQL nho mot ky khac nam duoi khoa ky nay -> khong chay, LLM viet lai
+CACHE.clear()
+CACHE[L._khoa_cache("San luong thang 9/2026?", "FAC01", datetime.now(L._VN).date().isoformat(), *T9)] = {
+    "sql": F + "date >= '2026-08-01' AND date <= '2026-08-31'", "giai_thich": ""}
+r4, llm4 = sinh([OK9], giu_cache=True)
+check("(b) cache SQL ky khac -> khong chay SQL cu, chay SQL moi", r4.get("ok") and not r4.get("tu_cache")
+      and len(llm4.payloads) == 1 and KHO == [OK9], (r4, KHO))
+
+# Bang thang
+# Luat bang thang (kiem_cau_llm): nhieu thang thi GROUP BY month va chon month
+STM = ("SELECT month, scope, unit, SUM(closing_qty) AS ton FROM core.fact_stock_month WHERE month IN ('2026-08', "
+       "'2026-09') GROUP BY month, scope, unit")
+r, _ = sinh([STM], ky=HAI)
+check("(b) bang thang ky le -> ok + theo_thang", r.get("ok") and r.get("theo_thang") is True, r)
+r, _ = sinh([STB + "month = '2026-09' GROUP BY scope, unit"], ky=T9)
+check("(b) bang thang tron thang -> khong theo_thang", r.get("ok") and "theo_thang" not in r, r)
+r, _ = sinh([OK9], ky=T9)
+check("(b) bang ngay -> khong theo_thang", r.get("ok") and "theo_thang" not in r, r)
+
+# ============================================================================ (c) tra_kho_service
+dw_reader.enabled = lambda: True
+
+
+class Svc:
+    async def _token_ok(self, f, t, m):
+        return True
+
+
+async def _snap(code):
+    return date(2026, 10, 1)
+
+
+ss.get_supply_service = lambda: Svc()
+dw_reader.snapshot_date = _snap
+tks._bay_gio = lambda: datetime(2026, 10, 12, 10, 0, tzinfo=tks._VN)
+GOI = []
+
+
+def sv(frm, to, kq):
+    GOI.clear()
+
+    async def fake(c, f, **kw):
+        GOI.append(kw)
+        return dict(kq)
+    L.sinh_va_chay = fake
+    f = {"factoryCode": "TMS"}
+    if frm is not None:
+        f["from"] = frm
+    if to is not None:
+        f["to"] = to
+    data_notes.begin()
+    try:
+        rows = asyncio.run(tks.chay({"adapter": "tra_kho", "raw_query": "x", "filters": f,
+                                     "auth": {"mes_token": "tokOK"}}))
+        return "rows", rows, data_notes.snapshot().get("notes") or []
+    except ThieuNhaMay:
+        return "hoi_nha_may", None, []
+    except tks.TraKhoVeDuongCu as e:
+        return "cu:" + e.ly_do, e, []
+    except tks.TraKhoTraLoi as e:
+        return "tc:" + str(e.ly_do or ""), e, []
+    except Exception as e:  # noqa: BLE001
+        return "nem:" + type(e).__name__, e, []
+
+
+OK_KQ = {"ok": True, "cot": ["t"], "dong": [[5]], "so_dong": 1, "bang": ["core.facts_daily_output"],
+         "co_the_bi_cat": False, "giai_thich": ""}
+REAL_SINH = L.sinh_va_chay
+try:
+    k, v, _ = sv("2026-09-05", "2026-09-20", OK_KQ)
+    check("(c) service truyen d0 / d1 (%s)" % GOI, k == "rows" and GOI and GOI[0].get("tu_ngay") == date(2026, 9, 5)
+          and GOI[0].get("den_ngay") == date(2026, 9, 20) and GOI[0].get("han_thang") == "2026-09")
+    k, v, _ = sv("2026-09-05", "2026-09-20", {"ok": False, "ly_do": "lech", "ky_lech": True})
+    check("(c) ky_lech -> hoi lai ky (%s)" % k, k == "tc:ky_lech")
+    check("(c) ky_lech: ghi ky da hieu", k == "tc:ky_lech" and "05/09/2026" in v.vi and "20/09/2026" in v.vi
+          and "05/09/2026" in v.en, getattr(v, "vi", v))
+    k, v, notes = sv("2026-08-05", "2026-09-20", dict(OK_KQ, bang=["core.fact_stock_month"], theo_thang=True))
+    check("(c) theo_thang -> ghi chu so theo thang", k == "rows" and any("theo tháng" in json.dumps(n, ensure_ascii=False)
+                                                                        for n in notes), notes)
+    k, v, notes = sv("2026-09-01", "2026-09-30", OK_KQ)
+    check("(c) khong theo_thang -> khong ghi chu thang", k == "rows" and not any(
+        "theo tháng" in json.dumps(n, ensure_ascii=False) for n in notes), notes)
+    for ten, a, b in (("thieu ca hai", None, None), ("thieu den", "2026-09-01", None), ("dao", "2026-09-30", "2026-09-01")):
+        k, v, _ = sv(a, b, OK_KQ)
+        check("(c) cau khong ky %s -> thieu_ky, 0 sinh (%s)" % (ten, k), k == "tc:thieu_ky" and not GOI)
+finally:
+    L.sinh_va_chay = REAL_SINH
+
+print("%d ca" % n_ca)
+print("%s — %d loi" % ("DAT" if not bad else "HONG", bad))
+sys.exit(1 if bad else 0)

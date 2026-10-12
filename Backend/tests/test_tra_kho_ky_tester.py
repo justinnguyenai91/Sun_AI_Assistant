@@ -110,7 +110,7 @@ def mk_cache(sql):
 
 for han in (None, "", "2026-13", 5):
     chay_calls.clear()
-    r = asyncio.run(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han))
+    r = asyncio.run(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B han_thang %r -> khong ok, 0 chay kho" % (han,), not r.get("ok") and not chay_calls and r.get("so_lan_goi_llm") == 0, r)
 for ten, sql, phai_chay in (
         ("cache SQL ky mo", ST + "month='2026-09'", False),
@@ -119,7 +119,7 @@ for ten, sql, phai_chay in (
         ("cache SQL dung", ST + "month='2026-08'", True)):
     chay_calls.clear()
     L._cache_get = mk_cache(sql)
-    r = asyncio.run(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H))
+    r = asyncio.run(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B %s -> chay kho=%s" % (ten, phai_chay), bool(chay_calls) == phai_chay, (r.get("ly_do"), chay_calls))
 
 # ---------- C. tra_kho_service.chay: ky / lich kho / thu tu token

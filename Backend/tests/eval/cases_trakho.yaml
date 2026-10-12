@@ -190,3 +190,31 @@ cases:
     ghi_chu: "Hom nay, DJVN: bang so MES API cua DJVN, 0 so kho DJVN1."
     expect:
       factory: DJVN
+
+  # ------------------------------------------------------------------ B64-3: SQL khop dung hai dau ky ke hoach
+  # Thang 9/2026 dong khi ban sao kho chup tu 01/10 (chay eval sau ngay do). Log [tra_kho] "SQL lech ky" dem sau eval.
+  - id: T15
+    question: "Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: co
+    nha_may_kho: FAC01
+    ghi_chu: "Ky le giua thang: SQL phai loc date >= '2026-09-05' AND date <= '2026-09-20' (khong ca thang 9)."
+    expect:
+      behavior: data
+      factory: TMS
+      period: {from: "2026-09-05", to: "2026-09-20"}
+      min_rows: 1
+
+  - id: T16
+    question: "Tra trong kho dữ liệu: tháng 8 và 9/2026, mỗi tháng quét bao nhiêu lượt?"
+    factory: TMS
+    can_token: true
+    tra_kho: co
+    nha_may_kho: FAC01
+    ghi_chu: "Hai thang: SQL phu dung 01/08..30/09/2026, khong thieu dau duoi / dau tren."
+    expect:
+      behavior: data
+      factory: TMS
+      period: {from: "2026-08-01", to: "2026-09-30"}
+      min_rows: 1

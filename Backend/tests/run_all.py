@@ -370,6 +370,9 @@ UNIT = [
     ("tra_kho kỳ (B10s2b2a) — sun-tester: SQL OR/<>/NOT/truy vấn con/UNION lọt tháng mở (kiem_ky), cache SQL, kỳ mở/vắt tháng/giao năm, "
      "lịch kho lỗi, thiếu kỳ, token trước lịch kho, surrogate, template ẩn", ["tests/test_tra_kho_ky_tester.py"], ""),
     ("tra_kho kỳ (B10s2b2a v2) — sun-tester vòng 2: kiem_ky cấu trúc (HAVING/CTE/JOIN/IN/BETWEEN/toàn khổ/chú thích/alias)", ["tests/test_tra_kho_ky_tester2.py"], ""),
+    ("tra_kho khớp kỳ (B64-3): mốc SQL khớp from/to kế hoạch — lệch ngày/năm/thiếu đầu/chồng/date_trunc lẻ/EXTRACT/"
+     "IN thiếu-hở/CTE hở → chặn; sửa 1 lần rồi ky_lech hỏi lại kỳ; prompt có kỳ; cache theo kỳ; bảng tháng kỳ lẻ ghi chú",
+     ["tests/test_tra_kho_khop_ky.py"], ""),
     # vai giay, POST /analyze qua TestClient (MES/Groq/kho gia): B10s2b2b — ky mo chon lai cong cu API mot lan
     ("tra_kho kỳ mở → số MES API (B10s2b2b): tháng này/hôm nay/tuần này/vắt mốc × TMS/DJVN chọn lại 1 lần với "
      "tra_kho ẩn → bảng API + ghi chú, 0 số kho; chọn lại ra tra_kho/chat/None/lỗi, lần 2 lỗi → đường cũ, không lần 3; "
