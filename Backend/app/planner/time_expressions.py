@@ -658,7 +658,7 @@ _NAM_SO = re.compile(r"(?:19|20)\d{2}$")
 # tu 6cbb0e1 ra ca nam va bo B64-0 tester khoa hanh vi do (find cu == moi) -> khong dung toi o day.
 _TIEN_TO_NAM = re.compile(r"(?:c[uủ]a|of|in|tr[oò]ng|for|during)\b", re.I)
 _TIEN_TO_VI = re.compile(r"(?:c[uủ]a|tr[oò]ng)\b", re.I)
-_NOI_NAM = r"[^\w\n?!]{0,8}"
+_NOI_NAM = r"[^\w?!]{0,8}"  # xuong dong cung la noi (tester v6: "of 2026\n5" -> hoi lai, khong ca nam)
 _DUOI_NAM = re.compile(
     _NOI_NAM + r"(?:\d|(?:th[aá]ng|qu[yý]|tu[aầ]n|ng[aà]y|h[oô]m|n[aă]m|[dđ][eế]n|t[oớ]i|v[aà]"
     r"|months?|quarters?|weeks?|days?|years?|and|to|until|till|through|thru|today|yesterday"
