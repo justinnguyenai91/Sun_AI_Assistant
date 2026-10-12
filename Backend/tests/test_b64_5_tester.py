@@ -384,5 +384,26 @@ for kind in ("chat", "about_result"):
     check("v3 e2e kind=%s cau hoi_lai khong goi MES thieu from/to" % kind,
           all((p or {}).get("from") and (p or {}).get("to") for _u, p in _o[kind][3]), _o[kind])
 
+# 5. vong 4 — "<chia> <don vi> cua/of/trong/in + moc ro" (mong doi TINH TAY, hom nay 12/10/2026)
+for q, want in (
+    ("theo tháng trong quý 3/2026", ("2026-07-01", "2026-09-30")),
+    ("by month in 2025-Q1", ("2025-01-01", "2025-03-31")),
+    ("theo tuần của tháng trước", ("2026-09-01", "2026-09-30")),
+    ("by week of last month", ("2026-09-01", "2026-09-30")),
+    ("주별 2026년 9월", ("2026-09-01", "2026-09-30")),
+    ("by day of Feb 2024", ("2024-02-01", "2024-02-29")),
+    ("theo ngày của tháng 2/2024", ("2024-02-01", "2024-02-29")),
+    ("by week in 31/12/2025", ("2025-12-31", "2025-12-31")),
+    ("theo tháng của năm 2026", ("2026-01-01", "2026-12-31")),
+):
+    check("v4 ky ro khong hoi thua %r" % q, ft(q, D) == want, ft(q, D))
+for q in ("theo tuần của tuần 3", "by week of week 3", "theo tuần của 2026", "by week of now",
+          "theo tuần của tháng 13/2026", "theo tuần của tháng 0/2026", "theo tuần của thứ 2", "by week of Q5 2026"):
+    check("v4 mo ho phai hoi lai (find None) %r" % q, ft(q, D) is None, ft(q, D))
+# Lot ky: nguoi dung noi thang 9 / thang 13 ma bi thay bang CA NAM 2026 (sai pham vi am tham)
+for q in ("by week of 2026-09", "by week of 2026-13", "theo tuần của tháng 13 năm 2026"):
+    r = ft(q, D)
+    check("v4 khong duoc nuot thang thanh ca nam %r" % q, r is None or r == ("2026-09-01", "2026-09-30"), r)
+
 print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)
