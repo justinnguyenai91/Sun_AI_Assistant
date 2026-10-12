@@ -13,6 +13,7 @@ Khong goi Groq / MES. Chay:  python tests/test_thoi_gian_chung_tester.py   (tu t
 import ast
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -179,6 +180,63 @@ def nap_find_cu(tmp):
     return mod
 
 
+# B64-5 doi find() CO CHU DICH (ke hoach B64-5-planner.md): tuan ISO, "<ky> hien tai / ngoai / vua roi",
+# "2025-Q1", khoang thang ISO / MM/YYYY tieng Anh; "truoc/sau ngay X", "tuan 3" tran -> hoi lai (None).
+# Chi tha cac khac biet DO chinh cac muc nay sinh ra; khac biet nao khac van tinh la loi.
+_B64_5_KY = re.compile(r"hi[eệ]n|current|ngoái|v[uừ]a", re.I)
+
+
+_CHIA_CUA = re.compile(r"^(?:theo|by|per|m[oỗ]i|each|every)\s+\S+\s+(?:c[uủ]a|of|trong|in)$", re.I)
+
+
+def _chia_cua_moc_ro(x, ds):
+    # "<tu dan> <don vi> cua" ngay truoc mot moc ro (khong phai 'now'): day la chia trong ky da noi ro
+    if not _CHIA_CUA.match(x["text"].strip()):
+        return False
+    e = x["span"][1]
+    return any(y["loai"] == "moc" and y["key"] != "now" and 0 <= y["span"][0] - e <= 2 for y in ds)
+
+
+def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if b is None:
+        # B64-5 v3 (dieu phoi 12/10/2026): cau co BAT KY phan tu hoi_lai -> ca ky chua ro -> find() None,
+        # ke ca khi cu tra moc cua cum con lai ("T9-T7 ... thang 09/2025-07/2026"). Chi tha khi that su
+        # co phan tu hoi_lai; None vi ly do khac van la loi.
+        # B64-5 v4 (SIET): hoi_lai kieu "chia nhom + cua/of/trong/in + moc ro" ("by month of 2026") KHONG
+        # duoc tha — nguoi dung da noi ro ky, hoi lai la hoi thua va mat chuc nang so voi 6cbb0e1. Ban v3
+        # tha moi hoi_lai nen che dung loi nay.
+        ds = te.hieu_thoi_gian(s, d)
+        return any(x["loai"] == "hoi_lai" and not _chia_cua_moc_ro(x, ds) for x in ds)
+    k, t = b["key"], b["text"]
+    if k in ("week_iso", "week_iso_range"):
+        return True
+    if k == "quarter_year":
+        return bool(re.search(r"\d{4}\s*[/-]?\s*q[1-4]", t, re.I))
+    if k == "month_span":
+        return bool(re.search(r"\d{4}-\d|\b(?:to|until|through|thru)\b", t, re.I))
+    # B64-5 v5 (dieu phoi 12/10/2026, luat 1): thang ISO mot minh "2026-08" = thang 8/2026. Cu khong
+    # doc duoc (None) hoac chi lay "of 2026" (ca nam, nuot thang). Chi tha dung dang YYYY-MM.
+    if k == "month_year" and re.fullmatch(r"\d{4}-\d{1,2}", t) and (a is None or a["key"] == "year"):
+        return True
+    # B64-5 v6 (dieu phoi 12/10/2026, luat 3): "cua 2026" = ca nam 2026, thong nhat voi "of 2026".
+    # Cu khong doc duoc (None). Chi tha dung dang "cua <nam 4 chu so>"; "cua 3" van hoi_lai.
+    if k == "year" and a is None and re.fullmatch(r"c[uủ]a\s+\d{4}", t, re.I):
+        return True
+    # dieu phoi 13/10 luat B: "trong 2026" = ca nam, thong nhat voi "in 2026". Cu None. Chi dung dang nay.
+    if k == "year" and a is None and re.fullmatch(r"tr[oò]ng\s+\d{4}", t, re.I):
+        return True
+    # B64-5b (chu SP 12/10/2026): H29 a "sau ngay X" = X+1 -> hom nay; H30 b "tuan gan nhat" = tuan truoc.
+    # Tha chi khi cum bat dau bang sau/after va ket thuc dung hom nay; ngay tinh tay o test_b64_5_tester.
+    if k == "after_day":
+        return bool(re.match(r"(?:sau|after)\b", t, re.I)) and b["to"] == d.isoformat()
+    if k == "last_week" and re.search(r"g[aầ]n\W*nh[aấ]t|recent|latest|full|complete", t, re.I):
+        return True
+    if k in ("this_week", "this_month", "this_quarter", "this_year",
+             "last_week", "last_month", "last_quarter", "last_year"):
+        return bool(_B64_5_KY.search(t))
+    return False
+
+
 def case_find_cu_moi():
     tmp = tempfile.mkdtemp()
     try:
@@ -199,7 +257,7 @@ def case_find_cu_moi():
                 a, b = cu.find(s, d), te.find(s, d)
                 if b:
                     co_ket_qua += 1
-                if a != b:
+                if a != b and not _b64_5_doi_co_chu_dich(s, d, a, b):
                     khac += 1
                     if khac <= 5:
                         print("SAI  (2) find cu != moi:", repr(s), d, a, b)
@@ -259,9 +317,10 @@ LOAI_KEY = [
     ("each month last year", [(C, "month", "each month"), (M, "last_year", "last year")]),
     ("theo tuần thứ 2", [(H, "week", "theo tuần thứ 2")]),
     ("theo tuần 3", [(H, "week", "theo tuần 3")]),
-    ("theo tuần ngoái", [(H, "week", "theo tuần ngoái")]),
+    # B64-5: "tuần ngoái" (co dau) la moc tuan truoc; "tuan ngoai" khong dau van hoi lai (co the la "ngoai")
+    ("theo tuần ngoái", [(M, "last_week", "tuần ngoái")]),
     ("theo tuan ngoai", [(H, "week", "theo tuan ngoai")]),
-    ("theo tuần hiện tại", [(H, "week", "theo tuần"), (M, "now", "hiện tại")]),
+    ("theo tuần hiện tại", [(M, "this_week", "tuần hiện tại")]),      # B64-5: = tuan nay
     ("theo tháng này", [(M, "this_month", "theo tháng này")] if False else None),   # kiem rieng ben duoi
     ("theo tuần ở TMS", [(C, "week", "theo tuần")]),
     ("theo tuần, theo tháng", [(C, "week", "theo tuần"), (C, "month", "theo tháng")]),
@@ -341,7 +400,7 @@ def case_bo_cum():
         ("   ", ""),
         ("lỗi line 3 máy 5", "lỗi line 3 máy 5"),
         ("defects last week on line 2", "defects on line 2"),
-        ("theo tuần ngoái", ""),
+        ("theo tuần ngoái", "theo"),       # B64-5: moc "tuần ngoái" bi bo, "theo" o lai (nhu "theo tháng 9")
     ]
     for cau, mong in cases:
         got = te.bo_cum_thoi_gian(cau, D)

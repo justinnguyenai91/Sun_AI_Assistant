@@ -1,7 +1,6 @@
 import logging
 import re
 from typing import Dict, Any
-from datetime import date
 
 from . import time_expressions
 from .domain_registry import get_registry
@@ -204,38 +203,11 @@ class SemanticResolver:
         time_range = None
         time_granularity_hint: str | None = None
 
-        def _safe_last_day_of_month(y: int, m: int) -> int:
-            import calendar
-
-            return calendar.monthrange(y, m)[1]
-
-        def _quarter_to_dates(y: int, q: int) -> Dict[str, str] | None:
-            try:
-                q = int(q)
-                if q < 1 or q > 4:
-                    return None
-                start_m = (q - 1) * 3 + 1
-                end_m = start_m + 2
-                from_date = f"{y:04d}-{start_m:02d}-01"
-                to_date = f"{y:04d}-{end_m:02d}-{_safe_last_day_of_month(y, end_m):02d}"
-                return {"from": from_date, "to": to_date}
-            except Exception:
-                return None
-
-        def _iso_week_range(y1: int, w1: int, y2: int, w2: int) -> Dict[str, str] | None:
-            try:
-                from_d = date.fromisocalendar(int(y1), int(w1), 1)
-                to_d = date.fromisocalendar(int(y2), int(w2), 7)
-                if to_d < from_d:
-                    from_d, to_d = to_d, from_d
-                return {"from": from_d.isoformat(), "to": to_d.isoformat()}
-            except Exception:
-                return None
-
         # ============================================================
         # MOC THOI GIAN trong cau (da viet lai): mot nguon duy nhat
         # config/time_expressions.yaml. Truoc day ~250 dong regex rieng o day,
-        # lech voi lop chon cong cu va buoc hoi lai.
+        # lech voi lop chon cong cu va buoc hoi lai. B64-5: bo not phan trung (tuan ISO,
+        # quy 2025-Q1, khoang thang ISO / MM/YYYY, truoc/sau ngay theo date.today UTC) — YAML da hieu.
         # ============================================================
         _te = time_expressions.find(raw)
         if _te:
@@ -248,108 +220,24 @@ class SemanticResolver:
             elif _k in _TE_YEAR_KEYS:
                 time_granularity_hint = "year"
 
-        # ISO date range: from YYYY-MM-DD to YYYY-MM-DD (supports VN + ASCII)
-        m_iso = re.search(
-            r"(từ|tu|from)\s*(\d{4}-\d{2}-\d{2})\s*(đến|den|to)\s*(\d{4}-\d{2}-\d{2})",
-            raw,
-            re.IGNORECASE,
-        )
-        if m_iso:
-            time_range = {"from": m_iso.group(2), "to": m_iso.group(4)}
-
-        # ISO week range: 2026-W01 ~ 2026-W06 (en/vi)
-        if time_range is None:
-            m_w = re.search(
-                r"\b(\d{4})\s*-\s*W\s*(\d{1,2})\s*(?:~|\-|to|đến|den)\s*(\d{4})\s*-\s*W\s*(\d{1,2})\b",
-                raw,
-                re.IGNORECASE,
-            )
-            if m_w:
-                y1, w1 = int(m_w.group(1)), int(m_w.group(2))
-                y2, w2 = int(m_w.group(3)), int(m_w.group(4))
-                tr = _iso_week_range(y1, w1, y2, w2)
-                if tr:
-                    time_range = tr
-
-        # VN week range: "tuần 1 đến tuần 6 của năm 2026"
-        if time_range is None:
-            m_vn_week = re.search(
-                r"tuần\s*(\d{1,2})\s*(?:đến|den)\s*tuần\s*(\d{1,2})\s*(?:của\s*)?(?:năm|nam)\s*(\d{4})",
-                raw,
-                re.IGNORECASE,
-            )
-            if m_vn_week:
-                w1, w2, yy = int(m_vn_week.group(1)), int(m_vn_week.group(2)), int(m_vn_week.group(3))
-                if w2 < w1:
-                    w1, w2 = w2, w1
-                tr = _iso_week_range(yy, w1, yy, w2)
-                if tr:
-                    time_range = tr
-
-        # Quarter: Q1/2026, 2026-Q1, quý 1 năm 2026
-        if time_range is None:
-            m_q1 = re.search(r"\bQ\s*([1-4])\s*[/-]\s*(\d{4})\b", raw, re.IGNORECASE)
-            m_q2 = re.search(r"\b(\d{4})\s*-\s*Q\s*([1-4])\b", raw, re.IGNORECASE)
-            m_q3 = re.search(r"\bquý\s*([1-4])\s*(?:năm|nam)\s*(\d{4})\b", raw, re.IGNORECASE)
-            q = y = None
-            if m_q1:
-                q, y = int(m_q1.group(1)), int(m_q1.group(2))
-            elif m_q2:
-                y, q = int(m_q2.group(1)), int(m_q2.group(2))
-            elif m_q3:
-                q, y = int(m_q3.group(1)), int(m_q3.group(2))
-            if q and y:
-                tr = _quarter_to_dates(y, q)
-                if tr:
-                    time_range = tr
-
-        # VN month/year range (supports cross-year):
-        # - "từ tháng 10/2025 đến 1/2026"
-        # - "tu thang 10/2025 den thang 1/2026"
-        # - "từ 10/2025 đến 01/2026"
-        # - "tháng 10/2025 đến 01/2026" (no "từ" prefix)
-        if time_range is None:
-            m_my = re.search(
-                r"(?:from|từ|tu)?\s*(?:tháng|thang)?\s*(\d{1,2})\s*/\s*(\d{4})\s*(?:to|đến|den)\s*(?:tháng|thang)?\s*(\d{1,2})\s*/\s*(\d{4})",
-                raw,
-                re.IGNORECASE,
-            )
-            if m_my:
-                m1, y1 = int(m_my.group(1)), int(m_my.group(2))
-                m2, y2 = int(m_my.group(3)), int(m_my.group(4))
-                m1 = max(1, min(12, m1))
-                m2 = max(1, min(12, m2))
-                if (y2, m2) < (y1, m1):
-                    y1, m1, y2, m2 = y2, m2, y1, m1
-                import calendar
-
-                from_date = f"{y1:04d}-{m1:02d}-01"
-                last_day = calendar.monthrange(y2, m2)[1]
-                to_date = f"{y2:04d}-{m2:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
-                time_granularity_hint = "month"
-
-        # ISO month range: from YYYY-MM to YYYY-MM (en/vi)
-        if time_range is None:
-            m_iso_month = re.search(r"\b(from|từ)\s*(\d{4})-(\d{2})\s*(to|đến)\s*(\d{4})-(\d{2})\b", raw, re.IGNORECASE)
-            if m_iso_month:
-                y1, m1 = int(m_iso_month.group(2)), int(m_iso_month.group(3))
-                y2, m2 = int(m_iso_month.group(5)), int(m_iso_month.group(6))
-                m1 = max(1, min(12, m1))
-                m2 = max(1, min(12, m2))
-                if (y2, m2) < (y1, m1):
-                    y1, m1, y2, m2 = y2, m2, y1, m1
-                import calendar
-
-                from_date = f"{y1:04d}-{m1:02d}-01"
-                last_day = calendar.monthrange(y2, m2)[1]
-                to_date = f"{y2:04d}-{m2:02d}-{last_day:02d}"
-                time_range = {"from": from_date, "to": to_date}
-                time_granularity_hint = "month"
+        # Trung tam da thay cum thoi gian ma khong doc chac ("tuan 53 nam 2027" khong ton tai,
+        # "tuan 3 thang 9", "tuan 1 va tuan 6 nam 2026") -> phai HOI LAI. Cac nhanh du phong ben
+        # duoi chi nhin "<so> <don vi>" nen nuot con so cua cum do thanh "53 nam gan nhat" /
+        # "3 thang gan nhat" (B64-5 tester), va ke thua ky cu cung lang le thay cau nguoi dung.
+        # B64-5 v3: xet ca CAU GOC nguoi dung go (original_input). Luot tiep noi, raw la ban VIET LAI:
+        # bo viet lai tung bien "tuan 53 nam 2027" thanh "53 nam gan nhat" -> ky bia. Cau goc co cum
+        # hoi_lai thi ca ky chua ro, bo luon moc ma ban viet lai sinh ra.
+        _goc_tg = str(request.get("original_input") or "") if isinstance(request, dict) else ""
+        _hoi_lai_tg = any(
+            x.get("loai") == "hoi_lai"
+            for c in (raw, _goc_tg) if c
+            for x in time_expressions.hieu_thoi_gian(c))
+        if _hoi_lai_tg:
+            time_range, time_granularity_hint = None, None
 
         # Fallback: simple relative ranges ("6 tháng", "1 year", "3개월")
         # Priority 1: "X tháng/tuần/năm gần nhất" (most recent)
-        if time_range is None:
+        if time_range is None and not _hoi_lai_tg:
             # Match: "3 tháng gần nhất", "1 tuần gần nhất", "2 năm gần nhất"
             m_recent = re.search(
                 r"(\d+)\s*(năm|nam|year|years|tháng|thang|month|months|tuần|tuan|week|weeks|ngày|ngay|day|days)\s*(?:gần\s*nhất|gan\s*nhat|recent|latest|last)",
@@ -370,7 +258,7 @@ class SemanticResolver:
                     time_range = {"value": value, "unit": "days"}
         
         # Priority 2: Simple "X tháng", "X year" without "gần nhất"
-        if time_range is None:
+        if time_range is None and not _hoi_lai_tg:
             m = re.search(r"(\d+)\s*(năm|nam|year|years|년)", raw)
             if m:
                 years = int(m.group(1))
@@ -380,29 +268,6 @@ class SemanticResolver:
                 if m2:
                     months = int(m2.group(1))
                     time_range = {"value": months, "unit": "months"}
-
-        # ============================================================
-        # BEFORE_AFTER - Before/after a specific date
-        # ============================================================
-        if time_range is None:
-            # Before date: "trước ngày 2026-01-15" / "before 2026-01-15"
-            m_before = re.search(r"\b(trước|truoc|before)\s*(?:ngày|ngay)?\s*(\d{4}-\d{2}-\d{2})\b", raw, re.IGNORECASE)
-            if m_before:
-                target_date = m_before.group(2)
-                # Use a very early date as "from" (100 years ago)
-                from datetime import timedelta
-                early_date = (date.today() - timedelta(days=36500)).isoformat()
-                time_range = {"from": early_date, "to": target_date}
-        
-        if time_range is None:
-            # After date: "sau ngày 2026-01-15" / "after 2026-01-15"
-            m_after = re.search(r"\b(sau|after)\s*(?:ngày|ngay)?\s*(\d{4}-\d{2}-\d{2})\b", raw, re.IGNORECASE)
-            if m_after:
-                target_date = m_after.group(2)
-                # Use far future date as "to" (10 years ahead)
-                from datetime import timedelta
-                future_date = (date.today() + timedelta(days=3650)).isoformat()
-                time_range = {"from": target_date, "to": future_date}
 
         # ============================================================
         # HOUR_RANGE - Hour range filter (stored for shift/time filter)
@@ -422,7 +287,8 @@ class SemanticResolver:
             # duoc (Groq 429) tung khien truy van MES KHONG co from/to -> tra ve
             # toan bo du lieu (371 dong) nhung trinh bay nhu cua ky dang xem.
             sc = request.get("_saved_context") if isinstance(request, dict) else None
-            if isinstance(sc, dict) and sc.get("last_time_from") and sc.get("last_time_to"):
+            if (not _hoi_lai_tg and isinstance(sc, dict)
+                    and sc.get("last_time_from") and sc.get("last_time_to")):
                 params["time_range"] = {"from": str(sc["last_time_from"])[:10],
                                         "to": str(sc["last_time_to"])[:10]}
                 logging.getLogger(__name__).info(

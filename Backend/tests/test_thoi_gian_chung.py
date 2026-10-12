@@ -88,12 +88,13 @@ BANG = [
                                       (M, "2026-09-01", "2026-09-30", "tháng trước", "thang")]),
     ("lỗi theo tháng trong năm 2026", D, [(C, None, None, "theo tháng", "thang"),
                                           (M, "2026-01-01", "2026-12-31", "năm 2026", "nam")]),
-    ("lỗi theo tuần ngoái", D, [(H, None, None, "theo tuần ngoái", None)]),
+    # B64-5 H->M: "tuan ngoai" nay la moc tuan truoc (YAML last_week), don vi nam trong moc -> khong chia
+    ("lỗi theo tuần ngoái", D, [(M, "2026-09-28", "2026-10-04", "tuần ngoái", "tuan")]),
     ("lỗi theo tuần thứ 2", D, [(H, None, None, "theo tuần thứ 2", None)]),
-    ("lỗi theo tuần 3 năm 2026", D, [(H, None, None, "theo tuần 3", None),
-                                     (M, "2026-01-01", "2026-12-31", "năm 2026", "nam")]),
-    ("lỗi theo tuần hiện tại", D, [(H, None, None, "theo tuần", None),
-                                   (M, "2026-10-11", "2026-10-11", "hiện tại", "ngay")]),
+    # B64-5 H->M: tuan ISO 3/2026 = T2 12/01 - CN 18/01 (01/01/2026 la thu 5 -> tuan 1 bat dau 29/12/2025)
+    ("lỗi theo tuần 3 năm 2026", D, [(M, "2026-01-12", "2026-01-18", "tuần 3 năm 2026", "tuan")]),
+    # B64-5 H->M: "tuan hien tai" = tuan nay (T2 05/10 - CN 11/10), khong con la "theo tuan" + moc now
+    ("lỗi theo tuần hiện tại", D, [(M, "2026-10-05", "2026-10-11", "tuần hiện tại", "tuan")]),
     ("lỗi theo quy trình", D, []),
     ("lỗi tuần sau", D, []),                       # chua co trong YAML -> khong doan (B64-5)
     # ---------------------------------------------------------------- tieng Anh
@@ -118,8 +119,16 @@ BANG = [
     ("defects by week", D, [(C, None, None, "by week", "tuan")]),
     ("defect by week last month", D, [(C, None, None, "by week", "tuan"),
                                       (M, "2026-09-01", "2026-09-30", "last month", "thang")]),
-    ("defect by week of Sep 2026", D, [(H, None, None, "by week of", None),
+    # B64-5 v4 (dieu phoi 12/10): "<chia> of <moc ro>" = chia trong ky da noi ro (nhu 6cbb0e1), khong hoi thua
+    ("defect by week of Sep 2026", D, [(C, None, None, "by week", "tuan"),
                                        (M, "2026-09-01", "2026-09-30", "Sep 2026", "thang")]),
+    ("lỗi theo tuần của tháng 9/2026", D, [(C, None, None, "theo tuần", "tuan"),
+                                           (M, "2026-09-01", "2026-09-30", "tháng 9/2026", "thang")]),
+    ("by month of 2026", D, [(C, None, None, "by month", "thang"),
+                             (M, "2026-01-01", "2026-12-31", "of 2026", "nam")]),
+    # sau chu noi la tu mo ho / 'now' -> van hoi lai
+    ("theo tuần của tuần 3", D, [(H, None, None, "theo tuần của", None), (H, None, None, "tuần 3", None)]),
+    ("by week of now", D, [(H, None, None, "by week of", None), (M, "2026-10-11", "2026-10-11", "now", "ngay")]),
     # ---------------------------------------------------------------- tieng Han
     ("오늘 생산량", D, [(M, "2026-10-11", "2026-10-11", "오늘", "ngay")]),
     ("어제 불량", D, [(M, "2026-10-10", "2026-10-10", "어제", "ngay")]),
@@ -183,6 +192,9 @@ def case_bang():
 def case_bat_bien():
     for q, ref, _w in BANG + [(q, D, None) for q in CAU_B10]:
         f = te.find(q, ref)
+        # B64-5 v3: co phan tu hoi_lai -> ca ky chua ro -> find() phai None (khong tra moc con lai)
+        if any(x["loai"] == "hoi_lai" for x in te.hieu_thoi_gian(q, ref)):
+            check("(2) co hoi_lai -> find() None: %s" % q, f is None, f)
         if f is None:
             continue
         cung = [x for x in te.hieu_thoi_gian(q, ref) if x["loai"] == "moc"
@@ -205,13 +217,17 @@ NHOM_MOC = (
     "lỗi theo quý 3 năm 2026", "lỗi theo quý 3 năm nay", "lỗi theo quý 2 năm ngoái", "lỗi theo quý 1 năm 2025",
     "lỗi theo quý 4 năm 2025", "lỗi theo quý III năm 2025", "lỗi theo tuần 3 năm 2026",
     "lỗi theo tuần này", "lỗi theo tháng trước", "lỗi theo năm 2026 ở TMS", "lỗi theo quý 3", "lỗi theo tháng 9",
-    "defect by week of Sep 2026", "sản lượng theo ca 2 hôm qua", "lỗi theo tháng 9 năm 2026",
+    "sản lượng theo ca 2 hôm qua", "lỗi theo tháng 9 năm 2026",
 )
 NHOM_TUAN = (
     "lỗi theo tuần", "lỗi mỗi tuần", "LOI THEO TUAN", "lỗi theo   tuần", "defects per week",
     "lỗi theo tuần ở TMS", "lỗi theo tuần của FAC01", "lỗi theo tuần cho DJVN",
     "defect by week this month", "defect by week last month", "defect by week last 3 months",
     "lỗi theo tuần 3 tháng gần nhất", "lỗi theo tuần ngày 5/9",
+    # B64-5 v4: chuyen tu NHOM_MOC — "of <moc ro>" la chia trong ky (dieu phoi 12/10)
+    "defect by week of Sep 2026", "lỗi theo tuần của tháng 9/2026", "theo tuần của năm nay",
+    "loi theo tuan cua thang 9/2026", "DEFECT BY WEEK IN SEP 2026", "lỗi theo tuần trong tháng 9/2026",
+    "lỗi theo tuần​ của tháng 9/2026", "lỗi theo tuần của năm ngoái",
 )
 CAU_B10 = NHOM_MOC + NHOM_TUAN + ("lỗi theo linh kiện",)
 
@@ -244,7 +260,8 @@ def case_tien_ich():
         check("(4) co_thoi_gian %s" % q, te.co_thoi_gian(q, D) is want)
     for q, want in (("lỗi theo tuần tháng trước ở TMS", "lỗi theo tuần ở TMS"),
                     ("  hôm nay   TMS  ", "TMS"),
-                    ("lỗi theo tuần ngoái", "lỗi"),
+                    # B64-5: "tuan ngoai" la moc, bo moc giu "theo" (giong "lỗi theo tháng 9" -> "lỗi theo")
+                    ("lỗi theo tuần ngoái", "lỗi theo"),
                     ("so sánh hôm qua với tuần trước line 3", "so sánh với line 3"),
                     ("lỗi theo linh kiện", "lỗi theo linh kiện")):
         check("(4) bo_cum %r" % q, te.bo_cum_thoi_gian(q, D) == want, te.bo_cum_thoi_gian(q, D))
@@ -254,8 +271,12 @@ def case_tien_ich():
         return [(x["loai"], x["key"]) for x in te.hieu_thoi_gian(q, D)]
     check("(4) NBSP giua theo va tuan", loai("lỗi theo\xa0tuần") == [("chia_nhom", "week")], loai("lỗi theo\xa0tuần"))
     check("(4) tab/xuong dong", loai("lỗi\ttheo\ntuần") == [("chia_nhom", "week")], loai("lỗi\ttheo\ntuần"))
+    # B64-5: "tuan<rong 0> ngoai" nay la moc tuan truoc (YAML cho phep ky tu rong 0 giua hai tu);
+    # dieu can giu van la: KHONG thanh chia nhom. Ca hoi lai qua ky tu rong 0 kiem o "tuan<rong 0> thu 2".
     for zw in ("​", "﻿", "⁠"):
         q = "lỗi theo tuần" + zw + " ngoái"
+        check("(4) rong 0 %r: tuan ngoai la moc, khong chia" % zw, loai(q) == [("moc", "last_week")], loai(q))
+        q = "lỗi theo tuần" + zw + " thứ 2"
         check("(4) rong 0 %r truoc tu chi moc -> hoi lai" % zw, loai(q) == [("hoi_lai", "week")], loai(q))
     for q in ("hôm nay\ud800", "\x00hôm nay", "hôm nay\x07"):
         check("(4) Cc / surrogate le khong vo: %r" % q, [x["from"] for x in te.hieu_thoi_gian(q, D)] == ["2026-10-11"])
@@ -290,7 +311,7 @@ CHO_PHEP = {
     "app/adapters/tra_kho_llm.py": 3,
     "app/ai/chi_ra_top.py": 1,
     "app/app.py": 22,
-    "app/planner/semantic_resolver.py": 23,
+    "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,
     "app/services/data_freshness.py": 35,

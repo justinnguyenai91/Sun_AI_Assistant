@@ -275,7 +275,8 @@ def _ban_chep(tmp, sua_py=None, sua_yaml=None):
     ym = open(os.path.join(goc, "app", "config", "time_expressions.yaml"), encoding="utf-8").read()
     n = 1
     if sua_py:
-        py, n = re.subn(sua_py[0], sua_py[1], py, count=1)
+        # tham so thu 3 (neu co) = so cho phai sua: chot co the nam o nhieu lop
+        py, n = re.subn(sua_py[0], sua_py[1], py, count=sua_py[2] if len(sua_py) > 2 else 1)
     if sua_yaml:
         ym, n = re.subn(sua_yaml[0], sua_yaml[1], ym, count=1)
     os.makedirs(os.path.join(tmp, "app", "planner"))
@@ -304,15 +305,17 @@ def phan_dot_bien():
          None, "từ tháng 11 đến tháng 2 năm 2026", span("2025-11-01", "2026-02-28")),
         ("NAM_DAU bo 'nam'", None, (r"(NAM_DAU: '[^'\n]*?)\|n\[aă\]m", r"\1"),
          "T12 năm 2026 đến T1", span("2026-12-01", "2027-01-31")),
+        # B64-5 v3: find() goi hieu_thoi_gian truoc (hoi_lai -> None) nen chot nam o CA HAI ham;
+        # bo mot cho thi cho kia van chan -> dot bien phai bo ca hai (2 cho).
         ("bo chot chan khoang truot", (r"if e\[\"rule\"\] == \"month\" and _la_mot_dau_khoang",
-                                       "if False and _la_mot_dau_khoang"),
+                                       "if False and _la_mot_dau_khoang", 2),
          None, "T12 năm nay đến T1", None),
     )
     for ten, sua_py, sua_yaml, s, mong in ca:
         tmp = tempfile.mkdtemp(prefix="b53b2b_")
         try:
             mod, n = _ban_chep(tmp, sua_py, sua_yaml)
-            check("DB %s: tim thay cho sua" % ten, n == 1)
+            check("DB %s: tim thay cho sua" % ten, n == (sua_py[2] if sua_py and len(sua_py) > 2 else 1))
             check("DB %s: ban goc dung %r" % (ten, s), ky(s) == mong)
             check("DB %s: ban dot bien phai SAI %r (%s)" % (ten, s, ky(s, mod)), ky(s, mod) != mong)
         finally:

@@ -1165,21 +1165,22 @@ cases:
         - decision.filters.to
       min_rows: 0
 
+  # H28 a (chu SP 12/10/2026): "truoc ngay X" khong co diem bat dau -> Sun HOI LAI ky, khong truy van
+  # (truoc day mong from/to: luong cu tu bia "100 nam truoc" theo gio may).
   - id: time_pattern_before_date
-    title: "BEFORE: Trước ngày X"
+    title: "BEFORE: Trước ngày X — hỏi lại kỳ (H28)"
     input: "thống kê lỗi trước ngày 2026-01-10"
     context:
       factoryCode: FAC01
       locale: vi
     expect:
       status_code: 200
-      json_paths_exist:
-        - decision.filters.from
-        - decision.filters.to
-      min_rows: 0
+      max_rows: 0
+      chat_text_non_empty: true
 
+  # H29 a (chu SP 12/10/2026): "sau ngay X" = X+1 -> hom nay (gio VN), khong gom ngay X.
   - id: time_pattern_after_date
-    title: "AFTER: Sau ngày X"
+    title: "AFTER: Sau ngày X = X+1 → hôm nay (H29)"
     input: "sản lượng sau ngày 2026-01-01"
     context:
       factoryCode: FAC01
@@ -1189,6 +1190,7 @@ cases:
       json_paths_exist:
         - decision.filters.from
         - decision.filters.to
+      period_from: "2026-01-02"
       min_rows: 0
 
   # ============================================================

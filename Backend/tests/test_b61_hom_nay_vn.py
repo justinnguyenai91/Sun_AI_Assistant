@@ -154,7 +154,7 @@ GIU = {
     "app/history.py": 2,                     # utcnow() updated_at / moc so sanh trong DB
     "app/planner/context_manager.py": 3,     # utcnow() tuoi ngu canh, so voi updated_at UTC
     "app/ca_nhan.py": 1,                     # utcnow() so voi cot DB UTC
-    "app/planner/semantic_resolver.py": 2,   # date.today() +/- 100 / 10 nam: bien xa, lech 1 ngay vo hai
+    # B64-5: semantic_resolver bo nhanh truoc/sau ngay (date.today() +/- 100 / 10 nam) -> khong con cho GIU
     "app/admin_api.py": 1,                   # (utcnow() + 7h).date(): da la ngay VN
     "app/app.py": 1,                         # _started_at = utcnow(): moc uptime, khong phai ngay
 }
