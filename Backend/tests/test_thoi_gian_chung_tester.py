@@ -186,12 +186,27 @@ def nap_find_cu(tmp):
 _B64_5_KY = re.compile(r"hi[eệ]n|current|ngoái|v[uừ]a", re.I)
 
 
+_CHIA_CUA = re.compile(r"^(?:theo|by|per|m[oỗ]i|each|every)\s+\S+\s+(?:c[uủ]a|of|trong|in)$", re.I)
+
+
+def _chia_cua_moc_ro(x, ds):
+    # "<tu dan> <don vi> cua" ngay truoc mot moc ro (khong phai 'now'): day la chia trong ky da noi ro
+    if not _CHIA_CUA.match(x["text"].strip()):
+        return False
+    e = x["span"][1]
+    return any(y["loai"] == "moc" and y["key"] != "now" and 0 <= y["span"][0] - e <= 2 for y in ds)
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
     if b is None:
         # B64-5 v3 (dieu phoi 12/10/2026): cau co BAT KY phan tu hoi_lai -> ca ky chua ro -> find() None,
         # ke ca khi cu tra moc cua cum con lai ("T9-T7 ... thang 09/2025-07/2026"). Chi tha khi that su
         # co phan tu hoi_lai; None vi ly do khac van la loi.
-        return any(x["loai"] == "hoi_lai" for x in te.hieu_thoi_gian(s, d))
+        # B64-5 v4 (SIET): hoi_lai kieu "chia nhom + cua/of/trong/in + moc ro" ("by month of 2026") KHONG
+        # duoc tha — nguoi dung da noi ro ky, hoi lai la hoi thua va mat chuc nang so voi 6cbb0e1. Ban v3
+        # tha moi hoi_lai nen che dung loi nay.
+        ds = te.hieu_thoi_gian(s, d)
+        return any(x["loai"] == "hoi_lai" and not _chia_cua_moc_ro(x, ds) for x in ds)
     k, t = b["key"], b["text"]
     if k in ("week_iso", "week_iso_range"):
         return True

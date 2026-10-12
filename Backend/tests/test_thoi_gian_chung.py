@@ -119,8 +119,16 @@ BANG = [
     ("defects by week", D, [(C, None, None, "by week", "tuan")]),
     ("defect by week last month", D, [(C, None, None, "by week", "tuan"),
                                       (M, "2026-09-01", "2026-09-30", "last month", "thang")]),
-    ("defect by week of Sep 2026", D, [(H, None, None, "by week of", None),
+    # B64-5 v4 (dieu phoi 12/10): "<chia> of <moc ro>" = chia trong ky da noi ro (nhu 6cbb0e1), khong hoi thua
+    ("defect by week of Sep 2026", D, [(C, None, None, "by week", "tuan"),
                                        (M, "2026-09-01", "2026-09-30", "Sep 2026", "thang")]),
+    ("lỗi theo tuần của tháng 9/2026", D, [(C, None, None, "theo tuần", "tuan"),
+                                           (M, "2026-09-01", "2026-09-30", "tháng 9/2026", "thang")]),
+    ("by month of 2026", D, [(C, None, None, "by month", "thang"),
+                             (M, "2026-01-01", "2026-12-31", "of 2026", "nam")]),
+    # sau chu noi la tu mo ho / 'now' -> van hoi lai
+    ("theo tuần của tuần 3", D, [(H, None, None, "theo tuần của", None), (H, None, None, "tuần 3", None)]),
+    ("by week of now", D, [(H, None, None, "by week of", None), (M, "2026-10-11", "2026-10-11", "now", "ngay")]),
     # ---------------------------------------------------------------- tieng Han
     ("오늘 생산량", D, [(M, "2026-10-11", "2026-10-11", "오늘", "ngay")]),
     ("어제 불량", D, [(M, "2026-10-10", "2026-10-10", "어제", "ngay")]),
@@ -209,13 +217,17 @@ NHOM_MOC = (
     "lỗi theo quý 3 năm 2026", "lỗi theo quý 3 năm nay", "lỗi theo quý 2 năm ngoái", "lỗi theo quý 1 năm 2025",
     "lỗi theo quý 4 năm 2025", "lỗi theo quý III năm 2025", "lỗi theo tuần 3 năm 2026",
     "lỗi theo tuần này", "lỗi theo tháng trước", "lỗi theo năm 2026 ở TMS", "lỗi theo quý 3", "lỗi theo tháng 9",
-    "defect by week of Sep 2026", "sản lượng theo ca 2 hôm qua", "lỗi theo tháng 9 năm 2026",
+    "sản lượng theo ca 2 hôm qua", "lỗi theo tháng 9 năm 2026",
 )
 NHOM_TUAN = (
     "lỗi theo tuần", "lỗi mỗi tuần", "LOI THEO TUAN", "lỗi theo   tuần", "defects per week",
     "lỗi theo tuần ở TMS", "lỗi theo tuần của FAC01", "lỗi theo tuần cho DJVN",
     "defect by week this month", "defect by week last month", "defect by week last 3 months",
     "lỗi theo tuần 3 tháng gần nhất", "lỗi theo tuần ngày 5/9",
+    # B64-5 v4: chuyen tu NHOM_MOC — "of <moc ro>" la chia trong ky (dieu phoi 12/10)
+    "defect by week of Sep 2026", "lỗi theo tuần của tháng 9/2026", "theo tuần của năm nay",
+    "loi theo tuan cua thang 9/2026", "DEFECT BY WEEK IN SEP 2026", "lỗi theo tuần trong tháng 9/2026",
+    "lỗi theo tuần​ của tháng 9/2026", "lỗi theo tuần của năm ngoái",
 )
 CAU_B10 = NHOM_MOC + NHOM_TUAN + ("lỗi theo linh kiện",)
 

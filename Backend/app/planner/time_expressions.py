@@ -639,8 +639,13 @@ def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, t
         tu_moc = None if sau else (gr["moc"].match(t, q) if gr.get("moc") else None)
         hoi = False
         e_span = end
-        if noi and (sau or tu_moc):
-            hoi, e_span = True, q             # "by week of Sep 2026": mot tuan cu the hay chia? khong chac
+        if noi and sau and sau[1] == "moc" and sau[0] != "now":
+            # B64-5 v4: "theo tuan cua thang 9/2026", "by month of 2026": nguoi dung da noi ro ky -> chia
+            # trong ky do (nhu 6cbb0e1). Hoi lai o day la hoi thua, mat chuc nang du cau da du du kien.
+            pass
+        elif noi and (sau or tu_moc):
+            # sau chu noi la tu mo ho ("cua tuan 3", "of now", "cua thu 2", so tran): khong chac -> hoi
+            hoi, e_span = True, q
         elif sau:
             # "theo tuan hien tai": moc 'now' la mot thoi diem, khong phai ky de chia -> la "tuan nay"
             # noi kieu khac, khong chac. Moc la ky ("thang truoc", "3 thang gan nhat") -> chia trong ky.
