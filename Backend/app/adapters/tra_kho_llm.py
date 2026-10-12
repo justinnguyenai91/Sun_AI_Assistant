@@ -216,7 +216,9 @@ def _build_messages(cau_hoi: str, factory: str, sua: Optional[Tuple[str, str]] =
         user += ("\nKỳ đã tính (giờ Việt Nam): từ %s đến %s (gồm cả hai ngày). Bảng theo ngày lọc date >= '%s' AND "
                  "date <= '%s' (cột ngày của bảng, vd plan_date); bảng theo tháng lọc month IN (%s). Mỗi lần đọc "
                  "bảng fact (cả truy vấn con / CTE / nhánh UNION) phải lọc đủ cả kỳ này, không "
-                 "chia nhỏ kỳ; không tự tính ngày khác."
+                 "chia nhỏ kỳ; không tự tính ngày khác. Mốc ngày và điều kiện trên cột ngày/tháng chỉ đặt "
+                 "trong WHERE của chính lần đọc bảng fact (không lọc thêm ở WHERE/HAVING/JOIN ngoài CTE, "
+                 "không CASE theo ngày; muốn tách theo ngày thì GROUP BY)."
                  % (tu, den, tu, den, ", ".join("'%s'" % m for m in _cac_thang(tu, den))))
     msgs = [{"role": "system", "content": _prompt_he_thong()}, {"role": "user", "content": user}]
     if sua:
@@ -1249,6 +1251,8 @@ def _kiem_lan_doc(toks: List[Any], sau: List[int], bang: Optional[List[str]], tu
                 if hi is not None:
                     tren.append(hi)
                 dung.update(id(x) for x in lit)
+                # Cot ky cua bien da kiem: duoc phep o day, moi cho khac bi _cot_ky_ngoai chan
+                dung.update(id(x) for x in p)
                 continue
             if any(_la_tu(x, "select") for x in p):
                 # Truy van con: lan doc fact ben trong kiem rieng, literal kiem o vong chung. Nhung cot ky ben ngoai
@@ -1259,6 +1263,7 @@ def _kiem_lan_doc(toks: List[Any], sau: List[int], bang: Optional[List[str]], tu
             if _cham_ky(p):
                 return dung, ("dieu kien ky khong ro dang trong lan doc core.%s (chi nhan cot ky >=, >, <=, <, =, "
                               "BETWEEN, IN voi moc 'YYYY-MM-DD' / month 'YYYY-MM')" % t.norm)
+            dung.update(id(x) for x in p)  # `date IS NOT NULL` / ve khong cham ky
         if not duoi or not tren:
             return dung, "lan doc core.%s thieu %s ky" % (t.norm, "dau duoi" if not duoi else "dau tren")
         lo, hi, lo_long, hi_long = max(duoi), min(tren), min(duoi), max(tren)
@@ -1272,11 +1277,52 @@ def _kiem_lan_doc(toks: List[Any], sau: List[int], bang: Optional[List[str]], tu
     return dung, ""
 
 
+_MENH_DE_CAM = frozenset("where having on when case using".split())
+_MENH_DE_DUOC = frozenset("select by from then else".split())
+
+
+def _cot_ky_ngoai(toks: List[Any], sau: List[int], dung: set) -> Optional[str]:
+    """B64-3 v3: cot ky (date / month / *_date) nam trong dieu kien (WHERE / HAVING / JOIN ON / USING / CASE WHEN)
+    ma khong phai bien ky da kiem cua mot lan doc fact -> ten cot; khong co -> None. WHERE ngoai doc tu CTE / truy van
+    con da dung ky van thu hep duoc ky (lot vong 2) nen moi dieu kien ky chi duoc nam o WHERE cua chinh lan doc fact.
+    Cot ky o SELECT / GROUP BY / ORDER BY / PARTITION BY / THEN / ELSE khong loc dong -> cho qua."""
+    for k, t in enumerate(toks):
+        if t.kind != "id" or id(t) in dung or not (t.norm in _COT_KY or t.norm.endswith("_date")):
+            continue
+        if k and toks[k - 1].kind == "op" and toks[k - 1].text == "::":
+            continue  # ten kieu sau `::`, khong phai cot
+        muc, n_case = sau[k], 0
+        menh_de = None
+        for j in range(k - 1, -1, -1):
+            if sau[j] < muc:
+                muc = sau[j]  # ra khoi ngoac ham / ngoac nhom: tiep tuc o tang ngoai
+            if sau[j] != muc or toks[j].kind != "id" or toks[j].quoted:
+                continue
+            w = toks[j].norm
+            if w == "end":
+                n_case += 1  # bo qua ca khoi CASE..END dung truoc (vd `SELECT CASE .. END, date`)
+                continue
+            if n_case:
+                if w == "case":
+                    n_case -= 1
+                continue
+            if w == "on" and j and _la_tu(toks[j - 1], "distinct"):
+                continue  # DISTINCT ON (date): chon dong theo nhom, khong loc ky
+            if w in _MENH_DE_CAM or w in _MENH_DE_DUOC:
+                menh_de = w
+                break
+        # Khong tim ra menh de -> khong chac -> chan
+        if menh_de is None or menh_de in _MENH_DE_CAM:
+            return t.norm
+    return None
+
+
 def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]] = None) -> str:
     """SQL da qua kiem_cau_llm + kiem_ky, ky [tu_ngay, den_ngay] -> ly do tu choi (kem ky da hieu de LLM sua) hoac "".
     Bang ngay: moi lan doc fact phu dung [tu, den]; bang thang (fact_stock_month): dung cac thang ky cham toi.
     Nhieu lan doc (truy van con / CTE / nhanh UNION): MOI lan tu phu dung ky (CTE chia nua ky -> tu choi).
-    Literal ngay khac (CASE, SELECT) phai trong ky. Khong chac -> tu choi."""
+    Moc ngay / thang va dieu kien tren cot ky CHI duoc nam trong WHERE cua chinh lan doc fact (CASE, SELECT, WHERE /
+    HAVING / JOIN ON ngoai CTE -> tu choi). Khong chac -> tu choi."""
     tu, den = _ngay_ky(tu_ngay), _ngay_ky(den_ngay)
     if tu is None or den is None or tu > den:
         return "khong ro ky cua cau hoi"
@@ -1302,19 +1348,16 @@ def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]
         return "khong kiem duoc khop ky (%s)" % type(e).__name__ + goi_y
     if ly:
         return ly + goi_y
+    cot = _cot_ky_ngoai(toks, sau, dung)
+    if cot is not None:
+        return ("dieu kien tren cot %s chi duoc nam trong WHERE cua chinh lan doc core.<fact> (khong loc them o WHERE / "
+                "HAVING / JOIN ON / CASE ngoai CTE, truy van con)" % cot) + goi_y
+    # B64-3 v3 (siet luat): moc ngay / thang chi duoc nam trong bien ky cua lan doc fact. Truoc day moc khac nam trong
+    # ky thi cho qua, nhung `SUM(CASE WHEN date >= '..' ..)` hay WHERE ngoai CTE van thu hep ky -> moi moc khac bi chan
     for t in toks:
         if id(t) in dung or not _co_moc_chuoi(t):
             continue
-        s = t.text[1:-1]
-        if _RE_NGAY_TRON.fullmatch(s):
-            try:
-                if tu <= date.fromisoformat(s) <= den:
-                    continue
-            except ValueError:
-                pass
-        elif _THANG_RE.fullmatch(s) and s in thang:
-            continue
-        return "moc %s ngoai ky hoac khong ro dang" % t.text[:40] + goi_y
+        return "moc %s nam ngoai bien ky cua lan doc fact (chi ghi moc trong WHERE cua lan doc)" % t.text[:40] + goi_y
     return ""
 
 
