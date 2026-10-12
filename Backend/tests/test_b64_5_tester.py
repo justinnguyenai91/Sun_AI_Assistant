@@ -442,5 +442,45 @@ for q in ("của " + "2026-" * 3000, "của 2026" + "-" * 20000, "theo tuần c�
     _s = _t.time(); te.find(q, D); te.hieu_thoi_gian(q, D)
     check("v5 ReDoS < 1s (%d ky tu)" % len(q), _t.time() - _s < 1.0)
 
+# ===== Vong 6 tester: luat A (_nam_co_duoi), tinh tay, hom nay 13/10/2026 =====
+D6 = date(2026, 10, 13)
+_GT = ("của", "of", "in", "trong", "for", "during")
+_DAU = (".", ",", ":", ";", "'", '"', "−", "–", "—", "(", ")", "[", "]", "  ", " ", "\n", "\r\n", "\t", " ")
+for _g in _GT:
+    for _d in _DAU:
+        for _n in ("5", "12", "123", "1234"):
+            _q = "%s 2026%s%s" % (_g, _d, _n)
+            _r = ft(_q, D6)
+            check("v6 A dau+so khong ra ca nam %r" % _q, _r != Y26, _r)
+    for _t_ in ("tuần", "ngày", "hôm nay", "tới", "đến", "and", "to"):
+        _q = "%s 2026 %s" % (_g, _t_)
+        check("v6 A duoi thoi gian khong ra ca nam %r" % _q, ft(_q, D6) != Y26, ft(_q, D6))
+    for _q in ("%s 2026 line A" % _g, "%s 2026 for TMS" % _g, "%s 2026 TMS" % _g):
+        check("v6 chu khong phai thoi gian -> ca nam %r" % _q, ft(_q, D6) == Y26, ft(_q, D6))
+# cum cu the (gioi tu Viet)
+for _q, _w in (("của 2026 quý 4", ("2026-10-01", "2026-12-31")), ("của 2026 tháng 2", ("2026-02-01", "2026-02-28")),
+               ("của 2026 ngày 5/9", ("2026-09-05", "2026-09-05")), ("trong 2026 tháng 5", ("2026-05-01", "2026-05-31")),
+               ("theo ngày của 2026 tháng 9", ("2026-09-01", "2026-09-30")), ("trong 2026", Y26),
+               ("của 2026   quý 3", ("2026-07-01", "2026-09-30"))):
+    check("v6 cum cu the %r" % _q, ft(_q, D6) == _w, ft(_q, D6))
+check("v6 theo ngay cua 2026 thang 9 chia ngay", "chia_nhom" in loai("theo ngày của 2026 tháng 9", D6))
+for _q in ("của 2025 quý 3", "của 2026 tuần 3", "theo tuần 09/2026"):
+    check("v6 hoi_lai %r" % _q, ft(_q, D6) is None and "hoi_lai" in loai(_q, D6), (ft(_q, D6), loai(_q, D6)))
+# ranh 12 ky tu: x*k + khoang trang truoc thang 9; k<=10 -> thang 9 (khoang <=12), k>=11 -> khong con lien quan
+for _k in range(0, 11):
+    _q = "của 2026 " + "x" * _k + (" " if _k else "") + "tháng 9"
+    check("v6 ranh <=12 %r" % _q, ft(_q, D6) != Y26, ft(_q, D6))
+# mat chuc nang
+T9_ = ("2026-09-01", "2026-09-30")
+for _q, _w in (("tháng 9 năm 2026", T9_), ("quý 3/2026", ("2026-07-01", "2026-09-30")),
+               ("năm nay", Y26), ("năm ngoái", ("2025-01-01", "2025-12-31")), ("năm 2025", ("2025-01-01", "2025-12-31")),
+               ("September 2026", T9_), ("tuần trước", ("2026-10-05", "2026-10-11")),
+               ("7 ngày qua", ("2026-10-07", "2026-10-13")), ("2026", None),
+               ("of 2026 Q3", ("2026-07-01", "2026-09-30"))):
+    check("v6 chuc nang %r" % _q, ft(_q, D6) == _w, ft(_q, D6))
+for _q in ("của 2026 " * 3000, "của 2026\n" * 3000, "của 2026" + "x" * 30000 + " tháng 9", "in 2026 " + "1" * 30000):
+    _s = _t.time(); te.find(_q, D6); te.hieu_thoi_gian(_q, D6)
+    check("v6 ReDoS < 1s (%d)" % len(_q), _t.time() - _s < 1.0)
+
 print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)
