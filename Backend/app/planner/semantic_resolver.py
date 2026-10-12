@@ -224,8 +224,16 @@ class SemanticResolver:
         # "tuan 3 thang 9", "tuan 1 va tuan 6 nam 2026") -> phai HOI LAI. Cac nhanh du phong ben
         # duoi chi nhin "<so> <don vi>" nen nuot con so cua cum do thanh "53 nam gan nhat" /
         # "3 thang gan nhat" (B64-5 tester), va ke thua ky cu cung lang le thay cau nguoi dung.
-        _hoi_lai_tg = time_range is None and any(
-            x.get("loai") == "hoi_lai" for x in time_expressions.hieu_thoi_gian(raw))
+        # B64-5 v3: xet ca CAU GOC nguoi dung go (original_input). Luot tiep noi, raw la ban VIET LAI:
+        # bo viet lai tung bien "tuan 53 nam 2027" thanh "53 nam gan nhat" -> ky bia. Cau goc co cum
+        # hoi_lai thi ca ky chua ro, bo luon moc ma ban viet lai sinh ra.
+        _goc_tg = str(request.get("original_input") or "") if isinstance(request, dict) else ""
+        _hoi_lai_tg = any(
+            x.get("loai") == "hoi_lai"
+            for c in (raw, _goc_tg) if c
+            for x in time_expressions.hieu_thoi_gian(c))
+        if _hoi_lai_tg:
+            time_range, time_granularity_hint = None, None
 
         # Fallback: simple relative ranges ("6 tháng", "1 year", "3개월")
         # Priority 1: "X tháng/tuần/năm gần nhất" (most recent)

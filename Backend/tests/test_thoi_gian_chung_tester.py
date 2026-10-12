@@ -188,9 +188,10 @@ _B64_5_KY = re.compile(r"hi[eệ]n|current|ngoái|v[uừ]a", re.I)
 
 def _b64_5_doi_co_chu_dich(s, d, a, b):
     if b is None:
-        return any(x["loai"] == "hoi_lai" and x["key"] in ("before_after", "week", "week_iso", "week_iso_range",
-                                                                  "week_list", "after_day")  # H29: X >= hom nay
-                   for x in te.hieu_thoi_gian(s, d))
+        # B64-5 v3 (dieu phoi 12/10/2026): cau co BAT KY phan tu hoi_lai -> ca ky chua ro -> find() None,
+        # ke ca khi cu tra moc cua cum con lai ("T9-T7 ... thang 09/2025-07/2026"). Chi tha khi that su
+        # co phan tu hoi_lai; None vi ly do khac van la loi.
+        return any(x["loai"] == "hoi_lai" for x in te.hieu_thoi_gian(s, d))
     k, t = b["key"], b["text"]
     if k in ("week_iso", "week_iso_range"):
         return True

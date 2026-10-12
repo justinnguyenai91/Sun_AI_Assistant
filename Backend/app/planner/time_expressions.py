@@ -442,6 +442,10 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     if not t:
         return None
     today = today or today_vn()
+    # B64-5 v3: cau co BAT KY cum hoi_lai nao thi ca ky la chua ro. Tra moc con lai ("sau ngay 5/9
+    # truoc ngay 20/9" -> 06/09..hom nay) la nuot mat phan nguoi dung da gioi han -> sai so lang le.
+    if any(x["loai"] == "hoi_lai" for x in hieu_thoi_gian(t, today)):
+        return None
     cfg = _load()
     guard = cfg.get("guard") or {}
     for e in cfg["entries"]:
@@ -540,6 +544,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
              "hoi_lai"   : co noi thoi gian ma khong doc chac (T9-T7, "theo tuan ngoai") -> from/to None
              "chia_nhom" : xin chia theo don vi ("theo tuan"), key = day..year, do_chi_tiet = don vi
     Bat bien voi find(): find() khac None -> trong ket qua co moc cung from/to/key/text.
+    B64-5 v3: co phan tu hoi_lai -> find() None (ca ky chua ro, khong tra moc con lai).
     """
     raw = str(cau or "")
     t = raw.strip()
@@ -574,8 +579,30 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
                 bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
+    _after_day_con_can(t, lead, out)
     out.sort(key=lambda x: x["span"])
     return out
+
+
+# "sau ngay X" chi co nghia X+1..hom nay khi cau KHONG noi them can nao. Sau X con "den/toi/until
+# 20/9" (ngay tran khong thanh moc nen khong thay o danh sach) hay con cum thoi gian khac -> can
+# tren/ky that nam o cho khac: doan hom nay la sai so lang le, nen hoi lai.
+_NOI_NGAY = r"[\s,​‌‍⁠﻿­]*"
+_CAN_SAU_NGAY = re.compile(
+    _NOI_NGAY + r"(?:-|–|—|~|->|→)" + _NOI_NGAY + r"(?:ng[aà]y\s*)?\d", re.I)
+_CAN_TU = re.compile(
+    r"(?:\b(?:[dđ][eế]n|t[oớ]i|until|till|through|thru|to)\b|->|→)" + _NOI_NGAY
+    + r"(?:(?:ng[aà]y|the|h[eế]t|cu[oố]i)\s*)?\d", re.I)
+
+
+def _after_day_con_can(t: str, lead: int, out: List[Dict[str, Any]]) -> None:
+    for x in out:
+        if x["key"] != "after_day" or x["loai"] != "moc":
+            continue
+        s, e = x["span"][0] - lead, x["span"][1] - lead
+        khac = any(y is not x and y["loai"] in ("moc", "hoi_lai") for y in out)
+        if khac or _CAN_SAU_NGAY.match(t, e) or _CAN_TU.search(t[:s] + " " + t[e:]):
+            x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
 
 
 def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, tuple]) -> List[Dict[str, Any]]:

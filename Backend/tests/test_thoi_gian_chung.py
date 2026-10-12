@@ -184,6 +184,9 @@ def case_bang():
 def case_bat_bien():
     for q, ref, _w in BANG + [(q, D, None) for q in CAU_B10]:
         f = te.find(q, ref)
+        # B64-5 v3: co phan tu hoi_lai -> ca ky chua ro -> find() phai None (khong tra moc con lai)
+        if any(x["loai"] == "hoi_lai" for x in te.hieu_thoi_gian(q, ref)):
+            check("(2) co hoi_lai -> find() None: %s" % q, f is None, f)
         if f is None:
             continue
         cung = [x for x in te.hieu_thoi_gian(q, ref) if x["loai"] == "moc"

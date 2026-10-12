@@ -588,9 +588,23 @@ def _has_period(text: str, strong: bool = False) -> bool:
     return p is not None and not (strong and p.get("key") == "now")
 
 
-def _needs_period_question(text: str, tool_plan, saved_ctx: dict) -> bool:
+def _co_hoi_lai_tg(*caus: str) -> bool:
+    """Mot trong cac cau co cum thoi gian khong doc chac ("tuan 3", "truoc ngay 5/9")."""
+    from app.planner import time_expressions
+
+    return any(x.get("loai") == "hoi_lai"
+               for c in caus if c for x in time_expressions.hieu_thoi_gian(str(c)))
+
+
+def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
     """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
     t = str(text or "")
+    # B64-5 v3: cau goc (hoac ban viet lai) co cum hoi_lai -> resolver bo ky (time_range None) va KHONG
+    # ke thua ky cu. Neu khong hoi o day thi MES bi goi khong from/to (tra toan bo du lieu).
+    # Ca khi co ky cu: nguoi dung vua noi mot ky khac, chi la khong doc chac.
+    if _co_hoi_lai_tg(t, str(rewritten or "")) and not (
+            isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")):
+        return True
     if _has_period(t):
         return False
     sc = saved_ctx or {}
@@ -2066,7 +2080,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.info("[CaNhan] loc theo ho so: %s", _ho_so["loc"])
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
-        if _needs_period_question(user_input, tool_plan, saved_ctx or {}):
+        if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):
             _vi = str(locale or "vi").lower().startswith("vi")
             ask_p = ("Bạn muốn xem số liệu của khoảng thời gian nào?\n"
                      "• **Hôm nay** · **Hôm qua** · **Tuần này**\n"
@@ -2076,7 +2090,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      "• **Today** · **Yesterday** · **This week**\n"
                      "• **This month** · **Last month** · or name it, e.g. *August 2026*")
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
-            await _cho_ky_luu(session_id, user_input, _rc_ck, user_id)
+            # Cau cho bo cum hoi_lai ("tuan 3"): khong thi luot sau ghep "loi tuan 3 thang 8/2026" van hoi_lai
+            # va Sun hoi ky mai khong dut.
+            _cau_cho = user_input
+            if _co_hoi_lai_tg(user_input):
+                from app.planner import time_expressions as _te_ck
+
+                _cau_cho = _te_ck.bo_cum_thoi_gian(user_input)
+            await _cho_ky_luu(session_id, _cau_cho, _rc_ck, user_id)
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
