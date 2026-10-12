@@ -103,9 +103,15 @@ for q in ("sản lượng mỗi ngày tháng 9", "mỗi tháng quét bao nhiêu 
     check("chia that %r" % q, "chia_nhom" in loai(q, D), loai(q, D))
 
 # 5. hoi lai
-for q in ("lỗi tuần 3", "lỗi tuần 3 tháng 9", "lỗi tuần gần nhất", "lỗi trước ngày 5/9", "lỗi sau ngày 5/9",
-          "lỗi trước ngày 01/01", "lỗi sau ngày 31/12", "lỗi tuần 1 và tuần 6 năm 2026"):
+# B64-5b (chu SP 12/10/2026): "tuan gan nhat" (H30 b) va "sau ngay X" (H29 a) khong con hoi lai ->
+# chuyen xuong duoi voi ngay tinh tay; "truoc ngay X" (H28 a) van hoi lai.
+for q in ("lỗi tuần 3", "lỗi tuần 3 tháng 9", "lỗi trước ngày 5/9",
+          "lỗi trước ngày 01/01", "lỗi tuần 1 và tuần 6 năm 2026"):
     check("hoi_lai %r" % q, ft(q, D) is None and "hoi_lai" in loai(q, D), (ft(q, D), loai(q, D)))
+# D = T2 12/10/2026: tuan da xong gan nhat 05/10-11/10; 5/9 -> 06/09..12/10; 31/12 chua toi -> 31/12/2025.
+for q, want in (("lỗi tuần gần nhất", ("2026-10-05", "2026-10-11")), ("lỗi sau ngày 5/9", ("2026-09-06", "2026-10-12")),
+                ("lỗi sau ngày 31/12", ("2026-01-01", "2026-10-12"))):
+    check("B64-5b %r" % q, ft(q, D) == want and loai(q, D) == ["moc"], (ft(q, D), loai(q, D)))
 
 # 6. dau vao rac khong vo
 for q in ("", "   ", "tuần", "tuần 99999999999999999999 năm 2026", "W53", "2026-W", "tuần -3 năm 2026", "tuần 0"):
@@ -134,9 +140,13 @@ for q, want in (("lỗi tuần 3 năm 2026", {"from": "2026-01-12", "to": "2026-
                 ("lỗi 2025-Q1", {"from": "2025-01-01", "to": "2025-03-31"}),
                 ("lỗi tuần 1 đến tuần 6 năm 2026", {"from": "2025-12-29", "to": "2026-02-08"})):
     check("resolver %r" % q, tr(q) == want, tr(q))
-for q in ("lỗi trước ngày 5/9", "lỗi sau ngày 5/9"):
-    t = tr(q)
-    check("resolver truoc/sau ngay khong bia khoang %r" % q, not t or not t.get("from"), t)
+t = tr("lỗi trước ngày 5/9")
+check("resolver truoc ngay khong bia khoang", not t or not t.get("from"), t)
+# H29 a: "sau ngay 5/9" = 06/09 -> hom nay (gio VN, khong so co dinh: resolve khong nhan today)
+_hn = te.today_vn()
+_x = date(_hn.year, 9, 5) if date(_hn.year, 9, 5) <= _hn else date(_hn.year - 1, 9, 5)
+_want = None if _x == _hn else {"from": date.fromordinal(_x.toordinal() + 1).isoformat(), "to": _hn.isoformat()}
+check("resolver sau ngay 5/9 = X+1..hom nay", tr("lỗi sau ngày 5/9") == _want, tr("lỗi sau ngày 5/9"))
 
 print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)

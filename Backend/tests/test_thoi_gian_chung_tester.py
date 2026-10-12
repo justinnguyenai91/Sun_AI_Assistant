@@ -189,7 +189,7 @@ _B64_5_KY = re.compile(r"hi[eệ]n|current|ngoái|v[uừ]a", re.I)
 def _b64_5_doi_co_chu_dich(s, d, a, b):
     if b is None:
         return any(x["loai"] == "hoi_lai" and x["key"] in ("before_after", "week", "week_iso", "week_iso_range",
-                                                                  "week_list")
+                                                                  "week_list", "after_day")  # H29: X >= hom nay
                    for x in te.hieu_thoi_gian(s, d))
     k, t = b["key"], b["text"]
     if k in ("week_iso", "week_iso_range"):
@@ -198,6 +198,12 @@ def _b64_5_doi_co_chu_dich(s, d, a, b):
         return bool(re.search(r"\d{4}\s*[/-]?\s*q[1-4]", t, re.I))
     if k == "month_span":
         return bool(re.search(r"\d{4}-\d|\b(?:to|until|through|thru)\b", t, re.I))
+    # B64-5b (chu SP 12/10/2026): H29 a "sau ngay X" = X+1 -> hom nay; H30 b "tuan gan nhat" = tuan truoc.
+    # Tha chi khi cum bat dau bang sau/after va ket thuc dung hom nay; ngay tinh tay o test_b64_5_tester.
+    if k == "after_day":
+        return bool(re.match(r"(?:sau|after)\b", t, re.I)) and b["to"] == d.isoformat()
+    if k == "last_week" and re.search(r"g[aầ]n\W*nh[aấ]t|recent|latest|full|complete", t, re.I):
+        return True
     if k in ("this_week", "this_month", "this_quarter", "this_year",
              "last_week", "last_month", "last_quarter", "last_year"):
         return bool(_B64_5_KY.search(t))

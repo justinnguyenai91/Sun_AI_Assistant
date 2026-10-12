@@ -17,7 +17,7 @@ import io
 import os
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
@@ -115,15 +115,18 @@ BANG = [
     ("lỗi theo tuần 3", D, [(H, None, None, "theo tuần 3")], None),
     ("lỗi tuần 3 tháng 9", D, [(H, None, None, "tuần 3"), (M, "2026-09-01", "2026-09-30", "tháng 9")], None),
     ("defects week 3", D, [(H, None, None, "week 3")], None),
-    ("lỗi tuần gần nhất", D, [(H, None, None, "tuần gần nhất")], None),
+    # H30 b (chu SP 12/10/2026): "tuan gan nhat" = tuan lich T2-CN da xong gan nhat (D la T2 -> tuan truoc)
+    ("lỗi tuần gần nhất", D, [(M, "2026-10-05", "2026-10-11", "tuần gần nhất")], ("2026-10-05", "2026-10-11")),
     ("lỗi theo tuần gần nhất", D, [(H, None, None, "theo tuần gần nhất")], None),
     ("lỗi tuần gần đây", D, [(H, None, None, "tuần gần đây")], None),
     ("thống kê lỗi trước ngày 15/9", D, [(H, None, None, "trước ngày 15/9")], None),
-    ("sản lượng sau ngày 2026-01-15", D, [(H, None, None, "sau ngày 2026-01-15")], None),
-    ("lỗi sau 15/9/2026", D, [(H, None, None, "sau 15/9/2026")], None),
+    # H29 a (chu SP 12/10/2026): "sau ngay X" = X+1 -> hom nay, khong gom X
+    ("sản lượng sau ngày 2026-01-15", D, [(M, "2026-01-16", "2026-10-12", "sau ngày 2026-01-15")],
+     ("2026-01-16", "2026-10-12")),
+    ("lỗi sau 15/9/2026", D, [(M, "2026-09-16", "2026-10-12", "sau 15/9/2026")], ("2026-09-16", "2026-10-12")),
     ("lỗi trước ngày 15 tháng 9", D, [(H, None, None, "trước ngày 15 tháng 9")], None),
     ("defects before 15/9", D, [(H, None, None, "before 15/9")], None),
-    ("output after 2026-01-15", D, [(H, None, None, "after 2026-01-15")], None),
+    ("output after 2026-01-15", D, [(M, "2026-01-16", "2026-10-12", "after 2026-01-15")], ("2026-01-16", "2026-10-12")),  # H29 a
     ("9월 15일 이후 생산량", D, [(H, None, None, "9월 15일 이후")], None),
     # ---------------------------------------------------------------- dang semantic_resolver cu
     ("sản lượng 2025-Q1", D, [(M, "2025-01-01", "2025-03-31", "2025-Q1")], ("2025-01-01", "2025-03-31")),
@@ -251,6 +254,101 @@ def case_resolver():
     check("(4) semantic_resolver khong con regex tuan ISO", "fromisocalendar" not in src)
 
 
+# ---------------------------------------------------------------- B64-5b: luat chu SP 12/10/2026
+# H28 a "truoc ngay X" -> hoi lai; H29 a "sau ngay X" = X+1 -> hom nay (X hom nay/tuong lai -> hoi lai);
+# H30 b "tuan gan nhat" = tuan lich T2-CN da ket thuc gan nhat. Ngay tinh tay tu lich:
+# 11/10/2026 CN, 12/10/2026 T2, 01/01/2027 T6, 04/01/2027 T2, 01/03/2028 T4 (2028 nhuan).
+def case_b64_5b():
+    CN = date(2026, 10, 11)
+    T2_DAU_NAM = date(2027, 1, 4)
+    for q, ref, want in (
+        ("lỗi sau ngày 5/9", D, ("2026-09-06", "2026-10-12")),
+        ("LỖI SAU NGÀY 5/9", D, ("2026-09-06", "2026-10-12")),
+        ("loi sau ngay 5/9", D, ("2026-09-06", "2026-10-12")),
+        ("lỗi sau\u200bngày\u200b5/9", D, ("2026-09-06", "2026-10-12")),
+        ("lỗi sau ngày 5/9/25", D, ("2025-09-06", "2026-10-12")),
+        ("lỗi sau 5 tháng 9 năm 2025", D, ("2025-09-06", "2026-10-12")),
+        ("lỗi sau ngày 5 tháng 9/2025", D, ("2025-09-06", "2026-10-12")),
+        ("lỗi sau ngày 5 tháng 9-2025", D, ("2025-09-06", "2026-10-12")),
+        ("defects after the 5/9", D, ("2026-09-06", "2026-10-12")),
+        # thieu nam, 13/10 chua toi -> 13/10/2025 (luat nam cua muc ngay)
+        ("lỗi sau ngày 13/10", D, ("2025-10-14", "2026-10-12")),
+        # vat nam
+        ("loi sau ngay 31/12", D, ("2026-01-01", "2026-10-12")),
+        ("defects after 31/12/2025", date(2026, 1, 5), ("2026-01-01", "2026-01-05")),
+        ("lỗi sau ngày 30/12", DAU_NAM, ("2026-12-31", "2027-01-01")),
+        ("lỗi sau ngày 31/12", DAU_NAM, ("2027-01-01", "2027-01-01")),
+        ("lỗi sau ngày 28/02/2028", date(2028, 3, 1), ("2028-02-29", "2028-03-01")),
+        # H30 b
+        ("lỗi tuần gần nhất", D, ("2026-10-05", "2026-10-11")),
+        ("lỗi tuần gần nhất", CN, ("2026-09-28", "2026-10-04")),
+        ("loi tuan gan nhat", CN, ("2026-09-28", "2026-10-04")),
+        ("LỖI TUẦN GẦN NHẤT", DAU_NAM, ("2026-12-21", "2026-12-27")),
+        ("lỗi tuần gần nhất", T2_DAU_NAM, ("2026-12-28", "2027-01-03")),
+        ("defects last full week", T2_DAU_NAM, ("2026-12-28", "2027-01-03")),
+        ("defects most recent week", CN, ("2026-09-28", "2026-10-04")),
+        ("output latest complete week", D, ("2026-10-05", "2026-10-11")),
+        # "N tuan gan nhat" van la N tuan lan (12/10 - 13 ngay = 29/09)
+        ("lỗi 2 tuần gần nhất", D, ("2026-09-29", "2026-10-12")),
+    ):
+        f = te.find(q, ref)
+        check("(6) %r @%s" % (q, ref), f and (f["from"], f["to"]) == want, f)
+        lo = [x["loai"] for x in te.hieu_thoi_gian(q, ref)]
+        check("(6) %r @%s mot moc" % (q, ref), lo == [M], lo)
+    for q, ref in (("lỗi sau ngày 12/10", D), ("lỗi sau ngày 12/10/2026", D), ("lỗi sau ngày 13/10/2026", D),
+                   ("output after 2026-10-13", D), ("lỗi sau ngày 31/12/2026", DAU_NAM - timedelta(days=1)),
+                   ("lỗi sau ngày 31/02", D), ("lỗi sau ngày 5/9/123", D), ("lỗi thu sau 5/9", D),
+                   ("lỗi 3 ngày sau 5/9", D), ("lỗi trước ngày 5/9", D), ("defects before 2026-09-05", D),
+                   ("loi truoc ngay 5/9", D), ("9월 15일 이후 생산량", D), ("lỗi theo tuần gần nhất", D),
+                   ("lỗi tuần gần đây", D)):
+        lo = [x["loai"] for x in te.hieu_thoi_gian(q, ref)]
+        check("(6) hoi lai %r @%s" % (q, ref), te.find(q, ref) is None and H in lo, (te.find(q, ref), lo))
+    # today=None: hom nay lay qua gio_vn (gio VN), khong date.today
+    goc = gio_vn.hom_nay
+    try:
+        gio_vn.hom_nay = lambda now=None: DAU_NAM
+        f = te.find("lỗi sau ngày 30/12")
+        check("(6) today=None sau ngay vat nam", f and (f["from"], f["to"]) == ("2026-12-31", "2027-01-01"), f)
+        gio_vn.hom_nay = lambda now=None: T2_DAU_NAM
+        f = te.find("tuần gần nhất")
+        check("(6) today=None tuan gan nhat vat nam", f and (f["from"], f["to"]) == ("2026-12-28", "2027-01-03"), f)
+    finally:
+        gio_vn.hom_nay = goc
+
+
+# ---------------------------------------------------------------- resolver: trung tam hoi lai -> khong du phong
+# Truoc: "tuan 53 nam 2027" (khong ton tai) roi xuong nhanh "<so> nam" -> 53 nam gan nhat; ke thua ky
+# cu cung lang le thay. Gio: time_range None de hoi lai.
+def case_resolver_hoi_lai():
+    from app.planner.semantic_resolver import SemanticResolver
+    R = SemanticResolver()
+    sc = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+    goc = gio_vn.hom_nay
+    try:
+        gio_vn.hom_nay = lambda now=None: D
+
+        def tr(q, ctx=None):
+            req = {"context": {}, "user_input": q}
+            if ctx:
+                req["_saved_context"] = ctx
+            return (R.resolve(req).get("params") or {}).get("time_range")
+        for q in ("lỗi tuần 53 năm 2027", "loi tuan 54 nam 2026", "lỗi tuần 3 tháng 9", "lỗi tuần 1 và tuần 6 năm 2026",
+                  "defects week 1 and week 6 of 2026", "lỗi tuần 3 trong 6 tháng", "lỗi trước ngày 5/9 năm 2025",
+                  "lỗi tuần gần đây 3 tháng"):
+            check("(7) resolver hoi lai, khong du phong %r" % q, tr(q) is None, tr(q))
+            check("(7) resolver hoi lai, khong ke thua ky cu %r" % q, tr(q, sc) is None, tr(q, sc))
+        # khong co cum hoi lai: du phong / ke thua giu nguyen
+        check("(7) '6 tháng' van du phong", tr("lỗi 6 tháng") == {"value": 6, "unit": "months"}, tr("lỗi 6 tháng"))
+        check("(7) cau khong thoi gian van ke thua", tr("theo model đi", sc) == {"from": "2026-09-01", "to": "2026-09-30"},
+              tr("theo model đi", sc))
+        check("(7) resolver sau ngay 5/9", tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-10-12"},
+              tr("lỗi sau ngày 5/9"))
+        check("(7) resolver tuan gan nhat", tr("lỗi tuần gần nhất") == {"from": "2026-10-05", "to": "2026-10-11"},
+              tr("lỗi tuần gần nhất"))
+    finally:
+        gio_vn.hom_nay = goc
+
+
 # ---------------------------------------------------------------- bien
 def case_bien():
     for q in ("", "   ", None, "​"):
@@ -264,6 +362,7 @@ def case_bien():
             check("(5) bat bien find/hieu %r" % q, ok, f)
     # ReDoS: cau dai lap cac mau moi
     for L in ("tuần 1 đến " * 2000, "2026-W01 ~ " * 2000, "trước ngày 1/" * 2000, "mỗi ngày " * 2500,
+              "sau ngày 1/" * 2000, "sau 1 tháng " * 2000,
               "tuần " * 4000 + "1", "from 10/2025 to " * 1500, "tuần​" * 4000, "theo tuần gần " * 1500,
               "tuần 1 và " * 2000, "tuần 1 năm 2026 và " * 1000, "week 1 and " * 2000):
         for f in (te.hieu_thoi_gian, te.find):
@@ -274,7 +373,7 @@ def case_bien():
 
 
 def main():
-    for fn in (case_bang, case_tan_suat, case_hom_nay, case_resolver, case_bien):
+    for fn in (case_bang, case_tan_suat, case_hom_nay, case_resolver, case_b64_5b, case_resolver_hoi_lai, case_bien):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

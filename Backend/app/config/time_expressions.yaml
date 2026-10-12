@@ -85,9 +85,22 @@ expressions:
         - '(?P<year>\d{4})\s*년\s*(?P<w>\d{1,2})\s*주차'
 
   # ------------------------------------------------- TRUOC / SAU mot ngay (B64-5)
-  # "truoc ngay 15/9", "sau ngay 2026-01-15": TAM hoi lai cho toi khi chu SP chot (H28-H29)
-  # khoang bat dau / ket thuc o dau. Luong cu lay "100 nam truoc" / "10 nam sau" theo gio may.
   # Dat truoc moi muc ngay, neu khong muc "ngay 15/9" ben duoi lay dung mot ngay -> sai ky.
+  # "sau ngay X" / "after X" (H29 a, chu SP 12/10/2026): X+1 -> hom nay (gio VN), KHONG gom X.
+  # Thieu nam -> luat nam cua muc ngay (lan gan nhat da qua). X la hom nay / tuong lai -> hoi
+  # lai (khoang rong). Luong cu lay "10 nam sau" theo gio may.
+  # "sau" khong dau cung la "sau" (6): "thu sau 5/9" la thu 6, "3 ngay sau 5/9" la mot ngay khac
+  # -> khong nhan o day, roi xuong muc hoi lai ben duoi (van con "sau").
+  - key: after_day
+    rule: after_day
+    patterns:
+      vi:
+        - '(?<!th[uứ]\s)(?<!ng[aà]y\s)(?<!tu[aầ]n\s)(?<!th[aá]ng\s)(?<!n[aă]m\s)(?<!\d\s)\bsau@KT@(?:ng[aà]y@KT@)?(?:(?P<iy>\d{4})-(?P<im>\d{1,2})-(?P<id>\d{1,2})|(?P<day>\d{1,2})@KT@/@KT@(?P<month>\d{1,2})(?:@KT@/@KT@(?P<year>\d{2,4}))?|(?P<tday>\d{1,2})@KT1@th[aá]ng@KT@(?P<tmonth>\d{1,2})(?:@KT@(?:/|-|n[aă]m)@KT@(?P<tyear>\d{4}))?)(?![\d/])'
+      en:
+        - '\bafter@KT1@(?:the@KT1@)?(?:(?P<iy>\d{4})-(?P<im>\d{1,2})-(?P<id>\d{1,2})|(?P<day>\d{1,2})/(?P<month>\d{1,2})(?:/(?P<year>\d{2,4}))?)(?![\d/])'
+  # "truoc ngay X" (H28 a, chu SP 12/10/2026): khong co diem bat dau -> hoi lai ky.
+  # "sau"/"after" con lai o day: cac dang muc after_day khong nhan chac (thu sau, nam 3 chu so).
+  # Han Quoc "이전/이후": "이후" co gom ngay X hay khong chua ro -> van hoi lai.
   - key: before_after
     rule: hoi_lai
     patterns:
@@ -222,21 +235,36 @@ expressions:
 
   # --------------------------------------------- TUAN mo ho -> hoi lai (B64-5)
   # "tuan 3" tran, "tuan 3 thang 9": tuan thu 3 cua nam hay cua thang? Khong doan.
-  # "tuan gan nhat": tuan dang chay hay tuan tron vua xong? Cho chu SP (H30), tam hoi lai.
   # Dat SAU muc "N tuan/thang gan nhat" ("theo tuan 3 thang gan nhat" la chia trong 3 thang)
   # nhung TRUOC moi muc thang/nam (neu khong "tuan 3 thang 9" ra ca thang 9).
   # Gom ca tu dan ("theo tuan 3") de bo_cum_thoi_gian bo ca cum, giong hoi lai cua chia nhom.
   # key week: cung khoa voi hoi lai do chia nhom sinh ra cho "theo tuan thu 2".
+  # "tuan gan nhat" tran thi da co luat (H30, muc last_week ngay duoi). Con hoi lai: co tu dan
+  # ("theo tuan gan nhat": chia theo tuan hay lay tuan vua xong?) va "tuan gan day" (chu SP chi
+  # chot "gan nhat"; "gan day" nghe nhu vai tuan).
   - key: week
     rule: hoi_lai
     patterns:
       vi:
         - '(?:\b(?:theo|t[uừ]ng|m[oỗ]i)@KT1@)?tu[aầ]n@KT@\d{1,2}(?![\d/])@TAN_SUAT@'
-        - '(?:\b(?:theo|t[uừ]ng|m[oỗ]i)@KT1@)?tu[aầ]n@KT@g[aầ]n@KT@(?:nh[aấ]t|[dđ][aâ]y)'
+        - '\b(?:theo|t[uừ]ng|m[oỗ]i)@KT1@tu[aầ]n@KT@g[aầ]n@KT@(?:nh[aấ]t|[dđ][aâ]y)'
+        - 'tu[aầ]n@KT@g[aầ]n@KT@[dđ][aâ]y'
       en:
         - '\b(?:week|wk)\.?@KT@(?:no\.?@KT@)?\d{1,2}(?![\d/])@TAN_SUAT@'
       ko:
         - '(?<!\d)\d{1,2}\s*주차'
+  # "tuan gan nhat" / "last full week" (H30 b, chu SP 12/10/2026): tuan lich T2-CN DA KET THUC gan
+  # nhat = tuan truoc (hom nay CN 11/10 -> 28/09-04/10: tuan chua 11/10 chua xong), khong phai
+  # 7 ngay lan. "N tuan gan nhat" da bi muc last_n_weeks phia tren an truoc.
+  - key: last_week
+    rule: fixed
+    params: {what: last_week}
+    patterns:
+      vi:
+        - 'tu[aầ]n@KT@g[aầ]n@KT@nh[aấ]t'
+      en:
+        - '\b(?:last|latest|most@KT1@recent)@KT1@(?:full|complete|completed)@KT1@week\b'
+        - '\b(?:latest|most@KT1@recent)@KT1@week\b'
 
   # ------------------------------------------------------------ khoang NAM
   - key: year_range

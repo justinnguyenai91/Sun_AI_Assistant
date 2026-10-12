@@ -253,6 +253,27 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             a, b = _iso_week(y2, g.get("w2"), 1), _iso_week(y1, g.get("w1"), 7)
         return a, b
 
+    if rule == "after_day":
+        # H29 a: "sau ngay X" = X+1 -> hom nay. Ba cach viet X (ISO / D/M[/Y] / "D thang M [nam Y]")
+        # dua ve mot (d, m, y). Nam thieu -> giong muc "day": lan gan nhat chua vuot hom nay.
+        if g.get("iy"):
+            d, m, ys = g.get("id"), g.get("im"), g.get("iy")
+        elif g.get("tday"):
+            d, m, ys = g.get("tday"), g.get("tmonth"), g.get("tyear")
+        else:
+            d, m, ys = g.get("day"), g.get("month"), g.get("year")
+        if ys and len(ys) not in (2, 4):
+            return _HOI_LAI                       # "5/9/123": nam nao?
+        if ys:
+            x = _safe(_year4(ys), int(m), int(d))
+        else:
+            x = _safe(today.year, int(m), int(d))
+            if x and x > today:
+                x = _safe(today.year - 1, int(m), int(d))
+        if not x or x >= today:
+            return _HOI_LAI                       # ngay khong ton tai, hom nay, tuong lai: khoang rong
+        return x + timedelta(days=1), today
+
     if rule == "to_date":
         unit = params.get("unit")
         if unit == "year":

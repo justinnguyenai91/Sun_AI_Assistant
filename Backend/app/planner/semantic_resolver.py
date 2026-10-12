@@ -220,9 +220,16 @@ class SemanticResolver:
             elif _k in _TE_YEAR_KEYS:
                 time_granularity_hint = "year"
 
+        # Trung tam da thay cum thoi gian ma khong doc chac ("tuan 53 nam 2027" khong ton tai,
+        # "tuan 3 thang 9", "tuan 1 va tuan 6 nam 2026") -> phai HOI LAI. Cac nhanh du phong ben
+        # duoi chi nhin "<so> <don vi>" nen nuot con so cua cum do thanh "53 nam gan nhat" /
+        # "3 thang gan nhat" (B64-5 tester), va ke thua ky cu cung lang le thay cau nguoi dung.
+        _hoi_lai_tg = time_range is None and any(
+            x.get("loai") == "hoi_lai" for x in time_expressions.hieu_thoi_gian(raw))
+
         # Fallback: simple relative ranges ("6 tháng", "1 year", "3개월")
         # Priority 1: "X tháng/tuần/năm gần nhất" (most recent)
-        if time_range is None:
+        if time_range is None and not _hoi_lai_tg:
             # Match: "3 tháng gần nhất", "1 tuần gần nhất", "2 năm gần nhất"
             m_recent = re.search(
                 r"(\d+)\s*(năm|nam|year|years|tháng|thang|month|months|tuần|tuan|week|weeks|ngày|ngay|day|days)\s*(?:gần\s*nhất|gan\s*nhat|recent|latest|last)",
@@ -243,7 +250,7 @@ class SemanticResolver:
                     time_range = {"value": value, "unit": "days"}
         
         # Priority 2: Simple "X tháng", "X year" without "gần nhất"
-        if time_range is None:
+        if time_range is None and not _hoi_lai_tg:
             m = re.search(r"(\d+)\s*(năm|nam|year|years|년)", raw)
             if m:
                 years = int(m.group(1))
@@ -272,7 +279,8 @@ class SemanticResolver:
             # duoc (Groq 429) tung khien truy van MES KHONG co from/to -> tra ve
             # toan bo du lieu (371 dong) nhung trinh bay nhu cua ky dang xem.
             sc = request.get("_saved_context") if isinstance(request, dict) else None
-            if isinstance(sc, dict) and sc.get("last_time_from") and sc.get("last_time_to"):
+            if (not _hoi_lai_tg and isinstance(sc, dict)
+                    and sc.get("last_time_from") and sc.get("last_time_to")):
                 params["time_range"] = {"from": str(sc["last_time_from"])[:10],
                                         "to": str(sc["last_time_to"])[:10]}
                 logging.getLogger(__name__).info(
