@@ -247,6 +247,87 @@ L.kiem_khop_ky("SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND " + "(" * 1
 L.kiem_khop_ky("SELECT " + ",".join(["CASE WHEN date>1 THEN ("] * 100), *T9)
 check("v3 ReDoS < 1 s", time.time() - _t < 1.0, time.time() - _t)
 
+# ---- vong 4: luat _lop_ngoai_loc (mong doi tinh tay: thuc te mat ngay / dong nao thi ky bi thu hep) ----
+_A4 = ("WITH a AS (SELECT date AS d, line_code, qty, ROW_NUMBER() OVER (PARTITION BY line_code ORDER BY date) rn FROM "
+       + _FA + " WHERE " + D + ") ")
+_DF = D.replace(" AND ", " AND f.")
+_CTE2 = ("WITH a AS (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code), "
+         "b AS (SELECT line_code, SUM(qty) q2 FROM core.fact_defect WHERE " + D + " GROUP BY line_code) ")
+V4_CHAN = [
+    ("NATURAL JOIN voi VALUES (giu dung 1 ngay 05)", _A4 + "SELECT SUM(qty) FROM a NATURAL JOIN (VALUES ('2026-09-05'::date)) v(d)"),
+    ("INNER JOIN VALUES ON", _A4 + "SELECT SUM(qty) FROM a JOIN (VALUES (DATE '2026-09-05')) v(d) ON v.d = a.d"),
+    ("FROM a, VALUES + WHERE rn>5 (mat 5 dong dau moi line)", _A4 + "SELECT SUM(qty) FROM a, (VALUES (1)) v(x) WHERE rn > 5"),
+    ("CROSS JOIN LATERAL co LIMIT 1 (chi 1 dong)",
+     "SELECT SUM(x.qty) FROM (SELECT 1) s CROSS JOIN LATERAL (SELECT qty FROM " + _FA + " WHERE " + D + " ORDER BY date LIMIT 1) x"),
+    ("LIMIT 3 o tang thu 3", "SELECT SUM(q) FROM (SELECT q FROM (SELECT q FROM (SELECT qty q FROM " + _FA + " WHERE " + D
+     + ") x1) x2 LIMIT 3) x3"),
+    ("LIMIT sau cung trong lan doc fact long 3 tang", "SELECT SUM(q) FROM (SELECT q FROM (SELECT q FROM (SELECT qty q FROM "
+     + _FA + " WHERE " + D + " LIMIT 3) x1) x2) x3"),
+    ("ngoac thua quanh dieu kien rn", _A4 + "SELECT SUM(qty) FROM a WHERE (((rn > 5)))"),
+    ("chu thich /* */ va -- chen giua FROM a ... WHERE", _A4 + "SELECT SUM(qty) FROM a /* x */ -- y\n WHERE /* z */ rn > 5"),
+    ("wHeRe viet lan", _A4 + "SELECT SUM(qty) FrOm a wHeRe rn > 5"),
+    ("fact + CTE o ngoai cung, loc bang WHERE", _A4 + "SELECT SUM(f.qty) FROM " + _FA + " f, a WHERE f." + _DF),
+    ("fact JOIN CTE ON (chi giu ngay co rn=1)", _A4 + "SELECT SUM(f.qty) FROM " + _FA + " f JOIN a ON a.rn = 1 AND a.d = f.date WHERE f." + _DF),
+    ("SELECT con vo huong co WHERE trong danh sach cot", _A4 + "SELECT (SELECT SUM(qty) FROM a WHERE rn > 5) AS t"),
+    ("HAVING ngoai CTE", _A4 + "SELECT line_code, SUM(qty) FROM a GROUP BY line_code HAVING MIN(rn) > 1 AND SUM(qty) > 0"),
+    # LOT that su: kiem tra cac duong cat ngay khong qua WHERE/ON/LIMIT (tinh tay: moi ca deu mat ngay)
+    ("FILTER (WHERE rn > 5) tren CTE (mat 5 ngay dau moi line)", _A4 + "SELECT SUM(qty) FILTER (WHERE rn > 5) FROM a"),
+    ("SUM(CASE WHEN rn > 5 ...) tren CTE (mat 5 ngay dau)", _A4 + "SELECT SUM(CASE WHEN rn > 5 THEN qty END) FROM a"),
+    ("DISTINCT ON (line_code) ORDER BY date DESC trong CTE (moi line chi 1 ngay cuoi)",
+     "WITH a AS (SELECT DISTINCT ON (line_code) line_code, qty FROM " + _FA + " WHERE " + D
+     + " ORDER BY line_code, date DESC) SELECT SUM(qty) FROM a"),
+    ("NATURAL JOIN hai CTE (b chi giu line co loi: inner join cat dong)",
+     "WITH a AS (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code), "
+     "b AS (SELECT line_code FROM core.fact_defect WHERE " + D + " AND qty > 0 GROUP BY line_code) "
+     "SELECT SUM(q) FROM a NATURAL JOIN b"),
+]
+V4_QUA = [
+    ("top-N LIMIT o ngoai cung", _A4 + "SELECT line_code, SUM(qty) q FROM a GROUP BY line_code ORDER BY q DESC LIMIT 5"),
+    ("FETCH FIRST o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code FETCH FIRST 3 ROWS ONLY"),
+    ("OFFSET o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code OFFSET 2"),
+    ("window o ngoai cung", _A4 + "SELECT line_code, SUM(qty) OVER (ORDER BY d) FROM a"),
+    ("GROUP BY bi danh d", _A4 + "SELECT d, SUM(qty) FROM a GROUP BY d ORDER BY d"),
+    ("UNION ALL hai fact cung ky", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " UNION ALL SELECT SUM(qty) FROM core.fact_defect WHERE " + D),
+    ("tu khoa WHERE trong chuoi '...' khong tinh", _A4 + "SELECT 'WHERE x' AS t, SUM(qty) FROM a"),
+    ("truy van con FROM + GROUP BY ngoai", "SELECT line_code, SUM(q) FROM (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D
+     + " GROUP BY line_code) x GROUP BY line_code"),
+    ("SELECT con trong danh sach cot khong WHERE", _A4 + "SELECT (SELECT SUM(qty) FROM a) AS t"),
+    ("FILTER (WHERE qty > 0) tren chinh lan doc fact (khong cham ky)", "SELECT SUM(qty) FILTER (WHERE qty > 0) FROM " + _FA + " WHERE " + D),
+    ("JOIN dim ON o lan doc core (nguon core)", CHUA + "a.date >= '2026-09-01' AND a.date <= '2026-09-30'"),
+    ("hai CTE cross join khong ON (FROM a, b)", _CTE2 + "SELECT a.q, b.q2 FROM a, b"),
+]
+for ten, sq in V4_CHAN:
+    check("v4 CHAN: " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:140])
+for ten, sq in V4_QUA:
+    check("v4 QUA: " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:120])
+# TABLESAMPLE: chan o lop guard (kiem_cau_llm), khong phai kiem_khop_ky
+check("v4 CHAN: TABLESAMPLE (guard)", L.kiem_cau_llm("SELECT SUM(qty) FROM " + _FA + " TABLESAMPLE SYSTEM (10) WHERE " + D)[0] is None)
+# GHI-CHU (khong tinh HONG): rui ro chan qua tay / lot chua dong
+for ten, sq in (
+        ("JOIN hai CTE bang ON line_code (ty le loi/san luong theo line)", _CTE2 + "SELECT a.line_code, b.q2 / a.q FROM a JOIN b ON a.line_code = b.line_code"),
+        ("JOIN hai CTE bang USING (line_code)", _CTE2 + "SELECT line_code FROM a JOIN b USING (line_code)"),
+        ("EXCEPT giua hai lan doc fact, nhanh sau them qty = 0 (mat ngay co dong qty=0)",
+         "SELECT date FROM " + _FA + " WHERE " + D + " EXCEPT SELECT date FROM " + _FA + " WHERE " + D + " AND qty = 0"),
+        ("INTERSECT giua hai lan doc fact, nhanh sau them qty > 0",
+         "SELECT date FROM " + _FA + " WHERE " + D + " INTERSECT SELECT date FROM " + _FA + " WHERE " + D + " AND qty > 0")):
+    print("GHI-CHU v4 (khong tinh HONG):", ten, "->", "chan" if L.kiem_khop_ky(sq, *T9) else "qua")
+# hieu nang / ReDoS: moi ca < 1 s
+_PERF = [
+    "SELECT SUM(x) FROM " + "(SELECT x FROM " * 300 + "(SELECT qty x FROM " + _FA + " WHERE " + D + ") z" + ") z" * 300,
+    _A4 + "SELECT SUM(qty) FROM a" + ", a" * 1500,
+    _A4 + "SELECT SUM(qty) FROM a" + " /* c */" * 3000 + " WHERE rn > 5",
+    _A4 + "SELECT SUM(qty) FROM a WHERE " + "(" * 1500 + "rn > 5" + ")" * 1500,
+    _A4 + "SELECT " + ", ".join("(SELECT 1 FROM a WHERE rn = %d)" % i for i in range(400)),
+    "SELECT 1 " + "LIMIT 1 " * 2000,
+    _A4 + "SELECT SUM(qty) FROM a " + "JOIN a ON TRUE " * 400,
+    "SELECT " + "'WHERE' || " * 3000 + "'x' FROM " + _FA + " WHERE " + D,
+]
+for i, sq in enumerate(_PERF):
+    _t = time.time()
+    L.kiem_khop_ky(sq, *T9)
+    _dt = time.time() - _t
+    check("v4 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
+
 print("%d ca" % n_ca)
 print("%s — %d loi" % ("DAT" if not bad else "HONG", bad))
 sys.exit(1 if bad else 0)
