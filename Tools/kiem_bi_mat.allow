@@ -1,0 +1,13 @@
+# sha256 của giá trị fixture test đã biết là GIẢ (mỗi dòng một hash, # là chú thích).
+# Chỉ thêm sau khi người điều phối xem tận mắt giá trị đó là giả.
+cfae6bce514da11d31e6ff92facc1c200878d24dcd0dc1f0b4cbf29afb6cf6c3  # password fixture Backend/tests/test_b54s2_tester.py (commit dfcb360) — đã xem 12/10, giả
+05cf131064adbfdabea2b3dd7b0f1ee7f0303eaed11cafb4f284db44d05df6c9  # jwt fixture Backend/tests/test_b54s_tester.py (commit a2922ea) — đã xem 12/10, giả
+f59c298dce769c8b3bc9348e0e4e3476fe30c28e29a9b96797f56b6b9658bf42  # jwt fixture Backend/tests/test_scrub_b54s.py (commit 57801d0) — đã xem 12/10, giả
+c6b728b2a36ccb7aa91c482b07fc6c50d38933cd208eb7ada2f7685e4e25ed2b  # password fixture Backend/tests/test_hoi_sau.py (commit b77c5f5) — đã xem 12/10, giả
+fadc037073de92b4c52b3d9e611c909fbbeca62715df7dee2ecf68d902c0ae77  # jwt fixture Backend/tests/test_ra_soat_phan_loai_pha2.py (commit e176736) — đã xem 12/10, giả
+4002d94313dcbd5322e7446f6d2ed253b3adcd5817a9926a30484e4c3017a53f  # jwt fixture Backend/tests/test_b10f_pha3.py (commit 34e93cc) — đã xem 12/10, giả
+8a0199e0a23d9ad0498d30641dc92d774af199ed97697dda50f075f0f0351d2a  # jwt fixture Backend/tests/test_b05h.py (commit 42cc9cc) — đã xem 12/10, giả
+930cab3906da50cd00a42e81ef1b10c1c101b1d31e89911f2eedd7fddc3cc049  # password fixture docs/kho-du-lieu-MES.md (commit ca07cc5) — đã xem 12/10, giả
+891a9a79665d5ac5821a58022ae820a3b4a88e534f2266ce40e38bd10a2925cc  # jwt fixture Backend/tests/test_tester_b05k.py (commit 7615a05) — đã xem 12/10, giả
+047741984df423cbeda6dcbda8e99cfd6654f033022ffdb126476bdc706d39e6  # password fixture Backend/tests/test_b05f_env_mes.py (commit 9d601e2) — đã xem 12/10, giả
+c93d9887208bdef9012927f6dcba0c85ee746677e167678302fd69b9bcbcef23  # password fixture Backend/tests/test_tester_b05.py (commit ff9eacb) — đã xem 12/10, giả

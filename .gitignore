@@ -48,6 +48,10 @@ Frontend/.env.*
 # B19: file chua khoa that — khong bao gio commit
 Backend/.env.docker
 Backend/.env.dw
+Backend/.env.dw_reader
+Backend/.env.khaosat
+Frontend/.env
+*groq_keys.txt
 Backend/app/config/groq_keys.txt
 deploy/tunnel/B/tunnel_key
 deploy/tunnel/*.rar

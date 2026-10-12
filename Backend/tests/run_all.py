@@ -75,6 +75,8 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
+    ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
+     ["tests/test_kiem_bi_mat.py"], ""),
     ("B64-0: trung tâm thời gian — mọi cụm mốc/chia/hỏi lại, bất biến find(), grep regex thời gian không tăng",
      ["tests/test_thoi_gian_chung.py"], ""),
     ("B64-0 tester: cuối năm/tháng 2 nhuận/tuần vắt năm tính tay, find cũ 7c7fb58 == mới, chia nhóm bắt nhầm, CHO_PHEP bắt regex giả, ReDoS",
