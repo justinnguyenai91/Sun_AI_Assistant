@@ -230,8 +230,8 @@ def _build_messages(cau_hoi: str, factory: str, sua: Optional[Tuple[str, str]] =
                  "\n- Lọc (WHERE kỳ + điều kiện khác, CASE, FILTER) CHỈ ở lần đọc bảng core.<bảng>; mỗi lần đọc bảng "
                  "fact (cả CTE / truy vấn con / nhánh UNION) lọc đủ cả kỳ trên."
                  "\n- Lớp đọc từ CTE / truy vấn con chỉ: chọn cột, SUM/COUNT/AVG/MIN/MAX, + - * /, ROUND/NULLIF/"
-                 "COALESCE, GROUP BY, ORDER BY; JOIN chỉ giữa các CTE đã GROUP BY, ON a.cot = b.cot đúng các cột "
-                 "GROUP BY (hoặc USING). Không WHERE, HAVING, CASE, FILTER, so sánh; không JOIN dấu phẩy / CROSS "
+                 "COALESCE, GROUP BY, ORDER BY; JOIN chỉ giữa các CTE đã GROUP BY, khoá JOIN (ON a.cot = b.cot "
+                 "hoặc USING) = đúng các cột GROUP BY mỗi bên, dùng bí danh được. Không WHERE, HAVING, CASE, FILTER, so sánh; không JOIN dấu phẩy / CROSS "
                  "/ NATURAL / LATERAL."
                  "\n- LIMIT, OFFSET, OVER, DISTINCT ON chỉ ở SELECT ngoài cùng. UNION chỉ giữa các lần đọc bảng; "
                  "không EXCEPT / INTERSECT."
@@ -1538,37 +1538,115 @@ def _ten_ra(p: List[Any]) -> Optional[str]:
     return None
 
 
-def _khoa_nhom(toks: List[Any], k: Optional[Dict[str, Any]]) -> Optional[set]:
-    """Ten cot ra cua cac muc GROUP BY cua khoi (khoa duy nhat cua ket qua); khong chac -> None."""
+def _goc(p: List[Any], mot_nguon: bool) -> str:
+    """Bieu thuc goc cua mot muc SELECT / GROUP BY (bo bi danh) -> chuoi so sanh duoc. B64-3 v6: khoa JOIN so theo
+    bieu thuc goc chu khong theo ten, vi `date AS d ... GROUP BY date` thi khoa `d` chinh la cot nhom `date`.
+    `x.cot` chi rut ve `cot` khi khoi co mot nguon: hai nguon thi x.date va y.date la hai cot khac nhau."""
+    if len(p) >= 3 and _la_tu(p[-2], "as") and p[-1].kind == "id":
+        p = p[:-2]
+    elif len(p) >= 2 and p[-1].kind == "id" and _la_ten(p[-1]) and _ket_bieu_thuc(p[-2]):
+        p = p[:-1]
+    c = _cot_tham_chieu(p)
+    if c is not None and (c[0] is None or mot_nguon):
+        return c[1]
+    # Chuoi giu nguyen hoa / thuong ('MM' khac 'mm' trong to_char); ten giu dau ngoac kep de "Date" khac date
+    return " ".join(('"%s"' % x.norm if x.quoted else x.norm) if x.kind == "id"
+                    else (x.text if x.kind == "str" else x.text.lower()) for x in p)
+
+
+def _cot_ra(toks: List[Any], k: Optional[Dict[str, Any]]) -> Optional[Dict[str, Optional[str]]]:
+    """Ten cot ra -> bieu thuc goc (None khi hai muc trung ten: khong biet ben ngoai doc muc nao). Co `*` -> None."""
+    if k is None:
+        return None
+    mot = len(k["nguon"]) == 1
+    out: Dict[str, Optional[str]] = {}
+    for a, b in k["chon"]:
+        p = toks[a:b]
+        if p and p[-1].kind in ("op", "punct") and p[-1].text == "*":
+            return None
+        ten = _ten_ra(p)
+        if ten is None:
+            continue
+        out[ten] = None if ten in out else _goc(p, mot)
+    return out
+
+
+def _khoi_nguon(toks: List[Any], ng: Dict[str, Any], khoi: Dict[int, Dict[str, Any]],
+                than_cte: Dict[str, int]) -> Optional[Dict[str, Any]]:
+    s = ng.get("s")
+    if ng["loai"] == "cte":
+        o = than_cte.get(ng["ten"])
+        s = o + 1 if o is not None and _la_tu(toks[o + 1], "select") else None
+    return khoi.get(s) if s is not None else None
+
+
+def _cot_vao(toks: List[Any], k: Dict[str, Any], khoi: Dict[int, Dict[str, Any]],
+             than_cte: Dict[str, int]) -> Optional[set]:
+    """Ten cot dau vao cua khoi (cot bang core theo schema, cot ra cua CTE / truy van con); khong biet -> None."""
+    out: set = set()
+    for ng in k["nguon"]:
+        if ng.get("cot"):
+            return None
+        if ng["loai"] == "core":
+            cot = (SCHEMA["bang"].get(ng["ten"]) or {}).get("cot")
+            if not cot:
+                return None
+            out.update(str(c).lower() for c in cot)
+        else:
+            ra = _cot_ra(toks, _khoi_nguon(toks, ng, khoi, than_cte))
+            if ra is None:
+                return None
+            out.update(ra)
+    return out
+
+
+def _khoa_nhom(toks: List[Any], k: Optional[Dict[str, Any]], khoi: Dict[int, Dict[str, Any]],
+               than_cte: Dict[str, int]) -> Optional[set]:
+    """Bieu thuc goc cua cac muc GROUP BY (khoa duy nhat cua ket qua); khong chac -> None.
+    Postgres: ten tron trong GROUP BY uu tien cot DAU VAO roi moi toi bi danh dau ra. `SELECT 1 AS date .. GROUP BY
+    date` nhom theo cot date that (nhieu dong cung date = 1) -> doc ten theo bi danh khi do la sai, se nhan dong.
+    Nen ten trung cot dau vao -> cot goc; khong biet cot dau vao ma ten la bi danh khac goc -> chan."""
     if k is None or "group" not in k["md"] or k.get("tap") or not k["nhom"]:
         return None
+    mot = len(k["nguon"]) == 1
     chon = [toks[a:b] for a, b in k["chon"]]
+    ra = _cot_ra(toks, k) or {}
+    vao = _cot_vao(toks, k, khoi, than_cte)
     out: set = set()
     for a, b in k["nhom"]:
         p = toks[a:b]
-        ten = None
+        if not p:
+            return None
+        c = _cot_tham_chieu(p)
         if len(p) == 1 and p[0].kind == "num" and p[0].text.isdigit():
             i = int(p[0].text) - 1
-            ten = _ten_ra(chon[i]) if 0 <= i < len(chon) else None
-        elif _cot_tham_chieu(p) is not None:
-            ten = p[-1].norm
+            if not 0 <= i < len(chon):
+                return None
+            goc = _goc(chon[i], mot)
+        elif c is not None and c[0] is None:
+            n = c[1]
+            if vao is not None and n in vao:
+                goc = n
+            elif n in ra:
+                goc = ra[n]
+                if goc is None or (vao is None and goc != n):
+                    return None
+            else:
+                goc = n
         else:
-            ma = [x.text.lower() for x in p]
-            for q in chon:
-                if [x.text.lower() for x in q[:len(p)]] == ma and len(q) > len(p):
-                    ten = _ten_ra(q)
-                    break
-        if ten is None:
-            return None
-        out.add(ten)
+            goc = _goc(p, mot)
+        out.add(goc)
     return out
 
 
 def _kiem_noi_tren(toks: List[Any], sau: List[int], k: Dict[str, Any], khoi: Dict[int, Dict[str, Any]],
-                   than_cte: Dict[str, int]) -> str:
+                   than_cte: Dict[str, int], tok_ra: Optional[set] = None) -> str:
     """JOIN o lop tren: moi nguon la CTE / truy van con da GROUP BY, moi JOIN co ON (chi `x.c = y.c` noi AND) hoac
-    USING, va khoa JOIN phu het cot GROUP BY cua moi nguon -> "" ; khac -> ly do."""
+    USING, va khoa JOIN (quy ve bieu thuc goc) bang dung tap cot GROUP BY cua moi nguon -> "" ; khac -> ly do.
+    Qua -> id token cua khoa ON / USING vao tok_ra: cot ky (date / month) lam khoa giua hai CTE da gop theo chinh
+    no khong loc ky, _cot_ky_ngoai bo qua."""
     nguon = k["nguon"]
+    tok_khoa: set = set()
     co_on = {i for _, _, i in k["on"]} | {i for i, _ in k["using"]}
     for i, nd in enumerate(k["noi"]):
         if nd["kieu"]:
@@ -1597,32 +1675,44 @@ def _kiem_noi_tren(toks: List[Any], sau: List[int], k: Dict[str, Any], khoi: Dic
                 return "ON tham chieu bi danh khong ro (%s, %s) o %s" % (tr[0], ph[0], _HD_TREN)
             khoa[i_tr[0]].add(tr[1])
             khoa[i_ph[0]].add(ph[1])
+            tok_khoa.update(id(x) for x in p)
     for i_noi, p in k["using"]:
         ten = [x.norm for x in p if x.kind == "id"]
         if len(ten) != len([x for x in p if not _la_ngoac(x, ",")]):
             return "USING chi ghi ten cot o " + _HD_TREN
         for i in range(min(i_noi + 2, len(nguon))):
             khoa[i].update(ten)
+        tok_khoa.update(id(x) for x in p)
     for i, ng in enumerate(nguon):
         if ng.get("cot"):
             return "khong doi ten cot nguon trong FROM o " + _HD_TREN
-        s = ng.get("s")
-        if ng["loai"] == "cte":
-            o = than_cte.get(ng["ten"])
-            s = o + 1 if o is not None and _la_tu(toks[o + 1], "select") else None
-        kn = _khoa_nhom(toks, khoi.get(s) if s is not None else None)
+        ten_ng = ng.get("bd") or ng.get("ten") or "truy van con"
+        kb = _khoi_nguon(toks, ng, khoi, than_cte)
+        kn = _khoa_nhom(toks, kb, khoi, than_cte)
         if kn is None:
             return ("JOIN chi giua cac CTE / truy van con da GROUP BY (%s chua gop hoac khong ro cot GROUP BY) o %s"
-                    % (ng.get("bd") or ng.get("ten") or "truy van con", _HD_TREN))
-        if not kn <= khoa[i]:
-            return ("khoa JOIN phai gom du cot GROUP BY cua %s (%s), neu khong se nhan dong"
-                    % (ng.get("bd") or ng.get("ten") or "truy van con", ", ".join(sorted(kn - khoa[i]))))
+                    % (ten_ng, _HD_TREN))
+        # B64-3 v6: khoa (ten cot ra, co the la bi danh) quy ve bieu thuc goc roi so BANG DUNG tap cot GROUP BY.
+        # Thieu cot nhom -> nhan dong; thua (vd a.q = b.q2 tren cot gop) -> loc dong tro hinh. Khong quy duoc -> chan.
+        ra = _cot_ra(toks, kb) or {}
+        goc = set()
+        for n in khoa[i]:
+            if ra.get(n) is None:
+                return ("khoa JOIN %s.%s khong phai cot ra ro rang cua %s (ghi cot GROUP BY trong SELECT cua no) o %s"
+                        % (ten_ng, n, ten_ng, _HD_TREN))
+            goc.add(ra[n])
+        if goc != kn:
+            return ("khoa JOIN cua %s phai dung bang cac cot GROUP BY (%s; dung bi danh duoc), neu khong se nhan / "
+                    "loc dong" % (ten_ng, ", ".join(sorted(kn))))
+    if tok_ra is not None:
+        tok_ra.update(tok_khoa)
     return ""
 
 
-def _danh_sach_trang(toks: List[Any], sau: List[int]) -> Tuple[str, set]:
+def _danh_sach_trang(toks: List[Any], sau: List[int], tok_khoa: Optional[set] = None) -> Tuple[str, set]:
     """Kiem moi SELECT theo danh sach trang cua lop (xem chu thich tren) -> (ly do tu choi hoac "", vi tri token JOIN
-    cua lop tren da qua — kiem_cau_llm khong coi do la JOIN bang fact)."""
+    cua lop tren da qua — kiem_cau_llm khong coi do la JOIN bang fact). tok_khoa: nhan id token khoa ON / USING da qua
+    (kiem_khop_ky truyen `dung` de cot ky lam khoa JOIN khong bi _cot_ky_ngoai coi la loc)."""
     for t in toks:
         if _la_tu(t, "intersect", "except", "recursive", "tablesample"):
             return "khong dung %s (chi UNION giua cac lan doc core.<bang>)" % t.norm.upper(), set()
@@ -1683,7 +1773,7 @@ def _danh_sach_trang(toks: List[Any], sau: List[int]) -> Tuple[str, set]:
         if cam:
             return "khong dung %s o %s" % (", ".join(cam), _HD_TREN), set()
         if k["noi"]:
-            ly = _kiem_noi_tren(toks, sau, k, khoi, than_cte)
+            ly = _kiem_noi_tren(toks, sau, k, khoi, than_cte, tok_khoa)
             if ly:
                 return ly, set()
             noi_dung.update(nd["j"] for nd in k["noi"])
@@ -1722,7 +1812,7 @@ def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]
     if ly:
         return ly + goi_y
     try:
-        ly, _ = _danh_sach_trang(toks, sau)
+        ly, _ = _danh_sach_trang(toks, sau, dung)
     except (IndexError, KeyError, RecursionError) as e:
         return "khong kiem duoc lop SQL (%s)" % type(e).__name__ + goi_y
     if ly:

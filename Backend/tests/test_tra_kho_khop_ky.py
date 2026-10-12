@@ -423,6 +423,72 @@ m = L._build_messages("q", "FAC01", None, "2026-10-12", "2026-09", "2026-09-01",
 check("(a) v5 prompt co vi du ty le theo line dung ky", _VD in m and "LIMIT, OFFSET, OVER, DISTINCT ON" in m, m[-400:])
 m = L._build_messages("100% san luong %s?", "FAC01", None, "2026-10-12", "2026-09", "2026-09-01", "2026-09-30")
 check("(a) v5 prompt cau hoi co dau %% khong vo", "100% san luong %s?" in m[1]["content"])
+# B64-3 v6: khoa JOIN quy ve bieu thuc goc (bi danh / GROUP BY so thu tu) va phai BANG DUNG tap cot GROUP BY moi ben;
+# cot ky lam khoa giua hai CTE gop theo chinh no -> qua; ten GROUP BY trung cot dau vao uu tien cot (luat Postgres)
+_FD = "core.fact_defect"
+
+
+def _cte(ten, chon, nhom, bang=_FO, loc=_D9):
+    return "%s AS (SELECT %s FROM %s WHERE %s GROUP BY %s)" % (ten, chon, bang, loc, nhom)
+
+
+_P9 = "plan_date >= '2026-09-01' AND plan_date <= '2026-09-30'"
+V6_QUA = [
+    ("bi danh d, GROUP BY d", "WITH " + _cte("a", "date AS d, SUM(qty) q", "d") + ", " + _cte("b", "date AS d, SUM(qty) q2", "d", _FD)
+     + " SELECT a.d, a.q, b.q2 FROM a JOIN b ON a.d = b.d"),
+    ("GROUP BY 1", "WITH " + _cte("a", "date AS d, SUM(qty) q", "1") + ", " + _cte("b", "date d, SUM(qty) q2", "1", _FD)
+     + " SELECT a.d FROM a JOIN b ON a.d = b.d"),
+    ("USING (l) bi danh line", "WITH " + _cte("a", "line_code AS l, SUM(qty) q", "line_code") + ", "
+     + _cte("b", "line_code AS l, SUM(qty) q2", "l", _FD) + " SELECT l, q, q2 FROM a JOIN b USING (l)"),
+    ("khoa dao thu tu date + line", "WITH " + _cte("a", "date AS d, line_code, SUM(qty) q", "date, line_code") + ", "
+     + _cte("b", "line_code, date AS d, SUM(qty) q2", "2, 1", _FD)
+     + " SELECT a.d FROM a JOIN b ON a.line_code = b.line_code AND a.d = b.d"),
+    ("ngay san luong JOIN plan_date ke hoach", "WITH " + _cte("a", "date AS d, SUM(qty) q", "date") + ", "
+     + _cte("b", "plan_date AS d, SUM(plan_qty) k", "plan_date", "core.facts_daily_po", _P9)
+     + " SELECT a.d, a.q, b.k FROM a JOIN b ON a.d = b.d"),
+    ("ba CTE JOIN ON date", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", " + _cte("b", "date, SUM(qty) q2", "date", _FD)
+     + ", " + _cte("c", "date, COUNT(*) n", "date", _FD) + " SELECT a.date FROM a JOIN b ON a.date = b.date JOIN c ON a.date = c.date"),
+    ("HOA + chu thich", "WITH " + _cte("a", "DATE AS D, SUM(qty) q", "DATE") + ", " + _cte("b", "date AS d, SUM(qty) q2", "date", _FD)
+     + " SELECT A.D FROM a JOIN b ON /* k */ A.D = B.D"),
+]
+V6_CHAN = [
+    ("1 AS date GROUP BY date (nhom theo cot date that)", "WITH " + _cte("a", "1 AS date, SUM(qty) q", "date") + ", "
+     + _cte("b", "1 AS date, SUM(qty) q2", "date", _FD) + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date"),
+    ("line_code AS date GROUP BY date, line_code", "WITH " + _cte("a", "line_code AS date, line_code, SUM(qty) q", "date, line_code")
+     + ", " + _cte("b", "line_code AS date, line_code, SUM(qty) q2", "date, line_code", _FD)
+     + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date AND a.line_code = b.line_code"),
+    ("MAX(line_code) AS date GROUP BY date", "WITH " + _cte("a", "MAX(line_code) AS date, SUM(qty) q", "date") + ", "
+     + _cte("b", "MAX(line_code) AS date, SUM(qty) q2", "date", _FD) + " SELECT SUM(a.q) FROM a JOIN b USING (date)"),
+    ("khoa thua cot gop a.q = b.q2", "WITH " + _cte("a", "date AS d, SUM(qty) q", "date") + ", " + _cte("b", "date AS d, SUM(qty) q2", "date", _FD)
+     + " SELECT a.d FROM a JOIN b ON a.d = b.d AND a.q = b.q2"),
+    ("ON date, b nhom date + line (nhan dong)", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", "
+     + _cte("b", "date, line_code, SUM(qty) q2", "date, line_code", _FD) + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date"),
+    ("ON a.date < b.date", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", " + _cte("b", "date, SUM(qty) q2", "date", _FD)
+     + " SELECT SUM(a.q) FROM a JOIN b ON a.date < b.date"),
+    ("ON a.date = b.date + 0", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", " + _cte("b", "date, SUM(qty) q2", "date", _FD)
+     + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date + 0"),
+    ("ON them moc ngay", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", " + _cte("b", "date, SUM(qty) q2", "date", _FD)
+     + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date AND a.date >= '2026-09-05'"),
+    ("ON a.date = b.date khi a khong nhom theo date", "WITH " + _cte("a", "line_code, MIN(date) AS date, SUM(qty) q", "line_code")
+     + ", " + _cte("b", "date, SUM(qty) q2", "date", _FD) + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date"),
+    ("bi danh trung ten d", "WITH " + _cte("a", "date AS d, line_code AS d, SUM(qty) q", "date, line_code") + ", "
+     + _cte("b", "date AS d, SUM(qty) q2", "date", _FD) + " SELECT SUM(a.q) FROM a JOIN b ON a.d = b.d"),
+    ("nguon * khong biet cot vao + bi danh che cot", "WITH x AS (SELECT * FROM " + _FO + " WHERE " + _D9 + "), "
+     "a AS (SELECT 1 AS date, SUM(qty) q FROM x GROUP BY date), " + _cte("b", "date, SUM(qty) q2", "date", _FD)
+     + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date"),
+    ("ON tren cot ky dung cot khong khoa (a.date = b.d2)", "WITH " + _cte("a", "date, SUM(qty) q", "date") + ", "
+     + _cte("b", "date AS d2, MAX(date) AS date, SUM(qty) q2", "d2", _FD) + " SELECT SUM(a.q) FROM a JOIN b ON a.date = b.date"),
+]
+for ten, sq in V6_QUA:
+    ly = L.kiem_khop_ky(sq, *T9)
+    check("(a) v6 QUA %s" % ten, ly == "", ly)
+for ten, sq in V6_CHAN:
+    try:
+        ly = L.kiem_khop_ky(sq, *T9)
+    except Exception as e:  # noqa: BLE001
+        ly = "NEM %r" % e
+        check("(a) v6 CHAN %s -> khong nem" % ten, False, ly)
+    check("(a) v6 CHAN %s" % ten, isinstance(ly, str) and ly != "", "LOT: " + sq[:160])
 # Hieu nang danh sach trang: cau 4-10k ky tu (goi thang _danh_sach_trang vi kiem_khop_ky cat o 4000)
 for ten, sq in (
         ("40 CTE JOIN chuoi", "WITH " + ", ".join("c%d AS (SELECT line_code, SUM(qty) AS q%d FROM %s WHERE %s GROUP BY "
