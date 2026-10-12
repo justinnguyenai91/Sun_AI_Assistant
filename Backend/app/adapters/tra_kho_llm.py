@@ -215,7 +215,8 @@ def _build_messages(cau_hoi: str, factory: str, sua: Optional[Tuple[str, str]] =
     if tu is not None and den is not None and tu <= den:
         user += ("\nKỳ đã tính (giờ Việt Nam): từ %s đến %s (gồm cả hai ngày). Bảng theo ngày lọc date >= '%s' AND "
                  "date <= '%s' (cột ngày của bảng, vd plan_date); bảng theo tháng lọc month IN (%s). Mỗi lần đọc "
-                 "bảng fact (cả truy vấn con / CTE) lọc đúng kỳ này; không tự tính ngày khác."
+                 "bảng fact (cả truy vấn con / CTE / nhánh UNION) phải lọc đủ cả kỳ này, không "
+                 "chia nhỏ kỳ; không tự tính ngày khác."
                  % (tu, den, tu, den, ", ".join("'%s'" % m for m in _cac_thang(tu, den))))
     msgs = [{"role": "system", "content": _prompt_he_thong()}, {"role": "user", "content": user}]
     if sua:
@@ -1204,15 +1205,14 @@ def _ngoai_ngoac(p: List[Any]) -> List[Any]:
 
 def _kiem_lan_doc(toks: List[Any], sau: List[int], bang: Optional[List[str]], tu: date,
                   den: date) -> Tuple[set, str]:
-    """Moi `FROM core.<fact>` -> khoang ky WHERE cung tang; (id token moc da dung, ly do tu choi hoac "")."""
+    """Moi `FROM core.<fact>` -> khoang ky WHERE cung tang, tu phu dung ky; (id token moc da dung, ly do tu choi
+    hoac "")."""
     fact = {str(b) for b in (bang or []) if str(b).startswith(("fact_", "facts_"))}
     for i in range(2, len(toks)):
         if toks[i].kind == "id" and toks[i].norm.startswith(("fact_", "facts_")) and toks[i - 1].kind == "punct" \
                 and toks[i - 1].text == "." and _la_tu(toks[i - 2], "core"):
             fact.add(toks[i].norm)
     dung: set = set()
-    # (giao duoi, giao tren, ten bang, dau duoi long nhat, dau tren long nhat)
-    doc: Dict[bool, List[Tuple[date, date, str, date, date]]] = {False: [], True: []}
     for i, t in enumerate(toks):
         if not (t.kind == "id" and t.norm in fact):
             continue
@@ -1261,26 +1261,21 @@ def _kiem_lan_doc(toks: List[Any], sau: List[int], bang: Optional[List[str]], tu
                               "BETWEEN, IN voi moc 'YYYY-MM-DD' / month 'YYYY-MM')" % t.norm)
         if not duoi or not tren:
             return dung, "lan doc core.%s thieu %s ky" % (t.norm, "dau duoi" if not duoi else "dau tren")
-        doc[la_thang].append((max(duoi), min(tren), t.norm, min(duoi), max(tren)))
-    for la_thang, ds in doc.items():
-        if not ds:
-            continue
+        lo, hi, lo_long, hi_long = max(duoi), min(tren), min(duoi), max(tren)
         muc_lo, muc_hi = (tu.replace(day=1), _cuoi_thang_ngay(den)) if la_thang else (tu, den)
-        for lo, hi, ten, lo_long, hi_long in ds:
-            # Moi dieu kien (ke ca dieu kien thua chong len nhau) phai trong ky; giao lai khong rong
-            if lo_long < muc_lo or hi_long > muc_hi or lo > hi:
-                return dung, "lan doc core.%s loc %s den %s, lech ky" % (ten, lo_long, hi_long)
-        lo_min, hi_max = min(x[0] for x in ds), max(x[1] for x in ds)
-        if lo_min != muc_lo or hi_max != muc_hi:
-            return dung, ("cac lan doc %s phu %s den %s, khong dung ky"
-                          % (", ".join(sorted({"core." + x[2] for x in ds})), lo_min, hi_max))
+        # B64-3 v2 (siet luat): MOI lan doc tu phu dung ca ky, khong ghep cac lan doc lai. Ghep hop min/max de lot
+        # nhanh UNION hep va CTE chia nua bi ho 1 ngay; kiem noi lien cac nua khong chac -> chan ca CTE chia nua
+        # (LLM sua 1 lan, con lai thi hoi lai ky). Moi dieu kien thua chong len nhau cung phai trong ky.
+        if lo_long < muc_lo or hi_long > muc_hi or lo != muc_lo or hi != muc_hi:
+            return dung, ("lan doc core.%s loc %s den %s, khong phu dung ky (moi lan doc bang phai loc du ca ky)"
+                          % (t.norm, lo, hi))
     return dung, ""
 
 
 def kiem_khop_ky(sql: Any, tu_ngay: Any, den_ngay: Any, bang: Optional[List[str]] = None) -> str:
     """SQL da qua kiem_cau_llm + kiem_ky, ky [tu_ngay, den_ngay] -> ly do tu choi (kem ky da hieu de LLM sua) hoac "".
     Bang ngay: moi lan doc fact phu dung [tu, den]; bang thang (fact_stock_month): dung cac thang ky cham toi.
-    Nhieu lan doc (truy van con / CTE): moi lan trong ky, lan som nhat bat dau o tu, muon nhat ket thuc o den.
+    Nhieu lan doc (truy van con / CTE / nhanh UNION): MOI lan tu phu dung ky (CTE chia nua ky -> tu choi).
     Literal ngay khac (CASE, SELECT) phai trong ky. Khong chac -> tu choi."""
     tu, den = _ngay_ky(tu_ngay), _ngay_ky(den_ngay)
     if tu is None or den is None or tu > den:

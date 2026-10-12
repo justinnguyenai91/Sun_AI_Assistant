@@ -2,10 +2,11 @@
 """B64-3 — moc ky trong SQL tra_kho khop hai dau ky ke hoach (from / to). 0 Groq / MES / sun_dw / Redis.
 
   (a) kiem_khop_ky: dung ky (bang ngay / bang thang, hoa / thuong / xuong dong / chu thich, DATE '..' / '..'::date /
-      CAST, BETWEEN, >= / < dau thang sau, date_trunc / to_char tron thang, CTE hai nua ky, truy van con, CASE trong
+      CAST, BETWEEN, >= / < dau thang sau, date_trunc / to_char tron thang, truy van con, CASE trong
       ky, ky 1 ngay, ky le, nhieu thang, vat nam, 29/02) -> qua; lech 1 ngay moi dau, lech nam, thieu dau duoi / tren,
       hai dieu kien chong, date_trunc / '2026-09' ky le, EXTRACT / date_part / to_date / current_date, IN thieu /
-      thua / ho, literal ngoai ky, co gio, cot gio, dd/mm/yyyy, CTE ho cuoi, truy van con khong loc ky, UNION nhanh
+      thua / ho, literal ngoai ky, co gio, cot gio, dd/mm/yyyy, CTE ho cuoi, CTE chia nua ky (B64-3 v2: moi lan doc tu phu
+      ca ky), truy van con khong loc ky, UNION nhanh
       lech, cot thang tren bang ngay -> chan. Ky hong / SQL rong / qua dai -> chan; 50k ky tu < 1 s.
   (b) sinh_va_chay: prompt co ky (khong "Hom nay"); lech -> LLM sua 1 lan kem ky da hieu; con lech -> ky_lech, 0 kho;
       vuot_ky van truoc; ky hong -> ky_lech 0 LLM; khoa cache theo ky; cache SQL khac ky khong chay; bang thang ky le
@@ -93,7 +94,6 @@ DUNG = [  # (ten, sql, (tu, den))
     ("nhieu thang GROUP BY to_char",
      "SELECT to_char(date, 'YYYY-MM') AS thang, SUM(rows) AS luot FROM core.facts_daily_output WHERE "
      "date >= '2026-07-01' AND date < '2026-09-01' GROUP BY 1 ORDER BY 1", T78),
-    ("CTE hai nua ky", CTE % ("2026-09-15", "2026-09-16", "2026-09-30"), T9),
     ("truy van con dim + bound", "SELECT line_code, SUM(qty) AS t FROM core.facts_daily_output WHERE date >= "
      "'2026-09-01' AND date <= '2026-09-30' AND line_code IN (SELECT line_code FROM core.dim_org WHERE state = 'Y') "
      "GROUP BY line_code", T9),
@@ -165,6 +165,14 @@ CHAN = [  # (ten, sql, (tu, den))
     ("dieu kien cot ky la", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND date IN (SELECT date FROM "
      "core.dim_org)", T9),
     ("CTE ho cuoi ky", CTE % ("2026-09-15", "2026-09-16", "2026-09-29"), T9),
+    # B64-3 v2 SIET LUAT (khong phai noi): truoc day CTE hai nua sat nhau duoc qua nho ghep min/max cac lan doc;
+    # cach ghep do lot nhanh UNION hep va CTE ho 1 ngay. Nay MOI lan doc phai tu phu ca ky -> chia nua bi chan.
+    ("CTE hai nua ky sat nhau (siet luat B64-3 v2)", CTE % ("2026-09-15", "2026-09-16", "2026-09-30"), T9),
+    ("UNION nhanh hai hep 1 ngay dau", F + "date >= '2026-09-01' AND date <= '2026-09-30' UNION ALL " + F
+     + "date >= '2026-09-02' AND date <= '2026-09-30'", T9),
+    ("CTE bang thang chia thang", "WITH a AS (SELECT SUM(closing_qty) AS q FROM core.fact_stock_month WHERE "
+     "month IN ('2026-08')), b AS (SELECT SUM(closing_qty) AS q FROM core.fact_stock_month WHERE month IN "
+     "('2026-09')) SELECT a.q, b.q FROM a, b", HAI),
     ("CTE nua sau ngoai ky", CTE % ("2026-09-15", "2026-09-16", "2026-10-15"), T9),
     ("truy van con fact khong loc ky", F + "date >= '2026-09-01' AND date <= '2026-09-30' AND line_code IN "
      "(SELECT line_code FROM core.facts_daily_defect WHERE qty > 0)", T9),
