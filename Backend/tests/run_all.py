@@ -381,6 +381,8 @@ UNIT = [
     ("Lượt quét (B10s2b2g) — sun-tester: không khớp 'quét' khác nghĩa, NFD/kiểu lạ không ném, kế hoạch hỏng, sản lượng/chào "
      "không bị đè, nhà máy lạ, ngữ cảnh kỳ hỏng, ranh giới 31/12–01/01, cờ tắt câu cố định không số (vi/en)",
      ["tests/test_b10s2b2g_tester.py"], ""),
+    ("Lượt quét (B10s2b2g v4) — tester4: lỗi hoa/NFD/ranh giới 31/12–01/01, lượt quét theo PO, kế hoạch hỏng, nhà máy lạ",
+     ["tests/test_b10s2b2g_tester4.py"], ""),
     # <1 s, Python thuan: B10s2b2d — bo cham eval lop T cham duong tra_kho (intent.source + decision.entity)
     ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "
      "T11 không còn đạt nhờ chữ 'production', _raw giữ intent, câu T01–T03/T09–T11 không bị priority_entity kéo",
