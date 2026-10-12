@@ -214,6 +214,39 @@ k = chay({"factoryCode": "TMS", "from": "2025-12-31", "to": "2026-01-01"})
 check("service ranh gioi 31/12-01/01 truyen dung d0/d1 (%s)" % k, k == "rows" and GOI
       and GOI[0].get("tu_ngay") == date(2025, 12, 31) and GOI[0].get("den_ngay") == date(2026, 1, 1), GOI)
 
+# ---- vong 3: duong thu hep ky khac cot ngay (tinh tay: thuc te mat ngay nao thi ky bi thu hep) ----
+_FA = "core.facts_daily_output"
+_AL = "WITH a AS (SELECT date AS d, qty FROM " + _FA + " WHERE " + D + ") "
+V3_CHAN = [
+    ("bi danh d + so sanh voi truy van con MIN (mat ngay dau)", _AL + "SELECT SUM(qty) FROM a WHERE d > (SELECT MIN(d) FROM a)"),
+    ("bi danh d + NOT IN truy van con (mat ngay co qty=0)", _AL + "SELECT SUM(qty) FROM a WHERE d NOT IN (SELECT d FROM a WHERE qty = 0)"),
+    ("CTE to_char(date,'DD') AS dd roi WHERE dd > '05' (mat 5 ngay dau)",
+     "WITH a AS (SELECT to_char(date,'DD') AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty) FROM a WHERE dd > '05'"),
+    ("ROW_NUMBER() OVER (ORDER BY date) roi rn > 5 (mat 5 ngay dau)",
+     "WITH a AS (SELECT qty, ROW_NUMBER() OVER (ORDER BY date) rn FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty) FROM a WHERE rn > 5"),
+    ("ROW_NUMBER() OVER (ORDER BY date DESC) rn <= 7 (chi 7 ngay cuoi)",
+     "WITH a AS (SELECT date, qty, ROW_NUMBER() OVER (ORDER BY date DESC) rn FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty) FROM a WHERE rn <= 7"),
+    ("truy van con ORDER BY date LIMIT 100 roi SUM (cat ngay)",
+     "SELECT SUM(qty) FROM (SELECT qty FROM " + _FA + " WHERE " + D + " ORDER BY date LIMIT 100) x"),
+]
+V3_QUA = [
+    ("GROUP BY bi danh d", _AL + "SELECT d, SUM(qty) FROM a GROUP BY d ORDER BY d"),
+    ("window SUM OVER (ORDER BY date) o SELECT", "SELECT date, SUM(qty) OVER (ORDER BY date) FROM " + _FA + " WHERE " + D),
+    ("DISTINCT ON + ORDER BY date DESC", "SELECT DISTINCT ON (line_code) line_code, date, qty FROM " + _FA + " WHERE " + D + " ORDER BY line_code, date DESC"),
+    ("COUNT(DISTINCT date)", "SELECT COUNT(DISTINCT date) FROM " + _FA + " WHERE " + D),
+    ("top 5 line GROUP BY + LIMIT 5", "SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code ORDER BY q DESC LIMIT 5"),
+]
+for ten, sq in V3_CHAN:
+    check("v3 CHAN: " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:120])
+for ten, sq in V3_QUA:
+    check("v3 QUA: " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:120])
+_sq = "SELECT CASE WHEN date < '2026-09-16' THEN 'dau' ELSE 'cuoi' END k, SUM(qty) FROM " + _FA + " WHERE " + D + " GROUP BY 1"
+print("GHI-CHU (khong tinh HONG): CASE nhan 2 nua ky ->", "chan" if L.kiem_khop_ky(_sq, *T9) else "qua")
+_t = time.time()
+L.kiem_khop_ky("SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND " + "(" * 1800, *T9)
+L.kiem_khop_ky("SELECT " + ",".join(["CASE WHEN date>1 THEN ("] * 100), *T9)
+check("v3 ReDoS < 1 s", time.time() - _t < 1.0, time.time() - _t)
+
 print("%d ca" % n_ca)
 print("%s — %d loi" % ("DAT" if not bad else "HONG", bad))
 sys.exit(1 if bad else 0)
