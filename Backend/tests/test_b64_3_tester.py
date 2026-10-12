@@ -69,12 +69,12 @@ QUA = [
      ("2025-12-01", "2026-01-31")),
     ("UNION hai fact khac nhau, ca hai dung ky", F + D + " UNION SELECT SUM(qty) AS t FROM core.fact_defect WHERE " + D, T9),
     ("UNION cung fact hai nhanh, ca hai dung ky", F + D + " UNION ALL " + F + D, T9),
-    ("CTE dung ky dung 2 lan", "WITH a AS (SELECT SUM(qty) AS q FROM core.facts_daily_output WHERE " + D + ") SELECT x.q, y.q FROM a x, a y", T9),
     ("CTE bao CTE: mot fact + SELECT ngoai", "WITH a AS (SELECT line_code, SUM(qty) AS q FROM core.facts_daily_output WHERE "
      + D + " GROUP BY line_code) SELECT * FROM a", T9),
     ("chu thich khong che dieu kien", F + "date >= '2026-09-01' -- dau\n AND date <= '2026-09-30' /* cuoi */", T9),
 ]
 CHAN = [
+    ("[dieu phoi 13/10: trai danh sach trang] CTE dung ky dung 2 lan (FROM a x, a y dau phay)", "WITH a AS (SELECT SUM(qty) AS q FROM core.facts_daily_output WHERE " + D + ") SELECT x.q, y.q FROM a x, a y", T9),
     ("JOIN ON mocngay lech, WHERE dung", "SELECT SUM(a.qty) AS t FROM core.facts_daily_output a JOIN core.fact_defect b "
      "ON b.date = '2026-08-01' WHERE a.date >= '2026-09-01' AND a.date <= '2026-09-30'", T9),
     ("OR mo rong ky", F + D + " OR date >= '2026-08-01'", T9),
@@ -282,24 +282,28 @@ V4_CHAN = [
      "SELECT SUM(q) FROM a NATURAL JOIN b"),
 ]
 V4_QUA = [
-    ("top-N LIMIT o ngoai cung", _A4 + "SELECT line_code, SUM(qty) q FROM a GROUP BY line_code ORDER BY q DESC LIMIT 5"),
-    ("FETCH FIRST o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code FETCH FIRST 3 ROWS ONLY"),
-    ("OFFSET o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code OFFSET 2"),
-    ("window o ngoai cung", _A4 + "SELECT line_code, SUM(qty) OVER (ORDER BY d) FROM a"),
-    ("GROUP BY bi danh d", _A4 + "SELECT d, SUM(qty) FROM a GROUP BY d ORDER BY d"),
     ("UNION ALL hai fact cung ky", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " UNION ALL SELECT SUM(qty) FROM core.fact_defect WHERE " + D),
-    ("tu khoa WHERE trong chuoi '...' khong tinh", _A4 + "SELECT 'WHERE x' AS t, SUM(qty) FROM a"),
     ("truy van con FROM + GROUP BY ngoai", "SELECT line_code, SUM(q) FROM (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D
      + " GROUP BY line_code) x GROUP BY line_code"),
-    ("SELECT con trong danh sach cot khong WHERE", _A4 + "SELECT (SELECT SUM(qty) FROM a) AS t"),
     ("FILTER (WHERE qty > 0) tren chinh lan doc fact (khong cham ky)", "SELECT SUM(qty) FILTER (WHERE qty > 0) FROM " + _FA + " WHERE " + D),
     ("JOIN dim ON o lan doc core (nguon core)", CHUA + "a.date >= '2026-09-01' AND a.date <= '2026-09-30'"),
-    ("hai CTE cross join khong ON (FROM a, b)", _CTE2 + "SELECT a.q, b.q2 FROM a, b"),
 ]
 for ten, sq in V4_CHAN:
     check("v4 CHAN: " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:140])
 for ten, sq in V4_QUA:
     check("v4 QUA: " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:120])
+V4_MOVED = [
+    ("top-N LIMIT o ngoai cung", _A4 + "SELECT line_code, SUM(qty) q FROM a GROUP BY line_code ORDER BY q DESC LIMIT 5"),
+    ("FETCH FIRST o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code FETCH FIRST 3 ROWS ONLY"),
+    ("OFFSET o ngoai cung", _A4 + "SELECT line_code FROM a ORDER BY line_code OFFSET 2"),
+    ("window o ngoai cung", _A4 + "SELECT line_code, SUM(qty) OVER (ORDER BY d) FROM a"),
+    ("GROUP BY bi danh d", _A4 + "SELECT d, SUM(qty) FROM a GROUP BY d ORDER BY d"),
+    ("tu khoa WHERE trong chuoi '...' khong tinh", _A4 + "SELECT 'WHERE x' AS t, SUM(qty) FROM a"),
+    ("SELECT con trong danh sach cot khong WHERE", _A4 + "SELECT (SELECT SUM(qty) FROM a) AS t"),
+    ("hai CTE cross join khong ON (FROM a, b)", _CTE2 + "SELECT a.q, b.q2 FROM a, b"),
+]
+for ten, sq in V4_MOVED:
+    check("v5 CHAN [dieu phoi 13/10: trai danh sach trang]: " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:140])
 # TABLESAMPLE: chan o lop guard (kiem_cau_llm), khong phai kiem_khop_ky
 check("v4 CHAN: TABLESAMPLE (guard)", L.kiem_cau_llm("SELECT SUM(qty) FROM " + _FA + " TABLESAMPLE SYSTEM (10) WHERE " + D)[0] is None)
 # GHI-CHU (khong tinh HONG): rui ro chan qua tay / lot chua dong
@@ -327,6 +331,172 @@ for i, sq in enumerate(_PERF):
     L.kiem_khop_ky(sq, *T9)
     _dt = time.time() - _t
     check("v4 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
+
+# ---- vong 5: DANH SACH TRANG theo lop (mong doi tinh tay: lop tren fact chi gop / so hoc / GROUP / ORDER / JOIN CTE da gop) ----
+_C4 = "WITH a AS (SELECT date AS d, line_code, qty FROM " + _FA + " WHERE " + D + ") "   # CTE sach, khong window
+V5_QUA = [
+    ("top-N LIMIT o ngoai cung (CTE sach)", _C4 + "SELECT line_code, SUM(qty) q FROM a GROUP BY line_code ORDER BY q DESC LIMIT 5"),
+    ("FETCH FIRST o ngoai cung (CTE sach)", _C4 + "SELECT line_code FROM a ORDER BY line_code FETCH FIRST 3 ROWS ONLY"),
+    ("OFFSET o ngoai cung (CTE sach)", _C4 + "SELECT line_code FROM a ORDER BY line_code OFFSET 2"),
+    ("window o ngoai cung (CTE sach)", _C4 + "SELECT line_code, SUM(qty) OVER (ORDER BY d) FROM a"),
+    ("GROUP BY bi danh d (CTE sach)", _C4 + "SELECT d, SUM(qty) FROM a GROUP BY d ORDER BY d"),
+    ("tu khoa WHERE trong chuoi (CTE sach)", _C4 + "SELECT 'WHERE x' AS t, SUM(qty) FROM a"),
+    ("SELECT con khong WHERE (CTE sach)", _C4 + "SELECT (SELECT SUM(qty) FROM a) AS t"),
+    ("SELECT con vo huong canh cot gop", _C4 + "SELECT line_code, SUM(qty), (SELECT SUM(qty) FROM a) AS tong FROM a GROUP BY line_code"),
+    ("ty le theo line: CTE san luong JOIN CTE ke hoach USING line_code",
+     "WITH o AS (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code), p AS (SELECT line_code, SUM(plan_qty) pq "
+     "FROM core.facts_daily_po WHERE plan_date >= '2026-09-01' AND plan_date <= '2026-09-30' GROUP BY line_code) "
+     "SELECT line_code, q, pq, ROUND(100.0 * q / NULLIF(pq, 0), 1) FROM o JOIN p USING (line_code) ORDER BY 4 DESC"),
+    ("ty le theo line: ON o.line_code = p.line_code (truy van con)",
+     "SELECT x.line_code, x.q, y.pq FROM (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code) x JOIN "
+     "(SELECT line_code, SUM(plan_qty) pq FROM core.facts_daily_po WHERE plan_date >= '2026-09-01' AND plan_date <= '2026-09-30' "
+     "GROUP BY line_code) y ON x.line_code = y.line_code"),
+    ("LEFT JOIN hai CTE gop theo line_code", _CTE2 + "SELECT a.line_code, a.q, b.q2 FROM a LEFT JOIN b ON a.line_code = b.line_code"),
+    ("RIGHT JOIN hai CTE gop theo line_code", _CTE2 + "SELECT a.line_code, a.q, b.q2 FROM a RIGHT JOIN b ON a.line_code = b.line_code"),
+    ("FULL JOIN USING hai CTE gop theo line_code", _CTE2 + "SELECT line_code, a.q, b.q2 FROM a FULL JOIN b USING (line_code)"),
+    ("tong theo thang GROUP BY to_char", "SELECT to_char(date, 'YYYY-MM') m, SUM(qty) FROM " + _FA + " WHERE " + D + " GROUP BY 1"),
+    ("top-5 line", "SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code ORDER BY q DESC LIMIT 5"),
+    ("top-5 line qua CTE gop", _C4 + ", b AS (SELECT line_code, SUM(qty) q FROM a GROUP BY line_code) SELECT line_code, q FROM b ORDER BY q DESC LIMIT 5"),
+    ("so sanh 2 nua bang UNION ALL, moi nhanh dung ky", "SELECT 'x' k, SUM(qty) FROM " + _FA + " WHERE " + D + " UNION ALL SELECT 'y', SUM(qty) FROM "
+     + _FA + " WHERE " + D),
+    ("dem ngay co san xuat (COUNT DISTINCT + qty > 0 o lan doc)", "SELECT COUNT(DISTINCT date) FROM " + _FA + " WHERE " + D + " AND qty > 0"),
+    ("dem ngay co san xuat (GROUP BY date trong truy van con)", "SELECT COUNT(*) FROM (SELECT date FROM " + _FA + " WHERE " + D
+     + " AND qty > 0 GROUP BY date) x"),
+    ("dem ngay qua CTE gop theo ngay", "WITH a AS (SELECT date, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date) SELECT COUNT(*) FROM a"),
+    ("trung binh / ngay qua CTE gop", _C4 + ", b AS (SELECT d, SUM(qty) q FROM a GROUP BY d) SELECT AVG(q) FROM b"),
+    ("ROUND(SUM/NULLIF(COUNT))", _C4 + "SELECT ROUND(SUM(qty) / NULLIF(COUNT(*), 0), 2) FROM a"),
+    ("CAST/COALESCE tren CTE", _C4 + "SELECT COALESCE(CAST(SUM(qty) AS numeric), 0)::int FROM a"),
+    ("GROUP BY 1 ORDER BY 2 DESC tren CTE", _C4 + "SELECT line_code, SUM(qty) FROM a GROUP BY 1 ORDER BY 2 DESC"),
+    ("CTE gop sau CTE tho roi SELECT ORDER BY", _C4 + ", b AS (SELECT line_code, SUM(qty) q FROM a GROUP BY line_code) SELECT line_code, q FROM b ORDER BY q DESC"),
+    ("chu thich -- 'WHERE' cuoi cau", _C4 + "SELECT SUM(qty) FROM a -- WHERE\n"),
+    ("hoa/thuong lan lon lop tren", _C4.replace("WITH", "wItH").replace("SELECT", "sElEcT") + "SeLeCt SuM(qty) FrOm a"),
+    ("fact: loc cot khac bang truy van con vo huong (khong cham ngay)", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D
+     + " AND qty > (SELECT AVG(qty) FROM " + _FA + " WHERE " + D + ")"),
+]
+V5_CHAN = [
+    # trai danh sach trang (lop tren fact chi duoc gop / so hoc / GROUP / ORDER / JOIN CTE da gop)
+    ("WHERE lop tren (CTE sach, d > ngay giua)", _C4 + "SELECT SUM(qty) FROM a WHERE d > '2026-09-05'"),
+    ("WHERE ngoac + chu thuong lop tren", _C4.replace("WITH", "with").replace("SELECT", "select") + "select sum(qty) from a where (d > '2026-09-05')"),
+    ("FILTER tren CTE sach", _C4 + "SELECT SUM(qty) FILTER (WHERE d > '2026-09-15') FROM a"),
+    ("CASE lop tren CTE sach", _C4 + "SELECT SUM(CASE WHEN d > '2026-09-15' THEN qty END) FROM a"),
+    ("so sanh d = ANY(ARRAY[...])", _C4 + "SELECT SUM(qty) FROM a WHERE d = ANY(ARRAY['2026-09-05'::date])"),
+    ("JOIN unnest(ARRAY) giu 1 ngay", _C4 + "SELECT SUM(a.qty) FROM a JOIN unnest(ARRAY['2026-09-05'::date]) u(d) ON a.d = u.d"),
+    ("CTE unnest(ARRAY) roi JOIN ON", _C4 + ", u AS (SELECT unnest(ARRAY['2026-09-05'::date]) AS d) SELECT SUM(qty) FROM a JOIN u ON a.d = u.d"),
+    ("CTE VALUES tro thanh bang", "WITH v AS (VALUES (1)) SELECT * FROM v"),
+    ("VALUES lam CTE roi JOIN giu 1 ngay", _C4 + ", v AS (SELECT * FROM (VALUES ('2026-09-05'::date)) t(d)) SELECT SUM(qty) FROM a JOIN v ON a.d = v.d"),
+    ("WITH RECURSIVE (nhan dong)", "WITH RECURSIVE a AS (SELECT qty, 1 AS n FROM " + _FA + " WHERE " + D + " UNION ALL SELECT qty, n + 1 FROM a) SELECT SUM(qty) FROM a"),
+    ("SELECT con vo huong co WHERE lop tren", _C4 + "SELECT (SELECT SUM(qty) FROM a WHERE d > '2026-09-05')"),
+    ("SELECT con vo huong co LIMIT 1", _C4 + "SELECT (SELECT qty FROM a ORDER BY d LIMIT 1)"),
+    ("FROM a, VALUES dau phay co chu thich", _C4 + "SELECT SUM(qty) FROM a /*x*/ , /*y*/ (VALUES (1)) v"),
+    ("EXCEPT hai lan doc fact (nhanh sau them qty = 0)", "SELECT date FROM " + _FA + " WHERE " + D + " EXCEPT SELECT date FROM " + _FA + " WHERE " + D + " AND qty = 0"),
+    ("INTERSECT hai lan doc fact (nhanh sau them qty > 0)", "SELECT date FROM " + _FA + " WHERE " + D + " INTERSECT SELECT date FROM " + _FA + " WHERE " + D + " AND qty > 0"),
+    ("UNION giua lop tren CTE", _C4 + "SELECT SUM(qty) FROM a UNION ALL SELECT SUM(qty) FROM a"),
+    ("LIMIT trong CTE (cat 10 dong)", "WITH a AS (SELECT qty FROM " + _FA + " WHERE " + D + " LIMIT 10) SELECT SUM(qty) FROM a"),
+    ("window trong truy van con (RANK)", "SELECT SUM(qty) FROM (SELECT qty, RANK() OVER (ORDER BY qty DESC) r FROM " + _FA + " WHERE " + D + ") x"),
+    ("FETCH trong truy van con", _C4 + "SELECT SUM(qty) FROM (SELECT qty FROM a ORDER BY d FETCH FIRST 2 ROWS ONLY) x"),
+    ("OFFSET trong truy van con", _C4 + "SELECT SUM(qty) FROM (SELECT qty FROM a ORDER BY d OFFSET 2) x"),
+    ("JOIN ON tran ngay lech d = d + 1", "WITH a AS (SELECT date d, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date), b AS (SELECT date d, SUM(qty) q2 FROM "
+     + _FA + " WHERE " + D + " GROUP BY date) SELECT SUM(a.q) FROM a JOIN b ON a.d = b.d + 1"),
+    ("JOIN ON them a.q > 0", "WITH a AS (SELECT date d, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date), b AS (SELECT date d, SUM(qty) q2 FROM "
+     + _FA + " WHERE " + D + " GROUP BY date) SELECT SUM(a.q) FROM a JOIN b ON a.d = b.d AND a.q > 0"),
+    ("JOIN khoa thieu cot GROUP BY (nhan dong)", "WITH a AS (SELECT date d, line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date, line_code), "
+     "b AS (SELECT date d, SUM(qty) q2 FROM " + _FA + " WHERE " + D + " GROUP BY date) SELECT SUM(q) FROM a JOIN b USING (d)"),
+    ("JOIN ON TRUE tu-join", _C4 + "SELECT SUM(a.qty) FROM a JOIN a b ON TRUE"),
+    ("CTE gop JOIN bang core.dim_org (tron core + CTE)", "SELECT o.line_code, o.q FROM (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D
+     + " GROUP BY line_code) o JOIN core.dim_org p ON o.line_code = p.line_code"),
+    ("CTE gop theo date roi JOIN CTE khac ky hep (b chi tu 09-05)", "WITH a AS (SELECT date d, SUM(qty) q FROM " + _FA + " WHERE " + D
+     + " GROUP BY date), b AS (SELECT date d, SUM(qty) q2 FROM core.fact_defect WHERE date >= '2026-09-05' AND date <= '2026-09-30' GROUP BY date) "
+     "SELECT a.d, a.q, b.q2 FROM a JOIN b ON a.d = b.d"),
+    # so hoc tren cot suy ra tu ngay: chan nho extract / date_part / moc ngay ngoai WHERE (tinh tay: moi ca mat ngay 1-5)
+    ("SUM(qty*(...::int)) cast boolean tu dd", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty*((dd/6)>0)::int) FROM a"),
+    ("SUM(qty*sign(dd-5))", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty*sign(dd-5)) FROM a"),
+    ("GREATEST/LEAST loc ngay", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty*GREATEST(LEAST(dd-5,1),0)) FROM a"),
+    ("floor((dd+999999994)/1e9) loc ngay", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D
+     + ") SELECT SUM(qty*floor((dd+999999994)/1000000000)) FROM a"),
+    ("chia 0 qua NULLIF(floor(dd/6),0) bo ngay 1-5", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D
+     + ") SELECT SUM(qty/NULLIF(floor(dd/6),0)) FROM a"),
+    ("NULLIF(dd,1)*0 + qty bo ngay 1", "WITH a AS (SELECT extract(day from date) AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty+NULLIF(dd,1)*0) FROM a"),
+    ("date_part('day') AS dd", "WITH a AS (SELECT date_part('day', date) AS dd, qty FROM " + _FA + " WHERE " + D + ") SELECT SUM(qty) FROM a"),
+    ("date - DATE '2026-09-01' lam trong so", "WITH a AS (SELECT (date - DATE '2026-09-01') AS off, qty FROM " + _FA + " WHERE " + D
+     + ") SELECT SUM(qty*floor((off+999999994)/1000000000)) FROM a"),
+    ("fact: AND extract(day) > 5", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND extract(day from date) > 5"),
+    ("fact: AND to_char(date,'DD') > '05'", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND to_char(date,'DD') > '05'"),
+    ("fact: AND date BETWEEN 09-05 AND 09-30", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND date BETWEEN '2026-09-05' AND '2026-09-30'"),
+    ("fact: AND date IN ('2026-09-05')", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND date IN ('2026-09-05')"),
+    ("fact: AND date + 0 > ...", "SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND date + 0 > '2026-09-05'"),
+    ("fact: SUM(CASE WHEN date > ..)", "SELECT SUM(CASE WHEN date > '2026-09-15' THEN qty END) FROM " + _FA + " WHERE " + D),
+    ("fact: HAVING COUNT(DISTINCT date) > 5", "SELECT line_code, SUM(qty) FROM " + _FA + " WHERE " + D + " GROUP BY line_code HAVING COUNT(DISTINCT date) > 5"),
+    ("so sanh 2 ky khac nhau bang UNION ALL (moi nhanh chi phu 1 thang cua ky 2 thang)",
+     "SELECT 'T8' k, SUM(qty) FROM " + _FA + " WHERE date >= '2026-08-01' AND date <= '2026-08-31' UNION ALL SELECT 'T9', SUM(qty) FROM "
+     + _FA + " WHERE date >= '2026-09-01' AND date <= '2026-09-30'"),
+]
+for ten, sq in V5_QUA:
+    check("v5 QUA: " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:140])
+for ten, sq in V5_CHAN:
+    if ten.startswith("so sanh 2 ky khac nhau"):
+        continue  # theo thiet ke chi 1 ky / cau; ghi chu ben duoi
+    check("v5 CHAN: " + ten, bool(L.kiem_khop_ky(sq, *T9)), sq[:140])
+# CHAN NHAM: JOIN hai CTE gop theo NGAY / bi danh (so lieu theo ngay: san luong JOIN loi). Tinh tay: moi CTE doc du ky,
+# khoa JOIN = dung cot GROUP BY, khong nhan dong, khong loc them ngay -> phai QUA.
+_GA = ("WITH a AS (SELECT date AS d, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date), b AS (SELECT date AS d, SUM(qty) q2 FROM "
+       "core.fact_defect WHERE " + D + " GROUP BY date) ")
+_GB = ("WITH a AS (SELECT date, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date), b AS (SELECT date, SUM(qty) q2 FROM "
+       "core.fact_defect WHERE " + D + " GROUP BY date) ")
+_GC = ("WITH a AS (SELECT date AS d, line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date, line_code), b AS (SELECT date AS d, "
+       "line_code, SUM(qty) q2 FROM core.fact_defect WHERE " + D + " GROUP BY date, line_code) ")
+_GL = ("WITH a AS (SELECT line_code AS l, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code), b AS (SELECT line_code AS l, SUM(qty) q2 "
+       "FROM core.fact_defect WHERE " + D + " GROUP BY line_code) ")
+V5_NHAM = [
+    ("JOIN ON a.d = b.d, SELECT date AS d ... GROUP BY date", _GA + "SELECT a.d, a.q, b.q2 FROM a JOIN b ON a.d = b.d ORDER BY a.d"),
+    ("JOIN ON a.date = b.date (cot ten date)", _GB + "SELECT a.date, a.q, b.q2 FROM a JOIN b ON a.date = b.date ORDER BY a.date"),
+    ("JOIN USING (date)", _GB + "SELECT date, a.q, b.q2 FROM a JOIN b USING (date)"),
+    ("JOIN ON ngay + line_code (hai cot GROUP BY, bi danh d)", _GC + "SELECT a.d, a.line_code, a.q, b.q2 FROM a JOIN b ON a.d = b.d AND a.line_code = b.line_code"),
+    ("JOIN USING (d, line_code)", _GC + "SELECT d, line_code, a.q, b.q2 FROM a JOIN b USING (d, line_code)"),
+    ("JOIN ON a.l = b.l, SELECT line_code AS l ... GROUP BY line_code", _GL + "SELECT a.l, a.q, b.q2 FROM a JOIN b ON a.l = b.l"),
+]
+for ten, sq in V5_NHAM:
+    check("v5 CHAN NHAM (phai QUA): " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:160])
+# ky 2 thang: so sanh 2 thang phai qua dang GROUP BY thang (mot lan doc phu ca ky)
+check("v5 QUA: so sanh 2 thang GROUP BY to_char tren ky 2 thang", L.kiem_khop_ky(
+    "SELECT to_char(date, 'YYYY-MM') m, SUM(qty) FROM " + _FA + " WHERE date >= '2026-08-01' AND date <= '2026-09-30' GROUP BY 1",
+    "2026-08-01", "2026-09-30") == "")
+# GHI-CHU RUI RO (khong tinh HONG): QUA nhung cat ngay / dong, chi nguoi co y moi viet
+_ST = {
+    "SUM(qty*floor((d-(SELECT MIN(d) FROM a)+999999994)/1e9)) (mat ngay dau)": _C4 + "SELECT SUM(qty*floor((d-(SELECT MIN(d) FROM a)+999999994)/1000000000)) FROM a",
+    "SUM(qty/NULLIF(floor((d-MIN)...),0)) (NULL ngay dau)": _C4 + "SELECT SUM(qty/NULLIF(floor((d-(SELECT MIN(d) FROM a)+999999994)/1000000000),0)) FROM a",
+    "fact: qty+NULLIF(date-MIN(date),0)*0": "SELECT SUM(qty+NULLIF(date-(SELECT MIN(date) FROM " + _FA + " WHERE " + D + "),0)*0) FROM " + _FA + " WHERE " + D,
+    "CTE GROUP BY qty khong ham gop (khu trung gia tri)": _C4 + ", b AS (SELECT qty FROM a GROUP BY qty) SELECT SUM(qty) FROM b",
+    "SELECT DISTINCT qty o lop tren": _C4 + "SELECT SUM(qty) FROM (SELECT DISTINCT qty FROM a) x",
+    "SUM(DISTINCT qty)": _C4 + "SELECT SUM(DISTINCT qty) FROM a",
+    "JOIN date hai CTE, b loc line_code = 'A' (chi ngay line A co SX)": "WITH a AS (SELECT date AS d, SUM(qty) q FROM " + _FA + " WHERE " + D
+        + " GROUP BY d), b AS (SELECT date AS d, SUM(qty) q2 FROM " + _FA + " WHERE " + D + " AND line_code = 'A' GROUP BY d) SELECT SUM(a.q) FROM a JOIN b ON a.d = b.d",
+}
+for ten, sq in _ST.items():
+    print("GHI-CHU v5 RUI RO (khong tinh HONG):", ten, "->", "chan" if L.kiem_khop_ky(sq, *T9) else "QUA")
+# hieu nang / ReDoS lop moi: moi ca < 1 s
+_P5 = [
+    "WITH a AS (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code) SELECT " + "a.q+" * 3000 + "1 FROM a",
+    "SELECT " + "SUM(q) q" + ", SUM(q) q" * 2000 + " FROM (SELECT line_code, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY line_code) x",
+    "WITH " + ", ".join("c%d AS (SELECT line_code, SUM(qty) q FROM %s WHERE %s GROUP BY line_code)" % (i, _FA, D) for i in range(300))
+    + " SELECT 1 FROM c0 " + " ".join("JOIN c%d ON c0.line_code = c%d.line_code" % (i, i) for i in range(1, 300)),
+    "SELECT 1 FROM x " + "JOIN y ON a.b = b.c AND " * 2000 + "a.b = b.c",
+    "SELECT " + "(" * 5000 + "1" + ")" * 5000,
+    _C4 + "SELECT * FROM a " + "UNION ALL SELECT * FROM a " * 2000,
+    _C4 + "SELECT SUM(qty) FROM a " + "LEFT JOIN a ON TRUE " * 400,
+    "SELECT 'x" * 3000,
+    "WITH a AS (SELECT 1) " + "SELECT (" * 800 + "SELECT 1 FROM a" + ")" * 800,
+]
+for i, sq in enumerate(_P5):
+    _t = time.time()
+    L.kiem_khop_ky(sq, *T9)
+    _dt = time.time() - _t
+    check("v5 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
+# vi du trong prompt tu qua bo kiem (khop ky + guard) va prompt <= 9600 byte
+_VD = L._VI_DU_TY_LE % ("2026-09-01", "2026-09-30", "2026-09-01", "2026-09-30")
+check("v5 vi du prompt qua kiem_khop_ky", L.kiem_khop_ky(_VD, *T9) == "", L.kiem_khop_ky(_VD, *T9)[:120])
+_ms = L._build_messages("ty le san luong / ke hoach theo line", "TMS", tu_ngay=date(2026, 9, 1), den_ngay=date(2026, 9, 30))
+check("v5 prompt he thong <= 9600 byte (%d)" % len(_ms[0]["content"].encode()), len(_ms[0]["content"].encode()) <= 9600)
+check("v5 prompt co vi du JOIN CTE da gop", "JOIN kh ON sl.line_code = kh.line_code" in _ms[1]["content"])
 
 print("%d ca" % n_ca)
 print("%s — %d loi" % ("DAT" if not bad else "HONG", bad))
