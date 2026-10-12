@@ -218,6 +218,10 @@ def _b64_5_doi_co_chu_dich(s, d, a, b):
     # doc duoc (None) hoac chi lay "of 2026" (ca nam, nuot thang). Chi tha dung dang YYYY-MM.
     if k == "month_year" and re.fullmatch(r"\d{4}-\d{1,2}", t) and (a is None or a["key"] == "year"):
         return True
+    # B64-5 v6 (dieu phoi 12/10/2026, luat 3): "cua 2026" = ca nam 2026, thong nhat voi "of 2026".
+    # Cu khong doc duoc (None). Chi tha dung dang "cua <nam 4 chu so>"; "cua 3" van hoi_lai.
+    if k == "year" and a is None and re.fullmatch(r"c[uủ]a\s+\d{4}", t, re.I):
+        return True
     # B64-5b (chu SP 12/10/2026): H29 a "sau ngay X" = X+1 -> hom nay; H30 b "tuan gan nhat" = tuan truoc.
     # Tha chi khi cum bat dau bang sau/after va ket thuc dung hom nay; ngay tinh tay o test_b64_5_tester.
     if k == "after_day":
