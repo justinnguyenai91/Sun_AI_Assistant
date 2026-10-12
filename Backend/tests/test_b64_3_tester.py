@@ -67,7 +67,9 @@ QUA = [
      "GROUP BY month", ("2026-07-01", "2026-09-30")),
     ("bang thang vat nam < 01/02", M + "month_start >= DATE '2025-12-01' AND month_start < DATE '2026-02-01' GROUP BY month",
      ("2025-12-01", "2026-01-31")),
-    ("CTE hai nua sat nhau (<16 / >=16)", cte2("2026-09-16", "2026-09-16"), T9),
+    ("UNION hai fact khac nhau, ca hai dung ky", F + D + " UNION SELECT SUM(qty) AS t FROM core.fact_defect WHERE " + D, T9),
+    ("UNION cung fact hai nhanh, ca hai dung ky", F + D + " UNION ALL " + F + D, T9),
+    ("CTE dung ky dung 2 lan", "WITH a AS (SELECT SUM(qty) AS q FROM core.facts_daily_output WHERE " + D + ") SELECT x.q, y.q FROM a x, a y", T9),
     ("CTE bao CTE: mot fact + SELECT ngoai", "WITH a AS (SELECT line_code, SUM(qty) AS q FROM core.facts_daily_output WHERE "
      + D + " GROUP BY line_code) SELECT * FROM a", T9),
     ("chu thich khong che dieu kien", F + "date >= '2026-09-01' -- dau\n AND date <= '2026-09-30' /* cuoi */", T9),
@@ -116,6 +118,19 @@ CHAN = [
     ("CTE hai nua co ho 15/09 (a<15, b>=16)", cte2("2026-09-15", "2026-09-16"), T9),
     ("UNION nhanh hai thieu ngay dau (09-02)", F + D + " UNION " + F + "date >= '2026-09-02' AND date <= '2026-09-30'", T9),
     ("UNION nhanh hai thieu ngay cuoi (09-29)", F + D + " UNION ALL " + F + "date >= '2026-09-01' AND date <= '2026-09-29'", T9),
+    # --- vong 2: luat moi, moi lan doc tu phu tron ky
+    ("CTE hai nua sat nhau (<16 / >=16): theo luat moi chan", cte2("2026-09-16", "2026-09-16"), T9),
+    ("UNION nhanh hai them AND date <> ngay giua", F + D + " UNION " + F + D + " AND date <> '2026-09-10'", T9),
+    ("UNION nhanh hai them OR cot khac", F + D + " UNION " + F + D + " OR line_code = 'A'", T9),
+    ("WHERE ngoai thu hep CTE dung ky", "WITH a AS (SELECT date, qty FROM core.facts_daily_output WHERE " + D + ") "
+     "SELECT SUM(qty) AS t FROM a WHERE date >= '2026-09-05'", T9),
+    ("truy van con FROM thu hep", "SELECT SUM(qty) AS t FROM (SELECT date, qty FROM core.facts_daily_output WHERE " + D + ") x "
+     "WHERE x.date <= '2026-09-20'", T9),
+    ("UNION nhanh hai rong hon ky", F + D + " UNION " + F + "date >= '2026-08-31' AND date <= '2026-09-30'", T9),
+    ("UNION nhanh hai dung ky + nhanh ba lech", F + D + " UNION " + F + D + " UNION " + F + "date >= '2026-09-01' AND date <= '2026-09-29'", T9),
+    ("bang thang UNION nhanh thieu thang 9", M + "month >= '2026-07' AND month <= '2026-09' UNION " + M + "month >= '2026-07' AND month <= '2026-08'", ("2026-07-01", "2026-09-30")),
+    ("bang thang thua thang 10", M + "month >= '2026-07' AND month <= '2026-10' GROUP BY month", ("2026-07-01", "2026-09-30")),
+    ("bang thang AND month <> 2026-08", M + "month >= '2026-07' AND month <= '2026-09' AND month <> '2026-08'", ("2026-07-01", "2026-09-30")),
 ]
 for ten, sql, ky in QUA:
     ly = L.kiem_khop_ky(sql, ky[0], ky[1])
