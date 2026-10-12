@@ -25,7 +25,8 @@
 #                 level = 'part' thi khong can
 #   cam_dem_dong — bang da gop: COUNT( duoi moi dang (ke ca COUNT(DISTINCT ..)) dem dong gop, khong phai so lenh /
 #                  so luot (ca-bien muc 1 "Dem trung": so lenh lay tong po_count) -> tu choi
-# Moi bang fact_* / facts_*: cam JOIN / FROM a, b (dim_org mot dong moi tram -> nhan dong khi cong).
+# Moi bang fact_* / facts_*: cam JOIN / FROM a, b (dim_org mot dong moi tram -> nhan dong khi cong). B64-3 v5: tru JOIN
+# giua cac CTE da GROUP BY theo dung khoa nhom (moi ben mot dong moi khoa) — tra_kho_llm._danh_sach_trang.
 
 phien_ban: 1
 
@@ -38,7 +39,7 @@ luat_chung:
   - "Bảng facts_daily_* đã gộp sẵn: đếm bằng SUM(rows) / SUM(po_count); KHÔNG COUNT (mọi dạng), AVG; SUM(cột) trơn, không SUM(1)/SUM(CASE..)."
   - "Không SUM/AVG(DISTINCT ..)."
   - "Cột bắt buộc của bảng (level, input_type, scope, is_valid, unit, month): viết đúng dạng cot = 'giá trị' (is_valid viết trơn) nối bằng AND ở WHERE ngoài cùng, hoặc GROUP BY cột đó và chọn cột đó trong SELECT. Ở bảng có cột bắt buộc: không OR, NOT, <>, != trong WHERE; không truy vấn con, WITH, UNION, OVER."
-  - "Không JOIN (hay FROM a, b) bảng fact_* / facts_* với bảng nào khác: mỗi câu đọc đúng một bảng fact."
+  - "Không JOIN / FROM a, b bảng fact(s)_* với bảng khác; ghép 2 bảng fact: gộp mỗi bảng 1 CTE, JOIN CTE."
   - "Bí danh cột không trùng tên cột của bảng (viết SUM(qty) AS tong_qty, không AS qty)."
   - "Câu hỏi về số liệu sự kiện mà không nêu mốc thời gian, hoặc không rõ hỏi gì: KHÔNG đoán, trả sql rỗng và hoi_lai."
 

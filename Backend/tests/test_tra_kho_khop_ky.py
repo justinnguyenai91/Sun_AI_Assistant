@@ -318,6 +318,137 @@ for ten, sql in (("50k khoang trang", F + "date >= '2026-09-01' AND date <= '202
     else:
         check("(a) %s -> qua" % ten, ly == "", ly)
 
+# ---------------------------------------------------------------- B64-3 v5: danh sach trang theo lop
+# Mong doi tinh tay: CHAN = cau co the cat ngay / dong ma khong qua WHERE cua lan doc bang, hoac dung thu ngoai danh
+# sach trang cua lop; QUA = loc chi o lan doc bang, lop tren chi gop / JOIN CTE da gop theo khoa nhom.
+_D9 = "date >= '2026-09-01' AND date <= '2026-09-30'"
+_P9 = "plan_date >= '2026-09-01' AND plan_date <= '2026-09-30'"
+_FO = "core.facts_daily_output"
+_A = "WITH a AS (SELECT line_code, SUM(qty) AS q FROM " + _FO + " WHERE " + _D9 + " GROUP BY line_code) "
+_AB = ("WITH a AS (SELECT line_code, SUM(qty) AS q FROM " + _FO + " WHERE " + _D9 + " GROUP BY line_code), "
+       "b AS (SELECT line_code, SUM(qty) AS q2 FROM core.fact_defect WHERE " + _D9 + " GROUP BY line_code) ")
+_R = "WITH a AS (SELECT date AS d, line_code, qty FROM " + _FO + " WHERE " + _D9 + ") "  # CTE chua gop
+_VD = L._VI_DU_TY_LE % ("2026-09-01", "2026-09-30", "2026-09-01", "2026-09-30")
+V5_QUA = [
+    ("vi du prompt: ty le san luong / ke hoach theo line (JOIN 2 CTE da gop)", _VD),
+    ("ty le loi / san luong JOIN ON line_code", _AB + "SELECT a.line_code, b.q2 / NULLIF(a.q, 0) AS tl FROM a JOIN b "
+     "ON a.line_code = b.line_code"),
+    ("ty le loi / san luong JOIN USING (line_code)", _AB + "SELECT line_code, ROUND(q2 * 100.0 / q, 2) AS tl FROM a "
+     "JOIN b USING (line_code)"),
+    ("LEFT JOIN 2 CTE GROUP BY 1 (vi tri)", "WITH a AS (SELECT line_code, SUM(qty) AS q FROM " + _FO + " WHERE " + _D9
+     + " GROUP BY 1), b AS (SELECT line_code AS lc, SUM(qty) AS q2 FROM core.fact_defect WHERE " + _D9 + " GROUP BY 1) "
+     "SELECT a.line_code, COALESCE(b.q2, 0) AS q2 FROM a LEFT JOIN b ON a.line_code = b.lc"),
+    ("JOIN 2 truy van con da gop", "SELECT x.line_code, x.q, y.q2 FROM (SELECT line_code, SUM(qty) AS q FROM " + _FO
+     + " WHERE " + _D9 + " GROUP BY line_code) x JOIN (SELECT line_code, SUM(qty) AS q2 FROM core.fact_defect WHERE "
+     + _D9 + " GROUP BY line_code) y ON x.line_code = y.line_code"),
+    ("lop tren gop + ORDER BY, ngoai cung window + LIMIT", _R + "SELECT line_code, SUM(qty) AS t, RANK() OVER (ORDER BY "
+     "SUM(qty) DESC) AS r FROM a GROUP BY line_code ORDER BY r LIMIT 5"),
+    ("DISTINCT ON o ngoai cung doc CTE", _R + "SELECT DISTINCT ON (line_code) line_code, d, qty FROM a ORDER BY "
+     "line_code, d DESC"),
+    ("CTE UNION ALL hai lan doc fact roi gop", "WITH a AS (SELECT line_code, qty FROM " + _FO + " WHERE " + _D9
+     + " UNION ALL SELECT line_code, qty FROM core.fact_defect WHERE " + _D9 + ") SELECT SUM(qty) AS t FROM a"),
+    ("FILTER + CASE o lan doc bang trong CTE", "WITH a AS (SELECT line_code, SUM(qty) FILTER (WHERE qty > 0) AS q, "
+     "SUM(CASE WHEN line_code = 'A' THEN qty ELSE 0 END) AS qa FROM " + _FO + " WHERE " + _D9 + " GROUP BY line_code) "
+     "SELECT SUM(q) AS t, SUM(qa) AS ta FROM a"),
+    ("khong FROM: chia hai truy van con vo huong", "SELECT (SELECT SUM(qty) FROM " + _FO + " WHERE " + _D9
+     + ") / NULLIF((SELECT SUM(qty) FROM core.fact_defect WHERE " + _D9 + "), 0) AS tl"),
+    ("tu khoa CASE / WHERE / JOIN trong chuoi o lop tren", _A + "SELECT 'CASE WHEN x > 1 WHERE a, b JOIN' AS ghi_chu, "
+     "SUM(q) AS s FROM a"),
+    ("CTE doc CTE, ca hai chi gop",_R + ", b AS (SELECT line_code, SUM(qty) AS q FROM a GROUP BY line_code) "
+     "SELECT AVG(q) AS tb FROM b"),
+]
+V5_CHAN = [
+    # 4 ca LOT tester vong 4
+    ("FILTER (WHERE q > 5) o lop tren", _R + "SELECT SUM(qty) FILTER (WHERE qty > 5) FROM a"),
+    ("SUM(CASE ..) o lop tren", _R + "SELECT SUM(CASE WHEN qty > 5 THEN qty END) FROM a"),
+    ("DISTINCT ON trong CTE (lan doc fact)", "WITH a AS (SELECT DISTINCT ON (line_code) line_code, qty FROM " + _FO
+     + " WHERE " + _D9 + " ORDER BY line_code, date DESC) SELECT SUM(qty) FROM a"),
+    ("NATURAL JOIN hai CTE da gop", _AB + "SELECT SUM(q) FROM a NATURAL JOIN b"),
+    # loc tro hinh bang so sanh / ham ngoai danh sach
+    ("so sanh trong bieu thuc lop tren (qty > 5)::int", _R + "SELECT SUM(qty * (qty > 5)::int) FROM a"),
+    ("ham ngoai danh sach o lop tren (sign)", _R + "SELECT SUM(qty * sign(qty - 5)) FROM a"),
+    ("window trong CTE", "WITH a AS (SELECT qty, ROW_NUMBER() OVER (ORDER BY date) AS rn FROM " + _FO + " WHERE " + _D9
+     + ") SELECT SUM(qty) FROM a"),
+    ("WHERE lop tren cot khong ky", _R + "SELECT SUM(qty) FROM a WHERE qty > 0"),
+    ("HAVING lop tren", _A + "SELECT line_code, SUM(q) FROM a GROUP BY line_code HAVING SUM(q) > 0"),
+    ("JOIN dau phay 2 CTE", _AB + "SELECT a.q, b.q2 FROM a, b"),
+    ("CROSS JOIN 2 CTE", _AB + "SELECT a.q, b.q2 FROM a CROSS JOIN b"),
+    ("JOIN phia chua gop", _R + ", b AS (SELECT line_code, SUM(qty) AS q2 FROM core.fact_defect WHERE " + _D9
+     + " GROUP BY line_code) SELECT SUM(a.qty) FROM a JOIN b ON a.line_code = b.line_code"),
+    ("JOIN khoa thieu cot nhom (nhan dong)", "WITH a AS (SELECT line_code, model_code, SUM(qty) AS q FROM " + _FO
+     + " WHERE " + _D9 + " GROUP BY line_code, model_code), b AS (SELECT line_code, SUM(qty) AS q2 FROM core.fact_defect "
+     "WHERE " + _D9 + " GROUP BY line_code) SELECT SUM(b.q2) FROM a JOIN b ON a.line_code = b.line_code"),
+    ("ON them dieu kien loc", _AB + "SELECT SUM(a.q) FROM a JOIN b ON a.line_code = b.line_code AND b.q2 > 0"),
+    ("ON cot khong bi danh", _AB + "SELECT SUM(a.q) FROM a JOIN b ON line_code = line_code"),
+    ("JOIN khong ON", _AB + "SELECT SUM(a.q) FROM a JOIN b"),
+    ("fact JOIN CTE (tron nguon)", _A + "SELECT SUM(f.qty) FROM " + _FO + " f JOIN a ON a.line_code = f.line_code "
+     "WHERE f." + _D9.replace(" AND ", " AND f.")),
+    ("VALUES lam nguon", _A + "SELECT SUM(q) FROM a JOIN (VALUES ('A')) v(lc) ON a.line_code = v.lc"),
+    ("LATERAL", _A + "SELECT SUM(x.q) FROM a, LATERAL (SELECT q FROM a) x"),
+    ("UNION giua hai lop doc CTE", _A + "SELECT SUM(q) FROM a UNION ALL SELECT MAX(q) FROM a"),
+    ("EXCEPT hai lan doc fact", "SELECT date FROM " + _FO + " WHERE " + _D9 + " EXCEPT SELECT date FROM " + _FO
+     + " WHERE " + _D9 + " AND qty = 0"),
+    ("INTERSECT hai lan doc fact", "SELECT date FROM " + _FO + " WHERE " + _D9 + " INTERSECT SELECT date FROM " + _FO
+     + " WHERE " + _D9 + " AND qty > 0"),
+    ("WITH RECURSIVE", "WITH RECURSIVE a AS (SELECT SUM(qty) AS q FROM " + _FO + " WHERE " + _D9 + ") SELECT q FROM a"),
+    ("LIMIT trong truy van con lop tren", "SELECT SUM(q) FROM (SELECT q FROM (SELECT line_code, SUM(qty) AS q FROM "
+     + _FO + " WHERE " + _D9 + " GROUP BY line_code) x ORDER BY q DESC LIMIT 3) y"),
+    ("DISTINCT ON lop tren khong ngoai cung", _R + ", b AS (SELECT DISTINCT ON (line_code) line_code, qty FROM a "
+     "ORDER BY line_code, d DESC) SELECT SUM(qty) FROM b"),
+    ("OVER lop tren khong ngoai cung", _R + ", b AS (SELECT qty, ROW_NUMBER() OVER (ORDER BY d) AS rn FROM a) "
+     "SELECT SUM(qty) FROM b"),
+    ("IN truy van con o lop tren", _R + "SELECT SUM(qty) FROM a WHERE line_code IN (SELECT line_code FROM a)"),
+    ("viet thuong + chu thich: case", _R + "select sum(/* x */ case -- y\n when qty > 5 then qty end) from a"),
+]
+for ten, sq in V5_QUA:
+    ly = L.kiem_khop_ky(sq, *T9)
+    check("(a) v5 QUA %s" % ten, ly == "", ly)
+for ten, sq in V5_CHAN:
+    try:
+        ly = L.kiem_khop_ky(sq, *T9)
+    except Exception as e:  # noqa: BLE001
+        ly = "NEM %r" % e
+        check("(a) v5 CHAN %s -> khong nem" % ten, False, ly)
+    check("(a) v5 CHAN %s" % ten, isinstance(ly, str) and ly != "", "LOT: " + sq[:120])
+# Vi du prompt va JOIN CTE da gop qua ca cong luat bang (kiem_cau_llm) + kiem_ky; JOIN chua gop / sai khoa van bi cam
+kq, ly = L.kiem_cau_llm(_VD)
+check("(a) v5 vi du prompt qua kiem_cau_llm", kq is not None, ly)
+check("(a) v5 vi du prompt qua kiem_ky", kq is not None and L.kiem_ky(_VD, "2026-09", list(kq.bang)) == "")
+for ten, sq in V5_CHAN:
+    if "JOIN" in ten and ("phay" in ten or "chua gop" in ten or "nhan dong" in ten or "CROSS" in ten):
+        check("(a) v5 kiem_cau_llm van cam JOIN fact: %s" % ten, L.kiem_cau_llm(sq)[0] is None)
+check("(a) v5 kiem_cau_llm cam JOIN fact + dim", L.kiem_cau_llm(
+    "SELECT SUM(a.qty) AS t FROM " + _FO + " a JOIN core.dim_org d ON a.line_code = d.line_code WHERE a." + _D9)[0] is None)
+m = L._build_messages("q", "FAC01", None, "2026-10-12", "2026-09", "2026-09-01", "2026-09-30")[1]["content"]
+check("(a) v5 prompt co vi du ty le theo line dung ky", _VD in m and "LIMIT, OFFSET, OVER, DISTINCT ON" in m, m[-400:])
+m = L._build_messages("100% san luong %s?", "FAC01", None, "2026-10-12", "2026-09", "2026-09-01", "2026-09-30")
+check("(a) v5 prompt cau hoi co dau %% khong vo", "100% san luong %s?" in m[1]["content"])
+# Hieu nang danh sach trang: cau 4-10k ky tu (goi thang _danh_sach_trang vi kiem_khop_ky cat o 4000)
+for ten, sq in (
+        ("40 CTE JOIN chuoi", "WITH " + ", ".join("c%d AS (SELECT line_code, SUM(qty) AS q%d FROM %s WHERE %s GROUP BY "
+                                                    "line_code)" % (i, i, _FO, _D9) for i in range(40))
+         + " SELECT c0.line_code FROM c0 " + " ".join("JOIN c%d ON c0.line_code = c%d.line_code" % (i, i)
+                                                      for i in range(1, 40))),
+        ("ON 400 ve AND", _AB + "SELECT SUM(a.q) FROM a JOIN b ON " + " AND ".join(["a.line_code = b.line_code"] * 400)),
+        ("GROUP BY 300 bieu thuc + JOIN", "WITH a AS (SELECT " + ", ".join("qty + %d AS x%d" % (i, i) for i in range(300))
+         + " FROM " + _FO + " WHERE " + _D9 + " GROUP BY " + ", ".join("qty + %d" % i for i in range(300))
+         + ") SELECT 1 FROM a x JOIN a y ON x.x0 = y.x0"),
+        ("1500 ham long", _R + "SELECT " + "round(" * 1500 + "qty" + ")" * 1500 + " FROM a"),
+        ("UNION 150 nhanh", " UNION ALL ".join(["SELECT SUM(qty) FROM " + _FO + " WHERE " + _D9] * 150)),
+        ("400 truy van con long", "SELECT SUM(x) FROM " + "(SELECT x FROM " * 400 + "(SELECT qty x FROM " + _FO
+         + " WHERE " + _D9 + ") z" + ") z" * 400)):
+    toks = L.guard._tach(sq)
+    sau, _, _ = L._ngoac(toks)
+    t0 = time.perf_counter()
+    try:
+        L._danh_sach_trang(toks, sau)
+        loi = ""
+    except Exception as e:  # noqa: BLE001
+        loi = repr(e)
+    dt = time.perf_counter() - t0
+    check("(a) v5 hieu nang %s (%d ky tu) < 1 s (%.3f s)" % (ten, len(sq), dt), dt < 1.0, dt)
+    check("(a) v5 hieu nang %s khong nem" % ten, not loi, loi)
+
 
 # ============================================================================ (b) sinh_va_chay
 class LLM:
