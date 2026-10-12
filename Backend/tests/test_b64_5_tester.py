@@ -148,5 +148,58 @@ _x = date(_hn.year, 9, 5) if date(_hn.year, 9, 5) <= _hn else date(_hn.year - 1,
 _want = None if _x == _hn else {"from": date.fromordinal(_x.toordinal() + 1).isoformat(), "to": _hn.isoformat()}
 check("resolver sau ngay 5/9 = X+1..hom nay", tr("lỗi sau ngày 5/9") == _want, tr("lỗi sau ngày 5/9"))
 
+# ---------------------------------------------------------------- VONG 2 (B64-5 + B64-5b), tinh tay tu lich
+# 11/10/2026 CN, 12/10/2026 T2, 01/01/2027 T6 (tuan chua 01/01 la 28/12-03/01 chua xong -> tuan xong gan nhat 21/12-27/12),
+# 01/01/2026 T5 (tuan xong gan nhat 22/12/2025-28/12/2025), 29/02/2028 T3 (tuan xong gan nhat 21/02-27/02).
+for q, d, want in (
+    ("tuần gần nhất", date(2026, 10, 12), ("2026-10-05", "2026-10-11")),
+    ("tuần gần nhất", date(2026, 10, 11), ("2026-09-28", "2026-10-04")),
+    ("tuần gần nhất", date(2027, 1, 1), ("2026-12-21", "2026-12-27")),
+    ("tuần gần nhất", date(2026, 1, 1), ("2025-12-22", "2025-12-28")),
+    ("tuần gần nhất", date(2028, 2, 29), ("2028-02-21", "2028-02-27")),
+    # sau ngay X: X = hom qua -> chi hom nay; X = hom nay / ngay mai -> hoi lai
+    ("lỗi sau ngày 11/10", date(2026, 10, 12), ("2026-10-12", "2026-10-12")),
+    ("lỗi sau ngày 31/12/2025", date(2026, 1, 1), ("2026-01-01", "2026-01-01")),
+    ("lỗi sau ngày 31/12", date(2027, 1, 1), ("2027-01-01", "2027-01-01")),
+    ("lỗi sau ngày 29/02", date(2028, 3, 5), ("2028-03-01", "2028-03-05")),
+    ("lỗi sau ngày 29/02/2028", date(2028, 3, 5), ("2028-03-01", "2028-03-05")),
+):
+    check("v2 %r @%s" % (q, d), ft(q, d) == want, ft(q, d))
+for q, d in (("lỗi sau ngày 12/10", date(2026, 10, 12)), ("lỗi sau ngày 13/10/2026", date(2026, 10, 12)),
+             ("lỗi sau ngày 31/12/2025", date(2025, 12, 31)), ("lỗi sau ngày 1/1", date(2027, 1, 1)),
+             ("lỗi sau ngày 29/02/2027", date(2026, 10, 12)), ("lỗi sau ngày 29/02", date(2026, 3, 5))):
+    check("v2 hoi lai %r @%s" % (q, d), ft(q, d) is None and "hoi_lai" in loai(q, d), (ft(q, d), loai(q, d)))
+# cum co hoi_lai di kem mot moc: khong duoc tra ky cua moc con lai (nuot hoi_lai) — thu ca hai thu tu
+for q in ("lỗi sau ngày 5/9 trước ngày 20/9", "lỗi trước ngày 20/9 và sau ngày 5/9", "sau ngày 5/9 và trước ngày 20/9"):
+    check("v2 moc + hoi_lai khong nuot hoi_lai %r" % q, ft(q, D) is None, ft(q, D))
+# can tren cua khoang bi bo: "sau ngay 5/9 den 20/9" khong duoc thanh 06/09..hom nay
+for q in ("lỗi sau ngày 5/9 đến 20/9", "lỗi từ sau ngày 5/9 đến 20/9", "after 5/9 until 20/9"):
+    r = ft(q, D)
+    check("v2 can tren 20/9 khong bi bo %r" % q, r is None or r[1] <= "2026-09-20", r)
+# resolver: ke thua ky cu van hoat dong cho cau tiep noi KHONG co hoi_lai
+_sc = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+
+
+def tr2(q, ctx=None, orig=None):
+    rq = {"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}}
+    if ctx:
+        rq["_saved_context"] = ctx
+    if orig:
+        rq["original_input"] = orig
+    return (SemanticResolver().resolve(rq).get("params") or {}).get("time_range")
+
+
+check("v2 'thế còn TMS' ke thua ky cu", tr2("thế còn TMS", _sc) == {"from": "2026-09-01", "to": "2026-09-30"}, tr2("thế còn TMS", _sc))
+_tt = tr2("còn tuần trước thì sao", _sc)
+check("v2 'con tuan truoc' khong bi ky cu de", _tt and _tt.get("from") != "2026-09-01", _tt)
+for q in ("lỗi tuần 3", "lỗi trước ngày 5/9", "lỗi tuần 53 năm 2027"):
+    check("v2 hoi_lai + ky cu -> None %r" % q, tr2(q, _sc) is None, tr2(q, _sc))
+# DUONG APP: cau GOC hoi_lai, bo viet lai (is_followup) sinh moc -> raw_query la ban viet lai, original_input la cau goc.
+# Mong doi: cau goc hoi_lai thi khong duoc ra ky bia / ky cu.
+for orig, rw in (("lỗi tuần 53 năm 2027", "lỗi 53 năm gần nhất"), ("lỗi tuần 3", "lỗi 3 tháng gần nhất"),
+                 ("lỗi trước ngày 5/9", "lỗi 6 tháng gần nhất"), ("lỗi tuần 3", "lỗi tháng 9 năm 2026")):
+    r = tr2(rw, _sc, orig)
+    check("v2 app: goc hoi_lai %r, viet lai %r khong duoc ra ky" % (orig, rw), r is None, r)
+
 print("%s — %d loi (%d ca)" % ("HONG" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)
