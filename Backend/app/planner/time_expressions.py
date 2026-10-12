@@ -442,10 +442,6 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     if not t:
         return None
     today = today or today_vn()
-    # B64-5 v3: cau co BAT KY cum hoi_lai nao thi ca ky la chua ro. Tra moc con lai ("sau ngay 5/9
-    # truoc ngay 20/9" -> 06/09..hom nay) la nuot mat phan nguoi dung da gioi han -> sai so lang le.
-    if any(x["loai"] == "hoi_lai" for x in hieu_thoi_gian(t, today)):
-        return None
     cfg = _load()
     guard = cfg.get("guard") or {}
     for e in cfg["entries"]:
@@ -459,6 +455,11 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
             if r is _HOI_LAI:
                 return None
             if r:
+                # B64-5 v3: cau co BAT KY cum hoi_lai nao thi ca ky la chua ro. Tra moc con lai ("sau ngay
+                # 5/9 truoc ngay 20/9" -> 06/09..hom nay) la nuot phan nguoi dung da gioi han -> sai so lang
+                # le. Chi xet khi da co moc: cau khong moc (da so) khoi ton them mot luot hieu_thoi_gian.
+                if any(x["loai"] == "hoi_lai" for x in hieu_thoi_gian(t, today)):
+                    return None
                 return {"from": r[0].isoformat(), "to": r[1].isoformat(),
                         "key": e["key"], "lang": lang, "text": m.group(0).strip()}
     return None
