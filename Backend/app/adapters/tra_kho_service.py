@@ -11,7 +11,8 @@ KHONG goi LLM viet SQL, KHONG doc kho:
      "Backend doc kho", docs/kho-du-lieu-MES.md). Khong token / bi tu choi / loi -> tu choi.
   (B10s2b2a) thieu / hong ky -> hoi lai (kiem ngay sau nha may); 5. moi thang trong ky phai DONG (dw_reader.month_closed)
      -> chua dong / lich kho khong doc duoc -> TraKhoVeDuongCu (app.py tra loi theo duong cu, kho khong doc).
-     Lop sau: sinh_va_chay(han_thang) tu choi SQL co literal ky vuot thang dong cuoi.
+     Lop sau: sinh_va_chay(han_thang) tu choi SQL co literal ky vuot thang dong cuoi; (B64-3) sinh_va_chay(tu_ngay,
+     den_ngay) tu choi SQL co moc ky lech ky ke hoach -> hoi lai ky (ghi ro ky da hieu).
 Chi khi qua het moi goi sinh_va_chay. Moi so trong bang la gia tri dong kho; giai_thich cua LLM co chu so thi bo.
 Tu choi / hoi lai -> TraKhoTraLoi: cau co dinh, app.py in nguyen van (khong qua LLM tra loi).
 """
@@ -235,7 +236,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     # Qua het cong moi goi LLM viet SQL; han_thang = lop kiem sau: literal ky trong SQL khong duoc vuot thang dong
     try:
-        r = await tra_kho_llm.sinh_va_chay(plan.get("raw_query"), code, han_thang=han)
+        r = await tra_kho_llm.sinh_va_chay(plan.get("raw_query"), code, han_thang=han, tu_ngay=d0, den_ngay=d1)
     except Exception as e:  # noqa: BLE001 — sinh_va_chay hua khong nem; neu nem thi tra cau co dinh, khong 500
         logger.warning("[tra_kho] sinh_va_chay nem %s", type(e).__name__)
         r = {"ok": False, "ly_do": "ngoai le %s" % type(e).__name__}
@@ -254,6 +255,15 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "The question reaches a period not yet closed in the %s warehouse (closed through %s/%s), so the "
                 "warehouse was not used; open-period figures come straight from the MES." % (code, hm, hy),
                 "sql_vuot_ky")
+        if r.get("ky_lech"):
+            # B64-3: SQL LLM viet lech ky ke hoach (sau 1 lan sua) -> khong chay; noi ro ky da hieu de nguoi hoi sua
+            raise _tu_choi("ky_lech",
+                           "Mình hiểu kỳ bạn hỏi là từ %s đến %s nhưng chưa viết được truy vấn kho khớp đúng kỳ này "
+                           "nên chưa trả số. Bạn ghi rõ lại kỳ (từ ngày … đến ngày …, hoặc tháng …) giúp mình."
+                           % (_dd(d0), _dd(d1)),
+                           "I understood the period as %s to %s but could not write a warehouse query matching "
+                           "exactly that period, so no figures are shown. Please restate the period (from … to …, "
+                           "or a month)." % (_dd(d0), _dd(d1)))
         h = r.get("hoi_lai")
         if isinstance(h, str) and h.strip():
             # sinh_va_chay da loc chu so; loc lai o day vi cau nay in nguyen van cho nguoi dung
@@ -294,6 +304,12 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     if isinstance(gt, str) and gt.strip() and not _co_so(gt):
         gt = gt.strip()[:tra_kho_llm.MAX_GIAI_THICH]
         data_notes.mark_note("Cách tính: " + gt, "Method: " + gt)
+    if r.get("theo_thang"):
+        # Bang ton theo thang: ky le van tra so ca thang (dung so kho), noi ro thay vi giau
+        data_notes.mark_note(
+            "Số tồn kho theo tháng (cả tháng), không tách theo ngày: kỳ %s–%s không trọn tháng." % (_dd(d0), _dd(d1)),
+            "Stock figures are per whole month, not per day: the period %s–%s is not whole months."
+            % (_dd(d0), _dd(d1)))
     logger.info("[tra_kho] %s (%s): %d dong, %s lan goi LLM, cache=%s", code, routing, len(rows),
                 r.get("so_lan_goi_llm"), bool(r.get("tu_cache")))
     return rows

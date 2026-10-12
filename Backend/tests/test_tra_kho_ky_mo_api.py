@@ -252,7 +252,7 @@ def llm_cases():
         loi = str(e)
     check("thieu han_thang -> TypeError (%s)" % loi, loi is not None and "han_thang" in loi)
     for han in (None, "", "2026-9", "2026-13", 202609, "x"):
-        r = asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han))
+        r = asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
         check("han %r -> vuot_ky, 0 LLM (%s)" % (han, r), not r.get("ok") and r.get("vuot_ky") is True
               and r.get("so_lan_goi_llm") == 0)
     for han, cuoi in (("2026-09", "2026-09-30"), ("2026-12", "2026-12-31"), ("2028-02", "2028-02-29"),
@@ -280,7 +280,7 @@ def llm_cases():
         return None
     groq_keys.has_keys, groq_keys.chat_async, tra_kho_llm._cache_get = (lambda: True), llm, khong_cache
     try:
-        asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", "2026-09"))
+        asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", "2026-09", "2026-08-01", "2026-08-31"))
     finally:
         groq_keys.has_keys, groq_keys.chat_async, tra_kho_llm._cache_get = real
     check("sinh_va_chay dua han vao prompt (%d luot)" % len(da),

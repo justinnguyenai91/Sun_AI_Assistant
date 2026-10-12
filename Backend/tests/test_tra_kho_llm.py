@@ -113,16 +113,21 @@ class FakeCache:
 # B10s2b2b: han_thang bat buoc. Thang xa (moi moc trong cac cau mau deu <= no) de bo nay van chi do lop sinh / sua /
 # cache nhu truoc; lop kiem ky co test rieng (test_tra_kho_chat, test_tra_kho_ky_*).
 HAN_XA = "2099-12"
+# B64-3: ky ke hoach bat buoc; mac dinh = ngay cua OK_OUT, cau yaml dung ky cua SQL mau (khop ky co test rieng)
+KY_MAC_DINH = ("2026-10-08", "2026-10-08")
+KY_CAU = {"c01_san_luong_ngay": ("2026-09-28", "2026-10-04"), "c02_loi_manual_dung": ("2026-09-01", "2026-09-30"),
+          "c03_thieu_manual_sua_1_lan": ("2026-09-01", "2026-09-30"), "c05_json_hong_roi_dung": ("2026-10-01", "2026-10-01"),
+          "c15_kho_bao_sai_cot_sua_1_lan": ("2026-08-01", "2026-08-31")}
 
 
-def _run(M, cau, factory, llm_items, kho_items=None, cache=None, han=HAN_XA):
+def _run(M, cau, factory, llm_items, kho_items=None, cache=None, han=HAN_XA, ky=KY_MAC_DINH):
     """Goi M.sinh_va_chay voi LLM / kho / cache gia; tra (ket qua, llm, kho, cache)."""
     llm, kho, cache = FakeLLM(llm_items), FakeKho(kho_items), cache or FakeCache()
     saved = (groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay, redis_cache.cache)
     groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay = llm, (lambda: True), kho
     redis_cache.cache = cache
     try:
-        r = asyncio.run(M.sinh_va_chay(cau, factory, han_thang=han))
+        r = asyncio.run(M.sinh_va_chay(cau, factory, han_thang=han, tu_ngay=ky[0], den_ngay=ky[1]))
     except Exception as e:  # noqa: BLE001 — ban dot bien co the nem; ban that khong bao gio (ca nao cung so ok)
         r = {"ok": False, "ly_do": "LOI TEST: %s %s" % (type(e).__name__, e)}
     finally:
@@ -442,7 +447,8 @@ def schema_cases():
     check("prompt: mes_defect_qty khong nam trong dong 'cot:', co trong 'khong dung cot'",
           all("mes_defect_qty" not in d for d in p.split("\n") if d.startswith("  cột: "))
           and "  không dùng cột: mes_defect_qty" in p)
-    m = L._build_messages("câu \"có\" ngoặc", "DJVN1", ("SELECT 1", "ly do X"), "2026-10-09")
+    m = L._build_messages("câu \"có\" ngoặc", "DJVN1", ("SELECT 1", "ly do X"), "2026-10-09",
+                          tu_ngay="2026-10-09", den_ngay="2026-10-09")
     check("messages: system + user + sua (4)", [x["role"] for x in m] == ["system", "user", "assistant", "user"])
     check("messages: nha may + ngay + cau JSON", "DJVN1" in m[1]["content"] and "2026-10-09" in m[1]["content"]
           and '"câu \\"có\\" ngoặc"' in m[1]["content"])
@@ -455,7 +461,8 @@ def cau_cases(M, out=None):
         cases = yaml.safe_load(f)["cau"]
     check("15 cau", len(cases) == 15, out)
     for c in cases:
-        r, llm, kho, _ = _run(M, c["cau"], c["factory"], c.get("llm") or [], c.get("kho"))
+        r, llm, kho, _ = _run(M, c["cau"], c["factory"], c.get("llm") or [], c.get("kho"),
+                              ky=KY_CAU.get(c["id"], KY_MAC_DINH))
         mg = c["mong"]
         n = c["id"]
         check("%s: ok=%s (%s)" % (n, mg["ok"], r.get("ly_do")), r.get("ok") is mg["ok"], out)
@@ -595,10 +602,10 @@ def input_cases(M, out=None):
 
 # ---------------------------------------------------------------- (d) cache
 def cache_cases(M, out=None):
-    k1 = M._khoa_cache("cau", "FAC01", "2026-10-09")
-    k2 = M._khoa_cache("cau", "DJVN1", "2026-10-09")
+    k1 = M._khoa_cache("cau", "FAC01", "2026-10-09", "2026-10-01", "2026-10-08")
+    k2 = M._khoa_cache("cau", "DJVN1", "2026-10-09", "2026-10-01", "2026-10-08")
     check("khoa cache khac theo nha may", k1 != k2, out)
-    check("khoa cache khac theo ngay", k1 != M._khoa_cache("cau", "FAC01", "2026-10-10"), out)
+    check("khoa cache khac theo ngay", k1 != M._khoa_cache("cau", "FAC01", "2026-10-10", "2026-10-01", "2026-10-08"), out)
     cache = FakeCache()
     r1, llm1, kho1, _ = _run(M, "Sản lượng hôm qua", "FAC01", [_sql(OK_OUT)], cache=cache)
     r2, llm2, kho2, _ = _run(M, "Sản lượng hôm qua", "FAC01", [], cache=cache)
@@ -794,7 +801,9 @@ async def _that():
         if isinstance(_snap, datetime):
             _snap = _snap.date()
         han_that = _tks.thang_dong_cuoi(_tks._bay_gio(), _snap if isinstance(_snap, date) else None)
-        r = await L.sinh_va_chay(q, f, han_thang=han_that)
+        # B64-3: ky bat buoc; chay that lay ky = thang dong cuoi (cau hoi THAT co the hoi ky khac -> ky_lech)
+        _ky = (han_that + "-01", L._ngay_cuoi_thang(han_that)) if han_that else (None, None)
+        r = await L.sinh_va_chay(q, f, han_thang=han_that, tu_ngay=_ky[0], den_ngay=_ky[1])
         if loi_llm:
             print("THAT: loi Groq: %s" % loi_llm)
         n_llm += r.get("so_lan_goi_llm") or 0
