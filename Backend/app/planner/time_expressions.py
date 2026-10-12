@@ -221,6 +221,33 @@ def fixed_range(what: str, today: date) -> Optional[tuple]:
     return None
 
 
+_DON_VI_LAST_N = {"day": "day", "days": "day", "week": "week", "weeks": "week",
+                  "month": "month", "months": "month", "year": "year", "years": "year"}
+
+
+def last_n_range(n: int, unit: Optional[str], today: date) -> Optional[tuple]:
+    """'N don vi gan nhat': tron N don vi LICH, ket thuc hom nay. Unit la -> None (khong doan).
+
+    B64-1: query_builder / mes_api_adapter tung tinh thang = 30 ngay, nam = 365 ngay rieng, lech
+    voi ky nguoi dung thay ("6 thang gan nhat" hut 3 ngay). Moi noi doi {value, unit} goi ham nay.
+    """
+    u = _DON_VI_LAST_N.get(str(unit or "").strip().lower())
+    if u is None:
+        return None
+    try:
+        n = max(1, int(n or 1))
+        if u == "day":
+            return today - timedelta(days=n - 1), today
+        if u == "week":
+            return today - timedelta(days=7 * n - 1), today
+        if u == "year":
+            return _shift_months(today, -12 * n) + timedelta(days=1), today
+        return _shift_months(today, -n) + timedelta(days=1), today
+    except (TypeError, ValueError, OverflowError):
+        # value tu LLM / ngu canh cu co the la rac hoac lon toi truoc nam 1: khong doan
+        return None
+
+
 # ------------------------------------------------------------------ tinh theo luat
 def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
     if rule == "fixed":
@@ -287,15 +314,7 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         return a, today
 
     if rule == "last_n":
-        n = max(1, int(g.get("n") or 1))
-        unit = params.get("unit")
-        if unit == "day":
-            return today - timedelta(days=n - 1), today
-        if unit == "week":
-            return today - timedelta(days=7 * n - 1), today
-        if unit == "year":
-            return _shift_months(today, -12 * n) + timedelta(days=1), today
-        return _shift_months(today, -n) + timedelta(days=1), today
+        return last_n_range(int(g.get("n") or 1), params.get("unit"), today)
 
     if rule == "year":
         y = int(g.get("year") or 0)

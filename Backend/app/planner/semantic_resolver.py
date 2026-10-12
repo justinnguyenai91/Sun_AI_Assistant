@@ -235,39 +235,9 @@ class SemanticResolver:
         if _hoi_lai_tg:
             time_range, time_granularity_hint = None, None
 
-        # Fallback: simple relative ranges ("6 tháng", "1 year", "3개월")
-        # Priority 1: "X tháng/tuần/năm gần nhất" (most recent)
-        if time_range is None and not _hoi_lai_tg:
-            # Match: "3 tháng gần nhất", "1 tuần gần nhất", "2 năm gần nhất"
-            m_recent = re.search(
-                r"(\d+)\s*(năm|nam|year|years|tháng|thang|month|months|tuần|tuan|week|weeks|ngày|ngay|day|days)\s*(?:gần\s*nhất|gan\s*nhat|recent|latest|last)",
-                raw,
-                re.IGNORECASE
-            )
-            if m_recent:
-                value = int(m_recent.group(1))
-                unit_text = m_recent.group(2).lower()
-                # Normalize to standard units
-                if any(x in unit_text for x in ["năm", "nam", "year"]):
-                    time_range = {"value": value, "unit": "years"}
-                elif any(x in unit_text for x in ["tháng", "thang", "month"]):
-                    time_range = {"value": value, "unit": "months"}
-                elif any(x in unit_text for x in ["tuần", "tuan", "week"]):
-                    time_range = {"value": value, "unit": "weeks"}
-                elif any(x in unit_text for x in ["ngày", "ngay", "day"]):
-                    time_range = {"value": value, "unit": "days"}
-        
-        # Priority 2: Simple "X tháng", "X year" without "gần nhất"
-        if time_range is None and not _hoi_lai_tg:
-            m = re.search(r"(\d+)\s*(năm|nam|year|years|년)", raw)
-            if m:
-                years = int(m.group(1))
-                time_range = {"value": years, "unit": "years"}
-            else:
-                m2 = re.search(r"(\d+)\s*(tháng|thang|month|months|개월)", raw)
-                if m2:
-                    months = int(m2.group(1))
-                    time_range = {"value": months, "unit": "months"}
+        # B64-1: bo hai nhanh du phong "<so> <don vi> [gan nhat]" -> {value, unit}. "N don vi gan
+        # nhat" trung tam da doc (last_n, thang lich); "N thang/nam" tron thi trung tam danh hoi_lai
+        # (H26 a). Nhanh cu con nuot so cua "line 2 thang 13" thanh 2 thang va tinh thang = 30 ngay.
 
         # ============================================================
         # HOUR_RANGE - Hour range filter (stored for shift/time filter)

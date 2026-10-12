@@ -243,6 +243,24 @@ expressions:
       en: ['(?:last|past|previous)\s+(?P<n>\d{1,2})\s+years?']
       ko: ['최근\s*(?P<n>\d{1,2})\s*년']
 
+  # "N thang / N nam" TRON (B64-1, H26 a; dieu phoi: "N nam" cung vay): khong noi "gan nhat"
+  # -> N thang nao? (gan nhat, dau nam, hay chi la con so dem) -> hoi lai. Truoc do luong cu
+  # tu doan "N thang gan nhat" (thang = 30 ngay). Dat SAU last_n_*: cum "6 thang gan nhat" da
+  # bi chiem truoc nen khong toi day. find() bo CA KY khi cau co bat ky cum hoi lai nao, nen
+  # mau phai HEP — khong khop khi so la mot phan cua moc khac:
+  #   - ngay sau la so / tu chi moc: "line 2 thang 9", "2 nam 2025", "line 2 thang nay",
+  #     "tuan 2 nam ngoai", "ca 2 nam vua roi";
+  #   - ngay truoc la don vi lich: "thang 9 nam X" (thang 9 cua nam X), "ngay 2 thang X", "T9 nam X".
+  - key: bare_n_period
+    rule: hoi_lai
+    patterns:
+      vi:
+        - '(?<![\d/.,])(?<!th[aá]ng)(?<!th[aá]ng\s)(?<!ng[aà]y)(?<!ng[aà]y\s)(?<!qu[yý])(?<!qu[yý]\s)(?<!tu[aầ]n)(?<!tu[aầ]n\s)(?<!th[uứ])(?<!th[uứ]\s)(?<!\bt)(?<!\bt\s)\d{1,3}@KT@(?:th[aá]ng|n[aă]m)(?!\w)(?!@KT@(?:\d|(?:n[aà]y|nay|tr[uư][oớ]c|sau|t[oớ]i|g[aầ]n|qua|v[uừ]a|tr[oở]|ngo[aá]i|kia|r[oồ]i|hi[eệ]n)(?!\w)))'
+      en:
+        - '(?<![\d.,])\b\d{1,3}@KT1@(?:months?|years?)\b(?!@KT@\d)'
+      ko:
+        - '(?<![\d.,])\d{1,3}\s*(?:개월|년(?!\s*\d))'
+
   # --------------------------------------------- TUAN mo ho -> hoi lai (B64-5)
   # "tuan 3" tran, "tuan 3 thang 9": tuan thu 3 cua nam hay cua thang? Khong doan.
   # Dat SAU muc "N tuan/thang gan nhat" ("theo tuan 3 thang gan nhat" la chia trong 3 thang)

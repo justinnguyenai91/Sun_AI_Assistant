@@ -89,6 +89,9 @@ UNIT = [
     ("B64-5 v3: câu gốc có cụm hỏi lại → cả kỳ chưa rõ: find() None, 'sau ngày X đến Y' hỏi lại, resolver xét cả "
      "original_input, /analyze hỏi kỳ kể cả có kỳ cũ (0 lượt MES), câu tiếp nối không hỏi lại vẫn kế thừa",
      ["tests/test_b64_5_v3.py"], ""),
+    ("B64-1: 'N tháng/năm gần nhất' theo tháng lịch (cuối tháng, 29/02) ở resolver/query_builder/2 đường adapter, "
+     "'N tháng/năm' trơn → hỏi lại kể cả có kỳ cũ, 'line 2 tháng 9' / '2 năm 2025' không đọc nhầm, hết 30/365 ngày",
+     ["tests/test_b64_1_thang_lich.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
