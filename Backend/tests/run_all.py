@@ -771,6 +771,11 @@ UNIT = [
     ("B10b-2a tester — truy vết: 9 câu SQL đều lọc nhà máy, mã nhãn/lô trùng FAC01/DJVN1 không lẫn, độ chắc + NCC theo "
      "vật tư, trần 1/5000 + bị cắt, PO không nhãn VT, đầu vào xấu trước SQL, NCC khớp truy vấn độc lập",
      ["tests/test_truy_vet_tester.py"], "docker"),
+    # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia, run gia cua test_truy_vet; khong DB / Groq / MES)
+    ("B10b-2c — truy vết vào chat: luật định tuyến (ca âm hỏi sâu / tra kho / câu có 'lô' 'nhãn'), hỏi lại mã, mã "
+     "điều khiển / > 100 ký tự, SQL ngoài danh sách trắng bị chặn, 'có thể đã dùng' + NCC theo vật tư, bị cắt / "
+     "không tìm thấy / không nối được, FAC01 không thấy DJVN1, cổng kho hỏng → đường cũ, 0 lượt LLM",
+     ["tests/test_truy_vet_chat.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "

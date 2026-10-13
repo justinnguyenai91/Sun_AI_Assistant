@@ -33,6 +33,7 @@ import asyncpg
 
 from app.dw import gio_vn
 from app.dw import hoi_sau as hs
+from app.dw import truy_vet as tv
 
 logger = logging.getLogger(__name__)
 
@@ -598,6 +599,81 @@ async def hoi_sau(factory_goc: str, chi_so: str, line_code: str, model: Optional
                 for f in list(cho):
                     f.cancel()
     out["line_code"] = line_code
+    return out
+
+
+# ------------------------------------------------------------------ B10b-2c: truy vet (nhan / lo)
+# Cung khuon hoi_sau: tv.nguoc / tv.xuoi la ham dong bo nhan run(sql, params) -> chay trong thread, moi cau nho vong
+# lap chinh fetch tren CHUNG mot ket noi. Moi cau truy_vet sinh deu la hang so (schema core co dinh, tran / id / ma
+# di qua $n) -> danh sach trang khop NGUYEN VAN; cau khac (ke ca cung tien to) bi chan.
+TRUY_VET_SQL = frozenset((
+    tv.sql_tim_nhan("code"), tv.sql_tim_nhan("lot_no"), tv.sql_po_cua_nhan_sp(), tv.sql_po_cua_nhan_vt(),
+    tv.sql_po_info(), tv.sql_po_dm(), tv.sql_nhan_vt_cua_po(), tv.sql_vat_tu_cua_po(), tv.sql_ncc_cua_vat_tu(),
+    tv.sql_nhan_sp_cua_po()))
+TRUY_VET_CHIEU = {("nguoc", "label_no"), ("xuoi", "label_no"), ("xuoi", "lot_no")}
+
+
+def _sql_truy_vet_ok(sql: Any) -> bool:
+    return isinstance(sql, str) and ";" not in sql and sql in TRUY_VET_SQL
+
+
+async def truy_vet(factory_goc: str, chieu: str, ma: str, ten: str = "label_no",
+                   tran: int = tv.TRAN_MAC_DINH) -> Dict[str, Any]:
+    """Ket qua tv.nguoc ('nguoc', label_no) / tv.xuoi ('xuoi', label_no | lot_no) cua (nha may ma goc, ma) tren mot
+    ket noi sun_reader. Moi loi (dau vao, kho, qua gio, cau SQL ngoai danh sach) -> DwUnavailable."""
+    if (chieu, ten) not in TRUY_VET_CHIEU:
+        raise DwUnavailable("dau vao truy_vet: chieu / ten la: %r %r" % (chieu, ten))
+    # Kiem dau vao truoc khi chiem luot ket noi (ma hong khong ton mot ket noi kho)
+    try:
+        tv.kiem(factory_goc, ma, ten, tran)
+    except tv.TruyVetError as e:
+        raise DwUnavailable("dau vao truy_vet: %s" % _scrub(str(e))) from None
+    loop = asyncio.get_running_loop()
+    dong = threading.Event()
+    cho: set = set()
+    khoa = threading.Lock()
+
+    def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
+        if not _sql_truy_vet_ok(sql):
+            raise DwUnavailable("cau SQL khong do truy_vet sinh")
+
+        async def _fetch():
+            if dong.is_set():
+                raise DwUnavailable("ket noi truy_vet da dong")
+            return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
+
+        # Kiem dong + gui cau + ghi vao cho trong CUNG mot khoa (ly do: xem hoi_sau, B11b1v3)
+        with khoa:
+            if dong.is_set():
+                raise DwUnavailable("ket noi truy_vet da dong")
+            fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
+            cho.add(fut)
+        try:
+            return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
+        except TimeoutError:
+            fut.cancel()
+            raise
+        finally:
+            with khoa:
+                cho.discard(fut)
+
+    def _chay():
+        if chieu == "nguoc":
+            return tv.nguoc(factory_goc, ma, run, tran)
+        if ten == "lot_no":
+            return tv.xuoi(factory_goc, run, lot_no=ma, tran=tran)
+        return tv.xuoi(factory_goc, run, label_no=ma, tran=tran)
+
+    async with _ket_noi() as conn:
+        try:
+            out = await asyncio.to_thread(_chay)
+        except tv.TruyVetError as e:
+            raise DwUnavailable("truy_vet: %s" % _scrub(str(e))) from None
+        finally:
+            dong.set()
+            with khoa:
+                for f in list(cho):
+                    f.cancel()
     return out
 
 

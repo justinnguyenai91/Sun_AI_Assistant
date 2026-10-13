@@ -373,6 +373,52 @@ def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, A
         out.append(b)
     return out
 
+
+# B10b-2c: truy vet = nhieu bang khac cot (nhan SP / PO / line-model / nhan VT / vat tu / NCC) trong mot danh sach dong
+# (cot section, truy_vet_service). Thu tu theo chuoi nguoc; chieu xuoi chi co mot phan cac section.
+# Nhan cot rieng cua bang truy vet (khong dua vao _LABELS_*: khoa nhu material_code / lot_no co o bang khac, doi nhan
+# chung se doi ca bang do)
+_TRACE_LABELS_VI = {
+    "po_code": "PO", "po_name": "Tên PO", "label_code": "Mã nhãn", "lot_no": "Lô", "node_state": "Trạng thái",
+    "label_date": "Ngày nhãn", "label_count": "Số nhãn VT", "issue_count": "Số lượt xuất",
+    "first_date": "Ngày đầu", "last_date": "Ngày cuối", "certainty": "Độ chắc", "dim_kind": "Loại",
+    "dim_code": "Mã", "dim_name": "Tên", "material_code": "Mã vật tư", "material_name": "Tên vật tư",
+    "supplier_code": "Mã NCC", "supplier_name": "Tên NCC", "gr_rows": "Số dòng nhập mua",
+}
+_TRACE_LABELS_EN = {
+    "po_code": "PO", "po_name": "PO name", "label_code": "Label", "lot_no": "Lot", "node_state": "State",
+    "label_date": "Label date", "label_count": "Material labels", "issue_count": "Issue events",
+    "first_date": "First date", "last_date": "Last date", "certainty": "Certainty", "dim_kind": "Type",
+    "dim_code": "Code", "dim_name": "Name", "material_code": "Material", "material_name": "Material name",
+    "supplier_code": "Supplier", "supplier_name": "Supplier name", "gr_rows": "Purchase receipt rows",
+}
+TRACE_SECTIONS = (
+    ("truy_vet_nhan_sp", "Nhãn sản phẩm", "Product labels"),
+    ("truy_vet_po", "Lệnh sản xuất (PO)", "Production orders (PO)"),
+    ("truy_vet_line_model", "Line / model của PO", "Line / model of the PO"),
+    ("truy_vet_nhan_vt", "Nhãn vật tư / lô đã xuất cho PO (có thể đã dùng)",
+     "Material labels / lots issued to the PO (may have been used)"),
+    ("truy_vet_vat_tu", "Vật tư", "Materials"),
+    ("truy_vet_ncc", "NCC theo vật tư (không biết lô nào)", "Suppliers by material (lot unknown)"),
+)
+
+
+def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
+    vi = str(locale or "vi").lower().startswith("vi")
+    out: List[Dict[str, Any]] = []
+    for sec, t_vi, t_en in TRACE_SECTIONS:
+        part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]
+        if not part:
+            continue  # buoc khong co nut: cau tra loi da noi, khong ve bang 0 dong
+        b = _table_block(part, "t%d" % (len(out) + 1), locale)
+        for c in b["columns"]:
+            c["label"] = (_TRACE_LABELS_VI if vi else _TRACE_LABELS_EN).get(c["key"], c["label"])
+        b["title"] = t_vi if vi else t_en
+        b["role"] = "trace"
+        out.append(b)
+    return out
+
+
 # ---- B54a1: block source chuan (nguon, ngay ban sao / gio lay, pham vi, cach tinh, do phu) ----
 # Chi cac khoa bo loc pham vi nay duoc chep ra block; token / userId / khoa la khong bao gio lot ra ngoai.
 _SCOPE_KEYS = ("lineCode", "lineCodes", "lineName", "modelCode", "modelCodes",
@@ -619,6 +665,9 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
         if export_url:
             blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
                            "url": export_url, "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+    elif rows and entity == "trace":
+        # B10b-2c: khong co nut tai CSV — bang truy vet khong luu vao last_result cua phien (CSV se ra bang cu)
+        blocks.extend(_truy_vet_tables(rows, locale))
     elif rows:
         blocks.append(_table_block(rows, "t1", locale))
         spec = decision.get("chart_spec")

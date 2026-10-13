@@ -1738,6 +1738,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _isfc(_cand):
                     _strength = "strong"
                     break
+        if _strength != "strong":
+            # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
+            try:
+                from app.planner import tool_selector as _ts_st
+                if _ts_st.ENABLED and _ts_st.truy_vet_plan(user_input, {}):
+                    _strength = "strong"
+            except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
+                logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
         _is_data_req = bool(_strength)
         if not _is_data_req:
             try:
@@ -2055,6 +2063,88 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 )
             return None
 
+        # B10b-2c: truy vet nhan / lo — cau tra loi dung bang ma tu kho, 0 LLM (ca chon cong cu lan tra loi): dat
+        # TRUOC intent parser / planner / synthesis. Thieu ma / ma hong / thieu nha may -> hoi lai; khong doc duoc kho
+        # -> duong cu (nhu hoi_sau) + ghi chu.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "truy_vet":
+            from app.adapters import truy_vet_service as _tvs
+            from app.planner import tool_selector as _ts_tv
+
+            _vi = str(locale or "vi").lower().startswith("vi")
+            _tv_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+            if not _tv_args.get("ma"):
+                # LLM chon truy_vet (luat khong bat) -> doc lai bang luat; luat khong ra ma thi hoi lai
+                _tv_luat = _ts_tv.truy_vet_plan(user_input, saved_ctx or {}) or {}
+                if _tv_luat.get("args", {}).get("ma"):
+                    tool_plan, _tv_args = _tv_luat, _tv_luat["args"]
+                elif _tv_luat:
+                    tool_plan = _tv_luat
+            if not _tv_args.get("ma"):
+                _loi_tv = tool_plan.get("ma_loi")
+                if _loi_tv == "nhieu_ma":
+                    ask_tv = ("Bạn muốn truy vết mã nào? Mỗi lần mình truy một mã:" if _vi else
+                              "Which code should I trace? I trace one code at a time:")
+                    ask_tv += "\n• " + "\n• ".join("**%s**" % x for x in (tool_plan.get("ma_options") or []))
+                elif _loi_tv:
+                    ask_tv = ("Mã cần truy vết không hợp lệ (quá 100 ký tự, có ký tự điều khiển / vô hình hoặc là "
+                              "danh sách). Bạn gõ lại đúng một mã nhé, ví dụ *truy vết nhãn ABC123*." if _vi else
+                              "The code to trace is invalid (over 100 characters, contains control / invisible "
+                              "characters or is a list). Please retype one code, e.g. *trace label ABC123*.")
+                else:
+                    ask_tv = ("Bạn muốn truy vết mã nào? Ghi rõ mã, ví dụ *truy vết nhãn ABC123* (nhãn sản phẩm → "
+                              "PO → lô vật tư → NCC) hoặc *lô L123 đã dùng cho sản phẩm nào*." if _vi else
+                              "Which code should I trace? Name it, e.g. *trace label ABC123* (product label → PO → "
+                              "material lots → supplier) or *which products used lot L123*.")
+                logger.info("[HoiLai] truy vet thieu ma (%s)", _loi_tv or "khong_ma")
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask_tv)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "clarify", "source": "truy_vet_ma"},
+                    "decision": {"mode": "clarify", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": ask_tv,
+                    "session_id": session_id,
+                })
+            # Nha may: go trong cau > request > phien. Khong co -> hoi lai (luat cung 6), khong doan
+            _fc_tv = (_first_factory_code(user_input) or _tv_args.get("factory") or factory_code
+                      or (saved_ctx or {}).get("factory_code"))
+            if not _fc_tv or not _is_fc(_fc_tv):
+                ask = _hoi_nha_may(locale)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_tv = str(_fc_tv).strip().upper()
+            _plan_tv = {"filters": {"factoryCode": _fc_tv}, "args": dict(_tv_args), "locale": locale,
+                        "auth": {"mes_token": _mes_user_token} if _mes_user_token else {}}
+            try:
+                _kq_tv = await _tvs.chay(_plan_tv)
+            except _tvs.TruyVetVeDuongCu as e:
+                logger.info("[TruyVet] ve duong cu: %s", e.ly_do)
+                return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="truy_vet_ve_duong_cu")
+            except _tvs.TruyVetTraLoi as e:
+                logger.info("[TruyVet] tra loi co dinh: %s", e.ly_do)
+                msg = e.vi if _vi else e.en
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "truy_vet"},
+                    "decision": {"mode": "chat", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": msg,
+                    "session_id": session_id,
+                })
+            await context_manager.save_message(session_id=session_id, role="assistant",
+                                               content=_kq_tv["chat_text"][:4000])
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": "query", "source": "truy_vet"},
+                "decision": {"mode": "table", "viz": "table", "target": None, "entity": "trace",
+                             "filters": {"factoryCode": _fc_tv}},
+                "planner_result": {"data": _kq_tv["rows"], "count": len(_kq_tv["rows"])},
+                "chat_text": _kq_tv["chat_text"],
+                "session_id": session_id,
+            })
+
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
             _qa_resp = await _tra_loi_bang_cu()
             if _qa_resp is not None:
@@ -2340,9 +2430,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         raise e1
                     _ten_tk = str((_plan_tk or {}).get("tool") or "").strip().lower() \
                         if isinstance(_plan_tk, dict) else ""
-                    # hoi_sau cung doc kho -> khong phai cong cu API; tool_by_name kiem lai (dang an tra_kho)
+                    # hoi_sau / truy_vet cung doc kho -> khong phai cong cu API; tool_by_name kiem lai (dang an tra_kho)
                     if not isinstance(_plan_tk, dict) or _plan_tk.get("kind") != "data" or not _ten_tk \
-                            or _ten_tk in (_ts_tk.TRA_KHO_TOOL, "hoi_sau") or _ts_tk.tool_by_name(_ten_tk) is None:
+                            or _ten_tk in (_ts_tk.TRA_KHO_TOOL, "hoi_sau", "truy_vet") \
+                            or _ts_tk.tool_by_name(_ten_tk) is None:
                         logger.info("[TraKho] chon lai khong ra cong cu API (%s) -> duong cu",
                                     (_plan_tk or {}).get("tool") or (_plan_tk or {}).get("kind")
                                     if isinstance(_plan_tk, dict) else None)

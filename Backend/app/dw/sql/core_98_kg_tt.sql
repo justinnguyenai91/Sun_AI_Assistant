@@ -78,6 +78,9 @@ FROM (
 -- Khoa KHONG dat UNIQUE (nhu kg_node): id trung trong raw thi dung van xong, --check SAI "trung (node_type, node_id)".
 CREATE INDEX ON mes_core_new.kg_tt_node (factory, node_type, node_id);
 CREATE INDEX ON mes_core_new.kg_tt_node (node_type, code);
+-- B10b-2c: truy_vet.xuoi tim theo lot_no (chat "lo X dung vao dau"); khong co index nay thi quet het ~160k nhan_vt
+-- roi loc lot_no: do 13/10 tren ban sao 5,2-6,7 s luc nguoi (39 ms luc nong) -> qua nguong 1 s cua ke hoach.
+CREATE INDEX ON mes_core_new.kg_tt_node (factory, node_type, lot_no);
 -- Nhanh nhan_vt_la cua kg_tt_edge doc kg_tt_node vua tao: can thong ke nhu tren (B63)
 ANALYZE mes_core_new.kg_tt_node;
 

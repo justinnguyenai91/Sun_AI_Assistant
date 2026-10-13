@@ -602,11 +602,143 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     return out
 
 
+# B10b-2c: TRUY VET (app/dw/truy_vet.py) nhan bang luat, 0 luot LLM. Bat khi CHAC la cau truy vet:
+#   * tu khoa manh ("truy vet", "trace", "truy xuat nguon goc", "truy nguoc/xuoi"), HOAC
+#   * tu khoa yeu ("truy xuat" — tieng Viet con nghia "lay du lieu") / cum "dung vao / dung cho / used" CHI khi
+#     kem nhan / lo + MA hop le.
+# Tu khoa manh ma khong co ma -> hoi lai ma; con lai khong chac -> None (cau thuong co chu "lo" / "nhan" di tiep).
+_TV_MANH_RE = re.compile(
+    r"truy\s*v[eếệ]t|(?<!\w)trac(?:e|ed|es|ing|eability)(?!\w)|truy\s*xu[aấ]t\s*ngu[oồ]n\s*g[oố]c"
+    r"|truy\s*ng[uư][oợ]c|truy\s*xu[oô]i",
+    re.IGNORECASE)
+_TV_YEU_RE = re.compile(r"truy\s*xu[aấ]t", re.IGNORECASE)
+# "dung" khong dau chi khi di voi vao / cho (dung tron = dừng / đúng)
+_TV_DUNG_RE = re.compile(
+    r"(?<!\w)d[uù]ng\s*(?:v[aà]o|cho)(?!\w)|(?<!\w)d[ù]ng\s*[oở](?!\w)|(?<!\w)used(?!\w)",
+    re.IGNORECASE)
+# Nhom ten: vt = nhan vat tu (xuoi), sp = nhan SP (nguoc), lo = lot_no (xuoi), nh = nhan chung (nguoc, hoac xuoi khi
+# cau hoi "dung vao dau"). Alternation thu tu trai -> phai: dang dai (nhan VT / nhan SP) dung truoc "nhan" tron.
+_TV_MA_RE = re.compile(
+    r"(?<!\w)(?:"
+    r"(?P<vt>(?:nh[aã]n|tem)\s*(?:v[aậ]t\s*t[uư]|vt|nvl|nguy[eê]n\s*v[aậ]t\s*li[eệ]u)|material\s*label)"
+    r"|(?P<sp>(?:nh[aã]n|tem)\s*(?:s[aả]n\s*ph[aẩ]m|sp|th[aà]nh\s*ph[aẩ]m|tp)|product\s*label"
+    r"|serial(?:\s*(?:no|number))?)"
+    r"|(?P<lo>s[oố]\s*l[oô]|l[oô](?:\s*h[aà]ng)?|lots?(?:\s*(?:no|number))?|lot_no)"
+    r"|(?P<nh>(?:m[aã]\s*)?(?:nh[aã]n|tem)|labels?(?:\s*(?:no|number))?)"
+    r")(?!\w)\.?\s*(?:[:#=]\s*)?(?P<ma>\S+)",
+    re.IGNORECASE)
+# "nhan A1, A2" / "A1 va A2" / "A1 hoac B2": ma thu hai sau tu noi, khong lap lai chu "nhan" -> van la danh sach
+_TV_NOI_RE = re.compile(r"\s*(?:[,;&+]|\s(?:v[aà]|and|ho[aặ]c|or|v[oớ]i|with)\s)\s*[\"'`“‘«(\[]?(?P<ma2>[^\s,;]+)",
+                        re.IGNORECASE)
+_TV_CAT_CUOI = ".,;:!?)]}\"'`”’»"
+_TV_CAT_DAU = "\"'`“‘«(["
+# Ky tu dieu khien hop le lam dau cach (re \s khop ca \x1c-\x1f / \x85 — nhung ky tu do dinh canh ma = ma hong)
+_TV_CACH_OK = " \t\n\r "
+
+
+def _tv_ma_hop_le(ma: str) -> bool:
+    import unicodedata
+
+    # NFKC doi ma = co ky tu toan kho / dang tuong thich (ＡＢ１２): ma that cua MES khong co -> hoi lai, khong tu doi
+    return (1 <= len(ma) <= 100
+            and not any(unicodedata.category(c) in ("Cc", "Cs", "Cf") or c == "�" for c in ma)
+            and unicodedata.normalize("NFKC", ma) == ma)
+
+
+def _tv_giong_ma(ma: str) -> bool:
+    """Chuoi nay co phai MA (khong phai tu thuong 'này' / 'hàng' / 'of') khong: co chu so, hoac viet HOA toan bo
+    (ASCII, >= 3 ky tu). Khong chac -> False (khong bat)."""
+    if any(c.isdigit() for c in ma):
+        return True
+    return ma.isascii() and len(ma) >= 3 and any(c.isupper() for c in ma) and not any(c.islower() for c in ma)
+
+
+def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
+    """Cau truy vet -> ke hoach tool truy_vet (kind=data, 0 LLM); None = khong phai / khong chac la truy vet.
+    args: chieu 'nguoc' | 'xuoi', ten 'label_no' | 'lot_no', ma (nguyen van nguoi go, chi di vao $n), factory neu go.
+    Thieu ma / ma hong -> 'missing': ['ma'] (+ 'ma_loi') de app.py hoi lai."""
+    import unicodedata
+
+    from .scope_filters import is_factory_code, known_factory_codes
+
+    t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
+    manh = bool(_TV_MANH_RE.search(t))
+    yeu = manh or bool(_TV_YEU_RE.search(t)) or bool(_TV_DUNG_RE.search(t))
+    if not yeu:
+        return None
+    tim: List[tuple] = []   # (loai, ma, hop_le, span)
+    for m in _TV_MA_RE.finditer(t):
+        loai = next(k for k in ("vt", "sp", "lo", "nh") if m.group(k))
+        ma, a, b = m.group("ma"), m.start("ma"), m.end("ma")
+        while ma and ma[-1] in _TV_CAT_CUOI:
+            ma, b = ma[:-1], b - 1
+        while ma and ma[0] in _TV_CAT_DAU:
+            ma, a = ma[1:], a + 1
+        if not ma:
+            continue
+        # Ky tu vo hinh / dieu khien dinh canh ma (regex dung o do) -> ma bi cat cut, khong dung
+        canh = [t[i] for i in (a - 1, b) if 0 <= i < len(t)]
+        hong = any(c not in _TV_CACH_OK and (unicodedata.category(c) in ("Cc", "Cs", "Cf") or c == "�")
+                   for c in canh)
+        if not hong and not _tv_giong_ma(ma):
+            continue  # "nhan nay", "lo hang thang 9" -> khong phai ma
+        if not hong and ma.isascii() and ma.upper() in known_factory_codes():
+            # "nhan o TMS" -> ma nha may. Chi so danh sach da cau hinh: is_factory_code khi danh sach rong coi moi
+            # dang "ABC123" la nha may -> nuot mat ma nhan that
+            continue
+        # Danh sach "A1,A2" trong mot cum -> khong chon ho mot ma
+        hong = hong or not _tv_ma_hop_le(ma) or any(c in ma for c in ",;")
+        tim.append((loai, ma, not hong, (m.start(), b)))
+        n2 = _TV_NOI_RE.match(t, b)
+        if n2 and not hong:
+            ma2 = n2.group("ma2").rstrip(_TV_CAT_CUOI)
+            if ma2 and ma2 != ma and _tv_giong_ma(ma2) and not (ma2.isascii() and ma2.upper() in known_factory_codes()):
+                tim.append((loai, ma2, _tv_ma_hop_le(ma2), (m.start(), n2.end())))
+    if not tim and not manh:
+        return None
+    if not tim:
+        # Tu khoa manh khong kem ma: cau hoi sau ("truy vet nguyen nhan loi line FC01 ...") de hoi_sau xu ly
+        if hoi_sau_plan(t, ctx or {}):
+            return None
+        return {"kind": "data", "tool": "truy_vet", "entity": "trace", "args": {}, "missing": ["ma"]}
+    out: Dict[str, Any] = {"kind": "data", "tool": "truy_vet", "entity": "trace", "args": {}}
+    if any(not x[2] for x in tim):
+        out["missing"], out["ma_loi"] = ["ma"], "ma_khong_hop_le"
+        return out
+    if len({(x[0] == "lo", x[1]) for x in tim}) > 1:
+        # >= 2 ma khac nhau -> hoi lai tung ma, khong chon ho
+        out["missing"], out["ma_loi"] = ["ma"], "nhieu_ma"
+        out["ma_options"] = sorted({x[1] for x in tim})[:20]
+        return out
+    loai, ma, _ok, (a, b) = tim[0]
+    dung = bool(_TV_DUNG_RE.search(t))
+    if loai == "lo":
+        chieu, ten = "xuoi", "lot_no"
+    elif loai == "vt" or (loai == "nh" and dung):
+        chieu, ten = "xuoi", "label_no"
+    else:
+        chieu, ten = "nguoc", "label_no"
+    out["args"].update({"chieu": chieu, "ten": ten, "ma": ma})
+    # Nha may go trong cau — bo phan ma ra truoc (ma nhan co the giong dang ma nha may)
+    con = t[:a] + " " + t[b:]
+    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", con.upper()):
+        if is_factory_code(tok):
+            out["args"]["factory"] = tok
+            break
+    return out
+
+
 async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Optional[dict]:
     """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc."""
     if not ENABLED:
         return None
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
+    # B10b-2c: truy vet truoc hoi sau / about_result / bo chon LLM (ke ca khi TRA_KHO_CHAT bat)
+    _tv = truy_vet_plan(user_input, _ctx0)
+    if _tv:
+        logger.info("[Schema] truy vet (nhan bang luat, khong goi LLM): %s %s",
+                    {k: v for k, v in _tv["args"].items() if k != "ma"}, _tv.get("missing") or "")
+        return _tv
     # B11b2: hoi sau truoc about_result ("vi sao loi ... tang" khop ca hai)
     _hs = hoi_sau_plan(user_input, _ctx0)
     if _hs:
