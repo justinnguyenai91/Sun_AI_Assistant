@@ -1206,6 +1206,123 @@ def _keep_user_period(original: str, rewritten: str) -> str:
     return fixed
 
 
+# Cho chen lai cum thoi gian: truoc nha may o cuoi cau (rewriter viet ", nha may FAC01").
+_DAU_NHA_MAY = (", nhà máy ", ", nha may ", ", factory ", ", 공장 ")
+# Tu noi dinh vao cum thoi gian: bo_cum_thoi_gian chi cat dung cum nen de lai "tu den nay",
+# "from to", "까지" -> cau sua doc nhu rac. Cat kem cac tu nay khi chung sat cum (so sanh chuoi).
+_NOI_TRUOC = frozenset(("từ", "tu", "trong", "vào", "vao", "của", "cua", "from", "since", "in", "during", "of", "for"))
+_NOI_SAU = frozenset(("đến", "den", "tới", "toi", "to", "until", "till", "through", "-", "~", "->", "–", "—"))
+_BAY_GIO = frozenset(("nay", "giờ", "gio", "now", "present"))
+_HAU_TO_KO = ("부터", "까지", "동안")
+_DAU_CAU = ",.;:?!"
+
+
+def _bo_cum_va_noi(raw: str, today) -> str:
+    """Nhu time_expressions.bo_cum_thoi_gian nhung cat kem tu noi / "nay" sat cum (khong regex)."""
+    from app.planner import time_expressions as _te
+
+    cuts = []
+    for x in _te.hieu_thoi_gian(raw, today):
+        if x["loai"] not in ("moc", "hoi_lai"):
+            continue
+        a, b = x["span"]
+        while True:                           # tu noi dung truoc cum ("tu", "from", "trong")
+            j = a
+            while j > 0 and raw[j - 1].isspace():
+                j -= 1
+            k = j
+            while k > 0 and not raw[k - 1].isspace():
+                k -= 1
+            if k < j and raw[k:j].lower() in _NOI_TRUOC:
+                a = k
+                continue
+            break
+        for suf in _HAU_TO_KO:                # tieng Han: tro tu dinh lien sau cum
+            if raw.startswith(suf, b):
+                b += len(suf)
+                break
+        sau_noi = False
+        while True:                           # "den", "to", roi "nay"/"now" sau cum
+            i = b
+            while i < len(raw) and raw[i].isspace():
+                i += 1
+            e = i
+            while e < len(raw) and not raw[e].isspace() and raw[e] not in _DAU_CAU:
+                e += 1
+            w = raw[i:e].lower()
+            if e > i and (w in _NOI_SAU or (sau_noi and w in _BAY_GIO)):
+                b, sau_noi = e, w in _NOI_SAU
+                continue
+            break
+        cuts.append((a, b))
+    parts, i = [], 0
+    for a, b in sorted(cuts):
+        if a > i:
+            parts.append(raw[i:a])
+        i = max(i, b)
+    parts.append(raw[i:])
+    return " ".join(" ".join(parts).split()).replace(" ,", ",").strip(" ,")
+
+
+def _khop_ky(cau: str, ky: dict, today) -> bool:
+    """Cau doc ra DUNG ky `ky`: find() trung from/to, khong cum hoi lai, moi moc khac hoac trung ky
+    hoac la chinh ngay cuoi ky ("tu dau nam den hom nay"). Moc khac nua ("... thang 8/2026") la LLM
+    da chen ky khac -> khong khop, du find() lay uu tien ra dung ky."""
+    from app.planner import time_expressions as _te
+
+    f = _te.find(cau, today)
+    if not f or (f["from"], f["to"]) != (ky["from"], ky["to"]):
+        return False
+    for x in _te.hieu_thoi_gian(cau, today):
+        if x["loai"] == "hoi_lai":
+            return False
+        if x["loai"] == "moc" and (x["from"], x["to"]) not in ((ky["from"], ky["to"]), (ky["to"], ky["to"])):
+            return False
+    return True
+
+
+def _keep_user_central_time(original: str, rewritten: str, today=None) -> str:
+    """B64-4: ky nguoi dung noi theo HOM NAY ("tu dau nam", "8 thang gan nhat", "year to date")
+    phai doc ra dung ky nhu cau goc. LLM tung quy doi ra "tu thang 1 den thang 10/2026" -> lo toi
+    het thang (18 ngay so le). Doc bang bo doc trung tam (time_expressions), khong regex rieng.
+
+    Khong chac thi khong sua: cau goc khong doc ra ky / ky khong theo hom nay / cau goc co nhieu
+    ky -> giu cau LLM; sua roi ma van lech -> tra cau goc (mat ke thua con hon sai so).
+    """
+    try:
+        from app.planner import time_expressions as _te
+
+        org, rw = str(original or ""), str(rewritten or "")
+        o = _te.find(org, today)
+        if not o or not _te.ky_theo_hom_nay(o.get("key")):
+            return rewritten
+        if not _khop_ky(org, o, today):
+            return rewritten                  # cau goc tu no da co ky thu hai: khong biet giu cum nao
+        if _khop_ky(rw, o, today):
+            return rewritten                  # LLM chep dung hoac doi dang nhung cung ky
+        base = _bo_cum_va_noi(rw, today)
+        cum = o["text"]
+        low = base.lower()
+        vi_tri = -1
+        if len(low) == len(base):             # lower() doi do dai (vai ky tu hiem) thi vi tri sai -> noi cuoi
+            vi_tri = max(low.rfind(d) for d in _DAU_NHA_MAY)
+        if vi_tri > 0:
+            fixed = base[:vi_tri] + " " + cum + base[vi_tri:]
+        else:
+            fixed = (base + " " + cum).strip()
+        if not _khop_ky(fixed, o, today):
+            logger.warning("[Rewriter] ky theo hom nay '%s' bi doi, sua khong duoc -> dung cau goc: '%s'",
+                           cum, rewritten)
+            return original
+        logger.warning("[Rewriter] ky theo hom nay '%s' bi doi, da tra nguyen van: '%s' -> '%s'",
+                       cum, rewritten, fixed)
+        return fixed
+    except Exception as e:  # bo gac khong duoc lam hong ca buoc viet lai
+        # chi ten loai loi: chuoi loi tho co the mang host/token (luat B54s)
+        logger.warning("[Rewriter] _keep_user_central_time loi (bo qua): %s", type(e).__name__)
+        return rewritten
+
+
 def _sua_surrogate(s: str) -> str:
     """B10s2b1x: surrogate le (Cs, vd "\\ud800" tu JSON) lam JSONResponse / Postgres / Redis vo -> /analyze 500.
     Lam sach MOT lan o cua vao /analyze: cap surrogate hop le (emoji go thanh hai nua) ghep lai thanh mot ky tu, nua
@@ -1754,6 +1871,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     effective_input = _keep_user_time(user_input, effective_input)
                     effective_input = _keep_user_period(user_input, effective_input)
                     effective_input = _keep_user_dates(user_input, effective_input)
+                    effective_input = _keep_user_central_time(user_input, effective_input)
                     logger.info(f"[Rewriter] '{user_input}' -> '{effective_input}'")
         except Exception as e:
             logger.warning(f"Query rewrite failed: {_safe_err(e, request, authorization, context)}")
