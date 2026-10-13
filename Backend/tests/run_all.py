@@ -574,6 +574,9 @@ UNIT = [
     # <3 s, gia gio_vn (khong Groq / MES / DB): 3 moc 04:19/23:59/00:00 VN moi cho doi, gac grep GIU, 5 dot bien
     ("B64-2: mọi chỗ tự lấy giờ / tự đặt +7 đi qua gio_vn — bỏ env lệch giờ, khoá cache, tháng đóng, grep GIU",
      ["tests/test_b64_2_mui_gio.py"], ""),
+    # ~12 s, dong ho gia o datetime.datetime (khong Groq / MES / DB): ham that x 12 moc, so cu/moi 493e6ae (worktree mkdtemp), grep GIU, import rieng
+    ("B64-2 tester — đồng hồ giả chạm hàm thật (adapter/oee/app/tunnel/cache/kho), so cũ/mới 493e6ae env=7, grep GIU, import riêng",
+     ["tests/test_b64_2_tester.py"], ""),
     # <5 s, LLM gia (khong Groq / MES / Redis): bo gac sau rewriter + prompt that gui di + moi cau eval
     ("B64-4: rewriter thôi tự đổi ngày — 'từ đầu năm'/'N tháng gần nhất'/'year to date' đi nguyên văn tới bộ đọc trung tâm "
      "(vi/en/ko, có/không nhà máy, LLM chép/đổi dạng/bỏ/thêm cụm), prompt ≤ 7636 byte, mọi câu eval",
