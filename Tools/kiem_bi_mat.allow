@@ -11,3 +11,4 @@ fadc037073de92b4c52b3d9e611c909fbbeca62715df7dee2ecf68d902c0ae77  # jwt fixture 
 891a9a79665d5ac5821a58022ae820a3b4a88e534f2266ce40e38bd10a2925cc  # jwt fixture Backend/tests/test_tester_b05k.py (commit 7615a05) — đã xem 12/10, giả
 047741984df423cbeda6dcbda8e99cfd6654f033022ffdb126476bdc706d39e6  # password fixture Backend/tests/test_b05f_env_mes.py (commit 9d601e2) — đã xem 12/10, giả
 c93d9887208bdef9012927f6dcba0c85ee746677e167678302fd69b9bcbcef23  # password fixture Backend/tests/test_tester_b05.py (commit ff9eacb) — đã xem 12/10, giả
+6bd5eb76f4ffa9e8cb1e8fefc77db0c4da90e04dcdd6555575a39bcf8c617cb7  # password fixture Backend/tests/test_kiem_bi_mat.py:50 (commit ceba294) — đã xem 13/10, giả; chủ SP H33 a
