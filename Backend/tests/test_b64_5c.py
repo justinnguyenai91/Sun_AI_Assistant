@@ -178,9 +178,86 @@ def case_han():
               (te.find("지난 2026년", d) or {}).get("key") != "last_n_years", te.find("지난 2026년", d))
 
 
+def case_vong2():
+    # Vong 2 (tester B64-5c): moi lop co ca am di kem
+    for d in NGAY:
+        # (1) nam dung truoc khoang thang ap cho ca hai dau
+        check("nam 2025 thang 9 den thang 12 @%s" % d, ft("năm 2025 tháng 9 đến tháng 12", d) == ("2025-09-01", "2025-12-31"),
+              ft("năm 2025 tháng 9 đến tháng 12", d))
+        check("cua 2024 thang 3 - thang 5 @%s" % d, ft("của 2024 tháng 3 - tháng 5", d) == ("2024-03-01", "2024-05-31"),
+              ft("của 2024 tháng 3 - tháng 5", d))
+        for q in ("năm 2026 tháng 12 đến tháng 1",              # vat sang 2027 hay viet nguoc?
+                  "năm 2025 tháng 9 đến tháng 12 năm 2026",     # hai nam
+                  "năm 2025 tháng 9 đến tháng 12/2026"):
+            check("hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # am: khong tien to nam -> giu luat cu (khong lay nam la)
+        check("am: line 2025 thang 9 den thang 12 khong 2025 @%s" % d,
+              not (ft("line 2025 tháng 9 đến tháng 12", d) or ("2025",))[0].startswith("2025-09")
+              or d.year == 2026, ft("line 2025 tháng 9 đến tháng 12", d))
+        # (2) D/M vat nam: dau ngay nam truoc
+        for q in ("từ 20/12 đến 5/1", "từ 20/12 tới 5/1"):
+            r = ft(q, d)
+            check("vat nam %r @%s" % (q, d), r is not None and r[0][5:] == "12-20" and r[1][5:] == "01-05"
+                  and int(r[0][:4]) + 1 == int(r[1][:4]) and r[0] <= d.isoformat(), r)  # dau da qua (dang chay thi cuoi o tuong lai, nhu month_span)
+        # am: khoang thuan van cung nam; vat xa (> 6 thang) khong chac -> hoi lai
+        r = ft("từ 5/1 đến 20/12", d)
+        check("am: 5/1 den 20/12 cung nam @%s" % d, r is not None and r[0][:4] == r[1][:4], r)
+        check("am: 20/9 den 3/9 hoi lai @%s" % d, hoi_lai("từ 20/9 đến 3/9", d), (ft("từ 20/9 đến 3/9", d), loai("từ 20/9 đến 3/9", d)))
+        check("du hai nam viet nguoc van doi cho @%s" % d,
+              ft("từ 20/12/2026 đến 5/1/2026", d) == ("2026-01-05", "2026-12-20"), ft("từ 20/12/2026 đến 5/1/2026", d))
+        # (3) moi gach Unicode nhu en dash
+        for g in ("–", "—", "‒", "―", "−"):
+            for q in ("năm 2026%s5" % g, "lỗi năm 2026%s5 line 3" % g, "2026%s5 và tháng 9" % g):
+                check("gach %r: %r hoi lai @%s" % (g, q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+            # am: co khoang trang hai ben = so dem, giu ca nam
+            q = "năm 2026 %s 5 lỗi" % g
+            check("am gach %r: %r ca nam @%s" % (g, q, d), ft(q, d) == ("2026-01-01", "2026-12-31"), ft(q, d))
+        # (4)(5) nam ngoai 1900..2100: hoi lai, khong nem loi, khong doi thanh 2000
+        # khoang ngay: 1900..2100 nhu muc "year"; thang/quy: chi nam 0 (khong dung duoc date) -> hoi lai,
+        # 1000/9999 doc nhu cu (cac test bien date.min/date.max o bo khac dua vao "thang 12/9999")
+        for z in ("0000", "1000", "9999"):
+            kh = ["3 tháng 9 năm %s đến 5 tháng 9 năm %s" % (z, z), "từ 1/9/%s đến 5/9/%s" % (z, z),
+                  "năm %s tháng 9" % z]
+            th = ["tháng 9 năm %s" % z, "tháng 9/%s" % z, "T9/%s" % z, "quý 3 năm %s" % z,
+                  "tháng 9/%s đến tháng 10/%s" % (z, z)]
+            for q in kh + th:
+                try:
+                    ok = hoi_lai(q, d)
+                    r = ft(q, d)
+                except Exception as e:  # noqa: BLE001
+                    ok, r = e, None
+                if q in kh or z == "0000":
+                    check("nam la %r hoi lai @%s" % (q, d), ok is True, ok)
+                else:
+                    check("nam la %r khong nem, khong doi nam @%s" % (q, d),
+                          not isinstance(ok, Exception) and (r is None or r[0].startswith(z)), (ok, r))
+        check("am: thang 9/26 van la 9/2026 @%s" % d, ft("tháng 9/26", d) is not None, ft("tháng 9/26", d))
+        # (6) nam truoc thang + ngay; Q<so> nam YYYY
+        check("nam 2026 thang 9 ngay 5 @%s" % d, ft("năm 2026 tháng 9 ngày 5", d) == ("2026-09-05", "2026-09-05"),
+              ft("năm 2026 tháng 9 ngày 5", d))
+        for q in ("năm 2026 tháng 9 ngày 31", "năm 2026 tháng 9 ngày 5/2025", "năm 2026 tháng 9/2025"):
+            check("hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        check("Q3 nam 2026 @%s" % d, ft("Q3 năm 2026", d) == ("2026-07-01", "2026-09-30"), ft("Q3 năm 2026", d))
+        check("am: LQ3 nam 2026 khong phai quy @%s" % d, ft("LQ3 năm 2026", d) == ("2026-01-01", "2026-12-31"),
+              ft("LQ3 năm 2026", d))
+        # (7) tieng Anh "D Month to D Month"
+        check("3 September to 20 September @%s" % d, (ft("3 September to 20 September", d) or ("",))[0][5:] == "09-03"
+              and ft("3 September to 20 September", d)[1][5:] == "09-20", ft("3 September to 20 September", d))
+        check("September 3 to September 20, 2025 @%s" % d,
+              ft("September 3 to September 20, 2025", d) == ("2025-09-03", "2025-09-20"),
+              ft("September 3 to September 20, 2025", d))
+        check("31 September to 5 October hoi lai @%s" % d, hoi_lai("31 September to 5 October", d),
+              (ft("31 September to 5 October", d), loai("31 September to 5 October", d)))
+        check("am: September to October van la khoang thang @%s" % d,
+              (te.find("September to October", d) or {}).get("key") == "month_span", te.find("September to October", d))
+
+
 def case_redos():
     mau = ["năm 2026 ", "của 2026 tháng ", "1 tháng 9 ", "6 tháng đầu ", "지난 ", "2026–", "year 2026 ",
-           "3 tháng 9 năm ", "first 6 months of ", "năm 2026 - "]
+           "3 tháng 9 năm ", "first 6 months of ", "năm 2026 - ",
+           # vong 2
+           "3 September ", "September 3 ", "3 September to ", "Q3 ", "năm 2026 tháng 9 ", "2026—",
+           "năm 2025 tháng 9 đến "]
     for m in mau:
         for s in (m * (20000 // len(m)), m + " " * 20000 + "x", m + "​" * 20000):
             t0 = time.time()
@@ -191,7 +268,7 @@ def case_redos():
 
 
 def main():
-    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_redos):
+    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_vong2, case_redos):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

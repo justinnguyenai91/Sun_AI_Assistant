@@ -167,7 +167,17 @@ def _year4(v: Optional[str]) -> Optional[int]:
     if not v:
         return None
     n = int(v)
-    return n + 2000 if n < 100 else n
+    # Chi nam 2 so ("T9/26") moi cong 2000; "0000" viet du 4 so la nam 0 (go nham) -> de luat 1900..2100
+    # hoi lai, truoc B64-5c bi doi lang le thanh nam 2000.
+    return n + 2000 if n < 100 and len(str(v).strip()) <= 2 else n
+
+
+def _nam_hop_le(y) -> bool:
+    # Cung khoang voi muc "year": nam ngoai 1900..2100 ("nam 0000", 9999) la go nham, khong doan.
+    try:
+        return 1900 <= int(y) <= 2100
+    except (TypeError, ValueError):
+        return False
 
 
 def _safe(y: int, m: int, d: int) -> Optional[date]:
@@ -325,33 +335,64 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         return (date(y1, 1, 1), date(y2, 12, 31)) if 1900 <= y1 <= 2100 and y2 <= 2100 else None
 
     if rule == "range":
-        y2 = _year4(g.get("y2")) or _year4(g.get("y1"))
-        y1 = _year4(g.get("y1")) or y2
-        explicit = bool(y1 or y2)
-        y1, y2 = y1 or today.year, y2 or today.year
-        a = _safe(y1, int(g["m1"]), int(g["d1"]))
-        b = _safe(y2, int(g["m2"]), int(g["d2"]))
         # B64-5c "D thang M den D thang M": muc nay chiem ca cum, tra None se de muc "thang M" phia
         # duoi lay mot thang -> sai ky lang le. Mo ho thi hoi lai thay vi bo qua.
         mo = _HOI_LAI if params.get("hoi_lai_neu_mo") else None
+        y1g, y2g = _year4(g.get("y1")), _year4(g.get("y2"))
+        if any(y is not None and not _nam_hop_le(y) for y in (y1g, y2g)):
+            return _HOI_LAI                       # "nam 0000": khong doan thanh 2000
+        m1 = _MONTH_NAMES.get(str(g.get("mn1") or "").lower()) or int(g.get("m1") or 0)
+        m2 = _MONTH_NAMES.get(str(g.get("mn2") or "").lower()) or int(g.get("m2") or 0)
+        d1, d2 = int(g.get("d1") or 0), int(g.get("d2") or 0)
+        if y1g and y2g:
+            a, b = _safe(y1g, m1, d1), _safe(y2g, m2, d2)
+            if not a or not b:
+                return mo
+            return (a, b) if a <= b else (b, a)  # du hai nam: viet nguoc chi la doi cho
+        # Thieu it nhat mot nam: dau > cuoi theo (thang, ngay) la VAT NAM ("tu 20/12 den 5/1" = 20/12 nam
+        # truoc -> 05/01), giong luat month_span. Truoc B64-5c bi dao thanh 05/01-20/12 cung nam (B64-5c tester).
+        vat = (m1, d1) > (m2, d2)
+        if vat and mo is not None:
+            # Muc chu "20 thang 12 den 5 thang 1" (B64-5c vong 1, tester giu): van hoi lai khi thieu nam
+            return mo
+        if y1g:
+            y1, y2 = y1g, y1g + vat
+        elif y2g:
+            y1, y2 = y2g - vat, y2g
+        else:
+            y2 = today.year
+            y1 = y2 - vat
+        a, b = _safe(y1, m1, d1), _safe(y2, m2, d2)
         if not a or not b:
             return mo
-        if not explicit and a > today:
-            a2, b2 = _safe(a.year - 1, a.month, a.day), _safe(b.year - 1, b.month, b.day)
-            if not a2 or not b2:
+        if not (y1g or y2g) and a > today:       # chua toi -> lan gan nhat da qua
+            a, b = _safe(a.year - 1, m1, d1), _safe(b.year - 1, m2, d2)
+            if not a or not b:
                 return mo                         # 29/02 lui ve nam thuong
-            a, b = a2, b2
-        if a > b and mo is not None and not (g.get("y1") and g.get("y2")):
-            # "20 thang 12 den 5 thang 1": vat nam hay viet nguoc? khong ghi du hai nam -> khong chac
-            return mo
-        return (a, b) if a <= b else (b, a)
+        if vat and (b - a).days > 183:
+            # "20/9 den 3/9": vat gan ca nam hay viet nguoc? khong chac -> hoi lai (month_span: > 6 thang)
+            return _HOI_LAI
+        return a, b
 
     if rule == "month_span":
         m1 = _MONTH_NAMES.get(str(g.get("mn1") or "").lower()) or int(g.get("m1") or 0)
         m2 = _MONTH_NAMES.get(str(g.get("mn2") or "").lower()) or int(g.get("m2") or 0)
         if not (1 <= m1 <= 12 and 1 <= m2 <= 12):
             return None
+        if params.get("nam_truoc"):
+            # "nam 2025 thang 9 den thang 12": nam dung truoc ap cho ca hai dau. Dao chieu (vat sang nam sau
+            # hay viet nguoc?) hoac con so nam thu hai dinh sau -> khong chac, hoi lai.
+            if g.get("thua") or m1 > m2:
+                return _HOI_LAI
+            y = int(g.get("yt") or 0)
+            if not _nam_hop_le(y):
+                return _HOI_LAI
+            return _month_range(y, m1)[0], _month_range(y, m2)[1]
         y1 = _year4(g.get("y1"))
+        if any(g.get(k) and not 1 <= _year4(g.get(k)) <= 9999 for k in ("y1", "y2", "y")):
+            # "thang 9/0000": nam 0 la falsy -> se bi coi nhu KHONG ghi nam va lay nam nay im lang. Chi chan
+            # nam python khong dung duoc; 9999 van doc nhu cu (cac test bien date.max dua vao)
+            return _HOI_LAI
         # Nam ghi o cuoi cum ("thang 11 den thang 2 nam 2026") thuoc ve thang CUOI:
         # gan cho ca hai thi khoang vat nam bi dao nguoc.
         y2 = (_year4(g.get("y2")) or _year4(g.get("y"))
@@ -463,6 +504,16 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
 
 
 # ------------------------------------------------------------------ dau vao chinh
+def _tinh(e: dict, m, today: date):
+    # B64-5c: luoi an toan — mot cach viet ngay la (nam/thang tran so) khong duoc lam find() nem loi
+    # len lop goi (truoc: "thang 9/0000" -> ValueError). Khong tinh duoc -> hoi lai, khong doan.
+    try:
+        return _compute(e["rule"], e["params"], m.groupdict(), today)
+    except (ValueError, OverflowError) as ex:
+        logger.warning("[ThoiGian] muc %s khong tinh duoc (%s) -> hoi lai", e.get("key"), ex)
+        return _HOI_LAI
+
+
 def _la_mot_dau_khoang(guard: dict, t: str, m) -> bool:
     """Thang vua khop chi la MOT dau cua cau khoang (month_span da truot)?"""
     sau, truoc = guard.get("sau"), guard.get("truoc")
@@ -490,7 +541,7 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
                 continue
             if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                 return None                       # cau dang khoang ma khong doc duoc -> hoi lai
-            r = _compute(e["rule"], e["params"], m.groupdict(), today)
+            r = _tinh(e, m, today)
             if r is _HOI_LAI:
                 return None
             if r:
@@ -628,7 +679,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                     r = _HOI_LAI
                 else:
-                    r = _compute(e["rule"], e["params"], m.groupdict(), today)
+                    r = _tinh(e, m, today)
                 if not r:
                     continue                  # ngay khong ton tai (31/02): khong chiem cho, giong find
                 if r is _HOI_LAI:
@@ -665,7 +716,8 @@ _CAN_TU = re.compile(
 _RONG = "[​-‍⁠﻿­]*"
 # sau moc tan cung bang so: con "-so" / "/so" dinh lien (chi ky tu rong 0, khong khoang trang:
 # "nam 2026 - 5 loi" la so dem, khong phai thang)
-_SO_DINH_SAU = re.compile(_RONG + r"[-–/]" + _RONG + r"\d+")
+# B64-5c: moi dau gach Unicode (‒ – — ― − = U+2012..U+2015, U+2212) cung la gach: "nam 2026—5" truoc ra ca nam
+_SO_DINH_SAU = re.compile(_RONG + r"[-‒-―−/]" + _RONG + r"\d+")
 # truoc moc NAM: con "thang N" / "TN" / "month N" / ten thang dung ngay truoc. Neo "$" chi chay tren
 # lat cat <= 40 ky tu (khong quet ca cau dai -> khong ReDoS).
 _THANG_TRUOC = re.compile(

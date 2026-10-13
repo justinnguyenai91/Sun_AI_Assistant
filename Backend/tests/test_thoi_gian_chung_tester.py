@@ -209,6 +209,9 @@ _B64_5C_KHOANG_NGAY = re.compile(
 _B64_5C_N_THANG = re.compile(
     r"\d{1,2}\s*th[aá]ng\s*(?:[dđ][aầ]u|cu[oố]i)\s*(?:c[uủ]a\s*)?n[aă]m\s*\d{4}"
     r"|(?:first|last)\s+\d{1,2}\s+months?\s+(?:of|in)\s+(?:(?:the\s+)?year\s+)?\d{4}", re.I)
+_B64_5C_TIEN_TO = r"(?:n[aă]m|c[uủ]a|tr[oò]ng)\s*(?:19|20)\d{2}\s*(?:[-–,]\s*)?"
+_B64_5C_NAM_TRUOC_NGAY = re.compile(_B64_5C_TIEN_TO + r"th[aá]ng\s*\d{1,2}\s*(?:,\s*)?ng[aà]y\s*\d{1,2}", re.I)
+_B64_5C_NAM_TRUOC_KHOANG = re.compile(_B64_5C_TIEN_TO + r"(?:t[uừ]\s*)?th[aá]ng\s*\d{1,2}\s*\D{1,12}?\d{1,2}", re.I)
 
 
 def _b64_5c_doi_co_chu_dich(a, b):
@@ -229,6 +232,20 @@ def _b64_5c_doi_co_chu_dich(a, b):
         return a is None or a["key"] in ("year", "last_n_months")
     if k.startswith("last_n_") and t.startswith("지난"):
         return a is None
+    # B64-5c vong 2 (tester B64-5c): cac cach viet duoi day truoc mat nam / mat ky / dao khoang
+    if k == "quarter_year" and re.fullmatch(r"q[1-4]\s*n[aă]m\s*\d{4}", t, re.I):
+        return a is None or a["key"] == "year"          # "Q3 nam 2026": cu ra ca nam
+    if k == "day_text" and _B64_5C_NAM_TRUOC_NGAY.fullmatch(t):
+        return a is None or a["key"] == "year"          # "nam 2026 thang 9 ngay 5": cu ra ca nam
+    if k == "month_span" and _B64_5C_NAM_TRUOC_KHOANG.fullmatch(t):
+        # cu: "thang 9 den thang 12" bo mat nam dung truoc -> cung thang, nam bat ky
+        return a is None or (a["key"] == "month_span" and (a["from"][5:], a["to"][5:]) == (b["from"][5:], b["to"][5:]))
+    if k == "date_range" and re.search(r"[a-z]\s+(?:to|until|through|thru)\s+\d|\d\s+(?:to|until|through|thru)\s+[a-z]", t, re.I):
+        # "3 September to 20 September": cu lay ca thang (ten thang dau) hoac mot ngay ("September 20, 2025")
+        return a is None or a["key"] in ("month", "month_year", "day_text")
+    if k == "date_range" and a is not None and a["key"] == "date_range" and int(b["from"][:4]) + 1 == int(b["to"][:4]):
+        # "tu 20/12 den 5/1": cu tu dao thanh 05/01-20/12 cung nam (hoac 01/01-31/12); moi vat nam
+        return a["from"][:4] == a["to"][:4] and a["from"][5:] == b["to"][5:] and a["to"][5:] == b["from"][5:]
     return False
 
 
