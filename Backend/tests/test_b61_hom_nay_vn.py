@@ -156,7 +156,7 @@ GIU = {
     "app/planner/context_manager.py": 3,     # utcnow() tuoi ngu canh, so voi updated_at UTC
     "app/ca_nhan.py": 1,                     # utcnow() so voi cot DB UTC
     # B64-5: semantic_resolver bo nhanh truoc/sau ngay (date.today() +/- 100 / 10 nam) -> khong con cho GIU
-    "app/admin_api.py": 1,                   # (utcnow() + 7h).date(): da la ngay VN
+    # B64-8: admin_api feedback_list bo (utcnow() + 7h).date() -> gio_vn.ky_mac_dinh() -> khong con cho GIU
     "app/app.py": 1,                         # _started_at = utcnow(): moc uptime, khong phai ngay
 }
 MAU = re.compile(r"\.today\(\)|\bdate\.today\b|\.now\(\s*\)|\.utcnow\(\)|\btime\.localtime\(")

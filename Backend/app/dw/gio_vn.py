@@ -57,7 +57,7 @@ def _ngay_vn(now):
 def ky_mac_dinh(now=None):
     """Ky mac dinh khi nguoi goi khong gui ky (H27 b): (ngay 1 thang VN, hom nay VN).
     Den hom nay chu khong den cuoi thang: cuoi thang la ngay chua xay ra, ky mo nao cung di MES API."""
-    d = hom_nay(now)
+    d = _ngay_vn(now)  # nhan ca date tran (nguoi goi da co ngay VN) nhu thang_da_qua
     return d.replace(day=1), d
 
 
