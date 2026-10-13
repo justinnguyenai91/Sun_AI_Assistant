@@ -776,6 +776,11 @@ UNIT = [
      "điều khiển / > 100 ký tự, SQL ngoài danh sách trắng bị chặn, 'có thể đã dùng' + NCC theo vật tư, bị cắt / "
      "không tìm thấy / không nối được, FAC01 không thấy DJVN1, cổng kho hỏng → đường cũ, 0 lượt LLM",
      ["tests/test_truy_vet_chat.py"], ""),
+    # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
+    ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
+     "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
+     "index lot_no, ghim danh sách công cụ",
+     ["tests/test_b10b_2c_tester.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "
