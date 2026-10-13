@@ -575,6 +575,8 @@ UNIT = [
     ("B64-4: rewriter thôi tự đổi ngày — 'từ đầu năm'/'N tháng gần nhất'/'year to date' đi nguyên văn tới bộ đọc trung tâm "
      "(vi/en/ko, có/không nhà máy, LLM chép/đổi dạng/bỏ/thêm cụm), prompt ≤ 7636 byte, mọi câu eval",
      ["tests/test_b64_4_rewriter.py"], ""),
+    ("B64-4 tester — bộ gác kỳ theo hôm nay: câu đúng giữ nguyên, cắt cụm không mất chữ, ngày biên, prompt, ReDoS, log",
+     ["tests/test_b64_4_tester.py"], ""),
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
