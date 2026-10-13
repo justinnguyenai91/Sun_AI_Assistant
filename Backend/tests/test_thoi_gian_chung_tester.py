@@ -243,6 +243,12 @@ def _b64_5c_doi_co_chu_dich(a, b):
     if k == "date_range" and re.search(r"[a-z]\s+(?:to|until|through|thru)\s+\d|\d\s+(?:to|until|through|thru)\s+[a-z]", t, re.I):
         # "3 September to 20 September": cu lay ca thang (ten thang dau) hoac mot ngay ("September 20, 2025")
         return a is None or a["key"] in ("month", "month_year", "day_text")
+    # B64-5c vong 3: "3/9/2026 - 20/9/2026" khong "tu" — cu chi lay ngay dau (day_full); "nam 2026 quy 3 den
+    # quy 4" — cu ra ca nam / mot quy
+    if k == "date_range" and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}\s*\S{1,3}\s*\d{1,2}/\d{1,2}/\d{4}", t):
+        return a is None or (a["key"] == "day_full" and a["from"] == a["to"] == b["from"])
+    if k == "month_span" and re.fullmatch(_B64_5C_TIEN_TO + r"qu[yý]\s*\w+\s*\D{1,12}?\s*\w+", t, re.I):
+        return a is None or a["key"] in ("year", "quarter", "quarter_year")
     if k == "date_range" and a is not None and a["key"] == "date_range" and int(b["from"][:4]) + 1 == int(b["to"][:4]):
         # "tu 20/12 den 5/1": cu tu dao thanh 05/01-20/12 cung nam (hoac 01/01-31/12); moi vat nam
         return a["from"][:4] == a["to"][:4] and a["from"][5:] == b["to"][5:] and a["to"][5:] == b["from"][5:]

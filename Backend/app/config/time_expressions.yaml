@@ -139,6 +139,8 @@ expressions:
   # params: ngay khong ton tai ("31 thang 9") -> hoi lai; muc D/M phia tren van bo qua nhu cu.
   # Vat nam / viet nguoc / nam ngoai 1900..2100: luat chung cua rule range (_compute), ca hai muc nhu nhau.
   # Hai dau deu phai dang "D thang M": "line 2 thang 9" / "2 thang 9" khong co dau noi -> van la thang 9.
+  # "20/9/2026 den 3/9/2026", "3/9/2026 - 20/9/2026" khong co "tu" (B64-5c vong 3): truoc chi ra MOT ngay
+  # (ngay dau). Bat buoc du nam 4 so o ca hai dau: "3/9 - 20/9" van nhu cu (co the la ma / ty le).
   # Tieng Anh "3 September to 20 September" / "September 3 to September 20" (tester B64-5c): truoc ra ca
   # thang 9. Bat buoc ten thang o ca hai dau ("September 3 to 20" con mo: 20 cai gi?).
   - key: date_range
@@ -147,6 +149,7 @@ expressions:
     patterns:
       vi:
         - '(?:t[uừ]@KT@)?(?:ng[aà]y@KT@)?(?<![\d/.,])(?P<d1>\d{1,2})@KT1@th[aá]ng@KT@(?P<m1>1[0-2]|0?[1-9])(?!\d)(?:@KT@(?:/|n[aă]m)@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|[-–—~])@KT@(?:ng[aà]y@KT@)?(?P<d2>\d{1,2})@KT1@th[aá]ng@KT@(?P<m2>1[0-2]|0?[1-9])(?!\d)(?:@KT@(?:/|n[aă]m)@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?<![\d/.,])(?P<d1>3[01]|[12]\d|0?[1-9])/(?P<m1>1[0-2]|0?[1-9])/(?P<y1>\d{4})(?!\d)@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|[-–—~])@KT@(?P<d2>3[01]|[12]\d|0?[1-9])/(?P<m2>1[0-2]|0?[1-9])/(?P<y2>\d{4})(?![\d/])'
       en:
         - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|[-–—~])@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
         - '(?:\b(?:from|between)@KT1@)?\b(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|[-–—~])@KT@(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
@@ -161,6 +164,13 @@ expressions:
     patterns:
       vi:
         - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<yt>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?(?:t[uừ]@KT@)?th[aá]ng@KT@(?P<m1>1[0-2]|0?[1-9])(?!\d)(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)(?P<thua>@KT@(?:/|-|n[aă]m)@KT@\d)?'
+  # Cung lop cho QUY (B64-5c vong 3): "nam 2026 quy 3 den quy 4" truoc chi ra Q3 (muc quarter_year nam-truoc
+  # an "nam 2026 quy 3", "quy 4" roi rot). Luat nhu tren: dao chieu / nam thu hai dinh sau -> hoi lai.
+  - key: month_span
+    rule: quarter_span
+    patterns:
+      vi:
+        - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<yt>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?(?:t[uừ]@KT@)?qu[yý]@KT@(?P<q1>[1-4]|iv|i{1,3})\b(?:\s*@NOI_THANG@\s*(?:qu[yý]\s*)?|\s+qu[yý]\s*)(?P<q2>[1-4]|iv|i{1,3})\b(?P<thua>@KT@(?:/|-|n[aă]m)@KT@\d)?'
 
   # ------------------------------------------------------------ khoang THANG
   # "tu thang 3 den thang 9", "thang 2 den thang 6" (khong "tu"), "thang 1/2026 ->

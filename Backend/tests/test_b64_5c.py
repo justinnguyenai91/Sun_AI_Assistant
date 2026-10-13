@@ -112,12 +112,12 @@ def case_khoang_ngay():
                       ("1 tháng 9 đến 15 tháng 10 năm 2025", ("2025-09-01", "2025-10-15")),
                       ("20 tháng 12 năm 2025 đến 5 tháng 1 năm 2026", ("2025-12-20", "2026-01-05")),
                       ("1 tháng 2 năm 2028 đến 29 tháng 2 năm 2028", ("2028-02-01", "2028-02-29")),
-                      ("1 tháng 9/2025 đến 15 tháng 10/2025", ("2025-09-01", "2025-10-15")),
-                      # ca hai dau ghi nam: viet nguoc chi la doi cho, tinh lai bien theo ngay
-                      ("20 tháng 9 năm 2026 đến 3 tháng 9 năm 2026", ("2026-09-03", "2026-09-20"))):
+                      ("1 tháng 9/2025 đến 15 tháng 10/2025", ("2025-09-01", "2025-10-15"))):
             check("khoang co nam %r %s" % (q, d), ft(q, d) == wt, (ft(q, d), loai(q, d)))
         # khong chac -> hoi lai: ngay khong ton tai, vat nam khong ghi nam, viet nguoc
+        # vong 3 (dieu phoi): ghi du hai nam ma viet nguoc cung hoi lai — ca cu khoa "tu doi cho" da bo
         for q in ("31 tháng 9 đến 5 tháng 10", "20 tháng 12 đến 5 tháng 1", "20 tháng 9 đến 3 tháng 9",
+                  "20 tháng 9 năm 2026 đến 3 tháng 9 năm 2026", "5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025",
                   "1 tháng 12 đến 15 tháng 1 năm 2026", "29 tháng 2 năm 2027 đến 3 tháng 3 năm 2027"):
             check("khoang hoi lai %r %s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
         # ca am: khong phai khoang -> giu luat thang
@@ -203,8 +203,28 @@ def case_vong2():
         r = ft("từ 5/1 đến 20/12", d)
         check("am: 5/1 den 20/12 cung nam @%s" % d, r is not None and r[0][:4] == r[1][:4], r)
         check("am: 20/9 den 3/9 hoi lai @%s" % d, hoi_lai("từ 20/9 đến 3/9", d), (ft("từ 20/9 đến 3/9", d), loai("từ 20/9 đến 3/9", d)))
-        check("du hai nam viet nguoc van doi cho @%s" % d,
-              ft("từ 20/12/2026 đến 5/1/2026", d) == ("2026-01-05", "2026-12-20"), ft("từ 20/12/2026 đến 5/1/2026", d))
+        # vong 3 (dieu phoi): du hai nam ma viet nguoc -> hoi lai, KHONG doi cho (vong 2 khoa doi cho, da bo)
+        for q in ("từ 20/12/2026 đến 5/1/2026", "từ 20/9/2026 đến 3/9/2026", "20/9/2026 - 3/9/2026",
+                  "20/9/2026 đến 3/9/2026", "from 20 September 2026 to 3 September 2026", "from 20/9/2026 to 3/9/2026"):
+            check("du hai nam viet nguoc hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # khong "tu", du nam: thuan chieu ra khoang (truoc chi ra ngay dau)
+        for q, wt in (("3/9/2026 đến 20/9/2026", ("2026-09-03", "2026-09-20")),
+                      ("3/9/2026 - 20/9/2026", ("2026-09-03", "2026-09-20")),
+                      ("20/12/2025 - 5/1/2026", ("2025-12-20", "2026-01-05"))):
+            check("khoang D/M/Y khong tu %r @%s" % (q, d), ft(q, d) == wt, ft(q, d))
+        check("am: 3/9 - 20/9 (khong nam) khong thanh khoang @%s" % d,
+              (te.find("3/9 - 20/9", d) or {}).get("key") != "date_range", te.find("3/9 - 20/9", d))
+        check("ngay khong ton tai 31/9/2026 - 3/10/2026 hoi lai @%s" % d, hoi_lai("31/9/2026 - 3/10/2026", d),
+              ft("31/9/2026 - 3/10/2026", d))
+        # quy: nam dung truoc khoang quy
+        for q, wt in (("năm 2026 quý 3 đến quý 4", ("2026-07-01", "2026-12-31")),
+                      ("của 2025 quý 1 - quý 2", ("2025-01-01", "2025-06-30")),
+                      ("năm 2026 quý III đến IV", ("2026-07-01", "2026-12-31"))):
+            check("khoang quy %r @%s" % (q, d), ft(q, d) == wt, ft(q, d))
+        for q in ("năm 2026 quý 4 đến quý 3", "năm 2026 quý 3 đến quý 4/2025", "năm 2026 quý 3 đến quý 4 năm 2027"):
+            check("khoang quy hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        check("am: nam 2026 quy 3 van mot quy @%s" % d, ft("năm 2026 quý 3", d) == ("2026-07-01", "2026-09-30"),
+              ft("năm 2026 quý 3", d))
         # (3) moi gach Unicode nhu en dash
         for g in ("–", "—", "‒", "―", "−"):
             for q in ("năm 2026%s5" % g, "lỗi năm 2026%s5 line 3" % g, "2026%s5 và tháng 9" % g):
@@ -257,7 +277,7 @@ def case_redos():
            "3 tháng 9 năm ", "first 6 months of ", "năm 2026 - ",
            # vong 2
            "3 September ", "September 3 ", "3 September to ", "Q3 ", "năm 2026 tháng 9 ", "2026—",
-           "năm 2025 tháng 9 đến "]
+           "năm 2025 tháng 9 đến ", "năm 2026 quý 3 ", "năm 2026 quý 3 đến ", "3/9/2026 ", "3/9/2026 - "]
     for m in mau:
         for s in (m * (20000 // len(m)), m + " " * 20000 + "x", m + "​" * 20000):
             t0 = time.time()

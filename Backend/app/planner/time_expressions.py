@@ -348,7 +348,9 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             a, b = _safe(y1g, m1, d1), _safe(y2g, m2, d2)
             if not a or not b:
                 return mo
-            return (a, b) if a <= b else (b, a)  # du hai nam: viet nguoc chi la doi cho
+            # Du hai nam ma dau > cuoi ("20/9/2026 den 3/9/2026", ca khi khac nam): go nham hay viet nguoc?
+            # Dieu phoi B64-5c vong 3: luon hoi lai, khong tu doi cho (truoc tu dao im lang).
+            return (a, b) if a <= b else _HOI_LAI
         # Thieu it nhat mot nam: dau > cuoi theo (thang, ngay) la VAT NAM ("tu 20/12 den 5/1" = 20/12 nam
         # truoc -> 05/01), giong luat month_span. Truoc B64-5c bi dao thanh 05/01-20/12 cung nam (B64-5c tester).
         vat = (m1, d1) > (m2, d2)
@@ -428,6 +430,14 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         if date(y1, m1, 1) > today:               # chua toi -> lan gan nhat da qua
             y1, y2 = y1 - 1, y2 - 1
         return _month_range(y1, m1)[0], _month_range(y2, m2)[1]
+
+    if rule == "quarter_span":
+        # B64-5c vong 3 "nam 2026 quy 3 den quy 4": luat nhu month_span nam_truoc
+        q1, q2 = (_ROMAN.get(str(g.get(k) or "").lower()) or int(g.get(k) or 0) for k in ("q1", "q2"))
+        y = int(g.get("yt") or 0)
+        if g.get("thua") or not (1 <= q1 <= q2 <= 4) or not _nam_hop_le(y):
+            return _HOI_LAI
+        return _quarter_range(y, q1)[0], _quarter_range(y, q2)[1]
 
     if rule == "n_thang_dau":
         # B64-5c "N thang dau/cuoi nam Y". Khong co nam -> nam nao (nay? vua xong?) khong chac -> hoi lai;
