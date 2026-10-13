@@ -2,6 +2,7 @@ import os
 from typing import Dict, Any, Optional
 import logging
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import time_expressions  # B64-1: "N don vi gan nhat" tinh mot cho
 
 try:
     import yaml
@@ -239,16 +240,15 @@ class QueryBuilder:
                     except Exception:
                         # fallthrough to other handlers
                         pass
-                # structured {value, unit}
+                # structured {value, unit}: dang cu, resolver khong con sinh (B64-1). Con toi day
+                # (LLM args, ngu canh cu) thi tinh THANG LICH qua bo doc trung tam, khong 30/365 ngay.
                 val = tr.get("value")
-                unit = tr.get("unit", "").lower()
-                today = gio_vn.hom_nay()
-                if unit.startswith("year") and isinstance(val, int):
-                    from_date = today - timedelta(days=365 * val)
-                    return {"from": from_date.isoformat(), "to": today.isoformat()}
-                if unit.startswith("month") and isinstance(val, int):
-                    from_date = today - timedelta(days=30 * val)
-                    return {"from": from_date.isoformat(), "to": today.isoformat()}
+                if "value" in tr or "unit" in tr:
+                    logger.warning("time_range value/unit cu: %s", tr)
+                if isinstance(val, int) and not isinstance(val, bool):
+                    r = time_expressions.last_n_range(val, tr.get("unit"), gio_vn.hom_nay())
+                    if r:
+                        return {"from": r[0].isoformat(), "to": r[1].isoformat()}
 
             # string: ISO range like '2024-01-01/2024-01-31' or single ISO date
             if isinstance(tr, str):
@@ -264,9 +264,10 @@ class QueryBuilder:
                 if tr.endswith("_years"):
                     try:
                         years = int(tr.split("_")[0])
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(days=365 * years)
-                        return {"from": from_date.isoformat(), "to": today.isoformat()}
+                        logger.warning("time_range value/unit cu: %s", tr)
+                        r = time_expressions.last_n_range(years, "year", gio_vn.hom_nay())
+                        if r:
+                            return {"from": r[0].isoformat(), "to": r[1].isoformat()}
                     except Exception:
                         pass
                 # single ISO date -> treat as from=<date> to=<date>

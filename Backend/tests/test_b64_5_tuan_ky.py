@@ -382,7 +382,8 @@ def case_resolver_hoi_lai():
             check("(7) resolver hoi lai, khong du phong %r" % q, tr(q) is None, tr(q))
             check("(7) resolver hoi lai, khong ke thua ky cu %r" % q, tr(q, sc) is None, tr(q, sc))
         # khong co cum hoi lai: du phong / ke thua giu nguyen
-        check("(7) '6 tháng' van du phong", tr("lỗi 6 tháng") == {"value": 6, "unit": "months"}, tr("lỗi 6 tháng"))
+        # B64-1 (H26 a): "N thang" tron khong con du phong {value, unit} -> hoi lai
+        check("(7) '6 tháng' tron hoi lai", tr("lỗi 6 tháng") is None, tr("lỗi 6 tháng"))
         check("(7) cau khong thoi gian van ke thua", tr("theo model đi", sc) == {"from": "2026-09-01", "to": "2026-09-30"},
               tr("theo model đi", sc))
         check("(7) resolver sau ngay 5/9", tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-10-12"},

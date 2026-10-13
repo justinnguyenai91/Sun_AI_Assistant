@@ -14,6 +14,31 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def _ky_value_unit(tr) -> "tuple | None":
+    """time_range dang cu {value, unit} / 'N_years' -> (from, to) ISO, hoac None.
+
+    B64-1: truoc day tinh thang = 30 ngay, nam = 365 ngay, ngay/tuan lech 1 ngay so voi bo doc
+    trung tam -> cung mot cau, ky gui MES khac ky Sun bao. Gio tinh qua time_expressions.last_n_range
+    (thang lich, gio VN). Unit / value la -> None, khong doan.
+    """
+    from app.planner import time_expressions
+    if isinstance(tr, dict):
+        val, unit = tr.get("value"), tr.get("unit")
+    elif isinstance(tr, str) and tr.endswith("_years"):
+        try:
+            val, unit = int(tr.split("_")[0]), "year"
+        except ValueError:
+            return None
+    else:
+        return None
+    if not isinstance(val, int) or isinstance(val, bool):
+        return None
+    logger.warning("time_range value/unit cu: %s", tr)
+    r = time_expressions.last_n_range(val, unit, gio_vn.hom_nay())
+    return (r[0].isoformat(), r[1].isoformat()) if r else None
+
+
 # Ma MES tu choi token (601 = unauthorized_invalid_token). Giong oee/wh/supply_service.
 AUTH_STATUSES = (401, 403, 601)
 
@@ -436,7 +461,6 @@ class ApiDataAdapter:
             return self.base_url.replace("/report", str(ep).strip())
 
         def _build_effective_filters() -> Dict[str, Any]:
-            from datetime import date, timedelta
             effective: Dict[str, Any] = {}
             for k, v in (self._resolve_factory_defaults(execution_plan) or {}).items():
                 if v is None:
@@ -466,26 +490,10 @@ class ApiDataAdapter:
             # Convert time_range {value, unit} to from/to dates if not already present
             tr = effective.get("time_range")
             if tr and isinstance(tr, dict) and "from" not in effective:
-                val = tr.get("value")
-                unit = tr.get("unit", "").lower()
-                today = gio_vn.hom_nay()
-                if unit.startswith("year") and isinstance(val, int):
-                    from_date = today - timedelta(days=365 * val)
-                    effective["from"] = from_date.isoformat()
-                    effective["to"] = today.isoformat()
-                elif unit.startswith("month") and isinstance(val, int):
-                    from_date = today - timedelta(days=30 * val)
-                    effective["from"] = from_date.isoformat()
-                    effective["to"] = today.isoformat()
-                elif unit.startswith("week") and isinstance(val, int):
-                    from_date = today - timedelta(weeks=val)
-                    effective["from"] = from_date.isoformat()
-                    effective["to"] = today.isoformat()
-                elif unit.startswith("day") and isinstance(val, int):
-                    from_date = today - timedelta(days=val)
-                    effective["from"] = from_date.isoformat()
-                    effective["to"] = today.isoformat()
-            
+                ky = _ky_value_unit(tr)
+                if ky:
+                    effective["from"], effective["to"] = ky
+
             return effective
 
         def _apply_fixed_and_mapped(target: Dict[str, Any], effective_filters: Dict[str, Any]):
@@ -664,45 +672,12 @@ class ApiDataAdapter:
                     params["from"] = str(explicit_from)
                 if explicit_to:
                     params["to"] = str(explicit_to)
-            from datetime import date, timedelta
             # support structured time_range {value, unit} or legacy string
             if tr:
-                if isinstance(tr, dict):
-                    val = tr.get("value")
-                    unit = tr.get("unit", "").lower()
-                    if unit.startswith("year") and isinstance(val, int):
-                        years = val
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(days=365 * years)
-                        params.setdefault("from", from_date.isoformat())
-                        params.setdefault("to", today.isoformat())
-                    elif unit.startswith("month") and isinstance(val, int):
-                        months = val
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(days=30 * months)
-                        params.setdefault("from", from_date.isoformat())
-                        params.setdefault("to", today.isoformat())
-                    elif unit.startswith("week") and isinstance(val, int):
-                        weeks = val
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(weeks=weeks)
-                        params.setdefault("from", from_date.isoformat())
-                        params.setdefault("to", today.isoformat())
-                    elif unit.startswith("day") and isinstance(val, int):
-                        days = val
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(days=days)
-                        params.setdefault("from", from_date.isoformat())
-                        params.setdefault("to", today.isoformat())
-                elif isinstance(tr, str) and tr.endswith("_years"):
-                    try:
-                        years = int(tr.split("_")[0])
-                        today = gio_vn.hom_nay()
-                        from_date = today - timedelta(days=365 * years)
-                        params.setdefault("from", from_date.isoformat())
-                        params.setdefault("to", today.isoformat())
-                    except Exception:
-                        pass
+                ky = _ky_value_unit(tr)
+                if ky:
+                    params.setdefault("from", ky[0])
+                    params.setdefault("to", ky[1])
 
             # Do NOT send groupBy to MES by default.
             # We fetch raw rows and do grouping/aggregation in backend response phase.
