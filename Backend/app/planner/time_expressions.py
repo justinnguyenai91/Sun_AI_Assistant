@@ -522,6 +522,20 @@ def is_open(period: Optional[Dict[str, Any]], today: Optional[date] = None) -> b
     return gio_vn.ky_con_chay(str(period["to"]), today or today_vn())
 
 
+# B64-4: luat co moc tinh tu HOM NAY (ket thuc / dat moc theo ngay chay). LLM viet lai cau tung tu
+# quy doi nhung cum nay ra thang ("tu dau nam" -> "tu thang 1 den thang 10" = lo 18 ngay), nen
+# app.py can biet cum nao phai giu nguyen van. "month"/"day"/"quarter" thieu nam chi dung hom nay
+# de chon nam (ke thua ngu canh, chu SP giu) -> khong tinh.
+_RULE_THEO_HOM_NAY = frozenset({"to_date", "last_n", "since_month", "fixed", "weekday", "after_day"})
+
+
+def ky_theo_hom_nay(key: Optional[str]) -> bool:
+    """Key (trong time_expressions.yaml) co luat tinh ky theo hom nay khong. Key la -> False."""
+    if not key:
+        return False
+    return any(e["key"] == key and e["rule"] in _RULE_THEO_HOM_NAY for e in _load()["entries"])
+
+
 # ------------------------------------------------------------------ moi cum trong cau (B64-0)
 # find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py, semantic_resolver,
 # tool_selector) vi the tu viet regex "theo tuan", "tuan nay"... moi noi mot kieu, lech nhau
