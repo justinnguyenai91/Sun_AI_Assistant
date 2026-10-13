@@ -84,6 +84,8 @@ UNIT = [
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
      ["tests/test_b64_5_tuan_ky.py"], ""),
+    ("B64-1 tester: tháng lịch cuối tháng/năm nhuận 4 đường, không mất kỳ, N tháng/năm trơn hỏi lại, ReDoS",
+     ["tests/test_b64_1_tester.py"], ""),
     ("B64-5 tester: tuần ISO vắt năm/W53 tính tay, kỳ hiện tại/ngoái 5 ngày biên, quý/khoảng tháng, tần suất vs chia, hỏi lại, resolver không nuốt số tuần thành cửa sổ tương đối",
      ["tests/test_b64_5_tester.py"], ""),
     ("B64-5 v3: câu gốc có cụm hỏi lại → cả kỳ chưa rõ: find() None, 'sau ngày X đến Y' hỏi lại, resolver xét cả "
