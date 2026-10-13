@@ -303,9 +303,8 @@ class WhService:
         date_to = str(filters.get("to") or "")
         if not date_from or not date_to:
             # Unparseable/missing range: default to the current month instead of failing.
-            from datetime import date as _date
-            today = gio_vn.hom_nay()
-            date_from = date_from or today.replace(day=1).isoformat()
+            dau, today = gio_vn.ky_mac_dinh()
+            date_from = date_from or dau.isoformat()
             date_to = date_to or today.isoformat()
             logger.info("[WH] missing time range, defaulting to current month %s..%s", date_from, date_to)
         view = str((plan.get("fixed_params") or {}).get("view") or "gr")

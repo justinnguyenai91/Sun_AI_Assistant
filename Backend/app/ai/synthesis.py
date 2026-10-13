@@ -253,7 +253,7 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
         return None
     now = gio_vn.bay_gio()
     today = now.date().isoformat()
-    if d_to < today:
+    if not gio_vn.ky_con_chay(d_to, now.date()):
         return None                      # ky da dong, cham KPI binh thuong
     same_day = d_from == d_to == today
     hhmm = now.strftime("%H:%M")

@@ -140,7 +140,7 @@ def case_view_execute():
     import inspect
     from app.adapters import views_service
     src = inspect.getsource(views_service)
-    check("views: from mac dinh = dau thang VN", "gio_vn.hom_nay().replace(day=1)" in src)
+    check("views: from mac dinh = dau thang VN", "gio_vn.ky_mac_dinh()" in src)  # B64-8: ky mac dinh mot cho
     check("views: khong date.today()", "date.today()" not in src)
 
 

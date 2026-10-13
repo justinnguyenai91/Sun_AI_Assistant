@@ -519,7 +519,7 @@ def is_open(period: Optional[Dict[str, Any]], today: Optional[date] = None) -> b
     """Ky con dang chay (bao gom hom nay)."""
     if not period or not period.get("to"):
         return False
-    return str(period["to"]) >= (today or today_vn()).isoformat()
+    return gio_vn.ky_con_chay(str(period["to"]), today or today_vn())
 
 
 # ------------------------------------------------------------------ moi cum trong cau (B64-0)

@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import asyncpg
 
+from app.dw import gio_vn
 from app.dw import hoi_sau as hs
 
 logger = logging.getLogger(__name__)
@@ -427,24 +428,10 @@ def _snapshot_date(comment: Any) -> Optional[date]:
         return None
 
 
-def _next_month_start(month: str) -> Optional[date]:
-    m = re.fullmatch(r"(\d{4})-(\d{2})", str(month or "").strip())
-    if not m or not 1 <= int(m.group(2)) <= 12:
-        return None
-    y, mo = int(m.group(1)), int(m.group(2))
-    return date(y + 1, 1, 1) if mo == 12 else date(y, mo + 1, 1)
-
-
 def month_closed(month: str, now_vn: datetime, snap: Optional[date]) -> bool:
-    """Luat chu SP 01/10: thang lich M da dong <=> gio VN da qua het M VA ban sao kho co ngay >= ngay 1 thang M+1.
-    Dieu kien hai: ban sao chup trong thang M (vd 30/09) chua co nhung dong MES ghi cuoi ngay cuoi thang.
-    Thieu ngay ban sao (comment hong) -> coi la MO: khong chung minh duoc kho da du thang thi di API."""
-    nxt = _next_month_start(month)
-    if nxt is None or snap is None or not isinstance(now_vn, datetime):
-        return False
-    # Gio co mui gio -> doi sang VN; gio tran coi la gio VN (nguoi goi da tinh san)
-    now_d = (now_vn.astimezone(VN_TZ) if now_vn.tzinfo else now_vn).date()
-    return now_d >= nxt and snap >= nxt
+    """Thang lich M da dong (gio VN qua het M VA ban sao >= ngay 1 thang M+1) — luat o gio_vn.thang_dong (B64-8).
+    Giu ten cu: cac module doc kho / data_freshness van goi qua dw_reader."""
+    return gio_vn.thang_dong(month, now_vn, snap)
 
 
 def months_between(frm: date, to: date) -> List[str]:

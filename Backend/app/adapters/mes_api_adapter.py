@@ -1014,7 +1014,7 @@ class ApiDataAdapter:
             return None
         # Loc som theo dong ho (khong DB, khong MES): thang chua qua het thi chac chan mo -> API, khoi kiem token
         now = _dt.now(dw_reader.VN_TZ)
-        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+        if not all(gio_vn.thang_da_qua(m, now) for m in dw_reader.months_between(d_from, d_to)):
             return None
 
         async def period(code: str, _month: str):
@@ -1119,7 +1119,7 @@ class ApiDataAdapter:
             return None
         # Loc som theo dong ho: thang chua qua het thi chac chan mo -> API, khoi kiem token
         now = _dt.now(dw_reader.VN_TZ)
-        if not all(dw_reader.month_closed(m, now, _date.max) for m in dw_reader.months_between(d_from, d_to)):
+        if not all(gio_vn.thang_da_qua(m, now) for m in dw_reader.months_between(d_from, d_to)):
             return None
 
         async def period(code: str, _month: str):

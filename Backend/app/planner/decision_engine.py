@@ -254,19 +254,16 @@ _TIME_BASED_ENTITIES = {
 
 
 def _ensure_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
-    from datetime import date
-    import calendar
-
     entity = str(plan.get("entity") or "")
     if entity not in _TIME_BASED_ENTITIES:
         return plan
     filters = plan.get("filters") or {}
     if filters.get("from") and filters.get("to"):
         return plan
-    today = gio_vn.hom_nay()
-    last_day = calendar.monthrange(today.year, today.month)[1]
-    filters["from"] = date(today.year, today.month, 1).isoformat()
-    filters["to"] = date(today.year, today.month, last_day).isoformat()
+    # H27 b: dau thang VN -> HOM NAY (khong phai cuoi thang: ngay chua toi khong co du lieu, ky mo di MES API)
+    d_from, d_to = gio_vn.ky_mac_dinh()
+    filters["from"] = d_from.isoformat()
+    filters["to"] = d_to.isoformat()
     plan["filters"] = filters
     plan["time_defaulted"] = {"from": filters["from"], "to": filters["to"]}
     return plan

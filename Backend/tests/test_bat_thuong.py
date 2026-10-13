@@ -574,7 +574,7 @@ DOT_BIEN = [
      "WHERE is_valid AND date BETWEEN DATE '{a}' AND DATE '{b}' AND line_id"),
     ("bo loc go-live SQL", "    return \" AND \".join(parts) or \"TRUE\"", "    return \"TRUE\""),
     ("bo chan go-live o ky", "if g and d0 < datetime.date.fromisoformat(g):", "if False:"),
-    ("nhan thang mo", "if d1 >= dau_thang:", "if False:"),
+    ("nhan thang mo", "if not gio_vn.thang_da_qua(\"%04d-%02d\" % (d1.year, d1.month), hn):", "if False:"),
     ("san luong mot chieu", "HAI_CHIEU = (\"san_luong\",)", "HAI_CHIEU = ()"),
     ("trung vi chan lay phan tu tren", "(s[n // 2 - 1] + s[n // 2]) / 2", "s[n // 2]"),
     ("bo tran NM x chi so", "or nmcs.get(k, 0) >= TRAN_NM_CS", "or False"),

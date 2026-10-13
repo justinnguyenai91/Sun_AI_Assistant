@@ -1060,7 +1060,7 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
         t = f = None
     today = gio_vn.hom_nay()
     in_future = bool(f and f > today)
-    still_open = bool(t and not in_future and t >= today)
+    still_open = bool(t and not in_future and gio_vn.ky_con_chay(t, today))
 
     tail = ""
     if in_future:
