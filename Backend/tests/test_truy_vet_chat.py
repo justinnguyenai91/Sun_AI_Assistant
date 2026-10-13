@@ -145,6 +145,13 @@ def dinh_tuyen():
     for q in ("truy vết nhãn A1 và cho biết ngày in", "truy vết nhãn A1 và tháng 9", "truy vết nhãn A1 và A1"):
         p = args_of(q)
         check("tu noi + tu thuong %r -> 1 ma A1 (%s)" % (q, p), p and p["args"].get("ma") == "A1" and not p.get("missing"))
+    for q, ten, ma in (("trace lô LOTA", "lot_no", "LOTA"), ("trace tem A12", "label_no", "A12"),
+                       ("traceability of label X12", "label_no", "X12"), ("TRACE LABEL SP1", "label_no", "SP1")):
+        p = args_of(q)
+        check("trace + tu loai ro %r -> %s %s (%s)" % (q, ten, ma, p), p and p["args"].get("ten") == ten
+              and p["args"].get("ma") == ma)
+    p = args_of("trace this label please")
+    check("trace + label khong ma -> hoi lai ma (%s)" % p, p and p.get("missing") == ["ma"])
     p = args_of("truy vết nhãn\xa0A1")
     check("NBSP la dau cach -> ma A1 (%s)" % p, p and p["args"].get("ma") == "A1")
     p = args_of("truy vết nhãn A1 và nhãn A1")
@@ -157,7 +164,11 @@ def dinh_tuyen():
               "xuất kho lô 2026 tháng 9", "sản lượng TMS tháng 9/2026", "lỗi theo nhãn tháng 9/2026",
               "vật tư dùng cho line FC01 tháng 9", "dung may line FC01 thang 9", "đúng cho lô hàng tháng 9 không",
               "nhãn hiệu nào dùng cho model X", "lô hàng dùng cho line FC01 bao nhiêu", "hello", "",
-              "chi tiết tem nhãn in ngày 1/9/2026", "lot size of model A12", "label printing count September 2026"):
+              "chi tiết tem nhãn in ngày 1/9/2026", "lot size of model A12", "label printing count September 2026",
+              # vong 2 (tester): "trace" da nghia khong kem tu loai ro (label/lot/nhan/lo/tem/serial) -> khong bat
+              "trace độ ẩm", "trace nhiệt độ lò", "trace nhiet do lo", "trace nhiet do lo 3",
+              "show me the trace of defect rate", "trace the voltage on line A1", "trace SP1",
+              "tracing the root cause of line FC01 defects", "trace lo LOTA"):
         check("ca am %r -> None (%s)" % (q, args_of(q)), args_of(q) is None)
     # Truy vet manh khong ma nhung la cau hoi sau -> de hoi_sau
     check("E6 hoi_sau van la hoi_sau", (ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9/2026 tăng", {}) or {})

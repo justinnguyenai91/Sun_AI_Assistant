@@ -86,7 +86,8 @@ def dinh_tuyen():
 # ----------------------------------------------------------------------------- 2. /analyze: SQL, ma xau, hoi lai
 def chat_ma_xau():
     for q in ("truy vết nhãn A1'; DROP TABLE x;--", "truy vết nhãn ' OR 1=1 --", "truy vết nhãn " + "A" * 150,
-              "truy vết nhãn A​1", "truy vết", "truy vết nhãn ", "trace"):
+              "truy vết nhãn A​1", "truy vết", "truy vết nhãn ", "trace label"):
+        # coder vong 2: "trace" tron khong con la tu khoa truy vet (LOI 1 vong 1) -> thay bang "trace label"
         code, body = ask(q)
         t = text_of(body)
         check("[%r] HTTP 200 (%s)" % (q[:30], code), code == 200)
@@ -247,12 +248,16 @@ def index_va_ghim():
     sql = open(os.path.join(BACKEND, "app", "dw", "sql", "core_98_kg_tt.sql"), encoding="utf-8").read()
     idx = re.findall(r"^CREATE INDEX[^;]*;", sql, re.M)
     mine = [i for i in idx if "lot_no" in i]
-    check("IDX co dung 1 index lot_no (%s)" % mine, len(mine) == 1 and "(factory, node_type, lot_no)" in mine[0]
+    check("IDX co dung 1 index lot_no (%s)" % mine, len(mine) == 1 and "(node_type, lot_no)" in mine[0]
           and "mes_core_new.kg_tt_node" in mine[0])
     # Bang tao moi (CREATE TABLE ... AS) trong schema _new -> index khong can IF NOT EXISTS; kiem bang khong 'IF NOT EXISTS' lan 2
     check("IDX nam SAU CREATE TABLE kg_tt_node va TRUOC ANALYZE kg_tt_node",
           sql.index("CREATE TABLE mes_core_new.kg_tt_node") < sql.index(mine[0]) < sql.index("ANALYZE mes_core_new.kg_tt_node"))
     check("IDX khong trung lap voi index cu", len(set(idx)) == len(idx))
+    # Coder vong 2: view core.kg_tt_node co factory la HANG -> index tra theo id/lo khong de factory dung dau
+    check("IDX vong 2: (node_type, node_id) va lot_no khong co factory dung dau",
+          "CREATE INDEX ON mes_core_new.kg_tt_node (node_type, node_id);" in idx
+          and not any("factory" in i for i in mine))
     check("IDX moi index ket thuc ';'", all(i.endswith(";") for i in idx))
     check("IDX dau ngoac can bang trong file", sql.count("(") == sql.count(")"))
     # Cau truy vet that dung lot_no co factory, node_type: index phu hop

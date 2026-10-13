@@ -608,10 +608,15 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
 #     kem nhan / lo + MA hop le.
 # Tu khoa manh ma khong co ma -> hoi lai ma; con lai khong chac -> None (cau thuong co chu "lo" / "nhan" di tiep).
 _TV_MANH_RE = re.compile(
-    r"truy\s*v[eếệ]t|(?<!\w)trac(?:e|ed|es|ing|eability)(?!\w)|truy\s*xu[aấ]t\s*ngu[oồ]n\s*g[oố]c"
+    r"truy\s*v[eếệ]t|(?<!\w)traceability(?!\w)|truy\s*xu[aấ]t\s*ngu[oồ]n\s*g[oố]c"
     r"|truy\s*ng[uư][oợ]c|truy\s*xu[oô]i",
     re.IGNORECASE)
 _TV_YEU_RE = re.compile(r"truy\s*xu[aấ]t", re.IGNORECASE)
+# "trace" tieng Anh da nghia ("trace do am", "the trace of defect rate", trace = vet tin hieu): chi MANH khi cau co tu
+# chi nhan / lo KHONG mo ho (label, lot, serial, nhãn, lô, tem — khong tinh "lo" / "nhan" khong dau: lò / nhân);
+# con lai KHONG bat (khong chac la truy vet).
+_TV_TRACE_RE = re.compile(r"(?<!\w)trac(?:e|ed|es|ing)(?!\w)", re.IGNORECASE)
+_TV_LOAI_RO_RE = re.compile(r"(?<!\w)(?:labels?|lots?|lot_no|serial|nh[ãÃ]n|l[ôÔ]|tem)(?!\w)", re.IGNORECASE)
 # "dung" khong dau chi khi di voi vao / cho (dung tron = dừng / đúng)
 _TV_DUNG_RE = re.compile(
     r"(?<!\w)d[uù]ng\s*(?:v[aà]o|cho)(?!\w)|(?<!\w)d[ù]ng\s*[oở](?!\w)|(?<!\w)used(?!\w)",
@@ -662,7 +667,8 @@ def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]
     from .scope_filters import is_factory_code, known_factory_codes
 
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
-    manh = bool(_TV_MANH_RE.search(t))
+    # "trace" khong kem tu loai ro -> khong tinh ca la tu khoa yeu ("trace nhiet do lo 3": "lo 3" khong phai lo hang)
+    manh = bool(_TV_MANH_RE.search(t)) or (bool(_TV_TRACE_RE.search(t)) and bool(_TV_LOAI_RO_RE.search(t)))
     yeu = manh or bool(_TV_YEU_RE.search(t)) or bool(_TV_DUNG_RE.search(t))
     if not yeu:
         return None
