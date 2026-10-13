@@ -382,7 +382,7 @@ sys.exit(cfg.get("ma", {}).get(name, 0))
         st = j.steps()
         check("don_dep khong xoa duoc -> job ma 1, HONG o buoc cuoi don_dep (%s | %s)" % (st[-2:], lines[-1:]),
               rc == 1 and st[-1] == "don_dep" and "chup_api" in st and "check_api" in st
-              and st.index("check_api") < st.index("don_dep") and "HONG o buoc 13 don_dep" in lines[-1])
+              and st.index("check_api") < st.index("don_dep") and "HONG o buoc 14 don_dep" in lines[-1])
 
     # (15) buoc bi giet bang tin hieu (ma am) -> job dung, don_dep khong chay, khong file nao mat
     j = Job("job_tu_giet")

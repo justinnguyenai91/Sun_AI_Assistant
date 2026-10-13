@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""B05a — job_dem: dieu phoi 13 buoc (B08: + check_api --nguon facts; B30c: + load_eq, load_eq --check, don_dep cuoi), khoa
+"""B05a — job_dem: dieu phoi 14 buoc (B08: + check_api --nguon facts; B30c: + load_eq, load_eq --check, don_dep cuoi;
+B12b: + bat_thuong --canh-bao tuy chon truoc don_dep), khoa
 rieng, log JSONL + bao-cao.md. KHONG chay buoc that: `python` cua job thay bang script gia (doc `-m app.dw.<buoc>
 [--check]`, in dong KET QUA, thoat ma chon truoc).
 
-(1) Du 13 buoc -> ma 0, dung thu tu, moi buoc 1 dong JSONL + dong (tong), bao-cao.md co commit / dia trong.
+(1) Du 14 buoc -> ma 0, dung thu tu, moi buoc 1 dong JSONL + dong (tong), bao-cao.md co commit / dia trong.
 (2) Hong o buoc dung kho 1 / 4 -> dung dung cho (khong chay buoc sau); hong o buoc 9 (check_api) / 10 (facts) / 11
-    (load_eq) / 13 (don_dep) -> cac buoc con lai VAN chay (B30c); ma 1, KET QUA ghi buoc hong dau tien + `cung hong`.
+    (load_eq) / 14 (don_dep) -> cac buoc con lai VAN chay (B30c); ma 1, KET QUA ghi buoc hong dau tien + `cung hong`.
 (3) --bo-chup -> khong goi chup_api (dong JSONL bo_qua); mac dinh chi chup Chu nhat gio VN; --chup ep chup.
 (3b) don_dep THAT (script gia chuyen sang app.dw.don_dep): job hong truoc don_dep -> khong xoa gi; du -> xoa backup da
      nap OK (chu san pham 26/09: khong giu file backup tren 113).
@@ -80,12 +81,21 @@ if name == "load_raw" and cfg.get("lm"):
         json.dump({"dbs": {"raw_tms_20260926": {"status": "ok", "analyze_secs": 12.5, "finished_at": now},
                            "raw_djvn_20260920": {"status": "ok", "analyze_secs": 99, "finished_at": "2026-09-23T16:56:07"}},
                    "last_run": {"at": now, "reloaded": ["raw_tms_20260926"], "sources": {"TMS": "nap_xong"}}}, f)
+if name == "bat_thuong" and cfg.get("cb", "") is not None:
+    # B12b: mac dinh mot dong CANH_BAO_SANG hop le (tong 0); "cb" = dong tu chon, None = khong in
+    sys.stdout.flush()
+    sys.stdout.buffer.write((cfg.get("cb") or ("CANH_BAO_SANG: " + json.dumps(
+        {"ngay": "2026-09-25", "nguong": "5", "bo_chi_so": [], "tong": 0,
+         "nha_may": {"FAC01": {"so": 0, "muc": [], "thong_diep": "không có cảnh báo"},
+                     "DJVN1": {"so": 0, "muc": [], "thong_diep": "không có cảnh báo"}}}))).encode("utf-8") + b"\n")
+    sys.stdout.buffer.flush()
 print("dong rac truoc")
 print("2026-09-26 INFO %s: %s gia %s" % (name, "KIEM:" if name.endswith("_check") else "KET QUA:", name))
 sys.exit(cfg.get("ma", {}).get(name, 0))
 '''
 ALL = ["drive_fetch", "load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
-       "build_sun_core_check", "chup_api", "check_api", "check_api_facts", "load_eq", "load_eq_check", "don_dep"]
+       "build_sun_core_check", "chup_api", "check_api", "check_api_facts", "load_eq", "load_eq_check", "bat_thuong",
+       "don_dep"]
 VN = jd.VN
 THU_BAY = datetime(2026, 9, 26, 1, 30, tzinfo=VN)
 CHU_NHAT = datetime(2026, 9, 27, 1, 30, tzinfo=VN)
@@ -113,9 +123,11 @@ class Env:
         self.secret = SECRET.replace("'", "")
         self.vet = os.path.join(self.root, "vet.jsonl")
 
-    def run(self, ma=None, ngu=None, chup=True, tai=None, lm=False, reader=True, now=THU_BAY, don_that=False, eq=None):
-        os.environ["JOB_GIA"] = json.dumps({"vet": self.vet, "mk": self.secret, "ma": ma or {}, "ngu": ngu or {},
-                                            "tai": tai, "lm": lm, "don_that": don_that, "eq": eq})
+    def run(self, ma=None, ngu=None, chup=True, tai=None, lm=False, reader=True, now=THU_BAY, don_that=False, eq=None,
+            **them):
+        # them: khoa cau hinh rieng cua script gia (vd cb = dong CANH_BAO_SANG cua buoc bat_thuong, B12b)
+        os.environ["JOB_GIA"] = json.dumps(dict({"vet": self.vet, "mk": self.secret, "ma": ma or {}, "ngu": ngu or {},
+                                                 "tai": tai, "lm": lm, "don_that": don_that, "eq": eq}, **them))
         lines = []
         rc = jd.run(self.logs, self.dest, chup, self.reader if reader else os.path.join(self.root, "khong_co"),
                     python=self.py, out=lines.append, now=now)
@@ -151,13 +163,13 @@ def all_text(e):
     return out
 
 
-# ============================================================================ (1) du 13 buoc
+# ============================================================================ (1) du 14 buoc
 e = Env()
 try:
     rc, lines = e.run(tai="TMS_backup_2026-09-26_2210.sql", lm=True)
     tr = e.traces()
-    check("du 13 buoc -> ma 0 (%s, %s)" % (rc, lines[-1:]), rc == 0 and lines[-1].startswith("KET QUA: DU 13 buoc"))
-    check("dung thu tu 13 buoc (%s)" % [t["buoc"] for t in tr], [t["buoc"] for t in tr] == ALL)
+    check("du 14 buoc -> ma 0 (%s, %s)" % (rc, lines[-1:]), rc == 0 and lines[-1].startswith("KET QUA: DU 14 buoc"))
+    check("dung thu tu 14 buoc (%s)" % [t["buoc"] for t in tr], [t["buoc"] for t in tr] == ALL)
     check("moi buoc: python -m app.dw.<buoc>, cwd = Backend", all(t["m"] == "-m" and t["cwd"] == jd.BACKEND for t in tr))
     check("DW_BACKUP_DIR tuyet doi = dest", all(t["dest"] == os.path.abspath(e.dest) and os.path.isabs(t["dest"])
                                                for t in tr))
@@ -165,7 +177,7 @@ try:
     js = e.jsonl()
     steps = [r for r in js if r["buoc"] != "(tong)"]
     tot = [r for r in js if r["buoc"] == "(tong)"]
-    check("13 dong JSONL + 1 dong (tong) (%d, %d)" % (len(steps), len(tot)), len(steps) == 13 and len(tot) == 1)
+    check("14 dong JSONL + 1 dong (tong) (%d, %d)" % (len(steps), len(tot)), len(steps) == 14 and len(tot) == 1)
     keys = {"run", "commit", "so", "buoc", "bat_dau", "ket_thuc", "giay", "ma", "ket_qua"}
     check("dong JSONL du truong %s" % (keys - set(steps[0])), all(keys <= set(r) for r in steps))
     check("ket_qua = dong KET QUA / KIEM cuoi (%s | %s)" % (steps[1]["ket_qua"], steps[2]["ket_qua"]),
@@ -179,7 +191,7 @@ try:
           tot[0]["backup_moi"] == ["TMS_backup_2026-09-26_2210.sql"] and isinstance(tot[0]["dia_trong_gb"], float)
           and not [w for w in tot[0]["canh_bao"] if "backup" in w] and tot[0]["ma"] == 0)
     rep = open(os.path.join(e.logs, "bao-cao.md"), encoding="utf-8").read()
-    check("bao-cao.md: commit, dia trong, 13 buoc, NAP LAI", "Commit:" in rep and "Đĩa trống" in rep
+    check("bao-cao.md: commit, dia trong, 14 buoc, NAP LAI", "Commit:" in rep and "Đĩa trống" in rep
           and rep.count("| gia") == 0 and "KET QUA: gia check_api" in rep and "NẠP LẠI" in rep and "— ĐỦ" in rep)
     check("mat khau khong xuat hien trong log / jsonl / bao cao / stdout",
           e.secret not in all_text(e) and not [x for x in lines if e.secret in x])
@@ -210,11 +222,11 @@ try:
 finally:
     e.close()
 
-# ============================================================================ (2) hong o buoc 1 / 4 / 9 / 10 / 11 / 13
+# ============================================================================ (2) hong o buoc 1 / 4 / 9 / 10 / 11 / 14
 # (so buoc, ten buoc gia, ten buoc cua job_dem). Buoc dung kho (1..7) hong -> dung; sau do (B30c) moi buoc van chay
 for idx, fake, name in ((1, "drive_fetch", "drive_fetch"), (4, "build_core", "build_core"),
                         (9, "check_api", "check_api"), (10, "check_api_facts", "check_api --nguon facts"),
-                        (11, "load_eq", "load_eq"), (13, "don_dep", "don_dep")):
+                        (11, "load_eq", "load_eq"), (14, "don_dep", "don_dep")):
     e = Env()
     try:
         rc, lines = e.run(ma={fake: 2 if fake.startswith("check_api") else 1})
@@ -231,10 +243,10 @@ for idx, fake, name in ((1, "drive_fetch", "drive_fetch"), (4, "build_core", "bu
         rep = open(os.path.join(e.logs, "bao-cao.md"), encoding="utf-8").read()
         check("hong buoc %d -> bao-cao.md ghi HỎNG" % idx, "HỎNG ở %s" % name in rep)
         check("hong buoc %d -> khoa da go" % idx, not os.path.exists(os.path.join(e.logs, jd.LOCK_NAME)))
-        # (4) chay lai sau hong an toan: du 13 buoc
+        # (4) chay lai sau hong an toan: du 14 buoc
         e.reset_trace()
         rc, lines = e.run()
-        check("chay lai sau hong buoc %d -> du 13 buoc (%s)" % (idx, lines[-1:]),
+        check("chay lai sau hong buoc %d -> du 14 buoc (%s)" % (idx, lines[-1:]),
               rc == 0 and [t["buoc"] for t in e.traces()] == ALL)
     finally:
         e.close()
@@ -244,7 +256,7 @@ e = Env()
 try:
     rc, lines = e.run(ma={"check_api": 2, "load_eq": 1})
     tr = [t["buoc"] for t in e.traces()]
-    check("check_api + load_eq hong -> chay het 13 buoc (%s)" % tr, tr == ALL)
+    check("check_api + load_eq hong -> chay het 14 buoc (%s)" % tr, tr == ALL)
     check("-> HONG o buoc 9 check_api, cung hong 11 load_eq (%s)" % lines[-1:],
           rc == 1 and lines[-1].startswith("KET QUA: HONG o buoc 9 check_api") and "cung hong: 11 load_eq" in lines[-1])
     tot = [r for r in e.jsonl() if r["buoc"] == "(tong)"][0]
@@ -267,7 +279,7 @@ e = Env()
 try:
     rc, lines = e.run(chup=False)
     tr = [t["buoc"] for t in e.traces()]
-    check("--bo-chup -> khong goi chup_api, 12 buoc (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"])
+    check("--bo-chup -> khong goi chup_api, 13 buoc (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"])
     skip = [r for r in e.jsonl() if r["buoc"] == "chup_api"]
     check("--bo-chup -> dong JSONL chup_api bo_qua", len(skip) == 1 and skip[0].get("bo_qua") is True)
     check("--bo-chup -> KET QUA ghi (bo chup)", "(bo chup)" in lines[-1])
@@ -351,8 +363,8 @@ try:
     check("load_eq chet khong ghi last_run -> job ma 1, ban vua nap TMS/DJVN van con (%s)" % left,
           rc == 1 and B[3] in left and B[4] in left and lines[-1].startswith("KET QUA: HONG o buoc 11 load_eq"))
     tr = [t["buoc"] for t in e.traces()]
-    check("load_eq chet -> load_eq --check + don_dep van chay (%s)" % tr, tr[-3:] == ["load_eq", "load_eq_check",
-                                                                                   "don_dep"])
+    check("load_eq chet -> load_eq --check + canh bao + don_dep van chay (%s)" % tr,
+          tr[-4:] == ["load_eq", "load_eq_check", "bat_thuong", "don_dep"])
 finally:
     e.close()
 # Tester B30c: chi load_eq --check hong (nap bao nap_xong) -> dem HONG o buoc 12, don_dep van chay
@@ -424,7 +436,7 @@ try:
     old = time.time() - jd.LOCK_STALE_SECS - 60
     os.utime(lock, (old, old))
     rc, lines = e.run()
-    check("khoa mo coi -> chiem lai, du 13 buoc (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 13)
+    check("khoa mo coi -> chiem lai, du 14 buoc (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 14)
     check("khoa mo coi -> go khoa cua minh sau khi xong", not os.path.exists(lock))
     # Gac chiem khoa dang bi ben khac giu (moi) -> nhuong
     with open(lock, "w") as f:
@@ -458,7 +470,7 @@ try:
     rc1 = p.wait(timeout=120)
     check("job 2 khi job 1 dang chay -> ma 3 (%s, %s)" % (rc2, lines[-1:]), rc2 == jd.EXIT_LOCKED)
     check("job 2 khong chay buoc nao", not os.path.exists(e.vet + ".2"))
-    check("job 1 van du 13 buoc (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 13)
+    check("job 1 van du 14 buoc (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 14)
 finally:
     e.close()
 
@@ -488,12 +500,164 @@ try:
                                                                                       "D": ""})
 finally:
     shutil.rmtree(t, ignore_errors=True)
-check("buoc: 13, check sau moi buoc dung, chup truoc check_api, facts sau check_api, eq SAU check_api, don_dep CUOI",
+check("buoc: 14, check sau moi buoc dung, chup truoc check_api, facts sau check_api, eq SAU check_api, canh bao truoc"
+      " don_dep, don_dep CUOI",
       [s.name for s in jd.STEPS] == ["drive_fetch", "load_raw", "load_raw --check", "build_core", "build_core --check",
                                      "build_sun_core", "build_sun_core --check", "chup_api", "check_api",
-                                     "check_api --nguon facts", "load_eq", "load_eq --check", "don_dep"]
+                                     "check_api --nguon facts", "load_eq", "load_eq --check", "bat_thuong --canh-bao",
+                                     "don_dep"]
+      and jd.STEPS[12] == jd.Buoc("bat_thuong --canh-bao", "bat_thuong", ("--canh-bao",))
       and jd.STEPS[9].args == ("--nguon", "facts") and jd.STEPS[-1].module == "don_dep")
 check("BUOC_KHO = 7 buoc dau (dung kho)", jd.BUOC_KHO == {s.name for s in jd.STEPS[:7]})
+
+# ============================================================================ (7) B12b: canh bao sang (buoc tuy chon)
+from app.dw import bat_thuong as bt  # noqa: E402
+
+check("canh bao: tuy chon, khong thuoc BUOC_KHO, han rieng 900 s (khong dung STEP_TIMEOUT)",
+      jd.BUOC_TUY_CHON == {"bat_thuong --canh-bao"} and not (jd.BUOC_TUY_CHON & jd.BUOC_KHO)
+      and jd.CANH_BAO_TIMEOUT == 900 and jd.CANH_BAO_TIMEOUT < jd.STEP_TIMEOUT)
+check("CANH_BAO_TAG = chuoi bat_thuong in", jd.CANH_BAO_TAG == "CANH_BAO_SANG:"
+      and 'print("CANH_BAO_SANG: "' in open(os.path.join(BACKEND, "app", "dw", "bat_thuong.py"), encoding="utf-8").read())
+
+NGAY_CB = "2026-10-12"
+
+
+def uv(fac, line, cs, x, med, diem, ghi_chu=""):
+    return {"nha_may": fac, "ngay": NGAY_CB, "line_code": line, "chi_so": cs, "don_vi": bt.DON_VI[cs], "gia_tri": x,
+            "trung_vi_nen": med, "diem": diem, "huong": "tăng" if not diem.startswith("-") else "giảm",
+            "ghi_chu": ghi_chu}
+
+
+def cb_line(kq):
+    # Dung dung chuoi bat_thuong.main in (sort_keys, ensure_ascii=False)
+    return "CANH_BAO_SANG: " + json.dumps(kq, ensure_ascii=False, sort_keys=True)
+
+
+def run_cb(e, **kw):
+    e.reset_trace()
+    rc, lines = e.run(**kw)
+    js = e.jsonl()
+    tot = [r for r in js if r["buoc"] == "(tong)"][-1]
+    # cung ngay -> cung file jsonl: chi lay dong cua lan chay nay
+    rec = [r for r in js if r["buoc"] == "bat_thuong --canh-bao" and r["run"] == tot["run"]]
+    rep = open(os.path.join(e.logs, "bao-cao.md"), encoding="utf-8").read()
+    # Bao cao: chi muc cua lan chay moi nhat (dau tien) — moi lan chay mot muc "## "
+    rep1 = rep.split("\n## ")[1] if "\n## " in rep else rep
+    return rc, lines, (rec[-1] if rec else None), tot, rep1, [t["buoc"] for t in e.traces()]
+
+
+# Hai nha may, du hai loai, ghi chu co "|" va xuong dong; so la chuoi da lam tron cua bat_thuong (chep nguyen)
+KQ2 = bt.canh_bao([uv("FAC01", "L|01", "dung_may_phut", "1234.5", "30", "12.35", "may A | may B\ndong 2"),
+                   uv("FAC01", "L02", "san_luong", "10", "800.25", "-7.10"),
+                   uv("DJVN1", "D7", "loi_lk_lan", "9", "1", "5", "nhap tay")], NGAY_CB, co_du_lieu={"FAC01", "DJVN1"})
+e = Env()
+try:
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2))
+    check("cb 2 nha may: dem DU 14 buoc, khong canh bao 'canh bao sang' (%s)" % lines[-1:],
+          rc == 0 and lines[-1].startswith("KET QUA: DU 14 buoc") and not [w for w in tot["canh_bao"]
+                                                                            if "canh bao sang" in w])
+    check("cb: JSONL luu nguyen dict (%s)" % (rec or {}).get("canh_bao_sang", {}).get("tong"),
+          rec and rec.get("canh_bao_sang") == json.loads(json.dumps(KQ2)) and "canh_bao_sang_loi" not in rec)
+    check("cb: tieu de ngay + nguong", "### Cảnh báo sáng — 2026-10-12 (ngưỡng 5)" in rep)
+    check("cb: moi nha may mot dong so", "- FAC01: 2 cảnh báo" in rep and "- DJVN1: 1 cảnh báo" in rep)
+    check("cb: so chep nguyen (1234.5 / 30, 12.35, -7.10, 800.25)",
+          "| FAC01 | L/01 | dung_may_phut | 1234.5 phút / 30 phút | 12.35 (tăng) | sự cố thật |" in rep
+          and "| 10 sp / 800.25 sp | -7.10 (giảm) | bất thường số liệu |" in rep)
+    check("cb: '|' trong ghi chu -> '/', xuong dong khong pha bang", "may A / may B dong 2 |" in rep
+          and "L|01" not in rep)
+    check("cb: ghi chu loai (H22) moi loai mot lan", rep.count("*sự cố thật*:") == 1
+          and rep.count("*bất thường số liệu*:") == 1 and "Luật chủ SP 07/10" in rep)
+    check("cb: don_dep van la buoc cuoi", tr[-2:] == ["bat_thuong", "don_dep"])
+
+    # tong 0
+    kq0 = bt.canh_bao([], NGAY_CB, co_du_lieu={"FAC01", "DJVN1"})
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(kq0))
+    check("cb tong 0 -> 'không có cảnh báo' moi nha may", rc == 0 and "- FAC01: không có cảnh báo" in rep
+          and "- DJVN1: không có cảnh báo" in rep and "Không có số đo" not in rep.split("Cảnh báo sáng")[1])
+
+    # Mot nha may khong co du lieu -> ghi ro, khong ghi 0
+    kq1 = bt.canh_bao([uv("FAC01", "L02", "dung_line_phut", "300", "20", "9")], NGAY_CB, co_du_lieu={"FAC01"})
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(kq1))
+    check("cb DJVN1 khong co du lieu -> 'không có dữ liệu ngày này', khong '0 cảnh báo'",
+          "- DJVN1: không có dữ liệu ngày này" in rep and "DJVN1: 0" not in rep and "- FAC01: 1 cảnh báo" in rep)
+
+    # ngay None (kho rong) — dung dang chay_canh_bao in
+    kqn = bt.chay_canh_bao(lambda sql: [{"ngay": None}], hom_nay=datetime(2026, 10, 13).date())
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(kqn))
+    check("cb ngay None -> 'chưa có ngày dữ liệu' + 'kho chưa có dữ liệu', khong ghi 0 (%s)" % kqn,
+          rc == 0 and "### Cảnh báo sáng — chưa có ngày dữ liệu (ngưỡng 5)" in rep and "kho chưa có dữ liệu" in rep
+          and "- FAC01: không có dữ liệu ngày này" in rep and "0 cảnh báo" not in rep)
+
+    # Buoc tra ma 1 (ke ca co dong tag hop le) -> dem DU, don_dep chay, canh bao + "Không có số đo"
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2), ma={"bat_thuong": 1})
+    check("cb ma 1 -> dem DU 13 buoc (buoc tuy chon khong tinh xong) (%s)" % lines[-1:],
+          rc == 0 and lines[-1].startswith("KET QUA: DU 13 buoc") and "canh bao sang: ma 1" in lines[-1])
+    check("cb ma 1 -> don_dep van chay", tr[-2:] == ["bat_thuong", "don_dep"])
+    check("cb ma 1 -> (tong) ma 0, hong None, canh_bao co dong (%s)" % tot["canh_bao"],
+          tot["ma"] == 0 and tot["hong"] is None and [w for w in tot["canh_bao"] if w.startswith("canh bao sang: ma 1")])
+    check("cb ma 1 -> khong tin dong tag (khong luu canh_bao_sang)", "canh_bao_sang" not in rec)
+    check("cb ma 1 -> bao cao 'Không có số đo', dem ĐỦ", "Không có số đo (ma 1" in rep and "— ĐỦ" in rep
+          and "- FAC01: 2" not in rep)
+    st = jd.read_status(e.logs)
+    check("cb ma 1 -> trang-thai DAT, thong_diep co canh bao sang (%s)" % st.get("thong_diep"),
+          st["ket_qua"] == jd.KQ_DAT and "canh bao sang" in st["thong_diep"])
+
+    # Tag hong / thieu / sai dang -> canh bao noi ro ly do, dem van DU
+    sai_so = json.loads(json.dumps(KQ2))
+    sai_so["nha_may"]["FAC01"]["so"] = 5  # so khong khop danh sach -> khong in so mau thuan
+    for cb, why in (("CANH_BAO_SANG: {hong", "khong phai JSON"), (None, "khong co dong CANH_BAO_SANG:"),
+                    ("CANH_BAO_SANG: " + "[" * 100000, "khong phai JSON"), (cb_line(sai_so), "sai dang"),
+                    ('CANH_BAO_SANG: {"ngay": "x", "nguong": "5", "tong": NaN, "nha_may": {}}', "sai dang"),
+                    ("CANH_BAO_SANG: []", "sai dang")):
+        rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb)
+        check("cb tag %r -> DU, canh bao '%s', don_dep chay (%s)" % ((cb or "")[:30], why, tot["canh_bao"]),
+              rc == 0 and [w for w in tot["canh_bao"] if w.startswith("canh bao sang: ") and why in w]
+              and tr[-1] == "don_dep" and "Không có số đo" in rep and "canh_bao_sang" not in rec)
+
+    # Qua gio: han rieng (khong doi 4 gio), khong treo, dem DU, don_dep chay
+    saved = (jd.CANH_BAO_TIMEOUT, jd.HEARTBEAT)
+    jd.CANH_BAO_TIMEOUT, jd.HEARTBEAT = 1, 0.2
+    try:
+        t0 = time.time()
+        rc, lines, rec, tot, rep, tr = run_cb(e, ngu={"bat_thuong": 60})
+        dt_s = time.time() - t0
+    finally:
+        jd.CANH_BAO_TIMEOUT, jd.HEARTBEAT = saved
+    check("cb qua gio -> dung sau ~1 s (%.1f s), dem DU, don_dep chay" % dt_s,
+          dt_s < 30 and rc == 0 and tr[-1] == "don_dep")
+    check("cb qua gio -> canh bao 'qua gio' (%s)" % tot["canh_bao"],
+          [w for w in tot["canh_bao"] if w.startswith("canh bao sang: qua gio")])
+
+    # Buoc dung kho hong -> khong chay canh bao, bao cao khong co muc
+    rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2), ma={"build_core": 1})
+    check("BUOC_KHO hong -> khong chay bat_thuong, khong muc Cảnh báo sáng (%s)" % tr,
+          rc == 1 and "bat_thuong" not in tr and rec is None and "Cảnh báo sáng" not in rep)
+finally:
+    e.close()
+
+# Bao cao doc JSONL cu / bi sua tay: khong bao gio nem
+for bad in ({"buoc": "x"}, {"canh_bao_sang": {"tong": "x"}}, {"canh_bao_sang": KQ2, "canh_bao_sang_loi": None},
+            {"canh_bao_sang": {"ngay": None, "nguong": "5", "tong": 1, "nha_may": {}}}):
+    try:
+        out_l = jd._canh_bao_lines(bad)
+        ok = isinstance(out_l, list) and out_l[0].startswith("### Cảnh báo sáng")
+    except Exception as ex:  # noqa: BLE001
+        ok, out_l = False, ex
+    check("_canh_bao_lines(%s) khong nem (%s)" % (str(bad)[:40], str(out_l)[:80]), ok)
+check("_canh_bao_lines: dict sai dang -> 'Không có số đo'",
+      "Không có số đo" in "\n".join(jd._canh_bao_lines({"canh_bao_sang": {"tong": "x"}})))
+saved_raw = jd._canh_bao_lines_raw
+jd._canh_bao_lines_raw = lambda rec: 1 / 0
+try:
+    check("_canh_bao_lines: loi bat ky -> 'Không có số đo'", "Không có số đo" in "\n".join(jd._canh_bao_lines({})))
+finally:
+    jd._canh_bao_lines_raw = saved_raw
+thieu = json.loads(json.dumps(KQ2))
+thieu["tong"] -= thieu["nha_may"].pop("DJVN1")["so"]
+rep_t = "\n".join(jd._canh_bao_lines({"canh_bao_sang": thieu}))
+check("JSON thieu han DJVN1 -> 'không có số đo' cho DJVN1, khong '0' (%s)" % rep_t[:120],
+      "- DJVN1: không có số đo" in rep_t and "DJVN1: 0" not in rep_t and "- FAC01: 2 cảnh báo" in rep_t)
+check("_canh_bao: lay dong tag cuoi", jd._canh_bao("CANH_BAO_SANG: {}\nx CANH_BAO_SANG: " + json.dumps(KQ2))[0] == KQ2)
 os.environ.pop("JOB_GIA", None)
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))

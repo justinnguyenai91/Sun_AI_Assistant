@@ -2,7 +2,7 @@
 """B05a — Job dem: tai backup -> nap mes_raw -> dung mes_core -> dung sun_core -> (chup API) -> kiem khop kho-API
 -> nap du lieu may eq (B30c) -> don dia.
 
-  python -m app.dw.job_dem                   # 13 buoc; chup_api CHI chay Chu nhat (gio VN)
+  python -m app.dw.job_dem                   # 14 buoc; chup_api CHI chay Chu nhat (gio VN)
   python -m app.dw.job_dem --chup            # chup MES ca ngay thuong
   python -m app.dw.job_dem --bo-chup         # khong goi MES (chup_api bo qua), check_api dung lan chup san co
   python -m app.dw.job_dem --log-dir <thu muc> --dest <thu muc backup> --env-dw-reader <file> --env-mes <file>
@@ -26,6 +26,8 @@ load_raw hong ma van build_core thi dung lai tu raw cu. Sau nhom do (B30c): chup
 load_eq, load_eq --check, don_dep (buoc cuoi) chay HET du buoc nao hong — dem van HONG, buoc_hong = buoc hong dau
 tien, buoc hong khac ghi `cung hong`. Nhu vay load_eq hong khong lam mat check_api, check_api hong khong chan don dia
 (nhu truoc B30c khi don_dep dung truoc chup_api); don_dep tu giu file cua nha may co load_eq hong.
+B12b: buoc `bat_thuong --canh-bao` (truoc don_dep) TUY CHON — hong / qua gio / JSON hong chi thanh dong canh bao
+"canh bao sang: <ly do>", khong lam dem HONG; bao-cao.md co muc "Canh bao sang" moi lan chay.
 Buoc --check chay ngay sau buoc dung tuong ung (reviewer B02/B03g).
 Ngoai le DUY NHAT (B05j): drive_fetch ma EXIT_MOT_PHAN (mot nha may tai du, nha may kia hong — vd quota Drive) ->
 di tiep, load_raw chi `--source <nha may du>`, cac buoc sau chay nhu thuong (nha may hong dung DB raw cu); cuoi lan
@@ -121,6 +123,18 @@ KG_Q_COUNT_DROP_WARN = 0.05
 KG_Q_PCT_WARN = 2.0
 KG_Q_STEP = "build_sun_core --check"
 
+# B12b phan B: dong JSON canh bao sang cua bat_thuong --canh-bao (= chuoi in trong bat_thuong.main; chep chuoi, khong
+# import, cung ly do KG_QUALITY_TAG). Buoc nay TUY CHON: hong / qua gio / JSON hong chi thanh mot dong canh bao, dem
+# van DU va don_dep van chay — canh bao sang la tien ich, khong duoc lam mat dem nap kho.
+CANH_BAO_TAG = "CANH_BAO_SANG:"
+CANH_BAO_STEP = "bat_thuong --canh-bao"
+BUOC_TUY_CHON = frozenset({CANH_BAO_STEP})
+# Rieng, khong dung STEP_TIMEOUT 4 gio: mot ngay x hai nha may la vai truy van nho; treo lau thi bo canh bao con hon
+# giu khoa job. 900 s la uoc luong (chua do tren sun_dw that) — chinh lai theo cot "Giay" cua buoc nay trong log
+# dem that dau tien.
+CANH_BAO_TIMEOUT = 900
+CANH_BAO_NHA_MAY = ("FAC01", "DJVN1")
+
 Buoc = namedtuple("Buoc", "name module args")
 STEPS = (
     Buoc("drive_fetch", "drive_fetch", ()),
@@ -137,6 +151,8 @@ STEPS = (
     # B30c: du lieu may SAU check_api — eq hong / cham khong lam mat kiem khop kho-API cua dem do
     Buoc("load_eq", "load_eq", ()),
     Buoc("load_eq --check", "load_eq", ("--check",)),
+    # B12b: sau moi buoc nap/kiem (doc kho da dung xong), truoc don_dep; tuy chon (BUOC_TUY_CHON)
+    Buoc(CANH_BAO_STEP, "bat_thuong", ("--canh-bao",)),
     # Buoc CUOI: chi toi day khi moi buoc BUOC_KHO DAT (DB raw/core/sun_core da nap + kiem xong truoc khi xoa backup);
     # nha may co load_eq hong thi don_dep tu giu file cua no (eq_manifest last_run)
     Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
@@ -454,6 +470,57 @@ def _kg_shape_ok(q) -> bool:
     return True
 
 
+def _cb_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+_CB_MUC_KEYS = ("line_code", "chi_so", "don_vi", "gia_tri", "trung_vi_nen", "diem", "huong", "ghi_chu", "loai",
+                "ghi_chu_loai")
+
+
+def _cb_shape_ok(q) -> bool:
+    """Dung dang bat_thuong.canh_bao / chay_canh_bao in ra. Kiem ca so dem khop danh sach (so == len(muc), tong ==
+    tong so): khong tinh lai so, chi tu choi ban tu mau thuan — khong chac thi bao "khong co so do" con hon in sai."""
+    if not isinstance(q, dict) or not _cb_int(q.get("tong")) or not isinstance(q.get("nha_may"), dict):
+        return False
+    if not isinstance(q.get("nguong"), str):
+        return False
+    ngay = q.get("ngay")
+    if ngay is None:
+        return q["tong"] == 0 and not q["nha_may"]
+    if not isinstance(ngay, str) or not ngay:
+        return False
+    tong = 0
+    for fac, v in q["nha_may"].items():
+        if not isinstance(v, dict) or not _cb_int(v.get("so")) or not isinstance(v.get("muc"), list):
+            return False
+        if not isinstance(v.get("thong_diep", ""), str) or v["so"] != len(v["muc"]):
+            return False
+        for m in v["muc"]:
+            if not isinstance(m, dict) or not all(isinstance(m.get(k, ""), str) for k in _CB_MUC_KEYS):
+                return False
+        tong += v["so"]
+    return tong == q["tong"]
+
+
+def _canh_bao(text: str):
+    """(dict, None) khi doan log co dong CANH_BAO_SANG: dung dang; (None, ly do) khi khong. Lay dong CUOI (cung quy
+    uoc _kg_quality)."""
+    hit = None
+    for ln in text.splitlines():
+        if CANH_BAO_TAG in ln:
+            hit = ln[ln.index(CANH_BAO_TAG) + len(CANH_BAO_TAG):]
+    if hit is None:
+        return None, "khong co dong %s" % CANH_BAO_TAG
+    try:
+        q = json.loads(hit)
+    except (ValueError, RecursionError):
+        return None, "dong %s khong phai JSON" % CANH_BAO_TAG
+    if not _cb_shape_ok(q):
+        return None, "dong %s sai dang" % CANH_BAO_TAG
+    return q, None
+
+
 def run_step(cmd: list, env: dict, log_path: str, lock: str, token, timeout=None) -> tuple:
     """(ma thoat, dong KET QUA). stdout+stderr noi thang vao log (khong qua pipe: buoc in nhieu khong bi treo).
     `timeout` None = STEP_TIMEOUT (doc luc goi de test doi duoc)."""
@@ -631,7 +698,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
 
     before = _backup_names(dest)
     failed, done, partial, more = None, 0, None, []
-    kg_warn = []
+    kg_warn, cb_warn = [], []
     for i, st in enumerate(steps, 1):
         if not chup and st.module == CHUP:
             emit({"so": i, "buoc": st.name, "bo_qua": True, "ket_qua": why_skip})
@@ -659,10 +726,41 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
             rc, line = EXIT_CONFIG, why
         else:
             pos = os.path.getsize(log_path)
-            rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token,
-                                STEP_TIMEOUT + (FETCH_TIMEOUT_THEM if st.module == "drive_fetch" else 0))
+            if st.name in BUOC_TUY_CHON:
+                tmo = CANH_BAO_TIMEOUT
+            else:
+                tmo = STEP_TIMEOUT + (FETCH_TIMEOUT_THEM if st.module == "drive_fetch" else 0)
+            rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token, tmo)
         rec = {"so": i, "buoc": st.name, "bat_dau": start, "ket_thuc": _now(), "giay": round(time.time() - t0, 1),
                "ma": rc, "ket_qua": line}
+        if st.name in BUOC_TUY_CHON:
+            # B12b: moi loi cua buoc tuy chon (ke ca loi doc log / bug parse) chi thanh mot dong canh bao — dem khong
+            # duoc HONG hay dung truoc don_dep vi canh bao sang
+            why_cb = None
+            try:
+                with open(log_path, "rb") as f:
+                    f.seek(pos)
+                    seg = f.read().decode("utf-8", errors="replace")
+                if "QUA GIO %d s" % tmo in seg:
+                    why_cb = "qua gio %d s" % tmo
+                elif rc != 0:
+                    why_cb = "ma %s — %s" % (rc, line or "(khong co KET QUA)")
+                else:
+                    cb, why_cb = _canh_bao(seg)
+                    if cb is not None:
+                        rec["canh_bao_sang"] = cb
+            except Exception as e:  # noqa: BLE001 — buoc tuy chon: khong loi nao duoc lam chet job
+                why_cb = "loi doc ket qua (%s: %s)" % (type(e).__name__, e)
+            if why_cb:
+                rec["canh_bao_sang_loi"] = why_cb[:300]
+                cb_warn.append("canh bao sang: " + why_cb[:300])
+            emit(rec)
+            out("[%d/%d] %s: ma %s, %.0f s — %s" % (i, len(steps), st.name, rc, rec["giay"],
+                                                    ("TUY CHON HONG: " + why_cb) if why_cb else (line or "co so do")))
+            _touch(lock, token)
+            if not why_cb:
+                done += 1
+            continue
         if st.name == KG_Q_STEP and not why:
             # B42: doc lai doan log cua buoc (run_step chi tra dong KET QUA/KIEM) de lay dong KG_QUALITY
             with open(log_path, "rb") as f:
@@ -716,6 +814,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         warn.append("khong co backup moi (van %s)" % (", ".join(sorted(n for n in after.values() if n)) or "-"))
     # B42: graph tut so voi dem truoc -> vao canh bao chung (trang-thai.json dieu phoi doc moi luot), khong lam dem HONG
     warn += ["graph: " + w for w in kg_warn]
+    warn += cb_warn
     nguon = _nguon(dest, partial)
     hong_mp = None
     if partial:
@@ -1008,6 +1107,65 @@ def _kg_quality_lines_raw(q: dict, prev) -> list:
     return lines
 
 
+# ----------------------------------------------------------------------------- B12b: canh bao sang
+def _cb_txt(v) -> str:
+    # Chuoi tu JSON vao o bang markdown: "|" pha cot, xuong dong pha dong
+    return str(v).replace("|", "/").replace("\r", " ").replace("\n", " ").strip()
+
+
+def _canh_bao_lines(rec: dict) -> list:
+    """Muc "Canh bao sang" cua mot lan chay tu dong JSONL cua buoc bat_thuong --canh-bao. Moi so chep nguyen chuoi
+    trong JSON (bat_thuong da lam tron); loi bat ky -> "Khong co so do", khong lam hong bao-cao.md."""
+    try:
+        return _canh_bao_lines_raw(rec)
+    except Exception as e:  # noqa: BLE001 — muc tuy chon, khong duoc lam hong ca bao cao
+        return ["### Cảnh báo sáng", "", "Không có số đo (dựng mục lỗi %s: %s — xem log)." % (
+            type(e).__name__, _cb_txt(e)), ""]
+
+
+def _canh_bao_lines_raw(rec: dict) -> list:
+    q = rec.get("canh_bao_sang")
+    if not _cb_shape_ok(q):
+        why = rec.get("canh_bao_sang_loi") or "không có dòng `%s` hợp lệ" % CANH_BAO_TAG
+        return ["### Cảnh báo sáng", "", "Không có số đo (%s — xem log)." % _cb_txt(why), ""]
+    ngay = _cb_txt(q["ngay"]) if q["ngay"] is not None else "chưa có ngày dữ liệu"
+    lines = ["### Cảnh báo sáng — %s (ngưỡng %s)" % (ngay, _cb_txt(q["nguong"])), ""]
+    if q["ngay"] is None:
+        lines += ["%s." % _cb_txt(q.get("thong_diep") or "kho chưa có dữ liệu"), ""]
+    nm = q["nha_may"]
+    facs = list(CANH_BAO_NHA_MAY) + sorted(f for f in nm if f not in CANH_BAO_NHA_MAY)
+    for fac in facs:
+        v = nm.get(fac)
+        if v is None:
+            # ngay None: ca kho chua co du lieu; con lai: JSON thieu nha may -> khong doan la 0
+            lines.append("- %s: %s" % (fac, "không có dữ liệu ngày này" if q["ngay"] is None else "không có số đo"))
+        elif v["so"] == 0 and v.get("thong_diep"):
+            lines.append("- %s: %s" % (fac, _cb_txt(v["thong_diep"])))
+        else:
+            lines.append("- %s: %d cảnh báo" % (fac, v["so"]))
+    muc = [(fac, m) for fac in facs for m in (nm.get(fac) or {}).get("muc", [])]
+    if muc:
+        lines += ["", "| Nhà máy | Line | Chỉ số | Giá trị / trung vị nền | Điểm | Loại | Ghi chú |",
+                  "|---|---|---|---|---|---|---|"]
+        for fac, m in muc:
+            dv = (" " + _cb_txt(m["don_vi"])) if m.get("don_vi") else ""
+            lines.append("| %s | %s | %s | %s%s / %s%s | %s%s | %s | %s |" % (
+                _cb_txt(fac), _cb_txt(m.get("line_code") or "-"), _cb_txt(m.get("chi_so", "")),
+                _cb_txt(m.get("gia_tri", "")), dv, _cb_txt(m.get("trung_vi_nen", "")), dv,
+                _cb_txt(m.get("diem", "")), (" (%s)" % _cb_txt(m["huong"])) if m.get("huong") else "",
+                _cb_txt(m.get("loai") or "-"), _cb_txt(m.get("ghi_chu") or "-")))
+        # Giai thich loai (H22) mot lan moi loai, khong lap lai tren tung dong
+        seen = []
+        for _fac, m in muc:
+            if m.get("loai") and m.get("ghi_chu_loai") and m["loai"] not in [x[0] for x in seen]:
+                seen.append((m["loai"], m["ghi_chu_loai"]))
+        if seen:
+            lines.append("")
+            lines += ["- *%s*: %s" % (_cb_txt(a), _cb_txt(b)) for a, b in seen]
+    lines.append("")
+    return lines
+
+
 def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
     """Viet lai bao-cao.md tu JSONL cua `nights` dem gan nhat (moi lan chay mot muc, moi nhat truoc)."""
     days = sorted(n for n in os.listdir(log_dir) if n.endswith(".jsonl"))[-max(1, nights):]
@@ -1061,6 +1219,10 @@ def write_report(log_dir: str, nights: int = REPORT_NIGHTS) -> str:
             else:
                 lines += ["### Chất lượng graph (`build_sun_core --check`)", "", "Không có số đo (bước không in dòng "
                           "`%s` — xem log)." % KG_QUALITY_TAG, ""]
+        # B12b: chi khi buoc canh bao da chay (BUOC_KHO hong -> khong chay -> khong co muc)
+        cbr = next((r for r in steps if r.get("buoc") == CANH_BAO_STEP and not r.get("bo_qua")), None)
+        if isinstance(cbr, dict):
+            lines += _canh_bao_lines(cbr)
     path = os.path.join(log_dir, REPORT_NAME)
     _write_atomic(path, "\n".join(lines))
     return path
