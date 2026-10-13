@@ -571,6 +571,9 @@ UNIT = [
     ("B64-8: một luật kỳ mở (thang_da_qua/thang_dong/ky_con_chay) + kỳ mặc định đầu tháng → hôm nay VN (H27 b)",
      ["tests/test_b64_8.py"], ""),
     ("B64-8 tester — ranh giờ VN/UTC mọi chỗ gọi, so cũ/mới 8e3c32c, grep, import riêng", ["tests/test_b64_8_tester.py"], ""),
+    # <3 s, gia gio_vn (khong Groq / MES / DB): 3 moc 04:19/23:59/00:00 VN moi cho doi, gac grep GIU, 5 dot bien
+    ("B64-2: mọi chỗ tự lấy giờ / tự đặt +7 đi qua gio_vn — bỏ env lệch giờ, khoá cache, tháng đóng, grep GIU",
+     ["tests/test_b64_2_mui_gio.py"], ""),
     # <5 s, LLM gia (khong Groq / MES / Redis): bo gac sau rewriter + prompt that gui di + moi cau eval
     ("B64-4: rewriter thôi tự đổi ngày — 'từ đầu năm'/'N tháng gần nhất'/'year to date' đi nguyên văn tới bộ đọc trung tâm "
      "(vi/en/ko, có/không nhà máy, LLM chép/đổi dạng/bỏ/thêm cụm), prompt ≤ 7636 byte, mọi câu eval",

@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from app.adapters import tra_kho
+from app.dw import gio_vn
 from app.adapters import tra_kho_guard as guard
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ SCHEMA_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
                            "tra_kho_schema.yaml")
 # Bang co chu y khong cho LLM doc du cong B10s1 cho phep: user_id = email; xac nhan lap rap doi sau B10b-0c
 BANG_CAM = frozenset(("fact_user_action", "fact_serial_verification"))
-_VN = timezone(timedelta(hours=7))
+_VN = gio_vn.VN  # giu ten cho test cu
 
 # Loi Postgres do chinh cau SQL (sai cot, sai kieu, GROUP BY...) -> dang sua duoc. dw_reader chi giu thong diep
 # "<Ten>Error: ..." cho loi cua may chu SAU khi da noi; loi mang / luc noi chi co ten loai (khong ':'), qua gio la
@@ -1905,7 +1906,7 @@ async def sinh_va_chay(cau_hoi: Any, factory: Any, han_thang: Any, tu_ngay: Any,
     if not groq_keys.has_keys():
         return _loi("chua cau hinh LLM", so_lan_goi_llm=0)
 
-    hom_nay = datetime.now(_VN).date().isoformat()
+    hom_nay = gio_vn.hom_nay().isoformat()  # qua module: test gia dong ho an vao khoa cache
     key = _khoa_cache(cau, factory, hom_nay, tu.isoformat(), den.isoformat())
     hit = await _cache_get(key)
     if hit and isinstance(hit.get("sql"), str):

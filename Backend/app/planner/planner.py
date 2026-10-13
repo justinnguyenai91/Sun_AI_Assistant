@@ -145,6 +145,19 @@ logger = logging.getLogger(__name__)
 
 
 
+def _iso_sang_ngay_vn(s: str) -> str | None:
+    """Moc ISO (MES tra UTC 'Z', thieu mui gio coi la UTC) -> ngay VN 'YYYY-MM-DD'; hong -> None.
+    B64-2: truoc day doc env do lech gio (APP_/LOCAL_), thieu env thi lech 0 nen may thieu env gom don 04:19 VN vao ngay hom truoc."""
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(gio_vn.VN).date().isoformat()
+    except Exception:
+        return None
+
+
 # MES audit/system fields that must never reach the chat table.
 _HIDDEN_ROW_FIELDS = {
     "version", "dteLogI", "usrLogI", "dteLogU", "usrLogU", "pk", "factoryPk",
@@ -1357,20 +1370,11 @@ class Planner:
                     if len(s) == 10:
                         return s.replace("/", "-")
 
-                # Convert ISO timestamps (often UTC 'Z') to local date if configured.
+                # Moc ISO (thuong UTC 'Z') -> ngay VN
                 if "T" in s:
-                    try:
-                        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
-                        dt = datetime.fromisoformat(iso)
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=timezone.utc)
-
-                        off_raw = os.getenv("APP_TZ_OFFSET_HOURS") or os.getenv("LOCAL_TZ_OFFSET_HOURS") or "0"
-                        offset_hours = int(str(off_raw).strip())
-                        tz = timezone(timedelta(hours=offset_hours))
-                        return dt.astimezone(tz).date().isoformat()
-                    except Exception:
-                        pass
+                    d_vn = _iso_sang_ngay_vn(s)
+                    if d_vn:
+                        return d_vn
 
                 # Fallback: best-effort YYYY-MM-DD prefix
                 return s[:10].replace("/", "-")
