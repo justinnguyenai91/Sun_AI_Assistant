@@ -570,6 +570,7 @@ UNIT = [
     # <2 s, gia gio_vn (khong Groq / MES): 4 ham ky mo/ky mac dinh, so cu/moi month_closed, gac grep, dot bien
     ("B64-8: một luật kỳ mở (thang_da_qua/thang_dong/ky_con_chay) + kỳ mặc định đầu tháng → hôm nay VN (H27 b)",
      ["tests/test_b64_8.py"], ""),
+    ("B64-8 tester — ranh giờ VN/UTC mọi chỗ gọi, so cũ/mới 8e3c32c, grep, import riêng", ["tests/test_b64_8_tester.py"], ""),
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
