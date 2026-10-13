@@ -88,7 +88,6 @@ def case_nam_co_dinh():
         ("1 tháng 9 đến 15 tháng 10 năm 2025", ("2025-09-01", "2025-10-15")),
         ("3 tháng 9 đến 20 tháng 9 năm 2025", ("2025-09-03", "2025-09-20")),
         ("3 tháng 9 năm 2025 đến 20 tháng 9", ("2025-09-03", "2025-09-20")),
-        ("5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025", ("2025-12-20", "2026-01-05")),
         ("từ ngày 3 tháng 9 năm 2025 đến ngày 20 tháng 9 năm 2025", ("2025-09-03", "2025-09-20")),
         ("1 tháng 2 năm 2028 đến 29 tháng 2 năm 2028", ("2028-02-01", "2028-02-29")),
         ("2026년 9월", ("2026-09-01", "2026-09-30")),
@@ -287,10 +286,9 @@ def case_vong2():
               "from 20 September " + "2026 to 3 September 2026", "từ ngày 20 tháng 9 năm 2025 đến ngày 3 tháng 9 năm 2025"):
         for d in NGAY:
             check("nguoc cung nam hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
-    for d in NGAY:  # nguoc khac nam, du hai nam: coder cho doi cho -> chi ghi so
-        r = ft("5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025", d)
-        if r:
-            ghi("khoang nguoc du 2 nam tu doi cho @%s -> %s" % (d, r))
+    for d in NGAY:  # quyet dinh dieu phoi 14/10: ghi du nam hai dau, dau > cuoi -> hoi_lai ke ca khac nam
+        check("nguoc du 2 nam hoi_lai (quyet dinh dieu phoi 14/10) @%s" % d,
+              hoi_lai("5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025", d), (ft("5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025", d),))
         r = ft("năm 2026 quý 3 đến quý 4", d)
         if r and r != ("2026-07-01", "2026-12-31"):
             ghi("CO SAN: 'năm 2026 quý 3 đến quý 4' @%s -> %s (mat Q4, im lang)" % (d, r))
@@ -351,6 +349,69 @@ def case_vong2():
             except Exception as e:
                 check("redos2 exc %r" % dau, False, repr(e))
             check("redos2 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+
+
+def case_vong3():
+    # 1) D/M/YYYY khong can 'tu'
+    for d in NGAY:
+        for sep in (" đến ", " - ", "-", " -> ", "->", " ~ ", "~", " tới ", " – "):
+            r = ft("3/9/2026" + sep + "20/9/2026", d)
+            check("dmy khong tu sep=%r @%s" % (sep, d), r == ("2026-09-03", "2026-09-20"), r)
+        check("dmy 31/12-01/01 @%s" % d, ft("31/12/2026-01/01/2027", d) == ("2026-12-31", "2027-01-01"))
+        check("dmy nhuan @%s" % d, ft("29/2/2028-1/3/2028", d) == ("2028-02-29", "2028-03-01"))
+        check("dmy 29/2/2027 khong ton tai @%s" % d, hoi_lai("29/2/2027 - 1/3/2027", d), (ft("29/2/2027 - 1/3/2027", d),))
+        for q in ("20/9/2026 - 3/9/2026", "20/9/2026 đến 3/9/2026", "20/12/2026-5/1/2026", "từ 20/12/2026 đến 5/1/2026",
+                  "from 20/9/2026 to 3/9/2026", "from 20 September 2026 to 3 September 2026",
+                  "20 tháng 9 năm 2026 đến 3 tháng 9 năm 2026", "5 tháng 1 năm 2026 đến 20 tháng 12 năm 2025",
+                  "từ ngày 20 tháng 9 năm 2025 đến ngày 3 tháng 9 năm 2025", "20/12/2025 đến 5/1/2025"):
+            check("nguoc du nam hoi_lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # thieu nam van vat nam
+        r = ft("từ 20/12 đến 5/1", d)
+        check("thieu nam van vat @%s" % d, r is not None and r[0][5:] == "12-20" and r[1][5:] == "01-05"
+              and int(r[1][:4]) == int(r[0][:4]) + 1, r)
+        # am: so dang D/M/YYYY khong phai khoang
+        for q in ("mã 3/9/2026-A", "PO 20/9/2026-001", "lô 01/01/2025-30", "3/9/2026 - 5 lỗi", "line 3/9/2026-5",
+                  "3/9/2026-A", "SO 3/9/2026~7", "3/9/2026 -> 5 lỗi", "3/9/2026 - 20/9", "3/9/2026-20/13/2026",
+                  "3/9/2026 đến 5 lỗi"):
+            r = ft(q, d)
+            check("am dmy khong thanh khoang %r @%s" % (q, d), r in (None, ("2026-09-03", "2026-09-03"), ("2026-01-01", "2026-01-01"),
+                  ("2025-01-01", "2025-01-01"), ("2026-09-20", "2026-09-20")) or (r and r[0] == r[1]), r)
+        check("am '3/9/2026-5' khong thanh khoang @%s" % d, (ft("3/9/2026-5", d) or ("", ""))[0] == (ft("3/9/2026-5", d) or ("", ""))[1])
+        check("am 3/9/2026 - 20/9 khong khoang 2026-09-03..2026-09-20 sai nam @%s" % d,
+              ft("3/9/2026 - 20/9", d) in (None, ("2026-09-03", "2026-09-20"), ("2026-09-03", "2026-09-03")), ft("3/9/2026 - 20/9", d))
+    # 2) khoang quy sau nam
+    for d in NGAY:
+        r = ft("năm 2026 quý 3 đến quý 4", d)
+        check("quy3-quy4 2026 @%s" % d, r == ("2026-07-01", "2026-12-31") or hoi_lai("năm 2026 quý 3 đến quý 4", d), r)
+        check("quy3-quy4 cu the @%s" % d, r == ("2026-07-01", "2026-12-31"), r)
+        check("quy1-quy2 -  @%s" % d, ft("của 2025 quý 1 - quý 2", d) == ("2025-01-01", "2025-06-30"))
+        check("quy III-IV @%s" % d, ft("năm 2026 quý III đến IV", d) == ("2026-07-01", "2026-12-31"))
+        for q in ("năm 2026 quý 4 đến quý 3", "năm 2026 quý 3 đến quý 4 năm 2027", "năm 2026 quý 3 đến quý 4/2025",
+                  "năm 2026 quý 3 đến quý 5", "năm 2026 quý 0 đến quý 2", "năm 2026 quý 3 đến quý 3 năm 2025",
+                  "năm 2026 quý 3 đến quý 9", "năm 2026 quý 3 đến"):
+            r = ft(q, d)
+            check("quy hoi_lai/an toan %r @%s" % (q, d), hoi_lai(q, d) or r == ("2026-07-01", "2026-09-30") or r == ("2026-01-01", "2026-12-31"),
+                  (r, loai(q, d)))
+        check("quy 4 den 3 hoi_lai @%s" % d, hoi_lai("năm 2026 quý 4 đến quý 3", d), (ft("năm 2026 quý 4 đến quý 3", d),))
+        check("quy khac nam hoi_lai @%s" % d, hoi_lai("năm 2026 quý 3 đến quý 4 năm 2027", d) or hoi_lai("năm 2026 quý 3 đến quý 4/2025", d))
+        check("quy khong lan sang 'quy 3 van mot quy' @%s" % d, ft("năm 2026 quý 3", d) == ("2026-07-01", "2026-09-30"))
+        check("quy: 'lo quy 3 den quy 4 lo' am @%s" % d, ft("LQ3 đến LQ4 năm 2026", d) in (("2026-01-01", "2026-12-31"), None), ft("LQ3 đến LQ4 năm 2026", d))
+    # 3) ReDoS vong 3
+    for dau in ("3/9/2026 -", "3/9/2026 đến", "năm 2026 quý 3 đến", "năm 2026 quý", "của 2025 quý 1 -", "20/9/2026 - 3/"):
+        for dem in (" ", "\u200b", "\xa0", "-", "9", "/", "~"):
+            q = dau + dem * 20000
+            t0 = time.time()
+            try:
+                te.find(q, D13)
+                te.hieu_thoi_gian(q, D13)
+            except Exception as e:
+                check("redos3 exc %r" % dau, False, repr(e))
+            check("redos3 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+    for q in ("3/9/2026 - " * 3000, "1/1/2025-" * 4000, "3/9/2026 đến 20/9/2026 " * 2000):
+        t0 = time.time()
+        te.find(q, D13)
+        te.hieu_thoi_gian(q, D13)
+        check("redos3 lap < 1.5s (tuyen tinh)", time.time() - t0 < 1.5, round(time.time() - t0, 2))
 
 
 def main():
