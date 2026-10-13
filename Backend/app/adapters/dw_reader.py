@@ -184,7 +184,8 @@ ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, S
            SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
-VN_TZ = timezone(timedelta(hours=7))
+# B64-2: mot nguon o gio_vn; giu ten VN_TZ vi nhieu module/test dung dw_reader.VN_TZ
+VN_TZ = gio_vn.VN
 
 _period_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {}
 # Ban sao kho chi doi mot lan moi dem -> 1 gio la du; khoa chi la ma nha may (it khoa, khong can tran)
@@ -455,7 +456,7 @@ async def snapshot_date(factory: str) -> Optional[date]:
 
 async def calendar_month_closed(factory: str, month: str, now_vn: Optional[datetime] = None) -> bool:
     """Thang lich `month` ('YYYY-MM') cua nha may (ma goc) da dong chua — xem month_closed."""
-    return month_closed(month, now_vn or datetime.now(VN_TZ), await snapshot_date(factory))
+    return month_closed(month, now_vn or gio_vn.bay_gio(), await snapshot_date(factory))
 
 
 async def calendar_range_closed(factory: str, frm: date, to: date,
@@ -467,7 +468,7 @@ async def calendar_range_closed(factory: str, frm: date, to: date,
     if not isinstance(frm, date) or not isinstance(to, date) or frm > to:
         return None
     snap = await snapshot_date(factory)
-    now = now_vn or datetime.now(VN_TZ)
+    now = now_vn or gio_vn.bay_gio()
     months = months_between(frm, to)
     if not all(month_closed(m, now, snap) for m in months):
         return None

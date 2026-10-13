@@ -18,7 +18,7 @@ import json
 import os
 import re
 import stat
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -397,6 +397,11 @@ _NGAY_MAX = date(9999, 12, 30)
 _OFFSET_MAX = 10 ** 9
 
 
+def _dau_ngay_vn_utc(d: date) -> datetime:
+    """00:00 VN ngay d -> moc UTC khong mui gio (created_at luu UTC naive). Mui gio lay o gio_vn, khong viet tay -7h."""
+    return datetime.combine(d, time.min, tzinfo=gio_vn.VN).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 @router.get("/admin/api/feedback")
 async def feedback_list(
     date_from: Optional[str] = None,
@@ -429,8 +434,8 @@ async def feedback_list(
     d_from = min(max(d_from, _NGAY_MIN), _NGAY_MAX)
     d_to = min(max(d_to, _NGAY_MIN), _NGAY_MAX)
     # Ngay theo gio Viet Nam (nhu usage_date); created_at luu UTC -> ngay D = [D-1 17:00, D 17:00) UTC
-    lo = datetime.combine(d_from, datetime.min.time()) - timedelta(hours=7)
-    hi = datetime.combine(d_to + timedelta(days=1), datetime.min.time()) - timedelta(hours=7)
+    lo = _dau_ngay_vn_utc(d_from)
+    hi = _dau_ngay_vn_utc(d_to + timedelta(days=1))
     limit = max(1, min(int(limit), 1000))
     # offset qua bigint lam Postgres bao loi (500); tra ve gia tri da kep de client thay dung trang dang xem
     offset = max(0, min(int(offset), _OFFSET_MAX))

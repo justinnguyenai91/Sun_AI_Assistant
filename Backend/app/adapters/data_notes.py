@@ -15,11 +15,13 @@ from __future__ import annotations
 import contextvars
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from app.dw import gio_vn
+
 _state: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("sun_data_notes", default=None)
-_TZ = timezone(timedelta(hours=7))
+_TZ = gio_vn.VN
 
 
 def begin() -> None:

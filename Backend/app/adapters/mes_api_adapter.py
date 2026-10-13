@@ -1013,7 +1013,7 @@ class ApiDataAdapter:
         if not dw_reader.enabled():
             return None
         # Loc som theo dong ho (khong DB, khong MES): thang chua qua het thi chac chan mo -> API, khoi kiem token
-        now = _dt.now(dw_reader.VN_TZ)
+        now = gio_vn.bay_gio()
         if not all(gio_vn.thang_da_qua(m, now) for m in dw_reader.months_between(d_from, d_to)):
             return None
 
@@ -1118,7 +1118,7 @@ class ApiDataAdapter:
         if not dw_reader.enabled():
             return None
         # Loc som theo dong ho: thang chua qua het thi chac chan mo -> API, khoi kiem token
-        now = _dt.now(dw_reader.VN_TZ)
+        now = gio_vn.bay_gio()
         if not all(gio_vn.thang_da_qua(m, now) for m in dw_reader.months_between(d_from, d_to)):
             return None
 

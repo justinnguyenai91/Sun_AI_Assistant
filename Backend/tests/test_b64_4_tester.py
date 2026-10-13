@@ -166,7 +166,13 @@ for ln in vd:
 check("prompt local <= 996+60 byte", len(QR.LOCAL_SYSTEM_PROMPT.encode("utf-8")) <= 1056, len(QR.LOCAL_SYSTEM_PROMPT.encode("utf-8")))
 p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py", "app/columns.py"],
                    cwd=BACKEND, capture_output=True, text=True)
-check("tra_kho_llm.py va columns.py khong doi so voi 55c7489 (hoac khong co git)", p.returncode != 0 or p.stdout.strip() == "", p.stdout)
+# B64-2 (13/10) co y doi tra_kho_llm.py 3 dong (alias _VN va khoa cache qua gio_vn); chi cho phep dung dong ve gio_vn
+p2 = subprocess.run(["git", "diff", "-U0", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py", "app/columns.py"],
+                    cwd=BACKEND, capture_output=True, text=True)
+doi = [l for l in p2.stdout.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+chi_gio = all(("gio_vn" in l or "_VN" in l or "timedelta" in l or "datetime" in l or "timezone" in l) for l in doi)
+check("tra_kho_llm.py va columns.py khong doi so voi 55c7489 ngoai dong gio_vn cua B64-2 (hoac khong co git)",
+      p.returncode != 0 or p.stdout.strip() == "" or ("columns.py" not in p.stdout and chi_gio and len(doi) <= 12), p.stdout)
 
 # ---- 6. ReDoS
 t0 = time.time()

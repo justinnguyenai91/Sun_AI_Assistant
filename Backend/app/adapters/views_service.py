@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -66,7 +66,8 @@ def _d(v: Any) -> str:
 
 
 # MES tra gio UTC ("...Z"). Doi sang gio nha may de ca LLM lan client doc dung.
-_LOCAL_TZ = timezone(timedelta(hours=float(os.getenv("MES_TZ_OFFSET_HOURS", "7"))))
+# B64-2: bo env MES_TZ_OFFSET_HOURS — ca hai nha may deu o VN, mot mui gio chung voi gio_vn
+_LOCAL_TZ = gio_vn.VN
 
 
 def _local_ts(v: Any) -> Optional[str]:

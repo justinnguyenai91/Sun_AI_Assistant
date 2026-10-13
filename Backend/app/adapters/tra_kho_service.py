@@ -22,12 +22,14 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.dw import gio_vn
+
 from . import data_notes
 from .errors import MesAuthError, ThieuNhaMay
 
 logger = logging.getLogger(__name__)
 
-_VN = timezone(timedelta(hours=7))
+_VN = gio_vn.VN  # giu ten: test cu dung tks._VN
 _NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # Ky ke hoach: chi chu so ASCII (\d khop ca ٢ / ２), duoi gio tuy chon
 _KY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.+\-Z]*)?")
@@ -52,7 +54,8 @@ class TraKhoVeDuongCu(Exception):
 
 def _bay_gio() -> datetime:
     """Gio VN hien tai — tach ham de test co dinh ngay (luat dong ky phu thuoc hom nay)."""
-    return datetime.now(_VN)
+    # Goi qua module: test gia gio_vn.bay_gio thi ham nay cung theo
+    return gio_vn.bay_gio()
 
 
 def _ngay(v: Any) -> Optional[date]:
@@ -106,7 +109,7 @@ def _thang_kiem(f: Dict[str, Any]) -> str:
     to = f.get("to")
     if isinstance(to, str) and _NGAY_RE.match(to[:10]):
         return to[:7]
-    return datetime.now(_VN).strftime("%Y-%m")
+    return _bay_gio().strftime("%Y-%m")
 
 
 def phang_hoa(cot: Any, dong: Any, gioi_han: int) -> List[Dict[str, Any]]:

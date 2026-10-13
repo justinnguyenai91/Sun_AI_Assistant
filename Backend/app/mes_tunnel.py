@@ -14,16 +14,16 @@ import logging
 import math
 import os
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import datetime  # test_b52 dung mt.datetime
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from app.dw import gio_vn  # B64-2: module chi import datetime (app/dw khong co __init__), khong keo kho
 from app.planner import factory_registry
 
 logger = logging.getLogger(__name__)
 
-# Khong import app.dw.gio_vn: goi dw keo theo ca cum kho vao luong khoi dong backend chi de lay mot mui gio
-VN = timezone(timedelta(hours=7))
+VN = gio_vn.VN
 CHU_KY_MAC_DINH = 300.0
 TIMEOUT_MO = 3.0
 _CONG_MAC_DINH = {"http": 80, "https": 443}
@@ -133,7 +133,7 @@ async def kiem_mot_vong(timeout: float = TIMEOUT_MO) -> Dict[str, bool]:
             dich.setdefault(_ten_dich(*d), d)
     ten = list(dich)
     kq = await asyncio.gather(*(mo_thu(h, p, timeout) for h, p in dich.values())) if ten else []
-    now = datetime.now(VN)
+    now = gio_vn.bay_gio()
     out = {}
     for t, song in zip(ten, kq):
         cu = _trang_thai.get(t)

@@ -1667,9 +1667,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         from app.services import data_freshness as _fresh
         if _fresh.is_freshness_question(user_input):
             _facs, _unk = _fresh.factories_in(user_input)
-            from datetime import datetime as _dt_now
-            from app.adapters.dw_reader import VN_TZ as _VN_TZ
-            _msg = await _fresh.answer(_facs, locale, _dt_now.now(_VN_TZ), unknown=_unk)
+            _msg = await _fresh.answer(_facs, locale, gio_vn.bay_gio(), unknown=_unk)
             await _persist_exchange(_msg)
             return JSONResponse(content={
                 "user_input": user_input,

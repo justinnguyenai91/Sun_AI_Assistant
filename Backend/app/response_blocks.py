@@ -474,11 +474,12 @@ def _method_for(metrics: Any) -> Optional[List[Dict[str, Any]]]:
 
 def _fetched_at_vn(ts: Any) -> Optional[str]:
     import math
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime
+    from app.dw import gio_vn
     if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not math.isfinite(ts) or ts <= 0:
         return None
     try:
-        return datetime.fromtimestamp(ts, timezone(timedelta(hours=7))).isoformat(timespec="seconds")
+        return datetime.fromtimestamp(ts, gio_vn.VN).isoformat(timespec="seconds")
     except (OverflowError, OSError, ValueError):
         return None
 
