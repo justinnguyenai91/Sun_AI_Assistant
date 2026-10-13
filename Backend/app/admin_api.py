@@ -66,9 +66,9 @@ def _require_admin(authorization: Optional[str], x_admin_key: Optional[str]) -> 
 
 
 def _range(date_from: Optional[str], date_to: Optional[str]) -> tuple:
-    today = gio_vn.hom_nay()
+    dau, today = gio_vn.ky_mac_dinh()
     d_to = date_to or today.isoformat()
-    d_from = date_from or (today.replace(day=1)).isoformat()
+    d_from = date_from or dau.isoformat()
     if d_from > d_to:
         d_from, d_to = d_to, d_from
     return d_from, d_to
@@ -420,8 +420,8 @@ async def feedback_list(
     if vote is not None and vote not in ("up", "down"):
         raise HTTPException(422, "vote chi nhan up hoac down")
     # "Hom nay" theo gio Viet Nam: may chu chay UTC, 00:00-07:00 VN se lech mot ngay
-    today = (datetime.utcnow() + timedelta(hours=7)).date()
-    d_from = _ngay(date_from, "date_from") or today.replace(day=1)
+    dau, today = gio_vn.ky_mac_dinh()
+    d_from = _ngay(date_from, "date_from") or dau
     d_to = _ngay(date_to, "date_to") or today
     if d_from > d_to:
         d_from, d_to = d_to, d_from

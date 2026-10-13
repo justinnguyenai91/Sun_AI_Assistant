@@ -753,8 +753,6 @@ class SupplyService:
     def _view_inout_api(self, api_rows: List[dict], factory: str, month: str) -> List[Dict[str, Any]]:
         """/stock-closing-report tra theo NHAN -> gop theo material.code (nhu K21). Ky chua chot: MES de closingQty
         rong/0 thi Ton cuoi ky = currentQty (ton hien tai) va ghi ro; con co so thi dung closingQty."""
-        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
-
         keys = [a for a, _k, _l in self._inout_cols()] + ["currentQty"]
         agg: Dict[str, Dict[str, float]] = {}
         names = self._material_names(api_rows)
@@ -768,7 +766,8 @@ class SupplyService:
         no_closing = bool(agg) and all(abs(v["closingQty"]) < 1e-9 for v in agg.values()) \
             and any(abs(v["currentQty"]) > 1e-9 for v in agg.values())
         # Thang VN hien tai tro di chac chan chua dong ky; thang cu ma closingQty rong cung coi la chua chot
-        is_open = month >= _dt.now(_tz(_td(hours=7))).strftime("%Y-%m") or no_closing
+        # (B64-8: luat "thang da qua" o gio_vn, cung dong ho bi gia trong test nhu cac cho khac)
+        is_open = not gio_vn.thang_da_qua(month) or no_closing
         rows, show_gap = self._inout_table([(mc, names.get(mc, ""), v) for mc, v in agg.items()], factory,
                                            current_as_closing=no_closing)
         # Ky mo, MES moi chot mot phan vat tu: dong chua chot co closingQty 0 du con hang. Khong doi so (so MES),
@@ -837,9 +836,7 @@ class SupplyService:
         factory = routing_key_bat_buoc(filters.get("factoryCode"))
         date_from = str(filters.get("from") or "")
         if not date_from:
-            from datetime import date as _date
-
-            date_from = gio_vn.hom_nay().replace(day=1).isoformat()
+            date_from = gio_vn.ky_mac_dinh()[0].isoformat()
             logger.info("[SUPPLY] thieu moc thoi gian -> lay thang hien tai %s", date_from)
         month = date_from[:7]
 

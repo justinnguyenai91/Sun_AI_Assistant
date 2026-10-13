@@ -256,8 +256,9 @@ class ViewsService:
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc
         factory = routing_key_bat_buoc(f.get("factoryCode"))
-        d_from = str(f.get("from") or gio_vn.hom_nay().replace(day=1).isoformat())[:10]
-        d_to = str(f.get("to") or gio_vn.hom_nay().isoformat())[:10]
+        dau, hn = gio_vn.ky_mac_dinh()
+        d_from = str(f.get("from") or dau.isoformat())[:10]
+        d_to = str(f.get("to") or hn.isoformat())[:10]
         from app.planner.factory_registry import api_code
         import json as _json
         import os as _os

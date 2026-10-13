@@ -95,8 +95,8 @@ def _ttl_for(params: Dict[str, Any] | None) -> int:
         to_s = str((params or {}).get("to") or "")[:10]
         if to_s:
             y, m, _ = to_s.split("-")
-            today = gio_vn.hom_nay()
-            if (int(y), int(m)) < (today.year, today.month):
+            # Thang cua `to` da qua het (gio VN) -> du lieu khong doi nua, giu cache lau
+            if gio_vn.thang_da_qua("%04d-%02d" % (int(y), int(m))):
                 return closed
     except Exception:
         pass

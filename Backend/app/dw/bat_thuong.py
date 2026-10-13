@@ -117,8 +117,8 @@ def kiem_ky(tu, den, hom_nay=None):
     if (d1 - d0).days + 1 > KY_TOI_DA_NGAY:
         raise BatThuongError("ky %d ngay, toi da %d" % ((d1 - d0).days + 1, KY_TOI_DA_NGAY))
     hn = hom_nay or gio_vn.hom_nay()
-    dau_thang = hn.replace(day=1)
-    if d1 >= dau_thang:
+    # Thang cua `den` phai da qua het (luat chung gio_vn, B64-8); "%04d" chu khong strftime: nam < 1000 van du 4 so
+    if not gio_vn.thang_da_qua("%04d-%02d" % (d1.year, d1.month), hn):
         raise BatThuongError("den %s thuoc thang chua dong (hom nay %s): chi xet thang da dong" % (d1, hn))
     for fac in FACTORIES:
         g = bc.go_live_date(fac)
