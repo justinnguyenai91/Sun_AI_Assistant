@@ -48,6 +48,15 @@ def dinh_tuyen():
     # Theo de bai: 'trace do am' khong duoc bi bat nham
     check("AM 'trace độ ẩm' khong bi bat (%s)" % plan("trace độ ẩm"), plan("trace độ ẩm") is None)
     check("AM 'trace nhiệt độ lò' khong bi bat (%s)" % plan("trace nhiệt độ lò"), plan("trace nhiệt độ lò") is None)
+    # vong 2 (tester): them ca am "trace" da nghia; ca mo ho (trace tem nhiet do -> hoi lai ma) chi ghi nhan, khong tinh SAI
+    for q in ("trace lỗi line 3", "trace lỗi line 3 tháng 9", "trace lo 3", "tracer label x", "trace", "trace độ ẩm",
+              "trace tần số lò 2", "trace waveform of line FC01"):
+        check("AM2 %r -> None (%s)" % (q, plan(q)), plan(q) is None)
+    for q in ("trace nhãn", "trace lot", "trace LABEL", "trace tem nhiệt độ"):  # co tu loai ro, khong ma -> hoi lai ma
+        p2 = plan(q)
+        check("TRACE2 %r -> hoi lai ma (%s)" % (q, p2), p2 is not None and p2.get("missing") == ["ma"])
+    p2 = plan("trace serial 123")
+    check("TRACE2 'trace serial 123' -> label_no 123 (%s)" % p2, p2 and p2["args"].get("ma") == "123" and not p2.get("missing"))
     # select() dung duong: hoi_sau va thuong
     async def sel(q):
         return await ts.select(q, {}, "vi")
