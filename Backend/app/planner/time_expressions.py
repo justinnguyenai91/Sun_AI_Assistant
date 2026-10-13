@@ -331,10 +331,19 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         y1, y2 = y1 or today.year, y2 or today.year
         a = _safe(y1, int(g["m1"]), int(g["d1"]))
         b = _safe(y2, int(g["m2"]), int(g["d2"]))
+        # B64-5c "D thang M den D thang M": muc nay chiem ca cum, tra None se de muc "thang M" phia
+        # duoi lay mot thang -> sai ky lang le. Mo ho thi hoi lai thay vi bo qua.
+        mo = _HOI_LAI if params.get("hoi_lai_neu_mo") else None
         if not a or not b:
-            return None
+            return mo
         if not explicit and a > today:
-            a, b = a.replace(year=a.year - 1), b.replace(year=b.year - 1)
+            a2, b2 = _safe(a.year - 1, a.month, a.day), _safe(b.year - 1, b.month, b.day)
+            if not a2 or not b2:
+                return mo                         # 29/02 lui ve nam thuong
+            a, b = a2, b2
+        if a > b and mo is not None and not (g.get("y1") and g.get("y2")):
+            # "20 thang 12 den 5 thang 1": vat nam hay viet nguoc? khong ghi du hai nam -> khong chac
+            return mo
         return (a, b) if a <= b else (b, a)
 
     if rule == "month_span":
@@ -378,6 +387,17 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         if date(y1, m1, 1) > today:               # chua toi -> lan gan nhat da qua
             y1, y2 = y1 - 1, y2 - 1
         return _month_range(y1, m1)[0], _month_range(y2, m2)[1]
+
+    if rule == "n_thang_dau":
+        # B64-5c "N thang dau/cuoi nam Y". Khong co nam -> nam nao (nay? vua xong?) khong chac -> hoi lai;
+        # N ngoai 1..12 khong phai mot phan cua nam -> hoi lai, khong cat bot.
+        n = int(g.get("n") or 0)
+        y = int(g.get("year") or 0)
+        if not 1 <= n <= 12 or not 1900 <= y <= 2100:
+            return _HOI_LAI
+        if str(g.get("pos") or "").lower()[:1] in ("đ", "d", "f"):
+            return date(y, 1, 1), _month_range(y, n)[1]
+        return date(y, 13 - n, 1), date(y, 12, 31)
 
     if rule == "month":
         if g.get("month_name"):
