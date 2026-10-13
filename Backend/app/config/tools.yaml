@@ -103,6 +103,13 @@ tools:
     extra:
       chi_so: "loi | dung — hoi nguyen nhan loi san pham hay dung may"
 
+  # B10b-2c: "truy vet nhan <ma>" / "lo <ma> dung vao dau" thuong duoc nhan bang luat (tool_selector.truy_vet_plan,
+  # 0 luot LLM); LLM chon muc nay thi app.py doc lai ma bang luat, khong ra ma -> hoi lai.
+  - name: truy_vet
+    entity: trace
+    desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
+    group_by: []
+
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
   - name: tra_kho

@@ -78,6 +78,15 @@ FROM (
 -- Khoa KHONG dat UNIQUE (nhu kg_node): id trung trong raw thi dung van xong, --check SAI "trung (node_type, node_id)".
 CREATE INDEX ON mes_core_new.kg_tt_node (factory, node_type, node_id);
 CREATE INDEX ON mes_core_new.kg_tt_node (node_type, code);
+-- B10b-2c: truy_vet (chat) doc qua view core.kg_tt_node cua sun_core = UNION cac ban sao bang nay, cot factory o view
+-- la HANG ('FAC01' AS factory) -> dieu kien factory khong xuong toi bang, index co factory dung dau chi dung duoc kieu
+-- quet het index. Moi bang chi chua mot nha may nen hai index duoi KHONG de factory dung dau:
+--   (node_type, node_id): LATERAL lay ma / lo cua nhan theo id (sql_nhan_sp_cua_po, sql_nhan_vt_cua_po). Do 13/10 tren
+--     ban sao tam du lieu sun_dw: 49-60 s (PO 250 nhan SP) / 22 s (PO DJVN 501 nhan VT) -> 0,01-0,1 s.
+--   (node_type, lot_no): sql_tim_nhan('lot_no') "lo X dung vao dau": 5-7 s luc cache nguoi -> < 0,01 s.
+-- Gia: ~2 + 1,3 s tao index moi nha may (TMS ~2 trieu nut), lap lai khi build_sun_core khoi phuc ban sao.
+CREATE INDEX ON mes_core_new.kg_tt_node (node_type, node_id);
+CREATE INDEX ON mes_core_new.kg_tt_node (node_type, lot_no);
 -- Nhanh nhan_vt_la cua kg_tt_edge doc kg_tt_node vua tao: can thong ke nhu tren (B63)
 ANALYZE mes_core_new.kg_tt_node;
 

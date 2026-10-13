@@ -291,6 +291,39 @@ def dot_bien():
     check("(b) tra lai ham goc -> ket qua dung lai", o["trang_thai"] == "ok" and vt(o) == doc_lap_vt("FAC01", 500))
 
 
+def ke_hoach_index():
+    """B10b-2c vong 2: view core.kg_tt_node co factory la HANG -> index (factory, ...) cua bang con chi quet het duoc
+    (sun_dw that: sql_nhan_sp_cua_po 49-60 s, sql_nhan_vt_cua_po 22 s). Bang con phai co index node_type dung dau va
+    ke hoach cua cac cau truy theo id / lo phai dung no. Du lieu mau vai dong thi planner chon gi cung re -> them 200k
+    nut gia (id / ma / lo rieng, khong noi canh nao) cho bang con co kich co gan that roi ANALYZE. Chay SAU ca_chinh /
+    dot_bien: nut gia khong anh huong cac ca do."""
+    for s in bc.SUN_CORE_SRC.values():
+        ix = q("SELECT indexdef FROM pg_indexes WHERE schemaname = '%s' AND tablename = 'kg_tt_node' ORDER BY 1" % s)
+        check("IDX %s.kg_tt_node co (node_type, node_id) (%s)" % (s, ix),
+              any(d.endswith("(node_type, node_id)") for d in ix))
+        check("IDX %s.kg_tt_node co (node_type, lot_no)" % s, any(d.endswith("(node_type, lot_no)") for d in ix))
+    for s in bc.SUN_CORE_SRC.values():
+        q("INSERT INTO %s.kg_tt_node (layer, node_type, node_id, code, name, state, lot_no) SELECT 'thuc_the', "
+          "CASE WHEN g %% 2 = 0 THEN 'nhan_sp' ELSE 'nhan_vt' END, 900000000 + g, 'ZZ' || g, NULL, 'RUNNING', "
+          "'ZL' || (g / 7) FROM generate_series(1, 200000) g; ANALYZE %s.kg_tt_node" % (s, s))
+    po = q("SELECT dst_id FROM core.kg_tt_edge WHERE factory = 'FAC01' AND src_type = 'nhan_sp' ORDER BY 1 LIMIT 1")
+    po_vt = q("SELECT src_id FROM core.kg_tt_edge WHERE factory = 'FAC01' AND src_type = 'po' "
+              "AND dst_type = 'nhan_vt' ORDER BY 1 LIMIT 1")
+    lot = q("SELECT lot_no FROM core.kg_tt_node WHERE factory = 'FAC01' AND lot_no IS NOT NULL ORDER BY 1 LIMIT 1")
+    check("ke hoach: co du lieu mau PO / lo (%s %s %s)" % (po, po_vt, lot), bool(po and po_vt and lot))
+    if not (po and po_vt and lot):
+        return
+    for ten, sql, params, idx in (
+            ("sql_nhan_sp_cua_po", tv.sql_nhan_sp_cua_po(), ["FAC01", [int(po[0])], 501], "node_type_node_id"),
+            ("sql_nhan_vt_cua_po", tv.sql_nhan_vt_cua_po(), ["FAC01", [int(po_vt[0])], 501], "node_type_node_id"),
+            ("sql_tim_nhan(lot_no)", tv.sql_tim_nhan("lot_no"), ["FAC01", "nhan_vt", lot[0], 501],
+             "node_type_lot_no")):
+        plan = "\n".join(q("PREPARE p AS %s; EXPLAIN EXECUTE p(%s)" % (
+            sql, ", ".join(_lit(x) for x in params))))
+        check("ke hoach %s dung index kg_tt_node_%s_idx%s" % (ten, idx, "" if "kg_tt_node_%s_idx" % idx in plan
+                                                               else "\n" + plan), "kg_tt_node_%s_idx" % idx in plan)
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     tmp = tempfile.mkdtemp(prefix="sun_test_b10b2a_")
@@ -312,6 +345,7 @@ def docker_part():
         check("core.kg_tt_node co ca hai nha may %s" % r, len(r) == 2)
         ca_chinh()
         dot_bien()
+        ke_hoach_index()
     finally:
         restore_env(saved)
         sh(["docker", "rm", "-f", "-v", cname])

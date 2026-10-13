@@ -96,7 +96,7 @@ def check(name, cond, out=None):
 
 BASELINE_TOOLS = ['san_luong', 'lich_san_xuat', 'loi', 'oee', 'dung_may', 'nhap_kho', 'xuat_kho', 'ton_kho',
                   'can_doi_vat_tu', 'nhu_cau', 'kiem_tra', 'bien_ban_kiem_tra', 'bao_tri', 'lich_bao_tri',
-                  'hang_dang_ve', 'hoi_sau']
+                  'hang_dang_ve', 'hoi_sau', 'truy_vet']  # B10b-2c them truy_vet (truoc tra_kho trong yaml)
 
 
 def co(on):
