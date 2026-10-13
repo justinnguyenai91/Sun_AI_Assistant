@@ -268,7 +268,8 @@ print("2026-09-28 INFO %s %s" % ("KIEM:" if name.endswith("_check") else "KET QU
 sys.exit(cfg.get("ma", {}).get(name, 0))
 '''
 ALL = ["drive_fetch", "load_raw", "load_raw_check", "build_core", "build_core_check", "build_sun_core",
-       "build_sun_core_check", "chup_api", "check_api", "check_api_facts", "load_eq", "load_eq_check", "don_dep"]
+       "build_sun_core_check", "chup_api", "check_api", "check_api_facts", "load_eq", "load_eq_check", "bat_thuong",
+       "don_dep"]  # B12b: + bat_thuong --canh-bao (tuy chon) truoc don_dep
 T_NEW = "TMS_backup_2026-09-27_2210.sql"
 T_OLD = "TMS_backup_2026-09-25_2210.sql"
 D_NEW = "DJVN_backup_2026-09-26_2230.sql"
@@ -357,7 +358,7 @@ try:
     rc, lines = e.run(ma=drive_rc(6), dong={"drive_fetch": "THIEU FILE (mot phan) — du: TMS; hong: DJVN (QUOTA DRIVE)"})
     tr = e.traces()
     names = [t["buoc"] for t in tr]
-    check("B1 mot phan -> chay tiep du 12 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
+    check("B1 mot phan -> chay tiep du 13 buoc (bo chup) (%s)" % names, names == [x for x in ALL if x != "chup_api"])
     la = [t["args"] for t in tr if t["buoc"] == "load_raw"]
     check("B1 load_raw chi --source TMS (%s)" % la, la == [["--source", "TMS"]])
     # B30c: load_eq cung chi nha may tai du; --check kiem ca hai (nha may hong giu eq cu cung ngay DB raw cu)

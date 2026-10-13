@@ -545,6 +545,8 @@ UNIT = [
      ["tests/test_doi_chieu_ky_b09c1_tester.py"], ""),
     # Python thuan nhung ~8 s va sinh nhieu tien trinh (buoc gia, hai job chong nhau) -> nhom chay song song
     ("Job đêm — điều phối/khoá/báo cáo", ["tests/test_job_dem.py"], "docker"),
+    ("B12b-B — kiểm thử độc lập (cảnh báo sáng tuỳ chọn: mã≠0, quá giờ, SIGKILL, tag 2 lần, JSON lớn, markdown, BUOC_KHO)",
+     ["tests/test_b12b_b_tester.py"], "docker"),
     ("Job đêm — dọn backup/log cũ", ["tests/test_don_dep.py"], ""),
     # <1 s, Python thuan (_psql gia, mkdtemp) — do chat luong graph + bao cao/so dem truoc
     ("Job đêm — chất lượng graph KG_QUALITY + vụn B36c/B37b/B40f/B40h/B40g6 (B42b)", ["tests/test_b42b.py"], ""),
