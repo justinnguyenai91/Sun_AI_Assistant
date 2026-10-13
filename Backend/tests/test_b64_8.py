@@ -171,7 +171,8 @@ def case_so_cu_moi():
                     if lech <= 5:
                         print("   lech:", m, t, s)
     check("so cu/moi month_closed: %d to hop, lech %d" % (n, lech), n == 24 * 12 * 4 and lech == 0)
-    la = ["", None, "2026-13", "2026-00", "2026-9", " 2026-09 ", "\xa02026-09", "2026-09-01", "abcd-ef", 202609]
+    la = ["", None, "2026-13", "2026-00", "2026-9", " 2026-09 ", "\xa02026-09", "2026-09-01", "abcd-ef", 202609,
+          "２０２６-０９", "+026-09", "2026-+9", "2026_09", "2026-09\n", "-2026-09"]
     for m in la:
         for t in (v(2026, 10, 13, 9), D(2026, 10, 13), "2026-10-13", None):
             check("so cu/moi chuoi la %r / %r" % (m, t),
@@ -275,8 +276,10 @@ def case_grep():
     for rel in ("app/admin_api.py", "app/adapters/oee_service.py", "app/adapters/wh_service.py",
                 "app/adapters/views_service.py", "app/adapters/supply_service.py"):
         check("%s dung gio_vn.ky_mac_dinh" % rel, "gio_vn.ky_mac_dinh()" in _src(rel))
-    check("gio_vn chi import stdlib",
-          set(re.findall(r"^(?:import|from)\s+([\w.]+)", _src("app/dw/gio_vn.py"), re.M)) <= {"datetime", "re"})
+    # Chi datetime (khong ca re): drive_fetch nap gio_vn voi stdlib toi thieu (test_drive_fetch 7l)
+    check("gio_vn chi import datetime",
+          re.findall(r"^\s*((?:from|import)\s+\S+)", _src("app/dw/gio_vn.py"), re.M) == ["import datetime"])
+    check("dw_reader khong nhac toi tra_kho (gac B10s1)", "tra_kho" not in _src("app/adapters/dw_reader.py"))
     # Mau grep bat duoc dang da xoa (tu kiem)
     check("mau grep bat utcnow()+7h", re.search(r"utcnow\(\)\s*\+\s*timedelta\(hours=7\)",
                                                 "(datetime.utcnow() + timedelta(hours=7)).date()") is not None)

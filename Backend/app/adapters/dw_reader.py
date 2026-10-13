@@ -430,7 +430,7 @@ def _snapshot_date(comment: Any) -> Optional[date]:
 
 def month_closed(month: str, now_vn: datetime, snap: Optional[date]) -> bool:
     """Thang lich M da dong (gio VN qua het M VA ban sao >= ngay 1 thang M+1) — luat o gio_vn.thang_dong (B64-8).
-    Giu ten cu: tra_kho_service / data_freshness / tra_kho_llm goi qua dw_reader."""
+    Giu ten cu: cac module doc kho / data_freshness van goi qua dw_reader."""
     return gio_vn.thang_dong(month, now_vn, snap)
 
 

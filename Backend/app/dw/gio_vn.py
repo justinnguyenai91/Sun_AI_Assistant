@@ -9,7 +9,6 @@ tay lai lay date.today() cua may (UTC).
 python-slim co the thieu tzdata (ZoneInfo nem loi luc import).
 """
 import datetime as dt
-import re
 
 VN = dt.timezone(dt.timedelta(hours=7))
 
@@ -32,10 +31,12 @@ def hom_nay(now=None) -> dt.date:
 
 def _ngay_1_thang_sau(month):
     """'YYYY-MM' -> ngay 1 thang sau; thang hong / 9999-12 (tran date) -> None."""
-    mo = re.fullmatch(r"(\d{4})-(\d{2})", str(month or "").strip())
-    if not mo:
+    # Khong dung `re`: module nay chi import datetime (drive_fetch chay rieng voi stdlib toi thieu, test_drive_fetch 7l).
+    # isdecimal() == \d cua re (Unicode Nd) nen cung tap dau vao voi ham cu trong dw_reader.
+    s = str(month or "").strip()
+    if len(s) != 7 or s[4] != "-" or not (s[:4].isdecimal() and s[5:].isdecimal()):
         return None
-    y, m = int(mo.group(1)), int(mo.group(2))
+    y, m = int(s[:4]), int(s[5:])
     if not 1 <= m <= 12:
         return None
     try:
