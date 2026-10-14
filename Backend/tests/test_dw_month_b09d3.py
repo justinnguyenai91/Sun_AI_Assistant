@@ -475,9 +475,10 @@ def case_mutant_cal():
         # View may cong thang phut lich (view line lay max voi 0 nen an lich am) -> loi reviewer hien o day
         p = oplan()
         rows, _c, fetches, _l, _n = run(p, cal=cal)
-        check("(g) dot bien: view may ra kho, work am + availability > 100 (dung loi reviewer) %r" % (rows,),
+        # B65-1: chi_so.oa chan mau <= 0 (truoc day availability > 100) -> dot bien van lo ra o work am, % de trong
+        check("(g) dot bien: view may ra kho, work am lo ra, availability None (chi_so chan mau am) %r" % (rows,),
               bool(p.get("dw_source")) and not fetches and isinstance(rows, list) and len(rows) == 1
-              and rows[0]["work_minutes"] < 0 and (rows[0]["availability_pct"] or 0) > 100)
+              and rows[0]["work_minutes"] < 0 and rows[0]["availability_pct"] is None)
     finally:
         dw_reader.loss_range = real
 

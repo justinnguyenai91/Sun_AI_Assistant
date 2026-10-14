@@ -53,6 +53,9 @@ entities:
       - thoi gian lam viec
       - hiệu suất vận hành
       - hieu suat van hanh
+      # H40 a (chu SP 14/10): "hieu suat" tron = OP cua OEE, khong phai thuc te / ke hoach
+      - hiệu suất
+      - hieu suat
     synonyms:
       - oee
       - overall equipment effectiveness
@@ -751,22 +754,9 @@ metrics:
       - actual_production_qty
       - working_hours
   
-  efficiency_rate:
-    canonical: efficiency_rate
-    synonyms:
-      - hiệu suất
-      - hieu suat
-      - efficiency
-      - efficiency rate
-      - operational efficiency
-    unit: percent
-    entity: production
-    precision: 2
-    formula: "(actual_production_qty / plan_qty) * 100"
-    depends_on:
-      - actual_production_qty
-      - plan_qty
-  
+  # B65-1 (H40 a): da xoa efficiency_rate — "hieu suat" = actual / plan la ban sao cua ty le dat ke hoach
+  # duoi ten khac; "hieu suat" nay la performance_rate = OP cua OEE.
+
   # -----------------------------
   # OEE (Overall Equipment Effectiveness)
   # -----------------------------
@@ -784,19 +774,20 @@ metrics:
     missing_as_zero: false
   
   performance_rate:
+    # = op_pct cua OEE (H40): phut ly thuyet / phut van hanh, tinh trong oee_service qua planner/chi_so.op.
+    # Khong co formula: cong thuc cu actual / plan la ty le dat ke hoach, khong phai hieu suat.
     canonical: performance_rate
     synonyms:
       - tỷ lệ hiệu suất
+      - hiệu suất
+      - hieu suat
       - performance
       - performance rate
     unit: percent
     entity: production
     precision: 2
-    formula: "(actual_production_qty / plan_qty) * 100"
-    depends_on:
-      - actual_production_qty
-      - plan_qty
-  
+    missing_as_zero: false
+
   quality_rate:
     canonical: quality_rate
     synonyms:

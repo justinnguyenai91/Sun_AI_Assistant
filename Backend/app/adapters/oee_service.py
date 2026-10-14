@@ -51,6 +51,7 @@ import httpx
 from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,10 @@ def _fmt_min(m: float, dec: str) -> str:
     s = "%.1f" % m
     s = s[:-2] if s.endswith(".0") else s
     return s.replace(".", dec)
+
+
+def _tron2(v: Optional[float]) -> Optional[float]:
+    return round(v, 2) if v is not None else None
 
 
 def _num(v: Any) -> Optional[float]:
@@ -884,7 +889,7 @@ class OeeService:
                 "loss_productive_minutes": round(lossp.get(k, 0.0), 1),
                 "work_minutes": round(w, 1),
                 "work_days": len(days.get(k, ())),
-                "availability_pct": round((w - l) / w * 100, 2) if w else None,
+                "availability_pct": _tron2(chi_so.oa(w, l)),
             })
             rows.append(row)
         return rows
@@ -918,7 +923,7 @@ class OeeService:
             row.update({
                 "equipment_name": r["equipment_name"], "line": r["line"], "process": r["process"],
                 "loss_count": cnt[k], "loss_minutes": round(l, 1), "work_minutes": round(w, 1),
-                "availability_pct": round((w - l) / w * 100, 2) if w else None,
+                "availability_pct": _tron2(chi_so.oa(w, l)),
             })
             rows.append(row)
         return rows
@@ -982,8 +987,8 @@ class OeeService:
             a = actual.get(pk, 0.0)
             im = ideal.get(pk, 0.0)
             d_ = dq.get(pk, 0.0)
-            oa = oper / w * 100 if w else None
-            op = im / oper * 100 if ("shift" not in dims and oper > 0) else None
+            oa = chi_so.oa(w, l)
+            op = chi_so.op(im, oper) if "shift" not in dims else None
             # Mot phan san luong khong co tact -> ideal thieu -> OP thap gia: de trong, khong doan tact
             if no_tact.get(pk, 0.0) > 0 and op is not None:
                 op = None
@@ -992,10 +997,9 @@ class OeeService:
                     no_tact_groups.append(g)
             if scan_cut or no_scan:
                 op = None
-            if op is not None and not math.isfinite(op):
-                # ideal tran float (tact x so luong qua lon) -> inf lot vao JSON / so sanh; khong doan so
+            if op is None and "shift" not in dims and oper > 0 and not math.isfinite(im):
+                # ideal tran float (tact x so luong qua lon): chi_so.op da tra None (khong doan so), chi con ghi log
                 logger.warning("[OEE] OP khong huu han cho %s (ideal=%r, oper=%r) -> de trong", k, im, oper)
-                op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
             # lich. Thuong la lich lam viec thieu ngay, NHUNG cung co the la cai
             # tien san xuat chay nhanh hon tact chuan — khong tu ket luan duoc.
@@ -1007,13 +1011,15 @@ class OeeService:
                     "OP=%.1f%% cho %s: lich lam viec %.0f phut < %.0f phut can de "
                     "lam ra san luong da ghi nhan -> tra ra kem canh bao du lieu",
                     op, k, oper, im)
-            oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut and not by_shift) else None
-            oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
+            oq = chi_so.oq(a, d_) if (not scan_cut and not defect_cut and not by_shift) else None
+            oee = chi_so.oee(oa, op, oq)
             # B53a4: giu nguyen so (quy tac 5) nhung ghi chu co dinh moi luot — loi binh cua LLM khong chac
             # xuat hien. So trong ghi chu = so tren dong (cung lam tron), so ngay/phut lay tu lich va luot quet
             # OEE = OA x OP x OQ: OP vuot thi OEE vuot theo -> chi neu OP; OEE chi neu rieng khi OP <= 100
             # (OA > 100 do loss am)
-            over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee)) if v is not None and v > 100.0][:1]
+            # B53c2(1): so sanh tren so DA lam tron 2 nhu tren dong — OP 100,004 hien "100,00" thi khong goi la vuot
+            over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee))
+                    if v is not None and round(v, 2) > 100.0][:1]
             if over:
                 g = " / ".join(str(v) for v in pk)
                 nd, ns = len(days.get(k, ())), len(scan_days.get(pk, ()))
@@ -1021,11 +1027,27 @@ class OeeService:
                 me = ", ".join("%s %.2f%%" % (n, v) for n, v in over)
                 wv, we = _fmt_min(w, ","), _fmt_min(w, ".")
                 lien_vi, lien_en = (" nhưng", " but") if ns > nd else (",", ",")
-                over_groups.append((
-                    "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
-                    % (g, mv, nd, wv, lien_vi, ns),
-                    "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
-                    % (g, me, nd, we, lien_en, ns)))
+                oa2, oq2 = _tron2(oa), _tron2(oq)
+                if over[0][0] == "OEE" and oa2 is not None and oa2 > 100.0:
+                    # B53c2(2): OP <= 100 ma OEE vuot -> OA > 100 vi tong phut dung am, khong phai do lich thieu
+                    over_groups.append((
+                        "%s %s > 100%% — OA %s%% > 100%% vì tổng phút dừng âm (%s phút)"
+                        % (g, mv, ("%.2f" % oa2).replace(".", ","), _fmt_min(l, ",")),
+                        "%s %s > 100%% — OA %.2f%% > 100%% because total stop minutes are negative (%s min)"
+                        % (g, me, oa2, _fmt_min(l, ".")), "loss"))
+                elif over[0][0] == "OEE" and oq2 is not None and oq2 > 100.0:
+                    # Tuong tu: OQ > 100 chi khi so loi am
+                    over_groups.append((
+                        "%s %s > 100%% — OQ %s%% > 100%% vì số lỗi âm (%s)"
+                        % (g, mv, ("%.2f" % oq2).replace(".", ","), _fmt_min(d_, ",")),
+                        "%s %s > 100%% — OQ %.2f%% > 100%% because the defect count is negative (%s)"
+                        % (g, me, oq2, _fmt_min(d_, ".")), "loi"))
+                else:
+                    over_groups.append((
+                        "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
+                        % (g, mv, nd, wv, lien_vi, ns),
+                        "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
+                        % (g, me, nd, we, lien_en, ns), "lich"))
             row = dict(zip(dims, k))
             # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
@@ -1051,10 +1073,16 @@ class OeeService:
         if over_groups:
             # Gop mot dong, toi da 5 nhom: bang theo ngay co the co hang chuc nhom vuot 100%
             more = len(over_groups) - 5
-            tv = "; ".join(v for v, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
-            te = "; ".join(e for _, e in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
-            data_notes.mark_note("Số vô lý: %s; kiểm tra lịch làm việc." % tv,
-                                 "Implausible figure: %s; check the work calendar." % te)
+            tv = "; ".join(v for v, _, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
+            te = "; ".join(e for _, e, _ in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
+            # B53c2(2): loi dan theo dung nguyen nhan cua cac nhom co mat (ca nhom bi cat sau 5 van tinh)
+            nn = {c for _, _, c in over_groups}
+            kv = [t for c, t in (("lich", "lịch làm việc"), ("loss", "dữ liệu dừng máy"), ("loi", "dữ liệu lỗi"))
+                  if c in nn]
+            ke = [t for c, t in (("lich", "the work calendar"), ("loss", "the stop-time data"),
+                                 ("loi", "the defect data")) if c in nn]
+            data_notes.mark_note("Số vô lý: %s; kiểm tra %s." % (tv, " và ".join(kv)),
+                                 "Implausible figure: %s; check %s." % (te, " and ".join(ke)))
         return rows
 
     # ------------------------------------------------------------------ entry

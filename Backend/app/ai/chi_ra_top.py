@@ -17,6 +17,8 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.planner import chi_so as _chi_so
+
 # Cau hoi dai gan nhu chac co them y khac ("... va tai sao"), khong con la cau top-1 don
 _CAU_TOI_DA = 300
 _KHONG_RONG = re.compile("[​‌‍⁠﻿]")
@@ -267,13 +269,14 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
         for ma in [m for m, p in kh.items() if p <= 0]:
             bo += so_dong[ma]
             kh.pop(ma), tt.pop(ma)
-        gia_tri = {m: tt[m] / kh[m] * 100.0 for m in kh}
+        # B65-1: cung phep chia voi moi duong khac (chi_so); tong tran float -> None, loai o vong duoi
+        gia_tri = {m: _chi_so.ty_le(tt[m], kh[m]) for m in kh}
         le = 2
     else:
         gia_tri = dict(tt)
         le = 0
     # Tong vuot float (1e308 + 1e308 = inf) -> khong xep hang duoc tren gia tri do
-    for ma in [m for m in gia_tri if not (math.isfinite(gia_tri[m]) and math.isfinite(tt[m])
+    for ma in [m for m in gia_tri if gia_tri[m] is None or not (math.isfinite(gia_tri[m]) and math.isfinite(tt[m])
                                          and math.isfinite(kh.get(m, 0.0)))]:
         bo += so_dong[ma]
         gia_tri.pop(ma)

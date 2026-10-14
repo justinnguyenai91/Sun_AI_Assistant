@@ -5,52 +5,53 @@ import logging
 from typing import List, Dict, Any, Optional
 import statistics
 
+from app.planner import chi_so
+
 logger = logging.getLogger(__name__)
 
 
 class MetricsComputer:
     """Compute derived metrics from base MES data."""
     
+    # B65-1: phep chia nam o planner/chi_so (mot nguon cho moi duong). Giu "or" cu: cot tong hop = 0 / trong
+    # thi roi sang cot tung lenh. Cot co mat ma khong doc duoc (va khong cot nao doc duoc khac 0) -> None, KHONG
+    # thanh 0 (truoc day chuoi rac nem loi -> None; doc thanh 0 se ra "dat 0 %" gia).
+    @staticmethod
+    def _dau(row: dict, *cots: str) -> Optional[float]:
+        hong = False
+        for c in cots:
+            raw = row.get(c)
+            v = chi_so.so(raw)
+            if v:
+                return v
+            if v is None and raw not in (None, ""):
+                hong = True
+        return None if hong else 0.0
+
     @staticmethod
     def compute_achievement_rate(row: dict) -> Optional[float]:
-        """Calculate achievement rate: (actualQty / planQty) * 100."""
-        try:
-            actual = row.get("totalActualQty") or row.get("actualQty") or 0
-            plan = row.get("totalPlanQty") or row.get("planQty") or 0
-            
-            if plan and plan > 0:
-                return round((actual / plan) * 100, 2)
+        """Ty le dat ke hoach: actual / plan x 100 (chi_so.ty_le_dat)."""
+        if not isinstance(row, dict):
             return None
-        except:
-            return None
-    
+        return chi_so.ty_le_dat(MetricsComputer._dau(row, "totalActualQty", "actualQty"),
+                                MetricsComputer._dau(row, "totalPlanQty", "planQty"))
+
     @staticmethod
     def compute_defect_rate(row: dict) -> Optional[float]:
-        """Calculate defect rate: (defectQty / actualQty) * 100."""
-        try:
-            defect = row.get("totalDefectQty") or row.get("defectQty") or 0
-            actual = row.get("totalActualQty") or row.get("actualQty") or 0
-            
-            if actual and actual > 0:
-                return round((defect / actual) * 100, 2)
+        """Ty le loi: defect / actual x 100 (chi_so.ty_le_loi)."""
+        if not isinstance(row, dict):
             return None
-        except:
-            return None
-    
+        return chi_so.ty_le_loi(MetricsComputer._dau(row, "totalDefectQty", "defectQty"),
+                                MetricsComputer._dau(row, "totalActualQty", "actualQty"))
+
     @staticmethod
     def compute_yield_rate(row: dict) -> Optional[float]:
-        """Calculate yield rate: ((actualQty - defectQty) / actualQty) * 100."""
-        try:
-            actual = row.get("totalActualQty") or row.get("actualQty") or 0
-            defect = row.get("totalDefectQty") or row.get("defectQty") or 0
-            
-            if actual and actual > 0:
-                good = actual - defect
-                return round((good / actual) * 100, 2)
+        """Ty le hang tot: (actual - defect) / actual x 100 (chi_so.yield_)."""
+        if not isinstance(row, dict):
             return None
-        except:
-            return None
-    
+        return chi_so.yield_(MetricsComputer._dau(row, "totalActualQty", "actualQty"),
+                             MetricsComputer._dau(row, "totalDefectQty", "defectQty"))
+
     # DA BO compute_efficiency va compute_oee.
     #   - "Hieu suat %" truoc day la BAN SAO y het "Ty le dat" (cung cong thuc
     #     actual/plan) -> hai ten goi cho mot con so, nguoi doc tuong hai chi so.
