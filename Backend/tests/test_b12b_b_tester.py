@@ -324,8 +324,9 @@ if d:
           len([l for l in removed if "check(" in l]) <= len([l for l in added if "check(" in l]))
 check("jd.STEPS 14 buoc, bat_thuong ngay truoc don_dep, sau load_eq --check",
       len(jd.STEPS) == 14 and [s.name for s in jd.STEPS][-3:] == ["load_eq --check", "bat_thuong --canh-bao", "don_dep"])
-check("cot cau hinh khong doi: columns.py khong nam trong diff", "columns.py" not in subprocess.run(
-    ["git", "diff", "--name-only", "fef591a"], capture_output=True, text=True, cwd=BACKEND).stdout)
+# B65-1: so dung duong dan app/columns.py — chuoi con "columns.py" bat nham tests/test_columns.py (B65-1 sua muc 10)
+check("cot cau hinh khong doi: columns.py khong nam trong diff", "Backend/app/columns.py" not in subprocess.run(
+    ["git", "diff", "--name-only", "fef591a"], capture_output=True, text=True, cwd=BACKEND).stdout.splitlines())
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)

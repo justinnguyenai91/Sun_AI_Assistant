@@ -1,0 +1,14 @@
+# B65-1 — Ngưỡng đánh giá chỉ số (ai/nhan_dinh.py đọc file này).
+#
+# Chưa có ngưỡng chủ SP duyệt (H36 c) → để rỗng. Khi rỗng, mọi chỉ số ở trạng thái "không có ngưỡng"
+# và Sun KHÔNG chấm đạt/không đạt (trước đây ngưỡng 95/1,5/98/75... nằm cứng trong synthesis.py, chưa ai duyệt).
+#
+# Ví dụ mẫu (chưa có hiệu lực — chỉ thêm khi chủ SP duyệt con số):
+#   nguong:
+#     FAC01:                       # mã nhà máy (FAC01 = TMS, DJVN1 = DJVN); "*" = mọi nhà máy
+#       plan_attainment: {min: 95} # tỷ lệ đạt kế hoạch %, đạt khi >= min
+#       defect: {max: 1.5}         # tỷ lệ lỗi %, đạt khi <= max
+#     "*":
+#       oee: {min: 75}
+# Tên chỉ số: plan_attainment, defect, yield, oa, op, oq, oee.
+nguong: {}

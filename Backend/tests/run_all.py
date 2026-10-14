@@ -143,6 +143,10 @@ UNIT = [
     ("B65-1: chỉ số chung — một bảng qua chi_so/enrich/chi_ra_top/_view_oee/ontology cùng số, gộp Σ/Σ, "
      "B53c2 (so trên số tròn, OEE > 100 do loss âm), H40 hiệu suất = OP, grep gác phép chia ngoài chi_so",
      ["tests/test_chi_so_chung.py"], ""),
+    ("B65-1: bản nhận định chung — trạng thái bất thường > kỳ mở > không ngưỡng > đạt, xếp hạng ≥ 2 line, "
+     "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
+     "cùng số; 0 DEFAULT_KPI_TARGETS",
+     ["tests/test_nhan_dinh_chung.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),

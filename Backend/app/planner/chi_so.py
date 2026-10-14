@@ -18,19 +18,22 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 # Ky tu vo hinh hay lot vao so dan tu Excel / web: ZWSP, ZWNJ, ZWJ, BOM, NBSP, NNBSP, thin space
 _KY_TU_AN = dict.fromkeys(map(ord, "​‌‍⁠﻿    \t\r\n"), None)
-_SO_TRON = re.compile(r"^\d+$")
-_MOT_DAU = re.compile(r"^(\d+)([.,])(\d+)$")
-# Nhom nghin kieu VN (1.234.567,5) va kieu EN (1,234,567.5) — chi nhan khi nhom dung 3 chu so
-_NGHIN_VN = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
-_NGHIN_EN = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
+_SO_NGUYEN = re.compile(r"^\d+$")
+_PHAY_THAP_PHAN = re.compile(r"^\d+,\d+$")
+# Nhom nghin (1.234.567 / 1,234,567): chi nhan khi moi nhom sau dung 3 chu so; lech -> khong chac -> None
+_NGHIN = {".": re.compile(r"^\d{1,3}(?:\.\d{3})+$"), ",": re.compile(r"^\d{1,3}(?:,\d{3})+$")}
 
 
 def so(v: Any) -> Optional[float]:
     """So thuc huu han tu so hoac chuoi; khong chac la so nao -> None.
 
-    Doc duoc "95,5", "95%", "1.234.567", "1.234,5", "1,234.5", co ZWSP / NBSP / dau tru unicode.
-    "1.234" / "1,234" (mot dau, dung 3 chu so sau) mo ho giua nghin va thap phan -> None, khong doan.
-    bool khong phai so (True la 1 trong Python nhung khong phai so lieu MES).
+    So lieu API MES / kho theo kieu EN, nen luat giu nguyen moi chuoi float() doc duoc truoc day:
+      - khong co dau phay, toi da mot dau cham -> float() ("1.234" = 1.234, "1e5" = 100000 nhu cu);
+      - chi co dau phay: mot dau -> thap phan VN ("95,5"); nhieu dau -> nhom nghin ("1,234,567");
+      - nhieu dau cham, khong phay -> nhom nghin ("1.234.567");
+      - co ca cham lan phay -> dau xuat hien SAU CUNG la dau thap phan ("1.234,5" / "1,234.5");
+      - nhom nghin lech 3 chu so, lap dau thap phan... -> khong chac -> None.
+    Doc them "95%", ZWSP / NBSP / dau tru unicode. bool khong phai so lieu MES -> None.
     """
     if v is None or isinstance(v, bool):
         return None
@@ -50,27 +53,37 @@ def so(v: Any) -> Optional[float]:
     t = v.translate(_KY_TU_AN).replace("−", "-")
     if t.endswith("%"):
         t = t[:-1]
+    if not t:
+        return None
+    if "," not in t and t.count(".") <= 1:
+        # Duong cu (float) — giu y het de khong doi so cua chuoi EN nao dang doc dung
+        try:
+            f = float(t)
+        except (ValueError, OverflowError):
+            return None
+        return f if math.isfinite(f) else None
     dau = 1.0
     if t[:1] in ("-", "+"):
         dau = -1.0 if t[0] == "-" else 1.0
         t = t[1:]
-    if not t:
-        return None
-    if _SO_TRON.match(t):
-        f = float(t)
-    elif _MOT_DAU.match(t):
-        nguyen, _, le = _MOT_DAU.match(t).groups()
-        # "1.234" co the la 1234 (VN) hoac 1,234 (EN); nguyen "0" thi khong the la nhom nghin
-        if len(le) == 3 and nguyen != "0" and len(nguyen) <= 3:
+    co_cham, co_phay = "." in t, "," in t
+    if co_cham and co_phay:
+        tp = "." if t.rfind(".") > t.rfind(",") else ","
+        nguyen, _, le = t.rpartition(tp)
+        nghin = "," if tp == "." else "."
+        # Phan nguyen phai la nhom nghin dung kieu cua dau con lai, phan le chi chu so
+        if not _NGHIN[nghin].match(nguyen) or not _SO_NGUYEN.match(le):
             return None
-        f = float(nguyen + "." + le)
-    elif _NGHIN_VN.match(t):
-        nguyen, _, le = t.partition(",")
-        f = float(nguyen.replace(".", "") + ("." + le if le else ""))
-    elif _NGHIN_EN.match(t):
-        f = float(t.replace(",", ""))
+        f = float(nguyen.replace(nghin, "") + "." + le)
+    elif co_phay and t.count(",") == 1:
+        if not _PHAY_THAP_PHAN.match(t):
+            return None
+        f = float(t.replace(",", "."))
     else:
-        return None
+        sep = "," if co_phay else "."
+        if not _NGHIN[sep].match(t):
+            return None
+        f = float(t.replace(sep, ""))
     f *= dau
     return f if math.isfinite(f) else None
 

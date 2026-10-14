@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B65-1 luot 1 — chi so chung (app/planner/chi_so.py): MOT bang dong qua moi duong ra CUNG mot so.
 
-  A. so(): chuoi "95,5" / "95%" / "1.234.567" / ZWSP / NBSP / dau tru unicode; mo ho "1.234" -> None.
+  A. so(): chuoi "95,5" / "95%" / "1.234.567" / ZWSP / NBSP / dau tru unicode; "1.234" = 1.234 (float cu).
   B. ty_le / ty_le_dat / ty_le_loi / yield_ / ppm / oa / op / oq / oee: None, NaN, inf, am, mau 0, chuoi rac
      -> khong nem loi, khong doan.
   C. Cung mot bang (san luong, loi, OEE co cot phut) qua chi_so, enrich_rows, chi_ra_top.tra_loi,
@@ -44,10 +44,15 @@ SO = [
     ("95 ", 95.0), ("﻿12", 12.0), ("− 5".replace(" ", ""), -5.0), ("-5", -5.0), ("+5", 5.0),
     ("1.234.567", 1234567.0), ("1.234,5", 1234.5), ("1,234,567", 1234567.0), ("1,234.5", 1234.5),
     ("0,125", 0.125), ("0.125", 0.125), ("1234.567", 1234.567), ("12,5", 12.5),
-    # mo ho nghin / thap phan -> None
-    ("1.234", None), ("1,234", None), ("-1.234", None),
+    # sua sau luot 1: mot dau cham khong phay = float() nhu cu (API MES theo kieu EN); chi phay = thap phan VN
+    ("1.234", 1.234), ("-1.234", -1.234), ("1,234", 1.234), ("0.5", 0.5), (".5", 0.5), ("5.", 5.0),
+    ("1e5", 100000.0), ("1.5E-3", 0.0015), ("-1,234,567", -1234567.0), ("1.234.567,89", 1234567.89),
+    ("1,234,567.89", 1234567.89), ("12.345,6%", 12345.6),
+    # khong chac -> None: nhom nghin lech 3 so, dau thap phan lap, sau cung khong phai chu so
+    ("1.23.4", None), ("1,23,4", None), ("1.234,5,6", None), ("1,234.5.6", None), ("12,34.5", None),
+    ("1.234,", None), (",5", None), ("1,", None), ("1234.567,5", None),
     # rac
-    (None, None), ("", None), ("   ", None), ("%", None), ("-", None), ("abc", None), ("1e5", None),
+    (None, None), ("", None), ("   ", None), ("%", None), ("-", None), ("abc", None),
     ("nan", None), ("inf", None), ("1.2.3", None), ("1,2,3", None), ("12..5", None), (True, None),
     (False, None), (float("nan"), None), (float("inf"), None), (-float("inf"), None), ([1], None),
     ({"a": 1}, None), (Decimal("2.5"), 2.5), (Decimal("NaN"), None), (10 ** 400, None),
@@ -59,11 +64,20 @@ for v, want in SO:
         got = "LOI %r" % e
     check("A so(%r) -> %r" % (v, want), got == want, got)
 
+# A2. Moi chuoi so kieu EN ma float() (duong cu 12273de) doc duoc -> so() ra DUNG so do (khong doi so duong dung)
+for s_en in ("0", "1", "-1", "+2", "1.234", "1234.5", "0.001", "-0.5", ".25", "7.", "1e5", "1E-2", "-2.5e3",
+             "95.5", "100.004", "130", " 42.0 ", "00012.50", "1_000"):
+    try:
+        cu = float(s_en)
+    except ValueError:
+        cu = None
+    check("A2 so(%r) == float() cu %r" % (s_en, cu), C.so(s_en) == cu, C.so(s_en))
+
 # ------------------------------------------------------------------ B. ham ty le, dau vao rac
 check("B ty_le 190/200", C.ty_le(190, 200) == 95.0, C.ty_le(190, 200))
 check("B ty_le chuoi '190' / '200,0'", C.ty_le("190", "200,0") == 95.0)
 for tu, mau in ((1, 0), (1, -5), (1, None), (None, 5), (float("nan"), 5), (5, float("nan")), (float("inf"), 5),
-                (5, float("inf")), ("abc", 5), (5, "1.234"), (1e308, 1e-308)):
+                (5, float("inf")), ("abc", 5), (5, "1.23.4"), (1e308, 1e-308)):
     try:
         got = C.ty_le(tu, mau)
     except Exception as e:  # noqa: BLE001
@@ -177,7 +191,7 @@ for ten, rows, co in (
         ("chi co cot %", [{"line": "L1", "oee_pct": 50}, {"line": "L2", "oee_pct": 70}], "oee"),
         ("chi co cot % ty le dat", [{"plan_attainment_percent": 90}, {"plan_attainment_percent": 80}], "plan_attainment"),
         ("thieu mau mot dong", [{"totalActualQty": 5, "totalPlanQty": 10}, {"totalActualQty": 5}], "plan_attainment"),
-        ("mau chuoi mo ho", [{"totalActualQty": 5, "totalPlanQty": "1.234"}], "plan_attainment"),
+        ("mau chuoi khong chac", [{"totalActualQty": 5, "totalPlanQty": "1.23.4"}], "plan_attainment"),
         ("mau am", [{"totalActualQty": 5, "totalPlanQty": 10}, {"totalActualQty": 5, "totalPlanQty": -3}], "plan_attainment"),
         ("tu am", [{"totalActualQty": -5, "totalPlanQty": 10}], "plan_attainment"),
         ("Σmau 0", [{"totalActualQty": 0, "totalPlanQty": 0}], "plan_attainment"),
@@ -334,9 +348,6 @@ GIU = {
     ("adapters/wh_service.py", "round(len(on_time) / len(done) * 100, 2)"): "on_time PM kho (B65-9)",
     ("admin_api.py", "/ cheapest[\"cost_period\"] - 1) * 100"): "chi phi LLM trang admin, khong phai chi so SX",
     ("admin_api.py", "round(100.0 * down / (up + down), 1)"): "ty le phan hoi thumbs-down trang admin, khong phai chi so SX",
-    # TAM: luot 2 B65-1 (tang 5/6) thay bang nhan_dinh / chi_so -> xoa hai dong nay khi luot 2 xong
-    ("planner/metrics_insights.py", "/ first_half_avg) * 100"): "TAM luot 2: detect_trends (generate_insights -> nhan_dinh)",
-    ("ai/synthesis.py", "(_ng / _lot * 100 if _lot else 0)"): "TAM luot 2: synthesis :551-553 -> chi_so.ty_le",
 }
 # Ca file: chi_so (chinh no), hoi_sau / tra_kho* (SQL mau cua tra kho, giu nguyen theo ke hoach B65-1)
 BO_QUA_FILE = ("planner/chi_so.py", "adapters/hoi_sau_service.py")

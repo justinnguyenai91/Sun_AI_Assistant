@@ -106,7 +106,8 @@ class InsightsGenerator:
             first_half_avg = statistics.mean(values[:mid])
             second_half_avg = statistics.mean(values[mid:])
             
-            diff_percent = ((second_half_avg - first_half_avg) / first_half_avg) * 100 if first_half_avg > 0 else 0
+            # B65-1: chia qua chi_so; nua dau <= 0 -> khong so duoc -> coi la "stable" nhu cu
+            diff_percent = chi_so.ty_le(second_half_avg - first_half_avg, first_half_avg) or 0
             
             if abs(diff_percent) < 5:
                 return "stable"
@@ -201,87 +202,60 @@ class InsightsGenerator:
             return []
     
     @staticmethod
-    def generate_insights(rows: List[dict], entity: str = "production", locale: str = "vi") -> Dict[str, Any]:
-        """Generate comprehensive insights from data."""
+    def generate_insights(rows: List[dict], entity: str = "production", locale: str = "vi",
+                          nd: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Vo cu cho truong `insights` cua response: doc lai ban nhan dinh (ai/nhan_dinh.py), khong tu cham.
+
+        B65-1 bo: suggestions viet cung ("Kiem tra nguyen nhan...", "Phan tich chi tiet..."), "Ty le dat trung
+        binh" (TB cong %, H42 b) va nguong 80/95 chua ai duyet (H36 c). "tot nhat / can cai thien" -> "cao nhat /
+        thap nhat"; "Hieu suat thap/cao" (hieu suat la OP, H40) -> "Ty le dat lech bat thuong (z=...)".
+        """
         if not rows:
             return {"insights": [], "suggestions": []}
-        
-        is_vietnamese = locale.startswith("vi")
-        insights = []
-        suggestions = []
-        
-        # Xu huong chi co nghia khi bang co truc THOI GIAN; bang gom theo line
-        # (thu tu tuy y) ma noi "dang cai thien" la bia.
-        _tkey = next((k for k in ("date", "month", "week") if rows and isinstance(rows[0], dict) and k in rows[0]), None)
-        trend = None
-        if _tkey:
-            _by_time = sorted((r for r in rows if isinstance(r, dict)), key=lambda r: str(r.get(_tkey) or ""))
-            trend = InsightsGenerator.detect_trends(_by_time, "plan_attainment_percent")
-        if trend:
-            if trend == "improving":
-                msg = "Tỷ lệ đạt kế hoạch đang cải thiện" if is_vietnamese else "Achievement rate is improving"
-                insights.append({"type": "trend", "message": msg, "sentiment": "positive"})
-            elif trend == "declining":
-                msg = "Tỷ lệ đạt kế hoạch đang giảm" if is_vietnamese else "Achievement rate is declining"
-                insights.append({"type": "trend", "message": msg, "sentiment": "negative"})
-                suggestion = "Kiểm tra nguyên nhân và điều chỉnh kế hoạch" if is_vietnamese else "Investigate root cause and adjust plan"
-                suggestions.append({"type": "action", "message": suggestion})
-        
-        # Detect anomalies
-        anomalies = InsightsGenerator.detect_anomalies(rows, "plan_attainment_percent") if _tkey is None else []
-        if anomalies:
-            for anom in anomalies[:2]:  # Top 2 anomalies
-                row = anom["row"]
-                line_name = row.get("lineName") or row.get("lineCode") or row.get("lineId") or "?"
-                if anom["deviation"] == "low":
-                    msg = f"{line_name}: Hiệu suất thấp bất thường ({anom['value']:.1f}%)" if is_vietnamese else f"{line_name}: Unusually low performance ({anom['value']:.1f}%)"
-                    insights.append({"type": "anomaly", "message": msg, "sentiment": "warning"})
-                else:
-                    msg = f"{line_name}: Hiệu suất cao xuất sắc ({anom['value']:.1f}%)" if is_vietnamese else f"{line_name}: Excellent performance ({anom['value']:.1f}%)"
-                    insights.append({"type": "anomaly", "message": msg, "sentiment": "positive"})
-        
-        # Xep hang line chi khi bang co >= 2 line khac nhau va moi line mot dong
-        _lines = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in rows if isinstance(r, dict)]
-        _rank_ok = len(set(_lines)) >= 2 and len(set(_lines)) == len(_lines) and None not in _lines
+        from app.ai import nhan_dinh as _nd_mod  # tre: planner <- ai, tranh vong import luc nap module
+        if not isinstance(nd, dict):
+            nd = _nd_mod.nhan_dinh(rows, entity)
+        return InsightsGenerator.tu_nhan_dinh(nd, locale)
 
-        # Top performers
-        top_lines = InsightsGenerator.find_top_performers(rows, "plan_attainment_percent", 2) if _rank_ok else []
-        if top_lines:
-            line_names = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in top_lines]
-            line_names = [n for n in line_names if n]
-            if line_names:
-                msg = f"Top performers: {', '.join(line_names)}" if not is_vietnamese else f"Dây chuyền tốt nhất: {', '.join(line_names)}"
-                insights.append({"type": "ranking", "message": msg, "sentiment": "positive"})
-        
-        # Bottom performers
-        bottom_lines = InsightsGenerator.find_bottom_performers(rows, "plan_attainment_percent", 2) if _rank_ok else []
-        if bottom_lines:
-            line_names = [r.get("lineName") or r.get("lineCode") or r.get("lineId") for r in bottom_lines]
-            line_names = [n for n in line_names if n]
-            if line_names:
-                msg = f"Cần cải thiện: {', '.join(line_names)}" if is_vietnamese else f"Need improvement: {', '.join(line_names)}"
-                insights.append({"type": "ranking", "message": msg, "sentiment": "warning"})
-                suggestion = f"Phân tích chi tiết {', '.join(line_names[:1])} để tìm giải pháp" if is_vietnamese else f"Analyze {', '.join(line_names[:1])} for improvement opportunities"
-                suggestions.append({"type": "action", "message": suggestion})
-        
-        # Overall statistics
-        try:
-            achievement_values = [float(r.get("plan_attainment_percent")) for r in rows if r.get("plan_attainment_percent") is not None]
-            if achievement_values:
-                avg_achievement = statistics.mean(achievement_values)
-                if avg_achievement < 80:
-                    msg = f"Tỷ lệ đạt trung bình thấp ({avg_achievement:.1f}%)" if is_vietnamese else f"Low average achievement ({avg_achievement:.1f}%)"
-                    insights.append({"type": "summary", "message": msg, "sentiment": "warning"})
-                elif avg_achievement > 95:
-                    msg = f"Tỷ lệ đạt xuất sắc ({avg_achievement:.1f}%)" if is_vietnamese else f"Excellent achievement ({avg_achievement:.1f}%)"
-                    insights.append({"type": "summary", "message": msg, "sentiment": "positive"})
-        except:
-            pass
-        
-        return {
-            "insights": insights,
-            "suggestions": suggestions
-        }
+    @staticmethod
+    def tu_nhan_dinh(nd: Dict[str, Any], locale: str = "vi") -> Dict[str, Any]:
+        """Doi ban nhan dinh sang dang {"insights": [...], "suggestions": []} cu (type trend/anomaly/ranking/summary)."""
+        vi = str(locale or "vi").lower().startswith("vi")
+        insights: List[Dict[str, Any]] = []
+        if not isinstance(nd, dict):
+            return {"insights": insights, "suggestions": []}
+
+        def f(v: Any) -> str:
+            x = chi_so.so(v)
+            return "?" if x is None else ("%.1f" % x)
+
+        ten = {"plan_attainment": ("Tỷ lệ đạt kế hoạch", "Plan attainment")}
+        xh = nd.get("xu_huong")
+        if isinstance(xh, dict) and xh.get("chi_so") == "plan_attainment":
+            en = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}.get(xh["huong"], xh["huong"])
+            insights.append({"type": "trend", "sentiment": "neutral", "message": (
+                "Tỷ lệ đạt kế hoạch %s: %s%% → %s%%" % (xh["huong"], f(xh["dau"]), f(xh["cuoi"])) if vi else
+                "Plan attainment %s: %s%% → %s%%" % (en, f(xh["dau"]), f(xh["cuoi"])))})
+        for l_ in (nd.get("lech") or [])[:2]:
+            insights.append({"type": "anomaly", "sentiment": "warning", "message": (
+                "%s: Tỷ lệ đạt lệch bất thường (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])) if vi else
+                "%s: Plan attainment deviates unusually (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])))})
+        for x in nd.get("xep_hang") or []:
+            if x.get("chi_so") != "plan_attainment":
+                continue
+            cao = ", ".join(str(n) for n, _ in x["cao_nhat"][:2])
+            thap = ", ".join(str(n) for n, _ in x["thap_nhat"][:2])
+            insights.append({"type": "ranking", "sentiment": "neutral",
+                             "message": ("Tỷ lệ đạt cao nhất: %s" % cao) if vi else ("Highest attainment: %s" % cao)})
+            insights.append({"type": "ranking", "sentiment": "neutral",
+                             "message": ("Tỷ lệ đạt thấp nhất: %s" % thap) if vi else ("Lowest attainment: %s" % thap)})
+        g = (nd.get("tong") or {}).get("plan_attainment")
+        if isinstance(g, dict) and g.get("gop"):
+            nhan = ten["plan_attainment"][0 if vi else 1]
+            insights.append({"type": "summary", "sentiment": "neutral", "message": (
+                "%s toàn bảng (Σthực tế ÷ Σkế hoạch): %s%%" % (nhan, f(g["gia_tri"])) if vi else
+                "%s, whole table (Σactual ÷ Σplan): %s%%" % (nhan, f(g["gia_tri"])))})
+        return {"insights": insights, "suggestions": []}
 
 
 # Global instances
