@@ -157,6 +157,12 @@ UNIT = [
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),
     ("Đối chiếu lời gốc (schema)", ["tests/test_reconcile.py"], ""),
+    # ~5 s, POST /analyze qua TestClient (Groq / planner / Redis gia; khong Groq / MES that)
+    ("B65-4 — định tuyến chung: bộ chọn quyết thì regex không đè (3 tin 13/10), chọn None giống 12273de (lưới "
+     "~900 ca), E2 thu hẹp, [GopY] chỉ log, grep gác regex cũ chỉ ở dự phòng",
+     ["tests/test_dinh_tuyen_chung.py"], ""),
+    ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
+     ["tests/test_b65_4_tester.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
@@ -829,6 +835,9 @@ UNIT = [
 # tien trinh / 155,8 s tren kho that); nay check_db giu mot phien psql cho moi DB -> vai tien trinh, bo docker/nang
 # het sat han. 40 phut chi la han tam cua B05q.
 TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
+# Tran rieng tung bo (chi khi dung TIMEOUTS mac dinh; --timeout van ghi de tat ca). B65-4: test_b64_5c_tester chay
+# rieng 236 s, sat tran 300 s cua nhom "" -> may tai cao la QUA GIO gia. Chi nang tran, khong doi ca.
+TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
@@ -1177,6 +1186,14 @@ def _stopped(title: str) -> dict:
     return {"title": title, "ok": False, "score": "DA DUNG", "secs": 0.0}
 
 
+def _tran(timeouts: dict, cmd: list, kind: str):
+    """Han cua mot bo: han nhom, nang len TRAN_RIENG khi dang dung TIMEOUTS mac dinh (khong bao gio ha)."""
+    lim = timeouts.get(kind)
+    if timeouts is TIMEOUTS and lim is not None and cmd:
+        lim = max(lim, TRAN_RIENG.get(cmd[0], 0))
+    return lim
+
+
 def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS, cwd: str = BACKEND) -> list:
     """Chay tang 1, tra ket qua dung thu tu `unit`. workers=None -> moi bo docker cung luc.
 
@@ -1193,8 +1210,8 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
         # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
         for t, c, k in unit:
             if not k:
-                results[t] = _run(t, c, cwd, [], timeouts.get(k), grace, unit=True)
-        futs = {t: ex.submit(_run, t, c, cwd, [], timeouts.get(k), grace, unit=True) for t, c, k in heavy}
+                results[t] = _run(t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
+        futs = {t: ex.submit(_run, t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True) for t, c, k in heavy}
         results.update({t: f.result() for t, f in futs.items()})
     except KeyboardInterrupt:
         # Ctrl-C chi toi luong chinh; cac luong khac van dang cho bo -> dung het bo dang chay va huy bo

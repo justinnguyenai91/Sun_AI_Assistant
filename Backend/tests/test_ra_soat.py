@@ -154,8 +154,9 @@ check("cau ke gan vao hoi_lai_cung_y", f1[2] is rows[2])
 
 # xep uu tien: down -> loi -> hoi lai -> cham -> rong -> clarify_bo -> ngoai pham vi
 _id[0] = 0
-rr = [row(T0 + i * M, "q%d" % i, sess="p%d" % i) for i in range(7)]
-fl =[(rr[0], ["ngoai_pham_vi"], None), (rr[1], ["clarify_bo"], None), (rr[2], ["rong"], None),
+# B65-4 (H44=b): them nhom gop_y — xep sau moi nhom cu
+rr = [row(T0 + i * M, "q%d" % i, sess="p%d" % i) for i in range(8)]
+fl =[(rr[7], ["gop_y"], None), (rr[0], ["ngoai_pham_vi"], None), (rr[1], ["clarify_bo"], None), (rr[2], ["rong"], None),
       (rr[3], ["cham", "rong"], None), (rr[4], ["hoi_lai_cung_y"], None), (rr[5], ["loi"], None),
       (rr[6], ["down", "cham"], None)]
 order = [f[1][0] for f in rs.xep_uu_tien(fl)]

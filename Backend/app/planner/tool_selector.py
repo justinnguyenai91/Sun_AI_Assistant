@@ -117,6 +117,7 @@ _RULES = (
     "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
     "- kind=about_result: hoi ve / phan ung voi bang VUA nhan (vi sao thap, co the thoi ha, tinh giup ty trong,\n"
     "  nen lam gi de khac phuc). Khong can tool.\n"
+    "- Gop y / phan bien / che cau tra loi truoc ('sao ban lai ket luan ... khi ...') -> kind=about_result.\n"
     "- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\n"
     "Quy tac tham so:\n"
     "- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi (config/time_expressions.yaml).\n"
@@ -251,6 +252,30 @@ def _names_data(text: str) -> bool:
         return bool(reg.canonical_entity(t, fallback=None))
     except Exception:
         return False
+
+
+def _khac_ngu_canh(text: str, ctx: dict | None) -> bool:
+    """B65-4 (E2 thu hep): cau neu thuc the KHAC last_entity, hoac moc thoi gian (khac 'now') KHAC ky ngu canh?
+
+    Cau nhac lai dung thuc the / ky cua bang vua xem ("san luong hom nay thap vay sao?") van la phan ung voi
+    bang do. Khong doc duoc -> True (giu hanh vi cu: ha about_result ve luong cu).
+    """
+    from .domain_registry import get_registry
+
+    try:
+        c = ctx if isinstance(ctx, dict) else {}
+        t = str(text or "")
+        ent = get_registry().canonical_entity(t, fallback=None)
+        if ent and ent != c.get("last_entity"):
+            return True
+        p = time_expressions.find(t)
+        if p and p.get("key") != "now":
+            ky = (str(c.get("last_time_from") or "")[:10], str(c.get("last_time_to") or "")[:10])
+            if (str(p.get("from") or "")[:10], str(p.get("to") or "")[:10]) != ky:
+                return True
+        return False
+    except Exception:  # noqa: BLE001 — khong chac thi giu hanh vi 12273de
+        return True
 
 
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
@@ -464,8 +489,15 @@ _HOI_SAU_MODEL_RE = re.compile(
     r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![\w\-.])",
     re.IGNORECASE)
 # Chu the san xuat: "vi sao" + "loi" chua du ("tai sao bao loi vay?" la hoi ve loi cua chinh Sun -> duong cu)
+# B11b2v2(2) (B65-4 luot 2): "máy chủ" / "máy tính" khong phai may san xuat -> lookahead am.
 _HOI_SAU_CHU_THE_RE = re.compile(
-    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y|machine|equipment)(?!\w)",
+    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y(?!\s+(?:ch[uủ]|t[ií]nh)(?!\w))|machine|equipment)(?!\w)",
+    re.IGNORECASE)
+# "tại sao Sun lỗi hôm qua?", "vì sao máy chủ bị lỗi" = hoi ve loi cua chinh Sun / he thong, khong phai loi san
+# xuat. Can rieng vi moc thoi gian ("hôm qua") du de qua cua chu the. Chu the phai dung NGAY truoc tu loi / dung.
+_HOI_SAU_HE_THONG_RE = re.compile(
+    r"(?<!\w)(?:sun|m[aá]y\s+ch[uủ]|m[aá]y\s+t[ií]nh|server|computer)\s+"
+    r"(?:(?:b[iị]|b[aá]o|[dđ]ang|l[aạ]i|hay|c[uứ])\s+){0,2}(?:l[oỗ]i|d[uừ]ng|h[oỏ]ng|treo|s[aậ]p|error|down)(?!\w)",
     re.IGNORECASE)
 HOI_SAU_CHI_SO = ("loi", "dung")
 HOI_SAU_CAU_TOI_DA = 2000
@@ -558,6 +590,10 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
 
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
     if not _HOI_SAU_RE.search(t):
+        return None
+    if _HOI_SAU_HE_THONG_RE.search(t) and not _ma_line_trong_cau(t):
+        # loi cua Sun / may chu -> duong cu (bo chon LLM / chat). Co ma line ("Sun bao loi line FC01") = khong
+        # chac la hoi ve he thong -> giu hoi sau nhu 12273de
         return None
     chi_so = "dung" if _HOI_SAU_DUNG_RE.search(t) else ("loi" if _HOI_SAU_LOI_RE.search(t) else None)
     if not chi_so:
@@ -799,10 +835,10 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
     plan = _validate(obj, ctx)
     if not plan:
         return None
-    if plan.get("kind") == "about_result" and _names_data(user_input):
-        # "Liet ke PO dang chay hom qua" tung bi xep nham la hoi ve bang cu roi
-        # tra lai bang cu. Cau co neu loai du lieu hoac moc thoi gian = cau hoi
-        # du lieu -> de luong cu phan loai (no co bo viet lai cau, ky hon).
+    if plan.get("kind") == "about_result" and _names_data(user_input) and _khac_ngu_canh(user_input, ctx):
+        # E2 (dinh_tuyen.BANG_UU_TIEN): "Liet ke PO dang chay hom qua" tung bi xep nham la hoi ve bang cu
+        # roi tra lai bang cu -> de luong cu phan loai. B65-4: chi khi cau neu thu KHAC bang dang xem; gop y
+        # "sao lai phan dinh KPI khi dang san xuat" neu dung thuc the cu -> giu about_result (loi 13/10).
         logger.info("[Schema] cau co neu loai du lieu/thoi gian nhung bi xep la 'hoi ve bang cu' -> dung luong cu")
         return None
     if plan.get("kind") == "about_result" and not (ctx.get("last_entity") or ctx.get("last_time_from")):

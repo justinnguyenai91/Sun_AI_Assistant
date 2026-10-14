@@ -722,6 +722,10 @@ def answer_kind(resp: Dict[str, Any]) -> str:
     if src in ("capability", "chart"):
         return src
     d = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    # H44=b (B65-4): gop y / phan bien cau tra loi truoc -> ra_soat nhom gop_y doc lai kem cau tra loi cu.
+    # Chi True dung kieu: intent la cua app.py, gia tri khac (chuoi "true", 1) = khong chac -> giu loai cu
+    if intent.get("gop_y") is True and d.get("mode") == "chat":
+        return "gop_y"
     # B56b: truoc day nhanh tu choi (mode abstain, khong co dong) roi xuong "empty" -> job ra soat dem nham thanh
     # "khong co du lieu" va khong dem duoc cau ngoai pham vi
     if d.get("mode") == "abstain":

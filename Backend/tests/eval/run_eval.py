@@ -142,6 +142,18 @@ def _la_tra_kho_tu_choi(src) -> bool:
     return isinstance(src, str) and src.strip().lower() == "tra_kho"
 
 
+# B65-4: eval dinh tuyen (cases_dinh_tuyen.yaml, expect.behavior "tuyen:<x>")
+TUYEN = ("data", "about_result", "chat")
+# intent.source chi xuat hien tren duong du lieu (app.py tra som, chua ghi intent.tuyen)
+_NGUON_DATA = frozenset(("chu_de_chi_kho", "tra_kho", "tra_kho_ve_duong_cu", "hoi_sau", "hoi_sau_line", "period",
+                         "ten_goi", "truy_vet", "truy_vet_ma"))
+
+
+def _tuyen_muon(case: dict) -> "str | None":
+    b = (case.get("expect") or {}).get("behavior")
+    return b.split(":", 1)[1].strip() if isinstance(b, str) and b.startswith("tuyen:") else None
+
+
 class Checker:
     """Moi phuong thuc tra ve danh sach loi (rong = dat)."""
 
@@ -422,7 +434,30 @@ class Checker:
             return [] if err == "no_permission" else ["can bao khong co quyen, nhan error=%s" % (err or "khong co")]
         if want == "data":
             return [] if self.rows else ["can co du lieu, nhan bang rong"]
+        if isinstance(want, str) and want.startswith("tuyen:"):
+            muon = want.split(":", 1)[1].strip()
+            if muon not in TUYEN:
+                return ["khong hieu tuyen can kiem: %s" % want]
+            got = self.tuyen_nhan()
+            return [] if got == muon else ["tuyen: can %s, nhan %s" % (muon, got or "khong doc duoc")]
         return ["khong hieu hanh vi can kiem: %s" % want]
+
+    def tuyen_nhan(self) -> "str | None":
+        """B65-4: tuyen Sun da chon. intent.tuyen (app.py ghi o cac duong dinh tuyen); khong co thi co dong = data;
+        hoi lai (ky / nha may) hoac nguon chi co tren duong du lieu (kho, truy vet, hoi sau) = data. Con lai None
+        (khong doc duoc -> SAI, khong doan)."""
+        it = self.resp.get("intent") if isinstance(self.resp.get("intent"), dict) else {}
+        t = it.get("tuyen")
+        if isinstance(t, str) and t in TUYEN:
+            return t
+        if self.rows:
+            return "data"
+        if (self.resp.get("needs_period") or self.resp.get("needs_factory") or self.resp.get("needs_name")
+                or any(b.get("type") == "clarify" for b in self.blocks if isinstance(b, dict))):
+            return "data"
+        if self.source in _NGUON_DATA:
+            return "data"
+        return None
 
     # --- so lieu ---------------------------------------------------------
     def numbers(self, spec: dict) -> list:
@@ -597,7 +632,10 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
     miss_paths = _missing_since(miss0)
     missing = bool(miss_paths) or "599" in str((resp or {}).get("error") or "")
     unscored = exc is None and is_unscored({"ok": not errs, "errors": errs})
+    tm = _tuyen_muon(case)
     return {"id": case["id"], "question": case["question"], "file": case.get("_file"),
+            # B65-4: tuyen muon / nhan de in % dinh tuyen dung (chi cau co expect.behavior "tuyen:...")
+            "tuyen_muon": tm, "tuyen_nhan": Checker(case, resp).tuyen_nhan() if tm and exc is None else None,
             "ok": not errs, "errors": errs, "seconds": round(dt, 1), "unscored": unscored,
             # chan = luot SAI (da cham) va co thieu ban ghi (co the vi thieu); phu = luot van dat (vd OEE ghep them
             # bi 599); luot chua cham + thieu ban ghi khong tinh chan (khong biet dung sai), van dem trong 'missing'
@@ -691,6 +729,19 @@ def score_chains(chain_results: list) -> dict:
             "rate_limited": sum(1 for t in all_turns if t.get("rate_limited"))}
 
 
+def score_tuyen(results: list, chain_results: list) -> tuple:
+    """(so luot co ky vong tuyen, so luot dung tuyen) tren ca cau don va cac luot cua chuoi. Luot loi goi Sun
+    (tuyen_nhan None vi khong co phan hoi) van tinh la sai: khong biet Sun chon tuyen nao."""
+    # main() da gop luot cua chuoi vao results -> bo trung theo doi tuong (khong theo id cau: id co the trung)
+    luot, thay = [], set()
+    for t in list(results or []) + [t for c in (chain_results or []) for t in c.get("turns") or []]:
+        if id(t) not in thay:
+            thay.add(id(t))
+            luot.append(t)
+    co = [t for t in luot if isinstance(t, dict) and t.get("tuyen_muon")]
+    return len(co), sum(1 for t in co if t.get("tuyen_nhan") == t["tuyen_muon"])
+
+
 def _print_result(r: dict) -> None:
     tag = "OK  " if r["ok"] else ("CHUA" if is_unscored(r) else "SAI ")
     note = ((" [thieu ban ghi%s]" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
@@ -774,6 +825,8 @@ def rescore(path: str, cases: list, chains: list) -> int:
         if o.get("raw"):                             # raw rong = goi Sun loi -> giu nguyen loi cu
             errs = score_resp(case, o["raw"])
             r.update(ok=not errs, errors=errs, question=case["question"])
+            tm = _tuyen_muon(case)
+            r.update(tuyen_muon=tm, tuyen_nhan=Checker(case, o["raw"]).tuyen_nhan() if tm else None)
         elif o.get("raw") is None:
             r["raw_missing"] = True
         # co cu (neu co) co the sai theo bo cham moi -> tinh lai tu errors hien tai, ca khi khong co raw
@@ -809,6 +862,10 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
     avg = sum(r.get("seconds") or 0 for r in results) / len(results) if results else 0.0
     print("\nDIEM: %d/%d = %.1f%% · chua cham %d · token: %d · thoi gian trung binh: %.1fs"
           % (passed, len(scored), score, unscored, tok, avg))
+    dt_tong, dt_dung = score_tuyen(results, chain_results)
+    if dt_tong:
+        print("DINH TUYEN: %d/%d = %.1f%% dung tuyen (data / about_result / chat)"
+              % (dt_dung, dt_tong, _pct(dt_dung, dt_tong)))
     sc = score_chains(chain_results) if chain_results else None
     if sc:
         print("HOI THOAI: luot %d/%d = %.1f%% · luot 2-4 %d/%d = %.1f%% · chuoi dat het %d/%d = %.1f%% · "

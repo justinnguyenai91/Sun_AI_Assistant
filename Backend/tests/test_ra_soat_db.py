@@ -77,9 +77,9 @@ def seed(conn):
                     "VALUES (%s, %s, %s, %s, %s, %s, 'FAC01', 'web', %s, %s, %s, %s, 0, 0, 0)",
                     (t, t.date().isoformat(), rid, sess, user, name, q, kind, status, lat))
 
-    def msg(user, sess, rid, text):
+    def msg(user, sess, rid, text, role="assistant"):
         cur.execute("INSERT INTO messages (conversation_id, role, content, request_id, created_at) "
-                    "VALUES (%s, 'assistant', %s, %s, %s)", (conv[(user, sess)], text, rid, NOW))
+                    "VALUES (%s, %s, %s, %s, %s)", (conv[(user, sess)], role, text, rid, NOW))
 
     h = dt.timedelta(hours=1)
     m = dt.timedelta(minutes=1)
@@ -103,6 +103,17 @@ def seed(conn):
     # r6: abstain moi; r7: clarify bi bo (khong cau ke)
     rl(NOW - 90 * m, "r6", A, "sessA2", "dự báo tháng sau", kind="abstain")
     rl(NOW - 60 * m, "r7", A, "sessA2", "sản lượng", kind="clarify")
+    # r9 (B65-4, H44=b): A gop y cau tra loi truoc (phien rieng sessA3); tra_loi_truoc = tin assistant NGAY TRUOC
+    # tin user cua r9 (r9a), khong phai tin cu hon (r9z), tin sau (r9b) hay tin cua phien khac
+    cur.execute("INSERT INTO conversations (session_id, user_id, factory_code, locale, created_at, updated_at) "
+                "VALUES ('sessA3', %s, 'FAC01', 'vi', %s, %s) RETURNING id", (A, NOW, NOW))
+    conv[(A, "sessA3")] = cur.fetchone()[0]
+    msg(A, "sessA3", "r9z", "Bảng cũ hơn (không phải)")
+    msg(A, "sessA3", "r9a", "Sản lượng hôm nay: KPI không đạt, mail %s" % A)
+    msg(A, "sessA3", "r9", "Sao bạn lại phán định KPI khi đang diễn ra sản xuất ?", role="user")
+    msg(A, "sessA3", "r9", "Bạn nói đúng, ca chưa kết thúc (r9)")
+    msg(A, "sessA3", "r9b", "Tin sau (không phải)")
+    rl(NOW - 45 * m, "r9", A, "sessA3", "Sao bạn lại phán định KPI khi đang diễn ra sản xuất ?", kind="gop_y")
     # r8: ngoai cua so (truoc 24h) — khong dem
     rl(NOW - 25 * h, "r8", A, "sessA", "cũ", status=500)
     conn.commit()
@@ -137,9 +148,9 @@ def part_b(dsn, t):
     check("--khong-llm tren DB that -> ma 0 (%s)" % lines, rc == 0 and not calls)
     rep = json.load(open(os.path.join(out, "2026-10-04.json"), encoding="utf-8"))
     d = rep["dem"]
-    check("tong cau trong cua so = 8 (r1 A, r1 B, r2..r7) (%d)" % rep["tong_cau"], rep["tong_cau"] == 8)
+    check("tong cau trong cua so = 9 (r1 A, r1 B, r2..r7, r9) (%d)" % rep["tong_cau"], rep["tong_cau"] == 9)
     check("dem tung nhom (%s)" % d, d == {"down": 1, "loi": 1, "hoi_lai_cung_y": 1, "cham": 1, "rong": 1,
-                                         "clarify_bo": 1, "ngoai_pham_vi": 2})
+                                         "clarify_bo": 1, "ngoai_pham_vi": 2, "gop_y": 1})
     by = {(c["request_id"], tuple(c["nhom"])): c for c in rep["cau"]}
     r1 = [c for c in rep["cau"] if c["request_id"] == "r1"]
     check("r1: chi cau cua A bi danh dau (phieu khong lan sang B)", len(r1) == 1
@@ -150,6 +161,15 @@ def part_b(dsn, t):
     check("r4 cham + rong", ("r4", ("cham", "rong")) in by)
     check("r7 clarify_bo", ("r7", ("clarify_bo",)) in by)
     check("r8 ngoai cua so khong co", all(c["request_id"] != "r8" for c in rep["cau"]))
+    r9 = [c for c in rep["cau"] if c["request_id"] == "r9"]
+    check("r9 gop_y: nhom gop_y, tra_loi_truoc = tin assistant ngay truoc (da che) (%s)"
+          % [(c["nhom"], c.get("tra_loi_truoc")) for c in r9],
+          len(r9) == 1 and r9[0]["nhom"] == ["gop_y"] and r9[0]["tra_loi_truoc"].startswith("Sản lượng hôm nay")
+          and A not in r9[0]["tra_loi_truoc"] and r9[0]["tra_loi"].endswith("(r9)"))
+    check("nhom khac khong co tra_loi_truoc", all(c.get("tra_loi_truoc") is None for c in rep["cau"]
+                                                   if c["request_id"] != "r9"))
+    md9 = open(os.path.join(out, "2026-10-04.md"), encoding="utf-8").read()
+    check("md: nhom gop_y kem cau tra loi truoc", "Góp ý / phản biện" in md9 and "Sun trả lời trước đó: Sản lượng hôm nay" in md9)
     raw = open(os.path.join(out, "2026-10-04.json"), encoding="utf-8").read() + \
         open(os.path.join(out, "2026-10-04.md"), encoding="utf-8").read()
     for bad in (A, B, "@dongjin", "sessA", "sessB", "Nguyễn Văn An", "Trần Bình", "0912345678"):

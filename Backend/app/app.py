@@ -937,6 +937,49 @@ def _followup_without_llm(text: str) -> bool:
     return False
 
 
+# Cau tro NGUOC ve bang vua xem ("trong bang vua roi", "ket qua tren") phai duoc tra loi TU DU LIEU DA CO,
+# khong hoi lai MES: rewriter tung phan loai nham thanh truy van moi va do lai mot bang khac.
+_TRO_BANG_CU_RE = re.compile(
+    r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
+    r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
+    r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
+
+
+def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
+    """B65-4: ba cong regex cu (truoc day chay SAU bo chon va de len no). Nay CHI chay khi bo chon tra None
+    (dinh_tuyen.dinh_tuyen goi) -> giu y nguyen hanh vi 12273de cho nhanh do.
+    ngu_canh: {"rewrite_meta", "needs_rewriter_ok", "strength"}. "nguon" giu intent.source cu (gate / rewriter)."""
+    nc = ngu_canh if isinstance(ngu_canh, dict) else {}
+    rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
+    kind = str((rm or {}).get("kind") or "")
+    _refers_to_last_table = bool(_TRO_BANG_CU_RE.search(str(cau or "").lower()))
+    if _refers_to_last_table:
+        kind = "question_about_result"
+    # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc thoi gian) DANG TIN hon phan
+    # doan cua rewriter: model local tung xep "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
+    _struct = _followup_without_llm(cau)
+    if nc.get("chu_de_chi_kho") is True and not _refers_to_last_table:
+        # E3 (luot 2): bo chon noi chat vi khong cong cu API nao co luot quet. Cau co KY ro rang (T15 "từ 5/9 đến
+        # 20/9/2026 mỗi ca quét") la cau hoi so lieu kho -> khoi B10s2b2g; truoc day cong tu khoa chan vi khong
+        # co tu khoa du lieu. Khong ky ("lượt quét là gì") -> cac cong ben duoi nhu cu (thuong ra chat).
+        try:
+            if _has_period(str(cau or ""), strong=True):
+                return {"tuyen": "data", "ly_do": "e3_chi_kho_co_ky"}
+        except Exception:  # noqa: BLE001 — khong doc duoc ky thi giu cong cu
+            pass
+    _needs = bool(nc.get("needs_rewriter_ok")) and not _struct
+    if _needs and kind not in ("data_query", "question_about_result"):
+        # Rewriter noi khong phai cau hoi du lieu, HOAC khong dung duoc (Groq 429/timeout) -> hoi thoai
+        return {"tuyen": "chat", "ly_do": "tin_hieu_yeu" if rm else "tin_hieu_yeu_rewriter_ban", "nguon": "gate"}
+    # strength "strong" = nguoi dung viet ro ma nha may / tu khoa nghiep vu: loi nguoi dung thang rewriter
+    if kind == "other" and not _struct and nc.get("strength") != "strong":
+        return {"tuyen": "chat", "ly_do": "rewriter_other", "nguon": "rewriter"}
+    if kind == "question_about_result":
+        return {"tuyen": "about_result", "ly_do": "tro_bang_cu" if _refers_to_last_table else "rewriter_qa",
+                "tro_bang_cu": _refers_to_last_table}
+    return {"tuyen": "data", "ly_do": "follow_up_cau_truc" if _struct else "mac_dinh"}
+
+
 # Doi tuong dang SU KIEN: khong co ban ghi nghia la "khong xay ra" — day la cau
 # tra loi that, thuong con la tin tot. Khac han "chua co du lieu".
 _EVENT_ENTITY_LABELS = {
@@ -1775,89 +1818,116 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
-        # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
-        # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng
-        # độ dài câu hay danh sách từ xã giao: khi phiên ĐANG có ngữ cảnh dữ liệu thì mọi
-        # câu đều để query rewriter phân loại (kind=other -> vẫn trả lời hội thoại).
-        # Đánh đổi: thêm một lượt gọi rewriter cho mỗi câu trong phiên có ngữ cảnh.
-        _strength = _data_request_strength(user_input)
-        # Nhac ten nha may da biet ("cua DJVN", "TMS") = chac chan hoi du lieu.
-        if _strength != "strong":
-            from app.planner.scope_filters import is_factory_code as _isfc
-            for _cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(user_input).upper()):
-                if _isfc(_cand):
-                    _strength = "strong"
-                    break
-        if _strength != "strong":
-            # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
-            try:
-                from app.planner import tool_selector as _ts_st
-                if _ts_st.ENABLED and _ts_st.truy_vet_plan(user_input, {}):
-                    _strength = "strong"
-            except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
-                logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
-        _is_data_req = bool(_strength)
-        if not _is_data_req:
-            try:
-                _saved_ctx_probe = await context_manager.get_context(session_id)
-            except Exception:
-                _saved_ctx_probe = None
-            if (_saved_ctx_probe or {}).get("last_entity"):
-                _is_data_req = True
-                _strength = "followup"
-        # Tin hieu yeu chi duoc chay planner khi rewriter xac nhan la cau hoi du lieu.
-        _needs_rewriter_ok = _strength != "strong"
+        # -----------------------
+        # 0.9 B65-4 luot 2: bo chon cong cu chay TRUOC cong tu khoa _data_request_strength
+        # -----------------------
+        # Truoc day cong tu khoa chan moi cau khong co tu khoa du lieu o phien moi (T15 "Tra trong kho dữ liệu:
+        # từ 5/9 đến 20/9/2026 mỗi ca quét" -> tra loi xa giao, bo chon khong bao gio thay cau). Bo chon da quyet
+        # thi cong tu khoa khong chay; cong chi con la DU PHONG khi bo chon tra None (Groq ban / JSON hong / kind
+        # la) hoac E3. Doi lai: cau xa giao o phien moi ton them 1 luot tool_select (co cache cau + ngu canh + ngay).
+        # Cac luat tra cau co dinh o tren (ca nhan, bieu do, UI, do moi, ngoai pham vi, nang luc) van chay truoc.
+        from app.planner import tool_selector
+        from app.planner.dinh_tuyen import TUYEN as _TUYEN
 
-        if not _is_data_req:
-            # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
-            assistant_text = await _chat_via_llm(user_input)
-            await _persist_exchange(assistant_text)
-            return JSONResponse(
-                content={
-                    "user_input": user_input,
-                    "intent": {"intent": "chat", "source": "router"},
-                    "decision": {"mode": "chat", "viz": None, "target": None},
-                    "planner_result": {"data": [], "count": 0},
-                    "chat_text": assistant_text,
-                    "session_id": session_id,
-                }
-            )
+        start_time = time.time()
+        tool_plan = None
+        saved_ctx = None
+        _da_tao_hoi_thoai = False
+        if tool_selector.ENABLED:
+            try:
+                # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
+                # bo chon chay sau buoc nay) -> khoa cache / prompt cua bo chon khong doi
+                await context_manager.get_or_create_conversation(
+                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                _da_tao_hoi_thoai = True
+                saved_ctx = await context_manager.get_context(session_id)
+                # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
+                _ctx_ts = dict(saved_ctx or {})
+                if _top_nc:
+                    _ctx_ts["doi_tuong_top"] = _top_nc
+                tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
+                # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
+                tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
+            except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
+                logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)
+                tool_plan = None
+        _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
+        _bo_chon_quyet = _kind_chon in _TUYEN
+        _chi_kho = False
+        if _kind_chon == "chat":
+            # E3: "luot quet" khong co cong cu API -> bo chon tra chat la du kien; khoi B10s2b2g phia sau can cau nay
+            try:
+                from app.planner.domain_registry import chu_de_chi_kho as _cdk_dt
+                _chi_kho = _cdk_dt(user_input) is True
+            except Exception:  # noqa: BLE001
+                _chi_kho = False
 
-        # ------------------------------------------------------
-        # Data path requires MES access token (env or per-request)
-        # ------------------------------------------------------
-        try:
-            token_ctx = _mes_user_token
-            token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
-            if (not isinstance(token_env, str) or not token_env.strip()) and (
-                not isinstance(token_ctx, str) or not token_ctx.strip()
-            ):
+        _strength = None
+        _needs_rewriter_ok = False
+        if not _bo_chon_quyet or _chi_kho:
+            # DU PHONG (bo chon None / E3): cong tu khoa cu, y nguyen 12273de.
+            # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
+            # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng
+            # độ dài câu hay danh sách từ xã giao: khi phiên ĐANG có ngữ cảnh dữ liệu thì mọi
+            # câu đều để query rewriter phân loại (kind=other -> vẫn trả lời hội thoại).
+            # Đánh đổi: thêm một lượt gọi rewriter cho mỗi câu trong phiên có ngữ cảnh.
+            _strength = _data_request_strength(user_input)
+            # Nhac ten nha may da biet ("cua DJVN", "TMS") = chac chan hoi du lieu.
+            if _strength != "strong":
+                from app.planner.scope_filters import is_factory_code as _isfc
+                for _cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(user_input).upper()):
+                    if _isfc(_cand):
+                        _strength = "strong"
+                        break
+            if _strength != "strong":
+                # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
+                try:
+                    if tool_selector.ENABLED and tool_selector.truy_vet_plan(user_input, {}):
+                        _strength = "strong"
+                except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
+                    logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
+            _is_data_req = bool(_strength)
+            if not _is_data_req:
+                try:
+                    _saved_ctx_probe = await context_manager.get_context(session_id)
+                except Exception:
+                    _saved_ctx_probe = None
+                if (_saved_ctx_probe or {}).get("last_entity"):
+                    _is_data_req = True
+                    _strength = "followup"
+            # Tin hieu yeu chi duoc chay planner khi rewriter xac nhan la cau hoi du lieu.
+            _needs_rewriter_ok = _strength != "strong"
+
+            if not _is_data_req and not _bo_chon_quyet:
+                # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
+                # E3 (bo chon da noi chat) khong ve day: _dinh_tuyen_du_phong quyet (co ky -> khoi kho)
+                assistant_text = await _chat_via_llm(user_input)
+                await _persist_exchange(assistant_text)
                 return JSONResponse(
-                    status_code=502,
                     content={
-                        "error": "mes_missing_access_token",
-                        "detail": "MES returned UNAUTHORIZED previously. Set EXTERNAL_API_TOKEN in Backend/.env.docker (service mode) or pass context.mesToken (per-request mode).",
-                        "request_id": getattr(request.state, "request_id", None),
-                    },
+                        "user_input": user_input,
+                        "intent": {"intent": "chat", "source": "router", "tuyen": "chat"},
+                        "decision": {"mode": "chat", "viz": None, "target": None},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": assistant_text,
+                        "session_id": session_id,
+                    }
                 )
-        except Exception:
-            # Never block on validation logic; planner will handle failures.
-            pass
-        
+
         # -----------------------
         # 1️⃣ Context Management (Session & Factory persistence)
         # Runs before intent parsing so the query rewriter can use saved context.
         # -----------------------
-        start_time = time.time()
 # (session identity da duoc xac dinh o tren, truoc cac early-return)
 
-        # Get or create conversation
-        await context_manager.get_or_create_conversation(
-            session_id=session_id,
-            user_id=user_id,
-            factory_code=factory_code,
-            locale=locale
-        )
+        # Get or create conversation (da tao o buoc bo chon thi khong goi lai)
+        if not _da_tao_hoi_thoai:
+            await context_manager.get_or_create_conversation(
+                session_id=session_id,
+                user_id=user_id,
+                factory_code=factory_code,
+                locale=locale
+            )
 
         # Save user message (always the original text, not the rewrite)
         await context_manager.save_message(
@@ -1872,22 +1942,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         effective_input = user_input
         rewrite_meta = None
-        tool_plan = None
         try:
             saved_ctx = await context_manager.get_context(session_id)
-            # G2: lop chon cong cu bang schema. Chay TRUOC bo viet lai cau va
-            # thay luon no khi thanh cong (bot mot luot goi LLM). Tra ve None
-            # thi moi thu chay y nhu cu.
-            from app.planner import tool_selector
-
-            if tool_selector.ENABLED:
-                # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
-                _ctx_ts = dict(saved_ctx or {})
-                if _top_nc:
-                    _ctx_ts["doi_tuong_top"] = _top_nc
-                tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
-                # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
-                tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
+            # G2: lop chon cong cu bang schema da chay o buoc 0.9 (B65-4: truoc cong tu khoa). Ket qua thay
+            # luon bo viet lai cau (bot mot luot goi LLM). None thi moi thu chay y nhu cu.
+            if isinstance(tool_plan, dict):
                 if tool_plan and tool_plan.get("kind") == "data":
                     rewrite_meta = {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
                 elif tool_plan and tool_plan.get("kind") == "about_result":
@@ -1933,38 +1992,29 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning(f"Query rewrite failed: {_safe_err(e, request, authorization, context)}")
 
         # -----------------------
-        # 1.3️⃣ Question about the previous result — answer from cached rows, no MES re-query
+        # 1.3️⃣ Dinh tuyen (B65-4): data / about_result / chat — MOT cho quyet dinh
         # -----------------------
-        # Cau tro NGUOC ve bang vua xem ("trong bang vua roi", "ket qua tren") phai
-        # duoc tra loi TU DU LIEU DA CO, khong duoc di hoi lai MES: rewriter tung
-        # phan loai nham thanh truy van moi va do lai mot bang khac.
-        _refers_to_last_table = bool(re.search(
-            r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
-            r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
-            r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)",
-            str(user_input).lower()))
-        if _refers_to_last_table:
-            rewrite_meta = dict(rewrite_meta or {})
-            rewrite_meta["kind"] = "question_about_result"
-            rewrite_meta.setdefault("rewritten", user_input)
-            rewrite_meta.setdefault("is_followup", True)
-            logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
+        # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
+        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0/E1/E2,
+        # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
+        from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
-        # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc
-        # thoi gian) DANG TIN hon phan doan cua LLM: model local tung xep
-        # "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
+        # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
+        _dt = _dinh_tuyen(user_input, tool_plan,
+                          {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
+                           "strength": _strength, "chu_de_chi_kho": _chi_kho},
+                          _dinh_tuyen_du_phong)
+        _tuyen = _dt.get("tuyen")
+        logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
+        if _dt.get("gop_y"):
+            # H44=b (chu SP 14/10): log + request_log.answer_kind "gop_y" (qua intent.gop_y); KHONG ghi
+            # message_feedback (vote bat buoc up/down, de ghi oan)
+            logger.info("[GopY] %s", str(user_input)[:200])
 
-        _struct_followup = _followup_without_llm(user_input)
-        if _needs_rewriter_ok and _struct_followup:
-            logger.info("[Gate] tin hieu follow-up bang luat -> chay planner")
-            _needs_rewriter_ok = False
-
-        if _needs_rewriter_ok and (
-            not rewrite_meta or str(rewrite_meta.get("kind") or "") not in ("data_query", "question_about_result")
-        ):
-            # Rewriter noi day khong phai cau hoi du lieu, HOAC rewriter khong dung duoc
-            # (Groq 429/timeout). Mac dinh an toan: tra loi hoi thoai, khong goi planner.
-            if not rewrite_meta:
+        if _tuyen == "chat":
+            # Bo chon tra chat: nguon giu nhu cu de cham diem / giao dien khong doi ("gate" khi tin hieu yeu)
+            _nguon_chat = _dt.get("nguon") or ("gate" if _needs_rewriter_ok else "rewriter")
+            if _nguon_chat == "gate" and not rewrite_meta:
                 logger.info("[Gate] weak data signal + rewriter unavailable -> conversational answer")
             chat_answer = await _chat_via_llm(user_input)
             if chat_answer:
@@ -1973,32 +2023,44 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 )
             return JSONResponse(content={
                 "user_input": user_input,
-                "intent": {"intent": "chat", "source": "gate"},
+                "intent": {"intent": "chat", "source": _nguon_chat, "tuyen": _tuyen},
                 "decision": {"mode": "chat", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
                 "chat_text": chat_answer or "",
                 "session_id": session_id,
             })
 
-        # _strength == "strong" nghia la nguoi dung viet ro ma nha may hoac tu khoa
-        # nghiep vu. Loi noi cua nguoi dung thang phan doan cua LLM: "thế con TMS ?"
-        # tung bi xep la xa giao va nhan ve dinh nghia "Transportation Management System".
-        if (rewrite_meta and rewrite_meta.get("kind") == "other"
-                and not _struct_followup and _strength != "strong"):
-            # Rewriter khang dinh day khong phai cau hoi du lieu (vd "cảm ơn nhé").
-            chat_answer = await _chat_via_llm(user_input)
-            if chat_answer:
-                await context_manager.save_message(
-                    session_id=session_id, role="assistant", content=chat_answer[:4000]
-                )
-            return JSONResponse(content={
-                "user_input": user_input,
-                "intent": {"intent": "chat", "source": "rewriter"},
-                "decision": {"mode": "chat", "viz": None, "target": None},
-                "planner_result": {"data": [], "count": 0},
-                "chat_text": chat_answer or "",
-                "session_id": session_id,
-            })
+        if _tuyen == "about_result":
+            # Duong hoi ve bang cu ben duoi (_tra_loi_bang_cu) doc rewrite_meta.kind
+            rewrite_meta = dict(rewrite_meta or {})
+            rewrite_meta["kind"] = "question_about_result"
+            rewrite_meta.setdefault("rewritten", user_input)
+            rewrite_meta.setdefault("is_followup", True)
+            if _dt.get("tro_bang_cu"):
+                logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
+        else:
+            # ------------------------------------------------------
+            # Data path requires MES access token (env or per-request)
+            # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
+            # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
+            # ------------------------------------------------------
+            try:
+                token_ctx = _mes_user_token
+                token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
+                if (not isinstance(token_env, str) or not token_env.strip()) and (
+                    not isinstance(token_ctx, str) or not token_ctx.strip()
+                ):
+                    return JSONResponse(
+                        status_code=502,
+                        content={
+                            "error": "mes_missing_access_token",
+                            "detail": "MES returned UNAUTHORIZED previously. Set EXTERNAL_API_TOKEN in Backend/.env.docker (service mode) or pass context.mesToken (per-request mode).",
+                            "request_id": getattr(request.state, "request_id", None),
+                        },
+                    )
+            except Exception:
+                # Never block on validation logic; planner will handle failures.
+                pass
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
@@ -2104,7 +2166,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return JSONResponse(
                     content={
                         "user_input": user_input,
-                        "intent": {"intent": "chat", "source": nguon if ghi_chu else "rewriter"},
+                        "intent": dict({"intent": "chat", "source": nguon if ghi_chu else "rewriter", "tuyen": _tuyen},
+                                       # H44=b: response_blocks.answer_kind ghi "gop_y" vao request_log ->
+                                       # ra_soat nhom gop_y (khong bang / cot moi, khong ghi phieu)
+                                       **({"gop_y": True} if _dt.get("gop_y") and not ghi_chu else {})),
                         "decision": _dec_qa,
                         "planner_result": {"data": [], "count": 0},
                         "chat_text": qa_answer,

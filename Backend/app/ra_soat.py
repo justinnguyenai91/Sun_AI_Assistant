@@ -23,6 +23,9 @@ thu tu chan doan:
   rong            answer_kind = 'empty' (tru ban tu choi co dinh cua du lieu cu — do la ngoai_pham_vi)
   clarify_bo      Sun hoi lai (clarify) ma cung phien khong co cau ke trong 30 phut -> nguoi dung bo di
   ngoai_pham_vi   answer_kind 'abstain', hoac chat / du lieu cu ma noi dung la cau tu choi (response_blocks)
+  gop_y           answer_kind 'gop_y' (B65-4, H44=b): nguoi dung gop y / phan bien cau tra loi truoc — kem cau tra
+                  loi TRUOC do cua Sun (tin assistant ngay truoc trong cung cuoc tro chuyen) de nguoi / agent doc
+                  roi mo viec sua. Khong co bang / cot moi, khong ghi phieu.
 LLM chi chon MA nguyen nhan trong danh sach co dinh (ma la -> khong_ro) + giai thich <= 200 ky tu, khong tra so (chu so
 bi thay) va khong quyet pham vi. 429 -> dung som; Groq hong tung cau -> ghi loi cau do, ket qua "HONG một phần".
 B56c: pham_vi (tu_lam / hoi / cam) lay tu BANG TINH PHAM_VI theo ma nguyen nhan (ma la -> hoi); cau chua chan doan giu
@@ -71,9 +74,11 @@ CUA_SO = dt.timedelta(hours=24)
 EVAL_USERS = frozenset(("eval@dongjin.vn",))
 
 # Thu tu = thu tu uu tien chan doan (chu san pham / planner B56b)
-NHOM = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi")
+# gop_y cuoi: nhom moi (B65-4) khong chen len uu tien chan doan cua cac nhom cu
+NHOM = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi", "gop_y")
 NHAN = {"down": "👎 bị chê", "loi": "Lỗi (5xx)", "hoi_lai_cung_y": "Hỏi lại cùng ý", "cham": "Chậm (> 15 s)",
-        "rong": "Rỗng", "clarify_bo": "Hỏi lại bị bỏ", "ngoai_pham_vi": "Ngoài phạm vi"}
+        "rong": "Rỗng", "clarify_bo": "Hỏi lại bị bỏ", "ngoai_pham_vi": "Ngoài phạm vi",
+        "gop_y": "Góp ý / phản biện"}
 MA_NGUYEN_NHAN = ("tu_dong_nghia", "y_dinh_sai", "hoi_lai_chua_ro", "thong_diep_kho_hieu", "loi_ma", "cham",
                   "hien_thi", "thieu_du_lieu", "luat_nghiep_vu", "ngoai_pham_vi", "khac")
 KHONG_RO = "khong_ro"
@@ -202,6 +207,8 @@ def luat_don(r: dict) -> set:
         g.add("rong")
     if kind == "abstain" or co_dinh or (kind == "chat" and rb.noi_dung_ngoai_pham_vi(ans)):
         g.add("ngoai_pham_vi")
+    if kind == "gop_y":
+        g.add("gop_y")
     return g
 
 
@@ -296,6 +303,9 @@ def an_danh(flagged: list, rows: list) -> list:
             "ly_do": _che_cat(r.get("ly_do"), LY_DO_MAX, ten) if r.get("ly_do") else None,
             "cau_hoi": _che_cat(r.get("question"), CAU_HOI_MAX, ten),
             "tra_loi": _che_cat(r.get("tra_loi"), TRA_LOI_PROMPT_MAX, ten),
+            # gop_y: cau tra loi cua Sun ma nguoi dung dang gop y (None khi khong co / nhom khac)
+            "tra_loi_truoc": _che_cat(r.get("tra_loi_truoc"), TRA_LOI_PROMPT_MAX, ten)
+            if r.get("tra_loi_truoc") else None,
             "cau_ke": _che_cat(ke.get("question"), CAU_HOI_MAX, ten) if ke else None,
             "chan_doan": None,
         }
@@ -331,6 +341,7 @@ def _tin_nhan(rec: dict) -> str:
         "nhom_luat": rec["nhom"],
         "cau_hoi": rec["cau_hoi"],
         "tra_loi_cua_sun": _cat(rec.get("tra_loi") or "", TRA_LOI_PROMPT_MAX),
+        "tra_loi_truoc_bi_gop_y": _cat(rec.get("tra_loi_truoc") or "", TRA_LOI_PROMPT_MAX),
         "answer_kind": rec.get("answer_kind"),
         "entity": rec.get("entity"),
         "status_code": rec.get("status_code"),
@@ -569,6 +580,13 @@ SELECT rl.id, rl.created_at, rl.request_id, rl.session_id, rl.user_id, rl.user_n
        (SELECT m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id
          WHERE m.request_id = rl.request_id AND m.role = 'assistant' AND c.user_id IS NOT DISTINCT FROM rl.user_id
          ORDER BY m.id DESC LIMIT 1) AS tra_loi,
+       CASE WHEN rl.answer_kind = 'gop_y' THEN (
+         SELECT p.content FROM messages q JOIN conversations c ON c.id = q.conversation_id
+         CROSS JOIN LATERAL (SELECT m2.content FROM messages m2
+                             WHERE m2.conversation_id = q.conversation_id AND m2.role = 'assistant' AND m2.id < q.id
+                             ORDER BY m2.id DESC LIMIT 1) p
+         WHERE q.request_id = rl.request_id AND c.user_id IS NOT DISTINCT FROM rl.user_id
+         ORDER BY q.id LIMIT 1) END AS tra_loi_truoc,
        {phieu}
 FROM (SELECT DISTINCT ON (request_id, user_id) * FROM request_log
       WHERE created_at >= %s AND created_at < %s
@@ -672,6 +690,10 @@ def _md(rep: dict) -> str:
         for c in cs[:20]:
             L.append("- %s · %s · %s · `%s`" % (c["luc"], c["phien"], c.get("answer_kind") or "—", c["request_id"]))
             L.append("  - Hỏi: %s" % _mot_dong(c["cau_hoi"]))
+            if g == "gop_y":
+                # Doc cap (cau tra loi cu -> gop y) moi biet sua gi; cat ngan cho file .md
+                L.append("  - Sun trả lời trước đó: %s" % (_cat(_mot_dong(c.get("tra_loi_truoc")), TRA_LOI_FILE_MAX)
+                                                          if c.get("tra_loi_truoc") else "(không tìm thấy)"))
         L.append("")
     return "\n".join(L) + "\n"
 

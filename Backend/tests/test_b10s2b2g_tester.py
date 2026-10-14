@@ -127,13 +127,26 @@ def analyze():
         sach(cau)
         code, body = ask(cau, flag=None, sel=CHAT)
         check("%s co tat: cau co dinh" % cau, nguon(body) == "chu_de_chi_kho")
-    # LO HONG DA BIET (cong tro chuyen _data_request_strength chan truoc bo chon): khong tinh vao ket qua.
-    # Cau co ngay so dd/mm/yyyy hoac tieng Anh co ngay so, khong tu khoa du lieu -> router chat (LLM), khong vao nhanh moi.
+    # Truoc B65-4 luot 2 day la LO HONG DA BIET (cong _data_request_strength chan truoc bo chon, cau khong tu khoa du
+    # lieu -> router chat). Nay bo chon chay truoc, E3 + ky ro rang -> khoi kho: TINH vao ket qua.
     for cau, loc in (("lượt quét ngày 31/12/2025", "vi"), ("lượt quét ngày 01/01/2026", "vi"),
                      ("scan count by shift 01/09/2026", "en"), ("Số lượt quét từ 31/12/2025 đến 01/01/2026", "vi"),
-                     ("lượt quét hôm nay", "vi"), ("Mỗi ca quét bao nhiêu lượt?", "vi")):
+                     ("lượt quét hôm nay", "vi"),
+                     ("Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét", "vi")):  # T15
         code, body = ask(cau, flag=None, sel=CHAT, locale=loc)
-        print("LO HONG DA BIET (khong tinh): %r co tat -> source=%s (mong chu_de_chi_kho)" % (cau, nguon(body)))
+        t = text(body)
+        check("B65-4 %r co tat: cau co dinh chu_de_chi_kho, khong chu so (%s)" % (cau, nguon(body)),
+              code == 200 and nguon(body) == "chu_de_chi_kho" and not any(ch.isdigit() for ch in t))
+        sach("B65-4 %r" % cau)
+    # T15 co bat: toi duoc tra kho (1 lan sinh SQL), ky dong 5/9-20/9/2026
+    code, body = ask("Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét", flag="1", sel=CHAT)
+    check("B65-4 T15 co bat -> tra kho 1 lan (%s %s)" % (code, G.Gia.sinh_calls),
+          code == 200 and len(G.Gia.sinh_calls) == 1)
+    sach("B65-4 T15 co bat")
+    # Khong ky: hoi ky (luat moi so lieu can ky), khong cau co dinh, khong chat xa giao
+    code, body = ask("Mỗi ca quét bao nhiêu lượt?", flag=None, sel=CHAT)
+    check("B65-4 'Mỗi ca quét bao nhiêu lượt?' khong ky -> hoi ky (%s)" % nguon(body),
+          code == 200 and body.get("needs_period") is True)
     # ngay khong ton tai / ky dao: khong 500
     for cau in ("lượt quét ngày 31/02/2026", "lượt quét từ 09/2026 đến 08/2026", "lượt quét tháng 13/2026"):
         for flag in (None, "1"):

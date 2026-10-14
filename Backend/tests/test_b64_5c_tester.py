@@ -273,8 +273,7 @@ def case_hop_dong():
     try:
         r = subprocess.run(["git", "-C", BACKEND, "diff", "--stat", "b3bcafb", "HEAD", "--", "app/columns.py"],
                            capture_output=True, text=True)
-        # B65-1 (luot 2) sua app.py hop le (_tom_tat_du_phong) -> so ca file bao do gia. Kiem dung y: app.py
-        # khong them dong regex nao (thoi gian chi doc o thoi_gian / hieu_thoi_gian).
+        # B65-1 (luot 2) sua app.py hop le (_tom_tat_du_phong) -> so ca file bao do gia. Kiem dung y bang diff app.py.
         r2 = subprocess.run(["git", "-C", BACKEND, "diff", "-U0", "b3bcafb", "HEAD", "--", "app/app.py"],
                             capture_output=True, text=True)
     except OSError:  # container khong co git
@@ -282,9 +281,14 @@ def case_hop_dong():
     if r.returncode == 0:
         check("columns.py khong doi so voi b3bcafb", r.stdout.strip() == "", r.stdout)
     if r2.returncode == 0:
-        them = [ln for ln in r2.stdout.splitlines() if ln.startswith("+") and not ln.startswith("+++")
-                and re.search(r"\bre\.(compile|search|match|fullmatch|findall|finditer|sub|split)\(", ln)]
-        check("app.py khong them regex so voi b3bcafb", them == [], them)
+        # B65-4: app.py duoc sua vi dinh tuyen (khong phai thoi gian) -> dong regex THEM vao app.py khong duoc
+        # chua tu chi thoi gian (thoi gian chi doc o thoi_gian / hieu_thoi_gian)
+        them = [ln[1:] for ln in r2.stdout.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+        rx = [ln for ln in them if re.search(r"""re\.(compile|search|match|fullmatch|findall|finditer|sub)\(|^\s*r["']""", ln)]
+        tg = re.compile(r"th\[?[aá]|n\[?[aă]m|tu\[?[aầ]n|ng\[?[aà]y|qu\[?[yý]|h\[?[oô]m|\\d\{4\}|month|year|week|"
+                        r"월|년|주")
+        check("app.py khong them regex thoi gian so voi b3bcafb", not [ln for ln in rx if tg.search(ln)],
+              [ln for ln in rx if tg.search(ln)])
 
 
 def case_vong2():

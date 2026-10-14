@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""B65-4 tester: ca co tinh lam hong (offline, Groq / MES / Redis / DB gia) + dot bien trong bo nho.
+
+Dung lai ham dung san (Groq/Ctx/Planner/ask...) cua test_dinh_tuyen_chung.py bang cach nap phan truoc dong
+chay chinh. Khong ghi / xoa file nao.
+Chay: python tests/test_b65_4_tester.py (tu Backend).
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = open(os.path.join(HERE, "test_dinh_tuyen_chung.py"), encoding="utf-8").read()
+CUT = SRC.index("logging.disable(logging.NOTSET)")
+NS = {"__name__": "dtc", "__file__": os.path.join(HERE, "test_dinh_tuyen_chung.py")}
+exec(compile(SRC[:CUT], "test_dinh_tuyen_chung(phan dau)", "exec"), NS)  # noqa: S102
+
+install = NS["install"]
+restore = NS["restore"]
+ask = NS["ask"]
+TestClient = NS["TestClient"]
+appmod = NS["appmod"]
+Planner = NS["Planner"]
+Dem = NS["Dem"]
+Groq = NS["Groq"]
+BatLog = NS["BatLog"]
+dt = NS["dt"]
+NC_SX = NS["NC_SX"]
+TIN_2 = NS["TIN_2"]
+API_KEY = NS["API_KEY"]
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def _intent(b):
+    return (b or {}).get("intent") or {}
+
+
+def ca():
+    c = TestClient(appmod.app, raise_server_exceptions=False)
+    bang = [{"lineCode": "L1", "qty": 100}]
+    # T1 khong khoa API -> 401, khong ton luot select / Groq
+    Groq.goi = 0
+    Groq.plan = {"kind": "chat"}
+    r = c.post("/analyze", json={"input": TIN_2, "context": {"session_id": "t1"}})
+    check("T1 khong khoa API -> 401/403, 0 luot select (%s, goi=%s)" % (r.status_code, Groq.goi),
+          r.status_code in (401, 403) and Groq.goi == 0)
+    # T2 token MES: tuyen data thieu token -> 502 nhu cu; chat / about_result khong can; khong lo MES
+    tok = {k: os.environ.pop(k, None) for k in ("EXTERNAL_API_TOKEN", "MES_API_TOKEN")}
+    try:
+        code, b = ask(c, "sản lượng hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "t2a")
+        check("T2a data thieu token -> 502 mes_missing_access_token (%s %s)" % (code, b.get("error")),
+              code == 502 and b.get("error") == "mes_missing_access_token" and Dem.mes == 0)
+        code, b = ask(c, "sản lượng hôm nay", None, "t2b")
+        check("T2b chon None, cau data thieu token -> 502 nhu cu (%s)" % code, code == 502)
+        code, b = ask(c, "cảm ơn nhé", {"kind": "chat"}, "t2c", saved=NC_SX)
+        check("T2c chat khong token -> 200, 0 MES, 0 planner (%s)" % code,
+              code == 200 and Dem.mes == 0 and not Planner.requests and _intent(b).get("tuyen") == "chat")
+        code, b = ask(c, TIN_2, {"kind": "about_result"}, "t2d", saved=NC_SX, bang=bang)
+        check("T2d about_result khong token -> 200 chi dung bang cu (%s)" % code,
+              code == 200 and Dem.mes == 0 and not Planner.requests)
+        txt = str(b)
+        check("T2e khong lo token / khoa trong phan hoi", "tokB65-4" not in txt and API_KEY not in txt)
+    finally:
+        for k, v in tok.items():
+            if v is not None:
+                os.environ[k] = v
+    # T3 gop y o phien moi, chua co bang
+    code, b = ask(c, TIN_2, {"kind": "about_result"}, "t3")
+    check("T3 gop y phien moi khong bang -> 200 chat, 0 planner, khong cho intent.gop_y (%s %s)" % (code, _intent(b)),
+          code == 200 and not Planner.requests and _intent(b).get("gop_y") is not True)
+    # T4 dau vao cuc doan khong 500
+    for cau in ("a" * 20000, "\ud800", "😀" * 500, "'; DROP TABLE x;--", "<script>alert(1)</script>", "31/12 sang 01/01 thi sao?"):
+        for plan in ({"kind": "chat"}, {"kind": "about_result"}, None, "{x", {"kind": "data"}, {"kind": "data", "tool": "khong_co"}):
+            try:
+                code, b = ask(c, cau, plan, "t4", saved=NC_SX, bang=bang)
+            except Exception as e:  # noqa: BLE001
+                code = type(e).__name__
+            check("T4 cau %r plan %r khong 5xx (%s)" % (cau[:10], plan, code), code in (200, 400, 413, 422, 502))
+    # T5 chon=chat voi cau co ma nha may lang: khong goi planner/MES (khung chinh: ma nha may khong ep data)
+    code, b = ask(c, "thế còn TMS?", {"kind": "chat"}, "t5", saved=NC_SX, bang=bang)
+    check("T5 diem KHONG CHAC 'the con TMS' chon chat -> chat 0 MES (%s)" % _intent(b),
+          code == 200 and Dem.mes == 0 and not Planner.requests)
+    # T6 chon data nhung nha may khac phien (DJVN) -> request toi planner mang dung factory chon, khong rong
+    code, b = ask(c, "sản lượng DJVN hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN"}}, "t6")
+    check("T6 data DJVN -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
+    # T7 gop_y chi khi mode chat: kind chat khong bao gio gop_y
+    code, b = ask(c, TIN_2, {"kind": "chat"}, "t7", saved=NC_SX, bang=bang)
+    check("T7 chat khong gop_y", _intent(b).get("gop_y") is not True)
+    # T8 E1 ep_doi_chieu: chat cung bi ep
+    nc_model = dict(NC_SX, last_group_by=["line"])
+    for k in ("about_result", "chat"):
+        code, b = ask(c, "theo model thì sao?", {"kind": k}, "t8" + k, saved=nc_model, bang=bang)
+        check("T8 E1 %s -> planner (%s)" % (k, code), code == 200 and len(Planner.requests) >= 1)
+    # T9 tin 13/10 theo 3 duong lien tiep cung phien khong ro ri sang MES
+    for p in ({"kind": "chat"}, {"kind": "about_result"}):
+        code, b = ask(c, TIN_2, p, "t9", saved=NC_SX, bang=bang)
+        check("T9 tin 13/10 %s: 0 MES 0 planner" % p["kind"], Dem.mes == 0 and not Planner.requests)
+    code, b = ask(c, TIN_2, None, "t9n", saved=NC_SX, bang=bang)
+    check("T9n tin 13/10 chon None = 12273de (planner)", code == 200 and len(Planner.requests) >= 1)
+
+
+def dot_bien():
+    """Doi hanh vi trong bo nho: bo test cua coder phai bat. Tra so dot bien bi bat."""
+    import copy
+    bat = 0
+    muts = {
+        "M1 _kind luon None (bo chon khong con quyet)": lambda: setattr(dt, "_kind", lambda chon: None),
+        "M2 hoi_so luon False (moi about_result la gop y)": lambda: setattr(dt, "hoi_so", lambda cau: False),
+        "M3 hoi_so luon True": lambda: setattr(dt, "hoi_so", lambda cau: True),
+    }
+    saved = {"_kind": dt._kind, "hoi_so": dt.hoi_so}
+    out = {}
+    for ten, f in muts.items():
+        f()
+        try:
+            # chay phan A + D cua coder trong ns rieng, dem so SAI
+            import io
+            import contextlib
+            buf = io.StringIO()
+            ns = dict(NS)
+            ns["fails"] = 0
+            ns["total"] = 0
+            with contextlib.redirect_stdout(buf):
+                for ph in ("phan_a", "phan_d"):
+                    try:
+                        ns[ph]()
+                    except Exception:  # noqa: BLE001
+                        ns["fails"] += 1
+            sai = buf.getvalue().count("SAI ") + ns["fails"]
+        finally:
+            for k, v in saved.items():
+                setattr(dt, k, v)
+        out[ten] = sai
+        bat += 1 if sai else 0
+    return bat, out
+
+
+import io as _io
+sys.stdout = _io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8") if not isinstance(sys.stdout, _io.TextIOWrapper) else sys.stdout
+install()
+try:
+    ca()
+    bat, out = dot_bien()
+finally:
+    restore()
+for k, v in out.items():
+    print("  dot bien %s -> %d SAI" % (k, v))
+check("DB moi dot bien phai bi bo test cua coder bat (%d/%d)" % (bat, len(out)), bat == len(out))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+sys.exit(1 if fails else 0)
