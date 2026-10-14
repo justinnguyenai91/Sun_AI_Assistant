@@ -489,8 +489,15 @@ _HOI_SAU_MODEL_RE = re.compile(
     r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![\w\-.])",
     re.IGNORECASE)
 # Chu the san xuat: "vi sao" + "loi" chua du ("tai sao bao loi vay?" la hoi ve loi cua chinh Sun -> duong cu)
+# B11b2v2(2) (B65-4 luot 2): "máy chủ" / "máy tính" khong phai may san xuat -> lookahead am.
 _HOI_SAU_CHU_THE_RE = re.compile(
-    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y|machine|equipment)(?!\w)",
+    r"(?<!\w)(?:line|chuy[eề]n|model|m[aá]y(?!\s+(?:ch[uủ]|t[ií]nh)(?!\w))|machine|equipment)(?!\w)",
+    re.IGNORECASE)
+# "tại sao Sun lỗi hôm qua?", "vì sao máy chủ bị lỗi" = hoi ve loi cua chinh Sun / he thong, khong phai loi san
+# xuat. Can rieng vi moc thoi gian ("hôm qua") du de qua cua chu the. Chu the phai dung NGAY truoc tu loi / dung.
+_HOI_SAU_HE_THONG_RE = re.compile(
+    r"(?<!\w)(?:sun|m[aá]y\s+ch[uủ]|m[aá]y\s+t[ií]nh|server|computer)\s+"
+    r"(?:(?:b[iị]|b[aá]o|[dđ]ang|l[aạ]i|hay|c[uứ])\s+){0,2}(?:l[oỗ]i|d[uừ]ng|h[oỏ]ng|treo|s[aậ]p|error|down)(?!\w)",
     re.IGNORECASE)
 HOI_SAU_CHI_SO = ("loi", "dung")
 HOI_SAU_CAU_TOI_DA = 2000
@@ -583,6 +590,10 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
 
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
     if not _HOI_SAU_RE.search(t):
+        return None
+    if _HOI_SAU_HE_THONG_RE.search(t) and not _ma_line_trong_cau(t):
+        # loi cua Sun / may chu -> duong cu (bo chon LLM / chat). Co ma line ("Sun bao loi line FC01") = khong
+        # chac la hoi ve he thong -> giu hoi sau nhu 12273de
         return None
     chi_so = "dung" if _HOI_SAU_DUNG_RE.search(t) else ("loi" if _HOI_SAU_LOI_RE.search(t) else None)
     if not chi_so:

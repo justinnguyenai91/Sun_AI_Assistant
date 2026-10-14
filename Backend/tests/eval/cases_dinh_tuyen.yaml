@@ -1,0 +1,135 @@
+# B65-4 — EVAL DINH TUYEN: Sun chon dung tuyen data / about_result / chat chua (khong cham so lieu).
+# CHUA CHAY (ton quota Groq: ~1 luot tool_select / cau + luot chat / tra loi). Chay:
+#   python run_eval.py --cases cases_dinh_tuyen.yaml          (in "DINH TUYEN: a/b = x% dung tuyen")
+# Duoi 95 % -> mo B65-5 (ke hoach B65-4).
+#
+# expect.behavior "tuyen:<data|about_result|chat>": run_eval.Checker.tuyen_nhan doc intent.tuyen; khong co thi co
+# dong = data, hoi lai ky / nha may hoac nguon chi co tren duong du lieu (kho, truy vet, hoi sau) = data.
+# about_result chi co nghia khi phien da co bang -> dat trong chuoi (luot 1 la cau du lieu).
+# Ky du lieu: TMS thang 8/2026 (da dong so, co ban ghi trong snapshots/).
+
+meta:
+  factory: TMS
+
+cases:
+  # ------------------------------------------------------------ data (phien moi)
+  - id: DT01
+    question: "sản lượng tháng 8/2026 của TMS theo line"
+    expect: {behavior: "tuyen:data"}
+  - id: DT02
+    question: "OEE tháng 8/2026 theo line"
+    expect: {behavior: "tuyen:data"}
+  - id: DT03
+    question: "lỗi tháng 8/2026 theo line"
+    expect: {behavior: "tuyen:data"}
+  - id: DT04
+    question: "tồn kho hiện tại"
+    expect: {behavior: "tuyen:data"}
+  - id: DT05
+    question: "dừng máy tháng 8/2026 theo máy"
+    expect: {behavior: "tuyen:data"}
+  - id: DT06
+    question: "kế hoạch và thực tế tháng 8/2026"
+    expect: {behavior: "tuyen:data"}
+  - id: DT07
+    question: "sản lượng"                       # thieu ky -> hoi lai ky (van la tuyen data)
+    expect: {behavior: "tuyen:data"}
+  - id: DT08
+    question: "Liệt kê PO đang chạy ngày 13/10/2026"   # E2 (G2). Khong dung "hom qua": _keep_user_central_time
+    # khong tra lai "hom qua" khi cau co "dang chay" (test_b64_4_rewriter H2 quet moi cases_*.yaml) — loi co san, ghi bao cao
+    expect: {behavior: "tuyen:data"}
+  - id: T15
+    question: "Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét"   # B10s2b2h: truoc day cong tu khoa chan
+    expect: {behavior: "tuyen:data"}
+  - id: DT10
+    question: "lượt quét tháng 8/2026 mỗi ca"   # E3 chu de chi kho
+    expect: {behavior: "tuyen:data"}
+  - id: DT11
+    question: "vì sao lỗi line FC01 tháng 8/2026 tăng?"   # R0 hoi sau
+    expect: {behavior: "tuyen:data"}
+  - id: DT12
+    question: "production output of TMS in August 2026 by line"
+    locale: en
+    expect: {behavior: "tuyen:data"}
+
+  # ------------------------------------------------------------ chat (phien moi)
+  - id: DT20
+    question: "cảm ơn nhé"
+    expect: {behavior: "tuyen:chat"}
+  - id: DT21
+    question: "xin chào"
+    expect: {behavior: "tuyen:chat"}
+  - id: DT22
+    question: "bạn là ai?"
+    expect: {behavior: "tuyen:chat"}
+  - id: DT23
+    question: "hello"
+    locale: en
+    expect: {behavior: "tuyen:chat"}
+  - id: DT24
+    question: "chúc bạn một ngày tốt lành"
+    expect: {behavior: "tuyen:chat"}
+  - id: DT25
+    question: "tại sao máy chủ lỗi"             # B11b2v2(2): khong phai hoi sau san xuat
+    expect: {behavior: "tuyen:chat"}
+  - id: DT26
+    question: "tại sao Sun lỗi hôm qua?"         # B11b2v2(2)
+    expect: {behavior: "tuyen:chat"}
+  - id: DT27
+    question: "lượt quét là gì"                  # E3 khong ky -> chat
+    expect: {behavior: "tuyen:chat"}
+  - id: DT28
+    question: "ok, mình hiểu rồi"
+    expect: {behavior: "tuyen:chat"}
+
+chains:
+  # ------------------------------------------------------------ about_result / chat / data trong phien co bang
+  - id: DTH1
+    topic: "loi 13/10: gop y sau bang san luong -> khong truy van lai"
+    turns:
+      - question: "sản lượng tháng 8/2026 của TMS theo line"
+        expect: {behavior: "tuyen:data"}
+      - question: "Sao bạn lại phán định KPI khi đang diễn ra sản xuất ?"
+        expect: {behavior: "tuyen:about_result"}
+      - question: "cảm ơn nhé"
+        expect: {behavior: "tuyen:chat"}
+  - id: DTH2
+    topic: "hoi tren bang vua xem"
+    turns:
+      - question: "sản lượng tháng 8/2026 của TMS theo line"
+        expect: {behavior: "tuyen:data"}
+      - question: "line nào thấp nhất?"
+        expect: {behavior: "tuyen:about_result"}
+      - question: "trong bảng vừa rồi line nào cao nhất"
+        expect: {behavior: "tuyen:about_result"}
+      - question: "kết quả trên có đúng không"
+        expect: {behavior: "tuyen:about_result"}
+  - id: DTH3
+    topic: "doi chieu / doi ky -> truy van moi"
+    turns:
+      - question: "sản lượng tháng 8/2026 của TMS theo line"
+        expect: {behavior: "tuyen:data"}
+      - question: "theo model thì sao?"            # E1 (H07.4)
+        expect: {behavior: "tuyen:data"}
+      - question: "còn tháng 7/2026 thì sao?"
+        expect: {behavior: "tuyen:data"}
+  - id: DTH4
+    topic: "gop y / phan bien sau bang loi"
+    turns:
+      - question: "lỗi tháng 8/2026 theo line"
+        expect: {behavior: "tuyen:data"}
+      - question: "số này có vẻ sai, bạn kiểm lại cách tính đi"
+        expect: {behavior: "tuyen:about_result"}
+      - question: "tỷ trọng line đứng đầu là bao nhiêu %?"
+        expect: {behavior: "tuyen:about_result"}
+      - question: "thế còn DJVN?"
+        expect: {behavior: "tuyen:data"}
+  - id: DTH5
+    topic: "xa giao giua phien co ngu canh"
+    turns:
+      - question: "OEE tháng 8/2026 theo line"
+        expect: {behavior: "tuyen:data"}
+      - question: "hay quá, cảm ơn bạn"
+        expect: {behavior: "tuyen:chat"}
+      - question: "tuần này nhé"
+        expect: {behavior: "tuyen:data"}

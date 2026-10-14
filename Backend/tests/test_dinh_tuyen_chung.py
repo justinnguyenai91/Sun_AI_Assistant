@@ -11,6 +11,11 @@ C. E2 thu hep (tool_selector.select, Groq gia): about_result chi bi ha khi cau n
 D. Qua /analyze (Groq / planner / Redis gia): 3 tin 13/10 + "theo model thi sao?" (E1) + "cam on nhe" + chon None;
    chat -> 0 luot planner; about_result -> bang cu (khong bang -> chat); log [GopY]; intent.tuyen.
 E. Grep gac: regex cu chi trong ham du phong; _names_data( chi o E2; ep_doi_chieu( mot cho.
+F. Luot 2: bo chon chay TRUOC cong tu khoa (T15 toi duoc bo chon; xa giao phien moi +1 luot select — dem in
+   ra); select None / loi / timeout / khong khoa Groq -> cong tu khoa nhu 12273de; R0 (do moi B58v, hoi sau)
+   truoc bo chon; B11b2v2(2) may chu / Sun loi; token MES chi cho tuyen data; H44=b answer_kind gop_y.
+G. Eval dinh tuyen offline: cases_dinh_tuyen.yaml nap duoc, run_eval tuyen_nhan / behavior tuyen / score_tuyen.
+H. ra_soat nhom gop_y (che du lieu, md, payload LLM, uu tien sau nhom cu) + admin hien thi / bao cao cu.
 
 Chay:  python tests/test_dinh_tuyen_chung.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -499,6 +504,312 @@ def phan_e():
           _i > 0 and not re.search(r"message_feedback|INSERT|execute\(|record_feedback", _quanh))
 
 
+# ============================================================================ F. luot 2: bo chon truoc cong tu khoa
+T15 = "Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét"
+XA_GIAO = ("cảm ơn nhé", "xin chào", "bạn là ai", "ok", "hello")
+
+
+class HangDoi:
+    """Thay meter._QUEUE: bat dong request_log (answer_kind) ma khong can DB."""
+    dong = []
+    hong = False
+
+    def put(self, item):
+        if HangDoi.hong:
+            raise RuntimeError("request_log ghi loi gia")
+        HangDoi.dong.append(item)
+
+
+def _kind_log():
+    ks = [r.get("answer_kind") for loai, r in HangDoi.dong if loai == "request"]
+    return ks[-1] if ks else None
+
+
+def phan_f():
+    from app.response_blocks import answer_kind
+    from app.services import data_freshness
+    from app.usage import meter
+
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    bang = [{"lineCode": "L1", "qty": 100}, {"lineCode": "L2", "qty": 80}]
+
+    # F1 xa giao phien moi: +1 luot tool_select so voi 12273de (0 select + 1 chat), 0 planner / MES
+    them = 0
+    for cau in XA_GIAO:
+        Groq.goi = 0
+        code, b = ask(client, cau, {"kind": "chat"}, "f1")
+        them += Groq.goi
+        check("F1 %r phien moi chon chat -> chat, 1 select + 1 chat LLM, 0 planner (%s goi=%d route=%d)"
+              % (cau, _intent(b), Groq.goi, Dem.route),
+              code == 200 and Groq.goi == 1 and Dem.route == 1 and not Planner.requests and Dem.mes == 0
+              and _intent(b).get("tuyen") == "chat")
+    print("F1 DEM: %d cau xa giao phien moi -> them %d luot tool_select (12273de: 0)" % (len(XA_GIAO), them))
+    # cung cau, cung ngay, cung ngu canh -> cache cua bo chon: lan 2 khong goi LLM chon
+    Groq.goi = 0
+    Groq.plan = {"kind": "chat"}
+    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"locale": "vi", "session_id": "f1b",
+                                                                    "factoryCode": "TMS"}},
+                headers={"Authorization": "Bearer " + API_KEY})
+    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"locale": "vi", "session_id": "f1b",
+                                                                    "factoryCode": "TMS"}},
+                headers={"Authorization": "Bearer " + API_KEY})
+    check("F1b cau xa giao lap lai -> cache, chi 1 luot select (%d)" % Groq.goi, Groq.goi == 1)
+
+    # F2 chon None (Groq 429): cong tu khoa du phong y nhu 12273de -> router, 1 lan thu select, 1 chat
+    Groq.goi = 0
+    code, b = ask(client, "cảm ơn nhé", None, "f2")
+    check("F2 chon None phien moi -> router nhu cu (%s)" % _intent(b),
+          code == 200 and _intent(b).get("source") == "router" and _intent(b).get("tuyen") == "chat"
+          and not Planner.requests and Dem.route == 1)
+    # khong co khoa Groq: select tra None khong goi LLM -> router
+    groq_keys.has_keys = lambda: False
+    try:
+        Groq.goi = 0
+        code, b = ask(client, "xin chào", {"kind": "data", "tool": "san_luong"}, "f2b")
+        check("F2b khong khoa Groq -> router, 0 select (%s goi=%d)" % (_intent(b), Groq.goi),
+              code == 200 and _intent(b).get("source") == "router" and Groq.goi == 0 and not Planner.requests)
+        code, b = ask(client, "sản lượng hôm nay theo line", None, "f2c")
+        check("F2c khong khoa Groq + cau du lieu -> planner nhu cu (%s)" % code,
+              code == 200 and len(Planner.requests) >= 1)
+    finally:
+        groq_keys.has_keys = lambda: True
+
+    # F3 select nem loi / timeout -> du phong, khong 500
+    real_select = ts.select
+
+    async def sel_loi(*a, **kw):
+        raise RuntimeError("bo chon hong")
+
+    async def sel_timeout(*a, **kw):
+        raise asyncio.TimeoutError()
+
+    try:
+        for f, ten in ((sel_loi, "loi"), (sel_timeout, "timeout")):
+            ts.select = f
+            code, b = ask(client, "cảm ơn nhé", None, "f3")
+            check("F3 select %s -> router, khong 500 (%s %s)" % (ten, code, _intent(b)),
+                  code == 200 and _intent(b).get("source") == "router")
+            code, b = ask(client, TIN_1, None, "f3b")
+            check("F3b select %s + cau du lieu -> planner (%s)" % (ten, code), code == 200 and len(Planner.requests) >= 1)
+    finally:
+        ts.select = real_select
+
+    # F4 T15 toi duoc bo chon (truoc day cong tu khoa chan: _data_request_strength = "")
+    Groq.goi = 0
+    code, b = ask(client, T15, {"kind": "chat"}, "f4")
+    check("F4 T15 phien moi -> qua bo chon (goi=%d), khong router (%s)" % (Groq.goi, _intent(b)),
+          code == 200 and Groq.goi == 1 and _intent(b).get("source") != "router")
+    nc_e3 = {"rewrite_meta": {"kind": "other"}, "needs_rewriter_ok": True, "strength": "", "chu_de_chi_kho": True}
+    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
+    check("F4b T15 E3 + co ky -> data (%s)" % r, r["tuyen"] == "data" and "e3_chi_kho_co_ky" in r["ly_do"])
+    for cau in ("lượt quét là gì", "hướng dẫn quét tem", "đang quét tem"):
+        r = dt.dinh_tuyen(cau, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
+        check("F4c E3 khong ky %r -> chat nhu cu (%s)" % (cau, r), r["tuyen"] == "chat")
+    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3, chu_de_chi_kho=False), appmod._dinh_tuyen_du_phong)
+    check("F4d T15 nhung khong phai E3 -> bo chon chat thang", r["tuyen"] == "chat")
+    # X01 / cau du lieu thuong: bo chon data -> planner, cong tu khoa khong chay
+    code, b = ask(client, "sản lượng hôm qua theo line", {"kind": "data", "tool": "san_luong",
+                                                          "args": {"factory": "TMS"}}, "f4e")
+    check("F4e chon data -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
+
+    # F5 R0 chay truoc bo chon: do moi (B58v, is_freshness_question) va hoi sau (B11b2) -> 0 luot select
+    real_ans = data_freshness.answer
+
+    async def fake_fresh(*a, **kw):
+        return "do moi gia"
+
+    data_freshness.answer = fake_fresh
+    try:
+        for cau in ("dữ liệu mới nhất là ngày nào?", "số liệu cập nhật đến ngày nào"):
+            Groq.goi = 0
+            code, b = ask(client, cau, {"kind": "chat"}, "f5")
+            check("F5 R0 do moi %r -> tra loi do moi, 0 select (%s goi=%d)" % (cau, _intent(b), Groq.goi),
+                  code == 200 and Groq.goi == 0 and b.get("chat_text") == "do moi gia")
+    finally:
+        data_freshness.answer = real_ans
+    check("F5b R0 hoi sau: 'vì sao lỗi line FC01 tháng 9 tăng?' -> luat, khong LLM",
+          (ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9 tăng?", {}) or {}).get("tool") is not None)
+    # B11b2v2(2): may chu / may tinh / Sun loi khong phai hoi sau
+    for cau in ("tại sao máy chủ lỗi", "tại sao máy chủ lỗi hôm qua", "vì sao máy tính bị lỗi tháng 9",
+                "tại sao Sun lỗi hôm qua?", "tai sao sun bi loi", "Vì sao SUN báo lỗi hôm nay", "vì sao server down hôm qua"):
+        check("F6 %r -> khong phai hoi sau" % cau, ts.hoi_sau_plan(cau, {}) is None)
+    for cau in ("tại sao máy CA01 dừng nhiều tháng 9", "tai sao dung may chuyen CA01 thang 9",
+                "vì sao Sun báo lỗi line FC01 tháng 9", "vì sao máy chủ lực line FC01 lỗi tháng 9",
+                "tại sao máy lỗi nhiều hôm qua"):
+        check("F6b %r -> van la hoi sau" % cau, ts.hoi_sau_plan(cau, {}) is not None)
+    import time as _time
+    for xau in ("vì sao lỗi " + "sun bị " * 600 + "x", "tại sao lỗi " + "máy " * 1500 + "chủ",
+                "vì sao dừng " + "máy chủ " * 800, "tại sao lỗi " + "sun " * 1500 + "lỗi" + "​" * 300):
+        t0 = _time.perf_counter()
+        ts.hoi_sau_plan(xau, {})
+        check("F6c ReDoS hoi sau %r... < 1s" % xau[:20], _time.perf_counter() - t0 < 1.0)
+
+    # F7 thieu token MES: chat / about_result khong can MES -> 200; data -> 502 nhu cu
+    luu = {k: os.environ.get(k) for k in ("EXTERNAL_API_TOKEN", "MES_API_TOKEN")}
+    for k in luu:
+        os.environ.pop(k, None)
+    try:
+        code, b = ask(client, "cảm ơn nhé", {"kind": "chat"}, "f7")
+        check("F7 thieu token + chat -> 200 (%s)" % code, code == 200 and _intent(b).get("tuyen") == "chat")
+        code, b = ask(client, TIN_2, {"kind": "about_result"}, "f7b", saved=NC_SX, bang=bang)
+        check("F7b thieu token + about_result -> 200 bang cu (%s)" % code, code == 200 and Dem.about == 1)
+        code, b = ask(client, TIN_1, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "f7c")
+        check("F7c thieu token + data -> 502 mes_missing_access_token (%s %s)" % (code, b.get("error")),
+              code == 502 and b.get("error") == "mes_missing_access_token" and not Planner.requests)
+        code, b = ask(client, "sản lượng hôm nay theo line", None, "f7d")
+        check("F7d thieu token + chon None + cau du lieu -> 502 nhu 12273de (%s)" % code, code == 502)
+    finally:
+        for k, v in luu.items():
+            if v is not None:
+                os.environ[k] = v
+
+    # F8 cau rong / qua dai / ky tu an / phien moi khong ngu canh -> khong 500
+    for cau in ("", "   ", "a" * 5000, "​​", "cảm ơn‮", "\x00\x07", "lượt quét " + "x" * 3000):
+        for plan in ({"kind": "chat"}, None, {"kind": "about_result"}):
+            code, b = ask(client, cau, plan, "f8")
+            check("F8 cau %r plan %s -> khong 500 (%s)" % (cau[:10], plan, code), code in (200, 400, 422))
+
+    # F9 H44=b: gop y -> intent.gop_y + request_log.answer_kind "gop_y"; hoi so tren bang -> khong
+    real_q = meter._QUEUE
+    meter._QUEUE = HangDoi()
+    try:
+        HangDoi.dong = []
+        code, b = ask(client, TIN_2, {"kind": "about_result"}, "f9", saved=NC_SX, bang=bang)
+        check("F9 tin 13/10 about_result -> intent.gop_y, answer_kind gop_y (%s %s)" % (_intent(b), _kind_log()),
+              code == 200 and _intent(b).get("gop_y") is True and _kind_log() == "gop_y")
+        HangDoi.dong = []
+        code, b = ask(client, "line nào thấp nhất?", {"kind": "about_result"}, "f9b", saved=NC_SX, bang=bang)
+        check("F9b hoi so tren bang -> khong gop_y (%s)" % _kind_log(),
+              code == 200 and "gop_y" not in _intent(b) and _kind_log() == "chat")
+        HangDoi.dong = []
+        code, b = ask(client, TIN_2, {"kind": "chat"}, "f9c", saved=NC_SX, bang=bang)
+        check("F9c chon chat -> khong gop_y (%s)" % _kind_log(), code == 200 and _kind_log() == "chat")
+        # request_log ghi loi -> van tra loi
+        HangDoi.hong = True
+        code, b = ask(client, TIN_2, {"kind": "about_result"}, "f9d", saved=NC_SX, bang=bang)
+        check("F9d request_log ghi loi -> van 200 (%s)" % code, code == 200 and b.get("chat_text"))
+    finally:
+        HangDoi.hong = False
+        meter._QUEUE = real_q
+    check("F10 answer_kind: gop_y chi khi True dung kieu + mode chat",
+          answer_kind({"intent": {"gop_y": True}, "decision": {"mode": "chat"}}) == "gop_y"
+          and answer_kind({"intent": {"gop_y": "true"}, "decision": {"mode": "chat"}}) == "chat"
+          and answer_kind({"intent": {"gop_y": True}, "decision": {"mode": "data"},
+                           "planner_result": {"data": [1]}}) == "data"
+          and answer_kind({"intent": {"gop_y": True}, "needs_period": True}) == "clarify"
+          and answer_kind({"intent": {"gop_y": True}, "error": "x"}) == "error")
+
+    # F11 grep gac luot 2
+    app_src = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
+    goi_st = [i for i in (m.start() for m in re.finditer(r"_data_request_strength\(", app_src))
+              if not app_src[max(0, i - 4):i].endswith("def ")]
+    i_sel = app_src.find("tool_selector.select(")
+    i_nhanh = app_src.find("if not _bo_chon_quyet or _chi_kho:")
+    check("F11 _data_request_strength( goi 1 lan, trong nhanh du phong, sau select (%d)" % len(goi_st),
+          len(goi_st) == 1 and 0 < i_sel < i_nhanh < goi_st[0] < i_nhanh + 1500)
+    check("F11b tool_selector.select( goi dung 1 lan trong app.py",
+          len(re.findall(r"tool_selector\.select\(", app_src)) == 1)
+    i_dt = app_src.find("_dinh_tuyen(user_input, tool_plan")
+    i_tok = [m.start() for m in re.finditer(r'"error": "mes_missing_access_token"', app_src)]
+    check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) == 1 and i_tok[0] > i_dt > i_sel)
+
+
+# ============================================================================ G. eval dinh tuyen (offline, 0 Groq)
+def phan_g():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval"))
+    import run_eval as ev
+
+    cases, chains = ev.load_suite("cases_dinh_tuyen.yaml")
+    luot = cases + [t for c in chains for t in c["turns"]]
+    check("G1 cases_dinh_tuyen nap duoc: %d cau + %d chuoi = %d luot (~40)" % (len(cases), len(chains), len(luot)),
+          35 <= len(luot) <= 50 and len(chains) >= 3)
+    check("G2 moi luot co expect.behavior tuyen hop le",
+          all(ev._tuyen_muon(t) in ev.TUYEN for t in luot))
+    check("G3 du ca ba tuyen + T15", {ev._tuyen_muon(t) for t in luot} == set(ev.TUYEN)
+          and any(T15 == t["question"] for t in luot))
+    check("G4 id khong trung", len({t["id"] for t in luot}) == len(luot))
+    # tuyen_nhan: intent.tuyen > co dong > hoi lai / nguon du lieu > None
+    C = lambda resp: ev.Checker({"id": "x", "question": "q"}, resp)  # noqa: E731
+    check("G5 intent.tuyen", C({"intent": {"tuyen": "about_result"}, "planner_result": {"data": [1]}}).tuyen_nhan()
+          == "about_result")
+    check("G6 khong tuyen + co dong = data", C({"planner_result": {"data": [{"a": 1}]}}).tuyen_nhan() == "data")
+    check("G7 hoi ky = data", C({"needs_period": True}).tuyen_nhan() == "data"
+          and C({"blocks": [{"type": "clarify"}]}).tuyen_nhan() == "data")
+    check("G8 nguon kho = data", C({"intent": {"source": "chu_de_chi_kho"}}).tuyen_nhan() == "data")
+    check("G9 khong doc duoc -> None (khong doan)", C({}).tuyen_nhan() is None
+          and C({"intent": {"tuyen": "planner", "source": "data"}}).tuyen_nhan() is None
+          and C({"intent": "x", "blocks": ["x"]}).tuyen_nhan() is None)
+    check("G10 behavior tuyen dung / sai / la",
+          C({"intent": {"tuyen": "chat"}}).behavior("tuyen:chat") == []
+          and len(C({"intent": {"tuyen": "chat"}}).behavior("tuyen:data")) == 1
+          and "khong hieu" in C({}).behavior("tuyen:abc")[0])
+    # score_resp + score_tuyen: luot cua chuoi da gop vao results khong bi dem hai lan
+    case = {"id": "a", "question": "q", "expect": {"behavior": "tuyen:chat"}}
+    check("G11 score_resp cham tuyen", ev.score_resp(case, {"intent": {"tuyen": "chat"}}) == []
+          and ev.score_resp(case, {"intent": {"tuyen": "data"}}) != [])
+    r1 = {"id": "a", "tuyen_muon": "chat", "tuyen_nhan": "chat"}
+    r2 = {"id": "b.1", "tuyen_muon": "data", "tuyen_nhan": None}
+    r3 = {"id": "c", "tuyen_muon": None}
+    check("G12 score_tuyen bo trung + luot loi tinh sai",
+          ev.score_tuyen([r1, r2, r3], [{"turns": [r2]}]) == (2, 1) and ev.score_tuyen([], []) == (0, 0))
+    # run_all: tran rieng test_b64_5c_tester 600 s (chi nang tran, --timeout van ghi de)
+    import run_all as ra
+
+    u = [x for x in ra.UNIT if x[1] == ["tests/test_b64_5c_tester.py"]]
+    check("G13 b64_5c_tester tran 600 s, nhom khac giu 300 s, --timeout ghi de",
+          len(u) == 1 and ra._tran(ra.TIMEOUTS, u[0][1], u[0][2]) == 600
+          and ra._tran(ra.TIMEOUTS, ["tests/test_dinh_tuyen_chung.py"], "") == 300
+          and ra._tran({"": 60}, u[0][1], u[0][2]) == 60 and ra._tran(ra.TIMEOUTS, [], "") == 300)
+
+
+# ============================================================================ H. ra_soat nhom gop_y (H44=b)
+def phan_h():
+    import datetime as _d
+
+    from app import admin_api
+    from app import ra_soat as rs
+
+    cu = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi")
+    check("H1 NHOM giu thu tu cu, gop_y cuoi", rs.NHOM[:7] == cu and rs.NHOM[7:] == ("gop_y",) and "gop_y" in rs.NHAN)
+    check("H2 luat_don gop_y", rs.luat_don({"answer_kind": "gop_y"}) == {"gop_y"})
+    for k in ("chat", "data", "empty", "abstain", "clarify", None, "", "GOP_Y"):
+        check("H3 answer_kind %r khong vao gop_y" % (k,), "gop_y" not in rs.luat_don({"answer_kind": k}))
+    t0 = _d.datetime(2026, 10, 14, 1, 0)
+    rows = [
+        {"id": 1, "created_at": t0, "request_id": "g1", "session_id": "s", "user_id": "u@x.vn", "answer_kind": "gop_y",
+         "question": "Sao bạn lại phán định KPI?", "tra_loi": "Bạn nói đúng", "status_code": 200, "latency_ms": 100,
+         "tra_loi_truoc": "KPI không đạt — gọi 0912345678 hoặc u@x.vn"},
+        {"id": 2, "created_at": t0 + _d.timedelta(hours=1), "request_id": "g2", "session_id": "s2", "user_id": "v",
+         "answer_kind": "empty", "question": "lịch bảo trì", "status_code": 200, "latency_ms": 100},
+    ]
+    flagged, dem, tong = rs.phan_loai(rows, t0, t0 + _d.timedelta(hours=5), t0 + _d.timedelta(hours=6))
+    check("H4 dem: gop_y 1, rong 1, nhom cu khong doi (%s)" % dem,
+          dem["gop_y"] == 1 and dem["rong"] == 1 and sum(dem.values()) == 2 and tong == 2)
+    recs = rs.an_danh(rs.xep_uu_tien(flagged), rows)
+    check("H5 xep uu tien: rong (nhom cu) truoc gop_y", [r["nhom"][0] for r in recs] == ["rong", "gop_y"])
+    g = [r for r in recs if r["nhom"] == ["gop_y"]][0]
+    check("H6 tra_loi_truoc da che sdt / email", g["tra_loi_truoc"] and "0912345678" not in g["tra_loi_truoc"]
+          and "u@x.vn" not in g["tra_loi_truoc"])
+    check("H7 payload LLM co cau tra loi truoc", "tra_loi_truoc_bi_gop_y" in rs._tin_nhan(g)
+          and "tra_loi_truoc_bi_gop_y" not in rs._tin_nhan([r for r in recs if r["nhom"] == ["rong"]][0]))
+    rep = {"ket_qua": "DAT", "ngay": "2026-10-14", "tu": "a", "den": "b", "tong_cau": 2, "che_do": "khong_llm",
+           "llm": {"so_luot": 0, "toi_da": 0}, "loai_eval": 0, "phieu": None, "canh_bao": [], "dem": dem,
+           "so_cau_dinh": 2, "cau": recs}
+    md = rs._md(rep)
+    check("H8 md: bang dem co gop_y + muc gop_y kem cau tra loi truoc",
+          "| Góp ý / phản biện (`gop_y`) | 1 |" in md and "Sun trả lời trước đó: KPI không đạt" in md)
+    g2 = dict(g, tra_loi_truoc=None)
+    md2 = rs._md(dict(rep, cau=[g2]))
+    check("H9 md: khong tim thay cau truoc -> ghi ro, khong loi", "Sun trả lời trước đó: (không tìm thấy)" in md2)
+    # admin: hien thi loai moi; bao cao CU (khong co khoa gop_y) khong hong
+    tt = admin_api._rs_tom_tat(rep, "2026-10-14", rs)
+    check("H10 admin dem co gop_y", {"nhom": "gop_y", "nhan": rs.NHAN["gop_y"], "so_cau": 1} in tt["dem"])
+    cu_rep = dict(rep, dem={k: 0 for k in cu})
+    tt2 = admin_api._rs_tom_tat(cu_rep, "2026-10-14", rs)
+    check("H11 admin bao cao cu (khong khoa gop_y) -> so_cau None, nhom cu giu",
+          [x["so_cau"] for x in tt2["dem"]] == [0] * 7 + [None])
+
+
 logging.disable(logging.NOTSET)
 _h = BatLog()
 logging.getLogger().addHandler(_h)
@@ -510,6 +821,9 @@ try:
     phan_c()
     phan_d()
     phan_e()
+    phan_f()
+    phan_g()
+    phan_h()
 finally:
     restore()
     logging.getLogger().removeHandler(_h)

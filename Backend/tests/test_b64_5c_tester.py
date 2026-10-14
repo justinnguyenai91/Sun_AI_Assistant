@@ -276,7 +276,19 @@ def case_hop_dong():
     except OSError:  # container khong co git
         return
     if r.returncode == 0:
-        check("columns.py + app.py khong doi so voi b3bcafb", r.stdout.strip() == "", r.stdout)
+        # B65-4: app.py duoc sua vi dinh tuyen (khong phai thoi gian) -> "khong doi ca file" thanh "khong them regex
+        # thoi gian": columns.py van phai nguyen; dong regex THEM vao app.py khong duoc chua tu chi thoi gian
+        cot = subprocess.run(["git", "-C", BACKEND, "diff", "--stat", "b3bcafb", "HEAD", "--", "app/columns.py"],
+                             capture_output=True, text=True)
+        check("columns.py khong doi so voi b3bcafb", cot.stdout.strip() == "", cot.stdout)
+        d = subprocess.run(["git", "-C", BACKEND, "diff", "-U0", "b3bcafb", "HEAD", "--", "app/app.py"],
+                           capture_output=True, text=True).stdout
+        them = [ln[1:] for ln in d.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+        rx = [ln for ln in them if re.search(r"""re\.(compile|search|match|fullmatch|findall|finditer|sub)\(|^\s*r["']""", ln)]
+        tg = re.compile(r"th\[?[aá]|n\[?[aă]m|tu\[?[aầ]n|ng\[?[aà]y|qu\[?[yý]|h\[?[oô]m|\\d\{4\}|month|year|week|"
+                        r"월|년|주")
+        check("app.py khong them regex thoi gian so voi b3bcafb", not [ln for ln in rx if tg.search(ln)],
+              [ln for ln in rx if tg.search(ln)])
 
 
 def case_vong2():
