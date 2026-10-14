@@ -1366,9 +1366,15 @@ def _khop_ky(cau: str, ky: dict, today) -> bool:
     f = _te.find(cau, today)
     if not f or (f["from"], f["to"]) != (ky["from"], ky["to"]):
         return False
-    for x in _te.hieu_thoi_gian(cau, today):
+    cum = _te.hieu_thoi_gian(cau, today)
+    # B65-4b: "dang" (key now) la dong tu chi trang thai ("PO dang chay hom qua"), khong phai ky thu hai
+    # khi cau da co moc khac -> bo qua. Cau chi co "now" thi van xet nhu cu.
+    co_moc_khac = any(x.get("loai") == "moc" and x.get("key") != "now" for x in cum)
+    for x in cum:
         if x["loai"] == "hoi_lai":
             return False
+        if co_moc_khac and x.get("key") == "now":
+            continue
         if x["loai"] == "moc" and (x["from"], x["to"]) not in ((ky["from"], ky["to"]), (ky["to"], ky["to"])):
             return False
     return True
@@ -2038,12 +2044,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             rewrite_meta.setdefault("is_followup", True)
             if _dt.get("tro_bang_cu"):
                 logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
-        else:
-            # ------------------------------------------------------
-            # Data path requires MES access token (env or per-request)
-            # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
-            # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
-            # ------------------------------------------------------
+
+        def _thieu_token():
+            """JSONResponse 502 khi khong co token MES nao (env lan request), None khi co.
+            B65-4b: tach ra de goi them o cho about_result roi xuong planner — truoc day duong do
+            khong kiem, planner goi MES khong token roi hong o tang duoi."""
             try:
                 token_ctx = _mes_user_token
                 token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
@@ -2061,6 +2066,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception:
                 # Never block on validation logic; planner will handle failures.
                 pass
+            return None
+
+        if _tuyen != "about_result":
+            # ------------------------------------------------------
+            # Data path requires MES access token (env or per-request)
+            # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
+            # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
+            # ------------------------------------------------------
+            _thieu = _thieu_token()
+            if _thieu is not None:
+                return _thieu
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
@@ -2151,6 +2167,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
                     "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
                 )
+                # B65-4b: van con bang -> noi them ban nhan dinh do MA tinh (B65-1: tong Σ/Σ, trang thai),
+                # khong qua LLM. Bang khong co chi so nao -> van_ban tra "" -> giu nguyen cau tren.
+                try:
+                    from app.ai import nhan_dinh as _nd_mod
+                    _s_nd = _src or {}
+                    _ent_nd = _s_nd.get("entity") if isinstance(_s_nd.get("entity"), str) and _s_nd.get("entity") else "production"
+                    _vb_nd = _nd_mod.van_ban(
+                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), nguon=_src),
+                        str(locale).startswith("vi"))
+                    if _vb_nd:
+                        qa_answer = qa_answer + "\n\n" + _vb_nd
+                except Exception as _e:
+                    logger.warning("[NhanDinh] du phong bang cu loi (bo qua): %s", type(_e).__name__)
             if ghi_chu:
                 qa_answer = (ghi_chu + ("\n\n" + qa_answer if qa_answer else "")).strip()
 
@@ -2265,6 +2294,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _qa_resp is not None:
                 return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
+            # B65-4b: tuyen about_result bo qua kiem token o tren (tra loi tu bang cu khong can MES);
+            # xuong planner thi can -> kiem o day, thieu thi 502 nhu duong data, khong goi MES.
+            _thieu = _thieu_token()
+            if _thieu is not None:
+                return _thieu
 
         # -----------------------
         # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input

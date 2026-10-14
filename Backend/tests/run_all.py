@@ -163,6 +163,9 @@ UNIT = [
      ["tests/test_dinh_tuyen_chung.py"], ""),
     ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
      ["tests/test_b65_4_tester.py"], ""),
+    # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
+    ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
+     ["tests/test_b65_4b.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
