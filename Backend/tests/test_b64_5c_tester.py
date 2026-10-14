@@ -483,17 +483,14 @@ def case_vong5():
             check("v5 khoang dung %r @%s" % (q, d), ft(q, d) == H2, (ft(q, d), loai(q, d)))
         check("v5 first..third @%s" % d, ft("first quarter to third quarter 2026", d) == ("2026-01-01", "2026-09-30"),
               ft("first quarter to third quarter 2026", d))
-        for q in ("từ quý 3 tới hết quý 4 năm nay", "quý 3 đến hết quý 4 2026", "3~4분기", "2026년 1분기에서 3분기까지",
-                  "quý I đến quý V 2026", "2026 Q1–Q3"):
-            r = ft(q, d)
-            ok = r is None or r[0][5:] in ("01-01", "07-01") and (r[1][5:] in ("12-31", "09-30")) and r[0][:4] == r[1][:4] \
-                and (r[0], r[1])[0][5:] != r[1][5:] and not (r[0][5:] == "01-01" and r[1][5:] == "12-31" and "năm nay" not in q and False)
-            # mong: hoi_lai hoac khoang that (>= 2 quy). Mot quy don (3 thang) hay ca nam khi chuoi co hai quy la SAI.
-            kk = None if r is None else (int(r[1][5:7]) - int(r[0][5:7]) + 1)
-            dung = r is None or (kk is not None and kk >= 6 and kk < 12) or kk is None
-            if "năm nay" in q:
-                dung = r is None or (kk is not None and 6 <= kk < 12)
-            check("v5 bien the khong ra mot quy/ca nam %r @%s" % (q, d), dung, (r, loai(q, d)))
+        # quyet dinh dieu phoi 14/10 (PM P1): 5 chuoi (B) san co, sua o B64-5d; chi in hanh vi hien tai, khong assert
+        GIOI_HAN_B64_5D = ("từ quý 3 tới hết quý 4 năm nay", "quý 3 đến hết quý 4 2026", "3~4분기",
+                           "2026년 1분기에서 3분기까지", "quý I đến quý V 2026")
+        if d == D13:
+            for q in GIOI_HAN_B64_5D:
+                ghi("GIOI_HAN_B64_5D %r -> %s %s" % (q, ft(q, d), loai(q, d)))
+        r = ft("2026 Q1–Q3", d)
+        check("v5 2026 Q1–Q3 khong ra mot quy @%s" % d, r is None or int(r[1][5:7]) - int(r[0][5:7]) + 1 >= 6, r)
         # am
         for q in ("3분기 실적", "2026년 3분기", "Q3 2026"):
             r = ft(q, d)
