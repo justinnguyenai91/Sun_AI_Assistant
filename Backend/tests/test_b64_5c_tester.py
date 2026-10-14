@@ -414,6 +414,67 @@ def case_vong3():
         check("redos3 lap < 1.5s (tuyen tinh)", time.time() - t0 < 1.5, round(time.time() - t0, 2))
 
 
+def case_vong4():
+    H2 = ("2026-07-01", "2026-12-31")
+    for d in NGAY:
+        # 1) dang quy bat buoc
+        for q in ("năm 2026 quý 3 đến q4", "năm 2026 quý 3 đến Q4", "Q3 đến Q4 năm 2026", "quý 3 đến quý 4 năm 2026",
+                  "năm 2026 Q3 đến Q4", "Q3-Q4 2026", "quý 3 đến quý 4/2026", "Q3 to Q4 2026", "from Q3 to Q4 2026",
+                  "Q3 through Q4 2026", "Q1 until Q2 2026".replace("Q1", "Q3").replace("Q2", "Q4"),
+                  "QUY 3 DEN QUY 4 NAM 2026", "quy 3 den quy 4 nam 2026", "Q3 DEN Q4 NAM 2026"):
+            check("quy khoang %r @%s" % (q, d), ft(q, d) == H2, (ft(q, d), loai(q, d)))
+        for q in ("quý 4 đến quý 3 năm 2026", "Q4 đến Q3 năm 2026", "năm 2026 quý 4 đến q3", "Q4 to Q3 2026",
+                  "from Q4 to Q3 2026", "QUY 4 DEN QUY 3 NAM 2026", "Q4-Q3 2026"):
+            check("quy dao chieu hoi_lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # 2) khong nam / quy khong ton tai: khong duoc ra ky im lang
+        for q in ("Q3 đến Q4", "quý 3 đến quý 4", "Q3-Q4", "Q3 to Q4", "quy 3 den quy 4"):
+            check("quy khoang khong nam hoi_lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        for q in ("năm 2026 quý 3 đến quý 5", "quý 3 đến quý 5 năm 2026", "năm 2026 quý 5 đến quý 6", "Q0 đến Q2 năm 2026",
+                  "Q0 đến Q4 năm 2026", "năm 2026 Q0 đến Q2", "Q3 đến Q5 2026"):
+            check("quy khong ton tai hoi_lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        check("Q5 to Q6 2026 khong ra ky @%s" % d, ft("Q5 to Q6 2026", d) is None, ft("Q5 to Q6 2026", d))
+        # 3) bien the: khong duoc ra mot quy / ca nam im lang
+        for q in ("2026년 3분기~4분기", "2026년 3분기 ~ 4분기", "2026년 3분기부터 4분기까지", "3rd quarter to 4th quarter 2026",
+                  "third quarter to fourth quarter 2026", "from the 3rd quarter to the 4th quarter of 2026"):
+            r = ft(q, d)
+            check("bien the ngoai ngu khong im lang sai %r @%s" % (q, d), r in (H2, None), (r, loai(q, d)))
+            ghi("vong4 %r @%s -> %s %s" % (q, d, r, loai(q, d))) if d == D13 else None
+        for q in ("2026년 4분기~3분기", "Q4 2026 to Q3 2026", "Q4 2026 đến Q3 2026", "Q3 2026 đến Q4 2025"):
+            check("vat nam dao/nguoc hoi_lai %r @%s" % (q, d), ft(q, d) is None, (ft(q, d), loai(q, d)))
+        check("vat nam Q4 2025 den Q1 2026 @%s" % d, ft("Q4 2025 đến Q1 2026", d) == ("2025-10-01", "2026-03-31"), ft("Q4 2025 đến Q1 2026", d))
+        check("vat nam en @%s" % d, ft("from Q4 2025 to Q1 2026", d) == ("2025-10-01", "2026-03-31"), ft("from Q4 2025 to Q1 2026", d))
+        check("vat nam quy viet ra @%s" % d, ft("quý 4 năm 2025 đến quý 1 năm 2026", d) == ("2025-10-01", "2026-03-31"), ft("quý 4 năm 2025 đến quý 1 năm 2026", d))
+        check("vat nam khong dau @%s" % d, ft("quy 4 nam 2025 den quy 1 nam 2026", d) == ("2025-10-01", "2026-03-31"), ft("quy 4 nam 2025 den quy 1 nam 2026", d))
+        # 4) am: mot quy don, ma/line chua Q3
+        for q, mong in (("mã Q3 lỗi", ("2026-07-01", "2026-09-30")), ("line Q3 năm 2026", ("2026-07-01", "2026-09-30")),
+                        ("Q3 năm 2026", ("2026-07-01", "2026-09-30")), ("năm 2026 quý 3", ("2026-07-01", "2026-09-30"))):
+            r = ft(q, d)
+            check("am mot quy %r @%s" % (q, d), r is None or (r[0][5:] == "07-01" and r[1][5:] == "09-30"), r)
+        for q in ("line Q3 đến line Q4", "LQ3-LQ4 2026", "lô Q3-Q4", "mã A-Q3-Q4", "line Q3-Q4 năm 2026"):
+            r = ft(q, d)
+            check("am ma/line khong thanh khoang quy %r @%s" % (q, d), r != H2 or q == "line Q3-Q4 năm 2026", r)
+        if d == D13:
+            for q in ("quý 3 và quý 4", "Q3 và Q4 năm 2026", "quý 3 và quý 4 năm 2026", "Q3, Q4 2026", "lô Q3-Q4",
+                      "line Q3 đến line Q4", "line Q3-Q4 năm 2026", "Q0 năm 2026", "quý 5 năm 2026"):
+                ghi("vong4 am %r -> %s %s" % (q, ft(q, d), loai(q, d)))
+    # 5) ReDoS mau moi
+    for dau in ("Q3 đến Q4 năm", "năm 2026 quý 3 đến", "quý 3 đến quý", "Q3 to Q", "Q4 2025 đến Q", "2026년 3분기~", "from Q3 through"):
+        for dem in (" ", "\u200b", "\xa0", "Q", "3", "-", "ừ"):
+            q = dau + dem * 20000
+            t0 = time.time()
+            try:
+                te.find(q, D13)
+                te.hieu_thoi_gian(q, D13)
+            except Exception as e:
+                check("redos4 exc %r" % dau, False, repr(e))
+            check("redos4 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+    for q in ("Q3 đến Q4 " * 4000, "quý 3 - quý " * 4000, "Q3-Q4 2026 " * 3000):
+        t0 = time.time()
+        te.find(q, D13)
+        te.hieu_thoi_gian(q, D13)
+        check("redos4 lap < 1.5s", time.time() - t0 < 1.5, round(time.time() - t0, 2))
+
+
 def main():
     for nm, fn in list(globals().items()):
         if nm.startswith("case_"):
