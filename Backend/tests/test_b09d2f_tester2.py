@@ -226,7 +226,8 @@ MUTANTS = (
      "if v is not None:", (case_missing,)),
     ("chuoi khong theo chieu", "chu_s = sorted(chu, key=lambda t: t[0], reverse=reverse)",
      "chu_s = sorted(chu, key=lambda t: t[0])", (case_strings,)),
-    ("bo dau phay hang nghin", "float(str(v).replace(\",\", \"\"))", "float(str(v))", (case_numbers,)),
+    # B65-1 (B09d2fv): chuoi doc qua chi_so.so_bang; dot bien bo chi_so -> "1,200" roi nhom chuoi
+    ("chuoi bo qua chi_so", "f = _chi_so.so_bang(v)", "f = None", (case_numbers,)),
     ("cot chi chuoi coi la chua sap", "    if not so and not chu:\n", "    if not so:\n", (case_sorted_flag,)),
     ("so sap khong on dinh (desc dao)", "so_s = sorted(so, key=lambda t: t[0], reverse=reverse)",
      "so_s = sorted(so, key=lambda t: t[0])[::-1] if reverse else sorted(so, key=lambda t: t[0])", (case_stable,)),

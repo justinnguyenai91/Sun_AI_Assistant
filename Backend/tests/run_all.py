@@ -140,6 +140,19 @@ UNIT = [
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
     ("OEE B53c: MES 5xx/599 -> mất kết nối, OP > 100% giữ số + ghi chú", ["tests/test_oee_b53c.py"], ""),
     ("OEE B53c: tester doc lap (factory la, bien 499/500, so lon, ranh nam, dims trung, w=0+loss am)", ["tests/test_oee_b53c_qa.py"], ""),
+    ("B65-1: chỉ số chung — một bảng qua chi_so/enrich/chi_ra_top/_view_oee/ontology cùng số, gộp Σ/Σ, "
+     "B53c2 (so trên số tròn, OEE > 100 do loss âm), H40 hiệu suất = OP, grep gác phép chia ngoài chi_so",
+     ["tests/test_chi_so_chung.py"], ""),
+    ("B65-1: bản nhận định chung — trạng thái bất thường > kỳ mở > không ngưỡng > đạt, xếp hạng ≥ 2 line, "
+     "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
+     "cùng số; 0 DEFAULT_KPI_TARGETS",
+     ["tests/test_nhan_dinh_chung.py"], ""),
+    ("B65-1 lượt 3: '95,5' = 95.5 (synthesis/_sap_theo, chuỗi EN không đổi), ví dụ OEE = OA x OP x OQ, xếp hạng "
+     "sau enrich, tháng trống chỉ nêu riêng khi limit/order_by, checker ty_le_gop + chuỗi H437",
+     ["tests/test_b65_1_luot3.py"], ""),
+    ("B65-1 vòng sửa: một luật đọc chuỗi số ('1,000' = 1000 ở mọi đường), OA/OQ từ số âm vẫn hiện + ghi chú + "
+     "'bất thường', tháng trống không vào xếp hạng",
+     ["tests/test_b65_1_vong_sua.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),

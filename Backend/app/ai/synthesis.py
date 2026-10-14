@@ -3,7 +3,8 @@ LLM synthesis layer: turn planner data into an analytical narrative.
 
 Runs AFTER the deterministic pipeline (intent -> planner -> MES data -> insights).
 The LLM never decides which MES endpoint to call; it only reads the fetched
-rows plus KPI targets and writes the assessment/recommendations shown in chat_text.
+rows plus the BAN NHAN DINH (ai/nhan_dinh.py — tong, trang thai, xep hang do ma tinh) and puts
+them into words in chat_text. B65-1: LLM khong con tu cham / tu tinh / tu khuyen nghi.
 Fail-soft by design: any error returns None and the response ships without analysis.
 """
 import os
@@ -12,6 +13,8 @@ import logging
 
 from app.ai import groq_keys
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import chi_so  # B65-1: moi phep chia ty le mot nguon
+from app.ai import nhan_dinh as _nhan_dinh  # B65-1: danh gia do ma tinh, LLM chi dien dat
 
 logger = logging.getLogger(__name__)
 
@@ -35,30 +38,18 @@ SYNTHESIS_OUTPUT_RESERVE = int(os.getenv("SYNTHESIS_OUTPUT_RESERVE", "2600"))
 # JSON + tieng Viet: do thuc te ~2,6 ky tu / token (uoc luong than trong).
 _CHARS_PER_TOKEN = 2.6
 
-# Evaluation baselines the LLM compares data against. Without targets no model
-# can "assess" — it can only describe. Override per deployment via KPI_TARGETS_JSON.
-DEFAULT_KPI_TARGETS = {
-    "achievement_rate_pct_min": 95,
-    "defect_rate_pct_max": 1.5,
-    "yield_rate_pct_min": 98,
-    "oee_pct_min": 75,
-    # OEE components (OA = availability, OP = performance, OQ = quality)
-    "oa_pct_min": 90,
-    "op_pct_min": 95,
-    "oq_pct_min": 98,
-}
-
 SYSTEM_PROMPT_VI = (
     "Bạn là chuyên gia phân tích sản xuất, hỗ trợ quản lý nhà máy qua hệ thống MES. "
     "Bạn nhận được câu hỏi của người dùng và dữ liệu thật đã truy xuất từ MES. "
-    "Nhiệm vụ: viết nhận xét đánh giá ngắn gọn, sắc bén.\n"
+    "Nhiệm vụ: viết nhận xét ngắn gọn, rõ ràng.\n"
     "Yêu cầu bắt buộc:\n"
-    "- So sánh số liệu với mục tiêu KPI được cung cấp; nêu rõ đạt/không đạt.\n"
-    "- Chỉ ra điểm tốt nhất, kém nhất và bất thường (nếu có), gọi tên line/model cụ thể.\n"
-    "- Kết thúc bằng 2-3 khuyến nghị hành động cụ thể.\n"
+    # B65-1 (H36–H42): ba gach cu (so voi muc tieu KPI, chi tot nhat / kem nhat, 2-3 khuyen nghi) bat LLM tu
+    # cham va tu khuyen tren nguong chua ai duyet. Moi danh gia nay nam trong BAN NHAN DINH do ma tinh.
+    "- Chỉ diễn đạt BẢN NHẬN ĐỊNH; không tự chấm, không tự tính, không tự gộp %; "
+    "không đưa lời khuyên trừ khi người dùng hỏi.\n"
     "- CHỈ dùng số liệu được cung cấp, tuyệt đối không bịa thêm số.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
-    "(ví dụ OEE % = Tỷ lệ đạt x Chất lượng %), không dùng \\[ \\], $$ hay \\text{}.\n"
+    "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
     "- KHÔNG chép lại bảng dữ liệu: giao diện đã hiển thị bảng ngay bên dưới. "
@@ -70,14 +61,13 @@ SYSTEM_PROMPT_VI = (
 SYSTEM_PROMPT_EN = (
     "You are a production analytics expert assisting factory managers through an MES system. "
     "You receive the user's question and real data fetched from the MES. "
-    "Task: write a concise, sharp analytical assessment.\n"
+    "Task: write a concise, clear commentary.\n"
     "Requirements:\n"
-    "- Compare figures against the provided KPI targets; state clearly what passes/fails.\n"
-    "- Point out the best, worst and anomalous items, naming specific lines/models.\n"
-    "- End with 2-3 concrete, actionable recommendations.\n"
+    "- Only put the ASSESSMENT SHEET into words; do not score, do not compute, do not combine percentages "
+    "yourself; give no advice unless the user asks for it.\n"
     "- ONLY use the provided figures; never invent numbers.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
-    "(e.g. OEE % = Achievement x Yield), never use \\[ \\], $$ or \\text{}.\n"
+    "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
     "- Do NOT reprint the data table: the UI already renders it right below. "
@@ -85,18 +75,6 @@ SYSTEM_PROMPT_EN = (
     "- Answer in English, in tight markdown (bold the key figures). "
     "Finish every sentence — fewer points fully written beats many points cut short."
 )
-
-
-def get_kpi_targets() -> dict:
-    raw = os.getenv("KPI_TARGETS_JSON")
-    if raw:
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                return {**DEFAULT_KPI_TARGETS, **parsed}
-        except Exception:
-            logger.warning("KPI_TARGETS_JSON is not valid JSON; using default targets")
-    return dict(DEFAULT_KPI_TARGETS)
 
 
 def _compact_rows(rows: list) -> str:
@@ -124,11 +102,9 @@ def _num(v):
     if isinstance(v, (int, float)):
         return float(v)
     if isinstance(v, str):
-        t = v.strip().rstrip("%").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
+        # B65-1: truoc day bo moi dau phay -> "95,5" (VN) thanh 955, min/max va tong SL lo/NG sai 10 lan.
+        # Doc qua chi_so (mot nguon); so_bang giu "1,200" = 1200 nhu cu cho chuoi EN.
+        return chi_so.so_bang(v)
     return None
 
 
@@ -147,7 +123,7 @@ def _slim_row(r: dict) -> dict:
 
 
 def _summarize_by_line(rows: list) -> list | None:
-    """Tom tat moi line: tong cot so luong, trung binh/min/max cot ty le."""
+    """Tom tat moi line: tong cot so luong; cot ty le: gop Σtu÷Σmau (neu co cot tu/mau) + min/max."""
     key = next((k for k in ("lineCode", "line") if any(k in r for r in rows)), None)
     if not key:
         return None
@@ -176,9 +152,16 @@ def _summarize_by_line(rows: list) -> list | None:
             nums = [n for n in nums if n is not None]
             if not nums:
                 continue
-            is_rate = ("%" in c) or c.endswith("_pct") or c.lower().startswith("avg") or "Tact" in c
+            # "_percent" (plan_attainment_percent...) truoc day roi vao nhanh (tong) -> cong cac % lai voi nhau
+            is_rate = (("%" in c) or c.endswith("_pct") or c.endswith("_percent") or c.lower().startswith("avg")
+                       or "Tact" in c)
             if is_rate:
-                row[c + " (TB)"] = round(sum(nums) / len(nums), 2)
+                # H42 b: gop line = Σtu ÷ Σmau; khong gop duoc (thieu cot tu / mau) thi chi min/max, KHONG (TB)
+                ten_cs = chi_so._TEN.get(c)
+                if ten_cs:
+                    g = chi_so.gop(items, ten_cs)
+                    if g["gop"]:
+                        row[c + " (Σtử÷Σmẫu)"] = g["gia_tri"]
                 row[c + " (min)"] = round(min(nums), 2)
                 row[c + " (max)"] = round(max(nums), 2)
             else:
@@ -216,13 +199,15 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
         if len(t) <= max_chars:
             return t, (
                 f"Bảng có {total} dòng, quá lớn để gửi nguyên văn, nên dữ liệu dưới đây là TÓM TẮT THEO LINE "
-                "(tổng cột số lượng; trung bình/min/max cột tỷ lệ; khoảng ngày). Bảng đầy đủ đã hiển thị cho "
-                "người dùng ngay dưới câu trả lời. Chỉ nêu số có trong tóm tắt, không tự suy ra số của từng ngày; "
+                "(tổng cột số lượng; cột tỷ lệ: Σtử÷Σmẫu nếu có cột tử/mẫu, kèm min/max; khoảng ngày). Bảng đầy đủ "
+                "đã hiển thị cho người dùng ngay dưới câu trả lời. Số tổng toàn bảng lấy từ BẢN NHẬN ĐỊNH. Chỉ nêu "
+                "số có trong tóm tắt, không tự suy ra số của từng ngày; "
                 "nói rõ với người dùng rằng nhận xét dựa trên tóm tắt theo line."
                 if is_vi else
                 f"The table has {total} rows, too large to send verbatim, so the data below is a PER-LINE SUMMARY "
-                "(sums of quantities; mean/min/max of rates; period span). The full table is shown to the user "
-                "below the answer. Quote only figures in the summary and never invent per-day values; tell the "
+                "(sums of quantities; rates: Σnum÷Σden where those columns exist, plus min/max; period span). The full "
+                "table is shown to the user below the answer. Whole-table totals come from the ASSESSMENT SHEET. "
+                "Quote only figures in the summary and never invent per-day values; tell the "
                 "user the assessment is based on a per-line summary."
             )
 
@@ -244,7 +229,7 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
 
 
 def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
-    """Ky bao gom hom nay (ca chua het) -> cam cham dat/khong dat KPI."""
+    """Ky bao gom hom nay (ca chua het) -> chi noi tien do; trang thai "ky dang mo" nam trong ban nhan dinh."""
     if not isinstance(source, dict):
         return None
     d_to = str(source.get("to") or "")[:10]
@@ -254,7 +239,7 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
     now = gio_vn.bay_gio()
     today = now.date().isoformat()
     if not gio_vn.ky_con_chay(d_to, now.date()):
-        return None                      # ky da dong, cham KPI binh thuong
+        return None                      # ky da dong
     same_day = d_from == d_to == today
     hhmm = now.strftime("%H:%M")
     # "tinh den HH:MM ngay X" phai la ngay hom nay: truoc day lay d_to (cuoi ky) nen ky thang 10 ra
@@ -263,17 +248,17 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
         return (
             "KY NAY CHUA KET THUC — so lieu moi tinh den %s ngay %s. "
             "Ke hoach trong bang la ke hoach CA %s, con san luong thuc te moi la phan lam duoc den gio. "
-            "VI VAY: TUYET DOI khong ket luan 'dat / khong dat KPI', khong goi ty le dat thap la 'kem', "
-            "khong noi OEE thap (OEE dang chia cho thoi gian lam viec ca ngay theo lich). "
-            "Thay vao do hay noi ro day la TIEN DO den %s, uoc tinh kha nang hoan thanh neu giu nhip hien tai, "
+            # B65-1 (H38 a): bo "uoc tinh kha nang hoan thanh" — du bao la LLM tu tinh, khong co trong du lieu
+            "VI VAY: khong cham, khong goi ty le dat thap la 'kem', khong noi OEE thap (OEE dang chia cho "
+            "thoi gian lam viec ca ngay theo lich), khong du bao. Hay noi ro day la TIEN DO den %s, "
             "va neu can thi nhac nguoi dung hoi lai sau khi %s ket thuc."
             % (hhmm, today, "ngay" if same_day else "ky", hhmm, "ca" if same_day else "ky")
         )
     return (
         "THIS PERIOD IS STILL RUNNING - figures are only up to %s on %s. The plan column covers the whole %s "
-        "while actual output is only what has been produced so far. Therefore: never score KPI pass/fail, never "
-        "call the attainment 'poor', and do not call OEE low (its denominator is the full scheduled day). "
-        "Describe PROGRESS so far and the likely finish at the current pace instead."
+        "while actual output is only what has been produced so far. Therefore: do not score, never "
+        "call the attainment 'poor', do not call OEE low (its denominator is the full scheduled day), and do not "
+        "forecast. Describe PROGRESS so far instead."
         % (hhmm, today, "day" if same_day else "period")
     )
 
@@ -289,7 +274,7 @@ def _reply_language_rule(locale: str | None) -> str:
 def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
                         insights: dict | None, period: str | None = None,
                         data_text: str | None = None, data_note: str | None = None,
-                        source: dict | None = None) -> str:
+                        source: dict | None = None, nd: dict | None = None) -> str:
     is_vi = str(locale or "vi").lower().startswith("vi")
     total = len(rows)
     parts = []
@@ -315,14 +300,6 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
             "đầy đủ; nói rõ số liệu có thể thấp hơn thực tế." if is_vi else
             "INCOMPLETE DATA: the MES returned too many pages and the table was cut. Do NOT present totals "
             "as complete; say figures may be understated.")
-    # KPI san xuat (ty le dat, OEE...) khong lien quan bang can doi vat tu.
-    # Gui kem thi LLM di so "Du %" voi nguong 95% va ket luan sai.
-    _is_coverage = bool(rows) and isinstance(rows[0], dict) and "Cần dùng" in rows[0] and "Thiếu" in rows[0]
-    # Bang lich / chung tu cung khong co gi de so voi KPI san xuat.
-    _is_views = bool(rows) and isinstance(rows[0], dict) and any(
-        k in rows[0] for k in ("Bắt đầu KH", "ETA theo PO", "Ngày kế hoạch", "Biên bản"))
-    if not _is_coverage and not _is_views and not _open_period_note(source, is_vi):
-        parts.append(("Mục tiêu KPI: " if is_vi else "KPI targets: ") + json.dumps(get_kpi_targets()))
     # Bang gom theo line khong co cot ngay -> khong noi ro thi LLM de lai cho
     # trong kieu "[ngay du lieu]" ngay tren dau cau tra loi.
     if period:
@@ -340,17 +317,17 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
         parts.append(
             (f"Người dùng hỏi SỐ LINE. Câu đầu tiên PHẢI trả lời thẳng: có {len(_lines)} line có hoạt động sản xuất "
              f"trong kỳ ({', '.join(map(str, _lines))}), kèm tên line. Nói rõ đây là các line có lệnh sản xuất trong kỳ, "
-             "line không chạy sẽ không có trong danh sách. Sau đó chỉ nhận xét NGẮN (2-3 ý), không lập bảng KPI.")
+             "line không chạy sẽ không có trong danh sách. Sau đó chỉ nhận xét NGẮN (2-3 ý).")
             if is_vi else
             (f"The user asks HOW MANY LINES. First sentence: {len(_lines)} lines had production in the period "
-             f"({', '.join(map(str, _lines))}), with names. Then at most 2-3 short remarks, no KPI table.")
+             f"({', '.join(map(str, _lines))}), with names. Then at most 2-3 short remarks.")
         )
     parts.extend(_column_notes(rows, is_vi))
-    # Rule-computed insights give the LLM pre-verified anchors (trend/anomaly/top).
-    if isinstance(insights, dict):
-        msgs = [i.get("message") for i in insights.get("insights", []) if isinstance(i, dict) and i.get("message")]
-        if msgs:
-            parts.append(("Phát hiện từ hệ thống: " if is_vi else "System-detected findings: ") + "; ".join(msgs))
+    # B65-1: thay "Muc tieu KPI" + "Phat hien tu he thong" (insights) bang MOT ban nhan dinh do ma tinh.
+    # `insights` giu trong chu ky ham cho ben goi cu, khong con dua vao prompt.
+    _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source), is_vi)
+    if _vb:
+        parts.append(_vb)
     return "\n\n".join(parts)
 
 
@@ -404,9 +381,10 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             continue
         name = r.get("line") or r.get("lineCode") or r.get("lineName") or r.get("factoryCode") or "?"
         for c in ("op_pct", "OP %", "oee_pct", "OEE %"):
-            v = r.get(c)
-            if isinstance(v, (int, float)) and v > 100:
-                _over.append(f"{name}: {c}={v}")
+            # B53c2(1): so tren so da lam tron 2 nhu oee_service / nhan_dinh (100,004 hien 100 -> khong la bat thuong)
+            v = chi_so.so(r.get(c))
+            if v is not None and round(v, 2) > 100:
+                _over.append(f"{name}: {c}={r.get(c)}")
     if _over:
         notes.append(
             "BAT THUONG can noi ro trong cau tra loi: " + "; ".join(_over[:12]) + ". "
@@ -415,11 +393,8 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             "(work calendar) khai bao thieu ngay so voi san luong da ghi nhan, nen thoi gian van hanh "
             "nho hon thuc te; (4) noi ro van con kha nang khac la cai tien san xuat chay nhanh hon tact "
             "chuan, nen KHONG khang dinh chac chan la sai; (5) moi nguoi dung bo sung/kiem tra lich lam "
-            "viec cua line do roi hoi lai de tinh lai chinh xac; (6) TUYET DOI khong cham gia tri nay "
-            "la 'dat KPI': con so bat thuong phai ghi la 'chua danh gia duoc - can kiem tra du lieu', "
-            "khong duoc xep vao dat/khong dat. CHI cac gia tri liet ke o tren moi bi loai khoi viec "
-            "cham KPI; moi gia tri khac (ke ca OP/OEE duoi 100% cua cung bang) van cham dat/khong dat "
-            "binh thuong."
+            "viec cua line do roi hoi lai de tinh lai chinh xac; (6) trong BAN NHAN DINH gia tri nay co trang "
+            "thai 'bat thuong': ghi la 'chua danh gia duoc - can kiem tra du lieu'."
             if is_vi else
             "ANOMALY that must be stated in the answer: " + "; ".join(_over[:12]) + ". "
             "You must: (1) REPORT the figure as-is, never omit or clamp it to 100%; (2) say it is "
@@ -427,10 +402,8 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             "relative to recorded output, so operating time is understated; (4) note it may also be a "
             "genuine process improvement running faster than standard tact, so do NOT assert it is "
             "definitely wrong; (5) invite the user to check/complete that line's work calendar and ask "
-            "again for a recalculation; (6) NEVER score such a value as 'meets KPI' — record it as "
-            "'cannot be assessed - data needs checking' instead of pass/fail. ONLY the values listed above "
-            "are excluded from scoring; every other value (including OP/OEE below 100% in the same table) is "
-            "scored pass/fail as usual."
+            "again for a recalculation; (6) the ASSESSMENT SHEET marks it 'anomaly': record it as "
+            "'cannot be assessed - data needs checking'."
         )
 
     # Bang can doi vat tu (adapter supply)
@@ -548,9 +521,13 @@ def _column_notes(rows: list, is_vi: bool) -> list:
         if "Tỷ lệ NG %" in cols:
             _lot = sum(_num(_r.get("SL lô")) or 0 for _r in rows if isinstance(_r, dict))
             _ng = sum(_num(_r.get("NG")) or 0 for _r in rows if isinstance(_r, dict))
-            _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung {(_ng / _lot * 100 if _lot else 0):.3f}%")
+            # B65-1: chia qua chi_so.ty_le; SL lo = 0 thi noi "chua tinh duoc", khong in 0% (so bia)
+            _tl = chi_so.ty_le(_ng, _lot)
+            _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung "
+                           + (f"{_tl:.3f}%" if _tl is not None else "chưa tính được (tổng SL lô = 0)"))
                           if is_vi else
-                          f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate {(_ng / _lot * 100 if _lot else 0):.3f}%")
+                          f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate "
+                          + (f"{_tl:.3f}%" if _tl is not None else "not computable (total lot qty = 0)"))
         notes.append(("SỐ ĐẾM CHÍNH XÁC (dùng đúng các số này, không tự đếm lại): " if is_vi
                       else "EXACT COUNTS (use these, do not recount): ") + "; ".join(_parts) + ".")
         if "Biên bản" in cols:
@@ -566,13 +543,8 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                 "'Tỷ lệ NG %' = NG ÷ lot qty, precomputed — use it, never divide by sample. "
                 "'Ngày' = receipt date (period filter); 'Ngày SX' = supplier production date, may be much older."
             )
-        notes.append(
-            "Không có mục tiêu KPI nào cho bảng này: KHÔNG tự đặt ngưỡng (95%...) và không chấm đạt/không đạt KPI; "
-            "chỉ mô tả tình trạng và nêu việc cần làm. Đếm số dòng chính xác theo bảng."
-            if is_vi else
-            "There is no KPI target for this table: do NOT invent thresholds or pass/fail; describe status and actions. "
-            "Count rows exactly."
-        )
+        # B65-1 bo loi dan (18) "khong co muc tieu KPI...": nay khong bang nao co nguong tren prompt, va system
+        # prompt da cam tu cham cho moi bang.
 
     # KPI tu tinh tu bang san luong
     # Ten cot chuan (app/columns.py): khoa ky thuat, gia tri la SO phan tram.
@@ -622,8 +594,12 @@ async def generate_analysis(
     insights: dict | None = None,
     period: str | None = None,
     source: dict | None = None,
+    nhan_dinh: dict | None = None,
 ) -> str | None:
-    """Return an analytical narrative for the fetched data, or None (non-fatal) on any failure."""
+    """Return an analytical narrative for the fetched data, or None (non-fatal) on any failure.
+
+    nhan_dinh = ban nhan dinh app.py da tinh (ai/nhan_dinh.py); None -> tinh tai cho tu rows + source.
+    """
     if not SYNTHESIS_ENABLED:
         return None
     if not groq_keys.has_keys():
@@ -634,11 +610,13 @@ async def generate_analysis(
 
     is_vi = str(locale or "vi").lower().startswith("vi")
     system = SYSTEM_PROMPT_VI if is_vi else SYSTEM_PROMPT_EN + _reply_language_rule(locale)
+    # Tinh MOT lan (build() goi lai nhieu lan khi co gang vua ngan sach token)
+    nd = nhan_dinh if isinstance(nhan_dinh, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source)
 
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
         return _build_user_message(user_input, rows, entity, locale, insights, period,
-                                   data_text=text, data_note=note, source=source)
+                                   data_text=text, data_note=note, source=source, nd=nd)
 
     return await _fit_and_call(system, build, "phan tich")
 
@@ -646,15 +624,19 @@ async def generate_analysis(
 QA_SYSTEM_PROMPT_VI = (
     "Bạn là chuyên gia phân tích sản xuất của hệ thống MES. Người dùng vừa nhận một bảng dữ liệu "
     "và đang hỏi thêm về nó (tại sao, có đúng không, chỉ có vậy thôi à, giả định ngưỡng khác thì sao, nên làm gì...).\n"
-    "- Trả lời TRỰC TIẾP câu hỏi, ngắn gọn; số liệu chỉ được lấy từ dữ liệu cung cấp, tính toán khi cần.\n"
-    "- Nếu người dùng xin lời khuyên khắc phục/cải thiện: đưa khuyến nghị thực tiễn theo chuẩn sản xuất "
-    "(8D, 5-Why, Ishikawa, SPC, poka-yoke, bảo trì, đào tạo...) gắn với con số cụ thể trong dữ liệu.\n"
+    # B65-1: bo "tinh toan khi can" (so tong / ty le lay tu BAN NHAN DINH) va danh sach 8D/5-Why... (moc LLM
+    # tu khuyen ca khi nguoi dung khong hoi).
+    "- Trả lời TRỰC TIẾP câu hỏi, ngắn gọn; số liệu chỉ được lấy từ dữ liệu và BẢN NHẬN ĐỊNH cung cấp; "
+    "không tự chấm, không tự gộp %.\n"
+    "- Chỉ khi người dùng HỎI RÕ cách khắc phục/cải thiện mới đưa lời khuyên, gắn với con số cụ thể trong dữ liệu.\n"
+    # TODO B65-3: muc mo phong duoi day van de LLM tu tinh (so con thieu, so ngay, san luong / ngay) — chuyen
+    # sang ma tinh o B65-3.
     "- Nếu người dùng hỏi kiểu mô phỏng/kế hoạch ('từ giờ đến cuối tháng cần làm gì/bao nhiêu để đạt KPI'): "
     "TÍNH TOÁN cụ thể từ NGÀY HÔM NAY — số còn thiếu so với mục tiêu, số ngày còn lại, sản lượng cần mỗi ngày, "
     "so sánh với năng lực hiện tại trong dữ liệu để đánh giá khả thi, rồi mới khuyến nghị (tăng ca, thêm ca, điều chỉnh kế hoạch...).\n"
     "- Nếu dữ liệu không đủ để trả lời, nói rõ thiếu gì và gợi ý đúng 1 câu truy vấn tiếp theo người dùng nên gõ.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
-    "(ví dụ OEE % = Tỷ lệ đạt x Chất lượng %), không dùng \\[ \\], $$ hay \\text{}.\n"
+    "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
     "- Tuyệt đối không bịa số. Trả lời bằng tiếng Việt, "
@@ -664,15 +646,16 @@ QA_SYSTEM_PROMPT_VI = (
 QA_SYSTEM_PROMPT_EN = (
     "You are a production analytics expert for an MES system. The user just received a data table "
     "and is asking a follow-up question about it (why, is that right, is that all, what-if thresholds, what should I do...).\n"
-    "- Answer the question DIRECTLY and concisely; numbers may only come from the provided data, compute when needed.\n"
-    "- If the user asks for corrective/improvement advice: give practical recommendations grounded in manufacturing practice "
-    "(8D, 5-Why, Ishikawa, SPC, poka-yoke, maintenance, training...) tied to the specific figures in the data.\n"
+    "- Answer the question DIRECTLY and concisely; numbers may only come from the provided data and ASSESSMENT SHEET; "
+    "do not score or combine percentages yourself.\n"
+    "- Only when the user EXPLICITLY asks how to fix/improve, give advice tied to the specific figures in the data.\n"
+    # TODO B65-3: simulation item below still lets the LLM compute — move to code in B65-3.
     "- If the user asks a simulation/planning question ('what must we do/produce from now until month-end to hit KPI'): "
     "CALCULATE concretely from TODAY — the gap to target, days remaining, required output per day, compare against current "
     "capacity visible in the data to judge feasibility, then recommend (overtime, extra shifts, plan adjustment...).\n"
     "- If the data is insufficient, say what is missing and suggest exactly 1 next query the user should type.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
-    "(e.g. OEE % = Achievement x Yield), never use \\[ \\], $$ or \\text{}.\n"
+    "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
     "- Never invent numbers. Answer in English, writing complete sentences."
@@ -725,17 +708,20 @@ async def answer_about_result(question: str, rows: list, locale: str = "vi",
 
     is_vi = str(locale or "vi").lower().startswith("vi")
     system = QA_SYSTEM_PROMPT_VI if is_vi else QA_SYSTEM_PROMPT_EN + _reply_language_rule(locale)
+    nd = _nhan_dinh.nhan_dinh(rows, source.get("entity") if isinstance(source, dict) else None, nguon=source)
 
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
-        return _qa_user_message(question, rows, is_vi, source, text, note)
+        return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd)
 
     return await _fit_and_call(system, build, "hoi-dap")
 
 
-def _qa_user_message(question, rows, is_vi, source, data_text, data_note) -> str:
+def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None) -> str:
     from datetime import date
 
+    _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(
+        rows, (source or {}).get("entity") if isinstance(source, dict) else None, nguon=source), is_vi)
     user_msg = (
         (("HÔM NAY: " if is_vi else "TODAY: ") + gio_vn.hom_nay().isoformat())
         + "\n"
@@ -745,8 +731,8 @@ def _qa_user_message(question, rows, is_vi, source, data_text, data_note) -> str
         + "\n\n"
         + ((("Lưu ý về dữ liệu gửi kèm: " if is_vi else "Note on the attached data: ") + data_note + "\n\n")
            if data_note else "")
-        + (("Mục tiêu KPI hiện hành: " if is_vi else "Current KPI targets: ") + json.dumps(get_kpi_targets()))
-        + "\n\n"
+        # B65-1: thay "Muc tieu KPI hien hanh" bang ban nhan dinh (nguong chi tu danh_gia.yaml)
+        + ((_vb + "\n\n") if _vb else "")
         + _source_note(source, is_vi)
         # Thieu doan nay, LLM tu suy dien y nghia cot: tung goi 'Ty le dat' la
         # Availability va mo ta OEE uoc tinh nhu OEE chuan.

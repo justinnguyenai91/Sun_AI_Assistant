@@ -322,6 +322,36 @@ class Checker:
             return []
         return ["khong thay so %s = %.2f trong cau tra loi / bang" % (spec["metric"], w)]
 
+    def ty_le_gop(self, spec: dict) -> list:
+        """B65-1 (H42 b): ty le gop cua ca bang = Σtu ÷ Σmau × 100, tinh tu CHINH cac dong Sun tra, phai co trong
+        loi van. Bat loi cong / trung binh cong cac % (vd "tỷ lệ đạt chung" = TB % cac model). Khong can dap an
+        ngoai -> dung duoc ca khi chay record voi MES that.
+        0 dong / Σmau <= 0 -> chua cham (ngay nghi: "khong do duoc", khong tinh SAI)."""
+        tu, mau = spec["tu"], spec["mau"]
+        tol = float(spec.get("tolerance", 0.1))
+        _TONG = ("tổng", "tổng cộng", "total", "tong")
+        rows = [r for r in self.rows if isinstance(r, dict)
+                # dong tong (neu co) dem hai lan -> bo
+                and not any(isinstance(v, str) and v.strip().lower() in _TONG for v in r.values())]
+        if not rows:
+            return ["%s ty_le_gop: 0 dong — khong do duoc" % UNSCORED_TAG]
+        if not any(tu in r for r in rows) or not any(mau in r for r in rows):
+            return ["ty_le_gop: bang thieu cot %s / %s" % (tu, mau)]
+        # Tu va mau tren CUNG tap dong: dong thieu / rac mot ben thi bo ca hai, khong doc thanh 0
+        cap = [(_num(r.get(tu)), _num(r.get(mau))) for r in rows]
+        cap = [(a, b) for a, b in cap if a is not None and b is not None and a == a and b == b
+               and abs(a) != float("inf") and abs(b) != float("inf")]
+        st = sum(a for a, _ in cap)
+        sm = sum(b for _, b in cap)
+        if sm <= 0:
+            return ["%s ty_le_gop: tong %s = %s — khong do duoc" % (UNSCORED_TAG, mau, sm)]
+        w = st / sm * 100
+        got = _text_numbers(self.text)
+        if any(abs(g - w) <= tol + 1e-9 for g in got):
+            return []
+        return ["khong thay ty le gop %s/%s = %.2f%% (Σ%s %.0f ÷ Σ%s %.0f) trong cau tra loi"
+                % (tu, mau, w, tu, st, mau, sm)]
+
     def language(self, want) -> list:
         got = detect_lang(self.text)
         return [] if got == want else ["ngon ngu: can %s, nhan %s" % (want, got)]

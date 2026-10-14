@@ -22,6 +22,9 @@ import sys
 import tempfile
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+# B65-1: chi_ra_top goi app.planner.chi_so (mot nguon phep chia) -> Backend phai co tren sys.path; chi_so chi dung
+# stdlib nen van khong keo env cua app
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 GOC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app", "ai", "chi_ra_top.py"))
 

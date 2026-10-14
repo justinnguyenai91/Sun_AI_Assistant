@@ -76,7 +76,10 @@ check("xep hang theo line", "CA01" in msgs and "CA02" in msgs, msgs)
 check("khong xu huong khi khong co truc thoi gian", not any(i["type"] == "trend" for i in ins["insights"]), msgs)
 
 # 10. Insights: bang theo ngay -> co xu huong, khong xep hang
-by_day = [{"date": "2026-09-%02d" % d, "lineCode": "CA01", "plan_attainment_percent": v}
+# B65-1 (H42 b): xu huong la Σthuc te ÷ Σke hoach tung nua ky, nen bang can cot tu / mau; bang chi co cot % thi
+# khong gop -> khong noi xu huong (khong lay trung binh cong %)
+by_day = [{"date": "2026-09-%02d" % d, "lineCode": "CA01", "plan_attainment_percent": v,
+           "totalActualQty": v, "totalPlanQty": 100}
           for d, v in ((1, 70.0), (2, 72.0), (3, 90.0), (4, 95.0))]
 ins = InsightsGenerator.generate_insights(list(reversed(by_day)), locale="vi")
 types = [i["type"] for i in ins["insights"]]

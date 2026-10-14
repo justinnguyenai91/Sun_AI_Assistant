@@ -7,7 +7,7 @@
       dong that giu nguyen tung gia tri
   (3) THU TU: dong that sau khi dien giu dung thu tu _response_phase da sap (order_by month khong direction /
       "descending" / None -> _apply_order_by mac dinh desc), month None van cuoi
-  (4) order_by cot khac month -> khong dien, giu thu tu
+  (4) order_by cot khac month -> khong chen dong 0, giu thu tu (B65-1 vong sua: thang trong chi o meta)
   (5) du lieu lan: mot phan dong co month, mot phan chi co defectDate -> tong giu nguyen, dong khong thang cuoi
   (6) ranh nam: 11/2025..02/2026 thieu 12+01 (asc + desc), 12/2024..02/2025 thieu 01/2025; year dung nam
   (7) DJVN1: factoryCode giu tu khuon; khoa year bien the ("Year", " year", chuoi, None)
@@ -145,6 +145,7 @@ def case_other(P=Planner):
             p = T.plan(["month", "line"], "2025-10-01", "2026-01-31", order_by=ob)
             r0 = T.resp(P, p, rows)
             out = T.full(P, p, rows)["data"]
+            # B65-1 vong sua (B09d2dv): bang xep hang khong chen dong 0 -> data y het _response_phase
             check("(4) %s %r: khong dien, giu thu tu" % (nguon, ob), repr(out) == repr(r0))
 
 

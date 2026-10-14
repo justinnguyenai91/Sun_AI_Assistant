@@ -234,12 +234,16 @@ check("phut le: en dau cham", ov and "(450.5 min)" in ov[0][1], ov)
 rows, snap = run(ba00([450], days=["2026-08-14"]), ("line", "month"))
 check("OP 100: op_pct 100.0", rows and rows[0]["op_pct"] == 100.0, rows)
 check("OP 100: khong ghi chu", not over_notes(snap), snap["notes"])
-# 100,004 -> lam tron 100.0 nhung van > 100 -> co ghi chu, so trong ghi chu = so tren dong
+# B53c2(1): 100,004 -> dong hien 100.0 -> so sanh tren so da lam tron -> KHONG ghi chu "100,00% > 100%"
 rows, snap = run(ba00([450.018], days=["2026-08-14"]), ("line", "month"))
-check("OP 100.004: co ghi chu", len(over_notes(snap)) == 1, snap["notes"])
-check("OP 100.004: so ghi chu = so dong", over_notes(snap) and "OP 100,00%" in over_notes(snap)[0][0],
+check("OP 100.004: op_pct 100.0", rows and rows[0]["op_pct"] == 100.0, rows)
+check("OP 100.004: khong ghi chu (so tron 100,00 khong vuot)", not over_notes(snap), snap["notes"])
+# 100,006 -> tron 100.01 > 100 -> co ghi chu, so trong ghi chu = so tren dong; cung ngay -> khong 'nhưng'
+rows, snap = run(ba00([450.027], days=["2026-08-14"]), ("line", "month"))
+check("OP 100.006: op_pct 100.01", rows and rows[0]["op_pct"] == 100.01, rows)
+check("OP 100.006: so ghi chu = so dong", over_notes(snap) and "OP 100,01%" in over_notes(snap)[0][0],
       over_notes(snap))
-check("OP 100.004: cung ngay -> khong 'nhưng'", over_notes(snap) and "nhưng" not in over_notes(snap)[0][0]
+check("OP 100.006: cung ngay -> khong 'nhưng'", over_notes(snap) and "nhưng" not in over_notes(snap)[0][0]
       and "(450 phút), lượt quét có ở 1 ngày" in over_notes(snap)[0][0], over_notes(snap))
 
 # 2d) op None: thieu tact -> khong ghi chu OP vuot (du so luong rat lon)

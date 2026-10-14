@@ -51,6 +51,7 @@ import httpx
 from . import data_notes, mes_gateway, mes_token
 from .errors import MesAuthError
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,36 @@ def _fmt_min(m: float, dec: str) -> str:
     s = "%.1f" % m
     s = s[:-2] if s.endswith(".0") else s
     return s.replace(".", dec)
+
+
+def _tron2(v: Optional[float]) -> Optional[float]:
+    return round(v, 2) if v is not None else None
+
+
+def _am_vi_en(g: str, chi: str, v: Optional[float], phan: List[Tuple[str, str, float]],
+              ds: List[Tuple[str, str]]) -> None:
+    """B65-1 vong sua (luat 5): OA / OQ tinh tu lich / phut dung / san luong / loi AM van hien so; them mot cau
+    neu dung phan am de ghi chu. phan = [(ten vi, ten en, gia tri)]; chi cac phan < 0 duoc neu."""
+    am = [(tv, te, x) for tv, te, x in phan if x < 0]
+    if v is None or not am:
+        return
+    s = ("%.2f" % v)
+    ds.append(("%s %s %s%% — %s" % (g, chi, s.replace(".", ","), ", ".join(
+                  "%s âm (%s)" % (tv, _fmt_min(x, ",")) for tv, _, x in am)),
+               "%s %s %s%% — %s" % (g, chi, s, ", ".join(
+                  "negative %s (%s)" % (te, _fmt_min(x, ".")) for _, te, x in am))))
+
+
+def _ghi_chu_am(ds: List[Tuple[str, str]]) -> None:
+    """Gop cac nhom co OA / OQ tinh tu so am thanh MOT ghi chu "Số vô lý", toi da 5 nhom nhu over_groups."""
+    if not ds:
+        return
+    more = len(ds) - 5
+    tv = "; ".join(v for v, _ in ds[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
+    te = "; ".join(e for _, e in ds[:5]) + (" … (+%d groups)" % more if more > 0 else "")
+    data_notes.mark_note("Số vô lý: %s; số giữ nguyên, kiểm tra lịch làm việc / dữ liệu dừng, sản lượng." % tv,
+                         "Implausible figure: %s; figures kept as is, check the work calendar / stop and "
+                         "output data." % te)
 
 
 def _num(v: Any) -> Optional[float]:
@@ -874,19 +905,24 @@ class OeeService:
             if r["productive"]:
                 lossp[k] += r["minutes"]
         rows = []
+        am: List[Tuple[str, str]] = []
         for k in sorted(set(work) | set(loss), key=lambda x: tuple(str(v) for v in x)):
             w = work.get(k, 0.0)
             l = loss.get(k, 0.0)
             row = dict(zip(dims, k))
+            av = _tron2(chi_so.oa(w, l))
             row.update({
                 "loss_count": cnt.get(k, 0),
                 "loss_minutes": round(l, 1),
                 "loss_productive_minutes": round(lossp.get(k, 0.0), 1),
                 "work_minutes": round(w, 1),
                 "work_days": len(days.get(k, ())),
-                "availability_pct": round((w - l) / w * 100, 2) if w else None,
+                "availability_pct": av,
             })
             rows.append(row)
+            _am_vi_en(" / ".join(str(v) for v in k), "OA", av,
+                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+        _ghi_chu_am(am)
         return rows
 
     def _view_loss_machine(self, data, dims):
@@ -902,6 +938,7 @@ class OeeService:
             cnt[k] += r.get("count", 1)
             meta[k] = r
         rows = []
+        am: List[Tuple[str, str]] = []
         for k, l in sorted(loss.items(), key=lambda x: -x[1]):
             r = meta[k]
             # working minutes = the machine's process calendar, restricted to the group's shift/month
@@ -918,9 +955,12 @@ class OeeService:
             row.update({
                 "equipment_name": r["equipment_name"], "line": r["line"], "process": r["process"],
                 "loss_count": cnt[k], "loss_minutes": round(l, 1), "work_minutes": round(w, 1),
-                "availability_pct": round((w - l) / w * 100, 2) if w else None,
+                "availability_pct": _tron2(chi_so.oa(w, l)),
             })
             rows.append(row)
+            _am_vi_en(" / ".join(str(v) for v in k), "OA", row["availability_pct"],
+                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+        _ghi_chu_am(am)
         return rows
 
     def _view_oee(self, data, dims):
@@ -958,6 +998,7 @@ class OeeService:
                    and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
         over_groups: List[Tuple[str, str]] = []  # (vi, en) moi nhom OP/OEE > 100%
+        am: List[Tuple[str, str]] = []  # (vi, en) nhom co OA / OQ tinh tu so am
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
                                  "OP/OQ left blank because the MES scan data was cut off.")
@@ -982,8 +1023,8 @@ class OeeService:
             a = actual.get(pk, 0.0)
             im = ideal.get(pk, 0.0)
             d_ = dq.get(pk, 0.0)
-            oa = oper / w * 100 if w else None
-            op = im / oper * 100 if ("shift" not in dims and oper > 0) else None
+            oa = chi_so.oa(w, l)
+            op = chi_so.op(im, oper) if "shift" not in dims else None
             # Mot phan san luong khong co tact -> ideal thieu -> OP thap gia: de trong, khong doan tact
             if no_tact.get(pk, 0.0) > 0 and op is not None:
                 op = None
@@ -992,10 +1033,9 @@ class OeeService:
                     no_tact_groups.append(g)
             if scan_cut or no_scan:
                 op = None
-            if op is not None and not math.isfinite(op):
-                # ideal tran float (tact x so luong qua lon) -> inf lot vao JSON / so sanh; khong doan so
+            if op is None and "shift" not in dims and oper > 0 and not math.isfinite(im):
+                # ideal tran float (tact x so luong qua lon): chi_so.op da tra None (khong doan so), chi con ghi log
                 logger.warning("[OEE] OP khong huu han cho %s (ideal=%r, oper=%r) -> de trong", k, im, oper)
-                op = None
             # OP > 100%: thoi gian chay ly thuyet vuot ca thoi gian van hanh theo
             # lich. Thuong la lich lam viec thieu ngay, NHUNG cung co the la cai
             # tien san xuat chay nhanh hon tact chuan — khong tu ket luan duoc.
@@ -1007,13 +1047,15 @@ class OeeService:
                     "OP=%.1f%% cho %s: lich lam viec %.0f phut < %.0f phut can de "
                     "lam ra san luong da ghi nhan -> tra ra kem canh bao du lieu",
                     op, k, oper, im)
-            oq = (a - d_) / a * 100 if (a and not scan_cut and not defect_cut and not by_shift) else None
-            oee = oa * op * oq / 10000 if None not in (oa, op, oq) else None
+            oq = chi_so.oq(a, d_) if (not scan_cut and not defect_cut and not by_shift) else None
+            oee = chi_so.oee(oa, op, oq)
             # B53a4: giu nguyen so (quy tac 5) nhung ghi chu co dinh moi luot — loi binh cua LLM khong chac
             # xuat hien. So trong ghi chu = so tren dong (cung lam tron), so ngay/phut lay tu lich va luot quet
             # OEE = OA x OP x OQ: OP vuot thi OEE vuot theo -> chi neu OP; OEE chi neu rieng khi OP <= 100
             # (OA > 100 do loss am)
-            over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee)) if v is not None and v > 100.0][:1]
+            # B53c2(1): so sanh tren so DA lam tron 2 nhu tren dong — OP 100,004 hien "100,00" thi khong goi la vuot
+            over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee))
+                    if v is not None and round(v, 2) > 100.0][:1]
             if over:
                 g = " / ".join(str(v) for v in pk)
                 nd, ns = len(days.get(k, ())), len(scan_days.get(pk, ()))
@@ -1021,11 +1063,36 @@ class OeeService:
                 me = ", ".join("%s %.2f%%" % (n, v) for n, v in over)
                 wv, we = _fmt_min(w, ","), _fmt_min(w, ".")
                 lien_vi, lien_en = (" nhưng", " but") if ns > nd else (",", ",")
-                over_groups.append((
-                    "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
-                    % (g, mv, nd, wv, lien_vi, ns),
-                    "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
-                    % (g, me, nd, we, lien_en, ns)))
+                oa2, oq2 = _tron2(oa), _tron2(oq)
+                if over[0][0] == "OEE" and oa2 is not None and oa2 > 100.0:
+                    # B53c2(2): OP <= 100 ma OEE vuot -> OA > 100 vi tong phut dung am, khong phai do lich thieu
+                    over_groups.append((
+                        "%s %s > 100%% — OA %s%% > 100%% vì tổng phút dừng âm (%s phút)"
+                        % (g, mv, ("%.2f" % oa2).replace(".", ","), _fmt_min(l, ",")),
+                        "%s %s > 100%% — OA %.2f%% > 100%% because total stop minutes are negative (%s min)"
+                        % (g, me, oa2, _fmt_min(l, ".")), "loss"))
+                elif over[0][0] == "OEE" and oq2 is not None and oq2 > 100.0:
+                    # Tuong tu: OQ > 100 chi khi so loi am
+                    over_groups.append((
+                        "%s %s > 100%% — OQ %s%% > 100%% vì số lỗi âm (%s)"
+                        % (g, mv, ("%.2f" % oq2).replace(".", ","), _fmt_min(d_, ",")),
+                        "%s %s > 100%% — OQ %.2f%% > 100%% because the defect count is negative (%s)"
+                        % (g, me, oq2, _fmt_min(d_, ".")), "loi"))
+                else:
+                    over_groups.append((
+                        "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
+                        % (g, mv, nd, wv, lien_vi, ns),
+                        "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
+                        % (g, me, nd, we, lien_en, ns), "lich"))
+            # B65-1 vong sua: OA / OQ tinh tu phan am van hien (luat 5) — ghi chu neu nhom chua duoc over_groups neu
+            # dung nguyen nhan do (OEE > 100 vi loss / loi am)
+            da_neu = over_groups[-1][2] if over else None
+            gk = " / ".join(str(v) for v in k)
+            if da_neu != "loss":
+                _am_vi_en(gk, "OA", _tron2(oa), [("phút lịch", "calendar minutes", w),
+                                                  ("tổng phút dừng", "total stop minutes", l)], am)
+            if da_neu != "loi" and oq is not None:
+                _am_vi_en(gk, "OQ", _tron2(oq), [("sản lượng", "output", a), ("số lỗi", "defect count", d_)], am)
             row = dict(zip(dims, k))
             # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
@@ -1051,10 +1118,17 @@ class OeeService:
         if over_groups:
             # Gop mot dong, toi da 5 nhom: bang theo ngay co the co hang chuc nhom vuot 100%
             more = len(over_groups) - 5
-            tv = "; ".join(v for v, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
-            te = "; ".join(e for _, e in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
-            data_notes.mark_note("Số vô lý: %s; kiểm tra lịch làm việc." % tv,
-                                 "Implausible figure: %s; check the work calendar." % te)
+            tv = "; ".join(v for v, _, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
+            te = "; ".join(e for _, e, _ in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
+            # B53c2(2): loi dan theo dung nguyen nhan cua cac nhom co mat (ca nhom bi cat sau 5 van tinh)
+            nn = {c for _, _, c in over_groups}
+            kv = [t for c, t in (("lich", "lịch làm việc"), ("loss", "dữ liệu dừng máy"), ("loi", "dữ liệu lỗi"))
+                  if c in nn]
+            ke = [t for c, t in (("lich", "the work calendar"), ("loss", "the stop-time data"),
+                                 ("loi", "the defect data")) if c in nn]
+            data_notes.mark_note("Số vô lý: %s; kiểm tra %s." % (tv, " và ".join(kv)),
+                                 "Implausible figure: %s; check %s." % (te, " and ".join(ke)))
+        _ghi_chu_am(am)
         return rows
 
     # ------------------------------------------------------------------ entry

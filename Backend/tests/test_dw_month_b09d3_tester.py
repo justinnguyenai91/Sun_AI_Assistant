@@ -408,8 +408,27 @@ def case_regression():
               if x[:1] in "+-" and not x.startswith(("+++", "---"))]
         lech = [x for x in dl if not b09d3b.search(x)]
         check("(R) _load cua oee_service chi doi phan B09d3b so voi 7652d91 %r" % lech[:3], not lech)
-        check("(R) _view_oee khong doi", inspect.getsource(old.OeeService._view_oee)
-              == inspect.getsource(oe.OeeService._view_oee))
+        # B65-1 co y doi ma _view_oee (phep chia qua chi_so, B53c2 ghi chu) -> khong so nguyen van nua ma so SO:
+        # 300 bo du lieu (lich + dung + quet / ke hoach / loi) x 5 nhom: moi dong view moi = view 7652d91
+        rnd2 = random.Random(20261014)
+        d_oee = []
+        for i in range(300):
+            data = rand_api_data(rnd2)
+            lns = sorted({v for v in data["proc_line"].values()}) or ["L0"]
+            dd = ["2026-10-01", "2026-10-02", "2026-09-30"]
+            for _ in range(rnd2.randint(0, 8)):
+                q = rnd2.choice([1.0, 50.0, 333.0])
+                t = rnd2.choice([0.0, 30.0, 61.5])
+                data["scans"].append({"line": rnd2.choice(lns), "date": rnd2.choice(dd), "po": "", "qty": q,
+                                      "ideal_minutes": q * t / 60.0, "no_tact_qty": 0.0 if t else q})
+            for _ in range(rnd2.randint(0, 4)):
+                data["po"].append({"line": rnd2.choice(lns), "date": rnd2.choice(dd), "plan": rnd2.choice([0.0, 100.0])})
+                data["defects"].append({"line": rnd2.choice(lns), "date": rnd2.choice(dd), "qty": rnd2.choice([0.0, 3.0])})
+            data["scan_rows"] = len(data["scans"])
+            for dims in (["line"], ["line", "month"], ["line", "shift"], ["line", "date"], ["date"]):
+                if o._view_oee(data, list(dims)) != n._view_oee(data, list(dims)):
+                    d_oee.append((i, dims))
+        check("(R) _view_oee: 300 bo du lieu x 5 nhom, so moi = so 7652d91 %r" % d_oee[:3], not d_oee)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

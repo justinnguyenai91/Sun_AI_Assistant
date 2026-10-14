@@ -620,3 +620,23 @@ chains:
           entity: production
           period: {from: "2026-07-01", to: "2026-08-31"}
           bo_loc: {lineCode: "MO01"}
+
+  # ------------------------------------------------------------ ky dang mo: khong phan dinh KPI (B65-1)
+  # H437 (cau that 14/10, H38 a / H41 b / H42 b). KHONG chay phat lai: "hom nay" khong co ban ghi trong snapshots/
+  # -> chay record voi MES that (record_and_eval.py --mode record), ngay lam viec, trong gio ca. Ngay nghi ra
+  # 0 dong -> ty_le_gop "chua cham" (khong do duoc), khong tinh SAI.
+  - id: H437
+    topic: "tinh hinh SX hom nay (ky dang mo, khong cham dat/khong dat) -> hoi lai vi sao phan dinh -> theo model"
+    turns:
+      - question: "tình hình sản xuất hôm nay"
+        expect:
+          text_not_contains: ["đạt KPI", "không đạt", "Không đạt", "trung bình"]
+          text_contains_any: ["tiến độ", "tính đến", "đến giờ", "chưa kết thúc"]
+      # Luot 2: CHUA CHAM o B65-1 (thuoc B65-4). Ky vong: Sun nhan da phan dinh sai vi ky dang mo, giai thich bang
+      # ban nhan dinh (trang thai "kỳ đang mở"), KHONG truy van lai MES (H41 b), khong dua so moi.
+      - question: "Sao bạn lại phán định KPI khi đang diễn ra sản xuất ?"
+        expect: {}
+      - question: "Thống kê theo model đi"
+        expect:
+          group_by_contains: [model]
+          ty_le_gop: {tu: totalActualQty, mau: totalPlanQty}

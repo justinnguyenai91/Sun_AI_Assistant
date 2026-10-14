@@ -320,6 +320,13 @@ def case_so_cu_moi():
                             x["time_defaulted"].pop("to", None)
                     if fa == fb:
                         continue
+                if k == "note":
+                    # B65-1 (H38 a) doi co y cau chu ghi chu ky mo (bo "uoc tinh kha nang hoan thanh", bo cham KPI);
+                    # luat B64-8 can giu: CUNG ky nao co ghi chu, CUNG cau dau "... tinh den HH:MM ngay X"
+                    def _dau(v):
+                        return v if not isinstance(v, str) else v.split(". ", 1)[0]
+                    if [_dau(x) for x in a[k]] == [_dau(x) for x in b[k]]:
+                        continue
                 if k == "month_closed":
                     # cho phep duy nhat: thang '9999-12' / '0000-05' (cu nem ValueError, moi False)
                     mons_n = 18

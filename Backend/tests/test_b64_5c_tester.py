@@ -271,12 +271,20 @@ def case_hop_dong():
     """Ten cot chuan khong bi doi; app.py khong them regex thoi gian."""
     import subprocess
     try:
-        r = subprocess.run(["git", "-C", BACKEND, "diff", "--stat", "b3bcafb", "HEAD", "--", "app/columns.py",
-                            "app/app.py"], capture_output=True, text=True)
+        r = subprocess.run(["git", "-C", BACKEND, "diff", "--stat", "b3bcafb", "HEAD", "--", "app/columns.py"],
+                           capture_output=True, text=True)
+        # B65-1 (luot 2) sua app.py hop le (_tom_tat_du_phong) -> so ca file bao do gia. Kiem dung y: app.py
+        # khong them dong regex nao (thoi gian chi doc o thoi_gian / hieu_thoi_gian).
+        r2 = subprocess.run(["git", "-C", BACKEND, "diff", "-U0", "b3bcafb", "HEAD", "--", "app/app.py"],
+                            capture_output=True, text=True)
     except OSError:  # container khong co git
         return
     if r.returncode == 0:
-        check("columns.py + app.py khong doi so voi b3bcafb", r.stdout.strip() == "", r.stdout)
+        check("columns.py khong doi so voi b3bcafb", r.stdout.strip() == "", r.stdout)
+    if r2.returncode == 0:
+        them = [ln for ln in r2.stdout.splitlines() if ln.startswith("+") and not ln.startswith("+++")
+                and re.search(r"\bre\.(compile|search|match|fullmatch|findall|finditer|sub|split)\(", ln)]
+        check("app.py khong them regex so voi b3bcafb", them == [], them)
 
 
 def case_vong2():

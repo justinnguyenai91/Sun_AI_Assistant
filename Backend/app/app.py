@@ -1,5 +1,7 @@
 import os, uuid, time
 import json
+import math
+from typing import Any
 import re
 import logging
 import httpx
@@ -1020,6 +1022,54 @@ def _endpoint_label(endpoint: str, locale: str) -> str:
     if not pair:
         return str(endpoint or "")
     return pair[0] if is_vi else pair[1]
+
+
+def _la_cot_ty_le(c: Any) -> bool:
+    c = str(c)
+    return ("%" in c or c.endswith("_pct") or c.endswith("_percent") or c.lower().startswith("avg")
+            or "Tact" in c)
+
+
+def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
+    """Cau tom tat khi LLM chet (Groq 429/quota): so dong, tong cot SO LUONG va ty le gop tu ban nhan dinh.
+
+    B65-1: truoc day cong ca cot % (vd plan_attainment_percent cua 30 dong cong thanh 2.700) -> so vo nghia.
+    Cot ty le khong bao gio cong; ty le toan bang chi lay tu nd["tong"] (Σtu ÷ Σmau).
+    """
+    from app.planner import chi_so as _chi_so
+    vi = str(locale or "vi").lower().startswith("vi")
+    rows = [r for r in (result if isinstance(result, list) else []) if isinstance(r, dict)]
+    cols: list = []
+    for r in rows:
+        for c in r.keys():
+            if c not in cols:
+                cols.append(c)
+    num_cols = [c for c in cols
+                if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+                and str(c).lower() not in ('version', 'ordercount') and not _la_cot_ty_le(c)]
+    bits = []
+    for c in num_cols[:3]:
+        # chi_so.so: int qua lon (10**400) / NaN / inf -> None (float() tran se nem OverflowError, vo ca cau)
+        vals = [_chi_so.so(r.get(c)) for r in rows
+                if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)]
+        tot = sum(v for v in vals if v is not None)  # sum (khong fsum): tran ra inf, fsum nem OverflowError
+        if math.isfinite(tot):
+            bits.append(f"{c} = {tot:,.0f}")
+    from app.ai import nhan_dinh as _nd_mod
+    ten = _nd_mod._TEN_VI if vi else _nd_mod._TEN_EN
+    tong = nd.get("tong") if isinstance(nd, dict) and isinstance(nd.get("tong"), dict) else {}
+    for t, g in tong.items():
+        if isinstance(g, dict) and g.get("gop") and g.get("gia_tri") is not None:
+            bits.append(f"{ten.get(t, t)} (Σ/Σ) = {g['gia_tri']:.2f}%")
+    summary = (f"Đã lấy {len(rows)} dòng dữ liệu" if vi else f"Fetched {len(rows)} rows")
+    if bits:
+        summary += (" — tổng: " if vi else " — totals: ") + "; ".join(bits)
+    if isinstance(nd, dict) and nd.get("ky_mo"):
+        summary += (f" (kỳ đang mở, số liệu tính đến {nd.get('tinh_den')})" if vi
+                    else f" (period still running, figures up to {nd.get('tinh_den')})")
+    summary += (". (Phần nhận xét bằng AI tạm thời không khả dụng.)" if vi
+                else ". (AI commentary temporarily unavailable.)")
+    return summary
 
 
 def _empty_result_message(execution_plan: dict, locale: str) -> str:
@@ -2632,11 +2682,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         # 2.5️⃣ Generate Proactive Insights
         # -----------------------
+        # B65-1: BAN NHAN DINH (tong Σ/Σ, trang thai, xep hang) do ma tinh MOT lan, dung chung cho prompt LLM,
+        # tom tat du phong va truong `insights` cu cua response.
         insights = None
+        _nd = None
         if isinstance(result, list) and len(result) > 0:
             try:
+                from app.ai import nhan_dinh as _nd_mod
                 entity = execution_plan.get("entity") if 'execution_plan' in locals() else "production"
-                insights = insights_generator.generate_insights(result, entity=entity, locale=locale)
+                _fs_nd = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
+                          .get("filters") or {})
+                _fs_nd = _fs_nd if isinstance(_fs_nd, dict) else {}
+                _nd = _nd_mod.nhan_dinh(result, entity, ky=(_fs_nd.get("from"), _fs_nd.get("to")),
+                                        nguon={"factory": _fs_nd.get("factoryCode"), "from": _fs_nd.get("from"),
+                                               "to": _fs_nd.get("to"), "entity": entity})
+                insights = insights_generator.tu_nhan_dinh(_nd, locale)
             except Exception as e:
                 logger.warning(f"Failed to generate insights: {_safe_err(e, request, authorization, context)}")
 
@@ -2732,6 +2792,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         insights=insights,
                         period=_period or None,
                         source=_src_plan,
+                        nhan_dinh=_nd,
                     )
             except Exception as e:
                 logger.warning(f"LLM synthesis failed: {_safe_err(e, request, authorization, context)}")
@@ -2747,21 +2808,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # nao la trai nghiem toi. Tom tat bang cong thuc, khong can LLM.
         if isinstance(result, list) and result and not (analysis_text or '').strip():
             try:
-                cols = list(result[0].keys())
-                num_cols = [c for c in cols
-                            if any(isinstance(r.get(c), (int, float)) for r in result)
-                            and c.lower() not in ('version', 'ordercount')]
-                bits = []
-                for c in num_cols[:3]:
-                    tot = sum(float(r.get(c) or 0) for r in result if isinstance(r.get(c), (int, float)))
-                    bits.append(f"{c} = {tot:,.0f}")
-                summary = (f"Đã lấy {len(result)} dòng dữ liệu" if locale == 'vi'
-                           else f"Fetched {len(result)} rows")
-                if bits:
-                    summary += (" — tổng: " if locale == 'vi' else " — totals: ") + "; ".join(bits)
-                summary += (". (Phần nhận xét bằng AI tạm thời không khả dụng.)" if locale == 'vi'
-                            else ". (AI commentary temporarily unavailable.)")
-                analysis_text = summary
+                analysis_text = _tom_tat_du_phong(result, _nd, locale)
                 logger.info('Synthesis khong kha dung -> dung tom tat co ban')
             except Exception as e:
                 logger.warning('Fallback summary that bai: %s', _safe_err(e, request, authorization, context))
