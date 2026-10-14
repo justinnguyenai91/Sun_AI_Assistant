@@ -475,6 +475,48 @@ def case_vong4():
         check("redos4 lap < 1.5s", time.time() - t0 < 1.5, round(time.time() - t0, 2))
 
 
+def case_vong5():
+    H2 = ("2026-07-01", "2026-12-31")
+    for d in NGAY:
+        # luat lop: hai dau la quy + noi khoang -> chi khoang dung hoac hoi_lai
+        for q in ("quý III đến quý IV năm 2026", "Q3→Q4 2026", "quarter 3 to quarter 4 2026", "Q3~Q4 2026"):
+            check("v5 khoang dung %r @%s" % (q, d), ft(q, d) == H2, (ft(q, d), loai(q, d)))
+        check("v5 first..third @%s" % d, ft("first quarter to third quarter 2026", d) == ("2026-01-01", "2026-09-30"),
+              ft("first quarter to third quarter 2026", d))
+        for q in ("từ quý 3 tới hết quý 4 năm nay", "quý 3 đến hết quý 4 2026", "3~4분기", "2026년 1분기에서 3분기까지",
+                  "quý I đến quý V 2026", "2026 Q1–Q3"):
+            r = ft(q, d)
+            ok = r is None or r[0][5:] in ("01-01", "07-01") and (r[1][5:] in ("12-31", "09-30")) and r[0][:4] == r[1][:4] \
+                and (r[0], r[1])[0][5:] != r[1][5:] and not (r[0][5:] == "01-01" and r[1][5:] == "12-31" and "năm nay" not in q and False)
+            # mong: hoi_lai hoac khoang that (>= 2 quy). Mot quy don (3 thang) hay ca nam khi chuoi co hai quy la SAI.
+            kk = None if r is None else (int(r[1][5:7]) - int(r[0][5:7]) + 1)
+            dung = r is None or (kk is not None and kk >= 6 and kk < 12) or kk is None
+            if "năm nay" in q:
+                dung = r is None or (kk is not None and 6 <= kk < 12)
+            check("v5 bien the khong ra mot quy/ca nam %r @%s" % (q, d), dung, (r, loai(q, d)))
+        # am
+        for q in ("3분기 실적", "2026년 3분기", "Q3 2026"):
+            r = ft(q, d)
+            check("v5 am mot quy %r @%s" % (q, d), r is not None and r[0][5:] == "07-01" and r[1][5:] == "09-30", r)
+        r = ft("quý 3 và quý 4", d)
+        check("v5 am quy 3 va quy 4 giu nhu cu @%s" % d, r is not None and r[0][5:] == "07-01" and r[1][5:] == "09-30", r)
+        for q in ("model Q5-Q6", "mã Q0-12"):
+            check("v5 am ma khong ra ky %r @%s" % (q, d), ft(q, d) is None, ft(q, d))
+    # ReDoS: chuoi so dai
+    for dau in ("Q3 đến Q", "2026년 3분기~", "2026년 ", "3rd quarter to ", "quarter ", "first quarter to ", "Q", "분기", "quý ", "từ quý 3 tới hết quý "):
+        for dem in ("0", "1", "3", "9", "٣", "-", " ", "\u200b", "Q3-"):
+            for q in (dau + dem * (20000 // len(dem)), dem * (20000 // len(dem)) + dau,
+                      dau + dem * (10000 // len(dem)) + dau + dem * (10000 // len(dem))):
+                t0 = time.time()
+                try:
+                    te.find(q, D13)
+                    te.hieu_thoi_gian(q, D13)
+                except Exception as e:
+                    check("redos5 exc %r" % dau, False, repr(e))
+                dt = time.time() - t0
+                check("redos5 %r x %r < 0.5s" % (dau, dem), dt < 0.5, round(dt, 2))
+
+
 def main():
     for nm, fn in list(globals().items()):
         if nm.startswith("case_"):
