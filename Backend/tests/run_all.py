@@ -163,6 +163,10 @@ UNIT = [
      ["tests/test_dinh_tuyen_chung.py"], ""),
     ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
      ["tests/test_b65_4_tester.py"], ""),
+    # ~10 s, POST /analyze qua TestClient (Groq / planner / Redis / DB gia)
+    ("B65-2 lượt 1 — tầng 7 kiểm số CHỈ GHI LOG: số đúng không cờ / số bịa có cờ (+ đột biến), đầu vào rác, "
+     "[KiemSo] che token + câu hỏi ≤ 80, ~29 đường /analyze chat_text giống từng byte khi tắt, /history bỏ kiem_so",
+     ["tests/test_kiem_so_chung.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)

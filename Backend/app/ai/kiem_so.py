@@ -1,0 +1,414 @@
+"""B65-2 (tang 7) — kiem so trong cau tra loi, CHE DO CHI GHI LOG.
+
+Moi so trong chat_text phai truy duoc ve nguon: o so cua bang (rows), tong Σ tung cot, chi_so.gop, ty le tung
+dong, ban nhan dinh, cau hoi, ghi chu / data_notes. So khong truy duoc = "so la" -> ghi log [KiemSo] va khoa
+kiem_so trong messages.response_json. KHONG chan, KHONG sua cau tra loi (bat chan la viec B65-2b, sau khi do
+ty le bao nham tren eval).
+
+Luat:
+  - Khong chac -> khong gan co, ghi ly do vao loai_tru (ngay / gio / nam / ma line / so thu tu / so 0 / so
+    khong doc duoc). Bao nham lam hong thuoc do hon la bo sot vai so.
+  - Moi ham cong khai khong nem loi voi dau vao rac (None, chuoi rat dai, ky tu an, dict long sau...).
+  - Trang thai nguon giu trong contextvar nhu data_notes: moi request mot ban; list sua tai cho de task con
+    (asyncio.gather) ghi ve dung request.
+
+Chi dung stdlib (+ chi_so / data_freshness cua Sun).
+"""
+from __future__ import annotations
+
+import bisect
+import contextvars
+import logging
+import math
+import re
+import unicodedata
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from app.planner import chi_so
+
+logger = logging.getLogger(__name__)
+
+_state: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("sun_kiem_so", default=None)
+
+# Gioi han de mot cau tra loi / bang khong lo khong lam cham request (che do log khong duoc ton thoi gian)
+MAX_VAN_BAN = 20000
+MAX_SO_KIEM = 500
+MAX_DONG = 2000
+MAX_O_DONG = 200
+MAX_DUYET = 50000
+MAX_SAU = 30
+MAX_LOAI_TRU = 20
+MAX_SO_LA_LOG = 10
+CAU_HOI_LOG = 80
+
+# Ky tu vo hinh xoa han (ZWSP / ZWNJ / ZWJ / WJ / BOM / soft hyphen / variation selector); khoang trang la -> " "
+_AN_XOA = dict.fromkeys(map(ord, "​‌‍⁠﻿­️︎"), None)
+_AN_CACH = {ord(c): " " for c in "    　"}
+_TRU_UNICODE = {ord("−"): "-", ord("–"): "-"}
+
+_SO = re.compile(r"(?<![\w])[-+]?\d[\d.,]*%?")
+# Che truoc khi tach so — thu tu quan trong (URL truoc ngay, ngay truoc nam). Moi muc: (ly do, regex).
+# Ngay / gio phai chat: "1.234" khong duoc bi coi la ngay 1/23.
+_CHE = [
+    ("url", re.compile(r"https?://\S+")),
+    ("emoji_so", re.compile(r"\d⃣")),
+    ("ngay", re.compile(r"(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?:[ t]\d{1,2}:\d{2}(?::\d{2})?)?(?!\d)")),
+    ("ngay", re.compile(r"(?<!\d)\d{1,2}-\d{1,2}-\d{4}(?!\d)")),
+    ("ngay", re.compile(r"(?<!\d)\d{1,2}\.\d{1,2}\.\d{4}(?!\d)")),
+    ("ngay", re.compile(r"(?<![\d.,])\d{1,2}\s*/\s*(?:\d{4}|\d{1,2}(?:\s*/\s*(?:\d{4}|\d{2}))?)(?![\d.,]?\d)")),
+    ("gio", re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)")),
+    ("gio", re.compile(r"(?<![\w.,])\d{1,2}h(?:\d{2})?\b")),
+    # So thu tu / ten line-may danh so: "ca 2", "top 5", "hang 1", "line 3", "#1", "1st".
+    # Moc ky (thang 9, quy 3, tuan 41, 9월...) KHONG viet o day: lay tu time_expressions.hieu_thoi_gian (_che)
+    ("ky_thu_tu", re.compile(
+        r"\b(?:ca|ngay|shift|day|top|hang|thu|lan|buoc|muc|"
+        r"line|may|nha\s*may|day\s*chuyen|xuong|factory|plant|machine|step|rank|no\.?)\s*#?\d{1,3}(?![\d.,]?\d)")),
+    ("ky_thu_tu", re.compile(r"#\d{1,4}\b|\b\d{1,3}(?:st|nd|rd|th)\b|\d{1,3}\s*(?:위|번째|차|일)")),
+    # [ \t]* thay \s*: hai \s* lien nhau tren dong toan khoang trang (sau khi che ma) = O(n^2)
+    ("so_thu_tu_dong", re.compile(r"(?m)^[ \t]*(?:[-*][ \t]*)?\**\d{1,2}[.)]\**[ \t]+")),
+]
+_HE_SO = [(re.compile(r"\s*(?:nghin|ngan|k)\b"), 1e3), (re.compile(r"\s*(?:trieu|tr)\b"), 1e6),
+          (re.compile(r"\s*ty\b(?!\s*le)"), 1e9)]
+_TRIEU_HOA = re.compile(r"\s*M\b")
+_PHAN_TRAM_SAU = re.compile(r"\s*(?:%|phan\s*tram|percent)")
+_NHOM_NGHIN = {".": re.compile(r"^\d{1,3}(?:\.\d{3})+$"), ",": re.compile(r"^\d{1,3}(?:,\d{3})+$")}
+
+
+# ------------------------------------------------------------------ nguon (contextvar)
+def begin() -> None:
+    """Goi o dau moi cau hoi (canh data_notes.begin)."""
+    _state.set({"rows": [], "nhan_dinh": [], "van_ban": []})
+
+
+def ghi_nguon(rows: Any = None, nhan_dinh: Any = None, van_ban: Any = None) -> None:
+    """Them nguon so cho cau tra loi dang dung. Chua begin() / loi -> bo qua am tham (khong lam vo cau tra loi)."""
+    try:
+        st = _state.get()
+        if st is None:
+            return
+        if isinstance(rows, (list, tuple)) and rows:
+            st["rows"].append(list(rows[:MAX_DONG]))
+        if nhan_dinh is not None:
+            st["nhan_dinh"].append(nhan_dinh)
+        if isinstance(van_ban, (list, tuple)):
+            st["van_ban"].extend(str(x) for x in van_ban if x is not None)
+        elif van_ban is not None:
+            st["van_ban"].append(str(van_ban))
+    except Exception as e:  # noqa: BLE001 — tang log khong duoc lam hong duong chinh
+        logger.warning("[KiemSo] ghi_nguon loi: %s", type(e).__name__)
+
+
+def nguon_hien_tai() -> Dict[str, Any]:
+    st = _state.get() or {}
+    return {"rows": list(st.get("rows") or []), "nhan_dinh": list(st.get("nhan_dinh") or []),
+            "van_ban": list(st.get("van_ban") or [])}
+
+
+# ------------------------------------------------------------------ doc so
+def _gap_ky_tu(c: str) -> str:
+    """Thuong + bo dau MOT ky tu, giu do dai (vi tri so khop giua ban gap va ban goc de cat doan trich)."""
+    if c == "đ" or c == "Đ":
+        return "d"
+    lo = c.lower()
+    if len(lo) != 1:
+        return c
+    g = "".join(ch for ch in unicodedata.normalize("NFD", lo) if unicodedata.category(ch) != "Mn")
+    return g if len(g) == 1 else lo
+
+
+def _lam_sach(text: Any) -> str:
+    t = unicodedata.normalize("NFC", text if isinstance(text, str) else str(text))
+    # surrogate le (input "\ud800") lam encode / regex sau do vo -> thay "?"
+    t = t.encode("utf-8", "replace").decode("utf-8")
+    return t.translate(_AN_XOA).translate(_AN_CACH).translate(_TRU_UNICODE)
+
+
+def _doc(tok: str) -> List[Tuple[float, int]]:
+    """Moi cach doc hop le cua mot token so (khong dau, khong %): [(gia tri, so chu so le)].
+
+    Mo ho "1.234" / "1,234" (nghin hay thap phan) -> ca hai cach; khop mot cach la du. Khong doc duoc -> []."""
+    s = tok.strip().lstrip("+-")
+    if not s:
+        return []
+    if s.isdigit():
+        return [(float(s), 0)]
+    cham, phay = s.count("."), s.count(",")
+    if cham and phay:
+        v = chi_so.so(s)
+        if v is None:
+            return []
+        return [(abs(v), len(s) - max(s.rfind("."), s.rfind(",")) - 1)]
+    sep = "." if cham else ","
+    if (cham or phay) == 1:
+        a, b = s.split(sep)
+        if not a.isdigit() or not b.isdigit():
+            return []
+        out = [(float(a + "." + b), len(b))]
+        if len(b) == 3 and re.match(r"^[1-9]\d{0,2}$", a):
+            out.append((float(a + b), 0))
+        return out
+    if _NHOM_NGHIN[sep].match(s):
+        return [(float(s.replace(sep, "")), 0)]
+    return []
+
+
+def _che(gap: str, goc: Optional[str] = None) -> Tuple[str, List[Tuple[int, int, str]]]:
+    """Thay cac doan ngay / gio / moc ky / ma / thu tu bang khoang trang (giu do dai).
+
+    goc = ban co dau cung do dai voi gap (de hieu_thoi_gian doc dung). Tra (van ban da che, cac doan che)."""
+    doan: List[Tuple[int, int, str]] = []
+    out = list(gap)
+
+    def _xoa(a: int, b: int, ly_do: str) -> None:
+        if any(ch.isdigit() for ch in out[a:b]):
+            doan.append((a, b, ly_do))
+        for i in range(a, b):
+            out[i] = " "
+
+    for ly_do, rx in _CHE[:6]:
+        for m in rx.finditer("".join(out)):
+            _xoa(m.start(), m.end(), ly_do)
+    # Moc ky ("tháng 7 và 8", "quý 3 năm 2025", "T9", "9월"): trung tam thoi gian B64-0 — mot cho dinh nghia.
+    # Doc tren ban co dau, cac doan da che o tren de trong; span tinh tren chuoi dua vao -> cung vi tri voi gap.
+    if goc is not None and len(goc) == len(gap):
+        from app.planner.time_expressions import hieu_thoi_gian
+        dua = "".join(" " if out[i] == " " and gap[i] != " " else goc[i] for i in range(len(gap)))
+        for cum in hieu_thoi_gian(dua):
+            a, b = (cum.get("span") or (0, 0))[:2]
+            if 0 <= a < b <= len(out):
+                _xoa(a, b, "moc_ky")
+    # Ma line / may / PO (FC01, TMS-023-0001, L1): dung luat cua data_freshness — mot cho dinh nghia "ma"
+    from app.services.data_freshness import _CODE_TOKEN
+    for m in _CODE_TOKEN.finditer("".join(out)):
+        _xoa(m.start(), m.end(), "ma")
+    for ly_do, rx in _CHE[6:]:
+        for m in rx.finditer("".join(out)):
+            _xoa(m.start(), m.end(), ly_do)
+    return "".join(out), doan
+
+
+def _token_so(text: Any) -> Tuple[List[Tuple[int, str, List[Tuple[float, int]], bool, Optional[float]]],
+                                    List[Tuple[int, int, str]], str]:
+    """([(vi tri, token, cac cach doc, la %, he so)], cac doan da che, van ban goc da lam sach).
+
+    Nguon cung qua day: ngay / ma trong nguon ("2026-10-14", "FC01") khong dong gop 14 / 1 vao tap so hop le."""
+    goc = _lam_sach(text)[:MAX_VAN_BAN]
+    gap = "".join(_gap_ky_tu(c) for c in goc)
+    da_che, doan = _che(gap, goc)
+    out = []
+    for m in _SO.finditer(da_che):
+        tok = m.group(0)
+        pct = tok.endswith("%")
+        tok = (tok[:-1] if pct else tok).rstrip(".,")
+        het = m.start() + len(tok)
+        if not pct:
+            pct = bool(_PHAN_TRAM_SAU.match(gap, het))
+        he_so = None
+        for rx, f in _HE_SO:
+            if rx.match(gap, het):
+                he_so = f
+                break
+        # "M" hoa = trieu; "m" thuong la met -> xet tren ban goc (ban gap da thuong hoa)
+        if he_so is None and _TRIEU_HOA.match(goc, het):
+            he_so = 1e6
+        # "9"*400 -> float inf: sai so inf khop moi thu -> bo, de token roi vao "khong_doc_duoc"
+        out.append((m.start(), tok, [(v, d) for v, d in _doc(tok) if math.isfinite(v)], pct, he_so))
+    return out, doan, goc
+
+
+# ------------------------------------------------------------------ tap so hop le
+def _them(tap: List[float], v: Any) -> None:
+    f = chi_so.so(v) if not isinstance(v, float) else v
+    if f is None or not math.isfinite(f):
+        return
+    tap.append(abs(f))
+    if abs(f) <= 1:
+        tap.append(abs(f) * 100)
+
+
+def _them_van_ban(tap: List[float], s: Any) -> None:
+    for _p, _t, docs, _pct, he_so in _token_so(s)[0]:
+        for v, _d in docs:
+            _them(tap, v)
+            if he_so:
+                _them(tap, v * he_so)
+
+
+def _duyet(tap: List[float], obj: Any, dem: List[int], sau: int = 0) -> None:
+    """Moi so (va so trong chuoi) cua cau truc long nhau; gioi han do sau / so phan tu."""
+    dem[0] += 1
+    if sau > MAX_SAU or dem[0] > MAX_DUYET:
+        return
+    if isinstance(obj, bool) or obj is None:
+        return
+    if isinstance(obj, (int, float)):
+        # khong float(obj) tran: int 10**400 nem OverflowError -> chi_so.so tra None
+        _them(tap, obj)
+    elif isinstance(obj, str):
+        if obj.strip():
+            _them_van_ban(tap, obj[:2000])
+    elif isinstance(obj, dict):
+        for v in list(obj.values())[:MAX_O_DONG * 5]:
+            _duyet(tap, v, dem, sau + 1)
+    elif isinstance(obj, (list, tuple, set)):
+        for v in list(obj)[:MAX_DUYET]:
+            _duyet(tap, v, dem, sau + 1)
+    else:
+        f = chi_so.so(obj)
+        if f is not None:
+            _them(tap, f)
+
+
+_CHI_SO_GOP = ("plan_attainment", "defect", "yield", "oa", "op", "oq", "oee")
+
+
+def _them_gop(tap: List[float], g: Any) -> None:
+    if not isinstance(g, dict):
+        return
+    for k in ("gia_tri", "tu", "mau", "so_dong"):
+        if g.get(k) is not None:
+            _them(tap, g.get(k))
+    for tp in (g.get("thanh_phan") or {}).values():
+        _them_gop(tap, tp)
+
+
+def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int]) -> None:
+    ds = [r for r in list(rows or [])[:MAX_DONG] if isinstance(r, dict)]
+    if not ds:
+        _duyet(tap, rows, dem)
+        return
+    _them(tap, float(len(ds)))
+    tong: Dict[str, float] = {}
+    nhan: Dict[str, set] = {}
+    for r in ds:
+        for k, v in list(r.items())[:MAX_O_DONG]:
+            f = None if isinstance(v, (bool, dict, list)) else chi_so.so(v)
+            if f is not None:
+                tong[k] = tong.get(k, 0.0) + f
+                _them(tap, f)
+                if isinstance(v, str):  # chuoi mo ho "1.234" -> them ca cach doc kia
+                    _them_van_ban(tap, v)
+            elif isinstance(v, str):
+                nhan.setdefault(k, set()).add(v)
+                _them_van_ban(tap, v)
+            elif isinstance(v, (dict, list)):
+                _duyet(tap, v, dem)
+        # Ty le tung dong (ty_le_dat / loi / yield / OA / OP / OQ / OEE) tinh bang chinh chi_so
+        for cs in _CHI_SO_GOP:
+            _them_gop(tap, chi_so.gop([r], cs))
+    for v in tong.values():
+        _them(tap, v)
+    for vs in nhan.values():
+        _them(tap, float(len(vs)))
+    for cs in _CHI_SO_GOP:
+        _them_gop(tap, chi_so.gop(ds, cs))
+
+
+def tap_hop_le(nguon: Any, cau_hoi: Any = None) -> List[float]:
+    """Danh sach (da sap xep) tri tuyet doi moi so co nguon."""
+    tap: List[float] = []
+    dem = [0]
+    n = nguon if isinstance(nguon, dict) else {}
+    for rows in n.get("rows") or []:
+        _tap_tu_rows(tap, rows, dem)
+    for nd in n.get("nhan_dinh") or []:
+        _duyet(tap, nd, dem)
+    for s in list(n.get("van_ban") or []) + ([cau_hoi] if cau_hoi else []):
+        if s is not None:
+            _them_van_ban(tap, s)
+    return sorted(x for x in tap if math.isfinite(x))
+
+
+def _co_trong(tap: List[float], v: float, sai: float) -> bool:
+    i = bisect.bisect_left(tap, v - sai)
+    return i < len(tap) and tap[i] <= v + sai
+
+
+# ------------------------------------------------------------------ kiem
+def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
+    """{so_cau: so luong so da xet trong cau tra loi, so_la: [{gia_tri, doan}], loai_tru: [{gia_tri, ly_do}]}.
+
+    Khong bao gio nem loi: loi ben trong -> so_la rong + loai_tru ghi ly do."""
+    out: Dict[str, Any] = {"so_cau": 0, "so_la": [], "loai_tru": []}
+    try:
+        if text is None or (isinstance(text, str) and not text.strip()):
+            out["loai_tru"].append({"gia_tri": None, "ly_do": "van_ban_rong"})
+            return out
+        if len(str(text)) > MAX_VAN_BAN:
+            out["loai_tru"].append({"gia_tri": None, "ly_do": "cat_%d_ky_tu" % MAX_VAN_BAN})
+        tap = tap_hop_le(nguon, cau_hoi)
+        toks, doan_che, goc = _token_so(text)
+        for _p, tok, docs, pct, he_so in toks[:MAX_SO_KIEM]:
+            if not docs:
+                out["loai_tru"].append({"gia_tri": tok[:20], "ly_do": "khong_doc_duoc"})
+                continue
+            if all(v == 0 for v, _d in docs):
+                out["loai_tru"].append({"gia_tri": tok[:20], "ly_do": "so_0"})
+                continue
+            # "2025" tran (khong kem chu thoi gian) hieu_thoi_gian khong bat -> khong chac la nam hay so luong:
+            # khong gan co. Kiem bang so, khong them regex thoi gian (B64-0: moi cum thoi gian o time_expressions)
+            if not pct and not he_so and tok.isdigit() and len(tok) == 4 and 1900 <= int(tok) <= 2099:
+                out["loai_tru"].append({"gia_tri": tok, "ly_do": "so_nam"})
+                continue
+            out["so_cau"] += 1
+            khop = False
+            for v, d in docs:
+                sai = 0.5 * 10 ** (-d) + (0.05 if pct else 0.0) + 1e-9 * max(1.0, v)
+                if _co_trong(tap, v, sai) or (he_so and _co_trong(tap, v * he_so, sai * he_so)):
+                    khop = True
+                    break
+            if not khop:
+                tu = max(0, _p - 12)
+                out["so_la"].append({"gia_tri": tok[:20] + ("%" if pct else ""),
+                                     "doan": goc[tu:tu + 30].replace("\n", " ")})
+        if len(toks) > MAX_SO_KIEM:
+            out["loai_tru"].append({"gia_tri": None, "ly_do": "qua_%d_so" % MAX_SO_KIEM})
+        for a, b, ly_do in doan_che:
+            if len(out["loai_tru"]) >= MAX_LOAI_TRU:
+                break
+            out["loai_tru"].append({"gia_tri": goc[a:b].strip()[:20], "ly_do": ly_do})
+    except Exception as e:  # noqa: BLE001 — khong chac -> khong gan co
+        logger.warning("[KiemSo] kiem loi: %s", type(e).__name__)
+        out = {"so_cau": 0, "so_la": [], "loai_tru": [{"gia_tri": None, "ly_do": "loi_%s" % type(e).__name__}]}
+    out["loai_tru"] = out["loai_tru"][:MAX_LOAI_TRU]
+    return out
+
+
+# ------------------------------------------------------------------ ghi log
+def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any = None,
+            che_bi_mat: Any = None) -> Optional[Dict[str, Any]]:
+    """Kiem chat_text cua payload tren nguon da ghi + planner_result.data + data_notes, ghi MOT dong log [KiemSo].
+
+    che_bi_mat: ham che token (mes_token.scrub_secrets + bi mat cua request) — che cau hoi va doan trich TRUOC khi
+    cat, de khong con nua token nao lot ra log / response_json. Tra ban ghi cho response_json (None neu loi)."""
+    try:
+        p = payload if isinstance(payload, dict) else {}
+        n = nguon_hien_tai()
+        pr = p.get("planner_result")
+        data = pr.get("data") if isinstance(pr, dict) else None
+        if isinstance(data, list) and data:
+            n["rows"].append(data[:MAX_DONG])
+        try:
+            from app.adapters import data_notes
+            for note in data_notes.snapshot().get("notes") or []:
+                n["van_ban"].extend(str(x) for x in (note if isinstance(note, (list, tuple)) else [note]))
+        except Exception:  # noqa: BLE001
+            pass
+        q = str(cau_hoi or "")
+        text = p.get("chat_text")
+        if che_bi_mat is not None:
+            q = che_bi_mat(q)
+            text = che_bi_mat(text) if isinstance(text, str) else text
+        kq = kiem(text, q, n)
+        intent = p.get("intent") if isinstance(p.get("intent"), dict) else {}
+        rec = {"request_id": request_id, "answer_kind": answer_kind,
+               "nguon": (str(intent.get("source"))[:40] if intent.get("source") is not None else None),
+               "cau_hoi": _lam_sach(q)[:CAU_HOI_LOG], "so_cau": kq["so_cau"],
+               "so_la_tong": len(kq["so_la"]), "so_la": kq["so_la"][:MAX_SO_LA_LOG],
+               "loai_tru": kq["loai_tru"]}
+        import json as _json
+        logger.info("[KiemSo] " + _json.dumps(rec, ensure_ascii=False, default=str))
+        return rec
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[KiemSo] ghi log loi: %s", type(e).__name__)
+        return None
