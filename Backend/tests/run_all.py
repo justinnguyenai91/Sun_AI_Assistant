@@ -148,6 +148,8 @@ UNIT = [
     ("B65-4 — định tuyến chung: bộ chọn quyết thì regex không đè (3 tin 13/10), chọn None giống 12273de (lưới "
      "~900 ca), E2 thu hẹp, [GopY] chỉ log, grep gác regex cũ chỉ ở dự phòng",
      ["tests/test_dinh_tuyen_chung.py"], ""),
+    ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
+     ["tests/test_b65_4_tester.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
