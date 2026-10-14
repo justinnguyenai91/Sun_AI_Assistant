@@ -164,15 +164,33 @@ for ln in vd:
         ok = False
     check("prompt: vi du la JSON hop le: " + ln[:50], ok and ln.startswith("- '"), ln[:90])
 check("prompt local <= 996+60 byte", len(QR.LOCAL_SYSTEM_PROMPT.encode("utf-8")) <= 1056, len(QR.LOCAL_SYSTEM_PROMPT.encode("utf-8")))
-p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py", "app/columns.py"],
+p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py"],
                    cwd=BACKEND, capture_output=True, text=True)
 # B64-2 (13/10) co y doi tra_kho_llm.py 3 dong (alias _VN va khoa cache qua gio_vn); chi cho phep dung dong ve gio_vn
-p2 = subprocess.run(["git", "diff", "-U0", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py", "app/columns.py"],
+p2 = subprocess.run(["git", "diff", "-U0", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py"],
                     cwd=BACKEND, capture_output=True, text=True)
 doi = [l for l in p2.stdout.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
 chi_gio = all(("gio_vn" in l or "_VN" in l or "timedelta" in l or "datetime" in l or "timezone" in l) for l in doi)
-check("tra_kho_llm.py va columns.py khong doi so voi 55c7489 ngoai dong gio_vn cua B64-2 (hoac khong co git)",
-      p.returncode != 0 or p.stdout.strip() == "" or ("columns.py" not in p.stdout and chi_gio and len(doi) <= 12), p.stdout)
+check("tra_kho_llm.py khong doi so voi 55c7489 ngoai dong gio_vn cua B64-2 (hoac khong co git)",
+      p.returncode != 0 or p.stdout.strip() == "" or (chi_gio and len(doi) <= 12), p.stdout)
+
+
+def _cot_ngoai_num(src):
+    # B65-2 sua hop le THAN columns._num (dung chung chi_so.so) + import chi_so -> bo hai nut do roi so AST.
+    # Y goc giu nguyen: ALIASES, ten cot chuan, ham khac cua columns.py khong doi.
+    import ast
+    t = ast.parse(src)
+    t.body = [n for n in t.body
+              if not (isinstance(n, ast.FunctionDef) and n.name == "_num")
+              and not (isinstance(n, ast.ImportFrom) and n.module == "app.planner.chi_so")]
+    return ast.dump(t)
+
+
+_goc = subprocess.run(["git", "show", "55c7489:Backend/app/columns.py"], cwd=BACKEND, capture_output=True, text=True)
+if _goc.returncode == 0:
+    with open(os.path.join(BACKEND, "app", "columns.py"), encoding="utf-8") as _fh:
+        _nay = _fh.read()
+    check("columns.py khong doi so voi 55c7489 ngoai than _num (B65-2)", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
 
 # ---- 6. ReDoS
 t0 = time.time()
@@ -207,9 +225,12 @@ check("log loi khong in loi tho", h.ds and all("SECRET" not in m and "10.1.2.3" 
 check("log loi chi in ten loai", any("RuntimeError" in m for m in h.ds), h.ds)
 
 # ---- hop dong: ten cot chuan khong doi, tai lieu FE con khop
-p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "app/columns.py", "../docs/huong-dan-FE-tich-hop-Sun.md"],
+# columns.py: da kiem bang AST o tren (chi than _num duoc doi, B65-2); o day giu nguyen tai lieu FE
+p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "../docs/huong-dan-FE-tich-hop-Sun.md"],
                    cwd=BACKEND, capture_output=True, text=True)
 check("hop dong cot / huong dan FE khong doi", p.returncode != 0 or p.stdout.strip() == "", p.stdout)
+if _goc.returncode == 0:
+    check("hop dong cot: ALIASES va ham khac cua columns.py khong doi", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
 
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)

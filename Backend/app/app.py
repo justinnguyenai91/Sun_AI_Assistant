@@ -177,19 +177,44 @@ def _num(v):
 _COT_KHONG_DO = ("month", "factoryCode", "factory_code", "year")
 
 
+# B65-2 vong sua: chi so "it la tot" (loi / dung may): 0 la so do THAT va la cau tra loi dung cua "thap nhat"
+# -> khong bao gio coi dong 0 cua chi so nay la dong dien.
+_CHI_SO_KHONG_LA_TOT = ("defect", "error", "fail", "reject", "scrap", "stop", "downtime",
+                        "loi", "lỗi", "hỏng", "dừng", "dung_may", "dungmay")
+
+
+def _chi_so_khong_la_tot(metric_col, question) -> bool:
+    c = str(metric_col or "").lower()
+    q = str(question or "").lower()
+    # "ng" chi khop dau ten cot (ng / ng_qty / ngQty): chuoi con "ng_" / "ngqty" an nham "planning_qty", "longQty"
+    return (c == "ng" or c.startswith(("ng_", "ngqty")) or any(h in c for h in _CHI_SO_KHONG_LA_TOT)
+            or any(h in q for h in ("lỗi", "defect", "hỏng", "dừng", "downtime", "stop", "error", "reject")))
+
+
 def _dong_dien_thang(r) -> bool:
     """Dong co dang dong planner._zero_month_row: co thang, moi o con lai la None hoac so 0 (it nhat mot so 0).
-    Chuoi / bool / so khac 0 bat ky -> dong that."""
+    Chuoi / bool / so khac 0 bat ky -> dong that.
+    B65-2 vong sua: duong offline chi nhan rows (cache khong giu meta thang_khong_du_lieu cua planner) nen chi coi
+    la dong dien khi CHAC: >= 2 cot so do cung 0/None. Bang thang + 1 cot so: thang 0 that khong phan biet duoc
+    voi dong dien -> giu dong (khong chac thi khong bo)."""
     if not isinstance(r, dict) or not r.get("month"):
         return False
     co_khong = False
+    so_cot = 0
     for k, v in r.items():
-        if k in _COT_KHONG_DO or v is None:
+        if k in _COT_KHONG_DO:
+            continue
+        if k in _LABEL_COLS and v is None:
+            # cot nhan (line/model...) bi planner dat None: khong phai cot so do, khong dem
+            continue
+        if v is None:
+            so_cot += 1
             continue
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v != 0:
             return False
         co_khong = True
-    return co_khong
+        so_cot += 1
+    return co_khong and so_cot >= 2
 
 
 def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> str | None:
@@ -226,7 +251,7 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     # B65-2 (luat B65-1 "top-N khong chen dong 0"): dong planner dien cho thang trong (toan 0 / None) khong phai so
     # do -> khong duoc la "thap nhat". Bo khoi xep hang va neu ten thang. Moi dong deu dang do -> khong chac
     # dong nao la dong dien -> giu nguyen hanh vi cu.
-    dien = [r for r, _v in scored if _dong_dien_thang(r)]
+    dien = [] if _chi_so_khong_la_tot(metric_col, question) else [r for r, _v in scored if _dong_dien_thang(r)]
     if dien and len(dien) < len(scored):
         scored = [(r, v) for r, v in scored if not _dong_dien_thang(r)]
     else:

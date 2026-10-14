@@ -34,6 +34,7 @@ _state: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVa
 MAX_VAN_BAN = 20000
 MAX_SO_KIEM = 500
 MAX_DONG = 2000
+MAX_DONG_CHI_TIET = 300
 MAX_O_DONG = 200
 MAX_DUYET = 50000
 MAX_SAU = 30
@@ -152,6 +153,60 @@ def _doc(tok: str) -> List[Tuple[float, int]]:
     return []
 
 
+_CHU = re.compile(r"[a-z]+")
+
+
+def _so_ngay(out: List[str], a: int, b: int) -> bool:
+    """out[a:b] la 1-2 chu so 1..31 dung rieng (khong dinh so / "1,234" hai ben)."""
+    if not (0 <= a < b <= len(out)) or b - a > 2 or not all(c.isdigit() for c in out[a:b]):
+        return False
+    if a > 0 and (out[a - 1].isdigit() or (out[a - 1] in ".," and a > 1 and out[a - 2].isdigit())):
+        return False
+    if b < len(out) and (out[b].isdigit() or (out[b] in ".," and b + 1 < len(out) and out[b + 1].isdigit())):
+        return False
+    return 1 <= int("".join(out[a:b])) <= 31
+
+
+def _che_ngay_ten_thang(gap: str, out: List[str], xoa) -> None:
+    """B65-2 vong sua: so NGAY dung sat ten thang tieng Anh ("Oct 14, 2026", "14 Oct 2026", "September 9").
+
+    Vi sao o day: hieu_thoi_gian chi hieu phan thang ("14 Oct 2026" -> span "Oct 2026", khong gom 14) hoac khong
+    hieu ca cum ("Oct 14, 2026" -> []), nen so ngay bi gan co nham va lam lech ti le bao nham (B65-2b). Doi
+    find() de hieu ngay se doi dinh tuyen — ngoai pham vi. Ten thang lay tu bang _MONTH_NAMES cua trung tam thoi
+    gian (khong viet regex thoi gian rieng, luat B64-0). Bo "may": "5 may" = "5 máy" viet khong dau; "May 5" da
+    duoc che o ky_thu_tu. Duyet tren gap (ten thang co the da bi che boi moc_ky), chu so doc tren out."""
+    from app.planner.time_expressions import _MONTH_NAMES
+    n = len(out)
+    for m in _CHU.finditer(gap):
+        w = m.group(0)
+        if w == "may" or w not in _MONTH_NAMES:
+            continue
+        # ben phai: "Oct. 14", "Oct 14, 2026", "September 9th"
+        i = m.end()
+        if i < n and gap[i] == ".":
+            i += 1
+        k = i
+        while k < n and k - i < 2 and gap[k] in " ,":
+            k += 1
+        if k > i:
+            j = k
+            while j < n and j - k < 3 and out[j].isdigit():
+                j += 1
+            if _so_ngay(out, k, j):
+                xoa(k, j, "ngay")
+        # ben trai: "14 Oct 2026", "14 October"
+        k = m.start()
+        i = k
+        while i > 0 and k - i < 2 and gap[i - 1] == " ":
+            i -= 1
+        if i < k:
+            j = i
+            while j > 0 and i - j < 3 and out[j - 1].isdigit():
+                j -= 1
+            if _so_ngay(out, j, i):
+                xoa(j, i, "ngay")
+
+
 def _che(gap: str, goc: Optional[str] = None) -> Tuple[str, List[Tuple[int, int, str]]]:
     """Thay cac doan ngay / gio / moc ky / ma / thu tu bang khoang trang (giu do dai).
 
@@ -177,6 +232,7 @@ def _che(gap: str, goc: Optional[str] = None) -> Tuple[str, List[Tuple[int, int,
             a, b = (cum.get("span") or (0, 0))[:2]
             if 0 <= a < b <= len(out):
                 _xoa(a, b, "moc_ky")
+        _che_ngay_ten_thang(gap, out, _xoa)
     # Ma line / may / PO (FC01, TMS-023-0001, L1): dung luat cua data_freshness — mot cho dinh nghia "ma"
     from app.services.data_freshness import _CODE_TOKEN
     for m in _CODE_TOKEN.finditer("".join(out)):
@@ -280,22 +336,31 @@ def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int]) -> None:
     _them(tap, float(len(ds)))
     tong: Dict[str, float] = {}
     nhan: Dict[str, set] = {}
-    for r in ds:
+    # B65-2 vong sua: ban_ghi chay dong bo trong request — bang 2000 dong mat ~1,6 s (moi chuoi o qua _token_so +
+    # hieu_thoi_gian, moi dong 7 lan chi_so.gop). Phan dat chi lam cho MAX_DONG_CHI_TIET dong dau va moi chuoi
+    # mot lan; o so, tong cot, so nhan, ty le ca bang van tinh tren toan bang (re). Chi la log: payload khong doi.
+    da_doc: set = set()
+    for i, r in enumerate(ds):
+        chi_tiet = i < MAX_DONG_CHI_TIET
         for k, v in list(r.items())[:MAX_O_DONG]:
             f = None if isinstance(v, (bool, dict, list)) else chi_so.so(v)
             if f is not None:
                 tong[k] = tong.get(k, 0.0) + f
                 _them(tap, f)
-                if isinstance(v, str):  # chuoi mo ho "1.234" -> them ca cach doc kia
+                if isinstance(v, str) and chi_tiet and v not in da_doc:  # chuoi mo ho "1.234" -> ca cach doc kia
+                    da_doc.add(v)
                     _them_van_ban(tap, v)
             elif isinstance(v, str):
                 nhan.setdefault(k, set()).add(v)
-                _them_van_ban(tap, v)
-            elif isinstance(v, (dict, list)):
+                if chi_tiet and v not in da_doc:
+                    da_doc.add(v)
+                    _them_van_ban(tap, v)
+            elif isinstance(v, (dict, list)) and chi_tiet:
                 _duyet(tap, v, dem)
         # Ty le tung dong (ty_le_dat / loi / yield / OA / OP / OQ / OEE) tinh bang chinh chi_so
-        for cs in _CHI_SO_GOP:
-            _them_gop(tap, chi_so.gop([r], cs))
+        if chi_tiet:
+            for cs in _CHI_SO_GOP:
+                _them_gop(tap, chi_so.gop([r], cs))
     for v in tong.values():
         _them(tap, v)
     for vs in nhan.values():
