@@ -197,7 +197,71 @@ def _chia_cua_moc_ro(x, ds):
     return any(y["loai"] == "moc" and y["key"] != "now" and 0 <= y["span"][0] - e <= 2 for y in ds)
 
 
+# B64-5c doi find() CO CHU DICH (ke hoach B64-5c-planner.md). Mien tru HEP: chi khoa moi, chi khi cum
+# khop TRON dang da duyet, va ky cu thuoc dung loai da biet (ca nam / None / cung khoang ma cum hep hon /
+# mot thang nuot hai dau ngay). Khac biet nao khac van la loi.
+_B64_5C_NAM_TRUOC = re.compile(
+    r"(?:n[aă]m|c[uủ]a|tr[oò]ng|year|in|of)\W*\d{4}\W*"
+    r"(?:th[aá]ng\W*\d{1,2}|qu[yý]\W*(?:[1-4]|i{1,3}|iv)|month\W*\d{1,2}|q[1-4]|quarter\W*[1-4]|[a-z]{3,9})", re.I)
+_B64_5C_KHOANG_NGAY = re.compile(
+    r"(?:t[uừ]\s*)?(?:ng[aà]y\s*)?\d{1,2}\s*th[aá]ng\s*\d{1,2}(?:\s*(?:/|n[aă]m)\s*\d{4})?\s*\S{1,3}\s*"
+    r"(?:ng[aà]y\s*)?\d{1,2}\s*th[aá]ng\s*\d{1,2}(?:\s*(?:/|n[aă]m)\s*\d{4})?", re.I)
+_B64_5C_N_THANG = re.compile(
+    r"\d{1,2}\s*th[aá]ng\s*(?:[dđ][aầ]u|cu[oố]i)\s*(?:c[uủ]a\s*)?n[aă]m\s*\d{4}"
+    r"|(?:first|last)\s+\d{1,2}\s+months?\s+(?:of|in)\s+(?:(?:the\s+)?year\s+)?\d{4}", re.I)
+_B64_5C_TIEN_TO = r"(?:n[aă]m|c[uủ]a|tr[oò]ng)\s*(?:19|20)\d{2}\s*(?:[-–,]\s*)?"
+_B64_5C_NAM_TRUOC_NGAY = re.compile(_B64_5C_TIEN_TO + r"th[aá]ng\s*\d{1,2}\s*(?:,\s*)?ng[aà]y\s*\d{1,2}", re.I)
+_B64_5C_NAM_TRUOC_KHOANG = re.compile(_B64_5C_TIEN_TO + r"(?:t[uừ]\s*)?th[aá]ng\s*\d{1,2}\s*\D{1,12}?\d{1,2}", re.I)
+
+
+def _b64_5c_doi_co_chu_dich(a, b):
+    # ky tu rong 0 giua cac tu (dan tu Zalo/Excel): mau YAML nhan qua @KT@, \s o day thi khong
+    k, t = b["key"], re.sub("[​-‍⁠﻿]", " ", b["text"])
+    if k in ("month_year", "quarter_year") and _B64_5C_NAM_TRUOC.fullmatch(t):
+        # cu: ca nam / None; thang/quy TRAN bo qua nam nguoi dung ghi ("thang 9" trong "cua 2026 thang 9" ->
+        # 9/2027 khi hom nay 29/02/2028); hoac CUNG khoang ma cum hep hon ("2025 Q3" trong "in 2025 Q3")
+        return a is None or a["key"] == "year" or (
+            a["key"] in ("month", "quarter") and not re.search(r"\d{4}", a["text"])) or (
+            a["key"] == "quarter_year" and (a["from"], a["to"]) == (b["from"], b["to"]))
+    if k == "date_range" and _B64_5C_KHOANG_NGAY.fullmatch(t):
+        # cu: mot thang / mot ngay / khoang thang lech ("thang 12 nam 2025 den 5") — nuot hai dau ngay
+        return a is None or a["key"] in ("month", "month_year", "day_text", "month_span")
+    if k == "month_span" and _B64_5C_N_THANG.fullmatch(t):
+        # cu: hoi lai "N thang" tran (None), ca nam (7c7fb58 chua co bare_n_period), hoac "last N months"
+        # bo mat "of <nam>"
+        return a is None or a["key"] in ("year", "last_n_months")
+    if k.startswith("last_n_") and t.startswith("지난"):
+        return a is None
+    # B64-5c vong 2 (tester B64-5c): cac cach viet duoi day truoc mat nam / mat ky / dao khoang
+    if k == "quarter_year" and re.fullmatch(r"q[1-4]\s*n[aă]m\s*\d{4}", t, re.I):
+        return a is None or a["key"] == "year"          # "Q3 nam 2026": cu ra ca nam
+    if k == "day_text" and _B64_5C_NAM_TRUOC_NGAY.fullmatch(t):
+        return a is None or a["key"] == "year"          # "nam 2026 thang 9 ngay 5": cu ra ca nam
+    if k == "month_span" and _B64_5C_NAM_TRUOC_KHOANG.fullmatch(t):
+        # cu: "thang 9 den thang 12" bo mat nam dung truoc -> cung thang, nam bat ky
+        return a is None or (a["key"] == "month_span" and (a["from"][5:], a["to"][5:]) == (b["from"][5:], b["to"][5:]))
+    if k == "date_range" and re.search(r"[a-z]\s+(?:to|until|through|thru)\s+\d|\d\s+(?:to|until|through|thru)\s+[a-z]", t, re.I):
+        # "3 September to 20 September": cu lay ca thang (ten thang dau) hoac mot ngay ("September 20, 2025")
+        return a is None or a["key"] in ("month", "month_year", "day_text")
+    # B64-5c vong 3: "3/9/2026 - 20/9/2026" khong "tu" — cu chi lay ngay dau (day_full); "nam 2026 quy 3 den
+    # quy 4" — cu ra ca nam / mot quy
+    if k == "date_range" and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}\s*\S{1,3}\s*\d{1,2}/\d{1,2}/\d{4}", t):
+        return a is None or (a["key"] == "day_full" and a["from"] == a["to"] == b["from"])
+    # vong 4 (reviewer): moi dang khoang quy co nam ("Q3 den Q4 nam 2026", "Q3 2025 den Q4 2026") — cu mot quy / ca nam
+    # vong 5: them dang Han "2026년 3분기 ~ 4분기" (cu chi ra 3분기) — dung hai dau 분기
+    if k == "month_span" and (len(re.findall(r"(?:qu[yý]|(?<![a-z0-9])q)\s*(?:[1-4]|iv|i{1,3})\b", t, re.I)) == 2
+                              or len(re.findall(r"\d\s*분기", t)) == 2
+                              or re.fullmatch(_B64_5C_TIEN_TO + r"qu[yý]\s*\w+\s*\D{1,12}?\s*\w+", t, re.I)):
+        return a is None or a["key"] in ("year", "quarter", "quarter_year")
+    if k == "date_range" and a is not None and a["key"] == "date_range" and int(b["from"][:4]) + 1 == int(b["to"][:4]):
+        # "tu 20/12 den 5/1": cu tu dao thanh 05/01-20/12 cung nam (hoac 01/01-31/12); moi vat nam
+        return a["from"][:4] == a["to"][:4] and a["from"][5:] == b["to"][5:] and a["to"][5:] == b["from"][5:]
+    return False
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if b is not None and _b64_5c_doi_co_chu_dich(a, b):
+        return True
     if b is None:
         # B64-5 v3 (dieu phoi 12/10/2026): cau co BAT KY phan tu hoi_lai -> ca ky chua ro -> find() None,
         # ke ca khi cu tra moc cua cum con lai ("T9-T7 ... thang 09/2025-07/2026"). Chi tha khi that su

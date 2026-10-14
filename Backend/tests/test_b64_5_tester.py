@@ -464,7 +464,10 @@ for _q, _w in (("của 2026 quý 4", ("2026-10-01", "2026-12-31")), ("của 2026
                ("của 2026   quý 3", ("2026-07-01", "2026-09-30"))):
     check("v6 cum cu the %r" % _q, ft(_q, D6) == _w, ft(_q, D6))
 check("v6 theo ngay cua 2026 thang 9 chia ngay", "chia_nhom" in loai("theo ngày của 2026 tháng 9", D6))
-for _q in ("của 2025 quý 3", "của 2026 tuần 3", "theo tuần 09/2026"):
+# B64-5c (ke hoach B64-5c-planner.md): "cua 2025 quy 3" = quy 3/2025 (nam dung truoc quy), truoc la hoi lai
+check("v6 B64-5c 'của 2025 quý 3' = Q3/2025", ft("của 2025 quý 3", D6) == ("2025-07-01", "2025-09-30"),
+      ft("của 2025 quý 3", D6))
+for _q in ("của 2026 tuần 3", "theo tuần 09/2026"):
     check("v6 hoi_lai %r" % _q, ft(_q, D6) is None and "hoi_lai" in loai(_q, D6), (ft(_q, D6), loai(_q, D6)))
 # ranh 12 ky tu: x*k + khoang trang truoc thang 9; k<=10 -> thang 9 (khoang <=12), k>=11 -> khong con lien quan
 for _k in range(0, 11):

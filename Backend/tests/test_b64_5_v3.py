@@ -126,10 +126,10 @@ def phan_a():
               # luat B: hai nam / khoang nam / moc mau thuan
               "của 2026 và 2025", "của 2026, 2025", "of 2026 and 2025", "của 2026 đến 2027", "cua 2026 den 2027",
               "in 2026 to 2027", "của 2026 hôm qua", "of 2026 yesterday", "của 2026 tháng trước",
-              # moc cu the NGOAI nam (thang 12 chua toi -> 12/2025) / tuan so
-              "của 2026 tháng 12", "của 2026 tuần 3", "của 2026 năm 2025",
-              # gioi tu Anh + moc cu the: cu (6cbb0e1) ra ca nam, B64-0 khoa find cu == moi -> hoi lai
-              "in 2026 September", "for 2026 quarter 3"):
+              # tuan so / hai nam. ("cua 2026 thang 12" B64-5c: nam dung truoc thang = thang 12/2026, kiem duoi)
+              "của 2026 tuần 3", "của 2026 năm 2025",
+              # gioi tu Anh + moc cu the ngoai danh sach B64-5c (for/quarter): van hoi lai
+              "for 2026 quarter 3"):
         f = ft(q)
         check("A7 nam co duoi -> hoi lai %r" % q, f is None and "hoi_lai" in loai(q), (f, loai(q)))
     # luat B: "theo tuan N/YYYY" -> hoi lai (tuan 9 hay chia trong thang 9?); khong tu dan van la tuan ISO
@@ -138,9 +138,14 @@ def phan_a():
     check("A7 'tuần 9/2026' van tuan ISO", ft("tuần 9/2026") == ("2026-02-23", "2026-03-01"), ft("tuần 9/2026"))
     # luat B: "trong 2026" = ca nam nhu "in 2026"; khong nuot so ngan / tu khac
     for q in ("trong 2026", "lỗi trong 2026", "TRONG 2026", "trong 2026 theo tháng", "in 2026",
-              "của 2026 theo tháng", "của 2026 tháng nào cao nhất", "năm 2026 tháng 12", "lỗi năm 2026 - 5 lỗi",
+              "của 2026 theo tháng", "của 2026 tháng nào cao nhất", "lỗi năm 2026 - 5 lỗi",
               "của 2026?", "của 2026. Line 3 thì sao"):
         check("A7 ca nam %r" % q, ft(q) == Y26 and "hoi_lai" not in loai(q), (ft(q), loai(q)))
+    # B64-5c (ke hoach B64-5c-planner.md): nam dung TRUOC thang = dung thang do cua nam do (truoc: ca nam
+    # / hoi lai). Doi mong doi co chu dich.
+    for q, w in (("năm 2026 tháng 12", ("2026-12-01", "2026-12-31")), ("của 2026 tháng 12", ("2026-12-01", "2026-12-31")),
+                 ("in 2026 September", ("2026-09-01", "2026-09-30"))):
+        check("A7 B64-5c nam truoc thang %r" % q, ft(q) == w and "hoi_lai" not in loai(q), (ft(q), loai(q)))
     for q in ("trong 26", "trong 3 ngày", "trong 20266", "của 2026_09"):
         check("A7 'trong' khong phai nam 4 chu so khong ra ca nam %r" % q, ft(q) != Y26, ft(q))
     # ReDoS: nhieu moc nam co duoi
