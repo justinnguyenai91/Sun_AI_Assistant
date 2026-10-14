@@ -325,8 +325,12 @@ if d:
 check("jd.STEPS 14 buoc, bat_thuong ngay truoc don_dep, sau load_eq --check",
       len(jd.STEPS) == 14 and [s.name for s in jd.STEPS][-3:] == ["load_eq --check", "bat_thuong --canh-bao", "don_dep"])
 # B65-1: so dung duong dan app/columns.py — chuoi con "columns.py" bat nham tests/test_columns.py (B65-1 sua muc 10)
-check("cot cau hinh khong doi: columns.py khong nam trong diff", "Backend/app/columns.py" not in subprocess.run(
-    ["git", "diff", "--name-only", "fef591a"], capture_output=True, text=True, cwd=BACKEND).stdout.splitlines())
+# B65-2 luot 2: viec sau DUOC sua columns.py (mot bo doc so) -> "khong nam trong diff" thanh sai voi moi viec sau.
+# Y goc cua ca: B12b-B khong dung cau hinh cot -> kiem khong commit B12b nao tu fef591a cham app/columns.py.
+_cot = subprocess.run(["git", "log", "--format=%s", "fef591a..HEAD", "--", "app/columns.py"],
+                      capture_output=True, text=True, cwd=BACKEND)
+check("cot cau hinh khong doi: khong commit B12b nao cham app/columns.py (%s)" % _cot.stdout.splitlines(),
+      _cot.returncode == 0 and not [s for s in _cot.stdout.splitlines() if "B12b" in s])
 
 print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)

@@ -56,6 +56,8 @@ entities:
       # H40 a (chu SP 14/10): "hieu suat" tron = OP cua OEE, khong phai thuc te / ke hoach
       - hiệu suất
       - hieu suat
+      # B65-2 (H40 a): "efficiency" = hieu suat = OP -> bang OEE (co phut van hanh), khong phai bang san luong
+      - efficiency
     synonyms:
       - oee
       - overall equipment effectiveness
@@ -783,6 +785,10 @@ metrics:
       - hieu suat
       - performance
       - performance rate
+      # B65-2 (H40 a): ten tieng Anh cu cua efficiency_rate (da xoa) — nghia "hieu suat" = OP, khong phai TT / KH
+      - efficiency
+      - efficiency rate
+      - operational efficiency
     unit: percent
     entity: production
     precision: 2

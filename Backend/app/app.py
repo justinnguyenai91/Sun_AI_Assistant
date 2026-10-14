@@ -21,6 +21,7 @@ from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.planner import planner
+from app.planner.chi_so import so as _so_chung
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
@@ -168,15 +169,27 @@ _RATE_HINTS = ("tỷ lệ đạt", "achievement", "oee_pct", "oee", "availabilit
 
 
 def _num(v):
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        t = v.strip().replace("%", "").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
-    return None
+    # B65-2: mot luat doc so voi moi duong (chi_so.so). Truoc day bo moi dau phay -> "95,5" thanh 955;
+    # NaN / inf / bool cung lot vao xep hang. Khong chac la so nao -> None (dong do khong duoc xep).
+    return _so_chung(v)
+
+
+_COT_KHONG_DO = ("month", "factoryCode", "factory_code", "year")
+
+
+def _dong_dien_thang(r) -> bool:
+    """Dong co dang dong planner._zero_month_row: co thang, moi o con lai la None hoac so 0 (it nhat mot so 0).
+    Chuoi / bool / so khac 0 bat ky -> dong that."""
+    if not isinstance(r, dict) or not r.get("month"):
+        return False
+    co_khong = False
+    for k, v in r.items():
+        if k in _COT_KHONG_DO or v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != 0:
+            return False
+        co_khong = True
+    return co_khong
 
 
 def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> str | None:
@@ -201,14 +214,23 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     if not metric_col:
         metric_col = next((c for c in cols
                            if c not in _LABEL_COLS and c.lower() not in ("factorycode", "ordercount")
-                           and any(_num(r.get(c)) is not None for r in rows)), None)
+                           and any(_num(r.get(c)) is not None for r in rows if isinstance(r, dict))), None)
     if not metric_col:
         return None
 
-    scored = [(r, _num(r.get(metric_col))) for r in rows]
+    # Phan tu khong phai dict (cache hong) -> bo qua, khong de r.get lam vo cau tra loi
+    scored = [(r, _num(r.get(metric_col))) for r in rows if isinstance(r, dict)]
     scored = [(r, v) for r, v in scored if v is not None]
     if not scored:
         return None
+    # B65-2 (luat B65-1 "top-N khong chen dong 0"): dong planner dien cho thang trong (toan 0 / None) khong phai so
+    # do -> khong duoc la "thap nhat". Bo khoi xep hang va neu ten thang. Moi dong deu dang do -> khong chac
+    # dong nao la dong dien -> giu nguyen hanh vi cu.
+    dien = [r for r, _v in scored if _dong_dien_thang(r)]
+    if dien and len(dien) < len(scored):
+        scored = [(r, v) for r, v in scored if not _dong_dien_thang(r)]
+    else:
+        dien = []
     scored.sort(key=lambda x: x[1])
     pick = scored[0] if worst else scored[-1]
     others = (scored[1:4] if worst else list(reversed(scored[-4:-1])))
@@ -225,6 +247,14 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
         lines.append("Kế tiếp:" if is_vi else "Next:")
         for r, v in others:
             lines.append(f"- {r.get(label_col)}: {v:,.2f}")
+    if dien:
+        ds = ", ".join(str(r.get("month"))[:7] for r in dien)
+        _ghi_dien = (f"Không xếp hạng {len(dien)} dòng toàn 0 / trống (tháng {ds} — có thể là tháng không có dữ liệu)."
+                     if is_vi else
+                     f"{len(dien)} all-zero / empty row(s) not ranked (month {ds} — likely no data).")
+        kiem_so.ghi_nguon(van_ban=_ghi_dien)  # B65-2: so dong / thang do ma dem -> co nguon
+        lines.append("")
+        lines.append(_ghi_dien)
     lines.append("")
     lines.append("_(Trả lời tính trực tiếp từ bảng; phần bình luận bằng AI đang tạm bận.)_"
                  if is_vi else "_(Computed directly from the table; AI commentary is busy.)_")
@@ -435,17 +465,8 @@ def _is_chart_request(text: str) -> bool:
 
 
 def _chart_num(v):
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        t = v.strip().rstrip("%").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
-    return None
+    # B65-2: cung luat doc so voi _num / columns / chi_ra_top (chi_so.so) — "95,5" la 95.5, khong phai 955
+    return _so_chung(v)
 
 
 def _build_chart_spec(rows: list, text: str) -> dict | None:
@@ -1685,6 +1706,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _fc_kb = None
             _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
             logger.info("[CaNhan] %s %s", _kb.get("hanh_dong"), _kb.get("loai"))
+            kiem_so.ghi_nguon(van_ban=_kq.get("text"))  # B65-2: cau co dinh, ma / so doc tu ho so
             await _persist_exchange(_kq["text"])
             return JSONResponse(content={
                 "user_input": user_input,
@@ -2299,6 +2321,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ho_so = {}
         if _ho_so.get("hoi_lai"):
             logger.info("[HoiLai] ho so ca nhan thieu %s", _ho_so.get("truong"))
+            kiem_so.ghi_nguon(van_ban=_ho_so.get("hoi_lai"))  # B65-2: cau hoi lai co dinh do ma dung
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ho_so["hoi_lai"])
             return JSONResponse(content={
                 "user_input": user_input,
@@ -2372,6 +2395,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
             ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
             logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            kiem_so.ghi_nguon(van_ban=ask_n)  # B65-2: so lua chon + ma do ma dem / doc tu ban do ten goi
             await _persist_exchange(ask_n)
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
             _tp_args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}

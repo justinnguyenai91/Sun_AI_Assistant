@@ -58,7 +58,6 @@ _KY_VIET_TAT = re.compile(r"^(?:t(?:1[0-2]|0?[1-9])|q[1-4])$")
 
 _THANG = re.compile(r"^(\d{4})-(\d{2})")
 _NGAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
-_SO_PHAY_NGHIN = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 _SO_CHAM_MO_HO = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
 
 _COT_LINE = ("lineCode", "line", "line_code")
@@ -108,35 +107,18 @@ def nhan_dien(cau: Any) -> Optional[Dict[str, str]]:
 
 def _so(v: Any) -> Optional[float]:
     """So huu han hoac None. Chuoi "1,234" (phay ngan cach nghin) doc duoc; NaN / inf / rac -> None."""
-    if v is None or isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        # int tho vuot float max (10**309) nem OverflowError -> mot o hong lam vo ca cau tra loi
-        try:
-            f = float(v)
-        except OverflowError:
-            return None
-    elif isinstance(v, decimal.Decimal):
-        # NUMERIC tu DB ra Decimal; nguon nao chua ep sang float (khac dw_reader) van phai doc duoc.
-        # sNaN nem loi khi float() -> coi nhu rac; NaN/Infinity/qua lon -> isfinite loai ben duoi
-        try:
-            f = float(v)
-        except (ValueError, ArithmeticError):
-            return None
-    elif isinstance(v, str):
+    if isinstance(v, str):
         t = v.strip().replace(" ", "")
-        if _SO_PHAY_NGHIN.match(t):
-            t = t.replace(",", "")
-        elif _SO_CHAM_MO_HO.match(t):
-            # "1.234": kieu VN la 1234, kieu EN la 1,234 -> lech 1000 lan; khong doan, bo dong (dem vao so bo qua)
+        if _SO_CHAM_MO_HO.match(t):
+            # "1.234": kieu VN la 1234, kieu EN la 1,234 -> lech 1000 lan; khong doan, bo dong (dem vao so bo qua).
+            # Dat TRUOC chi_so.so (no doc "1.234" = 1.234 cho so lieu API) de chi_ra_top giu dung hanh vi cu.
             return None
-        try:
-            f = float(t)
-        except ValueError:
-            return None
-    else:
+    elif v is not None and not isinstance(v, (bool, int, float, decimal.Decimal)):
+        # Kieu la (dict, list, numpy...): truoc day khong doc -> giu nguyen None, khong ep kieu doan
         return None
-    return f if math.isfinite(f) else None
+    # B65-2: con lai cung mot luat voi moi duong (chi_so.so): "95,5" = 95.5 (truoc day None), "1,234" = 1234,
+    # "1,234.5" = 1234.5; bool / Decimal sNaN / int qua lon / NaN / inf -> None nhu cu
+    return _chi_so.so(v)
 
 
 def _lay(r: dict, cots: Tuple[str, ...]) -> Any:

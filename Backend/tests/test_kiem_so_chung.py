@@ -15,6 +15,7 @@ E. Qua /analyze (Groq / planner / Redis gia): moi duong (planner + synthesis, to
    [KiemSo], body khong co kiem_so, record_exchange nhan kiem_so; so dung khong co, so bia co; kiem_so vo -> van 200.
 F. record_exchange luu kiem_so trong response_json; /history bo khoa kiem_so.
 G. Grep gac: _analyze_impl( chi goi trong analyze(); kiem_so.py chi import stdlib + module Sun.
+H. Luot 2: nguon ca_nhan / ten_goi / chu_de_chi_kho; cau co dinh co so (ten goi mo ho) phai ghi nguon -> so_la rong.
 
 Chay:  python tests/test_kiem_so_chung.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -851,6 +852,58 @@ def phan_g():
     check("G6 kiem_so khong lam doi payload: khong gan payload['kiem_so']", "payload[\"kiem_so\"]" not in app_src)
 
 
+# ============================================================================ H. luot 2: ca_nhan / ten_goi / chu de kho
+def phan_h():
+    """Cau co dinh do ma dung: khong so -> khong can nguon; co so (so ma, so lua chon) -> phai co nguon (so_la rong)."""
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    data = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+    SEEN.clear()
+    # ca_nhan: khai bao ho so (DB tat -> cau co dinh), hoi lai ho so khi cau co cum ca nhan ma chua khai
+    from app import ca_nhan as _cn
+    goc_doc = _cn.doc
+
+    async def _doc_rong(uid):
+        return True, None
+
+    _cn.doc = _doc_rong
+    try:
+        b, rec = _so_sanh(client, "ca_nhan_khai", "chuyền của tôi là line FC01", {"kind": "chat"},
+                          mong_nguon="ca_nhan", so_la=[])
+        check("H ca_nhan_khai: co cau tra loi (%r)" % (b or {}).get("chat_text"), bool((b or {}).get("chat_text")))
+        _so_sanh(client, "ca_nhan_hoi_lai", "sản lượng line của tôi hôm nay", data, mong_nguon="ca_nhan", so_la=[])
+    finally:
+        _cn.doc = goc_doc
+    # ten_goi mo ho: cau hoi lai liet ke ma (co so) + dem so lua chon -> so do ma dem, khong duoc gan co
+    from app.planner import ten_goi_map as _tgm
+    goc_tg = _tgm.tim_ten_goi
+    opts = [{"ma": "T695201-PB1-A", "ten_goi": "main box", "ten_danh_muc": "Main box 5 inch", "loai": "model"},
+            {"ma": "T695202-PB2-B", "ten_goi": "main box", "ten_danh_muc": "Main box 7 inch", "loai": "model"},
+            {"ma": "T695203-PB3-C", "ten_goi": "main box", "ten_danh_muc": None, "loai": "model"}]
+    _tgm.tim_ten_goi = lambda *a, **k: {"filters": {}, "mo_ho": copy.deepcopy(opts)}
+    try:
+        b, rec = _so_sanh(client, "ten_goi", "sản lượng main box hôm nay", data, mong_nguon="ten_goi", so_la=[])
+        check("H ten_goi: cau hoi lai co so lua chon + ma (%r)" % (b or {}).get("chat_text"),
+              "3" in str((b or {}).get("chat_text")) and "T695201" in str((b or {}).get("chat_text")))
+        check("H ten_goi: kiem tren so (so_cau %r > 0)" % (rec or {}).get("so_cau"), (rec or {}).get("so_cau", 0) > 0)
+    finally:
+        _tgm.tim_ten_goi = goc_tg
+    # chu de chi kho, tra kho chat tat -> cau co dinh khong so
+    goc_env = os.environ.pop("TRA_KHO_CHAT", None)
+    try:
+        b, rec = _so_sanh(client, "chu_de_chi_kho", "số lượt quét tháng 9/2026", {"kind": "chat"},
+                          mong_nguon="chu_de_chi_kho", so_la=[])
+    finally:
+        if goc_env is not None:
+            os.environ["TRA_KHO_CHAT"] = goc_env
+    nguon_phu = {str(n) for _t, n, _c in SEEN}
+    check("H phu ca_nhan / ten_goi / chu_de_chi_kho (%s)" % sorted(nguon_phu),
+          {"ca_nhan", "ten_goi", "chu_de_chi_kho"} <= nguon_phu)
+    # Cau co dinh co so ma KHONG ghi nguon -> phai bi gan co (de ghi_nguon o tren khong thua)
+    kiem_so.begin()
+    r = kiem_so.kiem("“main box” ứng với 3 mã khác nhau", "sản lượng main box", kiem_so.nguon_hien_tai())
+    check("H doi chung: cau co so khong nguon bi gan co (%s)" % r["so_la"], [x["gia_tri"] for x in r["so_la"]] == ["3"])
+
+
 logging.disable(logging.NOTSET)
 _h = BatLog()
 logging.getLogger().addHandler(_h)
@@ -864,6 +917,7 @@ try:
     phan_e()
     phan_f()
     phan_g()
+    phan_h()
 finally:
     restore()
     logging.getLogger().removeHandler(_h)

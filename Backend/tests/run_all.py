@@ -167,6 +167,10 @@ UNIT = [
     ("B65-2 lượt 1 — tầng 7 kiểm số CHỈ GHI LOG: số đúng không cờ / số bịa có cờ (+ đột biến), đầu vào rác, "
      "[KiemSo] che token + câu hỏi ≤ 80, ~29 đường /analyze chat_text giống từng byte khi tắt, /history bỏ kiem_so",
      ["tests/test_kiem_so_chung.py"], ""),
+    # ~3 s, khong TestClient
+    ("B65-2 lượt 2 — một bộ đọc số (\"95,5\" = 95.5) cho _num / _chart_num / columns / chi_ra_top, offline không "
+     "chọn dòng điền 0, \"efficiency\" → performance_rate (H40 a), kiem_so_tong_hop trên log giả",
+     ["tests/test_b65_2_luot2.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
