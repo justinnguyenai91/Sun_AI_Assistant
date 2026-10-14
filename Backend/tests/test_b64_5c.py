@@ -272,12 +272,39 @@ def case_vong2():
               (te.find("September to October", d) or {}).get("key") == "month_span", te.find("September to October", d))
 
 
+def case_vong4():
+    # Reviewer vong 4: khoang quy khong duoc thu ve mot quy im lang
+    Q34 = ("2026-07-01", "2026-12-31")
+    for d in NGAY:
+        for q, wt in (("năm 2026 quý 3 đến q4", Q34), ("năm 2026 quý 3 đến Q4", Q34), ("năm 2026 Q3 đến Q4", Q34),
+                      ("năm 2026 quý 3 đến quý 4", Q34), ("Q3 đến Q4 năm 2026", Q34), ("quý 3 đến quý 4 năm 2026", Q34),
+                      ("Q3-Q4 2026", Q34), ("Q3 to Q4 2026", Q34), ("quý 3 đến quý 4/2026", Q34),
+                      ("Q3 2025 đến Q4 2026", ("2025-07-01", "2026-12-31")),
+                      ("quý 3/2025 - quý 1/2026", ("2025-07-01", "2026-03-31"))):
+            check("khoang quy %r @%s" % (q, d), ft(q, d) == wt, ft(q, d))
+        for q in ("quý 3 đến quý 4", "Q3-Q4", "Q3 đến Q4", "quý 4 đến quý 3 năm 2026", "Q4 2026 đến Q3 2025",
+                  "năm 2026 quý 3 đến Q4 2027", "năm 2026 quý 4 đến Q3",
+                  "năm 2026 quý 3 đến quý 5", "quý 3 đến quý 12"):
+            check("khoang quy hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # am: khong phai khoang quy -> giu nhu cu
+        check("am: q3 loi den 5 = Q3 @%s" % d, (te.find("q3 lỗi đến 5", d) or {}).get("key") == "quarter",
+              te.find("q3 lỗi đến 5", d))
+        check("am: line Q3 den line Q4 khong thanh khoang @%s" % d,
+              (te.find("line Q3 đến line Q4", d) or {}).get("key") == "quarter", te.find("line Q3 đến line Q4", d))
+        # "va" khong phai noi khoang: giu nhu cu (quy dau, hai moc) — ghi lai hanh vi
+        check("am: quy 3 va quy 4 giu nhu cu @%s" % d,
+              [x["loai"] for x in te.hieu_thoi_gian("quý 3 và quý 4", d)] == ["moc", "moc"], loai("quý 3 và quý 4", d))
+        check("am: LQ3-LQ4 khong phai quy @%s" % d, te.find("LQ3-LQ4", d) is None and "hoi_lai" not in loai("LQ3-LQ4", d),
+              (te.find("LQ3-LQ4", d), loai("LQ3-LQ4", d)))
+        check("am: Q3 nam 2026 van mot quy @%s" % d, ft("Q3 năm 2026", d) == ("2026-07-01", "2026-09-30"), ft("Q3 năm 2026", d))
+
+
 def case_redos():
     mau = ["năm 2026 ", "của 2026 tháng ", "1 tháng 9 ", "6 tháng đầu ", "지난 ", "2026–", "year 2026 ",
            "3 tháng 9 năm ", "first 6 months of ", "năm 2026 - ",
            # vong 2
            "3 September ", "September 3 ", "3 September to ", "Q3 ", "năm 2026 tháng 9 ", "2026—",
-           "năm 2025 tháng 9 đến ", "năm 2026 quý 3 ", "năm 2026 quý 3 đến ", "3/9/2026 ", "3/9/2026 - "]
+           "năm 2025 tháng 9 đến ", "năm 2026 quý 3 ", "năm 2026 quý 3 đến ", "3/9/2026 ", "3/9/2026 - ", "Q3 ", "Q3 đến ", "Q3 đến Q4 ", "quý 3 ", "Q3 2025 ", "Q3 2025 đến Q4 ", "năm 2026 quý 3 đến Q4 "]
     for m in mau:
         for s in (m * (20000 // len(m)), m + " " * 20000 + "x", m + "​" * 20000):
             t0 = time.time()
@@ -288,7 +315,7 @@ def case_redos():
 
 
 def main():
-    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_vong2, case_redos):
+    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_vong2, case_vong4, case_redos):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

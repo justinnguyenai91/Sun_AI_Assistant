@@ -434,6 +434,12 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
     if rule == "quarter_span":
         # B64-5c vong 3 "nam 2026 quy 3 den quy 4": luat nhu month_span nam_truoc
         q1, q2 = (_ROMAN.get(str(g.get(k) or "").lower()) or int(g.get(k) or 0) for k in ("q1", "q2"))
+        if g.get("y1") and g.get("y2"):
+            # vong 4 "Q3 2025 den Q4 2026": moi dau mot nam; nguoc -> hoi lai (nhu khoang ngay du nam)
+            y1, y2 = int(g["y1"]), int(g["y2"])
+            if not (_nam_hop_le(y1) and _nam_hop_le(y2) and 1 <= q1 <= 4 and 1 <= q2 <= 4) or (y1, q1) > (y2, q2):
+                return _HOI_LAI
+            return _quarter_range(y1, q1)[0], _quarter_range(y2, q2)[1]
         y = int(g.get("yt") or 0)
         if g.get("thua") or not (1 <= q1 <= q2 <= 4) or not _nam_hop_le(y):
             return _HOI_LAI

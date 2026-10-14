@@ -247,7 +247,9 @@ def _b64_5c_doi_co_chu_dich(a, b):
     # quy 4" — cu ra ca nam / mot quy
     if k == "date_range" and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}\s*\S{1,3}\s*\d{1,2}/\d{1,2}/\d{4}", t):
         return a is None or (a["key"] == "day_full" and a["from"] == a["to"] == b["from"])
-    if k == "month_span" and re.fullmatch(_B64_5C_TIEN_TO + r"qu[yý]\s*\w+\s*\D{1,12}?\s*\w+", t, re.I):
+    # vong 4 (reviewer): moi dang khoang quy co nam ("Q3 den Q4 nam 2026", "Q3 2025 den Q4 2026") — cu mot quy / ca nam
+    if k == "month_span" and (len(re.findall(r"(?:qu[yý]|(?<![a-z0-9])q)\s*(?:[1-4]|iv|i{1,3})\b", t, re.I)) == 2
+                              or re.fullmatch(_B64_5C_TIEN_TO + r"qu[yý]\s*\w+\s*\D{1,12}?\s*\w+", t, re.I)):
         return a is None or a["key"] in ("year", "quarter", "quarter_year")
     if k == "date_range" and a is not None and a["key"] == "date_range" and int(b["from"][:4]) + 1 == int(b["to"][:4]):
         # "tu 20/12 den 5/1": cu tu dao thanh 05/01-20/12 cung nam (hoac 01/01-31/12); moi vat nam
