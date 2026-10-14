@@ -147,6 +147,9 @@ UNIT = [
      "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
+    ("B65-1 lượt 3: '95,5' = 95.5 (synthesis/_sap_theo, chuỗi EN không đổi), ví dụ OEE = OA x OP x OQ, xếp hạng "
+     "sau enrich, tháng trống vẫn điền khi limit/order_by, checker ty_le_gop + chuỗi H437",
+     ["tests/test_b65_1_luot3.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),

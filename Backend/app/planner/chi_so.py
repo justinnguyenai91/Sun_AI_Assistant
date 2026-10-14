@@ -88,6 +88,25 @@ def so(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
+# "1,234" mo ho: nhom nghin EN hay thap phan VN. Nhom nghin khong bao gio mo dau bang 0 -> "0,125" khong khop.
+_NGHIN_EN_MO_HO = re.compile(r"^[+-]?[1-9]\d{0,2},\d{3}$")
+
+
+def so_bang(v: Any) -> Optional[float]:
+    """So trong o bang da dinh dang (cot bang Sun gui LLM, cot sap xep cua planner).
+
+    Khac so() dung mot cho: chuoi mot dau phay + dung 3 chu so sau ("1,200") doc theo EN = 1200. Chinh Sun in
+    so kieu "{:,}" (chi_ra_top, nhan_dinh) va truoc B65-1 cac cho goi doc chuoi nay la 1200 -> giu nguyen de
+    khong doi so cua chuoi EN; "95,5" / "12,50" / "0,125" van la thap phan VN nhu so()."""
+    if isinstance(v, str):
+        t = v.translate(_KY_TU_AN).replace("−", "-")
+        if t.endswith("%"):
+            t = t[:-1]
+        if _NGHIN_EN_MO_HO.match(t):
+            return so(t.replace(",", ""))
+    return so(v)
+
+
 def ty_le(tu: Any, mau: Any) -> Optional[float]:
     """tu / mau x 100, CHUA lam tron. Mau <= 0, tu / mau khong doc duoc hay khong huu han -> None."""
     t, m = so(tu), so(mau)

@@ -53,9 +53,14 @@ check("lop H khong co cau le (chi chuoi)", cases_h == [])
 check(">= 14 chuoi (co %d)" % len(chains), len(chains) >= 14)
 check("H11/H12/H14 co lai trong bo (B53a3)", {"H11", "H12", "H14"} <= {c["id"] for c in chains})
 check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
+# B65-1: H437 la cau that 14/10 (3 luot), chay record voi MES that -> khong co dap an snapshot cho numbers; so
+# cham bang ty_le_gop (tu chinh bang Sun tra). Luot 2 chua cham o B65-1 (ky vong thuoc B65-4).
+CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}}
 for ch in chains:
     cid = ch["id"]
-    check("%s >= 4 luot (co %d)" % (cid, len(ch["turns"])), len(ch["turns"]) >= 4)
+    rec = CHUOI_RECORD.get(cid) or {}
+    min_luot = rec.get("min_luot", 4)
+    check("%s >= %d luot (co %d)" % (cid, min_luot, len(ch["turns"])), len(ch["turns"]) >= min_luot)
     check("%s co chu de" % cid, bool(ch.get("topic")))
     check("%s co nha may" % cid, ch.get("factory") in ("TMS", "DJVN"))
     n_numbers = 0
@@ -63,9 +68,15 @@ for ch in chains:
         tid = t["id"]
         check("%s co cau hoi" % tid, bool(str(t.get("question") or "").strip()))
         ex = t.get("expect")
-        check("%s co expect" % tid, isinstance(ex, dict) and len(ex) > 0)
+        if tid in rec.get("chua_cham", ()):
+            check("%s chua cham: khong co expect" % tid, not ex)
+        else:
+            check("%s co expect" % tid, isinstance(ex, dict) and len(ex) > 0)
         for name, spec in (ex or {}).items():
             check("%s checker %s co trong Checker" % (tid, name), name in known)
+            if name == "ty_le_gop" and cid in CHUOI_RECORD:
+                n_numbers += 1
+                check("%s ty_le_gop co tu / mau" % tid, isinstance(spec, dict) and spec.get("tu") and spec.get("mau"))
             if name == "numbers":
                 n_numbers += 1
                 check("%s numbers.fn %s co trong expected.CALCULATORS" % (tid, spec.get("fn")),
@@ -74,7 +85,7 @@ for ch in chains:
                 check("%s numbers co khoa key_col (null = tong bang)" % tid, "key_col" in spec)
         if t.get("context_extra") is not None:
             check("%s context_extra la dict" % tid, isinstance(t["context_extra"], dict))
-    check("%s co >= 1 luot kiem so (numbers)" % cid, n_numbers >= 1)
+    check("%s co >= 1 luot kiem so (numbers%s)" % (cid, " / ty_le_gop" if rec else ""), n_numbers >= 1)
 check("co chuoi tieng Anh", any(all(t.get("locale") == "en" for t in c["turns"]) for c in chains))
 check("co chuoi DJVN", any(c["factory"] == "DJVN" for c in chains))
 check("co chuoi doi sang DJVN giua chung (numbers.factory DJVN trong chuoi TMS)",

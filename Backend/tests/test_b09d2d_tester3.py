@@ -118,10 +118,12 @@ def case_khong_dien(P=Planner):
     base = dict(order_by={"field": "month", "direction": "asc"})
     for ten, kw, gb, rows, frm, to, dien in (
             ("limit True", dict(base, limit=True), ["month"], T.API, "2025-10-01", "2026-01-31", False),
-            ("limit '3'", dict(base, limit="3"), ["month"], T.API, "2025-10-01", "2026-01-31", False),
-            ("limit 5", dict(base, limit=5), ["month"], T.API, "2025-10-01", "2026-01-31", False),
+            # B65-1 (B09d2dv): top-N nay dien thang trong roi sap + cat lai; "cat" = dong dien day 1 thang that
+            # ra khoi limit (tong doi la dung: 3 thang dau gio la 10, 11, 12 trong).
+            ("limit '3'", dict(base, limit="3"), ["month"], T.API, "2025-10-01", "2026-01-31", "cat"),
+            ("limit 5", dict(base, limit=5), ["month"], T.API, "2025-10-01", "2026-01-31", True),
             ("order_by totalActualQty", dict(order_by={"field": "totalActualQty", "direction": "desc"}), ["month"],
-             T.API, "2025-10-01", "2026-01-31", False),
+             T.API, "2025-10-01", "2026-01-31", True),
             ("group_by line", base, ["line"], T.API, "2025-10-01", "2026-01-31", False),
             ("data rong", base, ["month"], [], "2025-10-01", "2026-01-31", False),
             ("from > to", base, ["month"], T.API, "2026-01-31", "2025-10-01", False),
@@ -133,6 +135,11 @@ def case_khong_dien(P=Planner):
         r0 = T.resp(P, p, rows)
         out = T.full(P, p, rows)["data"]
         n_fill = sum(1 for r in out if is_fill(r)) - sum(1 for r in r0 if is_fill(r))
+        if dien == "cat":
+            that = [r for r in out if not is_fill(r)]
+            check("(4) %s: dien 1 thang, giu limit, dong that la dau bang cu %r" % (ten, T.months(out)),
+                  n_fill == 1 and len(out) == len(r0) and that == r0[:len(that)])
+            continue
         if dien:
             check("(4) %s: dien dung 1 thang (%d)" % (ten, n_fill), n_fill == 1)
         else:

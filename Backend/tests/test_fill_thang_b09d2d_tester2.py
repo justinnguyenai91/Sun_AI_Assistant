@@ -7,7 +7,7 @@
       dong that giu nguyen tung gia tri
   (3) THU TU: dong that sau khi dien giu dung thu tu _response_phase da sap (order_by month khong direction /
       "descending" / None -> _apply_order_by mac dinh desc), month None van cuoi
-  (4) order_by cot khac month -> khong dien, giu thu tu
+  (4) order_by cot khac month -> B65-1 (B09d2dv): van dien, dong that giu thu tu
   (5) du lieu lan: mot phan dong co month, mot phan chi co defectDate -> tong giu nguyen, dong khong thang cuoi
   (6) ranh nam: 11/2025..02/2026 thieu 12+01 (asc + desc), 12/2024..02/2025 thieu 01/2025; year dung nam
   (7) DJVN1: factoryCode giu tu khuon; khoa year bien the ("Year", " year", chuoi, None)
@@ -145,7 +145,10 @@ def case_other(P=Planner):
             p = T.plan(["month", "line"], "2025-10-01", "2026-01-31", order_by=ob)
             r0 = T.resp(P, p, rows)
             out = T.full(P, p, rows)["data"]
-            check("(4) %s %r: khong dien, giu thu tu" % (nguon, ob), repr(out) == repr(r0))
+            # B65-1 (B09d2dv): khong limit -> dien thang 12 (moi line 1 dong la khuon -> 1 dong dien), dong that
+            # giu nguyen thu tu va gia tri cua _response_phase, tong khong doi.
+            check("(4) %s %r: dien 12, dong that giu thu tu %s" % (nguon, ob, T.months(out)),
+                  "2025-12" in T.months(out) and repr(real(out)) == repr(real(r0)) and tong(out) == tong(r0))
 
 
 # ---------------------------------------------------------------- (5) du lieu lan

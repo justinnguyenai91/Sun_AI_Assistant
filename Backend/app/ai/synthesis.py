@@ -49,7 +49,7 @@ SYSTEM_PROMPT_VI = (
     "không đưa lời khuyên trừ khi người dùng hỏi.\n"
     "- CHỈ dùng số liệu được cung cấp, tuyệt đối không bịa thêm số.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
-    "(ví dụ OEE % = Tỷ lệ đạt x Chất lượng %), không dùng \\[ \\], $$ hay \\text{}.\n"
+    "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
     "- KHÔNG chép lại bảng dữ liệu: giao diện đã hiển thị bảng ngay bên dưới. "
@@ -67,7 +67,7 @@ SYSTEM_PROMPT_EN = (
     "yourself; give no advice unless the user asks for it.\n"
     "- ONLY use the provided figures; never invent numbers.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
-    "(e.g. OEE % = Achievement x Yield), never use \\[ \\], $$ or \\text{}.\n"
+    "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
     "- Do NOT reprint the data table: the UI already renders it right below. "
@@ -102,11 +102,9 @@ def _num(v):
     if isinstance(v, (int, float)):
         return float(v)
     if isinstance(v, str):
-        t = v.strip().rstrip("%").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
+        # B65-1: truoc day bo moi dau phay -> "95,5" (VN) thanh 955, min/max va tong SL lo/NG sai 10 lan.
+        # Doc qua chi_so (mot nguon); so_bang giu "1,200" = 1200 nhu cu cho chuoi EN.
+        return chi_so.so_bang(v)
     return None
 
 
@@ -638,7 +636,7 @@ QA_SYSTEM_PROMPT_VI = (
     "so sánh với năng lực hiện tại trong dữ liệu để đánh giá khả thi, rồi mới khuyến nghị (tăng ca, thêm ca, điều chỉnh kế hoạch...).\n"
     "- Nếu dữ liệu không đủ để trả lời, nói rõ thiếu gì và gợi ý đúng 1 câu truy vấn tiếp theo người dùng nên gõ.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
-    "(ví dụ OEE % = Tỷ lệ đạt x Chất lượng %), không dùng \\[ \\], $$ hay \\text{}.\n"
+    "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
     "- Tuyệt đối không bịa số. Trả lời bằng tiếng Việt, "
@@ -657,7 +655,7 @@ QA_SYSTEM_PROMPT_EN = (
     "capacity visible in the data to judge feasibility, then recommend (overtime, extra shifts, plan adjustment...).\n"
     "- If the data is insufficient, say what is missing and suggest exactly 1 next query the user should type.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
-    "(e.g. OEE % = Achievement x Yield), never use \\[ \\], $$ or \\text{}.\n"
+    "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
     "- Never invent numbers. Answer in English, writing complete sentences."

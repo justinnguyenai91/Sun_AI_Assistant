@@ -7,6 +7,7 @@ import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Tuple
 from . import lookup
+from . import chi_so as _chi_so  # B65-1: doc so khi xep hang cung mot nguon voi cac chi so
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from .scope_filters import apply_scope_filters
 
@@ -359,7 +360,14 @@ def _sap_theo(rows: Any, ob: Any) -> Tuple[Any, bool]:
         if v is not None and not (isinstance(v, str) and not v.strip()):
             try:
                 # Decimal, "1,200", "95.5" deu la so; bool la int (luat cu giu nguyen).
-                f = float(v) if isinstance(v, (int, float)) else float(str(v).replace(",", ""))
+                # B65-1 (B09d2fv): chuoi doc qua chi_so -> "95,5" = 95.5 (truoc day bo phay ra 955, xep sai hang),
+                # "95%" / ZWSP la so. chi_so khong doc duoc ma float() doc duoc ("nan", "inf") -> giu luat cu.
+                if isinstance(v, str):
+                    f = _chi_so.so_bang(v)
+                    if f is None:
+                        f = float(v)
+                else:
+                    f = float(v) if isinstance(v, (int, float)) else float(str(v).replace(",", ""))
             except Exception:
                 chu.append((str(v), r))
                 continue
@@ -803,6 +811,7 @@ class Planner:
 
     def _fill_missing_periods(self, response: Dict[str, Any], execution_plan: Dict[str, Any]) -> Dict[str, Any]:
         """Fill missing months/dates in time range queries with zero values."""
+        _truoc_cat, self._truoc_cat = getattr(self, "_truoc_cat", None), None
         try:
             # Composite adapters carry their own column contract; injecting the
             # production-shaped zero rows (totalActualQty...) corrupts their result.
@@ -825,6 +834,11 @@ class Planner:
                 return response
             # B09d2d: co limit hoac sap theo cot khac month = cau top-N -> dong 0 chen vao se vuot limit va bi
             # sap lai theo thang, pha thu tu. Doi lai: "thang thap nhat" khong thay thang trong (ghi de-xuat).
+            # B65-1 (B09d2dv): co bang truoc khi cat thi dien vao bang do roi sap + cat lai -> "thang thap nhat"
+            # thay thang trong. Khong co (goi thang, chua sap that) -> None, giu luat cu ben duoi.
+            _xh = self._dien_thang_xep_hang(response, execution_plan, _truoc_cat)
+            if _xh is not None:
+                return _xh
             _lim = execution_plan.get("limit")
             # limit=True: _apply_limit coi la 1 -> cung la cau top-N, khong dien.
             if _lim is True:
@@ -927,7 +941,76 @@ class Planner:
         
         except Exception as e:
             logger.warning(f"Failed to fill missing periods: {e}")
-        
+
+        return response
+
+    def _dien_thang_xep_hang(self, response: Dict[str, Any], execution_plan: Dict[str, Any],
+                             truoc_cat: Any) -> Any:
+        """B65-1 (B09d2dv): dien thang thieu cho cau xep hang / top-N (limit, order_by cot khac month).
+
+        Bang trong response da bi cat limit -> thang bi cat trong giong thang khong co du lieu, dien vao do la bia
+        dong 0 cho thang co that. Nen dien vao bang DAY DU truoc khi cat (_response_phase ghi o self._truoc_cat),
+        roi sap + cat lai bang chinh _sap_roi_cat. Chi dong dien con lai sau khi cat moi duoc ghi chu.
+        Tra None (nguoi goi giu luat cu: khong dien) khi khong phai cau top-N, khi khong co bang truoc cat cua
+        CHINH response nay (goi thang), khi bang chua sap that (luc do limit cung khong cat), hoac khong co gi de
+        dien. Dong dien dat SAU dong that: dong bang nhau o cot xep hang giu thu tu cu, khong doi phan cat."""
+        lim = execution_plan.get("limit")
+        ob = execution_plan.get("order_by")
+        co_lim = lim is True
+        if not co_lim and lim is not None and not isinstance(lim, bool):
+            try:
+                co_lim = int(lim) > 0
+            except (TypeError, ValueError, OverflowError):
+                co_lim = False
+        cot = ob.get("field") if isinstance(ob, dict) else ob
+        khac_thang = bool(cot) and (not isinstance(cot, str) or _norm_dim(cot) != "month")
+        if not (co_lim or khac_thang):
+            return None
+        if not (isinstance(truoc_cat, tuple) and len(truoc_cat) == 2 and isinstance(response, dict)
+                and truoc_cat[0] is response.get("data")):
+            return None
+        du = truoc_cat[1]
+        if not isinstance(du, list) or not _sap_theo(du, ob)[1]:
+            return None
+        filters = execution_plan.get("filters") or {}
+        tu = execution_plan.get("from") or filters.get("from")
+        den = execution_plan.get("to") or filters.get("to")
+        if not tu or not den:
+            return None
+        try:
+            a = datetime.strptime(str(tu)[:7], "%Y-%m")
+            b = datetime.strptime(str(den)[:7], "%Y-%m")
+        except ValueError:
+            return None
+        cac_thang = []
+        y, m = a.year, a.month
+        while (y, m) <= (b.year, b.month):
+            cac_thang.append("%04d-%02d" % (y, m))
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        co = {str(r.get("month"))[:7] for r in du if isinstance(r, dict) and r.get("month")}
+        if not co:
+            # Khong co thang that nao -> dien la bia so (luat 5), nhu nhanh thuong.
+            return None
+        nay = gio_vn.hom_nay().strftime("%Y-%m")
+        vang = [t for t in cac_thang if t <= nay and t not in co]
+        if not vang:
+            return None
+        khuon = next(r for r in du if isinstance(r, dict))
+        dien = [_zero_month_row(khuon, t) for t in vang]
+        out = _sap_roi_cat(list(du) + dien, ob, lim)
+        con = [z["month"] for z in dien if any(z is r for r in out)]
+        if not con:
+            # Moi dong dien deu bi cat -> bang y het ban cu.
+            return None
+        from app.adapters import data_notes
+        ds = ", ".join(con)
+        data_notes.mark_note("Tháng %s không có dữ liệu — dòng chỉ điền cho đủ khoảng, không phải số đo." % ds,
+                             "No data for month(s) %s — those rows only pad the range, they are not measurements."
+                             % ds)
+        response["data"] = out
+        response["count"] = len(out)
+        response["thang_khong_du_lieu"] = con
+        logger.info("Xep hang: dien %d thang trong (%s), con lai sau cat: %s", len(vang), ", ".join(vang), ds)
         return response
 
     def _maybe_build_dynamic_computed_plan(self, execution_plan: Dict[str, Any]) -> Dict[str, Any]:
@@ -1268,6 +1351,9 @@ class Planner:
 
     def _response_phase(self, data, execution_plan=None):
         logger.debug("Planner.response.start")
+        # B65-1 (B09d2dv): bang truoc khi cat limit, cho _fill_missing_periods; xoa o dau moi lan de khong mang
+        # bang cua cau truoc sang.
+        self._truoc_cat = None
         # "Liet ke PO..." (action=query) muon DANH SACH ban ghi, khong phai so tong hop.
         # Sanitizer da bo cot audit va lam phang object nen bang van doc duoc.
         if isinstance(execution_plan, dict) and str(execution_plan.get("action") or "").lower() == "query":
@@ -1739,7 +1825,9 @@ class Planner:
 
             # Apply optional order_by + limit for computed outputs (Top N / Pareto)
             # B09d2g (luat 5): chi cat khi da sap that; defect_ppm "N/A" / cot khong khop -> tra du dong.
+            _du = rows_out
             rows_out = _sap_roi_cat(rows_out, order_by, limit)
+            self._truoc_cat = (rows_out, _du)
 
             out = {"data": rows_out, "count": len(rows_out)}
             if debug_info is not None:
@@ -2417,7 +2505,9 @@ class Planner:
                 logger.warning(f"Failed to enrich metrics: {e}")
 
             # Luat 5: chi cat limit khi da sap that, khong thi tra du dong (khong bia "top N").
+            _du = result
             result = _sap_roi_cat(result, order_by, limit)
+            self._truoc_cat = (result, _du)
 
             return {"data": result, "count": len(result)}
 
