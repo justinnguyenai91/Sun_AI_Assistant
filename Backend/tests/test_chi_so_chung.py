@@ -45,7 +45,7 @@ SO = [
     ("1.234.567", 1234567.0), ("1.234,5", 1234.5), ("1,234,567", 1234567.0), ("1,234.5", 1234.5),
     ("0,125", 0.125), ("0.125", 0.125), ("1234.567", 1234.567), ("12,5", 12.5),
     # sua sau luot 1: mot dau cham khong phay = float() nhu cu (API MES theo kieu EN); chi phay = thap phan VN
-    ("1.234", 1.234), ("-1.234", -1.234), ("1,234", 1.234), ("0.5", 0.5), (".5", 0.5), ("5.", 5.0),
+    ("1.234", 1.234), ("-1.234", -1.234), ("1,234", 1234.0), ("0.5", 0.5), (".5", 0.5), ("5.", 5.0),
     ("1e5", 100000.0), ("1.5E-3", 0.0015), ("-1,234,567", -1234567.0), ("1.234.567,89", 1234567.89),
     ("1,234,567.89", 1234567.89), ("12.345,6%", 12345.6),
     # khong chac -> None: nhom nghin lech 3 so, dau thap phan lap, sau cung khong phai chu so
@@ -92,7 +92,7 @@ check("B yield_ None", C.yield_(None, 1) is None and C.yield_(10, None) is None)
 check("B ppm 3/1000", C.ppm(3, 1000) == 3000.0, C.ppm(3, 1000))
 check("B ppm mau 0", C.ppm(3, 0) is None)
 check("B oa 450/90", C.oa(450, 90) == 80.0, C.oa(450, 90))
-check("B oa w 0 / w am / None", C.oa(0, 0) is None and C.oa(-10, 0) is None and C.oa(None, 1) is None)
+check("B oa w 0 / w am (van ra so, luat 5) / None", C.oa(0, 0) is None and C.oa(-10, 0) == 100.0 and C.oa(None, 1) is None)
 check("B op oper 0", C.op(100, 0) is None)
 check("B oq 0 san luong", C.oq(0, 0) is None)
 check("B oee thieu thanh phan -> None (khong gia dinh 100)", C.oee(80, None, 99) is None)
@@ -282,7 +282,10 @@ r1 = [r for r in rows if r["line"] == "L1" and r["date"] == "2026-08-01"][0]
 ov = vo_ly(snap)
 check("E2 OA > 100 do loss am, OEE > 100, OP <= 100", r1["oa_pct"] > 100 and r1["op_pct"] <= 100
       and r1["oee_pct"] is not None, r1)
-check("E2 (OEE %s) ghi chu" % r1["oee_pct"], (r1["oee_pct"] > 100) == bool(ov), (r1, snap["notes"]))
+# B65-1 vong sua (luat 5): OEE <= 100 van co ghi chu vi OA > 100 tinh tu phut dung am — dung nguyen nhan
+check("E2 (OEE %s) ghi chu" % r1["oee_pct"], bool(ov) and (r1["oee_pct"] > 100 or (
+      "OA 120,83%" in ov[0][0] and "tổng phút dừng âm" in ov[0][0] and "lịch làm việc MES" not in ov[0][0])),
+      (r1, snap["notes"]))
 if r1["oee_pct"] <= 100:
     # chinh lai de OEE vuot: OP ~ 99
     d["scans"][0]["qty"] = d["scans"][0]["ideal_minutes"] = 574

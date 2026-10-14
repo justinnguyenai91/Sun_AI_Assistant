@@ -148,8 +148,11 @@ UNIT = [
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
     ("B65-1 lượt 3: '95,5' = 95.5 (synthesis/_sap_theo, chuỗi EN không đổi), ví dụ OEE = OA x OP x OQ, xếp hạng "
-     "sau enrich, tháng trống vẫn điền khi limit/order_by, checker ty_le_gop + chuỗi H437",
+     "sau enrich, tháng trống chỉ nêu riêng khi limit/order_by, checker ty_le_gop + chuỗi H437",
      ["tests/test_b65_1_luot3.py"], ""),
+    ("B65-1 vòng sửa: một luật đọc chuỗi số ('1,000' = 1000 ở mọi đường), OA/OQ từ số âm vẫn hiện + ghi chú + "
+     "'bất thường', tháng trống không vào xếp hạng",
+     ["tests/test_b65_1_vong_sua.py"], ""),
     ("Tên cột chuẩn", ["tests/test_columns.py"], ""),
     # <1 s: kiem tinh requirements.txt — SQLAlchemy ghim 2.0 + greenlet (image 2.1.1 khong khoi dong)
     ("requirements: SQLAlchemy 2.0 + greenlet (B10c)", ["tests/test_requirements_pin.py"], ""),

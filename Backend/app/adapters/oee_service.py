@@ -211,6 +211,32 @@ def _tron2(v: Optional[float]) -> Optional[float]:
     return round(v, 2) if v is not None else None
 
 
+def _am_vi_en(g: str, chi: str, v: Optional[float], phan: List[Tuple[str, str, float]],
+              ds: List[Tuple[str, str]]) -> None:
+    """B65-1 vong sua (luat 5): OA / OQ tinh tu lich / phut dung / san luong / loi AM van hien so; them mot cau
+    neu dung phan am de ghi chu. phan = [(ten vi, ten en, gia tri)]; chi cac phan < 0 duoc neu."""
+    am = [(tv, te, x) for tv, te, x in phan if x < 0]
+    if v is None or not am:
+        return
+    s = ("%.2f" % v)
+    ds.append(("%s %s %s%% — %s" % (g, chi, s.replace(".", ","), ", ".join(
+                  "%s âm (%s)" % (tv, _fmt_min(x, ",")) for tv, _, x in am)),
+               "%s %s %s%% — %s" % (g, chi, s, ", ".join(
+                  "negative %s (%s)" % (te, _fmt_min(x, ".")) for _, te, x in am))))
+
+
+def _ghi_chu_am(ds: List[Tuple[str, str]]) -> None:
+    """Gop cac nhom co OA / OQ tinh tu so am thanh MOT ghi chu "Số vô lý", toi da 5 nhom nhu over_groups."""
+    if not ds:
+        return
+    more = len(ds) - 5
+    tv = "; ".join(v for v, _ in ds[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
+    te = "; ".join(e for _, e in ds[:5]) + (" … (+%d groups)" % more if more > 0 else "")
+    data_notes.mark_note("Số vô lý: %s; số giữ nguyên, kiểm tra lịch làm việc / dữ liệu dừng, sản lượng." % tv,
+                         "Implausible figure: %s; figures kept as is, check the work calendar / stop and "
+                         "output data." % te)
+
+
 def _num(v: Any) -> Optional[float]:
     """So duong hoac None: tact 0 / rong / chuoi rac khong duoc coi la tact that."""
     try:
@@ -879,19 +905,24 @@ class OeeService:
             if r["productive"]:
                 lossp[k] += r["minutes"]
         rows = []
+        am: List[Tuple[str, str]] = []
         for k in sorted(set(work) | set(loss), key=lambda x: tuple(str(v) for v in x)):
             w = work.get(k, 0.0)
             l = loss.get(k, 0.0)
             row = dict(zip(dims, k))
+            av = _tron2(chi_so.oa(w, l))
             row.update({
                 "loss_count": cnt.get(k, 0),
                 "loss_minutes": round(l, 1),
                 "loss_productive_minutes": round(lossp.get(k, 0.0), 1),
                 "work_minutes": round(w, 1),
                 "work_days": len(days.get(k, ())),
-                "availability_pct": _tron2(chi_so.oa(w, l)),
+                "availability_pct": av,
             })
             rows.append(row)
+            _am_vi_en(" / ".join(str(v) for v in k), "OA", av,
+                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+        _ghi_chu_am(am)
         return rows
 
     def _view_loss_machine(self, data, dims):
@@ -907,6 +938,7 @@ class OeeService:
             cnt[k] += r.get("count", 1)
             meta[k] = r
         rows = []
+        am: List[Tuple[str, str]] = []
         for k, l in sorted(loss.items(), key=lambda x: -x[1]):
             r = meta[k]
             # working minutes = the machine's process calendar, restricted to the group's shift/month
@@ -926,6 +958,9 @@ class OeeService:
                 "availability_pct": _tron2(chi_so.oa(w, l)),
             })
             rows.append(row)
+            _am_vi_en(" / ".join(str(v) for v in k), "OA", row["availability_pct"],
+                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+        _ghi_chu_am(am)
         return rows
 
     def _view_oee(self, data, dims):
@@ -963,6 +998,7 @@ class OeeService:
                    and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
         over_groups: List[Tuple[str, str]] = []  # (vi, en) moi nhom OP/OEE > 100%
+        am: List[Tuple[str, str]] = []  # (vi, en) nhom co OA / OQ tinh tu so am
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
                                  "OP/OQ left blank because the MES scan data was cut off.")
@@ -1048,6 +1084,15 @@ class OeeService:
                         % (g, mv, nd, wv, lien_vi, ns),
                         "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
                         % (g, me, nd, we, lien_en, ns), "lich"))
+            # B65-1 vong sua: OA / OQ tinh tu phan am van hien (luat 5) — ghi chu neu nhom chua duoc over_groups neu
+            # dung nguyen nhan do (OEE > 100 vi loss / loi am)
+            da_neu = over_groups[-1][2] if over else None
+            gk = " / ".join(str(v) for v in k)
+            if da_neu != "loss":
+                _am_vi_en(gk, "OA", _tron2(oa), [("phút lịch", "calendar minutes", w),
+                                                  ("tổng phút dừng", "total stop minutes", l)], am)
+            if da_neu != "loi" and oq is not None:
+                _am_vi_en(gk, "OQ", _tron2(oq), [("sản lượng", "output", a), ("số lỗi", "defect count", d_)], am)
             row = dict(zip(dims, k))
             # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
@@ -1083,6 +1128,7 @@ class OeeService:
                                  ("loi", "the defect data")) if c in nn]
             data_notes.mark_note("Số vô lý: %s; kiểm tra %s." % (tv, " và ".join(kv)),
                                  "Implausible figure: %s; check %s." % (te, " and ".join(ke)))
+        _ghi_chu_am(am)
         return rows
 
     # ------------------------------------------------------------------ entry

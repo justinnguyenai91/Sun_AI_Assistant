@@ -4,7 +4,7 @@
 - Dong dien: 1 dong/thang, chi thang <= thang hien tai; giu month (+ factoryCode), so luong = 0, ty le / trung binh
   = None, khong chep lineCode/modelCode/date/chuoi; du khoa nhu khuon (bang khong lech cot).
 - Sap tang dan theo thang, month None cuoi, khong TypeError. So theo TAP thang (thang lech UTC).
-- Co limit / order_by cot khac month -> B65-1 (B09d2dv): dien vao bang truoc cat roi sap + cat lai.
+- Co limit / order_by cot khac month -> khong chen dong 0 (B65-1 vong sua: thang trong chi neu rieng o meta).
 - data co None / chuoi / so -> bo qua, tong khong doi.
 - "Month", "MONTH", ZWSP/BOM/NBSP == "month" cho /productionOrder/search; /process-defect giu nguyen.
 - Dot bien: tat dong dat None / quay lai dem so thang -> bo kiem phai bat duoc.
@@ -156,9 +156,8 @@ def case_b():
               % (ten, months_of(out)),
               len(out) <= 3 and "2025-12" not in months_of(out) and repr(out) == repr(resp_only(p, rows)))
         out = full(plan("month", "2025-10-01", "2026-01-31", order_by=ob), rows)["data"]
-        # B65-1 (B09d2dv): khong limit -> van dien thang 12; dong dien khong co % -> xuong cuoi bang
-        check("(b) %s chi order_by %%: van dien, dong dien o cuoi %r" % (ten, months_of(out)),
-              months_of(out)[-1:] == ["2025-12"])
+        # B65-1 vong sua (B09d2dv): bang xep hang khong chen dong 0; thang 12 chi neu rieng o meta
+        check("(b) %s chi order_by %%: khong dien %r" % (ten, months_of(out)), "2025-12" not in months_of(out))
         out = full(plan("month", "2025-10-01", "2026-01-31", limit="3"), rows)["data"]
         check("(b) %s chi limit '3': khong dien" % ten, "2025-12" not in months_of(out))
         out = full(plan("month", "2025-10-01", "2026-01-31", order_by={"field": "Month", "direction": "asc"}),

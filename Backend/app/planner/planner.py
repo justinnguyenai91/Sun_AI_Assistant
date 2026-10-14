@@ -834,8 +834,9 @@ class Planner:
                 return response
             # B09d2d: co limit hoac sap theo cot khac month = cau top-N -> dong 0 chen vao se vuot limit va bi
             # sap lai theo thang, pha thu tu. Doi lai: "thang thap nhat" khong thay thang trong (ghi de-xuat).
-            # B65-1 (B09d2dv): co bang truoc khi cat thi dien vao bang do roi sap + cat lai -> "thang thap nhat"
-            # thay thang trong. Khong co (goi thang, chua sap that) -> None, giu luat cu ben duoi.
+            # B65-1 (B09d2dv, vong sua): cau xep hang chi xep + cat tren dong that; thang trong neu rieng (ghi chu +
+            # thang_khong_du_lieu), khong chen dong 0. Khong co bang truoc cat (goi thang, chua sap that) -> None,
+            # giu luat cu ben duoi.
             _xh = self._dien_thang_xep_hang(response, execution_plan, _truoc_cat)
             if _xh is not None:
                 return _xh
@@ -946,14 +947,13 @@ class Planner:
 
     def _dien_thang_xep_hang(self, response: Dict[str, Any], execution_plan: Dict[str, Any],
                              truoc_cat: Any) -> Any:
-        """B65-1 (B09d2dv): dien thang thieu cho cau xep hang / top-N (limit, order_by cot khac month).
+        """B65-1 (B09d2dv): neu rieng thang thieu cho cau xep hang / top-N (limit, order_by cot khac month).
 
-        Bang trong response da bi cat limit -> thang bi cat trong giong thang khong co du lieu, dien vao do la bia
-        dong 0 cho thang co that. Nen dien vao bang DAY DU truoc khi cat (_response_phase ghi o self._truoc_cat),
-        roi sap + cat lai bang chinh _sap_roi_cat. Chi dong dien con lai sau khi cat moi duoc ghi chu.
+        Bang trong response da bi cat limit -> thang bi cat trong giong thang khong co du lieu. Thang thieu tinh
+        tren bang DAY DU truoc khi cat (_response_phase ghi o self._truoc_cat). Thang thieu KHONG thanh dong 0 trong
+        bang xep hang (vong sua: dong 0 tung bi chon la "thap nhat"); chi ghi chu + khoa thang_khong_du_lieu.
         Tra None (nguoi goi giu luat cu: khong dien) khi khong phai cau top-N, khi khong co bang truoc cat cua
-        CHINH response nay (goi thang), khi bang chua sap that (luc do limit cung khong cat), hoac khong co gi de
-        dien. Dong dien dat SAU dong that: dong bang nhau o cot xep hang giu thu tu cu, khong doi phan cat."""
+        CHINH response nay (goi thang), khi bang chua sap that (luc do limit cung khong cat), hoac khong thieu."""
         lim = execution_plan.get("limit")
         ob = execution_plan.get("order_by")
         co_lim = lim is True
@@ -995,22 +995,15 @@ class Planner:
         vang = [t for t in cac_thang if t <= nay and t not in co]
         if not vang:
             return None
-        khuon = next(r for r in du if isinstance(r, dict))
-        dien = [_zero_month_row(khuon, t) for t in vang]
-        out = _sap_roi_cat(list(du) + dien, ob, lim)
-        con = [z["month"] for z in dien if any(z is r for r in out)]
-        if not con:
-            # Moi dong dien deu bi cat -> bang y het ban cu.
-            return None
+        # B65-1 vong sua: dong dien 0 KHONG duoc vao xep hang — truoc day sap chung voi dong that nen top-N tang
+        # dan chon thang trong lam "thap nhat" (0 khong phai so do, luat 5). Bang giu nguyen phan da sap + cat tren
+        # dong that; thang trong chi neu rieng (ghi chu + khoa meta), khong chen dong.
         from app.adapters import data_notes
-        ds = ", ".join(con)
-        data_notes.mark_note("Tháng %s không có dữ liệu — dòng chỉ điền cho đủ khoảng, không phải số đo." % ds,
-                             "No data for month(s) %s — those rows only pad the range, they are not measurements."
-                             % ds)
-        response["data"] = out
-        response["count"] = len(out)
-        response["thang_khong_du_lieu"] = con
-        logger.info("Xep hang: dien %d thang trong (%s), con lai sau cat: %s", len(vang), ", ".join(vang), ds)
+        ds = ", ".join(vang)
+        data_notes.mark_note("Tháng %s không có dữ liệu — không tham gia xếp hạng (không phải bằng 0)." % ds,
+                             "No data for month(s) %s — not included in the ranking (not zero)." % ds)
+        response["thang_khong_du_lieu"] = list(vang)
+        logger.info("Xep hang: %d thang khong co du lieu (%s) neu rieng, khong xep", len(vang), ds)
         return response
 
     def _maybe_build_dynamic_computed_plan(self, execution_plan: Dict[str, Any]) -> Dict[str, Any]:

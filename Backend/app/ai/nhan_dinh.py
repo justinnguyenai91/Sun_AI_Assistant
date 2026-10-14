@@ -43,8 +43,12 @@ _COT = (
     ("oee_pct", "oee"), ("OEE %", "oee"),
 )
 _THU_TU = ("plan_attainment", "defect", "yield", "oee", "oa", "op", "oq")
-# OP / OEE > 100 la vo ly ve dinh nghia (B53c2); cac chi so khac > 100 co the that (vd vuot ke hoach)
-_TRAN_100 = ("op", "oee")
+# OP / OEE > 100 la vo ly ve dinh nghia (B53c2); OA > 100 chi khi phut dung am, OQ > 100 chi khi loi am -> cung vo
+# ly (B65-1 vong sua). Cac chi so khac > 100 co the that (vd vuot ke hoach)
+_TRAN_100 = ("op", "oee", "oa", "oq")
+# Mau cua OA / OQ am (lich am, san luong am): % van hien (luat 5) nhung du nam trong 0..100 cung la bat thuong
+_MAU = {"oa": ("work_minutes",), "oq": ("totalActualQty", "actualQty", "actual_qty")}
+_LY_DO_EN = {"âm": "negative", "> 100": "> 100", "mẫu âm": "negative denominator"}
 
 _TEN_VI = {"plan_attainment": "Tỷ lệ đạt kế hoạch", "defect": "Tỷ lệ lỗi", "yield": "Chất lượng (yield)",
            "oa": "OA", "op": "OP (hiệu suất)", "oq": "OQ", "oee": "OEE"}
@@ -225,10 +229,11 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
                 continue
             if v is None:
                 continue  # cot co mat ma khong doc duoc -> khong cham, khong doan
-            if v < 0 or (t in _TRAN_100 and round(v, 2) > 100):
+            mau_am = t in _MAU and (chi_so._cot(r, _MAU[t])[1] or 0) < 0
+            if v < 0 or (t in _TRAN_100 and round(v, 2) > 100) or mau_am:
                 tt = TT_BAT_THUONG
                 nd["bat_thuong"].append({"dong": i, "ten": _nhan_dong(r), "chi_so": t, "cot": cot, "gia_tri": v,
-                                         "ly_do": "âm" if v < 0 else "> 100"})
+                                         "ly_do": "mẫu âm" if mau_am else ("âm" if v < 0 else "> 100")})
             elif nd["ky_mo"]:
                 tt = TT_KY_MO
             else:
@@ -394,7 +399,7 @@ def _van_ban(nd: Any, vi: bool) -> str:
         dong.append(("- Bất thường (không chấm, cần kiểm tra dữ liệu): " if vi else
                      "- Anomalies (not scored, data needs checking): ")
                     + "; ".join("%s: %s %s%% (%s)" % (b["ten"], ten.get(b["chi_so"], b["chi_so"]), f(b["gia_tri"]),
-                                                      b["ly_do"] if vi else ("negative" if b["ly_do"] == "âm" else "> 100"))
+                                                      b["ly_do"] if vi else _LY_DO_EN.get(b["ly_do"], b["ly_do"]))
                                 for b in bt[:8])
                     + (" … (+%d)" % (len(bt) - 8) if len(bt) > 8 else "") + ".")
     for l_ in (nd.get("lech") or [])[:2]:

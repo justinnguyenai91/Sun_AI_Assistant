@@ -22,6 +22,8 @@ _SO_NGUYEN = re.compile(r"^\d+$")
 _PHAY_THAP_PHAN = re.compile(r"^\d+,\d+$")
 # Nhom nghin (1.234.567 / 1,234,567): chi nhan khi moi nhom sau dung 3 chu so; lech -> khong chac -> None
 _NGHIN = {".": re.compile(r"^\d{1,3}(?:\.\d{3})+$"), ",": re.compile(r"^\d{1,3}(?:,\d{3})+$")}
+# "1,234" mo ho: nhom nghin EN hay thap phan VN. Nhom nghin khong bao gio mo dau bang 0 -> "0,125" khong khop.
+_NGHIN_EN_MO_HO = re.compile(r"^[1-9]\d{0,2},\d{3}$")
 
 
 def so(v: Any) -> Optional[float]:
@@ -29,7 +31,8 @@ def so(v: Any) -> Optional[float]:
 
     So lieu API MES / kho theo kieu EN, nen luat giu nguyen moi chuoi float() doc duoc truoc day:
       - khong co dau phay, toi da mot dau cham -> float() ("1.234" = 1.234, "1e5" = 100000 nhu cu);
-      - chi co dau phay: mot dau -> thap phan VN ("95,5"); nhieu dau -> nhom nghin ("1,234,567");
+      - chi co dau phay: mot dau + dung 3 chu so sau, khong mo dau 0 -> nghin EN ("1,234" = 1234, Sun tu in
+        "{:,}"); mot dau con lai -> thap phan VN ("95,5", "0,125", "12,50"); nhieu dau -> nhom nghin;
       - nhieu dau cham, khong phay -> nhom nghin ("1.234.567");
       - co ca cham lan phay -> dau xuat hien SAU CUNG la dau thap phan ("1.234,5" / "1,234.5");
       - nhom nghin lech 3 chu so, lap dau thap phan... -> khong chac -> None.
@@ -76,9 +79,14 @@ def so(v: Any) -> Optional[float]:
             return None
         f = float(nguyen.replace(nghin, "") + "." + le)
     elif co_phay and t.count(",") == 1:
-        if not _PHAY_THAP_PHAN.match(t):
+        if _NGHIN_EN_MO_HO.match(t):
+            # "1,234" mo ho: Sun tu in so bang "{:,}" -> doc la nghin EN. Truoc day so() doc 1.234 con so_bang
+            # doc 1234 -> cung mot o ra hai so (enrich_rows "1,000"/"500" ra 50000%). Gio chi mot luat.
+            f = float(t.replace(",", ""))
+        elif not _PHAY_THAP_PHAN.match(t):
             return None
-        f = float(t.replace(",", "."))
+        else:
+            f = float(t.replace(",", "."))
     else:
         sep = "," if co_phay else "."
         if not _NGHIN[sep].match(t):
@@ -88,23 +96,8 @@ def so(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
-# "1,234" mo ho: nhom nghin EN hay thap phan VN. Nhom nghin khong bao gio mo dau bang 0 -> "0,125" khong khop.
-_NGHIN_EN_MO_HO = re.compile(r"^[+-]?[1-9]\d{0,2},\d{3}$")
-
-
-def so_bang(v: Any) -> Optional[float]:
-    """So trong o bang da dinh dang (cot bang Sun gui LLM, cot sap xep cua planner).
-
-    Khac so() dung mot cho: chuoi mot dau phay + dung 3 chu so sau ("1,200") doc theo EN = 1200. Chinh Sun in
-    so kieu "{:,}" (chi_ra_top, nhan_dinh) va truoc B65-1 cac cho goi doc chuoi nay la 1200 -> giu nguyen de
-    khong doi so cua chuoi EN; "95,5" / "12,50" / "0,125" van la thap phan VN nhu so()."""
-    if isinstance(v, str):
-        t = v.translate(_KY_TU_AN).replace("−", "-")
-        if t.endswith("%"):
-            t = t[:-1]
-        if _NGHIN_EN_MO_HO.match(t):
-            return so(t.replace(",", ""))
-    return so(v)
+# Ten cu giu lam alias: so() da gom luat "1,200" = 1200 -> moi duong doc so cung mot ket qua.
+so_bang = so
 
 
 def ty_le(tu: Any, mau: Any) -> Optional[float]:
@@ -147,12 +140,25 @@ def ppm(loi: Any, tong: Any) -> Optional[float]:
     return None if v is None else round(v * 10000, 2)
 
 
+def _ty_le_ca_am(tu: float, mau: float) -> Optional[float]:
+    """Nhu ty_le nhung mau am van chia (luat 5: so vo ly van hien roi binh luan). Chi mau 0 -> None.
+    Dung cho OA / OQ cua TUNG dong; gop nhieu dong (ty_le) van chan mau <= 0."""
+    if mau == 0:
+        return None
+    try:
+        v = (tu / mau) * 100
+    except (OverflowError, ZeroDivisionError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def oa(work_minutes: Any, loss_minutes: Any) -> Optional[float]:
-    """OA % = (phut lich - phut dung) / phut lich, CHUA lam tron (OEE nhan tiep tren so chua tron)."""
+    """OA % = (phut lich - phut dung) / phut lich, CHUA lam tron (OEE nhan tiep tren so chua tron).
+    Lich am / phut dung am van ra so (giong 12273de) — nguoi goi gan ghi chu "bat thuong"."""
     w, l = so(work_minutes), so(loss_minutes)
     if w is None or l is None:
         return None
-    return ty_le(w - l, w)
+    return _ty_le_ca_am(w - l, w)
 
 
 def op(ideal_minutes: Any, operating_minutes: Any) -> Optional[float]:
@@ -161,11 +167,11 @@ def op(ideal_minutes: Any, operating_minutes: Any) -> Optional[float]:
 
 
 def oq(actual_qty: Any, defect_qty: Any) -> Optional[float]:
-    """OQ % = (san luong - loi) / san luong, CHUA lam tron."""
+    """OQ % = (san luong - loi) / san luong, CHUA lam tron. San luong am van ra so (bat thuong), 0 -> None."""
     a, d = so(actual_qty), so(defect_qty)
     if a is None or d is None:
         return None
-    return ty_le(a - d, a)
+    return _ty_le_ca_am(a - d, a)
 
 
 def oee(oa_pct: Any, op_pct: Any, oq_pct: Any) -> Optional[float]:

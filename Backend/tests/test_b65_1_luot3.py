@@ -6,8 +6,8 @@
   (3) prompt synthesis: vi du OEE dung dinh nghia ontology (OA x OP x OQ), het "Tỷ lệ đạt x Chất lượng"
   (4) B09d2fv: _sap_theo xep "95,5" dung cho; "1,200" van la so lon; nan -> thieu; "abc" -> nhom chuoi
   (5) B09d2cv(1): nhanh group_by list xep hang theo % SAU enrich_rows, cat limit lay dung N dong % thap nhat
-  (6) B09d2dv: limit / order_by cot khac month van dien thang trong (dien vao bang truoc cat roi sap + cat lai);
-      thang that bi cat KHONG bao gio ra dong 0; limit/order_by rac, bang rong, goi thang -> khong vo, khong doi so
+  (6) B09d2dv (vong sua): limit / order_by cot khac month -> xep + cat CHI tren dong that; thang trong neu rieng
+      (ghi chu + thang_khong_du_lieu), khong chen dong 0; limit/order_by rac, bang rong, goi thang -> khong vo
   (7) eval: checker ty_le_gop (Σtu ÷ Σmau, du lieu gia) + chuoi H437 nap duoc
 
 Chay:  python tests/test_b65_1_luot3.py   (tu thu muc Backend)
@@ -144,29 +144,54 @@ def _tong(rows):
 
 
 def case_dien_thang():
+    from app.adapters import data_notes
     goc = _tong(T.resp(Planner, T.plan("month", "2025-10-01", "2026-01-31"), T.API))
-    # Cau "thang san luong thap nhat": thang 12 trong la thap nhat
+    # B65-1 vong sua: "thang san luong thap nhat" chi xep tren thang that -> 2026-01 (99); thang 12 trong chi neu
+    # rieng (meta + ghi chu), KHONG la dong 0 trong bang xep hang
     for nguon, rows in (("API", T.API), ("KHO", T.KHO)):
         x = Planner(None, None, maa.ApiDataAdapter())
         p = T.plan("month", "2025-10-01", "2026-01-31", order_by={"field": "totalActualQty", "direction": "asc"},
                    limit=1)
-        r = x._fill_missing_periods(x._response_phase([dict(d) for d in rows], p), p)
-        check("(6) %s thap nhat limit 1 = 2025-12 (0) %r" % (nguon, T.months(r["data"])),
-              T.months(r["data"]) == ["2025-12"] and r["data"][0].get("totalActualQty") == 0
+        data_notes.begin()
+        r0 = x._response_phase([dict(d) for d in rows], p)
+        d0 = copy.deepcopy(r0["data"])
+        r = x._fill_missing_periods(r0, p)
+        notes = data_notes.snapshot()["notes"]
+        check("(6) %s thap nhat limit 1 = 2026-01 (thang that) %r" % (nguon, T.months(r["data"])),
+              T.months(r["data"]) == ["2026-01"] and r["data"] == d0
               and r.get("thang_khong_du_lieu") == ["2025-12"] and r.get("count") == 1, r)
-    # limit 2 asc: 12 (0) + thang that thap nhat (01, 99); thang 10/11 bi cat KHONG duoc ra dong 0
+        check("(6) %s ghi chu thang 12 khong tham gia xep hang" % nguon,
+              any("2025-12" in n[0] and "không tham gia xếp hạng" in n[0] for n in notes), notes)
+    # limit 2 asc: 2 thang THAT thap nhat (01, 11); khong dong 0 nao
     p = T.plan("month", "2025-10-01", "2026-01-31", order_by={"field": "totalActualQty", "direction": "asc"}, limit=2)
-    out = T.full(Planner, p, T.API)["data"]
-    check("(6) limit 2 asc = [12, 01] %r" % T.months(out), T.months(out) == ["2025-12", "2026-01"], out)
-    that = {r.get("month"): (r.get("totalPlanQty"), r.get("totalActualQty")) for r in out if r.get("month") != "2025-12"}
+    full = T.full(Planner, p, T.API)
+    out = full["data"]
+    check("(6) limit 2 asc = [01, 11] %r" % T.months(out), T.months(out) == ["2026-01", "2025-11"]
+          and full.get("thang_khong_du_lieu") == ["2025-12"], full)
+    that = {r.get("month"): (r.get("totalPlanQty"), r.get("totalActualQty")) for r in out}
     check("(6) dong that giu so", all(goc.get(m) == v for m, v in that.items()), that)
-    # desc limit 1: dong dien bi cat -> y het ban cu, khong ghi chu
+    # desc limit 1: data y het response_phase; thang trong van neu rieng o meta
     p = T.plan("month", "2025-10-01", "2026-01-31", order_by={"field": "totalActualQty", "direction": "desc"},
                limit=1)
     x = Planner(None, None, maa.ApiDataAdapter())
     r0 = x._response_phase([dict(d) for d in T.API], p)
-    r = x._fill_missing_periods(copy.deepcopy(r0), p)
-    check("(6) desc limit 1: y het response_phase, khong meta", r == r0 and "thang_khong_du_lieu" not in r, r)
+    d0 = copy.deepcopy(r0["data"])
+    r = x._fill_missing_periods(r0, p)
+    check("(6) desc limit 1: data y het response_phase, meta 12", r["data"] == d0
+          and r.get("thang_khong_du_lieu") == ["2025-12"], r)
+    # Khoang toi tuong lai: khong dong 0 nao vao bang, meta khong co thang chua toi
+    from app.dw import gio_vn
+    nay = gio_vn.hom_nay().strftime("%Y-%m")
+    for di in ("asc", "desc"):
+        p = T.plan("month", "2025-10-01", "2027-12-31", order_by={"field": "totalActualQty", "direction": di},
+                   limit=3)
+        full = T.full(Planner, p, T.API)
+        out = full["data"]
+        check("(6) tuong lai %s: 3 thang that, khong dong 0 %r" % (di, T.months(out)),
+              sorted(T.months(out)) == ["2025-10", "2025-11", "2026-01"]
+              and not any(r.get("totalPlanQty") == 0 for r in out), out)
+        m = full.get("thang_khong_du_lieu") or []
+        check("(6) tuong lai %s: meta chi thang <= hien tai, co 12" % di, "2025-12" in m and all(t <= nay for t in m), m)
     # % dat: dong dien khong co % -> xuong cuoi, limit 2 khong lay
     p = T.plan("month", "2025-10-01", "2026-01-31",
                order_by={"field": "plan_attainment_percent", "direction": "asc"}, limit=2)

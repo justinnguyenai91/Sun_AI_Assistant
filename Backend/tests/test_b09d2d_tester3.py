@@ -118,12 +118,12 @@ def case_khong_dien(P=Planner):
     base = dict(order_by={"field": "month", "direction": "asc"})
     for ten, kw, gb, rows, frm, to, dien in (
             ("limit True", dict(base, limit=True), ["month"], T.API, "2025-10-01", "2026-01-31", False),
-            # B65-1 (B09d2dv): top-N nay dien thang trong roi sap + cat lai; "cat" = dong dien day 1 thang that
-            # ra khoi limit (tong doi la dung: 3 thang dau gio la 10, 11, 12 trong).
-            ("limit '3'", dict(base, limit="3"), ["month"], T.API, "2025-10-01", "2026-01-31", "cat"),
-            ("limit 5", dict(base, limit=5), ["month"], T.API, "2025-10-01", "2026-01-31", True),
+            # B65-1 vong sua (B09d2dv): top-N xep + cat chi tren dong that -> khong chen dong 0 (thang trong chi
+            # neu rieng o thang_khong_du_lieu, kiem trong test_b65_1_luot3)
+            ("limit '3'", dict(base, limit="3"), ["month"], T.API, "2025-10-01", "2026-01-31", False),
+            ("limit 5", dict(base, limit=5), ["month"], T.API, "2025-10-01", "2026-01-31", False),
             ("order_by totalActualQty", dict(order_by={"field": "totalActualQty", "direction": "desc"}), ["month"],
-             T.API, "2025-10-01", "2026-01-31", True),
+             T.API, "2025-10-01", "2026-01-31", False),
             ("group_by line", base, ["line"], T.API, "2025-10-01", "2026-01-31", False),
             ("data rong", base, ["month"], [], "2025-10-01", "2026-01-31", False),
             ("from > to", base, ["month"], T.API, "2026-01-31", "2025-10-01", False),
@@ -135,16 +135,18 @@ def case_khong_dien(P=Planner):
         r0 = T.resp(P, p, rows)
         out = T.full(P, p, rows)["data"]
         n_fill = sum(1 for r in out if is_fill(r)) - sum(1 for r in r0 if is_fill(r))
-        if dien == "cat":
-            that = [r for r in out if not is_fill(r)]
-            check("(4) %s: dien 1 thang, giu limit, dong that la dau bang cu %r" % (ten, T.months(out)),
-                  n_fill == 1 and len(out) == len(r0) and that == r0[:len(that)])
-            continue
         if dien:
             check("(4) %s: dien dung 1 thang (%d)" % (ten, n_fill), n_fill == 1)
         else:
             check("(3) %s: khong dien, y het _response_phase" % ten, out == r0)
         check("(3/4) %s: tong khong doi" % ten, sums(out) == sums(r0))
+    # B65-1 vong sua: qua _response_phase thi top-N di nhanh _dien_thang_xep_hang (khong chen dong 0) -> chan
+    # "limit True" chi con chay khi goi thang _fill (khong co bang truoc cat) -> kiem rieng de dot bien bat duoc
+    p = T.plan(["month"], "2025-10-01", "2026-01-31", order_by={"field": "month", "direction": "asc"}, limit=True)
+    data = [dict(r) for r in T.resp(P, T.plan(["month"], "2025-10-01", "2026-01-31"), T.API)]
+    out = P(None, None, T.maa.ApiDataAdapter())._fill_missing_periods({"data": [dict(r) for r in data],
+                                                                        "count": len(data)}, p)["data"]
+    check("(3) limit True goi thang: khong dien %r" % T.months(out), out == data)
 
 
 # ---------------------------------------------------------------- (5) ascending
