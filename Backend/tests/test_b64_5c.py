@@ -299,12 +299,46 @@ def case_vong4():
         check("am: Q3 nam 2026 van mot quy @%s" % d, ft("Q3 năm 2026", d) == ("2026-07-01", "2026-09-30"), ft("Q3 năm 2026", d))
 
 
+def case_vong5():
+    # Dieu phoi vong 5: hai dau la quy (ke ca 0 / >= 5), noi KHOANG -> chi khoang quy dung hoac hoi lai
+    Q34 = ("2026-07-01", "2026-12-31")
+    for d in NGAY:
+        for q, wt in (("2026년 3분기~4분기", Q34), ("2026년 3분기 ~ 4분기", Q34), ("2026년 3분기부터 4분기까지", Q34),
+                      ("2026년 3분기-4분기", Q34), ("2025년 3분기~2026년 1분기", ("2025-07-01", "2026-03-31")),
+                      ("from the 3rd quarter to the 4th quarter of 2026", Q34),
+                      ("the third quarter to the fourth quarter of 2026", Q34),
+                      ("3rd quarter through 4th quarter 2026", Q34), ("quarter 3 to quarter 4 2026", Q34),
+                      ("the 1st quarter to the 2nd quarter of the year 2025", ("2025-01-01", "2025-06-30"))):
+            check("v5 khoang quy %r @%s" % (q, d), ft(q, d) == wt, ft(q, d))
+        for q in ("năm 2026 quý 5 đến quý 6", "Q0 đến Q2 năm 2026", "Q0 đến Q4 năm 2026", "năm 2026 Q0 đến Q2",
+                  "quý 0 đến quý 2", "Q5-Q6 2026", "Q3 đến Q5 năm 2026", "quý 3 2025 đến quý 9 2026",
+                  "3분기 ~ 4분기", "3분기부터 4분기까지", "2026년 4분기~3분기", "2026년 0분기~2분기",
+                  "2026년 3분기~5분기", "2026년 4분기~2025년 1분기", "3rd quarter to 4th quarter",
+                  "the 4th quarter to the 3rd quarter of 2026", "the 5th quarter to the 6th quarter of 2026",
+                  "Q3 2025 đến Q4", "quarter 0 to quarter 2 2026"):
+            check("v5 hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # am: mot quy / liet ke / so khong phai quy -> giu nhu cu
+        check("v5 am: 2026년 3분기 mot quy @%s" % d, ft("2026년 3분기", d) == ("2026-07-01", "2026-09-30"),
+              ft("2026년 3분기", d))
+        check("v5 am: 3rd quarter of 2026 mot quy @%s" % d,
+              "hoi_lai" not in loai("3rd quarter of 2026", d), loai("3rd quarter of 2026", d))
+        check("v5 am: quy 3 va quy 4 van hai moc @%s" % d, loai("quý 3 và quý 4", d) == ["moc", "moc"],
+              loai("quý 3 và quý 4", d))
+        check("v5 am: 3분기 실적 khong hoi lai @%s" % d, "hoi_lai" not in loai("3분기 실적", d), loai("3분기 실적", d))
+        check("v5 am: may 3 den may 5 khong phai quy @%s" % d, "hoi_lai" not in loai("máy 3 đến máy 5", d),
+              loai("máy 3 đến máy 5", d))
+        check("v5 am: LQ0-LQ5 khong phai quy @%s" % d, loai("LQ0-LQ5", d) == [], loai("LQ0-LQ5", d))
+
+
 def case_redos():
     mau = ["năm 2026 ", "của 2026 tháng ", "1 tháng 9 ", "6 tháng đầu ", "지난 ", "2026–", "year 2026 ",
            "3 tháng 9 năm ", "first 6 months of ", "năm 2026 - ",
            # vong 2
            "3 September ", "September 3 ", "3 September to ", "Q3 ", "năm 2026 tháng 9 ", "2026—",
-           "năm 2025 tháng 9 đến ", "năm 2026 quý 3 ", "năm 2026 quý 3 đến ", "3/9/2026 ", "3/9/2026 - ", "Q3 ", "Q3 đến ", "Q3 đến Q4 ", "quý 3 ", "Q3 2025 ", "Q3 2025 đến Q4 ", "năm 2026 quý 3 đến Q4 "]
+           "năm 2025 tháng 9 đến ", "năm 2026 quý 3 ", "năm 2026 quý 3 đến ", "3/9/2026 ", "3/9/2026 - ", "Q3 ", "Q3 đến ", "Q3 đến Q4 ", "quý 3 ", "Q3 2025 ", "Q3 2025 đến Q4 ", "năm 2026 quý 3 đến Q4 ",
+           # vong 5: day so dai (mau Han/thu tu \d+ tung bac hai), Han, thu tu, quy 0/5
+           "1", "2026년 ", "2026년 3분기~", "3분기 ~ ", "the 3rd quarter to ", "3rd quarter to the ", "Q0 đến ",
+           "năm 2026 quý 5 đến ", "quarter 3 to "]
     for m in mau:
         for s in (m * (20000 // len(m)), m + " " * 20000 + "x", m + "​" * 20000):
             t0 = time.time()
@@ -315,7 +349,7 @@ def case_redos():
 
 
 def main():
-    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_vong2, case_vong4, case_redos):
+    for fn in (case_nam_truoc_thang, case_khoang_ngay, case_n_thang_dau, case_han, case_vong2, case_vong4, case_vong5, case_redos):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

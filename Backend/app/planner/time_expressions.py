@@ -172,6 +172,18 @@ def _year4(v: Optional[str]) -> Optional[int]:
     return n + 2000 if n < 100 and len(str(v).strip()) <= 2 else n
 
 
+_THU_TU_QUY = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+
+
+def _so_quy(v) -> int:
+    # 0 = khong doc duoc / khong ton tai -> rule quarter_span hoi lai
+    s = str(v or "").strip().lower()
+    if s in _ROMAN or s in _THU_TU_QUY:
+        return _ROMAN.get(s) or _THU_TU_QUY[s]
+    s = re.sub(r"(?:st|nd|rd|th)$", "", s)
+    return int(s) if s.isdigit() and len(s) <= 3 else 0
+
+
 def _nam_hop_le(y) -> bool:
     # Cung khoang voi muc "year": nam ngoai 1900..2100 ("nam 0000", 9999) la go nham, khong doan.
     try:
@@ -433,7 +445,8 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
 
     if rule == "quarter_span":
         # B64-5c vong 3 "nam 2026 quy 3 den quy 4": luat nhu month_span nam_truoc
-        q1, q2 = (_ROMAN.get(str(g.get(k) or "").lower()) or int(g.get(k) or 0) for k in ("q1", "q2"))
+        # vong 5: so quy co the la la ma, thu tu tieng Anh ("3rd", "fourth") hoac so bat ky (0, 5 -> hoi lai)
+        q1, q2 = _so_quy(g.get("q1")), _so_quy(g.get("q2") or g.get("q2b"))
         if g.get("y1") and g.get("y2"):
             # vong 4 "Q3 2025 den Q4 2026": moi dau mot nam; nguoc -> hoi lai (nhu khoang ngay du nam)
             y1, y2 = int(g["y1"]), int(g["y2"])

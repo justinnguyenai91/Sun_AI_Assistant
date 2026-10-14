@@ -26,6 +26,16 @@
 # (thieu "tu") va "T8->T9" (thieu "->") lang le roi ve mot thang. Mot danh sach noi
 # chung = them mot cach noi o day la moi muc khoang thang cung hieu.
 macros:
+  # B64-5c vong 5 — doan dung chung cho moi muc KHOANG QUY. Dat TRUOC KT/KT1: macro duoc thay theo thu tu
+  # khai bao, nen @KT@ ben trong cac doan nay con duoc thay o luot sau.
+  # Dau hieu quy truoc so: "quy 3", "quarter 3", "Q3" (Q dinh so, khong sau chu/so: "LQ3" khong phai quy).
+  QUY: '(?:qu[yý]@KT@|\bquarter@KT@|(?<![a-z0-9])q(?=\d))'
+  # So quy BAT KY (0, 5, 12 ...): quy khong ton tai van phai khop de _compute hoi lai, khong roi ve mot quy.
+  SO_QUY: '(?:\d+|iv|i{1,3})\b'
+  # Quy viet bang thu tu tieng Anh: "3rd quarter", "the fourth quarter".
+  QUY_EN: '(?:\bthe@KT1@)?(?:(?<!\d)\d{1,2}(?:st|nd|rd|th)|first|second|third|fourth)@KT1@quarter\b'
+  # Chi noi KHOANG (khong "va", ","): liet ke giu nhu cu.
+  NOI_KHOANG: '@KT@(?:-+>|→|[-–—~]|[dđ][eế]n\b|t[oớ]i\b|\b(?:to|until|through|thru)\b)@KT@'
   # noi KHOANG va noi LIET KE giua hai thang (khong gom khoang trang tran). Ky tu
   # rong 0 (ZWSP... dan tu Zalo/Excel) quanh dau noi: \s khong bat, thieu thi "T8-T9" chi con T8.
   NOI_THANG: '[​-‍⁠﻿]*(?:-+>|→|[-–—~]|[dđ][eế]n|t[oớ]i|v[aà]|,|&|so\s*v[oớ]i|v[oớ]i)[​-‍⁠﻿]*'
@@ -164,37 +174,54 @@ expressions:
     patterns:
       vi:
         - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<yt>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?(?:t[uừ]@KT@)?th[aá]ng@KT@(?P<m1>1[0-2]|0?[1-9])(?!\d)(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)(?P<thua>@KT@(?:/|-|n[aă]m)@KT@\d)?'
-  # Cung lop cho QUY (B64-5c vong 3): "nam 2026 quy 3 den quy 4" truoc chi ra Q3 (muc quarter_year nam-truoc
-  # an "nam 2026 quy 3", "quy 4" roi rot). Luat nhu tren: dao chieu / nam thu hai dinh sau -> hoi lai.
-  # Vong 4 (reviewer): moi dau cua khoang co the viet "Q4" ("nam 2026 quy 3 den Q4" truoc chi con Q3); nam
-  # thu hai dinh sau ke ca tran ("... den Q4 2027") -> hoi lai.
+  # ------------------------------------------------------------ khoang QUY (B64-5c vong 3-5)
+  # Mau Han: so co chan (?<!\d) va toi da 3 chu so — \d+ tran tren day so dai ("1111...") bat dau o
+  # moi vi tri -> bac hai (~50 s voi 20.000 chu so, bo ReDoS B64-1/B64-5 bat).
+  # LUAT CHUNG (dieu phoi vong 5): hai dau la quy (quy/Q/quarter/N분기/"3rd quarter", KE CA so 0 hay >= 5)
+  # noi bang noi KHOANG chi co hai loi ra: khoang quy dung, hoac hoi lai. Khong bao gio mot quy / ca nam.
+  # Vi vay so quy trong mau la SO BAT KY (@SO_QUY@); _compute (rule quarter_span) kiem 1..4, dao chieu, nam.
+  # Thu tu: nam truoc -> nam sau -> moi dau mot nam -> muc hoi_lai quet sach (khoang quy con lai), tat ca
+  # dat truoc moi muc quarter/quarter_year (neu khong cac muc do an mot dau va bo dau kia).
+  #
+  # Nam dung TRUOC: "nam 2026 quy 3 den quy 4", "nam 2026 quy 3 den Q4", "2026년 3분기~4분기". Nam ap cho ca
+  # hai dau; nam thu hai dinh sau ("... den Q4 2027", "... den quy 4/2025") -> hoi lai.
+  # Dau thu hai khong co dau hieu quy ("nam 2026 quy 3 - 4") chi nhan 1..4 (tu vong 3; "quy 3 - 20 loi" khong
+  # phai khoang). Noi o day la NOI_THANG (co "va"/","): hanh vi vong 3 giu nguyen.
   - key: month_span
     rule: quarter_span
     patterns:
       vi:
-        - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<yt>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?(?:t[uừ]@KT@)?(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?P<q1>[1-4]|iv|i{1,3})\b(?:\s*@NOI_THANG@\s*(?:qu[yý]\s*|(?<![a-z0-9])q(?=[1-4]))?|\s+(?:qu[yý]\s*|q(?=[1-4])))(?P<q2>[1-4]|iv|i{1,3})\b(?P<thua>@KT@(?:(?:/|-|n[aă]m)@KT@)?\d)?'
-  # Nam dinh SAU khoang quy (vong 4): "Q3 den Q4 nam 2026", "quy 3 den quy 4 nam 2026", "Q3-Q4 2026" truoc chi
-  # ra Q4 (muc quarter_year an "Q4 nam 2026", "Q3" roi rot). Quy khong vat nam nhu thang: nam ap cho ca hai
-  # dau, dao chieu -> hoi lai. Chi dau noi KHOANG (den/toi/-/->/~/to): "quy 3 va quy 4" giu nhu cu.
+        - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<yt>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?(?:t[uừ]@KT@)?@QUY@(?P<q1>@SO_QUY@)(?:(?:\s*@NOI_THANG@\s*|\s+)@QUY@(?P<q2>@SO_QUY@)|\s*@NOI_THANG@\s*(?P<q2b>[1-4]|iv|i{1,3})\b)(?P<thua>@KT@(?:(?:/|-|n[aă]m)@KT@)?\d)?'
+      ko:
+        - '(?<!\d)(?P<yt>\d{4})\s*년\s*(?P<q1>\d{1,3})\s*분기\s*(?:~|-|–|—|부터)\s*(?P<q2>\d{1,3})\s*분기(?:\s*까지)?(?P<thua>\s*\d)?'
+  # Nam dinh SAU: "Q3 den Q4 nam 2026", "quy 3 den quy 4/2026", "Q3-Q4 2026", "from the 3rd quarter to the 4th
+  # quarter of 2026". Quy khong vat nam nhu thang: nam ap cho ca hai dau, dao chieu -> hoi lai.
   - key: month_span
     rule: quarter_span
     patterns:
       vi:
-        - '(?:t[uừ]@KT@)?(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?P<q1>[1-4]|iv|i{1,3})\b@KT@(?:-+>|→|[-–—~]|[dđ][eế]n\b|t[oớ]i\b|\b(?:to|until|through|thru)\b)@KT@(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?P<q2>[1-4]|iv|i{1,3})\b(?:@KT@(?:[/,-]|n[aă]m|of|in|year)@KT@|@KT1@)(?P<yt>\d{4})(?!\d)'
-  # Moi dau mot nam ("Q3 2025 den Q4 2026", "quy 3/2025 - quy 4/2026"): truoc chi ra quy dau. Nguoc -> hoi lai.
+        - '(?:t[uừ]@KT@|\bfrom@KT1@)?@QUY@(?P<q1>@SO_QUY@)@NOI_KHOANG@@QUY@(?P<q2>@SO_QUY@)(?:@KT@(?:[/,-]|n[aă]m|of|in|year)@KT@|@KT1@)(?P<yt>\d{4})(?!\d)'
+      en:
+        - '(?:\bfrom@KT1@)?(?:\bthe@KT1@)?(?P<q1>(?<!\d)\d{1,2}(?:st|nd|rd|th)|first|second|third|fourth)@KT1@quarter\b@NOI_KHOANG@(?:the@KT1@)?(?P<q2>(?<!\d)\d{1,2}(?:st|nd|rd|th)|first|second|third|fourth)@KT1@quarter\b(?:@KT1@(?:of|in)(?:@KT1@the)?(?:@KT1@year)?)?(?:@KT@,)?@KT1@(?P<yt>\d{4})(?!\d)'
+  # Moi dau mot nam ("Q3 2025 den Q4 2026", "quy 3/2025 - quy 1/2026", "2025년 3분기~2026년 1분기").
   - key: month_span
     rule: quarter_span
     patterns:
       vi:
-        - '(?:t[uừ]@KT@)?(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?P<q1>[1-4]|iv|i{1,3})\b(?:@KT@(?:[/,-]|n[aă]m)@KT@|@KT1@)(?P<y1>\d{4})(?!\d)@KT@(?:-+>|→|[-–—~]|[dđ][eế]n\b|t[oớ]i\b|\b(?:to|until|through|thru)\b)@KT@(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?P<q2>[1-4]|iv|i{1,3})\b(?:@KT@(?:[/,-]|n[aă]m)@KT@|@KT1@)(?P<y2>\d{4})(?!\d)'
-  # Khoang quy KHONG nam ("quy 3 den quy 4", "Q3-Q4"): truoc chi ra quy dau, im lang. Nam nao (nay? vua qua?)
-  # khong chac -> hoi lai (reviewer vong 4). Dat sau hai muc tren, truoc moi muc quarter/quarter_year.
-  # Dau cuoi la quy khong ton tai ("nam 2026 quy 3 den quy 5") cung roi vao day -> hoi lai, khong thu ve Q3.
+        - '(?:t[uừ]@KT@|\bfrom@KT1@)?@QUY@(?P<q1>@SO_QUY@)(?:@KT@(?:[/,-]|n[aă]m)@KT@|@KT1@)(?P<y1>\d{4})(?!\d)@NOI_KHOANG@@QUY@(?P<q2>@SO_QUY@)(?:@KT@(?:[/,-]|n[aă]m)@KT@|@KT1@)(?P<y2>\d{4})(?!\d)'
+      ko:
+        - '(?<!\d)(?P<y1>\d{4})\s*년\s*(?P<q1>\d{1,3})\s*분기\s*(?:~|-|–|—|부터)\s*(?P<y2>\d{4})\s*년\s*(?P<q2>\d{1,3})\s*분기'
+  # Quet sach: khoang quy con lai sau ba muc tren (khong nam: "quy 3 den quy 4", "Q3-Q4", "3분기부터 4분기까지",
+  # "3rd quarter to 4th quarter"; chi mot dau co nam: "Q3 2025 den Q4") -> nam nao khong chac -> hoi lai.
   - key: quarter_span_mo_ho
     rule: hoi_lai
     patterns:
       vi:
-        - '(?:qu[yý]@KT@|(?<![a-z0-9])q(?=[1-4]))(?:[1-4]|iv|i{1,3})\b@KT@(?:-+>|→|[-–—~]|[dđ][eế]n\b|t[oớ]i\b|\b(?:to|until|through|thru)\b)@KT@(?:qu[yý]@KT@|(?<![a-z0-9])q(?=\d))(?:\d+|iv\b|i{1,3}\b)'
+        - '@QUY@@SO_QUY@(?:(?:@KT@(?:[/,-]|n[aă]m)@KT@|@KT1@)\d{4}(?!\d))?@NOI_KHOANG@@QUY@@SO_QUY@'
+      en:
+        - '@QUY_EN@(?:@KT1@\d{4}(?!\d))?@NOI_KHOANG@@QUY_EN@'
+      ko:
+        - '(?<!\d)\d{1,3}\s*분기(?:\s*\d{4}\s*년)?\s*(?:~|-|–|—|부터)\s*(?:\d{4}\s*년\s*)?\d{1,3}\s*분기'
 
   # ------------------------------------------------------------ khoang THANG
   # "tu thang 3 den thang 9", "thang 2 den thang 6" (khong "tu"), "thang 1/2026 ->
