@@ -342,7 +342,5 @@ for d in doc:
     check("ham 20000 ky tu doc hai < 0.5 s (%r)" % d[:6], time.perf_counter() - t0 < 0.5)
 
 print()
-if fails:
-    print("HONG — %d loi / %d ca" % (fails, total))
-    sys.exit(1)
-print("DAT — 0 loi (%d ca)" % total)
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
