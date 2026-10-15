@@ -357,6 +357,12 @@ _LD_HOM_NGAY = ("ngay d/m/yyyy khong co chu 'ngay' ('hom 20/08/2026'): regex cu 
 _LD_HOI_TIEP = ("cau co moc ngay ro (05/08/2026, 'tu 5/9 den 20/9/2026') nhung khong tu khoa 'strong': regex cu "
                 "khong thay ngay -> '' (coi nhu xa giao); nay la tin hieu YEU 'followup' (van phai duoc rewriter "
                 "xac nhan truoc khi goi planner), chi o nhanh du phong khi bo chon tra None.")
+_LD_TUONG_DOI_VA_NGAY = ("cau vua co tu tuong doi ('hom nay') vua co ngay tuyet doi ('15/10/2026'): regex cu chi "
+                         "giu 'hom nay' (= TODAY 13/10) va cat mat ngay nguoi dung ghi -> ky sai 13/10; span bo doc "
+                         "trung tam gop ca cum thanh mot ky = ngay tuyet doi 15/10 (ngay ghi ro thang tu tuong doi).")
+_LD_HOI_TIEP_KHUNG_GIO = (_LD_HOI_TIEP + " Cung lop voi cau co khung gio 'tu luc HHhMM den HHhMM ngay d/m/yyyy': "
+                          "'followup' o day KHONG phai hoi tiep bang cu ma la 'co the la cau du lieu' -> qua rewriter; "
+                          "'' cu day cau tu du (may + thuoc do + ngay) sang chat LLM tu bia.")
 
 LECH_CO_LY_DO = {
     "co_tg|production by line in August 2026|-": _LD_EN,
@@ -376,6 +382,9 @@ LECH_CO_LY_DO = {
         _LD_HOI_TIEP,
     "hoi_tiep|Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét|-": _LD_HOI_TIEP,
     "hoi_tiep|Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét bao nhiêu lượt?|-": _LD_HOI_TIEP,
+    "chuoi|ngày hôm nay 15/10/2026|3": _LD_TUONG_DOI_VA_NGAY,
+    "hoi_tiep|kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial "
+    "lên hệ thống|-": _LD_HOI_TIEP_KHUNG_GIO,
 }
 
 

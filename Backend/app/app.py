@@ -1649,6 +1649,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _vi else
                 "Answer in the same language the user wrote in."
             )
+            # B65-4d (tang 6, H1859): "thế còn TMS ?" -> LLM giai nghia TMS = Transportation Management System. Ten
+            # nha may lay tu env (MES_FACTORY_BASE_URLS) qua factory_registry.display_name, khong viet cung.
+            try:
+                from app.ai.synthesis import _LUAT_TANG_6_EN
+                from app.planner.factory_registry import display_name as _ten_nm
+                from app.planner.scope_filters import known_factory_codes as _kfc
+
+                _ds_nm = sorted({_ten_nm(x) for x in _kfc() if str(x or "").strip()})
+                tang_6 = _LUAT_TANG_6_EN + (
+                    ("- Valid factory names of this company: %s. When the user names one of them, it is that "
+                     "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")
+            except Exception:  # noqa: BLE001 — thieu cau hinh thi bo dong nay, khong lam hong tro chuyen
+                tang_6 = ""
             system_prompt = (
                 "You are **Sun**, the AI assistant of the Sun MES Copilot product. "
                 "Never introduce yourself as ChatGPT/GPT/Claude/Gemini or name the model vendor; "
@@ -1659,6 +1672,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B58: so chi tu du lieu (luat 5) — LLM tung tu noi "du lieu cap nhat den thang 6/2024".
                 "Never state dates, data coverage/freshness or any numbers; for figures or data freshness, "
                 "ask the user to ask a data question (factory TMS/DJVN and period).\n"
+                + tang_6
                 + lang_rule + "\n"
                 # Cau tra loi bi cat cut giua chung trong rat kho chiu va mat tin cay.
                 "ALWAYS finish your final sentence — "
@@ -1755,6 +1769,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.info("[NguCanh] thay tham chieu bang %s %s", _top_nc["loai"], _top_nc["ma"])
                 user_input = _cau_thay
 
+        # B65-4d: cau nguoi dung luu MOT lan moi luot. Truoc day buoc 1 (save_message user) chay roi nhanh hoi ky /
+        # ten goi mo ho goi _persist_exchange luu lan nua -> 2 dong messages cung request_id (tin 7376/7377).
+        _da_luu_cau = {"v": False}
+
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
             try:
@@ -1762,7 +1780,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     session_id=session_id, user_id=user_id,
                     factory_code=factory_code, locale=locale,
                 )
-                await context_manager.save_message(session_id=session_id, role="user", content=_cau_goc_luot)
+                if not _da_luu_cau["v"]:
+                    await context_manager.save_message(session_id=session_id, role="user", content=_cau_goc_luot)
+                    _da_luu_cau["v"] = True
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
             except Exception as e:
@@ -1904,6 +1924,26 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # B65-4d luot 4: cau hoi can cong cu CHUA CO (dem serial, khung gio trong ngay, thong so may — lop trong
+        # ontology.chua_co_cong_cu, doi chieu tools.yaml) -> noi "chua ho tro" + cai lam duoc, 0 luot LLM. Chay
+        # truoc bo chon: de bo chon chay thi cau bi ep ve so tong nha may (H1860).
+        from app.planner.tool_selector import tra_loi_chua_co_cong_cu as _tl_cccc
+        _cccc = _tl_cccc(user_input, locale)
+        if _cccc:
+            _khoa_cccc, _msg = _cccc
+            logger.info("[ChuaCoCongCu] %s | %s", _khoa_cccc, str(user_input)[:200])
+            kiem_so.ghi_nguon(van_ban=_msg)  # cau co dinh, khong qua LLM
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "chua_co_cong_cu"},
+                "decision": {"mode": "abstain", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "abstain": {"reason": "chua_co_cong_cu:" + _khoa_cccc},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
+
         if _is_capability_question(user_input):
             cap_text = _capability_answer(user_input, locale)
             kiem_so.ghi_nguon(van_ban=cap_text)  # B65-2: cau co dinh (vi du "thang 7 va 8"), khong qua LLM
@@ -1948,6 +1988,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
                 # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
                 tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
+                # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
+                # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
+                tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -2046,11 +2089,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             )
 
         # Save user message (always the original text, not the rewrite)
-        await context_manager.save_message(
-            session_id=session_id,
-            role="user",
-            content=_cau_goc_luot
-        )
+        if not _da_luu_cau["v"]:
+            await context_manager.save_message(
+                session_id=session_id,
+                role="user",
+                content=_cau_goc_luot
+            )
+            _da_luu_cau["v"] = True
 
         # -----------------------
         # 1.2️⃣ LLM Query Rewriter — turn follow-ups into self-contained queries
@@ -2116,10 +2161,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
         # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
+        # chieu_cau (B65-4d): cau neu mot chieu ontology = hoi thong tin, khong gan nhan gop_y (dinh_tuyen thuan)
+        try:
+            from app.planner.domain_registry import get_registry as _greg_dt
+            _chieu_cau = _greg_dt().parse_group_by(user_input)
+        except Exception:  # noqa: BLE001 — chi la nhan log
+            _chieu_cau = None
         _dt = _dinh_tuyen(user_input, tool_plan,
                           {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
                            "strength": _strength, "chu_de_chi_kho": _chi_kho,
-                           "bang_cu_khong_du": _bang_cu_khong_du},
+                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau},
                           _dinh_tuyen_du_phong)
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))

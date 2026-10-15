@@ -329,6 +329,17 @@ def _fmt(x: Any, vi: bool) -> str:
 _HUONG_EN = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}
 
 
+def _nhan_cot(khoa: Any, vi: bool) -> str:
+    """B65-4d: ten cot trong ban nhan dinh = ten hien thi cua giao dien (response_blocks.column_label), cung ten voi
+    du lieu gui LLM; khong thi LLM chep "lineCode" ra cau tra loi."""
+    try:
+        from app.response_blocks import column_label
+
+        return column_label(str(khoa), "vi" if vi else "en")
+    except Exception:  # noqa: BLE001
+        return str(khoa)
+
+
 def van_ban(nd: Any, is_vi: bool = True) -> str:
     """Doan BAN NHAN DINH dua vao prompt (<= 1500 ky tu). Bang khong co chi so nao -> "" (khong them gi)."""
     try:
@@ -410,7 +421,7 @@ def _van_ban(nd: Any, vi: bool) -> str:
         tn = ", ".join("%s (%s%%)" % (n, f(v)) for n, v in x["thap_nhat"][:3])
         dong.append(("- Xếp hạng %s (mỗi %s một dòng): cao nhất %s; thấp nhất %s." if vi else
                      "- Ranking by %s (one row per %s): highest %s; lowest %s.")
-                    % (ten.get(x["chi_so"], x["chi_so"]), x["khoa"], cn, tn))
+                    % (ten.get(x["chi_so"], x["chi_so"]), _nhan_cot(x["khoa"], vi), cn, tn))
     xh = nd.get("xu_huong")
     if isinstance(xh, dict):
         dong.append(("- Xu hướng %s: %s..%s là %s%%, %s..%s là %s%% → %s." if vi else

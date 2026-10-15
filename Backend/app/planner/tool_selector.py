@@ -396,7 +396,12 @@ def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
         # 5) Chieu: phai la chieu nhom cua bang hoac co cot tuong ung (line -> lineCode)
         gb = c.get("last_group_by") or []
         gb = {gb} if isinstance(gb, str) else {str(x) for x in gb}
-        for d in (reg.parse_group_by(t_chieu) if (gb or cot_set) else ()):
+        # B65-4d: "chi tiet la loi gi?" hoi CHIEU bang dang cau hoi (ontology dimensions.*.dang_hoi), khong qua
+        # "theo ...". Khoa rieng, chi doc o day: them vao synonyms se doi group_by ca cau hoi dau phien.
+        chieu = list(reg.parse_group_by(t_chieu)) if (gb or cot_set) else []
+        if gb or cot_set:
+            chieu += [d for d in reg.parse_chieu_hoi(t_chieu) if d not in chieu]
+        for d in chieu:
             if d in gb or (cot_set and any(d in x for x in cot_set)):
                 continue
             return "chieu:" + d
@@ -430,6 +435,16 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
         ly_do = bang_cu_thieu(text, ctx, cot, tro_bang_cu)
         if ly_do:
             logger.info("[Schema] about_result nhung bang cu khong du (%s) -> truy van lai", ly_do)
+            # B65-4d: thieu dung MOT chieu ma bang cua loai du lieu vua xem chia duoc -> dung thang ke hoach
+            # (giu nha may / ky ngu canh). Truoc day ve luong cu: rewriter + regex co the ra gop_y / 0 dong (1864).
+            if ly_do.startswith("chieu:"):
+                try:
+                    moi = _plan_chieu_moi(ly_do[len("chieu:"):], text, ctx, cot)
+                except Exception as e:  # noqa: BLE001 — phan phu, loi thi ve luong cu nhu B65-4c
+                    logger.info("[Schema] dung plan chieu moi: bo qua (%s)", type(e).__name__)
+                    moi = None
+                if moi:
+                    return moi, ly_do
             return None, ly_do
         return plan, None
     if k == "data" and tro_bang_cu and cot and str(plan.get("tool") or "") not in _TOOL_LUAT:
@@ -1256,3 +1271,176 @@ def _ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
                 tool["name"], dim)
     # Ky: reconcile giu ky ngu canh khi cau khong neu ky (thieu ca hai -> app.py hoi lai nhu moi cau du lieu)
     return reconcile_with_text(out, t, ctx)
+
+
+# ------------------------------------------- B65-4d: E4 dung ke hoach theo chieu moi
+def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict], cot: Optional[List[str]] = None) -> Optional[dict]:
+    """Ke hoach du lieu cho cau hoi tiep xin MOT chieu bang cu chua co ("chi tiet la loi gi?" tren bang loi theo line).
+
+    Cung cach _ep_doi_chieu: giu cong cu cua loai du lieu vua xem, nha may + ky cua ngu canh (reconcile_with_text).
+    Chieu khong-thoi-gian cua bang cu (last_group_by hoac cot bang, "lineCode" -> line nhu buoc 5 bang_cu_thieu) duoc
+    GIU kem chieu moi: chu SP muon "loi theo symptom + line", khong phai symptom thuan.
+    Khong chac (khong co cong cu, chieu ngoai cong cu, cau neu thuc the khac, bang dang loc line) -> None = luong cu.
+    """
+    from .domain_registry import get_registry
+    from .scope_filters import is_factory_code
+
+    c = ctx if isinstance(ctx, dict) else {}
+    t = str(text or "")
+    dim = str(dim or "").strip()
+    last_entity = c.get("last_entity")
+    tool = next((x for x in tools() if x.get("entity") == last_entity), None) if last_entity else None
+    if not tool or not dim or not t.strip() or c.get("line_codes"):
+        return None
+    allowed = [str(x) for x in (tool.get("group_by") or [])]
+    if dim not in allowed:
+        return None
+    ent = get_registry().canonical_entity(t, fallback=None)
+    if ent and ent != last_entity:
+        return None
+    ctx_gb = c.get("last_group_by") or []
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else ([str(x) for x in ctx_gb] if isinstance(ctx_gb, list) else [])
+    # Uu tien group_by da luu; chi khi ngu canh khong ghi moi doc ten cot bang
+    nguon = ctx_gb or ([str(x) for x in cot] if isinstance(cot, (list, tuple, set)) else [])
+    cu: List[str] = []
+    for g in nguon:
+        gl = g.strip().lower()
+        # Ten chieu dung nguyen, hoac ten cot chua ten chieu (lineCode -> line) — cung luat buoc 5 bang_cu_thieu
+        for d in allowed:
+            if d not in _TIME_DIMS and d != dim and d not in cu and (gl == d or (len(d) >= 4 and d in gl)):
+                cu.append(d)
+    gb = cu[:1] + [dim]  # toi da 2 chieu nhu truoc: chieu cu dau tien + chieu moi
+    args: Dict[str, Any] = {"group_by": gb}
+    fac = str(c.get("factory_code") or "").strip().upper()
+    if fac and is_factory_code(fac):
+        args["factory"] = fac
+    out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
+    logger.info("[Schema] bang cu thieu chieu %s -> %s theo %s", dim, tool["name"], gb)
+    out = reconcile_with_text(out, t, c)
+    # reconcile doc chieu tu CAU ("chi tiet la loi gi" khong nhac line) co the bo chieu cu -> dat lai
+    try:
+        a = out.get("args") if isinstance(out, dict) else None
+        if isinstance(a, dict):
+            g2 = a.get("group_by")
+            g2 = [g2] if isinstance(g2, str) else (list(g2) if isinstance(g2, list) else [])
+            for d in gb:
+                if d not in g2:
+                    g2.append(d)
+            a["group_by"] = g2
+    except Exception:  # noqa: BLE001 — giu ke hoach reconcile tra ve
+        pass
+    return out
+
+
+# ------------------------------------------- B65-4d: E5 bo chon noi chat nhung cau doi nha may / ky / loai du lieu
+# H1859 (15/10): phien dang xem bang DJVN, "thế còn TMS ?" -> LLM hieu TMS la "Transportation Management System" va
+# tra loi xa giao. B65-4 coi chat la quyet dinh cuoi nen khong cong nao keo lai. Nay: bo chon noi chat, phien CO bang,
+# va cau nhac mot thu KHAC bang dang xem (ten nha may / moc thoi gian / loai du lieu kem dang hoi) -> tra None de app.py
+# chay duong du phong (cong tu khoa cu). Ten nha may lay tu env + factory_registry (_ten_nha_may_re), tu vung tu
+# ontology — khong viet cung ten nao o day. Cau nhac lai DUNG bang dang xem ("Sao ban phan dinh KPI san xuat?")
+# van la phan ung / gop y voi bang do -> giu chat.
+_E5_CAU_TOI_DA = 200
+# Dang hoi TIEP (doc tren cau da bo dau): chi dung de xac nhan tu vung ontology la cau hoi doi chu de, khong phai xa
+# giao. Khong nhan "?" / "the nao" tran: "xin loi nhe", "Sun loi a?", "may chu bi loi?" khop thuc the loi nhung la
+# phan nan / tro chuyen -> giu quyet dinh chat cua bo chon.
+_E5_HOI_RE = re.compile(r"\b(?:the\s+con|thi\s+sao|how\s+about|what\s+about)\b")
+
+
+def ep_khoi_chat(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optional[dict]:
+    """E5: None khi bo chon noi chat ma cau doi nha may / ky / loai du lieu cua bang dang xem; con lai tra nguyen plan."""
+    try:
+        ly_do = _ep_khoi_chat(plan, text, ctx)
+    except Exception as e:  # noqa: BLE001 — phan phu, loi thi giu quyet dinh cua bo chon
+        logger.info("[Schema] E5: bo qua (%s)", type(e).__name__)
+        return plan
+    if ly_do:
+        logger.info("[Schema] E5 chat nhung cau doi %s cua bang dang xem -> du phong", ly_do)
+        return None
+    return plan
+
+
+def _ep_khoi_chat(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optional[str]:
+    from ..ai.chi_ra_top import _chuan
+    from .domain_registry import get_registry
+    from .factory_registry import api_code
+
+    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() != "chat":
+        return None
+    c = ctx if isinstance(ctx, dict) else {}
+    # Phien chua co bang: chat la hop le ("TMS là gì" o phien moi)
+    if not (c.get("last_entity") or c.get("last_time_from")):
+        return None
+    t = str(text or "")
+    if not t.strip() or len(t) > _E5_CAU_TOI_DA:
+        return None
+    reg = get_registry()
+    # E3 (luot quet, chi kho) co duong rieng phia sau, khong doi o day
+    if reg.chu_de_chi_kho(t) is True:
+        return None
+    khong_dau = _chuan(t)
+    # a) Ten nha may khac nha may cua bang (moi cach goi ve cung ma API truoc khi so)
+    mau = _ten_nha_may_re()
+    fac_bang = api_code(c.get("factory_code"))
+    for mm in (mau.finditer(khong_dau.upper()) if mau else ()):
+        ten = re.sub(r"[\s\-]", "", mm.group(0))
+        if not fac_bang or api_code(ten) != fac_bang:
+            return "nha_may:" + ten
+    # c) Moc thoi gian (khac 'now') khac ky cua bang
+    p = time_expressions.find(t)
+    if p and p.get("key") != "now":
+        ky = (str(c.get("last_time_from") or "")[:10], str(c.get("last_time_to") or "")[:10])
+        if (str(p.get("from") or "")[:10], str(p.get("to") or "")[:10]) != ky:
+            return "ky"
+    # b) Loai du lieu / chi so khac bang, hoac tach chieu ("theo model"), KEM dang hoi. Chu tran trong ontology
+    #    ("may" = may moc, "line", "loi" trong "xin loi") khong du: cau xa giao hay chua chung.
+    if not _E5_HOI_RE.search(khong_dau):
+        return None
+    last_ent = c.get("last_entity")
+    ent = reg.canonical_entity(t, fallback=None)
+    if ent and ent != last_ent:
+        return "thuc_the:" + ent
+    for m in reg.parse_metrics(t):
+        me = reg.metric_entity(m)
+        if me and me != last_ent:
+            return "chi_so:" + m
+    low = t.lower()
+    for mm in _TACH_CHIEU_RE.finditer(low):
+        if reg.parse_group_by(mm.group(1)):
+            return "tach_chieu"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# B65-4d luot 4: cau hoi can cong cu CHUA CO (luat chung tang 4/6, chu SP 15/10/2026, H1860)
+# ---------------------------------------------------------------------------
+def khoa_cong_cu_da_co() -> set:
+    """Moi khoa (chieu group_by + muc ho_tro) ma it nhat mot cong cu dang bat lam duoc. Doc tu tools() nen
+    tra_kho tat thi khoa cua no cung khong tinh."""
+    out = set()
+    for t in tools():
+        for k in list(t.get("group_by") or []) + list(t.get("ho_tro") or []):
+            out.add(str(k))
+    return out
+
+
+def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
+    """(khoa, cau tra loi) khi cau hoi thu ma chua cong cu nao lam duoc; khong thi None.
+
+    Vi sao tra loi co dinh (0 luot LLM): truoc day bo chon ep cau "bao nhieu so serial tu 19h04 den 20h04" ve
+    san luong ca nha may (so tong thay the) roi LLM con bao nguoi dung "cung cap du lieu". Noi thang chua ho
+    tro + cai lam duoc. Loi bat ky -> None (khong chac thi khong chan)."""
+    try:
+        from .domain_registry import chua_co_cong_cu
+        m = chua_co_cong_cu(text, khoa_cong_cu_da_co(), supported_entities())
+        if not m:
+            return None
+        vi = str(locale or "vi").lower().startswith("vi")
+        if vi:
+            msg = ("Sun chưa hỗ trợ %s — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay thế. "
+                   "Mình xem được: %s." % (m.get("ten_vi") or m.get("khoa"), m.get("goi_y_vi") or ""))
+        else:
+            msg = ("Sun does not support %s yet — there is no tool that reads this from the MES, so no substitute "
+                   "figure is given. I can show: %s." % (m.get("ten_en") or m.get("khoa"), m.get("goi_y_en") or ""))
+        return str(m.get("khoa")), msg
+    except Exception:
+        return None

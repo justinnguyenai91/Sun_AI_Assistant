@@ -46,7 +46,9 @@ BANG_UU_TIEN = (
         "o_dau": "tool_selector.select, sau _validate",
         "ly_do": "'Liet ke PO dang chay hom qua' bi xep about_result -> tra bang cu sai. B65-4 thu hep: chi ha "
                  "khi cau neu thuc the khac last_entity hoac moc thoi gian (khac 'now') khac ky ngu canh",
-        "viec_goc": "G2 (PO hom qua); thu hep B65-4 (loi 13/10)",
+        "viec_goc": "G2 (PO hom qua); thu hep B65-4 (loi 13/10). Cung luat o duong du phong: "
+                    "app._dinh_tuyen_du_phong ha question_about_result ve data_query khi bang cu khong du (B65-4d ghi "
+                    "chu, khong doi hanh vi)",
     },
     {
         "ma": "E3",
@@ -64,7 +66,18 @@ BANG_UU_TIEN = (
         "ly_do": "about_result chi khi chieu / chi so / nha may / ky duoc hoi CO trong bang vua xem; thieu -> "
                  "luong cu truy van lai (khong cho rewriter keo ve bang cu). Data + 'bang vua roi' ma bang du "
                  "-> about_result. Cau tach chieu kem chi so ('ty le dat tung line') = xin bang moi -> truy van",
-        "viec_goc": "B65-4c (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3)",
+        "viec_goc": "B65-4c (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3); B65-4d: thieu MOT chieu "
+                    "('chi tiet la loi gi?', ontology dimensions.*.dang_hoi) -> dung thang ke hoach data giu nha may / "
+                    "ky ngu canh (tool_selector._plan_chieu_moi), khong ve luong cu",
+    },
+    {
+        "ma": "E5",
+        "ten": "ep_khoi_chat",
+        "o_dau": "tool_selector.ep_khoi_chat, goi ngay sau ep_doi_chieu (truoc E4)",
+        "ly_do": "bo chon noi chat, phien CO bang, ma cau nhac nha may khac (ten tu env + factory_registry), moc "
+                 "thoi gian khac ky bang, hoac loai du lieu / chi so khac kem dang hoi -> None = du phong (cong tu khoa "
+                 "cu). Cau nhac lai dung bang dang xem / xa giao giu chat",
+        "viec_goc": "B65-4d (H1859: 'thế còn TMS ?' bi hieu la Transportation Management System)",
     },
 )
 
@@ -94,6 +107,23 @@ def hoi_so(cau: Any) -> bool:
     if not t.strip():
         return True
     return bool(_HOI_SO_RE.search(t))
+
+
+# B65-4d: cau HOI THONG TIN tren bang ("chi tiet la loi gi?", "line nao", "what/which", "liet ke") khong phai gop y /
+# phan bien. Truoc day chi loai cau hoi so -> tin 1864 bi ghi gop_y. Chi doi nhan log, khong doi tuyen.
+_HOI_THONG_TIN_RE = re.compile(r"\b(?:gi|nao|what|which|liet\s*ke|chi\s*tiet|list)\b")
+
+
+def hoi_thong_tin(cau: Any, chieu: Any = None) -> bool:
+    """Cau hoi xin thong tin (tu hoi gi / nao / what / which / liet ke / chi tiet, hoac cau neu mot chieu ontology)?
+    chieu: ket qua parse_group_by do noi goi tinh (ham nay thuan, khong doc ontology). Khong doc duoc -> False."""
+    try:
+        if isinstance(chieu, (list, tuple)) and chieu:
+            return True
+        t = _bo_dau(str(cau or ""))
+        return bool(t.strip()) and bool(_HOI_THONG_TIN_RE.search(t))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _kind(chon: Any) -> Optional[str]:
@@ -133,5 +163,6 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
             kq = {"tuyen": None, "ly_do": "du_phong_tra_la"}
         out = dict(kq)
         out["ly_do"] = "du_phong:" + str(kq.get("ly_do") or "")
-    out["gop_y"] = out.get("tuyen") == "about_result" and not hoi_so(cau)
+    _chieu = ngu_canh.get("chieu_cau") if isinstance(ngu_canh, dict) else None
+    out["gop_y"] = out.get("tuyen") == "about_result" and not hoi_so(cau) and not hoi_thong_tin(cau, _chieu)
     return out

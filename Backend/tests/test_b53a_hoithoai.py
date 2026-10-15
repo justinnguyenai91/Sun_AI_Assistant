@@ -55,7 +55,10 @@ check("H11/H12/H14 co lai trong bo (B53a3)", {"H11", "H12", "H14"} <= {c["id"] f
 check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
 # B65-1: H437 la cau that 14/10 (3 luot), chay record voi MES that -> khong co dap an snapshot cho numbers; so
 # cham bang ty_le_gop (tu chinh bang Sun tra). Luot 2 chua cham o B65-1 (ky vong thuoc B65-4).
-CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}}
+# B65-4d: H1859 cau that 15/10 (10 luot), record nhu H437
+# B65-4d luot 4: H1860 lop "can cong cu chua co" -> dung la 0 dong, khong co luot kiem so (khong_so)
+CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}, "H1859": {"min_luot": 10},
+                "H1860": {"min_luot": 3, "khong_so": True}}
 for ch in chains:
     cid = ch["id"]
     rec = CHUOI_RECORD.get(cid) or {}
@@ -85,7 +88,10 @@ for ch in chains:
                 check("%s numbers co khoa key_col (null = tong bang)" % tid, "key_col" in spec)
         if t.get("context_extra") is not None:
             check("%s context_extra la dict" % tid, isinstance(t["context_extra"], dict))
-    check("%s co >= 1 luot kiem so (numbers%s)" % (cid, " / ty_le_gop" if rec else ""), n_numbers >= 1)
+    if rec.get("khong_so"):
+        check("%s khong_so: khong co luot numbers / ty_le_gop" % cid, n_numbers == 0)
+    else:
+        check("%s co >= 1 luot kiem so (numbers%s)" % (cid, " / ty_le_gop" if rec else ""), n_numbers >= 1)
 check("co chuoi tieng Anh", any(all(t.get("locale") == "en" for t in c["turns"]) for c in chains))
 check("co chuoi DJVN", any(c["factory"] == "DJVN" for c in chains))
 check("co chuoi doi sang DJVN giua chung (numbers.factory DJVN trong chuoi TMS)",

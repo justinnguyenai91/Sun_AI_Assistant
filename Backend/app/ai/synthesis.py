@@ -10,6 +10,7 @@ Fail-soft by design: any error returns None and the response ships without analy
 import os
 import json
 import logging
+import re
 
 from app.ai import groq_keys
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
@@ -38,6 +39,28 @@ SYNTHESIS_OUTPUT_RESERVE = int(os.getenv("SYNTHESIS_OUTPUT_RESERVE", "2600"))
 # JSON + tieng Viet: do thuc te ~2,6 ky tu / token (uoc luong than trong).
 _CHARS_PER_TOKEN = 2.6
 
+# B65-4d (tang 6, H1859): Sun tung goi y "cau truy van" dang SQL va goi cot bang ten ky thuat (defect_count,
+# op_pct...). Mot luat chung cho moi prompt viet cho nguoi dung (phan tich, hoi dap bang cu, tro chuyen).
+_LUAT_TANG_6_VI = (
+    "- Người đọc là quản lý xưởng, không phải lập trình viên: KHÔNG viết câu lệnh SQL, mã lệnh hay khối ```; "
+    "KHÔNG dùng tên cột kỹ thuật (dạng chữ_gạch_dưới hoặc camelCase) — gọi cột bằng tên hiển thị như trong dữ liệu.\n"
+    "- Mã nhà máy (cột Nhà máy) là tên một nhà máy của công ty, không phải từ viết tắt: không giải nghĩa nó "
+    "thành thuật ngữ khác.\n"
+    # B65-4d luot 4 (H1860): LLM tung bao nguoi dung "cung cap du lieu" cho cau Sun chua co cong cu
+    "- KHÔNG BAO GIỜ đề nghị người dùng cung cấp dữ liệu, gửi số liệu hay dán bảng: Sun tự đọc MES. Dữ liệu không "
+    "trả lời đúng điều được hỏi thì nói rõ \"chưa hỗ trợ <điều được hỏi>\" và gợi ý điều xem được; không lấy số "
+    "tổng khác thay vào.\n"
+)
+_LUAT_TANG_6_EN = (
+    "- The reader is a shop-floor manager, not a programmer: NEVER write SQL, code or ``` blocks; NEVER use "
+    "technical column names (snake_case or camelCase) — refer to columns by the display names used in the data.\n"
+    "- A factory code (Factory column) is the name of one of the company's factories, not an acronym: never "
+    "expand it into another term.\n"
+    "- NEVER ask the user to provide data, send figures or paste tables: Sun reads the MES itself. If the data does "
+    "not answer exactly what was asked, say clearly \"not supported yet: <what was asked>\" and suggest what can be "
+    "shown; never substitute another total.\n"
+)
+
 SYSTEM_PROMPT_VI = (
     "Bạn là chuyên gia phân tích sản xuất, hỗ trợ quản lý nhà máy qua hệ thống MES. "
     "Bạn nhận được câu hỏi của người dùng và dữ liệu thật đã truy xuất từ MES. "
@@ -52,6 +75,7 @@ SYSTEM_PROMPT_VI = (
     "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
+    + _LUAT_TANG_6_VI +
     "- KHÔNG chép lại bảng dữ liệu: giao diện đã hiển thị bảng ngay bên dưới. "
     "Hãy dành toàn bộ câu chữ cho phần NHẬN XÉT.\n"
     "- Trả lời bằng tiếng Việt, dùng markdown gọn (in đậm số liệu quan trọng). "
@@ -70,6 +94,7 @@ SYSTEM_PROMPT_EN = (
     "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
+    + _LUAT_TANG_6_EN +
     "- Do NOT reprint the data table: the UI already renders it right below. "
     "Spend every word on the ASSESSMENT.\n"
     "- Answer in English, in tight markdown (bold the key figures). "
@@ -170,6 +195,64 @@ def _summarize_by_line(rows: list) -> list | None:
     return out
 
 
+# B65-4d (tang 6): LLM chep nguyen khoa JSON ra cau tra loi ("defect_count", "op_pct"). Doi khoa sang ten hien thi
+# CUA GIAO DIEN (response_blocks.column_label — mot nguon, khong bang nhan moi) ngay truoc json.dumps; moi buoc
+# thu gon (_slim_row / _summarize_by_line) van chay tren khoa goc.
+_TEN_KY_THUAT_RE = re.compile(r"_|[a-z][A-Z]")
+
+
+def _nhan_hien_thi(key, is_vi: bool) -> str:
+    from app.response_blocks import column_label
+
+    try:
+        return column_label(str(key), "vi" if is_vi else "en")
+    except Exception:  # noqa: BLE001 — nhan hong thi giu khoa
+        return str(key)
+
+
+def _doi_nhan(rows, is_vi: bool):
+    """Ban sao rows voi khoa = ten hien thi. Hai khoa cung mot nhan (oa_pct / availability_pct) -> khoa sau giu ten
+    goc, khong mat cot. Phan tu khong phai dict giu nguyen."""
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            out.append(r)
+            continue
+        moi = {}
+        for k, v in r.items():
+            nhan = _nhan_hien_thi(k, is_vi)
+            if nhan != k and (nhan in moi or nhan in r):
+                nhan = k
+            moi[nhan] = v
+        out.append(moi)
+    return out
+
+
+_MAU_NHAN_CACHE = None
+
+
+def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
+    """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi."""
+    global _MAU_NHAN_CACHE
+    try:
+        mau = _MAU_NHAN_CACHE
+        if mau is None:
+            # Bang nhan la hang so module -> bien dich 1 lan (moi chu giai deu goi ham nay)
+            from app.response_blocks import _LABELS_EN, _LABELS_VI
+
+            khoa = sorted({k for k in list(_LABELS_VI) + list(_LABELS_EN) if _TEN_KY_THUAT_RE.search(k)},
+                          key=len, reverse=True)
+            mau = _MAU_NHAN_CACHE = re.compile(
+                r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
+        return mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+    except Exception:  # noqa: BLE001
+        return str(text)
+
+
+def _dumps_nhan(rows, is_vi: bool) -> str:
+    return json.dumps(_doi_nhan(rows, is_vi), ensure_ascii=False, default=str)
+
+
 def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
     """Tra ve (chuoi du lieu cho prompt, ghi chu cach da thu gon hoac None).
 
@@ -180,12 +263,12 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
     # O file (bien ban kiem tra): ten file dai va vo ich cho nhan xet -> bo khoi prompt.
     rows = [{k: v for k, v in r.items() if not (isinstance(v, dict) and "url" in v)} for r in rows]
     total = len(rows)
-    full = json.dumps(rows, ensure_ascii=False, default=str)
+    full = _dumps_nhan(rows, is_vi)
     if len(full) <= max_chars:
         return full, None
 
     slim = [_slim_row(r) for r in rows]
-    t = json.dumps(slim, ensure_ascii=False, default=str)
+    t = _dumps_nhan(slim, is_vi)
     if len(t) <= max_chars:
         return t, (
             f"Đã bỏ các cột mô tả trùng lặp (nhãn trạng thái, tên line) để vừa giới hạn; số liệu giữ đủ {total} dòng."
@@ -195,7 +278,7 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
 
     summary = _summarize_by_line(slim)
     if summary:
-        t = json.dumps(summary, ensure_ascii=False, default=str)
+        t = _dumps_nhan(summary, is_vi)
         if len(t) <= max_chars:
             return t, (
                 f"Bảng có {total} dòng, quá lớn để gửi nguyên văn, nên dữ liệu dưới đây là TÓM TẮT THEO LINE "
@@ -214,12 +297,12 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
     kept = []
     size = 2
     for r in slim:
-        piece = json.dumps(r, ensure_ascii=False, default=str)
+        piece = _dumps_nhan([r], is_vi)[1:-1]
         if size + len(piece) + 1 > max_chars:
             break
         kept.append(r)
         size += len(piece) + 1
-    return json.dumps(kept, ensure_ascii=False, default=str), (
+    return _dumps_nhan(kept, is_vi), (
         f"Chỉ gửi được {len(kept)}/{total} dòng đầu vì giới hạn độ dài; bảng đầy đủ hiển thị cho người dùng. "
         "Không được kết luận về các dòng không có ở đây."
         if is_vi else
@@ -583,7 +666,8 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             "Never derive or estimate OEE from achievement — say the data needed for OEE is not available."
         )
 
-    return notes
+    # B65-4d: du lieu gui LLM da mang ten hien thi (_rows_for_prompt) -> chu giai phai goi cot cung ten do
+    return [_doi_nhan_van_ban(n, is_vi) for n in notes]
 
 
 async def generate_analysis(
@@ -634,11 +718,12 @@ QA_SYSTEM_PROMPT_VI = (
     "- Nếu người dùng hỏi kiểu mô phỏng/kế hoạch ('từ giờ đến cuối tháng cần làm gì/bao nhiêu để đạt KPI'): "
     "TÍNH TOÁN cụ thể từ NGÀY HÔM NAY — số còn thiếu so với mục tiêu, số ngày còn lại, sản lượng cần mỗi ngày, "
     "so sánh với năng lực hiện tại trong dữ liệu để đánh giá khả thi, rồi mới khuyến nghị (tăng ca, thêm ca, điều chỉnh kế hoạch...).\n"
-    "- Nếu dữ liệu không đủ để trả lời, nói rõ thiếu gì và gợi ý đúng 1 câu truy vấn tiếp theo người dùng nên gõ.\n"
+    "- Nếu dữ liệu không đủ để trả lời, nói rõ thiếu gì và gợi ý đúng 1 câu hỏi bằng lời thường (không phải câu lệnh) người dùng nên gõ tiếp.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
     "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
     "- TUYỆT ĐỐI không để lại chỗ trống dạng [ngày dữ liệu], [tên line]: "
     "không biết thì bỏ hẳn cụm đó khỏi câu.\n"
+    + _LUAT_TANG_6_VI +
     "- Tuyệt đối không bịa số. Trả lời bằng tiếng Việt, "
     "viết đủ ý và kết thúc trọn câu."
 )
@@ -653,11 +738,12 @@ QA_SYSTEM_PROMPT_EN = (
     "- If the user asks a simulation/planning question ('what must we do/produce from now until month-end to hit KPI'): "
     "CALCULATE concretely from TODAY — the gap to target, days remaining, required output per day, compare against current "
     "capacity visible in the data to judge feasibility, then recommend (overtime, extra shifts, plan adjustment...).\n"
-    "- If the data is insufficient, say what is missing and suggest exactly 1 next query the user should type.\n"
+    "- If the data is insufficient, say what is missing and suggest exactly 1 plain-language follow-up question (not a command) the user could type next.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
     "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
     "- NEVER leave placeholders like [date] or [line name]: "
     "if you do not know a value, drop that phrase entirely.\n"
+    + _LUAT_TANG_6_EN +
     "- Never invent numbers. Answer in English, writing complete sentences."
 )
 
