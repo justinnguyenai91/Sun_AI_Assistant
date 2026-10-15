@@ -75,11 +75,15 @@ def phan_a():
                     ("dj vn thì sao", NC_TMS), ("DJVN", NC_TMS), ("hôm qua thì sao", NC_TMS),
                     ("thế hôm qua ?", NC_TMS), ("the hom qua ?", NC_DJ), ("ý mình là nhà máy TMS ấy", NC_DJ),
                     ("thế còn sản lượng?", NC_TMS), ("còn sản lượng thì sao", NC_TMS),
+                    ("thế còn\xa0TMS ?", NC_DJ), ("​thế còn TMS﻿", NC_DJ), ("how about TMS?", NC_DJ),
+                    ("what about yesterday?", NC_TMS),
                     ("thế còn TMS ?", {"last_time_from": HOM_NAY, "last_time_to": HOM_NAY})):
         check("A1 %r tren %s -> du phong (%s)" % (cau, nc.get("factory_code"), _e5(cau, nc)), _e5(cau, nc) == "du_phong")
     # Giu chat
     giu = [("cảm ơn", NC_DJ), ("thế còn bạn?", NC_DJ), ("may quá", NC_DJ), ("line này đẹp", NC_DJ),
-           ("xin lỗi nhé", NC_SX), ("cảm ơn nhé", NC_TMS), ("ok", NC_TMS), ("bạn là ai?", NC_TMS),
+           ("xin lỗi nhé", NC_SX), ("cảm ơn nhé", NC_TMS), ("Sun lỗi à?", NC_SX), ("máy chủ bị lỗi?", NC_SX),
+           ("sản lượng thế nào rồi bạn ơi?", {"factory_code": "TMS", "last_entity": "defect",
+                                              "last_time_from": HOM_NAY, "last_time_to": HOM_NAY}), ("ok", NC_TMS), ("bạn là ai?", NC_TMS),
            (TIN_2, NC_SX),                         # nhac lai dung bang dang xem: gop y, khong truy van
            ("thế còn TMS ?", NC_TMS),              # cung nha may voi bang
            ("hôm nay thì sao", NC_TMS),            # cung ky voi bang

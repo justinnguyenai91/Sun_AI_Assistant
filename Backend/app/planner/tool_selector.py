@@ -1316,9 +1316,10 @@ def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict]) -> Optional[dict]:
 # ontology — khong viet cung ten nao o day. Cau nhac lai DUNG bang dang xem ("Sao ban phan dinh KPI san xuat?")
 # van la phan ung / gop y voi bang do -> giu chat.
 _E5_CAU_TOI_DA = 200
-# Dang hoi tiep (doc tren cau da bo dau): chi dung de xac nhan tu vung ontology la cau HOI, khong phai xa giao
-# ("xin loi nhe" khop thuc the loi nhung khong co dang hoi)
-_E5_HOI_RE = re.compile(r"\?|\b(?:the\s+con|thi\s+sao|the\s+nao|how\s+about|what\s+about)\b")
+# Dang hoi TIEP (doc tren cau da bo dau): chi dung de xac nhan tu vung ontology la cau hoi doi chu de, khong phai xa
+# giao. Khong nhan "?" / "the nao" tran: "xin loi nhe", "Sun loi a?", "may chu bi loi?" khop thuc the loi nhung la
+# phan nan / tro chuyen -> giu quyet dinh chat cua bo chon.
+_E5_HOI_RE = re.compile(r"\b(?:the\s+con|thi\s+sao|how\s+about|what\s+about)\b")
 
 
 def ep_khoi_chat(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optional[dict]:
