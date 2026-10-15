@@ -110,6 +110,34 @@ def _tool_lines() -> str:
     return "\n".join(out)
 
 
+from app.ai import phep_tinh as _phep_tinh  # noqa: E402 — thuan (chi chi_so), khong vong import
+
+_LOAI_PHEP = _phep_tinh.LOAI
+# Phep ngoai danh muc: giu lai de ma tra "chua tinh duoc" + goi y cac phep co (khong de LLM tu tinh)
+_LOAI_KHAC = "khac"
+
+
+def _spec_phep_tinh(v: Any) -> Optional[dict]:
+    """Spec phep tinh LLM tra -> spec sach hoac None (bo spec, KHONG doi kind). Cot chi kiem kieu o day — bo chon
+    khong thay bang; cot co that hay khong do app.py kiem tren bang (phep_tinh.kiem_spec voi cot cua bang)."""
+    if not isinstance(v, dict):
+        return None
+    loai = v.get("loai")
+    if isinstance(loai, str) and loai.strip() == _LOAI_KHAC:
+        return {"loai": _LOAI_KHAC}
+    cot = v.get("cot")
+    if cot not in (None, "") and (not isinstance(cot, str) or len(cot) > 80):
+        logger.info("[Schema] bo spec phep tinh: cot sai kieu")
+        return None
+    sach, ly_do = _phep_tinh.kiem_spec({k: x for k, x in v.items() if k != "cot"})
+    if sach is None:
+        logger.info("[Schema] bo spec phep tinh: %s", ly_do)
+        return None
+    if isinstance(cot, str) and cot.strip():
+        sach["cot"] = cot.strip()
+    return sach
+
+
 _RULES = (
     "Ban la bo dinh tuyen cua mot tro ly du lieu nha may. Chon DUNG MOT cong cu va dien tham so.\n"
     "CHI tra ve JSON, khong giai thich.\n"
@@ -127,6 +155,12 @@ _RULES = (
     "- Giu nguyen ma line/may/model nguoi dung go.\n"
     "- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n"
     "- Thieu nha may va ngu canh cung khong co -> dat \"missing\":[\"factory\"].\n"
+    # B65-3 (tang 5b): LLM chi GOI TEN phep, ma tinh so (app/ai/phep_tinh.py). Khong dien = khong tinh gi them.
+    "Truong tuy chon \"phep_tinh\" (kind=data hoac about_result), CHI khi nguoi dung XIN mot phep tinh:\n"
+    "  {\"loai\":\"" + "|".join(_LOAI_PHEP) + "|khac\",\"cot\":\"<ten cot>\",\"dong\":[\"<ten dong>\"],"
+    "\"muc_tieu\":<so nguoi dung go>}\n"
+    "- khac: xin mot phep tinh ngoai danh sach. du_bao_cuoi_ca: chi khi nguoi dung hoi 'den cuoi ca / du bao'.\n"
+    "- muc_tieu chi dien so NGUOI DUNG GO; khong co thi bo. cot / dong bo trong neu khong chac.\n"
 )
 
 
@@ -164,8 +198,9 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     kind = str(obj.get("kind") or "").strip().lower()
     if kind not in ("data", "about_result", "chat"):
         return None
+    spec = _spec_phep_tinh(obj.get("phep_tinh")) if kind != "chat" else None
     if kind != "data":
-        return {"kind": kind}
+        return {"kind": kind, "phep_tinh": spec} if spec else {"kind": kind}
 
     t = tool_by_name(obj.get("tool"))
     if not t:
@@ -220,6 +255,8 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     cs = str(args.get("chi_so") or "").strip().lower()
     if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
         out["args"]["chi_so"] = cs
+    if spec:
+        out["phep_tinh"] = spec
     return out
 
 
@@ -450,7 +487,9 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
     if k == "data" and tro_bang_cu and cot and str(plan.get("tool") or "") not in _TOOL_LUAT:
         if bang_cu_thieu(text, ctx, cot, True) is None:
             logger.info("[Schema] cau tro bang vua xem, bang cu du -> about_result")
-            return {"kind": "about_result"}, None
+            # B65-3: phep tinh nguoi dung xin di theo sang bang cu
+            return ({"kind": "about_result", "phep_tinh": plan["phep_tinh"]} if plan.get("phep_tinh")
+                    else {"kind": "about_result"}), None
     return plan, None
 
 
