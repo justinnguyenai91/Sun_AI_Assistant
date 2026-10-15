@@ -55,7 +55,8 @@ check("H11/H12/H14 co lai trong bo (B53a3)", {"H11", "H12", "H14"} <= {c["id"] f
 check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
 # B65-1: H437 la cau that 14/10 (3 luot), chay record voi MES that -> khong co dap an snapshot cho numbers; so
 # cham bang ty_le_gop (tu chinh bang Sun tra). Luot 2 chua cham o B65-1 (ky vong thuoc B65-4).
-CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}}
+# B65-4d: H1859 cau that 15/10 (10 luot), record nhu H437
+CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}, "H1859": {"min_luot": 10}}
 for ch in chains:
     cid = ch["id"]
     rec = CHUOI_RECORD.get(cid) or {}

@@ -640,3 +640,63 @@ chains:
         expect:
           group_by_contains: [model]
           ty_le_gop: {tu: totalActualQty, mau: totalPlanQty}
+
+  # H1859 (hoi thoai that 15/10 18:13-18:18, tin 7376-7396, ban 5e95880; B65-4d). KHONG chay phat lai: "hom nay" /
+  # "hom qua" khong co ban ghi trong snapshots/ -> record voi MES that, ngay lam viec, trong gio ca; hom qua cung phai
+  # la ngay lam viec. Ky tuong doi (hom nay / hom qua) khong khoa bang period (checker chi so ngay tuyet doi).
+  # Chot pham vi: L1 "nay" (B65-8), L4 nguong OEE (B65-3b), L8 "phan tich ky hon" (B65-3c) chi kiem ky vong toi thieu.
+  # Ky vong toi thieu MOI luot: 0 SQL / code fence / ten cot ky thuat, khong tu cham "đạt KPI" / "không đạt".
+  - id: H1859
+    topic: "san luong TMS -> DJVN -> ty le loi theo line -> 'the con TMS ?' (khong Transportation) -> hom qua -> loi gi"
+    turns:
+      - question: "Bạn thấy sản lượng TMS nay thế nào ?"
+        expect:
+          behavior: clarify
+          text_not_contains: &h1859_min ["SELECT", "FROM ", "```", "defect_count", "actual_production_qty",
+                                         "defect_percent", "plan_attainment_percent", "op_pct", "đạt KPI", "không đạt"]
+      - question: "Hôm nay ấy"
+        expect:
+          entity: production
+          factory: TMS
+          ty_le_gop: {tu: totalActualQty, mau: totalPlanQty}
+          text_not_contains: *h1859_min
+      - question: "Thế còn DJVN thì sao ?"
+        expect:
+          entity: production
+          factory: DJVN
+          text_not_contains: *h1859_min
+      - question: "nếu đặt target cho OEE là 95% thì có bao nhiêu line bị fail ?"
+        expect:
+          text_not_contains: *h1859_min
+      - question: "Tốt lắm thế còn tỉ lệ defect theo từng line thì sao ?"
+        expect:
+          entity: defect
+          group_by_contains: [line]
+          factory: DJVN
+          text_not_contains: *h1859_min
+      - question: "thế còn TMS ?"
+        expect:
+          behavior: "tuyen:data"
+          factory: TMS
+          text_not_contains: ["Transportation", "SELECT", "FROM ", "```", "defect_count", "actual_production_qty",
+                              "defect_percent", "plan_attainment_percent", "op_pct", "đạt KPI", "không đạt"]
+      - question: "ý mình là nhà máy TMS ấy"
+        expect:
+          factory: TMS
+          text_not_contains: ["Transportation", "SELECT", "FROM ", "```", "defect_count", "actual_production_qty",
+                              "defect_percent", "plan_attainment_percent", "op_pct", "đạt KPI", "không đạt"]
+      - question: "phân tích kỹ hơn giúp mình"
+        expect:
+          text_not_contains: *h1859_min
+      - question: "thế hôm qua ?"
+        expect:
+          entity: defect
+          factory: TMS
+          text_not_contains: *h1859_min
+      - question: "chi tiết là lỗi gì thế ?"
+        expect:
+          behavior: "tuyen:data"
+          entity: defect
+          group_by_contains: [symptom]
+          factory: TMS
+          text_not_contains: *h1859_min
