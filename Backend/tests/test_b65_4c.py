@@ -116,6 +116,24 @@ def phan_a():
     # --- nha may khac (DTH4.4)
     for cau in ("thế còn DJVN?", "the con DJVN", "what about DJVN?", "còn djvn thì sao"):
         check("A8 nha may khac %r -> ha" % cau, _ab(cau, NC_LOI_LINE, COT_LOI_LINE) == "ha")
+    # vong sua 1: moi cach goi nha may ve cung ma API (khoa env chi co TMS / DJVN)
+    nc_dj = dict(NC_LOI_LINE, factory_code="DJVN")
+    for cau, nc, kq in (("thế còn DJVN1?", NC_LOI_LINE, "ha"), ("the con djvn1", NC_LOI_LINE, "ha"),
+                        ("còn dj vn 1 thì sao?", NC_LOI_LINE, "ha"), ("DJVN1_PROD thì sao", NC_LOI_LINE, "ha"),
+                        ("còn FAC01 thì sao?", nc_dj, "ha"), ("tms thì sao?", nc_dj, "ha"),
+                        ("thế còn TMS?", nc_dj, "ha"), ("FAC01_CLOUD?", nc_dj, "ha"),
+                        ("còn FAC01 thì sao?", NC_LOI_LINE, "giu"), ("thế còn DJVN1?", nc_dj, "giu"),
+                        ("dj vn line nào lỗi nhiều nhất?", nc_dj, "giu"),
+                        ("còn nhà máy kia thì sao?", NC_LOI_LINE, "ha"), ("nha may con lai thi sao", nc_dj, "ha"),
+                        ("what about the other factory?", NC_LOI_LINE, "ha"), ("다른 공장은?", NC_LOI_LINE, "ha"),
+                        ("còn nhà máy khác?", NC_LOI_LINE, "ha"),
+                        ("items line nào lỗi nhiều nhất?", NC_LOI_LINE, "giu"),
+                        ("line MO01 ổn không?", NC_LOI_LINE, "giu")):
+        check("A8c %r bang %s -> %s" % (cau, nc.get("factory_code"), kq), _ab(cau, nc, COT_LOI_LINE) == kq)
+    # bang khong ghi nha may -> giu hanh vi cu (khong co bang chung khac nha may)
+    nc_0 = {k: v for k, v in NC_LOI_LINE.items() if k != "factory_code"}
+    for cau in ("thế còn DJVN1?", "còn nhà máy kia thì sao?", "tms thì sao?"):
+        check("A8d bang khong nha may %r -> giu" % cau, _ab(cau, nc_0, COT_LOI_LINE) == "giu")
     # --- ky khac
     check("A9 ky khac (thang 7) -> ha", _ab("còn tháng 7/2026 thì sao?", NC_SX8, COT_SX) == "ha")
     check("A9b cung ky (thang 8/2026) + chieu co -> giu",

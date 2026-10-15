@@ -286,7 +286,31 @@ def _khac_ngu_canh(text: str, ctx: dict | None) -> bool:
 # Cau tach chieu ("tung line", "theo model", "per line", "라인별") kem chi so / loai du lieu = xin mot BANG moi.
 _TACH_CHIEU_RE = re.compile(r"\b(?:theo|từng|tung|mỗi|moi|by|per|each)\s+(\S+(?:\s+\S+){0,2})", re.I)
 _TACH_CHIEU_KO_RE = re.compile(r"([가-힣]{1,8})별")
-_MA_NHA_MAY_RE = re.compile(r"[A-Z][A-Z0-9_]{1,15}(?!-)")
+# "nha may kia / con lai / khac", "the other factory": cau doi nha may ma khong neu ten (doc tren cau da bo dau)
+_NHA_MAY_KHAC_RE = re.compile(
+    r"\b(?:nha\s*may|xuong)\s+(?:kia|con\s+lai|khac|ben\s+kia)\b|\bother\s+(?:factory|plant|site)\b|다른\s*공장")
+_TEN_NHA_MAY_CACHE: Dict[str, Any] = {}
+
+
+def _ten_nha_may_re():
+    """Mau nhan MOI ten nha may da biet (khoa env MES_FACTORY_BASE_URLS, khoa + ma API cua factory_registry), cho
+    phep cach / gach giua ky tu ("dj vn 1"). Dung tu cau hinh -> them nha may khong phai sua o day."""
+    from . import factory_registry as fr
+    from .scope_filters import known_factory_codes
+
+    ten = set(known_factory_codes())
+    try:
+        ma = fr._codes()
+        ten |= set(ma.keys()) | set(ma.values())
+    except Exception:  # noqa: BLE001 — bang ma hong thi chi dung khoa env
+        pass
+    ten = sorted({str(x).strip().upper() for x in ten if str(x).strip()}, key=len, reverse=True)
+    khoa = "|".join(ten)
+    if _TEN_NHA_MAY_CACHE.get("khoa") != khoa:
+        mau = "|".join(r"[\s\-]*".join(re.escape(ch) for ch in x) for x in ten)
+        _TEN_NHA_MAY_CACHE["khoa"] = khoa
+        _TEN_NHA_MAY_CACHE["re"] = re.compile(r"(?<![A-Z0-9])(?:%s)(?![A-Z0-9])" % mau) if mau else None
+    return _TEN_NHA_MAY_CACHE.get("re")
 # Cong cu luat (R0) da co duong rieng; khong doi sang doc bang cu
 _TOOL_LUAT = ("truy_vet", "hoi_sau")
 
@@ -315,7 +339,6 @@ def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
     try:
         from .domain_registry import get_registry
         from .factory_registry import api_code
-        from .scope_filters import is_factory_code
 
         c = ctx if isinstance(ctx, dict) else {}
         t = str(text or "")
@@ -330,9 +353,20 @@ def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
         # 1) Nha may khac nha may cua bang (TMS = FAC01: so theo ma gui MES)
         # Chi so voi thu ngu canh CO ghi; ngu canh thieu muc nao thi muc do khong phai bang chung bang thieu
         fac_bang = api_code(c.get("factory_code"))
-        for tok in (_MA_NHA_MAY_RE.findall(t.upper()) if fac_bang else ()):
-            if is_factory_code(tok) and api_code(tok) != fac_bang:
-                return "nha_may:" + tok
+        if fac_bang:
+            from ..ai.chi_ra_top import _chuan
+
+            # Moi cach goi (TMS / FAC01 / FAC01_PROD / "dj vn 1", hoa thuong, co dau) ve cung ma API roi moi so:
+            # truoc day chi biet khoa env -> "the con DJVN1?" tren bang TMS o lai bang cu (tra so nha may kia)
+            khong_dau = _chuan(t)
+            mau = _ten_nha_may_re()
+            for mm in (mau.finditer(khong_dau.upper()) if mau else ()):
+                ten = re.sub(r"[\s\-]", "", mm.group(0))
+                if api_code(ten) != fac_bang:
+                    return "nha_may:" + ten
+            # "nha may kia / con lai": khong suy ra nha may nao (planner / hoi lai lo), chi khong doc bang cu
+            if _NHA_MAY_KHAC_RE.search(khong_dau) or _NHA_MAY_KHAC_RE.search(t):  # Han: _chuan tach jamo
+                return "nha_may:khac"
         # 2) Ky khac ky cua bang ("dang" / "bay gio" = now: thi hien tai, khong phai ky moi)
         p = time_expressions.find(t)
         t_chieu = t
