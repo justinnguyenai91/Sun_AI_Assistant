@@ -1,0 +1,362 @@
+"""B65-3 (tang 5b) — phut lam viec theo lich ca MES, de du bao cuoi ca TMS tuyen tinh theo phut lam.
+
+Ham THUAN (khong I/O, khong goi MES): nguoi goi lay ban ghi `/work-calendar/search` (MD01010203) roi dua vao.
+B65-3c (moc noi tai) se dung lai.
+
+Luat (docs/kho-du-lieu-MES.md):
+  - Gio trong API la UTC. Ngay SX chay 06:00 -> 06:00 gio VN (UTC+7, khong doi gio mua): 00-06 VN thuoc ngay SX
+    hom truoc.
+  - Chi lay lich process CUOI (finalYn = Y, luat 21/09). Line co 0 hoac >= 2 process cuoi -> bo line, ghi chu,
+    khong doan process nao.
+  - Phut lam cua mot doan = (ket thuc - bat dau) - phan gio nghi nam trong doan. Doan OVERTIME tinh la phut lam.
+  - workTime API lech so tinh ra -> ghi chu, dung so tinh ra.
+
+Du lieu that (ban ghi TMS 09/2026, tests/eval/snapshots/TMS/7a60ec684c86c95c45de.json.gz) co hai loi phai chiu:
+  - Ca dem (SHIFT 2): ngay trong startDateTime / endDateTime cua doan sau 00:00 VN lui mot ngay (ket thuc truoc
+    bat dau). Vi vay khi ngay-gio day du nam ngoai ngay SX, dung gio trong ngay (startTime / endTime, UTC) dat
+    lai vao cua so 24 h cua ngay SX.
+  - startShiftDateTime / endShiftDateTime cua SHIFT 2 chep khung cua SHIFT 1 -> khung ca lay tu chinh cac doan
+    (dau doan som nhat -> cuoi doan muon nhat cung ma ca), khong doc hai truong do. So phut tong khong doi vi
+    ngoai doan khong co phut lam.
+
+Moi moc thoi gian quy ve "phut tinh tu 06:00 VN cua ngay SX" (0..1440) de so sanh khong vuong mui gio.
+Chi dung stdlib. Dau vao rac khong nem loi: khong chac -> bo kem ghi chu.
+"""
+import math
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.dw import gio_vn
+
+# Mui gio VN lay tu MOT nguon (B64-2), khong tu dat +7
+VN = gio_vn.VN
+UTC = timezone.utc
+GIO_DAU_NGAY_SX = 6
+PHUT_NGAY = 1440
+MA_TANG_CA = "D001008"
+# Lech duoi nua phut giua workTime va so tinh ra la lam tron giay (.307Z trong khung ca) -> khong ghi chu
+_LECH_BO_QUA = 0.5
+_KY_TU_AN = dict.fromkeys(map(ord, "​‌‍⁠﻿  "), None)
+
+
+# ------------------------------------------------------------------ doc gia tri
+def _chuoi(v: Any) -> str:
+    return v.translate(_KY_TU_AN).strip() if isinstance(v, str) else ""
+
+
+def doc_ngay(v: Any) -> Optional[date]:
+    """date / 'YYYY-MM-DD' -> date; datetime -> None (khong biet nguoi goi muon ngay VN hay UTC)."""
+    if isinstance(v, datetime):
+        return None
+    if isinstance(v, date):
+        return v
+    t = _chuoi(v)
+    if len(t) != 10:
+        return None
+    try:
+        return date.fromisoformat(t)
+    except ValueError:
+        return None
+
+
+def _doc_dt(v: Any) -> Optional[datetime]:
+    """Chuoi ISO co mui gio ('Z' / '+07:00') -> datetime UTC. Thieu mui gio -> None: khong doan la UTC hay VN."""
+    t = _chuoi(v)
+    if not t:
+        return None
+    if t.endswith(("Z", "z")):
+        t = t[:-1] + "+00:00"
+    try:
+        d = datetime.fromisoformat(t)
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        return None
+    return d.astimezone(UTC)
+
+
+def _phut_trong_ngay(v: Any) -> Optional[float]:
+    """'HH:MM[:SS[.fff]]' -> phut tu 00:00 (UTC nhu API). Sai dang / ngoai 0..24 h -> None."""
+    t = _chuoi(v)
+    phan = t.split(":")
+    if len(phan) not in (2, 3):
+        return None
+    try:
+        h, m = int(phan[0]), int(phan[1])
+        s = float(phan[2]) if len(phan) == 3 else 0.0
+    except ValueError:
+        return None
+    if not (0 <= h < 24 and 0 <= m < 60 and 0 <= s < 60) or not math.isfinite(s):
+        return None
+    return h * 60 + m + s / 60
+
+
+def moc_ngay_sx(ngay_sx: Any) -> Optional[datetime]:
+    """06:00 VN cua ngay SX, dang UTC."""
+    d = doc_ngay(ngay_sx)
+    if d is None:
+        return None
+    return datetime(d.year, d.month, d.day, GIO_DAU_NGAY_SX, tzinfo=VN).astimezone(UTC)
+
+
+def ngay_sx_cua(now: Any) -> Optional[date]:
+    """Ngay SX chua thoi diem `now` (00:00-06:00 VN thuoc ngay truoc). now thieu mui gio -> None."""
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return None
+    t = now.astimezone(VN)
+    return t.date() - timedelta(days=1) if t.hour < GIO_DAU_NGAY_SX else t.date()
+
+
+# ------------------------------------------------------------------ dat moc vao cua so ngay SX
+def _vi_tri(dt_raw: Any, gio_raw: Any, moc: datetime, duoi: float, chat: bool) -> Tuple[Optional[float], bool]:
+    """(phut tu moc, co phai sua ngay) cua mot moc trong cua so [0, 1440] cua ngay SX.
+
+    Uu tien ngay-gio day du khi no nam trong cua so va sau `duoi` (chat = phai lon hon han). Khong thi dat gio
+    trong ngay vao cua so: chon vi tri nho nhat thoa dieu kien. Khong vi tri nao -> None (doan vuot ngay SX).
+    """
+    def hop_le(x: float) -> bool:
+        return 0 <= x <= PHUT_NGAY and (x > duoi if chat else x >= duoi)
+
+    dt = _doc_dt(dt_raw)
+    if dt is not None:
+        x = (dt - moc).total_seconds() / 60
+        if hop_le(x):
+            return x, False
+    gio = _phut_trong_ngay(gio_raw)
+    if gio is None and dt is not None:
+        gio = dt.hour * 60 + dt.minute + dt.second / 60
+    if gio is None:
+        return None, False
+    goc = (gio - (moc.hour * 60 + moc.minute)) % PHUT_NGAY
+    for x in (goc, goc + PHUT_NGAY):
+        if hop_le(x):
+            return x, dt is not None
+    return None, False
+
+
+def _chong(a1: float, b1: float, a2: float, b2: float) -> float:
+    return max(0.0, min(b1, b2) - max(a1, a2))
+
+
+def _chong_nghi(d: Dict[str, Any], a: float, b: float) -> float:
+    """Phut nghi cua doan `d` nam trong [a, b]. Tach rieng de test dot bien (bo buoc tru nghi -> test phai HONG)."""
+    n = d.get("nghi")
+    if not n:
+        return 0.0
+    lo, hi = max(n[0], d["tu"]), min(n[1], d["den"])
+    if hi <= lo:
+        return 0.0
+    return _chong(lo, hi, a, b)
+
+
+def _phut_lam_trong(d: Dict[str, Any], a: float, b: float) -> float:
+    return _chong(d["tu"], d["den"], a, b) - _chong_nghi(d, a, b)
+
+
+def _hh_mm_vn(moc: datetime, phut: float) -> str:
+    return (moc + timedelta(minutes=phut)).astimezone(VN).strftime("%H:%M")
+
+
+# ------------------------------------------------------------------ doc ban ghi API
+def _cac_doan_tho(items: Any) -> List[dict]:
+    """Ban ghi API (list tom tat co workCalendarSummaryItem, list doan phang, hoac body {'data': [...]})
+    -> list doan dict. Kieu la -> []."""
+    if isinstance(items, dict):
+        items = items.get("data")
+    if not isinstance(items, list):
+        return []
+    out: List[dict] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        con = it.get("workCalendarSummaryItem")
+        if isinstance(con, list):
+            out.extend(s for s in con if isinstance(s, dict))
+        elif "process" in it or "startDateTime" in it:
+            out.append(it)
+    return out
+
+
+def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
+    """Doan lam viec cua process cuoi moi line trong ngay SX `ngay_sx`.
+
+    Tra ve {"ngay_sx": date|None, "moc": datetime UTC (06:00 VN)|None, "doan": [...], "ghi_chu": [...]}.
+    Moi doan: line, process, ca (ma ca), ten_ca, tang_ca, tu, den (phut tu moc), nghi (tu, den)|None,
+    phut (phut lam tinh ra), work_time_api, bat_dau, ket_thuc (datetime UTC).
+    """
+    ghi_chu: List[str] = []
+    d = doc_ngay(ngay_sx)
+    moc = moc_ngay_sx(d) if d else None
+    kq: Dict[str, Any] = {"ngay_sx": d, "moc": moc, "doan": [], "ghi_chu": ghi_chu}
+    if moc is None:
+        ghi_chu.append("ngày SX không đọc được (%r) — không dựng lịch" % (ngay_sx,))
+        return kq
+    tho = _cac_doan_tho(items)
+    if not tho:
+        ghi_chu.append("không có bản ghi lịch ca")
+        return kq
+    ngay_txt = d.isoformat()
+    theo_line: Dict[str, List[dict]] = {}
+    proc_cuoi: Dict[str, set] = {}
+    co_line = set()
+    sua_ngay = bo_vuot = thieu_line = 0
+    for s in tho:
+        if _chuoi(s.get("workDate")) != ngay_txt:
+            continue
+        if _chuoi(s.get("state")).upper() == "DELETED":
+            continue
+        p = s.get("process") if isinstance(s.get("process"), dict) else {}
+        line = _chuoi((p.get("line") or {}).get("code") if isinstance(p.get("line"), dict) else None)
+        if not line:
+            thieu_line += 1
+            continue
+        co_line.add(line)
+        if _chuoi(p.get("finalYn")).upper() != "Y":
+            continue
+        pc = _chuoi(p.get("code"))
+        proc_cuoi.setdefault(line, set()).add(pc)
+        tu, sua1 = _vi_tri(s.get("startDateTime"), s.get("startTime"), moc, 0.0, False)
+        if tu is None or tu >= PHUT_NGAY:
+            bo_vuot += 1
+            continue
+        den, sua2 = _vi_tri(s.get("endDateTime"), s.get("endTime"), moc, tu, True)
+        if den is None:
+            bo_vuot += 1
+            continue
+        nghi = None
+        n_tu, sua3 = _vi_tri(s.get("startRestDateTime"), s.get("startRestTime"), moc, tu, False)
+        if n_tu is not None:
+            n_den, sua4 = _vi_tri(s.get("endRestDateTime"), s.get("endRestTime"), moc, n_tu, False)
+            if n_den is not None and n_den > n_tu:
+                nghi = (n_tu, n_den)
+            sua3 = sua3 or sua4
+        sua_ngay += int(sua1 or sua2 or sua3)
+        ca = s.get("shift") if isinstance(s.get("shift"), dict) else {}
+        ma_ca = _chuoi(ca.get("code"))
+        ten_ca = _chuoi(ca.get("name")) or ma_ca or "?"
+        dn = {"line": line, "process": pc, "ca": ma_ca, "ten_ca": ten_ca,
+              "tang_ca": ma_ca == MA_TANG_CA or "OVERTIME" in ten_ca.upper()
+              or _chuoi(s.get("overTimeType")).upper() == "Y",
+              "tu": tu, "den": den, "nghi": nghi,
+              "work_time_api": s.get("workTime"),
+              "bat_dau": moc + timedelta(minutes=tu), "ket_thuc": moc + timedelta(minutes=den)}
+        dn["phut"] = _phut_lam_trong(dn, tu, den)
+        theo_line.setdefault(line, []).append(dn)
+    if thieu_line:
+        ghi_chu.append("%d đoạn lịch thiếu mã line — bỏ" % thieu_line)
+    if sua_ngay:
+        ghi_chu.append("%d đoạn có ngày trong startDateTime/endDateTime lệch ngày SX (ca qua 00:00) — dùng giờ "
+                       "trong ngày" % sua_ngay)
+    if bo_vuot:
+        ghi_chu.append("%d đoạn lịch không đặt được trong ngày SX %s (06:00→06:00) — bỏ" % (bo_vuot, ngay_txt))
+    for line in sorted(co_line - set(proc_cuoi)):
+        ghi_chu.append("line %s: lịch ngày %s không có process cuối (finalYn=Y) — bỏ" % (line, ngay_txt))
+    for line in sorted(proc_cuoi):
+        if len(proc_cuoi[line]) >= 2:
+            ghi_chu.append("line %s có %d process cuối (%s) — bỏ, không đoán"
+                           % (line, len(proc_cuoi[line]), ", ".join(sorted(proc_cuoi[line]))))
+            theo_line.pop(line, None)
+    for line in sorted(theo_line):
+        ds = sorted(theo_line[line], key=lambda x: (x["tu"], x["den"]))
+        # Trang API chong nhau co the tra lai cung mot doan -> khu trung theo khoa that, khong cong hai lan
+        gon: List[dict] = []
+        thay = set()
+        for x in ds:
+            k = (x["process"], x["ca"], round(x["tu"], 3), round(x["den"], 3))
+            if k in thay:
+                continue
+            thay.add(k)
+            gon.append(x)
+        if len(gon) < len(ds):
+            ghi_chu.append("line %s: %d đoạn lịch trùng — đếm một lần" % (line, len(ds) - len(gon)))
+        chong = any(gon[i + 1]["tu"] < gon[i]["den"] for i in range(len(gon) - 1))
+        if chong:
+            ghi_chu.append("line %s: các đoạn lịch chồng giờ nhau — bỏ line, không đoán" % line)
+            continue
+        for x in gon:
+            api = x["work_time_api"]
+            try:
+                api_f = float(api) if api is not None and not isinstance(api, bool) else None
+            except (TypeError, ValueError):
+                api_f = None
+            if api_f is None or not math.isfinite(api_f) or abs(api_f - x["phut"]) > _LECH_BO_QUA:
+                ghi_chu.append("line %s %s %s→%s: workTime API = %s, tính ra %g phút — dùng %g"
+                               % (line, x["ten_ca"], _hh_mm_vn(moc, x["tu"]), _hh_mm_vn(moc, x["den"]),
+                                  api, round(x["phut"], 1), round(x["phut"], 1)))
+            kq["doan"].append(x)
+    if not kq["doan"] and "không có bản ghi lịch ca" not in ghi_chu:
+        ghi_chu.append("không có đoạn lịch của process cuối trong ngày SX %s" % ngay_txt)
+    return kq
+
+
+# ------------------------------------------------------------------ phut lam den hien tai / den cuoi ca
+def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
+    """Phut lam da qua va tong phut lam den cuoi ca dang chay, cong qua cac line (phut-line).
+
+    `doan`: ket qua doan_tu_api (hoac list doan cua no). `now`: datetime CO mui gio.
+    Tra ve {"da_qua", "tong", "ca_hien_tai" (ten ca dang chay, None = ngoai ca), "ket_thuc_ca" (datetime UTC),
+    "so_line", "so_line_trong_ca", "ghi_chu"}.
+    Moi line: dang trong khung mot ca (dau doan som nhat -> cuoi doan muon nhat cung ma ca, ke ca luc nghi) thi
+    tong tinh den cuoi khung do; ngoai ca thi tong = da qua (line khong lam them truoc cuoi ca).
+    """
+    ghi_chu: List[str] = []
+    kq: Dict[str, Any] = {"da_qua": 0.0, "tong": 0.0, "ca_hien_tai": None, "ket_thuc_ca": None,
+                          "so_line": 0, "so_line_trong_ca": 0, "ghi_chu": ghi_chu}
+    if isinstance(doan, dict):
+        ghi_chu.extend(g for g in (doan.get("ghi_chu") or []) if isinstance(g, str))
+        ds = doan.get("doan")
+    else:
+        ds = doan
+    ds = [x for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict) and "tu" in x and "bat_dau" in x]
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        ghi_chu.append("thời điểm hiện tại thiếu múi giờ — không tính phút làm")
+        return kq
+    if not ds:
+        ghi_chu.append("không có lịch ca")
+        return kq
+    mocs = {x["bat_dau"] - timedelta(minutes=x["tu"]) for x in ds}
+    if len(mocs) != 1:
+        ghi_chu.append("lịch trộn nhiều ngày SX — không tính")
+        return kq
+    moc = mocs.pop()
+    x_now = (now.astimezone(UTC) - moc).total_seconds() / 60
+    if not (0 <= x_now <= PHUT_NGAY):
+        ghi_chu.append("thời điểm hiện tại không thuộc ngày SX của lịch — không tính")
+        return kq
+    theo_line: Dict[str, List[dict]] = {}
+    for x in ds:
+        theo_line.setdefault(x.get("line"), []).append(x)
+    kq["so_line"] = len(theo_line)
+    ca_chay: Dict[str, float] = {}
+    cuoi_line: List[float] = []
+    da_qua = tong = 0.0
+    for line, cac in theo_line.items():
+        khung: Dict[str, Tuple[float, float, str]] = {}
+        for x in cac:
+            a, b, ten = khung.get(x["ca"], (x["tu"], x["den"], x["ten_ca"]))
+            khung[x["ca"]] = (min(a, x["tu"]), max(b, x["den"]), ten)
+        dang = [(b, ten) for a, b, ten in khung.values() if a <= x_now < b]
+        dq = sum(_phut_lam_trong(x, 0.0, x_now) for x in cac)
+        if dang:
+            cuoi, ten = max(dang)
+            tg = sum(_phut_lam_trong(x, 0.0, cuoi) for x in cac)
+            ca_chay[ten] = max(ca_chay.get(ten, cuoi), cuoi)
+            cuoi_line.append(cuoi)
+            kq["so_line_trong_ca"] += 1
+        else:
+            tg = dq
+        da_qua += dq
+        tong += tg
+    kq["da_qua"], kq["tong"] = round(da_qua, 1), round(tong, 1)
+    if not ca_chay:
+        ghi_chu.append("thời điểm hiện tại ngoài ca của mọi line")
+        return kq
+    kq["ca_hien_tai"] = " / ".join(sorted(ca_chay))
+    cuoi = max(ca_chay.values())
+    kq["ket_thuc_ca"] = moc + timedelta(minutes=cuoi)
+    if len(set(cuoi_line)) > 1:
+        ghi_chu.append("các line kết thúc ca ở giờ khác nhau (%s) — mỗi line tính đến cuối ca của nó"
+                       % ", ".join(sorted({_hh_mm_vn(moc, v) for v in cuoi_line})))
+    if kq["so_line_trong_ca"] < kq["so_line"]:
+        ghi_chu.append("%d/%d line đang trong ca" % (kq["so_line_trong_ca"], kq["so_line"]))
+    return kq

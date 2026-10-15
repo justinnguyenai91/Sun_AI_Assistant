@@ -181,6 +181,10 @@ UNIT = [
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
+    # ~1 s, ham thuan (khong TestClient)
+    ("B65-3 lượt 1 — phép tính bằng mã (Σtử/Σmẫu, không cộng %, bảng cắt, ca biên) + lịch ca TMS (UTC/VN, "
+     "ca qua đêm, nghỉ, OVERTIME, process cuối) + dự báo chỉ TMS có chữ 'dự báo', đột biến",
+     ["tests/test_phep_tinh_chung.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)

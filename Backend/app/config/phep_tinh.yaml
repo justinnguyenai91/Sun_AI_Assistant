@@ -1,0 +1,73 @@
+# B65-3 (tang 5b): tu khoa DU PHONG de doan loai phep tinh khi tang 1 (bo chon LLM) khong tra spec "phep_tinh".
+# Chi dung o app/ai/phep_tinh.py::doan_loai. KHONG co nguong KPI o day (B65-3b lo so chi so + nguong).
+#
+# Cau duoc chuan hoa truoc khi so: chu thuong, BO DAU tieng Viet (đ -> d), bo ky tu an, gop khoang trang,
+# cat 500 ky tu. Vi vay mau viet KHONG DAU va chu thuong.
+# Thu tu = uu tien: muc dau tien khop thang (phep cu the dung truoc phep chung: "tong con thieu" la con_thieu).
+# Regex chi gom tu noi bang khoang trang / nhom lua chon don, khong luong tu long nhau (tranh ReDoS).
+# Luu y: "dem" khong dau trung "đêm" (ca dem) -> mau dem phai co ngu canh.
+tu_khoa:
+  - loai: du_bao_cuoi_ca
+    mau:
+      - '\b(cuoi|het) ca\b'
+      - '\bdu bao\b'
+      - '\bend of (the )?shift\b'
+      - '\bforecast\b'
+      - '\bprojected?\b'
+  - loai: can_moi_ngay
+    mau:
+      - '\bmoi ngay (can|phai)\b'
+      - '\bcan (bao nhieu )?moi ngay\b'
+      - '\b(need|needed|required) (per|each|a) day\b'
+      - '\bper day (to|needed|required)\b'
+  - loai: con_thieu_ke_hoach
+    mau:
+      - '\bcon thieu\b'
+      - '\bthieu bao nhieu\b'
+      - '\bcon bao nhieu (nua )?(thi |moi |de )?dat\b'
+      - '\bhow (many|much) (more|short)\b'
+      - '\bshort of (the )?(plan|target)\b'
+      - '\b(gap|remaining) to (the )?(plan|target)\b'
+  - loai: ty_trong
+    mau:
+      - '\bty trong\b'
+      - '\bchiem bao nhieu\b'
+      - '\bco cau\b'
+      - '\bshare of\b'
+      - '\bpercentage of (the )?total\b'
+  - loai: ppm
+    mau:
+      - '\bppm\b'
+      - '\btren (moi )?(1 |mot )?trieu\b'
+      - '\bper million\b'
+  - loai: tren_1000
+    mau:
+      - '\btren (moi )?(1[.,]?000|nghin|ngan)\b'
+      - '\bphan nghin\b'
+      - '\bper (1,?000|thousand)\b'
+  - loai: chenh_lech
+    mau:
+      - '\bchenh( lech)?\b'
+      - '\bhon kem\b'
+      - '\bkhac (nhau )?bao nhieu\b'
+      - '\bdifference\b'
+      - '\bgap between\b'
+  - loai: trung_binh
+    mau:
+      - '\btrung binh\b'
+      - '\btb\b'
+      - '\baverage\b'
+      - '\bavg\b'
+      - '\bmean\b'
+  - loai: dem
+    mau:
+      - '(?<!\bca )\bdem (giup|xem|lai|so)\b'
+      - '\bco (tat ca )?(bao nhieu|may) (line|chuyen|model|ma|loai|may|dong)\b'
+      - '\bhow many (lines|models|codes|machines|rows|types)\b'
+      - '\bcount\b'
+  - loai: tong
+    mau:
+      - '\btong\b(?! (hop|quan|ket|giam doc|the))'
+      - '\bcong (lai|tat ca|het|don)\b'
+      - '\btotal\b'
+      - '\bsum\b'
