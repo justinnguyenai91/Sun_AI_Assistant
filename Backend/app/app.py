@@ -1223,7 +1223,7 @@ def _has_time_phrase(text: str, today=None) -> bool:
 
 # Dau hieu HOI TIEP trong hoi thoai (khong phai thoi gian): "the con", "con ... thi sao", "how about".
 _HOI_TIEP_RE = re.compile(r"(thế\s*còn|the\s*con|còn\s.*\s*thì\s*sao|con\s.*\s*thi\s*sao|còn\s.*\s*thế\s*nào|"
-                          r"con\s.*\s*the\s*nao|còn\s+tháng|con\s+thang|how\s+about|what\s+about)")
+                          r"con\s.*\s*the\s*nao|how\s+about|what\s+about)")
 
 
 def _dau_hieu_hoi_tiep(t: str, today=None) -> bool:

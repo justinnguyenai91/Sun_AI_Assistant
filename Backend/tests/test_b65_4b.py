@@ -250,7 +250,7 @@ def phan_e():
     """Luot 2 muc 3: cum mo ho bo doc trung tam chua hieu -> hoi lai (muc ky_mo_ho yeu, phuong an a)."""
     sp = {"kind": "data", "entity": "production"}
     for p in ("dạo này", "gần đây", "vừa qua", "cuối tháng", "từ giờ đến cuối tháng", "đầu năm", "ngày mai",
-              "thứ 2", "chủ nhật", "since", "so far", "tomorrow", "Dạo Này", "dao nay", "gan day"):
+              "vào thứ 2", "hôm thu 7", "chủ nhật", "thời gian vừa qua", "since", "so far", "tomorrow", "Dạo Này", "dao nay", "gan day"):
         cau = "sản lượng TMS %s" % p
         hs = te.hieu_thoi_gian(cau, TODAY)
         check("E1 %r -> find None, co cum hoi_lai (%s)" % (cau, [(x["loai"], x["key"]) for x in hs]),
@@ -308,6 +308,48 @@ def phan_e():
     check("E13 _keep_user_time bo ky bia nhung giu 'dang' (%r)" % kq, kq == "line 2 đang chạy")
 
 
+
+def phan_f():
+    """Vong sua 1: ky_mo_ho khong bat nham thu tu / dong tu / 'gan day nhat' (tester B65-4b)."""
+    sp = {"kind": "data", "entity": "production"}
+    khong_ky = ["máy thứ 2 của line A", "công đoạn thứ 3 là gì", "ca thứ 2 năng suất", "lô thứ 2 trong PO",
+                "thứ 3 trong bảng xếp hạng", "thứ 2 line nào", "PO nào vừa qua QC", "vừa qua kiểm tra",
+                "gần đây nhất là lô nào",
+                # bien the: khong dau, hoa, tieng Anh, ZW/NBSP
+                "may thu 2 cua line A", "cong doan thu 3 la gi", "ca thu 2 nang suat", "lo thu 2 trong PO",
+                "thu 2 line nao", "PO nao vua qua QC", "vua qua kiem tra", "gan day nhat la lo nao",
+                "MÁY THỨ 2 CỦA LINE A", "trạm thứ 4 lỗi gì", "mục thứ 5 trong bảng", "top thứ 2 là line nào",
+                "hạng thứ 3", "lô hàng gần đây nhất", "line gần\xa0đây nhất là line nào", "PO vừa qua kiểm tra QC",
+                "which is the 2nd machine", "the 3rd line", "nhà máy ở gần đây", "lô vừa qua công đoạn hàn"]
+    for c in khong_ky:
+        hs = te.hieu_thoi_gian(c, TODAY)
+        check("F1 %r khong co cum ky_mo_ho (%s)" % (c, [(x["key"], x["text"]) for x in hs]),
+              not any(x["key"] == "ky_mo_ho" for x in hs))
+        check("F2 %r -> _has_time_phrase False" % c, not appmod._has_time_phrase(c, today=TODAY))
+    # van la ky (hoi lai) khi chac la thoi gian
+    co_ky = ["sản lượng vào thứ 2", "sản lượng ngày thứ 3", "lỗi hôm thứ 7", "san luong vao thu 2", "thứ 2",
+             "thứ 6?", "sản lượng thời gian vừa qua", "lỗi mấy ngày vừa qua", "sản lượng đợt vừa qua",
+             "sản lượng vừa qua", "san luong thoi gian vua qua", "lỗi gần đây", "sản lượng dạo này",
+             "sản lượng gần đây thế nào"]
+    for c in co_ky:
+        hs = te.hieu_thoi_gian(c, TODAY)
+        check("F3 %r -> co cum hoi_lai, find None (%s)" % (c, [(x["loai"], x["key"], x["text"]) for x in hs]),
+              te.find(c, TODAY) is None and any(x["loai"] == "hoi_lai" for x in hs))
+        check("F4 %r -> can hoi lai ky" % c, appmod._needs_period_question(c, sp, {}))
+    # tieng Anh "the past week" van la cum thoi gian (truoc vong sua bo doc khong biet gi): chua ro tuan truoc
+    # hay 7 ngay qua -> hoi lai; "past 7 days" van la moc
+    for c in ("production the past week", "defects in the past month", "PAST WEEK output"):
+        check("F5 %r -> cum hoi_lai, _has_time_phrase True" % c,
+              te.find(c, TODAY) is None and appmod._has_time_phrase(c, today=TODAY)
+              and appmod._needs_period_question(c, sp, {}))
+    check("F5b 'past 7 days' van la moc", (te.find("production in the past 7 days", TODAY) or {}).get("key")
+          == "last_n_days")
+    # hoi tiep: bo nhanh "con thang" khoi _HOI_TIEP_RE — phan thoi gian do span lo
+    for c, mong in (("còn tháng trước", True), ("con thang truoc", True), ("còn tháng 8 thì sao", True),
+                    ("còn line 2 thì sao", True), ("còn tháng", False), ("cảm ơn", False)):
+        check("F6 _dau_hieu_hoi_tiep(%r) == %s" % (c, mong), appmod._dau_hieu_hoi_tiep(c, TODAY) is mong)
+
+
 sys.stdout = _io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8") if not isinstance(sys.stdout, _io.TextIOWrapper) else sys.stdout
 phan_b()
 install()
@@ -317,5 +359,6 @@ finally:
     restore()
 phan_d()
 phan_e()
+phan_f()
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)
