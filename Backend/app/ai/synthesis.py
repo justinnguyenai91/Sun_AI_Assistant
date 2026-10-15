@@ -228,14 +228,22 @@ def _doi_nhan(rows, is_vi: bool):
     return out
 
 
+_MAU_NHAN_CACHE = None
+
+
 def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
     """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi."""
-    from app.response_blocks import _LABELS_EN, _LABELS_VI
-
+    global _MAU_NHAN_CACHE
     try:
-        khoa = sorted({k for k in list(_LABELS_VI) + list(_LABELS_EN) if _TEN_KY_THUAT_RE.search(k)},
-                      key=len, reverse=True)
-        mau = re.compile(r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
+        mau = _MAU_NHAN_CACHE
+        if mau is None:
+            # Bang nhan la hang so module -> bien dich 1 lan (moi chu giai deu goi ham nay)
+            from app.response_blocks import _LABELS_EN, _LABELS_VI
+
+            khoa = sorted({k for k in list(_LABELS_VI) + list(_LABELS_EN) if _TEN_KY_THUAT_RE.search(k)},
+                          key=len, reverse=True)
+            mau = _MAU_NHAN_CACHE = re.compile(
+                r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
         return mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
     except Exception:  # noqa: BLE001
         return str(text)

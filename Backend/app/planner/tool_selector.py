@@ -439,7 +439,7 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
             # (giu nha may / ky ngu canh). Truoc day ve luong cu: rewriter + regex co the ra gop_y / 0 dong (1864).
             if ly_do.startswith("chieu:"):
                 try:
-                    moi = _plan_chieu_moi(ly_do[len("chieu:"):], text, ctx)
+                    moi = _plan_chieu_moi(ly_do[len("chieu:"):], text, ctx, cot)
                 except Exception as e:  # noqa: BLE001 — phan phu, loi thi ve luong cu nhu B65-4c
                     logger.info("[Schema] dung plan chieu moi: bo qua (%s)", type(e).__name__)
                     moi = None
@@ -1274,10 +1274,12 @@ def _ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
 
 
 # ------------------------------------------- B65-4d: E4 dung ke hoach theo chieu moi
-def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict]) -> Optional[dict]:
+def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict], cot: Optional[List[str]] = None) -> Optional[dict]:
     """Ke hoach du lieu cho cau hoi tiep xin MOT chieu bang cu chua co ("chi tiet la loi gi?" tren bang loi theo line).
 
     Cung cach _ep_doi_chieu: giu cong cu cua loai du lieu vua xem, nha may + ky cua ngu canh (reconcile_with_text).
+    Chieu khong-thoi-gian cua bang cu (last_group_by hoac cot bang, "lineCode" -> line nhu buoc 5 bang_cu_thieu) duoc
+    GIU kem chieu moi: chu SP muon "loi theo symptom + line", khong phai symptom thuan.
     Khong chac (khong co cong cu, chieu ngoai cong cu, cau neu thuc the khac, bang dang loc line) -> None = luong cu.
     """
     from .domain_registry import get_registry
@@ -1297,15 +1299,37 @@ def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict]) -> Optional[dict]:
     if ent and ent != last_entity:
         return None
     ctx_gb = c.get("last_group_by") or []
-    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else [str(x) for x in ctx_gb]
-    gb = [dim] + [g for g in ctx_gb if g in allowed and g not in _TIME_DIMS and g != dim]
-    args: Dict[str, Any] = {"group_by": gb[:2]}
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else ([str(x) for x in ctx_gb] if isinstance(ctx_gb, list) else [])
+    # Uu tien group_by da luu; chi khi ngu canh khong ghi moi doc ten cot bang
+    nguon = ctx_gb or ([str(x) for x in cot] if isinstance(cot, (list, tuple, set)) else [])
+    cu: List[str] = []
+    for g in nguon:
+        gl = g.strip().lower()
+        # Ten chieu dung nguyen, hoac ten cot chua ten chieu (lineCode -> line) — cung luat buoc 5 bang_cu_thieu
+        for d in allowed:
+            if d not in _TIME_DIMS and d != dim and d not in cu and (gl == d or (len(d) >= 4 and d in gl)):
+                cu.append(d)
+    gb = cu[:1] + [dim]  # toi da 2 chieu nhu truoc: chieu cu dau tien + chieu moi
+    args: Dict[str, Any] = {"group_by": gb}
     fac = str(c.get("factory_code") or "").strip().upper()
     if fac and is_factory_code(fac):
         args["factory"] = fac
     out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
-    logger.info("[Schema] bang cu thieu chieu %s -> %s theo %s", dim, tool["name"], gb[:2])
-    return reconcile_with_text(out, t, c)
+    logger.info("[Schema] bang cu thieu chieu %s -> %s theo %s", dim, tool["name"], gb)
+    out = reconcile_with_text(out, t, c)
+    # reconcile doc chieu tu CAU ("chi tiet la loi gi" khong nhac line) co the bo chieu cu -> dat lai
+    try:
+        a = out.get("args") if isinstance(out, dict) else None
+        if isinstance(a, dict):
+            g2 = a.get("group_by")
+            g2 = [g2] if isinstance(g2, str) else (list(g2) if isinstance(g2, list) else [])
+            for d in gb:
+                if d not in g2:
+                    g2.append(d)
+            a["group_by"] = g2
+    except Exception:  # noqa: BLE001 — giu ke hoach reconcile tra ve
+        pass
+    return out
 
 
 # ------------------------------------------- B65-4d: E5 bo chon noi chat nhung cau doi nha may / ky / loai du lieu
@@ -1407,7 +1431,7 @@ def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
     tro + cai lam duoc. Loi bat ky -> None (khong chac thi khong chan)."""
     try:
         from .domain_registry import chua_co_cong_cu
-        m = chua_co_cong_cu(text, khoa_cong_cu_da_co())
+        m = chua_co_cong_cu(text, khoa_cong_cu_da_co(), supported_entities())
         if not m:
             return None
         vi = str(locale or "vi").lower().startswith("vi")

@@ -79,6 +79,11 @@ def phan_a():
                     ("what about yesterday?", NC_TMS),
                     ("thế còn TMS ?", {"last_time_from": HOM_NAY, "last_time_to": HOM_NAY})):
         check("A1 %r tren %s -> du phong (%s)" % (cau, nc.get("factory_code"), _e5(cau, nc)), _e5(cau, nc) == "du_phong")
+    # Luat chu SP (E5a): cau co ten nha may KHAC + phien dang co bang -> khong bao gio la chat, ke ca cau trong nhu
+    # hoi nghia / cam on (dieu phoi chot sau tester 15/10, khoa hanh vi co chu y)
+    for cau in ("TMS là gì", "cảm ơn TMS nhé"):
+        check("A1b %r tren bang DJVN -> du phong (luat: ten nha may + co bang = data)" % cau,
+              _e5(cau, NC_DJ) == "du_phong")
     # Giu chat
     giu = [("cảm ơn", NC_DJ), ("thế còn bạn?", NC_DJ), ("may quá", NC_DJ), ("line này đẹp", NC_DJ),
            ("xin lỗi nhé", NC_SX), ("cảm ơn nhé", NC_TMS), ("Sun lỗi à?", NC_SX), ("máy chủ bị lỗi?", NC_SX),
@@ -125,6 +130,17 @@ def phan_b():
         plan2, _ = ts.chinh_theo_bang_cu(dict(AB), cau, NC_LOI_HQ, None)
         check("B2 %r cot None -> data symptom" % cau,
               (plan2 or {}).get("kind") == "data" and "symptom" in ((plan2 or {}).get("args") or {}).get("group_by", []))
+    # Giu chieu cu cua bang (chu SP: "loi theo symptom + line"), ten chieu hay ten cot deu duoc
+    for nc, cot, muon in ((NC_LOI_HQ, COT_LOI_LINE, ["line", "symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by=["lineCode"]), None, ["line", "symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by="line"), None, ["line", "symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by=[]), ["lineCode", "defect_count"], ["line", "symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by=[]), ["defect_count", "defect_percent"], ["symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by=["date"]), None, ["symptom"]),
+                          (dict(NC_LOI_HQ, last_group_by=["month", "line"]), None, ["line", "symptom"])):
+        plan, _ = ts.chinh_theo_bang_cu(dict(AB), "chi tiết là lỗi gì thế ?", nc, cot)
+        gb = ((plan or {}).get("args") or {}).get("group_by")
+        check("B2b gb ngu canh %r cot %r -> %s (%s)" % (nc.get("last_group_by"), cot, muon, gb), gb == muon)
     # Bang da co symptom -> giu about_result
     for cot, nc in ((["symptom", "defect_count"], NC_LOI_HQ), (None, dict(NC_LOI_HQ, last_group_by=["symptom"]))):
         plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "chi tiết là lỗi gì thế ?", nc, cot)
@@ -344,6 +360,9 @@ def phan_g():
          "hệ thống", "dem_serial"),
         ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", "dem_serial"),
         ("how many serial numbers passed machine X today?", "dem_serial"),
+        ("bao nhiêu serial", "dem_serial"), ("how many serials today", "dem_serial"),
+        # co thuoc do loi nhung bo loc khung gio chua co -> van chan (lop filter khong bi bo qua)
+        ("số lượng serial lỗi từ 8h đến 9h hôm qua", "khung_gio"),
         ("số lượt sản phẩm qua máy ép 2 hôm nay", "dem_serial"),
         ("dừng máy từ 13h đến 15h hôm qua", "khung_gio"),
         ("sản lượng line CA01 từ 8:00 - 17:30 hôm nay", "khung_gio"),
@@ -364,7 +383,10 @@ def phan_g():
                 "truy vết serial ABC123 có bao nhiêu", "có bao nhiêu lượt quét tem tháng 9",
                 "ngày hôm nay 15/10/2026", "lỗi từ 1/10 đến 5/10", "sản lượng từ tháng 7 đến tháng 9",
                 "OEE 24h qua", "thông số kỹ thuật máy ép", "máy quét hỏng bao nhiêu lần", "serial là gì",
-                "xin chào", "từ 2025 đến 2026 sản lượng"):
+                "xin chào", "từ 2025 đến 2026 sản lượng",
+                # chu "serial" kem thuoc do cong cu hien co tra duoc (so loi / san luong) -> khong chan
+                "số lượng serial lỗi hôm qua", "serial bị lỗi tuần này", "có bao nhiêu serial bị lỗi hôm qua",
+                "sản lượng serial hôm nay bao nhiêu"):
         check("G3 co cong cu / khong chac -> None: %r (%s)" % (cau, f(cau)), f(cau) is None)
     for rac in (None, "", "   ", 123, ["serial"], "\ud800 bao nhiêu serial", "a" * 30000,
                 "bao nhiêu serial " + "1h-" * 3000):
