@@ -950,3 +950,49 @@ chu_de_chi_kho:
     - '\bmay\s+quet\b'
     - '\bquet\s+(?:ma\s+)?loi\b'
     - '\bscanners?\b'
+# B65-4d luot 4 — cau hoi can CONG CU CHUA CO (luat chung tang 4/6, chu SP 15/10/2026, hoi thoai H1860).
+# Moi muc la MOT LOP thu nguoi dung hoi (thuoc do / bo loc / chieu), khong phai danh sach cau. Ho tro hay khong
+# xet theo tools.yaml: muc "khoa" duoc coi la DA CO khi co cong cu ghi khoa do trong group_by hoac trong "ho_tro"
+# (danh sach tuy chon cua mot cong cu) -> them cong cu moi thi muc tu tat, khong sua o day. Chua co thi Sun noi
+# "chua ho tro <ten>" + goi y cai lam duoc, KHONG tra so tong nha may thay the, KHONG bao nguoi dung cung cap du
+# lieu. Mau chay tren cau da bo dau + chu thuong (domain_registry._bo_dau); khong chac -> loai_tru (giu duong cu).
+chua_co_cong_cu:
+  - khoa: dem_serial
+    loai: measure
+    ten_vi: "đếm số serial / số lượt sản phẩm đi qua một máy"
+    ten_en: "counting serial numbers / units passing through a machine"
+    goi_y_vi: "sản lượng ghi nhận theo line hoặc theo ngày (vd \"sản lượng line CA01 hôm nay\"), hoặc lỗi / dừng máy của line đó"
+    goi_y_en: "recorded output per line or per day (e.g. \"output of line CA01 today\"), or defects / downtime of that line"
+    khop:
+      - '\b(?:bao\s+nhieu|so\s+luong|dem|how\s+many|count|number\s+of)\b.{0,40}\bseri(?:al)?s?\b'
+      - '\bseri(?:al)?s?\b.{0,40}\b(?:bao\s+nhieu|so\s+luong)\b'
+      - '\b(?:luot|lan)\s+(?:san\s+pham\s+)?(?:di\s+)?qua\s+may\b'
+    loai_tru:
+      - '\btruy\s*vet\b'
+      - '\btrace\b'
+  - khoa: khung_gio
+    loai: filter
+    ten_vi: "lọc theo khung giờ trong ngày (từ giờ này đến giờ kia)"
+    ten_en: "filtering by a time window within a day (from one clock time to another)"
+    goi_y_vi: "số liệu theo ngày hoặc theo ca (vd \"sản lượng theo ca hôm nay\")"
+    goi_y_en: "figures per day or per shift (e.g. \"output by shift today\")"
+    khop:
+      - '\b\d{1,2}\s*(?:h|gio|:)\s*(?:\d{2})?\s*(?:sang|chieu|toi|am|pm)?\s*(?:-|–|—|den|toi|to|until|->)\s*(?:luc\s+)?\d{1,2}\s*(?:h|gio|:)(?:\s*\d{2})?\b'
+    loai_tru:
+      - '\bca\s+\d{1,2}\b'  # ca 1 / ca 06:00; khong bat ma line CA01
+      - '\bca\d\b'
+      - '\bca\s+(?:sang|chieu|toi|dem|ngay)\b'
+      - '\btheo\s+ca\b'
+      - '\bshifts?\b'
+  - khoa: thong_so_may
+    loai: measure
+    ten_vi: "thông số vận hành của máy (nhiệt độ, áp suất, tốc độ...)"
+    ten_en: "machine operating parameters (temperature, pressure, speed...)"
+    goi_y_vi: "thời gian dừng máy, OEE hoặc lịch bảo trì của máy / line đó"
+    goi_y_en: "downtime, OEE or the maintenance schedule of that machine / line"
+    khop:
+      - '\bthong\s+so\s+(?:cua\s+)?(?:may|thiet\s+bi|van\s+hanh)\b'
+      - '\b(?:nhiet\s+do|ap\s+suat|toc\s+do\s+quay|do\s+rung)\b.{0,30}\b(?:may|thiet\s+bi)\b'
+      - '\bmachine\s+param(?:eter)?s?\b'
+    loai_tru:
+      - '\bthong\s+so\s+ky\s+thuat\b'

@@ -332,6 +332,109 @@ def phan_f():
           (rec or {}).get("ky_thuat") == {"sql": False, "cot": ["defect_count"]})
 
 
+def phan_g():
+    """Luot 4: cau can cong cu CHUA CO -> "chua ho tro" + goi y, 0 Groq, 0 planner, 0 MES; cau co cong cu giu nguyen."""
+    from app.planner import domain_registry as DR
+    from app.ai import synthesis as S
+    f = ts.tra_loi_chua_co_cong_cu
+    H1860 = "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
+    co = [
+        (H1860, "dem_serial"),
+        ("kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên "
+         "hệ thống", "dem_serial"),
+        ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", "dem_serial"),
+        ("how many serial numbers passed machine X today?", "dem_serial"),
+        ("số lượt sản phẩm qua máy ép 2 hôm nay", "dem_serial"),
+        ("dừng máy từ 13h đến 15h hôm qua", "khung_gio"),
+        ("sản lượng line CA01 từ 8:00 - 17:30 hôm nay", "khung_gio"),
+        ("sản lượng\xa0từ 19h04​ đến 20h04 hôm nay", "khung_gio"),
+        ("output from 7pm to 9:00 today", None),  # "7pm" khong co h/: -> khong chac, khong chan
+        ("thông số máy ép 3 hôm nay", "thong_so_may"),
+        ("nhiệt độ của máy sấy 2 hôm qua", "thong_so_may"),
+        ("machine parameters of press 3", "thong_so_may"),
+    ]
+    for cau, muon in co:
+        r = f(cau, "vi")
+        check("G1 %r -> %s (%s)" % (cau[:45], muon, r and r[0]), (r[0] if r else None) == muon)
+        if r:
+            check("G2 %r: noi 'chưa hỗ trợ', co goi y, khong 'cung cấp dữ liệu'" % cau[:30],
+                  "chưa hỗ trợ" in r[1] and "xem được" in r[1] and "cung cấp" not in r[1])
+    # am: cau co cong cu (ca / ngay / truy vet / luot quet kho / thong so ky thuat da co luat rieng) khong bi chan
+    for cau in ("sản lượng hôm nay TMS", "sản lượng ca 1 từ 6h đến 14h", "sản lượng ca1 từ 6h đến 14h", "sản lượng theo ca 06:00-14:00",
+                "truy vết serial ABC123 có bao nhiêu", "có bao nhiêu lượt quét tem tháng 9",
+                "ngày hôm nay 15/10/2026", "lỗi từ 1/10 đến 5/10", "sản lượng từ tháng 7 đến tháng 9",
+                "OEE 24h qua", "thông số kỹ thuật máy ép", "máy quét hỏng bao nhiêu lần", "serial là gì",
+                "xin chào", "từ 2025 đến 2026 sản lượng"):
+        check("G3 co cong cu / khong chac -> None: %r (%s)" % (cau, f(cau)), f(cau) is None)
+    for rac in (None, "", "   ", 123, ["serial"], "\ud800 bao nhiêu serial", "a" * 30000,
+                "bao nhiêu serial " + "1h-" * 3000):
+        try:
+            r = f(rac)
+            check("G4 rac %r khong nem (%s)" % (str(rac)[:12], r and r[0]), True)
+        except Exception as e:  # noqa: BLE001
+            check("G4 rac %r khong nem: %s" % (str(rac)[:12], e), False)
+    # tieng Anh
+    r = f(H1860, "en")
+    check("G5 en: not supported + I can show", bool(r) and "does not support" in r[1] and "I can show" in r[1])
+    # Theo lop, khong theo danh sach: cong cu ghi khoa trong ho_tro / group_by -> muc tu tat
+    check("G6 da_co chua khoa -> None", DR.chua_co_cong_cu(H1860, {"dem_serial", "khung_gio"}) is None
+          and DR.chua_co_cong_cu(H1860, {"dem_serial"})["khoa"] == "khung_gio")
+    goc = ts.tools
+    try:
+        ts.tools = lambda: goc() + [{"name": "dem_serial_tool", "entity": "serial", "ho_tro": ["dem_serial"],
+                                    "group_by": ["khung_gio"]}]
+        check("G7 them cong cu ho_tro dem_serial -> H1860 khong chan nua (%s)" % (f(H1860),), f(H1860) is None)
+        check("G7b group_by khung_gio -> khung gio khong chan", f("dừng máy từ 13h đến 15h hôm qua") is None)
+    finally:
+        ts.tools = goc
+    check("G8 khoa_cong_cu_da_co hien tai khong co 3 khoa lop",
+          not ({"dem_serial", "khung_gio", "thong_so_may"} & ts.khoa_cong_cu_da_co()))
+    # ReDoS: chuoi dai 2000 ky tu toan so / h
+    import time as _t
+    t0 = _t.time()
+    f("19h" * 160 + " " + "1:" * 400 + " bao nhieu " * 30)
+    check("G9 ReDoS < 1 s (%.2f)" % (_t.time() - t0), _t.time() - t0 < 1.0)
+    # Luat tang 6: cam "cung cap du lieu" trong ca 5 prompt (VI + EN) va prompt chat
+    check("G10 luat tang 6 VI cam cung cap du lieu", "KHÔNG BAO GIỜ đề nghị người dùng cung cấp dữ liệu"
+          in S._LUAT_TANG_6_VI and "chưa hỗ trợ" in S._LUAT_TANG_6_VI)
+    check("G10b luat tang 6 EN", "NEVER ask the user to provide data" in S._LUAT_TANG_6_EN)
+    for ten in ("SYSTEM_PROMPT_VI", "QA_SYSTEM_PROMPT_VI"):
+        check("G11 %s co cau cam" % ten, "cung cấp dữ liệu" in getattr(S, ten))
+    for ten in ("SYSTEM_PROMPT_EN", "QA_SYSTEM_PROMPT_EN"):
+        check("G11 %s co cau cam" % ten, "provide data" in getattr(S, ten))
+
+    # Qua /analyze: 0 Groq, 0 planner, 0 MES; luu dung 1 cau nguoi dung; khong co bang
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    ctx = appmod.context_manager
+    goc_luu = ctx.save_message
+
+    async def dem_luu(**kw):
+        if kw.get("role") == "user":
+            DemLuu.user += 1
+        return None
+
+    ctx.save_message = dem_luu
+    try:
+        for cau, nc in ((H1860, {}), (H1860, NC_SX), ("thông số máy ép 3 hôm nay", NC_TMS)):
+            DemLuu.user = 0
+            NS["Groq"].goi = 0
+            code, b = ask(client, cau, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "4g", saved=nc)
+            txt = str(b.get("chat_text") or "")
+            check("G12 /analyze %r: chua ho tro, 0 Groq/planner/MES, 0 dong, luu 1 cau (%s %s %d %d %d)"
+                  % (cau[:25], code, (b.get("abstain") or {}).get("reason"), NS["Groq"].goi, len(Planner.requests),
+                     DemLuu.user),
+                  code == 200 and "chưa hỗ trợ" in txt and "cung cấp dữ liệu" not in txt
+                  and NS["Groq"].goi == 0 and not Planner.requests and Dem.mes == 0
+                  and not (b.get("planner_result") or {}).get("data") and DemLuu.user == 1
+                  and str((b.get("abstain") or {}).get("reason", "")).startswith("chua_co_cong_cu:"))
+        # am qua /analyze: cau co cong cu van toi planner
+        code, b = ask(client, "sản lượng hôm nay TMS", {"kind": "data", "tool": "san_luong",
+                                                         "args": {"factory": "TMS"}}, "4g2")
+        check("G13 cau co cong cu van toi planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
+    finally:
+        ctx.save_message = goc_luu
+
+
 if __name__ == "__main__":
     import logging
 
@@ -344,6 +447,7 @@ if __name__ == "__main__":
         phan_d()
         phan_e()
         phan_f()
+        phan_g()
     finally:
         restore()
     print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

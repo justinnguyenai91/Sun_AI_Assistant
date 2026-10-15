@@ -1880,6 +1880,26 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # B65-4d luot 4: cau hoi can cong cu CHUA CO (dem serial, khung gio trong ngay, thong so may — lop trong
+        # ontology.chua_co_cong_cu, doi chieu tools.yaml) -> noi "chua ho tro" + cai lam duoc, 0 luot LLM. Chay
+        # truoc bo chon: de bo chon chay thi cau bi ep ve so tong nha may (H1860).
+        from app.planner.tool_selector import tra_loi_chua_co_cong_cu as _tl_cccc
+        _cccc = _tl_cccc(user_input, locale)
+        if _cccc:
+            _khoa_cccc, _msg = _cccc
+            logger.info("[ChuaCoCongCu] %s | %s", _khoa_cccc, str(user_input)[:200])
+            kiem_so.ghi_nguon(van_ban=_msg)  # cau co dinh, khong qua LLM
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "chua_co_cong_cu"},
+                "decision": {"mode": "abstain", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "abstain": {"reason": "chua_co_cong_cu:" + _khoa_cccc},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
+
         if _is_capability_question(user_input):
             cap_text = _capability_answer(user_input, locale)
             kiem_so.ghi_nguon(van_ban=cap_text)  # B65-2: cau co dinh (vi du "thang 7 va 8"), khong qua LLM

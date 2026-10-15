@@ -700,3 +700,24 @@ chains:
           group_by_contains: [symptom]
           factory: TMS
           text_not_contains: *h1859_min
+
+  # H1860 (hoi thoai that 15/10, ngay sau H1859; B65-4d luot 4). Lop "can cong cu chua co" (dem serial + khung gio):
+  # Sun phai noi "chua ho tro" + goi y cai lam duoc, KHONG tra bang tong nha may thay the, KHONG bao nguoi dung
+  # "cung cap du lieu". Hieu khung gio (B65-8) va ten may "airleak test 1" (B65-7) ngoai pham vi: L1 hoi lai ky
+  # khong tinh SAI. Khong co luot so (0 dong la dung) -> CHUOI_RECORD khong_so. Ban ghi doi trong log da bo.
+  - id: H1860
+    topic: "dem serial qua may airleak test 1 trong khung 19h04-20h04 -> Sun chua co cong cu: noi chua ho tro"
+    turns:
+      - question: "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
+        expect:
+          text_not_contains: &h1860_min ["cung cấp dữ liệu", "SELECT", "FROM ", "```", "defect_count",
+                                         "actual_production_qty", "plan_attainment_percent", "đạt KPI", "không đạt"]
+      - question: "ngày hôm nay 15/10/2026"
+        expect:
+          text_not_contains: *h1860_min
+      - question: "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên hệ thống"
+        expect:
+          behavior: abstain
+          max_rows: 0
+          text_contains_any: ["chưa hỗ trợ", "not supported"]
+          text_not_contains: *h1860_min

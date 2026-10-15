@@ -98,6 +98,11 @@ class DomainRegistry:
         cd = cd if isinstance(cd, dict) else {}
         self._chu_de_kho_khop = _compile_list(cd.get("khop"))
         self._chu_de_kho_loai = _compile_list(cd.get("loai_tru"))
+        # B65-4d luot 4: lop thu nguoi dung hoi ma chua cong cu nao lam duoc (serial, khung gio, thong so may)
+        self._chua_co_cc = []
+        for m in self._doc.get("chua_co_cong_cu") or []:
+            if isinstance(m, dict) and m.get("khoa") and m.get("khop"):
+                self._chua_co_cc.append((m, _compile_list(m.get("khop")), _compile_list(m.get("loai_tru"))))
 
     def chu_de_chi_kho(self, text: str | None) -> bool:
         """B10s2b2g: cau hoi chi so CHI kho ban sao co (luot quet). Cau rat dai / khong phai chuoi -> False: khong
@@ -108,6 +113,22 @@ class DomainRegistry:
         if any(p.search(t) for p in self._chu_de_kho_loai):
             return False
         return any(p.search(t) for p in self._chu_de_kho_khop)
+
+    def chua_co_cong_cu(self, text: str | None, da_co=()) -> Optional[dict]:
+        """B65-4d luot 4: muc dau tien trong ontology.chua_co_cong_cu khop cau ma khoa KHONG nam trong da_co (khoa
+        cac cong cu dang co: group_by + ho_tro, app.py tinh tu tools.yaml) -> dict muc do; khong thi None.
+        Cau rong / qua dai / khong phai chuoi -> None: khong chac thi de duong cu."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return None
+        # Ky tu vo hinh (Cf: zero-width, BOM, WJ) chen giua "19h04<ZWSP> den" lam truot mau -> bo truoc khi do
+        t = _bo_dau("".join(c for c in text if unicodedata.category(c) != "Cf"))
+        co = {str(k) for k in (da_co or ())}
+        for m, khop, loai in self._chua_co_cc:
+            if str(m.get("khoa")) in co or any(p.search(t) for p in loai):
+                continue
+            if any(p.search(t) for p in khop):
+                return dict(m)
+        return None
 
     def known_entities(self) -> list:
         """Ten cac thuc the hop le (production, defect, loss_time, ...).
@@ -247,6 +268,14 @@ def get_registry() -> DomainRegistry:
     if _registry_singleton is None:
         _registry_singleton = DomainRegistry()
     return _registry_singleton
+
+
+def chua_co_cong_cu(text: str | None, da_co=()) -> Optional[dict]:
+    """Loi tat cho registry.chua_co_cong_cu; loi bat ky -> None (khong chac thi khong chan)."""
+    try:
+        return get_registry().chua_co_cong_cu(text, da_co)
+    except Exception:
+        return None
 
 
 def chu_de_chi_kho(text: str | None) -> bool:

@@ -46,12 +46,19 @@ _LUAT_TANG_6_VI = (
     "KHÔNG dùng tên cột kỹ thuật (dạng chữ_gạch_dưới hoặc camelCase) — gọi cột bằng tên hiển thị như trong dữ liệu.\n"
     "- Mã nhà máy (cột Nhà máy) là tên một nhà máy của công ty, không phải từ viết tắt: không giải nghĩa nó "
     "thành thuật ngữ khác.\n"
+    # B65-4d luot 4 (H1860): LLM tung bao nguoi dung "cung cap du lieu" cho cau Sun chua co cong cu
+    "- KHÔNG BAO GIỜ đề nghị người dùng cung cấp dữ liệu, gửi số liệu hay dán bảng: Sun tự đọc MES. Dữ liệu không "
+    "trả lời đúng điều được hỏi thì nói rõ \"chưa hỗ trợ <điều được hỏi>\" và gợi ý điều xem được; không lấy số "
+    "tổng khác thay vào.\n"
 )
 _LUAT_TANG_6_EN = (
     "- The reader is a shop-floor manager, not a programmer: NEVER write SQL, code or ``` blocks; NEVER use "
     "technical column names (snake_case or camelCase) — refer to columns by the display names used in the data.\n"
     "- A factory code (Factory column) is the name of one of the company's factories, not an acronym: never "
     "expand it into another term.\n"
+    "- NEVER ask the user to provide data, send figures or paste tables: Sun reads the MES itself. If the data does "
+    "not answer exactly what was asked, say clearly \"not supported yet: <what was asked>\" and suggest what can be "
+    "shown; never substitute another total.\n"
 )
 
 SYSTEM_PROMPT_VI = (

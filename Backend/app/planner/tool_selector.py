@@ -1384,3 +1384,39 @@ def _ep_khoi_chat(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
         if reg.parse_group_by(mm.group(1)):
             return "tach_chieu"
     return None
+
+
+# ---------------------------------------------------------------------------
+# B65-4d luot 4: cau hoi can cong cu CHUA CO (luat chung tang 4/6, chu SP 15/10/2026, H1860)
+# ---------------------------------------------------------------------------
+def khoa_cong_cu_da_co() -> set:
+    """Moi khoa (chieu group_by + muc ho_tro) ma it nhat mot cong cu dang bat lam duoc. Doc tu tools() nen
+    tra_kho tat thi khoa cua no cung khong tinh."""
+    out = set()
+    for t in tools():
+        for k in list(t.get("group_by") or []) + list(t.get("ho_tro") or []):
+            out.add(str(k))
+    return out
+
+
+def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
+    """(khoa, cau tra loi) khi cau hoi thu ma chua cong cu nao lam duoc; khong thi None.
+
+    Vi sao tra loi co dinh (0 luot LLM): truoc day bo chon ep cau "bao nhieu so serial tu 19h04 den 20h04" ve
+    san luong ca nha may (so tong thay the) roi LLM con bao nguoi dung "cung cap du lieu". Noi thang chua ho
+    tro + cai lam duoc. Loi bat ky -> None (khong chac thi khong chan)."""
+    try:
+        from .domain_registry import chua_co_cong_cu
+        m = chua_co_cong_cu(text, khoa_cong_cu_da_co())
+        if not m:
+            return None
+        vi = str(locale or "vi").lower().startswith("vi")
+        if vi:
+            msg = ("Sun chưa hỗ trợ %s — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay thế. "
+                   "Mình xem được: %s." % (m.get("ten_vi") or m.get("khoa"), m.get("goi_y_vi") or ""))
+        else:
+            msg = ("Sun does not support %s yet — there is no tool that reads this from the MES, so no substitute "
+                   "figure is given. I can show: %s." % (m.get("ten_en") or m.get("khoa"), m.get("goi_y_en") or ""))
+        return str(m.get("khoa")), msg
+    except Exception:
+        return None
