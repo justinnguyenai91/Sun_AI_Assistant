@@ -31,6 +31,8 @@ _TITLE_LEN = 80
 _LY_DO_MAX = 500
 # Mot cau cho ca "khong co" lan "cua nguoi khac": khong de do request_id cua nguoi khac.
 _FEEDBACK_404 = "Khong tim thay cau tra loi."
+# B65-2: khoa noi bo trong response_json (ket qua kiem so) — /history bo truoc khi tra FE
+KHOA_KIEM_SO = "kiem_so"
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -54,8 +56,12 @@ def _assistant_text(payload: Dict[str, Any]) -> str:
 
 async def record_exchange(*, session_id: str, user_id: Optional[str], factory_code: Optional[str],
                           locale: str, question: str, payload: Dict[str, Any],
-                          started_at: datetime, request_id: Optional[str]) -> None:
-    """Gan phan hoi day du vao tin nhan cua luot hoi nay (tao moi neu nhanh xu ly chua luu)."""
+                          started_at: datetime, request_id: Optional[str],
+                          kiem_so: Optional[Dict[str, Any]] = None) -> None:
+    """Gan phan hoi day du vao tin nhan cua luot hoi nay (tao moi neu nhanh xu ly chua luu).
+
+    kiem_so (B65-2 tang 7): ket qua kiem so — luu cung cot response_json (khong them bang / cot) de ra soat doc lai;
+    /history bo khoa nay truoc khi tra FE."""
     from app.models.conversation import Conversation, Message
     from app.models.database import get_db_session
 
@@ -67,6 +73,8 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
         "blocks": payload.get("blocks") or [],
         "usage": payload.get("usage"),
     }
+    if isinstance(kiem_so, dict):
+        stored[KHOA_KIEM_SO] = kiem_so
     try:
         async with get_db_session() as db:
             if db is None:
@@ -294,7 +302,8 @@ async def get_conversation(
             item["feedback"] = votes.get(m.request_id) if m.request_id else None
             resp = m.response_json if isinstance(m.response_json, dict) else None
             if resp and resp.get("blocks"):
-                item["response"] = resp
+                # kiem_so chi danh cho ra soat noi bo (so la / doan trich) — khong lo ra FE
+                item["response"] = {k: v for k, v in resp.items() if k != KHOA_KIEM_SO}
             else:
                 # Tin nhan cu (truoc khi co luu blocks): chi con chu.
                 item["response"] = {"response_version": 2, "legacy": True,

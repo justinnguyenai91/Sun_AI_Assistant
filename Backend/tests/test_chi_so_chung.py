@@ -351,6 +351,8 @@ GIU = {
     ("adapters/wh_service.py", "round(len(on_time) / len(done) * 100, 2)"): "on_time PM kho (B65-9)",
     ("admin_api.py", "/ cheapest[\"cost_period\"] - 1) * 100"): "chi phi LLM trang admin, khong phai chi so SX",
     ("admin_api.py", "round(100.0 * down / (up + down), 1)"): "ty le phan hoi thumbs-down trang admin, khong phai chi so SX",
+    ("ai/kiem_so.py", "tap.append(abs(f) * 100)"): "B65-2 tang 7: so 0..1 cua nguon doi sang % de DOI CHIEU cau tra "
+                                                   "loi, khong tinh chi so nao",
 }
 # Ca file: chi_so (chinh no), hoi_sau / tra_kho* (SQL mau cua tra kho, giu nguyen theo ke hoach B65-1)
 BO_QUA_FILE = ("planner/chi_so.py", "adapters/hoi_sau_service.py")

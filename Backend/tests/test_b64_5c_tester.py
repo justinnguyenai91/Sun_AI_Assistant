@@ -278,8 +278,25 @@ def case_hop_dong():
                             capture_output=True, text=True)
     except OSError:  # container khong co git
         return
-    if r.returncode == 0:
-        check("columns.py khong doi so voi b3bcafb", r.stdout.strip() == "", r.stdout)
+    if r.returncode == 0 and r.stdout.strip():
+        # B65-2 sua hop le THAN columns._num (dung chung chi_so.so) + import chi_so. Y goc giu: ten cot chuan
+        # (ALIASES) va ham khac khong doi -> so AST sau khi bo hai nut do.
+        import ast
+
+        def _bo_num(src):
+            t = ast.parse(src)
+            t.body = [n for n in t.body
+                      if not (isinstance(n, ast.FunctionDef) and n.name == "_num")
+                      and not (isinstance(n, ast.ImportFrom) and n.module == "app.planner.chi_so")]
+            return ast.dump(t)
+        g = subprocess.run(["git", "-C", BACKEND, "show", "b3bcafb:Backend/app/columns.py"],
+                           capture_output=True, text=True)
+        with open(os.path.join(BACKEND, "app", "columns.py"), encoding="utf-8") as fh:
+            nay = fh.read()
+        check("columns.py khong doi so voi b3bcafb ngoai than _num (B65-2)",
+              g.returncode == 0 and _bo_num(g.stdout) == _bo_num(nay), r.stdout)
+    elif r.returncode == 0:
+        check("columns.py khong doi so voi b3bcafb", True)
     if r2.returncode == 0:
         # B65-4: app.py duoc sua vi dinh tuyen (khong phai thoi gian) -> dong regex THEM vao app.py khong duoc
         # chua tu chi thoi gian (thoi gian chi doc o thoi_gian / hieu_thoi_gian)

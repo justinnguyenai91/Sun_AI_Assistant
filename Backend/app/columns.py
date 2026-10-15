@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from app.planner.chi_so import so as _so_chung
+
 # ten cu -> ten chuan. Chi doi khi dong CHUA co ten chuan (khong ghi de).
 ALIASES: Dict[str, str] = {
     "line": "lineCode",
@@ -36,11 +38,10 @@ ALIASES: Dict[str, str] = {
 def _num(v: Any) -> Any:
     """'95.2%' -> 95.2; so giu nguyen; con lai giu nguyen."""
     if isinstance(v, str):
-        s = v.strip().rstrip("%").replace(",", "")
-        try:
-            return float(s)
-        except ValueError:
-            return v
+        # B65-2: cung luat doc so voi moi duong (chi_so.so) — truoc day bo moi dau phay nen "95,5%" thanh 955.
+        # Doc khong chac ("1.234,5,6", "nan", "N/A") -> giu chuoi goc nhu cu, khong doan.
+        f = _so_chung(v)
+        return v if f is None else f
     return v
 
 

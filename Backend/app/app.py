@@ -19,7 +19,9 @@ from slowapi.errors import RateLimitExceeded
 from app.adapters.errors import MesAuthError, ThieuNhaMay
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
+from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.planner import planner
+from app.planner.chi_so import so as _so_chung
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
@@ -167,15 +169,52 @@ _RATE_HINTS = ("tỷ lệ đạt", "achievement", "oee_pct", "oee", "availabilit
 
 
 def _num(v):
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        t = v.strip().replace("%", "").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
-    return None
+    # B65-2: mot luat doc so voi moi duong (chi_so.so). Truoc day bo moi dau phay -> "95,5" thanh 955;
+    # NaN / inf / bool cung lot vao xep hang. Khong chac la so nao -> None (dong do khong duoc xep).
+    return _so_chung(v)
+
+
+_COT_KHONG_DO = ("month", "factoryCode", "factory_code", "year")
+
+
+# B65-2 vong sua: chi so "it la tot" (loi / dung may): 0 la so do THAT va la cau tra loi dung cua "thap nhat"
+# -> khong bao gio coi dong 0 cua chi so nay la dong dien.
+_CHI_SO_KHONG_LA_TOT = ("defect", "error", "fail", "reject", "scrap", "stop", "downtime",
+                        "loi", "lỗi", "hỏng", "dừng", "dung_may", "dungmay")
+
+
+def _chi_so_khong_la_tot(metric_col, question) -> bool:
+    c = str(metric_col or "").lower()
+    q = str(question or "").lower()
+    # "ng" chi khop dau ten cot (ng / ng_qty / ngQty): chuoi con "ng_" / "ngqty" an nham "planning_qty", "longQty"
+    return (c == "ng" or c.startswith(("ng_", "ngqty")) or any(h in c for h in _CHI_SO_KHONG_LA_TOT)
+            or any(h in q for h in ("lỗi", "defect", "hỏng", "dừng", "downtime", "stop", "error", "reject")))
+
+
+def _dong_dien_thang(r) -> bool:
+    """Dong co dang dong planner._zero_month_row: co thang, moi o con lai la None hoac so 0 (it nhat mot so 0).
+    Chuoi / bool / so khac 0 bat ky -> dong that.
+    B65-2 vong sua: duong offline chi nhan rows (cache khong giu meta thang_khong_du_lieu cua planner) nen chi coi
+    la dong dien khi CHAC: >= 2 cot so do cung 0/None. Bang thang + 1 cot so: thang 0 that khong phan biet duoc
+    voi dong dien -> giu dong (khong chac thi khong bo)."""
+    if not isinstance(r, dict) or not r.get("month"):
+        return False
+    co_khong = False
+    so_cot = 0
+    for k, v in r.items():
+        if k in _COT_KHONG_DO:
+            continue
+        if k in _LABEL_COLS and v is None:
+            # cot nhan (line/model...) bi planner dat None: khong phai cot so do, khong dem
+            continue
+        if v is None:
+            so_cot += 1
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != 0:
+            return False
+        co_khong = True
+        so_cot += 1
+    return co_khong and so_cot >= 2
 
 
 def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> str | None:
@@ -200,14 +239,23 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     if not metric_col:
         metric_col = next((c for c in cols
                            if c not in _LABEL_COLS and c.lower() not in ("factorycode", "ordercount")
-                           and any(_num(r.get(c)) is not None for r in rows)), None)
+                           and any(_num(r.get(c)) is not None for r in rows if isinstance(r, dict))), None)
     if not metric_col:
         return None
 
-    scored = [(r, _num(r.get(metric_col))) for r in rows]
+    # Phan tu khong phai dict (cache hong) -> bo qua, khong de r.get lam vo cau tra loi
+    scored = [(r, _num(r.get(metric_col))) for r in rows if isinstance(r, dict)]
     scored = [(r, v) for r, v in scored if v is not None]
     if not scored:
         return None
+    # B65-2 (luat B65-1 "top-N khong chen dong 0"): dong planner dien cho thang trong (toan 0 / None) khong phai so
+    # do -> khong duoc la "thap nhat". Bo khoi xep hang va neu ten thang. Moi dong deu dang do -> khong chac
+    # dong nao la dong dien -> giu nguyen hanh vi cu.
+    dien = [] if _chi_so_khong_la_tot(metric_col, question) else [r for r, _v in scored if _dong_dien_thang(r)]
+    if dien and len(dien) < len(scored):
+        scored = [(r, v) for r, v in scored if not _dong_dien_thang(r)]
+    else:
+        dien = []
     scored.sort(key=lambda x: x[1])
     pick = scored[0] if worst else scored[-1]
     others = (scored[1:4] if worst else list(reversed(scored[-4:-1])))
@@ -224,6 +272,14 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
         lines.append("Kế tiếp:" if is_vi else "Next:")
         for r, v in others:
             lines.append(f"- {r.get(label_col)}: {v:,.2f}")
+    if dien:
+        ds = ", ".join(str(r.get("month"))[:7] for r in dien)
+        _ghi_dien = (f"Không xếp hạng {len(dien)} dòng toàn 0 / trống (tháng {ds} — có thể là tháng không có dữ liệu)."
+                     if is_vi else
+                     f"{len(dien)} all-zero / empty row(s) not ranked (month {ds} — likely no data).")
+        kiem_so.ghi_nguon(van_ban=_ghi_dien)  # B65-2: so dong / thang do ma dem -> co nguon
+        lines.append("")
+        lines.append(_ghi_dien)
     lines.append("")
     lines.append("_(Trả lời tính trực tiếp từ bảng; phần bình luận bằng AI đang tạm bận.)_"
                  if is_vi else "_(Computed directly from the table; AI commentary is busy.)_")
@@ -434,17 +490,8 @@ def _is_chart_request(text: str) -> bool:
 
 
 def _chart_num(v):
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        t = v.strip().rstrip("%").replace(",", "")
-        try:
-            return float(t)
-        except ValueError:
-            return None
-    return None
+    # B65-2: cung luat doc so voi _num / columns / chi_ra_top (chi_so.so) — "95,5" la 95.5, khong phai 955
+    return _so_chung(v)
 
 
 def _build_chart_spec(rows: list, text: str) -> dict | None:
@@ -1684,6 +1731,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _fc_kb = None
             _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
             logger.info("[CaNhan] %s %s", _kb.get("hanh_dong"), _kb.get("loai"))
+            kiem_so.ghi_nguon(van_ban=_kq.get("text"))  # B65-2: cau co dinh, ma / so doc tu ho so
             await _persist_exchange(_kq["text"])
             return JSONResponse(content={
                 "user_input": user_input,
@@ -1808,6 +1856,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         if _is_capability_question(user_input):
             cap_text = _capability_answer(user_input, locale)
+            kiem_so.ghi_nguon(van_ban=cap_text)  # B65-2: cau co dinh (vi du "thang 7 va 8"), khong qua LLM
             await _persist_exchange(cap_text)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -2071,6 +2120,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 last_rows = await redis_cache.get_last_result(session_id)
             except Exception:
                 last_rows = None
+            # B65-2: cau tra loi o day dua tren BANG CU (khong co trong planner_result) + ghi chu -> nguon so
+            kiem_so.ghi_nguon(rows=last_rows if isinstance(last_rows, list) else None, van_ban=ghi_chu)
             qa_answer = None
             # Bang gom theo line KHONG co cot factoryCode -> khong noi ro thi
             # LLM bia ma nha may theo chu trong cau hoi cua nguoi dung.
@@ -2295,6 +2346,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ho_so = {}
         if _ho_so.get("hoi_lai"):
             logger.info("[HoiLai] ho so ca nhan thieu %s", _ho_so.get("truong"))
+            kiem_so.ghi_nguon(van_ban=_ho_so.get("hoi_lai"))  # B65-2: cau hoi lai co dinh do ma dung
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ho_so["hoi_lai"])
             return JSONResponse(content={
                 "user_input": user_input,
@@ -2368,6 +2420,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
             ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
             logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            kiem_so.ghi_nguon(van_ban=ask_n)  # B65-2: so lua chon + ma do ma dem / doc tu ban do ten goi
             await _persist_exchange(ask_n)
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
             _tp_args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
@@ -2602,6 +2655,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
             logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
             msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            # B65-2: cau co dinh do ma dung tu kho (ngay ban sao, so dong...) -> so trong do co nguon
+            kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "hoi_sau"}}
@@ -2616,6 +2671,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
             logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
             msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            # B65-2: ghi chu tra kho do ma dung (ky, gioi han dong...) -> so trong do co nguon
+            kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "tra_kho"}}
@@ -2762,6 +2819,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                         nguon={"factory": _fs_nd.get("factoryCode"), "from": _fs_nd.get("from"),
                                                "to": _fs_nd.get("to"), "entity": entity})
                 insights = insights_generator.tu_nhan_dinh(_nd, locale)
+                # B65-2: so ma tinh san (Σ/Σ, xep hang, trang thai) LLM duoc phep noi lai. Rows cua `result` khong ghi
+                # o day: analyze() tu lay planner_result.data (cung bang) -> khong tinh tap so hai lan.
+                kiem_so.ghi_nguon(nhan_dinh=[_nd, insights])
             except Exception as e:
                 logger.warning(f"Failed to generate insights: {_safe_err(e, request, authorization, context)}")
 
@@ -2781,6 +2841,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
             analysis_text = _empty_result_message(_plan_for_msg, locale)
+            kiem_so.ghi_nguon(van_ban=analysis_text)  # B65-2: cau co dinh tu ke hoach (ky, nha may)
             # Dang chay duoi quyen cua chinh nguoi dung: bang rong co the la "chua co
             # so lieu" MA CUNG co the la "khong duoc cap quyen xem". MES tra 200 rong
             # cho ca hai truong hop nen khong the biet chac -> neu ca hai kha nang,
@@ -2951,6 +3012,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if locale == "vi" else
                 f"ℹ️ No period was given, so I used this month ({td['from']} → {td['to']})."
             )
+            kiem_so.ghi_nguon(van_ban=note_td)  # B65-2: ghi chu do ma gan -> so co nguon
             response_content["chat_text"] = (note_td + "\n\n" + (response_content["chat_text"] or "")).strip()
 
         rc = planner_response.get("range_clamped") if isinstance(planner_response, dict) else None
@@ -2962,6 +3024,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 f"⚠️ Query window capped at {rc['months']} months — data starts {rc['applied_from']} "
                 f"instead of {rc['requested_from']}. Ask per-period for older history."
             )
+            kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             response_content["chat_text"] = (note + "\n\n" + (response_content["chat_text"] or "")).strip()
 
         # B55a: ghi chu ho so ("Chuyen cua ban: RA01") di theo canh bao du lieu ben duoi — chi khi CO dong. Bang
@@ -2969,6 +3032,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
             _vi_cn = str(locale or "vi").lower().startswith("vi")
             _ln_cn = ["ℹ️ " + (_v if _vi_cn else _e) for _v, _e in _ho_so["ghi_chu"]]
+            kiem_so.ghi_nguon(van_ban=_ln_cn)  # B65-2: ghi chu ho so do ma gan
             response_content["chat_text"] = ("\n".join(_ln_cn) + "\n\n" + (response_content["chat_text"] or "")).strip()
 
         # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.
@@ -2983,6 +3047,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn,
                                           lang=str(locale or "vi"))
                 if _dn:
+                    kiem_so.ghi_nguon(van_ban=_dn)  # B65-2: canh bao du lieu (so trang, gio lay) do ma gan
                     response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
                     # B54s: bo "path" (URL MES noi bo 172.16.x) — client chi can so trang + ly do.
                     response_content["data_warnings"] = _truncated_public(data_notes.snapshot()["truncated"])
@@ -3262,6 +3327,8 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     ctx = meter.start_request(channel=_api_channel(authorization))
     from app.adapters import data_notes
     data_notes.begin()
+    # B65-2 tang 7: nguon so cua cau tra loi (rows / nhan dinh / ghi chu) — cac nhanh ghi vao, cuoi ham kiem
+    kiem_so.begin()
     status = 200
     try:
         raw = await _analyze_impl(request, authorization)
@@ -3309,8 +3376,9 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 
     decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
     rows = ((payload.get("planner_result") or {}).get("data") or []) if isinstance(payload.get("planner_result"), dict) else []
+    _ak = "error" if status >= 400 else answer_kind(payload)
     usage = meter.finish_request(
-        answer_kind=("error" if status >= 400 else answer_kind(payload)),
+        answer_kind=_ak,
         entity=(str(decision.get("entity"))[:60] if decision.get("entity") else None),
         result_rows=len(rows) if isinstance(rows, list) else None,
         status_code=status,
@@ -3322,6 +3390,19 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx)
 
+    # B65-2 tang 7 (CHI GHI LOG): kiem so cua chat_text — SAU khi che bi mat de doan trich / cau hoi cat 80 ky tu
+    # khong mang nua token; khong sua payload / chat_text / ma HTTP. Ket qua chi vao log + response_json (lich su).
+    _kiem = None
+    if status < 400:
+        try:
+            from app.adapters import mes_token as _mt_ks
+            _bm_ks = _request_secrets(request, authorization, body_ctx)
+            _kiem = kiem_so.ban_ghi(payload, question, request_id=ctx.get("request_id"), answer_kind=_ak,
+                                    che_bi_mat=lambda s: _mt_ks.scrub_secrets(s, _bm_ks))
+        except Exception as e:  # noqa: BLE001 — tang log khong duoc lam vo cau tra loi
+            logger.warning("[KiemSo] bo qua: %s", type(e).__name__)
+            _kiem = None
+
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:
         from app.history import record_exchange
@@ -3330,7 +3411,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             user_id=_ctx_user_id(body_ctx),
             factory_code=body_ctx.get("factoryCode"),
             locale=locale, question=question, payload=payload,
-            started_at=_started_at, request_id=ctx.get("request_id"),
+            started_at=_started_at, request_id=ctx.get("request_id"), kiem_so=_kiem,
         )
     return JSONResponse(status_code=status, content=payload)
 

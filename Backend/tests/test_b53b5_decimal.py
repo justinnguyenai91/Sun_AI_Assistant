@@ -126,8 +126,10 @@ def phan_d():
     t = tempfile.mkdtemp(prefix="b53b5_decimal_")
     try:
         goc = open(GOC, encoding="utf-8").read()
-        cu = "    elif isinstance(v, decimal.Decimal):"
-        moi = "    elif False:"
+        # B65-2 luot 2: _so chuyen phan doc so sang chi_so.so; Decimal duoc nhan o bo loc kieu truoc khi goi
+        # -> dot bien bo Decimal khoi bo loc = Decimal thanh "kieu la" (y het dot bien nhanh Decimal cu)
+        cu = "not isinstance(v, (bool, int, float, decimal.Decimal)):"
+        moi = "not isinstance(v, (bool, int, float)):"
         check("D0 tim thay nhanh Decimal de dot bien", cu in goc)
         duong = os.path.join(t, "dot_bien.py")
         with open(duong, "w", encoding="utf-8") as f:
