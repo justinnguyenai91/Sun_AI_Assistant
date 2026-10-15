@@ -358,6 +358,25 @@ def case_redos():
             f(L, D)
             dt = time.time() - t0
             check("(7) %s %d ky tu < 0,5 s" % (f.__name__, len(L)), dt < 0.5, round(dt, 3))
+    # B65-4b: hai bo lap khoang trang ke nhau ("@KT@[?.!]*@KT@$", "@KT@(?:of)?@KT@") la O(n^2) khi cum
+    # khop dau roi gap nhieu khoang trang va mot chu thua. Moi mau ky_mo_ho phai co mot cau mau o day
+    # (kiem ben duoi) de mau moi them vao cung bi do thoi gian.
+    mau_ky = ["dạo này", "gần đây", "ngày vừa qua", "vừa qua", "cuối tháng", "đầu năm", "ngày mai",
+              "ngày thứ 2", "thứ 2", "chủ nhật", "since", "so far", "tomorrow", "past week"]
+    ky = next(e for e in te._load()["entries"] if e["key"] == "ky_mo_ho")
+    for _, p in ky["patterns"]:
+        check("(7) mau ky_mo_ho co cau mau do ReDoS: " + p.pattern[:50], any(p.search(m) for m in mau_ky))
+    for a in mau_ky + ["week 5", "wk 5", "month 13", "weeks 3 to 5"]:
+        L = a + " " * 10000 + "x"
+        for f in (te.hieu_thoi_gian, te.find):
+            t0 = time.time()
+            f(L, D)
+            dt = time.time() - t0
+            check("(7) %s %r+10000 khoang trang+x < 0,5 s" % (f.__name__, a), dt < 0.5, round(dt, 3))
+    # Gop duoi cau vao mot lop khong duoc doi nghia: van khop khi het cau, khong khop khi con chu
+    for cau, ky_vong in (("vừa qua", True), ("vừa qua ?", True), ("số liệu vừa qua.", True),
+                         ("thứ 2 ?!", True), ("thứ 2", True), ("vừa qua QC", False), ("thứ 2 line nào", False)):
+        check("(7) ky_mo_ho %r -> %s" % (cau, ky_vong), any(p.search(cau) for _, p in ky["patterns"]) == ky_vong)
 
 
 def main():

@@ -51,6 +51,10 @@ macros:
   # KT = 0+ ky tu, KT1 = 1+ ky tu (giua hai tu).
   KT: '[\s​-‍⁠﻿]*'
   KT1: '[\s​-‍⁠﻿]+'
+  # Duoi cau (khoang trang + dau cau) den het chuoi trong MOT lop ky tu. Vi sao: "@KT@[?.!]*@KT@$" co hai bo
+  # lap cung nuot khoang trang quanh mot doan co the rong -> O(n^2) khi cau dai khong khop (B65-4b: 3 s).
+  # Quy tac chung: khong dat hai bo lap cung lop ke nhau; phan giua tuy chon thi gom vao nhom "(?:@KT@X)?@KT@".
+  DUOI_CAU: '[\s​-‍⁠﻿?.!]*$'
   # Duoi TAN SUAT sau so tuan ("moi tuan 2 lan", "tuan 1-2 ca"): khong phai tuan thu N.
   TAN_SUAT: '(?![\s​-‍⁠﻿]*(?:l[aầ]n|ca|l[uư][oợ]t|k[ií]p|times?|shifts?)\b)'
 
@@ -67,7 +71,7 @@ expressions:
       vi:
         - '(?:t[uừ]@KT@)?tu[aầ]n@KT@(?:th[uứ]@KT@)?(?P<w1>\d{1,2})(?:@KT@(?:/|n[aă]m)@KT@(?P<y1>\d{4}))?(?![\d/])@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|[-–—~])@KT@(?:tu[aầ]n@KT@(?:th[uứ]@KT@)?)?(?P<w2>\d{1,2})(?!\d)(?:@KT@(?:/|-|(?:c[uủ]a@KT@)?n[aă]m)@KT@(?P<y2>\d{4})(?!\d))?(?![\d/])@TAN_SUAT@'
       en:
-        - '\b(?:from@KT1@)?(?:iso@KT1@)?weeks?@KT@(?P<w1>\d{1,2})(?:@KT@(?:/|,|of)@KT@(?P<y1>\d{4}))?(?![\d/])@KT@(?:to|until|through|thru|-+>|→|[-–—~])@KT@(?:week@KT@)?(?P<w2>\d{1,2})(?!\d)(?:@KT@(?:/|,|of|in)?@KT@(?P<y2>\d{4})(?!\d))?(?![\d/])@TAN_SUAT@'
+        - '\b(?:from@KT1@)?(?:iso@KT1@)?weeks?@KT@(?P<w1>\d{1,2})(?:@KT@(?:/|,|of)@KT@(?P<y1>\d{4}))?(?![\d/])@KT@(?:to|until|through|thru|-+>|→|[-–—~])@KT@(?:week@KT@)?(?P<w2>\d{1,2})(?!\d)(?:(?:@KT@(?:/|,|of|in))?@KT@(?P<y2>\d{4})(?!\d))?(?![\d/])@TAN_SUAT@'
         # "2026-W01 ~ 2026-W06", "2025-W50 den 2026-W02", "2026-W01 ~ W06"
         - '\b(?P<y1>\d{4})-?w(?P<w1>\d{1,2})\b(?!-\d)@KT@(?:to|until|through|-+>|→|[-–—~]|[dđ][eế]n|t[oớ]i)@KT@(?:(?P<y2>\d{4})-?)?w(?P<w2>\d{1,2})\b(?!-\d)'
       ko:
@@ -99,7 +103,7 @@ expressions:
       vi:
         - 'tu[aầ]n@KT@(?:th[uứ]@KT@)?(?P<w>\d{1,2})(?!\d)@KT@(?:/|-|(?:c[uủ]a@KT@)?n[aă]m)@KT@(?P<year>\d{4})(?![\d/])'
       en:
-        - '\b(?:iso@KT1@)?(?:week|wk)\.?@KT@(?:no\.?@KT@)?(?P<w>\d{1,2})(?!\d)@KT@(?:,|/|-|of|in)?@KT@(?P<year>\d{4})(?![\d/])'
+        - '\b(?:iso@KT1@)?(?:week|wk)\.?@KT@(?:no\.?@KT@)?(?P<w>\d{1,2})(?!\d)(?:@KT@(?:,|/|-|of|in))?@KT@(?P<year>\d{4})(?![\d/])'
         - '\b(?P<year>\d{4})-?w(?P<w>\d{1,2})\b(?!-\d)'
       ko:
         - '(?P<year>\d{4})\s*년\s*(?P<w>\d{1,2})\s*주차'
@@ -507,7 +511,7 @@ expressions:
         - '(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?:19|20)\d{2}(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?:0+|1[3-9]|[2-9]\d|\d{3,})(?!\d)'
       en:
         - '(?<![\w-])(?:19|20)\d{2}-(?:0+|1[3-9]|[2-9]\d)(?![\w-])'
-        - '\bmonth@KT@(?:0+|1[3-9]|[2-9]\d)(?!\d)@KT@(?:/|-|,|of|in)?@KT@\d{4}(?!\d)'
+        - '\bmonth@KT@(?:0+|1[3-9]|[2-9]\d)(?!\d)(?:@KT@(?:/|-|,|of|in))?@KT@\d{4}(?!\d)'
         - '\b(?:year|in|of)@KT1@(?:19|20)\d{2}(?!\d)@KT@(?:,@KT@)?month@KT@(?:0+|1[3-9]|[2-9]\d|\d{3,})(?!\d)'
   # "nam 2025" ca nam. Sau cac muc thang/quy/ngay co nam.
   - key: year
@@ -699,7 +703,7 @@ expressions:
         # "vua qua" chi la ky sau danh tu thoi gian hoac o cuoi cau; "PO nao vua qua QC", "vua qua kiem tra"
         # la dong tu (qua cong doan) -> khong chac thi khong coi la ky
         - '\b(?:th[oờ]i@KT@gian|ng[aà]y|tu[aầ]n|n[aă]m|qu[yý]|[dđ][oợ]t|k[yỳ])@KT@v[uừ]a@KT@qua\b'
-        - '\bv[uừ]a@KT@qua@KT@[?.!]*@KT@$'
+        - '\bv[uừ]a@KT@qua@DUOI_CAU@'
         - '\bcu[oố]i@KT@(?:th[aá]ng|n[aă]m|tu[aầ]n|qu[yý])\b'
         - '\b[dđ][aầ]u@KT@n[aă]m\b'
         - '\bng[aà]y@KT@mai\b'
@@ -707,7 +711,7 @@ expressions:
         # la thu tu ("may thu 2", "ca thu 2", "thu 3 trong bang xep hang", "thu 2 line nao") -> khong coi la ky,
         # luat hoi lai thieu ky san co lo. Danh sach danh tu dem duoc thi khong bao gio du nen lay chieu nguoc lai.
         - '\b(?:ng[aà]y|h[oô]m|v[aà]o)@KT@th[uứ]@KT@[2-7](?!\d)'
-        - '^@KT@th[uứ]@KT@[2-7](?!\d)@KT@[?.!]*@KT@$'
+        - '^@KT@th[uứ]@KT@[2-7](?!\d)@DUOI_CAU@'
         - '\bch[uủ]@KT@nh[aậ]t\b'
       en:
         - '\bsince\b'
