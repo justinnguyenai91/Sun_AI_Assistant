@@ -87,6 +87,13 @@ class DomainRegistry:
         self._action_matchers = _compile_synonyms(self._doc.get("actions") or {})
         self._dimension_matchers = _compile_synonyms(self._doc.get("dimensions") or {})
         self._metric_matchers = _compile_synonyms(self._doc.get("metrics") or {})
+        # B65-4d: dang HOI mot chieu ("loi gi", "which defects") — tach khoi synonyms vi parse_group_by chay ca cau
+        # dau phien ("hom qua TMS co loi gi khong" khong duoc tu chia theo symptom). Chi E4 doc.
+        self._dimension_ask_matchers = _compile_synonyms({
+            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("dang_hoi")}
+            for k, v in (self._doc.get("dimensions") or {}).items()
+            if isinstance(v, dict) and v.get("dang_hoi")
+        })
         cd = self._doc.get("chu_de_chi_kho")
         cd = cd if isinstance(cd, dict) else {}
         self._chu_de_kho_khop = _compile_list(cd.get("khop"))
@@ -181,6 +188,18 @@ class DomainRegistry:
                 continue
             seen.add(d)
             out.append(d)
+        return out
+
+    def parse_chieu_hoi(self, text: str | None) -> List[str]:
+        """Chieu duoc hoi bang dang cau hoi (ontology dimensions.*.dang_hoi), thu tu nhu YAML. Khong khop -> []."""
+        # Gop khoang trang: mau YAML viet mot dau cach ("lỗi gì"), nguoi dung go "lỗi   gì"
+        t = re.sub(r"\s+", " ", (text or "")).strip().lower()
+        if not t:
+            return []
+        out: List[str] = []
+        for m in getattr(self, "_dimension_ask_matchers", []):
+            if m.canonical not in out and m.pattern.search(t):
+                out.append(m.canonical)
         return out
 
     def parse_metrics(self, text: str | None) -> List[str]:

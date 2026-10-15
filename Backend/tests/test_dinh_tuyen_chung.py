@@ -132,7 +132,7 @@ def phan_a():
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
     ma = [m.get("ma") for m in dt.BANG_UU_TIEN]
-    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c)", ma == ["R0", "E1", "E2", "E3", "E4"])
+    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E1", "E2", "E3", "E4", "E5"])
     check("A11 moi muc co ly do + viec goc + o dau",
           all(str(m.get(k) or "").strip() for m in dt.BANG_UU_TIEN for k in ("ly_do", "viec_goc", "o_dau", "ten")))
     # E3: chat + chu de chi kho (luot quet) -> du phong (khoi B10s2b2g); chi True dung kieu moi tinh
@@ -467,6 +467,14 @@ def phan_d():
     for cau in ("???", "!!!", "​"):
         code, b = ask(client, cau, {"kind": "chat"}, "d14", saved=NC_SX)
         check("D14 cau %r -> khong 500 (%s)" % (cau, code), code in (200, 400, 422))
+    # B65-4d (E5, H1859): chon chat tren bang DJVN + "the con TMS ?" -> planner; xa giao cung bang -> chat
+    nc_dj = dict(NC_SX, factory_code="DJVN")
+    code, b = ask(client, "thế còn TMS ?", {"kind": "chat"}, "d15", saved=nc_dj, bang=bang)
+    check("D15 E5 'the con TMS ?' chat tren bang DJVN -> planner (%s)" % _intent(b),
+          code == 200 and len(Planner.requests) >= 1)
+    code, b = ask(client, "cảm ơn nhé", {"kind": "chat"}, "d16", saved=nc_dj, bang=bang)
+    check("D16 E5 'cam on nhe' tren bang DJVN -> van chat (%s)" % _intent(b),
+          code == 200 and not Planner.requests and _intent(b).get("tuyen") == "chat")
 
 
 # ============================================================================ E. grep gac

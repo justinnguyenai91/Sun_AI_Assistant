@@ -549,6 +549,23 @@ dimensions:
       - type of defect
       - error type
       - pareto
+    # B65-4d: dang HOI chieu nay tren bang vua xem ("chi tiet la loi gi?"). Tach khoi synonyms: chi E4 doc
+    # (domain_registry.parse_chieu_hoi) -> cau hoi dau phien "hom qua co loi gi khong" khong bi chia theo symptom.
+    dang_hoi:
+      - lỗi gì
+      - loi gi
+      - lỗi nào
+      - loi nao
+      - những lỗi nào
+      - nhung loi nao
+      - loại lỗi nào
+      - loai loi nao
+      - what defects
+      - which defects
+      - which defect
+      - what defect
+      - kind of defect
+      - kinds of defects
 slots:
   time_range:
     type: period

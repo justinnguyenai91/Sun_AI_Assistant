@@ -1711,6 +1711,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.info("[NguCanh] thay tham chieu bang %s %s", _top_nc["loai"], _top_nc["ma"])
                 user_input = _cau_thay
 
+        # B65-4d: cau nguoi dung luu MOT lan moi luot. Truoc day buoc 1 (save_message user) chay roi nhanh hoi ky /
+        # ten goi mo ho goi _persist_exchange luu lan nua -> 2 dong messages cung request_id (tin 7376/7377).
+        _da_luu_cau = {"v": False}
+
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
             try:
@@ -1718,7 +1722,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     session_id=session_id, user_id=user_id,
                     factory_code=factory_code, locale=locale,
                 )
-                await context_manager.save_message(session_id=session_id, role="user", content=_cau_goc_luot)
+                if not _da_luu_cau["v"]:
+                    await context_manager.save_message(session_id=session_id, role="user", content=_cau_goc_luot)
+                    _da_luu_cau["v"] = True
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
             except Exception as e:
@@ -1904,6 +1910,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
                 # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
                 tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
+                # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
+                # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
+                tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -2002,11 +2011,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             )
 
         # Save user message (always the original text, not the rewrite)
-        await context_manager.save_message(
-            session_id=session_id,
-            role="user",
-            content=_cau_goc_luot
-        )
+        if not _da_luu_cau["v"]:
+            await context_manager.save_message(
+                session_id=session_id,
+                role="user",
+                content=_cau_goc_luot
+            )
+            _da_luu_cau["v"] = True
 
         # -----------------------
         # 1.2️⃣ LLM Query Rewriter — turn follow-ups into self-contained queries
@@ -2072,10 +2083,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
         # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
+        # chieu_cau (B65-4d): cau neu mot chieu ontology = hoi thong tin, khong gan nhan gop_y (dinh_tuyen thuan)
+        try:
+            from app.planner.domain_registry import get_registry as _greg_dt
+            _chieu_cau = _greg_dt().parse_group_by(user_input)
+        except Exception:  # noqa: BLE001 — chi la nhan log
+            _chieu_cau = None
         _dt = _dinh_tuyen(user_input, tool_plan,
                           {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
                            "strength": _strength, "chu_de_chi_kho": _chi_kho,
-                           "bang_cu_khong_du": _bang_cu_khong_du},
+                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau},
                           _dinh_tuyen_du_phong)
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
