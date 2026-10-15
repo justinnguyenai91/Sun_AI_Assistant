@@ -44,10 +44,18 @@ CAU_HOI_LOG = 80
 
 # Ky tu vo hinh xoa han (ZWSP / ZWNJ / ZWJ / WJ / BOM / soft hyphen / variation selector); khoang trang la -> " "
 _AN_XOA = dict.fromkeys(map(ord, "​‌‍⁠﻿­️︎"), None)
-_AN_CACH = {ord(c): " " for c in "    　"}
-_TRU_UNICODE = {ord("−"): "-", ord("–"): "-"}
+# B65-2a: MOI khoang trang Unicode (Zs: NBSP, U+202F, U+2009, U+2007, U+3000...) -> " ". Sun / LLM in nhom nghin
+# bang U+202F ("10 160"); liet ke tay tung ky tu thi lot ky tu moi -> lay theo lop Unicode.
+_AN_CACH = {cp: " " for cp in range(0x80, 0x3001) if unicodedata.category(chr(cp)) == "Zs"}
+# Gach noi / gach ngang / dau tru Unicode -> "-": ngay "2026\u201107..." va ma "TMS\u2011036..." (U+2011)
+# moi khop luat che ngay / ma cua data_freshness. Du bien the (U+2010..U+2015, U+2212) — sua mot bien the la lot
+# bien the khac (ca bien B64-5c). Gach dai giua hai so ('5\u20147') thanh '5-7': chi doi dau cua so sau, gia tri
+# tuyet doi giu nguyen.
+_TRU_UNICODE = {ord(c): "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"}
 
-_SO = re.compile(r"(?<![\w])[-+]?\d[\d.,]*%?")
+# Nhom nghin bang dau cach ("10 160", "1 234 567,5"): chi gop khi nhom dau 1-3 chu so va MOI nhom sau dung 3 chu
+# so — "line 2 10 cai" / "2026 100" khong bi gop. Nhanh nay thu truoc nhanh so thuong.
+_SO = re.compile(r"(?<![\w])[-+]?(?:\d{1,3}(?: \d{3})+(?!\d)(?:[.,]\d+)?|\d[\d.,]*)%?")
 # Che truoc khi tach so — thu tu quan trong (URL truoc ngay, ngay truoc nam). Moi muc: (ly do, regex).
 # Ngay / gio phai chat: "1.234" khong duoc bi coi la ngay 1/23.
 _CHE = [
@@ -243,11 +251,15 @@ def _che(gap: str, goc: Optional[str] = None) -> Tuple[str, List[Tuple[int, int,
     return "".join(out), doan
 
 
-def _token_so(text: Any) -> Tuple[List[Tuple[int, str, List[Tuple[float, int]], bool, Optional[float]]],
+def _token_so(text: Any) -> Tuple[List[Tuple[int, str, List[Tuple[float, int]], bool, Optional[float],
+                                               Optional[List[List[Tuple[float, int]]]]]],
                                     List[Tuple[int, int, str]], str]:
-    """([(vi tri, token, cac cach doc, la %, he so)], cac doan da che, van ban goc da lam sach).
+    """([(vi tri, token, cac cach doc, la %, he so, cach doc tung nhom)], cac doan da che, van ban goc da lam sach).
 
-    Nguon cung qua day: ngay / ma trong nguon ("2026-10-14", "FC01") khong dong gop 14 / 1 vao tap so hop le."""
+    Nguon cung qua day: ngay / ma trong nguon ("2026-10-14", "FC01") khong dong gop 14 / 1 vao tap so hop le.
+    Token nhom nghin bang dau cach ("10 160"): cach doc chinh la so gop (10160); "cach doc tung nhom" giu [10], [160]
+    vi "3 160 cai" co the la hai so rieng — kiem() chi gan co khi CA hai cach deu khong khop (khong chac -> khong co).
+    Token khong co dau cach -> None."""
     goc = _lam_sach(text)[:MAX_VAN_BAN]
     gap = "".join(_gap_ky_tu(c) for c in goc)
     da_che, doan = _che(gap, goc)
@@ -268,7 +280,11 @@ def _token_so(text: Any) -> Tuple[List[Tuple[int, str, List[Tuple[float, int]], 
         if he_so is None and _TRIEU_HOA.match(goc, het):
             he_so = 1e6
         # "9"*400 -> float inf: sai so inf khop moi thu -> bo, de token roi vao "khong_doc_duoc"
-        out.append((m.start(), tok, [(v, d) for v, d in _doc(tok) if math.isfinite(v)], pct, he_so))
+        phan = None
+        if " " in tok:
+            phan = [[(v, d) for v, d in _doc(x) if math.isfinite(v)] for x in tok.split(" ")]
+        out.append((m.start(), tok, [(v, d) for v, d in _doc(tok.replace(" ", "")) if math.isfinite(v)], pct, he_so,
+                    phan))
     return out, doan, goc
 
 
@@ -283,11 +299,15 @@ def _them(tap: List[float], v: Any) -> None:
 
 
 def _them_van_ban(tap: List[float], s: Any) -> None:
-    for _p, _t, docs, _pct, he_so in _token_so(s)[0]:
+    for _p, _t, docs, _pct, he_so, phan in _token_so(s)[0]:
         for v, _d in docs:
             _them(tap, v)
             if he_so:
                 _them(tap, v * he_so)
+        # "3 160" trong nguon: chua chac la nhom nghin -> ca tung nhom cung la so co nguon (nhu truoc B65-2a)
+        for ds in phan or []:
+            for v, _d in ds:
+                _them(tap, v)
 
 
 def _duyet(tap: List[float], obj: Any, dem: List[int], sau: int = 0) -> None:
@@ -403,7 +423,7 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
             out["loai_tru"].append({"gia_tri": None, "ly_do": "cat_%d_ky_tu" % MAX_VAN_BAN})
         tap = tap_hop_le(nguon, cau_hoi)
         toks, doan_che, goc = _token_so(text)
-        for _p, tok, docs, pct, he_so in toks[:MAX_SO_KIEM]:
+        for _p, tok, docs, pct, he_so, phan in toks[:MAX_SO_KIEM]:
             if not docs:
                 out["loai_tru"].append({"gia_tri": tok[:20], "ly_do": "khong_doc_duoc"})
                 continue
@@ -422,6 +442,11 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
                 if _co_trong(tap, v, sai) or (he_so and _co_trong(tap, v * he_so, sai * he_so)):
                     khop = True
                     break
+            # "3 160 cai" khi nguon co 3 va 160 rieng: doc gop khong khop nhung moi nhom deu co nguon -> khong chac
+            # la so bia, khong gan co. Gia: bo sot so bia dung trung ghep tu cac nhom co that (hiem, chap nhan).
+            if not khop and phan and all(ds for ds in phan):
+                khop = all(any(_co_trong(tap, v, 0.5 * 10 ** (-d) + 1e-9 * max(1.0, v)) for v, d in ds)
+                           for ds in phan)
             if not khop:
                 tu = max(0, _p - 12)
                 out["so_la"].append({"gia_tri": tok[:20] + ("%" if pct else ""),
