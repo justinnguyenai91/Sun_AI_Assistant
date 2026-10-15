@@ -203,9 +203,14 @@ def phan_c():
         mong = _nd.van_ban(_nd.nhan_dinh(bang, "production", ky=(NC_SX["last_time_from"], NC_SX["last_time_to"]),
                                          nguon={"factory": "TMS", "from": NC_SX["last_time_from"],
                                                 "to": NC_SX["last_time_to"], "entity": "production"}), True)
-        check("C6 Groq ban + con bang -> 200, chat_text co cau 'Bang gan nhat' + ban nhan dinh (%s)" % code,
-              code == 200 and "Bảng gần nhất có 2 dòng" in txt and mong and mong in txt
+        # luot 2: dong dau cua van_ban la loi dan cho PROMPT -> khong hien cho nguoi dung, cac dong so giu nguyen
+        mong_nd = mong.split("\n", 1)[1].strip() if "\n" in mong else ""
+        check("C6 Groq ban + con bang -> 200, chat_text co cau 'Bang gan nhat' + cac dong so cua ban nhan dinh (%s)"
+              % code,
+              code == 200 and "Bảng gần nhất có 2 dòng" in txt and mong_nd and mong_nd in txt
               and "190" in txt and "300" in txt and "63,33%" in txt and not Planner.requests)
+        check("C6b khong lo dong dan prompt cho nguoi dung: %r" % txt[-160:],
+              "BẢN NHẬN ĐỊNH" not in txt and "chỉ diễn đạt lại" not in txt and "ASSESSMENT SHEET" not in txt)
         bang2 = [{"lineCode": "L1", "qty": 100}]
         code, b = ask(c, TIN_2, {"kind": "about_result"}, "c7", saved=NC_SX, bang=bang2)
         txt = str(b.get("chat_text") or "")
@@ -228,6 +233,79 @@ def phan_d():
     i_int = src.find("intent = await intent_parser.parse(effective_input)")
     check("D3 mot cho goi nam giua _tra_loi_bang_cu() va intent parser (truoc planner)",
           any(i_qa < g < i_int for g in goi))
+    # luot 2: grep gac — regex thoi gian rieng da chuyen sang span time_expressions
+    for ten in ("m_time", "_TIME_PHRASE", "_ABS_DATE_", "_RELATIVE_PERIOD", "followup_patt", "_day_tokens"):
+        n = len(re.findall(r"(?<![A-Za-z0-9_])%s" % re.escape(ten) + (r"(?![A-Za-z0-9_])" if ten != "_ABS_DATE_" else ""),
+                           src))
+        check("D4 app.py khong con ten %s (%d)" % (ten, n), n == 0)
+    for mau in ("h[oô]m", "hôm\\s", "yesterday", "tu[aầ]n\\s*("):
+        check("D5 app.py khong con chuoi %r" % mau, mau not in src)
+    check("D6 ten ham giu nguyen", all(("def %s(" % f) in src for f in
+                                        ("_keep_user_time", "_keep_user_period", "_keep_user_dates", "_has_time_phrase")))
+    check("D7 patt / patt_ascii / _TRO_BANG_CU_RE con nguyen (chuyen B65-5)",
+          "            patt = r\"(" in src and "            patt_ascii = r\"(" in src and "_TRO_BANG_CU_RE = re.compile(" in src)
+
+
+def phan_e():
+    """Luot 2 muc 3: cum mo ho bo doc trung tam chua hieu -> hoi lai (muc ky_mo_ho yeu, phuong an a)."""
+    sp = {"kind": "data", "entity": "production"}
+    for p in ("dạo này", "gần đây", "vừa qua", "cuối tháng", "từ giờ đến cuối tháng", "đầu năm", "ngày mai",
+              "thứ 2", "chủ nhật", "since", "so far", "tomorrow", "Dạo Này", "dao nay", "gan day"):
+        cau = "sản lượng TMS %s" % p
+        hs = te.hieu_thoi_gian(cau, TODAY)
+        check("E1 %r -> find None, co cum hoi_lai (%s)" % (cau, [(x["loai"], x["key"]) for x in hs]),
+              te.find(cau, TODAY) is None and any(x["loai"] == "hoi_lai" for x in hs))
+        check("E2 %r -> _has_period False, can hoi lai ky" % cau,
+              not appmod._has_period(cau) and appmod._needs_period_question(cau, sp, {}))
+        check("E3 %r -> _has_time_phrase True" % cau, appmod._has_time_phrase(cau, today=TODAY))
+        # cau con moc khac: muc yeu bo qua -> ky y nhu a2bc113 (khong bien cau du ky thanh hoi lai)
+        cau2 = "sản lượng TMS tháng 9/2026 %s" % p
+        check("E4 %r -> van thang 9/2026, khong hoi_lai" % cau2,
+              _ky(cau2) == ("2026-09-01", "2026-09-30")
+              and not any(x["loai"] == "hoi_lai" for x in te.hieu_thoi_gian(cau2, TODAY)))
+        # 'dang' la trang thai, khong noi ky -> cum mo ho van hoi lai (a2bc113 lang le lay hom nay; doi co chu y,
+        # vd cau that "dang fail KPI ..., tu gio den cuoi thang ...")
+        cau3 = "PO đang chạy %s" % p
+        check("E5 %r -> hoi lai, khong lay hom nay" % cau3,
+              _ky(cau3) is None and any(x["key"] == "ky_mo_ho" for x in te.hieu_thoi_gian(cau3, TODAY)))
+    check("E5b 'PO dang chay' (khong cum mo ho) -> hom nay nhu a2bc113",
+          _ky("PO đang chạy") == ("2026-10-13", "2026-10-13"))
+    for cau in ("Sản lượng TMS từ 01/01 đến hiện tại", "sản lượng từ đầu tháng đến nay"):
+        check("E5c %r -> _has_time_phrase nhu a2bc113 (True)" % cau, appmod._has_time_phrase(cau, today=TODAY))
+    for cau in ("nay bạn thế nào ?", "nay nhà máy TMS chạy mấy line", "hàng đang về", "TMS đang chạy mấy line"):
+        check("E5d %r -> _has_time_phrase False (now/'nay' chao)" % cau, not appmod._has_time_phrase(cau, today=TODAY))
+    # thu hang khong phai thu trong tuan; "theo tuan thu 2" van la MOT cum hoi lai cua chia nhom
+    for cau in ("line đứng thứ 2 là line nào", "xếp thứ 3", "top thứ 2", "lần thứ 2 lỗi"):
+        check("E6 %r khong co cum ky_mo_ho" % cau,
+              not any(x["key"] == "ky_mo_ho" for x in te.hieu_thoi_gian(cau, TODAY)))
+    hs = te.hieu_thoi_gian("lỗi theo tuần thứ 2", TODAY)
+    check("E7 'theo tuan thu 2' -> 1 cum hoi_lai week (%s)" % [(x["key"], x["text"]) for x in hs],
+          [(x["loai"], x["key"], x["text"]) for x in hs] == [("hoi_lai", "week", "theo tuần thứ 2")])
+    # cau rac / dai / ky tu la: khong nem loi o moi bo gac moi
+    for c in ("", "   ", "\x00", "\ud800", "dạo này " * 3000, "thứ 2" * 2000, "😀 gần đây 😀"):
+        try:
+            ok = all(isinstance(f(c, "sản lượng tháng 1/2026, nhà máy FAC01", today=TODAY), str)
+                     for f in (appmod._keep_user_time, appmod._keep_user_period, appmod._keep_user_dates))
+            ok = ok and isinstance(appmod._followup_without_llm(c), bool) and isinstance(
+                appmod._dau_hieu_hoi_tiep(c), bool)
+        except Exception as e:  # noqa: BLE001
+            ok = "LOI %s" % type(e).__name__
+        check("E8 %r -> khong nem loi (%s)" % (c[:20], ok), ok is True)
+    # bo gac moi: LLM doi "thang truoc"/"tuan roi" (truoc chi regex biet "truoc") -> khoi phuc
+    for goc, cum in (("sản lượng tuần rồi", "tuần rồi"), ("sản lượng tháng vừa qua", "tháng vừa qua"),
+                     ("sản lượng hôm qua", "hôm qua")):
+        kq = appmod._keep_user_period(goc, "sản lượng tháng 1/2026", today=TODAY)
+        check("E9 %r <- LLM 'thang 1/2026' -> %r giu %r" % (goc, kq, cum), cum in kq and "tháng 1/2026" not in kq)
+    kq = appmod._keep_user_period("sản lượng thứ 7 tuần trước", "sản lượng tuần trước", today=TODAY)
+    check("E10 'thu 7 tuan truoc' khong bi bien thanh ca tuan boi _keep_user_period (%r)" % kq,
+          kq == "sản lượng tuần trước")
+    kq = appmod._keep_user_dates("sản lượng hôm 20/08/2026", "sản lượng tháng 8/2026, nhà máy FAC01", today=TODAY)
+    check("E11 ngay 20/08/2026 (khong chu 'ngay') duoc giu, chen truoc nha may (%r)" % kq,
+          kq == "sản lượng 20/08/2026, nhà máy FAC01")
+    kq = appmod._keep_user_dates("sản lượng ngày 15/9", "sản lượng 15/09/2026", today=TODAY)
+    check("E12 LLM viet ngay kieu khac cung ngay -> giu cau LLM (%r)" % kq, kq == "sản lượng 15/09/2026")
+    kq = appmod._keep_user_time("cảm ơn, còn line 2", "line 2 đang chạy hôm nay", today=TODAY)
+    check("E13 _keep_user_time bo ky bia nhung giu 'dang' (%r)" % kq, kq == "line 2 đang chạy")
 
 
 sys.stdout = _io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8") if not isinstance(sys.stdout, _io.TextIOWrapper) else sys.stdout
@@ -238,5 +316,6 @@ try:
 finally:
     restore()
 phan_d()
+phan_e()
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)

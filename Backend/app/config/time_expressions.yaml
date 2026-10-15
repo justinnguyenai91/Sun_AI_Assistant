@@ -680,6 +680,32 @@ expressions:
     rule: month
     patterns:
       en: ['(?<![\w-])(?<!\.\.)(?<!\d/)(?P<year>(?:19|20)\d{2})-(?P<month>1[0-2]|0?[1-9])(?![\w-]|\.\.|/\d)']
+  # B65-4b (dieu phoi chot phuong an a): cach noi thoi gian MO HO ma truoc day chi regex rieng cua app.py
+  # (_TIME_PHRASE) biet — "dao nay", "gan day", "vua qua", "cuoi thang", "dau nam", "ngay mai", "thu 2" tran,
+  # "since", "so far". Khong tinh duoc ky -> hoi lai (luat 6). Dat CUOI: "3 thang gan day", "thang vua qua",
+  # "thu 7 tuan truoc", "since March" da bi cac muc tren chiem truoc nen khong toi day.
+  # yeu: true = cau CON moc khac (tru "now" — "dang" la trang thai) thi bo cum nay (find() giu dung moc kia nhu
+  # a2bc113, vd "thang 9 so voi gan day"); chi khi cau KHONG co moc nao no moi thanh hoi_lai. "Tu gio den cuoi
+  # thang" chi hoi lai (tinh ky that de viec rieng).
+  # "15/9" tran (khong "ngay") khong co o day: van co the la ma / ty le.
+  - key: ky_mo_ho
+    rule: hoi_lai
+    params: {yeu: true}
+    patterns:
+      vi:
+        - '\bd[aạ]o@KT@n[aà]y\b'
+        - '\bg[aầ]n@KT@[dđ][aâ]y\b'
+        - '\bv[uừ]a@KT@qua\b'
+        - '\bcu[oố]i@KT@(?:th[aá]ng|n[aă]m|tu[aầ]n|qu[yý])\b'
+        - '\b[dđ][aầ]u@KT@n[aă]m\b'
+        - '\bng[aà]y@KT@mai\b'
+        # thu trong tuan tran; khong sau tu chi THU HANG ("dung thu 2", "line thu 2" khong phai thu hai)
+        - '(?<!đứng\s)(?<!dung\s)(?<!xếp\s)(?<!xep\s)(?<!hạng\s)(?<!hang\s)(?<!line\s)(?<!top\s)(?<!lần\s)(?<!lan\s)(?<!cái\s)(?<!dòng\s)(?<!người\s)(?<!câu\s)\bth[uứ]@KT@[2-7](?!\d)'
+        - '\bch[uủ]@KT@nh[aậ]t\b'
+      en:
+        - '\bsince\b'
+        - '\bso@KT1@far\b'
+        - '\btomorrow\b'
 
 # Cac moc DUA VAO LOI NHAC cho LLM (tinh san, LLM chi viec chon, khong tu tinh).
 prompt_anchors:
