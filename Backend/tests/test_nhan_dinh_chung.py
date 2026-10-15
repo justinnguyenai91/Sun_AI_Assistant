@@ -301,7 +301,8 @@ check("C _open_period_note en: bo 'likely finish'", "up to 10:15 on 2026-10-14" 
 # Bat thuong (8): khong con "van cham dat/khong dat"; so tren so tron 2
 notes = "\n".join(S._column_notes([dict(r) for r in OEE], True))
 check("C (8) bat thuong: co L2 op_pct=130, khong L1 100,004, khong 'van cham dat/khong dat'",
-      "L2: op_pct=130" in notes and "100.004" not in notes and "van cham dat" not in notes, notes[:400])
+      "L2: OP %=130" in notes and  # B65-4d: chu giai goi cot bang ten hien thi (op_pct -> OP %)
+      "100.004" not in notes and "van cham dat" not in notes, notes[:400])
 # _summarize_by_line: cot % gop Σ/Σ, khong (TB)
 sm = {r["lineCode"]: r for r in S._summarize_by_line([dict(r) for r in NHIEU])}
 check("C _summarize_by_line: khong (TB), co Σ/Σ = gop", all(not any("(TB)" in k for k in r) for r in sm.values())

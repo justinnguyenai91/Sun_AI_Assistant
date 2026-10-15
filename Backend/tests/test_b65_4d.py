@@ -239,6 +239,95 @@ def phan_e():
               for m in re.finditer(r'role="user"', app_src)))
 
 
+# ============================================================================ F. luot 2: tang 6 + kiem_ky_thuat
+KHOA_THO = ("defect_count", "actual_production_qty", "defect_percent", "plan_attainment_percent", "op_pct",
+            "lineCode", "oee_pct")
+
+
+def _khoa_json(s):
+    return set(re.findall(r'"([^"]+)"\s*:', s))
+
+
+def phan_f():
+    from app.ai import kiem_so, nhan_dinh, synthesis as S
+    from app.ai import llm_router
+
+    for ten in ("SYSTEM_PROMPT_VI", "QA_SYSTEM_PROMPT_VI"):
+        v = getattr(S, ten)
+        check("F1 %s co luat tang 6, khong 'câu truy vấn'" % ten, S._LUAT_TANG_6_VI in v and "câu truy vấn" not in v)
+    for ten in ("SYSTEM_PROMPT_EN", "QA_SYSTEM_PROMPT_EN"):
+        v = getattr(S, ten)
+        check("F1 %s co luat tang 6, khong 'next query'" % ten, S._LUAT_TANG_6_EN in v and "next query" not in v)
+    src = open(S.__file__, encoding="utf-8").read()
+    check("F2 synthesis.py 0 'câu truy vấn' / 'next query'", "câu truy vấn" not in src and "next query" not in src)
+    than = _than(src, "_rows_for_prompt")
+    check("F3 _rows_for_prompt: moi json.dumps qua _dumps_nhan", than and "json.dumps(" not in than
+          and than.count("_dumps_nhan(") >= 5)
+    rows = [{"lineCode": "L%02d" % i, "date": "2026-10-%02d" % (i % 28 + 1), "defect_count": i,
+             "actual_production_qty": 100 + i, "defect_percent": 1.5, "plan_attainment_percent": 90.0, "op_pct": 95.0,
+             "lineName": "Line so %d dai dai dai" % i, "productionStatusLabels": "Dang chay"} for i in range(300)]
+    for vi in (True, False):
+        for mc in (10 ** 7, 60000, 20000, 3000, 400):
+            t, _note = S._rows_for_prompt([dict(r) for r in rows], mc, vi)
+            k = _khoa_json(t)
+            check("F4 _rows_for_prompt vi=%s max=%d khong khoa tho (%s)" % (vi, mc, sorted(k & set(KHOA_THO))),
+                  not (k & set(KHOA_THO)))
+    t, _ = S._rows_for_prompt([{"lineCode": "L1", "defect_count": 3}], 10 ** 6, True)
+    check("F5 nhan VI + gia tri giu nguyen (%s)" % t, json.loads(t) == [{"Mã line": "L1", "Số lỗi": 3}])
+    t, _ = S._rows_for_prompt([{"lineCode": "L1", "defect_count": 3}], 10 ** 6, False)
+    check("F5b nhan EN (%s)" % t, json.loads(t) == [{"Line": "L1", "Defects": 3}])
+    t, _ = S._rows_for_prompt([{"oa_pct": 1, "availability_pct": 2, "OA %": 3, "x_y": 4}], 10 ** 6, True)
+    check("F6 nhan trung khong mat cot (%s)" % t, sorted(json.loads(t)[0].values()) == [1, 2, 3, 4])
+    for rac in ([], None, [1, "a", None], [{"\ud800": 1}], [{}]):
+        try:
+            S._rows_for_prompt(rac, 1000, True)
+            ok = True
+        except Exception:  # noqa: BLE001
+            ok = False
+        check("F7 rows rac %r khong nem loi" % (rac,), ok)
+    notes = "\n".join(S._column_notes([{"lineCode": "L1", "op_pct": 130, "oa_pct": 90, "loss_minutes": 5}], True))
+    check("F8 _column_notes khong ten cot ky thuat (%s)" % notes[:200],
+          not re.search(r"\b(op_pct|oa_pct|lineCode|loss_minutes|work_minutes)\b", notes) and "OP %" in notes)
+    check("F9 nhan_dinh._nhan_cot", nhan_dinh._nhan_cot("lineCode", True) == "Mã line"
+          and nhan_dinh._nhan_cot("lineCode", False) == "Line" and nhan_dinh._nhan_cot(None, True) == "None")
+
+    # _chat_via_llm: prompt co luat tang 6 + ten nha may tu env
+    bat = []
+
+    def ghi(messages, *a, **kw):
+        bat.append(messages)
+        return "TRA LOI GIA"
+
+    goc_route = llm_router.route_llm
+    llm_router.route_llm = ghi
+    try:
+        client = TestClient(appmod.app, raise_server_exceptions=False)
+        ask(client, "xin chào", CHAT, "4df1")
+    finally:
+        llm_router.route_llm = goc_route
+    sp = str(bat[-1][0]["content"]) if bat else ""
+    check("F10 prompt chat co luat tang 6 + ten nha may tu env (%s)" % sp[-300:],
+          S._LUAT_TANG_6_EN in sp and re.search(r"Valid factory names[^\n]*DJVN[^\n]*TMS", sp) is not None)
+
+    # kiem_ky_thuat
+    kt = kiem_so.kiem_ky_thuat
+    for cau in ("Bạn gõ:\n```sql\nSELECT * FROM t\n```", "thử SELECT line, qty FROM bang WHERE x", "``` SQL\nx"):
+        check("F11 bat SQL %r" % cau[:30], kt(cau)["sql"] is True)
+    r = kt("Line MO01 có defect_count cao, op_pct 95")
+    check("F12 bat cot ky thuat (%s)" % r, r["cot"] == ["defect_count", "op_pct"] and r["sql"] is False)
+    r = kt("OEE % của Line MO01 là 95. Please select a line from the list. Model A, Tháng 9.")
+    check("F13 khong co 'OEE %%', 'Line', 'MO01', 'select ... from' thuong (%s)" % r, r == {"sql": False, "cot": []})
+    r = kt("cột fooBar_x tăng", {"rows": [[{"fooBar_x": 1}]]})
+    check("F14 khoa rows nguon (%s)" % r, r["cot"] == ["fooBar_x"])
+    for rac in (None, "", 123, "\ud800", "a" * 30000, ["x"]):
+        check("F15 rac %r -> rong" % (str(rac)[:8],), kt(rac, "rac") == {"sql": False, "cot": []}
+              or kt(rac, "rac")["sql"] is False)
+    kiem_so.begin()
+    rec = kiem_so.ban_ghi({"chat_text": "defect_count là 3"}, "q", "r")
+    check("F16 ban_ghi co ky_thuat (%s)" % (rec or {}).get("ky_thuat"),
+          (rec or {}).get("ky_thuat") == {"sql": False, "cot": ["defect_count"]})
+
+
 if __name__ == "__main__":
     import logging
 
@@ -250,6 +339,7 @@ if __name__ == "__main__":
         phan_c()
         phan_d()
         phan_e()
+        phan_f()
     finally:
         restore()
     print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

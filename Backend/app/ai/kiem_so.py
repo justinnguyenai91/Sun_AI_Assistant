@@ -470,10 +470,52 @@ def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any
                "nguon": (str(intent.get("source"))[:40] if intent.get("source") is not None else None),
                "cau_hoi": _lam_sach(q)[:CAU_HOI_LOG], "so_cau": kq["so_cau"],
                "so_la_tong": len(kq["so_la"]), "so_la": kq["so_la"][:MAX_SO_LA_LOG],
-               "loai_tru": kq["loai_tru"]}
+               "loai_tru": kq["loai_tru"], "ky_thuat": kiem_ky_thuat(text, n)}
         import json as _json
         logger.info("[KiemSo] " + _json.dumps(rec, ensure_ascii=False, default=str))
         return rec
     except Exception as e:  # noqa: BLE001
         logger.warning("[KiemSo] ghi log loi: %s", type(e).__name__)
         return None
+
+
+# ------------------------------------------------------------------ B65-4d: chu ky thuat lot ra cau tra loi
+# H1859: Sun goi y cau SQL va goi cot "defect_count" / "op_pct". Prompt da cam (tang 6); day CHI GHI LOG de do tan
+# suat (khong chan, khong sua cau tra loi). Ten cot ky thuat = khoa co "_" / camelCase, lay tu khoa rows nguon +
+# bang nhan giao dien (response_blocks._LABELS_VI) — chu thuong ("Line", "model", "MO01", "OEE %") khong bi co.
+# SELECT / FROM viet HOA moi tinh: "select a line from the list" la cau tieng Anh thuong.
+_KT_SQL_RE = re.compile(r"(?i:```\s*sql)|\bSELECT\b[\s\S]{1,400}?\bFROM\b")
+_KT_TEN_RE = re.compile(r"_|[a-z][A-Z]")
+_KT_TOI_DA = 20000
+
+
+def kiem_ky_thuat(text: Any, nguon: Any = None) -> Dict[str, Any]:
+    """{"sql": bool, "cot": [ten cot ky thuat co trong cau]}. Loi / dau vao rac -> {"sql": False, "cot": []}."""
+    try:
+        t = text if isinstance(text, str) else ""
+        t = t[:_KT_TOI_DA]
+        if not t.strip():
+            return {"sql": False, "cot": []}
+        khoa = set()
+        try:
+            from app.response_blocks import _LABELS_VI
+            khoa |= set(_LABELS_VI)
+        except Exception:  # noqa: BLE001
+            pass
+        rows = (nguon or {}).get("rows") if isinstance(nguon, dict) else None
+        for bang in rows if isinstance(rows, list) else []:
+            for r in (bang if isinstance(bang, list) else [])[:MAX_DONG]:
+                if isinstance(r, dict):
+                    khoa |= {str(k) for k in r}
+        khoa = sorted((k for k in khoa if k and len(k) <= 60 and _KT_TEN_RE.search(k)), key=len, reverse=True)
+        cot: List[str] = []
+        if khoa:
+            mau = re.compile(r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
+            for m in mau.finditer(t):
+                if m.group(1) not in cot:
+                    cot.append(m.group(1))
+                if len(cot) >= 10:
+                    break
+        return {"sql": bool(_KT_SQL_RE.search(t)), "cot": cot}
+    except Exception:  # noqa: BLE001 — tang log khong duoc lam hong duong chinh
+        return {"sql": False, "cot": []}

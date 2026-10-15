@@ -1605,6 +1605,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _vi else
                 "Answer in the same language the user wrote in."
             )
+            # B65-4d (tang 6, H1859): "thế còn TMS ?" -> LLM giai nghia TMS = Transportation Management System. Ten
+            # nha may lay tu env (MES_FACTORY_BASE_URLS) qua factory_registry.display_name, khong viet cung.
+            try:
+                from app.ai.synthesis import _LUAT_TANG_6_EN
+                from app.planner.factory_registry import display_name as _ten_nm
+                from app.planner.scope_filters import known_factory_codes as _kfc
+
+                _ds_nm = sorted({_ten_nm(x) for x in _kfc() if str(x or "").strip()})
+                tang_6 = _LUAT_TANG_6_EN + (
+                    ("- Valid factory names of this company: %s. When the user names one of them, it is that "
+                     "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")
+            except Exception:  # noqa: BLE001 — thieu cau hinh thi bo dong nay, khong lam hong tro chuyen
+                tang_6 = ""
             system_prompt = (
                 "You are **Sun**, the AI assistant of the Sun MES Copilot product. "
                 "Never introduce yourself as ChatGPT/GPT/Claude/Gemini or name the model vendor; "
@@ -1615,6 +1628,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B58: so chi tu du lieu (luat 5) — LLM tung tu noi "du lieu cap nhat den thang 6/2024".
                 "Never state dates, data coverage/freshness or any numbers; for figures or data freshness, "
                 "ask the user to ask a data question (factory TMS/DJVN and period).\n"
+                + tang_6
                 + lang_rule + "\n"
                 # Cau tra loi bi cat cut giua chung trong rat kho chiu va mat tin cay.
                 "ALWAYS finish your final sentence — "
