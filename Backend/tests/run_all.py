@@ -185,6 +185,16 @@ UNIT = [
     ("B65-3 lượt 1 — phép tính bằng mã (Σtử/Σmẫu, không cộng %, bảng cắt, ca biên) + lịch ca TMS (UTC/VN, "
      "ca qua đêm, nghỉ, OVERTIME, process cuối) + dự báo chỉ TMS có chữ 'dự báo', đột biến",
      ["tests/test_phep_tinh_chung.py"], ""),
+    # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
+    ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
+     ["tests/test_b65_4b.py"], ""),
+    # ~40 s: ~310 cau eval/user_style x 4 kieu LLM viet lai, so bo gac dong bang a2bc113 voi ban doc span
+    ("B65-4b lượt 2 — bảng so bộ gác thời gian cũ (regex a2bc113) / mới (span time_expressions)",
+     ["tests/test_b65_4b_bang.py"], ""),
+    # ~10 s, POST /analyze qua TestClient (Groq / planner / Redis / DB gia)
+    ("B65-4d — H1859: E5 chat + đổi nhà máy/kỳ -> dự phòng, E4 'lỗi gì' -> lỗi theo symptom giữ nhà máy/kỳ, "
+     "nhãn gop_y theo lớp, 1 câu người dùng = 1 dòng messages, tầng 6 prompt + nhãn cột, kiem_ky_thuat",
+     ["tests/test_b65_4d.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)

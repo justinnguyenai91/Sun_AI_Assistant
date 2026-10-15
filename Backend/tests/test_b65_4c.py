@@ -60,7 +60,8 @@ SL = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by"
 def _ab(cau, nc, cot, tro=False):
     """Ket qua chinh_theo_bang_cu cho ke hoach about_result: 'giu' | 'ha'."""
     plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, nc, cot, tro)
-    if plan is None and ly_do:
+    # B65-4d: thieu MOT chieu -> ke hoach data dung san (van la truy van lai, khong doc bang cu)
+    if ly_do and (plan is None or (str(ly_do).startswith("chieu:") and (plan or {}).get("kind") == "data")):
         return "ha"
     return "giu" if (plan or {}).get("kind") == "about_result" and not ly_do else "la:%r" % ((plan, ly_do),)
 

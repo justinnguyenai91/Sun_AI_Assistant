@@ -140,7 +140,8 @@ print("  ban_ghi 2000 dong: %.3f s" % dt)
 check("C1 ban_ghi 2000 dong < 1,2 s (%.3f)" % dt, dt < 1.2, dt)
 check("C2 o so dong 2000 (2.999), tong cot, so dong deu co nguon", rec and rec["so_la_tong"] == 0, rec)
 check("C3 ban ghi giu dang", rec and set(rec) == {"request_id", "answer_kind", "nguon", "cau_hoi", "so_cau",
-                                                  "so_la_tong", "so_la", "loai_tru"}, rec)
+                                                  "so_la_tong", "so_la", "loai_tru",
+                                                  "ky_thuat"}, rec)  # B65-4d them ky_thuat
 p2 = {"chat_text": "Kế hoạch 123.457 là bịa.", "planner_result": {"data": rows}}
 K.begin()
 rec = K.ban_ghi(p2, "q", "r")

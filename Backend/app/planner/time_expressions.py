@@ -564,6 +564,8 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     cfg = _load()
     guard = cfg.get("guard") or {}
     for e in cfg["entries"]:
+        if _la_muc_yeu(e):
+            continue                              # muc yeu khong bao gio la moc; khong co moc nao thi van None
         for lang, pat in e["patterns"]:
             m = pat.search(t)
             if not m:
@@ -700,6 +702,8 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     bat_dau: Dict[int, tuple] = {}          # vi tri dau cum -> (key, loai)
     # Uu tien theo thu tu YAML (giong find), tham lam: cum da nhan thi muc sau khong chong len.
     for e in cfg["entries"]:
+        if _la_muc_yeu(e):
+            continue                          # muc yeu xet CUOI (_them_cum_yeu)
         for lang, pat in e["patterns"]:
             for m in pat.finditer(t):
                 s, en = m.span()
@@ -723,8 +727,35 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     _nam_co_duoi(t, lead, out, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
+    _them_cum_yeu(t, lead, cfg, out, phu)
     out.sort(key=lambda x: x["span"])
     return out
+
+
+def _la_muc_yeu(e: dict) -> bool:
+    return e.get("rule") == "hoi_lai" and bool((e.get("params") or {}).get("yeu"))
+
+
+def _them_cum_yeu(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: bytearray) -> None:
+    # B65-4b: muc hoi_lai "yeu" (params yeu: true — "dao nay", "gan day", "thu 2" tran) chi la hoi lai khi cau
+    # KHONG co moc nao khac. Co moc thi bo qua: find() giu dung moc do nhu truoc khi them muc (a2bc113), khong
+    # bien cau da du ky thanh cau hoi lai. Xet SAU chia nhom: "theo tuan thu 2" van la MOT cum hoi lai cua
+    # chia nhom, khong tach "thu 2" ra. Chi nhan cho chua co cum nao chiem.
+    # "now" ("dang", "hien tai") khong tinh: la trang thai, khong noi ky — "dang fail KPI, tu gio den cuoi thang
+    # ..." van phai hoi lai ky (dieu phoi B65-4b), khong lang le tra so hom nay.
+    if any(x["loai"] == "moc" and x["key"] != "now" for x in out):
+        return
+    for e in cfg["entries"]:
+        if not _la_muc_yeu(e):
+            continue
+        for _lang, pat in e["patterns"]:
+            for m in pat.finditer(t):
+                s, en = m.span()
+                if en <= s or any(phu[s:en]):
+                    continue
+                x = _phan_tu(t, s, en, lead, key=e["key"], loai="hoi_lai")
+                out.append(x)
+                _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
 
 
 # "sau ngay X" chi co nghia X+1..hom nay khi cau KHONG noi them can nao. Sau X con "den/toi/until

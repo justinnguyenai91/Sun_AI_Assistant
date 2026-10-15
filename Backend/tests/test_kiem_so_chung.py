@@ -827,7 +827,7 @@ def phan_g():
     imps = set(re.findall(r"^\s*(?:from|import)\s+([\w.]+)", ks_src, re.M))
     la = {i for i in imps if i.split(".")[0] not in sys.stdlib_module_names
           and i not in ("app.planner", "app.services.data_freshness", "app.adapters", "__future__",
-                        "app.planner.time_expressions")}
+                        "app.planner.time_expressions", "app.response_blocks")}  # B65-4d: _LABELS_VI (kiem_ky_thuat)
     check("G3 kiem_so.py chi stdlib + module Sun (%s)" % la, not la)
     # B64-0: moc ky lay tu trung tam thoi gian, khong regex thoi gian rieng (luat cua test_thoi_gian_chung)
     import importlib.util
@@ -904,6 +904,142 @@ def phan_h():
     check("H doi chung: cau co so khong nguon bi gan co (%s)" % r["so_la"], [x["gia_tri"] for x in r["so_la"]] == ["3"])
 
 
+# ============================================================================ I. B65-2a tach so (nhom nghin / gach noi)
+NGUON_I = {"rows": [[{"a": 10160, "b": 1234567, "c": 5, "d": 10, "e": 653758.1}]]}
+
+
+def _i_nhom():
+    """Nhom nghin bang moi loai khoang trang + ngay / ma / dau tru Unicode: khong gan co. Tra danh sach loi."""
+    loi = []
+    for t in ("Line A: 10 160 sp", "Line A: 10\u00a0160 sp", "Line A: 10\u202f160 sp", "Line A: 10\u2009160 sp",
+              "Line A: 10\u2007160 sp", "Tổng 1 234 567.", "Tổng 1\u202f234\u202f567 sản phẩm", "Giảm \u22125 sp",
+              "**10\u202f160**, giảm \u22125",
+              "Line A: 10\u3000160 sp", "Tồn 653\u202f758,1 kg", "Tồn 653 758.1 kg"):
+        r = kiem_so.kiem(t, "", NGUON_I)
+        if r["so_la"] or r["so_cau"] == 0:
+            loi.append((t, r["so_la"]))
+    # Moi bien the gach noi (ca bien B64-5c): ngay / ma deu bi che, khong con so le
+    for g in ("-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"):
+        for t, ly_do in (("Ngày 2026%s07%s01" % (g, g), "ngay"), ("Máy TMS%s036%s0001" % (g, g), "ma")):
+            r = kiem_so.kiem(t, "", {})
+            if r["so_la"] or ly_do not in {x["ly_do"] for x in r["loai_tru"]}:
+                loi.append((t, r["so_la"], r["loai_tru"]))
+    for t, ly_do in (("Kỳ 2026\u201107\u201101 ~ 2026\u201108\u201131", "ngay"), ("Ngày 2026\u201007\u201001", "ngay"),
+                     ("Máy TMS\u2011036\u20110001 dừng", "ma"), ("Máy TMS\u2012036\u20120001", "ma")):
+        r = kiem_so.kiem(t, "", {})
+        if r["so_la"] or ly_do not in {x["ly_do"] for x in r["loai_tru"]}:
+            loi.append((t, r["so_la"], r["loai_tru"]))
+    return loi
+
+
+def phan_i():
+    l = _i_nhom()
+    check("I1 nhom nghin / ngay / ma / dau tru Unicode khong bi gan co: %s" % l, not l)
+    # Khong gop: nhom sau khong du 3 chu so / nhom dau 4 chu so
+    toks = [t[1] for t in kiem_so._token_so("line 2 10 cái, năm 2026 100 cái, 12 1234 x, 1 23 456")[0]]
+    # "nam 2026" che la moc ky; "1 23 456": "1 23" khong gop (23 khong du 3 chu so), "23 456" la nhom hop le -> gop
+    check("I2 khong gop '2 10' / '2026 100' / '12 1234' / '1 23' (%s)" % toks,
+          toks == ["10", "100", "12", "1234", "1", "23 456"])
+    r = kiem_so.kiem("line 2 10 cái", "", NGUON_I)
+    check("I3 'line 2 10 cai': 10 doc rieng, khop (%s)" % r, not r["so_la"] and r["so_cau"] == 1)
+    # Hanh vi chon: "3 160" doc gop 3160; khong khop nhung 3 va 160 deu co nguon -> khong chac -> khong gan co
+    r = kiem_so.kiem("3 160 cái", "", {"rows": [[{"x": 3, "y": 160}]]})
+    check("I4 '3 160' nguon co 3 va 160 rieng -> khong co (%s)" % r, not r["so_la"])
+    r = kiem_so.kiem("3 160 cái", "", {"rows": [[{"x": 3160, "y": 7}]]})
+    check("I5 '3 160' nguon co 3160 -> khop (%s)" % r, not r["so_la"])
+    r = kiem_so.kiem("3 160 cái", "", {"rows": [[{"x": 3, "y": 7}]]})
+    check("I6 '3 160' chi co 3 -> so la '3 160' (%s)" % r["so_la"], [x["gia_tri"] for x in r["so_la"]] == ["3 160"])
+    # So bia van bi gan co
+    for t, so in (("Line A: 10\u202f161 sp", "10 161"), ("Tổng 99 999 sp", "99 999"), ("Giảm \u22127 sp", "-7"),
+                  ("Tổng 1\u202f234\u202f568", "1 234 568"), ("Đạt 10 160,5%", "10 160,5%")):
+        r = kiem_so.kiem(t, "", NGUON_I)
+        check("I7 so bia '%s' bi gan co (%s)" % (t, r["so_la"]), [x["gia_tri"] for x in r["so_la"]] == [so])
+    # Nguon co nhom nghin trong chuoi ("10 160" o bang / ghi chu) -> cau tra loi 10160 / 10,160 khop
+    r = kiem_so.kiem("Tổng 10,160 và 10160.", "", {"van_ban": ["Tổng 10\u202f160 sp"]})
+    check("I8 nguon '10 160' -> 10,160 / 10160 khop (%s)" % r, not r["so_la"] and r["so_cau"] == 2)
+    # Dot bien: bo tung phan chuan hoa -> I1 phai hong
+    goc = (kiem_so._SO, kiem_so._AN_CACH, kiem_so._TRU_UNICODE)
+    IM[0] = True
+    try:
+        kiem_so._SO = re.compile(r"(?<![\w])[-+]?\d[\d.,]*%?")
+        check("I9 dot bien _SO cu (khong gop nhom) -> I1 phai hong", len(_i_nhom()) >= 5)
+        kiem_so._SO = goc[0]
+        kiem_so._AN_CACH = {ord(" "): " "}
+        check("I10 dot bien bo chuan hoa khoang trang Unicode -> I1 phai hong", len(_i_nhom()) >= 4)
+        kiem_so._AN_CACH = goc[1]
+        kiem_so._TRU_UNICODE = {}
+        check("I11 dot bien bo chuan hoa gach noi -> I1 phai hong", len(_i_nhom()) >= 4)
+    finally:
+        kiem_so._SO, kiem_so._AN_CACH, kiem_so._TRU_UNICODE = goc
+        IM[0] = False
+    check("I12 sau dot bien tra lai: I1 dat", not _i_nhom())
+    # ReDoS: chuoi dai toan nhom / gach noi / khoang trang Unicode
+    import time as _t
+    # Do tung xau: ban truoc B65-2a cung ~0,5-1 s / xau 20 KB (hieu_thoi_gian + che) -> nguong theo xau; regex
+    # nhom nghin lui tu trai sang mot lan -> tuyen tinh, xau dai gap doi khong duoc cham gap 4
+    for xau in ("1 234" * 4000, "1 " * 10000, "1 2345 " * 3000, "\u202f1" * 10000, "1\u2011" * 10000,
+                "12 345" + " 678" * 5000 + "9", "1" + " 000" * 5000 + ",", "- 1 000 " * 3000):
+        t0 = _t.perf_counter()
+        kiem_so.kiem(xau, xau, {"van_ban": [xau]})
+        dt = _t.perf_counter() - t0
+        check("I13 ReDoS %r x %d < 2,5 s (%.2f)" % (xau[:8], len(xau), dt), dt < 2.5)
+    t0 = _t.perf_counter()
+    kiem_so._token_so("1" + " 000" * 2400)
+    t1 = _t.perf_counter()
+    kiem_so._token_so("1" + " 000" * 4800)
+    t2 = _t.perf_counter()
+    check("I14 tach so tuyen tinh (%.3f -> %.3f s)" % (t1 - t0, t2 - t1), (t2 - t1) < 4 * (t1 - t0) + 0.05)
+
+
+def phan_j():
+    """tests/eval/kiem_so_chay_lai.py tren eval / log gia (khong mang): file hong bo qua, ghep log bu nguon."""
+    import shutil
+    import tempfile
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval"))
+    import kiem_so_chay_lai as KL
+    d = tempfile.mkdtemp(prefix="b65_2a_")
+    try:
+        ev = {"results": [
+            {"id": "X1", "question": "san luong", "session_id": "s1",
+             "raw": {"chat_text": "Line A: 10 160 sp, ghi chu 450 phut.", "planner_result": {"data": [{"q": 10160}]},
+                     "blocks": [{"type": "text", "content": "450"}]}},
+            {"id": "X2", "question": "tai sao?", "session_id": "s1",
+             "raw": {"chat_text": "Vi line A lam 10 160, bia 77.", "planner_result": {"data": []}}},
+            {"id": "X3", "question": "khong co raw", "raw": None}, "rac"]}
+        p_ev = os.path.join(d, "eval_x.json")
+        with open(p_ev, "w", encoding="utf-8") as f:
+            json.dump(ev, f, ensure_ascii=False)
+        p_hong = os.path.join(d, "eval_hong.json")
+        with open(p_hong, "w", encoding="utf-8") as f:
+            f.write("{khong phai json")
+        # log that cua X1: chi gan co "10" va "160" (tach so cu) -> 450 luc chay that co nguon (data_notes)
+        rec = {"request_id": "r1", "cau_hoi": "san luong", "so_cau": 3, "so_la_tong": 2,
+               "so_la": [{"gia_tri": "10", "doan": ""}, {"gia_tri": "160", "doan": ""}]}
+        p_log = os.path.join(d, "bk.log")
+        with open(p_log, "w", encoding="utf-8") as f:
+            f.write("rac\nINFO [KiemSo] " + json.dumps(rec) + "\n")
+        p_goc = os.path.join(d, "kiem_so_goc.py")
+        # Ban "cu" = ban hien tai voi dong _SO thay bang regex truoc B65-2a (khong gop nhom nghin)
+        dong = open(kiem_so.__file__, encoding="utf-8").read().split("\n")
+        so_dong = [i for i, x in enumerate(dong) if x.startswith("_SO = re.compile(")]
+        check("J0 tim dung 1 dong _SO (%s)" % so_dong, len(so_dong) == 1)
+        dong[so_dong[0]] = '_SO = re.compile(r"(?<![\\w])[-+]?\\d[\\d.,]*%?")'
+        with open(p_goc, "w", encoding="utf-8") as f:
+            f.write("\n".join(dong))
+        buf = io.StringIO()
+        rc = KL.main([p_ev, p_hong, "--goc", p_goc, "--log", p_log, os.path.join(d, "khong_co.log"), "--chi-tiet"],
+                     out=buf)
+        s = buf.getvalue()
+        check("J1 chay xong, file hong bo qua (%s)" % s, rc == 0 and "2 cau co chat_text" in s)
+        check("J2 ghep log 1 cau (%s)" % s, "ghep log: 1 / 2" in s)
+        # TRUOC: X1 (10,160) + X2 (10,160,77) co so la; SAU: chi X2 (77 bia); X2 lay 10160 tu luot truoc cung phien
+        check("J3 TRUOC 2/2, SAU 1/2 chi so bia (%s)" % s,
+              "2 cau co so, 2 cau co so la" in s and "2 cau co so, 1 cau co so la" in s
+              and "X2 | tai sao? | ['77']" in s)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 logging.disable(logging.NOTSET)
 _h = BatLog()
 logging.getLogger().addHandler(_h)
@@ -918,6 +1054,8 @@ try:
     phan_f()
     phan_g()
     phan_h()
+    phan_i()
+    phan_j()
 finally:
     restore()
     logging.getLogger().removeHandler(_h)

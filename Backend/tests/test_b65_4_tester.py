@@ -84,9 +84,14 @@ def ca():
             except Exception as e:  # noqa: BLE001
                 code = type(e).__name__
             check("T4 cau %r plan %r khong 5xx (%s)" % (cau[:10], plan, code), code in (200, 400, 413, 422, 502))
-    # T5 chon=chat voi cau co ma nha may lang: khong goi planner/MES (khung chinh: ma nha may khong ep data)
-    code, b = ask(c, "thế còn TMS?", {"kind": "chat"}, "t5", saved=NC_SX, bang=bang)
-    check("T5 diem KHONG CHAC 'the con TMS' chon chat -> chat 0 MES (%s)" % _intent(b),
+    # T5 (B65-4d doi co chu dich, H1859): chon=chat + phien co bang DJVN + cau neu nha may khac -> E5 -> planner.
+    # Ban B65-4 khoa "chat 0 MES" = dung hanh vi loi ("thế còn TMS ?" bi hieu la Transportation).
+    code, b = ask(c, "thế còn TMS?", {"kind": "chat"}, "t5", saved=dict(NC_SX, factory_code="DJVN"), bang=bang)
+    check("T5 'the con TMS' chon chat tren bang DJVN -> planner (%s)" % _intent(b),
+          code == 200 and len(Planner.requests) >= 1)
+    # Cung nha may voi bang dang xem -> khong co gi moi, giu chat
+    code, b = ask(c, "thế còn TMS?", {"kind": "chat"}, "t5b", saved=NC_SX, bang=bang)
+    check("T5b 'the con TMS' tren bang TMS -> chat 0 MES (%s)" % _intent(b),
           code == 200 and Dem.mes == 0 and not Planner.requests)
     # T6 chon data nhung nha may khac phien (DJVN) -> request toi planner mang dung factory chon, khong rong
     code, b = ask(c, "sản lượng DJVN hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN"}}, "t6")
