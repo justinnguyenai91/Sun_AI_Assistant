@@ -969,12 +969,17 @@ def _followup_without_llm(text: str) -> bool:
                r"how\s+about|what\s+about|con\s+[a-z0-9_]{2,16}\s*\?)")
     if re.search(_marker, t) or re.search(_marker, t_ascii):
         return True
-    m_time = re.search(r"(hôm\s*nay|hôm\s*qua|hom\s*nay|hom\s*qua|tuần\s*(này|trước)|tuan\s*(nay|truoc)|"
-                       r"tháng\s*(này|trước|\d{1,2})|thang\s*(nay|truoc|\d{1,2})|quý\s*(này|trước)|"
-                       r"năm\s*(nay|ngoái)|thứ\s*[2-7]|chủ\s*nhật|today|yesterday|this\s+week|last\s+week)", t)
-    if m_time:
-        rest = (t[:m_time.start()] + " " + t[m_time.end():])
-        rest = re.sub(r"[^\w\s]", " ", rest)
+    # Cau chi la cum thoi gian: span cua bo doc trung tam (B65-4b, thay regex rieng). Bo MOI cum, khong chi
+    # cum dau: "thang 9 va thang 10 thi sao" van la cau cut.
+    cum = _cum_thoi_gian(t)
+    if cum:
+        parts, i = [], 0
+        for x in cum:
+            a, b = x["span"]
+            parts.append(t[i:a])
+            i = max(i, b)
+        parts.append(t[i:])
+        rest = re.sub(r"[^\w\s]", " ", " ".join(parts))
         # bo cac tu dem vo nghia o cau cut ("nhe", "di", "thi sao", "cho minh")
         rest_tokens = [w for w in rest.split() if w not in
                        ("nhé", "nhe", "đi", "di", "thì", "thi", "sao", "vậy", "vay", "à", "a",
@@ -1236,114 +1241,144 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
 
 
 
-# Cum chi thoi gian trong cau (dung chung cho viec kiem tra cau goc va cau viet lai)
-_TIME_PHRASE = (
-    r"(h[oô]m\s*(nay|qua)|ng[aà]y\s*mai|tu[aầ]n\s*(n[aà]y|tr[uư][oớ]c|r[oồ]i)|"
-    r"th[aá]ng\s*(n[aà]y|tr[uư][oớ]c|\d{1,2})(\s*[/-]\s*\d{4})?|"
-    r"qu[yý]\s*(n[aà]y|tr[uư][oớ]c|[1-4])|n[aă]m\s*(nay|ngo[aá]i|\d{4})|"
-    r"th[uứ]\s*[2-7]|ch[uủ]\s*nh[aậ]t|\d{1,2}\s*[/-]\s*\d{1,2}\s*[/-]\s*\d{4}|"
-    r"\d{4}-\d{2}-\d{2}|t[uừ]\s*ng[aà]y|[đd][eế]n\s*ng[aà]y|"
-    r"today|yesterday|tomorrow|this\s+(week|month|quarter|year)|"
-    r"last\s+(week|month|quarter|year)|ytd|mtd|"
-    # Cach noi tuong doi — bo sot nhung nay se cat nham moc thoi gian dung
-    r"t[uừ]\s*[đd][aầ]u\s*(n[aă]m|th[aá]ng|tu[aầ]n|qu[yý])|"
-    r"[đd][eế]n\s*(gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])|"
-    r"\d+\s*(ng[aà]y|tu[aầ]n|th[aá]ng|n[aă]m)\s*(g[aầ]n\s*nh[aấ]t|qua|tr[uư][oớ]c)|"
-    r"g[aầ]n\s*[đd][aâ]y|d[aạ]o\s*n[aà]y|v[uừ]a\s*qua|so\s*v[oớ]i\s*(tu[aầ]n|th[aá]ng|n[aă]m)|"
-    r"[đd][aầ]u\s*n[aă]m|cu[oố]i\s*(th[aá]ng|n[aă]m|tu[aầ]n)|since|so\s*far|"
-    r"year[\s-]*to[\s-]*date|month[\s-]*to[\s-]*date)"
-)
+# Cum chi thoi gian trong cau (dung chung cho viec kiem tra cau goc va cau viet lai): doc span cua
+# time_expressions.hieu_thoi_gian, khong con regex rieng (B65-4b).
+def _cum_thoi_gian(text: str, today=None) -> list:
+    """B65-4b: cac cum moc / hoi_lai bo doc trung tam thay trong cau, BO cum "now" ("dang", "hien tai"):
+    "PO dang chay", "hang dang ve" la trang thai, khong phai nguoi dung noi ky. Thay regex thoi gian rieng cu
+    (moi lop mot danh sach rieng, lech voi time_expressions.yaml). Loi doc -> [] (nhu cau khong co ky)."""
+    try:
+        from app.planner import time_expressions as _te
+
+        raw = str(text or "")
+        out = []
+        for x in _te.hieu_thoi_gian(raw, today):
+            if x.get("loai") not in ("moc", "hoi_lai"):
+                continue
+            truoc = raw[:x["span"][0]].split()
+            sau_noi = bool(truoc) and truoc[-1].lower() in _NOI_SAU
+            if x.get("key") == "now" and not sau_noi:
+                # "now" chi tinh khi la DAU CUOI cua khoang ("tu 01/01 den hien tai", "until now"): regex cu
+                # bat "den hien tai" nen cau do co ky; "dang chay" dung rieng thi khong.
+                continue
+            if x.get("key") == "today" and x.get("text", "").strip().lower() == "nay" and not sau_noi:
+                continue                      # "nay ban the nao" dau cau: loi chao, regex cu khong bat
+            out.append(x)
+        return out
+    except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
+        logger.warning("[ThoiGian] _cum_thoi_gian loi (bo qua): %s", type(e).__name__)
+        return []
 
 
-def _has_time_phrase(text: str) -> bool:
-    return bool(re.search(_TIME_PHRASE, str(text or ""), re.IGNORECASE))
+def _has_time_phrase(text: str, today=None) -> bool:
+    return bool(_cum_thoi_gian(text, today))
 
 
-def _keep_user_time(original: str, rewritten: str) -> str:
+# Dau hieu HOI TIEP trong hoi thoai (khong phai thoi gian): "the con", "con ... thi sao", "how about".
+_HOI_TIEP_RE = re.compile(r"(thế\s*còn|the\s*con|còn\s.*\s*thì\s*sao|con\s.*\s*thi\s*sao|còn\s.*\s*thế\s*nào|"
+                          r"con\s.*\s*the\s*nao|how\s+about|what\s+about)")
+
+
+def _dau_hieu_hoi_tiep(t: str, today=None) -> bool:
+    """Tin hieu YEU cua _data_request_strength: dau hieu hoi tiep, hoac cau co cum thoi gian (span bo doc
+    trung tam — truoc B65-4b la mot regex thoi gian rieng, lech voi time_expressions.yaml)."""
+    t = str(t or "")
+    try:
+        t_ascii = "".join(ch for ch in unicodedata.normalize("NFD", t) if unicodedata.category(ch) != "Mn")
+    except Exception:
+        t_ascii = t
+    if _HOI_TIEP_RE.search(t) or _HOI_TIEP_RE.search(t_ascii):
+        return True
+    return bool(_cum_thoi_gian(t, today))
+
+
+def _don_noi_le(cleaned: str) -> str:
+    """Sau khi cat cum: gop khoang trang, bo dau phay lac (so sanh chuoi, khong regex thoi gian)."""
+    s = " ".join(str(cleaned or "").split())
+    return s.replace(" ,", ",").strip(" ,")
+
+
+def _keep_user_time(original: str, rewritten: str, today=None) -> str:
     """Cau goc khong neu thoi gian thi cau viet lai cung khong duoc neu.
 
     Rewriter tung bien "hom nay" thanh "thang 8/2026" khi nguoi dung chi doi nha
     may -> tra ve so lieu CA THANG duoi danh nghia mot ngay. Bo cum thoi gian bia
     them de resolver ke thua dung khoang cu tu ngu canh.
     """
-    if _has_time_phrase(original):
+    if _has_time_phrase(original, today):
         return rewritten
-    if not _has_time_phrase(rewritten):
+    if not _has_time_phrase(rewritten, today):
         return rewritten
-    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
-    cleaned = re.sub(r"(?:t[uừ]|[đd][eế]n|trong|v[aà]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    cleaned = _don_noi_le(_bo_cum_va_noi(str(rewritten), today, bo_now=False))
     if len(cleaned.split()) < 2:
         return rewritten
     logger.info("[Rewriter] bo cum thoi gian tu bia: '%s' -> '%s'", rewritten, cleaned)
     return cleaned
 
 
-# Moc NGAY tuyet doi nguoi dung go: "tu 01/07 den 30/07/2026", "ngay 15/09".
-_ABS_DATE_RANGE = (
-    r"(?:t[\u1eebu]\s*(?:ng[\u00e0a]y\s*)?)?\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
-    r"\s*(?:[\u0111d][\u1ebfe]n|-|~|to)\s*(?:ng[\u00e0a]y\s*)?\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
-)
-_ABS_DATE_ONE = r"ng[\u00e0a]y\s*\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{4})?"
+# Moc NGAY tuyet doi nguoi dung go ("tu 01/07 den 30/07/2026", "ngay 15/09", "15/09/2026"): doc theo KHOA
+# cua time_expressions.yaml (B65-4b). "sau ngay 5/9" (after_day) khong o day: giu rieng "ngay 5/9" la doi
+# khoang thanh mot ngay \u2014 bo gac trung tam lo cau do.
+_KY_NGAY = frozenset(("date_range", "day_month", "day_full", "day_text"))
 
 
-def _day_tokens(text: str) -> set:
-    """Tap (ngay, thang) xuat hien trong cau, bo qua dinh dang 0 dung dau."""
-    out = set()
-    for d, m in re.findall(r"(?<![\d/])(\d{1,2})\s*/\s*(\d{1,2})(?!\d)", str(text or "")):
-        di, mi = int(d), int(m)
-        if 1 <= di <= 31 and 1 <= mi <= 12:
-            out.add((di, mi))
-    return out
-
-
-def _keep_user_dates(original: str, rewritten: str) -> str:
+def _keep_user_dates(original: str, rewritten: str, today=None) -> str:
     """Giu nguyen moc NGAY nguoi dung go; rewriter khong duoc quy ve ca thang."""
-    m = re.search(_ABS_DATE_RANGE, str(original or ""), re.IGNORECASE) or \
-        re.search(_ABS_DATE_ONE, str(original or ""), re.IGNORECASE)
-    if not m:
+    cum = next((x for x in _cum_thoi_gian(original, today)
+                if x["loai"] == "moc" and x.get("key") in _KY_NGAY), None)
+    if cum is None:
         return rewritten
-    want = _day_tokens(m.group(0))
-    if want and want <= _day_tokens(rewritten):
+    # LLM giu dung ngay (viet kieu khac cung duoc, "15/9" -> "15/09/2026"): ngay dau va cuoi cua cum goc
+    # deu la dau moc cua mot cum trong cau viet lai.
+    dau_moc = set()
+    for x in _cum_thoi_gian(rewritten, today):
+        if x["loai"] == "moc":
+            dau_moc.update((x["from"], x["to"]))
+    if {cum["from"], cum["to"]} <= dau_moc:
         return rewritten
-    phrase = m.group(0).strip()
-    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
-    cleaned = re.sub(_ABS_DATE_RANGE, " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"(?:t[u\u1eeb]|[\u0111d][e\u1ebf]n|trong|v[a\u00e0]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    phrase = cum["text"]
+    cleaned = _don_noi_le(_bo_cum_va_noi(str(rewritten or ""), today, bo_now=False))
     if len(cleaned.split()) < 2:
         return rewritten
-    # Chen truoc ", nha may X" neu co, de cau van tu nhien.
-    m_fac = re.search(r",\s*nh[\u00e0a]\s*m[\u00e1a]y\s+\S+\s*$", cleaned, re.IGNORECASE)
-    fixed = (cleaned[:m_fac.start()] + " " + phrase + cleaned[m_fac.start():]) if m_fac else f"{cleaned} {phrase}"
+    # Chen truoc ", nha may X" neu co, de cau van tu nhien (so sanh chuoi nhu bo gac trung tam).
+    vi_tri = -1
+    low = cleaned.lower()
+    if len(low) == len(cleaned):
+        vi_tri = max(low.rfind(d) for d in _DAU_NHA_MAY)
+    fixed = (cleaned[:vi_tri] + " " + phrase + cleaned[vi_tri:]) if vi_tri > 0 else f"{cleaned} {phrase}"
     logger.info("[Rewriter] giu moc ngay cua nguoi dung: '%s' -> '%s'", rewritten, fixed)
     return fixed
 
 
-# Ky TUONG DOI nguoi dung noi ro — phai giu nguyen van, khong cho LLM quy doi.
-_RELATIVE_PERIOD = (
-    r"(h[oô]m\s*nay|h[oô]m\s*qua|tu[aầ]n\s*n[aà]y|tu[aầ]n\s*tr[uư][oớ]c|"
-    r"th[aá]ng\s*n[aà]y|th[aá]ng\s*tr[uư][oớ]c|qu[yý]\s*n[aà]y|qu[yý]\s*tr[uư][oớ]c|"
-    r"n[aă]m\s*nay|n[aă]m\s*ngo[aá]i|"
-    r"today|yesterday|this\s+(?:week|month|quarter|year)|last\s+(?:week|month|quarter|year))"
-)
+# Ky TUONG DOI nguoi dung noi ro — phai giu nguyen van, khong cho LLM quy doi. Theo KHOA cua
+# time_expressions.yaml (B65-4b): moi cach viet cua cung mot ky ("tuan truoc", "tuan roi", "last week") deu
+# duoc giu, khong phai chi cac cach regex rieng cu liet ke. "thu 7 tuan truoc" (khoa weekday_*) khong o day:
+# giu rieng "tuan truoc" la doi ngay thanh ca tuan — bo gac trung tam (_keep_user_central_time) lo cau do.
+def _la_ky_tuong_doi(key) -> bool:
+    """Khoa rule 'fixed' cua YAML (hom nay, hom qua, tuan/thang/quy/nam nay & truoc) tru 'now' (trang thai,
+    khong phai ky) va 'hom kia' (bo gac a2bc113 khong giu -> giu nguyen hanh vi). Loi doc YAML -> False."""
+    k = str(key or "")
+    if not k or k == "now" or k.startswith("day_before"):
+        return False
+    try:
+        from app.planner import time_expressions as _te
+
+        return any(e["key"] == k and e["rule"] == "fixed" for e in _te._load()["entries"])
+    except Exception:  # noqa: BLE001
+        return False
 
 
-def _keep_user_period(original: str, rewritten: str) -> str:
+def _keep_user_period(original: str, rewritten: str, today=None) -> str:
     """Giu nguyen cum ky tuong doi cua nguoi dung trong cau viet lai."""
-    m = re.search(_RELATIVE_PERIOD, str(original or ""), re.IGNORECASE)
-    if not m:
+    cum = next((x for x in _cum_thoi_gian(original, today)
+                if x["loai"] == "moc" and _la_ky_tuong_doi(x.get("key"))), None)
+    if cum is None:
         return rewritten
-    phrase = m.group(0)
-    if re.search(re.escape(phrase), str(rewritten or ""), re.IGNORECASE):
+    phrase = cum["text"]
+    if phrase.lower() in str(rewritten or "").lower():
         return rewritten
     # Rewriter da quy doi ky thanh moc khac -> go moc do ra, tra lai nguyen van.
-    cleaned = re.sub(_TIME_PHRASE, " ", str(rewritten), flags=re.IGNORECASE)
-    cleaned = re.sub(r"(?:t[uừ]|[đd][eế]n|trong|v[aà]o)\s+(?=,|$|\s)", " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[ ]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\s+,", ",", cleaned).strip(" ,")
+    cleaned = _don_noi_le(_bo_cum_va_noi(str(rewritten or ""), today, bo_now=False))
     if len(cleaned.split()) < 2:
         return rewritten
     fixed = f"{cleaned} {phrase}"
@@ -1363,13 +1398,16 @@ _HAU_TO_KO = ("부터", "까지", "동안")
 _DAU_CAU = ",.;:?!"
 
 
-def _bo_cum_va_noi(raw: str, today) -> str:
-    """Nhu time_expressions.bo_cum_thoi_gian nhung cat kem tu noi / "nay" sat cum (khong regex)."""
+def _bo_cum_va_noi(raw: str, today, bo_now: bool = True) -> str:
+    """Nhu time_expressions.bo_cum_thoi_gian nhung cat kem tu noi / "nay" sat cum (khong regex).
+    bo_now=False (bo gac _keep_user_*): giu "dang"/"hien tai" — cat di thi "PO dang chay" thanh "PO chay"."""
     from app.planner import time_expressions as _te
 
     cuts = []
     for x in _te.hieu_thoi_gian(raw, today):
         if x["loai"] not in ("moc", "hoi_lai"):
+            continue
+        if not bo_now and x.get("key") == "now":
             continue
         a, b = x["span"]
         while True:                           # tu noi dung truoc cum ("tu", "from", "trong")
@@ -1419,9 +1457,15 @@ def _khop_ky(cau: str, ky: dict, today) -> bool:
     f = _te.find(cau, today)
     if not f or (f["from"], f["to"]) != (ky["from"], ky["to"]):
         return False
-    for x in _te.hieu_thoi_gian(cau, today):
+    cum = _te.hieu_thoi_gian(cau, today)
+    # B65-4b: "dang" (key now) la dong tu chi trang thai ("PO dang chay hom qua"), khong phai ky thu hai
+    # khi cau da co moc khac -> bo qua. Cau chi co "now" thi van xet nhu cu.
+    co_moc_khac = any(x.get("loai") == "moc" and x.get("key") != "now" for x in cum)
+    for x in cum:
         if x["loai"] == "hoi_lai":
             return False
+        if co_moc_khac and x.get("key") == "now":
+            continue
         if x["loai"] == "moc" and (x["from"], x["to"]) not in ((ky["from"], ky["to"]), (ky["to"], ky["to"])):
             return False
     return True
@@ -1573,9 +1617,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _parse_ui_command(text) is not None:
                 return ""
             
-            # Vietnamese follow-up patterns (thế còn, còn...thì sao, tháng X)
-            followup_patt = r"(thế\s*còn|the\s*con|còn\s.*\s*thì\s*sao|con\s.*\s*thi\s*sao|còn\s.*\s*thế\s*nào|con\s.*\s*the\s*nao|còn\s+tháng|con\s+thang|tháng\s+\d{1,2}(?:\s*/\s*\d{4})?|thang\s+\d{1,2}(?:\s*/\s*\d{4})?|năm\s+\d{4}|nam\s+\d{4}|tuần\s*(này|trước|rồi)|tuan\s*(nay|truoc|roi)|hôm\s*(nay|qua)|hom\s*(nay|qua)|quý\s*(này|trước)|quy\s*(nay|truoc)|năm\s*(nay|ngoái)|nam\s*(nay|ngoai)|this\s+(week|month|year)|last\s+(week|month|year)|today|yesterday|how\s+about|what\s+about)"
-            followup_hit = bool(re.search(followup_patt, t) or re.search(followup_patt, t_ascii))
+            # Dau hieu hoi tiep ("the con", "con ... thi sao") hoac cau co cum thoi gian (span bo doc trung
+            # tam, B65-4b — khong con regex thoi gian rieng o day)
+            followup_hit = _dau_hieu_hoi_tiep(t)
             
             # Data-ish keywords (vi/en)
             patt = r"(kế\s*hoạch|ke\s*hoach|plan|schedule|lịch\s*sản\s*xuất|lich\s*san\s*xuat|nhập\s*kho|nhap\s*kho|xuất\s*kho|xuat\s*kho|bảo\s*trì|bao\s*tri|loss\s*time|downtime|oee|iqc|pqc|oqc|thống\s*kê|báo\s*cáo|report|statistic|statistics|stats|analytics|query|truy\s*vấn|sản\s*lượng|năng\s*suất|productivity|production|output|defect|lỗi|yield|tact|line|by\s+line|per\s+line|dây\s*chuyền|model|by\s+model|per\s+model|factory|from\s+\d{4}|\d+\s*(tháng|month|năm|year)|(?:tháng|thang)\s*\d{1,2}\s*/\s*\d{4}|tỷ\s*lệ|ti\s*lệ|ty\s*le|đạt\s*kế\s*hoạch|dat\s*ke\s*hoach|defect\s*rate|pareto|top\s*\d+|bottom\s*\d+|worst\s*\d+|\bppm\b|통계|생산|생산량|불량|라인|개월)"
@@ -2111,15 +2155,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             rewrite_meta.setdefault("is_followup", True)
             if _dt.get("tro_bang_cu"):
                 logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
-        else:
-            if _bang_cu_khong_du and (rewrite_meta or {}).get("kind") == "question_about_result":
-                # B65-4c: cho hoi bang cu phia sau doc rewrite_meta.kind -> tuyen data phai la truy van moi
-                rewrite_meta = dict(rewrite_meta, kind="data_query")
-            # ------------------------------------------------------
-            # Data path requires MES access token (env or per-request)
-            # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
-            # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
-            # ------------------------------------------------------
+
+        def _thieu_token():
+            """JSONResponse 502 khi khong co token MES nao (env lan request), None khi co.
+            B65-4b: tach ra de goi them o cho about_result roi xuong planner — truoc day duong do
+            khong kiem, planner goi MES khong token roi hong o tang duoi."""
             try:
                 token_ctx = _mes_user_token
                 token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
@@ -2137,6 +2177,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception:
                 # Never block on validation logic; planner will handle failures.
                 pass
+            return None
+
+        if _tuyen != "about_result":
+            if _bang_cu_khong_du and (rewrite_meta or {}).get("kind") == "question_about_result":
+                # B65-4c: cho hoi bang cu phia sau doc rewrite_meta.kind -> tuyen data phai la truy van moi
+                rewrite_meta = dict(rewrite_meta, kind="data_query")
+            # ------------------------------------------------------
+            # Data path requires MES access token (env or per-request)
+            # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
+            # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
+            # ------------------------------------------------------
+            _thieu = _thieu_token()
+            if _thieu is not None:
+                return _thieu
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
@@ -2229,6 +2283,22 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
                     "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
                 )
+                # B65-4b: van con bang -> noi them ban nhan dinh do MA tinh (B65-1: tong Σ/Σ, trang thai),
+                # khong qua LLM. Bang khong co chi so nao -> van_ban tra "" -> giu nguyen cau tren.
+                try:
+                    from app.ai import nhan_dinh as _nd_mod
+                    _s_nd = _src or {}
+                    _ent_nd = _s_nd.get("entity") if isinstance(_s_nd.get("entity"), str) and _s_nd.get("entity") else "production"
+                    _vb_nd = _nd_mod.van_ban(
+                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), nguon=_src),
+                        str(locale).startswith("vi"))
+                    # Dong dau cua van_ban la loi dan cho PROMPT ("BAN NHAN DINH ... chi dien dat lai...") —
+                    # nguoi dung khong can doc; giu cac dong so do ma tinh. van_ban khong co tham so bo dong nay.
+                    _vb_nd = _vb_nd.split("\n", 1)[1].strip() if "\n" in _vb_nd else ""
+                    if _vb_nd:
+                        qa_answer = qa_answer + "\n\n" + _vb_nd
+                except Exception as _e:
+                    logger.warning("[NhanDinh] du phong bang cu loi (bo qua): %s", type(_e).__name__)
             if ghi_chu:
                 qa_answer = (ghi_chu + ("\n\n" + qa_answer if qa_answer else "")).strip()
 
@@ -2343,6 +2413,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _qa_resp is not None:
                 return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
+            # B65-4b: tuyen about_result bo qua kiem token o tren (tra loi tu bang cu khong can MES);
+            # xuong planner thi can -> kiem o day, thieu thi 502 nhu duong data, khong goi MES.
+            _thieu = _thieu_token()
+            if _thieu is not None:
+                return _thieu
 
         # -----------------------
         # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input

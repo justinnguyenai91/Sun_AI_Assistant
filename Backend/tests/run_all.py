@@ -181,6 +181,12 @@ UNIT = [
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
+    # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
+    ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
+     ["tests/test_b65_4b.py"], ""),
+    # ~40 s: ~310 cau eval/user_style x 4 kieu LLM viet lai, so bo gac dong bang a2bc113 voi ban doc span
+    ("B65-4b lượt 2 — bảng so bộ gác thời gian cũ (regex a2bc113) / mới (span time_expressions)",
+     ["tests/test_b65_4b_bang.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
