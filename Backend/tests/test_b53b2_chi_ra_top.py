@@ -537,9 +537,11 @@ def phan_g():
     txt = str(body.get("chat_text") or "")
     check("G3 bang cu -> CA01 tat dinh, khong goi LLM (%s | %s)" % (txt[:160], LLM_GOI),
           code == 200 and chi_mot(txt, "CA01", TMS_TEN) and "82,24%" in txt and "about" not in LLM_GOI)
-    # G4. bang cu la loss (khong co cot san luong) -> roi ve LLM nhu cu
+    # G4. bang cu thieu cot san luong thuc te (khong tinh duoc % dat) -> roi ve LLM nhu cu.
+    # B65-4c: bang co cot ke hoach (chi so cau neu CO trong bang) -> dinh tuyen giu about_result; bang khong co cot
+    # ke hoach thi B65-4c truy van lai (test_b65_4c), khong con toi buoc chi_ra_top.
     sid = "b53b2-g4"
-    GFC.store["session:%s:last_result" % sid] = [{"lineCode": "CA01", "loss_minutes": 5}]
+    GFC.store["session:%s:last_result" % sid] = [{"lineCode": "CA01", "loss_minutes": 5, "totalPlanQty": 10}]
     code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid,
                      saved={"factory_code": "TMS", "last_entity": "production"})
     check("G4 khong tinh duoc -> LLM bang cu (%s)" % LLM_GOI, code == 200 and "about" in LLM_GOI)

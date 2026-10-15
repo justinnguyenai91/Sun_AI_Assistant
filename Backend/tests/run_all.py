@@ -178,6 +178,9 @@ UNIT = [
     ("B65-2 vòng sửa — offline giữ tháng 0 thật (1 cột số / chỉ số lỗi), ngày tên tháng tiếng Anh không cờ, "
      "ban_ghi 2000 dòng nhanh",
      ["tests/test_b65_2_vong_sua.py"], ""),
+    ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
+     "'bảng vừa rồi' + bảng đủ -> bảng cũ",
+     ["tests/test_b65_4c.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)

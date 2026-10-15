@@ -1000,6 +1000,12 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
     kind = str((rm or {}).get("kind") or "")
     _refers_to_last_table = bool(_TRO_BANG_CU_RE.search(str(cau or "").lower()))
+    if nc.get("bang_cu_khong_du") is True:
+        # B65-4c (E4): bo chon noi about_result nhung bang cu thieu chieu / chi so / nha may / ky duoc hoi ->
+        # rewriter / regex khong duoc keo lai ve bang cu (se tu choi "bang khong co cot line")
+        _refers_to_last_table = False
+        if kind == "question_about_result":
+            kind = "data_query"
     if _refers_to_last_table:
         kind = "question_about_result"
     # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc thoi gian) DANG TIN hon phan
@@ -1882,6 +1888,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         tool_plan = None
         saved_ctx = None
         _da_tao_hoi_thoai = False
+        _bang_cu_khong_du = False
         if tool_selector.ENABLED:
             try:
                 # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
@@ -1897,6 +1904,22 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
                 # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
                 tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
+                # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
+                # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
+                _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
+                _tro_bc = bool(_TRO_BANG_CU_RE.search(str(user_input).lower()))
+                if _kp == "about_result" or (_kp == "data" and _tro_bc):
+                    _cot_bc = None
+                    try:
+                        from app.cache.redis_cache import cache as _rc_bc
+                        _rows_bc = await _rc_bc.get_last_result(session_id)
+                        if isinstance(_rows_bc, list):
+                            _cot_bc = sorted({str(k) for r in _rows_bc[:50] if isinstance(r, dict) for k in r})
+                    except Exception:  # noqa: BLE001 — khong doc duoc bang thi chi so theo ngu canh
+                        _cot_bc = None
+                    tool_plan, _ly_do_bc = tool_selector.chinh_theo_bang_cu(
+                        tool_plan, user_input, saved_ctx or {}, _cot_bc or None, _tro_bc)
+                    _bang_cu_khong_du = bool(_ly_do_bc)
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
                 logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)
                 tool_plan = None
@@ -2051,7 +2074,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
         _dt = _dinh_tuyen(user_input, tool_plan,
                           {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
-                           "strength": _strength, "chu_de_chi_kho": _chi_kho},
+                           "strength": _strength, "chu_de_chi_kho": _chi_kho,
+                           "bang_cu_khong_du": _bang_cu_khong_du},
                           _dinh_tuyen_du_phong)
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
@@ -2088,6 +2112,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _dt.get("tro_bang_cu"):
                 logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
         else:
+            if _bang_cu_khong_du and (rewrite_meta or {}).get("kind") == "question_about_result":
+                # B65-4c: cho hoi bang cu phia sau doc rewrite_meta.kind -> tuyen data phai la truy van moi
+                rewrite_meta = dict(rewrite_meta, kind="data_query")
             # ------------------------------------------------------
             # Data path requires MES access token (env or per-request)
             # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
