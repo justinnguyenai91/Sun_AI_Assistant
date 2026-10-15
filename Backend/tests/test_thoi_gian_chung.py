@@ -310,7 +310,7 @@ CHO_PHEP = {
     "app/adapters/dw_reader.py": 1,
     "app/adapters/tra_kho_llm.py": 3,
     "app/ai/chi_ra_top.py": 1,
-    "app/app.py": 5,                            # B65-4b: bo gac thoi gian doc span trung tam (22 -> 5)
+    "app/app.py": 4,                            # B65-4b: gac thoi gian doc span trung tam (22 -> 5 -> 4)
     "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,
