@@ -132,7 +132,7 @@ def phan_a():
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
     ma = [m.get("ma") for m in dt.BANG_UU_TIEN]
-    check("A10 BANG_UU_TIEN = R0, E1, E2, E3", ma == ["R0", "E1", "E2", "E3"])
+    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c)", ma == ["R0", "E1", "E2", "E3", "E4"])
     check("A11 moi muc co ly do + viec goc + o dau",
           all(str(m.get(k) or "").strip() for m in dt.BANG_UU_TIEN for k in ("ly_do", "viec_goc", "o_dau", "ten")))
     # E3: chat + chu de chi kho (luot quet) -> du phong (khoi B10s2b2g); chi True dung kieu moi tinh

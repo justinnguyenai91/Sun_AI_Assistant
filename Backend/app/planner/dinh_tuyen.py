@@ -57,6 +57,15 @@ BANG_UU_TIEN = (
                  "Luot 2: cong tu khoa chay cho E3; cau co ky ro rang (T15) -> data du khong co tu khoa du lieu",
         "viec_goc": "B10s2b2g (T05/T06)",
     },
+    {
+        "ma": "E4",
+        "ten": "bang cu co du khong",
+        "o_dau": "tool_selector.chinh_theo_bang_cu, goi ngay sau ep_doi_chieu (app.py doc cot bang cu)",
+        "ly_do": "about_result chi khi chieu / chi so / nha may / ky duoc hoi CO trong bang vua xem; thieu -> "
+                 "luong cu truy van lai (khong cho rewriter keo ve bang cu). Data + 'bang vua roi' ma bang du "
+                 "-> about_result. Cau tach chieu kem chi so ('ty le dat tung line') = xin bang moi -> truy van",
+        "viec_goc": "B65-4c (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3)",
+    },
 )
 
 # Cau hoi SO tren bang cu ("bao nhieu", "ty trong", "line nao nhat"). Khong khop = phan ung /

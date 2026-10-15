@@ -278,6 +278,133 @@ def _khac_ngu_canh(text: str, ctx: dict | None) -> bool:
         return True
 
 
+# ------------------------------------------- B65-4c: bang cu co tra loi duoc cau nay khong
+# Eval a2bc113 (15/10): bo chon xep about_result cho cau hoi tiep xin CHIEU moi ("line nao bi loi nhieu nhat?" sau
+# bang theo trieu chung), CHI SO moi, NHA MAY khac ("the con DJVN?") -> Sun doc lai bang cu roi tu choi / tra chu
+# thuan. Truoc B65-4 cong regex phia sau van keo cac cau nay ve truy van. Nay so cau voi CHINH bang vua xem (cot,
+# chieu nhom, nha may, ky) theo lop dau vao — khong theo cau chu. Khong chac -> truy van lai (an toan hon tu choi).
+# Cau tach chieu ("tung line", "theo model", "per line", "라인별") kem chi so / loai du lieu = xin mot BANG moi.
+_TACH_CHIEU_RE = re.compile(r"\b(?:theo|từng|tung|mỗi|moi|by|per|each)\s+(\S+(?:\s+\S+){0,2})", re.I)
+_TACH_CHIEU_KO_RE = re.compile(r"([가-힣]{1,8})별")
+_MA_NHA_MAY_RE = re.compile(r"[A-Z][A-Z0-9_]{1,15}(?!-)")
+# Cong cu luat (R0) da co duong rieng; khong doi sang doc bang cu
+_TOOL_LUAT = ("truy_vet", "hoi_sau")
+
+
+def _co_cot(ten: str, cot: set) -> bool:
+    return str(ten or "").strip().lower() in cot
+
+
+def _chi_so_co_trong_bang(mid: str, cot: set, mdefs: dict, sau: int = 0) -> bool:
+    """Chi so co san trong bang (ten chuan / truong nguon) hoac tinh lai duoc tu cac cot co san (depends_on)."""
+    d = mdefs.get(mid) if isinstance(mdefs.get(mid), dict) else {}
+    if _co_cot(mid, cot) or any(_co_cot(f, cot) for f in (d.get("source_fields") or [])):
+        return True
+    deps = d.get("depends_on") or []
+    return bool(deps) and sau < 3 and all(_chi_so_co_trong_bang(x, cot, mdefs, sau + 1) for x in deps)
+
+
+def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
+                  tro_bang_cu: bool = False) -> Optional[str]:
+    """Ly do bang vua xem KHONG tra loi duoc cau nay (phai truy van lai); None = tra loi duoc tu bang cu.
+
+    cot: ten cot cua bang cu; None = khong doc duoc bang -> chi so bang ngu canh (thuc the / chieu nhom).
+    tro_bang_cu: cau noi ro "bang vua roi / ket qua tren" -> khong xet luat tach chieu.
+    Chi tra ly do khi co BANG CHUNG cau xin thu bang khong co; loi bat ngo -> "loi" (noi goi chon truy van lai).
+    """
+    try:
+        from .domain_registry import get_registry
+        from .factory_registry import api_code
+        from .scope_filters import is_factory_code
+
+        c = ctx if isinstance(ctx, dict) else {}
+        t = str(text or "")
+        if not t.strip():
+            return None
+        # Phien chua co bang nao (khong thuc the / ky / chieu ngu canh, khong cot) -> khong co gi de so: duong
+        # about_result tu xu ly "khong co bang" (tra loi hoi thoai), khong bien thanh truy van moi
+        if not (c.get("last_entity") or c.get("last_time_from") or c.get("last_group_by") or cot):
+            return None
+        reg = get_registry()
+        cot_set = {str(x).strip().lower() for x in cot} if isinstance(cot, (list, tuple, set)) and cot else None
+        # 1) Nha may khac nha may cua bang (TMS = FAC01: so theo ma gui MES)
+        # Chi so voi thu ngu canh CO ghi; ngu canh thieu muc nao thi muc do khong phai bang chung bang thieu
+        fac_bang = api_code(c.get("factory_code"))
+        for tok in (_MA_NHA_MAY_RE.findall(t.upper()) if fac_bang else ()):
+            if is_factory_code(tok) and api_code(tok) != fac_bang:
+                return "nha_may:" + tok
+        # 2) Ky khac ky cua bang ("dang" / "bay gio" = now: thi hien tai, khong phai ky moi)
+        p = time_expressions.find(t)
+        t_chieu = t
+        if p and p.get("key") != "now":
+            ky = (str(c.get("last_time_from") or "")[:10], str(c.get("last_time_to") or "")[:10])
+            if ky[0] and (str(p.get("from") or "")[:10], str(p.get("to") or "")[:10]) != ky:
+                return "ky"
+            # "thang 8/2026" khong phai chieu 'month'
+            t_chieu = t.replace(str(p.get("text") or ""), " ") if p.get("text") else t
+        # 3) Chi so: co cot (hoac tinh lai duoc) -> doc bang duoc; khong doc duoc bang -> so loai du lieu
+        last_ent = c.get("last_entity")
+        mdefs = (reg._doc or {}).get("metrics") if isinstance(getattr(reg, "_doc", None), dict) else {}
+        mdefs = mdefs if isinstance(mdefs, dict) else {}
+        metrics = reg.parse_metrics(t)
+        for m in metrics:
+            if cot_set is not None:
+                if not _chi_so_co_trong_bang(m, cot_set, mdefs):
+                    return "chi_so:" + m
+            else:
+                me = reg.metric_entity(m)
+                if me and last_ent and me != last_ent:
+                    return "chi_so:" + m
+        # 4) Loai du lieu khac bang (tru khi moi chi so cau neu deu co san trong bang)
+        ent = reg.canonical_entity(t, fallback=None)
+        if ent and last_ent and ent != last_ent and not (metrics and cot_set is not None):
+            return "thuc_the:" + ent
+        # 5) Chieu: phai la chieu nhom cua bang hoac co cot tuong ung (line -> lineCode)
+        gb = c.get("last_group_by") or []
+        gb = {gb} if isinstance(gb, str) else {str(x) for x in gb}
+        for d in (reg.parse_group_by(t_chieu) if (gb or cot_set) else ()):
+            if d in gb or (cot_set and any(d in x for x in cot_set)):
+                continue
+            return "chieu:" + d
+        # 6) Tach chieu kem chi so / loai du lieu = xin bang moi (co nguon), khong doc lai bang
+        if not tro_bang_cu and (metrics or ent) and not _ABOUT_RESULT_RE.search(t):
+            low = t.lower()
+            for mm in _TACH_CHIEU_RE.finditer(low):
+                if reg.parse_group_by(mm.group(1)):
+                    return "tach_chieu"
+            for mm in _TACH_CHIEU_KO_RE.finditer(low):
+                if reg.parse_group_by(mm.group(1) + "별"):
+                    return "tach_chieu"
+        return None
+    except Exception as e:  # noqa: BLE001 — khong chac thi truy van lai (an toan hon tu choi)
+        return "loi:" + type(e).__name__
+
+
+def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot: Optional[List[str]],
+                       tro_bang_cu: bool = False) -> tuple:
+    """B65-4c (E4): (ke hoach moi, ly do | None).
+
+    - about_result ma bang cu thieu thu cau hoi -> (None, ly do): noi goi de luong cu (ke thua ky / nha may nhu
+      12273de) va KHONG cho rewriter keo lai ve bang cu.
+    - data tu LLM, cau noi ro "bang vua roi" va bang cu tra loi duoc -> about_result (DTH2.3).
+    Con lai giu nguyen.
+    """
+    if not isinstance(plan, dict):
+        return plan, None
+    k = str(plan.get("kind") or "").strip().lower()
+    if k == "about_result":
+        ly_do = bang_cu_thieu(text, ctx, cot, tro_bang_cu)
+        if ly_do:
+            logger.info("[Schema] about_result nhung bang cu khong du (%s) -> truy van lai", ly_do)
+            return None, ly_do
+        return plan, None
+    if k == "data" and tro_bang_cu and cot and str(plan.get("tool") or "") not in _TOOL_LUAT:
+        if bang_cu_thieu(text, ctx, cot, True) is None:
+            logger.info("[Schema] cau tro bang vua xem, bang cu du -> about_result")
+            return {"kind": "about_result"}, None
+    return plan, None
+
+
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Doi chieu ket qua cua LLM voi LOI GOC cua nguoi dung.
 
