@@ -218,7 +218,7 @@ def docker_part():
         got = sql("SELECT coalesce(nullif(%s, ''), '2026-09-17');" % expr.replace("iq.open_claim_date", "' 2026-05-01\t'"))
         check("o ngay co chu giu nguyen (ra %r)" % got, got == "2026-05-01")
     finally:
-        subprocess.run(["docker", "rm", "-f", cname], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", cname], capture_output=True)
 
 
 if docker_ok():
