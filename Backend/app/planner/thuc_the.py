@@ -581,7 +581,18 @@ def _chia_danh_muc(danh_muc: Any, fac: str, cfg: Dict[str, Any]):
     return kq
 
 
-def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[str, Any]:
+def _ds_nha_may(ds: Any) -> set:
+    """Tap ma API tu danh sach nha may co quyen (chuoi le / list). Gia tri khong phai chuoi bo qua: khong chac la
+    co quyen thi coi nhu khong."""
+    if isinstance(ds, str):
+        ds = [ds]
+    if not isinstance(ds, (list, tuple, set, frozenset)):
+        return set()
+    return {api_code(_sach(x).strip()) for x in ds if isinstance(x, str) and _sach(x).strip()}
+
+
+def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None,
+            nha_may_co_quyen: Any = None) -> Dict[str, Any]:
     """Ham thuan: {"chon": lua chon | None, "mo_ho": [lua chon], "nhieu": [lua chon], "khong_thay": bool,
     "goi_y_nha_may": [ten]}. nhieu = cau neu >= 2 may khac nhau (noi goi so sanh / hoi lai, khong lay mot).
 
@@ -589,6 +600,9 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[st
     dong khong co "factory" coi la cua `factory`. factory rong -> tim tren moi nha may.
     khong_thay = cau CO nhac mot may nhung khong chot duoc: so may khong ton tai, hoac may chi co o nha may khac
     (goi_y_nha_may = nha may do; khong tu doi nha may). Cau khong nhac may: ca bon truong rong / False.
+    nha_may_co_quyen: ma nha may nguoi hoi CO QUYEN (token MES da duoc MES xac nhan, noi goi kiem). Luat chu SP
+    16/10: chi goi y nha may khac khi co quyen o do — ten nha may khong quyen la lo thong tin. None / rong = khong
+    biet quyen = coi nhu khong quyen: van khong_thay nhung goi_y_nha_may rong.
     """
     out = _ket_qua()
     if not isinstance(danh_muc, (list, tuple)) or not danh_muc:
@@ -607,7 +621,9 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[st
         kq2 = _tim_trong(T, s, ngoai, cfg, chon, khong_so, ci_n) if fac else None
         if kq2 is not None and kq2[1]:
             out["khong_thay"] = True
-            out["goi_y_nha_may"] = sorted({ten_hien_thi(o["nha_may"]) for o in kq2[1] if o["nha_may"]})
+            duoc = _ds_nha_may(nha_may_co_quyen)
+            out["goi_y_nha_may"] = sorted({ten_hien_thi(o["nha_may"]) for o in kq2[1]
+                                           if o["nha_may"] and api_code(o["nha_may"]) in duoc})
         return out
     loai, opts = kq
     if loai == "sai_so":
@@ -655,9 +671,69 @@ async def nap_danh_muc_may(factory: Any) -> List[Dict[str, Any]]:
         return []
 
 
+# ---------------------------------------------------------------- quyen nha may khac (luat chu SP 16/10)
+
+# Ket qua "KHONG quyen" cua _token_ok khong duoc supply_service cache (no chi nho lan dat, 600 s) -> moi cau co ma
+# la lai goi MES mot luot / nha may (tran 15 s). Nho ket qua am ngan han theo (sha256 token, routing): token vua
+# duoc cap quyen chi cho toi da _QUYEN_AM_S giay.
+_QUYEN_AM_S = 120.0
+_QUYEN_AM: Dict[Tuple[str, str], float] = {}
+_QUYEN_AM_TOI_DA = 256
+
+
+async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[str]:
+    """Ma API cac nha may KHAC fac_api ma token MES nguoi hoi duoc MES xac nhan co quyen. Chi goi y "ma / ten nay
+    co o nha may X" khi X nam trong day (luat chu SP 16/10) — app._kiem_ma_go va ca_nhan dung chung.
+
+    Dung dung co che quyen doc kho: supply_service._token_ok voi routing key production cua nha may (luat "Backend
+    doc kho: chi khi token MES hop le cho dung nha may"); thang kiem = ky cau hoi (args.to) nhu tra_kho. Khong token
+    / token rong / MES tu choi / khong co base production / loi bat ky / tra khac True -> khong quyen. Khong tu dat
+    danh sach quyen."""
+    import hashlib
+
+    from app.adapters import mes_token as _mt
+    from app.adapters.errors import MesAuthError
+    from app.adapters.supply_service import get_supply_service
+    from app.adapters.tra_kho_service import _thang_kiem
+    from .factory_registry import is_production
+
+    tok = _mt.clean(token)
+    if not tok:
+        return []
+    fac = api_code(_sach(fac_api).strip())
+    thang = _thang_kiem(args if isinstance(args, dict) else {})
+    h = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+    out: List[str] = []
+    for f in sorted(set(_ten_nha_may().values()) - {fac}):
+        routing = ten_hien_thi(f)
+        if not is_production(routing):
+            continue           # kho chi la ban sao production: nha may khong co routing production thi khong kiem
+        now = time.monotonic()
+        if _QUYEN_AM.get((h, routing), 0.0) > now:
+            continue
+        try:
+            ok = await get_supply_service()._token_ok(routing, tok, thang)
+        except asyncio.CancelledError:
+            raise
+        except MesAuthError:
+            ok = False
+        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
+            logger.warning("thuc_the: kiem quyen nha may %s loi %s", routing, type(e).__name__)
+            ok = False
+        if ok is True:
+            _QUYEN_AM.pop((h, routing), None)
+            out.append(f)
+        else:
+            if len(_QUYEN_AM) >= _QUYEN_AM_TOI_DA:
+                _QUYEN_AM.clear()
+            _QUYEN_AM[(h, routing)] = now + _QUYEN_AM_S
+    return out
+
+
 # ---------------------------------------------------------------- gop
 
-def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = None) -> Dict[str, Any]:
+def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = None,
+              nha_may_co_quyen: Any = None) -> Dict[str, Any]:
     """Mot cua: {"nha_may": nha_may_trong_cau, "factory": nha may dung de tra, "may": tim_may, "ten_goi": tim_ten_goi}.
 
     factory = nha may DUY NHAT cau neu; cau khong neu -> nha may ngu canh; cau neu >= 2 nha may -> rong (tra may tren
@@ -676,7 +752,7 @@ def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = Non
         fac = api_code(_sach(factory_ctx).strip())
     else:
         fac = ""
-    may = tim_may(text, fac, danh_muc, chon) if danh_muc else _ket_qua()
+    may = tim_may(text, fac, danh_muc, chon, nha_may_co_quyen) if danh_muc else _ket_qua()
     try:
         tg = tim_ten_goi(text if isinstance(text, str) else "", fac, chon) if fac else {"filters": {}, "mo_ho": []}
     except Exception as e:  # noqa: BLE001 — ten goi hong khong lam vo nhan dien nha may / may
@@ -758,7 +834,26 @@ def _co_the_la_ma(tok: str) -> bool:
     k = _khoa_ma(tok)
     if len(k) < 4 or not k[0].isalpha():
         return False
-    return "-" in tok or "_" in tok or (sum(c.isalpha() for c in k) >= 2 and sum(c.isdigit() for c in k) >= 2)
+    if not ("-" in tok or "_" in tok or (sum(c.isalpha() for c in k) >= 2 and sum(c.isdigit() for c in k) >= 2)):
+        return False
+    # "Q3-2026", "2026-W42": bo doc thoi gian san co nhan ca token la moc -> la ky, khong bao "khong thay ma".
+    # Dung lai time_expressions (khong them danh sach rieng): cach viet nao bo doc chua biet thi van coi la ma.
+    return not _la_moc_thoi_gian(tok)
+
+
+def _la_moc_thoi_gian(tok: str) -> bool:
+    """Token NGUYEN VEN la mot cum thoi gian theo time_expressions.hieu_thoi_gian (moc / hoi lai deu tinh: ca hai
+    deu la ky, khong phai ma). Bo doc loi -> False (giu duong cu: van coi la ung vien ma)."""
+    t = str(tok or "").strip()
+    if not t:
+        return False
+    try:
+        from . import time_expressions as te
+
+        return any(tuple(x.get("span") or ()) == (0, len(t)) for x in te.hieu_thoi_gian(t))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("thuc_the: doc thoi gian loi: %s", type(e).__name__)
+        return False
 
 
 def tao_chi_muc_ma(rows: Any) -> Dict[str, Any]:
@@ -850,6 +945,73 @@ def _co_trong_danh_muc_khong_loc(khoa: str, cm: Any) -> bool:
     return any(LOAI_MA.get(l, (None, None, None))[2] is None for l in d)
 
 
+# Ma model go bang dau cach thay gach noi ("<doan1> <doan2> <doan3>"). Ghep toi da 4 manh lien nhau (ma nhieu doan
+# nhat trong kho co 3 gach noi).
+_CUM_TOI_DA = 4
+
+
+def _tu_mien() -> set:
+    """Tu thuong cua mien (da chuan: bo dau, chu thuong) lay tu nguon co san, khong go danh sach moi:
+    chuan_hoa_ten.yaml (tu loai may / nha may, tu chi so, tu don vi: ca, kip, shift, tuan, week, thang...) va
+    ten_goi_map._TU_LOAI (line / chuyen / day chuyen, model, ma model, vat tu, cong doan...)."""
+    cfg = _cfg_load()
+    out: set = set(cfg["may_tu_chi_so"]) | set(cfg["may_tu_don_vi"])
+    for ds in (cfg["may_tu_loai"], cfg["nm_tu_loai"]):
+        for t in ds:
+            out.update(t)
+    try:
+        from .ten_goi_map import _TU_LOAI
+
+        for mau, _loai in _TU_LOAI:
+            for cum in str(mau).split("|"):
+                out.update(_tok_chuoi(chuan(cum)))
+    except Exception as e:  # noqa: BLE001 — thieu nguon thi chi dung chuan_hoa_ten (luat "manh dau co so" van giu)
+        logger.warning("thuc_the: khong doc duoc tu loai ten_goi_map: %s", type(e).__name__)
+    return {w for w in out if w}
+
+
+def _ma_cach_khoang(text: Any, chi_muc: Any) -> List[Tuple[Dict[str, Any], List[str]]]:
+    """[(lua chon {"ma", "loai", "khoa", "ma_go"}, [manh go])] cho cum 2..4 manh ASCII cach nhau CHI bang khoang
+    trang, ghep lai khop DUNG MOT ma trong danh muc. Khong chac thi bo (giu duong cu): manh nao tu no da co trong
+    danh muc (manh co nghia rieng), hoac ghep ra >= 2 ma / 2 loai. Cum dai uu tien, khong chong nhau."""
+    s = unicodedata.normalize("NFKC", _sach(_cat(text)))
+    if not s or not isinstance(chi_muc, dict) or not chi_muc.get("theo_khoa"):
+        return []
+    toks = list(_MA_GO_RE.finditer(s))
+    tu_mien = _tu_mien()
+    out: List[Tuple[Dict[str, Any], List[str]]] = []
+    i = 0
+    while i < len(toks):
+        buoc = 1
+        # "ca 01", "line 1 2", "shift 01": manh dau la tu thuong cua mien, khong phai doan ma — ghep ra ma ca
+        # lam viec / line co that trong kho = loc sai im lang (tester luot 2b). Manh dau phai co chu so (doan dau
+        # cua ma model / vat tu) va khong manh nao la tu mien; khong chac thi khong ghep.
+        if not re.search(r"\d", toks[i].group(0)):
+            i += 1
+            continue
+        for n in range(min(_CUM_TOI_DA, len(toks) - i), 1, -1):
+            nhom = toks[i:i + n]
+            if any(not s[nhom[j].end():nhom[j + 1].start()].isspace() for j in range(n - 1)):
+                continue
+            if any(chuan(m.group(0)) in tu_mien for m in nhom):
+                continue
+            k = "".join(_khoa_ma(m.group(0)) for m in nhom)
+            if len(k) < 4 or not re.search(r"[A-Z]", k) or not re.search(r"\d", k):
+                continue
+            if any(((chi_muc.get("theo_khoa") or {}).get(_khoa_ma(m.group(0)))) for m in nhom):
+                continue
+            ung = [(l, x) for l, ma in _loai_cua(k, chi_muc).items() for x in ma]
+            if len(ung) != 1:
+                continue
+            l, x = ung[0]
+            manh = [m.group(0) for m in nhom]
+            out.append(({"ma": x, "loai": l, "khoa": LOAI_MA[l][2], "ma_go": " ".join(manh)}, manh))
+            buoc = n
+            break
+        i += buoc
+    return out
+
+
 def ten_loai(loai: str, vi: bool = True) -> str:
     t = LOAI_MA.get(loai)
     return (t[0] if vi else t[1]) if t else str(loai)
@@ -862,6 +1024,8 @@ def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = N
     Tra {"chon": [{"ma", "loai", "khoa"}], "mo_ho": [{"ma_go", "lua_chon": [{"ma", "loai", "khoa"}]}],
          "khong_thay": [ma go], "nha_may_khac": [{"ma_go", "nha_may", "loai"}], "da_tim": [loai], "factory": ma API}.
     chi_muc_khac: {ma API nha may khac: chi muc} — ma chi co o do -> nha_may_khac (goi y, KHONG tu doi nha may).
+    Noi goi CHI dua chi muc cua nha may nguoi hoi CO QUYEN (luat chu SP 16/10): nha may khong quyen khong duoc
+    nap, ma chi co o do roi vao khong_thay ("khong thay trong danh muc nha may dang dung"), khong lo ten nha may.
     chon: lua chon nguoi dung bam o lan hoi lai ("modelCode=<ma>").
     Chi muc rong (kho loi / chua nap) -> ket qua rong: noi goi giu hanh vi cu."""
     out: Dict[str, Any] = {"chon": [], "mo_ho": [], "khong_thay": [], "nha_may_khac": [], "da_tim": [],
@@ -874,8 +1038,14 @@ def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = N
         if isinstance(c, str) and "=" in c:
             k, v = c.split("=", 1)
             da_chon.add((k.strip(), _khoa_ma(v)))
+    da_ghep = set()
+    for c, manh in _ma_cach_khoang(text, chi_muc):
+        out["chon"].append(c)
+        da_ghep.update(_khoa_ma(m) for m in manh)
     for tok in ma_go_trong_cau(text):
         k = _khoa_ma(tok)
+        if k in da_ghep:
+            continue           # manh cua ma go cach khoang da ghep -> khong bao "khong thay" tung manh
         loai = _loai_cua(k, chi_muc)
         ung = []
         for l, ma in loai.items():

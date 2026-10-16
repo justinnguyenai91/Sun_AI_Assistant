@@ -226,6 +226,10 @@ UNIT = [
      ["tests/test_b65_7_luot2.py"], ""),
     ("B65-7 lượt 2 tester — mã gõ hoa/thường/vi-en-ko, từ thường không là mã, kho tắt giữ hành vi cũ",
      ["tests/test_b65_7_luot2_tester.py"], ""),
+    # ~3 s, ham thuan + danh muc gia + _token_ok gia (0 Groq / MES / DB): luat chu SP 16/10 ma o nha may khac
+    ("B65-7 lượt 2b — mã/máy chỉ có ở nhà máy khác: gợi ý chỉ khi token có quyền ở đó, không quyền không nạp danh "
+     "mục / không nêu tên; kỳ 'Q3-2026' không là mã; mã gõ cách khoảng ghép đúng một mã",
+     ["tests/test_b65_7_luot2b.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
