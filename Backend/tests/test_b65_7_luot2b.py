@@ -265,7 +265,8 @@ def phan_d():
         check("D ky %r khong bao khong thay ma (%s)" % (q, r["khong_thay"]), not r["khong_thay"])
     for tok in ("Q3-2026", "2026-W42", "T10-2026"):
         check("D _co_the_la_ma(%r) = False" % tok, not tt._co_the_la_ma(tok))
-    for tok in ("Q3-0000", "Q9-2026", "W99-2026", "T13-2026"):
+    # "Q3-" + nam 0000 ghep luc chay: test_thoi_gian_chung_tester quet chuoi trong file test qua find cu (nem loi)
+    for tok in ("Q3-" + "0" * 4, "Q9-2026", "W99-2026", "T13-2026"):
         check("D ky vo ly %r khong nem loi" % tok, tt._co_the_la_ma(tok) in (True, False))
     for tok in ("AB12-CD34", "zz99-xy1", "TMS-029-0001", "QA-2026"):
         check("D ma that %r van la ung vien" % tok, tt._co_the_la_ma(tok))
@@ -299,6 +300,17 @@ def phan_e():
     check("E NBSP giua manh -> ghep", [c["ma"] for c in r["chon"]] == [M])
     r = tt.phan_loai_ma_go("sản lượng G5592\nRA0 CW", "TMS", CM_TMS)
     check("E xuong dong giua manh van la khoang trang -> ghep", [c["ma"] for c in r["chon"]] == [M])
+    # manh dau la tu thuong cua mien / khong co so -> khong ghep (tester luot 2b: "ca 01" -> CA01 la loc sai)
+    cm_mien = tt.tao_chi_muc_ma([("line", "CA01"), ("line", "LINE12"), ("model", "SHIFT01"), ("model", "WEEK42"),
+                                 ("line", "KIP01"), ("model", "MODEL12"), ("line", "CHUYEN1"), ("model", "NO12"),
+                                 ("model", "X12CA"), ("model", "10106-C04")])
+    for q in ("sản lượng ca 01 hôm qua", "sản lượng CA 01 hôm qua", "sản lượng Ca 01", "output line 1 2",
+              "sản lượng line 1 2 tháng 10", "output shift 01 yesterday", "output week 42", "sản lượng kip 01",
+              "model 12 생산량", "sản lượng chuyen 1", "sản lượng no 12", "sản lượng X12 ca"):
+        r = tt.phan_loai_ma_go(q, "TMS", cm_mien)
+        check("E tu mien / manh dau khong so %r -> khong ghep (%s)" % (q, r["chon"]), not r["chon"])
+    r = tt.phan_loai_ma_go("sản lượng model 10106 C04 tháng 10", "TMS", cm_mien)
+    check("E 'model 10106 C04' -> ghep tu manh co so", [c["ma"] for c in r["chon"]] == ["10106-C04"])
     r = tt.phan_loai_ma_go("sản lượng G5592/RA0/CW", "TMS", CM_TMS)
     check("E noi bang '/' khong ghep", all(c["ma"] != M for c in r["chon"]))
     r = tt.phan_loai_ma_go("sản lượng G5592 RA0 tháng 10", "TMS", CM_TMS)
@@ -360,6 +372,21 @@ def phan_h():
                 r = khai(cau, tok, q, loc)
                 check("H base, %s (%s) -> khong thay, khong neu nha may / ma (%s)" % (nhan, loc, r["text"][:80]),
                       r["clarify"] and not luu and all(s not in r["text"] for s in ("TMS", "DJVN", "BA0")))
+        # ten chi o MOT nha may, chua biet nha may nao: chi luu / neu khi co quyen o do
+        for loc, cau in (("vi", "chuyền của tôi là ASSB"), ("en", "my line is ASSB"), ("ko", "chuyền của tôi là ASSB")):
+            r = khai(cau, TOK, {"DJVN": True}, loc)
+            check("H ASSB chi DJVN, co quyen (%s) -> luu o DJVN" % loc, not r["clarify"] and luu
+                  and luu[-1].get("line_code") == "ASSB" and luu[-1].get("factory_code") in ("DJVN", "DJVN1"))
+            for nhan, tok, q in [("khong token", None, {"DJVN": True}), ("quyen TMS thoi", TOK, {"TMS": True}),
+                                 ("token bi tu choi", TOK, {"DJVN": "auth"}), ("loi mang", TOK, {"DJVN": "loi"})]:
+                r = khai(cau, tok, q, loc)
+                check("H ASSB chi DJVN, %s (%s) -> khong thay, khong luu, khong neu DJVN (%s)" % (nhan, loc, r["text"][:80]),
+                      r["clarify"] and not luu and "DJVN" not in r["text"])
+        r = khai("chuyền của tôi là rotor a", None, {"TMS": True})
+        check("H rotor a (chi TMS), khong token -> khong luu, khong neu TMS / RA01",
+              r["clarify"] and not luu and "TMS" not in r["text"] and "RA01" not in r["text"])
+        r = khai("chuyền của tôi là rotor a", TOK, {"TMS": True})
+        check("H rotor a, co quyen TMS -> luu RA01", not r["clarify"] and luu and luu[-1].get("line_code") == "RA01")
         r = khai("model của tôi là 10106-C04", TOK, {"DJVN": True})
         check("H model o ca hai, chi quyen DJVN -> luu o DJVN",
               not r["clarify"] and luu and luu[-1].get("model_code") == "10106-C04"

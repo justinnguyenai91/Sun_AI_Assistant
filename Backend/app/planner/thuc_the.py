@@ -950,6 +950,26 @@ def _co_trong_danh_muc_khong_loc(khoa: str, cm: Any) -> bool:
 _CUM_TOI_DA = 4
 
 
+def _tu_mien() -> set:
+    """Tu thuong cua mien (da chuan: bo dau, chu thuong) lay tu nguon co san, khong go danh sach moi:
+    chuan_hoa_ten.yaml (tu loai may / nha may, tu chi so, tu don vi: ca, kip, shift, tuan, week, thang...) va
+    ten_goi_map._TU_LOAI (line / chuyen / day chuyen, model, ma model, vat tu, cong doan...)."""
+    cfg = _cfg_load()
+    out: set = set(cfg["may_tu_chi_so"]) | set(cfg["may_tu_don_vi"])
+    for ds in (cfg["may_tu_loai"], cfg["nm_tu_loai"]):
+        for t in ds:
+            out.update(t)
+    try:
+        from .ten_goi_map import _TU_LOAI
+
+        for mau, _loai in _TU_LOAI:
+            for cum in str(mau).split("|"):
+                out.update(_tok_chuoi(chuan(cum)))
+    except Exception as e:  # noqa: BLE001 — thieu nguon thi chi dung chuan_hoa_ten (luat "manh dau co so" van giu)
+        logger.warning("thuc_the: khong doc duoc tu loai ten_goi_map: %s", type(e).__name__)
+    return {w for w in out if w}
+
+
 def _ma_cach_khoang(text: Any, chi_muc: Any) -> List[Tuple[Dict[str, Any], List[str]]]:
     """[(lua chon {"ma", "loai", "khoa", "ma_go"}, [manh go])] cho cum 2..4 manh ASCII cach nhau CHI bang khoang
     trang, ghep lai khop DUNG MOT ma trong danh muc. Khong chac thi bo (giu duong cu): manh nao tu no da co trong
@@ -958,13 +978,22 @@ def _ma_cach_khoang(text: Any, chi_muc: Any) -> List[Tuple[Dict[str, Any], List[
     if not s or not isinstance(chi_muc, dict) or not chi_muc.get("theo_khoa"):
         return []
     toks = list(_MA_GO_RE.finditer(s))
+    tu_mien = _tu_mien()
     out: List[Tuple[Dict[str, Any], List[str]]] = []
     i = 0
     while i < len(toks):
         buoc = 1
+        # "ca 01", "line 1 2", "shift 01": manh dau la tu thuong cua mien, khong phai doan ma — ghep ra ma ca
+        # lam viec / line co that trong kho = loc sai im lang (tester luot 2b). Manh dau phai co chu so (doan dau
+        # cua ma model / vat tu) va khong manh nao la tu mien; khong chac thi khong ghep.
+        if not re.search(r"\d", toks[i].group(0)):
+            i += 1
+            continue
         for n in range(min(_CUM_TOI_DA, len(toks) - i), 1, -1):
             nhom = toks[i:i + n]
             if any(not s[nhom[j].end():nhom[j + 1].start()].isspace() for j in range(n - 1)):
+                continue
+            if any(chuan(m.group(0)) in tu_mien for m in nhom):
                 continue
             k = "".join(_khoa_ma(m.group(0)) for m in nhom)
             if len(k) < 4 or not re.search(r"[A-Z]", k) or not re.search(r"\d", k):

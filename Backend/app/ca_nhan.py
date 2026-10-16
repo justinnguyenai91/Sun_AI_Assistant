@@ -485,20 +485,25 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
     else:
         fac_goi_y = kb.get("nha_may") or nha_may_biet or (cu or {}).get("factory_code")
         r = kiem_ma(loai, x, fac_goi_y)
-        if r.get("nhieu_nha_may"):
-            # Luat chu SP 16/10: chi liet ke nha may nguoi hoi CO QUYEN. Con mot -> coi nhu khai o nha may do (di
-            # dung nhanh mot nha may: mo ho thi van hoi); khong con -> "khong thay", khong lo ten nha may.
+        if not fac_goi_y and (r.get("nhieu_nha_may") or r.get("factory")):
+            # Luat chu SP 16/10: chua biet nha may nao (cau / request / phien / ho so deu khong co) ma ten tim
+            # thay o nha may nao do -> chi neu / luu khi nguoi hoi CO QUYEN o do. Nhieu nha may: chi liet ke nha
+            # may co quyen, con mot -> nhanh mot nha may (mo ho thi van hoi); khong con -> "khong thay", khong lo
+            # ten nha may / ma.
             from app.planner import thuc_the as _tt
             from app.planner.factory_registry import api_code as _api
 
             duoc = set(await _tt.nha_may_co_quyen(token, ""))
-            con = [k for k in r["nhieu_nha_may"] if _api(k) in duoc]
-            if len(con) == 1:
-                r = kiem_ma(loai, x, con[0])
-            elif not con:
+            if r.get("nhieu_nha_may"):
+                con = [k for k in r["nhieu_nha_may"] if _api(k) in duoc]
+                if len(con) == 1:
+                    r = kiem_ma(loai, x, con[0])
+                elif not con:
+                    r = {}
+                else:
+                    r = dict(r, nhieu_nha_may=con)
+            elif _api(str(r.get("factory") or "")) not in duoc:
                 r = {}
-            else:
-                r = dict(r, nhieu_nha_may=con)
         ten = _TEN_LOAI[loai][0 if vi else 1]
         if r.get("mo_ho"):
             lst = "\n".join("• **%s** — %s" % (m, t) for m, t in r["mo_ho"])
