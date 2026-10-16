@@ -116,6 +116,17 @@ for f in ("app/planner/thuc_the.py", "app/config/chuan_hoa_ten.yaml"):
     for bad in ("leak", "cas01", "tms-0", "airleak", "fac01", "djvn", "fusing", "laser", "sta01"):
         check("grep %s %s" % (bad, f), bad not in s)
 
+# --- 8. Vong 2: don vi dinh / xa / noi ---
+for q in ["máy air leak test 2h", "máy air leak test 30d", "máy air leak test 2ngày", "máy air leak test 2 lần 3", "máy air leak test 1 ca 2",
+          "máy air leak test 2 days", "air leak test 2 주", "air leak test 2 시간", "máy air leak test 2 tháng 3"]:
+    r = r_(q)
+    check("v2 don vi -> khong chot may 2: " + q, ma(r) != "TMS-030-0001" and not r["khong_thay"], str(r)[:100])
+check("v2 1 va 2 ngay -> may 1", ma(r_("máy air leak test 1 và 2 ngày")) == "TMS-029-0001")
+check("v2 1 va 7 -> khong_thay", r_("máy air leak test 1 và 7")["khong_thay"])
+check("v2 1 & 2 / hoac -> nhieu", all(len(r_(q)["nhieu"]) == 2 for q in ["máy air leak test 1 & 2", "máy air leak test 1 hoặc 2"]))
+check("v2 fusing 2 ngay -> fusing", ma(r_("máy fusing 2 ngày")) == "TMS-020-0001")
+check("v2 test-1 dinh -> may 1", ma(r_("máy air leak test-1")) == "TMS-029-0001")
+
 # --- 7. Dot bien: ban sao tam, kiem test cua coder co bat duoc ---
 if "--dotbien" in sys.argv:
     import subprocess
