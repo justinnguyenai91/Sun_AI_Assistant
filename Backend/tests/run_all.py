@@ -891,6 +891,10 @@ UNIT = [
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
      ["tests/test_hieu_cau_chung.py"], ""),
+    # <1 s, tester: so LLM chen moi truong, factory/ky bia, chuoi con ngan, long sau 3000, dot bien
+    ("B65-5 lượt 1 tester — hieu_cau: số LLM chèn (args lồng, top/muc_tieu bịa, chữ số Ả Rập/full-width) không lọt, "
+     "factory/from-to bịa bị bỏ, cụm 't'/'ang nay' không nhận, lồng sâu 3000 không RecursionError, 4 đột biến bị bắt",
+     ["tests/test_hieu_cau_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
