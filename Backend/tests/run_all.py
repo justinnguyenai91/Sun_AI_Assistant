@@ -213,6 +213,8 @@ UNIT = [
     ("B65-7 lượt 2 — mã gõ kiểm trong danh mục từng loại (1861 model không thành line), trùng loại / nhà máy khác "
      "-> hỏi lại, máy + công cụ không lọc máy -> chưa hỗ trợ, câu rỗng nêu bộ lọc, nhà máy qua một cửa thuc_the",
      ["tests/test_b65_7_luot2.py"], ""),
+    ("B65-7 lượt 2 tester — mã gõ hoa/thường/vi-en-ko, từ thường không là mã, kho tắt giữ hành vi cũ",
+     ["tests/test_b65_7_luot2_tester.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
