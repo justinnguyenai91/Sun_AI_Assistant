@@ -916,6 +916,11 @@ UNIT = [
      ["tests/test_b67_danh_muc.py"], ""),
     ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
      ["tests/test_b67_danh_muc_tester.py"], ""),
+    # ~ vai s, Python thuan, 0 kho: lich su ky dong (ky truoc / 3 thang) Σ/Σ, ky so bien, 6 dot bien trong mkdtemp
+    ("B65-3c lượt 3a — mốc lịch sử kỳ đóng: kỳ mở không so, kỳ trước cùng độ dài/tháng lịch, 3 tháng lịch trước "
+     "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "
+     "số ⊂ kiem_so vi/en, ngang hàng từ xep_hang",
+     ["tests/test_moc_lich_su.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
