@@ -887,6 +887,10 @@ UNIT = [
     ("B10b-3a2 tester — trạm → máy trên SQL thật: máy không kéo trạm, máy của line/process/trạm không quét không ra, "
      "trạm hub chỉ ra máy, id trùng FAC01/DJVN1, trần cắt máy, 30.000 PO + 3.000 máy < 5 s, đột biến MAY_NGOAI_HUB",
      ["tests/test_lan_nghi_pham_tester_db.py"], "docker"),
+    # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
+    ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
+     "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
+     ["tests/test_hieu_cau_chung.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
