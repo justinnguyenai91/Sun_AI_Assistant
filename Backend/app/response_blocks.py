@@ -246,14 +246,21 @@ def _heatmap_block(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     # Uu tien cot % (OEE, ty le loi): to mau theo nguong de doc hon so tuyet doi.
     pct = [c for c in measures if c["type"] == "percent"]
-    preferred = next((c for c in pct if c["key"] in ("oee_pct", "defect_percent")), None)
+    # B65-3b: cot uu tien va chieu tot lay tu so chi so (config/danh_gia.yaml), khong danh sach / regex rieng
+    from app.planner import chi_so as _cs
+
+    def _muc(key: Any) -> Dict[str, Any]:
+        return _cs.SO.get(_cs.chi_so_cua_cot(key) or "") or {}
+
+    preferred = next((c for c in pct if _muc(c["key"]).get("heatmap_uu_tien")), None)
     value = preferred or (pct[0] if pct else measures[0])
     return {"type": "heatmap", "id": "h1", "data_ref": "t1",
             "x": x, "y": y, "y_label": _HM_OBJECT.get(y) if _HM_OBJECT.get(y) in cols else None,
             "value": value["key"], "value_type": value["type"],
             "value_options": [c["key"] for c in measures],
-            # cang thap cang tot (loi, dung may) -> client dao thang mau
-            "lower_is_better": bool(re.search(r"defect|loss|lỗi|dừng", value["key"], re.I))}
+            # cang thap cang tot (chieu thap_tot trong so: loi, dung may...) -> client dao thang mau; cot khong co
+            # trong so -> False (khong doan chieu theo ten cot)
+            "lower_is_better": _cs.chieu_cot(value["key"]) == "thap_tot"}
 
 
 # ---------------------------------------------------------------- link sang MES
