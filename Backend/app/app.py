@@ -287,9 +287,11 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
 
 
 def _first_factory_code(text: str) -> str | None:
-    """Ma nha may dau tien (da cau hinh) xuat hien trong cau."""
+    """Ma nha may dau tien (da cau hinh) xuat hien trong cau. B65-7: doc qua mot cua thuc_the (ten nha may tu
+    registry / env, khong con luat lui regex coi "RA01" la nha may); van loc bang is_factory_code nhu cu."""
+    from app.planner import thuc_the
     from app.planner.scope_filters import is_factory_code
-    for cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text or "").upper()):
+    for cand in thuc_the.ten_nha_may_go(text):
         if is_factory_code(cand):
             return cand
     return None
@@ -304,7 +306,8 @@ def _keep_user_factory(original: str, rewritten: str) -> str:
 
     # Xet MOI ma nha may, khong chi ma dau tien: rewriter tung viet
     # "theo may TMS, nha may DJVN" -> ma dau (TMS) khop nen loi lot qua.
-    rew_all = [c for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(rewritten or "").upper()) if _isfc(c)]
+    from app.planner import thuc_the as _tt_k
+    rew_all = [c for c in _tt_k.ten_nha_may_go(rewritten) if _isfc(c)]
     fixed = str(rewritten)
     # Nha may khong phai may/line: "theo may TMS" la cum vo nghia rewriter bia ra.
     fixed = re.sub(rf"(?<!nh[\u00e0a]\s)(?<!nh[\u00e0a])(?:theo\s+)?(?:m[\u00e1a]y|line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s+{re.escape(orig_fc)}(?![-\w])\s*,?",
@@ -397,9 +400,9 @@ def _is_capability_question(text: str) -> bool:
     t = str(text or "")
     if not _CAPABILITY_RE.search(t):
         return False
-    from app.planner.scope_filters import is_factory_code as _fc, extract_scope_filters as _sf
+    from app.planner.scope_filters import extract_scope_filters as _sf
 
-    if any(_fc(c) for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", t.upper())):
+    if _first_factory_code(t):
         return False
     if _has_time_phrase(t) or _sf(t):
         return False
@@ -610,17 +613,23 @@ def _out_of_scope(text: str):
 def _unknown_factory_in_text(text: str):
     """Ten nha may nguoi dung go nhung he thong khong biet -> hoi lai, khong lay
     nha may cua ngu canh roi tra so lieu cua nha may KHAC."""
+    # B65-7: mot cua thuc_the. "nha may <ten>" ma ten khong co trong registry / env -> la (thuc_the da bo tu thuong
+    # "cua / nao / khac" va ten go thieu kieu "FAC0" de resolver tu sua — hoi quy 18/09).
+    from app.planner import thuc_the
     from app.planner.scope_filters import is_factory_code, known_factory_codes
 
+    try:
+        nm = thuc_the.nha_may_trong_cau(text)
+    except Exception:  # noqa: BLE001 — khong chac thi khong chan cau
+        return None
+    if nm["la"]:
+        return nm["la"][0]
+    # Ten registry biet nhung env cua phien nay khong cau hinh (vd ten moi truong test tren prod): voi phien nay van
+    # la nha may KHONG biet, nhu truoc khi gom — khong lang le roi ve nha may ngu canh.
     known = {str(k).upper() for k in (known_factory_codes() or [])}
-    for m in re.finditer(r"(?:nh[aà]\s*m[aá]y|factory|plant)\s+([A-Za-z][A-Za-z0-9_\-]{2,15})", str(text or ""), re.IGNORECASE):
-        cand = m.group(1).upper()
-        if cand in ("NÀO", "NAO", "KHAC", "KHÁC"):
-            continue
+    for cand in (nm["ten"] if known else []):
         if is_factory_code(cand):
             continue
-        # Go thieu / go sai ("FAC0" -> FAC01_CLOUD): de resolver tu sua, dung tu
-        # choi — da lam hong ca cau hoi tiep theo trong phien (hoi quy 18/09).
         if len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in known):
             continue
         return cand
@@ -933,6 +942,142 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
             out["from"], out["to"] = a.isoformat(), b.isoformat()
     except (TypeError, ValueError):
         pass
+    return out
+
+
+async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
+    """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
+
+    Ma / ten may nguoi dung go -> KIEM trong danh muc kho tung loai (line, model / vat tu, may, cong doan) cua nha
+    may cau / ngu canh roi moi chon bo loc; khong doan loai theo hinh dang ma. Tra dict:
+      "ma_go": {ma: khoa bo loc} cho planner._ap_ma_go; "kq": ket qua phan_loai_ma_go (cau rong dung "khong_thay");
+      "hoi": (nguon, cau, name_options | None) khi phai hoi lai / noi chua ho tro (noi goi tra luon, 0 planner).
+    Kho loi / danh muc rong / nha may chua ro -> {} (giu hanh vi cu). Khong chac -> khong hanh dong.
+    """
+    from app.planner import thuc_the as tt
+
+    from app.adapters import dw_reader
+
+    out: dict = {}
+    fc = str(factory or "").strip()
+    # Danh muc la ban sao trong kho: cau hinh tat doc kho thi khong doc (hanh vi cu), khong mo ket noi moi cau hoi
+    if not fc or not dw_reader.enabled():
+        return out
+    vi = str(locale or "vi").lower().startswith("vi")
+    nm = tt.ten_hien_thi(tt.api_code(fc))
+    ma_go: dict = {}
+    may: list = []           # [{"ma", "ten"}] may cau nhac, da chot
+    # 1) ma go thang
+    if tt.ma_go_trong_cau(user_input):
+        cm = await tt.nap_danh_muc_ma(fc)
+        if cm.get("theo_khoa"):
+            kq = tt.phan_loai_ma_go(user_input, fc, cm, chon=chon)
+            if kq["khong_thay"]:
+                # ma khong co o nha may nay: tim o nha may khac de GOI Y (khong tu doi nha may)
+                khac = {}
+                fac_api = tt.api_code(fc)
+                for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
+                    cm_f = await tt.nap_danh_muc_ma(f)
+                    if cm_f.get("theo_khoa"):
+                        khac[f] = cm_f
+                if khac:
+                    kq = tt.phan_loai_ma_go(user_input, fc, cm, khac, chon=chon)
+            out["kq"] = kq
+            if kq["mo_ho"]:
+                mh = kq["mo_ho"][0]
+                ten_l = ", ".join(tt.ten_loai(u["loai"], vi) for u in mh["lua_chon"])
+                cau = (("Mã “%s” có trong nhiều danh mục của nhà máy %s (%s) — bạn muốn xem theo loại nào?"
+                        % (mh["ma_go"], nm, ten_l)) if vi else
+                       ("Code “%s” is in several lists of factory %s (%s) — which one do you mean?"
+                        % (mh["ma_go"], nm, ten_l)))
+                cau += "\n" + "\n".join("• **%s** (%s)" % (u["ma"], tt.ten_loai(u["loai"], vi)) for u in mh["lua_chon"])
+                opts = [{"value": "%s=%s" % (u["khoa"], u["ma"]), "label": "%s (%s)" % (u["ma"], tt.ten_loai(u["loai"], vi)),
+                         "group": tt.ten_loai(u["loai"], True)} for u in mh["lua_chon"]]
+                out["hoi"] = ("ma_go_mo_ho", cau, opts)
+                return out
+            if kq["nha_may_khac"]:
+                out["hoi"] = ("ma_go_nha_may_khac", tt.cau_ma_nha_may_khac(kq, vi), None)
+                return out
+            for c in kq["chon"]:
+                ma_go[c["ma"]] = c["khoa"]
+                if c["khoa"] == tt.KHOA_MAY:
+                    may.append({"ma": c["ma"], "ten": ""})
+    # 2) ten may viet bang chu ("may airleak test 1") — danh muc may sinh tu kho
+    dm = await tt.nap_danh_muc_may(fc)
+    if dm:
+        r = tt.tim_may(user_input, fc, dm, chon)
+        if not (r["chon"] or r["mo_ho"] or r["nhieu"] or r["khong_thay"]) and tt.co_tu_loai_may(user_input):
+            # cau co "may <ten>" ma nha may nay khong co: xem nha may khac de GOI Y (tim_may khong tu doi nha may)
+            dm_all = list(dm)
+            fac_api = tt.api_code(fc)
+            for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
+                dm_all.extend(await tt.nap_danh_muc_may(f))
+            if len(dm_all) > len(dm):
+                r = tt.tim_may(user_input, fc, dm_all, chon)
+        if r["mo_ho"]:
+            cau = ("Tên máy này ứng với %d máy ở nhà máy %s — bạn muốn xem máy nào?" % (len(r["mo_ho"]), nm)
+                   if vi else "This machine name matches %d machines at factory %s — which one?" % (len(r["mo_ho"]), nm))
+            cau += "\n" + "\n".join("• **%s** — %s" % (o["ma"], o["ten"]) for o in r["mo_ho"])
+            opts = [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": "máy"} for o in r["mo_ho"]]
+            out["hoi"] = ("may_mo_ho", cau, opts)
+            return out
+        if r["khong_thay"]:
+            goi_y = r.get("goi_y_nha_may") or []
+            if vi:
+                cau = "Mình không tìm thấy máy đó trong danh mục máy của nhà máy %s." % nm
+                if goi_y:
+                    cau += " Có máy trùng tên ở nhà máy %s — bạn muốn xem nhà máy đó không? (Mình không tự đổi nhà máy.)" \
+                           % ", ".join(goi_y)
+                else:
+                    cau += " Bạn ghi rõ tên hoặc mã máy giúp mình."
+            else:
+                cau = "I could not find that machine in the machine list of factory %s." % nm
+                cau += (" A machine with that name exists at %s — do you want that factory? (I will not switch on my "
+                        "own.)" % ", ".join(goi_y)) if goi_y else " Please give the exact machine name or code."
+            out["hoi"] = ("may_khong_thay", cau, None)
+            return out
+        for o in ([r["chon"]] if r["chon"] else []) + list(r["nhieu"] or []):
+            if all(o["ma"] != x["ma"] for x in may):
+                may.append({"ma": o["ma"], "ten": o["ten"]})
+            else:
+                for x in may:
+                    if x["ma"] == o["ma"] and not x["ten"]:
+                        x["ten"] = o["ten"]
+    if may:
+        tool = None
+        if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
+            from app.planner.tool_selector import tool_by_name
+            tool = tool_by_name(str(tool_plan["tool"])) or None
+        if tool is not None and "equipment" not in [str(x) for x in (tool.get("group_by") or [])]:
+            # Cong cu da chon khong loc duoc theo may -> noi chua ho tro (luat B65-4d), KHONG tra tong nha may thay
+            # cho so cua mot may (1860).
+            from app.planner.tool_selector import tools as _tools_m
+            ten_m = ", ".join("**%s**%s" % (x["ma"], (" (%s)" % x["ten"]) if x["ten"] else "") for x in may)
+            # cai lam duoc theo may doc tu tools.yaml (cong cu co chieu equipment), khong viet cung
+            duoc = []
+            for t in _tools_m():
+                if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
+                    lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
+                    if lp and lp[0 if vi else 1] not in duoc:
+                        duoc.append(lp[0 if vi else 1])
+            cau = (("Sun đã nhận ra máy %s, nhưng công cụ dữ liệu cho câu này chưa hỗ trợ lọc theo máy — mình không "
+                    "đưa số tổng nhà máy thay thế." % ten_m) if vi else
+                   ("Sun recognised machine %s, but the data tool for this question cannot filter by machine yet — "
+                    "no factory-wide figure is given instead." % ten_m))
+            if duoc:
+                cau += (" Theo máy mình xem được: %s." if vi else " Per machine I can show: %s.") % ", ".join(duoc)
+            out["hoi"] = ("may_chua_ho_tro", cau, None)
+            return out
+        if len(may) == 1:
+            ma_go[may[0]["ma"]] = tt.KHOA_MAY
+            if tool is not None and isinstance(tool_plan.get("args"), dict):
+                tool_plan["args"]["equipment"] = may[0]["ma"]
+        else:
+            # >= 2 may: khong lay mot may lang le; bo khoa may khoi ma_go (de duong cu / ghi chu nhieu ma lo)
+            for x in may:
+                ma_go.pop(x["ma"], None)
+    if ma_go:
+        out["ma_go"] = ma_go
     return out
 
 
@@ -1306,8 +1451,9 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
     # noi dung ly do do, dung cau chung chung "chua co du lieu".
     _note = plan.get("_empty_note")
     if isinstance(_note, str) and _note.strip():
-        return _note.strip()
-    fs = plan.get("filters") or {}
+        # B65-7 (chu SP 16/10, hoi thoai 1861): moi cau rong neu bo loc da dung, ke ca khi adapter biet ly do
+        return _note.strip() + _dong_bo_loc(plan, is_vi)
+    fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     entity = str(plan.get("entity") or "")
     d_from, d_to = str(fs.get("from") or ""), str(fs.get("to") or "")
     period = _period_phrase(d_from, d_to, is_vi)
@@ -1349,21 +1495,62 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
         head = (f"**Không có {label} nào** được ghi nhận{where}{when}."
                 if is_vi else f"**No {label}** were recorded{where}{when}.")
         if still_open:
-            tail = (" Kỳ này chưa kết thúc — số liệu có thể chưa được nhập đủ."
-                    if is_vi else " This period is still open — data may not be fully entered yet.")
+            tail = _KY_MO_RONG[0] if is_vi else _KY_MO_RONG[1]
     else:
         head = (f"Chưa có {label}{where}{when}."
                 if is_vi else f"No {label}{where}{when}.")
         if still_open:
-            tail = (" Kỳ này chưa kết thúc — số liệu có thể chưa được nhập đủ."
-                    if is_vi else " This period is still open — data may not be fully entered yet.")
+            tail = _KY_MO_RONG[0] if is_vi else _KY_MO_RONG[1]
 
     # Chi goi y noi dieu kien khi that su co dieu kien de noi.
     narrowing = [k for k in ("lineCode", "equipmentCode", "processCode", "modelId") if fs.get(k)]
     if narrowing and is_event:
         tail += (f" (Truy vấn đang lọc theo {', '.join(narrowing)}; bỏ bớt điều kiện sẽ thấy phạm vi rộng hơn.)"
                  if is_vi else f" (Filtered by {', '.join(narrowing)}; drop it for a wider view.)")
-    return head + tail
+    return head + tail + _dong_bo_loc(plan, is_vi)
+
+
+# B65-7 (chu SP 16/10, hoi thoai 1861): ky dang mo chi noi SU THAT "chua ket thuc", khong doan ly do rong ("chua nhap
+# du" / "chua duoc cap quyen") khi chua kiem duoc ly do do.
+_KY_MO_RONG = (" Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn.",
+               " This period is still open; figures are as of the query time.")
+# Khoa bo loc -> (ten vi, ten en), thu tu hien thi
+_BO_LOC_TEN = (
+    ("lineCode", "line", "line"), ("lineCodes", "line", "lines"), ("lineName", "tên line", "line name"),
+    ("modelCode", "model", "model"), ("modelCodes", "model", "models"), ("equipmentCode", "máy", "machine"),
+    ("processCode", "công đoạn", "process"), ("materialCode", "vật tư", "material"),
+    ("partnerCode", "nhà cung cấp", "supplier"),
+)
+
+
+def _dong_bo_loc(plan: dict, is_vi: bool) -> str:
+    """Dong "Bo loc da dung: nha may · ky · line/model/may · chi so" — doc tu ke hoach DA CHAY, khong tu cau hoi."""
+    plan = plan if isinstance(plan, dict) else {}
+    fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+    phan = []
+    if fs.get("factoryCode"):
+        try:
+            from app.planner.factory_registry import display_name
+            nm = display_name(str(fs["factoryCode"]))
+        except Exception:  # noqa: BLE001
+            nm = str(fs["factoryCode"])
+        phan.append(("nhà máy %s" if is_vi else "factory %s") % nm)
+    ky = _period_phrase(str(fs.get("from") or ""), str(fs.get("to") or ""), is_vi)
+    if ky:
+        phan.append(("kỳ %s" if is_vi else "period %s") % ky)
+    for k, vi, en in _BO_LOC_TEN:
+        v = fs.get(k)
+        if isinstance(v, (list, tuple)):
+            v = ", ".join(str(x) for x in v if x not in (None, ""))
+        if v not in (None, "") and str(v).strip():
+            phan.append("%s %s" % (vi if is_vi else en, str(v).strip()))
+    entity = str(plan.get("entity") or "")
+    lp = _EVENT_ENTITY_LABELS.get(entity) or _DATA_ENTITY_LABELS.get(entity)
+    if lp:
+        phan.append(("chỉ số: %s" if is_vi else "metric: %s") % (lp[0] if is_vi else lp[1]))
+    if not phan:
+        return ""
+    return ("\n\nBộ lọc đã dùng: " if is_vi else "\n\nFilters used: ") + " · ".join(phan) + "."
 
 
 
@@ -2161,11 +2348,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _strength = _data_request_strength(user_input)
             # Nhac ten nha may da biet ("cua DJVN", "TMS") = chac chan hoi du lieu.
             if _strength != "strong":
-                from app.planner.scope_filters import is_factory_code as _isfc
-                for _cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(user_input).upper()):
-                    if _isfc(_cand):
-                        _strength = "strong"
-                        break
+                if _first_factory_code(user_input):
+                    _strength = "strong"
             if _strength != "strong":
                 # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
                 try:
@@ -2684,11 +2868,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 saved_now = await context_manager.get_context(session_id)
                 resolved_fc = (saved_now or {}).get("factory_code")
             if not resolved_fc:
-                import re as _re
-                for cand in _re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(effective_input).upper()):
-                    if is_factory_code(cand):
-                        resolved_fc = cand
-                        break
+                resolved_fc = _first_factory_code(effective_input)
             if not resolved_fc or not is_factory_code(resolved_fc):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -2697,6 +2877,49 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "planner_result": {"data": [], "count": 0},
                     "needs_factory": True,
                 }
+
+        # B65-7 luot 2 (hoi thoai 1860 / 1861): ma / ten may nguoi dung go -> KIEM trong danh muc kho tung loai cua
+        # nha may cau (khong co thi nha may ngu canh) roi moi chon bo loc. Mo ho / ma o nha may khac / may ma cong cu
+        # khong loc duoc -> hoi lai / noi chua ho tro; ma khong thay -> cau rong noi ro da tim o dau. Loi -> duong cu.
+        _ma_go_kq = None
+        try:
+            _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
+            _fc_mg = _first_factory_code(user_input) or _mc_mg.get("factoryCode") or _mc_mg.get("factory")
+            _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale)
+        except Exception as _e:  # noqa: BLE001 — kiem ma hong khong lam vo cau hoi
+            logger.warning("[MaGo] khong kiem duoc ma go: %s", type(_e).__name__)
+            _r_mg = {}
+        _ma_go_kq = _r_mg.get("kq")
+        if _r_mg.get("ma_go"):
+            planner_request["_ma_go"] = dict(_r_mg["ma_go"])
+            logger.info("[MaGo] %s", _r_mg["ma_go"])
+        if _r_mg.get("hoi"):
+            _nguon_mg, _cau_mg, _opts_mg = _r_mg["hoi"]
+            logger.info("[HoiLai] %s: %s", _nguon_mg, str(user_input)[:120])
+            kiem_so.ghi_nguon(van_ban=_cau_mg)  # ma / ten may doc tu danh muc kho, khong qua LLM
+            await _persist_exchange(_cau_mg)
+            _tp_mg = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
+            _p_mg = None if _tp_mg.get("from") else _time_expressions_find(user_input)
+            _chua_ht = _nguon_mg == "may_chua_ho_tro"
+            _dec_mg = {"mode": "abstain" if _chua_ht else "clarify", "viz": None, "target": None,
+                       "filters": _bo_loc_quyet_dinh(_fc_mg, _tp_mg.get("from") or (_p_mg or {}).get("from"),
+                                                     _tp_mg.get("to") or (_p_mg or {}).get("to"))}
+            if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
+                _dec_mg["entity"] = tool_plan["entity"]
+            _body_mg = {
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": "chat" if _chua_ht else "clarify", "source": _nguon_mg},
+                "decision": _dec_mg,
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _cau_mg,
+                "session_id": session_id,
+            }
+            if _chua_ht:
+                _body_mg["abstain"] = {"reason": _nguon_mg}
+            if _opts_mg:
+                _body_mg["needs_name"] = True
+                _body_mg["name_options"] = _opts_mg
+            return JSONResponse(content=_body_mg)
 
         # B07b: ten goi chu SP da duyet ("main box", "line rotor a") -> ma. Ten tro nhieu ma -> HOI LAI, khong doan.
         # Doc tren loi NGUYEN VAN: bo viet lai cau co the lam mat / doi ten. FE bam nut -> gui lai cung cau kem
@@ -3161,21 +3384,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
             analysis_text = _empty_result_message(_plan_for_msg, locale)
+            # B65-7 (chu SP 16/10, hoi thoai 1861): ma nguoi dung go khong co trong danh muc nao -> noi ro da tim
+            # o danh muc nao, nha may nao. KHONG con cau "co the chua duoc cap quyen": chua kiem duoc thi khong doan.
+            _kq_mg = locals().get("_ma_go_kq")
+            if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay"):
+                from app.planner import thuc_the as _tt_r
+                _ct = _tt_r.cau_khong_thay_ma(_kq_mg, str(locale or "vi").lower().startswith("vi"))
+                if _ct:
+                    analysis_text += "\n\n" + _ct
             kiem_so.ghi_nguon(van_ban=analysis_text)  # B65-2: cau co dinh tu ke hoach (ky, nha may)
-            # Dang chay duoi quyen cua chinh nguoi dung: bang rong co the la "chua co
-            # so lieu" MA CUNG co the la "khong duoc cap quyen xem". MES tra 200 rong
-            # cho ca hai truong hop nen khong the biet chac -> neu ca hai kha nang,
-            # khong khang dinh mot chieu.
-            if _mes_user_token:
-                _vi_note = str(locale or "vi").lower().startswith("vi")
-                analysis_text += (
-                    "\n\nLưu ý: truy vấn chạy bằng quyền của tài khoản bạn trên MES. "
-                    "Bảng rỗng có thể do chưa có số liệu, hoặc do tài khoản của bạn "
-                    "chưa được cấp quyền xem phần dữ liệu này."
-                    if _vi_note else
-                    "\n\nNote: this ran with your own MES permissions. An empty result may mean "
-                    "there is no data yet, or that your account cannot access this data."
-                )
         if isinstance(result, list) and len(result) > 0:
             try:
                 from app.ai.synthesis import generate_analysis
@@ -3187,8 +3404,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _fs = (execution_plan or {}).get("filters") or {}
                 # Chi kem cau viet lai khi nha may trong do KHOP ke hoach da chay:
                 # cau viet lai sai nha may tung lam nhan xet noi "day la du lieu DJVN".
-                _rw_fcs = {c for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(effective_input).upper())
-                           if _is_fc(c)}
+                from app.planner import thuc_the as _tt_s
+                _rw_fcs = {c for c in _tt_s.ten_nha_may_go(effective_input) if _is_fc(c)}
                 _plan_fc = str(_fs.get("factoryCode") or "").upper()
                 if effective_input != user_input and (not _rw_fcs or _rw_fcs == {_plan_fc}):
                     synthesis_question = f"{user_input}\n(Dữ liệu được truy vấn theo: {effective_input})"

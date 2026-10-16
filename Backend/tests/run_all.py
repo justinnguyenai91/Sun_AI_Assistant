@@ -208,6 +208,17 @@ UNIT = [
     ("B65-4d — H1859: E5 chat + đổi nhà máy/kỳ -> dự phòng, E4 'lỗi gì' -> lỗi theo symptom giữ nhà máy/kỳ, "
      "nhãn gop_y theo lớp, 1 câu người dùng = 1 dòng messages, tầng 6 prompt + nhãn cột, kiem_ky_thuat",
      ["tests/test_b65_4d.py"], ""),
+    # ~1 s, ham thuan + ket noi kho gia (0 DB): ten may tu danh muc, may khong so = so 1, nha may tu factory_registry
+    ("B65-7 lượt 1 — thuc_the: nhà máy / máy một cửa (viết liền/tách, máy anh em -> hỏi lại, khác nhà máy -> gợi ý)",
+     ["tests/test_b65_7_thuc_the.py"], ""),
+    ("B65-7 lượt 1 tester — số lượng/thời gian sau tên máy không là số máy, DELETED cùng tên, ca phá",
+     ["tests/test_b65_7_tester.py"], ""),
+    # ~10 s, ham thuan + danh muc gia + POST /analyze gia (0 Groq / MES / DB): hoi thoai 1861, 1860
+    ("B65-7 lượt 2 — mã gõ kiểm trong danh mục từng loại (1861 model không thành line), trùng loại / nhà máy khác "
+     "-> hỏi lại, máy + công cụ không lọc máy -> chưa hỗ trợ, câu rỗng nêu bộ lọc, nhà máy qua một cửa thuc_the",
+     ["tests/test_b65_7_luot2.py"], ""),
+    ("B65-7 lượt 2 tester — mã gõ hoa/thường/vi-en-ko, từ thường không là mã, kho tắt giữ hành vi cũ",
+     ["tests/test_b65_7_luot2_tester.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",

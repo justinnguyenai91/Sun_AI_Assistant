@@ -136,12 +136,15 @@ def _loai_tu_match(m: "re.Match") -> Optional[str]:
 def _la_nha_may(code: str) -> bool:
     """Chi ma nha may DA CAU HINH (MES_FACTORY_BASE_URLS), thieu cau hinh thi chi ten mac dinh. Khong dung luat lui
     [A-Z]{2,6}\\d{1,4} cua is_factory_code: "RA01" (ma line) se thanh nha may va bi cat khoi gia tri khai."""
-    from app.planner.factory_registry import _DEFAULT_API_CODES
+    from app.planner import thuc_the
     from app.planner.scope_filters import known_factory_codes
 
+    # B65-7: mot cua thuc_the.la_ma_nha_may (env + registry, khong luat lui). Env co khoa thi CHI khoa env nhu cu:
+    # ten registry ma env khong dinh tuyen (vd ten moi truong test tren prod) luu vao ho so thi khong doc duoc.
     c = str(code or "").strip().upper()
     known = known_factory_codes()
-    return bool(c) and (c in known if known else c in _DEFAULT_API_CODES)
+    # isprintable: la_ma_nha_may bo Cc/Cf truoc khi so ("tms\x00" -> TMS); ma luu vao ho so phai sach nguyen van
+    return bool(c) and c.isprintable() and thuc_the.la_ma_nha_may(c) and (c in known if known else True)
 
 
 def tach_khai_bao(text: Any) -> Optional[Dict[str, Any]]:

@@ -357,10 +357,11 @@ check("tu loai xa hon 40 ky tu khong chon loai", mh(tim("công đoạn " + "a " 
 check("tu loai trong 40 ky tu van chon loai", tim("công đoạn   shaft", "TMS")["filters"] == {"processCode": "06S1"})
 # hai nha may trong cau: app.py dung _first_factory_code, resolver dung _find_factory — phai cung regex, cung "lay dau"
 rs_src = open(os.path.join(BACKEND, "app", "planner", "semantic_resolver.py"), encoding="utf-8").read()
-_rx = 'r"[A-Z][A-Z0-9_]{1,15}(?!-)"'
+# B65-7 luot 2: ca hai qua MOT cua thuc_the.ten_nha_may_go (thay cho cung regex)
+_rx = "thuc_the.ten_nha_may_go("
 fn = src[src.index("def _first_factory_code"):src.index("def _keep_user_factory")]
-check("app._first_factory_code va resolver._find_factory cung regex", _rx in fn and _rx in rs_src)
-check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in re.findall" in fn)
+check("app._first_factory_code va resolver._find_factory cung mot cua", _rx in fn and _rx in rs_src)
+check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in thuc_the.ten_nha_may_go" in fn)
 # reviewer B07b2 (b): bo lan doc phien thua — merge_context_with_request da dua factory_code cua phien vao
 # context.factoryCode (tests/test_ten_goi_map.py kiem). Kiem con: cau > context, va KHONG con doc phien rieng.
 check("app.py ten goi: thu tu cau > context (phien da gop vao context)",

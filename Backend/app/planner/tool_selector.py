@@ -327,28 +327,14 @@ _TACH_CHIEU_KO_RE = re.compile(r"([가-힣]{1,8})별")
 # "nha may kia / con lai / khac", "the other factory": cau doi nha may ma khong neu ten (doc tren cau da bo dau)
 _NHA_MAY_KHAC_RE = re.compile(
     r"\b(?:nha\s*may|xuong)\s+(?:kia|con\s+lai|khac|ben\s+kia)\b|\bother\s+(?:factory|plant|site)\b|다른\s*공장")
-_TEN_NHA_MAY_CACHE: Dict[str, Any] = {}
 
 
-def _ten_nha_may_re():
-    """Mau nhan MOI ten nha may da biet (khoa env MES_FACTORY_BASE_URLS, khoa + ma API cua factory_registry), cho
-    phep cach / gach giua ky tu ("dj vn 1"). Dung tu cau hinh -> them nha may khong phai sua o day."""
-    from . import factory_registry as fr
-    from .scope_filters import known_factory_codes
+def _ten_nha_may_trong(text: Any) -> List[str]:
+    """MOI ten nha may da biet trong cau (khoa env + khoa / ma API factory_registry, cho phep cach / gach giua ky tu
+    "dj vn 1"). B65-7: mot cua thuc_the — "NXT-01" khong con bi doc thanh ten (B09c2b5a)."""
+    from . import thuc_the
 
-    ten = set(known_factory_codes())
-    try:
-        ma = fr._codes()
-        ten |= set(ma.keys()) | set(ma.values())
-    except Exception:  # noqa: BLE001 — bang ma hong thi chi dung khoa env
-        pass
-    ten = sorted({str(x).strip().upper() for x in ten if str(x).strip()}, key=len, reverse=True)
-    khoa = "|".join(ten)
-    if _TEN_NHA_MAY_CACHE.get("khoa") != khoa:
-        mau = "|".join(r"[\s\-]*".join(re.escape(ch) for ch in x) for x in ten)
-        _TEN_NHA_MAY_CACHE["khoa"] = khoa
-        _TEN_NHA_MAY_CACHE["re"] = re.compile(r"(?<![A-Z0-9])(?:%s)(?![A-Z0-9])" % mau) if mau else None
-    return _TEN_NHA_MAY_CACHE.get("re")
+    return thuc_the.ten_nha_may_go(text)
 # Cong cu luat (R0) da co duong rieng; khong doi sang doc bang cu
 _TOOL_LUAT = ("truy_vet", "hoi_sau")
 
@@ -397,9 +383,7 @@ def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
             # Moi cach goi (TMS / FAC01 / FAC01_PROD / "dj vn 1", hoa thuong, co dau) ve cung ma API roi moi so:
             # truoc day chi biet khoa env -> "the con DJVN1?" tren bang TMS o lai bang cu (tra so nha may kia)
             khong_dau = _chuan(t)
-            mau = _ten_nha_may_re()
-            for mm in (mau.finditer(khong_dau.upper()) if mau else ()):
-                ten = re.sub(r"[\s\-]", "", mm.group(0))
+            for ten in _ten_nha_may_trong(t):
                 if api_code(ten) != fac_bang:
                     return "nha_may:" + ten
             # "nha may kia / con lai": khong suy ra nha may nao (planner / hoi lai lo), chi khong doc bang cu
@@ -674,7 +658,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     allowed = [str(x) for x in (tool.get("group_by") or [])]
 
     # 1) Nha may nguoi dung tu go
-    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text).upper()):
+    for tok in _ten_nha_may_trong(text):
         if is_factory_code(tok):
             if args.get("factory") != tok:
                 logger.info("[Schema] nha may theo cau goc: %s (thay cho %s)", tok, args.get("factory"))
@@ -967,11 +951,7 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     if not (_HOI_SAU_CHU_THE_RE.search(t) or p or raw_ctx_lines):
         return None
     args: Dict[str, Any] = {"chi_so": chi_so}
-    fac = ""
-    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", t.upper()):
-        if is_factory_code(tok):
-            fac = tok
-            break
+    fac = next((x for x in _ten_nha_may_trong(t) if is_factory_code(x)), "")
     fac = fac or str(ctx.get("factory_code") or "").strip().upper()
     if fac and is_factory_code(fac):
         args["factory"] = fac
@@ -1123,7 +1103,7 @@ def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]
     out["args"].update({"chieu": chieu, "ten": ten, "ma": ma})
     # Nha may go trong cau — bo phan ma ra truoc (ma nhan co the giong dang ma nha may)
     con = t[:a] + " " + t[b:]
-    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", con.upper()):
+    for tok in _ten_nha_may_trong(con):
         if is_factory_code(tok):
             out["args"]["factory"] = tok
             break
@@ -1520,7 +1500,7 @@ def _plan_chieu_moi(dim: str, text: str, ctx: Optional[dict], cot: Optional[List
 # H1859 (15/10): phien dang xem bang DJVN, "thế còn TMS ?" -> LLM hieu TMS la "Transportation Management System" va
 # tra loi xa giao. B65-4 coi chat la quyet dinh cuoi nen khong cong nao keo lai. Nay: bo chon noi chat, phien CO bang,
 # va cau nhac mot thu KHAC bang dang xem (ten nha may / moc thoi gian / loai du lieu kem dang hoi) -> tra None de app.py
-# chay duong du phong (cong tu khoa cu). Ten nha may lay tu env + factory_registry (_ten_nha_may_re), tu vung tu
+# chay duong du phong (cong tu khoa cu). Ten nha may lay tu env + factory_registry (_ten_nha_may_trong -> thuc_the), tu vung tu
 # ontology — khong viet cung ten nao o day. Cau nhac lai DUNG bang dang xem ("Sao ban phan dinh KPI san xuat?")
 # van la phan ung / gop y voi bang do -> giu chat.
 _E5_CAU_TOI_DA = 200
@@ -1563,10 +1543,8 @@ def _ep_khoi_chat(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
         return None
     khong_dau = _chuan(t)
     # a) Ten nha may khac nha may cua bang (moi cach goi ve cung ma API truoc khi so)
-    mau = _ten_nha_may_re()
     fac_bang = api_code(c.get("factory_code"))
-    for mm in (mau.finditer(khong_dau.upper()) if mau else ()):
-        ten = re.sub(r"[\s\-]", "", mm.group(0))
+    for ten in _ten_nha_may_trong(t):
         if not fac_bang or api_code(ten) != fac_bang:
             return "nha_may:" + ten
     # c) Moc thoi gian (khac 'now') khac ky cua bang
