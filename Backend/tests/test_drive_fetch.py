@@ -486,7 +486,7 @@ check("7l gio_vn chi import datetime",
 lr_src = open(os.path.join(os.path.dirname(df.__file__), "load_raw.py"), "r", encoding="utf-8").read()
 lr_mods = {m.group(1) for m in re.finditer(r"^(?:import|from)\s+([\w.]+)", lr_src, re.M)}
 check("7l load_raw chi import stdlib + app.dw.drive_fetch (%s)" % sorted(lr_mods),
-      {m for m in lr_mods if m.split(".")[0] not in STDLIB | {"hashlib", "secrets", "shlex", "subprocess"}}
+      {m for m in lr_mods if m.split(".")[0] not in STDLIB | {"hashlib", "secrets", "shlex", "shutil", "subprocess"}}
       == {"app.dw"} and re.findall(r"^from app\.dw import (\w+)", lr_src, re.M) == ["drive_fetch"])
 t = tempfile.mkdtemp(prefix="sun_drive_ct_")
 try:
