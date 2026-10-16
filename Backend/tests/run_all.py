@@ -149,6 +149,13 @@ UNIT = [
      "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
+    ("B65-3b: sổ chỉ số một nguồn (danh_gia.yaml chi_so) — chiều tốt H47–H50, vượt 100 = đạt + ghi chú, tồn kho "
+     "không chấm, kỳ mở có ngưỡng 'đến giờ có N line dưới X' (ca 7383), sổ lỗi → không chấm, heatmap theo sổ, "
+     "grep gác 0 danh sách chỉ số cứng",
+     ["tests/test_so_chi_so_chung.py"], ""),
+    ("B65-3b tester: 'vẫn tính là đạt' chỉ khi có ngưỡng và đạt (kỳ mở / không ngưỡng chỉ nêu vượt), heatmap giữ "
+     "chiều thấp-tốt cho mọi khoá regex cũ defect|loss|lỗi|dừng (lossMinutes, lossCount, defectCount, cột tiếng Việt)",
+     ["tests/test_b65_3b_tester.py"], ""),
     ("B65-1 lượt 3: '95,5' = 95.5 (synthesis/_sap_theo, chuỗi EN không đổi), ví dụ OEE = OA x OP x OQ, xếp hạng "
      "sau enrich, tháng trống chỉ nêu riêng khi limit/order_by, checker ty_le_gop + chuỗi H437",
      ["tests/test_b65_1_luot3.py"], ""),

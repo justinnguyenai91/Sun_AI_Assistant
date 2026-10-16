@@ -10,5 +10,301 @@
 #       defect: {max: 1.5}         # tỷ lệ lỗi %, đạt khi <= max
 #     "*":
 #       oee: {min: 75}
-# Tên chỉ số: plan_attainment, defect, yield, oa, op, oq, oee.
+# Tên chỉ số: khoá trong mục `chi_so` bên dưới (plan_attainment, defect, yield, oa, op, oq, oee...).
 nguong: {}
+
+# B65-3b — SỔ CHỈ SỐ MỘT NGUỒN (planner/chi_so.py, ai/nhan_dinh.py, response_blocks.py đọc mục này).
+# Chiều tốt theo chủ SP 16/10/2026 (H47–H50, docs/kho-du-lieu-MES.md "Chi tiết chấm ngưỡng").
+# Thứ tự khoá = thứ tự ưu tiên khi nêu trong bản nhận định.
+#
+# Trường của mỗi chỉ số:
+#   ten_vi / ten_en  tên gọi khi nói với người dùng; ky_hieu = tên ngắn trong công thức OEE (OA × OP × OQ)
+#   don_vi           "%", "pcs", "phút", "lần", "giờ", "ngày", "giây", "pcs/giờ", "ppm"
+#   chieu            cao_tot (đạt khi ≥ min) | thap_tot (đạt khi ≤ max) | khoang (min..max) | khong_cham
+#   cham             luon          = 7 tỷ lệ sản xuất/OEE: luôn có trạng thái (không ngưỡng → "không có ngưỡng")
+#                    khi_co_nguong = tỷ lệ ngoài sản xuất (PO, IQC, PM, kho) và số tuyệt đối H47: chỉ chấm khi có
+#                                    ngưỡng (chính thức hoặc anh đặt) — bảng lịch / vật tư / IQC không ngưỡng giữ
+#                                    nguyên như trước, chiều tốt vẫn khai ở đây cho bản đồ nhiệt và lượt sau
+#                    gia_dinh      = H50: chỉ chấm khi người dùng đặt ngưỡng giả định
+#   tran_100         true = > 100 là vô lý (bất thường, không chấm)
+#   vuot_100_dat     true = > 100 vẫn đạt, ghi chú "vượt kế hoạch X%" (H48)
+#   gop              cách gộp nhiều dòng (H42 b, Σtử ÷ Σmẫu): dat_ke_hoach | loi | hang_tot | kha_dung (OA) |
+#                    hieu_suat (OP) | nhan_thanh_phan (OEE = tích các thành phần) | khong
+#   thanh_phan       (nhan_thanh_phan) các chỉ số nhân với nhau; thanh_phan_cua: chỉ số cha (không có dòng tổng riêng)
+#   tinh_tu_dong     true = bảng thiếu cột % thì tính từng dòng từ cột tử / mẫu (cùng công thức gop)
+#   nhan_dien_cot    cột cho biết bảng có chỉ số này dù không có cột % (OEE: phút lịch / vận hành / chuẩn)
+#   mau_cot          cột mẫu: mẫu âm → bất thường dù % nằm trong 0..100
+#   tu_vi/mau_vi/tu_en/mau_en  nhãn tử / mẫu khi ghi "Σthực tế 1.023 ÷ Σkế hoạch 1.507"
+#   cot              cột trong bảng mang giá trị chỉ số (thứ tự = ưu tiên)
+#   ten_goi          tên khác (phép tính / tóm tắt theo line gọi chỉ số bằng tên này)
+#   heatmap_uu_tien  true = bản đồ nhiệt ưu tiên tô theo cột này
+chi_so:
+  plan_attainment:
+    ten_vi: Tỷ lệ đạt kế hoạch
+    ten_en: Plan attainment
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    vuot_100_dat: true
+    gop: dat_ke_hoach
+    tinh_tu_dong: true
+    tu_vi: Σthực tế
+    mau_vi: Σkế hoạch
+    tu_en: Σactual
+    mau_en: Σplan
+    cot: [plan_attainment_percent]
+    ten_goi: [plan_attainment_percent, ty_le_dat]
+  defect:
+    ten_vi: Tỷ lệ lỗi
+    ten_en: Defect rate
+    don_vi: "%"
+    chieu: thap_tot
+    cham: luon
+    gop: loi
+    tinh_tu_dong: true
+    tu_vi: Σlỗi
+    mau_vi: Σthực tế
+    tu_en: Σdefects
+    mau_en: Σactual
+    cot: [defect_percent, Defect %, Tỷ lệ lỗi %]
+    ten_goi: [defect_percent, defect_rate, ty_le_loi]
+    heatmap_uu_tien: true
+  yield:
+    ten_vi: Chất lượng (yield)
+    ten_en: Yield
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    gop: hang_tot
+    tinh_tu_dong: true
+    tu_vi: Σ(thực tế − lỗi)
+    mau_vi: Σthực tế
+    tu_en: Σ(actual − defects)
+    mau_en: Σactual
+    cot: [yield_percent]
+    ten_goi: [yield_percent, yield_rate]
+  oee:
+    ten_vi: OEE
+    ten_en: OEE
+    ky_hieu: OEE
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    tran_100: true
+    gop: nhan_thanh_phan
+    thanh_phan: [oa, op, oq]
+    nhan_dien_cot: [work_minutes, operating_minutes, ideal_minutes]
+    cot: [oee_pct, OEE %]
+    ten_goi: [oee_pct]
+    heatmap_uu_tien: true
+  oa:
+    ten_vi: OA
+    ten_en: OA
+    ky_hieu: OA
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    tran_100: true
+    gop: kha_dung
+    thanh_phan_cua: oee
+    mau_cot: [work_minutes]
+    cot: [oa_pct, availability_pct]
+    ten_goi: [oa_pct, availability_pct, availability_rate]
+  op:
+    ten_vi: OP (hiệu suất)
+    ten_en: OP (performance)
+    ky_hieu: OP
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    tran_100: true
+    gop: hieu_suat
+    thanh_phan_cua: oee
+    cot: [op_pct, OP %]
+    ten_goi: [op_pct, performance_rate]
+  oq:
+    ten_vi: OQ
+    ten_en: OQ
+    ky_hieu: OQ
+    don_vi: "%"
+    chieu: cao_tot
+    cham: luon
+    tran_100: true
+    gop: hang_tot
+    thanh_phan_cua: oee
+    mau_cot: [totalActualQty, actualQty, actual_qty]
+    cot: [oq_pct]
+    ten_goi: [oq_pct, quality_rate]
+  defect_ppm:
+    ten_vi: Lỗi ppm
+    ten_en: Defect ppm
+    don_vi: ppm
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [defect_ppm]
+  tien_do_po:
+    ten_vi: Tiến độ lệnh SX
+    ten_en: PO progress
+    don_vi: "%"
+    chieu: cao_tot
+    cham: khi_co_nguong
+    vuot_100_dat: true
+    cot: [Tiến độ %]
+  fulfillment:
+    ten_vi: Tỷ lệ đáp ứng
+    ten_en: Fulfillment
+    don_vi: "%"
+    chieu: cao_tot
+    cham: khi_co_nguong
+    vuot_100_dat: true
+    cot: [fulfillment_pct]
+  ng_iqc:
+    ten_vi: Tỷ lệ NG IQC
+    ten_en: IQC NG rate
+    don_vi: "%"
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [Tỷ lệ NG %]
+  pass_rate:
+    ten_vi: Tỷ lệ đạt IQC
+    ten_en: IQC pass rate
+    don_vi: "%"
+    chieu: cao_tot
+    cham: khi_co_nguong
+    tran_100: true
+    cot: [pass_rate_pct]
+  pm_hoan_thanh:
+    ten_vi: PM hoàn thành
+    ten_en: PM done rate
+    don_vi: "%"
+    chieu: cao_tot
+    cham: khi_co_nguong
+    tran_100: true
+    cot: [done_rate_pct]
+  pm_dung_han:
+    ten_vi: PM đúng hạn
+    ten_en: PM on-time rate
+    don_vi: "%"
+    chieu: cao_tot
+    cham: khi_co_nguong
+    tran_100: true
+    cot: [on_time_rate_pct]
+  phut_dung:
+    ten_vi: Thời gian dừng
+    ten_en: Downtime
+    don_vi: phút
+    chieu: thap_tot
+    cham: khi_co_nguong
+    # khoa MES camelCase + cot tieng Viet: truoc B65-3b regex defect|loss|loi|dung bat duoc, giu chieu thap_tot
+    cot: [loss_minutes, line_loss_minutes, lossMinutes, loss_productive_minutes, Phút dừng, Thời gian dừng (phút)]
+  so_lan_dung:
+    ten_vi: Số lần dừng
+    ten_en: Stops
+    don_vi: lần
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [loss_count, lossCount, Số lần dừng]
+  gio_dung:
+    ten_vi: Giờ dừng
+    ten_en: Downtime hours
+    don_vi: giờ
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [downtime_hours]
+  giay_dung:
+    ten_vi: Thời gian dừng (giây)
+    ten_en: Downtime (seconds)
+    don_vi: giây
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [lossTime]
+  scrap:
+    ten_vi: Phế phẩm
+    ten_en: Scrap
+    don_vi: pcs
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [scrap_qty, total_loss_qty]
+  cham_po:
+    ten_vi: Chậm so với PO
+    ten_en: Days late vs PO
+    don_vi: ngày
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [Chậm so với PO (ngày)]
+  thieu_vat_tu:
+    ten_vi: Số lượng thiếu
+    ten_en: Shortage
+    don_vi: pcs
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [Thiếu, Thiếu sau khi hàng về]
+  # H50: số tuyệt đối chỉ chấm khi người dùng đặt ngưỡng giả định
+  san_luong:
+    ten_vi: Sản lượng
+    ten_en: Output
+    don_vi: pcs
+    chieu: cao_tot
+    cham: gia_dinh
+    cot: [totalActualQty, actualQty, actual_qty]
+  so_loi:
+    ten_vi: Số lỗi
+    ten_en: Defects
+    don_vi: pcs
+    chieu: thap_tot
+    cham: gia_dinh
+    cot: [totalDefectQty, defectQty, defect_count, defect_qty]
+    # ten_goi (khong vao cot = chi_so._LOI de khong doi phep tinh ty le loi): chi giu chieu thap_tot cho ban do nhiet
+    ten_goi: [defectCount, defect_qty_manual, Số lỗi]
+  nang_suat:
+    ten_vi: Năng suất
+    ten_en: Productivity
+    don_vi: pcs/giờ
+    chieu: cao_tot
+    cham: gia_dinh
+    cot: [productivity_per_hour]
+  cycle:
+    ten_vi: Cycle time
+    ten_en: Cycle time
+    don_vi: giây
+    chieu: thap_tot
+    cham: gia_dinh
+    cot: [avg_cycle_time]
+  # Không chấm: tact là chuẩn (H50); chênh KH chưa có chiều duyệt (H50 không nêu chiều); tồn kho (H49);
+  # phút thành phần OEE; số thống kê hỏi sâu; độ phủ người trực.
+  tact:
+    ten_vi: Tact time
+    ten_en: Tact time
+    don_vi: giây
+    chieu: khong_cham
+    cot: [avgTactTime, takt_time]
+  chenh_ke_hoach:
+    ten_vi: Chênh so với kế hoạch
+    ten_en: Variance vs plan
+    don_vi: pcs
+    chieu: khong_cham
+    cot: [variance_qty]
+  ton_kho:
+    ten_vi: Tồn kho
+    ten_en: Stock
+    don_vi: pcs
+    chieu: khong_cham
+    cot: [Tồn kho, Tồn trên line, Tồn ở NCC, Khả dụng, Tồn tại nhà máy, Tồn đầu kỳ, Tồn cuối kỳ]
+  phut_thanh_phan:
+    ten_vi: Phút lịch / vận hành / chuẩn
+    ten_en: Calendar / operating / standard minutes
+    don_vi: phút
+    chieu: khong_cham
+    cot: [work_minutes, operating_minutes, ideal_minutes, work_days]
+  thong_ke:
+    ten_vi: Số thống kê hỏi sâu
+    ten_en: Deep-dive statistics
+    don_vi: ""
+    chieu: khong_cham
+    cot: [score, ratio, period_rate, baseline_rate]
+  do_phu_truc:
+    ten_vi: Độ phủ người trực
+    ten_en: Staffing coverage
+    don_vi: ""
+    chieu: khong_cham
+    cot: [staffing_coverage]
