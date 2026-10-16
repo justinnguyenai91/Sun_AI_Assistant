@@ -11,6 +11,7 @@ C. app._kiem_ma_go: ma / may chi co o nha may khac — co quyen -> goi y; khong 
 D. _co_the_la_ma: token bo doc thoi gian nhan la ky ("Q3-2026", "2026-W42", "T10-2026") khong bao "khong thay ma".
 E. Ma go cach khoang ("<doan> <doan> <doan>") ghep lai khop dung mot ma -> chon; khong chac -> duong cu.
 F. Grep: noi goi truyen token nguoi hoi vao _kiem_ma_go va ca_nhan.xu_ly_khai_bao.
+H. ca_nhan nhieu_nha_may: chi liet ke nha may co quyen; con 1 -> nhanh mot nha may; 0 -> khong thay.
 G. ca_nhan.xu_ly_khai_bao: ten line chi co o nha may khac — goi y chi khi co quyen; cache ket qua am ngan han (B).
 
 Chay: python tests/test_b65_7_luot2b.py (tu Backend). 0 Groq, 0 MES, 0 DB. Khong ghi / xoa file nao.
@@ -316,6 +317,60 @@ def phan_e():
     check("E 21000 ky tu < 1 s", time.perf_counter() - t0 < 1.0)
 
 
+# ============================================================================ H. ca_nhan nhieu_nha_may
+def phan_h():
+    """Khai khong neu nha may, ten co o ca hai nha may (ten_goi.yaml that: 'base' = BA00 o TMS, BA01/BA02 o DJVN;
+    model 10106-C04 o ca hai): chi liet ke nha may co quyen; con mot -> nhanh mot nha may; khong con -> khong thay."""
+    from app import ca_nhan as cn
+
+    goc = (cn.doc, cn.ghi)
+    luu = []
+
+    async def doc_gia(uid):
+        return True, None
+
+    async def ghi_gia(uid, hs):
+        luu.append(dict(hs))
+        return True
+    cn.doc, cn.ghi = doc_gia, ghi_gia
+
+    def khai(cau, tok, q, loc="vi"):
+        Mes.quyen, Mes.goi = q, []
+        tt._QUYEN_AM.clear()
+        del luu[:]
+        return asyncio.run(cn.xu_ly_khai_bao(cn.tach_khai_bao(cau), "u-b65-7h", None, loc, token=tok))
+    try:
+        for loc, cau in (("vi", "chuyền của tôi là base"), ("en", "my line is base"), ("ko", "chuyền của tôi là base")):
+            r = khai(cau, TOK, {"TMS": True, "DJVN": True}, loc)
+            check("H base, quyen ca hai (%s) -> hoi nha may, liet ke ca hai" % loc,
+                  r["clarify"] and "DJVN" in r["text"] and "TMS" in r["text"] and not luu)
+            r = khai(cau, TOK, {"TMS": True, "DJVN": "auth"}, loc)
+            check("H base, chi quyen TMS (%s) -> luu BA00 o TMS, khong neu DJVN / BA01 (%s)" % (loc, r["text"][:80]),
+                  not r["clarify"] and luu and luu[-1].get("line_code") == "BA00"
+                  and "DJVN" not in r["text"] and "BA01" not in r["text"])
+            r = khai(cau, TOK, {"DJVN": True}, loc)
+            check("H base, chi quyen DJVN (%s) -> nhanh DJVN: mo ho BA01/BA02 van hoi, khong neu TMS / BA00" % loc,
+                  r["clarify"] and "BA01" in r["text"] and "BA02" in r["text"] and "TMS" not in r["text"]
+                  and "BA00" not in r["text"] and not luu)
+            for nhan, tok, q in [("khong token", None, {"TMS": True, "DJVN": True}),
+                                 ("token rong", "  ", {"TMS": True, "DJVN": True}),
+                                 ("token bi tu choi", TOK, {"TMS": "auth", "DJVN": "auth"}),
+                                 ("loi mang", TOK, {"TMS": "loi", "DJVN": "loi"}),
+                                 ("MES khong xac nhan", TOK, {"TMS": False, "DJVN": False})]:
+                r = khai(cau, tok, q, loc)
+                check("H base, %s (%s) -> khong thay, khong neu nha may / ma (%s)" % (nhan, loc, r["text"][:80]),
+                      r["clarify"] and not luu and all(s not in r["text"] for s in ("TMS", "DJVN", "BA0")))
+        r = khai("model của tôi là 10106-C04", TOK, {"DJVN": True})
+        check("H model o ca hai, chi quyen DJVN -> luu o DJVN",
+              not r["clarify"] and luu and luu[-1].get("model_code") == "10106-C04"
+              and luu[-1].get("factory_code") in ("DJVN", "DJVN1") and "TMS" not in r["text"])
+        r = khai("chuyền của tôi là base ở TMS", None, {})
+        check("H co nha may trong cau -> khong kiem quyen", Mes.goi == [] and luu and luu[-1].get("line_code") == "BA00")
+    finally:
+        cn.doc, cn.ghi = goc
+        tt._QUYEN_AM.clear()
+
+
 # ============================================================================ F. grep noi goi
 def phan_f():
     s = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
@@ -341,6 +396,7 @@ if __name__ == "__main__":
         phan_e()
         phan_f()
         phan_g()
+        phan_h()
     finally:
         tt.nap_danh_muc_ma, tt.nap_danh_muc_may, supply_service.SupplyService._token_ok = goc[:3]
         if goc[3] is None:
