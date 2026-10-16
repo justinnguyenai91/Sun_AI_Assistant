@@ -231,8 +231,12 @@ def _doi_nhan(rows, is_vi: bool):
 _MAU_NHAN_CACHE = None
 
 
-def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
-    """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi."""
+def _doi_nhan_van_ban(text: str, is_vi: bool, bo_khong_nhan: bool = False) -> str:
+    """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi.
+
+    `bo_khong_nhan`: ten ky thuat KHONG co nhan (wip_qty, abc_def_ghi) -> "cột này" / "this column". Giao dien
+    (column_label) khong co nhan du phong cho cot la, nen khong co ten nao tot hon de goi; chi bat khoa chu thuong
+    snake_case / camelCase de khong dung ma line / model viet hoa ("FC_01")."""
     global _MAU_NHAN_CACHE
     try:
         mau = _MAU_NHAN_CACHE
@@ -244,9 +248,20 @@ def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
                           key=len, reverse=True)
             mau = _MAU_NHAN_CACHE = re.compile(
                 r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
-        return mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+        out = mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+        if bo_khong_nhan:
+            out = _KHONG_NHAN_RE.sub("cột này" if is_vi else "this column", out)
+        return out
     except Exception:  # noqa: BLE001
         return str(text)
+
+
+# Khoa ky thuat con sot sau khi doi nhan: chu thuong, co '_' hoac camelCase; nuot luon tu "cột"/"column" dung truoc
+# de khong ra "cột cột này". Luong tu don tren lop ky tu, khong long nhau (ReDoS).
+_KHONG_NHAN_RE = re.compile(
+    r"(?:(?<![^\W_])(?:cột|column) )?(?<![A-Za-z0-9_])"
+    r"[a-z][a-z0-9]*(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])|"
+    r"(?:(?<![^\W_])(?:cột|column) )?(?<![A-Za-z0-9_])[a-z]+[0-9]*[A-Z][A-Za-z0-9]*(?![A-Za-z0-9_])")
 
 
 def _dumps_nhan(rows, is_vi: bool) -> str:
@@ -730,7 +745,7 @@ def khoi_phep_tinh(kq: dict | None, is_vi: bool) -> str:
         return ""
     from app.ai import phep_tinh as _pt
 
-    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if is_vi else "en"), is_vi)
+    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if is_vi else "en"), is_vi, bo_khong_nhan=True)
 
 
 QA_SYSTEM_PROMPT_VI = (

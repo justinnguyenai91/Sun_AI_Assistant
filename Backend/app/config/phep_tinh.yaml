@@ -6,10 +6,19 @@
 # Thu tu = uu tien: muc dau tien khop thang (phep cu the dung truoc phep chung: "tong con thieu" la con_thieu).
 # Regex chi gom tu noi bang khoang trang / nhom lua chon don, khong luong tu long nhau (tranh ReDoS).
 # Luu y: "dem" khong dau trung "đêm" (ca dem) -> mau dem phai co ngu canh.
+# Ba loai mau: `mau` (tren cau bo dau), `mau_giu_dau` (tren cau giu dau, chu thuong), `mau_khong_dau` (tren cau bo
+# dau, CHI khi nguoi dung go hoan toan khong dau). Moi lan khop co tu phu dinh dung truoc trong cung menh de
+# ("đừng / không cần / khỏi / don't / no ...") thi khong tinh (phep_tinh._PHU_DINH, H-437).
 tu_khoa:
   - loai: du_bao_cuoi_ca
+    # "cuoi ca" / "het ca" bo dau trung "cuối cả tuần" / "hết cả tháng" (tester B65-3) -> so tren ban GIU DAU
+    # (mau_giu_dau); cau go hoan toan khong dau thi "ca" khong phan biet duoc voi "cả" -> chi nhan khi KHONG co
+    # tu chi ky / luong ngay sau (mau_khong_dau chi chay khi ca cau khong co dau tieng Viet).
+    mau_giu_dau:
+      - '(?<!\w)(cuối|hết) ca(?!\w)'
+    mau_khong_dau:
+      - '\b(cuoi|het) ca\b(?! (thang|tuan|nam|ngay|quy|nha|line|ky|roi|luon|nhe))'
     mau:
-      - '\b(cuoi|het) ca\b'
       - '\bdu bao\b'
       - '\bend of (the )?shift\b'
       - '\bforecast\b'

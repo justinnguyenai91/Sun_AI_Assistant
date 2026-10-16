@@ -1157,6 +1157,10 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
                 logger.info("[PhepTinh] bo spec cua bo chon: %s", _ly)
         elif not isinstance(spec, dict):
             spec = None
+        if spec is not None and _pt.bi_phu_dinh(cau, spec.get("loai")):
+            # "đừng dự báo, chỉ cho sản lượng": bo chon van co the tra spec -> nguoi dung da tu choi (H-437)
+            logger.info("[PhepTinh] bo spec %s: nguoi dung phu dinh", spec.get("loai"))
+            return None
         tu_khoa = False
         if spec is None:
             _loai = _pt.doan_loai(cau)

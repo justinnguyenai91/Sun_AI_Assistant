@@ -189,6 +189,9 @@ UNIT = [
     ("B65-3 lượt 2–3 — spec phép tính ở bộ chọn, QA/phân tích chỉ chép KẾT QUẢ PHÉP TÍNH (bỏ 'TÍNH TOÁN'), "
      "dự báo cuối ca TMS trên đường about_result + data, B53b2rv cờ cắt trước bảng / entity None",
      ["tests/test_phep_tinh_noi.py"], ""),
+    # ~3 s, bo cua tester B65-3: ReDoS/rac doan_loai, gio khong mui gio, ky dong + "cuoi ca hom qua", Groq ban
+    ("B65-3 tester — doan_loai rac/ReDoS, dự báo chỉ kỳ đang chạy TMS, kỳ đóng im lặng, đường data/QA",
+     ["tests/test_b65_3_tester.py"], ""),
     # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
     ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
      ["tests/test_b65_4b.py"], ""),

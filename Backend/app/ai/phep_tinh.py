@@ -693,29 +693,93 @@ def nap_tu_khoa(path: Optional[str] = None) -> List[Tuple[str, List["re.Pattern[
         if not isinstance(muc, dict) or muc.get("loai") not in LOAI:
             continue
         mau = []
-        for m in muc.get("mau") or []:
-            try:
-                mau.append(re.compile(str(m)))
-            except re.error:
-                logger.warning("phep_tinh.yaml: regex sai cua %s bi bo", muc.get("loai"))
+        for khoa in _KIEU_MAU:
+            for m in muc.get(khoa) or []:
+                try:
+                    mau.append((khoa, re.compile(str(m))))
+                except re.error:
+                    logger.warning("phep_tinh.yaml: regex sai cua %s bi bo", muc.get("loai"))
         if mau:
             out.append((muc["loai"], mau))
     return out
 
 
-def doan_loai(cau: Any, path: Optional[str] = None) -> Optional[str]:
-    """Loai phep tu cau tu do — DU PHONG khi tang 1 khong tra spec. Muc dau tien khop (theo thu tu yaml)."""
+# mau: tren cau bo dau. mau_giu_dau: tren cau giu dau (chu thuong). mau_khong_dau: tren cau bo dau, CHI khi nguoi
+# dung go hoan toan khong dau (bo dau lam "ca" trung "cả": "hết cả tháng" khong phai "het ca").
+_KIEU_MAU = ("mau", "mau_giu_dau", "mau_khong_dau")
+# Phu dinh dung TRUOC tu khoa trong cung menh de -> nguoi dung tu choi phep do (H-437: khong du bao khi khong hoi).
+# So tren cau GIU DAU: "đừng" khac "dùng" / "đúng". Dang khong dau chi nhan khi go khong dau: "dung" (tru "su dung"),
+# "khoi can" (khong "khoi" tron: trung "khối lượng"). "không" tron KHONG la phu dinh ("sao không dự báo?" la hoi).
+_PHU_DINH = re.compile(
+    r"(?<!\w)(?:đừng|khỏi|không cần|ko cần|k cần|chẳng cần|chưa cần|không muốn|"
+    r"(?<!su )dung|khoi can|khong can|ko can|chang can|chua can|khong muon|"
+    r"no|not|don't|dont|do not|without|skip)(?!\w)")
+# Ranh menh de: dau cau / lien tu doi y
+_RANH_MENH_DE = re.compile(r"[,.;:!?\n]|(?<!\w)(?:nhưng|nhung|mà|but|chỉ|chi|only)(?!\w)")
+
+
+def _bo_dau_1(ch: str) -> str:
+    """Bo dau MOT ky tu, giu dung 1 ky tu (de vi tri cau bo dau = vi tri cau giu dau)."""
+    if ch in "đĐ":
+        return "d"
+    s = "".join(c for c in unicodedata.normalize("NFD", ch) if unicodedata.category(c) != "Mn")
+    return s[0] if s else ch
+
+
+def _hai_ban(cau: Any) -> Tuple[str, str]:
+    """(giu dau, bo dau) cung do dai, chu thuong, da sach ky tu an; cat _MAX_DAI_CAU."""
+    g = unicodedata.normalize("NFC", _sach(cau)[:_MAX_DAI_CAU]).lower()
+    return g, "".join(_bo_dau_1(ch) for ch in g)
+
+
+def _bi_phu_dinh_tai(g: str, vi_tri: int) -> bool:
+    truoc = g[:vi_tri]
+    cuoi = 0
+    for m in _RANH_MENH_DE.finditer(truoc):
+        cuoi = m.end()
+    return _PHU_DINH.search(truoc[cuoi:]) is not None
+
+
+def _cac_khop(cau: Any, mau: List[Tuple[str, List[Tuple[str, "re.Pattern[str]"]]]]):
+    """[(loai, phu_dinh)] cho moi lan khop, theo thu tu yaml."""
+    g, t = _hai_ban(cau)
+    if not t.strip():
+        return []
+    khong_dau = g == t
+    out = []
+    for loai, ds in mau:
+        for kieu, m in ds:
+            if kieu == "mau_khong_dau" and not khong_dau:
+                continue
+            for k in m.finditer(g if kieu == "mau_giu_dau" else t):
+                out.append((loai, _bi_phu_dinh_tai(g, k.start())))
+    return out
+
+
+def _mau(path: Optional[str]):
     global _mau_cache
     if path is not None:
-        mau = nap_tu_khoa(path)
-    else:
-        if _mau_cache is None:
-            _mau_cache = nap_tu_khoa()
-        mau = _mau_cache
-    t = bo_dau(cau)
-    if not t:
-        return None
-    for loai, ds in mau:
-        if any(m.search(t) for m in ds):
-            return loai
+        return nap_tu_khoa(path)
+    if _mau_cache is None:
+        _mau_cache = nap_tu_khoa()
+    return _mau_cache
+
+
+def bi_phu_dinh(cau: Any, loai: Any, path: Optional[str] = None) -> bool:
+    """True khi cau co tu khoa cua `loai` ma it nhat mot lan bi phu dinh ("đừng dự báo, ... cuối ca") — nguoi dung
+    da tu choi phep do; spec cua bo chon cho loai nay cung bo (H-437)."""
+    try:
+        return any(l == loai and pd for l, pd in _cac_khop(cau, _mau(path)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def doan_loai(cau: Any, path: Optional[str] = None) -> Optional[str]:
+    """Loai phep tu cau tu do — DU PHONG khi tang 1 khong tra spec. Muc dau tien khop (theo thu tu yaml), bo qua loai
+    co bat ky lan khop nao bi phu dinh."""
+    khop = _cac_khop(cau, _mau(path))
+    bo = {l for l, pd in khop if pd}
+    for l, _pd in khop:
+        if l not in bo:
+            return l
     return None

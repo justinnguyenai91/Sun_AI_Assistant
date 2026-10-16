@@ -520,9 +520,79 @@ def phan_g():
     check("G5 nha may rong -> None", chay(_REAL_LICH(sv, "", D)) is None)
 
 
+# ============================================================== H. vong sua sau tester
+def phan_h():
+    import re as _re
+    import unicodedata
+    from app.ai import synthesis as S
+
+    # (1a) "cả" khong phai "ca": bo dau lam "hết cả tháng" trung "het ca"
+    for cau, mong in [("hết cả tháng được bao nhiêu", None), ("cuối cả tuần tổng bao nhiêu", "tong"),
+                      ("Hết Cả Tháng", None), ("hết cả", None), ("cuối cả năm", None),
+                      ("het ca thang nay tong", "tong"), ("cuoi ca tuan", None),
+                      ("đến cuối ca được bao nhiêu?", "du_bao_cuoi_ca"), ("hết ca được bao nhiêu", "du_bao_cuoi_ca"),
+                      ("Hết Ca", "du_bao_cuoi_ca"), ("cuối ca.", "du_bao_cuoi_ca"),
+                      (unicodedata.normalize("NFD", "hết cả tháng"), None),
+                      (unicodedata.normalize("NFD", "đến cuối ca"), "du_bao_cuoi_ca"),
+                      ("đến cuối\xa0ca", "du_bao_cuoi_ca"), ("hết​ cả tháng", None),
+                      ("het ca duoc bao nhieu", "du_bao_cuoi_ca"), ("by end of shift", "du_bao_cuoi_ca")]:
+        check("H1 doan_loai(%r) = %r (%r)" % (cau, mong, P.doan_loai(cau)), P.doan_loai(cau) == mong)
+    # (1b) phu dinh trong cung menh de -> khong tinh; ngoai menh de / cau hoi -> van tinh
+    for cau, mong in [("đừng dự báo, chỉ cho tôi sản lượng", None), ("không cần dự báo cuối ca", None),
+                      ("khỏi dự báo", None), ("no forecast please", None), ("don't forecast, just the total", "tong"),
+                      ("dung du bao", None), ("chưa cần dự báo đâu", None), ("đừng tính tổng, chỉ trung bình", "trung_binh"),
+                      ("sao không dự báo cuối ca?", "du_bao_cuoi_ca"), ("đúng rồi, dự báo cuối ca", "du_bao_cuoi_ca"),
+                      ("sử dụng dự báo cuối ca", "du_bao_cuoi_ca"), ("khối lượng dự báo cuối ca", "du_bao_cuoi_ca"),
+                      ("đừng lo, dự báo cuối ca giúp", "du_bao_cuoi_ca")]:
+        check("H2 doan_loai(%r) = %r (%r)" % (cau, mong, P.doan_loai(cau)), P.doan_loai(cau) == mong)
+    check("H2 bi_phu_dinh rac khong nem", P.bi_phu_dinh(None, None) is False and P.bi_phu_dinh(123, "x") is False)
+    # (1c) duong app: spec cua bo chon cung bo khi nguoi dung phu dinh; tu khoa "đừng dự báo" khong chen, 0 luot lich
+    db = {"kind": "about_result", "phep_tinh": {"loai": "du_bao_cuoi_ca"}}
+    for cau in ("đừng dự báo, chỉ cho tôi sản lượng", "không cần dự báo cuối ca, cho tôi số hiện tại",
+                "don't forecast, just the numbers"):
+        for plan in (db, {"kind": "about_result"}):
+            kq = _pt(plan, cau, SX)
+            check("H3 %r spec=%s -> None, 0 lich (%r)" % (cau, "phep_tinh" in plan, Lich.goi),
+                  kq is None and Lich.goi == [])
+        kq = _pt({"kind": "data", "phep_tinh": {"loai": "du_bao_cuoi_ca"}}, cau, SX, chi_du_bao=True)
+        check("H3 data chi_du_bao %r -> None" % (cau,), kq is None and Lich.goi == [])
+    kq = _pt({"kind": "about_result"}, "hết cả ngày hôm nay được bao nhiêu", SX)
+    check("H3 'hết cả ngày' -> khong du bao, 0 lich", (kq or {}).get("loai") != "du_bao_cuoi_ca" and Lich.goi == [])
+    kq = _pt(db, "đến cuối ca được bao nhiêu", SX)
+    check("H3 duong (+) van du bao", (kq or {}).get("loai") == "du_bao_cuoi_ca")
+    # ReDoS: chuoi dai phu dinh / ranh menh de
+    t0 = time.time()
+    for s in ("đừng " * 20000, "không cần " * 10000, "cuối ca " * 10000, "a," * 20000, "do not " * 10000):
+        P.doan_loai(s)
+        P.bi_phu_dinh(s, "du_bao_cuoi_ca")
+    check("H4 phu dinh ReDoS < 0,5 s", time.time() - t0 < 0.5)
+
+    # (2) cot khong nhan -> khong lot ten ky thuat; cot co nhan van ra nhan; ma line viet hoa giu nguyen
+    rows = [{"line_code": "FC_01", "wip_qty": 10, "abc_def_ghi": 3, "fooBar": 1, "defect_count": 2},
+            {"line_code": "FC_02", "wip_qty": 5, "abc_def_ghi": 4, "fooBar": 2, "defect_count": 5}]
+    ky_thuat = _re.compile(r"(?<![A-Za-z0-9])[a-z][a-z0-9]*_[a-z0-9_]+|\bfooBar\b")
+    for spec in ({"loai": "tong", "cot": "wip_qty"}, {"loai": "chenh_lech", "cot": "abc_def_ghi"},
+                 {"loai": "tong", "cot": "abc_def_ghi"}, {"loai": "chenh_lech", "cot": "fooBar"},
+                 {"loai": "trung_binh", "cot": "wip_qty"}):
+        for is_vi in (True, False):
+            k = S.khoi_phep_tinh(P.tinh(spec, rows, lang="vi" if is_vi else "en"), is_vi)
+            check("H5 %s/%s vi=%s khoi khong co ten ky thuat: %r" % (spec["loai"], spec["cot"], is_vi, k[:160]),
+                  k and not ky_thuat.search(k) and "cột cột" not in k and "column column" not in k)
+    k = S.khoi_phep_tinh(P.tinh({"loai": "chenh_lech", "cot": "defect_count"}, rows), True)
+    check("H5 cot co nhan -> nhan hien thi", "Số lỗi" in k and "defect_count" not in k and "cột này" not in k)
+    check("H5 ma viet hoa giu", S._doi_nhan_van_ban("FC_01 − FC_02 (wip_qty)", True, bo_khong_nhan=True)
+          == "FC_01 − FC_02 (cột này)")
+    check("H5 mac dinh (chu giai) khong doi", S._doi_nhan_van_ban("wip_qty", True) == "wip_qty")
+    t0 = time.time()
+    for s in ("a" * 20000, "a_" * 10000, "aB" * 10000, "cột " * 5000, "a" * 20000 + "B", "column " * 5000):
+        S._doi_nhan_van_ban(s, True, bo_khong_nhan=True)
+    check("H6 _KHONG_NHAN_RE ReDoS < 0,5 s", time.time() - t0 < 0.5)
+
+
 phan_a()
 phan_b()
 phan_g()
+phan_h()
 phan_c()
 phan_d()
 phan_e()
