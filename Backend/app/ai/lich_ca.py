@@ -380,6 +380,7 @@ def nhip_ngay(doan: Any, now: Any, gom_tang_ca: Any = None) -> Dict[str, Dict[st
     ds = [x for x in (ds if isinstance(ds, list) else [])
           if isinstance(x, dict) and isinstance(x.get("line"), str) and x["line"]
           and isinstance(x.get("tu"), (int, float)) and isinstance(x.get("den"), (int, float))
+          and math.isfinite(x["tu"]) and math.isfinite(x["den"])
           and isinstance(x.get("bat_dau"), datetime)]
     if not isinstance(now, datetime) or now.tzinfo is None or not ds:
         return {}
