@@ -33,7 +33,7 @@ ok("seg rat dai", len(api("/" + "a" * 5000)) <= 2001)
 ok("khoa chu so", keys("/a?12345=1") == [])
 ok("khoa serial", keys("/a?TMS-029-0001=1") == [])
 ok("khoa ABCDEF", keys("/a?ABCDEF=1") == [])
-ok("khoa dau cham", keys("/a?a.b=1") == [] and dm.khoa_dang_ten("a.b") and dm.khoa_giu("a.b", 3))
+ok("khoa dau cham", keys("/a?a.b=1") == [] and dm.khoa_dang_ten("a.b") and not dm.khoa_giu("a.b", 10, 10))  # vong 2: ngoai tu dien khong dau cham
 ok("json khoa gia tri", keys("/a", '{"nguyenvana":1}') == [], keys("/a", '{"nguyenvana":1}'))
 ok("param mang chua dict", keys("/a", '[{"abc":1}]') == [])
 ok("param NaN", keys("/a", '{"a":NaN}') == ["(param_hong)"], keys("/a", '{"a":NaN}'))

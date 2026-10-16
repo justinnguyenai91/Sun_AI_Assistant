@@ -14,6 +14,9 @@ MAC, may, IP; file nay khong dua vao cau tra loi cua chatbot.
     trong dang ten API van la gia tri): nam trong tu dien (TU_DIEN_DOAN / TU_DIEN_KHOA, rut tu templates.yaml, adapters,
     docs/api-mes-da-cung-cap.md) HOAC xuat hien o >= NGUONG_TRANG ma man hinh khac nhau (khoa: hoac >= NGUONG_NGUOI
     nguoi). Doan dai > DOAN_MAX, khoa dai > KHOA_DAI ngoai tu dien -> bo. Con lai: doan -> {x}, khoa -> bo.
+    Ngoai tu dien con siet dang (tester vong 2): doan khong co chu so (SEG_NGOAI — loai serial "tms-029-0001"), khoa
+    khong co dau cham (KEY_NGOAI). Dong co doan / khoa giu nho nguong -> cot ngoai_tu_dien = Y: dieu phoi ra tay o L2
+    truoc khi commit CSV.
   * gop() la lop chan thu hai (dem lai so trang tren chinh ket qua SQL); kiem_file() la lop thu ba tren file da ghi
     (--kiem chay ca tren file sua tay, cung luat dem trang). Lop 2/3 chi thay so trang / so nguoi TOI DA tung dong
     nen co the bo bot khoa SQL da giu (an toan, mat it thong tin).
@@ -44,8 +47,9 @@ TIMEOUT = 1200
 # i_param dai toi 29 MB (phieu, danh sach nhan): khong phan tich, chi danh dau khoa gia (param_qua_dai)
 PARAM_MAX = 4000
 URL_MAX = 2000
-NGUONG_TRANG = 3
-NGUONG_NGUOI = 3
+# nguong cho ten NGOAI tu dien (tester vong 2: 3 qua thap — ten nguoi dung chung vai man hinh van lot)
+NGUONG_TRANG = 10
+NGUONG_NGUOI = 10
 DOAN_MAX = 30
 KHOA_DAI = 20
 
@@ -53,6 +57,9 @@ KHOA_DAI = 20
 SEG = r"[a-z][a-zA-Z]*(-[a-zA-Z0-9]+)*|v[0-9]{1,2}"
 # Ten khoa tham so: dang dinh danh, phai co chu thuong (TMS-029-0001, 12345, ABCDEF la gia tri)
 KEY = r"[A-Za-z_][A-Za-z0-9_.]{0,40}"
+# Dang chat hon cho ten NGOAI tu dien: doan khong chu so, khoa khong dau cham ("nguyen.van")
+SEG_NGOAI = r"[a-z][a-zA-Z]*(-[a-zA-Z]+)*"
+KEY_NGOAI = r"[A-Za-z_][A-Za-z0-9_]*"
 KHOA_GIA = ("(param_qua_dai)", "(param_hong)")
 DANG = ("rong", "ngay", "ngay_gio", "so", "co_khong", "danh_sach", "doi_tuong", "ma", "chuoi")
 PAGE = r"[A-Za-z0-9_-]{1,40}"
@@ -91,7 +98,8 @@ _D_DS = r",|%2C|%2c"  # co o bat ky dau
 _D_MA = r"[A-Z0-9][A-Z0-9_.-]{0,59}"
 _AUTH = r"([A-Za-z][A-Za-z0-9+.-]*:)?//[^/]*"  # scheme://host va //host (scheme-relative)
 
-COLUMNS = ["nha_may", "ma_man_hinh", "ten_menu_en", "trong_menu", "method", "api", "tham_so", "so_luot", "so_nguoi"]
+COLUMNS = ["nha_may", "ma_man_hinh", "ten_menu_en", "trong_menu", "method", "api", "tham_so", "so_luot", "so_nguoi",
+           "ngoai_tu_dien"]
 # Dau hieu gia tri / bi mat — chi quet cot api / tham_so (nhan menu "Yield %" la hop le)
 _DAU_GIA_TRI = ("@", "://", "%", "eyJ", "Bearer", " ")
 
@@ -103,7 +111,7 @@ def doan_ten(s: str) -> bool:
 
 
 def doan_giu(s: str, so_trang: int = 0) -> bool:
-    return doan_ten(s) and (s in TU_DIEN_DOAN or so_trang >= NGUONG_TRANG)
+    return doan_ten(s) and (s in TU_DIEN_DOAN or (so_trang >= NGUONG_TRANG and bool(re.fullmatch(SEG_NGOAI, s))))
 
 
 def khoa_dang_ten(k) -> bool:
@@ -116,8 +124,14 @@ def khoa_dang_ten(k) -> bool:
 
 
 def khoa_giu(k, so_trang: int = 0, so_nguoi: int = 0) -> bool:
-    return khoa_dang_ten(k) and (k in KHOA_GIA or k in TU_DIEN_KHOA or so_trang >= NGUONG_TRANG
-                                 or so_nguoi >= NGUONG_NGUOI)
+    return khoa_dang_ten(k) and (k in KHOA_GIA or k in TU_DIEN_KHOA or (
+        (so_trang >= NGUONG_TRANG or so_nguoi >= NGUONG_NGUOI) and bool(re.fullmatch(KEY_NGOAI, k))))
+
+
+def ngoai_tu_dien(api: str, khoas) -> bool:
+    """Dong co doan / khoa giu nho nguong (khong trong tu dien) -> can nguoi ra tay."""
+    return (any(s not in ("", "{x}") and s not in TU_DIEN_DOAN for s in (api or "").split("/"))
+            or any(k not in TU_DIEN_KHOA and k not in KHOA_GIA for k in khoas))
 
 
 def duong_tho(url) -> str:
@@ -128,7 +142,8 @@ def duong_tho(url) -> str:
 
 def chuan_api(url, giu=frozenset()) -> str:
     """Doan ngoai tu dien / ngoai `giu` (doan da dem du so trang) -> {x}."""
-    return "/".join(s if s in ("", "{x}") or (doan_ten(s) and (s in TU_DIEN_DOAN or s in giu)) else "{x}"
+    return "/".join(s if s in ("", "{x}") or (doan_ten(s) and (s in TU_DIEN_DOAN or (
+                        s in giu and re.fullmatch(SEG_NGOAI, s)))) else "{x}"
                     for s in duong_tho(url).split("/"))
 
 
@@ -275,80 +290,83 @@ def _sql_dang(v: str) -> str:
 
 
 def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY) -> str:
-    """Mot cau, gop dem ngay trong DB. src MATERIALIZED (doc rel mot lan, i_param cat PARAM_MAX). Nguoi dung chi di
-    qua count(DISTINCT): khong co cot nguoi dung nao trong ket qua. rel thay duoc de chay tren VALUES gia (doi chieu
-    voi gop_tho). Khong doc cot dia chi may / thong tin them."""
+    """Mot cau, gop dem ngay trong DB, doc rel HAI lan: (1) dem so trang cua tung doan duong dan (chi i_url, i_page_id),
+    (2) mot lan quet tinh api + tach khoa cho tung dong, gop hai buoc (bo dem nguoi trung truoc) bang GROUPING SETS.
+    Khong MATERIALIZED dong tho (tester vong 2: i_param 11,6 trieu dong -> hang chuc GB dia tam tren server dung
+    chung); chi doan (vai nghin dong) va agg (da gop) duoc giu tam. Nguoi dung chi di qua count(DISTINCT): khong co cot
+    nguoi dung nao trong ket qua. rel thay duoc de chay tren VALUES gia (doi chieu voi gop_tho). Khong doc cot dia chi
+    may / thong tin them."""
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", moc or ""):
         raise ValueError("moc la: %r" % moc)
     s = """BEGIN READ ONLY;
 SET LOCAL statement_timeout = '@TO@s';
-WITH src AS MATERIALIZED (
-  SELECT nullif(i_page_id::text, '') AS page, upper(coalesce(i_method::text, '')) AS method, @DUONG@ AS duong,
-         CASE WHEN strpos(left(coalesce(i_url, ''), @UMAX@), '?') > 0
-              THEN split_part(substr(left(i_url, @UMAX@), strpos(left(i_url, @UMAX@), '?') + 1), '#', 1) END AS q,
-         CASE WHEN length(i_param) <= @PMAX@ THEN i_param END AS p,
-         coalesce(length(i_param), 0) > @PMAX@ AS dai,
-         i_user_id AS nguoi
-  FROM @REL@ WHERE i_start_time_request > DATE '@MOC@' - @NGAY@),
-doan AS (
-  SELECT g.s FROM src CROSS JOIN LATERAL unnest(string_to_array(src.duong, '/')) AS g(s)
-  WHERE g.s ~ '^(?:@SEG@)$' AND length(g.s) <= @DMAX@
-  GROUP BY g.s HAVING g.s IN (@TD_DOAN@) OR count(DISTINCT src.page) >= @NTRANG@),
-duong AS (
-  SELECT d.duong, coalesce(array_to_string(ARRAY(
-           SELECT CASE WHEN g.s = '' OR g.s IN (SELECT s FROM doan) THEN g.s ELSE '{x}' END
-           FROM unnest(string_to_array(d.duong, '/')) WITH ORDINALITY AS g(s, o) ORDER BY g.o), '/'), '') AS api
-  FROM (SELECT DISTINCT duong FROM src) d),
-kv AS (
-  SELECT src.page, src.method, src.duong, src.nguoi, m[1] AS k, @DANG_M@ AS d
-  FROM src CROSS JOIN LATERAL regexp_matches(src.q, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
-  WHERE src.q <> '' AND m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
-  UNION ALL
-  SELECT src.page, src.method, src.duong, src.nguoi, m[1], @DANG_M@
-  FROM src CROSS JOIN LATERAL regexp_matches(src.p, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
-  WHERE src.p <> '' AND src.p !~ '^\\s*[\\[{]' AND m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
-  UNION ALL
-  SELECT src.page, src.method, src.duong, src.nguoi, j.key,
-         CASE jsonb_typeof(j.value) WHEN 'string' THEN @DANG_J@ WHEN 'number' THEN 'so'
-              WHEN 'boolean' THEN 'co_khong' WHEN 'array' THEN 'danh_sach' WHEN 'object' THEN 'doi_tuong'
-              ELSE 'rong' END
-  FROM src CROSS JOIN LATERAL jsonb_each(
-         CASE WHEN src.p ~ '^\\s*[{]' AND pg_input_is_valid(src.p, 'jsonb') THEN src.p::jsonb
-              ELSE '{}'::jsonb END) j
-  WHERE j.key !~ '^[(]'
-  UNION ALL
-  SELECT src.page, src.method, src.duong, src.nguoi, '(param_hong)', 'chuoi' FROM src
-  WHERE src.p ~ '^\\s*[\\[{]' AND NOT pg_input_is_valid(src.p, 'jsonb')
-  UNION ALL
-  SELECT src.page, src.method, src.duong, src.nguoi, '(param_qua_dai)', 'chuoi' FROM src WHERE src.dai),
+WITH doan AS MATERIALIZED (
+  SELECT g.s FROM @REL@ CROSS JOIN LATERAL unnest(string_to_array(@DUONG@, '/')) AS g(s)
+  WHERE @DK@ AND g.s ~ '^(?:@SEG@)$' AND length(g.s) <= @DMAX@
+  GROUP BY g.s
+  HAVING g.s IN (@TD_DOAN@)
+      OR (count(DISTINCT nullif(i_page_id::text, '')) >= @NTRANG@ AND g.s ~ '^(?:@SEG_NGOAI@)$')),
+x AS NOT MATERIALIZED (
+  SELECT u.page, u.method, u.api, u.nguoi, kv.k, kv.d
+  FROM (
+    SELECT nullif(i_page_id::text, '') AS page, upper(coalesce(i_method::text, '')) AS method,
+           coalesce(array_to_string(ARRAY(
+             SELECT CASE WHEN g.s = '' OR g.s IN (SELECT doan.s FROM doan) THEN g.s ELSE '{x}' END
+             FROM unnest(string_to_array(@DUONG@, '/')) WITH ORDINALITY AS g(s, o) ORDER BY g.o), '/'), '') AS api,
+           CASE WHEN strpos(left(coalesce(i_url, ''), @UMAX@), '?') > 0
+                THEN split_part(substr(left(i_url, @UMAX@), strpos(left(i_url, @UMAX@), '?') + 1), '#', 1) END AS q,
+           CASE WHEN length(i_param) <= @PMAX@ THEN i_param END AS p,
+           coalesce(length(i_param), 0) > @PMAX@ AS dai,
+           i_user_id AS nguoi
+    FROM @REL@ WHERE @DK@) u
+  CROSS JOIN LATERAL (
+    SELECT NULL::text AS k, NULL::text AS d
+    UNION ALL
+    SELECT m[1], @DANG_M@ FROM regexp_matches(u.q, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
+    WHERE m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
+    UNION ALL
+    SELECT m[1], @DANG_M@ FROM regexp_matches(u.p, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
+    WHERE u.p !~ '^\\s*[\\[{]' AND m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
+    UNION ALL
+    SELECT j.key, CASE jsonb_typeof(j.value) WHEN 'string' THEN @DANG_J@ WHEN 'number' THEN 'so'
+                  WHEN 'boolean' THEN 'co_khong' WHEN 'array' THEN 'danh_sach' WHEN 'object' THEN 'doi_tuong'
+                  ELSE 'rong' END
+    FROM jsonb_each(CASE WHEN u.p ~ '^\\s*[{]' AND pg_input_is_valid(u.p, 'jsonb') THEN u.p::jsonb
+                         ELSE '{}'::jsonb END) j
+    WHERE j.key !~ '^[(]'
+    UNION ALL
+    SELECT '(param_hong)', 'chuoi' WHERE u.p ~ '^\\s*[\\[{]' AND NOT pg_input_is_valid(u.p, 'jsonb')
+    UNION ALL
+    SELECT '(param_qua_dai)', 'chuoi' WHERE u.dai) kv
+  WHERE kv.k IS NULL OR kv.k IN ('(param_qua_dai)', '(param_hong)')
+     OR (kv.k ~ '^(?:@KEY@)$' AND kv.k ~ '[a-z]' AND (length(kv.k) <= @KDAI@ OR kv.k IN (@TD_KHOA@)))),
+y AS NOT MATERIALIZED (
+  SELECT x.page, x.method, x.api, x.k, x.d, x.nguoi, count(*) AS c FROM x GROUP BY 1, 2, 3, 4, 5, 6),
+agg AS (
+  SELECT y.page, y.method, y.api, y.k, y.d, GROUPING(y.page) AS chi_khoa, sum(y.c)::bigint AS n,
+         count(DISTINCT y.nguoi) AS so_nguoi, count(DISTINCT y.page) AS so_trang
+  FROM y GROUP BY GROUPING SETS ((y.page, y.method, y.api, y.k, y.d), (y.k))),
 khoa AS (
-  SELECT kv.k FROM kv
-  WHERE kv.k IN ('(param_qua_dai)', '(param_hong)')
-     OR (kv.k ~ '^(?:@KEY@)$' AND kv.k ~ '[a-z]' AND (length(kv.k) <= @KDAI@ OR kv.k IN (@TD_KHOA@)))
-  GROUP BY kv.k
-  HAVING kv.k IN ('(param_qua_dai)', '(param_hong)') OR kv.k IN (@TD_KHOA@)
-      OR count(DISTINCT kv.page) >= @NTRANG@ OR count(DISTINCT kv.nguoi) >= @NNGUOI@),
-tong AS (
-  SELECT coalesce(src.page, '@KT@') AS page, src.method, duong.api, count(*) AS n,
-         count(DISTINCT src.nguoi) AS so_nguoi
-  FROM src JOIN duong ON duong.duong = src.duong GROUP BY 1, 2, 3),
-kd AS (
-  SELECT coalesce(kv.page, '@KT@') AS page, kv.method, duong.api, kv.k, kv.d, count(*) AS n,
-         count(DISTINCT kv.nguoi) AS so_nguoi
-  FROM kv JOIN duong ON duong.duong = kv.duong JOIN khoa ON khoa.k = kv.k GROUP BY 1, 2, 3, 4, 5)
+  SELECT agg.k FROM agg
+  WHERE agg.chi_khoa = 1 AND agg.k IS NOT NULL
+    AND (agg.k IN ('(param_qua_dai)', '(param_hong)') OR agg.k IN (@TD_KHOA@)
+         OR ((agg.so_trang >= @NTRANG@ OR agg.so_nguoi >= @NNGUOI@) AND agg.k ~ '^(?:@KEY_NGOAI@)$')))
 SELECT coalesce(json_agg(t), '[]') FROM (
-  SELECT page, method, api, NULL::text AS khoa, NULL::text AS dang, n, so_nguoi FROM tong
+  SELECT coalesce(page, '@KT@') AS page, method, api, NULL::text AS khoa, NULL::text AS dang, n, so_nguoi
+  FROM agg WHERE chi_khoa = 0 AND k IS NULL
   UNION ALL
-  SELECT page, method, api, k, d, n, so_nguoi FROM kd) t;
+  SELECT coalesce(page, '@KT@'), method, api, k, d, n, so_nguoi
+  FROM agg WHERE chi_khoa = 0 AND k IN (SELECT khoa.k FROM khoa)) t;
 ROLLBACK;
 """
+    dk = "i_start_time_request > DATE '%s' - %d" % (moc, int(ngay))
     for a, b in (("@TO@", str(TIMEOUT)), ("@UMAX@", str(URL_MAX)), ("@PMAX@", str(PARAM_MAX)),
                  ("@DUONG@", _sql_duong("i_url")), ("@DANG_M@", _sql_dang("m[2]")),
                  ("@DANG_J@", _sql_dang("(j.value #>> '{}')")), ("@SEG@", SEG), ("@KEY@", KEY),
                  ("@DMAX@", str(DOAN_MAX)), ("@KDAI@", str(KHOA_DAI)), ("@NTRANG@", str(NGUONG_TRANG)),
                  ("@NNGUOI@", str(NGUONG_NGUOI)), ("@TD_DOAN@", _sql_list(TU_DIEN_DOAN)),
                  ("@TD_KHOA@", _sql_list(TU_DIEN_KHOA)), ("@KT@", KHONG_TRANG), ("@REL@", rel),
-                 ("@MOC@", moc), ("@NGAY@", str(int(ngay)))):
+                 ("@SEG_NGOAI@", SEG_NGOAI), ("@KEY_NGOAI@", KEY_NGOAI), ("@DK@", dk)):
         s = s.replace(a, b)
     return s
 
@@ -387,7 +405,8 @@ def _trang_that(p: str) -> bool:
 
 def gop(rows: list, menu: dict) -> list:
     """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so trang
-    cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot bi bo."""
+    cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
+    Khoa da giu thi ghi o MOI dong co no (ca dong 1 luot): kiem_file dem lai so trang tren file phai ra cung so."""
     sach, bo = [], 0
     for r in rows:
         fac, n = r.get("fac"), _dem(r.get("n"))
@@ -409,19 +428,22 @@ def gop(rows: list, menu: dict) -> list:
                 trang_doan.setdefault((fac, s), set()).add(page)
         else:
             trang_khoa.setdefault((fac, k), set()).add(page)
-    for fac, _p, _m, _a, k, _d, _n, ng in sach:
+    luot_khoa = {}
+    for fac, _p, _m, _a, k, _d, n, ng in sach:
         if k is not None:
             nguoi_khoa[(fac, k)] = max(nguoi_khoa.get((fac, k), 0), ng)
+            luot_khoa[(fac, k)] = luot_khoa.get((fac, k), 0) + n
     tong, khoa = {}, {}
     for fac, page, method, duong, k, d, n, ng in sach:
-        giu = {s for s in duong.split("/") if len(trang_doan.get((fac, s), ())) >= NGUONG_TRANG}
+        giu = {s for s in duong.split("/") if doan_giu(s, len(trang_doan.get((fac, s), ())))}
         g = (fac, page, method, chuan_api(duong, giu))
         if k is None:
             t = tong.setdefault(g, [0, 0])
             t[0] += n
             t[1] = max(t[1], ng)  # can duoi: khong cong duoc nguoi rieng biet cua hai nhom
             continue
-        if not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0)):
+        if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT
+                or not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0))):
             bo += 1
             continue
         e = khoa.setdefault(g, {}).setdefault(k, {}).setdefault(d, [0, 0])
@@ -431,12 +453,13 @@ def gop(rows: list, menu: dict) -> list:
     for g, (n, nguoi) in tong.items():
         if n < 1:
             continue
-        ks = {k: ds for k, ds in khoa.get(g, {}).items() if sum(x[0] for x in ds.values()) >= KHOA_MIN_LUOT}
+        ks = khoa.get(g, {})
         items = sorted(((k, d, c[0], c[1]) for k, ds in ks.items() for d, c in ds.items()),
                        key=lambda x: (x[0], -x[2], x[1]))
         out.append({"nha_may": g[0], "ma_man_hinh": g[1], "ten_menu_en": menu.get(g[1], ""),
                     "trong_menu": "Y" if g[1] in menu else "N", "method": g[2], "api": g[3],
-                    "tham_so": ";".join("%s=%s:%d:%d" % x for x in items), "so_luot": n, "so_nguoi": nguoi})
+                    "tham_so": ";".join("%s=%s:%d:%d" % x for x in items), "so_luot": n, "so_nguoi": nguoi,
+                    "ngoai_tu_dien": "Y" if ngoai_tu_dien(g[3], ks) else "N"})
     mo_coi = sum(1 for g in khoa if g not in tong)
     if bo or mo_coi:
         log.warning("gop: bo %d dong SQL sai dang / khoa khong du dieu kien, %d nhom khoa khong co dong tong", bo, mo_coi)
@@ -476,6 +499,10 @@ def kiem_dong(r: dict, i: int) -> list:
         e.append("dong %d: api / tham_so co dau hieu gia tri" % i)
     if r.get("trong_menu") not in ("Y", "N"):
         e.append("dong %d: trong_menu phai Y/N" % i)
+    khoas = [it.partition("=")[0] for it in (r.get("tham_so") or "").split(";") if it]
+    if r.get("ngoai_tu_dien") != ("Y" if ngoai_tu_dien(r.get("api", ""), khoas) else "N"):
+        # sua tay thanh N de lot ra tay -> chan
+        e.append("dong %d: ngoai_tu_dien phai Y khi co doan / khoa ngoai tu dien, N khi khong" % i)
     ten = r.get("ten_menu_en", "")
     if len(ten) > 300 or any(not c.isprintable() for c in ten):
         e.append("dong %d: ten_menu_en qua dai / co ky tu dieu khien" % i)
@@ -627,14 +654,17 @@ def main(argv=None) -> int:
                 log.error(e)
             return 1
         ghi_csv(rows, a.xuat)
-        log.info("ghi %d dong (%d ngoai menu) -> %s", len(rows), sum(r["trong_menu"] == "N" for r in rows), a.xuat)
+        log.info("ghi %d dong (%d ngoai menu, %d can ra tay ngoai_tu_dien=Y) -> %s", len(rows),
+                 sum(r["trong_menu"] == "N" for r in rows), sum(r["ngoai_tu_dien"] == "Y" for r in rows), a.xuat)
         path = a.xuat
     else:
         path = a.kiem
     errs, rows = kiem_file(path)
     for e in errs[:50]:
         log.error(e)
-    log.info("kiem %s: %d dong, %d loi", path, len(rows or []), len(errs))
+    # chi so dong — ten doan / khoa ngoai tu dien xem trong file (cot ngoai_tu_dien), khong in ra log
+    log.info("kiem %s: %d dong, %d loi, %d dong ngoai_tu_dien=Y can ra tay", path, len(rows or []), len(errs),
+             sum(r.get("ngoai_tu_dien") == "Y" for r in rows or []))
     return 1 if errs or rows is None else 0
 
 

@@ -62,6 +62,7 @@ MENU_CSV = "\n".join([
 ])
 
 U = "http://10.0.0.5:8080"
+PG = ["QA%08d" % i for i in range(10)]
 RAW = [
     # (page, method, url, param, user)
     ("PP04070202", "GET", U + "/api/equipment-raw-data/search-v2?equipCode=" + MA_MAY + "&parameter=a%2Cb"
@@ -79,20 +80,16 @@ RAW = [
      + "&keyword=Kh%C3%A1ch%40x&" + "a" * 50 + "=1", "lineCode=CA01&secret=" + MAT_KHAU + "&x%40y=1&note=a", EMAIL),
     ("PP03020304", "GET", "/api/process-defect/search-v2?from=2026-09-01&to=2026-09-02&token=secret-sess"
      "&keyword=abc&" + "a" * 50 + "=2", "lineCode=CA02&secret=chuoi-bi-mat&x%40y=2&note=b", EMAIL),
-    # note (ngoai tu dien) o 3 man hinh -> giu; lotFilter o 1 man hinh nhung 3 nguoi -> giu
-    ("MD01010101", "GET", "/api/material/search", "note=x&lotFilter=1", "u1"),
-    ("MD01010101", "GET", "/api/material/search", "note=y&lotFilter=2", "u2"),
-    ("MD01010101", "GET", "/api/material/search", "lotFilter=3", "u3"),
-    # doan "material" ngoai tu dien o 3 man hinh -> giu; doan qua dai o 3 man hinh -> {x}
-    ("SY01010101", "GET", "/api/material/" + DAI, None, EMAIL),
-    ("QY01010101", "GET", "/api/material/" + DAI, None, EMAIL),
-    ("MD01010101", "GET", "/api/material/" + DAI, None, EMAIL),
-    # base64 co '=' dem, khoa qua dai: o 3 man hinh van bo
-    ("SY01010101", "POST", "/api/report", B64 + "==", EMAIL),
-    ("QY01010101", "POST", "/api/report", B64 + "=", EMAIL),
-    ("MD01010101", "POST", "/api/report", B64 + "==&" + KDAI + "=1", EMAIL),
-    ("SY01010101", "POST", "/api/report", KDAI + "=2", EMAIL),
-    ("QY01010101", "POST", "/api/report", KDAI + "=3", EMAIL),
+] + [
+    # note / doan "material" (ngoai tu dien) o 10 man hinh -> giu, cot ngoai_tu_dien = Y
+    (p, "GET", "/api/material/search", "note=x", EMAIL) for p in PG] + [
+    # lotFilter o 1 man hinh nhung 10 nguoi -> giu; nguyen.van 10 nguoi nhung co dau cham -> bo
+    ("MD01010101", "GET", "/api/material/search", "lotFilter=%d&nguyen.van=1" % i, "u%d" % i) for i in range(10)] + [
+    # serial chu thuong / doan qua dai o 10 man hinh -> {x}; base64 '=' / khoa dai o 10 man hinh -> bo
+    (p, "GET", "/api/tms-029-0001/" + DAI, None, EMAIL) for p in PG] + [
+    (p, "POST", "/api/report", B64 + ("==" if i % 2 else "=") + "&" + KDAI + "=1", EMAIL) for i, p in enumerate(PG)] + [
+    # 9 man hinh (duoi nguong 10): doan "nine" -> {x}, khoa "few" bo
+    (p, "GET", "/api/nine/search", "few=1&few=2", EMAIL) for p in PG[:9]] + [
     # path chua ten nguoi / id / uuid / email / ma -> {x}
     ("MD01010101", "DELETE", "/api/material/" + UUID, None, EMAIL),
     ("MD01010101", "DELETE", "/api/material/998877", None, EMAIL),
@@ -219,8 +216,16 @@ def chay(mod, in_ra=True) -> tuple:
               == [])
         check("khoa dai ngoai tu dien bo du dang ten", mod._cap("/x?" + KDAI + "=1", None) == []
               and not mod.khoa_giu(KDAI, 9, 9) and mod.khoa_giu("goodReceiptPlanType"))
-        check("khoa giu theo nguong", mod.khoa_giu("note", 3) and mod.khoa_giu("note", 0, 3)
-              and not mod.khoa_giu("note", 2, 2) and mod.khoa_giu("from") and mod.khoa_giu("(param_hong)"))
+        check("khoa giu theo nguong 10", mod.khoa_giu("note", 10) and mod.khoa_giu("note", 0, 10)
+              and not mod.khoa_giu("note", 9, 9) and mod.khoa_giu("from") and mod.khoa_giu("(param_hong)"))
+        check("khoa ngoai tu dien: dau cham / duoi nguong bo", not mod.khoa_giu("nguyen.van", 1, 10)
+              and not mod.khoa_giu("nguyen.van", 10, 10) and not mod.khoa_giu("nguyenvana", 3, 1))
+        check("doan ngoai tu dien: chu so / duoi nguong bo", not mod.doan_giu("tms-029-0001", 3)
+              and not mod.doan_giu("tms-029-0001", 10) and not mod.doan_giu("foo-v2", 10)
+              and not mod.doan_giu("ab9c", 10) and not mod.doan_giu("material", 9) and mod.doan_giu("material", 10)
+              and mod.doan_giu("search-v2", 0) and mod.doan_giu("v1", 0))
+        check("chuan_api: giu khong cuu doan co chu so", mod.chuan_api("/api/tms-029-0001", {"tms-029-0001"})
+              == "/api/{x}")
         check("khoa khong hop le", not any(mod.khoa_dang_ten(k) for k in (
             "TMS-029-0001", "12345", "ABC", "a@b", "x y", "k" * 42, "", None, "(khac)", "abá", "a\n")))
 
@@ -274,11 +279,20 @@ def chay(mod, in_ra=True) -> tuple:
         check("token/keyword/secret (1 trang 1 nguoi) bo, khoa > 40 / %40 bo",
               not any(x in dts for x in ("token", "keyword", "secret", "aaaa", "x%40y")))
         mr = by.get(("FAC01", "MD01010101", "GET", "/api/material/search"), {})
-        check("doan ngoai tu dien o 3 man hinh giu (material)", mr.get("so_luot") == 3)
-        check("khoa 1 man hinh 3 nguoi giu (lotFilter)", "lotFilter=so:3:3" in mr.get("tham_so", ""))
-        check("doan > 30 ky tu o 3 man hinh van {x}", ("FAC01", "SY01010101", "GET", "/api/material/{x}") in by)
+        qa = by.get(("FAC01", PG[0], "GET", "/api/material/search"), {})
+        check("doan ngoai tu dien o 10 man hinh giu (material)", mr.get("so_luot") == 10 and qa.get("so_luot") == 1)
+        check("khoa 1 man hinh 10 nguoi giu (lotFilter), dau cham bo", "lotFilter=so:10:10" in mr.get("tham_so", "")
+              and "nguyen" not in mr.get("tham_so", ""))
+        check("ngoai_tu_dien Y khi giu nho nguong", mr.get("ngoai_tu_dien") == "Y" and qa.get("ngoai_tu_dien") == "Y")
+        check("ngoai_tu_dien N khi toan tu dien", raw_r and raw_r["ngoai_tu_dien"] == "N"
+              and pr and pr["ngoai_tu_dien"] == "Y"
+              and by.get(("FAC01", "ZZ09090909", "GET", ""), {}).get("ngoai_tu_dien") == "N")
+        check("serial chu thuong / doan > 30 o 10 man hinh van {x}", ("FAC01", PG[0], "GET", "/api/{x}/{x}") in by)
         rp = [r for r in out if r["api"] == "/api/report"]
-        check("base64 '=' / khoa dai o 3 man hinh van bo", len(rp) == 3 and all(r["tham_so"] == "" for r in rp))
+        check("base64 '=' / khoa dai o 10 man hinh van bo", len(rp) == 10 and all(r["tham_so"] == "" for r in rp))
+        nr = by.get(("FAC01", PG[0], "GET", "/api/{x}/search"), {})
+        check("9 man hinh: doan {x}, khoa bo", nr.get("so_luot") == 1 and nr.get("tham_so") == ""
+              and not any("nine" in r["api"] or "few" in r["tham_so"] for r in out))
         check("{x} gop uuid + so", by.get(("FAC01", "MD01010101", "DELETE", "/api/material/{x}"), {}).get("so_luot")
               == 2)
         check("{x} ten nguoi / email / ma / ; / //host", all(("FAC01", "MD01010101", "GET", a) in by for a in (
@@ -325,6 +339,12 @@ def chay(mod, in_ra=True) -> tuple:
         cai(lambda r, rr: r.update(tham_so="TMS-029-0001=ma:3:1"), "khoa la")
         cai(lambda r, rr: r.update(tham_so="nguyenvana=chuoi:3:1"), "khoa ngoai tu dien 1 man hinh")
         cai(lambda r, rr: r.update(tham_so="from=ngay:3"), "tham_so thieu so nguoi")
+        cai(lambda r, rr: [x.update(ngoai_tu_dien="N") for x in rr if x["ngoai_tu_dien"] == "Y"], "Y sua thanh N")
+        cai(lambda r, rr: r.update(ngoai_tu_dien="Y"), "N sua thanh Y")
+        cai(lambda r, rr: r.update(ngoai_tu_dien=""), "ngoai_tu_dien rong")
+        # co ca co Y dung (kiem_dong qua) — chi kiem_bang (dem trang tren file) bat duoc
+        cai(lambda r, rr: r.update(tham_so="nguyenvana=chuoi:3:1", ngoai_tu_dien="Y"), "khoa 1 man hinh, co Y")
+        cai(lambda r, rr: r.update(api="/api/user/nguyenvana", ngoai_tu_dien="Y"), "doan 1 man hinh, co Y")
         cai(lambda r, rr: r.update(api="/api/equipment/" + MA_MAY), "ma trong api")
         cai(lambda r, rr: r.update(api="/api/user/nguyenvana"), "ten nguoi trong api (1 man hinh)")
         cai(lambda r, rr: r.update(api="/api/user/x.y"), "doan co dau cham")
@@ -373,22 +393,26 @@ def chay(mod, in_ra=True) -> tuple:
                                                              "select *", ".*", "mac_", "i_mac"))
               and not re.search(r"\bmac\b", low))
         check("sql i_user_id mot lan, chi dat ten nguoi", low.count("i_user_id") == 1 and "i_user_id as nguoi" in low)
-        bo_dem = re.sub(r"count\(distinct (src|kv)\.nguoi\)|so_nguoi", "", low)
-        check("sql nguoi chi trong count(DISTINCT) + cot chuyen tiep", "nguoi" not in bo_dem.split("tong as (")[1]
-              and len(re.findall(r"count\(distinct (src|kv)\.nguoi\)", low)) == 3)
+        bo_dem = re.sub(r"count\(distinct y\.nguoi\)|so_nguoi", "", low)
+        check("sql nguoi chi trong count(DISTINCT) sau buoc agg", "nguoi" not in bo_dem.split("agg as (")[1]
+              and low.count("count(distinct y.nguoi)") == 1)
+        check("sql khong MATERIALIZED dong tho (chi doan)", s.count(" AS MATERIALIZED") == 1
+              and "doan AS MATERIALIZED" in s and "x AS NOT MATERIALIZED" in s and "y AS NOT MATERIALIZED" in s)
+        check("sql doc rel hai lan", s.count("FROM t_user_action_log") == 2)
         cuoi = s.split("SELECT coalesce(json_agg")[1]
-        check("sql ket qua chi 7 cot dem", "SELECT page, method, api, NULL::text AS khoa, NULL::text AS dang, n, "
-              "so_nguoi FROM tong" in cuoi and "SELECT page, method, api, k, d, n, so_nguoi FROM kd" in cuoi
-              and not any(x in cuoi for x in ("duong", " q", " p,", "m[2]", "j.value")))
-        check("sql nguong trang / nguoi / do dai trong DB", "count(DISTINCT src.page) >= 3" in s
-              and "count(DISTINCT kv.page) >= 3" in s and "count(DISTINCT kv.nguoi) >= 3" in s
-              and "length(g.s) <= 30" in s and "length(kv.k) <= 20" in s)
+        check("sql ket qua chi 7 cot dem", "NULL::text AS khoa, NULL::text AS dang, n, so_nguoi" in cuoi
+              and "SELECT coalesce(page, '(khong_trang)'), method, api, k, d, n, so_nguoi" in cuoi
+              and not any(x in cuoi for x in ("duong", " q", " p,", "m[2]", "j.value", "nguoi,")))
+        check("sql nguong trang / nguoi / do dai / dang ngoai tu dien trong DB",
+              "count(DISTINCT nullif(i_page_id::text, '')) >= 10" in s and "agg.so_trang >= 10" in s
+              and "agg.so_nguoi >= 10" in s and "length(g.s) <= 30" in s and "length(kv.k) <= 20" in s
+              and "'^(?:%s)$'" % dm.SEG_NGOAI in s and "'^(?:%s)$'" % dm.KEY_NGOAI in s)
         check("sql luat '=' dem / gia tri rong", s.count("m[2] !~ '^='") == 2 and s.count("m[2] <> '' OR m[1] IN (") == 2)
         check("sql tu dien nhung du", all("'%s'" % x in s for x in list(dm.TU_DIEN_DOAN) + list(dm.TU_DIEN_KHOA)))
         check("sql cung regex doan / khoa voi Python", dm.SEG in s and dm.KEY in s)
         check("sql bo //host", "'^([A-Za-z][A-Za-z0-9+.-]*:)?//[^/]*'" in s)
         check("sql gioi han do dai", "length(i_param) <= %d" % dm.PARAM_MAX in s and "left(coalesce(i_url" in s)
-        check("sql json kiem pg_input_is_valid", "pg_input_is_valid(src.p, 'jsonb')" in s)
+        check("sql json kiem pg_input_is_valid", "pg_input_is_valid(u.p, 'jsonb')" in s)
         check("sql khong co ; giua cau", s.count(";") == 4)
         check("sql khong byte dieu khien", not any(ord(c) < 32 and c != "\n" for c in s))
         for bad in ("2026-10-01'; DROP", "", None, "01/10/2026"):
@@ -475,16 +499,20 @@ def dot_bien(ten, cu, moi) -> int:
 
 fails, n = chay(dm)
 DOT_BIEN = [
-    ("bo loc khoa o gop", "        if not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0)):",
-     "        if False:"),
-    ("bo thay {x}", "(doan_ten(s) and (s in TU_DIEN_DOAN or s in giu))", "True"),
+    ("bo loc khoa o gop", "or not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0))):",
+     "or False):"),
+    ("bo thay {x}", "(doan_ten(s) and (s in TU_DIEN_DOAN or (\n                        s in giu and re.fullmatch(SEG_NGOAI, s))))", "True"),
     ("bo kiem_file", "        errs += kiem_dong(d, i)\n", "        pass\n"),
     ("bo kiem_bang", "        errs += kiem_bang(rows)\n", "        pass\n"),
-    ("bo nguong >= 3 trang", "NGUONG_TRANG = 3\n", "NGUONG_TRANG = 1\n"),
+    ("ha nguong trang ve 3", "NGUONG_TRANG = 10\n", "NGUONG_TRANG = 3\n"),
+    ("ha nguong nguoi ve 3", "NGUONG_NGUOI = 10\n", "NGUONG_NGUOI = 3\n"),
+    ("bo chan chu so doan ngoai tu dien", 'SEG_NGOAI = r"[a-z][a-zA-Z]*(-[a-zA-Z]+)*"', 'SEG_NGOAI = SEG'),
+    ("bo chan dau cham khoa ngoai tu dien", 'KEY_NGOAI = r"[A-Za-z_][A-Za-z0-9_]*"', 'KEY_NGOAI = KEY'),
+    ("bo cot ngoai_tu_dien o kiem", "        e.append(\"dong %d: ngoai_tu_dien phai Y", "        0 and e.append(\"dong %d: ngoai_tu_dien phai Y"),
     ("bo cap do dai doan", "return len(s) <= DOAN_MAX and bool(", "return bool("),
     ("bo cap do dai khoa", "and (len(k) <= KHOA_DAI or k in TU_DIEN_KHOA))", ")"),
     ("bo luat '=' dem / gia tri rong", "if v.startswith(\"=\") or (v == \"\" and k not in TU_DIEN_KHOA) or ", "if "),
-    ("bo nguong 2 luot", "if sum(x[0] for x in ds.values()) >= KHOA_MIN_LUOT}", "}"),
+    ("bo nguong 2 luot", "if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT\n                or not", "if (False\n                or not"),
 ]
 for ten, cu, moi in DOT_BIEN:
     n += 1
