@@ -713,9 +713,11 @@ UNIT = [
     ("Ứng viên tên gọi thực thể (B07a)", ["tests/test_ten_goi.py"], ""),
     ("Ứng viên tên gọi thực thể — kiểm thử độc lập (B07a)", ["tests/test_ten_goi_tester.py"], ""),
     ("Ứng viên tên gọi thực thể — kiểm thử độc lập vòng 5 (B07a)", ["tests/test_ten_goi_tester_v2.py"], ""),
-    # ~2 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 6 dot bien (mkdtemp)
+    # ~5 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 9 dot bien (mkdtemp)
     ("B67 lượt 1 — danh mục màn hình → API → tên tham số (không giá trị, không người dùng)",
      ["tests/test_b67_danh_muc.py"], ""),
+    ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
+     ["tests/test_b67_danh_muc_tester.py"], ""),
     ("Ứng viên tên gọi thực thể — kiểm thử độc lập vòng 6 (B07a)", ["tests/test_ten_goi_tester_v3.py"], ""),
     # <1 s, Python thuan (YAML + CSV da duyet, mkdtemp; khong DB / LLM)
     ("Tên gọi đã duyệt -> mã, hỏi lại khi mơ hồ (B07b)", ["tests/test_ten_goi_map.py"], ""),
