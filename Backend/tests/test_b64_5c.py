@@ -291,9 +291,10 @@ def case_vong4():
               te.find("q3 lỗi đến 5", d))
         check("am: line Q3 den line Q4 khong thanh khoang @%s" % d,
               (te.find("line Q3 đến line Q4", d) or {}).get("key") == "quarter", te.find("line Q3 đến line Q4", d))
-        # "va" khong phai noi khoang: giu nhu cu (quy dau, hai moc) — ghi lai hanh vi
-        check("am: quy 3 va quy 4 giu nhu cu @%s" % d,
-              [x["loai"] for x in te.hieu_thoi_gian("quý 3 và quý 4", d)] == ["moc", "moc"], loai("quý 3 và quý 4", d))
+        # B65-8 (H34 chu SP 14/10): hai quy LIEN noi "va" = MOT khoang Q3..Q4 (truoc: hai moc, find lay Q3)
+        check("am: quy 3 va quy 4 = mot khoang Q3..Q4 @%s" % d,
+              loai("quý 3 và quý 4", d) == ["moc"] and ft("quý 3 và quý 4", d)[0][5:] == "07-01"
+              and ft("quý 3 và quý 4", d)[1][5:] == "12-31", (loai("quý 3 và quý 4", d), ft("quý 3 và quý 4", d)))
         check("am: LQ3-LQ4 khong phai quy @%s" % d, te.find("LQ3-LQ4", d) is None and "hoi_lai" not in loai("LQ3-LQ4", d),
               (te.find("LQ3-LQ4", d), loai("LQ3-LQ4", d)))
         check("am: Q3 nam 2026 van mot quy @%s" % d, ft("Q3 năm 2026", d) == ("2026-07-01", "2026-09-30"), ft("Q3 năm 2026", d))
@@ -322,7 +323,8 @@ def case_vong5():
               ft("2026년 3분기", d))
         check("v5 am: 3rd quarter of 2026 mot quy @%s" % d,
               "hoi_lai" not in loai("3rd quarter of 2026", d), loai("3rd quarter of 2026", d))
-        check("v5 am: quy 3 va quy 4 van hai moc @%s" % d, loai("quý 3 và quý 4", d) == ["moc", "moc"],
+        # B65-8 (H34 chu SP 14/10): hai quy LIEN noi "va" = MOT khoang Q3..Q4 (truoc: hai moc, find lay Q3)
+        check("v5 am: quy 3 va quy 4 mot moc lien @%s" % d, loai("quý 3 và quý 4", d) == ["moc"],
               loai("quý 3 và quý 4", d))
         check("v5 am: 3분기 실적 khong hoi lai @%s" % d, "hoi_lai" not in loai("3분기 실적", d), loai("3분기 실적", d))
         check("v5 am: may 3 den may 5 khong phai quy @%s" % d, "hoi_lai" not in loai("máy 3 đến máy 5", d),

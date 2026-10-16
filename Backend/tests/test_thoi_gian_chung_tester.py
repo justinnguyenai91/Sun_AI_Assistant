@@ -259,7 +259,39 @@ def _b64_5c_doi_co_chu_dich(a, b):
     return False
 
 
+_B65_8_GACH = "\\-\u2010-\u2015\u2212~\uff5e\u301c"
+
+
+def _b65_8_doi_co_chu_dich(s, a, b):
+    # B65-8 L1 (planner 16/10/2026): ngay DINH trong ma chu-so ("3/9/2026-5", "LOT-2026-10-04-A123", "PO 20/9/2026-001")
+    # bo qua -> None, khong con lay ngay cua ma.
+    if b is None and a is not None and a["key"] == "day_full" and a["text"] in s:
+        i = s.index(a["text"])
+        truoc, sau = s[max(0, i - 2):i], s[i + len(a["text"]):i + len(a["text"]) + 2]
+        return bool(re.fullmatch(r"[a-z0-9][%s]" % _B65_8_GACH, truoc, re.I)
+                    or re.match(r"[%s]?[a-z0-9]" % _B65_8_GACH, sau, re.I))
+    # "01-31/08/2026" (gon hai ngay chung thang): truoc chi ra ngay cuoi 31/08 (thu hep), nay ca khoang
+    if b is not None and a is not None and a["key"] == "day_full" and b["key"] == "date_range":
+        return a["from"] == b["to"] and b["from"][:7] == b["to"][:7]
+    # "tu quy 3 toi het quy 4 nam nay": truoc ra ca nam nay (mat "quy 3 .. quy 4"), nay Q3..Q4
+    if b is not None and a is not None and a["key"] == "this_year" and b["key"] == "month_span":
+        return a["from"] <= b["from"] and b["to"] <= a["to"]
+    # H34 ky lien: "2026년 7월과 8월", "thang 9 va quy 4 nam 2026": truoc chi lay MOT ky (mat ky con lai), nay gop
+    # thanh mot khoang lien (nhom lien) chua ky cu va trung mot dau
+    if b is not None and a is not None and b["key"] == "month_span" and \
+            a["key"] in ("month", "month_year", "quarter", "quarter_year"):
+        return (b["from"] <= a["from"] and a["to"] <= b["to"] and (a["from"], a["to"]) != (b["from"], b["to"])
+                and (a["from"] == b["from"] or a["to"] == b["to"]) and bool(re.search(r"[과와,]|và|and", s, re.I)))
+    # "quy 03 nam 2026" (so 0 dung dau), "Q3 nam 2026 toi thang 11": truoc chi doc "nam 2026" (ca nam, nuot ky
+    # nho hon), nay doc ky nho nam TRONG nam do va cum moi chua nguyen cum "nam 2026" cu
+    if b is not None and a is not None and a["key"] in ("year", "this_year", "last_year") and b["key"] in ("quarter_year", "month_span"):
+        return a["from"] <= b["from"] and b["to"] <= a["to"] and a["text"] in b["text"]
+    return False
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if _b65_8_doi_co_chu_dich(s, a, b):
+        return True
     if b is not None and _b64_5c_doi_co_chu_dich(a, b):
         return True
     if b is None:

@@ -876,6 +876,9 @@ UNIT = [
     ("B10b-3a2 tester — trạm → máy trên SQL thật: máy không kéo trạm, máy của line/process/trạm không quét không ra, "
      "trạm hub chỉ ra máy, id trùng FAC01/DJVN1, trần cắt máy, 30.000 PO + 3.000 máy < 5 s, đột biến MAY_NGOAI_HUB",
      ["tests/test_lan_nghi_pham_tester_db.py"], "docker"),
+    # ~10 s, khong Groq/MES: ky lien gop / ky roi hoi lai (H34), quy ngoai 1..4, 0 ky, qua nam, ma dinh ngay, ReDoS
+    ("B65-8 L1 — parser thời gian: kỳ liền/rời H34, quý sai, 0 kỳ, đầu/cuối năm, mã SN, gạch Unicode, ReDoS",
+     ["tests/test_b65_8.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
