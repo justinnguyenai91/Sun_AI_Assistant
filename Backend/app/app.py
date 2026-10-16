@@ -1997,6 +1997,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _tro_bc = bool(_TRO_BANG_CU_RE.search(str(user_input).lower()))
                 if _kp == "about_result" or (_kp == "data" and _tro_bc):
                     _cot_bc = None
+                    _rows_bc = None
                     try:
                         from app.cache.redis_cache import cache as _rc_bc
                         _rows_bc = await _rc_bc.get_last_result(session_id)
@@ -2005,7 +2006,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     except Exception:  # noqa: BLE001 — khong doc duoc bang thi chi so theo ngu canh
                         _cot_bc = None
                     tool_plan, _ly_do_bc = tool_selector.chinh_theo_bang_cu(
-                        tool_plan, user_input, saved_ctx or {}, _cot_bc or None, _tro_bc)
+                        tool_plan, user_input, saved_ctx or {}, _cot_bc or None, _tro_bc,
+                        rows=_rows_bc if isinstance(_rows_bc, list) else None)
                     _bang_cu_khong_du = bool(_ly_do_bc)
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
                 logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)

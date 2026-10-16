@@ -419,10 +419,143 @@ def bang_cu_thieu(text: str, ctx: dict | None, cot: Optional[List[str]] = None,
         return "loi:" + type(e).__name__
 
 
+# ------------------------------------------- B65-4e: hoi MUC CHENH giua hai ky tren bang cu
+# Eval deploy 55b96f7 (H03.2): "so sanh san luong T7 va T8" -> "giam bao nhieu?" bi xep about_result; bang co ca cot
+# Ke hoach lan Thuc te nen LLM tinh "giam so voi ke hoach" (5 253 / 1 492) thay vi T7 -> T8 (43 833), 3/3 lan. Lop
+# cau: hoi tang / giam / chenh / hon / kem BAO NHIEU (vi / en / ko, co / khong dau). Doc tren cau da _chuan (bo dau).
+_MUC_DOI_VI_RE = re.compile(
+    r"\b(?:tang|giam|chenh(?:\s+lech)?|lech|hon|kem|khac(?:\s+nhau)?|sut|hut)\s+"
+    r"(?:(?:di|len|xuong|them|lai|nhau|duoc|la|khoang|tam|mat)\s+){0,2}(?:bao\s+nhieu|bn)\b")
+_MUC_DOI_EN_RE = re.compile(
+    r"\bhow\s+(?:much|many)\b[^.?!]{0,40}?\b(?:more|less|fewer|higher|lower|drop\w*|fell|fall\w*|increas\w*|"
+    r"decreas\w*|rose|ris\w*|grew|grow\w*|differ\w*|chang\w*|down|up|declin\w*|shr[iau]nk\w*)\b"
+    r"|\bwhat(?:'s|\s+is|\s+was|\s+were)?\s+the\s+(?:difference|change|drop|gap|decline|increase|decrease|delta)\b")
+# Han: _chuan tach jamo -> doc tren cau goc
+_MUC_DOI_KO_RE = re.compile(
+    r"(?:얼마|몇)[가-힣\s]{0,8}?(?:증가|감소|늘|줄|떨어|올랐|차이|많|적|높|낮|하락|상승)"
+    r"|(?:증가|감소|차이|늘었|줄었|떨어졌|올랐|하락|상승)[가-힣\s]{0,8}?(?:얼마|몇)")
+# Nguoi dung tu noi "so voi ke hoach / muc tieu" -> khong phai so ky, giu quyet dinh cua bo chon
+_NOI_KE_HOACH_RE = re.compile(r"\b(?:ke\s*hoach|muc\s*tieu|chi\s*tieu|plan(?:ned)?|target|kpi)\b")
+_NOI_KE_HOACH_KO_RE = re.compile(r"계획|목표")
+
+
+def hoi_muc_doi(text: Any) -> bool:
+    """Cau hoi MUC thay doi ("giam bao nhieu", "how much did it drop", "얼마나 줄었어")? Loi -> False."""
+    try:
+        t = str(text or "")[:HOI_SAU_CAU_TOI_DA]
+        if not t.strip():
+            return False
+        from ..ai.chi_ra_top import _chuan
+
+        s = _chuan(t)
+        return bool(_MUC_DOI_VI_RE.search(s) or _MUC_DOI_EN_RE.search(s) or _MUC_DOI_KO_RE.search(t))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _cot_ky(rows: list) -> Optional[str]:
+    """Ten cot thoi gian cua bang (month / date / workDate...) hoac None."""
+    for k in (rows[0] if rows and isinstance(rows[0], dict) else {}):
+        kl = str(k).strip().lower()
+        if kl in _TIME_DIMS or any(kl.endswith(d) for d in ("date", "month", "week")):
+            return str(k)
+    return None
+
+
+def chenh_ky_can_truy_van(text: str, ctx: Optional[dict], cot: Optional[List[str]] = None,
+                          rows: Any = None) -> Optional[str]:
+    """B65-4e: ly do phai truy van lai cho cau hoi muc chenh giua cac KY; None = de quyet dinh cua bo chon.
+
+    Chi xet khi phien dang xem mot phep so sanh ky (chieu thoi gian trong bang / ngu canh, hoac ky >= 2 thang).
+    Bang cu duoc dung khi co DUNG hai dong, hai gia tri ky khac nhau, va chi so ro: cau neu chi so co trong bang,
+    hoac bang khong co cot ke hoach (khong the nham "giam so voi ke hoach"). Con lai (khong doc duoc bang, nhieu dong
+    moi ky, cau khong neu chi so ma bang co ke hoach) -> truy van lai: khong chac thi truy van lai.
+    """
+    if not hoi_muc_doi(text):
+        return None
+    try:
+        from ..ai.chi_ra_top import _chuan
+        from .domain_registry import get_registry
+
+        c = ctx if isinstance(ctx, dict) else {}
+        t = str(text or "")
+        if _NOI_KE_HOACH_RE.search(_chuan(t)) or _NOI_KE_HOACH_KO_RE.search(t):
+            return None
+        if not c.get("last_entity"):
+            return None
+        gb = c.get("last_group_by") or []
+        gb = [gb] if isinstance(gb, str) else ([str(x) for x in gb] if isinstance(gb, list) else [])
+        cot_l = [str(x).strip().lower() for x in cot] if isinstance(cot, (list, tuple, set)) else []
+        so_ky = (any(g in _TIME_DIMS for g in gb) or any(x in _TIME_DIMS for x in cot_l)
+                 or _so_thang(c.get("last_time_from"), c.get("last_time_to")) >= 2)
+        if not so_ky:
+            return None
+        hang = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        k = _cot_ky(hang) if len(hang) == 2 and len(hang) == len(rows) else None
+        if not k or len({str(r.get(k)) for r in hang}) != 2:
+            return "chenh_ky:bang_khong_co_dung_hai_ky"
+        reg = get_registry()
+        mdefs = (reg._doc or {}).get("metrics") if isinstance(getattr(reg, "_doc", None), dict) else {}
+        mdefs = mdefs if isinstance(mdefs, dict) else {}
+        cot_set = {str(x).strip().lower() for r in hang for x in r}
+        # Bo chinh tu hoi muc truoc khi doc chi so: "chênh lệch" khop variance_qty (= thuc te - KE HOACH), dung la
+        # cai bay H03.2 chu khong phai chi so nguoi dung chon
+        metrics = reg.parse_metrics(_THAY_DOI_RE.sub(" ", t))
+        if metrics:
+            if all(_chi_so_co_trong_bang(m, cot_set, mdefs) for m in metrics):
+                return None
+            return "chenh_ky:chi_so_ngoai_bang"
+        if _chi_so_co_trong_bang("plan_qty", cot_set, mdefs):
+            return "chenh_ky:mo_ho_ke_hoach"
+        return None
+    except Exception as e:  # noqa: BLE001 — cau dung lop nay ma khong chac -> truy van lai
+        return "chenh_ky:loi:" + type(e).__name__
+
+
+def _plan_truy_van_lai(text: str, ctx: Optional[dict]) -> Optional[dict]:
+    """Ke hoach data lap lai bang ngu canh (cong cu cua loai du lieu vua xem, chieu nhom cu, nha may + ky ngu canh)
+    nhu prod 5e95880 tra cho H03.2. Ky >= 2 thang ma chieu cu khong co chieu thoi gian -> them 'month' de so duoc
+    tung ky. Bang dang loc line / khong co cong cu -> None (luong cu)."""
+    from .scope_filters import is_factory_code
+
+    c = ctx if isinstance(ctx, dict) else {}
+    last_entity = c.get("last_entity")
+    tool = next((x for x in tools() if x.get("entity") == last_entity), None) if last_entity else None
+    if not tool or c.get("line_codes"):
+        return None
+    allowed = [str(x) for x in (tool.get("group_by") or [])]
+    ctx_gb = c.get("last_group_by") or []
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else ([str(x) for x in ctx_gb] if isinstance(ctx_gb, list) else [])
+    gb = [g for g in ctx_gb if g in allowed]
+    if (not any(g in _TIME_DIMS for g in gb) and "month" in allowed
+            and _so_thang(c.get("last_time_from"), c.get("last_time_to")) >= 2):
+        gb = gb[:1] + ["month"]
+    args: Dict[str, Any] = {}
+    if gb:
+        args["group_by"] = gb[:2]
+    fac = str(c.get("factory_code") or "").strip().upper()
+    if fac and is_factory_code(fac):
+        args["factory"] = fac
+    out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
+    out = reconcile_with_text(out, str(text or ""), c)
+    # reconcile buoc 3 bo chieu thoi gian khi cau khong noi "theo thang" -> dat lai chieu cua phep so sanh
+    a = out.get("args") if isinstance(out, dict) else None
+    if isinstance(a, dict) and gb:
+        g2 = a.get("group_by")
+        g2 = [g2] if isinstance(g2, str) else (list(g2) if isinstance(g2, list) else [])
+        for d in gb:
+            if d not in g2:
+                g2.append(d)
+        a["group_by"] = g2[:2]
+    logger.info("[Schema] hoi muc chenh giua ky -> %s %s", tool["name"], (a or {}).get("group_by"))
+    return out
+
+
 def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot: Optional[List[str]],
-                       tro_bang_cu: bool = False) -> tuple:
+                       tro_bang_cu: bool = False, rows: Any = None) -> tuple:
     """B65-4c (E4): (ke hoach moi, ly do | None).
 
+    rows: cac dong bang cu (B65-4e: dem so ky); None = khong doc duoc.
     - about_result ma bang cu thieu thu cau hoi -> (None, ly do): noi goi de luong cu (ke thua ky / nha may nhu
       12273de) va KHONG cho rewriter keo lai ve bang cu.
     - data tu LLM, cau noi ro "bang vua roi" va bang cu tra loi duoc -> about_result (DTH2.3).
@@ -433,6 +566,17 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
     k = str(plan.get("kind") or "").strip().lower()
     if k == "about_result":
         ly_do = bang_cu_thieu(text, ctx, cot, tro_bang_cu)
+        if not ly_do:
+            # B65-4e: "giam bao nhieu?" sau phep so sanh KY -> bang cu phai co san dung hai gia tri ky cung chi so
+            ly_do = chenh_ky_can_truy_van(text, ctx, cot, rows)
+            if ly_do:
+                logger.info("[Schema] about_result nhung hoi muc chenh giua hai ky (%s) -> truy van lai", ly_do)
+                try:
+                    moi = _plan_truy_van_lai(text, ctx)
+                except Exception as e:  # noqa: BLE001 — loi thi ve luong cu (van truy van lai)
+                    logger.info("[Schema] dung plan truy van lai: bo qua (%s)", type(e).__name__)
+                    moi = None
+                return moi, ly_do
         if ly_do:
             logger.info("[Schema] about_result nhung bang cu khong du (%s) -> truy van lai", ly_do)
             # B65-4d: thieu dung MOT chieu ma bang cua loai du lieu vua xem chia duoc -> dung thang ke hoach
