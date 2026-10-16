@@ -214,7 +214,8 @@ def phan_d(M):
           "Lịch sử kỳ đóng" not in M.van_ban_moc(M.tinh_moc(h, {"so_dong": 2}, None, l)))
     for rac_ten, rac in (("NaN", [po("A", NAN, 50)]), ("inf", [po("A", 100, INF)]), ("chuoi", [po("A", "abc", 50)]),
                          ("am", [po("A", 100, -5)]), ("KH 0", [po("A", 0, 0)]), ("khong dict", [1, "x", None]),
-                         ("thieu cot", [{"line_code": "A"}])):
+                         ("thieu cot", [{"line_code": "A"}]),
+                         ("tong tran float", [po("A", 1.7e308, 1e308), po("B", 1.7e308, 1e308)])):
         try:
             l = M.lich_su(h, rac, None, "plan_attainment")
             check("D4 ky truoc %s -> bo, KHONG lap 0" % rac_ten, not l["so"] and not l["co"]
@@ -227,6 +228,9 @@ def phan_d(M):
             check("D5 hien rac %r -> co False" % (str(rac)[:30],), not l["co"] and l["ghi_chu"], l)
         except Exception as e:  # noqa: BLE001
             check("D5 hien rac khong nem", False, repr(e))
+    l = M.lich_su(h, ok, None, "plan_attainment", nhan_ky_truoc="x" * 5000, nhan_3thang=123)
+    check("D7 nhan qua dai cat 40, nhan khong phai chuoi bo", len(l["so"][0]["nhan"]) == 40
+          and all(len(g) < 200 for g in l["ghi_chu"]) and "123" not in " ".join(l["ghi_chu"]), l)
     check("D6 phia la tuple/str/dict -> coi la thieu", all(
         not M.lich_su(h, x, None, "plan_attainment")["co"] for x in ((po("A", 1, 1),), "x", {"a": 1})))
 
@@ -234,7 +238,7 @@ def phan_d(M):
 # ============================================================== E. khoa line
 def phan_e(M):
     kt = [po("STATOR", 100, 80), po("ROTOR", 100, 60)]
-    h = [mes("stator​", 100, 90), mes(" ROTOR ", 100, 70)]
+    h = [mes("stator​", 100, 90), mes("\xa0ROTOR﻿ ", 100, 70)]
     l = M.lich_su(h, kt, None, "plan_attainment")
     check("E1 khoa chu thuong / ZWSP / khoang trang khop", l["theo"] == "line" and len(l["line"]) == 2, l["line"])
     h2 = [mes("Line 1", 100, 90), mes("Line 2", 100, 70)]
