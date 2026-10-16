@@ -934,38 +934,12 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
 
 
 async def _nha_may_co_quyen(token, fac_api: str, tool_plan) -> list:
-    """Ma API cac nha may KHAC fac_api ma token MES nguoi hoi duoc MES xac nhan co quyen (luat chu SP 16/10: chi goi
-    y "ma nay co o nha may X" khi co quyen o X).
-
-    Dung dung co che quyen doc kho: supply_service._token_ok voi routing key production cua nha may do (luat "Backend
-    doc kho: chi khi token MES hop le cho dung nha may"). Khong token / token loi / MES tu choi / khong co base
-    production / loi bat ky -> khong quyen. Khong tu dat danh sach quyen."""
-    from app.adapters import mes_token as _mt
-    from app.adapters.supply_service import get_supply_service
-    from app.adapters.tra_kho_service import _thang_kiem
+    """Ma API cac nha may KHAC fac_api ma token nguoi hoi co quyen — mot cho duy nhat: thuc_the.nha_may_co_quyen
+    (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app."""
     from app.planner import thuc_the as tt
-    from app.planner.factory_registry import is_production
 
-    tok = _mt.clean(token)
-    if not tok:
-        return []
     args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
-    thang = _thang_kiem(args if isinstance(args, dict) else {})
-    out = []
-    for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
-        routing = tt.ten_hien_thi(f)
-        if not is_production(routing):
-            continue           # kho chi la ban sao production: ma khong co routing production thi khong kiem
-        try:
-            ok = await get_supply_service()._token_ok(routing, tok, thang)
-        except MesAuthError:
-            ok = False
-        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
-            logger.warning("[MaGo] kiem quyen nha may %s loi %s", routing, type(e).__name__)
-            ok = False
-        if ok is True:
-            out.append(f)
-    return out
+    return await tt.nha_may_co_quyen(token, fac_api, args if isinstance(args, dict) else {})
 
 
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale, token=None) -> dict:
@@ -2121,7 +2095,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _fc_kb = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
                 except Exception:
                     _fc_kb = None
-            _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
+            _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale, token=_mes_user_token)
             logger.info("[CaNhan] %s %s", _kb.get("hanh_dong"), _kb.get("loai"))
             kiem_so.ghi_nguon(van_ban=_kq.get("text"))  # B65-2: cau co dinh, ma / so doc tu ho so
             await _persist_exchange(_kq["text"])

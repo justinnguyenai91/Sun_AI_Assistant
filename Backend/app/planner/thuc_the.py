@@ -671,6 +671,65 @@ async def nap_danh_muc_may(factory: Any) -> List[Dict[str, Any]]:
         return []
 
 
+# ---------------------------------------------------------------- quyen nha may khac (luat chu SP 16/10)
+
+# Ket qua "KHONG quyen" cua _token_ok khong duoc supply_service cache (no chi nho lan dat, 600 s) -> moi cau co ma
+# la lai goi MES mot luot / nha may (tran 15 s). Nho ket qua am ngan han theo (sha256 token, routing): token vua
+# duoc cap quyen chi cho toi da _QUYEN_AM_S giay.
+_QUYEN_AM_S = 120.0
+_QUYEN_AM: Dict[Tuple[str, str], float] = {}
+_QUYEN_AM_TOI_DA = 256
+
+
+async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[str]:
+    """Ma API cac nha may KHAC fac_api ma token MES nguoi hoi duoc MES xac nhan co quyen. Chi goi y "ma / ten nay
+    co o nha may X" khi X nam trong day (luat chu SP 16/10) — app._kiem_ma_go va ca_nhan dung chung.
+
+    Dung dung co che quyen doc kho: supply_service._token_ok voi routing key production cua nha may (luat "Backend
+    doc kho: chi khi token MES hop le cho dung nha may"); thang kiem = ky cau hoi (args.to) nhu tra_kho. Khong token
+    / token rong / MES tu choi / khong co base production / loi bat ky / tra khac True -> khong quyen. Khong tu dat
+    danh sach quyen."""
+    import hashlib
+
+    from app.adapters import mes_token as _mt
+    from app.adapters.errors import MesAuthError
+    from app.adapters.supply_service import get_supply_service
+    from app.adapters.tra_kho_service import _thang_kiem
+    from .factory_registry import is_production
+
+    tok = _mt.clean(token)
+    if not tok:
+        return []
+    fac = api_code(_sach(fac_api).strip())
+    thang = _thang_kiem(args if isinstance(args, dict) else {})
+    h = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+    out: List[str] = []
+    for f in sorted(set(_ten_nha_may().values()) - {fac}):
+        routing = ten_hien_thi(f)
+        if not is_production(routing):
+            continue           # kho chi la ban sao production: nha may khong co routing production thi khong kiem
+        now = time.monotonic()
+        if _QUYEN_AM.get((h, routing), 0.0) > now:
+            continue
+        try:
+            ok = await get_supply_service()._token_ok(routing, tok, thang)
+        except asyncio.CancelledError:
+            raise
+        except MesAuthError:
+            ok = False
+        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
+            logger.warning("thuc_the: kiem quyen nha may %s loi %s", routing, type(e).__name__)
+            ok = False
+        if ok is True:
+            _QUYEN_AM.pop((h, routing), None)
+            out.append(f)
+        else:
+            if len(_QUYEN_AM) >= _QUYEN_AM_TOI_DA:
+                _QUYEN_AM.clear()
+            _QUYEN_AM[(h, routing)] = now + _QUYEN_AM_S
+    return out
+
+
 # ---------------------------------------------------------------- gop
 
 def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = None,
