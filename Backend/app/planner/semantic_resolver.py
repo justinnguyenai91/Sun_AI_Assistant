@@ -107,7 +107,9 @@ class SemanticResolver:
         # khi ngu canh la DJVN -> he thong doi han nha may ma nguoi dung khong hay.
         # Nen: chi LOI NGUOI DUNG moi duoc quyen doi nha may.
         def _find_factory(text):
-            for cand in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", str(text).upper()):
+            # B65-7: mot cua thuc_the (ten tu registry / env), van loc bang is_factory_code nhu cu
+            from . import thuc_the
+            for cand in thuc_the.ten_nha_may_go(text):
                 if is_factory_code(cand):
                     return cand
             return None
@@ -163,7 +165,7 @@ class SemanticResolver:
             _codes = [c for c in (_sc.get("line_codes") or []) if c]
             _o = str(request.get("original_input") or "")
             _fresh = (
-                any(is_factory_code(c) for c in re.findall(r"[A-Z][A-Z0-9_]{1,15}(?!-)", _o.upper()))
+                _find_factory(_o)
                 or re.search(r"\b(line|d\u00e2y\s*chuy\u1ec1n|day\s*chuyen)\b", _o, re.IGNORECASE)
                 or re.search(r"(h\u00f4m|tu\u1ea7n|th\u00e1ng|n\u0103m|qu\u00fd|ng\u00e0y|\d{1,2}/\d{1,2}|today|yesterday|week|month|year)",
                              _o, re.IGNORECASE)

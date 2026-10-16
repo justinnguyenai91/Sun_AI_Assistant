@@ -1147,6 +1147,9 @@ class Planner:
                     params[k] = v
                 else:
                     params.setdefault(k, v)
+        ma_go = request.get("_ma_go") if isinstance(request, dict) else None
+        if isinstance(ma_go, dict) and ma_go:
+            Planner._ap_ma_go(params, ma_go, bo)
         if params.get("lineCode"):
             params.pop("lineName", None)
         if bo:
@@ -1155,6 +1158,41 @@ class Planner:
             ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
             for vi, en in ghi_chu_nhieu_ma(bo, params, ctx.get("factoryCode")):
                 data_notes.mark_note(vi, en)
+
+    @staticmethod
+    def _ap_ma_go(params: Dict[str, Any], ma_go: Dict[str, Any], bo: Any = None) -> None:
+        """B65-7 luot 2 (hoi thoai 1861): {ma nguoi dung go: khoa bo loc} da KIEM trong danh muc kho (app.py) thang
+        loai LLM / resolver doan theo hinh dang ma — "g5592-ra0-cw" la model, LLM dat lineCode -> 0 dong.
+        Ma do nam o khoa loai khac -> go; khoa dung chi dat khi loai do co DUNG mot ma go va khong thuoc khoa bo
+        (>= 2 ma cung loai: khong lay mot ma lang le — _merge_ten_goi / ghi chu nhieu ma lo)."""
+        from .ten_goi_map import KHOA_ANH_EM
+
+        def _k(v: Any) -> str:
+            return re.sub(r"[^A-Za-z0-9]", "", str(v or "")).upper()
+
+        theo_khoa: Dict[str, List[str]] = {}
+        for ma, khoa in ma_go.items():
+            if isinstance(ma, str) and ma.strip() and khoa in KHOA_ANH_EM:
+                theo_khoa.setdefault(khoa, []).append(ma.strip())
+        for khoa, ds in theo_khoa.items():
+            ks = {_k(x) for x in ds}
+            for khac, anh_em in KHOA_ANH_EM.items():
+                if khac == khoa:
+                    continue
+                for k2 in anh_em:
+                    v = params.get(k2)
+                    if isinstance(v, str) and _k(v) in ks:
+                        logger.info("[MaGo] %s=%s la %s theo danh muc -> bo", k2, v, khoa)
+                        params.pop(k2, None)
+                    elif isinstance(v, list):
+                        con = [x for x in v if _k(x) not in ks]
+                        if len(con) != len(v):
+                            if con:
+                                params[k2] = con
+                            else:
+                                params.pop(k2, None)
+            if len(ks) == 1 and khoa not in (bo or {}):
+                params[khoa] = ds[0]
 
     @staticmethod
     def _ten_goi_bo(request: Any, params: Dict[str, Any]) -> Dict[str, List[str]]:

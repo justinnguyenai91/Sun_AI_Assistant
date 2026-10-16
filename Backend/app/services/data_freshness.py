@@ -114,10 +114,11 @@ def factories_in(text: Any) -> Tuple[List[str], Optional[str]]:
     khong doan "nha may 1" la TMS hay DJVN."""
     from app.planner.factory_registry import api_code
 
-    up = str(text or "").upper()
+    from app.planner import thuc_the
+
     found: List[str] = []
-    # api_code chi doi bi danh da khai bao (TMS, FAC01_CLOUD, ...) -> tu thuong ("DATA") khong bao gio ra FAC01.
-    for tok in re.findall(r"[A-Z][A-Z0-9_]{1,15}", up):
+    # B65-7: ten nha may qua mot cua thuc_the (chi ten registry / env -> tu thuong "DATA" khong bao gio ra nha may)
+    for tok in thuc_the.ten_nha_may_go(text):
         code = api_code(tok)
         if code in FACTORIES and code not in found:
             found.append(code)

@@ -231,6 +231,19 @@ def la_ma_nha_may(code: Any) -> bool:
     return bool(k) and k in _ten_nha_may()
 
 
+def ten_nha_may_go(text: Any) -> List[str]:
+    """Ten nha may nguoi dung go (gon, HOA, dang routing key cua env / registry), theo thu tu xuat hien.
+
+    Vo cho cac cho goi cu (app._first_factory_code, tool_selector, semantic_resolver, data_freshness) truoc day
+    tu quet moi chuoi chu HOA + kiem ma nha may: noi goi van loc lai bang ham kiem cua minh nen tap
+    nha may hop le KHONG doi (env co khoa nao thi chi khoa do), chi bo luat lui regex ("RA01" khong la nha may)."""
+    try:
+        return list(nha_may_trong_cau(text)["ten"])
+    except Exception as e:  # noqa: BLE001 — dau vao rac / registry hong: coi nhu cau khong neu nha may
+        logger.warning("thuc_the: ten_nha_may_go loi: %s", type(e).__name__)
+        return []
+
+
 def nha_may_trong_cau(text: Any) -> Dict[str, Any]:
     """{"ma": [ma API theo thu tu xuat hien], "ten": [ten nguoi dung go, gon HOA], "tat_ca": bool, "la": [ten la]}.
 
@@ -256,6 +269,9 @@ def nha_may_trong_cau(text: Any) -> Dict[str, Any]:
         vung.append(m.span())
         if ten[t] not in out["ma"]:
             out["ma"].append(ten[t])
+        # ten giu MOI ten khac nhau (ten prod va ten test co the cung ma API): noi goi cu (_keep_user_factory) can
+        # biet bo viet lai doi ten nay sang ten kia
+        if t not in out["ten"]:
             out["ten"].append(t)
     s = "".join(c.lower() if len(c.lower()) == 1 else c for c in goc)
     tu_nm = _cum_re(cfg["nm_tu_loai"])
@@ -462,6 +478,17 @@ def _khop_tai(T, i, theo_khoa, cfg, khong_so):
     return None
 
 
+def co_tu_loai_may(text: Any) -> bool:
+    """Cau co tu loai may ("may", "machine", ... trong yaml) dung rieng. Noi goi chi mo danh muc nha may khac (de goi
+    y) khi cau that su nhac mot may."""
+    T = _tok_chuoi(chuan(_cat(text)))
+    for tu in _cfg_load()["may_tu_loai"]:
+        n = len(tu)
+        if any(tuple(T[i:i + n]) == tu for i in range(len(T) - n + 1)):
+            return True
+    return False
+
+
 def _ket_qua() -> Dict[str, Any]:
     return {"chon": None, "mo_ho": [], "nhieu": [], "khong_thay": False, "goi_y_nha_may": []}
 
@@ -475,12 +502,12 @@ def _ds_chon(chon: Any) -> set:
 
 
 def _tim_trong(T: List[str], s: str, rows: List[Dict[str, Any]], cfg: Dict[str, Any], chon: Any,
-               khong_so: set):
+               khong_so: set, ci: Any = None):
     """Tim trong mot tap dong -> (loai, [lua chon]) voi loai: "chon" (1 may), "nhieu" (cau neu >= 2 may khac nhau),
     "mo_ho" (mot ten ung nhieu may), "sai_so" (ten dung, so may khong co); khong nhac may -> None."""
     if not rows:
         return None
-    theo_khoa, theo_ma, so = _chi_muc(rows, cfg)
+    theo_khoa, theo_ma, so = ci if ci is not None else _chi_muc(rows, cfg)
     nhac: List[List[Dict[str, Any]]] = []
     # 1) ma go thang ("<CHU>-<so>-<so>"): token roi hoac chuoi token noi bang gach
     for m in re.finditer(r"[^\W_]+(?:-[^\W_]+)*", s):
@@ -526,6 +553,34 @@ def _tim_trong(T: List[str], s: str, rows: List[Dict[str, Any]], cfg: Dict[str, 
         return "mo_ho", mo_ho[0]
     return "chon", don
 
+_CI_CACHE: Dict[Tuple[int, str], Tuple[float, Any, Any]] = {}
+_CI_TOI_DA = 16
+
+
+def _chia_danh_muc(danh_muc: Any, fac: str, cfg: Dict[str, Any]):
+    """(dong cua fac, dong nha may khac, chi muc hai ben). Cache theo (doi tuong danh muc, nha may), cung TTL
+    _DM_CACHE: danh muc ~300 may, dung lai chi muc moi cau hoi thay vi tinh lai bien the ten (reviewer luot 1).
+    Giu tham chieu danh muc trong cache va so `is`: id() co the bi tai dung sau khi danh muc cu bi thu hoi."""
+    now = time.monotonic()
+    k = (id(danh_muc), fac)
+    hit = _CI_CACHE.get(k)
+    if hit and hit[0] > now and hit[1] is danh_muc:
+        return hit[2]
+    trong, ngoai = [], []
+    for r in danh_muc:
+        if not isinstance(r, dict) or not str(r.get("equipment_code") or "").strip():
+            continue
+        rf = api_code(str(r.get("factory") or fac or ""))
+        r2 = dict(r)
+        r2["_fac"] = rf
+        (trong if (not fac or rf == fac) else ngoai).append(r2)
+    kq = (trong, ngoai, _chi_muc(trong, cfg) if trong else None, _chi_muc(ngoai, cfg) if ngoai else None)
+    if len(_CI_CACHE) >= _CI_TOI_DA:
+        _CI_CACHE.clear()
+    _CI_CACHE[k] = (now + cfg["cache_ttl_s"], danh_muc, kq)
+    return kq
+
+
 def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[str, Any]:
     """Ham thuan: {"chon": lua chon | None, "mo_ho": [lua chon], "nhieu": [lua chon], "khong_thay": bool,
     "goi_y_nha_may": [ten]}. nhieu = cau neu >= 2 may khac nhau (noi goi so sanh / hoi lai, khong lay mot).
@@ -546,17 +601,10 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[st
     T = [m.group(0) for m in spans]
     khong_so = _khong_phai_so_may(s, spans, T, cfg)
     fac = api_code(_sach(factory).strip())
-    trong, ngoai = [], []
-    for r in danh_muc:
-        if not isinstance(r, dict) or not str(r.get("equipment_code") or "").strip():
-            continue
-        rf = api_code(str(r.get("factory") or fac or ""))
-        r2 = dict(r)
-        r2["_fac"] = rf
-        (trong if (not fac or rf == fac) else ngoai).append(r2)
-    kq = _tim_trong(T, s, trong, cfg, chon, khong_so)
+    trong, ngoai, ci_t, ci_n = _chia_danh_muc(danh_muc, fac, cfg)
+    kq = _tim_trong(T, s, trong, cfg, chon, khong_so, ci_t)
     if kq is None:
-        kq2 = _tim_trong(T, s, ngoai, cfg, chon, khong_so) if fac else None
+        kq2 = _tim_trong(T, s, ngoai, cfg, chon, khong_so, ci_n) if fac else None
         if kq2 is not None and kq2[1]:
             out["khong_thay"] = True
             out["goi_y_nha_may"] = sorted({ten_hien_thi(o["nha_may"]) for o in kq2[1] if o["nha_may"]})
@@ -620,6 +668,10 @@ def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = Non
     nm = nha_may_trong_cau(text)
     if len(nm["ma"]) == 1:
         fac = nm["ma"][0]
+    elif not nm["ma"] and nm["la"]:
+        # "nha may ABC" khong co trong registry: lang le dung nha may ngu canh = tra so nha may KHAC voi cai nguoi
+        # dung hoi (reviewer luot 1). fac rong + hoi_lai_nha_may -> noi goi hoi lai.
+        fac = ""
     elif not nm["ma"] and _sach(factory_ctx).strip():
         fac = api_code(_sach(factory_ctx).strip())
     else:
@@ -630,4 +682,254 @@ def nhan_dien(text: Any, factory_ctx: Any, danh_muc: Any = None, chon: Any = Non
     except Exception as e:  # noqa: BLE001 — ten goi hong khong lam vo nhan dien nha may / may
         logger.warning("thuc_the: tim_ten_goi loi: %s", type(e).__name__)
         tg = {"filters": {}, "mo_ho": []}
-    return {"nha_may": nm, "factory": fac, "may": may, "ten_goi": tg}
+    return {"nha_may": nm, "factory": fac, "may": may, "ten_goi": tg,
+            "hoi_lai_nha_may": list(nm["la"]) if (not nm["ma"] and nm["la"]) else []}
+
+
+# ---------------------------------------------------------------- ma go trong cau (luot 2, hoi thoai 1861)
+# Luat chu SP 16/10: ma nguoi dung go phai KIEM trong danh muc tung loai roi moi chon bo loc; khong doan loai theo
+# hinh dang ma (1861: ma model nguoi dung go bo chon xep LINE -> 0 dong). Khop >= 2 loai -> hoi lai; khong thay
+# -> noi ro da tim o danh muc nao, nha may nao.
+
+# loai danh muc -> (ten vi, ten en, khoa bo loc planner | None). None = danh muc chi de BIET ma (khong co bo loc
+# tuong ung): ma nam o day thi khong bao "khong thay", cung khong tu dat bo loc.
+LOAI_MA: Dict[str, Tuple[str, str, Optional[str]]] = {
+    "line": ("line", "line", "lineCode"),
+    "model": ("model", "model", "modelCode"),
+    "vat_tu": ("vật tư", "material", "materialCode"),
+    "may": ("máy", "machine", "equipmentCode"),
+    "cong_doan": ("công đoạn", "process", "processCode"),
+    "tram": ("trạm", "workstation", None),
+    "loi": ("mã lỗi", "defect code", None),
+}
+# model va vat tu: ma thanh pham thuong co ca o model_code lan material_code -> cung mot ma la MOT thu (model thang),
+# khong phai "trung hai loai".
+_GOP_LOAI = {"vat_tu": "model"}
+
+# Moi danh muc mot cau rieng: cot sai / bang thieu o mot danh muc khong lam mat ca bon danh muc con lai.
+# Chi tham so $1 (ma API nha may), giong SQL_DANH_MUC_MAY.
+SQL_DANH_MUC_MA: List[Tuple[str, str]] = [
+    ("line", "SELECT DISTINCT line_code FROM core.dim_org WHERE factory = $1 AND line_code IS NOT NULL"),
+    ("line", "SELECT DISTINCT line_code FROM core.facts_daily_po WHERE factory = $1 AND line_code IS NOT NULL"),
+    ("cong_doan", "SELECT DISTINCT process_code FROM core.dim_org WHERE factory = $1 AND process_code IS NOT NULL"),
+    ("tram", "SELECT DISTINCT workstation_code FROM core.dim_org WHERE factory = $1 AND workstation_code IS NOT NULL"),
+    ("model", "SELECT DISTINCT model_code FROM core.dim_material WHERE factory = $1 AND model_code IS NOT NULL"),
+    ("model", "SELECT DISTINCT model_code FROM core.facts_daily_po WHERE factory = $1 AND model_code IS NOT NULL"),
+    ("vat_tu", "SELECT DISTINCT material_code FROM core.dim_material WHERE factory = $1 AND material_code IS NOT NULL"),
+    ("may", "SELECT DISTINCT equipment_code FROM core.dim_equipment WHERE factory = $1 AND equipment_code IS NOT NULL"),
+    ("loi", "SELECT DISTINCT symptom_code FROM core.dim_defect_symptom WHERE factory = $1 AND symptom_code IS NOT NULL"),
+]
+
+# Ung vien ma: chuoi ASCII chu/so noi bang "-" / "_", khong dinh chu/so ASCII hai ben (cho phep dinh chu Han / Viet:
+# "<MA>의" — tieng Han gan tro tu lien ma). "/" va "." KHONG noi (8/2026, 1.5 la so / ngay). Chuoi mot ky tu
+# lap ([A-Za-z0-9]+) khong long nhau -> tuyen tinh.
+_MA_GO_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9])")
+
+
+def _khoa_ma(s: Any) -> str:
+    """Khoa so khop ma: chi chu + so, HOA ("ab12-cd3" = "AB12CD3" = "AB12-CD3")."""
+    return re.sub(r"[^A-Za-z0-9]", "", str(s or "")).upper()
+
+
+def ma_go_trong_cau(text: Any) -> List[str]:
+    """Ma nguoi dung go trong cau (nguyen van, theo thu tu, khong trung khoa): co CA chu va so, khoa >= 3 ky tu,
+    khong phai ten nha may. Chi la UNG VIEN — loai cua ma chi biet sau khi kiem danh muc (phan_loai_ma_go)."""
+    # NFKC: ma go bang chu toan khoang (bo go IME Han / Nhat) ve ASCII
+    s = unicodedata.normalize("NFKC", _sach(_cat(text)))
+    if not s:
+        return []
+    out: List[str] = []
+    seen = set()
+    for m in _MA_GO_RE.finditer(s):
+        tok = m.group(0)
+        k = _khoa_ma(tok)
+        if len(k) < 3 or k in seen or not re.search(r"[A-Z]", k) or not re.search(r"\d", k):
+            continue
+        if la_ma_nha_may(tok):
+            continue
+        seen.add(k)
+        out.append(tok)
+    return out
+
+
+def _co_the_la_ma(tok: str) -> bool:
+    """Chi bao "khong thay ma X" khi X that su trong giong ma: bat dau bang chu, >= 4 ky tu, va co gach noi hoac
+    >= 2 chu + >= 2 so. "19h04", "q3", "t10" (gio / quy / thang) khong bao — khong chac thi im lang."""
+    k = _khoa_ma(tok)
+    if len(k) < 4 or not k[0].isalpha():
+        return False
+    return "-" in tok or "_" in tok or (sum(c.isalpha() for c in k) >= 2 and sum(c.isdigit() for c in k) >= 2)
+
+
+def tao_chi_muc_ma(rows: Any) -> Dict[str, Any]:
+    """[(loai, ma)] -> {"theo_khoa": {khoa: {loai: [ma goc]}}, "da_tim": [loai co trong danh muc]}. Ham thuan
+    (test dung danh muc gia)."""
+    theo: Dict[str, Dict[str, List[str]]] = {}
+    da_tim: List[str] = []
+    for it in rows or []:
+        if not isinstance(it, (list, tuple)) or len(it) != 2:
+            continue
+        loai, ma = it
+        if loai not in LOAI_MA or not isinstance(ma, str) or not ma.strip():
+            continue
+        if loai not in da_tim:
+            da_tim.append(loai)
+        k = _khoa_ma(ma)
+        if not k:
+            continue
+        lst = theo.setdefault(k, {}).setdefault(loai, [])
+        if ma.strip() not in lst:
+            lst.append(ma.strip())
+    return {"theo_khoa": theo, "da_tim": da_tim}
+
+
+_MA_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+
+async def nap_danh_muc_ma(factory: Any) -> Dict[str, Any]:
+    """Danh muc ma tung loai cua mot nha may tu kho, cache cung TTL voi danh muc may. Moi danh muc doc rieng: danh
+    muc loi -> khong vao da_tim (thong diep "da tim o ..." chi ke danh muc that su da doc) + log. Kho tat -> chi muc
+    rong: noi goi giu hanh vi cu (khong chan cau hoi)."""
+    from app.adapters import dw_reader
+
+    fac = api_code(_sach(factory).strip())
+    if not fac:
+        return tao_chi_muc_ma([])
+    cfg = _cfg_load()
+    now = time.monotonic()
+    hit = _MA_CACHE.get(fac)
+    if hit and hit[0] > now:
+        return hit[1]
+    rows: List[Tuple[str, str]] = []
+    loi = 0
+    try:
+        async with dw_reader._ket_noi() as conn:
+            for loai, sql in SQL_DANH_MUC_MA:
+                try:
+                    rec = await asyncio.wait_for(conn.fetch(sql, fac), dw_reader.COMMAND_TIMEOUT_S + 1)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:  # noqa: BLE001 — mot danh muc hong khong lam mat danh muc khac
+                    loi += 1
+                    logger.warning("thuc_the: khong doc duoc danh muc %s %s: %s", loai, fac, type(e).__name__)
+                    continue
+                for r in rec or []:
+                    v = list(dict(r).values())[0] if r is not None else None
+                    if isinstance(v, str):
+                        rows.append((loai, v))
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi
+        logger.warning("thuc_the: khong nap duoc danh muc ma %s: %s", fac, type(e).__name__)
+        kq = tao_chi_muc_ma([])
+        _MA_CACHE[fac] = (now + cfg["cache_loi_s"], kq)
+        return kq
+    kq = tao_chi_muc_ma(rows)
+    _MA_CACHE[fac] = (now + (cfg["cache_loi_s"] if loi else cfg["cache_ttl_s"]), kq)
+    return kq
+
+
+def _loai_cua(khoa: str, cm: Any) -> Dict[str, List[str]]:
+    """{loai sau gop (model/vat tu = model): [ma goc]} cua mot khoa trong chi muc; chi loai co khoa bo loc."""
+    d = ((cm or {}).get("theo_khoa") or {}).get(khoa) or {}
+    out: Dict[str, List[str]] = {}
+    for loai, ma in d.items():
+        if LOAI_MA.get(loai, (None, None, None))[2] is None:
+            continue
+        if _GOP_LOAI.get(loai, loai) in d and _GOP_LOAI.get(loai, loai) != loai:
+            continue           # co ca model lan vat tu -> la model
+        lst = out.setdefault(loai, [])
+        for x in ma:
+            if x not in lst:
+                lst.append(x)
+    return out
+
+
+def _co_trong_danh_muc_khong_loc(khoa: str, cm: Any) -> bool:
+    d = ((cm or {}).get("theo_khoa") or {}).get(khoa) or {}
+    return any(LOAI_MA.get(l, (None, None, None))[2] is None for l in d)
+
+
+def ten_loai(loai: str, vi: bool = True) -> str:
+    t = LOAI_MA.get(loai)
+    return (t[0] if vi else t[1]) if t else str(loai)
+
+
+def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None,
+                    chon: Any = None) -> Dict[str, Any]:
+    """Kiem tung ma nguoi dung go trong danh muc tung loai cua nha may `factory`. Ham thuan.
+
+    Tra {"chon": [{"ma", "loai", "khoa"}], "mo_ho": [{"ma_go", "lua_chon": [{"ma", "loai", "khoa"}]}],
+         "khong_thay": [ma go], "nha_may_khac": [{"ma_go", "nha_may", "loai"}], "da_tim": [loai], "factory": ma API}.
+    chi_muc_khac: {ma API nha may khac: chi muc} — ma chi co o do -> nha_may_khac (goi y, KHONG tu doi nha may).
+    chon: lua chon nguoi dung bam o lan hoi lai ("modelCode=<ma>").
+    Chi muc rong (kho loi / chua nap) -> ket qua rong: noi goi giu hanh vi cu."""
+    out: Dict[str, Any] = {"chon": [], "mo_ho": [], "khong_thay": [], "nha_may_khac": [], "da_tim": [],
+                           "factory": api_code(_sach(factory).strip())}
+    if not isinstance(chi_muc, dict) or not chi_muc.get("theo_khoa"):
+        return out
+    out["da_tim"] = [l for l in LOAI_MA if l in (chi_muc.get("da_tim") or [])]
+    da_chon = set()
+    for c in (chon if isinstance(chon, (list, tuple)) else [chon]):
+        if isinstance(c, str) and "=" in c:
+            k, v = c.split("=", 1)
+            da_chon.add((k.strip(), _khoa_ma(v)))
+    for tok in ma_go_trong_cau(text):
+        k = _khoa_ma(tok)
+        loai = _loai_cua(k, chi_muc)
+        ung = []
+        for l, ma in loai.items():
+            for x in ma:
+                ung.append({"ma": x, "loai": l, "khoa": LOAI_MA[l][2]})
+        if len(ung) > 1:
+            # ma go dung nguyen van (ke ca hoa / thuong) mot ung vien thi uu tien ma cung loai do? Khong: cung khoa
+            # o hai loai la hai thu khac nhau -> chi lua chon nguoi dung bam moi chot.
+            hit = [u for u in ung if (u["khoa"], _khoa_ma(u["ma"])) in da_chon]
+            if len(hit) == 1:
+                ung = hit
+        if len(ung) == 1:
+            out["chon"].append(ung[0])
+        elif ung:
+            out["mo_ho"].append({"ma_go": tok, "lua_chon": ung})
+        elif _co_trong_danh_muc_khong_loc(k, chi_muc):
+            continue           # ma tram / ma loi: biet ma, nhung khong co bo loc tuong ung -> khong lam gi
+        elif _co_the_la_ma(tok):
+            khac = []
+            for f, cm in (chi_muc_khac or {}).items():
+                for l in _loai_cua(k, cm):
+                    khac.append({"ma_go": tok, "nha_may": ten_hien_thi(f), "loai": l})
+            if khac:
+                out["nha_may_khac"].extend(khac)
+            else:
+                out["khong_thay"].append(tok)
+    return out
+
+
+def cau_khong_thay_ma(kq: Dict[str, Any], vi: bool = True) -> str:
+    """Cau "da tim ma X o danh muc ... cua nha may ..." tu ket qua phan_loai_ma_go (rong neu khong co gi)."""
+    ma = kq.get("khong_thay") or []
+    if not ma:
+        return ""
+    ds = ", ".join(ten_loai(l, vi) for l in kq.get("da_tim") or [] if LOAI_MA.get(l, (0, 0, None))[2])
+    nm = ten_hien_thi(kq.get("factory") or "")
+    xs = ", ".join("**%s**" % m for m in ma)
+    if vi:
+        return "Mã %s không có trong danh mục %s của nhà máy %s (danh mục lấy từ kho dữ liệu)." % (xs, ds, nm)
+    return "Code %s is not in the %s lists of factory %s (lists taken from the data warehouse)." % (xs, ds, nm)
+
+
+def cau_ma_nha_may_khac(kq: Dict[str, Any], vi: bool = True) -> str:
+    """Ma khong co o nha may dang hoi nhung co o nha may khac -> goi y, khong tu doi."""
+    ds = kq.get("nha_may_khac") or []
+    if not ds:
+        return ""
+    nm = ten_hien_thi(kq.get("factory") or "")
+    phan = ["**%s** là %s của nhà máy **%s**" % (d["ma_go"], ten_loai(d["loai"], True), d["nha_may"])
+            if vi else "**%s** is a %s of factory **%s**" % (d["ma_go"], ten_loai(d["loai"], False), d["nha_may"])
+            for d in ds]
+    if vi:
+        return ("Không thấy %s trong danh mục của nhà máy %s; %s. Bạn muốn xem nhà máy đó không? "
+                "(Mình không tự đổi nhà máy.)" % (", ".join("**%s**" % d["ma_go"] for d in ds), nm, "; ".join(phan)))
+    return ("%s not found in the lists of factory %s; %s. Do you want that factory instead? "
+            "(I will not switch factories on my own.)" % (", ".join("**%s**" % d["ma_go"] for d in ds), nm,
+                                                          "; ".join(phan)))

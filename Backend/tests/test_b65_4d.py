@@ -250,7 +250,8 @@ def phan_e():
     app_src = open(os.path.join(goc, "app.py"), encoding="utf-8").read()
     e5 = _than(ts_src, "_ep_khoi_chat") + _than(ts_src, "ep_khoi_chat")
     code = "\n".join(ln.split("#")[0] for ln in e5.splitlines() if not ln.strip().startswith(("#", '"')))
-    check("E1 E5 co than ham", "_ten_nha_may_re()" in e5)
+    # B65-7 luot 2: ten nha may qua mot cua thuc_the (_ten_nha_may_trong) thay cho _ten_nha_may_re
+    check("E1 E5 co than ham", "_ten_nha_may_re()" in e5 or "_ten_nha_may_trong(" in e5)
     check("E2 E5 khong viet cung TMS / DJVN / FAC01", not re.search(r"TMS|DJVN|FAC01", code))
     check("E3 BANG_UU_TIEN co E5", any(x.get("ma") == "E5" for x in dt.BANG_UU_TIEN))
     check("E4 app.py goi ep_khoi_chat( mot lan", app_src.count("ep_khoi_chat(") == 1)

@@ -209,6 +209,10 @@ UNIT = [
      ["tests/test_b65_7_thuc_the.py"], ""),
     ("B65-7 lượt 1 tester — số lượng/thời gian sau tên máy không là số máy, DELETED cùng tên, ca phá",
      ["tests/test_b65_7_tester.py"], ""),
+    # ~10 s, ham thuan + danh muc gia + POST /analyze gia (0 Groq / MES / DB): hoi thoai 1861, 1860
+    ("B65-7 lượt 2 — mã gõ kiểm trong danh mục từng loại (1861 model không thành line), trùng loại / nhà máy khác "
+     "-> hỏi lại, máy + công cụ không lọc máy -> chưa hỗ trợ, câu rỗng nêu bộ lọc, nhà máy qua một cửa thuc_the",
+     ["tests/test_b65_7_luot2.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
