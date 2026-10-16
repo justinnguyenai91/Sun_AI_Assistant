@@ -66,7 +66,7 @@ chi_so:
     mau_vi: Σthực tế
     tu_en: Σdefects
     mau_en: Σactual
-    cot: [defect_percent]
+    cot: [defect_percent, Defect %, Tỷ lệ lỗi %]
     ten_goi: [defect_percent, defect_rate, ty_le_loi]
     heatmap_uu_tien: true
   yield:
@@ -195,14 +195,15 @@ chi_so:
     don_vi: phút
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [loss_minutes, line_loss_minutes]
+    # khoa MES camelCase + cot tieng Viet: truoc B65-3b regex defect|loss|loi|dung bat duoc, giu chieu thap_tot
+    cot: [loss_minutes, line_loss_minutes, lossMinutes, loss_productive_minutes, Phút dừng, Thời gian dừng (phút)]
   so_lan_dung:
     ten_vi: Số lần dừng
     ten_en: Stops
     don_vi: lần
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [loss_count]
+    cot: [loss_count, lossCount, Số lần dừng]
   gio_dung:
     ten_vi: Giờ dừng
     ten_en: Downtime hours
@@ -210,6 +211,13 @@ chi_so:
     chieu: thap_tot
     cham: khi_co_nguong
     cot: [downtime_hours]
+  giay_dung:
+    ten_vi: Thời gian dừng (giây)
+    ten_en: Downtime (seconds)
+    don_vi: giây
+    chieu: thap_tot
+    cham: khi_co_nguong
+    cot: [lossTime]
   scrap:
     ten_vi: Phế phẩm
     ten_en: Scrap
@@ -246,6 +254,8 @@ chi_so:
     chieu: thap_tot
     cham: gia_dinh
     cot: [totalDefectQty, defectQty, defect_count, defect_qty]
+    # ten_goi (khong vao cot = chi_so._LOI de khong doi phep tinh ty le loi): chi giu chieu thap_tot cho ban do nhiet
+    ten_goi: [defectCount, defect_qty_manual, Số lỗi]
   nang_suat:
     ten_vi: Năng suất
     ten_en: Productivity

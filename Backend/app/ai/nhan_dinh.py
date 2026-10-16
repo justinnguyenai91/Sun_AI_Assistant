@@ -348,6 +348,9 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
                 else:
                     nd["co_nguong"] = True
                     tt = TT_DAT if muc["dat_nguong"] else TT_KHONG_DAT
+                if "vuot" in muc:
+                    # H36=c: "van tinh la dat" chi khi da cham dat theo nguong; khong nguong / ky mo -> chi neu su that
+                    nd["vuot_ke_hoach"][-1]["dat"] = tt == TT_DAT
             muc["trang_thai"] = tt
             nd["trang_thai"].append(muc)
 
@@ -606,9 +609,15 @@ def _van_ban(nd: Any, vi: bool) -> str:
     else:
         for t, k in (nd.get("ky_mo_nguong") or {}).items():
             dong.extend(_dong_ky_mo(t, k, ten, vi))
-    vk = nd.get("vuot_ke_hoach") or []
-    if vk:
-        dong.append(("- Vượt kế hoạch (vẫn tính là đạt): " if vi else "- Above plan (still counted as met): ")
+    vk_all = nd.get("vuot_ke_hoach") or []
+    # Tach hai nhom: chi nhom da cham dat theo nguong moi duoc noi "dat" (H36=c, chuan 15/10)
+    for vk, dau in (([x for x in vk_all if x.get("dat")],
+                     "- Vượt kế hoạch (vẫn tính là đạt): " if vi else "- Above plan (still counted as met): "),
+                    ([x for x in vk_all if not x.get("dat")],
+                     "- Vượt kế hoạch: " if vi else "- Above plan: ")):
+        if not vk:
+            continue
+        dong.append(dau
                     + "; ".join(("%s %s %s — vượt kế hoạch %s%%" if vi else "%s %s %s — %s%% above plan")
                                 % (x["ten"], ten.get(x["chi_so"], x["chi_so"]), _gt(x["gia_tri"], x["chi_so"], vi, True),
                                    _fmt(x["vuot"], vi, True)) for x in vk[:6])
