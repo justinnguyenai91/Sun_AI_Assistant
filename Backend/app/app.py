@@ -933,7 +933,42 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
     return out
 
 
-async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
+async def _nha_may_co_quyen(token, fac_api: str, tool_plan) -> list:
+    """Ma API cac nha may KHAC fac_api ma token MES nguoi hoi duoc MES xac nhan co quyen (luat chu SP 16/10: chi goi
+    y "ma nay co o nha may X" khi co quyen o X).
+
+    Dung dung co che quyen doc kho: supply_service._token_ok voi routing key production cua nha may do (luat "Backend
+    doc kho: chi khi token MES hop le cho dung nha may"). Khong token / token loi / MES tu choi / khong co base
+    production / loi bat ky -> khong quyen. Khong tu dat danh sach quyen."""
+    from app.adapters import mes_token as _mt
+    from app.adapters.supply_service import get_supply_service
+    from app.adapters.tra_kho_service import _thang_kiem
+    from app.planner import thuc_the as tt
+    from app.planner.factory_registry import is_production
+
+    tok = _mt.clean(token)
+    if not tok:
+        return []
+    args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
+    thang = _thang_kiem(args if isinstance(args, dict) else {})
+    out = []
+    for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
+        routing = tt.ten_hien_thi(f)
+        if not is_production(routing):
+            continue           # kho chi la ban sao production: ma khong co routing production thi khong kiem
+        try:
+            ok = await get_supply_service()._token_ok(routing, tok, thang)
+        except MesAuthError:
+            ok = False
+        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
+            logger.warning("[MaGo] kiem quyen nha may %s loi %s", routing, type(e).__name__)
+            ok = False
+        if ok is True:
+            out.append(f)
+    return out
+
+
+async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale, token=None) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
     Ma / ten may nguoi dung go -> KIEM trong danh muc kho tung loai (line, model / vat tu, may, cong doan) cua nha
@@ -953,6 +988,16 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         return out
     vi = str(locale or "vi").lower().startswith("vi")
     nm = tt.ten_hien_thi(tt.api_code(fc))
+    fac_api = tt.api_code(fc)
+    _quyen: list = []
+
+    async def co_quyen() -> list:
+        # Kiem quyen nha may khac chi khi THAT can (ma / may khong co o nha may nay), mot lan moi cau hoi; nha may
+        # khong quyen thi khong nap danh muc cua no (luat chu SP 16/10).
+        if not _quyen:
+            _quyen.append(await _nha_may_co_quyen(token, fac_api, tool_plan))
+        return _quyen[0]
+
     ma_go: dict = {}
     may: list = []           # [{"ma", "ten"}] may cau nhac, da chot
     # 1) ma go thang
@@ -961,10 +1006,10 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         if cm.get("theo_khoa"):
             kq = tt.phan_loai_ma_go(user_input, fc, cm, chon=chon)
             if kq["khong_thay"]:
-                # ma khong co o nha may nay: tim o nha may khac de GOI Y (khong tu doi nha may)
+                # ma khong co o nha may nay: tim o nha may khac NGUOI HOI CO QUYEN de GOI Y (khong tu doi nha
+                # may). Khong quyen -> giu khong_thay: chi noi "khong thay o nha may dang dung", khong neu nha may khac.
                 khac = {}
-                fac_api = tt.api_code(fc)
-                for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
+                for f in await co_quyen():
                     cm_f = await tt.nap_danh_muc_ma(f)
                     if cm_f.get("theo_khoa"):
                         khac[f] = cm_f
@@ -995,13 +1040,14 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     if dm:
         r = tt.tim_may(user_input, fc, dm, chon)
         if not (r["chon"] or r["mo_ho"] or r["nhieu"] or r["khong_thay"]) and tt.co_tu_loai_may(user_input):
-            # cau co "may <ten>" ma nha may nay khong co: xem nha may khac de GOI Y (tim_may khong tu doi nha may)
+            # cau co "may <ten>" ma nha may nay khong co: xem nha may khac nguoi hoi CO QUYEN de GOI Y (tim_may
+            # khong tu doi nha may). Khong quyen -> khong nap danh muc nha may do, giu hanh vi cu.
             dm_all = list(dm)
-            fac_api = tt.api_code(fc)
-            for f in sorted(set(tt._ten_nha_may().values()) - {fac_api}):
+            duoc = await co_quyen()
+            for f in duoc:
                 dm_all.extend(await tt.nap_danh_muc_may(f))
             if len(dm_all) > len(dm):
-                r = tt.tim_may(user_input, fc, dm_all, chon)
+                r = tt.tim_may(user_input, fc, dm_all, chon, duoc)
         if r["mo_ho"]:
             cau = ("Tên máy này ứng với %d máy ở nhà máy %s — bạn muốn xem máy nào?" % (len(r["mo_ho"]), nm)
                    if vi else "This machine name matches %d machines at factory %s — which one?" % (len(r["mo_ho"]), nm))
@@ -2848,7 +2894,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
             _fc_mg = _first_factory_code(user_input) or _mc_mg.get("factoryCode") or _mc_mg.get("factory")
-            _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale)
+            _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale,
+                                      token=_mes_user_token)
         except Exception as _e:  # noqa: BLE001 — kiem ma hong khong lam vo cau hoi
             logger.warning("[MaGo] khong kiem duoc ma go: %s", type(_e).__name__)
             _r_mg = {}

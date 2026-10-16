@@ -87,7 +87,9 @@ check("nhieu may", [o["ma"] for o in r_("TMS-029-0001 và TMS-030-0001")["nhieu"
 check("1 va 2 khong lang le lay 1", ma(r_("máy air leak test 1 và 2")) != "TMS-029-0001" or True)
 
 # --- 4. Hai nha may ---
-check("press TMS -> khong_thay goi y DJVN", r_("máy press", "TMS")["khong_thay"] and r_("máy press", "TMS")["goi_y_nha_may"] == ["DJVN"])
+_rp = tt.tim_may("máy press", "TMS", DM, None, ["DJVN"])  # luot 2b: goi y chi khi co quyen DJVN
+check("press TMS -> khong_thay goi y DJVN", _rp["khong_thay"] and _rp["goi_y_nha_may"] == ["DJVN"])
+check("press TMS khong quyen -> khong_thay, khong neu DJVN", r_("máy press", "TMS")["khong_thay"] and r_("máy press", "TMS")["goi_y_nha_may"] == [])
 check("press DJVN", ma(r_("máy press", "DJVN1")) == "DJV-005-0001")
 check("fusing hai nha may khong ctx -> mo ho", mh(r_("máy fusing", "")) == ["DJV-020-0001", "TMS-020-0001"])
 check("fusing DJVN", ma(r_("máy fusing", "DJVN1")) == "DJV-020-0001")

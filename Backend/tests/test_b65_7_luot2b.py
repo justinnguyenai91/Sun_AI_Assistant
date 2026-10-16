@@ -1,0 +1,288 @@
+# -*- coding: utf-8 -*-
+"""B65-7 luot 2b — luat chu SP 16/10 "Ma chi co o nha may khac" (docs/kho-du-lieu-MES.md muc "Ma nguoi dung go va
+cau tra loi rong") + hai NEN SUA cua reviewer / tester luot 2.
+
+A. tim_may: goi_y_nha_may chi gom nha may nguoi hoi CO QUYEN (None / rong / rac = khong quyen).
+B. app._nha_may_co_quyen: dung supply_service._token_ok (co che quyen doc kho), khong token / token rong / MES tu
+   choi / loi / tra khong phai True -> khong quyen; khong kiem chinh nha may dang hoi.
+C. app._kiem_ma_go: ma / may chi co o nha may khac — co quyen -> goi y; khong token / token loi -> chi "khong thay o
+   nha may dang dung", khong neu ten nha may khac, KHONG nap danh muc nha may do; ma o ca hai nha may -> chon,
+   khong kiem quyen; vi / en / ko; cau rong; kiem quyen moi nha may toi da mot lan moi cau.
+D. _co_the_la_ma: token bo doc thoi gian nhan la ky ("Q3-2026", "2026-W42", "T10-2026") khong bao "khong thay ma".
+E. Ma go cach khoang ("<doan> <doan> <doan>") ghep lai khop dung mot ma -> chon; khong chac -> duong cu.
+F. Grep: noi goi truyen token nguoi hoi vao _kiem_ma_go.
+
+Chay: python tests/test_b65_7_luot2b.py (tu Backend). 0 Groq, 0 MES, 0 DB. Khong ghi / xoa file nao.
+"""
+import asyncio
+import logging
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+# env gia nhu test_b65_7_luot2_tester: MES / kho tro vao cong khong ton tai; _token_ok va danh muc deu bi thay
+os.environ.update({
+    "BACKEND": "groq", "API_KEYS": "khoa-thu", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "true",
+    "MES_FACTORY_BASE_URLS": '{"TMS": "http://127.0.0.1:1", "DJVN": "http://127.0.0.1:1"}',
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tokTester", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://x:x@127.0.0.1:1/khong_co"})
+
+from app import app as appmod  # noqa: E402
+from app.adapters import supply_service  # noqa: E402
+from app.adapters.errors import MesAuthError  # noqa: E402
+from app.planner import thuc_the as tt  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+M = "G5592-RA0-CW"
+CM_TMS = tt.tao_chi_muc_ma([("model", M), ("vat_tu", M), ("line", "CA01"), ("line", "X1Y2"), ("model", "X1Y2"),
+                            ("model", "CHUNG-01"), ("may", "TMS-029-0001")])
+CM_DJ = tt.tao_chi_muc_ma([("model", "G5095-A00-002"), ("line", "DA01"), ("model", "CHUNG-01")])
+MAY_TMS = [{"factory": "FAC01", "equipment_code": "TMS-029-0001", "equipment_name": "CAS01-110 (Air Leak Test)",
+            "equipment_class_name": "Air Leak Tester", "state": "RUNNING"}]
+MAY_DJ = [{"factory": "DJVN1", "equipment_code": "DJ-001-0001", "equipment_name": "Press 1",
+           "equipment_class_name": "Press", "state": "RUNNING"}]
+DM_HAI = MAY_TMS + MAY_DJ
+TOK = "tok-gia-b65-7"
+
+
+class Kho:
+    nap = []          # [(loai, ma API)] da nap
+    ma = {"FAC01": CM_TMS, "DJVN1": CM_DJ}
+    may = {"FAC01": MAY_TMS, "DJVN1": MAY_DJ}
+
+    @staticmethod
+    async def nap_ma(fac):
+        Kho.nap.append(("ma", tt.api_code(fac)))
+        return Kho.ma.get(tt.api_code(fac), tt.tao_chi_muc_ma([]))
+
+    @staticmethod
+    async def nap_may(fac):
+        Kho.nap.append(("may", tt.api_code(fac)))
+        return Kho.may.get(tt.api_code(fac), [])
+
+
+class Mes:
+    """_token_ok gia: quyen = {routing: True | False | "auth" | "loi" | gia tri khac}."""
+    quyen = {}
+    goi = []
+
+    @staticmethod
+    async def token_ok(self, factory, token, month):
+        Mes.goi.append((factory, token, month))
+        v = Mes.quyen.get(factory, False)
+        if v == "auth":
+            raise MesAuthError("/stock-closing-report/search", "403")
+        if v == "loi":
+            raise RuntimeError("mang")
+        return v
+
+
+def km(text, fac="TMS", token=TOK, locale="vi", plan=None):
+    return asyncio.run(appmod._kiem_ma_go(text, fac, plan, None, locale, token=token))
+
+
+def da_nap(loai, f):
+    return (loai, f) in Kho.nap
+
+
+# ============================================================================ A. tim_may
+def phan_a():
+    q = "dừng máy press 1 hôm qua"
+    for quyen, ky in [(None, []), ([], []), ("DJVN1", ["DJVN"]), (["DJVN"], ["DJVN"]), (["DJVN1_PROD"], ["DJVN"]),
+                      ([123, None], []), (["FAC01"], []), ({"DJVN1": 1}, []), (["FAC01", "DJVN1"], ["DJVN"])]:
+        r = tt.tim_may(q, "TMS", DM_HAI, None, quyen)
+        check("A tim_may quyen=%r -> goi_y %r (%s)" % (quyen, ky, r["goi_y_nha_may"]),
+              r["khong_thay"] and r["goi_y_nha_may"] == ky and r["chon"] is None)
+    r = tt.tim_may(q, "TMS", DM_HAI)
+    check("A mac dinh (khong truyen quyen) -> khong goi y", r["khong_thay"] and r["goi_y_nha_may"] == [])
+    nd = tt.nhan_dien(q, "TMS", DM_HAI)
+    check("A nhan_dien mac dinh -> khong goi y", nd["may"]["goi_y_nha_may"] == [])
+    nd = tt.nhan_dien(q, "TMS", DM_HAI, None, ["DJVN1"])
+    check("A nhan_dien co quyen -> goi y DJVN", nd["may"]["goi_y_nha_may"] == ["DJVN"])
+    r = tt.tim_may("dừng máy airleak test 1", "TMS", DM_HAI, None, None)
+    check("A may o nha may dang hoi -> chon, khong lien quan quyen", (r["chon"] or {}).get("ma") == "TMS-029-0001")
+
+
+# ============================================================================ B. _nha_may_co_quyen
+def phan_b():
+    Mes.quyen = {"DJVN": True}
+    for tok in (None, "", "   ", 123, {"t": 1}, "Bearer "):
+        Mes.goi = []
+        r = asyncio.run(appmod._nha_may_co_quyen(tok, "FAC01", None))
+        check("B token %r -> [] va 0 lan goi MES" % (tok,), r == [] and Mes.goi == [])
+    Mes.goi = []
+    r = asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", None))
+    check("B co quyen DJVN -> [DJVN1] (%s)" % r, r == ["DJVN1"])
+    check("B kiem bang routing production DJVN, khong kiem nha may dang hoi (%s)" % Mes.goi,
+          [g[0] for g in Mes.goi] == ["DJVN"] and Mes.goi[0][1] == TOK)
+    Mes.goi = []
+    asyncio.run(appmod._nha_may_co_quyen("Bearer " + TOK, "FAC01", None))
+    check("B 'Bearer x' -> token tran", Mes.goi and Mes.goi[0][1] == TOK)
+    Mes.goi = []
+    asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", {"args": {"to": "2026-09-30"}}))
+    check("B thang kiem theo ky cau hoi", Mes.goi and Mes.goi[0][2] == "2026-09")
+    for v in (False, None, "auth", "loi", "yes", 1):
+        Mes.quyen = {"DJVN": v}
+        r = asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", None))
+        check("B _token_ok=%r -> khong quyen" % (v,), r == [])
+    Mes.quyen = {"TMS": True, "DJVN": True}
+    check("B tu DJVN co quyen TMS -> [FAC01]", asyncio.run(appmod._nha_may_co_quyen(TOK, "DJVN1", None)) == ["FAC01"])
+    check("B plan rac khong vo", asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", {"args": "x"})) == ["DJVN1"])
+
+
+# ============================================================================ C. _kiem_ma_go
+def phan_c():
+    ma_dj = "sản lượng g5095-a00-002 tháng 10"
+    # co quyen DJVN -> goi y
+    Mes.quyen, Kho.nap, Mes.goi = {"DJVN": True}, [], []
+    r = km(ma_dj)
+    check("C1 co quyen -> hoi ma_go_nha_may_khac neu DJVN", r.get("hoi") and r["hoi"][0] == "ma_go_nha_may_khac"
+          and "DJVN" in r["hoi"][1] and not r.get("ma_go"))
+    # khong token / token rong / token bi tu choi / loi mang / MES khong xac nhan
+    for nhan, tok, q in [("khong token", None, {"DJVN": True}), ("token rong", "  ", {"DJVN": True}),
+                         ("token bi tu choi", TOK, {"DJVN": "auth"}), ("loi mang", TOK, {"DJVN": "loi"}),
+                         ("MES khong xac nhan", TOK, {"DJVN": False})]:
+        for loc in ("vi", "en", "ko"):
+            Mes.quyen, Kho.nap, Mes.goi = q, [], []
+            r = km(ma_dj, token=tok, locale=loc)
+            kq = r.get("kq") or {}
+            cau = tt.cau_khong_thay_ma(kq, loc == "vi")
+            check("C2 %s (%s) -> khong hoi, khong_thay, khong neu DJVN (%s)" % (nhan, loc, cau),
+                  not r.get("hoi") and kq.get("khong_thay") == ["g5095-a00-002"] and not kq.get("nha_may_khac")
+                  and "DJVN" not in cau and "TMS" in cau and not r.get("ma_go"))
+            check("C3 %s (%s) -> khong nap danh muc DJVN" % (nhan, loc), not da_nap("ma", "DJVN1"))
+    # ma o ca hai nha may -> chon o nha may dang hoi, khong kiem quyen
+    Mes.quyen, Kho.nap, Mes.goi = {"DJVN": True}, [], []
+    r = km("sản lượng chung-01 tháng 10")
+    check("C4 ma o ca hai nha may -> modelCode, 0 kiem quyen", r.get("ma_go") == {"CHUNG-01": "modelCode"}
+          and Mes.goi == [] and not da_nap("ma", "DJVN1"))
+    # ma o DJVN hoi tu DJVN -> chon (khong lien quan quyen)
+    r = km(ma_dj, fac="DJVN")
+    check("C5 ma DJVN hoi o DJVN -> chon", r.get("ma_go") == {"G5095-A00-002": "modelCode"})
+    # may chi o DJVN
+    q_may = "dừng máy press 1 hôm qua"
+    for loc in ("vi", "en", "ko"):
+        Mes.quyen, Kho.nap, Mes.goi = {"DJVN": True}, [], []
+        r = km(q_may, locale=loc)
+        check("C6 may DJVN, co quyen (%s) -> may_khong_thay goi y DJVN" % loc,
+              r.get("hoi") and r["hoi"][0] == "may_khong_thay" and "DJVN" in r["hoi"][1])
+        for tok in (None, ""):
+            Mes.quyen, Kho.nap, Mes.goi = {"DJVN": True}, [], []
+            r = km(q_may, token=tok, locale=loc)
+            check("C7 may DJVN, khong token %r (%s) -> khong neu DJVN, khong nap danh muc may DJVN" % (tok, loc),
+                  "DJVN" not in str(r.get("hoi") or "") and "Press" not in str(r.get("hoi") or "")
+                  and "DJ-001" not in str(r.get("hoi") or "") and not da_nap("may", "DJVN1"))
+    # co ca ma lan may can nha may khac -> moi nha may kiem toi da mot lan
+    Mes.quyen, Kho.nap, Mes.goi = {"DJVN": False}, [], []
+    km("dừng máy press 1 model zz99-xy1 hôm qua")
+    check("C8 kiem quyen DJVN toi da 1 lan moi cau (%d)" % len(Mes.goi), len(Mes.goi) == 1)
+    # cau rong / khong ma
+    for t in ("", "   ", "​", "sản lượng tháng 10 của TMS", "생산량 이번 달", "output this month"):
+        Mes.quyen, Kho.nap, Mes.goi = {"DJVN": True}, [], []
+        r = km(t)
+        check("C9 cau rong / khong ma %r -> khong hoi, 0 kiem quyen" % t, not r.get("hoi") and Mes.goi == [])
+
+
+# ============================================================================ D. thoi gian khong la ma
+def phan_d():
+    for q in ("sản lượng Q3-2026 của TMS", "output Q3-2026", "sản lượng 2026-W42", "sản lượng T10-2026",
+              "Q3-2026의 생산량"):
+        r = tt.phan_loai_ma_go(q, "TMS", CM_TMS)
+        check("D ky %r khong bao khong thay ma (%s)" % (q, r["khong_thay"]), not r["khong_thay"])
+    for tok in ("Q3-2026", "2026-W42", "T10-2026"):
+        check("D _co_the_la_ma(%r) = False" % tok, not tt._co_the_la_ma(tok))
+    for tok in ("Q3-0000", "Q9-2026", "W99-2026", "T13-2026"):
+        check("D ky vo ly %r khong nem loi" % tok, tt._co_the_la_ma(tok) in (True, False))
+    for tok in ("AB12-CD34", "zz99-xy1", "TMS-029-0001", "QA-2026"):
+        check("D ma that %r van la ung vien" % tok, tt._co_the_la_ma(tok))
+    r = tt.phan_loai_ma_go("sản lượng zz99-xy1 Q3-2026", "TMS", CM_TMS)
+    check("D ky + ma la -> chi bao ma (%s)" % r["khong_thay"], r["khong_thay"] == ["zz99-xy1"])
+    r = tt.phan_loai_ma_go("sản lượng g5592-ra0-cw Q3-2026", "TMS", CM_TMS)
+    check("D ky + 1861 -> model, khong khong_thay", [c["ma"] for c in r["chon"]] == [M] and not r["khong_thay"])
+
+
+# ============================================================================ E. ma cach khoang
+def phan_e():
+    for q in ("tổng sản lượng G5592 RA0 CW từ đầu tháng 10", "tổng sản lượng g5592 ra0 cw tháng 10",
+              "total output of G5592 RA0 CW this month", "G5592 RA0 CW의 생산량", "sản lượng G5592-RA0 CW tháng 10",
+              "sản lượng G5592  RA0\tCW"):
+        r = tt.phan_loai_ma_go(q, "TMS", CM_TMS)
+        check("E %r -> model %s, khong khong_thay %s" % (q, [c["ma"] for c in r["chon"]], r["khong_thay"]),
+              [(c["ma"], c["khoa"]) for c in r["chon"]] == [(M, "modelCode")] and not r["khong_thay"]
+              and not r["mo_ho"])
+    # khong chac -> bo
+    cm_mh = tt.tao_chi_muc_ma([("line", "AB12"), ("model", "AB12")])
+    r = tt.phan_loai_ma_go("sản lượng AB 12", "TMS", cm_mh)
+    check("E ghep ra 2 loai -> khong chon", not r["chon"])
+    cm_manh = tt.tao_chi_muc_ma([("model", M), ("line", "RA0")])
+    r = tt.phan_loai_ma_go("sản lượng G5592 RA0 CW", "TMS", cm_manh)
+    check("E manh tu co trong danh muc -> khong ghep (%s)" % r["chon"], all(c["ma"] != M for c in r["chon"]))
+    cm_ds = tt.tao_chi_muc_ma([("line", "CA01"), ("line", "DA01"), ("model", "CA01DA01")])
+    r = tt.phan_loai_ma_go("sản lượng CA01 DA01", "TMS", cm_ds)
+    check("E liet ke hai ma da biet -> giu hai line, khong ghep (%s)" % r["chon"],
+          sorted(c["ma"] for c in r["chon"]) == ["CA01", "DA01"])
+    r = tt.phan_loai_ma_go("sản lượng G5592\xa0RA0\xa0CW", "TMS", CM_TMS)
+    check("E NBSP giua manh -> ghep", [c["ma"] for c in r["chon"]] == [M])
+    r = tt.phan_loai_ma_go("sản lượng G5592\nRA0 CW", "TMS", CM_TMS)
+    check("E xuong dong giua manh van la khoang trang -> ghep", [c["ma"] for c in r["chon"]] == [M])
+    r = tt.phan_loai_ma_go("sản lượng G5592/RA0/CW", "TMS", CM_TMS)
+    check("E noi bang '/' khong ghep", all(c["ma"] != M for c in r["chon"]))
+    r = tt.phan_loai_ma_go("sản lượng G5592 RA0 tháng 10", "TMS", CM_TMS)
+    check("E ghep khong khop -> duong cu", not r["chon"] and not r["khong_thay"])
+    r = tt.phan_loai_ma_go("sản lượng tháng 10", "TMS", CM_TMS)
+    check("E cau khong ma -> rong", not r["chon"] and not r["khong_thay"])
+    for t in ("", None, 123, "   "):
+        check("E rong %r" % (t,), tt._ma_cach_khoang(t, CM_TMS) == [])
+    check("E chi muc rong", tt._ma_cach_khoang("G5592 RA0 CW", {}) == [])
+    Mes.quyen, Kho.nap, Mes.goi = {}, [], []
+    r = km("tổng sản lượng g5592 ra0 cw từ đầu tháng 10")
+    check("E qua _kiem_ma_go -> ma_go modelCode", r.get("ma_go") == {M: "modelCode"} and not r.get("hoi"))
+    import time
+    t0 = time.perf_counter()
+    tt._ma_cach_khoang("a1 " * 7000, CM_TMS)
+    check("E 21000 ky tu < 1 s", time.perf_counter() - t0 < 1.0)
+
+
+# ============================================================================ F. grep noi goi
+def phan_f():
+    s = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
+    check("F noi goi truyen token nguoi hoi", "token=_mes_user_token)" in s.split("_r_mg = await _kiem_ma_go(", 1)[1][:200])
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    goc = (tt.nap_danh_muc_ma, tt.nap_danh_muc_may, supply_service.SupplyService._token_ok,
+           os.environ.get("DW_READ_ENABLED"))
+    tt.nap_danh_muc_ma, tt.nap_danh_muc_may = Kho.nap_ma, Kho.nap_may
+    supply_service.SupplyService._token_ok = Mes.token_ok
+    os.environ["DW_READ_ENABLED"] = "true"
+    try:
+        phan_a()
+        phan_b()
+        phan_c()
+        phan_d()
+        phan_e()
+        phan_f()
+    finally:
+        tt.nap_danh_muc_ma, tt.nap_danh_muc_may, supply_service.SupplyService._token_ok = goc[:3]
+        if goc[3] is None:
+            os.environ.pop("DW_READ_ENABLED", None)
+        else:
+            os.environ["DW_READ_ENABLED"] = goc[3]
+    print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+    sys.exit(1 if fails else 0)
