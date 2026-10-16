@@ -3,7 +3,7 @@
 
 Chay:  python tests/test_load_raw.py      (tu thu muc Backend). Khong goi Groq / MES.
 Phan (b) can Docker va image sun-postgres: tao container tam `sun_test_<ngau nhien>`, dump va
-nap ben trong no, xong `docker rm -f` dung ten do. Khong dung toi sun_dw, sun_postgres hay _data.
+nap ben trong no, xong `docker rm -f -v` dung ten do. Khong dung toi sun_dw, sun_postgres hay _data.
 """
 import io
 import json

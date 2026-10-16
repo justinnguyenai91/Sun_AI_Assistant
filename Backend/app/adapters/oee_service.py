@@ -415,6 +415,30 @@ class OeeService:
         logger.info(f"[OEE] {path} factory={factory} -> {len(items)} records")
         return items
 
+    async def lich_hom_nay(self, factory: str, ngay_sx: Any, token: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """B65-3: lich ca cua MOT ngay SX (lich_ca.doan_tu_api) cho du bao cuoi ca. Mot luot /work-calendar/search
+        (from = to = ngay SX); cache cua _fetch_all khoa theo tham so nen ngay khac la khoa khac.
+        Loi MES / thieu quyen MD01010203 / ngay rac -> None (nguoi goi noi ly do, khong du bao)."""
+        from app.ai import lich_ca
+        from app.planner.factory_registry import api_code
+
+        d = lich_ca.doc_ngay(ngay_sx)
+        if d is None or not factory:
+            return None
+        fdef = self._defaults.get(str(factory).upper()) or {}
+        mes_code = api_code(factory)
+        common = {"factoryCode": mes_code, "factoryPks": fdef.get("factoryPks") or f"{mes_code}-6"}
+        try:
+            items = await self._fetch_all(factory, "/work-calendar/search",
+                                          {**common, "from": d.isoformat(), "to": d.isoformat()}, token=token)
+        except MesAuthError:
+            logger.info("[LichCa] %s: khong co quyen lich ca (MD01010203)", factory)
+            return None
+        except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
+            logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
+            return None
+        return lich_ca.doan_tu_api(list(items or []), d)
+
     # ------------------------------------------------------------------ loading
     async def _load(self, factory: str, date_from: str, date_to: str, need_scan: bool = True) -> Dict[str, Any]:
         fdef = self._defaults.get(factory.upper()) or {}

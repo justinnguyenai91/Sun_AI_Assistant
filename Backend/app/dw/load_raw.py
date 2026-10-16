@@ -11,7 +11,9 @@ nap lai, khong can --force. NAP LAI (--force hoac chu ky lech) thay ca DB raw ->
 `mes_core` nam trong DB do: phai chay `python -m app.dw.build_core` ngay sau.
 
 Chi nap bang loi (CORE_TABLES, muc 2 docs/kho-du-lieu-MES.md), chi giu dong cua nha may song
-(TMS -> FAC01, DJVN -> DJVN1), giu DW_KEEP ban moi nhat moi nguon.
+(TMS -> FAC01, DJVN -> DJVN1), giu DW_KEEP ban moi nhat moi nguon (mac dinh 2, chu SP 16/10).
+Truoc moi pg_restore kiem cho trong (DW_DISK_PATH, mac dinh "/"): can file x DW_FREE_HE_SO (2.5) + DW_FREE_DU_GB (5)
+GB; thieu -> nguon `loi` "thieu cho trong: con X GB, can Y GB", khong nap, khong xoa gi.
 
 pg_restore/psql chay BEN TRONG sun_dw qua `docker exec -i` (DW_PG_EXEC): image backend chi co
 pg_restore 15, khong doc duoc dump cua pg_dump 16. Vi vay job chay noi co Docker CLI.
@@ -40,6 +42,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -146,6 +149,12 @@ STDERR_KEEP = 4000
 LOCK_NAME = "load_raw.lock"
 # Nap TMS that mat ~1 gio; khoa gia hon 6 gio chac chan do tien trinh da chet de lai
 LOCK_STALE_SECS = 6 * 3600
+# So ban raw giu moi nguon (chu SP 16/10: 2 thay 3 — o / cua 113 con ~43 GB, moi ban ~8 GB/nha may)
+DEFAULT_KEEP = 2
+# Kiem cho trong truoc pg_restore (chu SP 16/10): pg_restore + loc + ANALYZE tren DB `_loading` trong khi DB cu van con
+# -> can xap xi HE_SO lan file backup, cong DU GB de / khong day han (container khac tren 113 dung chung o)
+FREE_HE_SO = 2.5
+FREE_DU_GB = 5.0
 
 
 class LoadError(Exception):
@@ -159,6 +168,41 @@ def env_int(name: str, default: int) -> int:
     except ValueError:
         return default
     return v if v > 0 else default
+
+
+def env_float(name: str, default: float) -> float:
+    """Nhu env_int: gia tri hong / am -> mac dinh (0 duoc: DW_FREE_DU_GB=0 la khong chua du)."""
+    try:
+        v = float(os.getenv(name, "").strip() or default)
+    except ValueError:
+        return default
+    return v if v >= 0 and v == v and v != float("inf") else default
+
+
+def need_free_gb(file_bytes: int, he_so: float, du_gb: float) -> float:
+    return file_bytes * he_so / 1e9 + du_gb
+
+
+def check_free(dest: str, name: str) -> None:
+    """LoadError neu o chua kho (DW_DISK_PATH, mac dinh "/") khong du cho cho ban nap file `name`.
+
+    Kiem TRUOC pg_restore: day o giua chung lam hong ca kho lan container khac tren 113. Khong xoa gi de lay cho.
+    File khong con tren dia -> bo qua kiem: pg_restore se bao loi file thieu kem cach tai lai (luong co san).
+    disk_usage loi -> coi nhu thieu (khong biet con bao nhieu thi khong dam nap)."""
+    try:
+        size = os.path.getsize(os.path.join(dest, name))
+    except OSError:
+        return
+    need = need_free_gb(size, env_float("DW_FREE_HE_SO", FREE_HE_SO), env_float("DW_FREE_DU_GB", FREE_DU_GB))
+    disk = os.getenv("DW_DISK_PATH", "").strip() or "/"
+    try:
+        free = shutil.disk_usage(disk).free / 1e9
+    except OSError as e:
+        log.warning("khong doc duoc cho trong cua %s: %s — coi nhu thieu", disk, e)
+        raise LoadError("thieu cho trong: khong doc duoc cho trong cua %s (%s), can %.1f GB" % (disk, e, need))
+    if free < need:
+        raise LoadError("thieu cho trong: con %.1f GB, can %.1f GB (%s; file %s %.1f GB) — khong nap"
+                        % (free, need, disk, name, size / 1e9))
 
 
 def db_name(source: str, file_name: str):
@@ -685,11 +729,11 @@ def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None, force
 
 
 def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
-    keep = keep or env_int("DW_KEEP", 3)
+    keep = keep or env_int("DW_KEEP", DEFAULT_KEEP)
     drive = drive_fetch.read_manifest(dest)
     lm = read_load_manifest(dest)
     sig = tables_sig(tables)
-    result = {"ok": True, "sources": {}, "dropped": [], "restored": [], "reloaded": []}
+    result = {"ok": True, "sources": {}, "dropped": [], "restored": [], "reloaded": [], "errors": {}}
     try:
         result["restored"] = restore_orphans()
     except (LoadError, OSError) as e:
@@ -740,6 +784,7 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
         lm["dbs"][db] = rec
         t0 = time.time()
         try:
+            check_free(dest, entry["name"])
             load_source(src, entry, rec, tables)
             rec["status"] = "ok"
             result["sources"][src] = "nap_xong"
@@ -755,6 +800,7 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
             rec["status"] = "error"
             rec["error"] = str(e)[-STDERR_KEEP:]
             result["sources"][src] = "loi"
+            result["errors"][src] = " ".join(str(e).split())[:200]
             result["ok"] = False
             log.error("%s: %s", src, e)
             # Nap lai hong nhung DB cu (da loc xong) van con -> giu ban ghi cu de --check con so TOC
@@ -857,8 +903,10 @@ def main(argv=None) -> int:
         log.info("KIEM: %s", "DAT" if ok else "SAI")
         return 0 if ok else 1
     res = run(dest, sources, force=a.force)
-    log.info("KET QUA: %s %s, DROP %s, NAP LAI %s", "DU" if res["ok"] else "CO LOI", res["sources"],
-             res["dropped"] or "-", res.get("reloaded") or "-")
+    # Loi tung nguon vao dong KET QUA: job_dem chep dong nay vao bao-cao.md (vd "thieu cho trong: con X GB, can Y GB")
+    errs = "; ".join("%s: %s" % kv for kv in sorted((res.get("errors") or {}).items()))
+    log.info("KET QUA: %s %s, DROP %s, NAP LAI %s%s", "DU" if res["ok"] else "CO LOI", res["sources"],
+             res["dropped"] or "-", res.get("reloaded") or "-", (" | LOI " + errs) if errs else "")
     return 0 if res["ok"] else 1
 
 

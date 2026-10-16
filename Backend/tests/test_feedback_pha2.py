@@ -124,7 +124,7 @@ def part_n():
         check("log nginx: 413 do client_max_body_size",
               "too large body" in (logs.stdout + logs.stderr))
     finally:
-        sh(["docker", "rm", "-f", name], timeout=60)
+        sh(["docker", "rm", "-f", "-v", name], timeout=60)
 
 
 # ============================================================================ P. postgres

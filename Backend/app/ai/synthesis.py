@@ -231,8 +231,12 @@ def _doi_nhan(rows, is_vi: bool):
 _MAU_NHAN_CACHE = None
 
 
-def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
-    """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi."""
+def _doi_nhan_van_ban(text: str, is_vi: bool, bo_khong_nhan: bool = False) -> str:
+    """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi.
+
+    `bo_khong_nhan`: ten ky thuat KHONG co nhan (wip_qty, abc_def_ghi) -> "cột này" / "this column". Giao dien
+    (column_label) khong co nhan du phong cho cot la, nen khong co ten nao tot hon de goi; chi bat khoa chu thuong
+    snake_case / camelCase de khong dung ma line / model viet hoa ("FC_01")."""
     global _MAU_NHAN_CACHE
     try:
         mau = _MAU_NHAN_CACHE
@@ -244,9 +248,20 @@ def _doi_nhan_van_ban(text: str, is_vi: bool) -> str:
                           key=len, reverse=True)
             mau = _MAU_NHAN_CACHE = re.compile(
                 r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
-        return mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+        out = mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+        if bo_khong_nhan:
+            out = _KHONG_NHAN_RE.sub("cột này" if is_vi else "this column", out)
+        return out
     except Exception:  # noqa: BLE001
         return str(text)
+
+
+# Khoa ky thuat con sot sau khi doi nhan: chu thuong, co '_' hoac camelCase; nuot luon tu "cột"/"column" dung truoc
+# de khong ra "cột cột này". Luong tu don tren lop ky tu, khong long nhau (ReDoS).
+_KHONG_NHAN_RE = re.compile(
+    r"(?:(?<![^\W_])(?:cột|column) )?(?<![A-Za-z0-9_])"
+    r"[a-z][a-z0-9]*(?:_[A-Za-z0-9]+)+(?![A-Za-z0-9_])|"
+    r"(?:(?<![^\W_])(?:cột|column) )?(?<![A-Za-z0-9_])[a-z]+[0-9]*[A-Z][A-Za-z0-9]*(?![A-Za-z0-9_])")
 
 
 def _dumps_nhan(rows, is_vi: bool) -> str:
@@ -357,7 +372,7 @@ def _reply_language_rule(locale: str | None) -> str:
 def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
                         insights: dict | None, period: str | None = None,
                         data_text: str | None = None, data_note: str | None = None,
-                        source: dict | None = None, nd: dict | None = None) -> str:
+                        source: dict | None = None, nd: dict | None = None, phep_tinh: dict | None = None) -> str:
     is_vi = str(locale or "vi").lower().startswith("vi")
     total = len(rows)
     parts = []
@@ -411,6 +426,9 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
     _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source), is_vi)
     if _vb:
         parts.append(_vb)
+    _pt = khoi_phep_tinh(phep_tinh, is_vi)
+    if _pt:
+        parts.append((_LUAT_PHEP_TINH_VI if is_vi else _LUAT_PHEP_TINH_EN).strip() + "\n" + _pt)
     return "\n\n".join(parts)
 
 
@@ -679,10 +697,12 @@ async def generate_analysis(
     period: str | None = None,
     source: dict | None = None,
     nhan_dinh: dict | None = None,
+    phep_tinh: dict | None = None,
 ) -> str | None:
     """Return an analytical narrative for the fetched data, or None (non-fatal) on any failure.
 
     nhan_dinh = ban nhan dinh app.py da tinh (ai/nhan_dinh.py); None -> tinh tai cho tu rows + source.
+    phep_tinh = ket qua phep_tinh.tinh (B65-3, vd du bao cuoi ca) — LLM chi chep.
     """
     if not SYNTHESIS_ENABLED:
         return None
@@ -700,9 +720,32 @@ async def generate_analysis(
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
         return _build_user_message(user_input, rows, entity, locale, insights, period,
-                                   data_text=text, data_note=note, source=source, nd=nd)
+                                   data_text=text, data_note=note, source=source, nd=nd, phep_tinh=phep_tinh)
 
     return await _fit_and_call(system, build, "phan tich")
+
+
+# B65-3 (tang 5b): phep tinh nguoi dung xin (tong, trung binh, ty trong, con thieu, can moi ngay, du bao...) do MA
+# tinh (app/ai/phep_tinh.py) va dua vao khoi KET QUA PHEP TINH; LLM chi chep lai.
+_LUAT_PHEP_TINH_VI = (
+    "- Phép tính (tổng, trung bình, tỷ trọng, còn thiếu, cần mỗi ngày, dự báo...) CHỈ lấy số từ khối "
+    "KẾT QUẢ PHÉP TÍNH; chép đúng số, giữ nguyên chữ 'dự báo' và cách tính kèm theo. Không có khối đó, hoặc khối "
+    "ghi 'chưa tính được', thì nói chưa tính được (kèm lý do trong khối nếu có) — không tự tính.\n"
+)
+_LUAT_PHEP_TINH_EN = (
+    "- Calculations (total, average, share, remaining, needed per day, forecast...) take numbers ONLY from the "
+    "CALCULATION RESULT block; copy them exactly, keep the word 'forecast' and the stated method. If that block is "
+    "missing or says 'not computed', say it is not computed yet (with the block's reason if any) — never compute.\n"
+)
+
+
+def khoi_phep_tinh(kq: dict | None, is_vi: bool) -> str:
+    """Khoi KET QUA PHEP TINH cho prompt / tra loi du phong. Ten cot ky thuat -> ten hien thi (B65-4d tang 6)."""
+    if not isinstance(kq, dict):
+        return ""
+    from app.ai import phep_tinh as _pt
+
+    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if is_vi else "en"), is_vi, bo_khong_nhan=True)
 
 
 QA_SYSTEM_PROMPT_VI = (
@@ -713,11 +756,8 @@ QA_SYSTEM_PROMPT_VI = (
     "- Trả lời TRỰC TIẾP câu hỏi, ngắn gọn; số liệu chỉ được lấy từ dữ liệu và BẢN NHẬN ĐỊNH cung cấp; "
     "không tự chấm, không tự gộp %.\n"
     "- Chỉ khi người dùng HỎI RÕ cách khắc phục/cải thiện mới đưa lời khuyên, gắn với con số cụ thể trong dữ liệu.\n"
-    # TODO B65-3: muc mo phong duoi day van de LLM tu tinh (so con thieu, so ngay, san luong / ngay) — chuyen
-    # sang ma tinh o B65-3.
-    "- Nếu người dùng hỏi kiểu mô phỏng/kế hoạch ('từ giờ đến cuối tháng cần làm gì/bao nhiêu để đạt KPI'): "
-    "TÍNH TOÁN cụ thể từ NGÀY HÔM NAY — số còn thiếu so với mục tiêu, số ngày còn lại, sản lượng cần mỗi ngày, "
-    "so sánh với năng lực hiện tại trong dữ liệu để đánh giá khả thi, rồi mới khuyến nghị (tăng ca, thêm ca, điều chỉnh kế hoạch...).\n"
+    # B65-3: bo muc "tu tinh so con thieu / so ngay / san luong moi ngay" — ma tinh (phep_tinh), LLM chi chep.
+    + _LUAT_PHEP_TINH_VI +
     "- Nếu dữ liệu không đủ để trả lời, nói rõ thiếu gì và gợi ý đúng 1 câu hỏi bằng lời thường (không phải câu lệnh) người dùng nên gõ tiếp.\n"
     "- Giao diện chat KHÔNG hiển thị được LaTeX: viết công thức bằng chữ thường "
     "(ví dụ OEE = OA x OP x OQ), không dùng \\[ \\], $$ hay \\text{}.\n"
@@ -734,10 +774,7 @@ QA_SYSTEM_PROMPT_EN = (
     "- Answer the question DIRECTLY and concisely; numbers may only come from the provided data and ASSESSMENT SHEET; "
     "do not score or combine percentages yourself.\n"
     "- Only when the user EXPLICITLY asks how to fix/improve, give advice tied to the specific figures in the data.\n"
-    # TODO B65-3: simulation item below still lets the LLM compute — move to code in B65-3.
-    "- If the user asks a simulation/planning question ('what must we do/produce from now until month-end to hit KPI'): "
-    "CALCULATE concretely from TODAY — the gap to target, days remaining, required output per day, compare against current "
-    "capacity visible in the data to judge feasibility, then recommend (overtime, extra shifts, plan adjustment...).\n"
+    + _LUAT_PHEP_TINH_EN +
     "- If the data is insufficient, say what is missing and suggest exactly 1 plain-language follow-up question (not a command) the user could type next.\n"
     "- The chat UI cannot render LaTeX: write formulas as plain text "
     "(e.g. OEE = OA x OP x OQ), never use \\[ \\], $$ or \\text{}.\n"
@@ -781,11 +818,12 @@ def _source_note(source: dict | None, is_vi: bool) -> str:
 
 
 async def answer_about_result(question: str, rows: list, locale: str = "vi",
-                              source: dict | None = None) -> str | None:
+                              source: dict | None = None, phep_tinh: dict | None = None) -> str | None:
     """Answer a follow-up question about the previously returned rows (no MES re-query).
 
     `source` = nha may / ky du lieu / loai du lieu cua truy van vua roi. Thieu no
     thi LLM khong biet bang den tu dau va se bia ma nha may theo cau hoi.
+    `phep_tinh` = ket qua phep_tinh.tinh (B65-3) — so do ma tinh, LLM chi chep.
     """
     if not SYNTHESIS_ENABLED or not groq_keys.has_keys():
         return None
@@ -798,12 +836,12 @@ async def answer_about_result(question: str, rows: list, locale: str = "vi",
 
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
-        return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd)
+        return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd, phep_tinh=phep_tinh)
 
     return await _fit_and_call(system, build, "hoi-dap")
 
 
-def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None) -> str:
+def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None, phep_tinh=None) -> str:
     from datetime import date
 
     _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(
@@ -819,6 +857,8 @@ def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=Non
            if data_note else "")
         # B65-1: thay "Muc tieu KPI hien hanh" bang ban nhan dinh (nguong chi tu danh_gia.yaml)
         + ((_vb + "\n\n") if _vb else "")
+        # B65-3: so cua phep tinh nguoi dung xin (ma tinh); <= ~1500 ky tu (413)
+        + ((khoi_phep_tinh(phep_tinh, is_vi) + "\n\n") if khoi_phep_tinh(phep_tinh, is_vi) else "")
         + _source_note(source, is_vi)
         # Thieu doan nay, LLM tu suy dien y nghia cot: tung goi 'Ty le dat' la
         # Availability va mo ta OEE uoc tinh nhu OEE chuan.
