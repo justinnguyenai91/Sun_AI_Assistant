@@ -349,5 +349,5 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
-print("DAT" if not fails else "HONG", "—", fails, "loi /", n, "ca")
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)
