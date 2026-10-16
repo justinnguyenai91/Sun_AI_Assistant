@@ -289,7 +289,7 @@ def _sql_dang(v: str) -> str:
             "WHEN " + v + " ~ '^" + _D_MA + "$' THEN 'ma' ELSE 'chuoi' END")
 
 
-def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY) -> str:
+def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY, timeout: int = TIMEOUT) -> str:
     """Mot cau, gop dem ngay trong DB, doc rel HAI lan: (1) dem so trang cua tung doan duong dan (chi i_url, i_page_id),
     (2) mot lan quet tinh api + tach khoa cho tung dong, gop hai buoc (bo dem nguoi trung truoc) bang GROUPING SETS.
     Khong MATERIALIZED dong tho (tester vong 2: i_param 11,6 trieu dong -> hang chuc GB dia tam tren server dung
@@ -298,6 +298,8 @@ def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY) -> 
     may / thong tin them."""
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", moc or ""):
         raise ValueError("moc la: %r" % moc)
+    if not (isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0):
+        raise ValueError("timeout la: %r" % timeout)
     s = """BEGIN READ ONLY;
 SET LOCAL statement_timeout = '@TO@s';
 WITH doan AS MATERIALIZED (
@@ -360,7 +362,7 @@ SELECT coalesce(json_agg(t), '[]') FROM (
 ROLLBACK;
 """
     dk = "i_start_time_request > DATE '%s' - %d" % (moc, int(ngay))
-    for a, b in (("@TO@", str(TIMEOUT)), ("@UMAX@", str(URL_MAX)), ("@PMAX@", str(PARAM_MAX)),
+    for a, b in (("@TO@", str(timeout)), ("@UMAX@", str(URL_MAX)), ("@PMAX@", str(PARAM_MAX)),
                  ("@DUONG@", _sql_duong("i_url")), ("@DANG_M@", _sql_dang("m[2]")),
                  ("@DANG_J@", _sql_dang("(j.value #>> '{}')")), ("@SEG@", SEG), ("@KEY@", KEY),
                  ("@DMAX@", str(DOAN_MAX)), ("@KDAI@", str(KHOA_DAI)), ("@NTRANG@", str(NGUONG_TRANG)),
@@ -578,7 +580,7 @@ def kiem_file(path: str) -> tuple:
 
 
 # --------------------------------------------------------------------------------------------------- doc raw
-def doc_raw(raw_dbs: dict) -> list:
+def doc_raw(raw_dbs: dict, timeout: int = TIMEOUT) -> list:
     """{nha may: ten DB raw} -> dong SQL kem fac. Role chu kho (sun_reader khong doc duoc public cua raw), READ ONLY."""
     from app.dw import load_raw as lr
     out = []
@@ -588,13 +590,14 @@ def doc_raw(raw_dbs: dict) -> list:
             raise ValueError("ten DB raw la: %r" % db)
         # moc = ngay ban sao (ten DB): khong max() tren bang, do them mot lan quet 12 trieu dong
         args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", db, "-X", "-q", "-A", "-t", "-v",
-                                    "ON_ERROR_STOP=1", "-f", "-"]
-        p = subprocess.run(args, input=sql_danh_muc("%s-%s-%s" % m.groups()), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=TIMEOUT + 60)
+                                    "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-f", "-"]
+        p = subprocess.run(args, input=sql_danh_muc("%s-%s-%s" % m.groups(), timeout=timeout), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout + 60)
         if p.returncode != 0:
-            # stderr cua psql co the trich dong loi (gia tri) -> chi 200 ky tu cuoi, bo '@'/'?'/'='/'&'
-            tail = re.sub(r"[@?=&]", "_", (p.stderr or "").strip()[-200:])
-            raise RuntimeError("doc %s thoat %d: %s" % (db, p.returncode, tail))
+            # stderr cua psql trich nguyen dong / gia tri loi (i_param, token) -> KHONG ghi; chi ma thoat + SQLSTATE
+            # (VERBOSITY=verbose in "ERROR:  57014: ..."; 57014 = het statement_timeout)
+            st = re.search(r"\b(?:ERROR|FATAL|PANIC):\s+([0-9A-Z]{5}):", p.stderr or "")
+            raise RuntimeError("doc %s thoat %d, SQLSTATE %s" % (db, p.returncode, st.group(1) if st else "?"))
         rows = json.loads((p.stdout or "").strip() or "[]")
         for r in rows:
             r["fac"] = fac
@@ -632,8 +635,13 @@ def main(argv=None) -> int:
     g.add_argument("--kiem", metavar="CSV")
     ap.add_argument("--menu", metavar="CSV", help="kem --xuat: cay menu key,type,label,path")
     ap.add_argument("--raw", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD")
+    # mot cau / DB, count(DISTINCT) tren ca 365 ngay nen khong chia thang duoc; quet cham thi tang han
+    ap.add_argument("--timeout", type=int, default=TIMEOUT, metavar="GIAY",
+                    help="statement_timeout moi DB (mac dinh %d)" % TIMEOUT)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if a.timeout <= 0:
+        ap.error("--timeout phai > 0")
     if a.xuat:
         if not a.menu:
             ap.error("--xuat can --menu")
@@ -646,7 +654,13 @@ def main(argv=None) -> int:
         if not menu or not raw_dbs:
             log.error("menu rong hoac khong co DB raw")
             return 2
-        rows = gop(doc_raw(raw_dbs), menu)
+        try:
+            tho = doc_raw(raw_dbs, timeout=a.timeout)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            # RuntimeError cua doc_raw chi co ma thoat + SQLSTATE; TimeoutExpired chi ghi ten loi (khong in lenh)
+            log.error("%s", e if not isinstance(e, subprocess.TimeoutExpired) else "psql qua han %d s" % e.timeout)
+            return 1
+        rows = gop(tho, menu)
         sr = [{c: str(r.get(c, "")) for c in COLUMNS} for r in rows]
         errs = [e for i, r in enumerate(sr, 2) for e in kiem_dong(r, i)] + kiem_bang(sr)
         if errs:

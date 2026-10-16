@@ -427,8 +427,9 @@ def chay(mod, in_ra=True) -> tuple:
         cu = mod.doc_raw
         da_goi = {}
 
-        def raw_gia(dbs):
+        def raw_gia(dbs, timeout=None):
             da_goi.update(dbs)
+            da_goi["_timeout"] = timeout
             rr = mod.gop_tho(RAW)
             for r in rr:
                 r["fac"] = "FAC01"
@@ -445,13 +446,58 @@ def chay(mod, in_ra=True) -> tuple:
             mod.doc_raw = raw_gia
             rc = mod.main(["--xuat", xp, "--menu", mp, "--raw", "FAC01=raw_tms_20261001,DJVN1=raw_djvn_20261001"])
             check("main --xuat rc 0", rc == 0 and os.path.exists(xp))
-            check("main dung DB --raw", da_goi == {"FAC01": "raw_tms_20261001", "DJVN1": "raw_djvn_20261001"})
+            check("main dung DB --raw, timeout mac dinh 1200", da_goi == {
+                "FAC01": "raw_tms_20261001", "DJVN1": "raw_djvn_20261001", "_timeout": 1200})
+            mod.main(["--xuat", xp, "--menu", mp, "--raw", "FAC01=raw_tms_20261001", "--timeout", "3000"])
+            check("main --timeout 3000 chuyen xuong doc_raw", da_goi["_timeout"] == 3000)
+            for bad in ("0", "-5", "abc"):
+                try:
+                    mod.main(["--xuat", xp, "--menu", mp, "--timeout", bad])
+                    check("--timeout %s phai bi tu choi" % bad, False)
+                except SystemExit as ex:
+                    check("--timeout %s -> thoat 2" % bad, ex.code == 2)
             check("main --kiem rc 0", mod.main(["--kiem", xp]) == 0)
             check("main --raw sai -> 2", mod.main(["--xuat", xp, "--menu", mp, "--raw", "FAC01=a,FAC01=b"]) == 2)
             check("main menu khong co -> 2", mod.main(["--xuat", xp, "--menu", os.path.join(t, "khong.csv"),
                                                        "--raw", "FAC01=raw_tms_20261001"]) == 2)
             mod.ghi_csv([dict(good[i0], tham_so="pw=" + MAT_KHAU + ":2:1")], os.path.join(t, "cai2.csv"))
             check("main --kiem file cai -> 1", mod.main(["--kiem", os.path.join(t, "cai2.csv")]) == 1)
+            # doc_raw that voi psql gia: stderr co gia tri -> chi ma thoat + SQLSTATE ra ngoai
+            mod.doc_raw = cu
+            chay_cu = mod.subprocess.run
+            goi = {}
+
+            class P:
+                returncode = 3
+                stdout = ""
+                stderr = ("ERROR:  22P02: invalid input syntax for type json\nDETAIL:  Token \"" + MAT_KHAU + "\" "
+                          + EMAIL + " " + TOKEN + "\nCONTEXT:  JSON data, line 1: {\"x\":\"" + SERIAL + "\nLOCATION: x")
+
+            def run_gia(args, **kw):
+                goi.update(args=args, kw=kw)
+                return P()
+            try:
+                mod.subprocess.run = run_gia
+                try:
+                    mod.doc_raw({"FAC01": "raw_tms_20261001"}, timeout=77)
+                    check("doc_raw psql loi phai RuntimeError", False)
+                except RuntimeError as ex:
+                    msg = str(ex)
+                    check("doc_raw loi: chi ma thoat + SQLSTATE (%s)" % msg,
+                          msg == "doc raw_tms_20261001 thoat 3, SQLSTATE 22P02")
+                check("doc_raw: VERBOSITY verbose, han = timeout + 60, SQL dung timeout",
+                      "VERBOSITY=verbose" in goi["args"] and goi["kw"].get("timeout") == 137
+                      and "statement_timeout = '77s'" in goi["kw"].get("input", ""))
+                P.stderr = "psql: error: " + EMAIL + " " + TOKEN
+                try:
+                    mod.doc_raw({"FAC01": "raw_tms_20261001"})
+                except RuntimeError as ex:
+                    check("doc_raw loi khong SQLSTATE -> ?", str(ex).endswith("SQLSTATE ?")
+                          and not any(x in str(ex) for x in NHAY))
+                rc = mod.main(["--xuat", xp, "--menu", mp, "--raw", "FAC01=raw_tms_20261001"])
+                check("main: psql loi -> rc 1, khong traceback", rc == 1)
+            finally:
+                mod.subprocess.run = chay_cu
         finally:
             mod.doc_raw = cu
             lg.removeHandler(h)
@@ -511,6 +557,7 @@ DOT_BIEN = [
     ("bo cot ngoai_tu_dien o kiem", "        e.append(\"dong %d: ngoai_tu_dien phai Y", "        0 and e.append(\"dong %d: ngoai_tu_dien phai Y"),
     ("bo cap do dai doan", "return len(s) <= DOAN_MAX and bool(", "return bool("),
     ("bo cap do dai khoa", "and (len(k) <= KHOA_DAI or k in TU_DIEN_KHOA))", ")"),
+    ("ghi lai duoi stderr psql", 'st.group(1) if st else "?"))', 'p.stderr))'),
     ("bo luat '=' dem / gia tri rong", "if v.startswith(\"=\") or (v == \"\" and k not in TU_DIEN_KHOA) or ", "if "),
     ("bo nguong 2 luot", "if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT\n                or not", "if (False\n                or not"),
 ]
