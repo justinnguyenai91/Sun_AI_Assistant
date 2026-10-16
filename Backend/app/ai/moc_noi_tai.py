@@ -15,7 +15,6 @@ Dau vao rac khong nem loi: khong chac -> bo kem ghi chu.
 """
 from __future__ import annotations
 
-import calendar
 import logging
 import math
 import unicodedata
@@ -374,7 +373,10 @@ def _ngay(v: Any) -> Optional[date]:
 
 
 def _cuoi_thang(y: int, m: int) -> int:
-    return calendar.monthrange(y, m)[1]
+    # Ngay 1 thang sau lui 1 ngay, khong monthrange (B64-8 gac grep: chi vai cho duoc tu tinh bien thang).
+    # 12/9999 -> ValueError, ben goi bat -> None.
+    y2, m2 = _lui_thang(y, m, -1)
+    return (date(y2, m2, 1) - timedelta(days=1)).day
 
 
 def _lui_thang(y: int, m: int, k: int) -> Tuple[int, int]:
