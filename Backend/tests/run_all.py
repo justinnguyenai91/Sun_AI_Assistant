@@ -911,6 +911,11 @@ UNIT = [
     ("B65-3c lượt 1 tester — mốc nội tại: số trong lời ⊂ tap_hop_le (vi/en), 500 line ≤ 900 ký tự, plan=0/NaN/chuỗi, "
      "now trước/đúng biên/sau ca, lịch NaN không ném, 7 đột biến (DJVN, ky_mo, nhiều ngày, dấu nhịp, Σ/Σ, bất thường, chiều)",
      ["tests/test_moc_noi_tai_tester.py"], ""),
+    # ~5 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 13 dot bien (mkdtemp)
+    ("B67 lượt 1 — danh mục màn hình → API → tên tham số (không giá trị, không người dùng)",
+     ["tests/test_b67_danh_muc.py"], ""),
+    ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
+     ["tests/test_b67_danh_muc_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
