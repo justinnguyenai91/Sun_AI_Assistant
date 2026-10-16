@@ -160,6 +160,7 @@ _RULES = (
     "  {\"loai\":\"" + "|".join(_LOAI_PHEP) + "|khac\",\"cot\":\"<ten cot>\",\"dong\":[\"<ten dong>\"],"
     "\"muc_tieu\":<so nguoi dung go>}\n"
     "- khac: xin mot phep tinh ngoai danh sach. du_bao_cuoi_ca: chi khi nguoi dung hoi 'den cuoi ca / du bao'.\n"
+    "- chenh_ky: tang/giam bao nhieu giua cac ky (thang/tuan/ngay) cua bang; chenh_lech: hieu hai dong khac.\n"
     "- muc_tieu chi dien so NGUOI DUNG GO; khong co thi bo. cot / dong bo trong neu khong chac.\n"
 )
 

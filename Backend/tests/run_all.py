@@ -194,6 +194,10 @@ UNIT = [
     # ~3 s, bo cua tester B65-3: ReDoS/rac doan_loai, gio khong mui gio, ky dong + "cuoi ca hom qua", Groq ban
     ("B65-3 tester — doan_loai rac/ReDoS, dự báo chỉ kỳ đang chạy TMS, kỳ đóng im lặng, đường data/QA",
      ["tests/test_b65_3_tester.py"], ""),
+    # ~10 s, ham thuan + POST /analyze gia (0 Groq / MES)
+    ("B65-3e — 'giảm bao nhiêu?' trên bảng theo kỳ = kỳ sau − kỳ trước do mã tính (H03.2: −43 833, 93 986 → 50 153), "
+     "% → điểm %, 'so với kế hoạch' giữ phép cũ, phủ định; 'dự báo cuối ca hôm nay' qua luật ngoài phạm vi",
+     ["tests/test_b65_3e.py"], ""),
     # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
     ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
      ["tests/test_b65_4b.py"], ""),

@@ -54,6 +54,24 @@ tu_khoa:
       - '\btren (moi )?(1[.,]?000|nghin|ngan)\b'
       - '\bphan nghin\b'
       - '\bper (1,?000|thousand)\b'
+  # B65-3e: "giảm bao nhiêu?" sau bang theo ky (H03.2). Chi la loai DOAN tu cau; app chi dung khi bang co cot ky
+  # (phep_tinh.la_bang_ky) va cau KHONG so voi ke hoach (so_voi_ke_hoach ben duoi). "tăng" bo dau trung "tầng" ->
+  # mau co dau tren cau giu dau, mau khong dau chi khi go khong dau.
+  - loai: chenh_ky
+    mau_giu_dau:
+      - '(?<!\w)(tăng|giảm|sụt|tụt)( thêm| đi| xuống| lên)? (bao nhiêu|mấy|bn)(?!\w)'
+      - '(?<!\w)(tăng|giảm) hay (giảm|tăng)(?!\w)'
+      - '(?<!\w)thay đổi (bao nhiêu|thế nào|ra sao)(?!\w)'
+      - '(증가|감소|차이|변화)[^ ]{0,3} ?(얼마|몇)'
+      - '얼마나 (줄었|늘었|감소|증가|변했)'
+    mau_khong_dau:
+      - '\b(tang|giam|sut|tut)( them| di| xuong| len)? (bao nhieu|may|bn)\b'
+      - '\b(tang|giam) hay (giam|tang)\b'
+      - '\bthay doi (bao nhieu|the nao|ra sao)\b'
+    mau:
+      - '\b(drop|dropped|fell|fall|decreased?|increased?|rose|rise|grew|grow|changed?) by how much\b'
+      - '\bhow much (did|has|have|was|is) (it|they|the [a-z]{1,20}|[a-z]{1,20}) (dropped|drop|fallen|fall|decreased?|increased?|risen|rise|grown|grow|changed?|gone (up|down)|go (up|down))\b'
+      - '\bhow (big|large) (was|is) the (drop|decrease|increase|change|decline)\b'
   - loai: chenh_lech
     mau:
       - '\bchenh( lech)?\b'
@@ -80,3 +98,50 @@ tu_khoa:
       - '\bcong (lai|tat ca|het|don)\b'
       - '\btotal\b'
       - '\bsum\b'
+
+# B65-3e: cau SO VOI KE HOACH (thuc te vs ke hoach) -> KHONG phai thay doi giua cac ky, du co "giảm bao nhiêu".
+# Chay tren cau bo dau.
+so_voi_ke_hoach:
+  - '\b(so voi|vs|kem|vuot|thieu|hut) (so )?(ke hoach|kh|muc tieu|target|plan)\b'
+  - '\bke hoach va thuc te\b'
+  - '\bthuc te va ke hoach\b'
+  - '\b(than|to|against|versus|vs\.?) (the )?(plan|target)\b'
+  - '\b(plan|planned|target) (and|vs\.?|versus) actual\b'
+  - '\bactual (and|vs\.?|versus) (plan|planned|target)\b'
+  - '(계획|목표) ?대비'
+
+# B65-3e: cau du bao CUOI CA / HOM NAY (ky dang chay) di qua luat ngoai pham vi "forecast" (app._out_of_scope) toi
+# tang phep tinh (H-437); du bao khac (thang sau, nhu cau...) van ngoai pham vi. Can: mot moc ca / hom nay; loai_tru:
+# moc tuong lai / doi tuong khac. can_giu_dau tren cau giu dau ("cả" khac "ca"), can / loai_tru tren cau bo dau.
+du_bao_ca:
+  can_giu_dau:
+    - '(?<!\w)(cuối|hết) ca(?!\w)'
+    - '(?<!\w)(hôm nay|ca này|ca hiện tại|ca đang chạy)(?!\w)'
+  can:
+    - '\bend of (the |this )?shift\b'
+    - '\b(today|this shift|current shift)\b'
+  loai_tru:
+    - '\b(thang|tuan|nam|quy|ky|ca) (sau|toi|ke tiep)\b'
+    - '\b(ngay mai|tuong lai|xu huong)\b'
+    - '\b(nhu cau|don hang|doanh so|ton kho|gia)\b'
+    - '\bnext (month|week|year|quarter|shift)\b'
+    - '\b(tomorrow|future|trend|demand|orders?|sales|inventory|price)\b'
+
+# B65-3e: chi so nguoi hoi -> cot cua bang (chenh_ky khi bo chon khong dien cot). Thu tu = uu tien (cu the truoc):
+# "tỷ lệ lỗi" truoc "lỗi", "tỷ lệ đạt" truoc "kế hoạch". Cot dau tien co trong bang thang; khong cot nao co ->
+# dung cot dau danh sach (phep tinh bao "bảng không có cột ..." thay vi lang le so san luong).
+cot_theo_cau:
+  - cot: [plan_attainment_percent]
+    mau: ['\bty le dat\b', '\bti le dat\b', '\b% ?(ke hoach|kh)\b', '\battainment\b', '달성률']
+  - cot: [defect_percent]
+    mau: ['\b(ty|ti) le loi\b', '\bdefect rate\b', '불량률']
+  - cot: [yield_percent]
+    mau: ['\bchat luong\b', '\byield\b', '\b(ty|ti) le (tot|dat chat luong)\b', '수율']
+  - cot: [oee_pct]
+    mau: ['\boee\b']
+  - cot: [totalDefectQty, defectQty, defect_count, defect_qty]
+    mau: ['\b(so )?loi\b', '\bdefects?\b', '불량']
+  - cot: [totalPlanQty, planQty, plan_qty]
+    mau: ['\bke hoach\b', '\bplan(ned)?\b', '계획']
+  - cot: [totalActualQty, actualQty, actual_qty]
+    mau: ['\bsan luong\b', '\bthuc te\b', '\boutput\b', '\bactual\b', '\bproduction\b', '생산량', '실적']
