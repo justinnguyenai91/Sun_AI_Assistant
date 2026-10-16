@@ -23,7 +23,9 @@ khong duoc lot thanh OK). Ctrl-C: dung moi bo, van in bang (bo chua xong ghi DA 
 
 Moi bo co thoi han (B03s): qua han -> SIGINT ca nhom tien trinh (de finally cua bo — docker rm container
 tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo khac chay tiep. Co bo qua gio
-thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa).
+thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa). Dau va cuoi moi luot (chu SP 16/10) tu
+`docker rm -fv` container sun_test_* bi bo lai: da dung >= 30 phut hoac chay > 3 gio; khong dung sun_test_eval*,
+container dang chay cua luot khac, hay container khong co tien to sun_test_ (pick_stale_containers).
 
 Bang TONG HOP (B20c) in lai moi dong `SAI ` / `CO LOI` cua bo HONG (doc tren ca log — khoi log moi bo chi in
 4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach;
@@ -251,6 +253,8 @@ UNIT = [
     ("Báo cáo vòng khảo sát Khaosat/bao_cao.py (B48)", ["tests/test_khaosat_xuat.py"], ""),
     ("Nạp mes_raw", ["tests/test_load_raw.py"], "docker"),
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
+    # <1 s: DON1610 — DW_KEEP=2, kiem cho trong truoc pg_restore (disk_usage gia), chon container sun_test_* bo lai, quet docker rm -v
+    ("Giữ 2 bản raw, chỗ trống trước nạp, dọn container tạm (DON1610)", ["tests/test_don1610.py"], ""),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan
     ("Dữ liệu máy t_equipment_raw_data → sun_core eq (B30c)", ["tests/test_load_eq.py"], "docker"),
     # Tester B30c: thu pha (file cat, interface_date rac, "1,5", thang 0 dong, swap bi chan / SIGKILL, hai lan nap)
@@ -1311,8 +1315,88 @@ def _report_leftovers(before, after) -> list:
             print("  " + n)
         # So truoc/sau chi theo thoi gian, khong biet container la cua ai
         print("(co the gom container cua mot luot run_all khac dang chay cung luc — kiem truoc khi xoa)")
-        print("Xoa khi chac khong con bo nao dung:  docker rm -f " + " ".join(new))
+        print("Xoa khi chac khong con bo nao dung:  docker rm -fv " + " ".join(new))
     return new
+
+
+# Don container tam bi bo lai (chu SP 16/10): lan run_all bi ngat / qua gio de container postgres tam song hoac
+# dung ma khong xoa -> moi cai giu mot volume an danh (~820 volume rac tu 22/09). Chi don thu CHAC KHONG CON AI DUNG:
+# dung roi it nhat DON_DUNG_PHUT (tranh luc `docker run` cua luot khac vua tao xong, chua kip start / test tu dung
+# container de thu khoi dong lai), hoac chay qua DON_CHAY_GIO (bo docker co han 25 phut; luot tang 1 / eval khac
+# chay song song van dung sun_test_* cua no — khong duoc xoa).
+DON_TIEN_TO = "sun_test_"
+DON_BO_QUA = ("sun_test_eval",)  # container eval tam: vong doi do tester/eval quan, khong dung
+DON_DUNG_PHUT = 30
+DON_CHAY_GIO = 3
+_DA_DUNG = frozenset(("exited", "created", "dead"))
+_DANG_CHAY = frozenset(("running", "restarting", "paused"))
+
+
+def pick_stale_containers(rows, now: float, dung_phut: float = DON_DUNG_PHUT, chay_gio: float = DON_CHAY_GIO) -> list:
+    """Ham thuan: rows = [(ten, trang thai docker, thoi diem tao epoch giay hoac None)] -> ten can `docker rm -fv`.
+
+    Khong chac thi khong xoa: ten khong dung tien to, container eval, trang thai la (removing...), khong biet tuoi."""
+    out = []
+    for row in rows:
+        try:
+            name, state, created = row
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(name, str) or not name.startswith(DON_TIEN_TO) or name.startswith(DON_BO_QUA):
+            continue
+        if isinstance(created, bool) or not isinstance(created, (int, float)) or created != created:
+            continue
+        age = now - created
+        st = str(state or "").strip().lower()
+        if st in _DA_DUNG and age >= dung_phut * 60:
+            out.append(name)
+        elif st in _DANG_CHAY and age >= chay_gio * 3600:
+            out.append(name)
+    return sorted(set(out))
+
+
+def _parse_docker_time(s: str):
+    """`2026-10-16 08:46:00 +0700 +07` (CreatedAt cua docker ps) -> epoch; sai dang -> None."""
+    import datetime as _dt
+    try:
+        return _dt.datetime.strptime(" ".join(str(s).split()[:3]), "%Y-%m-%d %H:%M:%S %z").timestamp()
+    except ValueError:
+        return None
+
+
+def _sun_test_rows():
+    try:
+        p = subprocess.run(["docker", "ps", "-a", "--filter", "name=" + DON_TIEN_TO,
+                            "--format", "{{.Names}}\t{{.State}}\t{{.CreatedAt}}"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode != 0:
+        return None
+    rows = []
+    for ln in p.stdout.splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 3:
+            rows.append((parts[0].strip(), parts[1].strip(), _parse_docker_time(parts[2])))
+    return rows
+
+
+def _don_container_cu() -> list:
+    """Xoa (kem volume an danh) container sun_test_* bi bo lai; khong hoi duoc Docker -> bo qua, khong loi."""
+    rows = _sun_test_rows()
+    if not rows:
+        return []
+    done = []
+    for name in pick_stale_containers(rows, time.time()):
+        try:
+            p = subprocess.run(["docker", "rm", "-fv", name], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if p.returncode == 0:
+            done.append(name)
+    if done:
+        print("Da don %d container sun_test_* bi bo lai (docker rm -fv): %s" % (len(done), " ".join(done)))
+    return done
 
 
 def _positive_float(s: str) -> float:
@@ -1369,6 +1453,7 @@ def main() -> int:
     later = ([(t, c, os.path.join(HERE, "eval")) for t, c in EVAL] if a.eval or a.all else []) + \
             ([(t, c, BACKEND) for t, c in LEGACY] if a.legacy or a.all else [])
 
+    _don_container_cu()
     before = _sun_test_containers()
     results = []
     interrupted = False
@@ -1388,6 +1473,7 @@ def main() -> int:
 
     if interrupted or any(r["score"] == "QUA GIO" for r in results):
         _report_leftovers(before, _sun_test_containers())
+    _don_container_cu()
 
     print("\n" + "=" * 70 + "\nTONG HOP\n" + "=" * 70)
     for r in results:

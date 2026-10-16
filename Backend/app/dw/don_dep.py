@@ -8,7 +8,7 @@ CHI chay qua job_dem: chay tay KHONG kiem build_core / build_sun_core / --check 
   python -m app.dw.don_dep ... --thu        # chi liet ke se xoa gi, khong xoa
 
 Chu san pham quyet 27/09 (thay luat 26/09 "xoa ngay ban vua nap"): GIU ban moi nhat da nap OK khoang 1 dem de dieu
-tra loi ma khong phai tai lai tu Drive (su co quota Drive 26-27/09 do tai lai nhieu lan). DB raw van giu DW_KEEP=3
+tra loi ma khong phai tai lai tu Drive (su co quota Drive 26-27/09 do tai lai nhieu lan). DB raw van giu DW_KEEP=2
 ban; file cu hon da xoa can lai thi `python -m app.dw.drive_fetch --tai-lai`. Chi dung toi dung cac loai file duoi,
 moi thu khac (ten la, thu muc, symlink, .part, manifest, .jsonl, bao-cao.md) KHONG BAO GIO bi dong toi:
   * Backup trong --dest, ten fullmatch `<TMS|DJVN>_backup_<YYYY-MM-DD>_<HHMM>.sql` (ngay/gio co that). Moi nha may:
