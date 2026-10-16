@@ -86,6 +86,8 @@ def _cfg_load() -> Dict[str, Any]:
     _cfg = {
         "may_tu_loai": _ds(may, "tu_loai"),
         "may_tu_chi_so": {t[0] for t in _ds(may, "tu_chi_so") if len(t) == 1},
+        "may_tu_don_vi": {t[0] for t in _ds(may, "tu_don_vi") if len(t) == 1},
+        "may_tu_noi": {t[0] for t in _ds(may, "tu_noi") if len(t) == 1},
         "may_khong_so": _so(may, "may_khong_so", 1),
         "so_toi_da_chu_so": max(1, _so(may, "so_toi_da_chu_so", 2)),
         "token_toi_da": max(1, _so(may, "token_toi_da", 6)),
@@ -353,35 +355,64 @@ def _co_tu_loai_may(T: List[str], i: int, cfg: Dict[str, Any]) -> bool:
     return False
 
 
-def _do_ten(T: List[str], theo_khoa: Dict[str, List[int]], cfg: Dict[str, Any]) -> List[Tuple[List[int], Optional[int]]]:
-    """Moi cum khop ten may, khong chong nhau (trai nhat, dai nhat truoc) -> [(chi so dong, so nguoi dung neu)]."""
-    out: List[Tuple[List[int], Optional[int]]] = []
+def _khong_phai_so_may(s: str, spans: List[Any], T: List[str], cfg: Dict[str, Any]) -> set:
+    """Chi so token so KHONG duoc doc la so may: so dung truoc tu don vi ("2 ngay", "3 ca", "12 gio qua" = so luong /
+    thoi gian), so am / gach dau ("test -1"). Doc nham thanh so may = chon may anh em sai mot cach lang le."""
+    don_vi = cfg["may_tu_don_vi"]
+    out = set()
+    for k, m in enumerate(spans):
+        if not T[k].isdigit():
+            continue
+        if k + 1 < len(T) and T[k + 1] in don_vi:
+            out.add(k)
+            continue
+        # "-" (co the cach mot dau cach) dung truoc so ma truoc "-" khong phai chu / so: dau am, khong phai gach noi
+        # trong ten ("test-1" van la so may 1)
+        p = m.start() - 1
+        if p >= 0 and s[p] == " ":
+            p -= 1
+        if p >= 0 and s[p] == "-" and (p == 0 or not s[p - 1].isalnum()):
+            out.add(k)
+    return out
+
+
+def _do_ten(T: List[str], theo_khoa: Dict[str, List[int]], cfg: Dict[str, Any],
+            khong_so: set) -> List[Tuple[List[int], List[int]]]:
+    """Moi cum khop ten may, khong chong nhau (trai nhat, dai nhat truoc) -> [(chi so dong, [so nguoi dung neu])]."""
+    out: List[Tuple[List[int], List[int]]] = []
     if not theo_khoa:
         return out
     n = len(T)
-    so_cs = cfg["so_toi_da_chu_so"]
-    tien_to = cfg["tien_to_toi_thieu"]
-    chi_so = cfg["may_tu_chi_so"]
     i = 0
     while i < n:
         kq = None
         if not T[i].isdigit():
-            kq = _khop_tai(T, i, theo_khoa, cfg, so_cs, tien_to, chi_so)
+            kq = _khop_tai(T, i, theo_khoa, cfg, khong_so)
         if kq is None:
             i += 1
             continue
-        idx, ss, het = kq
-        out.append((idx, ss))
+        idx, ds_so, het = kq
+        out.append((idx, ds_so))
         i = het
     return out
 
 
-def _khop_tai(T, i, theo_khoa, cfg, so_cs, tien_to, chi_so):
-    """Cum dai nhat bat dau o token i khop ten may -> (chi so dong, so, token ke tiep sau cum); khong -> None."""
+def _la_so_may(T: List[str], j: int, so_cs: int, khong_so: set) -> bool:
+    return j < len(T) and T[j].isdigit() and len(T[j]) <= so_cs and j not in khong_so
+
+
+def _khop_tai(T, i, theo_khoa, cfg, khong_so):
+    """Cum dai nhat bat dau o token i khop ten may -> (chi so dong, [so], token ke tiep sau cum); khong -> None."""
     n = len(T)
+    so_cs = cfg["so_toi_da_chu_so"]
+    tien_to = cfg["tien_to_toi_thieu"]
+    chi_so = cfg["may_tu_chi_so"]
+    noi = cfg["may_tu_noi"]
     tu_loai = _co_tu_loai_may(T, i, cfg)
     for L in range(min(cfg["token_toi_da"], n - i), 0, -1):
         span = T[i:i + L]
+        if span[-1].isdigit() and (i + L - 1) in khong_so:
+            continue    # "... test 2 ngay": cum co "2" khong phai ten may; cum ngan hon (bo "2") se thu sau
         base, so = _tach_so(span, so_cs)
         if so is not None and len(base) >= 2 and base[-1] in chi_so:
             base = base[:-1]          # "test so 2"
@@ -392,7 +423,9 @@ def _khop_tai(T, i, theo_khoa, cfg, so_cs, tien_to, chi_so):
         if so is None:
             g = re.fullmatch(r"(.*\D)(\d{1,%d})" % so_cs, k)   # viet dinh "...test1"
             if g:
-                thu.append((g.group(1), int(g.group(2)), False))
+                # "...test2 ngay": so dinh truoc don vi cung la so luong
+                dv = i + L < n and T[i + L] in cfg["may_tu_don_vi"]
+                thu.append((g.group(1), None if dv else int(g.group(2)), False))
             thu.append((k, None, True))   # tien to
         for kk, ss, la_tien_to in thu:
             if (len(base) == 1 or la_tien_to) and not tu_loai:
@@ -406,15 +439,26 @@ def _khop_tai(T, i, theo_khoa, cfg, so_cs, tien_to, chi_so):
             if not idx:
                 continue
             het = i + L
+            ds_so = [ss] if ss is not None else []
             if ss is None:
                 # so dung sau ten: "... test so 2" (cum dai da thu truoc nen chi con dang co tu chi so)
                 j = het
                 if j < n and T[j] in chi_so:
                     j += 1
-                if j < n and T[j].isdigit() and len(T[j]) <= so_cs:
-                    ss = int(T[j])
+                if _la_so_may(T, j, so_cs, khong_so):
+                    ds_so = [int(T[j])]
                     het = j + 1
-            return idx, ss, het
+            # "... test 1 va 2", "... test 1, 2": moi so noi tiep la mot may (khong bo "2" lang le)
+            while ds_so:
+                j = het
+                if j < n and T[j] in noi:
+                    j += 1
+                if not _la_so_may(T, j, so_cs, khong_so):
+                    break
+                if int(T[j]) not in ds_so:
+                    ds_so.append(int(T[j]))
+                het = j + 1
+            return idx, ds_so, het
     return None
 
 
@@ -430,7 +474,8 @@ def _ds_chon(chon: Any) -> set:
     return {str(c).strip().upper() for c in chon if isinstance(c, (str, int))}
 
 
-def _tim_trong(T: List[str], s: str, rows: List[Dict[str, Any]], cfg: Dict[str, Any], chon: Any):
+def _tim_trong(T: List[str], s: str, rows: List[Dict[str, Any]], cfg: Dict[str, Any], chon: Any,
+               khong_so: set):
     """Tim trong mot tap dong -> (loai, [lua chon]) voi loai: "chon" (1 may), "nhieu" (cau neu >= 2 may khac nhau),
     "mo_ho" (mot ten ung nhieu may), "sai_so" (ten dung, so may khong co); khong nhac may -> None."""
     if not rows:
@@ -445,15 +490,20 @@ def _tim_trong(T: List[str], s: str, rows: List[Dict[str, Any]], cfg: Dict[str, 
                 break
     # 2) ten
     sai_so = False
-    for idx, ss in _do_ten(T, theo_khoa, cfg):
-        if ss is not None:
-            idx = [j for j in idx if so[j] == ss]
-            if not idx:
+    for idx, ds_so in _do_ten(T, theo_khoa, cfg, khong_so):
+        for ss in (ds_so or [None]):
+            ung = idx if ss is None else [j for j in idx if so[j] == ss]
+            if not ung:
                 sai_so = True       # ten dung, so khong co -> khong doan may anh em
                 continue
-        nhac.append(_lua_chon(rows, idx))
+            # ban DELETED cung ten voi may con chay (ma cu cua may da thay): khong dua vao lua chon
+            song = [j for j in ung if str(rows[j].get("state") or "").upper() != "DELETED"]
+            nhac.append(_lua_chon(rows, song or ung))
+    if sai_so:
+        # mot so may nguoi dung neu khong ton tai: tra lai may con lai = lang le bo mot may -> hoi lai ca cau
+        return "sai_so", []
     if not nhac:
-        return ("sai_so", []) if sai_so else None
+        return None
     want = _ds_chon(chon)
     don: List[Dict[str, Any]] = []
     mo_ho: List[List[Dict[str, Any]]] = []
@@ -492,7 +542,9 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[st
     s = chuan(_cat(text))
     if not s:
         return out
-    T = _tok_chuoi(s)
+    spans = list(_TOKEN_RE.finditer(s))
+    T = [m.group(0) for m in spans]
+    khong_so = _khong_phai_so_may(s, spans, T, cfg)
     fac = api_code(_sach(factory).strip())
     trong, ngoai = [], []
     for r in danh_muc:
@@ -502,9 +554,9 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[st
         r2 = dict(r)
         r2["_fac"] = rf
         (trong if (not fac or rf == fac) else ngoai).append(r2)
-    kq = _tim_trong(T, s, trong, cfg, chon)
+    kq = _tim_trong(T, s, trong, cfg, chon, khong_so)
     if kq is None:
-        kq2 = _tim_trong(T, s, ngoai, cfg, chon) if fac else None
+        kq2 = _tim_trong(T, s, ngoai, cfg, chon, khong_so) if fac else None
         if kq2 is not None and kq2[1]:
             out["khong_thay"] = True
             out["goi_y_nha_may"] = sorted({ten_hien_thi(o["nha_may"]) for o in kq2[1] if o["nha_may"]})

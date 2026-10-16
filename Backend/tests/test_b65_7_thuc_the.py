@@ -295,6 +295,40 @@ finally:
     dw_reader._ket_noi = goc
     tt._DM_CACHE.clear()
 
+print("G. vong sua tester: so luong / thoi gian, liet ke so, so am, DELETED")
+# so truoc tu don vi = so luong, khong phai so may: may anh em -> mo_ho, may khong so -> chinh no
+for q in ["máy air leak test 2 ngày", "máy air leak test 2 tuần qua", "máy air leak test 2 giờ qua",
+          "máy air leak test 2 ca gần nhất", "máy air leak test 2 lần", "máy air leak test 2 tháng",
+          "máy air leak test 3 ca gần nhất", "máy air leak test 30 ngày", "máy air leak test 12 giờ",
+          "máy air leak test 2 days", "machine air leak test 3 shifts", "máy airleaktest2 ngày",
+          "máy air leak test 2 개월", "máy air leak test -1", "máy air leak test - 1", "máy air leak test 2h",
+          "máy air leak test số 2 ngày"]:
+    r = may(q)
+    check("so luong -> mo_ho: " + q, r["chon"] is None and ma_mo_ho(r) == [M29, M30] and not r["khong_thay"], r)
+for q, ky in [("máy fusing 7 ngày", "TMS-020-0001"), ("máy ats test 3 ca", "TMS-021-0001"),
+              ("máy laser marking stator 2 tuần", "TMS-013-0001"), ("máy fusing 2 lần gần nhất", "TMS-020-0001"),
+              ("máy air leak test 1 trong 2 ngày", M29), ("máy air leak test 2 trong 3 ca", M30),
+              ("máy airleak test 1 từ 19h04 đến 20h04", M29), ("máy air leak test-1", M29),
+              ("máy air leak test 1 2 ngày", M29)]:
+    r = may(q)
+    check("so luong khong lam khong_thay: " + q, ma_chon(r) == ky and not r["khong_thay"], r)
+for q in ["máy air leak test 1 và 2", "máy air leak test 1, 2", "máy air leak test 2 hoặc 1",
+          "máy air leak test 1 & 2 trong 3 ngày"]:
+    r = may(q)
+    check("liet ke so -> nhieu: " + q, r["chon"] is None and sorted(o["ma"] for o in r["nhieu"]) == [M29, M30], r)
+for q in ["máy air leak test 1 và 7", "máy air leak test 7 và 1"]:
+    r = may(q)
+    check("mot so khong ton tai -> khong_thay (khong lang le bo): " + q, rong(r) and r["khong_thay"], r)
+dl = DM + [dict(DM[1], equipment_code="TMS-099-0001", state="DELETED")]
+r = may("máy air leak test 1", dm=dl)
+check("ban DELETED cung ten khong lam mo ho", ma_chon(r) == M29, r)
+r = may("máy air leak test", dm=dl)
+check("ban DELETED khong vao lua chon mo_ho", ma_mo_ho(r) == [M29, M30], r)
+r = may("máy air leak test 1", dm=[dict(DM[1], state="DELETED")])
+check("chi co ban DELETED -> van tim thay", ma_chon(r) == M29, r)
+r = may("TMS-099-0001", dm=dl)
+check("ma DELETED go thang -> van chon", ma_chon(r) == "TMS-099-0001", r)
+
 print("F. grep gac + ReDoS")
 src = open(os.path.join(BACKEND, "app", "planner", "thuc_the.py"), encoding="utf-8").read()
 yml = open(os.path.join(BACKEND, "app", "config", "chuan_hoa_ten.yaml"), encoding="utf-8").read()
