@@ -274,8 +274,9 @@ def _b65_8_doi_co_chu_dich(s, a, b):
     if b is not None and a is not None and a["key"] == "day_full" and b["key"] == "date_range":
         return a["from"] == b["to"] and b["from"][:7] == b["to"][:7]
     # "tu quy 3 toi het quy 4 nam nay": truoc ra ca nam nay (mat "quy 3 .. quy 4"), nay Q3..Q4
-    if b is not None and a is not None and a["key"] == "this_year" and b["key"] == "month_span":
-        return a["from"] <= b["from"] and b["to"] <= a["to"]
+    if b is not None and a is not None and a["key"] == "this_year" and b["key"] == "month_span" \
+            and a["from"] <= b["from"] and b["to"] <= a["to"]:
+        return True
     # H34 ky lien: "2026년 7월과 8월", "thang 9 va quy 4 nam 2026": truoc chi lay MOT ky (mat ky con lai), nay gop
     # thanh mot khoang lien (nhom lien) chua ky cu va trung mot dau
     if b is not None and a is not None and b["key"] == "month_span" and \
@@ -284,9 +285,21 @@ def _b65_8_doi_co_chu_dich(s, a, b):
                 and (a["from"] == b["from"] or a["to"] == b["to"]) and bool(re.search(r"[과와,]|và|and", s, re.I)))
     # "quy 03 nam 2026" (so 0 dung dau), "Q3 nam 2026 toi thang 11": truoc chi doc "nam 2026" (ca nam, nuot ky
     # nho hon), nay doc ky nho nam TRONG nam do va cum moi chua nguyen cum "nam 2026" cu
-    if b is not None and a is not None and a["key"] in ("year", "this_year", "last_year") and b["key"] in ("quarter_year", "month_span"):
-        return a["from"] <= b["from"] and b["to"] <= a["to"] and a["text"] in b["text"]
+    if b is not None and a is not None and a["key"] in ("year", "this_year", "last_year") and b["key"] in ("quarter_year", "month_span") \
+            and a["from"] <= b["from"] and b["to"] <= a["to"] and a["text"] in b["text"]:
+        return True
+    # dieu phoi 16/10: cach noi truoc khong doc duoc — quy so thu tu ("3rd quarter", "quarter 3"), nua nam (H1/H2,
+    # nua dau/cuoi nam, first half, 상/하반기). Truoc None hoac ca nam chua no -> nay dung ky nho do.
+    if b is not None and _B65_8_MOI.search(b["text"]) and (a is None or (a["from"] <= b["from"] and b["to"] <= a["to"])):
+        return True
+    # "quy 4 nam ngoai va quy 1 nam nay": truoc ca "nam nay", nay gop hai ky lien qua nam (H34)
+    if b is not None and a is not None and a["key"] in ("this_year", "last_year") and b["key"] == "month_span":
+        return a["text"] in b["text"] and bool(re.search(r"\b(?:và|va|and)\b|,", b["text"], re.I))
     return False
+
+
+_B65_8_MOI = re.compile(r"\b(?:[1-4](?:st|nd|rd|th)|first|second|third|fourth)\s+quarter\b|\bquarter\s+[1-4]\b"
+                        r"|(?<![a-z0-9])h[12](?![a-z0-9])|n[uửứ]a\s+(?:[dđ][aầ]u|cu[oố]i|sau)|\bhalf\b|[상하]반기", re.I)
 
 
 def _b64_5_doi_co_chu_dich(s, d, a, b):

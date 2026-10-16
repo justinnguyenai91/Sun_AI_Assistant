@@ -251,7 +251,97 @@ def phan_i():
         check("I ReDoS %r... (%d ky tu) < 1 s" % (q[:16], len(q)), dt < 1.0 and loi is None, (round(dt, 2), loi))
 
 
+# ---------------------------------------------------------------- J. don vi nho + nam tuong doi (dieu phoi 16/10)
+# "quy 3 nam nay" truoc ra CA nam (so sai lang le). Gia tri tinh tay theo nam cua ngay chay d.
+def _quy(y, q):
+    return ("%d-%02d-01" % (y, 3 * q - 2), "%d-%02d-%s" % (y, 3 * q, "31" if q in (1, 4) else "30"))
+
+
+def _nua(y, h):
+    return ("%d-01-01" % y, "%d-06-30" % y) if h == 1 else ("%d-07-01" % y, "%d-12-31" % y)
+
+
+J_NAY = ("năm nay", "nam nay", "this year", "올해", "금년", "năm  nay")
+J_NGOAI = ("năm ngoái", "nam ngoai", "năm trước", "nam truoc", "last year", "작년", "지난해")
+
+
+def phan_j():
+    for d in NGAY:
+        for rel, dy in [(r, 0) for r in J_NAY] + [(r, -1) for r in J_NGOAI]:
+            y = d.year + dy
+            for q in (1, 2, 3, 4):
+                ky = _quy(y, q)
+                cau = ["quý %d %s" % (q, rel), "quy %d %s" % (q, rel), "Q%d %s" % (q, rel), "q%d %s" % (q, rel),
+                       "%s quý %d" % (rel, q), "%s Q%d" % (rel, q), "Q%d of %s" % (q, rel), "quý %d, %s" % (q, rel),
+                       "quý %d trong %s" % (q, rel), "%d분기 %s" % (q, rel), "%s %d분기" % (rel, q),
+                       "quý %d%s%s" % (q, ZW, rel), "quý %d%s%s" % (q, NB, rel), "doanh số Q%d %s line A" % (q, rel)]
+                for c in cau:
+                    check("J quy+nam td %r @%s" % (c, d), ft(c, d) == ky, ft(c, d))
+            for h, chu in ((1, ("nửa đầu", "nua dau", "H1", "first half of", "1st half of", "상반기")),
+                           (2, ("nửa cuối", "nua cuoi", "nửa sau", "H2", "second half of", "2nd half of", "하반기"))):
+                for c0 in chu:
+                    if c0.startswith(("nửa", "nua")):
+                        if not rel.startswith(("năm", "nam")):
+                            continue
+                        c = "%s %s" % (c0, rel)
+                    elif c0[0] in "상하":
+                        c = "%s %s" % (rel, c0)
+                    elif c0.endswith(" of") and not rel.endswith("year"):
+                        continue                   # "first half of" chi di voi nam tieng Anh
+                    else:
+                        c = "%s %s" % (c0, rel)
+                    check("J nua nam+nam td %r @%s" % (c, d), ft(c, d) == _nua(y, h), ft(c, d))
+            for m in (1, 2, 12):
+                c = "%s tháng %d" % (rel, m)
+                last = {1: 31, 2: 29 if y % 4 == 0 else 28, 12: 31}[m]
+                check("J nam td truoc thang %r @%s" % (c, d), ft(c, d) == ("%d-%02d-01" % (y, m), "%d-%02d-%d" % (y, m, last)),
+                      ft(c, d))
+            # don vi tuong doi / so thu tu khong chac + nam tuong doi -> hoi lai
+            for c in ("tuần 3 %s" % rel, "quý này %s" % rel, "tháng này %s" % rel, "tuần trước %s" % rel,
+                      "week 3 %s" % rel, "Q5 %s" % rel, "Q0 %s" % rel, "quý 0 %s" % rel):
+                check("J hoi lai %r @%s" % (c, d), ft(c, d) is None and co_hoi_lai(c, d), gon(c, d))
+    # nam so van dung; nua nam khong nam -> hoi lai; ma "line H1" khong la ky
+    for c, ky in (("quý 3 năm 2026", _quy(2026, 3)), ("H1 2026", _nua(2026, 1)), ("2026 H2", _nua(2026, 2)),
+                  ("nửa cuối năm 2025", _nua(2025, 2)), ("first half of 2026", _nua(2026, 1)),
+                  ("2026년 하반기", _nua(2026, 2)), ("3rd quarter 2026", _quy(2026, 3)),
+                  ("third quarter of 2025", _quy(2025, 3)), ("3rd quarter this year", _quy(2026, 3)),
+                  ("quarter 2 last year", _quy(2025, 2)), ("this year's Q3", _quy(2026, 3))):
+        check("J nam so %r" % c, ft(c) == ky, ft(c))
+    for c in ("nửa đầu năm", "first half of the year", "상반기", "nửa đầu tháng này", "first half of this month",
+              "nửa cuối quý 3"):
+        check("J nua khong nam / nua thang -> hoi lai %r" % c, ft(c) is None and co_hoi_lai(c), gon(c))
+    for c in ("line H1", "máy H2 chạy", "ca H1"):
+        check("J ma H1/H2 khong la ky %r" % c, ft(c) is None and not hs(c), gon(c))
+    # noi voi ky khac: roi / lien / khoang -> theo luat H34, khoang qua nam tuong doi -> hoi lai
+    check("J roi 'quy 3 nam nay va quy 4 nam ngoai'", ft("quý 3 năm nay và quý 4 năm ngoái") is None
+          and [x.get("nhom") for x in hs("quý 3 năm nay và quý 4 năm ngoái")] == ["roi", "roi"],
+          gon("quý 3 năm nay và quý 4 năm ngoái"))
+    check("J lien 'quy 4 nam ngoai va quy 1 nam nay'", ft("quý 4 năm ngoái và quý 1 năm nay") == ("2025-10-01", "2026-03-31"),
+          ft("quý 4 năm ngoái và quý 1 năm nay"))
+    for c in ("từ quý 3 năm ngoái đến nay", "quý 3 năm ngoái đến quý 2 năm nay", "Q3 last year to now"):
+        check("J khoang -> hoi lai %r" % c, ft(c) is None and co_hoi_lai(c), gon(c))
+    # khong gop qua "so voi" / "va" (hai ky khac nhau) — giu hanh vi cu
+    check("J 'quy 3 va nam ngoai' khong gop thanh Q3/2025", ft("quý 3 và năm ngoái") != _quy(2025, 3), ft("quý 3 và năm ngoái"))
+    # dot bien: bo buoc gop -> lai ra CA nam (test phai bat duoc)
+    goc = te._ky_nam_tuong_doi
+    te._ky_nam_tuong_doi = lambda *a, **k: None
+    try:
+        check("J dot bien bo _ky_nam_tuong_doi -> 'quy 3 nam nay' sai", ft("quý 3 năm nay") != _quy(2026, 3),
+              ft("quý 3 năm nay"))
+    finally:
+        te._ky_nam_tuong_doi = goc
+    # ReDoS cau truc moi
+    for q in ("quý 3 năm nay " * 1500, "H1 " * 7000, "nửa đầu " * 2500 + "năm", "올해 3분기 " * 2500,
+              "Q3" + ZW * 20000 + "năm nay", "first half of " * 1500):
+        t0 = time.time()
+        te.find(q, D)
+        te.hieu_thoi_gian(q, D)
+        dt = time.time() - t0
+        check("J ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
+
+
 try:
+    phan_j()
     phan_a()
     phan_b()
     phan_c()
