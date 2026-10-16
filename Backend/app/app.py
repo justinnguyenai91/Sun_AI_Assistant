@@ -1,7 +1,7 @@
 import os, uuid, time
 import json
 import math
-from typing import Any
+from typing import Any, Optional
 import re
 import logging
 import httpx
@@ -1129,6 +1129,95 @@ def _la_cot_ty_le(c: Any) -> bool:
     c = str(c)
     return ("%" in c or c.endswith("_pct") or c.endswith("_percent") or c.lower().startswith("avg")
             or "Tact" in c)
+
+
+def _gio_hien_tai():
+    """Gio hien tai co mui gio (test thay ham nay de dung moc ca)."""
+    return gio_vn.bay_gio()
+
+
+async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: Any, bang_cat: bool,
+                              chi_du_bao: bool = False, token: Any = None) -> Optional[dict]:
+    """B65-3 (tang 5b): ket qua phep_tinh.tinh cho phep nguoi dung xin tren `rows`, hoac None (khong xin phep nao).
+
+    Spec lay tu bo chon (plan["phep_tinh"]); cot khong co trong bang / spec hong -> bo spec (khong doi kind) roi
+    du phong tu khoa (phep_tinh.yaml). `chi_du_bao`: duong data chi tinh du bao cuoi ca (ke hoach B65-3).
+    Du bao: lich ca chi doc khi du ca ba dieu kien (TMS, ky = ngay SX dang chay, nguoi dung hoi) — 1 luot MES.
+    So deu do ma tinh va ghi nguon (tang 7). Loi -> None, khong lam hong cau tra loi."""
+    try:
+        from app.ai import lich_ca as _lc, phep_tinh as _pt
+
+        if not isinstance(rows, list) or not rows:
+            return None
+        spec = plan.get("phep_tinh") if isinstance(plan, dict) else None
+        if isinstance(spec, dict) and spec.get("loai") != "khac":
+            cot_co = {k for r in rows[:500] if isinstance(r, dict) for k in r}
+            spec, _ly = _pt.kiem_spec(spec, cot_co)
+            if spec is None:
+                logger.info("[PhepTinh] bo spec cua bo chon: %s", _ly)
+        elif not isinstance(spec, dict):
+            spec = None
+        if spec is not None and _pt.bi_phu_dinh(cau, spec.get("loai")):
+            # "đừng dự báo, chỉ cho sản lượng": bo chon van co the tra spec -> nguoi dung da tu choi (H-437)
+            logger.info("[PhepTinh] bo spec %s: nguoi dung phu dinh", spec.get("loai"))
+            return None
+        tu_khoa = False
+        if spec is None:
+            _loai = _pt.doan_loai(cau)
+            spec = {"loai": _loai} if _loai else None
+            tu_khoa = True
+        if spec is None or (chi_du_bao and spec.get("loai") != "du_bao_cuoi_ca"):
+            return None
+        s = src if isinstance(src, dict) else {}
+        now = _gio_hien_tai()
+        ngay_sx = _lc.ngay_sx_cua(now)
+        k_tu, k_den = str(s.get("from") or "")[:10], str(s.get("to") or "")[:10]
+        ky_dang_chay = bool(ngay_sx) and k_tu == k_den == ngay_sx.isoformat()
+        # Ky mo theo NGAY SX (00-06 VN van thuoc ngay SX hom truoc), so chuoi ISO
+        ky_mo = bool(ngay_sx) and bool(k_den) and k_den >= ngay_sx.isoformat()
+        if tu_khoa and spec.get("loai") == "du_bao_cuoi_ca" and not ky_mo:
+            # Chi doan bang tu khoa ("cuoi ca hom qua") tren ky DA DONG = hoi so that cua ca da qua, khong phai xin
+            # du bao -> khong chen khoi "chua tinh duoc" nguoi dung khong hoi (H-437: 0 du bao khi khong hoi)
+            return None
+        fac =str(s.get("factory") or "").strip()
+        try:
+            from app.planner.factory_registry import api_code
+            nha_may = api_code(fac) if fac else ""
+        except Exception:  # noqa: BLE001
+            nha_may = fac
+        lang = "vi" if str(locale or "vi").lower().startswith("vi") else "en"
+        lich = None
+        ghi_them = []
+        if (spec.get("loai") == "du_bao_cuoi_ca" and ky_dang_chay
+                and str(nha_may).upper() in _pt.NHA_MAY_DU_BAO):
+            from app.adapters.oee_service import get_oee_service
+            doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token)
+            if isinstance(doan, dict) and doan.get("doan"):
+                lich = _lc.phut_lam(doan, now)
+            elif isinstance(doan, dict):
+                # Co goi duoc MES nhung khong co doan nao -> ly do cu the thay cho "thieu quyen"
+                ghi_them.extend(g for g in (doan.get("ghi_chu") or []) if isinstance(g, str))
+        so_ngay = None
+        if spec.get("loai") == "can_moi_ngay" and ky_mo and k_den:
+            try:
+                from datetime import date as _date
+                so_ngay = (_date.fromisoformat(k_den) - ngay_sx).days + 1
+            except ValueError:
+                so_ngay = None
+        kq = _pt.tinh(spec, rows, bang_cat=bool(bang_cat), ky_mo=ky_mo, lang=lang, nha_may=nha_may,
+                      ky_dang_chay=ky_dang_chay, lich=lich, so_ngay_con_lai=so_ngay)
+        kq["ghi_chu"].extend(ghi_them)
+        if so_ngay is not None and not kq.get("khong_tinh_duoc"):
+            # Chua co lich lam viec cac ngay toi (B65-3c) -> noi ro la ngay lich, khong tu tru ngay nghi
+            kq["ghi_chu"].append("số ngày còn lại tính theo ngày lịch (gồm hôm nay), chưa trừ ngày nghỉ"
+                                 if lang == "vi" else
+                                 "days left are calendar days (incl. today), holidays not excluded")
+        kiem_so.ghi_nguon(nhan_dinh=kq, van_ban=_pt.khoi_van_ban(kq, lang))
+        logger.info("[PhepTinh] %s -> %s", kq.get("loai"), "khong tinh" if kq.get("khong_tinh_duoc") else "co so")
+        return kq
+    except Exception as e:  # noqa: BLE001 — phep tinh la phan them, loi thi tra loi nhu cu
+        logger.warning("[PhepTinh] loi, bo qua: %s", type(e).__name__)
+        return None
 
 
 def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
@@ -2278,7 +2367,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception:
                     _bang_cat = True
             _top_spec = None
-            if last_rows and not _bang_cat and (_src or {}).get("entity") in (None, "production"):
+            # B53b2rv(2): ngu canh mat entity (None) -> chi coi la bang san luong khi bang co cot san luong;
+            # truoc day bang loi / dung may mat entity cung di nhanh top san luong.
+            _ent_bc = (_src or {}).get("entity")
+            _la_bang_sl = _ent_bc == "production"
+            if _ent_bc is None and isinstance(last_rows, list):
+                try:
+                    from app.planner import chi_so as _cs_bc
+                    _la_bang_sl = any(isinstance(r, dict) and any(c in r for c in _cs_bc._SL) for r in last_rows[:50])
+                except Exception:  # noqa: BLE001
+                    _la_bang_sl = False
+            if last_rows and not _bang_cat and _la_bang_sl:
                 try:
                     from app.ai import chi_ra_top as _crt
                     _top_spec = _crt.nhan_dien(user_input)
@@ -2306,15 +2405,28 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         (_src or {}).get("factory"))
                 except Exception as _e:
                     logger.warning("[NguCanh] khong nho duoc top: %s", type(_e).__name__)
+            # B65-3 (tang 5b): phep tinh nguoi dung xin tren bang cu -> MA tinh truoc, LLM chi chep. Chi khi day la
+            # cau hoi ve bang (khong co ghi_chu): duong du phong cua truy vet / tra kho tra loi cau KHAC bang cu.
+            _kq_pt = None
+            if last_rows and not qa_answer and not ghi_chu:
+                _kq_pt = await _phep_tinh_cho_bang(tool_plan, user_input, last_rows, _src, locale, _bang_cat,
+                                                   token=_mes_user_token)
             if last_rows and not qa_answer:
                 from app.ai.synthesis import answer_about_result
-                qa_answer = await answer_about_result(user_input, last_rows, locale=locale,
-                                                      source=_src)
+                # Chi truyen phep_tinh khi co: giu chu ky cu cho moi ben goi / ban thay the khac
+                qa_answer = await answer_about_result(user_input, last_rows, locale=locale, source=_src,
+                                                      **({"phep_tinh": _kq_pt} if _kq_pt else {}))
             if not qa_answer and last_rows:
                 _cols_avail = ", ".join(list(last_rows[0].keys())[:8]) if isinstance(last_rows[0], dict) else ""
                 # LLM ban (Groq 429) nhung BANG VAN CON: tra loi bang cong thuc.
                 # Truoc day roi ve hoi LLM chay -> no bao "khong thay bang nao".
                 qa_answer = _answer_from_rows_offline(user_input, last_rows, locale)
+                if _kq_pt:
+                    # LLM ban: so cua phep tinh van do ma tinh -> dua thang khoi ket qua (khong de mat)
+                    from app.ai.synthesis import khoi_phep_tinh
+                    _pt_txt = khoi_phep_tinh(_kq_pt, str(locale).startswith("vi"))
+                    if _pt_txt:
+                        qa_answer = _pt_txt + ("\n\n" + qa_answer if qa_answer else "")
 
             if not qa_answer:
                 # No cached rows (or QA failed): answer conversationally rather than
@@ -2936,6 +3048,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # Luong hoi lai ("phan tich ky hon") doc lai chinh cache nay;
                 # cat con 40 dong thi cau tra loi tiep theo chi biet 40 dong.
                 _keep = int(os.getenv("LAST_RESULT_CACHE_ROWS", "500"))
+                from app.cache.redis_cache import SESSION_TTL as _ttl_c
+                # B53b2rv(1): dat co "bi cat" TRUOC khi ghi bang moi. Ghi bang xong ma ghi co loi thi co False cua
+                # bang cu di voi bang moi -> top-1 tat dinh tren bang cat. Co True = phia sau coi la cat (an toan).
+                await redis_cache.set(f"session:{session_id}:last_result_cat", True, ttl=_ttl_c)
                 await redis_cache.set_last_result(session_id, result[:_keep])
                 # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang
                 # day du. Top N (limit), MES tra thieu trang, count > so dong, hay chinh cache tu cat _keep
@@ -2949,7 +3065,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             or (isinstance(result_count, int) and result_count > len(result)))
                 except Exception:
                     _cat = True
-                from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 await redis_cache.set(f"session:{session_id}:last_result_cat", bool(_cat), ttl=_ttl_c)
             except Exception as e:
                 logger.warning("Failed to cache last result: %s", _err_kind(e))
@@ -2977,11 +3092,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 kiem_so.ghi_nguon(nhan_dinh=[_nd, insights])
             except Exception as e:
                 logger.warning(f"Failed to generate insights: {_safe_err(e, request, authorization, context)}")
+        # B65-3 (tang 5b): duong data chi tinh DU BAO cuoi ca khi nguoi dung hoi (spec bo chon hoac tu khoa tren cau
+        # goc / cau viet lai — "DJVN thi sao" sau cau du bao duoc viet lai thanh cau du bao -> tu choi co ly do).
+        _kq_pt = None
+        if isinstance(result, list) and len(result) > 0:
+            _fs_pt = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
+                      .get("filters") or {})
+            _fs_pt = _fs_pt if isinstance(_fs_pt, dict) else {}
+            _cau_pt = str(user_input) if effective_input == user_input else "%s %s" % (user_input, effective_input)
+            _kq_pt = await _phep_tinh_cho_bang(
+                tool_plan, _cau_pt, result,
+                {"factory": _fs_pt.get("factoryCode"), "from": _fs_pt.get("from"), "to": _fs_pt.get("to")},
+                locale, bool(locals().get("_cat", True)), chi_du_bao=True, token=_mes_user_token)
 
         # -----------------------
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
         # -----------------------
         analysis_text = None
+        _pt_qua_llm = False  # B65-3: khoi phep tinh da vao prompt LLM va LLM tra loi
         _top_luot = None  # B53e2: doi tuong tra loi tat dinh vua chi ra (de nho cho luot sau)
         if isinstance(result, list) and len(result) == 0:
             # An honest empty answer beats silence: say what was searched and where.
@@ -3072,7 +3200,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         period=_period or None,
                         source=_src_plan,
                         nhan_dinh=_nd,
+                        **({"phep_tinh": _kq_pt} if _kq_pt else {}),
                     )
+                    _pt_qua_llm = bool(analysis_text)
             except Exception as e:
                 logger.warning(f"LLM synthesis failed: {_safe_err(e, request, authorization, context)}")
         # B53e2: luot chay du lieu -> top moi, hoac giu top cu chi khi luot nay loc dung ma do; con lai xoa
@@ -3091,6 +3221,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.info('Synthesis khong kha dung -> dung tom tat co ban')
             except Exception as e:
                 logger.warning('Fallback summary that bai: %s', _safe_err(e, request, authorization, context))
+        if _kq_pt and not _pt_qua_llm:
+            # B65-3: cau tra loi khong qua LLM (tat dinh / du phong) -> khoi du bao do ma tinh dat thang vao, khong mat
+            try:
+                from app.ai.synthesis import khoi_phep_tinh
+                _pt_txt = khoi_phep_tinh(_kq_pt, str(locale).startswith("vi"))
+                if _pt_txt:
+                    analysis_text = ((analysis_text or "").rstrip() + "\n\n" + _pt_txt).strip()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("[PhepTinh] khong noi duoc khoi ket qua: %s", type(e).__name__)
 
 
         debug_payload = None
