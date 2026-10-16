@@ -360,3 +360,50 @@ def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
     if kq["so_line_trong_ca"] < kq["so_line"]:
         ghi_chu.append("%d/%d line đang trong ca" % (kq["so_line_trong_ca"], kq["so_line"]))
     return kq
+
+
+# ------------------------------------------------------------------ B65-3c: nhip ngay (phut lam ca ngay SX)
+# OT tinh vao tong phut ngay (de xuat planner B65-3c, cho chu SP xac nhan) — doi o day neu chu SP chon khac.
+NHIP_GOM_TANG_CA = True
+
+
+def nhip_ngay(doan: Any, now: Any, gom_tang_ca: Any = None) -> Dict[str, Dict[str, Any]]:
+    """{line: {"da_qua", "tong_ngay", "trong_ca", "tang_ca"}} — phut lam da qua den `now` va tong phut lam ca ngay SX
+    (moi doan cua line), de so % phut ngay da qua voi % ke hoach da lam (moc nhip, B65-3c).
+
+    Khac phut_lam: tong lay ca ngay chu khong den cuoi ca dang chay (ke hoach MES la cho ca ngay SX).
+    trong_ca = `now` nam trong khung mot ca cua line (ke ca luc nghi). tang_ca = tong co gom doan OVERTIME.
+    Dau vao rac / now thieu mui gio / now ngoai ngay SX cua lich / lich tron nhieu ngay -> {} (khong doan).
+    """
+    gom = NHIP_GOM_TANG_CA if gom_tang_ca is None else bool(gom_tang_ca)
+    ds = doan.get("doan") if isinstance(doan, dict) else doan
+    ds = [x for x in (ds if isinstance(ds, list) else [])
+          if isinstance(x, dict) and isinstance(x.get("line"), str) and x["line"]
+          and isinstance(x.get("tu"), (int, float)) and isinstance(x.get("den"), (int, float))
+          and math.isfinite(x["tu"]) and math.isfinite(x["den"])
+          and isinstance(x.get("bat_dau"), datetime)]
+    if not isinstance(now, datetime) or now.tzinfo is None or not ds:
+        return {}
+    mocs = {x["bat_dau"] - timedelta(minutes=x["tu"]) for x in ds}
+    if len(mocs) != 1:
+        return {}
+    moc = mocs.pop()
+    x_now = (now.astimezone(UTC) - moc).total_seconds() / 60
+    if not (0 <= x_now <= PHUT_NGAY):
+        return {}
+    theo_line: Dict[str, List[dict]] = {}
+    for x in ds:
+        if x.get("tang_ca") and not gom:
+            continue
+        theo_line.setdefault(x["line"], []).append(x)
+    out: Dict[str, Dict[str, Any]] = {}
+    for line, cac in theo_line.items():
+        khung: Dict[Any, Tuple[float, float]] = {}
+        for x in cac:
+            a, b = khung.get(x.get("ca"), (x["tu"], x["den"]))
+            khung[x.get("ca")] = (min(a, x["tu"]), max(b, x["den"]))
+        out[line] = {"da_qua": round(sum(_phut_lam_trong(x, 0.0, x_now) for x in cac), 1),
+                     "tong_ngay": round(sum(_phut_lam_trong(x, 0.0, float(PHUT_NGAY)) for x in cac), 1),
+                     "trong_ca": any(a <= x_now < b for a, b in khung.values()),
+                     "tang_ca": any(bool(x.get("tang_ca")) for x in cac)}
+    return out

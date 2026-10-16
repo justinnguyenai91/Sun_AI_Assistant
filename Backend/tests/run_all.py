@@ -902,6 +902,15 @@ UNIT = [
     ("B65-5 lượt 1 tester — hieu_cau: số LLM chèn (args lồng, top/muc_tieu bịa, chữ số Ả Rập/full-width) không lọt, "
      "factory/from-to bịa bị bỏ, cụm 't'/'ang nay' không nhận, lồng sâu 3000 không RecursionError, 4 đột biến bị bắt",
      ["tests/test_hieu_cau_tester.py"], ""),
+    # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
+    ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
+     "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
+     "'đạt', 20.000 dòng < 1 s; đột biến đảo dấu nhịp / bỏ chiều / TB cộng %",
+     ["tests/test_moc_noi_tai_chung.py"], ""),
+    # ~ vai s, tester: so trong loi khop tap_hop_le, 500 line, plan=0, now bien ca, NaN lich, 7 dot bien
+    ("B65-3c lượt 1 tester — mốc nội tại: số trong lời ⊂ tap_hop_le (vi/en), 500 line ≤ 900 ký tự, plan=0/NaN/chuỗi, "
+     "now trước/đúng biên/sau ca, lịch NaN không ném, 7 đột biến (DJVN, ky_mo, nhiều ngày, dấu nhịp, Σ/Σ, bất thường, chiều)",
+     ["tests/test_moc_noi_tai_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
