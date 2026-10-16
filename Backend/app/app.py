@@ -586,11 +586,23 @@ _OUT_OF_SCOPE_RULES = [
 ]
 
 
+def _du_bao_ca_trong_pham_vi(text: str) -> bool:
+    """B65-3e: "dự báo cuối ca hôm nay" la phep tinh B65-3 (TMS, ngay SX dang chay; H-437) — luat "forecast" chan
+    truoc thi tang phep tinh khong bao gio chay. Du bao tuong lai / nhu cau van ngoai pham vi."""
+    try:
+        from app.ai.phep_tinh import la_du_bao_ca
+        return la_du_bao_ca(text)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _out_of_scope(text: str):
     """(ma, cau tra loi) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
     t = str(text or "").lower()
     for code, patt, msg_vi, msg_en in _OUT_OF_SCOPE_RULES:
         if re.search(patt, t, re.IGNORECASE):
+            if code == "forecast" and _du_bao_ca_trong_pham_vi(text):
+                continue
             return code, msg_vi, msg_en
     return None
 
@@ -1141,7 +1153,8 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
     """B65-3 (tang 5b): ket qua phep_tinh.tinh cho phep nguoi dung xin tren `rows`, hoac None (khong xin phep nao).
 
     Spec lay tu bo chon (plan["phep_tinh"]); cot khong co trong bang / spec hong -> bo spec (khong doi kind) roi
-    du phong tu khoa (phep_tinh.yaml). `chi_du_bao`: duong data chi tinh du bao cuoi ca (ke hoach B65-3).
+    du phong tu khoa (phep_tinh.yaml). `chi_du_bao`: duong data chi tinh du bao cuoi ca (ke hoach B65-3) va thay
+    doi giua cac ky (B65-3e: "giảm bao nhiêu?" truy van lai ra bang theo ky).
     Du bao: lich ca chi doc khi du ca ba dieu kien (TMS, ky = ngay SX dang chay, nguoi dung hoi) — 1 luot MES.
     So deu do ma tinh va ghi nguon (tang 7). Loi -> None, khong lam hong cau tra loi."""
     try:
@@ -1162,11 +1175,35 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
             logger.info("[PhepTinh] bo spec %s: nguoi dung phu dinh", spec.get("loai"))
             return None
         tu_khoa = False
+        # B65-3e (H03.2): "giảm bao nhiêu?" sau bang theo ky = ky sau − ky truoc. Chi khi bang co >= 2 ky va cau
+        # khong so voi ke hoach ("giảm bao nhiêu so với kế hoạch" giu phep cu).
+        _bang_ky = _pt.la_bang_ky(rows)
+        _so_kh = _pt.so_voi_ke_hoach(cau)
+        _bo = () if (_bang_ky and not _so_kh) else ("chenh_ky",)
+        if isinstance(spec, dict) and spec.get("loai") == "khac" and _pt.doan_loai(cau, bo_loai=_bo) == "chenh_ky":
+            spec = {"loai": "chenh_ky"}  # bo chon chua biet loai moi -> tu khoa ro rang thang
         if spec is None:
-            _loai = _pt.doan_loai(cau)
+            _loai = _pt.doan_loai(cau, bo_loai=_bo)
+            if _loai is None and not _bo:
+                # Cung lop cau voi bo dinh tuyen B65-4e ("hơn bao nhiêu", "how much lower") -> mot dinh nghia
+                from app.planner.tool_selector import hoi_muc_doi as _hmd
+                if _hmd(cau) and not _pt.co_phu_dinh(cau):
+                    _loai = "chenh_ky"
             spec = {"loai": _loai} if _loai else None
             tu_khoa = True
-        if spec is None or (chi_du_bao and spec.get("loai") != "du_bao_cuoi_ca"):
+        if spec is not None and spec.get("loai") in ("chenh_lech", "chenh_ky"):
+            if not _bang_ky or _so_kh:
+                if spec.get("loai") == "chenh_ky":
+                    _loai = _pt.doan_loai(cau, bo_loai=("chenh_ky",))
+                    spec = {"loai": _loai} if _loai else None
+            elif not spec.get("dong") or _pt.la_ten_ky(rows, spec.get("dong")):
+                # Hieu hai dong cua bang theo ky = hieu hai ky: dung thu tu ky (khong theo thu tu dong) + % thay doi
+                spec = dict(spec, loai="chenh_ky")
+                if not spec.get("cot"):
+                    _c = _pt.cot_theo_cau(cau, rows)
+                    if _c:
+                        spec["cot"] = _c
+        if spec is None or (chi_du_bao and spec.get("loai") not in ("du_bao_cuoi_ca", "chenh_ky")):
             return None
         s = src if isinstance(src, dict) else {}
         now = _gio_hien_tai()
