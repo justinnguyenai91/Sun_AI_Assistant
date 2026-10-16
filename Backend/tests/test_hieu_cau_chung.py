@@ -114,9 +114,9 @@ def a_nguyen_van():
         ("sản lượng tháng 8", "tháng 9", False),                        # LLM bia
         ("sản lượng tháng 8", "tháng 8 năm 2026", False),               # LLM them nam
         ("sản lượng hôm nay", "hôm qua", False),
-        ("sản lượng tháng 8", "tháng 8", True),                    # NBSP trong cau
-        ("sản lượng tháng 8", "tháng​ 8", True),                   # ZWSP trong gia tri LLM
-        ("sản​ lượng tháng   8", "tháng 8", True),                  # nhieu khoang trang
+        ("sản lượng tháng\u00a08", "tháng 8", True),                    # NBSP trong cau
+        ("sản lượng tháng 8", "tháng\u200b 8", True),                   # ZWSP trong gia tri LLM
+        ("sản\u200b lượng tháng   8", "tháng 8", True),                  # nhieu khoang trang
         (unicodedata.normalize("NFD", "sản lượng tháng tám"), "tháng tám", True),  # cau NFD
         ("output last month", "last month", True),
         ("output last month", "this month", False),
@@ -130,6 +130,18 @@ def a_nguyen_van():
         r = k({"kind": "data", "cum_ky_nguyen_van": g}, cau)
         check("cum ky %r trong %r -> %s" % (g, cau, "giu" if giu else "bo"),
               ("cum_ky_nguyen_van" in r) == giu)
+    # >= 3 ky tu + ranh tu (Latin); chu Han Quoc dinh tro tu thi khong xet ranh
+    for g, giu in (("t", False), ("a", False), ("th", False), ("ang nay", False), ("thang na", False),
+                   ("thang nay", True), ("tháng này", True), ("nay a", True), ("luong thang", True), ("8 a", False)):
+        r = k({"kind": "data", "cum_ky_nguyen_van": g, "nha_may_nguyen_van": g}, "san luong thang nay a")
+        check("ranh tu %r trong 'san luong thang nay a' -> %s" % (g, "giu" if giu else "bo"),
+              ("cum_ky_nguyen_van" in r) == giu and ("nha_may_nguyen_van" in r) == giu)
+    for cau, g, giu in (("이번 달 생산량", "이번 달", True), ("이번 달생산량", "이번 달", True),
+                        ("지난달의 생산량", "지난달", True), ("8월 생산량", "8월", False),
+                        ("2026년 8월 생산량", "2026년 8월", True), ("ytms 8월", "tms", False),
+                        ("tms 8월", "tms", True), ("output 8월", "put", False)):
+        r = k({"kind": "data", "cum_ky_nguyen_van": g}, cau)
+        check("ko/ranh %r trong %r -> %s" % (g, cau, "giu" if giu else "bo"), ("cum_ky_nguyen_van" in r) == giu)
     r = k({"kind": "data", "cum_ky_nguyen_van": "  tháng 8 "}, "sản lượng tháng 8")
     check("cum ky giu nguyen van (strip)", r.get("cum_ky_nguyen_van") == "tháng 8")
     for bad in (["tháng 8"], 8, True, None, "", "   ", {"a": "tháng 8"}, "x" * 300):
@@ -198,11 +210,17 @@ def a_so():
     check("ma sai kieu bo, ma thuong -> hoa", r["args"] == {"line": "SMT01"})
     r = k({"kind": "data", "args": {"line": "12-34", "model": "1.234,5", "equipment": "x" * 100}}, "x")
     check("ma toan so / qua dai bo", r["args"] == {})
+    r = k({"kind": "data", "args": {"line": "5​0153", "model": "﻿50153⁠", "equipment": "50 153"}}, "x")
+    check("ma toan so lot ky tu an (ZWSP/BOM/WJ/NBSP) bo", r["args"] == {} and not _co_so_50153(r))
+    r = k({"kind": "data", "args": {"line": "(12)", "model": "#5", "equipment": "[50153]"}}, "x")
+    check("ma khong co chu cai ('(12)', '#5') bo", r["args"] == {})
+    r = k({"kind": "data", "args": {"line": "SMT​01", "equipment": "​CAS01-110"}}, "x")
+    check("ma that co ky tu an -> giu, bo ky tu an", r["args"] == {"line": "SMT01", "equipment": "CAS01-110"})
     # top chi khi chinh so do co trong cau
     for cau, top, mong in (("top 5 line lỗi nhiều nhất", 5, 5), ("top 5 line lỗi nhiều nhất", "5", 5),
                            ("top line lỗi nhiều nhất", 5, None), ("top 5 line", 7, None),
                            ("top 5 line", True, None), ("top 5 line", 5.5, None), ("top 500 line", 500, None),
-                           ("top 10 lines", 10, 10), ("상위 3 라인", 3, 3), ("top 0", 0, None)):
+                           ("top\u00a010 lines", 10, 10), ("상위 3 라인", 3, 3), ("top 0", 0, None)):
         r = k({"kind": "data", "tool": "loi", "args": {"top": top}}, cau)
         check("top %r trong %r -> %r" % (top, cau, mong), r["args"].get("top") == mong)
     # phep tinh: muc tieu chi khi nguoi dung go
@@ -210,7 +228,7 @@ def a_so():
     check("muc tieu nguoi dung go giu", (r.get("phep_tinh") or {}).get("muc_tieu") == 95)
     r = k({"kind": "data", "phep_tinh": {"loai": "con_thieu_ke_hoach", "muc_tieu": 50153}}, "mục tiêu 50 153 thì còn thiếu bao nhiêu")
     check("muc tieu '50 153' nguoi dung go giu", (r.get("phep_tinh") or {}).get("muc_tieu") == 50153)
-    r = k({"kind": "data", "phep_tinh": {"loai": "con_thieu_ke_hoach", "muc_tieu": "50153"}}, "mục tiêu 50 153 thì sao")
+    r = k({"kind": "data", "phep_tinh": {"loai": "con_thieu_ke_hoach", "muc_tieu": "50153"}}, "mục tiêu 50\u202f153 thì sao")
     check("muc tieu nhom nghin U+202F giu", (r.get("phep_tinh") or {}).get("muc_tieu") == 50153)
     for v in (float("nan"), float("inf"), "1e400", "NaN"):
         r = k({"kind": "data", "args": {"top": v}, "phep_tinh": {"loai": "con_thieu_ke_hoach", "muc_tieu": v}},
@@ -228,17 +246,37 @@ def a_so():
 # ------------------------------------------------------------------ A5 args khac
 def a_args():
     r = k({"kind": "data", "tool": "OEE", "args": {"factory": "fac01", "from": "2026-08-01", "to": "2026-08-31",
-                                                  "group_by": "line", "detail": "yes", "chi_so": "LOI"}}, "x")
+                                                  "group_by": "line", "detail": "yes", "chi_so": "LOI"}}, "oee fac01")
     check("tool chuan hoa", r.get("tool") == "oee")
-    check("args hop le giu", r["args"] == {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31",
-                                           "group_by": ["line"], "detail": True, "chi_so": "loi"})
-    r = k({"kind": "data", "args": {"from": "2026-08-31", "to": "2026-08-01"}}, "x")
-    check("ngay dao -> doi cho", r["args"] == {"from": "2026-08-01", "to": "2026-08-31"})
+    check("args hop le giu, from/to LLM bo", r["args"] == {"factory": "FAC01", "group_by": ["line"], "detail": True,
+                                                          "chi_so": "loi"})
+    # B65-8 la chu doc ky: from/to LLM bo han ke ca khi hop le
+    for a in ({"from": "2026-01-01", "to": "2026-01-31"}, {"from": "2026-08-31", "to": "2026-08-01"}):
+        r = k({"kind": "data", "args": a}, "san luong")
+        check("from/to LLM %r -> bo" % (a,), r["args"] == {})
+    r = k({"kind": "data", "args": {"from": "2026-08-01", "to": "2026-08-31"}}, "sản lượng 2026-08-01 đến 2026-08-31")
+    check("from/to bo ca khi cau co ngay (chi mang cum ky)", "from" not in r["args"] and "to" not in r["args"])
+    # factory: chi khi cau neu nha may do (ten / ma, co / khong dau) hoac trung ngu canh
+    for fac, cau, ctx, giu in (("DJVN1", "san luong TMS thang nay", None, False),
+                               ("FAC01", "san luong TMS thang nay", None, True),
+                               ("FAC01", "sản lượng tms tháng này", None, True),
+                               ("DJVN1", "nha may djvn thang nay", None, True),
+                               ("DJVN1", "DJVN 공장 생산량", None, True),
+                               ("FAC01", "sản lượng tháng này", None, False),
+                               ("FAC01", "sản lượng tháng này", {"factory_code": "FAC01"}, True),
+                               ("FAC01", "sản lượng tháng này", {"factory_code": "TMS"}, True),
+                               ("DJVN1", "sản lượng tháng này", {"factory_code": "FAC01"}, False),
+                               ("DJVN1", "san luong TMS", {"factory_code": "FAC01"}, False),
+                               ("FAC01", "sản lượng tháng này", {"factory_code": 5}, False),
+                               ("FAC01", "sản lượng tháng này", "FAC01", False)):
+        r = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": fac}}, cau, ctx)
+        check("factory %s / %r / ctx %r -> %s" % (fac, cau, ctx, "giu" if giu else "bo"),
+              ("factory" in r["args"]) == giu)
     for a in ({"from": "2026-13-01", "to": "2026-12-31"}, {"from": "2026-08-01"}, {"from": 20260801, "to": 20260831},
               {"from": ["2026-08-01"], "to": "2026-08-31"}, {"from": "1999-01-01", "to": "1999-01-31"},
               {"from": "0000-01-01", "to": "2026-08-31"}, {"from": "2026-08-01", "to": "10000-01-01"},
               {"from": "2026-02-30", "to": "2026-03-01"}):
-        check("ngay sai %r -> bo" % (a,), "from" not in k({"kind": "data", "args": a}, "x")["args"])
+        check("ngay sai %r -> bo" % (a,), "from" not in k({"kind": "data", "args": a}, "x 2026")["args"])
     for fac in ("XYZ", "ABC12", 1, None, ["FAC01"], ""):
         check("nha may sai %r -> bo" % (fac,), "factory" not in k({"kind": "data", "args": {"factory": fac}}, "x")["args"])
     r = k({"kind": "data", "args": {"group_by": ["line", "model", "month", "foo"]}}, "x")
@@ -295,7 +333,7 @@ def a_cau_mau():
 # ------------------------------------------------------------------ A7 hieu nang + fuzz
 def a_nang():
     rnd = random.Random(65)
-    chu = "aăâbcdđeêghiklmnoôơpqrstuưvxy 0123456789.,% ​"
+    chu = "aăâbcdđeêghiklmnoôơpqrstuưvxy 0123456789.,%\u00a0\u200b"
     dai = "".join(rnd.choice(chu) for _ in range(20000))
     obj = {"kind": "data", "tool": "oee", "cum_ky_nguyen_van": "tháng chín năm ngoái", "nha_may_nguyen_van": "TMS",
            "chi_so": ["oee"] * 50, "args": {"top": 7, "line": "SMT01"},
