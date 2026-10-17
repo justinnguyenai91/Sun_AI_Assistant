@@ -191,6 +191,8 @@ UNIT = [
     ("B65-2b L1 — tầng 7 bớt báo nhầm: đếm/tổng theo nhãn (không hiệu/tỉ lệ, không khớp %), 'HH giờ MM phút', "
      "'≈ số tròn' chỉ khớp tổng, ChiRaTop + synthesis ghi nguồn; 35 số eval 9869 + đột biến; chạy lại 5b54a8c",
      ["tests/test_b65_2b_l1.py"], ""),
+    ("B65-2b L1 tester — số bịa lọt tập đếm/tổng theo nhãn, che giờ không nuốt số thật, ghi_nguon không hợp thức hoá số LLM",
+     ["tests/test_b65_2b_l1_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
