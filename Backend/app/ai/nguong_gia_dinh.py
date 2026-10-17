@@ -117,10 +117,24 @@ _KW = r"(?:target|nguong|muc tieu|chi tieu|threshold|goal|kpi|목표|기준)"
 _KW_RE = re.compile(r"(?<![a-z])(?:target|nguong|muc tieu|chi tieu|threshold|goal|kpi)s?(?![a-z])|목표|기준")
 _FAIL_RE = re.compile(r"(?<![a-z])(?:fail(?:ed|s)?|khong dat|pass(?:ed)?|truot)(?![a-z])|미달|불합격")
 _DAT_RE = re.compile(r"(?<![a-z])(?:dat|set|doi|chinh|sua|lay|change|update)(?![a-z])|설정|변경")
-# "dung dat target OEE 95%" / "don't set ..." -> khong phai lenh (khong luu nguoc y nguoi dung). KHONG co
-# "khong / chua": bo dau thi "khong dat" (khong đạt = fail) trung "khong đặt"
-_PHU_DINH_RE = re.compile(r"(?<![a-z])(?:dung|dung co|don'?t|do not|never)\s+(?:dat|set|luu|save)"
-                          r"(?![a-z])|설정하지|하지\s*마")
+# Lenh ghi (dat / doi / bo) bi phu dinh -> KHONG thi hanh (khong luu / xoa nguoc y nguoi dung).
+# Kiem tren chuoi CON DAU: bo dau thi "khong đạt" (fail) trung "khong đặt" (khong dat lenh).
+_DONG_TU_GHI_CO_DAU = r"(?:đặt|đổi|chỉnh|sửa|lưu|bỏ|xoá|xóa|huỷ|hủy|gỡ|set|thiết lập)"
+_PHU_DINH_CO_DAU_RE = re.compile(
+    r"(?<![^\W\d_])(?:không|chưa|đừng|chớ|chẳng|ko|hông|khỏi)\s+(?:(?:cần|muốn|nên|phải|hãy|được|có|"
+    r"bao giờ|thèm)\s+)*" + _DONG_TU_GHI_CO_DAU + r"(?![^\W\d_])")
+# Ban khong dau: dong tu khong nhap nhang (doi / sua / luu / bo / xoa...) hoac co chu dem (khong CAN dat)
+_PHU_DINH_RE = re.compile(
+    r"(?<![a-z])(?:khong|chua|dung|cho|chang|ko|hong|khoi)\s+(?:(?:can|muon|nen|phai|hay|duoc|co|bao gio|them)\s+)+"
+    r"(?:dat|doi|chinh|sua|luu|bo|xoa|huy|go|set)(?![a-z])"
+    r"|(?<![a-z])(?:khong|chua|dung|cho|chang|ko|hong|khoi)\s+(?:doi|chinh|sua|luu|bo|xoa|huy|go|set)(?![a-z])"
+    r"|(?<![a-z])dung\s+(?:co\s+)?dat(?![a-z])"
+    r"|(?:\bnot|n'?t|\bnever|\bno need to)\s+(?:be\s+|to\s+|ever\s+|been\s+)?(?:set|saved?|change[ds]?|"
+    r"updated?|removed?|clear(?:ed)?|reset|deleted?|drop(?:ped)?|cancel(?:led|ed)?|forget|unset)(?![a-z])"
+    r"|설정하지|하지\s*마|말아|마세요|마라|안\s*(?:해|함|하|돼|설정|바꿔|바꾸|변경|삭제|지워|지우|없애|해제)"
+    r"|(?:삭제|해제|변경|지우|없애|취소)\S*지\s*(?:마|않)")
+# "khong dat target OEE 95%" go khong dau: khong đặt (khong lenh) hay khong đạt (fail)? -> khong doan
+_NHAP_NHANG_RE = re.compile(r"(?<![^\W\d_])(?:không|khong|chưa|chua|ko)\s+dat\s+(?=\S)")
 _BO_RE = re.compile(
     r"(?<![a-z])(?:bo|xoa|huy|go|go bo|thoi|khong dung|ngung dung)\s+(?:het\s+|ca\s+|cac\s+|moi\s+)?"
     r"(?:nguong|target|muc tieu|chi tieu)(?![a-z])"
@@ -162,6 +176,12 @@ def _doc_so(txt: str, phan_tram: bool) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
+# Doan "giong so" ngay sau ten chi so; so ban = mu, hai dau cham lien, so cach so, khoang "90-95"
+_TOK_SO_RE = re.compile(r"-?\s?\d[\d.,e+\-\s]*")
+_SO_BAN_RE = re.compile(r"\d[.,]{2,}\d|\d(?:[.,]\d+)?e[+\-]?\d|\d\s+\d|\d\s*[+\-]\s*\d")
+_SO_BAN = "?"  # _doc_so tra None -> _kiem hoi lai ly_do gia_tri
+
+
 def _so_sau(s: str, z: int, gioi_han: int) -> Optional[Tuple[str, Optional[str]]]:
     """So ngay sau ten chi so (chi qua chu dem, khong qua chu khac) -> (chuoi so, don vi).
     So phai bat dau truoc ten chi so ke tiep; don vi duoc vuot qua ("loi 500 ppm": "ppm" vua la don vi vua la ten)."""
@@ -170,7 +190,14 @@ def _so_sau(s: str, z: int, gioi_han: int) -> Optional[Tuple[str, Optional[str]]
     k = m.end() if m else 0
     ms = _SO_RE.match(doan, k)
     if not ms or z + ms.start(1) >= gioi_han:
+        bd = _TOK_SO_RE.match(doan, k)
+        if bd and z + k < gioi_han and _SO_BAN_RE.search(bd.group()):
+            return _SO_BAN, None  # "9..5%" (regex khong khop tu dau so) -> hoi lai, khong bo qua am tham
         return None
+    # So khong sach ("9.5e1%", "9 5%", "9..5%", "90-95%"): regex chi lay duoc mau "9" -> KHONG luu, hoi lai
+    bd = _TOK_SO_RE.match(doan, k)
+    if bd and _SO_BAN_RE.search(bd.group()):
+        return _SO_BAN, None
     return ms.group(1), (ms.group(2) or None)
 
 
@@ -215,15 +242,30 @@ def _co_ky(cau: str) -> bool:
         return False
 
 
+def _nhap_nhang(co_dau: str, s: str, cs: List[Dict[str, Any]]) -> bool:
+    """'khong dat' go khong dau, ngay truoc tu khoa nguong / ten chi so ("khong dat target OEE 95%")."""
+    if not _NHAP_NHANG_RE.search(co_dau):
+        return False
+    dau_cs = {c["dau"] for c in cs}
+    for m in re.finditer(r"(?<![a-z])(?:khong|chua|ko)\s+dat\s+", s):
+        if m.end() in dau_cs or _KW_RE.match(s, m.end()):
+            return True
+    return False
+
+
 def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(cau, str) or not cau.strip() or len(cau) > CAU_TOI_DA:
         return None
     s = _chuan(cau)
     cs = _tim_chi_so(s)
+    co_dau = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()
+    # Phu dinh truoc moi lenh ghi ("khong bo nguong" khong duoc xoa)
+    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s):
+        return None
     if _BO_RE.search(s):
         ten = [c["chi_so"] for c in cs if c["loai"] != "can_pt"]
         return {"loai": "bo", "chi_so": sorted(set(ten)) or None}
-    if _PHU_DINH_RE.search(s):
+    if _nhap_nhang(co_dau, s, cs):
         return None
     co_kw = bool(_KW_RE.search(s))
     co_fail = bool(_FAIL_RE.search(s))
@@ -328,9 +370,25 @@ def chuan_luu(gd: Any) -> Dict[str, Dict[str, float]]:
     for k, n in gd.items():
         t = N._ten_chi_so(k)
         c = N._chuan_nguong(n, t) if t else None
-        if c is not None:
+        if c is not None and _hop_le_luu(t, c):
             out[t] = c
     return out
+
+
+def _hop_le_luu(t: str, n: Dict[str, Any]) -> bool:
+    """Gia tri doc tu DB / cache phai qua cung luat nhu luc nhan lenh (_kiem): DB hong / sua tay -> bo, khong cham."""
+    so_m = chi_so.SO.get(t) or {}
+    if so_m.get("chieu") not in ("cao_tot", "thap_tot"):
+        return False
+    pt = (so_m.get("don_vi") or "") == "%"
+    for v in n.values():
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0:
+            return False
+        if so_m["chieu"] == "cao_tot" and (v == 0 or (pt and v <= 1)):
+            return False  # OEE >= 0,95: gan nhu chac lech don vi (0,95 = 95%) -> khong cham bang so sai
+        if pt and v > 100 and not so_m.get("vuot_100_dat"):
+            return False
+    return True
 
 
 def ap_dung(cu: Any, lenh: Any) -> Dict[str, Dict[str, float]]:
@@ -364,10 +422,23 @@ def _ds_nguong(gd: Dict[str, Any], vi: bool) -> str:
     return ", ".join(_nguong_txt(t, n, vi) for t, n in gd.items())
 
 
-def xac_nhan(lenh: Dict[str, Any], cu: Any, moi: Any, vi: bool) -> str:
-    """Cau xac nhan da luu / da bo (ghi ro cach bo — H53, chu SP 17/10: cau "neu ... thi" cung luu)."""
+def xac_nhan(lenh: Dict[str, Any], cu: Any, moi: Any, vi: bool, da_luu: bool = True) -> str:
+    """Cau xac nhan da luu / da bo (ghi ro cach bo — H53, chu SP 17/10: cau "neu ... thi" cung luu).
+    da_luu=False (DB tat / khong phien / loi): noi that la chua luu, nguong chi ap cho cau nay."""
     cu, moi = chuan_luu(cu), chuan_luu(moi)
     loai = lenh.get("loai")
+    if not da_luu:
+        if loai == "dat":
+            ds = _ds_nguong({x["chi_so"]: moi.get(x["chi_so"], x["nguong"]) for x in lenh.get("muc") or []}, vi)
+            return ("Chưa lưu được ngưỡng vào hội thoại (lỗi lưu trữ) — ngưỡng anh đặt chỉ áp dụng cho câu này: "
+                    "%s." % ds) if vi else (
+                "Could not save the threshold to this conversation (storage error) — the threshold you set "
+                "applies to this question only: %s." % ds)
+        if loai == "bo":
+            return ("Chưa bỏ được ngưỡng đã lưu (lỗi lưu trữ) — ngưỡng chỉ không dùng cho câu này; câu sau có "
+                    "thể vẫn dùng ngưỡng cũ." if vi else
+                    "Could not remove the saved threshold (storage error) — it is skipped for this question only; "
+                    "later questions may still use the old threshold.")
     if loai == "dat":
         bits = []
         for x in lenh.get("muc") or []:

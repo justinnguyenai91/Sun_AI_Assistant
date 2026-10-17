@@ -196,12 +196,14 @@ class ContextManager:
             logger.error("Error getting context: %s", type(e).__name__)
             return {}
     
-    async def update_context(self, session_id: str, updates: Dict[str, Any]):
-        """Update session context."""
+    async def update_context(self, session_id: str, updates: Dict[str, Any]) -> bool:
+        """Update session context. Tra True khi da commit vao DB (B65-3b: nguoi goi bao that "chua luu duoc"
+        khi DB tat / khong co phien / loi); nguoi goi cu bo qua gia tri tra ve nhu truoc."""
+        da_luu = False
         try:
             async with get_db_session() as db:
                 if db is None:
-                    return
+                    return False
 
                 # Query SessionContext directly (see get_context for why).
                 result = await db.execute(
@@ -213,7 +215,7 @@ class ContextManager:
 
                 if not ctx:
                     logger.warning(f"Context not found for session: {session_id}")
-                    return
+                    return False
                 
                 # Update fields
                 if "factory_code" in updates:
@@ -242,6 +244,7 @@ class ContextManager:
                 
                 ctx.updated_at = datetime.utcnow()
                 await db.commit()
+                da_luu = True
 
                 # Update cache from the freshly committed row (calling get_context
                 # here would re-read the stale cached value and re-store it).
@@ -265,7 +268,9 @@ class ContextManager:
                 logger.debug(f"Updated context for session: {session_id}")
                 
         except Exception as e:
+            # Loi sau commit (vd cache) van la da luu DB
             logger.error("Error updating context: %s", type(e).__name__)
+        return da_luu
     
     async def merge_context_with_request(
         self, 

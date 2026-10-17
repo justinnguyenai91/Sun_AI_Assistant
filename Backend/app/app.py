@@ -2172,12 +2172,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _tra_ng = _ngd.xem(_gd_cu, _vi_ng)
                 else:
                     _gd_moi = _ngd.ap_dung(_gd_cu, _lenh_ng)
-                    await context_manager.get_or_create_conversation(
-                        session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-                    await context_manager.update_context(session_id, {"nguong_gia_dinh": _gd_moi})
+                    _luu_ng = False
+                    try:
+                        await context_manager.get_or_create_conversation(
+                            session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                        # H53: chi noi "da luu" khi DB that su commit (DB tat / khong phien / loi -> False)
+                        _luu_ng = (await context_manager.update_context(
+                            session_id, {"nguong_gia_dinh": _gd_moi})) is True
+                    except Exception as _e:  # noqa: BLE001
+                        logger.warning("[NguongGiaDinh] luu loi: %s", type(_e).__name__)
                     _nd_ng.dat_nguong_luot(_gd_moi)
-                    _xn_ng = _ngd.xac_nhan(_lenh_ng, _gd_cu, _gd_moi, _vi_ng)
-                    logger.info("[NguongGiaDinh] %s -> %s", _loai_ng, sorted(_gd_moi))
+                    _xn_ng = _ngd.xac_nhan(_lenh_ng, _gd_cu, _gd_moi, _vi_ng, da_luu=_luu_ng)
+                    logger.info("[NguongGiaDinh] %s -> %s (luu=%s)", _loai_ng, sorted(_gd_moi), _luu_ng)
                     if _loai_ng == "bo":
                         _tra_ng = _xn_ng
                     elif not _lenh_ng.get("du_lieu"):

@@ -170,8 +170,19 @@ def chay(G, N):
               "target sản lượng hôm nay bao nhiêu", "sản lượng so với target 5000 thế nào",
               "tỷ lệ lỗi theo line tháng 7/2026", "chia theo line thì sao?", "OEE line ARMC ngày 15/10 là 95% à",
               "", None, 12345, {"a": 1}, "target", "đừng đặt target OEE 95%", "don't set the OEE target to 95%",
-              "target OEE 1e400%", "OEE 목표를 95%로 설정하지 마"):
+              "OEE 목표를 95%로 설정하지 마"):
         check("A khong phai lenh: %r" % (c,), P(c) is None, P(c))
+    # So khong sach (mu, cach, hai dau cham, khoang) -> hoi lai gia tri, khong luu so cat cut
+    for c in ("target OEE 1e400%", "target OEE 9.5e1%", "target OEE 9 5%", "target OEE 9..5%", "target OEE 90-95%"):
+        check("A so ban -> hoi lai: %r" % c, (P(c) or {}).get("ly_do") == "gia_tri", P(c))
+    # Phu dinh lenh ghi (vi co dau / khong dau / en / ko) -> khong luu, khong xoa
+    for c in ("không đặt target OEE 95%", "chưa đổi ngưỡng OEE 90%", "khong can dat target OEE 95%",
+              "không bỏ ngưỡng", "chua xoa nguong", "don't remove the threshold", "OEE target should not be changed",
+              "OEE 기준 삭제하지 마", "OEE 기준 95% 안 해", "khong dat target OEE 95%"):
+        check("A phu dinh / nhap nhang -> None: %r" % c, P(c) is None, P(c))
+    # Khong phu dinh nham: "không đạt" (fail) co dau / cuoi cau khong dau van la cau cham
+    for c in ("target OEE 95% thì bao nhiêu line không đạt", "target OEE 95% thi bao nhieu line khong dat"):
+        check("A fail khong bi coi la phu dinh: %r" % c, (P(c) or {}).get("loai") == "dat", P(c))
     t0 = time.time()
     check("A 20.000 ky tu -> None", P("target OEE 95% " * 1300) is None)
     P(("target OEE " + "9" * 300 + "% ")[:399])
@@ -198,6 +209,12 @@ def chay(G, N):
     check("B chuan_luu rac", G.chuan_luu({"oee": {"max": 5}, "xyz": {"min": 1}, "defect": "1.5", "oee_pct": None,
                                           "yield": {"min": "abc"}, 3: {"min": 1}}) == {})
     check("B chuan_luu ten cot -> ten chuan", G.chuan_luu({"oee_pct": {"min": 95}}) == {"oee": {"min": 95.0}})
+    # DB hong / sua tay: cung luat nhu luc nhan lenh (H54 >100, lech don vi 0,95, am) -> bo
+    for v in (150, 0.95, -5, 0, float("nan"), True):
+        check("B chuan_luu bo OEE min %r" % (v,), G.chuan_luu({"oee": {"min": v}}) == {}, G.chuan_luu({"oee": {"min": v}}))
+    check("B chuan_luu giu ty le loi 0,5% / dat KH 110%", G.chuan_luu({"defect": {"max": 0.5}}) == {"defect": {"max": 0.5}}
+          and G.chuan_luu({"plan_attainment": {"min": 110}}) == {"plan_attainment": {"min": 110.0}},
+          (G.chuan_luu({"defect": {"max": 0.5}}), G.chuan_luu({"plan_attainment": {"min": 110}})))
     check("B phien moi (None / {} / list) -> rong", all(G.chuan_luu(v) == {} for v in (None, {}, [], "x")))
     check("B lenh rac khong doi", G.ap_dung(moi, None) == moi and G.ap_dung(moi, {"loai": "la"}) == moi)
     check("B cau hoi lai co chu so cua nguoi dung", "120%" in G.cau_hoi_lai(P("target OEE 120%"), True)
@@ -298,6 +315,7 @@ from app.adapters import mes_gateway  # noqa: E402
 class Ctx:
     saved = {}
     updates = []
+    luu_ok = True       # False = DB tat / khong phien / loi (update_context tra False)
 
     async def get_or_create_conversation(self, **kw):
         return 1
@@ -310,7 +328,10 @@ class Ctx:
 
     async def update_context(self, session_id, updates):
         Ctx.updates.append(dict(updates))
+        if not Ctx.luu_ok:
+            return False
         Ctx.saved.update(json.loads(json.dumps(updates)))
+        return True
 
     async def merge_context_with_request(self, session_id, request):
         return request
@@ -420,6 +441,19 @@ try:
     code, b = ask("đặt target OEE 95%", {}, None)
     txt = b.get("chat_text") or ""
     check("F phien moi khong bang: luu + hoi", "Đã lưu" in txt and "nhà máy nào" in txt, txt)
+    # H53: DB khong luu duoc -> noi that "chua luu", nguong chi ap cho cau nay (van dem do ma)
+    Ctx.luu_ok = False
+    code, b = ask(cau, SV_MO, R7384)
+    txt = b.get("chat_text") or ""
+    check("F DB loi: 'Chưa lưu được', khong 'Đã lưu', van dem",
+          "Chưa lưu được ngưỡng" in txt and "Đã lưu" not in txt and "đến giờ có 1 line dưới 95%" in txt, txt)
+    code, b = ask("bỏ ngưỡng", dict(SV_DONG, nguong_gia_dinh={"oee": {"min": 95}}), R7384)
+    txt = b.get("chat_text") or ""
+    check("F DB loi bo: 'Chưa bỏ được', khong 'Đã bỏ'", "Chưa bỏ được" in txt and "Đã bỏ" not in txt, txt)
+    code, b = ask("if the OEE target is 95%, how many lines fail?", SV_MO, R7384, locale="en")
+    txt = b.get("chat_text") or ""
+    check("F DB loi en: 'Could not save'", "Could not save the threshold" in txt and "Saved" not in txt, txt)
+    Ctx.luu_ok = True
     code, b = ask(cau, SV_MO, R7384, cat=True)
     check("F bang bi cat: ghi chu", "đã bị cắt bớt" in (b.get("chat_text") or ""), b.get("chat_text"))
     code, b = ask("ngưỡng đang đặt là gì", dict(SV_DONG, nguong_gia_dinh={"oee": {"min": 95}}), R7384)
@@ -462,6 +496,31 @@ cu = {"factory_code": "DJVN1", "last_entity": "oee", "nguong_gia_dinh": {"oee": 
 con = CM._drop_if_stale(cu)
 check("G ngu canh cu: giu nha may + nguong, bo chu de", con == {"factory_code": "DJVN1",
                                                                "nguong_gia_dinh": {"oee": {"min": 95}}}, con)
+# update_context that: DB tat -> False (app noi "chua luu"); nguoi goi cu khong doi (chi them gia tri tra ve)
+import contextlib  # noqa: E402
+
+
+@contextlib.asynccontextmanager
+async def _db_none():
+    yield None
+
+
+@contextlib.asynccontextmanager
+async def _db_loi():
+    raise RuntimeError("db sap")
+    yield None  # noqa
+
+
+_goc_db = CM.get_db_session
+try:
+    CM.get_db_session = _db_none
+    r1 = asyncio.run(CM.ContextManager().update_context("x", {"nguong_gia_dinh": {"oee": {"min": 95}}}))
+    CM.get_db_session = _db_loi
+    r2 = asyncio.run(CM.ContextManager().update_context("x", {"nguong_gia_dinh": {"oee": {"min": 95}}}))
+finally:
+    CM.get_db_session = _goc_db
+check("G update_context DB tat / loi -> False", r1 is False and r2 is False, (r1, r2))
+check("G update_context commit -> True", "da_luu = True" in src_cm and "return da_luu" in src_cm)
 check("G nguong_gia_dinh.py chi stdlib + noi bo", all(
     l.split()[1].split(".")[0] in ("__future__", "logging", "math", "re", "unicodedata", "typing", "app")
     for l in doc("app/ai/nguong_gia_dinh.py").splitlines() if l.startswith(("import ", "from "))))
@@ -478,6 +537,12 @@ DOT_BIEN = [
     ("ky mo goi khong dat", G, "if ky_mo or not ky_ro:", "if not ky_ro:", ("C 7383 ky mo",)),
     ("nhan 0.95", G, "if phan_tram and dv is None and 0 < v <= 1:", "if False:", ("A '0.95'",)),
     ("bo hai so", G, "        if p and _hai_so(s, c[\"cuoi\"], sau):", "        if False:", ("A 'OEE 90% hay 95%'",)),
+    ("bo phu dinh co dau", G, "    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s):",
+     "    if _PHU_DINH_RE.search(s):", ("A phu dinh / nhap nhang -> None: 'không đặt target OEE 95%'",)),
+    ("bo kiem so ban", G, "    if bd and _SO_BAN_RE.search(bd.group()):\n        return _SO_BAN, None\n    return ms",
+     "    return ms", ("A so ban -> hoi lai: 'target OEE 9.5e1%'",)),
+    ("chuan_luu khong kiem khoang", G, "        if c is not None and _hop_le_luu(t, c):",
+     "        if c is not None:", ("B chuan_luu bo OEE min 150",)),
 ]
 
 

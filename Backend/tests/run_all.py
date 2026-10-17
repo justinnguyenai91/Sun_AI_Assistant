@@ -933,6 +933,8 @@ UNIT = [
      "(0/âm/NaN/0.95/>100/hai số), ca 7383 trên bảng vừa xem (kỳ mở không 'không đạt', PR01/ARMA nêu riêng), H54 >100, "
      "số ⊂ kiem_so, phiên mới không mang ngưỡng, đổi nhà máy",
      ["tests/test_nguong_gia_dinh.py"], ""),
+    ("B65-3b lượt 2 tester — phủ định lệnh ghi (đặt/bỏ) vi có dấu/không dấu/en/ko, số không sạch, chuan_luu DB hỏng",
+     ["tests/test_nguong_gia_dinh_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
