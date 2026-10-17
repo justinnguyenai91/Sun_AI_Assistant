@@ -137,6 +137,12 @@ def chay(G, N):
     check("A hai chi so mot cau", bool(k) and k["loai"] == "dat" and len(k["muc"]) == 2, k)
     check("A du_lieu: cau co nha may / ky", (P("target OEE 95% thì DJVN hôm qua bao nhiêu line fail") or {})
           .get("du_lieu") is True and (P("đặt target OEE 95%") or {}).get("du_lieu") is False)
+    # B64-0: ky doc qua time_expressions (khong regex thoi gian rieng) — en/ko/vi deu nhan
+    for c, mong in (("OEE target 95% this week", True), ("OEE 목표 95% 9월", True),
+                    ("OEE 95% ngày 12/10 bao nhiêu line fail", True), ("OEE 95% bao nhiêu line fail", False)):
+        check("A du_lieu qua time_expressions: %s" % c, (P(c) or {}).get("du_lieu") is mong)
+    _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "ai", "nguong_gia_dinh.py"), encoding="utf-8").read()
+    check("A du_lieu goi time_expressions.co_thoi_gian", "_te.co_thoi_gian(" in _src)
     # ---- A. hoi lai, khong luu
     check("A OEE 0 -> hoi (bang_0)", hoi("target OEE 0%", "bang_0"))
     check("A OEE am -> hoi", hoi("target OEE -5%", "am"))

@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.ai import nhan_dinh as N
 from app.planner import chi_so
+from app.planner import time_expressions as _te
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +130,9 @@ _BO_RE = re.compile(
 _XEM_RE = re.compile(r"(?<![a-z])(?:nguong|threshold)s?(?![a-z]).{0,30}(?<![a-z])(?:dang|hien tai|hien|nao|gi|"
                      r"bao nhieu|what|current|which|la sao)(?![a-z])|기준.{0,10}(?:뭐|무엇|현재|어떻게)"
                      r"|(?:what|which|current)\s+(?:is\s+)?(?:the\s+|my\s+)?thresholds?")
-# Cau neu ky / nha may rieng -> la cau du lieu moi (planner truy van), khong tra tren bang cu
-_DU_LIEU_RE = re.compile(
-    r"(?<![a-z0-9])(?:tms|djvn1?|fac01|hom nay|hom qua|hom kia|tuan|thang|quy|nam nay|nam ngoai|ngay|today|"
-    r"yesterday|week|month|quarter|year|ytd|mtd)(?![a-z])|\d{1,2}\s*[/-]\s*\d{1,4}|오늘|어제|이번|지난|\d+\s*월")
+# Cau neu nha may rieng -> la cau du lieu moi (planner truy van), khong tra tren bang cu.
+# Ky/moc thoi gian doc bang time_expressions (B64-0: khong regex thoi gian ngoai trung tam).
+_NHA_MAY_RE = re.compile(r"(?<![a-z0-9])(?:tms|djvn1?|fac01)(?![a-z0-9])")
 
 # So: 95 | 95% | 95,5% | 0.95 | 1.200 pcs | -5. Khong lay so dinh vao '/' ':' (ngay, gio).
 _SO_RE = re.compile(r"(?<![\d/:.,])(-?\s?\d+(?:[.,]\d+)*)(?![\d/:])\s*(%|phan tram|percent|pcs|cai|chiec|ea|ppm|"
@@ -207,6 +207,14 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _co_ky(cau: str) -> bool:
+    try:
+        return bool(_te.co_thoi_gian(cau))
+    except Exception as e:  # noqa: BLE001 — doc ky hong thi coi nhu khong neu ky (tra tren bang cu / hoi lai)
+        logger.warning("nguong_gia_dinh._co_ky loi (%s)", type(e).__name__)
+        return False
+
+
 def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(cau, str) or not cau.strip() or len(cau) > CAU_TOI_DA:
         return None
@@ -221,7 +229,7 @@ def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     co_fail = bool(_FAIL_RE.search(s))
     if not (co_kw or co_fail):
         return None
-    du_lieu = bool(_DU_LIEU_RE.search(s))
+    du_lieu = bool(_NHA_MAY_RE.search(s)) or _co_ky(cau)
     # Moi ten chi so + so lien sau (hoac "95% OEE"), khong vuot sang ten chi so ke tiep
     muc: List[Dict[str, Any]] = []
     for i, c in enumerate(cs):
