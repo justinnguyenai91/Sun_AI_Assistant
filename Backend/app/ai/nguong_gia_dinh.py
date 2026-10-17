@@ -149,7 +149,7 @@ _XEM_RE = re.compile(r"(?<![a-z])(?:nguong|threshold)s?(?![a-z]).{0,30}(?<![a-z]
 _NHA_MAY_RE = re.compile(r"(?<![a-z0-9])(?:tms|djvn1?|fac01)(?![a-z0-9])")
 
 # So: 95 | 95% | 95,5% | 0.95 | 1.200 pcs | -5. Khong lay so dinh vao '/' ':' (ngay, gio).
-_SO_RE = re.compile(r"(?<![\d/:.,])(-?\s?\d+(?:[.,]\d+)*)(?![\d/:])\s*(%|phan tram|percent|pcs|cai|chiec|ea|ppm|"
+_SO_RE = re.compile(r"(?<![\d/:.,])(-?\s?\d+(?:[.,]\d+)*)(?![\d/:])\s*(%|phan tram|percent|pcs|cai|chiec|ea|ppm|units?|kg|개|"
                     r"phut|minutes?|mins?|gio|hours?|giay|seconds?|lan|times)?(?![a-z])")
 # Chu dem giua ten chi so va so: "OEE la 95%", "OEE target to 95%", "OEE 목표를 95%로"
 _NOI_RE = re.compile(r"^(?:[\s:=≥≤<>]|" + _KW + r"|(?:la|o muc|muc|of|at|is|to|be|bang|toi thieu|toi da|it nhat|"
@@ -157,7 +157,28 @@ _NOI_RE = re.compile(r"^(?:[\s:=≥≤<>]|" + _KW + r"|(?:la|o muc|muc|of|at|is|
                      r"|을|를|로|은|는|이|가|으로|에|의)*")
 
 _DV_CHU = {"%": "%", "phan tram": "%", "percent": "%", "pcs": "pcs", "cai": "pcs", "chiec": "pcs", "ea": "pcs",
-           "ppm": "ppm"}
+           "unit": "pcs", "units": "pcs", "개": "pcs", "ppm": "ppm", "kg": "kg"}
+_DV_DEM = ("pcs", "kg")
+# Dong tu dat RO (tren chuoi con dau: "dat" khong dau co the la "đạt")
+_DONG_TU_RO_RE = re.compile(r"(?<![^\W\d_])(?:đặt|đổi|chỉnh|sửa|lấy|set|change|update|use)(?![^\W\d_])|설정|변경|으로\s*하")
+
+
+def _so_dem_tuyet_doi(m: Dict[str, Any]) -> bool:
+    """"ke hoach target 5000 pcs": so dem (pcs / kg / EA / 개) hoac so lon khong kem % -> so KH / san luong tuyet doi
+    trong cau hoi thuong, khong phai lenh dat nguong ty le. Chi so tuyet doi go ro ("target san luong 1.000.000 pcs",
+    "so loi 50 pcs") van la nguong nguoi dung dat (H50) -> khong ap."""
+    if m["loai"] == "mo_loi":
+        return False
+    if m["loai"] != "can_pt" and ((chi_so.SO.get(m["chi_so"]) or {}).get("don_vi") or "") != "%":
+        return False
+    so_txt, dv_txt = m["so"]
+    dv = _DV_CHU.get(dv_txt or "", dv_txt)
+    if dv == "%":
+        return False
+    if dv in _DV_DEM:
+        return True
+    v = _doc_so(so_txt, False) if so_txt != _SO_BAN else None
+    return dv is None and v is not None and abs(v) >= 1000
 
 
 def _doc_so(txt: str, phan_tram: bool) -> Optional[float]:
@@ -297,6 +318,10 @@ def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
             return None
         if _DAT_RE.search(s) and not du_lieu and not so_le and cs[0]["loai"] != "can_pt":
             return _kiem_cham({"loai": "hoi_lai", "ly_do": "gia_tri", "chi_so": cs[0]["chi_so"]}, cs[0]["chi_so"])
+        return None
+    # Cau hoi thuong ve so tuyet doi ("ke hoach target 5000 pcs hom nay", "plan target 5000 units"): khong dong tu
+    # dat ro, khong hoi fail -> khong phai lenh (planner tra loi nhu cu), khong hoi lai
+    if not co_fail and not _DONG_TU_RO_RE.search(co_dau) and any(_so_dem_tuyet_doi(m) for m in co_so):
         return None
     ra: List[Dict[str, Any]] = []
     for m in co_so:

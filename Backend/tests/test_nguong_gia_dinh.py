@@ -126,7 +126,20 @@ def chay(G, N):
     check("A 'target tỷ lệ lỗi 1,5' (ty le ro, khong %) -> defect <= 1,5",
           dat("target tỷ lệ lỗi 1,5", "defect", {"max": 1.5}))
     check("A '95,5%' -> 95,5", dat("target OEE 95,5%", "oee", {"min": 95.5}))
+    check("A 'đặt target sản lượng 1.200 pcs' -> 1200 (H50)", dat("đặt target sản lượng 1.200 pcs", "san_luong",
+                                                                 {"min": 1200.0}))
+    check("A 'set the output target to 1200 pcs' / '1200개로 설정' -> luu",
+          dat("set the output target to 1200 pcs", "san_luong", {"min": 1200.0})
+          and dat("sản lượng 목표 1200개로 설정", "san_luong", {"min": 1200.0}))
+    # So dem / so lon khong %, khong dong tu dat ro, khong hoi fail = cau hoi thuong ve so tuyet doi -> None (khong hoi)
+    for c in ("kế hoạch target 5000 pcs hôm nay", "plan target 5000 units today", "계획 목표 5000개 오늘",
+              "kế hoạch target 5000", "plan target 1200 EA", "OEE target 5000 pcs"):
+        check("A so tuyet doi khong dong tu -> None: %r" % c, P(c) is None, P(c))
+    # Chi so tuyet doi go ro van la nguong nguoi dung dat (H50), khong can dong tu
     check("A 'target sản lượng 1.200 pcs' -> 1200 (H50)", dat("target sản lượng 1.200 pcs", "san_luong", {"min": 1200.0}))
+    check("A 'số lỗi target 50 pcs' -> max 50", dat("số lỗi target 50 pcs", "so_loi", {"max": 50.0}))
+    check("A so dem + hoi fail van la cau cham", (P("target sản lượng 300 pcs thì bao nhiêu line fail") or {})
+          .get("loai") == "dat")
     check("A 'target lỗi 500 ppm' -> defect_ppm <= 500", dat("target lỗi 500 ppm", "defect_ppm", {"max": 500.0}),
           P("target lỗi 500 ppm"))
     check("A 'target số lỗi 50' -> so_loi <= 50", dat("target số lỗi 50", "so_loi", {"max": 50.0}))
