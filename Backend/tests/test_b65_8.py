@@ -596,6 +596,15 @@ def phan_o():
         te.hieu_thoi_gian(q, D)
         dt = time.time() - t0
         check("O ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
+    # ky tu la (Cc, surrogate le, toan khoang) khong nem loi
+    for q in ("\ud800 nay thế nào", "\x00từ 7h đến 9h", "sản lượng\x07nay", "ｎａｙ lỗi gì", "７ｈ－９ｈ", "﻿nay bạn"):
+        try:
+            te.find(q, D)
+            te.hieu_thoi_gian(q, D)
+            ok = True
+        except Exception as e:  # noqa: BLE001
+            ok = "LOI %s" % type(e).__name__
+        check("O ky tu la %r khong loi" % q, ok is True, ok)
 
 
 _GIU = []
