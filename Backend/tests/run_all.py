@@ -149,6 +149,13 @@ UNIT = [
      "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
+    ("B65-3b: sổ chỉ số một nguồn (danh_gia.yaml chi_so) — chiều tốt H47–H50, vượt 100 = đạt + ghi chú, tồn kho "
+     "không chấm, kỳ mở có ngưỡng 'đến giờ có N line dưới X' (ca 7383), sổ lỗi → không chấm, heatmap theo sổ, "
+     "grep gác 0 danh sách chỉ số cứng",
+     ["tests/test_so_chi_so_chung.py"], ""),
+    ("B65-3b tester: 'vẫn tính là đạt' chỉ khi có ngưỡng và đạt (kỳ mở / không ngưỡng chỉ nêu vượt), heatmap giữ "
+     "chiều thấp-tốt cho mọi khoá regex cũ defect|loss|lỗi|dừng (lossMinutes, lossCount, defectCount, cột tiếng Việt)",
+     ["tests/test_b65_3b_tester.py"], ""),
     ("B65-1 lượt 3: '95,5' = 95.5 (synthesis/_sap_theo, chuỗi EN không đổi), ví dụ OEE = OA x OP x OQ, xếp hạng "
      "sau enrich, tháng trống chỉ nêu riêng khi limit/order_by, checker ty_le_gop + chuỗi H437",
      ["tests/test_b65_1_luot3.py"], ""),
@@ -208,6 +215,21 @@ UNIT = [
     ("B65-4d — H1859: E5 chat + đổi nhà máy/kỳ -> dự phòng, E4 'lỗi gì' -> lỗi theo symptom giữ nhà máy/kỳ, "
      "nhãn gop_y theo lớp, 1 câu người dùng = 1 dòng messages, tầng 6 prompt + nhãn cột, kiem_ky_thuat",
      ["tests/test_b65_4d.py"], ""),
+    # ~1 s, ham thuan + ket noi kho gia (0 DB): ten may tu danh muc, may khong so = so 1, nha may tu factory_registry
+    ("B65-7 lượt 1 — thuc_the: nhà máy / máy một cửa (viết liền/tách, máy anh em -> hỏi lại, khác nhà máy -> gợi ý)",
+     ["tests/test_b65_7_thuc_the.py"], ""),
+    ("B65-7 lượt 1 tester — số lượng/thời gian sau tên máy không là số máy, DELETED cùng tên, ca phá",
+     ["tests/test_b65_7_tester.py"], ""),
+    # ~10 s, ham thuan + danh muc gia + POST /analyze gia (0 Groq / MES / DB): hoi thoai 1861, 1860
+    ("B65-7 lượt 2 — mã gõ kiểm trong danh mục từng loại (1861 model không thành line), trùng loại / nhà máy khác "
+     "-> hỏi lại, máy + công cụ không lọc máy -> chưa hỗ trợ, câu rỗng nêu bộ lọc, nhà máy qua một cửa thuc_the",
+     ["tests/test_b65_7_luot2.py"], ""),
+    ("B65-7 lượt 2 tester — mã gõ hoa/thường/vi-en-ko, từ thường không là mã, kho tắt giữ hành vi cũ",
+     ["tests/test_b65_7_luot2_tester.py"], ""),
+    # ~3 s, ham thuan + danh muc gia + _token_ok gia (0 Groq / MES / DB): luat chu SP 16/10 ma o nha may khac
+    ("B65-7 lượt 2b — mã/máy chỉ có ở nhà máy khác: gợi ý chỉ khi token có quyền ở đó, không quyền không nạp danh "
+     "mục / không nêu tên; kỳ 'Q3-2026' không là mã; mã gõ cách khoảng ghép đúng một mã",
+     ["tests/test_b65_7_luot2b.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
@@ -879,6 +901,39 @@ UNIT = [
     # ~10 s, khong Groq/MES: ky lien gop / ky roi hoi lai (H34), quy ngoai 1..4, 0 ky, qua nam, ma dinh ngay, ReDoS
     ("B65-8 L1 — parser thời gian: kỳ liền/rời H34, quý sai, 0 kỳ, đầu/cuối năm, mã SN, gạch Unicode, ReDoS",
      ["tests/test_b65_8.py"], ""),
+    # vai s, tester: 178 ca bien parser thoi gian B65-8
+    ("B65-8 L1 tester — parser thời gian: 178 ca biên (năm tương đối, nửa năm, kỳ rời, ReDoS)",
+     ["tests/test_b65_8_tester.py"], ""),
+    # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
+    ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
+     "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
+     ["tests/test_hieu_cau_chung.py"], ""),
+    # <1 s, tester: so LLM chen moi truong, factory/ky bia, chuoi con ngan, long sau 3000, dot bien
+    ("B65-5 lượt 1 tester — hieu_cau: số LLM chèn (args lồng, top/muc_tieu bịa, chữ số Ả Rập/full-width) không lọt, "
+     "factory/from-to bịa bị bỏ, cụm 't'/'ang nay' không nhận, lồng sâu 3000 không RecursionError, 4 đột biến bị bắt",
+     ["tests/test_hieu_cau_tester.py"], ""),
+    # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
+    ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
+     "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
+     "'đạt', 20.000 dòng < 1 s; đột biến đảo dấu nhịp / bỏ chiều / TB cộng %",
+     ["tests/test_moc_noi_tai_chung.py"], ""),
+    # ~ vai s, tester: so trong loi khop tap_hop_le, 500 line, plan=0, now bien ca, NaN lich, 7 dot bien
+    ("B65-3c lượt 1 tester — mốc nội tại: số trong lời ⊂ tap_hop_le (vi/en), 500 line ≤ 900 ký tự, plan=0/NaN/chuỗi, "
+     "now trước/đúng biên/sau ca, lịch NaN không ném, 7 đột biến (DJVN, ky_mo, nhiều ngày, dấu nhịp, Σ/Σ, bất thường, chiều)",
+     ["tests/test_moc_noi_tai_tester.py"], ""),
+    # ~5 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 13 dot bien (mkdtemp)
+    ("B67 lượt 1 — danh mục màn hình → API → tên tham số (không giá trị, không người dùng)",
+     ["tests/test_b67_danh_muc.py"], ""),
+    ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
+     ["tests/test_b67_danh_muc_tester.py"], ""),
+    # ~ vai s, Python thuan, 0 kho: lich su ky dong (ky truoc / 3 thang) Σ/Σ, ky so bien, 6 dot bien trong mkdtemp
+    ("B65-3c lượt 3a — mốc lịch sử kỳ đóng: kỳ mở không so, kỳ trước cùng độ dài/tháng lịch, 3 tháng lịch trước "
+     "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "
+     "số ⊂ kiem_so vi/en, ngang hàng từ xep_hang",
+     ["tests/test_moc_lich_su.py"], ""),
+    ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
+     "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
+     ["tests/test_moc_lich_su_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

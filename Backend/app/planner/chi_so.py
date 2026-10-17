@@ -12,7 +12,9 @@ Luat chu SP:
 
 Chi dung stdlib. Moi ham khong nem loi voi dau vao rac (chuoi, None, NaN, inf, am, mau 0): khong chac -> None.
 """
+import logging
 import math
+import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -24,6 +26,8 @@ _PHAY_THAP_PHAN = re.compile(r"^\d+,\d+$")
 _NGHIN = {".": re.compile(r"^\d{1,3}(?:\.\d{3})+$"), ",": re.compile(r"^\d{1,3}(?:,\d{3})+$")}
 # "1,234" mo ho: nhom nghin EN hay thap phan VN. Nhom nghin khong bao gio mo dau bang 0 -> "0,125" khong khop.
 _NGHIN_EN_MO_HO = re.compile(r"^[1-9]\d{0,2},\d{3}$")
+
+logger = logging.getLogger(__name__)
 
 
 def so(v: Any) -> Optional[float]:
@@ -121,6 +125,22 @@ def ty_le_dat(thuc_te: Any, ke_hoach: Any) -> Optional[float]:
     return _tron(ty_le(thuc_te, ke_hoach))
 
 
+def can_them_de_dat(thuc_te: Any, ke_hoach: Any, muc_pct: Any) -> Optional[int]:
+    """H52: so luong con thieu de ty le dat ke hoach cham muc_pct (lam tron len, so nguyen). Da dat / ke hoach <= 0 /
+    khong doc duoc -> None."""
+    t, k, m = so(thuc_te), so(ke_hoach), so(muc_pct)
+    if t is None or k is None or m is None or k <= 0:
+        return None
+    try:
+        x = m / 100 * k - t
+    except OverflowError:
+        return None
+    if not math.isfinite(x) or x <= 0:
+        return None
+    # round truoc ceil: 95% x 1000 = 950.0000000001 khong duoc thanh 951
+    return int(math.ceil(round(x, 6)))
+
+
 def ty_le_loi(loi: Any, thuc_te: Any) -> Optional[float]:
     """Ty le loi % tren san luong thuc te (lam tron 2)."""
     return _tron(ty_le(loi, thuc_te))
@@ -197,15 +217,132 @@ _LOSS = ("loss_minutes",)
 _OPER = ("operating_minutes",)
 _IDEAL = ("ideal_minutes",)
 
-_TEN = {
-    "plan_attainment": "plan_attainment", "plan_attainment_percent": "plan_attainment", "ty_le_dat": "plan_attainment",
-    "defect": "defect", "defect_percent": "defect", "defect_rate": "defect", "ty_le_loi": "defect",
-    "yield": "yield", "yield_percent": "yield", "yield_rate": "yield",
-    "oa": "oa", "oa_pct": "oa", "availability_pct": "oa", "availability_rate": "oa",
-    "op": "op", "op_pct": "op", "performance_rate": "op",
-    "oq": "oq", "oq_pct": "oq", "quality_rate": "oq",
-    "oee": "oee", "oee_pct": "oee",
+# Cong thuc gop (H42 b) theo ten cong thuc trong so (truong `gop`), KHONG theo ten chi so: yield va OQ cung
+# cong thuc "hang_tot". Phan "_hieu" = tu tinh bang cot dau tru cot sau.
+_CONG_THUC = {
+    "dat_ke_hoach": {"tu": _SL, "mau": _KH},
+    "loi": {"tu": _LOI, "mau": _SL},
+    "hang_tot": {"sl": _SL, "loi": _LOI},
+    "kha_dung": {"work": _WORK, "loss": _LOSS},
+    "hieu_suat": {"ideal": _IDEAL, "oper": _OPER},
 }
+
+
+# ------------------------------------------------------------------ so chi so (B65-3b)
+# MOT nguon cho ten goi / chieu tot / tran 100 / cach gop cua moi chi so: muc `chi_so` trong config/danh_gia.yaml.
+# Truoc day nhan_dinh, chi_so, response_blocks moi noi giu mot danh sach rieng (7 chi so cung, regex
+# "defect|loss" cho chieu heatmap) -> them chi so moi phai sua 3 cho, de lech nhau.
+_DUONG_DAN_SO = os.path.join(os.path.dirname(__file__), "..", "config", "danh_gia.yaml")
+CHIEU = ("cao_tot", "thap_tot", "khoang", "khong_cham")
+CHAM = ("luon", "khi_co_nguong", "gia_dinh")
+GOP = tuple(_CONG_THUC) + ("nhan_thanh_phan", "khong")
+
+
+def _ds_chuoi(v: Any) -> Optional[List[str]]:
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v):
+        return None
+    return [x.strip() for x in v]
+
+
+def _chuan_muc(ten: str, m: Any) -> Optional[Dict[str, Any]]:
+    """Mot muc so da kiem; sai kieu / gia tri la -> None (bo muc do, khong doan nghia)."""
+    if not isinstance(m, dict):
+        return None
+    chieu = m.get("chieu")
+    if chieu not in CHIEU or not isinstance(m.get("ten_vi"), str) or not isinstance(m.get("ten_en"), str):
+        return None
+    cham = m.get("cham", "luon" if chieu != "khong_cham" else None)
+    if chieu != "khong_cham" and cham not in CHAM:
+        return None
+    gop_ = m.get("gop", "khong")
+    if gop_ not in GOP:
+        return None
+    ds = {k: _ds_chuoi(m.get(k)) for k in ("cot", "ten_goi", "thanh_phan", "nhan_dien_cot", "mau_cot")}
+    if any(v is None for v in ds.values()):
+        return None
+    out = dict(ds)
+    out.update({"ten": ten, "ten_vi": m["ten_vi"].strip(), "ten_en": m["ten_en"].strip(),
+                "ky_hieu": str(m.get("ky_hieu") or m["ten_vi"]).strip(), "don_vi": str(m.get("don_vi") or ""),
+                "chieu": chieu, "cham": cham, "gop": gop_,
+                "tran_100": m.get("tran_100") is True, "vuot_100_dat": m.get("vuot_100_dat") is True,
+                "tinh_tu_dong": m.get("tinh_tu_dong") is True, "heatmap_uu_tien": m.get("heatmap_uu_tien") is True,
+                "thanh_phan_cua": m.get("thanh_phan_cua") if isinstance(m.get("thanh_phan_cua"), str) else None})
+    for k in ("tu_vi", "mau_vi", "tu_en", "mau_en"):
+        out[k] = str(m.get(k) or "Σ")
+    return out
+
+
+def so_chi_so(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """So chi so {ten: muc} theo thu tu trong YAML. Thieu file / YAML hong / `chi_so` sai kieu -> {} (khong cham gi,
+    chi ghi log); tung muc sai kieu bi bo rieng. Doc lai moi lan goi — dung ban da nap `SO` khi khong can doc lai."""
+    try:
+        import yaml
+        with open(path or _DUONG_DAN_SO, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        raw = data.get("chi_so") if isinstance(data, dict) else None
+        if not isinstance(raw, dict):
+            logger.warning("danh_gia.yaml khong co muc chi_so hop le -> so rong, khong cham")
+            return {}
+    except Exception as e:  # noqa: BLE001 — so hong khong duoc lam hong cau tra loi
+        logger.warning("Khong doc duoc so chi so (%s) -> so rong, khong cham", type(e).__name__)
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for ten, m in raw.items():
+        muc = _chuan_muc(str(ten), m) if isinstance(ten, str) else None
+        if muc is None:
+            logger.warning("So chi so: bo muc %r (sai kieu / gia tri)", ten)
+            continue
+        out[str(ten)] = muc
+    # Thanh phan tro toi chi so khong co trong so -> muc cha khong gop duoc, bo thanh phan (khong doan)
+    for muc in out.values():
+        if muc["thanh_phan"] and not all(t in out for t in muc["thanh_phan"]):
+            logger.warning("So chi so: %s co thanh phan la -> bo", muc["ten"])
+            muc["thanh_phan"] = []
+    return out
+
+
+def _tao_ten(so_: Dict[str, Dict[str, Any]]) -> Dict[str, str]:
+    """Ten goi -> ten chi so (ten chuan + ten_goi). Hai chi so cung mot ten goi -> ten do bi bo (mo ho)."""
+    ten: Dict[str, str] = {}
+    mo_ho = set()
+    for k, m in so_.items():
+        for t in [k] + m["ten_goi"]:
+            if t in ten and ten[t] != k:
+                mo_ho.add(t)
+            ten.setdefault(t, k)
+    for t in mo_ho:
+        logger.warning("So chi so: ten goi %r thuoc nhieu chi so -> bo", t)
+        ten.pop(t, None)
+    return ten
+
+
+def _tao_cot(so_: Dict[str, Dict[str, Any]]) -> Dict[str, str]:
+    """Cot trong bang -> ten chi so (cot dau tien khai bao thang)."""
+    cot: Dict[str, str] = {}
+    for k, m in so_.items():
+        for c in m["cot"]:
+            cot.setdefault(c, k)
+    return cot
+
+
+SO = so_chi_so()
+_TEN = _tao_ten(SO)
+_COT_SO = _tao_cot(SO)
+
+
+def chi_so_cua_cot(cot: Any) -> Optional[str]:
+    """Ten chi so cua cot bang (hoac ten goi). Khong co trong so -> None."""
+    k = str(cot or "").strip()
+    return _COT_SO.get(k) or _TEN.get(k)
+
+
+def chieu_cot(cot: Any) -> Optional[str]:
+    """Chieu tot cua cot (cao_tot / thap_tot / khoang / khong_cham) theo so; cot la -> None (khong doan)."""
+    t = chi_so_cua_cot(cot)
+    return SO[t]["chieu"] if t in SO else None
+
 
 KHONG_GOP = "không gộp"
 CACH_GOP = "Σtử ÷ Σmẫu"
@@ -257,33 +394,53 @@ def _co_cot_pct(rows: List[dict]) -> bool:
     return any(isinstance(r, dict) and any(la_pct(k) for k in r) for r in rows)
 
 
+def _tu_mau(ct: str, tong: Dict[str, float]) -> Tuple[float, float]:
+    """(tu, mau) tu cac tong theo cong thuc."""
+    if ct == "hang_tot":
+        return tong["sl"] - tong["loi"], tong["sl"]
+    if ct == "kha_dung":
+        return tong["work"] - tong["loss"], tong["work"]
+    if ct == "hieu_suat":
+        return tong["ideal"], tong["oper"]
+    return tong["tu"], tong["mau"]
+
+
+def tinh_dong(r: Any, ten: str) -> Optional[float]:
+    """Gia tri chi so cua MOT dong tinh tu cot tu / mau (bang chua qua enrich_rows), cung ham voi enrich_rows
+    (ty_le_dat / ty_le_loi / yield_) -> cung so. Chi cho chi so `tinh_tu_dong` trong so; khong chac -> None."""
+    m = SO.get(ten)
+    if not isinstance(r, dict) or not m or not m["tinh_tu_dong"]:
+        return None
+    phan = _CONG_THUC.get(m["gop"])
+    if phan is None:
+        return None
+    gt = {}
+    for k, cots in phan.items():
+        c, v = _cot(r, cots)
+        if c is None:
+            return None
+        gt[k] = v
+    if m["gop"] == "dat_ke_hoach":
+        return ty_le_dat(gt["tu"], gt["mau"])
+    if m["gop"] == "loi":
+        return ty_le_loi(gt["tu"], gt["mau"])
+    if m["gop"] == "hang_tot":
+        return yield_(gt["sl"], gt["loi"])
+    return None
+
+
 def _gop_mot(rows: List[dict], ten: str) -> Dict[str, Any]:
     n = len(rows)
-    if ten == "plan_attainment":
-        phan = {"tu": _SL, "mau": _KH}
-    elif ten == "defect":
-        phan = {"tu": _LOI, "mau": _SL}
-    elif ten in ("yield", "oq"):
-        phan = {"sl": _SL, "loi": _LOI}
-    elif ten == "oa":
-        phan = {"work": _WORK, "loss": _LOSS}
-    elif ten == "op":
-        phan = {"ideal": _IDEAL, "oper": _OPER}
-    else:
+    ct = (SO.get(ten) or {}).get("gop")
+    phan = _CONG_THUC.get(ct or "")
+    if phan is None:
         return _khong_gop(ten, "chỉ số không biết cách gộp", n)
     tong, ly_do = _tong(rows, ten, phan)
     if tong is None:
         if ly_do.startswith("dòng") and "thiếu cột" in ly_do and _co_cot_pct(rows):
             ly_do += " — bảng chỉ có cột %, không lấy trung bình cộng %"
         return _khong_gop(ten, ly_do, n)
-    if ten in ("plan_attainment", "defect"):
-        tu, mau = tong["tu"], tong["mau"]
-    elif ten in ("yield", "oq"):
-        tu, mau = tong["sl"] - tong["loi"], tong["sl"]
-    elif ten == "oa":
-        tu, mau = tong["work"] - tong["loss"], tong["work"]
-    else:
-        tu, mau = tong["ideal"], tong["oper"]
+    tu, mau = _tu_mau(ct, tong)
     v = ty_le(tu, mau)
     if v is None:
         return _khong_gop(ten, "tổng mẫu ≤ 0 (%s)" % mau, n)
@@ -305,22 +462,26 @@ def gop(rows: Iterable[Any], chi_so: str) -> Dict[str, Any]:
         ds = []
     if not ds:
         return _khong_gop(ten, "không có dòng", 0)
-    if ten != "oee":
+    m = SO.get(ten) or {}
+    if m.get("gop") != "nhan_thanh_phan":
         return _gop_mot(ds, ten)
-    tp = {k: _gop_mot(ds, k) for k in ("oa", "op", "oq")}
+    thanh_phan = m.get("thanh_phan") or []
+    if len(thanh_phan) != 3:
+        return _khong_gop(ten, "sổ chỉ số thiếu thành phần OEE", len(ds))
+    ky = [SO[k]["ky_hieu"] for k in thanh_phan]
+    tp = {k: _gop_mot(ds, k) for k in thanh_phan}
     hong = [k for k, g in tp.items() if not g["gop"]]
     if hong:
-        out = _khong_gop("oee", "; ".join("%s: %s" % (k.upper(), tp[k]["ly_do"]) for k in hong), len(ds))
+        out = _khong_gop(ten, "; ".join("%s: %s" % (SO[k]["ky_hieu"], tp[k]["ly_do"]) for k in hong), len(ds))
         out["thanh_phan"] = tp
         return out
     # Nhan tren so CHUA lam tron nhu oee_service._view_oee, roi moi tron
-    v = oee(ty_le(tp["oa"]["tu"], tp["oa"]["mau"]), ty_le(tp["op"]["tu"], tp["op"]["mau"]),
-            ty_le(tp["oq"]["tu"], tp["oq"]["mau"]))
+    v = oee(*[ty_le(tp[k]["tu"], tp[k]["mau"]) for k in thanh_phan])
     if v is None:
-        out = _khong_gop("oee", "OA × OP × OQ không hữu hạn", len(ds))
+        out = _khong_gop(ten, " × ".join(ky) + " không hữu hạn", len(ds))
         out["thanh_phan"] = tp
         return out
-    return {"chi_so": "oee", "gop": True, "cach_gop": "OA × OP × OQ, mỗi phần " + CACH_GOP, "ly_do": None,
+    return {"chi_so": ten, "gop": True, "cach_gop": " × ".join(ky) + ", mỗi phần " + CACH_GOP, "ly_do": None,
             "tu": None, "mau": None, "gia_tri": round(v, 2), "so_dong": len(ds), "thanh_phan": tp}
 
 

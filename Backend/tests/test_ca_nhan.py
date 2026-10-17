@@ -509,8 +509,12 @@ def part_b(c, dsn):
 
     # 7. khai sai / mo ho / khong userId -> khong luu
     code, b = ask(c, "chuyền của tôi là ASSB", user="e@x", fac="TMS")
-    check("B7 ASSB @TMS -> tu choi + goi y DJVN, khong luu (%s)" % b.get("chat_text"),
-          row("e@x") is None and "không tìm thấy" in b.get("chat_text", "") and "DJVN" in b.get("chat_text", ""))
+    # B65-7 luot 2b (chu SP 16/10): goi y nha may khac chi khi token co quyen o do (ca co quyen: test_b65_7_luot2b)
+    check("B7 ASSB @TMS khong token -> tu choi, KHONG neu DJVN, khong luu (%s)" % b.get("chat_text"),
+          row("e@x") is None and "không tìm thấy" in b.get("chat_text", "") and "DJVN" not in b.get("chat_text", ""))
+    code, b = ask(c, "chuyền của tôi là ASSB", user="e@x", fac="TMS", token=TOK_CHI_TMS)
+    check("B7 ASSB @TMS token chi TMS (DJVN 403) -> KHONG neu DJVN (%s)" % b.get("chat_text"),
+          row("e@x") is None and "không tìm thấy" in b.get("chat_text", "") and "DJVN" not in b.get("chat_text", ""))
     code, b = ask(c, "chuyền của tôi là base ở DJVN", user="e@x")
     check("B7 base @DJVN -> hoi lai 2 ma, khong luu", row("e@x") is None and "BA01" in b.get("chat_text", "")
           and "BA02" in b.get("chat_text", ""))

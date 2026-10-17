@@ -1,0 +1,686 @@
+"""B67: danh muc NOI BO man hinh MES -> API -> TEN tham so (+ dang gia tri, so luot, so nguoi).
+
+  python -m app.dw.danh_muc_man_hinh --xuat ../docs/danh-muc-man-hinh-api.csv --menu <menu.csv>
+  python -m app.dw.danh_muc_man_hinh --xuat <csv> --menu <menu.csv> --raw FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD
+  python -m app.dw.danh_muc_man_hinh --kiem ../docs/danh-muc-man-hinh-api.csv
+
+Nguon: t_user_action_log cua ban sao raw (i_page_id, i_method, i_url, i_param, i_user_id), MOT cau SQL moi DB trong
+BEGIN READ ONLY ... ROLLBACK, 365 ngay tinh tu ngay ban sao (ten DB). Chu SP duyet 15/10; gioi han cua dieu phoi:
+chi giu TEN tham so + DANG gia tri, khong giu gia tri (i_param co du lieu nhap, i_url co token), khong giu nguoi dung,
+MAC, may, IP; file nay khong dua vao cau tra loi cua chatbot.
+  * Gia tri khong roi DB: SQL tra (trang, method, api, khoa, dang, n, so_nguoi) da GROUP BY; nguoi dung chi qua
+    count(DISTINCT ...).
+  * Doan duong dan / ten khoa chi duoc GIU khi la "ten chung" (tester B67 L1: "/user/nguyenvana", {"nguyenvana": 1}
+    trong dang ten API van la gia tri): nam trong tu dien (TU_DIEN_DOAN / TU_DIEN_KHOA, rut tu templates.yaml, adapters,
+    docs/api-mes-da-cung-cap.md) HOAC xuat hien o >= NGUONG_TRANG ma man hinh khac nhau (khoa: hoac >= NGUONG_NGUOI
+    nguoi). Doan dai > DOAN_MAX, khoa dai > KHOA_DAI ngoai tu dien -> bo. Con lai: doan -> {x}, khoa -> bo.
+    Ngoai tu dien con siet dang (tester vong 2): doan khong co chu so (SEG_NGOAI — loai serial "tms-029-0001"), khoa
+    khong co dau cham (KEY_NGOAI). Dong co doan / khoa giu nho nguong -> cot ngoai_tu_dien = Y: dieu phoi ra tay o L2
+    truoc khi commit CSV.
+  * gop() la lop chan thu hai (dem lai so trang tren chinh ket qua SQL); kiem_file() la lop thu ba tren file da ghi
+    (--kiem chay ca tren file sua tay, cung luat dem trang). Lop 2/3 chi thay so trang / so nguoi TOI DA tung dong
+    nen co the bo bot khoa SQL da giu (an toan, mat it thong tin).
+  * so_nguoi (dong va trong tham_so ten=dang:luot:nguoi) la CAN DUOI: hai nhom SQL gop lai sau chuan hoa lay max,
+    khong cong duoc so nguoi rieng biet. Ghi chu nay chep vao tai lieu L2 (kho-du-lieu-MES.md).
+  * Dong khong co i_page_id: nhom "(khong_trang)" theo method + api (chi dem, cung luat doan / khoa; khong tinh vao
+    nguong so trang).
+  * Luot cua chinh tai khoan Sun KHONG loai (dieu phoi 17/10): cot so_nguoi cho thay API chi mot nguoi goi.
+tach() / gop_tho() la ban Python cua CUNG luat SQL (dung chung hang so) — de test khong can Postgres.
+"""
+import argparse
+import csv
+import io
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+
+from app.dw.ten_goi import boc_o, mo_o
+
+log = logging.getLogger("danh_muc_man_hinh")
+
+FACTORIES = ("FAC01", "DJVN1")
+NGAY = 365
+TIMEOUT = 1200
+# i_param dai toi 29 MB (phieu, danh sach nhan): khong phan tich, chi danh dau khoa gia (param_qua_dai)
+PARAM_MAX = 4000
+URL_MAX = 2000
+# nguong cho ten NGOAI tu dien (tester vong 2: 3 qua thap — ten nguoi dung chung vai man hinh van lot)
+NGUONG_TRANG = 10
+NGUONG_NGUOI = 10
+DOAN_MAX = 30
+KHOA_DAI = 20
+
+# Doan duong dan dang ten: chu thuong dau, ghep '-' (search-v2, equipment-raw-data) hoac phien ban v1..v99. Chi ASCII.
+SEG = r"[a-z][a-zA-Z]*(-[a-zA-Z0-9]+)*|v[0-9]{1,2}"
+# Ten khoa tham so: dang dinh danh, phai co chu thuong (TMS-029-0001, 12345, ABCDEF la gia tri)
+KEY = r"[A-Za-z_][A-Za-z0-9_.]{0,40}"
+# Dang chat hon cho ten NGOAI tu dien: doan khong chu so, khoa khong dau cham ("nguyen.van")
+SEG_NGOAI = r"[a-z][a-zA-Z]*(-[a-zA-Z]+)*"
+KEY_NGOAI = r"[A-Za-z_][A-Za-z0-9_]*"
+KHOA_GIA = ("(param_qua_dai)", "(param_hong)")
+DANG = ("rong", "ngay", "ngay_gio", "so", "co_khong", "danh_sach", "doi_tuong", "ma", "chuoi")
+PAGE = r"[A-Za-z0-9_-]{1,40}"
+PAGE_LA = "(ma_trang_la)"
+KHONG_TRANG = "(khong_trang)"
+METHOD = r"[A-Z]{3,7}"
+METHOD_LA = "(khac)"
+KHOA_MIN_LUOT = 2
+
+# Tu dien doan duong dan: endpoint MES Sun dang goi (app/config/templates.yaml, app/adapters, app/dw/check_api.py) va
+# docs/api-mes-da-cung-cap.md (test kiem moi doan cua cac nguon do co mat o day). Them ten khi nguon them endpoint.
+TU_DIEN_DOAN = frozenset("""
+api rest v1 v2 search search-v2 detail details bom flatting-bom demand equipment-id equipment-raw-data gi gr shipping
+production purchase inbound-delivery inspection line-stock-report loss-time machine pm-result process-defect
+processDefect productionOrder production-result stock-closing-report stock-movement search-adjustment
+supplier-stock-report work-calendar detail-stock file-storage static download period-closing get-final-closing-month
+files mes report
+""".split())
+# Tu dien ten tham so: query_params / fixed_params cua templates.yaml (ca ten Sun lan ten MES), tham so adapters goi,
+# tham so request trong docs/api-mes-da-cung-cap.md (PP04070202: equipCode / parameter / serialNo / modelCode / from / to).
+TU_DIEN_KHOA = frozenset("""
+from to page size pageNumber pageSize state view displayType finalYn reflect searchType searchBy month week
+oldDemandVersion pageName filePath bomStatus factoryCode factoryPk factoryPks plantPks groupPks teamPks linePks
+partPks processPks lineCode lineName modelCode modelId modelID modelName poNo poCode poCodes poType prodStatus
+processType processTypeCode serialNo serialLabelNo equipCode parameter materialCode materialType partnerCode
+supplierCode giNo grNo lotNo pmNo pmType inboundNo inboundDocNo planId planDate actualDate defectDate lossDate
+productionDate workDate etaDate etaDateFrom etaDateTo expiryDateFrom expiryDateTo topCode parentCode childCode
+giStatus giStatuses grStatus inboundStatus approvalStatus goodReceiptPlanType statusCode featureCode prodOrderNo
+""".split())
+
+# Dang gia tri (thu tu = thu tu CASE trong SQL). Query string chua giai ma nen nhan ca %20 / %3A / %2C.
+_D_NGAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+_D_NGAY_GIO = r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T|\+|%20| )[0-9]{2}(:|%3A|%3a)[0-9]{2}"  # khop dau chuoi
+_D_SO = r"-?[0-9]+(\.[0-9]+)?"
+_D_DS = r",|%2C|%2c"  # co o bat ky dau
+_D_MA = r"[A-Z0-9][A-Z0-9_.-]{0,59}"
+_AUTH = r"([A-Za-z][A-Za-z0-9+.-]*:)?//[^/]*"  # scheme://host va //host (scheme-relative)
+
+COLUMNS = ["nha_may", "ma_man_hinh", "ten_menu_en", "trong_menu", "method", "api", "tham_so", "so_luot", "so_nguoi",
+           "ngoai_tu_dien"]
+# Dau hieu gia tri / bi mat — chi quet cot api / tham_so (nhan menu "Yield %" la hop le)
+_DAU_GIA_TRI = ("@", "://", "%", "eyJ", "Bearer", " ")
+
+
+# ------------------------------------------------------------------------------------------------- luat chung
+def doan_ten(s: str) -> bool:
+    """Doan co DANG ten (chua xet tu dien / so trang)."""
+    return len(s) <= DOAN_MAX and bool(re.fullmatch("(?:%s)" % SEG, s))
+
+
+def doan_giu(s: str, so_trang: int = 0) -> bool:
+    return doan_ten(s) and (s in TU_DIEN_DOAN or (so_trang >= NGUONG_TRANG and bool(re.fullmatch(SEG_NGOAI, s))))
+
+
+def khoa_dang_ten(k) -> bool:
+    """Khoa co DANG ten (chua xet tu dien / so trang / so nguoi). Khoa dai ngoai tu dien thuong la base64 / token."""
+    k = str(k or "")
+    if k in KHOA_GIA:
+        return True
+    return (bool(re.fullmatch(KEY, k)) and bool(re.search("[a-z]", k))
+            and (len(k) <= KHOA_DAI or k in TU_DIEN_KHOA))
+
+
+def khoa_giu(k, so_trang: int = 0, so_nguoi: int = 0) -> bool:
+    return khoa_dang_ten(k) and (k in KHOA_GIA or k in TU_DIEN_KHOA or (
+        (so_trang >= NGUONG_TRANG or so_nguoi >= NGUONG_NGUOI) and bool(re.fullmatch(KEY_NGOAI, k))))
+
+
+def ngoai_tu_dien(api: str, khoas) -> bool:
+    """Dong co doan / khoa giu nho nguong (khong trong tu dien) -> can nguoi ra tay."""
+    return (any(s not in ("", "{x}") and s not in TU_DIEN_DOAN for s in (api or "").split("/"))
+            or any(k not in TU_DIEN_KHOA and k not in KHOA_GIA for k in khoas))
+
+
+def duong_tho(url) -> str:
+    """i_url -> duong dan bo host / query / fragment (CHUA thay doan). Cung luat voi _sql_duong()."""
+    u = str(url or "")[:URL_MAX].split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"\A" + _AUTH, "", u)
+
+
+def chuan_api(url, giu=frozenset()) -> str:
+    """Doan ngoai tu dien / ngoai `giu` (doan da dem du so trang) -> {x}."""
+    return "/".join(s if s in ("", "{x}") or (doan_ten(s) and (s in TU_DIEN_DOAN or (
+                        s in giu and re.fullmatch(SEG_NGOAI, s)))) else "{x}"
+                    for s in duong_tho(url).split("/"))
+
+
+def dang_chuoi(v) -> str:
+    """Dang cua mot gia tri chuoi (query string chua giai ma / chuoi JSON). Cung thu tu voi _sql_dang()."""
+    if v is None or v == "":
+        return "rong"
+    if re.fullmatch(_D_NGAY, v):
+        return "ngay"
+    if re.match(_D_NGAY_GIO, v):
+        return "ngay_gio"
+    if re.fullmatch(_D_SO, v):
+        return "so"
+    if v.lower() in ("true", "false"):
+        return "co_khong"
+    if re.search(_D_DS, v):
+        return "danh_sach"
+    if re.fullmatch(_D_MA, v):
+        return "ma"
+    return "chuoi"
+
+
+def _dang_json(v) -> str:
+    if v is None:
+        return "rong"
+    if isinstance(v, bool):
+        return "co_khong"
+    if isinstance(v, (int, float)):
+        return "so"
+    if isinstance(v, list):
+        return "danh_sach"
+    if isinstance(v, dict):
+        return "doi_tuong"
+    return dang_chuoi(str(v))
+
+
+_QS = r"(?:^|&)([^=&]*)=([^&]*)"
+
+
+def _qs(s: str) -> list:
+    # base64 co '=' dem ("dGVzdA==") tach thanh khoa + gia tri "=" / "": gia tri bat dau '=' -> bo; gia tri rong chi
+    # nhan khi khoa trong tu dien (from= rong la that, "dGVzdA=" thi khong)
+    out = []
+    for m in re.finditer(_QS, s):
+        k, v = m.group(1), m.group(2)
+        if v.startswith("=") or (v == "" and k not in TU_DIEN_KHOA) or not khoa_dang_ten(k) or k in KHOA_GIA:
+            continue
+        out.append((k, dang_chuoi(v)))
+    return out
+
+
+def _json_chat(s: str):
+    # jsonb cua Postgres tu choi NaN / Infinity, Python thi nhan -> coi la hong cho giong SQL
+    def cam(x):
+        raise ValueError(x)
+    return json.loads(s, parse_constant=cam)
+
+
+def _cap(url, param) -> list:
+    """Mot request -> [(khoa, dang)] da qua luat DANG ten (chua xet tu dien / so trang). Ban Python cua nhanh kv SQL."""
+    out = []
+    u = str(url or "")[:URL_MAX]
+    if "?" in u:
+        out += _qs(u.split("?", 1)[1].split("#", 1)[0])
+    p = None if param is None else str(param)
+    if p is not None and len(p) > PARAM_MAX:
+        out.append(("(param_qua_dai)", "chuoi"))
+    elif p:
+        if re.match(r"\s*[\[{]", p):
+            try:
+                d = _json_chat(p)
+            except ValueError:
+                out.append(("(param_hong)", "chuoi"))
+            except RecursionError:
+                # long qua sau voi Python; Postgres doc duoc nhung JSON long sau chi co khoa cap 1 la ten -> bo qua
+                pass
+            else:
+                if isinstance(d, dict):
+                    out += [(k, _dang_json(v)) for k, v in d.items() if khoa_dang_ten(k) and k not in KHOA_GIA]
+        else:
+            out += _qs(p)
+    return out
+
+
+def tach(url, param) -> tuple:
+    """Mot request rieng le -> (api, [(khoa, dang)]): chi tu dien (mot request khong co so trang de dem)."""
+    return chuan_api(url), [(k, d) for k, d in _cap(url, param) if khoa_giu(k)]
+
+
+def gop_tho(rows: list) -> list:
+    """[(page, method, url, param, user)] -> dong cung dang SQL tra (tong + dem theo khoa). Ban Python cua SQL."""
+    rows = [(str(p) if p else None, str(m or "").upper(), duong_tho(u), u, prm, us) for p, m, u, prm, us in rows]
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
+    caps = []
+    for page, _m, duong, u, prm, us in rows:
+        for s in set(duong.split("/")):
+            if doan_ten(s) and page:
+                trang_doan.setdefault(s, set()).add(page)
+        c = _cap(u, prm)
+        caps.append(c)
+        for k, _d in c:
+            if page:
+                trang_khoa.setdefault(k, set()).add(page)
+            nguoi_khoa.setdefault(k, set()).add(us)
+    giu = {s for s, ps in trang_doan.items() if doan_giu(s, len(ps))}
+    kgiu = {k for k in nguoi_khoa if khoa_giu(k, len(trang_khoa.get(k, ())), len(nguoi_khoa[k]))}
+    tot, keys = {}, {}
+    for (page, method, duong, _u, _p, us), c in zip(rows, caps):
+        g = (page or KHONG_TRANG, method, chuan_api(duong, giu))
+        t = tot.setdefault(g, [0, set()])
+        t[0] += 1
+        t[1].add(us)
+        for k, d in c:
+            if k in kgiu:
+                e = keys.setdefault(g + (k, d), [0, set()])
+                e[0] += 1
+                e[1].add(us)
+    out = [{"page": g[0], "method": g[1], "api": g[2], "khoa": None, "dang": None, "n": n, "so_nguoi": len(u)}
+           for g, (n, u) in tot.items()]
+    out += [{"page": g[0], "method": g[1], "api": g[2], "khoa": g[3], "dang": g[4], "n": n, "so_nguoi": len(u)}
+            for g, (n, u) in keys.items()]
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------- SQL
+def _sql_list(xs) -> str:
+    # moi ten trong tu dien da khop SEG / KEY (test kiem) -> khong co dau nhay
+    return ", ".join("'%s'" % x for x in sorted(xs))
+
+
+def _sql_duong(col: str) -> str:
+    return ("regexp_replace(split_part(split_part(left(coalesce(" + col + ", ''), " + str(URL_MAX)
+            + "), '?', 1), '#', 1), '^" + _AUTH + "', '')")
+
+
+def _sql_dang(v: str) -> str:
+    return ("CASE WHEN " + v + " IS NULL OR " + v + " = '' THEN 'rong' "
+            "WHEN " + v + " ~ '^" + _D_NGAY + "$' THEN 'ngay' "
+            "WHEN " + v + " ~ '^" + _D_NGAY_GIO + "' THEN 'ngay_gio' "
+            "WHEN " + v + " ~ '^" + _D_SO + "$' THEN 'so' "
+            "WHEN lower(" + v + ") IN ('true', 'false') THEN 'co_khong' "
+            "WHEN " + v + " ~ '" + _D_DS + "' THEN 'danh_sach' "
+            "WHEN " + v + " ~ '^" + _D_MA + "$' THEN 'ma' ELSE 'chuoi' END")
+
+
+def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY, timeout: int = TIMEOUT) -> str:
+    """Mot cau, gop dem ngay trong DB, doc rel HAI lan: (1) dem so trang cua tung doan duong dan (chi i_url, i_page_id),
+    (2) mot lan quet tinh api + tach khoa cho tung dong, gop hai buoc (bo dem nguoi trung truoc) bang GROUPING SETS.
+    Khong MATERIALIZED dong tho (tester vong 2: i_param 11,6 trieu dong -> hang chuc GB dia tam tren server dung
+    chung); chi doan (vai nghin dong) va agg (da gop) duoc giu tam. Nguoi dung chi di qua count(DISTINCT): khong co cot
+    nguoi dung nao trong ket qua. rel thay duoc de chay tren VALUES gia (doi chieu voi gop_tho). Khong doc cot dia chi
+    may / thong tin them."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", moc or ""):
+        raise ValueError("moc la: %r" % moc)
+    if not (isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0):
+        raise ValueError("timeout la: %r" % timeout)
+    s = """BEGIN READ ONLY;
+SET LOCAL statement_timeout = '@TO@s';
+WITH doan AS MATERIALIZED (
+  SELECT g.s FROM @REL@ CROSS JOIN LATERAL unnest(string_to_array(@DUONG@, '/')) AS g(s)
+  WHERE @DK@ AND g.s ~ '^(?:@SEG@)$' AND length(g.s) <= @DMAX@
+  GROUP BY g.s
+  HAVING g.s IN (@TD_DOAN@)
+      OR (count(DISTINCT nullif(i_page_id::text, '')) >= @NTRANG@ AND g.s ~ '^(?:@SEG_NGOAI@)$')),
+x AS NOT MATERIALIZED (
+  SELECT u.page, u.method, u.api, u.nguoi, kv.k, kv.d
+  FROM (
+    SELECT nullif(i_page_id::text, '') AS page, upper(coalesce(i_method::text, '')) AS method,
+           coalesce(array_to_string(ARRAY(
+             SELECT CASE WHEN g.s = '' OR g.s IN (SELECT doan.s FROM doan) THEN g.s ELSE '{x}' END
+             FROM unnest(string_to_array(@DUONG@, '/')) WITH ORDINALITY AS g(s, o) ORDER BY g.o), '/'), '') AS api,
+           CASE WHEN strpos(left(coalesce(i_url, ''), @UMAX@), '?') > 0
+                THEN split_part(substr(left(i_url, @UMAX@), strpos(left(i_url, @UMAX@), '?') + 1), '#', 1) END AS q,
+           CASE WHEN length(i_param) <= @PMAX@ THEN i_param END AS p,
+           coalesce(length(i_param), 0) > @PMAX@ AS dai,
+           i_user_id AS nguoi
+    FROM @REL@ WHERE @DK@) u
+  CROSS JOIN LATERAL (
+    SELECT NULL::text AS k, NULL::text AS d
+    UNION ALL
+    SELECT m[1], @DANG_M@ FROM regexp_matches(u.q, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
+    WHERE m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
+    UNION ALL
+    SELECT m[1], @DANG_M@ FROM regexp_matches(u.p, '(?:^|&)([^=&]*)=([^&]*)', 'g') m
+    WHERE u.p !~ '^\\s*[\\[{]' AND m[2] !~ '^=' AND (m[2] <> '' OR m[1] IN (@TD_KHOA@))
+    UNION ALL
+    SELECT j.key, CASE jsonb_typeof(j.value) WHEN 'string' THEN @DANG_J@ WHEN 'number' THEN 'so'
+                  WHEN 'boolean' THEN 'co_khong' WHEN 'array' THEN 'danh_sach' WHEN 'object' THEN 'doi_tuong'
+                  ELSE 'rong' END
+    FROM jsonb_each(CASE WHEN u.p ~ '^\\s*[{]' AND pg_input_is_valid(u.p, 'jsonb') THEN u.p::jsonb
+                         ELSE '{}'::jsonb END) j
+    WHERE j.key !~ '^[(]'
+    UNION ALL
+    SELECT '(param_hong)', 'chuoi' WHERE u.p ~ '^\\s*[\\[{]' AND NOT pg_input_is_valid(u.p, 'jsonb')
+    UNION ALL
+    SELECT '(param_qua_dai)', 'chuoi' WHERE u.dai) kv
+  WHERE kv.k IS NULL OR kv.k IN ('(param_qua_dai)', '(param_hong)')
+     OR (kv.k ~ '^(?:@KEY@)$' AND kv.k ~ '[a-z]' AND (length(kv.k) <= @KDAI@ OR kv.k IN (@TD_KHOA@)))),
+y AS NOT MATERIALIZED (
+  SELECT x.page, x.method, x.api, x.k, x.d, x.nguoi, count(*) AS c FROM x GROUP BY 1, 2, 3, 4, 5, 6),
+agg AS (
+  SELECT y.page, y.method, y.api, y.k, y.d, GROUPING(y.page) AS chi_khoa, sum(y.c)::bigint AS n,
+         count(DISTINCT y.nguoi) AS so_nguoi, count(DISTINCT y.page) AS so_trang
+  FROM y GROUP BY GROUPING SETS ((y.page, y.method, y.api, y.k, y.d), (y.k))),
+khoa AS (
+  SELECT agg.k FROM agg
+  WHERE agg.chi_khoa = 1 AND agg.k IS NOT NULL
+    AND (agg.k IN ('(param_qua_dai)', '(param_hong)') OR agg.k IN (@TD_KHOA@)
+         OR ((agg.so_trang >= @NTRANG@ OR agg.so_nguoi >= @NNGUOI@) AND agg.k ~ '^(?:@KEY_NGOAI@)$')))
+SELECT coalesce(json_agg(t), '[]') FROM (
+  SELECT coalesce(page, '@KT@') AS page, method, api, NULL::text AS khoa, NULL::text AS dang, n, so_nguoi
+  FROM agg WHERE chi_khoa = 0 AND k IS NULL
+  UNION ALL
+  SELECT coalesce(page, '@KT@'), method, api, k, d, n, so_nguoi
+  FROM agg WHERE chi_khoa = 0 AND k IN (SELECT khoa.k FROM khoa)) t;
+ROLLBACK;
+"""
+    dk = "i_start_time_request > DATE '%s' - %d" % (moc, int(ngay))
+    for a, b in (("@TO@", str(timeout)), ("@UMAX@", str(URL_MAX)), ("@PMAX@", str(PARAM_MAX)),
+                 ("@DUONG@", _sql_duong("i_url")), ("@DANG_M@", _sql_dang("m[2]")),
+                 ("@DANG_J@", _sql_dang("(j.value #>> '{}')")), ("@SEG@", SEG), ("@KEY@", KEY),
+                 ("@DMAX@", str(DOAN_MAX)), ("@KDAI@", str(KHOA_DAI)), ("@NTRANG@", str(NGUONG_TRANG)),
+                 ("@NNGUOI@", str(NGUONG_NGUOI)), ("@TD_DOAN@", _sql_list(TU_DIEN_DOAN)),
+                 ("@TD_KHOA@", _sql_list(TU_DIEN_KHOA)), ("@KT@", KHONG_TRANG), ("@REL@", rel),
+                 ("@SEG_NGOAI@", SEG_NGOAI), ("@KEY_NGOAI@", KEY_NGOAI), ("@DK@", dk)):
+        s = s.replace(a, b)
+    return s
+
+
+# ------------------------------------------------------------------------------------------------------ menu
+def doc_menu(path: str) -> dict:
+    """CSV khong header key,type,label,path -> {ma man hinh: nhan EN}. Ma lay tu /pages/<ma>[/...]; nhan = MENU, khong
+    co MENU thi TAB dau tien. Dong thieu cot / khong co /pages/ bi bo."""
+    menu, tab, bo = {}, {}, 0
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.reader(f):
+            if len(r) < 4:
+                bo += 1
+                continue
+            loai, nhan, duong = r[1].strip(), r[2], r[3].strip()
+            m = re.fullmatch(r"/pages/(%s)(?:/.*)?" % PAGE, duong)
+            # nhan tu file ngoai: bo Cc, gop khoang — khong de tab / xuong dong lot vao CSV ra
+            nhan = re.sub(r"\s+", " ", "".join(c for c in nhan if c.isprintable() or c.isspace())).strip()
+            if not m or not nhan or loai not in ("MENU", "TAB"):
+                continue
+            (menu if loai == "MENU" else tab).setdefault(m.group(1), nhan)
+    out = dict(tab)
+    out.update(menu)
+    log.info("menu: %d ma man hinh (%d dong thieu cot)", len(out), bo)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------- gop
+def _dem(n):
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def _trang_that(p: str) -> bool:
+    return p not in (PAGE_LA, KHONG_TRANG)
+
+
+def gop(rows: list, menu: dict) -> list:
+    """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so trang
+    cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
+    Khoa da giu thi ghi o MOI dong co no (ca dong 1 luot): kiem_file dem lai so trang tren file phai ra cung so."""
+    sach, bo = [], 0
+    for r in rows:
+        fac, n = r.get("fac"), _dem(r.get("n"))
+        k, d = r.get("khoa"), r.get("dang")
+        if fac not in FACTORIES or n is None or (k is not None and (not khoa_dang_ten(k) or d not in DANG)):
+            bo += 1
+            continue
+        page = str(r.get("page") or "")
+        page = page if page == KHONG_TRANG or re.fullmatch(PAGE, page) else PAGE_LA
+        method = str(r.get("method") or "")
+        method = method if re.fullmatch(METHOD, method) else METHOD_LA
+        sach.append((fac, page, method, duong_tho(r.get("api")), k, d, n, _dem(r.get("so_nguoi")) or 0))
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
+    for fac, page, _m, duong, k, _d, _n, ng in sach:
+        if not _trang_that(page):
+            continue
+        if k is None:
+            for s in set(duong.split("/")):
+                trang_doan.setdefault((fac, s), set()).add(page)
+        else:
+            trang_khoa.setdefault((fac, k), set()).add(page)
+    luot_khoa = {}
+    for fac, _p, _m, _a, k, _d, n, ng in sach:
+        if k is not None:
+            nguoi_khoa[(fac, k)] = max(nguoi_khoa.get((fac, k), 0), ng)
+            luot_khoa[(fac, k)] = luot_khoa.get((fac, k), 0) + n
+    tong, khoa = {}, {}
+    for fac, page, method, duong, k, d, n, ng in sach:
+        giu = {s for s in duong.split("/") if doan_giu(s, len(trang_doan.get((fac, s), ())))}
+        g = (fac, page, method, chuan_api(duong, giu))
+        if k is None:
+            t = tong.setdefault(g, [0, 0])
+            t[0] += n
+            t[1] = max(t[1], ng)  # can duoi: khong cong duoc nguoi rieng biet cua hai nhom
+            continue
+        if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT
+                or not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0))):
+            bo += 1
+            continue
+        e = khoa.setdefault(g, {}).setdefault(k, {}).setdefault(d, [0, 0])
+        e[0] += n
+        e[1] = max(e[1], ng)
+    out = []
+    for g, (n, nguoi) in tong.items():
+        if n < 1:
+            continue
+        ks = khoa.get(g, {})
+        items = sorted(((k, d, c[0], c[1]) for k, ds in ks.items() for d, c in ds.items()),
+                       key=lambda x: (x[0], -x[2], x[1]))
+        out.append({"nha_may": g[0], "ma_man_hinh": g[1], "ten_menu_en": menu.get(g[1], ""),
+                    "trong_menu": "Y" if g[1] in menu else "N", "method": g[2], "api": g[3],
+                    "tham_so": ";".join("%s=%s:%d:%d" % x for x in items), "so_luot": n, "so_nguoi": nguoi,
+                    "ngoai_tu_dien": "Y" if ngoai_tu_dien(g[3], ks) else "N"})
+    mo_coi = sum(1 for g in khoa if g not in tong)
+    if bo or mo_coi:
+        log.warning("gop: bo %d dong SQL sai dang / khoa khong du dieu kien, %d nhom khoa khong co dong tong", bo, mo_coi)
+    out.sort(key=lambda x: (x["nha_may"], -x["so_luot"], x["ma_man_hinh"], x["method"], x["api"]))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------- file ra
+def ghi_csv(rows: list, path: str) -> None:
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS)
+        w.writeheader()
+        for r in rows:
+            w.writerow({c: boc_o(r.get(c, "")) for c in COLUMNS})
+
+
+_ITEM = r"(.+)=([a-z_]+):([0-9]{1,12}):([0-9]{1,12})"
+
+
+def kiem_dong(r: dict, i: int) -> list:
+    """Kiem hinh dang mot dong (khong can dong khac). Luat dem trang nam o kiem_bang()."""
+    e = []
+    if r.get("nha_may") not in FACTORIES:
+        e.append("dong %d: nha_may la" % i)
+    p = r.get("ma_man_hinh", "")
+    if p not in (PAGE_LA, KHONG_TRANG) and not re.fullmatch(PAGE, p):
+        e.append("dong %d: ma_man_hinh la" % i)
+    m = r.get("method", "")
+    if m != METHOD_LA and not re.fullmatch(METHOD, m):
+        e.append("dong %d: method la" % i)
+    a = r.get("api", "")
+    if len(a) > URL_MAX or not all(s in ("", "{x}") or doan_ten(s) for s in a.split("/")):
+        e.append("dong %d: api co doan khong phai ten (gia tri?)" % i)
+    if any(x in a or x in r.get("tham_so", "") for x in _DAU_GIA_TRI):
+        e.append("dong %d: api / tham_so co dau hieu gia tri" % i)
+    if r.get("trong_menu") not in ("Y", "N"):
+        e.append("dong %d: trong_menu phai Y/N" % i)
+    khoas = [it.partition("=")[0] for it in (r.get("tham_so") or "").split(";") if it]
+    if r.get("ngoai_tu_dien") != ("Y" if ngoai_tu_dien(r.get("api", ""), khoas) else "N"):
+        # sua tay thanh N de lot ra tay -> chan
+        e.append("dong %d: ngoai_tu_dien phai Y khi co doan / khoa ngoai tu dien, N khi khong" % i)
+    ten = r.get("ten_menu_en", "")
+    if len(ten) > 300 or any(not c.isprintable() for c in ten):
+        e.append("dong %d: ten_menu_en qua dai / co ky tu dieu khien" % i)
+    ts = r.get("tham_so", "")
+    for it in (ts.split(";") if ts else []):
+        m2 = re.fullmatch(_ITEM, it)
+        if not m2 or not khoa_dang_ten(m2.group(1)) or m2.group(2) not in DANG:
+            e.append("dong %d: tham_so sai dang ten=dang:luot:nguoi (%d ky tu)" % (i, len(it)))
+    if not re.fullmatch(r"[1-9][0-9]{0,12}", r.get("so_luot", "")):
+        e.append("dong %d: so_luot phai nguyen >= 1" % i)
+    if not re.fullmatch(r"[0-9]{1,12}", r.get("so_nguoi", "")):
+        e.append("dong %d: so_nguoi phai nguyen >= 0" % i)
+    return e
+
+
+def kiem_bang(rows: list) -> list:
+    """Luat dem tren ca file: doan ngoai tu dien phai co o >= NGUONG_TRANG ma man hinh (cung nha may); khoa ngoai tu
+    dien phai co o >= NGUONG_TRANG ma man hinh hoac >= NGUONG_NGUOI nguoi (mot muc). Loi khong chep ten doan/khoa."""
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
+    for r in rows:
+        fac, p = r.get("nha_may"), r.get("ma_man_hinh", "")
+        items = [re.fullmatch(_ITEM, it) for it in (r.get("tham_so") or "").split(";") if it]
+        for m in items:
+            if m:
+                nguoi_khoa[(fac, m.group(1))] = max(nguoi_khoa.get((fac, m.group(1)), 0), int(m.group(4)))
+        if not _trang_that(p):
+            continue
+        for s in set(r.get("api", "").split("/")):
+            trang_doan.setdefault((fac, s), set()).add(p)
+        for m in items:
+            if m:
+                trang_khoa.setdefault((fac, m.group(1)), set()).add(p)
+    e = []
+    for i, r in enumerate(rows, 2):
+        fac = r.get("nha_may")
+        for s in r.get("api", "").split("/"):
+            if s not in ("", "{x}") and not doan_giu(s, len(trang_doan.get((fac, s), ()))):
+                e.append("dong %d: api co doan ngoai tu dien, it hon %d man hinh" % (i, NGUONG_TRANG))
+        for it in (r.get("tham_so") or "").split(";"):
+            m = re.fullmatch(_ITEM, it) if it else None
+            if m and not khoa_giu(m.group(1), len(trang_khoa.get((fac, m.group(1)), ())),
+                                  nguoi_khoa.get((fac, m.group(1)), 0)):
+                e.append("dong %d: khoa ngoai tu dien, it hon %d man hinh / %d nguoi" % (i, NGUONG_TRANG,
+                                                                                         NGUONG_NGUOI))
+    return e
+
+
+def kiem_file(path: str) -> tuple:
+    """(loi, dong). Khong doc duoc -> (loi, None). Thong bao loi chi neu so dong / cot, khong chep noi dung o."""
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            text = f.read()
+        raw = list(csv.reader(io.StringIO(text, newline="")))
+    except (OSError, UnicodeError, csv.Error) as e:
+        return ["khong doc duoc %s: %s" % (path, type(e).__name__)], None
+    if not raw or raw[0] != COLUMNS:
+        return ["header phai la %s" % ",".join(COLUMNS)], []
+    errs, rows, seen = [], [], set()
+    for i, r in enumerate(raw[1:], 2):
+        if len(r) != len(COLUMNS):
+            errs.append("dong %d: %d cot" % (i, len(r)))
+            continue
+        d = {c: mo_o(v) for c, v in zip(COLUMNS, r)}
+        errs += kiem_dong(d, i)
+        g = (d["nha_may"], d["ma_man_hinh"], d["method"], d["api"])
+        if g in seen:
+            errs.append("dong %d: trung (nha_may, ma_man_hinh, method, api)" % i)
+        seen.add(g)
+        rows.append(d)
+    if len(rows) == len(raw) - 1:
+        errs += kiem_bang(rows)
+    return errs, rows
+
+
+# --------------------------------------------------------------------------------------------------- doc raw
+def doc_raw(raw_dbs: dict, timeout: int = TIMEOUT) -> list:
+    """{nha may: ten DB raw} -> dong SQL kem fac. Role chu kho (sun_reader khong doc duoc public cua raw), READ ONLY."""
+    from app.dw import load_raw as lr
+    out = []
+    for fac, db in raw_dbs.items():
+        m = re.fullmatch(r"raw_[a-z]+_(\d{4})(\d{2})(\d{2})", db or "")
+        if not m:
+            raise ValueError("ten DB raw la: %r" % db)
+        # moc = ngay ban sao (ten DB): khong max() tren bang, do them mot lan quet 12 trieu dong
+        args = lr._exec_prefix() + ["psql", "-U", lr._pg_user(), "-d", db, "-X", "-q", "-A", "-t", "-v",
+                                    "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-f", "-"]
+        p = subprocess.run(args, input=sql_danh_muc("%s-%s-%s" % m.groups(), timeout=timeout), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout + 60)
+        if p.returncode != 0:
+            # stderr cua psql trich nguyen dong / gia tri loi (i_param, token) -> KHONG ghi; chi ma thoat + SQLSTATE
+            # (VERBOSITY=verbose in "ERROR:  57014: ..."; 57014 = het statement_timeout)
+            st = re.search(r"\b(?:ERROR|FATAL|PANIC):\s+([0-9A-Z]{5}):", p.stderr or "")
+            raise RuntimeError("doc %s thoat %d, SQLSTATE %s" % (db, p.returncode, st.group(1) if st else "?"))
+        rows = json.loads((p.stdout or "").strip() or "[]")
+        for r in rows:
+            r["fac"] = fac
+        out += rows
+        log.info("%s (%s): %d nhom (trang, api, khoa, dang)", fac, db, len(rows))
+    return out
+
+
+def phan_tich_raw(s: str) -> dict:
+    out = {}
+    for part in (s or "").split(","):
+        fac, _, db = part.partition("=")
+        fac, db = fac.strip(), db.strip()
+        if fac not in FACTORIES or not db or fac in out:
+            raise ValueError("--raw: can FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD (khong lap nha may)")
+        out[fac] = db
+    return out
+
+
+def raw_mac_dinh() -> dict:
+    from app.dw import load_raw as lr
+    names = lr.list_dbs()
+    out = {}
+    for fac, src in (("FAC01", "tms"), ("DJVN1", "djvn")):
+        db = lr.newest_db(names, src)
+        if db:
+            out[fac] = db
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--xuat", metavar="CSV")
+    g.add_argument("--kiem", metavar="CSV")
+    ap.add_argument("--menu", metavar="CSV", help="kem --xuat: cay menu key,type,label,path")
+    ap.add_argument("--raw", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD")
+    # mot cau / DB, count(DISTINCT) tren ca 365 ngay nen khong chia thang duoc; quet cham thi tang han
+    ap.add_argument("--timeout", type=int, default=TIMEOUT, metavar="GIAY",
+                    help="statement_timeout moi DB (mac dinh %d)" % TIMEOUT)
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if a.timeout <= 0:
+        ap.error("--timeout phai > 0")
+    if a.xuat:
+        if not a.menu:
+            ap.error("--xuat can --menu")
+        try:
+            menu = doc_menu(a.menu)
+            raw_dbs = phan_tich_raw(a.raw) if a.raw else raw_mac_dinh()
+        except (OSError, UnicodeError, ValueError) as e:
+            log.error("%s", e)
+            return 2
+        if not menu or not raw_dbs:
+            log.error("menu rong hoac khong co DB raw")
+            return 2
+        try:
+            tho = doc_raw(raw_dbs, timeout=a.timeout)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            # RuntimeError cua doc_raw chi co ma thoat + SQLSTATE; TimeoutExpired chi ghi ten loi (khong in lenh)
+            log.error("%s", e if not isinstance(e, subprocess.TimeoutExpired) else "psql qua han %d s" % e.timeout)
+            return 1
+        rows = gop(tho, menu)
+        sr = [{c: str(r.get(c, "")) for c in COLUMNS} for r in rows]
+        errs = [e for i, r in enumerate(sr, 2) for e in kiem_dong(r, i)] + kiem_bang(sr)
+        if errs:
+            for e in errs[:50]:
+                log.error(e)
+            return 1
+        ghi_csv(rows, a.xuat)
+        log.info("ghi %d dong (%d ngoai menu, %d can ra tay ngoai_tu_dien=Y) -> %s", len(rows),
+                 sum(r["trong_menu"] == "N" for r in rows), sum(r["ngoai_tu_dien"] == "Y" for r in rows), a.xuat)
+        path = a.xuat
+    else:
+        path = a.kiem
+    errs, rows = kiem_file(path)
+    for e in errs[:50]:
+        log.error(e)
+    # chi so dong — ten doan / khoa ngoai tu dien xem trong file (cot ngoai_tu_dien), khong in ra log
+    log.info("kiem %s: %d dong, %d loi, %d dong ngoai_tu_dien=Y can ra tay", path, len(rows or []), len(errs),
+             sum(r.get("ngoai_tu_dien") == "Y" for r in rows or []))
+    return 1 if errs or rows is None else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

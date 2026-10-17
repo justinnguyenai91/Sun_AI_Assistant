@@ -136,12 +136,15 @@ def _loai_tu_match(m: "re.Match") -> Optional[str]:
 def _la_nha_may(code: str) -> bool:
     """Chi ma nha may DA CAU HINH (MES_FACTORY_BASE_URLS), thieu cau hinh thi chi ten mac dinh. Khong dung luat lui
     [A-Z]{2,6}\\d{1,4} cua is_factory_code: "RA01" (ma line) se thanh nha may va bi cat khoi gia tri khai."""
-    from app.planner.factory_registry import _DEFAULT_API_CODES
+    from app.planner import thuc_the
     from app.planner.scope_filters import known_factory_codes
 
+    # B65-7: mot cua thuc_the.la_ma_nha_may (env + registry, khong luat lui). Env co khoa thi CHI khoa env nhu cu:
+    # ten registry ma env khong dinh tuyen (vd ten moi truong test tren prod) luu vao ho so thi khong doc duoc.
     c = str(code or "").strip().upper()
     known = known_factory_codes()
-    return bool(c) and (c in known if known else c in _DEFAULT_API_CODES)
+    # isprintable: la_ma_nha_may bo Cc/Cf truoc khi so ("tms\x00" -> TMS); ma luu vao ho so phai sach nguyen van
+    return bool(c) and c.isprintable() and thuc_the.la_ma_nha_may(c) and (c in known if known else True)
 
 
 def tach_khai_bao(text: Any) -> Optional[Dict[str, Any]]:
@@ -425,8 +428,12 @@ def _vi_du_khai(loai: str, locale: Any) -> str:
             "factory": "\"my factory is TMS\""}[loai]
 
 
-async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optional[str], locale: Any) -> Dict[str, Any]:
+async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optional[str], locale: Any,
+                         token: Any = None) -> Dict[str, Any]:
     """Cau tra loi CO DINH cho cau khai/quen/xem (khong qua LLM). {"text", "clarify": bool}.
+
+    token: token MES nguoi hoi — chi de biet co quyen o nha may khac truoc khi goi y "ten nay co o nha may X"
+    (luat chu SP 16/10). Thieu / khong xac nhan duoc -> khong neu nha may khac.
 
     nha_may_biet: nha may cua request / phien (app tra). Thu tu cho cau khai line/model: nha may trong cau >
     request/phien > nha may ho so > tim ca hai nha may."""
@@ -483,6 +490,25 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
     else:
         fac_goi_y = kb.get("nha_may") or nha_may_biet or (cu or {}).get("factory_code")
         r = kiem_ma(loai, x, fac_goi_y)
+        if not fac_goi_y and (r.get("nhieu_nha_may") or r.get("factory")):
+            # Luat chu SP 16/10: chua biet nha may nao (cau / request / phien / ho so deu khong co) ma ten tim
+            # thay o nha may nao do -> chi neu / luu khi nguoi hoi CO QUYEN o do. Nhieu nha may: chi liet ke nha
+            # may co quyen, con mot -> nhanh mot nha may (mo ho thi van hoi); khong con -> "khong thay", khong lo
+            # ten nha may / ma.
+            from app.planner import thuc_the as _tt
+            from app.planner.factory_registry import api_code as _api
+
+            duoc = set(await _tt.nha_may_co_quyen(token, ""))
+            if r.get("nhieu_nha_may"):
+                con = [k for k in r["nhieu_nha_may"] if _api(k) in duoc]
+                if len(con) == 1:
+                    r = kiem_ma(loai, x, con[0])
+                elif not con:
+                    r = {}
+                else:
+                    r = dict(r, nhieu_nha_may=con)
+            elif _api(str(r.get("factory") or "")) not in duoc:
+                r = {}
         ten = _TEN_LOAI[loai][0 if vi else 1]
         if r.get("mo_ho"):
             lst = "\n".join("• **%s** — %s" % (m, t) for m, t in r["mo_ho"])
@@ -504,7 +530,17 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
             msg = ("Sun không tìm thấy %s “%s”%s trong danh mục tên gọi đã duyệt nên chưa lưu." % (ten, x, o_dau)
                    if vi else "Sun cannot find %s \"%s\"%s in the approved name list, so nothing was saved."
                    % (ten, x, o_dau))
+            khac = []
             if r.get("nha_may_khac"):
+                # Luat chu SP 16/10: chi neu nha may khac khi nguoi hoi CO QUYEN o do (cung co che voi
+                # _kiem_ma_go); khong quyen -> chi "khong thay o nha may dang dung", khong lo ten nha may.
+                from app.planner import thuc_the as _tt
+                from app.planner.factory_registry import api_code as _api
+
+                duoc = set(await _tt.nha_may_co_quyen(token, _api(str(fac_goi_y or ""))))
+                khac = [k for k in r["nha_may_khac"] if _api(k) in duoc]
+            if khac:
+                r = dict(r, nha_may_khac=khac)
                 msg += (" Tên này có ở %s — nếu bạn thuộc nhà máy đó, thêm “ở %s” vào câu khai." % (
                     " / ".join(r["nha_may_khac"]), r["nha_may_khac"][0]) if vi else
                     " It exists at %s — if that is your factory, add \"at %s\"." % (

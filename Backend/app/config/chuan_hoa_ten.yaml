@@ -1,0 +1,54 @@
+# B65-7: LUAT chuan hoa ten goi / thuc the cho app/planner/thuc_the.py.
+# Chi chua luat, KHONG chua ten may / ma may / ten nha may:
+#   - danh muc may sinh tu du lieu (core.dim_equipment qua dw_reader),
+#   - ten nha may lay tu factory_registry + env MES_FACTORY_BASE_URLS.
+# Moi tu duoi day duoc so khop sau khi qua thuc_the.chuan (bo dau, chu thuong) -> viet co dau hay khong deu duoc.
+
+may:
+  # Tu loai dung ngay truoc ten may. Cum 1 tu va khop tien to chi tinh khi co mot trong cac tu nay dung truoc
+  # ("<ten> la gi" khong phai may, "may <ten>" thi la).
+  tu_loai: ["máy", "machine", "thiết bị", "equipment", "설비"]
+  # Tu chi so may dung giua ten va so ("test số 2", "test no. 2", "test #2"); "#" va "." khong phai chu nen tu bo.
+  tu_chi_so: ["số", "no", "number", "번"]
+  # Tu don vi: so dung NGAY TRUOC mot tu nay la so luong / thoi gian, KHONG phai so may ("... test 2 ngay qua",
+  # "3 ca gan nhat", "2 lan") -> coi nhu khong neu so. Khong co "번" (Han: "2번" = so 2, la so may).
+  tu_don_vi: ["ngày", "tuần", "tháng", "năm", "ca", "kíp", "giờ", "tiếng", "h", "phút", "giây", "lần", "lượt",
+              "serial", "cái", "chiếc", "sp", "pcs", "pc", "ea", "day", "days", "week", "weeks", "month", "months",
+              "year", "years", "shift", "shifts", "hour", "hours", "hr", "hrs", "min", "mins", "minute", "minutes",
+              "sec", "secs", "second", "seconds", "time", "times", "unit", "units",
+              "일", "주", "주일", "개월", "달", "년", "시간", "분", "초", "회", "개", "교대"]
+  # Tu noi giua hai so may ("... test 1 va 2"); dau phay da bi bo khi tach token nen "1, 2" cung la hai so.
+  tu_noi: ["và", "hoặc", "với", "and", "or", "&", "와", "과"]
+  # Luat chu SP 15/10: may KHONG danh so trong danh muc duoc coi la may so 1 ("... test 1" = may "... Test").
+  may_khong_so: 1
+  # So may = token roi cuoi ten, toi da bao nhieu chu so (3 chu so tro len la mot phan ma, vd "-110").
+  so_toi_da_chu_so: 2
+  # Cau nguoi dung: cum dai nhat bao nhieu token
+  token_toi_da: 6
+  # Khop tien to ("may <dau ten>" -> moi may co ten bat dau bang cum do) chi khi cum dai >= so ky tu nay
+  tien_to_toi_thieu: 5
+  # Khoa ten (chi chu + so) ngan hon so nay khong dung de khop ten (de khop nham chu thuong)
+  khoa_toi_thieu: 3
+  # Danh muc may trong bo nho, giay. Kho chi nap lai moi dem -> 1 gio la du moi.
+  cache_ttl_s: 3600
+  # Kho loi (mat ket noi, qua gio): nho ket qua rong ngan nay giay de moi cau hoi khong cho het timeout lai
+  cache_loi_s: 300
+
+nha_may:
+  # Tu loai dung truoc ten nha may: "nha may X" ma X khong phai nha may da biet -> ten la (hoi lai, khong doan)
+  tu_loai: ["nhà máy", "xưởng", "factory", "factories", "plant", "plants", "공장"]
+  # Tu dung sau tu loai nhung KHONG phai ten nha may
+  tu_bo_qua: ["nào", "khác", "kia", "này", "đó", "nọ", "của", "mình", "tôi", "ta", "bên", "còn", "lại", "hiện",
+              "đang", "đã", "có", "không", "thì", "là", "và", "với", "the", "other", "which", "that", "this", "is",
+              "all", "both", "each", "of", "in"]
+  # "tat ca nha may" / "ca hai nha may" / "all factories": tu dung ngay truoc tu loai nha may
+  tu_tat_ca: ["tất cả", "cả hai", "cả 2", "mọi", "các", "hai", "2", "all", "both", "every", "모든"]
+  # Ten la chi tinh khi nguoi dung go co chu hoa hoac chu so ("nha may ABC", "plant X2"): chu thuong lien sau
+  # tu loai gan nhu luon la chu thuong cua cau ("nha may cua toi"), khong phai ten.
+  ten_la_can_hoa_hoac_so: true
+
+# Token theo sau boi "-<chu so>" la MA (<CHU>-<so>-<so>, <CHU>-<so>), khong phai tu / ten nha may (B09c2b5a).
+ma_gach_so: true
+
+# Chi doc ngan nay ky tu dau cau (cau dan ca bang vao o chat)
+max_ky_tu: 500
