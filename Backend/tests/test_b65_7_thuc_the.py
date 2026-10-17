@@ -64,8 +64,11 @@ DM = [
 M29, M30 = "TMS-029-0001", "TMS-030-0001"
 
 
-def may(text, fac="TMS", dm=DM, chon=None):
-    return tt.tim_may(text, fac, dm, chon)
+def may(text, fac="TMS", dm=DM, chon=None, quyen=None):
+    return tt.tim_may(text, fac, dm, chon, quyen)
+
+
+HAI = ["FAC01", "DJVN1"]   # luot 2b (chu SP 16/10): goi y nha may khac chi khi co quyen o do
 
 
 def ma_chon(r):
@@ -170,12 +173,12 @@ r = may("máy fusing", fac="DJVN")
 check("fusing DJVN", ma_chon(r) == "DJV-020-0001", r)
 r = may("máy fusing", fac="FAC01")
 check("fusing FAC01", ma_chon(r) == "TMS-020-0001", r)
-r = may("máy airleak test 1", fac="DJVN")
+r = may("máy airleak test 1", fac="DJVN", quyen=HAI)
 check("may TMS trong ngu canh DJVN -> khong_thay + goi_y TMS", rong(r) and r["khong_thay"] and
       r["goi_y_nha_may"] == ["TMS"], r)
-r = may("TMS-029-0001", fac="DJVN1")
+r = may("TMS-029-0001", fac="DJVN1", quyen=HAI)
 check("ma TMS trong ngu canh DJVN1 -> goi_y TMS", rong(r) and r["khong_thay"] and r["goi_y_nha_may"] == ["TMS"], r)
-r = may("máy press", fac="TMS")
+r = may("máy press", fac="TMS", quyen=HAI)
 check("press chi co o DJVN -> goi_y DJVN", r["khong_thay"] and r["goi_y_nha_may"] == ["DJVN"], r)
 r = may("máy fusing", fac="")
 check("khong nha may -> mo_ho 2 nha may", ma_mo_ho(r) == ["DJV-020-0001", "TMS-020-0001"], r)

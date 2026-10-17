@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import math
 import unicodedata
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.ai import phep_tinh
@@ -30,6 +31,8 @@ NHIP_CHI_NGAY_DANG_CHAY = True
 VAN_BAN_MOC_TOI_DA = 900
 MAX_LINE_NHIP = 4
 MAX_CHI_SO_NGANG_HANG = 3
+MAX_LINE_LICH_SU = 4
+MAX_CHI_SO_LICH_SU = 3
 
 CHIEU_RO = ("cao_tot", "thap_tot")
 NHIP_NHANH, NHIP_CHAM, NHIP_DUNG = "nhanh", "chậm", "đúng nhịp"
@@ -43,10 +46,7 @@ _AN.update({0xa0: " ", 0x202f: " ", 0x2007: " "})
 # ------------------------------------------------------------------ tien ich
 def _ds(rows: Any) -> List[dict]:
     # Loc giong nhan_dinh.nhan_dinh de chi so dong (nd["bat_thuong"][i]["dong"]) khop dung dong
-    try:
-        return [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
-    except Exception:  # noqa: BLE001
-        return []
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
 def _r1(v: Optional[float]) -> Optional[float]:
@@ -282,6 +282,17 @@ def _muc_chung(nd: dict, t: str) -> Optional[float]:
     return None
 
 
+def _cap_xh(xs: Any) -> List[Tuple[str, float]]:
+    """[(ten, gia tri)] tu cao_nhat / thap_nhat cua nd["xep_hang"]; phan tu rac / so khong doc duoc -> bo."""
+    out: List[Tuple[str, float]] = []
+    for x in xs if isinstance(xs, (list, tuple)) else []:
+        if isinstance(x, (list, tuple)) and len(x) >= 2:
+            v = chi_so.so(x[1])
+            if v is not None:
+                out.append((str(x[0]), v))
+    return out
+
+
 def ngang_hang(ds: Any, nd: Any) -> Dict[str, Any]:
     """So line / model cung bang (>= 2, moi cai mot dong — nd["khoa_xep_hang"]): muc chung bang, so dong tren / duoi,
     cao nhat / thap nhat kem chenh diem so voi muc chung; chieu tot ro (cao_tot / thap_tot) moi them tot nhat / kem
@@ -305,24 +316,36 @@ def ngang_hang(ds: Any, nd: Any) -> Dict[str, Any]:
             continue
         ten = str(ds[i].get(k)) if khop and isinstance(i, int) and 0 <= i < len(ds) else str(s.get("ten"))
         theo.setdefault(t, []).append((ten, v))
-    for t, vals in theo.items():
+    # Cao / thap nhat lay tu nd["xep_hang"] khi co (nhan_dinh da xep, khong tinh lai -> hai doan khong lech nhau);
+    # trang_thai chi dung dem so dong tren / duoi muc chung. nd cu chua co xep_hang -> tu xep tu trang_thai.
+    nguon: List[Tuple[str, List[Tuple[str, float]], List[Tuple[str, float]]]] = []
+    xh = [x for x in nd.get("xep_hang") or [] if isinstance(x, dict) and isinstance(x.get("chi_so"), str)]
+    if xh:
+        for x in xh:
+            nguon.append((x["chi_so"], _cap_xh(x.get("cao_nhat")), _cap_xh(x.get("thap_nhat"))))
+    else:
+        for t, vals in theo.items():
+            if len(vals) < 2:
+                continue
+            cao, thap = max(v for _, v in vals), min(v for _, v in vals)
+            nguon.append((t, [(n, v) for n, v in vals if v == cao], [(n, v) for n, v in vals if v == thap]))
+    for t, cao_ds, thap_ds in nguon:
         if len(out["chi_so"]) >= MAX_CHI_SO_NGANG_HANG:
             break
-        if len(vals) < 2:
-            continue
-        cao, thap = max(v for _, v in vals), min(v for _, v in vals)
-        if cao == thap:
+        if not cao_ds or not thap_ds or cao_ds[0][1] == thap_ds[0][1]:
             continue
         muc = _muc_chung(nd, t)
+        vals = theo.get(t) or []
 
         def kem(v: float) -> Tuple[Optional[float]]:
             return (None if muc is None else round(v - muc, 2),)
 
-        cn = [(n, v) + kem(v) for n, v in vals if v == cao][:3]
-        tn = [(n, v) + kem(v) for n, v in vals if v == thap][:3]
+        cn = [(n, v) + kem(v) for n, v in cao_ds][:3]
+        tn = [(n, v) + kem(v) for n, v in thap_ds][:3]
         e: Dict[str, Any] = {"chi_so": t, "chieu": _chieu(t) or "chua_ro", "muc_chung": muc,
-                             "so_dong": len(vals), "cao_nhat": cn, "thap_nhat": tn}
-        if muc is not None:
+                             "so_dong": len(vals) or None, "cao_nhat": cn, "thap_nhat": tn}
+        # Khong co gia tri tung dong (trang_thai) -> khong dem tren / duoi, khong in "0 tren 0 duoi" sai
+        if muc is not None and len(vals) >= 2:
             e["tren"] = sum(1 for _, v in vals if v > muc)
             e["duoi"] = sum(1 for _, v in vals if v < muc)
         if e["chieu"] == "cao_tot":
@@ -331,6 +354,236 @@ def ngang_hang(ds: Any, nd: Any) -> Dict[str, Any]:
             e["tot_nhat"], e["kem_nhat"] = tn, cn
         out["chi_so"].append(e)
     out["co"] = bool(out["chi_so"])
+    return out
+
+
+# ------------------------------------------------------------------ ky so (lich su)
+def _ngay(v: Any) -> Optional[date]:
+    """date tu date / datetime / chuoi 'YYYY-MM-DD...'; khong chac -> None (khong doan dinh dang dd/mm)."""
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    if isinstance(v, str) and len(v.strip()) >= 10:
+        try:
+            return date.fromisoformat(v.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _cuoi_thang(y: int, m: int) -> int:
+    # Ngay 1 thang sau lui 1 ngay, khong monthrange (B64-8 gac grep: chi vai cho duoc tu tinh bien thang).
+    # 12/9999 -> ValueError, ben goi bat -> None.
+    y2, m2 = _lui_thang(y, m, -1)
+    return (date(y2, m2, 1) - timedelta(days=1)).day
+
+
+def _lui_thang(y: int, m: int, k: int) -> Tuple[int, int]:
+    i = y * 12 + (m - 1) - k
+    return i // 12, i % 12 + 1
+
+
+def ky_truoc(d_from: Any, d_to: Any) -> Optional[Tuple[date, date]]:
+    """Ky lien truoc cung do dai. Ky tron thang lich (thang / quy / nam: from ngay 1, to ngay cuoi thang) -> dung
+    so thang lich lien truoc (09/2026 -> 08/2026, khong phai 30 ngay 02/08–31/08); con lai -> cung so ngay lien
+    truoc. Dau vao rac / to < from / tran nam 1 -> None."""
+    a, b = _ngay(d_from), _ngay(d_to)
+    if a is None or b is None or b < a:
+        return None
+    try:
+        if a.day == 1 and b.day == _cuoi_thang(b.year, b.month):
+            k = (b.year * 12 + b.month) - (a.year * 12 + a.month) + 1
+            y, m = _lui_thang(a.year, a.month, k)
+            y2, m2 = _lui_thang(a.year, a.month, 1)
+            return date(y, m, 1), date(y2, m2, _cuoi_thang(y2, m2))
+        n = (b - a).days + 1
+        tr = a - timedelta(days=1)
+        return tr - timedelta(days=n - 1), tr
+    except (ValueError, OverflowError):
+        return None
+
+
+def ba_thang_truoc(d_from: Any) -> Optional[Tuple[date, date]]:
+    """3 thang lich tron truoc thang cua from (15/09/2026 -> 01/06/2026–31/08/2026): moc nen tu ky da dong,
+    khong lay phan thang dang xet."""
+    a = _ngay(d_from)
+    if a is None:
+        return None
+    try:
+        y, m = _lui_thang(a.year, a.month, 3)
+        y2, m2 = _lui_thang(a.year, a.month, 1)
+        return date(y, m, 1), date(y2, m2, _cuoi_thang(y2, m2))
+    except (ValueError, OverflowError):
+        return None
+
+
+def nhan_ky(ky: Any) -> Optional[str]:
+    """'dd/mm/yyyy–dd/mm/yyyy' cho ghi chu ky so (ben goi truyen vao lich_su qua nhan_ky_truoc / nhan_3thang)."""
+    if not isinstance(ky, (tuple, list)) or len(ky) != 2:
+        return None
+    a, b = _ngay(ky[0]), _ngay(ky[1])
+    if a is None or b is None:
+        return None
+    return "%s–%s" % (a.strftime("%d/%m/%Y"), b.strftime("%d/%m/%Y"))
+
+
+# ------------------------------------------------------------------ lich su ky dong
+# Bang MES dung lineCode / lineName, kho sun_dw dung line_code / model_code -> them ten cot kho vao nhom khoa
+_KHOA_LS = (("line", _KHOA_LINE + ("line_code",)), ("model", _KHOA_MODEL + ("model_code",)))
+PHIA_KY_TRUOC, PHIA_BA_THANG = "ky_truoc", "ba_thang"
+_TEN_PHIA = {PHIA_KY_TRUOC: ("kỳ trước", "previous period"), PHIA_BA_THANG: ("3 tháng trước", "previous 3 months")}
+LS_TOT, LS_KEM = "tốt hơn", "kém hơn"
+LS_CAO, LS_THAP, LS_BANG = "cao hơn", "thấp hơn", "bằng"
+GHI_CHU_KY_MO = "kỳ đang mở, không so lịch sử"
+
+
+def _gop_ls(rows: List[dict], t: str) -> Tuple[Optional[float], str]:
+    """(gia tri Σtu ÷ Σmau cua chi_so.gop, ly do khong gop). Tach rieng de test dot bien TB cong % bat duoc."""
+    g = chi_so.gop(rows, t)
+    if not g.get("gop"):
+        return None, str(g.get("ly_do") or "không gộp được")
+    return chi_so.so(g.get("gia_tri")), ""
+
+
+def _huong_ls(chenh: float, chieu: Optional[str]) -> Tuple[str, Optional[str]]:
+    """(cao hon / thap hon / bang, tot hon / kem hon hoac None). Chieu chua ro -> chi cao / thap, khong tot / kem."""
+    if chenh == 0:
+        return LS_BANG, None
+    huong = LS_CAO if chenh > 0 else LS_THAP
+    if chieu == "cao_tot":
+        return huong, LS_TOT if chenh > 0 else LS_KEM
+    if chieu == "thap_tot":
+        return huong, LS_TOT if chenh < 0 else LS_KEM
+    return huong, None
+
+
+def _nhom_khoa(ds: List[dict], cots: Sequence[str]) -> Tuple[Dict[str, List[dict]], Dict[str, str]]:
+    nhom: Dict[str, List[dict]] = {}
+    ten: Dict[str, str] = {}
+    for r in ds:
+        k, n = _nhan(r, cots)
+        if k is None:
+            continue
+        nhom.setdefault(k, []).append(r)
+        ten.setdefault(k, n)
+    return nhom, ten
+
+
+def _nhan_str(v: Any) -> Optional[str]:
+    if not isinstance(v, str):
+        return None
+    s = v.translate(_AN).strip()[:40]
+    return s or None
+
+
+def lich_su(ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any, t: Any, ky_mo: Any = False,
+            nhan_ky_truoc: Any = None, nhan_3thang: Any = None) -> Dict[str, Any]:
+    """So chi so t cua bang hien voi ky truoc va 3 thang truoc (du lieu ky dong tu kho, ben goi lay roi dua vao).
+
+    Moi phia gop bang chi_so.gop (Σtu ÷ Σmau, H42 b — khong TB cong %). Theo line (roi model) khi khoa chuan hoa
+    cua bang hien co mat o phia cu; khong khop khoa nao -> chi ca bang + ghi chu. Chenh = hien − cu (diem % / don
+    vi), huong theo chieu chi so. ky_mo -> khong so (ky dang mo so voi ky dong la khap khieng). Phia None (kho
+    chua co / snapshot thieu) hoac 0 dong -> bo phia do + ghi chu, KHONG lap 0. Khong nem loi."""
+    out: Dict[str, Any] = {"co": False, "chi_so": None, "chieu": "chua_ro", "theo": None, "khoa": None,
+                           "hien": None, "so": [], "line": [], "con_lai": 0, "bo": [], "ghi_chu": []}
+    try:
+        return _lich_su(out, ds_hien, ds_ky_truoc, ds_3thang, t, ky_mo, nhan_ky_truoc, nhan_3thang)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("lich_su loi (%s) -> bo", type(e).__name__)
+        return {"co": False, "so": [], "line": [], "bo": [], "ghi_chu": []}
+
+
+def _bo_ls(out: Dict[str, Any], phia: Optional[str], ly_do: str, nhan: Optional[str], vi: str, so: int = 0) -> None:
+    out["bo"].append({"phia": phia, "ly_do": ly_do, "nhan": nhan, "so": so})
+    out["ghi_chu"].append(vi)
+
+
+def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any, t: Any, ky_mo: Any,
+             nhan_ky_truoc: Any, nhan_3thang: Any) -> Dict[str, Any]:
+    # Gia tri la (chuoi, NaN) cung coi la mo: khong chac thi khong so voi ky dong
+    if ky_mo:
+        out["ky_mo"] = True
+        _bo_ls(out, None, "ky_mo", None, GHI_CHU_KY_MO)
+        return out
+    ten_t = str(t or "").strip()
+    ten_t = chi_so._TEN.get(ten_t, ten_t)
+    if ten_t not in chi_so.SO:
+        _bo_ls(out, None, "chi_so_la", None, "chỉ số %r không có trong sổ — chưa so lịch sử" % ten_t[:30])
+        return out
+    out["chi_so"] = ten_t
+    out["chieu"] = _chieu(ten_t) or "chua_ro"
+    hien = _ds(ds_hien)
+    if not hien:
+        _bo_ls(out, None, "hien_rong", None, "bảng hiện tại không có dòng — chưa so lịch sử")
+        return out
+    v_hien, ly_do = _gop_ls(hien, ten_t)
+    if v_hien is None:
+        _bo_ls(out, None, "hien_khong_gop", None, "bảng hiện tại không gộp được (%s) — chưa so lịch sử" % ly_do)
+        return out
+    out["hien"] = {"gia_tri": v_hien, "so_dong": len(hien)}
+
+    phia_ds: List[Tuple[str, Optional[str], List[dict]]] = []
+    for phia, ds_cu, nhan in ((PHIA_KY_TRUOC, ds_ky_truoc, nhan_ky_truoc), (PHIA_BA_THANG, ds_3thang, nhan_3thang)):
+        nhan = _nhan_str(nhan)
+        ten_vi = _TEN_PHIA[phia][0] + (" (%s)" % nhan if nhan else "")
+        if not isinstance(ds_cu, list):
+            _bo_ls(out, phia, "thieu", nhan, "%s: kho chưa có dữ liệu kỳ đóng — bỏ so" % ten_vi)
+            continue
+        cu = _ds(ds_cu)
+        if not cu:
+            _bo_ls(out, phia, "0_dong", nhan, "%s: 0 dòng — bỏ so" % ten_vi)
+            continue
+        v_cu, ly_do = _gop_ls(cu, ten_t)
+        if v_cu is None:
+            _bo_ls(out, phia, "khong_gop", nhan, "%s: không gộp được (%s) — bỏ so" % (ten_vi, ly_do))
+            continue
+        chenh = round(v_hien - v_cu, 2)
+        huong, danh_gia = _huong_ls(chenh, _chieu(ten_t))
+        out["so"].append({"phia": phia, "nhan": nhan, "gia_tri": v_cu, "so_dong": len(cu), "chenh": chenh,
+                          "huong": huong, "danh_gia": danh_gia})
+        if phia == PHIA_BA_THANG:
+            out["so"][-1]["so_thang"] = 3  # chu "3 tháng trước" trong loi co nguon cho tang 7 kiem_so
+        phia_ds.append((phia, nhan, cu))
+    if not out["so"]:
+        return out
+    out["co"] = True
+
+    # Theo line / model: nhom khoa dau tien bang hien co; chi lay khoa co mat o it nhat mot phia cu
+    for loai, cots in _KHOA_LS:
+        nhom_h, ten_h = _nhom_khoa(hien, cots)
+        if not nhom_h:
+            continue
+        out["khoa"] = loai
+        nhom_cu = {phia: _nhom_khoa(cu, cots)[0] for phia, _n, cu in phia_ds}
+        khop = [k for k in nhom_h if any(k in g for g in nhom_cu.values())]
+        if not khop:
+            _bo_ls(out, None, "khoa_khong_khop", None, "%s bảng hiện tại không khớp %s kỳ so — chỉ so cả bảng"
+                   % (loai, loai))
+            break
+        if len(nhom_h) < 2:
+            break  # mot line: dong ca bang da la line do
+        out["theo"] = loai
+        for k in nhom_h:
+            v_l, _ly = _gop_ls(nhom_h[k], ten_t)
+            if v_l is None:
+                continue
+            e: Dict[str, Any] = {"ten": ten_h[k], "gia_tri": v_l, "so": []}
+            for phia, nhan, _cu in phia_ds:
+                g = nhom_cu[phia].get(k)
+                v_c = _gop_ls(g, ten_t)[0] if g else None
+                if v_c is None:
+                    continue
+                c = round(v_l - v_c, 2)
+                h, dg = _huong_ls(c, _chieu(ten_t))
+                e["so"].append({"phia": phia, "gia_tri": v_c, "chenh": c, "huong": h, "danh_gia": dg})
+            if e["so"]:
+                out["line"].append(e)
+        thieu = len(nhom_h) - len(khop)
+        if thieu:
+            _bo_ls(out, None, "line_thieu", None, "%d %s không có ở kỳ so" % (thieu, loai), thieu)
+        break
+    out["con_lai"] = max(0, len(out["line"]) - MAX_LINE_LICH_SU)
     return out
 
 
@@ -345,9 +598,9 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
         nh = moc.get("ngang_hang") if isinstance(moc.get("ngang_hang"), dict) else ngang_hang(ds, nd)
         out: List[Dict[str, Any]] = []
         da = set()
-        for e in nh.get("chi_so") or []:
-            t = e.get("chi_so")
-            if _chieu(t) is None:
+        for e in nh.get("chi_so") if isinstance(nh.get("chi_so"), list) else []:
+            t = e.get("chi_so") if isinstance(e, dict) else None
+            if not isinstance(t, str) or _chieu(t) is None:
                 continue
             da.add(t)
             if e.get("muc_chung") is not None:
@@ -357,8 +610,9 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
                 out.append({"loai": "tot_nhat", "chi_so": t, "gia_tri": v, "ten": ten,
                             "don_vi_dem": nh.get("don_vi_dem")})
         # Bang khong xep hang duoc (nhieu dong / line) van co muc chung bang
-        for t in (nd.get("tong") or {}):
-            if t in da or _chieu(t) is None or (nd.get("so_dong") or 0) < 2:
+        # tong khong phai dict (nd hong / ban cu) -> khong co muc chung, khong lap qua so nguyen (TypeError)
+        for t in (nd.get("tong") if isinstance(nd.get("tong"), dict) else {}):
+            if t in da or _chieu(t) is None or not isinstance(nd.get("so_dong"), int) or nd["so_dong"] < 2:
                 continue
             m = _muc_chung(nd, t)
             if m is not None:
@@ -370,16 +624,23 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ gom
-def tinh_moc(rows: Any, nd: Any, nhip_line: Any = None) -> Dict[str, Any]:
-    """Moc noi tai cua bang theo ban nhan dinh nd (ky_mo, nha_may, ky, tinh_den lay tu nd). Nhip chi khi ky dang mo.
+def tinh_moc(rows: Any, nd: Any, nhip_line: Any = None, lich_su: Any = None) -> Dict[str, Any]:
+    """Moc noi tai cua bang theo ban nhan dinh nd (ky_mo, nha_may, ky, tinh_den lay tu nd). Nhip chi khi ky dang mo;
+    lich_su (ket qua ham lich_su, dict hoac list dict) chi khi ky dong — ky mo thi thay bang ghi chu "khong so".
     Khong bao gio nem loi: hong -> {} (cau tra loi van di, chi mat dong moc)."""
     try:
         ds = _ds(rows)
         nd_ = nd if isinstance(nd, dict) else {}
         moc: Dict[str, Any] = {"ky_mo": bool(nd_.get("ky_mo")), "ke_hoach": ke_hoach(ds, nd_),
-                               "ngang_hang": ngang_hang(ds, nd_), "nhip": None}
+                               "ngang_hang": ngang_hang(ds, nd_), "nhip": None, "lich_su": None}
         if moc["ky_mo"]:
             moc["nhip"] = nhip(ds, nhip_line, nd_.get("nha_may"), nd_, nd_.get("ky"), nd_.get("tinh_den"))
+        if lich_su is not None:
+            ls = [x for x in (lich_su if isinstance(lich_su, list) else [lich_su]) if isinstance(x, dict)]
+            # Ben goi lo truyen lich su cho ky mo -> khong in so ky dong, chi ghi chu (luat ky mo khong so lich su)
+            moc["lich_su"] = ([{"co": False, "so": [], "line": [], "bo": [{"phia": None, "ly_do": "ky_mo",
+                                                                             "nhan": None}],
+                                "ghi_chu": [GHI_CHU_KY_MO]}] if moc["ky_mo"] else ls[:MAX_CHI_SO_LICH_SU])
         return moc
     except Exception as e:  # noqa: BLE001
         logger.warning("tinh_moc loi (%s) -> bo moc", type(e).__name__)
@@ -428,6 +689,87 @@ def _cau_nhip(x: Dict[str, Any], vi: bool) -> str:
     return mau % _fmt(abs(x["chenh"]), vi) if "%s" in mau else mau
 
 
+_LS_EN = {LS_CAO: "higher", LS_THAP: "lower", LS_BANG: "same", LS_TOT: "better", LS_KEM: "worse"}
+_BO_LS_EN = {"ky_mo": "period still running — no comparison with closed periods",
+             "thieu": "%s: no closed-period data in the warehouse — skipped",
+             "0_dong": "%s: 0 rows — skipped", "khong_gop": "%s: cannot be aggregated — skipped",
+             "hien_rong": "current table has no rows — history not compared",
+             "hien_khong_gop": "current table cannot be aggregated — history not compared",
+             "chi_so_la": "unknown metric — history not compared",
+             "khoa_khong_khop": "%s keys do not match the comparison periods — whole table only",
+             "line_thieu": "%d %s(s) not present in the comparison periods"}
+
+
+def _chenh_ls(x: Dict[str, Any], t: str, vi: bool) -> str:
+    """'cao hơn 2,1 điểm (tốt hơn)' — gia tri tuyet doi + chu huong, khong dau +/− (huong da noi bang chu)."""
+    c = chi_so.so(x.get("chenh"))
+    if c is None:
+        return ""
+    h = x.get("huong")
+    if h == LS_BANG or c == 0:
+        return "bằng" if vi else "same"
+    dv = (chi_so.SO.get(t) or {}).get("don_vi", "")
+    don = (" điểm" if vi else " pts") if dv == "%" else (" " + dv if dv else "")
+    s = (h if vi else _LS_EN.get(h, h)) + " " + ("" if vi else "by ") + _fmt(abs(c), vi) + don
+    dg = x.get("danh_gia")
+    if dg in (LS_TOT, LS_KEM):
+        s += " (%s)" % (dg if vi else _LS_EN[dg])
+    return s
+
+
+def _dong_lich_su(ls: Dict[str, Any], vi: bool) -> Tuple[List[str], List[str]]:
+    """(dong van ban, ghi chu) cua mot ket qua lich_su. Ghi chu ban en dung tu ma ly do (bo), khong in tieng Viet."""
+    ghi: List[str] = []
+    if vi:
+        ghi.extend(g for g in ls.get("ghi_chu") or [] if isinstance(g, str))
+    else:
+        for b in ls.get("bo") or []:
+            if not isinstance(b, dict) or b.get("ly_do") not in _BO_LS_EN:
+                continue
+            mau, ld = _BO_LS_EN[b["ly_do"]], b["ly_do"]
+            if ld in ("thieu", "0_dong", "khong_gop"):
+                ten = _TEN_PHIA.get(b.get("phia"), ("", "?"))[1] + (" (%s)" % b["nhan"] if b.get("nhan") else "")
+                ghi.append(mau % ten)
+            elif ld == "khoa_khong_khop":
+                ghi.append(mau % (ls.get("khoa") or "line").capitalize())
+            elif ld == "line_thieu":
+                ghi.append(mau % (b.get("so") or 0, ls.get("khoa") or "line"))
+            else:
+                ghi.append(mau)
+    t = ls.get("chi_so")
+    hien = ls.get("hien") if isinstance(ls.get("hien"), dict) else {}
+    if not ls.get("co") or t not in chi_so.SO or hien.get("gia_tri") is None:
+        return [], ghi
+    m = chi_so.SO[t]
+    ten = m.get("ten_vi" if vi else "ten_en", t)
+    phan = []
+    for x in ls.get("so") or []:
+        if not isinstance(x, dict) or x.get("phia") not in _TEN_PHIA:
+            continue
+        nhan = x.get("nhan")
+        ten_p = _TEN_PHIA[x["phia"]][0 if vi else 1] + ((" " + nhan) if isinstance(nhan, str) and nhan else "")
+        phan.append("%s: %s → %s" % (ten_p, _gt(x.get("gia_tri"), t, vi), _chenh_ls(x, t, vi)))
+    if not phan:
+        return [], ghi
+    dong = [("- Lịch sử kỳ đóng — %s (Σ/Σ) kỳ này %s; " if vi else
+             "- Closed-period history — %s (Σ/Σ) this period %s; ") % (ten, _gt(hien["gia_tri"], t, vi))
+            + "; ".join(phan) + "."]
+    lines = [e for e in ls.get("line") or [] if isinstance(e, dict)]
+    if lines:
+        loai = ls.get("theo") or "line"
+        tung = []
+        for e in lines[:MAX_LINE_LICH_SU]:
+            ss = ", ".join("%s %s → %s" % ("so " + _TEN_PHIA[x["phia"]][0] if vi else "vs " + _TEN_PHIA[x["phia"]][1],
+                                            _gt(x.get("gia_tri"), t, vi), _chenh_ls(x, t, vi))
+                           for x in e.get("so") or [] if isinstance(x, dict) and x.get("phia") in _TEN_PHIA)
+            tung.append("%s %s (%s)" % (e.get("ten"), _gt(e.get("gia_tri"), t, vi), ss))
+        if ls.get("con_lai"):
+            tung.append(("các %s khác (%d) không liệt kê" if vi else "%d other %ss not listed")
+                        % ((loai, ls["con_lai"]) if vi else (ls["con_lai"], loai)))
+        dong.append(("- Lịch sử theo %s: " if vi else "- History by %s: ") % loai + "; ".join(tung) + ".")
+    return dong, ghi
+
+
 def van_ban_moc(moc: Any, vi: Any = True) -> str:
     """Doan MOC NOI TAI cho prompt (<= VAN_BAN_MOC_TOI_DA ky tu, cat theo dong). Khong co moc nao -> ""."""
     try:
@@ -463,6 +805,13 @@ def _van_ban_moc(moc: Any, vi: bool) -> str:
             if kh.get("vuot"):
                 s += ", %s%% above plan" % f(kh["vuot"])
         dong.append(s + ".")
+
+    ls_ds = moc.get("lich_su")
+    for ls in (ls_ds if isinstance(ls_ds, list) else [ls_ds] if isinstance(ls_ds, dict) else [])[:MAX_CHI_SO_LICH_SU]:
+        if isinstance(ls, dict):
+            d, g = _dong_lich_su(ls, vi)
+            dong.extend(d)
+            ghi_chu.extend(g)
 
     nh = moc.get("nhip") if isinstance(moc.get("nhip"), dict) else {}
     ghi_chu.extend(g for g in nh.get("ghi_chu") or [] if isinstance(g, str))
@@ -511,9 +860,12 @@ def _van_ban_moc(moc: Any, vi: bool) -> str:
         ds_ = lambda xs: ", ".join("%s %s%s" % (n, _gt(v, t, vi), (" (%s)" % _diem(c, t, vi)) if c is not None else "")  # noqa: E731
                                    for n, v, c in xs)
         if e.get("muc_chung") is not None:
-            s = ("- Ngang hàng — %s (mức chung bảng %s): %d %s trên, %d %s dưới mức chung; " if vi else
-                 "- Peers — %s (table-wide level %s): %d %s above, %d %s below it; ") % (
-                ten, _gt(e["muc_chung"], t, vi), e.get("tren", 0), dv, e.get("duoi", 0), dv)
+            # Muc chung = nd["tong"] Σ/Σ tren MOI dong (ke ca dong bat thuong bi loai khoi xep hang) -> noi ro
+            s = ("- Ngang hàng — %s (mức chung bảng %s, gồm mọi dòng): " if vi else
+                 "- Peers — %s (table-wide level %s, all rows included): ") % (ten, _gt(e["muc_chung"], t, vi))
+            if isinstance(e.get("tren"), int) and isinstance(e.get("duoi"), int):
+                s += ("%d %s trên, %d %s dưới mức chung; " if vi else "%d %s above, %d %s below it; ") % (
+                    e["tren"], dv, e["duoi"], dv)
         else:
             s = ("- Ngang hàng — %s (không có mức chung bảng): " if vi else "- Peers — %s (no table-wide level): ") % ten
         if e.get("tot_nhat"):

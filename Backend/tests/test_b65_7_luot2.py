@@ -304,9 +304,19 @@ SX = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"fac
 DM = {"kind": "data", "tool": "dung_may", "entity": "loss_time", "args": {"factory": "TMS"}}
 
 
-def km(text, plan=None, fac="TMS", chon=None):
+def km(text, plan=None, fac="TMS", chon=None, quyen=None):
+    """quyen: nha may khac nguoi hoi CO QUYEN (luot 2b, chu SP 16/10) — gia lap ket qua kiem token; None = khong
+    quyen (mac dinh an toan). Kiem token that: tests/test_b65_7_luot2b.py."""
     import copy
-    return asyncio.run(appmod._kiem_ma_go(text, fac, copy.deepcopy(plan) if plan else plan, chon, "vi"))
+    goc = appmod._nha_may_co_quyen
+
+    async def _q(token, fac_api, tool_plan):
+        return [x for x in (quyen or []) if x != fac_api]
+    appmod._nha_may_co_quyen = _q
+    try:
+        return asyncio.run(appmod._kiem_ma_go(text, fac, copy.deepcopy(plan) if plan else plan, chon, "vi"))
+    finally:
+        appmod._nha_may_co_quyen = goc
 
 
 def phan_c():
@@ -320,7 +330,7 @@ def phan_c():
               and {o["value"] for o in r["hoi"][2]} == {"lineCode=X1Y2", "modelCode=X1Y2"})
         r = km("sản lượng x1y2 hôm qua", SX, chon=["lineCode=X1Y2"])
         check("C3 bam lua chon -> chot line", r.get("ma_go") == {"X1Y2": "lineCode"} and not r.get("hoi"))
-        r = km("sản lượng g5095-a00-002 tháng 10", SX)
+        r = km("sản lượng g5095-a00-002 tháng 10", SX, quyen=["FAC01", "DJVN1"])
         check("C4 ma cua DJVN hoi trong TMS -> goi y, khong tu doi (%s)" % (r.get("hoi") or ("",))[0],
               r.get("hoi") and r["hoi"][0] == "ma_go_nha_may_khac" and "DJVN" in r["hoi"][1] and not r.get("ma_go"))
         r = km("sản lượng zz99-1 tháng 10", SX)
@@ -339,7 +349,7 @@ def phan_c():
         check("C9 ma may go thang -> equipmentCode", r.get("ma_go") == {"TMS-029-0001": "equipmentCode"})
         r = km("dừng máy air leak test 7 hôm qua", DM)
         check("C10 so may khong co -> hoi lai, khong doan", r.get("hoi") and r["hoi"][0] == "may_khong_thay")
-        r = km("dừng máy airleak test 1 hôm qua", DM, fac="DJVN")
+        r = km("dừng máy airleak test 1 hôm qua", DM, fac="DJVN", quyen=["FAC01", "DJVN1"])
         check("C11 may TMS hoi o DJVN -> goi y TMS, khong tu doi", r.get("hoi") and r["hoi"][0] == "may_khong_thay"
               and "TMS" in r["hoi"][1] and not r.get("ma_go"))
         r = km("dừng máy airleak test 1 và máy air leak test 2 hôm qua", DM)

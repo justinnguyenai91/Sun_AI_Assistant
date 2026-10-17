@@ -184,7 +184,16 @@ try:
     r = asyncio.run(appmod._kiem_ma_go("tổng sản lượng ab12", "TMS", None, None, "en"))
     check("mo ho en", r["hoi"][0] == "ma_go_mo_ho" and "several lists" in r["hoi"][1])
     check("mo ho opts value khoa=ma", {o["value"] for o in r["hoi"][2]} == {"modelCode=AB12", "lineCode=AB12"})
-    r = asyncio.run(appmod._kiem_ma_go("생산량 g5095-a00-002", "TMS", None, None, "ko"))
+    # luot 2b (chu SP 16/10): goi y nha may khac chi khi co quyen o do -> gia lap co quyen DJVN1
+    _goc_q = appmod._nha_may_co_quyen
+
+    async def _co_dj(token, fac_api, tool_plan):
+        return ["DJVN1"]
+    appmod._nha_may_co_quyen = _co_dj
+    try:
+        r = asyncio.run(appmod._kiem_ma_go("생산량 g5095-a00-002", "TMS", None, None, "ko"))
+    finally:
+        appmod._nha_may_co_quyen = _goc_q
     check("ma nha may khac (ko) -> hoi", r["hoi"][0] == "ma_go_nha_may_khac")
     r = asyncio.run(appmod._kiem_ma_go("sản lượng zz99-xy1 tháng 10", "TMS", None, None, "vi"))
     check("khong thay -> khong hoi, co kq.khong_thay", "hoi" not in r and r["kq"]["khong_thay"] == ["zz99-xy1"])

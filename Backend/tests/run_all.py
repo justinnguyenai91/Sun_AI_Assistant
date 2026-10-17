@@ -226,6 +226,10 @@ UNIT = [
      ["tests/test_b65_7_luot2.py"], ""),
     ("B65-7 lượt 2 tester — mã gõ hoa/thường/vi-en-ko, từ thường không là mã, kho tắt giữ hành vi cũ",
      ["tests/test_b65_7_luot2_tester.py"], ""),
+    # ~3 s, ham thuan + danh muc gia + _token_ok gia (0 Groq / MES / DB): luat chu SP 16/10 ma o nha may khac
+    ("B65-7 lượt 2b — mã/máy chỉ có ở nhà máy khác: gợi ý chỉ khi token có quyền ở đó, không quyền không nạp danh "
+     "mục / không nêu tên; kỳ 'Q3-2026' không là mã; mã gõ cách khoảng ghép đúng một mã",
+     ["tests/test_b65_7_luot2b.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
@@ -916,6 +920,14 @@ UNIT = [
      ["tests/test_b67_danh_muc.py"], ""),
     ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
      ["tests/test_b67_danh_muc_tester.py"], ""),
+    # ~ vai s, Python thuan, 0 kho: lich su ky dong (ky truoc / 3 thang) Σ/Σ, ky so bien, 6 dot bien trong mkdtemp
+    ("B65-3c lượt 3a — mốc lịch sử kỳ đóng: kỳ mở không so, kỳ trước cùng độ dài/tháng lịch, 3 tháng lịch trước "
+     "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "
+     "số ⊂ kiem_so vi/en, ngang hàng từ xep_hang",
+     ["tests/test_moc_lich_su.py"], ""),
+    ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
+     "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
+     ["tests/test_moc_lich_su_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

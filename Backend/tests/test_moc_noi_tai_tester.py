@@ -349,5 +349,8 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
-print("DAT" if not fails else "HONG", "—", fails, "loi /", n, "ca")
+# Log canh bao (stderr) phai ra truoc dong ket qua: run_all lay dong ket qua CUOI
+sys.stderr.flush()
+sys.stdout.flush()
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)
