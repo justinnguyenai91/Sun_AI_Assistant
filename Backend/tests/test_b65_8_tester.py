@@ -150,5 +150,122 @@ for nhan, v in (("roi", "tháng 8 và tháng 10, " * 1000), ("quy", "Q1 vs Q3 " 
     dt = time.perf_counter() - t
     check("redos %s %.2fs" % (nhan, dt), dt < 3.0, dt)
 
+
+# 10. VONG 2 (tester2): cache _mau_khong_khop khong doi ket qua; nam tuong doi x don vi nho
+import random
+import re as _re
+import threading
+import glob
+import contextlib
+
+
+def _tat_cache():
+    return contextlib.nullcontext()
+
+
+def _chay(cau, d):
+    f = te.find(cau, d)
+    h = te.hieu_thoi_gian(cau, d)
+    return (f and (f["from"], f["to"], f["key"])), [(x["span"], x["key"], x["loai"], x.get("from"), x.get("to")) for x in h]
+
+
+_goc = te._mau_khong_khop
+_mau_cau = set()
+_dir = os.path.dirname(os.path.abspath(__file__))
+for _f in sorted(glob.glob(os.path.join(_dir, "test_*.py")))[:400]:
+    try:
+        _src = io.open(_f, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        continue
+    for _m in _re.finditer(r'"([^"\\\n]{6,80})"', _src):
+        _c = _m.group(1)
+        if _re.search(r"\d|th[aá]ng|qu[yý]|n[aă]m|week|month|year|quarter|[가-힣]", _c):
+            _mau_cau.add(_c)
+_mau_cau = sorted(_mau_cau)
+_rng = random.Random(65)
+_mau = [_rng.choice(_mau_cau) for _ in range(2200)] if _mau_cau else []
+_ngay = [date(2026, 1, 1), date(2026, 12, 31), date(2028, 2, 29), HN]
+_cs = {}
+for _i, _c in enumerate(_mau):
+    _d = _ngay[_i % 4]
+    _cs[(_c, _d)] = _chay(_c, _d)           # co cache, xen ke nhieu van ban + nhieu ngay
+te._mau_khong_khop = lambda t: set()        # tat cache
+try:
+    _lech = [k for k, v in _cs.items() if _chay(*k) != v]
+finally:
+    te._mau_khong_khop = _goc
+check("cache on/off %d cau (%d duy nhat) khong lech" % (len(_mau), len(_cs)), len(_mau) >= 2000 and not _lech, _lech[:3])
+
+# luong song song: cung ket qua nhu tuan tu
+_tuan_tu = {k: v for k, v in _cs.items()}
+_keys = list(_cs)[:600]
+_loi = []
+
+
+def _w(ks):
+    for k in ks:
+        if _chay(*k) != _tuan_tu[k]:
+            _loi.append(k)
+
+
+_ths = [threading.Thread(target=_w, args=(random.Random(i).sample(_keys, 300),)) for i in range(8)]
+for _t in _ths:
+    _t.start()
+for _t in _ths:
+    _t.join()
+check("cache 8 luong song song khong lech", not _loi, _loi[:3])
+# NBSP / khoang trang khac nhau: ket qua dung nhu chuan hoa tay
+check("NBSP = cach thuong", _chay("doanh thu tháng\u00a010", HN)[0] == _chay("doanh thu tháng 10", HN)[0], _chay("doanh thu tháng\u00a010", HN))
+# cung van ban, ngay khac / goi lai: phai theo ngay moi
+check("cung cau, ngay khac -> ky khac", ft("quý 4 năm sau", date(2026, 1, 1)) != ft("quý 4 năm sau", date(2027, 6, 1)) or ft("quý 4 năm sau", date(2026, 1, 1)) is None, ft("quý 4 năm sau", date(2026, 1, 1)))
+# bom bo nho: nhieu van ban khac nhau khong vuot
+for _i in range(50):
+    te.find("tháng %d năm 20%d" % (_i % 12 + 1, 10 + _i % 20), HN)
+check("bo nho dem <= 4 van ban", len(te._KHONG_KHOP) <= 4, len(te._KHONG_KHOP))
+
+# nam tuong doi x don vi nho x 3 ngon ngu x ngay ranh gioi
+_NS = {"vi": (("năm sau", 1), ("năm tới", 1), ("năm kia", -2), ("năm ngoái", -1), ("năm nay", 0), ("năm trước", -1)),
+       "en": (("next year", 1), ("last year", -1), ("this year", 0)),
+       "ko": (("내년", 1), ("작년", -1), ("올해", 0))}
+_DV = {"vi": (("tháng 3", 3, 3), ("quý 2", 4, 6), ("quý 4", 10, 12), ("tháng 12", 12, 12), ("tháng 2", 2, 2)),
+       "en": (("March", 3, 3), ("Q2", 4, 6), ("Q4", 10, 12), ("December", 12, 12), ("February", 2, 2)),
+       "ko": (("3월", 3, 3), ("2분기", 4, 6), ("4분기", 10, 12), ("12월", 12, 12), ("2월", 2, 2))}
+import calendar as _cal
+for _d in _ngay:
+    for _lg in ("vi", "en", "ko"):
+        for _n, _dy in _NS[_lg]:
+            for _u, _m1, _m2 in _DV[_lg]:
+                for _c in ((_u + " " + _n), (_n + " " + _u)):
+                    if _lg == "vi" and _n.startswith("năm") and _c.startswith(_n):
+                        continue
+                    y = _d.year + _dy
+                    r = ft(_c, _d)
+                    ok = r is None or r == ("%d-%02d-01" % (y, _m1), "%d-%02d-%02d" % (y, _m2, _cal.monthrange(y, _m2)[1]))
+                    check("nam-td %r @%s -> %s" % (_c, _d, r), ok, r)
+                    if _lg == "vi":
+                        _kd = _c.replace("ă", "a").replace("á", "a").replace("ớ", "o").replace("ó", "o").replace("ú", "u").replace("ý", "y").replace("í", "i").replace("ư", "u").replace("ơ", "o").replace("ớ", "o").replace("ướ", "uo").replace("ước", "uoc").replace("ế", "e").replace("ô", "o")
+                        r2 = ft(_kd, _d)
+                        check("nam-td khong dau %r @%s -> %s" % (_kd, _d, r2), r2 is None or r2 == ("%d-%02d-01" % (y, _m1), "%d-%02d-%02d" % (y, _m2, _cal.monthrange(y, _m2)[1])), r2)
+
+# khong phai "nam sau"
+_d = HN
+for _c in ("3 năm sau", "sau 3 năm nữa", "năm sau khi nhập kho", "những năm tới", "nằm sau", "IDX nam sau CREATE TABLE",
+           "tháng 3 nằm sau tháng 2", "những năm sau này", "năm sau khi mua máy tháng 3"):
+    r = ft(_c, _d)
+    check("khong-nam-sau %r -> %s" % (_c, r), r is None or not (r[0].startswith("2027") and r[1] == "2027-12-31" and r[0] == "2027-01-01"), r)
+for _c in ("3 năm sau", "những năm tới", "nằm sau", "IDX nam sau CREATE TABLE"):
+    r = ft(_c, _d)
+    check("khong-nam-sau strict %r -> %s" % (_c, r), r is None or not r[0].startswith("2027"), r)
+
+# 11. ReDoS vong 2: chuoi lap quanh mau nam tuong doi / nua nam
+for nhan, v in (("namsau", "tháng 3 năm sau " * 1500), ("nuanam", "nửa năm đầu năm nay " * 1200), ("nam-ko", "내년 1분기 " * 2500),
+                ("namkhong", "quý 4 nam " * 3000), ("nbsp", "tháng\u00a03 năm\u00a0sau " * 1500)):
+    t = time.perf_counter()
+    te.find(v, HN)
+    te.hieu_thoi_gian(v, HN)
+    te.find(v, HN)
+    dt = time.perf_counter() - t
+    check("redos2 %s %.2fs" % (nhan, dt), dt < 4.0, dt)
+
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
