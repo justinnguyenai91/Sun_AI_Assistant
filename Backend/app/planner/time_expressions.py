@@ -30,6 +30,27 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {}}
 
+# B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
+# lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
+# MAU KHONG KHOP cau do de lan sau bo qua. Chi nho "khong khop" (tinh chat thuan cua regex tren chuoi, search None
+# <=> finditer rong), khong nho ket qua: test thay _compute/_load gia van thay dung hanh vi. Khoa la doi tuong mau
+# (giu song doi tuong) nen YAML nap lai -> mau moi -> khong dung nham.
+_KK_TOI_DA = 4
+_KHONG_KHOP: Dict[str, set] = {}
+
+
+def _mau_khong_khop(t: str) -> set:
+    s = _KHONG_KHOP.get(t)
+    if s is None:
+        s = set()
+        try:
+            while len(_KHONG_KHOP) >= _KK_TOI_DA:
+                _KHONG_KHOP.pop(next(iter(_KHONG_KHOP)), None)
+        except (RuntimeError, StopIteration):    # luong khac vua sua dict: chi mat bo nho dem, khong sai ket qua
+            pass
+        _KHONG_KHOP[t] = s
+    return s
+
 _MONTH_NAMES = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4,
     "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7, "august": 8, "aug": 8,
@@ -43,7 +64,9 @@ _WEEKDAYS = {
     "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
     "월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5, "일": 6,
 }
-_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4}
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4,
+          # B65-8 L1: so thu tu tieng Anh "3rd quarter"
+          "1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "first": 1, "second": 2, "third": 3, "fourth": 4}
 # Moc khop nhung tu mau thuan ("T9-T7" khong nam = 11 thang?): dung tim, tra None de
 # hoi lai. Neu chi bo qua, muc mot thang phia duoi lay rieng "T9" -> lang le sai ky.
 _HOI_LAI = object()
@@ -240,6 +263,21 @@ def fixed_range(what: str, today: date) -> Optional[tuple]:
         return date(today.year, 1, 1), date(today.year, 12, 31)
     if what == "last_year":
         return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)
+    if what == "year_before_last":
+        return date(today.year - 2, 1, 1), date(today.year - 2, 12, 31)
+    if what == "next_year":
+        return date(today.year + 1, 1, 1), date(today.year + 1, 12, 31)
+    return None
+
+
+def _nam_tu_nhom(g: dict, today: date) -> Optional[int]:
+    """Nam tuong doi tu nhom ten cua macro NAM_TD (ynay/ytruoc/ykia/ysau, ban en them hau to _en); khong co -> None.
+
+    Mot cho doc cho moi muc (khoang thang, khoang quy, nua nam, N thang dau): truoc moi muc tu viet
+    "ynay -> nam nay, ytruoc -> nam ngoai" va quen nam sau / nam kia."""
+    for k, lech in (("ynay", 0), ("ykia", -2), ("ytruoc", -1), ("ysau", 1)):
+        if g.get(k) or g.get(k + "_en"):
+            return today.year + lech
     return None
 
 
@@ -336,6 +374,10 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         return a, today
 
     if rule == "last_n":
+        # B65-8: "0 ngay gan nhat", "최근 0일", "지난 0개월": 0 don vi la khong co ky; truoc last_n_range nang len 1
+        # (lang le ra hom nay / 1 thang). Khong doan -> hoi lai.
+        if g.get("n") is not None and int(g["n"]) == 0:
+            return _HOI_LAI
         return last_n_range(int(g.get("n") or 1), params.get("unit"), today)
 
     if rule == "year":
@@ -355,6 +397,8 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             return _HOI_LAI                       # "nam 0000": khong doan thanh 2000
         m1 = _MONTH_NAMES.get(str(g.get("mn1") or "").lower()) or int(g.get("m1") or 0)
         m2 = _MONTH_NAMES.get(str(g.get("mn2") or "").lower()) or int(g.get("m2") or 0)
+        if "m1" not in g and "mn1" not in g:
+            m1 = m2                               # B65-8 "01-31/08/2026": mau khong co thang dau = cung thang
         d1, d2 = int(g.get("d1") or 0), int(g.get("d2") or 0)
         if y1g and y2g:
             a, b = _safe(y1g, m1, d1), _safe(y2g, m2, d2)
@@ -409,13 +453,13 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             return _HOI_LAI
         # Nam ghi o cuoi cum ("thang 11 den thang 2 nam 2026") thuoc ve thang CUOI:
         # gan cho ca hai thi khoang vat nam bi dao nguoc.
-        y2 = (_year4(g.get("y2")) or _year4(g.get("y"))
-              or (today.year if g.get("ynay") else None)
-              or (today.year - 1 if g.get("ytruoc") else None))
+        y2 = _year4(g.get("y2")) or _year4(g.get("y")) or _nam_tu_nhom(g, today)
         if params.get("abbr") and not (y1 or y2):
             # "T2-T6" trong xuong la thu 2 den thu 6: chi nhan la thang khi co dau
             # hieu thang (T1/T8..T12 khong phai thu, "T02" khong ai viet cho thu).
-            ends = (str(g.get("m1") or ""), str(g.get("m2") or ""))
+            # B65-8: xet ca cac thang GIUA ("T2 T8 T3"): co T8 thi ca chuoi la thang; thu tu lon xon do
+            # _tach_liet_ke danh hoi lai (truoc bo ca chuoi, muc "T8" le lay mot thang).
+            ends = (str(g.get("m1") or ""), str(g.get("m2") or "")) + tuple(re.findall(r"\d+", g.get("giua") or ""))
             if not any(s.startswith("0") or int(s) == 1 or int(s) >= 8 for s in ends):
                 return None
         if y1 and y2:
@@ -453,8 +497,12 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             if not (_nam_hop_le(y1) and _nam_hop_le(y2) and 1 <= q1 <= 4 and 1 <= q2 <= 4) or (y1, q1) > (y2, q2):
                 return _HOI_LAI
             return _quarter_range(y1, q1)[0], _quarter_range(y2, q2)[1]
-        y = int(g.get("yt") or 0)
+        y = int(g.get("yt") or 0) or _nam_tu_nhom(g, today) or 0   # B65-8 "... den het quy 4 nam nay / nam sau"
         if g.get("thua") or not (1 <= q1 <= q2 <= 4) or not _nam_hop_le(y):
+            return _HOI_LAI
+        if g.get("noi") and _NOI_LIET_KE_RE.search(g["noi"]) and q2 != q1 + 1:
+            # B65-8 (H34): "nam 2026 quy 1 va 3" — liet ke hai quy KHONG lien; dau sau chi la so tran nen khong tach
+            # duoc tung ky (_tach_liet_ke can dau hieu quy o moi dau). Khong gop thanh Q1..Q3 -> hoi lai.
             return _HOI_LAI
         return _quarter_range(y, q1)[0], _quarter_range(y, q2)[1]
 
@@ -462,7 +510,7 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         # B64-5c "N thang dau/cuoi nam Y". Khong co nam -> nam nao (nay? vua xong?) khong chac -> hoi lai;
         # N ngoai 1..12 khong phai mot phan cua nam -> hoi lai, khong cat bot.
         n = int(g.get("n") or 0)
-        y = int(g.get("year") or 0)
+        y = int(g.get("year") or 0) or _nam_tu_nhom(g, today) or 0
         if not 1 <= n <= 12 or not 1900 <= y <= 2100:
             return _HOI_LAI
         if str(g.get("pos") or "").lower()[:1] in ("đ", "d", "f"):
@@ -506,6 +554,18 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         a, b = _quarter_range(today.year, q)
         if a > today:
             a, b = _quarter_range(today.year - 1, q)
+        return a, b
+
+    if rule == "half":
+        h = str(g.get("h") or "").lower()
+        n = 1 if h[:1] in ("1", "f", "d", "đ", "상") else 2
+        y = g.get("year") or g.get("year2") or _nam_tu_nhom(g, today)
+        # Chua co nam: tam lay nua gan nhat da bat dau (cung cach quy tran) de _ky_nam_tuong_doi doi nam khi co
+        # "nam nay"/"last year" ke ben; khong ghep duoc thi hieu_thoi_gian chuyen thanh hoi lai.
+        yy = int(y) if y else today.year
+        a, b = date(yy, 6 * n - 5, 1), _month_range(yy, 6 * n)[1]
+        if not y and a > today:
+            a, b = date(yy - 1, 6 * n - 5, 1), _month_range(yy - 1, 6 * n)[1]
         return a, b
 
     if rule == "day":
@@ -563,25 +623,61 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     today = today or today_vn()
     cfg = _load()
     guard = cfg.get("guard") or {}
+    hs_cache: List[List[Dict[str, Any]]] = []
+    bo_qua = False
+    kk = _mau_khong_khop(t)
+
+    def _hs() -> List[Dict[str, Any]]:
+        if not hs_cache:
+            hs_cache.append(hieu_thoi_gian(t, today))
+        return hs_cache[0]
+
     for e in cfg["entries"]:
         if _la_muc_yeu(e):
             continue                              # muc yeu khong bao gio la moc; khong co moc nao thi van None
         for lang, pat in e["patterns"]:
+            if pat in kk:
+                continue
             m = pat.search(t)
             if not m:
+                kk.add(pat)
                 continue
             if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                 return None                       # cau dang khoang ma khong doc duoc -> hoi lai
             r = _tinh(e, m, today)
             if r is _HOI_LAI:
+                # B65-8: cum hoi lai co the bi hieu_thoi_gian bo sau khi xet ca cau ("ma Q1-Q2" kem ngay ro) -> khi
+                # do khong con gi chua ro, tim tiep moc that. Con cum hoi lai nao thi van None nhu cu.
+                # ("ma Q1-Q2" nhung muc khoang quy mo ho cung khop "Q1-Q2" truoc muc ngay).
+                # Chi xay ra khi cau co ma (muc params ma) VA co ngay/thang ro (_bo_ma_quy) -> loc re truoc, khong
+                # chay them mot luot hieu_thoi_gian cho moi cau hoi lai (chuoi dai "Q3-Q3-..." x2 thoi gian).
+                if _CO_THE_BO_MA.search(t) and _co_muc_ma(cfg, t) and not any(x["loai"] == "hoi_lai" for x in _hs()):
+                    bo_qua = True
+                    break
                 return None
             if r:
                 # B64-5 v3: cau co BAT KY cum hoi_lai nao thi ca ky la chua ro. Tra moc con lai ("sau ngay
                 # 5/9 truoc ngay 20/9" -> 06/09..hom nay) la nuot phan nguoi dung da gioi han -> sai so lang
                 # le. Chi xet khi da co moc: cau khong moc (da so) khoi ton them mot luot hieu_thoi_gian.
-                hs = hieu_thoi_gian(t, today)
+                hs = _hs()
                 if any(x["loai"] == "hoi_lai" for x in hs):
                     return None
+                if bo_qua and not any(x["loai"] == "moc" and x["span"][0] <= m.start() and m.end() <= x["span"][1]
+                                      for x in hs):
+                    break                         # "Q1" trong ma "Q1-Q2" da bi bo: khong phai moc, tim tiep
+                # B65-8 (H34): moc nay chi la mot dau cua ky lien da gop ("Q3 va Q4 nam 2026": muc quy le khop
+                # "Q4 nam 2026") -> tra ca khoang gop, khong mot quy.
+                gop = next((x for x in hs if x.get("nhom") == "lien"
+                            and x["span"][0] <= m.start() and m.end() <= x["span"][1]), None)
+                # B65-8 L1: "nam nay" / "quy 3" vua khop da duoc _ky_nam_tuong_doi gop thanh "quy 3 nam nay" ->
+                # tra cum gop (Q3/2026), khong phai ca nam / quy 3 nam doan.
+                if gop is None and (e["key"] in _NAM_TUONG_DOI or e["key"] in _DOI_NAM_DUOC) and not any(
+                        x["key"] == e["key"] and x["text"] == m.group(0).strip() for x in hs):
+                    gop = next((x for x in hs if x["loai"] == "moc"
+                                and x["span"][0] <= m.start() and m.end() <= x["span"][1]), None)
+                if gop is not None:
+                    return {"from": gop["from"], "to": gop["to"], "key": gop["key"], "lang": lang,
+                            "text": gop["text"]}
                 # B64-5 v7 (luat A): moc nam da nhuong cho moc cu the dinh sau ("cua 2026 quy 3") ->
                 # khong con trong danh sach; tim tiep o cac muc sau de ra dung moc cu the do.
                 if e["rule"] == "year" and not any(
@@ -688,6 +784,11 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
              "chia_nhom" : xin chia theo don vi ("theo tuan"), key = day..year, do_chi_tiet = don vi
     Bat bien voi find(): find() khac None -> trong ket qua co moc cung from/to/key/text.
     B64-5 v3: co phan tu hoi_lai -> find() None (ca ky chua ro, khong tra moc con lai).
+    B65-8 (H34) them truong "nhom" (chi co o cac phan tu duoi):
+      nhom = "lien": moc gop tu nhieu ky lien nhau ("Q3 va Q4 nam 2026" -> 01/07..31/12), key month_span.
+      nhom = "roi" : mot trong cac ky KHONG lien ("Q1 va Q3"): loai = "hoi_lai" nhung VAN co from/to/do_chi_tiet
+                     cua rieng ky do. Tam hoi lai (find() None, lop goi da biet hoi lai) cho toi khi lop chon cong
+                     cu biet lay rieng tung ky (B65-8 L4); de "moc" thi lop goi thay find() None se ke thua ky cu.
     """
     raw = str(cau or "")
     t = raw.strip()
@@ -700,12 +801,17 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     out: List[Dict[str, Any]] = []
     phu = bytearray(len(t))
     bat_dau: Dict[int, tuple] = {}          # vi tri dau cum -> (key, loai)
+    kk = _mau_khong_khop(t)
     # Uu tien theo thu tu YAML (giong find), tham lam: cum da nhan thi muc sau khong chong len.
     for e in cfg["entries"]:
         if _la_muc_yeu(e):
             continue                          # muc yeu xet CUOI (_them_cum_yeu)
         for lang, pat in e["patterns"]:
+            if pat in kk:
+                continue
+            khop = False
             for m in pat.finditer(t):
+                khop = True
                 s, en = m.span()
                 if en <= s or any(phu[s:en]):
                     continue
@@ -723,8 +829,14 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 out.append(x)
                 _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
                 bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
+            if not khop:
+                kk.add(pat)
+    _bo_ma_quy(cfg, out)
     _moc_cut(t, lead, out, phu, bat_dau)
     _nam_co_duoi(t, lead, out, bat_dau)
+    _tach_liet_ke(t, lead, out, bat_dau)
+    _gop_ky_rieng(t, lead, out, phu, bat_dau)
+    _ky_nam_tuong_doi(t, lead, out, phu, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
     _them_cum_yeu(t, lead, cfg, out, phu)
@@ -762,8 +874,9 @@ def _them_cum_yeu(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: 
 # 20/9" (ngay tran khong thanh moc nen khong thay o danh sach) hay con cum thoi gian khac -> can
 # tren/ky that nam o cho khac: doan hom nay la sai so lang le, nen hoi lai.
 _NOI_NGAY = r"[\s,​‌‍⁠﻿­]*"
+# B65-8: moi dau gach Unicode (nhu macro GACH cua YAML), khong chi - – — ~
 _CAN_SAU_NGAY = re.compile(
-    _NOI_NGAY + r"(?:-|–|—|~|->|→)" + _NOI_NGAY + r"(?:ng[aà]y\s*)?\d", re.I)
+    _NOI_NGAY + r"(?:->|[\-‐-―−~～〜]|→)" + _NOI_NGAY + r"(?:ng[aà]y\s*)?\d", re.I)
 _CAN_TU = re.compile(
     r"(?:\b(?:[dđ][eế]n|t[oớ]i|until|till|through|thru|to)\b|->|→)" + _NOI_NGAY
     + r"(?:(?:ng[aà]y|the|h[eế]t|cu[oố]i)\s*)?\d", re.I)
@@ -799,6 +912,12 @@ def _moc_cut(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, bat_d
         m_sau = _SO_DINH_SAU.match(t, e) if t[s:e][-1:].isdigit() else None
         m_truoc = _THANG_TRUOC.search(t[max(0, s - 40):s])
         if not m_sau and not m_truoc:
+            continue
+        # B65-8 L1 vong 2: nam TUONG DOI sau mot thang da doc duoc ("thang 3 nam truoc nua", "thang 1 nam sau") khong
+        # phai bi cat: _ky_nam_tuong_doi ghep thanh thang cua nam do. Cho truoc con trong ("thang 13 nam sau": thang
+        # sai khong thanh cum) thi van hoi lai nhu cu.
+        if (not m_sau and x["key"] in _NAM_TUONG_DOI
+                and any(phu[s - (len(t[max(0, s - 40):s]) - m_truoc.start()):s])):
             continue
         s2 = s - (len(t[max(0, s - 40):s]) - m_truoc.start()) if m_truoc else s
         e2 = m_sau.end() if m_sau else e
@@ -869,6 +988,119 @@ def _nam_co_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int
         out[:] = [x for x in out if id(x) not in bo]
 
 
+# B65-8 L1 (dieu phoi 16/10): "quy 3 nam nay", "Q1 last year", "올해 3분기", "nua dau nam nay" — don vi trong nam
+# KHONG kem nam so + nam TUONG DOI ke ben. Truoc: hai cum rieng, find() ra muc dung truoc trong YAML la CA nam
+# (so sai lang le). Thang da dung nho muc YAML rieng ("thang 3 nam nay", "작년 3월"); o day lam CHUNG cho
+# quy / nua nam / thang (ca thu tu nguoc "nam nay thang 3", "this year's Q3") thay vi them mau cho tung cach noi.
+_NAM_TUONG_DOI = frozenset({"this_year", "last_year", "next_year", "year_before_last"})  # vong 2: + nam sau / nam kia
+# don vi doi duoc nam: ky lich co dinh trong nam (khong vat nam) -> giu thang/ngay, chi thay nam
+_DOI_NAM_DUOC = {"quarter": "quarter_year", "month": None, "half_year": "half_year"}
+# chi khoang trang / dau phay / gioi tu / "'s" giua hai cum ("quy 3, nam nay"); "va", "so voi" = hai ky khac
+# nhau -> khong ghep
+_KT_LOP_SOM = "\\s\u200b-\u200d\u2060\ufeff\u00a0"   # = _KT_LOP (khai bao sau trong file)
+_GIUA_NAM_TD = re.compile(
+    r"[%s,]*(?:(?:of|in|c[uủ]a|tr[oò]ng|['’]s)(?![^\W\d_])[%s]*)?" % (_KT_LOP_SOM, _KT_LOP_SOM), re.I)
+_NAM_SO_TRONG = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_NAM_SAU_KHONG_DAU = re.compile(r"(?:nam\W*(?:sau|toi|ke\W*tiep|tiep\W*theo)|sang\W*nam)", re.I)
+# nam tuong doi PHIA SAU tu dau/cuoi/sau cua nua nam: "nua nam sau" tran (khong co nam) khong duoc tinh la "nam sau"
+_NAM_TD_TRONG = re.compile(r"(?:[dđ][aầ]u|cu[oố]i|sau)\W*(?:c[uủ]a\W*)?n[aă]m\W*(?:nay|ngo[aá]i|tr[uư][oớ]c|kia|sau|t[oớ]i"
+                           r"|k[eế]\W*ti[eế]p|ti[eế]p\W*theo|v[uừ]a\W*(?:qua|r[oồ]i)|hi[eệ]n\W*(?:t[aạ]i|nay))"
+                           r"(?![^\W\d_])", re.I)
+# don vi nho hon nam ma la ky TUONG DOI / so thu tu khong chac ("quy nay nam ngoai", "tuan 3 nam nay",
+# "thang nay nam ngoai"): khong doan -> hoi lai
+_CHI_TIET_NHO = frozenset({"ngay", "tuan", "thang", "quy"})
+
+
+def _ky_nam_tuong_doi(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray,
+                      bat_dau: Dict[int, tuple]) -> None:
+    ds = sorted((x for x in out if x["loai"] in ("moc", "hoi_lai")), key=lambda x: x["span"])
+    bo, them = set(), []
+    for i, y in enumerate(ds):
+        if y["key"] not in _NAM_TUONG_DOI or y["loai"] != "moc" or id(y) in bo:
+            continue
+        for j in (i - 1, i + 1):              # uu tien cum dung TRUOC ("quy 3 nam nay"), roi cum sau ("올해 3분기")
+            if not 0 <= j < len(ds) or id(ds[j]) in bo:
+                continue
+            x = ds[j]
+            a, b = (x, y) if j < i else (y, x)
+            s_giua, e_giua = a["span"][1] - lead, b["span"][0] - lead
+            if e_giua - s_giua > 12 or not _GIUA_NAM_TD.fullmatch(t, s_giua, e_giua):
+                continue
+            if _NAM_SO_TRONG.search(x["text"]) or x["key"] in _NAM_TUONG_DOI or x["key"] in ("year", "year_range"):
+                break                          # da co nam rieng: khong chong hai nam
+            s, e = a["span"][0] - lead, b["span"][1] - lead
+            if x["loai"] == "moc" and x["key"] in _DOI_NAM_DUOC:
+                nam = int(y["from"][:4])
+                f, to = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
+                f2, to2 = date(nam, f.month, 1), _month_range(nam, to.month)[1]
+                key = _DOI_NAM_DUOC[x["key"]] or ("month_last_year" if y["key"] == "last_year" else "month_year")
+                z = _phan_tu(t, s, e, lead, key=key, loai="moc", **{
+                    "from": f2.isoformat(), "to": to2.isoformat(), "do_chi_tiet": _do_chi_tiet(f2, to2)})
+            elif x["loai"] == "hoi_lai" or x.get("do_chi_tiet") in _CHI_TIET_NHO:
+                z = _phan_tu(t, s, e, lead, key=x["key"], loai="hoi_lai")
+            else:
+                break
+            bo |= {id(x), id(y)}
+            bat_dau.pop(x["span"][0] - lead, None)
+            bat_dau.pop(y["span"][0] - lead, None)
+            bat_dau[s] = (z["key"], z["loai"])
+            _danh_dau(phu, s, e)
+            them.append(z)
+            break
+    if bo:
+        out[:] = [x for x in out if id(x) not in bo] + them
+        _noi_sau_gop(t, lead, out, phu, bat_dau, them)
+    # "nam sau" / "sang nam" KHONG dau dung rieng: co the la "nằm sau" ("IDX nam sau CREATE TABLE") -> khong chac la
+    # nam 2027 -> hoi lai. Da ghep voi quy/thang ("quy 4 nam sau") thi o tren da thanh cum khac, khong toi day.
+    for x in out:
+        if x["key"] == "next_year" and x["loai"] == "moc" and _NAM_SAU_KHONG_DAU.fullmatch(x["text"]):
+            x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+            bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
+    # nua nam khong co nam nao (ca so lan tuong doi): khong doan nam -> hoi lai
+    for x in out:
+        if (x["key"] == "half_year" and x["loai"] == "moc" and not _NAM_SO_TRONG.search(x["text"])
+                and not _NAM_TD_TRONG.search(x["text"])
+                and not any(x is z for z in them)):
+            x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+            bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
+
+
+def _noi_sau_gop(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, bat_dau: Dict[int, tuple],
+                 them: List[Dict[str, Any]]) -> None:
+    # Cum vua gop ("quy 3 nam nay") chay SAU _gop_ky_rieng nen chua duoc xet noi voi ky khac. Xet lai o day theo
+    # cung luat H34, thien ve hoi lai: "va"/"," + ky khac -> lien (gop) hoac roi; "den"/"-" + ky khac hay "den nay"
+    # -> hoi lai (khoang qua nam tuong doi chua chac, khong lang le lay mot dau).
+    xs = sorted((x for x in out if x["loai"] in ("moc", "hoi_lai")), key=lambda x: x["span"])
+    moi = {id(z) for z in them}
+    for i, x in enumerate(xs):
+        if id(x) not in moi or x["loai"] != "moc":
+            continue
+        for j in (i - 1, i + 1):
+            if not 0 <= j < len(xs):
+                continue
+            a, b = (xs[j], x) if j < i else (x, xs[j])
+            khe = t[a["span"][1] - lead:b["span"][0] - lead]
+            if len(khe) > _KHE_TOI_DA:
+                continue
+            if _GAP_LIET_KE.fullmatch(khe) and a["loai"] == "moc" and b["loai"] == "moc" and a.get("from"):
+                fa, ta = date.fromisoformat(a["from"]), date.fromisoformat(a["to"])
+                fb, tb = date.fromisoformat(b["from"]), date.fromisoformat(b["to"])
+                if ta + timedelta(days=1) == fb:
+                    _thanh_lien(t, lead, out, phu, bat_dau, [a, b], None, b["span"][1] - lead, fa, tb)
+                else:
+                    _thanh_roi(a, (fa, ta), bat_dau, lead)
+                    _thanh_roi(b, (fb, tb), bat_dau, lead)
+                return                         # danh sach out da doi: dung (mot cau thuong chi mot cap)
+            if _GAP_KHOANG.fullmatch(khe) and khe.strip():
+                _thanh_hoi_lai(a, bat_dau, lead)
+                _thanh_hoi_lai(b, bat_dau, lead)
+                return
+        e = x["span"][1] - lead
+        m = _GAP_KHOANG.match(t, e)
+        if m and m.end() > e and t[e:m.end()].strip() and _SAU_KHOANG_TG.match(t, m.end()):
+            _thanh_hoi_lai(x, bat_dau, lead)
+
+
 def _after_day_con_can(t: str, lead: int, out: List[Dict[str, Any]]) -> None:
     for x in out:
         if x["key"] != "after_day" or x["loai"] != "moc":
@@ -934,6 +1166,385 @@ def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, t
         out.append(x)
         _danh_dau(phu, x["span"][0] - lead, x["span"][1] - lead)
     return out
+
+
+# ------------------------------------------------------------------ ky lien / ky roi (B65-8, H34)
+# Chu SP 14/10 (H34=a): "Q3 va Q4 nam 2026", "thang 7 va thang 8" la MOT khoang lien; hai ky KHONG lien ("Q1 va Q3")
+# khong gop thanh Q1..Q3 ma lay rieng tung ky. Truoc day moi quy la mot moc rieng va find() tra moc dau theo thu tu
+# YAML (Q4 2026, mat Q3); thang thi month_span gop "thang 1 va thang 3" thanh 1..3 (lay ca thang 2 lang le).
+# Lam o day (sau khi da co moi cum, biet vi tri) thay vi them regex liet ke cho tung cach viet: moi cach viet mot ky
+# (quy/Q/quarter/분기, thang/T/ten thang/월, co hay khong nam) da co muc rieng — chi can noi chung lai.
+_KT_LOP = "\\s\u200b-\u200d\u2060\ufeff\u00a0"
+_KT_CHUOI = " \t\r\n\u200b\u200c\u200d\u2060\ufeff\u00a0"
+_GACH_LOP = "\\-\u2010-\u2015\u2212~\uff5e\u301c"
+# noi LIET KE giua hai ky (ca dau phay + "va", Han 와/과/및 dinh sau so)
+_NOI_LIET_KE_RE = re.compile(r"(?:,|&|\bv[aà]\b|\band\b|\bv[oớ]i\b|\bvs\b|와|과|및|이랑|하고)", re.I)
+_GAP_LIET_KE = re.compile(
+    r"[{k}]*(?:(?:,|&|\bv[aà]\b|\band\b|\bso[{k}]+v[oớ]i\b|\bv[oớ]i\b|\bvs\b\.?|와|과|및|이랑|하고)[{k}]*)+".format(k=_KT_LOP),
+    re.I)
+_GAP_TRANG = re.compile(r"[{k}]+".format(k=_KT_LOP))
+# noi KHOANG; "den het"/"toi cuoi" = den het ky sau
+_NOI_KHOANG_RE = re.compile(
+    r"(?:-+>|→|[{g}]|\b(?:[dđ][eế]n|t[oớ]i|to|until|through|thru)\b|에서|부터)".format(g=_GACH_LOP), re.I)
+_GAP_KHOANG = re.compile(
+    r"[{k}]*(?:-+>|→|[{g}]|\b(?:[dđ][eế]n|t[oớ]i|to|until|through|thru)\b|에서|부터)(?:[{k}]*\b(?:h[eế]t|cu[oố]i)\b)?[{k}]*"
+    .format(k=_KT_LOP, g=_GACH_LOP), re.I)
+# sau noi khoang la mot moc thoi gian (khong tinh so tran: "Q3 - 50 may" la so dem)
+_SAU_KHOANG_TG = re.compile(
+    r"(?:qu[yý]|quarter|q\d|th[aá]ng|month|t\d|\d{{1,2}}[{k}]*/[{k}]*\d|\d{{4}}-\d|ng[aà]y|tu[aầ]n|week|h[oô]m|today|yesterday"
+    r"|nay\b|gi[oờ]\b|hi[eệ]n|now\b|\d{{1,2}}\s*(?:월|분기)"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)".format(k=_KT_LOP), re.I)
+# nam dinh SAU ca chuoi ky ("quy 3 va quy 4 2026"); 까지 (Han: "... den")
+_DUOI_NAM_KY = re.compile(
+    r"[{k}]*(?:(?:,|/|n[aă]m|of|in|year)[{k}]*)?(?P<y>(?:19|20)\d{{2}})(?!\d)".format(k=_KT_LOP), re.I)
+_DUOI_KAJI = re.compile(r"[{k}]*까지".format(k=_KT_LOP))
+# dau hieu mot ky trong cum (tach cum khoang/liet ke thanh tung ky)
+_TOK_QUY = re.compile(
+    r"(?:qu[yý][{k}]*|quarter[{k}]*|(?<![a-z0-9])q)(?P<n>\d{{1,2}}|iv|v|i{{1,3}})(?!\w)|(?<!\d)(?P<nk>\d{{1,2}})\s*분기"
+    .format(k=_KT_LOP), re.I)
+_TOK_THANG = re.compile(
+    r"(?:th[aá]ng[{k}]*|(?<![a-z0-9])t)(?P<n>1[0-2]|0?[1-9])(?!\d)|(?<!\d)(?P<nk>1[0-2]|0?[1-9])\s*월"
+    r"|\b(?P<ten>january|february|march|april|may|june|july|august|september|october|november|december)\b"
+    r"|(?<![\d/.])(?P<ns>1[0-2]|0?[1-9])(?=/(?:19|20)\d{{2}}(?!\d))"   # "11/2025 va 02/2026"
+    .format(k=_KT_LOP), re.I)
+# bo phan nam dinh vao mot dau ("T7/2025 va", "thang 9 nam 2026 ->") truoc khi xet dau noi (gach cua "-2025" khong
+# phai noi khoang)
+_NAM_TRONG_KHE = re.compile(
+    # khoang trang chi duoc sau mot dau "/ - nam": "[k]*" dung dau mau se quet lai ca dai trang o MOI vi tri (O(n^2),
+    # "thang 9" + 10000 dau cach mat 5 s)
+    r"(?:(?:/|[{g}]|n[aă]m)[{k}]*)?(?:\d{{4}}|nay\b|ngo[aá]i\b|tr[uư][oớ]c\b)".format(k=_KT_LOP, g=_GACH_LOP), re.I)
+# "3분기~2026년 1분기": gach dung TRUOC nam cua dau sau la noi khoang (khe chi con gach + nam), khong phai "T8-2025"
+_GACH_TRUOC_NAM = re.compile(r"[{k}]*[{g}][{k}]*(?:19|20)\d{{2}}(?!\d)[{k}]*(?:년)?[{k}]*".format(k=_KT_LOP, g=_GACH_LOP))
+# nam dinh ngay sau mot ky trong cum ("T8/2025", "thang 8 nam 2025", "T8-2025")
+_NAM_SAU_TOK = re.compile(
+    r"(?:[{k}]*(?:/|[{g}]|n[aă]m))?[{k}]*(?P<y>(?:19|20)\d{{2}})(?!\d)".format(k=_KT_LOP, g=_GACH_LOP), re.I)
+_DUOI_NOI_RE = re.compile(
+    r"(?:[{k},&]|\bv[aà]\b|\band\b|\bso\b|\bv[oớ]i\b|\bvs\b\.?|와|과|및)+$".format(k=_KT_LOP), re.I)
+_KEY_QUY = frozenset({"quarter", "quarter_year"})
+_KEY_THANG = frozenset({"month", "month_year", "month_last_year"})
+_KEY_NAM_RO = frozenset({"quarter_year", "month_year", "month_last_year"})
+_KEY_NAM_DUOI = frozenset({"this_year", "last_year", "next_year", "year_before_last", "year"})
+# toi da ky tu giua hai ky trong cung mot chuoi ("Q3 , va Q4"): dai hon thi khong phai mot cum
+_KHE_TOI_DA = 24
+
+
+_BETWEEN_TRUOC = re.compile(r"\bbetween[{k}]*$".format(k=_KT_LOP), re.I)
+
+
+def _LA_BETWEEN(t: str, s: int, g: str) -> bool:
+    # en "between X and Y": "and" la noi KHOANG, khong phai liet ke
+    return bool(re.match(r"between\b", g, re.I) or _BETWEEN_TRUOC.search(t[max(0, s - 16):s]))
+
+
+def _bo_noi_cuoi(doan: str) -> str:
+    # bo dau noi o cuoi mot ky ("T1 va " -> "T1"). Khong chay regex "(...)+$" tren ca doan: dai trang dai -> O(n^2).
+    doan = doan.rstrip(_KT_CHUOI)
+    duoi = doan[-_KHE_TOI_DA:]
+    return doan[:len(doan) - len(duoi)] + _DUOI_NOI_RE.sub("", duoi)
+
+
+# dau hieu cau co ngay / thang ro (dieu kien de _bo_ma_quy bo ma "Q1-Q2"); thua cung duoc, chi la loc nhanh
+_CO_THE_BO_MA = re.compile(
+    r"\d\s*[/.\-]\s*\d|th[aá]ng|month|월|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
+
+
+def _co_muc_ma(cfg: dict, t: str) -> bool:
+    return any(pat.search(t) for e in cfg["entries"] if (e.get("params") or {}).get("ma") for _l, pat in e["patterns"])
+
+
+def _bo_ma_quy(cfg: dict, out: List[Dict[str, Any]]) -> None:
+    # "loi ma Q1-Q2 ngay 5/10/2026": cau da co ngay / thang co nam ro thi "Q1-Q2" viet lien la ma, khong phai ky.
+    # Khong co ngay ro thi van hoi lai (muc quarter_ma). Chi bo phan tu, de mat na phu: khong muc nao lay lai cho do.
+    ma = {e["key"] for e in cfg["entries"] if (e.get("params") or {}).get("ma")}
+    if not ma or not any(x["key"] in ma for x in out):
+        return
+    if any(x["loai"] == "moc" and x["key"] in ("day_full", "day_text", "day_month", "date_range", "month_year")
+           for x in out):
+        out[:] = [x for x in out if x["key"] not in ma]
+
+
+def _so_ky(m, don_vi: str) -> int:
+    if don_vi == "thang" and m.group("ten"):
+        return _MONTH_NAMES[m.group("ten").lower()]
+    v = (m.group("n") or m.group("nk") or (m.groupdict().get("ns")) or "").lower()
+    return _ROMAN.get(v) or (int(v) if v.isdigit() else 0)
+
+
+def _ky_cua(d: date, don_vi: str) -> int:
+    return d.month if don_vi == "thang" else (d.month - 1) // 3 + 1
+
+
+def _khoang_ky(don_vi: str, y: int, n: int) -> tuple:
+    return _month_range(y, n) if don_vi == "thang" else _quarter_range(y, n)
+
+
+def _ke_tiep(a: tuple, b: tuple, don_vi: str) -> bool:
+    # (nam, so ky) b ngay sau a: cung nam +1, hoac cuoi nam -> dau nam sau
+    toi_da = 12 if don_vi == "thang" else 4
+    return b == (a[0], a[1] + 1) or (a[1] == toi_da and b == (a[0] + 1, 1))
+
+
+def _thanh_hoi_lai(x: Dict[str, Any], bat_dau: Dict[int, tuple], lead: int) -> None:
+    x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+    x.pop("nhom", None)
+    bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
+
+
+def _thanh_roi(x: Dict[str, Any], r: tuple, bat_dau: Dict[int, tuple], lead: int) -> None:
+    x.update({"loai": "hoi_lai", "nhom": "roi", "from": r[0].isoformat(), "to": r[1].isoformat(),
+              "do_chi_tiet": _do_chi_tiet(r[0], r[1])})
+    bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")
+
+
+def _tach_liet_ke(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int, tuple]) -> None:
+    """Mot cum month_span (regex da gop) la LIET KE nhieu ky: lien -> giu, khong lien -> tach thanh tung ky roi.
+
+    "thang 1 va thang 3" -> roi T1, T3; "T8 T9 T10" -> giu 8..10; "T2 T8 T3" (lon xon) -> hoi lai. Cum KHOANG ("T7 den
+    T9") giu nguyen: hai dau la khoang. Khoang lan liet ke 3+ ky ("T7-T9 va T11") -> khong chac, hoi lai.
+    """
+    moi: List[Dict[str, Any]] = []
+    for x in out:
+        if x["loai"] != "moc" or x["key"] != "month_span":
+            continue
+        s, e = x["span"][0] - lead, x["span"][1] - lead
+        g = t[s:e]
+        don_vi, toks = "quy", list(_TOK_QUY.finditer(g))
+        if len(toks) < 2:
+            don_vi, toks = "thang", list(_TOK_THANG.finditer(g))
+        if len(toks) < 2:
+            continue
+        khe = [_NAM_TRONG_KHE.sub(" ", g[toks[i].end():toks[i + 1].start()]) for i in range(len(toks) - 1)]
+        if len(toks) == 2 and _LA_BETWEEN(t, s, g):
+            continue                                # "between November and February" = khoang
+        co_khoang = [bool(_NOI_KHOANG_RE.search(k)) or bool(_GACH_TRUOC_NAM.fullmatch(g[toks[i].end():toks[i + 1].start()]))
+                     for i, k in enumerate(khe)]
+        chi_lien = False
+        if any(co_khoang):
+            if len(toks) == 2:
+                continue
+            if not all(co_khoang):
+                _thanh_hoi_lai(x, bat_dau, lead)
+            else:
+                chi_lien = True                     # "T8 -> T9 -> T10": chuoi khoang chi nhan khi lien
+            if not chi_lien:
+                continue
+        a, b = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
+        so = [_so_ky(m, don_vi) for m in toks]
+        nam = []
+        for m in toks:
+            my = _NAM_SAU_TOK.match(g, m.end())
+            nam.append(int(my.group("y")) if my else None)
+        if all(v is not None for v in nam):
+            # moi ky ghi nam ("T8/2025 va T9/2026", "T9/2026 va T7/2026"): lay dung nam tung ky, xep theo thoi gian
+            day_ky = list(zip(nam, so))
+            thu_tu = sorted(set(day_ky))
+        else:
+            # Gan nam bang cach di tu ky dau: ky sau nho hon ky truoc = sang nam sau (thang; quy khong vat nam).
+            # Ky cuoi phai trung dau cuoi rule da tinh, neu khong thu tu lon xon -> hoi lai. Ky lap lai ("T8 va
+            # T8") = mot ky.
+            day_ky = [(a.year, so[0])]
+            for n in so[1:]:
+                py, pn = day_ky[-1]
+                day_ky.append((py, n) if n >= pn else (py + 1, n) if don_vi == "thang" else (0, 0))
+            if so[0] != _ky_cua(a, don_vi) or day_ky[-1] != (b.year, _ky_cua(b, don_vi)) or (0, 0) in day_ky \
+                    or any(v is not None and v != y for v, (y, _n) in zip(nam, day_ky)):
+                _thanh_hoi_lai(x, bat_dau, lead)
+                continue
+            thu_tu = sorted(set(day_ky))
+        if all(_ke_tiep(thu_tu[i], thu_tu[i + 1], don_vi) for i in range(len(thu_tu) - 1)):
+            # liet ke lien = mot khoang; tinh lai hai dau (rule gop theo vi tri, "T9/2026 va T8/2026" van dung)
+            a2, b2 = _khoang_ky(don_vi, *thu_tu[0])[0], _khoang_ky(don_vi, *thu_tu[-1])[1]
+            x.update({"from": a2.isoformat(), "to": b2.isoformat(), "do_chi_tiet": _do_chi_tiet(a2, b2)})
+            if not chi_lien:
+                x["nhom"] = "lien"
+            continue
+        if chi_lien:
+            _thanh_hoi_lai(x, bat_dau, lead)
+            continue
+        bat_dau.pop(s, None)
+        for i, m in enumerate(toks):
+            s_i = s if i == 0 else s + m.start()
+            if i == len(toks) - 1:
+                e_i = e
+            else:
+                doan = g[(0 if i == 0 else m.start()):toks[i + 1].start()]
+                e_i = s_i + len(_bo_noi_cuoi(doan))
+            y = _phan_tu(t, s_i, e_i, lead, key=x["key"], loai="moc")
+            _thanh_roi(y, _khoang_ky(don_vi, *day_ky[i]), bat_dau, lead)
+            moi.append(y)
+        x["_bo"] = True
+    if moi or any(x.get("_bo") for x in out):
+        out[:] = [x for x in out if not x.get("_bo")] + moi
+
+
+def _don_vi_le(x: Dict[str, Any]) -> Optional[str]:
+    if x["loai"] != "moc":
+        return None
+    if x["key"] in _KEY_QUY and x["do_chi_tiet"] == "quy":
+        return "quy"
+    if x["key"] in _KEY_THANG and x["do_chi_tiet"] == "thang":
+        return "thang"
+    return None
+
+
+def _nam_dung_truoc(x: Dict[str, Any], don_vi: str) -> bool:
+    # "2026년 3분기", "nam 2026 thang 9", "2026 Q1": nam viet TRUOC ky -> ap cho ca cac ky sau trong chuoi
+    y = re.search(r"(?:19|20)\d{2}", x["text"])
+    k = (_TOK_QUY if don_vi == "quy" else _TOK_THANG).search(x["text"])
+    return bool(y and k and y.start() < k.start())
+
+
+def _gop_ky_rieng(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, bat_dau: Dict[int, tuple]) -> None:
+    """Chuoi ky le (moi ky mot moc) noi nhau bang noi liet ke / noi khoang -> mot moc lien, cac ky roi, hoac hoi lai.
+
+    Va chan mot dau (nhu range_guard cua thang): ky le dinh "den/-" + moc thoi gian khac ma khong gop duoc
+    ("Q3 nam 2026 den 15/11") -> hoi lai, khong lang le lay mot dau.
+    """
+    xs = sorted(out, key=lambda x: x["span"])
+    i = 0
+    while i < len(xs):
+        u = _don_vi_le(xs[i])
+        if not u:
+            i += 1
+            continue
+        chuoi, kieu, j = [xs[i]], [], i
+        while j + 1 < len(xs) and _don_vi_le(xs[j + 1]):
+            khe = t[xs[j]["span"][1] - lead:xs[j + 1]["span"][0] - lead]
+            if len(khe) > _KHE_TOI_DA:
+                break
+            if _GAP_LIET_KE.fullmatch(khe):
+                k = "lk"
+            elif _GAP_KHOANG.fullmatch(khe):
+                k = "kh"
+            elif _GAP_TRANG.fullmatch(khe) and _don_vi_le(xs[j + 1]) == u:
+                k = "lk"                            # "Q3 Q4 2026": chi cach khoang trang, cung don vi
+            else:
+                break
+            chuoi.append(xs[j + 1])
+            kieu.append(k)
+            j += 1
+        if len(chuoi) >= 2:
+            _xu_ly_chuoi(t, lead, out, phu, bat_dau, chuoi, kieu)
+        else:
+            x = xs[i]
+            e = x["span"][1] - lead
+            m = _GAP_KHOANG.match(t, e)
+            if m and m.end() > e and _SAU_KHOANG_TG.match(t, m.end()):
+                _thanh_hoi_lai(x, bat_dau, lead)
+        i = j + 1
+
+
+def _xu_ly_chuoi(t, lead, out, phu, bat_dau, chuoi, kieu) -> None:
+    dv = [_don_vi_le(x) for x in chuoi]
+    so = [_ky_cua(date.fromisoformat(x["from"]), d) for x, d in zip(chuoi, dv)]
+    nam_ro = [int(x["from"][:4]) if x["key"] in _KEY_NAM_RO else None for x in chuoi]
+    # nam dinh sau ca chuoi: moc nam ke ben ("quy 3 va quy 4 nam nay" khi chua muc nao an) hoac so nam tran
+    cuoi = chuoi[-1]["span"][1] - lead
+    y_duoi, nuot = None, None
+    sau = next((y for y in out if y["span"][0] - lead >= cuoi and y["loai"] == "moc" and y["key"] in _KEY_NAM_DUOI
+                and _GAP_TRANG.fullmatch(t[cuoi:y["span"][0] - lead] or " ")), None)
+    if sau is not None and sau["span"][0] - lead - cuoi <= 3:
+        y_duoi, nuot, cuoi = int(sau["from"][:4]), sau, sau["span"][1] - lead
+    else:
+        m = _DUOI_NAM_KY.match(t, cuoi)
+        if m and not any(phu[cuoi:m.end()]) and _nam_hop_le(m.group("y")):
+            y_duoi, cuoi = int(m.group("y")), m.end()
+    m = _DUOI_KAJI.match(t, cuoi)
+    if m and not any(phu[cuoi:m.end()]):
+        cuoi = m.end()
+
+    def hoi_lai_ca():
+        for x in chuoi:
+            _thanh_hoi_lai(x, bat_dau, lead)
+
+    if len(chuoi) == 2 and kieu == ["lk"] and _LA_BETWEEN(t, chuoi[0]["span"][0] - lead, chuoi[0]["text"]):
+        kieu = ["kh"]                               # "between Q1 and Q3 2026" = khoang Q1..Q3
+    if len(set(kieu)) > 1:
+        return hoi_lai_ca()                         # "Q1, Q2 den Q4": lan liet ke voi khoang -> khong chac
+    if kieu[0] == "kh":
+        # khoang hai ky le khac don vi ("Q3 nam 2026 toi thang 11") hoac regex khoang chua bat ("... den het ...")
+        if len(chuoi) != 2:
+            return hoi_lai_ca()
+        y1, y2 = nam_ro[0], nam_ro[1] or y_duoi
+        if not y1 and y2:
+            y1 = y2                                 # nam viet sau ap cho ca hai dau (nhu khoang quy)
+        elif y1 and not y2 and dv[0] != dv[1]:
+            y2 = y1                                 # "Q3 nam 2026 toi thang 11" -> thang 11/2026 (planner B65-8)
+        if not (y1 and y2):
+            # thieu nam / chi dau truoc co nam cung don vi ("Q3 2025 den het Q4"): nhu khoang quy mo ho -> hoi lai
+            return hoi_lai_ca()
+        a = _khoang_ky(dv[0], y1, so[0])[0]
+        b = _khoang_ky(dv[1], y2, so[1])[1]
+        if a > b:
+            return hoi_lai_ca()
+        return _thanh_lien(t, lead, out, phu, bat_dau, chuoi, nuot, cuoi, a, b)
+    # nam chung cho cac ky khong ghi nam (None = moi ky tu ghi nam / khong co nam chung; False = khong chac)
+    if all(y is not None for y in nam_ro):
+        y = None
+    elif not any(y is not None for y in nam_ro):
+        # khong ky nao ghi nam: nam dinh sau ca chuoi, khong thi nam cua ky DAU theo luat mot ky (lan gan nhat
+        # da qua) — "quy 3 va quy 4" (hom nay 16/10/2026) = Q3..Q4/2026 (H34)
+        y = y_duoi or (int(chuoi[0]["from"][:4]) if len(set(dv)) == 1 else None)
+    elif nam_ro[-1] is not None and not any(v is not None for v in nam_ro[:-1]) \
+            and not _nam_dung_truoc(chuoi[-1], dv[-1]) and y_duoi is None:
+        y = nam_ro[-1]                              # "Q3 va Q4 nam 2026"
+    elif nam_ro[0] is not None and not any(v is not None for v in nam_ro[1:]) \
+            and _nam_dung_truoc(chuoi[0], dv[0]) and y_duoi is None:
+        y = nam_ro[0]                               # "2026년 3분기와 4분기"
+    else:
+        return hoi_lai_ca()                         # "Q3 2025 va Q4": nam cua Q4? khong chac
+    if len(set(dv)) > 1:
+        # "Q3 va thang 11", "thang 9 va quy 4 nam 2026": hai ky khac loai = hai ky rieng. Nam chung ap cho ky khong
+        # ghi nam; khong co nam chung ma hai ky roi vao hai nam khac nhau ("Q3 va thang 11" hom 11/10/2026: Q3/2026,
+        # T11/2025?) -> khong chac, hoi lai. Thu tu phai tang dan.
+        ky_dv = []
+        for x, d_x, n_x, y_x in zip(chuoi, dv, so, nam_ro):
+            if y_x is None and y:
+                ky_dv.append(_khoang_ky(d_x, y, n_x))
+            else:
+                ky_dv.append((date.fromisoformat(x["from"]), date.fromisoformat(x["to"])))
+        if (not y and not any(v is not None for v in nam_ro) and len({r[0].year for r in ky_dv}) > 1) \
+                or any(ky_dv[k + 1][0] <= ky_dv[k][1] for k in range(len(ky_dv) - 1)):
+            return hoi_lai_ca()
+        if all((ky_dv[k + 1][0] - ky_dv[k][1]).days == 1 for k in range(len(ky_dv) - 1)):
+            # "thang 9 va quy 4 nam 2026": lien nhau -> mot khoang 01/09..31/12 (H34)
+            return _thanh_lien(t, lead, out, phu, bat_dau, chuoi, nuot, cuoi, ky_dv[0][0], ky_dv[-1][1])
+        for x, r in zip(chuoi, ky_dv):
+            _thanh_roi(x, r, bat_dau, lead)
+        return None
+    d = dv[0]
+    if y is None:
+        ky = list(zip(nam_ro, so))
+        thu_tu = sorted(set(ky))                    # ky lap lai ("Q1 2026 va Q1 2026") = mot ky
+    else:
+        if any(so[k + 1] <= so[k] for k in range(len(so) - 1)):
+            return hoi_lai_ca()                     # "quy 4 va quy 1": vat nam hay viet nguoc? khong chac
+        ky = [(y, n) for n in so]
+        thu_tu = ky
+    if all(_ke_tiep(thu_tu[k], thu_tu[k + 1], d) for k in range(len(thu_tu) - 1)):
+        a, b = _khoang_ky(d, *thu_tu[0])[0], _khoang_ky(d, *thu_tu[-1])[1]
+        return _thanh_lien(t, lead, out, phu, bat_dau, chuoi, nuot, cuoi, a, b)
+    for k, x in enumerate(chuoi):
+        if k == len(chuoi) - 1 and cuoi > x["span"][1] - lead:
+            x.update(_phan_tu(t, x["span"][0] - lead, cuoi, lead, key=x["key"], loai=x["loai"]))
+        _thanh_roi(x, _khoang_ky(d, *ky[k]), bat_dau, lead)
+    if nuot is not None:
+        out.remove(nuot)
+    _danh_dau(phu, chuoi[0]["span"][0] - lead, cuoi)
+    return None
+
+
+def _thanh_lien(t, lead, out, phu, bat_dau, chuoi, nuot, cuoi, a: date, b: date) -> None:
+    s = chuoi[0]["span"][0] - lead
+    x = _phan_tu(t, s, cuoi, lead, key="month_span", loai="moc", nhom="lien", **{
+        "from": a.isoformat(), "to": b.isoformat(), "do_chi_tiet": _do_chi_tiet(a, b)})
+    bo = {id(y) for y in chuoi} | ({id(nuot)} if nuot is not None else set())
+    for y in chuoi[1:] + ([nuot] if nuot is not None else []):
+        bat_dau.pop(y["span"][0] - lead, None)
+    out[:] = [y for y in out if id(y) not in bo] + [x]
+    bat_dau[x["span"][0] - lead] = (x["key"], "moc")
+    _danh_dau(phu, s, cuoi)
 
 
 def co_thoi_gian(cau: str, today: Optional[date] = None) -> bool:

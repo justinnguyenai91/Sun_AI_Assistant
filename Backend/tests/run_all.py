@@ -898,6 +898,12 @@ UNIT = [
     ("B10b-3a2 tester — trạm → máy trên SQL thật: máy không kéo trạm, máy của line/process/trạm không quét không ra, "
      "trạm hub chỉ ra máy, id trùng FAC01/DJVN1, trần cắt máy, 30.000 PO + 3.000 máy < 5 s, đột biến MAY_NGOAI_HUB",
      ["tests/test_lan_nghi_pham_tester_db.py"], "docker"),
+    # ~10 s, khong Groq/MES: ky lien gop / ky roi hoi lai (H34), quy ngoai 1..4, 0 ky, qua nam, ma dinh ngay, ReDoS
+    ("B65-8 L1 — parser thời gian: kỳ liền/rời H34, quý sai, 0 kỳ, đầu/cuối năm, mã SN, gạch Unicode, ReDoS",
+     ["tests/test_b65_8.py"], ""),
+    # vai s, tester: 178 ca bien parser thoi gian B65-8
+    ("B65-8 L1 tester — parser thời gian: 178 ca biên (năm tương đối, nửa năm, kỳ rời, ReDoS)",
+     ["tests/test_b65_8_tester.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

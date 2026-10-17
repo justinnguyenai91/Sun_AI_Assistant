@@ -64,6 +64,13 @@ KHOA_GIA = ("(param_qua_dai)", "(param_hong)")
 DANG = ("rong", "ngay", "ngay_gio", "so", "co_khong", "danh_sach", "doi_tuong", "ma", "chuoi")
 PAGE = r"[A-Za-z0-9_-]{1,40}"
 PAGE_LA = "(ma_trang_la)"
+# Dang ma man hinh MES (dieu phoi L2 17/10): chu hoa/so, co >= 1 chu va >= 5 chu so, khong gach, dai 6-14. Ban chay
+# that 16/10 cho thay i_page_id con chua so chung tu ("2026-00136213"), cong ("8080"), ten tai khoan / trang dang
+# nhap ("sun", "login") — gia tri lot vao cot ma man hinh. Moi ma trong menu-mes-TMS-20261014.csv deu khop.
+MA_TRANG = r"(?=[A-Z0-9]{6,14}\Z)(?=[0-9]*[A-Z])(?=(?:[A-Z]*[0-9]){5})[A-Z0-9]+"
+# Dau hieu gia tri trong ten_menu_en (tester B67 L2: email / serial cai vao dong trong_menu=Y qua --kiem khong menu):
+# @, %, ma co gach + so (serial "TMS-029-0001"), ngay, >= 5 chu so lien tiep, token JWT, URL, IP. Menu 14/10 khong co nhan nao dinh.
+_NHAN_GIA_TRI = r"@|%|\b[A-Za-z0-9]+-[0-9]+(-[A-Za-z0-9]+)*\b|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{5}|eyJ|://|www\.|\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b"
 KHONG_TRANG = "(khong_trang)"
 METHOD = r"[A-Z]{3,7}"
 METHOD_LA = "(khac)"
@@ -405,6 +412,15 @@ def _trang_that(p: str) -> bool:
     return p not in (PAGE_LA, KHONG_TRANG)
 
 
+def ma_trang(p, menu: dict) -> str:
+    """i_page_id -> ma giu nguyen khi khop MA_TRANG hoac co trong menu (dung dang PAGE); con lai -> (ma_trang_la).
+    Ma menu ngoai MA_TRANG chi qua --kiem khi co --menu (kiem_dong). Khong chac -> la."""
+    p = str(p or "")
+    if p == KHONG_TRANG or re.fullmatch(MA_TRANG, p) or (p in menu and re.fullmatch(PAGE, p)):
+        return p
+    return PAGE_LA
+
+
 def gop(rows: list, menu: dict) -> list:
     """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so trang
     cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
@@ -416,8 +432,9 @@ def gop(rows: list, menu: dict) -> list:
         if fac not in FACTORIES or n is None or (k is not None and (not khoa_dang_ten(k) or d not in DANG)):
             bo += 1
             continue
-        page = str(r.get("page") or "")
-        page = page if page == KHONG_TRANG or re.fullmatch(PAGE, page) else PAGE_LA
+        # ma la doi sang (ma_trang_la) TRUOC khi dem / gom: cac dong trung sau khi doi cong luot o buoc gom duoi,
+        # va trang gia khong duoc tinh vao nguong so trang cua doan / khoa
+        page = ma_trang(r.get("page"), menu)
         method = str(r.get("method") or "")
         method = method if re.fullmatch(METHOD, method) else METHOD_LA
         sach.append((fac, page, method, duong_tho(r.get("api")), k, d, n, _dem(r.get("so_nguoi")) or 0))
@@ -483,14 +500,15 @@ def ghi_csv(rows: list, path: str) -> None:
 _ITEM = r"(.+)=([a-z_]+):([0-9]{1,12}):([0-9]{1,12})"
 
 
-def kiem_dong(r: dict, i: int) -> list:
+def kiem_dong(r: dict, i: int, menu: dict = None) -> list:
     """Kiem hinh dang mot dong (khong can dong khac). Luat dem trang nam o kiem_bang()."""
     e = []
     if r.get("nha_may") not in FACTORIES:
         e.append("dong %d: nha_may la" % i)
     p = r.get("ma_man_hinh", "")
-    if p not in (PAGE_LA, KHONG_TRANG) and not re.fullmatch(PAGE, p):
-        e.append("dong %d: ma_man_hinh la" % i)
+    # ma ngoai MA_TRANG chi qua khi doi chieu duoc voi menu that (tester L2: "nguyenvana" gan trong_menu=Y)
+    if p not in (PAGE_LA, KHONG_TRANG) and not re.fullmatch(MA_TRANG, p) and not (menu and p in menu):
+        e.append("dong %d: ma_man_hinh khong dung dang ma man hinh MES" % i)
     m = r.get("method", "")
     if m != METHOD_LA and not re.fullmatch(METHOD, m):
         e.append("dong %d: method la" % i)
@@ -508,6 +526,10 @@ def kiem_dong(r: dict, i: int) -> list:
     ten = r.get("ten_menu_en", "")
     if len(ten) > 300 or any(not c.isprintable() for c in ten):
         e.append("dong %d: ten_menu_en qua dai / co ky tu dieu khien" % i)
+    if re.search(_NHAN_GIA_TRI, ten):
+        e.append("dong %d: ten_menu_en co dau hieu gia tri" % i)
+    if (r.get("trong_menu") == "N") != (ten == ""):
+        e.append("dong %d: ten_menu_en phai rong khi trong_menu=N, co khi Y" % i)
     ts = r.get("tham_so", "")
     for it in (ts.split(";") if ts else []):
         m2 = re.fullmatch(_ITEM, it)
@@ -552,8 +574,19 @@ def kiem_bang(rows: list) -> list:
     return e
 
 
-def kiem_file(path: str) -> tuple:
-    """(loi, dong). Khong doc duoc -> (loi, None). Thong bao loi chi neu so dong / cot, khong chep noi dung o."""
+def kiem_menu(r: dict, i: int, menu: dict) -> list:
+    """Doi chieu voi menu that (--kiem --menu): trong_menu=Y thi ma + nhan phai dung menu; N thi ma khong co trong menu."""
+    p, y = r.get("ma_man_hinh", ""), r.get("trong_menu") == "Y"
+    if y and (p not in menu or r.get("ten_menu_en") != menu[p]):
+        return ["dong %d: trong_menu=Y nhung ma / nhan khong khop menu" % i]
+    if not y and p in menu:
+        return ["dong %d: ma co trong menu nhung trong_menu=N" % i]
+    return []
+
+
+def kiem_file(path: str, menu: dict = None) -> tuple:
+    """(loi, dong). Khong doc duoc -> (loi, None). Thong bao loi chi neu so dong / cot, khong chep noi dung o.
+    menu (tu doc_menu) -> them doi chieu kiem_menu tung dong."""
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
             text = f.read()
@@ -568,7 +601,9 @@ def kiem_file(path: str) -> tuple:
             errs.append("dong %d: %d cot" % (i, len(r)))
             continue
         d = {c: mo_o(v) for c, v in zip(COLUMNS, r)}
-        errs += kiem_dong(d, i)
+        errs += kiem_dong(d, i, menu)
+        if menu is not None:
+            errs += kiem_menu(d, i, menu)
         g = (d["nha_may"], d["ma_man_hinh"], d["method"], d["api"])
         if g in seen:
             errs.append("dong %d: trung (nha_may, ma_man_hinh, method, api)" % i)
@@ -633,7 +668,7 @@ def main(argv=None) -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--xuat", metavar="CSV")
     g.add_argument("--kiem", metavar="CSV")
-    ap.add_argument("--menu", metavar="CSV", help="kem --xuat: cay menu key,type,label,path")
+    ap.add_argument("--menu", metavar="CSV", help="cay menu key,type,label,path (bat buoc voi --xuat; kem --kiem: doi chieu)")
     ap.add_argument("--raw", metavar="FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD")
     # mot cau / DB, count(DISTINCT) tren ca 365 ngay nen khong chia thang duoc; quet cham thi tang han
     ap.add_argument("--timeout", type=int, default=TIMEOUT, metavar="GIAY",
@@ -662,7 +697,8 @@ def main(argv=None) -> int:
             return 1
         rows = gop(tho, menu)
         sr = [{c: str(r.get(c, "")) for c in COLUMNS} for r in rows]
-        errs = [e for i, r in enumerate(sr, 2) for e in kiem_dong(r, i)] + kiem_bang(sr)
+        errs = ([e for i, r in enumerate(sr, 2) for e in kiem_dong(r, i, menu) + kiem_menu(r, i, menu)]
+                + kiem_bang(sr))
         if errs:
             for e in errs[:50]:
                 log.error(e)
@@ -671,9 +707,15 @@ def main(argv=None) -> int:
         log.info("ghi %d dong (%d ngoai menu, %d can ra tay ngoai_tu_dien=Y) -> %s", len(rows),
                  sum(r["trong_menu"] == "N" for r in rows), sum(r["ngoai_tu_dien"] == "Y" for r in rows), a.xuat)
         path = a.xuat
+        menu_k = menu
     else:
         path = a.kiem
-    errs, rows = kiem_file(path)
+        try:
+            menu_k = doc_menu(a.menu) if a.menu else None
+        except (OSError, UnicodeError) as e:
+            log.error("doc menu: %s", type(e).__name__)
+            return 2
+    errs, rows = kiem_file(path, menu_k)
     for e in errs[:50]:
         log.error(e)
     # chi so dong — ten doan / khoa ngoai tu dien xem trong file (cot ngoai_tu_dien), khong in ra log

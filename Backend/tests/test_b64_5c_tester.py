@@ -120,7 +120,7 @@ def case_hoi_lai_dung():
               "29 tháng 2 năm 2027 đến 3 tháng 3 năm 2027", "31 tháng 4 đến 5 tháng 5", "30 tháng 2 đến 5 tháng 3",
               "0 tháng 9 đến 5 tháng 9", "5 tháng 9 đến 3 tháng 9",
               "13 tháng đầu năm 2026", "0 tháng đầu năm 2026", "6 tháng đầu năm", "first 13 months of 2026",
-              "first 3 months of this year", "last 3 months of the year", "2026–5", "năm 2026–5",
+              "last 3 months of the year", "2026–5", "năm 2026–5",
               "지난 3일", "지난 5일", "지난3일 불량", "năm 2025 tháng 9 so với năm 2026 tháng 9",
               "năm 2026 tháng 1 đến năm 2026 tháng 3", "31 tháng 12 đến 2 tháng 1",
               "3 tháng 9 và 20 tháng 10 năm 2026 đến", ):
@@ -128,15 +128,26 @@ def case_hoi_lai_dung():
             if q.startswith("3 tháng 9 và"):
                 continue
             check("hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+    # B65-8 L1 vong 2 (dieu phoi 17/10): "this year" la nam RO (tuong doi) -> tinh, khong hoi lai nua.
+    # "of the year" (nam nao?) van hoi lai o tren.
+    for d in NGAY:
+        check("first 3 months of this year @%s" % d,
+              ft("first 3 months of this year", d) == ("%d-01-01" % d.year, "%d-03-31" % d.year),
+              ft("first 3 months of this year", d))
 
 
 def case_am():
     """Ca am: KHONG duoc doc thanh thang/quy."""
     cu_nam = ("Y26", ("2026-01-01", "2026-12-31"))
     for q in ("năm 2026 tháng nào", "nam 2026 thang nao", "của 2026 theo tháng", "lỗi năm 2026 - 5 lỗi",
-              "lỗi năm 2026 có 5 lỗi tháng 9", "năm 2026 quý 5", "năm 2026 quý 0", "in 2026 may", "năm 2026"):
+              "lỗi năm 2026 có 5 lỗi tháng 9", "in 2026 may", "năm 2026"):
         for d in NGAY:
             check("am %r @%s ra ca nam 2026" % (q, d), ft(q, d) == cu_nam[1], ft(q, d))
+    # B65-8 (planner L1): "quy 5"/"quy 0" khong ton tai -> hoi lai, khong lang le lay ca nam 2026
+    for q in ("năm 2026 quý 5", "năm 2026 quý 0"):
+        for d in NGAY:
+            check("am %r @%s hoi lai" % (q, d), ft(q, d) is None and "hoi_lai" in [x["loai"] for x in te.hieu_thoi_gian(q, d)],
+                  ft(q, d))
     for q in ("line 3 tháng 9", "2 tháng 9", "line 2026 tháng 9", "2026 tháng 9", "tháng 9 năm"):
         for d, y in ((D13, 2026), (D31, 2026), (D01, 2026), (D29, 2027)):
             check("am %r @%s thang 9/%d" % (q, d, y), ft(q, d) == ("%d-09-01" % y, "%d-09-30" % y), ft(q, d))
@@ -359,8 +370,7 @@ def case_vong2():
                 ghi("nam 1000/9999 doc nhu cu: %r -> %s" % (q, r))
     # am sau vong 2
     for q, kq in (("năm 2026 tháng nào", ("2026-01-01", "2026-12-31")), ("lỗi năm 2026 - 5 lỗi", ("2026-01-01", "2026-12-31")),
-                  ("line 3 tháng 9 lỗi năm 2026 - 5 lỗi", ("2026-01-01", "2026-12-31")),
-                  ("năm 2026 quý 5", ("2026-01-01", "2026-12-31"))):
+                  ("line 3 tháng 9 lỗi năm 2026 - 5 lỗi", ("2026-01-01", "2026-12-31"))):  # B65-8: bo "năm 2026 quý 5" (nay hoi lai)
         for d in NGAY:
             check("am v2 %r @%s" % (q, d), ft(q, d) == kq, ft(q, d))
     # 1 thang/ngay nho le sau 'tu': 'tu 3 thang 9 toi 20 thang 9' phai thanh khoang
@@ -525,7 +535,8 @@ def case_vong5():
             r = ft(q, d)
             check("v5 am mot quy %r @%s" % (q, d), r is not None and r[0][5:] == "07-01" and r[1][5:] == "09-30", r)
         r = ft("quý 3 và quý 4", d)
-        check("v5 am quy 3 va quy 4 giu nhu cu @%s" % d, r is not None and r[0][5:] == "07-01" and r[1][5:] == "09-30", r)
+        # B65-8 (H34 chu SP 14/10): "quy 3 va quy 4" = mot khoang Q3..Q4 (truoc: chi Q3, mat Q4)
+        check("v5 am quy 3 va quy 4 = Q3..Q4 @%s" % d, r is not None and r[0][5:] == "07-01" and r[1][5:] == "12-31", r)
         for q in ("model Q5-Q6", "mã Q0-12"):
             check("v5 am ma khong ra ky %r @%s" % (q, d), ft(q, d) is None, ft(q, d))
     # ReDoS: chuoi so dai

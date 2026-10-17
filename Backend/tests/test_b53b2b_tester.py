@@ -114,9 +114,16 @@ def phan_t4_am():
 
 def phan_t5_quyet_dinh_dieu_phoi():
     # Dao chieu KHONG nam, vat <= 6 thang (11->2, 4 thang): phai vat nam, KHONG hoi lai.
-    for s in ("từ tháng 11 đến tháng 2", "tháng 11 và tháng 2"):
+    for s in ("từ tháng 11 đến tháng 2",):
         check("T5 %r vat nam 4 thang (<=6) -> 11/2025-02/2026 (%s)" % (s, ky(s)),
               ky(s) == span("2025-11-01", "2026-02-28"))
+    # B65-8 (H34 chu SP 14/10): "tháng 11 và tháng 2" la LIET KE hai thang khong lien -> hai ky rieng (T11/2025,
+    # T2/2026), khong con gop 11..02. find() None (tam hoi lai, L4 lay rieng tung ky).
+    s = "tháng 11 và tháng 2"
+    hs = te.hieu_thoi_gian(s, HN)
+    check("T5 %r -> 2 ky roi T11/2025, T2/2026 (%s, %s)" % (s, ky(s), hs), ky(s) is None
+          and [(x.get("nhom"), x["from"], x["to"]) for x in hs]
+          == [("roi", "2025-11-01", "2025-11-30"), ("roi", "2026-02-01", "2026-02-28")])
     # Dao > 6 thang khong nam van phai hoi lai (khong bi quyet dinh tren noi rong qua).
     for s in ("từ tháng 9 đến tháng 7", "tháng 9 và tháng 7"):
         check("T5 %r dao > 6 thang khong nam phai hoi lai (%s)" % (s, ky(s)), ky(s) is None)
