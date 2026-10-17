@@ -425,6 +425,18 @@ def phan_i():
     # so luong that van la so luong
     r = tt.tim_may("dừng máy airleak test 2 ngày qua", "TMS", DM_STA)
     check("I '... test 2 ngay' -> so luong, khong la may so 2", (r["chon"] or {}).get("ma") != "TMS-030-0001")
+    # reviewer 18067af: so 0 dau chi mien khi token truoc tron chu + so; khong chac -> hoi lai, khong tu chon
+    dm = DM_STA + [{"factory": "FAC01", "equipment_code": c, "equipment_name": n, "equipment_class_name": "X",
+                    "state": "RUNNING"} for c, n in (("T1", "Air Leak Test 1"), ("T2", "Air Leak Test 2"),
+                                                     ("T5", "Air Leak Test 5"), ("L1", "Line 1"), ("L7", "Line 7"))]
+    for q, mo in (("dừng máy air leak test 05 ngày qua", ["T1", "T2", "T5"]), ("dừng máy line 07 ngày qua", ["L1", "L7"])):
+        r = tt.tim_may(q, "TMS", dm)
+        check("I %r -> hoi lai %s, khong tu chon (%s)" % (q, mo, r["chon"]),
+              r["chon"] is None and set(mo) <= {o["ma"] for o in r["mo_ho"]})
+    for q, ma in (("STA01-010 08 giờ qua", "TMS-013-0001"), ("dừng máy STA01-010 08 giờ qua", "TMS-013-0001"),
+                  ("dừng máy line 1 02 ngày qua", "L1"), ("dừng máy STA01-040 tháng 8/2026", None)):
+        r = tt.tim_may(q, "TMS", dm)
+        check("I %r -> chon %s (%s)" % (q, ma, r["chon"]), (r["chon"] or {}).get("ma") == ma)
     # qua _kiem_ma_go: hoi lai 2 lua chon
     Mes.quyen, Kho.nap, Mes.goi = {}, [], []; tt._QUYEN_AM.clear()
     goc = Kho.may["FAC01"]
