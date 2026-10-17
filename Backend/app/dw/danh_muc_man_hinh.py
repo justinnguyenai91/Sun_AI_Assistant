@@ -64,6 +64,13 @@ KHOA_GIA = ("(param_qua_dai)", "(param_hong)")
 DANG = ("rong", "ngay", "ngay_gio", "so", "co_khong", "danh_sach", "doi_tuong", "ma", "chuoi")
 PAGE = r"[A-Za-z0-9_-]{1,40}"
 PAGE_LA = "(ma_trang_la)"
+# Dang ma man hinh MES (dieu phoi L2 17/10): chu hoa/so, co >= 1 chu va >= 5 chu so, khong gach, dai 6-14. Ban chay
+# that 16/10 cho thay i_page_id con chua so chung tu ("2026-00136213"), cong ("8080"), ten tai khoan / trang dang
+# nhap ("sun", "login") — gia tri lot vao cot ma man hinh. Moi ma trong menu-mes-TMS-20261014.csv deu khop.
+MA_TRANG = r"(?=[A-Z0-9]{6,14}\Z)(?=[0-9]*[A-Z])(?=(?:[A-Z]*[0-9]){5})[A-Z0-9]+"
+# Ma co trong menu nhung ngoai MA_TRANG (menu 14/10 chua co ma nao nhu vay): chi giu khi bat dau bang chu, khong gach
+# — --kiem khong co menu nen dua vao trong_menu=Y; dang nay chan so chung tu gan nhan menu gia ("2026-00136213")
+MA_MENU = r"[A-Za-z][A-Za-z0-9_]{0,39}"
 KHONG_TRANG = "(khong_trang)"
 METHOD = r"[A-Z]{3,7}"
 METHOD_LA = "(khac)"
@@ -405,6 +412,15 @@ def _trang_that(p: str) -> bool:
     return p not in (PAGE_LA, KHONG_TRANG)
 
 
+def ma_trang(p, menu: dict) -> str:
+    """i_page_id -> ma giu nguyen khi co trong menu (va dung dang MA_MENU) hoac khop MA_TRANG; con lai -> (ma_trang_la).
+    Khong chac -> (ma_trang_la): mat ten trang cua it luot, khong lot gia tri vao cot ma man hinh."""
+    p = str(p or "")
+    if p == KHONG_TRANG or (p in menu and re.fullmatch(MA_MENU, p)) or re.fullmatch(MA_TRANG, p):
+        return p
+    return PAGE_LA
+
+
 def gop(rows: list, menu: dict) -> list:
     """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so trang
     cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
@@ -416,8 +432,9 @@ def gop(rows: list, menu: dict) -> list:
         if fac not in FACTORIES or n is None or (k is not None and (not khoa_dang_ten(k) or d not in DANG)):
             bo += 1
             continue
-        page = str(r.get("page") or "")
-        page = page if page == KHONG_TRANG or re.fullmatch(PAGE, page) else PAGE_LA
+        # ma la doi sang (ma_trang_la) TRUOC khi dem / gom: cac dong trung sau khi doi cong luot o buoc gom duoi,
+        # va trang gia khong duoc tinh vao nguong so trang cua doan / khoa
+        page = ma_trang(r.get("page"), menu)
         method = str(r.get("method") or "")
         method = method if re.fullmatch(METHOD, method) else METHOD_LA
         sach.append((fac, page, method, duong_tho(r.get("api")), k, d, n, _dem(r.get("so_nguoi")) or 0))
@@ -489,8 +506,10 @@ def kiem_dong(r: dict, i: int) -> list:
     if r.get("nha_may") not in FACTORIES:
         e.append("dong %d: nha_may la" % i)
     p = r.get("ma_man_hinh", "")
-    if p not in (PAGE_LA, KHONG_TRANG) and not re.fullmatch(PAGE, p):
-        e.append("dong %d: ma_man_hinh la" % i)
+    # khong co menu o day: ma ngoai MA_TRANG chi qua khi dong ghi trong_menu=Y kem nhan menu (gop giu ma menu)
+    if p not in (PAGE_LA, KHONG_TRANG) and not re.fullmatch(MA_TRANG, p) and not (
+            r.get("trong_menu") == "Y" and r.get("ten_menu_en") and re.fullmatch(MA_MENU, p)):
+        e.append("dong %d: ma_man_hinh khong dung dang ma man hinh MES" % i)
     m = r.get("method", "")
     if m != METHOD_LA and not re.fullmatch(METHOD, m):
         e.append("dong %d: method la" % i)

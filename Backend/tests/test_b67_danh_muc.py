@@ -383,6 +383,55 @@ def chay(mod, in_ra=True) -> tuple:
         e4, r4 = mod.kiem_file(p)
         check("CSV injection doc lai dung", e4 == [] and [r["ten_menu_en"] for r in r4] == ["=1+1", "+x", "-x", "'x"])
 
+        # ---------------------------------------------------------------- 5b. ma man hinh (dieu phoi L2 17/10)
+        # chay that 16/10: i_page_id co so chung tu / cong / ten tai khoan / trang dang nhap -> (ma_trang_la)
+        mn = {"PP04070202": "x", "C002000": "Dashboard"}
+        for p in ("PP04070202", "C002000", "F01010101", "PP02070403", "4PP03030101", "ZZ09090909", "AB12345",
+                  "12345A", "A1234567890123"):
+            check("ma hop le giu: %s" % p, mod.ma_trang(p, mn) == p)
+        for p in ("2026-00136213", "8080", "login", "dashboard", "404", "FAC01", "DJVN1", "pages", "forgot-password",
+                  "reset-password", "profile", "register", "nguyenvana", "PP0407", "ABCDEFGH", "1234567",
+                  "pp04070202", "PP04070202 ", " PP04070202", "PP 4070202", "PP0407 0202", "PP０４070202",
+                  "ĐP04070202", "PP04070202\n", "A12345678901234", "PP_4070202", "TMS-029-0001", "", None,
+                  "(ma_trang_la)", "a" * 50):
+            check("ma la -> (ma_trang_la): %r" % (p if p is None or len(p) < 20 else p[:20]),
+                  mod.ma_trang(p, mn) == mod.PAGE_LA)
+        check("(khong_trang) giu", mod.ma_trang(mod.KHONG_TRANG, mn) == mod.KHONG_TRANG)
+        check("ma trong menu sai dang MA_MENU van la", all(mod.ma_trang(x, {x: "x"}) == mod.PAGE_LA for x in (
+            "a b", "2026-00136213", "8080", "forgot-password")))
+        rr = [{"fac": "FAC01", "page": p, "method": "GET", "api": "/api/rest/v1/production/search-v2", "khoa": k,
+               "dang": d, "n": 3, "so_nguoi": 2}
+              for p in ("2026-00136213", "8080", "sun", "login") for k, d in ((None, None), ("from", "ngay"))]
+        rr.append({"fac": "FAC01", "page": "PP02030101", "method": "GET", "api": "/api/rest/v1/production/search-v2",
+                   "khoa": None, "dang": None, "n": 4, "so_nguoi": 1})
+        og = mod.gop(rr, mn)
+        la = [r for r in og if r["ma_man_hinh"] == mod.PAGE_LA]
+        check("gop: ma la doi + gop luot dong trung", len(la) == 1 and la[0]["so_luot"] == 12
+              and la[0]["so_nguoi"] == 2 and la[0]["tham_so"] == "from=ngay:12:2" and la[0]["trong_menu"] == "N")
+        check("gop: ma la khong con trong file", not any(r["ma_man_hinh"] in ("2026-00136213", "8080", "sun", "login")
+                                                        for r in og))
+        check("gop: ma hop le ngoai menu giu, trong_menu N",
+              any(r["ma_man_hinh"] == "PP02030101" and r["trong_menu"] == "N" and r["so_luot"] == 4 for r in og))
+        check("ma co trong menu giu (luat dieu phoi) du khong dung dang MA_TRANG",
+              mod.ma_trang("sun", {"sun": "x"}) == "sun" and mod.ma_trang("sun", mn) == mod.PAGE_LA)
+        for p in ("2026-00136213", "8080", "sun", "login", "FAC01", "PP 4070202", "PP０４070202"):
+            cai(lambda r, rr, p=p: r.update(ma_man_hinh=p, trong_menu="N", ten_menu_en=""), "ma trang la %r" % p)
+        cai(lambda r, rr: r.update(ma_man_hinh="2026-00136213", trong_menu="Y", ten_menu_en="x"),
+            "so chung tu gia trong_menu=Y")
+        ok2 = [dict(r) for r in good]
+        ok2[i0].update(ma_man_hinh="F01010101", trong_menu="N", ten_menu_en="")
+        p = os.path.join(t, "ma-ok.csv")
+        mod.ghi_csv(ok2, p)
+        check("--kiem nhan ma hop le ngoai menu", mod.kiem_file(p)[0] == [])
+        # menu that (neu co tren may): moi ma phai khop MA_TRANG de --kiem (khong co menu) nhan duoc
+        mt = "/home/sun_agent/sun/_data/bao_cao/menu-mes-TMS-20261014.csv"
+        if os.path.exists(mt):
+            logging.disable(logging.INFO)
+            mm = mod.doc_menu(mt)
+            logging.disable(logging.NOTSET)
+            check("menu that: moi ma khop MA_TRANG", len(mm) > 200
+                  and all(re.fullmatch(mod.MA_TRANG, k) for k in mm))
+
         # ---------------------------------------------------------------- 6. SQL (chuoi)
         s = mod.sql_danh_muc("2026-10-01")
         low = s.lower()
@@ -559,6 +608,11 @@ DOT_BIEN = [
     ("bo cap do dai khoa", "and (len(k) <= KHOA_DAI or k in TU_DIEN_KHOA))", ")"),
     ("ghi lai duoi stderr psql", 'st.group(1) if st else "?"))', 'p.stderr))'),
     ("bo luat '=' dem / gia tri rong", "if v.startswith(\"=\") or (v == \"\" and k not in TU_DIEN_KHOA) or ", "if "),
+    ("gop giu moi ma dang PAGE", "or re.fullmatch(MA_TRANG, p):\n        return p",
+     "or re.fullmatch(PAGE, p):\n        return p"),
+    ("kiem nhan moi ma dang PAGE", "and not re.fullmatch(MA_TRANG, p) and not (", "and not re.fullmatch(PAGE, p) and not ("),
+    ("MA_TRANG bo dieu kien 5 chu so", "(?=(?:[A-Z]*[0-9]){5})", ""),
+    ("ma menu dang PAGE", 'MA_MENU = r"[A-Za-z][A-Za-z0-9_]{0,39}"', 'MA_MENU = PAGE'),
     ("bo nguong 2 luot", "if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT\n                or not", "if (False\n                or not"),
 ]
 for ten, cu, moi in DOT_BIEN:
