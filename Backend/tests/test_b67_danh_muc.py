@@ -358,11 +358,31 @@ def chay(mod, in_ra=True) -> tuple:
         cai(lambda r, rr: r.update(api="/api/ａ"), "Unicode trong api")
         e = cai(lambda r, rr: r.update(tham_so="from=ngay:2:2;" + EMAIL + "=chuoi:2:2"), "email lam khoa")
         check("loi --kiem khong chep gia tri", not any(EMAIL in x or "tuan" in x or "nguyenvana" in x for x in e))
+        # tester L2: nhan menu la cho cai gia tri -> --kiem chan @ % ngay >= 5 so eyJ URL IP du khong co --menu
+        for v in ("Yield % (a@b) = x", "a@b.com", "TMS-029-0001 12345", "2026-10-16", "eyJhbGci", "http://x",
+                  "10.1.2.3", "www.x"):
+            cai(lambda r, rr, v=v: r.update(ten_menu_en=v), "nhan gia tri %r" % v[:8])
         ok_menu = [dict(r) for r in good]
-        ok_menu[i0]["ten_menu_en"] = "Yield % (a@b) = x"
+        ok_menu[i0]["ten_menu_en"] = "PRODUCTION > Yield (A/B) = x & G/R 1234"
         p = os.path.join(t, "menu-ok.csv")
         mod.ghi_csv(ok_menu, p)
-        check("nhan menu co % / @ / = hop le, --kiem khong chan", mod.kiem_file(p)[0] == [])
+        check("nhan menu binh thuong (= & / 4 so) --kiem khong chan", mod.kiem_file(p)[0] == [])
+        cai(lambda r, rr: r.update(ten_menu_en=""), "trong_menu=Y nhan rong")
+        cai(lambda r, rr: r.update(trong_menu="N"), "trong_menu=N co nhan")
+        # --kiem --menu: doi chieu ma + nhan voi menu that
+        mk = {"PP04070202": good[i0]["ten_menu_en"]}
+        p = os.path.join(t, "kmenu.csv")
+        mod.ghi_csv(good, p)
+        e0 = mod.kiem_file(p, mod.doc_menu(mp))[0]
+        check("--kiem --menu file sach 0 loi %s" % e0[:2], e0 == [])
+        for kw, ten in ((dict(ten_menu_en="PRODUCTION > Khac"), "nhan khac menu"),
+                        (dict(ma_man_hinh="PP09090909"), "ma Y khong co trong menu"),
+                        (dict(trong_menu="N", ten_menu_en=""), "ma trong menu ghi N")):
+            rr = [dict(r) for r in good]
+            rr[i0].update(kw)
+            mod.ghi_csv(rr, p)
+            check("--kiem --menu chan: %s" % ten, len(mod.kiem_file(p, mk)[0]) > 0
+                  and mod.kiem_file(p)[0] == [] if ten != "ma Y khong co trong menu" else len(mod.kiem_file(p, mk)[0]) > 0)
         for bad, ten in (("", "file rong"), ("a,b\n", "header sai"), ("\xff\xfe", "khong phai utf-8")):
             p = os.path.join(t, "hong.csv")
             with open(p, "wb") as f:
@@ -397,8 +417,8 @@ def chay(mod, in_ra=True) -> tuple:
             check("ma la -> (ma_trang_la): %r" % (p if p is None or len(p) < 20 else p[:20]),
                   mod.ma_trang(p, mn) == mod.PAGE_LA)
         check("(khong_trang) giu", mod.ma_trang(mod.KHONG_TRANG, mn) == mod.KHONG_TRANG)
-        check("ma trong menu sai dang MA_MENU van la", all(mod.ma_trang(x, {x: "x"}) == mod.PAGE_LA for x in (
-            "a b", "2026-00136213", "8080", "forgot-password")))
+        check("ma trong menu sai dang PAGE van la", all(mod.ma_trang(x, {x: "x"}) == mod.PAGE_LA for x in (
+            "a b", "a@b", "x" * 41)))
         rr = [{"fac": "FAC01", "page": p, "method": "GET", "api": "/api/rest/v1/production/search-v2", "khoa": k,
                "dang": d, "n": 3, "so_nguoi": 2}
               for p in ("2026-00136213", "8080", "sun", "login") for k, d in ((None, None), ("from", "ngay"))]
@@ -412,8 +432,13 @@ def chay(mod, in_ra=True) -> tuple:
                                                         for r in og))
         check("gop: ma hop le ngoai menu giu, trong_menu N",
               any(r["ma_man_hinh"] == "PP02030101" and r["trong_menu"] == "N" and r["so_luot"] == 4 for r in og))
-        check("ma co trong menu giu (luat dieu phoi) du khong dung dang MA_TRANG",
-              mod.ma_trang("sun", {"sun": "x"}) == "sun" and mod.ma_trang("sun", mn) == mod.PAGE_LA)
+        check("ma co trong menu giu du ngoai MA_TRANG; khong co trong menu -> la",
+              mod.ma_trang("sun", {"sun": "x"}) == "sun" and mod.ma_trang("nguyenvana", mn) == mod.PAGE_LA)
+        rs = [dict(good[i0], ma_man_hinh="sun", ten_menu_en="Sun", trong_menu="Y")]
+        p = os.path.join(t, "sun.csv")
+        mod.ghi_csv(rs, p)
+        check("ma menu ngoai MA_TRANG: --kiem khong menu chan, co menu qua",
+              mod.kiem_file(p)[0] != [] and not any("ma_man_hinh" in x for x in mod.kiem_file(p, {"sun": "Sun"})[0]))
         for p in ("2026-00136213", "8080", "sun", "login", "FAC01", "PP 4070202", "PP０４070202"):
             cai(lambda r, rr, p=p: r.update(ma_man_hinh=p, trong_menu="N", ten_menu_en=""), "ma trang la %r" % p)
         cai(lambda r, rr: r.update(ma_man_hinh="2026-00136213", trong_menu="Y", ten_menu_en="x"),
@@ -597,7 +622,7 @@ DOT_BIEN = [
     ("bo loc khoa o gop", "or not khoa_giu(k, len(trang_khoa.get((fac, k), ())), nguoi_khoa.get((fac, k), 0))):",
      "or False):"),
     ("bo thay {x}", "(doan_ten(s) and (s in TU_DIEN_DOAN or (\n                        s in giu and re.fullmatch(SEG_NGOAI, s))))", "True"),
-    ("bo kiem_file", "        errs += kiem_dong(d, i)\n", "        pass\n"),
+    ("bo kiem_file", "        errs += kiem_dong(d, i, menu)\n", "        pass\n"),
     ("bo kiem_bang", "        errs += kiem_bang(rows)\n", "        pass\n"),
     ("ha nguong trang ve 3", "NGUONG_TRANG = 10\n", "NGUONG_TRANG = 3\n"),
     ("ha nguong nguoi ve 3", "NGUONG_NGUOI = 10\n", "NGUONG_NGUOI = 3\n"),
@@ -608,11 +633,11 @@ DOT_BIEN = [
     ("bo cap do dai khoa", "and (len(k) <= KHOA_DAI or k in TU_DIEN_KHOA))", ")"),
     ("ghi lai duoi stderr psql", 'st.group(1) if st else "?"))', 'p.stderr))'),
     ("bo luat '=' dem / gia tri rong", "if v.startswith(\"=\") or (v == \"\" and k not in TU_DIEN_KHOA) or ", "if "),
-    ("gop giu moi ma dang PAGE", "or re.fullmatch(MA_TRANG, p):\n        return p",
-     "or re.fullmatch(PAGE, p):\n        return p"),
-    ("kiem nhan moi ma dang PAGE", "and not re.fullmatch(MA_TRANG, p) and not (", "and not re.fullmatch(PAGE, p) and not ("),
+    ("gop giu moi ma dang PAGE", "or re.fullmatch(MA_TRANG, p) or (p in menu", "or re.fullmatch(PAGE, p) or (p in menu"),
+    ("kiem nhan moi ma dang PAGE", "and not re.fullmatch(MA_TRANG, p) and not (menu", "and not re.fullmatch(PAGE, p) and not (menu"),
     ("MA_TRANG bo dieu kien 5 chu so", "(?=(?:[A-Z]*[0-9]){5})", ""),
-    ("ma menu dang PAGE", 'MA_MENU = r"[A-Za-z][A-Za-z0-9_]{0,39}"', 'MA_MENU = PAGE'),
+    ("bo chan nhan gia tri", "    if re.search(_NHAN_GIA_TRI, ten):\n", "    if False:\n"),
+    ("bo kiem_menu", "            errs += kiem_menu(d, i, menu)\n", "            pass\n"),
     ("bo nguong 2 luot", "if (luot_khoa[(fac, k)] < KHOA_MIN_LUOT\n                or not", "if (False\n                or not"),
 ]
 for ten, cu, moi in DOT_BIEN:

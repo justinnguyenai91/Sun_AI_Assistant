@@ -62,7 +62,12 @@ try:
     out = os.path.join(d, "o.csv"); dm.ghi_csv(rows, out)
     ok("csv injection boc", "'=cmd" in open(out, encoding="utf-8-sig").read())
     e, _ = dm.kiem_file(out)
-    ok("nhan menu co % hay @ hop le khong bi --kiem chan", not e, e)
+    # L2 (dieu phoi 17/10): nhan co % / @ la dau hieu gia tri -> --kiem chan ca khi co --menu; ma menu chu thuong
+    # (p1..p5) chi qua khi co --menu
+    em, _ = dm.kiem_file(out, menu)
+    ok("nhan menu co % / @ bi --kiem chan; ma menu chu thuong can --menu",
+       any("ma_man_hinh" in x for x in e) and not any("ma_man_hinh" in x for x in em)
+       and sum("ten_menu_en co dau hieu" in x for x in em) == 2, (e, em))
     ok("kiem_file khong in gia tri", all("cmd" not in x for x in e))
     # file tay co gia tri
     bad = os.path.join(d, "b.csv")
