@@ -782,9 +782,20 @@ expressions:
     rule: fixed
     params: {what: today}
     patterns:
-      vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b']
+      # B65-8 L2: "nay mai ..." dau cau = sap toi, khong phai hom nay
+      vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b(?!@KT@mai\b)']
       en: ['\btoday\b']
       ko: ['오늘']
+  # B65-8 L2 (eval H1859): "san luong TMS nay the nao" — "nay" dung GIUA cau = hom nay. Chi khi cau CO DAU tieng
+  # Viet (params can_dau): cau khong dau thi "nay" co the la "nay" chua go dau ("loi nay" = loi NAY), giu nhu cu.
+  # time_expressions.py (_bo_nay_rieng) bo them cac cum "nay" khong phai hom nay, theo tu dung TRUOC (tu / den /
+  # toi / xua / lau / truoc / hien / dao / ngay / may / bay nay) va SAU ("nay mai"). Viet o Python vi tu truoc co
+  # the cach nhieu khoang trang / ky tu rong 0 — lookbehind regex chi do duoc mot do dai co dinh.
+  - key: today
+    rule: fixed
+    params: {what: today, can_dau: true}
+    patterns:
+      vi: ['(?<!\w)nay(?!\w)']
   # Thi hien tai ("dang chay", "hien tai") = hom nay. De CUOI CUNG: "dang" qua
   # chung, chi dung khi cau khong co moc nao ro hon.
   - key: now
@@ -876,6 +887,22 @@ range_guard:
   # ky tu rong 0 theo moi cach (bac hai, ~20 s).
   sau: '[\s​-‍⁠﻿]*+(?>@NOI_THANG@[\s​-‍⁠﻿]*)(?:t[uừ]\s*)?(?:th[aá]ng\s*\d|t\d|\d{1,2}\s*/\s*\d{4}|\d{4}-\d{1,2}(?!\d))'
   truoc: '(?:(?<![a-z0-9])t\d{1,2}|th[aá]ng\s*\d{1,2}|(?<![\d/])\d{1,2}\s*/\s*\d{4}|(?<![\d-])\d{4}-\d{1,2})(?:\s*(?:/|-|n[aă]m)\s*\d{4}|\s*n[aă]m\s*(?:nay|ngo[aá]i|tr[uư][oớ]c))?[\s​-‍⁠﻿]*@NOI_THANG@[\s​-‍⁠﻿]*$'
+
+# KHUNG GIO trong mot ngay (B65-8 L2): "tu 19h04 den 20h04", "19:04–20:04", "7h-9h30", "from 7pm to 8pm",
+# "19시~20시". Doc o hieu_thoi_gian() TRUOC moi muc expressions (de muc ngay / khoang so khong an "19" cua gio).
+# Ket qua: mot cum key time_window, ngay = moc mot ngay khac trong cau (khong co thi hom nay), them gio_tu /
+# gio_den "HH:MM". Hoi lai khi: gio cuoi <= gio dau (qua nua dem — chua co luat), gio dau con o tuong lai, gio /
+# phut sai, cau con moc nhieu ngay ("thang 9 tu 7h den 9h": moi ngay hay mot ngay?) hoac >= 2 khung.
+# Ten nhom: h1/m1 (m1c: dang "19:04"), ap1 (am/pm), b1 (오전/오후); tuong tu h2/m2/m2c/ap2/b2.
+# Moi ve phai co don vi (h / gio / ":" phut / am-pm / 시): "tu 19 den 20" co the la ngay -> khong phai khung gio.
+# Rieng en "7-8pm": ve dau tran muon am/pm cua ve sau (time_expressions.py kiem). L2 chi DOC gio; B66 dung.
+time_window:
+  vi:
+    - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:@KT@(?P<m1>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:@KT@(?P<m2>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
+  en:
+    - '(?:\b(?:from|between)@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?::(?P<m1c>\d{2}))?(?:@KT@(?P<ap1>[ap]\.?m\.?)(?![a-z]))?@KT@(?:to|until|till|thru|through|@GACH@)@KT@(?P<h2>\d{1,2})(?::(?P<m2c>\d{2}))?(?:@KT@(?P<ap2>[ap]\.?m\.?)(?![a-z]))?(?![\d:])'
+  ko:
+    - '(?:(?P<b1>오전|오후)@KT@)?(?<![\d:/.,])(?P<h1>\d{1,2})@KT@시(?:@KT@(?P<m1>\d{1,2})@KT@분)?@KT@(?:@GACH@|(?:부터|에서)(?:@KT@@GACH@)?)@KT@(?:(?P<b2>오전|오후)@KT@)?(?P<h2>\d{1,2})@KT@시(?:@KT@(?P<m2>\d{1,2})@KT@분)?(?:@KT@까지)?'
 
 # Tu goi y "co nhac toi thoi gian" nhung khong khop muc nao -> ghi log de bo sung.
 unmatched_hints:

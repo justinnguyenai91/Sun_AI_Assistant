@@ -1594,8 +1594,10 @@ def _cum_thoi_gian(text: str, today=None) -> list:
                 # "now" chi tinh khi la DAU CUOI cua khoang ("tu 01/01 den hien tai", "until now"): regex cu
                 # bat "den hien tai" nen cau do co ky; "dang chay" dung rieng thi khong.
                 continue
-            if x.get("key") == "today" and x.get("text", "").strip().lower() == "nay" and not sau_noi:
-                continue                      # "nay ban the nao" dau cau: loi chao, regex cu khong bat
+            if x.get("key") == "today" and x.get("text", "").strip().lower() == "nay" and not sau_noi and not "".join(truoc).strip("​‌‍⁠﻿­"):
+                # "nay ban the nao" DAU cau: loi chao, regex cu khong bat. B65-8 L2: "nay" giua cau co dau ("san
+                # luong TMS nay the nao") la hom nay that -> giu.
+                continue
             out.append(x)
         return out
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
@@ -1605,6 +1607,41 @@ def _cum_thoi_gian(text: str, today=None) -> list:
 
 def _has_time_phrase(text: str, today=None) -> bool:
     return bool(_cum_thoi_gian(text, today))
+
+
+# B65-8 L2: cau hoi KE HOACH cho ky tuong lai la hop le (MES co ke hoach truoc) -> van di tiep binh thuong.
+_HOI_KE_HOACH = re.compile(r"k[eế]\s*ho[aạ]ch|\bplan(?:s|ned|ning)?\b|계획", re.I)
+
+
+def _cau_ky_tuong_lai(text: str, locale=None, today=None) -> str | None:
+    """B65-8 L2: cau noi ky HOAN TOAN o tuong lai ("nam sau", "next year", "내년", "thang sau") -> cau tra loi co
+    dinh (khong qua LLM, khong goi MES): di lay so ky chua toi se ra 0 gia. Ky mot phan tuong lai ("thang nay")
+    khong co co tuong_lai -> None, giu nhu cu. Cau hoi ke hoach -> None. Loi doc -> None (khong chan cau hoi)."""
+    try:
+        from app.planner import time_expressions as _te
+
+        t = str(text or "")
+        if not t.strip() or _HOI_KE_HOACH.search(t):
+            return None
+        f = _te.find(t, today)
+        if not f or not f.get("tuong_lai"):
+            return None
+        tu = "/".join(reversed(str(f["from"]).split("-")))
+        den = "/".join(reversed(str(f["to"]).split("-")))
+        khoang = tu if tu == den else "%s–%s" % (tu, den)
+        nhan = str(f.get("text") or "").strip() or khoang
+        loc = str(locale or "vi").lower()
+        if loc.startswith("ko") or re.search("[가-힣]", t):
+            return ("%s(%s)은(는) 아직 오지 않아 실제 데이터가 없습니다. 지난 기간(예: 올해, 지난달)을 보시거나, "
+                    "이 기간의 계획을 물어보세요." % (nhan, khoang))
+        if loc.startswith("vi"):
+            return ("Kỳ %s (%s) chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem một kỳ đã qua (ví dụ *năm nay*, "
+                    "*tháng trước*) hoặc hỏi **kế hoạch** cho kỳ này." % (nhan, khoang))
+        return ("The period %s (%s) has not started yet, so there is no actual data. You can look at a past period "
+                "(e.g. *this year*, *last month*) or ask for the **plan** for this period." % (nhan, khoang))
+    except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
+        logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)
+        return None
 
 
 # Dau hieu HOI TIEP trong hoi thoai (khong phai thoi gian): "the con", "con ... thi sao", "how about".
@@ -3007,6 +3044,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _ho_so.get("loc"):
             _cn.gop_vao_ten_goi(planner_request, _ho_so["loc"])
             logger.info("[CaNhan] loc theo ho so: %s", _ho_so["loc"])
+
+        # B65-8 L2: ky hoan toan o tuong lai -> noi ro "chua toi" (cau co dinh), khong goi MES roi ra 0 gia.
+        # Cau tro chuyen / hoi ve ket qua cu khong chan.
+        _tl = None if (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")) \
+            else _cau_ky_tuong_lai(user_input, locale)
+        if _tl:
+            logger.info("[HoiLai] ky tuong lai: %s", str(user_input)[:120])
+            kiem_so.ghi_nguon(van_ban=_tl)  # cau co dinh, ngay do time_expressions tinh, khong qua LLM
+            await _persist_exchange(_tl)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "period_future"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _tl,
+                "session_id": session_id,
+            })
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):

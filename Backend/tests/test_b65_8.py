@@ -452,7 +452,212 @@ def phan_k():
         check("K ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
 
 
+# ============================================================== L2 (dieu phoi 17/10/2026)
+# L. "nay" dung rieng = hom nay khi cau co dau; khong dau / cum khac nghia giu nhu cu.
+L_NAY_CO = ("sản lượng TMS nay thế nào", "Bạn thấy sản lượng TMS nay thế nào ?", "lỗi DJVN1 nay bao nhiêu",
+            "SẢN LƯỢNG TMS NAY THẾ NÀO", "sản lượng TMS" + ZW + "nay" + ZW + "thế nào", "sản lượng TMS" + NB + "nay thế nào",
+            "FAC01 nay chạy mấy line?", "sáng nay lỗi gì", "OEE nay, nhà máy TMS")
+L_NAY_KHONG = ("san luong TMS nay the nao", "may nay loi gi", "nay mai giao hàng", "giao hàng nay mai", "NAY MAI giao",
+               "sản lượng từ nay về sau", "sản lượng từ nay", "từ" + ZW + " nay lỗi gì", "đến nay sản lượng bao nhiêu",
+               "tới nay lỗi gì", "lỗi xưa nay", "lâu nay lỗi gì", "trước nay lỗi gì", "từ trước tới nay lỗi gì",
+               "dạo nay lỗi gì", "ngày nay lỗi gì", "mấy nay lỗi gì", "bấy nay lỗi gì", "tháng nay lỗi gì",
+               "lỗi bonay", "nayy lỗi", "lỗi nay2 gì", "sản lượng hiện nay")
+
+
+def _co_today_nay(q, d=D):
+    return any(x["key"] == "today" and x["text"].lower() == "nay" for x in hs(q, d))
+
+
+def phan_l():
+    import unicodedata
+    for d in NGAY:
+        for q in L_NAY_CO + tuple(unicodedata.normalize("NFD", q) for q in L_NAY_CO[:3]):
+            check("L nay=hom nay %r @%s" % (q, d), ft(q, d) == (d.isoformat(), d.isoformat()), (ft(q, d), hs(q, d)))
+        for q in L_NAY_KHONG:
+            check("L nay khong phai hom nay %r @%s" % (q, d), not _co_today_nay(q, d), hs(q, d))
+    # cu giu: "tháng nay" = thang nay, "hiện nay" = now, "nay ban the nao" dau cau van la today (find) nhu cu
+    check("L thang nay", te.find("tháng nay lỗi gì", D)["key"] == "this_month", te.find("tháng nay lỗi gì", D))
+    check("L hien nay = now", te.find("sản lượng hiện nay", D)["key"] == "now", te.find("sản lượng hiện nay", D))
+    for q in ("nay ban the nao", "nay bạn thế nào", "nay nhà máy TMS chạy mấy line"):
+        check("L dau cau %r find nhu cu (today)" % q, ft(q) == (D.isoformat(), D.isoformat()), ft(q))
+    check("L 'nay mai' dau cau -> None", te.find("nay mai giao hàng", D) is None, te.find("nay mai giao hàng", D))
+
+
+# M. Khung gio: mot ngay (mac dinh hom nay) + gio_tu/gio_den; hoi lai khi qua nua dem / gio dau tuong lai / sai.
+def _gio_gia(d, h, mi):
+    import datetime as _dt
+    from app.dw import gio_vn
+    cu = gio_vn.bay_gio
+    gio_vn.bay_gio = lambda now=None: _dt.datetime(d.year, d.month, d.day, h, mi, tzinfo=gio_vn.VN)
+    return cu
+
+
+def _khung(q, d=D):
+    f = te.find(q, d)
+    return (f["from"], f["gio_tu"], f["gio_den"]) if f and f.get("key") == "time_window" else f
+
+
+M_CO = (("sản lượng từ 19h04 đến 20h04", "19:04", "20:04"), ("19:04–20:04 lỗi gì", "19:04", "20:04"),
+        ("19:04 - 20:04", "19:04", "20:04"), ("lỗi 7h-9h30", "07:00", "09:30"), ("lỗi 7H—9H30", "07:00", "09:30"),
+        ("từ 7 giờ đến 9 giờ 30 phút", "07:00", "09:30"), ("từ lúc 19h04 đến 20h04 có bao nhiêu serial", "19:04", "20:04"),
+        ("tu 19h04 den 20h04", "19:04", "20:04"), ("từ 19h04" + ZW + " đến" + ZW + "20h04", "19:04", "20:04"),
+        ("output from 7pm to 8pm", "19:00", "20:00"), ("7-8pm output", "19:00", "20:00"),
+        ("7:30 am to 9 am", "07:30", "09:00"), ("12am to 1am", "00:00", "01:00"), ("19:00 to 20:00", "19:00", "20:00"),
+        ("19시~20시 생산량", "19:00", "20:00"), ("19시부터 20시까지", "19:00", "20:00"), ("오후 7시~8시", "19:00", "20:00"),
+        ("19시 30분~20시", "19:30", "20:00"), ("từ 0h đến 1h", "00:00", "01:00"), ("từ 20h đến 24h", "20:00", "24:00"))
+M_HOI = ("từ 22h đến 2h", "từ 9h đến 9h", "từ 21h45 đến 23h", "từ 25h đến 26h", "19:75–20:00", "13pm to 14pm",
+         "tháng 9 từ 7h đến 9h", "từ 7h đến 8h và từ 9h đến 10h", "tuần này từ 7h đến 9h", "từ 24h đến 1h")
+M_KHONG = ("từ 19 đến 20", "from 7 to 8", "line 7-9", "tỉ lệ 1:2", "lô 3/9-5/9", "model 7h", "T7-T9", "ca 1-2",
+           "1:30", "lot A19:04-20:04", "19.04-20.04")
+
+
+def phan_m():
+    cu = _gio_gia(D, 21, 30)
+    try:
+        for q, a, b in M_CO:
+            check("M khung %r" % q, _khung(q) == (D.isoformat(), a, b), (_khung(q), hs(q)))
+            x = [y for y in hs(q) if y["key"] == "time_window"]
+            check("M khung 1 cum moc, span = text %r" % q, len(x) == 1 and x[0]["loai"] == "moc"
+                  and q[x[0]["span"][0]:x[0]["span"][1]] == x[0]["text"], x)
+        for q in M_HOI:
+            check("M hoi lai %r" % q, te.find(q, D) is None
+                  and any(y["loai"] == "hoi_lai" and y["key"] == "time_window" for y in hs(q)), (te.find(q, D), hs(q)))
+        for q in M_KHONG:
+            check("M khong phai khung gio %r" % q, not any(y["key"] == "time_window" for y in hs(q)), hs(q))
+        # ngay khac trong cau
+        check("M hom qua", _khung("lỗi 7h-9h30 hôm qua") == ("2026-10-10", "07:00", "09:30"), _khung("lỗi 7h-9h30 hôm qua"))
+        check("M ngay ro", _khung("ngày 5/10/2026 từ 7h đến 9h") == ("2026-10-05", "07:00", "09:00"),
+              _khung("ngày 5/10/2026 từ 7h đến 9h"))
+        check("M hom qua gio 'tuong lai' cua hom nay van duoc", _khung("hôm qua từ 22h đến 23h")
+              == ("2026-10-10", "22:00", "23:00"), _khung("hôm qua từ 22h đến 23h"))
+        check("M tu 21h den 22h (gio cuoi chua toi, gio dau da qua) -> ky mo, duoc",
+              _khung("từ 21h đến 22h") == (D.isoformat(), "21:00", "22:00"), _khung("từ 21h đến 22h"))
+        check("M ky theo hom nay (app tra nguyen van khung gio)", te.ky_theo_hom_nay("time_window"))
+    finally:
+        from app.dw import gio_vn
+        gio_vn.bay_gio = cu
+    # ranh nua dem / 31-12
+    cu = _gio_gia(D, 0, 5)
+    try:
+        check("M 00:05 tu 0h den 0h04", _khung("từ 0h đến 0h04") == (D.isoformat(), "00:00", "00:04"), _khung("từ 0h đến 0h04"))
+        check("M 00:05 tu 0h10 den 1h -> hoi lai", te.find("từ 0h10 đến 1h", D) is None, hs("từ 0h10 đến 1h"))
+    finally:
+        from app.dw import gio_vn
+        gio_vn.bay_gio = cu
+    c31, n1 = date(2026, 12, 31), date(2027, 1, 1)
+    cu = _gio_gia(c31, 23, 30)
+    try:
+        check("M 31/12 23:30 tu 22h den 23h", _khung("từ 22h đến 23h", c31) == ("2026-12-31", "22:00", "23:00"),
+              _khung("từ 22h đến 23h", c31))
+        check("M 31/12 tu 23h den 24h", _khung("từ 23h đến 24h", c31) == ("2026-12-31", "23:00", "24:00"),
+              _khung("từ 23h đến 24h", c31))
+    finally:
+        from app.dw import gio_vn
+        gio_vn.bay_gio = cu
+    cu = _gio_gia(n1, 0, 30)
+    try:
+        check("M 01/01 hom qua 22h-23h = 31/12", _khung("hôm qua từ 22h đến 23h", n1) == ("2026-12-31", "22:00", "23:00"),
+              _khung("hôm qua từ 22h đến 23h", n1))
+        check("M 01/01 00:30 tu 23h den 24h hom nay -> hoi lai", te.find("từ 23h đến 24h", n1) is None)
+    finally:
+        from app.dw import gio_vn
+        gio_vn.bay_gio = cu
+
+
+# N. Ky hoan toan o tuong lai: co tuong_lai (find + hieu_thoi_gian); mot phan tuong lai / qua khu khong co.
+N_TL = (("năm sau", "2027-01-01"), ("sản lượng quý 1 năm sau", "2027-01-01"), ("next year output", "2027-01-01"),
+        ("내년 생산량", "2027-01-01"), ("tháng 1 năm sau", "2027-01-01"), ("ngày 20/10/2026", "2026-10-20"))
+N_KHONG = ("tháng này", "năm nay", "quý này", "tuần này", "hôm nay", "sản lượng TMS nay thế nào", "năm ngoái",
+           "tháng 9", "this year", "올해")
+
+
+def phan_n():
+    for q, tu in N_TL:
+        f = te.find(q, D)
+        check("N tuong_lai %r" % q, bool(f) and f["from"] == tu and f.get("tuong_lai") is True, f)
+        check("N tuong_lai trong hieu_thoi_gian %r" % q,
+              any(x.get("tuong_lai") is True for x in hs(q) if x["loai"] == "moc"), hs(q))
+    for q in N_KHONG:
+        f = te.find(q, D)
+        check("N khong tuong_lai %r" % q, f is None or "tuong_lai" not in f, f)
+        check("N khong tuong_lai (hs) %r" % q, not any("tuong_lai" in x for x in hs(q)), hs(q))
+    # 31/12: "năm sau" van tuong lai; 01/01: "năm nay" khong
+    check("N 31/12 nam sau", te.find("năm sau", date(2026, 12, 31)).get("tuong_lai") is True)
+    check("N 01/01 nam nay", "tuong_lai" not in te.find("năm nay", date(2027, 1, 1)))
+
+
+# O. ReDoS L2: chuoi dai 20 000 ky tu dung cau truc moi < 1 s
+def phan_o():
+    for q in ("nay " * 5000, "từ nay " * 3000, "sản lượng nay " * 1500, "7h-" * 6000, "19:04–" * 3000,
+              "từ 19h04 đến " * 1500, "7 " * 10000 + "pm", "19시~" * 5000, "1" + " " * 20000 + "h đến 2h",
+              "từ 7h" + ZW * 20000 + "đến 9h", "lúc " * 5000 + "7h-9h", "nay" + ZW * 20000 + "mai"):
+        t0 = time.time()
+        te.find(q, D)
+        te.hieu_thoi_gian(q, D)
+        dt = time.time() - t0
+        check("O ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
+
+
+_GIU = []
+
+
+# P. app.py: cau co dinh cho ky tuong lai (khong LLM, khong MES); _cum_thoi_gian giu "nay" giua cau
+def phan_p():
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(here, "test_dinh_tuyen_chung.py"), encoding="utf-8").read()
+    ns = {"__name__": "dtc", "__file__": os.path.join(here, "test_dinh_tuyen_chung.py")}
+    out = sys.stdout
+    exec(compile(src[:src.index("logging.disable(logging.NOTSET)")], "test_dinh_tuyen_chung(phan dau)", "exec"), ns)  # noqa: S102
+    # harness boc lai sys.stdout tren cung buffer: giu song ca hai ban boc (ban bi thu gom se dong buffer)
+    _GIU.append(sys.stdout)
+    sys.stdout = out
+    appmod = ns["appmod"]
+    f = appmod._cau_ky_tuong_lai
+    vi = f("sản lượng năm sau", "vi", D)
+    check("P vi", bool(vi) and vi.startswith("Kỳ năm sau (01/01/2027–31/12/2027) chưa tới nên chưa có dữ liệu thực tế"), vi)
+    en = f("production next year", "en", D)
+    check("P en", bool(en) and en.startswith("The period next year (01/01/2027–31/12/2027) has not started"), en)
+    ko = f("내년 생산량", "vi", D)
+    check("P ko (chu Han trong cau)", bool(ko) and ko.startswith("내년(01/01/2027–31/12/2027)"), ko)
+    for q in ("kế hoạch sản xuất năm sau", "ke hoach san xuat nam sau", "production plan next year", "내년 생산 계획",
+              "sản lượng năm nay", "sản lượng tháng này", "sản lượng TMS nay thế nào", "", None, "năm",
+              "sản lượng tháng sau"):
+        check("P khong chan %r" % (q,), f(q, "vi", D) is None, f(q, "vi", D))
+    check("P cau khong dau 'nam sau' rieng -> hoi lai o lop parser, khong chan o day",
+          f("san luong nam sau", "vi", D) is None or "chưa tới" in f("san luong nam sau", "vi", D))
+    # _cum_thoi_gian: 'nay' giua cau co dau giu, dau cau (loi chao) bo
+    check("P _has_time_phrase nay giua cau", appmod._has_time_phrase("sản lượng TMS nay thế nào", today=D))
+    for q in ("nay bạn thế nào ?", "nay ban the nao", ZW + "nay bạn thế nào", "nay nhà máy TMS chạy mấy line"):
+        check("P _has_time_phrase dau cau %r False" % q, not appmod._has_time_phrase(q, today=D))
+    check("P khung gio la cum thoi gian", appmod._has_time_phrase("serial từ lúc 19h04 đến 20h04", today=D))
+    # Duong /analyze that (gia Groq/MES/planner): ky tuong lai -> cau co dinh, 0 planner, 0 MES
+    ns["install"]()
+    try:
+        c = ns["TestClient"](appmod.app, raise_server_exceptions=False)
+        dp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+        code, b = ns["ask"](c, "sản lượng TMS năm sau", dp, "b658p1")
+        check("P /analyze nam sau -> cau co dinh (%s %s)" % (code, (b.get("intent") or {}).get("source")),
+              code == 200 and (b.get("intent") or {}).get("source") == "period_future"
+              and "chưa tới" in str(b.get("chat_text")) and not ns["Planner"].requests and ns["Dem"].mes == 0, b)
+        code, b = ns["ask"](c, "kế hoạch sản lượng TMS năm sau", dp, "b658p2")
+        check("P /analyze ke hoach nam sau -> di tiep (%s)" % code,
+              (b.get("intent") or {}).get("source") != "period_future", b.get("intent"))
+        code, b = ns["ask"](c, "sản lượng TMS nay thế nào", dp, "b658p3")
+        check("P /analyze 'nay' giua cau -> khong hoi ky (%s)" % code,
+              code == 200 and not b.get("needs_period") and (b.get("intent") or {}).get("source") != "period_future",
+              b.get("chat_text"))
+        code, b = ns["ask"](c, "sản lượng TMS năm sau", {"kind": "chat"}, "b658p4")
+        check("P /analyze chat -> khong chan", (b.get("intent") or {}).get("source") != "period_future", b.get("intent"))
+    finally:
+        ns["restore"]()
+
+
 try:
+    phan_l()
+    phan_m()
+    phan_n()
+    phan_o()
+    phan_p()
     phan_k()
     phan_j()
     phan_a()
