@@ -11,6 +11,7 @@ C. app._kiem_ma_go: ma / may chi co o nha may khac — co quyen -> goi y; khong 
 D. _co_the_la_ma: token bo doc thoi gian nhan la ky ("Q3-2026", "2026-W42", "T10-2026") khong bao "khong thay ma".
 E. Ma go cach khoang ("<doan> <doan> <doan>") ghep lai khop dung mot ma -> chon; khong chac -> duong cu.
 F. Grep: noi goi truyen token nguoi hoi vao _kiem_ma_go va ca_nhan.xu_ly_khai_bao.
+I. eval H05.1: "may STA01-040 thang 8" -> dung 2 may (khong cat ten con "sta01" roi khop tien to).
 H. ca_nhan nhieu_nha_may: chi liet ke nha may co quyen; con 1 -> nhanh mot nha may; 0 -> khong thay.
 G. ca_nhan.xu_ly_khai_bao: ten line chi co o nha may khac — goi y chi khi co quyen; cache ket qua am ngan han (B).
 
@@ -398,6 +399,57 @@ def phan_h():
         tt._QUYEN_AM.clear()
 
 
+# ============================================================================ I. eval H05.1 (STA01-040)
+# Ma / ten may TMS dung nhu danh muc kho ban sao (log eval deploy-9869cda: loai_tru cua [HoiLai] may_mo_ho).
+STA = [("TMS-013-0001", "STA01-010"), ("TMS-020-0001", "STA01-040"), ("TMS-020-0002", "STA01-030"),
+       ("TMS-021-0001", "STA01-040"), ("TMS-031-0001", "STA01-020"), ("TMS-032-0001", "STA01-030")]
+DM_STA = [{"factory": "FAC01", "equipment_code": c, "equipment_name": n, "equipment_class_name": "Station",
+           "state": "RUNNING"} for c, n in STA] + MAY_TMS
+
+
+def phan_i():
+    hai = ["TMS-020-0001", "TMS-021-0001"]
+    for q in ("thời gian dừng máy STA01-040 tháng 8/2026", "thời gian dừng máy sta01-040 tháng 8/2026",
+              "dừng máy STA01 040 tháng 8/2026", "downtime of machine STA01-040 in August 2026",
+              "STA01-040 설비 정지 시간 8월", "dừng máy STA01-040 2 ngày qua", "dừng máy STA01-040 3 ca gần nhất",
+              "dừng máy STA01-040"):
+        r = tt.tim_may(q, "TMS", DM_STA)
+        check("I %r -> hoi lai dung 2 may STA01-040 (%s)" % (q, [o["ma"] for o in r["mo_ho"]]),
+              [o["ma"] for o in r["mo_ho"]] == hai and r["chon"] is None)
+    for q in ("thời gian dừng máy STA01-010 tháng 8/2026", "dừng máy sta01-010 tháng 8", "máy STA01 010 tháng 8"):
+        r = tt.tim_may(q, "TMS", DM_STA)
+        check("I %r -> chon TMS-013-0001 (%s)" % (q, r["chon"]), (r["chon"] or {}).get("ma") == "TMS-013-0001")
+    r = tt.tim_may("dừng máy sta01-40 tháng 8/2026", "TMS", DM_STA)
+    check("I 'sta01-40' (khong co ten nay) -> khong chon, khong lay ca nhom STA01 (%s)" % [o["ma"] for o in r["mo_ho"]],
+          r["chon"] is None and len(r["mo_ho"]) <= 2 and not r["nhieu"])
+    # so luong that van la so luong
+    r = tt.tim_may("dừng máy airleak test 2 ngày qua", "TMS", DM_STA)
+    check("I '... test 2 ngay' -> so luong, khong la may so 2", (r["chon"] or {}).get("ma") != "TMS-030-0001")
+    # reviewer 18067af: so 0 dau chi mien khi token truoc tron chu + so; khong chac -> hoi lai, khong tu chon
+    dm = DM_STA + [{"factory": "FAC01", "equipment_code": c, "equipment_name": n, "equipment_class_name": "X",
+                    "state": "RUNNING"} for c, n in (("T1", "Air Leak Test 1"), ("T2", "Air Leak Test 2"),
+                                                     ("T5", "Air Leak Test 5"), ("L1", "Line 1"), ("L7", "Line 7"))]
+    for q, mo in (("dừng máy air leak test 05 ngày qua", ["T1", "T2", "T5"]), ("dừng máy line 07 ngày qua", ["L1", "L7"])):
+        r = tt.tim_may(q, "TMS", dm)
+        check("I %r -> hoi lai %s, khong tu chon (%s)" % (q, mo, r["chon"]),
+              r["chon"] is None and set(mo) <= {o["ma"] for o in r["mo_ho"]})
+    for q, ma in (("STA01-010 08 giờ qua", "TMS-013-0001"), ("dừng máy STA01-010 08 giờ qua", "TMS-013-0001"),
+                  ("dừng máy line 1 02 ngày qua", "L1"), ("dừng máy STA01-040 tháng 8/2026", None)):
+        r = tt.tim_may(q, "TMS", dm)
+        check("I %r -> chon %s (%s)" % (q, ma, r["chon"]), (r["chon"] or {}).get("ma") == ma)
+    # qua _kiem_ma_go: hoi lai 2 lua chon
+    Mes.quyen, Kho.nap, Mes.goi = {}, [], []; tt._QUYEN_AM.clear()
+    goc = Kho.may["FAC01"]
+    Kho.may["FAC01"] = DM_STA
+    try:
+        r = km("thời gian dừng máy STA01-040 tháng 8/2026",
+               plan={"kind": "data", "tool": "dung_may", "entity": "loss_time", "args": {"factory": "TMS"}})
+        check("I _kiem_ma_go H05.1 -> may_mo_ho 2 lua chon (%s)" % [o["value"] for o in (r.get("hoi") or ("", "", []))[2] or []],
+              r.get("hoi") and r["hoi"][0] == "may_mo_ho" and [o["value"] for o in r["hoi"][2]] == hai)
+    finally:
+        Kho.may["FAC01"] = goc
+
+
 # ============================================================================ F. grep noi goi
 def phan_f():
     s = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
@@ -424,6 +476,7 @@ if __name__ == "__main__":
         phan_f()
         phan_g()
         phan_h()
+        phan_i()
     finally:
         tt.nap_danh_muc_ma, tt.nap_danh_muc_may, supply_service.SupplyService._token_ok = goc[:3]
         if goc[3] is None:

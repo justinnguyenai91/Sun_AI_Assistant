@@ -379,7 +379,18 @@ def _khong_phai_so_may(s: str, spans: List[Any], T: List[str], cfg: Dict[str, An
     for k, m in enumerate(spans):
         if not T[k].isdigit():
             continue
-        if k + 1 < len(T) and T[k + 1] in don_vi:
+        # "<CHU01>-040 thang 8": "040" dinh gach vao chu/so truoc la doan cua ten / ma may — so luong khong viet nhu
+        # vay. Coi la so luong thi cum ten bi cat con "<chu01>" roi khop tien to ra moi may cung dau ten (eval H05.1:
+        # 6 may thay vi 2). So 0 dau ("<chu01> 040") chi mien khi token lien truoc tron chu + so: "test 05 ngay",
+        # "line 07 ngay", "line 1 02 ngay" van la so luong (nguoi ta van go "05 ngay") — doc thanh so may la tu chon
+        # sai may, con giu so luong thi xau nhat la hoi lai. "<chu01>-010 08 gio": 08 dung sau mot so -> so luong.
+        a = m.start()
+        dinh_gach = a >= 2 and s[a - 1] == "-" and s[a - 2].isalnum()
+        truoc = T[k - 1] if k > 0 else ""
+        tron = any(c.isdigit() for c in truoc) and any(c.isalpha() for c in truoc)
+        if dinh_gach or (len(T[k]) > 1 and T[k][0] == "0" and tron):
+            pass
+        elif k + 1 < len(T) and T[k + 1] in don_vi:
             out.add(k)
             continue
         # "-" (co the cach mot dau cach) dung truoc so ma truoc "-" khong phai chu / so: dau am, khong phai gach noi
