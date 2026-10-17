@@ -921,6 +921,9 @@ UNIT = [
      "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "
      "số ⊂ kiem_so vi/en, ngang hàng từ xep_hang",
      ["tests/test_moc_lich_su.py"], ""),
+    ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
+     "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
+     ["tests/test_moc_lich_su_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
