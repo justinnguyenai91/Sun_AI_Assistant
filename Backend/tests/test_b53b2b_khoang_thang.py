@@ -54,6 +54,29 @@ NOI_KY_HIEU = ("-", "–", "—", "->", "→", "~", ",", "&")
 NOI_CHU = ("đến", "den", "tới", "toi", "và", "va", "với", "so với")
 
 
+# B65-8 (H34, chu SP 14/10): noi LIET KE hai thang KHONG lien ("T11 va T2", "T8/2025, T9/2026") = hai ky rieng,
+# khong gop thanh khoang bao (truoc B65-8 ra 11..02, lay ca T12, T1 lang le). Tam thoi find() -> None (hoi lai),
+# moi thang mot phan tu nhom "roi" (L4 moi lay rieng tung ky). Hai thang lien / cung thang van la mot khoang.
+NOI_LIET = (",", "&", "và", "va", "với", "so với")
+
+
+def mong_noi(noi, mong):
+    if mong is None or noi.strip() not in NOI_LIET:
+        return mong
+    a, b = date.fromisoformat(mong[1]), date.fromisoformat(mong[2])
+    return mong if (b.year - a.year) * 12 + b.month - a.month + 1 <= 2 else None
+
+
+def check_noi(nhan, s, noi, mong):
+    m2 = mong_noi(noi, mong)
+    check("%s %r -> %s (%s)" % (nhan, s, m2, ky(s)), ky(s) == m2)
+    if m2 is None and mong is not None:
+        hs = te.hieu_thoi_gian(s, HN)
+        roi = [x for x in hs if x.get("nhom") == "roi"]
+        check("%s %r: 2 ky roi bao dung %s (%s)" % (nhan, s, mong, hs),
+              len(roi) == 2 and min(x["from"] for x in roi) == mong[1] and max(x["to"] for x in roi) == mong[2])
+
+
 def cac_noi():
     for n in NOI_KY_HIEU:
         yield n
@@ -101,7 +124,7 @@ def phan_ma_tran():
         for m1, y1, m2, y2, mong in O_KHONG_NAM + O_CO_NAM:
             for noi in cac_noi():
                 s = viet(dang, m1, y1) + noi + viet(dang, m2, y2)
-                check("MT %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+                check_noi("MT", s, noi, mong)
             # co "tu" o dau + chu "den" (cach noi day du nhat)
             s = "từ " + viet(dang, m1, y1) + " đến " + viet(dang, m2, y2)
             check("MT tu %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
@@ -113,7 +136,7 @@ def phan_ma_tran():
             continue
         for noi in cac_noi():
             s = viet("so", m1, y1) + noi + viet("so", m2, y2)
-            check("MS %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+            check_noi("MS", s, noi, mong)
     for s in ("08/2026 đến 09", "08 đến 09/2026", "từ 08/2026 - 09"):
         check("MS thieu nam %r -> khong doan (%s)" % (s, ky(s)), ky(s) is None)
 
@@ -134,7 +157,7 @@ def phan_nam_dong_bo():
             for m1, y1, m2, y2, mong in O_CO_NAM:
                 for noi in cac_noi():
                     s = viet_nam(dang, m1, y1, gan) + noi + viet_nam(dang, m2, y2, gan)
-                    check("ND %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
+                    check_noi("ND", s, noi, mong)
                 s = "từ " + viet_nam(dang, m1, y1, gan) + " đến " + viet_nam(dang, m2, y2, gan)
                 check("ND tu %r -> %s (%s)" % (s, mong, ky(s)), ky(s) == mong)
     # 5 ca tester1 tim ra (nhanh viet tat roi ve month_year don)
@@ -307,8 +330,10 @@ def phan_dot_bien():
          "T12 năm 2026 đến T1", span("2026-12-01", "2027-01-31")),
         # B64-5 v3: find() goi hieu_thoi_gian truoc (hoi_lai -> None) nen chot nam o CA HAI ham;
         # bo mot cho thi cho kia van chan -> dot bien phai bo ca hai (2 cho).
-        ("bo chot chan khoang truot", (r"if e\[\"rule\"\] == \"month\" and _la_mot_dau_khoang",
-                                       "if False and _la_mot_dau_khoang", 2),
+        # B65-8: lop thu ba _gop_ky_rieng (chuoi ky le noi "den") cung chan cau nay -> dot bien bo ca ba cho
+        # (thay bang "False": hop le ca trong "if ...:" lan cau lenh dung rieng)
+        ("bo chot chan khoang truot", (r"e\[\"rule\"\] == \"month\" and _la_mot_dau_khoang\(guard, t, m\)"
+                                       r"|_gop_ky_rieng\(t, lead, out, phu, bat_dau\)", "False", 3),
          None, "T12 năm nay đến T1", None),
     )
     for ten, sua_py, sua_yaml, s, mong in ca:

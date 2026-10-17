@@ -181,6 +181,11 @@ def tach_khai_bao(text: Any) -> Optional[Dict[str, Any]]:
 
             if _te.find(x):
                 return None
+            # B65-8 L1: "cuoi nam 2026" (mot phan ky) va ky roi ("thang 3 va thang 7") nay la hoi_lai -> find()
+            # None nhung van la noi ky -> van la cau hoi so lieu. Khong dung co_thoi_gian(): ma "Q5-Q6" cung la
+            # hoi_lai, "model cua toi la Q5-Q6" van phai la cau khai.
+            if any(e["key"] == "mot_phan_ky" or e.get("nhom") == "roi" for e in _te.hieu_thoi_gian(x)):
+                return None
         except Exception:
             pass
         nha_may = None

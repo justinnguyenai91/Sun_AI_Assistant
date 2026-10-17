@@ -598,7 +598,6 @@ def phan_h():
                     ("từ tháng 2 đến tháng 6", ("2026-02-01", "2026-06-30")),
                     ("T02-T06", ("2026-02-01", "2026-06-30")),
                     ("T1 và T2", ("2026-01-01", "2026-02-28")),
-                    ("T6 T8", ("2026-06-01", "2026-08-31")),
                     ("T8 T9 T10", ("2026-08-01", "2026-10-31")),
                     ("T8, T9 và T10", ("2026-08-01", "2026-10-31")),
                     ("T7, T8, T9 và T10 theo line", ("2026-07-01", "2026-10-31")),
@@ -606,6 +605,11 @@ def phan_h():
                     ("T11-T2", ("2025-11-01", "2026-02-28"))):
         r = ky(s)
         check("H5c %r -> %s (%s)" % (s, mong, r), r is not None and r[1:] == mong)
+    # B65-8 (H34 chu SP 14/10): "T6 T8" liet ke hai thang KHONG lien -> hai ky rieng (truoc gop 6..8, lay ca T7)
+    r = ky("T6 T8")
+    hs = te.hieu_thoi_gian("T6 T8", hn)
+    check("H5c 'T6 T8' -> 2 ky roi, find None (%s, %s)" % (r, hs),
+          r is None and [x.get("nhom") for x in hs] == ["roi", "roi"])
     # Dot bien: neu bo luat T2..T7 (chap nhan moi cap) thi 'T2-T6' phai ra thang -> test bat duoc
     goc = te._compute
     def _bo_luat(rule, params, g, today):
