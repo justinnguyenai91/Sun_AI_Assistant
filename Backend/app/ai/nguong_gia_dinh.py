@@ -1,0 +1,576 @@
+"""B65-3b luot 2 — NGUONG GIA DINH theo hoi thoai (H53 / H50 / H51 / H52 / H54, chu SP 16-17/10/2026).
+
+Nguoi dung noi "dat target OEE 95%", "neu target OEE la 95% thi bao nhieu line fail", "target loi 1.5%", "bo nguong"
+-> MA tach lenh (regex, khong LLM), kiem so nguong theo SO CHI SO (config/danh_gia.yaml muc `chi_so`), luu vao
+session_contexts.nguong_gia_dinh cua DUNG hoi thoai do (app.py), ap cho moi nha may trong hoi thoai.
+
+Vi sao khong de LLM doc so nguong: LLM tung tu doc "95" thanh 0,95 / tu dem line fail tren bang nha may cu (ca 7384).
+Khong ro chi so / don vi / so -> HOI LAI, khong luu gi (khong doan). Cau tra loi tren bang do MA dem
+(nhan_dinh.dem_theo_nguong), LLM khong tham gia.
+Chi dung stdlib. Dau vao rac khong nem loi.
+"""
+from __future__ import annotations
+
+import logging
+import math
+import re
+import unicodedata
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.ai import nhan_dinh as N
+from app.planner import chi_so
+
+logger = logging.getLogger(__name__)
+
+CAU_TOI_DA = 400  # cau dai hon khong phai lenh dat nguong (ReDoS / dan ca bang vao) -> bo qua
+
+# ------------------------------------------------------------------ chuan hoa
+_KHONG_RONG = dict.fromkeys(map(ord, "​‌‍⁠﻿"), None)
+
+
+def _chuan(s: Any) -> str:
+    """Thuong, bo dau tieng Viet tung ky tu (giu nguyen Hangul), NFKC (so / % full-width), bo ky tu rong."""
+    s = unicodedata.normalize("NFKC", str(s or "")).translate(_KHONG_RONG).lower()
+    out = []
+    for ch in s:
+        if "가" <= ch <= "힣":
+            out.append(ch)
+            continue
+        if ch == "đ":
+            out.append("d")
+            continue
+        if ch.isspace():
+            out.append(" ")
+            continue
+        out.append("".join(c for c in unicodedata.normalize("NFD", ch) if not unicodedata.combining(c)) or ch)
+    return "".join(out)
+
+
+# ------------------------------------------------------------------ ten chi so
+# (bi danh da chuan hoa, chi so, loai). loai: "" = ro; "mo_loi" = "loi"/"defect" tron (ty le hay so luong do don vi
+# quyet); "can_pt" = chi nhan khi co "%" ("ke hoach 5000" la so KH, khong phai ty le dat).
+_BI_DANH_TAY: List[Tuple[str, str, str]] = [
+    ("ty le dat ke hoach", "plan_attainment", ""), ("ti le dat ke hoach", "plan_attainment", ""),
+    ("dat ke hoach", "plan_attainment", ""), ("plan attainment", "plan_attainment", ""),
+    ("attainment", "plan_attainment", ""), ("계획 달성률", "plan_attainment", ""), ("계획달성률", "plan_attainment", ""),
+    ("달성률", "plan_attainment", ""), ("ke hoach", "plan_attainment", "can_pt"), ("plan", "plan_attainment", "can_pt"),
+    ("ty le loi", "defect", ""), ("ti le loi", "defect", ""), ("defect rate", "defect", ""), ("불량률", "defect", ""),
+    ("so loi", "so_loi", ""), ("so luong loi", "so_loi", ""), ("defect count", "so_loi", ""),
+    ("number of defects", "so_loi", ""), ("불량 수", "so_loi", ""), ("불량수", "so_loi", ""),
+    ("loi", "defect", "mo_loi"), ("defects", "defect", "mo_loi"), ("defect", "defect", "mo_loi"),
+    ("불량", "defect", "mo_loi"), ("ppm", "defect_ppm", ""),
+    ("yield", "yield", ""), ("ty le hang tot", "yield", ""), ("수율", "yield", ""),
+    ("oee", "oee", ""), ("availability", "oa", ""), ("oa", "oa", ""), ("가동률", "oa", ""),
+    ("performance", "op", ""), ("hieu suat", "op", ""), ("op", "op", ""), ("quality rate", "oq", ""), ("oq", "oq", ""),
+    ("san luong", "san_luong", ""), ("output", "san_luong", ""), ("생산량", "san_luong", ""),
+    ("nang suat", "nang_suat", ""), ("productivity", "nang_suat", ""), ("생산성", "nang_suat", ""),
+    ("cycle time", "cycle", ""), ("cycle", "cycle", ""), ("사이클 타임", "cycle", ""),
+    ("tact time", "tact", ""), ("takt time", "tact", ""), ("tact", "tact", ""), ("takt", "tact", ""),
+    ("thoi gian dung", "phut_dung", ""), ("phut dung", "phut_dung", ""), ("dung may", "phut_dung", ""),
+    ("downtime", "phut_dung", ""), ("비가동", "phut_dung", ""), ("so lan dung", "so_lan_dung", ""),
+    ("ton kho", "ton_kho", ""), ("inventory", "ton_kho", ""), ("stock", "ton_kho", ""), ("재고", "ton_kho", ""),
+    ("pass rate", "pass_rate", ""), ("phe pham", "scrap", ""), ("scrap", "scrap", ""),
+    ("tien do", "tien_do_po", ""), ("ty le dap ung", "fulfillment", ""), ("fulfillment", "fulfillment", ""),
+]
+
+
+def _bi_danh() -> List[Tuple[str, str, str]]:
+    """Bi danh tay + ten_vi / ten_en / khoa cua moi chi so trong so (chi so moi them vao YAML tu nhan duoc ten).
+    Chi so tay tro toi khong con trong so -> bo (so la nguon duy nhat)."""
+    so_ = chi_so.SO
+    out: Dict[str, Tuple[str, str, str]] = {}
+    for b, k, loai in _BI_DANH_TAY:
+        if k in so_:
+            out.setdefault(b, (b, k, loai))
+    for k, m in so_.items():
+        for ten in (m.get("ten_vi"), m.get("ten_en"), k.replace("_", " ")):
+            b = _chuan(ten).strip()
+            if len(b) >= 3:
+                out.setdefault(b, (b, k, ""))
+    # Dai truoc: "ty le loi" phai thang "loi", "so loi" thang "loi"
+    return sorted(out.values(), key=lambda x: -len(x[0]))
+
+
+def _ranh(b: str) -> str:
+    # Chu Latin can ranh gioi tu ("op" trong "shop" khong phai OP); Hangul khong (tro tu dinh lien sau)
+    e = re.escape(b)
+    return e if re.search(r"[가-힣]", b) else r"(?<![a-z0-9])" + e + r"(?![a-z0-9])"
+
+
+def _tim_chi_so(s: str) -> List[Dict[str, Any]]:
+    """Moi lan nhac ten chi so (vi tri, chi so, loai), khong chong lan (ten dai thang)."""
+    da: List[Tuple[int, int]] = []
+    out = []
+    for b, k, loai in _bi_danh():
+        for m in re.finditer(_ranh(b), s):
+            a, z = m.span()
+            if any(a < z2 and a2 < z for a2, z2 in da):
+                continue
+            da.append((a, z))
+            out.append({"dau": a, "cuoi": z, "chi_so": k, "loai": loai, "bi_danh": b})
+    return sorted(out, key=lambda x: x["dau"])
+
+
+# ------------------------------------------------------------------ tu khoa
+_KW = r"(?:target|nguong|muc tieu|chi tieu|threshold|goal|kpi|목표|기준)"
+_KW_RE = re.compile(r"(?<![a-z])(?:target|nguong|muc tieu|chi tieu|threshold|goal|kpi)s?(?![a-z])|목표|기준")
+_FAIL_RE = re.compile(r"(?<![a-z])(?:fail(?:ed|s)?|khong dat|pass(?:ed)?|truot)(?![a-z])|미달|불합격")
+_DAT_RE = re.compile(r"(?<![a-z])(?:dat|set|doi|chinh|sua|lay|change|update)(?![a-z])|설정|변경")
+# "dung dat target OEE 95%" / "don't set ..." -> khong phai lenh (khong luu nguoc y nguoi dung). KHONG co
+# "khong / chua": bo dau thi "khong dat" (khong đạt = fail) trung "khong đặt"
+_PHU_DINH_RE = re.compile(r"(?<![a-z])(?:dung|dung co|don'?t|do not|never)\s+(?:dat|set|luu|save)"
+                          r"(?![a-z])|설정하지|하지\s*마")
+_BO_RE = re.compile(
+    r"(?<![a-z])(?:bo|xoa|huy|go|go bo|thoi|khong dung|ngung dung)\s+(?:het\s+|ca\s+|cac\s+|moi\s+)?"
+    r"(?:nguong|target|muc tieu|chi tieu)(?![a-z])"
+    r"|(?<![a-z])(?:remove|clear|reset|delete|drop|cancel|forget|unset)\s+(?:the\s+|my\s+|all\s+|all\s+the\s+)?"
+    r"(?:thresholds?|targets?)(?![a-z])"
+    r"|(?:목표|기준)\S*\s*(?:해제|삭제|취소|없애|지워|초기화)")
+_XEM_RE = re.compile(r"(?<![a-z])(?:nguong|threshold)s?(?![a-z]).{0,30}(?<![a-z])(?:dang|hien tai|hien|nao|gi|"
+                     r"bao nhieu|what|current|which|la sao)(?![a-z])|기준.{0,10}(?:뭐|무엇|현재|어떻게)"
+                     r"|(?:what|which|current)\s+(?:is\s+)?(?:the\s+|my\s+)?thresholds?")
+# Cau neu ky / nha may rieng -> la cau du lieu moi (planner truy van), khong tra tren bang cu
+_DU_LIEU_RE = re.compile(
+    r"(?<![a-z0-9])(?:tms|djvn1?|fac01|hom nay|hom qua|hom kia|tuan|thang|quy|nam nay|nam ngoai|ngay|today|"
+    r"yesterday|week|month|quarter|year|ytd|mtd)(?![a-z])|\d{1,2}\s*[/-]\s*\d{1,4}|오늘|어제|이번|지난|\d+\s*월")
+
+# So: 95 | 95% | 95,5% | 0.95 | 1.200 pcs | -5. Khong lay so dinh vao '/' ':' (ngay, gio).
+_SO_RE = re.compile(r"(?<![\d/:.,])(-?\s?\d+(?:[.,]\d+)*)(?![\d/:])\s*(%|phan tram|percent|pcs|cai|chiec|ea|ppm|"
+                    r"phut|minutes?|mins?|gio|hours?|giay|seconds?|lan|times)?(?![a-z])")
+# Chu dem giua ten chi so va so: "OEE la 95%", "OEE target to 95%", "OEE 목표를 95%로"
+_NOI_RE = re.compile(r"^(?:[\s:=≥≤<>]|" + _KW + r"|(?:la|o muc|muc|of|at|is|to|be|bang|toi thieu|toi da|it nhat|"
+                     r"tren|duoi|cho|dat|set|min|max|minimum|maximum|khoang|chung|tam|around|about)(?![a-z])"
+                     r"|을|를|로|은|는|이|가|으로|에|의)*")
+
+_DV_CHU = {"%": "%", "phan tram": "%", "percent": "%", "pcs": "pcs", "cai": "pcs", "chiec": "pcs", "ea": "pcs",
+           "ppm": "ppm"}
+
+
+def _doc_so(txt: str, phan_tram: bool) -> Optional[float]:
+    """'95,5' -> 95.5; '1.200' (ty le khong co nhom nghin) -> 1.2 voi %, 1200 voi pcs. Khong ro -> None."""
+    t = txt.replace(" ", "")
+    if not phan_tram and re.fullmatch(r"-?\d{1,3}(?:[.,]\d{3})+", t):
+        t = t.replace(".", "").replace(",", "")
+    elif t.count(".") + t.count(",") > 1:
+        return None  # "1.2.3" / "1,200.5": khong doan
+    else:
+        t = t.replace(",", ".")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _so_sau(s: str, z: int, gioi_han: int) -> Optional[Tuple[str, Optional[str]]]:
+    """So ngay sau ten chi so (chi qua chu dem, khong qua chu khac) -> (chuoi so, don vi).
+    So phai bat dau truoc ten chi so ke tiep; don vi duoc vuot qua ("loi 500 ppm": "ppm" vua la don vi vua la ten)."""
+    doan = s[z:]
+    m = _NOI_RE.match(doan[:max(0, gioi_han - z)])
+    k = m.end() if m else 0
+    ms = _SO_RE.match(doan, k)
+    if not ms or z + ms.start(1) >= gioi_han:
+        return None
+    return ms.group(1), (ms.group(2) or None)
+
+
+_HAY_RE = re.compile(r"(?<![a-z])(?:hay|hoac|or)(?![a-z])|또는|아니면")
+
+
+def _hai_so(s: str, z: int, gioi_han: int) -> bool:
+    # "OEE 90% hay 95%": hai so trong cung doan chi so, noi bang "hay / or" -> khong ro y, hoi lai
+    doan = s[z:gioi_han]
+    return len(list(_SO_RE.finditer(doan))) >= 2 and bool(_HAY_RE.search(doan))
+
+
+def _so_truoc(s: str, a: int, tu: int) -> Optional[Tuple[str, Optional[str]]]:
+    # "a 95% OEE target" / "95% cho OEE": chi nhan khi co "%" (so dung truoc ten de nham ngay / so line)
+    m = re.search(r"(?<![\d/:.,])(\d+(?:[.,]\d+)?)\s*%\s*(?:cho\s+|for\s+|of\s+)?$", s[tu:a])
+    return (m.group(1), "%") if m else None
+
+
+# ------------------------------------------------------------------ phan tich lenh
+def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
+    """Lenh nguong trong cau, hoac None (khong phai lenh -> app.py di tiep nhu cu).
+
+    {"loai": "dat", "muc": [{"chi_so", "nguong": {min|max}, "gia_tri", "don_vi"}], "du_lieu": bool}
+    {"loai": "bo", "chi_so": [..] | None (= tat ca)}
+    {"loai": "xem"}
+    {"loai": "hoi_lai", "ly_do": ..., "chi_so": .., "gia_tri": ..}  (khong luu gi)
+    {"loai": "khong_cham", "chi_so": ..}
+    du_lieu = cau co ky / nha may rieng -> planner truy van moi; khong -> tra tren bang vua xem.
+    """
+    try:
+        return _phan_tich(cau)
+    except Exception as e:  # noqa: BLE001 — nhan dien lenh hong thi coi nhu khong phai lenh
+        logger.warning("nguong_gia_dinh.phan_tich loi (%s)", type(e).__name__)
+        return None
+
+
+def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(cau, str) or not cau.strip() or len(cau) > CAU_TOI_DA:
+        return None
+    s = _chuan(cau)
+    cs = _tim_chi_so(s)
+    if _BO_RE.search(s):
+        ten = [c["chi_so"] for c in cs if c["loai"] != "can_pt"]
+        return {"loai": "bo", "chi_so": sorted(set(ten)) or None}
+    if _PHU_DINH_RE.search(s):
+        return None
+    co_kw = bool(_KW_RE.search(s))
+    co_fail = bool(_FAIL_RE.search(s))
+    if not (co_kw or co_fail):
+        return None
+    du_lieu = bool(_DU_LIEU_RE.search(s))
+    # Moi ten chi so + so lien sau (hoac "95% OEE"), khong vuot sang ten chi so ke tiep
+    muc: List[Dict[str, Any]] = []
+    for i, c in enumerate(cs):
+        sau = cs[i + 1]["dau"] if i + 1 < len(cs) else len(s)
+        truoc = cs[i - 1]["cuoi"] if i > 0 else 0
+        p = _so_sau(s, c["cuoi"], sau) or _so_truoc(s, c["dau"], truoc)
+        if p and _hai_so(s, c["cuoi"], sau):
+            return {"loai": "hoi_lai", "ly_do": "hai_so", "chi_so": c["chi_so"]}
+        muc.append(dict(c, so=p))
+    co_so = [m for m in muc if m["so"]]
+    so_le = [m for m in _SO_RE.finditer(s)]
+    if not co_so:
+        if not co_kw:
+            return None
+        if _XEM_RE.search(s) and not so_le:
+            return {"loai": "xem"}
+        if not cs:
+            # "neu target la 95% thi bao nhieu line fail": co nguong, thieu chi so -> hoi; "target 5000" tron
+            # (target = so KH trong tieng xuong) khong co % / dong tu dat / chu fail -> khong phai lenh
+            pt = any(x.group(2) and _DV_CHU.get(x.group(2)) == "%" for x in so_le)
+            if so_le and (pt or co_fail or _DAT_RE.search(s)) and not du_lieu:
+                return {"loai": "hoi_lai", "ly_do": "chi_so"}
+            return None
+        if _DAT_RE.search(s) and not du_lieu and not so_le and cs[0]["loai"] != "can_pt":
+            return _kiem_cham({"loai": "hoi_lai", "ly_do": "gia_tri", "chi_so": cs[0]["chi_so"]}, cs[0]["chi_so"])
+        return None
+    ra: List[Dict[str, Any]] = []
+    for m in co_so:
+        kq = _kiem(m)
+        if kq.get("loai") != "dat":
+            return kq  # mot muc khong ro -> hoi lai, KHONG luu muc nao (khong lam khi khong chac)
+        ra.append(kq["muc"])
+    # Hai lan cung chi so khac so ("OEE 90% hay 95%") -> khong ro
+    gom: Dict[str, Dict[str, Any]] = {}
+    for x in ra:
+        if x["chi_so"] in gom and gom[x["chi_so"]]["nguong"] != x["nguong"]:
+            return {"loai": "hoi_lai", "ly_do": "hai_so", "chi_so": x["chi_so"]}
+        gom[x["chi_so"]] = x
+    return {"loai": "dat", "muc": list(gom.values()), "du_lieu": du_lieu}
+
+
+def _kiem_cham(kq: Dict[str, Any], t: str) -> Dict[str, Any]:
+    m = chi_so.SO.get(t) or {}
+    if m.get("chieu") in (None, "khong_cham", "khoang"):
+        return {"loai": "khong_cham", "chi_so": t}
+    return kq
+
+
+def _kiem(m: Dict[str, Any]) -> Dict[str, Any]:
+    t, loai = m["chi_so"], m["loai"]
+    so_txt, dv_txt = m["so"]
+    dv = _DV_CHU.get(dv_txt or "", dv_txt)
+    if loai == "mo_loi":
+        # "loi 1.5%" = ty le loi; "loi 500 ppm" = ppm; "loi 50 pcs" = so loi; "loi 50" -> hoi (ty le hay so luong)
+        t = {"%": "defect", "ppm": "defect_ppm", "pcs": "so_loi"}.get(dv or "")
+        if t is None or t not in chi_so.SO:
+            return {"loai": "hoi_lai", "ly_do": "don_vi_loi", "chi_so": "defect", "gia_tri": so_txt}
+    elif loai == "can_pt" and dv != "%":
+        return {"loai": "hoi_lai", "ly_do": "chi_so"}
+    if dv == "ppm" and t == "defect":
+        t = "defect_ppm"
+    so_m = chi_so.SO.get(t)
+    if not so_m:
+        return {"loai": "hoi_lai", "ly_do": "chi_so"}
+    if so_m.get("chieu") in ("khong_cham", "khoang"):
+        return {"loai": "khong_cham", "chi_so": t}  # H49 / H50: ton kho, tact, chenh KH khong cham
+    don_vi = so_m.get("don_vi") or ""
+    phan_tram = don_vi == "%"
+    v = _doc_so(so_txt, phan_tram)
+    if v is None:
+        return {"loai": "hoi_lai", "ly_do": "gia_tri", "chi_so": t}
+    if phan_tram and dv not in (None, "%"):
+        return {"loai": "hoi_lai", "ly_do": "don_vi_lech", "chi_so": t, "gia_tri": v, "don_vi": dv}
+    if not phan_tram and dv == "%":
+        return {"loai": "hoi_lai", "ly_do": "don_vi_lech", "chi_so": t, "gia_tri": v, "don_vi": dv}
+    if phan_tram and dv is None and 0 < v <= 1:
+        # "OEE 0.95": 0,95% hay 95%? -> hoi, khong tu nhan 100
+        return {"loai": "hoi_lai", "ly_do": "phan_so", "chi_so": t, "gia_tri": v}
+    if v < 0:
+        return {"loai": "hoi_lai", "ly_do": "am", "chi_so": t, "gia_tri": v}
+    if v == 0 and so_m["chieu"] == "cao_tot":
+        return {"loai": "hoi_lai", "ly_do": "bang_0", "chi_so": t, "gia_tri": v}
+    if phan_tram and v > 100 and not so_m.get("vuot_100_dat"):
+        # OEE / OA / yield / ty le loi... khong the > 100; dat KH / tien do PO / dap ung thi duoc (H54)
+        return {"loai": "hoi_lai", "ly_do": "tren_100", "chi_so": t, "gia_tri": v}
+    nguong = {"min": v} if so_m["chieu"] == "cao_tot" else {"max": v}
+    return {"loai": "dat", "muc": {"chi_so": t, "nguong": nguong, "gia_tri": v, "don_vi": don_vi}}
+
+
+# ------------------------------------------------------------------ luu
+def chuan_luu(gd: Any) -> Dict[str, Dict[str, float]]:
+    """Doc lai gia tri luu trong session_contexts (JSON tu DB / cache): bo muc rac, chi so khong con trong so."""
+    out: Dict[str, Dict[str, float]] = {}
+    if not isinstance(gd, dict):
+        return out
+    for k, n in gd.items():
+        t = N._ten_chi_so(k)
+        c = N._chuan_nguong(n, t) if t else None
+        if c is not None:
+            out[t] = c
+    return out
+
+
+def ap_dung(cu: Any, lenh: Any) -> Dict[str, Dict[str, float]]:
+    """Nguong moi cua hoi thoai sau lenh dat / bo (cu khong doi tai cho)."""
+    moi = chuan_luu(cu)
+    if not isinstance(lenh, dict):
+        return moi
+    if lenh.get("loai") == "dat":
+        for x in lenh.get("muc") or []:
+            moi[x["chi_so"]] = dict(x["nguong"])
+    elif lenh.get("loai") == "bo":
+        ds = lenh.get("chi_so")
+        if not ds:
+            return {}
+        for t in ds:
+            moi.pop(t, None)
+    return moi
+
+
+# ------------------------------------------------------------------ loi noi (code dung, khong LLM)
+def _ten(t: str, vi: bool) -> str:
+    m = chi_so.SO.get(t) or {}
+    return m.get("ten_vi" if vi else "ten_en") or t
+
+
+def _nguong_txt(t: str, n: Dict[str, Any], vi: bool) -> str:
+    return "%s %s" % (_ten(t, vi), N._nguong_txt(n, t, vi))
+
+
+def _ds_nguong(gd: Dict[str, Any], vi: bool) -> str:
+    return ", ".join(_nguong_txt(t, n, vi) for t, n in gd.items())
+
+
+def xac_nhan(lenh: Dict[str, Any], cu: Any, moi: Any, vi: bool) -> str:
+    """Cau xac nhan da luu / da bo (ghi ro cach bo — H53, chu SP 17/10: cau "neu ... thi" cung luu)."""
+    cu, moi = chuan_luu(cu), chuan_luu(moi)
+    loai = lenh.get("loai")
+    if loai == "dat":
+        bits = []
+        for x in lenh.get("muc") or []:
+            t = x["chi_so"]
+            if t in cu and cu[t] != moi.get(t):
+                bits.append(("%s từ %s thành %s" if vi else "%s from %s to %s")
+                            % (_ten(t, vi), N._nguong_txt(cu[t], t, vi), N._nguong_txt(moi[t], t, vi)))
+            else:
+                bits.append(_nguong_txt(t, moi.get(t, x["nguong"]), vi))
+        doi = any(x["chi_so"] in cu and cu[x["chi_so"]] != moi.get(x["chi_so"]) for x in lenh.get("muc") or [])
+        if vi:
+            return ("Đã %s ngưỡng anh đặt cho hội thoại này: %s (áp cho mọi nhà máy, chỉ trong hội thoại này; "
+                    "nói “bỏ ngưỡng” để bỏ)." % ("đổi" if doi else "lưu", "; ".join(bits)))
+        return ("%s the threshold you set for this conversation: %s (applies to every factory, this conversation "
+                "only; say “remove threshold” to drop it)." % ("Changed" if doi else "Saved", "; ".join(bits)))
+    if loai == "bo":
+        bo = {t: n for t, n in cu.items() if t not in moi}
+        if not bo:
+            return ("Hội thoại này chưa có ngưỡng anh đặt%s." % (
+                (" cho " + ", ".join(_ten(t, vi) for t in lenh["chi_so"])) if lenh.get("chi_so") else "")
+                if vi else "There is no threshold you set in this conversation%s." % (
+                (" for " + ", ".join(_ten(t, vi) for t in lenh["chi_so"])) if lenh.get("chi_so") else ""))
+        con = (" Còn giữ: %s." % _ds_nguong(moi, vi)) if (moi and vi) else (
+            (" Still kept: %s." % _ds_nguong(moi, vi)) if moi else "")
+        if vi:
+            return ("Đã bỏ ngưỡng anh đặt: %s. Chỉ số không còn ngưỡng thì Sun chỉ nêu số (hoặc theo ngưỡng đã "
+                    "duyệt nếu có).%s" % (_ds_nguong(bo, vi), con))
+        return ("Removed the threshold you set: %s. Metrics without a threshold are only reported as figures (or "
+                "scored against an approved threshold, if any).%s" % (_ds_nguong(bo, vi), con))
+    return ""
+
+
+def xem(gd: Any, vi: bool) -> str:
+    gd = chuan_luu(gd)
+    if not gd:
+        return ("Hội thoại này chưa có ngưỡng anh đặt. Anh có thể nói, ví dụ, “đặt target OEE 95%”; "
+                "nói “bỏ ngưỡng” để bỏ." if vi else
+                "No threshold set in this conversation. You can say e.g. “set OEE target 95%”; "
+                "say “remove threshold” to drop it.")
+    return ("Ngưỡng anh đặt trong hội thoại này (áp cho mọi nhà máy): %s. Nói “bỏ ngưỡng” để bỏ." if vi else
+            "Thresholds you set in this conversation (all factories): %s. Say “remove threshold” to drop them.") \
+        % _ds_nguong(gd, vi)
+
+
+def cau_hoi_lai(lenh: Dict[str, Any], vi: bool) -> str:
+    ly_do = lenh.get("ly_do")
+    t = lenh.get("chi_so")
+    ten = _ten(t, vi) if t else ""
+    v = lenh.get("gia_tri")
+    vs = N._fmt(v, vi, True) if isinstance(v, (int, float)) else str(v or "")
+    if lenh.get("loai") == "khong_cham":
+        return ("%s không chấm đạt/không đạt (tồn kho chỉ mô tả, tact là chuẩn, chênh kế hoạch chưa có chiều được "
+                "duyệt) nên Sun không lưu ngưỡng này. Anh muốn đặt ngưỡng cho chỉ số khác không?" % ten if vi else
+                "%s is not scored (stock is only described, tact is a standard, plan variance has no approved "
+                "direction), so this threshold is not saved. Would you like a threshold for another metric?" % ten)
+    if ly_do == "chi_so":
+        return ("Anh muốn đặt ngưỡng cho chỉ số nào? Ví dụ: “đặt target OEE 95%”, “target tỷ lệ lỗi 1,5%”." if vi
+                else "Which metric is the threshold for? E.g. “set OEE target 95%”, “defect rate target 1.5%”.")
+    if ly_do == "gia_tri":
+        dv = (chi_so.SO.get(t) or {}).get("don_vi") or ""
+        return ("Anh muốn đặt ngưỡng %s là bao nhiêu%s?" % (ten, (" " + dv) if dv and dv != "%" else " %") if vi
+                else "What value should the %s threshold be%s?" % (ten, (" (" + dv + ")") if dv else ""))
+    if ly_do == "don_vi_loi":
+        return ("“lỗi %s” là tỷ lệ lỗi %s%% hay số lỗi %s pcs? Anh ghi rõ giúp em, ví dụ “target tỷ lệ lỗi %s%%” "
+                "hoặc “target số lỗi %s pcs”." % (vs, vs, vs, vs, vs) if vi else
+                "Is “defect %s” a defect rate of %s%% or %s defects (pcs)? Please say e.g. “defect rate target %s%%” "
+                "or “defect count target %s pcs”." % (vs, vs, vs, vs, vs))
+    if ly_do == "don_vi_lech":
+        dv = (chi_so.SO.get(t) or {}).get("don_vi") or ""
+        return ("%s tính bằng %s, không khớp đơn vị anh ghi (%s). Anh muốn ngưỡng bao nhiêu %s?"
+                % (ten, dv, lenh.get("don_vi"), dv) if vi else
+                "%s is measured in %s, not %s. What threshold in %s?" % (ten, dv, lenh.get("don_vi"), dv))
+    if ly_do == "phan_so":
+        # Khong tu quy doi sang % (0,95 -> ?): nguoi dung ghi lai kem dau %
+        return ("Ngưỡng %s anh ghi %s, không có dấu %% — ý anh là %s%% hay một mức %% khác? Anh ghi lại kèm dấu %% "
+                "giúp em." % (ten, vs, vs) if vi else
+                "The %s threshold you wrote is %s without a %% sign — do you mean %s%% or another percentage? "
+                "Please write it again with the %% sign." % (ten, vs, vs))
+    if ly_do == "am":
+        return ("Ngưỡng %s không thể âm (%s). Anh muốn đặt bao nhiêu?" % (ten, vs) if vi else
+                "The %s threshold cannot be negative (%s). What value?" % (ten, vs))
+    if ly_do == "bang_0":
+        return ("Ngưỡng %s ≥ 0 thì dòng nào cũng đạt. Anh muốn đặt bao nhiêu?" % ten if vi else
+                "A %s threshold of ≥ 0 is met by every row. What value?" % ten)
+    if ly_do == "tren_100":
+        return ("%s không thể vượt 100%% (anh ghi %s%%). Anh muốn đặt bao nhiêu (≤ 100%%)?" % (ten, vs) if vi else
+                "%s cannot exceed 100%% (you wrote %s%%). What value (≤ 100%%)?" % (ten, vs))
+    if ly_do == "hai_so":
+        return ("Câu có hai mức ngưỡng khác nhau cho %s — anh chọn một mức giúp em." % ten if vi else
+                "There are two different %s thresholds in the question — please pick one." % ten)
+    return ("Em chưa rõ ngưỡng anh muốn đặt. Anh ghi rõ chỉ số và số, ví dụ “đặt target OEE 95%”." if vi else
+            "I could not read the threshold. Please name the metric and value, e.g. “set OEE target 95%”.")
+
+
+def _dong(t: str, k: Dict[str, Any], vi: bool, ky_mo: bool, ky_ro: bool) -> List[str]:
+    n = k["nguong"]
+    nhan = N._nhan_nguong(n, vi)
+    duoi = k.get("duoi") or []
+    so_dat = k.get("so_dat") or 0
+    dv = k.get("don_vi_dem") or "dòng"
+    dv_en = "line" if dv == "line" else "row"
+    pl = lambda x: dv_en + ("" if x == 1 else "s")  # noqa: E731
+    if "min" in n:
+        moc_vi, moc_en = "dưới " + N._gt(n["min"], t, True, True), "below " + N._gt(n["min"], t, False, True)
+    else:
+        moc_vi, moc_en = "trên " + N._gt(n.get("max"), t, True, True), "above " + N._gt(n.get("max"), t, False, True)
+    ds = "; ".join("%s %s%s" % (x["ten"], N._gt(x["gia_tri"], t, vi, True),
+                                (" (" + N._can_them(x, t, vi, False) + ")") if N._can_them(x, t, vi, False) else "")
+                   for x in duoi[:8]) + (" …" if len(duoi) > 8 else "")
+    dau = "%s theo %s (%s)" % (_ten(t, True), nhan, N._nguong_txt(n, t, True)) if vi else \
+        "%s against %s (%s)" % (_ten(t, False), nhan, N._nguong_txt(n, t, False))
+    if ky_mo or not ky_ro:
+        # H51: ky dang mo (hoac chua ro ky) -> KHONG goi la khong dat; chi "den gio co N line duoi X"
+        if vi:
+            out = ["%s: %s có %d %s %s%s; %d %s đang ở mức ngưỡng trở lên." % (
+                dau, "đến giờ" if ky_mo else "bảng vừa xem", len(duoi), dv, moc_vi, (" — " + ds) if ds else "",
+                so_dat, dv)]
+            out.append("Kỳ đang mở nên chưa chấm, chỉ là tiến độ đến giờ." if ky_mo else
+                       "Chưa rõ kỳ của bảng nên chỉ nêu số so với ngưỡng, chưa chấm.")
+        else:
+            out = ["%s: %s %d %s %s%s; %d %s at or past the threshold." % (
+                dau, "so far" if ky_mo else "in the table just shown", len(duoi), pl(len(duoi)), moc_en,
+                (" — " + ds) if ds else "", so_dat, pl(so_dat))]
+            out.append("The period is still running, so this is progress so far, not a final score." if ky_mo else
+                       "The table's period is unknown, so this only compares figures with the threshold.")
+    else:
+        if vi:
+            out = ["%s: %d %s không đạt%s; %d %s đạt." % (dau, len(duoi), dv, (" — " + ds) if ds else "", so_dat, dv)]
+        else:
+            out = ["%s: %d %s fail%s; %d %s pass." % (dau, len(duoi), pl(len(duoi)), (" — " + ds) if ds else "",
+                                                    so_dat, pl(so_dat))]
+    rieng = []
+    bt = k.get("bat_thuong") or []
+    if bt:
+        rieng.append(("bất thường, cần kiểm tra dữ liệu — " if vi else "anomalous, data needs checking — ")
+                     + ", ".join("%s (%s)" % (b["ten"], ", ".join(
+                         "%s %s" % ((chi_so.SO.get(c) or {}).get("ky_hieu") or _ten(c, vi), N._gt(v, c, vi, True))
+                         for c, v in b["chi_so"])) for b in bt[:8]))
+    if k.get("khong_san_luong"):
+        rieng.append(("không có sản lượng — " if vi else "no output — ") + ", ".join(k["khong_san_luong"][:8]))
+    if k.get("khong_gia_tri"):
+        rieng.append(("không có số %s — " % _ten(t, True) if vi else "no %s figure — " % _ten(t, False))
+                     + ", ".join(k["khong_gia_tri"][:8]))
+    if rieng:
+        out.append(("Nêu riêng, không đếm vào số trên: " if vi else "Listed separately, not counted above: ")
+                   + "; ".join(rieng) + ".")
+    return out
+
+
+def tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool = False) -> str:
+    """Cau tra loi do MA dem tren bang (vua xem hoac vua truy van) theo nguong cua cac chi so trong lenh.
+    nd = ban nhan dinh cua CHINH bang do (da tinh voi nguong gia dinh). Khong co gi de noi -> ""."""
+    try:
+        return _tra_loi_bang(rows, nd, cac_chi_so, vi, bang_cat)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("nguong_gia_dinh.tra_loi_bang loi (%s)", type(e).__name__)
+        return ""
+
+
+def _tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool) -> str:
+    if not isinstance(nd, dict) or not isinstance(rows, list) or not rows:
+        return ""
+    d_from, d_to = (nd.get("ky") or ("", ""))[:2] if isinstance(nd.get("ky"), (list, tuple)) else ("", "")
+    ky_mo = bool(nd.get("ky_mo"))
+    ky_ro = bool(d_to)
+    out: List[str] = []
+    nm = nd.get("nha_may")
+    if ky_mo:
+        out.append(("Kỳ đang mở — số liệu tính đến %s ngày %s%s." if vi else
+                    "Period still running — figures up to %s on %s%s.")
+                   % (nd.get("tinh_den"), nd.get("ngay"), (", " + str(nm)) if nm else ""))
+    elif ky_ro:
+        out.append(("Bảng: %s%s..%s." if vi else "Table: %s%s..%s.") % ((str(nm) + ", ") if nm else "", d_from, d_to))
+    thieu = []
+    for t in cac_chi_so or []:
+        k = N.dem_theo_nguong(rows, nd, t)
+        if k is None:
+            thieu.append(t)
+            continue
+        out.extend(_dong(t, k, vi, ky_mo, ky_ro))
+        vk = [x for x in nd.get("vuot_ke_hoach") or [] if x.get("chi_so") == t]
+        if vk:
+            # H48 / H54: vuot ke hoach — dat chi khi nguong <= 100 (nhan_dinh da cham)
+            out.append(("Vượt kế hoạch: " if vi else "Above plan: ") + "; ".join(
+                ("%s %s — vượt kế hoạch %s%%%s" if vi else "%s %s — %s%% above plan%s")
+                % (x["ten"], N._gt(x["gia_tri"], t, vi, True), N._fmt(x["vuot"], vi, True),
+                   (" (vẫn tính là đạt)" if vi else " (still counted as met)") if x.get("dat") else "")
+                for x in vk[:6]) + ".")
+    if thieu:
+        out.append(("Bảng vừa xem không có số %s để so với ngưỡng." if vi else
+                    "The table has no %s figures to compare with the threshold.")
+                   % ", ".join(_ten(t, vi) for t in thieu))
+    if not any(t not in thieu for t in cac_chi_so or []):
+        return ""
+    if bang_cat:
+        out.append("Lưu ý: bảng vừa xem đã bị cắt bớt, số trên chỉ tính trên %d dòng đang có." % len(rows) if vi else
+                   "Note: the table was truncated; the counts cover only the %d rows shown." % len(rows))
+    return "\n".join(out)
+
+
+def goi_y_hoi_so(cac_chi_so: Any, vi: bool, co_bang: bool) -> str:
+    """Da luu nguong nhung khong co bang mang chi so do -> hoi nha may / ky (khong tu chon thay nguoi dung)."""
+    ten = ", ".join(_ten(t, vi) for t in cac_chi_so or [])
+    if vi:
+        return ("%sAnh muốn xem %s của nhà máy nào, kỳ nào để em so với ngưỡng?"
+                % (("Bảng vừa xem không có số %s. " % ten) if co_bang else "", ten))
+    return ("%sWhich factory and period should I compare against the threshold?"
+            % (("The table just shown has no %s figures. " % ten) if co_bang else ""))
+
+
+def co_chi_so(rows: Any, cac_chi_so: Any) -> bool:
+    """Bang co mang it nhat mot chi so trong lenh khong (co thi tra tren bang, khong thi planner truy van)."""
+    ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+    return bool(ds) and any(N._co_chi_so(ds, t) for t in cac_chi_so or [])

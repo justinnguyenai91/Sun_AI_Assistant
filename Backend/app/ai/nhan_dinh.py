@@ -13,6 +13,7 @@ Chi dung stdlib (+ yaml da co san trong du an). Dau vao rac khong nem loi: khong
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import math
 import os
@@ -49,6 +50,21 @@ _KHOA_MODEL = ("model", "modelCode", "modelName", "itemCode")
 _KHOA_THOI_GIAN = ("date", "month", "week")
 
 _DUONG_DAN_NGUONG = os.path.join(os.path.dirname(__file__), "..", "config", "danh_gia.yaml")
+
+# B65-3b luot 2 (H53): nguong nguoi dung dat trong hoi thoai, app.py dat MOT lan dau moi luot (doc session_contexts).
+# Dung contextvar (nhu kiem_so) vi nhan_dinh duoc goi o nhieu cho (planner, hoi bang cu, synthesis, du phong) —
+# truyen tay qua tung tang de sot mot cho la cham theo nguong khac nhau trong cung mot cau tra loi.
+_NGUONG_LUOT: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar(
+    "sun_nguong_gia_dinh", default=None)
+
+
+def dat_nguong_luot(gd: Any) -> None:
+    """Goi dau moi luot: gd = {chi_so: {min|max}} cua hoi thoai (rong / sai kieu -> khong co)."""
+    _NGUONG_LUOT.set(dict(gd) if isinstance(gd, dict) and gd else None)
+
+
+def nguong_luot() -> Optional[Dict[str, Any]]:
+    return _NGUONG_LUOT.get()
 
 
 # ------------------------------------------------------------------ nguong
@@ -220,12 +236,15 @@ def nhan_dinh(rows: Any, entity: Any = "production", ky: Any = None, nguon: Any 
     """Ban nhan dinh tat dinh cho bang `rows`. ky = (from, to); nguon = _src_plan cua app.py (factory/from/to).
 
     nguong=None -> doc danh_gia.yaml (test tiem dict gia vao day). nguong_gia_dinh = nguong nguoi dung dat trong hoi
-    thoai {chi_so: {min|max}} (H50/H53: ap moi nha may; B65-3b luot 2 cam tu app.py). Khong bao gio nem loi.
+    thoai {chi_so: {min|max}} (H50/H53: ap moi nha may); None -> nguong cua luot (dat_nguong_luot), {} -> khong
+    dung nguong nguoi dung. Khong bao gio nem loi.
     """
     try:
         ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
     except Exception:  # noqa: BLE001
         ds = []
+    if nguong_gia_dinh is None:
+        nguong_gia_dinh = _NGUONG_LUOT.get()
     try:
         return _nhan_dinh(ds, entity, ky, nguon, nha_may, nguong, nguong_gia_dinh)
     except Exception as e:  # noqa: BLE001 — ban nhan dinh hong thi bo, cau tra loi van di (khong cham gi)
@@ -254,37 +273,59 @@ def _ky_mo_nguong(ds: List[dict], nd: Dict[str, Any], co: Sequence[str], ng: Dic
                   gd: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """H51: ky dang mo ma co nguong -> KHONG goi la khong dat; dem "den gio co N line duoi X" kem khoang cach.
     Dong bat thuong (bat ky chi so nao cua dong) va dong khong san luong neu rieng, khong dem vao N."""
+    out: Dict[str, Any] = {}
+    for t in co:
+        n = _nguong_cua(ng, nm, t, gd)
+        if n is not None:
+            out[t] = _dem_mot(ds, nd, t, n)
+    return out
+
+
+def _dem_mot(ds: List[dict], nd: Dict[str, Any], t: str, n: Dict[str, Any]) -> Dict[str, Any]:
     dong_bt: Dict[int, Dict[str, Any]] = {}
     for b in nd["bat_thuong"]:
         x = dong_bt.setdefault(b["dong"], {"ten": b["ten"], "chi_so": [], "ly_do": []})
         x["chi_so"].append((b["chi_so"], b["gia_tri"]))
         x["ly_do"].append(b["ly_do"])
     la_line = any(all(r.get(k) not in (None, "") for r in ds) for k in _KHOA_LINE)
-    out: Dict[str, Any] = {}
-    for t in co:
-        n = _nguong_cua(ng, nm, t, gd)
-        if n is None:
+    tt_t = {s["dong"]: s for s in nd["trang_thai"] if s["chi_so"] == t}
+    bt, khong_sl, khong_so, duoi, dat = [], [], [], [], 0
+    for i, r in enumerate(ds):
+        if i in dong_bt:
+            bt.append(dong_bt[i])
             continue
-        tt_t = {s["dong"]: s for s in nd["trang_thai"] if s["chi_so"] == t}
-        bt, khong_sl, duoi, dat = [], [], [], 0
-        for i, r in enumerate(ds):
-            if i in dong_bt:
-                bt.append(dong_bt[i])
-                continue
-            if _san_luong_0(r):
-                khong_sl.append(_nhan_dong(r))
-                continue
-            s = tt_t.get(i)
-            if s is None:
-                continue  # dong khong co gia tri chi so nay -> khong dem, khong doan
-            if s.get("dat_nguong"):
-                dat += 1
-            else:
-                duoi.append({"ten": s["ten"], "gia_tri": s["gia_tri"], "khoang_cach": s.get("khoang_cach"),
-                             "them_pcs": s.get("them_pcs")})
-        out[t] = {"nguong": n, "duoi": duoi, "so_dat": dat, "bat_thuong": bt, "khong_san_luong": khong_sl,
-                  "don_vi_dem": "line" if la_line else "dòng"}
-    return out
+        if _san_luong_0(r):
+            khong_sl.append(_nhan_dong(r))
+            continue
+        s = tt_t.get(i)
+        if s is None:
+            khong_so.append(_nhan_dong(r))  # dong khong co gia tri chi so nay -> khong dem, khong doan
+            continue
+        if s.get("dat_nguong"):
+            dat += 1
+        else:
+            duoi.append({"ten": s["ten"], "gia_tri": s["gia_tri"], "khoang_cach": s.get("khoang_cach"),
+                         "them_pcs": s.get("them_pcs")})
+    return {"nguong": n, "duoi": duoi, "so_dat": dat, "bat_thuong": bt, "khong_san_luong": khong_sl,
+            "khong_gia_tri": khong_so, "don_vi_dem": "line" if la_line else "dòng"}
+
+
+def dem_theo_nguong(rows: Any, nd: Any, t: str) -> Optional[Dict[str, Any]]:
+    """Dem theo nguong cho chi so `t` tren bang `rows` va ban nhan dinh `nd` cua chinh bang do — dung cho ca ky
+    dong (cau tra loi "bao nhieu line khong dat" do MA dem). Cung luat H51: dong bat thuong / khong san luong neu
+    rieng, khong dem. Chi so khong co nguong / khong co trong bang -> None."""
+    try:
+        ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+        if not isinstance(nd, dict) or nd.get("so_dong") != len(ds):
+            return None  # nd khong phai cua bang nay -> chi so dong lech, khong dem
+        n = next((s.get("nguong") for s in nd.get("trang_thai") or []
+                  if s.get("chi_so") == t and isinstance(s.get("nguong"), dict)), None)
+        if n is None:
+            return None
+        return _dem_mot(ds, nd, t, n)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("dem_theo_nguong loi (%s)", type(e).__name__)
+        return None
 
 
 def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
@@ -337,7 +378,9 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
                                                 "vuot": muc["vuot"]})
                 if n is not None:
                     muc["khoang_cach"] = _khoang_cach(v, n)
-                    muc["dat_nguong"] = _dat(v, n) or bool(muc.get("vuot"))
+                    # H54 (17/10): "vuot 100 van dat" (H48) chi dung khi nguong <= 100 — khi do _dat da dung san.
+                    # Nguong > 100 (150%, line 120%) -> khong dat, neu so + khoang cach; khong cong them `vuot`.
+                    muc["dat_nguong"] = _dat(v, n)
                     pcs = _them_pcs(r, t, n) if not muc["dat_nguong"] else None
                     if pcs is not None:
                         muc["them_pcs"] = pcs

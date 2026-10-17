@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 # Qua so gio nay khong hoi gi -> cau tiep theo la cau hoi MOI (chi giu nha may).
 CONTEXT_STALE_HOURS = float(os.getenv("CONTEXT_STALE_HOURS", "8"))
 _FACTORY_KEYS = ("factory_code", "factory_codes")
+# B65-3b (H53): nguong anh dat song het hoi thoai (hoac den khi "bo nguong"), khong mat theo ngu canh cu 8 gio
+_GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -30,7 +32,7 @@ def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if age_h <= CONTEXT_STALE_HOURS:
         return ctx
     logger.info("Ngu canh da %.1f gio khong dung (> %s) -> chi giu nha may", age_h, CONTEXT_STALE_HOURS)
-    return {k: ctx.get(k) for k in _FACTORY_KEYS if ctx.get(k)}
+    return {k: ctx.get(k) for k in _GIU_KHI_CU if ctx.get(k)}
 
 class ContextManager:
     """Manages conversation context and session state."""
@@ -179,6 +181,7 @@ class ContextManager:
                     "line_codes": ctx.line_codes or [],
                     "model_codes": ctx.model_codes or [],
                     "process_types": ctx.process_types or [],
+                    "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
                     "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                 }
                 
@@ -233,6 +236,9 @@ class ContextManager:
                     ctx.model_codes = updates["model_codes"]
                 if "process_types" in updates:
                     ctx.process_types = updates["process_types"]
+                if "nguong_gia_dinh" in updates:
+                    # B65-3b: {} = bo het (luu NULL), JSON nho do ma chuan hoa (nguong_gia_dinh.ap_dung)
+                    ctx.nguong_gia_dinh = updates["nguong_gia_dinh"] or None
                 
                 ctx.updated_at = datetime.utcnow()
                 await db.commit()
@@ -251,6 +257,7 @@ class ContextManager:
                         "line_codes": ctx.line_codes or [],
                         "model_codes": ctx.model_codes or [],
                         "process_types": ctx.process_types or [],
+                        "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
                         "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                     }
                     await cache.set_session_context(session_id, context_data)

@@ -69,6 +69,7 @@ async def init_db():
                 "ALTER TABLE messages ADD COLUMN IF NOT EXISTS request_id VARCHAR(40)",
                 "ALTER TABLE messages ADD COLUMN IF NOT EXISTS response_json JSON",
                 "ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS key_ref VARCHAR(24)",
+                "ALTER TABLE session_contexts ADD COLUMN IF NOT EXISTS nguong_gia_dinh JSON",
                 "CREATE INDEX IF NOT EXISTS ix_messages_request_id ON messages (request_id)",
                 "CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations (user_id, updated_at)",
             ):

@@ -2145,6 +2145,86 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # B65-3b luot 2 (H53, chu SP 16-17/10): NGUONG GIA DINH theo hoi thoai. Doc nguong da luu MOT lan, dat cho ca
+        # luot (moi nhan_dinh phia sau cham cung nguong). Lenh "dat target OEE 95%" / "neu target ... thi" / "bo nguong"
+        # do MA tach (khong LLM) va tra loi tren bang vua xem do MA dem — ca 7384: LLM tu dem tren bang DJVN cu.
+        _lenh_ng = None
+        _xn_ng = ""
+        try:
+            from app.ai import nguong_gia_dinh as _ngd
+            from app.ai import nhan_dinh as _nd_ng
+            _ctx_ng = (await context_manager.get_context(session_id)) or {}
+            _gd_cu = _ngd.chuan_luu(_ctx_ng.get("nguong_gia_dinh"))
+            _nd_ng.dat_nguong_luot(_gd_cu)
+            _lenh_ng = _ngd.phan_tich(user_input)
+        except Exception as _e:  # noqa: BLE001 — nguong la phan them, hong thi luot di nhu cu
+            logger.warning("[NguongGiaDinh] doc / tach lenh loi: %s", type(_e).__name__)
+            _lenh_ng = None
+        if _lenh_ng:
+            try:
+                _vi_ng = str(locale or "vi").lower().startswith("vi")
+                _loai_ng = _lenh_ng.get("loai")
+                _tra_ng = None
+                _nguon_kiem_ng: dict = {}
+                if _loai_ng in ("hoi_lai", "khong_cham"):
+                    _tra_ng = _ngd.cau_hoi_lai(_lenh_ng, _vi_ng)  # khong ro -> hoi, KHONG luu gi
+                elif _loai_ng == "xem":
+                    _tra_ng = _ngd.xem(_gd_cu, _vi_ng)
+                else:
+                    _gd_moi = _ngd.ap_dung(_gd_cu, _lenh_ng)
+                    await context_manager.get_or_create_conversation(
+                        session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                    await context_manager.update_context(session_id, {"nguong_gia_dinh": _gd_moi})
+                    _nd_ng.dat_nguong_luot(_gd_moi)
+                    _xn_ng = _ngd.xac_nhan(_lenh_ng, _gd_cu, _gd_moi, _vi_ng)
+                    logger.info("[NguongGiaDinh] %s -> %s", _loai_ng, sorted(_gd_moi))
+                    if _loai_ng == "bo":
+                        _tra_ng = _xn_ng
+                    elif not _lenh_ng.get("du_lieu"):
+                        # Khong neu ky / nha may moi -> cau hoi tren BANG VUA XEM (khong truy van lai, khong lap bang)
+                        _cs_ng = [x["chi_so"] for x in _lenh_ng.get("muc") or []]
+                        _rows_ng, _cat_ng = None, True
+                        try:
+                            from app.cache.redis_cache import cache as _rc_ng
+                            _rows_ng = await _rc_ng.get_last_result(session_id)
+                            if _rows_ng:
+                                # Thieu co (cache cu / loi doc) = khong chac -> coi nhu bang bi cat (nhu _tra_loi_bang_cu)
+                                _cat_ng = (await _rc_ng.get(f"session:{session_id}:last_result_cat")) is not False
+                        except Exception:  # noqa: BLE001
+                            _rows_ng = None
+                        _txt_ng = ""
+                        if isinstance(_rows_ng, list) and _ngd.co_chi_so(_rows_ng, _cs_ng):
+                            _src_ng = {"factory": _ctx_ng.get("factory_code"), "from": _ctx_ng.get("last_time_from"),
+                                       "to": _ctx_ng.get("last_time_to"), "entity": _ctx_ng.get("last_entity")}
+                            _nd_b = _nd_ng.nhan_dinh(_rows_ng, _src_ng.get("entity") or "production",
+                                                     ky=(_src_ng["from"], _src_ng["to"]), nguon=_src_ng)
+                            _txt_ng = _ngd.tra_loi_bang(_rows_ng, _nd_b, _cs_ng, _vi_ng, _cat_ng)
+                            _nguon_kiem_ng = {"rows": _rows_ng, "nhan_dinh": _nd_b}
+                        _tra_ng = (_xn_ng + "\n\n" + _txt_ng) if _txt_ng else (
+                            _xn_ng + " " + _ngd.goi_y_hoi_so(_cs_ng, _vi_ng, bool(_rows_ng)))
+                    # du_lieu (cau co ky / nha may): planner truy van, cuoi luot noi xac nhan + phan dem do ma tinh
+                if _tra_ng is not None:
+                    # So trong cau: nguong (tu cau nguoi dung), dem / khoang cach (nhan dinh cua bang) — loi do ma dung
+                    kiem_so.ghi_nguon(rows=_nguon_kiem_ng.get("rows"), nhan_dinh=_nguon_kiem_ng.get("nhan_dinh"),
+                                      van_ban=_tra_ng)
+                    await _persist_exchange(_tra_ng)
+                    return JSONResponse(content={
+                        "user_input": user_input,
+                        "intent": {"intent": "clarify" if _loai_ng in ("hoi_lai", "khong_cham") else "chat",
+                                   "source": "nguong_gia_dinh"},
+                        "decision": {"mode": "clarify" if _loai_ng in ("hoi_lai", "khong_cham") else "chat",
+                                     "viz": None, "target": None,
+                                     "filters": _bo_loc_quyet_dinh(_ctx_ng.get("factory_code"),
+                                                                   _ctx_ng.get("last_time_from"),
+                                                                   _ctx_ng.get("last_time_to"))},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _tra_ng,
+                        "session_id": session_id,
+                    })
+            except Exception as _e:  # noqa: BLE001
+                logger.warning("[NguongGiaDinh] xu ly lenh loi, di tiep nhu cu: %s", type(_e).__name__)
+                _lenh_ng = None
+
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
         # ------------------------------------------------------
@@ -3507,6 +3587,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     analysis_text = ((analysis_text or "").rstrip() + "\n\n" + _pt_txt).strip()
             except Exception as e:  # noqa: BLE001
                 logger.warning("[PhepTinh] khong noi duoc khoi ket qua: %s", type(e).__name__)
+        if _lenh_ng and _lenh_ng.get("loai") == "dat" and _xn_ng:
+            # B65-3b: lenh nguong kem ky / nha may moi -> sau truy van: xac nhan da luu + phan dem do MA tinh tren bang
+            # moi (nhan_dinh cua luot da dung nguong nay), roi moi den loi LLM — so dem khong phu thuoc LLM.
+            try:
+                from app.ai import nguong_gia_dinh as _ngd2
+                _txt_ng2 = ""
+                if isinstance(result, list) and result and isinstance(_nd, dict):
+                    _txt_ng2 = _ngd2.tra_loi_bang(result, _nd, [x["chi_so"] for x in _lenh_ng.get("muc") or []],
+                                                  str(locale or "vi").lower().startswith("vi"),
+                                                  bool(locals().get("_bi_cat", False)))
+                analysis_text = "\n\n".join(p for p in (_xn_ng, _txt_ng2, (analysis_text or "").strip()) if p)
+                kiem_so.ghi_nguon(van_ban=_xn_ng)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("[NguongGiaDinh] khong noi duoc phan dem: %s", type(e).__name__)
 
 
         debug_payload = None
@@ -3898,6 +3992,9 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     data_notes.begin()
     # B65-2 tang 7: nguon so cua cau tra loi (rows / nhan dinh / ghi chu) — cac nhanh ghi vao, cuoi ham kiem
     kiem_so.begin()
+    # B65-3b: nguong gia dinh cua luot truoc khong duoc sot sang luot nay (nhanh nao chua doc ngu canh -> khong co)
+    from app.ai import nhan_dinh as _nd_luot
+    _nd_luot.dat_nguong_luot(None)
     status = 200
     try:
         raw = await _analyze_impl(request, authorization)
