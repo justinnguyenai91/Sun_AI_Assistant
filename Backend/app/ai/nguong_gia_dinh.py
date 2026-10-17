@@ -122,10 +122,11 @@ _DAT_RE = re.compile(r"(?<![a-z])(?:dat|set|doi|chinh|sua|lay|change|update)(?![
 _DONG_TU_GHI_CO_DAU = r"(?:đặt|đổi|chỉnh|sửa|lưu|bỏ|xoá|xóa|huỷ|hủy|gỡ|set|thiết lập)"
 _PHU_DINH_CO_DAU_RE = re.compile(
     r"(?<![^\W\d_])(?:không|chưa|đừng|chớ|chẳng|ko|hông|khỏi)\s+(?:(?:cần|muốn|nên|phải|hãy|được|có|"
-    r"bao giờ|thèm)\s+)*" + _DONG_TU_GHI_CO_DAU + r"(?![^\W\d_])")
+    r"bao giờ|thèm|từng|nghĩ|nghĩ là|thấy|cho là|là)\s+)*" + _DONG_TU_GHI_CO_DAU + r"(?![^\W\d_])")
 # Ban khong dau: dong tu khong nhap nhang (doi / sua / luu / bo / xoa...) hoac co chu dem (khong CAN dat)
 _PHU_DINH_RE = re.compile(
-    r"(?<![a-z])(?:khong|chua|dung|cho|chang|ko|hong|khoi)\s+(?:(?:can|muon|nen|phai|hay|duoc|co|bao gio|them)\s+)+"
+    r"(?<![a-z])(?:khong|chua|dung|cho|chang|ko|hong|khoi)\s+(?:(?:can|muon|nen|phai|hay|duoc|co|bao gio|them|tung|nghi|"
+    r"nghi la|thay|cho la)\s+)+"
     r"(?:dat|doi|chinh|sua|luu|bo|xoa|huy|go|set)(?![a-z])"
     r"|(?<![a-z])(?:khong|chua|dung|cho|chang|ko|hong|khoi)\s+(?:doi|chinh|sua|luu|bo|xoa|huy|go|set)(?![a-z])"
     r"|(?<![a-z])dung\s+(?:co\s+)?dat(?![a-z])"
@@ -133,6 +134,27 @@ _PHU_DINH_RE = re.compile(
     r"updated?|removed?|clear(?:ed)?|reset|deleted?|drop(?:ped)?|cancel(?:led|ed)?|forget|unset)(?![a-z])"
     r"|설정하지|하지\s*마|말아|마세요|마라|안\s*(?:해|함|하|돼|설정|바꿔|바꾸|변경|삭제|지워|지우|없애|해제)"
     r"|(?:삭제|해제|변경|지우|없애|취소)\S*지\s*(?:마|않)")
+# Ke lai qua khu ("hom qua toi da dat...", "I have set...", "설정했어") -> khong phai lenh
+_QUA_KHU_RE = re.compile(
+    r"(?<![^\W\d_])(?:đã|vừa|từng|lỡ)\s+(?:(?:từng|mới|lỡ|có)\s+)*" + _DONG_TU_GHI_CO_DAU + r"(?![^\W\d_])"
+    r"|\b(?:have|has|had|already)\s+(?:already\s+|just\s+|ever\s+)?(?:set|saved|changed|updated|removed|cleared|"
+    r"deleted)\b|\b(?:was|were)\s+(?:already\s+)?set\b"
+    r"|(?:설정|삭제|해제|변경)(?:했|한\s*적|하였)")
+# Cau XIN Y KIEN ve chinh lenh ghi ("co nen dat ... khong?", "should I set ...?", "설정할까요?") -> khong thi hanh.
+# Khac cau dieu kien / dem (H53 "neu ... thi bao nhieu line fail?" van luu) va menh lenh ro ("hay dat", "dat giup").
+_HOI_RE = re.compile(
+    r"\?\s*$|(?<![^\W\d_])(?:không|ko|chưa|nhỉ|hả|chứ|hông)\s*[.!]*\s*$"
+    r"|(?<![^\W\d_])(?:có nên|nên không|hợp lý|được không|ổn không)(?![^\W\d_])"
+    r"|^\s*(?:should|shall|can|could|would|do|does|is|are|will|may)\s|\b(?:should|shall|can|could|may)\s+(?:i|we)\b"
+    r"|\bis\s+it\b|\bdo\s+you\s+think\b|까요|나요|할까|을까|괜찮|맞나")
+_DIEU_KIEN_RE = re.compile(
+    r"(?<![^\W\d_])(?:nếu|neu|giả sử|if|thì|thi|then|bao nhiêu|bao nhieu|mấy|may line|how many|which|nào|nao|"
+    r"fail\w*|pass\w*|đạt|không đạt|khong dat|trượt)(?![^\W\d_])|면|몇|어느|미달|불합격")
+_MENH_LENH_RE = re.compile(r"(?<![^\W\d_])(?:hãy|giúp|giùm|dùm|please|pls)(?![^\W\d_])|\bset\s+it\b"
+                           # \uc8fc = "ju" (주세요 = xin hay); viet escape de grep B64-0 khong nham voi "tuan"
+                           r"|해\s*줘|\uc8fc세요|하세요|해라")
+# Dong tu dat ro trong cau co ten chi so + so ("đặt kế hoạch đạt 95%"): la lenh du thieu "target / nguong"
+_DAT_RO_RE = re.compile(r"(?<![^\W\d_])(?:đặt|thiết lập|set)(?![^\W\d_])|설정")
 # "khong dat target OEE 95%" go khong dau: khong đặt (khong lenh) hay khong đạt (fail)? -> khong doan
 _NHAP_NHANG_RE = re.compile(r"(?<![^\W\d_])(?:không|khong|chưa|chua|ko)\s+dat\s+(?=\S)")
 _BO_RE = re.compile(
@@ -249,10 +271,18 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     du_lieu = cau co ky / nha may rieng -> planner truy van moi; khong -> tra tren bang vua xem.
     """
     try:
-        return _phan_tich(cau)
+        r = _phan_tich(cau)
+        if r and r.get("loai") in ("dat", "bo") and _xin_y_kien(cau):
+            return None  # hoi y kien, khong ra lenh -> planner / chat tra loi, KHONG ghi ngu canh
+        return r
     except Exception as e:  # noqa: BLE001 — nhan dien lenh hong thi coi nhu khong phai lenh
         logger.warning("nguong_gia_dinh.phan_tich loi (%s)", type(e).__name__)
         return None
+
+
+def _xin_y_kien(cau: str) -> bool:
+    a = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower().strip()
+    return bool(_HOI_RE.search(a)) and not _DIEU_KIEN_RE.search(a) and not _MENH_LENH_RE.search(a)
 
 
 def _co_ky(cau: str) -> bool:
@@ -281,7 +311,7 @@ def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     cs = _tim_chi_so(s)
     co_dau = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()
     # Phu dinh truoc moi lenh ghi ("khong bo nguong" khong duoc xoa)
-    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s):
+    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s) or _QUA_KHU_RE.search(co_dau):
         return None
     if _BO_RE.search(s):
         ten = [c["chi_so"] for c in cs if c["loai"] != "can_pt"]
@@ -290,7 +320,7 @@ def _phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
         return None
     co_kw = bool(_KW_RE.search(s))
     co_fail = bool(_FAIL_RE.search(s))
-    if not (co_kw or co_fail):
+    if not (co_kw or co_fail or (cs and _DAT_RO_RE.search(co_dau))):
         return None
     du_lieu = bool(_NHA_MAY_RE.search(s)) or _co_ky(cau)
     # Moi ten chi so + so lien sau (hoac "95% OEE"), khong vuot sang ten chi so ke tiep

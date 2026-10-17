@@ -193,6 +193,24 @@ def chay(G, N):
               "không bỏ ngưỡng", "chua xoa nguong", "don't remove the threshold", "OEE target should not be changed",
               "OEE 기준 삭제하지 마", "OEE 기준 95% 안 해", "khong dat target OEE 95%"):
         check("A phu dinh / nhap nhang -> None: %r" % c, P(c) is None, P(c))
+    # Xin y kien ve chinh lenh ghi (vi/en/ko) -> None, khong luu / xoa
+    for c in ("có nên đặt target OEE 95% không?", "OEE target 95% có hợp lý không", "should I set OEE target 95%?",
+              "can we set the OEE target to 95%?", "목표 95% 설정할까요?", "bỏ ngưỡng không?", "có nên bỏ ngưỡng không",
+              "tôi không nghĩ nên bỏ ngưỡng", "đặt target OEE 95% được không"):
+        check("A xin y kien -> None: %r" % c, (P(c) or {}).get("loai") not in ("dat", "bo")
+              and (P(c) is None or c.startswith("목표")), P(c))  # "목표 95%..." thieu chi so -> hoi lai (khong luu)
+    # Ke lai qua khu -> None
+    for c in ("tôi chưa từng đặt target OEE 95%", "hôm qua tôi đã đặt target OEE 95%", "I never set the OEE target to 95%",
+              "I have already set OEE target 95%", "어제 OEE 목표 95%로 설정했어"):
+        check("A qua khu -> None: %r" % c, P(c) is None, P(c))
+    # Van la lenh: cau dieu kien / dem co dau hoi (H53), menh lenh lich su co dau hoi, dong tu dat ro thieu "target"
+    for c in ("nếu đặt target cho OEE là 95% thì có bao nhiêu line bị fail ?", "OEE 기준 95%면 몇 라인이 미달?",
+              "if the OEE target is 95%, how many lines fail?", "đặt giúp target OEE 95% được không?",
+              "could you please set the OEE target to 95%?", "đặt kế hoạch đạt 95%", "OEE 목표 95%로 설정해 주세요"):
+        check("A van la lenh dat: %r" % c, (P(c) or {}).get("loai") == "dat", P(c))
+    check("A 'bỏ ngưỡng nhé' van bo", (P("bỏ ngưỡng nhé") or {}).get("loai") == "bo")
+    check("A 'ngưỡng đang đặt là gì?' van xem", (P("ngưỡng đang đặt là gì?") or {}).get("loai") == "xem",
+          P("ngưỡng đang đặt là gì?"))
     # Khong phu dinh nham: "không đạt" (fail) co dau / cuoi cau khong dau van la cau cham
     for c in ("target OEE 95% thì bao nhiêu line không đạt", "target OEE 95% thi bao nhieu line khong dat"):
         check("A fail khong bi coi la phu dinh: %r" % c, (P(c) or {}).get("loai") == "dat", P(c))
@@ -550,10 +568,13 @@ DOT_BIEN = [
     ("ky mo goi khong dat", G, "if ky_mo or not ky_ro:", "if not ky_ro:", ("C 7383 ky mo",)),
     ("nhan 0.95", G, "if phan_tram and dv is None and 0 < v <= 1:", "if False:", ("A '0.95'",)),
     ("bo hai so", G, "        if p and _hai_so(s, c[\"cuoi\"], sau):", "        if False:", ("A 'OEE 90% hay 95%'",)),
-    ("bo phu dinh co dau", G, "    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s):",
-     "    if _PHU_DINH_RE.search(s):", ("A phu dinh / nhap nhang -> None: 'không đặt target OEE 95%'",)),
+    ("bo phu dinh co dau", G, "    if _PHU_DINH_CO_DAU_RE.search(co_dau) or _PHU_DINH_RE.search(s) or",
+     "    if _PHU_DINH_RE.search(s) or", ("A phu dinh / nhap nhang -> None: 'không đặt target OEE 95%'",)),
     ("bo kiem so ban", G, "    if bd and _SO_BAN_RE.search(bd.group()):\n        return _SO_BAN, None\n    return ms",
      "    return ms", ("A so ban -> hoi lai: 'target OEE 9.5e1%'",)),
+    ("bo chan xin y kien", G, "        if r and r.get(\"loai\") in (\"dat\", \"bo\") and _xin_y_kien(cau):",
+     "        if False:", ("A xin y kien -> None: 'có nên đặt target OEE 95% không?'",)),
+    ("bo chan qua khu", G, " or _QUA_KHU_RE.search(co_dau):", ":", ("A qua khu -> None: 'hôm qua tôi đã đặt target OEE 95%'",)),
     ("chuan_luu khong kiem khoang", G, "        if c is not None and _hop_le_luu(t, c):",
      "        if c is not None:", ("B chuan_luu bo OEE min 150",)),
 ]
