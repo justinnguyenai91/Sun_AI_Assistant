@@ -216,5 +216,81 @@ check("X 'xem' khong ngưỡng -> noi chua co", "chưa" in G.xem({}, True).lower
 check("X xac_nhan bo khi rong khong bia 'Đã bỏ'", "Đã bỏ" not in G.xac_nhan({"loai": "bo", "chi_so": None}, {}, {}, True),
       G.xac_nhan({"loai": "bo", "chi_so": None}, {}, {}, True))
 
+# ================= VONG 2 (tester luot 2): bien the MOI sau sua 341df26 + c1d79a0 =================
+# ---- (R1) phu dinh xa / kep / ngon ngu khac: khong luu, khong xoa
+for c in ("tôi nghĩ là không nên đặt target OEE 95%", "never set OEE target 95%", "절대 설정하지 마 OEE 목표 95%",
+          "OEE 목표 95%로 절대 설정하지 마", "không phải là không đặt target OEE 95%",
+          "khong nen dat target OEE 95%", "toi nghi khong nen dat target OEE 95%",
+          "hãy đừng đặt target OEE 95% nhé", "never remove the threshold", "không nên xoá ngưỡng OEE",
+          "không phải là không bỏ ngưỡng"):
+    check("R1 phu dinh xa/kep khong luu/xoa: %r" % c, not luu_dc(c), P(c))
+
+# ---- (R2) CAU HOI khong duoc luu / xoa nhu lenh (so ngưỡng bi doi am tham -> so cham sai)
+for c in ("có nên đặt target OEE 95% không?", "có nên đặt target OEE 95% không", "should I set OEE target 95%?",
+          "bỏ ngưỡng không?", "có nên bỏ ngưỡng không", "tôi không nghĩ nên bỏ ngưỡng",
+          "tôi chưa từng đặt target OEE 95%"):
+    check("R2 cau hoi/phu dinh khong luu/xoa: %r" % c, not luu_dc(c), P(c))
+
+# ---- (R3) lop 5000 pcs khong chan cau dat ngưỡng hop le
+check("R3 'đặt target kế hoạch 95%' luu plan_attainment",
+      loai("đặt target kế hoạch 95%") == "dat" and P("đặt target kế hoạch 95%")["muc"][0]["chi_so"] == "plan_attainment")
+check("R3 'đặt kế hoạch target 95%' luu", loai("đặt kế hoạch target 95%") == "dat", P("đặt kế hoạch target 95%"))
+check("R3 'đặt kế hoạch đạt 95%' khong bi nuot (None) — phai luu hoac hoi lai", P("đặt kế hoạch đạt 95%") is not None,
+      P("đặt kế hoạch đạt 95%"))
+check("R3 H50 'target sản lượng 1.000.000 pcs' van luu", loai("đặt target sản lượng 1.000.000 pcs") == "dat",
+      P("đặt target sản lượng 1.000.000 pcs"))
+check("R3 'đặt target OEE 95%' van luu 95", (P("đặt target OEE 95%") or {}).get("muc", [{}])[0].get("nguong") == {"min": 95.0})
+check("R3 'set OEE target to 95%' / ko van luu", loai("set OEE target to 95%") == "dat" and loai("OEE 목표 95%로 설정해") == "dat")
+check("R3 'bỏ ngưỡng' (khong phu dinh) van bo", loai("bỏ ngưỡng") == "bo")
+
+# ---- (R4) DB tat / khong phien: moi nhanh luu / bo noi that
+from app.planner import context_manager as CM2  # noqa: E402
+check("R4 update_context DB tat -> False", asyncio.run(CM2.context_manager.update_context(
+    "khong-co-phien", {"nguong_gia_dinh": {"oee": {"min": 95.0}}})) is False)
+check("R4 update_context bo het DB tat -> False", asyncio.run(CM2.context_manager.update_context(
+    "khong-co-phien", {"nguong_gia_dinh": {}})) is False)
+_L_dat = {"loai": "dat", "muc": [{"chi_so": "oee", "nguong": {"min": 95.0}}]}
+for nm, l, moi in (("dat", _L_dat, {"oee": {"min": 95.0}}), ("bo het", {"loai": "bo", "chi_so": None}, {}),
+                   ("bo oee", {"loai": "bo", "chi_so": ["oee"]}, {})):
+    for vi in (True, False):
+        s = G.xac_nhan(l, {"oee": {"min": 95.0}}, moi, vi, da_luu=False)
+        check("R4 %s vi=%s da_luu=False noi chua luu/chua bo" % (nm, vi),
+              ("Chưa" in s) if vi else ("Could not" in s), s)
+        check("R4 %s vi=%s da_luu=False khong noi 'Đã/Saved/Removed'" % (nm, vi),
+              not any(w in s for w in ("Đã lưu", "Đã bỏ", "Đã đổi", "Saved the", "Removed the", "Changed the")), s)
+        s2 = G.xac_nhan(l, {"oee": {"min": 95.0}}, moi, vi, da_luu=True)
+        check("R4 da_luu=True van xac nhan thanh cong (%s,%s)" % (nm, vi), s2 and "Chưa" not in s2
+              and "Could not" not in s2, s2)
+# app.py: nhanh luu/bo phai dung is True (khong tin gia tri truthy)
+_app = open(os.path.join(os.path.dirname(HERE), "app", "app.py"), encoding="utf-8").read()
+check("R4 app.py: _luu_ng = (...) is True", "session_id, {\"nguong_gia_dinh\": _gd_moi})) is True" in _app)
+
+# ---- (R5) chuan_luu voi MOI chi so trong registry
+from app.planner import chi_so as CS  # noqa: E402
+for t, m in CS.SO.items():
+    ch = m.get("chieu")
+    pt = (m.get("don_vi") or "") == "%"
+    ok = G.chuan_luu({t: {"min": 50.0}}) if ch == "cao_tot" else G.chuan_luu({t: {"max": 50.0}})
+    if ch in ("cao_tot", "thap_tot"):
+        check("R5 %s (%s) gia tri hop le 50 duoc giu" % (t, ch), t in ok or (pt and False), ok)
+        check("R5 %s âm bi bo" % t, t not in G.chuan_luu({t: {"min": -1.0, "max": -1.0}}))
+        check("R5 %s NaN/inf/bool/chuoi bi bo" % t, not any(t in G.chuan_luu({t: {"min": v, "max": v}})
+              for v in (float("nan"), float("inf"), True, "95", None)))
+        if pt and not m.get("vuot_100_dat"):
+            check("R5 %s >100%% bi bo" % t, t not in G.chuan_luu({t: {"min": 150.0, "max": 150.0}}))
+        if pt and ch == "cao_tot":
+            check("R5 %s 0.95 (lech don vi) bi bo" % t, t not in G.chuan_luu({t: {"min": 0.95}}))
+        if ch == "cao_tot":
+            check("R5 %s min=0 bi bo" % t, t not in G.chuan_luu({t: {"min": 0}}))
+    else:
+        check("R5 %s (%s) khong cham: DB co gia tri van bi bo" % (t, ch), t not in G.chuan_luu({t: {"min": 50.0}}), ok)
+for rac in (None, [], "oee", 5, {"khong_co_chi_so": {"min": 5}}, {"oee": "95"}, {"oee": []}, {"oee": {}}, {"oee": {"avg": 95}},
+            {5: {"min": 95}}, {None: {"min": 95}}, {"oee": {"min": 95, "max": 90}}):
+    try:
+        r = G.chuan_luu(rac)
+        check("R5 rac %r khong nem loi, khong cham sai" % (rac,), isinstance(r, dict) and "khong_co_chi_so" not in r, r)
+    except Exception as e:  # noqa: BLE001
+        check("R5 rac %r nem %s" % (rac, type(e).__name__), False)
+
 gio_vn.bay_gio = _ORIG
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, n_ca))
