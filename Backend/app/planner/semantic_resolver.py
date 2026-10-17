@@ -11,7 +11,7 @@ _TE_DATE_KEYS = {"date_range", "day_full", "day_month", "weekday_last_week", "su
                  "weekday_this_week"}
 _TE_MONTH_KEYS = {"this_month", "last_month", "month_year", "month_last_year", "month",
                   "month_to_date", "since_month"}
-_TE_YEAR_KEYS = {"this_year", "last_year", "year_to_date"}
+_TE_YEAR_KEYS = {"this_year", "last_year", "year_to_date", "next_year", "year_before_last"}  # B65-8: + nam sau / nam kia
 
 
 

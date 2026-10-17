@@ -120,7 +120,7 @@ def case_hoi_lai_dung():
               "29 tháng 2 năm 2027 đến 3 tháng 3 năm 2027", "31 tháng 4 đến 5 tháng 5", "30 tháng 2 đến 5 tháng 3",
               "0 tháng 9 đến 5 tháng 9", "5 tháng 9 đến 3 tháng 9",
               "13 tháng đầu năm 2026", "0 tháng đầu năm 2026", "6 tháng đầu năm", "first 13 months of 2026",
-              "first 3 months of this year", "last 3 months of the year", "2026–5", "năm 2026–5",
+              "last 3 months of the year", "2026–5", "năm 2026–5",
               "지난 3일", "지난 5일", "지난3일 불량", "năm 2025 tháng 9 so với năm 2026 tháng 9",
               "năm 2026 tháng 1 đến năm 2026 tháng 3", "31 tháng 12 đến 2 tháng 1",
               "3 tháng 9 và 20 tháng 10 năm 2026 đến", ):
@@ -128,6 +128,12 @@ def case_hoi_lai_dung():
             if q.startswith("3 tháng 9 và"):
                 continue
             check("hoi lai %r @%s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+    # B65-8 L1 vong 2 (dieu phoi 17/10): "this year" la nam RO (tuong doi) -> tinh, khong hoi lai nua.
+    # "of the year" (nam nao?) van hoi lai o tren.
+    for d in NGAY:
+        check("first 3 months of this year @%s" % d,
+              ft("first 3 months of this year", d) == ("%d-01-01" % d.year, "%d-03-31" % d.year),
+              ft("first 3 months of this year", d))
 
 
 def case_am():

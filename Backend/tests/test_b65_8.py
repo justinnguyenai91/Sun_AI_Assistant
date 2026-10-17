@@ -340,7 +340,120 @@ def phan_j():
         check("J ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
 
 
+# ---------------------------------------------------------------- K. vong 2 (tester 17/10): nam sau / nam kia,
+# nua nam / N thang dau + nam tuong doi, bo nho "mau khong khop". Truoc: "quy 4 nam sau" ra Q4 NAM NAY, "재작년"
+# ra nam ngoai, "nua nam dau nam nay" ra ca nam (sai so lang le).
+K_SAU = ("năm sau", "nam sau", "năm tới", "nam toi", "năm kế tiếp", "next year", "내년", "명년")
+K_KIA = ("năm kia", "năm trước nữa", "nam truoc nua", "the year before last", "재작년", "지지난해")
+K_VI = ("năm", "nam")
+
+
+def _thang(y, m):
+    import calendar
+    return ("%d-%02d-01" % (y, m), "%d-%02d-%02d" % (y, m, calendar.monthrange(y, m)[1]))
+
+
+def phan_k():
+    rels = [(r, 1) for r in K_SAU] + [(r, -2) for r in K_KIA] + [(r, 0) for r in J_NAY[:4]] + [(r, -1) for r in J_NGOAI[:5]]
+    for d in NGAY:
+        for rel, dy in rels:
+            y = d.year + dy
+            vi = rel.startswith(K_VI)
+            en = rel.isascii() and not vi
+            ko = not rel.isascii() and not vi
+            for q in (1, 2, 3, 4):
+                cau = ["Q%d %s" % (q, rel), "%s Q%d" % (rel, q)]
+                if vi:
+                    cau += ["quý %d %s" % (q, rel), "quy %d %s" % (q, rel), "quý %d, %s" % (q, rel), "quý %d%s%s" % (q, ZW, rel),
+                            "quý %d%s%s" % (q, NB, rel), "QUÝ %d %s" % (q, rel.upper())]
+                if en:
+                    cau += ["Q%d of %s" % (q, rel)]
+                if ko:
+                    cau += ["%s %d분기" % (rel, q), "%d분기 %s" % (q, rel)]
+                for c in cau:
+                    check("K quy+nam %r @%s" % (c, d), ft(c, d) == _quy(y, q), ft(c, d))
+            for m in (1, 2, 12):
+                cau = ["%s tháng %d" % (rel, m)] if vi else []
+                if vi:
+                    cau += ["tháng %d %s" % (m, rel), "thang %d %s" % (m, rel), "tháng %d, %s" % (m, rel)]
+                if ko:
+                    cau += ["%s %d월" % (rel, m)]
+                for c in cau:
+                    check("K thang+nam %r @%s" % (c, d), ft(c, d) == _thang(y, m), ft(c, d))
+            # nua nam / N thang dau-cuoi (lop 3 tester)
+            cau = []
+            if vi:
+                cau = [("nửa đầu %s" % rel, _nua(y, 1)), ("nửa năm đầu %s" % rel, _nua(y, 1)),
+                       ("nửa năm sau %s" % rel, _nua(y, 2)), ("nửa năm cuối %s" % rel, _nua(y, 2)),
+                       ("nua nam dau %s" % rel, _nua(y, 1)), ("6 tháng đầu %s" % rel, _nua(y, 1)),
+                       ("6 tháng cuối %s" % rel, _nua(y, 2)), ("3 tháng đầu %s" % rel, ("%d-01-01" % y, "%d-03-31" % y)),
+                       ("H1 %s" % rel, _nua(y, 1))]
+            if en:
+                cau = [("first half of %s" % rel, _nua(y, 1)), ("second half of %s" % rel, _nua(y, 2)),
+                       ("H2 %s" % rel, _nua(y, 2))]
+                if rel in ("next year", "this year", "last year"):
+                    cau += [("first 6 months of %s" % rel, _nua(y, 1)), ("last 6 months of %s" % rel, _nua(y, 2))]
+            if ko:
+                cau = [("%s 상반기" % rel, _nua(y, 1)), ("%s 하반기" % rel, _nua(y, 2)), ("상반기 %s" % rel, _nua(y, 1))]
+            for c, ky in cau:
+                check("K nua nam %r @%s" % (c, d), ft(c, d) == ky, ft(c, d))
+            # khoang / liet ke lien ghep nam tuong doi o cuoi
+            if vi:
+                for c, ky in (("tháng 1 đến tháng 3 %s" % rel, (_thang(y, 1)[0], _thang(y, 3)[1])),
+                              ("Q1 đến Q2 %s" % rel, (_quy(y, 1)[0], _quy(y, 2)[1])),
+                              ("quý 3 và quý 4 %s" % rel, (_quy(y, 3)[0], _quy(y, 4)[1]))):
+                    check("K khoang+nam %r @%s" % (c, d), ft(c, d) == ky, ft(c, d))
+            # don vi tuong doi / so khong ton tai + nam -> hoi lai (khong doan)
+            for c in ("tuần 3 %s" % rel, "quý này %s" % rel, "tháng này %s" % rel, "Q5 %s" % rel, "quý 0 %s" % rel):
+                if vi or not c.startswith(("tuần", "quý này", "tháng này", "quý 0")):
+                    check("K hoi lai %r @%s" % (c, d), co_hoi_lai(c, d), gon(c, d))
+        # cum nam dung rieng
+        for c, dy in (("năm sau", 1), ("next year", 1), ("내년", 1), ("Sang năm", 1), ("năm kia", -2), ("재작년", -2),
+                      ("năm trước nữa", -2), ("the year before last", -2), ("năm ngoái", -1), ("작년", -1)):
+            check("K nam rieng %r @%s" % (c, d), ft(c, d) == ("%d-01-01" % (d.year + dy), "%d-12-31" % (d.year + dy)), ft(c, d))
+    # khong phai nam sau: so luong nam, "nam sau" khong dau dung rieng (= nằm sau), "sau khi"
+    for c in ("3 năm sau", "một năm sau", "những năm tới", "các năm tới", "IDX nam SAU CREATE TABLE", "sang nam",
+              "hằng năm sau khi chốt sổ", "năm sau khi lắp máy", "nửa năm"):
+        check("K khong la ky %r" % c, ft(c) is None and not any(x["loai"] == "moc" for x in hs(c)), gon(c))
+    # hoi lai giu nguyen (dieu phoi): khong nam / tuan / ky khong ton tai
+    for c in ("tuần 3 năm nay", "tuần 1 năm sau", "quý 5", "tuần 53", "nửa năm sau", "nửa đầu năm", "tháng 13 năm sau",
+              "quý 5 năm sau", "6 tháng đầu năm", "first 6 months of the year", "Q0 next year"):
+        check("K hoi lai giu %r" % c, co_hoi_lai(c), gon(c))
+    # 재작년 / nam truoc nua KHONG con la nam ngoai
+    for c in ("재작년 3분기", "quý 3 năm trước nữa", "재작년 3월", "tháng 3 năm trước nữa"):
+        check("K khong ra nam ngoai %r" % c, ft(c) is not None and ft(c)[0].startswith("2024"), ft(c))
+    # bo nho mau khong khop: lan goi lai cung ket qua; thay _compute sau khi da nho van thay doi hanh vi
+    for c in ("quý 4 năm sau", "1" * 3000, "nửa năm đầu năm nay doanh số", "tháng 8 và tháng 10"):
+        a = (te.hieu_thoi_gian(c, D), te.find(c, D))
+        b = (te.hieu_thoi_gian(c, D), te.find(c, D))
+        check("K bo nho cung ket qua %r" % c[:20], a == b, (a, b))
+    goc = te._compute
+    te._compute = lambda *a, **k: None
+    try:
+        check("K bo nho khong giu ket qua (thay _compute)", te.find("quý 4 năm sau", D) is None
+              and not te.hieu_thoi_gian("quý 4 năm sau", D), gon("quý 4 năm sau"))
+    finally:
+        te._compute = goc
+    # dot bien: bo nam tuong doi trong N thang dau -> "6 thang dau nam sau" khong con ra H1/2027
+    goc = te._nam_tu_nhom
+    te._nam_tu_nhom = lambda *a, **k: None
+    try:
+        check("K dot bien _nam_tu_nhom bi bat", ft("6 tháng đầu năm sau") != _nua(2027, 1), ft("6 tháng đầu năm sau"))
+    finally:
+        te._nam_tu_nhom = goc
+    # ReDoS mau moi (find + hieu; nguong rong tranh HONG gia do tai)
+    for q in ("năm sau " * 2500, "tháng 1 năm sau " * 1200, "nửa năm đầu năm nay " * 1000, "재작년 3분기 " * 2500,
+              "Q3" + ZW * 20000 + "năm sau", "thang 1" + " " * 20000 + "nam sau", "6 tháng đầu năm " * 1500,
+              "năm trước " * 2500 + "nữa", "tháng 1 " * 3000 + "năm tới"):
+        t0 = time.time()
+        te.find(q, D)
+        te.hieu_thoi_gian(q, D)
+        dt = time.time() - t0
+        check("K ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
+
+
 try:
+    phan_k()
     phan_j()
     phan_a()
     phan_b()
