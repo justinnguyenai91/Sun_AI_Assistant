@@ -716,13 +716,37 @@ async def generate_analysis(
     system = SYSTEM_PROMPT_VI if is_vi else SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     # Tinh MOT lan (build() goi lai nhieu lan khi co gang vua ngan sach token)
     nd = nhan_dinh if isinstance(nhan_dinh, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source)
+    da_gui: dict = {}
 
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
+        da_gui["note"] = note
         return _build_user_message(user_input, rows, entity, locale, insights, period,
                                    data_text=text, data_note=note, source=source, nd=nd, phep_tinh=phep_tinh)
 
-    return await _fit_and_call(system, build, "phan tich")
+    kq = await _fit_and_call(system, build, "phan tich")
+    _ghi_nguon_prompt(nd, da_gui.get("note"), is_vi)
+    return kq
+
+
+def _ghi_nguon_prompt(nd, note, is_vi: bool) -> None:
+    """B65-2b: so LLM duoc thay trong prompt nhung khong nam trong rows -> ghi nguon cho tang 7 (kiem_so).
+
+    - nd: ban nhan dinh synthesis tu tinh khi ben goi khong truyen (answer_about_result luon tu tinh) — z, tong
+      toan bang... (eval 9869 cau 112 "z = 2,30").
+    - note: ghi chu "Chi gui duoc N/M dong" cua lan build CUOI (lan thuc su gui) — LLM chep "N mat hang"
+      (cau 11/13/46). build() goi nhieu lan voi ngan sach khac nhau -> chi lay lan cuoi, khong ghi moi N da thu.
+    Loi -> bo qua (tang log khong lam hong cau tra loi)."""
+    try:
+        from app.ai import kiem_so
+        vb = [note] if note else []
+        if isinstance(nd, dict):
+            vb.append(_nhan_dinh.van_ban(nd, is_vi))
+        # "5/10 dong" trong ghi chu bi bo tach so che thanh ngay 5/10 -> them N, M dang so nguyen
+        so_note = [int(x) for x in re.findall(r"\d{1,6}", str(note or ""))]
+        kiem_so.ghi_nguon(nhan_dinh=[nd if isinstance(nd, dict) else None, so_note], van_ban=vb)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[KiemSo] ghi nguon synthesis loi: %s", type(e).__name__)
 
 
 # B65-3 (tang 5b): phep tinh nguoi dung xin (tong, trung binh, ty trong, con thieu, can moi ngay, du bao...) do MA
@@ -833,12 +857,16 @@ async def answer_about_result(question: str, rows: list, locale: str = "vi",
     is_vi = str(locale or "vi").lower().startswith("vi")
     system = QA_SYSTEM_PROMPT_VI if is_vi else QA_SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     nd = _nhan_dinh.nhan_dinh(rows, source.get("entity") if isinstance(source, dict) else None, nguon=source)
+    da_gui: dict = {}
 
     def build(max_chars):
         text, note = _rows_for_prompt(rows, max_chars, is_vi)
+        da_gui["note"] = note
         return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd, phep_tinh=phep_tinh)
 
-    return await _fit_and_call(system, build, "hoi-dap")
+    kq = await _fit_and_call(system, build, "hoi-dap")
+    _ghi_nguon_prompt(nd, da_gui.get("note"), is_vi)
+    return kq
 
 
 def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None, phep_tinh=None) -> str:

@@ -67,6 +67,9 @@ _CHE = [
     ("ngay", re.compile(r"(?<![\d.,])\d{1,2}\s*/\s*(?:\d{4}|\d{1,2}(?:\s*/\s*(?:\d{4}|\d{2}))?)(?![\d.,]?\d)")),
     ("gio", re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)")),
     ("gio", re.compile(r"(?<![\w.,])\d{1,2}h(?:\d{2})?\b")),
+    # B65-2b: gio VN viet bang chu "13 giờ 15 phút" (eval 9869 cau 50 chep gio bat dau thuc te 13:15:11). Chi gio
+    # 0-23 + phut 0-59 lien nhau; co the la thoi luong "2 giờ 30 phút" -> khong chac la so bia, khong gan co
+    ("gio", re.compile(r"(?<![\w.,])(?:[01]?\d|2[0-3])[ \t]*gio[ \t]*[0-5]?\d(?![\d.,]?\d)(?:[ \t]*phut\b)?")),
     # So thu tu / ten line-may danh so: "ca 2", "top 5", "hang 1", "line 3", "#1", "1st".
     # Moc ky (thang 9, quy 3, tuan 41, 9월...) KHONG viet o day: lay tu time_expressions.hieu_thoi_gian (_che)
     ("ky_thu_tu", re.compile(
@@ -348,7 +351,60 @@ def _them_gop(tap: List[float], g: Any) -> None:
         _them_gop(tap, tp)
 
 
-def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int]) -> None:
+# B65-2b: dem / tong theo nhan. LLM hay dem "25 máy quá hạn" (so dong co Tinh trang = "Quá hạn chưa làm") hoac cong
+# "CA01: 11 566,8 phút" (Σ loss_minutes cua cac dong CA01) — so co that trong bang nhung khong o nao ghi san (eval 9869
+# cau 15/19/50/97). Chu SP H57 phuong an a: khop dem / tong theo nhan -> giu. KHONG them hieu / ty le giua hai o hay hai
+# nhan: to hop cap lam tap so day dac, so bia nao cung khop. Dem / tong theo nhan la SO LUONG -> de trong tap rieng
+# (tap_nhan), chi so voi token khong phai %: "44 %" tung khop nham Σ loi cua RA01 = 44 (A19 eval 9869).
+# Tran de tap khong phinh va ban_ghi khong cham:
+MAX_NHAN_COT = 30      # cot chuoi co toi da 30 gia tri khac nhau moi la cot nhan (ma vat tu / ten may -> khong)
+MAX_COT_NHAN = 6       # so cot nhan dung
+MAX_COT_SO_NHAN = 20   # so cot so duoc cong theo nhan
+MAX_TONG_NHAN = 3000   # so gia tri dem / tong theo nhan toi da them vao tap moi bang
+# Cot ty le / trung binh: cong theo nhan vo nghia (Σ% cac dong) va chi lam day tap
+_COT_KHONG_CONG = re.compile(r"pct|percent|%|ty[ _]?le|rate|ratio|avg|average|trung[ _]?binh|mean")
+
+
+def _cot_khong_cong(k: Any) -> bool:
+    return bool(_COT_KHONG_CONG.search("".join(_gap_ky_tu(c) for c in str(k))))
+
+
+def _them_theo_nhan(tap_nhan: List[float], tong_ds: Optional[List[float]], so_dong: List[Dict[str, float]],
+                    nhan_dong: List[Dict[str, str]], nhan: Dict[str, set], n_dong: int) -> None:
+    """Dem so dong moi nhan + tong tung cot so theo nhan (xem chu thich MAX_NHAN_COT)."""
+    cot_nhan = [k for k, vs in nhan.items() if 2 <= len(vs) <= MAX_NHAN_COT and len(vs) < n_dong][:MAX_COT_NHAN]
+    if not cot_nhan:
+        return
+    cot_so: List[str] = []
+    for d in so_dong:
+        for c in d:
+            if c not in cot_so and len(cot_so) < MAX_COT_SO_NHAN and not _cot_khong_cong(c):
+                cot_so.append(c)
+    them = 0
+    for k in cot_nhan:
+        dem_n: Dict[str, int] = {}
+        tong_n: Dict[Tuple[str, str], float] = {}
+        for sd, nh in zip(so_dong, nhan_dong):
+            v = nh.get(k)
+            if v is None:
+                continue
+            dem_n[v] = dem_n.get(v, 0) + 1
+            for c in cot_so:
+                f = sd.get(c)
+                if f is not None:
+                    tong_n[(v, c)] = tong_n.get((v, c), 0.0) + f
+        for x in list(dem_n.values()) + list(tong_n.values()):
+            if them >= MAX_TONG_NHAN:
+                return
+            if math.isfinite(x):
+                tap_nhan.append(abs(float(x)))
+            them += 1
+        if tong_ds is not None:
+            tong_ds.extend(abs(x) for x in tong_n.values())
+
+
+def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int], tong_ds: Optional[List[float]] = None,
+                 tap_nhan: Optional[List[float]] = None) -> None:
     ds = [r for r in list(rows or [])[:MAX_DONG] if isinstance(r, dict)]
     if not ds:
         _duyet(tap, rows, dem)
@@ -356,22 +412,32 @@ def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int]) -> None:
     _them(tap, float(len(ds)))
     tong: Dict[str, float] = {}
     nhan: Dict[str, set] = {}
+    so_dong: List[Dict[str, float]] = []
+    nhan_dong: List[Dict[str, str]] = []
     # B65-2 vong sua: ban_ghi chay dong bo trong request — bang 2000 dong mat ~1,6 s (moi chuoi o qua _token_so +
     # hieu_thoi_gian, moi dong 7 lan chi_so.gop). Phan dat chi lam cho MAX_DONG_CHI_TIET dong dau va moi chuoi
     # mot lan; o so, tong cot, so nhan, ty le ca bang van tinh tren toan bang (re). Chi la log: payload khong doi.
     da_doc: set = set()
     for i, r in enumerate(ds):
         chi_tiet = i < MAX_DONG_CHI_TIET
+        sd: Dict[str, float] = {}
+        nh: Dict[str, str] = {}
+        so_dong.append(sd)
+        nhan_dong.append(nh)
         for k, v in list(r.items())[:MAX_O_DONG]:
             f = None if isinstance(v, (bool, dict, list)) else chi_so.so(v)
+            if f is not None and not math.isfinite(f):
+                f = None
             if f is not None:
                 tong[k] = tong.get(k, 0.0) + f
+                sd[k] = f
                 _them(tap, f)
                 if isinstance(v, str) and chi_tiet and v not in da_doc:  # chuoi mo ho "1.234" -> ca cach doc kia
                     da_doc.add(v)
                     _them_van_ban(tap, v)
             elif isinstance(v, str):
                 nhan.setdefault(k, set()).add(v)
+                nh[k] = v
                 if chi_tiet and v not in da_doc:
                     da_doc.add(v)
                     _them_van_ban(tap, v)
@@ -383,25 +449,56 @@ def _tap_tu_rows(tap: List[float], rows: Any, dem: List[int]) -> None:
                 _them_gop(tap, chi_so.gop([r], cs))
     for v in tong.values():
         _them(tap, v)
+    if tong_ds is not None:
+        tong_ds.extend(abs(v) for k, v in tong.items() if not _cot_khong_cong(k))
     for vs in nhan.values():
         _them(tap, float(len(vs)))
+    _them_theo_nhan(tap if tap_nhan is None else tap_nhan, tong_ds, so_dong, nhan_dong, nhan, len(ds))
     for cs in _CHI_SO_GOP:
         _them_gop(tap, chi_so.gop(ds, cs))
 
 
-def tap_hop_le(nguon: Any, cau_hoi: Any = None) -> List[float]:
-    """Danh sach (da sap xep) tri tuyet doi moi so co nguon."""
+def _tap_va_tong(nguon: Any, cau_hoi: Any = None) -> Tuple[List[float], List[float], List[float]]:
+    """(tap so hop le, dem / tong theo nhan, cac tong cot + tong theo nhan) — da sap xep.
+
+    Tap thu hai chi cho so luong (khong %); tap thu ba cho so lam tron "≈ 1 020 000"."""
     tap: List[float] = []
+    tap_nhan: List[float] = []
+    tong_ds: List[float] = []
     dem = [0]
     n = nguon if isinstance(nguon, dict) else {}
     for rows in n.get("rows") or []:
-        _tap_tu_rows(tap, rows, dem)
+        _tap_tu_rows(tap, rows, dem, tong_ds, tap_nhan)
     for nd in n.get("nhan_dinh") or []:
         _duyet(tap, nd, dem)
     for s in list(n.get("van_ban") or []) + ([cau_hoi] if cau_hoi else []):
         if s is not None:
             _them_van_ban(tap, s)
-    return sorted(x for x in tap if math.isfinite(x))
+    return (sorted(x for x in tap if math.isfinite(x)), sorted(tap_nhan),
+            sorted(x for x in tong_ds if math.isfinite(x)))
+
+
+def tap_hop_le(nguon: Any, cau_hoi: Any = None) -> List[float]:
+    """Danh sach (da sap xep) tri tuyet doi moi so co nguon (gom ca dem / tong theo nhan)."""
+    tap, tap_nhan, _tong = _tap_va_tong(nguon, cau_hoi)
+    return sorted(tap + tap_nhan)
+
+
+# B65-2b: "≈ / khoảng / gần + so tron" — LLM lam tron mot tong ("khoảng 1 020 000" cho Σ 1 019 894). Chi nhan khi
+# so lam tron nam trong nua don vi cua chu so khac 0 cuoi cung VA so goc la mot TONG cot / tong theo nhan cua bang
+# (khong so voi moi o: so tron nghin co nua don vi ±500 se trung o nao do).
+_XAP_XI = re.compile(r"(?:≈|~|∼|\bkhoang|\bgan|\bxap\s*xi|\bchung|\btam|\baround|\babout|\bapprox\w*|\broughly"
+                     r"|\bnearly|\balmost)[\s*:]*$")
+
+
+def _tron_khop_tong(tong_ds: List[float], v: float) -> bool:
+    if not tong_ds or v < 100 or v != int(v):
+        return False
+    n, z = int(v), 0
+    while n % 10 == 0 and z < 9:
+        n //= 10
+        z += 1
+    return z >= 1 and _co_trong(tong_ds, v, 0.5 * 10 ** z)
 
 
 def _co_trong(tap: List[float], v: float, sai: float) -> bool:
@@ -421,7 +518,7 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
             return out
         if len(str(text)) > MAX_VAN_BAN:
             out["loai_tru"].append({"gia_tri": None, "ly_do": "cat_%d_ky_tu" % MAX_VAN_BAN})
-        tap = tap_hop_le(nguon, cau_hoi)
+        tap, tap_nhan, tong_ds = _tap_va_tong(nguon, cau_hoi)
         toks, doan_che, goc = _token_so(text)
         for _p, tok, docs, pct, he_so, phan in toks[:MAX_SO_KIEM]:
             if not docs:
@@ -442,11 +539,19 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
                 if _co_trong(tap, v, sai) or (he_so and _co_trong(tap, v * he_so, sai * he_so)):
                     khop = True
                     break
+                if not pct and (_co_trong(tap_nhan, v, sai) or (he_so and _co_trong(tap_nhan, v * he_so,
+                                                                                    sai * he_so))):
+                    khop = True
+                    break
             # "3 160 cai" khi nguon co 3 va 160 rieng: doc gop khong khop nhung moi nhom deu co nguon -> khong chac
             # la so bia, khong gan co. Gia: bo sot so bia dung trung ghep tu cac nhom co that (hiem, chap nhan).
             if not khop and phan and all(ds for ds in phan):
                 khop = all(any(_co_trong(tap, v, 0.5 * 10 ** (-d) + 1e-9 * max(1.0, v)) for v, d in ds)
                            for ds in phan)
+            if not khop and not pct and not he_so and tong_ds:
+                truoc = "".join(_gap_ky_tu(c) for c in goc[max(0, _p - 16):_p])
+                if _XAP_XI.search(truoc):
+                    khop = any(d == 0 and _tron_khop_tong(tong_ds, v) for v, d in docs)
             if not khop:
                 tu = max(0, _p - 12)
                 out["so_la"].append({"gia_tri": tok[:20] + ("%" if pct else ""),
