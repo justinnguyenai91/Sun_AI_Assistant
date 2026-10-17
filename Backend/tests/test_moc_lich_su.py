@@ -21,6 +21,7 @@
 """
 import importlib.util
 import io
+import logging
 import os
 import re
 import shutil
@@ -372,6 +373,33 @@ def phan_h(M):
             check("H5 xep_hang rac khong nem", False, repr(e))
 
 
+class _DemCanhBao(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.dem = []
+
+    def emit(self, record):
+        self.dem.append(record.getMessage())
+
+
+def phan_j(M):
+    """goi_y_nguong voi nd hong: tra [] ma KHONG di qua nhanh bat loi (truoc day {"tong": 5} nem TypeError)."""
+    h = _DemCanhBao()
+    lg = logging.getLogger(M.__name__)
+    lg.addHandler(h)
+    try:
+        for x in ({"tong": 5}, {"tong": "abc"}, {"tong": {"oee": {"gop": True, "gia_tri": 90}}, "so_dong": "3"},
+                  {"moc": {"ngang_hang": {"chi_so": [1, None, {"chi_so": ["x"]}]}}},
+                  {"moc": {"ngang_hang": {"chi_so": 5}}}):
+            r = M.goi_y_nguong(x)
+            check("J1 goi_y_nguong %r -> []" % (x,), r == [], r)
+        check("J1 khong log 'goi_y_nguong loi'", not any("goi_y_nguong loi" in s for s in h.dem), h.dem)
+        r = M.goi_y_nguong({"tong": {"oee": {"gop": True, "gia_tri": 90}}, "so_dong": 3})
+        check("J2 nd hop le van co muc chung", r == [{"loai": "muc_chung", "chi_so": "oee", "gia_tri": 90.0}], r)
+    finally:
+        lg.removeHandler(h)
+
+
 def _chay(M):
     phan_a(M)
     phan_b(M)
@@ -381,6 +409,7 @@ def _chay(M):
     phan_f(M)
     phan_g(M)
     phan_h(M)
+    phan_j(M)
 
 
 def _chay_sai(M):

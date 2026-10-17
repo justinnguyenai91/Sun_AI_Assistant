@@ -598,9 +598,9 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
         nh = moc.get("ngang_hang") if isinstance(moc.get("ngang_hang"), dict) else ngang_hang(ds, nd)
         out: List[Dict[str, Any]] = []
         da = set()
-        for e in nh.get("chi_so") or []:
-            t = e.get("chi_so")
-            if _chieu(t) is None:
+        for e in nh.get("chi_so") if isinstance(nh.get("chi_so"), list) else []:
+            t = e.get("chi_so") if isinstance(e, dict) else None
+            if not isinstance(t, str) or _chieu(t) is None:
                 continue
             da.add(t)
             if e.get("muc_chung") is not None:
@@ -610,8 +610,9 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
                 out.append({"loai": "tot_nhat", "chi_so": t, "gia_tri": v, "ten": ten,
                             "don_vi_dem": nh.get("don_vi_dem")})
         # Bang khong xep hang duoc (nhieu dong / line) van co muc chung bang
-        for t in (nd.get("tong") or {}):
-            if t in da or _chieu(t) is None or (nd.get("so_dong") or 0) < 2:
+        # tong khong phai dict (nd hong / ban cu) -> khong co muc chung, khong lap qua so nguyen (TypeError)
+        for t in (nd.get("tong") if isinstance(nd.get("tong"), dict) else {}):
+            if t in da or _chieu(t) is None or not isinstance(nd.get("so_dong"), int) or nd["so_dong"] < 2:
                 continue
             m = _muc_chung(nd, t)
             if m is not None:
