@@ -145,10 +145,13 @@ def case_n_thang_dau():
                       ("last 3 months of 2025", ("2025-10-01", "2025-12-31")),
                       ("first 6 months of year 2026", ("2026-01-01", "2026-06-30"))):
             check("N thang dau/cuoi %r %s" % (q, d), ft(q, d) == wt, (ft(q, d), loai(q, d)))
-        for q in ("6 tháng đầu năm", "6 tháng đầu năm nay", "0 tháng đầu năm 2026", "13 tháng đầu năm 2026",
+        for q in ("6 tháng đầu năm", "0 tháng đầu năm 2026", "13 tháng đầu năm 2026",
                   "100 tháng cuối năm 2025", "first 6 months of the year", "first 0 months of 2026",
                   "first 13 months of 2026", "6 tháng"):
             check("N thang dau hoi lai %r %s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))
+        # B65-8 L1 vong 2 (dieu phoi 17/10): "nam nay" la nam ro -> 6 thang dau cua nam chay, khong hoi lai nua
+        check("6 thang dau nam nay %s" % d, ft("6 tháng đầu năm nay", d) == ("%d-01-01" % d.year, "%d-06-30" % d.year),
+              ft("6 tháng đầu năm nay", d))
         # ca am: "N thang gan nhat" / "last N months" giu nhu cu
         check("6 thang gan nhat khong doi %s" % d, ft("6 tháng gần nhất", d) == tuple(x.isoformat() for x in te.last_n_range(6, "month", d))
               and ft("6 tháng gần nhất", d) is not None, ft("6 tháng gần nhất", d))
