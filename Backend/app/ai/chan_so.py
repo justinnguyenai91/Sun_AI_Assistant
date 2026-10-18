@@ -17,15 +17,35 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 from app.ai import kiem_so
 
 logger = logging.getLogger(__name__)
 
+
+def _doc_timeout(mac_dinh: float = 25.0) -> float:
+    try:
+        raw = os.getenv("KIEM_SO_CHAN_TIMEOUT")
+        if raw is None:
+            return mac_dinh
+        s = str(raw).strip()
+        if not s:
+            raise ValueError("rong")
+        x = float(s)
+        if not math.isfinite(x) or x <= 0 or x > 120:
+            raise ValueError("ngoai_mien")
+        return x
+    except (ValueError, TypeError, OverflowError):
+        logger.warning("[KiemSo] KIEM_SO_CHAN_TIMEOUT khong hop le -> dung mac dinh")
+        return mac_dinh
+
+
 # Viet lai la them mot luot Groq tren duong tra loi: tran thoi gian rieng de cau mau thay ngay khi Groq cham
-TIMEOUT_VIET_LAI = float(os.getenv("KIEM_SO_CHAN_TIMEOUT", "25"))
+TIMEOUT_VIET_LAI = _doc_timeout(25.0)
 MAX_TOKEN_VIET_LAI = 1500
 MAX_KY_TU_DU_LIEU = 3000
 MAX_SO_LA_PROMPT = 15
@@ -97,6 +117,19 @@ _MAU = {
 # Dong nao con dau hieu noi bo (ky hieu cong thuc, khoa du lieu, JSON) -> bo; khong chac -> bo
 _NOI_BO = ("Σ", "÷", "{", "}", "[", "]", "`", "_", "null", "None")
 
+# Ten lay tu du lieu (ten line/may/model/chi so) ghep thang vao cau mau: lam sach theo LOP —
+# thay moi khoang trang/ky tu dieu khien (ma < 32, 127) bang mot dau cach, gop dau cach,
+# bo dau cuoi, roi cat 40 ky tu. Khong doi ten binh thuong (chu, so, gach noi, dau cach don).
+_RE_SACH_TEN = re.compile(r"[\s\x00-\x1f\x7f]+")
+
+
+def _sach_ten(v: Any) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        v = str(v)
+    return _RE_SACH_TEN.sub(" ", v).strip()[:40]
+
 
 def _ten(t: str, lang: str) -> Optional[str]:
     from app.planner import chi_so
@@ -131,6 +164,8 @@ def _dong_mau(nd: dict, lang: str) -> List[str]:
         if not (isinstance(g, dict) and g.get("gop")):
             continue
         ten, gt = _ten(str(t), lang), _gia_tri(g.get("gia_tri"), str(t), lang)
+        if ten:
+            ten = _sach_ten(ten) or None
         if ten and gt:
             out.append(m["tong"] % (ten, gt))
     if not nd.get("ky_mo") and nd.get("co_nguong"):
@@ -142,20 +177,25 @@ def _dong_mau(nd: dict, lang: str) -> List[str]:
         for t, (a, b) in dem.items():
             ten = _ten(t, lang)
             if ten:
+                ten = _sach_ten(ten) or None
+            if ten:
                 out.append(m["dat"] % (ten, a, b))
     for x in (nd.get("xep_hang") or [])[:3]:
         if not isinstance(x, dict):
             continue
         t = str(x.get("chi_so"))
         ten = _ten(t, lang)
+        if ten:
+            ten = _sach_ten(ten) or None
 
         def _ds(ds):
             ps = []
             for it in (ds or [])[:3]:
                 if isinstance(it, (list, tuple)) and len(it) == 2:
                     gt = _gia_tri(it[1], t, lang)
-                    if gt:
-                        ps.append("%s (%s)" % (str(it[0])[:40], gt))
+                    nm = _sach_ten(it[0])
+                    if gt and nm:
+                        ps.append("%s (%s)" % (nm, gt))
             return ", ".join(ps)
         cao, thap = _ds(x.get("cao_nhat")), _ds(x.get("thap_nhat"))
         if ten and cao and thap:
