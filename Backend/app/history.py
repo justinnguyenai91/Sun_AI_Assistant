@@ -120,15 +120,38 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
         logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
 
 
+async def _phien_redis_hop_le(session_id: str, user_id: Optional[str], db_bat: bool) -> bool:
+    """B68 (tester T6): sid khong co cuoc trong DB (hoac DB tat). Redis co ghi chu -> so CHINH XAC.
+    Khong ghi chu: DB bat ma van con bang tam / ngu canh theo sid (cuoc da xoa, ban ghi cu truoc B68) -> khong ro
+    chu -> False; DB tat -> True (giu hanh vi cu, khong co nguon chu nao khac); khong co gi -> True.
+    Redis loi -> False. Khong xoa du lieu cua ai: chi khong cho dung lai sid."""
+    try:
+        from app.cache.redis_cache import cache as _rc
+
+        chu = await _rc.get_chu_phien(session_id)
+        if chu is not None:
+            return chu.get("u") == user_id
+        if not db_bat:
+            return True
+        if await _rc.get_last_result(session_id) is not None:
+            return False
+        if await _rc.get_session_context(session_id):
+            return False
+        return True
+    except Exception as e:
+        logger.warning("Khong kiem duoc chu phien trong Redis (%s) -> coi nhu phien moi", type(e).__name__)
+        return False
+
+
 async def phien_hop_le(session_id: Any, user_id: Optional[str]) -> bool:
     """B68: nguoi hoi co duoc dung tiep session_id nay khong (doc ngu canh / last_result / ghi lich su).
 
     So khop CHINH XAC nhu owned_conversation (khong tu strip / ha chu — userId da qua _ctx_user_id):
-      - chua co cuoc nao mang sid nay -> True (phien moi cua nguoi hoi);
       - conv.user_id == user_id (ke ca hai deu None: hoi an danh tiep phien an danh) -> True;
-      - con lai (chu khac, phien chua co chu ma nguoi hoi co userId, "" vs None) -> False.
-    sid khong phai chuoi / rong -> False. Loi DB -> False: khong chac thi coi nhu phien moi, khong lo du lieu.
-    DB tat (db None) -> True: khong co chu nao de doi chieu, giu hanh vi cu (xem RUI RO trong ke hoach B68)."""
+      - co cuoc ma chu khac (chu khac, phien chua co chu ma nguoi hoi co userId, "" vs None) -> False;
+      - chua co cuoc mang sid nay, hoac DB tat -> xet du lieu Redis cua sid (_phien_redis_hop_le): cuoc da xoa
+        ma bang tam con thi DB khong biet chu, phai so chu ghi kem trong Redis.
+    sid khong phai chuoi / rong -> False. Loi DB -> False: khong chac thi coi nhu phien moi, khong lo du lieu."""
     from app.models.conversation import Conversation
     from app.models.database import get_db_session
 
@@ -136,16 +159,17 @@ async def phien_hop_le(session_id: Any, user_id: Optional[str]) -> bool:
         return False
     try:
         async with get_db_session() as db:
-            if db is None:
-                return True
-            conv = (await db.execute(
-                select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
-            if conv is None:
-                return True
-            return conv.user_id == user_id
+            conv = None
+            db_bat = db is not None
+            if db_bat:
+                conv = (await db.execute(
+                    select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
+            if conv is not None:
+                return conv.user_id == user_id
     except Exception as e:
         logger.warning("Khong kiem duoc chu phien (%s) -> coi nhu phien moi", type(e).__name__)
         return False
+    return await _phien_redis_hop_le(session_id, user_id, db_bat)
 
 
 async def owned_conversation(db, session_id: str, user_id: Optional[str]):
@@ -370,9 +394,7 @@ async def delete_conversation(
     # van tai duoc qua /export thi khong goi la xoa.
     try:
         from app.cache.redis_cache import cache as _rc
-        await _rc.delete(f"session:{session_id}")
-        await _rc.delete(f"session:{session_id}:last_result")
-        await _rc.delete(f"session:{session_id}:last_result_cat")
+        await _rc.xoa_phien(session_id)
     except Exception:
         pass
     return {"ok": True, "session_id": session_id}

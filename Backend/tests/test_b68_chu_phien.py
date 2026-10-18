@@ -9,6 +9,9 @@
      nguong cua A, session_id tra ve != sid A, cuoc cua A khong them tin nhan. A gui sid cua minh -> dung sid A.
   C. record_exchange: chu khac / an danh vao phien co chu / co userId vao phien chua co chu -> khong ghi, khong
      chiem phien; dung chu -> ghi.
+  E. Redis (vong sua 1, tester T6): sid khong co cuoc (DB tat / cuoc da xoa) -> so chu ghi kem trong Redis; bang /
+     ngu canh mo coi khong ghi chu -> phien moi; xoa cuoc -> xoa MOI khoa trong khoa_phien; dot bien bo so chu,
+     bo kiem mo coi, khoa_phien thieu khoa -> E do.
   D. Dot bien: phien_hop_le luon True -> B do; bo kiem trong record_exchange -> C do.
 
 0 luot Groq / MES / Postgres / Redis. Chay: python tests/test_b68_chu_phien.py   (tu thu muc Backend).
@@ -391,11 +394,112 @@ def phan_b():
     DB["db"] = _Db({})
     code, b = ask({"session_id": "s-tu-dat-cua-b"}, B)
     check("B sid tu dat chua co -> giu nguyen", b.get("session_id") == "s-tu-dat-cua-b", b.get("session_id"))
-    # DB tat: khong co chu de doi chieu -> giu hanh vi cu (sid giu nguyen)
+    # DB tat, Redis khong ghi chu -> giu hanh vi cu (sid giu nguyen); co ghi chu thi so (phan E)
     DB["db"] = None
     code, b = ask({"session_id": "s-A"}, B)
-    check("B DB tat: giu sid (hanh vi cu)", code == 200 and b.get("session_id") == "s-A", (code, b.get("session_id")))
+    check("B DB tat, khong ghi chu: giu sid (hanh vi cu)", code == 200 and b.get("session_id") == "s-A",
+          (code, b.get("session_id")))
+    # DB bat, chua co cuoc, Redis con bang s-A khong ghi chu (cuoc da xoa) -> phien moi
+    DB["db"] = _Db({})
+    code, b = ask({"session_id": "s-A"}, B)
+    check("B chua co cuoc, Redis con bang mo coi: phien moi", code == 200 and b.get("session_id") != "s-A",
+          (code, b.get("session_id")))
     check("B 0 Groq / MES", Groq.calls == 0 and MES_URLS == [], (Groq.calls, MES_URLS))
+
+
+# ------------------------------------------------------------------ E. Redis: chu ghi kem + xoa moi khoa
+STORE = {}
+
+
+async def st_get(key):
+    if STORE.get("__loi__"):
+        raise RuntimeError("b68: Redis rot")
+    return json.loads(json.dumps(STORE[key])) if key in STORE else None
+
+
+async def st_set(key, value, ttl=0):
+    STORE[key] = json.loads(json.dumps(value))
+
+
+async def st_del(key):
+    STORE.pop(key, None)
+
+
+def phan_e(H):
+    from app.cache import redis_cache as rcm
+    p = H.phien_hop_le
+    BANG = [{"line": "LINE-BI-MAT-A", "oee": 1.0}]
+    for che_do, db in (("DB tat", None), ("DB bat, chua co cuoc", "rong")):
+        def dat_db():
+            DB["db"] = None if db is None else _Db({})
+        STORE.clear()
+        run(RC.set_chu_phien("s-A", A))
+        run(RC.set_last_result("s-A", BANG))
+        dat_db()
+        check("E %s: chu A ghi kem, A hoi -> True" % che_do, run(p("s-A", A)) is True)
+        for ten, uid in (("B", B), ("an danh", None), ("HOA", A.upper()), ("khoang trang", A + " "), ("rong", "")):
+            check("E %s: chu A ghi kem, %s hoi -> False" % (che_do, ten), run(p("s-A", uid)) is False)
+        STORE.clear()
+        run(RC.set_last_result("s-A", BANG))
+        if db is None:
+            check("E DB tat: bang khong ghi chu -> True (giu hanh vi cu)", run(p("s-A", B)) is True)
+        else:
+            check("E %s: bang mo coi (khong ghi chu) -> False ca voi A" % che_do, run(p("s-A", A)) is False
+                  and run(p("s-A", None)) is False)
+            STORE.clear()
+            STORE["session:s-A"] = {"factory_code": "FAC01"}
+            check("E %s: ngu canh Redis mo coi -> False" % che_do, run(p("s-A", B)) is False)
+        STORE.clear()
+        run(RC.set_chu_phien("s-A", None))
+        run(RC.set_last_result("s-A", BANG))
+        check("E %s: chu an danh, an danh hoi -> True; B hoi -> False" % che_do,
+              run(p("s-A", None)) is True and run(p("s-A", B)) is False)
+        STORE.clear()
+        STORE[rcm.khoa_chu_phien("s-A")] = A  # sai dang (khong phai {"u": ...})
+        run(RC.set_last_result("s-A", BANG))
+        if db is not None:
+            check("E %s: chu sai dang + co bang -> False" % che_do, run(p("s-A", A)) is False)
+        STORE.clear()
+        check("E %s: sid khong co gi -> True" % che_do, run(p("s-moi", B)) is True)
+        STORE["__loi__"] = True
+        check("E %s: Redis loi -> False" % che_do, run(p("s-moi", B)) is False)
+        STORE.clear()
+    # cuoc trong DB thang Redis (DB la nguon chu chinh)
+    DB["db"] = _Db({"s-A": A})
+    run(RC.set_chu_phien("s-A", B))
+    check("E co cuoc chu A, Redis ghi B: theo DB", run(p("s-A", A)) is True and run(p("s-A", B)) is False)
+    STORE.clear()
+    # xoa cuoc -> xoa MOI khoa theo sid (khoa_phien), khong dong khoa cua sid khac
+    DB["db"] = _Db({"s-A": A})
+    for k in rcm.khoa_phien("s-A"):
+        STORE[k] = {"x": 1}
+    STORE["session:s-A2:last_result"] = [{"x": 1}]
+    STORE["session:s-A2"] = {"x": 1}
+    r = client.delete("/history/conversations/s-A", params={"user_id": A},
+                      headers={"Authorization": "Bearer " + API_KEY})
+    con = sorted(k for k in STORE if k.startswith("session:s-A:") or k == "session:s-A")
+    check("E xoa cuoc: 200, het moi khoa Redis cua sid (%s)" % con, r.status_code == 200 and not con, r.status_code)
+    check("E xoa cuoc: khoa cua sid khac con nguyen", "session:s-A2:last_result" in STORE and "session:s-A2" in STORE)
+    check("E khoa_phien co du bang tam / co cat / ngu canh / chu",
+          {"session:s-A", "session:s-A:last_result", "session:s-A:last_result_cat", "session:s-A:chu"}
+          <= set(rcm.khoa_phien("s-A")))
+    STORE.clear()
+    # /analyze: DB tat, A da co bang (chu A) -> A dung tiep, B nhan phien moi
+    DB["db"] = None
+    run(RC.set_chu_phien("s-A", A))
+    run(RC.set_last_result("s-A", BANG))
+    code, b = ask({"session_id": "s-A"}, B)
+    check("E /analyze DB tat: B gui sid A -> phien moi", code == 200 and b.get("session_id") != "s-A",
+          (code, b.get("session_id")))
+    code, b = ask({"session_id": "s-A"}, A)
+    check("E /analyze DB tat: A dung tiep sid", code == 200 and b.get("session_id") == "s-A", (code, b.get("session_id")))
+    STORE.clear()
+    # duong ghi: chu phai ghi TRUOC bang (ghi chu loi -> bang mo coi -> phien moi, an toan)
+    with open(appmod.__file__, encoding="utf-8") as f:
+        src_app = f.read()
+    i_chu = src_app.find("set_chu_phien(session_id, user_id")
+    i_bang = src_app.find("set_last_result(session_id")
+    check("E app ghi chu truoc bang tam", 0 < i_chu < i_bang and src_app.count("set_last_result(") == 1, (i_chu, i_bang))
 
 
 # ------------------------------------------------------------------ chay
@@ -417,6 +521,42 @@ try:
     mes_gateway.request = fake_req
     client = TestClient(appmod.app, raise_server_exceptions=False)
     phan_b()
+    REAL_RC = {"get": RC.get, "set": RC.set, "delete": RC.delete, "last": RC.get_last_result}
+    RC.get, RC.set, RC.delete = st_get, st_set, st_del
+    RC.get_last_result = REAL["last"]
+    try:
+        phan_e(history)
+        # dot bien E: bo so chu / bo kiem bang mo coi trong Redis -> E do; khoa_phien thieu bang tam -> E do
+        with open(history.__file__, encoding="utf-8") as f:
+            src_h = f.read()
+        for ten, tu, bang in (("bo so chu Redis", 'return chu.get("u") == user_id', "return True"),
+                              ("bo kiem bang mo coi", "if await _rc.get_last_result(session_id) is not None:",
+                               "if False:")):
+            if src_h.count(tu) != 1:
+                check("E tim thay doan dot bien %s" % ten, False)
+                continue
+            m = types.ModuleType("history_dot_bien")
+            exec(compile(src_h.replace(tu, bang), "history_dot_bien", "exec"), m.__dict__)
+            _gom = []
+            try:
+                phan_e(m)
+            finally:
+                sai, _gom = _gom, None
+            check("E dot bien %s -> E do (%s)" % (ten, sai[:3]), bool(sai))
+        from app.cache import redis_cache as _rcm
+        _kp = _rcm.khoa_phien
+        _rcm.khoa_phien = lambda sid: [k for k in _kp(sid) if not k.endswith(":last_result")]
+        _gom = []
+        try:
+            phan_e(history)
+        finally:
+            sai, _gom = _gom, None
+            _rcm.khoa_phien = _kp
+        check("E dot bien khoa_phien thieu last_result -> E do (%s)" % sai[:3], bool(sai))
+    finally:
+        RC.get, RC.set, RC.delete = REAL_RC["get"], REAL_RC["set"], REAL_RC["delete"]
+        RC.get_last_result = fake_last
+        STORE.clear()
 
     # D. dot bien 1: phien_hop_le luon True -> B phai do
     async def _luon_true(session_id, user_id):
@@ -449,8 +589,8 @@ try:
         check("D dot bien record_exchange %s -> C do (%s)" % (ten, sai[:3]), bool(sai))
     # D. dot bien 3: phien_hop_le bo qua so chu (chi kiem ton tai) -> A do
     for ten, thay_tu, thay_bang in (("bo so chu", "return conv.user_id == user_id", "return True"),
-                                    ("loi DB -> True", "        return False\n\n\nasync def owned",
-                                     "        return True\n\n\nasync def owned"),
+                                    ("loi DB -> True", "        return False\n    return await _phien_redis_hop_le",
+                                     "        return True\n    return await _phien_redis_hop_le"),
                                     ("strip/lower", "return conv.user_id == user_id",
                                      "return (conv.user_id or '').strip().lower() == (user_id or '').strip().lower()")):
         if src.count(thay_tu) != 1:

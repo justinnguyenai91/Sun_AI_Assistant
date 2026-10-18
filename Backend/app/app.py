@@ -3429,6 +3429,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 # B53b2rv(1): dat co "bi cat" TRUOC khi ghi bang moi. Ghi bang xong ma ghi co loi thi co False cua
                 # bang cu di voi bang moi -> top-1 tat dinh tren bang cat. Co True = phia sau coi la cat (an toan).
+                # B68: ghi chu TRUOC bang — sid khong co cuoc trong DB (DB tat / cuoc da xoa) chi con cach so chu nay
+                await redis_cache.set_chu_phien(session_id, user_id, ttl=_ttl_c)
                 await redis_cache.set(f"session:{session_id}:last_result_cat", True, ttl=_ttl_c)
                 await redis_cache.set_last_result(session_id, result[:_keep])
                 # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang

@@ -953,6 +953,8 @@ UNIT = [
     ("B68 — kiểm chủ phiên: sid của người khác/phiên chưa có chủ/DB lỗi → phiên mới (không đọc ngữ cảnh, last_result, "
      "không ghi vào cuộc cũ), so khớp userId chính xác, record_exchange không chiếm phiên, đột biến làm đỏ",
      ["tests/test_b68_chu_phien.py"], ""),
+    ("B68 tester — sid ở header/query/body gốc, userId lệch user_id, phiên ẩn danh, Redis mồ côi không lộ (T6)",
+     ["tests/test_b68_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
