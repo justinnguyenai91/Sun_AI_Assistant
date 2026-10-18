@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Xuất gói việc cho luồng phụ Muse (chủ SP 18/10/2026).
-# Dùng: Tools/muse_xuat.sh <mã> <M1|M2> <file nội dung đề bài> [kèm...]
+# Dùng: [THU_TU=1|2] Tools/muse_xuat.sh <mã> <M1|M2> <file nội dung đề bài> [kèm...]
+#   Hàng đợi (chủ SP 18/10): tối đa 2 gói chờ/luồng; chay_luong nhặt theo thứ tự tên thư mục, nên đặt mã sao cho
+#   gói "Thứ tự: 1" đứng trước theo bảng chữ cái.
 #   kèm = đường dẫn trong repo (lấy từ sun/job, kể cả file trong vùng bị loại, vd Backend/tests/eval/expected.py)
 #         hoặc file tuyệt đối ngoài repo (chép vào kem/ của gói).
 # Gói gồm: toàn bộ mã sun/job (Backend trừ tests, Frontend, Tools) + CLAUDE.md + kèm, git init 1 commit gốc.
@@ -38,6 +40,7 @@ find "$SRC" \( -name '.env' -o -name '.env.*' ! -name '.env.example' -o -name 'g
 {
   echo "Luồng: $LUONG"
   echo "Vòng: 1"
+  echo "Thứ tự: ${THU_TU:-1}"
   echo
   cat "$DEBAI"
   cat <<EOF
