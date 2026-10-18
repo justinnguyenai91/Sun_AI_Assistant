@@ -90,7 +90,7 @@ def phan_a():
     check("A1b khoi co -43 833 va 93 986 -> 50 153 (%r)" % k,
           _so_trong(k, -43833) and re.search(r"93.?986 → 50.?153", k) and "giảm" in k)
     check("A1c %% thay doi = -46.64 (%r)" % (_gt(kq, 1),), _gt(kq, 1) == -46.64)
-    check("A1d ghi ro cot da dung (mac dinh)", any("totalActualQty" in g for g in kq["ghi_chu"]))
+    check("A1d ghi ro cot da dung (mac dinh)", any("Thực tế" in g for g in kq["ghi_chu"]) and not any("totalActualQty" in g for g in kq["ghi_chu"]))
     # Thu tu dong khong doi ket qua (adapter co the tra thang cu truoc)
     kq2 = P.tinh({"loai": "chenh_ky"}, list(reversed(BANG_H03)))
     check("A2 dao thu tu dong -> van 07 -> 08", _gt(kq2) == -43833)
