@@ -87,8 +87,11 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
                                     factory_code=factory_code, locale=locale or "vi")
                 db.add(conv)
                 await db.flush()
-            elif user_id and not conv.user_id:
-                conv.user_id = user_id
+            elif conv.user_id != user_id:
+                # B68: phien cua nguoi khac (hoac chua co chu) -> khong ghi chen vao; truoc day nguoi gui
+                # sau con "chiem" duoc phien chua co chu va doc lai lich su cua nguoi truoc.
+                logger.info("Bo qua luu lich su: phien khong thuoc nguoi hoi")
+                return
             conv.updated_at = datetime.utcnow()
 
             recent = list((await db.execute(
@@ -115,6 +118,34 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
                                response_json=stored, request_id=request_id))
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
         logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
+
+
+async def phien_hop_le(session_id: Any, user_id: Optional[str]) -> bool:
+    """B68: nguoi hoi co duoc dung tiep session_id nay khong (doc ngu canh / last_result / ghi lich su).
+
+    So khop CHINH XAC nhu owned_conversation (khong tu strip / ha chu — userId da qua _ctx_user_id):
+      - chua co cuoc nao mang sid nay -> True (phien moi cua nguoi hoi);
+      - conv.user_id == user_id (ke ca hai deu None: hoi an danh tiep phien an danh) -> True;
+      - con lai (chu khac, phien chua co chu ma nguoi hoi co userId, "" vs None) -> False.
+    sid khong phai chuoi / rong -> False. Loi DB -> False: khong chac thi coi nhu phien moi, khong lo du lieu.
+    DB tat (db None) -> True: khong co chu nao de doi chieu, giu hanh vi cu (xem RUI RO trong ke hoach B68)."""
+    from app.models.conversation import Conversation
+    from app.models.database import get_db_session
+
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    try:
+        async with get_db_session() as db:
+            if db is None:
+                return True
+            conv = (await db.execute(
+                select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
+            if conv is None:
+                return True
+            return conv.user_id == user_id
+    except Exception as e:
+        logger.warning("Khong kiem duoc chu phien (%s) -> coi nhu phien moi", type(e).__name__)
+        return False
 
 
 async def owned_conversation(db, session_id: str, user_id: Optional[str]):

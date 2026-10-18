@@ -2053,6 +2053,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # MES truyen userId = EMAIL nguoi dung, userName = ten hien thi.
         user_id = _ctx_user_id(context)
         _user_name = context.get("user_name") or context.get("userName")
+        # B68: session_id do client gui -> chi dung tiep khi nguoi hoi la chu phien; khong thi cap phien moi
+        # (khong doc ngu canh / nguong gia dinh / last_result, khong ghi vao cuoc cua nguoi khac). Kiem MOT lan o
+        # day vi moi nhanh phia sau deu dung bien session_id. Log khong ghi sid / user cu.
+        from app.history import phien_hop_le as _phien_hop_le
+        if not await _phien_hop_le(session_id, user_id):
+            logger.info("[Phien] session_id khong thuoc nguoi hoi -> cap phien moi")
+            session_id = str(uuid.uuid4())
+            context = {k: v for k, v in context.items() if k not in ("session_id", "sessionId")}
+            context["session_id"] = session_id
         try:
             from app.usage import meter as _meter
             _meter.update_request(session_id=session_id, user_id=user_id, user_name=_user_name,
