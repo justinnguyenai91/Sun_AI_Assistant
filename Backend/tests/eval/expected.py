@@ -75,10 +75,10 @@ def _row_id(r: dict) -> str:
         v = r.get(k)
         if isinstance(v, dict):
             fid = v.get("id")
-            if fid is None or str(fid).strip().lower() in ("", "null", "none"):
+            if _junk_token(fid):
                 continue
             fcode = v.get("factoryCode")
-            if fcode is None or str(fcode).strip().lower() in ("", "null", "none"):
+            if _junk_token(fcode):
                 continue
             key = str(fcode).strip() + "-" + str(fid).strip()
             if _key_part_ok(key):
@@ -107,7 +107,7 @@ def _row_id(r: dict) -> str:
             if fv is None:
                 continue
             s = str(fv).strip()
-            if s and s.lower() not in ("", "null", "none"):
+            if s and not _junk_token(s):
                 parts.append(fk + "=" + s)
         ws = pd.get("workStation")
         if isinstance(ws, dict):
@@ -115,12 +115,12 @@ def _row_id(r: dict) -> str:
             ln = (p.get("line") or {}) if isinstance(p, dict) else {}
             for label, code in (("ws", ws.get("code")), ("proc", p.get("code") if isinstance(p, dict) else None),
                                 ("line", ln.get("code") if isinstance(ln, dict) else None)):
-                if code is not None and str(code).strip() and str(code).strip().lower() not in ("null", "none", ""):
+                if code is not None and str(code).strip() and not _junk_token(code):
                     parts.append(label + "=" + str(code).strip())
         sym = pd.get("defectSymptomDetail", pd.get("symptom", pd.get("defectSymptom")))
         if isinstance(sym, dict):
             for label, code in (("sym", sym.get("code")), ("symid", sym.get("id"))):
-                if code is not None and str(code).strip() and str(code).strip().lower() not in ("null", "none", ""):
+                if code is not None and str(code).strip() and not _junk_token(code):
                     parts.append(label + "=" + str(code).strip())
         if parts:
             return "processDefect:" + "|".join(parts)
@@ -141,7 +141,11 @@ def _row_id(r: dict) -> str:
             fv = r.get(fk)
             if isinstance(fv, dict):
                 fv = fv.get("code", fv.get("id", fv.get("factoryPk")))
-            if fv is None or str(fv).strip() == "" or str(fv).strip().lower() in ("null", "none"):
+            # Theo LOP: kiem rac tren TUNG truong truoc khi noi (None, rong,
+            # chi khoang trang, 'null'/'none'/'nil'/'nan'/'undefined'/'NA'/
+            # 'N/A'/'-', khong phan biet hoa thuong). To hop co bat ky truong
+            # rac nao -> khong dung to hop do (roi xuong so nguyen JSON).
+            if fv is None or _junk_token(fv):
                 ok = False
                 break
             vals.append(str(fv).strip())
@@ -189,25 +193,46 @@ def _f(v: Any) -> float:
         return 0.0
 
 
-def _key_part_ok(s: str) -> bool:
-    """Chuoi khoa khong duoc chua phan null/None/rong (vd 'FAC01-null').
+def _junk_token(s: str) -> bool:
+    """Mot gia tri TRUONG don le co phai rac (khong duoc ghep vao khoa)?
 
-    Rieng 'NA'/'N/A' chi bi loai khi CA gia tri la NA/N/A (vd 'NA-001',
-    'LINE_NA' la khoa that, giu lai).
+    Rac = None/rong/chi khoang trang, hoac (khong phan biet hoa thuong,
+    bo khoang trang dau cuoi) mot trong: 'null', 'none', 'nil', 'nan',
+    'undefined', 'na', 'n/a', '-'.
+    Rieng dau '-' DON ('NA-001', 'LINE_NA', 'LINE_') KHONG phai rac o muc
+    nay — chi khi CA truong la mot trong cac token tren moi la rac.
+    """
+    if s is None:
+        return True
+    t = str(s).strip()
+    if not t:
+        return True
+    return t.lower() in ("null", "none", "nil", "nan", "undefined",
+                         "na", "n/a", "-")
+
+
+def _key_part_ok(s: str) -> bool:
+    """Chuoi khoa KHONG duoc chua phan null/None/rong (vd 'FAC01-null').
+
+    Chi loai 'NA'/'N/A' khi CA gia tri la NA/N/A (vd 'NA-001',
+    'LINE_NA', 'LINE_' la khoa that, giu lai).
     """
     if not s:
         return False
     low = s.strip().lower()
     if not low:
         return False
+    if low in ("null", "none", "nil", "nan", "undefined", "n/a", "na", "-"):
+        return False
     for sep in ("-", ":", "|", "/", "_", ",", " "):
         if sep in s:
             for p in s.split(sep):
-                if p.strip().lower() in ("", "null", "none", "nil", "nan",
-                                         "undefined"):
+                t = p.strip()
+                if not t:
+                    continue  # duoi phan cach thua (vd 'LINE_') khong phai rac
+                if t.lower() in ("null", "none", "nil", "nan", "undefined",
+                                 "-"):
                     return False
-    if low in ("null", "none", "nil", "nan", "undefined", "n/a", "na"):
-        return False
     return True
 
 

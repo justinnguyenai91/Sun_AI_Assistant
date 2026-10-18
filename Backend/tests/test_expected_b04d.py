@@ -127,8 +127,29 @@ def main():
     # 8) NA/N/A chi loai khi CA gia tri la NA
     ca("khoa 'NA-001' la that", ex._key_part_ok("NA-001"))
     ca("khoa 'LINE_NA' la that", ex._key_part_ok("LINE_NA"))
+    ca("khoa 'LINE_' (duoi phan cach thua) la that", ex._key_part_ok("LINE_"))
     ca("ca gia tri 'NA' bi loai", not ex._key_part_ok("NA"))
     ca("ca gia tri 'N/A' bi loai", not ex._key_part_ok("N/A"))
+
+    # 8b) PHAN-HOI-v3: to hop co truong rac ('N/A'/'NA'/''/None) -> khong dung
+    na1 = {"lineCode": "L9", "serialNo": "N/A", "productionTime": "08:00",
+           "serialQty": 10}
+    na2 = {"lineCode": "L9", "serialNo": "N/A", "productionTime": "08:00",
+           "serialQty": 99}
+    ca("serialNo 'N/A' khac serialQty -> id khac nhau",
+       ex._row_id(na1) != ex._row_id(na2))
+    junk_vals = ["N/A", "na", " NA ", "NA", "", "   ", None, "null", "NULL",
+                 "none", "-", "n/a"]
+    junk_rows = [dict(na1, serialNo=v, serialQty=i) for i, v in enumerate(junk_vals)]
+    jids = [ex._row_id(r) for r in junk_rows]
+    jjss = [json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+            for r in junk_rows]
+    ca("so id khac nhau == so dong JSON khac nhau khi serial la rac",
+       len(set(jids)) == len(set(jjss)) == len(junk_vals))
+    na_same1 = dict(na1)
+    na_same2 = dict(na1)
+    ca("hai dong giong het (serial rac) -> cung id",
+       ex._row_id(na_same1) == ex._row_id(na_same2))
 
     # 9) dau vao rac khong crash
     try:
