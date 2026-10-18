@@ -656,6 +656,13 @@ try:
               time.monotonic() - t0 < 0.5)
 
     # 14b. ky / ban sao: ranh gioi nam
+    # B65-8 L2: ban sao 31/12/2026 / 01/01/2027 chi co khi HOM NAY da qua ngay do. Truoc khong gia hom nay (doc gio
+    # may): tu 18/10/2026 "thang 12/2026" la ky HOAN TOAN tuong lai -> Sun tra cau co dinh "chua toi" (dung), the
+    # gioi gia cua test lech. Gia hom nay = 02/01/2027 cho ba cau duoi (sau ban sao ca hai ca), tra lai ngay sau.
+    from app.dw import gio_vn as _gv
+    import datetime as _dtm
+    _bg_cu = _gv.bay_gio
+    _gv.bay_gio = lambda now=None: _dtm.datetime(2027, 1, 2, 9, 0, tzinfo=_gv.VN)
     code, body = ask("vì sao lỗi line FC01 tháng 12/2026 tăng?", snap=date(2027, 1, 1))
     hc = hoi_sau_calls()
     check("14b thang 12 + ban sao 01/01/2027: khong cat, d1 31/12 (%s)" % hc,
@@ -670,6 +677,7 @@ try:
     t = text_of(body)
     check("14b thang 1/2027 ma ban sao 01/01/2027: tu choi, neu 31/12/2026, 0 hoi_sau (%r)" % t[:200],
           code == 200 and "31/12/2026" in t and "01/01/2027" in t and not hoi_sau_calls() and not suspects(body))
+    _gv.bay_gio = _bg_cu
     r = hss.cat_ky(date(2026, 10, 2), date(2026, 10, 31), date(2026, 10, 3))
     check("14b d0 = ban sao - 1: chay 1 ngay (%s)" % r, r.get("d1") == date(2026, 10, 2) and r.get("cat") is True)
     r = hss.cat_ky(date(2026, 10, 3), date(2026, 10, 3), date(2026, 10, 3))
