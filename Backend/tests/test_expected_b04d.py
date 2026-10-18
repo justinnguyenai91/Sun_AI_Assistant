@@ -172,7 +172,7 @@ def main():
     except Exception as e:
         ca("dau vao rac khong crash (exc %r)" % (e,), False)
 
-    print("DAT \u2014 %d loi / %d ca" % (len(fails), n[0]))
+    print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", len(fails), n[0]))
     return 1 if fails else 0
 
 

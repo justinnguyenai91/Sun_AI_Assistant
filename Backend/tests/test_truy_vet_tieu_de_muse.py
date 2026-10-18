@@ -124,5 +124,5 @@ check("rong", rb._truy_vet_tables([], "vi") == [])
 # 20. ZWSP rieng (khong strip duoc) -> cu
 check("zwsp", title(mk_vt("​" + tvs.DO_CHAC_VI["thang"]), "vi") == OLD_VI)
 
-print("PASS %d/%d" % (n_checks - fails, n_checks))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, n_checks))
 sys.exit(1 if fails else 0)

@@ -137,7 +137,6 @@ c1 = {"serialNo": "S9", "workStation": {"code": "W1"}, "qty": 1}
 c2 = {"serialNo": "S9", "workStation": {"code": "W2"}, "qty": 1}
 ca("cung serialNo phang, khac tram -> 2 id (khoa serialNo don ngan lan khoa that)", ex._row_id(c1) != ex._row_id(c2), info=True)
 
+print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", len(fails), n[0]))
 if fails:
-    print("HONG — %d loi / %d ca" % (len(fails), n[0]))
     sys.exit(1)
-print("DAT — 0 loi / %d ca" % n[0])

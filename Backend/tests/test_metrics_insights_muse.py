@@ -400,7 +400,7 @@ def main():
             fn()
         except Exception as e:  # noqa: BLE001
             check("%s nem %s: %s" % (fn.__name__, type(e).__name__, e), False)
-    print("%s -- %d loi / %d kiem" % ("DAT" if fails == 0 else "HONG", fails, total))
+    print("%s — %d loi / %d kiem" % ("DAT" if fails == 0 else "HONG", fails, total))
     return 0 if fails == 0 else 1
 
 

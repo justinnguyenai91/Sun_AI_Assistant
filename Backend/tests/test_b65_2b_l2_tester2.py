@@ -348,5 +348,5 @@ if __name__ == "__main__":
     phan_fuzz()
     phan_dau_cuoi()
     phan_dem()
-    print(("DAT" if not fails else "HONG"), "— %d loi / %d ca" % (fails, total))
+    print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
     sys.exit(1 if fails else 0)

@@ -202,7 +202,6 @@ try:
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
+print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", len(fails), total[0]))
 if fails:
-    print("HONG — %d loi / %d ca" % (len(fails), total[0]))
     sys.exit(1)
-print("DAT — 0 loi / %d ca" % total[0])

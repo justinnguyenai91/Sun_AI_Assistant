@@ -152,6 +152,11 @@ UNIT = [
      "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
+    # <1 s, chi stdlib; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C4 — tu_nhan_dinh chịu được bản nhận định thiếu khoá / sai kiểu; 4 hàm chết đã xoá",
+     ["tests/test_metrics_insights_muse.py"], ""),
+    ("MUSE-C4 tester — so cũ/mới tu_nhan_dinh + ca phá",
+     ["tests/test_metrics_insights_muse_tester.py"], ""),
     ("B65-3b: sổ chỉ số một nguồn (danh_gia.yaml chi_so) — chiều tốt H47–H50, vượt 100 = đạt + ghi chú, tồn kho "
      "không chấm, kỳ mở có ngưỡng 'đến giờ có N line dưới X' (ca 7383), sổ lỗi → không chấm, heatmap theo sổ, "
      "grep gác 0 danh sách chỉ số cứng",
@@ -911,6 +916,11 @@ UNIT = [
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
      "index lot_no, ghim danh sách công cụ",
      ["tests/test_b10b_2c_tester.py"], ""),
+    # <1 s, chi stdlib + ma repo; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C5 — tiêu đề bảng truy vết nhãn VT: trung tính khi xuôi / thẳng, 'có thể đã dùng' chỉ khi qua PO / lạ",
+     ["tests/test_truy_vet_tieu_de_muse.py"], ""),
+    ("MUSE-C5 tester — so cũ/mới _truy_vet_tables + ca phá tiêu đề bảng nhãn VT",
+     ["tests/test_truy_vet_tieu_de_muse_tester.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "
