@@ -922,6 +922,10 @@ UNIT = [
     ("B65-8 L2 vòng sửa 3 — khung giờ theo lớp: ~12.000 tổ hợp dấu nối × giờ đầu/cuối (thiếu đơn vị, 7.00, 7g) × "
      "buổi (chiều/tối/pm/trưa/đêm, trước/sau) × ngày: đọc đúng hoặc hỏi lại, không bao giờ cả ngày; ReDoS",
      ["tests/test_b65_8_l2.py"], ""),
+    # <1 s, khong Groq/MES: hoi quy B65-8 L2 — dai so do ("0.25-8 mm", "1.30-2 kg") khong thanh khung gio
+    ("B65-8d — số đo thập phân / dải kèm đơn vị đo (mm, kg, %, độ, V, m/s, USD…) không thành khung giờ; "
+     "'h.mm' phút ≠ 00 chỉ là giờ khi vế kia chắc là giờ; 7:30-9, 7h-9h, 8.30-9.30 vẫn là khung",
+     ["tests/test_b65_8d.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

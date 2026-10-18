@@ -680,6 +680,15 @@ def _gio_phut(h, mi, ap, b) -> Optional[tuple]:
     return h, mi
 
 
+# B65-8d: don vi DO LUONG dung sat sau ve cuoi chua co don vi gio ("0.25-8 mm", "7.00-9 kg", "5.30-8 độ",
+# "2.45-3 m/s", "1.20-3 USD", "0.25-8mm") -> day la dai so do, khong phai khung gio. Theo lop don vi, khong theo
+# cau. Bo tu 1 chu mo ho trong cau tieng Viet/Anh ("a", "s", "l", "n", "in", "do") de khong nuot khung that.
+_DON_VI_DO = re.compile(
+    r"[\s ​]*(?:[µμu]m|nm|mm|cm|dm|km|m[23²³]?|mg|kg|t[aấ]n|tons?|lbs?|%|‰|ppm|ppb|°c?|℃|độ|ml|lít|lit"
+    r"|mv|kv|v|ma|kn|kpa|mpa|gpa|pa|bar|psi|hz|khz|kw|w|rpm|pcs|ea|c[aá]i|chi[eế]c|t[aấ]m|cu[oộ]n|usd|vnd|vnđ|krw"
+    r"|won|원|개|giây|gi[aâ]y|sec|ph[uú]t|mins?|inch|ft)(?![^\W\d_])",
+    re.IGNORECASE)
+
 _BUOI_KO = {"오전": "a", "아침": "a", "새벽": "a", "오후": "p", "저녁": "t"}
 _BUOI = {"sang": "a", "am": "a", "morning": "a", "inthemorning": "a", "chieu": "p", "pm": "p", "afternoon": "p",
          "intheafternoon": "p", "toi": "t", "evening": "t", "intheevening": "t", "trua": "tr"}
@@ -736,6 +745,18 @@ def _khung_tu_khop(lang: str, g: dict, buoi: Optional[str] = None):
                     return None                  # "0.85-0.90": so thap phan
                 if 1 <= int(mc) <= 12:
                     return None                  # "19.04-20.04": ngay dd.mm (test_b65_8 M_KHONG), de muc ngay doc
+        # B65-8d: "h.mm" voi phut khac 00 ("0.25", "1.30", "2.45") giong so thap phan hon gio. Chi coi la gio khi
+        # ve kia CHAC la gio (h/gio/g/":"/".00") hoac cung dang cham ("8.30-9.30": hai ve cung kieu, phut <= 59).
+        # "0.xx" gan nhu luon la ty le. Khong chac -> khong phai khung gio (giu hanh vi cu: ca ngay, dai so con nguyen).
+        ves = [(g.get("h1"), g.get("u1"), g.get("s1"), g.get("m1c")), (g.get("h2"), g.get("u2"), g.get("s2"), g.get("m2c"))]
+        for i, (h, don, dau, mc) in enumerate(ves):
+            if dau != "." or mc == "00":
+                continue
+            if int(h) == 0:
+                return None
+            _h, don_k, dau_k, _mc = ves[1 - i]
+            if not (don_k or dau_k == ":" or dau_k == "."):
+                return None                      # "1.30-2", "0.25 -> 8": ve kia tran
         noi = g.get("noi") or ""
         if (not don1 or not don2) and noi[:1].isalpha():
             hoi = True                           # "7 den 9h": ve tran noi bang chu, de lan voi "ngay 7 den ..."
@@ -799,6 +820,10 @@ def _khung_gio(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: byt
             if en <= s or any(phu[s:en]):
                 continue
             g = m.groupdict()
+            # Ve cuoi ket thuc bang so tran (khong h/gio/pm/phut) ma theo sau la don vi do -> dai so do, bo qua
+            if lang != "ko" and t[en - 1].isdigit() and not g.get("u2") and not g.get("m2") \
+                    and _DON_VI_DO.match(t, en):
+                continue
             lop, s2, en2 = _buoi_quanh(t, s, en, cfg, phu)
             r = _khung_tu_khop(lang, g, lop)
             if r is None:

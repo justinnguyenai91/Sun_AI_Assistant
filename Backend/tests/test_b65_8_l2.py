@@ -143,7 +143,6 @@ for cau in ["7-" * 5000 + "9h hom qua", "7:30 " * 4000 + "~9 hom nay", "chiều 
     dt_s = time.time() - t1
     check("[REDOS] < 2 s: %r..." % cau[:20], dt_s < 2, round(dt_s, 2))
 
-if fails:
-    print("HONG — %d loi / %d ca" % (fails, total))
-    sys.exit(1)
-print("DAT — 0 loi (%d ca)" % total)
+# Mot dong in hai nhanh: test_run_all ca 17 can thay mau ket qua co ca nhanh hong (co so loi)
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
