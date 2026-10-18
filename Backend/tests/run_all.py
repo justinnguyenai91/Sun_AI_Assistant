@@ -203,6 +203,15 @@ UNIT = [
      ["tests/test_b65_2b_l2.py"], ""),
     ("B65-2b L2 tester — câu đúng không bị thay, câu sai bị thay, câu mẫu không nhãn nội bộ / đúng ngôn ngữ, ContextVar song song, cờ tắt byte-y-hệt nhiều nhánh, lịch sử",
      ["tests/test_b65_2b_l2_tester.py"], ""),
+    # ~20 s: tester5 B65-2b L2 — pha cau mau (ten la, nhan dinh hong, fuzz, dau-cuoi), 0 Groq / MES
+    ("B65-2b L2 tester5 — câu mẫu bị phá: tên lạ, nhận định hỏng, fuzz, đầu–cuối",
+     ["tests/test_b65_2b_l2_tester2.py"], ""),
+    # ~3 s: chan_so lam sach ten trong cau mau, doc KIEM_SO_CHAN_TIMEOUT an toan (MUSE-C7)
+    ("MUSE-C7 — chan_so: tên từ dữ liệu an toàn trong câu mẫu, đọc env KIEM_SO_CHAN_TIMEOUT an toàn",
+     ["tests/test_chan_so_ten_muse.py"], ""),
+    # ~80 s: tester MUSE-C7 (577 ca) — _sach_ten / _doc_timeout bi pha
+    ("MUSE-C7 tester — ca phá _sach_ten / _doc_timeout, so với bản chan_so cũ (git → mktemp)",
+     ["tests/test_chan_so_muse_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
@@ -651,6 +660,12 @@ UNIT = [
      ["tests/test_check_api_b04j.py"], ""),
     ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
+    # <1 s, Python thuan (fixture tu viet): tests/eval/expected.py — khoa dong theo lop, lossTime giay->phut,
+    # khu trung dong khi lan ghi snapshot chong nhau, rac NA/N-A/None tung truong (MUSE-C1)
+    ("MUSE-C1 — expected.py: _row_id theo lớp khoá, khử trùng dòng snapshot chồng nhau, lossTime giây→phút, rác NA/None",
+     ["tests/test_expected_b04d.py"], ""),
+    ("MUSE-C1 tester — ca phá expected.py vòng 3: _row_id, _junk_token, _key_part_ok (ca [NEN] chỉ INFO)",
+     ["tests/test_expected_b04d_muse_tester.py"], ""),
     # <1 s: du lieu gia, khong DB / MES — dau, STOCK MOVE +/-, CANCEL, DELETED, dung sai, tran 4 luot
     ("Đối chiếu mã D026 ↔ cột /stock-closing-report theo vật tư (B09c1)", ["tests/test_doi_chieu_ky.py"], ""),
     # <1 s: phan A du lieu gia (phan B --db khong chay o day) — tron nha may, trang la, ky rong, hai lan chup
