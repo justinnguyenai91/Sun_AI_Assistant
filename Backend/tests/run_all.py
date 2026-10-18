@@ -231,6 +231,13 @@ UNIT = [
     # ~3 s, bo cua tester B65-3: ReDoS/rac doan_loai, gio khong mui gio, ky dong + "cuoi ca hom qua", Groq ban
     ("B65-3 tester — doan_loai rac/ReDoS, dự báo chỉ kỳ đang chạy TMS, kỳ đóng im lặng, đường data/QA",
      ["tests/test_b65_3_tester.py"], ""),
+    # <1 s, chi stdlib; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C3 — nhãn hiển thị trong câu lý do phep_tinh, bi_phu_dinh mặc định True khi lỗi",
+     ["tests/test_phep_tinh_nhan_muse.py"], ""),
+    ("MUSE-C3 tester — so cũ/mới phep_tinh trên đầu vào ngẫu nhiên + ca phá",
+     ["tests/test_phep_tinh_nhan_muse_tester.py"], ""),
+    ("MUSE-C3 tester vòng 2 — ca phá nhãn hiển thị phep_tinh",
+     ["tests/test_phep_tinh_nhan_muse_tester2.py"], ""),
     # ~10 s, ham thuan + POST /analyze gia (0 Groq / MES)
     ("B65-3e — 'giảm bao nhiêu?' trên bảng theo kỳ = kỳ sau − kỳ trước do mã tính (H03.2: −43 833, 93 986 → 50 153), "
      "% → điểm %, 'so với kế hoạch' giữ phép cũ, phủ định; 'dự báo cuối ca hôm nay' qua luật ngoài phạm vi",
@@ -671,6 +678,11 @@ UNIT = [
      ["tests/test_expected_b04d.py"], ""),
     ("MUSE-C1 tester — ca phá expected.py vòng 3: _row_id, _junk_token, _key_part_ok (ca [NEN] chỉ INFO)",
      ["tests/test_expected_b04d_muse_tester.py"], ""),
+    # <1 s, fixture tu viet (khong snapshot that / mang / DB)
+    ("MUSE-C6 — expected.py: tồn đọc closingQty, bỏ đoạn dừng rác, số lô IQC chỉ dòng có phiếu (H68=b)",
+     ["tests/test_expected_kho_dung_muse.py"], ""),
+    ("MUSE-C6 tester — ca phá expected.py (fixture tổng hợp)",
+     ["tests/test_expected_kho_dung_muse_tester.py"], ""),
     # <1 s: du lieu gia, khong DB / MES — dau, STOCK MOVE +/-, CANCEL, DELETED, dung sai, tran 4 luot
     ("Đối chiếu mã D026 ↔ cột /stock-closing-report theo vật tư (B09c1)", ["tests/test_doi_chieu_ky.py"], ""),
     # <1 s: phan A du lieu gia (phan B --db khong chay o day) — tron nha may, trang la, ky rong, hai lan chup
