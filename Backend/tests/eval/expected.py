@@ -51,19 +51,114 @@ def _content(rec: dict) -> List[dict]:
 
 
 def _row_id(r: dict) -> str:
-    """Dinh danh mot ban ghi MES de bo trung."""
-    for k in ("factoryPk", "pk", "id"):
+    """Dinh danh mot ban ghi MES de bo trung.
+
+    Nguyen tac theo LOP khoa, khong theo tung cau eval:
+    - uu tien khoa that long nhau (vd pk/factoryPk dang dict voi factoryCode+id,
+      hoac processDefect boc trong co factoryPk that);
+    - chuoi khoa co phan null/None/rong (vd 'FAC01-null') bi coi la rac,
+      khong duoc dung lam khoa; 'NA'/'N/A' chi bi loai khi CA gia tri la
+      'NA'/'N/A' (vd 'NA-001', 'LINE_NA' la khoa that);
+    - to hop chi duoc dung khi du phan biet (co serial / thoi diem / id);
+      to hop yeu (vd chi co prodOrderNo+lineCode+planDate) khong duy nhat
+      nen khong dung — roi xuong so nguyen JSON;
+    - khong co khoa that nao -> so nguyen JSON: dong giong het thi gop,
+      dong khac nhau thi rieng (khong gop).
+    """
+    if not isinstance(r, dict):
+        try:
+            return "json:" + json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+        except Exception:
+            return "obj:" + str(id(r))
+    # 1) khoa long nhau dang dict: lay cap factoryCode + id that
+    for k in ("factoryPk", "pk", "id", "processDefect"):
         v = r.get(k)
-        if isinstance(v, str) and v:
-            return k + ":" + v
-        if isinstance(v, dict) and v.get("id") is not None:
-            return k + ":" + str(v.get("factoryCode")) + "-" + str(v.get("id"))
-    # B53e1: dong process-defect/search-v2 de pk / factoryPk ngoai = null, ma that nam o processDefect. Roi xuong
-    # 400 ky tu dau cua json (gan nhu giong het nhau giua cac dong) thi 359 dong loi T8 bi gop con 2 -> dap an rong.
+        if isinstance(v, dict):
+            fid = v.get("id")
+            if _junk_token(fid):
+                continue
+            fcode = v.get("factoryCode")
+            if _junk_token(fcode):
+                continue
+            key = str(fcode).strip() + "-" + str(fid).strip()
+            if _key_part_ok(key):
+                return k + ":" + key
+    # 2) khoa chuoi phang: phai sach (khong chua phan null/rong)
+    for k in ("factoryPk", "pk", "id", "serialNo"):
+        v = r.get(k)
+        if isinstance(v, str) and _key_part_ok(v.strip()):
+            return k + ":" + v.strip()
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return k + ":" + str(v)
+    # 3) ban ghi loi boc trong processDefect: khong chi lay factoryPk ngoai
+    # ma ghep to hop dinh danh co that ben trong (ngay/gio, tram, trieu chung,
+    # so luong, serial...) de cac dong loi khac nhau khong bi gop.
     pd = r.get("processDefect")
-    if isinstance(pd, dict) and isinstance(pd.get("factoryPk"), str) and pd.get("factoryPk"):
-        return "processDefect:" + pd["factoryPk"]
-    return json.dumps(r, sort_keys=True, ensure_ascii=False)[:400]
+    if isinstance(pd, dict):
+        parts = []
+        for fk in ("factoryPk", "defectDate", "workDate", "date",
+                   "defectTime", "workTime", "serialNo", "serialQty",
+                   "defectQty", "qty", "defectSymptomCode",
+                   "symptomCode", "workStationCode", "processCode",
+                   "lineCode", "equipmentCode", "id"):
+            fv = pd.get(fk)
+            if isinstance(fv, dict):
+                fv = fv.get("code", fv.get("id", fv.get("factoryPk")))
+            if fv is None:
+                continue
+            s = str(fv).strip()
+            if s and not _junk_token(s):
+                parts.append(fk + "=" + s)
+        ws = pd.get("workStation")
+        if isinstance(ws, dict):
+            p = ws.get("process") or {}
+            ln = (p.get("line") or {}) if isinstance(p, dict) else {}
+            for label, code in (("ws", ws.get("code")), ("proc", p.get("code") if isinstance(p, dict) else None),
+                                ("line", ln.get("code") if isinstance(ln, dict) else None)):
+                if code is not None and str(code).strip() and not _junk_token(code):
+                    parts.append(label + "=" + str(code).strip())
+        sym = pd.get("defectSymptomDetail", pd.get("symptom", pd.get("defectSymptom")))
+        if isinstance(sym, dict):
+            for label, code in (("sym", sym.get("code")), ("symid", sym.get("id"))):
+                if code is not None and str(code).strip() and not _junk_token(code):
+                    parts.append(label + "=" + str(code).strip())
+        if parts:
+            return "processDefect:" + "|".join(parts)
+    # 4) to hop khoa long nhau o ban ghi phang (ton kho / san xuat...):
+    # ghep nhieu truong dinh danh co that, bo qua phan null/rong.
+    # CHI dung to hop du phan biet (co serial / thoi diem / id). To hop yeu
+    # nhu (prodOrderNo, lineCode, planDate) khong duy nhat: nhieu dong that
+    # khac nhau (khac productionTime/serialQty/serialNo=None) lai trung to hop
+    # nen KHONG dung — roi xuong so nguyen JSON o muc 5.
+    for combo in (("factoryCode", "materialCode", "stockDate", "month"),
+                  ("factoryCode", "materialCode", "id"),
+                  ("factoryCode", "id"),
+                  ("lineCode", "serialNo", "productionTime"),
+                  ("prodOrderNo", "serialNo")):
+        vals = []
+        ok = True
+        for fk in combo:
+            fv = r.get(fk)
+            if isinstance(fv, dict):
+                fv = fv.get("code", fv.get("id", fv.get("factoryPk")))
+            # Theo LOP: kiem rac tren TUNG truong truoc khi noi (None, rong,
+            # chi khoang trang, 'null'/'none'/'nil'/'nan'/'undefined'/'NA'/
+            # 'N/A'/'-', khong phan biet hoa thuong). To hop co bat ky truong
+            # rac nao -> khong dung to hop do (roi xuong so nguyen JSON).
+            if fv is None or _junk_token(fv):
+                ok = False
+                break
+            vals.append(str(fv).strip())
+        if ok and vals:
+            key = "-".join(vals)
+            if _key_part_ok(key):
+                return "combo:" + "+".join(combo) + ":" + key
+    # 5) khong co khoa that nao -> so nguyen JSON: dong giong het thi gop
+    # (hai lan ghi chong nhau), dong khac nhau thi rieng, khong gop.
+    try:
+        return "json:" + json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+    except Exception:
+        return "obj:" + str(id(r))
 
 
 def rows(factory: str, path_ends: str, must: Dict[str, str] | None = None) -> List[dict]:
@@ -96,6 +191,56 @@ def _f(v: Any) -> float:
         return float(v or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _junk_token(s: str) -> bool:
+    """Mot gia tri TRUONG don le co phai rac (khong duoc ghep vao khoa)?
+
+    Rac = None/rong/chi khoang trang, hoac (khong phan biet hoa thuong,
+    bo khoang trang dau cuoi) mot trong: 'null', 'none', 'nil', 'nan',
+    'undefined', 'na', 'n/a', '-'.
+    Rieng dau '-' DON ('NA-001', 'LINE_NA', 'LINE_') KHONG phai rac o muc
+    nay — chi khi CA truong la mot trong cac token tren moi la rac.
+    """
+    if s is None:
+        return True
+    t = str(s).strip()
+    if not t:
+        return True
+    return t.lower() in ("null", "none", "nil", "nan", "undefined",
+                         "na", "n/a", "-")
+
+
+def _key_part_ok(s: str) -> bool:
+    """Chuoi khoa KHONG duoc chua phan null/None/rong (vd 'FAC01-null').
+
+    Chi loai 'NA'/'N/A' khi CA gia tri la NA/N/A (vd 'NA-001',
+    'LINE_NA', 'LINE_' la khoa that, giu lai).
+    """
+    if not s:
+        return False
+    low = s.strip().lower()
+    if not low:
+        return False
+    if low in ("null", "none", "nil", "nan", "undefined", "n/a", "na", "-"):
+        return False
+    for sep in ("-", ":", "|", "/", "_", ",", " "):
+        if sep in s:
+            for p in s.split(sep):
+                t = p.strip()
+                if not t:
+                    continue  # duoi phan cach thua (vd 'LINE_') khong phai rac
+                if t.lower() in ("null", "none", "nil", "nan", "undefined",
+                                 "-"):
+                    return False
+    return True
+
+
+def _loss_minutes(r: dict) -> float:
+    """lossTime cua MES la GIAY -> doi ra phut; lossMinutes (neu co) da la phut."""
+    if r.get("lossTime") is not None:
+        return _f(r.get("lossTime")) / 60.0
+    return _f(r.get("lossMinutes"))
 
 
 def _code(o: Any) -> str:
@@ -331,19 +476,27 @@ def oee_by_line(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, flo
     for (ln, _d, _sh), m in per.items():
         work[ln] = work.get(ln, 0.0) + m
     loss: Dict[str, float] = {}
-    for it in _items(factory, "/production/search-v2", d_from, d_to,
-                     lambda r: r.get("factoryPk") or json.dumps(r, sort_keys=True, ensure_ascii=False)):
+    for it in _items(factory, "/production/search-v2", d_from, d_to, _row_id):
+        minutes = None
         try:
-            sec = float(it.get("lossTime"))
+            if it.get("lossTime") is not None:
+                sec = float(it.get("lossTime"))
+                # luat chu SP 20/09: doan dung am / > 24 gio la loi he thong -> loai
+                if not 0 <= sec <= 86400:
+                    continue
+                minutes = sec / 60.0
+            elif it.get("lossMinutes") is not None:
+                minutes = float(it.get("lossMinutes"))
+                if not 0 <= minutes <= 1440:
+                    continue
+            else:
+                continue
         except (TypeError, ValueError):
-            continue
-        # luat chu SP 20/09: doan dung am / > 24 gio la loi he thong -> loai
-        if not 0 <= sec <= 86400:
             continue
         p = (it.get("workStation") or {}).get("process") or {}
         ln = _code(p.get("line")) or proc_line.get(p.get("code"))
         if ln:
-            loss[ln] = loss.get(ln, 0.0) + sec / 60.0
+            loss[ln] = loss.get(ln, 0.0) + minutes
     tact: Dict[str, float] = {}
     for r in rows(factory, "/productionOrder/search", {"from": d_from, "to": d_to}):
         t = _so_duong(r.get("tactTime"))
@@ -417,12 +570,8 @@ def loss_by_machine(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str,
         if not k:
             continue
         g = out.setdefault(k, {"minutes": 0.0, "count": 0.0})
-        # lossTime cua MES la GIAY (oee_service.py, check_api.py deu chia 60); lossMinutes (neu co) da la phut.
-        # B53a: truoc day cong giay vao khoa "minutes" -> dap an lech dung 60 lan so cot loss_minutes cua Sun.
-        if r.get("lossTime") is not None:
-            g["minutes"] += _f(r.get("lossTime")) / 60.0
-        else:
-            g["minutes"] += _f(r.get("lossMinutes"))
+        # lossTime cua MES la GIAY -> doi ra phut; lossMinutes (neu co) da la phut.
+        g["minutes"] += _loss_minutes(r)
         g["count"] += 1
     return out
 
