@@ -410,6 +410,43 @@ TRACE_SECTIONS = (
 )
 
 
+# MUSE-C5: tieu de trung tinh cho bang nhan VT chieu XUOI (khong phai "da xuat cho PO").
+# TRACE_SECTIONS giu nguyen (test khac doc); chi doi tieu de luc ve bang theo cot certainty.
+_TRUY_VET_NHAN_VT_NEUTRAL_VI = "Nhãn vật tư / lô"
+_TRUY_VET_NHAN_VT_NEUTRAL_EN = "Material labels / lots"
+
+
+def _truy_vet_nhan_vt_title(rows: List[Any], vi: bool) -> Optional[str]:
+    """Tieu de bang truy_vet_nhan_vt theo cot certainty; None = giu tieu de cu.
+
+    - Tra ve tieu de trung tinh khi moi dong deu "thang" (hoac khong co certainty).
+    - Tra ve None (giu cu) khi: import loi, co dong qua_po / la / sai kieu, khong phai dict.
+    """
+    try:
+        from app.adapters.truy_vet_service import DO_CHAC_EN, DO_CHAC_VI
+    except Exception:
+        return None
+    try:
+        thang = {DO_CHAC_VI.get("thang"), DO_CHAC_EN.get("thang"), "thang"}
+    except Exception:
+        return None
+    try:
+        for r in rows:
+            c = r.get("certainty")
+            if c is None:
+                continue
+            if not isinstance(c, str):
+                return None
+            if not c.strip():
+                continue
+            if c.strip() in thang:
+                continue
+            return None
+    except Exception:
+        return None
+    return _TRUY_VET_NHAN_VT_NEUTRAL_VI if vi else _TRUY_VET_NHAN_VT_NEUTRAL_EN
+
+
 def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
     vi = str(locale or "vi").lower().startswith("vi")
     out: List[Dict[str, Any]] = []
@@ -421,6 +458,13 @@ def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any
         for c in b["columns"]:
             c["label"] = (_TRACE_LABELS_VI if vi else _TRACE_LABELS_EN).get(c["key"], c["label"])
         b["title"] = t_vi if vi else t_en
+        if sec == "truy_vet_nhan_vt":
+            # MUSE-C5: bang nhan VT chieu XUOI (dong khong certainty / toan "thang") -> tieu de trung tinh.
+            # part la cac dong cua bang nay (da bo cot section); dong khong phai dict da vang o dong loc
+            # part nhu cu nen o day khong them loi vang moi.
+            t_rieng = _truy_vet_nhan_vt_title(part, vi)
+            if t_rieng is not None:
+                b["title"] = t_rieng
         b["role"] = "trace"
         out.append(b)
     return out
