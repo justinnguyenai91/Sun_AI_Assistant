@@ -83,6 +83,9 @@ UNIT = [
      ["tests/test_thoi_gian_chung.py"], ""),
     ("B64-0 tester: cuối năm/tháng 2 nhuận/tuần vắt năm tính tay, find cũ 7c7fb58 == mới, chia nhóm bắt nhầm, CHO_PHEP bắt regex giả, ReDoS",
      ["tests/test_thoi_gian_chung_tester.py"], ""),
+    ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
+     "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
+     ["tests/test_muse_q1.py"], ""),
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
      ["tests/test_b64_5_tuan_ky.py"], ""),
