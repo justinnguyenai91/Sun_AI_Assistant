@@ -335,6 +335,42 @@ def phan_c_bat():
           rec and rec["hanh_dong"] == "cau_co_dinh" and not CHU_SO.search(p["chat_text"]))
 
 
+def phan_c_mau():
+    """Vong sua 1 (tester4): cau mau dung tu so lieu co cau truc theo ngon ngu, khong chep van ban danh cho LLM."""
+    noi_bo = ("Σ", "÷", "chỉ nêu số", "không kết luận", "state the figures", "draw no", "BẢN NHẬN ĐỊNH",
+              "ASSESSMENT", "{", "_")
+    nd_gia = {"tong": {"plan_attainment": {"gop": True, "gia_tri": 60.0},
+                       "defect": {"gop": True, "gia_tri": float("nan")},
+                       "yield": {"gop": False, "ly_do": "x"}},
+              "co_nguong": True,
+              "trang_thai": [{"chi_so": "plan_attainment", "trang_thai": "đạt", "ten": "L2", "gia_tri": 80},
+                             {"chi_so": "plan_attainment", "trang_thai": "không đạt", "ten": "L1", "gia_tri": 50}],
+              "xep_hang": [{"chi_so": "plan_attainment", "khoa": "lineCode", "cao_nhat": [["L2", 80.0]],
+                            "thap_nhat": [["L1", 50.0]]},
+                           {"chi_so": "plan_attainment", "khoa": "x", "cao_nhat": [["L_9", 80.0]],
+                            "thap_nhat": [["L1", 50.0]]}]}
+    for loc in ("vi", "en", "ko", "ko-KR", "fr", None, ""):
+        for nd in (None, nd_gia):
+            kiem_so.begin()
+            kiem_so.ghi_nguon(rows=copy.deepcopy(BANG), nhan_dinh=[nd or _nd(), None])
+            n = kiem_so.nguon_payload({"planner_result": {"data": BANG}})
+            cau, loai = chan_so.cau_mau(n, "sản lượng", loc, True)
+            ten = "%r/%s" % (loc, "that" if nd is None else "gia")
+            check("CM %s: cau_mau (%r)" % (ten, cau), loai == "cau_mau")
+            check("CM %s: 0 so la" % ten, not _la(cau, n, "sản lượng"))
+            check("CM %s: khong nhan noi bo / loi dan LLM (%r)" % (ten, cau), not any(k in cau for k in noi_bo))
+            body = cau.split("\n", 1)[1] if "\n" in cau else ""
+            if str(loc or "").startswith("ko"):
+                check("CM %s: moi dong than tieng Han (%r)" % (ten, body),
+                      body and all(re.search(r"[가-힣]", d) for d in body.split("\n")))
+            elif loc == "en":
+                check("CM %s: khong tieng Viet" % ten, not re.search(r"[ăâêôơưđáàảãạệịọụ]", cau))
+            else:
+                check("CM %s: locale la/rong -> tieng Viet (%r)" % (ten, cau[:30]), cau.startswith("Tóm tắt"))
+            check("CM %s: dong NaN / khong gop / ten co '_' bi bo" % ten,
+                  "nan" not in cau.lower() and "L_9" not in cau)
+
+
 # ============================================================================ D. qua /analyze
 class FakeCache:
     def __init__(self):
@@ -643,6 +679,7 @@ try:
     phan_b()
     phan_c_tat()
     phan_c_bat()
+    phan_c_mau()
     phan_d()
     phan_e()
     phan_g()
