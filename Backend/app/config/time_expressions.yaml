@@ -899,6 +899,12 @@ range_guard:
 time_window:
   vi:
     - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m1>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m2>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
+    # B65-8 L2 vong sua 3 — LOP "mot ve thieu don vi": "7:30~9", "7h30 - 9", "7-9h", "7 - 9 h", "7.00-9.00",
+    # "7g30-9g". Mau tren bat moi ve co don vi; mau nay doc phan con lai (chay sau, khong chong cum da doc).
+    # Nhom u1/u2 = don vi h/gio/g, s1/s2 = dau ":" hoac "." truoc phut; noi = tu/dau noi. Luat o
+    # _khung_tu_khop: ca hai ve tran -> khong phai khung gio ("line 7-9"); ve tran + noi bang chu ("7 den 9h")
+    # -> hoi lai; dang "19.04" (phut 01..12 = ngay dd.mm) hoac "0.85" (phut > 59) -> khong phai khung gio.
+    - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?:@KT@(?P<u1>h|gi[oờ]|g)(?![^\W\d_])(?:@KT@(?P<m1>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|(?P<s1>[:.])(?P<m1c>\d{2}))?(?!\d|[:.,/]\d)@KT@(?P<noi>[dđ][eế]n|t[oớ]i|\bto\b|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})(?:@KT@(?P<u2>h|gi[oờ]|g)(?![^\W\d_])(?:@KT@(?P<m2>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|(?P<s2>[:.])(?P<m2c>\d{2}))?(?!\d|[:.,/\-~]\d)'
   en:
     - '(?:\b(?:from|between)@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?::(?P<m1c>\d{2}))?(?:@KT@(?P<ap1>[ap]\.?m\.?)(?![a-z]))?@KT@(?:to|until|till|thru|through|@GACH@)@KT@(?P<h2>\d{1,2})(?::(?P<m2c>\d{2}))?(?:@KT@(?P<ap2>[ap]\.?m\.?)(?![a-z]))?(?![\d:])'
   ko:
@@ -914,8 +920,10 @@ time_window_tu_ngay:
     - '\bth[uứ]@KT@(?:hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y|[2-8])\b|ch[uủ]@KT@nh[aậ]t|\bcn\b'
     - '\b(?:h[oô]m|b[uữ]a|ng[aà]y)@KT@(?:tr[uư][oớ]c|n[aọ]|[dđ][oó]|\d{1,2})\b'
     - '(?<![\w/.:\-])\d{1,2}@KT@[/\-.]@KT@\d{1,2}(?![\w/:\-])'
+    # vong sua 3: buoi + qua/mai ("7h-9h toi qua", "chieu mai"): ngay khac hom nay ma chua co muc doc -> hoi lai
+    - '(?<![^\W\d_])(?:s[aá]ng|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)@KT@(?:qua|wa|mai|kia)(?![^\W\d_])'
   en:
-    - '\b(?:tomorrow|tmr|day\s+after|day\s+before|other\s+day|tonight)\b'
+    - '\b(?:tomorrow|tmr|day\s+after|day\s+before|other\s+day|tonight|last\s+night)\b'
     - '\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b'
   ko:
     - '내일|모레|글피|그제|그저께|[월화수목금토일]요일'
@@ -929,6 +937,39 @@ time_window_gio_le:
     - '(?<![\w:/.,])\d{1,2}(?::\d{2})?@KT@[ap]\.?m\.?(?![a-z])|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
   ko:
     - '(?<![\d:/.,])\d{1,2}@KT@시'
+
+# B65-8 L2 vong sua 3 — BUOI di kem khung gio ("7h-9h chieu", "buoi toi 7h-9h", "7h-9h pm", "저녁 7시~9시").
+# Ap cho CA HAI ve (time_expressions._theo_buoi): sang/am -> giu (gio >= 12 -> hoi lai), chieu/pm -> +12 cho 1..11,
+# toi -> +12 cho 1..11 (12 toi -> hoi lai), trua -> 10..14 giu, 1..2 -> +12; dem/khuya/night/밤 -> hoi lai (mo ho).
+# Ve da co am/pm/오전/오후 ma trai buoi -> hoi lai. Nhom w = tu buoi.
+# _sau: ngay SAU khung (match tai cuoi cum). Khong dau "toi/sang/dem" sau khung van tinh la buoi ("7h-9h toi qua").
+# "toi da/thieu/uu" khong phai buoi.
+time_window_buoi_sau:
+  vi:
+    - '@KT@(?:bu[oổ]i@KT@)?(?P<w>s[aá]ng|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)(?![^\W\d_])(?!@KT@(?:[dđ]a|thi[eể]u|[uư]u)(?![^\W\d_]))'
+  en:
+    - '@KT@(?P<w>[ap]\.?m\.?|(?:in@KT1@the@KT1@)?(?:morning|afternoon|evening|night))(?![a-z])'
+  ko:
+    - '@KT@(?P<w>오전|오후|아침|저녁|밤|새벽)'
+# _truoc: ngay TRUOC khung (co the kem "nay": "chieu nay 7h-9h"). Khong dau "toi/sang/dem" truoc khung chi tinh khi
+# co "buoi" ("cho toi 7h-9h" la "toi" = toi/minh, khong phai buoi toi).
+time_window_buoi_truoc:
+  vi:
+    - '(?:\bbu[oổ]i@KT@(?P<w>s[aá]ng|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)|(?<![^\W\d_])(?P<w2>sáng|trưa|trua|chiều|chieu|tối|đêm|khuya))(?:@KT1@nay)?@KT@$'
+  en:
+    - '(?<![a-z])(?P<w>morning|afternoon|evening)@KT@$'
+  ko:
+    - '(?P<w>아침|저녁|밤|새벽)@KT@$'
+# _le: tu buoi nam NGOAI cum khung ("toi hom qua 7h-9h", "chieu qua tu 7h-9h"): khung chua co am/pm/buoi va co ve
+# <= 12h -> hoi lai (khong chac buoi ap cho khung). Chi tu co dau / khong mo ho (khong dau "toi" = toi/toi, "sang"
+# = sang, "dem" = dem so).
+time_window_buoi_le:
+  vi:
+    - '\bbu[oổ]i@KT@(?:s[aá]ng|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)(?![^\W\d_])|(?<![^\W\d_])(?:sáng|trưa|trua|chiều|chieu|tối|đêm|khuya)(?![^\W\d_])(?!@KT@(?:đa|thiểu|ưu)(?![^\W\d_]))'
+  en:
+    - '(?<![a-z])(?:[ap]\.m\.|pm|morning|afternoon|evening|night)(?![a-z])'
+  ko:
+    - '오전|오후|아침|저녁|밤|새벽'
 
 # Tu goi y "co nhac toi thoi gian" nhung khong khop muc nao -> ghi log de bo sung.
 unmatched_hints:

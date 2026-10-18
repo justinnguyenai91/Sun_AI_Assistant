@@ -915,6 +915,10 @@ UNIT = [
     # vai s, tester L2: "nay" giua cau, khung gio, ky tuong lai (cau co dinh)
     ("B65-8 L2 tester — 'nay' giữa câu, khung giờ (phút/ngày đi kèm), kỳ tương lai 'chưa tới'",
      ["tests/test_b65_8_l2_tester.py"], ""),
+    # ~12 s, khong Groq/MES: to hop dau noi x dang gio x buoi x ngay — khung gio khong bao gio thanh ca ngay
+    ("B65-8 L2 vòng sửa 3 — khung giờ theo lớp: ~12.000 tổ hợp dấu nối × giờ đầu/cuối (thiếu đơn vị, 7.00, 7g) × "
+     "buổi (chiều/tối/pm/trưa/đêm, trước/sau) × ngày: đọc đúng hoặc hỏi lại, không bao giờ cả ngày; ReDoS",
+     ["tests/test_b65_8_l2.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
