@@ -236,11 +236,71 @@ def _key_part_ok(s: str) -> bool:
     return True
 
 
+def _num_ok(v: Any) -> float | None:
+    """So doc duoc (khong bool, huu han) -> float; rac/None/bool/NaN/inf -> None.
+
+    Chuoi duoc strip truoc khi float (\"12.5\" -> 12.5; \"nan\"/\"inf\" -> None
+    nho math.isfinite; \"abc\"/\"\"/list/dict -> None). Khong doan o khong chac.
+    """
+    import math as _m
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        f = float(v.strip() if isinstance(v, str) else v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return f if _m.isfinite(f) else None
+
+
+def _loss_sec_ok(v: Any) -> float | None:
+    """lossTime (GIAY) hop le -> float giay trong [0, 86400]; 0 va 86400 hop le."""
+    f = _num_ok(v)
+    if f is None or f < 0 or f > 86400:
+        return None
+    return f
+
+
+def _loss_min_ok(v: Any) -> float | None:
+    """lossMinutes (PHUT) hop le -> float phut trong [0, 1440]."""
+    f = _num_ok(v)
+    if f is None or f < 0 or f > 1440:
+        return None
+    return f
+
+
 def _loss_minutes(r: dict) -> float:
-    """lossTime cua MES la GIAY -> doi ra phut; lossMinutes (neu co) da la phut."""
+    """lossTime cua MES la GIAY -> doi ra phut; lossMinutes (neu co) da la phut.
+
+    Giu nguyen ket qua cho dau vao hop le (test_b53a_hoithoai: 3600+1800s =
+    90 phut, 600s = 10 phut, lossMinutes 5 giu 5). Dau vao rac -> 0.0
+    (loss_by_machine tu loai ca dong bang _loss_row_minutes).
+    """
     if r.get("lossTime") is not None:
-        return _f(r.get("lossTime")) / 60.0
-    return _f(r.get("lossMinutes"))
+        sec = _loss_sec_ok(r.get("lossTime"))
+        if sec is not None:
+            return sec / 60.0
+        # lossTime rac -> khong doan sang lossMinutes (de loss_by_machine loai)
+        if "lossMinutes" in r and r.get("lossMinutes") is not None:
+            m = _loss_min_ok(r.get("lossMinutes"))
+            return m if m is not None else 0.0
+        return 0.0
+    m = _loss_min_ok(r.get("lossMinutes"))
+    return m if m is not None else 0.0
+
+
+def _loss_row_minutes(r: dict) -> float | None:
+    """Phut dung may hop le cua mot dong, None = dong loi he thong -> loai.
+
+    Co khoa lossTime khac None -> chi tinh khi so huu han trong [0, 86400]
+    (GIAY, /60); khong co lossTime (None/vang) -> duong lossMinutes hien co
+    nhung phai huu han trong [0, 1440] (PHUT); ca hai vang -> None.
+    """
+    if r.get("lossTime") is not None:
+        sec = _loss_sec_ok(r.get("lossTime"))
+        return sec / 60.0 if sec is not None else None
+    if r.get("lossMinutes") is not None:
+        return _loss_min_ok(r.get("lossMinutes"))
+    return None
 
 
 def _code(o: Any) -> str:
@@ -548,17 +608,27 @@ def gr_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]
 
 
 def stock_total(factory: str, month: str) -> Dict[str, Dict[str, float]]:
-    """Ton cuoi ky trong kho, theo bao cao chot so thang."""
-    t = {"qty": 0.0, "materials": 0.0}
-    seen = set()
+    """Ton cuoi ky trong kho, theo bao cao chot so thang (cot closingQty)."""
+    agg: Dict[str, Dict[str, float]] = {}
     for r in rows(factory, "/stock-closing-report/search", {"month": month}):
         mat = _code(r.get("material"))
-        qty = _f(r.get("monthEndQty") if r.get("monthEndQty") is not None else r.get("endQty"))
-        t["qty"] += qty
-        if mat:
-            seen.add(mat)
-    t["materials"] = float(len(seen))
-    return {"_total": t}
+        if not mat:
+            continue
+        acc = agg.setdefault(mat, {"closing": 0.0, "current": 0.0})
+        if "closingQty" in r:
+            f = _num_ok(r.get("closingQty"))
+            acc["closing"] += f if f is not None else 0.0
+        else:  # ban ghi kieu cu: giu duong cu monthEndQty roi endQty
+            acc["closing"] += _f(r.get("monthEndQty") if r.get("monthEndQty") is not None else r.get("endQty"))
+        c = _num_ok(r.get("currentQty"))
+        acc["current"] += c if c is not None else 0.0
+    qty = sum(v["closing"] for v in agg.values())
+    # Ky chua chot (nhu Sun): gop theo vat tu; MOI vat tu closing ~ 0
+    # va co it nhat mot vat tu current != 0 -> qty = tong currentQty.
+    if agg and all(abs(v["closing"]) < 1e-9 for v in agg.values()) \
+            and any(v["current"] != 0 for v in agg.values()):
+        qty = sum(v["current"] for v in agg.values())
+    return {"_total": {"qty": float(qty), "materials": float(len(agg))}}
 
 
 # --------------------------------------------------------------- dung may
@@ -569,17 +639,48 @@ def loss_by_machine(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str,
         k = _code(eq)
         if not k:
             continue
+        mins = _loss_row_minutes(r)
+        if mins is None:
+            continue  # doan dung loi he thong: khong cong phut, khong +1 count
         g = out.setdefault(k, {"minutes": 0.0, "count": 0.0})
         # lossTime cua MES la GIAY -> doi ra phut; lossMinutes (neu co) da la phut.
-        g["minutes"] += _loss_minutes(r)
+        g["minutes"] += mins
         g["count"] += 1
     return out
+
+
+def _inspection_has_ticket(r: dict) -> bool:
+    """Dong DA co phieu kiem: co pk that va approvalStatus.code that.
+
+    Du lieu: state luon null -> KHONG dung. Dong co phieu co pk va
+    approvalStatus.code (SAVED/APPROVED...); dong chua co phieu co
+    approvalStatus chi chua version, khong co pk, qty 0.
+    """
+    ap = r.get("approvalStatus")
+    code = ap.get("code") if isinstance(ap, dict) else None
+    if code is None or not str(code).strip():
+        return False
+    pk = r.get("pk")
+    if pk is None:
+        return False
+    if isinstance(pk, bool):
+        return False
+    if isinstance(pk, str):
+        return bool(pk.strip())
+    if isinstance(pk, dict):
+        fid = pk.get("id")
+        if fid is None or isinstance(fid, bool):
+            return False
+        return bool(str(fid).strip())
+    return True
 
 
 # --------------------------------------------------------------- kiem tra
 def inspection_total(factory: str, d_from: str, d_to: str) -> Dict[str, Dict[str, float]]:
     t = {"lots": 0.0, "qty": 0.0, "ng": 0.0}
     for r in rows(factory, "/inspection/search", {"from": d_from, "to": d_to}):
+        if not _inspection_has_ticket(r):
+            continue
         t["lots"] += 1
         t["qty"] += _f(r.get("qty"))
         t["ng"] += _f(r.get("ngQty"))
