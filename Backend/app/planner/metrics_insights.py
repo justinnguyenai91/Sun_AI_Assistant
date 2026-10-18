@@ -3,7 +3,6 @@ Auto-computed metrics and proactive insights for MES data.
 """
 import logging
 from typing import List, Dict, Any, Optional
-import statistics
 
 from app.planner import chi_so
 
@@ -86,122 +85,6 @@ class InsightsGenerator:
     """Generate proactive insights from MES data."""
     
     @staticmethod
-    def detect_trends(rows: List[dict], metric: str = "plan_attainment_percent") -> Optional[str]:
-        """Detect if metric is trending up or down."""
-        if not rows or len(rows) < 3:
-            return None
-        
-        try:
-            values = []
-            for row in rows:
-                val = row.get(metric)
-                if val is not None:
-                    values.append(float(val))
-            
-            if len(values) < 3:
-                return None
-            
-            # Simple trend: compare first half vs second half
-            mid = len(values) // 2
-            first_half_avg = statistics.mean(values[:mid])
-            second_half_avg = statistics.mean(values[mid:])
-            
-            # B65-1: chia qua chi_so; nua dau <= 0 -> khong so duoc -> coi la "stable" nhu cu
-            diff_percent = chi_so.ty_le(second_half_avg - first_half_avg, first_half_avg) or 0
-            
-            if abs(diff_percent) < 5:
-                return "stable"
-            elif diff_percent > 0:
-                return "improving"
-            else:
-                return "declining"
-        except:
-            return None
-    
-    @staticmethod
-    def detect_anomalies(rows: List[dict], metric: str = "plan_attainment_percent", threshold_sigma: float = 2.0) -> List[dict]:
-        """Detect outliers using standard deviation."""
-        if not rows or len(rows) < 5:
-            return []
-        
-        try:
-            values_with_index = []
-            for idx, row in enumerate(rows):
-                val = row.get(metric)
-                if val is not None:
-                    values_with_index.append((idx, float(val)))
-            
-            if len(values_with_index) < 5:
-                return []
-            
-            values = [v[1] for v in values_with_index]
-            mean_val = statistics.mean(values)
-            stdev = statistics.stdev(values) if len(values) > 1 else 0
-            
-            if stdev == 0:
-                return []
-            
-            anomalies = []
-            for idx, val in values_with_index:
-                z_score = abs((val - mean_val) / stdev)
-                if z_score > threshold_sigma:
-                    anomalies.append({
-                        "index": idx,
-                        "row": rows[idx],
-                        "value": val,
-                        "z_score": round(z_score, 2),
-                        "deviation": "high" if val > mean_val else "low"
-                    })
-            
-            return anomalies
-        except:
-            return []
-    
-    @staticmethod
-    def find_top_performers(rows: List[dict], metric: str = "plan_attainment_percent", top_n: int = 3) -> List[dict]:
-        """Find top N rows by metric."""
-        if not rows:
-            return []
-        
-        try:
-            valid_rows = []
-            for row in rows:
-                val = row.get(metric)
-                if val is not None:
-                    valid_rows.append((row, float(val)))
-            
-            if not valid_rows:
-                return []
-            
-            # Sort descending
-            valid_rows.sort(key=lambda x: x[1], reverse=True)
-            return [r[0] for r in valid_rows[:top_n]]
-        except:
-            return []
-    
-    @staticmethod
-    def find_bottom_performers(rows: List[dict], metric: str = "plan_attainment_percent", bottom_n: int = 3) -> List[dict]:
-        """Find bottom N rows by metric."""
-        if not rows:
-            return []
-        
-        try:
-            valid_rows = []
-            for row in rows:
-                val = row.get(metric)
-                if val is not None:
-                    valid_rows.append((row, float(val)))
-            
-            if not valid_rows:
-                return []
-            
-            # Sort ascending
-            valid_rows.sort(key=lambda x: x[1])
-            return [r[0] for r in valid_rows[:bottom_n]]
-        except:
-            return []
-    
-    @staticmethod
     def generate_insights(rows: List[dict], entity: str = "production", locale: str = "vi",
                           nd: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Vo cu cho truong `insights` cua response: doc lai ban nhan dinh (ai/nhan_dinh.py), khong tu cham.
@@ -219,7 +102,12 @@ class InsightsGenerator:
 
     @staticmethod
     def tu_nhan_dinh(nd: Dict[str, Any], locale: str = "vi") -> Dict[str, Any]:
-        """Doi ban nhan dinh sang dang {"insights": [...], "suggestions": []} cu (type trend/anomaly/ranking/summary)."""
+        """Doi ban nhan dinh sang dang {"insights": [...], "suggestions": []} cu (type trend/anomaly/ranking/summary).
+
+        MUSE-C4: kiem kieu TUNG muc; muc hong bi bo rieng (khong vang, khong bia), cac muc khac van ra
+        nhu cu. Khong chac muc co hop le khong -> bo muc do. `lech` chi xet 2 phan tu DAU danh sach:
+        phan tu hong trong 2 cai do bi bo, KHONG keo phan tu thu 3 len thay.
+        """
         vi = str(locale or "vi").lower().startswith("vi")
         insights: List[Dict[str, Any]] = []
         if not isinstance(nd, dict):
@@ -232,29 +120,56 @@ class InsightsGenerator:
         ten = {"plan_attainment": ("Tỷ lệ đạt kế hoạch", "Plan attainment")}
         xh = nd.get("xu_huong")
         if isinstance(xh, dict) and xh.get("chi_so") == "plan_attainment":
-            en = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}.get(xh["huong"], xh["huong"])
-            insights.append({"type": "trend", "sentiment": "neutral", "message": (
-                "Tỷ lệ đạt kế hoạch %s: %s%% → %s%%" % (xh["huong"], f(xh["dau"]), f(xh["cuoi"])) if vi else
-                "Plan attainment %s: %s%% → %s%%" % (en, f(xh["dau"]), f(xh["cuoi"])))})
-        for l_ in (nd.get("lech") or [])[:2]:
-            insights.append({"type": "anomaly", "sentiment": "warning", "message": (
-                "%s: Tỷ lệ đạt lệch bất thường (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])) if vi else
-                "%s: Plan attainment deviates unusually (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])))})
-        for x in nd.get("xep_hang") or []:
-            if x.get("chi_so") != "plan_attainment":
-                continue
-            cao = ", ".join(str(n) for n, _ in x["cao_nhat"][:2])
-            thap = ", ".join(str(n) for n, _ in x["thap_nhat"][:2])
-            insights.append({"type": "ranking", "sentiment": "neutral",
-                             "message": ("Tỷ lệ đạt cao nhất: %s" % cao) if vi else ("Highest attainment: %s" % cao)})
-            insights.append({"type": "ranking", "sentiment": "neutral",
-                             "message": ("Tỷ lệ đạt thấp nhất: %s" % thap) if vi else ("Lowest attainment: %s" % thap)})
-        g = (nd.get("tong") or {}).get("plan_attainment")
-        if isinstance(g, dict) and g.get("gop"):
+            huong = xh.get("huong")
+            if (not isinstance(huong, str) or "dau" not in xh or "cuoi" not in xh):
+                logger.debug("tu_nhan_dinh: bo muc xu_huong thieu khoa/sai kieu")
+            else:
+                en = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}.get(huong, huong)
+                insights.append({"type": "trend", "sentiment": "neutral", "message": (
+                        "Tỷ lệ đạt kế hoạch %s: %s%% → %s%%" % (huong, f(xh["dau"]), f(xh["cuoi"])) if vi else
+                        "Plan attainment %s: %s%% → %s%%" % (en, f(xh["dau"]), f(xh["cuoi"])))})
+        lech = nd.get("lech")
+        if isinstance(lech, list):
+            for l_ in lech[:2]:
+                if not isinstance(l_, dict) or "ten" not in l_ or "z" not in l_ or "gia_tri" not in l_:
+                    logger.debug("tu_nhan_dinh: bo phan tu lech thieu khoa/sai kieu")
+                    continue
+                insights.append({"type": "anomaly", "sentiment": "warning", "message": (
+                    "%s: Tỷ lệ đạt lệch bất thường (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])) if vi else
+                    "%s: Plan attainment deviates unusually (z=%s, %s%%)" % (l_["ten"], l_["z"], f(l_["gia_tri"])))})
+        elif lech is not None:
+            logger.debug("tu_nhan_dinh: bo muc lech thieu khoa/sai kieu")
+        xh_list = nd.get("xep_hang")
+        if isinstance(xh_list, list):
+            for x in xh_list:
+                if not isinstance(x, dict):
+                    logger.debug("tu_nhan_dinh: bo muc xep_hang thieu khoa/sai kieu")
+                    continue
+                if x.get("chi_so") != "plan_attainment":
+                    continue
+                cao_ds, thap_ds = x.get("cao_nhat"), x.get("thap_nhat")
+                if (not isinstance(cao_ds, (list, tuple)) or not isinstance(thap_ds, (list, tuple))
+                        or not all(isinstance(c, (list, tuple)) and len(c) == 2 for c in cao_ds[:2])
+                        or not all(isinstance(c, (list, tuple)) and len(c) == 2 for c in thap_ds[:2])):
+                    logger.debug("tu_nhan_dinh: bo muc xep_hang thieu khoa/sai kieu")
+                    continue
+                cao = ", ".join(str(n) for n, _ in cao_ds[:2])
+                thap = ", ".join(str(n) for n, _ in thap_ds[:2])
+                insights.append({"type": "ranking", "sentiment": "neutral",
+                                 "message": ("Tỷ lệ đạt cao nhất: %s" % cao) if vi else ("Highest attainment: %s" % cao)})
+                insights.append({"type": "ranking", "sentiment": "neutral",
+                                 "message": ("Tỷ lệ đạt thấp nhất: %s" % thap) if vi else ("Lowest attainment: %s" % thap)})
+        elif xh_list is not None:
+            logger.debug("tu_nhan_dinh: bo muc xep_hang thieu khoa/sai kieu")
+        tong = nd.get("tong")
+        g = (tong or {}).get("plan_attainment") if isinstance(tong, dict) else None
+        if isinstance(g, dict) and g.get("gop") and "gia_tri" in g:
             nhan = ten["plan_attainment"][0 if vi else 1]
             insights.append({"type": "summary", "sentiment": "neutral", "message": (
                 "%s toàn bảng (Σthực tế ÷ Σkế hoạch): %s%%" % (nhan, f(g["gia_tri"])) if vi else
                 "%s, whole table (Σactual ÷ Σplan): %s%%" % (nhan, f(g["gia_tri"])))})
+        elif g is not None:
+            logger.debug("tu_nhan_dinh: bo muc tong thieu khoa/sai kieu")
         return {"insights": insights, "suggestions": []}
 
 
