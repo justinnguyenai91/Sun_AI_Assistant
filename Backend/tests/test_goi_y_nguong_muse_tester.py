@@ -41,8 +41,13 @@ def chay(ten, d, kỳ_vong, log_ok=False):
         return
     if r != kỳ_vong:
         loi.append("%s: %r != %r" % (ten, r, kỳ_vong))
-    if not log_ok and cap.rs:
-        loi.append("%s: co log %r" % (ten, [x.getMessage() for x in cap.rs]))
+    # rac khong duoc on canh bao; debug (ten loi) cho phep vi chi bat khi chan doan
+    canh_bao = [x for x in cap.rs if x.levelno >= logging.WARNING]
+    if not log_ok and canh_bao:
+        loi.append("%s: co log %r" % (ten, [x.getMessage() for x in canh_bao]))
+    for x in cap.rs:
+        if "BI_MAT_GIA_TRI" in x.getMessage():
+            loi.append("%s: log lo gia tri %r" % (ten, x.getMessage()))
 
 
 def tn(g, ten="L1", t="yield"):
@@ -97,13 +102,17 @@ chay("str con hash hong", nd([{"chi_so": Boom("yield"), "muc_chung": 1}, e(muc_c
 # e.get gay loi
 class D(dict):
     def get(self, *a, **k):
-        raise ValueError("x")
+        raise ValueError("BI_MAT_GIA_TRI")
 chay("dict con get hong", nd([D(chi_so="yield"), e(muc_chung=3)]),
      [{"loai": "muc_chung", "chi_so": "yield", "gia_tri": 3}])
+# phan tu rac bi bo phai de lai dau vet debug chi co ten loi
+n += 1
+if [x.getMessage() for x in cap.rs] != ["goi_y_nguong bo phan tu (ValueError)"] or \
+        any(x.levelno != logging.DEBUG for x in cap.rs):
+    loi.append("debug khi bo phan tu: %r" % [(x.levelname, x.getMessage()) for x in cap.rs])
 
-if loi:
-    print("HONG:")
-    for x in loi:
-        print(" -", x)
-    sys.exit(1)
-print("DAT - 0 loi / %d ca" % n)
+for x in loi:
+    print(" -", x)
+# mau "DAT|HONG — n loi" de run_all._score doc duoc so loi (ca 17 test_run_all)
+print("%s — %d loi / %d ca" % ("HONG" if loi else "DAT", len(loi), n))
+sys.exit(1 if loi else 0)

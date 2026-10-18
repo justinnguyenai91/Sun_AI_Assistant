@@ -95,7 +95,8 @@ def main():
                 fails += 1
     finally:
         lg.removeHandler(h)
-    print("DAT - %d loi / %d ca" % (fails, len(CASES)))
+    # mau "DAT|HONG — n loi" de run_all._score doc duoc so loi (ca 17 test_run_all)
+    print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", fails, len(CASES)))
     return 1 if fails else 0
 
 

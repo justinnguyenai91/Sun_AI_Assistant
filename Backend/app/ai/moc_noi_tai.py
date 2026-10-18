@@ -629,7 +629,9 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
                             if isinstance(ten, str) and ten != "" and v is not None:
                                 out.append({"loai": "tot_nhat", "chi_so": t, "gia_tri": v, "ten": ten,
                                             "don_vi_dem": nh.get("don_vi_dem")})
-            except Exception:  # noqa: BLE001 -- phan tu rac: bo rieng, giu phan tu tot khac
+            except Exception as ex:  # noqa: BLE001 -- phan tu rac: bo rieng, giu phan tu tot khac
+                # debug + chi ten loi: de lan dau vet khi can, khong lo gia tri vao log, khong on warning
+                logger.debug("goi_y_nguong bo phan tu (%s)", type(ex).__name__)
                 continue
         # Bang khong xep hang duoc (nhieu dong / line) van co muc chung bang
         # tong khong phai dict (nd hong / ban cu) -> khong co muc chung, khong lap qua so nguyen (TypeError)
