@@ -29,7 +29,7 @@ _CONFIG = Path(__file__).resolve().parents[1] / "config" / "time_expressions.yam
 _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
-                          "khung": []}
+                          "khung": [], "khung_tu_ngay": [], "khung_gio_le": []}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -119,17 +119,22 @@ def _load() -> Dict[str, Any]:
             guard[str(k)] = re.compile(p, re.IGNORECASE)
         except re.error as ex:
             logger.error("[ThoiGian] regex sai o range_guard %s: %s", k, ex)
-    khung = []
-    for lang in _LANGS:
-        for p in ((doc.get("time_window") or {}).get(lang) or []):
-            for k, v in macros.items():
-                p = p.replace("@%s@" % k, v)
-            try:
-                khung.append((lang, re.compile(p, re.IGNORECASE)))
-            except re.error as ex:
-                logger.error("[ThoiGian] regex sai o time_window (%s): %s", lang, ex)
+    def _theo_ngon_ngu(ten: str) -> list:
+        ds = []
+        for lang in _LANGS:
+            for p in ((doc.get(ten) or {}).get(lang) or []):
+                for k, v in macros.items():
+                    p = p.replace("@%s@" % k, v)
+                try:
+                    ds.append((lang, re.compile(p, re.IGNORECASE)))
+                except re.error as ex:
+                    logger.error("[ThoiGian] regex sai o %s (%s): %s", ten, lang, ex)
+        return ds
+
     _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints,
-                  guard=guard, groups=_load_groups(doc.get("group_units") or {}), khung=khung)
+                  guard=guard, groups=_load_groups(doc.get("group_units") or {}), khung=_theo_ngon_ngu("time_window"),
+                  khung_tu_ngay=_theo_ngon_ngu("time_window_tu_ngay"),
+                  khung_gio_le=_theo_ngon_ngu("time_window_gio_le"))
     return _CACHE
 
 
@@ -715,15 +720,63 @@ def _khung_gio(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: byt
     return ks
 
 
-def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: date) -> None:
+def _gio_le(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: bytearray, bat_dau: Dict[int, tuple],
+            ks: List[Dict[str, Any]]) -> None:
+    """>= 2 moc gio le NGOAI moi cum da doc ("tu 7h hom qua den 9h"): nguoi dung noi khung gio ma mau khong doc
+    duoc. Bo gio di thi so la ca ngay -> sai ky lang le; moi moc gio le thanh mot cum hoi_lai. Mot moc le giu nhu cu
+    (thuong la ten model/line "7h"). Chay SAU cac muc ngay de cum ngay xen giua ("hom qua") van doc duoc."""
+    le = []
+    for _lang, pat in cfg.get("khung_gio_le") or []:
+        for m in pat.finditer(t):
+            s, en = m.span()
+            if en > s and not any(phu[s:en]):
+                le.append((s, en))
+                _danh_dau(phu, s, en)             # en/vi cung khop "9:10" -> danh dau ngay, khong dem hai lan
+    if len(le) < 2:
+        for s, en in le:
+            phu[s:en] = bytes(en - s)             # tra lai cho trong: mot moc le khong phai cum
+        return
+    for s, en in le:
+        x = _phan_tu(t, s, en, lead, key="time_window", loai="hoi_lai")
+        out.append(x)
+        ks.append(x)
+        bat_dau[s] = ("time_window", "hoi_lai")
+
+
+def _con_tu_ngay_chua_doc(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: bytearray,
+                         ks: List[Dict[str, Any]]) -> bool:
+    """Con tu chi ngay/thu (bang time_window_tu_ngay) nam ngoai moi cum da doc khong."""
+    la_khung = {id(x) for x in ks}
+    vung = [(x["span"][0] - lead, x["span"][1] - lead) for x in out if id(x) not in la_khung]
+    for _lang, pat in cfg.get("khung_tu_ngay") or []:
+        for m in pat.finditer(t):
+            s, en = m.span()
+            if en <= s:
+                continue
+            if all(phu[s:en]) and any(a <= s and en <= b for a, b in vung):
+                continue
+            return True
+    return False
+
+
+def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: date, t: str = "", lead: int = 0,
+                    cfg: Optional[dict] = None, phu: Optional[bytearray] = None) -> None:
     """Ngay cua khung gio: moc MOT ngay khac trong cau, khong co thi hom nay. Khong chac -> hoi lai."""
     if not ks:
         return
-    khac = [x for x in out if x["loai"] == "moc" and x not in ks and x["key"] != "now"]
+    la_khung = {id(x) for x in ks}               # so theo id: "x not in ks" so dict tung cai -> O(n^2) cau dai
+    khac = [x for x in out if x["loai"] == "moc" and id(x) not in la_khung and x["key"] != "now"]
 
     def _hoi(x):
         x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
 
+    # Vong sua 2: cau con tu chi ngay chua doc ("7h-9h ngay mai", "7h-9h thu hai", "7h-9h 10/10") -> ngay cua
+    # khung la ngay do chu khong phai hom nay; khong doc duoc thi hoi lai, khong bao gio ngam hieu hom nay.
+    if len(ks) == 1 and cfg is not None and phu is not None and _con_tu_ngay_chua_doc(t, lead, cfg, out, phu, ks):
+        for x in ks:
+            if x["loai"] == "moc":
+                _hoi(x)
+        return
     if len(ks) > 1 or len(khac) > 1 or (khac and khac[0]["from"] != khac[0]["to"]):
         for x in ks:                              # >= 2 khung / moc nhieu ngay: gio ap cho ngay nao?
             if x["loai"] == "moc":
@@ -748,6 +801,35 @@ def _danh_dau_tuong_lai(d: Optional[Dict[str, Any]], today: date) -> None:
     # Lop goi (app.py) dung co nay de noi "ky chua toi" thay vi di lay so roi ra 0 gia.
     if d and d.get("from") and str(d["from"]) > today.isoformat():
         d["tuong_lai"] = True
+
+
+# Ky tuong lai TUONG DOI moi them o B65-8 (truoc do find khong doc, nen ra ky khac trong cau).
+_TUONG_LAI_TUONG_DOI = frozenset({"next_year"})
+
+
+def _nhuong_ky_da_qua(kq: Dict[str, Any], hs: List[Dict[str, Any]], t: str, cfg: dict,
+                      today: date) -> Dict[str, Any]:
+    """B65-8 L2 vong sua 2: cau tron ky tuong lai tuong doi + ky da qua/dang chay ("nam sau va nam nay") -> find giu
+    moc nhu truoc L1 (khi "nam sau" chua doc duoc, find ra "nam nay"). Lop goi chi bao "ky chua toi" khi MOI cum deu
+    o tuong lai. Ky tuyet doi ("nam 2027 voi nam 2026") giu nguyen nhu cu. Moc thay lay tu hieu_thoi_gian (bat bien)."""
+    if kq["key"] not in _TUONG_LAI_TUONG_DOI or str(kq["from"]) <= today.isoformat():
+        return kq
+    x = next((x for x in hs if x["loai"] == "moc" and x["key"] != "now" and x.get("from")
+              and str(x["from"]) <= today.isoformat()), None)
+    if x is None:
+        return kq
+    a, b = x["span"]
+    lang = kq["lang"]
+    for e in cfg["entries"]:                      # ngon ngu = mau khop dung cum do
+        for lg, pat in e["patterns"]:
+            m = pat.match(t, a)
+            if m is not None and m.end() == b:
+                lang = lg
+                break
+        else:
+            continue
+        break
+    return {"from": x["from"], "to": x["to"], "key": x["key"], "lang": lang, "text": x["text"]}
 
 
 def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
@@ -844,16 +926,17 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
                     gop = next((x for x in hs if x["loai"] == "moc"
                                 and x["span"][0] <= m.start() and m.end() <= x["span"][1]), None)
                 if gop is not None:
-                    return {"from": gop["from"], "to": gop["to"], "key": gop["key"], "lang": lang,
-                            "text": gop["text"]}
+                    kq = {"from": gop["from"], "to": gop["to"], "key": gop["key"], "lang": lang, "text": gop["text"]}
+                    return _nhuong_ky_da_qua(kq, hs, t, cfg, today)
                 # B64-5 v7 (luat A): moc nam da nhuong cho moc cu the dinh sau ("cua 2026 quy 3") ->
                 # khong con trong danh sach; tim tiep o cac muc sau de ra dung moc cu the do.
                 if e["rule"] == "year" and not any(
                         x["loai"] == "moc" and x["key"] == e["key"] and x["text"] == m.group(0).strip()
                         for x in hs):
                     continue
-                return {"from": r[0].isoformat(), "to": r[1].isoformat(),
-                        "key": e["key"], "lang": lang, "text": m.group(0).strip()}
+                kq = {"from": r[0].isoformat(), "to": r[1].isoformat(),
+                      "key": e["key"], "lang": lang, "text": m.group(0).strip()}
+                return _nhuong_ky_da_qua(kq, hs, t, cfg, today)
     return None
 
 
@@ -1013,7 +1096,8 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     _ky_nam_tuong_doi(t, lead, out, phu, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
-    _gan_ngay_khung(ks, out, today)
+    _gio_le(t, lead, cfg, out, phu, bat_dau, ks)
+    _gan_ngay_khung(ks, out, today, t, lead, cfg, phu)
     _them_cum_yeu(t, lead, cfg, out, phu)
     for x in out:
         if x["loai"] == "moc":

@@ -910,6 +910,9 @@ UNIT = [
     # vai s, tester: 178 ca bien parser thoi gian B65-8
     ("B65-8 L1 tester — parser thời gian: 178 ca biên (năm tương đối, nửa năm, kỳ rời, ReDoS)",
      ["tests/test_b65_8_tester.py"], ""),
+    # vai s, tester L2: "nay" giua cau, khung gio, ky tuong lai (cau co dinh)
+    ("B65-8 L2 tester — 'nay' giữa câu, khung giờ (phút/ngày đi kèm), kỳ tương lai 'chưa tới'",
+     ["tests/test_b65_8_l2_tester.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

@@ -898,11 +898,37 @@ range_guard:
 # Rieng en "7-8pm": ve dau tran muon am/pm cua ve sau (time_expressions.py kiem). L2 chi DOC gio; B66 dung.
 time_window:
   vi:
-    - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:@KT@(?P<m1>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:@KT@(?P<m2>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
+    - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m1>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m2>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
   en:
     - '(?:\b(?:from|between)@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?::(?P<m1c>\d{2}))?(?:@KT@(?P<ap1>[ap]\.?m\.?)(?![a-z]))?@KT@(?:to|until|till|thru|through|@GACH@)@KT@(?P<h2>\d{1,2})(?::(?P<m2c>\d{2}))?(?:@KT@(?P<ap2>[ap]\.?m\.?)(?![a-z]))?(?![\d:])'
   ko:
     - '(?:(?P<b1>오전|오후)@KT@)?(?<![\d:/.,])(?P<h1>\d{1,2})@KT@시(?:@KT@(?P<m1>\d{1,2})@KT@분)?@KT@(?:@GACH@|(?:부터|에서)(?:@KT@@GACH@)?)@KT@(?:(?P<b2>오전|오후)@KT@)?(?P<h2>\d{1,2})@KT@시(?:@KT@(?P<m2>\d{1,2})@KT@분)?(?:@KT@까지)?'
+
+# B65-8 L2 (vong sua 2): hai bang di kem khung gio — sua theo LOP, khong va tung cau.
+# time_window_tu_ngay: tu chi ngay/thu ma cac muc tren CHUA doc ("ngay mai", "thu hai", "tomorrow", "내일", "10/10"
+# tran khong nam — co the la ma). Cau co khung gio ma con mot tu nay nam NGOAI moi cum da doc -> khung hoi lai,
+# khong ngam gan hom nay. Them tu moi o day, khong rai regex trong ma.
+time_window_tu_ngay:
+  vi:
+    - 'ng[aà]y@KT@mai|\bmai\b|ng[aà]y@KT@kia|h[oô]m@KT@kia|b[uữ]a@KT@kia|\bm[oố]t\b'
+    - '\bth[uứ]@KT@(?:hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y|[2-8])\b|ch[uủ]@KT@nh[aậ]t|\bcn\b'
+    - '\b(?:h[oô]m|b[uữ]a|ng[aà]y)@KT@(?:tr[uư][oớ]c|n[aọ]|[dđ][oó]|\d{1,2})\b'
+    - '(?<![\w/.:\-])\d{1,2}@KT@[/\-.]@KT@\d{1,2}(?![\w/:\-])'
+  en:
+    - '\b(?:tomorrow|tmr|day\s+after|day\s+before|other\s+day|tonight)\b'
+    - '\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b'
+  ko:
+    - '내일|모레|글피|그제|그저께|[월화수목금토일]요일'
+# time_window_gio_le: mot moc gio (co don vi) dung le. Cau co >= 2 moc gio le NGOAI khung da doc ("tu 7h hom qua
+# den 9h") la co noi khung gio ma khong doc duoc -> hoi lai, khong tra so ca ngay. Mot moc le ("luc 7h", "model 7h")
+# giu nhu cu.
+time_window_gio_le:
+  vi:
+    - '(?<![\w:/.,])\d{1,2}@KT@(?:h|gi[oờ])(?![^\W\d_])(?:\d{2}(?!\d))?|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
+  en:
+    - '(?<![\w:/.,])\d{1,2}(?::\d{2})?@KT@[ap]\.?m\.?(?![a-z])|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
+  ko:
+    - '(?<![\d:/.,])\d{1,2}@KT@시'
 
 # Tu goi y "co nhac toi thoi gian" nhung khong khop muc nao -> ghi log de bo sung.
 unmatched_hints:
