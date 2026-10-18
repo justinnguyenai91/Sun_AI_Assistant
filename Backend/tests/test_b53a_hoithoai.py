@@ -58,7 +58,9 @@ check("id chuoi khong trung", len({c["id"] for c in chains}) == len(chains))
 # B65-4d: H1859 cau that 15/10 (10 luot), record nhu H437
 # B65-4d luot 4: H1860 lop "can cong cu chua co" -> dung la 0 dong, khong co luot kiem so (khong_so)
 CHUOI_RECORD = {"H437": {"min_luot": 3, "chua_cham": {"H437.2"}}, "H1859": {"min_luot": 10},
-                "H1860": {"min_luot": 3, "khong_so": True}}
+                "H1860": {"min_luot": 3, "khong_so": True},
+                # B65-3b: nguong gia dinh — so do ma dem tren bang, khong luot numbers
+                "H7383": {"min_luot": 6, "khong_so": True}}
 for ch in chains:
     cid = ch["id"]
     rec = CHUOI_RECORD.get(cid) or {}
