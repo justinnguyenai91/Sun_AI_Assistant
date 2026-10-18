@@ -2,8 +2,8 @@
 
 Moi so trong chat_text phai truy duoc ve nguon: o so cua bang (rows), tong Σ tung cot, chi_so.gop, ty le tung
 dong, ban nhan dinh, cau hoi, ghi chu / data_notes. So khong truy duoc = "so la" -> ghi log [KiemSo] va khoa
-kiem_so trong messages.response_json. KHONG chan, KHONG sua cau tra loi (bat chan la viec B65-2b, sau khi do
-ty le bao nham tren eval).
+kiem_so trong messages.response_json. Mac dinh KHONG chan, KHONG sua cau tra loi; B65-2b L2: bat co env
+KIEM_SO_CHAN thi app/ai/chan_so.py chan cau LLM viet co so la (viet lai 1 lan -> cau mau).
 
 Luat:
   - Khong chac -> khong gan co, ghi ly do vao loai_tru (ngay / gio / nam / ma line / so thu tu / so 0 / so
@@ -20,6 +20,7 @@ import bisect
 import contextvars
 import logging
 import math
+import os
 import re
 import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -89,7 +90,31 @@ _NHOM_NGHIN = {".": re.compile(r"^\d{1,3}(?:\.\d{3})+$"), ",": re.compile(r"^\d{
 # ------------------------------------------------------------------ nguon (contextvar)
 def begin() -> None:
     """Goi o dau moi cau hoi (canh data_notes.begin)."""
-    _state.set({"rows": [], "nhan_dinh": [], "van_ban": []})
+    _state.set({"rows": [], "nhan_dinh": [], "van_ban": [], "llm_viet": False})
+
+
+def danh_dau_llm() -> None:
+    """B65-2b L2: LLM vua tra chu cho request nay -> cau tra loi co the do LLM viet (chi cau nay moi bi chan)."""
+    try:
+        st = _state.get()
+        if st is not None:
+            st["llm_viet"] = True
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def llm_viet() -> bool:
+    st = _state.get()
+    return bool(st and st.get("llm_viet"))
+
+
+_BAT = ("1", "true", "yes", "on")
+
+
+def bat_chan() -> bool:
+    """Co KIEM_SO_CHAN: chi "1/true/yes/on" (hoa thuong, khoang trang) moi bat; rong / rac / khong dat = tat
+    (mac dinh an toan la hanh vi cu: chi ghi log)."""
+    return str(os.getenv("KIEM_SO_CHAN") or "").strip().lower() in _BAT
 
 
 def ghi_nguon(rows: Any = None, nhan_dinh: Any = None, van_ban: Any = None) -> None:
@@ -580,25 +605,33 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ ghi log
+def nguon_payload(payload: Any) -> Dict[str, Any]:
+    """Nguon da ghi + planner_result.data + data_notes — chung cho ban_ghi (log) va chan_so (chan) de hai noi
+    kiem tren cung mot tap so."""
+    p = payload if isinstance(payload, dict) else {}
+    n = nguon_hien_tai()
+    pr = p.get("planner_result")
+    data = pr.get("data") if isinstance(pr, dict) else None
+    if isinstance(data, list) and data:
+        n["rows"].append(data[:MAX_DONG])
+    try:
+        from app.adapters import data_notes
+        for note in data_notes.snapshot().get("notes") or []:
+            n["van_ban"].extend(str(x) for x in (note if isinstance(note, (list, tuple)) else [note]))
+    except Exception:  # noqa: BLE001
+        pass
+    return n
+
+
 def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any = None,
-            che_bi_mat: Any = None) -> Optional[Dict[str, Any]]:
+            che_bi_mat: Any = None, chan: Any = None) -> Optional[Dict[str, Any]]:
     """Kiem chat_text cua payload tren nguon da ghi + planner_result.data + data_notes, ghi MOT dong log [KiemSo].
 
     che_bi_mat: ham che token (mes_token.scrub_secrets + bi mat cua request) — che cau hoi va doan trich TRUOC khi
     cat, de khong con nua token nao lot ra log / response_json. Tra ban ghi cho response_json (None neu loi)."""
     try:
         p = payload if isinstance(payload, dict) else {}
-        n = nguon_hien_tai()
-        pr = p.get("planner_result")
-        data = pr.get("data") if isinstance(pr, dict) else None
-        if isinstance(data, list) and data:
-            n["rows"].append(data[:MAX_DONG])
-        try:
-            from app.adapters import data_notes
-            for note in data_notes.snapshot().get("notes") or []:
-                n["van_ban"].extend(str(x) for x in (note if isinstance(note, (list, tuple)) else [note]))
-        except Exception:  # noqa: BLE001
-            pass
+        n = nguon_payload(p)
         q = str(cau_hoi or "")
         text = p.get("chat_text")
         if che_bi_mat is not None:
@@ -611,6 +644,8 @@ def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any
                "cau_hoi": _lam_sach(q)[:CAU_HOI_LOG], "so_cau": kq["so_cau"],
                "so_la_tong": len(kq["so_la"]), "so_la": kq["so_la"][:MAX_SO_LA_LOG],
                "loai_tru": kq["loai_tru"], "ky_thuat": kiem_ky_thuat(text, n)}
+        if chan is not None:  # B65-2b L2: chi co khi bat co -> log / response_json cu giu nguyen khi tat
+            rec["chan"] = chan
         import json as _json
         logger.info("[KiemSo] " + _json.dumps(rec, ensure_ascii=False, default=str))
         return rec

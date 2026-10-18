@@ -957,4 +957,11 @@ async def _groq_call(messages: list, max_tokens: int | None = None) -> str | Non
     if choice.get("finish_reason") == "length":
         logger.warning("Cau tra loi bi cat vi cham tran max_tokens=%s "
                        "(tang SYNTHESIS_MAX_TOKENS neu con lap lai)", max_tokens)
+    if text:
+        # B65-2b L2: chi cau do LLM viet moi bi chan khi co so la; cau tat dinh co so la chi ghi log
+        try:
+            from app.ai import kiem_so
+            kiem_so.danh_dau_llm()
+        except Exception:  # noqa: BLE001
+            pass
     return text or None

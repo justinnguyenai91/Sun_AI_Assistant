@@ -198,6 +198,11 @@ UNIT = [
      ["tests/test_b65_2b_l1_tester.py"], ""),
     ("B65-2b L1b tester — siết '≈ số tròn': sai số min(nửa đơn vị, 5 %), 1 chữ số có nghĩa, cụm xấp xỉ ngay trước số, 약/정도",
      ["tests/test_b65_2b_l1b_tester.py"], ""),
+    ("B65-2b L2 — cờ KIEM_SO_CHAN tắt = payload y hệt; bật: câu LLM có số lạ viết lại 1 lượt → câu mẫu nhận định "
+     "(0 số lạ) / câu cố định; câu tất định chỉ log; Groq lỗi/hết giờ/rỗng; vi/en/ko; đột biến",
+     ["tests/test_b65_2b_l2.py"], ""),
+    ("B65-2b L2 tester — câu đúng không bị thay, câu sai bị thay, câu mẫu không nhãn nội bộ / đúng ngôn ngữ, ContextVar song song, cờ tắt byte-y-hệt nhiều nhánh, lịch sử",
+     ["tests/test_b65_2b_l2_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
