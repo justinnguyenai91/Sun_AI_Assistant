@@ -79,6 +79,50 @@ def _t(lang: str, vi: str, en: str) -> str:
     return en if lang == "en" else vi
 
 
+def _ten_cot(cot: Any, lang: Any) -> str:
+    """Nhan hien thi cua ten cot cho cau ly do / ghi chu nguoi dung doc.
+
+    Dung mot nguon nhan (app.response_blocks.column_label, import TRE de tranh vong import).
+    Moi loi -> giu khoa goc (str(cot))."""
+    try:
+        from app.response_blocks import column_label
+
+        return column_label(str(cot), str(lang) if isinstance(lang, str) else "vi")
+    except Exception:  # noqa: BLE001 — nhan hong thi giu khoa goc
+        try:
+            return str(cot)
+        except Exception:  # noqa: BLE001
+            return ""
+
+
+def _nhieu_cot(cots: Any, lang: Any) -> str:
+    """Chuoi nhan hien thi cua danh sach cot, bo trung giu thu tu theo nhan."""
+    if not isinstance(cots, (list, tuple)):
+        try:
+            return str(cots)
+        except Exception:  # noqa: BLE001
+            return ""
+    thay: List[str] = []
+    for c in cots:
+        n = _ten_cot(c, lang)
+        if n not in thay:
+            thay.append(n)
+    return ", ".join(thay)
+
+
+def _ds_gach(cots: Sequence[str], lang: Any) -> str:
+    """Danh sach cot noi bang '/' — doi tung khoa sang nhan roi bo trung giu thu tu."""
+    try:
+        thay: List[str] = []
+        for c in cots:
+            n = _ten_cot(c, lang)
+            if n not in thay:
+                thay.append(n)
+        return "/".join(thay)
+    except Exception:  # noqa: BLE001
+        return "/".join(str(c) for c in cots)
+
+
 def _sach(v: Any) -> str:
     """Chuoi da bo ky tu an / dieu khien, gop khoang trang. Khong phai chuoi -> ''."""
     if not isinstance(v, str):
@@ -157,10 +201,10 @@ def _doc_cot(rows: List[dict], cot: str, lang: str) -> Tuple[Optional[List[float
         v = chi_so.so(raw)
         if v is None:
             if raw in (None, ""):
-                return None, _t(lang, "dòng %d (%s) thiếu số ở cột %s" % (i, _nhan(r, i, lang), cot),
-                                "row %d (%s) has no value in column %s" % (i, _nhan(r, i, "en"), cot))
-            return None, _t(lang, "dòng %d (%s) cột %s không đọc được số (%r)" % (i, _nhan(r, i, lang), cot, raw),
-                            "row %d (%s) column %s is not a readable number (%r)" % (i, _nhan(r, i, "en"), cot, raw))
+                return None, _t(lang, "dòng %d (%s) thiếu số ở cột %s" % (i, _nhan(r, i, lang), _ten_cot(cot, lang)),
+                                "row %d (%s) has no value in column %s" % (i, _nhan(r, i, "en"), _ten_cot(cot, "en")))
+            return None, _t(lang, "dòng %d (%s) cột %s không đọc được số (%r)" % (i, _nhan(r, i, lang), _ten_cot(cot, lang), raw),
+                            "row %d (%s) column %s is not a readable number (%r)" % (i, _nhan(r, i, "en"), _ten_cot(cot, "en"), raw))
         vals.append(v)
     return vals, ""
 
@@ -185,25 +229,25 @@ def _chon_cot_cong(rows: List[dict], cot: Optional[str], lang: str) -> Tuple[Opt
     if cot:
         if la_cot_ty_le(cot):
             return None, _t(lang, "cột %s là tỷ lệ (%%) — không cộng/chia tỷ lệ theo dòng; hỏi 'trung bình' để gộp "
-                                  "Σtử ÷ Σmẫu" % cot,
+                                  "Σtử ÷ Σmẫu" % _ten_cot(cot, lang),
                             "column %s is a rate (%%) — rates are not added; ask for the 'average' to pool "
-                            "Σnumerator ÷ Σdenominator" % cot)
+                            "Σnumerator ÷ Σdenominator" % _ten_cot(cot, "en"))
         if cot in _COT_TRUNG_BINH_SAN:
-            return None, _t(lang, "cột %s đã là trung bình của nhóm — không cộng/lấy trung bình lại" % cot,
-                            "column %s is already a group average — not summed or re-averaged" % cot)
+            return None, _t(lang, "cột %s đã là trung bình của nhóm — không cộng/lấy trung bình lại" % _ten_cot(cot, lang),
+                            "column %s is already a group average — not summed or re-averaged" % _ten_cot(cot, "en"))
         if cot not in _COT_CONG:
-            return None, _t(lang, "chưa biết cột %s có cộng được không — không tính" % cot,
-                            "not sure column %s can be added — not computed" % cot)
+            return None, _t(lang, "chưa biết cột %s có cộng được không — không tính" % _ten_cot(cot, lang),
+                            "not sure column %s can be added — not computed" % _ten_cot(cot, "en"))
         if not any(cot in r for r in rows):
-            return None, _t(lang, "bảng không có cột %s" % cot, "the table has no column %s" % cot)
+            return None, _t(lang, "bảng không có cột %s" % _ten_cot(cot, lang), "the table has no column %s" % _ten_cot(cot, "en"))
         return cot, ""
     co = [c for c in _COT_CONG if any(c in r for r in rows)]
     if len(co) == 1:
         return co[0], ""
     if not co:
         return None, _t(lang, "bảng không có cột số cộng được", "the table has no additive numeric column")
-    return None, _t(lang, "chưa rõ tính trên cột nào (%s)" % ", ".join(co),
-                    "unclear which column to use (%s)" % ", ".join(co))
+    return None, _t(lang, "chưa rõ tính trên cột nào (%s)" % _nhieu_cot(co, lang),
+                    "unclear which column to use (%s)" % _nhieu_cot(co, "en"))
 
 
 def _loc_dong(rows: List[dict], dong: Optional[List[str]], lang: str) -> Tuple[Optional[List[dict]], str]:
@@ -256,8 +300,8 @@ def _trung_binh(out, rows, spec, lang, cat):
     if cot and la_cot_ty_le(cot):
         ten = _COT_TY_LE.get(cot)
         if ten is None:
-            return _khong(out, _t(lang, "cột %s là tỷ lệ không có tử/mẫu trong bảng — không lấy trung bình cộng %%" % cot,
-                                  "column %s is a rate without numerator/denominator — no plain average of %%" % cot))
+            return _khong(out, _t(lang, "cột %s là tỷ lệ không có tử/mẫu trong bảng — không lấy trung bình cộng %%" % _ten_cot(cot, lang),
+                                  "column %s is a rate without numerator/denominator — no plain average of %%" % _ten_cot(cot, "en")))
         g = chi_so.gop(rows, ten)
         if not g.get("gop"):
             return _khong(out, _t(lang, "không gộp được %s: %s" % (cot, g.get("ly_do")),
@@ -294,8 +338,8 @@ def _ty_trong(out, rows, spec, lang, cat):
     if vals is None:
         return _khong(out, ld)
     if any(v < 0 for v in vals):
-        return _khong(out, _t(lang, "cột %s có số âm — tỷ trọng không có nghĩa" % cot,
-                              "column %s has negative values — share is meaningless" % cot))
+        return _khong(out, _t(lang, "cột %s có số âm — tỷ trọng không có nghĩa" % _ten_cot(cot, lang),
+                              "column %s has negative values — share is meaningless" % _ten_cot(cot, "en")))
     t = _tong_huu_han(vals)
     if t is None or t <= 0:
         return _khong(out, _t(lang, "tổng %s = %s — không chia được" % (cot, _fmt(t)),
@@ -317,9 +361,9 @@ def _tren(out, rows, spec, lang, cat, he_so: str):
         return _khong(out, ld)
     c_loi, c_sl = _cot_dau(chon, _LOI), _cot_dau(chon, _SL)
     if c_loi is None or c_sl is None:
-        return _khong(out, _t(lang, "bảng thiếu cột số lỗi (%s) hoặc sản lượng (%s)" % ("/".join(_LOI), "/".join(_SL)),
+        return _khong(out, _t(lang, "bảng thiếu cột số lỗi (%s) hoặc sản lượng (%s)" % (_ds_gach(_LOI, lang), _ds_gach(_SL, lang)),
                               "the table lacks a defect column (%s) or an output column (%s)"
-                              % ("/".join(_LOI), "/".join(_SL))))
+                              % (_ds_gach(_LOI, "en"), _ds_gach(_SL, "en"))))
 
     def mot(loi, sl):
         if he_so == "ppm":
@@ -354,7 +398,7 @@ def _chenh_lech(out, rows, spec, lang, cat):
     if not cot:
         return _khong(out, _t(lang, "chưa rõ so cột nào", "unclear which column to compare"))
     if not any(cot in r for r in rows):
-        return _khong(out, _t(lang, "bảng không có cột %s" % cot, "the table has no column %s" % cot))
+        return _khong(out, _t(lang, "bảng không có cột %s" % _ten_cot(cot, lang), "the table has no column %s" % _ten_cot(cot, "en")))
     dong = spec.get("dong") or []
     if not dong and len(rows) == 2:
         idx = [0, 1]
@@ -377,8 +421,8 @@ def _chenh_lech(out, rows, spec, lang, cat):
     a, b = rows[idx[0]], rows[idx[1]]
     va, vb = chi_so.so(a.get(cot)), chi_so.so(b.get(cot))
     if va is None or vb is None:
-        return _khong(out, _t(lang, "cột %s không đọc được số ở một trong hai dòng (%r, %r)" % (cot, a.get(cot), b.get(cot)),
-                              "column %s is unreadable in one of the rows (%r, %r)" % (cot, a.get(cot), b.get(cot))))
+        return _khong(out, _t(lang, "cột %s không đọc được số ở một trong hai dòng (%r, %r)" % (_ten_cot(cot, lang), a.get(cot), b.get(cot)),
+                              "column %s is unreadable in one of the rows (%r, %r)" % (_ten_cot(cot, "en"), a.get(cot), b.get(cot))))
     d = va - vb
     if not math.isfinite(d):
         return _khong(out, _t(lang, "hiệu không hữu hạn", "the difference is not finite"))
@@ -445,13 +489,13 @@ def _chenh_ky(out, rows, spec, lang, cat):
         if cot is None:
             co = [c for c in _COT_CONG if all(r.get(c) not in (None, "") for r in rows)]
             if len(co) != 1:
-                return _khong(out, _t(lang, "chưa rõ so cột nào (%s)" % (", ".join(co) or "không có cột số"),
-                                      "unclear which column to compare (%s)" % (", ".join(co) or "no numeric column")))
+                return _khong(out, _t(lang, "chưa rõ so cột nào (%s)" % (_nhieu_cot(co, lang) or "không có cột số"),
+                                      "unclear which column to compare (%s)" % (_nhieu_cot(co, "en") or "no numeric column")))
             cot = co[0]
     ty_le = la_cot_ty_le(cot)
     if not ty_le and cot not in _COT_CONG:
-        return _khong(out, _t(lang, "chưa biết cột %s có so được không — không tính" % cot,
-                              "not sure column %s can be compared — not computed" % cot))
+        return _khong(out, _t(lang, "chưa biết cột %s có so được không — không tính" % _ten_cot(cot, lang),
+                              "not sure column %s can be compared — not computed" % _ten_cot(cot, "en")))
     # Gom theo ky: moi ky mot dong (ty le) hoac cong cac dong cung ky (cot cong duoc)
     ky: Dict[str, List[dict]] = {}
     ten_ky: Dict[str, str] = {}
@@ -535,8 +579,8 @@ def _chenh_ky(out, rows, spec, lang, cat):
             out["ghi_chu"].append(_t(lang, "mỗi kỳ cộng các dòng cùng kỳ", "rows of the same period are summed"))
     out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s (%s → %s)" % (cot, ns, cot, nt, _fmt(vs), _fmt(vt), _fmt(vt), _fmt(vs))
     if mac_dinh:
-        out["ghi_chu"].append(_t(lang, "câu không nêu chỉ số — dùng cột %s (thực tế); muốn chỉ số khác thì nêu tên" % cot,
-                                 "no metric named — used column %s (actual); name another metric if needed" % cot))
+        out["ghi_chu"].append(_t(lang, "câu không nêu chỉ số — dùng cột %s (thực tế); muốn chỉ số khác thì nêu tên" % _ten_cot(cot, lang),
+                                 "no metric named — used column %s (actual); name another metric if needed" % _ten_cot(cot, "en")))
     return out
 
 
@@ -546,7 +590,7 @@ def _dem(out, rows, spec, lang, cat):
     cot = spec.get("cot")
     if cot:
         if not any(cot in r for r in rows):
-            return _khong(out, _t(lang, "bảng không có cột %s" % cot, "the table has no column %s" % cot))
+            return _khong(out, _t(lang, "bảng không có cột %s" % _ten_cot(cot, lang), "the table has no column %s" % _ten_cot(cot, "en")))
         # Dem gia tri KHAC NHAU: bang noi nhieu dong cung mot line khong duoc dem line hai lan
         ds = {_khoa(r.get(cot)) for r in rows if r.get(cot) not in (None, "")} - {""}
         out["ket_qua"].append({"nhan": _t(lang, "số giá trị khác nhau của %s" % cot, "distinct values of %s" % cot),
@@ -562,8 +606,8 @@ def _tt_kh(chon: List[dict], muc_tieu: Optional[float], lang: str) -> Tuple[Opti
     """(thuc te, ke hoach/muc tieu) cong qua cac dong. Thieu / khong doc / am -> (None, None, ly do)."""
     c_sl = _cot_dau(chon, _SL)
     if c_sl is None:
-        return None, None, _t(lang, "bảng thiếu cột sản lượng (%s)" % "/".join(_SL),
-                              "the table lacks an output column (%s)" % "/".join(_SL))
+        return None, None, _t(lang, "bảng thiếu cột sản lượng (%s)" % _ds_gach(_SL, lang),
+                              "the table lacks an output column (%s)" % _ds_gach(_SL, "en"))
     sl, ld = _doc_cot(chon, c_sl, lang)
     if sl is None:
         return None, None, ld
@@ -672,8 +716,8 @@ def _du_bao(out, rows, spec, lang, cat, nha_may, ky_dang_chay, lich):
         return _khong(out, _ly_do_cat(lang, len(rows)))
     c_sl = _cot_dau(chon, _SL)
     if c_sl is None:
-        return _khong(out, _t(lang, "bảng thiếu cột sản lượng (%s)" % "/".join(_SL),
-                              "the table lacks an output column (%s)" % "/".join(_SL)))
+        return _khong(out, _t(lang, "bảng thiếu cột sản lượng (%s)" % _ds_gach(_SL, lang),
+                              "the table lacks an output column (%s)" % _ds_gach(_SL, "en")))
     sl, ld = _doc_cot(chon, c_sl, lang)
     if sl is None:
         return _khong(out, ld)
@@ -934,8 +978,9 @@ def bi_phu_dinh(cau: Any, loai: Any, path: Optional[str] = None) -> bool:
     da tu choi phep do; spec cua bo chon cho loai nay cung bo (H-437)."""
     try:
         return any(l == loai and pd for l, pd in _cac_khop(cau, _mau(path)))
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception as e:  # noqa: BLE001 — khong chac -> khong lam: mac dinh bi phu dinh
+        logger.warning("[PhepTinh] bi_phu_dinh loi %s", type(e).__name__)
+        return True
 
 
 def doan_loai(cau: Any, path: Optional[str] = None, bo_loai: Iterable[str] = ()) -> Optional[str]:
