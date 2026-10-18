@@ -4034,6 +4034,17 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
         pass
     session_id = payload.get("session_id") or ctx.get("session_id")
 
+    # B65-2b L2: co KIEM_SO_CHAN bat -> cau LLM viet co so la duoc viet lai / thay cau mau TRUOC khi dung blocks
+    # (blocks + lich su mang cau da chan). Co tat -> None, payload khong dung toi.
+    _chan = None
+    if status < 400:
+        try:
+            from app.ai import chan_so
+            _chan = await chan_so.xu_ly(payload, question, locale)
+        except Exception as e:  # noqa: BLE001 — chan hong khong duoc lam vo cau tra loi
+            logger.warning("[KiemSo] chan bo qua: %s", type(e).__name__)
+            _chan = None
+
     if status < 400:
         try:
             payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
@@ -4070,7 +4081,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             from app.adapters import mes_token as _mt_ks
             _bm_ks = _request_secrets(request, authorization, body_ctx)
             _kiem = kiem_so.ban_ghi(payload, question, request_id=ctx.get("request_id"), answer_kind=_ak,
-                                    che_bi_mat=lambda s: _mt_ks.scrub_secrets(s, _bm_ks))
+                                    che_bi_mat=lambda s: _mt_ks.scrub_secrets(s, _bm_ks), chan=_chan)
         except Exception as e:  # noqa: BLE001 — tang log khong duoc lam vo cau tra loi
             logger.warning("[KiemSo] bo qua: %s", type(e).__name__)
             _kiem = None
