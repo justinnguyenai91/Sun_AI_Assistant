@@ -22,6 +22,7 @@ from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.planner import planner
 from app.planner.chi_so import so as _so_chung
+from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
@@ -666,6 +667,13 @@ def _co_hoi_lai_tg(*caus: str) -> bool:
                for c in caus if c for x in time_expressions.hieu_thoi_gian(str(c)))
 
 
+def _chan_bang_cu_vi_tu_ky(text) -> bool:
+    """B69: cau hoi-ve-bang-cu ma co tu chi ky khong doc duoc ("hqua line nào cao nhất") -> bang cu la cua ky KHAC,
+    khong duoc tra loi tu no; cau di xuong cong hoi ky."""
+    t = str(text or "")
+    return co_tu_chi_ky(t) and not _has_period(t)
+
+
 def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
     """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
     t = str(text or "")
@@ -677,6 +685,10 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str
         return True
     if _has_period(t):
         return False
+    # B69: cau CO tu chi ky ("hqua", "tuần trc", "this morning") ma bo doc khong ra moc -> nguoi dung dang hoi mot
+    # ky KHAC; ke thua ky cu ben duoi se tra so ky cu cho cau hoi ky khac. Phai hoi lai, ke ca khi phien da co ky.
+    if co_tu_chi_ky(t) and not (isinstance(tool_plan, dict) and tool_plan.get("kind") == "chat"):
+        return True
     sc = saved_ctx or {}
     if sc.get("last_time_from") and sc.get("last_time_to"):
         return False                       # cau tiep noi: ke thua ky dang xem
@@ -2910,7 +2922,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
 
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
-            _qa_resp = await _tra_loi_bang_cu()
+            if _chan_bang_cu_vi_tu_ky(user_input):
+                # B69: bang cu la cua ky KHAC -> khong tra loi tu no; xuong planner, cong _needs_period_question
+                # ben duoi hoi ky (va kiem token ngay duoi nhu moi lan roi ve planner)
+                logger.info("[HoiLai] hoi ve bang cu nhung co tu chi ky khong doc duoc -> hoi ky")
+                rewrite_meta = dict(rewrite_meta, kind="data_query")
+                _qa_resp = None
+            else:
+                _qa_resp = await _tra_loi_bang_cu()
             if _qa_resp is not None:
                 return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
