@@ -469,7 +469,8 @@ def case_user_id():
     db = _Db()
 
     async def fake_last(session_id):
-        return EXPORT_ROWS
+        # B68: chi phien da ghi (co cuoc) moi co bang tam — sid moi ma da co bang = mo coi -> phien_hop_le cap sid moi
+        return EXPORT_ROWS if session_id in db.convs else None
 
     database.get_db_session = lambda: _DbCtx(db)
     redis_cache.cache.get_last_result = fake_last

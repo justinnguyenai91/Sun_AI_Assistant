@@ -385,10 +385,14 @@ def part_b(c, dsn):
     r = fb(c, "chu-sp", "RFE2", "up")
     check("B59 record_exchange(user_id=None) (FE cu) -> /feedback 404 (%s)" % r.status_code,
           r.status_code == 404 and r.text == r404.text)
-    # Phien cu (user_id NULL) duoc FE moi hoi tiep -> record_exchange gan user_id -> ca tin cu bo phieu duoc
+    # B68: phien cu (user_id NULL) KHONG con bi nguoi co userId chiem (truoc day B59 gan chu luon -> doc duoc lich su
+    # cua nguoi truoc). /analyze cap session_id moi cho ca nay; goi thang record_exchange thi khong ghi gi.
     rec("sFE2", "chu-sp", "RFE3")
     r = fb(c, "chu-sp", "RFE3", "up")
-    check("B59 phien cu hoi tiep co userId -> tin moi 200 (%s)" % r.status_code, r.status_code == 200)
+    check("B68 phien chua co chu, hoi tiep co userId -> khong ghi, /feedback 404 (%s)" % r.status_code,
+          r.status_code == 404 and r.text == r404.text)
+    check("B68 phien chua co chu van khong co chu",
+          q("SELECT user_id FROM conversations WHERE session_id = 'sFE2'") == [(None,)])
     logging.getLogger("app.models.database").removeHandler(cap)
     conn.close()
 
