@@ -588,6 +588,17 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
 
 
 # ------------------------------------------------------------------ goi y nguong (cho B65-3b luot 2)
+def _so_huu_han(v: Any) -> Optional[Any]:
+    """int/float that (khong bool), huu han -> giu NGUYEN gia tri; khac -> None. Khong ep kieu chuoi."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        ok = math.isfinite(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if ok else None
+
+
 def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
     """Goi y nguong tu moc noi tai cho cau hoi "cham theo ...?" (Chuan 15/10 muc 4): chi "muc chung bang" va "line tot
     nhat"; chi chi so co chieu tot ro (khong ro thi "tot nhat" vo nghia). TB 3 thang them o luot 3."""
@@ -599,23 +610,36 @@ def goi_y_nguong(nd: Any, ds: Any = None) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
         da = set()
         for e in nh.get("chi_so") if isinstance(nh.get("chi_so"), list) else []:
-            t = e.get("chi_so") if isinstance(e, dict) else None
-            if not isinstance(t, str) or _chieu(t) is None:
+            try:
+                t = e.get("chi_so") if isinstance(e, dict) else None
+                if not isinstance(t, str) or _chieu(t) is None:
+                    continue
+                da.add(t)
+                if e.get("muc_chung") is not None:
+                    m = _so_huu_han(e.get("muc_chung"))
+                    if m is not None:
+                        out.append({"loai": "muc_chung", "chi_so": t, "gia_tri": m})
+                if e.get("tot_nhat"):
+                    tn = e.get("tot_nhat")
+                    if isinstance(tn, (list, tuple)) and len(tn) >= 1:
+                        o0 = tn[0]
+                        if isinstance(o0, (list, tuple)) and len(o0) >= 2:
+                            ten, vv = o0[0], o0[1]
+                            v = _so_huu_han(vv)
+                            if isinstance(ten, str) and ten != "" and v is not None:
+                                out.append({"loai": "tot_nhat", "chi_so": t, "gia_tri": v, "ten": ten,
+                                            "don_vi_dem": nh.get("don_vi_dem")})
+            except Exception as ex:  # noqa: BLE001 -- phan tu rac: bo rieng, giu phan tu tot khac
+                # debug + chi ten loi: de lan dau vet khi can, khong lo gia tri vao log, khong on warning
+                logger.debug("goi_y_nguong bo phan tu (%s)", type(ex).__name__)
                 continue
-            da.add(t)
-            if e.get("muc_chung") is not None:
-                out.append({"loai": "muc_chung", "chi_so": t, "gia_tri": e["muc_chung"]})
-            if e.get("tot_nhat"):
-                ten, v = e["tot_nhat"][0][0], e["tot_nhat"][0][1]
-                out.append({"loai": "tot_nhat", "chi_so": t, "gia_tri": v, "ten": ten,
-                            "don_vi_dem": nh.get("don_vi_dem")})
         # Bang khong xep hang duoc (nhieu dong / line) van co muc chung bang
         # tong khong phai dict (nd hong / ban cu) -> khong co muc chung, khong lap qua so nguyen (TypeError)
         for t in (nd.get("tong") if isinstance(nd.get("tong"), dict) else {}):
             if t in da or _chieu(t) is None or not isinstance(nd.get("so_dong"), int) or nd["so_dong"] < 2:
                 continue
             m = _muc_chung(nd, t)
-            if m is not None:
+            if _so_huu_han(m) is not None:
                 out.append({"loai": "muc_chung", "chi_so": t, "gia_tri": m})
         return out
     except Exception as e:  # noqa: BLE001

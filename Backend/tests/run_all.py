@@ -937,6 +937,9 @@ UNIT = [
     ("B65-3c lượt 1 tester — mốc nội tại: số trong lời ⊂ tap_hop_le (vi/en), 500 line ≤ 900 ký tự, plan=0/NaN/chuỗi, "
      "now trước/đúng biên/sau ca, lịch NaN không ném, 7 đột biến (DJVN, ky_mo, nhiều ngày, dấu nhịp, Σ/Σ, bất thường, chiều)",
      ["tests/test_moc_noi_tai_tester.py"], ""),
+    # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
+    ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
+     ["tests/test_goi_y_nguong_muse.py", "tests/test_goi_y_nguong_muse_tester.py"], ""),
     # ~5 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 13 dot bien (mkdtemp)
     ("B67 lượt 1 — danh mục màn hình → API → tên tham số (không giá trị, không người dùng)",
      ["tests/test_b67_danh_muc.py"], ""),
