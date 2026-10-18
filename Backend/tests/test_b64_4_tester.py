@@ -226,9 +226,11 @@ check("log loi chi in ten loai", any("RuntimeError" in m for m in h.ds), h.ds)
 
 # ---- hop dong: ten cot chuan khong doi, tai lieu FE con khop
 # columns.py: da kiem bang AST o tren (chi than _num duoc doi, B65-2); o day giu nguyen tai lieu FE
-p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "../docs/huong-dan-FE-tich-hop-Sun.md"],
+# B68 them 2 dong (session_id moi khi sid cua nguoi khac) -> chi cho THEM dong, khong sua / xoa dong hop dong cu
+p = subprocess.run(["git", "diff", "--numstat", "55c7489", "HEAD", "--", "../docs/huong-dan-FE-tich-hop-Sun.md"],
                    cwd=BACKEND, capture_output=True, text=True)
-check("hop dong cot / huong dan FE khong doi", p.returncode != 0 or p.stdout.strip() == "", p.stdout)
+_xoa = [ln.split("\t")[1] for ln in p.stdout.splitlines() if ln.count("\t") >= 2]
+check("hop dong cot / huong dan FE khong doi (chi them dong)", p.returncode != 0 or all(x == "0" for x in _xoa), p.stdout)
 if _goc.returncode == 0:
     check("hop dong cot: ALIASES va ham khac cua columns.py khong doi", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
 

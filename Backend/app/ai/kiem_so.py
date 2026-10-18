@@ -487,18 +487,28 @@ def tap_hop_le(nguon: Any, cau_hoi: Any = None) -> List[float]:
 # B65-2b: "≈ / khoảng / gần + so tron" — LLM lam tron mot tong ("khoảng 1 020 000" cho Σ 1 019 894). Chi nhan khi
 # so lam tron nam trong nua don vi cua chu so khac 0 cuoi cung VA so goc la mot TONG cot / tong theo nhan cua bang
 # (khong so voi moi o: so tron nghin co nua don vi ±500 se trung o nao do).
-_XAP_XI = re.compile(r"(?:≈|~|∼|\bkhoang|\bgan|\bxap\s*xi|\bchung|\btam|\baround|\babout|\bapprox\w*|\broughly"
-                     r"|\bnearly|\balmost)[\s*:]*$")
+# Chi cum xap xi DUNG NGAY TRUOC so, xet tren ban CO DAU: "chung"/"tam" khong dau trung "chúng"/"tâm" (vd "tâm điểm
+# 1 000") -> chi nhan "chừng"/"tầm" co dau; ban khong dau chi nhan khoang/gan/xap xi (khong mo ho).
+_XAP_XI = re.compile(r"(?:≈|~|∼|(?<!\w)(?:khoảng|khoang|gần|gan|xấp\s*xỉ|xap\s*xi|chừng|tầm|약|about|around|approx\.?"
+                     r"|approximately|roughly)(?!\w))[ \t\u00a0*:]*$")
+# Han Quoc dat "정도" SAU so ("1 000 정도")
+_XAP_XI_SAU = re.compile(r"[\d.,\s\u00a0\u202f]*?\d[ \t\u00a0]*정도")
 
 
 def _tron_khop_tong(tong_ds: List[float], v: float) -> bool:
+    """So tron "≈ v" khop mot tong cua bang.
+
+    Sai so = min(nua don vi chu so cuoi, 5 % v): "≈ 1 000 000" khong duoc nuot moi tong 500 000..1 500 000.
+    So tron phai co >= 2 chu so co nghia (>= 1 khi v <= 10 000): "≈ 2 000 000" qua tho, khop gan nhu moi tong."""
     if not tong_ds or v < 100 or v != int(v):
         return False
     n, z = int(v), 0
     while n % 10 == 0 and z < 9:
         n //= 10
         z += 1
-    return z >= 1 and _co_trong(tong_ds, v, 0.5 * 10 ** z)
+    if z < 1 or (len(str(n)) < 2 and v > 10000):
+        return False
+    return _co_trong(tong_ds, v, min(0.5 * 10 ** z, 0.05 * v))
 
 
 def _co_trong(tap: List[float], v: float, sai: float) -> bool:
@@ -549,8 +559,8 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
                 khop = all(any(_co_trong(tap, v, 0.5 * 10 ** (-d) + 1e-9 * max(1.0, v)) for v, d in ds)
                            for ds in phan)
             if not khop and not pct and not he_so and tong_ds:
-                truoc = "".join(_gap_ky_tu(c) for c in goc[max(0, _p - 16):_p])
-                if _XAP_XI.search(truoc):
+                truoc = unicodedata.normalize("NFC", goc[max(0, _p - 20):_p].lower())
+                if _XAP_XI.search(truoc) or _XAP_XI_SAU.match(goc, _p):
                     khop = any(d == 0 and _tron_khop_tong(tong_ds, v) for v, d in docs)
             if not khop:
                 tu = max(0, _p - 12)

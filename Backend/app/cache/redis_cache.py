@@ -22,6 +22,17 @@ LLM_RESULT_TTL = 1800  # 30 minutes
 SESSION_TTL = 3600  # 1 hour
 
 
+def khoa_chu_phien(session_id: str) -> str:
+    return f"session:{session_id}:chu"
+
+
+def khoa_phien(session_id: str) -> list:
+    """B68: MOI khoa Redis gan voi mot sid, liet ke mot cho. Them khoa theo sid moi -> them vao day,
+    neu khong xoa phien se bo sot va nguoi dung lai sid doc duoc du lieu cu."""
+    return [f"session:{session_id}", f"session:{session_id}:last_result",
+            f"session:{session_id}:last_result_cat", khoa_chu_phien(session_id)]
+
+
 class RedisCache:
     """Redis cache manager."""
     
@@ -139,6 +150,22 @@ class RedisCache:
     async def set_last_result(self, session_id: str, rows: list):
         """Cache the latest result rows so follow-up questions can be answered without re-querying MES."""
         await self.set(f"session:{session_id}:last_result", rows, ttl=SESSION_TTL)
+
+    async def set_chu_phien(self, session_id: str, user_id: Optional[str], ttl: int = SESSION_TTL):
+        """B68: chu cua du lieu Redis theo sid (None = an danh). Ghi TRUOC bang: ghi chu loi thi bang
+        thanh mo coi -> phien_hop_le coi la khong ro chu -> cap phien moi (an toan)."""
+        await self.set(khoa_chu_phien(session_id), {"u": user_id}, ttl=ttl)
+
+    async def get_chu_phien(self, session_id: str) -> Optional[dict]:
+        """{"u": user_id} neu da ghi chu; None = khong co / sai dang (coi nhu khong ro chu)."""
+        v = await self.get(khoa_chu_phien(session_id))
+        return v if isinstance(v, dict) and "u" in v else None
+
+    async def xoa_phien(self, session_id: str):
+        """Xoa MOI khoa Redis theo sid (danh sach o khoa_phien) — xoa cuoc tro chuyen ma con bang tam
+        thi nguoi khac dung lai sid van doc duoc."""
+        for k in khoa_phien(session_id):
+            await self.delete(k)
 
     async def extend_session(self, session_id: str):
         """Extend session TTL."""

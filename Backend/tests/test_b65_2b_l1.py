@@ -133,6 +133,19 @@ check("A7 ≈ 10 200 000 (×10) van co", co("≈ 10 200 000", "10 200 000", N_TO
 # ≈ + so tron gan MOT O (khong phai tong) -> van co
 check("A7 ≈ 300 100 gan o 300 000 (khong phai tong) van co", co("≈ 300 100", "300 100", N_TON))
 check("A7 ≈ 600 000 bang dung o -> khop o (khong co)", la("≈ 600 000", N_TON) == [])
+# L1b: sai so = min(nua don vi, 5 % v); >= 2 chu so co nghia khi v > 10 000
+check("A7b ≈ 1 000 000 (1 chu so co nghia) van co", co("≈ 1 000 000", "1 000 000", N_TON))
+check("A7b ≈ 1 100 000 (lech 80 106 > 50 000) van co", co("≈ 1 100 000", "1 100 000", N_TON))
+n_nho = {"rows": [[{"Mã": "A", "Số": 3900.0}, {"Mã": "B", "Số": 580.0}]]}  # tong 4 480
+check("A7b ≈ 4 500 (tong 4 480) khong co", la("khoảng 4 500", n_nho) == [], la("khoảng 4 500", n_nho))
+check("A7b ≈ 4 000 (5 % v = 200 < 480) van co", co("khoảng 4 000", "4 000", n_nho))
+check("A7b _tron_khop_tong sai 5 %", not K._tron_khop_tong([4480.0], 4000.0) and K._tron_khop_tong([4480.0], 4500.0))
+# L1b: chi cum xap xi dung NGAY truoc so, co dau; "tâm"/"chung" khong phai xap xi
+for cum in ("chừng", "tầm", "xấp xỉ", "xap xi", "khoang", "gần", "약", "about", "approximately", "around"):
+    check("A7c '%s 1 020 000' khong co" % cum, la("%s 1 020 000" % cum, N_TON) == [], la("%s 1 020 000" % cum, N_TON))
+check("A7c '1 020 000 정도' khong co", la("1 020 000 정도", N_TON) == [])
+for cum in ("tâm", "chung", "chúng", "tam", "khoảng thời gian là", "gần đây có", "tầmxa"):
+    check("A7c '%s 1 020 000' van co" % cum, co("%s 1 020 000" % cum, "1 020 000", N_TON))
 check("A7 _tron_khop_tong bien", not K._tron_khop_tong([], 1000.0) and not K._tron_khop_tong([1000.0], 99.0)
       and not K._tron_khop_tong([1234.0], 1234.0 + 0.5) and K._tron_khop_tong([1234.0], 1200.0)
       and not K._tron_khop_tong([1234.0], 1300.0) and not K._tron_khop_tong([1234.0], 1234.0))
@@ -266,8 +279,13 @@ def _snap(path, query):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval"))
     import mes_recorder as mr
     from urllib.parse import parse_qsl
-    mr.SNAP_DIR = SNAP
-    rec = mr._load("TMS", mr._key("TMS", path, parse_qsl(query, keep_blank_values=True)))
+    # Worktree co the co bo snapshots RIENG nhung thieu (sun/job: 41/77 file TMS) -> thu lan luot moi thu muc,
+    # khong dung o thu muc dau tien co TMS/ (lan gop ddacdd5: thieu 6 so DT04/DT08)
+    rec = None
+    for d in SNAPS:
+        if rec is None and os.path.isdir(os.path.join(d, "TMS")):
+            mr.SNAP_DIR = d
+            rec = mr._load("TMS", mr._key("TMS", path, parse_qsl(query, keep_blank_values=True)))
     if rec is None:
         return None
     d = json.loads(rec["body"])

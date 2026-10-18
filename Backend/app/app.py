@@ -2134,6 +2134,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # MES truyen userId = EMAIL nguoi dung, userName = ten hien thi.
         user_id = _ctx_user_id(context)
         _user_name = context.get("user_name") or context.get("userName")
+        # B68: session_id do client gui -> chi dung tiep khi nguoi hoi la chu phien; khong thi cap phien moi
+        # (khong doc ngu canh / nguong gia dinh / last_result, khong ghi vao cuoc cua nguoi khac). Kiem MOT lan o
+        # day vi moi nhanh phia sau deu dung bien session_id. Log khong ghi sid / user cu.
+        from app.history import phien_hop_le as _phien_hop_le
+        if not await _phien_hop_le(session_id, user_id):
+            logger.info("[Phien] session_id khong thuoc nguoi hoi -> cap phien moi")
+            session_id = str(uuid.uuid4())
+            context = {k: v for k, v in context.items() if k not in ("session_id", "sessionId")}
+            context["session_id"] = session_id
         try:
             from app.usage import meter as _meter
             _meter.update_request(session_id=session_id, user_id=user_id, user_name=_user_name,
@@ -3518,6 +3527,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 # B53b2rv(1): dat co "bi cat" TRUOC khi ghi bang moi. Ghi bang xong ma ghi co loi thi co False cua
                 # bang cu di voi bang moi -> top-1 tat dinh tren bang cat. Co True = phia sau coi la cat (an toan).
+                # B68: ghi chu TRUOC bang — sid khong co cuoc trong DB (DB tat / cuoc da xoa) chi con cach so chu nay
+                await redis_cache.set_chu_phien(session_id, user_id, ttl=_ttl_c)
                 await redis_cache.set(f"session:{session_id}:last_result_cat", True, ttl=_ttl_c)
                 await redis_cache.set_last_result(session_id, result[:_keep])
                 # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang

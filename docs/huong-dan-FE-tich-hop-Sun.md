@@ -102,6 +102,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 |---|---|
 | `response_version` | Kiểm tra `=== 2`. Khác thì hiển thị `chat_text` như chữ thường. |
 | `request_id` | Hiện nhỏ (hoặc ẩn, cho copy khi bấm) để người dùng báo lỗi — bên Sun tra đúng câu đó trong nhật ký (dòng lỗi ghi `request_id=<mã>`). Đây là **mã duy nhất** FE cần giữ: dùng cho `/feedback`, có trong `/history`, có cả trong thân lỗi `5xx`. Header `x-request-id` của phản hồi là mã nội bộ khác — **không** dùng thay `request_id`; FE tự gửi header `x-request-id` thì Sun **không** lấy làm `request_id`. |
+| `session_id` | Mã hội thoại Sun **thực sự dùng** cho câu này. Thường trùng `context.session_id` đã gửi; nếu mã đó thuộc người dùng khác (hoặc cuộc cũ không gắn `userId`) Sun cấp mã **mới** và không dùng ngữ cảnh cũ — FE luôn lưu lại `session_id` của phản hồi để gửi ở câu sau. |
 | `blocks` | **Nguồn hiển thị chính.** Xem mục 4. |
 | `usage` | Số token của riêng câu này. Không bắt buộc hiển thị. |
 | `chat_text`, `planner_result`, `decision` | Trường cũ, giữ để tương thích. **FE mới không nên dựa vào** — dùng `blocks`. |
@@ -613,6 +614,7 @@ Sun **chưa phát ra** các khối dưới đây. Gặp `type` chưa hỗ trợ 
 - Lỗi không qua Sun (proxy, mất mạng, hết thời gian chờ phía FE) có thể không có thân JSON / không có `request_id` — FE vẫn hiện "Sun đang bận" và không đòi `request_id`.
 - **Thời gian chờ phía FE: 180 giây.** Đa số câu dưới 20 giây, nhưng phân tích bảng lớn có thể tới 60 giây.
 - Trong lúc chờ: hiện chỉ báo "Sun đang trả lời…", **khóa ô nhập** để tránh gửi chồng.
+- Hỏi tiếp bằng `session_id` của người khác **không** báo lỗi: Sun trả `200` với `session_id` mới (cuộc trò chuyện trống). FE dùng `session_id` trong phản hồi, đừng giữ mã cũ.
 - **Không** tự động thử lại câu đã gửi — Sun ghi nhận mỗi lần gọi để tính phí.
 - CORS: Sun chỉ nhận từ các địa chỉ đã khai báo. Hiện có `http://192.168.1.49` (MES production), `http://113.161.32.179:9080` (MES Test) và máy dev trong mạng `192.168.1.x`. Trang MES chạy ở địa chỉ khác → báo bên Sun thêm vào, nếu không trình duyệt sẽ chặn (lỗi này hiện ra là `error_occurred_when_calling_ai`, không phải lỗi của Sun).
 
