@@ -208,7 +208,7 @@ UNIT = [
      ["tests/test_b65_2b_l2.py"], ""),
     ("B65-2b L2 tester — câu đúng không bị thay, câu sai bị thay, câu mẫu không nhãn nội bộ / đúng ngôn ngữ, ContextVar song song, cờ tắt byte-y-hệt nhiều nhánh, lịch sử",
      ["tests/test_b65_2b_l2_tester.py"], ""),
-    # ~20 s: tester5 B65-2b L2 — pha cau mau (ten la, nhan dinh hong, fuzz, dau-cuoi), 0 Groq / MES
+    # ~230 s (113 tai cao, 77% han 300 s): tester5 B65-2b L2 — pha cau mau (ten la, nhan dinh hong, fuzz, dau-cuoi), 0 Groq / MES
     ("B65-2b L2 tester5 — câu mẫu bị phá: tên lạ, nhận định hỏng, fuzz, đầu–cuối",
      ["tests/test_b65_2b_l2_tester2.py"], ""),
     # ~3 s: chan_so lam sach ten trong cau mau, doc KIEM_SO_CHAN_TIMEOUT an toan (MUSE-C7)
@@ -217,6 +217,12 @@ UNIT = [
     # ~80 s: tester MUSE-C7 (577 ca) — _sach_ten / _doc_timeout bi pha
     ("MUSE-C7 tester — ca phá _sach_ten / _doc_timeout, so với bản chan_so cũ (git → mktemp)",
      ["tests/test_chan_so_muse_tester.py"], ""),
+    ("B65-2c — lịch sử chat không giữ câu LLM có số lạ sau khi chặn: chỉ history/ra_soat/context_manager/models "
+     "đọc bảng messages; 3 đường (dữ liệu/chat/about_result) mọi tin assistant = câu đã chặn; lượt 2 không mang số sai "
+     "vào prompt; ≥2 tin assistant; record_exchange hỏng → thử lại; cờ tắt giống 9acd455; đột biến",
+     ["tests/test_b65_2c.py"], ""),
+    ("B65-2c tester — ca phá history.record_exchange / _thay_cau_da_chan với kho DB giả (0 DB thật / Groq)",
+     ["tests/test_b65_2c_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),

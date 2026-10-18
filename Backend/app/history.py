@@ -113,11 +113,57 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
                 last.content = text or last.content
                 last.response_json = stored
                 last.request_id = request_id
+                if text and _chan_da_sua(kiem_so):
+                    # B65-2c: nhanh xu ly da save_message cau LLM goc (con so la) TRUOC khi chan chay; luot co
+                    # nhieu tin assistant thi cac tin truoc van giu cau goc -> doi het sang cau da chan
+                    for m in assistants[:-1]:
+                        m.content = text
             else:
                 db.add(Message(conversation_id=conv.id, role="assistant", content=text,
                                response_json=stored, request_id=request_id))
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
         logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
+        if _chan_da_sua(kiem_so):
+            await _thay_cau_da_chan(session_id, user_id, started_at, _assistant_text(payload))
+
+
+# B65-2c: hanh dong cua chan_so co doi chat_text (cau goc co so la). "giu" / "chi_log" / "bo_qua" / gia tri la ->
+# khong chac cau goc sai -> giu hanh vi cu (chi tin assistant cuoi nhan chat_text).
+_CHAN_DA_SUA = ("viet_lai", "cau_mau", "cau_co_dinh")
+
+
+def _chan_da_sua(kiem_so: Any) -> bool:
+    chan = kiem_so.get("chan") if isinstance(kiem_so, dict) else None
+    hd = chan.get("hanh_dong") if isinstance(chan, dict) else None
+    return isinstance(hd, str) and hd in _CHAN_DA_SUA
+
+
+async def _thay_cau_da_chan(session_id: str, user_id: Optional[str], started_at: datetime, text: str) -> None:
+    """B65-2c: lan ghi day du hong (rollback) thi tin assistant cua luot con cau LLM goc do save_message ghi truoc
+    -> thu MOT lan nua chi doi content (khong response_json / khong them dong). Hong nua thi chiu, chi log."""
+    from app.models.conversation import Conversation, Message
+    from app.models.database import get_db_session
+
+    if not session_id or not text:
+        return
+    try:
+        async with get_db_session() as db:
+            if db is None:
+                return
+            conv = (await db.execute(
+                select(Conversation).where(Conversation.session_id == session_id)
+            )).scalars().first()
+            if conv is None or conv.user_id != user_id:
+                return
+            for m in (await db.execute(
+                select(Message)
+                .where(Message.conversation_id == conv.id, Message.created_at >= started_at)
+                .order_by(Message.id.asc())
+            )).scalars().all():
+                if m.role == "assistant":
+                    m.content = text
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Khong thay duoc cau da chan vao lich su (%s): %s", session_id, type(e).__name__)
 
 
 async def _phien_redis_hop_le(session_id: str, user_id: Optional[str], db_bat: bool) -> bool:
