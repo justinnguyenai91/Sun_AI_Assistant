@@ -921,10 +921,10 @@ time_window_tu_ngay:
     - '내일|모레|글피|그제|그저께|[월화수목금토일]요일'
 # time_window_gio_le: mot moc gio (co don vi) dung le. Cau co >= 2 moc gio le NGOAI khung da doc ("tu 7h hom qua
 # den 9h") la co noi khung gio ma khong doc duoc -> hoi lai, khong tra so ca ngay. Mot moc le ("luc 7h", "model 7h")
-# giu nhu cu.
+# giu nhu cu. Moc gom ca phut di kem ("0 gio 5 phut", "23 gio 59"): kiem_so che nguyen cum, khong de lai so phut.
 time_window_gio_le:
   vi:
-    - '(?<![\w:/.,])\d{1,2}@KT@(?:h|gi[oờ])(?![^\W\d_])(?:\d{2}(?!\d))?|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
+    - '(?<![\w:/.,])\d{1,2}@KT@(?:h|gi[oờ])(?![^\W\d_])(?:\d{2}(?!\d)(?:ph[uú]t|p)?|@KT1@(?:[0-5]?\d(?!\d)@KT@ph[uú]t(?![^\W\d_])|[0-5]\d(?![\d/\-.,:])))?|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
   en:
     - '(?<![\w:/.,])\d{1,2}(?::\d{2})?@KT@[ap]\.?m\.?(?![a-z])|(?<![\w:/.,])\d{1,2}:\d{2}(?![\d:])'
   ko:

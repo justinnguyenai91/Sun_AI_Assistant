@@ -627,6 +627,11 @@ def phan_q():
             check("Q2/Q3 hoi lai %r" % q, r is None and any(y["loai"] == "hoi_lai" for y in hs(q)), (r, hs(q)))
             check("Q2/Q3 khong bao gio ngam hom nay %r" % q, not any(
                 y["key"] == "time_window" and y["loai"] == "moc" for y in hs(q)), hs(q))
+        # cum gio le gom ca phut di kem: kiem_so che theo span hieu_thoi_gian, de lai "5" / "59" thanh so la
+        for q, can in (("lúc 0 giờ 5 phút và 23 gio 59", ["0 giờ 5 phút", "23 gio 59"]),
+                       ("lúc 13 GIỜ 15 PHÚT và 9 gio 05", ["13 GIỜ 15 PHÚT", "9 gio 05"]),
+                       ("từ 7h10p hôm qua đến 9h", ["7h10p", "9h"])):
+            check("Q3 cum gio le gom phut %r" % q, [y["text"] for y in hs(q) if y["key"] == "time_window"] == can, hs(q))
         for q in Q_KHONG_DOI:
             check("Q3 mot moc gio le khong thanh hoi lai %r" % q, not any(
                 y["key"] == "time_window" for y in hs(q)), hs(q))
