@@ -86,6 +86,9 @@ class SessionContext(Base):
     line_codes = Column(JSON, nullable=True)
     model_codes = Column(JSON, nullable=True)
     process_types = Column(JSON, nullable=True)
+
+    # B65-3b (H53): nguong nguoi dung dat trong hoi thoai {chi_so: {min|max}} — chi hoi thoai nay, het khi bo
+    nguong_gia_dinh = Column(JSON, nullable=True)
     
     # Metadata
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -721,3 +721,39 @@ chains:
           max_rows: 0
           text_contains_any: ["chưa hỗ trợ", "not supported"]
           text_not_contains: *h1860_min
+
+  # H7383 (B65-3b luot 2, ca 7383 hoi thoai 1859; H51-H54). Nguong gia dinh theo hoi thoai: so nguong do MA doc va
+  # luu (session_contexts.nguong_gia_dinh), dem do MA tren bang vua xem, KHONG lap bang, ap moi nha may (H53).
+  # L1-L4 ky dong DJVN 7/2026 (co ban ghi phat lai). L5-L6 "hom nay" = ky mo -> chi chay record, ngay lam viec trong
+  # gio ca; ky mo khong goi "khong dat" (H51). Chua chay o B65-3b (tester chay).
+  - id: H7383
+    topic: "OEE DJVN T7 -> 'neu target OEE 95% thi bao nhieu line fail' (tren bang, ma dem) -> TMS (cung nguong) -> bo nguong"
+    turns:
+      - question: "OEE theo line của DJVN tháng 7/2026"
+        expect:
+          entity: oee
+          factory: DJVN
+          period: {from: "2026-07-01", to: "2026-07-31"}
+      - question: "nếu đặt target cho OEE là 95% thì có bao nhiêu line bị fail ?"
+        expect:
+          max_rows: 0
+          text_contains_any: ["ngưỡng anh đặt"]
+          text_not_contains: ["SELECT", "```", "oee_pct", "op_pct", "đạt KPI"]
+      - question: "thế còn TMS tháng 8/2026 ?"
+        expect:
+          factory: TMS
+          period: {from: "2026-08-01", to: "2026-08-31"}
+          text_contains_any: ["ngưỡng anh đặt", "the threshold you set"]
+      - question: "bỏ ngưỡng"
+        expect:
+          max_rows: 0
+          text_contains_any: ["Đã bỏ ngưỡng"]
+      - question: "OEE theo line của DJVN hôm nay"
+        expect:
+          entity: oee
+          factory: DJVN
+      - question: "OEE 95% có bao nhiêu line fail"
+        expect:
+          max_rows: 0
+          text_contains_any: ["đến giờ có", "kỳ đang mở", "Kỳ đang mở"]
+          text_not_contains: ["không đạt", "đạt KPI", "SELECT", "```"]

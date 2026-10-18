@@ -165,20 +165,22 @@ def phan_a():
 
 # ============================================================================ B. dot bien
 def phan_b():
-    goc_co, goc_tap, goc_che = kiem_so._co_trong, kiem_so.tap_hop_le, kiem_so._CHE
+    # B65-2b: kiem() lay tap qua _tap_va_tong (tap, dem/tong theo nhan, tong) -> dot bien dat o do
+    goc_co, goc_tap, goc_che = kiem_so._co_trong, kiem_so._tap_va_tong, kiem_so._CHE
     try:
         kiem_so._co_trong = lambda tap, v, sai: True
         check("B1 dot bien 'moi so deu khop' -> A2 phai hong", len(_a_bia()) == len(BIA))
         kiem_so._co_trong = lambda tap, v, sai: goc_co(tap, v, sai * 100)
         check("B2 dot bien sai so x100 -> A2 phai hong (%d)" % len(_a_bia()), len(_a_bia()) >= 2)
         kiem_so._co_trong = goc_co
-        kiem_so.tap_hop_le = lambda n, q=None: sorted(goc_tap(n, q) + [float(i) for i in range(0, 1001)])
+        kiem_so._tap_va_tong = lambda n, q=None: (sorted(goc_tap(n, q)[0] + [float(i) for i in range(0, 1001)]),)\
+            + tuple(goc_tap(n, q)[1:])
         check("B3 dot bien them 0..1000 vao tap -> A2 phai hong", len(_a_bia()) >= 1)
-        kiem_so.tap_hop_le = goc_tap
+        kiem_so._tap_va_tong = goc_tap
         kiem_so._CHE = []
         check("B4 dot bien bo che ngay / thu tu -> A1 phai hong", len(_a_dung()) >= 1)
     finally:
-        kiem_so._co_trong, kiem_so.tap_hop_le, kiem_so._CHE = goc_co, goc_tap, goc_che
+        kiem_so._co_trong, kiem_so._tap_va_tong, kiem_so._CHE = goc_co, goc_tap, goc_che
     check("B5 sau dot bien tra lai: A1 + A2 lai dat", not _a_dung() and not _a_bia())
 
 
@@ -671,7 +673,7 @@ def phan_e():
         def set(self, *a):
             return None
 
-    for ten, vo in (("vo_tap", "tap_hop_le"), ("vo_kiem", "kiem"), ("vo_ban_ghi", "ban_ghi"),
+    for ten, vo in (("vo_tap", "_tap_va_tong"), ("vo_kiem", "kiem"), ("vo_ban_ghi", "ban_ghi"),
                     ("vo_trang_thai", "_state")):
         goc = getattr(kiem_so, vo)
 

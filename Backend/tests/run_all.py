@@ -187,6 +187,12 @@ UNIT = [
     ("B65-2 vòng sửa — offline giữ tháng 0 thật (1 cột số / chỉ số lỗi), ngày tên tháng tiếng Anh không cờ, "
      "ban_ghi 2000 dòng nhanh",
      ["tests/test_b65_2_vong_sua.py"], ""),
+    # ~10 s: 35 so eval 9869 tai dung tu eval_*.json 5b54a8c + snapshots (thieu file -> bo qua phan C/D)
+    ("B65-2b L1 — tầng 7 bớt báo nhầm: đếm/tổng theo nhãn (không hiệu/tỉ lệ, không khớp %), 'HH giờ MM phút', "
+     "'≈ số tròn' chỉ khớp tổng, ChiRaTop + synthesis ghi nguồn; 35 số eval 9869 + đột biến; chạy lại 5b54a8c",
+     ["tests/test_b65_2b_l1.py"], ""),
+    ("B65-2b L1 tester — số bịa lọt tập đếm/tổng theo nhãn, che giờ không nuốt số thật, ghi_nguon không hợp thức hoá số LLM",
+     ["tests/test_b65_2b_l1_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
@@ -934,6 +940,13 @@ UNIT = [
     ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
      "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
      ["tests/test_moc_lich_su_tester.py"], ""),
+    # ~5 s, 0 MES/Groq/DB/Redis: /analyze THAT voi ngu canh / bang cu gia, 6 dot bien trong mkdtemp
+    ("B65-3b lượt 2 — ngưỡng giả định theo hội thoại: lệnh đặt/đổi/bỏ/xem vi/en/ko do mã đọc, không rõ → hỏi lại "
+     "(0/âm/NaN/0.95/>100/hai số), ca 7383 trên bảng vừa xem (kỳ mở không 'không đạt', PR01/ARMA nêu riêng), H54 >100, "
+     "số ⊂ kiem_so, phiên mới không mang ngưỡng, đổi nhà máy",
+     ["tests/test_nguong_gia_dinh.py"], ""),
+    ("B65-3b lượt 2 tester — phủ định lệnh ghi (đặt/bỏ) vi có dấu/không dấu/en/ko, số không sạch, chuan_luu DB hỏng",
+     ["tests/test_nguong_gia_dinh_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

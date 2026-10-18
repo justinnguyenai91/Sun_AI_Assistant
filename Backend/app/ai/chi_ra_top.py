@@ -200,8 +200,24 @@ def _ky_thang(ky: Any) -> Optional[Tuple[str, str]]:
     return (a[:7], b[:7]) if a[:7] <= b[:7] else (b[:7], a[:7])
 
 
+def _ghi_nguon(kq: Optional[str]) -> Optional[str]:
+    """B65-2b: cau tat dinh do ma tinh tu rows (hieu "giam 20.758", tong theo line "313 loi") -> ghi lam nguon cho
+    tang 7. Thieu buoc nay kiem_so coi so do la so la (H03.3, H11.2 eval 9869) du so khong qua LLM."""
+    if isinstance(kq, str) and kq:
+        try:
+            from app.ai import kiem_so
+            kiem_so.ghi_nguon(van_ban=kq)
+        except Exception:  # noqa: BLE001 — tang log khong duoc lam hong cau tra loi
+            pass
+    return kq
+
+
 def tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Optional[list] = None) -> Optional[str]:
     """Cau tra loi 1-2 cau tu rows, hoac None (de roi ve LLM). ky = (from, to) cua ke hoach da chay."""
+    return _ghi_nguon(_tra_loi(spec, rows, locale, ky, _ra))
+
+
+def _tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Optional[list] = None) -> Optional[str]:
     if not isinstance(spec, dict) or spec.get("kind") != "line":
         return None
     order, metric = spec.get("order"), spec.get("metric")
@@ -516,6 +532,10 @@ def _cau_chi_so(spec: Dict[str, str], vi: bool) -> Tuple[str, str]:
 
 def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list] = None) -> Optional[str]:
     """B53e1: 1-2 cau tu rows cho spec cua nhan_dien_chi_so; None khi bang khong hop (de LLM lo nhu cu)."""
+    return _ghi_nguon(_tra_loi_chi_so(spec, rows, locale, _ra))
+
+
+def _tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list] = None) -> Optional[str]:
     if not isinstance(spec, dict) or spec.get("metric") not in _CHI_SO or spec.get("kind") not in (
             "equipment", "line") or spec.get("order") not in ("asc", "desc"):
         return None
@@ -624,9 +644,10 @@ def doi_tuong_top(spec: Any, rows: Any, ky: Any = None) -> Optional[Dict[str, st
     ra: list = []
     try:
         if spec.get("metric") in _METRIC_LINE:
-            txt = tra_loi(spec, rows, "vi", ky, _ra=ra)
+            # ban noi bo: cau "vi" o day chi de lay ma, khong hien cho nguoi dung -> khong ghi nguon tang 7
+            txt = _tra_loi(spec, rows, "vi", ky, _ra=ra)
         elif spec.get("metric") in _CHI_SO:
-            txt = tra_loi_chi_so(spec, rows, "vi", _ra=ra)
+            txt = _tra_loi_chi_so(spec, rows, "vi", _ra=ra)
         else:
             return None
     except Exception:
