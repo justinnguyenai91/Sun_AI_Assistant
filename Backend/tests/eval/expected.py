@@ -57,11 +57,19 @@ def _row_id(r: dict) -> str:
     - uu tien khoa that long nhau (vd pk/factoryPk dang dict voi factoryCode+id,
       hoac processDefect boc trong co factoryPk that);
     - chuoi khoa co phan null/None/rong (vd 'FAC01-null') bi coi la rac,
-      khong duoc dung lam khoa;
-    - khong co khoa that nao -> moi dong la rieng (id object), khong gop.
+      khong duoc dung lam khoa; 'NA'/'N/A' chi bi loai khi CA gia tri la
+      'NA'/'N/A' (vd 'NA-001', 'LINE_NA' la khoa that);
+    - to hop chi duoc dung khi du phan biet (co serial / thoi diem / id);
+      to hop yeu (vd chi co prodOrderNo+lineCode+planDate) khong duy nhat
+      nen khong dung — roi xuong so nguyen JSON;
+    - khong co khoa that nao -> so nguyen JSON: dong giong het thi gop,
+      dong khac nhau thi rieng (khong gop).
     """
     if not isinstance(r, dict):
-        return "obj:" + str(id(r))
+        try:
+            return "json:" + json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+        except Exception:
+            return "obj:" + str(id(r))
     # 1) khoa long nhau dang dict: lay cap factoryCode + id that
     for k in ("factoryPk", "pk", "id", "processDefect"):
         v = r.get(k)
@@ -118,12 +126,15 @@ def _row_id(r: dict) -> str:
             return "processDefect:" + "|".join(parts)
     # 4) to hop khoa long nhau o ban ghi phang (ton kho / san xuat...):
     # ghep nhieu truong dinh danh co that, bo qua phan null/rong.
+    # CHI dung to hop du phan biet (co serial / thoi diem / id). To hop yeu
+    # nhu (prodOrderNo, lineCode, planDate) khong duy nhat: nhieu dong that
+    # khac nhau (khac productionTime/serialQty/serialNo=None) lai trung to hop
+    # nen KHONG dung — roi xuong so nguyen JSON o muc 5.
     for combo in (("factoryCode", "materialCode", "stockDate", "month"),
                   ("factoryCode", "materialCode", "id"),
                   ("factoryCode", "id"),
                   ("lineCode", "serialNo", "productionTime"),
-                  ("prodOrderNo", "serialNo"),
-                  ("prodOrderNo", "lineCode", "planDate")):
+                  ("prodOrderNo", "serialNo")):
         vals = []
         ok = True
         for fk in combo:
@@ -138,8 +149,12 @@ def _row_id(r: dict) -> str:
             key = "-".join(vals)
             if _key_part_ok(key):
                 return "combo:" + "+".join(combo) + ":" + key
-    # 5) khong co khoa that nao -> moi dong la rieng, khong gop.
-    return "obj:" + str(id(r))
+    # 5) khong co khoa that nao -> so nguyen JSON: dong giong het thi gop
+    # (hai lan ghi chong nhau), dong khac nhau thi rieng, khong gop.
+    try:
+        return "json:" + json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+    except Exception:
+        return "obj:" + str(id(r))
 
 
 def rows(factory: str, path_ends: str, must: Dict[str, str] | None = None) -> List[dict]:
@@ -175,7 +190,11 @@ def _f(v: Any) -> float:
 
 
 def _key_part_ok(s: str) -> bool:
-    """Chuoi khoa khong duoc chua phan null/None/rong (vd 'FAC01-null')."""
+    """Chuoi khoa khong duoc chua phan null/None/rong (vd 'FAC01-null').
+
+    Rieng 'NA'/'N/A' chi bi loai khi CA gia tri la NA/N/A (vd 'NA-001',
+    'LINE_NA' la khoa that, giu lai).
+    """
     if not s:
         return False
     low = s.strip().lower()
@@ -185,7 +204,7 @@ def _key_part_ok(s: str) -> bool:
         if sep in s:
             for p in s.split(sep):
                 if p.strip().lower() in ("", "null", "none", "nil", "nan",
-                                         "undefined", "n/a", "na"):
+                                         "undefined"):
                     return False
     if low in ("null", "none", "nil", "nan", "undefined", "n/a", "na"):
         return False
