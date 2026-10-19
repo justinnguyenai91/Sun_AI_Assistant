@@ -61,11 +61,20 @@ for raw, want in [
     got = mt.clean(raw)
     check("1 clean(%r) = %r (duoc %r)" % (raw, want, got), got == want)
 
-# 1b. bearer(): khong bao gio "Bearer Bearer", rong thi xuong ung vien sau
+# 1b. bearer(): khong bao gio "Bearer Bearer"; rong (None/""/khoang trang) thi xuong ung vien sau.
+# B62 H72=b (chu SP 19/10): ung vien CO gia tri ma hong -> TokenHong, khong xuong token dich vu nua.
+def _bearer_kq(*c):
+    try:
+        return mt.bearer(*c)
+    except mt.TokenHong:
+        return "TokenHong"
+
+
 check("1b bearer('Bearer x', 'svc') = 'Bearer x'", mt.bearer("Bearer x", "svc") == "Bearer x")
-check("1b bearer('bearer', 'svc') = 'Bearer svc'", mt.bearer("bearer", "svc") == "Bearer svc")
-check("1b bearer('Bearer\\n', None, 'svc') = 'Bearer svc'", mt.bearer("Bearer\n", None, "svc") == "Bearer svc")
-check("1b bearer(12345, 'svc') = 'Bearer svc'", mt.bearer(12345, "svc") == "Bearer svc")
+check("1b bearer('bearer', 'svc') = TokenHong", _bearer_kq("bearer", "svc") == "TokenHong")
+check("1b bearer('Bearer\\n', None, 'svc') = TokenHong", _bearer_kq("Bearer\n", None, "svc") == "TokenHong")
+check("1b bearer(12345, 'svc') = TokenHong", _bearer_kq(12345, "svc") == "TokenHong")
+check("1b bearer('', None, '  ', 'svc') = 'Bearer svc'", mt.bearer("", None, "  ", "svc") == "Bearer svc")
 for c in ("x", "Bearer x", "BEARER   x", " bearer\tx "):
     check("1b bearer(%r) khong co 'Bearer Bearer'" % c, "bearer bearer" not in mt.bearer(c).lower())
 
@@ -78,7 +87,7 @@ check("1c bearer('Bearer \\u200babc') ra header ASCII (duoc %r)" % h, ascii_ok(h
 check("1c ... va dung la 'Bearer abc' (duoc %r)" % h, h == "Bearer abc")
 for raw in ("ab\u200bcd", "ab cd", "abcé", "ab\ncd", "ab\x00cd"):
     check("1c clean(%r) -> None (ky tu la o giua)" % raw, mt.clean(raw) is None)
-    check("1c bearer(%r, 'svc') -> 'Bearer svc'" % raw, mt.bearer(raw, "svc") == "Bearer svc")
+    check("1c bearer(%r, 'svc') -> TokenHong (B62)" % raw, _bearer_kq(raw, "svc") == "TokenHong")
 for raw in ("\ufeffabc", "abc\u200b", "\u2060Bearer abc\u200d"):
     check("1c clean(%r) -> 'abc' (cat vo hinh dau/cuoi)" % raw, mt.clean(raw) == "abc")
 
@@ -156,11 +165,17 @@ try:
     out, snap, warns, fm = run({0: 601}, auth=None)
     check("2a token dich vu bi 601 -> MesAuthError (duoc %s)" % type(out).__name__, isinstance(out, MesAuthError))
     check("2a header token dich vu = 'Bearer svc-tok' (duoc %s)" % fm.auth[:1], fm.auth[:1] == ["Bearer svc-tok"])
-    # 2b. mesToken = "bearer" tron -> pick_user_token None -> adapter phai roi ve token dich vu (khop voi app:
-    #     _mes_user_token None -> mes_unauthorized, khong noi "ban khong co quyen")
+    # 2b. B62 H72=b (chu SP 19/10): mesToken = "bearer" tron la token CO ma hong -> TokenHong, 0 luot MES, khong
+    #     roi ve token dich vu (app tra no_permission truoc khi goi planner)
     out, snap, warns, fm = run({0: 601}, auth={"mes_token": "bearer"})
-    check("2b auth.mes_token='bearer' -> dung token dich vu (duoc %s)" % fm.auth[:1], fm.auth[:1] == ["Bearer svc-tok"])
-    check("2b ... va pick_user_token cung None", mt.pick_user_token({"mesToken": "bearer"}) is None)
+    check("2b auth.mes_token='bearer' -> TokenHong, 0 luot MES (duoc %s, %s)" % (type(out).__name__, fm.auth[:1]),
+          isinstance(out, mt.TokenHong) and fm.auth == [])
+    try:
+        mt.pick_user_token({"mesToken": "bearer"})
+        _kq = "khong nem"
+    except mt.TokenHong:
+        _kq = "TokenHong"
+    check("2b ... va pick_user_token nem TokenHong (duoc %s)" % _kq, _kq == "TokenHong")
 finally:
     if _old_tok is None:
         os.environ.pop("EXTERNAL_API_TOKEN", None)

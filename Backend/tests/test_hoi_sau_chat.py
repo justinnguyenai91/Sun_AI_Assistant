@@ -388,13 +388,17 @@ try:
 
     # ------------------------------------------------------------------ 5. ve duong cu (0 SQL kho)
     for tag, kw in (("khong token", {"tok": None}), ("token khoang trang", {"tok": "   "}),
-                    ("token hong", {"tok": "ab cd"}), ("FAC01 (MES test)", {"factory": "FAC01"}),
-                    ("DJVN1 (MES test)", {"factory": "DJVN1"})):
+                    ("FAC01 (MES test)", {"factory": "FAC01"}), ("DJVN1 (MES test)", {"factory": "DJVN1"})):
         code, body = ask(Q9, **kw)
         check("5 %s: HTTP 200 + about_result cu + ghi chu (%r)" % (tag, text_of(body)[:160]),
               code == 200 and is_fallback(body) and "Phân tích nguyên nhân" in text_of(body))
         check("5 %s: 0 SQL kho (%s), 0 kiem token (%s)" % (tag, Kho.calls, MES.checks),
               kho_sql() == 0 and not MES.checks)
+    # B62 H72=b (chu SP 19/10): token CO ma hong -> no_permission ngay, khong chay duong cu bang token dich vu
+    code, body = ask(Q9, tok="ab cd")
+    check("5 token hong: no_permission (%s, %r)" % (body.get("error"), text_of(body)[:80]),
+          code == 200 and body.get("error") == "no_permission")
+    check("5 token hong: 0 SQL kho (%s), 0 kiem token (%s)" % (Kho.calls, MES.checks), kho_sql() == 0 and not MES.checks)
     # token bi MES tu choi: kiem TRUOC khi doc kho -> 0 SQL kho
     reset()
     MES_STATUS = 403

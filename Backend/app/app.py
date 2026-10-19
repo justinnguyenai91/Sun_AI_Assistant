@@ -2090,7 +2090,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
         from app.adapters.mes_token import pick_user_token as _pick_user_token
         from app.adapters import mes_token as _mt_scrub
-        _mes_user_token = _pick_user_token(context)
+        try:
+            _mes_user_token = _pick_user_token(context)
+        except _mt_scrub.TokenHong:
+            # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
+            # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
+            logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
+            msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
+                   "Bạn đăng nhập lại MES rồi hỏi lại."
+                   if str(locale) == "vi" else
+                   "The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
+                   "Please sign in to the MES again and retry.")
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "error": "no_permission"}
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -4166,7 +4178,7 @@ _MES_FILE_PATH_RE = re.compile(r"^uploads/[\w\-./ ()\[\]%+]+$", re.UNICODE)
 
 
 @app.get("/files/mes")
-async def mes_file(factory: str, path: str, authorization: str | None = Header(None),
+async def mes_file(factory: str, path: str, request: Request, authorization: str | None = Header(None),
                    x_mes_token: str | None = Header(None)):
     """Tai file dinh kem cua MES (vd. bien ban kiem tra PDF) qua Sun.
 
@@ -4193,7 +4205,18 @@ async def mes_file(factory: str, path: str, authorization: str | None = Header(N
     prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
     # B10f vong 3: cung ham lam sach voi /analyze -> X-Mes-Token "Bearer xyz" khong thanh "Bearer Bearer xyz"
     from app.adapters import mes_token as _mt
-    _auth = _mt.bearer(x_mes_token, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
+    # B62 (H72=b): X-Mes-Token co ma hong -> 403, KHONG xuong token dich vu. Doc moi header trung ten: FastAPI chi
+    # dua mot gia tri, cai con lai (hop le hay hong) khong duoc bi bo qua roi roi ve token dich vu.
+    try:
+        _user_tok = _mt.chon_token(request.headers.getlist("x-mes-token") or [x_mes_token])
+    except _mt.TokenHong:
+        raise HTTPException(403, "Token MES không hợp lệ.")
+    try:
+        _auth = _mt.bearer(_user_tok, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
+    except _mt.TokenHong:
+        # token dich vu (env) hong: loi cau hinh Sun, khong phai quyen nguoi dung
+        logger.error("Tai file MES: token dich vu hong (OEE_API_TOKEN/EXTERNAL_API_TOKEN)")
+        raise HTTPException(502, "Sun chưa cấu hình đúng token MES.")
     url = f"{base}{prefix}/file-storage/static/download"
     try:
         async with httpx.AsyncClient(timeout=60) as client:

@@ -655,6 +655,14 @@ UNIT = [
      ["tests/test_b10f_pha2.py"], ""),
     ("Token người hỏi — ca phá B10f vòng 3 (JWT/base64, nhánh FeatureCode, gộp truncated, _token_ok 601)",
      ["tests/test_b10f_pha3.py"], ""),
+    ("B62 token giả (T10): Authorization = \"Bearer <token người hỏi>\" trên san_luong /productionOrder/search, oee, "
+     "wh, supply — qua planner lẫn gọi thẳng adapter; thiếu/rỗng = chế độ dịch vụ, CÓ mà hỏng = no_permission/403 "
+     "0 lượt MES (H72=b, mục 7 /analyze + /files/mes); hai "
+     "request song song không rò token; không token ngay sau có token; đột biến dịch vụ-trước / biến chung bị bắt",
+     ["tests/test_b62_token_gia.py"], ""),
+    ("B62 tester: đột biến (dịch vụ-trước / bỏ ContextVar / bỏ header / bearer dịch vụ lên đầu / bỏ nhánh hỏng) làm "
+     "test_b62 đỏ; OEE ghép _attach_real_oee dùng token dịch vụ = theo thiết kế (kho-du-lieu-MES.md:654)",
+     ["tests/test_b62_tester.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
