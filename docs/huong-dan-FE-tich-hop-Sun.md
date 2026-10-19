@@ -291,12 +291,14 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 
 | `code` | Nghĩa | FE nên làm gì |
 |---|---|---|
-| `time_defaulted` | Câu hỏi không nêu thời gian, Sun tự lấy tháng hiện tại. Kèm `period: {from, to}`. Chỉ tách khi câu này đứng đầu; nếu đầu câu trả lời là cảnh báo dữ liệu (vd "ℹ️ Đây là số toàn nhà máy…, chưa tách theo … bạn hỏi") thì không có khối này — cả hai câu nằm trong khối `text`, cảnh báo đứng trước | Hiển thị nhỏ phía trên câu trả lời |
+| `time_defaulted` | Câu hỏi không nêu thời gian, Sun tự lấy tháng hiện tại. Kèm `period: {from, to}` | Hiển thị nhỏ phía trên câu trả lời |
 | `no_permission` | **Tài khoản người dùng** không có quyền xem dữ liệu này trên MES | Hiện thông báo; **không** gợi ý thử lại |
 | `mes_unauthorized` | Token **tích hợp** của Sun bị MES từ chối — lỗi hệ thống, không phải lỗi người dùng | Hiện thông báo; báo quản trị |
 | `mes_unreachable` | Sun không kết nối được máy chủ MES | Cho nút "Thử lại" |
 
 Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó.
+
+`time_defaulted` chỉ được tách khi câu mặc định thời gian đứng đầu câu trả lời. Nếu đầu câu trả lời là cảnh báo dữ liệu (vd "ℹ️ Đây là số toàn nhà máy…, chưa tách theo … bạn hỏi") thì không có khối này — cả hai câu nằm trong khối `text`, cảnh báo đứng trước.
 
 ---
 
