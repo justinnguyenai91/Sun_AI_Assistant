@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """MUSE-C14 — dau_hieu_thoi_gian: bot bao nham "N ca qua <dong tu>", nhan "Last_Week"/"hum wa", don ma chet.
 
-Lop 1 ("qua" nghia "di qua"): "N don vi qua" chi la KY khi sau "qua" la het cau, dau cau
-(, . ? ! ; : ...) hoac mot tu trong tap duoi cau _DUOI_QUA (whitelist <= 25 tu: tu noi
-ky/cau hoi + danh tu de tai pho bien san luong/loi/NG/OEE/ty le/ke hoach + line/ca).
-Vi vay "3 ngay qua san luong the nao" van True (danh tu de tai), con "2 ca qua kiem tra"
-/"5 ngay qua may"/"3 tuan qua cong doan" la False (dong tu/danh tu chi viec di qua).
-"truoc"/"trc" giu nhu cu ("3 ngay truoc kiem tra" van True).
+Lop 1 ("qua" nghia "di qua", BLACKLIST hep _QUA_DI_QUA 9 muc <= 15): mac dinh "N don vi qua"
+VAN LA KY (nhu cu) de tranh LOT (True -> False = dung ky cu = so sai im lang). Chi False khi ngay
+sau "qua" la tu chi viec di qua / qua thiet bi: kiem tra, kiem, may, cong doan, tram, cong, khau,
+buoc, lo (co ban khong dau). Ngoai le: "may" + tu hoi de tai nao/gi/hong/dung van True
+("3 ngay qua may nao hong"); chi "qua may <ten/ma>" ("5 ngay qua may ep") moi False.
+"truoc"/"trc" giu nhu cu ("3 ngay truoc kiem tra" van True). "tuan/thang/nam/quy/may ... qua"
+cung giu nhu cu nhung van chan blacklist de "3 tuan qua cong doan han" False.
 Lop 2 ("_"): "_" la dau noi trong cum en ("Last_Week"); ranh gioi ngoai
 van loai "line_A3"/"ma_last"/"lastname"/"last_known_good".
 Lop 3 ("wa"): "wa" = "qua" viet tat, chi tinh theo cap dau "hom/hum/bua" x duoi
@@ -39,16 +40,20 @@ def check(name, cond):
 
 # (cau, ky vong): moi dong mot ca (de-bai bat buoc + phu them)
 CASES = [
-    # ---- Lop 1 False: "qua" la gioi tu/dong tu "di qua" ----
+    # ---- Lop 1 False: "qua" + tu di qua / qua thiet bi (blacklist _QUA_DI_QUA) ----
     ("sản lượng 2 ca qua kiểm tra", False),
     ("5 ngày qua máy ép", False),
     ("3 tuần qua công đoạn hàn", False),
     ("2 ca qua kiem tra", False),
     ("2 ca qua trạm kiểm", False),
     ("3 ngày qua máy", False),
-    ("4 giờ qua dây chuyền", False),
+    ("3 ngày qua kiểm", False),
     ("2 tuần qua công đoạn", False),
     ("3 ngày qua kiểm tra chất lượng", False),
+    ("3 ngày qua cổng", False),
+    ("2 ca qua khâu hàn", False),
+    ("3 ngày qua lò", False),
+    ("3 ngày qua bước", False),
     # ---- Lop 1 True: het cau / dau cau / tu duoi cau ----
     ("2 ca qua", True),
     ("3 ngày qua?", True),
@@ -70,6 +75,27 @@ CASES = [
     ("3 ngày qua OEE thế nào", True),
     ("2 ca qua NG nhiều", True),
     ("3 ngày qua kế hoạch ra sao", True),
+    ("3 ngày qua năng suất ra sao", True),
+    ("3 ngày qua doanh thu", True),
+    ("7 ngày qua hiệu suất", True),
+    ("3 ngày qua downtime", True),
+    ("3 ngày qua dừng máy bao nhiêu", True),
+    ("3 ngày qua tồn kho", True),
+    ("3 ngày qua kết quả", True),
+    ("3 ngày qua tình hình", True),
+    ("3 ngày qua báo cáo", True),
+    ("3 ngày qua nhà máy TMS", True),
+    ("3 ngày qua FAC01", True),
+    ("3 ngày qua máy nào hỏng", True),
+    ("3 ngày qua cho tôi xem", True),
+    ("3 ngày qua sản xuất thế nào", True),
+    ("tuần qua năng suất", True),
+    ("tháng qua doanh thu", True),
+    ("mấy ngày qua sản xuất thế nào", True),
+    ("2 ca qua。", True),
+    ("2 ca qua）", True),
+    ("hum_wa", True),
+    ("hôm_qua", True),
     # ---- Lop 2 True: "_" la dau noi ----
     ("Last_Week", True),
     ("LAST_MONTH oee", True),
