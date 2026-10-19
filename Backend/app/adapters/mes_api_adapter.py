@@ -404,7 +404,8 @@ class ApiDataAdapter:
         if isinstance(auth, dict):
             bearer = auth.get("mes_token") or auth.get("token")
         # B10f: cung ham lam sach voi oee/wh/supply ("Bearer x" hay "x" deu ra "Bearer x")
-        if mes_token.clean(bearer) or mes_token.clean(self.bearer):
+        # B62: token co ma hong cung vao nhanh nay de bearer() nem TokenHong — truoc day bi bo qua va goi MES khong token
+        if not mes_token.rong(bearer) or mes_token.clean(self.bearer):
             headers["Authorization"] = mes_token.bearer(bearer, self.bearer)
 
         # If no token is available, fail fast so callers don't mistake it for "no data".

@@ -188,7 +188,9 @@ def token_cases():
     check("token sach 2 lan -> 1 lan kiem", asyncio.run(two()) == (True, True) and len(MES.checks) == 1)
     # 4. token tieng Han / Viet: sha256 utf-8 khong vo
     out, n = tok_ok("TMS", "토큰-tồn-kho")
-    check("token Unicode -> khong vo, co kiem (%r)" % (out,), out is True and n == 1)
+    # B62 H72=b (chu SP 19/10): token ngoai ASCII la token hong -> KHONG kiem bang token dich vu (truoc day header
+    # roi ve token dich vu nen "co kiem" = xac nhan quyen bang quyen cua Sun). Khong vo, 0 lan kiem, khong doc kho.
+    check("token Unicode -> khong vo, 0 lan kiem, khong doc kho (%r, %d)" % (out, n), out is not True and n == 0)
     # 5. token rat dai (1 MB) -> cache van la sha256 64 hex
     out, n = tok_ok("TMS", "x" * (1 << 20))
     check("token 1 MB -> khoa cache 64 hex", out is True and all(len(k[0]) == 64 for k in ss._token_cache))

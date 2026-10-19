@@ -213,10 +213,18 @@ finally:
     mes_gateway.request = real_req
 
 # 10. token co xuong dong O GIUA: duoc chuyen nguyen vao header (httpx se tu choi header) — ghi nhan
+# B62 H72=b (chu SP 19/10): token co ma hong -> ca schema lan resolver nem TokenHong (app tra no_permission),
+# khong con coi nhu khong token roi chay bang token dich vu.
+from app.adapters.mes_token import TokenHong  # noqa: E402
+
 ctx = {"factoryCode": "TMS", "mesToken": "ab\ncd"}
-a10 = eff(schema_auth(ctx))
-check("10 schema: token xuong dong o giua giong resolver (%r vs %r)" % (a10, eff(resolver_auth(ctx))),
-      a10 == eff(resolver_auth(ctx)))
+for _ten, _f in (("schema", schema_auth), ("resolver", resolver_auth)):
+    try:
+        _f(ctx)
+        _kq = "khong nem"
+    except TokenHong:
+        _kq = "TokenHong"
+    check("10 %s: token xuong dong o giua -> TokenHong (duoc %s)" % (_ten, _kq), _kq == "TokenHong")
 
 
 # 11. buoc kiem token doc kho (_stock_from_dw -> _token_ok) nhan token da lam sach, cung ham voi header

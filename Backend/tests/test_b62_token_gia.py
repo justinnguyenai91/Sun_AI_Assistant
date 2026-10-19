@@ -10,9 +10,11 @@ cho bon duong: san_luong (/productionOrder/search), oee, wh (nhap_kho), supply (
 
 Luat ky vong:
   - Token dung duoc -> "Bearer <token do>" tren MOI luot, khong bao gio la token dich vu.
-  - Khong co token / token rong / chi khoang trang / token hong (ky tu ngoai ASCII in duoc o GIUA, xuong dong
-    o giua, khong phai chuoi) -> CHE DO DICH VU theo thiet ke (B10f vong 3, mes_token.clean): coi nhu khong
-    co token, gui token dich vu. Ghi ro de chu SP thay; khong phai ro token.
+  - Khong co khoa / None / "" / chi khoang trang -> CHE DO DICH VU theo thiet ke (gui token dich vu).
+  - B62 H72=b (chu SP 19/10): CO khoa ma hong ("Bearer " trong, chi ky tu vo hinh, ky tu ngoai ASCII in duoc o
+    GIUA, xuong dong / khoang trang o giua, khong phai chuoi) -> TokenHong -> no_permission / 403, 0 luot MES,
+    KHONG BAO GIO roi ve token dich vu (truoc B62 bi coi nhu khong token).
+  - OEE ghep vao bang san luong (_attach_real_oee) dung token dich vu: theo thiet ke (kho-du-lieu-MES.md:654).
   - Hai request song song, hai token -> moi luot mang dung token cua request minh (ContextVar khong ro).
   - Request khong token chay ngay sau request co token (cung task) -> token dich vu, khong mang token cu.
 
@@ -42,6 +44,10 @@ os.environ.update({
     "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0",     # duong kho tat: bo nay chi xet header gui MES API
     "REDIS_ENABLED": "false",
+    # muc 7 goi /analyze, /files/mes qua TestClient: khoa API Sun gia, DB tat, khong Groq
+    "API_KEYS": "khoa-api-sun-b62-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b62:x@127.0.0.1:1/khong_co",
 })
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -51,12 +57,15 @@ import httpx  # noqa: E402
 
 # ---------------------------------------------------------------- bat header
 CAP = []
+STATUS = [200]  # muc 7h/7j doi thanh 401/403/601 de gia MES tu choi token
 
 
 async def _handler(req: httpx.Request) -> httpx.Response:
     # Nhuong vong lap de hai request song song xen ke nhau that (khong thi gather chay tuan tu -> test ro gia)
     await asyncio.sleep(0.002)
     CAP.append({"host": req.url.host, "path": req.url.path, "auth": req.headers.get("authorization")})
+    if STATUS[0] != 200:
+        return httpx.Response(STATUS[0], json={"code": "unauthorized_invalid_token", "message": "gia b62"})
     return httpx.Response(200, json={"data": {"content": [], "totalPages": 1, "totalElements": 0}})
 
 
@@ -185,6 +194,18 @@ def _kiem_mot(nhan, duong, err, cap, mong, known=False):
 # ---------------------------------------------------------------- 1. lop dau vao x hai loi x bon duong
 DAI = "eyJ" + "A" * 6000 + "." + "b" * 2000 + "." + "c-_" * 100  # ~8,3 KB, dang JWT
 DV = "Bearer " + SVC
+HONG = object()  # ky vong: token co ma hong -> tu choi, 0 luot MES
+
+
+def _kiem_hong(nhan, duong, err, cap, qua_planner):
+    """B62 H72=b: token co ma hong -> 0 luot MES (khong token dich vu, khong goi tran). Qua planner phai la TokenHong
+    (app.py bat thanh no_permission); goi thang adapter: loi bat ky truoc HTTP cung chap nhan (oee vo khoa cache)."""
+    check("%s %s: 0 luot MES (duoc %d, auth %r)" % (nhan, duong, len(cap), sorted({str(c["auth"])[:40] for c in cap})),
+          len(cap) == 0)
+    if qua_planner:
+        check("%s %s: nem TokenHong (duoc %s)" % (nhan, duong, err), err == "TokenHong")
+
+
 CA = [
     # (nhan, gia tri token, header mong doi)
     ("T10 token gia eval", "token-sai-b10s2b2-khong-ton-tai", "Bearer token-sai-b10s2b2-khong-ton-tai"),
@@ -195,21 +216,22 @@ CA = [
     ("khoang trang/xuong dong dau-cuoi", "  GIA-b62 \r\n", "Bearer GIA-b62"),
     ("NBSP + zero-width + BOM dau-cuoi", " ﻿GIA-b62​", "Bearer GIA-b62"),
     ("token rat dai ~8 KB", DAI, "Bearer " + DAI),
-    # --- che do dich vu THEO THIET KE: khong dung duoc = khong co token (mes_token.clean)
+    # --- khong gui token (thieu / rong / chi khoang trang) -> che do dich vu nhu cu
+    # --- B62 H72=b: CO gui ma hong -> TokenHong, 0 luot MES, khong bao gio token dich vu
     ("rong", "", DV),
     ("chi khoang trang", " \t\r\n ", DV),
-    ("chi ky tu vo hinh", " ​﻿", DV),
-    ("chi tien to 'Bearer   '", "Bearer   ", DV),
-    ("khong ASCII o giua", "GIA-ábc", DV),
-    ("ZWJ o giua (Cf)", "GIA‍abc", DV),
-    ("RLO o giua (Cf)", "GIA‮abc", DV),
-    ("surrogate le", "GIA\ud800abc", DV),
-    ("xuong dong o giua", "GIA\nabc", DV),
-    ("NUL o giua", "GIA\x00abc", DV),
-    ("DEL o giua", "GIA\x7fabc", DV),
-    ("khoang trang o giua", "GIA abc", DV),
-    ("khong phai chuoi (so)", 12345, DV),
-    ("khong phai chuoi (dict)", {"token": "GIA"}, DV),
+    ("chi ky tu vo hinh", " ​﻿", HONG),
+    ("chi tien to 'Bearer   '", "Bearer   ", HONG),
+    ("khong ASCII o giua", "GIA-ábc", HONG),
+    ("ZWJ o giua (Cf)", "GIA‍abc", HONG),
+    ("RLO o giua (Cf)", "GIA‮abc", HONG),
+    ("surrogate le", "GIA\ud800abc", HONG),
+    ("xuong dong o giua", "GIA\nabc", HONG),
+    ("NUL o giua", "GIA\x00abc", HONG),
+    ("DEL o giua", "GIA\x7fabc", HONG),
+    ("khoang trang o giua", "GIA abc", HONG),
+    ("khong phai chuoi (so)", 12345, HONG),
+    ("khong phai chuoi (dict)", {"token": "GIA"}, HONG),
     ("None", None, DV),
 ]
 
@@ -229,6 +251,12 @@ def _oee_vo_khoa_cache(tok):
 
 for nhan, tok, mong in CA:
     for tool, ent, duong in DUONG:
+        if mong is HONG:
+            err, cap = _chay(_qua_planner(tool, ent, "TMS", tok))
+            _kiem_hong("1 planner [%s]" % nhan, duong, err, cap, True)
+            err, cap = _chay(_truc_tiep(tool, ent, "TMS", {"mes_token": tok}))
+            _kiem_hong("1 adapter [%s]" % nhan, duong, err, cap, False)
+            continue
         err, cap = _chay(_qua_planner(tool, ent, "TMS", tok))
         _kiem_mot("1 planner [%s]" % nhan, duong, err, cap, mong)
         err, cap = _chay(_truc_tiep(tool, ent, "TMS", {"mes_token": tok}))
@@ -258,10 +286,10 @@ for tool, ent, duong in DUONG:
         err = type(e).__name__
     _kiem_mot("1 planner [mesToken rong, mes_token co]", duong, err, list(CAP), "Bearer GIA-sau")
 
-# "Bearer Bearer xyz" (FE ghep hai lan): hien thanh token hong -> dich vu. Ghi nhan nhu test_b10f_pha3, khong chan.
+# "Bearer Bearer xyz" (FE ghep hai lan): B62 bo het tien to lap -> "Bearer xyz"
 err, cap = _chay(_qua_planner("san_luong", "production", "TMS", "Bearer Bearer GIA-b62"))
 check("1 'Bearer Bearer GIA' -> 'Bearer GIA-b62' (duoc %r)" % sorted({str(c["auth"]) for c in cap}),
-      bool(cap) and all(c["auth"] == "Bearer GIA-b62" for c in cap), known=True)
+      bool(cap) and all(c["auth"] == "Bearer GIA-b62" for c in cap))
 
 
 # ---------------------------------------------------------------- 2. khong token = che do dich vu (T09)
@@ -394,6 +422,269 @@ try:
         check("5b dot bien 'bien chung' bi phat hien (%s, %d luot lac)" % (duong, len(ro)), len(ro) > 0)
 finally:
     oee_service._REQ_TOKEN, wh_service._REQ_TOKEN, supply_service._REQ_TOKEN = _REQ_GOC
+
+
+# ---------------------------------------------------------------- 7. B62 H72=b: thieu/rong -> DV; co ma hong -> tu choi
+# Moi ca in XANH/DO. Luat (chu SP 19/10): khoa token thieu / None / "" / chi khoang trang -> token dich vu nhu cu;
+# CO gia tri ma hong -> no_permission (/analyze) hoac 403 (/files/mes), 0 luot MES, khong bao gio token dich vu.
+def mau(name, cond):
+    print(("XANH " if cond else "DO   ") + name)
+    check(name, cond)
+
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters.errors import MesAuthError  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+
+API_KEY = os.environ["API_KEYS"]
+PO = "/productionOrder/search"
+CAU = "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026"
+
+
+class _Ctx:
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return {}
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+
+async def _groq_cam(payload, timeout):
+    raise RuntimeError("b62: khong duoc goi Groq")
+
+
+async def _intent_gia(query):
+    return {"intent": "statistic", "source": "b62"}
+
+
+async def _rong_async(**kw):
+    return None
+
+
+async def _phan_tich_gia(**kw):
+    return "nhan xet gia"
+
+
+PLANNER_GOI = []
+_exec_goc = appmod.planner.execute
+
+
+async def _exec_spy(req):
+    PLANNER_GOI.append(1)
+    return await _exec_goc(req)
+
+
+_GOC7 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "parse": appmod.intent_parser.parse,
+         "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
+         "route": llm_router.route_llm}
+groq_keys.has_keys = lambda: True
+groq_keys.chat_async = _groq_cam
+appmod.intent_parser.parse = _intent_gia
+synthesis.generate_analysis = _phan_tich_gia
+appmod.context_manager = _Ctx()
+history.record_exchange = _rong_async
+llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
+appmod.planner.execute = _exec_spy
+client = TestClient(appmod.app, raise_server_exceptions=False)
+
+
+def _hoi(ctx_tok=None):
+    """/analyze voi context them ctx_tok (dict khoa->gia tri). Tra (body, cap, planner_co_chay)."""
+    _xoa_cache()
+    CAP.clear()
+    PLANNER_GOI.clear()
+    ctx = {"locale": "vi", "factoryCode": "TMS"}
+    ctx.update(ctx_tok or {})
+    r = client.post("/analyze", json={"input": CAU, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        body = r.json()
+    except Exception:  # noqa: BLE001
+        body = {"_http": r.status_code}
+    return body, list(CAP), bool(PLANNER_GOI)
+
+
+def _tai_file(headers):
+    _xoa_cache()
+    CAP.clear()
+    h = [("Authorization", "Bearer " + API_KEY)] + list(headers)
+    r = client.get("/files/mes", params={"factory": "TMS", "path": "uploads/b62/x.pdf"}, headers=h)
+    return r.status_code, list(CAP)
+
+
+def _po(cap):
+    return sorted({str(c["auth"]) for c in cap if c["path"].endswith(PO)})
+
+
+def _ca_dv(nhan, ctx_tok):
+    body, cap, chay = _hoi(ctx_tok)
+    mau("%s /analyze: khong bi chan (error=%s) va planner co chay" % (nhan, body.get("error")),
+        body.get("error") != "no_permission" and chay)
+    mau("%s /analyze: luot %s mang token dich vu (%s)" % (nhan, PO, _po(cap)), _po(cap) == [DV])
+
+
+def _ca_hong_app(nhan, ctx_tok):
+    body, cap, chay = _hoi(ctx_tok)
+    mau("%s /analyze: error=no_permission (duoc %s)" % (nhan, body.get("error")), body.get("error") == "no_permission")
+    mau("%s /analyze: co khoi notice code=no_permission cho FE" % nhan,
+        any(isinstance(b, dict) and b.get("type") == "notice" and b.get("code") == "no_permission"
+            for b in body.get("blocks") or []))
+    mau("%s /analyze: 0 luot MES, planner khong chay (luot=%d, planner=%s)" % (nhan, len(cap), chay),
+        not cap and not chay)
+
+
+# 7a. thieu khoa / None -> DV
+mau("7a pick_user_token({}) = None", mes_token.pick_user_token({}) is None)
+mau("7a pick_user_token(mesToken=None) = None", mes_token.pick_user_token({"mesToken": None}) is None)
+_ca_dv("7a [thieu khoa]", {})
+_ca_dv("7a [mesToken=None]", {"mesToken": None})
+
+# 7b. "" / chi khoang trang -> DV; "Bearer " / "Bearer   " / chi ky tu vo hinh -> no_permission
+for _nhan, _v in (("rong", ""), ("khoang trang", "  \t "), ("NBSP", " ")):
+    mau("7b pick_user_token(%s) = None" % _nhan, mes_token.pick_user_token({"mesToken": _v}) is None)
+    _ca_dv("7b [%s]" % _nhan, {"mesToken": _v})
+for _nhan, _v in (("'Bearer '", "Bearer "), ("'Bearer   '", "Bearer   "), ("chi ZWSP+BOM", "​﻿")):
+    try:
+        mes_token.pick_user_token({"mesToken": _v})
+        _ok = False
+    except mes_token.TokenHong:
+        _ok = True
+    mau("7b pick_user_token(%s) nem TokenHong" % _nhan, _ok)
+    _ca_hong_app("7b [%s]" % _nhan, {"mesToken": _v})
+
+# 7c. hong -> no_permission, 0 luot MES (/analyze, goi thang adapter, /files/mes)
+HONG7 = [("khong ASCII o giua", "GIA-ábc"), ("NUL o giua", "GIA\x00abc"), ("khoang trang o giua", "GIA abc"),
+         ("so", 12345), ("dict", {"token": "GIA"}), ("list", ["GIA-b62"]), ("bool", True)]
+for _nhan, _v in HONG7:
+    _ca_hong_app("7c [%s]" % _nhan, {"mesToken": _v})
+    for tool, ent, duong in DUONG:
+        err, cap = _chay(_truc_tiep(tool, ent, "TMS", {"mes_token": _v}))
+        mau("7c adapter [%s] %s: 0 luot MES (luot=%d, loi=%s)" % (_nhan, duong, len(cap), err), not cap)
+for _nhan, _hv in (("'Bearer '", "Bearer "), ("ZWSP", "​".encode("utf-8")),
+                   ("khoang trang o giua", "GIA abc"), ("khong ASCII", "GIA-ábc".encode("utf-8")),
+                   ("NUL", b"GIA\x00abc")):
+    try:
+        _code, cap = _tai_file([("X-Mes-Token", _hv)])
+    except Exception as e:  # noqa: BLE001 — client tu choi gui header (vd NUL) thi ghi ro, khong tinh la Sun sai
+        print("GHI NHAN 7c /files/mes [%s]: client khong gui duoc header (%s)" % (_nhan, type(e).__name__))
+        continue
+    mau("7c /files/mes [%s]: 403, 0 luot MES (code=%s luot=%d)" % (_nhan, _code, len(cap)), _code == 403 and not cap)
+
+# 7d. hoa/thuong/tab/"Bearer Bearer X" -> "Bearer X"
+for _nhan, _v in (("bearer thuong", "bearer GIA-7d"), ("BEARER hoa", "BEARER GIA-7d"),
+                  ("tab", "Bearer\tGIA-7d"), ("Bearer Bearer", "Bearer Bearer GIA-7d")):
+    mau("7d bearer(%s) = 'Bearer GIA-7d'" % _nhan, mes_token.bearer(_v, SVC) == "Bearer GIA-7d")
+    body, cap, _ = _hoi({"mesToken": _v})
+    mau("7d /analyze [%s]: luot %s = 'Bearer GIA-7d' (%s)" % (_nhan, PO, _po(cap)), _po(cap) == ["Bearer GIA-7d"])
+    _code, cap = _tai_file([("X-Mes-Token", _v)])
+    mau("7d /files/mes [%s]: 200, auth 'Bearer GIA-7d' (code=%s %s)" % (_nhan, _code, [c["auth"] for c in cap]),
+        _code == 200 and [c["auth"] for c in cap] == ["Bearer GIA-7d"])
+
+# 7e. nhieu khoa: khoa HOP LE thang khoa hong (FE cu gui mesToken rac + mes_token that); hai khoa hop le -> mesToken
+mau("7e pick(mesToken hong, mes_token dung) = mes_token",
+    mes_token.pick_user_token({"mesToken": "GIA abc", "mes_token": "GIA-dung"}) == "GIA-dung")
+body, cap, _ = _hoi({"mesToken": "GIA abc", "mes_token": "GIA-dung"})
+mau("7e /analyze [mesToken hong + mes_token dung]: %s = 'Bearer GIA-dung' (%s)" % (PO, _po(cap)),
+    _po(cap) == ["Bearer GIA-dung"])
+body, cap, _ = _hoi({"mesToken": "GIA-1", "mes_token": "GIA-2"})
+mau("7e /analyze [mesToken + mes_token khac]: %s = 'Bearer GIA-1' (%s)" % (PO, _po(cap)), _po(cap) == ["Bearer GIA-1"])
+_ca_hong_app("7e [mesToken hong + mes_token hong]", {"mesToken": "GIA abc", "mes_token": 5})
+_ca_hong_app("7e [mesToken rong + mes_token hong]", {"mesToken": "", "mes_token": "Bearer "})
+
+# 7f. nhieu header X-Mes-Token trung ten: co >=1 cai co gia tri -> khong cai nao thanh token dich vu
+for _nhan, _hs, _mong in (
+        ("hong + dung", ["GIA abc", "GIA-dung"], "Bearer GIA-dung"),
+        ("dung + hong", ["GIA-dung", "GIA abc"], "Bearer GIA-dung"),
+        ("rong + hong", ["", "Bearer "], 403),
+        ("rong + dung", ["", "GIA-dung"], "Bearer GIA-dung"),
+        ("rong + rong", ["", "  "], DV)):
+    _code, cap = _tai_file([("X-Mes-Token", h) for h in _hs])
+    _auths = [c["auth"] for c in cap]
+    if _mong == 403:
+        mau("7f /files/mes [%s]: 403, 0 luot (code=%s luot=%d)" % (_nhan, _code, len(cap)), _code == 403 and not cap)
+    else:
+        mau("7f /files/mes [%s]: auth %r (code=%s %s)" % (_nhan, _mong[:20], _code, [str(a)[:20] for a in _auths]),
+            _code == 200 and _auths == [_mong])
+
+# 7g. Authorization cua /analyze (khoa API Sun) khong bao gio sang MES
+for _nhan, _ctx in (("khong token", {}), ("token hop le", {"mesToken": "GIA-7g"})):
+    body, cap, _ = _hoi(_ctx)
+    mau("7g /analyze [%s]: %d luot, khong luot nao mang khoa API Sun" % (_nhan, len(cap)),
+        bool(cap) and all(API_KEY not in str(c["auth"]) for c in cap))
+_code, cap = _tai_file([])
+mau("7g /files/mes [khong X-Mes-Token]: dung token dich vu, khong khoa API Sun (%s)" % [str(c["auth"])[:20] for c in cap],
+    [c["auth"] for c in cap] == [DV])
+
+# 7h. MES gia 401/403/601 -> no_permission, khong luot thu hai bang DV, cache gateway khong luu loi
+for _st in (401, 403, 601):
+    STATUS[0] = _st
+    try:
+        for tool, ent, duong in DUONG:
+            err, cap = _chay(_qua_planner(tool, ent, "TMS", "GIA-7h"))
+            _auths = sorted({str(c["auth"]) for c in cap})
+            mau("7h %d planner %s: MesAuthError, moi luot token nguoi hoi (loi=%s, %s)" % (_st, duong, err, _auths),
+                err == "MesAuthError" and bool(cap) and _auths == ["Bearer GIA-7h"])
+            mau("7h %d planner %s: cache gateway rong (%d muc)" % (_st, duong, len(mes_gateway._mem_cache)),
+                not mes_gateway._mem_cache)
+        body, cap, _ = _hoi({"mesToken": "GIA-7h"})
+        mau("7h %d /analyze: error=no_permission, khong luot DV (error=%s, %s)"
+            % (_st, body.get("error"), sorted({str(c["auth"]) for c in cap})),
+            body.get("error") == "no_permission" and bool(cap) and all(c["auth"] == "Bearer GIA-7h" for c in cap))
+        _code, cap = _tai_file([("X-Mes-Token", "GIA-7h")])
+        mau("7h %d /files/mes: 403 sau dung 1 luot token nguoi hoi (code=%s %s)" % (_st, _code, [c["auth"] for c in cap]),
+            _code == 403 and [c["auth"] for c in cap] == ["Bearer GIA-7h"])
+    finally:
+        STATUS[0] = 200
+
+# 7i. MES gia 200 cho token gia: chi khang dinh luot goi mang token nguoi hoi (H24) — MES co kiem hay khong la viec MES
+body, cap, _ = _hoi({"mesToken": "token-gia-7i"})
+mau("7i /analyze token gia, MES 200: %s mang token nguoi hoi (%s)" % (PO, _po(cap)), _po(cap) == ["Bearer token-gia-7i"])
+
+# 7j. supply _token_ok: token gia bi MES 401 o lan kiem -> MesAuthError; moi luot (kiem + API) bang token nguoi hoi
+from app.adapters import dw_reader  # noqa: E402
+
+_dw_goc = (dw_reader.enabled, supply_service.SupplyService._read_dw)
+
+
+async def _read_dw_gia(self, *a, **kw):
+    return None
+
+
+dw_reader.enabled = lambda: True
+supply_service.SupplyService._read_dw = _read_dw_gia
+STATUS[0] = 401
+try:
+    err, cap = _chay(_qua_planner("ton_kho", "inventory", "TMS", "GIA-7j"))
+    _paths = sorted({c["path"] for c in cap})
+    mau("7j supply 401: co lan kiem token (%s)" % _paths, any(supply_service.TOKEN_CHECK_PATH in p for p in _paths))
+    mau("7j supply 401: MesAuthError, moi luot token nguoi hoi (loi=%s, %s)" % (err, sorted({str(c["auth"]) for c in cap})),
+        err == "MesAuthError" and bool(cap) and all(c["auth"] == "Bearer GIA-7j" for c in cap))
+finally:
+    STATUS[0] = 200
+    dw_reader.enabled, supply_service.SupplyService._read_dw = _dw_goc
+
+groq_keys.has_keys = _GOC7["has_keys"]
+groq_keys.chat_async = _GOC7["chat_async"]
+appmod.intent_parser.parse = _GOC7["parse"]
+synthesis.generate_analysis = _GOC7["analysis"]
+appmod.context_manager = _GOC7["ctx"]
+history.record_exchange = _GOC7["record"]
+llm_router.route_llm = _GOC7["route"]
+appmod.planner.execute = _exec_goc
 
 httpx.AsyncClient = _AsyncClientGoc
 

@@ -59,11 +59,15 @@ check("1 bearer('ab+cd/ef==')", mt.bearer("ab+cd/ef==") == "Bearer ab+cd/ef==")
 for raw in ("ab cd", "abc ", "аbc", "ab\tcd", "ab\x7fcd", "Bearer  ab cd"):
     got = mt.clean(raw)
     check("1b clean(%r) -> None (duoc %r)" % (raw, got), got is None)
-    h = mt.bearer(raw, "svc")
-    check("1b bearer(%r,'svc') -> 'Bearer svc' (duoc %r)" % (raw, h), h == "Bearer svc")
-# "Bearer Bearer xyz" (FE tu ghep hai lan): hien thanh None -> roi ve token dich vu im lang. Ghi nhan, khong chan.
+    # B62 H72=b (chu SP 19/10): co gia tri ma hong -> TokenHong, KHONG roi xuong token dich vu
+    try:
+        h = mt.bearer(raw, "svc")
+    except mt.TokenHong:
+        h = "TokenHong"
+    check("1b bearer(%r,'svc') -> TokenHong (duoc %r)" % (raw, h), h == "TokenHong")
+# "Bearer Bearer xyz" (FE tu ghep hai lan): B62 bo het tien to lap -> 'xyz'
 check("1b clean('Bearer Bearer xyz') -> 'xyz' (duoc %r)" % mt.clean("Bearer Bearer xyz"),
-      mt.clean("Bearer Bearer xyz") == "xyz", known=True)
+      mt.clean("Bearer Bearer xyz") == "xyz")
 
 
 # 2. app.py nhanh MesAuthError: tai hien bieu thuc _cfg_err tu ma nguon, chay voi cac detail
