@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """B65-8 L2 vong sua 3 tester3 — so khong phai gio (dot-decimal), Han/Anh khong 'h', chuoi khung, ReDoS.
-0 Groq, 0 MES, 0 file. Gia hom nay 18/10/2026. [LOI] = loi tim thay (mong doi dung; hien HONG).
-B65-8d: muc A/B/E DAT; muc C (Han '7~9시') thuoc B65-8c, muc D 'nen sua sau' -> con HONG co chu y, nen file nay
-KHONG nam trong run_all; ca B65-8d dua vao tests/test_b65_8d.py."""
+0 Groq, 0 MES, 0 file. Gia hom nay 18/10/2026. [LOI] = loi tim thay (mong doi dung; hien HONG)."""
 import datetime as dt
 import io
 import os
