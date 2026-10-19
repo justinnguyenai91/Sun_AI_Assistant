@@ -3070,14 +3070,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception as _e:
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
             _tg = None
-        if _tg and _tg.get("mo_ho"):
+        if _tg and _tg.get("mo_ho") or (_tg and isinstance(_tg.get("sai_loai"), dict)):
             _vi = str(locale or "vi").lower().startswith("vi")
-            _opts = _tg["mo_ho"]
-            _ten = _opts[0].get("ten_goi") or ""
-            ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
-                     if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
-            ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
-            logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            if _tg.get("mo_ho"):
+                _opts = _tg["mo_ho"]
+                _ten = _opts[0].get("ten_goi") or ""
+                ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
+                         if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
+                ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
+                logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            else:
+                # B65-7 L4 reviewer: "model front flange" — loai nguoi dung noi khong co ten nay; khong loc im lang
+                from app.planner.factory_registry import display_name as _ten_nm_sl
+                _sl = _tg["sai_loai"]
+                _opts = list(_sl.get("lua_chon") or [])
+                ask_n = _tgm.cau_hoi_sai_loai(_sl, _ten_nm_sl(str(_fc_tg)), locale)
+                logger.info("[HoiLai] ten goi sai loai '%s' (%s): %s", _sl.get("ten_goi"), _sl.get("loai"),
+                            [o.get("ma") for o in _opts])
             kiem_so.ghi_nguon(van_ban=ask_n)  # B65-2: so lua chon + ma do ma dem / doc tu ban do ten goi
             await _persist_exchange(ask_n)
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
@@ -3093,7 +3102,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ten_goi"},
                 "decision": _dec_tg,
                 "planner_result": {"data": [], "count": 0},
-                "needs_name": True,
+                "needs_name": bool(_opts),   # khong co ung vien (sai_loai rong) -> chi la cau bao, khong nut
                 "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
                                  for o in _opts],
                 "chat_text": ask_n,

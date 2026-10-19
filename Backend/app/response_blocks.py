@@ -684,9 +684,13 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
         return blocks
 
     # 2) Ghi chu phu (mac dinh thoi gian) tach khoi phan tra loi chinh.
+    # Chi tach khi doan DAU dung la cau mac dinh thoi gian (mot dong, mang dung ky trong time_defaulted). app.py ghep
+    # canh bao du lieu (H74 "Day la so toan nha may...", ⚠️ cat trang) LEN TRUOC cau nay -> doan dau la canh bao: de
+    # nguyen trong khoi text, dung thu tu nguoi dung phai thay (H74 truoc), khong gan nham code time_defaulted.
     td = resp.get("time_defaulted")
-    if isinstance(td, dict) and text.startswith("ℹ️"):
-        first, _, rest = text.partition("\n\n")
+    first, _, rest = text.partition("\n\n")
+    if (isinstance(td, dict) and first.startswith("ℹ️") and "\n" not in first
+            and str(td.get("from") or "\0") in first and str(td.get("to") or "\0") in first):
         blocks.append({"type": "notice", "level": "info", "code": "time_defaulted",
                        "message": first.replace("ℹ️", "").strip(),
                        "period": {"from": td.get("from"), "to": td.get("to")}})

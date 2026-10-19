@@ -699,7 +699,7 @@ def ten_tran_trung_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None)
             if loai == "máy" and loai not in loai_muc and tgm._chi_la_may_bao_nhieu(text):
                 loai = None
             if loai and loai not in loai_muc:
-                continue            # tim_ten_goi bo qua, khong chiem cho
+                continue            # khong chiem cho; tim_ten_goi hoi lai (sai_loai) / tim_may lo (may)
             if not loai and k in tgm.TEN_CAN_TU_TRUOC and len(loai_muc) < 2:
                 continue
             taken.append((a, b))
