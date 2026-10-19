@@ -1156,8 +1156,8 @@ class Planner:
             from app.adapters import data_notes
 
             ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
-            for vi, en in ghi_chu_nhieu_ma(bo, params, ctx.get("factoryCode")):
-                data_notes.mark_note(vi, en)
+            for vi, en, ko in ghi_chu_nhieu_ma(bo, params, ctx.get("factoryCode"), co_ko=True):
+                data_notes.mark_note(vi, en, ko, dau=True)
 
     @staticmethod
     def _ap_ma_go(params: Dict[str, Any], ma_go: Dict[str, Any], bo: Any = None) -> None:

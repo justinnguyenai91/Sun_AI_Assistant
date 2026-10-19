@@ -278,9 +278,17 @@ KHOA_ANH_EM = {
 }
 
 
-def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any) -> List[tuple]:
+# ten khoa tieng Han cho ghi chu ko (chu SP 19/10 H74: vi / en / ko)
+_TEN_KHOA_KO = {"lineCode": "라인", "equipmentCode": "설비", "modelCode": "모델", "materialCode": "자재",
+                "processCode": "공정", "partnerCode": "공급사"}
+
+
+def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any, co_ko: bool = False) -> List[tuple]:
     """Ghi chu cho khoa khong loc vi cau neu >= 2 ma. Pham vi doc tu `filters` dua vao — planner goi lai voi bo loc
-    CUOI CUNG (sau resolver), khong doan."""
+    CUOI CUNG (sau resolver), khong doan. co_ko=True -> bo ba (vi, en, ko).
+
+    Chu SP 19/10 (H74): cau DAU phai noi ro "day la so toan <pham vi>, chua tach theo <cac ma> ban hoi" — nguoi doc
+    luot qua cau dau van khong tuong so do la cua tung line."""
     out = []
     if not bo:
         return out
@@ -291,16 +299,21 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     fac = api_code(str(f.get("factoryCode") or factory or "")) or str(factory or "")
     if lines:
         pv_vi, pv_en = "toàn line %s" % ", ".join(lines), "the whole line %s" % ", ".join(lines)
+        pv_ko = "라인 %s 전체" % ", ".join(lines)
     else:
-        pv_vi, pv_en = "toàn nhà máy %s" % fac, "the whole factory %s" % fac
+        pv_vi, pv_en, pv_ko = "toàn nhà máy %s" % fac, "the whole factory %s" % fac, "공장 %s 전체" % fac
     for khoa, codes in bo.items():
         vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
+        ko = _TEN_KHOA_KO.get(khoa, khoa)
         ma = ", ".join(codes)
-        out.append((
-            "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
-            % (len(codes), vi, ma, vi, pv_vi, vi),
-            "The question names %d %s (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
-            % (len(codes), ens, ma, en, pv_en, en)))
+        g = ("Đây là số %s, chưa tách theo %s bạn hỏi. Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là "
+             "%s, không riêng %s nào." % (pv_vi, ma, len(codes), vi, ma, vi, pv_vi, vi),
+             "These figures are for %s, not split by %s as you asked. The question names %d %s (%s) — Sun cannot "
+             "split by %s yet; figures cover %s, not each %s." % (pv_en, ma, len(codes), ens, ma, en, pv_en, en))
+        if co_ko:
+            g += ("이 수치는 %s 기준이며, 질문하신 %s별로 나누지 않았습니다. 질문에 %s %d개(%s)가 있지만 Sun은 아직 "
+                  "%s별로 나누지 못합니다." % (pv_ko, ma, ko, len(codes), ma, ko),)
+        out.append(g)
     return out
 
 

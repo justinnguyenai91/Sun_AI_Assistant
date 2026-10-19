@@ -48,7 +48,7 @@ def mark_origin(origin: str, snapshot: Optional[str] = None) -> None:
         st["snapshot_date"] = snap
 
 
-def mark_note(vi: str, en: str, ko: Optional[str] = None) -> None:
+def mark_note(vi: str, en: str, ko: Optional[str] = None, dau: bool = False) -> None:
     """Ghi chu ve cach tinh (B08d: OP de trong vi thieu tact, pham vi luot quet). Trung lap chi giu mot.
     ko (B60) luu rieng theo cap (vi, en): snapshot()["notes"] van la list cap 2 phan tu vi nhieu cho tach
     `for vi, en in ...`; ghi chu khong co ban ko thi nguoi dung Han doc ban en nhu truoc."""
@@ -57,6 +57,12 @@ def mark_note(vi: str, en: str, ko: Optional[str] = None) -> None:
         notes = st.setdefault("notes", [])
         if (vi, en) not in notes:
             notes.append((vi, en))
+        if dau:
+            # Chu SP 19/10 (H74): ghi chu doi nghia ca con so ("so toan nha may, chua tach theo line ban hoi") phai
+            # la cau DAU cua tra loi -> warnings() dua len truoc moi canh bao khac.
+            dl = st.setdefault("notes_dau", [])
+            if (vi, en) not in dl:
+                dl.append((vi, en))
         if isinstance(ko, str) and ko.strip():
             st.setdefault("notes_ko", {}).setdefault((vi, en), ko)
 
@@ -109,7 +115,10 @@ def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None, lang: 
     snap = snapshot()
     is_ko = (not is_vi) and str(lang or "").strip().lower().startswith("ko")
     ko_map = (_state.get() or {}).get("notes_ko") or {}
+    dau = list((_state.get() or {}).get("notes_dau") or [])
     out: List[str] = []
+    for vi, en in dau:
+        out.append("ℹ️ " + (ko_map[(vi, en)] if is_ko and ko_map.get((vi, en)) else (vi if is_vi else en)))
     if snap["truncated"]:
         t = snap["truncated"][0]
         of = (" / %d" % t["total_pages"]) if t.get("total_pages") else ""
@@ -138,6 +147,8 @@ def warnings(is_vi: bool, period_open: bool, now: Optional[float] = None, lang: 
         hhmm = datetime.fromtimestamp(fetched, _TZ).strftime("%H:%M")
         out.append("🕒 Dữ liệu MES lấy lúc %s." % hhmm if is_vi else "🕒 MES data as of %s." % hhmm)
     for vi, en in snap["notes"]:
+        if (vi, en) in dau:
+            continue
         if is_ko and ko_map.get((vi, en)):
             out.append("ℹ️ " + ko_map[(vi, en)])
         else:

@@ -130,6 +130,21 @@ def phan_a():
         check("A %r: khong con lineCode mot ma (%s)" % (q, p),
               not p.get("lineCode") and not p.get("lineCodes") and not p.get("lineName"))
         check("A %r: ghi chu nhieu ma (%s)" % (q, notes), "chưa tách" in notes and a in notes and b in notes)
+    # Chu SP 19/10 (H74, chon (a)): cau DAU cua tra loi noi ro so toan nha may, chua tach theo cac line ban hoi
+    for q, a, b in [("CA01 hoặc RA01 tháng 8", "CA01", "RA01"), ("BA01 so với BA02", "BA01", "BA02")]:
+        plan_cuoi(q, line=a)
+        data_notes.mark_truncated("/x", 5, 100)
+        data_notes.mark_note("ghi chu khac", "other note")
+        vi = data_notes.warnings(True, False)
+        en = data_notes.warnings(False, False, lang="en")
+        ko = data_notes.warnings(False, False, lang="ko")
+        check("A H74 vi cau dau (%s)" % vi[:1],
+              vi[0].startswith("ℹ️ Đây là số toàn nhà máy FAC01, chưa tách theo %s, %s bạn hỏi." % (a, b)))
+        check("A H74 en cau dau (%s)" % en[:1],
+              en[0].startswith("ℹ️ These figures are for the whole factory FAC01, not split by %s, %s" % (a, b)))
+        check("A H74 ko cau dau (%s)" % ko[:1], ko[0].startswith("ℹ️ 이 수치는 공장 FAC01 전체 기준") and a in ko[0])
+        check("A H74 canh bao khac van con, ghi chu khong lap (%d)" % len(vi),
+              len(vi) == 3 and "Dữ liệu chưa đầy đủ" in vi[1] and "ghi chu khac" in vi[2])
     # mot ma + ma la: khong_thay, khong gop
     p, notes, kq = plan_cuoi("Line CA01 hoặc ZZ99-01 tháng 8", line="CA01")
     check("A ma la -> khong_thay (%s)" % kq["khong_thay"], kq["khong_thay"] == ["ZZ99-01"])
