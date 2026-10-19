@@ -78,7 +78,10 @@ try:
                 parts = []
                 for _ in range(rnd.randint(1, 4)):
                     parts.append("".join(rnd.choice(ALPHA + "-") for _ in range(rnd.randint(1, 20))))
-                return " ".join(parts)[:k + 40]
+                s = " ".join(parts)[:k + 40]
+                if len(s) > 40 and s[39] == " ":
+                    s = s[:39] + "-" + s[40:]
+                return s
             cao = [(tn(), rnd.uniform(0, 100)) for _ in range(rnd.randint(1, 3))]
             thap = [(tn(), rnd.uniform(0, 100)) for _ in range(rnd.randint(1, 3))]
             nd = _nd(cao, thap, rnd.choice(["plan_attainment", "defect", "oee", "yield"]))

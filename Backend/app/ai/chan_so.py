@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from app.ai import kiem_so
@@ -117,9 +118,9 @@ _MAU = {
 # Dong nao con dau hieu noi bo (ky hieu cong thuc, khoa du lieu, JSON) -> bo; khong chac -> bo
 _NOI_BO = ("Σ", "÷", "{", "}", "[", "]", "`", "_", "null", "None")
 
-# Ten lay tu du lieu (ten line/may/model/chi so) ghep thang vao cau mau: lam sach theo LOP —
-# thay moi khoang trang/ky tu dieu khien (ma < 32, 127) bang mot dau cach, gop dau cach,
-# bo dau cuoi, roi cat 40 ky tu. Khong doi ten binh thuong (chu, so, gach noi, dau cach don).
+# Ten lay tu du lieu (ten line/may/model/chi so) ghep thang vao cau mau: bo ky tu vo hinh
+# (loai Cf/Cs, vd ZWSP/RLO/surrogate le), thay moi khoang trang/ky tu dieu khien bang mot
+# dau cach, gop, bo dau cuoi, cat 40 ky tu roi bo khoang trang cuoi lan nua.
 _RE_SACH_TEN = re.compile(r"[\s\x00-\x1f\x7f]+")
 
 
@@ -128,16 +129,20 @@ def _sach_ten(v: Any) -> str:
         return ""
     if not isinstance(v, str):
         v = str(v)
-    return _RE_SACH_TEN.sub(" ", v).strip()[:40]
+    v = "".join(c for c in v if unicodedata.category(c) not in ("Cf", "Cs"))
+    return _RE_SACH_TEN.sub(" ", v).strip()[:40].strip()
 
 
 def _ten(t: str, lang: str) -> Optional[str]:
     from app.planner import chi_so
     m = chi_so.SO.get(t) or {}
     if lang == "ko":
-        return _TEN_KO.get(t)
-    v = m.get("ten_vi" if lang == "vi" else "ten_en")
-    return v if isinstance(v, str) and v.strip() else None
+        v = _TEN_KO.get(t)
+    else:
+        v = m.get("ten_vi" if lang == "vi" else "ten_en")
+    if not (isinstance(v, str) and v.strip()):
+        return None
+    return _sach_ten(v) or None
 
 
 def _gia_tri(v: Any, t: str, lang: str) -> Optional[str]:
@@ -164,8 +169,6 @@ def _dong_mau(nd: dict, lang: str) -> List[str]:
         if not (isinstance(g, dict) and g.get("gop")):
             continue
         ten, gt = _ten(str(t), lang), _gia_tri(g.get("gia_tri"), str(t), lang)
-        if ten:
-            ten = _sach_ten(ten) or None
         if ten and gt:
             out.append(m["tong"] % (ten, gt))
     if not nd.get("ky_mo") and nd.get("co_nguong"):
@@ -177,16 +180,12 @@ def _dong_mau(nd: dict, lang: str) -> List[str]:
         for t, (a, b) in dem.items():
             ten = _ten(t, lang)
             if ten:
-                ten = _sach_ten(ten) or None
-            if ten:
                 out.append(m["dat"] % (ten, a, b))
     for x in (nd.get("xep_hang") or [])[:3]:
         if not isinstance(x, dict):
             continue
         t = str(x.get("chi_so"))
         ten = _ten(t, lang)
-        if ten:
-            ten = _sach_ten(ten) or None
 
         def _ds(ds):
             ps = []
