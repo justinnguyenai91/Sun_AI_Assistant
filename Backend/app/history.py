@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -52,6 +52,18 @@ def _assistant_text(payload: Dict[str, Any]) -> str:
             cmd = b.get("command") or {}
             return "[Lệnh giao diện: %s %s]" % (cmd.get("type"), cmd.get("column") or "")
     return ""
+
+
+def _loc_luot(request_id: Optional[str], started_at: datetime):
+    """B68b: tin cua MOT luot hoi. Co request_id -> chon theo request_id (+ tin cu khong co request_id va moi hon
+    started_at, de khong mat tin luu bang duong khong co contextvar). Khong co -> theo gio nhu truoc.
+    Chon theo gio don thuan thi hai luot song song cung sid ghi de len tin nhau."""
+    from app.models.conversation import Message
+
+    if not request_id:
+        return Message.created_at >= started_at
+    return or_(Message.request_id == request_id,
+               and_(Message.request_id.is_(None), Message.created_at >= started_at))
 
 
 async def record_exchange(*, session_id: str, user_id: Optional[str], factory_code: Optional[str],
@@ -95,8 +107,7 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
             conv.updated_at = datetime.utcnow()
 
             recent = list((await db.execute(
-                select(Message)
-                .where(Message.conversation_id == conv.id, Message.created_at >= started_at)
+                select(Message).where(Message.conversation_id == conv.id, _loc_luot(request_id, started_at))
                 .order_by(Message.id.asc())
             )).scalars().all())
             if not any(m.role == "user" for m in recent):
@@ -124,7 +135,7 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
         logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
         if _chan_da_sua(kiem_so):
-            await _thay_cau_da_chan(session_id, user_id, started_at, _assistant_text(payload))
+            await _thay_cau_da_chan(session_id, user_id, started_at, _assistant_text(payload), request_id)
 
 
 # B65-2c: hanh dong cua chan_so co doi chat_text (cau goc co so la). "giu" / "chi_log" / "bo_qua" / gia tri la ->
@@ -138,7 +149,8 @@ def _chan_da_sua(kiem_so: Any) -> bool:
     return isinstance(hd, str) and hd in _CHAN_DA_SUA
 
 
-async def _thay_cau_da_chan(session_id: str, user_id: Optional[str], started_at: datetime, text: str) -> None:
+async def _thay_cau_da_chan(session_id: str, user_id: Optional[str], started_at: datetime, text: str,
+                            request_id: Optional[str] = None) -> None:
     """B65-2c: lan ghi day du hong (rollback) thi tin assistant cua luot con cau LLM goc do save_message ghi truoc
     -> thu MOT lan nua chi doi content (khong response_json / khong them dong). Hong nua thi chiu, chi log."""
     from app.models.conversation import Conversation, Message
@@ -156,8 +168,7 @@ async def _thay_cau_da_chan(session_id: str, user_id: Optional[str], started_at:
             if conv is None or conv.user_id != user_id:
                 return
             for m in (await db.execute(
-                select(Message)
-                .where(Message.conversation_id == conv.id, Message.created_at >= started_at)
+                select(Message).where(Message.conversation_id == conv.id, _loc_luot(request_id, started_at))
                 .order_by(Message.id.asc())
             )).scalars().all():
                 if m.role == "assistant":
@@ -183,7 +194,12 @@ async def _phien_redis_hop_le(session_id: str, user_id: Optional[str], db_bat: b
             return False
         if await _rc.get_session_context(session_id):
             return False
-        return True
+        # B68b: sid thuc su moi -> GIANH chu nguyen tu. Truoc day chu chi ghi muon (cuoi luot) nen hai nguoi
+        # cung sid moi cung luc deu lot qua; gio nguoi thua doc lai chu va so sanh.
+        if await _rc.gianh_chu_phien(session_id, user_id):
+            return True
+        chu = await _rc.get_chu_phien(session_id)
+        return chu is not None and chu.get("u") == user_id
     except Exception as e:
         logger.warning("Khong kiem duoc chu phien trong Redis (%s) -> coi nhu phien moi", type(e).__name__)
         return False

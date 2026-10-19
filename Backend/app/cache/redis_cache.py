@@ -156,6 +156,16 @@ class RedisCache:
         thanh mo coi -> phien_hop_le coi la khong ro chu -> cap phien moi (an toan)."""
         await self.set(khoa_chu_phien(session_id), {"u": user_id}, ttl=ttl)
 
+    async def gianh_chu_phien(self, session_id: str, user_id: Optional[str], ttl: int = SESSION_TTL) -> bool:
+        """B68b: gianh chu phien NGUYEN TU (SET NX) — hai nguoi cung gui sid moi cung luc thi dung mot nguoi thang.
+        Cung khoa / dinh dang voi set_chu_phien. Redis tat -> True (khong co nguon chu nao); Redis loi -> nem loi
+        de phien_hop_le coi la phien moi (fail-closed)."""
+        if not self.enabled or not self.redis_client:
+            return True
+        ok = await self.redis_client.set(khoa_chu_phien(session_id), json.dumps({"u": user_id}, ensure_ascii=False),
+                                         nx=True, ex=ttl)
+        return bool(ok)
+
     async def get_chu_phien(self, session_id: str) -> Optional[dict]:
         """{"u": user_id} neu da ghi chu; None = khong co / sai dang (coi nhu khong ro chu)."""
         v = await self.get(khoa_chu_phien(session_id))
