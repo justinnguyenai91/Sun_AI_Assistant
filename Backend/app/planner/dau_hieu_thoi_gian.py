@@ -13,7 +13,6 @@ import re
 import unicodedata
 
 # Cau dai hon the nay chi xet phan dau: du cho moi cau hoi that, chan chi phi regex tren chuoi khong lo
-_TOI_DA = 4000
 
 _KHONG_DAU = {"đ": "d", "Đ": "D"}
 
@@ -43,10 +42,6 @@ _S0 = r"\s{0,3}"   # "hôm nay" / "hômnay" (go dinh pho bien)
 _S1 = r"\s{1,3}"
 
 
-def _ghep(daus, duois, cach) -> list:
-    return ["%s%s%s" % (_cum(d, _S1), cach, _cum(x, _S1)) for d in daus for x in duois]
-
-
 # "gần đây nhất" = moi nhat (truy vet: "gần đây nhất là lô nào"), khong phai ky -> khong tinh (ca bien B65-4b)
 _GAN_DAY = _cum("gần đây", _S1) + r"(?!\s{0,3}" + _cum("nhất", "") + ")"
 
@@ -65,34 +60,58 @@ def _ghep(daus, duois, cach) -> str:
 #   (3) viet tat pho bien                (4) tieng Han                (5) cum chi ky khau ngu vi
 # Nguyen tac: khong chac la tu ky -> KHONG tinh (chan nham tu choi cau hop le, te hon). So tron canh ma line
 # ("line A3 2 ngày") khong co trước/qua/ago -> khong tinh.
+# C14 — rieng "qua" trong "N don vi qua" con la gioi tu/dong tu ("2 ca qua kiem tra", "5 ngay qua may",
+# "3 tuan qua cong doan"): chi tinh khi sau "qua" la het cau, dau cau (, . ? ! ; : … ) ] " ') hoac mot tu
+# trong _DUOI_QUA (<= 25 tu, _cum tu nhan ca co dau/khong dau). Chon cach WHITELIST duoi cau (thay vi
+# blacklist dong tu): de phan biet "3 ngay qua san luong the nao" (= ky, sau "qua" la danh tu de tai)
+# voi "2 ca qua kiem tra" (di qua, sau "qua" la dong tu/danh tu chi viec). Vi vay _DUOI_QUA gom tu noi
+# ky/cau hoi (thi, sao, the, nhu, bao, may...) + tu de tai pho bien (san luong, loi, NG, OEE, ty le,
+# ke hoach) + "line"/"ca" ("5 tuan qua line A"). "truoc"/"trc" giu nhu cu (khong doi).
 _SO_VI = ["một", "hai", "ba", "bốn", "tư", "năm", "sáu", "bảy", "bẩy", "tám", "chín", "mười", "mươi", "lăm",
           "chục", "vài", "dăm", "mấy"]
 _DV_VI = ["ngày", "hôm", "bữa", "tuần", "wk", "tháng", "năm", "quý", "giờ", "tiếng", "ca"]
 # (?<!\w) o ngoai bao ca cau nen "A3 ngày trước" (so dinh trong ma) khong khop: so phai la mot tu rieng
-_SO_DV_VI = r"(?:\d{1,4}|%s)%s%s%s%s" % ("|".join(_cum(c, _S1) for c in _SO_VI), _S0, _nhom(_DV_VI), _S1,
-                                         _nhom(["trước", "trc", "qua"]))
+# _DUOI_QUA: tap duoi cau hoi/noi ky sau "qua" (mo ta o khoi chu thich tren). _cum nhan ca co dau va
+# khong dau (co the go "thì" hay "thi", "tỷ lệ" hay "ty le"); rieng "wa" la "qua" viet tat nen duoi
+# "wa" cung dung chung tap nay. Giu <= 25 tu. "oee"/"ng" so thuong -> regex khong phan biet hoa thuong.
+_DUOI_QUA = ["thì", "có", "là", "đến", "tới", "so", "và", "với", "của", "ra", "sao", "thế", "như",
+             "được", "bao", "mấy", "line", "ca", "sản lượng", "lỗi", "ng", "oee", "tỷ lệ", "kế hoạch"]
+# Nhin tu vi tri ngay sau "qua"/"wa": het cau | dau cau/dong moi | khoang trang roi den mot tu _DUOI_QUA.
+# (?=\W|$) di truoc de nhanh loai truong hop sau "qua" la chu cai (kiem tra/may/cong doan/san luong...)
+# truoc khi thu nhom duoi dai; dieu nay giu do phuc tap tuyen tinh tren cau dai toan "qua ".
+_DUOI_QUA_RE = r"(?=\W|$)(?:[\s\u00a0,.;?!;:…\)\]\}\"'\u2018\u2019\u201c\u201d]+|$|\s{1,3}(?:%s)(?!\w))" % (
+    "|".join(_cum(c, _S1) for c in _DUOI_QUA))
+_SO_DV_TRUOC = r"(?:\d{1,4}|%s)%s%s%s%s" % ("|".join(_cum(c, _S1) for c in _SO_VI), _S0, _nhom(_DV_VI), _S1,
+                                           _nhom(["trước", "trc"]))
+_SO_DV_QUA = r"(?:\d{1,4}|%s)%s%s%s%s%s" % ("|".join(_cum(c, _S1) for c in _SO_VI), _S0, _nhom(_DV_VI), _S1,
+                                           _cum("qua", ""), _DUOI_QUA_RE)
 
 # "mới đây nhất" = moi nhat nhu "gần đây nhất"
 _MOI_DAY = _cum("mới đây", _S1) + r"(?!\s{0,3}" + _cum("nhất", "") + ")"
 
 _VI = [
-    "hqua", "hnay", _cum("dạo này", _S1), _GAN_DAY, _MOI_DAY, _cum("hồi hôm", _S1), _SO_DV_VI,
-    _ghep(["hum"], ["qua", "nay"], _S0),
+    "hqua", "hnay", _cum("dạo này", _S1), _GAN_DAY, _MOI_DAY, _cum("hồi hôm", _S1), _SO_DV_TRUOC, _SO_DV_QUA,
+    _ghep(["hum"], ["qua", "wa", "nay"], _S0),
     # "vừa rồi"/"vừa qua" chi tinh SAU don vi: dung mot minh "vừa rồi" co the la "bang vua roi", "vừa qua QC"
     _ghep(["hôm"], ["qua", "nay", "kia", "wa", "trước", "trc", "bữa", "vừa rồi", "vừa qua"], _S0),
-    _ghep(["bữa"], ["qua", "nay", "trước", "hổm"], _S0),
+    _ghep(["bữa"], ["qua", "wa", "nay", "trước", "hổm"], _S0),
     _ghep(["sáng", "trưa", "chiều", "tối", "đêm"], ["nay", "qua", "mai", "hôm qua"], _S1),
     # "wk" = tuan (viet tat: "wk trc")
     _ghep(["tuần", "wk", "tháng", "năm", "quý"],
-          ["trước", "trc", "rồi", "này", "sau", "tới", "ngoái", "kia", "qua", "vừa rồi", "vừa qua"], _S1),
+          ["trước", "trc", "rồi", "này", "sau", "tới", "ngoái", "kia", "vừa rồi", "vừa qua"], _S1),
+    _ghep(["tuần", "wk", "tháng", "năm", "quý"], ["qua"], _S1) + _DUOI_QUA_RE,
     _ghep(["ngày"], ["mai", "kia", "mốt"], _S1),
-    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["nay", "qua", "trước"], _S1),
+    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["nay", "trước"], _S1),
+    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["qua"], _S1) + _DUOI_QUA_RE,
 ]
 
 _SO_EN = r"(?:\d{1,4}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple)"
 _DV_EN = r"(?:days?|weeks?|wks?|months?|years?|yrs?|hours?|hrs?|shifts?|quarters?)"
-# Gach noi: ASCII "-", gach Unicode U+2010..U+2015 (hyphen, en/em dash...) va dau tru U+2212 go tu dien thoai
-_NOI = "[\\s\\-‐-―−]{0,3}"
+# Gach noi: ASCII "-", gach Unicode U+2010..U+2015 (hyphen, en/em dash...) va dau tru U+2212 go tu dien thoai,
+# va "_" khi copy tu tieu de bao cao ("Last_Week"). "_" van la ky tu tu (\w) nen ranh gioi ngoai
+# (?<!\w)/(?!\w) tu loai "line_A3"/"ma_last" (khong khop "last" dinh lien chu cai/so/_); chi cho phep
+# "_" o VI TRI noi giua cac tu trong cum en (thay doi pham vi _NOI chu khong giam ranh gioi ngoai).
+_NOI = "[\\s\\-‐-―−_]{0,3}"
 # "most recently" = moi nhat, khong phai ky
 _EN = [r"yesterday", r"yday", r"today", r"tonight", r"tomorrow", r"tmrw?", r"(?<!most\s)recently", r"lately",
        r"so\s{1,3}far", r"the\s{1,3}other\s{1,3}day",
@@ -101,8 +120,8 @@ _EN = [r"yesterday", r"yday", r"today", r"tonight", r"tomorrow", r"tmrw?", r"(?<
        # (2) "last week", "last-week", "lastnight", "this evening", "previous month"; "weekend" truoc "week"
        r"(?:previous|prior|prev|past|last|this|next)" + _NOI
        + r"(?:weekend|week|wk|month|year|quarter|day|hour|shift|morning|afternoon|evening|night)",
-       # (2b) "last 3 days", "past two weeks"
-       r"(?:previous|prior|prev|past|last|next)\s{1,3}" + _SO_EN + r"\s{1,3}" + _DV_EN]
+       # (2b) "last 3 days", "past two weeks", "prev_3_days" (khoang cach nhan ca "_" nhu _NOI)
+       r"(?:previous|prior|prev|past|last|next)[\s\-‐-―−_]{1,3}" + _SO_EN + r"[\s\-‐-―−_]{1,3}" + _DV_EN]
 # Chu Latin: ranh gioi tu Unicode (\w gom ca chu co dau, chu so) -> "hnay" trong ma may "MAYHNAY01" khong khop.
 # (?=\w) / (?=[가-힣\d]): loc vi tri truoc khi thu ca chuoi nhanh -> chuoi dai khoang trang / ky tu la di nhanh
 _LATIN_RE = re.compile(r"(?<!\w)(?=\w)(?:%s)(?!\w)" % "|".join(_VI + _EN))
