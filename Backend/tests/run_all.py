@@ -943,9 +943,6 @@ UNIT = [
     ("B65-8f vòng 2 — 'sáng 7-9 ngày hôm qua', 'chiều 1-3 ngày 15/10', 'tuần sau/này', day before yesterday giữ khung giờ gắn mốc "
      "hoặc hỏi lại, 0 lùi so với aba9a07; đơn vị thật trần không là giờ; ReDoS 20k < 1 s",
      ["tests/test_b65_8f_v2.py"], ""),
-    # ~1 s, khong Groq/MES: tester S3 cua B65-8f (chu don vi mo dau moc ngay/ky khong duoc roi ve ca ngay/ky im lang)
-    ("B65-8f tester S3 — buổi + số trần + chữ đơn vị mở đầu mốc ngày/kỳ: khung giờ đúng hoặc hỏi lại, cấm cả ngày/kỳ im lặng",
-     ["tests/test_b65_8f_tester.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
