@@ -45,15 +45,30 @@ KHOA_LOC = {
     "NCC": "partnerCode",
 }
 
+def _han(*tu: str) -> str:
+    # Chu Han qua _fold (NFKD) tach thanh jamo -> mau phai qua cung _fold moi khop chuoi da chuan
+    return "|".join(re.escape(_fold(t)) for t in tu)
+
+
 # Tu dung truoc ten -> loai. Da _fold (khong dau, chu thuong).
 _TU_LOAI = [
-    (r"line|chuyen|day chuyen", "line"),
-    (r"may|machine|thiet bi|equipment", "máy"),
-    (r"model|ma model", "model"),
+    (r"line|chuyen|day chuyen|" + _han("라인"), "line"),
+    (r"may|machine|thiet bi|equipment|" + _han("설비", "머신", "기계"), "máy"),
+    (r"model|ma model|" + _han("모델"), "model"),
     (r"vat tu|material|linh kien|nguyen lieu", "vật tư"),
-    (r"cong doan|process", "công đoạn"),
+    (r"cong doan|process|" + _han("공정"), "công đoạn"),
     (r"ncc|nha cung cap|supplier", "NCC"),
 ]
+# "mấy" (bao nhieu) qua _fold cung thanh "may" -> chi coi la tu loai may khi cau goc khong co "mấy" ma khong co "máy"
+_MAY_BAO_NHIEU_RE = re.compile(r"(?<!\w)mấy(?!\w)")
+_MAY_THAT_RE = re.compile(r"(?<!\w)(?:máy|may|machine|thiết bị|thiet bi|equipment|설비|머신|기계)(?!\w)")
+
+
+def _chi_la_may_bao_nhieu(text: Any) -> bool:
+    import unicodedata
+
+    t = unicodedata.normalize("NFC", str(text or "")).lower()[:MAX_KY_TU]
+    return bool(_MAY_BAO_NHIEU_RE.search(t)) and not _MAY_THAT_RE.search(t)
 _TU_TRUOC_RE = [(re.compile(r"(?:^|\W)(?:%s)\s*[:=]?\s*$" % p), loai) for p, loai in _TU_LOAI]
 
 # Ten chi la mot tu thong dung (co trong cau binh thuong / ten bo phan): bat buoc co tu loai dung truoc.
@@ -161,15 +176,26 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
         return out
     taken: List[tuple] = []
     found = []
+    may_bao_nhieu = None
     for k, muc in names:
         for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
             a, b = m.span()
             if any(a < y and x < b for x, y in taken):
                 continue
             loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
+            if loai == "máy" and not any(c["loai"] == loai for c in muc):
+                if may_bao_nhieu is None:
+                    may_bao_nhieu = _chi_la_may_bao_nhieu(text)
+                if may_bao_nhieu:
+                    loai = None     # "mấy main box" la hoi so luong, khong phai "may main box"
             cands = muc
             if loai and any(c["loai"] == loai for c in muc):
                 cands = [c for c in muc if c["loai"] == loai]
+            elif loai:
+                # B65-7 luot 4: nguoi dung noi ro loai ("may Fusing", "line fusing") ma ten goi khong co ung vien loai
+                # do -> khong phai ten goi nay; roi ve moi ung vien = materialCode / processCode sai loai lang le.
+                # Khong dat khoa, khong chiem cho: tim_may / ten ngan hon cung loai xu ly.
+                continue
             elif k in TEN_CAN_TU_TRUOC and len({c["loai"] for c in muc}) < 2:
                 # tu thong dung, khong co tu loai -> coi la chu thuong, khong loc. Rieng ten cua hai loai tro len
                 # (SHAFT, BASE TMS) van hoi lai (ke hoach B07b: trung loai ma khong noi loai thi hoi) — hoi thua

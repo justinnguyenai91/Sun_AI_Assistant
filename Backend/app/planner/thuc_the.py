@@ -100,6 +100,7 @@ def _cfg_load() -> Dict[str, Any]:
         "nm_tu_tat_ca": _ds(nm, "tu_tat_ca"),
         "ten_la_can_hoa_hoac_so": bool(nm.get("ten_la_can_hoa_hoac_so", True)),
         "ma_gach_so": bool(raw.get("ma_gach_so", True)),
+        "ten_tran_trung_may": bool(raw.get("ten_tran_trung_may", True)),
         "max_ky_tu": max(1, _so(raw, "max_ky_tu", 500)),
     }
     return _cfg
@@ -644,6 +645,99 @@ def tim_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None,
     else:
         out[loai] = opts
     return out
+
+
+# ---------------------------------------------------------------- ten goi tran trung ten may (B65-7 luot 4)
+
+def _token_dau_may(ten: str) -> List[List[str]]:
+    """Token cua tung bien the ten may, bo token dau co chu so (ma / so hieu dung truoc ten: "<ma> Abc B" ->
+    [abc, b]) — so khop theo TOKEN DAU, khong theo chuoi con ("Xabc", "Abcx" khong phai "abc")."""
+    out: List[List[str]] = []
+    for v in _bien_the(ten):
+        toks = _tok_chuoi(chuan(v))
+        while toks and any(c.isdigit() for c in toks[0]):
+            toks = toks[1:]
+        if toks and toks not in out:
+            out.append(toks)
+    return out
+
+
+def ten_tran_trung_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None) -> Dict[str, Any]:
+    """Ten goi da duyet (loai khong phai may) khop TRAN trong cau ma danh muc may co may cung ten o token dau
+    ("<ten>" la ma cong doan nhung cung la dau ten may "<ten> A" / "<ten> B") -> chua biet nguoi dung noi gi.
+    Luat cung "hoi lai khi thieu du kien": khong lay ten goi lang le.
+
+    Tra {"hoi": [lua chon {"ma", "khoa", "loai", "ten"}]} (ma ten goi truoc, roi cac may) | {"bo_ten_goi": {khoa: ma},
+    "may": [lua chon may da chon]} khi `chon` co ma may | {} (khong trung, da chon ma ten goi, tat luat, dau vao rac).
+    Bat chuoc dung luat khop cua ten_goi_map.tim_ten_goi (cum dai truoc, tu loai, tu thong dung) de chi xet ten
+    ma tim_ten_goi THAT SU se dat khoa."""
+    cfg = _cfg_load()
+    if not cfg["ten_tran_trung_may"] or not isinstance(text, str) or not isinstance(danh_muc, (list, tuple)) \
+            or not danh_muc:
+        return {}
+    from . import ten_goi_map as tgm
+
+    fac = api_code(_sach(factory).strip())
+    names = tgm._load().get(fac) if fac else None
+    s = tgm.chuan(text)[:tgm.MAX_KY_TU]
+    if not names or not s:
+        return {}
+    trong = _chia_danh_muc(danh_muc, fac, cfg)[0]
+    if not trong:
+        return {}
+    may_tok = [(i, _token_dau_may(str(r.get("equipment_name") or ""))) for i, r in enumerate(trong)]
+    want = _ds_chon(chon)
+    taken: List[Tuple[int, int]] = []
+    for k, muc in names:
+        lc = tgm._lua_chon(muc)
+        loai_muc = {c["loai"] for c in lc}
+        for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
+            a, b = m.span()
+            if any(a < y and x < b for x, y in taken):
+                continue
+            loai = tgm._loai_truoc(s[max(0, a - tgm._CUA_SO_TU_LOAI):a])
+            if loai == "máy" and loai not in loai_muc and tgm._chi_la_may_bao_nhieu(text):
+                loai = None
+            if loai and loai not in loai_muc:
+                continue            # tim_ten_goi bo qua, khong chiem cho
+            if not loai and k in tgm.TEN_CAN_TU_TRUOC and len(loai_muc) < 2:
+                continue
+            taken.append((a, b))
+            if loai or len(lc) != 1 or lc[0]["loai"] == "máy":
+                continue            # co tu loai / ten mo ho (tim_ten_goi tu hoi) / ten goi da la may
+            kt = _tok_chuoi(k)
+            idx = [i for i, ds in may_tok if kt and any(t[:len(kt)] == kt for t in ds)]
+            song = [i for i in idx if str(trong[i].get("state") or "").upper() != "DELETED"]
+            if not idx:
+                continue
+            o = lc[0]
+            opts = _lua_chon(trong, song or idx)
+            if o["ma"].upper() in want:
+                return {}
+            hit = [x for x in opts if x["ma"].upper() in want]
+            if hit:
+                return {"bo_ten_goi": {o["khoa"]: o["ma"]}, "may": hit}
+            return {"hoi": [{"ma": o["ma"], "khoa": o["khoa"], "loai": o["loai"], "ten_goi": o["ten_goi"],
+                             "ten": o["ten_danh_muc"] or o["ten_goi"]}]
+                    + [{"ma": x["ma"], "khoa": x["khoa"], "loai": x["loai"], "ten": x["ten"]} for x in opts]}
+    return {}
+
+
+def ma_nhieu_cung_khoa(kq: Any) -> Dict[str, List[str]]:
+    """{khoa: [ma]} cho khoa co >= 2 ma DA KIEM trong danh muc (kq["chon"] cua phan_loai_ma_go). Moi tu noi ("hoac",
+    "so voi", "vs", "과") deu tinh: ma da kiem cung loai la nguoi dung neu that, khong phai doan theo hinh dang —
+    luat B07b vong 4: >= 2 ma -> khong loc khoa do, so toan pham vi + ghi chu, khong giu mot ma lang le."""
+    ds = kq.get("chon") if isinstance(kq, dict) else None
+    if not isinstance(ds, (list, tuple)):
+        return {}
+    theo: Dict[str, Dict[str, str]] = {}
+    for c in ds:
+        if not isinstance(c, dict):
+            continue
+        ma, khoa = c.get("ma"), c.get("khoa")
+        if isinstance(ma, str) and ma.strip() and _khoa_ma(ma) and isinstance(khoa, str) and khoa:
+            theo.setdefault(khoa, {}).setdefault(_khoa_ma(ma), ma.strip())
+    return {k: list(d.values()) for k, d in theo.items() if len(d) >= 2}
 
 
 # ---------------------------------------------------------------- danh muc tu kho

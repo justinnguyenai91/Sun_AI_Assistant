@@ -7,7 +7,7 @@
 may:
   # Tu loai dung ngay truoc ten may. Cum 1 tu va khop tien to chi tinh khi co mot trong cac tu nay dung truoc
   # ("<ten> la gi" khong phai may, "may <ten>" thi la).
-  tu_loai: ["máy", "machine", "thiết bị", "equipment", "설비"]
+  tu_loai: ["máy", "machine", "thiết bị", "equipment", "설비", "머신", "기계"]
   # Tu chi so may dung giua ten va so ("test số 2", "test no. 2", "test #2"); "#" va "." khong phai chu nen tu bo.
   tu_chi_so: ["số", "no", "number", "번"]
   # Tu don vi: so dung NGAY TRUOC mot tu nay la so luong / thoi gian, KHONG phai so may ("... test 2 ngay qua",
@@ -49,6 +49,11 @@ nha_may:
 
 # Token theo sau boi "-<chu so>" la MA (<CHU>-<so>-<so>, <CHU>-<so>), khong phai tu / ten nha may (B09c2b5a).
 ma_gach_so: true
+
+# B65-7 luot 4: ten goi da duyet (ten_goi.yaml, loai khong phai may) khop TRAN (khong tu loai dung truoc) ma danh
+# muc may co may cung ten o TOKEN DAU ("<ten>" trong khi co may "<ten> B") -> hoi lai, lua chon gom ma ten goi va
+# ma may (luat cung: hoi lai khi thieu du kien). false = giu cach cu (lay ten goi).
+ten_tran_trung_may: true
 
 # Chi doc ngan nay ky tu dau cau (cau dan ca bang vao o chat)
 max_ky_tu: 500

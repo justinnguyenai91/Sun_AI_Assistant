@@ -1217,10 +1217,10 @@ class Planner:
                 except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
                     logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
                     bo = {}
-        return Planner._gop_ma_go_thang(bo, text)
+        return Planner._gop_ma_go_thang(bo, text, request.get("_ma_go"))
 
     @staticmethod
-    def _gop_ma_go_thang(bo: Any, text: Any) -> Dict[str, List[str]]:
+    def _gop_ma_go_thang(bo: Any, text: Any, ma_go: Any = None) -> Dict[str, List[str]]:
         """B07f: ten_goi chi biet TEN goi -> "line CA01 va line MO01" (hai MA go thang) khong vao khoa bo, resolver
         lay CA01 va MO01 mat im lang. Gop ma go thang vao bo: khoa co >= 2 ma go thang, hoac khoa da bo vi ten goi
         (them ca ma go thang le, de ghi chu neu du). Chi nhan khoa trong KHOA_ANH_EM + gia tri list: khoa la
@@ -1235,6 +1235,16 @@ class Planner:
                     ma = [str(x).strip().upper() for x in v if str(x or "").strip()]
                     if ma:
                         out[str(k)] = list(dict.fromkeys(ma))
+        if isinstance(ma_go, dict) and ma_go:
+            # B65-7 luot 4: ma go DA KIEM trong danh muc kho (app.py _kiem_ma_go) -> >= 2 ma cung khoa la nguoi dung
+            # neu that, du noi bang "hoac" / "so voi" / "vs" / "과" (extract_multi_codes chi doc va / and / ","
+            # nen truoc day giu lang le ma dau).
+            from .thuc_the import ma_nhieu_cung_khoa
+
+            chon = [{"ma": m, "khoa": k} for m, k in ma_go.items() if isinstance(m, str)]
+            for k, codes in ma_nhieu_cung_khoa({"chon": chon}).items():
+                if k in KHOA_ANH_EM:
+                    out[k] = list(dict.fromkeys(out.get(k, []) + [c.upper() for c in codes]))
         if not text:
             return out
         for k, codes in extract_multi_codes(str(text), toi_thieu=1).items():

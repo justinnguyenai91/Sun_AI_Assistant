@@ -1063,6 +1063,21 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 for x in may:
                     if x["ma"] == o["ma"] and not x["ten"]:
                         x["ten"] = o["ten"]
+        # B65-7 luot 4: ten goi khop tran trung dau ten may ("fusing" DJVN1) -> hoi; da chon / da nhac may -> bo ten goi
+        _ds_chon = [chon] if isinstance(chon, str) else list(chon) if isinstance(chon, (list, tuple)) else []
+        tr = tt.ten_tran_trung_may(user_input, fc, dm, _ds_chon + [x["ma"] for x in may])
+        if tr.get("bo_ten_goi"):
+            out["bo_ten_goi"] = dict(tr["bo_ten_goi"])
+            may.extend({"ma": o["ma"], "ten": o["ten"]} for o in tr.get("may") or [] if all(o["ma"] != x["ma"] for x in may))
+        elif tr.get("hoi") and not may:
+            from app.planner.ten_goi_map import _TEN_KHOA
+            o0 = tr["hoi"][0]
+            l0 = _TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[0 if vi else 1]
+            cau = ("“%s” vừa là %s, vừa trùng tên máy ở nhà máy %s — bạn muốn xem theo cái nào?" % (o0["ten_goi"], l0, nm)
+                   if vi else "“%s” is both a %s and a machine name at factory %s — which one do you mean?" % (o0["ten_goi"], l0, nm))
+            cau += "\n" + "\n".join("• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"])
+            out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
+            return out
     if may:
         tool = None
         if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
@@ -3084,6 +3099,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "chat_text": ask_n,
                 "session_id": session_id,
             })
+        for _k_bo, _v_bo in (_r_mg.get("bo_ten_goi") or {}).items():
+            if _tg and (_tg.get("filters") or {}).get(_k_bo) == _v_bo:
+                _tg["filters"].pop(_k_bo)   # B65-7 luot 4: nguoi dung chon may, khong phai ten goi trung ten
         if _tg and _tg.get("filters"):
             planner_request["_ten_goi"] = dict(_tg["filters"])
             logger.info("[TenGoi] %s", _tg["filters"])
