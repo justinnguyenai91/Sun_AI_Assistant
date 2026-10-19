@@ -123,6 +123,33 @@ def _ds_gach(cots: Sequence[str], lang: Any) -> str:
         return "/".join(str(c) for c in cots)
 
 
+def _ds_nhan(cots: Sequence[str], lang: Any) -> str:
+    """Cot ky = cot ky + [cac cot khac]. Ten cot -> nhan (khong trung)."""
+    ra = []
+    for c in (cots or []):
+        lab = _ten_cot(c, lang)
+        if lab not in ra:
+            ra.append(lab)
+    return ", ".join(ra)
+
+
+def _ly_do_gop(ly_do: Any, lang: str) -> str:
+    """Ly do chi_so.gop cho nguoi dung: DOI KHOA KY THUAT SANG NHAN hien thi.
+
+    Nhan duoc DOI ROI nhung SO DONG giu nguyen de kiem tra lai duoc (vi du
+    "dong 2 thieu cot ..."): lop 5 chi thay cot thanh nhan, khong xoa so.
+    Dau vao khong phai chuoi (None / so) tra ve nguyen.
+    """
+    if not isinstance(ly_do, str):
+        return ly_do
+    ra = ly_do
+    for khoas in (_SL, _KH, _LOI, chi_so._WORK, chi_so._LOSS, chi_so._OPER, chi_so._IDEAL):
+        lab = _ten_cot(khoas[0], lang)
+        for k in khoas:
+            ra = re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(k), lab, ra)
+    return ra
+
+
 def _sach(v: Any) -> str:
     """Chuoi da bo ky tu an / dieu khien, gop khoang trang. Khong phai chuoi -> ''."""
     if not isinstance(v, str):
@@ -287,9 +314,9 @@ def _tong(out, rows, spec, lang, cat):
     if am:
         out["ghi_chu"].append(_t(lang, "có số âm ở dòng %s — số bất thường, vẫn cộng đúng như dữ liệu" % am,
                                  "negative values in rows %s — abnormal, summed as given" % am))
-    out["ket_qua"].append({"nhan": _t(lang, "tổng %s (%d dòng)" % (cot, len(rows)), "total %s (%d rows)" % (cot, len(rows))),
+    out["ket_qua"].append({"nhan": _t(lang, "tổng %s (%d dòng)" % (_ten_cot(cot, lang), len(rows)), "total %s (%d rows)" % (_ten_cot(cot, "en"), len(rows))),
                            "gia_tri": t, "don_vi": _COT_CONG.get(cot, "")})
-    out["cong_thuc"] = "Σ %s" % cot
+    out["cong_thuc"] = "Σ %s" % _ten_cot(cot, lang)
     return out
 
 
@@ -304,11 +331,14 @@ def _trung_binh(out, rows, spec, lang, cat):
                                   "column %s is a rate without numerator/denominator — no plain average of %%" % _ten_cot(cot, "en")))
         g = chi_so.gop(rows, ten)
         if not g.get("gop"):
-            return _khong(out, _t(lang, "không gộp được %s: %s" % (cot, g.get("ly_do")),
-                                  "cannot pool %s: %s" % (cot, g.get("ly_do"))))
-        out["ket_qua"].append({"nhan": _t(lang, "%s gộp %d dòng" % (cot, len(rows)), "%s pooled over %d rows" % (cot, len(rows))),
+            return _khong(out, _t(lang, "không gộp được %s: %s" % (_ten_cot(cot, lang), _ly_do_gop(g.get("ly_do"), lang)),
+                                  "cannot pool %s: %s" % (_ten_cot(cot, "en"), _ly_do_gop(g.get("ly_do"), "en"))))
+        out["ket_qua"].append({"nhan": _t(lang, "%s gộp %d dòng" % (_ten_cot(cot, lang), len(rows)), "%s pooled over %d rows" % (_ten_cot(cot, "en"), len(rows))),
                                "gia_tri": g["gia_tri"], "don_vi": "%"})
-        out["cong_thuc"] = g.get("cach_gop") or chi_so.CACH_GOP
+        _cg = g.get("cach_gop") or chi_so.CACH_GOP
+        if lang == "en":
+            _cg = _cg.replace(chi_so.CACH_GOP, "Σnumerator ÷ Σdenominator").replace(", mỗi phần ", ", each part ")
+        out["cong_thuc"] = _cg
         out["ghi_chu"].append(_t(lang, "gộp Σtử ÷ Σmẫu, không lấy trung bình cộng các %",
                                  "pooled Σnumerator ÷ Σdenominator, not a plain average of %"))
         return out
@@ -321,10 +351,10 @@ def _trung_binh(out, rows, spec, lang, cat):
     t = _tong_huu_han(vals)
     if t is None:
         return _khong(out, _t(lang, "tổng không hữu hạn", "the total is not finite"))
-    out["ket_qua"].append({"nhan": _t(lang, "trung bình %s mỗi dòng (%d dòng)" % (cot, len(vals)),
-                                      "average %s per row (%d rows)" % (cot, len(vals))),
+    out["ket_qua"].append({"nhan": _t(lang, "trung bình %s mỗi dòng (%d dòng)" % (_ten_cot(cot, lang), len(vals)),
+                                      "average %s per row (%d rows)" % (_ten_cot(cot, "en"), len(vals))),
                            "gia_tri": round(t / len(vals), 2), "don_vi": _COT_CONG.get(cot, "")})
-    out["cong_thuc"] = "Σ %s ÷ %d" % (cot, len(vals))
+    out["cong_thuc"] = "Σ %s ÷ %d" % (_ten_cot(cot, lang), len(vals))
     return out
 
 
@@ -342,8 +372,8 @@ def _ty_trong(out, rows, spec, lang, cat):
                               "column %s has negative values — share is meaningless" % _ten_cot(cot, "en")))
     t = _tong_huu_han(vals)
     if t is None or t <= 0:
-        return _khong(out, _t(lang, "tổng %s = %s — không chia được" % (cot, _fmt(t)),
-                              "total %s = %s — cannot divide" % (cot, _fmt(t))))
+        return _khong(out, _t(lang, "tổng %s = %s — không chia được" % (_ten_cot(cot, lang), _fmt(t)),
+                              "total %s = %s — cannot divide" % (_ten_cot(cot, "en"), _fmt(t))))
     chon, ld = _loc_dong(rows, spec.get("dong"), lang)
     if chon is None:
         return _khong(out, ld)
@@ -351,7 +381,7 @@ def _ty_trong(out, rows, spec, lang, cat):
         i = next(j for j, x in enumerate(rows) if x is r)
         out["ket_qua"].append({"nhan": _nhan(r, i + 1, lang), "gia_tri": round(chi_so.ty_le(vals[i], t), 2),
                                "don_vi": "%"})
-    out["cong_thuc"] = "%s ÷ Σ %s (Σ = %s)" % (cot, cot, _fmt(t))
+    out["cong_thuc"] = "%s ÷ Σ %s (Σ = %s)" % (_ten_cot(cot, lang), _ten_cot(cot, lang), _fmt(t))
     return out
 
 
@@ -375,8 +405,8 @@ def _tren(out, rows, spec, lang, cat, he_so: str):
         v = mot(r.get(c_loi), r.get(c_sl))
         out["ket_qua"].append({"nhan": _nhan(r, i, lang), "gia_tri": v, "don_vi": he_so})
         if v is None:
-            out["ghi_chu"].append(_t(lang, "%s: %s = %r — không tính được" % (_nhan(r, i, lang), c_sl, r.get(c_sl)),
-                                     "%s: %s = %r — not computable" % (_nhan(r, i, "en"), c_sl, r.get(c_sl))))
+            out["ghi_chu"].append(_t(lang, "%s: %s = %r — không tính được" % (_nhan(r, i, lang), _ten_cot(c_sl, lang), r.get(c_sl)),
+                                     "%s: %s = %r — not computable" % (_nhan(r, i, "en"), _ten_cot(c_sl, "en"), r.get(c_sl))))
     if len(chon) > 1:
         if cat and not spec.get("dong"):
             out["ghi_chu"].append(_ly_do_cat(lang, len(rows)))
@@ -387,9 +417,9 @@ def _tren(out, rows, spec, lang, cat, he_so: str):
                 out["ket_qua"].append({"nhan": _t(lang, "gộp %d dòng" % len(chon), "pooled %d rows" % len(chon)),
                                        "gia_tri": tong, "don_vi": he_so})
             else:
-                out["ghi_chu"].append(_t(lang, "không gộp được: %s" % g.get("ly_do"),
-                                         "cannot pool: %s" % g.get("ly_do")))
-    out["cong_thuc"] = "%s ÷ %s × %s" % (c_loi, c_sl, "1.000.000" if he_so == "ppm" else "1.000")
+                out["ghi_chu"].append(_t(lang, "không gộp được: %s" % _ly_do_gop(g.get("ly_do"), lang),
+                                         "cannot pool: %s" % _ly_do_gop(g.get("ly_do"), "en")))
+    out["cong_thuc"] = "%s ÷ %s × %s" % (_ten_cot(c_loi, lang), _ten_cot(c_sl, lang), "1.000.000" if he_so == "ppm" else "1.000")
     return out
 
 
@@ -428,8 +458,8 @@ def _chenh_lech(out, rows, spec, lang, cat):
         return _khong(out, _t(lang, "hiệu không hữu hạn", "the difference is not finite"))
     na, nb = _nhan(a, idx[0] + 1, lang), _nhan(b, idx[1] + 1, lang)
     don_vi = _t(lang, "điểm %", "pct points") if la_cot_ty_le(cot) else _COT_CONG.get(cot, "")
-    out["ket_qua"].append({"nhan": "%s − %s (%s)" % (na, nb, cot), "gia_tri": round(d, 2), "don_vi": don_vi})
-    out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s" % (cot, na, cot, nb, _fmt(va), _fmt(vb))
+    out["ket_qua"].append({"nhan": "%s − %s (%s)" % (na, nb, _ten_cot(cot, "en")), "gia_tri": round(d, 2), "don_vi": don_vi})
+    out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s" % (_ten_cot(cot, lang), na, _ten_cot(cot, lang), nb, _fmt(va), _fmt(vb))
     return out
 
 
@@ -557,15 +587,15 @@ def _chenh_ky(out, rows, spec, lang, cat):
     chieu = (_t(lang, "tăng", "up") if d > 0 else _t(lang, "giảm", "down") if d < 0
              else _t(lang, "không đổi", "unchanged"))
     if ty_le:
-        out["ket_qua"].append({"nhan": _t(lang, "%s → %s (%s, %s)" % (nt, ns, cot, chieu),
-                                          "%s → %s (%s, %s)" % (nt, ns, cot, chieu)),
+        out["ket_qua"].append({"nhan": _t(lang, "%s → %s (%s, %s)" % (nt, ns, _ten_cot(cot, lang), chieu),
+                                          "%s → %s (%s, %s)" % (nt, ns, _ten_cot(cot, "en"), chieu)),
                                "gia_tri": round(d, 2), "don_vi": _t(lang, "điểm %", "pct points")})
         out["ghi_chu"].append(_t(lang, "cột tỷ lệ: hiệu tính bằng điểm %, không phải % thay đổi",
                                  "rate column: difference in percentage points, not a % change"))
     else:
         dv = _COT_CONG.get(cot, "")
-        out["ket_qua"].append({"nhan": _t(lang, "%s → %s (%s, %s)" % (nt, ns, cot, chieu),
-                                          "%s → %s (%s, %s)" % (nt, ns, cot, chieu)),
+        out["ket_qua"].append({"nhan": _t(lang, "%s → %s (%s, %s)" % (nt, ns, _ten_cot(cot, lang), chieu),
+                                          "%s → %s (%s, %s)" % (nt, ns, _ten_cot(cot, "en"), chieu)),
                                "gia_tri": round(d, 2), "don_vi": dv})
         # % thay doi = hieu / ky truoc qua chi_so.ty_le (mau <= 0 -> None, khong chia)
         pct = chi_so.ty_le(abs(d), vt) if vt > 0 else None
@@ -577,7 +607,7 @@ def _chenh_ky(out, rows, spec, lang, cat):
                                      "period %s = %s — no %% change" % (nt, _fmt(vt))))
         if nhieu_dong:
             out["ghi_chu"].append(_t(lang, "mỗi kỳ cộng các dòng cùng kỳ", "rows of the same period are summed"))
-    out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s (%s → %s)" % (cot, ns, cot, nt, _fmt(vs), _fmt(vt), _fmt(vt), _fmt(vs))
+    out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s (%s → %s)" % (_ten_cot(cot, lang), ns, _ten_cot(cot, lang), nt, _fmt(vs), _fmt(vt), _fmt(vt), _fmt(vs))
     if mac_dinh:
         out["ghi_chu"].append(_t(lang, "câu không nêu chỉ số — dùng cột %s (thực tế); muốn chỉ số khác thì nêu tên" % _ten_cot(cot, lang),
                                  "no metric named — used column %s (actual); name another metric if needed" % _ten_cot(cot, "en")))
@@ -593,12 +623,12 @@ def _dem(out, rows, spec, lang, cat):
             return _khong(out, _t(lang, "bảng không có cột %s" % _ten_cot(cot, lang), "the table has no column %s" % _ten_cot(cot, "en")))
         # Dem gia tri KHAC NHAU: bang noi nhieu dong cung mot line khong duoc dem line hai lan
         ds = {_khoa(r.get(cot)) for r in rows if r.get(cot) not in (None, "")} - {""}
-        out["ket_qua"].append({"nhan": _t(lang, "số giá trị khác nhau của %s" % cot, "distinct values of %s" % cot),
+        out["ket_qua"].append({"nhan": _t(lang, "số giá trị khác nhau của %s" % _ten_cot(cot, lang), "distinct values of %s" % _ten_cot(cot, "en")),
                                "gia_tri": len(ds), "don_vi": ""})
-        out["cong_thuc"] = "đếm khác nhau(%s)" % cot
+        out["cong_thuc"] = _t(lang, "đếm khác nhau(%s)" % _ten_cot(cot, lang), "distinct count(%s)" % _ten_cot(cot, "en"))
         return out
     out["ket_qua"].append({"nhan": _t(lang, "số dòng", "row count"), "gia_tri": len(rows), "don_vi": ""})
-    out["cong_thuc"] = "đếm dòng"
+    out["cong_thuc"] = _t(lang, "đếm dòng", "row count")
     return out
 
 
@@ -740,6 +770,22 @@ def _du_bao(out, rows, spec, lang, cat, nha_may, ky_dang_chay, lich):
     return out
 
 
+def _ly_do_spec(ly_do: Any, lang: str) -> str:
+    lo = "en" if str(lang or "").lower().startswith("en") else "vi"
+    if not isinstance(ly_do, str):
+        return ly_do
+    ra = ly_do
+    co = set(list(_COT_CONG) + list(_COT_TY_LE) + list(_COT_TRUNG_BINH_SAN) + list(_COT_NHAN)
+             + list(_SL) + list(_KH) + list(_LOI))
+    for k in sorted(co, key=len, reverse=True):
+        lab = _ten_cot(k, lo)
+        if lab == k:
+            continue
+        ra = ra.replace("'%s'" % k, "'%s'" % lab)
+        ra = ra.replace('"%s"' % k, '"%s"' % lab)
+    return ra
+
+
 # ------------------------------------------------------------------ kiem spec (tang 1 / LLM gui)
 def kiem_spec(spec: Any, cot_co: Optional[Iterable[Any]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
     """Spec phep tinh do LLM tra ve -> (spec sach, "") hoac (None, ly do). Sai MOT truong -> bo ca spec
@@ -804,7 +850,7 @@ def tinh(spec: Any, rows: Any, *, bang_cat: bool = False, ky_mo: bool = False, l
             return _khong(out, _t(lang, "chưa tính được: phép này chưa có. Các phép có: %s" % ", ".join(ten.values()),
                                   "not computed yet: this operation is not supported. Available: %s"
                                   % ", ".join(ten.values())))
-        return _khong(out, _t(lang, "chưa tính được: %s" % ly_do, "not computed: %s" % ly_do))
+        return _khong(out, _t(lang, "chưa tính được: %s" % _ly_do_spec(ly_do, lang), "not computed: %s" % _ly_do_spec(ly_do, "en")))
     out = _kq(sach["loai"], lang)
     if not ds:
         return _khong(out, _t(lang, "bảng rỗng — không có gì để tính", "the table is empty — nothing to compute"))
@@ -840,6 +886,22 @@ def tinh(spec: Any, rows: Any, *, bang_cat: bool = False, ky_mo: bool = False, l
     return out
 
 
+def _van_ban_nhan(text: Any, lang: str) -> Any:
+    lo = "en" if str(lang or "").lower().startswith("en") else "vi"
+    if not isinstance(text, str):
+        return text
+    ra = text
+    co = set(list(_COT_CONG) + list(_COT_TY_LE) + list(_COT_TRUNG_BINH_SAN) + list(_COT_NHAN)
+             + list(_SL) + list(_KH) + list(_LOI) + list(_COT_KY)
+             + ["work_minutes", "loss_minutes", "operating_minutes", "ideal_minutes"])
+    for k in sorted(co, key=len, reverse=True):
+        lab = _ten_cot(k, lo)
+        if lab == k or not k:
+            continue
+        ra = re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(k), lab, ra)
+    return ra
+
+
 def khoi_van_ban(kq: Any, lang: Optional[str] = None) -> str:
     """Khoi KET QUA PHEP TINH dua vao prompt QA (LLM chi chep lai, khong tinh). Toi da GIOI_HAN_KHOI ky tu (413)."""
     if not isinstance(kq, dict):
@@ -848,14 +910,14 @@ def khoi_van_ban(kq: Any, lang: Optional[str] = None) -> str:
     ten = (_TEN_LOAI_EN if lang == "en" else _TEN_LOAI_VI).get(kq.get("loai"), str(kq.get("loai")))
     dong = [_t(lang, "KẾT QUẢ PHÉP TÍNH (%s):" % ten, "CALCULATION RESULT (%s):" % ten)]
     if kq.get("khong_tinh_duoc"):
-        dong.append(_t(lang, "- chưa tính được: %s", "- not computed: %s") % kq["khong_tinh_duoc"])
+        dong.append(_t(lang, "- chưa tính được: %s", "- not computed: %s") % _van_ban_nhan(kq["khong_tinh_duoc"], lang))
     for k in kq.get("ket_qua") or []:
         dv = (" " + k["don_vi"]) if k.get("don_vi") and k["don_vi"] not in ("%",) else (k.get("don_vi") or "")
-        dong.append("- %s: %s%s" % (k.get("nhan"), _fmt(k.get("gia_tri")), dv))
+        dong.append("- %s: %s%s" % (_van_ban_nhan(k.get("nhan"), lang), _fmt(k.get("gia_tri")), dv))
     if kq.get("cong_thuc"):
-        dong.append(_t(lang, "- cách tính: %s", "- method: %s") % kq["cong_thuc"])
+        dong.append(_t(lang, "- cách tính: %s", "- method: %s") % _van_ban_nhan(kq["cong_thuc"], lang))
     for g in kq.get("ghi_chu") or []:
-        dong.append(_t(lang, "- ghi chú: %s", "- note: %s") % g)
+        dong.append(_t(lang, "- ghi chú: %s", "- note: %s") % _van_ban_nhan(g, lang))
     txt = "\n".join(dong)
     if len(txt) > GIOI_HAN_KHOI:
         txt = txt[:GIOI_HAN_KHOI - 1].rstrip() + "…"
