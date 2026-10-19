@@ -1020,6 +1020,14 @@ UNIT = [
     # ~40 s: Redis + Postgres tam rieng (sun_test_*), 0 Groq/MES; dot bien B68B_MUT=M1|M2|M3 lam do
     ("B68b — hai request song song cùng sid: giành chủ NX nguyên tử, chống gửi dúp cùng câu, lịch sử theo request_id",
      ["tests/test_b68b_song_song.py"], "docker"),
+    # ~10 s, 0 MES/Groq/DB/Redis that: Redis gia + /analyze that, dot bien trong bo
+    ("B68b vòng 2 — khoá chống dúp gồm mọi đầu vào (nhà máy/locale/token/ten_goi/header), notice dang_xu_ly v2, "
+     "payload không v2 không phát lại, đột biến làm đỏ",
+     ["tests/test_b68b_khoa_ngu_canh.py"], ""),
+    # ~2 phut: Redis + Postgres tam rieng (sun_test_*), 0 Groq/MES; dua that 50 vong
+    ("B68b tester — 50 vòng đua khác người/cùng người cùng sid, khoá dúp thiếu nhà máy/token, lỗi giữa chừng, "
+     "notice dang_xu_ly đúng hợp đồng, Redis chết lúc chờ, câu gần giống không gộp",
+     ["tests/test_b68b_tester.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
