@@ -4009,7 +4009,27 @@ def _scrub_response(payload: dict, request: Request | None, authorization: str |
 @app.post("/analyze")
 @limiter.limit(f"{settings.RATE_LIMIT}/minute")
 async def analyze(request: Request, authorization: str | None = Header(None)):
-    """Endpoint chat chinh. Xem docs/huong-dan-FE-tich-hop-Sun.md cho hop dong du lieu."""
+    """Endpoint chat chinh. Xem docs/huong-dan-FE-tich-hop-Sun.md cho hop dong du lieu.
+    B68b: cung (sid, user, cau hoi) gui dup trong vai giay -> chi chay mot lan, luot sau nhan lai payload."""
+    sid = cau = None
+    user = None
+    loc = "vi"
+    try:
+        require_bearer(authorization)  # chua xac thuc thi khong dedupe (de _analyze_chinh tra loi nhu cu)
+        _b = await request.json()
+        _c = (_b.get("context") or {}) if isinstance(_b, dict) else {}
+        if isinstance(_c, dict) and isinstance(_b.get("input"), str):
+            sid = _c.get("session_id") or _c.get("sessionId")
+            user = _ctx_user_id(_c)
+            cau = _b["input"]
+            loc = _effective_locale(cau, str(_c.get("locale") or "vi"))
+    except Exception:
+        sid = cau = None
+    from app.chong_gui_dup import chay_chong_dup
+    return await chay_chong_dup(sid, user, cau, loc, lambda: _analyze_chinh(request, authorization))
+
+
+async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
     from app.response_blocks import RESPONSE_VERSION, answer_kind, build_blocks

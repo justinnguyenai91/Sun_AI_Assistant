@@ -616,6 +616,7 @@ Sun **chưa phát ra** các khối dưới đây. Gặp `type` chưa hỗ trợ 
 - Trong lúc chờ: hiện chỉ báo "Sun đang trả lời…", **khóa ô nhập** để tránh gửi chồng.
 - Hỏi tiếp bằng `session_id` của người khác **không** báo lỗi: Sun trả `200` với `session_id` mới (cuộc trò chuyện trống). FE dùng `session_id` trong phản hồi, đừng giữ mã cũ.
 - **Không** tự động thử lại câu đã gửi — Sun ghi nhận mỗi lần gọi để tính phí.
+- Gửi trùng **cùng câu, cùng `session_id`, cùng người dùng** trong vài giây (nhấp đúp, mạng chậm gửi lại): Sun chỉ xử lý một lần, lần gửi sau nhận lại **đúng phản hồi** của lần trước (cùng `request_id`). Hợp đồng không đổi. Nếu lần trước còn chạy quá 30 giây, lần sau nhận `notice` `dang_xu_ly` ("Sun đang xử lý câu này…") — chờ rồi hỏi lại.
 - CORS: Sun chỉ nhận từ các địa chỉ đã khai báo. Hiện có `http://192.168.1.49` (MES production), `http://113.161.32.179:9080` (MES Test) và máy dev trong mạng `192.168.1.x`. Trang MES chạy ở địa chỉ khác → báo bên Sun thêm vào, nếu không trình duyệt sẽ chặn (lỗi này hiện ra là `error_occurred_when_calling_ai`, không phải lỗi của Sun).
 
 ---

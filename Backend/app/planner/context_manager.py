@@ -100,9 +100,18 @@ class ContextManager:
         entity: Optional[str] = None,
         execution_plan: Optional[dict] = None,
         result_rows: Optional[int] = None,
-        latency_ms: Optional[int] = None
+        latency_ms: Optional[int] = None,
+        request_id: Optional[str] = None,
     ):
         """Save message to database."""
+        if not request_id:
+            # B68b: gan tin voi luot hoi (contextvar cua meter) de record_exchange chon DUNG tin cua luot,
+            # khong chon theo gio — hai luot song song cung sid khong ghi de nhau. Khong co -> None (cu).
+            try:
+                from app.usage import meter as _meter
+                request_id = (_meter.current_request() or {}).get("request_id")
+            except Exception:
+                request_id = None
         try:
             async with get_db_session() as db:
                 if db is None:
@@ -127,7 +136,8 @@ class ContextManager:
                     entity=entity,
                     execution_plan=execution_plan,
                     result_rows=result_rows,
-                    latency_ms=latency_ms
+                    latency_ms=latency_ms,
+                    request_id=request_id,
                 )
                 db.add(message)
                 await db.commit()

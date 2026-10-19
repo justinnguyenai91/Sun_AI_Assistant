@@ -1017,6 +1017,9 @@ UNIT = [
      ["tests/test_b68_chu_phien.py"], ""),
     ("B68 tester — sid ở header/query/body gốc, userId lệch user_id, phiên ẩn danh, Redis mồ côi không lộ (T6)",
      ["tests/test_b68_tester.py"], ""),
+    # ~40 s: Redis + Postgres tam rieng (sun_test_*), 0 Groq/MES; dot bien B68B_MUT=M1|M2|M3 lam do
+    ("B68b — hai request song song cùng sid: giành chủ NX nguyên tử, chống gửi dúp cùng câu, lịch sử theo request_id",
+     ["tests/test_b68b_song_song.py"], "docker"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
