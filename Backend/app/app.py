@@ -2480,7 +2480,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _strength != "strong":
                 # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
                 try:
-                    if tool_selector.ENABLED and tool_selector.truy_vet_plan(user_input, {}):
+                    if tool_selector.ENABLED and (tool_selector.truy_vet_plan(user_input, {})
+                                                  or tool_selector.dem_serial_plan(user_input, {})):
                         _strength = "strong"
                 except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
                     logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
@@ -2921,6 +2922,37 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
+        # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
+            from app.adapters import dem_serial_service as _dss
+
+            _fc_ds = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
+            if not _fc_ds or not _is_fc(_fc_ds):
+                ask = _hoi_nha_may(locale)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_ds = str(_fc_ds).strip().upper()
+            try:
+                _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
+                                          "text": user_input, "locale": locale,
+                                          "auth": {"mes_token": _mes_user_token} if _mes_user_token else {}})
+                _ds_txt, _ds_rows, _ds_int = _kq_ds["chat_text"], _kq_ds["rows"], "query"
+            except (_dss.HoiLai, _dss.KhongThay) as e:
+                _ds_txt, _ds_rows = e.text(locale), []
+                _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": _ds_int, "source": "dem_serial"},
+                "decision": {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
+                             "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}},
+                "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
+                "chat_text": _ds_txt,
+                "session_id": session_id,
+            })
+
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
             _qa_resp = await _tra_loi_bang_cu()
             if _qa_resp is not None:
@@ -3255,7 +3287,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         if isinstance(_plan_tk, dict) else ""
                     # hoi_sau / truy_vet cung doc kho -> khong phai cong cu API; tool_by_name kiem lai (dang an tra_kho)
                     if not isinstance(_plan_tk, dict) or _plan_tk.get("kind") != "data" or not _ten_tk \
-                            or _ten_tk in (_ts_tk.TRA_KHO_TOOL, "hoi_sau", "truy_vet") \
+                            or _ten_tk in (_ts_tk.TRA_KHO_TOOL, "hoi_sau", "truy_vet", "dem_serial") \
                             or _ts_tk.tool_by_name(_ten_tk) is None:
                         logger.info("[TraKho] chon lai khong ra cong cu API (%s) -> duong cu",
                                     (_plan_tk or {}).get("tool") or (_plan_tk or {}).get("kind")

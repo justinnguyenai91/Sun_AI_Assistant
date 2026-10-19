@@ -110,6 +110,13 @@ tools:
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
     group_by: []
 
+  # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
+  # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
+  - name: dem_serial
+    entity: serial_count
+    desc: "DEM SO SERIAL da len he thong cua MOT may trong mot khung gio (tu gio den gio), theo ket qua san xuat ghi nhan"
+    group_by: []
+
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
   - name: tra_kho

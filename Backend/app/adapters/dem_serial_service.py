@@ -1,0 +1,387 @@
+# -*- coding: utf-8 -*-
+"""B66 (chu SP H73 = c, 19/10) — dem SO SERIAL len he thong cua MOT may trong MOT khung gio (cau 1860: "may airleak
+test 1 tu luc 19h04 den 20h04 co bao nhieu so serial len he thong").
+
+Nguon so lieu: /production-result/details/search (ket qua san xuat). Moi dong = MOT luot quet cua cong doan; serialQty
+= 1 voi SERIAL, > 1 voi MANUAL (kho-du-lieu-MES.md: tram cuoi nhap tay so luong). Vi vay:
+  * so serial = so luot quet serialQty == 1 nam trong khung [gio_tu, gio_den) theo gio VN; neu dong co NHAN serial
+    rieng (serialNo ...) thi dem nhan KHAC NHAU (DISTINCT), khong dem luot quet lap;
+  * dong MANUAL (serialQty > 1) tach rieng, KHONG cong vao so serial;
+  * cau tra loi luon ghi nguon "theo ket qua san xuat ghi nhan, co the lech so may dem" (chu SP H73 = c).
+
+Khong gui finalYn (airleak la cong doan GIUA chuyen; finalYn=Y chi giu tram cuoi) va khong gui reflect.
+Dong khong mang ma may, chi mang cong doan -> loc bang processPks cua may (core.dim_equipment.process_id); neu cong
+doan co nhieu may thi noi ro con so la cua ca cong doan. KHONG doan gio: thieu khung -> hoi lai.
+So chi do ham `dem` (thuan) tinh; chat_text chi in lai so do.
+"""
+import logging
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.dw import gio_vn
+
+from .errors import MesAuthError
+
+logger = logging.getLogger(__name__)
+
+VN = gio_vn.VN
+# gio_tu < moc nay -> luot quet co the thuoc ngay san xuat HOM TRUOC (actualDate) -> from lui 1 ngay
+MOC_NGAY_SX_GIO = 6
+# Ten truong nhan serial MES co the tra (fixture B08d da cat bo serialNo): lay truong dau tien co gia tri
+TRUONG_NHAN = ("serialNo", "serialLabelNo", "serial_no", "serialNumber")
+
+NGUON = {
+    "vi": "Nguồn: theo kết quả sản xuất ghi nhận (có thể lệch số máy đếm).",
+    "en": "Source: per recorded production results (may differ from the machine's own count).",
+    "ko": "출처: 기록된 생산 실적 기준 (설비 자체 집계와 다를 수 있음).",
+}
+_GIO_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+class _CauCoDinh(Exception):
+    """Cau tra loi co dinh (vi, en, ko), khong qua LLM."""
+
+    def __init__(self, vi: str, en: str, ko: str = "", ly_do: str = ""):
+        self.vi, self.en, self.ko, self.ly_do = vi, en, ko or en, ly_do
+        super().__init__(ly_do or vi)
+
+    def text(self, locale: Any) -> str:
+        return _ngon(locale, self.vi, self.en, self.ko)
+
+
+class HoiLai(_CauCoDinh):
+    """Thieu / mo ho khung gio hoac may -> hoi lai, 0 luot MES."""
+
+
+class KhongThay(_CauCoDinh):
+    """Khong thay may / chua co du lieu / chua noi duoc cong doan."""
+
+
+def _ngon(locale: Any, vi: str, en: str, ko: str) -> str:
+    s = str(locale or "vi").lower()
+    return en if s.startswith("en") else (ko or en) if s.startswith("ko") else vi
+
+
+def _lang(locale: Any) -> str:
+    s = str(locale or "vi").lower()
+    return "en" if s.startswith("en") else "ko" if s.startswith("ko") else "vi"
+
+
+# ----------------------------------------------------------------------------- khung gio
+def _chuan_gio(s: Any) -> Optional[str]:
+    m = _GIO_RE.match(str(s or "").strip())
+    return "%02d:%s" % (int(m.group(1)), m.group(2)) if m else None
+
+
+def _ngay(s: Any) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(s or "").strip()[:10]) if s else None
+    except ValueError:
+        return None
+
+
+def _hoi_khung() -> HoiLai:
+    return HoiLai("Cho mình khung giờ cần đếm, ví dụ *từ 19h04 đến 20h04* (trong cùng một ngày).",
+                  "Please give the time window to count, e.g. *from 19:04 to 20:04* (within one day).",
+                  "집계할 시간대를 알려 주세요. 예: *19:04부터 20:04까지* (같은 날 안).", "thieu_khung")
+
+
+def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
+    co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
+    / khong doc duoc -> HoiLai. KHONG doan gio."""
+    a = args if isinstance(args, dict) else {}
+    tu, den = _chuan_gio(a.get("gio_tu")), _chuan_gio(a.get("gio_den"))
+    ngay = _ngay(a.get("ngay")) if a.get("ngay") else None
+    if not (tu and den):
+        if a.get("gio_tu") or a.get("gio_den"):
+            raise _hoi_khung()                      # moi co mot dau hoac dinh dang hong
+        try:
+            from app.planner import time_expressions
+            f = time_expressions.find(str(text or ""), gio_vn.hom_nay())
+        except Exception as e:  # noqa: BLE001 — khong doc duoc moc thoi gian = hoi lai, khong doan
+            logger.info("[DemSerial] find loi %s", type(e).__name__)
+            f = None
+        if not isinstance(f, dict) or f.get("key") != "time_window":
+            raise _hoi_khung()
+        tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
+        d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
+        if not (tu and den and d1 and d2):
+            raise _hoi_khung()
+        if d1 != d2:
+            raise HoiLai("Mình chỉ đếm trong một ngày. Bạn chọn một ngày và khung giờ nhé.",
+                         "I can only count within a single day. Please pick one day and a time window.",
+                         "하루 안에서만 집계할 수 있습니다. 날짜 하나와 시간대를 알려 주세요.", "khung_nhieu_ngay")
+        ngay = d1
+    if ngay is None:
+        ngay = gio_vn.hom_nay()
+    if den <= tu:
+        raise HoiLai("Giờ kết thúc phải sau giờ bắt đầu trong cùng một ngày. Bạn cho lại khung giờ nhé.",
+                     "The end time must be after the start time within the same day. Please give the window again.",
+                     "종료 시각은 같은 날 시작 시각보다 늦어야 합니다. 시간대를 다시 알려 주세요.", "khung_dao")
+    return ngay, tu, den
+
+
+def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
+    def _dt(g: str) -> datetime:
+        return datetime(ngay.year, ngay.month, ngay.day, int(g[:2]), int(g[3:5]), tzinfo=VN)
+    return _dt(gio_tu), _dt(gio_den)
+
+
+# ----------------------------------------------------------------------------- dem (ham thuan)
+def _gio_vn(v: Any) -> Optional[datetime]:
+    """productionTime MES (UTC, '...Z') -> gio VN. Khong mui gio coi la UTC (MES ghi UTC)."""
+    if not isinstance(v, str) or not v.strip():
+        return None
+    s = v.strip().replace("Z", "+00:00")
+    s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+    try:
+        d = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(VN)
+
+
+def _so(v: Any) -> Optional[float]:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str) -> Dict[str, Any]:
+    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
+    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng)."""
+    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    nhan, khong_nhan, so_luot, md, mq, bo = set(), 0, 0, 0, 0.0, 0
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        t = _gio_vn(r.get("productionTime"))
+        q = _so(r.get("serialQty"))
+        if t is None or q is None or q <= 0:
+            bo += 1
+            continue
+        if not (t0 <= t < t1):
+            continue
+        if q == 1:
+            so_luot += 1
+            ma = next((str(r[k]).strip() for k in TRUONG_NHAN if r.get(k) not in (None, "") and str(r[k]).strip()), "")
+            if ma:
+                nhan.add(ma)
+            else:
+                khong_nhan += 1
+        else:
+            md += 1
+            mq += q
+    co_nhan = bool(nhan)
+    return {"so_serial": len(nhan) + khong_nhan if co_nhan else so_luot, "so_luot": so_luot, "co_nhan": co_nhan,
+            "trung": (so_luot - khong_nhan - len(nhan)) if co_nhan else 0, "khong_nhan": khong_nhan if co_nhan else 0,
+            "manual_dong": md, "manual_qty": int(mq) if mq == int(mq) else mq, "bo_dong": bo}
+
+
+# ----------------------------------------------------------------------------- cau tra loi
+def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
+    """Soan cau tra loi tu ket qua `dem` + thong tin may / khung. Chi in lai so da co trong kq."""
+    L = _lang(locale)
+    n, d = kq["so_serial"], kq["ngay"]
+    ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
+    may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
+    cat = bool(kq.get("bi_cat"))
+    if L == "vi":
+        dong = ["%s **%d** serial lên hệ thống trên máy **%s**, từ %s đến %s ngày %s (không tính đúng %s)." % (
+            "Ít nhất" if cat else "Có", n, may, kq["gio_tu"], kq["gio_den"], ngay_s, kq["gio_den"])]
+        dong.append("Cách đếm: " + ("số nhãn serial khác nhau" + (" (%d lượt quét trùng nhãn chỉ tính một lần)" % kq["trung"]
+                                                                  if kq["trung"] else "")
+                                    if kq["co_nhan"] else
+                                    "số lượt quét mỗi lượt một sản phẩm (MES không trả nhãn serial riêng nên chưa loại được lượt trùng)"))
+        if kq.get("khong_nhan"):
+            dong.append("Có %d lượt quét không kèm nhãn, tính mỗi lượt một serial." % kq["khong_nhan"])
+        if kq["manual_dong"]:
+            dong.append("Ngoài ra có %d dòng nhập tay (MANUAL) tổng %s sản phẩm, KHÔNG cộng vào số serial." % (
+                kq["manual_dong"], kq["manual_qty"]))
+        if cat:
+            dong.append("⚠️ Dữ liệu MES bị cắt trang nên số thật có thể lớn hơn.")
+        if kq.get("so_may", 1) > 1:
+            dong.append("Công đoạn của máy này có %d máy; số trên là của cả công đoạn, MES không tách theo từng máy." % kq["so_may"])
+        if kq.get("chua_het_khung"):
+            dong.append("Khung giờ chưa kết thúc, số có thể tăng thêm.")
+        if kq.get("bo_dong"):
+            dong.append("Bỏ qua %d dòng thiếu giờ / số lượng hợp lệ." % kq["bo_dong"])
+        dong.append("Lấy từ MES lúc %s (bộ nhớ đệm tối đa vài phút)." % kq["lay_luc"])
+    elif L == "en":
+        dong = ["%s **%d** serials registered on machine **%s**, %s to %s on %s (excluding exactly %s)." % (
+            "At least" if cat else "There are", n, may, kq["gio_tu"], kq["gio_den"], ngay_s, kq["gio_den"])]
+        dong.append("Counting: " + ("distinct serial labels" + (" (%d repeated scans of the same label counted once)" % kq["trung"]
+                                                                if kq["trung"] else "")
+                                    if kq["co_nhan"] else
+                                    "scans, one product each (MES returns no separate serial label, so repeats cannot be removed)"))
+        if kq.get("khong_nhan"):
+            dong.append("%d scans came without a label; each counted as one serial." % kq["khong_nhan"])
+        if kq["manual_dong"]:
+            dong.append("Also %d manual (MANUAL) rows totalling %s units, NOT added to the serial count." % (
+                kq["manual_dong"], kq["manual_qty"]))
+        if cat:
+            dong.append("⚠️ MES data was truncated, so the true number may be higher.")
+        if kq.get("so_may", 1) > 1:
+            dong.append("This machine's process has %d machines; the number covers the whole process (MES does not split by machine)." % kq["so_may"])
+        if kq.get("chua_het_khung"):
+            dong.append("The window has not ended yet; the number may still grow.")
+        if kq.get("bo_dong"):
+            dong.append("Skipped %d rows without a valid time / quantity." % kq["bo_dong"])
+        dong.append("Fetched from MES at %s (cached for a few minutes at most)." % kq["lay_luc"])
+    else:
+        dong = ["%s설비 **%s**에서 %s일 %s~%s(%s 제외) 동안 시스템에 올라간 시리얼: **%d**개." % (
+            "최소 " if cat else "", may, ngay_s, kq["gio_tu"], kq["gio_den"], kq["gio_den"], n)]
+        dong.append("집계 방식: " + ("서로 다른 시리얼 라벨 수" + (" (같은 라벨의 중복 스캔 %d건은 1회로 계산)" % kq["trung"]
+                                                          if kq["trung"] else "")
+                                  if kq["co_nhan"] else
+                                  "스캔 1회당 제품 1개 (MES가 별도 시리얼 라벨을 주지 않아 중복 제거 불가)"))
+        if kq.get("khong_nhan"):
+            dong.append("라벨 없는 스캔 %d건은 각각 1개로 계산했습니다." % kq["khong_nhan"])
+        if kq["manual_dong"]:
+            dong.append("수기 입력(MANUAL) %d행, 합계 %s개는 시리얼 수에 포함하지 않았습니다." % (kq["manual_dong"], kq["manual_qty"]))
+        if cat:
+            dong.append("⚠️ MES 데이터가 잘려 실제 수는 더 클 수 있습니다.")
+        if kq.get("so_may", 1) > 1:
+            dong.append("이 설비의 공정에는 설비가 %d대 있으며, 위 수는 공정 전체 기준입니다." % kq["so_may"])
+        if kq.get("chua_het_khung"):
+            dong.append("시간대가 아직 끝나지 않아 수가 늘어날 수 있습니다.")
+        if kq.get("bo_dong"):
+            dong.append("시간/수량이 올바르지 않은 %d행은 제외했습니다." % kq["bo_dong"])
+        dong.append("MES에서 %s에 조회했습니다 (캐시는 최대 몇 분)." % kq["lay_luc"])
+    dong.append(NGUON[L])
+    return "\n".join(dong)
+
+
+# ----------------------------------------------------------------------------- may -> cong doan
+SQL_CONG_DOAN = (
+    "SELECT DISTINCT ON (e.equipment_code) e.equipment_code, e.equipment_name, e.process_id, "
+    "(SELECT count(DISTINCT d.equipment_code) FROM core.dim_equipment d "
+    " WHERE d.factory = $1 AND d.process_id = e.process_id AND d.state = 'RUNNING') AS so_may "
+    "FROM core.dim_equipment e WHERE e.factory = $1 AND e.equipment_code = $2 "
+    "ORDER BY e.equipment_code, e.state IS DISTINCT FROM 'RUNNING', e.equipment_id DESC NULLS LAST"
+)
+
+
+async def _cong_doan(fac_api: str, ma_may: str) -> Optional[Dict[str, Any]]:
+    """process_id + so may cung cong doan cua mot may (SQL tham so hoa, doc kho nhu thuc_the.nap_danh_muc_may)."""
+    import asyncio
+
+    from . import dw_reader
+
+    async with dw_reader._ket_noi() as conn:
+        rec = await asyncio.wait_for(conn.fetchrow(SQL_CONG_DOAN, fac_api, ma_may), dw_reader.COMMAND_TIMEOUT_S + 1)
+    return dict(rec) if rec else None
+
+
+def _process_pk(fac_api: str, process_id: Any) -> str:
+    """Khoa PK cua MES co dang '<nha may>-<id>' (nhu factoryPks 'FAC01-6')."""
+    return "%s-%s" % (fac_api, process_id)
+
+
+async def giai_may(text: Any, fac: str, token: Any = None) -> Dict[str, Any]:
+    """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
+    may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan)."""
+    from app.planner import thuc_the
+    from app.planner.factory_registry import api_code
+
+    fac_api = api_code(fac)
+    dm = await thuc_the.nap_danh_muc_may(fac)
+    if not dm:
+        raise KhongThay("Mình chưa đọc được danh mục máy của nhà máy này nên chưa xác định được máy. Bạn thử lại sau nhé.",
+                        "I could not read this factory's machine list, so I cannot identify the machine. Please retry later.",
+                        "이 공장의 설비 목록을 읽지 못해 설비를 특정할 수 없습니다. 잠시 후 다시 시도해 주세요.", "dm_rong")
+    kq = thuc_the.tim_may(text, fac, dm)
+    if kq["chon"] is None and kq["khong_thay"] and token:
+        try:
+            quyen = await thuc_the.nha_may_co_quyen(token, fac_api)
+        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong goi y
+            logger.info("[DemSerial] kiem quyen loi %s", type(e).__name__)
+            quyen = []
+        kq = thuc_the.tim_may(text, fac, dm, nha_may_co_quyen=quyen)
+    if kq["chon"] is None:
+        ds = kq["mo_ho"] or kq["nhieu"]
+        if ds:
+            ten = "\n".join("• **%s** — %s" % (x["ma"], x["ten"]) for x in ds[:10])
+            raise HoiLai("Có nhiều máy khớp, bạn chọn một máy:\n" + ten, "Several machines match, please pick one:\n" + ten,
+                         "일치하는 설비가 여러 대입니다. 하나를 선택해 주세요:\n" + ten, "nhieu_may")
+        goi_y = ", ".join(kq["goi_y_nha_may"])
+        raise KhongThay("Mình không thấy máy bạn nhắc trong nhà máy này." + (" Máy tên này có ở: %s." % goi_y if goi_y else ""),
+                        "I cannot find the machine you mentioned in this factory." + (" A machine with this name exists in: %s." % goi_y if goi_y else ""),
+                        "이 공장에서 언급하신 설비를 찾지 못했습니다." + (" 같은 이름의 설비가 있는 곳: %s." % goi_y if goi_y else ""),
+                        "khong_thay_may")
+    ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
+    try:
+        cd = await _cong_doan(fac_api, ma)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[DemSerial] doc cong doan loi %s", type(e).__name__)
+        cd = None
+    if not cd or cd.get("process_id") in (None, ""):
+        raise KhongThay("Máy **%s** chưa nối được với công đoạn trong dữ liệu nên mình chưa đếm được serial." % ma,
+                        "Machine **%s** is not linked to a process in the data, so I cannot count serials." % ma,
+                        "설비 **%s**가 데이터에서 공정과 연결되지 않아 시리얼을 집계할 수 없습니다." % ma, "khong_process")
+    return {"ma": ma, "ten": ten, "process_id": cd["process_id"], "so_may": int(cd.get("so_may") or 1)}
+
+
+# ----------------------------------------------------------------------------- chay
+async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale', 'auth': {'mes_token'}} ->
+    {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
+    from app.planner.factory_registry import api_code
+
+    from . import mes_token
+    from .oee_service import SCAN_PATH, get_oee_service
+
+    f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
+    locale, text = plan.get("locale"), plan.get("text") or ""
+    routing = str(f.get("factoryCode") or "").strip().upper()
+    if not routing:
+        raise HoiLai("Bạn muốn xem nhà máy nào?", "Which factory?", "어느 공장인가요?", "thieu_nha_may")
+    # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
+    ngay, gio_tu, gio_den = doc_khung_gio(text, args)
+    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    bay_gio = gio_vn.bay_gio()
+    if t0 >= bay_gio:
+        raise KhongThay("Khung giờ %s–%s ngày %s chưa tới nên chưa có dữ liệu." % (gio_tu, gio_den, ngay.strftime("%d/%m/%Y")),
+                        "The window %s-%s on %s has not started yet, so there is no data." % (gio_tu, gio_den, ngay.isoformat()),
+                        "%s %s~%s 시간대는 아직 시작되지 않아 데이터가 없습니다." % (ngay.isoformat(), gio_tu, gio_den), "tuong_lai")
+    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or None
+    may = await giai_may(text, routing, token)
+    fac_api = api_code(routing)
+    svc = get_oee_service()
+    fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
+    d_from = ngay - timedelta(days=1) if int(gio_tu[:2]) < MOC_NGAY_SX_GIO else ngay
+    params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+              "from": d_from.isoformat(), "to": ngay.isoformat(), "displayType": "actual",
+              "processPks": _process_pk(fac_api, may["process_id"])}
+    loi = {"vi": "Không lấy được dữ liệu từ MES nên mình chưa đếm được serial, không đưa số.",
+           "en": "I could not get data from MES, so no serial count is given.",
+           "ko": "MES에서 데이터를 가져오지 못해 시리얼 수를 제공하지 않습니다."}
+    try:
+        items = await svc._fetch_all(routing, SCAN_PATH, params, token)
+    except MesAuthError:
+        return {"chat_text": _ngon(locale, "Tài khoản hiện tại chưa có quyền xem kết quả sản xuất (MES từ chối) nên mình không đếm được serial, không đưa số.",
+                                   "Your account has no permission to view production results (MES refused), so no serial count is given.",
+                                   "현재 계정에는 생산 실적 조회 권한이 없어(MES 거부) 시리얼 수를 제공하지 않습니다."), "rows": []}
+    except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
+        logger.warning("[DemSerial] MES loi %s", type(e).__name__)
+        return {"chat_text": loi[_lang(locale)], "rows": []}
+    # MES khong loc duoc theo processPks (tra nhieu cong doan) -> khong the dem cho MOT may: khong dua so
+    qs = {str(r.get("process")) for r in items if isinstance(r, dict) and r.get("process")}
+    if len(qs) > 1:
+        logger.warning("[DemSerial] processPks khong loc: %d cong doan", len(qs))
+        return {"chat_text": loi[_lang(locale)], "rows": []}
+    kq = dem(items, ngay, gio_tu, gio_den)
+    kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
+              bi_cat=bool(getattr(items, "truncated", 0)), chua_het_khung=t1 > bay_gio,
+              lay_luc=bay_gio.strftime("%H:%M"))
+    return {"chat_text": soan_tra_loi(kq, locale),
+            "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                      "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
+                      "manual_qty": kq["manual_qty"]}]}

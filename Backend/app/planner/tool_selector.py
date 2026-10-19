@@ -336,7 +336,7 @@ def _ten_nha_may_trong(text: Any) -> List[str]:
 
     return thuc_the.ten_nha_may_go(text)
 # Cong cu luat (R0) da co duong rieng; khong doi sang doc bang cu
-_TOOL_LUAT = ("truy_vet", "hoi_sau")
+_TOOL_LUAT = ("truy_vet", "hoi_sau", "dem_serial")
 
 
 def _co_cot(ten: str, cot: set) -> bool:
@@ -1110,11 +1110,40 @@ def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]
     return out
 
 
+# B66: "may X tu 19h04 den 20h04 co bao nhieu so serial len he thong" — DEM serial (khong phai truy vet nhan)
+_DS_SERIAL_RE = re.compile(r"(?<!\w)(?:serials?|시리얼)(?!\w)", re.IGNORECASE)
+_DS_DEM_RE = re.compile(r"(?<!\w)(?:bao\s*nhieu|may|dem|so\s*luong|how\s*many|count|number\s*of)(?!\w)|몇|개수", re.IGNORECASE)
+
+
+def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
+    """Cau 'bao nhieu serial' -> ke hoach dem_serial (kind=data, 0 LLM, args rong: gio / may do dich vu doc tu cau);
+    None neu khong co CA tu 'serial' lan tu hoi so luong, hoac cau mang MA nhan cu the (truy vet nhan X)."""
+    import unicodedata
+
+    t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
+    if not _DS_SERIAL_RE.search(t):
+        return None
+    # Bo dau de khop "bao nhieu" / "đếm" / "máy" ca khi go khong dau; Han giu nguyen
+    kd = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
+    kd = "".join(c for c in kd if unicodedata.category(c) != "Mn")
+    if not (_DS_DEM_RE.search(kd) or _DS_DEM_RE.search(t)):
+        return None
+    tv = truy_vet_plan(t, ctx or {})
+    if tv and (tv.get("args") or {}).get("ma"):
+        return None
+    return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": {}}
+
+
 async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Optional[dict]:
     """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc."""
     if not ENABLED:
         return None
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
+    # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
+    _ds = dem_serial_plan(user_input, _ctx0)
+    if _ds:
+        logger.info("[Schema] dem serial (nhan bang luat, khong goi LLM)")
+        return _ds
     # B10b-2c: truy vet truoc hoi sau / about_result / bo chon LLM (ke ca khi TRA_KHO_CHAT bat)
     _tv = truy_vet_plan(user_input, _ctx0)
     if _tv:

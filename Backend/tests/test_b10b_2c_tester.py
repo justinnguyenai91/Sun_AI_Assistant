@@ -275,12 +275,12 @@ def index_va_ghim():
     # Ghim cong cu: dung 18 muc, thu tu, truy_vet truoc tra_kho
     names = [t.get("name") for t in ts.tools()]
     allt = [t.get("name") for t in __import__("yaml").safe_load(open(os.path.join(BACKEND, "app", "config", "tools.yaml"), encoding="utf-8"))["tools"]]
-    check("GHIM tools.yaml 18 muc, truy_vet ngay truoc tra_kho (%s)" % allt[-3:], len(allt) == 18 and allt[-2:] == ["truy_vet", "tra_kho"])
-    check("GHIM tools() khi TRA_KHO tat: 17 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 17)
+    check("GHIM tools.yaml 19 muc, truy_vet + dem_serial (B66) ngay truoc tra_kho (%s)" % allt[-3:], len(allt) == 19 and allt[-3:] == ["truy_vet", "dem_serial", "tra_kho"])
+    check("GHIM tools() khi TRA_KHO tat: 18 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 18)
     check("GHIM ten cu van con", all(n in allt for n in ("san_luong", "hoi_sau", "ton_kho", "loi", "oee")))
     # test cu khong bi noi long: chuoi ghim van yeu cau dung ten
     t1 = open(os.path.join(BACKEND, "tests", "test_tra_kho_chat.py"), encoding="utf-8").read()
-    check("GHIM test_tra_kho_chat chi them truy_vet", "'hoi_sau', 'truy_vet']" in t1 and t1.count("BASELINE_TOOLS") >= 2)
+    check("GHIM test_tra_kho_chat chi them truy_vet", "'hoi_sau', 'truy_vet', 'dem_serial']" in t1 and t1.count("BASELINE_TOOLS") >= 2)
     t2 = open(os.path.join(BACKEND, "tests", "test_b10s2b2e_mo_ta.py"), encoding="utf-8").read()
     check("GHIM test mo_ta van so sanh bang == danh sach day du", "thuc == TEN_ENTITY" in t2 and '("truy_vet", "trace")' in t2)
 
