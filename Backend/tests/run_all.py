@@ -1024,6 +1024,8 @@ UNIT = [
     ("B68b vòng 2 — khoá chống dúp gồm mọi đầu vào (nhà máy/locale/token/ten_goi/header), notice dang_xu_ly v2, "
      "payload không v2 không phát lại, đột biến làm đỏ",
      ["tests/test_b68b_khoa_ngu_canh.py"], ""),
+    ("B68b v2 tester — ca phá theo lớp: token lồng/ngoài context không lọt Redis/log, context lớn/sâu, notice vi/en/ko, huỷ giữa chừng, Redis chết",
+     ["tests/test_b68b_v2_tester.py"], ""),
     # ~2 phut: Redis + Postgres tam rieng (sun_test_*), 0 Groq/MES; dua that 50 vong
     ("B68b tester — 50 vòng đua khác người/cùng người cùng sid, khoá dúp thiếu nhà máy/token, lỗi giữa chừng, "
      "notice dang_xu_ly đúng hợp đồng, Redis chết lúc chờ, câu gần giống không gộp",
