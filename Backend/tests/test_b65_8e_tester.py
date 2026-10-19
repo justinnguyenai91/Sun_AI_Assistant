@@ -72,8 +72,12 @@ for q in ("sáng 7-9 tháng 10", "chiều 7-9 tháng 10", "sáng ngày 7-9", "s�
     check("so la ngay/thang '%s' khong thanh khung gio" % q, not cls(q).startswith("WIN"), cls(q))
 for q in ("오전 7-9일", "오후 7-9월", "오후 7-9월 어제", "저녁 7-9일", "아침 1-3일 어제", "오전 7-9일 어제"):
     check("[LOI PHAI SUA] ko 일(ngay)/월(thang) sau so '%s' khong thanh khung gio" % q, not cls(q).startswith("WIN"), cls(q))
-for q in ("sáng 7-9 ngày", "sáng 7-9 tháng", "chiều 1-3 ngày hôm qua", "sáng 7-9 tháng trước"):
+for q in ("sáng 7-9 ngày", "sáng 7-9 tháng"):
     check("[LOI nen sua sau] '%s' (ngay/thang khong so) khong thanh khung gio" % q, not cls(q).startswith("WIN"), cls(q))
+# B65-8f vong 2: chu don vi MO DAU mot moc ("ngay hom qua", "thang truoc") -> khung gio gan moc (WIN dung gio) HOAC hoi
+# lai; cam ca ngay/ky im lang (NO)
+for q, gio_ in (("chiều 1-3 ngày hôm qua", "WIN 13-15"), ("sáng 7-9 tháng trước", "WIN 07-09")):
+    check("khung gio gan moc hoac hoi lai '%s' (cam ca ngay/ky im lang)" % q, cls(q) in (gio_, "ASK"), cls(q))
 
 # 3. Don vi nhieu sau so: khong khung gio (kg, mm, %, 시간, do...) — ca khi co buoi
 for b in ("sáng", "chiều", "tối", "morning", "evening", "오전", "저녁"):

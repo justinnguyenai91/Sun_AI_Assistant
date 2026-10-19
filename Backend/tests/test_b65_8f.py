@@ -41,10 +41,18 @@ VI_DV = ["ngày", "ngay", "tháng", "thang", "tuần", "tuan", "năm", "nam", "q
 EN_DV = ["day", "days", "month", "months", "week", "weeks", "year", "years", "yr", "hour", "hours", "hr", "hrs",
          "minute", "minutes", "min", "mins", "second", "seconds", "sec", "secs"]
 KO_DV = ["일", "월", "주", "년", "시간", "분", "초", "개월"]
+MO_MOC = {" hôm qua": ("ngày", "ngay"), " 10": ("ngày", "ngay", "tháng", "thang", "tuần", "tuan", "quý", "quy")}
 for dv in VI_DV:
     for buoi in ("", "sáng ", "chiều ", "buổi tối ", "sang ", "toi "):
         for sau in ("", " hôm qua", " 10"):
             q = "%s7-9 %s%s" % (buoi, dv, sau)
+            if buoi in ("sáng ", "chiều ", "buổi tối ") and sau and dv in MO_MOC.get(sau, ()):
+                # vong 2: chu don vi MO DAU mot moc ("ngay hom qua", "ngay 10", "thang 10") -> khung gio gan moc /
+                # hoi lai nhu truoc B65-8f (buoi khong dau 'sang/toi' mo ho, khong xet), khong duoc roi ve ca ngay/ky im lang (khung hoac hoi lai phai con)
+                hs = te.hieu_thoi_gian(q, H)
+                check("vi don vi mo dau moc van giu khung/hoi lai " + q,
+                      any(x["key"] == "time_window" or x["loai"] == "hoi_lai" for x in hs), hs)
+                continue
             check("vi khong thanh khung " + q, not khung(q), khung(q))
 for dv in EN_DV:
     for buoi in ("", "morning ", "evening ", "afternoon "):

@@ -978,6 +978,17 @@ time_window_don_vi_sau:
   ko:
     - '@KT@(?:일(?!요)|월(?!요)|주(?![문요])|년|시간|분|초|개월)'
 
+# time_window_don_vi_moc (B65-8f vong 2): chu don vi sau "7-9" (muc tren) ma MO DAU mot ky tuong doi ("sang 7-9 tuan
+# sau", "chieu 1-3 thang nay", "7-9 tuan truoc") -> la ky chu khong phai "7-9 tuan": giu buoi, khung gio gan ky do
+# (hoac hoi lai). Khop tai dau phan duoi bat dau tu chu don vi. Muc ngay/hom qua da co o time_window_tu_ngay.
+time_window_don_vi_moc:
+  vi:
+    - 'ng[aà]y@KT@(?:h[oô]m|b[uữ]a)(?![^\W\d_])'
+    - '(?:ng[aà]y|tu[aầ]n|th[aá]ng|n[aă]m|qu[yý])@KT@(?:tr[uư][oớ]c|sau|n[aà]y|nay|qua|ngo[aá]i|t[oớ]i|r[oồ]i|k[eế]|[dđ][oó])(?![^\W\d_])'
+  en:
+    - '(?:days?|weeks?|months?|years?)@KT@(?:ago|before|after|later|earlier)(?![a-z])'
+  ko: []
+
 # _le: tu buoi nam NGOAI cum khung ("toi hom qua 7h-9h", "chieu qua tu 7h-9h"): khung chua co am/pm/buoi va co ve
 # <= 12h -> hoi lai (khong chac buoi ap cho khung). Chi tu co dau / khong mo ho (khong dau "toi" = toi/toi, "sang"
 # = sang, "dem" = dem so).

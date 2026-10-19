@@ -13,6 +13,7 @@ Kiem thu: python tests/test_time_expressions.py
 from __future__ import annotations
 
 import calendar
+from functools import lru_cache
 import logging
 import re
 import unicodedata
@@ -31,7 +32,7 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "don_vi_sau": [], "buoi_le": []}
+                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": []}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -139,7 +140,8 @@ def _load() -> Dict[str, Any]:
                   khung_gio_le=_theo_ngon_ngu("time_window_gio_le"),
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
                   buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
-                  don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"))
+                  don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
+                  don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"))
     return _CACHE
 
 
@@ -809,15 +811,50 @@ def _g_tach_roi(m) -> bool:
     return i > 0 and m.string[i - 1].isspace()
 
 
+_SAU_MOC = [0]                                   # do sau de quy: _don_vi_mo_dau_moc -> hieu_thoi_gian -> _buoi_cua_khung
+
+
+@lru_cache(maxsize=4096)
+def _doc_duoi_moc(duoi: str, ue: int) -> bool:
+    """Bo doc ngay/ky co san (hieu_thoi_gian) tren phan duoi bat dau tu chu don vi (<= 80 ky tu): co moc/hoi_lai
+    bat dau trong chinh chu don vi ("thang nay", "ngay 15/10", "thang 10": span tu 0) khong. Moc dung SAU chu don
+    vi ("7-9 phut hom qua") la moc rieng cua don vi that, khong tinh."""
+    return any(x["loai"] in ("moc", "hoi_lai") and x["key"] != "time_window" and x["span"][0] <= ue
+               for x in hieu_thoi_gian(duoi, today_vn()))
+
+
+def _don_vi_mo_dau_moc(duoi: str, ue: int, lang: str, cfg: dict) -> bool:
+    """Chu don vi sau "7-9" ("ngay", "thang", "tuan", "day"...) co MO DAU mot moc ngay/ky khong ("ngay hom qua",
+    "ngay 15", "tuan sau", "day before yesterday")? Co -> "7-9" van la khung gio gan moc do (nhu truoc B65-8f),
+    khong -> don vi that ("7-9 ngay", "7-9 phut hom qua": khoang ngay/thoi luong). Thu bang CHINH cac mau ngay/ky
+    co san, deu khop tai dau `duoi`: (1) bo doc hieu_thoi_gian, (2) time_window_tu_ngay (ngay mai/ngay 15/day
+    before...), (3) time_window_don_vi_moc (don vi + tu chi ky: tuan sau/thang nay/ngay hom qua). Mau (2)(3) chi
+    xet cung ngon ngu voi chu don vi; "ko" khong co (3) vi chu don vi Han dung SAU so."""
+    if _SAU_MOC[0] >= 2:                         # chan de quy: khung long trong duoi -> coi la khong moc (nhu cu)
+        return False
+    _SAU_MOC[0] += 1
+    try:
+        if _doc_duoi_moc(duoi, ue):
+            return True
+        return any(l == lang and p.match(duoi) for ten in ("khung_tu_ngay", "don_vi_moc")
+                   for l, p in cfg.get(ten) or [])
+    finally:
+        _SAU_MOC[0] -= 1
+
+
 def _buoi_cua_khung(t: str, m, cfg: dict, phu: bytearray) -> tuple:
     """_buoi_quanh cho mot khop khung: B65-8f — ve cuoi tran + dung sat don vi ngay/thang/thoi luong
     ("sang 7-9 thang 10", "오후 7-9월", "7-9 ngay"): "7-9" la thang/ngay/so luong, buoi khong lam no thanh gio ->
     nhu truoc B65-8e (khong buoi). Chi xet mau "u1" (hai ve thieu don vi) va ve dau khong co don vi/":"/".":
     "7:30-9 ngay 15/10" co ve dau chac la gio nen van la khung. Ve sau co "h"/"시" la gio that."""
     g, en = m.groupdict(), m.end()
-    if "u1" in g and not (g.get("u1") or g.get("s1") or g.get("u2") or g.get("s2")) \
-            and any(p.match(t, en) for _l, p in cfg.get("don_vi_sau") or []):
-        return None, m.start(), en
+    if "u1" in g and not (g.get("u1") or g.get("s1") or g.get("u2") or g.get("s2")):
+        ue, lg = next(((x.end(), l) for l, p in cfg.get("don_vi_sau") or [] for x in [p.match(t, en)] if x), (None, ""))
+        # Vong 2: chu don vi MO DAU mot moc ngay/ky doc duoc ("sang 7-9 ngay hom qua", "chieu 1-3 ngay 15/10",
+        # "7-9 sang thang nay") la phan chi ngay cua khung gio, khong phai "7-9 ngay": giu buoi nhu truoc B65-8f
+        # (khung gan moc hoac hoi lai), khong de roi ve ca ngay/ky im lang.
+        if ue is not None and not _don_vi_mo_dau_moc(t[en:en + 80].lstrip(), ue - en - (len(t[en:en + 80]) - len(t[en:en + 80].lstrip())), lg, cfg):
+            return None, m.start(), en
     return _buoi_quanh(t, m.start(), en, cfg, phu)
 
 
