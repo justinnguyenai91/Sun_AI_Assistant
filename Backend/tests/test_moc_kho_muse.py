@@ -78,17 +78,18 @@ check("nhan giu dong dau", d["line_code"] == "SA01", d)
 # ---- 3. ngay khong lich
 r = M.dong_oee_kho([kho(work=480.0, loss=30.0, out=1000.0, ideal=400.0),
                     kho(work=None, loss=5.0, out=100.0, ideal=50.0)])
-check("ngay None: work chi 480", r[0]["work_minutes"] == 480.0, r)
-check("ngay None: loss van cong", r[0]["loss_minutes"] == 35.0, r)
-check("ngay None: sl van cong (H15a)", r[0]["actual_qty"] == 1100.0, r)
-check("ngay None: ideal van cong", r[0]["ideal_minutes"] == 450.0, r)
-check("operating = work-loss", r[0]["operating_minutes"] == 445.0, r)
+check("ngay None: work chi 480", r[0].get("work_minutes") == 480.0, r)
+check("ngay None: loss van cong", r[0].get("loss_minutes") == 35.0, r)
+check("ngay None: sl van cong (H15a)", r[0].get("actual_qty") == 1100.0, r)
+check("ngay None: ideal van cong", r[0].get("ideal_minutes") == 450.0, r)
+check("operating = work-loss", r[0].get("operating_minutes") == 445.0, r)
 r = M.dong_oee_kho([kho(work=None), kho(work=None)])
+# (a): ngay khong lich dem work=0 thay vi bo -> phai HONG.
 check("moi ngay None -> bo work", "work_minutes" not in r[0], r)
 check("moi ngay None -> bo loss", "loss_minutes" not in r[0], r)
 check("moi ngay None -> bo operating", "operating_minutes" not in r[0], r)
 r = M.dong_oee_kho([kho(work=0, loss=0, out=0, loi=0, ideal=0)])
-check("work 0 giu 0 (khac None)", r[0]["work_minutes"] == 0, r)
+check("work 0 giu 0 (khac None)", r[0].get("work_minutes") == 0, r)
 check("work 0 thi gop bao mau<=0", "m\u1eabu" in str(chi_so.gop(r, "oa").get("ly_do")),
       chi_so.gop(r, "oa"))
 
@@ -216,16 +217,19 @@ check("(d) lich_su cu oa 90.0", [x.get("gia_tri") for x in ls_oa.get("so") or []
       ls_oa.get("so"))
 
 # ---- 8. muc 2: line khop nhung khong gop
+# B ky truoc: operating = 0 (work == loss) -> OP tung line khong gop (mau <= 0)
+# nhung ca bang van gop (tong mau > 0) nen phia cu van duoc so theo luat cu.
 cu_op = [kho(line="A", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=0),
-         kho(line="B", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=9)]
+         kho(line="B", work=100.0, loss=100.0, out=200.0, loi=2.0, ideal=80.0, tact=0)]
 hien_op = [{"lineCode": "A", "work_minutes": 100.0, "loss_minutes": 10.0, "operating_minutes": 90.0,
             "ideal_minutes": 85.0},
            {"lineCode": "B", "work_minutes": 100.0, "loss_minutes": 10.0, "operating_minutes": 90.0,
             "ideal_minutes": 85.0}]
 ls = M.lich_su(hien_op, M.dong_oee_kho(cu_op), M.dong_oee_kho([kho(line="A", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=0)]), "op")
 bo = [b for b in ls.get("bo") or [] if b.get("ly_do") == "line_khong_gop"]
+_bk = bo[0]["so"] if bo else None
 check("line_khong_gop co bo", len(bo) == 1, ls.get("bo"))
-check("line_khong_gop so=1", bo and bo[0]["so"] == 1, bo)
+check("line_khong_gop so=1", _bk == 1, bo)
 check("so line van 1", len(ls["line"]) == 1, ls.get("line"))
 check("ghi chu vi co so 1", any("1 line" in g and "kh\u00f4ng g\u1ed9p" in g
       for g in ls.get("ghi_chu") or []), ls.get("ghi_chu"))
@@ -236,22 +240,24 @@ t_en, la_en = so_la(m, "en")
 check("van en: so la rong", not la_en, (la_en, t_en))
 check("van en co cau EN", "cannot be aggregated" in t_en, t_en)
 check("van en khong chu Viet", not re.search("[ạảã\u00e0\u00e1\u00e2\u1ea5\u1ea7\u1ea9\u1eab\u1ead\u0103\u1eaf\u1eb1\u1eb3\u1eb5\u1eb7\u0111\u01a1\u1edb\u1edd\u1edf\u1ee1\u1ee3\u01b0\u1ee9\u1eeb\u1eed\u1eef\u1ef1\u1ef3\u00fd\u1ef7\u1ef9\u1ef5\u1ef5\u1ef5\u1ef5\u1ef5]" + "|[\\u1ef3\\u1ef5\\u1ef7\\u1ef9\\u1ef5]", t_en.split("History by")[-1] if "History by" in t_en else t_en), t_en)
-# khong khop + khong gop dem rieng
+# khong khop + khong gop dem rieng (B cu operating=0 nhu tren)
 cu_mix = [kho(line="A", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=0),
-          kho(line="B", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=9),
+          kho(line="B", work=100.0, loss=100.0, out=200.0, loi=2.0, ideal=80.0, tact=0),
           kho(line="ZZZ", work=50.0, loss=5.0, out=100.0, loi=1.0, ideal=40.0, tact=0)]
 hien_mix = hien_op + [{"lineCode": "QQQ", "work_minutes": 50.0, "loss_minutes": 5.0,
                        "operating_minutes": 45.0, "ideal_minutes": 40.0}]
 ls2 = M.lich_su(hien_mix, M.dong_oee_kho(cu_mix), M.dong_oee_kho([kho(line="A", work=100.0, loss=10.0, out=200.0, loi=2.0, ideal=80.0, tact=0)]), "op")
 b1 = [b for b in ls2.get("bo") or [] if b.get("ly_do") == "line_khong_gop"]
 b2 = [b for b in ls2.get("bo") or [] if b.get("ly_do") == "line_thieu"]
-check("mix: khong_gop=1", b1 and b1[0]["so"] == 1, ls2.get("bo"))
-check("mix: thieu=1 (QQQ)", b2 and b2[0]["so"] == 1, ls2.get("bo"))
+_kg = b1[0]["so"] if b1 else None
+_th = b2[0]["so"] if b2 else None
+check("mix: khong_gop=1", _kg == 1, ls2.get("bo"))
+check("mix: thieu=1 (QQQ)", _th == 1, ls2.get("bo"))
 # (f): dem line KHONG khop vao line_khong_gop -> phai HONG.
 # hien QQQ khong khop ky so: dung phai line_thieu=1, line_khong_gop van 1 (B).
-check("(f) QQQ khong dem vao khong_gop", b1[0]["so"] == 1 and b2[0]["so"] == 1,
+check("(f) QQQ khong dem vao khong_gop", _kg == 1 and _th == 1,
       ls2.get("bo"))
-check("(f) tong khop: khong_gop + thieu = 2", b1[0]["so"] + b2[0]["so"] == 2,
+check("(f) tong khop: khong_gop + thieu = 2", _kg is not None and _th is not None and _kg + _th == 2,
       ls2.get("bo"))
 
 # ---- 9. loi bat ngo -> [] + warning, khong in du lieu

@@ -646,7 +646,6 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
     out["hien"] = {"gia_tri": v_hien, "so_dong": len(hien)}
 
     phia_ds: List[Tuple[str, Optional[str], List[dict]]] = []
-    nhom_tho: Dict[str, Dict[str, List[dict]]] = {}
     for phia, ds_cu, nhan in ((PHIA_KY_TRUOC, ds_ky_truoc, nhan_ky_truoc), (PHIA_BA_THANG, ds_3thang, nhan_3thang)):
         nhan = _nhan_str(nhan)
         ten_vi = _TEN_PHIA[phia][0] + (" (%s)" % nhan if nhan else "")
@@ -657,11 +656,6 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
         if not cu:
             _bo_ls(out, phia, "0_dong", nhan, "%s: 0 dòng — bỏ so" % ten_vi)
             continue
-        for _loai, _cots in _KHOA_LS:
-            _nh, _t = _nhom_khoa(cu, _cots)
-            if _nh:
-                nhom_tho.setdefault(phia, {}).setdefault(_loai, {}).update(_nh)
-                break
         v_cu, ly_do = _gop_ls(cu, ten_t)
         if v_cu is None:
             _bo_ls(out, phia, "khong_gop", nhan, "%s: không gộp được (%s) — bỏ so" % (ten_vi, ly_do))
@@ -684,14 +678,7 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
             continue
         out["khoa"] = loai
         nhom_cu = {phia: _nhom_khoa(cu, cots)[0] for phia, _n, cu in phia_ds}
-        tho = {}
-        for phia, mp in nhom_tho.items():
-            g = (mp or {}).get(loai)
-            if g:
-                tho[phia] = g
-        for phia, g in nhom_cu.items():
-            tho.setdefault(phia, g)
-        khop = [k for k in nhom_h if any(k in g for g in tho.values())]
+        khop = [k for k in nhom_h if any(k in g for g in nhom_cu.values())]
         if not khop:
             _bo_ls(out, None, "khoa_khong_khop", None, "%s bảng hiện tại không khớp %s kỳ so — chỉ so cả bảng"
                    % (loai, loai))
@@ -707,11 +694,9 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
                     khong_gop += 1
                 continue
             e: Dict[str, Any] = {"ten": ten_h[k], "gia_tri": v_l, "so": []}
-            for phia in tho:
-                g = tho[phia].get(k)
-                if g is None:
-                    continue
-                v_c = _gop_ls(g, ten_t)[0]
+            for phia, nhan, _cu in phia_ds:
+                g = nhom_cu[phia].get(k)
+                v_c = _gop_ls(g, ten_t)[0] if g else None
                 if v_c is None:
                     continue
                 c = round(v_l - v_c, 2)
