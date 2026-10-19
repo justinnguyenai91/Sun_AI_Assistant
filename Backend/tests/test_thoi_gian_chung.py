@@ -346,7 +346,8 @@ CHO_PHEP = {
     "app/app.py": 4,                            # B65-4b: gac thoi gian doc span trung tam (22 -> 5 -> 4)
     # B69: chi tra CO/KHONG co tu chi ky (khong tinh ky) — cum viet tat "hqua"/"tuần trc" ma bo doc khong nhan;
     # tach rieng vi time_expressions dang co viec khac sua (B65-8)
-    "app/planner/dau_hieu_thoi_gian.py": 4,
+    # B69 v2 (4 -> 8): lop cau truc "N đơn vị trước / ago / 전", "last|this + đơn vị" thay cho danh sach cum co dinh
+    "app/planner/dau_hieu_thoi_gian.py": 8,
     "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,

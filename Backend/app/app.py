@@ -1186,6 +1186,24 @@ _TRO_BANG_CU_RE = re.compile(
     r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
 
 
+def _tro_bang_cu(cau) -> bool:
+    """Cau tro ve bang vua xem. B69 v2: "vừa rồi" tran (khong kem "bảng"/"kết quả") ma nam trong cum chi ky
+    ("tuần vừa rồi", "hôm vừa rồi") la KY MOI, khong phai bang cu -> khong tinh; tra loi tu bang cu se dua so
+    cua ky khac. Cau khong co tu ky giu nguyen hanh vi cu."""
+    low = str(cau or "").lower()
+    co_ky = None
+    for m in _TRO_BANG_CU_RE.finditer(low):
+        # chi "vừa rồi" tran moi mo ho; "bảng vừa rồi", "ở trên", "vừa xem" van la bang cu
+        tran = m.group(4) or ""
+        if not (tran.startswith("vừa") and tran.endswith("rồi")):
+            return True
+        if co_ky is None:
+            co_ky = co_tu_chi_ky(low)
+        if not co_ky:
+            return True
+    return False
+
+
 def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     """B65-4: ba cong regex cu (truoc day chay SAU bo chon va de len no). Nay CHI chay khi bo chon tra None
     (dinh_tuyen.dinh_tuyen goi) -> giu y nguyen hanh vi 12273de cho nhanh do.
@@ -1193,7 +1211,7 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     nc = ngu_canh if isinstance(ngu_canh, dict) else {}
     rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
     kind = str((rm or {}).get("kind") or "")
-    _refers_to_last_table = bool(_TRO_BANG_CU_RE.search(str(cau or "").lower()))
+    _refers_to_last_table = _tro_bang_cu(cau)
     if nc.get("bang_cu_khong_du") is True:
         # B65-4c (E4): bo chon noi about_result nhung bang cu thieu chieu / chi so / nha may / ky duoc hoi ->
         # rewriter / regex khong duoc keo lai ve bang cu (se tu choi "bang khong co cot line")
@@ -2434,7 +2452,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
-                _tro_bc = bool(_TRO_BANG_CU_RE.search(str(user_input).lower()))
+                _tro_bc = _tro_bang_cu(user_input)
                 if _kp == "about_result" or (_kp == "data" and _tro_bc):
                     _cot_bc = None
                     _rows_bc = None
