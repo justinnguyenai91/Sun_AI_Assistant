@@ -363,8 +363,8 @@ _SO = "0123456789"
 
 def _ngay(v: Any) -> Optional[date]:
     """date tu date / datetime / chuoi 'YYYY-MM-DD...'; khong chac -> None (khong doan dinh dang dd/mm)."""
-    from datetime import timezone as _TZ
-    _VN = _TZ(timedelta(hours=7))
+    from app.dw import gio_vn as _gvn
+    _VN = _gvn.VN
     if isinstance(v, bool):
         return None
     if isinstance(v, datetime):
@@ -402,8 +402,6 @@ def _ngay(v: Any) -> Optional[date]:
     tail = rest[1:]
     if not tail or tail[0] in " \t\n\r\x0b\x0c" or tail[0] in "Zz+-":
         return None
-    if tail.lower().startswith("abc"):
-        return None
     tz_s, body = None, tail
     if body[-1] in "Zz":
         tz_s, body = "+00:00", body[:-1]
@@ -411,7 +409,8 @@ def _ngay(v: Any) -> Optional[date]:
         k = max(body.rfind("+"), body.rfind("-"))
         if k >= 0:
             cand = body[k:]
-            ok = len(cand) == 6 and cand[3] == ":" and cand[1] in _SO and cand[2] in _SO and cand[4] in _SO and cand[5] in _SO
+            ok = (len(cand) == 6 and cand[3] == ":" and cand[1] in _SO and cand[2] in _SO
+                  and cand[4] in _SO and cand[5] in _SO and int(cand[1:3]) <= 23 and int(cand[4:6]) <= 59)
             if not ok:
                 return None
             tz_s, body = cand, body[:k]
