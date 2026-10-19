@@ -734,12 +734,17 @@ def _khung_tu_khop(lang: str, g: dict, buoi: Optional[str] = None):
     if "u1" in g:
         # Mau vi "mot ve thieu don vi" (vong sua 3). Ca hai ve tran ("line 7-9") -> khong phai gio.
         don1, don2 = g.get("u1") or g.get("s1"), g.get("u2") or g.get("s2")
-        if not don1 and not don2:
+        # B65-8e: tu buoi sat cum ("sang 7-9", "7-9 toi", "7-9 in the morning") la don vi gio cua ca cum: hai ve
+        # tran van la khung gio, doc theo buoi o duoi. Khong co buoi thi "line 7-9" / "7-9 hom qua" giu nhu cu.
+        tran_ca_hai = not don1 and not don2
+        if tran_ca_hai and not buoi:
             return None
         for h, don, dau, mc in ((g.get("h1"), don1, g.get("s1"), g.get("m1c")),
                                 (g.get("h2"), don2, g.get("s2"), g.get("m2c"))):
             if (not don or don.lower() == "g") and int(h) > 24:
-                return None                      # "50-60g", "30-40": so dem / khoi luong, khong phai gio
+                # "50-60g", "30-40": so dem / khoi luong. Co buoi sat cum ("sang 30-40") thi khong chac -> hoi lai,
+                # khong roi ve ca ngay im lang.
+                return _HOI_LAI if tran_ca_hai else None
             if dau == ".":
                 if int(mc) > 59:
                     return None                  # "0.85-0.90": so thap phan
@@ -755,8 +760,8 @@ def _khung_tu_khop(lang: str, g: dict, buoi: Optional[str] = None):
             if int(h) == 0:
                 return None
             _h, don_k, dau_k, _mc = ves[1 - i]
-            if not (don_k or dau_k == ":" or dau_k == "."):
-                return None                      # "1.30-2", "0.25 -> 8": ve kia tran
+            if not (don_k or dau_k == ":" or dau_k == "." or buoi):
+                return None                      # "1.30-2", "0.25 -> 8": ve kia tran; "7.30-9 am" co buoi -> gio
         noi = g.get("noi") or ""
         if (not don1 or not don2) and noi[:1].isalpha():
             hoi = True                           # "7 den 9h": ve tran noi bang chu, de lan voi "ngay 7 den ..."
@@ -787,6 +792,20 @@ def _khung_tu_khop(lang: str, g: dict, buoi: Optional[str] = None):
             kq.append(hm)
         a, b = kq
     return a, b
+
+
+def _g_tach_roi(m) -> bool:
+    """B65-8e: "2-5 g" — don vi "g" DUY NHAT, dung tach bang khoang trang, khong phut, ve kia tran: "g" o day giong
+    gram hon gio -> hoi lai. Viet dinh ("7-9g", "7g-9", "7g30-9g") la cach viet gio da nhan o vong 3, giu nguyen."""
+    g = m.groupdict()
+    if "u1" not in g or any(g.get(x) for x in ("m1", "m2", "m1c", "m2c", "s1", "s2")):
+        return False
+    dv = [(x, (g.get(x) or "").lower()) for x in ("u1", "u2")]
+    co = [x for x, v in dv if v]
+    if len(co) != 1 or g.get(co[0]).lower() != "g":
+        return False
+    i = m.start(co[0])
+    return i > 0 and m.string[i - 1].isspace()
 
 
 def _buoi_quanh(t: str, s: int, en: int, cfg: dict, phu: bytearray) -> tuple:
@@ -828,6 +847,8 @@ def _khung_gio(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: byt
             r = _khung_tu_khop(lang, g, lop)
             if r is None:
                 continue
+            if lop is None and r is not _HOI_LAI and _g_tach_roi(m):
+                r = _HOI_LAI
             s, en = s2, en2
             if r is _HOI_LAI:
                 x = _phan_tu(t, s, en, lead, key="time_window", loai="hoi_lai")
@@ -996,8 +1017,11 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
 
     # B65-8 L2: cau co khung gio -> doc tu hieu_thoi_gian (khung da gan ngay + kiem gio); cac muc ngay ben duoi
     # khong biet khung, tim rieng se ra "19" la ngay hoac bo mat gio.
+    # B65-8e: kem buoi sat cum nhu _khung_gio, khong thi "sang 7-9" (hai ve tran) bi bo qua o day va roi ve ca ngay.
+    trong = bytearray(len(t))
     lang_k = next((lang for lang, pat in cfg.get("khung") or [] for m in pat.finditer(t)
-                   if _khung_tu_khop(lang, m.groupdict()) is not None), None)
+                   if _khung_tu_khop(lang, m.groupdict(), _buoi_quanh(t, m.start(), m.end(), cfg, trong)[0])
+                   is not None), None)
     if lang_k:
         hs = _hs()
         k = next((x for x in hs if x["key"] == "time_window"), None)

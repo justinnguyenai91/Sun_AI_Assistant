@@ -79,10 +79,15 @@ for q in ("31/12 0.25-8 mm", "01/01 0.25-8 mm"):
     for ph in te.hieu_thoi_gian(q, dt.date(2026, 1, 1)):
         check("so do khong thanh time_window: " + q, ph["key"] != "time_window", ph)
 
-# [LOI nen sua sau] "g" vua la gio vua la gram: "2-5 g" bi doc 02:00-05:00 (ban cu: ca ngay)
-r = k("2-5 g hôm qua")
-check("[nen sua sau] '2-5 g' (gram) khong nen thanh khung gio", r is not None and r[0] == "yesterday", r)
-# [LOI nen sua sau] mat khung that 7.30-9 am
+# B65-8e: "g" vua la gio vua la gram: "2-5 g" (g tach roi) khong chac -> hoi lai (khong 02:00-05:00, khong ca ngay
+# im lang). "2-5g" viet dinh giu la gio — test_b65_8_l2 vong 3 nhan "7-9g" la khung gio.
+for q in ("2-5 g hôm qua", "2 - 5 g hôm qua"):
+    hs = te.hieu_thoi_gian(q, H)
+    check("'%s' (gio/gram) -> hoi lai" % q, any(x["key"] == "time_window" and x["loai"] == "hoi_lai" for x in hs)
+          and not any(x.get("gio_tu") for x in hs), hs)
+    check("'%s' find -> None (hoi lai)" % q, k(q) is None, k(q))
+# B65-8e: khung that 7.30-9 am
 la_gio("7.30-9 am hôm qua", "07:30", "09:00")
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
