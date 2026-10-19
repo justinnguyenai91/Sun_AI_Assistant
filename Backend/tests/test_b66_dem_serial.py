@@ -279,6 +279,18 @@ for q in (CAU, "how many serials were registered on air leak test 1 between 19:0
 for q in ("sản lượng line CA01 hôm nay", "truy vết nhãn ABC123", "truy vết serial AB12345 đã dùng vật tư nào",
           "how many units did line CA01 make today", "tổng sản lượng tháng 9", "serial là gì"):
     check("10 khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+# 10b. vong sua: cau co chu "serial" nhung KHONG phai dem-theo-may (loi, ton kho, PO, truy vet, "may" tieng Anh) -> khong bat
+for q in ("truy vết serial của máy CAS01-110", "đếm serial lỗi hôm nay", "bao nhiêu serial tồn kho", "số lượng serial của PO 123",
+          "Serial SN-0001 làm ở máy nào", "may I see the serial history of PO 123", "how many serial numbers are defective",
+          "시리얼 불량 몇 개"):
+    check("10b khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+for q in ("máy airleak test 1 có bao nhiêu serial lỗi", "máy airleak test 1 có bao nhiêu serial trùng", "máy airleak test 1 đếm serial của PO 123",
+          "how many serials on the machine are defective", "máy airleak test 1 hôm nay đếm serial theo OEE"):
+    check("10b bang loai tru: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+check("10b cau 1860 van bat", tool_selector.dem_serial_plan(CAU, {}) is not None)
+check("10b 'may' tran khong con la tu dem", tool_selector.dem_serial_plan("may airleak test 1 serial", {}) is None)
+check("10b 'may serial' (mấy serial) van la tu dem",
+      tool_selector.dem_serial_plan("máy airleak test 1 từ 19h đến 20h có may serial", {}) is not None)
 tool_selector.ENABLED = True
 sel = asyncio.run(tool_selector.select(CAU, {}, "vi"))
 check("10 select() tra dem_serial (luat, 0 LLM)", isinstance(sel, dict) and sel.get("tool") == "dem_serial", sel)

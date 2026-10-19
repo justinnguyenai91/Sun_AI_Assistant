@@ -15,6 +15,7 @@ doan co nhieu may thi noi ro con so la cua ca cong doan. KHONG doan gio: thieu k
 So chi do ham `dem` (thuan) tinh; chat_text chi in lai so do.
 """
 import logging
+import math
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -87,6 +88,17 @@ def _hoi_khung() -> HoiLai:
                   "집계할 시간대를 알려 주세요. 예: *19:04부터 20:04까지* (같은 날 안).", "thieu_khung")
 
 
+def kiem_ngay_args(args: Any) -> None:
+    """args.ngay co nhung khong doc duoc ("31/02") -> HoiLai, khong im lang doi thanh hom nay. Tach khoi doc_khung_gio
+    de ham do giu hop dong cu (tra bo ba, khong nem loi cho ngay hong)."""
+    a = args if isinstance(args, dict) else {}
+    if a.get("ngay") and _ngay(a.get("ngay")) is None:
+        x = str(a.get("ngay"))[:20]
+        raise HoiLai("Mình không đọc được ngày *%s*. Bạn cho lại ngày dạng 2026-10-19 hoặc nói \"hôm nay\" / \"hôm qua\" nhé." % x,
+                     "I could not read the date *%s*. Please give it like 2026-10-19, or say \"today\" / \"yesterday\"." % x,
+                     "날짜 *%s*를 읽을 수 없습니다. 2026-10-19 형식이나 \"오늘\"/\"어제\"로 알려 주세요." % x, "ngay_hong")
+
+
 def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
     """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
     co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
@@ -147,9 +159,11 @@ def _gio_vn(v: Any) -> Optional[datetime]:
 
 def _so(v: Any) -> Optional[float]:
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        x = float(v)
+    except (TypeError, ValueError, OverflowError):
         return None
+    # "nan" / "inf" khong phai so luong: bo dong (tinh vao bo_dong) thay vi lam sap int() / so sanh
+    return x if math.isfinite(x) else None
 
 
 def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str) -> Dict[str, Any]:
@@ -194,6 +208,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     if L == "vi":
         dong = ["%s **%d** serial lên hệ thống trên máy **%s**, từ %s đến %s ngày %s (không tính đúng %s)." % (
             "Ít nhất" if cat else "Có", n, may, kq["gio_tu"], kq["gio_den"], ngay_s, kq["gio_den"])]
+        if kq.get("rong"):
+            dong.append("MES không trả dòng nào cho khung giờ này (không có dòng dữ liệu), nên số 0 này có thể là chưa có dữ liệu chứ chưa chắc máy không chạy.")
         dong.append("Cách đếm: " + ("số nhãn serial khác nhau" + (" (%d lượt quét trùng nhãn chỉ tính một lần)" % kq["trung"]
                                                                   if kq["trung"] else "")
                                     if kq["co_nhan"] else
@@ -215,6 +231,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     elif L == "en":
         dong = ["%s **%d** serials registered on machine **%s**, %s to %s on %s (excluding exactly %s)." % (
             "At least" if cat else "There are", n, may, kq["gio_tu"], kq["gio_den"], ngay_s, kq["gio_den"])]
+        if kq.get("rong"):
+            dong.append("MES returned no rows at all (no data) for this window, so this 0 may mean missing data rather than an idle machine.")
         dong.append("Counting: " + ("distinct serial labels" + (" (%d repeated scans of the same label counted once)" % kq["trung"]
                                                                 if kq["trung"] else "")
                                     if kq["co_nhan"] else
@@ -236,6 +254,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     else:
         dong = ["%s설비 **%s**에서 %s일 %s~%s(%s 제외) 동안 시스템에 올라간 시리얼: **%d**개." % (
             "최소 " if cat else "", may, ngay_s, kq["gio_tu"], kq["gio_den"], kq["gio_den"], n)]
+        if kq.get("rong"):
+            dong.append("MES가 이 시간대에 대해 행을 하나도 돌려주지 않았습니다(데이터 없음). 이 0은 설비가 멈췄다는 뜻이 아닐 수 있습니다.")
         dong.append("집계 방식: " + ("서로 다른 시리얼 라벨 수" + (" (같은 라벨의 중복 스캔 %d건은 1회로 계산)" % kq["trung"]
                                                           if kq["trung"] else "")
                                   if kq["co_nhan"] else
@@ -344,6 +364,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if not routing:
         raise HoiLai("Bạn muốn xem nhà máy nào?", "Which factory?", "어느 공장인가요?", "thieu_nha_may")
     # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
+    kiem_ngay_args(args)
     ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
     bay_gio = gio_vn.bay_gio()
@@ -379,7 +400,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         return {"chat_text": loi[_lang(locale)], "rows": []}
     kq = dem(items, ngay, gio_tu, gio_den)
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
-              bi_cat=bool(getattr(items, "truncated", 0)), chua_het_khung=t1 > bay_gio,
+              bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
     return {"chat_text": soan_tra_loi(kq, locale),
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,

@@ -1112,21 +1112,51 @@ def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]
 
 # B66: "may X tu 19h04 den 20h04 co bao nhieu so serial len he thong" — DEM serial (khong phai truy vet nhan)
 _DS_SERIAL_RE = re.compile(r"(?<!\w)(?:serials?|시리얼)(?!\w)", re.IGNORECASE)
-_DS_DEM_RE = re.compile(r"(?<!\w)(?:bao\s*nhieu|may|dem|so\s*luong|how\s*many|count|number\s*of)(?!\w)|몇|개수", re.IGNORECASE)
+# Tu dem so tren chu CO DAU: "mấy" (khong dau thanh "may" = "may I..." tieng Anh / "máy" = machine -> khong dung tran).
+_DS_DEM_DAU_RE = re.compile(r"(?<!\w)(?:mấy|đếm|số\s*lượng)(?!\w)", re.IGNORECASE)
+# Tren chu da bo dau: chi cum RO NGHIA; "may" chi khi dung ngay truoc "serial" ("may serial" = "mấy serial")
+_DS_DEM_KD_RE = re.compile(r"(?<!\w)(?:bao\s*nhieu|dem|so\s*luong|how\s*many|count|number\s*of|may\s+serials?)(?!\w)", re.IGNORECASE)
+_DS_DEM_HAN_RE = re.compile(r"몇|개수")
+# Tin hieu MAY (cau dem la dem CUA MOT MAY): may / machine / thiet bi / tester / airleak / 설비
+_DS_MAY_RE = re.compile(r"(?<!\w)(?:may|machines?|equipment|thiet\s*bi|testers?|air\s*leak\w*)(?!\w)|설비", re.IGNORECASE)
+_DS_LOAI_TRU: Optional[list] = None
+_DS_LOAI_TRU_STAMP = None
+
+
+def _ds_loai_tru() -> list:
+    """Bang chu de loai tru (tools.yaml: dem_serial_loai_tru) da bien dich; doc lai khi file doi."""
+    global _DS_LOAI_TRU, _DS_LOAI_TRU_STAMP
+    doc = _doc()
+    stamp = _STAMP
+    if _DS_LOAI_TRU is None or stamp != _DS_LOAI_TRU_STAMP:
+        out = []
+        for p in doc.get("dem_serial_loai_tru") or []:
+            try:
+                out.append(re.compile(str(p), re.IGNORECASE))
+            except re.error:
+                logger.warning("[Schema] dem_serial_loai_tru: regex hong bi bo qua")
+        _DS_LOAI_TRU, _DS_LOAI_TRU_STAMP = out, stamp
+    return _DS_LOAI_TRU
 
 
 def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
     """Cau 'bao nhieu serial' -> ke hoach dem_serial (kind=data, 0 LLM, args rong: gio / may do dich vu doc tu cau);
-    None neu khong co CA tu 'serial' lan tu hoi so luong, hoac cau mang MA nhan cu the (truy vet nhan X)."""
+    None neu thieu 'serial' / tu hoi so luong / tin hieu MAY, neu cau thuoc chu de khac (bang loai tru trong tools.yaml:
+    loi, ton kho, PO / lo, truy vet, OEE / san luong...), hoac cau mang MA nhan cu the (truy vet nhan X)."""
     import unicodedata
 
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
     if not _DS_SERIAL_RE.search(t):
         return None
-    # Bo dau de khop "bao nhieu" / "đếm" / "máy" ca khi go khong dau; Han giu nguyen
+    # Bo dau de khop "bao nhieu" / "máy" ca khi go khong dau; Han giu nguyen
     kd = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
     kd = "".join(c for c in kd if unicodedata.category(c) != "Mn")
-    if not (_DS_DEM_RE.search(kd) or _DS_DEM_RE.search(t)):
+    if not (_DS_DEM_DAU_RE.search(t) or _DS_DEM_KD_RE.search(kd) or _DS_DEM_HAN_RE.search(t)):
+        return None
+    # Han: NFD tach thanh jamo nen Han so tren NFC (t), Latin so tren ban bo dau (kd)
+    if not (_DS_MAY_RE.search(kd) or _DS_MAY_RE.search(t)):
+        return None
+    if any(r.search(kd) or r.search(t) for r in _ds_loai_tru()):
         return None
     tv = truy_vet_plan(t, ctx or {})
     if tv and (tv.get("args") or {}).get("ma"):
@@ -1140,8 +1170,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
         return None
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
     # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
+    # Truy vet co ma cu the thang khi hai luat cung khop (dem_serial_plan da nhuong, day la chot lan nua)
     _ds = dem_serial_plan(user_input, _ctx0)
     if _ds:
+        _tv0 = truy_vet_plan(user_input, _ctx0)
+        if _tv0 and not _tv0.get("missing"):
+            return _tv0
         logger.info("[Schema] dem serial (nhan bang luat, khong goi LLM)")
         return _ds
     # B10b-2c: truy vet truoc hoi sau / about_result / bo chon LLM (ke ca khi TRA_KHO_CHAT bat)
