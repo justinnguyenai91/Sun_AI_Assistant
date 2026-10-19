@@ -290,6 +290,10 @@ UNIT = [
     ("B69 — câu có từ chỉ kỳ bộ đọc không ra mốc ('hqua', 'tuần trc', '어제'...) -> hỏi kỳ, không gọi MES/bảng "
      "với kỳ cũ; câu không từ thời gian vẫn kế thừa kỳ; đổi nhà máy giữ kỳ",
      ["tests/test_b69_ke_thua_ky.py", "tests/test_b69_v2.py", "tests/test_b69_tester.py"], ""),
+    # ~60 s, ham thuan + POST /analyze gia (0 Groq / MES): cau neu ca chua loc duoc theo khung ca (H59)
+    ("B70a — câu nêu ca ('ca đêm', 'night shift', '야간', 'theo ca' mà công cụ không chia ca) -> hỏi lại có "
+     "hướng dẫn, không trả số cả ngày; câu không nêu ca giữ nguyên định tuyến",
+     ["tests/test_b70a_ca.py"], ""),
     # ~2 s, ham thuan + git show ban goc 1dae49b (0 Groq / MES): "N don vi qua <x>" giu True nhu goc
     ("B69b (MUSE-C14) — 'Last_Week'/'hum_wa'/'hum wa' là từ chỉ kỳ, 'line_A3'/'wafer' không; "
      "khác bản gốc 1dae49b chỉ ở câu có '_'/'wa'/dấu câu CJK",

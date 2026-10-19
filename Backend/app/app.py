@@ -22,6 +22,7 @@ from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.planner import planner
 from app.planner.chi_so import so as _so_chung
+from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
 from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
@@ -672,6 +673,66 @@ def _chan_bang_cu_vi_tu_ky(text) -> bool:
     khong duoc tra loi tu no; cau di xuong cong hoi ky."""
     t = str(text or "")
     return co_tu_chi_ky(t) and not _has_period(t)
+
+
+def _co_khung_gio(text: str) -> bool:
+    """Bo doc thoi gian tra moc CO GIO (from/to dai hon YYYY-MM-DD) -> nguoi dung da tu noi khung ca. Hien
+    time_expressions chi tra ngay (B65-8 chua gop) nen luon False; de san cho luc co, khong phai sua cong."""
+    try:
+        p = _time_expressions_find(text)
+    except Exception:  # noqa: BLE001 — doc hong = khong chac co khung gio -> van chan
+        return False
+    return isinstance(p, dict) and len(str(p.get("from") or "")) > 10 and len(str(p.get("to") or "")) > 10
+
+
+def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
+    """B70a (luat H59): cau NEU CA ma Sun chua loc duoc theo khung ca -> "ca_chua_tach" (app tra cau hoi lai, khong
+    goi cong cu); None = cho qua. Truoc day bo doc chi lay phan ngay -> tra SO CA NGAY cho cau hoi mot ca.
+
+    Cho qua khi co duong tra dung so theo ca:
+      - du bao cuoi ca (B65-3, lich_ca.py) va moi lan nhac ca deu la ca dang chay ("dự báo cuối ca hôm nay");
+      - cau da co khung gio (bo doc tra moc co gio);
+      - CHIA THEO CA ("theo ca", "by shift") ma ke hoach cuoi da co chieu shift (cong cu co chieu do trong tools.yaml,
+        reconcile_with_text giu lai), tra_kho / chu de chi kho (truy van kho tu chia theo cot shift), hoac hoi ve
+        bang vua xem da chia theo ca. Ca CU THE ("ca đêm") khong cong cu nao loc duoc -> luon chan.
+    """
+    loai = dau_hieu_ca.loai_ca(text)
+    if not loai:
+        return None
+    if dau_hieu_ca.chi_ca_hien_tai(text) and _du_bao_ca_trong_pham_vi(text):
+        try:
+            from app.ai.phep_tinh import doan_loai as _dl_ca
+
+            if _dl_ca(text) == "du_bao_cuoi_ca":
+                return None
+        except Exception:  # noqa: BLE001 — khong chac la du bao -> chan
+            pass
+    if _co_khung_gio(text):
+        return None
+    if loai == dau_hieu_ca.CHIA_THEO_CA:
+        tp = tool_plan if isinstance(tool_plan, dict) else {}
+        gb = (tp.get("args") or {}).get("group_by") if isinstance(tp.get("args"), dict) else None
+        gb = [gb] if isinstance(gb, str) else (gb if isinstance(gb, list) else [])
+        if tp.get("kind") == "data" and "shift" in gb:
+            return None
+        if tp.get("tool") == "tra_kho" or chi_kho is True:
+            return None
+        # Bo chon tat / hong (tool_plan None): chu de chi kho ("lượt quét mỗi ca") van di khoi tra_kho phia sau
+        # (B10s2b2g) — cung luat _needs_period_question: chi xet khi ontology khong co thuc the API cho cau.
+        try:
+            from app.planner.domain_registry import chu_de_chi_kho as _cdk_ca
+            from app.planner.domain_registry import get_registry as _greg_ca
+
+            if tp.get("kind") != "data" and _greg_ca().canonical_entity(text, fallback=None) is None \
+                    and _cdk_ca(text) is True:
+                return None
+        except Exception:  # noqa: BLE001 — khong chac -> chan
+            pass
+        sgb = (saved_ctx or {}).get("last_group_by") or []
+        sgb = [sgb] if isinstance(sgb, str) else (sgb if isinstance(sgb, list) else [])
+        if tuyen == "about_result" and "shift" in sgb:
+            return None
+    return "ca_chua_tach"
 
 
 def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
@@ -2303,7 +2364,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # "Bieu do cot dua theo du lieu tren" / "ban ve chart duoc khong?":
         # tra lenh ve bieu do kem nguyen bang vua xem, khong goi lai MES va
         # khong de LLM tu tra loi (tung bia ra huong dan ve bang Excel).
-        if _is_chart_request(user_input) and not _has_time_phrase(user_input):
+        # B70a: "vẽ biểu đồ ca đêm" -> bang vua xem la so ca ngay, khong ve thay cho ca; xuong cong ca ben duoi.
+        if _is_chart_request(user_input) and not _has_time_phrase(user_input) \
+                and dau_hieu_ca.loai_ca(user_input) != dau_hieu_ca.CA_CU_THE:
             _rows = None
             try:
                 from app.cache.redis_cache import cache as _rc
@@ -2679,6 +2742,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "decision": {"mode": "chat", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
                 "chat_text": chat_answer or "",
+                "session_id": session_id,
+            })
+
+        # B70a (H59): cau neu CA ma chua loc duoc theo khung ca -> hoi lai co huong dan, KHONG goi cong cu nao (moi
+        # duong tra so phia sau: bang cu, truy vet, planner, kho). Dat sau tuyen chat: cau khong lay so ("ca dem lam
+        # may gio") van tra loi binh thuong. Truoc cong hoi ky: hoi ky truoc roi moi noi chua tach ca la hai luot thua.
+        _ly_do_ca = _chan_vi_ca(user_input, tool_plan, saved_ctx or {}, _tuyen, _chi_kho)
+        if _ly_do_ca:
+            _msg_ca = dau_hieu_ca.cau_huong_dan(locale)
+            logger.info("[HoiLai] %s (%s): %s", _ly_do_ca, dau_hieu_ca.loai_ca(user_input), str(user_input)[:160])
+            kiem_so.ghi_nguon(van_ban=_msg_ca)  # cau co dinh, khong qua LLM
+            await _persist_exchange(_msg_ca)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": _ly_do_ca},
+                "decision": {"mode": "abstain", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "abstain": {"reason": _ly_do_ca},
+                "chat_text": _msg_ca,
                 "session_id": session_id,
             })
 
@@ -4179,7 +4261,11 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         entity=(str(decision.get("entity"))[:60] if decision.get("entity") else None),
         result_rows=len(rows) if isinstance(rows, list) else None,
         status_code=status,
-        error_code=(str(payload.get("error"))[:60] if payload.get("error") else None),
+        # B70a: request_log khong co cot ly do -> ghi "ca_chua_tach" vao error_code (answer_kind la abstain) de bao cao
+        # su dung dem duoc cau ca bi chan. Chi ly do nay: cac nhanh abstain khac giu nhu cu.
+        error_code=(str(payload.get("error"))[:60] if payload.get("error") else (
+            "ca_chua_tach" if isinstance(payload.get("abstain"), dict)
+            and payload["abstain"].get("reason") == "ca_chua_tach" else None)),
     )
     payload["usage"] = usage
 

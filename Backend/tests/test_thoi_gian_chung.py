@@ -348,6 +348,9 @@ CHO_PHEP = {
     # tach rieng vi time_expressions dang co viec khac sua (B65-8)
     # B69 v2 (4 -> 8): lop cau truc "N đơn vị trước / ago / 전", "last|this + đơn vị" thay cho danh sach cum co dinh
     "app/planner/dau_hieu_thoi_gian.py": 8,
+    # B70a: KHONG doc ky — nhan biet CA: "주간" (ca ngay; bo khi chac la "tuan": 2주간 / 주간 보고) va loai "cả tháng /
+    # cả tuần" go khong dau sau "trong ca / 3 ca". Ky van chi tu time_expressions.
+    "app/planner/dau_hieu_ca.py": 5,
     "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,

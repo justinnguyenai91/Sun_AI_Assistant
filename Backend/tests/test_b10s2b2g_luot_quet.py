@@ -438,8 +438,10 @@ def co_tat_cases():
 
 def giu_nguyen_cases():
     for flag in (None, "1"):
-        # Ke hoach data cua bo chon khong bi de
-        code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag=flag, sel=SAN_LUONG)
+        # Ke hoach data cua bo chon khong bi de. B70a: ke hoach co chieu shift (cau "mỗi ca"); khong co shift thi cong
+        # ca hoi lai (H59: khong tra so ca ngay thay cho ca) — khoa o tests/test_b70a_ca.py
+        code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag=flag,
+                         sel=dict(SAN_LUONG, args={"factory": "TMS", "group_by": ["shift"]}))
         check("data san_luong co=%s: giu ke hoach API (%s)" % (flag, Gia.api_calls),
               len(Gia.api_calls) >= 1 and Gia.api_calls[0]["entity"] == "production")
         check("data san_luong co=%s: khong cau co dinh / 0 SQL" % flag,
