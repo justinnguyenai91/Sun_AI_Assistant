@@ -790,7 +790,8 @@ Khi `context.mesToken` có giá trị, Sun gọi MES **bằng chính token đó*
 
 - MES từ chối → khối `notice` với `code: "no_permission"`.
 - Kết quả rỗng khi chạy bằng quyền người dùng → Sun ghi rõ *"có thể do chưa có số liệu, hoặc tài khoản chưa được cấp quyền"*. MES hiện trả **bảng rỗng** chứ không trả lỗi cho dữ liệu ngoài quyền, nên Sun không thể khẳng định chắc.
-- Không gửi `mesToken` → Sun dùng token dịch vụ (thấy toàn bộ dữ liệu). Khoá có mà rỗng (`""`, `null`, chỉ khoảng trắng — vd. chưa đăng nhập) cũng tính là không gửi.
+- Không gửi `mesToken` → Sun dùng token dịch vụ (thấy toàn bộ dữ liệu).
+- Khoá có mà rỗng (`""`, `null`, chỉ khoảng trắng — vd. chưa đăng nhập) cũng tính là không gửi.
 - **Gửi `mesToken` mà giá trị hỏng** (`"Bearer "` trống, chỉ ký tự vô hình, có ký tự ngoài ASCII / khoảng trắng / xuống dòng ở giữa, kiểu số / object / mảng) → Sun **không** gọi MES và **không** dùng token dịch vụ thay: `/analyze` trả `error: "no_permission"`, `/files/mes` với `X-Mes-Token` hỏng trả `403` (B62, 19/10/2026). Nhiều khoá / nhiều header `X-Mes-Token` thì giá trị hợp lệ đầu tiên được dùng. `"Bearer xyz"`, `"bearer xyz"`, `"Bearer Bearer xyz"` đều được hiểu là `xyz`.
 
 > ⚠️ **Cần bên MES backend xử lý:** kiểm tra ngày 16/09/2026 trên TMS production, **2 API trả dữ liệu thật dù không có token nào**: `/productionOrder/search` và `/stock-movement/search-adjustment`. Chưa vá thì phân quyền theo token **không có tác dụng** với sản lượng và chi tiết tồn kho.
