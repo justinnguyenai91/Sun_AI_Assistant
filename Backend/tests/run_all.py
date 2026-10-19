@@ -281,6 +281,10 @@ UNIT = [
     ("B69 — câu có từ chỉ kỳ bộ đọc không ra mốc ('hqua', 'tuần trc', '어제'...) -> hỏi kỳ, không gọi MES/bảng "
      "với kỳ cũ; câu không từ thời gian vẫn kế thừa kỳ; đổi nhà máy giữ kỳ",
      ["tests/test_b69_ke_thua_ky.py", "tests/test_b69_v2.py", "tests/test_b69_tester.py"], ""),
+    # ~2 s, ham thuan + git show ban goc 1dae49b (0 Groq / MES): "N don vi qua <x>" giu True nhu goc
+    ("B69b (MUSE-C14) — 'Last_Week'/'hum_wa'/'hum wa' là từ chỉ kỳ, 'line_A3'/'wafer' không; "
+     "khác bản gốc 1dae49b chỉ ở câu có '_'/'wa'/dấu câu CJK",
+     ["tests/test_b69_c14_muse.py", "tests/test_b69_c14_tester.py", "tests/test_b69_c14_v3_tester.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
