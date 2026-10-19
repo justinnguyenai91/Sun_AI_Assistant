@@ -22,6 +22,7 @@ from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.planner import planner
 from app.planner.chi_so import so as _so_chung
+from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
 from app.planner.planner import Planner as PlannerClass
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
@@ -666,6 +667,13 @@ def _co_hoi_lai_tg(*caus: str) -> bool:
                for c in caus if c for x in time_expressions.hieu_thoi_gian(str(c)))
 
 
+def _chan_bang_cu_vi_tu_ky(text) -> bool:
+    """B69: cau hoi-ve-bang-cu ma co tu chi ky khong doc duoc ("hqua line nào cao nhất") -> bang cu la cua ky KHAC,
+    khong duoc tra loi tu no; cau di xuong cong hoi ky."""
+    t = str(text or "")
+    return co_tu_chi_ky(t) and not _has_period(t)
+
+
 def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
     """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
     t = str(text or "")
@@ -677,6 +685,10 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str
         return True
     if _has_period(t):
         return False
+    # B69: cau CO tu chi ky ("hqua", "tuần trc", "this morning") ma bo doc khong ra moc -> nguoi dung dang hoi mot
+    # ky KHAC; ke thua ky cu ben duoi se tra so ky cu cho cau hoi ky khac. Phai hoi lai, ke ca khi phien da co ky.
+    if co_tu_chi_ky(t) and not (isinstance(tool_plan, dict) and tool_plan.get("kind") == "chat"):
+        return True
     sc = saved_ctx or {}
     if sc.get("last_time_from") and sc.get("last_time_to"):
         return False                       # cau tiep noi: ke thua ky dang xem
@@ -1174,6 +1186,24 @@ _TRO_BANG_CU_RE = re.compile(
     r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
 
 
+def _tro_bang_cu(cau) -> bool:
+    """Cau tro ve bang vua xem. B69 v2: "vừa rồi" tran (khong kem "bảng"/"kết quả") ma nam trong cum chi ky
+    ("tuần vừa rồi", "hôm vừa rồi") la KY MOI, khong phai bang cu -> khong tinh; tra loi tu bang cu se dua so
+    cua ky khac. Cau khong co tu ky giu nguyen hanh vi cu."""
+    low = str(cau or "").lower()
+    co_ky = None
+    for m in _TRO_BANG_CU_RE.finditer(low):
+        # chi "vừa rồi" tran moi mo ho; "bảng vừa rồi", "ở trên", "vừa xem" van la bang cu
+        tran = m.group(4) or ""
+        if not (tran.startswith("vừa") and tran.endswith("rồi")):
+            return True
+        if co_ky is None:
+            co_ky = co_tu_chi_ky(low)
+        if not co_ky:
+            return True
+    return False
+
+
 def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     """B65-4: ba cong regex cu (truoc day chay SAU bo chon va de len no). Nay CHI chay khi bo chon tra None
     (dinh_tuyen.dinh_tuyen goi) -> giu y nguyen hanh vi 12273de cho nhanh do.
@@ -1181,7 +1211,7 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     nc = ngu_canh if isinstance(ngu_canh, dict) else {}
     rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
     kind = str((rm or {}).get("kind") or "")
-    _refers_to_last_table = bool(_TRO_BANG_CU_RE.search(str(cau or "").lower()))
+    _refers_to_last_table = _tro_bang_cu(cau)
     if nc.get("bang_cu_khong_du") is True:
         # B65-4c (E4): bo chon noi about_result nhung bang cu thieu chieu / chi so / nha may / ky duoc hoi ->
         # rewriter / regex khong duoc keo lai ve bang cu (se tu choi "bang khong co cot line")
@@ -2434,7 +2464,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
-                _tro_bc = bool(_TRO_BANG_CU_RE.search(str(user_input).lower()))
+                _tro_bc = _tro_bang_cu(user_input)
                 if _kp == "about_result" or (_kp == "data" and _tro_bc):
                     _cot_bc = None
                     _rows_bc = None
@@ -2922,7 +2952,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
 
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
-            _qa_resp = await _tra_loi_bang_cu()
+            if _chan_bang_cu_vi_tu_ky(user_input):
+                # B69: bang cu la cua ky KHAC -> khong tra loi tu no; xuong planner, cong _needs_period_question
+                # ben duoi hoi ky (va kiem token ngay duoi nhu moi lan roi ve planner)
+                logger.info("[HoiLai] hoi ve bang cu nhung co tu chi ky khong doc duoc -> hoi ky")
+                rewrite_meta = dict(rewrite_meta, kind="data_query")
+                _qa_resp = None
+            else:
+                _qa_resp = await _tra_loi_bang_cu()
             if _qa_resp is not None:
                 return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
