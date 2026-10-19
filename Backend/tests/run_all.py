@@ -152,6 +152,11 @@ UNIT = [
      "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
+    # <1 s, chi stdlib; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C4 — tu_nhan_dinh chịu được bản nhận định thiếu khoá / sai kiểu; 4 hàm chết đã xoá",
+     ["tests/test_metrics_insights_muse.py"], ""),
+    ("MUSE-C4 tester — so cũ/mới tu_nhan_dinh + ca phá",
+     ["tests/test_metrics_insights_muse_tester.py"], ""),
     ("B65-3b: sổ chỉ số một nguồn (danh_gia.yaml chi_so) — chiều tốt H47–H50, vượt 100 = đạt + ghi chú, tồn kho "
      "không chấm, kỳ mở có ngưỡng 'đến giờ có N line dưới X' (ca 7383), sổ lỗi → không chấm, heatmap theo sổ, "
      "grep gác 0 danh sách chỉ số cứng",
@@ -203,10 +208,21 @@ UNIT = [
      ["tests/test_b65_2b_l2.py"], ""),
     ("B65-2b L2 tester — câu đúng không bị thay, câu sai bị thay, câu mẫu không nhãn nội bộ / đúng ngôn ngữ, ContextVar song song, cờ tắt byte-y-hệt nhiều nhánh, lịch sử",
      ["tests/test_b65_2b_l2_tester.py"], ""),
+    # ~230 s (113 tai cao, 77% han 300 s): tester5 B65-2b L2 — pha cau mau (ten la, nhan dinh hong, fuzz, dau-cuoi), 0 Groq / MES
+    ("B65-2b L2 tester5 — câu mẫu bị phá: tên lạ, nhận định hỏng, fuzz, đầu–cuối",
+     ["tests/test_b65_2b_l2_tester2.py"], ""),
+    # ~3 s: chan_so lam sach ten trong cau mau, doc KIEM_SO_CHAN_TIMEOUT an toan (MUSE-C7)
+    ("MUSE-C7 — chan_so: tên từ dữ liệu an toàn trong câu mẫu, đọc env KIEM_SO_CHAN_TIMEOUT an toàn",
+     ["tests/test_chan_so_ten_muse.py"], ""),
+    # ~80 s: tester MUSE-C7 (577 ca) — _sach_ten / _doc_timeout bi pha
+    ("MUSE-C7 tester — ca phá _sach_ten / _doc_timeout, so với bản chan_so cũ (git → mktemp)",
+     ["tests/test_chan_so_muse_tester.py"], ""),
     ("B65-2c — lịch sử chat không giữ câu LLM có số lạ sau khi chặn: chỉ history/ra_soat/context_manager/models "
      "đọc bảng messages; 3 đường (dữ liệu/chat/about_result) mọi tin assistant = câu đã chặn; lượt 2 không mang số sai "
      "vào prompt; ≥2 tin assistant; record_exchange hỏng → thử lại; cờ tắt giống 9acd455; đột biến",
      ["tests/test_b65_2c.py"], ""),
+    ("B65-2c tester — ca phá history.record_exchange / _thay_cau_da_chan với kho DB giả (0 DB thật / Groq)",
+     ["tests/test_b65_2c_tester.py"], ""),
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
@@ -221,6 +237,13 @@ UNIT = [
     # ~3 s, bo cua tester B65-3: ReDoS/rac doan_loai, gio khong mui gio, ky dong + "cuoi ca hom qua", Groq ban
     ("B65-3 tester — doan_loai rac/ReDoS, dự báo chỉ kỳ đang chạy TMS, kỳ đóng im lặng, đường data/QA",
      ["tests/test_b65_3_tester.py"], ""),
+    # <1 s, chi stdlib; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C3 — nhãn hiển thị trong câu lý do phep_tinh, bi_phu_dinh mặc định True khi lỗi",
+     ["tests/test_phep_tinh_nhan_muse.py"], ""),
+    ("MUSE-C3 tester — so cũ/mới phep_tinh trên đầu vào ngẫu nhiên + ca phá",
+     ["tests/test_phep_tinh_nhan_muse_tester.py"], ""),
+    ("MUSE-C3 tester vòng 2 — ca phá nhãn hiển thị phep_tinh",
+     ["tests/test_phep_tinh_nhan_muse_tester2.py"], ""),
     # ~10 s, ham thuan + POST /analyze gia (0 Groq / MES)
     ("B65-3e — 'giảm bao nhiêu?' trên bảng theo kỳ = kỳ sau − kỳ trước do mã tính (H03.2: −43 833, 93 986 → 50 153), "
      "% → điểm %, 'so với kế hoạch' giữ phép cũ, phủ định; 'dự báo cuối ca hôm nay' qua luật ngoài phạm vi",
@@ -655,6 +678,17 @@ UNIT = [
      ["tests/test_check_api_b04j.py"], ""),
     ("Kiểm khớp kho–API — lỗi chỉ MANUAL (B04c, kiểm thử độc lập)", ["tests/test_tester_b04c.py"], "docker"),
     ("Chụp snapshot API MES (MES giả)", ["tests/test_chup_api.py"], ""),
+    # <1 s, Python thuan (fixture tu viet): tests/eval/expected.py — khoa dong theo lop, lossTime giay->phut,
+    # khu trung dong khi lan ghi snapshot chong nhau, rac NA/N-A/None tung truong (MUSE-C1)
+    ("MUSE-C1 — expected.py: _row_id theo lớp khoá, khử trùng dòng snapshot chồng nhau, lossTime giây→phút, rác NA/None",
+     ["tests/test_expected_b04d.py"], ""),
+    ("MUSE-C1 tester — ca phá expected.py vòng 3: _row_id, _junk_token, _key_part_ok (ca [NEN] chỉ INFO)",
+     ["tests/test_expected_b04d_muse_tester.py"], ""),
+    # <1 s, fixture tu viet (khong snapshot that / mang / DB)
+    ("MUSE-C6 — expected.py: tồn đọc closingQty, bỏ đoạn dừng rác, số lô IQC chỉ dòng có phiếu (H68=b)",
+     ["tests/test_expected_kho_dung_muse.py"], ""),
+    ("MUSE-C6 tester — ca phá expected.py (fixture tổng hợp)",
+     ["tests/test_expected_kho_dung_muse_tester.py"], ""),
     # <1 s: du lieu gia, khong DB / MES — dau, STOCK MOVE +/-, CANCEL, DELETED, dung sai, tran 4 luot
     ("Đối chiếu mã D026 ↔ cột /stock-closing-report theo vật tư (B09c1)", ["tests/test_doi_chieu_ky.py"], ""),
     # <1 s: phan A du lieu gia (phan B --db khong chay o day) — tron nha may, trang la, ky rong, hai lan chup
@@ -900,6 +934,11 @@ UNIT = [
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
      "index lot_no, ghim danh sách công cụ",
      ["tests/test_b10b_2c_tester.py"], ""),
+    # <1 s, chi stdlib + ma repo; tester so ban cu 8a61f62 (git show vao mkdtemp)
+    ("MUSE-C5 — tiêu đề bảng truy vết nhãn VT: trung tính khi xuôi / thẳng, 'có thể đã dùng' chỉ khi qua PO / lạ",
+     ["tests/test_truy_vet_tieu_de_muse.py"], ""),
+    ("MUSE-C5 tester — so cũ/mới _truy_vet_tables + ca phá tiêu đề bảng nhãn VT",
+     ["tests/test_truy_vet_tieu_de_muse_tester.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "

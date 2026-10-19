@@ -135,7 +135,7 @@ def main():
     ca("inspection state null khong anh huong",
        ok(_insp([{"pk": "P1", "state": None, "approvalStatus": {"code": "SAVED"}, "qty": 3}])["lots"], 1.0))
     ca("inspection rong -> 0", _insp([]) == {"lots": 0.0, "qty": 0.0, "ng": 0.0})
-    print("DAT \u2014 %d loi / %d ca" % (len(fails), n[0]))
+    print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", len(fails), n[0]))
     return 1 if fails else 0
 
 
