@@ -87,12 +87,38 @@ def _ten_cot(cot: Any, lang: Any) -> str:
     try:
         from app.response_blocks import column_label
 
-        return column_label(str(cot), str(lang) if isinstance(lang, str) else "vi")
+        lab = column_label(str(cot), str(lang) if isinstance(lang, str) else "vi")
     except Exception:  # noqa: BLE001 — nhan hong thi giu khoa goc
+        lab = None
+    if not isinstance(lab, str) or lab.strip() == "":
         try:
             return str(cot)
         except Exception:  # noqa: BLE001
             return ""
+    return lab
+
+
+def _nhan_sach(cot, lang):
+    """Nhan hien thi an toan: luon la chuoi; hong/rong -> khoa goc."""
+    try:
+        lab = _ten_cot(cot, lang)
+    except Exception:  # noqa: BLE001
+        lab = None
+    if not isinstance(lab, str) or lab.strip() == "":
+        try:
+            return str(cot)
+        except Exception:  # noqa: BLE001
+            return ""
+    return lab
+
+
+def _thay_khoa(ra, khoa, nhan):
+    """Thay khoa bang nhan theo ranh gioi tu; nhan qua lambda (an toan re)."""
+    try:
+        return re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(khoa),
+                      lambda _m: nhan, ra)
+    except Exception:  # noqa: BLE001
+        return ra
 
 
 def _nhieu_cot(cots: Any, lang: Any) -> str:
@@ -104,7 +130,13 @@ def _nhieu_cot(cots: Any, lang: Any) -> str:
             return ""
     thay: List[str] = []
     for c in cots:
-        n = _ten_cot(c, lang)
+        try:
+            n = _nhan_sach(c, lang)
+        except Exception:  # noqa: BLE001
+            try:
+                n = str(c)
+            except Exception:  # noqa: BLE001
+                n = ""
         if n not in thay:
             thay.append(n)
     return ", ".join(thay)
@@ -115,7 +147,7 @@ def _ds_gach(cots: Sequence[str], lang: Any) -> str:
     try:
         thay: List[str] = []
         for c in cots:
-            n = _ten_cot(c, lang)
+            n = _nhan_sach(c, lang)
             if n not in thay:
                 thay.append(n)
         return "/".join(thay)
@@ -125,15 +157,26 @@ def _ds_gach(cots: Sequence[str], lang: Any) -> str:
 
 def _ds_nhan(cots: Sequence[str], lang: Any) -> str:
     """Cot ky = cot ky + [cac cot khac]. Ten cot -> nhan (khong trung)."""
-    ra = []
-    for c in (cots or []):
-        lab = _ten_cot(c, lang)
-        if lab not in ra:
-            ra.append(lab)
-    return ", ".join(ra)
+    try:
+        if not isinstance(cots, (list, tuple)):
+            try:
+                return str(cots)
+            except Exception:  # noqa: BLE001
+                return ""
+        ra = []
+        for c in (cots or []):
+            lab = _nhan_sach(c, lang)
+            if lab not in ra:
+                ra.append(lab)
+        return ", ".join(ra)
+    except Exception:  # noqa: BLE001
+        try:
+            return str(cots)
+        except Exception:  # noqa: BLE001
+            return ""
 
 
-def _ly_do_gop(ly_do: Any, lang: str) -> str:
+def _ly_do_gop(ly_do: Any, lang: str) -> Any:
     """Ly do chi_so.gop cho nguoi dung: DOI KHOA KY THUAT SANG NHAN hien thi.
 
     Nhan duoc DOI ROI nhung SO DONG giu nguyen de kiem tra lai duoc (vi du
@@ -142,12 +185,91 @@ def _ly_do_gop(ly_do: Any, lang: str) -> str:
     """
     if not isinstance(ly_do, str):
         return ly_do
-    ra = ly_do
-    for khoas in (_SL, _KH, _LOI, chi_so._WORK, chi_so._LOSS, chi_so._OPER, chi_so._IDEAL):
-        lab = _ten_cot(khoas[0], lang)
-        for k in khoas:
-            ra = re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(k), lab, ra)
-    return ra
+    if ly_do == "":
+        return ly_do
+    try:
+        return _ly_do_gop_trong(ly_do, lang)
+    except Exception:  # noqa: BLE001
+        return ly_do
+
+
+def _ly_do_gop_trong(ly_do, lang):
+    lo = "en" if str(lang or "").lower().startswith("en") else "vi"
+    en = lo == "en"
+    hau = ""
+    than = ly_do
+    _HAU_VI = " — bảng chỉ có cột %, không lấy trung bình cộng %"
+    if _HAU_VI in than:
+        hau = (" — the table has only a % column; do not take the average of %"
+               if en else _HAU_VI)
+        than = than.replace(_HAU_VI, "")
+    if "; " in than:
+        ds = [q.strip() for q in than.split("; ")]
+        if len(ds) > 1:
+            moi = []
+            for q in ds:
+                if ":" in q:
+                    dau, _, sau = q.partition(":")
+                    dau = (dau or "").strip()
+                    if dau != "" and re.fullmatch(r"[A-Z]{2,}", dau):
+                        moi.append(dau + ": " + _ly_do_gop_mot((sau or "").strip(), en, lo))
+                        continue
+                moi.append(_ly_do_gop_mot(q, en, lo))
+            return "; ".join(moi) + hau
+    return _ly_do_gop_mot(than, en, lo) + hau
+
+
+def _ly_do_gop_mot(q, en, lo):
+    try:
+        m = re.match(r"^dòng (\d+) thiếu cột (.+)$", q)
+        if m:
+            try:
+                cot_moi = _ds_gach(m.group(2).split("/"), lo)
+            except Exception:  # noqa: BLE001
+                cot_moi = m.group(2)
+            if en:
+                return "row %s is missing column(s) %s" % (m.group(1), cot_moi)
+            return "dòng %s thiếu cột %s" % (m.group(1), cot_moi)
+        m = re.match(r"^dòng (\d+) cột (\S+) không đọc được số \((.*)\)$", q, re.S)
+        if m:
+            cot_moi = _nhan_sach(m.group(2), lo)
+            if en:
+                return "row %s, column %s is not readable as a number (%s)" % (m.group(1), cot_moi, m.group(3))
+            return "dòng %s cột %s không đọc được số (%s)" % (m.group(1), cot_moi, m.group(3))
+        m = re.match(r"^dòng (\d+) cột (\S+) âm \((.*)\)$", q, re.S)
+        if m:
+            cot_moi = _nhan_sach(m.group(2), lo)
+            if en:
+                return "row %s, column %s is negative (%s)" % (m.group(1), cot_moi, m.group(3))
+            return "dòng %s cột %s âm (%s)" % (m.group(1), cot_moi, m.group(3))
+        m = re.match(r"^tổng mẫu \u2264 0 \((.*)\)$", q, re.S)
+        if m:
+            if en:
+                return "total denominator \u2264 0 (%s)" % m.group(1)
+            return q
+        m = re.match(r"^tổng (\S+) không hữu hạn$", q)
+        if m:
+            if m.group(1) not in ("mẫu", "tử"):
+                if en:
+                    return "total is not finite"
+                return "tổng không hữu hạn"
+            if en:
+                return "total %s is not finite" % m.group(1)
+            return q
+        m = re.match(r"^(.+) không hữu hạn$", q, re.S)
+        if m:
+            if en:
+                return "%s is not finite" % m.group(1)
+            return q
+        if q == "không có dòng":
+            return "no rows" if en else q
+        if q == "chỉ số không biết cách gộp":
+            return "the metric has no aggregation rule" if en else q
+        if q == "sổ chỉ số thiếu thành phần OEE":
+            return "the metric registry is missing OEE parts" if en else q
+    except Exception:  # noqa: BLE001
+        return q
+    return q
 
 
 def _sach(v: Any) -> str:
@@ -458,7 +580,7 @@ def _chenh_lech(out, rows, spec, lang, cat):
         return _khong(out, _t(lang, "hiệu không hữu hạn", "the difference is not finite"))
     na, nb = _nhan(a, idx[0] + 1, lang), _nhan(b, idx[1] + 1, lang)
     don_vi = _t(lang, "điểm %", "pct points") if la_cot_ty_le(cot) else _COT_CONG.get(cot, "")
-    out["ket_qua"].append({"nhan": "%s − %s (%s)" % (na, nb, _ten_cot(cot, "en")), "gia_tri": round(d, 2), "don_vi": don_vi})
+    out["ket_qua"].append({"nhan": _t(lang, "%s − %s (%s)" % (na, nb, _ten_cot(cot, lang)), "%s − %s (%s)" % (na, nb, _ten_cot(cot, "en"))), "gia_tri": round(d, 2), "don_vi": don_vi})
     out["cong_thuc"] = "%s[%s] − %s[%s] = %s − %s" % (_ten_cot(cot, lang), na, _ten_cot(cot, lang), nb, _fmt(va), _fmt(vb))
     return out
 
@@ -770,63 +892,112 @@ def _du_bao(out, rows, spec, lang, cat, nha_may, ky_dang_chay, lich):
     return out
 
 
-def _ly_do_spec(ly_do: Any, lang: str) -> str:
+def _ly_do_spec(ly_do, lang):
     lo = "en" if str(lang or "").lower().startswith("en") else "vi"
     if not isinstance(ly_do, str):
         return ly_do
-    ra = ly_do
-    co = set(list(_COT_CONG) + list(_COT_TY_LE) + list(_COT_TRUNG_BINH_SAN) + list(_COT_NHAN)
-             + list(_SL) + list(_KH) + list(_LOI))
-    for k in sorted(co, key=len, reverse=True):
-        lab = _ten_cot(k, lo)
-        if lab == k:
-            continue
-        ra = ra.replace("'%s'" % k, "'%s'" % lab)
-        ra = ra.replace('"%s"' % k, '"%s"' % lab)
-    return ra
+    try:
+        return _ly_do_spec_trong(ly_do, lo)
+    except Exception:  # noqa: BLE001
+        return ly_do
 
 
-# ------------------------------------------------------------------ kiem spec (tang 1 / LLM gui)
-def kiem_spec(spec: Any, cot_co: Optional[Iterable[Any]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Spec phep tinh do LLM tra ve -> (spec sach, "") hoac (None, ly do). Sai MOT truong -> bo ca spec
-    (khong vot): loai ngoai danh muc, cot khong co trong bang, muc tieu <= 0 / khong doc duoc, dong rac."""
+def _ly_do_spec_trong(ly_do, lo):
+    en = lo == "en"
+    m = re.match(r"^cột '?(.*?)'? không có trong bảng$", ly_do)
+    if m:
+        khoa = m.group(1)
+        lab = _nhan_sach(khoa, lo)
+        if en:
+            return "column %s is not in the table" % lab
+        return "cột %s không có trong bảng" % lab
+    return ly_do
+
+
+def _kiem_spec(spec, cot_co=None, lang=None):
+    """Than kiem spec; lang=None -> cau log cu (tieng Viet, giu khoa tho)."""
     if not isinstance(spec, dict):
-        return None, "spec không phải dict"
+        if lang is None:
+            return None, "spec không phải dict"
+        en = str(lang or "").lower().startswith("en")
+        return None, ("spec is not a dict" if en else "spec không phải dict")
     loai = spec.get("loai")
     if not isinstance(loai, str) or loai.strip() not in LOAI:
-        return None, "loại phép ngoài danh mục: %r" % (loai,)
-    out: Dict[str, Any] = {"loai": loai.strip()}
+        if lang is None:
+            return None, "loại phép ngoài danh mục: %r" % (loai,)
+        en = str(lang or "").lower().startswith("en")
+        if en:
+            return None, "operation type is not supported"
+        return None, "loại phép ngoài danh mục"
+    out = {"loai": loai.strip()}
     cot = spec.get("cot")
     if cot not in (None, ""):
         if not isinstance(cot, str):
-            return None, "cột không phải chuỗi: %r" % (cot,)
+            if lang is None:
+                return None, "cột không phải chuỗi: %r" % (cot,)
+            en = str(lang or "").lower().startswith("en")
+            if en:
+                return None, "column name has the wrong type"
+            return None, "tên cột sai kiểu"
         cot = _sach(cot)
         co = {str(c) for c in (cot_co or [])}
         if cot not in co:
-            return None, "cột %r không có trong bảng" % cot
+            if lang is None:
+                return None, "cột %r không có trong bảng" % cot
+            en = str(lang or "").lower().startswith("en")
+            lab = _nhan_sach(cot, "en" if en else "vi")
+            if en:
+                return None, "column %s is not in the table" % lab
+            return None, "cột %s không có trong bảng" % lab
         out["cot"] = cot
     dong = spec.get("dong")
     if dong not in (None, "", []):
         if isinstance(dong, str):
             dong = [dong]
         if not isinstance(dong, list) or len(dong) > _MAX_DONG_SPEC:
+            if lang is None:
+                return None, "dòng sai kiểu hoặc quá nhiều"
+            en = str(lang or "").lower().startswith("en")
+            if en:
+                return None, "row filter has the wrong type or too many rows"
             return None, "dòng sai kiểu hoặc quá nhiều"
         sach = []
         for d in dong:
             if isinstance(d, bool) or not isinstance(d, (str, int)):
-                return None, "tên dòng sai kiểu: %r" % (d,)
-            s = _sach(str(d))
-            if not s or len(s) > _MAX_DAI_NHAN:
+                if lang is None:
+                    return None, "tên dòng sai kiểu: %r" % (d,)
+                en = str(lang or "").lower().startswith("en")
+                if en:
+                    return None, "row name has the wrong type"
+                return None, "tên dòng sai kiểu"
+            t = _sach(str(d))
+            if not t or len(t) > _MAX_DAI_NHAN:
+                if lang is None:
+                    return None, "tên dòng rỗng hoặc quá dài"
+                en = str(lang or "").lower().startswith("en")
+                if en:
+                    return None, "row name is empty or too long"
                 return None, "tên dòng rỗng hoặc quá dài"
-            sach.append(s)
+            sach.append(t)
         out["dong"] = sach
     mt = spec.get("muc_tieu")
     if mt not in (None, ""):
         v = chi_so.so(mt)
         if v is None or v <= 0:
-            return None, "mục tiêu không hợp lệ: %r" % (mt,)
+            if lang is None:
+                return None, "mục tiêu không hợp lệ: %r" % (mt,)
+            en = str(lang or "").lower().startswith("en")
+            if en:
+                return None, "target is not valid"
+            return None, "mục tiêu không hợp lệ"
         out["muc_tieu"] = v
     return out, ""
+
+
+# ------------------------------------------------------------------ kiem spec (tang 1 / LLM gui)
+def kiem_spec(spec: Any, cot_co: Optional[Iterable[Any]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Spec phep tinh (khong vot): loai ngoai danh muc."""
+    return _kiem_spec(spec, cot_co, None)
 
 
 # ------------------------------------------------------------------ cua vao
@@ -842,7 +1013,9 @@ def tinh(spec: Any, rows: Any, *, bang_cat: bool = False, ky_mo: bool = False, l
     ds = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
     cot_co = {k for r in ds for k in r}
     loai_tho = spec.get("loai") if isinstance(spec, dict) else None
-    sach, ly_do = kiem_spec(spec, cot_co)
+    sach, _ld_log = _kiem_spec(spec, cot_co, None)
+    if sach is None:
+        sach, ly_do = _kiem_spec(spec, cot_co, lang)
     if sach is None:
         out = _kq(str(loai_tho) if isinstance(loai_tho, str) else "?", lang)
         if not (isinstance(loai_tho, str) and loai_tho.strip() in LOAI):
@@ -850,7 +1023,7 @@ def tinh(spec: Any, rows: Any, *, bang_cat: bool = False, ky_mo: bool = False, l
             return _khong(out, _t(lang, "chưa tính được: phép này chưa có. Các phép có: %s" % ", ".join(ten.values()),
                                   "not computed yet: this operation is not supported. Available: %s"
                                   % ", ".join(ten.values())))
-        return _khong(out, _t(lang, "chưa tính được: %s" % _ly_do_spec(ly_do, lang), "not computed: %s" % _ly_do_spec(ly_do, "en")))
+        return _khong(out, _t(lang, "chưa tính được: %s" % ly_do, "not computed: %s" % ly_do))
     out = _kq(sach["loai"], lang)
     if not ds:
         return _khong(out, _t(lang, "bảng rỗng — không có gì để tính", "the table is empty — nothing to compute"))
@@ -895,10 +1068,15 @@ def _van_ban_nhan(text: Any, lang: str) -> Any:
              + list(_SL) + list(_KH) + list(_LOI) + list(_COT_KY)
              + ["work_minutes", "loss_minutes", "operating_minutes", "ideal_minutes"])
     for k in sorted(co, key=len, reverse=True):
-        lab = _ten_cot(k, lo)
-        if lab == k or not k:
+        if not k:
             continue
-        ra = re.sub(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(k), lab, ra)
+        try:
+            lab = _nhan_sach(k, lo)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(lab, str) or lab.strip() == "" or lab == k:
+            continue
+        ra = _thay_khoa(ra, k, lab)
     return ra
 
 

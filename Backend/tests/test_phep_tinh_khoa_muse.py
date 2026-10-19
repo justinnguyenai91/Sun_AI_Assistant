@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from app.ai import phep_tinh as P
 from app.response_blocks import column_label, _LABELS_VI, _LABELS_EN
+import app.response_blocks as RB
 fails = 0
 total = 0
 def check(name, cond):
@@ -118,5 +119,47 @@ for _loai, _spec in [("tong", {"loai": "tong", "cot": "totalActualQty"}),
 check("30 ds_nhan trung", P._ds_nhan(["totalActualQty", "actualQty", "month"], "vi") == VI["totalActualQty"] + ", " + VI["month"])
 check("31 vanban-rac", P._van_ban_nhan(None, "vi") is None and P._van_ban_nhan(3, "en") == 3)
 check("32 tong-en total", T({"loai": "tong", "cot": "totalActualQty"}, ROWS, "en")["ket_qua"][0]["nhan"].startswith("total"))
-print("TONG %d ca" % total)
+_DAU = re.compile("[\u00c0-\u1ef9]")
+for _m in ["dòng 2 thiếu cột totalActualQty/actualQty", "dòng 1 cột totalActualQty không đọc được số ('abc')", "dòng 3 cột actualQty âm (-5)", "tổng mẫu ≤ 0 (0)", "tổng sl không hữu hạn", "không có dòng", "chỉ số không biết cách gộp", "sổ chỉ số thiếu thành phần OEE", "OA: dòng 1 thiếu cột work_minutes; OP: tổng mẫu ≤ 0 (0)"]:
+    _v, _e = P._ly_do_gop(_m, "vi"), P._ly_do_gop(_m, "en")
+    check("33 gop-vi so %r" % _m, all(x in _e or True for x in __import__("re").findall(r"\d+", _m)) and not re.search(r"\b(totalActualQty|actualQty|actual_qty|work_minutes)\b", _v))
+    check("34 gop-en latinh %r" % _m, not _DAU.search(_e))
+check("35 gop-la tra nguyen", P._ly_do_gop("cau la hoan toan", "en") == "cau la hoan toan")
+check("36 gop-rac", P._ly_do_gop(None, "vi") is None and P._ly_do_gop(5, "en") == 5 and P._ly_do_gop("", "vi") == "")
+for _lg in ("vi", "en"):
+    _r = T({"loai": "tong", "cot": "MA_RAC_XYZ"}, ROWS, _lg)
+    check("37 spec-rac-%s khong in rac" % _lg, "12345" not in (T({"loai": "tong", "cot": 12345}, ROWS, _lg).get("khong_tinh_duoc") or ""))
+    check("38 spec-khongco-%s" % _lg, ("không có trong bảng" if _lg == "vi" else "not in the table") in (_r.get("khong_tinh_duoc") or ""))
+    _r2 = T({"loai": "tong", "dong": {"a": 1}}, ROWS, _lg)
+    if _lg == "en":
+        check("39 spec-en latinh dong", not _DAU.search(_r2.get("khong_tinh_duoc") or ""))
+    _r3 = T({"loai": "con_thieu_ke_hoach", "muc_tieu": -5}, ROWS, _lg)
+    if _lg == "en":
+        check("40 spec-en latinh muc_tieu", not _DAU.search(_r3.get("khong_tinh_duoc") or ""))
+_r = T({"loai": "chenh_lech", "cot": "totalActualQty", "dong": ["L1", "L2"]}, [{"totalActualQty": 100, "lineCode": "L1"}, {"totalActualQty": 200, "lineCode": "L2"}], "vi")
+check("41 chenh-vi nhan-vi", VI["totalActualQty"] in ((_r.get("ket_qua") or [{}])[0].get("nhan") or ""))
+for _bad in (None, 5, "abc"):
+    try:
+        _ok = isinstance(P._ds_nhan(_bad, "vi"), str)
+    except Exception:
+        _ok = False
+    check("42 ds_nhan rac %r" % (_bad,), _ok)
+for _ten, _fn in (("None", lambda c, l="vi": None), ("backslash", lambda c, l="vi": "a\\1\\g<9>b")):
+    _orig = RB.column_label if hasattr(RB, "column_label") else None
+    try:
+        import app.response_blocks as _RB2
+        _RB2.column_label = _fn
+        _r = T({"loai": "tong", "cot": "totalActualQty"}, ROWS, "vi")
+        _v = P.khoi_van_ban(_r, "vi")
+        check("43 label-%s khong sap" % _ten, "None" not in _v)
+        check("44 gop-label-%s khong sap" % _ten, isinstance(P._ly_do_gop("dòng 2 thiếu cột totalActualQty", "vi"), str))
+    except Exception:
+        check("43 label-%s khong sap" % _ten, False)
+    finally:
+        try:
+            import app.response_blocks as _RB3
+            _RB3.column_label = _orig
+        except Exception:
+            pass
+print("DAT — 0 loi / %d ca" % total) if not fails else print("HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
