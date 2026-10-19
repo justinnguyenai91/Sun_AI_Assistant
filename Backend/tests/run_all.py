@@ -277,6 +277,8 @@ UNIT = [
     ("B65-7 lượt 4 — ≥2 mã đã kiểm nối bằng hoặc/so với/vs/과 không giữ một mã; có từ loại mà tên gọi không đúng "
      "loại thì không đặt khoá; tên gọi trần trùng tên máy (fusing DJVN1) hỏi lại",
      ["tests/test_b65_7_luot4.py"], ""),
+    ("B65-7 lượt 4 tester — hỏi lại không thừa, ranh từ/NBSP/ZWSP, quyền nhà máy, opts value=mã, ghi chú H74 đứng đầu",
+     ["tests/test_b65_7_luot4_tester.py"], ""),
     # ~5 s, ham thuan + POST /analyze gia: "giam bao nhieu?" sau so sanh ky (H03.2, eval deploy 55b96f7)
     ("B65-4e — hỏi mức chênh giữa hai kỳ: bảng cũ không có đúng hai kỳ / chỉ số mơ hồ (có cột kế hoạch) -> "
      "truy vấn lại theo kỳ; bảng hai kỳ rõ chỉ số -> tính từ bảng",
