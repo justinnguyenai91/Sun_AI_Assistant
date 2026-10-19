@@ -12,8 +12,6 @@ Chu y khi them cum: KHONG dua tu don ngay/thang/nam/일/주, theo/moi/per/별 (c
 import re
 import unicodedata
 
-# Cau dai hon the nay chi xet phan dau: du cho moi cau hoi that, chan chi phi regex tren chuoi khong lo
-
 _KHONG_DAU = {"đ": "d", "Đ": "D"}
 
 
@@ -63,33 +61,37 @@ def _ghep(daus, duois, cach) -> str:
 # C14 — rieng "qua" trong "N don vi qua" con la gioi tu/dong tu ("2 ca qua kiem tra", "5 ngay qua may",
 # "3 tuan qua cong doan"): MAC DINH "N <don vi> qua" VAN LA KY (nhu cu) de tranh LOT (True -> False):
 # LOT lam Sun dung ky CU cho cau hoi ky khac -> SO SAI im lang, nang hon bao nham. Chi KHONG tinh khi
-# ngay sau "qua" la mot tu trong _QUA_DI_QUA — tap NHO (<= 15 muc) danh tu/dong tu chi viec di qua /
-# qua thiet bi: kiem tra, kiem, may, cong doan, tram, cong, khau, buoc, lo (_cum nhan ca ban co dau va
-# khong dau). Ngoai le: "may" + tu hoi de tai (nao/gi/hong/dung) la cau hoi ("3 ngay qua may nao hong")
-# -> van tinh; chi "qua may <ten/ma>" ("5 ngay qua may ep") moi loai. Neu kho phan biet, uu tien True.
-# "truoc"/"trc" giu nhu cu. "tuan/thang/... qua" va "may ... qua" cung giu nhu cu (luon tinh).
+# ngay sau "qua" la "kiem tra" (khong kem tu hoi), hoac la mot tu don trong _QUA_DI_QUA
+# (may, cong doan, tram, cong, khau, buoc, lo) VA sau tu ay con co ten/ma (mot tu bat ky khong phai
+# tu hoi/de tai). Vay "3 ngay qua may" (het cau) / "3 ngay qua may?" / "3 ngay qua may moc" /
+# "3 ngay qua cong" / "3 ngay qua buoc" van True; chi "qua may <ten/ma>" ("5 ngay qua may ep"),
+# "qua kiem tra" ("2 ca qua kiem tra") moi False. "kiem" le khong tinh (de "7 ngay qua kiem ke"
+# van True). Ngoai le tu hoi ap cho MOI tu trong tap ("tram/khau/buoc/lo nao ...", "lo hong may lan"
+# van True). "truoc"/"trc" giu nhu cu. "tuan/thang/nam/quy/wk qua" va "may ngay/hom/tuan/bua qua"
+# giu Y NHU goc (luon tinh) — "3 tuan qua cong doan han" True nho "tuan qua" (an toan, tranh LOT).
 _SO_VI = ["một", "hai", "ba", "bốn", "tư", "năm", "sáu", "bảy", "bẩy", "tám", "chín", "mười", "mươi", "lăm",
           "chục", "vài", "dăm", "mấy"]
 _DV_VI = ["ngày", "hôm", "bữa", "tuần", "wk", "tháng", "năm", "quý", "giờ", "tiếng", "ca"]
 # (?<!\w) o ngoai bao ca cau nen "A3 ngày trước" (so dinh trong ma) khong khop: so phai la mot tu rieng
-# _QUA_DI_QUA: tap NHO (9 muc, <= 15) chi viec di qua / qua thiet bi. _cum nhan ca ban co dau va
-# khong dau (co the go "kiểm tra" hay "kiem tra", "công đoạn" hay "cong doan").
-# Ngoai le duy nhat: "máy" + từ hỏi đề tài (nào/gì/hỏng/dừng) là câu hỏi về kỳ
-# ("3 ngày qua máy nào hỏng") -> vẫn tinh; chỉ "qua máy <tên/mã>" mới loại.
-# Mọi trường hợp khác (hết câu, dấu câu, từ đề tài, dấu CJK) đều True.
-_QUA_DI_QUA = ["kiểm tra", "kiểm", "máy", "công đoạn", "trạm", "cổng", "khâu", "bước", "lò"]
-_QUA_MAY_HOI = ["nào", "gì", "hỏng", "dừng"]
-_QUA_MAY_TRU = _cum("máy", "") + r"(?!\s{1,3}(?:%s)(?!\w))" % (
-    "|".join(_cum(c, _S1) for c in _QUA_MAY_HOI))
-# Nhìn từ vị trí ngay sau "qua": chỉ LOẠI (không khớp) khi gặp "\s + từ đi qua".
-# Mọi trường hợp khác đều khớp như cũ. (?!\w) sau từ chặn ma máy.
-_SAU_QUA_XAU_RE = r"(?!\s{1,3}(?:%s)(?!\w))" % ("|".join(
-    [_cum("kiểm tra", _S1), _cum("kiểm", ""), _QUA_MAY_TRU] +
-    [_cum(c, _S1) for c in _QUA_DI_QUA if c not in ("kiểm tra", "kiểm", "máy")]))
+# _QUA_DI_QUA: tap NHO (8 muc, <= 15) chi viec di qua / qua thiet bi. _cum nhan ca ban co dau va
+# khong dau (co the go "kiểm tra" hay "kiem tra", "công đoạn" hay "cong doan"). Khong co "kiểm" le
+# (de "7 ngày qua kiểm kê" van True).
+# _QUA_HOI (14 muc, <= 25): tu hoi / de tai chung to cau HOI ve ky — ap cho MOI tu trong tap.
+# Quy tac loai (chi lop so + don vi + qua): "qua kiem tra" (khong kem tu hoi), hoac "qua" +
+# TU-DON + ten/ma khong phai tu hoi.
+_QUA_DI_QUA = ["kiểm tra", "máy", "công đoạn", "trạm", "cổng", "khâu", "bước", "lò"]
+_QUA_HOI = ["nào", "gì", "hỏng", "dừng", "mấy", "chậm", "lỗi", "móc", "ra", "sao", "thế", "như", "được", "bao"]
+_QUA_HOI_RE = r"(?:%s)(?!\w)" % "|".join(_cum(c, _S1) for c in _QUA_HOI)
+_QUA_DON_RE = "(?:%s)" % "|".join(_cum(c, _S1) for c in _QUA_DI_QUA if c != "kiểm tra")
+_QUA_TU_KHAC = r"[a-z0-9_àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễđìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹ]+"
+# Nhìn từ vị trí ngay sau "qua": chỉ LOẠI (không khớp) khi "kiểm tra" khong kem tu hoi,
+# hoac TU-DON + ten/ma khong phai tu hoi. Mọi trường hợp khác khớp như cũ (ưu tiên True, tranh LOT).
+_SAU_QUA_XAU_RE = r"(?!(?:\s{1,3}%s(?!\s{1,3}%s)|\s{1,3}%s\s{1,3}(?!%s)%s))" % (
+    _cum("kiểm tra", _S1), _QUA_HOI_RE, _QUA_DON_RE, _QUA_HOI_RE, _QUA_TU_KHAC)
 _SO_DV_TRUOC = r"(?:\d{1,4}|%s)%s%s%s%s" % ("|".join(_cum(c, _S1) for c in _SO_VI), _S0, _nhom(_DV_VI), _S1,
                                            _nhom(["trước", "trc"]))
 _SO_DV_QUA = r"(?:\d{1,4}|%s)%s%s%s%s%s" % ("|".join(_cum(c, _S1) for c in _SO_VI), _S0, _nhom(_DV_VI), _S1,
-                                           _cum("qua", ""), _SAU_QUA_XAU_RE)
+                                            _cum("qua", ""), _SAU_QUA_XAU_RE)
 
 # "mới đây nhất" = moi nhat nhu "gần đây nhất"
 _MOI_DAY = _cum("mới đây", _S1) + r"(?!\s{0,3}" + _cum("nhất", "") + ")"
@@ -103,11 +105,9 @@ _VI = [
     _ghep(["sáng", "trưa", "chiều", "tối", "đêm"], ["nay", "qua", "mai", "hôm qua"], _S1),
     # "wk" = tuan (viet tat: "wk trc")
     _ghep(["tuần", "wk", "tháng", "năm", "quý"],
-          ["trước", "trc", "rồi", "này", "sau", "tới", "ngoái", "kia", "vừa rồi", "vừa qua"], _S1),
-    _ghep(["tuần", "wk", "tháng", "năm", "quý"], ["qua"], _S1) + _SAU_QUA_XAU_RE,
+          ["trước", "trc", "rồi", "này", "sau", "tới", "ngoái", "kia", "qua", "vừa rồi", "vừa qua"], _S1),
     _ghep(["ngày"], ["mai", "kia", "mốt"], _S1),
-    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["nay", "trước"], _S1),
-    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["qua"], _S1) + _SAU_QUA_XAU_RE,
+    _ghep(["mấy hôm", "mấy ngày", "mấy tuần", "mấy bữa"], ["nay", "qua", "trước"], _S1),
 ]
 
 _SO_EN = r"(?:\d{1,4}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple)"
