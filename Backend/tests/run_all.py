@@ -933,6 +933,12 @@ UNIT = [
     ("B65-8e — 'sáng 7-9', '7-9 tối', '7-9 in the morning', '오전 7-9시' đọc theo buổi; buổi mâu thuẫn → hỏi lại; "
      "'line 7-9' trơn và dải có đơn vị đo vẫn không là khung giờ",
      ["tests/test_b65_8e.py"], ""),
+    # <1 s, khong Groq/MES: tester S3 cua B65-8e (ca 'nen sua sau' con HONG co chu y -> S1 quyet)
+    ("B65-8e tester S3 — buổi + hai vế trần + đơn vị ngày/tháng (오후 7-9월) không thành khung giờ; night 9-11 không giờ sai",
+     ["tests/test_b65_8e_tester.py"], ""),
+    # <1 s, khong Groq/MES: B65-8f bang don vi ngay/thang/thoi luong x vi/en/ko x co/khong buoi
+    ("B65-8f — mọi đơn vị ngày/tháng/tuần/năm/giờ-phút (vi/en/ko) sau '7-9' + buổi không thành khung giờ; 7-9시/7-9h vẫn là giờ",
+     ["tests/test_b65_8f.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

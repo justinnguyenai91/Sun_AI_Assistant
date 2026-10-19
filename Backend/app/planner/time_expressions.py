@@ -31,7 +31,7 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "buoi_le": []}
+                          "don_vi_sau": [], "buoi_le": []}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -138,7 +138,8 @@ def _load() -> Dict[str, Any]:
                   khung_tu_ngay=_theo_ngon_ngu("time_window_tu_ngay"),
                   khung_gio_le=_theo_ngon_ngu("time_window_gio_le"),
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
-                  buoi_le=_theo_ngon_ngu("time_window_buoi_le"))
+                  buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
+                  don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"))
     return _CACHE
 
 
@@ -808,6 +809,18 @@ def _g_tach_roi(m) -> bool:
     return i > 0 and m.string[i - 1].isspace()
 
 
+def _buoi_cua_khung(t: str, m, cfg: dict, phu: bytearray) -> tuple:
+    """_buoi_quanh cho mot khop khung: B65-8f — ve cuoi tran + dung sat don vi ngay/thang/thoi luong
+    ("sang 7-9 thang 10", "오후 7-9월", "7-9 ngay"): "7-9" la thang/ngay/so luong, buoi khong lam no thanh gio ->
+    nhu truoc B65-8e (khong buoi). Chi xet mau "u1" (hai ve thieu don vi) va ve dau khong co don vi/":"/".":
+    "7:30-9 ngay 15/10" co ve dau chac la gio nen van la khung. Ve sau co "h"/"시" la gio that."""
+    g, en = m.groupdict(), m.end()
+    if "u1" in g and not (g.get("u1") or g.get("s1") or g.get("u2") or g.get("s2")) \
+            and any(p.match(t, en) for _l, p in cfg.get("don_vi_sau") or []):
+        return None, m.start(), en
+    return _buoi_quanh(t, m.start(), en, cfg, phu)
+
+
 def _buoi_quanh(t: str, s: int, en: int, cfg: dict, phu: bytearray) -> tuple:
     """Tu buoi sat sau / sat truoc cum khung -> (lop, s, en) voi span da noi them tu buoi; khong co -> (None, s, en).
     Truoc va sau khac buoi ("sang 7h-9h toi") -> lop "?" (hoi lai)."""
@@ -843,7 +856,7 @@ def _khung_gio(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: byt
             if lang != "ko" and t[en - 1].isdigit() and not g.get("u2") and not g.get("m2") \
                     and _DON_VI_DO.match(t, en):
                 continue
-            lop, s2, en2 = _buoi_quanh(t, s, en, cfg, phu)
+            lop, s2, en2 = _buoi_cua_khung(t, m, cfg, phu)
             r = _khung_tu_khop(lang, g, lop)
             if r is None:
                 continue
@@ -1020,7 +1033,7 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
     # B65-8e: kem buoi sat cum nhu _khung_gio, khong thi "sang 7-9" (hai ve tran) bi bo qua o day va roi ve ca ngay.
     trong = bytearray(len(t))
     lang_k = next((lang for lang, pat in cfg.get("khung") or [] for m in pat.finditer(t)
-                   if _khung_tu_khop(lang, m.groupdict(), _buoi_quanh(t, m.start(), m.end(), cfg, trong)[0])
+                   if _khung_tu_khop(lang, m.groupdict(), _buoi_cua_khung(t, m, cfg, trong)[0])
                    is not None), None)
     if lang_k:
         hs = _hs()
