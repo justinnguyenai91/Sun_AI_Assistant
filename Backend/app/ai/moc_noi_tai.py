@@ -438,6 +438,128 @@ LS_CAO, LS_THAP, LS_BANG = "cao hơn", "thấp hơn", "bằng"
 GHI_CHU_KY_MO = "kỳ đang mở, không so lịch sử"
 
 
+_KHOA_LINE_KHO = ("line_code", "lineCode", "line", "lineName", "lineId")
+
+
+def dong_oee_kho(rows: Any) -> List[dict]:
+    """Gop cac dong OEE kho (line x ngay) thanh MOT dong moi line de chi_so.gop doc duoc.
+
+    work_minutes: tong cac ngay co lich (bo ngay None); loss_minutes: tong line_loss_minutes;
+    operating_minutes = work - loss; ideal_minutes: tong ideal_minutes (chi giu khi MOI ngay doc duoc
+    no_tact_qty == 0; thieu khoa / None / khong doc duoc / > 0 -> bo); actual_qty: tong out_qty;
+    defect_count: tong defect_qty_manual.
+    Ngay khong lich van cong san luong vao tu OP (H15=a). Khong lam tron, khong doan.
+    """
+    try:
+        if rows is None or isinstance(rows, dict) or isinstance(rows, (str, bytes)):
+            items: List[Any] = []
+        else:
+            try:
+                items = list(rows)  # type: ignore[arg-type]
+            except TypeError:
+                items = []
+        gom: Dict[Any, dict] = {}
+        thu_tu: List[Any] = []
+        for r in items:
+            if not isinstance(r, dict):
+                continue
+            khoa: Any = None
+            nhan: Optional[str] = None
+            for kc in _KHOA_LINE_KHO:
+                if kc in r:
+                    c = _chuan(r.get(kc))
+                    if c is not None:
+                        khoa = c
+                        try:
+                            nhan = str(r.get(kc)).translate(_AN).strip() or None
+                        except Exception:  # noqa: BLE001
+                            nhan = None
+                        break
+            if khoa not in gom:
+                gom[khoa] = {"nhan": nhan, "work": 0.0, "co_work": False, "thay_work": False,
+                             "hong_work": False,
+                             "loss": 0.0, "hong_loss": False, "ideal": 0.0, "hong_ideal": False,
+                             "bo_ideal": False, "sl": 0.0, "hong_sl": False,
+                             "loi": 0.0, "hong_loi": False}
+                thu_tu.append(khoa)
+            g = gom[khoa]
+            if g["nhan"] is None and nhan is not None:
+                g["nhan"] = nhan
+            if "work_minutes" in r:
+                g["thay_work"] = True
+            w = r.get("work_minutes")
+            if w is not None:
+                v = chi_so.so(w)
+                if v is None:
+                    g["hong_work"] = True
+                else:
+                    g["work"] += v
+                    g["co_work"] = True
+            lo = r.get("line_loss_minutes")
+            if lo is None:
+                g["hong_loss"] = True
+            else:
+                v = chi_so.so(lo)
+                if v is None:
+                    g["hong_loss"] = True
+                else:
+                    g["loss"] += v
+            im = r.get("ideal_minutes")
+            if im is None:
+                g["hong_ideal"] = True
+            else:
+                v = chi_so.so(im)
+                if v is None:
+                    g["hong_ideal"] = True
+                else:
+                    g["ideal"] += v
+            v_nt = chi_so.so(r.get("no_tact_qty"))
+            if v_nt is None or v_nt > 0:
+                g["bo_ideal"] = True
+            oq = r.get("out_qty")
+            if oq is None:
+                g["hong_sl"] = True
+            else:
+                v = chi_so.so(oq)
+                if v is None:
+                    g["hong_sl"] = True
+                else:
+                    g["sl"] += v
+            dq = r.get("defect_qty_manual")
+            if dq is None:
+                g["hong_loi"] = True
+            else:
+                v = chi_so.so(dq)
+                if v is None:
+                    g["hong_loi"] = True
+                else:
+                    g["loi"] += v
+        out: List[dict] = []
+        for k in sorted([x for x in thu_tu if x is not None]) + ([None] if None in gom else []):
+            g = gom[k]
+            d: Dict[str, Any] = {}
+            if g["nhan"] is not None:
+                d["line_code"] = g["nhan"]
+            if g["co_work"] and not g["hong_work"] and math.isfinite(g["work"]):
+                d["work_minutes"] = g["work"]
+            if not g["hong_loss"] and math.isfinite(g["loss"]) and (g["co_work"] or not g["thay_work"]):
+                d["loss_minutes"] = g["loss"]
+            if ("work_minutes" in d and "loss_minutes" in d
+                    and math.isfinite(d["work_minutes"] - d["loss_minutes"])):
+                d["operating_minutes"] = d["work_minutes"] - d["loss_minutes"]
+            if not g["bo_ideal"] and not g["hong_ideal"] and math.isfinite(g["ideal"]):
+                d["ideal_minutes"] = g["ideal"]
+            if not g["hong_sl"] and math.isfinite(g["sl"]):
+                d["actual_qty"] = g["sl"]
+            if not g["hong_loi"] and math.isfinite(g["loi"]):
+                d["defect_count"] = g["loi"]
+            out.append(d)
+        return out
+    except Exception as e:  # noqa: BLE001
+        logger.warning("dong_oee_kho loi (%s) -> tra []", type(e).__name__)
+        return []
+
+
 def _gop_ls(rows: List[dict], t: str) -> Tuple[Optional[float], str]:
     """(gia tri Σtu ÷ Σmau cua chi_so.gop, ly do khong gop). Tach rieng de test dot bien TB cong % bat duoc."""
     g = chi_so.gop(rows, t)
@@ -524,6 +646,7 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
     out["hien"] = {"gia_tri": v_hien, "so_dong": len(hien)}
 
     phia_ds: List[Tuple[str, Optional[str], List[dict]]] = []
+    nhom_tho: Dict[str, Dict[str, List[dict]]] = {}
     for phia, ds_cu, nhan in ((PHIA_KY_TRUOC, ds_ky_truoc, nhan_ky_truoc), (PHIA_BA_THANG, ds_3thang, nhan_3thang)):
         nhan = _nhan_str(nhan)
         ten_vi = _TEN_PHIA[phia][0] + (" (%s)" % nhan if nhan else "")
@@ -534,6 +657,11 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
         if not cu:
             _bo_ls(out, phia, "0_dong", nhan, "%s: 0 dòng — bỏ so" % ten_vi)
             continue
+        for _loai, _cots in _KHOA_LS:
+            _nh, _t = _nhom_khoa(cu, _cots)
+            if _nh:
+                nhom_tho.setdefault(phia, {}).setdefault(_loai, {}).update(_nh)
+                break
         v_cu, ly_do = _gop_ls(cu, ten_t)
         if v_cu is None:
             _bo_ls(out, phia, "khong_gop", nhan, "%s: không gộp được (%s) — bỏ so" % (ten_vi, ly_do))
@@ -556,7 +684,14 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
             continue
         out["khoa"] = loai
         nhom_cu = {phia: _nhom_khoa(cu, cots)[0] for phia, _n, cu in phia_ds}
-        khop = [k for k in nhom_h if any(k in g for g in nhom_cu.values())]
+        tho = {}
+        for phia, mp in nhom_tho.items():
+            g = (mp or {}).get(loai)
+            if g:
+                tho[phia] = g
+        for phia, g in nhom_cu.items():
+            tho.setdefault(phia, g)
+        khop = [k for k in nhom_h if any(k in g for g in tho.values())]
         if not khop:
             _bo_ls(out, None, "khoa_khong_khop", None, "%s bảng hiện tại không khớp %s kỳ so — chỉ so cả bảng"
                    % (loai, loai))
@@ -564,14 +699,19 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
         if len(nhom_h) < 2:
             break  # mot line: dong ca bang da la line do
         out["theo"] = loai
+        khong_gop = 0
         for k in nhom_h:
             v_l, _ly = _gop_ls(nhom_h[k], ten_t)
             if v_l is None:
+                if k in khop:
+                    khong_gop += 1
                 continue
             e: Dict[str, Any] = {"ten": ten_h[k], "gia_tri": v_l, "so": []}
-            for phia, nhan, _cu in phia_ds:
-                g = nhom_cu[phia].get(k)
-                v_c = _gop_ls(g, ten_t)[0] if g else None
+            for phia in tho:
+                g = tho[phia].get(k)
+                if g is None:
+                    continue
+                v_c = _gop_ls(g, ten_t)[0]
                 if v_c is None:
                     continue
                 c = round(v_l - v_c, 2)
@@ -579,6 +719,11 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
                 e["so"].append({"phia": phia, "gia_tri": v_c, "chenh": c, "huong": h, "danh_gia": dg})
             if e["so"]:
                 out["line"].append(e)
+            elif k in khop:
+                khong_gop += 1
+        if khong_gop:
+            _bo_ls(out, None, "line_khong_gop", None,
+                   "%d %s khớp kỳ so nhưng không gộp được — không so theo %s" % (khong_gop, loai, loai), khong_gop)
         thieu = len(nhom_h) - len(khop)
         if thieu:
             _bo_ls(out, None, "line_thieu", None, "%d %s không có ở kỳ so" % (thieu, loai), thieu)
@@ -721,7 +866,8 @@ _BO_LS_EN = {"ky_mo": "period still running — no comparison with closed period
              "hien_khong_gop": "current table cannot be aggregated — history not compared",
              "chi_so_la": "unknown metric — history not compared",
              "khoa_khong_khop": "%s keys do not match the comparison periods — whole table only",
-             "line_thieu": "%d %s(s) not present in the comparison periods"}
+             "line_thieu": "%d %s(s) not present in the comparison periods",
+             "line_khong_gop": "%d %s(s) match the comparison periods but cannot be aggregated"}
 
 
 def _chenh_ls(x: Dict[str, Any], t: str, vi: bool) -> str:
@@ -756,7 +902,7 @@ def _dong_lich_su(ls: Dict[str, Any], vi: bool) -> Tuple[List[str], List[str]]:
                 ghi.append(mau % ten)
             elif ld == "khoa_khong_khop":
                 ghi.append(mau % (ls.get("khoa") or "line").capitalize())
-            elif ld == "line_thieu":
+            elif ld in ("line_thieu", "line_khong_gop"):
                 ghi.append(mau % (b.get("so") or 0, ls.get("khoa") or "line"))
             else:
                 ghi.append(mau)
