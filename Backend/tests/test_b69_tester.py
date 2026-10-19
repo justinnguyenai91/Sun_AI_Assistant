@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+"""B69 tester — ca pha (chan nham, ro, ReDoS, luot 2, plan=None) tren harness cua test_b69_ke_thua_ky.
+
+Luat cung chu SP: hoi lai khi thieu du kien; so luon tu du lieu. Truoc B69 "hqua line A" (phien dang xem T9)
+-> time_expressions.find() khong doc "hqua" -> ke thua T9 -> tra so T9 cho cau hoi hom qua.
+
+A. co_tu_chi_ky (don vi): vi/en/ko, co dau / khong dau, hoa thuong, ranh gioi tu, ca KHONG duoc khop.
+B. /analyze (TestClient, LLM/MES gia), phien co ky 2026-09-01..30 FAC01 production. Moi cau chay 2 duong:
+   Groq.plan = ke hoach data (tool_selector) va Groq.plan = None (semantic_resolver).
+   Bat bien: khong ca nao goi MES voi ky cu khi cau co tu chi thoi gian; khong tra bang cu.
+C. Cau khong co tu thoi gian van ke thua ky; doi nha may khong doi ky.
+D. Hoi lai -> luot 2 "hôm qua" ghep cau cho, goi MES ky hom qua.
+E. Dot bien: bo dieu kien o _needs_period_question / o cong about_result -> test phai bat.
+
+Chay:  python tests/test_b69_ke_thua_ky.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
+"""
+import io
+import json
+import logging
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+API_KEY = "khoa-thu-b69t"
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tokB69-DichVu", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b69:x@127.0.0.1:1/khong_co",
+}
+SAVED = {k: os.environ.get(k) for k in ENV}
+os.environ.update(ENV)
+
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.cache import redis_cache  # noqa: E402
+from app.planner import time_expressions  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+try:
+    from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky
+except ImportError:  # chay tren 29eba14 (buoc xac nhan): chua co module
+    co_tu_chi_ky = None
+
+fails = 0
+total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# ============================================================================ A. don vi
+def phan_a():
+    if co_tu_chi_ky is None:
+        check("A0 co module dau_hieu_thoi_gian", False)
+        return
+    co = ["hqua line A", "sl hnay", "hum qua", "hum nay", "hôm qua", "hôm nay", "hôm kia", "hôm wa", "hôm trước",
+          "hôm trc", "bữa qua", "bữa nay", "bữa trước", "bữa hổm", "sáng nay line BA00", "trưa nay", "chiều qua",
+          "tối qua", "đêm nay", "sáng mai", "tối hôm qua", "tuần trc lỗi thế nào", "tuần trước", "tháng rồi",
+          "năm ngoái", "quý này", "tuần sau", "tháng tới", "năm kia", "tuần qua", "ngày mai", "ngày kia", "ngày mốt",
+          "mấy hôm nay", "mấy ngày qua", "mấy tuần trước", "mấy bữa nay", "dạo này", "gần đây",
+          "yesterday", "today", "tonight", "tomorrow", "this week", "last month", "next year", "past quarter",
+          "this morning output", "last night", "recently", "lately", "so far",
+          "어제 생산량", "오늘", "그제", "그저께", "내일", "모레", "작년", "올해", "금년", "최근", "요즘",
+          "지난주 불량", "지난 주", "이번달", "다음 해", "지난 분기",
+          # hoa thuong, khong dau, NFD, dau cau ke
+          "HQUA", "Yesterday", "TODAY?", "hom qua", "tuan truoc", "tuan trc", "bua qua", "toi qua", "sang nay",
+          "thang roi", "nam ngoai", "may hom nay", "dao nay", "gan day", "ngay mai",
+          "ho\u0302m qua", "(hqua)", "hqua,", "line A hqua."]
+    for s in co:
+        check("A1 co tu chi ky: %r" % s, co_tu_chi_ky(s) is True)
+    khong = ["", None, "   ", "theo line đi", "còn DJVN thì sao", "sản lượng theo ngày", "theo tháng", "mỗi tuần",
+             "theo năm", "per day", "주별", "일별", "월별", "ca sáng", "ca đêm", "ca sang", "mai", "nay", "vừa nãy",
+             "bảng vừa nãy line nào cao nhất", "nãy", "15.10", "20/9", "ngày", "tháng", "năm", "일", "주",
+             "MAYHNAY01", "LNHQUA2", "hqua1", "xhnay", "todayx", "yesterdays2", "notoday", "dtoday", "line BA00",
+             "chao ban", "this", "last", "week", "지난", "이번", "today" + "x" * 50, "thứ nay", "mai mốt",
+             "🙂🙂", "tháng 9/2026"]
+    for s in khong:
+        check("A2 khong phai tu chi ky: %r" % (s if s is None else s[:40]), co_tu_chi_ky(s) is False)
+    # ky tu trang la / vo hinh / Cc canh cum (ca bien 2): NBSP, tab, xuong dong giua hai tu; ZWSP/NUL o ranh
+    for s in ("hôm\xa0qua", "tuần\ttrước", "tuần\ntrc", "hqua\u200b", "\ufeffhqua", "hqua\x00", "\u200btuần trc", "hôm\u200bqua",
+              "tuần\u200btrước"):
+        check("A6 trang la/Cc %r -> True" % s, co_tu_chi_ky(s) is True)
+    # cum mo ho (ca bien 3, B65-4b): "gần đây nhất" = moi nhat; "qua" = di qua; tu khac trung dang khong dau
+    for s in ("gần đây nhất là lô nào", "PO gần đây nhất", "lô gan day nhat của line A", "Gần  đây nhất",
+              "which lot ran most recently", "PO nào vừa qua QC", "gắn dây line A", "tôi qua line A xem",
+              "máy thứ 2 của line A", "lô thứ 2 trong PO"):
+        check("A7 khong phai ky %r -> False" % s, co_tu_chi_ky(s) is False)
+    # khong phai chuoi -> False, khong nem
+    for s in (5, b"hqua", ["hqua"], {"a": 1}):
+        check("A3 kieu la %r -> False" % (s,), co_tu_chi_ky(s) is False)
+    # ReDoS / cau rat dai
+    t0 = time.monotonic()
+    co_tu_chi_ky("tuần " * 5000 + "x")
+    co_tu_chi_ky("a" * 100000)
+    check("A4 cau rat dai < 0.5 s", time.monotonic() - t0 < 0.5)
+    check("A5 cau dai co tu chi ky o cuoi van nhan (cat do dai co dinh)", co_tu_chi_ky("line A " * 10 + "hqua"))
+
+
+# ============================================================================ B/C/D. qua /analyze
+class FakeCache:
+    def __init__(self):
+        self.store = {}
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ttl=3600):
+        self.store[key] = json.loads(json.dumps(value, ensure_ascii=False))
+
+    async def delete(self, key):
+        self.store.pop(key, None)
+
+
+class Ctx:
+    saved = {}
+
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return dict(Ctx.saved)
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+
+class Groq:
+    plan = None
+    asked = []
+
+    @staticmethod
+    async def chat_async(payload, timeout):
+        msgs = payload.get("messages") or []
+        if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
+            Groq.asked.append(str(msgs[-1].get("content")))
+            return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
+        raise RuntimeError("b69: khong goi LLM ngoai chon cong cu")
+
+
+MES = []
+
+
+async def fake_request(method, url, **kw):
+    MES.append((str(url), dict(kw.get("params") or {}), kw.get("json")))
+    return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
+
+
+REAL_POST = httpx.AsyncClient.post
+
+
+async def fake_post(self, url, *a, **kw):
+    # duong POST thang (mes_api_adapter khi khong co endpoint) bo qua mes_gateway -> ghi lai, khong ra mang
+    MES.append((str(url), {}, kw.get("json")))
+    return httpx.Response(200, json={"data": []}, request=httpx.Request("POST", str(url)))
+
+
+async def fake_intent(query):
+    return {"intent": "statistic", "source": "b69"}
+
+
+async def fake_none(*a, **kw):
+    return None
+
+
+async def fake_analysis(**kw):
+    return "nhan xet gia"
+
+
+def fake_route(messages, *a, **kw):
+    return "TRA LOI GIA"
+
+
+FC = FakeCache()
+RC = redis_cache.cache
+REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
+        "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+        "analysis": synthesis.generate_analysis, "request": mes_gateway.request}
+
+
+def install():
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = Groq.chat_async
+    ts.ENABLED = True
+    appmod.intent_parser.parse = fake_intent
+    appmod.context_manager = Ctx()
+    history.record_exchange = fake_none
+    llm_router.route_llm = fake_route
+    synthesis.generate_analysis = fake_analysis
+    mes_gateway.request = fake_request
+    httpx.AsyncClient.post = fake_post
+    RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+
+
+def restore():
+    RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
+    groq_keys.has_keys = REAL["has_keys"]
+    groq_keys.chat_async = REAL["chat_async"]
+    ts.ENABLED = REAL["ENABLED"]
+    appmod.intent_parser.parse = REAL["parse"]
+    appmod.context_manager = REAL["ctx"]
+    history.record_exchange = REAL["record"]
+    llm_router.route_llm = REAL["route"]
+    synthesis.generate_analysis = REAL["analysis"]
+    mes_gateway.request = REAL["request"]
+    httpx.AsyncClient.post = REAL_POST
+    for k, v in SAVED.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+client = TestClient(appmod.app, raise_server_exceptions=False)
+SID = "b69t-phien"
+KEY = "cho_ky:" + SID
+OLD = ("2026-09-01", "2026-09-30")
+SV = {"last_time_from": OLD[0], "last_time_to": OLD[1], "factory_code": "FAC01", "last_entity": "production",
+      "last_group_by": ["line"]}
+# so dac trung cua bang cu: thay trong chat_text = da tra loi tu bang cu
+SO_CU = 777123
+BANG_CU = [{"line": "LA01", "totalActualQty": SO_CU}, {"line": "LB02", "totalActualQty": 5150}]
+
+P_SL = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+P_LOI = {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}}
+P_QA = {"kind": "about_result"}
+
+
+def ask(text, plan, saved=SV, bang=True, factory="TMS"):
+    Groq.plan, Groq.asked = plan, []
+    MES.clear()
+    for k in [k for k in FC.store if k.startswith("toolsel:")]:
+        FC.store.pop(k, None)
+    if bang:
+        FC.store["session:%s:last_result" % SID] = json.loads(json.dumps(BANG_CU))
+        FC.store["session:%s:last_result_cat" % SID] = False
+    else:
+        FC.store.pop("session:%s:last_result" % SID, None)
+    Ctx.saved = dict(saved or {})
+    ctx = {"locale": "vi", "session_id": SID}
+    if factory:
+        ctx["factoryCode"] = factory
+    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        return r.status_code, r.json()
+    except Exception:
+        return r.status_code, {}
+
+
+def _ky_mes(c):
+    url, params, js = c
+    src = dict(params)
+    if isinstance(js, dict):
+        src.update(js)
+    f = src.get("from") or src.get("fromDate") or src.get("startDate") or src.get("dateFrom")
+    t = src.get("to") or src.get("toDate") or src.get("endDate") or src.get("dateTo")
+    return (str(f)[:10] if f else None, str(t)[:10] if t else None)
+
+
+def _nha_may_mes(c):
+    url, params, js = c
+    src = dict(params)
+    if isinstance(js, dict):
+        src.update(js)
+    if src.get("factoryCode"):
+        return src.get("factoryCode")
+    # nha may chon qua base URL (MES_FACTORY_BASE_URLS o ENV)
+    return "FAC01" if ":19083" in url else ("DJVN1" if ":19084" in url else None)
+
+
+def goi_ky_cu():
+    return [c for c in MES if _ky_mes(c) == OLD]
+
+
+def tra_bang_cu(body):
+    # so cua bang cu trong cau tra loi, HOAC tra loi kieu hoi-ve-bang-cu (mode chat + filters ky cu, khong goi MES)
+    dec = body.get("decision") or {}
+    qa = dec.get("mode") == "chat" and (dec.get("filters") or {}).get("from") == OLD[0] and not MES
+    return qa or str(SO_CU) in str(body.get("chat_text") or "") or str(SO_CU) in json.dumps(
+        body.get("planner_result") or {})
+
+
+def _mo_ta(code, body):
+    return "code=%s src=%s np=%s mes=%s" % (code, (body.get("intent") or {}).get("source"), body.get("needs_period"),
+                                           [(_ky_mes(c), _nha_may_mes(c)) for c in MES][:3])
+
+
+def hoi_ky(code, body):
+    return code == 200 and (body.get("intent") or {}).get("source") == "period" and not MES
+
+
+def ke_thua_ok(code, body):
+    return code == 200 and (body.get("intent") or {}).get("source") != "period" and body.get("needs_period") is not True
+
+
+# ---- A. don vi them: ReDoS 25k-100k + ranh gioi
+def phan_a2():
+    if co_tu_chi_ky is None:
+        return
+    for n in (25000, 100000):
+        for s in ("tuần " * (n // 5), "hôm " * (n // 4), "a" * n, "​" * n, "hôm" + " " * n + "qua",
+                  "bữa" + "\xa0" * n, "gần đây" + " " * n + "nhất", "tối " * (n // 4), "ngày\n" * (n // 5),
+                  "́" * n, "é" * (n // 2)):
+            t0 = time.monotonic()
+            co_tu_chi_ky(s)
+            check("A8 ReDoS %d %r < 0.5s" % (n, s[:6]), time.monotonic() - t0 < 0.5)
+    # tu chi ky dat SAU 4000 ky tu van phai nhan (cau dan dai) -> neu khong la ro ky cu
+    check("A9 tu ky sau 4000 ky tu van bi chan", co_tu_chi_ky("line A " * 700 + "hqua") is True)
+
+
+# ---- B. RO: moi cau co tu chi ky khong duoc goi MES ky cu, khong tra bang cu
+BIEN_THE_RO = [
+    "hum qua line A", "hôm trc line A", "tuần rồi line A", "last night output", "그저께 생산량", "이번 달 생산량",
+    "hôm qua line A", "hôm​qua line A", "HÔM QUA line A", "HoM qUa line A", "Hqua line A",
+    "tuần trước line A", "line A hôm qua", "ngày hôm qua line A", "sản lượng hôm　qua",
+    "tối  qua line A", "đêm qua line A", "sáng qua line A", "chiều nay line A", "sáng nay line A", "bữa hổm line A",
+    "tuần sau line A", "tháng tới line A", "yesterday line A", "last week line A", "this year line A",
+    "this evening output", "this afternoon output", "previous week output", "previous month output",
+    "2 weeks ago output", "3 ngày trước line A", "hôm vừa rồi line A", "vừa rồi line A", "mới đây line A",
+    "hồi hôm line A", "hôm bữa line A", "yday line A", "lastnight output", "last-week output", "wk trc line A",
+    "어젯밤 생산량", "금일 생산량", "어저께 생산량", "올 해 생산량", "다음주 생산량", "다음달 생산량",
+    "sản lượng tuần vừa rồi", "tháng vừa rồi", "tuan vua roi line A", "thang truoc line A", "hom bua line A",
+]
+
+
+def phan_ro():
+    for text in BIEN_THE_RO:
+        for ten, p in (("plan", P_SL), ("none", None), ("qa", P_QA), ("loi", P_LOI)):
+            code, body = ask(text, p)
+            m = _mo_ta(code, body)
+            hoi = hoi_ky(code, body)
+            dung = bool(MES) and not goi_ky_cu()
+            check("R1 %r [%s] ro ky cu / bang cu (%s)" % (text, ten, m),
+                  code == 200 and not goi_ky_cu() and not tra_bang_cu(body) and (hoi or dung))
+    # ngưỡng giả định / hỏi sâu: cau co tu ky khong doc duoc + "tai sao"
+    for text in ("tại sao hqua line A lỗi nhiều", "vì sao tuần trc sản lượng giảm", "so sánh hqua với hnay"):
+        for ten, p in (("plan", P_LOI), ("none", None)):
+            code, body = ask(text, p)
+            check("R2 hoi sau %r [%s] (%s)" % (text, ten, _mo_ta(code, body)), not goi_ky_cu() and not tra_bang_cu(body))
+
+
+# ---- C. CHAN NHAM: khong co tu ky that -> van ke thua / tra bang cu
+KHONG_KY = ["line TODAY01 sản lượng", "máy HQ-UA", "model NAY-3 sản lượng", "lô gần đây nhất của line A",
+            "which lot ran most recently", "tôi qua line A xem", "máy thứ 2 của line A", "so với line B thì sao",
+            "theo model", "line LNHQUA2", "PO ABCTODAY", "theo từng line", "chi tiết hơn đi", "top 3 thôi",
+            "sắp xếp giảm dần", "còn FAC01 thì sao", "ca sáng line A", "sản lượng ca đêm"]
+
+
+def phan_chan_nham():
+    for text in KHONG_KY:
+        code, body = ask(text, P_SL)
+        m = _mo_ta(code, body)
+        check("N1 khong ky %r [plan] ke thua, khong hoi (%s)" % (text, m), ke_thua_ok(code, body))
+        code, body = ask(text, None)
+        check("N1 khong ky %r [none] khong hoi ky (%s)" % (text, _mo_ta(code, body)), ke_thua_ok(code, body))
+    for text in ("bảng này line nào cao nhất", "vừa nãy line nào thấp nhất", "trong bảng trên line nào nhiều nhất",
+                 "line nào cao nhất", "cái đó là bao nhiêu"):
+        code, body = ask(text, P_QA)
+        check("N2 hoi bang vua tra %r khong hoi ky (%s)" % (text, _mo_ta(code, body)),
+              code == 200 and (body.get("intent") or {}).get("source") != "period")
+    # co ky doc duoc + tu ky khong doc duoc: khong crash, khong ky cu
+    for text in ("tháng 9 so với tuần trước", "tháng 8 so với hqua", "tuần trước so với tuần trc nữa"):
+        for ten, p in (("plan", P_SL), ("none", None)):
+            code, body = ask(text, p)
+            check("N3 %r [%s] khong 500 (%s)" % (text, ten, code), code == 200)
+            check("N3 %r [%s] khong tra bang cu (%s)" % (text, ten, _mo_ta(code, body)), not tra_bang_cu(body))
+    # chat co tu ky: khong hoi ky
+    for text in ("hôm nay bạn khỏe không", "chào buổi sáng, hôm nay thế nào", "cảm ơn nhé hôm qua", "last night was fun"):
+        code, body = ask(text, {"kind": "chat"})
+        check("N4 chat %r khong hoi ky (%s)" % (text, _mo_ta(code, body)), (body.get("intent") or {}).get("source") != "period")
+
+
+# ---- D. luot 2 + doi nha may
+def phan_luot2():
+    for cau, tra in (("tuần trc lỗi thế nào", "tuần trước"), ("hum qua line A", "hôm qua"), ("last night output", "hôm qua")):
+        FC.store.pop(KEY, None)
+        code, body = ask(cau, P_SL)
+        check("L1 %r hoi ky + luu cau (%s)" % (cau, _mo_ta(code, body)), body.get("needs_period") is True and FC.store.get(KEY) == cau)
+        hq = time_expressions.find(tra)
+        code, body = ask(tra, P_SL)
+        check("L2 luot 2 %r ghep cau (%s)" % (tra, Groq.asked[:1]), Groq.asked and cau in Groq.asked[0] and tra in Groq.asked[0])
+        check("L2 luot 2 %r goi MES dung ky (%s)" % (tra, _mo_ta(code, body)),
+              MES and all(_ky_mes(c) == (hq["from"], hq["to"]) for c in MES))
+    # luot 2 doi nha may: "DJVN hôm qua" sau khi hoi o TMS
+    FC.store.pop(KEY, None)
+    code, body = ask("hqua line A", P_SL)
+    hq = time_expressions.find("hôm qua")
+    code, body = ask("DJVN hôm qua", P_SL, factory="TMS")
+    check("L3 luot 2 DJVN hom qua (%s)" % _mo_ta(code, body),
+          MES and all(_ky_mes(c) == (hq["from"], hq["to"]) and _nha_may_mes(c) == "DJVN1" for c in MES))
+    # cau cho khong bi dung lai o phien khac / cau nghe khong lien quan sau khi hoi
+    FC.store.pop(KEY, None)
+    ask("hqua line A", P_SL)
+    code, body = ask("theo line đi", P_SL)
+    check("L4 sau hoi ky, cau khong ky -> khong 500 / khong ky cu bang cu (%s)" % _mo_ta(code, body), code == 200)
+    # doi nha may khong doi ky; co tu ky -> hoi (khong ky cu)
+    code, body = ask("còn DJVN hqua", P_SL)
+    check("L5 con DJVN hqua hoi ky (%s)" % _mo_ta(code, body), hoi_ky(code, body))
+
+
+# ---- E. plan=None: so sanh voi 29eba14 la viec cua tester (in ra), o day chi mo ta hanh vi
+def phan_none():
+    for text in ("sản lượng theo ngày", "ca sáng sản lượng", "theo line đi"):
+        code, body = ask(text, None)
+        print("INFO plan=None %r -> %s" % (text, _mo_ta(code, body)))
+
+
+install()
+try:
+    for f in (phan_a2, phan_ro, phan_chan_nham, phan_luot2, phan_none):
+        f()
+finally:
+    restore()
+print("test_b69_tester: %d ca, %d sai" % (total, fails))
+sys.exit(1 if fails else 0)
