@@ -257,7 +257,7 @@ UNIT = [
     # ~60 s, ham thuan + POST /analyze gia (0 Groq / MES): cau co tu chi ky khong doc duoc khong lay ky cu cua phien
     ("B69 — câu có từ chỉ kỳ bộ đọc không ra mốc ('hqua', 'tuần trc', '어제'...) -> hỏi kỳ, không gọi MES/bảng "
      "với kỳ cũ; câu không từ thời gian vẫn kế thừa kỳ; đổi nhà máy giữ kỳ",
-     ["tests/test_b69_ke_thua_ky.py", "tests/test_b69_v2.py"], ""),
+     ["tests/test_b69_ke_thua_ky.py", "tests/test_b69_v2.py", "tests/test_b69_tester.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)

@@ -239,7 +239,7 @@ def restore():
 client = TestClient(appmod.app, raise_server_exceptions=False)
 SID = "b69t-phien"
 KEY = "cho_ky:" + SID
-OLD = ("2026-09-01", "2026-09-30")
+OLD = ("2026-07-01", "2026-07-31")  # khong trung thang vua rồi/trước (hom nay 19/10 -> thang 9)
 SV = {"last_time_from": OLD[0], "last_time_to": OLD[1], "factory_code": "FAC01", "last_entity": "production",
       "last_group_by": ["line"]}
 # so dac trung cua bang cu: thay trong chat_text = da tra loi tu bang cu
@@ -341,11 +341,24 @@ BIEN_THE_RO = [
     "tối  qua line A", "đêm qua line A", "sáng qua line A", "chiều nay line A", "sáng nay line A", "bữa hổm line A",
     "tuần sau line A", "tháng tới line A", "yesterday line A", "last week line A", "this year line A",
     "this evening output", "this afternoon output", "previous week output", "previous month output",
-    "2 weeks ago output", "3 ngày trước line A", "hôm vừa rồi line A", "vừa rồi line A", "mới đây line A",
+    "2 weeks ago output", "3 ngày trước line A", "hôm vừa rồi line A", "mới đây line A",
     "hồi hôm line A", "hôm bữa line A", "yday line A", "lastnight output", "last-week output", "wk trc line A",
     "어젯밤 생산량", "금일 생산량", "어저께 생산량", "올 해 생산량", "다음주 생산량", "다음달 생산량",
     "sản lượng tuần vừa rồi", "tháng vừa rồi", "tuan vua roi line A", "thang truoc line A", "hom bua line A",
 ]
+
+
+# "vừa rồi" trần: có thể là "bảng vừa rồi" (DTH2.3) -> chấp nhận hỏi lại HOẶC đi đường bảng cũ (không gọi MES);
+# không được gọi MES với kỳ cũ
+VUA_ROI_TRAN = ["vừa rồi line A", "vừa rồi theo line", "vừa rồi thì sao"]
+
+
+def phan_vua_roi():
+    for text in VUA_ROI_TRAN:
+        for ten, p in (("plan", P_SL), ("none", None), ("qa", P_QA), ("loi", P_LOI)):
+            code, body = ask(text, p)
+            check("R3 %r [%s] khong goi MES ky cu; hoi lai hoac duong bang cu (%s)" % (text, ten, _mo_ta(code, body)),
+                  code == 200 and not goi_ky_cu())
 
 
 def phan_ro():
@@ -423,6 +436,51 @@ def phan_luot2():
     check("L5 con DJVN hqua hoi ky (%s)" % _mo_ta(code, body), hoi_ky(code, body))
 
 
+# ---- F. vong 2: chan nham / bo sot lop cau truc, quet cau dai, _tro_bang_cu khong doi voi cau khong tu ky
+def phan_v2():
+    if co_tu_chi_ky is None:
+        return
+    for s in ("line TODAY01", "HQ-UA", "NAY-3", "gần đây nhất", "most recently", "tôi qua", "bảng này", "vừa nãy",
+              "line A3 2 ngày", "line AGO2 sản lượng", "line 3ago", "model 전A", "전체 line", "전부 line", "올 해결",
+              "mới đây nhất", "3 tháng", "top 3 ngày", "line A2 trước C3", "hôm" + "a" * 50 + "qua"):
+        check("F1 khong ky %r -> False" % s, co_tu_chi_ky(s) is False)
+    for s in ("5 ngày trước", "five days ago", "2 weeks ago", "3 tuần trc", "a month ago", "2일 전", "지난 3일",
+              "last 3 days", "previous evening", "prior week", "past month", "next month", "this-evening",
+              "thisweek", "tmr line A", "yday", "어젯밤", "금일", "올 해", "지난밤", "며칠 전", "hồi hôm", "hôm bữa",
+              "mới đây line A", "tháng vừa qua", "line A\n\nhôm qua", "LAST WEEK"):
+        check("F2 co ky %r -> True" % s, co_tu_chi_ky(s) is True)
+    # quet ca cau sau 4000 ky tu va 100k (ReDoS)
+    for n in (5000, 20000, 100000):
+        check("F3 ky sau %d ky tu" % n, co_tu_chi_ky("line A " * (n // 7) + "3 ngày trước") is True)
+        check("F3 khong ky %d ky tu" % n, co_tu_chi_ky("line A " * (n // 7)) is False)
+    for s in ("3 " * 30000 + "x", "last " * 20000, "2 " * 30000 + "ago", "tuần " * 20000 + "vừa", "thế nào " * 12000,
+              "previous" + " " * 100000 + "x", "전" * 100000, "올 " * 50000):
+        t0 = time.monotonic()
+        co_tu_chi_ky(s)
+        check("F4 ReDoS %r < 0.5s" % s[:8], time.monotonic() - t0 < 0.5)
+    tbc = getattr(appmod, "_tro_bang_cu", None)
+    if tbc:
+        for s in ("bảng vừa rồi", "vừa rồi đó", "cái vừa rồi theo line", "ở trên line nào cao nhất", "bảng này"):
+            check("F5 _tro_bang_cu %r True" % s, tbc(s) is True)
+        for s in ("tuần vừa rồi", "hôm vừa rồi line A", "tháng vừa rồi"):
+            check("F5 _tro_bang_cu %r False (co tu ky)" % s, tbc(s) is False)
+        for s in ("", None, "line A", 5):
+            check("F5 _tro_bang_cu %r khong nem" % (s,), tbc(s) in (True, False))
+    # cau dai co tu ky o cuoi qua /analyze: khong ky cu
+    for text in ("line A sản lượng " * 400 + "3 ngày trước", "so sánh " * 800 + "2 weeks ago"):
+        for ten, p in (("plan", P_SL), ("none", None)):
+            code, body = ask(text, p)
+            check("F6 cau dai [%s] ro ky cu (%s)" % (ten, _mo_ta(code, body)), code == 200 and not goi_ky_cu() and not tra_bang_cu(body))
+    for text in ("3 ngày trước line A", "2 weeks ago output", "this evening output", "어젯밤 생산량", "금일 생산량",
+                 "last 3 days output", "yday line A", "mới đây line A"):
+        for ten, p in (("plan", P_SL), ("qa", P_QA), ("loi", P_LOI), ("none", None)):
+            code, body = ask(text, p, factory="DJVN")
+            check("F7 DJVN %r [%s] ro ky cu (%s)" % (text, ten, _mo_ta(code, body)), code == 200 and not goi_ky_cu() and not tra_bang_cu(body))
+    for text in ("line TODAY01 sản lượng", "bảng vừa rồi", "전체 line"):
+        code, body = ask(text, P_SL)
+        check("F8 khong ky %r khong hoi ky (%s)" % (text, _mo_ta(code, body)), code == 200 and (body.get("intent") or {}).get("source") != "period")
+
+
 # ---- E. plan=None: so sanh voi 29eba14 la viec cua tester (in ra), o day chi mo ta hanh vi
 def phan_none():
     for text in ("sản lượng theo ngày", "ca sáng sản lượng", "theo line đi"):
@@ -432,9 +490,9 @@ def phan_none():
 
 install()
 try:
-    for f in (phan_a2, phan_ro, phan_chan_nham, phan_luot2, phan_none):
+    for f in (phan_a2, phan_ro, phan_vua_roi, phan_v2, phan_chan_nham, phan_luot2, phan_none):
         f()
 finally:
     restore()
-print("test_b69_tester: %d ca, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
