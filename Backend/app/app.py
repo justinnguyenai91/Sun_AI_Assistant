@@ -1075,6 +1075,21 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 for x in may:
                     if x["ma"] == o["ma"] and not x["ten"]:
                         x["ten"] = o["ten"]
+        # B65-7 luot 4: ten goi khop tran trung dau ten may ("fusing" DJVN1) -> hoi; da chon / da nhac may -> bo ten goi
+        _ds_chon = [chon] if isinstance(chon, str) else list(chon) if isinstance(chon, (list, tuple)) else []
+        tr = tt.ten_tran_trung_may(user_input, fc, dm, _ds_chon + [x["ma"] for x in may])
+        if tr.get("bo_ten_goi"):
+            out["bo_ten_goi"] = dict(tr["bo_ten_goi"])
+            may.extend({"ma": o["ma"], "ten": o["ten"]} for o in tr.get("may") or [] if all(o["ma"] != x["ma"] for x in may))
+        elif tr.get("hoi") and not may:
+            from app.planner.ten_goi_map import _TEN_KHOA
+            o0 = tr["hoi"][0]
+            l0 = _TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[0 if vi else 1]
+            cau = ("“%s” vừa là %s, vừa trùng tên máy ở nhà máy %s — bạn muốn xem theo cái nào?" % (o0["ten_goi"], l0, nm)
+                   if vi else "“%s” is both a %s and a machine name at factory %s — which one do you mean?" % (o0["ten_goi"], l0, nm))
+            cau += "\n" + "\n".join("• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"])
+            out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
+            return out
     if may:
         tool = None
         if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
@@ -3104,14 +3119,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception as _e:
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
             _tg = None
-        if _tg and _tg.get("mo_ho"):
+        if _tg and _tg.get("mo_ho") or (_tg and isinstance(_tg.get("sai_loai"), dict)):
             _vi = str(locale or "vi").lower().startswith("vi")
-            _opts = _tg["mo_ho"]
-            _ten = _opts[0].get("ten_goi") or ""
-            ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
-                     if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
-            ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
-            logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            if _tg.get("mo_ho"):
+                _opts = _tg["mo_ho"]
+                _ten = _opts[0].get("ten_goi") or ""
+                ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
+                         if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
+                ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
+                logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+            else:
+                # B65-7 L4 reviewer: "model front flange" — loai nguoi dung noi khong co ten nay; khong loc im lang
+                from app.planner.factory_registry import display_name as _ten_nm_sl
+                _sl = _tg["sai_loai"]
+                _opts = list(_sl.get("lua_chon") or [])
+                ask_n = _tgm.cau_hoi_sai_loai(_sl, _ten_nm_sl(str(_fc_tg)), locale)
+                logger.info("[HoiLai] ten goi sai loai '%s' (%s): %s", _sl.get("ten_goi"), _sl.get("loai"),
+                            [o.get("ma") for o in _opts])
             kiem_so.ghi_nguon(van_ban=ask_n)  # B65-2: so lua chon + ma do ma dem / doc tu ban do ten goi
             await _persist_exchange(ask_n)
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
@@ -3127,12 +3151,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ten_goi"},
                 "decision": _dec_tg,
                 "planner_result": {"data": [], "count": 0},
-                "needs_name": True,
+                "needs_name": bool(_opts),   # khong co ung vien (sai_loai rong) -> chi la cau bao, khong nut
                 "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
                                  for o in _opts],
                 "chat_text": ask_n,
                 "session_id": session_id,
             })
+        for _k_bo, _v_bo in (_r_mg.get("bo_ten_goi") or {}).items():
+            if _tg and (_tg.get("filters") or {}).get(_k_bo) == _v_bo:
+                _tg["filters"].pop(_k_bo)   # B65-7 luot 4: nguoi dung chon may, khong phai ten goi trung ten
         if _tg and _tg.get("filters"):
             planner_request["_ten_goi"] = dict(_tg["filters"])
             logger.info("[TenGoi] %s", _tg["filters"])

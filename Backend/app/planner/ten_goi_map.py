@@ -45,15 +45,31 @@ KHOA_LOC = {
     "NCC": "partnerCode",
 }
 
+def _han(*tu: str) -> str:
+    # Chu Han qua _fold (NFKD) tach thanh jamo -> mau phai qua cung _fold moi khop chuoi da chuan
+    return "|".join(re.escape(_fold(t)) for t in tu)
+
+
 # Tu dung truoc ten -> loai. Da _fold (khong dau, chu thuong).
 _TU_LOAI = [
-    (r"line|chuyen|day chuyen", "line"),
-    (r"may|machine|thiet bi|equipment", "máy"),
-    (r"model|ma model", "model"),
+    (r"line|chuyen|day chuyen|" + _han("라인"), "line"),
+    (r"may|machine|thiet bi|equipment|" + _han("설비", "머신", "기계"), "máy"),
+    (r"model|ma model|" + _han("모델"), "model"),
     (r"vat tu|material|linh kien|nguyen lieu", "vật tư"),
-    (r"cong doan|process", "công đoạn"),
+    # "tram" / "station": ten danh muc cong doan ghi "tram: FUSING" -> nguoi dung goi cong doan la tram
+    (r"cong doan|process|tram|station|workstation|" + _han("공정"), "công đoạn"),
     (r"ncc|nha cung cap|supplier", "NCC"),
 ]
+# "mấy" (bao nhieu) qua _fold cung thanh "may" -> chi coi la tu loai may khi cau goc khong co "mấy" ma khong co "máy"
+_MAY_BAO_NHIEU_RE = re.compile(r"(?<!\w)mấy(?!\w)")
+_MAY_THAT_RE = re.compile(r"(?<!\w)(?:máy|may|machine|thiết bị|thiet bi|equipment|설비|머신|기계)(?!\w)")
+
+
+def _chi_la_may_bao_nhieu(text: Any) -> bool:
+    import unicodedata
+
+    t = unicodedata.normalize("NFC", str(text or "")).lower()[:MAX_KY_TU]
+    return bool(_MAY_BAO_NHIEU_RE.search(t)) and not _MAY_THAT_RE.search(t)
 _TU_TRUOC_RE = [(re.compile(r"(?:^|\W)(?:%s)\s*[:=]?\s*$" % p), loai) for p, loai in _TU_LOAI]
 
 # Ten chi la mot tu thong dung (co trong cau binh thuong / ten bo phan): bat buoc co tu loai dung truoc.
@@ -149,6 +165,8 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     Them khoa CHI khi co: bo = {khoa: [ma...]} (cau neu >= 2 ma cung khoa -> khoa do khong loc), cau_dai = True (cau bi
     cat ma phan cat co ten), ghi_chu = [(vi, en)] uoc theo bo loc cua rieng ten goi. Ghi chu THAT (pham vi theo bo loc
     cuoi cung) do planner._merge_ten_goi tao.
+    sai_loai = {"ten_goi", "loai", "khoa", "lua_chon": [lua chon]} khi cau noi ro loai ("model front flange") ma ten
+    goi chi co ung vien loai khac (tru "may": tim_may lo) -> filters rong, noi goi hoi lai; lua_chon rong = khong thay.
     """
     out: Dict[str, Any] = {"filters": {}, "mo_ho": []}
     fac = api_code(str(factory or ""))
@@ -161,15 +179,31 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
         return out
     taken: List[tuple] = []
     found = []
+    may_bao_nhieu = None
+    sai_loai: List[tuple] = []
     for k, muc in names:
         for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
             a, b = m.span()
             if any(a < y and x < b for x, y in taken):
                 continue
             loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
+            if loai == "máy" and not any(c["loai"] == loai for c in muc):
+                if may_bao_nhieu is None:
+                    may_bao_nhieu = _chi_la_may_bao_nhieu(text)
+                if may_bao_nhieu:
+                    loai = None     # "mấy main box" la hoi so luong, khong phai "may main box"
             cands = muc
             if loai and any(c["loai"] == loai for c in muc):
                 cands = [c for c in muc if c["loai"] == loai]
+            elif loai:
+                # B65-7 luot 4: nguoi dung noi ro loai ma ten goi khong co ung vien loai do -> khong lay ung vien sai
+                # loai lang le. Khong chiem cho: ten ngan hon DUNG loai trong cung cum van duoc xet.
+                # Rieng "may": tim_may co duong bao "khong thay may" (may_khong_thay) -> bo qua de duong do lo.
+                # Loai khac (line / model / cong doan / vat tu / NCC) khong co duong bao rieng: bo qua = tra so toan
+                # nha may cho cau hoi ve mot ten (reviewer L4: "model front flange" ra {} im lang) -> ghi lai de hoi.
+                if loai != "máy":
+                    sai_loai.append((a, b, loai, _lua_chon(muc)))
+                continue
             elif k in TEN_CAN_TU_TRUOC and len({c["loai"] for c in muc}) < 2:
                 # tu thong dung, khong co tu loai -> coi la chu thuong, khong loc. Rieng ten cua hai loai tro len
                 # (SHAFT, BASE TMS) van hoi lai (ke hoach B07b: trung loai ma khong noi loai thi hoi) — hoi thua
@@ -177,8 +211,24 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 continue
             taken.append((a, b))
             found.append((a, _lua_chon(cands)))
-    found.sort(key=lambda x: x[0])
     want = set(_ds_chon(chon))
+    hoi_sai_loai = None
+    giu: List[tuple] = []
+    for a, b, loai, opts in sai_loai:
+        # cum da co ten dung loai / ten sai loai dai hon trong cung cho -> khong hoi them
+        if any(a < y and x < b for x, y in taken) or any(a < y and x < b for x, y, _, _ in giu):
+            continue
+        giu.append((a, b, loai, opts))
+        # nguoi dung da bam (hoac go thang ma) mot ung vien -> lay dung ung vien do, khong hoi lai
+        hit = [o for o in opts if o["ma"].upper() in want]
+        if len(hit) != 1:
+            hit = [o for o in opts if _co_trong_cau(o["ma"], s)]
+        if len(hit) == 1:
+            found.append((a, hit))
+        elif hoi_sai_loai is None or a < hoi_sai_loai["vi_tri"]:
+            hoi_sai_loai = {"ten_goi": opts[0]["ten_goi"] if opts else s[a:b], "loai": loai, "khoa": KHOA_LOC[loai],
+                            "lua_chon": opts, "vi_tri": a}
+    found.sort(key=lambda x: x[0])
     theo_khoa: Dict[str, List[Dict[str, Any]]] = {}
     for _, opts in found:
         if len(opts) > 1:
@@ -196,6 +246,11 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
             out["mo_ho"] = opts
     if out["mo_ho"]:
         # con mot ten chua chot thi chua loc gi: hoi xong se chay lai ca cau
+        return out
+    if hoi_sai_loai is not None:
+        # Cung luat: con mot ten nguoi dung neu ma chua biet la gi -> chua loc, hoi (app.py dung cau tu khoa nay).
+        hoi_sai_loai.pop("vi_tri", None)
+        out["sai_loai"] = hoi_sai_loai
         return out
     # Hai ten cung mot khoa ("line rotor a va line stator a"): bo loc chi nhan MOT ma moi khoa (scope_filters chua loc
     # danh sach ma) -> giu ma dau la tra so cua mot thu cho cau hoi hai thu. Khong loc khoa do va noi ro (luat "khong
@@ -252,9 +307,17 @@ KHOA_ANH_EM = {
 }
 
 
-def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any) -> List[tuple]:
+# ten khoa tieng Han cho ghi chu ko (chu SP 19/10 H74: vi / en / ko)
+_TEN_KHOA_KO = {"lineCode": "라인", "equipmentCode": "설비", "modelCode": "모델", "materialCode": "자재",
+                "processCode": "공정", "partnerCode": "공급사"}
+
+
+def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any, co_ko: bool = False) -> List[tuple]:
     """Ghi chu cho khoa khong loc vi cau neu >= 2 ma. Pham vi doc tu `filters` dua vao — planner goi lai voi bo loc
-    CUOI CUNG (sau resolver), khong doan."""
+    CUOI CUNG (sau resolver), khong doan. co_ko=True -> bo ba (vi, en, ko).
+
+    Chu SP 19/10 (H74): cau DAU phai noi ro "day la so toan <pham vi>, chua tach theo <cac ma> ban hoi" — nguoi doc
+    luot qua cau dau van khong tuong so do la cua tung line."""
     out = []
     if not bo:
         return out
@@ -265,16 +328,21 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     fac = api_code(str(f.get("factoryCode") or factory or "")) or str(factory or "")
     if lines:
         pv_vi, pv_en = "toàn line %s" % ", ".join(lines), "the whole line %s" % ", ".join(lines)
+        pv_ko = "라인 %s 전체" % ", ".join(lines)
     else:
-        pv_vi, pv_en = "toàn nhà máy %s" % fac, "the whole factory %s" % fac
+        pv_vi, pv_en, pv_ko = "toàn nhà máy %s" % fac, "the whole factory %s" % fac, "공장 %s 전체" % fac
     for khoa, codes in bo.items():
         vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
+        ko = _TEN_KHOA_KO.get(khoa, khoa)
         ma = ", ".join(codes)
-        out.append((
-            "Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là %s, không riêng %s nào."
-            % (len(codes), vi, ma, vi, pv_vi, vi),
-            "The question names %d %s (%s) — Sun cannot split by %s yet; figures cover %s, not each %s."
-            % (len(codes), ens, ma, en, pv_en, en)))
+        g = ("Đây là số %s, chưa tách theo %s bạn hỏi. Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là "
+             "%s, không riêng %s nào." % (pv_vi, ma, len(codes), vi, ma, vi, pv_vi, vi),
+             "These figures are for %s, not split by %s as you asked. The question names %d %s (%s) — Sun cannot "
+             "split by %s yet; figures cover %s, not each %s." % (pv_en, ma, len(codes), ens, ma, en, pv_en, en))
+        if co_ko:
+            g += ("이 수치는 %s 기준이며, 질문하신 %s별로 나누지 않았습니다. 질문에 %s %d개(%s)가 있지만 Sun은 아직 "
+                  "%s별로 나누지 못합니다." % (pv_ko, ma, ko, len(codes), ma, ko),)
+        out.append(g)
     return out
 
 
@@ -358,3 +426,42 @@ def la_ma_bi_cat(gia_tri: Any, khoa: str, ma: Any, factory: Any = None) -> bool:
 def nhan_lua_chon(o: Dict[str, Any]) -> str:
     """'ma — ten danh muc' cho nut hoi lai (main box: 5 nut cung ten danh muc, ma moi phan biet duoc)."""
     return "%s — %s" % (o["ma"], o["ten_danh_muc"] or o["ten_goi"])
+
+
+def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
+    """Cau hoi lai cho tim_ten_goi(...)["sai_loai"]: noi ro loai nguoi dung neu KHONG co ten do, ten do la gi, roi hoi
+    (B65-7 L4 reviewer: ten nguoi dung neu khong bao gio bi bo ma cau tra loi khong nhac). Ham thuan, khong I/O."""
+    lg = str(lang or "vi").strip().lower()
+    ngon = "ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en")
+    ten = str(sl.get("ten_goi") or "")
+    nm = str(nha_may or "")
+    khoa = sl.get("khoa") or ""
+    opts = [o for o in (sl.get("lua_chon") or []) if isinstance(o, dict) and o.get("ma")]
+    l_vi, l_en, _ = _TEN_KHOA.get(khoa, (khoa,) * 3)
+    l_ko = _TEN_KHOA_KO.get(khoa, khoa)
+    if not opts:
+        if ngon == "vi":
+            return "Mình không tìm thấy %s “%s” ở nhà máy %s. Bạn ghi rõ tên hoặc mã giúp mình." % (l_vi, ten, nm)
+        if ngon == "ko":
+            return "%s 공장에서 %s “%s”을(를) 찾지 못했습니다. 정확한 이름이나 코드를 알려 주세요." % (nm, l_ko, ten)
+        return "I could not find %s “%s” at factory %s. Please give the exact name or code." % (l_en, ten, nm)
+    khoa_c = {o.get("khoa") for o in opts}
+    k_c = next(iter(khoa_c)) if len(khoa_c) == 1 else ""
+    c_vi, c_en, c_ens = _TEN_KHOA.get(k_c, ("mã", "code", "codes"))
+    c_ko = _TEN_KHOA_KO.get(k_c, "코드")
+    if len(opts) == 1:
+        ma = opts[0]["ma"]
+        cau = {"vi": "Không có %s “%s” ở nhà máy %s; “%s” là %s %s — ý bạn là %s này?"
+                     % (l_vi, ten, nm, ten, c_vi, ma, c_vi),
+               "en": "There is no %s “%s” at factory %s; “%s” is %s %s — did you mean this %s?"
+                     % (l_en, ten, nm, ten, c_en, ma, c_en),
+               "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) %s %s입니다 — 이것을 말씀하신 건가요?"
+                     % (nm, l_ko, ten, ten, c_ko, ma)}[ngon]
+    else:
+        cau = {"vi": "Không có %s “%s” ở nhà máy %s; “%s” ứng với %d %s khác nhau — ý bạn là mã nào?"
+                     % (l_vi, ten, nm, ten, len(opts), c_vi),
+               "en": "There is no %s “%s” at factory %s; “%s” matches %d different %s — which one do you mean?"
+                     % (l_en, ten, nm, ten, len(opts), c_ens),
+               "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) 서로 다른 %s %d개에 해당합니다 — 어느 것을 말씀하시나요?"
+                     % (nm, l_ko, ten, ten, c_ko, len(opts))}[ngon]
+    return cau + "\n" + "\n".join("• **%s** (%s)" % (nhan_lua_chon(o), o.get("loai")) for o in opts)
