@@ -763,6 +763,8 @@ UNIT = [
     ("B76 tester — ko HH:MM không đọc nhầm, phân lớp qua_nua_dem/dao, cổng sản lượng khung chưa tới qua /analyze (en/ko/vi)", ["tests/test_b76_tester.py"], ""),
     # <3 s, khong Groq/MES: B77 lich ca loi token het han (401/601/TokenHong) != thieu quyen (403)
     ("B77 — lich_hom_nay(bao_loi) tách token hết hạn ('_loi': 'token') khỏi thiếu quyền; _nhip_cho_bang cho đi qua; ghi chú 'phiên đăng nhập MES hết hạn' vi/en; bao_loi=False giữ None", ["tests/test_b77.py"], ""),
+    # <3 s, khong Groq/MES: B82 lich loi 601 cau hinh FeatureCode -> mes (khong token); locale rong -> vi o ten_loai/nhan_loai
+    ("B82 — lich_hom_nay: 601 FeatureCode/cấu hình → '_loi': 'mes' (không 'token'); thuc_the.ten_loai / ten_goi_map.nhan_loai locale rỗng → tiếng Việt", ["tests/test_b82.py"], ""),
     ("B77 tester — lich_hom_nay nhãn token/quyền/mes (biên status, 601 featureCode, ngày rác), _LICH_LUOT không chứa _loi, DJVN, ghi chú vi/en; đột biến token→quyền / bỏ nhánh token → đỏ", ["tests/test_b77_tester.py"], ""),
     ("B75 tester — so_y_luoc: N lớn có nguồn, N+1/bịa vẫn bắt, đột biến m1-m5 trên bản sao nguồn; moc_noi_tai lịch lỗi: ưu tiên, giá trị lạ, DJVN/kỳ nhiều ngày/bảng rỗng", ["tests/test_b75_tester.py"], ""),
     # <2 s, khong Groq/MES: B73 hoi quy H1859.10 — "chi tiet la loi gi" giu chieu symptom (khong detail), ty le loi van join defect_percent

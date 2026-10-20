@@ -49,7 +49,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from . import data_notes, mes_gateway, mes_token, phan_trang
-from .errors import MesAuthError, la_loi_token
+from .errors import MesAuthError, la_loi_cau_hinh, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
 
@@ -480,7 +480,8 @@ class OeeService:
         except MesAuthError as e:
             # B62d: luong phu nen khong nem lai, chi ghi nhan token hay quyen de van hanh phan biet
             # B77: token het han / hong (la_loi_token: TokenHong, 401/601) != thieu quyen (403) -> ghi chu dung ly do
-            _ld = "token" if la_loi_token(e) else "quyen"
+            # B82: 601 do FeatureCode / cau hinh Sun (la_loi_cau_hinh) KHONG phai token het han -> "mes" (loi he thong)
+            _ld = "mes" if la_loi_cau_hinh(e) else ("token" if la_loi_token(e) else "quyen")
             logger.info("[LichCa] %s: MES tu choi (%s)", factory, _ld)
             return {"_loi": _ld} if bao_loi else None
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
