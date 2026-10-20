@@ -147,15 +147,19 @@ for kind in SVC:
             check("%s/%s tp=%d trang cuoi rong khong cat" % (kind, vname, tp), r["tr"] == [] and r["calls"] == list(range(pos + 1)), (r["calls"], r["tr"]))
         for tp in (0, -3, "abc", None, True, float("nan"), float("inf"), "1e3", "٣", [], {}):
             r = fetch(kind, lambda p, mk=mk, tp=tp: mk(tp) if p == 1 else pg(2, 5, p * 10))
-            check("%s/%s tp-rac %r o trang giua -> het, khong cat (C20)" % (kind, vname, tp), r["tr"] == [] and r["calls"] == [0, 1], (r["calls"], r["tr"]))
+            # B72b: trang 0 da bao tp=5 -> tp rac o trang giua khong xoa duoc tong da nho -> cat + unreadable
+            check("%s/%s tp-rac %r o trang giua -> cat unreadable (nho tong 5)" % (kind, vname, tp),
+                  r["calls"] == [0, 1] and len(r["tr"]) == 1 and r["tr"][0]["reason"] == UNR
+                  and r["tr"][0]["pages"] == 2 and r["tr"][0]["total_pages"] == 5, (r["calls"], r["tr"]))
 
-# GHI NHAN (khong tinh loi): totalPages chi doc duoc o trang truoc, trang giua la {} khong co tp -> dung im lang.
-# Dung dac ta S1 ("giu luat C20") nhung van thieu trang ma khong ghi chu -> xem bao cao NEN SUA SAU.
+# B72b: totalPages chi doc duoc o trang truoc, trang giua la vo khong co tp -> nho tong 5 -> cat + unreadable.
 for kind in SVC:
     for nm, b in (("data-null", {"data": None}), ("data-list-rong", {"data": []}), ("data-dict-rong", {"data": {}}),
                   ("data-str", {"data": "x"})):
         r = fetch(kind, lambda p, b=b: b if p == 1 else pg(2, 5, p * 10))
-        check("%s %s: khong nem, dung o trang 2 (hanh vi hien tai)" % (kind, nm), r["err"] is None and r["calls"] == [0, 1], (r["calls"], r["err"]))
+        check("%s %s: khong nem, dung o trang 2, cat unreadable total 5" % (kind, nm),
+              r["err"] is None and r["calls"] == [0, 1] and len(r["tr"]) == 1 and r["tr"][0]["reason"] == UNR
+              and r["tr"][0]["pages"] == 2 and r["tr"][0]["total_pages"] == 5, (r["calls"], r["err"], r["tr"]))
 
 # ---- 2. tran MES_MAX_PAGES: trang rong truoc tran -> unreadable (khong phai cap) ----
 for kind in SVC:

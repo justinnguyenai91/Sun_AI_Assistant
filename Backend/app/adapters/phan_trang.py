@@ -77,13 +77,25 @@ def buoc_tiep(page, tong, so_dong, tran, kich_thuoc) -> str:
         return "het"
 
 
-def cat_giua(page, data) -> bool:
-    """B72: True khi trang `page` la vo (khong co content dang list) nhung totalPages doc duoc va con trang sau.
-    Nguoi goi phai mark_truncated(REASON_UNREADABLE) roi dung; tong khong doc duoc -> False (giu luat C20)."""
+def doc_tong_nho(tong_nho, data) -> Optional[int]:
+    """B72b: tong trang LON NHAT da doc duoc o cac trang truoc va trang nay (None = chua tung doc duoc).
+    Lay lon nhat: tong tang giua chung thi tin so moi; trang vo khong co totalPages thi dung so da nho."""
     try:
-        if not isinstance(data, dict):
-            return False
-        tp = doc_tong_trang(data.get("totalPages"))
+        tp = doc_tong_trang(data.get("totalPages")) if isinstance(data, dict) else None
+        cu = tong_nho if isinstance(tong_nho, int) and not isinstance(tong_nho, bool) and tong_nho >= 1 else None
+        if tp is None:
+            return cu
+        return tp if cu is None else max(cu, tp)
+    except Exception:
+        return None
+
+
+def cat_giua(page, data, tong_nho=None) -> bool:
+    """B72: True khi trang `page` la vo (khong co content dang list) nhung tong trang biet duoc va con trang sau.
+    B72b: tong lay tu trang nay hoac tu `tong_nho` (tong lon nhat o trang truoc) vi trang vo co the khong mang
+    totalPages. Nguoi goi phai mark_truncated(REASON_UNREADABLE) roi dung; tong chua tung biet -> False (luat C20)."""
+    try:
+        tp = doc_tong_nho(tong_nho, data)
         return tp is not None and page + 1 < tp
     except Exception:
         return False
