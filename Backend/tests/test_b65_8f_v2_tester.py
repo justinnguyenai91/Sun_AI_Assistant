@@ -47,6 +47,19 @@ for nhan, BANG in (("[LOI PHAI SUA 8f]", DUOI_8F), ("[LOI PHAI SUA cu]", DUOI_CU
                         check("%s co buoi khong duoc ra ca ngay/ky im lang (WIN dung hoac ASK): %r" % (nhan, q),
                               c in ("WIN", "ASK") or c == "CA None", c)
 
+# v4 (S3 20/10): dai so do THAP PHAN + buoi + moc — cung lop "buoi + don vi do + moc -> hoi lai" cua vong 4
+SO_TP = ["0.5-1.5", "2.5-3", "0.25-8", "1-2.5", "7,5-9", "0.85-0.90"]
+DUOI_TP = {"vi": ["kg hôm qua", "mm hôm qua", "độ hôm qua", "% hôm qua"], "en": ["kg yesterday", "mm yesterday"],
+           "ko": ["kg 어제", "mm 어제"]}
+for lang, ds in DUOI_TP.items():
+    for b in BUOI[lang]:
+        for s in SO_TP:
+            for d in ds:
+                for q in ("%s %s %s" % (b, s, d), "%s %s %s" % (s, b, d)):
+                    c = cls(q)
+                    check("[LOI PHAI SUA v4 thap phan] co buoi khong duoc ra ca ngay/ky im lang: %r" % q,
+                          c in ("WIN", "ASK") or c == "CA None", c)
+
 # doi chung: khong buoi -> giu nhu coder (ca ngay hop le); co buoi + moc mo dau -> giu khung / hoi lai
 for q in ("7-9 phút hôm qua", "lỗi 7-9 mm hôm qua", "7-9 kg yesterday"):
     check("khong buoi giu ca ngay: %r" % q, cls(q).startswith("CA") and cls(q) != "CA None", cls(q))

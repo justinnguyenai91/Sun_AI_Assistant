@@ -67,8 +67,9 @@ check("kich thuoc bo so sanh > 8000 cau", sum(dem.values()) > 8000, sum(dem.valu
 sua_dung = sum(v for (nh, o, n), v in dem.items() if nh == "dv" and o == "WIN" and n != "WIN")
 check("co cau don vi that duoc sua (goc WIN -> khong WIN)", sua_dung > 300, sua_dung)
 # moc mo dau khong doi so voi goc (khung gio gan moc van la khung gio)
-doi = sum(v for (nh, o, n), v in dem.items() if nh in ("dv_moc", "moc") and o != n)
-check("duoi tao thanh moc: khong doi loai so voi goc", doi == 0, doi)
+# B65-8g: buoi dung SAU moc ("7-9 hom qua sang") truoc kia ra CA im lang -> nay ASK (QUYET S1); doi khac van cam.
+doi = sum(v for (nh, o, n), v in dem.items() if nh in ("dv_moc", "moc") and o != n and (o, n) != ("CA", "ASK"))
+check("duoi tao thanh moc: khong doi loai so voi goc (tru CA -> ASK, B65-8g)", doi == 0, doi)
 # 342 cau don vi that tran co buoi (goc WIN) khong thanh gio; cau KHONG buoi giu nhu vong 2
 dv_khong_gio = sum(v for (nh, o, n), v in dem.items() if nh == "dv" and o == "WIN" and n != "WIN")
 check("don vi that tran co buoi: 342 cau khong thanh gio", dv_khong_gio == 342, dv_khong_gio)
