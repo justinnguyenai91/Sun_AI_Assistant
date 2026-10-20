@@ -32,6 +32,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.ai import lich_ca as L  # noqa: E402
 from app.ai import phep_tinh as P  # noqa: E402
 from app.planner import chi_so as C  # noqa: E402
+from app.response_blocks import column_label  # noqa: E402
 
 fails = 0
 n_ca = 0
@@ -329,7 +330,7 @@ def kt(kq):
 def phan_b():
     # tong
     r = T("tong", SX, cot="totalActualQty")
-    check("B1 tong san luong 1450", gt(r) == 1450 and not kt(r) and r["cong_thuc"] == "Σ totalActualQty", r)
+    check("B1 tong san luong 1450", gt(r) == 1450 and not kt(r) and r["cong_thuc"] == "Σ " + column_label("totalActualQty", "vi") and "totalActualQty" not in r["cong_thuc"], r)
     r = T("tong", SX, cot="plan_attainment_percent")
     check("B1 tong cot % bi tu choi vi la ty le", gt(r) is None and "tỷ lệ" in kt(r), r)
     r = T("tong", LOI_CHI_PCT, cot="defect_percent")
