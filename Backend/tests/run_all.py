@@ -1150,6 +1150,10 @@ UNIT = [
     ("B65-3c lượt 1 tester — mốc nội tại: số trong lời ⊂ tap_hop_le (vi/en), 500 line ≤ 900 ký tự, plan=0/NaN/chuỗi, "
      "now trước/đúng biên/sau ca, lịch NaN không ném, 7 đột biến (DJVN, ky_mo, nhiều ngày, dấu nhịp, Σ/Σ, bất thường, chiều)",
      ["tests/test_moc_noi_tai_tester.py"], ""),
+    # ~3 s, oee_service gia: moc noi tai noi vao nhan_dinh/van_ban (ky mo/dong x TMS/DJVN, cat 1500 giu dong moc) + app._nhip_cho_bang
+    ("B65-3d lượt 2 — mốc nội tại nối vào nhan_dinh + app: lich_hom_nay đúng 1 lần (TMS kỳ mở 1 ngày), kỳ đóng/nhiều "
+     "ngày/DJVN không gọi lịch, MES lỗi/MesAuthError không ném (nhịp None + ghi chú), mọi số ⊂ tap_hop_le, 3 đột biến",
+     ["tests/test_b65_3d_l2.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),

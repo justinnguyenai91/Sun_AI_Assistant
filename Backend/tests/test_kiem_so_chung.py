@@ -576,8 +576,8 @@ def phan_e():
     Planner.loi, Planner.rows = None, None
     LLM.analysis = "Sản lượng L1 là 100, L2 là 80; tổng 180 sản phẩm, đạt 60% kế hoạch, L1 đạt 50%."
     _so_sanh(client, "synthesis_dung", "sản lượng hôm nay theo line", data, so_la=[])
-    LLM.analysis = "Sản lượng L1 là 100, L2 là 80; trung bình đạt 65% kế hoạch, chênh 20 sp."
-    _so_sanh(client, "synthesis_bia", "sản lượng hôm nay theo line", data, so_la=["65%", "20"])
+    LLM.analysis = "Sản lượng L1 là 100, L2 là 80; trung bình đạt 65% kế hoạch, chênh 21 sp."
+    _so_sanh(client, "synthesis_bia", "sản lượng hôm nay theo line", data, so_la=["65%", "21"])
     # 2. synthesis chet -> tom tat du phong (ma tinh)
     LLM.analysis = None
     _so_sanh(client, "tom_tat_du_phong", "sản lượng hôm nay theo line", data, so_la=[])

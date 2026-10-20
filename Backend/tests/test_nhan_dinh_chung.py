@@ -33,6 +33,7 @@ for _k, _v in ENV.items():
     os.environ.setdefault(_k, _v)
 
 from app.dw import gio_vn  # noqa: E402
+from app.ai import kiem_so as K_  # noqa: E402
 from app.ai import nhan_dinh as N  # noqa: E402
 from app.ai import synthesis as S  # noqa: E402
 from app.ai import chi_ra_top as CRT  # noqa: E402
@@ -370,6 +371,33 @@ check("C generate_insights lech z: 'Tỷ lệ đạt lệch bất thường (z='
                                                                           for m in msgs), msgs)
 check("C generate_insights rong / rac", InsightsGenerator.generate_insights([], locale="vi") == {"insights": [], "suggestions": []}
       and isinstance(InsightsGenerator.generate_insights([None, "x"], locale="en"), dict))
+
+# ------------------------------------------------------------------ B65-3d L2. moc noi tai trong nhan_dinh / van_ban
+dat_gio(2026, 10, 14, 10, 15)
+nd_m = N.nhan_dinh([dict(r) for r in LINE], "production", ky=KY_MO, nguon={"factory": "FAC01"})
+vb_m = N.van_ban(nd_m, True)
+check("L2 ky mo: nd['moc'] co ke hoach + ngang hang, nhip None (khong co lich)",
+      isinstance(nd_m.get("moc"), dict) and nd_m["moc"]["ke_hoach"]["co"] and nd_m["moc"]["nhip"] is not None
+      and nd_m["moc"]["nhip"]["co"] is False, nd_m.get("moc"))
+check("L2 ky mo: van_ban co cau 'chưa đánh giá cuối ngày' + khoi MOC NOI TAI sau cac dong 'toàn bảng'",
+      "chưa đánh giá cuối ngày" in vb_m and "MỐC NỘI TẠI" in vb_m
+      and next(i for i, d in enumerate(vb_m.split("\n")) if d.startswith("MỐC"))
+      > max(i for i, d in enumerate(vb_m.split("\n")) if "toàn bảng" in d), vb_m)
+nd_d = N.nhan_dinh([dict(r) for r in LINE], "production", ky=KY_DONG, nguon={"factory": "FAC01"})
+vb_d = N.van_ban(nd_d, True)
+check("L2 ky dong: khong nhip, khong cau 'chưa đánh giá cuối ngày', co moc ke hoach",
+      nd_d["moc"]["nhip"] is None and "chưa đánh giá cuối ngày" not in vb_d and "Kế hoạch" in vb_d, vb_d)
+nd_j = N.nhan_dinh([dict(r) for r in LINE], "production", ky=KY_MO, nguon={"factory": "DJVN1"})
+check("L2 DJVN ky mo: nhip bo + ghi chu 'DJVN chưa có lịch ca sạch'",
+      nd_j["moc"]["nhip"]["co"] is False and "DJVN chưa có lịch ca sạch" in N.van_ban(nd_j, True))
+big = [{"lineCode": "X%03d" % i, "totalPlanQty": 1000 + i, "totalActualQty": 100 + 7 * i, "totalDefectQty": i}
+       for i in range(300)]
+vb_b = N.van_ban(N.nhan_dinh(big, "production", ky=KY_MO, nguon={"factory": "FAC01"}), True)
+check("L2 bang 300 line: <= 1500 va khoi MOC NOI TAI con (cat phan sau)", len(vb_b) <= 1500 and "MỐC NỘI TẠI" in vb_b, vb_b)
+check("L2 moi so van_ban ky mo ⊂ tap_hop_le({'nhan_dinh': [nd]})",
+      not K_.kiem(vb_m, None, {"nhan_dinh": [nd_m]})["so_la"], K_.kiem(vb_m, None, {"nhan_dinh": [nd_m]})["so_la"])
+check("L2 khong 'không đạt' do moc (chua nguong)", "không đạt" not in vb_m, vb_m)
+dat_gio(2026, 10, 14, 10, 15)
 
 # ------------------------------------------------------------------ D. grep gac
 APP = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app"))
