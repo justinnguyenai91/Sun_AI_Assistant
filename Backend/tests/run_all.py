@@ -747,6 +747,7 @@ UNIT = [
     ("B62c token hết hạn: MesAuthError mang status; error_code no_permission:token_het_han chỉ khi 401/601 + token người dùng; /files/mes log lý do; đột biến m1-m6", ["tests/test_b62c_het_han.py"], ""),
     # <1 s, Python thuan: B62e la_loi_token nhan status chuoi; _cfg_err dung chung la_loi_cau_hinh
     ("B62e — la_loi_token: status '401'/'601' chuỗi như số, 403/None/bool/chuỗi lạ giữ 'quyền'; app.py _cfg_err dùng errors.la_loi_cau_hinh", ["tests/test_b62e.py"], ""),
+    ("B62e tester — la_loi_cau_hinh == inline cu, _ma_http biên, subprocess hành vi độc lập cwd", ["tests/test_b62e_tester.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),
