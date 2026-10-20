@@ -349,14 +349,17 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
             "KY NAY CHUA KET THUC — so lieu moi tinh den %s ngay %s. "
             "Ke hoach trong bang la ke hoach CA %s, con san luong thuc te moi la phan lam duoc den gio. "
             # B65-1 (H38 a): bo "uoc tinh kha nang hoan thanh" — du bao la LLM tu tinh, khong co trong du lieu
-            "VI VAY: khong cham, khong goi ty le dat thap la 'kem', khong noi OEE thap (OEE dang chia cho "
+            # B78: giu CA HAI y — cum cam noi ro "dat / khong dat KPI" (mat tu e90e86a) + "khong cham"
+            "VI VAY: TUYET DOI khong ket luan 'dat / khong dat KPI'; khong cham, khong goi ty le dat thap la 'kem', "
+            "khong noi OEE thap (OEE dang chia cho "
             "thoi gian lam viec ca ngay theo lich), khong du bao. Hay noi ro day la TIEN DO den %s, "
             "va neu can thi nhac nguoi dung hoi lai sau khi %s ket thuc."
             % (hhmm, today, "ngay" if same_day else "ky", hhmm, "ca" if same_day else "ky")
         )
     return (
         "THIS PERIOD IS STILL RUNNING - figures are only up to %s on %s. The plan column covers the whole %s "
-        "while actual output is only what has been produced so far. Therefore: do not score, never "
+        "while actual output is only what has been produced so far. Therefore: NEVER conclude KPI 'met / not met' "
+        "(pass/fail); do not score, never "
         "call the attainment 'poor', do not call OEE low (its denominator is the full scheduled day), and do not "
         "forecast. Describe PROGRESS so far instead."
         % (hhmm, today, "day" if same_day else "period")
