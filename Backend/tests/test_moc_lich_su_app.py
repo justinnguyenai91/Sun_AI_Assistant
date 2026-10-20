@@ -239,6 +239,24 @@ def bo_kiem(api):
     r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc={"factoryCode": "FAC01", "limit": 50, "lineCode": ""})
     check("D3 loc rong / limit khong phai bo loc -> van so", r and r[0]["co"], r)
 
+    # --- D4. bo khoa IN THAT tu QueryBuilder/tool_selector (offline, khong MES/Groq): finalYn/reflect/factoryCode/from/to
+    # la khoa he thong, tuong duong kho (chu SP 30/09) -> van co lich su; chi line cua nguoi dung moi bo + ghi chu.
+    f_san_luong = {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30", "finalYn": "Y", "reflect": "Y"}
+    f_oee = {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30"}
+    f_line = {"factoryCode": "TMS", "lineCode": "CA01", "from": "2026-09-01", "to": "2026-09-30"}
+    for ten, f, co in (("D4a san luong TMS (finalYn+reflect mac dinh)", f_san_luong, True),
+                       ("D4b OEE TMS", f_oee, True), ("D4c san luong line CA01", f_line, False)):
+        k = KhoGia(po=po_theo_khoang)
+        r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=f)
+        if co:
+            check(ten + ": co lich su, khong ghi chu loc", r and r[0]["co"] and "lọc" not in " ".join(r[0].get("ghi_chu") or []), r)
+        else:
+            check(ten + ": bo lich su + ghi chu lineCode", k.so_luot_kho() == 0 and r and not r[0]["co"]
+                  and "lineCode" in r[0]["ghi_chu"][0], r)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(f_san_luong, finalYn="N"))
+    check("D4d finalYn=N khong phai khoa hep (he thong) -> van so", r and r[0]["co"], r)
+
     # --- E. Σ/Σ, OEE, van ban, kiem so
     k = KhoGia(po=po_theo_khoang)
     r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"))
@@ -337,6 +355,13 @@ def dot_bien(api):
              lambda: setattr(A, "_lich_su_cho_bang", sua("_lc.ky_con_chay_sx(k_den)",
                                                           "gio_vn.ky_con_chay(k_den, _gio_hien_tai().date())")),
              lambda: setattr(A, "_lich_su_cho_bang", goc))
+    def doi_ds(ds):
+        return lambda: setattr(A, "_LOC_HEP_NGUOI_DUNG", ds)
+    ds_goc = A._LOC_HEP_NGUOI_DUNG
+    chay_dot("finalYn vao danh sach trang",
+             doi_ds(ds_goc + ("finalYn", "reflect")), doi_ds(ds_goc))
+    chay_dot("bo lineCode khoi danh sach trang",
+             doi_ds(tuple(x for x in ds_goc if x != "lineCode")), doi_ds(ds_goc))
     A._API_GIA = api
     chay_dot("goi API thay khi kho loi",
              lambda: setattr(A, "_lich_su_cho_bang", sua('logger.info("[Moc] lich su kho bo qua (%s)", type(e).__name__)',

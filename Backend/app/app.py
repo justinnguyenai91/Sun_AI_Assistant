@@ -1656,8 +1656,18 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         return None
 
 
-_LOC_KHONG_HEP = ("factoryCode", "factory", "from", "to", "limit", "pageSize", "page", "sort", "order", "orderBy",
-                  "sortBy", "group_by", "groupBy")
+# DANH SACH TRANG khoa loc hep cua NGUOI DUNG (rut tu scope_filters._ROW_KEYS, ten_goi_map, templates.yaml, semantic_resolver).
+# Khoa he thong planner tu them (finalYn / reflect = tuong duong kho, chu SP 30/09; factory*, from/to, limit, sort, page*,
+# state, view, month, week, searchType...) KHONG o day -> khong bi coi la loc hep. Khoa la moi: mac dinh khong chan.
+_LOC_HEP_NGUOI_DUNG = (
+    "line", "lineCode", "lineName", "linePks", "lineCodes", "lineNames", "linePk",
+    "model", "modelCode", "modelName", "modelCodes", "modelPks",
+    "equipment", "equipmentCode", "equipmentName", "equipmentPks", "machine", "machineCode",
+    "process", "processCode", "processName", "processPks", "processType", "processTypeCode", "processTypeName",
+    "shift", "shiftCode", "shiftName", "shiftPks",
+    "prodOrderNo", "poNo", "po", "material", "materialCode", "materialPks",
+    "partner", "partnerCode", "partnerPks", "defectCode", "defectName",
+)
 _CHI_SO_LICH_SU = ("oee", "plan_attainment", "defect")  # thu tu thu; chi so dau gop duoc tren bang hien thang
 
 
@@ -1688,7 +1698,7 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
         if t is None:
             return None
         hep = sorted(str(k) for k, v in (loc.items() if isinstance(loc, dict) else [])
-                     if v not in (None, "", [], {}) and k not in _LOC_KHONG_HEP)
+                     if v not in (None, "", [], {}) and k in _LOC_HEP_NGUOI_DUNG)
         if hep:
             return [{"co": False, "so": [], "line": [], "bo": [{"phia": None, "ly_do": "loc", "nhan": None}],
                      "ghi_chu": ["bảng đã lọc theo %s, kho tính cả nhà máy — chưa so lịch sử" % ", ".join(hep)[:60]]}]
