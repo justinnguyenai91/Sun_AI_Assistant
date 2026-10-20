@@ -162,6 +162,34 @@ try:
         code, b = ask(cau, P("san_luong"), factory="TMS", locale="vi")
         txt = b.get("chat_text") or ""
         check("4 vi %r khung chua toi -> co cau 'chưa tới'" % cau, "chưa tới" in txt, txt[:120])
+
+    # --- 5. (vong 2 tester) moi nhanh cau co dinh: khung chua toi -> dung MOT cau, khong so MES; khung da qua / khong khung -> khong them
+    import re as _re
+    CHs = ("chưa tới", "has not happened", "has not come", "아직 오지 않")
+    def _dem(txt):
+        return sum(txt.count(x) for x in ("Khung *", "The window *", "시간대는 아직"))
+    ghim(0, 30)
+    for cau, loc in (("OEE TMS từ 8h đến 10h", "vi"), ("lỗi TMS từ 8h đến 10h", "vi"), ("downtime TMS 8h-10h", "vi"),
+                     ("sản lượng DJVN từ 8h đến 10h hôm nay", "vi"), ("sản lượng TMS từ 8h đến 10h ngày mai", "vi"),
+                     ("TMS output between 8am and 10am", "en"), ("TMS OEE from 8am to 10am", "en"), ("TMS defects 8am-10am", "en"),
+                     ("TMS 불량 8시부터 10시까지", "ko"), ("TMS OEE 8:00부터 10:00까지", "ko"),
+                     ("sản lượng TMS từ 8h đến 10h", "en"), ("TMS output from 8am to 10am", "vi")):
+        code, b = ask(cau, P("san_luong"), factory="TMS", locale=loc)
+        txt = b.get("chat_text") or ""
+        check("5 00:30 %r/%s co cau chua toi dung 1 lan" % (cau, loc), code == 200 and _dem(txt) == 1, txt[:160])
+        check("5 00:30 %r/%s khong so MES" % (cau, loc), not NS["MES"] and SO not in json.dumps(b, ensure_ascii=False), txt[:100])
+    ghim(21, 30)
+    for cau, loc in (("sản lượng TMS từ 8h đến 10h", "vi"), ("OEE TMS từ 8h đến 10h", "vi"), ("TMS output from 8am to 10am", "en"),
+                     ("TMS 생산량 8시부터 10시까지", "ko"), ("sản lượng TMS", "vi"), ("sản lượng TMS ca đêm", "vi")):
+        code, b = ask(cau, P("san_luong"), factory="TMS", locale=loc)
+        txt = b.get("chat_text") or ""
+        check("5 21:30 %r/%s khung da qua / khong khung -> khong them" % (cau, loc), code == 200 and _dem(txt) == 0, txt[:160])
+    ghim(21, 30)
+    for cau, loc in (("sản lượng TMS từ 22h đến 23h", "vi"), ("sản lượng TMS từ 8h đến 10h ngày mai", "vi"),
+                     ("TMS output from 11pm to 11:30pm", "en"), ("TMS 생산량 내일 8시부터 10시까지", "ko")):
+        code, b = ask(cau, P("san_luong"), factory="TMS", locale=loc)
+        txt = b.get("chat_text") or ""
+        check("5 21:30 %r/%s khung chua toi -> dung 1 cau" % (cau, loc), code == 200 and _dem(txt) == 1 and not NS["MES"], txt[:160])
 finally:
     NS["restore"]()
     gio_vn.bay_gio = _GOC
