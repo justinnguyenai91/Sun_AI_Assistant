@@ -967,6 +967,11 @@ chua_co_cong_cu:
       - '\b(?:bao\s+nhieu|so\s+luong|dem|how\s+many|count|number\s+of)\b.{0,40}\bseri(?:al)?s?\b'
       - '\bseri(?:al)?s?\b.{0,40}\b(?:bao\s+nhieu|so\s+luong)\b'
       - '\b(?:luot|lan)\s+(?:san\s+pham\s+)?(?:di\s+)?qua\s+may\b'
+      # B66-noi-b: mau ko tuong duong mau vi/en ("오늘 시리얼 몇 개"). _bo_dau chuan hoa NFD nen Hangul bi tach jamo ->
+      #   viet bang \u (jamo): 시리얼=\u1109\u1175\u1105\u1175\u110b\u1165\u11af | 일련=\u110b\u1175\u11af\u1105\u1167\u11ab\u1107\u1165\u11ab\u1112\u1169 | 몇=\u1106\u1167\u11be | 개수=\u1100\u1162\u1109\u116e
+      #   Cau CO may van duoc mien boi dem_serial_plan (B66-noi).
+      - '(?:\u1109\u1175\u1105\u1175\u110b\u1165\u11af|\u110b\u1175\u11af\u1105\u1167\u11ab\s*\u1107\u1165\u11ab\u1112\u1169).{0,30}(?:\u1106\u1167\u11be|\u1100\u1162\u1109\u116e)'
+      - '(?:\u1106\u1167\u11be|\u1100\u1162\u1109\u116e).{0,30}(?:\u1109\u1175\u1105\u1175\u110b\u1165\u11af|\u110b\u1175\u11af\u1105\u1167\u11ab\s*\u1107\u1165\u11ab\u1112\u1169)'
     loai_tru:
       - '\btruy\s*vet\b'
       - '\btrace\b'
