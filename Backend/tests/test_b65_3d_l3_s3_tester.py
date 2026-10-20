@@ -285,13 +285,18 @@ def nhom_J():
     r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(co, lineCode="SA01", shift="D", modelCode="M"))
     check("J2 nhieu khoa -> bo", k.so_luot_kho() == 0 and r and not r[0]["co"], r)
     # khong phai loc hep
-    for kk, v in (("limit", 10), ("page", 1), ("pageSize", 100), ("sort", "x"), ("orderBy", "x"), ("group_by", "line"),
+    # B80 (S1 quyet J3): limit/pageSize < 1000 = bang mot phan -> HEP; nen day dung limit/pageSize = 1000 (trang du)
+    for kk, v in (("limit", 1000), ("page", 1), ("pageSize", 1000), ("sort", "x"), ("orderBy", "x"), ("group_by", "line"),
                   ("lineCode", None), ("lineCode", ""), ("lineCodes", []), ("modelCode", {})):
         loc = dict(co)
         loc[kk] = v
         k = kho_chuan()
         r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=loc)
         check("J3 %s=%r khong phai loc hep -> van so" % (kk, v), r and r[0]["co"], r)
+    for kk, v in (("limit", 10), ("pageSize", 100)):  # B80: ca cu cua J3 nay la hep
+        k = kho_chuan()
+        r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(co, **{kk: v}))
+        check("J3b %s=%r (<1000) la loc hep (B80) -> bo" % (kk, v), k.so_luot_kho() == 0 and r and not r[0]["co"], r)
     for loc in (None, [], "x", 5):
         k = kho_chuan()
         r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=loc)

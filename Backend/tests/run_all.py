@@ -1175,6 +1175,9 @@ UNIT = [
     # ~3 s, offline: B80 — state/order khong trung lap, phan trang chi trung lap khi trang dau + trang du, b1/b2/b3 cua B65-3b, dot bien
     ("B80 — khoá lọc: state/order, phân trang; ngưỡng kể lại; chi_so_cua_cot casefold",
      ["tests/test_b80.py"], ""),
+    # ~2 s, offline: B80 tester S1t — ma tran gia tri page/offset/size/limit/state/order, top-N, ke lai theo lop, templates.yaml
+    ("B80 tester — ma trận giá trị phân trang/state/order, kể lại theo lớp",
+     ["tests/test_b80_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
