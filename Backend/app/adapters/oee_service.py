@@ -458,10 +458,13 @@ class OeeService:
         logger.info(f"[OEE] {path} factory={factory} -> {len(items)} records")
         return items
 
-    async def lich_hom_nay(self, factory: str, ngay_sx: Any, token: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    async def lich_hom_nay(self, factory: str, ngay_sx: Any, token: Optional[str] = None,
+                       bao_loi: bool = False) -> Optional[Dict[str, Any]]:
         """B65-3: lich ca cua MOT ngay SX (lich_ca.doan_tu_api) cho du bao cuoi ca. Mot luot /work-calendar/search
         (from = to = ngay SX); cache cua _fetch_all khoa theo tham so nen ngay khac la khoa khac.
-        Loi MES / thieu quyen MD01010203 / ngay rac -> None (nguoi goi noi ly do, khong du bao)."""
+        Loi MES / thieu quyen MD01010203 / ngay rac -> None (nguoi goi noi ly do, khong du bao).
+        bao_loi=True (B75, chi _nhip_cho_bang): MES loi -> {"_loi": "mes"}, MesAuthError -> {"_loi": "quyen"}
+        thay cho None, de moc nhip ghi dung ly do; mac dinh False giu nguyen hanh vi cu."""
         from app.ai import lich_ca
         from app.planner.factory_registry import api_code
 
@@ -477,10 +480,10 @@ class OeeService:
         except MesAuthError as e:
             # B62d: luong phu nen khong nem lai, chi ghi nhan token hay quyen de van hanh phan biet
             logger.info("[LichCa] %s: MES tu choi (%s)", factory, "token" if la_loi_token(e) else "quyen")
-            return None
+            return {"_loi": "quyen"} if bao_loi else None
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
             logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
-            return None
+            return {"_loi": "mes"} if bao_loi else None
         return lich_ca.doan_tu_api(list(items or []), d)
 
     # ------------------------------------------------------------------ loading

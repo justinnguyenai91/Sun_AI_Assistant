@@ -20,6 +20,7 @@ import os
 import statistics
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.ai import lich_ca
 from app.dw import gio_vn
 from app.planner import chi_so
 
@@ -226,18 +227,20 @@ def _co_chi_so(rows: List[dict], ten: str) -> bool:
 def _rong(entity: Any, n: int) -> Dict[str, Any]:
     return {"entity": entity, "so_dong": n, "ky": ("", ""), "nha_may": None, "ky_mo": False, "tinh_den": None,
             "ngay": None, "tong": {}, "trang_thai": [], "bat_thuong": [], "lech": [], "xep_hang": [],
-            "xu_huong": None, "co_nguong": False, "khoa_xep_hang": None, "vuot_ke_hoach": [], "ky_mo_nguong": {}}
+            "xu_huong": None, "co_nguong": False, "khoa_xep_hang": None, "vuot_ke_hoach": [], "ky_mo_nguong": {},
+            "moc": {}}
 
 
 # ------------------------------------------------------------------ nhan dinh
 def nhan_dinh(rows: Any, entity: Any = "production", ky: Any = None, nguon: Any = None,
               nha_may: Any = None, nguong: Optional[Dict[str, Any]] = None,
-              nguong_gia_dinh: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+              nguong_gia_dinh: Optional[Dict[str, Any]] = None, nhip_line: Any = None) -> Dict[str, Any]:
     """Ban nhan dinh tat dinh cho bang `rows`. ky = (from, to); nguon = _src_plan cua app.py (factory/from/to).
 
     nguong=None -> doc danh_gia.yaml (test tiem dict gia vao day). nguong_gia_dinh = nguong nguoi dung dat trong hoi
     thoai {chi_so: {min|max}} (H50/H53: ap moi nha may); None -> nguong cua luot (dat_nguong_luot), {} -> khong
-    dung nguong nguoi dung. Khong bao gio nem loi.
+    dung nguong nguoi dung. nhip_line = lich_ca.nhip_ngay (app.py chi lay khi ky mo 1 ngay TMS) -> nd["moc"]["nhip"].
+    Khong bao gio nem loi.
     """
     try:
         ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
@@ -246,7 +249,7 @@ def nhan_dinh(rows: Any, entity: Any = "production", ky: Any = None, nguon: Any 
     if nguong_gia_dinh is None:
         nguong_gia_dinh = _NGUONG_LUOT.get()
     try:
-        return _nhan_dinh(ds, entity, ky, nguon, nha_may, nguong, nguong_gia_dinh)
+        return _nhan_dinh(ds, entity, ky, nguon, nha_may, nguong, nguong_gia_dinh, nhip_line)
     except Exception as e:  # noqa: BLE001 — ban nhan dinh hong thi bo, cau tra loi van di (khong cham gi)
         logger.warning("nhan_dinh loi (%s) -> ban rong", type(e).__name__)
         return _rong(entity, len(ds))
@@ -329,14 +332,16 @@ def dem_theo_nguong(rows: Any, nd: Any, t: str) -> Optional[Dict[str, Any]]:
 
 
 def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
-               nguong: Optional[Dict[str, Any]], gia_dinh: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               nguong: Optional[Dict[str, Any]], gia_dinh: Optional[Dict[str, Any]] = None,
+               nhip_line: Any = None) -> Dict[str, Any]:
     nd = _rong(entity, len(ds))
     d_from, d_to = _ky(ky, nguon)
     nd["ky"] = (d_from, d_to)
     nm = nha_may or (nguon.get("factory") if isinstance(nguon, dict) else None)
     nd["nha_may"] = nm
     now = gio_vn.bay_gio()
-    if d_to and gio_vn.ky_con_chay(d_to, now.date()):
+    # Theo ngay SX (06:00): 00:00-05:59 ngay D thi ngay SX D-1 con chay -> ky mo, khong cham dat/khong dat
+    if d_to and lich_ca.ky_con_chay_sx(d_to, now):
         nd["ky_mo"] = True
         nd["tinh_den"] = now.strftime("%H:%M")
         nd["ngay"] = now.date().isoformat()
@@ -427,6 +432,10 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
     # Xu huong: ky dang mo thi ky cuoi chua xong -> so sanh khap khieng, khong noi
     if tkey and not nd["ky_mo"]:
         nd["xu_huong"] = _xu_huong(ds, tkey, "plan_attainment")
+    # B65-3c: chua co nguong duyet thi so voi chinh du lieu (ngang hang / ke hoach / nhip). Tinh SAU khi nd xong vi
+    # moc doc nd (dong bat thuong, muc chung). Nam trong nd nen tap_hop_le({"nhan_dinh": nd}) tu co so moc.
+    from app.ai import moc_noi_tai
+    nd["moc"] = moc_noi_tai.tinh_moc(ds, nd, nhip_line)
     return nd
 
 
@@ -587,6 +596,17 @@ def van_ban(nd: Any, is_vi: bool = True) -> str:
         return ""
 
 
+def _van_ban_moc_dong(nd: Any, vi: bool) -> List[str]:
+    """Cac dong cua van_ban_moc (tach tung dong de bo cat theo dong cua _van_ban giu duoc dong dau, bo dong cuoi)."""
+    try:
+        from app.ai import moc_noi_tai
+        vb = moc_noi_tai.van_ban_moc(nd.get("moc"), vi)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("van_ban moc loi (%s)", type(e).__name__)
+        return []
+    return vb.split("\n") if vb else []
+
+
 def _van_ban(nd: Any, vi: bool) -> str:
     if not isinstance(nd, dict) or not (nd.get("tong") or nd.get("trang_thai")):
         return ""
@@ -603,9 +623,11 @@ def _van_ban(nd: Any, vi: bool) -> str:
     if nd.get("ky_mo"):
         dong.append(
             "- Kỳ đang mở: số liệu tính đến %s ngày %s — đây là TIẾN ĐỘ đến giờ; trạng thái mọi chỉ số là "
-            "\"kỳ đang mở\"." % (nd.get("tinh_den"), nd.get("ngay")) if vi else
+            "\"kỳ đang mở\". Kỳ/giữa ca chưa xong nên chưa đánh giá cuối ngày."
+            % (nd.get("tinh_den"), nd.get("ngay")) if vi else
             "- Period still running: figures up to %s on %s — this is PROGRESS so far; every metric's status is "
-            "\"period running\"." % (nd.get("tinh_den"), nd.get("ngay")))
+            "\"period running\". Period/shift not finished, so no end-of-day assessment yet."
+            % (nd.get("tinh_den"), nd.get("ngay")))
     for t, g in (nd.get("tong") or {}).items():
         if not isinstance(g, dict):
             continue
@@ -674,6 +696,10 @@ def _van_ban(nd: Any, vi: bool) -> str:
                                                     b["ly_do"] if vi else _LY_DO_EN.get(b["ly_do"], b["ly_do"]))
                                 for b in bt[:8])
                     + (" … (+%d)" % (len(bt) - 8) if len(bt) > 8 else "") + ".")
+    # Moc noi tai dat SAU dong ket luan chinh thuc (nguong, vuot ke hoach, bat thuong) va TRUOC lech / xep hang / xu
+    # huong: tran 1500 cat tu duoi len nen dong nguong duyet khong bi moc day mat, con moc song lau hon xep hang
+    # (ngang hang cua moc da gom xep hang).
+    dong.extend(_van_ban_moc_dong(nd, vi))
     for l_ in (nd.get("lech") or [])[:2]:
         dong.append(("- %s: %s lệch bất thường (z=%s), %s%%." if vi else "- %s: %s deviates unusually (z=%s), %s%%.")
                     % (l_["ten"], ten.get(l_["chi_so"], l_["chi_so"]), f(l_["z"]), f(l_["gia_tri"])))

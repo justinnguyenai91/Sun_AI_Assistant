@@ -1,3 +1,4 @@
+import contextvars
 import os, uuid, time
 import json
 import math
@@ -1560,8 +1561,12 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
         ghi_them = []
         if (spec.get("loai") == "du_bao_cuoi_ca" and ky_dang_chay
                 and str(nha_may).upper() in _pt.NHA_MAY_DU_BAO):
-            from app.adapters.oee_service import get_oee_service
-            doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token)
+            _dl = _LICH_LUOT.get()
+            if isinstance(_dl, dict) and _dl.get("khoa") == (fac, ngay_sx.isoformat()):
+                doan = _dl["doan"]  # da lay o _nhip_cho_bang trong luot nay
+            else:
+                from app.adapters.oee_service import get_oee_service
+                doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token)
             if isinstance(doan, dict) and doan.get("doan"):
                 lich = _lc.phut_lam(doan, now)
             elif isinstance(doan, dict):
@@ -1587,6 +1592,56 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
         return kq
     except Exception as e:  # noqa: BLE001 — phep tinh la phan them, loi thi tra loi nhu cu
         logger.warning("[PhepTinh] loi, bo qua: %s", type(e).__name__)
+        return None
+
+
+# Lich ca da lay trong luot nay (khoa = (nha may, ngay SX)): _nhip_cho_bang lay, _phep_tinh_cho_bang dung lai de
+# mot cau hoi chi ton MOT luot lich_hom_nay (khong phu thuoc cache _fetch_all)
+_LICH_LUOT: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("sun_lich_luot", default=None)
+
+
+async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
+    """B65-3c L2: lich_ca.nhip_ngay cho mốc nhịp của bảng, hoặc None (khong goi lich).
+
+    Chi goi lich khi du bon dieu kien: ky mo (cung dieu kien nhan_dinh dung cho nd["ky_mo"]), TMS (DJVN chua co lich
+    sach), from == to == ngay SX dang chay (ky nhieu ngay: phuong an a, bo nhip), bang co dong. Ky dong -> khong goi.
+    Lich qua lich_hom_nay (cache _fetch_all, dung chung _phep_tinh_cho_bang -> khong them luot MES). Loi / thieu
+    quyen -> None; moc_noi_tai.nhip tu ghi chu "khong co lich ca" / "DJVN chua co lich ca sach" / "ky nhieu ngay"."""
+    try:
+        from app.ai import lich_ca as _lc, phep_tinh as _pt
+
+        if not isinstance(rows, list) or not rows:
+            return None
+        s = nguon if isinstance(nguon, dict) else {}
+        k_tu, k_den = str(s.get("from") or "")[:10], str(s.get("to") or "")[:10]
+        now = _gio_hien_tai()
+        if not (k_den and _lc.ky_con_chay_sx(k_den, now)):
+            return None
+        ngay_sx = _lc.ngay_sx_cua(now)
+        if not ngay_sx or not (k_tu == k_den == ngay_sx.isoformat()):
+            return None
+        fac = str(s.get("factory") or "").strip()
+        if not fac:
+            return None
+        try:
+            from app.planner.factory_registry import api_code
+            nha_may = api_code(fac)
+        except Exception:  # noqa: BLE001
+            nha_may = fac
+        if str(nha_may).upper() not in _pt.NHA_MAY_DU_BAO:
+            return None
+        from app.adapters.oee_service import get_oee_service
+        doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token, bao_loi=True)
+        if isinstance(doan, dict) and doan.get("_loi"):
+            # B75: dau hieu loi chi di tiep vao nhip; du bao cuoi ca coi nhu KHONG co lich (None), khong de dict _loi lot vao
+            _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": None})
+            return {"_loi": "quyen" if doan.get("_loi") == "quyen" else "mes"}
+        _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": doan})  # ke ca None: MES loi khong goi lai
+        if isinstance(doan, dict) and doan.get("doan"):
+            return _lc.nhip_ngay(doan, now) or None
+        return None
+    except Exception as e:  # noqa: BLE001 — moc nhip la phan them, loi thi bo nhip, bang van tra loi
+        logger.warning("[Moc] nhip bo qua: %s", type(e).__name__)
         return None
 
 
@@ -1671,7 +1726,8 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
         t = f = None
     today = gio_vn.hom_nay()
     in_future = bool(f and f > today)
-    still_open = bool(t and not in_future and gio_vn.ky_con_chay(t, today))
+    from app.ai import lich_ca as _lc_so  # ngay SX 06:00: 00:00-05:59 ky hom qua van mo
+    still_open = bool(t and not in_future and _lc_so.ky_con_chay_sx(t))
 
     tail = ""
     if in_future:
@@ -3871,9 +3927,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _fs_nd = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
                           .get("filters") or {})
                 _fs_nd = _fs_nd if isinstance(_fs_nd, dict) else {}
+                _nguon_nd = {"factory": _fs_nd.get("factoryCode"), "from": _fs_nd.get("from"),
+                             "to": _fs_nd.get("to"), "entity": entity}
+                _nhip_nd = await _nhip_cho_bang(result, _nguon_nd, token=_mes_user_token)
                 _nd = _nd_mod.nhan_dinh(result, entity, ky=(_fs_nd.get("from"), _fs_nd.get("to")),
-                                        nguon={"factory": _fs_nd.get("factoryCode"), "from": _fs_nd.get("from"),
-                                               "to": _fs_nd.get("to"), "entity": entity})
+                                        nguon=_nguon_nd, nhip_line=_nhip_nd)
                 insights = insights_generator.tu_nhan_dinh(_nd, locale)
                 # B65-2: so ma tinh san (Σ/Σ, xep hang, trang thai) LLM duoc phep noi lai. Rows cua `result` khong ghi
                 # o day: analyze() tu lay planner_result.data (cung bang) -> khong tinh tap so hai lan.

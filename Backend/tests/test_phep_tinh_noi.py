@@ -90,7 +90,7 @@ class Lich:
     tra = "ca12"
 
     @staticmethod
-    async def lich_hom_nay(self, factory, ngay_sx, token=None):
+    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
         Lich.goi.append((factory, str(ngay_sx)))
         if Lich.tra == "ca12":
             return L.doan_tu_api(ca12(), ngay_sx)
@@ -392,8 +392,8 @@ def phan_d():
               FC.store.get("session:pt3:last_result_cat") is False)
         code, b = ask2(client, "hôm nay TMS được bao nhiêu", {"kind": "data", "tool": "san_luong",
                                                             "args": {"factory": "TMS"}}, "pt4")
-        check("D5 khong hoi du bao -> phep_tinh None, 0 lich (H-437) (%r)" % CAP["analysis"],
-              code == 200 and CAP["analysis"] == [None] and Lich.goi == [])
+        check("D5 khong hoi du bao -> phep_tinh None, <= 1 lich (chi cho moc nhip, B65-3d L2) (%r)" % CAP["analysis"],
+              code == 200 and CAP["analysis"] == [None] and len(Lich.goi) <= 1)
         PlannerSX.fac = "DJVN"
         code, b = ask2(client, "hôm nay DJVN đến cuối ca được bao nhiêu",
                        dict(dbp, args={"factory": "DJVN"}), "pt5")
