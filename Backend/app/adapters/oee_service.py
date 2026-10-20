@@ -479,8 +479,10 @@ class OeeService:
                                           {**common, "from": d.isoformat(), "to": d.isoformat()}, token=token)
         except MesAuthError as e:
             # B62d: luong phu nen khong nem lai, chi ghi nhan token hay quyen de van hanh phan biet
-            logger.info("[LichCa] %s: MES tu choi (%s)", factory, "token" if la_loi_token(e) else "quyen")
-            return {"_loi": "quyen"} if bao_loi else None
+            # B77: token het han / hong (la_loi_token: TokenHong, 401/601) != thieu quyen (403) -> ghi chu dung ly do
+            _ld = "token" if la_loi_token(e) else "quyen"
+            logger.info("[LichCa] %s: MES tu choi (%s)", factory, _ld)
+            return {"_loi": _ld} if bao_loi else None
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
             logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
             return {"_loi": "mes"} if bao_loi else None
