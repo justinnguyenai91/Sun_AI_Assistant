@@ -107,6 +107,12 @@ class WhService:
             resp.raise_for_status()
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:
+                # B72b: body vo ngoai cung o trang giua ma cac trang truoc da bao con trang sau -> cat + ghi chu
+                tong = phan_trang.doc_tong_nho(tong, d)
+                if page > 0 and phan_trang.cat_giua(page, d, tong):
+                    logger.warning("[WH] %s factory=%s: trang %d body vo, tong trang da biet %d -> cat", path, factory, page, tong)
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
+                    break
                 logger.warning("[WH] %s factory=%s: body khong co data/content (khoa: %s) -> 0 dong",
                                path, factory, sorted(d)[:8])
                 break

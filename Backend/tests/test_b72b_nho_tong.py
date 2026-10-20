@@ -120,6 +120,20 @@ for kind in SVC:
     calls, ids, tr = fetch(kind, lambda p: {"data": {"totalPages": 7}} if p == 1 else pg(2, 5, p * 10))
     check(kind + " vo mang tp=7 > nho 5 -> total 7", calls == [0, 1] and len(tr) == 1 and tr[0]["total_pages"] == 7, (calls, tr))
 
+# 3b. body ngoai cung vo (khong data/content) o trang giua
+BODY_VO = {"body-rong": {}, "body-message": {"message": "x"}, "body-tp-khong-data": {"totalPages": 5}}
+for kind in SVC:
+    for nm, vo in BODY_VO.items():
+        calls, ids, tr = fetch(kind, lambda p, vo=vo: vo if p == 2 else pg(2, 5, p * 10))
+        check("%s/%s trang 3 -> cat unreadable total 5" % (kind, nm),
+              calls == [0, 1, 2] and len(tr) == 1 and tr[0]["reason"] == UNR and tr[0]["pages"] == 3
+              and tr[0]["total_pages"] == 5, (calls, tr))
+        if "totalPages" not in vo:  # body mang tp=5 tu noi no la bang chung con trang sau -> cat dung
+            calls, ids, tr = fetch(kind, lambda p, vo=vo: vo if p == 2 else pg(2, 3, p * 10))
+            check("%s/%s trang cuoi (tong 3) khong cat" % (kind, nm), calls == [0, 1, 2] and tr == [], (calls, tr))
+        calls, ids, tr = fetch(kind, lambda p, vo=vo: vo)
+        check("%s/%s trang 0 khong cat" % (kind, nm), calls == [0] and tr == [], (calls, tr))
+
 # 4. cache OEE giu reason unreadable (lan 2 khong goi MES nua)
 calls, ids, tr = fetch("oee", lambda p: VO["data-null"] if p == 2 else pg(2, 5, p * 10), lan=2)
 check("oee cache giu reason unreadable", calls == [0, 1, 2] and len(tr) == 1 and tr[0]["reason"] == UNR, (calls, tr))
