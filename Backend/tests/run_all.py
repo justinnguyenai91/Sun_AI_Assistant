@@ -163,6 +163,7 @@ UNIT = [
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
+    ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
     ("OEE B53c: MES 5xx/599 -> mất kết nối, OP > 100% giữ số + ghi chú", ["tests/test_oee_b53c.py"], ""),
     ("OEE B53c: tester doc lap (factory la, bien 499/500, so lon, ranh nam, dims trung, w=0+loss am)", ["tests/test_oee_b53c_qa.py"], ""),
     ("B65-1: chỉ số chung — một bảng qua chi_so/enrich/chi_ra_top/_view_oee/ontology cùng số, gộp Σ/Σ, "
