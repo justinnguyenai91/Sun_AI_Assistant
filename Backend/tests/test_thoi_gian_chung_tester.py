@@ -263,6 +263,22 @@ _B65_8_GACH = "\\-\u2010-\u2015\u2212~\uff5e\u301c"
 
 
 def _b65_8_doi_co_chu_dich(s, a, b):
+    # B65-8 L2 (dieu phoi 17/10): find() them co "tuong_lai": True khi ca ky sau hom nay -> phan con lai phai y het cu
+    if b is not None and b.get("tuong_lai") is True:
+        b0 = {k: v for k, v in b.items() if k != "tuong_lai"}
+        if a == b0 or _b65_8_doi_co_chu_dich(s, a, b0):
+            return True
+    # L2: khung gio ("tu 19h04 den 20h04", "7pm to 8pm") = mot ngay + gio_tu/gio_den; cu khong doc (None) hoac doc
+    # ngay chua khung do (vd "hom qua")
+    if b is not None and b["key"] == "time_window" and b.get("gio_tu") and (
+            a is None or a["from"] <= b["from"] <= a["to"]):
+        return True
+    # L2: "nay" giua cau co dau = hom nay (cu None); "nay mai" dau cau khong con la hom nay
+    if b is not None and a is None and b["key"] == "today" and b["text"].lower() == "nay":
+        return True
+    if b is None and a is not None and a["key"] == "today" and a["text"].lower() == "nay" \
+            and re.match(r"\s*nay\W*mai\b", s, re.I):
+        return True
     # B65-8 L1 (planner 16/10/2026): ngay DINH trong ma chu-so ("3/9/2026-5", "LOT-2026-10-04-A123", "PO 20/9/2026-001")
     # bo qua -> None, khong con lay ngay cua ma.
     if b is None and a is not None and a["key"] == "day_full" and a["text"] in s:

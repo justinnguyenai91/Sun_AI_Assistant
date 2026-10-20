@@ -1,0 +1,311 @@
+# -*- coding: utf-8 -*-
+"""B66 (chu SP H73 = c) — dem so serial cua mot may trong khung gio, theo ket qua san xuat (production-result).
+
+Kiem: dung so voi bien [tu, den) (19:03:59 / 20:04:00 ngoai), may khac / ngay khac khong lot vao, UTC -> VN (+7h), ca
+dem (gio_tu < 06:00 -> from lui 1 ngay), DISTINCT theo nhan, MANUAL tach rieng, tim may (airleak test 1 / air leak
+test 1), mo ho -> hoi lai, khong thay, may nha may khac khong lo ten khi khong quyen, thieu khung gio / mot dau /
+find() khong co gio -> hoi lai 0 luot MES, khung tuong lai khong goi MES, nha may khong ro, MES loi / cat trang,
+dong nguon vi/en/ko, dem_serial_plan 3 ngon ngu (khong bat san luong / truy vet), so trong chat_text == ham dem.
+
+0 Groq / 0 MES: danh muc may, doc cong doan, _fetch_all, gio hien tai, time_expressions.find deu bi thay.
+Chay: python tests/test_b66_dem_serial.py (tu Backend).
+"""
+import asyncio
+import io
+import os
+import re
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.adapters import dem_serial_service as D  # noqa: E402
+from app.adapters.errors import MesAuthError  # noqa: E402
+from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+from app.planner import thuc_the, time_expressions, tool_selector  # noqa: E402
+
+fails = 0
+
+
+def check(name, cond, got=None):
+    global fails
+    if not cond:
+        fails += 1
+        print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+VN = timezone(timedelta(hours=7))
+HOM_NAY = date(2026, 10, 19)
+BAY_GIO = datetime(2026, 10, 19, 21, 0, tzinfo=VN)
+CAU = "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
+DM = [
+    {"equipment_code": "TMS-029-0001", "equipment_name": "CAS01-110 (Air Leak Test)", "equipment_class_name": "Air Leak Tester",
+     "line_id": 1, "state": "RUNNING"},
+    {"equipment_code": "TMS-030-0001", "equipment_name": "CAS01-110 (Air leak test 2)", "equipment_class_name": "Air Leak Tester",
+     "line_id": 1, "state": "RUNNING"},
+]
+CONG_DOAN = {"TMS-029-0001": {"process_id": 77, "so_may": 1}, "TMS-030-0001": {"process_id": 78, "so_may": 1}}
+PROC_THEO_PK = {"FAC01-77": "AIRLEAK1", "FAC01-78": "AIRLEAK2"}
+
+
+def row(utc, qty=1, serial=None, proc="AIRLEAK1", actual="2026-10-19"):
+    r = {"factoryCode": "FAC01", "process": proc, "serialQty": qty, "productionTime": utc, "actualDate": actual}
+    if serial is not None:
+        r["serialNo"] = serial
+    return r
+
+
+def tw(gio_tu="19:04", gio_den="20:04", d1="2026-10-19", d2="2026-10-19"):
+    return {"from": d1, "to": d2, "key": "time_window", "gio_tu": gio_tu, "gio_den": gio_den}
+
+
+class Env:
+    """Thay moi diem ra ngoai; ghi lai luot MES. data = list dong tho cua ca nhieu cong doan / ngay."""
+
+    def __init__(self, data, find=None, now=BAY_GIO, dm=DM, loi=None, cat=0, quyen=(), cd=None):
+        self.data, self.find, self.now, self.dm, self.loi, self.cat, self.quyen = data, find, now, dm, loi, cat, quyen
+        self.cd = CONG_DOAN if cd is None else cd
+        self.calls = []
+
+    async def fetch(self, factory, path, params, token=None):
+        self.calls.append((factory, path, dict(params), token))
+        if self.loi:
+            raise self.loi
+        proc = PROC_THEO_PK.get(params.get("processPks"))
+        # MES that loc theo processPks + actualDate; thieu processPks (loi) -> tra CA cac cong doan
+        out = _Rows(r for r in self.data
+                    if (proc is None or r["process"] == proc) and params["from"] <= r["actualDate"] <= params["to"])
+        out.truncated = self.cat
+        return out
+
+    async def cong_doan(self, fac, ma):
+        return self.cd.get(ma)
+
+    async def nap(self, fac):
+        return [dict(x, factory="FAC01") for x in self.dm]
+
+    async def co_quyen(self, token, fac, args=None):
+        return list(self.quyen)
+
+    def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia"):
+        svc = get_oee_service()
+        sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
+              gio_vn.bay_gio, time_expressions.find)
+        svc._fetch_all, D._cong_doan = self.fetch, self.cong_doan
+        thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen = self.nap, self.co_quyen
+        gio_vn.bay_gio = lambda now=None: self.now if now is None else sv[4](now)
+        time_expressions.find = lambda t, today=None: self.find
+        try:
+            plan = {"filters": {"factoryCode": fac}, "args": args or {}, "text": text, "locale": locale,
+                    "auth": {"mes_token": token}}
+            try:
+                return asyncio.run(D.chay(plan))
+            except D._CauCoDinh as e:
+                return {"loi": e, "chat_text": e.text(locale), "rows": []}
+        finally:
+            (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
+             gio_vn.bay_gio, time_expressions.find) = sv
+
+
+# ---- du lieu chuan: khung 19:04-20:04 VN = 12:04-13:04 UTC
+TRONG = [row("2026-10-19T12:04:00.000000Z"), row("2026-10-19T12:30:00Z"), row("2026-10-19T13:03:59.999999Z")]
+NGOAI = [row("2026-10-19T12:03:59.999999Z"), row("2026-10-19T13:04:00Z"),
+         row("2026-10-18T12:30:00Z", actual="2026-10-18"),                 # ngay khac
+         row("2026-10-19T12:30:00Z", proc="AIRLEAK2")]                      # may khac
+DATA = TRONG + NGOAI
+
+# 1. cau 1860: dung so, bien [tu, den), may khac / ngay khac khong lot vao
+e = Env(DATA, find=tw())
+r = e.run()
+check("1 co ket qua, khong hoi lai", "loi" not in r, r.get("chat_text"))
+check("1 so serial = 3 (bien [tu, den))", r["rows"] and r["rows"][0]["so_serial"] == 3, r["rows"])
+check("1 dung 1 luot MES, dung SCAN_PATH", len(e.calls) == 1 and e.calls[0][1] == SCAN_PATH, e.calls)
+p = e.calls[0][2]
+check("1 processPks cua may (chong bo loc may)", p.get("processPks") == "FAC01-77", p)
+check("1 displayType=actual, KHONG finalYn / reflect (cong doan giua)",
+      p.get("displayType") == "actual" and "finalYn" not in p and "reflect" not in p, p)
+check("1 from = to = hom nay", p["from"] == p["to"] == "2026-10-19", p)
+check("1 token nguoi dung duoc chuyen", e.calls[0][3] == "tok-gia", e.calls[0][3])
+check("1 chat_text co may + khung", "TMS-029-0001" in r["chat_text"] and "19:04" in r["chat_text"] and "20:04" in r["chat_text"])
+d = D.dem(DATA, HOM_NAY, "19:04", "20:04")
+check("1 dem thuan tren du lieu tho cung gia tri (loc theo gio)", d["so_serial"] == 3 + 1, d)   # +1 dong may khac, cung ngay/gio
+check("1 bien: dung 19:04:00 tinh, 20:04:00 khong",
+      D.dem([row("2026-10-19T12:04:00Z"), row("2026-10-19T13:04:00Z")], HOM_NAY, "19:04", "20:04")["so_serial"] == 1)
+
+# 2. DISTINCT + MANUAL
+rows2 = [row("2026-10-19T12:10:00Z", serial="S1"), row("2026-10-19T12:11:00Z", serial="S1"),
+         row("2026-10-19T12:12:00Z", serial="S2"), row("2026-10-19T12:13:00Z", qty=40),
+         row("2026-10-19T12:14:00Z", qty=10)]
+d2 = D.dem(rows2, HOM_NAY, "19:04", "20:04")
+check("2 trung nhan -> DISTINCT (2), khong 3", d2["so_serial"] == 2 and d2["so_luot"] == 3 and d2["trung"] == 1 and d2["co_nhan"], d2)
+check("2 MANUAL tach rieng, khong cong vao serial", d2["manual_dong"] == 2 and d2["manual_qty"] == 50, d2)
+r2 = Env(rows2, find=tw()).run()
+check("2 chat_text noi MANUAL + trung nhan", "MANUAL" in r2["chat_text"] and "50" in r2["chat_text"], r2["chat_text"])
+d2b = D.dem(TRONG + [row("2026-10-19T12:20:00Z", qty=0), row("hong"), {"x": 1}], HOM_NAY, "19:04", "20:04")
+check("2 serialQty 0 / gio hong bi bo, khong tinh", d2b["so_serial"] == 3 and d2b["bo_dong"] == 3, d2b)
+
+# 3. UTC -> VN; ca dem
+check("3 12:30Z = 19:30 VN trong khung", D.dem([row("2026-10-19T12:30:00Z")], HOM_NAY, "19:00", "20:00")["so_serial"] == 1)
+check("3 12:30Z KHONG nam trong 12:00-13:00 VN (chong bo +7h)",
+      D.dem([row("2026-10-19T12:30:00Z")], HOM_NAY, "12:00", "13:00")["so_serial"] == 0)
+check("3 productionTime khong mui gio coi la UTC",
+      D.dem([row("2026-10-19T12:30:00")], HOM_NAY, "19:00", "20:00")["so_serial"] == 1)
+dem_ = [row("2026-10-18T19:30:00Z", actual="2026-10-18"), row("2026-10-18T10:00:00Z", actual="2026-10-18")]
+e3 = Env(dem_, find=tw("02:00", "03:00"))
+r3 = e3.run()
+check("3 ca dem: from lui 1 ngay, to = ngay", e3.calls and e3.calls[0][2]["from"] == "2026-10-18" and e3.calls[0][2]["to"] == "2026-10-19", e3.calls)
+check("3 ca dem: dem dung 1 (02:30 VN)", r3["rows"] and r3["rows"][0]["so_serial"] == 1, r3)
+e3b = Env(DATA, find=tw("06:00", "07:00"))
+e3b.run()
+check("3 gio_tu = 06:00 khong lui ngay", e3b.calls and e3b.calls[0][2]["from"] == "2026-10-19", e3b.calls)
+
+# 4. tim may
+for cau in ("máy airleak test 1 bao nhiêu serial", "máy air leak test 1 bao nhiêu serial"):
+    e4 = Env(DATA, find=tw())
+    r4 = e4.run(text=cau)
+    check("4 '%s' -> TMS-029-0001" % cau, "loi" not in r4 and "TMS-029-0001" in r4["chat_text"], r4["chat_text"])
+e4 = Env(DATA, find=tw())
+r4 = e4.run(text="airleak test bao nhiêu serial")
+check("4 hai may -> hoi lai liet ke, 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "TMS-030-0001" in r4["chat_text"]
+      and not e4.calls, r4["chat_text"])
+e4 = Env(DATA, find=tw())
+r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial")
+check("4 khong co may -> 'không thấy', 0 luot MES", isinstance(r4.get("loi"), D.KhongThay) and "không thấy" in r4["chat_text"] and not e4.calls)
+e4 = Env(DATA, find=tw(), dm=[])
+r4 = e4.run()
+check("4 danh muc rong -> khong doan", isinstance(r4.get("loi"), D.KhongThay) and not e4.calls)
+e4 = Env(DATA, find=tw(), cd={})
+r4 = e4.run()
+check("4 may khong co process_id -> bao chua noi duoc, khong goi MES",
+      isinstance(r4.get("loi"), D.KhongThay) and "công đoạn" in r4["chat_text"] and not e4.calls, r4["chat_text"])
+# may chi co o nha may khac: ten chi lo khi co quyen
+DM_TMS = [dict(x, factory="TMS") for x in DM]
+
+
+def tim_khac(quyen):
+    # May chi co o TMS, nguoi hoi dang o ngu canh DJVN1
+    return thuc_the.tim_may("máy airleak test 1", "DJVN1", DM_TMS, nha_may_co_quyen=quyen)
+
+
+check("4 khong quyen: khong thay + khong lo ten nha may khac",
+      tim_khac([])["khong_thay"] and tim_khac([])["goi_y_nha_may"] == [], tim_khac([]))
+check("4 co quyen: moi goi y nha may khac", tim_khac(["TMS", "DJVN1"])["goi_y_nha_may"] == ["TMS"], tim_khac(["TMS", "DJVN1"]))
+e4 = Env(DATA, find=tw(), dm=[], quyen=[])
+
+
+async def nap_djvn(fac):
+    return [dict(x, factory="TMS") for x in DM]
+
+
+e4.nap = nap_djvn
+r4 = e4.run(fac="DJVN1")
+check("4 chay(): may chi o nha may khac, khong quyen -> khong lo ten nha may",
+      isinstance(r4.get("loi"), D.KhongThay) and "TMS" not in r4["chat_text"] and not e4.calls, r4["chat_text"])
+e4 = Env(DATA, find=tw(), quyen=["TMS"])
+e4.nap = nap_djvn
+r4 = e4.run(fac="DJVN1")
+check("4 chay(): co quyen -> goi y nha may TMS", isinstance(r4.get("loi"), D.KhongThay) and "TMS" in r4["chat_text"], r4["chat_text"])
+
+# 5. khung gio
+for ten, fnd, args in (("find None", None, None), ("find khong phai time_window", {"from": "2026-10-19", "to": "2026-10-19", "key": "today"}, None),
+                       ("time_window thieu gio_tu", {"from": "2026-10-19", "to": "2026-10-19", "key": "time_window", "gio_den": "20:04"}, None),
+                       ("time_window thieu gio_den", {"from": "2026-10-19", "to": "2026-10-19", "key": "time_window", "gio_tu": "19:04"}, None),
+                       ("khung khac ngay", tw(d1="2026-10-18"), None),
+                       ("gio dao nguoc", tw("20:04", "19:04"), None),
+                       ("args chi co gio_tu", None, {"gio_tu": "19:04"}),
+                       ("gio rac", tw("25:99", "26:00"), None)):
+    e5 = Env(DATA, find=fnd)
+    r5 = e5.run(args=args)
+    check("5 %s -> HoiLai, 0 luot MES" % ten, isinstance(r5.get("loi"), D.HoiLai) and not e5.calls, r5.get("chat_text"))
+e5 = Env(DATA, find=None)
+r5 = e5.run(args={"gio_tu": "19:04", "gio_den": "20:04"})
+check("5 args gio_tu/gio_den (khong can find) dung ngay hom nay", "loi" not in r5 and r5["rows"][0]["so_serial"] == 3, r5)
+r5 = Env(DATA, find=None).run(args={"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-18"})
+check("5 args.ngay duoc dung", "loi" not in r5 and r5["rows"][0]["ngay"] == "2026-10-18", r5)
+check("5 khong doan gio khi thieu khung (chong tu doan)", "19:04" not in Env(DATA, find=None).run()["chat_text"])
+
+# 6. tuong lai
+e6 = Env(DATA, find=tw("22:00", "23:00"))
+r6 = e6.run()
+check("6 khung tuong lai -> chua co du lieu, 0 luot MES", isinstance(r6.get("loi"), D.KhongThay) and not e6.calls, r6["chat_text"])
+e6 = Env(DATA, find=tw("20:30", "22:00"))
+r6 = e6.run()
+check("6 khung dang chay -> co so + ghi chua ket thuc", "loi" not in r6 and "chưa kết thúc" in r6["chat_text"], r6["chat_text"])
+
+# 7. nha may khong ro
+e7 = Env(DATA, find=tw())
+r7 = e7.run(fac="")
+check("7 thieu nha may -> hoi lai, 0 luot MES", isinstance(r7.get("loi"), D.HoiLai) and not e7.calls)
+
+# 8. loi MES, cat trang
+import httpx  # noqa: E402
+
+for ten, ex in (("5xx", httpx.ConnectError("MES tra ma 500")), ("401", MesAuthError(SCAN_PATH, "601"))):
+    r8 = Env(DATA, find=tw(), loi=ex).run()
+    check("8 MES %s -> rows rong, khong 'Có N serial'" % ten, r8["rows"] == [] and "Có" not in r8["chat_text"][:3], r8["chat_text"])
+r8 = Env(DATA, find=tw(), cat=40).run()
+check("8 cat trang -> 'Ít nhất' + canh bao", "Ít nhất" in r8["chat_text"] and "cắt" in r8["chat_text"], r8["chat_text"])
+r8 = Env(DATA + [row("2026-10-19T12:30:00Z", proc="AIRLEAK2")], find=tw()).run()
+check("8 co ca khoang khung cua cong doan khac cung ngay van chi lay cong doan cua may", r8["rows"][0]["so_serial"] == 3, r8["rows"])
+
+
+class _TraNhieuCongDoan(Env):
+    async def fetch(self, factory, path, params, token=None):
+        self.calls.append((factory, path, dict(params), token))
+        return _Rows(self.data)
+
+
+e8 = _TraNhieuCongDoan(DATA + [row("2026-10-19T12:30:00Z", proc="AIRLEAK2")], find=tw())
+r8 = e8.run()
+check("8 MES khong loc duoc cong doan -> khong dua so", r8["rows"] == [], r8)
+r8 = Env(DATA, find=tw(), cd={"TMS-029-0001": {"process_id": 77, "so_may": 3}}).run()
+check("8 cong doan nhieu may -> noi ro la cua ca cong doan", "3 máy" in r8["chat_text"], r8["chat_text"])
+
+# 9. dong nguon vi / en / ko
+for lc, mau in (("vi", "theo kết quả sản xuất ghi nhận (có thể lệch số máy đếm)"),
+                ("en", "per recorded production results (may differ from the machine's own count)"), ("ko", "생산 실적")):
+    r9 = Env(DATA, find=tw()).run(locale=lc)
+    check("9 dong nguon %s" % lc, mau in r9["chat_text"], r9["chat_text"])
+r9 = Env(DATA, find=tw()).run(locale="en")
+check("9 en: khong lan tieng Viet", "Có" not in r9["chat_text"] and "serials registered" in r9["chat_text"], r9["chat_text"])
+
+# 10. dem_serial_plan
+for q in (CAU, "how many serials were registered on air leak test 1 between 19:04 and 20:04",
+          "에어리크 테스트 1 설비 19:04부터 20:04까지 시리얼 몇 개 올라갔어", "may airleak test 1 tu 19h04 den 20h04 co bao nhieu so serial"):
+    pl = tool_selector.dem_serial_plan(q, {})
+    check("10 bat: %s" % q[:30], isinstance(pl, dict) and pl.get("tool") == "dem_serial" and pl.get("kind") == "data", pl)
+for q in ("sản lượng line CA01 hôm nay", "truy vết nhãn ABC123", "truy vết serial AB12345 đã dùng vật tư nào",
+          "how many units did line CA01 make today", "tổng sản lượng tháng 9", "serial là gì"):
+    check("10 khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+# 10b. vong sua: cau co chu "serial" nhung KHONG phai dem-theo-may (loi, ton kho, PO, truy vet, "may" tieng Anh) -> khong bat
+for q in ("truy vết serial của máy CAS01-110", "đếm serial lỗi hôm nay", "bao nhiêu serial tồn kho", "số lượng serial của PO 123",
+          "Serial SN-0001 làm ở máy nào", "may I see the serial history of PO 123", "how many serial numbers are defective",
+          "시리얼 불량 몇 개"):
+    check("10b khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+for q in ("máy airleak test 1 có bao nhiêu serial lỗi", "máy airleak test 1 có bao nhiêu serial trùng", "máy airleak test 1 đếm serial của PO 123",
+          "how many serials on the machine are defective", "máy airleak test 1 hôm nay đếm serial theo OEE"):
+    check("10b bang loai tru: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
+check("10b cau 1860 van bat", tool_selector.dem_serial_plan(CAU, {}) is not None)
+check("10b 'may' tran khong con la tu dem", tool_selector.dem_serial_plan("may airleak test 1 serial", {}) is None)
+check("10b 'may serial' (mấy serial) van la tu dem",
+      tool_selector.dem_serial_plan("máy airleak test 1 từ 19h đến 20h có may serial", {}) is not None)
+tool_selector.ENABLED = True
+sel = asyncio.run(tool_selector.select(CAU, {}, "vi"))
+check("10 select() tra dem_serial (luat, 0 LLM)", isinstance(sel, dict) and sel.get("tool") == "dem_serial", sel)
+sel = asyncio.run(tool_selector.select("truy vết nhãn ABC123", {}, "vi"))
+check("10 select() 'truy vết nhãn' van la truy_vet", isinstance(sel, dict) and sel.get("tool") == "truy_vet", sel)
+check("10 dem_serial co trong _TOOL_LUAT va tools.yaml", "dem_serial" in tool_selector._TOOL_LUAT
+      and tool_selector.tool_by_name("dem_serial") is not None)
+
+# 11. so trong chat_text == so ham dem
+rows11 = [row("2026-10-19T12:%02d:00Z" % m, serial="S%d" % (m % 7)) for m in range(5, 50)]
+d11 = D.dem([x for x in rows11], HOM_NAY, "19:04", "20:04")
+r11 = Env(rows11, find=tw()).run()
+m11 = re.search(r"\*\*(\d+)\*\*", r11["chat_text"])
+check("11 so in ra == so ham dem", m11 and int(m11.group(1)) == d11["so_serial"] == 7 and r11["rows"][0]["so_serial"] == 7,
+      (r11["chat_text"], d11))
+
+print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
+sys.exit(1 if fails else 0)

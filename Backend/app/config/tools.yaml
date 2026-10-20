@@ -7,6 +7,17 @@
 # Moi cong cu tro ve mot "loai du lieu" (entity) da co san template trong
 # templates.yaml — day chi la lop CHON, khong phai lop truy van moi.
 
+# B66 (vong sua): chu de KHAC lam cau co chu "serial" khong con la "dem serial cua may trong khung gio".
+# Moi muc la regex, so tren cau da bo dau + ha chu thuong (Han giu nguyen); khop mot muc la tool_selector.dem_serial_plan
+# tra None de cau di duong khac (truy vet, loi, ton kho...). Them chu de moi = them mot dong, khong sua ma.
+dem_serial_loai_tru:
+  - '(?<!\w)(?:loi|ng|defects?|defective|failed|fail|ko\s*dat)(?!\w)|불량'      # loi / NG
+  - '(?<!\w)(?:ton\s*kho|inventory|stock)(?!\w)|재고'                           # ton kho
+  - '(?<!\w)(?:po|lo|lot|lots|batch)(?!\w)'                                      # PO / lo
+  - '(?<!\w)(?:truy\s*vet|trace|tracing|lich\s*su|history|may\s*nao|which\s*machines?)(?!\w)|추적|이력'  # truy vet
+  - '(?<!\w)(?:oee|san\s*luong|output|yield|ty\s*le)(?!\w)'                       # OEE / san luong
+  - '(?<!\w)(?:trung|duplicates?|duplicated)(?!\w)|중복'                          # serial trung
+
 common_args:
   factory: "Ma nha may: TMS | DJVN | FAC01_CLOUD | DJVN1_CLOUD"
   from: "Ngay bat dau YYYY-MM-DD"
@@ -108,6 +119,13 @@ tools:
   - name: truy_vet
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
+    group_by: []
+
+  # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
+  # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
+  - name: dem_serial
+    entity: serial_count
+    desc: "DEM SO SERIAL da len he thong cua MOT may trong mot khung gio (tu gio den gio), theo ket qua san xuat ghi nhan"
     group_by: []
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat

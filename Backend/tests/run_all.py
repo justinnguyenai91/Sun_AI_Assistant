@@ -108,6 +108,8 @@ UNIT = [
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
      ["tests/test_b07f_nhieu_ma.py"], ""),
+    ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
+     ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
@@ -135,6 +137,8 @@ UNIT = [
     ("Che mật khẩu DSN — tester B54s2 vòng 2: asyncpg DSN hỏng kiểu mới, lỗi nối chỉ tên loại / lỗi SQL sau nối giữ thông điệp, SQLAlchemy import, gộp thử B09d4/B58, đột biến (B54s2)",
      ["tests/test_b54s2_tester2.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
+    ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
+    ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
     ("Dừng máy / dừng line đường API loại đoạn âm / > 24 giờ / không đọc được như kho (B09d3b): biên 0/86400, hai scope tách, OA, ghi chú vi/en theo nhà máy, cache, đột biến",
      ["tests/test_oee_loss_valid_b09d3b.py"], ""),
     ("Dừng máy / dừng line B09d3b — tester vòng 1: list/dict lossTime qua _load/execute, nhà máy lạ, bảng hoàn toàn rỗng, chuỗi VN \"95,5\", trùng dòng không khử trùng",
@@ -989,6 +993,34 @@ UNIT = [
     # vai s, tester: 178 ca bien parser thoi gian B65-8
     ("B65-8 L1 tester — parser thời gian: 178 ca biên (năm tương đối, nửa năm, kỳ rời, ReDoS)",
      ["tests/test_b65_8_tester.py"], ""),
+    # vai s, tester L2: "nay" giua cau, khung gio, ky tuong lai (cau co dinh)
+    ("B65-8 L2 tester — 'nay' giữa câu, khung giờ (phút/ngày đi kèm), kỳ tương lai 'chưa tới'",
+     ["tests/test_b65_8_l2_tester.py"], ""),
+    # ~12 s, khong Groq/MES: to hop dau noi x dang gio x buoi x ngay — khung gio khong bao gio thanh ca ngay
+    ("B65-8 L2 vòng sửa 3 — khung giờ theo lớp: ~12.000 tổ hợp dấu nối × giờ đầu/cuối (thiếu đơn vị, 7.00, 7g) × "
+     "buổi (chiều/tối/pm/trưa/đêm, trước/sau) × ngày: đọc đúng hoặc hỏi lại, không bao giờ cả ngày; ReDoS",
+     ["tests/test_b65_8_l2.py"], ""),
+    # <1 s, khong Groq/MES: hoi quy B65-8 L2 — dai so do ("0.25-8 mm", "1.30-2 kg") khong thanh khung gio
+    ("B65-8d — số đo thập phân / dải kèm đơn vị đo (mm, kg, %, độ, V, m/s, USD…) không thành khung giờ; "
+     "'h.mm' phút ≠ 00 chỉ là giờ khi vế kia chắc là giờ; 7:30-9, 7h-9h, 8.30-9.30 vẫn là khung",
+     ["tests/test_b65_8d.py"], ""),
+    # <1 s, khong Groq/MES: ca pha cua tester B65-8d (don vi la, ranh gioi nam, "2-5 g", "7.30-9 am")
+    ("B65-8d tester — số đo kèm đơn vị lạ không thành khung giờ; khung thật vẫn đọc; '2-5 g' hỏi lại",
+     ["tests/test_b65_8d_tester.py"], ""),
+    # <1 s, khong Groq/MES: khung hai ve tran co tu buoi sat cum ("sang 7-9 hom qua") doc theo buoi
+    ("B65-8e — 'sáng 7-9', '7-9 tối', '7-9 in the morning', '오전 7-9시' đọc theo buổi; buổi mâu thuẫn → hỏi lại; "
+     "'line 7-9' trơn và dải có đơn vị đo vẫn không là khung giờ",
+     ["tests/test_b65_8e.py"], ""),
+    # <1 s, khong Groq/MES: tester S3 cua B65-8e (ca 'nen sua sau' con HONG co chu y -> S1 quyet)
+    ("B65-8e tester S3 — buổi + hai vế trần + đơn vị ngày/tháng (오후 7-9월) không thành khung giờ; night 9-11 không giờ sai",
+     ["tests/test_b65_8e_tester.py"], ""),
+    # <1 s, khong Groq/MES: B65-8f bang don vi ngay/thang/thoi luong x vi/en/ko x co/khong buoi
+    ("B65-8f — mọi đơn vị ngày/tháng/tuần/năm/giờ-phút (vi/en/ko) sau '7-9' + buổi không thành khung giờ; 7-9시/7-9h vẫn là giờ",
+     ["tests/test_b65_8f.py"], ""),
+    # ~13 s, khong Groq/MES: so voi goc aba9a07 (fixture) ~8.000 cau -> 0 LUI (chu don vi mo dau moc khong roi ve ca ngay/ky)
+    ("B65-8f vòng 2 — 'sáng 7-9 ngày hôm qua', 'chiều 1-3 ngày 15/10', 'tuần sau/này', day before yesterday giữ khung giờ gắn mốc "
+     "hoặc hỏi lại, 0 lùi so với aba9a07; đơn vị thật trần không là giờ; ReDoS 20k < 1 s",
+     ["tests/test_b65_8f_v2.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",
