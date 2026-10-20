@@ -116,7 +116,7 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
             logger.info("[DemSerial] find loi %s", type(e).__name__)
             f = None
         if not isinstance(f, dict) or f.get("key") != "time_window":
-            raise _hoi_khung()
+            raise _hoi_khung()                      # bo doc chung (B64-0) khong ra khung -> hoi lai, dem_serial khong tu doc gio
         tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
         d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
         if not (tu and den and d1 and d2):

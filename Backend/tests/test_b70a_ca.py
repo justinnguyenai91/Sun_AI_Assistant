@@ -626,6 +626,7 @@ def phan_f():
     import app.ai.query_rewriter as qr
 
     real_rw, real_g, real_kg = qr.rewrite_query, appmod._ly_do_chan_ca, dau_hieu_ca.co_khung_gio
+    real_bd = appmod._bo_doc_co_khung_gio
 
     async def fake_rw(u, ctx, locale="vi", allow_local=True):
         return {"rewritten": "sản lượng ca đêm hôm qua line LB02", "is_followup": True, "kind": "data_query"}
@@ -644,12 +645,14 @@ def phan_f():
         qr.rewrite_query, appmod._ly_do_chan_ca = real_rw, real_g
     try:
         dau_hieu_ca.co_khung_gio = lambda t: False
+        appmod._bo_doc_co_khung_gio = lambda t: False   # B66-noi-b v3: duong thu hai (bo doc chung) cung tat
         code, body = ask("sản lượng line MO01 từ 22h hôm qua đến 6h sáng nay", P("san_luong"))
         # sau gop B65-8g: lop hoi ky khac co the bat cau nay (src=period, van khong ra so ca ngay) -> dot bien chi can
         # chung minh cong B70a khong con chan
         check("F11 dot bien bo nhan biet khung gio -> MES chay hoac lop khac hoi ky (%s)" % _mo_ta(code, body), bool(MES) or "src=period" in _mo_ta(code, body))
     finally:
         dau_hieu_ca.co_khung_gio = real_kg
+        appmod._bo_doc_co_khung_gio = real_bd
 
 
 def phan_g():
@@ -713,8 +716,9 @@ def phan_g():
     code, body = ask("sản lượng line MO01 từ 7h ngày 15/10/2026 đến 9h ngày 16/10/2026", P("san_luong"))
     check("G10 hai moc kem ngay khong goi MES (%s)" % _mo_ta(code, body), code == 200 and not MES)
     # dot bien: tro lai mau v2 (hai dau deu co don vi, giua khong co chu so) -> mat cac cau tren
-    real_re = dau_hieu_ca._KHUNG_GIO
+    real_re, real_bd = dau_hieu_ca._KHUNG_GIO, appmod._bo_doc_co_khung_gio
     try:
+        appmod._bo_doc_co_khung_gio = lambda t: False   # B66-noi-b v3: tat duong thu hai de dot bien chi xet regex
         g = dau_hieu_ca._GIO
         dau_hieu_ca._KHUNG_GIO = re.compile(g + r"[^\n\d]{0,30}?" + dau_hieu_ca._NOI + r"[^\n\d]{0,24}?" + g)
         check("G11 dot bien bo nhan khung mot dau -> mat", not kg("output 7-9am today") and not kg("7:30~9 hôm nay"))
@@ -724,6 +728,7 @@ def phan_g():
         check("G11 dot bien -> MES chay hoac lop khac hoi ky (%s)" % _mo_ta(code, body), bool(MES) or "src=period" in _mo_ta(code, body))
     finally:
         dau_hieu_ca._KHUNG_GIO = real_re
+        appmod._bo_doc_co_khung_gio = real_bd
 
 
 phan_a()
