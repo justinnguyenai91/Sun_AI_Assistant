@@ -1184,6 +1184,9 @@ UNIT = [
     # ~2 s, offline: B81 — ke lai ngoi ba vi/en/ko khong luu nguong, lenh that van luu, dot bien
     ("B81 — kể lại lời người khác (vi/en/ko) không lưu ngưỡng; lệnh thật vẫn lưu",
      ["tests/test_b81.py"], ""),
+    # ~1 s, offline: B81 tester S1t — ke lai theo lop (chu the bat ky / nghe noi / cuoi cau / ko bat ky vi tri)
+    ("B81 tester — kể lại theo lớp (chủ thể bất kỳ, nghe nói, cuối câu)",
+     ["tests/test_b81_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
