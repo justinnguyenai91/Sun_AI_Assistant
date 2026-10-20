@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.ai import phep_tinh
+from app.dw import gio_vn
 from app.planner import chi_so
 
 logger = logging.getLogger(__name__)
@@ -361,15 +362,43 @@ def ngang_hang(ds: Any, nd: Any) -> Dict[str, Any]:
 _SO = "0123456789"
 
 
+def _gio_ok(b: str) -> bool:
+    """Gio sau 'T' phai la HH:MM / HH:MM:SS / HH:MM:SS.mmm / HH:MM:SS.ffffff (so ASCII).
+    Khong dau hai cham (HH, HHMM, HHMMSS) -> False de khong le thuoc ban Python.
+    Phan thap phan chi dung 3 hoac 6 chu so (3.10 chi nhan 3/6, 3.11+ nhan moi so)."""
+    n = len(b)
+    if n < 5 or b[2] != ":":
+        return False
+    if b[0] not in _SO or b[1] not in _SO or b[3] not in _SO or b[4] not in _SO:
+        return False
+    if int(b[0:2]) > 23 or int(b[3:5]) > 59:
+        return False
+    if n == 5:
+        return True
+    if n < 8 or b[5] != ":":
+        return False
+    if b[6] not in _SO or b[7] not in _SO or int(b[6:8]) > 59:
+        return False
+    if n == 8:
+        return True
+    if b[8] != ".":
+        return False
+    f = b[9:]
+    if len(f) not in (3, 6):
+        return False
+    for c in f:
+        if c not in _SO:
+            return False
+    return True
+
+
 def _ngay(v: Any) -> Optional[date]:
     """date tu date / datetime / chuoi 'YYYY-MM-DD...'; khong chac -> None (khong doan dinh dang dd/mm)."""
-    from app.dw import gio_vn as _gvn
-    _VN = _gvn.VN
     if isinstance(v, bool):
         return None
     if isinstance(v, datetime):
         try:
-            return v.date() if v.tzinfo is None else v.astimezone(_VN).date()
+            return v.date() if v.tzinfo is None else v.astimezone(gio_vn.VN).date()
         except Exception:
             return None
     if isinstance(v, date):
@@ -416,31 +445,17 @@ def _ngay(v: Any) -> Optional[date]:
             tz_s, body = cand, body[:k]
     if tz_s is not None and (not body or body[-1] in " \t"):
         return None
-    try:
-        dt = datetime.fromisoformat(p + "T" + body if body else p)
-    except Exception:
+    if not _gio_ok(body):
         return None
-    if tz_s is not None:
+    try:
+        if tz_s is not None:
+            return datetime.fromisoformat(p + "T" + body + tz_s).astimezone(gio_vn.VN).date()
+        dt = datetime.fromisoformat(p + "T" + body)
         if dt.tzinfo is not None:
-            return None
-        try:
-            dt = datetime.fromisoformat(p + "T" + body + tz_s)
-        except Exception:
-            return None
-        try:
-            return dt.astimezone(_VN).date()
-        except Exception:
-            return None
-    if dt.tzinfo is not None:
-        try:
-            return dt.astimezone(_VN).date()
-        except Exception:
-            return None
-    try:
-        dd = dt.date()
+            return dt.astimezone(gio_vn.VN).date()
+        return dt.date()
     except Exception:
         return None
-    return dd if dd == base else None
 
 
 def _cuoi_thang(y: int, m: int) -> int:
