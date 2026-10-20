@@ -428,6 +428,12 @@ def nhan_lua_chon(o: Dict[str, Any]) -> str:
     return "%s — %s" % (o["ma"], o["ten_danh_muc"] or o["ten_goi"])
 
 
+def nhan_loai(loai: Any, lang: Any = "vi") -> str:
+    """Nhan loai ("vật tư", "máy"...) theo locale cho cau hoi lai; bang duy nhat o thuc_the.ten_loai."""
+    from . import thuc_the
+    return thuc_the.ten_loai(str(loai or ""), str(lang or "vi"))
+
+
 def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
     """Cau hoi lai cho tim_ten_goi(...)["sai_loai"]: noi ro loai nguoi dung neu KHONG co ten do, ten do la gi, roi hoi
     (B65-7 L4 reviewer: ten nguoi dung neu khong bao gio bi bo ma cau tra loi khong nhac). Ham thuan, khong I/O."""
@@ -464,4 +470,4 @@ def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
                      % (l_en, ten, nm, ten, len(opts), c_ens),
                "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) 서로 다른 %s %d개에 해당합니다 — 어느 것을 말씀하시나요?"
                      % (nm, l_ko, ten, ten, c_ko, len(opts))}[ngon]
-    return cau + "\n" + "\n".join("• **%s** (%s)" % (nhan_lua_chon(o), o.get("loai")) for o in opts)
+    return cau + "\n" + "\n".join("• **%s** (%s)" % (nhan_lua_chon(o), nhan_loai(o.get("loai"), ngon)) for o in opts)

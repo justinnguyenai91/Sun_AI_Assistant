@@ -38,13 +38,13 @@ async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
     now = time.monotonic()
     hit = _PK_CACHE.get(fac)
     if hit and hit[0] > now:
-        return hit[1]
+        return [dict(r) for r in hit[1]]   # ban sao: nguoi goi sua list khong lam hong cache (B65-7c)
     try:
         async with dw_reader._ket_noi() as conn:
             rec = await asyncio.wait_for(conn.fetch(nl.SQL_DANH_MUC_LINE_PK, fac), dw_reader.COMMAND_TIMEOUT_S + 1)
         rows = [dict(r) for r in rec or []]
         _PK_CACHE[fac] = (now + cfg["cache_ttl_s"], rows)
-        return rows
+        return [dict(r) for r in rows]
     except asyncio.CancelledError:
         raise
     except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi: khong co PK, khong vo cau hoi
@@ -98,13 +98,44 @@ async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: bool) -> Dict[str
     nhieu = [h for h in ax.get("hoi_lai") or [] if h.get("ly_do") == "nhieu_pk"]
     if nhieu:
         return {"hoi": _cau_hoi(nhieu, nm, vi)}
-    return {"lines": list(lines), "pk": dict(ax.get("pk") or {})}
+    # danh_muc: ma line cua nha may (tu chi muc cau dang dung) de ap_vao_ket_qua phan biet "ngoai danh muc" voi
+    # "line co that nhung khong duoc hoi"; chi muc rong -> [] (khong biet thi khong ghi chu)
+    return {"lines": list(lines), "pk": dict(ax.get("pk") or {}), "danh_muc": _ma_line_danh_muc(cm)}
+
+
+def _ma_line_danh_muc(cm: Any) -> List[str]:
+    out: List[str] = []
+    theo = cm.get("theo_khoa") if isinstance(cm, dict) else None
+    for loai_ma in (theo.values() if isinstance(theo, dict) else []):
+        if isinstance(loai_ma, dict):
+            out.extend(m for m in loai_ma.get("line") or [] if isinstance(m, str))
+    return sorted(set(out))
+
+
+def _dem_ngoai_danh_muc(rows: List[Any], lines: List[Any], danh_muc: Any) -> int:
+    """So dong co ma line KHONG nam trong danh muc nha may va khong phai line duoc hoi. Danh muc rong / thieu -> 0."""
+    if not isinstance(danh_muc, (list, tuple)) or not danh_muc:
+        return 0
+    biet = {nl._khoa(x) for x in list(danh_muc) + list(lines) if isinstance(x, str)}
+    n = 0
+    for r in rows:
+        ma = nl._ma_row(r)
+        if ma is not None and nl._khoa(ma) and nl._khoa(ma) not in biet:
+            n += 1
+    return n
 
 
 def _ghi_chu_khong_ma(n: int) -> Tuple[str, str, str]:
     return ("Có %d dòng trong kết quả không ghi rõ line nên không xếp vào line nào (không đưa vào số từng line)." % n,
             "%d rows in the result do not state a line, so they are not assigned to any line (left out of the per-line figures)." % n,
             "결과의 %d개 행에는 라인 정보가 없어 어느 라인에도 넣지 않았습니다 (라인별 수치에서 제외)." % n)
+
+
+def _ghi_chu_ngoai_danh_muc(n: int) -> Tuple[str, str, str]:
+    # N dem tu du lieu; cac dong nay khong cong vao line nao (MES tra ma line khac danh muc, vd "CA01-A")
+    return ("Có %d dòng mã line không có trong danh mục, chưa tính." % n,
+            "%d rows have a line code that is not in the line list, so they are not counted." % n,
+            "라인 코드가 목록에 없는 행이 %d개 있어 집계에 포함하지 않았습니다." % n)
 
 
 def ap_vao_ket_qua(rows: Any, nhieu_line: Any) -> Any:
@@ -126,4 +157,7 @@ def ap_vao_ket_qua(rows: Any, nhieu_line: Any) -> Any:
         data_notes.mark_note(*(nl.ghi_chu_khong_dong(b["khong_dong"], loc) for loc in ("vi", "en", "ko")))
     if b["khong_ma"] > 0:
         data_notes.mark_note(*_ghi_chu_khong_ma(b["khong_ma"]))
+    n_ngoai = _dem_ngoai_danh_muc(rows, lines, nhieu_line.get("danh_muc"))
+    if n_ngoai > 0:
+        data_notes.mark_note(*_ghi_chu_ngoai_danh_muc(n_ngoai))
     return out

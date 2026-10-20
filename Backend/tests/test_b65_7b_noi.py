@@ -95,7 +95,8 @@ def km(text, tool="san_luong", gb=None, fac="TMS", locale="vi"):
 def phan_a():
     r, plan = km("sản lượng CA01 và RA01 tháng 10")
     check("A1 nhieu_line + pk theo cau", r.get("nhieu_line") == {"lines": ["CA01", "RA01"],
-          "pk": {"CA01": "FAC01-101", "RA01": "FAC01-202"}} and not r.get("hoi"), str(r))
+          "pk": {"CA01": "FAC01-101", "RA01": "FAC01-202"},
+                                                    "danh_muc": ["BA01", "BA02", "CA01", "RA01"]} and not r.get("hoi"), str(r))
     check("A1 group_by line", plan["args"].get("group_by") == ["line"], str(plan))
     r, plan = km("sản lượng RA01 và CA01", gb=["model", "line"])
     check("A1b thu tu cau RA01, CA01", r["nhieu_line"]["lines"] == ["RA01", "CA01"], str(r))
@@ -133,7 +134,7 @@ def phan_a():
     # khong co PK (kho khong tra) -> van tach, pk rong, khong doan
     Kho.pk = {}
     r, plan = km("sản lượng CA01 và RA01")
-    check("A6 khong_co_pk -> van tach", r.get("nhieu_line") == {"lines": ["CA01", "RA01"], "pk": {}}
+    check("A6 khong_co_pk -> van tach", (r.get("nhieu_line") or {}).get("lines") == ["CA01", "RA01"] and r["nhieu_line"]["pk"] == {}
           and plan["args"]["group_by"] == ["line"], str(r))
     Kho.pk = {"FAC01": PK_TMS}
     # (9) 1 line giu duong cu

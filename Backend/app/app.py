@@ -1134,13 +1134,14 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             out["kq"] = kq
             if kq["mo_ho"]:
                 mh = kq["mo_ho"][0]
-                ten_l = ", ".join(tt.ten_loai(u["loai"], vi) for u in mh["lua_chon"])
+                _lg_mh = str(locale or "vi")
+                ten_l = ", ".join(tt.ten_loai(u["loai"], _lg_mh) for u in mh["lua_chon"])
                 cau = (("Mã “%s” có trong nhiều danh mục của nhà máy %s (%s) — bạn muốn xem theo loại nào?"
                         % (mh["ma_go"], nm, ten_l)) if vi else
                        ("Code “%s” is in several lists of factory %s (%s) — which one do you mean?"
                         % (mh["ma_go"], nm, ten_l)))
-                cau += "\n" + "\n".join("• **%s** (%s)" % (u["ma"], tt.ten_loai(u["loai"], vi)) for u in mh["lua_chon"])
-                opts = [{"value": "%s=%s" % (u["khoa"], u["ma"]), "label": "%s (%s)" % (u["ma"], tt.ten_loai(u["loai"], vi)),
+                cau += "\n" + "\n".join("• **%s** (%s)" % (u["ma"], tt.ten_loai(u["loai"], _lg_mh)) for u in mh["lua_chon"])
+                opts = [{"value": "%s=%s" % (u["khoa"], u["ma"]), "label": "%s (%s)" % (u["ma"], tt.ten_loai(u["loai"], _lg_mh)),
                          "group": tt.ten_loai(u["loai"], True)} for u in mh["lua_chon"]]
                 out["hoi"] = ("ma_go_mo_ho", cau, opts)
                 return out
@@ -1159,7 +1160,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                         out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
                         return out
                     if nlr.get("lines"):
-                        out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}}
+                        out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}, "danh_muc": nlr.get("danh_muc") or []}
                         _a = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else None
                         if _a is not None:
                             _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
@@ -3656,7 +3657,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _ten = _opts[0].get("ten_goi") or ""
                 ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
                          if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
-                ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), o.get("loai")) for o in _opts)
+                ask_n += "\n".join("• **%s** (%s)" % (_tgm.nhan_lua_chon(o), _tgm.nhan_loai(o.get("loai"), locale)) for o in _opts)
                 logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
             else:
                 # B65-7 L4 reviewer: "model front flange" — loai nguoi dung noi khong co ten nay; khong loc im lang
