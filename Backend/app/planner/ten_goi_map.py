@@ -82,7 +82,21 @@ _data: Optional[Dict[str, Any]] = None
 # Ky tu vo hinh (Cf) hay lot vao cau dan tu Excel / Zalo / web. KHONG bo han (b07g: "ROTOR<ZWSP>A" khong duoc dinh
 # thanh ROTORA mà doan). Chi khi no dung NGAY SAU mot tu loai ("process<ZWSP>X") moi doi thanh dau cach: o do no luon
 # la dau tach tu loai khoi ten, bo di thi dinh ("processfusing") va tu loai mat -> loc lang le sai loai (B65-7c P3 c).
-_VO_HINH = "​‌‍⁠﻿"
+# Lop "vo hinh" theo Unicode, khong liet ke tay (danh sach tay tung sot U+00AD, U+2061-2064, LRM/RLM): moi ky tu Cf
+# (dinh dang) hoac Zs khac dau cach thuong. Dung 1 lan luc nap module, khong goi unicodedata tren chuoi nguoi dung.
+def _lop_vo_hinh() -> str:
+    import unicodedata
+
+    cac = []
+    for cp in list(range(0x30000)) + list(range(0xE0000, 0xE1000)):
+        ch = chr(cp)
+        cat = unicodedata.category(ch)
+        if cat == "Cf" or (cat == "Zs" and ch != " "):
+            cac.append("\\U%08x" % cp)
+    return "".join(cac)
+
+
+_VO_HINH = _lop_vo_hinh()
 _TU_LOAI_VO_HINH_RE = re.compile(r"(?<!\w)((?:%s))[\s%s]*[%s][\s%s]*" % ("|".join(p for p, _ in _TU_LOAI), _VO_HINH, _VO_HINH, _VO_HINH))
 
 
