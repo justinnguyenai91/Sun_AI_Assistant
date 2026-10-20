@@ -131,7 +131,6 @@ g_dung = chi_so.gop(chi_so.chuan_kho([dong_kho(*r) for r in GOC]), "yield")["gia
 check("DOT BIEN trung binh % -> khac Σ/Σ (do)", g_sai != g_dung, (g_sai, g_dung))
 check("hoan nguyen _gop_mot", chi_so._gop_mot is goc_gop)
 
+print("%s — %d loi / %d ca" % ("DAT" if not HONG else "HONG", len(HONG), N[0]))
 if HONG:
-    print("HONG — %d loi / %d ca" % (len(HONG), N[0]))
     sys.exit(1)
-print("DAT — 0 loi / %d ca" % N[0])
