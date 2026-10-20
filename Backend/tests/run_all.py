@@ -153,7 +153,7 @@ UNIT = [
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
     ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
     ("B65-7c: bản sao danh mục line, dòng ngoài danh mục, nhãn loại vi/en/ko: test_b65_7c", ["tests/test_b65_7c.py"], ""),
-    ("B65-7c P3: notice time_defaulted theo cờ, ZWSP sau từ loại, cắt danh sách hỏi lại: test_b65_7c3", ["tests/test_b65_7c3.py"], ""),
+    ("B65-7c P3: notice time_defaulted theo cờ, ZWSP sau từ loại, cắt danh sách hỏi lại: test_b65_7c3", ["tests/test_b65_7c3.py", "tests/test_b65_7c3_tester.py"], ""),
     ("B65-7b phần nối (P1) tester S1T: test_b65_7b_tester", ["tests/test_b65_7b_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_tester", ["tests/test_muse_c15_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_v2_tester", ["tests/test_muse_c15_v2_tester.py"], ""),
