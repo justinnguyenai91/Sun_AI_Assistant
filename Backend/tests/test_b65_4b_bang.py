@@ -369,7 +369,10 @@ _LD_KHUNG_GIO_HOM_NAY = ("B65-8 L2: khung gio 'tu luc 19h04 den 20h04' khong kem
                          "khong thay ky -> coi nhu khong co thoi gian / xa giao); co ky thi la tin hieu YEU 'followup' "
                          "nhu cac cau co ngay ro (_LD_HOI_TIEP).")
 
+_LD_THANG_SAU = ("B65-8b: 'thang sau' / 'tuan sau' / 'ngay mai' nay la ky TUONG LAI doc duoc (next_month...), regex cu khong "
+                 "biet nen coi cau goc la KHONG co ky. Co ky thi cong cu chon theo ky va bao 'chua toi' (khong goi MES).")
 LECH_CO_LY_DO = {
+    "co_tg|dự báo sản lượng tháng sau là bao nhiêu|-": _LD_THANG_SAU,
     "co_tg|production by line in August 2026|-": _LD_EN,
     "chuoi|production by line in August 2026|1": _LD_EN,
     "chuoi|production by line in August 2026|3": _LD_EN,

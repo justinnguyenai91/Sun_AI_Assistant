@@ -315,7 +315,9 @@ expressions:
     rule: n_thang_dau
     patterns:
       vi:
-        - '(?<![\d/.,])(?P<n>\d{1,3})@KT1@th[aá]ng@KT1@(?P<pos>[dđ][aầ]u|cu[oố]i)@KT1@(?:c[uủ]a@KT1@)?n[aă]m(?:@KT@(?P<year>(?:19|20)\d{2})(?!\d)|@KT@@NAM_TD@)?'
+        # B65-8b: (?P<nam_vang>) rong, chi de _compute biet day la mau tieng Viet: "6 thang dau nam" khong nam = NAM NAY
+        # (chu SP S2); "first 6 months of the year" (en) van hoi lai nhu cu.
+        - '(?P<nam_vang>)(?<![\d/.,])(?P<n>\d{1,3})@KT1@th[aá]ng@KT1@(?P<pos>[dđ][aầ]u|cu[oố]i)@KT1@(?:c[uủ]a@KT1@)?n[aă]m(?:@KT@(?P<year>(?:19|20)\d{2})(?!\d)|@KT@@NAM_TD@)?'
       en:
         - '\b(?P<pos>first|last)@KT1@(?P<n>\d{1,3})@KT1@months?@KT1@(?:of|in)@KT1@(?:(?:the@KT1@)?year@KT1@)?(?P<year>(?:19|20)\d{2})(?!\d)'
         - '\b(?P<pos>first|last)@KT1@(?P<n>\d{1,3})@KT1@months?@KT1@of@KT1@(?:the|(?P<ynay_en>this)|(?P<ytruoc_en>last)|(?P<ysau_en>next))@KT1@year\b'
@@ -636,14 +638,14 @@ expressions:
     rule: weekday
     params: {week: -1}
     patterns:
-      vi: ['th[uứ]\s*(?P<wd>[2-7]|hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y)\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      vi: ['th[uứ]\s*(?P<wd>[2-7]|hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y)\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i|trc\b)']
       en: ['\blast\s+(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b']
       ko: ['(?:지난주|저번주|지난\s*주)\s*(?P<wd>[월화수목금토일])요일']
   - key: sunday_last_week
     rule: weekday
     params: {week: -1, weekday: 6}
     patterns:
-      vi: ['ch[uủ]\s*nh[aậ]t\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)']
+      vi: ['ch[uủ]\s*nh[aậ]t\s*tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i|trc\b)']
   - key: weekday_this_week
     rule: weekday
     params: {week: 0}
@@ -741,15 +743,48 @@ expressions:
     rule: fixed
     params: {what: last_week}
     patterns:
-      vi: ['tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i)', 'tu[aầ]n@KT@(?:ngoái|v[uừ]a@KT@(?:r[oồ]i|qua))']
+      # B65-8b: "tuan trc" (viet tat) cung la tuan truoc; \b de "trc" khong dinh chu khac
+      vi: ['tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i|trc\b)', 'tu[aầ]n@KT@(?:ngoái|v[uừ]a@KT@(?:r[oồ]i|qua))']
       en: ['\blast\s+week\b']
       ko: ['지난\s*주', '저번\s*주']
+  # B65-8b: ngay TRAN "15.10", "20/9" (khong chu "ngay"): chi doc khi dung dau cau hoac ngay sau ngay/hom/vao/on
+  # (neu khong "version 15.10", "tien do 3/4", "A20/9" la ma / so). Them: khong dinh so/chu/"."/"/"/"-" hai phia
+  # ("3/9/2026-001", "A20/9"); khong don vi do / ca / ver ngay sau ("15.10 kg", "1/2 ca", "20.9 ver"); khong la mot dau
+  # cua khoang ("15.10 - 20.10", "15.10 den 20.10": chua co mau khoang cho dau cham -> de hoi lai, khong lang le lay
+  # ngay dau). Ngu canh "tu/den/toi" CO Y khong nhan: hai dau khoang se thanh hai ngay roi find lay ngay dau.
+  # Nam vang = ky gan nhat da qua (luat chung o rule day).
   - key: day_month
     rule: day
     patterns:
-      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\b']
+      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\b',
+           '(?:(?<=\bng[aà]y\s)|(?<=\bh[oô]m\s)|(?<=\bv[aà]o\s)|(?<=\bon\s))(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+           # B65-8b S2: ngay tran DAU CAU ('15.10 ...') chi doc khi liền sau la het cau / dau cau / tu chi doi tuong MES /
+           # ma co chu+so (CA01) — moi tu khac ('3.5 tan', '12.5 ngay', '7.5 kW') mo ho -> khong doc ngay (khong doan).
+           '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|(?:line|ca|m[aáà]y|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
       en: ['\bon\s+(?P<day>\d{1,2})/(?P<month>\d{1,2})\b']
       ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일']
+  # "ngay 15-10": gach CHI sau chu "ngay" va chi khi ngay > thang (rule day, params gach: D <= M -> hoi lai, vi
+  # "ngay 5-9" co the la ngay 5 den ngay 9; chu SP S2 chot hoi lai). Khong dinh "-so" ("ngay 15-10-2026") hay "/".
+  - key: day_month_gach
+    rule: day
+    params: {gach: true}
+    patterns:
+      vi: ['ng[aà]y\s*(?P<day>3[01]|[12]\d|0?[1-9])\s*-\s*(?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*-\s*\d)']
+  # "7월 8월" (hai thang Han cach nhau khoang trang, khong noi): muc thang Han duoi chan "7월" boi (?!\s*\d) nen chi con
+  # thang 8 im lang. Hai ky roi -> hoi lai nhu "thang 7 voi thang 9" (H61).
+  - key: month_liet_ke_ko
+    rule: hoi_lai
+    patterns:
+      ko: ['(?<!\d)(?:1[0-2]|0?[1-9])\s*월\s+(?:1[0-2]|0?[1-9])\s*월']
+  # "thang 12 toi / sap toi / sau" CO SO (B65-8b, P0): thang do tinh tu hom nay ve SAU ("tinh toi" = sap toi), khong
+  # phai lan gan nhat da qua (truoc ra 12/2025). N > thang hien tai -> nam nay; N <= thang hien tai -> nam sau
+  # ("thang 10 toi" luc dang thang 10 = 10/2027). "sap toi" KHONG so van hoi lai (H70). Khong nhan khi "toi/sau" la
+  # tu khac: "sau khi", "toi nay/gio/day", "toi nam/ngay/thang/so" (khoang "thang 9 toi thang 11" da co month_span).
+  - key: month_next
+    rule: month
+    params: {huong: toi}
+    patterns:
+      vi: ['(?<!\bt[uừ]\s)(?<!\bfrom\s)(?<!\bsince\s)th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?!\d)\s*(?:s[aắ]p\s*)?(?:t[oớ]i|sau)(?![^\W\d_])(?!\s*(?:khi\b|nay\b|gi[oờ]\b|[dđ][aâ]y\b|n[aă]m\b|ng[aà]y\b|th[aá]ng\b|\d|h[oô]m\b|hqua\b|hnay\b|tu[aầ]n\b|qu[yý]\b|cu[oố]i\b|[dđ][aầ]u\b|hi[eệ]n\b|b[aâ]y\b|today\b|yesterday\b|now\b|this\b|last\b|end\b))']
   - key: month
     rule: month
     patterns:
@@ -771,11 +806,22 @@ expressions:
       vi: ['h[oô]m\s*kia']
       en: ['\bday\s+before\s+yesterday\b']
       ko: ['그제', '그저께']
+  # B65-8b (H70): "hom nay va ngay mai" (hai ngay, mot o tuong lai) -> hoi lai, khong lang le chi lay hom nay. Dat TRUOC
+  # today/tomorrow de chiem ca cum. Chi hai ngay HOM NAY + NGAY MAI (hai chieu); cac cap khac giu nhu cu.
+  - key: today_tomorrow
+    rule: hoi_lai
+    patterns:
+      vi: ['\b(?:h[oô]m\s*nay|b[uữ]a\s*nay)\s*(?:v[aà]|,|&|v[oớ]i)\s*(?:ng[aà]y\s*mai|(?:s[aáâ]ng|chi[eề]u|t[ốồ]i)\s*mai)',
+           '(?:ng[aà]y\s*mai|(?:s[aáâ]ng|chi[eề]u|t[ốồ]i)\s*mai)\s*(?:v[aà]|,|&|v[oớ]i)\s*(?:h[oô]m\s*nay|b[uữ]a\s*nay)']
+      en: ['\btoday\s*(?:and|,|&)\s*tomorrow\b', '\btomorrow\s*(?:and|,|&)\s*today\b']
+      ko: ['오늘\s*(?:과|와|및|,|&)?\s*내일', '내일\s*(?:과|와|및|,|&)?\s*오늘']
   - key: yesterday
     rule: fixed
     params: {what: yesterday}
     patterns:
-      vi: ['h[oô]m\s*qua']
+      # B65-8b: viet tat / sai chinh ta "hqua", "hom wa" (muc bang Muse); \b hai dau de khong dinh chu khac.
+      # KHONG nhan "h qua" / "h wa" roi rac: "6 h qua" la 6 gio qua, khong phai hom qua.
+      vi: ['h[oô]m\s*qua', '\bh[oô]m\s*wa\b', '\bhqua\b']
       en: ['\byesterday\b']
       ko: ['어제']
   - key: today
@@ -783,7 +829,9 @@ expressions:
     params: {what: today}
     patterns:
       # B65-8 L2: "nay mai ..." dau cau = sap toi, khong phai hom nay
-      vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b(?!@KT@mai\b)']
+      # B65-8b: "sang nay / chieu nay / trua nay" = hom nay, ke ca khi go khong dau ("sang nay PR01 oee": cau khong co dau
+      # nen muc "nay" tran ben duoi (can_dau) bo qua). KHONG "toi nay": go khong dau la "toi" = "toi" (toi muon xem...).
+      vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b(?!@KT@mai\b)', '\b(?:s[aáâ]ng|chi[eề]u|tr[uư]a)\s*nay\b']
       en: ['\btoday\b']
       ko: ['오늘']
   # B65-8 L2 (eval H1859): "san luong TMS nay the nao" — "nay" dung GIUA cau = hom nay. Chi khi cau CO DAU tieng
@@ -796,6 +844,40 @@ expressions:
     params: {what: today, can_dau: true}
     patterns:
       vi: ['(?<!\w)nay(?!\w)']
+  # KY TUONG LAI tuong doi (B65-8b): truoc day khong co muc -> cau bi bo hoac chi con ky khac. Co muc thi find ra ky that
+  # (co tuong_lai: True, app.py bao "chua toi", khong goi MES). Dat TRUOC ky_mo_ho (muc yeu cuoi danh sach).
+  # "day after tomorrow" PHAI truoc "tomorrow" (find lay muc dau khop, \btomorrow\b khop ca cum do).
+  # Khong nhan khi "sau/toi" la tu khac ("tuan sau khi chot", "tuan toi gio"), khi dem so luong truoc ("3 thang toi", "vai tuan
+  # sau", "nhung thang toi": khong phai MOT ky) va khi di sau "thu N" ("thu 2 tuan sau":
+  # chua co luat thu cua tuan sau -> de nguyen nhu cu, khong lang le ra ca tuan).
+  - key: day_after_tomorrow
+    rule: fixed
+    params: {what: day_after_tomorrow}
+    patterns:
+      vi: ['\bng[aà]y\s*(?:kia|m[ố]t)(?![^\W\d_])']
+      en: ['\bday\s+after\s+tomorrow\b']
+      ko: ['모레']
+  - key: tomorrow
+    rule: fixed
+    params: {what: tomorrow}
+    patterns:
+      vi: ['\bng[aà]y\s*mai(?![^\W\d_])', '\b(?:s[aáâ]ng|chi[eề]u|t[ốồ]i)\s*mai(?![^\W\d_])']
+      en: ['\btomorrow\b']
+      ko: ['내일']
+  - key: next_week
+    rule: fixed
+    params: {what: next_week}
+    patterns:
+      vi: ['(?<!\d)(?<!\d\s)(?<!m[oộ]t\s)(?<!nh[uữ]ng\s)(?<!c[aá]c\s)(?<!h[aằ]ng\s)(?<!v[aà]i\s)(?<!m[aấ]y\s)(?<!hai\s)(?<!ba\s)(?<!b[oố]n\s)(?<!th[uứ]\s[2-7]\s)(?<!th[uứ]\shai\s)(?<!th[uứ]\sba\s)(?<!th[uứ]\st[uư]\s)(?<!th[uứ]\sn[aă]m\s)(?<!th[uứ]\ss[aá]u\s)(?<!th[uứ]\sb[aả]y\s)(?<!ch[uủ]\snh[aậ]t\s)\btu[aầ]n\s*(?:sau|t[oớ]i)(?![^\W\d_])(?!\s*(?:khi\b|nay\b|gi[oờ]\b|[dđ][aâ]y\b|\d))']
+      en: ['\bnext\s+week\b']
+      ko: ['다음\s*주(?!\s*차)']
+  - key: next_month
+    rule: fixed
+    params: {what: next_month}
+    patterns:
+      vi: ['(?<!\d)(?<!\d\s)(?<!m[oộ]t\s)(?<!nh[uữ]ng\s)(?<!c[aá]c\s)(?<!h[aằ]ng\s)(?<!v[aà]i\s)(?<!m[aấ]y\s)(?<!hai\s)(?<!ba\s)(?<!b[oố]n\s)\bth[aá]ng\s*(?:sau|t[oớ]i)(?![^\W\d_])(?!\s*(?:khi\b|nay\b|gi[oờ]\b|[dđ][aâ]y\b|\d))']
+      en: ['\bnext\s+month\b']
+      ko: ['다음\s*달']
   # Thi hien tai ("dang chay", "hien tai") = hom nay. De CUOI CUNG: "dang" qua
   # chung, chi dung khi cau khong co moc nao ro hon.
   - key: now
@@ -826,7 +908,7 @@ expressions:
     patterns:
       en: ['(?<![\w-])(?<!\.\.)(?<!\d/)(?P<year>(?:19|20)\d{2})-(?P<month>1[0-2]|0?[1-9])(?![\w-]|\.\.|/\d)']
   # B65-4b (dieu phoi chot phuong an a): cach noi thoi gian MO HO ma truoc day chi regex rieng cua app.py
-  # (_TIME_PHRASE) biet — "dao nay", "gan day", "vua qua", "cuoi thang", "dau nam", "ngay mai", "thu 2" tran,
+  # (_TIME_PHRASE) biet — "dao nay", "gan day", "vua qua", "cuoi thang", "dau nam", "thu 2" tran (ngay mai: nay la ky tuong lai o tren),
   # "since", "so far". Khong tinh duoc ky -> hoi lai (luat 6). Dat CUOI: "3 thang gan day", "thang vua qua",
   # "thu 7 tuan truoc", "since March" da bi cac muc tren chiem truoc nen khong toi day.
   # yeu: true = cau CON moc khac (tru "now" — "dang" la trang thai) thi bo cum nay (find() giu dung moc kia nhu
@@ -847,7 +929,6 @@ expressions:
         - '\bv[uừ]a@KT@qua@DUOI_CAU@'
         - '\bcu[oố]i@KT@(?:th[aá]ng|n[aă]m|tu[aầ]n|qu[yý])\b'
         - '\b[dđ][aầ]u@KT@n[aă]m\b'
-        - '\bng[aà]y@KT@mai\b'
         # "thu N" la THU TRONG TUAN chi khi chac: sau "ngay/hom/vao", hoac ca cau chi la "thu N". Con lai thuong
         # la thu tu ("may thu 2", "ca thu 2", "thu 3 trong bang xep hang", "thu 2 line nao") -> khong coi la ky,
         # luat hoi lai thieu ky san co lo. Danh sach danh tu dem duoc thi khong bao gio du nen lay chieu nguoc lai.
@@ -857,7 +938,6 @@ expressions:
       en:
         - '\bsince\b'
         - '\bso@KT1@far\b'
-        - '\btomorrow\b'
         # "the past week" khong so: tuan truoc hay 7 ngay qua? chua co luat -> hoi lai ("past 7 days" la moc o tren)
         - '\bpast@KT1@(?:week|month|year|quarter)\b'
 
@@ -984,6 +1064,8 @@ time_window_don_vi_sau:
 time_window_don_vi_moc:
   vi:
     - 'ng[aà]y@KT@(?:h[oô]m|b[uữ]a)(?![^\W\d_])'
+    # B65-8b: "ngay mai/kia/mot" da la ky doc duoc (muc tomorrow...): "sang 7-9 ngay mai" = khung 7-9 gan ngay mai, khong phai "7-9 ngay"
+    - 'ng[aà]y@KT@(?:mai|kia|m[ố]t)(?![^\W\d_])'
     - '(?:ng[aà]y|tu[aầ]n|th[aá]ng|n[aă]m|qu[yý])@KT@(?:tr[uư][oớ]c|sau|n[aà]y|nay|qua|ngo[aá]i|t[oớ]i|r[oồ]i|k[eế]|[dđ][oó])(?![^\W\d_])'
   en:
     - '(?:days?|weeks?|months?|years?)@KT@(?:ago|before|after|later|earlier)(?![a-z])'

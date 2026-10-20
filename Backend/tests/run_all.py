@@ -1100,6 +1100,15 @@ UNIT = [
     ("B65-8f v2 tester S3 — 'sáng 7-9 tuần hôm qua', 'sáng 7-9 phút hôm qua', 'chiều 0.5-1.5 kg hôm qua', '오전 7-9 월': có buổi thì "
      "không rơi về cả ngày/kỳ im lặng (khung đúng hoặc hỏi lại); không buổi giữ cả ngày",
      ["tests/test_b65_8f_v2_tester.py"], ""),
+    # ~7 s, khong Groq/MES: B65-8b — thoi gian viet tat / ngay dang la / nua nam / ky tuong lai tuong doi (Muse Q1-Q5)
+    ("B65-8b — 'hqua'/'hôm wa'/'tuần trc'/'sang nay', '15.10'/'20/9'/'ngày 15-10', nửa đầu/cuối năm = năm nay, 'tháng 12 tới' "
+     "(năm đúng), ngày mai/tuần sau/tháng sau/내일 = kỳ tương lai ('chưa tới'), '7월 8월' + 'hôm nay và ngày mai' hỏi lại; "
+     "50 câu Muse Q1 cũ; đối chứng 'version 15.10'/'15.10 kg'/'line H1'/'1/2 ca'/'A20/9' không đổi; ReDoS 20k < 1 s",
+     ["tests/test_b65_8b.py"], ""),
+    # ~3 s, khong Groq/MES: B65-8b tester S1 — duong tinh gia cua bo doc moi (so do dau cau, "tu thang 9 toi hom nay", 29.2/31/4)
+    ("B65-8b tester S1 — số đo đầu câu ('3.5 tấn', '12.5 ngày', '20.9 tr') không là ngày; 'từ tháng 9 tới hôm nay' không thành tháng 9 "
+     "năm sau; 'tháng 12 tới' vào 15/01·15/12·31/12; 29.2/31/4/32/10 không ra mốc; đối chứng 'version 15.10'/'H2O'/'1/2 ca' giữ",
+     ["tests/test_b65_8b_tester.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

@@ -249,8 +249,10 @@ def phan_d():
 def phan_e():
     """Luot 2 muc 3: cum mo ho bo doc trung tam chua hieu -> hoi lai (muc ky_mo_ho yeu, phuong an a)."""
     sp = {"kind": "data", "entity": "production"}
-    for p in ("dạo này", "gần đây", "vừa qua", "cuối tháng", "từ giờ đến cuối tháng", "đầu năm", "ngày mai",
-              "vào thứ 2", "hôm thu 7", "chủ nhật", "thời gian vừa qua", "since", "so far", "tomorrow", "Dạo Này", "dao nay", "gan day"):
+    # B65-8b: "ngày mai" / "tomorrow" KHONG con la cum mo ho — da thanh ky tuong lai doc duoc (muc tomorrow, co tuong_lai;
+    # app.py bao 'chua toi'). Doi chung o duoi (E8).
+    for p in ("dạo này", "gần đây", "vừa qua", "cuối tháng", "từ giờ đến cuối tháng", "đầu năm",
+              "vào thứ 2", "hôm thu 7", "chủ nhật", "thời gian vừa qua", "since", "so far", "Dạo Này", "dao nay", "gan day"):
         cau = "sản lượng TMS %s" % p
         hs = te.hieu_thoi_gian(cau, TODAY)
         check("E1 %r -> find None, co cum hoi_lai (%s)" % (cau, [(x["loai"], x["key"]) for x in hs]),
@@ -268,6 +270,10 @@ def phan_e():
         cau3 = "PO đang chạy %s" % p
         check("E5 %r -> hoi lai, khong lay hom nay" % cau3,
               _ky(cau3) is None and any(x["key"] == "ky_mo_ho" for x in te.hieu_thoi_gian(cau3, TODAY)))
+    for p in ("ngày mai", "tomorrow"):
+        f = te.find("sản lượng TMS %s" % p, TODAY)
+        check("E8 'ngày mai'/'tomorrow' -> ky tuong lai doc duoc (B65-8b), khong hoi lai (%s)" % (f,),
+              f is not None and f["key"] == "tomorrow" and f.get("tuong_lai") is True)
     check("E5b 'PO dang chay' (khong cum mo ho) -> hom nay nhu a2bc113",
           _ky("PO đang chạy") == ("2026-10-13", "2026-10-13"))
     for cau in ("Sản lượng TMS từ 01/01 đến hiện tại", "sản lượng từ đầu tháng đến nay"):

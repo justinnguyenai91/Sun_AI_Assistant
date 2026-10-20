@@ -368,8 +368,11 @@ def phan_ro():
             m = _mo_ta(code, body)
             hoi = hoi_ky(code, body)
             dung = bool(MES) and not goi_ky_cu()
+            # B65-8b: "tuan sau / thang toi / 다음주 / 다음달" nay la ky TUONG LAI doc duoc -> bao 'chua toi' (period_future),
+            # khong goi MES, khong ke thua ky cu (cung an toan nhu hoi lai)
+            chua_toi = (body.get("intent") or {}).get("source") == "period_future" and not MES
             check("R1 %r [%s] ro ky cu / bang cu (%s)" % (text, ten, m),
-                  code == 200 and not goi_ky_cu() and not tra_bang_cu(body) and (hoi or dung))
+                  code == 200 and not goi_ky_cu() and not tra_bang_cu(body) and (hoi or dung or chua_toi))
     # ngưỡng giả định / hỏi sâu: cau co tu ky khong doc duoc + "tai sao"
     for text in ("tại sao hqua line A lỗi nhiều", "vì sao tuần trc sản lượng giảm", "so sánh hqua với hnay"):
         for ten, p in (("plan", P_LOI), ("none", None)):
@@ -410,7 +413,7 @@ def phan_chan_nham():
 
 # ---- D. luot 2 + doi nha may
 def phan_luot2():
-    for cau, tra in (("tuần trc lỗi thế nào", "tuần trước"), ("hum qua line A", "hôm qua"), ("last night output", "hôm qua")):
+    for cau, tra in (("hôm trước lỗi thế nào", "tuần trước"), ("hum qua line A", "hôm qua"), ("last night output", "hôm qua")):
         FC.store.pop(KEY, None)
         code, body = ask(cau, P_SL)
         check("L1 %r hoi ky + luu cau (%s)" % (cau, _mo_ta(code, body)), body.get("needs_period") is True and FC.store.get(KEY) == cau)
@@ -421,19 +424,19 @@ def phan_luot2():
               MES and all(_ky_mes(c) == (hq["from"], hq["to"]) for c in MES))
     # luot 2 doi nha may: "DJVN hôm qua" sau khi hoi o TMS
     FC.store.pop(KEY, None)
-    code, body = ask("hqua line A", P_SL)
+    code, body = ask("hum qua line A", P_SL)
     hq = time_expressions.find("hôm qua")
     code, body = ask("DJVN hôm qua", P_SL, factory="TMS")
     check("L3 luot 2 DJVN hom qua (%s)" % _mo_ta(code, body),
           MES and all(_ky_mes(c) == (hq["from"], hq["to"]) and _nha_may_mes(c) == "DJVN1" for c in MES))
     # cau cho khong bi dung lai o phien khac / cau nghe khong lien quan sau khi hoi
     FC.store.pop(KEY, None)
-    ask("hqua line A", P_SL)
+    ask("hum qua line A", P_SL)
     code, body = ask("theo line đi", P_SL)
     check("L4 sau hoi ky, cau khong ky -> khong 500 / khong ky cu bang cu (%s)" % _mo_ta(code, body), code == 200)
     # doi nha may khong doi ky; co tu ky -> hoi (khong ky cu)
-    code, body = ask("còn DJVN hqua", P_SL)
-    check("L5 con DJVN hqua hoi ky (%s)" % _mo_ta(code, body), hoi_ky(code, body))
+    code, body = ask("còn DJVN hum qua", P_SL)
+    check("L5 con DJVN hum qua hoi ky (%s)" % _mo_ta(code, body), hoi_ky(code, body))
 
 
 # ---- F. vong 2: chan nham / bo sot lop cau truc, quet cau dai, _tro_bang_cu khong doi voi cau khong tu ky

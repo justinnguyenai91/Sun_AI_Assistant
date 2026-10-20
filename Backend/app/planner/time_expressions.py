@@ -265,6 +265,18 @@ def fixed_range(what: str, today: date) -> Optional[tuple]:
     if what == "day_before_yesterday":
         d = today - timedelta(days=2)
         return d, d
+    if what == "tomorrow":
+        d = today + timedelta(days=1)
+        return d, d
+    if what == "day_after_tomorrow":
+        d = today + timedelta(days=2)
+        return d, d
+    if what == "next_week":
+        a = _week_start(today) + timedelta(days=7)
+        return a, a + timedelta(days=6)
+    if what == "next_month":
+        p = _shift_months(today.replace(day=1), 1)
+        return _month_range(p.year, p.month)
     if what == "this_week":
         a = _week_start(today)
         return a, a + timedelta(days=6)
@@ -533,6 +545,8 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         # N ngoai 1..12 khong phai mot phan cua nam -> hoi lai, khong cat bot.
         n = int(g.get("n") or 0)
         y = int(g.get("year") or 0) or _nam_tu_nhom(g, today) or 0
+        if not y and g.get("nam_vang") is not None:
+            y = today.year                        # B65-8b: "6 thang dau nam" (vi) khong nam = nam nay (chu SP S2)
         if not 1 <= n <= 12 or not 1900 <= y <= 2100:
             return _HOI_LAI
         if str(g.get("pos") or "").lower()[:1] in ("đ", "d", "f"):
@@ -548,6 +562,10 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             return None
         if g.get("year"):
             return _month_range(int(g["year"]), m)
+        if params.get("huong") == "toi":
+            # B65-8b "thang 12 toi": tinh VE SAU tu hom nay. Thang sau thang hien tai -> nam nay; thang hien tai hoac
+            # da qua -> nam sau (dang thang 10, "thang 10 toi" la 10/2027, khong phai thang dang chay).
+            return _month_range(today.year if m > today.month else today.year + 1, m)
         y = today.year + int(params.get("year_offset") or 0)
         a, b = _month_range(y, m)
         if params.get("year_offset") is None and a > today:   # "T12 nam nay" khong lui nam
@@ -582,17 +600,18 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         h = str(g.get("h") or "").lower()
         n = 1 if h[:1] in ("1", "f", "d", "đ", "상") else 2
         y = g.get("year") or g.get("year2") or _nam_tu_nhom(g, today)
-        # Chua co nam: tam lay nua gan nhat da bat dau (cung cach quy tran) de _ky_nam_tuong_doi doi nam khi co
-        # "nam nay"/"last year" ke ben; khong ghep duoc thi hieu_thoi_gian chuyen thanh hoi lai.
+        # Chua co nam: NAM NAY (B65-8b, chu SP S2: "nua dau nam" = H1 nam nay, khop luat "dau nam"). Truoc lay nua gan nhat
+        # da bat dau; nay nua chua toi cung la nam nay (ky tuong lai thi co tuong_lai, lop goi cat tai hom nay theo H67).
+        # Cum co nam tuong doi ("nam ngoai") duoc _ky_nam_tuong_doi doi nam; cum khong nam ma khong thuoc dang
+        # "nua dau/cuoi nam" / 상반기 van bi chuyen thanh hoi lai o do.
         yy = int(y) if y else today.year
-        a, b = date(yy, 6 * n - 5, 1), _month_range(yy, 6 * n)[1]
-        if not y and a > today:
-            a, b = date(yy - 1, 6 * n - 5, 1), _month_range(yy - 1, 6 * n)[1]
-        return a, b
+        return date(yy, 6 * n - 5, 1), _month_range(yy, 6 * n)[1]
 
     if rule == "day":
         d = int(g.get("day") or 0)
         m = _MONTH_NAMES.get(str(g.get("month_name") or "").lower()) or int(g.get("month") or 0)
+        if params.get("gach") and d <= m:
+            return _HOI_LAI                       # B65-8b "ngay 5-9": ngay 5 thang 9 hay ngay 5 den ngay 9? -> hoi lai
         if g.get("year"):
             x = _safe(int(g["year"]), m, d)
             return (x, x) if x else None
@@ -1039,6 +1058,11 @@ def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: 
     x = ks[0]
     if x["loai"] != "moc":
         return
+    if khac and khac[0]["key"] in ("tomorrow", "day_after_tomorrow"):
+        # B65-8b: "7h-9h ngay mai" truoc la hoi lai (ngay mai chua doc duoc); nay ngay mai la ky doc duoc nhung khung gio
+        # cua ngay CHUA TOI chua co luat (khong co so de dua) -> van hoi lai nhu cu, khong doi thanh khung tuong lai.
+        _hoi(x)
+        return
     if x["gio_den"] <= x["gio_tu"]:
         _hoi(x)                                   # qua nua dem ("22h-2h"): chua co luat ngay nao -> hoi lai
         return
@@ -1316,12 +1340,19 @@ def _so_la_gio(t: str, e: int) -> bool:
     return bool(_SO_GIO_RO.match(t, e) or _SO_GIO_TRAN.match(t, e))
 
 
+_NGAY_MAI_KIA = re.compile(r"[\s​-‍⁠﻿]*ng[aà]y[\s​-‍⁠﻿]*(?:mai|kia|m[ố]t)(?![^\W\d_])", re.I)
+
+
 def _so_roi_don_vi(t: str, e: int, cfg: dict) -> bool:
     """Sau tu buoi (vi tri e) la dai so roi den don vi lich/thoi luong/do ("7-9 ngay", "2-5 kg")?"""
     m = re.match(r"\s*[\d.,:h\-–~—\s]{1,24}", t[e:e + 40])
     if not m:
         return False
     k = e + m.end()
+    if _NGAY_MAI_KIA.match(t, k):
+        # B65-8b: "sang 7-9 ngay mai" — "ngay mai/kia/mot" nay la ky doc duoc (khong con la hoi lai yeu); "ngay" o day
+        # mo dau moc, khong phai don vi dem ("7-9 ngay"). Coi la don vi that thi buoi bi bo im lang -> ra ca ngay mai.
+        return False
     return bool(_DON_VI_DO.match(t, k) or any(p.match(t, k) for _l, p in cfg.get("don_vi_sau") or []))
 
 
@@ -1349,6 +1380,8 @@ def _buoi_bi_bo(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, cf
                     sat_so = _so_la_gio(t, e) or re.search(r"\d\s*$", t[max(0, s - 4):s])
                     sau_moc = w.lower() == "sang" and re.search(r"h[oô]m\s*(?:qua|nay|kia)\s*$", t[max(0, s - 12):s],
                                                               re.IGNORECASE)   # "7-9 hom qua sang"
+                    # B65-8b: "7-9 ngay mai sang/toi" — ngay mai/kia la ky doc duoc nen buoi sau no cung bi bo im lang
+                    sau_moc = sau_moc or re.search(r"ng[aà]y\s*(?:mai|kia)\s*$", t[max(0, s - 12):s], re.IGNORECASE)
                     if not (sat_so or sau_moc or _MOC_NGAY_SAU_BUOI.match(t, e)):
                         continue
                     if not _MOC_NGAY_SAU_BUOI.match(t, e) and _so_roi_don_vi(t, e, cfg):
@@ -1604,6 +1637,9 @@ _NAM_TD_TRONG = re.compile(r"(?:[dđ][aầ]u|cu[oố]i|sau)\W*(?:c[uủ]a\W*)?n[
 # don vi nho hon nam ma la ky TUONG DOI / so thu tu khong chac ("quy nay nam ngoai", "tuan 3 nam nay",
 # "thang nay nam ngoai"): khong doan -> hoi lai
 _CHI_TIET_NHO = frozenset({"ngay", "tuan", "thang", "quy"})
+# B65-8b: "nua dau/cuoi nam", "상반기/하반기" TRAN (khong nam) = nua cua NAM NAY (chu SP S2), khong hoi lai. "nua nam sau"
+# (nua cuoi nam? hay nua nam nua?), "first half of the year", H1/H2 tran van hoi lai.
+_NUA_NAM_TRAN = re.compile(r"(?:n[uửứ]a[\s\u200b-\u200d\u2060\ufeff]*(?:[dđ][aầ]u|cu[oố]i|sau)[\s\u200b-\u200d\u2060\ufeff]*n[aă]m|[상하]반기)", re.I)
 
 
 def _ky_nam_tuong_doi(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray,
@@ -1654,7 +1690,7 @@ def _ky_nam_tuong_doi(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearr
     # nua nam khong co nam nao (ca so lan tuong doi): khong doan nam -> hoi lai
     for x in out:
         if (x["key"] == "half_year" and x["loai"] == "moc" and not _NAM_SO_TRONG.search(x["text"])
-                and not _NAM_TD_TRONG.search(x["text"])
+                and not _NAM_TD_TRONG.search(x["text"]) and not _NUA_NAM_TRAN.fullmatch(x["text"])
                 and not any(x is z for z in them)):
             x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
             bat_dau[x["span"][0] - lead] = (x["key"], "hoi_lai")

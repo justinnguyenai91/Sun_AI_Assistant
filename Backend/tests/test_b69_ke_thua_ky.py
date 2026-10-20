@@ -312,16 +312,21 @@ def _mo_ta(code, body):
 
 # Cau co tu chi thoi gian ma find() KHONG doc duoc
 CAU_KHONG_DOC = [
-    ("hqua line A", P_SL), ("sl hnay", P_SL), ("tuần trc lỗi thế nào", P_LOI),  # B65-8g (S1): "sáng nay" = cả ngày hôm nay, find() đọc được → bỏ khỏi đây
-    ("this morning output", P_SL), ("còn DJVN hqua", P_SL), ("tại sao hqua line A lỗi nhiều", P_LOI),
-    ("hôm wa sản lượng", P_SL), ("bữa qua lỗi bao nhiêu", P_LOI), ("tối qua line A", P_SL), ("HQUA line A", P_SL),
+    # B65-8b: "hqua", "hôm wa", "tuần trc" nay find() đọc được → chuyển sang CAU_DOC_DUOC; ở đây dùng "hum qua"/"hôm trước"
+    ("hum qua line A", P_SL), ("sl hnay", P_SL), ("hôm trước lỗi thế nào", P_LOI),  # B65-8g (S1): "sáng nay" = cả ngày hôm nay, find() đọc được → bỏ khỏi đây
+    ("this morning output", P_SL), ("còn DJVN hum qua", P_SL), ("tại sao hum qua line A lỗi nhiều", P_LOI),
+    ("hôm trước sản lượng", P_SL), ("bữa qua lỗi bao nhiêu", P_LOI), ("tối qua line A", P_SL), ("HUM QUA line A", P_SL),
     ("sản lượng gần đây", P_SL), ("dạo này lỗi thế nào", P_LOI), ("recently output by line", P_SL),
     ("최근 생산량", P_SL),
 ]
 # Cau co tu chi thoi gian find() doc duoc -> ky dung, khong bao gio ky cu
 CAU_DOC_DUOC = [("어제 생산량", P_SL, "yesterday"), ("지난주 불량", P_LOI, "last_week"),
                 ("còn TMS tuần trước", P_SL, "last_week"), ("Yesterday output by line", P_SL, "yesterday"),
-                ("hom qua line A", P_SL, "yesterday"), ("tuan truoc loi the nao", P_LOI, "last_week")]
+                ("hom qua line A", P_SL, "yesterday"), ("tuan truoc loi the nao", P_LOI, "last_week"),
+                # B65-8b: viet tat / sai chinh ta nay doc duoc
+                ("hqua line A", P_SL, "yesterday"), ("tuần trc lỗi thế nào", P_LOI, "last_week"),
+                ("còn DJVN hqua", P_SL, "yesterday"), ("hôm wa sản lượng", P_SL, "yesterday"),
+                ("HQUA line A", P_SL, "yesterday")]   # "tại sao hqua line A lỗi nhiều" → hỏi sâu line (hoi_sau_line), không vào B3
 
 
 def phan_b():
@@ -333,13 +338,13 @@ def phan_b():
             check("B1 %r [%s] khong tra bang cu (%s)" % (text, ten, m), not tra_bang_cu(body))
             check("B1 %r [%s] hoi ky (%s)" % (text, ten, m),
                   code == 200 and (body.get("intent") or {}).get("source") == "period" and not MES)
-    # about_result: "hqua line nao cao nhat" — bo chon noi about_result va CO bang cu
+    # about_result: "hum qua line nao cao nhat" — bo chon noi about_result va CO bang cu
     for ten, p in (("plan", P_QA), ("none", None)):
-        code, body = ask("hqua line nào cao nhất", p)
+        code, body = ask("hum qua line nào cao nhất", p)
         m = _mo_ta(code, body)
-        check("B2 about_result hqua [%s] khong tra bang cu (%s)" % (ten, m), not tra_bang_cu(body))
-        check("B2 about_result hqua [%s] khong goi MES ky cu (%s)" % (ten, m), not goi_ky_cu())
-        check("B2 about_result hqua [%s] hoi ky (%s)" % (ten, m),
+        check("B2 about_result hum qua [%s] khong tra bang cu (%s)" % (ten, m), not tra_bang_cu(body))
+        check("B2 about_result hum qua [%s] khong goi MES ky cu (%s)" % (ten, m), not goi_ky_cu())
+        check("B2 about_result hum qua [%s] hoi ky (%s)" % (ten, m),
               code == 200 and (body.get("intent") or {}).get("source") == "period")
     for text, plan, key in CAU_DOC_DUOC:
         p_ = time_expressions.find(text)
@@ -400,32 +405,32 @@ def phan_c():
     code, body = ask("hôm nay bạn khỏe không", {"kind": "chat"})
     check("C5 chat 'hôm nay bạn khỏe không' khong hoi ky (%s)" % _mo_ta(code, body),
           code == 200 and (body.get("intent") or {}).get("source") != "period" and not MES)
-    code, body = ask("hqua bạn khỏe không", {"kind": "chat"})
-    check("C5b chat 'hqua bạn khỏe không' khong hoi ky (%s)" % _mo_ta(code, body),
+    code, body = ask("hum qua bạn khỏe không", {"kind": "chat"})
+    check("C5b chat 'hum qua bạn khỏe không' khong hoi ky (%s)" % _mo_ta(code, body),
           code == 200 and (body.get("intent") or {}).get("source") != "period" and not MES)
     # phien chua co ky -> van hoi nhu cu
-    for text in ("sản lượng theo line", "hqua line A"):
+    for text in ("sản lượng theo line", "hum qua line A"):
         code, body = ask(text, P_SL, saved={}, bang=False)
         check("C6 phien chua ky %r -> hoi ky (%s)" % (text, _mo_ta(code, body)),
               code == 200 and body.get("needs_period") is True and not MES)
     # chuoi la: rong / rat dai / emoji -> khong 500, khong ky cu khi co tu thoi gian
-    for text in ("", "🙂🙂🙂", "line A " * 300 + "hqua", "hqua 🙂"):
+    for text in ("", "🙂🙂🙂", "line A " * 300 + "hum qua", "hum qua 🙂"):
         code, body = ask(text, P_SL)
         check("C7 chuoi la %r khong 500 (%s)" % (text[:20], code), code != 500)
-        if "hqua" in text:
+        if "hum qua" in text:
             check("C7 chuoi la %r khong ky cu (%s)" % (text[:20], _mo_ta(code, body)), not goi_ky_cu())
 
 
 def phan_d():
     # Hoi lai -> luu cau cho; luot 2 chi co ky -> ghep, goi MES ky hom qua
     FC.store.pop(KEY, None)
-    code, body = ask("hqua line A", P_SL)
+    code, body = ask("hum qua line A", P_SL)
     check("D1 hoi ky + luu cau cho (%s / %s)" % (_mo_ta(code, body), FC.store.get(KEY)),
-          body.get("needs_period") is True and FC.store.get(KEY) == "hqua line A")
+          body.get("needs_period") is True and FC.store.get(KEY) == "hum qua line A")
     hq = time_expressions.find("hôm qua")
     code, body = ask("hôm qua", P_SL)
     check("D2 luot 2 ghep cau: LLM nhan cau ghep (%s)" % Groq.asked,
-          Groq.asked and "hqua line A hôm qua" in Groq.asked[0])
+          Groq.asked and "hum qua line A hôm qua" in Groq.asked[0])
     check("D2 luot 2 goi MES ky hom qua (%s)" % _mo_ta(code, body),
           MES and all(_ky_mes(c) == (hq["from"], hq["to"]) for c in MES))
 
@@ -438,7 +443,7 @@ def phan_e():
     try:
         # bo dieu kien o _needs_period_question (va cong about_result) -> B1 hong
         appmod.co_tu_chi_ky = lambda t: False
-        ask("hqua line A", P_SL)
+        ask("hum qua line A", P_SL)
         bat = bool(goi_ky_cu())
     finally:
         appmod.co_tu_chi_ky = real
@@ -446,7 +451,7 @@ def phan_e():
     real_cong = appmod._chan_bang_cu_vi_tu_ky
     try:
         appmod._chan_bang_cu_vi_tu_ky = lambda t: False
-        _c, body = ask("hqua line nào cao nhất", P_QA)
+        _c, body = ask("hum qua line nào cao nhất", P_QA)
         bat = tra_bang_cu(body)
     finally:
         appmod._chan_bang_cu_vi_tu_ky = real_cong

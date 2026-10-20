@@ -96,7 +96,7 @@ BANG = [
     # B64-5 H->M: "tuan hien tai" = tuan nay (T2 05/10 - CN 11/10), khong con la "theo tuan" + moc now
     ("lỗi theo tuần hiện tại", D, [(M, "2026-10-05", "2026-10-11", "tuần hiện tại", "tuan")]),
     ("lỗi theo quy trình", D, []),
-    ("lỗi tuần sau", D, []),                       # chua co trong YAML -> khong doan (B64-5)
+    ("lỗi tuần sau", D, [(M, "2026-10-12", "2026-10-18", "tuần sau", "tuan")]),   # B65-8b: ky tuong lai doc duoc (truoc: [])
     # ---------------------------------------------------------------- tieng Anh
     ("output today", D, [(M, "2026-10-11", "2026-10-11", "today", "ngay")]),
     ("defects yesterday", D, [(M, "2026-10-10", "2026-10-10", "yesterday", "ngay")]),

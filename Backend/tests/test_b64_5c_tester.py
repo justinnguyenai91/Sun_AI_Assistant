@@ -119,7 +119,7 @@ def case_hoi_lai_dung():
               "1 tháng 12 đến 15 tháng 1 năm 2026", "20 tháng 12 năm 2025 đến 5 tháng 1",
               "29 tháng 2 năm 2027 đến 3 tháng 3 năm 2027", "31 tháng 4 đến 5 tháng 5", "30 tháng 2 đến 5 tháng 3",
               "0 tháng 9 đến 5 tháng 9", "5 tháng 9 đến 3 tháng 9",
-              "13 tháng đầu năm 2026", "0 tháng đầu năm 2026", "6 tháng đầu năm", "first 13 months of 2026",
+              "13 tháng đầu năm 2026", "0 tháng đầu năm 2026", "first 13 months of 2026",
               "last 3 months of the year", "2026–5", "năm 2026–5",
               "지난 3일", "지난 5일", "지난3일 불량", "năm 2025 tháng 9 so với năm 2026 tháng 9",
               "năm 2026 tháng 1 đến năm 2026 tháng 3", "31 tháng 12 đến 2 tháng 1",

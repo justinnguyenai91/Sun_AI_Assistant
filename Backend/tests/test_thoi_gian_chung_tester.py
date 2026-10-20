@@ -332,8 +332,40 @@ _B65_8_MOI = re.compile(r"\b(?:[1-4](?:st|nd|rd|th)|first|second|third|fourth)\s
                         r"|(?<![a-z0-9])h[12](?![a-z0-9])|n[uửứ]a\s+(?:[dđ][aầ]u|cu[oố]i|sau)|\bhalf\b|[상하]반기", re.I)
 
 
+# B65-8b (Muse Q1-Q5): cach noi truoc khong doc duoc (None / ky sai) nay co moc. Chi tha khi chinh cum moi khop dung dang da
+# duyet (viet tat hqua / hom wa / tuan trc, sang-chieu-trua nay, ngay tran D.M / D/M / "ngay D-M", nua nam + 6 thang dau-cuoi
+# nam khong nam = nam nay, ngay mai / sang mai / ngay kia / tuan sau / thang sau / 내일 / 다음 주..., "thang N toi").
+_B65_8B_MOI = re.compile(
+    r"\bhqua\b|\bh[oô]m\s*wa\b|tu[aầ]n\s*trc\b|(?:s[aáâ]ng|chi[eề]u|tr[uư]a)\s*nay\b"
+    r"|^(?:\d{1,2}[/.]\d{1,2})$|^ng[aà]y\s*\d{1,2}\s*[-/.]\s*\d{1,2}$|^(?:h[oô]m|v[aà]o|on)\s*\d{1,2}[/.]\d{1,2}$"
+    r"|ng[aà]y\s*(?:mai|kia|m[ố]t)|(?:s[aáâ]ng|chi[eề]u|t[ốồ]i)\s*mai|\btomorrow\b|내일|모레|day\s+after\s+tomorrow"
+    r"|tu[aầ]n\s*(?:sau|t[oớ]i)|th[aá]ng\s*(?:sau|t[oớ]i)|\bnext\s+(?:week|month)\b|다음\s*(?:주|달)"
+    r"|^n[uửứ]a\s*(?:[dđ][aầ]u|cu[oố]i|sau)\s*n[aă]m$|^[상하]반기$"
+    r"|^th[aá]ng\s*\d{1,2}\s*(?:s[aắ]p\s*)?(?:t[oớ]i|sau)$"
+    r"|^\d{1,3}\s*th[aá]ng\s*(?:[dđ][aầ]u|cu[oố]i)\s*n[aă]m$", re.I)
+_B65_8B_KEY = frozenset({"yesterday", "last_week", "today", "day_month", "day_month_gach", "half_year", "month_span", "month_next",
+                         "tomorrow", "day_after_tomorrow", "next_week", "next_month", "weekday_last_week"})
+
+
+def _b65_8b_doi_co_chu_dich(s, a, b):
+    if b is None:
+        return False
+    b0 = {k: v for k, v in b.items() if k != "tuong_lai"}
+    if a == b0:
+        return True
+    if b["key"] not in _B65_8B_KEY or not _B65_8B_MOI.search(b["text"].strip()):
+        return False
+    # cu: khong doc (None), hoac ra ky KHAC cho cung cum ("thang 12 toi" cu = 12/2025 key month; "nua dau nam" cu hoi lai)
+    # Hoac cau co NHIEU cum thoi gian (cum cu van con trong cau): find lay cum dung dau theo thu tu YAML nen cum moi doc
+    # duoc ("tuan trc") co the dung truoc cum cu ("어제") — da la hanh vi cua find, khong phai loi moi.
+    return a is None or a["key"] in ("month", "now", "month_year", "year", "today") or (
+        a["key"] == b["key"]) or a["text"] in s
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
     if _b65_8_doi_co_chu_dich(s, a, b):
+        return True
+    if _b65_8b_doi_co_chu_dich(s, a, b):
         return True
     if b is not None and _b64_5c_doi_co_chu_dich(a, b):
         return True

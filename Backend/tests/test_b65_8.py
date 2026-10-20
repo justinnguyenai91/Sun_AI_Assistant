@@ -308,9 +308,12 @@ def phan_j():
                   ("third quarter of 2025", _quy(2025, 3)), ("3rd quarter this year", _quy(2026, 3)),
                   ("quarter 2 last year", _quy(2025, 2)), ("this year's Q3", _quy(2026, 3))):
         check("J nam so %r" % c, ft(c) == ky, ft(c))
-    for c in ("nửa đầu năm", "first half of the year", "상반기", "nửa đầu tháng này", "first half of this month",
-              "nửa cuối quý 3"):
+    for c in ("first half of the year", "nửa đầu tháng này", "first half of this month", "nửa cuối quý 3"):
         check("J nua khong nam / nua thang -> hoi lai %r" % c, ft(c) is None and co_hoi_lai(c), gon(c))
+    # B65-8b (chu SP S2): "nua dau/cuoi nam" / 상반기 / 하반기 TRAN = nua cua NAM NAY (khong con hoi lai)
+    for c, ky in (("nửa đầu năm", _nua(2026, 1)), ("nửa cuối năm", _nua(2026, 2)), ("상반기", _nua(2026, 1)),
+                  ("하반기", _nua(2026, 2)), ("6 tháng đầu năm", _nua(2026, 1)), ("6 tháng cuối năm", _nua(2026, 2))):
+        check("J2 B65-8b nua nam tran = nam nay %r" % c, ft(c) == ky, ft(c))
     for c in ("line H1", "máy H2 chạy", "ca H1"):
         check("J ma H1/H2 khong la ky %r" % c, ft(c) is None and not hs(c), gon(c))
     # noi voi ky khac: roi / lien / khoang -> theo luat H34, khoang qua nam tuong doi -> hoi lai
@@ -417,8 +420,8 @@ def phan_k():
               "hằng năm sau khi chốt sổ", "năm sau khi lắp máy", "nửa năm"):
         check("K khong la ky %r" % c, ft(c) is None and not any(x["loai"] == "moc" for x in hs(c)), gon(c))
     # hoi lai giu nguyen (dieu phoi): khong nam / tuan / ky khong ton tai
-    for c in ("tuần 3 năm nay", "tuần 1 năm sau", "quý 5", "tuần 53", "nửa năm sau", "nửa đầu năm", "tháng 13 năm sau",
-              "quý 5 năm sau", "6 tháng đầu năm", "first 6 months of the year", "Q0 next year"):
+    for c in ("tuần 3 năm nay", "tuần 1 năm sau", "quý 5", "tuần 53", "nửa năm sau", "tháng 13 năm sau",
+              "quý 5 năm sau", "first 6 months of the year", "Q0 next year"):
         check("K hoi lai giu %r" % c, co_hoi_lai(c), gon(c))
     # 재작년 / nam truoc nua KHONG con la nam ngoai
     for c in ("재작년 3분기", "quý 3 năm trước nữa", "재작년 3월", "tháng 3 năm trước nữa"):
@@ -717,9 +720,10 @@ def phan_p():
         r = f(q, loc, D) or ""
         check("P nhan dich %s %s" % (loc, q), r.startswith(can) and not re.search("[ăâêôơưđ]", r.split("(")[0]), r)
     for q in ("kế hoạch sản xuất năm sau", "ke hoach san xuat nam sau", "production plan next year", "내년 생산 계획",
-              "sản lượng năm nay", "sản lượng tháng này", "sản lượng TMS nay thế nào", "", None, "năm",
-              "sản lượng tháng sau"):
+              "sản lượng năm nay", "sản lượng tháng này", "sản lượng TMS nay thế nào", "", None, "năm"):
         check("P khong chan %r" % (q,), f(q, "vi", D) is None, f(q, "vi", D))
+    # B65-8b: "thang sau" nay la ky tuong lai doc duoc (muc next_month) -> bao chua toi, khong goi MES
+    check("P B65-8b 'thang sau' -> chua toi", "chưa tới" in (f("sản lượng tháng sau", "vi", D) or ""), f("sản lượng tháng sau", "vi", D))
     check("P cau khong dau 'nam sau' rieng -> hoi lai o lop parser, khong chan o day",
           f("san luong nam sau", "vi", D) is None or "chưa tới" in f("san luong nam sau", "vi", D))
     # _cum_thoi_gian: 'nay' giua cau co dau giu, dau cau (loi chao) bo
