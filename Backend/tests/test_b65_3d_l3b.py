@@ -132,6 +132,6 @@ check("DOT BIEN trung binh % -> khac Σ/Σ (do)", g_sai != g_dung, (g_sai, g_dun
 check("hoan nguyen _gop_mot", chi_so._gop_mot is goc_gop)
 
 if HONG:
-    print("HONG %d / %d ca" % (len(HONG), N[0]))
+    print("HONG — %d loi / %d ca" % (len(HONG), N[0]))
     sys.exit(1)
 print("DAT — 0 loi / %d ca" % N[0])
