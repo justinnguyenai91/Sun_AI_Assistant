@@ -67,7 +67,7 @@ HONG = {
 HONG_KHONG_CHUOI = {"so": 12345, "list": [MARK], "dict": {"t": MARK}, "true": True}
 LOC = ("vi", "en", "ko", "fr")
 CAU = {"vi": "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026",
-       "en": "What is the production by line at TMS from 1 October 2026 to 5 October 2026?",
+       "en": "What is the production by line at TMS for yesterday please?",
        "ko": "TMS 라인별 생산량 2026-10-01 부터 2026-10-05 까지",
        "fr": "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026"}
 TXT = {
