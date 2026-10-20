@@ -149,7 +149,7 @@ def _chay_chinh():
     client = TestClient(appmod.app, raise_server_exceptions=False)
     KEY = os.environ["API_KEYS"]
     NOI = {"vi": "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026",
-           "en": "What is the production by line at TMS from 1 October 2026 to 5 October 2026?",
+           "en": "Show the production output by line at TMS for yesterday please",
            "ko": "TMS 라인별 생산량 2026-10-01 부터 2026-10-05 까지"}
     TXT = {
         "vi": "Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. Bạn đăng nhập lại MES rồi hỏi lại.",
