@@ -344,8 +344,8 @@ _PCT = re.compile(r"\*\s*100(?:\.0*)?(?![\d._])|(?<![\w.])100(?:\.0*)?\s*\*|\*\s
 GIU = {
     ("adapters/views_service.py", "round(actual / plan * 100, 1)"): "bang tien do views (B65-9 chuyen sang tang 5)",
     ("adapters/views_service.py", "round(ng / lot * 100, 3)"): "ty le NG views (B65-9)",
-    ("adapters/wh_service.py", "round(act / plan * 100, 2)"): "fulfillment kho ban sao (B65-9)",
-    ("adapters/wh_service.py", "round(ng / qty * 100, 3)"): "ng_rate kho ban sao (B65-9)",
+    ("adapters/wh_service.py", "round(ba / bp * 100, 2)"): "fulfillment kho ban sao (B65-9)",
+    ("adapters/wh_service.py", "round(bn / bq * 100, 3)"): "ng_rate kho ban sao (B65-9)",
     ("adapters/wh_service.py", "round(len(passed) / len(judged) * 100, 2)"): "pass_rate IQC kho (B65-9)",
     ("adapters/wh_service.py", "round(len(done) / len(g) * 100, 2)"): "done_rate PM kho (B65-9)",
     ("adapters/wh_service.py", "round(len(on_time) / len(done) * 100, 2)"): "on_time PM kho (B65-9)",
