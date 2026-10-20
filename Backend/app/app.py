@@ -685,6 +685,18 @@ def _co_khung_gio(text: str) -> bool:
     return isinstance(p, dict) and len(str(p.get("from") or "")) > 10 and len(str(p.get("to") or "")) > 10
 
 
+def _bo_doc_co_khung_gio(text) -> bool:
+    """B66-noi-b v3: cong khung gio phai nhan MOI khung gio ma bo doc chung nhan ("giua 19h04 va 20h04", "between 7
+    and 9"), khong giu mot regex rieng song song (regex rieng bo sot "giua X va Y" khi bo doc chung them dang moi).
+    Doc hong -> False: giu hanh vi regex cu cua dau_hieu_ca."""
+    try:
+        from app.planner import time_expressions as _te
+
+        return any(x.get("key") == "time_window" for x in _te.hieu_thoi_gian(str(text or "")[:_CHO_KY_LUU_TOI_DA]))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     """B70a (luat H59): cau NEU CA ma Sun chua loc duoc theo khung ca -> "ca_chua_tach" (app tra cau hoi lai, khong
     goi cong cu); None = cho qua. Truoc day bo doc chi lay phan ngay -> tra SO CA NGAY cho cau hoi mot ca.
@@ -752,7 +764,7 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     # Khung gio ma bo doc chua doc ra moc co gio (vat ngay "22h hôm qua đến 6h sáng nay") -> tra so ca ngay. Cau trong
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
     for c in ds:
-        if dau_hieu_ca.co_khung_gio(c) and not _co_khung_gio(c):
+        if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c):
             # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
             # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
             try:
