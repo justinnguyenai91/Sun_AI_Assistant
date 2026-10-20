@@ -1172,6 +1172,9 @@ UNIT = [
     # ~3 s, offline: tester S1t v4 — deny-by-default khoa loc, finalYn/reflect, tap trung lap, dot bien
     ("B65-3d lượt 3 v4 tester — khoá lạ/lồng/rỗng, finalYn/reflect, tập trung lập, đột biến",
      ["tests/test_b65_3d_l3v4_tester.py"], ""),
+    # ~3 s, offline: B80 — state/order khong trung lap, phan trang chi trung lap khi trang dau + trang du, b1/b2/b3 cua B65-3b, dot bien
+    ("B80 — khoá lọc: state/order, phân trang; ngưỡng kể lại; chi_so_cua_cot casefold",
+     ["tests/test_b80.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),

@@ -236,8 +236,8 @@ def bo_kiem(api):
     check("D2 bang loc line -> 0 luot kho, ghi chu pham vi", k.so_luot_kho() == 0 and r and not r[0]["co"]
           and "lineCode" in r[0]["ghi_chu"][0], r)
     k = KhoGia(po=po_theo_khoang)
-    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc={"factoryCode": "FAC01", "limit": 50, "lineCode": ""})
-    check("D3 loc rong / limit khong phai bo loc -> van so", r and r[0]["co"], r)
+    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc={"factoryCode": "FAC01", "limit": 1000, "lineCode": ""})  # B80: limit < 1000 la thu hep
+    check("D3 loc rong / limit trang du khong phai bo loc -> van so", r and r[0]["co"], r)
 
     # --- D4. bo khoa IN THAT tu QueryBuilder/tool_selector (offline, khong MES/Groq): finalYn/reflect/factoryCode/from/to
     # la khoa he thong, tuong duong kho (chu SP 30/09) -> van co lich su; chi line cua nguoi dung moi bo + ghi chu.
