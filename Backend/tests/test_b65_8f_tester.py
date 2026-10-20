@@ -93,5 +93,5 @@ for unit in ("7-9 ngày ", "sáng 7-9 ", "sáng 7-9 ngày hôm qua ", "7-9 ngày
         dtm = time.time() - t0
         check("ReDoS %r x%d: %.2fs" % (unit, n, dtm), dtm < 1.0, dtm, "LOI PHAI SUA")
 
-print("TONG %d ca, %d HONG -> %s" % (total, fails, "DAT" if not fails else "HONG"))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

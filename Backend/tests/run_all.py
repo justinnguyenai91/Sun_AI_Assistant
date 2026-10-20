@@ -1053,6 +1053,22 @@ UNIT = [
     ("B65-8f vòng 2 — 'sáng 7-9 ngày hôm qua', 'chiều 1-3 ngày 15/10', 'tuần sau/này', day before yesterday giữ khung giờ gắn mốc "
      "hoặc hỏi lại, 0 lùi so với aba9a07; đơn vị thật trần không là giờ; ReDoS 20k < 1 s",
      ["tests/test_b65_8f_v2.py"], ""),
+    # ~11 s, khong Groq/MES: buoi bi bo im lang (thap phan, buoi sau moc, khong dau) -> hoi lai; so voi goc 91ea6ae chi doi sang ASK
+    ("B65-8g — buổi + mốc cả ngày/kỳ phải hỏi lại: số thập phân + đơn vị đo, 'sáng hôm qua', '7-9 hôm qua sáng', "
+     "'toi 7-9 hom qua', yesterday morning, 어제 오전; 'sáng nay'/ca sáng/'tôi muốn'/'chuyển sang' giữ nguyên; ReDoS 20k < 1 s",
+     ["tests/test_b65_8g.py"], ""),
+    # <5 s, khong Groq/MES: tester S3 B65-8g — 'dem/sang/toi' khong dau + so nguyen tran, 'sáng tạo' khong bi hoi lai
+    ("B65-8g tester S3 — 'dem 5 loi hom qua', 'chuyển sang 3 line hôm qua', 'sáng tạo hôm qua', 'tôi muốn…' không bị hỏi lại; "
+     "buổi sau mốc / yesterday morning / 어제 오전 hỏi lại; 'sáng nay' giữ cả ngày; ReDoS 20k < 1 s",
+     ["tests/test_b65_8g_tester.py"], ""),
+    # ~10 s, khong Groq/MES: tester S3 cua B65-8f — chu don vi la dau moc ngay/ky khong lam mat khung gio im lang
+    ("B65-8f tester S3 — 'sáng 7-9 ngày hôm qua'/'ngày 15/10'/'tuần trước'/day before yesterday giữ khung giờ hoặc hỏi lại; "
+     "đơn vị thật (ngày/tháng/일/월/시간/phút/kg/%) không là giờ; so aba9a07 0 lùi; ReDoS 20k < 1 s",
+     ["tests/test_b65_8f_tester.py"], ""),
+    # <5 s, khong Groq/MES: QUYET S1 20/10 — cau co buoi khong duoc ra ca ngay/ky im lang (WIN dung hoac hoi lai); B65-8g: ca thap phan
+    ("B65-8f v2 tester S3 — 'sáng 7-9 tuần hôm qua', 'sáng 7-9 phút hôm qua', 'chiều 0.5-1.5 kg hôm qua', '오전 7-9 월': có buổi thì "
+     "không rơi về cả ngày/kỳ im lặng (khung đúng hoặc hỏi lại); không buổi giữ cả ngày",
+     ["tests/test_b65_8f_v2_tester.py"], ""),
     # <1 s, Python thuan: lam sach JSON yeu cau co cau truc cua LLM (chua noi vao tool_selector o luot 1)
     ("B65-5 lượt 1 — hieu_cau.kiem_yeu_cau: kind lạ/JSON hỏng → None, cụm kỳ/nhà máy phải là chuỗi con câu "
      "(có/không dấu, ZWSP/NBSP, vi/en/ko), chỉ số/chiều theo ontology, không nhận số LLM chèn, fuzz 2.000, 20.000 ký tự < 1 s",

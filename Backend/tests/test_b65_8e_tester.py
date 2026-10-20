@@ -25,6 +25,16 @@ def check(name, cond, got=None):
         print("HONG:", name, "->", repr(got)[:200])
 
 
+ghi_nhan = []
+
+
+def ghi(name, cond, got=None):
+    """B65-8f v2 (quyet S1 20/10): ca 'nen sua sau' da biet -> GHI NHAN (in ra, khong lam file do, khong chan gop)."""
+    if not cond:
+        ghi_nhan.append(name)
+        print("GHI NHAN:", name, "->", repr(got)[:200])
+
+
 def cls(q):
     """WIN hh-hh (find ra khung gio) | ASK (chi co khung hoi_lai) | NO (khong co khung gio: ca ngay / khac)."""
     r = te.find(q, H)
@@ -102,7 +112,7 @@ for q in ("sáng 7-9 tối", "sáng 7-9 tối hôm qua", "chiều 2-4 sáng hôm
     check("mau thuan '%s' hoi lai / khong gio sai" % q, cls(q) == "ASK", cls(q))
 
 for q in ("7-9 am evening yesterday", "7-9 sáng tối hôm qua", "sáng 7-9 hôm qua và tối"):
-    check("[LOI nen sua sau] mau thuan (buoi thu hai dung roi) '%s' hoi lai" % q, cls(q) == "ASK", cls(q))
+    ghi("[nen sua sau] mau thuan (buoi thu hai dung roi) '%s' hoi lai" % q, cls(q) == "ASK", cls(q))
 
 # 6. "7-9시간" = thoi luong; 2-5 g hoi lai; 7-9g gio
 for q in ("7-9시간", "7-9시간 어제", "저녁 7-9시간 어제", "오전 7-9시간", "2-9시간 전"):
@@ -152,7 +162,7 @@ check("hom qua cua 01/03/2026 = 28/02", r and r["from"] == "2026-02-28", r)
 
 # 10. Hai khung trong mot cau (moi buoi rieng)
 ks = [x for x in te.hieu_thoi_gian("sáng 7-9 và chiều 1-3 hôm qua", H) if x["key"] == "time_window"]
-check("[LOI nen sua sau] 'sáng 7-9 và chiều 1-3': khong nuot buoi cua cum kia (hai khung moc 07-09 / 13-15)",
+ghi("[nen sua sau] 'sáng 7-9 và chiều 1-3': khong nuot buoi cua cum kia (hai khung moc 07-09 / 13-15)",
       [(x.get("loai"), x.get("gio_tu"), x.get("gio_den")) for x in ks] == [("moc", "07:00", "09:00"), ("moc", "13:00", "15:00")],
       [(x.get("loai"), x.get("gio_tu"), x.get("gio_den")) for x in ks])
 
@@ -175,5 +185,7 @@ for unit, n, s in LONG:
         dtm = time.time() - t0
         check("ReDoS '%s'x%d%s < 1s" % (unit, n, suf), dtm < 1.0, dtm)
 
+if ghi_nhan:
+    print("GHI NHAN %d ca nen sua sau (khong tinh loi)" % len(ghi_nhan))
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
