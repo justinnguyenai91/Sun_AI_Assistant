@@ -686,6 +686,7 @@ UNIT = [
      ["tests/test_b62_tester.py"], ""),
     ("B62b token hỏng: error_code no_permission:token_hong, lưu messages, thông điệp vi/en/ko, token dịch vụ hỏng không báo sai người dùng, không lộ token; đột biến m1-m6", ["tests/test_b62b_token_hong.py"], ""),
     ("B62c token hết hạn: MesAuthError mang status; error_code no_permission:token_het_han chỉ khi 401/601 + token người dùng; /files/mes log lý do; đột biến m1-m6", ["tests/test_b62c_het_han.py"], ""),
+    ("B62c tester S1T: chu ký MesAuthError, status lạ, token rỗng/hỏng, locale, /files/mes, rò rỉ token", ["tests/test_b62c_tester.py"], ""),
     ("DB sun_core gộp hai nhà máy", ["tests/test_build_sun_core.py"], "nang"),
     ("DB sun_core — ca phá --check", ["tests/test_build_sun_core_pha.py"], "nang"),
     ("DB sun_core — kiểm thử độc lập", ["tests/test_build_sun_core_kiemthu.py"], "nang"),
