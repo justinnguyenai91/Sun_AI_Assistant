@@ -347,7 +347,10 @@ def _gan(t: str, m, mau, rong: int = 30) -> bool:
 
 def _khung_phu(t: str) -> bool:
     for m in _KHUNG_EN.finditer(t):
-        if m.group(2) or m.group(4) or _NGAY_GIO_EN_SAU.match(t, m.end()) or _NGAY_GIO_EN_TRUOC.search(t[:m.start()]):
+        # Cua so co dinh cho tien to: search ca tien to moi lan khop -> O(n^2) tren chuoi lap (ReDoS).
+        # Gio co ":mm" ("7:00") tu no da la gio -> chan, giong "7:00 to 9:00".
+        if (m.group(2) or m.group(4) or ":" in m.group(0) or _NGAY_GIO_EN_SAU.match(t, m.end())
+                or _NGAY_GIO_EN_TRUOC.search(t[max(0, m.start() - 30):m.start()])):
             return True
     if _THU_NOI_GIO.search(t):
         return True
