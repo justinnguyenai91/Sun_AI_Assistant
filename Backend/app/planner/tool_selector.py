@@ -277,6 +277,7 @@ _SYMPTOM_ASK = re.compile(
 # cau truoc la loi: cau dau phien "hom qua TMS co loi gi khong" la hoi co/khong (B65-4d B6), khong tu chia symptom.
 _SYMPTOM_ASK_NOI = re.compile(
     r"l[oỗ]i\s+g[iì](?![^\W\d_])|chi\s*ti[eế]t\s+l[oỗ]i(?![^\W\d_])|"
+    r"l[oỗ]i\s+(?:thu[oộ]c\s+)?lo[aạ]i\s+n[aà]o(?![^\W\d_])|"          # B74: "loi loai nao", "loi thuoc loai nao"
     r"what\s+(?:kinds?\s+of\s+|types?\s+of\s+)?(?:defects?|errors?)|(?:무슨|어떤)\s*불량|불량\s*(?:유형|종류)",
     re.IGNORECASE)
 

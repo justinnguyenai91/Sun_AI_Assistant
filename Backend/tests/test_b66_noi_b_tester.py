@@ -111,7 +111,25 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     N.install()
     try:
-        don_vi_them()
+        # B74: ghim gio VN cho phan don_vi (truoc day chi chay_nhom ghim -> 22:xx DAT, 00:4x HONG).
+        from datetime import datetime as _dt
+        from app.dw import gio_vn as _gv
+        _goc = _gv.bay_gio
+        _gv.bay_gio = lambda now=None: N.BAY_GIO if now is None else _goc(now)
+        try:
+            don_vi_them()
+        finally:
+            _gv.bay_gio = _goc
+        # B74: 00:30 -> khung hom nay chua toi: bo doc chung khong ra khung (find None) ma co cum hoi lai danh dau chua_toi
+        _gv.bay_gio = lambda now=None: _dt(2026, 10, 19, 0, 30, tzinfo=_gv.VN) if now is None else _goc(now)
+        try:
+            for _c in ("between 7:00 and 9:00", "giữa 19h04 và 20h04", "BETWEEN 7PM AND 8PM"):
+                _ks = [x for x in TE.hieu_thoi_gian(_c, _gv.hom_nay()) if x.get("key") == "time_window"]
+                N.check("B74 00:30 %r: find None + cum hoi_lai chua_toi (%s)" % (_c, [(x.get("loai"), x.get("chua_toi"))
+                                                                                     for x in _ks]),
+                        TE.find(_c, _gv.hom_nay()) is None and any(x.get("chua_toi") for x in _ks))
+        finally:
+            _gv.bay_gio = _goc
         N.kiem = kiem
         N.chay_nhom()
     finally:

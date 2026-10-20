@@ -1070,6 +1070,7 @@ def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: 
     bay_gio = gio_vn.bay_gio()
     if ngay == bay_gio.date() and x["gio_tu"] > "%02d:%02d" % (bay_gio.hour, bay_gio.minute):
         _hoi(x)                                   # gio dau chua toi: chua co so lieu, khong tra 0 gia
+        x["chua_toi"] = True                      # B74: lop goi hoi lai NGAY (khung hom nay chua toi), khong "thieu khung"
         return
     x["from"] = x["to"] = ngay.isoformat()
 
