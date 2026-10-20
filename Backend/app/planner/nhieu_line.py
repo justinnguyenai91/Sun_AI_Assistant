@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional
 from . import thuc_the
+from . import factory_registry
 from .factory_registry import api_code
 SQL_DANH_MUC_LINE_PK = ("SELECT DISTINCT line_code, line_id, line_state FROM core.dim_org WHERE factory = $1 AND line_code IS NOT NULL AND line_id IS NOT NULL")
 def _khoa(s: Any) -> str:
@@ -46,31 +47,65 @@ def _norm_fold(t: str) -> str:
         return "".join(c for c in tt if _u.category(c) != "Mn")
 
 
-def _gan_line(s: str, tok: str) -> bool:
-    low = s.lower()
-    tl = tok.lower()
-    j = low.find(tl)
-    if j < 0:
-        j = _norm_fold(s).find(_norm_fold(tok))
-        if j < 0:
-            return False
-        e = j + len(tok)
-    else:
-        e = j + len(tok)
+def _bien(s: str, j: int, n: int) -> bool:
+    # Bien token theo ma (chu/so ASCII + "_"); khong khop chuoi con nhu
+    # "AZZ99" la "ZZ99". Ky tu khac (khoang trang, dau cau, "와" Han...)
+    # van la bien phai.
+    def _w(c: str) -> bool:
+        return c == "_" or ("0" <= c <= "9") or ("A" <= c <= "Z") or ("a" <= c <= "z")
+    if j < 0 or j + n > len(s):
+        return False
+    if j > 0 and _w(s[j - 1]):
+        return False
+    if j + n < len(s) and _w(s[j + n]):
+        return False
+    return True
+
+
+def _truoc_line(s: str, j: int) -> bool:
     win = s[max(0, j - 24):j]
     w = _norm_fold(win)
     if re.search(r"line\s*:?\s*$", w):
         return True
-    if re.search(r"d[aâ]y\s*chuy[eê]n\s*:?\s*$", w):
+    if re.search(r"d[a\u00e2]y\s*chuy[e\u00ea]n\s*:?\s*$", w):
         return True
     if re.search(r"day\s*chuyen\s*:?\s*$", w):
         return True
-    tail_raw = s[max(0, j - 6):j]
-    if tail_raw.strip().endswith(":") and re.search(r"(line|라인)\s*:\s*$", s[max(0, j - 24):j]):
+    tail = s[max(0, j - 6):j]
+    if tail.strip().endswith(":") and re.search(r"(line|\ub77c\uc778)\s*:\s*$", s[max(0, j - 24):j]):
         return True
-    if "라인" in s[max(0, j - 8):j]:
+    if "\ub77c\uc778" in s[max(0, j - 8):j]:
         return True
     return False
+
+
+def _gan_line(s: str, tok: str) -> bool:
+    if not isinstance(s, str) or not isinstance(tok, str) or not tok:
+        return False
+    low = s.lower()
+    tl = tok.lower()
+    n = len(tok)
+    start = 0
+    while True:
+        j = low.find(tl, start)
+        if j < 0:
+            break
+        if _bien(s, j, n) and _truoc_line(s, j):
+            return True
+        start = j + 1
+        if start >= len(low):
+            break
+    try:
+        fs = _norm_fold(s)
+        ft = _norm_fold(tok)
+    except Exception:
+        return False
+    if not ft or fs == low:
+        return False
+    # Chuoi fold co the lech chi so voi chuoi goc; so khop tren dang fold
+    # (van giu bien phai cua token, khong khop chuoi con).
+    pat = re.compile(r"(?:line|day\s*chuyen|\ub77c\uc778)\s*:?\s*" + re.escape(ft) + r"(?![0-9A-Za-z_])")
+    return pat.search(fs) is not None
 
 
 def _quet_gach(s: str, lm: Any) -> List[str]:
@@ -86,6 +121,11 @@ def _quet_gach(s: str, lm: Any) -> List[str]:
             out.append(tok)
     return out
 def tim_cac_line(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None) -> Dict[str, Any]:
+    """Cau neu >= 2 line -> danh sach ma line + hoi lai.
+
+    Khi ``hoi_lai`` khac rong thi ben goi PHAI hoi lai, khong chay
+    voi danh sach ``lines`` thieu.
+    """
     if not isinstance(text, str) or not text:
         return {"lines": [], "hoi_lai": []}
     if not isinstance(chi_muc, dict) or not chi_muc.get("theo_khoa"):
@@ -155,12 +195,24 @@ def _cid(v: Any) -> Optional[int]:
     return None
 
 
+def _nha_may_biet() -> set:
+    try:
+        codes = factory_registry._codes()
+        if isinstance(codes, dict):
+            return {str(v).strip().upper() for v in codes.values() if isinstance(v, str) and v.strip()}
+    except Exception:
+        pass
+    return {"FAC01", "DJVN1"}
+
+
 def anh_xa_pk(lines: Any, factory: Any, dong_danh_muc: Any) -> Dict[str, Any]:
     if not isinstance(lines, (list, tuple)) or not lines:
         return {"pk": {}, "hoi_lai": []}
     try:
         fac = api_code(str(factory).strip() if isinstance(factory, str) else "")
     except Exception:
+        fac = ""
+    if fac and fac.strip().upper() not in _nha_may_biet():
         fac = ""
     canon: Dict[str, str] = {}
     ids: Dict[str, set] = {}
@@ -256,6 +308,7 @@ def bang_tung_line(rows: Any, lines: Any, pk: Any = None) -> Dict[str, Any]:
     data = rows if isinstance(rows, (list, tuple)) else []
     pkd = pk if isinstance(pk, dict) else {}
     idc: Dict[str, Optional[int]] = {}
+    dem_id: Dict[int, int] = {}
     for ln in cls:
         v = pkd.get(ln)
         iid: Optional[int] = None
@@ -267,6 +320,15 @@ def bang_tung_line(rows: Any, lines: Any, pk: Any = None) -> Dict[str, Any]:
                 except Exception:
                     iid = None
         idc[_khoa(ln)] = iid
+        if iid is not None:
+            dem_id[iid] = dem_id.get(iid, 0) + 1
+    trung_id = {i for i, c in dem_id.items() if c >= 2}
+    id_line: Dict[int, str] = {}
+    for ln in cls:
+        k = _khoa(ln)
+        iid = idc.get(k)
+        if iid is not None and iid not in trung_id and iid not in id_line:
+            id_line[iid] = k
     theo = [{"line": ln, "dong": []} for ln in cls]
     idx = {_khoa(ln): i for i, ln in enumerate(cls)}
     ngoai = 0
@@ -287,11 +349,7 @@ def bang_tung_line(rows: Any, lines: Any, pk: Any = None) -> Dict[str, Any]:
             continue
         iid = _id_row(r)
         if iid is not None:
-            hit = None
-            for ln in cls:
-                if idc.get(_khoa(ln)) == iid:
-                    hit = _khoa(ln)
-                    break
+            hit = id_line.get(iid)
             if hit is not None and hit in idx:
                 theo[idx[hit]]["dong"].append(r)
             else:
