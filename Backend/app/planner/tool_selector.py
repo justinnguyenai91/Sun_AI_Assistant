@@ -273,6 +273,12 @@ _SYMPTOM_ASK = re.compile(
     r"l[oỗ]i\s+n[aà]o|l[oỗ]i\s+nhi[eề]u\s*nh[aấ]t|lo[aạ]i\s+l[oỗ]i|d[aạ]ng\s+l[oỗ]i|h[aạ]ng\s*m[uụ]c\s+l[oỗ]i|"
     r"top\s*\d*\s*l[oỗ]i|which\s+(?:defect|error)|defect\s+types?|top\s*\d*\s*defects?|most\s+common\s+defects?",
     re.IGNORECASE)
+# B73: cau HOI TIEP tren bang loi ("chi tiet la loi gi the ?" sau "the hom qua ?", H1859.10) = hoi LOAI loi. Chi ap khi
+# cau truoc la loi: cau dau phien "hom qua TMS co loi gi khong" la hoi co/khong (B65-4d B6), khong tu chia symptom.
+_SYMPTOM_ASK_NOI = re.compile(
+    r"l[oỗ]i\s+g[iì](?![^\W\d_])|chi\s*ti[eế]t\s+l[oỗ]i(?![^\W\d_])|"
+    r"what\s+(?:kinds?\s+of\s+|types?\s+of\s+)?(?:defects?|errors?)|(?:무슨|어떤)\s*불량|불량\s*(?:유형|종류)",
+    re.IGNORECASE)
 
 
 def _names_data(text: str) -> bool:
@@ -745,7 +751,9 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     #     loi -> chia theo symptom (cung quy tac voi duong cu). LLM hay chi dua
     #     "line" -> bang tong loi theo line, mat cau tra loi "loi gi" (19/09).
     #     Nhu duong cu: bo chieu thoi gian de bang line x loai loi con doc duoc.
-    if "symptom" in allowed and "symptom" not in gb and _SYMPTOM_ASK.search(str(text)):
+    if "symptom" in allowed and "symptom" not in gb and (
+            _SYMPTOM_ASK.search(str(text))
+            or (ctx_entity == "defect" and plan.get("entity") == "defect" and _SYMPTOM_ASK_NOI.search(str(text)))):
         drop = [g for g in gb if g in _TIME_DIMS]
         gb = [g for g in gb if g not in _TIME_DIMS] + ["symptom"]
         logger.info("[Schema] cau hoi LOAI loi -> them chieu symptom%s",
@@ -1424,11 +1432,18 @@ def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -
             params["order_by"] = ob
     if args.get("chi_so") in HOI_SAU_CHI_SO:
         params["chiSo"] = args["chi_so"]
-    if args.get("detail"):
+    # B73: "chi tiet la loi gi" = hoi LOAI loi (chia symptom), khong phai liet ke tung dong: LLM hay dat detail vi
+    # chu "chi tiet" -> group_by [] lam mat chieu symptom ma reconcile_with_text vua them (H1859.10). reconcile da
+    # quyet chia symptom thi detail khong duoc xoa no.
+    _detail = bool(args.get("detail"))
+    if _detail and plan.get("entity") == "defect" and "symptom" in (params.get("group_by") or []):
+        logger.info("[Schema] hoi LOAI loi -> bo detail, giu chieu %s", params.get("group_by"))
+        _detail = False
+    if _detail:
         params["_list_detail"] = True
         params["group_by"] = []
     out = {
-        "intent": "query" if args.get("detail") else "statistic",
+        "intent": "query" if _detail else "statistic",
         "entity": plan.get("entity"),
         "raw_query": user_input,
         "params": params,
