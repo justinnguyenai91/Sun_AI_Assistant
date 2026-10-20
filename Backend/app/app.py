@@ -2237,7 +2237,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 await context_manager.get_or_create_conversation(
                     session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-                await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                # B65-4d: cung co _da_luu_cau nhu _persist_exchange (1 cau nguoi dung = 1 dong); nhanh nay return ngay
+                # nen co cuc bo, khong dung chung voi co khai bao sau.
+                _da_luu_cau = {"v": False}
+                if not _da_luu_cau["v"]:
+                    await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                    _da_luu_cau["v"] = True
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             except Exception as e:
                 logger.warning("Persist luot token hong that bai: %s", _err_kind(e))
