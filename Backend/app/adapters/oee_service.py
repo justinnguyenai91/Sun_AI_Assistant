@@ -396,6 +396,14 @@ class OeeService:
                 break
             content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, list):
+                if phan_trang.cat_giua(page, data):
+                    # B72: vo trang giua chung (totalPages cho biet con trang sau) -> cat, khong tra nhu du
+                    logger.warning("[OEE] %s factory=%s: trang %d la vo, totalPages cho biet con trang sau -> cat",
+                                   path, factory, page)
+                    truncated = page + 1
+                    reason = data_notes.REASON_UNREADABLE
+                    data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+                    break
                 # Bo han nhanh "ban ghi don trong data" (B08e1 vong 3): ca 7 endpoint OEE deu tra list hoac
                 # trang co content; con vo trang ({}, {"totalPages": 0}, {"content": null}...) thi khong
                 # phan biet duoc voi ban ghi -> nhet vao la scan_rows = 1, OP 0% gia + ghi chu "bo 1/1" sai

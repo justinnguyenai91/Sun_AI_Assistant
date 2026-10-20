@@ -61,6 +61,10 @@ def buoc_tiep(page, tong, so_dong, tran, kich_thuoc) -> str:
     """Quyet dinh trang ke sau khi da nhan trang `page` (dem tu 0)."""
     try:
         if so_dong == 0:
+            # B72: trang rong NHUNG da biet con trang sau (page+1 < tong) -> khong phai het du lieu ma la
+            # MES tra trang hong giua chung; tra "khong_ro" de nguoi goi cat + danh dau, khong noi la du
+            if tong is not None and page + 1 < tong:
+                return "khong_ro"
             return "het"
         if tong is None:
             return "khong_ro" if so_dong >= kich_thuoc else "het"
@@ -71,6 +75,18 @@ def buoc_tiep(page, tong, so_dong, tran, kich_thuoc) -> str:
         return "tiep"
     except Exception:
         return "het"
+
+
+def cat_giua(page, data) -> bool:
+    """B72: True khi trang `page` la vo (khong co content dang list) nhung totalPages doc duoc va con trang sau.
+    Nguoi goi phai mark_truncated(REASON_UNREADABLE) roi dung; tong khong doc duoc -> False (giu luat C20)."""
+    try:
+        if not isinstance(data, dict):
+            return False
+        tp = doc_tong_trang(data.get("totalPages"))
+        return tp is not None and page + 1 < tp
+    except Exception:
+        return False
 
 
 KHOA_VO = frozenset((

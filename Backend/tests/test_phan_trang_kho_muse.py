@@ -143,7 +143,8 @@ for tag, svc, path in SERVICES:
     check("%s MAX-3 tp-1e9 -> 3 luot cap 1e9" % tag, p == [0, 1, 2] and len(t) == 1
           and t[0].get("reason") == "cap" and t[0].get("total_pages") == 10 ** 9)
     r, p, t = run_fetch(svc, path, [page_content(2, 3, 1), {"data": {"totalPages": 3}}])
-    check("%s trang-giua-vo -> giu 2 dong, dung" % tag, r == [{"id": 1}, {"id": 2}] and p == [0, 1] and t == [])
+    # B72: trang giua vo + totalPages=3 cho biet con trang sau -> cat + unreadable (truoc day im lang)
+    check("%s trang-giua-vo -> giu 2 dong, cat unreadable" % tag, r == [{"id": 1}, {"id": 2}] and p == [0, 1] and len(t) == 1 and t[0].get("reason") == "unreadable")
     # nan / vo o trang dau
     r, p, t = run_fetch(svc, path, [page_content(2, float("nan"))])
     check("%s tp-nan+2dong -> 1 luot het" % tag, len(r) == 2 and p == [0] and t == [])
@@ -164,7 +165,10 @@ EXTRA_ZERO = [
 for tag, svc, path in SERVICES:
     for name, body in EXTRA_ZERO:
         r, p, t = run_fetch(svc, path, [body])
-        check("%s 0-dong-x %s -> []" % (tag, name), r == [] and p == [0] and t == [])
+        # B72: trang dau rong ma totalPages > 1 -> cat unreadable; con lai (tp<=1 / khong doc duoc) -> het
+        co_tiep = name in ("data-list-rong-trong", "data-vo-full")
+        check("%s 0-dong-x %s -> []" % (tag, name),
+              r == [] and p == [0] and (t == [] if not co_tiep else (len(t) == 1 and t[0].get("reason") == "unreadable")))
 
 for tag, svc, path in SERVICES:
     r, p, t = run_fetch(svc, path, [{"data": [{"id": 1}, {"id": 2}, None, "z"]}])
@@ -218,13 +222,13 @@ for tag, svc, path in SERVICES:
     check("%s content-500-khong-tp -> unreadable" % tag,
           len(r) == 500 and p == [0] and len(t) == 1 and t[0].get("reason") == "unreadable")
     r, p, t = run_fetch(svc, path, [{"data": {"content": "x", "totalPages": 3}}])
-    check("%s content-str -> 0 dong" % tag, r == [] and p == [0] and t == [])
+    check("%s content-str -> 0 dong, cat (tp=3)" % tag, r == [] and p == [0] and len(t) == 1 and t[0].get("reason") == "unreadable")
     r, p, t = run_fetch(svc, path, [{"data": {"content": 5}}])
     check("%s content-so -> 0 dong" % tag, r == [] and p == [0] and t == [])
     r, p, t = run_fetch(svc, path, [{"data": {"content": {"id": 1}}}])
     check("%s content-dict -> 0 dong" % tag, r == [] and p == [0] and t == [])
     r, p, t = run_fetch(svc, path, [{"data": {"message": "het", "totalPages": 2}}])
-    check("%s vo-message-tp2 -> 0 dong" % tag, r == [] and p == [0] and t == [])
+    check("%s vo-message-tp2 -> 0 dong, cat (tp=2)" % tag, r == [] and p == [0] and len(t) == 1 and t[0].get("reason") == "unreadable")
 
 # ---- qua toan luong: norm_gr tren vo trang -> [] ; content co None khong AttributeError ----
 wh_svc = wh.WhService()
