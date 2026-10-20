@@ -19,7 +19,15 @@ def _sach(v: Any) -> str:
         t = unicodedata.normalize("NFKC", v if isinstance(v, str) else "")
     except Exception:
         return ""
-    return "".join(c for c in t if unicodedata.category(c) not in ("Cc", "Cf"))
+    out: List[str] = []
+    for c in t:
+        cat = unicodedata.category(c)
+        if cat in ("Cc", "Cf"):
+            if c.isspace():
+                out.append(" ")
+            continue
+        out.append(c)
+    return "".join(out)
 def _lm(chi_muc: Any) -> Dict[str, str]:
     out: Dict[str, str] = {}
     try:
@@ -112,8 +120,10 @@ def _quet_gach(s: str, lm: Any) -> List[str]:
     if not isinstance(lm, dict) or not lm:
         return []
     out: List[str] = []
-    for m in re.finditer(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", s):
+    for m in re.finditer(r"[A-Za-z0-9_-]{1,64}", s):
         tok = m.group(0)
+        if "-" not in tok and "_" not in tok:
+            continue
         if _khoa(tok) in lm:
             continue
         ps = [p for p in re.split(r"[-_]", tok) if p.strip()]

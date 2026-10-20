@@ -143,5 +143,14 @@ r = nl.bang_tung_line([], ["CA01", "ca01"])
 check("v2-trungkhoa-b", len(r["theo_line"]) == 1, str(r))
 check("v2-gopkhoa", nl.tim_cac_line("CA-01 va ca01", "FAC01", CM)["lines"] == ["CA01"])
 check("v2-doc", "PHAI hoi lai" in (nl.tim_cac_line.__doc__ or ""))
+# --- vong 3: xuong dong/tab + regex tuyen tinh ---
+for t in ("line\nZZ99 CA01", "line\tZZ99 CA01", "line ZZ99\nCA01", "line ZZ99\r\nva CA01"):
+    r = nl.tim_cac_line(t, "FAC01", CM)
+    check("v3-ws", "khong_thay" in ly(r) and r["lines"] == ["CA01"], repr(t) + " " + str(r))
+for t in ("x" * 30000 + " CA01", "A1" * 15000 + " line ZZ99"):
+    t0 = time.perf_counter()
+    nl.tim_cac_line(t, "FAC01", CM)
+    d = time.perf_counter() - t0
+    check("v3-perf", d < 1.0, "%d %s" % (len(t), d))
 print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))
 sys.exit(0 if fails == 0 else 1)
