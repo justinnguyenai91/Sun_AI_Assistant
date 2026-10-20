@@ -202,10 +202,10 @@ def _chay_chinh():
         check("t1 TokenHong la MesAuthError, status None, detail token_hong", isinstance(th, E) and th.status is None
               and th.detail == "token_hong", "t1")
 
-        # --- status la: chuoi/0/None khong phai het han
+        # --- status la: 0/None khong phai het han. B62e (S1 20/10): status chuoi "401" = so 401 -> het han.
         class _Gia(E):
             pass
-        for nhan, st, mong in (("chuoi '401'", "401", ["no_permission"]), ("0", 0, ["no_permission"]),
+        for nhan, st, mong in (("chuoi '401'", "401", ["no_permission:token_het_han"]), ("0", 0, ["no_permission"]),
                                ("403 int", 403, ["no_permission"]), ("600", 600, ["no_permission"]),
                                ("601 int", 601, ["no_permission:token_het_han"])):
             _ms = [mes_api_adapter, oee_service, wh_service, supply_service]

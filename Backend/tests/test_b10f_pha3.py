@@ -70,40 +70,53 @@ check("1b clean('Bearer Bearer xyz') -> 'xyz' (duoc %r)" % mt.clean("Bearer Bear
       mt.clean("Bearer Bearer xyz") == "xyz")
 
 
-# 2. app.py nhanh MesAuthError: tai hien bieu thuc _cfg_err tu ma nguon, chay voi cac detail
-_APP = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-_i = _APP.find("except MesAuthError as e:")
-_br = _APP[_i:_APP.find("latency_ms", _i)]
-_m = re.search(r"_cfg_err = (.+)\n", _br)
-check("2 tim thay bieu thuc _cfg_err", _m is not None)
+# 2. app.py nhanh MesAuthError — B62e: kiem HANH VI qua /analyze that (MES gia tra 401/403/601 + statusCode,
+#    tests/_b10f_mes_auth_hanh_vi.py chay trong tien trinh rieng), khong cat ma nguon / eval bieu thuc nua.
+def _hanh_vi():
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(HERE, "_b10f_mes_auth_hanh_vi.py")],
+                       cwd=os.path.join(HERE, ".."), capture_output=True, text=True, timeout=900)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        return {}
 
 
-def cfg_err(detail):
-    _detail_lc = str(detail or "").lower()
-    return eval(_m.group(1), {}, {"_detail_lc": _detail_lc})  # noqa: S307 — bieu thuc lay tu ma nguon
+_HV = _hanh_vi()
+check("2 chay duoc /analyze voi MES 401/403/601 (%d ca)" % len(_HV), len(_HV) >= 10)
 
 
-if _m:
-    check("2 'unauthorized_missing_feature_code' -> loi cau hinh", cfg_err("unauthorized_missing_feature_code"))
-    check("2 'UNAUTHORIZED_MISSING_FEATURE_CODE' -> loi cau hinh", cfg_err("UNAUTHORIZED_MISSING_FEATURE_CODE"))
-    check("2 'unauthorized_invalid_token' -> KHONG phai loi cau hinh", not cfg_err("unauthorized_invalid_token"))
-    check("2 detail rong -> KHONG", not cfg_err(""))
-    check("2 detail '601' -> KHONG", not cfg_err("601"))
+def cfg_err(ten):
+    """Co token nguoi hoi ma tra mes_unauthorized + thong bao cau hinh = app coi la loi CAU HINH FeatureCode."""
+    v = _HV.get(ten) or {}
+    return v.get("error") == "mes_unauthorized" and "cấu hình FeatureCode" in (v.get("chat_text") or "")
+
+
+if _HV:
+    check("2 'unauthorized_missing_feature_code' -> loi cau hinh", cfg_err("cfg_user_vi"))
+    check("2 'UNAUTHORIZED_MISSING_FEATURE_CODE' -> loi cau hinh", cfg_err("cfg_hoa_user_vi"))
+    check("2 'unauthorized_invalid_token' -> KHONG phai loi cau hinh", not cfg_err("tok601_user_vi"))
+    check("2 detail rong -> KHONG", not cfg_err("rong601_user_vi"))
+    check("2 detail '601' -> KHONG", not cfg_err("so601_user_vi"))
     # Detail co chu feature_code nhung la LOI QUYEN (ma gia dinh, MES chua cong bo) -> khop chuoi con nen bi coi la
     # loi cau hinh va noi voi nguoi dung "khong phai do quyen cua ban". So khop dung ma se an toan hon.
-    for d in ("forbidden_feature_code_not_granted", "user has no permission for featureCode user.get",
-              '<html>403 feature_code denied</html>'):
-        check("2 detail %r (loi quyen) KHONG bi coi la loi cau hinh" % d, not cfg_err(d), known=True)
+    for ten, d in (("quyen_fc_user_vi", "forbidden_feature_code_not_granted"),
+                   ("quyen_fc2_user_vi", "user has no permission for featureCode user.get"),
+                   ("quyen_fc3_user_vi", '<html>403 feature_code denied</html>')):
+        check("2 detail %r (loi quyen) KHONG bi coi la loi cau hinh" % d, not cfg_err(ten), known=True)
     # Ma MES chua kiem: chi "unauthorized_missing_feature_code" duoc tai lieu (docs/api-mes-da-cung-cap.md:15)
+    from app.adapters.errors import la_loi_cau_hinh  # noqa: E402
     check("2 so khop dung ma 'unauthorized_missing_feature_code' (khong khop chuoi con)",
-          "== \"unauthorized_missing_feature_code\"" in _br or "in (\"unauthorized_missing_feature_code\"" in _br,
-          known=True)
+          not la_loi_cau_hinh(MesAuthError("/x", "forbidden_feature_code_not_granted", status=403)), known=True)
 
-# 2b. Thu tu: xet _cfg_err truoc token nguoi hoi; error code dung hop dong FE
-check("2b if _cfg_err truoc elif _user_token",
-      0 < _br.find("if _cfg_err:") < _br.find("elif _user_token:"))
-check("2b error = mes_unauthorized khi _cfg_err",
-      '"mes_unauthorized" if _cfg_err else' in _br)
+# 2b. Thu tu: loi cau hinh xet TRUOC token nguoi hoi (co token van mes_unauthorized, khong nhan token_het_han);
+#     error code dung hop dong FE
+check("2b loi cau hinh + token nguoi hoi -> mes_unauthorized, khong no_permission/token_het_han (%s)"
+      % (_HV.get("cfg_user_vi") or {}).get("error_code"),
+      (_HV.get("cfg_user_vi") or {}).get("error_code") == ["mes_unauthorized"] and cfg_err("cfg_user_vi"))
+check("2b error = mes_unauthorized khi loi cau hinh (co va khong co token nguoi hoi)",
+      (_HV.get("cfg_svc_vi") or {}).get("error") == "mes_unauthorized"
+      and (_HV.get("cfg_user_vi") or {}).get("error") == "mes_unauthorized")
 _FE = open(os.path.join(HERE, "..", "..", "docs", "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8").read()
 check("2b hop dong FE con no_permission + mes_unauthorized", "`no_permission`" in _FE and "`mes_unauthorized`" in _FE)
 
