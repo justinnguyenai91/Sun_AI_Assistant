@@ -64,13 +64,31 @@ _CA = _B + r"ca"       # "ca" luon khong dau (chu thuong hoa truoc khi so)
 # Tu dung SAU "ca" -> mot ca cu the. So / chu cai / so La Ma de rieng (khong qua _cum).
 # "ca một / hai / ba" khong tinh: bo dau trung "cả một tháng", "cả hai nhà máy". "ca làm / ca kíp" la noi chung -> lop chia.
 _SAU_CA = _nhom(["đêm", "ngày", "sáng", "chiều", "tối", "khuya", "trưa", "trực", "này", "trước", "trc",
-                 "sau", "hiện tại", "vừa rồi", "kế tiếp", "tiếp theo"])
+                 "sau", "hiện tại", "vừa rồi", "kế tiếp", "tiếp theo",
+                 # B70a v2: tro mot ca ("ca đó thì sao", "ca ấy") van la mot ca cu the
+                 "đó", "kia", "ấy"])
+# "ca thứ 2 / thứ ba": chi khi sau "thứ" la so thu tu — "ca thu muc / ca thu tu" go khong dau la "cả thư mục / thứ tự"
+_CA_THU = _cum("thứ") + r"\s{1,3}(?:\d|" + _nhom(["hai", "ba", "nhất"]) + r"|tư)" + _E
+# Gio tu do / ca dinh gio: "ca 8h tối", "ca 22:00" (so 5-24 khong qua nhanh 0?[1-4] vi vuong _E sau so)
+_CA_GIO = r"\d{1,2}\s{0,2}(?:h|g|gi[ờo]|:\d{2})(?![^\W\d_])"
+# "ca hôm qua / hôm nay" chi tinh ban CO DAU: go khong dau "ca hom qua" thuong la "cả hôm qua"
+_CA_HQ = r"h[ôố]m\s{1,3}(?:qua|nay|kia|trước)"
+# "ca sản xuất đêm", "ca làm việc 2": ten chung cua ca + ten ca -> mot ca cu the (khong phai chia theo ca)
+_CA_TEN_CHUNG = _nhom(["sản xuất", "làm việc", "làm", "kíp"]) + r"\s{1,3}(?:" + _SAU_CA + r"|0?[1-4]|[a-d])" + _E
 # Sau "trong ca" / "3 ca": don vi thoi gian / so luong -> la "cả" go khong dau ("trong ca thang", "thang 9 ca hai").
 # Tu thoi gian chi loai ban KHONG DAU: nguoi go "hôm" co dau thi da go "cả" co dau -> "trong ca hôm qua" la ca.
-_KHONG_SAU = (r"(?!\s{1,3}(?:thang|tuan|nam|quy|ngay|hom|ky|" + _nhom(["nhà", "hai", "ba", "line", "lô"])[3:-1]
+_DV_KY_KD = r"thang|tuan|nam|quy|ngay|hom|ky"
+_KHONG_SAU = (r"(?!\s{1,3}(?:" + _DV_KY_KD + "|" + _nhom(["nhà", "hai", "ba", "line", "lô"])[3:-1]
               + r")" + _E + r")")
+# "ca cuối / ca đầu" = mot ca; ban khong dau "ca cuoi tuan / ca dau thang" la "cả cuối tuần" -> bo khi sau la don vi ky.
+# ("ca cuối line MO01" van la ca: chi loai don vi ky, khong loai "line / nhà / hai" nhu _KHONG_SAU)
+_SAU_CA_KY = _nhom(["cuối", "đầu"]) + _E + r"(?!\s{1,3}(?:" + _DV_KY_KD + r")" + _E + r")"
+# "theo / mỗi / từng / các / mọi ca hôm qua", "mỗi ca 8h": chia theo ca hoac do dai ca, khong phai mot ca -> lop chia
+_KHONG_TRUOC_CHIA = "".join(r"(?<!%s\s)" % w for w in ("theo", "mỗi", "moi", "từng", "tung", "các", "cac", "mọi"))
 _VI_CU_THE = re.compile(
     _CA + r"\s{1,3}(?:" + _SAU_CA + r"|0?[1-4]|[a-d]|i{1,3}|iv)" + _E
+    + r"|" + _CA + r"\s{1,3}(?:" + _SAU_CA_KY + r"|" + _CA_TEN_CHUNG + r"|" + _CA_THU + r")"
+    + r"|" + _KHONG_TRUOC_CHIA + _CA + r"\s{1,3}(?:" + _CA_GIO + r"|" + _CA_HQ + r")"
     # "giao ca", "trong ca", "3 ca gần nhất": tu dung TRUOC "ca". "trong/đầu/giữa ca" bo dau trung "trong cả tháng"
     # -> loai khi ngay sau la don vi thoi gian / so luong ("cả tuần", "cả hai", "cả nhà máy").
     + r"|" + _B + _nhom(["đổi", "giao", "chuyển", "nhận", "tăng", "bàn giao"]) + r"\s{1,3}ca" + _E
@@ -79,7 +97,9 @@ _VI_CU_THE = re.compile(
     + r"|" + _B + _cum("lịch ca") + _E + r"(?!\s{1,3}" + _nhom(["tháng", "tuần", "năm"]) + _E + r")",
     re.IGNORECASE)
 _VI_THEO_CA = re.compile(
-    _B + _nhom(["theo", "mỗi", "từng", "các", "mọi", "giữa các"]) + r"\s{1,3}ca" + _E
+    # B70a v2: "ca nào cao nhất" = so sanh GIUA cac ca -> can so tung ca (cong cu co chieu shift / bang da chia ca)
+    _CA + r"\s{1,3}" + _cum("nào") + _E + r"|"
+    + _B + _nhom(["theo", "mỗi", "từng", "các", "mọi", "giữa các"]) + r"\s{1,3}ca" + _E
     # "theo cả line và model" / "các cả hai" go khong dau -> khong phai ca
     + r"(?!\s{1,3}" + _nhom(["line", "model", "máy", "nhà", "hai", "ba", "lô"]) + _E + r")"
     + r"|" + _B + _nhom(["ca làm", "ca kíp"]) + _E,
@@ -108,7 +128,7 @@ _EN_DONG_TU = re.compile(
 
 # ---- tieng Han
 _KO_THEO = re.compile(r"교대\s?(?:별|마다)|조별|근무조\s?별")
-_KO_CU_THE = re.compile(r"야간|교대(?!\s?(?:별|마다))|근무조(?!\s?별)|(?:주간|오전|오후|새벽|심야)\s?조(?![가-힣])")
+_KO_CU_THE = re.compile(r"야간|야근|교대(?!\s?(?:별|마다))|근무조(?!\s?별)|(?:주간|오전|오후|새벽|심야)\s?조(?![가-힣])")
 _KO_TRO = r"(?:에서|에|의|는|은|가|이|별|만|로|와|과|랑|도|부터|까지)"
 _KO_SO_CHU = re.compile(r"(?<![\w.,])([1-4]|[a-d])\s?조")          # 1조 / a조 (cau da chu thuong)
 _KO_TIEN = re.compile(r"\s{0,2}(?:원|달러|억|천억|위안|엔|규모)")      # "1조 원" = nghin ty, khong phai to ca
@@ -187,8 +207,12 @@ def co_neu_ca(text) -> bool:
 
 
 # Ca DANG CHAY ma phep du bao cuoi ca (B65-3, lich_ca.py) tu tinh theo lich ca: "cuối ca", "ca này", "end of shift".
+# "cuối ca đêm / cuối ca 2 / hết ca A": ca CO TEN thi khong chac la ca dang chay -> khong khop o day (cau con dau hieu
+# ca sau khi bo cum -> chan). "cuối ca hôm nay" giu: "hôm" khong phai ten ca.
+_TEN_CA_SAU = (r"(?!\s{1,3}(?:" + _SAU_CA + r"|" + _nhom(["cuối", "đầu", "sản xuất", "làm", "kíp", "thứ"])
+               + r"|0?[1-4]|[a-d]|i{1,3}|iv|\d{1,2}\s{0,2}(?:h|g|gi[ờo]|:\d{2}))" + _E + r")")
 _CA_HIEN_TAI = re.compile(
-    _B + _nhom(["cuối", "hết"]) + r"\s{1,3}ca" + _E
+    _B + _nhom(["cuối", "hết"]) + r"\s{1,3}ca" + _E + _TEN_CA_SAU
     + r"|" + _CA + r"\s{1,3}" + _nhom(["này", "hiện tại", "đang chạy"]) + _E
     + r"|\b(?:end\s+of\s+(?:the\s+|this\s+)?|this\s+|current\s+)shift\b",
     re.IGNORECASE)
@@ -213,17 +237,57 @@ def chi_ca_hien_tai(text) -> bool:
     return loai_ca(_CA_HIEN_TAI.sub(" ", t)) is None
 
 
+# B70a v2: khung GIO trong cau ("từ 22h hôm qua đến 6h sáng nay", "22:00 yesterday to 06:00 today", "22시부터 6시까지").
+# Bo doc thoi gian chi ra ngay va ontology khung_gio chi khop hai moc gio LIEN nhau -> moc vat ngay lot thanh so CA
+# NGAY. Day chi NHAN BIET de chan (khong doc moc): doc that su la viec B70b. Hai moc gio + tu noi khoang, cach nhau
+# toi da vai tu ("hôm qua", "yesterday"). Xet tren chu thuong bo dau.
+_GIO = r"(?<![\w.,/:])\d{1,2}\s{0,2}(?:h(?:\s{0,2}\d{2})?|g|gio(?:\s{0,2}\d{2})?|:\d{2}|시|am|pm)(?![a-z0-9])"
+_KHUNG_GIO = re.compile(
+    _GIO + r"[^\n\d]{0,30}?(?:(?<![a-z])(?:den|toi|to|until|till|through|thru)(?![a-z])|[-–—~]|부터)"
+    + r"[^\n\d]{0,24}?" + _GIO)
+
+
+def co_khung_gio(text) -> bool:
+    """Cau co khung GIO (hai moc gio + tu noi khoang). Khong phai chuoi -> False."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    # Chi bo dau chu Latin / Viet: NFD tach chu Han thanh jamo -> "시" khong con khop
+    t = "".join(_goc(c) if c < "ɐ" or "Ḁ" <= c <= "ỿ" else c for c in _chuan(text).lower())
+    return bool(_KHUNG_GIO.search(t))
+
+
 def cau_huong_dan(locale: str = "vi") -> str:
-    """Cau hoi lai co huong dan (co dinh, khong qua LLM). Khong noi so cua ca nao — chi chi cach hoi."""
+    """Cau hoi lai co huong dan (co dinh, khong qua LLM). Khong noi so cua ca nao — chi chi cach hoi.
+
+    Vi du phai la cau Sun TRA DUNG khi gui lai: v1 goi y "từ 22h hôm qua đến 6h sáng nay" nhung khung gio chua doc
+    duoc (vat ngay -> so ca ngay; trong ngay -> "chua ho tro") -> doi sang so CHIA THEO CA (cong cu co chieu shift
+    tra tung ca; ke hoach mat chieu shift thi cong lai hoi) va so ca ngay noi ro la ca ngay."""
     lc = str(locale or "vi").lower()
     if lc.startswith("ko"):
-        return ("Sun은 아직 교대(근무조)별로 수치를 나누지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
-                "• 시간대로 물어봐 주세요. 예: *어제 22시부터 오늘 6시까지*\n"
+        return ("Sun은 아직 한 교대(근무조)만의 수치나 시간대별 수치를 나누지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
+                "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
                 "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*")
     if lc.startswith("en"):
-        return ("Sun cannot split figures by shift yet, so it will not give whole-day figures in place of a shift.\n"
-                "• Ask by time window, e.g. *from 22:00 yesterday to 06:00 today*\n"
+        return ("Sun cannot split figures by shift for a single shift or a clock-time window yet, so it will not give "
+                "whole-day figures in place of a shift.\n"
+                "• Ask for the day broken down by shift, e.g. *output by shift yesterday*\n"
                 "• Or ask for the whole day, e.g. *output yesterday*")
-    return ("Sun chưa tách được số theo ca, nên không trả số cả ngày thay cho ca.\n"
-            "• Anh/chị hỏi theo khung giờ, ví dụ *từ 22h hôm qua đến 6h sáng nay*\n"
+    return ("Sun chưa tách được số theo ca cho riêng một ca hay theo khung giờ, nên không trả số cả ngày thay cho ca.\n"
+            "• Anh/chị hỏi số cả ngày chia theo từng ca, ví dụ *sản lượng theo ca hôm qua*\n"
+            "• Hoặc hỏi số cả ngày, ví dụ *sản lượng hôm qua*")
+
+
+def cau_khung_gio(locale: str = "vi") -> str:
+    """Cau tra loi khi cau co khung gio ma bo doc chua doc duoc (co dinh, khong qua LLM)."""
+    lc = str(locale or "vi").lower()
+    if lc.startswith("ko"):
+        return ("Sun은 아직 시간대(몇 시부터 몇 시까지)로 수치를 거르지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
+                "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
+                "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*")
+    if lc.startswith("en"):
+        return ("Sun cannot filter figures by a clock-time window yet, so it will not give whole-day figures instead.\n"
+                "• Ask for the day broken down by shift, e.g. *output by shift yesterday*\n"
+                "• Or ask for the whole day, e.g. *output yesterday*")
+    return ("Sun chưa lọc được số theo khung giờ (từ giờ này đến giờ kia), nên không trả số cả ngày thay thế.\n"
+            "• Anh/chị hỏi số cả ngày chia theo từng ca, ví dụ *sản lượng theo ca hôm qua*\n"
             "• Hoặc hỏi số cả ngày, ví dụ *sản lượng hôm qua*")
