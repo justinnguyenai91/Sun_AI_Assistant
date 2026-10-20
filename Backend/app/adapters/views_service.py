@@ -11,6 +11,7 @@ tach cache theo token).
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 from datetime import date, datetime, timezone
@@ -19,6 +20,7 @@ from urllib.parse import quote
 
 from app.adapters import supply_service as _sup
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import chi_so as _cs
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +40,14 @@ STATUS_MAP = {
     "Đúng hạn": "ok", "Trễ hạn": "warning", "Chưa làm": "info", "Quá hạn chưa làm": "danger",
     # lenh san xuat
     "Chưa chạy": "info", "Đang chạy": "warning", "Tạm dừng": "neutral", "Hoàn thành": "ok", "Trễ so với kế hoạch": "danger",
+    "Hoàn thành một phần": "warning", "Hết hạn": "neutral",
     # bien ban kiem tra
     "PASS": "ok", "FAIL": "danger", "NG": "danger", "PENDING": "info",
 }
 _RUNNING_RE = re.compile(r"(đang\s*chạy|dang\s*chay|running|in[\s-]*process)", re.IGNORECASE)
 _PO_STATUS_VI = {"PLANNED": "Chưa chạy", "IN-PROCESSING": "Đang chạy", "COMPLETED": "Hoàn thành",
-                 "PENDING": "Tạm dừng"}
+                 "PENDING": "Tạm dừng", "PARTIALLY COMPLETED": "Hoàn thành một phần",
+                 "EXPIRED": "Hết hạn"}
 
 
 def _code(o: Any) -> str:
@@ -54,11 +58,50 @@ def _name(o: Any) -> str:
     return str((o or {}).get("name") or "") if isinstance(o, dict) else ""
 
 
-def _f(v: Any) -> float:
+def _so(v: Any, thieu: Optional[float] = None) -> Optional[float]:
+    if v is None:
+        return thieu
+    if isinstance(v, str) and not v.strip():
+        return thieu
+    return _cs.so(v)
+
+
+def _chia_duoc(tu: Any, mau: Any) -> bool:
     try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
+        if tu is None or mau is None:
+            return False
+        if not (mau > 0):
+            return False
+        return math.isfinite(tu / mau)
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return False
+
+
+def _huu_han(x: Any) -> Optional[float]:
+    try:
+        return x if math.isfinite(x) else None
+    except TypeError:
+        return None
+
+
+_NGAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def _ngay(v: Any) -> Optional[str]:
+    if not isinstance(v, str):
+        return None
+    s = v.strip()[:10]
+    if not _NGAY_RE.match(s):
+        return None
+    try:
+        date.fromisoformat(s)
+    except ValueError:
+        return None
+    return s
+
+
+def _dict(v: Any) -> Dict[str, Any]:
+    return v if isinstance(v, dict) else {}
 
 
 def _d(v: Any) -> str:
@@ -96,10 +139,16 @@ class ViewsService:
         now = datetime.now(timezone.utc)
         rows = []
         for r in raw:
-            st = _name(r.get("prodStatus")).upper()
+            if not isinstance(r, dict):
+                continue
+            st = _name(r.get("prodStatus")).strip().upper()
             if st in ("DELETED", "CANCELED", "CANCELLED"):
                 continue
-            plan, actual = _f(r.get("planQty")), _f(r.get("actualQty"))
+            plan = _so(r.get("planQty"))
+            if "actualQty" not in r:
+                actual = 0.0
+            else:
+                actual = _so(r.get("actualQty"), 0.0)
             status = _PO_STATUS_VI.get(st, st.title() if st else "")
             end = _local_ts(r.get("endTime"))
             # Da qua gio ket thuc ke hoach ma chua xong -> tre.
@@ -107,9 +156,11 @@ class ViewsService:
                 overdue = bool(end) and datetime.fromisoformat(end) < now
             except ValueError:
                 overdue = False
-            if st != "COMPLETED" and overdue and actual < plan:
+            if st != "COMPLETED" and overdue and actual is not None and plan is not None and actual < plan:
                 status = "Trễ so với kế hoạch"
-            model = (r.get("modelId") or {}).get("parentCode") or r.get("modelId") or {}
+            _mid = _dict(r.get("modelId"))
+            _pc = _dict(_mid.get("parentCode"))
+            model = _pc if _pc else _mid
             rows.append({
                 "Lệnh SX": r.get("prodOrderNo") or r.get("planId") or "",
                 "lineCode": _code(r.get("line")),
@@ -123,7 +174,7 @@ class ViewsService:
                 "Bắt đầu thực tế": _local_ts(r.get("actualStartTime")),
                 "Kế hoạch": plan,
                 "Thực tế": actual,
-                "Tiến độ %": round(actual / plan * 100, 1) if plan else None,
+                "Tiến độ %": _huu_han(round(actual / plan * 100, 1)) if _chia_duoc(actual, plan) else None,
                 "Tình trạng": status,
             })
         rows.sort(key=lambda x: (x["lineCode"], str(x["Bắt đầu KH"] or "")))
@@ -140,8 +191,10 @@ class ViewsService:
         today = gio_vn.hom_nay().isoformat()
         rows = []
         for r in raw:
-            st = _name(r.get("inboundStatus")).upper()
-            eta = _d(r.get("etaDate") or r.get("poEtaDate"))
+            if not isinstance(r, dict):
+                continue
+            st = _name(r.get("inboundStatus")).strip().upper()
+            eta = _ngay(r.get("etaDate")) or _ngay(r.get("poEtaDate"))
             if st == "IN_TRANSIT":
                 status = "Quá ETA chưa về" if eta and eta < today else "Đang trên đường"
             elif st == "ARRIVED":
@@ -151,21 +204,22 @@ class ViewsService:
                 status = "Đã về"
             else:
                 continue
-            mat = r.get("material") or ((r.get("purchaseOrderDetail") or {}).get("material") or {})
-            po_eta = _d(r.get("poEtaDate"))
+            _pod = _dict(r.get("purchaseOrderDetail"))
+            mat = _dict(r.get("material")) or _dict(_pod.get("material"))
+            po_eta = _ngay(r.get("poEtaDate"))
             late = None
             if eta and po_eta:
                 late = (date.fromisoformat(eta) - date.fromisoformat(po_eta)).days
             rows.append({
-                "ETA": eta or None,
+                "ETA": _d(r.get("etaDate") or r.get("poEtaDate")) or None,
                 "Tình trạng": status,
                 "Mã vật tư": _code(mat),
                 "Tên vật tư": _name(mat),
-                "Số lượng": _f(r.get("deliveryQty")),
+                "Số lượng": _so(r.get("deliveryQty")),
                 "Nhà cung cấp": _code(r.get("partnerCode")),
                 "Số inbound": r.get("inboundNo") or "",
                 "Chứng từ": r.get("inboundDocNo") or "",
-                "ETA theo PO": po_eta or None,
+                "ETA theo PO": _d(r.get("poEtaDate")) or None,
                 "Chậm so với PO (ngày)": late,
             })
         rows.sort(key=lambda x: (x["ETA"] or "9999"))
@@ -178,14 +232,17 @@ class ViewsService:
         today = gio_vn.hom_nay().isoformat()
         rows = []
         for r in raw:
-            me = r.get("maintenanceEquipment") or {}
-            eq = me.get("equipmentID") or {}
-            ps = me.get("pmSchedule") or {}
+            if not isinstance(r, dict):
+                continue
+            me = _dict(r.get("maintenanceEquipment"))
+            eq = _dict(me.get("equipmentID"))
+            ps = _dict(me.get("pmSchedule"))
+            _plan, _act = _ngay(r.get("pmplanDate")), _ngay(r.get("actualPMDate"))
             plan_d, act_d = _d(r.get("pmplanDate")), _d(r.get("actualPMDate"))
             if act_d:
-                status = "Đúng hạn" if (plan_d and act_d <= plan_d) else "Trễ hạn"
+                status = "Đúng hạn" if (_plan and _act and _act <= _plan) else "Trễ hạn"
             else:
-                status = "Quá hạn chưa làm" if (plan_d and plan_d < today) else "Chưa làm"
+                status = "Quá hạn chưa làm" if (_plan and _plan < today) else "Chưa làm"
             rows.append({
                 "Ngày kế hoạch": plan_d or None,
                 "Ngày thực hiện": act_d or None,
@@ -204,19 +261,28 @@ class ViewsService:
         raw = await self._fetch(factory, "/inspection/search", {**common, "from": d_from, "to": d_to})
         rows = []
         for r in raw:
-            files = r.get("attachedFiles") or []
+            if not isinstance(r, dict):
+                continue
+            files = r.get("attachedFiles")
+            if not isinstance(files, list):
+                continue
             if not files:
                 continue
-            grp = r.get("goodReceiptPlan") or {}
-            mat = grp.get("material") or {}
+            grp = _dict(r.get("goodReceiptPlan"))
+            mat = _dict(grp.get("material"))
             gtype = str(grp.get("goodReceiptPlanType") or "").upper()
-            mtype = _name(mat.get("materialType")).upper()
+            mtype = _name(mat.get("materialType")).strip().upper()
             kind = "IQC" if gtype == "PURCHASE" else ("OQC" if "FINISHED" in mtype else "PQC")
             for f in files:
-                path = str(f.get("relativePath") or "")
+                if not isinstance(f, dict):
+                    continue
+                _rp = f.get("relativePath")
+                if not isinstance(_rp, str) or not _rp.strip():
+                    continue
+                path = str(_rp or "")
                 if not path:
                     continue
-                lot, ng = _f(r.get("qty")), _f(r.get("ngQty"))
+                lot, ng = _so(r.get("qty")), _so(r.get("ngQty"))
                 rows.append({
                     # Ngay nhap hang (MES loc from/to theo ngay nay); ngay SX la cua NCC, co the rat cu.
                     "Ngày": _d(grp.get("planDate")) or None,
@@ -227,10 +293,10 @@ class ViewsService:
                     "Tên vật tư": _name(mat),
                     "Kết quả": _name(r.get("qcResult")) or "PENDING",
                     "SL lô": lot,
-                    "SL mẫu": _f(r.get("sampleQty")),
+                    "SL mẫu": _so(r.get("sampleQty")),
                     "NG": ng,
                     # Cung cong thuc voi thong ke IQC (wh_service): NG / SL lo.
-                    "Tỷ lệ NG %": round(ng / lot * 100, 3) if lot else None,
+                    "Tỷ lệ NG %": _huu_han(round(ng / lot * 100, 3)) if _chia_duoc(ng, lot) else None,
                     "Xử lý": _name(r.get("action")),
                     # Tai qua Sun (MES tra link IP noi bo ma trinh duyet co the khong vao duoc).
                     "Biên bản": {
