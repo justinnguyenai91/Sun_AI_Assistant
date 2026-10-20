@@ -135,6 +135,8 @@ UNIT = [
     ("Che mật khẩu DSN — tester B54s2 vòng 2: asyncpg DSN hỏng kiểu mới, lỗi nối chỉ tên loại / lỗi SQL sau nối giữ thông điệp, SQLAlchemy import, gộp thử B09d4/B58, đột biến (B54s2)",
      ["tests/test_b54s2_tester2.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
+    ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
+    ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
     ("Dừng máy / dừng line đường API loại đoạn âm / > 24 giờ / không đọc được như kho (B09d3b): biên 0/86400, hai scope tách, OA, ghi chú vi/en theo nhà máy, cache, đột biến",
      ["tests/test_oee_loss_valid_b09d3b.py"], ""),
     ("Dừng máy / dừng line B09d3b — tester vòng 1: list/dict lossTime qua _load/execute, nhà máy lạ, bảng hoàn toàn rỗng, chuỗi VN \"95,5\", trùng dòng không khử trùng",
