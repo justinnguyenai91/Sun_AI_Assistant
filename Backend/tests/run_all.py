@@ -756,6 +756,9 @@ UNIT = [
     ("B75 — '(đã lược N ý cho gọn)' / '(N items omitted)': N ghi vào nd → kiem_so không báo số lạ, số bịa vẫn bắt; moc_noi_tai lịch ca lỗi MES/thiếu quyền nói rõ, khác 'không có lịch ca'", ["tests/test_b75.py"], ""),
     # <3 s, khong Groq/MES, gio ghim: B76 ko 'HH:MM부터 HH:MM까지'; khung ngay mai / vat nua dem / chua toi hoi lai dung ly do
     ("B76 — '19:04부터 20:04까지' đọc được; '19:04-20:04 ngày mai' / '22:00–02:00' đếm serial hỏi lại đúng lý do (không 'Cho mình khung giờ'); cổng B70a nói rõ khung chưa tới", ["tests/test_b76.py"], ""),
+    # <1 s, Python thuan: B78 ghi chu ky mo cho LLM giu ca cum cam 'dat / khong dat KPI' va 'khong cham' (vi/en)
+    ("B78 — ghi chú kỳ mở cho LLM: 'TUYET DOI khong ket luan dat / khong dat KPI' + 'khong cham…' (vi), 'NEVER conclude KPI met / not met' + 'do not score…' (en); kỳ đóng không ghi chú", ["tests/test_b78.py"], ""),
+    ("B78 tester — ghi chú kỳ mở: cả hai ý ở mọi nhánh vi/en/ko, kỳ đóng None, không số lạ, câu đầu như 72aaef3, đột biến mktemp", ["tests/test_b78_tester.py"], ""),
     ("B76 tester — ko HH:MM không đọc nhầm, phân lớp qua_nua_dem/dao, cổng sản lượng khung chưa tới qua /analyze (en/ko/vi)", ["tests/test_b76_tester.py"], ""),
     # <3 s, khong Groq/MES: B77 lich ca loi token het han (401/601/TokenHong) != thieu quyen (403)
     ("B77 — lich_hom_nay(bao_loi) tách token hết hạn ('_loi': 'token') khỏi thiếu quyền; _nhip_cho_bang cho đi qua; ghi chú 'phiên đăng nhập MES hết hạn' vi/en; bao_loi=False giữ None", ["tests/test_b77.py"], ""),
