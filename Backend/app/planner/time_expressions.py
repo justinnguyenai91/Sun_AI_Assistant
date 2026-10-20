@@ -1062,9 +1062,16 @@ def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: 
         # B65-8b: "7h-9h ngay mai" truoc la hoi lai (ngay mai chua doc duoc); nay ngay mai la ky doc duoc nhung khung gio
         # cua ngay CHUA TOI chua co luat (khong co so de dua) -> van hoi lai nhu cu, khong doi thanh khung tuong lai.
         _hoi(x)
+        x["tuong_lai"] = True                     # B76: lop goi noi "khung ngay mai chua toi", khong "thieu khung"
         return
     if x["gio_den"] <= x["gio_tu"]:
         _hoi(x)                                   # qua nua dem ("22h-2h"): chua co luat ngay nao -> hoi lai
+        # B76: lop goi noi dung ly do, khong "thieu khung": chieu/toi -> sang = vat nua dem ("22h-2h"); con lai
+        # ("20:04 -> 19:04", "9h-7h") la gio DAO (nguoi go nguoc), khong doan la qua dem.
+        if x["gio_tu"] >= "12:00" and x["gio_den"] < "12:00":
+            x["qua_nua_dem"] = True
+        else:
+            x["dao"] = True
         return
     ngay = date.fromisoformat(khac[0]["from"]) if khac else today
     bay_gio = gio_vn.bay_gio()

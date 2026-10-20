@@ -686,6 +686,17 @@ def _co_khung_gio(text: str) -> bool:
     return isinstance(p, dict) and len(str(p.get("from") or "")) > 10 and len(str(p.get("to") or "")) > 10
 
 
+def _them_khung_chua_toi(msg: str, text, locale) -> str:
+    """B76: MOI nhanh tra cau co dinh cho cau co khung gio (cong B70a _tra_chan_ca, nhanh som chua_co_cong_cu) dat cau
+    "Khung … chua toi" (dau_hieu_ca.cau_khung_chua_toi) o DAU khi bo doc chung danh dau khung chua toi / ngay chua toi.
+    Khong co / doc hong -> giu nguyen cau. Khong bao gio them so."""
+    try:
+        ct = dau_hieu_ca.cau_khung_chua_toi(text, locale)
+    except Exception:  # noqa: BLE001
+        ct = None
+    return (ct + "\n" + msg) if ct and msg and ct not in msg else msg
+
+
 def _bo_doc_co_khung_gio(text) -> bool:
     """B66-noi-b v3: cong khung gio phai nhan MOI khung gio ma bo doc chung nhan ("giua 19h04 va 20h04", "between 7
     and 9"), khong giu mot regex rieng song song (regex rieng bo sot "giua X va Y" khi bo doc chung them dang moi).
@@ -2470,6 +2481,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             `dau`: cau xac nhan dat truoc (nguong gia dinh da luu)."""
             _khung = ly_do != "ca_chua_tach"
             _msg_c = dau_hieu_ca.cau_khung_gio(locale) if _khung else dau_hieu_ca.cau_huong_dan(locale)
+            if _khung:
+                _msg_c = _them_khung_chua_toi(_msg_c, user_input, locale)  # B76: khung chua toi -> noi ro, van khong so
             if dau:
                 _msg_c = dau + "\n\n" + _msg_c
             logger.info("[HoiLai] %s: %s", ly_do, str(user_input)[:160])
@@ -2723,6 +2736,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _cccc = _tl_cccc(user_input, locale)
         if _cccc:
             _khoa_cccc, _msg = _cccc
+            _msg = _them_khung_chua_toi(_msg, user_input, locale)  # B76 v2: khung chua toi -> noi ro (van khong so)
             logger.info("[ChuaCoCongCu] %s | %s", _khoa_cccc, str(user_input)[:200])
             kiem_so.ghi_nguon(van_ban=_msg)  # cau co dinh, khong qua LLM
             await _persist_exchange(_msg)

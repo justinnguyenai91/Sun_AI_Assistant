@@ -1001,6 +1001,8 @@ time_window:
   ko:
     # B65-8e: ve dau duoc tran khi ve sau co 시 ("7-9시" = 7시~9시, cach noi thuong); "7-9시간" la thoi luong.
     - '(?:(?P<b1>오전|오후)@KT@)?(?<![\d:/.,])(?P<h1>\d{1,2})(?:@KT@시(?:@KT@(?P<m1>\d{1,2})@KT@분)?)?@KT@(?:@GACH@|(?:부터|에서)(?:@KT@@GACH@)?)@KT@(?:(?P<b2>오전|오후)@KT@)?(?P<h2>\d{1,2})@KT@시(?!간)(?:@KT@(?P<m2>\d{1,2})@KT@분)?(?:@KT@까지)?'
+    # B76: "19:04부터 20:04까지" / "19:04에서 20:04까지" (gio:phut kieu so, khong 시) — truoc ra 2 cum hoi lai mot dau.
+    - '(?:(?P<b1>오전|오후)@KT@)?(?<![\d:/.,])(?P<h1>\d{1,2}):(?P<m1>\d{2})(?!\d)@KT@(?:부터|에서)(?:@KT@@GACH@)?@KT@(?:(?P<b2>오전|오후)@KT@)?(?P<h2>\d{1,2}):(?P<m2>\d{2})(?![\d:])(?:@KT@까지)?'
 
 # B65-8 L2 (vong sua 2): hai bang di kem khung gio — sua theo LOP, khong va tung cau.
 # time_window_tu_ngay: tu chi ngay/thu ma cac muc tren CHUA doc ("ngay mai", "thu hai", "tomorrow", "내일", "10/10"

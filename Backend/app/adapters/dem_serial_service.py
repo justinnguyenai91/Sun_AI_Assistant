@@ -83,18 +83,40 @@ def _ngay(s: Any) -> Optional[date]:
 
 
 def _hoi_ngay_khung_chua_toi(text: Any) -> Optional[HoiLai]:
-    """B74: co khung gio nhung khong neu ngay va gio dau HOM NAY chua toi (bo doc chung danh dau chua_toi) -> hoi lai
-    NGAY (khong phai "thieu khung gio"; khong doan hom qua). Khung da qua -> find ra hom nay nhu cu, khong vao day."""
+    """Co khung gio nhung bo doc chung danh dau ly do khong dung duoc -> hoi lai DUNG ly do (khong "thieu khung gio";
+    khong doan ngay). B74 chua_toi: gio dau HOM NAY chua toi -> hoi NGAY. B76 tuong_lai: khung o ngay chua toi
+    ("ngay mai") -> hoi ngay da qua. B76 qua_nua_dem: "22:00-02:00" -> tach hai khung trong mot ngay.
+    Khung da qua -> find ra hom nay nhu cu, khong vao day."""
     try:
         from app.planner import time_expressions
         ks = [x for x in time_expressions.hieu_thoi_gian(str(text or ""), gio_vn.hom_nay())
-              if x.get("key") == "time_window" and x.get("chua_toi")]
+              if x.get("key") == "time_window"
+              and (x.get("chua_toi") or x.get("tuong_lai") or x.get("qua_nua_dem") or x.get("dao"))]
     except Exception as e:  # noqa: BLE001
         logger.info("[DemSerial] hieu_thoi_gian loi %s", type(e).__name__)
         return None
     if not ks:
         return None
-    k = "%s–%s" % (ks[0].get("gio_tu"), ks[0].get("gio_den"))
+    x = ks[0]
+    k = "%s–%s" % (x.get("gio_tu"), x.get("gio_den"))
+    if x.get("dao"):
+        return HoiLai("Giờ kết thúc phải sau giờ bắt đầu trong cùng một ngày. Bạn cho lại khung giờ nhé.",
+                      "The end time must be after the start time within the same day. Please give the window again.",
+                      "종료 시각은 같은 날 시작 시각보다 늦어야 합니다. 시간대를 다시 알려 주세요.", "khung_dao")
+    if x.get("qua_nua_dem"):
+        return HoiLai("Khung *%s* vắt qua nửa đêm; mình chỉ đếm trong một ngày. Bạn tách thành hai khung, ví dụ "
+                      "*%s–23:59* và *00:00–%s*, kèm ngày nhé." % (k, x.get("gio_tu"), x.get("gio_den")),
+                      "The window *%s* crosses midnight; I can only count within one day. Please split it, e.g. "
+                      "*%s–23:59* and *00:00–%s*, with the day." % (k, x.get("gio_tu"), x.get("gio_den")),
+                      "*%s* 시간대는 자정을 넘습니다. 하루 안에서만 집계할 수 있으니 *%s–23:59*, *00:00–%s*처럼 날짜와 함께 "
+                      "나눠 주세요." % (k, x.get("gio_tu"), x.get("gio_den")), "khung_qua_nua_dem")
+    if x.get("tuong_lai"):
+        return HoiLai("Khung *%s* ở ngày chưa tới nên chưa có số. Bạn muốn đếm ngày nào đã qua? Ví dụ *hôm qua* hoặc "
+                      "*15/10*." % k,
+                      "The window *%s* is on a day that has not come yet, so there is no data. Which past day should "
+                      "I count? E.g. *yesterday* or *15/10*." % k,
+                      "*%s* 시간대는 아직 오지 않은 날입니다. 지난 날짜 중 어느 날로 집계할까요? 예: *어제* 또는 *15/10*." % k,
+                      "khung_tuong_lai")
     return HoiLai("Khung *%s* hôm nay chưa tới nên chưa có số. Bạn muốn đếm ngày nào? Ví dụ *hôm qua* hoặc *15/10*." % k,
                   "The window *%s* has not happened yet today, so there is no data. Which day should I count? "
                   "E.g. *yesterday* or *15/10*." % k,
