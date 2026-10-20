@@ -94,8 +94,12 @@ def phan_x():
         code, b = ask2(client, "hôm nay TMS được bao nhiêu", {"kind": "data", "tool": "san_luong",
                                                             "args": {"factory": "TMS"}}, "tx2")
         ct = str(b.get("chat_text") or "")
-        check("T2 data + Groq ban + KHONG hoi -> khong co du bao / 0 lich (%r)" % ct[:120],
-              "dự báo" not in ct.lower() and "KẾT QUẢ PHÉP TÍNH" not in ct and Lich.goi == [])
+        # B65-3d L2 (tester S3): ky mo TMS 1 ngay nay lay lich 1 luot cho moc NHIP (khong phai cho du bao) -> "0 lich"
+        # doi thanh "<= 1 lich, dung ngay SX, TMS". Khong yeu di: van cam chu "du bao" / khoi phep tinh trong tra loi,
+        # cam > 1 luot (khong goi 2 lan), cam lich sai ngay / sai nha may; lich chi 1 lan nho _LICH_LUOT.
+        check("T2 data + Groq ban + KHONG hoi -> khong co du bao, <= 1 lich TMS/ngay SX (%r)" % ct[:120],
+              "dự báo" not in ct.lower() and "KẾT QUẢ PHÉP TÍNH" not in ct and len(Lich.goi) <= 1
+              and all(g[0] in ("TMS", "FAC01") and str(g[1]) == str(NGAY) for g in Lich.goi))
         class PlannerCu(PlannerSX):
             @staticmethod
             async def execute(request):
