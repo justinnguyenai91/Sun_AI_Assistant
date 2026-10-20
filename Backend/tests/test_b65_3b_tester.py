@@ -212,7 +212,8 @@ for nm in ("FAC01", "DJVN1", "ZZZ", None):
 # ---- 11. gioi han 31/12 - 01/01 cho ky dang mo
 dat_gio(2027, 1, 1, 0, 30)
 nd = N.nhan_dinh([L("A", 100, 50)], ky=("2026-12-01", "2026-12-31"), nguong={}, nguong_gia_dinh={"plan_attainment": {"min": 95}})
-check("11 01/01 00:30: ky T12 da dong", nd["ky_mo"] is False, nd["ky_mo"])
+# L2 v2: 00:30 01/01 van la ngay SX 31/12 (06:00->06:00) -> T12 CON MO (luat cu theo ngay lich coi la dong)
+check("11 01/01 00:30: ky T12 con mo (ngay SX 31/12)", nd["ky_mo"] is True, nd["ky_mo"])
 nd = N.nhan_dinh([L("A", 100, 50)], ky=("2027-01-01", "2027-01-31"), nguong={}, nguong_gia_dinh={"plan_attainment": {"min": 95}})
 check("11 01/01: ky T1/2027 mo", nd["ky_mo"] is True)
 dat_gio(2026, 12, 31, 23, 59)

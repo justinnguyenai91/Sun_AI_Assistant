@@ -336,7 +336,9 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
         return None
     now = gio_vn.bay_gio()
     today = now.date().isoformat()
-    if not gio_vn.ky_con_chay(d_to, now.date()):
+    # Cung luat voi nhan_dinh (ky_mo): ngay SX 06:00, khong phai ngay lich — 02:00 hoi "hom qua" ky van dang chay
+    from app.ai import lich_ca as _lich_ca  # import cuc bo: lich_ca chi can gio_vn, nhung giu synthesis nhe luc nap
+    if not _lich_ca.ky_con_chay_sx(d_to, now):
         return None                      # ky da dong
     same_day = d_from == d_to == today
     hhmm = now.strftime("%H:%M")

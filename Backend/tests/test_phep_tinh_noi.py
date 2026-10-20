@@ -90,7 +90,7 @@ class Lich:
     tra = "ca12"
 
     @staticmethod
-    async def lich_hom_nay(self, factory, ngay_sx, token=None):
+    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
         Lich.goi.append((factory, str(ngay_sx)))
         if Lich.tra == "ca12":
             return L.doan_tu_api(ca12(), ngay_sx)

@@ -1631,7 +1631,11 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         if str(nha_may).upper() not in _pt.NHA_MAY_DU_BAO:
             return None
         from app.adapters.oee_service import get_oee_service
-        doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token)
+        doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token, bao_loi=True)
+        if isinstance(doan, dict) and doan.get("_loi"):
+            # B75: dau hieu loi chi di tiep vao nhip; du bao cuoi ca coi nhu KHONG co lich (None), khong de dict _loi lot vao
+            _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": None})
+            return {"_loi": "quyen" if doan.get("_loi") == "quyen" else "mes"}
         _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": doan})  # ke ca None: MES loi khong goi lai
         if isinstance(doan, dict) and doan.get("doan"):
             return _lc.nhip_ngay(doan, now) or None

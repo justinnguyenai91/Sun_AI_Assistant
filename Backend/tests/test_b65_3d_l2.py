@@ -34,6 +34,7 @@ from app.ai import kiem_so as K  # noqa: E402
 from app.ai import lich_ca as L  # noqa: E402
 from app.ai import moc_noi_tai as MOC  # noqa: E402
 from app.ai import nhan_dinh as N  # noqa: E402
+from app.ai import synthesis as S  # noqa: E402
 import app.app as A  # noqa: E402
 import app.adapters.oee_service as OS  # noqa: E402
 
@@ -97,7 +98,7 @@ class GiaOEE:
     def __init__(self, kq=None, loi=None):
         self.kq, self.loi, self.goi = kq, loi, []
 
-    async def lich_hom_nay(self, factory, ngay_sx, token=None):
+    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
         self.goi.append((factory, str(ngay_sx)))
         if self.loi is not None:
             raise self.loi
@@ -119,6 +120,29 @@ NG_MO = {"factory": "FAC01", "from": NGAY, "to": NGAY, "entity": "production"}
 NG_NHIEU = {"factory": "FAC01", "from": "2026-09-08", "to": NGAY, "entity": "production"}
 NG_DJVN = {"factory": "DJVN1", "from": NGAY, "to": NGAY, "entity": "production"}
 NG_DONG = {"factory": "FAC01", "from": "2026-09-01", "to": "2026-09-09", "entity": "production"}
+
+
+def chay_nhip_that(loi, rows, nguon, ket=None):
+    """oee_service THAT (lich_hom_nay that) voi _fetch_all gia nem `loi` hoac tra `ket`; tra (nhip, doan trong _LICH_LUOT).
+    Doc _LICH_LUOT trong cung coroutine vi asyncio.run chay trong ban sao contextvar."""
+    sv = OS.OeeService()
+
+    async def _f(factory, path, params, token=None):
+        if loi is not None:
+            raise loi
+        return ket
+    sv._fetch_all = _f
+    OS_goc = OS.get_oee_service
+    OS.get_oee_service = lambda: sv
+
+    async def _chay():
+        r = await A._nhip_cho_bang(rows, nguon)
+        luot = A._LICH_LUOT.get()
+        return r, (luot or {}).get("doan", "khong-set")
+    try:
+        return asyncio.run(_chay())
+    finally:
+        OS.get_oee_service = OS_goc
 
 
 def nd_van_ban(nguon, nhip_line, rows=ROWS, vi=True):
@@ -202,8 +226,7 @@ def bo_kiem():
     gia = GiaOEE(kq=doan)
     r = chay_nhip(gia, ROWS, NG_DONG)
     check("C4 ky dong: khong goi lich, None", gia.goi == [] and r is None, (gia.goi, r))
-    for ten, g in (("MesAuthError", GiaOEE(loi=OS.MesAuthError("x"))), ("RuntimeError", GiaOEE(loi=RuntimeError("x"))),
-                   ("None", GiaOEE(kq=None)), ("doan rong", GiaOEE(kq={"doan": [], "ghi_chu": ["x"]})),
+    for ten, g in (("None", GiaOEE(kq=None)), ("doan rong", GiaOEE(kq={"doan": [], "ghi_chu": ["x"]})),
                    ("rac", GiaOEE(kq="rac"))):
         try:
             r = chay_nhip(g, ROWS, NG_MO)
@@ -214,6 +237,20 @@ def bo_kiem():
         nd, vb = nd_van_ban(NG_MO, r)
         check("C6 MES %s: van_ban co ghi chu 'chưa so nhịp', van tra loi" % ten,
               "chưa so nhịp" in vb and nd["moc"]["nhip"]["co"] is False, vb)
+    # B75: lich that + _fetch_all gia: MES loi / MesAuthError -> dau hieu _loi di vao nhip (van ban ghi ly do cu the),
+    # con du bao cuoi ca (_LICH_LUOT) coi nhu KHONG co lich (None), khong de dict _loi lot vao lich_ca.phut_lam
+    for ten, loi, mong, cau in (("RuntimeError", RuntimeError("x"), "mes", "MES lỗi"),
+                                ("MesAuthError", OS.MesAuthError("p", "x"), "quyen", "thiếu quyền")):
+        r, luot = chay_nhip_that(loi, ROWS, NG_MO)
+        check("C9 %s: nhip_line == {'_loi': '%s'}" % (ten, mong), r == {"_loi": mong}, r)
+        check("C9b %s: _LICH_LUOT.doan None (du bao coi nhu khong lich)" % ten, luot is None, luot)
+        nd, vb = nd_van_ban(NG_MO, r)
+        check("C9c %s: van ban ghi '%s' + 'chưa so nhịp'" % (ten, cau), cau in vb and "chưa so nhịp" in vb
+              and nd["moc"]["nhip"]["co"] is False, vb)
+    r, luot = chay_nhip_that(None, ROWS, NG_MO, ket=[])
+    check("C9d lich rong that (MES tra 0 dong) -> None, khong phai _loi", r is None, r)
+    r, luot = chay_nhip_that(None, ROWS, NG_MO, ket={"data": [{"workCalendarSummaryItem": []}]})
+    check("C9e lich rong that (khong doan) -> None", r is None, r)
     gia = GiaOEE(kq=doan)
     check("C7 bang rong / nguon rac: khong goi, None",
           chay_nhip(gia, [], NG_MO) is None and chay_nhip(gia, ROWS, None) is None and gia.goi == [], gia.goi)
@@ -222,6 +259,16 @@ def bo_kiem():
     gia = GiaOEE(kq=doan)
     r = chay_nhip(gia, ROWS, NG_MO)
     check("C8 02:00 sang hom sau: ngay SX hom qua con chay -> ky mo, goi lich 1 lan", len(gia.goi) == 1, gia.goi)
+    # L2 v3: prompt LLM cung luat ngay SX voi nhan_dinh (truoc day synthesis dung ngay LICH -> thieu cau "ky chua ket thuc")
+    ghi = S._open_period_note({"from": NGAY, "to": NGAY}, True) or ""
+    check("E1 02:00 hoi 'hom qua' (ky 10/09, ngay SX 10/09 dang chay): co 'CHUA KET THUC'", "CHUA KET THUC" in ghi, ghi)
+    ghi_en = S._open_period_note({"from": NGAY, "to": NGAY}, False) or ""
+    check("E1b ban EN cung co ghi chu ky mo", ghi_en != "", ghi_en)
+    nd_e = N.nhan_dinh(ROWS, "production", ky=(NGAY, NGAY), nguon=NG_MO)
+    check("E1c nhan_dinh ky_mo True cung luc (mot luat)", nd_e["ky_mo"] is True, nd_e["ky_mo"])
+    dat_gio(6, 0, 11)
+    check("E2 06:00 sang 11/09: ky 10/09 da dong -> khong ghi chu ky mo",
+          S._open_period_note({"from": NGAY, "to": NGAY}, True) is None)
     dat_gio(10, 0)
 
 
@@ -265,6 +312,16 @@ def dot_bien():
     chay("bo cau 'chua danh gia cuoi ngay'",
          lambda: setattr(N, "_van_ban", sua(src_vb, " Kỳ/giữa ca chưa xong nên chưa đánh giá cuối ngày.", "", N)),
          lambda: setattr(N, "_van_ban", goc_vb))
+    src_note = inspect.getsource(S._open_period_note)
+    goc_note = S._open_period_note
+    chay("synthesis dung lai ngay LICH (ky_con_chay)",
+         lambda: setattr(S, "_open_period_note", sua(src_note, "_lich_ca.ky_con_chay_sx(d_to, now)",
+                                                      "gio_vn.ky_con_chay(d_to, now.date())", S)),
+         lambda: setattr(S, "_open_period_note", goc_note))
+    chay("_nhip_cho_bang tra None khi MES loi",
+         lambda: setattr(A, "_nhip_cho_bang", sua(src_nhip, '            return {"_loi": "quyen" if doan.get("_loi") == "quyen" else "mes"}',
+                                                  "            return None", A)),
+         lambda: setattr(A, "_nhip_cho_bang", goc_nhip))
     return out
 
 
