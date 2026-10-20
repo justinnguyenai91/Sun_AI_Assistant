@@ -356,11 +356,13 @@ def phan_g():
     f = ts.tra_loi_chua_co_cong_cu
     H1860 = "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
     co = [
-        (H1860, "dem_serial"),
+        # B66-noi: cau dem serial CO MAY khop dem_serial_plan khong bi chan (mien dem_serial + khung_gio);
+        # serial KHONG may van chan (xem test_b66_noi.py)
+        (H1860, None),
         ("kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên "
-         "hệ thống", "dem_serial"),
-        ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", "dem_serial"),
-        ("how many serial numbers passed machine X today?", "dem_serial"),
+         "hệ thống", None),
+        ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", None),
+        ("how many serial numbers passed machine X today?", None),
         ("bao nhiêu serial", "dem_serial"), ("how many serials today", "dem_serial"),
         # co thuoc do loi nhung bo loc khung gio chua co -> van chan (lop filter khong bi bo qua)
         ("số lượng serial lỗi từ 8h đến 9h hôm qua", "khung_gio"),
@@ -397,7 +399,7 @@ def phan_g():
         except Exception as e:  # noqa: BLE001
             check("G4 rac %r khong nem: %s" % (str(rac)[:12], e), False)
     # tieng Anh
-    r = f(H1860, "en")
+    r = f("output of line CA01 from 8:00 - 17:30 today", "en")
     check("G5 en: not supported + I can show", bool(r) and "does not support" in r[1] and "I can show" in r[1])
     # Theo lop, khong theo danh sach: cong cu ghi khoa trong ho_tro / group_by -> muc tu tat
     check("G6 da_co chua khoa -> None", DR.chua_co_cong_cu(H1860, {"dem_serial", "khung_gio"}) is None
@@ -438,7 +440,8 @@ def phan_g():
 
     ctx.save_message = dem_luu
     try:
-        for cau, nc in ((H1860, {}), (H1860, NC_SX), ("thông số máy ép 3 hôm nay", NC_TMS)):
+        KG = "sản lượng line CA01 từ 8:00 - 17:30 hôm nay"
+        for cau, nc in ((KG, {}), (KG, NC_SX), ("thông số máy ép 3 hôm nay", NC_TMS)):
             DemLuu.user = 0
             NS["Groq"].goi = 0
             code, b = ask(client, cau, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "4g", saved=nc)

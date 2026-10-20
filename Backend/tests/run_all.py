@@ -146,6 +146,8 @@ UNIT = [
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
     ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
+    ("B66-noi: câu đếm serial vào được nhánh dem_serial qua /analyze, cổng chưa-có-công-cụ + B70a không chặn (32 ca)", ["tests/test_b66_noi.py"], ""),
+    ("B66-noi tester S1T: dương tính giả, đầu-cuối biến thể, MES lỗi, tương tác ca B70a (53 ca)", ["tests/test_b66_noi_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
     ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
     ("B65-7b phần nối (P1) tester S1T: test_b65_7b_tester", ["tests/test_b65_7b_tester.py"], ""),

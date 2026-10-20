@@ -753,6 +753,15 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
     for c in ds:
         if dau_hieu_ca.co_khung_gio(c) and not _co_khung_gio(c):
+            # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
+            # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
+            try:
+                from app.planner import tool_selector as _ts_ds
+
+                if _ts_ds.dem_serial_plan(c, {}):
+                    continue
+            except Exception:  # noqa: BLE001 — luat hong = khong chac -> giu chan
+                pass
             return "chua_co_cong_cu:khung_gio"
     return None
 
