@@ -45,9 +45,11 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
                     ),
                     media_type="text/plain; charset=utf-8",
                 )
+            from .security import CORS_ALLOW_METHODS
+
             headers = {
                 "access-control-allow-origin": origin or "*",
-                "access-control-allow-methods": "GET,POST,OPTIONS",
+                "access-control-allow-methods": ",".join(CORS_ALLOW_METHODS),
                 "access-control-allow-headers": request.headers.get("access-control-request-headers", "Authorization,Content-Type"),
                 "access-control-max-age": "600",
             }
