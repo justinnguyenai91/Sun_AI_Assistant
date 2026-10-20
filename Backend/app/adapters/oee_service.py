@@ -364,6 +364,7 @@ class OeeService:
         page = 0
         truncated = 0
         reason = data_notes.REASON_CAP
+        tong = None  # B72b: totalPages lon nhat da doc o cac trang truoc
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
@@ -382,27 +383,44 @@ class OeeService:
             resp.raise_for_status()
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:
+                # B72b: body vo ngoai cung o trang giua ma cac trang truoc da bao con trang sau -> cat + ghi chu
+                tong = phan_trang.doc_tong_nho(tong, d)
+                if page > 0 and phan_trang.cat_giua(page, d, tong):
+                    logger.warning("[OEE] %s factory=%s: trang %d body vo, tong trang da biet %d -> cat", path, factory, page, tong)
+                    truncated = page + 1
+                    reason = data_notes.REASON_UNREADABLE
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
+                    break
                 # Body la (vd {"status": ..., "message": ...}) khong phai ban ghi: truoc day bi nhet vao
                 # danh sach nhu mot dong -> _load doc ra rong / sai am tham
                 logger.warning("[OEE] %s factory=%s: body khong co data/content (khoa: %s) -> 0 dong",
                                path, factory, sorted(d)[:8])
                 break
             data = d.get("data", d) if isinstance(d, dict) else d
-            if data is None:
-                break  # {"data": null}: MES khong co du lieu, khong phai mot ban ghi None
+            if data is None or (isinstance(data, list) and not data):
+                # {"data": null} / []: MES khong co du lieu, khong phai mot ban ghi None. B72b: nhung neu cac
+                # trang truoc da bao con trang sau thi day la trang hong giua chung -> cat + ghi chu
+                if phan_trang.cat_giua(page, data, tong):
+                    logger.warning("[OEE] %s factory=%s: trang %d rong, tong trang da biet %d -> cat",
+                                   path, factory, page, tong)
+                    truncated = page + 1
+                    reason = data_notes.REASON_UNREADABLE
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
+                break
             if isinstance(data, list):
                 # Phan tu khong phai dict lam _load vang AttributeError o .get()
                 items.extend(x for x in data if isinstance(x, dict))
                 break
             content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, list):
-                if phan_trang.cat_giua(page, data):
+                tong = phan_trang.doc_tong_nho(tong, data)  # vo mang tp lon hon thi lay so do
+                if phan_trang.cat_giua(page, data, tong):
                     # B72: vo trang giua chung (totalPages cho biet con trang sau) -> cat, khong tra nhu du
                     logger.warning("[OEE] %s factory=%s: trang %d la vo, totalPages cho biet con trang sau -> cat",
                                    path, factory, page)
                     truncated = page + 1
                     reason = data_notes.REASON_UNREADABLE
-                    data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
                     break
                 # Bo han nhanh "ban ghi don trong data" (B08e1 vong 3): ca 7 endpoint OEE deu tra list hoac
                 # trang co content; con vo trang ({}, {"totalPages": 0}, {"content": null}...) thi khong
@@ -413,6 +431,10 @@ class OeeService:
             items.extend(x for x in content if isinstance(x, dict))
             tp = phan_trang.doc_tong_trang(data.get("totalPages"))
             so = sum(1 for x in content if isinstance(x, dict))
+            # B72b: trang rong khong mang totalPages thi dung tong da nho o trang truoc (trang co dong: giu luat cu)
+            tong = phan_trang.doc_tong_nho(tong, data)
+            if so == 0:
+                tp = tong
             b = phan_trang.buoc_tiep(page, tp, so, max_pages, PAGE_SIZE)
             if b == "het":
                 break
@@ -429,7 +451,7 @@ class OeeService:
                            path, factory, so)
             truncated = page + 1
             reason = data_notes.REASON_UNREADABLE
-            data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+            data_notes.mark_truncated(path, page + 1, tp, data_notes.REASON_UNREADABLE)
             break
         items.truncated = truncated
         self._cache[key] = (now, items, truncated, reason)

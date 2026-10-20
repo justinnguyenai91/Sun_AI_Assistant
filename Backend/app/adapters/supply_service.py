@@ -220,6 +220,7 @@ class SupplyService:
         items: List[dict] = []
         max_pages = phan_trang.doc_tran_trang(os.getenv("MES_MAX_PAGES"))
         page = 0
+        tong = None  # B72b: totalPages lon nhat da doc o cac trang truoc
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
@@ -232,22 +233,35 @@ class SupplyService:
             resp.raise_for_status()
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:
+                # B72b: body vo ngoai cung o trang giua ma cac trang truoc da bao con trang sau -> cat + ghi chu
+                tong = phan_trang.doc_tong_nho(tong, d)
+                if page > 0 and phan_trang.cat_giua(page, d, tong):
+                    logger.warning("[SUPPLY] %s factory=%s: trang %d body vo, tong trang da biet %d -> cat", path, factory, page, tong)
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
+                    break
                 logger.warning("[SUPPLY] %s factory=%s: body khong co data/content (khoa: %s) -> 0 dong",
                                path, factory, sorted(d)[:8])
                 break
             data = d.get("data", d) if isinstance(d, dict) else d
             if data is None or isinstance(data, (str, int, float, bool)):
+                if phan_trang.cat_giua(page, data, tong):
+                    logger.warning("[SUPPLY] %s factory=%s: trang %d la vo, tong trang da biet %d -> cat", path, factory, page, tong)
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
                 break
             if isinstance(data, list):
                 items.extend(x for x in data if isinstance(x, dict))
+                if not data and phan_trang.cat_giua(page, data, tong):
+                    logger.warning("[SUPPLY] %s factory=%s: trang %d rong, tong trang da biet %d -> cat", path, factory, page, tong)
+                    data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
                 break
             content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, list):
                 if phan_trang.la_vo_trang(data):
-                    if phan_trang.cat_giua(page, data):
+                    tong = phan_trang.doc_tong_nho(tong, data)  # vo mang tp lon hon thi lay so do
+                    if phan_trang.cat_giua(page, data, tong):
                         logger.warning("[SUPPLY] %s factory=%s: trang %d la vo, totalPages cho biet con trang sau -> cat",
                                        path, factory, page)
-                        data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+                        data_notes.mark_truncated(path, page + 1, tong, data_notes.REASON_UNREADABLE)
                         break
                     break
                 items.append(data)
@@ -255,6 +269,10 @@ class SupplyService:
             items.extend(x for x in content if isinstance(x, dict))
             tp = phan_trang.doc_tong_trang(data.get("totalPages"))
             so = sum(1 for x in content if isinstance(x, dict))
+            # B72b: trang rong khong mang totalPages thi dung tong da nho o trang truoc (trang co dong: giu luat cu)
+            tong = phan_trang.doc_tong_nho(tong, data)
+            if so == 0:
+                tp = tong
             b = phan_trang.buoc_tiep(page, tp, so, max_pages, PAGE_SIZE)
             if b == "het":
                 break
@@ -267,7 +285,7 @@ class SupplyService:
                 break
             logger.warning("[SUPPLY] %s factory=%s: khong doc duoc totalPages, trang day (%d dong) -> cat",
                            path, factory, so)
-            data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+            data_notes.mark_truncated(path, page + 1, tp, data_notes.REASON_UNREADABLE)
             break
         logger.info("[SUPPLY] %s factory=%s -> %d ban ghi", path, factory, len(items))
         return items

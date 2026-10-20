@@ -123,12 +123,15 @@ for kind in ("oee", "wh", "su"):
         n, calls, tr, logs, *_ = fetch(kind, lambda p, l=loai: trang(p, l, tong=3, hong=2))
         check("%s/%s trang cuoi rong khong cat" % (kind, loai), calls == [0, 1, 2] and n == 6 and tr == [], (calls, n, tr))
 
-    # totalPages khong doc duoc -> luat C20: trang rong = het, khong cat
+    # B72b: trang hong khong mang tp doc duoc nhung trang 0 da bao tp=5 -> nho tong -> cat + unreadable total 5
+    # (luat C20 "het" chi con khi tong CHUA TUNG doc duoc: xem test_b72b_nho_tong)
     for tp in (None, "x", 0, -1, True, [], {}):
         n, calls, tr, logs, *_ = fetch(kind, lambda p, t=tp: trang(p, "rong", tong=t))
-        check("%s tp=%r rong -> het, khong cat" % (kind, tp), calls == [0, 1, 2] and n == 6 and tr == [], (calls, n, tr))
+        check("%s tp=%r rong -> cat nho tong 5" % (kind, tp), calls == [0, 1, 2] and n == 6 and len(tr) == 1
+              and tr[0]["reason"] == data_notes.REASON_UNREADABLE and tr[0]["total_pages"] == 5, (calls, n, tr))
     n, calls, tr, logs, *_ = fetch(kind, lambda p: trang(p, "vo", tong="x"))
-    check(kind + " vo + tp rac -> het, khong cat", calls == [0, 1, 2] and tr == [], (calls, tr))
+    check(kind + " vo + tp rac -> cat nho tong 5", calls == [0, 1, 2] and len(tr) == 1
+          and tr[0]["reason"] == data_notes.REASON_UNREADABLE and tr[0]["total_pages"] == 5, (calls, tr))
 
     # totalPages = 1, trang dau rong -> khong cat
     for loai in ("vo", "rong"):
