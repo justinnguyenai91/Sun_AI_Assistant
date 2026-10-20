@@ -3,20 +3,20 @@ Q1-0001,hôm nay line CA01 sản lượng bao nhiêu,FAC01,thoi_gian,FAC01,2026-
 Q1-0002,hôm nay ca01 lỗi mấy con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:CA01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0004,sáng nay line rotor a OEE bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0005,hôm qua rotor a sản lượng bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:RA01,so_lieu,hom qua la 14/10/2026,eval
-Q1-0006,hôm wa line stator a lỗi nhiều ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
-Q1-0007,hqua stator a chạy được nhiêu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet tat van la hom qua,cho_viec:B65-8b
+Q1-0006,hôm wa line stator a lỗi nhiều ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet sai van la hom qua,dung
+Q1-0007,hqua stator a chạy được nhiêu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet tat van la hom qua,eval
 Q1-0008,hôm kia line MOTOR sản lượng sao,FAC01,thoi_gian,FAC01,2026-10-13,2026-10-13,,,line:MO01,so_lieu,hom kia la 13/10/2026,dung
 Q1-0009,tuần này line BASE sản lượng bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-12,2026-10-15,,,line:BA00,so_lieu,tuan bat dau thu Hai,dung
 Q1-0010,tuần trước ARMA lỗi bao nhiêu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ARMA,so_lieu,tuan truoc tu thu Hai,eval
-Q1-0011,tuan trc line arma oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ARMA,so_lieu,viet tat van tuan truoc,cho_viec:B65-8b
+Q1-0011,tuan trc line arma oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ARMA,so_lieu,viet tat van tuan truoc,eval
 Q1-0013,this week ASSB defects please,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:ASSB,so_lieu,tieng Anh tuan nay,eval
 Q1-0014,hom nay line ass b san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSB,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0015,hom nay ASSA loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSA,so_lieu,nay giua cau nghia hom nay,eval
 Q1-0016,nay line SH01 lam duoc bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:SH01,so_lieu,nay giua cau nghia hom nay,dung
-Q1-0017,sang nay PR01 oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:PR01,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0017,sang nay PR01 oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:PR01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0018,hom qua line MAG1 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:MAG1,so_lieu,hom qua la 14/10/2026,dung
-Q1-0019,hom wa ARMC loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMC,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
-Q1-0020,hqua ASSD chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ASSD,so_lieu,viet tat van la hom qua,cho_viec:B65-8b
+Q1-0019,hom wa ARMC loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMC,so_lieu,viet sai van la hom qua,eval
+Q1-0020,hqua ASSD chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ASSD,so_lieu,viet tat van la hom qua,eval
 Q1-0021,hom kia GL01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-13,2026-10-13,,,line:GL01,so_lieu,hom kia la 13/10/2026,dung
 Q1-0022,tuan nay FC01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:FC01,so_lieu,tuan bat dau thu Hai,eval
 Q1-0023,tuan truoc ARMD loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ARMD,so_lieu,tuan truoc tu thu Hai,eval
@@ -24,49 +24,49 @@ Q1-0025,last week line CA01 output please,FAC01,thoi_gian,FAC01,2026-10-05,2026-
 Q1-0026,this week ca01 defects please,FAC01,thoi_gian,FAC01,2026-10-12,2026-10-15,,,line:CA01,so_lieu,tieng Anh tuan nay,dung
 Q1-0028,hom nay line rotor a loi may con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0029,nay rotor a lam duoc bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,nay giua cau nghia hom nay,eval
-Q1-0030,sang nay line stator a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0030,sang nay line stator a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0031,hom qua stator a san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,hom qua la 14/10/2026,eval
-Q1-0032,hom wa line MOTOR loi nhieu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:MO01,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
-Q1-0033,hqua line BASE chay duoc nhieu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:BA00,so_lieu,viet tat van la hom qua,cho_viec:B65-8b
+Q1-0032,hom wa line MOTOR loi nhieu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:MO01,so_lieu,viet sai van la hom qua,dung
+Q1-0033,hqua line BASE chay duoc nhieu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:BA00,so_lieu,viet tat van la hom qua,dung
 Q1-0034,hom kia ARMA san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-13,2026-10-13,,,line:ARMA,so_lieu,hom kia la 13/10/2026,eval
 Q1-0035,tuan nay line arma san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:ARMA,so_lieu,tuan bat dau thu Hai,eval
 Q1-0036,tuan truoc ARMB loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ARMB,so_lieu,tuan truoc tu thu Hai,eval
-Q1-0037,tuan trc ASSB oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSB,so_lieu,viet tat van tuan truoc,cho_viec:B65-8b
+Q1-0037,tuan trc ASSB oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSB,so_lieu,viet tat van tuan truoc,eval
 Q1-0038,last week line ass b output please,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSB,so_lieu,tieng Anh tuan truoc,dung
 Q1-0039,this week ASSA defects please,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:ASSA,so_lieu,tieng Anh tuan nay,eval
 Q1-0040,hom nay line SH01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:SH01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0041,hom nay PR01 loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:PR01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0042,nay line MAG1 lam duoc bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:MAG1,so_lieu,nay giua cau nghia hom nay,dung
-Q1-0043,sang nay ARMC oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMC,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0043,sang nay ARMC oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMC,so_lieu,sang nay thuoc hom nay,eval
 Q1-0044,hom qua ASSD san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ASSD,so_lieu,hom qua la 14/10/2026,eval
-Q1-0045,hom wa GL01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:GL01,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
-Q1-0046,hqua FC01 chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:FC01,so_lieu,viet tat van la hom qua,cho_viec:B65-8b
+Q1-0045,hom wa GL01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:GL01,so_lieu,viet sai van la hom qua,dung
+Q1-0046,hqua FC01 chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:FC01,so_lieu,viet tat van la hom qua,eval
 Q1-0047,hom kia ARMD san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-13,2026-10-13,,,line:ARMD,so_lieu,hom kia la 13/10/2026,eval
 Q1-0048,tuan nay BA01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:BA01,so_lieu,tuan bat dau thu Hai,dung
 Q1-0049,tuan truoc line CA01 loi bao nhieu,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:CA01,so_lieu,tuan truoc tu thu Hai,dung
-Q1-0050,tuan trc ca01 oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:CA01,so_lieu,viet tat van tuan truoc,cho_viec:B65-8b
+Q1-0050,tuan trc ca01 oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:CA01,so_lieu,viet tat van tuan truoc,dung
 Q1-0052,this week line rotor a defects please,FAC01,thoi_gian,FAC01,2026-10-12,2026-10-15,,,line:RA01,so_lieu,tieng Anh tuan nay,dung
 Q1-0053,hom nay rotor a san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,nay giua cau nghia hom nay,eval
 Q1-0054,hom nay line stator a loi may con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0055,nay stator a lam duoc bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,nay giua cau nghia hom nay,eval
-Q1-0056,sang nay line MOTOR oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:MO01,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0056,sang nay line MOTOR oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:MO01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0057,hom qua line BASE san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:BA00,so_lieu,hom qua la 14/10/2026,dung
-Q1-0058,hom wa ARMA loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMA,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
-Q1-0059,hqua line arma chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMA,so_lieu,viet tat van la hom qua,cho_viec:B65-8b
+Q1-0058,hom wa ARMA loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMA,so_lieu,viet sai van la hom qua,eval
+Q1-0059,hqua line arma chay duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMA,so_lieu,viet tat van la hom qua,eval
 Q1-0061,tuan nay ASSB san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:ASSB,so_lieu,tuan bat dau thu Hai,eval
 Q1-0062,tuan truoc line ass b loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSB,so_lieu,tuan truoc tu thu Hai,dung
-Q1-0063,tuan trc ASSA oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSA,so_lieu,viet tat van tuan truoc,cho_viec:B65-8b
+Q1-0063,tuan trc ASSA oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:ASSA,so_lieu,viet tat van tuan truoc,eval
 Q1-0064,last week line SH01 output please,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-11,,,line:SH01,so_lieu,tieng Anh tuan truoc,dung
 Q1-0065,this week PR01 defects please,DJVN1,thoi_gian,DJVN1,2026-10-12,2026-10-15,,,line:PR01,so_lieu,tieng Anh tuan nay,dung
 Q1-0066,hom nay line MAG1 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:MAG1,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0067,hom nay ARMC loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMC,so_lieu,nay giua cau nghia hom nay,eval
 Q1-0068,nay ASSD lam duoc bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,nay giua cau nghia hom nay,eval
-Q1-0069,sang nay GL01 oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:GL01,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0069,sang nay GL01 oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:GL01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0070,hom qua FC01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:FC01,so_lieu,hom qua la 14/10/2026,eval
-Q1-0071,hom wa ARMD loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMD,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
+Q1-0071,hom wa ARMD loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMD,so_lieu,viet sai van la hom qua,eval
 Q1-0073,hom kia line CA01 san luong sao,FAC01,thoi_gian,FAC01,2026-10-13,2026-10-13,,,line:CA01,so_lieu,hom kia la 13/10/2026,dung
 Q1-0074,tuan nay ca01 san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-12,2026-10-15,,,line:CA01,so_lieu,tuan bat dau thu Hai,dung
-Q1-0076,tuan trc line rotor a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:RA01,so_lieu,viet tat van tuan truoc,cho_viec:B65-8b
+Q1-0076,tuan trc line rotor a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:RA01,so_lieu,viet tat van tuan truoc,dung
 Q1-0077,last week rotor a output please,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-11,,,line:RA01,so_lieu,tieng Anh tuan truoc,eval
 Q1-0078,this week line stator a defects please,FAC01,thoi_gian,FAC01,2026-10-12,2026-10-15,,,line:SA01,so_lieu,tieng Anh tuan nay,dung
 Q1-0079,hom nay stator a san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,nay giua cau nghia hom nay,eval
@@ -79,14 +79,14 @@ Q1-0086,thang 12 ARMB san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2025-12-01,2025-
 Q1-0087,quy 3 ARMC san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-09-30,,,line:ARMC,so_lieu,quy lich chan san xuat,eval
 Q1-0088,quy 2 ca01 loi bao nhieu,FAC01,thoi_gian,FAC01,2026-04-01,2026-06-30,,,line:CA01,so_lieu,quy lich chan san xuat,dung
 Q1-0089,quy 1 line BASE oee bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-03-31,,,line:BA00,so_lieu,quy lich chan san xuat,dung
-Q1-0090,nua dau nam line SH01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:SH01,so_lieu,H1 lich chan,cho_viec:B65-8b
+Q1-0090,nua dau nam line SH01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:SH01,so_lieu,H1 lich chan,dung
 Q1-0091,nua cuoi nam ngoai ARMD the nao,DJVN1,thoi_gian,DJVN1,2025-07-01,2025-12-31,,,line:ARMD,so_lieu,H2 nam ngoai da qua,eval
 Q1-0092,nam nay line stator a loi bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-10-15,,,line:SA01,so_lieu,nam nay tinh den hom nay,dung
 Q1-0094,ngay 15/10 ASSD san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,ngay cu the dang mo,eval
-Q1-0096,15.10 ARMA oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMA,so_lieu,dau cham van cung ngay,cho_viec:B65-8b
+Q1-0096,15.10 ARMA oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMA,so_lieu,dau cham van cung ngay,eval
 Q1-0097,2026-10-14 PR01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:PR01,so_lieu,ngay ISO cu the,dung
 Q1-0098,ngay 1/10 BA01 lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-01,,,line:BA01,so_lieu,ngay dau thang nay,dung
-Q1-0099,20/9 stator a loi nhieu ko,FAC01,thoi_gian,FAC01,2026-09-20,2026-09-20,,,line:SA01,so_lieu,ngay cu the thang truoc,cho_viec:B65-8b
+Q1-0099,20/9 stator a loi nhieu ko,FAC01,thoi_gian,FAC01,2026-09-20,2026-09-20,,,line:SA01,so_lieu,ngay cu the thang truoc,eval
 Q1-0100,tu 1/10 den 10/10 line ass b the nao,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-10,,,line:ASSB,so_lieu,khoang ngay trong thang,dung
 Q1-0101,tu 5/10 den 12/10 GL01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-12,,,line:GL01,so_lieu,khoang ngay cat tuan,dung
 Q1-0102,thang 7 va thang 8 line rotor a the nao,FAC01,thoi_gian,FAC01,2026-07-01,2026-08-31,,,line:RA01,so_lieu,hai ky lien mot khoang,dung
@@ -99,14 +99,14 @@ Q1-0109,thang 12 rotor a san luong bao nhieu,FAC01,thoi_gian,FAC01,2025-12-01,20
 Q1-0110,quy 3 ARMB san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-09-30,,,line:ARMB,so_lieu,quy lich chan san xuat,eval
 Q1-0111,quy 2 ARMC loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-04-01,2026-06-30,,,line:ARMC,so_lieu,quy lich chan san xuat,eval
 Q1-0112,quy 1 ca01 oee bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-03-31,,,line:CA01,so_lieu,quy lich chan san xuat,dung
-Q1-0113,nua dau nam line BASE san luong sao,FAC01,thoi_gian,FAC01,2026-01-01,2026-06-30,,,line:BA00,so_lieu,H1 lich chan,cho_viec:B65-8b
+Q1-0113,nua dau nam line BASE san luong sao,FAC01,thoi_gian,FAC01,2026-01-01,2026-06-30,,,line:BA00,so_lieu,H1 lich chan,dung
 Q1-0114,nua cuoi nam ngoai line SH01 the nao,DJVN1,thoi_gian,DJVN1,2025-07-01,2025-12-31,,,line:SH01,so_lieu,H2 nam ngoai da qua,dung
 Q1-0115,nam nay ARMD loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-10-15,,,line:ARMD,so_lieu,nam nay tinh den hom nay,eval
 Q1-0116,nam ngoai line stator a san luong sao,FAC01,thoi_gian,FAC01,2025-01-01,2025-12-31,,,line:SA01,so_lieu,nam ngoai da khoa so,dung
-Q1-0118,ngay 15-10 ASSD loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,dau gach van cung ngay,cho_viec:B65-8b
+Q1-0118,ngay 15-10 ASSD loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,dau gach van cung ngay,eval
 Q1-0120,2026-10-14 ARMA san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ARMA,so_lieu,ngay ISO cu the,eval
 Q1-0121,ngay 1/10 PR01 lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-01,,,line:PR01,so_lieu,ngay dau thang nay,dung
-Q1-0122,20/9 BA01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:BA01,so_lieu,ngay cu the thang truoc,cho_viec:B65-8b
+Q1-0122,20/9 BA01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:BA01,so_lieu,ngay cu the thang truoc,dung
 Q1-0123,tu 1/10 den 10/10 stator a the nao,FAC01,thoi_gian,FAC01,2026-10-01,2026-10-10,,,line:SA01,so_lieu,khoang ngay trong thang,eval
 Q1-0124,tu 5/10 den 12/10 line ass b san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-12,,,line:ASSB,so_lieu,khoang ngay cat tuan,dung
 Q1-0125,thang 7 va thang 8 GL01 the nao,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-08-31,,,line:GL01,so_lieu,hai ky lien mot khoang,dung
@@ -119,14 +119,14 @@ Q1-0132,thang 12 FC01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2025-12-01,2025-
 Q1-0133,quy 3 rotor a san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-07-01,2026-09-30,,,line:RA01,so_lieu,quy lich chan san xuat,eval
 Q1-0134,quy 2 ARMB loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-04-01,2026-06-30,,,line:ARMB,so_lieu,quy lich chan san xuat,eval
 Q1-0135,quy 1 ARMC oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-03-31,,,line:ARMC,so_lieu,quy lich chan san xuat,eval
-Q1-0136,nua dau nam ca01 san luong sao,FAC01,thoi_gian,FAC01,2026-01-01,2026-06-30,,,line:CA01,so_lieu,H1 lich chan,cho_viec:B65-8b
+Q1-0136,nua dau nam ca01 san luong sao,FAC01,thoi_gian,FAC01,2026-01-01,2026-06-30,,,line:CA01,so_lieu,H1 lich chan,dung
 Q1-0137,nua cuoi nam ngoai line BASE the nao,FAC01,thoi_gian,FAC01,2025-07-01,2025-12-31,,,line:BA00,so_lieu,H2 nam ngoai da qua,dung
 Q1-0138,nam nay line SH01 loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-10-15,,,line:SH01,so_lieu,nam nay tinh den hom nay,dung
 Q1-0139,nam ngoai ARMD san luong sao,DJVN1,thoi_gian,DJVN1,2025-01-01,2025-12-31,,,line:ARMD,so_lieu,nam ngoai da khoa so,eval
 Q1-0140,ngay 15/10 line stator a san luong bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,ngay cu the dang mo,dung
-Q1-0142,15.10 ASSD oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,dau cham van cung ngay,cho_viec:B65-8b
+Q1-0142,15.10 ASSD oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSD,so_lieu,dau cham van cung ngay,eval
 Q1-0144,ngay 1/10 ARMA lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-01,,,line:ARMA,so_lieu,ngay dau thang nay,eval
-Q1-0145,20/9 PR01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:PR01,so_lieu,ngay cu the thang truoc,cho_viec:B65-8b
+Q1-0145,20/9 PR01 loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:PR01,so_lieu,ngay cu the thang truoc,dung
 Q1-0146,tu 1/10 den 10/10 BA01 the nao,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-10,,,line:BA01,so_lieu,khoang ngay trong thang,dung
 Q1-0147,tu 5/10 den 12/10 stator a san luong sao,FAC01,thoi_gian,FAC01,2026-10-05,2026-10-12,,,line:SA01,so_lieu,khoang ngay cat tuan,eval
 Q1-0148,thang 7 va thang 8 line ass b the nao,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-08-31,,,line:ASSB,so_lieu,hai ky lien mot khoang,dung
@@ -140,15 +140,15 @@ Q1-0155,thang 12 ASSA san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2025-12-01,2025-
 Q1-0156,quy 3 FC01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-09-30,,,line:FC01,so_lieu,quy lich chan san xuat,eval
 Q1-0157,quy 2 rotor a loi bao nhieu,FAC01,thoi_gian,FAC01,2026-04-01,2026-06-30,,,line:RA01,so_lieu,quy lich chan san xuat,eval
 Q1-0158,quy 1 ARMB oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-03-31,,,line:ARMB,so_lieu,quy lich chan san xuat,eval
-Q1-0159,nua dau nam ARMC san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:ARMC,so_lieu,H1 lich chan,cho_viec:B65-8b
+Q1-0159,nua dau nam ARMC san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:ARMC,so_lieu,H1 lich chan,eval
 Q1-0160,nua cuoi nam ngoai ca01 the nao,FAC01,thoi_gian,FAC01,2025-07-01,2025-12-31,,,line:CA01,so_lieu,H2 nam ngoai da qua,dung
 Q1-0161,nam nay line BASE loi bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-10-15,,,line:BA00,so_lieu,nam nay tinh den hom nay,dung
 Q1-0162,nam ngoai line SH01 san luong sao,DJVN1,thoi_gian,DJVN1,2025-01-01,2025-12-31,,,line:SH01,so_lieu,nam ngoai da khoa so,dung
 Q1-0163,ngay 15/10 ARMD san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMD,so_lieu,ngay cu the dang mo,eval
-Q1-0164,ngay 15-10 line stator a loi may con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,dau gach van cung ngay,cho_viec:B65-8b
-Q1-0165,15.10 ASSB oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSB,so_lieu,dau cham van cung ngay,cho_viec:B65-8b
+Q1-0164,ngay 15-10 line stator a loi may con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,dau gach van cung ngay,dung
+Q1-0165,15.10 ASSB oee bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ASSB,so_lieu,dau cham van cung ngay,eval
 Q1-0166,2026-10-14 ASSD san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ASSD,so_lieu,ngay ISO cu the,eval
-Q1-0168,20/9 ARMA loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:ARMA,so_lieu,ngay cu the thang truoc,cho_viec:B65-8b
+Q1-0168,20/9 ARMA loi nhieu ko,DJVN1,thoi_gian,DJVN1,2026-09-20,2026-09-20,,,line:ARMA,so_lieu,ngay cu the thang truoc,eval
 Q1-0169,tu 1/10 den 10/10 PR01 the nao,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-10,,,line:PR01,so_lieu,khoang ngay trong thang,dung
 Q1-0170,tu 5/10 den 12/10 BA01 san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-05,2026-10-12,,,line:BA01,so_lieu,khoang ngay cat tuan,dung
 Q1-0171,thang 7 va thang 8 stator a the nao,FAC01,thoi_gian,FAC01,2026-07-01,2026-08-31,,,line:SA01,so_lieu,hai ky lien mot khoang,eval
@@ -162,13 +162,13 @@ Q1-0178,thang 12 line MOTOR san luong bao nhieu,FAC01,thoi_gian,FAC01,2025-12-01
 Q1-0179,quy 3 ASSA san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-07-01,2026-09-30,,,line:ASSA,so_lieu,quy lich chan san xuat,eval
 Q1-0180,quy 2 FC01 loi bao nhieu,DJVN1,thoi_gian,DJVN1,2026-04-01,2026-06-30,,,line:FC01,so_lieu,quy lich chan san xuat,eval
 Q1-0181,quy 1 rotor a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-03-31,,,line:RA01,so_lieu,quy lich chan san xuat,eval
-Q1-0182,nua dau nam ARMB san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:ARMB,so_lieu,H1 lich chan,cho_viec:B65-8b
+Q1-0182,nua dau nam ARMB san luong sao,DJVN1,thoi_gian,DJVN1,2026-01-01,2026-06-30,,,line:ARMB,so_lieu,H1 lich chan,eval
 Q1-0183,nua cuoi nam ngoai ARMC the nao,DJVN1,thoi_gian,DJVN1,2025-07-01,2025-12-31,,,line:ARMC,so_lieu,H2 nam ngoai da qua,eval
 Q1-0184,nam nay ca01 loi bao nhieu,FAC01,thoi_gian,FAC01,2026-01-01,2026-10-15,,,line:CA01,so_lieu,nam nay tinh den hom nay,dung
 Q1-0185,nam ngoai line BASE san luong sao,FAC01,thoi_gian,FAC01,2025-01-01,2025-12-31,,,line:BA00,so_lieu,nam ngoai da khoa so,dung
 Q1-0186,ngay 15/10 line SH01 san luong bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:SH01,so_lieu,ngay cu the dang mo,dung
-Q1-0187,ngay 15-10 ARMD loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMD,so_lieu,dau gach van cung ngay,cho_viec:B65-8b
-Q1-0188,15.10 line stator a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,dau cham van cung ngay,cho_viec:B65-8b
+Q1-0187,ngay 15-10 ARMD loi may con,DJVN1,thoi_gian,DJVN1,2026-10-15,2026-10-15,,,line:ARMD,so_lieu,dau gach van cung ngay,eval
+Q1-0188,15.10 line stator a oee bao nhieu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:SA01,so_lieu,dau cham van cung ngay,dung
 Q1-0189,2026-10-14 ASSB san luong sao,DJVN1,thoi_gian,DJVN1,2026-10-14,2026-10-14,,,line:ASSB,so_lieu,ngay ISO cu the,eval
 Q1-0190,ngay 1/10 ASSD lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,2026-10-01,2026-10-01,,,line:ASSD,so_lieu,ngay dau thang nay,eval
 Q1-0191,san luong line CA01 tu 7h den 9h hom nay,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,07:00,09:00,line:CA01,so_lieu,khung gio trong ngay hom nay,cho_viec:B65-8
@@ -212,31 +212,31 @@ Q1-0241,line CA01 san luong bao nhieu,FAC01,thoi_gian,FAC01,,,,,line:CA01,hoi_la
 Q1-0242,ARMB loi may con,DJVN1,thoi_gian,DJVN1,,,,,line:ARMB,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0243,oee ARMD the nao,DJVN1,thoi_gian,DJVN1,,,,,line:ARMD,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0244,san luong thang 11/2026 cua ARMA bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:ARMA,chua_toi,ky hoan toan o tuong lai,eval
-Q1-0246,ngay mai line MOTOR lam duoc nhieu ko,FAC01,thoi_gian,FAC01,,,,,line:MO01,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0247,sang mai ARMC chay sao,DJVN1,thoi_gian,DJVN1,,,,,line:ARMC,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0248,san luong tuan sau cua line stator a bao nhieu,FAC01,thoi_gian,FAC01,,,,,line:SA01,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0252,muc tieu tuan sau cua ca01 bao nhieu,FAC01,thoi_gian,FAC01,2026-10-19,2026-10-25,,,line:CA01,so_lieu,cau muc tieu tuong lai tinh duoc,cho_viec:B65-8b
+Q1-0246,ngay mai line MOTOR lam duoc nhieu ko,FAC01,thoi_gian,FAC01,,,,,line:MO01,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0247,sang mai ARMC chay sao,DJVN1,thoi_gian,DJVN1,,,,,line:ARMC,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0248,san luong tuan sau cua line stator a bao nhieu,FAC01,thoi_gian,FAC01,,,,,line:SA01,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0252,muc tieu tuan sau cua ca01 bao nhieu,FAC01,thoi_gian,FAC01,2026-10-19,2026-10-25,,,line:CA01,so_lieu,cau muc tieu tuong lai tinh duoc,dung
 Q1-0259,stator a san luong bao nhieu,FAC01,thoi_gian,FAC01,,,,,line:SA01,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0260,line MAG1 loi may con,DJVN1,thoi_gian,DJVN1,,,,,line:MAG1,hoi_lai,hoi so ma thieu moc thoi gian,dung
 Q1-0261,oee rotor a the nao,FAC01,thoi_gian,FAC01,,,,,line:RA01,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0262,san luong thang 11/2026 cua line SH01 bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:SH01,chua_toi,ky hoan toan o tuong lai,eval
-Q1-0264,ngay mai line ass b lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,,,,,line:ASSB,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0265,sang mai line CA01 chay sao,FAC01,thoi_gian,FAC01,,,,,line:CA01,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0266,san luong tuan sau cua ARMB bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:ARMB,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0270,muc tieu tuan sau cua line MOTOR bao nhieu,FAC01,thoi_gian,FAC01,2026-10-19,2026-10-25,,,line:MO01,so_lieu,cau muc tieu tuong lai tinh duoc,cho_viec:B65-8b
+Q1-0264,ngay mai line ass b lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,,,,,line:ASSB,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0265,sang mai line CA01 chay sao,FAC01,thoi_gian,FAC01,,,,,line:CA01,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0266,san luong tuan sau cua ARMB bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:ARMB,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0270,muc tieu tuan sau cua line MOTOR bao nhieu,FAC01,thoi_gian,FAC01,2026-10-19,2026-10-25,,,line:MO01,so_lieu,cau muc tieu tuong lai tinh duoc,dung
 Q1-0277,ASSB san luong bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:ASSB,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0278,BA01 loi may con,DJVN1,thoi_gian,DJVN1,,,,,line:BA01,hoi_lai,hoi so ma thieu moc thoi gian,dung
 Q1-0279,oee line arma the nao,DJVN1,thoi_gian,DJVN1,,,,,line:ARMA,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0280,san luong thang 11/2026 cua FC01 bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:FC01,chua_toi,ky hoan toan o tuong lai,eval
-Q1-0282,ngay mai ASSD lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,,,,,line:ASSD,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0283,sang mai stator a chay sao,FAC01,thoi_gian,FAC01,,,,,line:SA01,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0284,san luong tuan sau cua line MAG1 bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:MAG1,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
-Q1-0288,muc tieu tuan sau cua line ass b bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-19,2026-10-25,,,line:ASSB,so_lieu,cau muc tieu tuong lai tinh duoc,cho_viec:B65-8b
+Q1-0282,ngay mai ASSD lam duoc nhieu ko,DJVN1,thoi_gian,DJVN1,,,,,line:ASSD,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0283,sang mai stator a chay sao,FAC01,thoi_gian,FAC01,,,,,line:SA01,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0284,san luong tuan sau cua line MAG1 bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:MAG1,chua_toi,ky hoan toan o tuong lai,eval
+Q1-0288,muc tieu tuan sau cua line ass b bao nhieu,DJVN1,thoi_gian,DJVN1,2026-10-19,2026-10-25,,,line:ASSB,so_lieu,cau muc tieu tuong lai tinh duoc,dung
 Q1-0295,ARMC san luong bao nhieu,DJVN1,thoi_gian,DJVN1,,,,,line:ARMC,hoi_lai,hoi so ma thieu moc thoi gian,eval
 Q1-0296,line stator a loi may con,FAC01,thoi_gian,FAC01,,,,,line:SA01,hoi_lai,hoi so ma thieu moc thoi gian,dung
 Q1-0297,oee PR01 the nao,DJVN1,thoi_gian,DJVN1,,,,,line:PR01,hoi_lai,hoi so ma thieu moc thoi gian,dung
 Q1-0298,san luong thang 11/2026 cua line rotor a bao nhieu,FAC01,thoi_gian,FAC01,,,,,line:RA01,chua_toi,ky hoan toan o tuong lai,eval
-Q1-0300,ngay mai ca01 lam duoc nhieu ko,FAC01,thoi_gian,FAC01,,,,,line:CA01,chua_toi,ky hoan toan o tuong lai,cho_viec:B65-8b
+Q1-0300,ngay mai ca01 lam duoc nhieu ko,FAC01,thoi_gian,FAC01,,,,,line:CA01,chua_toi,ky hoan toan o tuong lai,eval
 Q1-0301,hom nay TMS-029-0001 san luong bao nhieu,FAC01,ten_goi,FAC01,2026-10-15,2026-10-15,,,may:TMS-029-0001,so_lieu,ma may model theo danh muc,dung
 Q1-0302,hom nay TMS-030-0001 san luong bao nhieu,FAC01,ten_goi,FAC01,2026-10-15,2026-10-15,,,may:TMS-030-0001,so_lieu,ma may model theo danh muc,dung
 Q1-0303,hom nay TMS-021-0001 san luong bao nhieu,FAC01,ten_goi,FAC01,2026-10-15,2026-10-15,,,may:TMS-021-0001,so_lieu,ma may model theo danh muc,dung

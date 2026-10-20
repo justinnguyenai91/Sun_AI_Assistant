@@ -145,7 +145,10 @@ def case_n_thang_dau():
                       ("last 3 months of 2025", ("2025-10-01", "2025-12-31")),
                       ("first 6 months of year 2026", ("2026-01-01", "2026-06-30"))):
             check("N thang dau/cuoi %r %s" % (q, d), ft(q, d) == wt, (ft(q, d), loai(q, d)))
-        for q in ("6 tháng đầu năm", "0 tháng đầu năm 2026", "13 tháng đầu năm 2026",
+        # B65-8b (chu SP S2): "6 thang dau nam" KHONG nam = nam nay (khong con hoi lai); en "of the year" van hoi lai
+        check("6 thang dau nam (vi, khong nam) = nam nay %s" % d, ft("6 tháng đầu năm", d) == ("%d-01-01" % d.year, "%d-06-30" % d.year),
+              ft("6 tháng đầu năm", d))
+        for q in ("0 tháng đầu năm 2026", "13 tháng đầu năm 2026",
                   "100 tháng cuối năm 2025", "first 6 months of the year", "first 0 months of 2026",
                   "first 13 months of 2026", "6 tháng"):
             check("N thang dau hoi lai %r %s" % (q, d), hoi_lai(q, d), (ft(q, d), loai(q, d)))

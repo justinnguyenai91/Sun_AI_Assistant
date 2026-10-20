@@ -47,7 +47,10 @@ def so_voi_goc():
     dem, lui, con_gio, buoi_ca = collections.Counter(), [], [], []
     for q, nhom in C.corpus():
         o, n = goc[q], C.phan_loai(te, q, H)
-        dem[(nhom, loai(o), loai(n))] += 1
+        # B65-8b: "ngay kia" truoc khong la moc (NONE); nay la ky doc duoc nen buoi/khung kem "ngay kia" hoi lai (ASK) nhu
+        # "ngay mai" — doi co chu y, tinh rieng nhom "_kia" de khong lam mat luat "doi loai = 0" cho cac cau khac.
+        nh_dem = nhom + "_kia" if ("ngày kia" in q and (loai(o), loai(n)) == ("NONE", "ASK")) else nhom
+        dem[(nh_dem, loai(o), loai(n))] += 1
         # Vong 3: LUI tinh moi nhom (goc WIN/ASK -> CA), khong chi dv_moc/moc: buoi dinh khung ma don vi that +
         # duoi moc roi ("sang 7-9 phut hom qua", "오후 7-9일 어제") phai hoi lai, khong bo buoi roi ra ca ngay/ky.
         if loai(o) in ("WIN", "ASK") and loai(n) == "CA":
