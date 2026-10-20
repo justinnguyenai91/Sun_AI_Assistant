@@ -118,6 +118,11 @@ class WhService:
             content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, list):
                 if phan_trang.la_vo_trang(data):
+                    if phan_trang.cat_giua(page, data):
+                        logger.warning("[WH] %s factory=%s: trang %d la vo, totalPages cho biet con trang sau -> cat",
+                                       path, factory, page)
+                        data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+                        break
                     break
                 items.append(data)
                 break

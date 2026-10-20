@@ -69,7 +69,8 @@ for v in [object(), float("nan"), "abc", None, [1], {"a": 1}, True, 10**500]:
     except Exception as e:
         check("tong %r khong nem" % (type(v).__name__,), False, repr(e))
 BUOC_CASES = [
-    (0, 5, 0, 40, 500, "het"),
+    (0, 5, 0, 40, 500, "khong_ro"),  # B72: trang rong nhung con trang sau
+    (4, 5, 0, 40, 500, "het"),
     (0, None, 499, 40, 500, "het"),
     (0, None, 500, 40, 500, "khong_ro"),
     (0, None, 501, 40, 500, "khong_ro"),
@@ -85,7 +86,7 @@ BUOC_CASES = [
     (38, 100, 5, 40, 500, "tiep"),
     (99, 100, 5, 1000, 500, "het"),
     (0, 100, 5, 1000, 500, "tiep"),
-    (0, 100, 0, 1, 500, "het"),
+    (0, 100, 0, 1, 500, "khong_ro"),
     (1, 2, 500, 40, 500, "het"),
     (0, 2, 500, 40, 500, "tiep"),
     (2, 3, 500, 2, 500, "het"),

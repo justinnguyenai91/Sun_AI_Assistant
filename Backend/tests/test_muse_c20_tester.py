@@ -140,7 +140,8 @@ def hole(p):
     return pg(2, 5, p) if p != 2 else pg(0, 5)
 items, calls, snap, w, err, _ = fetch(hole)
 check("trang rong giua: dung, giu 2 trang", err is None and calls == [0, 1, 2] and len(items) == 4, (calls, err))
-check("trang rong giua: khong ghi chu cat", snap and not snap["truncated"], snap and snap["truncated"])
+check("trang rong giua: ghi chu cat unreadable (B72)", snap and len(snap["truncated"]) == 1
+      and snap["truncated"][0]["reason"] == "unreadable", snap and snap["truncated"])
 def short(p):
     return pg(PAGE_SIZE, 3, p * 1000) if p == 0 else pg(10, 3, p * 1000)
 items, calls, snap, w, err, _ = fetch(short)
@@ -217,7 +218,7 @@ for v, want in [("0.0001", 1), ("3.", None), (".5", None), ("+3", None), ("٣", 
 for v, want in [("\n7\n", 7), ("٣", 40), ("+3", 40), ("000007", 7), ("0000001", 40), ("3 4", 40)]:
     check("doc_tran_trang(%.30r)==%r" % (v, want), pt.doc_tran_trang(v) == want, pt.doc_tran_trang(v))
 # buoc_tiep: dau vao la
-for args, want in [((0, 5, 0, 40, 500), "het"), ((0, None, 500, 40, 500), "khong_ro"), ((2, 3, 5, 40, 500), "het"),
+for args, want in [((0, 5, 0, 40, 500), "khong_ro"), ((4, 5, 0, 40, 500), "het"), ((0, None, 500, 40, 500), "khong_ro"), ((2, 3, 5, 40, 500), "het"),
                    ((2, 10**9, 5, 3, 500), "tran"), ((0, 2, 5, 1, 500), "tran"), ((0, 2, 5, 40, 500), "tiep"),
                    ((0, 1, 500, 40, 500), "het"), ((38, 100, 1, 40, 500), "tiep"), ((39, 100, 1, 40, 500), "tran"),
                    ((0, None, 499, 40, 500), "het")]:

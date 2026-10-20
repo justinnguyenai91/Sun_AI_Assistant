@@ -177,8 +177,8 @@ for tag, svc, path, PS in SVCS:
         check("%s trang3=%r giu 4 dong, dung" % (tag, vo), e is None and c == [0, 1, 2] and len(its) == 4, (c, e))
     # luu y: trang giua chung rong khi con trang -> dung nhung co bao thieu khong? (ghi nhan)
     its, c, tr, e, _ = fetch(svc, path, mid)
-    # GHI NHAN (cung chinh sach C20): trang rong giua chung dung im lang, khong mark_truncated -> NEN SUA SAU
-    check("%s trang rong giua chung: chinh sach C20 (khong note)" % tag, tr == [], tr)
+    # B72 da sua: trang rong giua chung khi biet con trang sau -> cat + unreadable
+    check("%s trang rong giua chung: cat unreadable (B72)" % tag, len(tr) == 1 and tr[0]["reason"] == "unreadable", tr)
 
     # 5. MES loi
     for code in (401, 403, 601):
