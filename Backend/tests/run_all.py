@@ -172,6 +172,8 @@ UNIT = [
     ("B72: trang giữa rỗng/vỏ khi biết totalPages → cắt + ghi chú (oee/wh/supply)", ["tests/test_b72_trang_giua.py"], ""),
     ("B72 tester S1t: phá trang giữa rỗng/vỏ ma trận 3 service + không lùi 960 bộ + lỗi HTTP", ["tests/test_b72_tester.py"], ""),
     ("B72b: nhớ totalPages lớn nhất → trang giữa vỏ không có totalPages vẫn cắt + ghi chú (3 service)", ["tests/test_b72b_nho_tong.py"], ""),
+    ("B72b tester: 3 service × vị trí × 14 kiểu vỏ × chuỗi totalPages, trang cuối rỗng thật không cắt, cache OEE, 330 bộ trang hợp lệ y hệt gốc 05d7e8a",
+     ["tests/test_b72b_tester.py"], ""),
     ("MUSE-C22: views_service số/ngày/vỏ qua luật chung (Muse)", ["tests/test_views_so_muse.py"], ""),
     ("MUSE-C22 tester S3: phá số/ngày/vỏ/nhãn + so gốc 4 view", ["tests/test_muse_c22_tester.py"], ""),
     ("MUSE-C13: chi_ra_top mã/tên an toàn (Muse)", ["tests/test_chi_ra_top_ten_muse.py"], ""),
