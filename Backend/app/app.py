@@ -1656,6 +1656,108 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         return None
 
 
+# DENY-BY-DEFAULT (chu SP, vong 4): chi nhung khoa TRUNG LAP duoc biet moi khong tinh la loc. Moi khoa khac co gia tri
+# (ke ca khoa la: line_code, model_code, work_shift, symptom, poType, customer...) = bang da loc -> kho ca nha may
+# khong cung pham vi -> bo lich su. Danh sach trang cu bo sot khoa la => so sai pham vi im lang.
+_KHOA_TRUNG_LAP = frozenset(k.lower() for k in (
+    # nha may / khoang thoi gian (da nam trong nguon, kho doc theo nguon)
+    "factoryCode", "factory", "factoryPks", "factoryCodes", "from", "to", "time_range", "timeRange",
+    "fromDate", "toDate", "startDate", "endDate", "month", "week", "date",
+    # phan trang / sap xep / hien thi
+    "pageNumber", "pageSize", "page", "size", "limit", "offset", "sort", "order", "orderBy", "sortBy", "sortOrder",
+    "view", "displayType", "searchType", "searchBy", "state", "locale", "lang",
+    # gom nhom (featureCode KHONG o day: tester S3 coi featureCode la la -> khong chac thi khong so)
+    "group_by", "groupBy",
+))
+# finalYn / reflect: tuong duong kho CHI khi == "Y" (kho loc final_yn='Y' + i_reflect='Y' nhu API); "N"/khac = thu hep khac kho.
+_KHOA_YN = frozenset(k.lower() for k in ("finalYn", "reflect", "iReflect"))
+_CHI_SO_LICH_SU = ("oee", "plan_attainment", "defect")  # thu tu thu; chi so dau gop duoc tren bang hien thang
+
+
+def _khoa_loc_hep(loc: Any) -> list:
+    """Ten cac khoa loc lam hep pham vi bang so voi kho (deny-by-default): khoa ngoai _KHOA_TRUNG_LAP co gia tri that;
+    finalYn / reflect khac "Y". Rong / None / [] / {} = khong loc. Loc khong phai dict -> [] (khong co gi de so)."""
+    if not isinstance(loc, dict):
+        return []
+    hep = []
+    for k, v in loc.items():
+        if v is None or (isinstance(v, (str, list, tuple, dict, set)) and len(v) == 0):
+            continue
+        if isinstance(v, str) and not v.strip():
+            continue
+        kl = str(k).lower()
+        if kl in _KHOA_YN:
+            if str(v).strip().upper() != "Y":
+                hep.append(str(k))
+        elif kl not in _KHOA_TRUNG_LAP:
+            hep.append(str(k))
+    return sorted(hep)
+
+
+async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
+    """B65-3d L3: lich su ky dong (ky truoc cung do dai + 3 thang lich truoc) cho nd["moc"]["lich_su"], hoac None.
+
+    CHI doc kho sun_dw (ban sao), CHI khi ky DONG: ky mo -> None, 0 luot kho (ky mo so voi ky dong la khap khieng,
+    MES live giu nguyen). Nha may cua cau hoi duy nhat (FAC01 / DJVN1 khong lan). Moi phia phai qua
+    calendar_range_closed (thang da dong + ban sao phu du); thieu / DwUnavailable / loi -> phia do None -> lich_su ghi
+    chu "kho chua co du lieu ky dong", KHONG goi API thay (khong ghep kho + API). Bang da loc (line / model / ...):
+    kho do ca nha may nen so voi bang loc la lech pham vi -> bo + ghi chu. Khong nem loi."""
+    try:
+        from app.ai import moc_noi_tai as _mn
+        from app.ai import lich_ca as _lc
+        from app.adapters import dw_reader as _dw
+        from app.planner import chi_so as _cs
+
+        if not isinstance(rows, list) or not rows:
+            return None
+        s = nguon if isinstance(nguon, dict) else {}
+        k_tu, k_den = str(s.get("from") or "")[:10], str(s.get("to") or "")[:10]
+        a, b = _mn._ngay(k_tu), _mn._ngay(k_den)
+        # Ky mo theo NGAY SX (06:00): 00:00-05:59 ky hom qua van mo (cung luat nhan_dinh). calendar_range_closed ben duoi
+        # giu nghia lich (kho chot theo thang lich) - dung nghia cua kho.
+        if a is None or b is None or b < a or _lc.ky_con_chay_sx(k_den):
+            return None
+        t = next((x for x in _CHI_SO_LICH_SU if _cs.gop(rows, x).get("gop")), None)
+        if t is None:
+            return None
+        hep = _khoa_loc_hep(loc)
+        if hep:
+            return [{"co": False, "so": [], "line": [], "bo": [{"phia": None, "ly_do": "loc", "nhan": None}],
+                     "ghi_chu": ["bảng đã lọc theo %s, kho tính cả nhà máy — chưa so lịch sử" % ", ".join(k[:30] for k in hep)[:80]]}]
+        fac = str(s.get("factory") or "").strip()
+        if not fac:
+            return None
+        try:
+            from app.planner.factory_registry import api_code
+            code = str(api_code(fac))
+        except Exception:  # noqa: BLE001
+            code = fac
+        if not _dw.enabled():
+            return [_mn.lich_su(rows, None, None, t)]
+
+        async def doc(ky: Any) -> Any:
+            if ky is None:
+                return None
+            try:
+                if not await _dw.calendar_range_closed(code, ky[0], ky[1]):
+                    return None
+                if t == "oee":
+                    got = await _dw.oee_range(code, ky[0], ky[1])
+                    return _mn.dong_oee_kho(got.get("rows") or [])
+                got = await _dw.po_range(code, ky[0], ky[1])
+                return list(got.get("rows") or [])
+            except Exception as e:  # noqa: BLE001 — DwUnavailable hay loi khac: bo phia nay, khong ve API
+                logger.info("[Moc] lich su kho bo qua (%s)", type(e).__name__)
+                return None
+
+        kt, bt = _mn.ky_truoc(a, b), _mn.ba_thang_truoc(a)
+        return [_mn.lich_su(rows, await doc(kt), await doc(bt), t, nhan_ky_truoc=_mn.nhan_ky(kt),
+                            nhan_3thang=_mn.nhan_ky(bt))]
+    except Exception as e:  # noqa: BLE001 — lich su la phan them
+        logger.warning("[Moc] lich su bo qua: %s", type(e).__name__)
+        return None
+
+
 def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
     """Cau tom tat khi LLM chet (Groq 429/quota): so dong, tong cot SO LUONG va ty le gop tu ban nhan dinh.
 
@@ -3945,7 +4047,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                              "to": _fs_nd.get("to"), "entity": entity}
                 _nhip_nd = await _nhip_cho_bang(result, _nguon_nd, token=_mes_user_token)
                 _nd = _nd_mod.nhan_dinh(result, entity, ky=(_fs_nd.get("from"), _fs_nd.get("to")),
-                                        nguon=_nguon_nd, nhip_line=_nhip_nd)
+                                        nguon=_nguon_nd, nhip_line=_nhip_nd,
+                                        lich_su=await _lich_su_cho_bang(result, _nguon_nd, _fs_nd))
                 insights = insights_generator.tu_nhan_dinh(_nd, locale)
                 # B65-2: so ma tinh san (Σ/Σ, xep hang, trang thai) LLM duoc phep noi lai. Rows cua `result` khong ghi
                 # o day: analyze() tu lay planner_result.data (cung bang) -> khong tinh tap so hai lan.

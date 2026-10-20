@@ -1163,6 +1163,15 @@ UNIT = [
     # ~10 s, offline: tester S3 cho L2 — 1454 ca gia, ca dem 00:00-05:59 (ngay SX con chay), contextvar, dot bien
     ("B65-3d lượt 2 tester — ca đêm: ngày SX còn chạy tới 06:00 là kỳ mở (không chấm đạt/xu hướng), vắt năm, đột biến",
      ["tests/test_b65_3d_l2_tester.py"], ""),
+    # ~3 s, offline: tester S1t cho L3 — lich su ky dong Σ/Σ, ky truoc/3 thang (thang 28-31, vat nam), ranh ngay SX, bo loc he thong, dot bien
+    ("B65-3d lượt 3 tester — lịch sử kỳ đóng: Σ/Σ tính tay, kỳ trước đúng độ dài, ranh 06:00, snapshot, đột biến",
+     ["tests/test_b65_3d_l3_tester.py"], ""),
+    # ~20 s, offline: tester S3 cho L3 — 1772 ca lich su ky dong, bang da loc deny-by-default, chieu defect
+    ("B65-3d lượt 3 tester S3 — 1772 ca lịch sử kỳ đóng, bảng đã lọc",
+     ["tests/test_b65_3d_l3_s3_tester.py"], ""),
+    # ~3 s, offline: tester S1t v4 — deny-by-default khoa loc, finalYn/reflect, tap trung lap, dot bien
+    ("B65-3d lượt 3 v4 tester — khoá lạ/lồng/rỗng, finalYn/reflect, tập trung lập, đột biến",
+     ["tests/test_b65_3d_l3v4_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
@@ -1180,6 +1189,10 @@ UNIT = [
     ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
      "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
      ["tests/test_moc_lich_su_tester.py"], ""),
+    # ~2 s, dw_reader GIA, 0 MES/Groq/DB: app._lich_su_cho_bang chi doc kho khi ky DONG (thang/ngay/quy), phia thieu bo + ghi chu, 3 dot bien
+    ("B65-3d lượt 3 — lịch sử kỳ đóng từ kho nối vào nhan_dinh/app: kỳ mở 0 lượt kho, kỳ trước đúng độ dài + 3 tháng lịch, "
+     "kho tắt/snapshot thiếu/DwUnavailable bỏ + ghi chú không gọi API thay, FAC01/DJVN1 không lẫn, bảng lọc bỏ, Σ/Σ, số ⊂ kiem_so",
+     ["tests/test_moc_lich_su_app.py"], ""),
     # ~5 s, 0 MES/Groq/DB/Redis: /analyze THAT voi ngu canh / bang cu gia, 6 dot bien trong mkdtemp
     ("B65-3b lượt 2 — ngưỡng giả định theo hội thoại: lệnh đặt/đổi/bỏ/xem vi/en/ko do mã đọc, không rõ → hỏi lại "
      "(0/âm/NaN/0.95/>100/hai số), ca 7383 trên bảng vừa xem (kỳ mở không 'không đạt', PR01/ARMA nêu riêng), H54 >100, "
