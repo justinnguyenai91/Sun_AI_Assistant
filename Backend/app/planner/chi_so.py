@@ -228,6 +228,31 @@ _CONG_THUC = {
 }
 
 
+# ------------------------------------------------------------------ ten cot kho -> ten chuan (B65-3d L3b)
+# Dong oee_range cua kho (sun_dw) dung ten cot kho; duong API dung ten chuan o tren. MOT bang anh xa o day de so kho
+# di qua CUNG gop() / oa / op / oq nhu API, khong tu chia o noi khac. Cot khong co trong bang giu nguyen ten.
+KHO_TEN = {
+    "line_loss_minutes": "loss_minutes",
+    "out_qty": "actual_qty",
+    "defect_qty_manual": "defect_qty",
+}
+
+
+def chuan_kho(rows: Iterable[Any]) -> List[Any]:
+    """Doi ten cot dong kho sang ten chuan + them operating_minutes = work - loss (kho khong luu cot nay; API co).
+    Thieu / rac / None o work hoac loss -> operating_minutes None (KHONG 0), de gop() bao khong gop thay vi doan."""
+    out: List[Any] = []
+    for r in rows or []:
+        if not isinstance(r, dict):
+            out.append(r)
+            continue
+        d = {KHO_TEN.get(k, k): v for k, v in r.items()}
+        w, lo = so(d.get("work_minutes")), so(d.get("loss_minutes"))
+        d["operating_minutes"] = None if w is None or lo is None else w - lo
+        out.append(d)
+    return out
+
+
 # ------------------------------------------------------------------ so chi so (B65-3b)
 # MOT nguon cho ten goi / chieu tot / tran 100 / cach gop cua moi chi so: muc `chi_so` trong config/danh_gia.yaml.
 # Truoc day nhan_dinh, chi_so, response_blocks moi noi giu mot danh sach rieng (7 chi so cung, regex
