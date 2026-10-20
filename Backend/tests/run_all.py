@@ -1022,6 +1022,10 @@ UNIT = [
     ("B65-8g — buổi + mốc cả ngày/kỳ phải hỏi lại: số thập phân + đơn vị đo, 'sáng hôm qua', '7-9 hôm qua sáng', "
      "'toi 7-9 hom qua', yesterday morning, 어제 오전; 'sáng nay'/ca sáng/'tôi muốn'/'chuyển sang' giữ nguyên; ReDoS 20k < 1 s",
      ["tests/test_b65_8g.py"], ""),
+    # <5 s, khong Groq/MES: tester S3 B65-8g — 'dem/sang/toi' khong dau + so nguyen tran, 'sáng tạo' khong bi hoi lai
+    ("B65-8g tester S3 — 'dem 5 loi hom qua', 'chuyển sang 3 line hôm qua', 'sáng tạo hôm qua', 'tôi muốn…' không bị hỏi lại; "
+     "buổi sau mốc / yesterday morning / 어제 오전 hỏi lại; 'sáng nay' giữ cả ngày; ReDoS 20k < 1 s",
+     ["tests/test_b65_8g_tester.py"], ""),
     # ~10 s, khong Groq/MES: tester S3 cua B65-8f — chu don vi la dau moc ngay/ky khong lam mat khung gio im lang
     ("B65-8f tester S3 — 'sáng 7-9 ngày hôm qua'/'ngày 15/10'/'tuần trước'/day before yesterday giữ khung giờ hoặc hỏi lại; "
      "đơn vị thật (ngày/tháng/일/월/시간/phút/kg/%) không là giờ; so aba9a07 0 lùi; ReDoS 20k < 1 s",
