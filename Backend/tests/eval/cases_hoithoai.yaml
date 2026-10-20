@@ -649,9 +649,11 @@ chains:
   - id: H1859
     topic: "san luong TMS -> DJVN -> ty le loi theo line -> 'the con TMS ?' (khong Transportation) -> hom qua -> loi gi"
     turns:
+      # B73: "nay" = hom nay (chu SP 15/10, B65-8) -> tra san luong TMS hom nay, khong con hoi lai ky.
       - question: "Bạn thấy sản lượng TMS nay thế nào ?"
         expect:
-          behavior: clarify
+          entity: production
+          factory: TMS
           text_not_contains: &h1859_min ["SELECT", "FROM ", "```", "defect_count", "actual_production_qty",
                                          "defect_percent", "plan_attainment_percent", "op_pct", "đạt KPI", "không đạt"]
       - question: "Hôm nay ấy"
@@ -716,10 +718,12 @@ chains:
         expect:
           text_not_contains: *h1860_min
       - question: "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên hệ thống"
+        # B73: B66 da co cong cu dem serial; "airleak test 1" khop 2 may (TMS-029-0001 / TMS-030-0001) -> hoi CHON MAY
+        # (dem_serial_service.giai_may), 0 dong so, khong doan may. Kho tat (DwUnavailable) -> "chua doc duoc danh muc
+        # may" cung chap nhan (khong dua so).
         expect:
-          behavior: abstain
           max_rows: 0
-          text_contains_any: ["chưa hỗ trợ", "not supported"]
+          text_contains_any: ["chọn một máy", "pick one", "danh mục máy", "machine list"]
           text_not_contains: *h1860_min
 
   # H7383 (B65-3b luot 2, ca 7383 hoi thoai 1859; H51-H54). Nguong gia dinh theo hoi thoai: so nguong do MA doc va
