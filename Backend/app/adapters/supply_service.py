@@ -783,19 +783,19 @@ class SupplyService:
         """/stock-closing-report tra theo NHAN -> gop theo material.code (nhu K21). Ky chua chot: MES de closingQty
         rong/0 thi Ton cuoi ky = currentQty (ton hien tai) va ghi ro; con co so thi dung closingQty."""
         keys = [a for a, _k, _l in self._inout_cols()] + ["currentQty"]
-        agg: Dict[str, Dict[str, float]] = {}
+        agg: Dict[str, Dict[str, Optional[float]]] = {}
         names = self._material_names(api_rows)
         for r in api_rows:
             mc = _code((r or {}).get("material"))
             if not mc:
                 continue
-            acc = agg.setdefault(mc, {k: 0.0 for k in keys})
+            acc = agg.setdefault(mc, {k: None for k in keys})
             for k in keys:
                 x = _f(r.get(k))
-                if x is not None:  # B71b: o rac bo qua
-                    acc[k] += x
-        no_closing = bool(agg) and all(abs(v["closingQty"]) < 1e-9 for v in agg.values()) \
-            and any(abs(v["currentQty"]) > 1e-9 for v in agg.values())
+                if x is not None:  # B71b2: o rac bo qua; acc khoi None de cot toan rac ra None, khong bia 0
+                    acc[k] = x if acc[k] is None else acc[k] + x
+        no_closing = bool(agg) and all(abs(v["closingQty"] or 0.0) < 1e-9 for v in agg.values()) \
+            and any(abs(v["currentQty"] or 0.0) > 1e-9 for v in agg.values())
         # Thang VN hien tai tro di chac chan chua dong ky; thang cu ma closingQty rong cung coi la chua chot
         # (B64-8: luat "thang da qua" o gio_vn, cung dong ho bi gia trong test nhu cac cho khac)
         is_open = not gio_vn.thang_da_qua(month) or no_closing
@@ -804,7 +804,7 @@ class SupplyService:
         # Ky mo, MES moi chot mot phan vat tu: dong chua chot co closingQty 0 du con hang. Khong doi so (so MES),
         # chi noi ro de nguoi doc khong hieu la het hang (B09c2b3)
         part_open = 0 if no_closing else sum(1 for v in agg.values()
-                                             if abs(v["closingQty"]) < 1e-9 and abs(v["currentQty"]) > 1e-9)
+                                             if abs(v["closingQty"] or 0.0) < 1e-9 and abs(v["currentQty"] or 0.0) > 1e-9)
         if no_closing:
             data_notes.mark_note(
                 "Kỳ %s chưa chốt: Tồn cuối kỳ là tồn hiện tại (currentQty = tồn đầu kỳ + nhập − xuất), chưa phải "

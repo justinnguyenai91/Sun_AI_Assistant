@@ -174,5 +174,29 @@ try:
 except Exception as e:  # noqa: BLE001
     ck("inout_dw trung ma khong van: %r" % e, False)
 
+# B71b2: _view_inout_api cong don - acc khoi None (toan rac -> None; 1 hop le + rac -> hop le; toan thieu -> 0)
+try:
+    L = {a: l for a, _k, l in cols}
+    rr = s._view_inout_api([{"material": {"code": "A"}, "closingQty": "abc", "currentQty": "abc", "grToWH": "x"}],
+                           "FAC01", "2026-09")[0]
+    ck("inout_api toan rac -> Ton cuoi None", rr[L["closingQty"]] is None)
+    ck("inout_api toan rac -> Nhap kho None", rr["Nhập kho"] is None)
+    rr = s._view_inout_api([{"material": {"code": "A"}, "closingQty": "abc", "grToWH": "x"},
+                            {"material": {"code": "A"}, "closingQty": 4, "grToWH": "y"},
+                            {"material": {"code": "A"}, "closingQty": 3, "grToWH": 2}], "FAC01", "2026-09")[0]
+    ck("inout_api 1 hop le + rac -> tong hop le", rr[L["closingQty"]] == 7.0 and rr["Nhập kho"] == 2.0)
+    rr = s._view_inout_api([{"material": {"code": "A"}, "closingQty": 5}], "FAC01", "2026-09")[0]
+    ck("inout_api toan thieu -> 0", rr["Nhập kho"] == 0.0 and rr[L["closingQty"]] == 5.0)
+except Exception as e:  # noqa: BLE001
+    ck("inout_api khong van: %r" % e, False)
+# cac nhanh cong don khac: _tong (wh), dw trung ma (da co o tren), _demand/_stock/_incoming bo o rac, khong bia 0
+ck("wh _tong toan None -> None", WH._tong([{"q": None}, {"q": None}], "q") is None)
+ck("wh _tong 1 hop le + None", WH._tong([{"q": None}, {"q": 3.0}], "q") == 3.0)
+ck("wh _tong rong -> 0", WH._tong([], "q") == 0.0)
+ck("_stock_by_material hop le + rac", SUP.SupplyService._stock_by_material(
+    [{"material": {"code": "M"}, "currentQty": "abc"}, {"material": {"code": "M"}, "currentQty": 6}]) == {"M": 6.0})
+ck("_stock_by_material thieu o -> 0", SUP.SupplyService._stock_by_material(
+    [{"material": {"code": "M"}}]) == {"M": 0.0})
+
 print("DAT — 0 loi / %d ca" % N if not HONG else "HONG — %d loi / %d ca" % (len(HONG), N))
 sys.exit(1 if HONG else 0)
