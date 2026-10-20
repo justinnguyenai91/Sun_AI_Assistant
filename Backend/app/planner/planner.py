@@ -12,6 +12,16 @@ from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from .scope_filters import apply_scope_filters
 
 
+def _chia_nhieu_line(rows: Any, execution_plan: Any) -> Any:
+    """B65-7b (P1): cau >= 2 line -> dong MES chia theo tung line (khong cong chung). Khong co _nhieu_line -> nguyen."""
+    nl = execution_plan.get("_nhieu_line") if isinstance(execution_plan, dict) else None
+    if not nl:
+        return rows
+    from .nhieu_line_noi import ap_vao_ket_qua
+
+    return ap_vao_ket_qua(rows, nl)
+
+
 def _safe_get_path(obj: Any, path: str):
     if obj is None or not path:
         return None
@@ -609,6 +619,9 @@ class Planner:
         # If the user requests computed KPIs (ontology.metrics.*.formula), auto-build a computed plan
         # that fetches required base metrics and evaluates formulas. No per-KPI code required.
         execution_plan = self._maybe_build_dynamic_computed_plan(execution_plan)
+        # B65-7b (P1): ghi nho cau nhieu line de _data_phase chia dong theo tung line (sau khi ke hoach da chot)
+        if isinstance(execution_plan, dict) and isinstance(request.get("_nhieu_line"), dict):
+            execution_plan["_nhieu_line"] = request["_nhieu_line"]
 
         # 3. Data access phase
         data = await self._data_phase(execution_plan)
@@ -1152,6 +1165,19 @@ class Planner:
             Planner._ap_ma_go(params, ma_go, bo)
         if params.get("lineCode"):
             params.pop("lineName", None)
+        # B65-7b (P1): cau >= 2 line o cong cu ho tro -> tach tung line, nen lineCode KHONG con la "chua tach" (khong
+        # ghi chu (a) cho khoa nay; khoa khac nhu modelCode van ghi). linePks chi dat khi MOI line deu co PK that.
+        nhieu = request.get("_nhieu_line") if isinstance(request, dict) else None
+        if isinstance(nhieu, dict) and isinstance(nhieu.get("lines"), list) and len(nhieu["lines"]) >= 2:
+            params.pop("lineCode", None)
+            params.pop("lineName", None)
+            params["lineCodes"] = list(nhieu["lines"])
+            pkd = nhieu.get("pk") if isinstance(nhieu.get("pk"), dict) else {}
+            if all(pkd.get(m) for m in nhieu["lines"]):
+                params["linePks"] = ",".join(str(pkd[m]) for m in nhieu["lines"])
+            else:
+                params.pop("linePks", None)
+            bo = {k: v for k, v in bo.items() if k != "lineCode"}
         if bo:
             from app.adapters import data_notes
 
@@ -1343,6 +1369,7 @@ class Planner:
                 rows = await self.data_adapter.execute(subplan)
                 await self._learn_line_names_if_needed(rows, subplan)
                 rows = apply_scope_filters(rows, subplan.get("filters") or {})
+                rows = _chia_nhieu_line(rows, execution_plan)
                 if (subplan.get("filters") or {}).get("lineCodes"):
                     execution_plan.setdefault("filters", {})["lineCodes"] = subplan["filters"]["lineCodes"]
                 results[str(alias)] = {"rows": rows, "plan": subplan}
@@ -1355,6 +1382,7 @@ class Planner:
         # Inline scope ("line CA01", "máy X") is applied on rows: not every MES
         # endpoint accepts it as a query param, and the OEE service aggregates locally.
         result = apply_scope_filters(result, execution_plan.get("filters") or {})
+        result = _chia_nhieu_line(result, execution_plan)
         logger.debug("Planner.data.done", extra={"rows": len(result)})
         return result
 
