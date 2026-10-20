@@ -2214,6 +2214,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # MES co the truyen token RIENG cua tung user; khi do moi truy van MES
         # chay duoi quyen cua chinh nguoi do (xem semantic_resolver -> auth).
         # B10f: cung ham chon token voi planner / resolver -> ghi chu "chay bang quyen cua ban" khop token that dung
+        # B65-4d: cau nguoi dung luu MOT lan moi luot. Truoc day buoc 1 (save_message user) chay roi nhanh hoi ky /
+        # ten goi mo ho goi _persist_exchange luu lan nua -> 2 dong messages cung request_id (tin 7376/7377).
+        # Khai bao truoc nhanh TokenHong de nhanh tra som cung dung chung co nay.
+        _da_luu_cau = {"v": False}
         from app.adapters.mes_token import pick_user_token as _pick_user_token
         from app.adapters import mes_token as _mt_scrub
         try:
@@ -2237,9 +2241,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 await context_manager.get_or_create_conversation(
                     session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-                # B65-4d: cung co _da_luu_cau nhu _persist_exchange (1 cau nguoi dung = 1 dong); nhanh nay return ngay
-                # nen co cuc bo, khong dung chung voi co khai bao sau.
-                _da_luu_cau = {"v": False}
+                # B65-4d: dung co chung _da_luu_cau (khai bao truoc nhanh nay) - 1 cau nguoi dung = 1 dong
                 if not _da_luu_cau["v"]:
                     await context_manager.save_message(session_id=session_id, role="user", content=user_input)
                     _da_luu_cau["v"] = True
@@ -2268,10 +2270,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _cau_thay != user_input:
                 logger.info("[NguCanh] thay tham chieu bang %s %s", _top_nc["loai"], _top_nc["ma"])
                 user_input = _cau_thay
-
-        # B65-4d: cau nguoi dung luu MOT lan moi luot. Truoc day buoc 1 (save_message user) chay roi nhanh hoi ky /
-        # ten goi mo ho goi _persist_exchange luu lan nua -> 2 dong messages cung request_id (tin 7376/7377).
-        _da_luu_cau = {"v": False}
 
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
