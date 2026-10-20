@@ -289,8 +289,26 @@ check("B args.ngay hop le duoc dung", khung("x", {"gio_tu": "01:00", "gio_den": 
 for tu, den in (("19:04", "20:04"), ("7:05", "9:15")):
     d_, t_, u_ = khung("x", {"gio_tu": tu, "gio_den": den, "ngay": "2026-10-19"})
     check("B chuan hoa gio %s-%s -> HH:MM" % (tu, den), re.match(r"^\d\d:\d\d$", t_) and re.match(r"^\d\d:\d\d$", u_), (t_, u_))
-r = khung("x", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "31/02/2026"})
-check("B [LOI NEN] args.ngay hong ('31/02/2026') khong duoc im lang doi thanh hom nay", r[0] != gio_vn.hom_nay(), r)
+# B66 v2 (quyet S1 20/10): ngay hong chan o chay() qua kiem_ngay_args (truoc doc_khung_gio, truoc may/MES);
+# doc_khung_gio giu hop dong cu. Kiem duong nguoi dung: ngay hong -> HoiLai, ngay hop le / khong co ngay -> qua.
+for ng in ("31/02/2026", "2026-02-31", "2026-13-01", "abc", "32/10", "2026-02-29"):
+    try:
+        D.kiem_ngay_args({"gio_tu": "19:04", "gio_den": "20:04", "ngay": ng})
+        e = None
+    except Exception as x:  # noqa: BLE001
+        e = x
+    check("B args.ngay hong %r -> HoiLai (khong im lang doi thanh hom nay)" % ng, isinstance(e, D.HoiLai), e)
+for ng in ("2028-02-29", "2026-10-19", None, ""):
+    try:
+        D.kiem_ngay_args({"gio_tu": "19:04", "gio_den": "20:04", "ngay": ng})
+        e = None
+    except Exception as x:  # noqa: BLE001
+        e = x
+    check("B args.ngay %r hop le / trong -> qua" % (ng,), e is None, e)
+_src = open(D.__file__, encoding="utf-8").read()
+_c = _src[_src.index("def chay("):]
+check("B chay() goi kiem_ngay_args TRUOC doc_khung_gio",
+      0 <= _c.find("kiem_ngay_args(") < _c.find("doc_khung_gio("), None)
 
 # ============================================================ C. chay() — kich ban day du
 TRONG = [row("2026-10-19T12:04:00.000000Z"), row("2026-10-19T12:30:00Z"), row("2026-10-19T13:03:59.999999Z")]
