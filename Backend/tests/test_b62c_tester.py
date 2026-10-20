@@ -318,5 +318,5 @@ if __name__ == "__main__":
     _chay_chinh()
     for m, t in SAI:
         print("SAI %s %s" % (m, t))
-    print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+    print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     sys.exit(1 if fails else 0)
