@@ -20,7 +20,19 @@ def la_loi_token(e) -> bool:
     None thi KHONG. Loi cau hinh FeatureCode cung la 601 nhung van tinh la token o day: noi goi vua nem lai
     (app.py tach nhan bang la_loi_cau_hinh). Import lazy: mes_token import errors (tranh vong lap)."""
     from app.adapters.mes_token import TokenHong
-    return isinstance(e, TokenHong) or getattr(e, "status", None) in (401, 601)
+    return isinstance(e, TokenHong) or _ma_http(getattr(e, "status", None)) in (401, 601)
+
+
+def _ma_http(s):
+    """B62e: status co the la so hoac chuoi ("401", " 601 ") tuy cho nem; bool / None / chuoi la -> None (giu "quyen")."""
+    if isinstance(s, bool):
+        return None
+    if isinstance(s, int):
+        return s
+    try:
+        return int(str(s).strip())
+    except (TypeError, ValueError):
+        return None
 
 
 class ThieuNhaMay(Exception):

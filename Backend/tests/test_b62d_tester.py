@@ -95,7 +95,8 @@ def _chay_chinh():
             ("601 featureCode", MesAuthError("/x", "unauthorized_missing_feature_code", status=601), True),
             ("TokenHong", TokenHong(), True),
             ("403", MesAuthError("/x", "forbidden", status=403), False),
-            ("status chuoi '401'", MesAuthError("/x", "unauthorized", status="401"), False),
+            # B62e (S1 20/10): status chuoi "401" = so 401 -> la loi token (cung duong voi 401)
+            ("status chuoi '401'", MesAuthError("/x", "unauthorized", status="401"), True),
             ("status None", MesAuthError("/x", "khong ro"), False),
             ("500", MesAuthError("/x", "server", status=500), False),
         ]

@@ -208,17 +208,38 @@ for body in ([], "", None):
         mes_gateway.request = real_req
     check("2d 601 body=%r -> MesAuthError (duoc %s)" % (body, type(o).__name__), isinstance(o, MesAuthError))
 
-# 3. app.py: nhanh MesAuthError
+# 3. app.py: nhanh MesAuthError — B62e: kiem HANH VI qua /analyze that (MES gia tra 401/403/601 + statusCode,
+#    tests/_b10f_mes_auth_hanh_vi.py chay trong tien trinh rieng), khong cat ma nguon theo moc chuoi nua.
 _APP = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-_i = _APP.find("except MesAuthError as e:")
-_branch = _APP[_i:_APP.find("latency_ms", _i)]
-check("3 app co nhanh except MesAuthError", _i > 0)
-check("3 nhanh phan biet token nguoi hoi / token dich vu",
-      '"no_permission" if _mes_user_token else "mes_unauthorized"' in _branch)
+
+
+def _hanh_vi():
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(HERE, "_b10f_mes_auth_hanh_vi.py")],
+                       cwd=os.path.join(HERE, ".."), capture_output=True, text=True, timeout=900)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+_HV = _hanh_vi()
+
+
+def _hv(ten, k="error"):
+    return (_HV.get(ten) or {}).get(k)
+
+
+check("3 /analyze bat MesAuthError tu MES 401/403/601 (%d ca)" % len(_HV), len(_HV) >= 10)
+check("3 nhanh phan biet token nguoi hoi / token dich vu (403: %s / %s; 601 token: %s / %s)"
+      % (_hv("q403_user_vi"), _hv("q403_svc_vi"), _hv("tok601_user_vi"), _hv("tok601_svc_vi")),
+      _hv("q403_user_vi") == "no_permission" and _hv("q403_svc_vi") == "mes_unauthorized"
+      and _hv("tok601_user_vi") == "no_permission" and _hv("tok601_svc_vi") == "mes_unauthorized")
 # 3b. 601 unauthorized_missing_feature_code la LOI CAU HINH cua Sun (docs/api-mes-da-cung-cap.md dong 15), khong
 #     phai quyen nguoi dung: khi co mesToken, app khong duoc tra no_permission "Tai khoan cua ban khong co quyen".
 check("3b nhanh MesAuthError xu ly rieng detail missing_feature_code (khong do loi cho quyen nguoi dung)",
-      "feature_code" in _branch.lower() or "featurecode" in _branch.lower())
+      _hv("cfg_user_vi") == "mes_unauthorized"
+      and "Tài khoản của bạn không có quyền" not in (_hv("cfg_user_vi", "chat_text") or ""))
 
 # 4. phan trang dut giua chung
 out, snap, warns, fm = run({1: 500}, auth={"mes_token": "U"}, total_pages=3)
@@ -258,13 +279,13 @@ check("4g cham tran 5/100 khong dut -> 'quá nhiều trang', đọc 5 / 100 (%r)
       bool(warns) and "quá nhiều trang" in warns[0] and "5 / 100" in warns[0])
 
 # 2c/3b app: 601 missing_feature_code -> mes_unauthorized + thong bao loi cau hinh, bat ke co token
-_APP_ = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-_j = _APP_.find("except MesAuthError as e:")
-_br = _APP_[_j:_APP_.find("latency_ms", _j)]
-check("3b nhanh FeatureCode tra mes_unauthorized truoc khi xet token nguoi hoi",
-      '"mes_unauthorized" if _cfg_err else' in _br and _br.find("if _cfg_err:") < _br.find("elif _user_token:"))
+check("3b nhanh FeatureCode tra mes_unauthorized truoc khi xet token nguoi hoi (co token: %s, %s)"
+      % (_hv("cfg_user_vi"), _hv("cfg_user_vi", "error_code")),
+      _hv("cfg_user_vi") == "mes_unauthorized" and _hv("cfg_user_vi", "error_code") == ["mes_unauthorized"]
+      and _hv("cfg_svc_vi") == "mes_unauthorized")
 check("3b thong bao vi/en noi ro loi cau hinh FeatureCode",
-      "cấu hình FeatureCode" in _br and "FeatureCode configuration" in _br)
+      "cấu hình FeatureCode" in (_hv("cfg_user_vi", "chat_text") or "")
+      and "FeatureCode configuration" in (_hv("cfg_user_en", "chat_text") or ""))
 
 # 5. cho con tu ghep header Authorization cho MES ma khong qua mes_token.bearer
 #    /files/mes: X-Mes-Token "Bearer xyz" (FE gui y nhu context.mesToken) -> "Bearer Bearer xyz"
