@@ -1,0 +1,129 @@
+# -*- coding: utf-8 -*-
+"""B65-7b phan noi (P1): cau neu >= 2 line -> tung line mot (san_luong / loi / oee).
+
+Phan thuan (tim line, anh xa PK, chia bang) nam o nhieu_line.py; file nay chi noi no vao app / planner:
+  - nap_danh_muc_line_pk: doc core.dim_org tu kho (cache), loi -> [] (khong doan PK);
+  - chuan_bi: cau -> {"hoi": cau hoi} | {"lines", "pk"} | {} (khong phai cau nhieu line);
+  - ap_vao_ket_qua: chia dong MES theo tung line (dong goc, khong sua, khong cong) + ghi chu.
+Luat: PK khong tim duoc thi KHONG doan — chay khong linePks va loc theo cot lineCode cua dong MES (quyet S2)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import unicodedata
+from typing import Any, Dict, List, Tuple
+
+from . import nhieu_line as nl
+from . import ten_goi_map
+from . import thuc_the as tt
+from .factory_registry import api_code
+
+logger = logging.getLogger(__name__)
+
+# Chi cac cong cu da co chieu "line" trong tools.yaml va linePks trong templates.yaml; cong cu khac giu ghi chu cu.
+TOOL_HO_TRO = ("san_luong", "loi", "oee")
+
+_PK_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
+    """Danh muc (line_code, line_id, line_state) cua mot nha may tu kho, cache theo nha may. Loi -> [] + cache ngan."""
+    from app.adapters import dw_reader
+
+    fac = api_code(str(factory or "").strip())
+    if not fac:
+        return []
+    cfg = tt._cfg_load()
+    now = time.monotonic()
+    hit = _PK_CACHE.get(fac)
+    if hit and hit[0] > now:
+        return hit[1]
+    try:
+        async with dw_reader._ket_noi() as conn:
+            rec = await asyncio.wait_for(conn.fetch(nl.SQL_DANH_MUC_LINE_PK, fac), dw_reader.COMMAND_TIMEOUT_S + 1)
+        rows = [dict(r) for r in rec or []]
+        _PK_CACHE[fac] = (now + cfg["cache_ttl_s"], rows)
+        return rows
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi: khong co PK, khong vo cau hoi
+        logger.warning("nhieu_line_noi: khong nap duoc danh muc line %s: %s", fac, type(e).__name__)
+        _PK_CACHE[fac] = (now + cfg["cache_loi_s"], [])
+        return []
+
+
+def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
+    dong: List[str] = []
+    for h in hoi_lai:
+        ma = str(h.get("ma_go") or h.get("ma") or "")[:40]
+        ly = h.get("ly_do")
+        if ly == "ghep_gach":
+            dong.append(("“%s” trông như hai line viết liền bằng dấu gạch — bạn ghi từng line, cách nhau bằng “và” giúp mình."
+                         % ma) if vi else
+                        ("“%s” looks like two lines joined by a dash — please write each line, separated by “and”." % ma))
+        elif ly == "nhieu_pk":
+            ids = ", ".join(str(i) for i in h.get("ids") or [])
+            dong.append(("Line “%s” ứng với nhiều mã nội bộ ở nhà máy %s (id %s) — bạn muốn id nào?" % (ma, nm, ids)) if vi else
+                        ("Line “%s” has several internal ids at factory %s (id %s) — which one do you mean?" % (ma, nm, ids)))
+        else:
+            dong.append(("Mình không tìm thấy line “%s” trong danh mục line của nhà máy %s — bạn kiểm lại mã giúp mình."
+                         % (ma, nm)) if vi else
+                        ("I could not find line “%s” in the line list of factory %s — please check the code." % (ma, nm)))
+    return "\n".join(dong)
+
+
+async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: bool) -> Dict[str, Any]:
+    """{} = khong phai cau nhieu line (duong cu); {"hoi": cau} = phai hoi lai, KHONG goi MES;
+    {"lines": [...], "pk": {ma: "FAC-id"}} = tach tung line (pk co the thieu: khong doan)."""
+    if not isinstance(text, str) or not text:
+        return {}
+    # Cat 500 ky tu sau NFKC: cung gioi han voi tra ten goi, cau dai 30k khoang trang khong lam cham / khong quet tran
+    try:
+        s = unicodedata.normalize("NFKC", text)
+    except Exception:
+        return {}
+    s = s[:ten_goi_map.MAX_KY_TU]
+    r = nl.tim_cac_line(s, fc, cm, khac)
+    lines = r.get("lines") or []
+    hoi_lai = r.get("hoi_lai") or []
+    nm = tt.ten_hien_thi(api_code(str(fc or "")))
+    # Chi hoi khi cau THAT su nhac line (co it nhat 1 line hop le) hoac ghep gach; "ZZ99" tro troi giu duong cu
+    if hoi_lai and (lines or any(h.get("ly_do") == "ghep_gach" for h in hoi_lai)):
+        return {"hoi": _cau_hoi(hoi_lai, nm, vi)}
+    if len(lines) < 2:
+        return {}
+    dm = await nap_danh_muc_line_pk(fc)
+    ax = nl.anh_xa_pk(lines, fc, dm)
+    nhieu = [h for h in ax.get("hoi_lai") or [] if h.get("ly_do") == "nhieu_pk"]
+    if nhieu:
+        return {"hoi": _cau_hoi(nhieu, nm, vi)}
+    return {"lines": list(lines), "pk": dict(ax.get("pk") or {})}
+
+
+def _ghi_chu_khong_ma(n: int) -> Tuple[str, str, str]:
+    return ("Có %d dòng trong kết quả không ghi rõ line nên không xếp vào line nào (không đưa vào số từng line)." % n,
+            "%d rows in the result do not state a line, so they are not assigned to any line (left out of the per-line figures)." % n,
+            "결과의 %d개 행에는 라인 정보가 없어 어느 라인에도 넣지 않았습니다 (라인별 수치에서 제외)." % n)
+
+
+def ap_vao_ket_qua(rows: Any, nhieu_line: Any) -> Any:
+    """Chia dong MES theo tung line, giu thu tu cau. Dong la dong GOC (khong copy, khong sua, khong cong). Line 0 dong /
+    dong khong ro line -> ghi chu. Khong phai danh sach hoac khong co nhieu_line -> tra nguyen."""
+    if not isinstance(rows, list) or not isinstance(nhieu_line, dict):
+        return rows
+    lines = nhieu_line.get("lines")
+    if not isinstance(lines, list) or len(lines) < 2:
+        return rows
+    from app.adapters import data_notes
+
+    pk = nhieu_line.get("pk") if isinstance(nhieu_line.get("pk"), dict) else {}
+    b = nl.bang_tung_line(rows, lines, pk)
+    out: List[Any] = []
+    for t in b["theo_line"]:
+        out.extend(t["dong"])
+    if b["khong_dong"]:
+        data_notes.mark_note(*(nl.ghi_chu_khong_dong(b["khong_dong"], loc) for loc in ("vi", "en", "ko")))
+    if b["khong_ma"] > 0:
+        data_notes.mark_note(*_ghi_chu_khong_ma(b["khong_ma"]))
+    return out

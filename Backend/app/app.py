@@ -976,6 +976,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     Kho loi / danh muc rong / nha may chua ro -> {} (giu hanh vi cu). Khong chac -> khong hanh dong.
     """
     from app.planner import thuc_the as tt
+    from app.planner import nhieu_line_noi as nl_noi
 
     from app.adapters import dw_reader
 
@@ -1002,6 +1003,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     if tt.ma_go_trong_cau(user_input):
         cm = await tt.nap_danh_muc_ma(fc)
         if cm.get("theo_khoa"):
+            khac: dict = {}
             kq = tt.phan_loai_ma_go(user_input, fc, cm, chon=chon)
             if kq["khong_thay"]:
                 # ma khong co o nha may nay: tim o nha may khac NGUOI HOI CO QUYEN de GOI Y (khong tu doi nha
@@ -1029,6 +1031,23 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             if kq["nha_may_khac"]:
                 out["hoi"] = ("ma_go_nha_may_khac", tt.cau_ma_nha_may_khac(kq, vi), None)
                 return out
+            # B65-7b (P1): cau neu >= 2 line o cong cu co chieu line -> tung line mot. Hoi lai thi tra truoc planner
+            # (khong goi MES); cong cu khac giu ghi chu (a) cu.
+            _tn = tool_plan.get("tool") if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" else None
+            if _tn in nl_noi.TOOL_HO_TRO:
+                from app.planner.tool_selector import tool_by_name
+                _t = tool_by_name(str(_tn)) or {}
+                if "line" in [str(x) for x in (_t.get("group_by") or [])]:
+                    nlr = await nl_noi.chuan_bi(user_input, fc, cm, khac, vi)
+                    if nlr.get("hoi"):
+                        out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
+                        return out
+                    if nlr.get("lines"):
+                        out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}}
+                        _a = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else None
+                        if _a is not None:
+                            _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
+                            _a["group_by"] = (["line"] + _gb)[:2]
             for c in kq["chon"]:
                 ma_go[c["ma"]] = c["khoa"]
                 if c["khoa"] == tt.KHOA_MAY:
@@ -3183,6 +3202,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning("[MaGo] khong kiem duoc ma go: %s", type(_e).__name__)
             _r_mg = {}
         _ma_go_kq = _r_mg.get("kq")
+        if _r_mg.get("nhieu_line"):
+            planner_request["_nhieu_line"] = dict(_r_mg["nhieu_line"])
         if _r_mg.get("ma_go"):
             planner_request["_ma_go"] = dict(_r_mg["ma_go"])
             logger.info("[MaGo] %s", _r_mg["ma_go"])

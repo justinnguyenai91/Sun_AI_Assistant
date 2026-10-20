@@ -147,6 +147,7 @@ UNIT = [
     ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
     ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
+    ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_tester", ["tests/test_muse_c15_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_v2_tester", ["tests/test_muse_c15_v2_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_v3_tester", ["tests/test_muse_c15_v3_tester.py"], ""),
