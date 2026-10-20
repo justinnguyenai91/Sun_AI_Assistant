@@ -119,8 +119,27 @@ def t_d_doi_chung_giu():
         check("D doc dung %r" % q, f is not None and f["key"] == key, f)
 
 
+def t_e_vong2():
+    d = date(2026, 10, 20)
+    # "tu ... toi ..." khong bao gio ra nam sau (2027)
+    for q in ("từ đầu tháng 9 tới nay", "kể từ tháng 9 tới giờ", "since September to now", "tháng 9 tới tháng 10",
+              "từ tháng 9 đến tháng 12 tới", "từ tháng 9 tới", "from tháng 9 tới hôm qua", "từ tháng 9 tới ngày 5"):
+        for k, f, e in mocs(q, d):
+            check("khong 2027 trong %r" % q, not str(f).startswith("2027") and not str(e).startswith("2027"), (k, f, e))
+    check("thang 9 toi (tuong lai) van 9/2027", ("month_next", "2027-09-01", "2027-09-30") in mocs("sản lượng tháng 9 tới", d), mocs("sản lượng tháng 9 tới", d))
+    check("tu thang 9 toi khong hoi/khong 2027", ("month", "2026-09-01", "2026-09-30") in mocs("từ tháng 9 tới", d), doc("từ tháng 9 tới", d))
+    # so do dau cau KHONG la ngay
+    for q in ("3.5 m", "2.5 cm", "1.5 h", "4.5 ppm", "3.5 sigma", "20.9 USD", "2.5 lần", "3.5 kg", "3.5 tấn", "8.5 độ", "7.5 kW",
+              "2.5 bar", "12.5 lít", "20.9 tr", "12.5 ngày"):
+        check("so do %r khong la ngay" % q, not [x for x in doc(q, d) if x[0] == "day_month"], doc(q, d))
+    # ngay that van doc
+    for q, f in (("20.9 line BA01 lỗi nhiều ko", "2026-09-20"), ("15/10 sản lượng", "2026-10-15"), ("15.10 sản lượng", "2026-10-15"),
+                 ("ngày 3.5", "2026-05-03"), ("vào 20.9 có lỗi không", "2026-09-20"), ("15.10?", "2026-10-15")):
+        check("ngay that %r" % q, ("day_month", f, f) in mocs(q, d), doc(q, d))
+
+
 def main():
-    for fn in (t_a_nay_khac_nhau, t_b_so_do_luong, t_c_toi_la_den, t_d_doi_chung_giu):
+    for fn in (t_a_nay_khac_nhau, t_b_so_do_luong, t_c_toi_la_den, t_d_doi_chung_giu, t_e_vong2):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
