@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 # Ky mo nhieu ngay (tuan nay / thang nay): bo nhip (de xuat a cua planner, cho chu SP chon a/b/c) — doi o day.
 NHIP_CHI_NGAY_DANG_CHAY = True
+# B75: ghi chu khi KHONG LAY DUOC lich ca (khac "khong co lich ca ngay SX nay" = lich rong that)
+GHI_CHU_LICH_LOI = {"mes": "chưa lấy được lịch ca từ MES (MES lỗi) — chưa so nhịp",
+                    "quyen": "chưa lấy được lịch ca từ MES (thiếu quyền) — chưa so nhịp"}
 VAN_BAN_MOC_TOI_DA = 900
 MAX_LINE_NHIP = 4
 MAX_CHI_SO_NGANG_HANG = 3
@@ -208,6 +211,11 @@ def nhip(ds: Any, nhip_line: Any, nha_may: Any, nd: Any = None, ky: Any = None,
         g["cap"].append((tt, kh))
     if not co_line:
         out["ghi_chu"].append("bảng không có cột line — chưa so nhịp")
+        return out
+    # B75: ben goi lay lich ca LOI (MES loi / thieu quyen) truyen {"_loi": "mes"|"quyen"} -> noi dung ly do, khong
+    # gop chung voi "khong co lich ca ngay SX nay" (lich that su rong).
+    if isinstance(nhip_line, dict) and nhip_line.get("_loi"):
+        out["ghi_chu"].append(GHI_CHU_LICH_LOI.get(str(nhip_line.get("_loi")), GHI_CHU_LICH_LOI["mes"]))
         return out
     lich: Dict[str, dict] = {}
     if isinstance(nhip_line, dict):

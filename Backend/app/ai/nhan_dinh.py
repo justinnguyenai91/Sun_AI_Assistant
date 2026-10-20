@@ -699,4 +699,9 @@ def _van_ban(nd: Any, vi: bool) -> str:
             bo += 1
     if bo:
         out.append("- (đã lược %d ý cho gọn)" % bo if vi else "- (%d items omitted for length)" % bo)
+        # B75: N trong ghi chu cat dong la so DEM tu chinh ban nhan dinh nay -> ghi vao nd de kiem_so (tap_hop_le duyet
+        # moi so cua nd) nhan N co nguon; khong bo qua bang regex. Moi ngon ngu co the cat khac nhau -> giu ca hai.
+        _l = nd.get("so_y_luoc") if isinstance(nd.get("so_y_luoc"), list) else []
+        if bo not in _l:
+            nd["so_y_luoc"] = _l + [bo]
     return "\n".join(out)[:VAN_BAN_TOI_DA]
