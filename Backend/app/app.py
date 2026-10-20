@@ -2414,6 +2414,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             `dau`: cau xac nhan dat truoc (nguong gia dinh da luu)."""
             _khung = ly_do != "ca_chua_tach"
             _msg_c = dau_hieu_ca.cau_khung_gio(locale) if _khung else dau_hieu_ca.cau_huong_dan(locale)
+            if _khung:
+                _ct = dau_hieu_ca.cau_khung_chua_toi(user_input, locale)  # B76: khung chua toi -> noi ro, van khong so
+                if _ct:
+                    _msg_c = _ct + "\n" + _msg_c
             if dau:
                 _msg_c = dau + "\n\n" + _msg_c
             logger.info("[HoiLai] %s: %s", ly_do, str(user_input)[:160])

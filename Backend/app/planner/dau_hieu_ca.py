@@ -403,6 +403,31 @@ def cau_huong_dan(locale: str = "vi") -> str:
             "• Hoặc hỏi số cả ngày, ví dụ *sản lượng hôm qua*")
 
 
+def cau_khung_chua_toi(text, locale: str = "vi") -> Optional[str]:
+    """B76: cau co khung gio ma bo doc chung danh dau khung CHUA TOI (chua_toi: hom nay chua toi gio dau; tuong_lai: ngay
+    chua toi) -> mot cau noi ro ly do, dat TRUOC cau_khung_gio (khong thay; van khong dua so). Khong co -> None."""
+    try:
+        from app.dw import gio_vn
+        from app.planner import time_expressions
+        ks = [x for x in time_expressions.hieu_thoi_gian(str(text or "")[:2000], gio_vn.hom_nay())
+              if x.get("key") == "time_window" and (x.get("chua_toi") or x.get("tuong_lai"))]
+    except Exception:  # noqa: BLE001 — doc hong = khong noi them, giu cau chung
+        return None
+    if not ks:
+        return None
+    k = "%s–%s" % (ks[0].get("gio_tu"), ks[0].get("gio_den"))
+    hom_nay = bool(ks[0].get("chua_toi"))
+    lc = str(locale or "vi").lower()
+    if lc.startswith("ko"):
+        return ("오늘 *%s* 시간대는 아직 오지 않아 수치가 없습니다." if hom_nay else
+                "*%s* 시간대는 아직 오지 않은 날이라 수치가 없습니다.") % k
+    if lc.startswith("en"):
+        return ("The window *%s* has not happened yet today, so there is no data." if hom_nay else
+                "The window *%s* is on a day that has not come yet, so there is no data.") % k
+    return ("Khung *%s* hôm nay chưa tới nên chưa có số." if hom_nay else
+            "Khung *%s* ở ngày chưa tới nên chưa có số.") % k
+
+
 def cau_khung_gio(locale: str = "vi") -> str:
     """Cau tra loi khi cau co khung gio ma bo doc chua doc duoc (co dinh, khong qua LLM)."""
     lc = str(locale or "vi").lower()
