@@ -134,7 +134,8 @@ def phan_b():
 BANG = [{"lineCode": "L1", "totalPlanQty": 200, "totalActualQty": 100},
         {"lineCode": "L2", "totalPlanQty": 100, "totalActualQty": 80}]
 SACH = "Sản lượng L1 là 100, L2 là 80; tổng 180 sản phẩm."
-BIA = "Sản lượng L1 là 100, L2 là 80; chênh 20 sản phẩm, trung bình đạt 65% kế hoạch."
+# B65-3d L2: nd["moc"] (moc noi tai) hop le hoa chenh L1-L2 = 20 -> so la dung 23 (khong suy ra tu BANG)
+BIA = "Sản lượng L1 là 100, L2 là 80; chênh 23 sản phẩm, trung bình đạt 65% kế hoạch."
 
 
 class GiaLLM:
@@ -214,15 +215,15 @@ def phan_c_bat():
           rec and rec["hanh_dong"] == "viet_lai" and p["chat_text"] == SACH and rec.get("so_la_sau") == 0)
     check("C viet lai: dung 1 lan goi (%d)" % ngoi, ngoi == 1)
     msg = json.dumps(GiaLLM.goi[0] if GiaLLM.goi else [], ensure_ascii=False)
-    check("C prompt viet lai neu so la + cau goc + du lieu", '\\"20\\"' in msg and '\\"65%\\"' in msg
-          and "chênh 20" in msg and "L1" in msg and "NOT add" in msg)
+    check("C prompt viet lai neu so la + cau goc + du lieu", '\\"23\\"' in msg and '\\"65%\\"' in msg
+          and "chênh 23" in msg and "L1" in msg and "NOT add" in msg)
     # viet lai van sai -> cau mau tu nhan dinh, 0 so la, van 1 lan goi
-    rec, p, ngoi, log, n = _chay(BIA, tra="Sản lượng L1 là 100; chênh 20 sản phẩm.")
+    rec, p, ngoi, log, n = _chay(BIA, tra="Sản lượng L1 là 100; chênh 23 sản phẩm.")
     check("C van sai: cau_mau (%r)" % rec, rec and rec["hanh_dong"] == "cau_mau" and rec.get("ly_do") == "van_con_so_la")
     check("C van sai: kiem(cau mau) = 0 (%r)" % _la(p["chat_text"], n), not _la(p["chat_text"], n))
     check("C van sai: cau mau co so tu nhan dinh + dau tieng Viet (%r)" % p["chat_text"],
           p["chat_text"].startswith("Tóm tắt từ dữ liệu") and CHU_SO.search(p["chat_text"])
-          and "BẢN NHẬN ĐỊNH" not in p["chat_text"] and "20 sản phẩm" not in p["chat_text"])
+          and "BẢN NHẬN ĐỊNH" not in p["chat_text"] and "23 sản phẩm" not in p["chat_text"])
     check("C van sai: chi 1 lan goi (%d)" % ngoi, ngoi == 1)
     # viet lai them so moi
     rec, p, ngoi, log, n = _chay(BIA, tra="Sản lượng L1 là 100, L2 là 80, tăng 12% so với tháng trước.")
@@ -268,7 +269,7 @@ def phan_c_bat():
     # vi / en / ko
     for loc, dau, co_dinh in (("en", "Summary from the data", "table below"), ("ko", "데이터 요약", "표"),
                               ("en-US", "Summary from the data", "table below"), ("ko-KR", "데이터 요약", "표")):
-        rec, p, ngoi, log, n = _chay("L1 made 100, L2 made 80; gap 20 units.", tra="L1 made 100, gap 20.", locale=loc,
+        rec, p, ngoi, log, n = _chay("L1 made 100, L2 made 80; gap 23 units.", tra="L1 made 100, gap 23.", locale=loc,
                                      cau_hoi="production by line")
         check("C %s cau mau: dau dung ngon ngu, 0 so la (%r)" % (loc, p["chat_text"][:60]),
               rec and rec["hanh_dong"] == "cau_mau" and p["chat_text"].startswith(dau)
@@ -276,7 +277,7 @@ def phan_c_bat():
         sys_msg = GiaLLM.goi[0][0]["content"] if GiaLLM.goi else ""
         check("C %s prompt viet lai dung ngon ngu" % loc,
               ("Korean" in sys_msg) if loc.startswith("ko") else ("English" in sys_msg))
-        rec, p, ngoi, log, n = _chay("L1 made 100; gap 20.", tra=None, nd=False, locale=loc, cau_hoi="production")
+        rec, p, ngoi, log, n = _chay("L1 made 100; gap 23.", tra=None, nd=False, locale=loc, cau_hoi="production")
         check("C %s cau co dinh khong so (%r)" % (loc, p["chat_text"]),
               rec["hanh_dong"] == "cau_co_dinh" and co_dinh in p["chat_text"] and not CHU_SO.search(p["chat_text"]))
     rec, p, ngoi, log, n = _chay(BIA, tra="Sản lượng L1 là 100.")
@@ -571,7 +572,7 @@ def phan_d():
         code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra=SACH)
         blk = json.dumps(b.get("blocks"), ensure_ascii=False)
         check("D bat viet lai: chat_text + blocks = cau moi (%r)" % b.get("chat_text"),
-              code == 200 and b.get("chat_text") == SACH and SACH in blk and "chênh 20" not in blk)
+              code == 200 and b.get("chat_text") == SACH and SACH in blk and "chênh 23" not in blk)
         check("D bat viet lai: 1 lan goi", ngoi == 1)
         rk = recs[0].get("kiem_so") if recs else {}
         check("D bat viet lai: ban ghi kiem_so co chan viet_lai + so_la 0 tren cau moi (%r)" % rk,
@@ -580,12 +581,12 @@ def phan_d():
         check("D bat viet lai: lich su luu cau moi", recs and recs[0]["payload"].get("chat_text") == SACH)
         check("D bat: body khong co kiem_so / chan", '"kiem_so"' not in json.dumps(b) and "chan" not in b)
         # bat: viet lai van sai -> cau mau (app.py ghi nhan dinh cua bang planner) , 0 so la tren nguon that
-        code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra="Chênh 20 sản phẩm.")
+        code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra="Chênh 23 sản phẩm.")
         blk = json.dumps(b.get("blocks"), ensure_ascii=False)
         rk = (recs[0].get("kiem_so") or {}) if recs else {}
-        check("D bat van sai: cau mau, khong con 20/65%%, kiem lai 0 so la (%r)" % b.get("chat_text"),
+        check("D bat van sai: cau mau, khong con 23/65%%, kiem lai 0 so la (%r)" % b.get("chat_text"),
               code == 200 and rk.get("chan", {}).get("hanh_dong") == "cau_mau" and rk.get("so_la_tong") == 0
-              and "hênh 20" not in blk and "65%" not in blk
+              and "hênh 23" not in blk and "65%" not in blk
               and json.dumps(b.get("chat_text") or "x", ensure_ascii=False)[1:-1] in blk)
         check("D bat van sai: bang van con (planner_result)", (b.get("planner_result") or {}).get("data") == BANG)
         check("D bat van sai: khong lo token dich vu trong body / log",
@@ -629,7 +630,7 @@ def phan_e():
         return r
 
     def _chay_kiem_lai():
-        for tra in ("Sản lượng L1 là 100; chênh 20 sản phẩm.", "L1 100, tăng 12%."):
+        for tra in ("Sản lượng L1 là 100; chênh 23 sản phẩm.", "L1 100, tăng 12%."):
             dem[0] = 0
             rec, p, ngoi, log, n = _chay(BIA, tra=tra)
             check("E van sai -> cau mau", rec and rec["hanh_dong"] == "cau_mau" and not _la(p["chat_text"], n))

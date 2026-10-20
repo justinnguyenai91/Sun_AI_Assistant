@@ -105,10 +105,15 @@ def case_moc():
         # ky trong ngay (from = to = hom nay VN) van la ky mo
         n = S._open_period_note({"from": ngay, "to": ngay}, True) or ""
         check("(4) %s: ky = hom nay VN -> co ghi chu ky mo" % tag, ("tinh den %s ngay %s" % (hhmm, ngay)) in n)
-        # ky da dong (hom qua VN) -> None, cham KPI binh thuong
+        # ky da dong (hom qua VN) -> None, cham KPI binh thuong. B65-3d L2: ngay SX 06:00->06:00 — truoc 06:00 VN
+        # ngay SX hom qua con chay -> ky hom qua van MO (co ghi chu), tu 06:00 moi dong.
         hq = (dt.date.fromisoformat(ngay) - dt.timedelta(days=1)).isoformat()
         for is_vi in (True, False):
-            check("(4) %s: ky dong (to=%s) -> None" % (tag, hq), S._open_period_note({"from": hq, "to": hq}, is_vi) is None)
+            n = S._open_period_note({"from": hq, "to": hq}, is_vi)
+            if hhmm < "06:00":
+                check("(4) %s: truoc 06:00 ngay SX %s con chay -> ky mo (%r)" % (tag, hq, n), n is not None)
+            else:
+                check("(4) %s: ky dong (to=%s) -> None" % (tag, hq), n is None)
 
 
 # ---------------------------------------------------------------- (5) ranh nam / thang / nhuan
@@ -143,10 +148,13 @@ def case_ranh():
         check("(5) %s: hoi 'hom nay' %s khong 'chua den'" % (tag, ngay), not tuong_lai(m))
         n = S._open_period_note({"from": f, "to": t}, True) or ""
         check("(5) %s: ghi chu ky mo lay ngay %s" % (tag, ngay), (" ngay %s." % ngay) in n)
-        # ky thang truoc (theo ngay VN) da dong
+        # ky thang truoc (theo ngay VN) da dong — B65-3d L2: truoc 06:00 VN ngay SX cuoi thang truoc con chay -> mo
         truoc = (dt.date.fromisoformat(f) - dt.timedelta(days=1))
-        check("(5) %s: thang truoc %s da dong" % (tag, truoc),
-              S._open_period_note({"from": truoc.replace(day=1).isoformat(), "to": truoc.isoformat()}, True) is None)
+        n = S._open_period_note({"from": truoc.replace(day=1).isoformat(), "to": truoc.isoformat()}, True)
+        if (utc + dt.timedelta(hours=7)).hour < 6 and truoc == dt.date.fromisoformat(ngay) - dt.timedelta(days=1):
+            check("(5) %s: truoc 06:00 ngay SX %s con chay -> thang truoc mo (%r)" % (tag, truoc, n), n is not None)
+        else:
+            check("(5) %s: thang truoc %s da dong" % (tag, truoc), n is None)
 
 
 # ---------------------------------------------------------------- (6) grep chan cho moi

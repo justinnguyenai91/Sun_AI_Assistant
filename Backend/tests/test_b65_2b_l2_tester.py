@@ -120,8 +120,8 @@ def phan_cau_mau():
         if str(loc or "").lower().startswith("en"):
             check("MAU en: khong tieng Viet", not re.search(r"[ăâêôơưđáàảãạ]", ct))
     # cau mau khong trung nguyen cau goc / cau viet lai sai
-    rec, p, ngoi, log, n = _chay(BIA, tra="Chênh 20 sản phẩm tăng 5%.")
-    check("MAU khong chua cau goc / cau viet lai", "Chênh 20" not in p["chat_text"] and "chênh 20" not in p["chat_text"]
+    rec, p, ngoi, log, n = _chay(BIA, tra="Chênh 23 sản phẩm tăng 5%.")
+    check("MAU khong chua cau goc / cau viet lai", "Chênh 23" not in p["chat_text"] and "chênh 23" not in p["chat_text"]
           and "5%" not in p["chat_text"])
     # nhan dinh co chuoi "so la" cai vao ten: dong mau khong duoc co so la
     for _ in range(3):
@@ -351,6 +351,7 @@ def phan_nhanh_tat():
 
 
 def phan_lich_su():
+    # B65-3d L2: nd["moc"] hop le hoa chenh L1-L2 = 20 -> so la dung "chenh 23" (khong suy ra tu bang)
     client = TestClient(appmod.app, raise_server_exceptions=False)
     _dat_co("1")
     luu = []
@@ -361,7 +362,7 @@ def phan_lich_su():
     goc = appmod.context_manager
     appmod.context_manager = CtxLuu()
     try:
-        for tra, hd in (("Chênh 20 sản phẩm.", "cau_mau"), (SACH, "viet_lai")):
+        for tra, hd in (("Chênh 23 sản phẩm.", "cau_mau"), (SACH, "viet_lai")):
             luu.clear()
             c, b, lg, rc, g = _hoi2(client, "sản lượng hôm nay theo line", {"kind": "data", "tool": "san_luong",
                                                                            "args": {"factory": "TMS"}})
@@ -369,11 +370,11 @@ def phan_lich_su():
             c, b, lg, rc, g = (lambda: (lambda r: r)(_hoi2_tra(client, tra)))()
             ct = b.get("chat_text")
             check("LICH SU %s: ban ghi lich su = cau da chan" % hd,
-                  rc and rc[0]["payload"].get("chat_text") == ct and "chênh 20" not in (ct or "").lower()
+                  rc and rc[0]["payload"].get("chat_text") == ct and "chênh 23" not in (ct or "").lower()
                   and "65%" not in json.dumps(rc[0]["payload"], ensure_ascii=False))
             tin = json.dumps(luu, ensure_ascii=False, default=str)
-            check("LICH SU %s: save_message khong mang so bia 65%% / chenh 20" % hd,
-                  "65%" not in tin and "hênh 20" not in tin)
+            check("LICH SU %s: save_message khong mang so bia 65%% / chenh 23" % hd,
+                  "65%" not in tin and "hênh 23" not in tin)
     finally:
         appmod.context_manager = goc
         _dat_co(None)
