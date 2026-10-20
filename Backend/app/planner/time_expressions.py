@@ -923,9 +923,9 @@ def _khung_gio(t: str, lead: int, cfg: dict, out: List[Dict[str, Any]], phu: byt
             if lang != "ko" and t[en - 1].isdigit() and not g.get("u2") and not g.get("m2") \
                     and _DON_VI_DO.match(t, en):
                 # Vong 3: co buoi dinh khung ("sang 7-9 phut hom qua") + con moc -> khong bo buoi im lang: hoi lai.
-                # Chi don vi THOI GIAN (phut/giay/tiep...): "sang 2-5 kg hom qua" la so do, B65-8e giu nguyen.
+                # Vong 4 (QUYET S1): ca don vi DO (kg/mm/do/%...) - "sang 2-5 kg hom qua" cung la buoi bi bo im lang -> hoi lai.
                 lop0, s0, e0 = _buoi_quanh(t, s, en, cfg, phu)
-                if lop0 is not None and not _SAU_MOC[0] and _DON_VI_TG.match(t, en) and _co_moc_duoi(t[en:en + 120], False):
+                if lop0 is not None and not _SAU_MOC[0] and _co_moc_duoi(t[en:en + 120], False):
                     x = _phan_tu(t, s0, e0, lead, key="time_window", loai="hoi_lai")
                     out.append(x)
                     ks.append(x)

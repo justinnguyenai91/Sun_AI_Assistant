@@ -90,8 +90,8 @@ for q in ("line 7-9 hôm qua", "7-9 hôm qua", "model 7-9 hôm qua", "sáng nay 
     check("khong cum time_window '%s'" % q, not khung(q), khung(q))
 
 # Dai so do co don vi: buoi sat cum cung khong bien thanh khung gio
-for q in ("sáng 2-5 kg hôm qua", "sáng 0.25-8 mm hôm qua", "chiều 2-4 mm hôm qua", "tối 7-9 độ hôm qua",
-          "sáng 2-5 cái hôm qua", "7-9시간 전 어제"):
+# Vong 4 (QUYET S1): co buoi + don vi do + moc -> hoi lai (xem test_b65_8f_v2.py); o day chi con ca khong buoi.
+for q in ("2-5 kg hôm qua", "0.25-8 mm hôm qua", "7-9 độ hôm qua", "7-9시간 전 어제"):
     r = k(q)
     check("so do khong thanh khung '%s'" % q, r is not None and r[0] == "yesterday", r)
     check("so do khong cum time_window '%s'" % q, not khung(q), khung(q))

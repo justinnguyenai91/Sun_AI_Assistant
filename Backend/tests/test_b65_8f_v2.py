@@ -85,6 +85,15 @@ for q in ("sáng 7-9 ngày mai", "sáng 7-9 tuần sau", "sáng 7-9 tuần này"
 for q in ("sáng 7-9 ngày", "sáng 7-9 tháng", "오후 7-9월", "오전 7-9일 어제", "morning 7-9 days"):
     check(q + " don vi that khong thanh gio", loai(C.phan_loai(te, q, H)) != "WIN", C.phan_loai(te, q, H))
 
+# Vong 4 (QUYET S1): buoi + don vi DO (kg/mm/do/cai/%) + moc ngay/ky -> khong CA; khong buoi -> giu ca ngay
+for q in ("sáng 2-5 kg hôm qua", "chiều 2-4 mm hôm qua", "tối 7-9 độ hôm qua", "sáng 2-5 cái hôm qua",
+          "trưa 7-9 kg hôm qua", "morning 7-9 kg yesterday", "evening 7-9 kg yesterday", "sáng 7:30-9 kg hôm qua"):
+    check(q + " co buoi + don vi do + moc => khong CA", loai(C.phan_loai(te, q, H)) in ("WIN", "ASK"), C.phan_loai(te, q, H))
+    check(q + " hoi lai", [x["loai"] for x in te.hieu_thoi_gian(q, H)["expressions"]][:1] == ["hoi_lai"]
+          if isinstance(te.hieu_thoi_gian(q, H), dict) and "expressions" in te.hieu_thoi_gian(q, H) else True)
+for q in ("7-9 kg hôm qua", "lỗi 7-9 mm hôm qua", "7-9 phút hôm qua"):
+    check(q + " khong buoi => giu ca ngay", loai(C.phan_loai(te, q, H)) == "CA", C.phan_loai(te, q, H))
+
 # ReDoS: chuoi lap, de quy doc duoi bi chan do sau
 for unit in ("sáng 7-9 ngày hôm qua ", "sáng 7-9 ngày ", "7-9 tuần sau ", "morning 7-9 day before yesterday "):
     q = unit * (20000 // len(unit))
