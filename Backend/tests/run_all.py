@@ -1166,6 +1166,9 @@ UNIT = [
     # ~20 s, offline: tester S3 cho L3 — 1772 ca lich su ky dong, bang da loc deny-by-default, chieu defect
     ("B65-3d lượt 3 tester S3 — 1772 ca lịch sử kỳ đóng, bảng đã lọc",
      ["tests/test_b65_3d_l3_s3_tester.py"], ""),
+    # ~3 s, offline: tester S1t v4 — deny-by-default khoa loc, finalYn/reflect, tap trung lap, dot bien
+    ("B65-3d lượt 3 v4 tester — khoá lạ/lồng/rỗng, finalYn/reflect, tập trung lập, đột biến",
+     ["tests/test_b65_3d_l3v4_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
