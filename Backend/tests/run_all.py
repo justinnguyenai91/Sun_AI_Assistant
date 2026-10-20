@@ -311,11 +311,15 @@ UNIT = [
     # ~60 s, ham thuan + POST /analyze gia (0 Groq / MES): cau co tu chi ky khong doc duoc khong lay ky cu cua phien
     ("B69 — câu có từ chỉ kỳ bộ đọc không ra mốc ('hqua', 'tuần trc', '어제'...) -> hỏi kỳ, không gọi MES/bảng "
      "với kỳ cũ; câu không từ thời gian vẫn kế thừa kỳ; đổi nhà máy giữ kỳ",
-     ["tests/test_b69_ke_thua_ky.py", "tests/test_b69_v2.py", "tests/test_b69_tester.py"], ""),
+     ["tests/test_b69_ke_thua_ky.py"], ""),
+    ("B69 v2", ["tests/test_b69_v2.py"], ""),
+    ("B69 tester", ["tests/test_b69_tester.py"], ""),
     # ~2 s, ham thuan + git show ban goc 1dae49b (0 Groq / MES): "N don vi qua <x>" giu True nhu goc
     ("B69b (MUSE-C14) — 'Last_Week'/'hum_wa'/'hum wa' là từ chỉ kỳ, 'line_A3'/'wafer' không; "
      "khác bản gốc 1dae49b chỉ ở câu có '_'/'wa'/dấu câu CJK",
-     ["tests/test_b69_c14_muse.py", "tests/test_b69_c14_tester.py", "tests/test_b69_c14_v3_tester.py"], ""),
+     ["tests/test_b69_c14_muse.py"], ""),
+    ("B69b (MUSE-C14) tester v1", ["tests/test_b69_c14_tester.py"], ""),
+    ("B69b (MUSE-C14) tester v3", ["tests/test_b69_c14_v3_tester.py"], ""),
     ("Tải backup Drive", ["tests/test_drive_fetch.py"], ""),
     ("Câu hỏi khảo sát Khaosat/cau-hoi.yaml (B44)", ["tests/test_khaosat_yaml.py"], ""),
     # ~1 s: node --test logic.js + kiem tinh ma nguon; co Frontend/dist-khaosat thi kiem ca ban build (khong chay npm)
@@ -786,7 +790,8 @@ UNIT = [
     ("Vụn B05k — kiểm thử độc lập (lộ token, ngày VN 31/12, dest hỏng)", ["tests/test_tester_b05k.py"], ""),
     # ~1 s, Python thuan (mkdtemp, TestClient chi gan admin_api.router)
     ("Job đêm — băng cảnh báo trên /admin/usage (B05h)", ["tests/test_b05h.py"], ""),
-    ("Tunnel MES production — băng đỏ /admin/usage, TCP connect cổng tạm (B52)", ["tests/test_b52.py", "tests/test_b52_tester.py"], ""),
+    ("Tunnel MES production — băng đỏ /admin/usage, TCP connect cổng tạm (B52)", ["tests/test_b52.py"], ""),
+    ("Tunnel MES production (B52) — tester", ["tests/test_b52_tester.py"], ""),
     ("Job đêm B05h — kiểm thử độc lập (HTML, symlink, quyền, JSON lớn, compose)", ["tests/test_tester_b05h.py"], ""),
     ("Rà soát sáng trên /admin/usage — danh sách trắng, che, file lạ, 👍/👎 (B56d)", ["tests/test_b56d.py"], ""),
     ("Rà soát sáng B56d — kiểm thử độc lập (ranh dem_phieu, ranh năm, quyền thư mục, số âm, email RFC)",
@@ -1057,7 +1062,8 @@ UNIT = [
      ["tests/test_moc_noi_tai_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
-     ["tests/test_goi_y_nguong_muse.py", "tests/test_goi_y_nguong_muse_tester.py"], ""),
+     ["tests/test_goi_y_nguong_muse.py"], ""),
+    ("Gợi ý ngưỡng — tester (Muse C2)", ["tests/test_goi_y_nguong_muse_tester.py"], ""),
     # ~5 s, 0 Postgres/MES/Groq: SQL kiem qua chuoi, gia tri nhay cam khong lot file ra / log, 13 dot bien (mkdtemp)
     ("B67 lượt 1 — danh mục màn hình → API → tên tham số (không giá trị, không người dùng)",
      ["tests/test_b67_danh_muc.py"], ""),

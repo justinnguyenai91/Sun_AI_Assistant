@@ -463,6 +463,9 @@ check("17 bo loc loai f-string chi nhanh DAT", not _co_mau_ket_qua('print(f"{\'D
 check("17 bo loc loai f-string sai mau", not _co_mau_ket_qua('print(f"KET QUA: {\'DAT\' if ok else \'HONG\'}")'))
 _backend = os.path.dirname(HERE)
 for _title, _argv, _grp in ra.UNIT:
+    # B70a v2: _run ghep [python] + argv -> file .py thu hai tro di chi la doi so, KHONG chay
+    check("17 %s: moi bo chi MOT file test (file sau bi bo qua)" % _title,
+          not any(str(x).endswith(".py") for x in _argv[1:]))
     _p = os.path.join(_backend, _argv[0])
     if not os.path.isfile(_p):
         check("17 %s: khong thay file %s" % (_title, _argv[0]), False)

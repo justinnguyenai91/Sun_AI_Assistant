@@ -30,7 +30,5 @@ loi = [("True", c) for c in TRUE if f(c) is not True] + [("False", c) for c in F
 for k, c in loi:
     print("SAI ky vong %s: %r" % (k, c))
 n = len(TRUE) + len(FALSE)
-if loi:
-    print("HONG — %d loi / %d ca" % (len(loi), n))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % n)
+print(("DAT — %d loi / %d ca" if not loi else "HONG — %d loi / %d ca") % (len(loi), n))
+sys.exit(1 if loi else 0)
