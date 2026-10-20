@@ -152,5 +152,5 @@ for t in ("x" * 30000 + " CA01", "A1" * 15000 + " line ZZ99"):
     nl.tim_cac_line(t, "FAC01", CM)
     d = time.perf_counter() - t0
     check("v3-perf", d < 1.0, "%d %s" % (len(t), d))
-print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(0 if fails == 0 else 1)

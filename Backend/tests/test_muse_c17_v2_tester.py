@@ -68,5 +68,5 @@ check("rac 100k :", N("2026-09-15T" + ":" * 100000) is None)
 for gio, want in [("08:00", True), ("08", False), ("0800", False), ("08:00:00.1", False), ("08:00:00.123", True),
                   ("", False), ("8:00", False)]:
     check("_gio_ok %r" % gio, m._gio_ok(gio) is want, m._gio_ok(gio))
-print(("DAT" if not fails else "HONG") + " - %d loi / %d ca" % (fails, total))
+print(("DAT — %d loi / %d ca" if not fails else "HONG — %d loi / %d ca") % (fails, total))
 sys.exit(1 if fails else 0)

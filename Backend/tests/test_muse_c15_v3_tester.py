@@ -50,5 +50,5 @@ nl.tim_cac_line(s, "FAC01", CM)
 d = time.time() - t
 print("GHI  NEN SUA SAU: _gan_line fold regex line\\s*:?\\s* bac hai, 120k khoang trang = %.1fs" % d)
 
-print(("DAT" if not fails else "HONG") + " - %d loi / %d ca" % (fails, total))
+print(("DAT — %d loi / %d ca" if not fails else "HONG — %d loi / %d ca") % (fails, total))
 sys.exit(1 if fails else 0)
