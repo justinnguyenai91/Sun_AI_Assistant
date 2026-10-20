@@ -132,7 +132,7 @@ def _raise_if_auth(resp, url: str) -> None:
         except Exception:
             detail = (resp.text or "")[:120]
         path = url.split("?", 1)[0].rsplit("/api/rest/v1", 1)[-1] or url
-        raise MesAuthError(path, str(detail or resp.status_code))
+        raise MesAuthError(path, str(detail or resp.status_code), status=resp.status_code)
 
 
 class ApiDataAdapter:

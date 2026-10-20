@@ -297,8 +297,9 @@ for loc in ("vi", "en", "ko"):
     code, b, cap, chay, raw = hoi({"mesToken": v, "locale": loc}, cau=CAU_LOC[loc], locale=loc)
     txt = b.get("chat_text") or ""
     mau("6 locale %s: thong diep khong lo token (%r)" % (loc, txt[:60]), SECRET not in raw and txt)
-    mau("6 locale %s: dung ngon ngu (vi co dau / en,ko tieng Anh) (%r)" % (loc, txt[:40]),
-        ("Token MES" in txt) if loc == "vi" else ("MES token" in txt))
+    # B62b: ko co thong diep tieng Han rieng (truoc do roi ve tieng Anh)
+    mau("6 locale %s: dung ngon ngu (vi co dau / en tieng Anh / ko tieng Han) (%r)" % (loc, txt[:40]),
+        {"vi": "Token MES" in txt, "en": "MES token" in txt, "ko": "MES 토큰" in txt}[loc])
     mau("6 locale %s: co khoi notice no_permission" % loc,
         any(isinstance(x, dict) and x.get("type") == "notice" and x.get("code") == "no_permission"
             for x in b.get("blocks") or []))

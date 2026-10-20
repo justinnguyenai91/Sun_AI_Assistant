@@ -2241,13 +2241,28 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
             # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
             logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
-            msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
-                   "Bạn đăng nhập lại MES rồi hỏi lại."
-                   if str(locale) == "vi" else
-                   "The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
-                   "Please sign in to the MES again and retry.")
+            _loc_th = str(locale)
+            if _loc_th == "ko":
+                msg = ("함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
+                       "MES에 다시 로그인한 후 다시 질문해 주세요.")
+            elif _loc_th == "vi":
+                msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
+                       "Bạn đăng nhập lại MES rồi hỏi lại.")
+            else:
+                msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
+                       "Please sign in to the MES again and retry.")
+            # B62b: luot nay tra som truoc buoc luu lich su -> luu cap hoi/dap o day (cau goc, khong qua rewrite),
+            # neu khong cuoc tro chuyen mat dau vet luot bi tu choi. Loi luu khong duoc lam hong cau tra loi.
+            try:
+                await context_manager.get_or_create_conversation(
+                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            except Exception as e:
+                logger.warning("Persist luot token hong that bai: %s", _err_kind(e))
+            # error_ly_do: khoa noi bo, chi de meter ghi error_code "no_permission:token_hong"; bi pop truoc khi tra body
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "error": "no_permission"}
+                    "error": "no_permission", "error_ly_do": "token_hong", "rewritten_input": None}
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -3568,6 +3583,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
             _detail_lc = str(getattr(e, "detail", "") or "").lower()
             _cfg_err = "feature_code" in _detail_lc or "featurecode" in _detail_lc
+            # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
+            # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
+            _ly = ("token_het_han" if (_user_token and not _cfg_err and not isinstance(e, _mt_scrub.TokenHong)
+                                       and getattr(e, "status", None) in (401, 601)) else None)
             if _cfg_err:
                 msg = (
                     f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
@@ -3601,7 +3620,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
                     "error": "mes_unauthorized" if _cfg_err else (
-                        "no_permission" if _mes_user_token else "mes_unauthorized")}
+                        "no_permission" if _mes_user_token else "mes_unauthorized"),
+                    **({"error_ly_do": _ly} if _ly else {})}
         latency_ms = int((time.time() - start_time) * 1000)
         
         decision = planner_response
@@ -4319,6 +4339,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
+    # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup
+    _ly_do = payload.pop("error_ly_do", None)
     payload["response_version"] = RESPONSE_VERSION
     payload["request_id"] = ctx.get("request_id")
 
@@ -4330,7 +4352,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         entity=(str(decision.get("entity"))[:60] if decision.get("entity") else None),
         result_rows=len(rows) if isinstance(rows, list) else None,
         status_code=status,
-        error_code=(str(payload.get("error"))[:60] if payload.get("error") else None),
+        error_code=((str(payload.get("error")) + (":" + str(_ly_do) if _ly_do else ""))[:60]
+                    if payload.get("error") else None),
     )
     payload["usage"] = usage
 
@@ -4452,6 +4475,7 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     try:
         _user_tok = _mt.chon_token(request.headers.getlist("x-mes-token") or [x_mes_token])
     except _mt.TokenHong:
+        logger.info("[FILES] mes_403 ly_do=token_hong status=-")
         raise HTTPException(403, "Token MES không hợp lệ.")
     try:
         _auth = _mt.bearer(_user_tok, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
@@ -4468,6 +4492,9 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
         logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")
     if r.status_code in (401, 403, 601):  # 601 = MES tu choi token (giong cac adapter)
+        # B62c: dau vet van hanh (khong in token / duong dan); HTTP + body giu nguyen
+        logger.info("[FILES] mes_403 ly_do=%s status=%s",
+                    "token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)
         raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")
     if r.status_code == 404 or (r.status_code == 200 and not r.content):
         raise HTTPException(404, "Kh\u00f4ng t\u00ecm th\u1ea5y file tr\u00ean MES.")
