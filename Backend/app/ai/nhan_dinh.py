@@ -20,6 +20,7 @@ import os
 import statistics
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.ai import lich_ca
 from app.dw import gio_vn
 from app.planner import chi_so
 
@@ -339,7 +340,8 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
     nm = nha_may or (nguon.get("factory") if isinstance(nguon, dict) else None)
     nd["nha_may"] = nm
     now = gio_vn.bay_gio()
-    if d_to and gio_vn.ky_con_chay(d_to, now.date()):
+    # Theo ngay SX (06:00): 00:00-05:59 ngay D thi ngay SX D-1 con chay -> ky mo, khong cham dat/khong dat
+    if d_to and lich_ca.ky_con_chay_sx(d_to, now):
         nd["ky_mo"] = True
         nd["tinh_den"] = now.strftime("%H:%M")
         nd["ngay"] = now.date().isoformat()

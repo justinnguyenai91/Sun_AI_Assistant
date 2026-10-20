@@ -217,12 +217,11 @@ def bo_kiem():
     gia = GiaOEE(kq=doan)
     check("C7 bang rong / nguon rac: khong goi, None",
           chay_nhip(gia, [], NG_MO) is None and chay_nhip(gia, ROWS, None) is None and gia.goi == [], gia.goi)
-    # 02:00 VN sang 11/09 van thuoc ngay SX 10/09, ky_con_chay(10/09, 11/09) sai -> khop nd["ky_mo"] False: khong goi
+    # 02:00 VN sang 11/09 van thuoc ngay SX 10/09 (con chay toi 06:00): ky 10/09 la ky mo -> goi lich 1 lan
     dat_gio(2, 0, 11)
     gia = GiaOEE(kq=doan)
     r = chay_nhip(gia, ROWS, NG_MO)
-    check("C8 02:00 sang hom sau: ky khong con 'mo' theo nhan_dinh -> khong goi lich", gia.goi == [] and r is None,
-          gia.goi)
+    check("C8 02:00 sang hom sau: ngay SX hom qua con chay -> ky mo, goi lich 1 lan", len(gia.goi) == 1, gia.goi)
     dat_gio(10, 0)
 
 
@@ -253,9 +252,11 @@ def dot_bien():
         exec(compile(ham_src.replace(cu, moi), "<dot_bien>", "exec"), mod.__dict__, ns)
         return ns[list(ns)[0]]
 
-    chay("bo dieu kien ky mo (ky dong goi lich)",
-         lambda: setattr(A, "_nhip_cho_bang", sua(src_nhip, "if not (k_den and gio_vn.ky_con_chay(k_den, now.date())):",
-                                                  "if not k_den:", A)),
+    # Dieu kien ky mo chi con y nghia o ranh ngay SX (from == to == ngay SX da loai ky dong khac): doi sang ngay LICH
+    # la chinh loi ca dem (02:00 hom sau coi ky da dong -> khong goi lich)
+    chay("ky mo theo ngay LICH thay vi ngay SX (loi ca dem)",
+         lambda: setattr(A, "_nhip_cho_bang", sua(src_nhip, "if not (k_den and _lc.ky_con_chay_sx(k_den, now)):",
+                                                  "if not (k_den and gio_vn.ky_con_chay(k_den, now.date())):", A)),
          lambda: setattr(A, "_nhip_cho_bang", goc_nhip))
 
     def dao_dau():

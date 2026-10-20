@@ -202,8 +202,9 @@ o = N.nhan_dinh([{"lineCode": "L1", "totalPlanQty": Decimal("200"), "totalActual
 check("A int 10**400 -> khong gop (khong nem loi), L1 Decimal 95",
       o["tong"]["plan_attainment"]["gop"] is False and tt(o, "L1", "plan_attainment") == [N.TT_KHONG_NGUONG]
       and [s["gia_tri"] for s in o["trang_thai"] if s["ten"] == "L1"] == [95.0], o)
-for utc_h, mo in ((16, True), (17, False)):
-    # 30/09 16:59 UTC = 23:59 VN 30/09 (ky thang 9 con mo); 17:00 UTC = 00:00 VN 01/10 (thang 9 da dong)
+for utc_h, mo in ((16, True), (17, True), (22, True), (23, False)):
+    # 16:59 UTC = 23:59 VN 30/09 (mo); 17:00 UTC = 00:00 VN 01/10 va 22:00 UTC = 05:00 VN: ngay SX 30/09 con chay
+    # toi 06:00 (B65-3d L2 vong 2) -> van MO; 23:00 UTC = 06:00 VN 01/10 -> ky thang 9 da dong
     moc = dt.datetime(2026, 9, 30, utc_h, 59 if utc_h == 16 else 0, tzinfo=dt.timezone.utc)
     gio_vn.bay_gio = lambda now=None, m=moc: _ORIG(now if now is not None else m)
     o = N.nhan_dinh([dict(r) for r in LINE], "production", ky=("2026-09-01", "2026-09-30"))

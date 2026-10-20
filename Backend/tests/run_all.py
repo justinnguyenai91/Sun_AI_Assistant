@@ -1154,6 +1154,9 @@ UNIT = [
     ("B65-3d lượt 2 — mốc nội tại nối vào nhan_dinh + app: lich_hom_nay đúng 1 lần (TMS kỳ mở 1 ngày), kỳ đóng/nhiều "
      "ngày/DJVN không gọi lịch, MES lỗi/MesAuthError không ném (nhịp None + ghi chú), mọi số ⊂ tap_hop_le, 3 đột biến",
      ["tests/test_b65_3d_l2.py"], ""),
+    # ~10 s, offline: tester S3 cho L2 — 1454 ca gia, ca dem 00:00-05:59 (ngay SX con chay), contextvar, dot bien
+    ("B65-3d lượt 2 tester — ca đêm: ngày SX còn chạy tới 06:00 là kỳ mở (không chấm đạt/xu hướng), vắt năm, đột biến",
+     ["tests/test_b65_3d_l2_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),

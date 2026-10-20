@@ -1615,7 +1615,7 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         s = nguon if isinstance(nguon, dict) else {}
         k_tu, k_den = str(s.get("from") or "")[:10], str(s.get("to") or "")[:10]
         now = _gio_hien_tai()
-        if not (k_den and gio_vn.ky_con_chay(k_den, now.date())):
+        if not (k_den and _lc.ky_con_chay_sx(k_den, now)):
             return None
         ngay_sx = _lc.ngay_sx_cua(now)
         if not ngay_sx or not (k_tu == k_den == ngay_sx.isoformat()):
@@ -1722,7 +1722,8 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
         t = f = None
     today = gio_vn.hom_nay()
     in_future = bool(f and f > today)
-    still_open = bool(t and not in_future and gio_vn.ky_con_chay(t, today))
+    from app.ai import lich_ca as _lc_so  # ngay SX 06:00: 00:00-05:59 ky hom qua van mo
+    still_open = bool(t and not in_future and _lc_so.ky_con_chay_sx(t))
 
     tail = ""
     if in_future:

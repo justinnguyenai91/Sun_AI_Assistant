@@ -107,6 +107,16 @@ def ngay_sx_cua(now: Any) -> Optional[date]:
     return t.date() - timedelta(days=1) if t.hour < GIO_DAU_NGAY_SX else t.date()
 
 
+def ky_con_chay_sx(to: Any, now: Any = None) -> bool:
+    """Ky ket thuc `to` con chay theo NGAY SAN XUAT (06:00 -> 06:00): to >= ngay SX chua `now`.
+    Vi sao khong dung gio_vn.ky_con_chay (ngay LICH): 00:00-05:59 ngay D, ngay SX D-1 con chay toi 06:00 nhung
+    D-1 < D -> bi coi la dong -> cham "dat/khong dat" + xu huong cho ngay chua xong. Dat o day (khong o gio_vn) de
+    dung CHUNG ngay_sx_cua, mot bo luat 06:00; gio_vn giu stdlib thuan. Vat nam van dung (02:00 01/01, ky 31/12)."""
+    if to is None or to == "":
+        return False
+    return gio_vn.ky_con_chay(to, ngay_sx_cua(gio_vn.bay_gio(now)))
+
+
 # ------------------------------------------------------------------ dat moc vao cua so ngay SX
 def _vi_tri(dt_raw: Any, gio_raw: Any, moc: datetime, duoi: float, chat: bool) -> Tuple[Optional[float], bool]:
     """(phut tu moc, co phai sua ngay) cua mot moc trong cua so [0, 1440] cua ngay SX.
