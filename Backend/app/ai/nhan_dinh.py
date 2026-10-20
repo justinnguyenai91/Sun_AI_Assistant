@@ -234,12 +234,14 @@ def _rong(entity: Any, n: int) -> Dict[str, Any]:
 # ------------------------------------------------------------------ nhan dinh
 def nhan_dinh(rows: Any, entity: Any = "production", ky: Any = None, nguon: Any = None,
               nha_may: Any = None, nguong: Optional[Dict[str, Any]] = None,
-              nguong_gia_dinh: Optional[Dict[str, Any]] = None, nhip_line: Any = None) -> Dict[str, Any]:
+              nguong_gia_dinh: Optional[Dict[str, Any]] = None, nhip_line: Any = None,
+              lich_su: Any = None) -> Dict[str, Any]:
     """Ban nhan dinh tat dinh cho bang `rows`. ky = (from, to); nguon = _src_plan cua app.py (factory/from/to).
 
     nguong=None -> doc danh_gia.yaml (test tiem dict gia vao day). nguong_gia_dinh = nguong nguoi dung dat trong hoi
     thoai {chi_so: {min|max}} (H50/H53: ap moi nha may); None -> nguong cua luot (dat_nguong_luot), {} -> khong
     dung nguong nguoi dung. nhip_line = lich_ca.nhip_ngay (app.py chi lay khi ky mo 1 ngay TMS) -> nd["moc"]["nhip"].
+    lich_su = ket qua moc_noi_tai.lich_su (app.py chi lay tu kho khi ky DONG) -> nd["moc"]["lich_su"].
     Khong bao gio nem loi.
     """
     try:
@@ -249,7 +251,7 @@ def nhan_dinh(rows: Any, entity: Any = "production", ky: Any = None, nguon: Any 
     if nguong_gia_dinh is None:
         nguong_gia_dinh = _NGUONG_LUOT.get()
     try:
-        return _nhan_dinh(ds, entity, ky, nguon, nha_may, nguong, nguong_gia_dinh, nhip_line)
+        return _nhan_dinh(ds, entity, ky, nguon, nha_may, nguong, nguong_gia_dinh, nhip_line, lich_su)
     except Exception as e:  # noqa: BLE001 — ban nhan dinh hong thi bo, cau tra loi van di (khong cham gi)
         logger.warning("nhan_dinh loi (%s) -> ban rong", type(e).__name__)
         return _rong(entity, len(ds))
@@ -333,7 +335,7 @@ def dem_theo_nguong(rows: Any, nd: Any, t: str) -> Optional[Dict[str, Any]]:
 
 def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
                nguong: Optional[Dict[str, Any]], gia_dinh: Optional[Dict[str, Any]] = None,
-               nhip_line: Any = None) -> Dict[str, Any]:
+               nhip_line: Any = None, lich_su: Any = None) -> Dict[str, Any]:
     nd = _rong(entity, len(ds))
     d_from, d_to = _ky(ky, nguon)
     nd["ky"] = (d_from, d_to)
@@ -435,7 +437,7 @@ def _nhan_dinh(ds: List[dict], entity: Any, ky: Any, nguon: Any, nha_may: Any,
     # B65-3c: chua co nguong duyet thi so voi chinh du lieu (ngang hang / ke hoach / nhip). Tinh SAU khi nd xong vi
     # moc doc nd (dong bat thuong, muc chung). Nam trong nd nen tap_hop_le({"nhan_dinh": nd}) tu co so moc.
     from app.ai import moc_noi_tai
-    nd["moc"] = moc_noi_tai.tinh_moc(ds, nd, nhip_line)
+    nd["moc"] = moc_noi_tai.tinh_moc(ds, nd, nhip_line, lich_su)
     return nd
 
 

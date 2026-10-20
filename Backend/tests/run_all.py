@@ -1177,6 +1177,10 @@ UNIT = [
     ("B65-3c lượt 3a tester: kỳ trước cuối tháng/29-02/vắt năm, Σ/Σ không trung bình %, chiều lỗi, khoá NBSP/hoa-thường, "
      "dữ liệu rác, kỳ mở không in số kỳ đóng, số ⊂ kiem_so",
      ["tests/test_moc_lich_su_tester.py"], ""),
+    # ~2 s, dw_reader GIA, 0 MES/Groq/DB: app._lich_su_cho_bang chi doc kho khi ky DONG (thang/ngay/quy), phia thieu bo + ghi chu, 3 dot bien
+    ("B65-3d lượt 3 — lịch sử kỳ đóng từ kho nối vào nhan_dinh/app: kỳ mở 0 lượt kho, kỳ trước đúng độ dài + 3 tháng lịch, "
+     "kho tắt/snapshot thiếu/DwUnavailable bỏ + ghi chú không gọi API thay, FAC01/DJVN1 không lẫn, bảng lọc bỏ, Σ/Σ, số ⊂ kiem_so",
+     ["tests/test_moc_lich_su_app.py"], ""),
     # ~5 s, 0 MES/Groq/DB/Redis: /analyze THAT voi ngu canh / bang cu gia, 6 dot bien trong mkdtemp
     ("B65-3b lượt 2 — ngưỡng giả định theo hội thoại: lệnh đặt/đổi/bỏ/xem vi/en/ko do mã đọc, không rõ → hỏi lại "
      "(0/âm/NaN/0.95/>100/hai số), ca 7383 trên bảng vừa xem (kỳ mở không 'không đạt', PR01/ARMA nêu riêng), H54 >100, "
