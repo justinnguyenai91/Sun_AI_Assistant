@@ -266,5 +266,5 @@ else:
             _has_snap = True
     if not _has_snap:
         print("BO QUA snapshot")
-print("DAT \u2014 0 loi / %d ca" % n_ca if not fails else "HONG \u2014 %d loi / %d ca" % (fails, n_ca))
+print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)
