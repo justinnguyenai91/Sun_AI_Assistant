@@ -341,6 +341,8 @@ UNIT = [
      ["tests/test_b70a_tester3.py"], ""),
     ("B65-8c — khung giờ còn sót ('between 7 and 9 am', 'from 7 to 9 yesterday', 'T7-9h', '7.10-9.10 hôm qua', ～ toàn khổ, "
      "시에서) -> hỏi lại; khoảng ngày/số lượng không bị chặn nhầm", ["tests/test_b65_8c.py"], ""),
+    ("B65-8c tester — khung giờ dương/âm tính giả, between 7:00 and 9:00, ReDoS 50k (t[:m.start()] O(n²))",
+     ["tests/test_b65_8c_tester.py"], ""),
     # ~2 s, ham thuan + git show ban goc 1dae49b (0 Groq / MES): "N don vi qua <x>" giu True nhu goc
     ("B69b (MUSE-C14) — 'Last_Week'/'hum_wa'/'hum wa' là từ chỉ kỳ, 'line_A3'/'wafer' không; "
      "khác bản gốc 1dae49b chỉ ở câu có '_'/'wa'/dấu câu CJK",
