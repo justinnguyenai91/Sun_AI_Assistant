@@ -3,8 +3,9 @@
 
   python tests/run_all.py                 # chi tang 1 day du (khong ton quota Groq) — truoc moi commit
   python tests/run_all.py --nhanh         # tang 1, BO QUA 15 bo "nang" dung mes_core/sun_core — moi lan sua (~3 phut)
-  python tests/run_all.py --tuan-tu       # tung bo mot (mac dinh toi da 8 bo docker/nang cung luc)
+  python tests/run_all.py --tuan-tu       # tung bo mot, nhu truoc TANG1-SS (Python thuan truoc, roi docker/nang)
   python tests/run_all.py --song-song 2   # toi da 2 bo docker cung luc (mac dinh 8, xem DEFAULT_SONG_SONG)
+  python tests/run_all.py --song-song-thuan 4  # toi da 4 bo Python thuan cung luc (mac dinh 8 hoac SUN_RUN_ALL_JOBS)
   python tests/run_all.py --song-song 0   # nhu truoc B05t: moi bo docker/nang cung luc (may rieng, ranh)
   python tests/run_all.py --timeout 60    # thoi han MOI bo (phut), ghi de mac dinh 5 / 25 phut
   python tests/run_all.py --eval          # + tang 2: eval A/C phat lai du lieu MES da ghi
@@ -26,6 +27,12 @@ tam — kip chay), sau 60 s van con thi SIGKILL; bo do ghi "QUA GIO", cac bo kha
 thi in cac container sun_test_* moi con sot kem lenh xoa (khong tu xoa). Dau va cuoi moi luot (chu SP 16/10) tu
 `docker rm -fv` container sun_test_* bi bo lai: da dung >= 30 phut hoac chay > 3 gio; khong dung sun_test_eval*,
 container dang chay cua luot khac, hay container khong co tien to sun_test_ (pick_stale_containers).
+
+Thu tu chay (TANG1-SS, chu SP 20/10): bo docker/nang (toi da --song-song) VA bo Python thuan (toi da
+--song-song-thuan) chay cung luc; xong het moi chay nhom TUAN_TU (bo do thoi gian / kho that / ghi cho chung —
+xem TUAN_TU) tung bo mot, mot minh. --song-song-thuan 1 hay --tuan-tu: giu dung thu tu cu. Moi bo van in khoi
+log rieng khi xong (khong tron dong), bang TONG HOP giu thu tu UNIT. Them bo MOI co do thoi gian (ReDoS,
+"< 0,5 s"), doc kho that hay ten/cong/file co dinh -> ghi vao TUAN_TU.
 
 Bang TONG HOP (B20c) in lai moi dong `SAI ` / `CO LOI` cua bo HONG (doc tren ca log — khoi log moi bo chi in
 4.000 ky tu cuoi), va CANH BAO bo nao chay qua 60% thoi han nhom (sap QUA GIO -> tach;
@@ -1047,6 +1054,10 @@ UNIT = [
     ("B68b tester — 50 vòng đua khác người/cùng người cùng sid, khoá dúp thiếu nhà máy/token, lỗi giữa chừng, "
      "notice dang_xu_ly đúng hợp đồng, Redis chết lúc chờ, câu gần giống không gộp",
      ["tests/test_b68b_tester.py"], "docker"),
+    # ~25 s: bo gia trong mkdtemp; do so bo chong nhau bang moc thoi gian -> nam trong TUAN_TU
+    ("TANG1-SS — Python thuần song song (≤ N), nhóm TUAN_TU chạy sau một mình, log từng bộ không trộn, "
+     "Ctrl-C/QUA GIO trong bể song song, SUN_RUN_ALL_JOBS/--song-song-thuan",
+     ["tests/test_tang1_ss.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
@@ -1067,6 +1078,129 @@ TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60}
 # khi chay rieng nhanh hon ~3 lan (check_db 9 s rieng / 25-36 s song song, ghi chu B05q) -> 8 bo cung luc
 # uoc ~15-20 phut, chi dung ~8 postgres tam thay vi 60. --song-song 0 van chay nhu cu khi may ranh.
 DEFAULT_SONG_SONG = 8
+# TANG1-SS (chu SP 20/10): nhom Python thuan truoc day chay tuan tu 1 nhan (~27 phut/luot tren 113, 44 nhan) ->
+# chay song song toi da ngan nay bo. Ghi de: --song-song-thuan N hoac bien SUN_RUN_ALL_JOBS; 1 = tuan tu nhu cu.
+DEFAULT_SONG_SONG_THUAN = 8
+ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
+# Bo Python thuan KHONG duoc chay chong voi bo khac -> chay SAU khi moi bo song song (thuan + docker/nang) xong,
+# tung bo mot. Ly do moi muc:
+#   do thoi gian   — so thoi gian tuong voi nguong (ReDoS, "< 0,5 s", perf_counter): may ban la HONG gia;
+#   thu tu theo gio — dan xen luot bang sleep/han ngan: tranh CPU lam lech thu tu;
+#   kho THAT       — doc sun_dw that qua `docker exec sun_dw psql` (DB chung co dinh, khong phai container tam);
+#   ghi cho chung  — ghi vao tai nguyen co dinh dung chung (vd .git cua repo).
+# Khoa theo file (moi file trong lenh cua bo, ke ca file thu 2, 3 cua bo gop). Khong chac -> ghi vao day.
+# Ra soat 20/10: 0 bo Python thuan dung ten container / cong / file khoa co dinh (container: sun_test_<hex>,
+# cong: bind 0, file tam: mkdtemp) — tim lai bang grep khi them bo.
+TUAN_TU = {
+    "tests/test_b05h.py": "do thoi gian: FIFO tra ve <= 2 s",
+    "tests/test_b07c1_ma_bi_cat.py": "do thoi gian: chuoi dai < 0,5 s",
+    "tests/test_b07f_nhieu_ma.py": "do thoi gian: ReDoS < 2 s",
+    "tests/test_b07g_ten_goi.py": "do thoi gian: 'line '*2000 < 1 s",
+    "tests/test_b09d2h.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b09d4_tester.py": "kho THAT: docker exec sun_dw psql (sun_reader)",
+    "tests/test_b10s2b2g_luot_quet.py": "do thoi gian: ReDoS cau 499 ky tu < 0,5 s",
+    "tests/test_b11c_lop_d.py": "do thoi gian: ReDoS < 2 s",
+    "tests/test_b52.py": "do thoi gian: timeout khong treo < 2 s",
+    "tests/test_b52_tester.py": "do thoi gian: song song khong cong don < 1,2 s, stop < 1 s",
+    "tests/test_b53a6_tester.py": "thu tu theo gio: 3 luot chong nhau nho time.sleep 0,3 s",
+    "tests/test_b53b1_ngu_canh.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b53b2_chi_ra_top.py": "do thoi gian: chuoi 2000 ky tu < 3 s",
+    "tests/test_b53b2b_khoang_thang.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b53b2b_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b53e234_ngu_canh.py": "do thoi gian: 2000 ky tu < 1 s",
+    "tests/test_b54s2_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b54s2_tester2.py": "do thoi gian: het han < 4 s",
+    "tests/test_b54s_tester3.py": "do thoi gian: ReDoS chuoi 2 MB < 2 s",
+    "tests/test_b56d.py": "do thoi gian: FIFO khong treo <= 5 s (join 5 s)",
+    "tests/test_b58_do_moi.py": "do thoi gian: ReDoS < 0,3 s",
+    "tests/test_b58_moc_tuong_doi.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b58_tester.py": "kho THAT: docker exec sun_dw psql; do thoi gian: connect treo < 4 s",
+    "tests/test_b64_1_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_1_thang_lich.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_2_tester.py": "ghi cho chung: git worktree add/remove tren .git cua repo",
+    "tests/test_b64_3_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_4_rewriter.py": "do thoi gian: cau dai < 3 s",
+    "tests/test_b64_4_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_5_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_5_tuan_ky.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b64_5_v3.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_5c.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b64_5c_tester.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b65_2_vong_sua.py": "do thoi gian: ReDoS < 6 s, 2000 dong < 1,2 s",
+    "tests/test_b65_2b_l1.py": "do thoi gian: bang 2000 dong < 3 s",
+    "tests/test_b65_2b_l1_tester.py": "do thoi gian: ReDoS < 2 s",
+    "tests/test_b65_2b_l2_tester.py": "thu tu theo gio: dan xen luot bang asyncio.sleep 20-50 ms",
+    "tests/test_b65_2b_l2_tester2.py": "do thoi gian: < 2 s",
+    "tests/test_b65_3_tester.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b65_3e.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b65_4c.py": "do thoi gian: ReDoS < 3 s",
+    "tests/test_b65_4d.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b65_7_luot2.py": "do thoi gian: 20.000 ky tu < 0,2 s",
+    "tests/test_b65_7_luot2_tester.py": "do thoi gian: 20.000 ky tu < 1,5 s",
+    "tests/test_b65_7_luot2b.py": "do thoi gian: 21.000 ky tu < 1 s",
+    "tests/test_b65_7_luot4.py": "do thoi gian: cau 20k ky tu < 2 s",
+    "tests/test_b65_7_luot4_tester.py": "do thoi gian: cau 20k ky tu < 3 s",
+    "tests/test_b65_7_luot4_v2.py": "do thoi gian: cau dai < 2 s",
+    "tests/test_b65_7_tester.py": "do thoi gian: 20.000 ky tu < 0,2 s",
+    "tests/test_b65_7_thuc_the.py": "do thoi gian: cau 20.000 ky tu < 50 ms",
+    "tests/test_b65_8.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b65_8_tester.py": "do thoi gian: ReDoS < 3 s",
+    "tests/test_b68b_khoa_ngu_canh.py": "thu tu theo gio: luot chong nhau dat bang time.sleep",
+    "tests/test_b68b_v2_tester.py": "do thoi gian: context 4 MB < 2 s",
+    "tests/test_b69_c14_muse.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b69_c14_tester.py": "do thoi gian: ReDoS > 0,5 s la loi",
+    "tests/test_b69_ke_thua_ky.py": "do thoi gian: cau rat dai < 0,5 s",
+    "tests/test_b69_tester.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_b69_v2.py": "do thoi gian: ReDoS 100k <= 50 ms",
+    "tests/test_defect_note_b57_tester.py": "do thoi gian: _run that < 5 s",
+    "tests/test_dinh_tuyen_chung.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_dsn_parse_b54s2.py": "do thoi gian: asyncpg nhanh < 10 s",
+    "tests/test_dw_month_b09d2_sua2.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_dw_month_b09d3.py": "kho THAT: docker exec -i sun_dw psql (sun_reader)",
+    "tests/test_dw_month_b09d3_tester.py": "kho THAT: docker exec -i sun_dw psql (sun_reader)",
+    "tests/test_dw_month_b09d3_tester2.py": "kho THAT: psql cua test_dw_month_b09d3_tester",
+    "tests/test_dw_reader_b10b3.py": "do thoi gian: close treo cat o tran < 1 s",
+    "tests/test_dw_reader_b10b3_kiemthu.py": "thu tu theo gio: semaphore + asyncio.sleep 0,05-1,1 s, han 0,1 s",
+    "tests/test_dw_reader_pha.py": "do thoi gian: connect treo -> API < 3 s",
+    "tests/test_dw_reader_token.py": "do thoi gian: 7 s <= tong < 8 s, cache < 1 s",
+    "tests/test_dw_reader_token_pha.py": "do thoi gian: cong dong -> False < 1,5 s",
+    "tests/test_fill_thang_b09d2d.py": "do thoi gian: regex khoa dai < 0,5 s",
+    "tests/test_hieu_cau_chung.py": "do thoi gian: cau 20.000 ky tu < 1 s",
+    "tests/test_hieu_cau_tester.py": "do thoi gian: ReDoS < 2 s",
+    "tests/test_hoi_sau_chat.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_hoi_sau_dw.py": "do thoi gian: qua thoi gian < 1,5 s",
+    "tests/test_khaosat_xuat.py": "do thoi gian: 320 ten x 8 o < 10 s",
+    "tests/test_kiem_bi_mat.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_kiem_so_chung.py": "do thoi gian: ReDoS < 2,5 s, tach so tuyen tinh",
+    "tests/test_moc_noi_tai_chung.py": "do thoi gian: 20.000 dong < 1 s",
+    "tests/test_nguong_gia_dinh.py": "do thoi gian: cau dai < 1 s",
+    "tests/test_nguong_gia_dinh_tester.py": "do thoi gian: ReDoS < 1 s, cau > 400 < 0,2 s",
+    "tests/test_oee_scan_date.py": "do thoi gian: 84k luot quet < 5 s",
+    "tests/test_phep_tinh_chung.py": "do thoi gian: cau 100k ky tu < 0,5 s",
+    "tests/test_phep_tinh_noi.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_ra_soat_pha.py": "do thoi gian: che chuoi dai < 1 s",
+    "tests/test_ra_soat_phan_loai.py": "do thoi gian: che chuoi dai < 1 s",
+    "tests/test_ra_soat_phan_loai_pha2.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_run_all.py": "do thoi gian: bo treo dung som, song song nhanh hon tuan tu",
+    "tests/test_scrub_b54s.py": "do thoi gian: 70 KB < 0,5 s",
+    "tests/test_ten_goi_map.py": "do thoi gian: cau dai < 0,5 s",
+    "tests/test_ten_goi_map_tester.py": "do thoi gian: 45k ky tu < 0,5 s",
+    "tests/test_tester_b05h.py": "do thoi gian: json 5 MB < 3 s",
+    "tests/test_tester_b05h_v2.py": "do thoi gian: mask 5 MB < 1 s",
+    "tests/test_thoi_gian_chung.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_thoi_gian_chung_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_tra_kho_guard.py": "do thoi gian: cau ~3.900 ky tu < 1 s",
+    "tests/test_tra_kho_khop_ky.py": "do thoi gian: < 1 s moi ca",
+    "tests/test_truy_vet_chat.py": "do thoi gian: ReDoS < 0,5 s",
+    "tests/test_tang1_ss.py": "do thoi gian: do so bo chong nhau bang ngu 1-2 s",
+}
+
+
+def la_tuan_tu(cmd) -> bool:
+    """Bo Python thuan phai chay mot minh (sau nhom song song): co file nao trong lenh nam trong TUAN_TU."""
+    return any(f in TUAN_TU for f in (cmd or []))
+
+
 # Sau SIGINT cho bo 60 s de finally xoa container tam; qua nua thi coi nhu treo that.
 GRACE_SECS = 60
 # Tran bo nho ao (RLIMIT_AS) cho MOI tien trinh cua bo (con chau thua ke). 22/09 15:54 va 23/09 01:36
@@ -1416,9 +1550,13 @@ def _tran(timeouts: dict, cmd: list, kind: str):
     return lim
 
 
-def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS, cwd: str = BACKEND) -> list:
+def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS, cwd: str = BACKEND,
+             thuan: int = 1) -> list:
     """Chay tang 1, tra ket qua dung thu tu `unit`. workers=None -> moi bo docker cung luc.
 
+    `thuan` = so bo Python thuan cung luc. 1 (mac dinh cho noi goi truc tiep) = nhu cu: moi bo Python thuan tuan
+    tu tren luong chinh truoc, roi docker/nang song song. > 1: docker/nang va Python thuan (tru TUAN_TU) chay cung
+    luc o hai be rieng; xong het moi chay cac bo TUAN_TU tung bo mot (khong chong voi bo nao cua luot nay).
     Ctrl-C -> dung moi bo dang chay roi nem Interrupted (mang ket qua da co, du dong theo `unit`).
     """
     timeouts = TIMEOUTS if timeouts is None else timeouts
@@ -1428,13 +1566,30 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
     heavy = [u for u in unit if u[2]]
     n = workers if workers else max(1, len(heavy))
     ex = ThreadPoolExecutor(max_workers=max(1, n))
+    exs = [ex]
     try:
-        # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
-        for t, c, k in unit:
-            if not k:
-                results[t] = _run(t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
-        futs = {t: ex.submit(_run, t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True) for t, c, k in heavy}
-        results.update({t: f.result() for t, f in futs.items()})
+        if not thuan or thuan <= 1:
+            # Python thuan chay truoc, tuan tu (vai giay, hong thi thay ngay); docker chay song song
+            for t, c, k in unit:
+                if not k:
+                    results[t] = _run(t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
+            futs = {t: ex.submit(_run, t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
+                    for t, c, k in heavy}
+            results.update({t: f.result() for t, f in futs.items()})
+        else:
+            # Docker/nang nop truoc: bo dai nhat (toi 25 phut) quyet dinh thoi gian ca luot. Hai be rieng de bo
+            # Python thuan khong chiem cho cua --song-song (gioi han postgres tam cung luc giu nguyen, B05t).
+            ex2 = ThreadPoolExecutor(max_workers=thuan)
+            exs.append(ex2)
+            futs = {t: ex.submit(_run, t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
+                    for t, c, k in heavy}
+            futs.update({t: ex2.submit(_run, t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
+                         for t, c, k in unit if not k and not la_tuan_tu(c)})
+            results.update({t: f.result() for t, f in futs.items()})
+            # Bo do thoi gian / kho that: mot minh, sau khi moi bo song song cua luot nay da xong
+            for t, c, k in unit:
+                if not k and la_tuan_tu(c):
+                    results[t] = _run(t, c, cwd, [], _tran(timeouts, c, k), grace, unit=True)
     except KeyboardInterrupt:
         # Ctrl-C chi toi luong chinh; cac luong khac van dang cho bo -> dung het bo dang chay va huy bo
         # chua bat dau, neu khong chung chay tiep toi het thoi han sau khi run_all "da thoat"
@@ -1442,14 +1597,15 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
             _STOP.set()
             live = list(_LIVE)
         _stop_procs(live, grace)
-        while True:
-            try:
-                ex.shutdown(wait=True, cancel_futures=True)
-                break
-            except KeyboardInterrupt:  # Ctrl-C lan nua: giet ngay nhung van cho luong xong de in bang
-                with _LIVE_LOCK:
-                    live = list(_LIVE)
-                _stop_procs(live, 0)
+        for e in exs:
+            while True:
+                try:
+                    e.shutdown(wait=True, cancel_futures=True)
+                    break
+                except KeyboardInterrupt:  # Ctrl-C lan nua: giet ngay nhung van cho luong xong de in bang
+                    with _LIVE_LOCK:
+                        live = list(_LIVE)
+                    _stop_procs(live, 0)
         for t, f in futs.items():
             if t not in results and f.done() and not f.cancelled() and f.exception() is None:
                 results[t] = f.result()
@@ -1459,13 +1615,15 @@ def run_unit(unit: list, workers=None, timeouts=None, grace: float = GRACE_SECS,
             _STOP.set()
             live = list(_LIVE)
         _stop_procs(live, grace)
-        ex.shutdown(wait=True, cancel_futures=True)
+        for e in exs:
+            e.shutdown(wait=True, cancel_futures=True)
         raise
     finally:
         # Moi luong da xong (f.result / shutdown o tren). _STOP con bat thi lan goi _run/run_unit sau trong
         # CUNG tien trinh (test goi ra.main nhieu lan) ghi DA DUNG ngay ma khong chay bo nao
         _STOP.clear()
-    ex.shutdown(wait=True)
+    for e in exs:
+        e.shutdown(wait=True)
     return [results[t] for t, _, _ in unit]  # bang tong hop giu dung thu tu UNIT
 
 
@@ -1599,6 +1757,17 @@ def _non_negative_int(s: str) -> int:
     return v
 
 
+def _positive_int(s: str) -> int:
+    # 0 bo cung luc khong chay duoc gi; "khong gioi han" cho Python thuan (~290 bo) se dung 290 tien trinh
+    try:
+        v = int(str(s).strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError("can mot so nguyen >= 1, nhan %r" % s)
+    if v < 1:
+        raise argparse.ArgumentTypeError("phai >= 1 (1 = tuan tu), nhan %s" % s)
+    return v
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Chay toan bo kiem thu Sun")
     ap.add_argument("--eval", action="store_true", help="them eval A/C (phat lai du lieu MES da ghi)")
@@ -1615,15 +1784,29 @@ def main() -> int:
     ap.add_argument("--song-song", type=_non_negative_int, default=DEFAULT_SONG_SONG, metavar="N",
                     help="toi da N bo docker/nang cung luc (mac dinh %d; 0 = tat ca cung luc nhu truoc B05t)"
                          % DEFAULT_SONG_SONG)
+    ap.add_argument("--song-song-thuan", type=_positive_int, default=None, metavar="N",
+                    help="toi da N bo Python thuan cung luc (mac dinh %s hoac %d; 1 = tuan tu nhu cu). Nhom TUAN_TU "
+                         "(do thoi gian, kho that) luon chay sau, tung bo mot" % (ENV_SONG_SONG_THUAN,
+                                                                                 DEFAULT_SONG_SONG_THUAN))
     ap.add_argument("--timeout", type=_positive_float, default=None, metavar="PHUT",
                     help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25 (tinh tu "
                          "luc bo bat dau chay, khong tinh thoi gian xep hang cho --song-song)")
     a = ap.parse_args()
+    thuan = a.song_song_thuan
+    if thuan is None:
+        env_jobs = os.environ.get(ENV_SONG_SONG_THUAN, "").strip()
+        try:
+            thuan = _positive_int(env_jobs) if env_jobs else DEFAULT_SONG_SONG_THUAN
+        except argparse.ArgumentTypeError as e:
+            # Gia tri hong -> dung han, khong doan (0/am/chu ma lang le thanh 8 hay 1 deu sai y nguoi dat)
+            ap.error("%s=%r: %s" % (ENV_SONG_SONG_THUAN, env_jobs, e))
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
     timeouts = TIMEOUTS if a.timeout is None else {k: a.timeout * 60 for k in TIMEOUTS}
-    # --tuan-tu = mot bo docker mot luc; Python thuan von da chay tuan tu truoc
+    # --tuan-tu = moi bo mot luc, dung thu tu cu (Python thuan truoc, roi docker/nang theo UNIT)
     workers = 1 if a.tuan_tu else (a.song_song if a.song_song > 0 else None)
+    if a.tuan_tu:
+        thuan = 1
     net = ["--base-url", a.base_url] + (["--api-key", a.api_key] if a.api_key else [])
     if a.delay:
         net += ["--delay", str(a.delay)]
@@ -1637,7 +1820,11 @@ def main() -> int:
     results = []
     interrupted = False
     try:
-        results = run_unit(unit, workers, timeouts)
+        n_tt = sum(1 for u in unit if not u[2] and la_tuan_tu(u[1]))
+        print("run_all: %d bo; Python thuan toi da %d cung luc, docker/nang toi da %s; %s" % (
+            len(unit), thuan, workers or "tat ca",
+            "tuan tu nhu cu" if thuan <= 1 else "%d bo TUAN_TU chay sau, tung bo mot" % n_tt), flush=True)
+        results = run_unit(unit, workers, timeouts, thuan=thuan)
         for t, c, cw in later:
             results.append(_run(t, c, cw, net, net_to))
     except KeyboardInterrupt as e:
