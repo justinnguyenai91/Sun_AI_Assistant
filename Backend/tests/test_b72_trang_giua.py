@@ -184,7 +184,5 @@ check("cat_giua p4 tp5", phan_trang.cat_giua(4, {"totalPages": 5}) is False)
 check("cat_giua khong dict", phan_trang.cat_giua(0, [1]) is False and phan_trang.cat_giua(0, None) is False)
 check("cat_giua tp rac", phan_trang.cat_giua(0, {"totalPages": "x"}) is False)
 
-if fails:
-    print("HONG — %d loi / %d ca" % (fails, ncase))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % ncase)
+print(("DAT — 0 loi / %d ca" % ncase) if not fails else ("HONG — %d loi / %d ca" % (fails, ncase)))
+sys.exit(1 if fails else 0)
