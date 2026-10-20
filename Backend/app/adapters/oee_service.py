@@ -48,7 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from . import data_notes, mes_gateway, mes_token
+from . import data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
@@ -354,14 +354,16 @@ class OeeService:
             data_notes.mark_fetch(hit[0])
             data_notes.mark_origin(data_notes.ORIGIN_API)
             if len(hit) > 2 and hit[2]:
-                data_notes.mark_truncated(path, max(1, int(hit[2])))
+                data_notes.mark_truncated(path, max(1, int(hit[2])), None,
+                                          hit[3] if len(hit) > 3 else data_notes.REASON_CAP)
             return hit[1]
         base = (self._base_urls.get(factory.upper()) or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
         url = f"{base}{self._prefix}{path}"
         items: List[dict] = _Rows()
-        max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
+        max_pages = phan_trang.doc_tran_trang(os.getenv("MES_MAX_PAGES"))
         page = 0
         truncated = 0
+        reason = data_notes.REASON_CAP
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
@@ -401,17 +403,28 @@ class OeeService:
                                path, factory, sorted(data)[:8] if isinstance(data, dict) else type(data).__name__)
                 break
             items.extend(x for x in content if isinstance(x, dict))
-            tp = data.get("totalPages") or 1
-            if page + 1 >= tp or not content:
+            tp = phan_trang.doc_tong_trang(data.get("totalPages"))
+            so = sum(1 for x in content if isinstance(x, dict))
+            b = phan_trang.buoc_tiep(page, tp, so, max_pages, PAGE_SIZE)
+            if b == "het":
                 break
-            page += 1
-            if page >= max_pages:
+            if b == "tiep":
+                page += 1
+                continue
+            if b == "tran":
                 logger.warning(f"[OEE] {path}: page cap {max_pages} hit, result truncated")
                 truncated = max_pages
-                data_notes.mark_truncated(path, max_pages, int(tp) if tp else None)
+                reason = data_notes.REASON_CAP
+                data_notes.mark_truncated(path, max_pages, tp)
                 break
+            logger.warning("[OEE] %s factory=%s: khong doc duoc totalPages, trang day (%d dong) -> cat",
+                           path, factory, so)
+            truncated = page + 1
+            reason = data_notes.REASON_UNREADABLE
+            data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+            break
         items.truncated = truncated
-        self._cache[key] = (now, items, truncated)
+        self._cache[key] = (now, items, truncated, reason)
         logger.info(f"[OEE] {path} factory={factory} -> {len(items)} records")
         return items
 

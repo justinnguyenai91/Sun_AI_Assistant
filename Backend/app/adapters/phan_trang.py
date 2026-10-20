@@ -1,0 +1,93 @@
+"""Luat phan trang MES dung chung (C20; C21 noi wh/supply sau).
+
+Chi stdlib (math, re). KHONG I/O, KHONG log, KHONG import app khac.
+Khong bao gio nem.
+"""
+import math
+import re
+from typing import Optional
+
+TRAN_MAC_DINH = 40
+TRAN_TOI_DA = 1000
+
+_TRAN_RE = re.compile(r"[0-9]{1,6}")
+_TONG_RE = re.compile(r"[0-9]{1,9}(\.[0-9]+)?")
+
+
+def doc_tran_trang(raw) -> int:
+    """Doc tran so trang tu gia tri env (str/None/kieu khac)."""
+    if not isinstance(raw, str):
+        return TRAN_MAC_DINH
+    s = raw.strip()
+    if not _TRAN_RE.fullmatch(s):
+        return TRAN_MAC_DINH
+    try:
+        v = int(s, 10)
+    except (ValueError, OverflowError):
+        return TRAN_MAC_DINH
+    if v < 1:
+        return TRAN_MAC_DINH
+    return v if v <= TRAN_TOI_DA else TRAN_TOI_DA
+
+
+def doc_tong_trang(v) -> Optional[int]:
+    """Doc totalPages; None = khong biet tong trang. Khong bao gio nem."""
+    try:
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, int):
+            return v if v >= 1 else None
+        if isinstance(v, float):
+            if not math.isfinite(v) or v <= 0:
+                return None
+            return int(math.ceil(v))
+        if isinstance(v, str):
+            s = v.strip()
+            if not _TONG_RE.fullmatch(s):
+                return None
+            try:
+                f = float(s)
+            except (ValueError, OverflowError):
+                return None
+            if not math.isfinite(f) or f <= 0:
+                return None
+            return int(math.ceil(f))
+        return None
+    except Exception:
+        return None
+
+
+def buoc_tiep(page, tong, so_dong, tran, kich_thuoc) -> str:
+    """Quyet dinh trang ke sau khi da nhan trang `page` (dem tu 0)."""
+    try:
+        if so_dong == 0:
+            return "het"
+        if tong is None:
+            return "khong_ro" if so_dong >= kich_thuoc else "het"
+        if page + 1 >= tong:
+            return "het"
+        if page + 1 >= tran:
+            return "tran"
+        return "tiep"
+    except Exception:
+        return "het"
+
+
+KHOA_VO = frozenset((
+    "content", "totalPages", "totalElements", "number", "size",
+    "numberOfElements", "first", "last", "empty", "pageable", "sort",
+    "status", "statusCode", "message", "error", "timestamp", "path",
+))
+
+
+def la_vo_trang(x) -> bool:
+    """True khi x la dict vo trang (C21 dung; C20 chi dinh nghia + test)."""
+    if not isinstance(x, dict):
+        return False
+    for k in x:
+        if k not in KHOA_VO:
+            return False
+    c = x.get("content")
+    if isinstance(c, list) and len(c) > 0:
+        return False
+    return True
