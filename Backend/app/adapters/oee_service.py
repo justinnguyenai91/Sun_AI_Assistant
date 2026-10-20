@@ -713,9 +713,10 @@ class OeeService:
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
         except MesAuthError as e:
-            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
-                raise
-            logger.info("[DW] dung %s: MES tu choi quyen khi kiem -> duong API", scope)
+            # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
+            # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
+            nhan = "token" if la_loi_token(e) else "quyen"
+            logger.info("[DW] dung %s: MES tu choi (%s) khi kiem -> duong API", scope, nhan)
             return None
         if res is None:
             return None
@@ -824,9 +825,10 @@ class OeeService:
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
         except MesAuthError as e:
-            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
-                raise
-            logger.info("[DW] OEE: MES tu choi quyen khi kiem -> duong API")
+            # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
+            # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
+            nhan = "token" if la_loi_token(e) else "quyen"
+            logger.info("[DW] OEE: MES tu choi (%s) khi kiem -> duong API", nhan)
             return None
         if res is None:
             return None

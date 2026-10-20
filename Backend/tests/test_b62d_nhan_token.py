@@ -250,7 +250,13 @@ def _chay_chinh():
             for nhan, exc, la_tok in _bien_the():
                 kq = fn(exc)
                 _go_svc()
-                if la_tok:
+                if la_tok and muc in ("6", "7", "8", "9"):
+                    # B62d2: cho 6-9 la kiem token cho DUONG KHO co duong lui API (luat B09d): token bi tu choi thi bo
+                    # ket qua kho va tra None de di duong API; API moi la noi bao nhan token_het_han that su.
+                    # (B62d lam raise o day -> phan gia, vi API co the van nhan token nay.)
+                    check("A cho%s %s -> lui duong API (None), khong raise (duoc %s %r)" % (muc, nhan, kq[0], str(kq[1])[:40]),
+                          kq == ("ok", None), "A" + muc)
+                elif la_tok:
                     check("A cho%s %s -> raise MesAuthError (duoc %s %s)" % (muc, nhan, kq[0], type(kq[1]).__name__),
                           kq[0] == "raise", "A" + muc)
                 else:
@@ -453,9 +459,9 @@ MUT = {
     "m1 bo raise hoi_sau (cho1+2)": ([(_F + "hoi_sau_service.py", "if la_loi_token(e):", "if False:")], "A1"),
     "m2 bo raise truy_vet (cho3+4)": ([(_F + "truy_vet_service.py", "if la_loi_token(e):", "if False:")], "A3"),
     "m3 bo raise tra_kho (cho5)": ([(_F + "tra_kho_service.py", "if la_loi_token(e):", "if False:")], "A5"),
-    "m4 bo raise oee (cho6+7)": ([(_F + "oee_service.py", "if la_loi_token(e):", "if False:")], "A6"),
+    "m4 duong kho oee raise lai (cho6+7)": ([(_F + "oee_service.py", 'nhan = "token" if la_loi_token(e) else "quyen"\n', "raise\n")], "A6"),
     "m5 bo raise dem_serial (cho10)": ([(_F + "dem_serial_service.py", "if la_loi_token(e):", "if False:")], "A10"),
-    "m6 bo raise defect+po (cho8+9)": ([(_F + "mes_api_adapter.py", "if la_loi_token(e):", "if False:")], "A8"),
+    "m6 duong kho defect+po raise lai (cho8+9)": ([(_F + "mes_api_adapter.py", 'nhan = "token" if la_loi_token(e) else "quyen"\n', "raise\n")], "A8"),
     "m7 chi 401": ([(_F + "errors.py", "in (401, 601)", "in (401,)")], "A"),
     "m8 la_loi_token True cho 403": ([(_F + "errors.py", "in (401, 601)", "in (401, 403, 601)")], "A"),
     "m9 go closure truy_vet": ([("app/app.py", "                return await _tra_loi_mes_auth(e)\n            except _tvs.TruyVetTraLoi",

@@ -205,7 +205,12 @@ def _chay_chinh():
             for nhan, exc, la_tok in bien_the():
                 kq = fn(exc)
                 go_svc()
-                if la_tok:
+                if la_tok and ten in ("oee1", "oee2", "def", "po"):
+                    # B62d2: 4 cho nay kiem token cho DUONG KHO va co duong lui API (luat B09d) -> None, khong raise;
+                    # nhan token_het_han do API gan khi API cung nhan 401 (xem ca B2 trong test_b62d_nhan_token).
+                    check("A %s %s phai lui API (None), khong raise (duoc %s %s)" % (ten, nhan, kq[0], type(kq[1]).__name__),
+                          kq == ("ok", None))
+                elif la_tok:
                     check("A %s %s phai raise MesAuthError (duoc %s %s)" % (ten, nhan, kq[0], type(kq[1]).__name__),
                           kq[0] == "raise")
                 else:
@@ -385,6 +390,30 @@ def _chay_chinh():
                         check("C %s MES %s %s -> %s (duoc %s)" % (ten, st_mes, "user" if tok else "dich vu", mong, cd),
                               cd == [mong])
                     CAP.clear()
+        # ---------------- C2 (B62d2): kiem token DUONG KHO bi 601 -> lui API; API tra 401 voi token nguoi dung
+        # -> nhan token_het_han (khong nem tu cho kiem kho, khong thanh "kho loi"). Thang 7 da qua, kho bat gia.
+        for st_api, kv in ((401, "no_permission:token_het_han"), (403, "no_permission")):
+            mes_gateway._mem_cache.clear()
+            mes_gateway._flight_locks.clear()
+            mes_gateway._semaphore = None
+            supply_service._token_cache.clear()
+            FINISH.clear()
+            CAP.clear()
+            STATUS[0] = st_api
+            SEQ[0] += 1
+            dat_svc(_Svc(nem_dw=MesAuthError("/stock-closing-report/search", "601", status=601)))
+            try:
+                r = client.post("/analyze", json={"input": "lỗi theo line TMS từ 01/07/2026 đến 31/07/2026 " + "d" * SEQ[0],
+                                                  "context": {"locale": "vi", "factoryCode": "TMS", "mesToken": TOK_OK}},
+                                headers={"Authorization": "Bearer " + KEY})
+            finally:
+                STATUS[0] = 200
+                go_svc()
+            RESP.append(r.text)
+            check("C2 kho kiem token 601 -> lui API, API %s -> %s (HTTP %s, ma %s, API duoc goi %s lan)" % (
+                st_api, kv, r.status_code, codes(), len(CAP)),
+                r.status_code == 200 and codes() == [kv] and len(CAP) >= 1)
+            CAP.clear()
         httpx.AsyncClient = _goc_ac
 
         # ---------------- D: cho phu
