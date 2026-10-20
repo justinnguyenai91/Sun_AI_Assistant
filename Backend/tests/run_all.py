@@ -1181,6 +1181,9 @@ UNIT = [
     # ~2 s, offline: B80 tester S1t — ma tran gia tri page/offset/size/limit/state/order, top-N, ke lai theo lop, templates.yaml
     ("B80 tester — ma trận giá trị phân trang/state/order, kể lại theo lớp",
      ["tests/test_b80_tester.py"], ""),
+    # ~2 s, offline: B81 — ke lai ngoi ba vi/en/ko khong luu nguong, lenh that van luu, dot bien
+    ("B81 — kể lại lời người khác (vi/en/ko) không lưu ngưỡng; lệnh thật vẫn lưu",
+     ["tests/test_b81.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),

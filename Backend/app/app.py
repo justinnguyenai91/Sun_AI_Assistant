@@ -1730,13 +1730,42 @@ _KE_LAI_RE = re.compile(r"^\s*(?:(?:sep|giam doc|quan ly|truong phong|truong lin
 _LENH_RE = re.compile(r"\b(?:dat|set|luu|chon|doi thanh|cap nhat|ap dung|hay|giup|cho toi|em oi)\b")
 
 
+# B81: mo rong ke lai sang chu the ngoi ba (anh ay / chi ay / ho / theo sep thi ...), en (boss said / told me / wants),
+# ko (사장님이 ... 라고 했어 / 래요 / 하더라). Mot lop: CHU THE ngoi ba + dong tu ke / yeu cau; lenh that (co dong tu
+# dat/set/설정하라고...) van luu. Khong chac -> khong luu (log o noi goi). Chuoi da qua _chuan (thuong, vi bo dau).
+_CHU_VI = (r"(?:sep|giam doc|quan ly|truong phong|truong line|ban giam doc|khach|ben \w+|cap tren|anh ay|chi ay|ong ay|"
+           r"ba ay|co ay|ho|nguoi ta|hai ong|hai ba)")
+_KE_LAI_VI2_RE = re.compile(r"^\s*(?:theo\s+" + _CHU_VI + r"\b(?:\s+thi)?\b|" + _CHU_VI + r"\b[^,.;:!?]{0,30}?\b"
+                            r"(?:bao|noi|bao la|noi la|yeu cau|muon|cho biet|dan|nhac|day|doi|can)\b)")
+_CHU_EN = (r"(?:(?:my|our|the|a|his|her|their)\s+)?(?:boss|manager|director|supervisor|superior|customer|client|"
+           r"management|he|she|they|someone|people)")
+_KE_LAI_EN_RE = re.compile(r"^\s*(?:according to\s+" + _CHU_EN + r"\b|" + _CHU_EN + r"\b[^,.;:!?]{0,30}?\b"
+                           r"(?:said|says|told|tells|wants?|wanted|asked|asks|requested|requires?|required|mentioned|"
+                           r"thinks?|expects?|needs?|insists?)\b)")
+_LENH_EN_RE = re.compile(r"(?<!\bis )(?<!\bwas )(?<!\bbe )(?<!\bare )\b(?:set|apply|save|change|update|configure|"
+                         r"please|store)\b")
+_KO_CHU = r"(?:사장|부장|팀장|과장|이사|대표|고객|매니저|상사|감독|그분|그 사람|그가|그녀|그들|저분|거래처)"
+_KE_LAI_KO_RE = re.compile(r"^\s*(?:우리\s*|저희\s*)?" + _KO_CHU + r"[^,.;:!?]{0,40}?"
+                           r"(?:라고|이래|래요|래\b|대요|대\b|랍니다|라던데|라네|라는데|하더라|하던데|말씀|말로는|말에 따르면|"
+                           r"원하|원해|요구|지시|얘기|이야기|했어|했다|했습니다|했대|하셨)")
+_LENH_KO_RE = re.compile(r"(?:설정|저장|적용|변경|지정|입력|바꿔|등록)\s*(?:하라고|해\s*줘|해\s*주세요|하세요|해라|하라)")
+
+
 def _la_loi_ke_lai(cau: Any, chuan: Any) -> bool:
     try:
         c = chuan(str(cau or "")[:400])
         m = _KE_LAI_RE.match(c)
-        if not m:
-            return False
-        return _LENH_RE.search(c[m.end():]) is None
+        if m:
+            return _LENH_RE.search(c[m.end():]) is None
+        m = _KE_LAI_VI2_RE.match(c)
+        if m:
+            return _LENH_RE.search(c[m.end():]) is None
+        m = _KE_LAI_EN_RE.match(c)
+        if m:
+            return _LENH_EN_RE.search(c[m.end():]) is None
+        if _KE_LAI_KO_RE.match(c):
+            return _LENH_KO_RE.search(c) is None
+        return False
     except Exception:  # noqa: BLE001
         return False
 
