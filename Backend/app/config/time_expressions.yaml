@@ -327,9 +327,13 @@ expressions:
   - key: since_month
     rule: since_month
     patterns:
-      vi: ['t[uừ]\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])']
-      en: ['\bsince\s+(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*(?:,\s*)?(?P<year>\d{4}))?']
-      ko: ['(?:(?P<year>\d{4})\s*년\s*)?(?P<month>1[0-2]|0?[1-9])\s*월\s*부터\s*(?:지금|현재)']
+      # B65-8b-b: "tu DAU thang 9 toi nay" / "since early September" / "9월 초부터 지금" = tu ngay 1 thang do (truoc: mau
+      # month_to_date o duoi bo so thang -> ra 01/10). Chi "dau" (ngay 1) moi dong nghia voi tu-thang; "cuoi/giua" van hoi lai.
+      vi: ['t[uừ]\s*(?:[dđ][aầ]u\s*)?th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])']
+      en:
+        - '\bsince\s+(?:(?:early|the\s+(?:beginning|start)\s+of)\s+)?(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*(?:,\s*)?(?P<year>\d{4}))?'
+        - '\bfrom\s+(?:early|the\s+(?:beginning|start)\s+of)\s+(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*(?:,\s*)?(?P<year>\d{4}))?\s+(?:to|until|till)\s+(?:now|today|date)\b'
+      ko: ['(?:(?P<year>\d{4})\s*년\s*)?(?P<month>1[0-2]|0?[1-9])\s*월\s*(?:초\s*)?부터\s*(?:지금|현재)']
 
   # --------------------------------------------------- tu dau ky den hom nay
   - key: year_to_date
@@ -350,9 +354,10 @@ expressions:
     rule: to_date
     params: {unit: month}
     patterns:
-      vi: ['t[uừ]\s*[dđ][aầ]u\s*th[aá]ng']
+      # B65-8b-b: sau "thang" la so ("tu dau thang 9 ...") la thang do, khong phai thang nay; "9월초부터" cung vay.
+      vi: ['t[uừ]\s*[dđ][aầ]u\s*th[aá]ng(?!\s*\d)']
       en: ['\bmonth\s*to\s*date\b', '\bmtd\b']
-      ko: ['월초\s*부터', '이번\s*달\s*초\s*부터']
+      ko: ['(?<!\d)월초\s*부터', '이번\s*달\s*초\s*부터']
   - key: week_to_date
     rule: to_date
     params: {unit: week}
@@ -738,7 +743,7 @@ expressions:
     patterns:
       vi: ['tu[aầ]n\s*n[aà]y', 'tu[aầ]n@KT@hi[eệ]n@KT@(?:t[aạ]i|nay)']
       en: ['\bthis\s+week\b', '\bcurrent@KT1@week\b']
-      ko: ['이번\s*주']
+      ko: ['이번\s*주(?![요문])']
   - key: last_week
     rule: fixed
     params: {what: last_week}
@@ -746,7 +751,7 @@ expressions:
       # B65-8b: "tuan trc" (viet tat) cung la tuan truoc; \b de "trc" khong dinh chu khac
       vi: ['tu[aầ]n\s*(?:tr[uư][oớ]c|r[oồ]i|trc\b)', 'tu[aầ]n@KT@(?:ngoái|v[uừ]a@KT@(?:r[oồ]i|qua))']
       en: ['\blast\s+week\b']
-      ko: ['지난\s*주', '저번\s*주']
+      ko: ['지난\s*주(?![요문])', '저번\s*주(?![요문])']
   # B65-8b: ngay TRAN "15.10", "20/9" (khong chu "ngay"): chi doc khi dung dau cau hoac ngay sau ngay/hom/vao/on
   # (neu khong "version 15.10", "tien do 3/4", "A20/9" la ma / so). Them: khong dinh so/chu/"."/"/"/"-" hai phia
   # ("3/9/2026-001", "A20/9"); khong don vi do / ca / ver ngay sau ("15.10 kg", "1/2 ca", "20.9 ver"); khong la mot dau
@@ -757,10 +762,10 @@ expressions:
     rule: day
     patterns:
       vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\b',
-           '(?:(?<=\bng[aà]y\s)|(?<=\bh[oô]m\s)|(?<=\bv[aà]o\s)|(?<=\bon\s))(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+           '(?:(?<=\bng[aà]y\s)|(?<=\bh[oô]m\s)|(?<=\bv[aà]o\s)|(?<=\bon\s))(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
            # B65-8b S2: ngay tran DAU CAU ('15.10 ...') chi doc khi liền sau la het cau / dau cau / tu chi doi tuong MES /
            # ma co chu+so (CA01) — moi tu khac ('3.5 tan', '12.5 ngay', '7.5 kW') mo ho -> khong doc ngay (khong doan).
-           '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|(?:line|ca|m[aáà]y|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
+           '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|\d{1,2}[.:h]\d{2}\s*@GACH@\s*\d{1,2}[.:h]\d{2}(?![\w:.])|(?:line|ca|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
       en: ['\bon\s+(?P<day>\d{1,2})/(?P<month>\d{1,2})\b']
       ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일']
   # "ngay 15-10": gach CHI sau chu "ngay" va chi khi ngay > thang (rule day, params gach: D <= M -> hoi lai, vi
@@ -870,7 +875,8 @@ expressions:
     patterns:
       vi: ['(?<!\d)(?<!\d\s)(?<!m[oộ]t\s)(?<!nh[uữ]ng\s)(?<!c[aá]c\s)(?<!h[aằ]ng\s)(?<!v[aà]i\s)(?<!m[aấ]y\s)(?<!hai\s)(?<!ba\s)(?<!b[oố]n\s)(?<!th[uứ]\s[2-7]\s)(?<!th[uứ]\shai\s)(?<!th[uứ]\sba\s)(?<!th[uứ]\st[uư]\s)(?<!th[uứ]\sn[aă]m\s)(?<!th[uứ]\ss[aá]u\s)(?<!th[uứ]\sb[aả]y\s)(?<!ch[uủ]\snh[aậ]t\s)\btu[aầ]n\s*(?:sau|t[oớ]i)(?![^\W\d_])(?!\s*(?:khi\b|nay\b|gi[oờ]\b|[dđ][aâ]y\b|\d))']
       en: ['\bnext\s+week\b']
-      ko: ['다음\s*주(?!\s*차)']
+      # B65-8b-b: 주요 (chu yeu) / 주문 (don hang) khong phai 'tuan'
+      ko: ['다음\s*주(?!\s*차)(?![요문])']
   - key: next_month
     rule: fixed
     params: {what: next_month}

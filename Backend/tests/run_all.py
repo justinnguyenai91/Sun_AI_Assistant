@@ -1076,6 +1076,10 @@ UNIT = [
     ("B65-8e — 'sáng 7-9', '7-9 tối', '7-9 in the morning', '오전 7-9시' đọc theo buổi; buổi mâu thuẫn → hỏi lại; "
      "'line 7-9' trơn và dải có đơn vị đo vẫn không là khung giờ",
      ["tests/test_b65_8e.py"], ""),
+    # <1 s, khong Groq/MES: B65-8b-b — "tu dau thang 9 toi nay" dung thang 9; ngay tran + khung gio chu so; "20/9 ca sang"; "2.5 may"
+    ("B65-8b-b — 'từ đầu tháng 9 tới nay'/'since early September' = 01/09→hôm nay; '31/12 8.30-9.30'; '20/9 ca sáng' là ngày; "
+     "'2.5 máy chạy'/'10.5 NG' không là ngày; '다음 주요' không là tuần sau",
+     ["tests/test_b65_8b_b.py"], ""),
     # <1 s, khong Groq/MES: tester S3 cua B65-8e (ca 'nen sua sau' con HONG co chu y -> S1 quyet)
     ("B65-8e tester S3 — buổi + hai vế trần + đơn vị ngày/tháng (오후 7-9월) không thành khung giờ; night 9-11 không giờ sai",
      ["tests/test_b65_8e_tester.py"], ""),
