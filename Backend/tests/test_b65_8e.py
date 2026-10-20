@@ -91,10 +91,13 @@ for q in ("line 7-9 hôm qua", "7-9 hôm qua", "model 7-9 hôm qua", "sáng nay 
 
 # Dai so do co don vi: buoi sat cum cung khong bien thanh khung gio
 for q in ("sáng 2-5 kg hôm qua", "sáng 0.25-8 mm hôm qua", "chiều 2-4 mm hôm qua", "tối 7-9 độ hôm qua",
-          "sáng 7-9 phút hôm qua", "sáng 2-5 cái hôm qua", "7-9시간 전 어제"):
+          "sáng 2-5 cái hôm qua", "7-9시간 전 어제"):
     r = k(q)
     check("so do khong thanh khung '%s'" % q, r is not None and r[0] == "yesterday", r)
     check("so do khong cum time_window '%s'" % q, not khung(q), khung(q))
+# B65-8f vong 3 (quyet S1 20/10): buoi + don vi THOI GIAN that + moc -> hoi lai, khong bo buoi im lang thanh ca ngay
+check("buoi + phut + hom qua -> hoi lai", [x["loai"] for x in khung("sáng 7-9 phút hôm qua")] == ["hoi_lai"],
+      khung("sáng 7-9 phút hôm qua"))
 
 # Chuoi dai (ReDoS): tu buoi + nhieu cum tran khong duoc lam cham
 import time  # noqa: E402

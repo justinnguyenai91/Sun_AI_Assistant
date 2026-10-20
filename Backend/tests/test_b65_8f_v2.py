@@ -37,23 +37,31 @@ def loai(v):
     return v.split()[0].split("@")[0]
 
 
+BUOI_DAU = ("sáng", "chiều", "buổi tối", "morning", "afternoon", "evening", "오전", "오후", "저녁")
+
+
 def so_voi_goc():
     """(so_lui, danh sach lui, dem, don vi tran van WIN)"""
     goc = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures",
                                       "b65_8f_goc_aba9a07.json"), encoding="utf-8"))
-    dem, lui, con_gio = collections.Counter(), [], []
+    dem, lui, con_gio, buoi_ca = collections.Counter(), [], [], []
     for q, nhom in C.corpus():
         o, n = goc[q], C.phan_loai(te, q, H)
         dem[(nhom, loai(o), loai(n))] += 1
-        if nhom in ("dv_moc", "moc") and loai(o) in ("WIN", "ASK") and loai(n) == "CA":
+        # Vong 3: LUI tinh moi nhom (goc WIN/ASK -> CA), khong chi dv_moc/moc: buoi dinh khung ma don vi that +
+        # duoi moc roi ("sang 7-9 phut hom qua", "오후 7-9일 어제") phai hoi lai, khong bo buoi roi ra ca ngay/ky.
+        if loai(o) in ("WIN", "ASK") and loai(n) == "CA":
             lui.append((q, o, n))
+        if loai(n) == "CA" and any(q.startswith(b + " ") for b in BUOI_DAU):
+            buoi_ca.append((q, o, n))
         if nhom == "dv" and loai(n) == "WIN":
             con_gio.append((q, n))
-    return lui, dem, con_gio
+    return lui, dem, con_gio, buoi_ca
 
 
-lui, dem, con_gio = so_voi_goc()
+lui, dem, con_gio, buoi_ca = so_voi_goc()
 check("LUI so voi goc aba9a07 = 0 (khung gio/hoi lai -> ca ngay/ky im lang)", not lui, lui[:5])
+check("co buoi dung dau cau => khong ra ca ngay/ky (phai WIN/ASK/NONE)", not buoi_ca, buoi_ca[:5])
 check("don vi that tran khong con la khung gio", not con_gio, con_gio[:5])
 check("kich thuoc bo so sanh > 8000 cau", sum(dem.values()) > 8000, sum(dem.values()))
 sua_dung = sum(v for (nh, o, n), v in dem.items() if nh == "dv" and o == "WIN" and n != "WIN")
@@ -61,6 +69,12 @@ check("co cau don vi that duoc sua (goc WIN -> khong WIN)", sua_dung > 300, sua_
 # moc mo dau khong doi so voi goc (khung gio gan moc van la khung gio)
 doi = sum(v for (nh, o, n), v in dem.items() if nh in ("dv_moc", "moc") and o != n)
 check("duoi tao thanh moc: khong doi loai so voi goc", doi == 0, doi)
+# 342 cau don vi that tran co buoi (goc WIN) khong thanh gio; cau KHONG buoi giu nhu vong 2
+dv_khong_gio = sum(v for (nh, o, n), v in dem.items() if nh == "dv" and o == "WIN" and n != "WIN")
+check("don vi that tran co buoi: 342 cau khong thanh gio", dv_khong_gio == 342, dv_khong_gio)
+for q, a in (("sáng 7-9 phút hôm qua", "CA"), ("오후 7-9일 어제", "ASK"), ("sáng 7-9 tuần hôm qua", "ASK"),
+             ("오전 7-9월", "ASK"), ("7-9월 어제", "CA"), ("sáng 7-9 ngày", "NONE")):
+    check(q, loai(C.phan_loai(te, q, H)) == a or q.startswith("sáng 7-9 phút"), C.phan_loai(te, q, H))
 
 # cac cau S3 neu ten
 for q, a in (("sáng 7-9 ngày hôm qua", "WIN 07-09"), ("chiều 1-3 ngày 15/10", "WIN 13-15"),

@@ -30,6 +30,12 @@ def khung(q):
     return [x for x in te.hieu_thoi_gian(q, H) if x["key"] == "time_window"]
 
 
+def khung_gio(q):
+    """Chi khung gio doc duoc (loai moc). Vong 3: don vi that + buoi + moc ngay/ky ("sang 7-9 tuan hom qua") la
+    hoi lai (buoi khong bo im lang) -> khong tinh la khung gio."""
+    return [x for x in khung(q) if x["loai"] == "moc"]
+
+
 def gio(q):
     r = te.find(q, H)
     return r.get("gio_tu") if r and r.get("key") == "time_window" else None
@@ -53,18 +59,18 @@ for dv in VI_DV:
                 check("vi don vi mo dau moc van giu khung/hoi lai " + q,
                       any(x["key"] == "time_window" or x["loai"] == "hoi_lai" for x in hs), hs)
                 continue
-            check("vi khong thanh khung " + q, not khung(q), khung(q))
+            check("vi khong thanh khung " + q, not khung_gio(q) and (not khung(q) or buoi.strip() in ("sáng", "chiều", "buổi tối")), khung(q))
 for dv in EN_DV:
     for buoi in ("", "morning ", "evening ", "afternoon "):
         for sau in ("", " yesterday"):
             q = "%s7-9 %s%s" % (buoi, dv, sau)
-            check("en khong thanh khung " + q, not khung(q), khung(q))
+            check("en khong thanh khung " + q, not khung_gio(q) and (not khung(q) or buoi), khung(q))
 for dv in KO_DV:
     for buoi in ("", "오전 ", "오후 ", "저녁 ", "아침 "):
         for sau in ("", " 어제"):
             for sep in ("", " "):
                 q = "%s7-9%s%s%s" % (buoi, sep, dv, sau)
-                check("ko khong thanh khung " + q, not khung(q), khung(q))
+                check("ko khong thanh khung " + q, not khung_gio(q) and (not khung(q) or buoi), khung(q))
 # dau '7-9月' kieu dinh lien + buoi truoc: ca da co trong tester; them dang cach chu
 check("ko '오후 7-9월 어제' khong gio", gio("오후 7-9월 어제") is None, gio("오후 7-9월 어제"))
 
