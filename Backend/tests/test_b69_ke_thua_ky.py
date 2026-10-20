@@ -312,7 +312,7 @@ def _mo_ta(code, body):
 
 # Cau co tu chi thoi gian ma find() KHONG doc duoc
 CAU_KHONG_DOC = [
-    ("hqua line A", P_SL), ("sl hnay", P_SL), ("tuần trc lỗi thế nào", P_LOI), ("sáng nay line BA00", P_SL),
+    ("hqua line A", P_SL), ("sl hnay", P_SL), ("tuần trc lỗi thế nào", P_LOI),  # B65-8g (S1): "sáng nay" = cả ngày hôm nay, find() đọc được → bỏ khỏi đây
     ("this morning output", P_SL), ("còn DJVN hqua", P_SL), ("tại sao hqua line A lỗi nhiều", P_LOI),
     ("hôm wa sản lượng", P_SL), ("bữa qua lỗi bao nhiêu", P_LOI), ("tối qua line A", P_SL), ("HQUA line A", P_SL),
     ("sản lượng gần đây", P_SL), ("dạo này lỗi thế nào", P_LOI), ("recently output by line", P_SL),
