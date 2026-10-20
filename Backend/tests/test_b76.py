@@ -98,8 +98,11 @@ try:
         c = DH.cau_khung_chua_toi(cau, "vi")
         check("3 21:30 %r: khung da qua / khong khung -> None (%s)" % (cau, c), c is None)
     src = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-    check("3 app._tra_chan_ca noi cau_khung_chua_toi truoc cau chung",
-          "dau_hieu_ca.cau_khung_chua_toi(user_input, locale)" in src)
+    # B76 v2: ca hai nhanh cau co dinh (cong B70a _tra_chan_ca + nhanh som chua_co_cong_cu) qua mot helper; hanh vi
+    # /analyze vi/en/ko do test_b76_tester (S1) kiem.
+    check("3 app: helper _them_khung_chua_toi dung cau_khung_chua_toi, goi o >= 2 nhanh cau co dinh",
+          "dau_hieu_ca.cau_khung_chua_toi(text, locale)" in src
+          and src.count("_them_khung_chua_toi(") >= 3)
 finally:
     gio_vn.bay_gio = _GOC
 
