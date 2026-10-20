@@ -378,8 +378,8 @@ def case_kho_that():
 # ---------------------------------------------------------------- (m) dot bien
 def case_mutants():
     real_load = oe.OeeService._load_dw_oee
-    m = H._mut(real_load, '        if r["out_qty"] or r["ideal_minutes"] or r["no_tact_qty"]:',
-               '        if (r["out_qty"] or r["ideal_minutes"] or r["no_tact_qty"]) '
+    m = H._mut(real_load, '        if r["actual_qty"] or r["ideal_minutes"] or r["no_tact_qty"]:',
+               '        if (r["actual_qty"] or r["ideal_minutes"] or r["no_tact_qty"]) '
                'and r["work_minutes"] is not None:', oe)
     check("(m) tao duoc dot bien 'chi ngay co lich'", m is not None)
     if m:

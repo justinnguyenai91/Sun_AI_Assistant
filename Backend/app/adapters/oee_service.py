@@ -842,7 +842,9 @@ class OeeService:
             # vd DJVN truoc go-live 06/2026: kho cat dong truoc moc, API van co -> tra 0 la noi doi
             logger.warning("[DW] OEE %s %s..%s: kho thieu thang %s -> duong API", code, d_from, d_to, miss)
             return None
-        scan_rows = sum(1 for r in rows if r["out_qty"] > 0)
+        # B65-3d L3b: doi ten cot kho -> ten chuan cua chi_so (cung bang anh xa voi gop) truoc khi dung
+        rows = chi_so.chuan_kho(rows)
+        scan_rows = sum(1 for r in rows if r["actual_qty"] > 0)
         if not scan_rows:
             # Ca khoang khong co san luong: _view_oee se ghi "co the thieu quyen PP01010101" — sai voi kho -> API
             logger.warning("[DW] OEE %s %s..%s: kho khong co san luong -> duong API", code, d_from, d_to)
@@ -859,16 +861,16 @@ class OeeService:
                 # Khong lich giu ngoai cal_proc (khong phai 0 phut): nhom chi co ngay khong lich -> OA trong
                 proc_line[ln] = ln
                 cal_proc[(ln, d, "?")] += r["work_minutes"]
-            if r["line_loss_minutes"]:
+            if r["loss_minutes"]:
                 line_loss.append({"line": ln, "process": None, "date": d, "shift": "?",
-                                  "minutes": r["line_loss_minutes"], "productive": True, "classification": None,
+                                  "minutes": r["loss_minutes"], "productive": True, "classification": None,
                                   "loss_cls": None, "reason": None})
-            if r["out_qty"] or r["ideal_minutes"] or r["no_tact_qty"]:
-                scans.append({"line": ln, "date": d, "po": "", "qty": r["out_qty"],
+            if r["actual_qty"] or r["ideal_minutes"] or r["no_tact_qty"]:
+                scans.append({"line": ln, "date": d, "po": "", "qty": r["actual_qty"],
                               "ideal_minutes": r["ideal_minutes"], "no_tact_qty": r["no_tact_qty"]})
                 no_tact_total += r["no_tact_qty"]
-            if r["defect_qty_manual"]:
-                defects.append({"line": ln, "date": d, "qty": r["defect_qty_manual"]})
+            if r["defect_qty"]:
+                defects.append({"line": ln, "date": d, "qty": r["defect_qty"]})
 
         plan["dw_source"] = "sun_core"
         from app.planner.factory_registry import display_name
