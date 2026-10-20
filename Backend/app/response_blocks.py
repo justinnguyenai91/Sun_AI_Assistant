@@ -689,8 +689,16 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
     # nguyen trong khoi text, dung thu tu nguoi dung phai thay (H74 truoc), khong gan nham code time_defaulted.
     td = resp.get("time_defaulted")
     first, _, rest = text.partition("\n\n")
-    if (isinstance(td, dict) and first.startswith("ℹ️") and "\n" not in first
-            and str(td.get("from") or "\0") in first and str(td.get("to") or "\0") in first):
+    # B65-7c P3 (a): app.py gan co time_note_first (True/False) = cau mac dinh ky co dung dau van ban hay khong -> tin co,
+    # khong do chuoi from/to (cau tra loi co the chua chuoi giong vay). Khong co co (duong khac) -> dung cach do cu.
+    co_dau = resp.get("time_note_first")
+    if isinstance(co_dau, bool):
+        tach_duoc = co_dau and "\n" not in first
+    else:
+        tach_duoc = (first.startswith("ℹ️") and "\n" not in first
+                     and str(td.get("from") or "\0") in first and str(td.get("to") or "\0") in first) \
+            if isinstance(td, dict) else False
+    if isinstance(td, dict) and tach_duoc:
         blocks.append({"type": "notice", "level": "info", "code": "time_defaulted",
                        "message": first.replace("ℹ️", "").strip(),
                        "period": {"from": td.get("from"), "to": td.get("to")}})

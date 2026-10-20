@@ -79,9 +79,48 @@ TEN_CAN_TU_TRUOC = {"motor", "base", "press", "magnet", "cover", "shaft"}
 _data: Optional[Dict[str, Any]] = None
 
 
+# Ky tu vo hinh (Cf) hay lot vao cau dan tu Excel / Zalo / web. KHONG bo han (b07g: "ROTOR<ZWSP>A" khong duoc dinh
+# thanh ROTORA mà doan). Chi khi no dung NGAY SAU mot tu loai ("process<ZWSP>X") moi doi thanh dau cach: o do no luon
+# la dau tach tu loai khoi ten, bo di thi dinh ("processfusing") va tu loai mat -> loc lang le sai loai (B65-7c P3 c).
+# Lop "vo hinh" theo Unicode, khong liet ke tay (danh sach tay tung sot U+00AD, U+2061-2064, LRM/RLM): moi ky tu Cf
+# (dinh dang) hoac Zs khac dau cach thuong. Dung 1 lan luc nap module, khong goi unicodedata tren chuoi nguoi dung.
+def _lop_vo_hinh() -> str:
+    import unicodedata
+
+    cac = []
+    for cp in list(range(0x30000)) + list(range(0xE0000, 0xE1000)):
+        ch = chr(cp)
+        cat = unicodedata.category(ch)
+        if cat == "Cf" or (cat == "Zs" and ch != " "):
+            cac.append("\\U%08x" % cp)
+    return "".join(cac)
+
+
+_VO_HINH = _lop_vo_hinh()
+_TU_LOAI_VO_HINH_RE = re.compile(r"(?<!\w)((?:%s))[\s%s]*[%s][\s%s]*" % ("|".join(p for p, _ in _TU_LOAI), _VO_HINH, _VO_HINH, _VO_HINH))
+
+
+# B65-7c P3 (d): danh sach hoi lai toi da bay nhieu dong; con lai gom thanh "va M muc khac" (M dem tu du lieu).
+# Danh muc lon (hang tram ma cho mot ten) khong duoc do het vao mot cau hoi.
+HOI_LAI_TOI_DA = 8
+
+
+def rut_gon_dong(dong: Any, locale: Any = "vi", toi_da: int = HOI_LAI_TOI_DA) -> str:
+    """Noi cac dong gach dau dong thanh mot khoi, cat o `toi_da` dong + "và M mục khác" / "and M more" / "외 M개".
+    M = so dong that bi cat (len(dong) - toi_da), khong phai hang so. Du `toi_da` dong thi khong them dong nao."""
+    ds = [str(d) for d in (dong or [])]
+    if len(ds) <= toi_da:
+        return "\n".join(ds)
+    m = len(ds) - toi_da
+    lg = str(locale or "vi").lower()
+    tail = ("외 %d개" % m) if lg.startswith("ko") else (("and %d more" % m) if lg.startswith("en") else ("và %d mục khác" % m))
+    return "\n".join(ds[:toi_da] + [tail])
+
+
 def chuan(s: Any) -> str:
     """Khoa so khop: bo dau, chu thuong, bo nhay don (ASS'Y = ASSY), gop khoang trang."""
     t = _fold(str(s or "")).replace("'", "").replace("’", "")
+    t = _TU_LOAI_VO_HINH_RE.sub(r"\1 ", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -470,4 +509,4 @@ def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
                      % (l_en, ten, nm, ten, len(opts), c_ens),
                "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) 서로 다른 %s %d개에 해당합니다 — 어느 것을 말씀하시나요?"
                      % (nm, l_ko, ten, ten, c_ko, len(opts))}[ngon]
-    return cau + "\n" + "\n".join("• **%s** (%s)" % (nhan_lua_chon(o), nhan_loai(o.get("loai"), ngon)) for o in opts)
+    return cau + "\n" + rut_gon_dong(["• **%s** (%s)" % (nhan_lua_chon(o), nhan_loai(o.get("loai"), ngon)) for o in opts], ngon)
