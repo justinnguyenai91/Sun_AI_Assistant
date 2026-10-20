@@ -167,6 +167,8 @@ UNIT = [
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
     ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
     ("MUSE-C20 (B08e4): phan_trang — totalPages/MES_MAX_PAGES lạ không văng, trang đầy không rõ tổng ghi chú", ["tests/test_phan_trang_muse.py"], ""),
+    ("MUSE-C21: wh/supply _fetch qua phan_trang (Muse)", ["tests/test_phan_trang_kho_muse.py"], ""),
+    ("MUSE-C21 tester S3: _fetch wh/supply theo lớp + so gốc", ["tests/test_muse_c21_tester.py"], ""),
     ("MUSE-C22: views_service số/ngày/vỏ qua luật chung (Muse)", ["tests/test_views_so_muse.py"], ""),
     ("MUSE-C22 tester S3: phá số/ngày/vỏ/nhãn + so gốc 4 view", ["tests/test_muse_c22_tester.py"], ""),
     ("MUSE-C13: chi_ra_top mã/tên an toàn (Muse)", ["tests/test_chi_ra_top_ten_muse.py"], ""),

@@ -318,5 +318,5 @@ for tag, svc, path in SERVICES:
     else:
         check("%s so-cu %d bo" % (tag, NCMP), True)
 
-print("DAT - 0 loi / %d ca" % total if fails == 0 else "HONG - %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(0 if fails == 0 else 1)
