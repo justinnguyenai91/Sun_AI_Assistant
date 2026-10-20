@@ -49,7 +49,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from . import data_notes, mes_gateway, mes_token, phan_trang
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
 
@@ -474,8 +474,9 @@ class OeeService:
         try:
             items = await self._fetch_all(factory, "/work-calendar/search",
                                           {**common, "from": d.isoformat(), "to": d.isoformat()}, token=token)
-        except MesAuthError:
-            logger.info("[LichCa] %s: khong co quyen lich ca (MD01010203)", factory)
+        except MesAuthError as e:
+            # B62d: luong phu nen khong nem lai, chi ghi nhan token hay quyen de van hanh phan biet
+            logger.info("[LichCa] %s: MES tu choi (%s)", factory, "token" if la_loi_token(e) else "quyen")
             return None
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
             logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
@@ -711,8 +712,10 @@ class OeeService:
 
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
-        except MesAuthError:
-            logger.info("[DW] dung %s: token bi tu choi khi kiem -> duong API", scope)
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+                raise
+            logger.info("[DW] dung %s: MES tu choi quyen khi kiem -> duong API", scope)
             return None
         if res is None:
             return None
@@ -820,8 +823,10 @@ class OeeService:
 
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
-        except MesAuthError:
-            logger.info("[DW] OEE: token bi tu choi khi kiem -> duong API")
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+                raise
+            logger.info("[DW] OEE: MES tu choi quyen khi kiem -> duong API")
             return None
         if res is None:
             return None

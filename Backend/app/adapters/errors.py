@@ -9,6 +9,20 @@ class MesAuthError(Exception):
         super().__init__(f"{endpoint}: {self.detail}")
 
 
+def la_loi_cau_hinh(e) -> bool:
+    """601 thieu/sai FeatureCode = loi CAU HINH cua Sun (khong phai token, khong phai quyen nguoi dung)."""
+    d = str(getattr(e, "detail", "") or "").lower()
+    return "feature_code" in d or "featurecode" in d
+
+
+def la_loi_token(e) -> bool:
+    """Token bi MES tu choi that (het han / hong): TokenHong hoac HTTP 401/601. 403 (thieu quyen that) va status
+    None thi KHONG. Loi cau hinh FeatureCode cung la 601 nhung van tinh la token o day: noi goi vua nem lai
+    (app.py tach nhan bang la_loi_cau_hinh). Import lazy: mes_token import errors (tranh vong lap)."""
+    from app.adapters.mes_token import TokenHong
+    return isinstance(e, TokenHong) or getattr(e, "status", None) in (401, 601)
+
+
 class ThieuNhaMay(Exception):
     """Ke hoach khong co ma nha may: phai HOI LAI nguoi dung (luat cung 6).
 

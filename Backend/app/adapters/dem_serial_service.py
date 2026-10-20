@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.dw import gio_vn
 
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 
 logger = logging.getLogger(__name__)
 
@@ -386,7 +386,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
            "ko": "MES에서 데이터를 가져오지 못해 시리얼 수를 제공하지 않습니다."}
     try:
         items = await svc._fetch_all(routing, SCAN_PATH, params, token)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+            raise
         return {"chat_text": _ngon(locale, "Tài khoản hiện tại chưa có quyền xem kết quả sản xuất (MES từ chối) nên mình không đếm được serial, không đưa số.",
                                    "Your account has no permission to view production results (MES refused), so no serial count is given.",
                                    "현재 계정에는 생산 실적 조회 권한이 없어(MES 거부) 시리얼 수를 제공하지 않습니다."), "rows": []}

@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.dw import gio_vn
 
 from . import data_notes
-from .errors import MesAuthError, ThieuNhaMay
+from .errors import MesAuthError, ThieuNhaMay, la_loi_token
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,9 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                        "Warehouse lookup needs the asker's MES token to confirm access.")
     try:
         ok = await get_supply_service()._token_ok(routing, token, _thang_kiem(f))
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
+            raise
         ok = None
     except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong doc kho
         logger.warning("[tra_kho] kiem token loi %s", type(e).__name__)

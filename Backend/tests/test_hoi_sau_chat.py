@@ -712,8 +712,14 @@ try:
                                                                      "session_id": "b11b2"}},
                         headers={"Authorization": "Bearer " + API_KEY})
         b = r.json()
-        check("14c kiem token tra %d: HTTP 200, ve duong cu, 0 SQL kho (%s)" % (st, Kho.calls),
-              r.status_code == 200 and is_fallback(b) and kho_sql() == 0)
+        if st == 500:
+            check("14c kiem token tra %d: HTTP 200, ve duong cu, 0 SQL kho (%s)" % (st, Kho.calls),
+                  r.status_code == 200 and is_fallback(b) and kho_sql() == 0)
+        else:
+            # B62d: 401/601 = token nguoi dung het han -> khong lui ve duong cu (nuot loi) ma bao no_permission
+            # (app.py gan nhan token_het_han cho meter), van 0 SQL kho
+            check("14c kiem token tra %d: HTTP 200, no_permission, 0 SQL kho (%s / %s)" % (st, Kho.calls, b.get("error")),
+                  r.status_code == 200 and b.get("error") == "no_permission" and kho_sql() == 0)
     reset()
     _req0 = mes_gateway.request
 
