@@ -55,6 +55,11 @@ def check(name, cond, got=None):
         print("SAI ", name, "" if got is None else "-> %r" % (got,))
 
 
+def dat_gio(y, m, d, h, mi=0):
+    moc = dt.datetime(y, m, d, h, mi, tzinfo=VN)
+    gio_vn.bay_gio = lambda now=None: _ORIG(now if now is not None else moc)
+
+
 def dat_ngay(y, m, d):
     moc = dt.datetime(y, m, d, 10, 0, tzinfo=VN)
     gio_vn.bay_gio = lambda now=None: _ORIG(now if now is not None else moc)
@@ -160,6 +165,21 @@ def bo_kiem(api):
     r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"))
     check("A4 kho tat -> 0 luot kho", k.so_luot_kho() == 0, k.goi)
     check("A5 kho tat -> ghi chu, khong so", isinstance(r, list) and r and not r[0]["co"] and r[0]["ghi_chu"], r)
+
+    # --- A'. ca dem: ngay SX 06:00 -> 06:00 (ky hom qua van mo luc 00:00-05:59)
+    dat_gio(2026, 10, 16, 2)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-10-15", "2026-10-15"))
+    check("A6 02:00 hoi 'hom qua' (to = D-1) -> ky mo, None, 0 luot kho", r is None and k.so_luot_kho() == 0, (r, k.goi))
+    dat_gio(2026, 10, 16, 6)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-10-15", "2026-10-15"))
+    check("A7 06:00 hoi 'hom qua' -> ky dong, doc kho", bool(r) and r[0]["co"] and k.so_luot_kho() > 0, (r, k.goi))
+    dat_gio(2027, 1, 1, 2)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-12-01", "2026-12-31"))
+    check("A8 01/01 02:00 hoi thang 12 -> ky mo, 0 luot kho", r is None and k.so_luot_kho() == 0, (r, k.goi))
+    dat_ngay(2026, 10, 15)
 
     # --- B. ky dong thang / ngay / quy
     k = KhoGia(po=po_theo_khoang)
@@ -311,7 +331,11 @@ def dot_bien(api):
         return (round(sum(v) / len(v), 2), "") if v else (None, "khong")
     chay_dot("trung binh % thay Σ/Σ", lambda: setattr(MOC, "_gop_ls", tb_pct), lambda: setattr(MOC, "_gop_ls", goc_gop))
     chay_dot("bo dieu kien ky dong",
-             lambda: setattr(A, "_lich_su_cho_bang", sua(" or gio_vn.ky_con_chay(k_den, _gio_hien_tai().date())", "")),
+             lambda: setattr(A, "_lich_su_cho_bang", sua(" or _lc.ky_con_chay_sx(k_den)", "")),
+             lambda: setattr(A, "_lich_su_cho_bang", goc))
+    chay_dot("ky mo theo ngay LICH (loi ca dem)",
+             lambda: setattr(A, "_lich_su_cho_bang", sua("_lc.ky_con_chay_sx(k_den)",
+                                                          "gio_vn.ky_con_chay(k_den, _gio_hien_tai().date())")),
              lambda: setattr(A, "_lich_su_cho_bang", goc))
     A._API_GIA = api
     chay_dot("goi API thay khi kho loi",

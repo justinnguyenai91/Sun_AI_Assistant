@@ -1671,6 +1671,7 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
     kho do ca nha may nen so voi bang loc la lech pham vi -> bo + ghi chu. Khong nem loi."""
     try:
         from app.ai import moc_noi_tai as _mn
+        from app.ai import lich_ca as _lc
         from app.adapters import dw_reader as _dw
         from app.planner import chi_so as _cs
 
@@ -1679,7 +1680,9 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
         s = nguon if isinstance(nguon, dict) else {}
         k_tu, k_den = str(s.get("from") or "")[:10], str(s.get("to") or "")[:10]
         a, b = _mn._ngay(k_tu), _mn._ngay(k_den)
-        if a is None or b is None or b < a or gio_vn.ky_con_chay(k_den, _gio_hien_tai().date()):
+        # Ky mo theo NGAY SX (06:00): 00:00-05:59 ky hom qua van mo (cung luat nhan_dinh). calendar_range_closed ben duoi
+        # giu nghia lich (kho chot theo thang lich) - dung nghia cua kho.
+        if a is None or b is None or b < a or _lc.ky_con_chay_sx(k_den):
             return None
         t = next((x for x in _CHI_SO_LICH_SU if _cs.gop(rows, x).get("gop")), None)
         if t is None:
