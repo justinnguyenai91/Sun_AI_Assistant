@@ -102,7 +102,7 @@ class WhService:
                     detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
                 except Exception:
                     detail = resp.text[:120]
-                raise MesAuthError(path, str(detail))
+                raise MesAuthError(path, str(detail), status=resp.status_code)
             resp.raise_for_status()
             d = resp.json()
             data = d.get("data", d) if isinstance(d, dict) else d

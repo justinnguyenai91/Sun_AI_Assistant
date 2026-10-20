@@ -370,7 +370,7 @@ class OeeService:
                     detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
                 except Exception:
                     detail = resp.text[:120]
-                raise MesAuthError(path, str(detail))
+                raise MesAuthError(path, str(detail), status=resp.status_code)
             if resp.status_code >= 500:
                 # B53a2: MES/may B loi (5xx, 599 = gateway het han) -> app.py bat TransportError tra
                 # "khong ket noi duoc MES" thay vi HTTP 500. Cau loi chi co path + ma, khong URL/token

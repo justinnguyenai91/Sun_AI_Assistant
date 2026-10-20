@@ -205,9 +205,11 @@ def _chay_chinh():
             finally:
                 STATUS[0] = 200
             codes = [f.get("error_code") for f in FINISH]
-            check("d MES %d token hop le: error=no_permission, error_code == no_permission (duoc %s, error=%s)"
+            check("d MES %d token hop le: error=no_permission, error_code theo B62c (duoc %s, error=%s)"
                   % (st, codes, body.get("error")),
-                  body.get("error") == "no_permission" and codes == ["no_permission"] and bool(CAP))
+                  body.get("error") == "no_permission" and bool(CAP)
+                  # B62c: 401 = token het han (hau to rieng); 403 = thieu quyen that (tron)
+                  and codes == (["no_permission:token_het_han"] if st == 401 else ["no_permission"]))
 
         # e: token dich vu hong
         mes_token._DV_DA_LOG.clear()

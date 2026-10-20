@@ -3562,6 +3562,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
             _detail_lc = str(getattr(e, "detail", "") or "").lower()
             _cfg_err = "feature_code" in _detail_lc or "featurecode" in _detail_lc
+            # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
+            # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
+            _ly = ("token_het_han" if (_user_token and not _cfg_err and not isinstance(e, _mt_scrub.TokenHong)
+                                       and getattr(e, "status", None) in (401, 601)) else None)
             if _cfg_err:
                 msg = (
                     f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
@@ -3595,7 +3599,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
                     "error": "mes_unauthorized" if _cfg_err else (
-                        "no_permission" if _mes_user_token else "mes_unauthorized")}
+                        "no_permission" if _mes_user_token else "mes_unauthorized"),
+                    **({"error_ly_do": _ly} if _ly else {})}
         latency_ms = int((time.time() - start_time) * 1000)
         
         decision = planner_response
@@ -4449,6 +4454,7 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     try:
         _user_tok = _mt.chon_token(request.headers.getlist("x-mes-token") or [x_mes_token])
     except _mt.TokenHong:
+        logger.info("[FILES] mes_403 ly_do=token_hong status=-")
         raise HTTPException(403, "Token MES không hợp lệ.")
     try:
         _auth = _mt.bearer(_user_tok, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
@@ -4465,6 +4471,9 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
         logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")
     if r.status_code in (401, 403, 601):  # 601 = MES tu choi token (giong cac adapter)
+        # B62c: dau vet van hanh (khong in token / duong dan); HTTP + body giu nguyen
+        logger.info("[FILES] mes_403 ly_do=%s status=%s",
+                    "token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)
         raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")
     if r.status_code == 404 or (r.status_code == 200 and not r.content):
         raise HTTPException(404, "Kh\u00f4ng t\u00ecm th\u1ea5y file tr\u00ean MES.")

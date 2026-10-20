@@ -1,8 +1,10 @@
 class MesAuthError(Exception):
     """MES rejected our credentials (401/601 unauthorized_invalid_token)."""
 
-    def __init__(self, endpoint: str, detail: str = ""):
+    def __init__(self, endpoint: str, detail: str = "", status=None):
         self.endpoint = endpoint
+        # B62c: ma HTTP that (401/403/601) de app phan biet token het han voi khong du quyen
+        self.status = status
         self.detail = detail or "unauthorized"
         super().__init__(f"{endpoint}: {self.detail}")
 

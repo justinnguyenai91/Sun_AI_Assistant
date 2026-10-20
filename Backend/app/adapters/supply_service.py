@@ -199,7 +199,7 @@ class SupplyService:
             logger.warning("[DW] kiem token MES %s loi %s -> duong API", factory, type(e).__name__)
             return False
         if resp.status_code in (401, 403, 601):
-            raise MesAuthError(TOKEN_CHECK_PATH, str(resp.status_code))
+            raise MesAuthError(TOKEN_CHECK_PATH, str(resp.status_code), status=resp.status_code)
         if resp.status_code != 200:
             logger.warning("[DW] kiem token MES %s ma %s -> duong API", factory, resp.status_code)
             return False
@@ -228,7 +228,7 @@ class SupplyService:
                     detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
                 except Exception:
                     detail = resp.text[:120]
-                raise MesAuthError(path, str(detail))
+                raise MesAuthError(path, str(detail), status=resp.status_code)
             resp.raise_for_status()
             d = resp.json()
             data = d.get("data", d) if isinstance(d, dict) else d
