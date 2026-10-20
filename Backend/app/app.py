@@ -16,7 +16,7 @@ from app.settings import settings
 from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
-from app.adapters.errors import MesAuthError, ThieuNhaMay
+from app.adapters.errors import MesAuthError, ThieuNhaMay, la_loi_cau_hinh, la_loi_token
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
@@ -2846,6 +2846,62 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _thieu is not None:
                 return _thieu
 
+        async def _tra_loi_mes_auth(e):
+            """B62d: MesAuthError tu moi cho (planner / truy_vet / dem_serial) di cung mot duong, cung nhan."""
+            # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
+            #  - Dung token RIENG cua user (MES truyen sang): MES tu choi = nguoi
+            #    dung khong duoc cap quyen xem phan nay. Loi cua quyen, khong phai
+            #    cua he thong -> dung bao ho di "cap lai token".
+            #  - Dung token dich vu: day moi la su co tich hop cua ben minh.
+            _user_token = bool(_mes_user_token)
+            # B10f vong 3: 601 unauthorized_missing_feature_code = FeatureCode Sun gui sai -> loi CAU HINH cua Sun,
+            # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
+            _cfg_err = la_loi_cau_hinh(e)
+            # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
+            # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
+            # B62d: TokenHong (token gui kem rac, bi bat o giua luot) = nhan token_hong nhu nhanh tra som.
+            _ly = None
+            if _user_token and not _cfg_err:
+                if isinstance(e, _mt_scrub.TokenHong):
+                    _ly = "token_hong"
+                elif la_loi_token(e):
+                    _ly = "token_het_han"
+            if _cfg_err:
+                msg = (
+                    f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
+                    f"không phải do quyền của bạn. Đã ghi nhận để quản trị Sun sửa; bạn thử lại sau."
+                    if locale == "vi" else
+                    f"Sun called the MES with a wrong FeatureCode configuration "
+                    f"({_endpoint_label(e.endpoint, locale)}); this is not about your permissions. "
+                    "It has been logged for the Sun administrator; please retry later."
+                )
+                logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
+            elif _user_token:
+                msg = (
+                    f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
+                    f"({_endpoint_label(e.endpoint, locale)}). Nếu cần, đề nghị quản trị MES "
+                    f"cấp thêm quyền rồi thử lại."
+                    if locale == "vi" else
+                    f"Your MES account is not allowed to view this data "
+                    f"({_endpoint_label(e.endpoint, locale)}). Ask your MES administrator for access."
+                )
+                logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
+            else:
+                msg = (
+                    f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
+                    f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
+                    if locale == "vi" else
+                    f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
+                    "Please renew OEE_API_TOKEN and retry."
+                )
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "rewritten_input": effective_input if effective_input != user_input else None,
+                    # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
+                    "error": "mes_unauthorized" if _cfg_err else (
+                        "no_permission" if _mes_user_token else "mes_unauthorized"),
+                    **({"error_ly_do": _ly} if _ly else {})}
+
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
             B11b2: hoi sau khong doc duoc kho cung ve day, `ghi_chu` (mot cau) dat dau cau tra loi va luon co cau
@@ -3061,6 +3117,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except _tvs.TruyVetVeDuongCu as e:
                 logger.info("[TruyVet] ve duong cu: %s", e.ly_do)
                 return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="truy_vet_ve_duong_cu")
+            except MesAuthError as e:
+                # B62d: truy vet chay NGOAI try cua planner.execute -> khong bat o day thi MesAuthError thanh 500
+                return await _tra_loi_mes_auth(e)
             except _tvs.TruyVetTraLoi as e:
                 logger.info("[TruyVet] tra loi co dinh: %s", e.ly_do)
                 msg = e.vi if _vi else e.en
@@ -3102,6 +3161,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                           "text": user_input, "locale": locale,
                                           "auth": {"mes_token": _mes_user_token} if _mes_user_token else {}})
                 _ds_txt, _ds_rows, _ds_int = _kq_ds["chat_text"], _kq_ds["rows"], "query"
+            except MesAuthError as e:
+                # B62d: dem_serial cung chay ngoai try cua planner.execute (xem truy_vet o tren)
+                return await _tra_loi_mes_auth(e)
             except (_dss.HoiLai, _dss.KhongThay) as e:
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
@@ -3576,55 +3638,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "needs_factory": True,
             }
         except MesAuthError as e:
-            # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
-            #  - Dung token RIENG cua user (MES truyen sang): MES tu choi = nguoi
-            #    dung khong duoc cap quyen xem phan nay. Loi cua quyen, khong phai
-            #    cua he thong -> dung bao ho di "cap lai token".
-            #  - Dung token dich vu: day moi la su co tich hop cua ben minh.
-            _user_token = bool(_mes_user_token)
-            # B10f vong 3: 601 unauthorized_missing_feature_code = FeatureCode Sun gui sai -> loi CAU HINH cua Sun,
-            # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
-            _detail_lc = str(getattr(e, "detail", "") or "").lower()
-            _cfg_err = "feature_code" in _detail_lc or "featurecode" in _detail_lc
-            # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
-            # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
-            _ly = ("token_het_han" if (_user_token and not _cfg_err and not isinstance(e, _mt_scrub.TokenHong)
-                                       and getattr(e, "status", None) in (401, 601)) else None)
-            if _cfg_err:
-                msg = (
-                    f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
-                    f"không phải do quyền của bạn. Đã ghi nhận để quản trị Sun sửa; bạn thử lại sau."
-                    if locale == "vi" else
-                    f"Sun called the MES with a wrong FeatureCode configuration "
-                    f"({_endpoint_label(e.endpoint, locale)}); this is not about your permissions. "
-                    "It has been logged for the Sun administrator; please retry later."
-                )
-                logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
-            elif _user_token:
-                msg = (
-                    f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
-                    f"({_endpoint_label(e.endpoint, locale)}). Nếu cần, đề nghị quản trị MES "
-                    f"cấp thêm quyền rồi thử lại."
-                    if locale == "vi" else
-                    f"Your MES account is not allowed to view this data "
-                    f"({_endpoint_label(e.endpoint, locale)}). Ask your MES administrator for access."
-                )
-                logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
-            else:
-                msg = (
-                    f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
-                    f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
-                    if locale == "vi" else
-                    f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
-                    "Please renew OEE_API_TOKEN and retry."
-                )
-            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "rewritten_input": effective_input if effective_input != user_input else None,
-                    # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
-                    "error": "mes_unauthorized" if _cfg_err else (
-                        "no_permission" if _mes_user_token else "mes_unauthorized"),
-                    **({"error_ly_do": _ly} if _ly else {})}
+            return await _tra_loi_mes_auth(e)
         latency_ms = int((time.time() - start_time) * 1000)
         
         decision = planner_response

@@ -797,7 +797,7 @@ async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[s
     import hashlib
 
     from app.adapters import mes_token as _mt
-    from app.adapters.errors import MesAuthError
+    from app.adapters.errors import MesAuthError, la_loi_token
     from app.adapters.supply_service import get_supply_service
     from app.adapters.tra_kho_service import _thang_kiem
     from .factory_registry import is_production
@@ -820,7 +820,10 @@ async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[s
             ok = await get_supply_service()._token_ok(routing, tok, thang)
         except asyncio.CancelledError:
             raise
-        except MesAuthError:
+        except MesAuthError as e:
+            # B62d: chi them log nhan token/quyen; logic giu (luong phu, khong chan cau tra loi chinh)
+            logger.info("thuc_the: kiem quyen nha may %s: MES tu choi (%s)", routing,
+                        "token" if la_loi_token(e) else "quyen")
             ok = False
         except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
             logger.warning("thuc_the: kiem quyen nha may %s loi %s", routing, type(e).__name__)

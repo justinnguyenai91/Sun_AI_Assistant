@@ -22,7 +22,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from . import data_notes
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +247,9 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     # dat duoc cache 10 phut nen lan kiem trong _dw_checked ngay sau khong goi MES lan hai.
     try:
         ok = await svc._token_ok(routing, token, thang)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
+            raise
         ok = None
     if not ok:
         raise HoiSauVeDuongCu("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để phân tích "
@@ -274,7 +276,9 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     try:
         res = await svc._dw_checked(plan, routing, thang, read, period)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):
+            raise
         res = None
     if res is None:
         raise HoiSauVeDuongCu("Không đọc được kho dữ liệu lúc này nên chưa phân tích được nguyên nhân.",

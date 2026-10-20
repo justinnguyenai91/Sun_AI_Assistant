@@ -328,17 +328,15 @@ def _chay_chinh():
 MUT = {
     "m1 bo status o mes_api_adapter": (
         [("app/adapters/mes_api_adapter.py", ", status=resp.status_code)", ")")], "a"),
-    "m2 bo dieu kien _user_token": ([("app/app.py", '("token_het_han" if (_user_token and not _cfg_err',
-                                      '("token_het_han" if (True and not _cfg_err')], "e"),
-    "m3 coi 403 la het_han": ([("app/app.py", "in (401, 601)) else None)\n            if _cfg_err:",
-                                "in (401, 403, 601)) else None)\n            if _cfg_err:")], "c"),
+    "m2 bo dieu kien _user_token": ([("app/app.py", "if _user_token and not _cfg_err:", "if True and not _cfg_err:")], "e"),
+    "m3 coi 403 la het_han": ([("app/adapters/errors.py", "in (401, 601)", "in (401, 403, 601)")], "c"),
     "m4 bo pop": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
                     '_ly_do = payload.get("error_ly_do")')], "a"),
     "m5 in token vao log /files/mes": (
         [("app/app.py", '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)',
           '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)\n'
           '        logger.info("tok %s", _user_tok)')], "j"),
-    "m6 bo not _cfg_err": ([("app/app.py", "(_user_token and not _cfg_err and", "(_user_token and True and")], "f"),
+    "m6 bo not _cfg_err": ([("app/app.py", "if _user_token and not _cfg_err:", "if _user_token:")], "f"),
 }
 
 

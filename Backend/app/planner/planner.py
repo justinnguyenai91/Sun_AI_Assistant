@@ -782,6 +782,10 @@ class Planner:
             return response
         except Exception as e:
             logger.warning("Khong ghep duoc OEE that (bo qua): %s: %s", type(e).__name__, e)
+            # B62d: luong phu (khong chan bang san luong) -> giu nuot, chi them nhan token/quyen de van hanh phan biet
+            from app.adapters.errors import MesAuthError as _MAE, la_loi_token as _llt
+            if isinstance(e, _MAE):
+                logger.info("[OEE] ghep OEE that: MES tu choi (%s)", "oee_token" if _llt(e) else "oee_quyen")
             # Bang thieu cot OEE ma khong noi gi thi nguoi doc tuong nha may khong co OEE; chi tiet loi
             # (URL, token...) chi o log, khong dua ra man hinh
             from app.adapters import data_notes

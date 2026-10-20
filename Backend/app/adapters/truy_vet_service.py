@@ -20,7 +20,7 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 
 logger = logging.getLogger(__name__)
 
@@ -304,7 +304,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # Kiem token TRUOC khi doc kho (nhu hoi_sau): token bi tu choi thi 0 cau SQL kho
     try:
         ok = await svc._token_ok(routing, token, thang)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
+            raise
         ok = None
     if not ok:
         raise TruyVetVeDuongCu("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để truy vết.",
@@ -326,7 +328,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
 
     try:
         res = await svc._dw_checked(plan, routing, thang, read, period)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):
+            raise
         res = None
     if res is None:
         raise TruyVetVeDuongCu("Không đọc được kho dữ liệu lúc này nên chưa truy vết được.",

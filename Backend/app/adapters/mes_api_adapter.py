@@ -4,7 +4,7 @@ import re
 import httpx
 
 from . import data_notes, mes_gateway, mes_token
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
 import math
@@ -1029,8 +1029,10 @@ class ApiDataAdapter:
         try:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
-        except MesAuthError:
-            # Token bi MES tu choi: de duong API goi that va tra loi quyen y nhu truoc B09d1
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+                raise
+            # 403: de duong API goi that va tra loi quyen y nhu truoc B09d1
             logger.info("[DW] loi %s: token bi tu choi khi kiem -> duong API", tid)
             return None
         if res is None:
@@ -1134,8 +1136,10 @@ class ApiDataAdapter:
         try:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
-        except MesAuthError:
-            logger.info("[DW] lenh SX %s: token bi tu choi khi kiem -> duong API", tid)
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+                raise
+            logger.info("[DW] lenh SX %s: MES tu choi quyen khi kiem -> duong API", tid)
             return None
         if res is None:
             return None
