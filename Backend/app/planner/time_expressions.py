@@ -1295,13 +1295,25 @@ def _phan_tu(t: str, s: int, e: int, lead: int, **kw) -> Dict[str, Any]:
 # nen chi la buoi khi (a) dung sat MOT SO (gio) hoac (b) ngay sau la moc hom nay/hom qua/bua/nay ("sang hom qua").
 # "chieu"/"trua" khong dau chi bi loai khi la chieu dai/rong/cao...; "ca sang/ca toi" la ten ca, khong phai buoi.
 _BUOI_RO_VI = re.compile(
-    r"(?<![^\W\d_])(?:bu[oổ]i\s*)?(?P<w>s[aá]ng|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)(?![^\W\d_])"
+    r"(?<![^\W\d_])(?:bu[oổ]i\s*)?(?P<w>s[aá]ng(?!\s*(?:t[aạ]o|ki[eế]n|su[oố]t|s[uủ]a|t[oỏ]|l[aậ]p|ch[eế]|t[aá]c)(?![^\W\d_]))|tr[uư]a|chi[eề]u|t[oố]i|[dđ][eê]m|khuya)(?![^\W\d_])"
     r"(?!\s*(?:[dđ]a|thi[eể]u|[uư]u)(?![^\W\d_]))"
     r"(?!\s*(?:d[aà]i|r[oộ]ng|cao|s[aâ]u|ngang|d[oọ]c|d[aà]y|k[ií]ch)(?![^\W\d_]))", re.IGNORECASE)
 _BUOI_RO_EN = re.compile(r"(?<![a-z])(?:morning|afternoon|evening|night)(?![a-z])", re.IGNORECASE)
 _BUOI_RO_KO = re.compile(r"오전|오후|아침|저녁|새벽|밤")
 _KHONG_DAU_MO_HO = {"sang", "toi", "dem"}         # khong dau + nhieu nghia: can them dieu kien dung sat so / moc
 _MOC_NGAY_SAU_BUOI = re.compile(r"\s*(?:h[oô]m|hom|b[uữ]a|nay)(?![^\W\d_])", re.IGNORECASE)
+
+
+# Khong dau + so dung sau ("dem 5 loi", "sang 2 may") la DEM so luong, khong phai buoi. Chi tinh la GIO khi: co h/g/gio/":",
+# hoac so 1-12 ma ngay sau la het cau / "den|-|toi" / moc ngay. Khong chac -> khong coi la buoi (giu duong cu).
+_SO_GIO_RO = re.compile(r"\s*\d{1,2}(?:[.,]\d+)?\s*(?:h|g|gi[oờ]|:\d)", re.IGNORECASE)
+_SO_GIO_TRAN = re.compile(
+    r"\s*(?:[1-9]|1[0-2])(?:[.,]\d+)?(?!\d)\s*(?:$|[-–—~,.?!;]|(?:[dđ][eếê]n|t[oớ]i)(?![^\W\d_])|h[oô]m|b[uữ]a|nay(?![^\W\d_]))",
+    re.IGNORECASE)
+
+
+def _so_la_gio(t: str, e: int) -> bool:
+    return bool(_SO_GIO_RO.match(t, e) or _SO_GIO_TRAN.match(t, e))
 
 
 def _so_roi_don_vi(t: str, e: int, cfg: dict) -> bool:
@@ -1334,7 +1346,7 @@ def _buoi_bi_bo(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray, cf
                     if any(x["key"] == "time_window" for x in out) or re.search(
                             r"(?<![^\W\d_])(?:cho|giup|gui|bao|voi|cua|ve|de)\s*$", t[max(0, s - 8):s], re.IGNORECASE):
                         continue                  # da co khung gio ("cho toi 7h-9h hom qua"), hoac "toi" = toi/minh
-                    sat_so = re.match(r"\s*\d", t[e:e + 4]) or re.search(r"\d\s*$", t[max(0, s - 4):s])
+                    sat_so = _so_la_gio(t, e) or re.search(r"\d\s*$", t[max(0, s - 4):s])
                     sau_moc = w.lower() == "sang" and re.search(r"h[oô]m\s*(?:qua|nay|kia)\s*$", t[max(0, s - 12):s],
                                                               re.IGNORECASE)   # "7-9 hom qua sang"
                     if not (sat_so or sau_moc or _MOC_NGAY_SAU_BUOI.match(t, e)):

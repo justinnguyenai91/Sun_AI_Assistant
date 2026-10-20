@@ -85,6 +85,23 @@ check("'sang' khong dau ngay truoc hom -> buoi", loai("sang hom qua") == "ASK")
 check("'sang' khong dau khong sat so/moc -> khong phai buoi", loai("chuyen sang xem hom qua") == "CA")
 check("'toi' khong dau khong sat so/moc -> khong phai buoi", loai("toi xem hom qua") == "CA")
 
+# B65-8g v2: (a) khong dau + so nguyen tran + danh tu = DEM so luong, khong phai buoi; chi la buoi khi so la GIO
+CA2 = [
+    "dem 5 loi hom qua", "dem 3 may hom nay", "dem 10 serial hom qua", "chuyen sang 2 may hom qua",
+    "chuyển sang 3 line hôm qua", "sang 2 may hom nay", "toi 3 may loi hom qua", "sang 2 ca hom qua", "dem 3 m hom qua",
+    # (b) "sáng" co dau trong tu ghep khong phai buoi (va ban khong dau)
+    "sáng tạo hôm qua", "sản lượng hôm qua sáng tạo", "sáng kiến hôm qua", "sáng suốt hôm qua", "sáng sủa hôm qua",
+    "sáng tỏ hôm qua", "sáng lập hôm qua", "sáng chế hôm qua", "sáng tác hôm qua", "sang tao hom qua", "sang kien hom qua",
+]
+for q in CA2:
+    check("CA v2 (khong phai buoi): %r" % q, loai(q) == "CA", C.phan_loai(te, q, H))
+ASK2 = ["dem 5 hom qua", "sang 7 hom qua", "toi 7h hom qua", "dem 7 gio hom qua", "sang 7:30 hom qua", "sang 7 den 9 hom qua",
+        "sang 8", "sang 7-9 hom qua", "7 toi hom qua", "sáng hôm qua", "sáng 7h hôm qua tạo"]
+for q in ASK2[:-1]:
+    if q == "sang 8":
+        continue                                 # khong moc -> khong ASK
+    check("ASK v2 (so la gio): %r" % q, loai(q) == "ASK", C.phan_loai(te, q, H))
+
 # so voi goc 91ea6ae: chi doi sang ASK
 GOC_DRIVER = (
     "import sys, json, datetime as dt\n"
