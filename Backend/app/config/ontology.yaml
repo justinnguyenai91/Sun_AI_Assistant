@@ -978,6 +978,10 @@ chua_co_cong_cu:
     goi_y_en: "figures per day or per shift (e.g. \"output by shift today\")"
     khop:
       - '\b\d{1,2}\s*(?:h|gio|:)\s*(?:\d{2})?\s*(?:sang|chieu|toi|am|pm)?\s*(?:-|–|—|den|toi|to|until|->)\s*(?:luc\s+)?\d{1,2}\s*(?:h|gio|:)(?:\s*\d{2})?\b'
+      # B70a v3: mot dau co don vi, dau kia so tran sat ben ("7-9h", "7-9am", "7:30~9")
+      #   ("line 2 - 3h" la ma line; "3h - 2 lan" la so luong -> khong khop)
+      - '(?<!line\s)(?<!ca\s)(?<!may\s)(?<!lo\s)(?<![\w.,/:#])\d{1,2}\s{0,3}(?:-|–|—|~|den|toi|to|until|->)\s{0,3}\d{1,2}\s{0,2}(?:h|gio|:\d{2}|am|pm)(?![a-z0-9])'
+      - '\b\d{1,2}\s{0,2}(?:h|gio|:\d{2}|am|pm)\s{0,3}(?:-|–|—|~|den|toi|to|until|->)\s{0,3}\d{1,2}(?![\d/.,:a-z%])(?!\s{0,2}(?:ngay|thang|tuan|nam|lan|cai|ca|line|phut|days?|times?)\b)'
     loai_tru:
       - '\bca\s+\d{1,2}\b'  # ca 1 / ca 06:00; khong bat ma line CA01
       - '\bca\d\b'

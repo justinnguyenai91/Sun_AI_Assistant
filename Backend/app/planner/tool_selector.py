@@ -718,10 +718,17 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
 
     # 3) Chieu thoi gian chi giu khi nguoi dung noi ro ("theo thang", "tung ngay")
     if not _EXPLICIT_TIME_GROUP.search(str(text)):
-        drop = [g for g in gb if g in _TIME_DIMS]
+        # B70a: "교대별 / 조별 / các ca" la chia theo ca nguoi dung noi ro (mau tren chi co vi/en) — bo chieu shift o day
+        # thi cong ca app.py hoi lai mai, ke ca khi nguoi dung go dung vi du trong cau huong dan
+        try:
+            from .dau_hieu_ca import CHIA_THEO_CA, loai_ca
+            _giu_ca = loai_ca(str(text)) == CHIA_THEO_CA
+        except Exception:  # noqa: BLE001 — khong chac -> bo nhu cu
+            _giu_ca = False
+        drop = [g for g in gb if g in _TIME_DIMS and not (_giu_ca and g == "shift")]
         if drop:
             logger.info("[Schema] bo chieu thoi gian LLM tu them: %s", drop)
-            gb = [g for g in gb if g not in _TIME_DIMS]
+            gb = [g for g in gb if g not in drop]
 
     # 4) Chieu nguoi dung go ro ma LLM bo sot ("theo may", "theo line")
     for d in (reg.parse_group_by(str(text)) or []):

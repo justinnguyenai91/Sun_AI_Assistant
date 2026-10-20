@@ -372,8 +372,13 @@ def phan_c():
                        ("주별 생산량", P_SL), ("còn DJVN thì sao", P_SL)):
         code, body = ask(text, plan)
         m = _mo_ta(code, body)
-        check("C1 %r [plan] ke thua ky cu (%s)" % (text, m),
-              code == 200 and MES and all(_ky_mes(c) == OLD for c in MES))
+        if text.startswith("ca "):
+            # B70a (H59): cau neu ca chua loc duoc theo khung ca -> hoi lai, khong tra so ca ky (va khong hoi ky)
+            check("C1 %r [plan] B70a hoi lai ca, khong goi MES (%s)" % (text, m),
+                  code == 200 and (body.get("intent") or {}).get("source") == "ca_chua_tach" and not MES)
+        else:
+            check("C1 %r [plan] ke thua ky cu (%s)" % (text, m),
+                  code == 200 and MES and all(_ky_mes(c) == OLD for c in MES))
         code, body = ask(text, None)
         check("C1 %r [none] khong bi hoi ky (%s)" % (text, _mo_ta(code, body)),
               code == 200 and (body.get("intent") or {}).get("source") != "period")

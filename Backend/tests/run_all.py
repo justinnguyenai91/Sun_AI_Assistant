@@ -329,6 +329,16 @@ UNIT = [
      ["tests/test_b69_ke_thua_ky.py"], ""),
     ("B69 v2", ["tests/test_b69_v2.py"], ""),
     ("B69 tester", ["tests/test_b69_tester.py"], ""),
+    # ~60 s, ham thuan + POST /analyze gia (0 Groq / MES): cau neu ca chua loc duoc theo khung ca (H59)
+    ("B70a — câu nêu ca ('ca đêm', 'night shift', '야간', 'theo ca' mà công cụ không chia ca) -> hỏi lại có "
+     "hướng dẫn, không trả số cả ngày; câu không nêu ca giữ nguyên định tuyến",
+     ["tests/test_b70a_ca.py"], ""),
+    # run_all chi chay FILE DAU cua moi bo (cac file sau thanh doi so bi bo qua) -> tester tach bo rieng
+    ("B70a tester vòng 1 — thêm ca phá: ngưỡng/dự báo có tên ca/rewriter/khung giờ/từ vựng", ["tests/test_b70a_tester.py"], ""),
+    ("B70a tester vòng 2 — truy vết 'ca nào' không bị chặn, khung giờ một đầu đơn vị, reconcile giữ shift",
+     ["tests/test_b70a_tester2.py"], ""),
+    ("B70a tester vòng 3 — so sánh ngụy trang không bị cho qua như truy vết, khung giờ dương/âm tính giả, ReDoS 30k",
+     ["tests/test_b70a_tester3.py"], ""),
     # ~2 s, ham thuan + git show ban goc 1dae49b (0 Groq / MES): "N don vi qua <x>" giu True nhu goc
     ("B69b (MUSE-C14) — 'Last_Week'/'hum_wa'/'hum wa' là từ chỉ kỳ, 'line_A3'/'wafer' không; "
      "khác bản gốc 1dae49b chỉ ở câu có '_'/'wa'/dấu câu CJK",

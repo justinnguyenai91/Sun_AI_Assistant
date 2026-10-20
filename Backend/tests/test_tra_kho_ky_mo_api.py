@@ -618,8 +618,10 @@ def khong_chon_lai_cases():
     check("thieu ky: hoi lai, 0 sinh 0 API (%s)" % body.get("needs_period"),
           body.get("needs_period") is True and not Gia.sinh_calls and not Gia.api_calls)
     # Co tat: tra_kho khong ton tai -> 1 luot dinh tuyen, cong cu API chay thang, khong ghi chu ky mo
+    # B70a: cau "mỗi ca" ma cong cu API khong chia ca (args khong co shift) -> cong ca hoi lai (H59, khong tra so ca
+    # thang thay cho ca) -> o day dung cau khong neu ca de giu dung y ca: co tat thi API chay thang
     for v in (None, "0"):
-        code, body = ask(Q % "tháng này", flag=v)
+        code, body = ask("Thống kê số lượt quét %s" % "tháng này", flag=v)
         check("co %r: 1 dinh tuyen khong tra_kho, API thang, khong ghi chu MES (%s)" % (v, Groq.router),
               code == 200 and Groq.router == [False] and len(Gia.api_calls) == 1
               and GHI_CHU_API not in str(body.get("chat_text")) and nguon(body) != "tra_kho_ve_duong_cu")
