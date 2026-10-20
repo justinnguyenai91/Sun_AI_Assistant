@@ -483,10 +483,177 @@ def phan_e():
     check("E3 tra lai cong -> chan (%s)" % _mo_ta(code, body), bi_chan(code, body))
 
 
+# ---- F. vong 2 (tester HONG 35/57): duong ra so truoc cong, cau viet lai, du bao co ten ca, khung gio, tu vung
+def phan_f():
+    lc_ = dau_hieu_ca.loai_ca
+    # F1 tu vung theo lop: hoi / tro mot ca, ca thu tu, ca + gio, ca + "hôm" co dau, ten chung + ten ca, 야근
+    for s in ("ca cuối line MO01",
+              "ca đầu hôm nay", "ca thứ ba hôm qua", "ca thu 2 hom qua", "ca ấy thì sao", "ca đó lỗi bao nhiêu",
+              "ca hôm nay line FC01", "ca hôm qua", "ca 22:00 hôm qua", "ca 6h sáng", "ca 8 giờ tối",
+              "ca làm việc đêm hôm qua", "ca kíp 2 hôm qua", "ca sản xuất ngày", "야근 실적", "어제 야근 불량"):
+        check("F1 nhan biet ca cu the: %r" % s, lc_(s) == dau_hieu_ca.CA_CU_THE)
+    # F2 bay: khong dau "ca hom qua / ca cuoi tuan" = "cả ..."; "theo / mỗi / các ca hôm qua", "mỗi ca 8h" = chia
+    for s in ("ca hom qua san luong", "ca cuoi tuan san luong", "ca dau thang 9 loi", "ca cuoi nam", "cá nào ngon",
+              "các nhà máy hôm qua", "cả hôm qua sản lượng", "cả 8h"):
+        check("F2 khong phai ca cu the: %r" % s, lc_(s) != dau_hieu_ca.CA_CU_THE)
+    for s in ("theo ca hôm qua", "mỗi ca hôm nay quét bao nhiêu", "các ca hôm nay", "từng ca hôm qua", "mỗi ca 8h",
+              # "ca nào cao nhất" = so sanh giua cac ca: chia theo ca (cho qua khi co so tung ca)
+              "ca nào lỗi nhiều nhất", "ca nao dung may lau nhat", "CA NÀO CAO NHẤT"):
+        check("F2b chia theo ca: %r" % s, lc_(s) == dau_hieu_ca.CHIA_THEO_CA)
+    for s in ("ca thu muc job_dem", "ca thu tu dong", "ca thu co tac dung", "ca thứ tự"):
+        check("F2c 'ca thu' khong so thu tu khong phai ca: %r" % s, lc_(s) is None)
+    f = appmod._chan_vi_ca
+    check("F2d 'ca nào' + chieu shift -> cho qua", f("ca nào sản lượng cao nhất hôm qua", P("san_luong", ["shift"]), {}) is None)
+    check("F2d 'ca nào' tren bang da chia ca -> cho qua",
+          f("ca nào tệ nhất", {"kind": "about_result"}, {"last_group_by": ["shift"]}, "about_result") is None)
+    check("F2d 'ca nào' khong chieu shift -> chan", f("ca nào tệ nhất", P("oee", ["line"]), {}) == "ca_chua_tach")
+    # F3 du bao "cuối/hết ca" + TEN ca -> khong phai ca dang chay; "cuối ca" tron / "ca này" -> ca dang chay
+    for s in ("dự báo cuối ca đêm", "dự báo cuối ca ngày hôm nay", "dự báo hết ca sáng", "dự báo cuối ca chiều",
+              "dự báo cuối ca tối", "dự báo cuối ca 1", "dự báo cuối ca 3 line MO01", "dự báo cuối ca B", "dự báo cuối ca D",
+              "dự báo cuối ca I", "dự báo cuối ca III", "dự báo cuối ca thứ 2", "dự báo cuối ca 8h",
+              "du bao cuoi ca dem", "DỰ BÁO CUỐI CA ĐÊM", "dự báo đến hết ca đêm nay"):
+        check("F3 du bao ca co ten -> khong phai ca hien tai: %r" % s, dau_hieu_ca.chi_ca_hien_tai(s) is False)
+    for s in ("dự báo cuối ca hôm nay", "dự báo đến hết ca", "dự báo cuối ca này", "dự báo sản lượng đến cuối ca",
+              "DỰ BÁO CUỐI CA HÔM NAY", "du bao cuoi ca hom nay", "forecast to end of shift today"):
+        check("F3b du bao ca dang chay giu: %r" % s, dau_hieu_ca.chi_ca_hien_tai(s) is True)
+    # F4 khung gio (hai moc gio + tu noi), vat ngay hay trong ngay
+    for s in ("từ 22h hôm qua đến 6h sáng nay", "from 22:00 yesterday to 06:00 today", "từ 22 giờ tối qua tới 6 giờ sáng nay",
+              "어제 22시부터 오늘 6시까지", "6am to 2pm yesterday", "từ 6h đến 14h hôm qua", "08:00-17:00 hôm qua",
+              "tu 22h hom qua den 6h sang nay", "22h hôm qua ~ 6h sáng nay"):
+        check("F4 khung gio: %r" % s, dau_hieu_ca.co_khung_gio(s) is True)
+    for s in ("sản lượng hôm qua", "dừng 2h tháng 9", "10/10 - 12/10", "line 2 - 3h", "từ 2026-10-01 đến 2026-10-05",
+              "từ tháng 1 đến tháng 3", "ca 1 - ca 2", "", None, 5, "dừng máy 3h hôm qua", "Q3 to Q4 2026"):
+        check("F4b khong phai khung gio: %r" % (s,), dau_hieu_ca.co_khung_gio(s) is False)
+    # ky tu la / hoa / toan kho / surrogate / cau rat dai
+    for s in ("từ 22h\xa0hôm qua​ đến 6h sáng nay", "TỪ 22H HÔM QUA ĐẾN 6H SÁNG NAY", "２２h hôm qua đến 6h",
+              "22h\thôm qua đến 6h", "tu 22h hom qua den 6h\ud800"):
+        check("F4c khung gio ky tu la: %r" % s, dau_hieu_ca.co_khung_gio(s) is True)
+    t0 = time.monotonic()
+    for s in ("22h " * 20000, "22h đến " * 15000, "1" * 100000, "- " * 50000, "22h" + "x" * 100000 + "đến 6h"):
+        dau_hieu_ca.co_khung_gio(s)
+    check("F4d cau rat dai < 2 s", time.monotonic() - t0 < 2.0)
+    for s in ("ca nào " * 20000, "ca thứ " * 20000, "ca hôm " * 20000, "cuối ca " * 20000):
+        t0 = time.monotonic()
+        dau_hieu_ca.loai_ca(s)
+        dau_hieu_ca.chi_ca_hien_tai(s)
+        check("F4e tu vung moi cau rat dai < 2 s (%r)" % s[:8], time.monotonic() - t0 < 2.0)
+    # F5 cau huong dan: vi du gui lai KHONG ra so ca ngay — chia theo ca (co chieu shift -> tung ca; mat chieu -> hoi
+    # lai), khong goi y khung gio (chua doc duoc); cau khung gio cung vay
+    for lc in ("vi", "en", "ko"):
+        for ten, txt in (("huong_dan", dau_hieu_ca.cau_huong_dan(lc)), ("khung_gio", dau_hieu_ca.cau_khung_gio(lc))):
+            vd = re.findall(r"\*([^*]+)\*", txt)
+            check("F5 %s %s co 2 vi du (%s)" % (lc, ten, vd), len(vd) == 2)
+            check("F5 %s %s khong goi y khung gio (%s)" % (lc, ten, vd), not any(dau_hieu_ca.co_khung_gio(v) for v in vd))
+            check("F5 %s %s vi du 1 la chia theo ca (%r)" % (lc, ten, vd[:1]),
+                  bool(vd) and lc_(vd[0]) == dau_hieu_ca.CHIA_THEO_CA)
+            check("F5 %s %s vi du 2 khong neu ca (%r)" % (lc, ten, vd[1:]), len(vd) > 1 and lc_(vd[1]) is None)
+            if len(vd) == 2:
+                code, body = ask(vd[0], P("san_luong", ["shift"]), locale=lc)
+                check("F5 %s gui lai %r + chieu shift -> khong chan (%s)" % (lc, vd[0], _mo_ta(code, body)),
+                      code == 200 and (body.get("intent") or {}).get("source") not in ("ca_chua_tach", "chua_co_cong_cu"))
+                code, body = ask(vd[0], P("san_luong", ["line"]), locale=lc)
+                check("F5 %s gui lai %r mat chieu shift -> hoi lai (%s)" % (lc, vd[0], _mo_ta(code, body)),
+                      bi_chan(code, body))
+    # F6 khung gio vat ngay qua /analyze -> chua ho tro (dung ngon ngu), khong MES, khong so bang cu
+    for cau, lc, mau in (("sản lượng line MO01 từ 22h hôm qua đến 6h sáng nay", "vi", "khung giờ"),
+                         ("output of line MO01 from 22:00 yesterday to 06:00 today", "en", "clock-time window"),
+                         ("MO01 어제 22시부터 오늘 6시까지 생산량", "ko", "시간대")):
+        code, body = ask(cau, P("san_luong"), locale=lc)
+        ok = (code == 200 and not MES and (body.get("abstain") or {}).get("reason") == "chua_co_cong_cu:khung_gio"
+              and mau in str(body.get("chat_text") or "") and str(SO_MES) not in json.dumps(body, ensure_ascii=False))
+        check("F6 khung gio vat ngay %r -> chua ho tro (%s)" % (cau, _mo_ta(code, body)), ok)
+    # khung gio da doc ra moc co gio (khi B70b xong) -> cho qua
+    g = appmod._ly_do_chan_ca
+    real_find = appmod._time_expressions_find
+    try:
+        appmod._time_expressions_find = lambda t: {"from": "2026-10-18T22:00:00", "to": "2026-10-19T06:00:00"}
+        check("F6b khung gio doc duoc -> cho qua", g("sản lượng từ 22h hôm qua đến 6h sáng nay", P("san_luong"), {}) is None)
+    finally:
+        appmod._time_expressions_find = real_find
+    # F7 cau viet lai: bat ky cau nao neu ca -> chan; kieu la khong nem
+    check("F7 cau viet lai them ca dem -> chan",
+          g(["còn line LB02 thì sao", "sản lượng ca đêm line LB02"], P("san_luong"), SV, "data") == "ca_chua_tach")
+    check("F7b cau viet lai khong ca -> cho qua",
+          g(["còn line LB02 thì sao", "sản lượng tháng 9 line LB02"], P("san_luong"), SV, "data") is None)
+    for x in (None, 5, ["", None, 3], [], ("ca đêm",)):
+        try:
+            r = g(x, P("san_luong"), {}, "data")
+            check("F7c kieu la %r -> khong nem" % (x,), r in (None, "ca_chua_tach"))
+        except Exception as e:  # noqa: BLE001
+            check("F7c kieu la %r nem %s" % (x, type(e).__name__), False)
+    # F8 nguong gia dinh tren bang cu: neu ca -> chan (khong dem tren bang ca ky), khong neu ca -> dem nhu cu
+    BANG_CU[:] = [{"line": "LA01", "oee_pct": 97.0}, {"line": "LB02", "oee_pct": 80.0}]
+    try:
+        for cau in ("đặt target OEE 95%, ca đêm line nào đạt?", "target OEE 95% ca nào đạt", "nếu target OEE 95% thì ca 3 sao"):
+            code, body = ask(cau, None, saved=dict(SV, last_entity="oee"))
+            check("F8 nguong + ca %r -> chan (%s)" % (cau, _mo_ta(code, body)),
+                  (body.get("intent") or {}).get("source") == "ca_chua_tach" and not MES
+                  and "97" not in str(body.get("chat_text") or ""))
+        code, body = ask("nếu target OEE 95% thì line nào đạt", None, saved=dict(SV, last_entity="oee"))
+        check("F8b nguong khong ca -> dem tren bang cu (%s)" % _mo_ta(code, body),
+              (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
+        code, body = ask("nếu target OEE 95% thì theo ca line nào đạt", None,
+                         saved=dict(SV, last_entity="oee", last_group_by=["shift"]))
+        check("F8c nguong + theo ca, bang da chia ca -> dem (%s)" % _mo_ta(code, body),
+              (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
+        _g = appmod._ly_do_chan_ca
+        try:
+            appmod._ly_do_chan_ca = lambda *a, **k: None
+            code, body = ask("đặt target OEE 95%, ca đêm line nào đạt?", None, saved=dict(SV, last_entity="oee"))
+            check("F8d dot bien bo luat -> nguong dem tren bang cu (%s)" % _mo_ta(code, body),
+                  (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
+        finally:
+            appmod._ly_do_chan_ca = _g
+    finally:
+        BANG_CU[:] = [{"line": "LA01", "totalActualQty": SO_MES}, {"line": "LB02", "totalActualQty": 5150}]
+    # F9 bieu do bang cu "theo ca": bang chua chia ca -> khong ve; bang da chia ca -> ve
+    code, body = ask("vẽ biểu đồ theo ca", None)
+    check("F9 ve theo ca, bang chua chia ca -> khong ve (%s)" % _mo_ta(code, body),
+          (body.get("intent") or {}).get("source") != "chart" and str(SO_MES) not in json.dumps(body, ensure_ascii=False))
+    code, body = ask("vẽ biểu đồ theo ca", None, saved=dict(SV, last_group_by=["shift"]))
+    check("F9b ve theo ca, bang da chia ca -> ve (%s)" % _mo_ta(code, body),
+          (body.get("intent") or {}).get("source") == "chart")
+    code, body = ask("vẽ biểu đồ cột", None)
+    check("F9c ve khong neu ca -> ve (%s)" % _mo_ta(code, body), (body.get("intent") or {}).get("source") == "chart")
+    # F10 doi chieu ke hoach: chieu shift LLM them chi giu khi cau CHIA THEO CA (ca tieng Han); khong thi bo nhu cu
+    for cau, giu in (("어제 교대별 생산량", True), ("어제 조별 불량", True), ("lỗi giữa các ca hôm qua", True),
+                     ("어제 생산량", False), ("sản lượng hôm qua", False), ("sản lượng ca đêm hôm qua", False)):
+        pl = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "entity": "production",
+                                     "args": {"group_by": ["shift", "month"]}}, cau, {})
+        gb = (pl.get("args") or {}).get("group_by") or []
+        check("F10 %r shift %s (%s)" % (cau, "giu" if giu else "bo", gb), ("shift" in gb) == giu and "month" not in gb)
+    # F11 dot bien: cong chi xet cau goc -> cau viet lai them "ca đêm" lot; bo nhan biet khung gio -> MES chay ca ngay
+    import app.ai.query_rewriter as qr
+
+    real_rw, real_g, real_kg = qr.rewrite_query, appmod._ly_do_chan_ca, dau_hieu_ca.co_khung_gio
+
+    async def fake_rw(u, ctx, locale="vi", allow_local=True):
+        return {"rewritten": "sản lượng ca đêm hôm qua line LB02", "is_followup": True, "kind": "data_query"}
+
+    def _chi_cau_goc(cau, *a, **k):
+        return real_g(cau[0] if isinstance(cau, list) and cau else cau, *a, **k)
+
+    qr.rewrite_query = fake_rw
+    try:
+        code, body = ask("còn line LB02 thì sao", None)
+        check("F11 cau viet lai them ca -> chan (%s)" % _mo_ta(code, body), bi_chan(code, body))
+        appmod._ly_do_chan_ca = _chi_cau_goc
+        code, body = ask("còn line LB02 thì sao", None)
+        check("F11 dot bien chi xet cau goc -> khong con chan (%s)" % _mo_ta(code, body), not bi_chan(code, body))
+    finally:
+        qr.rewrite_query, appmod._ly_do_chan_ca = real_rw, real_g
+    try:
+        dau_hieu_ca.co_khung_gio = lambda t: False
+        code, body = ask("sản lượng line MO01 từ 22h hôm qua đến 6h sáng nay", P("san_luong"))
+        check("F11 dot bien bo nhan biet khung gio -> MES chay (%s)" % _mo_ta(code, body), bool(MES))
+    finally:
+        dau_hieu_ca.co_khung_gio = real_kg
+
+
 phan_a()
 install()
 try:
-    for fn in (phan_b, phan_c, phan_d, phan_e):
+    for fn in (phan_b, phan_c, phan_d, phan_e, phan_f):
         fn()
 finally:
     restore()
