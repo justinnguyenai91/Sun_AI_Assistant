@@ -758,6 +758,7 @@ UNIT = [
     ("B76 — '19:04부터 20:04까지' đọc được; '19:04-20:04 ngày mai' / '22:00–02:00' đếm serial hỏi lại đúng lý do (không 'Cho mình khung giờ'); cổng B70a nói rõ khung chưa tới", ["tests/test_b76.py"], ""),
     # <1 s, Python thuan: B78 ghi chu ky mo cho LLM giu ca cum cam 'dat / khong dat KPI' va 'khong cham' (vi/en)
     ("B78 — ghi chú kỳ mở cho LLM: 'TUYET DOI khong ket luan dat / khong dat KPI' + 'khong cham…' (vi), 'NEVER conclude KPI met / not met' + 'do not score…' (en); kỳ đóng không ghi chú", ["tests/test_b78.py"], ""),
+    ("B78 tester — ghi chú kỳ mở: cả hai ý ở mọi nhánh vi/en/ko, kỳ đóng None, không số lạ, câu đầu như 72aaef3, đột biến mktemp", ["tests/test_b78_tester.py"], ""),
     ("B76 tester — ko HH:MM không đọc nhầm, phân lớp qua_nua_dem/dao, cổng sản lượng khung chưa tới qua /analyze (en/ko/vi)", ["tests/test_b76_tester.py"], ""),
     ("B75 tester — so_y_luoc: N lớn có nguồn, N+1/bịa vẫn bắt, đột biến m1-m5 trên bản sao nguồn; moc_noi_tai lịch lỗi: ưu tiên, giá trị lạ, DJVN/kỳ nhiều ngày/bảng rỗng", ["tests/test_b75_tester.py"], ""),
     # <2 s, khong Groq/MES: B73 hoi quy H1859.10 — "chi tiet la loi gi" giu chieu symptom (khong detail), ty le loi van join defect_percent
