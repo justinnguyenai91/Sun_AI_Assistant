@@ -148,7 +148,7 @@ t = tra(S_MAY, [{"equipment": "M1", "loss_minutes": 60, "month": "7"}, {"equipme
 check("B cong nhieu thang / may", t and "M1" in t and "130" in t and "M2" not in t, str(t))
 # unicode / injection trong ten
 t = tra(S_MAY, [{"equipment": "<b>M1</b>\n```", "loss_minutes": 3}])
-check("B ten la khong crash", isinstance(t, str), str(t))
+check("B ten la khong crash", t is None or isinstance(t, str), str(t))  # C13: ma co \n giua -> bo dong -> None
 
 # ---------------------------------------------------------------- C
 SNAP = "/home/sun_agent/sun/.claude/worktrees/job/Backend/tests/eval/snapshots"

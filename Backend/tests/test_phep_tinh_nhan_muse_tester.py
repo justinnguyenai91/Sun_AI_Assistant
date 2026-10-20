@@ -74,10 +74,14 @@ for i in range(800):
     sp, rw, lang = spec_r(), rows_r(), rnd.choice(["vi", "en", None])
     kw = dict(bang_cat=rnd.random() < .2, ky_mo=rnd.random() < .3, lang=lang)
     a, b = OLD.tinh(sp, rw, **kw), P.tinh(sp, rw, **kw)
-    for k in ("loai", "ket_qua", "cong_thuc"):
-        if a.get(k) != b.get(k):
+    # C9 doi nhan/cong thuc sang ten hien thi: chi so gia_tri/don_vi/loai, bo nhan va cong_thuc
+    def _kq(x):
+        return [{kk: vv for kk, vv in (d or {}).items() if kk != "nhan"} for d in (x or [])] if isinstance(x, list) else x
+    for k in ("loai", "ket_qua"):
+        va, vb = (_kq(a.get(k)), _kq(b.get(k))) if k == "ket_qua" else (a.get(k), b.get(k))
+        if va != vb:
             khac += 1
-            check("rand %d khoa %s khac: %r | %r | %r vs %r" % (i, k, sp, rw, a.get(k), b.get(k)), False)
+            check("rand %d khoa %s khac: %r | %r | %r vs %r" % (i, k, sp, rw, va, vb), False)
     if bool(a.get("khong_tinh_duoc")) != bool(b.get("khong_tinh_duoc")):
         check("rand %d quyet dinh tinh/khong khac %r %r" % (i, sp, rw), False)
     check("rand %d khoa dict" % i, set(a) == set(b))
