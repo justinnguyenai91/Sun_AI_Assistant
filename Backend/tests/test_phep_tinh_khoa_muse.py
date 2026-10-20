@@ -100,7 +100,7 @@ check("26 spec-en nhan", EN["totalActualQty"] in kt(r) and "totalActualQty" not 
 _soc, _ly = P.kiem_spec({"loai": "tong", "cot": "totalActualQty"}, {"x"})
 check("27 kiem_spec giu khoa", _soc is None and "totalActualQty" in _ly)
 check("27b kiem_spec khong nhan moi", VI["totalActualQty"] not in _ly)
-check("28 lydospec-rac", P._ly_do_spec(None, "vi") is None and P._ly_do_spec(7, "en") == 7)
+check("28 ten_cot-rac", P._ten_cot(None, "vi") == "None" and P._ten_cot(7, "en") == "7" and P._ten_cot(7, "vi") == "7")
 for _loai, _spec in [("tong", {"loai": "tong", "cot": "totalActualQty"}),
                      ("trung_binh", {"loai": "trung_binh", "cot": "totalActualQty"}),
                      ("ty_trong", {"loai": "ty_trong", "cot": "totalActualQty"}),
