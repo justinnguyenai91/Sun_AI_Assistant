@@ -4,7 +4,7 @@
     (data dict dung cung gia tri, kieu _load) cho OA/OP/OQ/OEE; hai nha may khong lan.
 (2) bien: work=0, loss>work, out=0, defect>out, ideal None, no_tact, chuoi "1.234,5", NaN/inf, None, bool, am,
     thieu cot trong nhom -> None khong 0.
-(3) dot bien: bo tung anh xa KHO_TEN, None->0, bo operating = work - loss -> phai DO.
+(3) dot bien: bo tung anh xa COT_KHO_ANH_XA, None->0, bo operating = work - loss -> phai DO.
 0 Groq / MES / kho that. Chay: python tests/test_b65_3d_l3b_tester.py (tu Backend)."""
 import asyncio
 import copy
@@ -269,12 +269,12 @@ def mau_ket_qua():
 
 
 chuan = mau_ket_qua()
-for k in list(chi_so.KHO_TEN):
-    goc = chi_so.KHO_TEN.pop(k)
+for k in list(chi_so.COT_KHO_ANH_XA):
+    goc = chi_so.COT_KHO_ANH_XA.pop(k)
     r = mau_ket_qua()
     dot_bien("bo anh xa %s" % k, r == "SAP" or r is None or r != chuan)
-    chi_so.KHO_TEN[k] = goc
-check("6. khoi phuc KHO_TEN", set(chi_so.KHO_TEN) == {"line_loss_minutes", "out_qty", "defect_qty_manual"})
+    chi_so.COT_KHO_ANH_XA[k] = goc
+check("6. khoi phuc COT_KHO_ANH_XA", set(chi_so.COT_KHO_ANH_XA) == {"line_loss_minutes", "out_qty", "defect_qty_manual"})
 
 so_goc = chi_so.so
 chi_so.so = lambda v: 0.0 if so_goc(v) is None else so_goc(v)  # None -> 0
@@ -288,7 +288,7 @@ dot_bien("None->0 trong chuan_kho", kq is not None and ck(work_minutes=None) is 
 def chuan_hong(rows):
     out = []
     for r in rows:
-        d = {chi_so.KHO_TEN.get(k, k): v for k, v in r.items()}
+        d = {chi_so.COT_KHO_ANH_XA.get(k, k): v for k, v in r.items()}
         out.append(d)  # bo operating = work - loss
     return out
 

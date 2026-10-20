@@ -236,8 +236,6 @@ COT_KHO_ANH_XA = {
     "out_qty": "actual_qty",
     "defect_qty_manual": "defect_qty",
 }
-# Ten cu giu lam bi danh (cung MOT dict) cho test dot bien cu; khong viet dang literal gan "= {" de khong vuong gac bang ten.
-KHO_TEN = COT_KHO_ANH_XA
 
 
 def chuan_kho(rows: Iterable[Any]) -> List[Any]:
