@@ -61,36 +61,36 @@ def don_vi():
                 "air leak test 1 serials today"):
         r = khung(cau)
         check("1h %r phai hoi lai (%r)" % (cau, r), r == "thieu_khung")
-    check("1d giua 20:04 va 19:04 -> khung_dao", khung("serials between 20:04 and 19:04") == "khung_dao")
+    # B66-noi-b v2: dem_serial KHONG con bo doc gio rieng -> gio dao / d/m tran do bo doc chung (time_expressions) quyet;
+    # no hoi lai chung (thieu_khung) thay vi ly do rieng (khung_dao / ngay_hong). Ky vong "hoi lai, khong ra so" giu nguyen.
+    r = khung("serials between 20:04 and 19:04")
+    check("1d giua 20:04 va 19:04 -> hoi lai, khong ra khung (%r)" % (r,), r in ("khung_dao", "thieu_khung"))
 
-    # (2) ngay d/m tran
+    # (2) ngay d/m tran: bo doc chung (B65-8b) chi doc "ngay 31/12"; "31/12" tran sau khung -> hoi lai, khong doan
     cau = "máy airleak test 1 từ 19h04 đến 20h04 31/12 có bao nhiêu serial"
-    check("2a chua co bo doc ngay chung: hoi lai NGAY, khong doan (%r)" % (khung(cau),),
-          khung(cau) == "ngay_hong" or isinstance(khung(cau), tuple))
-    goc = time_expressions.find
-
-    def gia(text, today=None):
-        # giong B65-8b: doc "31/12" tran thanh ngay 31/12; cau co khung gio thi de bo doc that lo (tra None nhu hien nay)
-        if re.search(r"\d\s?(?:h|:)\d", text):
-            return goc(text, today)
-        if "31/12" in text:
-            return {"from": "2026-12-31", "to": "2026-12-31", "key": "ngay_thang", "lang": "vi", "text": "31/12"}
-        return goc(text, today)
-
-    time_expressions.find = gia
-    try:
-        r = khung(cau)
-        check("2b bo doc chung tra 31/12 -> dung ngay do (%r)" % (r,), r == (date(2026, 12, 31), "19:04", "20:04"))
-        r = khung("airleak test 1 serials between 19:04 and 20:04 31/12")
-        check("2c en between + 31/12 -> 19:04-20:04 ngay 31/12 (%r)" % (r,), r == (date(2026, 12, 31), "19:04", "20:04"))
-    finally:
-        time_expressions.find = goc
+    r = khung(cau)
+    check("2a 31/12 tran -> hoi lai NGAY, khong doan ngay (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
+    r = khung("airleak test 1 serials between 19:04 and 20:04 31/12")
+    check("2c en between + 31/12 tran -> hoi lai (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
+    r = khung("airleak test 1 serials between 19:04 and 20:04 on 31/12/2025")
+    check("2b en between + ngay day du -> 19:04-20:04 ngay 31/12/2025 (%r)" % (r,), r == (date(2025, 12, 31), "19:04", "20:04"))
     r = khung("serials 31/12 between 8:00 and 9:00")
-    check("2d 31/12 khong thanh gio: hoi ngay, khong ra khung 31:12 (%r)" % (r,), r == "ngay_hong")
+    check("2d 31/12 khong thanh gio: hoi lai, khong ra khung 31:12 (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
     check("2e '31/12' khong co khung -> khong khung (%r)" % (khung("airleak test 1 serials 31/12"),),
           khung("airleak test 1 serials 31/12") == "thieu_khung")
     check("2f 'ngay 31/12' (bo doc chung doc duoc) van dung",
           isinstance(khung("máy airleak test 1 từ 19h04 đến 20h04 ngày 31/12"), tuple))
+
+    # (2g) mau between/giua o bo doc chung: moi ve phai co don vi; khoang ngay / so luong khong bi doc nham thanh gio
+    hn_s = hn
+    for cau in ("between 7 and 9 lines", "giữa 7 và 9 máy", "from 7 to 9 October", "từ 7 đến 9/10", "từ tháng 9 tới hôm nay",
+                "between 25:00 and 26:00", "between 19:04 and 19:70", "giữa 25h và 26h", "between 7 and 9 pieces yesterday"):
+        f = time_expressions.find(cau, hn_s)
+        check("2g %r khong phai khung gio (%r)" % (cau, f), not (isinstance(f, dict) and f.get("key") == "time_window"))
+    f = time_expressions.find("between 19:04 and 20:04", hn_s)
+    check("2h find doc between -> gio_tu/gio_den", isinstance(f, dict) and (f.get("gio_tu"), f.get("gio_den")) == ("19:04", "20:04"))
+    src = open(os.path.join(HERE, "..", "app", "adapters", "dem_serial_service.py"), encoding="utf-8").read()
+    check("2i dem_serial_service khong con bo doc gio rieng", "_khung_du_phong" not in src and "_KHUNG_DP_RE" not in src)
 
     # (3) ontology ko
     f = N.ts.tra_loi_chua_co_cong_cu

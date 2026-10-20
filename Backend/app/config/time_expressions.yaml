@@ -979,6 +979,9 @@ range_guard:
 time_window:
   vi:
     - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m1>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@(?:[dđ][eế]n|t[oớ]i|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m2>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
+    # B66-noi-b v2: "giua X va Y" / "between X and Y" cung co che khung gio (moi ve phai co don vi; tu noi bat buoc
+    # kem tu dau giua/between nen "giua 7 va 9 may" / "between 7 and 9 lines" khong bao gio thanh gio).
+    - '\bgi[uữ]a@KT1@(?<![\w:/.,])(?P<h1>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m1>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m1c>\d{2})(?![\d:]))@KT@v[aà]@KT@(?P<h2>\d{1,2})@KT@(?:(?:h|gi[oờ])(?![^\W\d_])(?:(?:(?=\d)|@KT@(?=\d{2}@KT@ph[uú]t(?![^\W\d_])))(?P<m2>\d{2})(?!\d)(?![/\-.]\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|:(?P<m2c>\d{2})(?![\d:]))'
     # B65-8 L2 vong sua 3 — LOP "mot ve thieu don vi": "7:30~9", "7h30 - 9", "7-9h", "7 - 9 h", "7.00-9.00",
     # "7g30-9g". Mau tren bat moi ve co don vi; mau nay doc phan con lai (chay sau, khong chong cum da doc).
     # B65-8e: "7-9시" de mau ko doc (giu ca 시 trong cum).
@@ -988,6 +991,7 @@ time_window:
     - '(?:\bt[uừ]@KT1@)?(?:\bl[uú]c@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?:@KT@(?P<u1>h|gi[oờ]|g)(?![^\W\d_])(?:@KT@(?P<m1>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|(?P<s1>[:.])(?P<m1c>\d{2}))?(?!\d|[:.,/]\d)@KT@(?P<noi>[dđ][eế]n|t[oớ]i|\bto\b|-+>|→|@GACH@)@KT@(?P<h2>\d{1,2})(?:@KT@(?P<u2>h|gi[oờ]|g)(?![^\W\d_])(?:@KT@(?P<m2>\d{2})(?!\d)(?:@KT@ph[uú]t(?![^\W\d_])|p(?![^\W\d_]))?)?|(?P<s2>[:.])(?P<m2c>\d{2}))?(?!\d|[:.,/\-~]\d)(?!@KT@시)'
   en:
     - '(?:\b(?:from|between)@KT1@)?(?<![\w:/.,])(?P<h1>\d{1,2})(?::(?P<m1c>\d{2}))?(?:@KT@(?P<ap1>[ap]\.?m\.?)(?![a-z]))?@KT@(?:to|until|till|thru|through|@GACH@)@KT@(?P<h2>\d{1,2})(?::(?P<m2c>\d{2}))?(?:@KT@(?P<ap2>[ap]\.?m\.?)(?![a-z]))?(?![\d:])'
+    - '\bbetween@KT1@(?<![\w:/.,])(?P<h1>\d{1,2})(?::(?P<m1c>\d{2}))?(?:@KT@(?P<ap1>[ap]\.?m\.?)(?![a-z]))?@KT@and@KT@(?P<h2>\d{1,2})(?::(?P<m2c>\d{2}))?(?:@KT@(?P<ap2>[ap]\.?m\.?)(?![a-z]))?(?![\d:])'
   ko:
     # B65-8e: ve dau duoc tran khi ve sau co 시 ("7-9시" = 7시~9시, cach noi thuong); "7-9시간" la thoi luong.
     - '(?:(?P<b1>오전|오후)@KT@)?(?<![\d:/.,])(?P<h1>\d{1,2})(?:@KT@시(?:@KT@(?P<m1>\d{1,2})@KT@분)?)?@KT@(?:@GACH@|(?:부터|에서)(?:@KT@@GACH@)?)@KT@(?:(?P<b2>오전|오후)@KT@)?(?P<h2>\d{1,2})@KT@시(?!간)(?:@KT@(?P<m2>\d{1,2})@KT@분)?(?:@KT@까지)?'

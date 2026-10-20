@@ -99,65 +99,6 @@ def kiem_ngay_args(args: Any) -> None:
                      "날짜 *%s*를 읽을 수 없습니다. 2026-10-19 형식이나 \"오늘\"/\"어제\"로 알려 주세요." % x, "ngay_hong")
 
 
-# B66-noi-b: bo doc khung gio CUA dem_serial khi bo doc chung (time_expressions.find) khong ra khung: "between 19:04 and
-# 20:04" (find khong co mau between) va "tu 19h04 den 20h04 31/12" (find hoi lai vi con "31/12" tran sau khung). Chi nhan
-# khung CO DON VI o moi dau (HH:MM / HhMM / H gio / H am-pm) nen "line 2 - 3h", "31/12" khong bao gio thanh gio. Ngay
-# lay tu bo doc chung tren phan con lai cua cau; doc khong ra ma con "d/m" -> hoi lai, khong doan ngay.
-_T = r"\d{1,2}(?:\s?:\s?\d{2}(?:\s?[ap]\.?m\b)?|\s?[ap]\.?m\b|\s?(?:h|giờ|gio)(?:\s?\d{2})?(?![a-zà-ỹ\d]))"
-_KHUNG_DP_RE = re.compile(
-    r"(?<![\w:/.])(?:(?:from|từ|tu)\s+(?:lúc\s+)?(?P<a1>%s)\s*(?:to|until|till|đến|den|tới|toi|-|–|—)\s*(?:lúc\s+)?(?P<b1>%s)"
-    r"|(?:between|giữa|giua)\s+(?P<a2>%s)\s+(?:and|và|va)\s+(?P<b2>%s)"
-    r"|(?P<a3>%s)\s*(?:-|–|—|to)\s*(?P<b3>%s))(?![\w:])" % ((_T,) * 6), re.IGNORECASE)
-_GIO_DP_RE = re.compile(r"(\d{1,2})(?:\s?:\s?(\d{2}))?(?:\s?([ap])\.?m\b)?(?:\s?(?:h|giờ|gio)\s?(\d{2})?)?", re.IGNORECASE)
-_DM_TRAN_RE = re.compile(r"(?<![\d/.:])\d{1,2}\s?/\s?\d{1,2}(?:\s?/\s?\d{2,4})?(?![\d/])")
-
-
-def _gio_du_phong(s: str) -> Optional[str]:
-    m = _GIO_DP_RE.fullmatch(s.strip())
-    if not m:
-        return None
-    h, ph, ap = int(m.group(1)), m.group(2) or m.group(4) or "00", (m.group(3) or "").lower()
-    if ap:
-        if not 1 <= h <= 12:
-            return None
-        h = h % 12 + (12 if ap == "p" else 0)
-    if h > 23 or int(ph) > 59:
-        return None
-    return "%02d:%s" % (h, ph)
-
-
-def _khung_du_phong(text: Any) -> Optional[dict]:
-    """{from, to, gio_tu, gio_den, key} hoac None (khong chac / nhieu khung -> hoi lai, khong doan)."""
-    t = str(text or "")[:2000]
-    ms = list(_KHUNG_DP_RE.finditer(t))
-    if len(ms) != 1:
-        return None
-    g = ms[0].groupdict()
-    a = next((g[k] for k in ("a1", "a2", "a3") if g.get(k)), None)
-    b = next((g[k] for k in ("b1", "b2", "b3") if g.get(k)), None)
-    tu, den = _gio_du_phong(a or ""), _gio_du_phong(b or "")
-    if not (tu and den):
-        return None
-    con_lai = t[:ms[0].start()] + " " + t[ms[0].end():]
-    hom_nay = gio_vn.hom_nay()
-    try:
-        from app.planner import time_expressions
-        f = time_expressions.find(con_lai, hom_nay)
-    except Exception as e:  # noqa: BLE001 — khong doc duoc ngay = coi nhu khong co moc, xet d/m tran ben duoi
-        logger.info("[DemSerial] find ngay loi %s", type(e).__name__)
-        f = None
-    if isinstance(f, dict) and f.get("key") != "time_window" and f.get("from") and f.get("to"):
-        d1, d2 = f["from"], f["to"]
-    elif _DM_TRAN_RE.search(con_lai):
-        x = _DM_TRAN_RE.search(con_lai).group(0).strip()   # co "31/12" ma bo doc chung chua doc ra: khong doan ngay
-        raise HoiLai("Mình chưa đọc được ngày *%s*. Bạn viết lại dạng \"ngày 31/12\" hoặc 2026-12-31 nhé." % x,
-                     "I could not read the date *%s*. Please write it like 2026-12-31 or \"today\" / \"yesterday\"." % x,
-                     "날짜 *%s*를 읽을 수 없습니다. 2026-12-31 형식이나 \"오늘\"/\"어제\"로 알려 주세요." % x, "ngay_hong")
-    else:
-        d1 = d2 = hom_nay.isoformat()
-    return {"from": d1, "to": d2, "key": "time_window", "gio_tu": tu, "gio_den": den}
-
-
 def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
     """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
     co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
@@ -175,9 +116,7 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
             logger.info("[DemSerial] find loi %s", type(e).__name__)
             f = None
         if not isinstance(f, dict) or f.get("key") != "time_window":
-            f = _khung_du_phong(text)               # None -> hoi lai; "between...and", "tu...den ... 31/12"
-            if f is None:
-                raise _hoi_khung()
+            raise _hoi_khung()                      # bo doc chung (B64-0) khong ra khung -> hoi lai, dem_serial khong tu doc gio
         tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
         d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
         if not (tu and den and d1 and d2):
