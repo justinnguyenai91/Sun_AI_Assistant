@@ -278,5 +278,5 @@ for i in range(2000):
     check("tuong-duong #%d" % i, ok,
           (tp_raw, max_raw, n_thuc, pages_cu, pages_moi, trunc_cu, trunc_moi) if not ok else None)
 
-print("DAT \u2014 0 loi / %d ca" % ncase if not fails else "HONG \u2014 %d loi / %d ca" % (fails, ncase))
+print("DAT — 0 loi / %d ca" % ncase if not fails else "HONG — %d loi / %d ca" % (fails, ncase))
 sys.exit(1 if fails else 0)

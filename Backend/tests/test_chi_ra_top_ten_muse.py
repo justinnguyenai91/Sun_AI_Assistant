@@ -396,7 +396,7 @@ def main():
     check("mut-du-9", len(mut) == 9 and all(v != -1 for v in mut.values()), repr(mut))
     for k, v in sorted(mut.items()):
         check("mut-%s-hong" % k, v > 0, "%s=%r" % (k, v))
-    print(("DAT" if fails == 0 else "HONG") + " — %d loi / %d ca" % (fails, total))
+    print(("DAT — %d loi / %d ca" if fails == 0 else "HONG — %d loi / %d ca") % (fails, total))
     for line in LOG[:30]:
         print(line)
     return 1 if fails else 0

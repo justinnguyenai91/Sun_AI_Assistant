@@ -166,6 +166,11 @@ UNIT = [
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
     ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
+    ("MUSE-C20 (B08e4): phan_trang — totalPages/MES_MAX_PAGES lạ không văng, trang đầy không rõ tổng ghi chú", ["tests/test_phan_trang_muse.py"], ""),
+    ("MUSE-C13: chi_ra_top mã/tên an toàn (Muse)", ["tests/test_chi_ra_top_ten_muse.py"], ""),
+    ("MUSE-C13 tester S3: so gốc 3000 + oracle 1800", ["tests/test_muse_c13_tester.py"], ""),
+    ("MUSE-C9: phep_tinh bỏ khoá kỹ thuật thô khỏi nhãn/cách tính (Muse)", ["tests/test_phep_tinh_khoa_muse.py"], ""),
+    ("MUSE-C9 v3 tester S3: so gốc 900 đầu vào, khoá thô", ["tests/test_muse_c9_v3_tester.py"], ""),
     ("OEE B53c: MES 5xx/599 -> mất kết nối, OP > 100% giữ số + ghi chú", ["tests/test_oee_b53c.py"], ""),
     ("OEE B53c: tester doc lap (factory la, bien 499/500, so lon, ranh nam, dims trung, w=0+loss am)", ["tests/test_oee_b53c_qa.py"], ""),
     ("B65-1: chỉ số chung — một bảng qua chi_so/enrich/chi_ra_top/_view_oee/ontology cùng số, gộp Σ/Σ, "
