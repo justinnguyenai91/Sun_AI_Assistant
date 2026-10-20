@@ -1069,3 +1069,37 @@ group_units:
     en: ['this\b', 'last\b', 'next\b', 'previous\b', 'past\b', 'current\b', 'first\b', 'final\b',
          'ending\b', 'ago\b', 'to\s+date\b']
     ko: ['이번', '지난', '저번', '다음']
+
+# B70b (MUSE-C16) — KHUNG VAT NGAY "tu 22h hom qua den 6h sang nay": bo doc RIENG
+# (app/planner/khung_vat_ngay.py). time_expressions._load BO QUA khoa la -> khong doi
+# hanh vi hien co; KHONG sua muc nao khac. Chi stdlib + yaml.
+#  - noi: tu noi KHOANG nam GIUA hai moc gio (tim trong doan giua hai moc).
+#    vi den/toi (+ gach), en to/until/till (+ gach), ko buteo/kkaji (+ gach).
+#    Khong co tu noi -> khong phai khung vat ngay (tra None).
+#  - ngay_buoi: cum ngay kem buoi ma bo doc chung KHONG nhan ("sang nay" hien chi
+#    con "nay"). mau: regex (thay macro @KT@/@KT1@/@GACH@ nhu cac muc tren).
+#    lech_ngay: 0 = hom nay, -1 = hom qua. buoi: a = sang, t = toi.
+time_window_vat_ngay:
+  noi:
+    vi:
+      - '[dđ][eế]n(?![^\W\d_])'
+      - 't[ớo]i(?![^\W\d_])'
+      - '@GACH@'
+    en:
+      - '\bto\b'
+      - '\buntil\b'
+      - '\btill\b'
+      - '@GACH@'
+    ko:
+      - '부터'
+      - '까지'
+      - '@GACH@'
+  ngay_buoi:
+    - {mau: 's[aá]ng@KT1@nay(?![^\W\d_])', lech_ngay: 0, buoi: 'a'}
+    - {mau: 's[aá]ng@KT1@h[oô]m@KT1@nay(?![^\W\d_])', lech_ngay: 0, buoi: 'a'}
+    - {mau: 't[oố]i@KT1@qua(?![^\W\d_])', lech_ngay: -1, buoi: 't'}
+    - {mau: 't[oố]i@KT1@h[oô]m@KT1@qua(?![^\W\d_])', lech_ngay: -1, buoi: 't'}
+    - {mau: 'this@KT1@morning(?![a-z])', lech_ngay: 0, buoi: 'a'}
+    - {mau: 'yesterday@KT1@evening(?![a-z])', lech_ngay: -1, buoi: 't'}
+    - {mau: '오늘@KT1@아침', lech_ngay: 0, buoi: 'a'}
+    - {mau: '어제@KT1@저녁', lech_ngay: -1, buoi: 't'}
