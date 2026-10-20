@@ -96,9 +96,10 @@ def bo_kiem():
 
     # ---- C. chi khoa trung lap -> so
     ca_c = [BASE, {}, {"factoryCode": "TMS"}, {"FACTORYCODE": "TMS", "FROM": "2026-09-01", "TO": "2026-09-30"},
-            dict(BASE, pageNumber=1, pageSize=50), dict(BASE, page=0, size=10, limit=5, offset=0, sort="x", order="asc"),
+            dict(BASE, pageNumber=1, pageSize=1000),  # B80: pageSize < 1000 (trang thu nho) = thu hep -> khong con o day
+            dict(BASE, page=0, size=5000, limit=1000, offset=0, sort="x"),  # B80: order bo (co the la loc so chung tu)
             dict(BASE, orderBy="a", sortBy="b", sortOrder="desc", view="x", displayType="y", searchType="z", locale="vi",
-                 lang="en", group_by="line", groupBy="line", state="s"),
+                 lang="en", group_by="line", groupBy="line"),  # B80: state bo (danh muc B67: ~1625 luot gia tri ma)
             dict(BASE, factory="TMS", factoryPks=[1], factoryCodes=["TMS"], timeRange="x", time_range="y", fromDate="a",
                  toDate="b", startDate="c", endDate="d", month="9", week="3", date="2026-09-05", searchBy="q"),
             dict(BASE, finalYn="Y", reflect="Y", iReflect="Y"), dict(BASE, FINALYN="y", ReFlect=" Y ")]

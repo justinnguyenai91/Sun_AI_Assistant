@@ -1664,13 +1664,38 @@ _KHOA_TRUNG_LAP = frozenset(k.lower() for k in (
     "factoryCode", "factory", "factoryPks", "factoryCodes", "from", "to", "time_range", "timeRange",
     "fromDate", "toDate", "startDate", "endDate", "month", "week", "date",
     # phan trang / sap xep / hien thi
-    "pageNumber", "pageSize", "page", "size", "limit", "offset", "sort", "order", "orderBy", "sortBy", "sortOrder",
-    "view", "displayType", "searchType", "searchBy", "state", "locale", "lang",
+    # (B80) page/pageNumber/offset/size/pageSize/limit KHONG o day: xet rieng bang _phan_trang_hep. state/order cung bo:
+    # state co ~1625 luot gia tri ma (danh muc B67), order co dang so chung tu -> co the la loc that.
+    "sort", "orderBy", "sortBy", "sortOrder",
+    "view", "displayType", "searchType", "searchBy", "locale", "lang",
     # gom nhom (featureCode KHONG o day: tester S3 coi featureCode la la -> khong chac thi khong so)
     "group_by", "groupBy",
 ))
 # finalYn / reflect: tuong duong kho CHI khi == "Y" (kho loc final_yn='Y' + i_reflect='Y' nhu API); "N"/khac = thu hep khac kho.
 _KHOA_YN = frozenset(k.lower() for k in ("finalYn", "reflect", "iReflect"))
+# B80: phan trang chi trung lap khi la TRANG DAU va trang du. Nguong "trang du" = 1000 = pageSize/size nho nhat ma
+# templates.yaml tu gui (1000 / 5000, adapter tu keo het cac trang). Nho hon 1000 / khong phai so / <=0 = bang mot phan.
+_KHOA_PAGE = frozenset(("page", "pagenumber"))
+_KHOA_OFFSET = frozenset(("offset",))
+_KHOA_CO = frozenset(("size", "pagesize", "limit"))
+_TRANG_DU = 1000
+
+
+def _phan_trang_hep(kl: str, v: Any) -> bool:
+    """True neu khoa phan trang (da bo gia tri rong) lam bang chi la MOT PHAN so voi kho."""
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return True  # khong doc ra so -> khong chac -> coi la thu hep
+    if isinstance(v, bool):
+        return True
+    if kl in _KHOA_PAGE:
+        return n not in (0, 1)
+    if kl in _KHOA_OFFSET:
+        return n != 0
+    return n < _TRANG_DU
+
+
 _CHI_SO_LICH_SU = ("oee", "plan_attainment", "defect")  # thu tu thu; chi so dau gop duoc tren bang hien thang
 
 
@@ -1689,9 +1714,31 @@ def _khoa_loc_hep(loc: Any) -> list:
         if kl in _KHOA_YN:
             if str(v).strip().upper() != "Y":
                 hep.append(str(k))
+        elif kl in _KHOA_PAGE or kl in _KHOA_OFFSET or kl in _KHOA_CO:
+            if _phan_trang_hep(kl, v):
+                hep.append(str(k))
         elif kl not in _KHOA_TRUNG_LAP:
             hep.append(str(k))
     return sorted(hep)
+
+
+# B80/b2: "sep bao target OEE 90%" la ke lai loi nguoi khac, khong phai lenh cua chinh nguoi dung -> khong luu nguong.
+# Chi bo qua khi co dau hieu ke lai o DAU cau VA khong co dong tu lenh (dat / set / luu / chon...) -> "sep bao dat
+# target OEE 90%" van la lenh. Khong chac -> giu hanh vi cu.
+_KE_LAI_RE = re.compile(r"^\s*(?:(?:sep|giam doc|quan ly|truong phong|truong line|ban giam doc|khach|ben \w+|cap tren)\b"
+                        r"[^,.;:!?]{0,30}?\b(?:bao|noi|bao la|noi la|yeu cau|muon|cho biet)\b)")
+_LENH_RE = re.compile(r"\b(?:dat|set|luu|chon|doi thanh|cap nhat|ap dung|hay|giup|cho toi|em oi)\b")
+
+
+def _la_loi_ke_lai(cau: Any, chuan: Any) -> bool:
+    try:
+        c = chuan(str(cau or "")[:400])
+        m = _KE_LAI_RE.match(c)
+        if not m:
+            return False
+        return _LENH_RE.search(c[m.end():]) is None
+    except Exception:  # noqa: BLE001
+        return False
 
 
 async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
@@ -2638,6 +2685,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _gd_cu = _ngd.chuan_luu(_ctx_ng.get("nguong_gia_dinh"))
             _nd_ng.dat_nguong_luot(_gd_cu)
             _lenh_ng = _ngd.phan_tich(user_input)
+            if _lenh_ng and _lenh_ng.get("loai") == "dat" and _la_loi_ke_lai(user_input, _ngd._chuan):
+                _lenh_ng = None  # B80/b2: "sep bao target OEE 90%" = ke lai, khong phai lenh dat -> khong luu
         except Exception as _e:  # noqa: BLE001 — nguong la phan them, hong thi luot di nhu cu
             logger.warning("[NguongGiaDinh] doc / tach lenh loi: %s", type(_e).__name__)
             _lenh_ng = None

@@ -357,10 +357,32 @@ _TEN = _tao_ten(SO)
 _COT_SO = _tao_cot(SO)
 
 
+def _khong_hoa(d: dict) -> dict:
+    """Tra cuu casefold (B80/b3): ten cot API co the hoa/thuong khac so (OEE / oee / Oee). Hai khoa roi cung ten casefold
+    ma ra chi so KHAC nhau -> bo han khoa do (khong chac thi khong doan)."""
+    ra: dict = {}
+    mo: set = set()
+    for k, v in d.items():
+        c = str(k).casefold()
+        if c in ra and ra[c] != v:
+            mo.add(c)
+        ra.setdefault(c, v)
+    for c in mo:
+        ra.pop(c, None)
+    return ra
+
+
+_COT_SO_CF = _khong_hoa(_COT_SO)
+_TEN_CF = _khong_hoa(_TEN)
+
+
 def chi_so_cua_cot(cot: Any) -> Optional[str]:
-    """Ten chi so cua cot bang (hoac ten goi). Khong co trong so -> None."""
+    """Ten chi so cua cot bang (hoac ten goi). Khong co trong so -> None. Khop chinh xac truoc, roi casefold."""
     k = str(cot or "").strip()
-    return _COT_SO.get(k) or _TEN.get(k)
+    if k in _COT_SO or k in _TEN:
+        return _COT_SO.get(k) or _TEN.get(k)
+    c = k.casefold()
+    return _COT_SO_CF.get(c) or _TEN_CF.get(c)
 
 
 def chieu_cot(cot: Any) -> Optional[str]:
