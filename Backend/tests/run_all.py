@@ -1187,6 +1187,9 @@ UNIT = [
     # ~1 s, offline: B81 tester S1t — ke lai theo lop (chu the bat ky / nghe noi / cuoi cau / ko bat ky vi tri)
     ("B81 tester — kể lại theo lớp (chủ thể bất kỳ, nghe nói, cuối câu)",
      ["tests/test_b81_tester.py"], ""),
+    # ~2 s, offline: B81 v2 tester — bien the 4 lop, lenh that, ReDoS 30000, lop 6
+    ("B81 v2 tester — biến thể kể lại, lệnh thật, ReDoS, ngưỡng giả định",
+     ["tests/test_b81v2_tester.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
