@@ -1656,19 +1656,42 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         return None
 
 
-# DANH SACH TRANG khoa loc hep cua NGUOI DUNG (rut tu scope_filters._ROW_KEYS, ten_goi_map, templates.yaml, semantic_resolver).
-# Khoa he thong planner tu them (finalYn / reflect = tuong duong kho, chu SP 30/09; factory*, from/to, limit, sort, page*,
-# state, view, month, week, searchType...) KHONG o day -> khong bi coi la loc hep. Khoa la moi: mac dinh khong chan.
-_LOC_HEP_NGUOI_DUNG = (
-    "line", "lineCode", "lineName", "linePks", "lineCodes", "lineNames", "linePk",
-    "model", "modelCode", "modelName", "modelCodes", "modelPks",
-    "equipment", "equipmentCode", "equipmentName", "equipmentPks", "machine", "machineCode",
-    "process", "processCode", "processName", "processPks", "processType", "processTypeCode", "processTypeName",
-    "shift", "shiftCode", "shiftName", "shiftPks",
-    "prodOrderNo", "poNo", "po", "material", "materialCode", "materialPks",
-    "partner", "partnerCode", "partnerPks", "defectCode", "defectName",
-)
+# DENY-BY-DEFAULT (chu SP, vong 4): chi nhung khoa TRUNG LAP duoc biet moi khong tinh la loc. Moi khoa khac co gia tri
+# (ke ca khoa la: line_code, model_code, work_shift, symptom, poType, customer...) = bang da loc -> kho ca nha may
+# khong cung pham vi -> bo lich su. Danh sach trang cu bo sot khoa la => so sai pham vi im lang.
+_KHOA_TRUNG_LAP = frozenset(k.lower() for k in (
+    # nha may / khoang thoi gian (da nam trong nguon, kho doc theo nguon)
+    "factoryCode", "factory", "factoryPks", "factoryCodes", "from", "to", "time_range", "timeRange",
+    "fromDate", "toDate", "startDate", "endDate", "month", "week", "date",
+    # phan trang / sap xep / hien thi
+    "pageNumber", "pageSize", "page", "size", "limit", "offset", "sort", "order", "orderBy", "sortBy", "sortOrder",
+    "view", "displayType", "searchType", "searchBy", "state", "locale", "lang",
+    # gom nhom (featureCode KHONG o day: tester S3 coi featureCode la la -> khong chac thi khong so)
+    "group_by", "groupBy",
+))
+# finalYn / reflect: tuong duong kho CHI khi == "Y" (kho loc final_yn='Y' + i_reflect='Y' nhu API); "N"/khac = thu hep khac kho.
+_KHOA_YN = frozenset(k.lower() for k in ("finalYn", "reflect", "iReflect"))
 _CHI_SO_LICH_SU = ("oee", "plan_attainment", "defect")  # thu tu thu; chi so dau gop duoc tren bang hien thang
+
+
+def _khoa_loc_hep(loc: Any) -> list:
+    """Ten cac khoa loc lam hep pham vi bang so voi kho (deny-by-default): khoa ngoai _KHOA_TRUNG_LAP co gia tri that;
+    finalYn / reflect khac "Y". Rong / None / [] / {} = khong loc. Loc khong phai dict -> [] (khong co gi de so)."""
+    if not isinstance(loc, dict):
+        return []
+    hep = []
+    for k, v in loc.items():
+        if v is None or (isinstance(v, (str, list, tuple, dict, set)) and len(v) == 0):
+            continue
+        if isinstance(v, str) and not v.strip():
+            continue
+        kl = str(k).lower()
+        if kl in _KHOA_YN:
+            if str(v).strip().upper() != "Y":
+                hep.append(str(k))
+        elif kl not in _KHOA_TRUNG_LAP:
+            hep.append(str(k))
+    return sorted(hep)
 
 
 async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
@@ -1697,11 +1720,10 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
         t = next((x for x in _CHI_SO_LICH_SU if _cs.gop(rows, x).get("gop")), None)
         if t is None:
             return None
-        hep = sorted(str(k) for k, v in (loc.items() if isinstance(loc, dict) else [])
-                     if v not in (None, "", [], {}) and k in _LOC_HEP_NGUOI_DUNG)
+        hep = _khoa_loc_hep(loc)
         if hep:
             return [{"co": False, "so": [], "line": [], "bo": [{"phia": None, "ly_do": "loc", "nhan": None}],
-                     "ghi_chu": ["bảng đã lọc theo %s, kho tính cả nhà máy — chưa so lịch sử" % ", ".join(hep)[:60]]}]
+                     "ghi_chu": ["bảng đã lọc theo %s, kho tính cả nhà máy — chưa so lịch sử" % ", ".join(k[:30] for k in hep)[:80]]}]
         fac = str(s.get("factory") or "").strip()
         if not fac:
             return None

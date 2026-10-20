@@ -255,7 +255,27 @@ def bo_kiem(api):
                   and "lineCode" in r[0]["ghi_chu"][0], r)
     k = KhoGia(po=po_theo_khoang)
     r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(f_san_luong, finalYn="N"))
-    check("D4d finalYn=N khong phai khoa hep (he thong) -> van so", r and r[0]["co"], r)
+    check("D4d finalYn=N thu hep khac kho -> bo + ghi chu finalYn, 0 luot kho",
+          k.so_luot_kho() == 0 and r and not r[0]["co"] and "finalYn" in r[0]["ghi_chu"][0], r)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(f_san_luong, finalYn=" y ", reflect="Y"))
+    check("D4e finalYn=' y ' (strip/upper) = Y -> van so", r and r[0]["co"], r)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(f_san_luong, reflect="N"))
+    check("D4f reflect=N -> bo + ghi chu reflect", k.so_luot_kho() == 0 and r and not r[0]["co"]
+          and "reflect" in r[0]["ghi_chu"][0], r)
+    k = KhoGia(po=po_theo_khoang)
+    r = chay(k, HIEN, nguon("FAC01", "2026-09-01", "2026-09-30"), loc=dict(f_san_luong, line_code="SA01"))
+    check("D4g khoa la line_code (deny-by-default) -> bo", k.so_luot_kho() == 0 and r and not r[0]["co"]
+          and "line_code" in r[0]["ghi_chu"][0], r)
+
+    # --- D5. chieu defect: ty le loi THAP hon ky truoc = "tot hon" (thap_tot), khong phai "kem hon"
+    ls_def = [{"totalActualQty": 1000, "totalDefectQty": 10}]                   # 1,00%
+    k = KhoGia(po=lambda c, f, t: po_kho([("SA01", 1000, 1000, 50)]))           # ky truoc 5,00%
+    r = chay(k, ls_def, nguon("FAC01", "2026-09-01", "2026-09-30"))
+    x = (r or [{}])[0].get("so") or [{}]
+    check("D5 defect thap hon ky truoc -> 'thấp hơn' + 'tốt hơn'", r and r[0].get("chi_so") == "defect"
+          and x[0].get("huong") == "thấp hơn" and x[0].get("danh_gia") == "tốt hơn", r)
 
     # --- E. Σ/Σ, OEE, van ban, kiem so
     k = KhoGia(po=po_theo_khoang)
@@ -318,6 +338,7 @@ def dot_bien(api):
     src = inspect.getsource(A._lich_su_cho_bang)
     goc = A._lich_su_cho_bang
     goc_gop = MOC._gop_ls
+    goc_hep = A._khoa_loc_hep
     out = []
 
     def chay_dot(ten, ap, hoan):
@@ -355,13 +376,23 @@ def dot_bien(api):
              lambda: setattr(A, "_lich_su_cho_bang", sua("_lc.ky_con_chay_sx(k_den)",
                                                           "gio_vn.ky_con_chay(k_den, _gio_hien_tai().date())")),
              lambda: setattr(A, "_lich_su_cho_bang", goc))
-    def doi_ds(ds):
-        return lambda: setattr(A, "_LOC_HEP_NGUOI_DUNG", ds)
-    ds_goc = A._LOC_HEP_NGUOI_DUNG
-    chay_dot("finalYn vao danh sach trang",
-             doi_ds(ds_goc + ("finalYn", "reflect")), doi_ds(ds_goc))
-    chay_dot("bo lineCode khoi danh sach trang",
-             doi_ds(tuple(x for x in ds_goc if x != "lineCode")), doi_ds(ds_goc))
+    ds_goc = A._KHOA_TRUNG_LAP
+    yn_goc = A._KHOA_YN
+    chay_dot("danh sach trang (khoa la lot)",
+             lambda: setattr(A, "_khoa_loc_hep", lambda loc: sorted(
+                 str(k) for k, v in (loc.items() if isinstance(loc, dict) else [])
+                 if v not in (None, "", [], {}) and k in ("lineCode", "modelCode"))),
+             lambda: setattr(A, "_khoa_loc_hep", goc_hep))
+    chay_dot("finalYn bat ky gia tri la trung lap",
+             lambda: setattr(A, "_KHOA_YN", frozenset()) or setattr(A, "_KHOA_TRUNG_LAP", ds_goc | {"finalyn", "reflect"}),
+             lambda: (setattr(A, "_KHOA_YN", yn_goc), setattr(A, "_KHOA_TRUNG_LAP", ds_goc)))
+    def dao_defect():
+        goc_h = MOC._huong_ls
+        MOC._huong_ls = lambda c, ch: goc_h(c, {"thap_tot": "cao_tot"}.get(ch, ch))
+        return goc_h
+    _h = {}
+    chay_dot("dao chieu defect",
+             lambda: _h.update(g=dao_defect()), lambda: setattr(MOC, "_huong_ls", _h["g"]))
     A._API_GIA = api
     chay_dot("goi API thay khi kho loi",
              lambda: setattr(A, "_lich_su_cho_bang", sua('logger.info("[Moc] lich su kho bo qua (%s)", type(e).__name__)',
