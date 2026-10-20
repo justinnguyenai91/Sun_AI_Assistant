@@ -142,12 +142,65 @@ def _lay_so(r: dict, cots: Tuple[str, ...]) -> Optional[float]:
     return None
 
 
-def _ma_line(r: dict) -> Optional[str]:
-    v = _lay(r, _COT_LINE)
+def _ma_sach(v: Any) -> Optional[str]:
+    """Lam sach MOT gia tri ma (lop 1 de-bai MUSE-C13): str/int (khong bool), dict lay 1 tang "code"."""
     if isinstance(v, dict):
         v = v.get("code")
-    s = str(v).strip() if v is not None else ""
-    return s or None
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        v = str(v)
+    if not isinstance(v, str):
+        return None
+    s = "".join(c for c in v if unicodedata.category(c) != "Cf").strip()
+    if not s:
+        return None
+    for c in s:
+        if unicodedata.category(c) == "Cc" or c in ("\u2028", "\u2029"):
+            return None
+    return s
+
+
+def _ma_cot(r: dict, cots: Tuple[str, ...]) -> Optional[str]:
+    """Duyet cot theo thu tu uu tien; cot hong/rong -> roi qua cot sau."""
+    for c in cots:
+        if c not in r:
+            continue
+        m = _ma_sach(r.get(c))
+        if m is not None:
+            return m
+    return None
+
+
+def _ten_sach(v: Any) -> Optional[str]:
+    """Lam sach TEN dung chung (lop 2 de-bai MUSE-C13)."""
+    if not isinstance(v, str):
+        return None
+    s = "".join(c for c in v if unicodedata.category(c) not in ("Cf", "Cs"))
+    s = "".join(" " if (unicodedata.category(c) == "Cc" or c in ("\u2028", "\u2029") or c.isspace()) else c
+                for c in s)
+    s = re.sub(r" +", " ", s).strip()
+    if not s:
+        return None
+    if len(s) > 80:
+        s = s[:80].rstrip()
+        if not s:
+            return None
+    return s
+
+
+def _ten_cot(r: dict, cots: Tuple[str, ...]) -> Optional[str]:
+    for c in cots:
+        if c not in r:
+            continue
+        t = _ten_sach(r.get(c))
+        if t is not None:
+            return t
+    return None
+
+
+def _ma_line(r: dict) -> Optional[str]:
+    return _ma_cot(r, _COT_LINE)
 
 
 def _thang(r: dict) -> Optional[str]:
@@ -234,9 +287,9 @@ def _tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Opti
         return None
     ten: Dict[str, str] = {}
     for r in real:
-        ma, t = _ma_line(r), _lay(r, _COT_TEN)
-        if ma and isinstance(t, str) and t.strip():
-            ten.setdefault(ma, t.strip())
+        ma, t = _ma_line(r), _ten_cot(r, _COT_TEN)
+        if ma and t:
+            ten.setdefault(ma, t)
     if metric == "giam":
         return _tra_loi_giam(real, order, vi, ky, ten, _ra)
     return _tra_loi_tong(real, order, metric, vi, ten, _ra)
@@ -507,11 +560,7 @@ def nhan_dien_chi_so(cau: Any, entity: Any) -> Optional[Dict[str, str]]:
 
 
 def _lay_chuoi(r: dict, cots: Tuple[str, ...]) -> Optional[str]:
-    v = _lay(r, cots)
-    if isinstance(v, dict):
-        v = v.get("code")
-    s = str(v).strip() if v is not None and not isinstance(v, (dict, list)) else ""
-    return s or None
+    return _ma_cot(r, cots)
 
 
 def _cau_chi_so(spec: Dict[str, str], vi: bool) -> Tuple[str, str]:
@@ -580,9 +629,9 @@ def _tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list
             bo += 1
             continue
         k = (_lay_chuoi(r, _COT_NHA_MAY) if tron else None, ma)
-        t = _lay(r, cot_ten)
-        if isinstance(t, str) and t.strip():
-            ten.setdefault(k, t.strip())
+        t = _ten_cot(r, cot_ten)
+        if t:
+            ten.setdefault(k, t)
         gia_tri[k] = gia_tri.get(k, 0.0) + v
         so_dong[k] = so_dong.get(k, 0) + 1
     if not cong_duoc and any(n > 1 for n in so_dong.values()):
