@@ -358,18 +358,89 @@ def ngang_hang(ds: Any, nd: Any) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ ky so (lich su)
+_SO = "0123456789"
+
+
 def _ngay(v: Any) -> Optional[date]:
     """date tu date / datetime / chuoi 'YYYY-MM-DD...'; khong chac -> None (khong doan dinh dang dd/mm)."""
+    from app.dw import gio_vn as _gvn
+    _VN = _gvn.VN
+    if isinstance(v, bool):
+        return None
     if isinstance(v, datetime):
-        return v.date()
-    if isinstance(v, date):
-        return v
-    if isinstance(v, str) and len(v.strip()) >= 10:
         try:
-            return date.fromisoformat(v.strip()[:10])
-        except ValueError:
+            return v.date() if v.tzinfo is None else v.astimezone(_VN).date()
+        except Exception:
             return None
-    return None
+    if isinstance(v, date):
+        try:
+            date(v.year, v.month, v.day)
+            return v
+        except Exception:
+            return None
+    if not isinstance(v, str):
+        return None
+    try:
+        s = v.translate(_AN).strip()
+    except Exception:
+        return None
+    if len(s) < 10 or s[4] != "-" or s[7] != "-":
+        return None
+    p = s[:10]
+    for i in (0, 1, 2, 3, 5, 6, 8, 9):
+        if p[i] not in _SO:
+            return None
+    try:
+        base = date(int(p[0:4]), int(p[5:7]), int(p[8:10]))
+    except Exception:
+        return None
+    rest = s[10:]
+    if not rest:
+        return base
+    if rest[0] not in ("T", "t", " "):
+        return None
+    tail = rest[1:]
+    if not tail or tail[0] in " \t\n\r\x0b\x0c" or tail[0] in "Zz+-":
+        return None
+    tz_s, body = None, tail
+    if body[-1] in "Zz":
+        tz_s, body = "+00:00", body[:-1]
+    else:
+        k = max(body.rfind("+"), body.rfind("-"))
+        if k >= 0:
+            cand = body[k:]
+            ok = (len(cand) == 6 and cand[3] == ":" and cand[1] in _SO and cand[2] in _SO
+                  and cand[4] in _SO and cand[5] in _SO and int(cand[1:3]) <= 23 and int(cand[4:6]) <= 59)
+            if not ok:
+                return None
+            tz_s, body = cand, body[:k]
+    if tz_s is not None and (not body or body[-1] in " \t"):
+        return None
+    try:
+        dt = datetime.fromisoformat(p + "T" + body if body else p)
+    except Exception:
+        return None
+    if tz_s is not None:
+        if dt.tzinfo is not None:
+            return None
+        try:
+            dt = datetime.fromisoformat(p + "T" + body + tz_s)
+        except Exception:
+            return None
+        try:
+            return dt.astimezone(_VN).date()
+        except Exception:
+            return None
+    if dt.tzinfo is not None:
+        try:
+            return dt.astimezone(_VN).date()
+        except Exception:
+            return None
+    try:
+        dd = dt.date()
+    except Exception:
+        return None
+    return dd if dd == base else None
 
 
 def _cuoi_thang(y: int, m: int) -> int:
@@ -422,10 +493,23 @@ def nhan_ky(ky: Any) -> Optional[str]:
     """'dd/mm/yyyy–dd/mm/yyyy' cho ghi chu ky so (ben goi truyen vao lich_su qua nhan_ky_truoc / nhan_3thang)."""
     if not isinstance(ky, (tuple, list)) or len(ky) != 2:
         return None
-    a, b = _ngay(ky[0]), _ngay(ky[1])
+    try:
+        a, b = _ngay(ky[0]), _ngay(ky[1])
+    except Exception:
+        return None
     if a is None or b is None:
         return None
-    return "%s–%s" % (a.strftime("%d/%m/%Y"), b.strftime("%d/%m/%Y"))
+    try:
+        if a > b:
+            return None
+    except Exception:
+        return None
+    try:
+        sa = "%02d/%02d/%04d" % (a.day, a.month, a.year)
+        sb = "%02d/%02d/%04d" % (b.day, b.month, b.year)
+    except Exception:
+        return None
+    return "%s–%s" % (sa, sb)
 
 
 # ------------------------------------------------------------------ lich su ky dong
