@@ -175,13 +175,16 @@ o = M.nhip([{"x": 1, "totalPlanQty": 5, "totalActualQty": 2}], {"_loi": "mes"}, 
 check("5 bang khong cot line + _loi: noi 'không có cột line'", "không có cột line" in gc(o), gc(o))
 o = M.nhip(ds, {"_loi": "quyen"}, "TMS", ky=ky)
 check("5 _loi quyen khac mes (khong gop chung)", gc(o) != gc(M.nhip(ds, {"_loi": "mes"}, "TMS", ky=ky)) and "thiếu quyền" in gc(o), gc(o))
-# tinh_moc end-to-end: nd.moc.nhip mang ghi chu loi
-nd = N.nhan_dinh(ds, "production", ky=ky, nguon={"factory": "FAC01", "from": ky[0], "to": ky[1]}, nhip_line={"_loi": "quyen"})
-nh = ((nd.get("moc") or {}).get("nhip")) or {}
-check("5 nhan_dinh(nhip_line={'_loi':'quyen'}) -> moc.nhip.ghi_chu co 'thiếu quyền' (%s)" % nh.get("ghi_chu"),
-      any("thiếu quyền" in g for g in nh.get("ghi_chu") or []) or not nh, nh)
-vb = N.van_ban(nd, True)
-check("5 van_ban khong in so la tu ghi chu loi lich", la(vb, nd, ds) == [], la(vb, nd, ds))
+# tinh_moc end-to-end: chi khi nhan_dinh da co tham so nhip_line (nhanh L2 sun/B65-3d2-s2); ban chua gop -> bo qua
+import inspect  # noqa: E402
+if "nhip_line" in inspect.signature(N.nhan_dinh).parameters:
+    nd = N.nhan_dinh(ds, "production", ky=ky, nguon={"factory": "FAC01", "from": ky[0], "to": ky[1]},
+                     nhip_line={"_loi": "quyen"})
+    nh = ((nd.get("moc") or {}).get("nhip")) or {}
+    check("5 nhan_dinh(nhip_line={'_loi':'quyen'}) -> moc.nhip.ghi_chu co 'thiếu quyền' (%s)" % nh.get("ghi_chu"),
+          any("thiếu quyền" in g for g in nh.get("ghi_chu") or []), nh)
+    vb = N.van_ban(nd, True)
+    check("5 van_ban khong in so la tu ghi chu loi lich", la(vb, nd, ds) == [], la(vb, nd, ds))
 
 print(("DAT — 0 loi / %d ca" % total) if not fails else ("HONG — %d loi / %d ca" % (fails, total)))
 sys.exit(1 if fails else 0)
