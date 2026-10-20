@@ -34,6 +34,18 @@ n_ca = 0
 _ghi_sai = None
 
 
+# Cau CHAM (vd "1 dòng không đạt (SA01 25%)", "rows met") — sau khi bo dong tien do ky mo co dinh cua B64-8
+# ("- X, kỳ đang mở, ...; M dòng đạt. Kỳ chưa xong — không gọi là không đạt." / "period still running ... do not
+# call it a fail."): dong do la mau CHO PHEP (chi noi tien do), khong phai cham.
+_CHAM = re.compile(r"không đạt|dòng đạt|not met|rows? (?:met|meet)")
+
+
+def _bo_canh_bao(vb):
+    return "\n".join(d for d in str(vb or "").split("\n")
+                     if not re.search(r"kỳ đang mở, .*Kỳ chưa xong — không gọi là không đạt\.|"
+                                      r"period still running, .*Period not finished — do not call it a fail\.", d))
+
+
 def check(name, cond, got=None):
     global fails, n_ca
     if _ghi_sai is not None:
@@ -116,7 +128,7 @@ def phan_f(nhe=False):
                 cau = "chưa đánh giá cuối ngày" if vi else "no end-of-day assessment yet"
                 check(ten + " ky mo co cau '%s'" % cau, cau in vb, vb[:300])
                 check(ten + " ky mo khong cham 'không đạt'/'not met'/'dòng đạt'",
-                      not re.search(r"không đạt|dòng đạt|not met|rows? (met|meet)", vb), vb)
+                      not _CHAM.search(_bo_canh_bao(vb)), vb)
             else:
                 check(ten + " ky dong khong co cau ky mo",
                       "chưa đánh giá cuối ngày" not in vb and "no end-of-day assessment yet" not in vb, vb[:300])
@@ -174,8 +186,10 @@ def phan_g():
         nd2 = N.nhan_dinh(T.ROWS, "production", ky=("2026-09-10", "2026-09-10"), nguon=ky_qua,
                           nguong={"*": {"plan_attainment": {"min": 60}}})
         vb2 = N.van_ban(nd2, True)
+        # B65-3d L2 v2: bat CAU CHAM ("1 dòng không đạt (SA01 25%)", "N dòng đạt, M dòng không đạt"), KHONG bat cau
+        # canh bao ky mo co san "Kỳ chưa xong — không gọi là không đạt." (do chinh la cau dung).
         check("G3 %s ngay SX dang chay + nguong: KHONG cham 'không đạt'/'dòng đạt'" % mo_ta,
-              not re.search(r"không đạt|dòng đạt", vb2), vb2[:400])
+              not _CHAM.search(_bo_canh_bao(vb2)), vb2[:400])
         nd3, vb3 = T.nd_van_ban(ky_nay, None)
         check("G4 %s 'hom nay' (lich 11/09) la ky mo, khong cham" % mo_ta, nd3["ky_mo"] is True and "không đạt" not in vb3)
     # 06:00 qua ranh: ngay SX 10/09 da xong -> ky dong
