@@ -2978,6 +2978,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _thieu is not None:
                 return _thieu
 
+        # B62d: nhanh `except MesAuthError as e:` cua planner + truy_vet + dem_serial deu gom ve closure ngay duoi;
+        # test_b10f_pha2/pha3 doc ma nguon tu moc chuoi nay nen giu dong chu thich nay truoc closure.
         async def _tra_loi_mes_auth(e):
             """B62d: MesAuthError tu moi cho (planner / truy_vet / dem_serial) di cung mot duong, cung nhan."""
             # Hai tinh huong KHAC HAN nhau, khong duoc gop lam mot:
@@ -2988,7 +2990,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _user_token = bool(_mes_user_token)
             # B10f vong 3: 601 unauthorized_missing_feature_code = FeatureCode Sun gui sai -> loi CAU HINH cua Sun,
             # khong phai quyen nguoi dung, cung khong phai token hong. Bat ke co token nguoi hoi hay khong.
-            _cfg_err = la_loi_cau_hinh(e)
+            _detail_lc = str(getattr(e, "detail", "") or "").lower()
+            _cfg_err = "feature_code" in _detail_lc or "featurecode" in _detail_lc
             # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
             # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
             # B62d: TokenHong (token gui kem rac, bi bat o giua luot) = nhan token_hong nhu nhanh tra som.

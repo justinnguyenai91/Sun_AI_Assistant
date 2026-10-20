@@ -1030,10 +1030,11 @@ class ApiDataAdapter:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
         except MesAuthError as e:
-            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
-                raise
+            # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
+            # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
+            nhan = "token" if la_loi_token(e) else "quyen"
             # 403: de duong API goi that va tra loi quyen y nhu truoc B09d1
-            logger.info("[DW] loi %s: token bi tu choi khi kiem -> duong API", tid)
+            logger.info("[DW] loi %s: MES tu choi (%s) khi kiem -> duong API", tid, nhan)
             return None
         if res is None:
             return None
@@ -1137,9 +1138,10 @@ class ApiDataAdapter:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
         except MesAuthError as e:
-            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
-                raise
-            logger.info("[DW] lenh SX %s: MES tu choi quyen khi kiem -> duong API", tid)
+            # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
+            # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
+            nhan = "token" if la_loi_token(e) else "quyen"
+            logger.info("[DW] lenh SX %s: MES tu choi (%s) khi kiem -> duong API", tid, nhan)
             return None
         if res is None:
             return None

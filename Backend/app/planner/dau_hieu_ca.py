@@ -295,15 +295,71 @@ _GIO_TRAN = (r"".join(r"(?<!%s\s)" % w for w in ("line", "ca", "may", "lo", "lot
              + r"(?<![\w.,/:#])(?:[01]?\d|2[0-4])(?![\w.,/:%])"
              + r"(?!\s{0,2}(?:ngay|thang|tuan|nam|lan|cai|ca|line|phut|days?|weeks?|months?|times?|pcs)(?![a-z]))")
 # Moi bien the gach noi (en / em dash, figure dash U+2012, dau tru U+2212), khong chi "-"
-_NOI = r"(?:(?<![a-z])(?:den|toi|to|until|till|through|thru)(?![a-z])|[-‒–—−~～]|부터)"
+def _xay_noi(dau_noi: str) -> str:
+    return (r"(?:(?<![a-z])(?:den|toi|to|until|till|through|thru)(?![a-z])|[" + dau_noi + r"]|부터|에서)")
+
+
+# B65-8c: dau noi gom ca "~" va "～" (toan kho); "에서" (7시에서 9시) la tu noi cua tieng Han
+_DAU_NOI = "-‒–—−~～"
+_NOI = _xay_noi(_DAU_NOI)
 # Khoang giua moc va tu noi duoc chua chu so (ngay kem moc: "7h ngày 15/10/2026 đến 9h ngày 16/10/2026") — luong tu co
 # can tren, khong long nhau -> khong ReDoS. Gioi han do dai giu cau "8h hôm qua ... đến 10 cái" xa nhau khong khop.
 _GIUA = r"[^\n]{0,30}?"
-_KHUNG_GIO = re.compile(
-    _GIO + _GIUA + _NOI + _GIUA + _GIO
-    # Mot dau tran: hai moc phai sat nhau — "dừng 3h hôm qua - 2 lần" (gio + "- so" o xa) khong phai khung
-    + r"|" + _GIO + r"\s{0,3}" + _NOI + r"\s{0,3}" + _GIO_TRAN
-    + r"|" + _GIO_TRAN + r"\s{0,3}" + _NOI + r"\s{0,3}" + _GIO)
+
+
+def _xay_khung_gio(noi: str):
+    return re.compile(
+        _GIO + _GIUA + noi + _GIUA + _GIO
+        # Mot dau tran: hai moc phai sat nhau — "dừng 3h hôm qua - 2 lần" (gio + "- so" o xa) khong phai khung
+        + r"|" + _GIO + r"\s{0,3}" + noi + r"\s{0,3}" + _GIO_TRAN
+        + r"|" + _GIO_TRAN + r"\s{0,3}" + noi + r"\s{0,3}" + _GIO)
+
+
+_KHUNG_GIO = _xay_khung_gio(_NOI)
+
+# B65-8c: ba lop khung gio ma _KHUNG_GIO (can moc co don vi) bo sot. Van chi NHAN BIET de hoi lai, khong doc gio.
+# (1) en "between 7 and 9 am", "from 7 to 9 yesterday": hai dau co the tran, nhung phai co am/pm/o'clock/h HOAC mot tu
+#     chi ngay-gio ngay canh ("yesterday", "today", "tonight", "this morning"...). "from 7 to 9 October" (khoang NGAY),
+#     "between 7 and 9 lines", "top 7 to 9" khong co tin hieu do -> khong chan.
+_SO_H = r"(?:[01]?\d|2[0-4])"
+_SO_G = _SO_H + r"(?::[0-5]\d)?"
+_DV_G = r"(?:am|pm|a\.m\.|p\.m\.|h|o'?clock)"
+_KHUNG_EN = re.compile(
+    r"(?<![\w.,/:#-])(?:between|from)\s{1,3}(" + _SO_G + r")\s{0,2}(" + _DV_G + r")?(?![a-z0-9])\s{1,3}"
+    r"(?:and|to|until|till|through)\s{1,3}(" + _SO_G + r")\s{0,2}(" + _DV_G + r")?(?![a-z0-9:/%]|[.,]\d)")
+_NGAY_GIO_EN = re.compile(r"\b(?:yesterday|today|tonight|tomorrow|last\s+night|this\s+(?:morning|afternoon|evening))\b")
+# Tu ngay-gio phai SAT khung ("... 7 to 9 yesterday" / "yesterday from 7 to 9"): "between 3 and 5 defects yesterday" thi khong
+_NGAY_GIO_EN_SAU = re.compile(r"\s{1,3}" + _NGAY_GIO_EN.pattern)
+_NGAY_GIO_EN_TRUOC = re.compile(_NGAY_GIO_EN.pattern + r"[\s,]{1,3}$")
+# (2) "T7-9h hôm qua": T7 = thu 7 HOAC ten ma; sau do "-9h" -> khong chac la khung gio hay "thu 7 den 9h" -> hoi lai.
+#     Can don vi gio o dau sau ("9h") de "T7-9" (thu 7 den thu 9?) / ma vat tu "T7-91" khong bi chan.
+_THU_NOI_GIO = re.compile(r"(?<![\w.,/:#-])t\s?[2-7]\s{0,3}" + _NOI + r"\s{0,3}" + _SO_G + r"\s{0,2}(?:h|g|gio)(?![a-z0-9])")
+# (3) "7.10-9.10 hôm qua": dau cham co the la gio (7h10) HOAC ngay (7/10) -> mo ho; chi chan khi co tu ngay tuong doi
+#     canh ("hôm qua", "yesterday", "어제"): khoang ngay co ngay cu the khong co tu do thi de bo doc ky lo.
+_CHAM_CHAM = re.compile(r"(?<![\w.,/:#-])" + _SO_H + r"\.[0-5]\d\s{0,3}" + _NOI + r"\s{0,3}" + _SO_H
+                        + r"\.[0-5]\d(?![\w.,/:%-])")
+_NGAY_TUONG_DOI = re.compile(r"hom\s{1,3}(?:qua|nay|kia)|\b(?:yesterday|today|tonight)\b|어제|오늘|그제")
+
+
+def _gan(t: str, m, mau, rong: int = 30) -> bool:
+    return mau.search(t[max(0, m.start() - rong):m.end() + rong]) is not None
+
+
+def _khung_phu(t: str) -> bool:
+    for m in _KHUNG_EN.finditer(t):
+        # Cua so co dinh cho tien to: search ca tien to moi lan khop -> O(n^2) tren chuoi lap (ReDoS).
+        # Gio co ":mm" ("7:00") tu no da la gio -> chan, giong "7:00 to 9:00".
+        if (m.group(2) or m.group(4) or ":" in m.group(0) or _NGAY_GIO_EN_SAU.match(t, m.end())
+                or _NGAY_GIO_EN_TRUOC.search(t[max(0, m.start() - 30):m.start()])):
+            return True
+    if _THU_NOI_GIO.search(t):
+        return True
+    for m in _CHAM_CHAM.finditer(t):
+        if _gan(t, m, _NGAY_TUONG_DOI):
+            return True
+    return False
+
+
 # "từ 5g đến 10g trọng lượng" (g = gram), "mất / kéo dài 1h-2h" (thoi luong) -> khong phai khung gio
 _KHONG_SAU_KHUNG = re.compile(r"\s{0,3}(?:trong\s{1,3}luong|khoi\s{1,3}luong|can\s{1,3}nang|gram|weight)\b")
 _KHONG_TRUOC_KHUNG = re.compile(r"(?:\bmat|\bkeo\s{1,3}dai|\blasted|\btook|\btakes?)\s{0,3}(?:tu\s{1,3}|khoang\s{1,3})?$")
@@ -319,11 +375,11 @@ def co_khung_gio(text) -> bool:
     for _ in range(200):          # tran vong: cau rat dai toan khop bi loai -> dung, khong chac thi tinh khong co
         m = _KHUNG_GIO.search(t, vt)
         if m is None:
-            return False
+            return _khung_phu(t)
         if not _KHONG_SAU_KHUNG.match(t, m.end()) and not _KHONG_TRUOC_KHUNG.search(t[max(0, m.start() - 16):m.start()]):
             return True
         vt = m.start() + 1
-    return False
+    return _khung_phu(t)
 
 
 def cau_huong_dan(locale: str = "vi") -> str:

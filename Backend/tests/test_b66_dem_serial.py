@@ -39,6 +39,7 @@ def check(name, cond, got=None):
 VN = timezone(timedelta(hours=7))
 HOM_NAY = date(2026, 10, 19)
 BAY_GIO = datetime(2026, 10, 19, 21, 0, tzinfo=VN)
+CAU_KO_KHUNG = "máy airleak test 1 có bao nhiêu số serial lên hệ thống"
 CAU = "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
 DM = [
     {"equipment_code": "TMS-029-0001", "equipment_name": "CAS01-110 (Air Leak Test)", "equipment_class_name": "Air Leak Tester",
@@ -217,14 +218,14 @@ for ten, fnd, args in (("find None", None, None), ("find khong phai time_window"
                        ("args chi co gio_tu", None, {"gio_tu": "19:04"}),
                        ("gio rac", tw("25:99", "26:00"), None)):
     e5 = Env(DATA, find=fnd)
-    r5 = e5.run(args=args)
+    r5 = e5.run(text=CAU_KO_KHUNG, args=args)   # B66-noi-b: cau co khung thi bo doc du phong cua dem_serial tu doc
     check("5 %s -> HoiLai, 0 luot MES" % ten, isinstance(r5.get("loi"), D.HoiLai) and not e5.calls, r5.get("chat_text"))
 e5 = Env(DATA, find=None)
 r5 = e5.run(args={"gio_tu": "19:04", "gio_den": "20:04"})
 check("5 args gio_tu/gio_den (khong can find) dung ngay hom nay", "loi" not in r5 and r5["rows"][0]["so_serial"] == 3, r5)
 r5 = Env(DATA, find=None).run(args={"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-18"})
 check("5 args.ngay duoc dung", "loi" not in r5 and r5["rows"][0]["ngay"] == "2026-10-18", r5)
-check("5 khong doan gio khi thieu khung (chong tu doan)", "19:04" not in Env(DATA, find=None).run()["chat_text"])
+check("5 khong doan gio khi thieu khung (chong tu doan)", "19:04" not in Env(DATA, find=None).run(text=CAU_KO_KHUNG)["chat_text"])
 
 # 6. tuong lai
 e6 = Env(DATA, find=tw("22:00", "23:00"))

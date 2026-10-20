@@ -370,7 +370,8 @@ CHO_PHEP = {
     # B70a v2 (5 -> 6): "ca hôm qua / hôm nay" CO DAU = mot ca (khong doc ky; ban khong dau la "cả hôm qua")
     # B70a v3 (6 -> 7): khung gio mot dau — so tran dung truoc don vi dem / ky ("7h - 9 ngày") khong phai moc gio
     # (chi LOAI, khong doc ky)
-    "app/planner/dau_hieu_ca.py": 7,
+    # B65-8c (7 -> 8): nhan biet khung gio con sot ("between 7 and 9 am", "T7-9h", "7.10-9.10 hôm qua") de HOI LAI — khong doc ky
+    "app/planner/dau_hieu_ca.py": 8,
     "app/planner/semantic_resolver.py": 18,     # B64-5: bo tuan ISO / quy / thang ISO / truoc-sau (23 -> 18)
     "app/planner/tool_selector.py": 5,
     "app/response_blocks.py": 1,
