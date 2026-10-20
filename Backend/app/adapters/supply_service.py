@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import data_notes, mes_gateway, mes_token, phan_trang
 from app.adapters.errors import MesAuthError
+from app.planner import chi_so as _cs  # B71b: doc so cung luat voi views_service
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
@@ -109,11 +110,12 @@ def _has_rows(resp: Any) -> bool:
     return isinstance(data, list) and any(isinstance(r, dict) and r for r in data)
 
 
-def _f(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
+def _f(v: Any) -> Optional[float]:
+    """B71b: o THIEU (None / rong) = 0; o CO ma rac / NaN / inf -> None (khong bia 0). Chuoi VN/EN doc qua
+    chi_so.so (cung luat MUSE-C22). Cho cong don phai bo qua None, khong cong nhu 0."""
+    if v is None or (isinstance(v, str) and not v.strip()):
         return 0.0
+    return _cs.so(v)
 
 
 class SupplyService:
@@ -283,7 +285,9 @@ class SupplyService:
             if not fg:
                 skipped += 1
                 continue
-            out[fg] += _f(r.get("qty"))
+            q = _f(r.get("qty"))
+            if q is not None:  # B71b: o rac -> bo qua, khong cong nhu 0
+                out[fg] += q
         return dict(out), skipped
 
     @staticmethod
@@ -292,7 +296,9 @@ class SupplyService:
         for r in rows:
             mc = _code((r or {}).get("material"))
             if mc:
-                out[mc] += _f(r.get("currentQty"))
+                q = _f(r.get("currentQty"))
+                if q is not None:
+                    out[mc] += q
         return dict(out)
 
     @staticmethod
@@ -315,7 +321,7 @@ class SupplyService:
             if not code:
                 continue
             qty = _f(r.get("deliveryQty"))
-            if qty <= 0:
+            if qty is None or qty <= 0:
                 continue
             eta = str(r.get("etaDate") or r.get("poEtaDate") or "")[:10]
             rec = out[code]
@@ -339,7 +345,10 @@ class SupplyService:
             mc = _code((r or {}).get("material"))
             if not mc:
                 continue
-            remain = _f(r.get("planQty")) - _f(r.get("actualQty"))
+            pq, aq = _f(r.get("planQty")), _f(r.get("actualQty"))
+            if pq is None or aq is None:
+                continue  # B71b: mot o rac -> khong tinh phan con phai ve cua phieu nay
+            remain = pq - aq
             if remain > 0:
                 out[mc] += remain
         return dict(out)
@@ -389,7 +398,9 @@ class SupplyService:
             if qty_top is None:
                 continue
             tops_seen.add(top)
-            need[ch] += qty_top * _f(r.get("standQty"))
+            sq = _f(r.get("standQty"))
+            if sq is not None:  # B71b: o rac -> bo qua dong
+                need[ch] += qty_top * sq
 
         missing = [fg for fg in fg_demand if fg not in tops_seen]
         return dict(need), names, kinds, missing
@@ -684,9 +695,10 @@ class SupplyService:
                 src = "currentQty" if (api == "closingQty" and current_as_closing) else api
                 # So am (vd RETURN am, chu SP 02/10) giu nguyen so MES, khong cat ve 0.
                 # "+ 0.0": round(-0.0004, 3) = -0.0, bang se hien "-0.0" — cong 0.0 bien -0.0 thanh 0.0
-                row[label] = round(v.get(src, 0.0), 3) + 0.0
+                x = v.get(src, 0.0)
+                row[label] = None if x is None else round(x, 3) + 0.0  # B71b: o rac -> trong
             rows.append(row)
-        show_gap = not current_as_closing and any(abs(r["Chênh lệch"]) > 1e-9 for r in rows)
+        show_gap = not current_as_closing and any(r["Chênh lệch"] is not None and abs(r["Chênh lệch"]) > 1e-9 for r in rows)
         for r in rows:
             if not show_gap:
                 r.pop("Chênh lệch", None)
@@ -713,7 +725,9 @@ class SupplyService:
                 dup_codes.add(mc)
                 acc = recs[mc][1]
                 for k, x in vals.items():
-                    acc[k] += x
+                    if x is None:
+                        continue  # B71b: o rac khong cong nhu 0
+                    acc[k] = x if acc[k] is None else acc[k] + x
             else:
                 recs[mc] = (r.get("material_name") or "", vals)
             if not r.get("start_known"):
@@ -777,7 +791,9 @@ class SupplyService:
                 continue
             acc = agg.setdefault(mc, {k: 0.0 for k in keys})
             for k in keys:
-                acc[k] += _f(r.get(k))
+                x = _f(r.get(k))
+                if x is not None:  # B71b: o rac bo qua
+                    acc[k] += x
         no_closing = bool(agg) and all(abs(v["closingQty"]) < 1e-9 for v in agg.values()) \
             and any(abs(v["currentQty"]) > 1e-9 for v in agg.values())
         # Thang VN hien tai tro di chac chan chua dong ky; thang cu ma closingQty rong cung coi la chua chot

@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from . import data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError
+from app.planner import chi_so as _cs  # B71b
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,20 @@ SCREEN_IDS = {
 
 def _month(d: str) -> str:
     return str(d or "")[:7]
+
+
+def _so(v: Any) -> Optional[float]:
+    """B71b: o THIEU (None / rong) = 0 nhu cu; o CO ma rac / NaN / inf -> None (khong bia 0, khong van ca bang).
+    Chuoi VN/EN ("1.234,5", "1,234.5") doc qua chi_so.so — cung luat views_service (MUSE-C22)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return 0.0
+    return _cs.so(v)
+
+
+def _tong(g: List[dict], k: str) -> Optional[float]:
+    """Tong cot k bo qua o None; moi o deu None (va co dong) -> None, khong tra 0 gia."""
+    xs = [x[k] for x in g if x[k] is not None]
+    return sum(xs) if xs else (None if g else 0.0)
 
 
 def _code_name(obj: Any) -> str:
@@ -157,8 +172,8 @@ class WhService:
                 "partner": sup.get("code") or "",
                 "partner_type": _code_name((sup.get("type") or {})),
                 "plan_date": str(r.get("planDate") or ""),
-                "plan_qty": float(r.get("planQty") or 0),
-                "actual_qty": float(r.get("actualQty") or 0),
+                "plan_qty": _so(r.get("planQty")),
+                "actual_qty": _so(r.get("actualQty")),
                 "status": _code_name(r.get("grStatus")),
             })
         return out
@@ -177,8 +192,8 @@ class WhService:
                 "partner": sup.get("code") or "",
                 "partner_type": _code_name((sup.get("type") or {})) or "?",
                 "plan_date": str(r.get("planDate") or ""),
-                "plan_qty": float(r.get("planQty") or 0),
-                "actual_qty": float(r.get("actualQty") or 0),
+                "plan_qty": _so(r.get("planQty")),
+                "actual_qty": _so(r.get("actualQty")),
                 "status": _code_name(r.get("giStatus")),
             })
         return out
@@ -203,9 +218,9 @@ class WhService:
                 "material": mat.get("code") or "",
                 "model": mat.get("modelCode") or "",
                 "plan_date": str(grp.get("planDate") or ""),
-                "qty": float(r.get("qty") or 0),
-                "ng_qty": float(r.get("ngQty") or 0),
-                "sample_qty": float(r.get("sampleQty") or 0),
+                "qty": _so(r.get("qty")),
+                "ng_qty": _so(r.get("ngQty")),
+                "sample_qty": _so(r.get("sampleQty")),
                 "result": _code_name(r.get("qcResult")) or "PENDING",
             })
         return out
@@ -254,14 +269,16 @@ class WhService:
             dims = dims + ["month"]
         out = []
         for k, g in sorted(self._bucket(rows, dims).items()):
-            plan = sum(x["plan_qty"] for x in g)
-            act = sum(x["actual_qty"] for x in g)
+            plan, act = _tong(g, "plan_qty"), _tong(g, "actual_qty")
+            # Ty le: tu va mau cung tap dong (dong thieu mot ve khong tham gia)
+            both = [x for x in g if x["plan_qty"] is not None and x["actual_qty"] is not None]
+            bp, ba = sum(x["plan_qty"] for x in both), sum(x["actual_qty"] for x in both)
             row = dict(zip(dims, k))
             row.update({
                 "docs": len(g),
-                "plan_qty": round(plan, 1),
-                "actual_qty": round(act, 1),
-                "fulfillment_pct": round(act / plan * 100, 2) if plan else None,
+                "plan_qty": None if plan is None else round(plan, 1),
+                "actual_qty": None if act is None else round(act, 1),
+                "fulfillment_pct": round(ba / bp * 100, 2) if bp else None,
             })
             out.append(row)
         return out
@@ -273,16 +290,17 @@ class WhService:
             dims = dims + ["month"]
         out = []
         for k, g in sorted(self._bucket(rows, dims).items()):
-            qty = sum(x["qty"] for x in g)
-            ng = sum(x["ng_qty"] for x in g)
+            qty, ng = _tong(g, "qty"), _tong(g, "ng_qty")
+            both = [x for x in g if x["qty"] is not None and x["ng_qty"] is not None]
+            bq, bn = sum(x["qty"] for x in both), sum(x["ng_qty"] for x in both)
             judged = [x for x in g if x["result"] in ("PASS", "FAIL")]
             passed = [x for x in judged if x["result"] == "PASS"]
             row = dict(zip(dims, k))
             row.update({
                 "checks": len(g),
-                "qty": round(qty, 1),
-                "ng_qty": round(ng, 1),
-                "ng_rate_pct": round(ng / qty * 100, 3) if qty else None,
+                "qty": None if qty is None else round(qty, 1),
+                "ng_qty": None if ng is None else round(ng, 1),
+                "ng_rate_pct": round(bn / bq * 100, 3) if bq else None,
                 "pass_rate_pct": round(len(passed) / len(judged) * 100, 2) if judged else None,
             })
             out.append(row)
