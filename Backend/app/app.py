@@ -2141,13 +2141,28 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
             # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
             logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
-            msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
-                   "Bạn đăng nhập lại MES rồi hỏi lại."
-                   if str(locale) == "vi" else
-                   "The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
-                   "Please sign in to the MES again and retry.")
+            _loc_th = str(locale)
+            if _loc_th == "ko":
+                msg = ("함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
+                       "MES에 다시 로그인한 후 다시 질문해 주세요.")
+            elif _loc_th == "vi":
+                msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
+                       "Bạn đăng nhập lại MES rồi hỏi lại.")
+            else:
+                msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
+                       "Please sign in to the MES again and retry.")
+            # B62b: luot nay tra som truoc buoc luu lich su -> luu cap hoi/dap o day (cau goc, khong qua rewrite),
+            # neu khong cuoc tro chuyen mat dau vet luot bi tu choi. Loi luu khong duoc lam hong cau tra loi.
+            try:
+                await context_manager.get_or_create_conversation(
+                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                await context_manager.save_message(session_id=session_id, role="user", content=user_input)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            except Exception as e:
+                logger.warning("Persist luot token hong that bai: %s", _err_kind(e))
+            # error_ly_do: khoa noi bo, chi de meter ghi error_code "no_permission:token_hong"; bi pop truoc khi tra body
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "error": "no_permission"}
+                    "error": "no_permission", "error_ly_do": "token_hong", "rewritten_input": None}
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -4168,6 +4183,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
+    # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup
+    _ly_do = payload.pop("error_ly_do", None)
     payload["response_version"] = RESPONSE_VERSION
     payload["request_id"] = ctx.get("request_id")
 
@@ -4179,7 +4196,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         entity=(str(decision.get("entity"))[:60] if decision.get("entity") else None),
         result_rows=len(rows) if isinstance(rows, list) else None,
         status_code=status,
-        error_code=(str(payload.get("error"))[:60] if payload.get("error") else None),
+        error_code=((str(payload.get("error")) + (":" + str(_ly_do) if _ly_do else ""))[:60]
+                    if payload.get("error") else None),
     )
     payload["usage"] = usage
 

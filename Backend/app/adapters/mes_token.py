@@ -89,6 +89,25 @@ def pick_user_token(ctx: Any) -> Optional[str]:
     return chon_token([ctx.get(k) for k in USER_TOKEN_KEYS])
 
 
+_DV_DA_LOG: set = set()
+
+
+def dich_vu_token(ten_adapter: str, raw: Any) -> str:
+    """Token DICH VU (env) cho adapter. Khong rong ma hong (khong phai ASCII in duoc...) -> "" + log loi 1 lan/adapter.
+
+    Neu giu nguyen, bearer() nem TokenHong khi chi token dich vu hong -> nguoi dung bi bao "token cua ban hong" sai
+    (B62b). Loi cau hinh la loi cua van hanh: ghi log (dai, khong ghi gia tri), goi MES khong token."""
+    if rong(raw):
+        return raw if isinstance(raw, str) else ""
+    if clean(raw):
+        return raw
+    if ten_adapter not in _DV_DA_LOG:
+        _DV_DA_LOG.add(ten_adapter)
+        logger.error("[CAU HINH] token dich vu %s hong (dai %d, khong phai ASCII in duoc) -> goi MES khong token",
+                     ten_adapter, len(raw) if isinstance(raw, str) else 0)
+    return ""
+
+
 def bearer(*candidates: Any) -> str:
     """Gia tri header Authorization tu ung vien dau tien dung duoc (token tham so / token request / token dich vu).
 

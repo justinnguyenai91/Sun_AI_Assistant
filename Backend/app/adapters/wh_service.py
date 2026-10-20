@@ -74,7 +74,7 @@ class WhService:
         except Exception:
             self._base_urls = {}
         self._prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
-        self._token = os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+        self._token = mes_token.dich_vu_token("wh", os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or "")
 
     def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
         screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))

@@ -327,7 +327,7 @@ class OeeService:
         except Exception:
             self._defaults = {}
         self._prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
-        self._token = os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""
+        self._token = mes_token.dich_vu_token("oee", os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or "")
         self._feature_code = os.getenv("OEE_FEATURE_CODE", "user.get")
 
     # ------------------------------------------------------------------ HTTP
