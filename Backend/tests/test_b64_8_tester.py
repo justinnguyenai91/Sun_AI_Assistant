@@ -51,6 +51,10 @@ def dat_gio(utc):
 
 
 # (gio UTC, hom nay VN, dau thang VN) — TINH TAY: VN = UTC+7
+# B65-3d L2 v3: cac "to" cua o["note"] trong script con (tos[:12]) — dung cho mien hep ky mo theo ngay SX
+_TOS_NOTE = ["2025-12-31", "2026-08-31", "2026-09-30", "2026-10-01", "2026-10-31", "2026-12-31", "2027-01-01",
+             "2027-01-31", "2028-02-29", "2028-03-01", "", "abc"]
+
 MOC = [
     (u(2026, 9, 30, 16, 59), "2026-09-30", "2026-09-01"),   # 23:59 30/09
     (u(2026, 9, 30, 17, 0), "2026-10-01", "2026-10-01"),    # 00:00 01/10
@@ -325,7 +329,19 @@ def case_so_cu_moi():
                     # luat B64-8 can giu: CUNG ky nao co ghi chu, CUNG cau dau "... tinh den HH:MM ngay X"
                     def _dau(v):
                         return v if not isinstance(v, str) else v.split(". ", 1)[0]
-                    if [_dau(x) for x in a[k]] == [_dau(x) for x in b[k]]:
+                    # B65-3d L2 v3 (QUYET S1 21/10): ky mo theo NGAY SX (06:00). Mien HEP: chi khi gio VN thuoc
+                    # [00:00, 06:00) VA to = ngay SX dang chay (ngay lich - 1): cu None, moi co "KY NAY CHUA KET THUC".
+                    # Moi phan tu khac van phai cu == moi (cau dau).
+                    _vn = dt.datetime.fromisoformat(tag).astimezone(dt.timezone(dt.timedelta(hours=7)))
+                    _sx = (_vn.date() - dt.timedelta(days=1)).isoformat() if _vn.hour < 6 else None
+                    _ok = len(a[k]) == len(b[k]) == len(_TOS_NOTE)
+                    for _t, x, y_ in zip(_TOS_NOTE, a[k], b[k]):
+                        if _dau(x) == _dau(y_):
+                            continue
+                        if not (_sx and _t == _sx and x is None and isinstance(y_, str)
+                                and y_.startswith("KY NAY CHUA KET THUC")):
+                            _ok = False
+                    if _ok:
                         continue
                 if k == "month_closed":
                     # cho phep duy nhat: thang '9999-12' / '0000-05' (cu nem ValueError, moi False)
