@@ -1080,6 +1080,10 @@ UNIT = [
     ("B65-8b-b — 'từ đầu tháng 9 tới nay'/'since early September' = 01/09→hôm nay; '31/12 8.30-9.30'; '20/9 ca sáng' là ngày; "
      "'2.5 máy chạy'/'10.5 NG' không là ngày; '다음 주요' không là tuần sau",
      ["tests/test_b65_8b_b.py"], ""),
+    # <1 s, khong Groq/MES: tester B65-8b-b — thang 13/tuong lai/giua-cuoi, khung gio 31/12, ca 1-3, may/NG, han, ReDoS 50k
+    ("B65-8b-b tester — 'từ đầu tháng N tới nay' đúng N (cả biên năm); giữa/cuối/tháng 13 không đọc; khung 8.30-9.30 sau ngày trần; "
+     "'20/9 ca sáng'; '2.5 máy'; '다음 주요'",
+     ["tests/test_b65_8b_b_tester.py"], ""),
     # <1 s, khong Groq/MES: tester S3 cua B65-8e (ca 'nen sua sau' con HONG co chu y -> S1 quyet)
     ("B65-8e tester S3 — buổi + hai vế trần + đơn vị ngày/tháng (오후 7-9월) không thành khung giờ; night 9-11 không giờ sai",
      ["tests/test_b65_8e_tester.py"], ""),
