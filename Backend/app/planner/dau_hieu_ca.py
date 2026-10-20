@@ -227,10 +227,14 @@ _TRUY_VET = re.compile(
 # Danh sach rong tay: thua chu so sanh chi lam mat mien (chan = an toan), thieu thi tra so ca ngay.
 _SO_SANH = re.compile(
     _B + _nhom(["cao", "thấp", "tệ", "tốt", "nhiều", "ít", "lâu", "nhất", "tụt", "giảm", "tăng", "kém", "hơn", "xấu",
-                "so với", "mạnh", "yếu"]) + _E
+                "so với", "mạnh", "yếu", "chậm", "nhanh", "vượt", "đứng đầu", "xếp hạng",
+                # B70a v3 (S1): hoi CHI SO theo ca ("ca nào lỗi", "ca nào sản lượng bao nhiêu") cung la chia theo ca
+                "lỗi", "sản lượng", "năng suất", "bao nhiêu"]) + _E
     + r"|\b(?:best|worst|most|least|highest|lowest|top|more|less|higher|lower|better|worse|drop\w*|fell|fall\w*"
-    + r"|decreas\w*|increas\w*|declin\w*|compar\w*|vs)\b"
-    + r"|가장|제일|최고|최저|많|적|높|낮|떨어|감소|증가",
+    + r"|decreas\w*|increas\w*|declin\w*|compar\w*|vs"
+    + r"|fewe(?:r|st)|bigge(?:r|st)|larg(?:er|est)|smalle(?:r|st)|slow\w*|fast\w*|beat\w*|max\w*|min|minimum"
+    + r"|rank\w*|exceed\w*|defect\w*|output|yield|ng|how\s{1,3}(?:many|much))\b"
+    + r"|가장|제일|최고|최저|많|적|높|낮|떨어|감소|증가|불량|생산량|빠르|느리",
     re.IGNORECASE)
 
 
