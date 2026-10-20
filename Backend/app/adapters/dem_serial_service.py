@@ -82,6 +82,26 @@ def _ngay(s: Any) -> Optional[date]:
         return None
 
 
+def _hoi_ngay_khung_chua_toi(text: Any) -> Optional[HoiLai]:
+    """B74: co khung gio nhung khong neu ngay va gio dau HOM NAY chua toi (bo doc chung danh dau chua_toi) -> hoi lai
+    NGAY (khong phai "thieu khung gio"; khong doan hom qua). Khung da qua -> find ra hom nay nhu cu, khong vao day."""
+    try:
+        from app.planner import time_expressions
+        ks = [x for x in time_expressions.hieu_thoi_gian(str(text or ""), gio_vn.hom_nay())
+              if x.get("key") == "time_window" and x.get("chua_toi")]
+    except Exception as e:  # noqa: BLE001
+        logger.info("[DemSerial] hieu_thoi_gian loi %s", type(e).__name__)
+        return None
+    if not ks:
+        return None
+    k = "%s–%s" % (ks[0].get("gio_tu"), ks[0].get("gio_den"))
+    return HoiLai("Khung *%s* hôm nay chưa tới nên chưa có số. Bạn muốn đếm ngày nào? Ví dụ *hôm qua* hoặc *15/10*." % k,
+                  "The window *%s* has not happened yet today, so there is no data. Which day should I count? "
+                  "E.g. *yesterday* or *15/10*." % k,
+                  "오늘 *%s* 시간대는 아직 오지 않았습니다. 어느 날짜로 집계할까요? 예: *어제* 또는 *15/10*." % k,
+                  "hoi_ngay")
+
+
 def _hoi_khung() -> HoiLai:
     return HoiLai("Cho mình khung giờ cần đếm, ví dụ *từ 19h04 đến 20h04* (trong cùng một ngày).",
                   "Please give the time window to count, e.g. *from 19:04 to 20:04* (within one day).",
@@ -116,7 +136,7 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
             logger.info("[DemSerial] find loi %s", type(e).__name__)
             f = None
         if not isinstance(f, dict) or f.get("key") != "time_window":
-            raise _hoi_khung()                      # bo doc chung (B64-0) khong ra khung -> hoi lai, dem_serial khong tu doc gio
+            raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()  # bo doc chung (B64-0) khong ra khung -> hoi lai
         tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
         d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
         if not (tu and den and d1 and d2):

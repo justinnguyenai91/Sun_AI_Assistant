@@ -46,7 +46,8 @@ def chay(text, args, entity="defect", tool="loi"):
 LLM = {"factory": "TMS", "group_by": ["line"], "detail": True, "from": "2026-10-19", "to": "2026-10-19"}
 for q in ("chi tiết là lỗi gì thế ?", "chi tiết là lỗi gì thế", "chi tiet la loi gi the ?", "lỗi gì vậy",
           "cụ thể là lỗi gì", "chi tiết lỗi thế nào", "what defects were they ?", "what kind of defects ?",
-          "어떤 불량이에요?", "무슨 불량?", "불량 유형은?", "loại lỗi gì nhiều nhất"):
+          "어떤 불량이에요?", "무슨 불량?", "불량 유형은?", "loại lỗi gì nhiều nhất",
+          "lỗi loại nào thế ?", "thế lỗi loại nào", "loi loai nao", "lỗi thuộc loại nào"):  # B74
     plan, sp, ep, gb = chay(q, LLM)
     check("1 %r: chia theo symptom (duoc %s)" % (q, gb), "symptom" in gb, ep)
     check("1 %r: giu line cua cau truoc (duoc %s)" % (q, gb), "line" in gb, ep)
@@ -72,7 +73,8 @@ for q in ("cho xem chi tiết từng dòng dữ liệu lỗi hôm qua", "liệt 
 
 # 4. mau hoi tiep "loi gi" khong an nham chu khac ("lỗi gia công" khong phai hoi loai)
 for q, ky in (("lỗi gia công hôm qua theo line", False), ("lỗi giấy tờ", False), ("lỗi gì", True),
-              ("chi tiết lỗi", True), ("chi tiết lỗi line A", True), ("what kind of defects", True)):
+              ("chi tiết lỗi", True), ("chi tiết lỗi line A", True), ("what kind of defects", True),
+              ("lỗi loại nào", True), ("lỗi loại nàoxyz", False), ("lỗi loạ", False)):
     check("4 _SYMPTOM_ASK_NOI %r -> %s" % (q, ky), bool(TS._SYMPTOM_ASK_NOI.search(q)) is ky)
 
 # 5. Cau DAU PHIEN (khong co bang loi truoc): "co loi gi khong" = hoi co/khong -> KHONG tu chia symptom (B65-4d B6)

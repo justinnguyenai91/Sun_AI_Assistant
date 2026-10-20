@@ -108,6 +108,45 @@ def don_vi():
         check("4 san luong %r van bi cong B70a chan/hoi lai (%r)" % (cau[:30], r), r is not None)
 
 
+def _ghim(gio):
+    """B74: ghim gio VN cho phan don_vi (truoc day chi chay_nhom ghim -> ket qua phu thuoc gio chay: 22:xx DAT, 00:4x
+    HONG vi khung 19:04 hom nay chua toi). Tra ham goc de tra lai."""
+    from app.dw import gio_vn
+    goc = gio_vn.bay_gio
+    gio_vn.bay_gio = lambda now=None: gio if now is None else goc(now)
+    return goc
+
+
+def chua_toi():
+    """B74: 00:30 -> khung 19:04-20:04 hom nay CHUA TOI, cau khong neu ngay -> hoi lai NGAY (khong 'thieu khung gio');
+    khung da qua (00:05-00:20) -> hom nay nhu cu."""
+    from datetime import datetime
+    from app.dw import gio_vn
+    goc = _ghim(datetime(2026, 10, 19, 0, 30, tzinfo=gio_vn.VN))
+    try:
+        hn = gio_vn.hom_nay()
+        for cau in ("How many serials did air leak test 1 record between 19:04 and 20:04",
+                    "how many serials did air leak test 1 record from 19:04 to 20:04",
+                    "air leak test 1 serials between 7pm and 8pm", "air leak test 1 serials from 7pm to 8pm",
+                    "máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial",
+                    "máy airleak test 1 từ 19h04 đến 20h04 có bao nhiêu serial"):
+            try:
+                D.doc_khung_gio(cau)
+                e = None
+            except D.HoiLai as x:
+                e = x
+            check("B74 00:30 %r -> hoi NGAY (%r)" % (cau[-30:], getattr(e, "ly_do", e)),
+                  e is not None and e.ly_do == "hoi_ngay")
+            vi = getattr(e, "vi", "") or str(e)
+            check("B74 00:30 %r: cau hoi lai noi NGAY, khong 'cho minh khung gio'" % cau[-30:],
+                  "ngày nào" in vi and "Cho mình khung giờ" not in vi)
+        for cau, tu, den in (("air leak test 1 serials between 00:05 and 00:20", "00:05", "00:20"),
+                             ("máy airleak test 1 từ 0h05 đến 0h20 có bao nhiêu serial", "00:05", "00:20")):
+            check("B74 00:30 khung DA QUA %r -> hom nay" % cau[-24:], khung(cau) == (hn, tu, den))
+    finally:
+        gio_vn.bay_gio = goc
+
+
 def kiem(client):
     hoi = N.hoi
     ca = [
@@ -143,7 +182,13 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     N.install()
     try:
-        don_vi()
+        from app.dw import gio_vn as _gv
+        _goc = _ghim(N.BAY_GIO)                   # B74: don_vi chay o 21:30 VN co dinh (khong phu thuoc gio chay)
+        try:
+            don_vi()
+        finally:
+            _gv.bay_gio = _goc
+        chua_toi()
         N.kiem = kiem
         N.chay_nhom()
     finally:
