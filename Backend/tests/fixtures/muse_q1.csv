@@ -1,7 +1,7 @@
 id,cau,nha_may_dang_dung,nhom,nha_may,tu_ngay,den_ngay,gio_tu,gio_den,doi_tuong,loai_cau,ly_do,trang_thai
 Q1-0001,hôm nay line CA01 sản lượng bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:CA01,so_lieu,nay giua cau nghia hom nay,dung
 Q1-0002,hôm nay ca01 lỗi mấy con,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:CA01,so_lieu,nay giua cau nghia hom nay,dung
-Q1-0004,sáng nay line rotor a OEE bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,sang nay thuoc hom nay,cho_viec:B65-8b
+Q1-0004,sáng nay line rotor a OEE bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-15,2026-10-15,,,line:RA01,so_lieu,sang nay thuoc hom nay,dung
 Q1-0005,hôm qua rotor a sản lượng bao nhiêu,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:RA01,so_lieu,hom qua la 14/10/2026,eval
 Q1-0006,hôm wa line stator a lỗi nhiều ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet sai van la hom qua,cho_viec:B65-8b
 Q1-0007,hqua stator a chạy được nhiêu ko,FAC01,thoi_gian,FAC01,2026-10-14,2026-10-14,,,line:SA01,so_lieu,viet tat van la hom qua,cho_viec:B65-8b

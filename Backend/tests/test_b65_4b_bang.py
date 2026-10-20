@@ -363,6 +363,11 @@ _LD_TUONG_DOI_VA_NGAY = ("cau vua co tu tuong doi ('hom nay') vua co ngay tuyet 
 _LD_HOI_TIEP_KHUNG_GIO = (_LD_HOI_TIEP + " Cung lop voi cau co khung gio 'tu luc HHhMM den HHhMM ngay d/m/yyyy': "
                           "'followup' o day KHONG phai hoi tiep bang cu ma la 'co the la cau du lieu' -> qua rewriter; "
                           "'' cu day cau tu du (may + thuoc do + ngay) sang chat LLM tu bia.")
+_LD_NAY_GIUA_CAU = ("B65-8 L2: 'nay' dung rieng GIUA cau co dau ('san luong TMS nay the nao') = hom nay (eval H1859: "
+                    "cu hoi lai ky du nguoi dung da noi). 'nay' dau cau (loi chao) va cau khong dau giu nhu cu.")
+_LD_KHUNG_GIO_HOM_NAY = ("B65-8 L2: khung gio 'tu luc 19h04 den 20h04' khong kem ngay = hom nay + gio_tu/gio_den (cu "
+                         "khong thay ky -> coi nhu khong co thoi gian / xa giao); co ky thi la tin hieu YEU 'followup' "
+                         "nhu cac cau co ngay ro (_LD_HOI_TIEP).")
 
 LECH_CO_LY_DO = {
     "co_tg|production by line in August 2026|-": _LD_EN,
@@ -385,6 +390,12 @@ LECH_CO_LY_DO = {
     "chuoi|ngày hôm nay 15/10/2026|3": _LD_TUONG_DOI_VA_NGAY,
     "hoi_tiep|kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial "
     "lên hệ thống|-": _LD_HOI_TIEP_KHUNG_GIO,
+    # B65-8 L2 (dieu phoi 17/10, eval H1859): hai lop cau moi co ky
+    "co_tg|Bạn thấy sản lượng TMS nay thế nào ?|-": _LD_NAY_GIUA_CAU,
+    "co_tg|kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống|-":
+        _LD_KHUNG_GIO_HOM_NAY,
+    "hoi_tiep|kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống|-":
+        _LD_KHUNG_GIO_HOM_NAY,
 }
 
 

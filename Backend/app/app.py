@@ -1639,8 +1639,10 @@ def _cum_thoi_gian(text: str, today=None) -> list:
                 # "now" chi tinh khi la DAU CUOI cua khoang ("tu 01/01 den hien tai", "until now"): regex cu
                 # bat "den hien tai" nen cau do co ky; "dang chay" dung rieng thi khong.
                 continue
-            if x.get("key") == "today" and x.get("text", "").strip().lower() == "nay" and not sau_noi:
-                continue                      # "nay ban the nao" dau cau: loi chao, regex cu khong bat
+            if x.get("key") == "today" and x.get("text", "").strip().lower() == "nay" and not sau_noi and not "".join(truoc).strip("​‌‍⁠﻿­"):
+                # "nay ban the nao" DAU cau: loi chao, regex cu khong bat. B65-8 L2: "nay" giua cau co dau ("san
+                # luong TMS nay the nao") la hom nay that -> giu.
+                continue
             out.append(x)
         return out
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
@@ -1650,6 +1652,85 @@ def _cum_thoi_gian(text: str, today=None) -> list:
 
 def _has_time_phrase(text: str, today=None) -> bool:
     return bool(_cum_thoi_gian(text, today))
+
+
+# B65-8 L2: cau hoi HUONG TUONG LAI hop le cho ky chua toi (ke hoach, du bao, muc tieu, don hang/lich giao — MES
+# co truoc) -> van di tiep binh thuong. Vong sua 2: mot BANG danh tu (vi/en/ko), them tu moi o day.
+_DANH_TU_TUONG_LAI = (
+    # vi (co dau / khong dau)
+    r"k[eế]\s*ho[aạ]ch", r"d[uự]\s*ki[eế]n", r"d[uự]\s*b[aá]o", r"d[uự]\s*t[ií]nh", r"m[uụ]c\s*ti[eê]u",
+    r"ch[iỉ]\s*ti[eê]u", r"[dđ][oơ]n\s*h[aà]ng", r"giao\s*h[aà]ng", r"l[iị]ch\s*giao", r"h[aạ]n\s*giao",
+    r"l[iị]ch\s*s[aả]n\s*xu[aấ]t", r"\bpo\b",
+    # en
+    r"\bplan(?:s|ned|ning)?\b", r"\bforecast(?:s|ed|ing)?\b", r"\bproject(?:ed|ion|ions)\b", r"\btargets?\b",
+    r"\bgoals?\b", r"\borders?\b", r"\bdue\b", r"\bschedul(?:e|es|ed|ing)\b", r"\bdeliver(?:y|ies|ed)?\b",
+    r"\beta\b", r"\bbudget(?:s|ed)?\b",
+    # ko (수주 = "\uc218\uc8fc" viet escape: chu 주 trong 수주 khong phai "tuan", tranh dem nham la regex thoi gian)
+    r"계획", r"예측", r"목표", r"납기", r"일정", r"\uc218\uc8fc", r"예정",
+)
+_HOI_KE_HOACH = re.compile("|".join(_DANH_TU_TUONG_LAI), re.I)
+
+
+def _nhan_ky(a: str, b: str, ngon_ngu: str) -> str:
+    """Nhan ky theo ngon ngu tra loi tu from/to (khong lay chu nguoi dung go: cau en/ko khong duoc giu chu vi)."""
+    import calendar as _cal
+    import datetime as _dtm
+
+    d0, d1 = _dtm.date.fromisoformat(a), _dtm.date.fromisoformat(b)
+    cuoi_thang = d1.day == _cal.monthrange(d1.year, d1.month)[1]
+    if d0 == d1:
+        return {"ko": "%d년 %d월 %d일" % (d0.year, d0.month, d0.day)}.get(ngon_ngu, d0.strftime("%d/%m/%Y"))
+    if d0.year == d1.year and (d0.month, d0.day) == (1, 1) and (d1.month, d1.day) == (12, 31):
+        return {"ko": "%d년" % d0.year, "vi": "năm %d" % d0.year}.get(ngon_ngu, "%d" % d0.year)
+    if d0.day == 1 and cuoi_thang and d0.year == d1.year:
+        if d0.month == d1.month:
+            return {"ko": "%d년 %d월" % (d0.year, d0.month), "vi": "tháng %d/%d" % (d0.month, d0.year)}.get(
+                ngon_ngu, "%s %d" % (_cal.month_name[d0.month], d0.year))
+        if d0.month % 3 == 1 and d1.month == d0.month + 2:
+            q = (d0.month - 1) // 3 + 1
+            return {"ko": "%d년 %d분기" % (d0.year, q), "vi": "quý %d/%d" % (q, d0.year)}.get(
+                ngon_ngu, "Q%d %d" % (q, d0.year))
+    return ""
+
+
+def _cau_ky_tuong_lai(text: str, locale=None, today=None) -> str | None:
+    """B65-8 L2: cau noi ky HOAN TOAN o tuong lai ("nam sau", "next year", "내년", "thang sau") -> cau tra loi co
+    dinh (khong qua LLM, khong goi MES): di lay so ky chua toi se ra 0 gia. Ky mot phan tuong lai ("thang nay")
+    khong co co tuong_lai -> None, giu nhu cu. Cau hoi ke hoach -> None. Loi doc -> None (khong chan cau hoi)."""
+    try:
+        from app.planner import time_expressions as _te
+
+        t = str(text or "")
+        if not t.strip() or _HOI_KE_HOACH.search(t):
+            return None
+        f = _te.find(t, today)
+        if not f or not f.get("tuong_lai"):
+            return None
+        # Vong sua 2: chi bao "chua toi" khi MOI cum thoi gian deu hoan toan o tuong lai; cau tron ky da qua/dang
+        # chay ("nam sau va nam nay") di duong cu.
+        cum = _te.hieu_thoi_gian(t, today)
+        if any(x["loai"] != "moc" or not x.get("tuong_lai") for x in cum if x["loai"] != "chia_nhom"):
+            return None
+        tu = "/".join(reversed(str(f["from"]).split("-")))
+        den = "/".join(reversed(str(f["to"]).split("-")))
+        khoang = tu if tu == den else "%s–%s" % (tu, den)
+        loc = str(locale or "vi").lower()
+        ngon_ngu = "ko" if (loc.startswith("ko") or re.search("[가-힣]", t)) else "vi" if loc.startswith("vi") else "en"
+        # vi giu chu nguoi dung go (vd "năm sau"); en/ko dung nhan dich tu from/to
+        nhan = (str(f.get("text") or "").strip() if ngon_ngu == "vi" else "") or _nhan_ky(f["from"], f["to"], ngon_ngu)
+        if ngon_ngu == "ko":
+            ky = "%s(%s)" % (nhan, khoang) if nhan and nhan != khoang else khoang
+            return ("%s은(는) 아직 오지 않아 실제 데이터가 없습니다. 지난 기간(예: 올해, 지난달)을 보시거나, "
+                    "이 기간의 계획을 물어보세요." % ky)
+        ky = "%s (%s)" % (nhan, khoang) if nhan and nhan != khoang else khoang
+        if ngon_ngu == "vi":
+            return ("Kỳ %s chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem một kỳ đã qua (ví dụ *năm nay*, "
+                    "*tháng trước*) hoặc hỏi **kế hoạch** cho kỳ này." % ky)
+        return ("The period %s has not started yet, so there is no actual data. You can look at a past period "
+                "(e.g. *this year*, *last month*) or ask for the **plan** for this period." % ky)
+    except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
+        logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)
+        return None
 
 
 # Dau hieu HOI TIEP trong hoi thoai (khong phai thoi gian): "the con", "con ... thi sao", "how about".
@@ -3210,6 +3291,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _ho_so.get("loc"):
             _cn.gop_vao_ten_goi(planner_request, _ho_so["loc"])
             logger.info("[CaNhan] loc theo ho so: %s", _ho_so["loc"])
+
+        # B65-8 L2: ky hoan toan o tuong lai -> noi ro "chua toi" (cau co dinh), khong goi MES roi ra 0 gia.
+        # Cau tro chuyen / hoi ve ket qua cu khong chan.
+        _tl = None if (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")) \
+            else _cau_ky_tuong_lai(user_input, locale)
+        if _tl:
+            logger.info("[HoiLai] ky tuong lai: %s", str(user_input)[:120])
+            kiem_so.ghi_nguon(van_ban=_tl)  # cau co dinh, ngay do time_expressions tinh, khong qua LLM
+            await _persist_exchange(_tl)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "period_future"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _tl,
+                "session_id": session_id,
+            })
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):

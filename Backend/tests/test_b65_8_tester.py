@@ -61,8 +61,8 @@ for s in ROI:
 for s, mong in (("tháng 3 năm nay", ("2026-03-01", "2026-03-31")), ("năm nay", ("2026-01-01", "2026-12-31")), ("T3/2026", ("2026-03-01", "2026-03-31"))):
     check("nam %r" % s, ft(s) == mong, ft(s))
 
-# XFAIL (co tu truoc B65-8, NEN SUA SAU): "quy 3 nam nay" -> ca nam 2026
-print("XFAIL quy 3 nam nay ->", ft("quý 3 năm nay"), "(mong 2026-07-01..2026-09-30)")
+# "quy 3 nam nay" -> Q3/2026 (truoc B65-8 L1 ra ca nam 2026; L1 vong 2 da sua -> check thuong, khong con XFAIL)
+check("quy 3 nam nay", ft("quý 3 năm nay") == ("2026-07-01", "2026-09-30"), ft("quý 3 năm nay"))
 
 # 4. Quy ngoai 1..4, 0 ky
 for s in ("quý 5", "quý 0", "Q9 2026", "năm 2026 quý 5", "5분기", "last 0 days", "0 ngày gần nhất", "최근 0일", "quý 4 năm 2026 quý 7"):
