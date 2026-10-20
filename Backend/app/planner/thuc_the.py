@@ -1120,9 +1120,29 @@ def _ma_cach_khoang(text: Any, chi_muc: Any) -> List[Tuple[Dict[str, Any], List[
     return out
 
 
-def ten_loai(loai: str, vi: bool = True) -> str:
-    t = LOAI_MA.get(loai)
-    return (t[0] if vi else t[1]) if t else str(loai)
+# B65-7c: MOT bang nhan loai cho moi cau hoi lai (vi / en / ko). Khoa = khoa LOAI_MA, hoac ten loai tieng Viet cua
+# ten_goi_map.KHOA_LOC ("vật tư", "máy"...) qua _LOAI_VI_VE_KHOA. Them loai moi thi them mot dong o day, khong va tung cho.
+_NHAN_LOAI_KO = {"line": "라인", "model": "모델", "vat_tu": "자재", "may": "설비", "cong_doan": "공정", "tram": "작업장",
+                 "loi": "불량 코드", "ncc": "공급사"}
+_NHAN_LOAI_THEM = {"ncc": ("nhà cung cấp", "supplier")}
+_LOAI_VI_VE_KHOA = {"line": "line", "model": "model", "vật tư": "vat_tu", "máy": "may", "công đoạn": "cong_doan",
+                    "trạm": "tram", "mã lỗi": "loi", "NCC": "ncc"}
+
+
+def ten_loai(loai: str, vi: Any = True) -> str:
+    """Nhan loai theo ngon ngu. vi: True/False (cu: vi / en) hoac chuoi locale ("vi", "en", "ko", "ko-KR")."""
+    if isinstance(vi, str):
+        lg = vi.strip().lower()
+        ngon = "ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en")
+    else:
+        ngon = "vi" if vi else "en"
+    k = _LOAI_VI_VE_KHOA.get(loai, loai) if isinstance(loai, str) else loai
+    t = LOAI_MA.get(k) or _NHAN_LOAI_THEM.get(k)
+    if not t:
+        return str(loai)
+    if ngon == "ko":
+        return _NHAN_LOAI_KO.get(k) or t[1]
+    return t[0] if ngon == "vi" else t[1]
 
 
 def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None,

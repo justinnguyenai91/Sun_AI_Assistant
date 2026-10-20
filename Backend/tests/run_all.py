@@ -152,6 +152,7 @@ UNIT = [
     ("B66-noi-b tester: cổng khung giờ nhận mọi khung của bộ đọc chung (giữa X và Y), đối chứng không chặn nhầm (60 ca)", ["tests/test_b66_noi_b_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
     ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
+    ("B65-7c: bản sao danh mục line, dòng ngoài danh mục, nhãn loại vi/en/ko: test_b65_7c", ["tests/test_b65_7c.py"], ""),
     ("B65-7b phần nối (P1) tester S1T: test_b65_7b_tester", ["tests/test_b65_7b_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_tester", ["tests/test_muse_c15_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_muse_c15_v2_tester", ["tests/test_muse_c15_v2_tester.py"], ""),
