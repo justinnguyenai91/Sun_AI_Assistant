@@ -356,17 +356,17 @@ def phan_g():
     f = ts.tra_loi_chua_co_cong_cu
     H1860 = "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
     co = [
-        # B66-noi: dem_serial da co cong cu (ho_tro) -> cau dem serial khong con bi chan o day, khung gio cua no
-        # duoc mien khi dem_serial_plan khop (xem test_b66_noi.py)
+        # B66-noi: cau dem serial CO MAY khop dem_serial_plan khong bi chan (mien dem_serial + khung_gio);
+        # serial KHONG may van chan (xem test_b66_noi.py)
         (H1860, None),
         ("kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên "
          "hệ thống", None),
         ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", None),
         ("how many serial numbers passed machine X today?", None),
-        ("bao nhiêu serial", None), ("how many serials today", None),
+        ("bao nhiêu serial", "dem_serial"), ("how many serials today", "dem_serial"),
         # co thuoc do loi nhung bo loc khung gio chua co -> van chan (lop filter khong bi bo qua)
         ("số lượng serial lỗi từ 8h đến 9h hôm qua", "khung_gio"),
-        ("số lượt sản phẩm qua máy ép 2 hôm nay", None),
+        ("số lượt sản phẩm qua máy ép 2 hôm nay", "dem_serial"),
         ("dừng máy từ 13h đến 15h hôm qua", "khung_gio"),
         ("sản lượng line CA01 từ 8:00 - 17:30 hôm nay", "khung_gio"),
         ("sản lượng\xa0từ 19h04​ đến 20h04 hôm nay", "khung_gio"),
@@ -412,8 +412,8 @@ def phan_g():
         check("G7b group_by khung_gio -> khung gio khong chan", f("dừng máy từ 13h đến 15h hôm qua") is None)
     finally:
         ts.tools = goc
-    check("G8 khoa_cong_cu_da_co hien tai co dem_serial (B66-noi), khong co khung_gio / thong_so_may",
-          "dem_serial" in ts.khoa_cong_cu_da_co() and not ({"khung_gio", "thong_so_may"} & ts.khoa_cong_cu_da_co()))
+    check("G8 khoa_cong_cu_da_co hien tai khong co 3 khoa lop",
+          not ({"dem_serial", "khung_gio", "thong_so_may"} & ts.khoa_cong_cu_da_co()))
     # ReDoS: chuoi dai 2000 ky tu toan so / h
     import time as _t
     t0 = _t.time()

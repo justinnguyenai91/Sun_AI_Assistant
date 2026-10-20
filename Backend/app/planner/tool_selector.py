@@ -1666,10 +1666,11 @@ def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
         m = chua_co_cong_cu(text, khoa_cong_cu_da_co(), supported_entities())
         if not m:
             return None
-        # B66-noi: dem_serial TU doc khung gio (dem_serial_service) nen cau dem serial khop luat dem_serial_plan khong
-        # bi khoa khung_gio chan. Chi mien dung dieu kien nay - KHONG dua khung_gio vao ho_tro chung, vi
-        # "san luong 19h-20h" van phai bi chan (khong ra so ca ngay).
-        if m.get("khoa") == "khung_gio" and dem_serial_plan(text, {}):
+        # B66-noi: dem_serial TU doc khung gio (dem_serial_service) nen cau dem serial CO MAY khop dem_serial_plan khong
+        # bi khoa dem_serial / khung_gio chan. Mien CHI khi dem_serial_plan khop: "bao nhieu serial hom nay" (khong may)
+        # van "chua ho tro" (khong ep ve san luong), "san luong 19h-20h" van bi chan. Khong dung ho_tro (se thanh
+        # "da co" toan cuc).
+        if m.get("khoa") in ("dem_serial", "khung_gio") and dem_serial_plan(text, {}):
             return None
         vi = str(locale or "vi").lower().startswith("vi")
         if vi:

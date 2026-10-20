@@ -132,6 +132,12 @@ def kiem(client):
               code == 200 and src == "chua_co_cong_cu" and src != "dem_serial"
               and not (b.get("planner_result") or {}).get("data") and not Planner.requests and MES["goi"] == 0)
 
+    # serial KHONG may: van "chua ho tro" qua /analyze (khong ep ve san luong, khong vao dem_serial)
+    for i, cau in enumerate(("bao nhiêu serial hôm nay", "how many serial numbers today")):
+        code, b, txt, src = hoi(client, cau, "bnk%d" % i)
+        check("2k.%d serial khong may van chua ho tro (%s %s)" % (i, code, src), code == 200 and src == "chua_co_cong_cu"
+              and not Planner.requests and MES["goi"] == 0)
+
     # truy vet khong vao dem_serial
     code, b, txt, src = hoi(client, "truy vết serial SN-0001", "bnt")
     check("3 truy vet serial khong vao dem_serial (%s %s)" % (code, src), code == 200 and src != "dem_serial")
@@ -147,13 +153,20 @@ def don_vi():
     f = ts.tra_loi_chua_co_cong_cu
     cau = "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
     check("U1 cau 1860 khong con bi cong chan", f(cau) is None)
-    check("U2 'dem_serial' nam trong khoa da co", "dem_serial" in ts.khoa_cong_cu_da_co())
     r = f("sản lượng line CA01 từ 19h đến 20h hôm nay")
     check("U3 san luong khung gio van chan", r is not None and r[0] == "khung_gio")
     # cong B70a (_ly_do_chan_ca): cau dem serial khong bi chan khung gio; san luong vat ngay van bi chan
     check("U5 B70a cho cau 1860 qua", appmod._ly_do_chan_ca(cau, None, {}) is None)
     check("U6 B70a van chan san luong khung gio", appmod._ly_do_chan_ca("sản lượng từ 19h đến 20h hôm nay", None, {})
           == "chua_co_cong_cu:khung_gio")
+    # serial KHONG may (dem_serial_plan None) van "chua ho tro" nhu truoc, vi/en/ko; khong ep ve san luong
+    for cau, lc in (("bao nhiêu serial hôm nay", "vi"), ("how many serial numbers today", "en"),
+                    ("how many serials today", "en")):  # ko: ontology khong co mau ko, truoc day cung khong chan
+        r = f(cau, lc)
+        check("U7 serial khong may van chan: %r -> %r" % (cau, r and r[0]), r is not None and r[0] == "dem_serial")
+    check("U8 khoa dem_serial KHONG nam trong khoa da co (khong ho_tro toan cuc)", "dem_serial" not in ts.khoa_cong_cu_da_co())
+    check("U9 may airleak khong gio van vao dem_serial_plan",
+          ts.dem_serial_plan("máy airleak test 1 có bao nhiêu serial") is not None)
     r = f("số lượng serial lỗi từ 8h đến 9h hôm qua")
     check("U4 serial loi (khong may) theo khung gio van chan: %r" % (r and r[0],), r is not None and r[0] == "khung_gio")
 

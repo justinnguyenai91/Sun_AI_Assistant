@@ -127,7 +127,6 @@ tools:
     entity: serial_count
     desc: "DEM SO SERIAL da len he thong cua MOT may trong mot khung gio (tu gio den gio), theo ket qua san xuat ghi nhan"
     group_by: []
-    ho_tro: [dem_serial]  # B66-noi: de cong chua_co_cong_cu (B65-4d luot 4) khong chan khoa dem_serial
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
