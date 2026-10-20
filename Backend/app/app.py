@@ -1723,21 +1723,71 @@ def _khoa_loc_hep(loc: Any) -> list:
     return sorted(hep)
 
 
-# B80/b2: "sep bao target OEE 90%" la ke lai loi nguoi khac, khong phai lenh cua chinh nguoi dung -> khong luu nguong.
-# Chi bo qua khi co dau hieu ke lai o DAU cau VA khong co dong tu lenh (dat / set / luu / chon...) -> "sep bao dat
-# target OEE 90%" van la lenh. Khong chac -> giu hanh vi cu.
-_KE_LAI_RE = re.compile(r"^\s*(?:(?:sep|giam doc|quan ly|truong phong|truong line|ban giam doc|khach|ben \w+|cap tren)\b"
-                        r"[^,.;:!?]{0,30}?\b(?:bao|noi|bao la|noi la|yeu cau|muon|cho biet)\b)")
+# B80/b2 + B81 (vong 2): "sep bao target OEE 90%" la ke lai loi nguoi khac, khong phai lenh cua CHINH nguoi hoi -> khong
+# luu nguong. DAO LOGIC so voi vong 1 (neo dau cau + danh sach chu the co dinh -> lot vo han: "CEO said", "anh Nam noi",
+# "...라고 사장님이 했어", "target 90% theo sep"): cau co cum nguong chi duoc LUU khi khong co dau hieu ke lai / trich /
+# nghe noi o BAT KY dau trong cau, tru khi co dau hieu LENH gui toi Sun (dong tu dat / set / luu / 설정하라고 ... sau dong
+# tu ke; "anh/em/giup/cho toi + dat" sau "theo X"). Khong chac -> khong luu (nguoi dung nhac lai "dat ngưỡng ..." la xong).
+# Chuoi da qua _chuan (thuong, bo dau vi, giu Hangul).
 _LENH_RE = re.compile(r"\b(?:dat|set|luu|chon|doi thanh|cap nhat|ap dung|hay|giup|cho toi|em oi)\b")
+# "X bao / noi / keu / muon ..." voi X la BAT KY tu (ten rieng, chuc danh, dai tu); tru ngoi thu nhat ("toi muon dat ...").
+# Loai cac tu ghep khong phai dong tu ke: bao cao, bao dong, noi dung, noi bo ...
+_KE_LAI_VI_RE = re.compile(r"(?:\b(?P<truoc>[a-z0-9]+)\s+)?\b(?P<chu>[a-z0-9]+)\s+(?:bao la|noi la|bao|noi|keu|yeu cau|muon|cho biet|dan|nhac|de nghi|"
+                           r"tuyen bo|cho rang)\b(?!\s+(?:cao|dong|nhieu|gio|lau|ve|thuc|tri|hanh|hiem|dam|nhau|bo|dung|"
+                           r"nay|do|tai|chung|that|chuyen|kia|ay|nao|xa|gan|mien|vu|thanh|hien))")
+_NGOI_THU_NHAT = frozenset(("toi", "em", "anh", "minh", "tui", "ban", "chi", "i", "we", "you", "please", "who", "as",
+                            "that", "what"))
+_TRUOC_CHU_THAT = frozenset(("", "va", "hay", "nho", "giup", "cho", "ho", "thi", "neu", "la", "rang", "vi", "nhung", "khi", "de",
+                             "oi", "nay", "nhe", "da", "cung", "van", "luon", "dang", "se", "chi"))
+_VAI_VI = (r"(?:sep|giam doc|quan ly|truong \w+|ban giam doc|khach(?: hang)?|ben \w+|cap tren|ong chu|ba chu|"
+           r"anh ay|chi ay|ong ay|ba ay|co ay|nguoi ta|ceo|boss)")
+# "theo X thi ..." / "theo sep ..." (dau cau) = trich quan diem. "theo toi / theo nguong OEE 90% thi line nao dat" thi khong.
+_KE_LAI_THEO_RE = re.compile(r"^\s*theo\s+(?:" + _VAI_VI + r"\b|(?!toi\b|minh\b|tui\b|em\b|nguong\b|target\b|muc\b|kpi\b|"
+                             r"ke hoach\b|bao cao\b|so lieu\b|du lieu\b)\w+(?:\s+\w+){0,2}?\s+thi\b)")
+_CMD_VI_RE = re.compile(r"\b(?:(?:anh|em)\s+(?:oi\s+)?(?:hay\s+)?|(?:giup|ho|cho)\s+(?:toi|minh|em|anh)?\s*(?:hay\s+)?|"
+                        r"(?:hay|nho)\s+)(?:dat|set|luu|chon|doi thanh|cap nhat|ap dung)\b")
+# trich dan CUOI cau: "target OEE 90% theo sep", "..., according to my boss"
+_KE_LAI_CUOI_RE = re.compile(r"\btheo\s+(?:" + _VAI_VI + r"|(?:anh|chi|ong|ba|co)\s+\w+)\s*[.!?]*\s*$")
+_KE_LAI_NGHE_RE = re.compile(r"\b(?:nghe noi|nghe don|nghe bao|nghe ke|nghe dau|hinh nhu|i heard|heard that|apparently|"
+                             r"supposedly|allegedly|reportedly|rumou?rs?|i was told|they say|people say|word is)\b"
+                             r"|다던데|라던데|다더라|것\s*같|들었|소문|듣기로")
+_CHU_EN_NGOAI = r"(?:boss|manager|director|supervisor|superior|customer|client|management|ceo|him|her|them|he|she|they)"
+_KE_LAI_ACC_RE = re.compile(r"\baccording to\s+(?:(?:my|our|the|his|her|their)\s+)?" + _CHU_EN_NGOAI + r"\b")
+_CMD_EN_RE = re.compile(r"\bplease\b|\b(?:for|to) (?:me|us)\b|\b(?:me|us) (?:to )?(?:set|apply|save|change|update)\b")
+_KE_LAI_EN_RE = re.compile(r"\b(?P<chu>[a-z0-9']+)\s+(?:said|says|told|tells|wants?|wanted|asked|asks|requested|requires?|"
+                           r"mentioned|insists?|claims?)\b")
+_LENH_EN_RE = re.compile(r"(?<!\bis )(?<!\bwas )(?<!\bbe )(?<!\bare )\b(?:set|apply|save|change|update|configure|"
+                         r"please|store)\b")
+_KO_CHU = r"(?:사장|부장|팀장|과장|이사|대표|고객|매니저|상사|감독|그분|그 사람|그가|그녀|그들|저분|거래처)"
+# ko, BAT KY vi tri: "...라고 (chu the) 했어", 래요 / 대요 / 하더라 / 라던데 ..., hoac chu the + dong tu nguyen vong / chi thi
+_KE_LAI_KO_RE = re.compile(r"라고\s*(?:\S{0,12}\s*){0,3}(?:했|하더라|하던데|하셨|말했|말씀|그랬)|래요|대요|이래(?![가-힣])|하더라|하던데|"
+                           r"라는데|라네|랍니다|" + _KO_CHU + r"[^,.;:!?]{0,40}?(?:말씀|말로는|말에 따르면|원하|원해|요구|지시|얘기|이야기|"
+                           r"했어|했다|했습니다|했대|하셨)")
+_LENH_KO_RE = re.compile(r"(?:설정|저장|적용|변경|지정|입력|바꿔|등록)\s*(?:하라고|해\s*줘|해\s*주세요|하세요|해라|하라)")
 
 
 def _la_loi_ke_lai(cau: Any, chuan: Any) -> bool:
     try:
         c = chuan(str(cau or "")[:400])
-        m = _KE_LAI_RE.match(c)
-        if not m:
-            return False
-        return _LENH_RE.search(c[m.end():]) is None
+        if _KE_LAI_KO_RE.search(c):
+            return _LENH_KO_RE.search(c) is None
+        if _KE_LAI_NGHE_RE.search(c):
+            return True
+        if _KE_LAI_CUOI_RE.search(c):
+            return True
+        m = _KE_LAI_THEO_RE.match(c)
+        if m:
+            return _CMD_VI_RE.search(c[m.end():]) is None
+        if _KE_LAI_ACC_RE.search(c):
+            return _CMD_EN_RE.search(c) is None
+        for m in _KE_LAI_VI_RE.finditer(c):
+            # "sep toi noi" / "sep cua anh bao": dai tu ngoi 1 sau mot danh tu = sep CUA toi -> van la ke lai
+            if m.group("chu") not in _NGOI_THU_NHAT or (m.group("truoc") or "") not in _TRUOC_CHU_THAT:
+                return _LENH_RE.search(c[m.end():]) is None
+        for m in _KE_LAI_EN_RE.finditer(c):
+            if m.group("chu") not in _NGOI_THU_NHAT:
+                return _LENH_EN_RE.search(c[m.end():]) is None
+        return False
     except Exception:  # noqa: BLE001
         return False
 
