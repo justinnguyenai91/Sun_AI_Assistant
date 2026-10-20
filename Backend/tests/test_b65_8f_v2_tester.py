@@ -66,8 +66,8 @@ for lang, ds in DUOI_TP.items():
             for d in ds:
                 for q in ("%s %s %s" % (b, s, d), "%s %s %s" % (s, b, d)):
                     c = cls(q)
-                    ghi("[nen sua sau B65-8g thap phan] co buoi khong duoc ra ca ngay/ky im lang: %r" % q,
-                        c in ("WIN", "ASK") or c == "CA None", c)
+                    check("[B65-8g thap phan] co buoi khong duoc ra ca ngay/ky im lang: %r" % q,
+                          c in ("WIN", "ASK") or c == "CA None", c)
 
 # doi chung: khong buoi -> giu nhu coder (ca ngay hop le); co buoi + moc mo dau -> giu khung / hoi lai
 for q in ("7-9 phút hôm qua", "lỗi 7-9 mm hôm qua", "7-9 kg yesterday"):
