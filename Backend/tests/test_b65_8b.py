@@ -220,6 +220,33 @@ def t_doi_chung():
     check("nua cuoi nam luc 2/2027 = nam nay 2027 (tuong lai)", r and r["from"] == "2027-07-01" and r.get("tuong_lai"), r)
 
 
+# ------------------------------------------------------------------ (2b) S2: "toi" = den; so do dau cau khong la ngay
+def t_s2():
+    """Vong 2: (a) 'tu thang 9 toi hom nay' khong thanh 9/2027; (b) '3.5 tan' dau cau khong thanh ngay 3/5."""
+    def keys(c):
+        return [x["key"] for x in te.hieu_thoi_gian(c, T) if x["loai"] == "moc"]
+    for c in ("từ tháng 9 tới hôm nay", "tháng 9 tới hôm qua", "từ tháng 8 tới hqua", "từ tháng 8 tới tuần trc",
+              "tháng 8 tới cuối tháng", "tháng 9 tới hiện tại", "tháng 9 tới bây giờ", "tháng 9 tới today", "từ tháng 9 tới",
+              "since tháng 9 tới"):
+        check("S2 'toi' = den, khong month_next %r" % c, "month_next" not in keys(c), keys(c))
+        for x in te.hieu_thoi_gian(c, T):
+            check("S2 khong ky 2027 %r" % c, not str(x.get("from")).startswith("2027"), x)
+    # doi chung: 'thang N toi' that su la tuong lai van doc
+    check("S2 thang 12 toi giu", khoang("tháng 12 tới") == ("2026-12-01", "2026-12-31"))
+    check("S2 thang 9 sau (khong tu) giu 2027", khoang("tháng 9 sau") == ("2027-09-01", "2027-09-30"))
+    for so in ("3.5", "12.5", "20.9"):
+        for dv in ("tấn", "tan", "tr", "độ", "ngày", "tuần", "tháng", "năm", "tiếng", "hours", "units", "pieces", "kW",
+                   "kV", "bar", "lít", "tấn hôm qua"):
+            c = "%s %s" % (so, dv)
+            check("S2 so do khong la ngay %r" % c, "day_month" not in keys(c), keys(c))
+    # doi chung: ngay tran dau cau van doc khi het cau / dau cau / doi tuong MES / ma co so
+    for c, want in (("15.10", HOM_NAY), ("15.10?", HOM_NAY), ("15.10 line CA01", HOM_NAY), ("20/9 line CA01", ("2026-09-20", "2026-09-20")),
+                    ("20.9 BA01 loi nhieu ko", ("2026-09-20", "2026-09-20")), ("15.10 ARMA oee bao nhieu", HOM_NAY),
+                    ("ngày 15-10", HOM_NAY), ("ngày 3.5 tấn", ("2026-05-03", "2026-05-03")),
+                    ("vào 12.5 tiếng", ("2026-05-12", "2026-05-12")), ("20/9 sản lượng", ("2026-09-20", "2026-09-20"))):
+        check("S2 ngay tran van doc %r" % c, khoang(c) == want, doc(c))
+
+
 # ------------------------------------------------------------------ (4) app: ky chua toi
 def t_app():
     try:
@@ -259,7 +286,7 @@ def main():
     gio_vn.bay_gio = lambda now=None: goc_bg(now or BAY_GIO)
     try:
         check("hom nay co dinh 15/10/2026", MQ.T == T, MQ.T)
-        for fn in (t_fixtures, t_bang, t_doi_chung, t_app, t_redos):
+        for fn in (t_fixtures, t_bang, t_doi_chung, t_s2, t_app, t_redos):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001
