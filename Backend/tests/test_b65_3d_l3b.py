@@ -99,13 +99,13 @@ check("thieu cot loi -> OQ None (khong 100%)", g["gia_tri"] is None, g)
 check("khong dong -> khong gop", chi_so.gop(chi_so.chuan_kho([]), "oee")["gia_tri"] is None)
 
 # --- 4. dot bien: phai DO
-goc_map = dict(chi_so.KHO_TEN)
+goc_map = dict(chi_so.COT_KHO_ANH_XA)
 for cot in list(goc_map):
-    del chi_so.KHO_TEN[cot]
+    del chi_so.COT_KHO_ANH_XA[cot]
     try:
         check("DOT BIEN bo anh xa %s -> so kho lech API" % cot, bool(so_sanh()))
     finally:
-        chi_so.KHO_TEN[cot] = goc_map[cot]
+        chi_so.COT_KHO_ANH_XA[cot] = goc_map[cot]
 check("hoan nguyen anh xa -> dung lai", not so_sanh())
 
 goc_gop = chi_so._gop_mot

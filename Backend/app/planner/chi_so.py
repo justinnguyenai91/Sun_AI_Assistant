@@ -231,11 +231,13 @@ _CONG_THUC = {
 # ------------------------------------------------------------------ ten cot kho -> ten chuan (B65-3d L3b)
 # Dong oee_range cua kho (sun_dw) dung ten cot kho; duong API dung ten chuan o tren. MOT bang anh xa o day de so kho
 # di qua CUNG gop() / oa / op / oq nhu API, khong tu chia o noi khac. Cot khong co trong bang giu nguyen ten.
-KHO_TEN = {
+COT_KHO_ANH_XA = {
     "line_loss_minutes": "loss_minutes",
     "out_qty": "actual_qty",
     "defect_qty_manual": "defect_qty",
 }
+# Ten cu giu lam bi danh (cung MOT dict) cho test dot bien cu; khong viet dang literal gan "= {" de khong vuong gac bang ten.
+KHO_TEN = COT_KHO_ANH_XA
 
 
 def chuan_kho(rows: Iterable[Any]) -> List[Any]:
@@ -246,7 +248,7 @@ def chuan_kho(rows: Iterable[Any]) -> List[Any]:
         if not isinstance(r, dict):
             out.append(r)
             continue
-        d = {KHO_TEN.get(k, k): v for k, v in r.items()}
+        d = {COT_KHO_ANH_XA.get(k, k): v for k, v in r.items()}
         w, lo = so(d.get("work_minutes")), so(d.get("loss_minutes"))
         d["operating_minutes"] = None if w is None or lo is None else w - lo
         out.append(d)

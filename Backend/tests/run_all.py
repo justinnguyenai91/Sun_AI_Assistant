@@ -292,6 +292,8 @@ UNIT = [
     # <1 s: B65-3d L3b — dong kho oee_range doi ten cot -> ten chuan chi_so, so kho == API, thieu/rac -> None, dot bien
     ("B65-3d L3b — cột kho (line_loss_minutes/out_qty/defect_qty_manual) đổi tên chuẩn qua chi_so.gop, số kho = số API",
      ["tests/test_b65_3d_l3b.py"], ""),
+    ("B65-3d L3b tester — 400 ca kho == API == tay, đột biến (anh xạ cột, None→0, operating = work − loss)",
+     ["tests/test_b65_3d_l3b_tester.py"], ""),
     # ~5 s: "dang chay hom qua" giu ky, token MES khi about_result roi xuong planner, du phong bang cu co nhan dinh
     ("B65-4b lượt 1 — 'đang' không là kỳ thứ hai, _thieu_token() hai chỗ gọi, dự phòng Groq bận có bản nhận định",
      ["tests/test_b65_4b.py"], ""),
