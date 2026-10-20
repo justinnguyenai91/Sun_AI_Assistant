@@ -37,7 +37,7 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.adapters import data_notes, mes_gateway, mes_token
+from app.adapters import data_notes, mes_gateway, mes_token, phan_trang
 from app.adapters.errors import MesAuthError
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
@@ -218,7 +218,7 @@ class SupplyService:
     async def _fetch(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
         url = self._url(factory, path)
         items: List[dict] = []
-        max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
+        max_pages = phan_trang.doc_tran_trang(os.getenv("MES_MAX_PAGES"))
         page = 0
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
@@ -231,24 +231,39 @@ class SupplyService:
                 raise MesAuthError(path, str(detail))
             resp.raise_for_status()
             d = resp.json()
+            if isinstance(d, dict) and "data" not in d and "content" not in d:
+                logger.warning("[SUPPLY] %s factory=%s: body khong co data/content (khoa: %s) -> 0 dong",
+                               path, factory, sorted(d)[:8])
+                break
             data = d.get("data", d) if isinstance(d, dict) else d
+            if data is None or isinstance(data, (str, int, float, bool)):
+                break
             if isinstance(data, list):
-                items.extend(data)
+                items.extend(x for x in data if isinstance(x, dict))
                 break
             content = data.get("content") if isinstance(data, dict) else None
-            if content is None:
-                if data:
-                    items.append(data)
+            if not isinstance(content, list):
+                if phan_trang.la_vo_trang(data):
+                    break
+                items.append(data)
                 break
-            items.extend(content)
-            tp = data.get("totalPages") or 1
-            if page + 1 >= tp or not content:
+            items.extend(x for x in content if isinstance(x, dict))
+            tp = phan_trang.doc_tong_trang(data.get("totalPages"))
+            so = sum(1 for x in content if isinstance(x, dict))
+            b = phan_trang.buoc_tiep(page, tp, so, max_pages, PAGE_SIZE)
+            if b == "het":
                 break
-            page += 1
-            if page >= max_pages:
+            if b == "tiep":
+                page += 1
+                continue
+            if b == "tran":
                 logger.warning("[SUPPLY] %s: cham tran %d trang, ket qua bi cat", path, max_pages)
-                data_notes.mark_truncated(path, max_pages, int(tp) if tp else None)
+                data_notes.mark_truncated(path, max_pages, tp)
                 break
+            logger.warning("[SUPPLY] %s factory=%s: khong doc duoc totalPages, trang day (%d dong) -> cat",
+                           path, factory, so)
+            data_notes.mark_truncated(path, page + 1, None, data_notes.REASON_UNREADABLE)
+            break
         logger.info("[SUPPLY] %s factory=%s -> %d ban ghi", path, factory, len(items))
         return items
 
