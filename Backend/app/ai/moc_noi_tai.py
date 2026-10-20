@@ -31,7 +31,13 @@ logger = logging.getLogger(__name__)
 NHIP_CHI_NGAY_DANG_CHAY = True
 # B75: ghi chu khi KHONG LAY DUOC lich ca (khac "khong co lich ca ngay SX nay" = lich rong that)
 GHI_CHU_LICH_LOI = {"mes": "chưa lấy được lịch ca từ MES (MES lỗi) — chưa so nhịp",
-                    "quyen": "chưa lấy được lịch ca từ MES (thiếu quyền) — chưa so nhịp"}
+                    "quyen": "chưa lấy được lịch ca từ MES (thiếu quyền) — chưa so nhịp",
+                    # B77: token nguoi hoi het han / hong (401/601, TokenHong) — khong phai thieu quyen
+                    "token": "phiên đăng nhập MES hết hạn — chưa lấy được lịch ca, chưa so nhịp"}
+GHI_CHU_LICH_LOI_EN = {"mes": "shift calendar not available from MES (MES error) — pace not compared",
+                       "quyen": "shift calendar not available from MES (no permission) — pace not compared",
+                       "token": "MES login session expired — shift calendar not available, pace not compared"}
+_GHI_CHU_LICH_LOI_EN = {GHI_CHU_LICH_LOI[k]: GHI_CHU_LICH_LOI_EN[k] for k in GHI_CHU_LICH_LOI}
 VAN_BAN_MOC_TOI_DA = 900
 MAX_LINE_NHIP = 4
 MAX_CHI_SO_NGANG_HANG = 3
@@ -1076,7 +1082,7 @@ def _van_ban_moc(moc: Any, vi: bool) -> str:
             ghi_chu.extend(g)
 
     nh = moc.get("nhip") if isinstance(moc.get("nhip"), dict) else {}
-    ghi_chu.extend(g for g in nh.get("ghi_chu") or [] if isinstance(g, str))
+    ghi_chu.extend((g if vi else _GHI_CHU_LICH_LOI_EN.get(g, g)) for g in nh.get("ghi_chu") or [] if isinstance(g, str))
     for b in nh.get("bo") or []:
         if isinstance(b, dict) and b.get("so"):
             ld = b.get("ly_do") if vi else _BO_EN.get(b.get("ly_do"), b.get("ly_do"))

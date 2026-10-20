@@ -754,6 +754,8 @@ UNIT = [
     ("B62e — la_loi_token: status '401'/'601' chuỗi như số, 403/None/bool/chuỗi lạ giữ 'quyền'; app.py _cfg_err dùng errors.la_loi_cau_hinh", ["tests/test_b62e.py"], ""),
     # <3 s, Python thuan: B75 ghi chu cat dong cua nhan_dinh co nguon trong kiem_so; lich ca loi != lich rong
     ("B75 — '(đã lược N ý cho gọn)' / '(N items omitted)': N ghi vào nd → kiem_so không báo số lạ, số bịa vẫn bắt; moc_noi_tai lịch ca lỗi MES/thiếu quyền nói rõ, khác 'không có lịch ca'", ["tests/test_b75.py"], ""),
+    # <3 s, khong Groq/MES: B77 lich ca loi token het han (401/601/TokenHong) != thieu quyen (403)
+    ("B77 — lich_hom_nay(bao_loi) tách token hết hạn ('_loi': 'token') khỏi thiếu quyền; _nhip_cho_bang cho đi qua; ghi chú 'phiên đăng nhập MES hết hạn' vi/en; bao_loi=False giữ None", ["tests/test_b77.py"], ""),
     ("B75 tester — so_y_luoc: N lớn có nguồn, N+1/bịa vẫn bắt, đột biến m1-m5 trên bản sao nguồn; moc_noi_tai lịch lỗi: ưu tiên, giá trị lạ, DJVN/kỳ nhiều ngày/bảng rỗng", ["tests/test_b75_tester.py"], ""),
     # <2 s, khong Groq/MES: B73 hoi quy H1859.10 — "chi tiet la loi gi" giu chieu symptom (khong detail), ty le loi van join defect_percent
     ("B73 — 'chi tiết là lỗi gì', 'what defects', '어떤 불량' sau câu lỗi theo line → chia line × symptom, không liệt kê từng dòng; tỷ lệ lỗi theo line vẫn join defect_percent; raw data vẫn liệt kê", ["tests/test_b73.py"], ""),

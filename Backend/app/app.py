@@ -1635,7 +1635,7 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         if isinstance(doan, dict) and doan.get("_loi"):
             # B75: dau hieu loi chi di tiep vao nhip; du bao cuoi ca coi nhu KHONG co lich (None), khong de dict _loi lot vao
             _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": None})
-            return {"_loi": "quyen" if doan.get("_loi") == "quyen" else "mes"}
+            return {"_loi": doan.get("_loi") if doan.get("_loi") in ("quyen", "token") else "mes"}  # B77: + token
         _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": doan})  # ke ca None: MES loi khong goi lai
         if isinstance(doan, dict) and doan.get("doan"):
             return _lc.nhip_ngay(doan, now) or None
